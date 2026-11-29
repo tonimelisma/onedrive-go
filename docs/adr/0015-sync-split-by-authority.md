@@ -2,11 +2,11 @@
 
 - Status: accepted
 - Date: 2026-11-28
-- Recorded from: [lessons.md](../lessons.md); [system.md](../design/system.md)
+- Recorded from: [the sync split research record](../research/2026-11-10-sync-split.md); [system.md](../design/system.md)
 
 ## Context and problem
 
-`internal/sync` was one package of 169 production files, where every unexported name was reachable from every file; that is how a wide engine back-pointer and off-loop writers spread. A name-based layering check could not stop it ([lessons.md](../lessons.md), "Why internal/sync is split").
+`internal/sync` was one package of 169 production files, where every unexported name was reachable from every file; that is how a wide engine back-pointer and off-loop writers spread. A name-based layering check could not stop it ([research record](../research/2026-11-10-sync-split.md)).
 
 ## Decision drivers
 

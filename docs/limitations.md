@@ -42,7 +42,10 @@ of its data-safety protections are listed separately in
 - **Local deletes use onedrive-go's own trash, not the desktop trash.** Files
   sync deletes or replaces on your computer are kept for 30 days under
   onedrive-go's data directory, not in the FreeDesktop or Finder trash; use
-  `onedrive-go trash list` and `trash restore <id>`.
+  `onedrive-go trash list` and `trash restore <id>`. The trash has no size
+  cap or location setting, so trashing a large file writes a full copy into
+  the data directory, often on another filesystem; when that copy fails, the
+  delete is not made.
 - **Hard links, ACLs and extended attributes** are not preserved; OneDrive
   has no equivalent. Each hard-linked name is synced as a separate file.
 

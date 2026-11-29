@@ -22,3 +22,5 @@ One ADR per decision that shapes the code, in MADR 4 form (template: [0000-templ
 - [0018. driveid is a leaf; drive and token resolution belong to config](0018-driveid-leaf-and-config-owned-resolution.md)
 - [0019. Transfers use connection deadlines and stall detection, not a total timeout](0019-transfer-stall-deadlines.md)
 - [0020. Live tests run only in CI, with test accounts kept in Key Vault](0020-live-tests-in-ci-only.md)
+- [0021. Foreign keys only where the code already asserts the reference](0021-foreign-keys-only-where-asserted.md)
+- [0022. Shutdown cancels at the first signal and never drains](0022-shutdown-cancels-never-drains.md)

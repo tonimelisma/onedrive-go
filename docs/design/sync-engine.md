@@ -1574,6 +1574,12 @@ also checks the rule it depends on: a steady-state loop that reports
 completion in any phase other than draining returns an error naming the phase
 and the context state.
 
+The phases themselves (starting, bootstrap, ready, running, draining,
+stopped) change only through one total transition table, `transition` in
+`engine_watch_phase.go`: a phase and event pair the table does not list is an
+error naming both. A call in the wrong place therefore cannot leave draining
+and reopen admission during a stop.
+
 The distinction matters because the two outcomes are indistinguishable to the
 caller. Returning `nil` says "the shutdown you asked for finished"; but a loop
 that stops while its context is still live has stopped observing a mount the
