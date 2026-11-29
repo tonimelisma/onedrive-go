@@ -14,7 +14,8 @@ A map of every doc, one line each, saying what question it answers.
   linking the design doc and the ADR behind each.
 - [Decisions](adr/README.md): one ADR per decision that shapes the code (MADR 4, with
   Confirmation, Retirement proof and Reversal plan); superseded ones are kept.
-- [Lessons](lessons.md): rules learned the hard way, research findings and open problems.
+- [Lessons](lessons.md): rules learned the hard way and open problems, each with its issue;
+  bounded, pruned when resolved.
 
 ### Design, one doc per module (each starts with `GOVERNS:`)
 
@@ -56,6 +57,23 @@ A map of every doc, one line each, saying what question it answers.
   research on other clients.
 - [Rearchitecture candidates](reference/rearchitecture-candidates.md): structural changes that would rule out whole defect classes.
 - [Retired backlog IDs](reference/retired-backlog-ids.md): what the `B-NNN` markers in code are.
+
+### Research
+
+Dated records of analyses and measurements: what was found then, not current behavior.
+
+- [Mutation checks](research/2026-10-31-mutation-checks.md) (2026-10-31): whether each data-safety
+  invariant's tests can see it.
+- [Graph throttling](research/2026-11-01-graph-throttling.md) (2026-11-01): limits, prior art and
+  theory behind the release ramp.
+- [Planner and store at drive scale](research/2026-11-01-planner-and-store-at-drive-scale.md)
+  (2026-11-01): plan, scan, commit and publication costs at 140k–154k items.
+- [Splitting internal/sync](research/2026-11-10-sync-split.md) (2026-11-10): why and how the
+  package was split, and the engine findings behind it.
+- [Multi-agent work and context](research/2026-11-16-multi-agent-work.md) (2026-11-16): context
+  budgets and how builders and reviewers were briefed.
+- [Test suite and CI profile](research/2026-11-20-test-suite-and-ci-profile.md) (2026-11-20):
+  where test and CI time goes.
 
 ## User documentation
 

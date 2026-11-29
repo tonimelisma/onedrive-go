@@ -207,6 +207,12 @@ asserts (`TestRetryWorkSchema_BlockedRowsReferenceTheirScopeRow`,
 `TestRetryWorkSchema_ChecksRefuseTheStatesTheEngineUsedToAssert`,
 `TestBlockScopeRows_CannotGoWhileBlockedWorkReferencesThem`).
 
+This is the store's only foreign key. The other references between tables
+(`baseline` and `remote_state`, `pending_creates`, `held_deletes`,
+`delete_ledger`, `observation_issues.scope_key`, `baseline.parent_id`) are
+not keys, each for a reason the sync model depends on
+([ADR 0021](../adr/0021-foreign-keys-only-where-asserted.md)).
+
 A blocked row exists only under an active scope: a failure whose scope
 detection has not crossed its window is written as a delayed row with the
 scope as evidence. The failure that activates a scope is recorded blocked

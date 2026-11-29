@@ -179,15 +179,17 @@ go run ./cmd/devtool verify --dod --stage start | pre-merge --pr <N> | post-merg
   ([live-incidents.md](docs/reference/live-incidents.md)), onboarding
   ([developer-onboarding.md](docs/reference/developer-onboarding.md)) and the cloud environment
   ([cloud-development.md](docs/reference/cloud-development.md)).
-  [lessons.md](docs/lessons.md) holds rules learned, research findings and open problems, and is
-  pruned when they are resolved. The user documentation is the other top-level files of `docs/`
+  [lessons.md](docs/lessons.md) holds rules learned and open problems (each with its issue), and
+  is pruned when they are resolved; `docs/research/YYYY-MM-DD-<topic>.md` holds dated analyses and
+  measurements. The user documentation is the other top-level files of `docs/`
   (configuration, safety, FAQ and the rest); `README.md` summarizes capability status from the
   requirements map and adds no roadmap of its own.
 - Update the docs and this file in the same PR as the code they describe: the design doc of each
   touched module, requirement statuses, reference docs for a new API quirk, the live-incident
   entry for a live CI failure (reuse a recurring one), README for capability or workflow changes.
 - Learnings go to [lessons.md](docs/lessons.md), decisions to a new ADR (and the design doc
-  that implements them). Never committed:
+  that implements them), analyses and measurements to a dated `docs/research/` record. Never
+  committed:
   per-PR readiness or report files, session state or resume files, ledgers of merged PRs, program
   notebooks. That information belongs in the PR body, its comments and GitHub issues.
 

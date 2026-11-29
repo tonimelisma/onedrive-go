@@ -24,7 +24,7 @@ Current repo policy:
 
 Promoted docs:
 
-- [graph-api-quirks.md#fresh-parent-child-create-lag](graph-api-quirks.md#fresh-parent-child-create-lag)
+- [graph-api-quirks.md#recently-created-parent-folders-can-lag-child-routes](graph-api-quirks.md#recently-created-parent-folders-can-lag-child-routes)
 - [cli.md](../design/cli.md)
 
 Matching ledger incidents:
@@ -47,7 +47,7 @@ Current repo policy:
 
 Promoted docs:
 
-- [graph-api-quirks.md#strict-auth-preflight-quirks](graph-api-quirks.md#strict-auth-preflight-quirks)
+- [graph-api-quirks.md#transient-504-profileexception-on-me-during-strict-auth-preflight](graph-api-quirks.md#transient-504-profileexception-on-me-during-strict-auth-preflight)
 - [system.md](../design/system.md)
 
 Matching ledger incidents:
@@ -68,7 +68,7 @@ Current repo policy:
 
 Promoted docs:
 
-- [graph-api-quirks.md#post-mutation-visibility-lag](graph-api-quirks.md#post-mutation-visibility-lag)
+- [graph-api-quirks.md#post-mutation-path-reads-can-lag-successful-mkdir-put-mv-and-sync-created-writes](graph-api-quirks.md#post-mutation-path-reads-can-lag-successful-mkdir-put-mv-and-sync-created-writes)
 - [cli.md](../design/cli.md)
 
 Matching ledger incidents:
