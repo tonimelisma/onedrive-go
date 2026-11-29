@@ -25,20 +25,23 @@ build-provenance attestation. Go only; the repository's own tooling is `cmd/devt
 
 - Never lose user data: a sync never deletes or overwrites a local or remote file whose change it
   has not seen synced, and every disagreement it cannot resolve becomes a kept conflict copy
-  ([sync-planning.md](docs/design/sync-planning.md), [sync.md](docs/requirements-sync.md)).
+  ([ADR 0002](docs/adr/0002-never-lose-user-data.md), [sync-planning.md](docs/design/sync-planning.md),
+  [sync.md](docs/requirements-sync.md)).
 - Files that matter are written atomically: a temp file in the target directory, `fsync`, then
-  rename ([sync-execution.md](docs/design/sync-execution.md)).
+  rename ([ADR 0003](docs/adr/0003-atomic-file-writes.md),
+  [sync-execution.md](docs/design/sync-execution.md)).
 - File identity is content, not timestamps: QuickXorHash and SHA-256 are the truth, a timestamp
-  is only a fast-path hint ([drive-transfers.md](docs/design/drive-transfers.md)).
+  is only a fast-path hint ([ADR 0004](docs/adr/0004-content-hash-file-identity.md),
+  [drive-transfers.md](docs/design/drive-transfers.md)).
 - The state database is a cache of decisions, never the source of truth: lost or corrupt state is
   rebuilt from the remote and the local tree without the user's help
-  ([sync-store.md](docs/design/sync-store.md)).
+  ([ADR 0006](docs/adr/0006-state-db-is-a-cache.md), [sync-store.md](docs/design/sync-store.md)).
 - The app has no users yet and no compatibility requirement anywhere: config, token and state
   files, CLI flags, output and internal APIs change whenever a better design needs it, with no
-  shims. This file is where that rule lives.
+  shims ([ADR 0008](docs/adr/0008-no-compatibility-shims.md)).
 - Every merge to `main` is released, attested by `.github/workflows/release.yml` on
   `refs/heads/main`, and nothing else releases (R-6.10.41,
-  [system.md](docs/design/system.md)).
+  [ADR 0009](docs/adr/0009-every-merge-is-released.md), [system.md](docs/design/system.md)).
 
 ## Engineering philosophy
 
@@ -165,8 +168,11 @@ go run ./cmd/devtool verify --dod --stage start | pre-merge --pr <N> | post-merg
   sentence each, current behavior, each `[verified]` by a test tagged `// Validates: R-X.Y.Z` (or
   by the design doc that implements it) or marked with another status and its reason. A
   `[planned]` status names accepted future behavior; new future work is filed as a GitHub issue.
-- `docs/design/<module>.md` says how each module is built and why; each starts with `GOVERNS:`
-  naming the files it owns. `docs/reference/` holds API quirks, the live-incident ledger
+- [docs/architecture.md](docs/architecture.md) is the one-page overview. `docs/design/<module>.md`
+  says how each module is built and why; each starts with `GOVERNS:` naming the files it owns.
+  `docs/adr/NNNN-<title>.md` records each decision that shapes the code, from
+  [0000-template.md](docs/adr/0000-template.md); a superseded ADR is kept, its status naming its
+  replacement. `docs/reference/` holds API quirks, the live-incident ledger
   ([live-incidents.md](docs/reference/live-incidents.md)), onboarding
   ([developer-onboarding.md](docs/reference/developer-onboarding.md)) and the cloud environment
   ([cloud-development.md](docs/reference/cloud-development.md)).
@@ -177,7 +183,8 @@ go run ./cmd/devtool verify --dod --stage start | pre-merge --pr <N> | post-merg
 - Update the docs and this file in the same PR as the code they describe: the design doc of each
   touched module, requirement statuses, reference docs for a new API quirk, the live-incident
   entry for a live CI failure (reuse a recurring one), README for capability or workflow changes.
-- Learnings go to [lessons.md](docs/lessons.md), decisions to the design docs. Never committed:
+- Learnings go to [lessons.md](docs/lessons.md), decisions to a new ADR (and the design doc
+  that implements them). Never committed:
   per-PR readiness or report files, session state or resume files, ledgers of merged PRs, program
   notebooks. That information belongs in the PR body, its comments and GitHub issues.
 

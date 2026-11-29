@@ -1898,6 +1898,8 @@ is therefore never downloaded back by a later drain
 
 ## Considered And Rejected: An Identity-Keyed Planner
 
+Decision records: [ADR 0012](../adr/0012-path-keyed-planner.md).
+
 A second planner that keyed the three trees by item identity (the baseline
 row joined to OneDrive's by item ID and to the local row by device, inode and
 birth time) and decided each item's position and content in one step ran in

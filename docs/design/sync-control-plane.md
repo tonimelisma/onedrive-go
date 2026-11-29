@@ -958,6 +958,8 @@ to the control-plane boundary.
 
 ## Rationale
 
+Decision records: [ADR 0014](../adr/0014-control-plane-separate-from-runtime.md).
+
 - **Separate control plane from runtime**: multi-mount lifecycle code changes
   for different reasons than single-mount execution logic. Keeping them in one
   package made both harder to reason about.

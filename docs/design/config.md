@@ -809,6 +809,8 @@ reconciliation refuses to plan renames it could not enumerate.
 
 ### Rationale
 
+Decision records: [ADR 0017](../adr/0017-config-flat-toml-text-edits.md).
+
 - **Flat structure** (no `[filter]` sub-sections): simpler to read/write/manipulate. Drive sections are the only nesting.
 - **Text-level writes**: TOML libraries strip comments on round-trip. Users care about their comments.
 - **Global defaults with per-drive overrides**: shared defaults keep common policy centralized, while drive sections can still diverge when a specific library or account needs different exclusions.

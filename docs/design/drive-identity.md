@@ -225,6 +225,8 @@ next sync delete the disk's content on OneDrive or cross the disk unseen
 
 ### Rationale
 
+Decision records: [ADR 0018](../adr/0018-driveid-leaf-and-config-owned-resolution.md).
+
 - **`driveid` is a leaf package** (stdlib only): parsing, construction, formatting. No business logic, no config imports.
 - **Token resolution in `config`**, not `driveid`: determining which token file a shared drive uses requires scanning all configured drives — that's business logic.
 - **Display names replace aliases**: one field, one purpose. Email is already unique and human-readable for personal/business.
