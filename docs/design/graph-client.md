@@ -974,7 +974,7 @@ The retry sends exactly the bytes of the first request. `do`, `doRequest`,
 take the JSON body as `[]byte` (nil for none), and every attempt is built from those bytes through a
 fresh `bytes.Reader`, which also gives the request its exact `Content-Length`
 and the `GetBody` the transport's own replay uses (R-6.8.19,
-`spec/design/retry.md`). The type is the guard: a stream that a second
+`docs/design/retry.md`). The type is the guard: a stream that a second
 request could not resend cannot be passed at all. When the helpers took an
 `io.Reader`, the 401 retry rewound the caller's reader with `Seek(0)` and
 failed loudly on one that could not seek; a reader that stood past bytes

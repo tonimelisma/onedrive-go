@@ -160,7 +160,7 @@ linters:
             - pkg: github.com/tonimelisma/onedrive-go/internal/sync/
               desc: driveops must not import internal/sync
         # The sync tree's packages import one another in one direction
-        # (spec/design/system.md, R-6.10.20): each rule allows the packages
+        # (docs/design/system.md, R-6.10.20): each rule allows the packages
         # of the tree its package may import and refuses the rest. Tests may
         # import more, so the rules leave them out; the compiler refuses a
         # cycle. TestGolangciConfig_EverySyncTreePackageHasItsImportRule holds
@@ -402,7 +402,7 @@ linters:
           msg: draw from a random source the caller passes (retry.JitterSource), not the global math/rand source
         # testify's Never and Consistently prove an absence by a fixed wait,
         # which a loaded host passes whether the product is right or wrong
-        # (spec/design/system.md, the wait rules). A method of Assertions
+        # (docs/design/system.md, the wait rules). A method of Assertions
         # matches as <package>.Assertions.<method>, and an aliased import
         # still names its package. Nothing is exempt from it.
         - pattern: ^(assert|require)\.(Assertions\.)?(Never|Neverf|Consistently|Consistentlyf)$

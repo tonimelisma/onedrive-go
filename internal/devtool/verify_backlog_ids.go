@@ -17,7 +17,7 @@ import (
 // dissolved BACKLOG.md. Every B-NNN identifier still cited in Go code must be
 // listed there, and every listed identifier must still be cited, so the
 // registry can neither miss a new pointer nor rot into a dead list.
-const retiredBacklogRegistryPath = "spec/reference/retired-backlog-ids.md"
+const retiredBacklogRegistryPath = "docs/reference/retired-backlog-ids.md"
 
 // Scan lines can be long in generated or table-formatted Go files, so the
 // scanner gets a larger-than-default ceiling before it reports an error.

@@ -40,7 +40,7 @@ its functions build, normalize, and partition the action set from
 reconciliation rows already loaded into Go. The SQL half of planning lives in
 `sqlite_compare.go` and in the store-owned planner-visible projection.
 
-That mattered beyond tidiness. `spec/design/system.md` measures cross-family
+That mattered beyond tidiness. `docs/design/system.md` measures cross-family
 coupling to decide whether `internal/sync` can be split, and it slices by
 filename prefix. A planning file named for SQL is scored as store coupling, and
 a store file named for planning is scored as planning coupling, so the measured
@@ -576,7 +576,7 @@ pass. A create/create conflict between a folder and a file expands the same way
 (D-059a), and a directory's conflict copy moves it to a free
 `name.conflict-<timestamp>` in the one loop the conflict copy of a file or a
 folder takes, the sync tree's no-replace rename with its fallbacks
-(`synctree.Root.RenameNoReplace`; `spec/design/sync-execution.md`, the
+(`synctree.Root.RenameNoReplace`; `docs/design/sync-execution.md`, the
 conflict copy). When only one side changed, local wins as before
 (`replace_remote`), because a replaced OneDrive item survives in the recycle
 bin. A remote delete under a folder the user replaced with a file treats the
@@ -1715,7 +1715,7 @@ walk's depth. A scanning implementation that compares every action with every ot
 oracle of `TestBuildDependencies_MatchesScanningOracle`, which holds the
 indexed builder to its exact edges over random plans, and
 `BenchmarkBuildDependencies` pins the curve
-(spec/design/performance-benchmarking.md, Planner Micro-Benchmarks).
+(docs/design/performance-benchmarking.md, Planner Micro-Benchmarks).
 
 ### Follow-Up Work
 

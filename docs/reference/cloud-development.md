@@ -43,7 +43,7 @@ whose work the session integrated with edits of its own does not pass, and
 stays for a person to judge. It removes only clean worktrees, never with
 `--force`, and keeps one that Claude Code has locked for a running agent;
 run it with `--dry-run` first to read the verdicts. The full rule is in
-`spec/design/system.md` (R-6.10.37).
+`docs/design/system.md` (R-6.10.37).
 
 A session's clone is shallow unless the environment's setup script (below) deepens it. A builder branch cut before the oldest
 fetched commit of `origin/main` shows no common history with it and is kept

@@ -22,7 +22,7 @@ func writeBacklogFixture(t *testing.T, registry string, goSource string) string 
 	t.Helper()
 
 	root := t.TempDir()
-	require.NoError(t, os.MkdirAll(filepath.Join(root, "spec", "reference"), 0o750))
+	require.NoError(t, os.MkdirAll(filepath.Join(root, "docs", "reference"), 0o750))
 	require.NoError(t, os.MkdirAll(filepath.Join(root, "internal", "demo"), 0o750))
 	require.NoError(t, os.WriteFile(
 		filepath.Join(root, retiredBacklogRegistryPath), []byte(registry), 0o600))

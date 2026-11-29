@@ -258,7 +258,7 @@ func runStatusCommand(ctx context.Context, cc *CLIContext, showPerf bool) error 
 
 // dropStatusDebugDetail removes the raw diagnostics behind each state, which
 // status shows only under --verbose or --debug: the plain reason and action
-// are the default output (spec/reference/cli-output-guidelines.md 5).
+// are the default output (docs/reference/cli-output-guidelines.md 5).
 func dropStatusDebugDetail(accounts []statusAccount) {
 	for i := range accounts {
 		dropStatusDriveDebugDetail(accounts[i].Drives)

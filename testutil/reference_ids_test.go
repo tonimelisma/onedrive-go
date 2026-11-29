@@ -83,7 +83,7 @@ func referenceIDFindings(name, text string) []string {
 func TestReferenceDocsQuoteOnlyInventedIDs(t *testing.T) {
 	t.Parallel()
 
-	paths, err := filepath.Glob(filepath.Join("..", "spec", "reference", "*.md"))
+	paths, err := filepath.Glob(filepath.Join("..", "docs", "reference", "*.md"))
 	require.NoError(t, err)
 	require.NotEmpty(t, paths, "the reference docs moved: follow them")
 	for _, path := range paths {

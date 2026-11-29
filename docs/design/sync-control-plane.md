@@ -307,7 +307,7 @@ succeeds, the old binding stays in the parent store as
 child runner is published, but the parent explicitly publishes a child artifact
 cleanup request. Multisync first hands the child's local trash over to the
 parent drive's trash (`handOverShortcutChildTrash`, R-6.4.12,
-`spec/design/sync-execution.md`): a hand-over that fails keeps the child's
+`docs/design/sync-execution.md`): a hand-over that fails keeps the child's
 trash and everything else of the child and fails the cleanup as
 `state_artifact`, so it is published again and no trash entry is ever
 deleted or left unreachable. It then purges the child-owned DB, SQLite sidecars and

@@ -604,7 +604,7 @@ Evidence (no account, drive, item or request IDs recorded):
 
 Resolution / mitigation: no runtime special case and no change to the test.
 Two occurrences without a recorded code are still not the payload evidence a
-quirk rule needs (`spec/design/graph-client.md`, Design Constraints). Since
+quirk rule needs (`docs/design/graph-client.md`, Design Constraints). Since
 2026-11-15 a failed answer leaves that evidence: the error text names the most
 specific code after the status when the answer has one, and the client's
 `request failed` debug record names the code, the inner codes, the answer's
@@ -814,7 +814,7 @@ or less`), which sync classifies as a durable path-too-long condition. What
 the 400 reflects is the service at that moment.
 
 Resolution / mitigation: no runtime special case. One occurrence with no code
-is not the payload evidence a quirk rule needs (`spec/design/graph-client.md`,
+is not the payload evidence a quirk rule needs (`docs/design/graph-client.md`,
 Design Constraints). A bare 400 lands in sync's catch-all server answer
 (`serverAnswerOther`): per-item retry work with backoff that says nothing
 about a wider scope, so the next pass that is due sends the create again.
@@ -910,8 +910,8 @@ daemon, so it no longer provokes the cleanup; the integration test
 `TestIntegration_RemoveEmptyItem_AfterAbandonedUploadSession` does, by
 abandoning the session request on purpose. In nine live rounds on 2026-11-11
 Graph refused the first delete with 412 four times and the second attempt
-removed the item every time. Canonical policy: `spec/design/graph-client.md` (Transfers) and
-`spec/design/drive-transfers.md` (New files and their placeholder).
+removed the item every time. Canonical policy: `docs/design/graph-client.md` (Transfers) and
+`docs/design/drive-transfers.md` (New files and their placeholder).
 The test bug had seventeen siblings: every other e2e wait that stopped,
 edited or acted on a live daemon's upload once the file's name was visible,
 in the watch, orchestrator, websocket and shortcut tests. One is
@@ -921,8 +921,8 @@ while its first upload was still in flight. They now wait for the size
 (`waitForRemoteFileContent`), and `pollForDrive2File`, a name-only wait on a
 second drive, is gone. Current test policy:
 [live-recurring-families.md](live-recurring-families.md#name-only-wait-stops-the-daemon-mid-create-and-leaves-an-empty-placeholder)
-and `spec/design/system.md` (Verification Policy).
-Promoted docs: [graph-api-quirks.md](graph-api-quirks.md), [graph-client.md](../design/graph-client.md), [drive-transfers.md](../design/drive-transfers.md), [transfers.md](../requirements/transfers.md), [system.md](../design/system.md)
+and `docs/design/system.md` (Verification Policy).
+Promoted docs: [graph-api-quirks.md](graph-api-quirks.md), [graph-client.md](../design/graph-client.md), [drive-transfers.md](../design/drive-transfers.md), [transfers.md](../requirements-transfers.md), [system.md](../design/system.md)
 
 ## LI-20261029-01: NFD-named local file was never uploaded on Linux while sync reported success
 
@@ -959,8 +959,8 @@ Evidence:
 Fix: `synctree.Root.Spelling` resolves a stored path to the spelling on disk
 (exact path first, then one listing per missing component, an ambiguous
 match resolving nothing), and every local operation on an existing entry
-uses it (R-2.13.2). Canonical policy: `spec/design/system.md` (synctree
-spelling) and `spec/design/sync-execution.md` (Local spelling on disk).
+uses it (R-2.13.2). Canonical policy: `docs/design/system.md` (synctree
+spelling) and `docs/design/sync-execution.md` (Local spelling on disk).
 
 ## LI-20261024-01: Overlapping live E2E runs against one test account failed each other
 
@@ -1290,7 +1290,7 @@ Evidence:
 - A later local full-profile rerun exposed the same account-root shortcut
   coupling in `TestE2E_Sync_QuietMode`, where `sync --quiet --upload-only`
   failed on a child mount HTTP 503 before the test could assert quiet output.
-- [cli.md](../design/cli.md) and [sync.md](../requirements/sync.md) already
+- [cli.md](../design/cli.md) and [sync.md](../requirements-sync.md) already
   require selected parents to include attached child mounts and
   `summary.total_mounts` to count the mount-shaped read model.
 Resolution / mitigation: The output validation E2Es that only need owned sync
@@ -1569,9 +1569,9 @@ Evidence:
   `condition_count: 0`, `retrying: 0`, and non-zero `remote_drift`, so the
   failing assertion was test drift rather than a product regression.
 - The current product docs already described the opposite contract:
-  [`spec/requirements/sync.md`](../requirements/sync.md) requires immediate
+  [`docs/requirements-sync.md`](../requirements-sync.md) requires immediate
   engine-owned conflict preservation with no replayable manual conflict or
-  delete-approval mutations, and [`spec/design/cli.md`](../design/cli.md)
+  delete-approval mutations, and [`docs/design/cli.md`](../design/cli.md)
   states that `status` no longer exposes separate conflict-history or
   delete-safety sections.
 - Scheduled CI run `24830652647` on April 23, 2026 progressed through fast
@@ -1601,7 +1601,7 @@ the current empty status snapshot (`No active conditions.`) and explicitly
 rejects reintroduced `Last sync:` history text. The shared-root product bugs
 that this cleanup unmasked are tracked in
 [LI-20260422-02](#li-20260422-02-shared-root-full-sync-commands-widened-or-destabilized-the-configured-subtree-after-nightly-harness-repair).
-Promoted docs: [system.md](../design/system.md), [cli.md](../design/cli.md), [non-functional.md](../requirements/non-functional.md)
+Promoted docs: [system.md](../design/system.md), [cli.md](../design/cli.md), [non-functional.md](../requirements-non-functional.md)
 
 ## LI-20260422-02: Shared-root full-sync commands widened or destabilized the configured subtree after nightly harness repair
 
@@ -1689,7 +1689,7 @@ Evidence:
   treats a missing root directory as `errSyncRootMissing`, so once startup
   reached the scanner without creating the directory first the failure was
   deterministic.
-- [`spec/design/config.md`](../design/config.md) documented the historical
+- [`docs/design/config.md`](../design/config.md) documented the historical
   contract: `ValidateResolvedForSync` accepted non-existent sync roots because
   sync created them on first run.
 - Current focused CLI regressions cover both startup paths:
@@ -2011,7 +2011,7 @@ Evidence:
   on `shared.txt`, because the test expected download-only to overwrite the
   divergent local edit and end clean.
 - Repository inspection showed
-  [`spec/design/sync-planning.md`](../design/sync-planning.md),
+  [`docs/design/sync-planning.md`](../design/sync-planning.md),
   [`internal/sync/internal/syncplan/planner.go`](../../internal/sync/internal/syncplan/planner.go), and
   [`internal/sync/internal/syncexec/executor_conflict.go`](../../internal/sync/internal/syncexec/executor_conflict.go)
   already treating EF5 edit/edit, EF9 edit/delete, and EF12 create/create as
@@ -2030,7 +2030,7 @@ conflict regressions for edit/edit, edit/delete, and create/create. Planner
 regression coverage now also asserts that those conflict classes expand into
 concrete conflict-copy plus resolved upload/download work in bidirectional,
 download-only, and upload-only modes.
-Promoted docs: [sync.md](../requirements/sync.md), [sync-planning.md](../design/sync-planning.md), [sync-execution.md](../design/sync-execution.md)
+Promoted docs: [sync.md](../requirements-sync.md), [sync-planning.md](../design/sync-planning.md), [sync-execution.md](../design/sync-execution.md)
 
 ## LI-20260413-01: Directional one-shot sync reported deferred remote drift as `No changes detected`
 
@@ -2350,7 +2350,7 @@ that exact post-upload PATCH edge. The April 24, 2026 PR recurrence showed
 that item-ID visibility can outlive that window, so the current production
 policy is 8 total attempts with the same base and multiplier, no jitter, and a
 16s max delay.
-Promoted docs: [graph-api-quirks.md](graph-api-quirks.md), [graph-client.md](../design/graph-client.md), [drive-transfers.md](../design/drive-transfers.md), [transfers.md](../requirements/transfers.md)
+Promoted docs: [graph-api-quirks.md](graph-api-quirks.md), [graph-client.md](../design/graph-client.md), [drive-transfers.md](../design/drive-transfers.md), [transfers.md](../requirements-transfers.md)
 
 ## LI-20260405-06: Strict auth preflight treated transient `/me` or `/me/drives` glitches as durable failure
 

@@ -16,13 +16,13 @@ import (
 	"strings"
 )
 
-// The design docs under spec/design carry two pieces of navigational metadata
+// The design docs under docs/design carry two pieces of navigational metadata
 // that the rest of the repo's documentation model rests on: a GOVERNS: line
 // naming the files a doc owns, and inline `TestXxx` citations that back a
 // requirement's status. Neither is compiler-checked, so both drift silently as
 // files are added, renamed, and removed. This check makes them fail loudly.
 const (
-	specDesignDir   = "spec/design"
+	designDocsDir   = "docs/design"
 	governsPrefix   = "GOVERNS:"
 	routingTableDoc = "CLAUDE.md"
 )
@@ -182,7 +182,7 @@ func resolveOwners(claims []governsClaim) []string {
 // nothing is always a defect: either the file moved and the doc was not
 // updated, or the pattern was mistyped.
 func readGovernsOwnership(repoRoot string) (map[string][]governsClaim, []governsViolation, error) {
-	docs, err := filepath.Glob(filepath.Join(repoRoot, specDesignDir, "*.md"))
+	docs, err := filepath.Glob(filepath.Join(repoRoot, designDocsDir, "*.md"))
 	if err != nil {
 		return nil, nil, fmt.Errorf("list design docs: %w", err)
 	}
@@ -311,7 +311,7 @@ func findMissingCitedTests(repoRoot string) ([]governsViolation, error) {
 		return nil, err
 	}
 
-	docs, err := filepath.Glob(filepath.Join(repoRoot, specDesignDir, "*.md"))
+	docs, err := filepath.Glob(filepath.Join(repoRoot, designDocsDir, "*.md"))
 	if err != nil {
 		return nil, fmt.Errorf("list design docs: %w", err)
 	}

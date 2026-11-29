@@ -25,20 +25,20 @@ build-provenance attestation. Go only; the repository's own tooling is `cmd/devt
 
 - Never lose user data: a sync never deletes or overwrites a local or remote file whose change it
   has not seen synced, and every disagreement it cannot resolve becomes a kept conflict copy
-  ([sync-planning.md](spec/design/sync-planning.md), [sync.md](spec/requirements/sync.md)).
+  ([sync-planning.md](docs/design/sync-planning.md), [sync.md](docs/requirements-sync.md)).
 - Files that matter are written atomically: a temp file in the target directory, `fsync`, then
-  rename ([sync-execution.md](spec/design/sync-execution.md)).
+  rename ([sync-execution.md](docs/design/sync-execution.md)).
 - File identity is content, not timestamps: QuickXorHash and SHA-256 are the truth, a timestamp
-  is only a fast-path hint ([drive-transfers.md](spec/design/drive-transfers.md)).
+  is only a fast-path hint ([drive-transfers.md](docs/design/drive-transfers.md)).
 - The state database is a cache of decisions, never the source of truth: lost or corrupt state is
   rebuilt from the remote and the local tree without the user's help
-  ([sync-store.md](spec/design/sync-store.md)).
+  ([sync-store.md](docs/design/sync-store.md)).
 - The app has no users yet and no compatibility requirement anywhere: config, token and state
   files, CLI flags, output and internal APIs change whenever a better design needs it, with no
   shims. This file is where that rule lives.
 - Every merge to `main` is released, attested by `.github/workflows/release.yml` on
   `refs/heads/main`, and nothing else releases (R-6.10.41,
-  [system.md](spec/design/system.md)).
+  [system.md](docs/design/system.md)).
 
 ## Engineering philosophy
 
@@ -91,7 +91,7 @@ Repository-specific:
   - Never guess a bug's cause. If the logs and metrics can't explain it, add the instrumentation
     first, so this occurrence or the next one is diagnosable, then fix.
   - Never guess at performance: measure, keep a baseline, optimize, and report before and after
-    (`devtool bench`, `status --perf`, [performance-benchmarking.md](spec/design/performance-benchmarking.md)).
+    (`devtool bench`, `status --perf`, [performance-benchmarking.md](docs/design/performance-benchmarking.md)).
   - Even when nothing is blocked, review the instrumentation on every path you touched: add what
     was missing, remove what is noise.
 - Tests are hermetic: temporary directories and fixtures, never the developer's real data, config
@@ -158,23 +158,26 @@ go run ./cmd/devtool verify --dod --stage start | pre-merge --pr <N> | post-merg
 
 ## Where docs live
 
-- `spec/` is the engineering record. Requirements live in `spec/requirements/*.md` (index:
-  [index.md](spec/requirements/index.md)): stable IDs `R-X.Y.Z`, one sentence each, current
-  behavior, each `[verified]` by a test tagged `// Validates: R-X.Y.Z` (or by the design doc that
-  implements it) or marked with another status and its reason. A `[planned]` status names
-  accepted future behavior; new future work is filed as a GitHub issue.
-- `spec/design/<module>.md` says how each module is built and why; each starts with `GOVERNS:`
-  naming the files it owns. `spec/reference/` holds API quirks, the live-incident ledger
-  ([live-incidents.md](spec/reference/live-incidents.md)), onboarding
-  ([developer-onboarding.md](spec/reference/developer-onboarding.md)) and the cloud environment
-  ([cloud-development.md](spec/reference/cloud-development.md)).
-  [lessons.md](spec/lessons.md) holds rules learned, research findings and open problems, and is
-  pruned when they are resolved. `docs/` is the user documentation; `README.md` summarizes
-  capability status from the requirements index and adds no roadmap of its own.
+- `docs/` holds both the engineering record and the user documentation;
+  [docs/index.md](docs/index.md) maps every file. Requirements live in
+  [docs/requirements.md](docs/requirements.md) (platforms, non-goals, the capability map and the
+  status legend) and one `docs/requirements-<area>.md` per capability: stable IDs `R-X.Y.Z`, one
+  sentence each, current behavior, each `[verified]` by a test tagged `// Validates: R-X.Y.Z` (or
+  by the design doc that implements it) or marked with another status and its reason. A
+  `[planned]` status names accepted future behavior; new future work is filed as a GitHub issue.
+- `docs/design/<module>.md` says how each module is built and why; each starts with `GOVERNS:`
+  naming the files it owns. `docs/reference/` holds API quirks, the live-incident ledger
+  ([live-incidents.md](docs/reference/live-incidents.md)), onboarding
+  ([developer-onboarding.md](docs/reference/developer-onboarding.md)) and the cloud environment
+  ([cloud-development.md](docs/reference/cloud-development.md)).
+  [lessons.md](docs/lessons.md) holds rules learned, research findings and open problems, and is
+  pruned when they are resolved. The user documentation is the other top-level files of `docs/`
+  (configuration, safety, FAQ and the rest); `README.md` summarizes capability status from the
+  requirements map and adds no roadmap of its own.
 - Update the docs and this file in the same PR as the code they describe: the design doc of each
   touched module, requirement statuses, reference docs for a new API quirk, the live-incident
   entry for a live CI failure (reuse a recurring one), README for capability or workflow changes.
-- Learnings go to [lessons.md](spec/lessons.md), decisions to the design docs. Never committed:
+- Learnings go to [lessons.md](docs/lessons.md), decisions to the design docs. Never committed:
   per-PR readiness or report files, session state or resume files, ledgers of merged PRs, program
   notebooks. That information belongs in the PR body, its comments and GitHub issues.
 
@@ -182,41 +185,41 @@ go run ./cmd/devtool verify --dod --stage start | pre-merge --pr <N> | post-merg
 
 | When modifying... | Read first | Also consult |
 |-------------------|-----------|--------------|
-| `internal/graph/` | `spec/design/graph-client.md` | `spec/reference/graph-api-quirks.md` |
-| `internal/graphtransport/` | `spec/design/graph-client.md` | |
-| `internal/tokenfile/` | `spec/design/graph-client.md` | |
-| `internal/config/` | `spec/design/config.md` | |
-| `internal/cli/drive_reset_sync_state.go`, `internal/cli/drive_rebind_root.go` | `spec/design/drive-identity.md` | `spec/design/sync-store.md`, `spec/design/sync-engine.md`, `spec/design/data-model.md` |
-| `internal/driveid/`, `internal/cli/drive*.go`, `internal/cli/purge.go` | `spec/design/drive-identity.md` | |
-| `internal/driveops/`, `internal/cli/get.go`, `internal/cli/put.go` | `spec/design/drive-transfers.md` | |
-| `pkg/quickxorhash/` | `spec/design/drive-transfers.md` | |
-| `internal/retry/` | `spec/design/retry.md` | |
-| `internal/errclass/` | `spec/design/error-model.md` | `spec/design/system.md` (carries its `GOVERNS:` line) |
-| `internal/localtrash/`, `internal/localpath/`, `internal/fsroot/`, `internal/namekey/`, `internal/sharedref/`, `internal/authstate/`, `internal/synctest/`, `internal/sync/internal/syncfixture/`, `internal/sync/internal/syncstoretest/`, `internal/panicguard/`, `internal/filelock/`, `internal/humanunit/` | `spec/design/system.md` | `spec/design/sync-execution.md` (local trash), `spec/design/sync-observation.md` (name keys, root identity) |
-| `internal/loglevel/` | `spec/design/cli.md` | `spec/reference/cli-output-guidelines.md` |
-| `internal/perf/` | `spec/design/system.md` | `spec/design/cli.md`, `spec/design/sync-control-plane.md` |
-| `internal/devtool/` | `spec/design/system.md` | |
-| `internal/synctree/` | `spec/design/system.md` | `spec/design/sync-engine.md`, `spec/design/sync-observation.md`, `spec/design/drive-transfers.md` |
-| `internal/logfile/` | `spec/design/cli.md` | `spec/requirements/configuration.md` |
-| `internal/sdnotify/`, `internal/cli/sync_notify.go` | `spec/design/cli.md` | `spec/design/sync-control-plane.md`, `spec/reference/cli-output-guidelines.md` |
-| `internal/sync/internal/syncobserve/` | `spec/design/sync-observation.md` | `spec/reference/onedrive-sync-behavior.md` |
-| `internal/sync/syncdomain/` | `spec/design/sync-domain.md` | `spec/design/sync-planning.md`, `spec/design/sync-store.md` |
-| `internal/sync/internal/syncplan/` | `spec/design/sync-planning.md` | `spec/reference/onedrive-sync-behavior.md` |
-| `internal/sync/internal/syncexec/` | `spec/design/sync-execution.md` | |
-| `internal/sync/` (the files directly in it: the engine), `internal/cli/sync_flow.go`, `internal/cli/sync_runtime.go` | `spec/design/sync-engine.md` | |
-| `internal/sync/syncshortcut/`, `internal/sync/syncstore/store_shortcut_roots.go`, `internal/sync/syncstore/store_shortcut_root_status_read.go` | `spec/design/sync-shortcut.md` | `spec/design/sync-engine.md`, `spec/design/sync-store.md` |
-| `internal/multisync/`, `internal/synccontrol/`, `internal/cli/sync.go` | `spec/design/sync-control-plane.md` | `spec/design/sync-engine.md`, `spec/design/config.md` |
-| `internal/sync/syncstore/`, `internal/cli/status.go`, `internal/cli/status_snapshot.go`, `internal/syncverify/` | `spec/design/sync-store.md` | `spec/design/data-model.md`, `spec/design/sync-execution.md`, `spec/design/sync-engine.md` |
-| `internal/cli/root.go`, `internal/cli/format.go`, `internal/cli/signal.go`, `internal/cli/auth*.go`, `internal/cli/account_lifecycle.go`, `internal/cli/account_view*.go`, `internal/cli/email_reconcile.go`, `internal/cli/shared*.go`, `internal/cli/get_shared.go`, `internal/cli/put_shared.go`, `internal/cli/ls.go`, `internal/cli/rm.go`, `internal/cli/mkdir.go`, `internal/cli/mv.go`, `internal/cli/cp.go`, `internal/cli/stat.go`, `internal/cli/replace_destination.go`, `internal/cli/pause.go`, `internal/cli/resume.go`, `internal/cli/sync_pause_resume.go`, `internal/cli/recycle_bin.go`, `internal/cli/recycle_bin_flow.go`, `internal/cli/trash.go`, `internal/cli/status*.go`, `internal/cli/perf.go`, `internal/cli/cleanup.go`, `internal/cli/failure_class.go`, `internal/cli/error_presentation.go`, `internal/cli/json_output.go`, `internal/cli/journal.go`, `internal/cli/console_log*.go`, `internal/cli/control_client.go`, `internal/cli/degraded_discovery.go`, `internal/cli/sync_console*.go`, `internal/cli/sync_render.go`, `internal/cli/sync_dir.go`, `internal/cli/sync_startup_messages.go`, `internal/cli/sync_cli_format.go`, `internal/cli/sync_debug_events.go`, `main.go` | `spec/design/cli.md` | |
+| `internal/graph/` | `docs/design/graph-client.md` | `docs/reference/graph-api-quirks.md` |
+| `internal/graphtransport/` | `docs/design/graph-client.md` | |
+| `internal/tokenfile/` | `docs/design/graph-client.md` | |
+| `internal/config/` | `docs/design/config.md` | |
+| `internal/cli/drive_reset_sync_state.go`, `internal/cli/drive_rebind_root.go` | `docs/design/drive-identity.md` | `docs/design/sync-store.md`, `docs/design/sync-engine.md`, `docs/design/data-model.md` |
+| `internal/driveid/`, `internal/cli/drive*.go`, `internal/cli/purge.go` | `docs/design/drive-identity.md` | |
+| `internal/driveops/`, `internal/cli/get.go`, `internal/cli/put.go` | `docs/design/drive-transfers.md` | |
+| `pkg/quickxorhash/` | `docs/design/drive-transfers.md` | |
+| `internal/retry/` | `docs/design/retry.md` | |
+| `internal/errclass/` | `docs/design/error-model.md` | `docs/design/system.md` (carries its `GOVERNS:` line) |
+| `internal/localtrash/`, `internal/localpath/`, `internal/fsroot/`, `internal/namekey/`, `internal/sharedref/`, `internal/authstate/`, `internal/synctest/`, `internal/sync/internal/syncfixture/`, `internal/sync/internal/syncstoretest/`, `internal/panicguard/`, `internal/filelock/`, `internal/humanunit/` | `docs/design/system.md` | `docs/design/sync-execution.md` (local trash), `docs/design/sync-observation.md` (name keys, root identity) |
+| `internal/loglevel/` | `docs/design/cli.md` | `docs/reference/cli-output-guidelines.md` |
+| `internal/perf/` | `docs/design/system.md` | `docs/design/cli.md`, `docs/design/sync-control-plane.md` |
+| `internal/devtool/` | `docs/design/system.md` | |
+| `internal/synctree/` | `docs/design/system.md` | `docs/design/sync-engine.md`, `docs/design/sync-observation.md`, `docs/design/drive-transfers.md` |
+| `internal/logfile/` | `docs/design/cli.md` | `docs/requirements-configuration.md` |
+| `internal/sdnotify/`, `internal/cli/sync_notify.go` | `docs/design/cli.md` | `docs/design/sync-control-plane.md`, `docs/reference/cli-output-guidelines.md` |
+| `internal/sync/internal/syncobserve/` | `docs/design/sync-observation.md` | `docs/reference/onedrive-sync-behavior.md` |
+| `internal/sync/syncdomain/` | `docs/design/sync-domain.md` | `docs/design/sync-planning.md`, `docs/design/sync-store.md` |
+| `internal/sync/internal/syncplan/` | `docs/design/sync-planning.md` | `docs/reference/onedrive-sync-behavior.md` |
+| `internal/sync/internal/syncexec/` | `docs/design/sync-execution.md` | |
+| `internal/sync/` (the files directly in it: the engine), `internal/cli/sync_flow.go`, `internal/cli/sync_runtime.go` | `docs/design/sync-engine.md` | |
+| `internal/sync/syncshortcut/`, `internal/sync/syncstore/store_shortcut_roots.go`, `internal/sync/syncstore/store_shortcut_root_status_read.go` | `docs/design/sync-shortcut.md` | `docs/design/sync-engine.md`, `docs/design/sync-store.md` |
+| `internal/multisync/`, `internal/synccontrol/`, `internal/cli/sync.go` | `docs/design/sync-control-plane.md` | `docs/design/sync-engine.md`, `docs/design/config.md` |
+| `internal/sync/syncstore/`, `internal/cli/status.go`, `internal/cli/status_snapshot.go`, `internal/syncverify/` | `docs/design/sync-store.md` | `docs/design/data-model.md`, `docs/design/sync-execution.md`, `docs/design/sync-engine.md` |
+| `internal/cli/root.go`, `internal/cli/format.go`, `internal/cli/signal.go`, `internal/cli/auth*.go`, `internal/cli/account_lifecycle.go`, `internal/cli/account_view*.go`, `internal/cli/email_reconcile.go`, `internal/cli/shared*.go`, `internal/cli/get_shared.go`, `internal/cli/put_shared.go`, `internal/cli/ls.go`, `internal/cli/rm.go`, `internal/cli/mkdir.go`, `internal/cli/mv.go`, `internal/cli/cp.go`, `internal/cli/stat.go`, `internal/cli/replace_destination.go`, `internal/cli/pause.go`, `internal/cli/resume.go`, `internal/cli/sync_pause_resume.go`, `internal/cli/recycle_bin.go`, `internal/cli/recycle_bin_flow.go`, `internal/cli/trash.go`, `internal/cli/status*.go`, `internal/cli/perf.go`, `internal/cli/cleanup.go`, `internal/cli/failure_class.go`, `internal/cli/error_presentation.go`, `internal/cli/json_output.go`, `internal/cli/journal.go`, `internal/cli/console_log*.go`, `internal/cli/control_client.go`, `internal/cli/degraded_discovery.go`, `internal/cli/sync_console*.go`, `internal/cli/sync_render.go`, `internal/cli/sync_dir.go`, `internal/cli/sync_startup_messages.go`, `internal/cli/sync_cli_format.go`, `internal/cli/sync_debug_events.go`, `main.go` | `docs/design/cli.md` | |
 
 | Working on capability... | Requirements | Design docs |
 |--------------------------|-------------|-------------|
-| R-1 File Operations | `spec/requirements/file-operations.md` | `spec/design/cli.md`, `spec/design/drive-transfers.md` |
-| R-2 Sync | `spec/requirements/sync.md` | `spec/design/sync-*.md`, `spec/design/data-model.md` |
-| R-3 Drive Management | `spec/requirements/drive-management.md` | `spec/design/drive-identity.md`, `spec/design/config.md` |
-| R-4 Configuration | `spec/requirements/configuration.md` | `spec/design/config.md` |
-| R-5 Transfers | `spec/requirements/transfers.md` | `spec/design/drive-transfers.md` |
-| R-6 Non-Functional | `spec/requirements/non-functional.md` | `spec/design/system.md`, `spec/design/retry.md` |
+| R-1 File Operations | `docs/requirements-file-operations.md` | `docs/design/cli.md`, `docs/design/drive-transfers.md` |
+| R-2 Sync | `docs/requirements-sync.md` | `docs/design/sync-*.md`, `docs/design/data-model.md` |
+| R-3 Drive Management | `docs/requirements-drive-management.md` | `docs/design/drive-identity.md`, `docs/design/config.md` |
+| R-4 Configuration | `docs/requirements-configuration.md` | `docs/design/config.md` |
+| R-5 Transfers | `docs/requirements-transfers.md` | `docs/design/drive-transfers.md` |
+| R-6 Non-Functional | `docs/requirements-non-functional.md` | `docs/design/system.md`, `docs/design/retry.md` |
 
 Every production `.go` file under `internal/`, `pkg/`, and `cmd/` must be named
 by exactly one design doc's `GOVERNS:` line, every `` `TestXxx` `` cited as
@@ -233,12 +236,12 @@ more specific pattern wins.
    `non_actionable` (with `reason`), and fold every actionable one into this increment. It also
    reads the newest scheduled run of `main` (R-6.10.23): every failure is claimed by this
    increment, and a claimed failure is fixed in it, root cause from the run's logs, recorded in
-   [live-incidents.md](spec/reference/live-incidents.md); or it is reported as held by another
+   [live-incidents.md](docs/reference/live-incidents.md); or it is reported as held by another
    branch. Hand back a claim beyond this increment with `go run ./cmd/devtool nightly release
    --branch <branch> --key <key>` and say so in the report. A failing model seed prints
    `seed-replay: <command>`: replay it at the commit the run tested, keep the seed as a named
    test, and close its `seed-failure` issue with `Closes #N`. For a live failure, search
-   [live-incidents.md](spec/reference/live-incidents.md) first. Read the open issues, the
+   [live-incidents.md](docs/reference/live-incidents.md) first. Read the open issues, the
    governing design doc and requirements (routing table), and fix any drift between docs and
    code before building on it.
 2. **Ready**: write the Definition of Ready in the PR body (below); if discovery later changes
@@ -300,7 +303,7 @@ and its fix: pre-merge refuses a body that misses a key the branch holds.
 
 What each profile and CI lane runs, its deadlines and how they scale with the cores, sharding,
 the nightly lanes, stress membership, seeds and the live buckets are specified in
-[system.md](spec/design/system.md), Verification Policy (R-6.10.22). What you do:
+[system.md](docs/design/system.md), Verification Policy (R-6.10.22). What you do:
 
 - Before a PR: the pre-pr stage (`pr` profile). `verify public` is the full tier: run it as the
   pre-PR gate (`verify public --dod --stage pre-pr`) only on a host that can finish it.
@@ -327,7 +330,7 @@ the nightly lanes, stress membership, seeds and the live buckets are specified i
 Increments are built in Claude Code cloud sessions on the `onedrive-go` cloud environment: an
 ephemeral Linux container running as root, GitHub reached through `gh`'s REST API (GraphQL is
 refused). The reasons and the environment's setup script are in
-[cloud-development.md](spec/reference/cloud-development.md).
+[cloud-development.md](docs/reference/cloud-development.md).
 
 - CI is the verification. Go tests run as the non-root `dev` user: as root on Linux, `devtool
   verify` runs them as `dev` whenever that user exists (`--as-user` names another).
@@ -338,7 +341,7 @@ refused). The reasons and the environment's setup script are in
   SHAs in its brief). Integrate a builder's commits as they are (cherry-pick), so
   `go run ./cmd/devtool worktree prune-merged` can prove them merged; post-merge runs it too.
 - You own the environment's fitness. At session start check it against
-  [cloud-development.md](spec/reference/cloud-development.md): the `onedrive-go` environment, the
+  [cloud-development.md](docs/reference/cloud-development.md): the `onedrive-go` environment, the
   pinned tools (golangci-lint, gofumpt, goimports) on `PATH`, the `dev` user, a deep enough
   clone. Repair the container, save the fix with the environment tools (each approved by the
   maintainer), and say in the report what was wrong.
@@ -387,7 +390,7 @@ curl to read the test data and write rotated tokens back.
   tonimelisma/onedrive-go/.github/workflows/release.yml --source-ref refs/heads/main`). The path
   of that workflow and its `main` ref are the signing identity consumers check: never change
   either without moving every consumer's policy first. Versioning, the build and verification are
-  in [system.md](spec/design/system.md) and [CONTRIBUTING.md](CONTRIBUTING.md), Releases.
+  in [system.md](docs/design/system.md) and [CONTRIBUTING.md](CONTRIBUTING.md), Releases.
 
 ## Privacy review
 

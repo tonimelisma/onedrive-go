@@ -2,16 +2,16 @@
 
 `B-NNN` identifiers appear in code comments throughout this repository. They
 are **historical provenance markers** from a backlog document (`BACKLOG.md`)
-that was dissolved when planned work moved into `spec/` as `[planned]` items.
+that was dissolved when planned work moved into the requirement files as `[planned]` items.
 
 The backlog itself no longer exists. These IDs are retained deliberately, and
 only as historical labels: they let you recover the original discussion by
 searching git history (`git log -S B-207`). They are **not** live references,
-and nothing in `spec/` resolves them.
+and nothing in `docs/` resolves them.
 
 ## Rules
 
-- Do not add new `B-NNN` identifiers to code. New work is tracked in `spec/`.
+- Do not add new `B-NNN` identifiers to code. New work is tracked in GitHub issues.
 - A comment must carry its own meaning. Never write a comment whose only
   content is a pointer to one of these IDs.
 - Every `B-NNN` cited in Go code must be listed below. Every profile's

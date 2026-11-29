@@ -1,5 +1,5 @@
 // Package errclass defines the repository's canonical runtime failure classes,
-// documented in spec/design/error-model.md. Boundary packages consume this
+// documented in docs/design/error-model.md. Boundary packages consume this
 // shared vocabulary rather than re-declaring local enums.
 package errclass
 
@@ -8,7 +8,7 @@ const (
 )
 
 // Class is the executable source of truth for the cross-cutting failure model
-// documented in spec/design/error-model.md.
+// documented in docs/design/error-model.md.
 type Class uint8
 
 const (
