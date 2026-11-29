@@ -30,6 +30,7 @@ func newReleaseRepo(t *testing.T) *releaseRepo {
 
 	repo := &releaseRepo{t: t, dir: t.TempDir()}
 	repo.git("init", "--quiet", "--initial-branch=main")
+	noAutoMaintenance(t, repo.dir)
 
 	return repo
 }

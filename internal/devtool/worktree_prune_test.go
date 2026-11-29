@@ -40,8 +40,10 @@ func newPruneTestRepo(t *testing.T) *pruneTestRepo {
 
 	origin := filepath.Join(canonicalTempDir(t), "origin.git")
 	pruneGit(t, "", "init", "--bare", "--initial-branch=main", origin)
+	noAutoMaintenance(t, origin)
 	mainRoot := filepath.Join(canonicalTempDir(t), "repo")
 	pruneGit(t, "", "clone", origin, mainRoot)
+	noAutoMaintenance(t, mainRoot)
 	pruneGit(t, mainRoot, "checkout", "-B", "main")
 	pruneGit(t, mainRoot, "config", "user.name", "Test User")
 	pruneGit(t, mainRoot, "config", "user.email", "test@example.com")
@@ -114,7 +116,45 @@ func pruneGit(t *testing.T, cwd string, args ...string) {
 	require.NoError(t, err, string(output))
 }
 
+// noAutoMaintenance turns off git's auto maintenance in the test repository
+// at dir, for the test's git commands and the code under test alike. After a
+// commit, fetch or push (a push starts it in the receiving repository), git
+// runs `git maintenance run --auto --detach`, which outlives the command and
+// holds objects/maintenance.lock; one still running when the test ends fails
+// t.TempDir's cleanup with "objects: directory not empty".
+func noAutoMaintenance(t *testing.T, dir string) {
+	t.Helper()
+
+	pruneGit(t, dir, "config", "maintenance.auto", "false")
+}
+
 func neverRunning(int, string) bool { return false }
+
+// Validates: R-6.10.37
+//
+// A test repository's commits and pushes start no background git: auto
+// maintenance outlives the command that started it and writes into the
+// repository, racing the test's TempDir cleanup.
+func TestNewPruneTestRepo_StartsNoBackgroundMaintenance(t *testing.T) {
+	t.Parallel()
+
+	repo := newPruneTestRepo(t)
+	trace := filepath.Join(t.TempDir(), "trace2.json")
+	require.NoError(t, os.WriteFile(filepath.Join(repo.mainRoot, "traced.txt"), []byte("traced\n"), 0o600))
+	for _, args := range [][]string{{"add", "traced.txt"}, {"commit", "-m", "traced"}, {"push", "origin", "main"}} {
+		//nolint:gosec // test drives git against a temporary repository with explicit args.
+		cmd := exec.CommandContext(t.Context(), "git", args...)
+		cmd.Dir = repo.mainRoot
+		cmd.Env = append(os.Environ(), "GIT_TRACE2_EVENT="+trace)
+		output, err := cmd.CombinedOutput()
+		require.NoError(t, err, string(output))
+	}
+
+	events, err := os.ReadFile(trace) //nolint:gosec // the test's own trace file.
+	require.NoError(t, err)
+	require.Contains(t, string(events), `"receive-pack"`, "the trace must cover the push into origin")
+	assert.Zero(t, strings.Count(string(events), `"maintenance","run"`), "git maintenance runs started by add, commit and push")
+}
 
 // Validates: R-6.10.37
 func TestPruneMergedWorktrees_RemovesSquashMergedAndAncestorBuilders(t *testing.T) {
