@@ -96,9 +96,11 @@ func TestRunCleanupAuditClassifiesARealRepository(t *testing.T) {
 
 	remoteRoot := filepath.Join(t.TempDir(), "origin.git")
 	cleanupTestGit(t, "", "init", "--bare", remoteRoot)
+	noAutoMaintenance(t, remoteRoot)
 
 	repoRoot := filepath.Join(t.TempDir(), "repo")
 	cleanupTestGit(t, "", "clone", remoteRoot, repoRoot)
+	noAutoMaintenance(t, repoRoot)
 	cleanupTestGit(t, repoRoot, "checkout", "-b", "main")
 	cleanupTestGit(t, repoRoot, "config", "user.name", "Test User")
 	cleanupTestGit(t, repoRoot, "config", "user.email", "test@example.com")
