@@ -161,7 +161,7 @@ func TestSkipRepositoryRuleDirNamesTheSkippedFolders(t *testing.T) {
 	for _, dir := range repoWalkSkippedDirs() {
 		assert.True(t, skipRepositoryRuleDir(filepath.Base(dir)), dir)
 	}
-	for _, name := range []string{"internal", "spec", "e2e", "testdata", ".github", "cmd"} {
+	for _, name := range []string{"internal", "docs", "e2e", "testdata", ".github", "cmd"} {
 		assert.False(t, skipRepositoryRuleDir(name), name)
 	}
 }

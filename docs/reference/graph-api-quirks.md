@@ -823,7 +823,7 @@ figure is the per-user limit for business drives, 3,000 requests per 5
 minutes (about 10 a second); personal limits are unpublished. The sync engine
 therefore takes admitted work back when a throttle activates, sends nothing
 to the drive before the deadline, probes once, and ramps re-admission
-(`spec/design/sync-engine.md`, "Release ramps", R-6.8.24; checked
+(`docs/design/sync-engine.md`, "Release ramps", R-6.8.24; checked
 2026-11-01).
 
 Do not rely on `RateLimit-*` headers. Microsoft's current SharePoint Online

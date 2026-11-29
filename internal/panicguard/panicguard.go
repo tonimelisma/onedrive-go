@@ -4,7 +4,7 @@
 // stack of the goroutine that panicked, and returned as an error that wraps
 // ErrPanic. A boundary that ends its work through a cancel hands the cancel
 // AsCancelCause of that error. What each boundary then does with the error is
-// set by R-6.3.8 and R-6.3.10 (spec/requirements/non-functional.md); this
+// set by R-6.3.8 and R-6.3.10 (docs/requirements-non-functional.md); this
 // package adds no rule of its own.
 //
 // It is a leaf package: it imports only the standard library, so the CLI, the

@@ -143,7 +143,7 @@ func templateCommentedKeys(template string) []string {
 func docFieldKeys(t *testing.T, header string) []string {
 	t.Helper()
 
-	docPath := filepath.Join(repoRootFromConfigPackage(t), "spec", "design", "config.md")
+	docPath := filepath.Join(repoRootFromConfigPackage(t), "docs", "design", "config.md")
 	//nolint:gosec // test intentionally reads a repo-owned doc path
 	data, err := os.ReadFile(docPath)
 	require.NoError(t, err)
@@ -179,7 +179,7 @@ func repoFilesContainBannedTerms(t *testing.T, root string, banned []string) []s
 		filepath.Join(root, "AGENTS.md"),
 		filepath.Join(root, "CLAUDE.md"),
 		filepath.Join(root, "internal"),
-		filepath.Join(root, "spec"),
+		filepath.Join(root, "docs"),
 	}
 
 	for _, start := range roots {

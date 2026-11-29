@@ -22,7 +22,7 @@ A OneDrive command-line client and two-way sync client for Linux and macOS.
 File commands, two-way sync, drive management, configuration and transfers
 are implemented and covered by tests; some status and retry details are still
 being finished, and performance has not been measured yet. The
-[requirements](spec/requirements/index.md) are the source of truth for what
+[requirements](docs/requirements.md) are the source of truth for what
 each capability does and how far it is proven.
 
 ## What it does
@@ -302,9 +302,9 @@ described in [SECURITY.md](SECURITY.md).
 ## Contributing
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) and the
-[developer onboarding guide](spec/reference/developer-onboarding.md).
-Behavior is specified in [spec/requirements](spec/requirements/) and
-[spec/design](spec/design/).
+[developer onboarding guide](docs/reference/developer-onboarding.md).
+Behavior is specified in the [requirements](docs/requirements.md) and the
+[design docs](docs/design/); [docs/index.md](docs/index.md) maps every doc.
 
 ## License
 

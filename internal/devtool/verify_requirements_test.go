@@ -15,14 +15,14 @@ func writeRequirementFixture(t *testing.T, requirements, design, goSource string
 	t.Helper()
 
 	root := t.TempDir()
-	require.NoError(t, os.MkdirAll(filepath.Join(root, specRequirementsDir), 0o750))
-	require.NoError(t, os.MkdirAll(filepath.Join(root, specDesignDir), 0o750))
+	require.NoError(t, os.MkdirAll(filepath.Join(root, "docs"), 0o750))
+	require.NoError(t, os.MkdirAll(filepath.Join(root, designDocsDir), 0o750))
 	require.NoError(t, os.MkdirAll(filepath.Join(root, "internal", "demo"), 0o750))
 
 	require.NoError(t, os.WriteFile(
-		filepath.Join(root, specRequirementsDir, "reqs.md"), []byte(requirements), 0o600))
+		filepath.Join(root, "docs", "requirements-reqs.md"), []byte(requirements), 0o600))
 	require.NoError(t, os.WriteFile(
-		filepath.Join(root, specDesignDir, "design.md"), []byte(design), 0o600))
+		filepath.Join(root, designDocsDir, "design.md"), []byte(design), 0o600))
 	require.NoError(t, os.WriteFile(
 		filepath.Join(root, "internal", "demo", "demo_test.go"), []byte(goSource), 0o600))
 
@@ -131,15 +131,15 @@ func TestRequirementTraceability_RefusesAnIDDefinedTwice(t *testing.T) {
 		"Implements: R-1 [verified]\n",
 		"package demo\n\n// Validates: R-1.1\nfunc TestThing() {}\n")
 	require.NoError(t, os.WriteFile(
-		filepath.Join(root, specRequirementsDir, "more.md"),
+		filepath.Join(root, "docs", "requirements-more.md"),
 		[]byte("## R-2 Other\n\n- R-1.1: does a different thing. [planned]\n"), 0o600))
 
 	var stdout bytes.Buffer
 	err := runRequirementTraceability(t.Context(), nil, root, nil, &stdout, io.Discard)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "R-1.1 is defined by more than one requirement line")
-	assert.Contains(t, err.Error(), "spec/requirements/more.md:3")
-	assert.Contains(t, err.Error(), "spec/requirements/reqs.md:3")
+	assert.Contains(t, err.Error(), "docs/requirements-more.md:3")
+	assert.Contains(t, err.Error(), "docs/requirements-reqs.md:3")
 	assert.NotContains(t, err.Error(), "R-1.2", "an ID defined once is not reported")
 }
 

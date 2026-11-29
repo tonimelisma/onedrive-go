@@ -978,12 +978,12 @@ left set aside in the sync folder. Purge expires committed entries after 30
 days and only removes reservations whose directory holds no file at all; it
 never deletes an uncommitted file. The crash point `delete.local_trashed`
 sits exactly between the move and the commit, and `delete.remote_done` right
-after a Graph DELETE succeeds (D-091, `spec/design/sync-engine.md`). Restore
+after a Graph DELETE succeeds (D-091, `docs/design/sync-engine.md`). Restore
 changes the sync folder only through its rooted capability (`putBack`,
 R-6.4.8): the trash lives under the data directory, outside every sync
 folder, and is reached by path, while the target's missing folders, the move
 and any copy go through `synctree`. It never overwrites (the sync tree's
-no-replace rename, `spec/design/system.md`: renameat2 `RENAME_NOREPLACE` on
+no-replace rename, `docs/design/system.md`: renameat2 `RENAME_NOREPLACE` on
 Linux, `renameatx_np RENAME_EXCL` on macOS, link and unlink elsewhere, and on
 filesystems without hard links an `O_EXCL` create plus copy, which is not
 atomic but never replaces, all on folder descriptors: the target's folder

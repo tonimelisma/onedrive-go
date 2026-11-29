@@ -528,7 +528,7 @@ func rewindBody(req *http.Request) error {
 }
 
 // isRetryable reports whether the given HTTP status code should be retried:
-// the retryable status set of spec/design/retry.md.
+// the retryable status set of docs/design/retry.md.
 func isRetryable(code int) bool {
 	switch code {
 	case http.StatusRequestTimeout, // 408

@@ -8,7 +8,7 @@ Implements: R-6.1.6 [planned], R-6.1.7 [planned], R-6.1.8 [planned], R-6.1.9 [pl
 
 The repository needs a first-class way to do three related but distinct jobs:
 
-1. prove or falsify the performance targets in [non-functional.md](../requirements/non-functional.md)
+1. prove or falsify the performance targets in [non-functional.md](../requirements-non-functional.md)
 2. help maintainers find real bottlenecks in representative sync workloads
 3. publish honest, reproducible representative results for users without
    turning the README into an unsourced marketing claim
@@ -374,7 +374,7 @@ Planned output layers:
   benchmark artifacts
 - `benchmarks/releases/<version>/reports/*.md`: committed release-version
   generated reports
-- `spec/reference/performance-benchmarks.md`: curated methodology and current
+- `docs/reference/performance-benchmarks.md`: curated methodology and current
   representative results
 - `README.md`: a short "Representative Performance" section that links back to
   the full benchmark report and methodology
@@ -702,7 +702,7 @@ outlives a run, which the test drive's whole-drive e2e syncs make costly.
 ### Increment 5: Reporting Surface And Simple README Update
 
 - add generated Markdown report output
-- add `spec/reference/performance-benchmarks.md`
+- add `docs/reference/performance-benchmarks.md`
 - add a small README summary section backed by generated artifacts
 - include a representative-results table that cites machine, date, scenario,
   config profile, and run count

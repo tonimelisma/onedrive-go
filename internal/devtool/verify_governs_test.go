@@ -13,7 +13,7 @@ import (
 
 // governsFixture builds a throwaway repo with the directory shape the check
 // expects: production Go files under internal/, and design docs under
-// spec/design.
+// docs/design.
 type governsFixture struct {
 	root string
 }
@@ -35,7 +35,7 @@ func (f governsFixture) writeGo(t *testing.T, rel string, body string) {
 func (f governsFixture) writeDoc(t *testing.T, name string, body string) {
 	t.Helper()
 
-	path := filepath.Join(f.root, "spec", "design", name)
+	path := filepath.Join(f.root, "docs", "design", name)
 	require.NoError(t, mkdirAll(filepath.Dir(path)))
 	require.NoError(t, writeFile(path, []byte(body)))
 }
@@ -126,7 +126,7 @@ func TestSpecGoverns_RejectsEquallySpecificDoubleOwnership(t *testing.T) {
 	err := f.run(t)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "governed by multiple design docs at equal pattern specificity")
-	assert.Contains(t, err.Error(), "spec/design/a.md, spec/design/b.md")
+	assert.Contains(t, err.Error(), "docs/design/a.md, docs/design/b.md")
 }
 
 // Validates: R-6.10.5
@@ -207,8 +207,8 @@ func TestSpecGoverns_RejectsDeadRoutingTableReference(t *testing.T) {
 	f := newGovernsFixture(t)
 	f.writeGo(t, "internal/thing/thing.go", "package thing\n")
 	f.writeDoc(t, "thing.md", "# Thing\n\nGOVERNS: internal/thing/*.go\n")
-	f.writeRoutingTable(t, "| `internal/thing/thing.go` | `spec/design/thing.md` |\n"+
-		"| `internal/thing/gone.go` | `spec/design/thing.md` |\n")
+	f.writeRoutingTable(t, "| `internal/thing/thing.go` | `docs/design/thing.md` |\n"+
+		"| `internal/thing/gone.go` | `docs/design/thing.md` |\n")
 
 	err := f.run(t)
 	require.Error(t, err)
@@ -223,7 +223,7 @@ func TestSpecGoverns_AcceptsResolvableRoutingTable(t *testing.T) {
 	f := newGovernsFixture(t)
 	f.writeGo(t, "internal/thing/thing.go", "package thing\n")
 	f.writeDoc(t, "thing.md", "# Thing\n\nGOVERNS: internal/thing/*.go\n")
-	f.writeRoutingTable(t, "| `internal/thing/*.go` | `spec/design/thing.md` |\n")
+	f.writeRoutingTable(t, "| `internal/thing/*.go` | `docs/design/thing.md` |\n")
 
 	require.NoError(t, f.run(t))
 }
@@ -238,7 +238,7 @@ func TestSpecGoverns_ReadsARowIndentedBySpaces(t *testing.T) {
 	f := newGovernsFixture(t)
 	f.writeGo(t, "internal/thing/thing.go", "package thing\n")
 	f.writeDoc(t, "thing.md", "# Thing\n\nGOVERNS: internal/thing/*.go\n")
-	f.writeRoutingTable(t, "   | `internal/thing/gone.go` | `spec/design/thing.md` |\n")
+	f.writeRoutingTable(t, "   | `internal/thing/gone.go` | `docs/design/thing.md` |\n")
 
 	require.ErrorContains(t, f.run(t),
 		`CLAUDE.md: line 3: routing table references "internal/thing/gone.go", which matches no file`)
@@ -256,8 +256,8 @@ func TestSpecGoverns_ChecksOnlyTheRoutingTableRows(t *testing.T) {
 	f := newGovernsFixture(t)
 	f.writeGo(t, "internal/thing/thing.go", "package thing\n")
 	f.writeDoc(t, "thing.md", "# Thing\n\nGOVERNS: internal/thing/*.go\n")
-	f.writeRoutingTable(t, "| `internal/thing/*.go` | `spec/design/thing.md` |\n\n"+
-		"Prose under the table naming `internal/gone/` and `spec/gone.md`.\n\n"+
+	f.writeRoutingTable(t, "| `internal/thing/*.go` | `docs/design/thing.md` |\n\n"+
+		"Prose under the table naming `internal/gone/` and `docs/gone.md`.\n\n"+
 		"## Dev Process\n\n"+
 		"Release tags live under `refs/tags/`.\n"+
 		"| `internal/elsewhere/gone.go` | a table in another section |\n")

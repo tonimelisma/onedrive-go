@@ -7,10 +7,10 @@ Definition of Done checklists, are in [CLAUDE.md](CLAUDE.md) (also available as
 
 ## Where to start
 
-- [Developer onboarding guide](spec/reference/developer-onboarding.md): an
+- [Developer onboarding guide](docs/reference/developer-onboarding.md): an
   architecture tour and a reading order.
-- [System architecture](spec/design/system.md).
-- [Requirements](spec/requirements/index.md): what each capability must do and
+- [System architecture](docs/design/system.md).
+- [Requirements](docs/requirements.md): what each capability must do and
   its status (`verified`, `implemented`, `designed`, `planned`, `future`).
 - The routing table in [CLAUDE.md](CLAUDE.md) names the design doc to read
   before changing each package.
@@ -87,7 +87,7 @@ measured.
 
 Work is done in Claude Code cloud sessions, one PR-backed increment at a
 time on the session's assigned branch, each started from the current
-`origin/main` (`spec/reference/cloud-development.md` explains the setup).
+`origin/main` (`docs/reference/cloud-development.md` explains the setup).
 Builder subagents work in worktrees the harness makes under
 `.claude/worktrees`; once their work is in `origin/main`,
 `go run ./cmd/devtool worktree prune-merged` removes them.
@@ -134,7 +134,7 @@ of the merge commit to succeed, prunes the merged builder worktrees, and ends
 with the read-only cleanup audit. How the two CI waits decide that CI has
 stalled, which cancelled jobs they rerun and how GitHub requests are retried
 is in the Verification Policy of
-[system.md](spec/design/system.md).
+[system.md](docs/design/system.md).
 
 ## Releases
 
@@ -180,7 +180,7 @@ for its SHA:
   shared-library claims require matching live coverage.
 - Any public performance claim has a repo-owned benchmark artifact with
   scenario, machine, date, method, and subject-under-test context (see
-  [performance-benchmarking.md](spec/design/performance-benchmarking.md)); the
+  [performance-benchmarking.md](docs/design/performance-benchmarking.md)); the
   live benchmark runs only by dispatch of `.github/workflows/bench.yml` from
   `main`, whose `bench-result` artifact is that artifact.
 - Side-effect expectations are current, especially dry-run and destructive

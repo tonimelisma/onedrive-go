@@ -3,8 +3,8 @@
 This page explains how onedrive-go decides what to copy, what to delete and
 what to keep when both sides have changed, and where its protection currently
 ends. The engineering rules behind it are the safety invariants in
-[non-functional requirements R-6.2 and R-6.4](../spec/requirements/non-functional.md)
-and the decision tables in [sync-planning.md](../spec/design/sync-planning.md).
+[non-functional requirements R-6.2 and R-6.4](requirements-non-functional.md)
+and the decision tables in [sync-planning.md](design/sync-planning.md).
 
 ## The baseline: what was last synced
 

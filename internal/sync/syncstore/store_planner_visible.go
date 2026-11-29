@@ -41,7 +41,7 @@ const (
 	// INSERT ... VALUES (multiRowInsertSQL appends the row tuples): one
 	// statement per row cost 170 µs compiled each time and 48 µs prepared
 	// once, a 200-row statement 16 µs a row (BenchmarkReplacePlannerVisibleState,
-	// spec/design/performance-benchmarking.md).
+	// docs/design/performance-benchmarking.md).
 	sqlInsertPlannerVisibleLocalStatePrefix = `INSERT INTO planner_visible_local_state
 		(path, item_type, hash, size, mtime, ctime, local_device, local_inode, local_birth_time, local_has_identity)
 		VALUES `

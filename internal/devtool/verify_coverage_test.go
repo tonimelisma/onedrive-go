@@ -23,7 +23,7 @@ func writeCoverageRequirement(t *testing.T, repoRoot string, percent string) {
 	t.Helper()
 
 	require.NoError(t, writeFile(
-		filepath.Join(repoRoot, specRequirementsDir, coverageRequirementFile),
+		filepath.Join(repoRoot, coverageRequirementFile),
 		[]byte("- "+coverageRequirementID+": Total statement coverage, measured over all packages, "+
 			"shall not drop below "+percent+"% in the verification gate.\n"),
 	))
@@ -44,7 +44,7 @@ func TestRequiredCoverageReadsRequirement(t *testing.T) {
 	assert.Positive(t, required)
 	assert.LessOrEqual(t, required, maxCoveragePercent)
 
-	data, err := readFile(filepath.Join(repoRoot, specRequirementsDir, coverageRequirementFile))
+	data, err := readFile(filepath.Join(repoRoot, coverageRequirementFile))
 	require.NoError(t, err)
 
 	var requirementLine string
@@ -104,7 +104,7 @@ func TestRequiredCoverageRejectsUnusableRequirement(t *testing.T) {
 
 			repoRoot := t.TempDir()
 			require.NoError(t, writeFile(
-				filepath.Join(repoRoot, specRequirementsDir, coverageRequirementFile),
+				filepath.Join(repoRoot, coverageRequirementFile),
 				[]byte(tc.contents),
 			))
 

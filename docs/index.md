@@ -1,0 +1,74 @@
+# Docs
+
+A map of every doc, one line each, saying what question it answers.
+
+## Engineering record
+
+- [Requirements](requirements.md): platforms, non-goals, the capability map and the status
+  legend. Each capability's requirements are in its own file:
+  [R-1 file operations](requirements-file-operations.md), [R-2 sync](requirements-sync.md),
+  [R-3 drive management](requirements-drive-management.md),
+  [R-4 configuration](requirements-configuration.md), [R-5 transfers](requirements-transfers.md),
+  [R-6 non-functional](requirements-non-functional.md).
+- [Lessons](lessons.md): rules learned the hard way, research findings and open problems.
+
+### Design, one doc per module (each starts with `GOVERNS:`)
+
+- [System architecture](design/system.md): package boundaries, dependency rules, the
+  verification policy, releases.
+- [CLI](design/cli.md): commands, output, logging, the control-socket client.
+- [Configuration](design/config.md): the config file, its fields and how it is written.
+- [Drive identity](design/drive-identity.md): drive IDs, accounts, catalog, root rebinding.
+- [Drive transfers](design/drive-transfers.md): uploads, downloads, hashes.
+- [Graph client](design/graph-client.md): Microsoft Graph I/O, auth, tokens.
+- [Retry](design/retry.md): retry and backoff policy.
+- [Error model](design/error-model.md): error classes and how they cross boundaries.
+- [Degraded mode](design/degraded-mode.md): how a failure is isolated to the smallest safe scope.
+- [Data model](design/data-model.md): the state database schema.
+- [Threat model](design/threat-model.md): what is protected and from whom.
+- [Performance benchmarking](design/performance-benchmarking.md): `devtool bench` and
+  `status --perf`.
+- Sync, by authority: [engine](design/sync-engine.md), [domain](design/sync-domain.md),
+  [observation](design/sync-observation.md), [planning](design/sync-planning.md),
+  [execution](design/sync-execution.md), [store](design/sync-store.md),
+  [shortcuts](design/sync-shortcut.md), [control plane](design/sync-control-plane.md).
+
+### Reference
+
+- [Developer onboarding](reference/developer-onboarding.md): where the code is and how to
+  work on it.
+- [Cloud development](reference/cloud-development.md): the cloud session environment.
+- [Graph API quirks](reference/graph-api-quirks.md) and
+  [Graph API surface](reference/graph-api-surface.md): what Graph really does, and what we use.
+- [Live incidents](reference/live-incidents.md),
+  [live recurring families](reference/live-recurring-families.md) and
+  [live probes](reference/live-probes.md): live CI failures, their diagnosis, and direct Graph probes.
+- [OneDrive sync behavior](reference/onedrive-sync-behavior.md),
+  [OneDrive filtering](reference/onedrive-filtering.md) and
+  [OneDrive glossary](reference/onedrive-glossary.md): the service's model and vocabulary.
+- [CLI output guidelines](reference/cli-output-guidelines.md): how output is worded.
+- [Sync ecosystem](reference/sync-ecosystem.md) and
+  [output by user journey vs abraunegg/onedrive](reference/output-journeys-vs-abraunegg.md):
+  research on other clients.
+- [Rearchitecture candidates](reference/rearchitecture-candidates.md): structural changes that would rule out whole defect classes.
+- [Retired backlog IDs](reference/retired-backlog-ids.md): what the `B-NNN` markers in code are.
+
+## User documentation
+
+- [Configuration](configuration.md), [safety](safety.md), [scripting](scripting.md),
+  [running as a service](running-as-a-service.md), [troubleshooting](troubleshooting.md),
+  [limitations](limitations.md), [FAQ](faq.md) and
+  [comparison with other clients](comparison.md).
+
+## Old paths
+
+The engineering record lived under `spec/` until it moved here. A path cited in an issue, a
+commit or an old PR maps as follows; requirement IDs did not change.
+
+| Old path | New path |
+| --- | --- |
+| `spec/requirements/index.md` | `docs/requirements.md` |
+| `spec/requirements/<area>.md` | `docs/requirements-<area>.md` |
+| `spec/design/<module>.md` | `docs/design/<module>.md` |
+| `spec/reference/<topic>.md` | `docs/reference/<topic>.md` |
+| `spec/lessons.md` | `docs/lessons.md` |

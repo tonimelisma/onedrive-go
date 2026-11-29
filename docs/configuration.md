@@ -6,7 +6,7 @@ present as a commented-out default, and adds a section for your main drive;
 add filters.
 
 The engineering reference for the same schema is the
-[Field Reference in spec/design/config.md](../spec/design/config.md#field-reference).
+[Field Reference in docs/design/config.md](design/config.md#field-reference).
 
 ## Where the file is
 

@@ -31,7 +31,7 @@ of its data-safety protections are listed separately in
   so no speed or memory claims are made. The one repo benchmark so far
   measures sync planning cost: a quiet pass over 100,000 synced files spends
   about 23 s in planning queries on a 2-core machine
-  (`spec/design/performance-benchmarking.md`).
+  (`docs/design/performance-benchmarking.md`).
 
 ## Command limits
 

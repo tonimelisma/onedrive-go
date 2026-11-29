@@ -29,7 +29,7 @@ import (
 // above it, at the OneDrive name keys of its path and of those folders, or
 // with the content it writes or removes, so the partners are found through
 // indexes built once (dependencyIndex) and each rule costs the path's depth,
-// not the plan's size (spec/design/performance-benchmarking.md).
+// not the plan's size (docs/design/performance-benchmarking.md).
 func buildDependencies(actions []syncdomain.Action) [][]int {
 	deps, _ := buildDependencyGraph(actions)
 

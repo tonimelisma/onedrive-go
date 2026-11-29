@@ -599,7 +599,7 @@ func TestPlanShortcutRootReleaseCleanupSendsANonEmptyRootBackToTheFinalDrain(t *
 func assertShortcutStatusTextIsUserVocabulary(t *testing.T, state ShortcutRootState, texts ...string) {
 	t.Helper()
 	// Words from the implementation that must not reach the default `status`
-	// text (spec/reference/cli-output-guidelines.md section 5).
+	// text (docs/reference/cli-output-guidelines.md section 5).
 	internalTerms := []string{
 		"alias", "parent engine", "parent-engine", "child", "mount", "projection", "protected", "release", "_",
 	}

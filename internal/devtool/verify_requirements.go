@@ -14,8 +14,10 @@ import (
 )
 
 const (
-	specRequirementsDir = "spec/requirements"
-	verifiedStatus      = "verified"
+	// requirementFilesGlob names the requirement files: docs/requirements.md,
+	// the map, and one docs/requirements-<area>.md per capability.
+	requirementFilesGlob = "docs/requirements*.md"
+	verifiedStatus       = "verified"
 )
 
 var (
@@ -97,7 +99,7 @@ func findRequirementViolations(repoRoot string) ([]checkViolation, error) {
 		if !requirementKnown(ref.ID, declarations.declared) {
 			violations = append(violations, checkViolation{
 				Location: ref.Location,
-				Detail:   fmt.Sprintf("%s is not declared in %s", ref.ID, specRequirementsDir),
+				Detail:   fmt.Sprintf("%s is not declared in %s", ref.ID, requirementFilesGlob),
 			})
 		}
 	}
@@ -121,7 +123,7 @@ func duplicateRequirementDefinitions(definedAt map[string][]string) []checkViola
 	violations := make([]checkViolation, 0, len(duplicated))
 	for _, id := range duplicated {
 		violations = append(violations, checkViolation{
-			Location: specRequirementsDir,
+			Location: requirementFilesGlob,
 			Detail: fmt.Sprintf("%s is defined by more than one requirement line (%s); give each its own ID",
 				id, strings.Join(definedAt[id], ", ")),
 		})
@@ -191,7 +193,7 @@ func unevidencedVerifiedRequirements(
 	violations := make([]checkViolation, 0, len(unevidenced))
 	for _, id := range unevidenced {
 		violations = append(violations, checkViolation{
-			Location: specRequirementsDir,
+			Location: requirementFilesGlob,
 			Detail: fmt.Sprintf(
 				"%s is marked [%s] but no test cites it and no design doc implements it",
 				id, verifiedStatus),
@@ -207,29 +209,20 @@ func readDeclaredRequirements(repoRoot string) (requirementDeclarations, error) 
 		statuses:  make(map[string]string),
 		definedAt: make(map[string][]string),
 	}
-	dir := filepath.Join(repoRoot, specRequirementsDir)
-
-	entries, err := os.ReadDir(dir)
+	// A tree with no requirement files declares nothing. Any reference is then
+	// reported as unresolved, which is the correct answer and keeps the rule
+	// meaningful on trees that do not carry the requirements.
+	paths, err := filepath.Glob(filepath.Join(repoRoot, requirementFilesGlob))
 	if err != nil {
-		// A tree with no requirements declares nothing. Any reference is then
-		// reported as unresolved, which is the correct answer and keeps the
-		// rule meaningful on trees that do not carry the spec.
-		if errors.Is(err, os.ErrNotExist) {
-			return declarations, nil
-		}
-
-		return requirementDeclarations{}, fmt.Errorf("read %s: %w", specRequirementsDir, err)
+		return requirementDeclarations{}, fmt.Errorf("list %s: %w", requirementFilesGlob, err)
 	}
 
-	for _, entry := range entries {
-		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".md") {
-			continue
-		}
+	sort.Strings(paths)
 
-		path := filepath.Join(dir, entry.Name())
+	for _, path := range paths {
 		data, readErr := os.ReadFile(path) //nolint:gosec // repo-relative verifier input
 		if readErr != nil {
-			return requirementDeclarations{}, fmt.Errorf("read %s: %w", entry.Name(), readErr)
+			return requirementDeclarations{}, fmt.Errorf("read %s: %w", repoRelative(repoRoot, path), readErr)
 		}
 
 		for lineNo, line := range strings.Split(string(data), "\n") {
@@ -346,7 +339,7 @@ func scanFileForValidatesRefs(repoRoot string, path string) ([]requirementRef, e
 }
 
 func collectImplementsRefs(repoRoot string) ([]requirementRef, error) {
-	dir := filepath.Join(repoRoot, specDesignDir)
+	dir := filepath.Join(repoRoot, designDocsDir)
 
 	entries, err := os.ReadDir(dir)
 	if err != nil {
@@ -354,7 +347,7 @@ func collectImplementsRefs(repoRoot string) ([]requirementRef, error) {
 			return nil, nil
 		}
 
-		return nil, fmt.Errorf("read %s: %w", specDesignDir, err)
+		return nil, fmt.Errorf("read %s: %w", designDocsDir, err)
 	}
 
 	var refs []requirementRef

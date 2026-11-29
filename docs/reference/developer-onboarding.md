@@ -180,8 +180,8 @@ Read these first:
 1. `README.md` and `CONTRIBUTING.md`
 2. `AGENTS.md`
 3. `CLAUDE.md`
-4. `spec/requirements/index.md`
-5. `spec/design/system.md`
+4. `docs/requirements.md`
+5. `docs/design/system.md`
 
 By the end of this step, you should know:
 
@@ -195,11 +195,11 @@ By the end of this step, you should know:
 
 Read the CLI and file-transfer path before sync:
 
-1. `spec/design/cli.md`
-2. `spec/design/config.md`
-3. `spec/design/drive-identity.md`
-4. `spec/design/graph-client.md`
-5. `spec/design/drive-transfers.md`
+1. `docs/design/cli.md`
+2. `docs/design/config.md`
+3. `docs/design/drive-identity.md`
+4. `docs/design/graph-client.md`
+5. `docs/design/drive-transfers.md`
 
 Then trace a real command through the code:
 
@@ -215,14 +215,14 @@ the full sync engine yet.
 
 Do not read `internal/sync` alphabetically. Read it in runtime order:
 
-1. `spec/design/sync-observation.md`
-2. `spec/design/sync-planning.md`
-3. `spec/design/sync-execution.md`
-4. `spec/design/sync-engine.md`
-5. `spec/design/sync-control-plane.md`
-6. `spec/design/sync-store.md`
-7. `spec/design/data-model.md`
-8. `spec/design/error-model.md`
+1. `docs/design/sync-observation.md`
+2. `docs/design/sync-planning.md`
+3. `docs/design/sync-execution.md`
+4. `docs/design/sync-engine.md`
+5. `docs/design/sync-control-plane.md`
+6. `docs/design/sync-store.md`
+7. `docs/design/data-model.md`
+8. `docs/design/error-model.md`
 
 This is the core of the repo.
 
@@ -240,14 +240,14 @@ You want to come away understanding:
 Read the reference material that captures provider behavior and recurring
 lessons:
 
-1. `spec/reference/graph-api-quirks.md`
-2. `spec/reference/onedrive-sync-behavior.md`
-3. `spec/reference/live-incidents.md`
-4. `spec/reference/live-recurring-families.md`
-5. `spec/reference/onedrive-glossary.md`
-6. `spec/reference/sync-ecosystem.md`
-7. `spec/reference/live-probes.md`
-8. `spec/reference/rearchitecture-candidates.md`
+1. `docs/reference/graph-api-quirks.md`
+2. `docs/reference/onedrive-sync-behavior.md`
+3. `docs/reference/live-incidents.md`
+4. `docs/reference/live-recurring-families.md`
+5. `docs/reference/onedrive-glossary.md`
+6. `docs/reference/sync-ecosystem.md`
+7. `docs/reference/live-probes.md`
+8. `docs/reference/rearchitecture-candidates.md`
 
 For live failures, read `live-incidents.md` first to find the chronology and
 matching evidence. Then use `live-recurring-families.md` to open the current
@@ -316,7 +316,7 @@ able to scan this table and place every top-level code area.
 | `e2e/` | Live end-to-end coverage against real OneDrive accounts | You are validating product behavior under real provider conditions |
 | `testutil/` | Shared general-purpose test helpers | You are writing package tests outside the sync-specific helpers |
 | `scripts/` | Credential/bootstrap/dev helper scripts | You are setting up local live-test or CI-supporting developer flows |
-| `spec/` | Requirements, design docs, and reference docs | You are learning or changing behavior |
+| `docs/` | Requirements, design docs, reference docs and user docs | You are learning or changing behavior |
 
 ### 5.2 Internal packages
 
@@ -667,40 +667,40 @@ use this:
 1. `README.md` and `CONTRIBUTING.md`
 2. `AGENTS.md`
 3. `CLAUDE.md`
-4. `spec/requirements/index.md`
-5. `spec/design/system.md`
+4. `docs/requirements.md`
+5. `docs/design/system.md`
 6. `cmd/devtool/main.go`
 7. `main.go`
 
 ### Day 2
 
-1. `spec/design/cli.md`
+1. `docs/design/cli.md`
 2. `internal/cli/root.go`
 3. one simple command family such as `ls.go` or `get.go`
-4. `spec/design/config.md`
+4. `docs/design/config.md`
 5. `internal/config/*`
-6. `spec/design/graph-client.md`
+6. `docs/design/graph-client.md`
 7. `internal/graph/*` and `internal/graphtransport/*`
-8. `spec/design/drive-transfers.md`
+8. `docs/design/drive-transfers.md`
 9. `internal/driveops/*`
 
 ### Days 3-5
 
-1. `spec/design/sync-observation.md`
-2. `spec/design/sync-planning.md`
-3. `spec/design/sync-execution.md`
-4. `spec/design/sync-engine.md`
-5. `spec/design/sync-control-plane.md`
-6. `spec/design/sync-store.md`
-7. `spec/design/data-model.md`
+1. `docs/design/sync-observation.md`
+2. `docs/design/sync-planning.md`
+3. `docs/design/sync-execution.md`
+4. `docs/design/sync-engine.md`
+5. `docs/design/sync-control-plane.md`
+6. `docs/design/sync-store.md`
+7. `docs/design/data-model.md`
 8. matching `internal/sync/*`, `internal/multisync/*`, `internal/synccontrol/*`
 
 ### Week 2
 
-1. `spec/reference/graph-api-quirks.md`
-2. `spec/reference/onedrive-sync-behavior.md`
-3. `spec/reference/live-incidents.md`
-4. `spec/reference/live-recurring-families.md`
+1. `docs/reference/graph-api-quirks.md`
+2. `docs/reference/onedrive-sync-behavior.md`
+3. `docs/reference/live-incidents.md`
+4. `docs/reference/live-recurring-families.md`
 5. `internal/devtool/*`
 6. `e2e/*`
 

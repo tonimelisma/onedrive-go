@@ -502,7 +502,7 @@ func TestVerifyShardSingleSliceRunsTheWholeTier(t *testing.T) {
 func TestDeveloperOnboardingListsEveryVerifyProfile(t *testing.T) {
 	t.Parallel()
 
-	data, err := readFile(filepath.Join(repoRootFromDevtoolPackage(t), "spec", "reference", "developer-onboarding.md"))
+	data, err := readFile(filepath.Join(repoRootFromDevtoolPackage(t), "docs", "reference", "developer-onboarding.md"))
 	require.NoError(t, err)
 	_, section, found := strings.Cut(string(data), "### 10.3 Verifier-owned workflow\n")
 	require.True(t, found, "the guide has its verifier section")

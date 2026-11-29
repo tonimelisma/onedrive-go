@@ -9,7 +9,7 @@ import (
 	"strings"
 )
 
-// The wait rules of spec/design/system.md bind every test: no absence is
+// The wait rules of docs/design/system.md bind every test: no absence is
 // proved by a fixed wait, an event that must come waits on one named bound,
 // and no wait for a watch is unbounded. testify's Never and Consistently
 // prove an absence by a fixed wait, so a forbidigo rule of .golangci.yml

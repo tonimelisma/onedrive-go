@@ -44,7 +44,7 @@ const (
 // machine tokens for --json consumers. StatusLabel, Issue and RecoveryAction
 // are the user-facing words: a short status label, one plain sentence saying
 // what is going on, and the step that clears it, all in user vocabulary
-// (shared folder, folder, OneDrive) per spec/reference/cli-output-guidelines.md.
+// (shared folder, folder, OneDrive) per docs/reference/cli-output-guidelines.md.
 type shortcutRootStatusMetadata struct {
 	DisplayState   string
 	StatusLabel    string

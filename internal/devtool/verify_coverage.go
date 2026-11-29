@@ -17,7 +17,7 @@ const (
 	// way the lint check reads its pin from the workflow, so no second copy of
 	// it can drift from the requirement: devtool and CI once gated on two
 	// different values.
-	coverageRequirementFile = "non-functional.md"
+	coverageRequirementFile = "docs/requirements-non-functional.md"
 	coverageRequirementID   = "R-6.10.4"
 
 	maxCoveragePercent = 100.0
@@ -30,7 +30,7 @@ var coveragePercentPattern = regexp.MustCompile(`(\d+(?:\.\d+)?)%`)
 // must state exactly one percentage, so an edit that adds a second number
 // fails here instead of letting the gate pick one.
 func requiredCoverage(repoRoot string) (float64, error) {
-	relPath := filepath.Join(specRequirementsDir, coverageRequirementFile)
+	relPath := coverageRequirementFile
 
 	data, err := readFile(filepath.Join(repoRoot, relPath))
 	if err != nil {
