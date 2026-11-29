@@ -357,7 +357,7 @@ able to scan this table and place every top-level code area.
 | `scripts/migrate-test-data-to-ci.sh` | Maintainer setup only, never a session: move the maintainer's `.testdata/` tokens, `catalog.json`, `config.toml`, and fixture env into CI secrets storage |
 | `scripts/dev-env.sh` | Local development environment helper |
 
-Live-test note: `.testdata/` exists only on the maintainer's setup machine and in CI,
+Live-test note: `.testdata/` exists only where the maintainer setup ran and in CI,
 which writes it from Key Vault; no session or container ever holds it, a
 `.env`, or a token file. It should contain `token_*.json`, `catalog.json`,
 `config.toml`, and any expected state DB fixtures from
