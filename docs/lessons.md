@@ -193,6 +193,8 @@ retires admitted work"). What follows is the research those docs do not carry.
 
 ## Why internal/sync is split
 
+Decision record: [ADR 0015](adr/0015-sync-split-by-authority.md).
+
 The end state, seven packages under compiler, `internal` and depguard
 enforcement, is in [design/system.md](design/system.md) under "The sync tree's
 layering is machine-checked". The reasons behind it:

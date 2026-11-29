@@ -954,4 +954,6 @@ generated in memory, peak transfers equal `TreeWorkers`),
 
 ### Rationale: Per-Side Hashes
 
+Decision records: [ADR 0005](../adr/0005-per-side-hash-baselines.md), [ADR 0019](../adr/0019-transfer-stall-deadlines.md).
+
 SharePoint enrichment silently modifies files after upload (hash/size change). Per-side hash baselines (`local_hash`, `remote_hash`) handle this natively once `verifyTransfer` has classified the difference as enrichment: the planner compares new hashes against the correct side's baseline, with no false conflicts. A difference outside that class is not recorded at all.

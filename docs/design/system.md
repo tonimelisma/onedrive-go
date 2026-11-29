@@ -205,6 +205,8 @@ observation_issues / retry_work / block_scopes / observation_state ────�
 
 ### Design Principles
 
+Decision records: [ADR 0006](../adr/0006-state-db-is-a-cache.md), [ADR 0010](../adr/0010-functional-core-imperative-shell.md), [ADR 0011](../adr/0011-sqlite-diff-go-decides.md), [ADR 0013](../adr/0013-watch-primary-runtime.md), [ADR 0016](../adr/0016-boundary-owned-error-translation.md).
+
 1. **Durable truth lives in SQLite.** `local_state`, `remote_state`,
    `baseline`, `observation_issues`, `retry_work`, `block_scopes`, and
    `observation_state` are the durable authority surfaces. Observation and

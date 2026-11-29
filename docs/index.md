@@ -10,6 +10,10 @@ A map of every doc, one line each, saying what question it answers.
   [R-3 drive management](requirements-drive-management.md),
   [R-4 configuration](requirements-configuration.md), [R-5 transfers](requirements-transfers.md),
   [R-6 non-functional](requirements-non-functional.md).
+- [Architecture](architecture.md): the components, data, flows and failure handling on one page,
+  linking the design doc and the ADR behind each.
+- [Decisions](adr/README.md): one ADR per decision that shapes the code (MADR 4, with
+  Confirmation, Retirement proof and Reversal plan); superseded ones are kept.
 - [Lessons](lessons.md): rules learned the hard way, research findings and open problems.
 
 ### Design, one doc per module (each starts with `GOVERNS:`)
