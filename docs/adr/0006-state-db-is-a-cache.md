@@ -18,7 +18,7 @@ Sync keeps a SQLite store per mount with what it last agreed on and what it last
 
 ### Store as a rebuildable cache of observed truth and prior agreement
 
-- Good: a kill resumes from durable truth; lost state is rebuilt from the trees
+- Good: a kill resumes from durable truth; a missing or older-generation store is rebuilt from the trees
 - Bad: rebuilding is a full observation of both sides
 - Failure modes: a rebuild without a baseline treats every pair as new; the safety rules keep that from deleting anything
 
@@ -30,7 +30,7 @@ Sync keeps a SQLite store per mount with what it last agreed on and what it last
 
 ## Decision
 
-The state database stores only prior synced agreement, current local and remote truth, observation resume metadata, current problems, delayed work and blocker timing. It never stores an executable plan. Lost state is rebuilt from the remote and the local tree; a store the current version cannot open is left alone and the user is told how to reset it (R-2.5.5).
+The state database stores only prior synced agreement, current local and remote truth, observation resume metadata, current problems, delayed work and blocker timing. It never stores an executable plan. A missing store is bootstrapped fresh, and a store an older version wrote is rebuilt at startup without user action (R-2.5.6, R-2.5.9); either way the rebuilt store has no baseline, so its first pass plans no delete. A damaged store (R-2.5.8), or one this version cannot read (a non-canonical schema, or a newer generation), is neither trusted nor deleted: startup skips that drive and tells the user to pause it, sync other drives, or run `drive reset-sync-state` (R-2.5.5). Recovering on its own there would mean either reading a store that may be wrong, where a missing `remote_state` row looks like a remote delete and plans local deletes, or destroying state a newer version still needs.
 
 ## Consequences
 
@@ -38,7 +38,7 @@ Interrupted work is rediscovered from durable truth, not from in-progress lane s
 
 ## Confirmation
 
-Tests tagged `Validates: R-2.5.1` to `R-2.5.6`; [sync-store.md](../design/sync-store.md) and [data-model.md](../design/data-model.md), "One Database Per Mount".
+Tests tagged `Validates: R-2.5.1` to `R-2.5.6`, `R-2.5.8` and `R-2.5.9`, among them `TestRunOnce_StoreFromAnOlderGenerationIsRebuiltAndDeletesNothing`, `TestNewEngine_RequiresResetForUnsupportedStoreGeneration`, `TestNewEngine_RequiresResetForIncompatibleSchemaStateDB` and `TestNewEngine_RequiresResetForCorruptStateDB`; [sync-store.md](../design/sync-store.md) and [data-model.md](../design/data-model.md), "One Database Per Mount".
 
 ## Retirement proof
 

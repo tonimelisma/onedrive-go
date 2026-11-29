@@ -33,9 +33,12 @@ build-provenance attestation. Go only; the repository's own tooling is `cmd/devt
 - File identity is content, not timestamps: QuickXorHash and SHA-256 are the truth, a timestamp
   is only a fast-path hint ([ADR 0004](docs/adr/0004-content-hash-file-identity.md),
   [drive-transfers.md](docs/design/drive-transfers.md)).
-- The state database is a cache of decisions, never the source of truth: lost or corrupt state is
-  rebuilt from the remote and the local tree without the user's help
-  ([ADR 0006](docs/adr/0006-state-db-is-a-cache.md), [sync-store.md](docs/design/sync-store.md)).
+- The state database is a cache of decisions, never the source of truth: a missing store, or one
+  an older version wrote, is rebuilt from the remote and the local tree without the user's help,
+  and the rebuilt store plans no delete. A damaged store, or one this version cannot read, is
+  never trusted or deleted automatically: that drive is skipped with the reset guidance, since a
+  misread store could plan deletes (R-2.5.5, R-2.5.8, R-2.5.9;
+  [ADR 0006](docs/adr/0006-state-db-is-a-cache.md), [sync-store.md](docs/design/sync-store.md)).
 - The app has no users yet and no compatibility requirement anywhere: config, token and state
   files, CLI flags, output and internal APIs change whenever a better design needs it, with no
   shims ([ADR 0008](docs/adr/0008-no-compatibility-shims.md)).
