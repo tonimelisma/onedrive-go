@@ -129,21 +129,17 @@ func TestCleanStalePartials_MultipleFiles(t *testing.T) {
 	assert.NoError(t, statErr)
 }
 
-func TestCleanStalePartials_DeletesJunkPartialsWhenEnabled(t *testing.T) {
+func TestCleanStalePartials_KeepsPartialsItDoesNotOwn(t *testing.T) {
 	t.Parallel()
 
 	dir := t.TempDir()
 	userPartialPath := filepath.Join(dir, "user.partial")
 	require.NoError(t, os.WriteFile(userPartialPath, []byte("user"), 0o600))
 
-	n, err := CleanStalePartials(
-		mustOpenSyncTree(t, dir),
-		testLogger(t),
-		TransferArtifactCleanupOptions{IncludeJunkPartials: true},
-	)
+	n, err := CleanStalePartials(mustOpenSyncTree(t, dir), testLogger(t), TransferArtifactCleanupOptions{})
 	require.NoError(t, err)
-	assert.Equal(t, 1, n)
-	assert.NoFileExists(t, userPartialPath)
+	assert.Zero(t, n)
+	assert.FileExists(t, userPartialPath)
 }
 
 func TestCleanStalePartials_PermissionError(t *testing.T) {

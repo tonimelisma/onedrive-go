@@ -747,6 +747,10 @@ local copy uses too: one Warn when the streak starts, Debug on
 repeats, Info once when the step works again. What a step did remove is a
 separate Info with the count, failure or not:
 
+- the artifact cleanup removes only owned partials: another program's
+  `*.partial` is junk to sync under `ignore_junk_files` but never the
+  cleanup's to delete
+  (`TestPostSyncHousekeeping_KeepsOtherProgramsPartialsWithJunkFilterOn`)
 - the artifact cleanup removes every owned partial outside the protected
   roots with no age check, so it runs only when
   the protected-root refresh succeeded for this pass. A refresh failure
