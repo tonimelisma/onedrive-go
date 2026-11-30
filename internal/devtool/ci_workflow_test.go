@@ -254,6 +254,15 @@ func TestCIRaceJobRunsOnEveryPushInsideTheAggregate(t *testing.T) {
 		}
 	}
 	for _, need := range needs {
+		if need == ciTestedJob {
+			// The tree check is no verify job: the aggregate reads its verdict,
+			// which excuses a run in which no verify job ran, and the gate its
+			// result.
+			assert.True(t, slices.ContainsFunc(aggregate.lines, func(line string) bool {
+				return strings.HasSuffix(strings.TrimSpace(line), ": ${{ needs."+ciTestedJob+".outputs.tested }}")
+			}), "the aggregate reads the tree check's verdict")
+			continue
+		}
 		variable := ""
 		for _, line := range aggregate.lines {
 			name, value, found := strings.Cut(strings.TrimSpace(line), ": ")
@@ -991,4 +1000,67 @@ func TestCIKeyVaultScript_DownloadsAndUploadsSecrets(t *testing.T) {
 	out, err = run("get", "missing")
 	require.Error(t, err)
 	assert.Contains(t, out, "read secret missing: HTTP 404 SecretNotFound")
+}
+
+// Validates: R-6.10.22
+//
+// CI never tests the same tree twice. The PR lane's slow jobs and the live
+// jobs wait for the tree check and skip, on a pull request and a push, when
+// it found the tree already passed; the race job, which no pull request runs,
+// never skips; and `CI gate` needs the tree check, fails unless it succeeded,
+// and records the passed tree as the artifact the check looks for.
+func TestCISlowJobsSkipATreeAnEarlierRunPassed(t *testing.T) {
+	t.Parallel()
+
+	jobs, err := readCIWorkflowJobs(repoRootFromDevtoolPackage(t))
+	require.NoError(t, err)
+	byName := map[string]ciWorkflowJob{}
+	for _, job := range jobs {
+		byName[job.name] = job
+	}
+	const skipTerm = ciTestedTreeOperand + " != 'true'"
+
+	tested, ok := byName[ciTestedJob]
+	require.True(t, ok, "ci.yml has no %s job", ciTestedJob)
+	_, conditioned, err := tested.key(ciJobIfKey)
+	require.NoError(t, err)
+	assert.False(t, conditioned, "the tree check runs on every event")
+	assert.Contains(t, tested.blockEntries(ciJobPermissionsKey), "actions: read")
+	for _, want := range []string{`script/ci-tested-tree self-test`, `script/ci-tested-tree "$EVENT_NAME" >> "$GITHUB_OUTPUT"`} {
+		assert.True(t, slices.ContainsFunc(tested.lines, func(line string) bool {
+			return strings.HasSuffix(strings.TrimSpace(line), "run: "+want)
+		}), "the tree check runs %s", want)
+	}
+
+	for _, name := range []string{"verify-lint", "verify-unit", prCheckIntegration, prCheckE2E} {
+		job, exists := byName[name]
+		require.True(t, exists, "ci.yml has no %s job", name)
+		needs, needsErr := job.needs()
+		require.NoError(t, needsErr)
+		assert.Contains(t, needs, ciTestedJob, "%s waits for the tree check", name)
+		condition, _, keyErr := job.key(ciJobIfKey)
+		require.NoError(t, keyErr)
+		for _, conjunction := range strings.Split(unwrapCIExpression(condition), " || ") {
+			if strings.Contains(conjunction, "'"+ciEventPullRequest+"'") || strings.Contains(conjunction, "'"+ciEventPush+"'") {
+				assert.Contains(t, conjunction, skipTerm, "%s skips a tested tree on %q", name, conjunction)
+			} else {
+				assert.NotContains(t, conjunction, skipTerm, "%s never skips on %q", name, conjunction)
+			}
+		}
+	}
+
+	race, ok := byName[ciRaceJob]
+	require.True(t, ok)
+	condition, _, err := race.key(ciJobIfKey)
+	require.NoError(t, err)
+	assert.NotContains(t, condition, ciTestedTreeOperand, "no pull request tested the tree under the race detector")
+
+	gate, ok := byName["gate"]
+	require.True(t, ok, "ci.yml has no gate job")
+	needs, err := gate.needs()
+	require.NoError(t, err)
+	assert.Contains(t, needs, ciTestedJob)
+	gateText := strings.Join(gate.lines, "\n")
+	assert.Contains(t, gateText, `jq -e '.tested.result == "success"'`, "the gate fails unless the tree check succeeded")
+	assert.Contains(t, gateText, "name: ci-passed-${{ needs.tested.outputs.tree }}", "the gate records the passed tree")
 }

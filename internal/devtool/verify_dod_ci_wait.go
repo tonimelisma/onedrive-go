@@ -29,13 +29,20 @@ const (
 	// The checks the pre-merge wait requires on a pull request, the longest
 	// of the jobs `CI gate` needs; the ruleset requires the gate itself, so a
 	// merge with any of its jobs red is refused. `verify` is the aggregate
-	// job of the verify lane.
+	// job of the verify lane. Each must succeed or be skipped, as `CI gate`
+	// takes them: the live jobs skip on a tree an earlier run already passed
+	// (script/ci-tested-tree), and the aggregate fails when the tree check
+	// did not succeed and no verify job ran.
 	prCheckVerify      = nightlyAggregateJob
 	prCheckIntegration = "integration"
 	prCheckE2E         = "e2e"
 	// prCheckStress is not required, but a stress run that failed fails the
 	// pull request.
 	prCheckStress = "stress"
+
+	// prCheckGate is the required status check, the job that needs every
+	// other job of a pull request's run.
+	prCheckGate = "ci gate"
 
 	prCILabel        = "dod pre-merge PR CI"
 	postMergeCILabel = "dod post-merge CI"
@@ -521,9 +528,10 @@ func classifyCIRunJobs(jobs []githubJob) ciRunJobs {
 		case checkConclusionCancelled:
 			sorted.canceled = append(sorted.canceled, job.Name)
 		default:
-			// The aggregate verify job fails whenever a leg did not succeed,
-			// so its own failure says nothing the legs do not.
-			if job.Name != nightlyAggregateJob {
+			// The aggregate verify job and `CI gate` fail whenever a job they
+			// need did not succeed, so their own failure says nothing the
+			// jobs do not.
+			if job.Name != nightlyAggregateJob && !strings.EqualFold(job.Name, prCheckGate) {
 				sorted.failed = append(sorted.failed, job.Name)
 			}
 		}
@@ -611,7 +619,7 @@ func missingRequiredPRChecks(reported map[string]bool) []string {
 func prCheckFailed(name string, required bool, conclusion string) bool {
 	switch {
 	case required:
-		return conclusion != checkConclusionSuccess
+		return conclusion != checkConclusionSuccess && conclusion != checkConclusionSkipped
 	case name == prCheckStress:
 		return conclusion != checkConclusionSuccess && conclusion != checkConclusionSkipped
 	default:
@@ -679,10 +687,11 @@ func prChecksFingerprint(checks []prCheckRun) string {
 
 // classifyPostMergeRuns reads the push run of the merge commit on main:
 // pending while there is none or it is still running, a pass when it
-// succeeded, and a failure otherwise, a skipped run included. Every push to
-// main runs the quick lane, which is what catches a merge that breaks main,
+// succeeded, and a failure otherwise, a skipped run included. A push to main
+// runs the quick lane unless its tree is exactly one an earlier run passed
+// (script/ci-tested-tree), which is what catches a merge that breaks main,
 // since branch protection does not require a pull request's branch to be up
-// to date. A scheduled or dispatched run of the same commit is not the merge's
+// to date; a run whose jobs skipped that way still concludes success. A scheduled or dispatched run of the same commit is not the merge's
 // verdict, a red nightly the merge did not touch least of all, so only push
 // runs are read.
 func classifyPostMergeRuns(runs []githubRun, commit string) ciSnapshot {

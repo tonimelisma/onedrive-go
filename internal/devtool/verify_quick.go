@@ -72,7 +72,7 @@ func resolveVerifyShard(plan verifyPlan, spec string) (verifyShard, error) {
 		return verifyShard{}, nil
 	}
 	if !plan.runQuickChecks && !plan.runPlatformChecks {
-		return verifyShard{}, errors.New("--shard applies to the pr, quick and platform profiles only")
+		return verifyShard{}, errors.New("--shard applies to the quick and platform profiles only")
 	}
 
 	return parseVerifyShard(spec)
@@ -88,11 +88,13 @@ func resolveVerifyShard(plan verifyPlan, spec string) (verifyShard, error) {
 //   - platform: the host build and the short unit tier, nothing else: the
 //     secondary-OS leg exists to catch darwin-only build and behavior
 //     breakage, and the repository rules are platform-independent.
-//   - pr: lint, then quick. It is what CI's required check runs on Linux, in
-//     one local command, and what the DoD pre-pr stage runs by default: a host
-//     too small for the race tier can still finish it. Its golangci-lint
-//     covers only the packages changed against origin/main and their direct
-//     importers (lintChangedPackages); CI's lint job lints every package.
+//   - pr: the local check before a push, and what the DoD pre-pr stage runs
+//     by default: golangci-lint over the packages changed against origin/main
+//     and their direct importers (lintChangedPackages), the workflow lint,
+//     format, the repository rules, then the short tests of the changed
+//     packages alone (changedTestPackages). No build, vet or other package's
+//     tests: the full suite runs once, in CI (verify lint and the verify
+//     quick shards), never as a local pre-push gate.
 //
 // The race detector runs in the race profile, the sync tree alone, which CI
 // runs on every push to main, and in public beside the coverage
@@ -124,6 +126,9 @@ func runPRLaneVerification(
 			verifyStep{name: buildStepName, run: runBuild},
 			verifyStep{name: taggedVetStepName, run: runTaggedVet},
 		)
+	case plan.runChangedTests:
+		steps = append(steps, verifyStep{name: formatStepName, run: formatStep(plan.checkFormat)})
+		steps = append(steps, repoRuleSteps()...)
 	case plan.runPlatformChecks:
 		steps = append(steps, verifyStep{name: hostBuildStepName, run: runHostBuild})
 	}
@@ -132,6 +137,11 @@ func runPRLaneVerification(
 	}
 	if err := runVerifySteps(ctx, runner, repoRoot, env, collector, stdout, stderr, steps); err != nil {
 		return err
+	}
+	if plan.runChangedTests {
+		return collector.runStep(changedUnitTestsStepName, func() error {
+			return runChangedUnitTests(ctx, runner, repoRoot, env, shortUnitTimeout, stdout, stderr)
+		})
 	}
 	if !plan.runQuickChecks && !plan.runPlatformChecks {
 		return nil
@@ -191,4 +201,42 @@ func runShortUnitTests(
 	_, err := runGoTestMatching(ctx, runner, repoRoot, env, stdout, stderr, "short unit tests", args...)
 
 	return err
+}
+
+// changedUnitTestsStepName names the pr profile's test step, the short tests
+// of the changed packages.
+const changedUnitTestsStepName verifyStepName = "changed-unit-tests"
+
+// runChangedUnitTests runs `go test -short` over the packages changed against
+// origin/main, and nothing when no Go package changed. A changed package may
+// hold no test of its own, so no guard requires a test to have run: the step
+// checks what the change touched, and CI runs every test.
+func runChangedUnitTests(
+	ctx context.Context,
+	runner commandRunner,
+	repoRoot string,
+	env []string,
+	timeout time.Duration,
+	stdout, stderr io.Writer,
+) error {
+	packages, err := changedTestPackages(ctx, runner, repoRoot, env)
+	if err != nil {
+		return fmt.Errorf("changed unit tests: %w", err)
+	}
+	if len(packages) == 0 {
+		if err := writeStatus(stdout, "==> go test -short: no Go package changed against "+originMainRef+"\n"); err != nil {
+			return fmt.Errorf("write status: %w", err)
+		}
+
+		return nil
+	}
+	if err := writeStatus(stdout, fmt.Sprintf("==> go test -short (%d changed packages)\n", len(packages))); err != nil {
+		return fmt.Errorf("write status: %w", err)
+	}
+	args := append([]string{"test", "-short", "-timeout=" + timeout.String()}, packages...)
+	if _, err := runGoTeed(ctx, runner, repoRoot, env, stdout, stderr, "changed unit tests", args...); err != nil {
+		return err
+	}
+
+	return nil
 }

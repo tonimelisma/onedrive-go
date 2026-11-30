@@ -289,11 +289,14 @@ func runDODNightly(
 	return writeStatus(stdout, b.String())
 }
 
-// runDODPrePR is the last local gate before a pull request. With no profile
-// named it runs `pr`, what the required PR check runs on Linux: the full race
-// tier does not fit its deadline on a small host, and the nightly run owns the
-// race, coverage and exhaustive failures that reach main (R-6.10.22). Naming
-// `public` keeps the full tier as this stage's gate.
+// runDODPrePR is the local check before a push. With no profile named it runs
+// `pr`: format, lint and the repository rules, then the short tests of the
+// packages the change touches. The full suite runs once, in CI, on the pushed
+// tree (R-6.10.22); a branch need not contain the latest origin/main, because
+// CI tests the pull request merged into it and the push to main tests the
+// merged tree again unless it is exactly the tree the pull request tested.
+// Naming a profile (`verify public --dod --stage pre-pr`) runs that one
+// instead.
 func runDODPrePR(ctx context.Context, runner commandRunner, gh ghClient, opts *VerifyOptions, stdout io.Writer) error {
 	profileOpts := *opts
 	profileOpts.DOD = false
@@ -303,9 +306,6 @@ func runDODPrePR(ctx context.Context, runner commandRunner, gh ghClient, opts *V
 	if err := runVerifyProfile(ctx, runner, &profileOpts); err != nil {
 		return err
 	}
-	if err := verifyBranchRebased(ctx, runner, opts.RepoRoot); err != nil {
-		return err
-	}
 	manifest, err := loadDODCommentManifest(dodManifestPath(opts))
 	if err != nil {
 		return err
@@ -313,7 +313,7 @@ func runDODPrePR(ctx context.Context, runner commandRunner, gh ghClient, opts *V
 	if validateErr := validateDODCommentManifest(manifest); validateErr != nil {
 		return validateErr
 	}
-	if writeErr := writeStatus(stdout, "dod pre-pr: local verifier, rebase, and PR-comment manifest gates passed\n"); writeErr != nil {
+	if writeErr := writeStatus(stdout, "dod pre-pr: local checks and PR-comment manifest gates passed\n"); writeErr != nil {
 		return writeErr
 	}
 	owner, err := dodIncrementBranch(ctx, runner, opts)
@@ -640,27 +640,6 @@ func loadGitHubRepo(ctx context.Context, gh ghClient, repoRoot string) (githubRe
 		return githubRepo{}, fmt.Errorf("decode GitHub repository: invalid full_name %q", response.FullName)
 	}
 	return githubRepo{Owner: owner, Name: name}, nil
-}
-
-func verifyBranchRebased(ctx context.Context, runner commandRunner, repoRoot string) error {
-	if err := runner.Run(ctx, repoRoot, os.Environ(), io.Discard, io.Discard, "git", "fetch", "origin"); err != nil {
-		return fmt.Errorf("dod pre-pr fetch origin: %w", err)
-	}
-	if err := runner.Run(
-		ctx,
-		repoRoot,
-		os.Environ(),
-		io.Discard,
-		io.Discard,
-		"git",
-		"merge-base",
-		"--is-ancestor",
-		originMainRef,
-		"HEAD",
-	); err != nil {
-		return fmt.Errorf("dod pre-pr branch is not rebased on %s: %w", originMainRef, err)
-	}
-	return nil
 }
 
 func loadPullRequest(ctx context.Context, gh ghClient, repoRoot string, prNumber int) (githubPullRequest, error) {
