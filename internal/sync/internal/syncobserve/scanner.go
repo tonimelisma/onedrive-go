@@ -415,17 +415,7 @@ func (o *LocalObserver) admitSyncedEntry(
 		first.isSynced, current.isSynced = first.isBaselineInode, current.isBaselineInode
 	}
 
-	if !first.twinReported {
-		*skipped = append(*skipped, syncdomain.SkippedItem{
-			Path:   dbRelPath,
-			Reason: syncdomain.IssueCaseCollision,
-			Detail: sameUnicodeFormCollisionDetail,
-		})
-		o.logger.Debug("a second entry has a synced item's name in another Unicode form",
-			slog.String("path", dbRelPath))
-	}
-	first.twinReported = true
-	current.twinReported = true
+	o.reportSyncedTwin(&first, &current, dbRelPath, skipped)
 
 	switch {
 	case folderTwins && !first.isSynced && !current.isSynced:
@@ -446,6 +436,22 @@ func (o *LocalObserver) admitSyncedEntry(
 		currentRows[dbRelPath] = baselineLocalStateRow(&base)
 		return false, current.skipError()
 	}
+}
+
+// reportSyncedTwin records, once per stored path, that a second entry has a
+// synced item's stored path, and marks both entries reported.
+func (o *LocalObserver) reportSyncedTwin(first, current *syncedEntry, dbRelPath string, skipped *[]syncdomain.SkippedItem) {
+	if !first.twinReported {
+		*skipped = append(*skipped, syncdomain.SkippedItem{
+			Path:   dbRelPath,
+			Reason: syncdomain.IssueCaseCollision,
+			Detail: sameUnicodeFormCollisionDetail,
+		})
+		o.logger.Debug("a second entry has a synced item's name in another Unicode form",
+			slog.String("path", dbRelPath))
+	}
+	first.twinReported = true
+	current.twinReported = true
 }
 
 // observeSetAside marks an entry the walk sets aside (an unfollowed symlink,
