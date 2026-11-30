@@ -238,6 +238,30 @@ func TestPostSyncHousekeeping_RespectsIncludedDirs(t *testing.T) {
 	assert.FileExists(t, filepath.Join(syncRoot, "root.partial"))
 }
 
+// Validates: R-6.2.7
+//
+// With ignore_junk_files on, a *.partial file another program is writing in
+// the sync folder (a browser download, say) is junk to sync but not the
+// cleanup's to delete: only the client's own partials are removed.
+func TestPostSyncHousekeeping_KeepsOtherProgramsPartialsWithJunkFilterOn(t *testing.T) {
+	t.Parallel()
+
+	syncRoot := t.TempDir()
+	owned := filepath.Join(syncRoot, testOwnedPartialName("owned.txt"))
+	browserDownload := filepath.Join(syncRoot, "installer.dmg.partial")
+	upperCase := filepath.Join(syncRoot, "REPORT.PDF.PARTIAL")
+	require.NoError(t, os.WriteFile(owned, []byte("owned"), 0o600))
+	require.NoError(t, os.WriteFile(browserDownload, []byte("in progress"), 0o600))
+	require.NoError(t, os.WriteFile(upperCase, []byte("in progress"), 0o600))
+
+	newTestHousekeeper(t, syncRoot, syncdomain.ContentFilterConfig{IgnoreJunkFiles: true}, nil,
+		syncfixture.TestLogger(t)).afterSync(t.Context())
+
+	assert.NoFileExists(t, owned)
+	assert.FileExists(t, browserDownload)
+	assert.FileExists(t, upperCase)
+}
+
 // closedTestStore returns a store whose database is already closed, so every
 // query fails the way an unreadable state database does.
 func closedTestStore(t *testing.T) *syncstore.SyncStore {
