@@ -377,6 +377,7 @@ func runOnceScenarios() []func(*testing.T) {
 		TestRunOnce_LocalNFDNamedFileUploadsInOnePass,
 		TestRunOnce_UnicodeFormTwinOfSyncedFileUploadsNothing,
 		TestRunOnce_UnicodeFormFolderTwinOfSyncedFileFailsNothing,
+		TestRunOnce_UnicodeFormFolderTwinOfSyncedFolderUploadsNothing,
 		TestRunOnce_RemoteEditReplacesTheNFDNamedLocalFile,
 		TestRunOnce_RemoteDeleteRemovesTheNFDNamedLocalFile,
 		TestRunOnce_RemoteMoveMovesTheNFDNamedLocalFile,

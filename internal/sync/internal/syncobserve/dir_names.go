@@ -3,58 +3,87 @@ package syncobserve
 import (
 	"path/filepath"
 	"slices"
+	"strings"
 
 	"github.com/tonimelisma/onedrive-go/internal/namekey"
 )
 
 // DirNames is the set of names one directory holds on disk, grouped by the
-// name OneDrive gives them (namekey.Of). It is the one collision rule of
-// local observation, asked by the full scan every replan runs: only rivals on
+// name OneDrive gives them (namekey.Of) and counted by the form this client
+// stores them under (namekey.Stored). It is the one collision rule of local
+// observation, asked by the full scan every replan runs: only rivals on
 // disk count (R-2.12.1, R-2.12.3). Watch mode detects nothing itself; a
 // collider's event wakes the replan, whose scan judges it. A synced name
 // that is gone from disk is the old name of a rename or a delete, not a
 // rival, so no baseline lookup is needed.
 //
-// Each key holds the on-disk spellings under it.
-type DirNames map[namekey.Key][]string
+// The two indexes answer two questions: byKey the other spellings OneDrive
+// takes for the same name, byStored whether two spellings share one stored
+// path. The second needs its own index because one stored form can hold
+// spellings of several keys (U+212A KELVIN SIGN is stored as K, while
+// OneDrive keeps the two apart).
+type DirNames struct {
+	byKey    map[namekey.Key][]string
+	byStored map[string][]string
+}
+
+// NewDirNames returns an empty set.
+func NewDirNames() *DirNames {
+	return &DirNames{byKey: make(map[namekey.Key][]string), byStored: make(map[string][]string)}
+}
 
 // Add records disk, an entry's spelling on disk. Adding one spelling twice
 // (a followed symlink visiting a folder again) records it once.
-func (d DirNames) Add(disk string) {
+func (d *DirNames) Add(disk string) {
 	key := namekey.Of(disk)
-	if slices.Contains(d[key], disk) {
+	if slices.Contains(d.byKey[key], disk) {
 		return
 	}
-	d[key] = append(d[key], disk)
+	d.byKey[key] = append(d.byKey[key], disk)
+	stored := namekey.Stored(disk)
+	d.byStored[stored] = append(d.byStored[stored], disk)
+}
+
+// remove drops disk, a spelling Add recorded.
+func (d *DirNames) remove(disk string) {
+	withoutSpelling(d.byKey, namekey.Of(disk), disk)
+	withoutSpelling(d.byStored, namekey.Stored(disk), disk)
+}
+
+func withoutSpelling[K comparable](index map[K][]string, k K, disk string) {
+	if i := slices.Index(index[k], disk); i >= 0 {
+		index[k] = slices.Delete(index[k], i, i+1)
+		if len(index[k]) == 0 {
+			delete(index, k)
+		}
+	}
 }
 
 // rivals returns the other on-disk spellings that collide with the entry
 // stored as name, and whether a second entry has name's stored form itself
-// (an NFC and an NFD twin, one path here and one name on OneDrive, R-2.13.2).
-func (d DirNames) rivals(name string) (others []string, sameForm bool) {
+// (an NFC and an NFD twin, or a Kelvin sign and a K: one path here, R-2.13.2),
+// whatever OneDrive's key for each.
+func (d *DirNames) rivals(name string) (others []string, sameForm bool) {
 	stored := namekey.Stored(name)
-	same := 0
-	for _, existing := range d[namekey.Of(name)] {
+	for _, existing := range d.byKey[namekey.Of(name)] {
 		if namekey.Stored(existing) != stored {
 			others = append(others, existing)
-			continue
 		}
-		same++
 	}
 
-	return others, same > 1
+	return others, len(d.byStored[stored]) > 1
 }
 
 // ScanNames is the on-disk names one full scan accepted, by the stored path
 // of their directory.
-type ScanNames map[string]DirNames
+type ScanNames map[string]*DirNames
 
 // Add records the entry stored at dbRelPath under its on-disk name.
 func (s ScanNames) Add(dbRelPath, diskName string) {
 	dir := filepath.Dir(dbRelPath)
 	d := s[dir]
 	if d == nil {
-		d = make(DirNames)
+		d = NewDirNames()
 		s[dir] = d
 	}
 	d.Add(diskName)
@@ -67,11 +96,16 @@ func (s ScanNames) removeSpelling(dbRelPath, diskName string) {
 	if d == nil {
 		return
 	}
-	key := namekey.Of(diskName)
-	if i := slices.Index(d[key], diskName); i >= 0 {
-		d[key] = slices.Delete(d[key], i, i+1)
-		if len(d[key]) == 0 {
-			delete(d, key)
+	d.remove(diskName)
+}
+
+// removeTree drops the names found in the folder stored at dbRelPath and in
+// every folder below it: a folder twin set aside after its walk.
+func (s ScanNames) removeTree(dbRelPath string) {
+	below := dbRelPath + "/"
+	for dir := range s {
+		if dir == dbRelPath || strings.HasPrefix(dir, below) {
+			delete(s, dir)
 		}
 	}
 }

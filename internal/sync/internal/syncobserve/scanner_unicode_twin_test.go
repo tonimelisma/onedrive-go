@@ -264,9 +264,7 @@ func TestFullScan_UnicodeFormFolderTwinsWithoutBaselineInodeKeepEveryRow(t *test
 	require.NoError(t, err)
 
 	assert.Contains(t, scanRowSizes(&result), syncfixture.NfcCafe+"/kept.txt")
-	require.Len(t, result.Skipped, 1)
-	assert.Equal(t, syncfixture.NfcCafe, result.Skipped[0].Path)
-	assert.Equal(t, syncdomain.IssueCaseCollision, result.Skipped[0].Reason)
+	assert.Contains(t, collisionPaths(&result), syncfixture.NfcCafe)
 }
 
 // Validates: R-2.13.2

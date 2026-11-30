@@ -35,7 +35,7 @@ func TestDirNames_ProbeCorpus(t *testing.T) {
 		{disk: "\u212a.txt", name: "K.txt"}, // Kelvin sign: a distinct name on OneDrive
 		{disk: "\u00b5.txt", name: "\u039c.txt"},
 	} {
-		d := make(DirNames)
+		d := NewDirNames()
 		d.Add(tc.disk)
 		others, sameForm := d.rivals(tc.name)
 		assert.Equal(t, tc.rival, len(others) > 0, "%q against %q on disk", tc.name, tc.disk)
@@ -44,7 +44,7 @@ func TestDirNames_ProbeCorpus(t *testing.T) {
 
 	// The two Unicode forms of one name on disk together are twins of the
 	// stored name, and adding a spelling twice records it once.
-	twins := make(DirNames)
+	twins := NewDirNames()
 	twins.Add("café.txt")
 	twins.Add(norm.NFD.String("café.txt"))
 	twins.Add("café.txt")
@@ -60,8 +60,9 @@ func TestDirNames_ProbeCorpus(t *testing.T) {
 func TestFullScan_StoredFormTwinsWithTwoKeysAreACollision(t *testing.T) {
 	t.Parallel()
 
+	const kelvinName = "\u212a.txt" // U+212A KELVIN SIGN, stored as K
 	dir := t.TempDir()
-	require.NoError(t, os.WriteFile(filepath.Join(dir, "\u212a.txt"), []byte("kelvin"), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, kelvinName), []byte("kelvin"), 0o600))
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "K.txt"), []byte("latin capital k"), 0o600))
 	if len(syncfixture.LocalNames(t, dir)) != 2 {
 		t.Skip("the filesystem folds the Kelvin sign into K; the two spellings cannot both exist")
