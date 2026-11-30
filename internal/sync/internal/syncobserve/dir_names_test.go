@@ -53,6 +53,31 @@ func TestDirNames_ProbeCorpus(t *testing.T) {
 	assert.True(t, sameForm)
 }
 
+// Validates: R-2.13.2
+// Two new files whose names share a stored form but not a OneDrive key
+// (U+212A KELVIN SIGN and K) scan to one stored path: neither is chosen, and
+// the second never takes over the first one's row.
+func TestFullScan_StoredFormTwinsWithTwoKeysAreACollision(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "\u212a.txt"), []byte("kelvin"), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "K.txt"), []byte("latin capital k"), 0o600))
+	if len(syncfixture.LocalNames(t, dir)) != 2 {
+		t.Skip("the filesystem folds the Kelvin sign into K; the two spellings cannot both exist")
+	}
+
+	result, err := NewLocalObserver(&LocalObserverInputs{
+		Baseline: syncfixture.EmptyBaseline(),
+		Logger:   synctest.TestLogger(t),
+	}).
+		FullScan(t.Context(), syncfixture.MustOpenSyncTree(t, dir))
+	require.NoError(t, err)
+
+	assert.Equal(t, []string{"K.txt"}, collisionPaths(&result))
+	assert.Empty(t, result.Events, "neither twin uploads")
+}
+
 // Validates: R-2.12.3
 // The full scan is the one local collision detector: the names a directory
 // holds on disk give one verdict per name, whichever entries changed. Watch
