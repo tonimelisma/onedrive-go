@@ -379,10 +379,13 @@ func (o *LocalObserver) processEntry(
 // keeps the row with its own change, if any. When neither entry is the
 // synced file, the row keeps the baseline's facts. The other entry's size,
 // time and hash never become the row: its hash jobs are dropped, and a folder
-// twin is not walked, or, walked first, loses the rows found below it. Two
-// folders with one stored path are not handled here. Symlinks, special files,
-// mounts and protected roots never reach here, and a stored path with no
-// synced item is the collision check's case. The error is filepath.SkipDir
+// twin is not walked, or, walked first, loses the rows found below it. Of two
+// folders with one stored path, the one that is the inode the baseline
+// recorded is the synced folder and the other is the twin; when neither is,
+// nothing says which holds the synced content, so both stay walked (unknown
+// is not absent, D-005) and only the collision is reported. Symlinks, special
+// files, mounts and protected roots never reach here, and a stored path with
+// no synced item is the collision check's case. The error is filepath.SkipDir
 // when the refused entry is a folder.
 func (o *LocalObserver) admitSyncedEntry(
 	fsPath, dbRelPath string, info fs.FileInfo, currentRows map[string]syncdomain.LocalStateRow, skipped *[]syncdomain.SkippedItem,
@@ -397,16 +400,47 @@ func (o *LocalObserver) admitSyncedEntry(
 
 	availability := o.scanAvailability
 	entries := availability.syncedEntries
-	current := syncedEntry{fsPath: fsPath, isDir: info.IsDir(), isSynced: isSyncedEntry(info, &base)}
+	current := syncedEntry{
+		fsPath: fsPath, isDir: info.IsDir(), isSynced: isSyncedEntry(info, &base),
+		isBaselineInode: sameBaselineIdentity(info, &base),
+	}
 	first, seen := entries[dbRelPath]
 	if !seen {
 		entries[dbRelPath] = current
 		return true, nil
 	}
-	if first.isDir && current.isDir && base.ItemType == syncdomain.ItemTypeFolder {
-		return true, nil
+	folderTwins := first.isDir && current.isDir && base.ItemType == syncdomain.ItemTypeFolder
+	if folderTwins {
+		// Only the baseline's inode tells the synced folder from its twin.
+		first.isSynced, current.isSynced = first.isBaselineInode, current.isBaselineInode
 	}
 
+	o.reportSyncedTwin(&first, &current, dbRelPath, skipped)
+
+	switch {
+	case folderTwins && !first.isSynced && !current.isSynced:
+		entries[dbRelPath] = first
+		return true, nil
+	case first.isSynced:
+		entries[dbRelPath] = first
+		return false, current.skipError()
+	case current.isSynced:
+		availability.dropEntry(first, dbRelPath, currentRows)
+		o.forgetScannedName(dbRelPath, first.fsPath, first.isDir)
+		entries[dbRelPath] = current
+		return true, nil
+	default:
+		availability.dropEntry(first, dbRelPath, currentRows)
+		o.forgetScannedName(dbRelPath, first.fsPath, first.isDir)
+		entries[dbRelPath] = first
+		currentRows[dbRelPath] = baselineLocalStateRow(&base)
+		return false, current.skipError()
+	}
+}
+
+// reportSyncedTwin records, once per stored path, that a second entry has a
+// synced item's stored path, and marks both entries reported.
+func (o *LocalObserver) reportSyncedTwin(first, current *syncedEntry, dbRelPath string, skipped *[]syncdomain.SkippedItem) {
 	if !first.twinReported {
 		*skipped = append(*skipped, syncdomain.SkippedItem{
 			Path:   dbRelPath,
@@ -418,23 +452,6 @@ func (o *LocalObserver) admitSyncedEntry(
 	}
 	first.twinReported = true
 	current.twinReported = true
-
-	switch {
-	case first.isSynced:
-		entries[dbRelPath] = first
-		return false, current.skipError()
-	case current.isSynced:
-		availability.dropEntry(first, dbRelPath, currentRows)
-		o.forgetScannedName(dbRelPath, first.fsPath)
-		entries[dbRelPath] = current
-		return true, nil
-	default:
-		availability.dropEntry(first, dbRelPath, currentRows)
-		o.forgetScannedName(dbRelPath, first.fsPath)
-		entries[dbRelPath] = first
-		currentRows[dbRelPath] = baselineLocalStateRow(&base)
-		return false, current.skipError()
-	}
 }
 
 // observeSetAside marks an entry the walk sets aside (an unfollowed symlink,
@@ -455,10 +472,15 @@ func (o *LocalObserver) observeSetAside(observed map[string]bool, dbRelPath, fsP
 
 // forgetScannedName takes an entry the walk set aside out of the names the
 // collision phase compares against: the twin finding above already reports
-// its path, and a set-aside entry is not one OneDrive will receive.
-func (o *LocalObserver) forgetScannedName(dbRelPath, fsPath string) {
-	if o.scanNames != nil {
-		o.scanNames.removeSpelling(dbRelPath, filepath.Base(fsPath))
+// its path, and a set-aside entry is not one OneDrive will receive. A folder
+// takes the names found below it along.
+func (o *LocalObserver) forgetScannedName(dbRelPath, fsPath string, isDir bool) {
+	if o.scanNames == nil {
+		return
+	}
+	o.scanNames.removeSpelling(dbRelPath, filepath.Base(fsPath))
+	if isDir {
+		o.scanNames.removeTree(dbRelPath)
 	}
 }
 

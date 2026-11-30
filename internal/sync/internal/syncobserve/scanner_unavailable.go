@@ -68,6 +68,9 @@ type syncedEntry struct {
 	isDir  bool
 	// isSynced reports that the entry can be the synced item (isSyncedEntry).
 	isSynced bool
+	// isBaselineInode reports that the entry is the inode the baseline
+	// recorded: what tells a synced folder from a folder twin.
+	isBaselineInode bool
 	// twinReported is set once the path's collision is recorded.
 	twinReported bool
 }
@@ -83,7 +86,9 @@ func (e syncedEntry) skipError() error {
 }
 
 // dropEntry sets aside an entry admitted earlier that turned out to be a
-// twin: its hash jobs, and for a folder the rows its walk found below it.
+// twin: its hash jobs, and for a folder the rows its walk found below it and
+// the synced entries it claimed there, so the synced folder's own content,
+// walked next at the same stored paths, is not taken for a twin of it.
 func (a *scanAvailability) dropEntry(entry syncedEntry, dbRelPath string, currentRows map[string]syncdomain.LocalStateRow) {
 	a.droppedHashJobs[entry.fsPath] = struct{}{}
 	if !entry.isDir {
@@ -94,6 +99,11 @@ func (a *scanAvailability) dropEntry(entry syncedEntry, dbRelPath string, curren
 	for rowPath := range currentRows {
 		if strings.HasPrefix(rowPath, below) {
 			delete(currentRows, rowPath)
+		}
+	}
+	for entryPath := range a.syncedEntries {
+		if strings.HasPrefix(entryPath, below) {
+			delete(a.syncedEntries, entryPath)
 		}
 	}
 }

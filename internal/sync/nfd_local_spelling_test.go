@@ -413,6 +413,36 @@ func TestHandleDelete_UnicodeFormTwinKeepsTheSyncedFilesRow(t *testing.T) {
 }
 
 // Validates: R-2.13.2
+//
+// A folder beside a synced folder whose name differs only in Unicode form
+// uploads nothing into the synced folder and deletes nothing from it.
+func TestRunOnce_UnicodeFormFolderTwinOfSyncedFolderUploadsNothing(t *testing.T) {
+	t.Parallel()
+	syncfixture.SkipUnlessBothUnicodeFormsCoexist(t)
+
+	remote := newMoveScenarioRemote(driveid.New(syncfixture.EngineTestDriveID))
+	h := newSyncHarness(t, remote)
+	syncfixture.WriteLocalFile(t, h.syncRoot, filepath.Join(syncfixture.NfcCafe, "kept.txt"), "kept\n")
+	require.Equal(t, 1, runScenarioPass(t, h.eng).Uploads)
+	before := remote.tree()
+
+	syncfixture.WriteLocalFile(t, h.syncRoot, filepath.Join(syncfixture.NfdCafe, "kept.txt"), "twin's own kept.txt\n")
+	syncfixture.WriteLocalFile(t, h.syncRoot, filepath.Join(syncfixture.NfdCafe, "new.txt"), "new\n")
+	for pass := range 2 {
+		report := runScenarioPass(t, h.eng)
+		assert.Zero(t, report.Uploads+report.Downloads+report.LocalDeletes+report.RemoteDeletes,
+			"pass %d acts on neither folder: %+v", pass+1, report)
+	}
+	assert.Equal(t, before, remote.tree())
+
+	issues, err := h.eng.baseline.ListObservationIssues(t.Context())
+	require.NoError(t, err)
+	require.Len(t, issues, 1)
+	assert.Equal(t, syncdomain.IssueCaseCollision, issues[0].IssueType)
+	assert.Equal(t, syncfixture.NfcCafe, issues[0].Path)
+}
+
+// Validates: R-2.13.2
 func TestRunOnce_UnicodeFormFolderTwinOfSyncedFileFailsNothing(t *testing.T) {
 	t.Parallel()
 	syncfixture.SkipUnlessBothUnicodeFormsCoexist(t)

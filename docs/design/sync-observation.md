@@ -671,7 +671,11 @@ Built-in local observation policy remains:
   NFC twin), and supplementary-plane characters ignored (`a.txt` collides with
   `a😀.txt`; the issue detail names both files and says why). The full scan
   every replan runs groups by that key through one type,
-  `DirNames`, holding the names on disk: only an on-disk rival collides, so
+  `DirNames`, holding the names on disk, which also counts them by stored
+  form: two spellings with one stored form are one stored path and collide
+  even when OneDrive keeps them apart (U+212A KELVIN SIGN, stored as K, beside
+  K; `TestFullScan_StoredFormTwinsWithTwoKeysAreACollision`,
+  `TestFullScan_NewUnicodeFormFolderTwinsAreACollision`). Only an on-disk rival collides, so
   a synced name that is gone (the old name of a case-only rename) is none,
   and an unchanged synced file beside a new collider keeps syncing while the
   new name waits (`TestDirNames_ProbeCorpus`,
@@ -683,12 +687,20 @@ Built-in local observation policy remains:
   the path's row keeps describing the synced item (for a file the synced
   inode, or the baseline's facts when neither file is it), the twin's hash
   jobs are dropped, a folder twin's content gets no rows, and the
-  case-collision issue blocks the path until one of the two is gone; two
-  folders with one stored path are outside this rule. Removing the twin is no
+  case-collision issue blocks the path until one of the two is gone. Of two
+  folders with one stored path, the inode the baseline recorded is the synced
+  folder and the other is the twin, whichever the walk reaches first; when
+  neither is that inode, nothing says which holds the synced content, so both
+  are walked and only the collision is reported, since dropping either
+  folder's rows could read synced files as deleted (unknown is not absent,
+  D-005). Removing the twin is no
   delete of the stored path, which still names the synced item
   (`TestFullScan_UnicodeFormTwinOfSyncedFileIsACollision`,
   `TestFullScan_UnicodeFormFolderTwinOfSyncedFileIsACollision`,
   `TestFullScan_UnicodeFormFileTwinOfSyncedFolderIsACollision`,
+  `TestFullScan_UnicodeFormFolderTwinOfSyncedFolderIsACollision`,
+  `TestFullScan_UnicodeFormFolderTwinsWithoutBaselineInodeKeepEveryRow`,
+  `TestRunOnce_UnicodeFormFolderTwinOfSyncedFolderUploadsNothing`,
   `TestRunOnce_UnicodeFormTwinOfSyncedFileUploadsNothing`,
   `TestRunOnce_UnicodeFormFolderTwinOfSyncedFileFailsNothing`,
   `TestHandleDelete_UnicodeFormTwinKeepsTheSyncedFilesRow`,
