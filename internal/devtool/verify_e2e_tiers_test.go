@@ -26,6 +26,7 @@ func fastE2ELiveTestNames() []string {
 	return []string{
 		authPreflightTestName,
 		"TestE2E_FileOpsSmokeCRUD",
+		"TestE2E_ReservedNameProbe",
 		"TestE2E_FixturePreflight_Fast",
 		"TestE2E_ShortcutSmoke_DownloadOnlyProjectsChildMount",
 		"TestE2E_SyncWatch_WebsocketDisabledLongPollRegression",

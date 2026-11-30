@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -53,4 +54,59 @@ func TestE2E_FileOpsSmokeCRUD(t *testing.T) {
 	_, stderr = runCLIWithConfig(t, cfgPath, nil, "rm", remotePath)
 	assertOutputContains(t, stderr, "Deleted")
 	waitForRemoteDeleteDisappearance(t, cfgPath, nil, drive, "smoke.txt", "ls", remoteFolder)
+}
+
+// TestE2E_ReservedNameProbe is a one-off live probe (issue #1068), never
+// merged: it uploads names that OneDrive's name key makes equal to a reserved
+// name while ASCII folding does not, and logs what the service answers. Every
+// name goes into one folder the cleanup removes.
+func TestE2E_ReservedNameProbe(t *testing.T) {
+	registerLogDump(t)
+
+	cfgPath := writeMinimalConfig(t)
+	testFolder := fmt.Sprintf("onedrive-go-e2e-probe-%d", time.Now().UnixNano())
+	remoteFolder := "/" + testFolder
+	t.Cleanup(func() {
+		cleanupRemoteFolder(t, testFolder)
+		_, stderr, err := runCLIWithConfigAllowError(t, cfgPath, nil, "stat", remoteFolder)
+		t.Logf("probe cleanup: stat after rm: err=%v stderr=%q", err, stderr)
+	})
+
+	_, stderr := runCLIWithConfig(t, cfgPath, nil, "mkdir", remoteFolder)
+	assertOutputContains(t, stderr, "Created")
+
+	src := filepath.Join(t.TempDir(), "probe.txt")
+	require.NoError(t, os.WriteFile(src, []byte("probe\n"), 0o600))
+
+	names := []string{
+		"con.txt",
+		"cons.txt",
+		"\uff23\uff2f\uff2e.txt",
+		"con\U0001F600.txt",
+		"\U0001F600nul.txt",
+		"CON\u200d.txt",
+		"con\ufe0f.txt",
+		"c\u2060on.txt",
+		"aux\U0001F600",
+		"com1\u200d.txt",
+		"lpt\U0001F6001.txt",
+		"a_vti_b.txt",
+		"a_v\U0001F600ti_b.txt",
+		"a_vti\u200d_b.txt",
+		"Con.txt",
+		"\u0441on.txt",
+	}
+	summary := []string{}
+	for _, name := range names {
+		_, stderr, err := runCLIWithConfigAllowError(t, cfgPath, nil, "put", src, remoteFolder+"/"+name)
+		verdict := "accepted"
+		if err != nil {
+			verdict = "refused"
+		}
+		summary = append(summary, fmt.Sprintf("probe-1068: name=%+q verdict=%s stderr=%+q", name, verdict, stderr))
+	}
+	stdout, _, err := runCLIWithConfigAllowError(t, cfgPath, nil, "ls", remoteFolder)
+	summary = append(summary, fmt.Sprintf("probe-1068: ls err=%v stdout=%+q", err, stdout))
+	// Fail on purpose so the lane prints the results.
+	t.Errorf("probe results:\n%s", strings.Join(summary, "\n"))
 }
