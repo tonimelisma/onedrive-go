@@ -95,18 +95,27 @@ func TestE2E_ReservedNameProbe(t *testing.T) {
 		"a_vti\u200d_b.txt",
 		"Con.txt",
 		"\u0441on.txt",
+		"NUL\u180b",
+		"aux\u2061.txt",
 	}
 	summary := []string{}
-	for _, name := range names {
-		_, stderr, err := runCLIWithConfigAllowError(t, cfgPath, nil, "put", src, remoteFolder+"/"+name)
+	for i, name := range names {
+		// One folder per name, so no two names can collide under OneDrive's key.
+		sub := fmt.Sprintf("%s/n%02d", remoteFolder, i)
+		_, stderr := runCLIWithConfig(t, cfgPath, nil, "mkdir", sub)
+		assertOutputContains(t, stderr, "Created")
+		_, stderr, err := runCLIWithConfigAllowError(t, cfgPath, nil, "put", src, sub+"/"+name)
 		verdict := "accepted"
 		if err != nil {
 			verdict = "refused"
 		}
-		summary = append(summary, fmt.Sprintf("probe-1068: name=%+q verdict=%s stderr=%+q", name, verdict, stderr))
+		lines := strings.Split(strings.TrimSpace(stderr), "\n")
+		summary = append(summary, fmt.Sprintf("probe-1068: name=%+q verdict=%s last=%+q", name, verdict, lines[len(lines)-1]))
 	}
-	stdout, _, err := runCLIWithConfigAllowError(t, cfgPath, nil, "ls", remoteFolder)
-	summary = append(summary, fmt.Sprintf("probe-1068: ls err=%v stdout=%+q", err, stdout))
+	for i := range names {
+		stdout, _, err := runCLIWithConfigAllowError(t, cfgPath, nil, "ls", fmt.Sprintf("%s/n%02d", remoteFolder, i))
+		summary = append(summary, fmt.Sprintf("probe-1068: ls n%02d err=%v stdout=%+q", i, err, stdout))
+	}
 	// Fail on purpose so the lane prints the results.
 	t.Errorf("probe results:\n%s", strings.Join(summary, "\n"))
 }
