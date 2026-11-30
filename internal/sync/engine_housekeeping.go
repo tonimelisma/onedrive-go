@@ -154,9 +154,8 @@ func (h *housekeeper) refreshRoots(ctx context.Context) bool {
 func (h *housekeeper) cleanTransferArtifacts() {
 	result := driveops.CleanTransferArtifacts(h.syncTree, h.sessionStore, h.logger,
 		driveops.TransferArtifactCleanupOptions{
-			SkipDirs:            transferArtifactCleanupSkipDirs(h.contentFilter, h.roots.current()),
-			IncludedDirs:        h.contentFilter.IncludedDirs,
-			IncludeJunkPartials: h.contentFilter.IgnoreJunkFiles,
+			SkipDirs:     transferArtifactCleanupSkipDirs(h.contentFilter, h.roots.current()),
+			IncludedDirs: h.contentFilter.IncludedDirs,
 		},
 	)
 

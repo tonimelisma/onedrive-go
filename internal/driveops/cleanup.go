@@ -11,11 +11,12 @@ import (
 // left untouched during partial-file cleanup. IncludedDirs narrows cleanup to
 // configured sync-visible containers and their descendants, with the same
 // root-relative ancestor/container semantics as sync include filters.
-// IncludeJunkPartials also removes arbitrary user-named *.partial files.
+// Only the client's own partials are ever removed: a *.partial file another
+// program writes in the sync folder is not this cleanup's to delete, even when
+// ignore_junk_files keeps it out of sync.
 type TransferArtifactCleanupOptions struct {
-	SkipDirs            []string
-	IncludedDirs        []string
-	IncludeJunkPartials bool
+	SkipDirs     []string
+	IncludedDirs []string
 }
 
 // TransferArtifactCleanup is what one post-sync cleanup did. Each half goes
