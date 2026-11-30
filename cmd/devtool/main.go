@@ -205,7 +205,7 @@ func newVerifyCmd(getwd cwdLookup, runVerify verifyFunc) *cobra.Command {
 		Args:  cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			// No argument names no profile: the verifier picks `pr`, the
-			// local pre-PR gate, for a plain run and for the DoD pre-pr stage.
+			// local check before a push, for a plain run and for the DoD pre-pr stage.
 			var profile devtool.VerifyProfile
 			if len(args) == 1 {
 				profile = devtool.VerifyProfile(args[0])

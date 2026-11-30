@@ -685,17 +685,20 @@ func TestWaitForPRCI_FailureWithoutACancelledJobIsNotRerun(t *testing.T) {
 
 // Validates: R-6.10.16
 //
-// Only a failed or a canceled check can hide a canceled job. A skipped check
-// is a decision, and a timed-out one hit its own limit: rerunning either would
-// paper over a real result.
+// Only a failed or a canceled check can hide a canceled job. A timed-out one
+// hit its own limit: rerunning it would paper over a real result. A skipped
+// check is no failure at all, as `CI gate` takes it.
 func TestClassifyPRChecks_OnlyFailedOrCancelledChecksNameARunToExamine(t *testing.T) {
 	t.Parallel()
+
+	skipped := rollupCheck{name: "e2e", status: rollupCompleted, conclusion: "SKIPPED", startedAt: ciWaitFirstStart, runID: ciWaitRunID}
+	assert.Equal(t, prCheckStatePass,
+		classifyPRChecks(checkRuns(checkPassed("verify"), checkPassed("integration"), skipped)).state)
 
 	for conclusion, wantRunID := range map[string]int64{
 		"FAILURE":       ciWaitRunID,
 		rollupCancelled: ciWaitRunID,
 		"TIMED_OUT":     0,
-		"SKIPPED":       0,
 	} {
 		e2e := rollupCheck{name: "e2e", status: rollupCompleted, conclusion: conclusion, startedAt: ciWaitFirstStart, runID: ciWaitRunID}
 		snapshot := classifyPRChecks(checkRuns(checkPassed("verify"), checkPassed("integration"), e2e))
@@ -1179,4 +1182,22 @@ func TestWaitForPRCI_RunningCheckStallsAtTheEventsWindow(t *testing.T) {
 	err := waitForPRCI(context.Background(), runner, testCleanupRepoRoot, ciWaitPR, queuedCheckWaitConfig(clock))
 	require.ErrorContains(t, err, "stalled")
 	assert.Equal(t, 50*time.Minute, clock.elapsed())
+}
+
+// Validates: R-6.10.16
+//
+// `CI gate` fails whenever a job it needs did not succeed, so a gate that
+// failed beside a canceled job is that cancellation, not a real failure: the
+// wait reruns the canceled job instead of ending on the gate.
+func TestClassifyCIRunJobsTakesTheGateAsTheJobsItNeeds(t *testing.T) {
+	t.Parallel()
+
+	sorted := classifyCIRunJobs([]githubJob{
+		{Name: "e2e", Conclusion: checkConclusionCancelled},
+		{Name: "CI gate", Conclusion: checkConclusionFailure},
+		{Name: nightlyAggregateJob, Conclusion: checkConclusionFailure},
+		{Name: "verify-unit (1/3)", Conclusion: checkConclusionSkipped},
+	})
+	assert.Equal(t, []string{"e2e"}, sorted.canceled)
+	assert.Empty(t, sorted.failed)
 }

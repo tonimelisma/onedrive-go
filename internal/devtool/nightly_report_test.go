@@ -743,7 +743,9 @@ func TestNightlyRequiredJobsExistInWorkflow(t *testing.T) {
 	for _, job := range jobs {
 		runs, runsErr := job.runsOn(ciEventSchedule)
 		require.NoError(t, runsErr)
-		if runs && job.name != nightlyReportJob {
+		// The tree check is not required itself: when it fails, the
+		// required live jobs that need it are skipped, which fails the night.
+		if runs && job.name != nightlyReportJob && job.name != ciTestedJob {
 			scheduled = append(scheduled, job.name)
 		}
 	}

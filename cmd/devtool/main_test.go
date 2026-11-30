@@ -24,7 +24,7 @@ const testRepoRoot = "/repo"
 // Validates: R-6.10.1, R-6.10.16
 //
 // With no profile argument the command names none, and the verifier picks the
-// default of what it is asked to run: `pr`, the local pre-PR gate, for a plain
+// default of what it is asked to run: `pr`, the local check before a push, for a plain
 // verify and for the DoD pre-pr stage. Filling in `public` here would make
 // that stage run the full tier on every host.
 func TestNewVerifyCmdLeavesTheProfileToTheVerifierByDefault(t *testing.T) {

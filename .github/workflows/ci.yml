@@ -47,12 +47,20 @@ permissions:
 # nightly full tier only: the lint matrix already builds and vets the darwin
 # sources on every pull request, and a macOS leg on the PR lane made runner
 # shortages fail changes nothing was wrong with. `CI gate`, which needs every
-# job, is the one required check. Push to main is not skipped for squash
-# merges: the ruleset does not require a PR branch to be up to date, so a
-# merge of a stale branch can break main, and the push run is what catches it
-# within minutes. A push also runs `verify-race`, the ./internal/sync/... tree under
-# the race detector, inside the aggregate, so a data race in the sync
-# packages fails the push that brought it.
+# job, is the one required check.
+#
+# CI never tests the same tree twice. The `tested` job asks
+# script/ci-tested-tree whether this exact tree already passed `CI gate` in an
+# earlier run (the gate uploads `ci-passed-<tree>` when it passes); if so, the
+# PR lane's slow jobs and the live jobs skip. That covers a pull request whose
+# description was edited, a re-run, and the push to main of a squash merge
+# whose pull request was tested against the current main. The ruleset does
+# not require a PR branch to be up to date, so a merge of a stale branch has a
+# new tree, and its push run, which tests it in full, catches a broken main
+# within minutes. A push also runs `verify-race`, the ./internal/sync/... tree
+# under the race detector, inside the aggregate, so a data race in the sync
+# packages fails the push that brought it; no pull request runs it, so it never
+# skips on a tested tree. The schedule and dispatch never skip.
 #
 # The full tier runs nightly and on manual dispatch: `verify public` on both
 # platforms (race detector, the coverage gate at the number R-6.10.4 states,
@@ -67,13 +75,39 @@ permissions:
 # `nightly` on the commit it ran on, one issue labelled `nightly-failure`
 # open while the nightly is red, and one issue labelled `seed-failure` per
 # failing model seed, open until the change that fixes the seed closes it.
-# Locally, the DoD pre-pr stage runs the `pr` profile (lint, then quick), and
-# `verify public` still runs the full unit tier.
+# Locally, a session runs only the tests it touched and the seconds-long checks
+# (the DoD pre-pr stage's `pr` profile); the full suite runs here, once per
+# tree.
 #
 # The live jobs (`integration`, `e2e`) run on pull requests, dispatch and the
 # schedule, never on push to main: their shared test accounts serialize runs,
 # the PR run already exercised the change, and the nightly covers main.
 jobs:
+  # Whether this exact tree already passed `CI gate` (script/ci-tested-tree).
+  # It checks out the way the slow jobs do: on a pull request the tree is
+  # GitHub's merge commit, which changes when the base moves.
+  tested:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read # the gate's ci-passed-<tree> artifacts
+    outputs:
+      tree: ${{ steps.tree.outputs.tree }}
+      tested: ${{ steps.tree.outputs.tested }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: The tested-tree decision's own cases
+        run: script/ci-tested-tree self-test
+      - name: Was this tree already tested?
+        id: tree
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT_NAME: ${{ github.event_name }}
+        run: script/ci-tested-tree "$EVENT_NAME" >> "$GITHUB_OUTPUT"
+
   verify-lint:
     # golangci-lint reads one build of the tree, one platform and one set of
     # tags, so each lint pass of devtool (`lintPasses`) is one leg: linux,
@@ -88,7 +122,8 @@ jobs:
     # Above the linter's own 15-minute deadline, so a lint that hangs ends
     # with the linter's message instead of a job timeout that names no cause.
     timeout-minutes: 20
-    if: github.event_name == 'pull_request' || github.event_name == 'push'
+    needs: [tested]
+    if: github.event_name == 'pull_request' && needs.tested.outputs.tested != 'true' || github.event_name == 'push' && needs.tested.outputs.tested != 'true'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -137,7 +172,8 @@ jobs:
     # Above devtool's 10-minute short-tier go test deadline plus the builds, so
     # the test deadline, not the job, ends a slow run.
     timeout-minutes: 20
-    if: github.event_name == 'pull_request' || github.event_name == 'push'
+    needs: [tested]
+    if: github.event_name == 'pull_request' && needs.tested.outputs.tested != 'true' || github.event_name == 'push' && needs.tested.outputs.tested != 'true'
     env:
       VERIFY_SHARD: ${{ matrix.shard }}
     steps:
@@ -174,7 +210,8 @@ jobs:
   # a data race in the sync packages fails the push that brought it and the
   # post-merge stage of that increment, which waits for this run, sees it. A
   # pull request skips it, and the aggregate takes the skip as it takes the
-  # full tier's.
+  # full tier's. It does not skip on a tested tree: the pull request that
+  # tested the tree never ran it.
   verify-race:
     runs-on: ubuntu-latest
     # The race profile's go test deadline on a runner, 30 minutes (it scales
@@ -274,17 +311,19 @@ jobs:
   # `stress` or the live jobs: on a PR the race job and the full tier are
   # skipped by their own conditions, on a push the full tier, on the schedule
   # the PR lane and the race job, and a skipped job is not a failure. A run in
-  # which nothing at all ran is. The nightly report keys a night by the jobs
-  # this one waits for, not by it (nightlyAggregateJob); `CI gate`, below, is
-  # the required check.
+  # which nothing at all ran is, unless the tree already passed an earlier run
+  # (`tested`). The nightly report keys a night by the jobs this one waits
+  # for, not by it (nightlyAggregateJob); `CI gate`, below, is the required
+  # check.
   verify:
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    needs: [verify-lint, verify-unit, verify-race, verify-full]
+    needs: [tested, verify-lint, verify-unit, verify-race, verify-full]
     if: always()
     steps:
       - name: Require every verify job that ran to succeed
         env:
+          TESTED: ${{ needs.tested.outputs.tested }}
           LINT_RESULT: ${{ needs.verify-lint.result }}
           UNIT_RESULT: ${{ needs.verify-unit.result }}
           RACE_RESULT: ${{ needs.verify-race.result }}
@@ -300,7 +339,9 @@ jobs:
               *) echo "::error::a verify job did not succeed (${result})"; exit 1 ;;
             esac
           done
-          if [ "${ran}" -eq 0 ]; then
+          if [ "${ran}" -eq 0 ] && [ "${TESTED}" = true ]; then
+            echo "no verify job ran: this tree already passed CI gate"
+          elif [ "${ran}" -eq 0 ]; then
             echo "::error::no verify job ran"
             exit 1
           fi
@@ -407,9 +448,10 @@ jobs:
     permissions:
       contents: read
       id-token: write # OIDC federation with Azure
-    # Never on push to main, and not for a fork's pull request, which gets no
-    # OIDC token the vault trusts.
-    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == 'tonimelisma/onedrive-go'
+    # Never on push to main, not for a fork's pull request, which gets no
+    # OIDC token the vault trusts, and not for a tree that already passed.
+    needs: [tested]
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == 'tonimelisma/onedrive-go' && needs.tested.outputs.tested != 'true'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -504,9 +546,10 @@ jobs:
     permissions:
       contents: read
       id-token: write # OIDC federation with Azure
-    # Never on push to main, and not for a fork's pull request, which gets no
-    # OIDC token the vault trusts.
-    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == 'tonimelisma/onedrive-go'
+    # Never on push to main, not for a fork's pull request, which gets no
+    # OIDC token the vault trusts, and not for a tree that already passed.
+    needs: [tested]
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == 'tonimelisma/onedrive-go' && needs.tested.outputs.tested != 'true'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -676,13 +719,15 @@ jobs:
         run: script/pr-check
 
   # The one required status check. It needs every job a pull request or a
-  # push runs and passes only when each of them succeeded or was skipped, so a
-  # cancelled or failed job can never be merged around. It does not run on
-  # the schedule or a dispatch, whose verdict is the nightly report's.
+  # push runs and passes only when each of them succeeded or was skipped and
+  # the tree check succeeded, so a cancelled or failed job can never be merged
+  # around. Then it records the passed tree, the proof script/ci-tested-tree
+  # looks for. It does not run on the schedule or a dispatch, whose verdict is
+  # the nightly report's.
   gate:
     name: CI gate
     if: always() && github.event_name == 'pull_request' || always() && github.event_name == 'push'
-    needs: [verify-lint, verify-unit, verify-race, verify, process, integration, e2e]
+    needs: [tested, verify-lint, verify-unit, verify-race, verify, process, integration, e2e]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -692,6 +737,19 @@ jobs:
         run: |
           echo "$NEEDS" | jq -r 'to_entries[] | "\(.key): \(.value.result)"'
           echo "$NEEDS" | jq -e 'all(.[]; .result == "success" or .result == "skipped")' >/dev/null
+          echo "$NEEDS" | jq -e '.tested.result == "success"' >/dev/null
+      # The proof script/ci-tested-tree looks for: this tree passed. Tiny,
+      # kept 30 days.
+      - name: Record the passed tree
+        if: needs.tested.outputs.tree != ''
+        run: mkdir -p passed && echo "$GITHUB_RUN_ID" > passed/run
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: needs.tested.outputs.tree != ''
+        with:
+          name: ci-passed-${{ needs.tested.outputs.tree }}
+          path: passed/run
+          retention-days: 30
+          overwrite: true
 
   # The verdict of a full-tier run, where a person sees it (R-6.10.24): the
   # commit status `nightly` on the run's head commit and, for a scheduled run

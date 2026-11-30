@@ -73,9 +73,12 @@ seed prints a `seed-replay:` line whose command reruns it (run it at the
 commit the night tested), and gets a `seed-failure` issue that stays open
 until the fix closes it (`Closes #N` in its pull request). A rerun on the same
 UTC day runs the same seeds; a later rerun of a night passes `--seed-start
-<n>` with the start that night printed. Before a PR,
-`go run ./cmd/devtool verify pr` (lint, then quick) is the local gate, and it
-is what the `pre-pr` stage below runs; `verify public` runs the full
+<n>` with the start that night printed. Before a push,
+`go run ./cmd/devtool verify pr` is the local check, and it is what the
+`pre-pr` stage below runs: format, lint of the changed packages, the
+repository rules and the short tests of the changed packages only. The full
+suite runs once, in CI, which never tests the same tree twice
+(`script/ci-tested-tree`); `verify public` runs the full
 offline tier, and takes more than an hour on a 2-core host (its race-tier
 deadline is 30 minutes, or 180 core-minutes divided by the cores on a host
 with fewer than 3, and `--unit-timeout` overrides it). devtool
@@ -121,9 +124,9 @@ pass. `fixed` and `already_fixed` require `what_changed`, `how_fixed`, and
 evidence entries; `non_actionable` requires a reason. There is no passing
 deferred state.
 
-`pre-pr` runs the `pr` profile (or the profile named before `--dod`), checks
-the branch is based on latest `origin/main`, and rejects undecided PR-comment
-carryover. `pre-merge` waits for the pull request's required CI, posts the
+`pre-pr` runs the `pr` profile (or the profile named before `--dod`) and
+rejects undecided PR-comment carryover; a branch need not contain the latest
+`origin/main`. `pre-merge` waits for the pull request's required CI, posts the
 manifest's templated replies, resolves handled review threads, and requires
 zero unresolved review threads. `post-merge`, run on the increment's branch
 with a clean checkout whose branch tip is the pull request's head, squash-merges the pull request over REST pinned to the

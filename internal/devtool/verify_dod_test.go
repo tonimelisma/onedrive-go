@@ -336,17 +336,26 @@ func TestDODPRCIClassification(t *testing.T) {
 	assert.Equal(t, prCheckStatePass, snapshot.state)
 	assert.Contains(t, snapshot.reason, "passed")
 
+	// A run of a tree an earlier run already passed skips the live jobs, and
+	// `CI gate` takes a skipped job as it takes a passed one: so does the wait.
+	snapshot = classifyPRChecks([]prCheckRun{
+		{Name: "verify", Status: "COMPLETED", Conclusion: "SUCCESS"},
+		{Name: "integration", Status: "COMPLETED", Conclusion: "SKIPPED"},
+		{Name: "e2e", Status: "COMPLETED", Conclusion: "SKIPPED"},
+	})
+	assert.Equal(t, prCheckStatePass, snapshot.state)
+
 	snapshot = classifyPRChecks([]prCheckRun{
 		{Name: "verify", Status: "COMPLETED", Conclusion: "SUCCESS"},
 		{
-			Name: "integration", Status: "COMPLETED", Conclusion: "SKIPPED",
+			Name: "integration", Status: "COMPLETED", Conclusion: "TIMED_OUT",
 			DetailsURL: "https://github.com/o/r/actions/runs/111/job/5",
 		},
 		{Name: "e2e", Status: "COMPLETED", Conclusion: "SUCCESS"},
 	})
 	assert.Equal(t, prCheckStateFail, snapshot.state)
-	assert.Contains(t, snapshot.reason, "integration concluded skipped")
-	assert.Zero(t, snapshot.failedRunID, "a skipped required check is a decision, not a cancellation to rerun")
+	assert.Contains(t, snapshot.reason, "integration concluded timed_out")
+	assert.Zero(t, snapshot.failedRunID, "a timed-out required check hit its own limit, not a cancellation to rerun")
 }
 
 // Validates: R-6.10.16
@@ -454,11 +463,11 @@ func (r *nightlyStageRunner) CombinedOutput(ctx context.Context, cwd string, env
 
 // Validates: R-6.10.16, R-6.10.23
 //
-// The full race tier cannot finish inside its deadline on a two-core host, so
-// a pre-pr stage that demanded it could not be run where the work happens.
-// The stage's default is the profile such a host can finish; CI stays the
-// full gate. After the gates the stage renews the branch's nightly claim and
-// prints the latest verdict.
+// The pre-pr stage is the local check before a push, not the full suite: its
+// default is the pr profile, the seconds-long checks and the touched
+// packages' tests, and CI runs everything once on the pushed tree. After the
+// checks the stage renews the branch's nightly claim and prints the latest
+// verdict.
 func TestDODPrePRRunsThePRProfileByDefault(t *testing.T) {
 	t.Parallel()
 
@@ -485,10 +494,11 @@ func TestDODPrePRRunsThePRProfileByDefault(t *testing.T) {
 	require.NoError(t, err)
 
 	// The fake repository has no change against origin/main, so the pr
-	// profile's changed-package lint has nothing to run.
-	expected := quickCommandSequence()
-	expected = append(expected, "git fetch origin", "git merge-base --is-ancestor")
-	assert.Equal(t, expected, recordedCommandSequence(runner.fakeRunner))
+	// profile's changed-package lint and tests have nothing to run, and the
+	// stage does not require the branch to contain origin/main: CI tests the
+	// pull request merged into main.
+	assert.Equal(t, []string{"gofumpt -w .", "goimports -local github.com/tonimelisma/onedrive-go"},
+		recordedCommandSequence(runner.fakeRunner))
 	assert.False(t, slices.ContainsFunc(runner.outputCommands, func(command recordedCommand) bool {
 		return command.name == goCommandName
 	}), "the pr profile reports no coverage")
@@ -654,7 +664,7 @@ func TestDODPrePRKeepsTheFullTierSelectable(t *testing.T) {
 	})
 	require.NoError(t, err)
 
-	require.Len(t, runner.runCommands, verifyPublicCommandCount+2, "the full tier, then the rebase check")
+	require.Len(t, runner.runCommands, verifyPublicCommandCount, "the full tier, and no rebase check")
 	assert.Equal(t, "-race", runner.runCommands[cmdUnitTests].args[1])
 }
 

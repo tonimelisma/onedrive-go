@@ -20,7 +20,7 @@ func lintScopeFullFiles() []string {
 
 // lintChangedPackages is the pr profile's lint scope: only the packages a
 // change against origin/main touches, and the packages that import them
-// directly, so the local pre-PR gate does not lint the whole tree for a
+// directly, so the local check before a push does not lint the whole tree for a
 // change to a few packages. CI's verify lint job and the full profiles
 // (verify public, which nightly CI runs) still lint the
 // whole tree. A change to go.mod, go.sum or .golangci.yml lints the whole
@@ -58,6 +58,27 @@ func lintChangedPackages(ctx context.Context, runner commandRunner, repoRoot str
 // directly, tests included; whole is true when a file of lintScopeFullFiles
 // changed.
 func changedLintPackages(ctx context.Context, runner commandRunner, repoRoot string, env []string) ([]string, bool, error) {
+	changedDirs, whole, err := changedGoDirs(ctx, runner, repoRoot, env)
+	if err != nil || whole || len(changedDirs) == 0 {
+		return nil, whole, err
+	}
+
+	listed, err := runner.Output(ctx, repoRoot, env, "go", "list", "-e",
+		"-f", "{{.Dir}}\t{{.ImportPath}}\t{{join .Imports \" \"}} {{join .TestImports \" \"}} {{join .XTestImports \" \"}}",
+		"./...")
+	if err != nil {
+		return nil, false, fmt.Errorf("list packages: %w", err)
+	}
+
+	return lintPackagesFromList(repoRoot, string(listed), changedDirs), false, nil
+}
+
+// changedGoDirs returns the directories, slash-separated and relative to the
+// repository, that hold a Go file changed against the merge base with
+// origin/main (committed, staged, unstaged or untracked) and still exist;
+// whole is true when a file of lintScopeFullFiles changed, and the
+// directories are then not read.
+func changedGoDirs(ctx context.Context, runner commandRunner, repoRoot string, env []string) (map[string]bool, bool, error) {
 	base, err := runner.Output(ctx, repoRoot, env, "git", "merge-base", originMainRef, "HEAD")
 	if err != nil {
 		return nil, false, fmt.Errorf("merge base: %w", err)
@@ -72,9 +93,10 @@ func changedLintPackages(ctx context.Context, runner commandRunner, repoRoot str
 	}
 
 	changedDirs := map[string]bool{}
+	whole := false
 	for _, file := range strings.Fields(string(tracked) + "\n" + string(untracked)) {
 		if slices.Contains(lintScopeFullFiles(), file) {
-			return nil, true, nil
+			whole = true
 		}
 		if !strings.HasSuffix(file, ".go") {
 			continue
@@ -84,18 +106,30 @@ func changedLintPackages(ctx context.Context, runner commandRunner, repoRoot str
 			changedDirs[dir] = true
 		}
 	}
-	if len(changedDirs) == 0 {
-		return nil, false, nil
-	}
 
-	listed, err := runner.Output(ctx, repoRoot, env, "go", "list", "-e",
-		"-f", "{{.Dir}}\t{{.ImportPath}}\t{{join .Imports \" \"}} {{join .TestImports \" \"}} {{join .XTestImports \" \"}}",
-		"./...")
+	return changedDirs, whole, nil
+}
+
+// changedTestPackages is the pr profile's test scope: the packages with a Go
+// file changed against origin/main, as ./dir arguments in name order, and
+// nothing else. A session runs the tests it wrote or touched; the whole short
+// tier, every package, runs once, in CI's verify quick shards.
+func changedTestPackages(ctx context.Context, runner commandRunner, repoRoot string, env []string) ([]string, error) {
+	changedDirs, _, err := changedGoDirs(ctx, runner, repoRoot, env)
 	if err != nil {
-		return nil, false, fmt.Errorf("list packages: %w", err)
+		return nil, fmt.Errorf("find the packages changed against %s: %w", originMainRef, err)
 	}
+	packages := make([]string, 0, len(changedDirs))
+	for dir := range changedDirs {
+		if dir == "." {
+			packages = append(packages, ".")
+			continue
+		}
+		packages = append(packages, "./"+dir)
+	}
+	slices.Sort(packages)
 
-	return lintPackagesFromList(repoRoot, string(listed), changedDirs), false, nil
+	return packages, nil
 }
 
 // lintPackagesFromList returns the changed directories and the packages of

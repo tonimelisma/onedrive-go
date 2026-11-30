@@ -62,8 +62,15 @@ const (
 // failures it repeats. TestNightlyRequiredJobsExistInWorkflow holds the list
 // to its needs: in ci.yml.
 func nightlyAggregateNeeds() []string {
-	return []string{"verify-lint", "verify-unit", ciRaceJob, "verify-full"}
+	return []string{ciTestedJob, "verify-lint", "verify-unit", ciRaceJob, "verify-full"}
 }
+
+// ciTestedJob is the CI job that decides whether the slow jobs may skip a
+// tree an earlier run passed (script/ci-tested-tree). It runs on every event
+// and never skips anything on the schedule. The night does not require it
+// itself: when it fails, the required live jobs that need it are skipped,
+// and a required job that did not pass fails the night.
+const ciTestedJob = "tested"
 
 // nightlyRequiredJobs are the jobs of ci.yml every scheduled run must pass,
 // by job key; a matrix job's legs carry the key and their values in

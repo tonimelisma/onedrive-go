@@ -187,12 +187,24 @@ func quickCommandSequence() []string {
 	}
 }
 
+// prCommandSequence is what the pr profile runs for a change: lint, format,
+// then the short tests of the changed packages. No build, no vet and no other
+// package's tests: those run once, in CI.
+func prCommandSequence() []string {
+	return append(lintPassSequence(),
+		"gofumpt -w .",
+		"goimports -local github.com/tonimelisma/onedrive-go",
+		"go test -short",
+	)
+}
+
 // Validates: R-6.10.22
 //
-// The pr profile is the local gate before a pull request: what the required
-// PR check runs on Linux, in one command, on a host too small for the full
-// race tier. Lint goes first because it fails fastest.
-func TestRunVerifyPRRunsLintThenQuick(t *testing.T) {
+// The pr profile is the local check before a push: the seconds-long checks
+// (lint, format, the repository rules) and the tests of the packages the
+// change touches, never the full suite, which runs once, in CI. Lint goes
+// first because it fails fastest.
+func TestRunVerifyPRRunsLintThenTheTouchedPackagesTests(t *testing.T) {
 	t.Parallel()
 
 	repoRoot := t.TempDir()
@@ -208,13 +220,13 @@ func TestRunVerifyPRRunsLintThenQuick(t *testing.T) {
 	})
 	require.NoError(t, err)
 
-	expected := append(lintPassSequence(), quickCommandSequence()...)
-	assert.Equal(t, expected, recordedCommandSequence(runner))
+	assert.Equal(t, prCommandSequence(), recordedCommandSequence(runner))
 	assert.Equal(t, append(hostLintCommandArgs(), "./internal/a", "./internal/b"), runner.runCommands[0].args,
 		"pr lints the changed package and its direct importer, not the one that imports neither")
 
 	unit := runner.runCommands[len(runner.runCommands)-1]
-	assert.Equal(t, []string{"test", "-short", testShortUnitTimeoutArg, "./..."}, unit.args)
+	assert.Equal(t, []string{"test", "-short", testShortUnitTimeoutArg, "./internal/a"}, unit.args,
+		"pr tests the changed package alone, not its importers or the tree")
 	for _, command := range runner.outputCommands {
 		assert.Contains(t, []string{"git", "go"}, command.name, "pr runs no race tier and reports no coverage")
 		if command.name == goCommandName {
@@ -226,7 +238,7 @@ func TestRunVerifyPRRunsLintThenQuick(t *testing.T) {
 
 // Validates: R-6.10.1, R-6.10.22
 //
-// A plain verify names no profile and runs the local pre-PR gate, as the DoD
+// A plain verify names no profile and runs the local check before a push, as the DoD
 // pre-pr stage does: the full tier is named (`verify public`), never implied,
 // because it takes more than an hour on a small host.
 func TestRunVerifyWithNoProfileRunsThePRProfile(t *testing.T) {
@@ -243,7 +255,32 @@ func TestRunVerifyWithNoProfileRunsThePRProfile(t *testing.T) {
 	})
 	require.NoError(t, err)
 
-	assert.Equal(t, append(lintPassSequence(), quickCommandSequence()...), recordedCommandSequence(runner))
+	assert.Equal(t, prCommandSequence(), recordedCommandSequence(runner))
+}
+
+// Validates: R-6.10.22
+//
+// A change with no Go package in it runs no test at all, and passes: the
+// local check covers what the change touched, and CI runs every test.
+func TestRunVerifyPRRunsNoTestWhenNoPackageChanged(t *testing.T) {
+	t.Parallel()
+
+	repoRoot := t.TempDir()
+	runner := changedPackagesRunner(t, repoRoot, "README.md\n")
+	stdout := &bytes.Buffer{}
+
+	err := RunVerify(context.Background(), runner, &VerifyOptions{
+		RepoRoot:         repoRoot,
+		Profile:          VerifyPR,
+		ShortUnitTimeout: testShortUnitTimeout,
+		Stdout:           stdout,
+		Stderr:           &bytes.Buffer{},
+	})
+	require.NoError(t, err)
+
+	assert.Equal(t, []string{"gofumpt -w .", "goimports -local github.com/tonimelisma/onedrive-go"},
+		recordedCommandSequence(runner))
+	assert.Contains(t, stdout.String(), "no Go package changed against "+originMainRef)
 }
 
 // changedPackagesRunner is a fake runner whose git reports changed as the
@@ -384,7 +421,7 @@ func TestRunVerifyShortTierDeadlineComesFromTheCoresByDefault(t *testing.T) {
 
 	for _, profile := range []VerifyProfile{VerifyQuick, VerifyPR, VerifyPlatform} {
 		repoRoot := t.TempDir()
-		runner := &fakeRunner{}
+		runner := changedPackagesRunner(t, repoRoot, "internal/a/a.go\n")
 
 		err := RunVerify(context.Background(), runner, &VerifyOptions{
 			RepoRoot: repoRoot,
@@ -395,7 +432,7 @@ func TestRunVerifyShortTierDeadlineComesFromTheCoresByDefault(t *testing.T) {
 		require.NoError(t, err, "profile %s", profile)
 
 		unit := runner.runCommands[len(runner.runCommands)-1]
-		assert.Equal(t, []string{"test", "-short", want, "./..."}, unit.args, "profile %s", profile)
+		assert.Equal(t, []string{"test", "-short", want}, unit.args[:3], "profile %s", profile)
 	}
 }
 
@@ -446,7 +483,7 @@ func TestVerifyShardRejectsBadSpecsAndOtherProfiles(t *testing.T) {
 		Stderr:   &bytes.Buffer{},
 	})
 	require.Error(t, err)
-	assert.Contains(t, err.Error(), "--shard applies to the pr, quick and platform profiles only")
+	assert.Contains(t, err.Error(), "--shard applies to the quick and platform profiles only")
 }
 
 // Validates: R-6.10.22

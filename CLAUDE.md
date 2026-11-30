@@ -154,7 +154,7 @@ Go conventions that lint and the repository rules do not enforce (lint does enfo
 ## Commands
 
 ```sh
-go run ./cmd/devtool verify --dod --stage pre-pr  # what to run before every push: lint, then quick
+go run ./cmd/devtool verify --dod --stage pre-pr  # before a push: format, lint, rules, the touched packages' tests (CI runs the rest)
 go run ./cmd/devtool verify                # the same `pr` profile without the DoD checks
 go run ./cmd/devtool verify quick          # format (rewrites; --check-format only lists), repository rules, builds, tagged vets, go test -short
 go run ./cmd/devtool verify public         # full tier: race, coverage gate, exhaustive tests (>1 h on 2 cores)
@@ -259,9 +259,13 @@ more specific pattern wins.
 2. **Ready**: write the Definition of Ready in the PR body (below); if discovery later changes
    the scope, owner, regression or verification plan or the safety profile, update it.
 3. **Test first** (red, green, refactor), then implement with the instrumentation flywheel.
-4. **Verify**: `go run ./cmd/devtool verify --dod --stage pre-pr` (lint, then quick, and the
-   branch contains `origin/main`), green before pushing. A failed go test step keeps its full
-   output under `.verify-logs/` and names the file.
+4. **Verify in CI, once.** Locally run only the tests you wrote or touched (red, then green) and
+   the seconds-long checks: `go run ./cmd/devtool verify --dod --stage pre-pr` runs format, lint
+   of the changed packages, the repository rules and the changed packages' short tests. Never
+   run the full suite (`verify quick`, `verify public`) locally as a pre-push gate: push, open
+   the PR and let CI run it; do the docs while it runs. Reproduce a CI failure locally with only
+   the failing test. A failed go test step keeps its full output under `.verify-logs/` and names
+   the file.
 5. **Docs** in the same PR (Where docs live). After a boundary move, grep for the deleted names
    and remove every stale reference.
 6. **Land**: push, open the PR, then `go run ./cmd/devtool verify --dod --stage pre-merge --pr
@@ -317,8 +321,10 @@ What each profile and CI lane runs, its deadlines and how they scale with the co
 the nightly lanes, stress membership, seeds and the live buckets are specified in
 [system.md](docs/design/system.md), Verification Policy (R-6.10.22). What you do:
 
-- Before a PR: the pre-pr stage (`pr` profile). `verify public` is the full tier: run it as the
-  pre-PR gate (`verify public --dod --stage pre-pr`) only on a host that can finish it.
+- Before a push: the pre-pr stage (`pr` profile), the seconds-long checks and the touched
+  packages' tests only; the full suite runs in CI. `verify public` is the full tier, for a
+  session that needs it (a race or coverage question) on a host that can finish it, never as a
+  routine pre-push gate.
 - PR CI runs the quick lane: the lint matrix (linux, darwin with `race`, freebsd) and the
   `verify quick` shards. Every push to `main` adds `verify race` (the `./internal/sync/...` tree
   under the race detector). The nightly runs `verify public` on both platforms, `stress`,
@@ -386,9 +392,16 @@ curl to read the test data and write rotated tokens back.
   the body, and that a PR titled `fix...` changes a test.
 - `CI gate` is the one required check, in the `main` ruleset: a job that needs every job a PR or
   a push runs. Wait for it (the pre-merge stage), and fix every failure; never bypass it.
-- Squash-merge as soon as `CI gate` is green, without asking: the post-merge stage does it over
-  REST (`PUT repos/tonimelisma/onedrive-go/pulls/<N>/merge` pinned to the head); locally
-  `gh pr merge --auto --squash` also works.
+- Squash-merge as soon as `CI gate` is green, without asking, in every session with the
+  post-merge stage, which merges over REST (`PUT repos/tonimelisma/onedrive-go/pulls/<N>/merge`
+  pinned to the head). Never `gh pr merge`: it uses GraphQL, which cloud sessions can't reach.
+  A PR need not be up to date with main: the push to main tests the merged tree again unless it
+  is exactly the tree the PR tested (`script/ci-tested-tree`), and a release ships only a main
+  commit whose `CI gate` passed. A red main is fixed before new work.
+- CI never tests the same tree twice: the lint, unit-shard and live jobs skip when
+  `script/ci-tested-tree` finds the tree already passed `CI gate` (a description edit, a re-run,
+  an up-to-date merge); `verify race`, which no PR runs, always runs on a push, and the nightly
+  and a manual dispatch run everything.
 - Merging to main releases; nobody tags or publishes by hand.
 - The cloud sessions' GitHub proxy refuses tag pushes, branch deletion and GraphQL: use the REST
   API (`gh api`), and leave branch deletion to GitHub's delete-on-merge and the branch-cleanup
@@ -419,8 +432,8 @@ An increment is done when every line holds; the final report marks each âœ… or â
 - [ ] Start stage clean: main CI, the last scheduled run and recent review threads were green or
       handled first; every nightly failure claimed was fixed, released or found held elsewhere.
 - [ ] Tests first; the regression test's red output before the fix is quoted.
-- [ ] Format, lint, build and the short unit tier green in the pre-pr stage, on a branch that
-      contains the latest `origin/main`; CI green on the final commit, fast e2e included.
+- [ ] The new and changed tests ran red, then green, locally, with the pre-pr stage's checks;
+      `CI gate` is green on the final commit, fast e2e included.
 - [ ] Coverage and the exhaustive tier: run in-session with `verify public` on a host that can
       finish it, or left to the nightly and said so.
 - [ ] Repository rules green (requirements, `GOVERNS:`, routing table, doc links) and the PR

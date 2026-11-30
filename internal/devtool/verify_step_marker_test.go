@@ -152,10 +152,11 @@ func TestVerifyStepNamesSayWhetherTheyRunGoTest(t *testing.T) {
 	t.Parallel()
 
 	goTestSteps := []verifyStepName{
-		unitTestsStepName, shortUnitTestsStepName, authPreflightStepName, fastFixturePreflightStepName,
-		fastE2EStepName, fullFixturePreflightStepName, fullE2EParallelMiscBucketName, fullE2ESerialSyncBucketName,
-		fullE2ESerialWatchSharedBucketName, integrationStepName, stressMultisyncRaceStepName,
-		stressSyncConcurrencyRaceStepName, stressSyncRaceStepName, raceStepName, seedsStepName, failedTestRerunStepName,
+		unitTestsStepName, shortUnitTestsStepName, changedUnitTestsStepName, authPreflightStepName,
+		fastFixturePreflightStepName, fastE2EStepName, fullFixturePreflightStepName, fullE2EParallelMiscBucketName,
+		fullE2ESerialSyncBucketName, fullE2ESerialWatchSharedBucketName, integrationStepName,
+		stressMultisyncRaceStepName, stressSyncConcurrencyRaceStepName, stressSyncRaceStepName, raceStepName,
+		seedsStepName, failedTestRerunStepName,
 	}
 	otherSteps := []verifyStepName{
 		formatStepName, lintStepName, workflowLintStepName, outputBoundariesStepName, testConventionsStepName,

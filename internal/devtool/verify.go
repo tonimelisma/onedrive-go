@@ -97,7 +97,9 @@ const (
 type VerifyOptions struct {
 	RepoRoot string
 	// Profile is the profile to run. Empty means the caller named none: a plain
-	// run and the DoD pre-pr stage then use `pr`, the local pre-PR gate.
+	// run and the DoD pre-pr stage then use `pr`, the local check before a
+	// push: format, lint and the repository rules, then the tests of the
+	// packages the change touches.
 	Profile           VerifyProfile
 	CoverageThreshold float64
 	CoverageFile      string
@@ -247,8 +249,12 @@ type verifyPlan struct {
 	runQuickChecks  bool
 	runLint         bool
 	// lintChangedOnly lints only the packages changed against origin/main and
-	// their direct importers (lintChangedPackages): the pr profile's local gate.
-	lintChangedOnly   bool
+	// their direct importers (lintChangedPackages): the pr profile's local check.
+	lintChangedOnly bool
+	// runChangedTests runs format, the repository rules and the short tests of
+	// the packages changed against origin/main (changedTestPackages), and no
+	// build, vet or other package's tests: the pr profile's local check.
+	runChangedTests   bool
 	runPlatformChecks bool
 	runE2E            bool
 	runE2EFull        bool
@@ -267,7 +273,7 @@ type verifyPlan struct {
 // setCheckFormat applies --check-format, which only a plan with a format step
 // takes.
 func (p *verifyPlan) setCheckFormat(checkFormat bool) error {
-	if checkFormat && !p.runPublicChecks && !p.runQuickChecks {
+	if checkFormat && !p.runPublicChecks && !p.runQuickChecks && !p.runChangedTests {
 		return errors.New("--check-format applies to the profiles with a format step: public, pr and quick")
 	}
 	p.checkFormat = checkFormat
@@ -429,7 +435,7 @@ func resolveVerifyPlan(profile VerifyProfile) (verifyPlan, error) {
 		return verifyPlan{
 			runLint:         true,
 			lintChangedOnly: true,
-			runQuickChecks:  true,
+			runChangedTests: true,
 		}, nil
 	case VerifyQuick:
 		return verifyPlan{
@@ -994,6 +1000,7 @@ func verifyStepNames() []verifyStepName {
 		coverageStepName,
 		fullE2ECompileStepName,
 		shortUnitTestsStepName,
+		changedUnitTestsStepName,
 		fullE2EDiscoveryStepName,
 		authPreflightStepName,
 		fastFixturePreflightStepName,
@@ -1022,7 +1029,7 @@ func verifyStepNames() []verifyStepName {
 // the set runs none.
 func (name verifyStepName) runsGoTest() bool {
 	switch name {
-	case unitTestsStepName, shortUnitTestsStepName, authPreflightStepName, fastFixturePreflightStepName,
+	case unitTestsStepName, shortUnitTestsStepName, changedUnitTestsStepName, authPreflightStepName, fastFixturePreflightStepName,
 		fastE2EStepName, fullFixturePreflightStepName, fullE2EParallelMiscBucketName, fullE2ESerialSyncBucketName,
 		fullE2ESerialWatchSharedBucketName, integrationStepName, stressMultisyncRaceStepName,
 		stressSyncConcurrencyRaceStepName, stressSyncRaceStepName, raceStepName, seedsStepName, failedTestRerunStepName:
