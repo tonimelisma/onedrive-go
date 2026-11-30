@@ -79,7 +79,9 @@ func isSharePointRootForms(name, path string) bool {
 
 // isReservedDeviceName returns true for Windows reserved device names
 // (case-insensitive): CON, PRN, AUX, NUL, COM0-COM9, LPT0-LPT9, with or
-// without an extension. OneDrive rejects "con.txt" and "nul.tar.gz" exactly
+// without an extension. It matches the name as spelled, not its name key:
+// OneDrive accepts "con😀.txt" although its key equals that of "con.txt"
+// (live probe L-37). OneDrive rejects "con.txt" and "nul.tar.gz" exactly
 // like "con", so only the part before the first period matters.
 func isReservedDeviceName(lower string) bool {
 	if base, _, found := strings.Cut(lower, "."); found {

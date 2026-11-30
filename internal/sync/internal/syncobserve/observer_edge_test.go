@@ -270,3 +270,44 @@ func TestValidateOneDriveNameFor_PersonalAcceptsNamesWorkDrivesReserve(t *testin
 		assert.Equal(t, syncdomain.IssueInvalidFilename, reason, "%q is rejected by every drive type", name)
 	}
 }
+
+// Validates: R-2.11.2, R-2.11.3
+//
+// OneDrive matches reserved names on the name as spelled, case-insensitively,
+// not on its name key (live probe L-37): a spelling the key makes equal to a
+// reserved name by dropping characters OneDrive ignores when comparing names
+// (an emoji, a zero-width joiner), and a look-alike in another script or in
+// full width, are ordinary names that upload, so the client accepts them too.
+func TestValidateOneDriveNameFor_ReservedNamesMatchTheSpellingNotTheNameKey(t *testing.T) {
+	t.Parallel()
+
+	for _, name := range []string{"con.txt", "Con.txt", "NUL", "aux.tar.gz", "COM1.txt", "lpt9", "a_vti_b.txt", "A_VTI_B.txt"} {
+		for _, personal := range []bool{true, false} {
+			reason, _ := validateOneDriveNameFor(name, personal)
+			assert.Equal(t, syncdomain.IssueInvalidFilename, reason, "%+q is reserved", name)
+		}
+	}
+
+	for _, name := range []string{
+		"con\U0001F600.txt", // an emoji is outside the name key (L-30)
+		"\U0001F600nul.txt",
+		"aux\U0001F600",
+		"lpt\U0001F6001.txt",
+		"a_v\U0001F600ti_b.txt",
+		"CON\u200d.txt", // ZERO WIDTH JOINER, also outside the key
+		"com1\u200d.txt",
+		"a_vti\u200d_b.txt",
+		"con\ufe0f.txt",          // VARIATION SELECTOR-16
+		"c\u2060on.txt",          // WORD JOINER
+		"NUL\u180b",              // MONGOLIAN FREE VARIATION SELECTOR ONE
+		"aux\u2061.txt",          // FUNCTION APPLICATION
+		"\uff23\uff2f\uff2e.txt", // FULLWIDTH CON
+		"\u0441on.txt",           // CYRILLIC SMALL LETTER ES
+		"cons.txt",
+	} {
+		for _, personal := range []bool{true, false} {
+			reason, detail := validateOneDriveNameFor(name, personal)
+			assert.Empty(t, reason, "%+q uploads to OneDrive: %s", name, detail)
+		}
+	}
+}

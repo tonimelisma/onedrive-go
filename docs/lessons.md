@@ -88,7 +88,6 @@ measurements and analyses behind these rules are dated records in [research/](in
 - Per-row unprepared statements in observation commits: [#1064](https://github.com/tonimelisma/onedrive-go/issues/1064).
 - `substr()` prefix predicates remain in the store: [#1065](https://github.com/tonimelisma/onedrive-go/issues/1065).
 - A changed but unsynced large file is hashed on every full scan: [#1066](https://github.com/tonimelisma/onedrive-go/issues/1066).
-- Reserved names use ASCII folding, not OneDrive's collation: [#1068](https://github.com/tonimelisma/onedrive-go/issues/1068).
 - Engine hooks installed by setters after construction: [#1069](https://github.com/tonimelisma/onedrive-go/issues/1069).
 - The engine model is not fully deterministic: [#1070](https://github.com/tonimelisma/onedrive-go/issues/1070).
 - The local trash has no size cap or location setting: [#1072](https://github.com/tonimelisma/onedrive-go/issues/1072).
