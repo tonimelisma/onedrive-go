@@ -233,3 +233,31 @@ func TestRunOnce_OneNewNameOfAHardLinkedFileIsTheRenameOfOneItem(t *testing.T) {
 	assert.Equal(t, "item-a", moved.ID, "the file is renamed, not uploaded again")
 	assertSyncInvariants(t, h)
 }
+
+// Validates: R-2.17.6
+//
+// OneDrive edited a file and moved it into a folder both sides renamed
+// differently. The file's download follows its own move here, to where the
+// folder ends up; sent to where the folder still was, it found nothing to
+// replace there, and the folder's move and the file's waited for it on every
+// sync (model test seed 361014).
+func TestRunOnce_AFileEditedAndMovedIntoAFolderRenamedOnBothSidesLands(t *testing.T) {
+	t.Parallel()
+
+	remote := newMoveScenarioRemote(driveid.New(syncfixture.EngineTestDriveID))
+	remote.addFolder("docs-id", "root", "docs")
+	remote.addFile(t, "item-a", "root", "a.txt", "a\n")
+	remote.addFile(t, "item-b", "docs-id", "b.txt", "b\n")
+	h := newSyncHarness(t, remote)
+	runScenarioPass(t, h.eng)
+
+	h.beginRound(t)
+	remote.setContent(t, "item-a", "edited\n")
+	remote.moveAt(t, "a.txt", "docs/a.txt")
+	remote.moveAt(t, "docs", "online")
+	require.NoError(t, os.Rename(filepath.Join(h.syncRoot, "docs"), filepath.Join(h.syncRoot, "here")))
+	syncHarnessUntilQuiet(t, h)
+
+	assert.Equal(t, map[string]string{"online": "/", "online/a.txt": "edited\n", "online/b.txt": "b\n"}, remote.tree())
+	assertSyncInvariants(t, h)
+}
