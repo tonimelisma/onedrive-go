@@ -124,7 +124,7 @@ func TestRunOnce_AFatalFailureEndsTheTransferItInterruptsAsAShutdown(t *testing.
 	// whatever dispatch order the test runs under.
 	eng.hooks.serializeWorkers = false
 	var activities []Activity
-	eng.SetActivityHook(func(a Activity) { activities = append(activities, a) })
+	eng.listeners.Activity = func(a Activity) { activities = append(activities, a) }
 	syncfixture.WriteLocalFile(t, syncRoot, "local.txt", "local content\n")
 
 	report, err := eng.RunOnce(t.Context(), syncdomain.SyncBidirectional, RunOptions{})

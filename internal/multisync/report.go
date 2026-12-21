@@ -256,6 +256,20 @@ type MountActivity struct {
 	Activity    syncengine.Activity
 }
 
+// mountListeners are who the mount's engine reports to: the orchestrator's
+// callbacks, told which mount each report comes from.
+func mountListeners(mount *mountSpec, cfg *OrchestratorConfig) syncengine.Listeners {
+	listeners := syncengine.Listeners{DebugEvent: cfg.DebugEventHook}
+	if cfg.ActivityHook != nil {
+		listeners.Activity = mountActivityHook(mount, cfg.ActivityHook)
+	}
+	if cfg.ProgressHook != nil {
+		listeners.Progress = mountProgressHook(mount, cfg.ProgressHook)
+	}
+
+	return listeners
+}
+
 func mountActivityHook(mount *mountSpec, hook func(MountActivity)) func(syncengine.Activity) {
 	identity := mount.identity()
 	displayName := mount.displayName()

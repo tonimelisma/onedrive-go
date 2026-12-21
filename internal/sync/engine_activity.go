@@ -55,12 +55,6 @@ type Activity struct {
 	Err           error
 }
 
-// SetActivityHook registers a callback for finished file actions. The hook
-// runs on the engine's completion path, so it must not block.
-func (e *Engine) SetActivityHook(hook func(Activity)) {
-	e.activityHook = hook
-}
-
 func activityKindFor(t syncdomain.ActionType) (ActivityKind, bool) {
 	switch t {
 	case syncdomain.ActionDownload:
@@ -92,7 +86,7 @@ func activityKindFor(t syncdomain.ActionType) (ActivityKind, bool) {
 // condition the failure is refused for starts with it (conditionStartsWith);
 // the activity carries it with that condition.
 func (e *Engine) emitActivity(r *syncdomain.ActionCompletion, decision *syncdomain.ResultDecision, conditionStarts bool) {
-	if e.activityHook == nil || r == nil || decision == nil {
+	if e.listeners.Activity == nil || r == nil || decision == nil {
 		return
 	}
 
@@ -126,7 +120,7 @@ func (e *Engine) emitActivity(r *syncdomain.ActionCompletion, decision *syncdoma
 		return
 	}
 
-	e.activityHook(activity)
+	e.listeners.Activity(activity)
 }
 
 // failureAwaitsUser reports whether a failure is a condition only the user can
@@ -154,7 +148,7 @@ func failureAwaitsUser(decision *syncdomain.ResultDecision, r *syncdomain.Action
 func (e *Engine) activitySaysConditionStarts(
 	decision *syncdomain.ResultDecision, r *syncdomain.ActionCompletion, conditionStarts bool,
 ) bool {
-	return conditionStarts && e.activityHook != nil && decision != nil && failureAwaitsUser(decision, r)
+	return conditionStarts && e.listeners.Activity != nil && decision != nil && failureAwaitsUser(decision, r)
 }
 
 // conditionStartsWith reports whether the condition decision names starts
@@ -187,7 +181,7 @@ func failureKeptForRetry(class errclass.Class) bool {
 // emitPlannedActivity lists what a dry run would do, one activity per
 // user-visible planned action.
 func (e *Engine) emitPlannedActivity(plan *syncdomain.ActionPlan) {
-	if e.activityHook == nil || plan == nil {
+	if e.listeners.Activity == nil || plan == nil {
 		return
 	}
 
@@ -197,7 +191,7 @@ func (e *Engine) emitPlannedActivity(plan *syncdomain.ActionPlan) {
 		if !ok {
 			continue
 		}
-		e.activityHook(Activity{
+		e.listeners.Activity(Activity{
 			Kind:    kind,
 			Path:    action.Path,
 			OldPath: action.OldPath,

@@ -70,7 +70,7 @@ func (s *debugEventFileSink) Close() error {
 }
 
 // NewDebugEventFileHook opens an NDJSON debug-event sink and returns a hook
-// suitable for Engine.SetDebugEventHook plus its closer.
+// suitable for Listeners.DebugEvent plus its closer.
 func NewDebugEventFileHook(path string, logger *slog.Logger) (func(syncdomain.DebugEvent), func() error, error) {
 	sink, err := newDebugEventFileSink(path, logger)
 	if err != nil {

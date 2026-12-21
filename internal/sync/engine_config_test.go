@@ -15,6 +15,7 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/config"
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
 	"github.com/tonimelisma/onedrive-go/internal/driveops"
+	"github.com/tonimelisma/onedrive-go/internal/errclass"
 	"github.com/tonimelisma/onedrive-go/internal/graph"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncexec"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
@@ -100,6 +101,38 @@ func TestNewMountEngine_PropagatesOrdinaryMountConfig(t *testing.T) {
 	assert.Equal(t, mountCfg.TransferWorkers, eng.transferWorkers)
 	assert.Equal(t, mountCfg.CheckWorkers, eng.checkWorkers)
 	assert.Nil(t, eng.driveVerifier)
+}
+
+// Validates: R-6.6.18, R-6.6.39
+//
+// An engine reports to the listeners its config named, from its first event
+// on: there is no other way to give it one.
+func TestNewMountEngine_ReportsToTheListenersOfItsConfig(t *testing.T) {
+	t.Setenv("XDG_DATA_HOME", t.TempDir())
+
+	syncDir := filepath.Join(t.TempDir(), "sync")
+	require.NoError(t, os.MkdirAll(syncDir, 0o700))
+	var got []string
+	mountCfg := testEngineMountConfig(syncDir)
+	mountCfg.Listeners = Listeners{
+		DebugEvent: func(e syncdomain.DebugEvent) { got = append(got, "debug "+string(e.Type)) },
+		Activity:   func(a Activity) { got = append(got, "activity "+a.Path) },
+		Progress:   func(p Progress) { got = append(got, "progress "+p.Path) },
+	}
+
+	eng, err := NewMountEngine(t.Context(), testEngineSession(), mountCfg, syncfixture.TestLogger(t), nil, false)
+	require.NoError(t, err)
+	t.Cleanup(func() {
+		assert.NoError(t, eng.Close(t.Context()))
+	})
+	eng.emitDebugEvent(syncdomain.EngineDebugEvent{Type: engineDebugEventWatchStopped})
+	eng.emitActivity(
+		&syncdomain.ActionCompletion{Path: "a.txt", ActionType: syncdomain.ActionUpload, Success: true},
+		&syncdomain.ResultDecision{Class: errclass.ClassSuccess}, false,
+	)
+	eng.emitProgress(Progress{Kind: ProgressTransferStarted, Path: "b.txt"})
+
+	assert.Equal(t, []string{"debug watch_stopped", "activity a.txt", "progress b.txt"}, got)
 }
 
 // Validates: R-2.4.8

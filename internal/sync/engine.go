@@ -79,9 +79,7 @@ type Engine struct {
 	shortcutChildWorkSink syncshortcut.ShortcutChildWorkSink
 	enableWebsocket       bool
 
-	debugEventHook func(syncdomain.DebugEvent)
-	activityHook   func(Activity)
-	progressHook   func(Progress)
+	listeners Listeners
 
 	// hooks are the engine's test seams; the zero value is production.
 	hooks engineHooks
@@ -180,6 +178,7 @@ func newEngine(ctx context.Context, cfg *engineInputs) (*Engine, error) {
 		shortcutChildWorkSink:  cfg.ShortcutChildWorkSink,
 		enableWebsocket:        cfg.EnableWebsocket,
 		wallClock:              syncdomain.NewRealClock(cfg.Logger, &syncdomain.TimerPanics{}),
+		listeners:              cfg.Listeners,
 		hooks:                  cfg.hooks,
 		heldDeleteConfirms:     make(chan heldDeleteConfirmRequest),
 	}

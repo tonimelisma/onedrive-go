@@ -90,7 +90,6 @@ measurements and analyses behind these rules are dated records in [research/](in
 - Per-row unprepared statements in observation commits.
 - `substr()` prefix predicates remain in the store.
 - A changed but unsynced large file is hashed on every full scan.
-- Engine hooks installed by setters after construction.
 - The engine model is not fully deterministic.
 - The local trash has no size cap or location setting.
 - Behavior tested only locally, not live.

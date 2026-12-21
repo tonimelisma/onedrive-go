@@ -232,14 +232,14 @@ func runScaleIdlePhase(t *testing.T, remote *scaleRemote, dir string, idle time.
 
 	eng := newScaleEngine(t, remote, dir)
 	ready := make(chan struct{}, 1)
-	eng.SetDebugEventHook(func(event syncdomain.DebugEvent) {
+	eng.listeners.DebugEvent = func(event syncdomain.DebugEvent) {
 		if event.Type == engineDebugEventObserverStarted && event.Observer == engineDebugObserverLocal {
 			select {
 			case ready <- struct{}{}:
 			default:
 			}
 		}
-	})
+	}
 	cancel, done := runWatchInBackground(t, eng, syncdomain.SyncBidirectional, WatchOptions{})
 	select {
 	case <-ready:

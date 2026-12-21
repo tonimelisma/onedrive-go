@@ -5,7 +5,7 @@ import "time"
 // The vocabulary of the engine's debug event stream: diagnostics for tests
 // and traces, which never own or redirect control flow. It sits below every
 // family because the watch observers report into the stream as well as the
-// engine; the engine owns the sink (Engine.SetDebugEventHook) and hands it to
+// engine; the engine owns the sink (Listeners.DebugEvent) and hands it to
 // the observers it starts (engine_debug_events.go). The engine's own event
 // kinds, and the name of the local observer it runs itself, are the
 // engine's (internal/sync's engine_debug_events.go).
@@ -41,6 +41,6 @@ type EngineDebugEvent struct {
 	Error       string
 }
 
-// DebugEvent is one event of the engine's debug stream, as a hook installed
-// with Engine.SetDebugEventHook receives it.
+// DebugEvent is one event of the engine's debug stream, as the engine's
+// Listeners.DebugEvent receives it.
 type DebugEvent = EngineDebugEvent

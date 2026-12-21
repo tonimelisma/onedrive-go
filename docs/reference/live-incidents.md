@@ -623,7 +623,7 @@ That fix closed done before it sent the event, so stop, which waited for
 done, could return while a goroutine it had counted stopped was still
 emitting: the race detector caught the report's read of the debug hook
 against a model test resetting the hook as the watch returned
-(`Engine.SetDebugEventHook` against `Engine.emitDebugEvent` from
+(a setter of the engine then, against `Engine.emitDebugEvent` from
 `reportGoroutineExited`), first in the push run of #1018 and again in the
 next. The tracker now keeps two facts: returned closes when the function
 returns (the Warn reads it, so the reported goroutine is never named) and

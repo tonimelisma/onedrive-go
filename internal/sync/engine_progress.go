@@ -47,22 +47,15 @@ type Progress struct {
 	DownloadBytes int64
 }
 
-// SetProgressHook registers a callback for live progress. It is called from
-// the engine's loop and from every transfer worker, for each buffer moved, so
-// it must be quick and safe for concurrent use.
-func (e *Engine) SetProgressHook(hook func(Progress)) {
-	e.progressHook = hook
-}
-
 func (e *Engine) emitProgress(p Progress) {
-	if e.progressHook != nil {
-		e.progressHook(p)
+	if e.listeners.Progress != nil {
+		e.listeners.Progress(p)
 	}
 }
 
 // emitTransferProgress passes an executor's transfer event on.
 func (e *Engine) emitTransferProgress(t syncexec.TransferProgress) {
-	if e.progressHook == nil {
+	if e.listeners.Progress == nil {
 		return
 	}
 
@@ -79,7 +72,7 @@ func (e *Engine) emitTransferProgress(t syncexec.TransferProgress) {
 		activity = ActivityUpload
 	}
 
-	e.progressHook(Progress{
+	e.listeners.Progress(Progress{
 		Kind: kind, Activity: activity, Path: t.Path, Done: t.Done, Total: t.Total, Succeeded: t.Succeeded,
 	})
 }

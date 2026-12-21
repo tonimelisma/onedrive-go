@@ -125,7 +125,7 @@ func TestRunOnce_ARefusalOnlyTheUserCanClearIsLeftAsItsCondition(t *testing.T) {
 	clock := syncfixture.NewManualClock(time.Date(2026, 11, 2, 22, 23, 0, 0, time.UTC))
 	installManualClockForTestEngine(eng, clock)
 	var activities []Activity
-	eng.SetActivityHook(func(a Activity) { activities = append(activities, a) })
+	eng.listeners.Activity = func(a Activity) { activities = append(activities, a) }
 	require.NoError(t, os.Mkdir(filepath.Join(syncRoot, "deep"), 0o750))
 
 	for _, run := range []string{"the first refusal", "a retry"} {
@@ -177,7 +177,7 @@ func TestRunOnce_ARefusalAfterItsRetryWorkWasDroppedStartsTheConditionAgain(t *t
 	logger, logs := syncfixture.NewCapturedLogger()
 	eng, syncRoot := newTestEngineWithLogger(t, client, logger)
 	var activities []Activity
-	eng.SetActivityHook(func(a Activity) { activities = append(activities, a) })
+	eng.listeners.Activity = func(a Activity) { activities = append(activities, a) }
 	deep := filepath.Join(syncRoot, "deep")
 	require.NoError(t, os.Mkdir(deep, 0o750))
 
@@ -221,7 +221,7 @@ func TestFailureAwaitsUser_TheFeedAndThePassCountAgree(t *testing.T) {
 	eng := newSingleOwnerEngine(t)
 	flow := testEngineFlow(t, eng)
 	var activities []Activity
-	eng.SetActivityHook(func(a Activity) { activities = append(activities, a) })
+	eng.listeners.Activity = func(a Activity) { activities = append(activities, a) }
 
 	refused := errors.New("refused")
 	for _, tc := range []struct {
