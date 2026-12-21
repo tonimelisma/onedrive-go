@@ -2160,10 +2160,12 @@ reconstruct a run without repeating it (R-6.6.42):
 
 - A planned action is followed by its `run_id` and `action_id`: `action planned`
   carries the facts of each side the plan decided it from, then `action
-  admitted` or the record that says what holds it, then `action dispatched`. An
-  action that never runs is named with what stopped it: a new plan, the
-  shutdown, or the action it waited for
-  (`TestEngineLog_FollowsEachActionFromThePlanToItsWorker`,
+  admitted` or the record that says what holds it, then `action dispatched`,
+  then `action completed` with its class and error; a failure's `retry_work
+  recorded` says when it is due. An action that never runs is named with what
+  stopped it: a new plan, the shutdown, or the action it waited for
+  (`TestEngineLog_FollowsEachActionFromThePlanToItsResult`,
+  `TestEngineLog_SaysWhatAFailedActionBecame`,
   `TestEngineLog_NamesEachActionANewPlanRetires`).
 - Each phase of a pass (the OneDrive and local observations, the plan, its
   execution, housekeeping) leaves a record with its counts and duration, and a

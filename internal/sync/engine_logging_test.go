@@ -2,6 +2,7 @@ package sync
 
 import (
 	"context"
+	"io"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -56,11 +57,11 @@ func runLoggedBidirectionalPass(t *testing.T) *synctest.LogCapture {
 	return capture
 }
 
-// Every action is followed by its action_id from the plan to a worker, with
-// the facts the plan decided it from.
+// Every action is followed by its action_id from the plan to a worker and its
+// result, with the facts the plan decided it from.
 //
 // Validates: R-6.6.42
-func TestEngineLog_FollowsEachActionFromThePlanToItsWorker(t *testing.T) {
+func TestEngineLog_FollowsEachActionFromThePlanToItsResult(t *testing.T) {
 	t.Parallel()
 
 	capture := runLoggedBidirectionalPass(t)
@@ -72,13 +73,42 @@ func TestEngineLog_FollowsEachActionFromThePlanToItsWorker(t *testing.T) {
 		planned := requireOneRecord(t, capture, "action planned", path)
 		assert.Equal(t, want.actionType, planned.Attrs["action_type"])
 		assert.Contains(t, planned.Attrs[want.side], "type=file", "the side that holds the file is the reason")
-		for _, message := range []string{"action admitted", "action dispatched"} {
+		for _, message := range []string{"action admitted", "action dispatched", "action completed"} {
 			record := requireOneRecord(t, capture, message, path)
 			assert.Equal(t, planned.Attrs["action_id"], record.Attrs["action_id"], message)
 			assert.Equal(t, planned.Attrs["run_id"], record.Attrs["run_id"], message)
 			assert.Equal(t, slog.LevelDebug, record.Level, "%s: an item's record is never above Debug", message)
 		}
+		completed := requireOneRecord(t, capture, "action completed", path)
+		assert.Equal(t, "true", completed.Attrs["success"])
+		assert.Equal(t, "success", completed.Attrs["failure_class"])
 	}
+}
+
+// A failed action's result carries its class and error, and the record of the
+// retry it became says when that is due.
+//
+// Validates: R-6.6.42
+func TestEngineLog_SaysWhatAFailedActionBecame(t *testing.T) {
+	t.Parallel()
+
+	mock := newRunOnceBidirectionalMock(driveid.New(syncfixture.EngineTestDriveID))
+	mock.DownloadFn = func(context.Context, driveid.ID, string, io.Writer) (int64, error) {
+		return 0, io.ErrUnexpectedEOF
+	}
+	capture, logger := synctest.NewLogCapture()
+	eng, _ := newTestEngineWithLogger(t, mock, logger)
+	_, err := eng.RunOnce(t.Context(), syncdomain.SyncBidirectional, RunOptions{})
+	require.NoError(t, err)
+
+	completed := recordsAbout(capture, "action completed", "remote.txt")
+	require.NotEmpty(t, completed)
+	assert.Equal(t, "false", completed[0].Attrs["success"])
+	assert.Contains(t, completed[0].Attrs["error"], io.ErrUnexpectedEOF.Error())
+	retries := recordsAbout(capture, "retry_work recorded", "remote.txt")
+	require.NotEmpty(t, retries)
+	assert.Equal(t, completed[0].Attrs["action_id"], retries[0].Attrs["action_id"])
+	assert.NotEmpty(t, retries[0].Attrs["next_retry_at"])
 }
 
 // Every phase of a pass leaves a record with its counts and duration, and no
