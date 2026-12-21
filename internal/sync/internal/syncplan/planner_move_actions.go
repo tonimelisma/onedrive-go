@@ -377,7 +377,11 @@ func displaceFoldersDeletedHere(inputs *moveInputs, localDeletes map[string]bool
 // first, with everything in it, and uploaded later as a new folder, so the
 // move lands and nothing written here is lost. Before, the folder made the
 // move wait for good, and a file moved onto its path was downloaded there
-// while its copy here went back to OneDrive as a new file.
+// while its copy here went back to OneDrive as a new file. A folder made
+// again here at the path is the folder too, whatever its identity (R-2.2.6),
+// and is kept as a copy when it holds anything written here; otherwise what it
+// holds is deleted as synced, and it gives way empty (emptyNewFolderGivesWay)
+// or merges (mergesWithANewFolderHere).
 func giveWayFoldersReplacedOnOneDrive(
 	inputs *moveInputs,
 	reconciled []syncdomain.Action,
@@ -405,7 +409,7 @@ func giveWayFoldersReplacedOnOneDrive(
 		switch {
 		case !holdsOnlySyncedHere(p, localRows, views):
 			n.displace = moveDisplaceConflictCopy
-		case !deleted[p] && cmp.RemoteType == syncdomain.SideFolder:
+		case n.present(moveCoordLocal) && !deleted[p] && cmp.RemoteType == syncdomain.SideFolder:
 			replace[p] = true
 		}
 	}
@@ -437,8 +441,15 @@ func giveWayFoldersReplacedOnOneDrive(
 func replacedOnOneDriveAndLeftHere(n *moveNode, cmp *DecidedComparison, synced map[string]bool) bool {
 	p := n.paths[moveCoordBaseline]
 	return n.itemType == syncdomain.ItemTypeFolder && n.displace == moveDisplaceNever && !n.present(moveCoordRemote) &&
-		n.paths[moveCoordLocal] == p && cmp != nil && cmp.RemoteType.Present() &&
+		cmp != nil && (n.paths[moveCoordLocal] == p || folderMadeAgainHere(n, cmp)) && cmp.RemoteType.Present() &&
 		cmp.RemoteItemID != n.key && synced[cmp.RemoteItemID]
+}
+
+// folderMadeAgainHere reports a synced folder deleted here and made again at
+// its path (cmp is that path's row): the folder there has another identity,
+// and the synced one is nowhere here.
+func folderMadeAgainHere(n *moveNode, cmp *DecidedComparison) bool {
+	return !n.present(moveCoordLocal) && cmp.LocalType == syncdomain.SideFolder
 }
 
 // holdsOnlySyncedHere reports whether every local entry below folder is a

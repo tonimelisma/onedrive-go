@@ -2395,6 +2395,50 @@ func TestPlannerPairs_AFolderWhoseMoveHereIsUndoneMergesWithANewFolderAtItsPlace
 	}
 }
 
+// Validates: R-2.17.13, R-2.17.6
+//
+// A cycle of moves across the two sides brings a folder back to its place
+// here, where a new folder that holds something is: p, with f in it, moved
+// into x and a new p made with a folder or a file moved in, while OneDrive
+// moved x into p. The new p is kept as a conflict copy, p goes back and x
+// moves into it, and every run, with each create refused once, converges.
+func TestPlannerPairs_AFolderWhoseMoveHereIsUndoneSetsANewFolderWithContentAside(t *testing.T) {
+	t.Parallel()
+
+	for _, inside := range []exEdit{{kind: exMakeFolder, to: "p/g"}, {kind: exMoveFile, from: "z", to: "p/z"}} {
+		requirePairKeepsEveryInvariant(t, &exPair{
+			start:  exStartNamed(t, "synced"),
+			local:  []exEdit{{kind: exMoveFolder, from: "p", to: "x/p"}, {kind: exMakeFolder, to: "p"}, inside},
+			remote: []exEdit{{kind: exMoveFolder, from: "x", to: "p/x"}},
+		})
+	}
+}
+
+// Validates: R-2.2.6, R-2.17.10
+//
+// OneDrive deletes p and moves x, which holds something here, onto its path,
+// while p here is deleted and made again. The p here is the folder OneDrive
+// deleted, whatever its identity: with a new folder in it, it is kept as a
+// conflict copy, and empty, or with only the synced f put back in it, it goes.
+// x lands, and every run, with each create refused once, converges.
+func TestPlannerPairs_AFolderMadeAgainHereGivesWayToTheOneOneDriveMovedOntoItsPath(t *testing.T) {
+	t.Parallel()
+
+	fillX := exEdit{kind: exMoveFile, from: "z", to: "x/z"}
+	remove, mkdir := exEdit{kind: exDeleteFolder, from: "p"}, exEdit{kind: exMakeFolder, to: "p"}
+	for _, local := range [][]exEdit{
+		{fillX, remove, mkdir, {kind: exMakeFolder, to: "p/g"}},
+		{fillX, remove, mkdir},
+		{fillX, {kind: exMoveFile, from: "p/f", to: "f2"}, remove, mkdir, {kind: exMoveFile, from: "f2", to: "p/f"}},
+	} {
+		requirePairKeepsEveryInvariant(t, &exPair{
+			start:  exStartNamed(t, "synced"),
+			local:  local,
+			remote: []exEdit{{kind: exDeleteFolder, from: "p"}, {kind: exMoveFolder, from: "x", to: "p"}},
+		})
+	}
+}
+
 // Validates: R-2.17.6
 //
 // From the held start, here p moved into the new x and the held folder,
