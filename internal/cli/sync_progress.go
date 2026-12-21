@@ -327,13 +327,14 @@ func (p *syncProgress) speed() float64 {
 }
 
 func (p *syncProgress) stepLine(m *mountProgress, now time.Time) string {
-	what := "Working out what to do"
-	//nolint:exhaustive // step holds one of these three.
-	switch m.step {
-	case syncengine.ProgressCheckingRemote:
-		what = "Checking OneDrive for changes"
-	case syncengine.ProgressCheckingLocal:
-		what = "Checking the sync folder for changes"
+	// step holds one of the three steps before a pass's first transfer; the
+	// last, planning, is the line for any other.
+	what, named := map[syncengine.ProgressKind]string{
+		syncengine.ProgressCheckingRemote: "Checking OneDrive for changes",
+		syncengine.ProgressCheckingLocal:  "Checking the sync folder for changes",
+	}[m.step]
+	if !named {
+		what = "Working out what to do"
 	}
 	prefix := ""
 	if len(p.mounts) > 1 {
