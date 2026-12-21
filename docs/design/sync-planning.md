@@ -988,6 +988,14 @@ folder's path here and on OneDrive
 (`TestRunOnce_AFileMovedOnOneDriveIntoAFolderWhoseMoveWaitsIsMovedHereOnce`,
 `TestRunOnce_AFileMadeOnOneDriveInAFolderWhoseMoveWaitsIsDownloadedOnceItMoves`,
 `TestPlanBuiltActions_AHeldRebasedCreateLogsTheFolderItWaitsFor`).
+So is one whose folder is not here and that nothing in the plan makes
+(`landsInNoFolderHere`): OneDrive made an item in a folder deleted here and
+renamed a folder above it, which SQLite reads as the deleted folder moving
+along, neither deleted nor made again. The rename runs, and the next pass
+brings the folder back with the new item. Not held, the create failed for want
+of its folder, and the rename, which waits for the writes below its source,
+waited for it on every pass
+(`TestRunOnce_ANewFileInAFolderDeletedHereArrivesWhenOneDriveRenamesTheFolderAbove`).
 A download that follows its own item's move here (`composedRemoteEditDownload`)
 is not rebased: its path is where that move puts the copy it replaces, and sent
 to where a folder above still sits it found no copy there, while that folder's

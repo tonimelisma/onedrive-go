@@ -64,6 +64,7 @@ the product fix and the broader tests named, not on a dedicated test.
 | --- | --- | --- | --- | --- | --- |
 | LI-20261221-15 | One failed question about a deleted item kept it here for a quarter of an hour | fixed | product bug | 2026-12-21 | no |
 | LI-20261221-14 | An edit on OneDrive was recorded as synced and never downloaded after a folder rename it refused once | fixed | product bug | 2026-12-21 | no |
+| LI-20261221-16 | A new file in a folder deleted here never arrived once OneDrive renamed a folder above it | fixed | product bug | 2026-12-21 | no |
 | LI-20261221-11 | A file moved on OneDrive into the folder that then replaced its own held every change around it | fixed | product bug | 2026-12-21 | no |
 | LI-20261221-12 | Two new folders at one path in two folders were recorded as one | fixed | product bug | 2026-12-21 | no |
 | LI-20261221-08 | Folders OneDrive turned inside out never synced when it made something new in the inner one | fixed | product bug | 2026-12-21 | no |
@@ -175,6 +176,24 @@ the product fix and the broader tests named, not on a dedicated test.
 - Fix: a baseline update that carries an old path is a re-key whatever that
   path is (`TestRunOnce_ARekeyOntoItsOwnPathRecordsNoUnseenEdit`,
   `TestPublicationMutation_ARekeyRecordsNoUnseenEdit`).
+
+## LI-20261221-16: A new file in a folder deleted here never arrived once OneDrive renamed a folder above it
+
+- Seen: seeds 3310207, 3030054, 3040087, 3050197, 3140157, 3500005 and 3510088
+  of the engine, crash, chaos and watch models, in Linux seed sweeps of
+  2026-12-21: the same download was superseded on every sync, and the rename
+  behind it never ran.
+- Evidence: "action superseded; replanning" with "download parent ... is
+  missing", and the "action planned" record of the folder's `local_move`
+  waiting for that download.
+- Cause: a folder was deleted here while OneDrive made a file in it and renamed
+  a folder above it. The deleted folder reads as moved along with the renamed
+  one, so the plan neither deleted it nor made it again. The download was
+  addressed below its old path, where no folder was, and the rename waits for
+  the writes below its source.
+- Fix: such a download waits for the next pass. The rename runs, and that pass
+  brings the folder back with the new file
+  (`TestRunOnce_ANewFileInAFolderDeletedHereArrivesWhenOneDriveRenamesTheFolderAbove`).
 
 ## LI-20261221-11: A file moved on OneDrive into the folder that then replaced its own held every change around it
 
