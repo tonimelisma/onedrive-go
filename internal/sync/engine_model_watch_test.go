@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
@@ -33,12 +34,14 @@ import (
 // (watchFaultPlan): some batches begin in a storm that lasts a few poll
 // intervals, and the watch must converge once it passes. Waits the engine
 // arms on the model's clock between modelWatchCompressFrom and
-// modelWatchCompressUpTo (the executor's retry backoff) end in
-// modelWatchCompressedWait of real time, the clock moving to their due
-// instant, so a batch's failures are retried as a long watch would retry
-// them. The observers run on the wall clock: their delta retries and poll
-// interval take real time, so a storm can end before a watch's bootstrap
-// does (batchStorm).
+// modelWatchCompressUpTo (the executor's retry backoff) end in their delay
+// divided by modelWatchClockRate of real time, at least
+// modelWatchCompressedWait, the clock moving to their due instant, so a
+// batch's failures are retried as a long watch would retry them. The
+// observers run on the wall clock: their delta retries and poll interval take
+// real time, so a storm can end before a watch's bootstrap does
+// (batchStorm), and the clock moves no further between two polls than a
+// real watch's clock could.
 //
 // A watch is not replayed exactly: its interleavings follow real time. A
 // failing seed still logs its replay line, and rerunning it reruns the same
@@ -73,12 +76,40 @@ const (
 	modelWatchCompressFrom   = time.Second
 	modelWatchCompressUpTo   = 2 * time.Hour
 	modelWatchCompressedWait = 20 * time.Millisecond
+	// modelWatchClockRate is how much faster than real time a shortened wait
+	// moves the clock: an hour a second, so a 30-second poll interval is at
+	// most 30 hours, inside a create intent's 72.
+	modelWatchClockRate = 3600
 	// modelWatchStormOdds is the chance, one in it, that a batch begins in a
 	// storm, and modelWatchMaxStormPolls the most poll intervals it lasts.
 	modelWatchStormOdds     = 2
 	modelWatchMaxStormPolls = 4
 	modelWatchNewFilePrefix = "watch-"
 )
+
+// Validates: R-6.10.25
+//
+// The engine's waits run on the model's clock and its polls of OneDrive on the
+// wall clock, at least MinPollInterval apart. Between two polls the clock may
+// move no further than a create intent lives, or a create whose answer was
+// lost is past its intent when the poll shows the empty item it made, and
+// the model takes that item for someone else's (watch seed 3800012). Each
+// shortened wait keeps the share of its delay that holds the clock to
+// modelWatchClockRate, so a poll interval of real time moves it at most
+// MinPollInterval*modelWatchClockRate.
+func TestModelClock_APollIntervalNeverOutlastsACreateIntent(t *testing.T) {
+	t.Parallel()
+
+	clock := newModelClock(1)
+	clock.compressed.Store(true)
+	fastest := 0.0
+	for delay := modelWatchCompressFrom; delay <= modelWatchCompressUpTo; delay += time.Second {
+		fastest = max(fastest, float64(delay)/float64(clock.realDelay(delay)))
+	}
+	perPoll := time.Duration(fastest * float64(syncdomain.MinPollInterval))
+	assert.Less(t, perPoll, syncdomain.PendingCreateIntentTTL/2,
+		"one poll interval of real time moves the clock %s", perPoll)
+}
 
 // Validates: R-2.3.1, R-2.8.20
 //
