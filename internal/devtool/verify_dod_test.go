@@ -766,6 +766,62 @@ func TestDODMergeFailsWhenTheServerSaysItIsNotMerged(t *testing.T) {
 	assert.Contains(t, err.Error(), "server state is not merged")
 }
 
+// Validates: R-6.10.16
+//
+// GitHub's ruleset can still count the required check as running when its run
+// has ended, and refuses the merge with a 405 that says so. Nothing was
+// merged, so the merge is asked for again; a check that stays so ends the
+// stage with GitHub's answer.
+func TestDODMergeAsksAgainWhileGitHubCountsTheCheckAsRunning(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name     string
+		refusals int
+		merged   bool
+	}{
+		{name: "settles", refusals: 2, merged: true},
+		{name: "never settles", refusals: mergeAttempts},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			requests, waited := 0, time.Duration(0)
+			runner := &fakeRunner{outputFunc: func(_ string, _ []string, name string, args ...string) ([]byte, error) {
+				switch key := name + " " + strings.Join(args, " "); key {
+				case mergeRequestKey:
+					requests++
+					if requests <= tc.refusals {
+						return nil, ghFailure("gh: Repository rule violations found\n\nRequired status check \"CI gate\" is in progress.\n\n (HTTP 405)")
+					}
+					return []byte(`{"merged":true}`), nil
+				case "gh api " + githubRepoPath + "/pulls/682":
+					if requests > tc.refusals {
+						return []byte(`{"state":"closed","merged":true,"merged_at":"2026-04-30T04:15:18Z","merge_commit_sha":"merge-sha"}`), nil
+					}
+					return []byte(`{"state":"open","merged":false}`), nil
+				default:
+					return nil, errors.New("unscripted: " + key)
+				}
+			}}
+			gh := newGHClient(runner, func(_ context.Context, wait time.Duration) error {
+				waited += wait
+				return nil
+			})
+
+			_, err := mergePR(t.Context(), gh, testCleanupRepoRoot, 682, mergeTestPR())
+			if tc.merged {
+				require.NoError(t, err)
+				assert.Equal(t, tc.refusals+1, requests)
+				return
+			}
+			require.ErrorContains(t, err, "is in progress")
+			assert.Equal(t, mergeAttempts, requests)
+			assert.Equal(t, (mergeAttempts-1)*mergeRetryWait, waited)
+		})
+	}
+}
+
 func jsonUnmarshalString(data string, v any) error {
 	decoder := json.NewDecoder(strings.NewReader(data))
 	if err := decoder.Decode(v); err != nil {

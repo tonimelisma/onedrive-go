@@ -1216,3 +1216,40 @@ func TestRunOnce_LostMoveAnswerAfterARemoteEditStillAppliesTheEdit(t *testing.T)
 	requireScenarioLocalFile(t, h.syncRoot, "a.txt", "edited online\n")
 	assertSyncInvariants(t, h)
 }
+
+// Validates: R-2.17.1
+//
+// A move's reply carries the eTag the move gave the file, and OneDrive's
+// change list reports the move only later. A second rename before that is
+// planned against the reply's eTag; against the one from before the first
+// move it was superseded on every pass until the list caught up.
+func TestRunOnce_ASecondRenameNeedsNoChangeListToFollowTheFirst(t *testing.T) {
+	t.Parallel()
+
+	remote := newMoveScenarioRemote(driveid.New(syncfixture.EngineTestDriveID))
+	remote.addFile(t, "item-a", "root", "a.txt", "alpha\n")
+	client := remote.client(t)
+	delta := client.DeltaFn
+	behind := false
+	client.DeltaFn = func(ctx context.Context, driveID driveid.ID, token string) (*graph.DeltaPage, error) {
+		if behind {
+			return &graph.DeltaPage{DeltaLink: token}, nil
+		}
+		return delta(ctx, driveID, token)
+	}
+	eng, syncRoot := newTestEngine(t, client)
+	runScenarioPass(t, eng)
+
+	behind = true
+	for _, rename := range [][2]string{{"a.txt", "b.txt"}, {"b.txt", "c.txt"}} {
+		require.NoError(t, os.Rename(filepath.Join(syncRoot, rename[0]), filepath.Join(syncRoot, rename[1])))
+		report := runScenarioPass(t, eng)
+		assert.Zero(t, report.Superseded, "%s to %s", rename[0], rename[1])
+		assert.Equal(t, map[string]string{rename[1]: "alpha\n"}, remote.tree())
+	}
+	requireScenarioQuietPlan(t, eng)
+
+	behind = false
+	requireScenarioQuietPlan(t, eng)
+	assert.Zero(t, remote.uploads)
+}

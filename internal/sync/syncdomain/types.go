@@ -31,6 +31,8 @@ type BaselineMutation struct {
 	LocalMtime            int64
 	RemoteMtime           int64
 	ETag                  string
+	// MovedETag: see ActionOutcome.MovedETag.
+	MovedETag string
 	// KeptLocally: see ActionOutcome.KeptLocally.
 	KeptLocally bool
 	// DeletesUnsyncedEntry: see Action.DeletesUnsyncedEntry.

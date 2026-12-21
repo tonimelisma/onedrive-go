@@ -163,7 +163,7 @@ func (e *Executor) moveOutcome(action *syncdomain.Action) syncdomain.ActionOutco
 		// direction. Recording it here (a local rename racing a remote
 		// edit of the same file) marked the edit synced while the local
 		// file kept the old bytes: a silent, permanent divergence.
-		if syncdomain.RemoteContentDiffersFromBaseline(remote, baseline) {
+		if remoteEditPending(action) {
 			o.ETag = baseline.ETag
 			o.RemoteHash = baseline.RemoteHash
 			o.RemoteSize = baseline.RemoteSize
@@ -218,6 +218,25 @@ func (e *Executor) moveOutcome(action *syncdomain.Action) syncdomain.ActionOutco
 	o.ItemType = movedItemType(action)
 
 	return o
+}
+
+// remoteEditPending reports whether OneDrive holds content of the moved item
+// that this computer has yet to download. For a remote move, a file whose
+// hash is unknown on either side and whose eTag is not the baseline's counts:
+// the comparison reads it as changed (sqlite_compare.go), and recording the
+// move's eTag as synced would end that. A local move applies a move made on
+// OneDrive, which changed the eTag by itself.
+func remoteEditPending(action *syncdomain.Action) bool {
+	if action.View == nil || action.View.Remote == nil || action.View.Baseline == nil {
+		return false
+	}
+	remote, baseline := action.View.Remote, action.View.Baseline
+	if syncdomain.RemoteContentDiffersFromBaseline(remote, baseline) {
+		return true
+	}
+
+	return action.Type == syncdomain.ActionRemoteMove && baseline.ItemType == syncdomain.ItemTypeFile &&
+		(remote.Hash == "" || baseline.RemoteHash == "") && remote.ETag != baseline.ETag
 }
 
 // movedItemType is the type of the item a move moved, read from the side

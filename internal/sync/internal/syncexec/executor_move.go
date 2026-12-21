@@ -321,7 +321,11 @@ func (e *Executor) ExecuteRemoteMove(ctx context.Context, action *syncdomain.Act
 			slog.String("to", action.Path),
 		)
 		o := e.moveOutcome(action)
-		o.ETag = sourceETag
+		// The live eTag covers whatever happened to the item since planning.
+		// It is the move's alone only where both hashes are known, which
+		// the check above then found equal.
+		sameContent := live.hash != "" && action.View != nil && action.View.Remote != nil && action.View.Remote.Hash != ""
+		recordMovedETag(&o, action, sourceETag, sameContent)
 		return o
 	}
 	if sourcePreconditionErr != nil {
@@ -396,7 +400,23 @@ func (e *Executor) ExecuteRemoteMove(ctx context.Context, action *syncdomain.Act
 
 	o := e.moveOutcome(action)
 	o.ItemID = item.ID
-	o.ETag = item.ETag
+	// A conditional move ran on the very version the check above read, so
+	// the reply's eTag covers nothing else.
+	recordMovedETag(&o, action, item.ETag, sourceETag != "")
 
 	return o
+}
+
+// recordMovedETag puts the eTag a remote move gave the item on its outcome:
+// on the baseline's side unless an edit on OneDrive still waits for its
+// download, and on remote_state's when onlyMoved says that it covers nothing
+// but the move. A folder's eTag changes with every child and is compared
+// nowhere, so remote_state keeps the observed one.
+func recordMovedETag(o *syncdomain.ActionOutcome, action *syncdomain.Action, eTag string, onlyMoved bool) {
+	if !remoteEditPending(action) {
+		o.ETag = eTag
+	}
+	if onlyMoved && o.ItemType == syncdomain.ItemTypeFile {
+		o.MovedETag = eTag
+	}
 }

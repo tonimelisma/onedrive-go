@@ -68,9 +68,10 @@ func (e *Executor) remoteSourcePreconditionETag(
 }
 
 // liveRemoteSource is what a passed remote source preflight learned about the
-// item. Both fields are empty when the action names no item.
+// item. Every field is empty when the action names no item.
 type liveRemoteSource struct {
 	eTag     string
+	hash     string
 	modified time.Time
 }
 
@@ -94,8 +95,8 @@ func (e *Executor) remoteSourcePrecondition(
 		return liveRemoteSource{}, fmt.Errorf("checking remote %s precondition for %s: %w", op, action.Path, err)
 	}
 
-	live := liveRemoteSource{eTag: item.ETag, modified: item.ModifiedAt}
 	row := remoteStateRowFromGraphItem(item)
+	live := liveRemoteSource{eTag: item.ETag, hash: row.Hash, modified: item.ModifiedAt}
 	planned := plannedRemoteStateForPrecondition(action)
 	// Already at the destination with the same identity and content: moving
 	// it (or the parent that carried it) churned its eTag, so eTag is not

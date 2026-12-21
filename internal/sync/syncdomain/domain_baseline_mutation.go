@@ -37,6 +37,7 @@ func MutationFromActionOutcome(o *ActionOutcome) *BaselineMutation {
 		LocalHasIdentity:      o.LocalHasIdentity,
 		LocalIdentityObserved: o.LocalIdentityObserved,
 		ETag:                  o.ETag,
+		MovedETag:             o.MovedETag,
 		KeptLocally:           o.KeptLocally,
 		DeletesUnsyncedEntry:  o.DeletesUnsyncedEntry,
 		ExemptFromDeleteHold:  o.DeleteConfirmed || o.DeletesUnsyncedEntry,
