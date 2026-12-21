@@ -270,6 +270,7 @@ func stressSyncObserveWatchMembers() []string {
 		"TestWatch_SustainedServerErrorsOnTheCursorResetIt",
 		"TestWatch_TopologyApplyFailureDoesNotAdvanceCursor",
 		"TestWatch_TransientErrorRetriesAndKeepsToken",
+		"TestWatch_VirtualTime_APollAndAnotherListingNeverOverlap",
 		"TestWatch_VirtualTime_SafetyScanFindsAMissedFileAtItsInterval",
 		"TestWatch_WakeSignalTriggersImmediatePoll",
 		"TestWatch_WakeSignalsCoalesce",
