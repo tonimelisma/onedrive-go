@@ -187,6 +187,8 @@ func (e *Executor) observeMovedLocalChangeTime(o *syncdomain.ActionOutcome, dest
 func (e *Executor) renameLocal(oldPath, newPath string, spellingOnly bool) (oldNameLeft bool, err error) {
 	err = e.syncTree.RenameNoReplace(oldPath, newPath)
 	if spellingOnly && errors.Is(err, synctree.ErrTargetExists) && e.namesOneLocalEntry(oldPath, newPath) {
+		e.logger.Debug("both spellings name one local entry, renaming it in place",
+			slog.String("from", oldPath), slog.String("to", newPath))
 		err = e.syncTree.Rename(oldPath, newPath)
 	}
 
@@ -262,6 +264,8 @@ func (e *Executor) respellLocal(newPath string) error {
 		return err
 	}
 
+	e.logger.Debug("folder still holds the old spelling, renaming through a temporary name",
+		slog.String("path", newPath), slog.String("stored_name", stored))
 	err = e.syncTree.RenameWithTemporarySibling(
 		filepath.Join(filepath.Dir(newPath), stored), newPath,
 		syncdomain.SpellingRenameArtifactPrefix+filepath.Base(newPath), syncdomain.SpellingRenameArtifactAttempts,

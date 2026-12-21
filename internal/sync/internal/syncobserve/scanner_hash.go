@@ -54,6 +54,7 @@ func (o *LocalObserver) hashPhase(
 	ctx context.Context, jobs []hashJob,
 ) ([]syncdomain.LocalEntry, []syncdomain.LocalStateRow, []syncdomain.SkippedItem, error) {
 	workers := o.resolveCheckWorkers()
+	start := o.clock.Now()
 
 	o.logger.Debug("starting parallel hash phase",
 		slog.Int("jobs", len(jobs)),
@@ -69,7 +70,16 @@ func (o *LocalObserver) hashPhase(
 	recorder := newHashCacheRecorder(o.hashCache, o.logger)
 	defer recorder.flush(ctx)
 
-	if err := o.runHashWorkers(ctx, jobs, workers, hashFn, results, recorder); err != nil {
+	err := o.runHashWorkers(ctx, jobs, workers, hashFn, results, recorder)
+	o.logger.Debug("parallel hash phase finished",
+		slog.Int("jobs", len(jobs)),
+		slog.Int("hashed", len(results.rows)),
+		slog.Int("new_or_changed", len(results.events)),
+		slog.Int("skipped", len(results.skipped)),
+		slog.Bool("canceled", err != nil),
+		slog.Duration("elapsed", o.clock.Now().Sub(start)),
+	)
+	if err != nil {
 		return nil, nil, nil, fmt.Errorf("syncobserve: hash phase: %w", err)
 	}
 
@@ -184,8 +194,8 @@ func (o *LocalObserver) hashJobResult(
 		// Debug: this repeats on every safety scan for a file that
 		// stats but cannot be opened. An unreadable file is recorded
 		// as a skipped item instead, reported once and in `status`.
-		o.logger.Debug("hash computation failed, emitting event with empty hash",
-			slog.String("path", job.dbRelPath), slog.Any("error", err))
+		o.scanLog.unreadable.Add(1)
+		o.logSkip("hash computation failed, emitting event with empty hash", job.dbRelPath, slog.Any("error", err))
 		switch {
 		case errors.Is(err, os.ErrPermission):
 			results.skip(syncdomain.SkippedItem{
@@ -224,11 +234,19 @@ func (o *LocalObserver) hashJobResult(
 	if !job.isNew && hash != "" {
 		if existing, found := o.baseline.GetByPath(job.dbRelPath); found && hash == existing.LocalHash {
 			results.keep(nil, &row)
+			o.scanLog.sameContent.Add(1)
 			return
 		}
 	}
 
 	recorder.addJob(ctx, job, hash)
+	if err == nil {
+		msg := "a local file's content changed"
+		if job.isNew {
+			msg = "found a new local file"
+		}
+		o.logScanChange(msg, job.dbRelPath, hash, slog.Int64("size", job.size), slog.String("hash", hash))
+	}
 
 	results.keep(&syncdomain.LocalEntry{Path: job.dbRelPath, ItemType: syncdomain.ItemTypeFile}, &row)
 }

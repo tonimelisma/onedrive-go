@@ -48,6 +48,7 @@ func (p *Planner) PlanCurrentState(
 		return nil, err
 	}
 
+	p.logDecisions(reconciliations)
 	truthPaths := comparisonPaths(comparisons)
 	truthIndex := syncdomain.NewTruthAvailabilityIndex(observationIssues)
 	truthStatusByPath := truthIndex.StatusByPath(truthPaths)
@@ -57,6 +58,7 @@ func (p *Planner) PlanCurrentState(
 		return nil, err
 	}
 
+	p.logSuppressed(reconciliations, views)
 	var reconciled []syncdomain.Action
 	for i := range reconciliations {
 		rec := reconciliations[i]
@@ -80,7 +82,13 @@ func (p *Planner) PlanCurrentState(
 	logMoveNotices(p.logger, composition.notices)
 	composed, waiting := buildComposedMoveActions(&composition, &inputs, views, baseline)
 
-	return p.planBuiltActions(reconciled, composed, waiting, &composition, &inputs, mount, mode)
+	plan, planErr := p.planBuiltActions(reconciled, composed, waiting, &composition, &inputs, mount, mode)
+	if planErr != nil {
+		return nil, planErr
+	}
+	p.logPlanned(plan, comparisonByPath, reconciliations)
+
+	return plan, nil
 }
 
 // createFoldersOneDriveMadeAtAMovedSource plans here the folder OneDrive put
@@ -149,21 +157,30 @@ func (p *Planner) planBuiltActions(
 	}
 
 	allActions := dropReconciliationOfComposedMoves(reconciled, composition, inputs.identified, mode)
+	p.logLeftOut("a move of the item replaces it", removedFrom(reconciled, allActions))
+	p.logLeftOut("it waits with a move held for a later pass", waiting)
 	allActions = append(allActions, composed...)
 
-	normalizedActions, trimmedActions, trimmedInMode := normalizeCurrentPlanActions(
+	normalizedActions, trimmedActions, needlessCopies, trimmedInMode := normalizeCurrentPlanActions(
 		allActions, remoteToLocalFolderPrefixes(inputs.nodes), mode)
 	trimmed := len(trimmedActions)
+	p.logLeftOut("it is inside a folder or file whose two versions are kept apart first", trimmedActions)
+	p.logLeftOut("its folder sits elsewhere here, where nothing is in the way", needlessCopies)
 	normalizedActions, droppedCreateActions := dropCreatesOntoComposedItems(p.logger, normalizedActions, inputs, composition)
+	p.logLeftOut("another item still holds the path, or a folder above it is on its way", droppedCreateActions)
 	droppedCreates, droppedCreatesInMode := len(droppedCreateActions), countActionsAllowedInMode(droppedCreateActions, mode)
 	held := slices.Concat(waiting, trimmedActions, droppedCreateActions)
-	normalizedActions, withheld, withheldInMode := withholdDeletesOfHeldWork(
+	kept, withheld, withheldInMode := withholdDeletesOfHeldWork(
 		p.logger, normalizedActions, held, inputs, composition, mode)
-	normalizedActions = setAsideRemovedContent(p.logger, normalizedActions, inputs, mode)
+	p.logLeftOut(waitsForHeldWork, removedFrom(normalizedActions, kept))
+	normalizedActions = setAsideRemovedContent(p.logger, kept, inputs, mode)
 	if mount.ReleasesLocalTree {
-		normalizedActions = p.leaveOutNewLocalItems(normalizedActions, mode)
+		released := p.leaveOutNewLocalItems(normalizedActions, mode)
+		p.logLeftOut("the shared folder is being released", removedFrom(normalizedActions, released))
+		normalizedActions = released
 	}
 	admitted, deferred := partitionCurrentActionsForMode(normalizedActions, mode)
+	p.logLeftOut("sync mode "+mode.String()+" does not run it", removedFrom(normalizedActions, admitted))
 	bindMountContext(admitted, mount)
 
 	admitted, deps, inCycles, withheldWithCycles := p.admitWithoutCycles(admitted, held, inputs, composition, mode)
@@ -187,6 +204,10 @@ func (p *Planner) planBuiltActions(
 	return plan, nil
 }
 
+// waitsForHeldWork is why an action withheld with work of a later pass is left
+// out.
+const waitsForHeldWork = "it waits for work held for the next pass"
+
 // admitWithoutCycles removes the admitted actions caught in a dependency cycle
 // (isolateDependencyCycles), with what waits for them, and, as they are work
 // held for the next pass too, the deletes they hold (withholdDeletesOfHeldWork)
@@ -205,13 +226,16 @@ func (p *Planner) admitWithoutCycles(
 ) (kept []syncdomain.Action, deps [][]int, inCycles, withheld int) {
 	admitted, heldDeletes := withholdDeletesInsideFolderMoveCycles(p.logger, admitted, mode)
 	withheld = len(heldDeletes)
+	p.logLeftOut("it waits for the move of the folder above it", heldDeletes)
 	held = slices.Concat(held, heldDeletes)
 	kept, deps, cycled := isolateDependencyCycles(admitted, p.logger)
 	inCycles = len(cycled)
 	for len(cycled) > 0 {
+		p.logLeftOut("it is in a dependency cycle or waits for one", cycled)
 		held = slices.Concat(held, cycled)
-		var more int
-		kept, more, _ = withholdDeletesOfHeldWork(p.logger, kept, held, inputs, composition, mode)
+		remaining, more, _ := withholdDeletesOfHeldWork(p.logger, kept, held, inputs, composition, mode)
+		p.logLeftOut(waitsForHeldWork, removedFrom(kept, remaining))
+		kept = remaining
 		if more == 0 {
 			break
 		}
@@ -231,19 +255,20 @@ func (p *Planner) admitWithoutCycles(
 // reconciled them at, which are consistent with each other; the rebases then
 // move whole subtrees, preserved parents included, to where they execute.
 //
-// It also returns the actions the keep-both trim left for the next pass, and
-// how many of them the mode runs.
+// It also returns the actions the keep-both trim left for the next pass, with
+// how many of them the mode runs, and the conflict copies that have nothing to
+// keep (rebaseLocalWritesToLocalFolderPositions).
 func normalizeCurrentPlanActions(
 	actions []syncdomain.Action,
 	remoteToLocal []graphFolderMoveBoundary,
 	mode syncdomain.SyncMode,
-) (normalized, trimmed []syncdomain.Action, trimmedInMode int) {
+) (normalized, trimmed, needlessCopies []syncdomain.Action, trimmedInMode int) {
 	beforeInMode := countActionsAllowedInMode(actions, mode)
 	actions, trimmed = trimKeepBothDescendants(actions)
 	trimmedInMode = max(0, beforeInMode-countActionsAllowedInMode(actions, mode))
 	actions = preserveParentFoldersForRunnableDescendants(actions, mode)
-	actions = rebaseLocalWritesToLocalFolderPositions(actions, remoteToLocal)
-	return rebaseRemoteCreatesThroughLocalFolderMoves(actions), trimmed, trimmedInMode
+	actions, needlessCopies = rebaseLocalWritesToLocalFolderPositions(actions, remoteToLocal)
+	return rebaseRemoteCreatesThroughLocalFolderMoves(actions), trimmed, needlessCopies, trimmedInMode
 }
 
 // countActionsAllowedInMode counts the actions mode runs (actionAllowedInMode).
@@ -364,13 +389,16 @@ func rebaseThroughCarryingFolderMoves(p string, folderMoves []*syncdomain.Action
 // locally, and the next pass uploaded the stray folder. Moves are already
 // composed (planner_move_compose.go), and a local move waits for the
 // writes under its source, so the rebased writes run before it. Remote-side
-// writes need no rebasing: they address parents by item ID.
-func rebaseLocalWritesToLocalFolderPositions(actions []syncdomain.Action, remoteToLocal []graphFolderMoveBoundary) []syncdomain.Action {
+// writes need no rebasing: they address parents by item ID. It also returns
+// the conflict copies it removes, which have nothing to keep.
+func rebaseLocalWritesToLocalFolderPositions(
+	actions []syncdomain.Action, remoteToLocal []graphFolderMoveBoundary,
+) (rebased, needlessCopies []syncdomain.Action) {
 	if len(remoteToLocal) == 0 {
-		return actions
+		return actions, nil
 	}
 
-	rebased := make([]syncdomain.Action, 0, len(actions))
+	rebased = make([]syncdomain.Action, 0, len(actions))
 	for i := range actions {
 		action := actions[i]
 		if action.Type == syncdomain.ActionLocalMove || !writesLocally(&action) || deletesWhatIsHere(&action) {
@@ -384,13 +412,14 @@ func rebaseLocalWritesToLocalFolderPositions(actions []syncdomain.Action, remote
 			// elsewhere here, where the download lands with nothing to
 			// keep. Rebased there, the copy renamed nothing, or the
 			// download of an earlier pass, on every pass.
+			needlessCopies = append(needlessCopies, action)
 			continue
 		}
 		action.Path = at
 		rebased = append(rebased, action)
 	}
 
-	return rebased
+	return rebased, needlessCopies
 }
 
 // deletesWhatIsHere reports a local delete of the entry this computer has at
@@ -499,6 +528,8 @@ func logActionPlanSummary(logger *slog.Logger, message string, plan *syncdomain.
 		slog.Int("deferred_uploads", plan.DeferredByMode.Uploads),
 		slog.Int("deferred_local_deletes", plan.DeferredByMode.LocalDeletes),
 		slog.Int("deferred_remote_deletes", plan.DeferredByMode.RemoteDeletes),
+		slog.Int("moves_held", plan.FollowUp.Deferred),
+		slog.Int("left_for_next_pass", plan.FollowUp.Dropped),
 	)
 }
 

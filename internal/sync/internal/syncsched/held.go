@@ -1,6 +1,7 @@
 package syncsched
 
 import (
+	"log/slog"
 	"sort"
 	"time"
 
@@ -48,6 +49,39 @@ func (s *Scheduler) Hold(ta *syncdomain.TrackedAction, reason HeldReason, scope 
 	if !scope.IsZero() {
 		s.heldByScope[scope] = append(s.heldByScope[scope], key)
 	}
+	s.logHeld("holding action", ta, s.held[key])
+}
+
+// heldLogLimit is how many holds and releases of one plan are logged each. An
+// outage can hold every action of a very large plan, whose records alone
+// would push everything else out of the log.
+const heldLogLimit = 1000
+
+// logHeld records that ta was held, or that its hold ended.
+func (s *Scheduler) logHeld(message string, ta *syncdomain.TrackedAction, held *Held) {
+	if s.heldLogged > heldLogLimit {
+		return
+	}
+	s.heldLogged++
+	if s.heldLogged > heldLogLimit {
+		s.logger.Debug("further holds and releases of this plan are not logged one by one",
+			slog.Int("logged", heldLogLimit), slog.Int("held", len(s.held)))
+		return
+	}
+
+	attrs := []any{
+		slog.Int64("action_id", ta.ID),
+		slog.String("action", ta.Action.Type.String()),
+		slog.String("path", ta.Action.Path),
+		slog.String("reason", string(held.Reason)),
+	}
+	if !held.ScopeKey.IsZero() {
+		attrs = append(attrs, slog.String("scope_key", held.ScopeKey.String()))
+	}
+	if !held.NextRetry.IsZero() {
+		attrs = append(attrs, slog.Time("next_retry", held.NextRetry))
+	}
+	s.logger.Debug(message, attrs...)
 }
 
 // Release takes the action held under key out of the held work and returns
@@ -73,6 +107,8 @@ func (s *Scheduler) Release(key syncdomain.RetryWorkKey) *syncdomain.TrackedActi
 			s.heldByScope[held.ScopeKey] = filtered
 		}
 	}
+
+	s.logHeld("released held action", held.Tracked, held)
 
 	return held.Tracked
 }

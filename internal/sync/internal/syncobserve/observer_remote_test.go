@@ -2429,12 +2429,6 @@ func TestClassifyItem_RemoteDoesNotApplyProductJunkFiltering(t *testing.T) {
 
 	driveID := driveid.New(synctest.TestDriveID)
 	bl := syncfixture.EmptyBaseline()
-	obs := NewRemoteObserver(&RemoteObserverInputs{
-		Fetcher:  nil,
-		Baseline: bl,
-		DriveID:  driveID,
-		Logger:   synctest.TestLogger(t),
-	})
 
 	inflight := map[string]inflightParent{
 		"root": {Name: "", IsRoot: true},
@@ -2473,6 +2467,13 @@ func TestClassifyItem_RemoteDoesNotApplyProductJunkFiltering(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
+			// A converter is owned by one goroutine.
+			obs := NewRemoteObserver(&RemoteObserverInputs{
+				Fetcher:  nil,
+				Baseline: bl,
+				DriveID:  driveID,
+				Logger:   synctest.TestLogger(t),
+			})
 			item := &graph.Item{
 				ID:        "item-" + tt.itemName,
 				Name:      tt.itemName,

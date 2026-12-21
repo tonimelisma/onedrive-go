@@ -1210,6 +1210,21 @@ refuse it. For the remaining actions the executor check converts a
 rooted-descriptor error into a stated policy with an actionable message and a
 durable classification.
 
+## Logging
+
+Every action a worker runs leaves two Debug records, `action started` with its
+inputs (type, paths, item, sides planned from, size) and `action finished` with
+its outcome (`succeeded`, `failed`, `superseded`, `canceled` or `panicked`),
+duration and bytes
+(`TestWorkerLogsStartAndOutcomeOfEveryActionType`). An error is in the
+executor's own `action failed` record; the finish record carries it, with the
+stage, only when the executor never saw it: the baseline could not be loaded or
+the outcome could not be committed
+(`TestWorkerLogsHowAnUnfinishedActionEnded`). Between the two, the executor logs
+each branch it takes and each change it makes to a local or remote item. A file
+kept in the trash is logged with the place it went and why, since that record
+is how it is found again.
+
 ## Transfer Progress
 
 `Executor.executeTransfer` (`transfer_progress.go`) runs an upload or download

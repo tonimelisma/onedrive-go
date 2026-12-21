@@ -332,6 +332,9 @@ question about a run:
   (`TestScheduler_InstallReplacesEveryPerPlanStructure`); the windows and the
   action ID counter outlive a plan, and a watch's start resets the graph and
   the windows.
+  Its one effect is Debug records: a hold and its release with the reason, a
+  block scope's start and end, and the failures counted toward one. Holds are
+  logged one by one up to `heldLogLimit` per plan.
 - `runResults` -- what the run will report when it finishes
 
 Tests reach the scheduler through the same API the loop uses; nothing in

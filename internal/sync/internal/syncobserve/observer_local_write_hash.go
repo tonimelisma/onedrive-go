@@ -36,6 +36,7 @@ func (o *LocalObserver) handleWrite(_ *synctree.Root, fsPath, dbRelPath string) 
 
 	if shouldSkipObservedSymlink(isSymlink, o.filterConfig) {
 		o.rememberExcludedSymlink(dbRelPath)
+		o.eventsIgnored++
 		return
 	}
 
@@ -43,9 +44,11 @@ func (o *LocalObserver) handleWrite(_ *synctree.Root, fsPath, dbRelPath string) 
 
 	// Ignore directory write events — folder mtime changes are noise.
 	if info.IsDir() {
+		o.eventsIgnored++
 		return
 	}
 	if isSpecialFile(info) {
+		o.eventsIgnored++
 		return // FIFOs, sockets and devices are never synced (see processObservedInfo).
 	}
 
@@ -78,12 +81,12 @@ func (o *LocalObserver) scheduleWriteHash(fsPath, dbRelPath string) {
 		delete(o.PendingTimers, dbRelPath)
 	} else {
 		churn.firstPendingAt = now
+		o.logger.Debug("watch: file written, hashing it once it is quiet",
+			slog.String("path", dbRelPath),
+			slog.Duration("delay", max(o.writeCooldown(), churn.backoff)))
 	}
 
-	delay := o.writeCooldown()
-	if churn.backoff > delay {
-		delay = churn.backoff
-	}
+	delay := max(o.writeCooldown(), churn.backoff)
 
 	o.scheduleDeferredHash(fsPath, dbRelPath, 0, delay)
 }
@@ -210,6 +213,8 @@ func (o *LocalObserver) recordWriteEmit(path, hash string) {
 func (o *LocalObserver) escalateWriteBackoff(path string, churn *pathWriteChurn) {
 	churn.backoff = min(max(2*churn.backoff, unstableWriteInitialBackoff), unstableWriteMaxBackoff)
 	if churn.warned {
+		o.logger.Debug("file keeps changing, checking it less often",
+			slog.String("path", path), slog.Duration("next_check_after", churn.backoff))
 		return
 	}
 
@@ -258,16 +263,19 @@ func (o *LocalObserver) HashAndEmit(ctx context.Context, tree *synctree.Root, re
 
 	if shouldSkipObservedSymlink(isSymlink, o.filterConfig) {
 		o.rememberExcludedSymlink(req.DbRelPath)
+		o.logSkip("skipping symlink", req.DbRelPath)
 		return
 	}
 
 	o.forgetExcludedSymlink(req.DbRelPath)
 
 	if info.IsDir() {
+		o.logSkip("written file is now a folder, not hashing it", req.DbRelPath)
 		return
 	}
 
 	if isSpecialFile(info) {
+		o.logSkip("skipping special file", req.DbRelPath, slog.String("mode", info.Mode().Type().String()))
 		return // FIFOs, sockets and devices are never synced (see processObservedInfo).
 	}
 
@@ -301,6 +309,7 @@ func (o *LocalObserver) HashAndEmit(ctx context.Context, tree *synctree.Root, re
 	} else {
 		// Check baseline — if hash matches, the write was a no-op.
 		if existing, ok := o.baseline.GetByPath(req.DbRelPath); ok && existing.LocalHash == hash {
+			o.logger.Debug("watch: written file still holds the synced content", slog.String("path", req.DbRelPath))
 			return
 		}
 	}

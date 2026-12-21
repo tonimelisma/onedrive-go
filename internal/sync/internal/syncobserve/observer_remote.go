@@ -223,7 +223,8 @@ func (o *RemoteObserver) fullDelta(
 	}
 	inflight := make(map[string]inflightParent)
 	token := savedToken
-	lastProgressLog := o.clock.Now()
+	start := o.clock.Now()
+	lastProgressLog := start
 	if o.Converter != nil {
 		o.Converter.resetIncompleteObservation()
 		o.Converter.ShortcutTopology = &topology
@@ -255,6 +256,8 @@ func (o *RemoteObserver) fullDelta(
 
 		window = append(window, pageRaw...)
 		windowItems += pageItems
+		o.logger.Debug("fetched a page of the change list",
+			slog.Int("page", page), slog.Int("items", pageItems), slog.Bool("last", done))
 
 		// Periodic progress logging for long-running enumerations (100K+ item
 		// drives can take minutes). Time-based (30s) rather than page-based to
@@ -272,23 +275,12 @@ func (o *RemoteObserver) fullDelta(
 			events = o.classifyWindow(ctx, window, inflight)
 			if o.Converter.observationIncomplete() {
 				o.stats.errors.Add(1)
+				o.Converter.logWindow("change list left incomplete, it will be read again", windowItems)
 
 				return nil, "", syncshortcut.ShortcutTopologyBatch{}, 0, syncdomain.ErrRemoteObservationIncomplete
 			}
 			o.Converter.forgetCarriedAncestors()
-			o.stats.pollsCompleted.Add(1)
-			o.stats.eventsEmitted.Add(int64(len(events)))
-
-			// Info only when the poll found changes: an empty watch poll
-			// every few minutes is not progress worth showing at --verbose.
-			completedLevel := slog.LevelDebug
-			if len(events) > 0 {
-				completedLevel = slog.LevelInfo
-			}
-			o.logger.Log(ctx, completedLevel, "remote observer completed delta enumeration",
-				slog.Int("pages", page+1),
-				slog.Int("events", len(events)),
-			)
+			o.finishWindow(ctx, page+1, len(events), windowItems, start)
 
 			return events, newToken, topology, windowItems, nil
 		}
@@ -305,6 +297,26 @@ func (o *RemoteObserver) fullDelta(
 
 	return nil, "", syncshortcut.ShortcutTopologyBatch{}, 0,
 		fmt.Errorf("read OneDrive changes: more than %d pages in one change list", maxDeltaPaginationGuard)
+}
+
+// finishWindow counts and logs a change-list window read to its end.
+func (o *RemoteObserver) finishWindow(ctx context.Context, pages, events, windowItems int, start time.Time) {
+	o.Converter.logWindow("sorted the items of the change list", windowItems)
+	o.stats.pollsCompleted.Add(1)
+	o.stats.eventsEmitted.Add(int64(events))
+
+	// Info only when the poll found changes: an empty watch poll
+	// every few minutes is not progress worth showing at --verbose.
+	completedLevel := slog.LevelDebug
+	if events > 0 {
+		completedLevel = slog.LevelInfo
+	}
+	o.logger.Log(ctx, completedLevel, "remote observer completed delta enumeration",
+		slog.Int("pages", pages),
+		slog.Int("events", events),
+		slog.Int("items", windowItems),
+		slog.Duration("elapsed", o.clock.Now().Sub(start)),
+	)
 }
 
 // Watch continuously polls for remote delta changes and sends events to the
@@ -342,6 +354,14 @@ func (o *RemoteObserver) Watch(
 		slog.Duration("interval", interval),
 		slog.Bool("has_token", savedToken != ""),
 	)
+
+	defer func() {
+		o.logger.Info("remote observer stopped watching",
+			slog.String("drive_id", o.driveID.String()),
+			slog.Int64("polls_completed", o.stats.pollsCompleted.Load()),
+			slog.Int64("errors", o.stats.errors.Load()),
+			slog.Bool("canceled", ctx.Err() != nil))
+	}()
 
 	bo := retry.NewBackoff(retry.WatchRemotePolicy(), o.clock)
 	bo.SetMaxOverride(interval)
@@ -444,6 +464,9 @@ func (o *RemoteObserver) handleWatchBatch(
 	}
 
 	o.setDeltaToken(newToken)
+	o.logger.Debug("remote changes applied, the change-list position moved on",
+		slog.Int("items", windowItems), slog.Int("events", len(polledItems)),
+		slog.Duration("elapsed", o.clock.Now().Sub(pollStartedAt)))
 	bo.Reset()
 
 	return o.sleepWatch(ctx, interval, "interval", wakeCh)
@@ -494,6 +517,7 @@ func (o *RemoteObserver) recoverExpiredDeltaInWatch(
 	// this wait.
 	if !lastRecovery.IsZero() {
 		if wait := expiredDeltaRecoveryMinInterval - o.clock.Now().Sub(*lastRecovery); wait > 0 {
+			o.logger.Debug("waiting before rescanning the whole drive again", slog.Duration("wait", wait))
 			if result := o.sleepForWatch(ctx, wait, "recovery spacing"); result.stop || result.err != nil {
 				return result
 			}
@@ -502,7 +526,8 @@ func (o *RemoteObserver) recoverExpiredDeltaInWatch(
 	*lastRecovery = o.clock.Now()
 
 	// Info: self-healing, the full refresh re-enumerates the drive.
-	o.logger.Info("OneDrive change history expired; rescanning the whole drive (this may take a while)")
+	o.logger.Info("OneDrive change history expired; rescanning the whole drive (this may take a while)",
+		slog.String("resync_kind", kind.String()))
 
 	batch, err := o.recoverExpiredDelta(ctx, kind)
 	if err != nil {
@@ -519,6 +544,8 @@ func (o *RemoteObserver) recoverExpiredDeltaInWatch(
 	}
 
 	o.setDeltaToken(batch.CursorToken)
+	o.logger.Debug("rescan of the whole drive applied, continuing from its change-list position",
+		slog.Duration("elapsed", o.clock.Now().Sub(*lastRecovery)))
 	bo.Reset()
 
 	return o.sleepWatch(ctx, interval, "interval", wakeCh)
@@ -566,7 +593,8 @@ func (o *RemoteObserver) handleWatchPollError(
 
 	if errors.Is(err, syncdomain.ErrDeltaExpired) {
 		// Self-healing: the next poll re-enumerates from scratch.
-		o.logger.Info("OneDrive change history expired; rescanning the whole drive (this may take a while)")
+		o.logger.Info("OneDrive change history expired; rescanning the whole drive (this may take a while)",
+			slog.String("resync_kind", syncdomain.ResyncKindOf(err).String()))
 		o.setDeltaToken("")
 		bo.Reset()
 
@@ -693,6 +721,9 @@ func (o *RemoteObserver) drainWakeSignals(wakeCh <-chan struct{}) {
 		case <-wakeCh:
 			drained++
 		default:
+			if drained > 0 {
+				o.logger.Debug("dropped wake signals the starting check covers", slog.Int("count", drained))
+			}
 			if drained > 0 && o.debugEvents != nil {
 				o.debugEvents(syncdomain.EngineDebugEvent{
 					Type:     syncdomain.EngineDebugEventRemoteWakesCoalesced,

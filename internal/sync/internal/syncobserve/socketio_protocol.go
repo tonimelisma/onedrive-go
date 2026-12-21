@@ -22,6 +22,48 @@ type socketIOPacketAction struct {
 	wakeCoalesced    bool
 }
 
+// errSocketIOServerDisconnect ends a connection whose server sent a
+// disconnect packet. It says nothing of the packet's content (notePacket).
+var errSocketIOServerDisconnect = errors.New("socket.io server ended the session")
+
+// Kinds of packet, as the log names them (describeSocketIOPacket).
+const (
+	socketIOPacketPing  = "ping"
+	socketIOPacketPong  = "pong"
+	socketIOPacketEvent = "event"
+	// loggedSocketIOEventLimit bounds the server's event name in the log.
+	loggedSocketIOEventLimit = 64
+)
+
+// describeSocketIOPacket names the kind of packet, and the event of an event
+// packet, for the log.
+func describeSocketIOPacket(packet string) (kind, event string) {
+	switch {
+	case packet == "2":
+		return socketIOPacketPing, ""
+	case packet == "3":
+		return socketIOPacketPong, ""
+	case strings.HasPrefix(packet, "0"):
+		return "open", ""
+	case strings.HasPrefix(packet, "40"):
+		return "connect", ""
+	case strings.HasPrefix(packet, "41"):
+		return "disconnect", ""
+	case strings.HasPrefix(packet, "42"):
+		// An event that cannot be read ends the connection with its own
+		// error (handleSocketIOPacket).
+		name, _, err := parseSocketIOEventName(packet)
+		if err != nil {
+			return socketIOPacketEvent, "unreadable"
+		}
+		return socketIOPacketEvent, name[:min(len(name), loggedSocketIOEventLimit)]
+	case strings.HasPrefix(packet, "44"):
+		return "connect_error", ""
+	default:
+		return "other", ""
+	}
+}
+
 func readEngineOpenPacket(ctx context.Context, conn *websocket.Conn) (*socketIOOpenPacket, error) {
 	for {
 		typ, payload, err := conn.Read(ctx)
@@ -71,7 +113,7 @@ func handleSocketIOPacket(
 	case packet == "3":
 		return socketIOPacketAction{}, nil
 	case strings.HasPrefix(packet, "41"):
-		return socketIOPacketAction{}, fmt.Errorf("socket.io server disconnect: %s", packet)
+		return socketIOPacketAction{}, errSocketIOServerDisconnect
 	case strings.HasPrefix(packet, "42"):
 		eventName, ok, err := parseSocketIOEventName(packet)
 		if err != nil {

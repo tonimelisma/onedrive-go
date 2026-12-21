@@ -55,6 +55,8 @@ func (e *Executor) ExecuteConflictCopy(_ context.Context, action *syncdomain.Act
 // source is gone before its rename, a file or a folder alike: nothing is left
 // to preserve, so the copy succeeds for the path it was asked about.
 func (e *Executor) vanishedConflictCopySourceOutcome(action *syncdomain.Action) syncdomain.ActionOutcome {
+	e.logger.Debug("conflict copy source is gone, nothing to keep", slog.String("path", action.Path))
+
 	return syncdomain.ActionOutcome{
 		Action:   syncdomain.ActionConflictCopy,
 		Success:  true,
@@ -168,6 +170,10 @@ func (e *Executor) renameToConflictCopy(
 				slog.Any("error", renameErr),
 			)
 		case errors.Is(renameErr, synctree.ErrTargetExists):
+			e.logger.Debug("conflict copy name is taken, trying the next",
+				slog.String("path", action.Path),
+				slog.String("conflict_copy", filepath.Base(candidate)),
+			)
 			continue
 		default:
 			return e.failedConflictCopyRename(action, source, candidate, renameErr)

@@ -96,6 +96,9 @@ type itemConverter struct {
 	// in the current window, bounded by maxAncestorFetchesPerWindow.
 	ancestorFetches int
 
+	// window counts what became of the window's items, for its log records.
+	window windowLog
+
 	// sparseEnrichFailed holds, by item ID, the error of each GetItem
 	// enrichment that failed in this window: for an item that arrived
 	// without a parent reference, and for a new item that arrived without a
@@ -172,6 +175,7 @@ func (c *itemConverter) ConvertItems(ctx context.Context, items []graph.Item) []
 	if !c.observationIncomplete() {
 		c.forgetCarriedAncestors()
 	}
+	c.logWindow("sorted the items of a shared folder", len(items))
 
 	return events
 }
@@ -181,6 +185,7 @@ func (c *itemConverter) resetIncompleteObservation() {
 		c.incompleteObservation = false
 		c.unreachableParents = nil
 		c.ancestorFetches = 0
+		c.window = windowLog{}
 		c.sparseEnrichFailed = nil
 	}
 }
@@ -231,6 +236,7 @@ func (c *itemConverter) enrichSparseParentRefs(ctx context.Context, items []grap
 		if enriched == nil {
 			continue
 		}
+		c.window.enriched++
 
 		for j := range items {
 			if items[j].ID != item.ID {
@@ -406,6 +412,7 @@ func (c *itemConverter) readAncestor(ctx context.Context, parentID string, paren
 		return &carried, true
 	}
 	if c.ancestorFetches >= maxAncestorFetchesPerWindow || ctx.Err() != nil {
+		c.window.ancestorsNotRead++
 		return nil, false
 	}
 
@@ -417,6 +424,12 @@ func (c *itemConverter) readAncestor(ctx context.Context, parentID string, paren
 		return nil, false
 	}
 	c.carryAncestor(ancestor)
+	if c.Logger != nil {
+		c.Logger.Debug("read a missing parent folder by its ID",
+			slog.String("item_id", ancestor.ID),
+			slog.String("name", ancestor.Name),
+			slog.String("parent_id", ancestor.ParentID))
+	}
 
 	return ancestor, true
 }
@@ -636,6 +649,7 @@ func (c *itemConverter) emitShortcutTopologyFact(
 
 	if item.IsDeleted {
 		c.ShortcutTopology.AppendDelete(syncshortcut.ShortcutBindingDelete{BindingItemID: item.ID})
+		c.logShortcutFact("deleted", item.ID, "")
 		return
 	}
 
@@ -659,6 +673,7 @@ func (c *itemConverter) emitShortcutTopologyFact(
 			RemoteIsFolder:    remoteIsFolder,
 			Complete:          true,
 		})
+		c.logShortcutFact("present", item.ID, fact.RelativeLocalPath)
 		return
 	}
 
@@ -672,7 +687,13 @@ func (c *itemConverter) emitShortcutTopologyFact(
 			RemoteIsFolder:    remoteIsFolder,
 			Reason:            "shortcut_binding_unavailable",
 		})
+		c.logShortcutFact("incomplete", item.ID, fact.RelativeLocalPath)
 	}
+}
+
+func (c *itemConverter) logShortcutFact(state, itemID, relPath string) {
+	c.Logger.Debug("observed a shared-folder shortcut",
+		slog.String("state", state), slog.String("item_id", itemID), slog.String("path", relPath))
 }
 
 type shortcutTopologyItemFact struct {
@@ -780,6 +801,7 @@ func (c *itemConverter) classifyAndConvert(
 
 		return nil
 	}
+	c.logClassified(&ev, existing)
 
 	return &ev
 }

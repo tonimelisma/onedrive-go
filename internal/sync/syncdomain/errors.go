@@ -89,6 +89,19 @@ func (e *DeltaExpiredError) Is(target error) bool { return target == ErrDeltaExp
 
 func (e *DeltaExpiredError) Unwrap() error { return e.cause }
 
+// String names the flavor in log records.
+func (k ResyncKind) String() string {
+	switch k {
+	case ResyncKindApplyDifferences:
+		return "apply_differences"
+	case ResyncKindUploadDifferences:
+		return "upload_differences"
+	case ResyncKindUnknown:
+	}
+
+	return "unknown"
+}
+
 // ResyncKindOf returns the flavor of an expired-delta error, or
 // ResyncKindUnknown when err does not carry one.
 func ResyncKindOf(err error) ResyncKind {

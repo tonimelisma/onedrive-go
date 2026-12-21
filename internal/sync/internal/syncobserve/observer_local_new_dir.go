@@ -32,6 +32,7 @@ func (o *LocalObserver) handleDirectoryCreate(
 	// its watches are valid, so its subtree is not dropped, re-added and
 	// re-hashed.
 	if o.isRegisteredSameDirectory(fsPath, info) {
+		o.logger.Debug("watch: folder is already watched, not scanning it again", slog.String("path", dbRelPath))
 		o.TrySend(ctx, ev)
 		return
 	}
@@ -77,6 +78,8 @@ func (o *LocalObserver) scanNewDirectory(
 		return
 	}
 
+	o.logger.Debug("watch: scanning a new folder",
+		slog.String("path", dirRelPath), slog.Int("entries", len(entries)))
 	for _, entry := range entries {
 		if ctx.Err() != nil {
 			return
@@ -102,7 +105,8 @@ func (o *LocalObserver) scanNewDirectoryEntry(
 		return
 	}
 
-	if shouldObserveWithFilter(entryName, entryRelPath, kind, o.filterConfig, o.protectedRoots, o.observationRules) != nil {
+	if skip := shouldObserveWithFilter(entryName, entryRelPath, kind, o.filterConfig, o.protectedRoots, o.observationRules); skip != nil {
+		o.logFilteredEntry(entryRelPath, skip)
 		return
 	}
 
@@ -114,6 +118,7 @@ func (o *LocalObserver) scanNewDirectoryEntry(
 			MountID:      protectedRoot.MountID,
 			BindingID:    protectedRoot.BindingID,
 		})
+		o.logSkip("skipping protected root identity match", entryRelPath, slog.String("reserved_path", protectedRoot.Path))
 		return
 	}
 
@@ -159,11 +164,13 @@ func (o *LocalObserver) scanNewDirectoryEntryInfo(
 
 		if shouldSkipObservedSymlink(isSymlink, o.filterConfig) {
 			o.rememberExcludedSymlink(entryRelPath)
+			o.logSkip("skipping symlink", entryRelPath)
 			return nil, syncdomain.ObservedKindUnknown, false
 		}
 
 		o.forgetExcludedSymlink(entryRelPath)
 		if isSpecialFile(info) {
+			o.logSkip("skipping special file", entryRelPath, slog.String("mode", info.Mode().Type().String()))
 			return nil, syncdomain.ObservedKindUnknown, false
 		}
 		return info, observedKindFromInfo(info), true
@@ -178,6 +185,7 @@ func (o *LocalObserver) scanNewDirectoryEntryInfo(
 		return nil, syncdomain.ObservedKindUnknown, false
 	}
 	if isSpecialFile(info) {
+		o.logSkip("skipping special file", entryRelPath, slog.String("mode", info.Mode().Type().String()))
 		return nil, syncdomain.ObservedKindUnknown, false
 	}
 
