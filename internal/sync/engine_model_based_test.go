@@ -663,16 +663,18 @@ type modelClock struct {
 	offset time.Duration
 	jitter *rand.Rand
 	// compressed, while set, makes a wait between modelWatchCompressFrom and
-	// modelWatchCompressUpTo end after modelWatchCompressedWait of real
-	// time, the clock still moving to the instant it was due: a watch's
-	// retry backoff passes as it would over a long watch, in milliseconds.
+	// modelWatchCompressUpTo end after its delay divided by
+	// modelWatchClockRate of real time, and never sooner than
+	// modelWatchCompressedWait, the clock still moving to the instant it was
+	// due: a watch's retry backoff passes as it would over a long watch, a
+	// retry an hour away in a second.
 	compressed atomic.Bool
 }
 
 // realDelay is how long a wait of delay takes in real time.
 func (c *modelClock) realDelay(delay time.Duration) time.Duration {
 	if c.compressed.Load() && delay >= modelWatchCompressFrom && delay <= modelWatchCompressUpTo {
-		return modelWatchCompressedWait
+		return max(modelWatchCompressedWait, delay/modelWatchClockRate)
 	}
 
 	return delay
