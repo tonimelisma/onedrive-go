@@ -180,7 +180,7 @@ func TestModel_CrashAtSeededPointsRecovers(t *testing.T) {
 // Validates: R-2.17.1, R-2.17.6, R-6.5.1, R-6.5.2
 //
 // Crash seeds, the first five found by the December 2026 nightlies
-// (LI-20261220-01) and the last two by a sweep of new seeds. 350007
+// (LI-20261220-01) and the last four by sweeps of new seeds. 350007
 // lost the store's record of a swap it had written here, and the baseline
 // then named the two items the other way round for good
 // (TestRunOnce_ASwapAlreadyWrittenHereIsRecorded). In the others the user
@@ -189,12 +189,14 @@ func TestModel_CrashAtSeededPointsRecovers(t *testing.T) {
 // and 360367 a second crash came while such a copy was the only empty file
 // left, still to be uploaded. Their courses run through hard links beside
 // names differing in case only, so they take another course where the
-// filesystem folds case.
+// filesystem folds case. In 360159 and 701330 a lost record left OneDrive's edit written
+// here, and it was downloaded over the user's hard link of the old file
+// (TestRunOnce_TheUsersNameForAFileALostRecordReplacedIsKept).
 func TestModel_CrashSeedsOfTheNightliesConverge(t *testing.T) {
 	syncfixture.SkipInShort(t)
 	t.Parallel()
 
-	for _, seed := range []uint64{334011, 336002, 342003, 350005, 350007, 360124, 360367} {
+	for _, seed := range []uint64{334011, 336002, 342003, 350005, 350007, 360124, 360159, 360367, 701330} {
 		t.Run("seed="+strconv.FormatUint(seed, 10), func(t *testing.T) {
 			t.Parallel()
 			runModelScenarioWith(t, seed, modelOptions{crashes: true})
