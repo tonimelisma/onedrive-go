@@ -103,16 +103,12 @@ func runPut(cmd *cobra.Command, args []string) error {
 		return err
 	}
 
-	progress := func(uploaded, total int64) {
-		cc.Progressf("Uploading: %s / %s", humanunit.Size(uploaded), humanunit.Size(total))
-	}
-
 	store := driveops.NewSessionStore(config.DefaultDataDir(), logger)
 	tm := driveops.NewTransferManager(session.Transfer, session.Transfer, store, logger)
 
 	result, err := putFile(ctx, session.Meta, tm, session.DriveID, parentItem.ID, name, localPath, driveops.UploadOpts{
 		Mtime:    fi.ModTime(),
-		Progress: progress,
+		Progress: cc.fileProgress("Uploading"),
 	})
 	if err != nil {
 		return newRemoteOpError("uploading", remotePath, err)

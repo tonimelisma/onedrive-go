@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"log/slog"
 	"sync/atomic"
-	"time"
 
 	"github.com/tonimelisma/onedrive-go/internal/authstate"
 	"github.com/tonimelisma/onedrive-go/internal/config"
@@ -83,6 +82,7 @@ type Engine struct {
 
 	debugEventHook func(syncdomain.DebugEvent)
 	activityHook   func(Activity)
+	progressHook   func(Progress)
 
 	// hooks are the engine's test seams; the zero value is production.
 	hooks engineHooks
@@ -234,7 +234,7 @@ func newEngine(ctx context.Context, cfg *engineInputs) (*Engine, error) {
 		driveops.WithSessionScope(cfg.MountID, cfg.SyncRoot),
 		driveops.WithClock(e.nowFunc),
 	)
-	execCfg, execErr := newEngineExecutorConfig(cfg, syncTree, transfers, trash, rootIdentity, bm, e.nowFunc)
+	execCfg, execErr := newEngineExecutorConfig(cfg, syncTree, transfers, trash, rootIdentity, bm, e)
 	if execErr != nil {
 		return nil, execErr
 	}
@@ -247,8 +247,8 @@ func newEngine(ctx context.Context, cfg *engineInputs) (*Engine, error) {
 // newEngineExecutorConfig builds the engine's executor configuration: the
 // mount's clients and remote root, the sync tree and its folder identity
 // that remote deletes re-check (D-011), the transfer manager, the local
-// trash (R-6.4.9), the store as the pending-create record (R-5.6.15) and the
-// engine's run clock.
+// trash (R-6.4.9), the store as the pending-create record (R-5.6.15), and
+// engine's run clock and progress feed.
 func newEngineExecutorConfig(
 	cfg *engineInputs,
 	syncTree *synctree.Root,
@@ -256,7 +256,7 @@ func newEngineExecutorConfig(
 	trash *localtrash.Trash,
 	rootIdentity *syncdomain.SyncRootIdentity,
 	store *syncstore.SyncStore,
-	now func() time.Time,
+	engine *Engine,
 ) (*syncexec.ExecutorConfig, error) {
 	execCfg, err := syncexec.NewExecutorConfig(&syncexec.ExecutorInputs{
 		Items:            cfg.Items,
@@ -273,7 +273,8 @@ func newEngineExecutorConfig(
 		Trash:            trash,
 		PendingCreates:   store,
 		MoveIntents:      store,
-		Now:              now,
+		Now:              engine.nowFunc,
+		Progress:         engine.emitTransferProgress,
 		Hooks:            cfg.hooks.exec,
 	})
 	if err != nil {

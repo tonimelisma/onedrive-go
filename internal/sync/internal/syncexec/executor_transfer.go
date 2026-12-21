@@ -73,6 +73,7 @@ func (e *Executor) ExecuteDownload(ctx context.Context, action *syncdomain.Actio
 	opts := driveops.DownloadOpts{
 		MaxHashRetries: maxHashRetries,
 		Target:         syncDownloadTarget{tree: e.syncTree},
+		Progress:       e.transferBytes(action),
 		ValidateTargetBeforeRename: func() error {
 			if preserved {
 				return e.validateDownloadTargetPrecondition(ctx, action, target)
@@ -455,6 +456,7 @@ func (e *Executor) uploadOpts(action *syncdomain.Action, source string) driveops
 	return driveops.UploadOpts{
 		ExpectedHash:      expectedUploadHash(action),
 		PlannedRemoteETag: plannedETag,
+		Progress:          e.transferBytes(action),
 		HashMismatchError: func(_ string, expectedHash, actualHash string) error {
 			return stalePreconditionError(
 				"upload source %s changed hash (expected=%s current=%s)",

@@ -16,8 +16,12 @@ else failed, in text and with `--json`, one-shot or `--watch`. A closed pipe
 ends the process with SIGPIPE instead, as for any Unix tool.
 
 `-q`/`--quiet` drops informational output; warnings and errors still print.
-Transfer progress bars appear only when stderr is a terminal and neither
-`--quiet` nor `--json` is set.
+Transfer progress bars appear only when stderr is a terminal, stdout is not a
+pipe and neither `--quiet` nor `--json` is set. `sync` in a pipe, a file or the
+systemd journal writes a plain "Still running: ..." line once a minute instead,
+while it is checking or transferring. In `sync`'s text output a control
+character in a file name is printed as its escape (`\n`); `--json` keeps the
+name as it is.
 
 ## `--json`
 

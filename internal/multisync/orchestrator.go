@@ -105,6 +105,11 @@ type OrchestratorConfig struct {
 	// ActivityHook receives each finished user-visible file action, tagged
 	// with the mount it happened in. It must not block.
 	ActivityHook func(MountActivity)
+	// ProgressHook receives each engine's live progress, tagged with the
+	// mount it comes from. It is called from every transfer worker for each
+	// buffer moved, so it must be quick and safe for concurrent use, and it
+	// must not keep the event.
+	ProgressHook func(*MountProgress)
 	// WatchLifecycle receives RunWatch's ready, reload and stop transitions
 	// (see WatchLifecycleEvent). It runs on the watch loop and must not block.
 	WatchLifecycle func(WatchLifecycleEvent)
@@ -207,6 +212,9 @@ func NewOrchestrator(cfg *OrchestratorConfig) *Orchestrator {
 			}
 			if cfg.ActivityHook != nil {
 				engine.SetActivityHook(mountActivityHook(req.Mount, cfg.ActivityHook))
+			}
+			if cfg.ProgressHook != nil {
+				engine.SetProgressHook(mountProgressHook(req.Mount, cfg.ProgressHook))
 			}
 			return engineRunnerAdapter{engine: engine}, nil
 		},

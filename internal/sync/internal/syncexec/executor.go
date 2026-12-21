@@ -65,6 +65,9 @@ type ExecutorConfig struct {
 	// value is production.
 	hooks Hooks
 
+	// progress follows the transfers (ExecutorInputs.Progress); nil for none.
+	progress func(TransferProgress)
+
 	nowFunc         func() time.Time
 	pathConvergence driveops.PathConvergence
 
@@ -131,6 +134,10 @@ type ExecutorInputs struct {
 	// Now is the executor's clock, the engine's run clock in production.
 	Now   func() time.Time
 	Hooks Hooks
+	// Progress, when set, is told every upload's and download's start, bytes
+	// and end, from the worker that runs it. It must be quick and safe for
+	// concurrent use.
+	Progress func(TransferProgress)
 }
 
 // NewExecutorConfig builds the executor configuration bound to one drive and
@@ -159,6 +166,7 @@ func NewExecutorConfig(in *ExecutorInputs) (*ExecutorConfig, error) {
 		moveIntents:      in.MoveIntents,
 		nowFunc:          in.Now,
 		hooks:            in.Hooks,
+		progress:         in.Progress,
 		parentChecks:     newRemoteParentChecks(),
 	}, nil
 }

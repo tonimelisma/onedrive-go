@@ -160,11 +160,14 @@ func runAnnouncedSyncOnce(
 	console := newSyncConsole(cc, false)
 	console.Starting(mounts, opts.Mode, dryRun)
 
+	stopProgress := console.StartProgress(ctx, logger)
+	defer stopProgress()
 	result := runSyncOnce(ctx, cc, holder, drives, opts.Mode, syncengine.RunOptions{
 		DryRun:         dryRun,
 		FullReconcile:  opts.FullReconcile,
 		ConfirmDeletes: opts.ConfirmDeletes,
-	}, logger, controlSocketPath, activity.Hook(console.ActivityHook()))
+	}, logger, controlSocketPath, activity.Hook(console.ActivityHook()), console.ProgressHook())
+	stopProgress()
 
 	// The summary returns what each drive left unsynced, the numbers its
 	// lines just printed, so the exit status cannot say done while a summary
@@ -241,6 +244,7 @@ func runSyncOnce(
 	logger *slog.Logger,
 	controlSocketPath string,
 	activity func(multisync.MountActivity),
+	progress func(*multisync.MountProgress),
 ) multisync.RunOnceResult {
 	if cc != nil && cc.seams.syncRunOnce != nil {
 		return cc.seams.syncRunOnce(ctx, holder, drives, mode, opts, logger, controlSocketPath)
@@ -259,6 +263,7 @@ func runSyncOnce(
 		Logger:                 logger,
 		ControlSocketPath:      controlSocketPath,
 		ActivityHook:           activity,
+		ProgressHook:           progress,
 		PerfParent:             perf.FromContext(ctx),
 	})
 

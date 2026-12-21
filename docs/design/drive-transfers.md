@@ -957,3 +957,13 @@ generated in memory, peak transfers equal `TreeWorkers`),
 Decision records: [ADR 0005](../adr/0005-per-side-hash-baselines.md), [ADR 0019](../adr/0019-transfer-stall-deadlines.md).
 
 SharePoint enrichment silently modifies files after upload (hash/size change). Per-side hash baselines (`local_hash`, `remote_hash`) handle this natively once `verifyTransfer` has classified the difference as enrichment: the planner compares new hashes against the correct side's baseline, with no false conflicts. A difference outside that class is not recorded at all.
+
+## Byte Progress
+
+`DownloadOpts.Progress` and `UploadOpts.Progress` are a `graph.ProgressFunc`,
+told the whole file's bytes done and its size for every buffer moved
+(R-6.6.39). A download counts in its `partialSink`, from the partial's size when
+it resumes and from zero when it starts over, and a write that was given up as
+stuck reports nothing when it returns (`TestTransferManager_DownloadProgress`).
+An upload counts in the graph client, as the request body is read
+(`graph-client.md`).

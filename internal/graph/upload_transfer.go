@@ -58,6 +58,18 @@ func (c *Client) UploadChunk(
 	ctx context.Context, session *UploadSession, chunk io.ReaderAt,
 	offset, length, total int64,
 ) (*Item, bool, error) {
+	return c.uploadChunk(ctx, session, chunk, offset, length, total, nil)
+}
+
+// uploadChunk is UploadChunk reporting the fragment's bytes to progress, when
+// it is not nil, as they are read for sending.
+func (c *Client) uploadChunk(
+	ctx context.Context, session *UploadSession, chunk io.ReaderAt,
+	offset, length, total int64, progress ProgressFunc,
+) (*Item, bool, error) {
+	sent := newFragmentProgress(progress, offset, total)
+	defer sent.stop()
+
 	c.logger.Debug("uploading chunk",
 		slog.Int64("offset", offset),
 		slog.Int64("length", length),
@@ -80,7 +92,7 @@ func (c *Client) UploadChunk(
 		// file afresh. The file stays its owner's to close; an *os.File
 		// closed while a read is stuck in it releases its descriptor when
 		// that read returns.
-		reader := watchdog.localBody(io.NewSectionReader(chunk, 0, length), localPath)
+		reader := sent.body(watchdog.localBody(io.NewSectionReader(chunk, 0, length), localPath))
 		uploadURL, urlErr := c.validatedUploadURL(session.UploadURL)
 		if urlErr != nil {
 			return nil, urlErr
@@ -408,7 +420,7 @@ func (c *Client) uploadChunksFrom(
 
 		chunk := io.NewSectionReader(content, offset, chunkSize)
 
-		item, complete, err := c.UploadChunk(ctx, session, chunk, offset, chunkSize, totalSize)
+		item, complete, err := c.uploadChunk(ctx, session, chunk, offset, chunkSize, totalSize, progress)
 		if err != nil {
 			if errors.Is(err, ErrRangeNotSatisfiable) {
 				recoveredOffset, recoverErr := c.recoverUploadChunkOffset(ctx, session, offset, totalSize)

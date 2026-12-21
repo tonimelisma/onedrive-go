@@ -303,6 +303,8 @@ func runOnceScenarios() []func(*testing.T) {
 		TestRunOnce_OneShotUploadsLocalEditInsideFolderRenamedOnline,
 		TestRunOnce_PersistsLocalSnapshotAndConvergedSQLiteReconciliation,
 		TestRunOnce_PlaceholderOfACreateWhoseFileWasDeletedIsRemoved,
+		TestRunOnce_ProgressFollowsThePassAndEachTransfer,
+		TestRunOnce_ProgressEndsATransferThatFailsOrPanics,
 		TestRunOnce_ReconcilesRemoteDeleteDriftWithoutFreshDelta,
 		TestRunOnce_ReconcilesRemoteMirrorDownloadDriftWithoutFreshDelta,
 		TestRunOnce_RefusedConnectionsOpenOneOutageScopeAndNoFileIssue,
