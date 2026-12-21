@@ -125,6 +125,7 @@ func (o *Orchestrator) RunWatch(ctx context.Context, mode syncdomain.SyncMode, o
 			stuckErr = o.reloadForReason(ctx, reason, mode, opts, runners, runnerEvents, childWork)
 		case <-pauseExpiry.ch:
 			o.heartbeat.beatFor(reloadStep, watchLoopStepLimit)
+			pauseExpiry.fired()
 			// The reload clears the expired pause from the config and
 			// starts the drive, exactly as a `resume` would.
 			stuckErr = o.reloadForReason(ctx, "timed pause expired", mode, opts, runners, runnerEvents, childWork)

@@ -36,9 +36,11 @@ const (
 	stderrUploadSessionResumed  = "resuming upload from offset"
 	stderrUploadSessionExpired  = "upload session expired"
 	stderrDownloadPartialResume = "resuming download from partial file"
-	uploadSessionsSubdir        = "upload-sessions"
-	uploadSessionRecordGlob     = "*.json"
-	downloadPartialGlob         = ".onedrive-go.*.partial"
+	// stderrSyncEnded is in the record every command logs as it ends.
+	stderrSyncEnded         = "perf_kind=command"
+	uploadSessionsSubdir    = "upload-sessions"
+	uploadSessionRecordGlob = "*.json"
+	downloadPartialGlob     = ".onedrive-go.*.partial"
 )
 
 // killMidTransferData fills size bytes with a cheap deterministic pattern
@@ -131,9 +133,7 @@ func TestE2E_Sync_KillMidDownloadResumesPartial(t *testing.T) {
 	localDir := filepath.Join(syncDir, testFolder)
 	targetPath := filepath.Join(localDir, "kill-download.bin")
 
-	first := startKillableSync(t, cfgPath, env, "sync", "--download-only")
-	partialPath, partialSize := waitForDownloadPartial(t, localDir, killMidTransferTimeout)
-	killSyncProcess(t, first.Cmd)
+	partialPath, partialSize := killSyncMidDownload(t, cfgPath, env, localDir)
 	t.Logf("killed the download with %d bytes in %s", partialSize, filepath.Base(partialPath))
 
 	_, statErr := os.Stat(targetPath)
@@ -234,21 +234,50 @@ func waitForStderrContains(t *testing.T, buf *syncBuffer, needle string, timeout
 	}
 }
 
-// waitForDownloadPartial polls dir for a download partial with bytes in it
-// and returns its path and the size seen.
-func waitForDownloadPartial(t *testing.T, dir string, timeout time.Duration) (string, int64) {
+// killSyncMidDownload kills a sync once its download partial in dir holds
+// bytes, and returns the partial's path and the size seen. A one-shot sync
+// whose connection drops before the first byte ends and leaves the file to the
+// next sync, so a sync that ended by itself is followed by another.
+func killSyncMidDownload(t *testing.T, cfgPath string, env map[string]string, dir string) (string, int64) {
 	t.Helper()
 
-	deadline := time.Now().Add(timeout)
+	deadline := time.Now().Add(killMidTransferTimeout)
 	for {
+		sync := startKillableSync(t, cfgPath, env, "sync", "--download-only")
+		partialPath, partialSize, found := waitForDownloadPartial(t, dir, sync.Stderr, deadline)
+		killSyncProcess(t, sync.Cmd)
+		if found {
+			return partialPath, partialSize
+		}
+		finished, err := filepath.Glob(filepath.Join(dir, "*.bin"))
+		require.NoError(t, err)
+		require.Empty(t, finished, "the download finished before the kill landed")
+		require.Less(t, time.Now(), deadline, "no sync wrote a byte of its download within %s", killMidTransferTimeout)
+		t.Log("the sync ended before its download wrote a byte; starting another")
+	}
+}
+
+// waitForDownloadPartial polls dir for a download partial with bytes in it
+// and returns its path and the size seen; found is false when the sync that
+// writes stderr ended first.
+func waitForDownloadPartial(
+	t *testing.T, dir string, stderr *syncBuffer, deadline time.Time,
+) (partialPath string, size int64, found bool) {
+	t.Helper()
+
+	for {
+		ended := strings.Contains(stderr.String(), stderrSyncEnded)
 		matches, err := filepath.Glob(filepath.Join(dir, downloadPartialGlob))
 		require.NoError(t, err)
 		for _, match := range matches {
 			if info, statErr := os.Stat(match); statErr == nil && info.Size() > 0 {
-				return match, info.Size()
+				return match, info.Size(), true
 			}
 		}
-		require.Less(t, time.Now(), deadline, "no download partial with bytes appeared in %s within %s", dir, timeout)
+		if ended {
+			return "", 0, false
+		}
+		require.Less(t, time.Now(), deadline, "no download partial with bytes appeared in %s", dir)
 		sleepForLiveTestPropagation(5 * time.Millisecond)
 	}
 }

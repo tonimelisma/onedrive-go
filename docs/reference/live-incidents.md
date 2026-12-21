@@ -62,6 +62,8 @@ the product fix and the broader tests named, not on a dedicated test.
 
 | Incident | Title | Status | Classification | Last seen | Recurring |
 | --- | --- | --- | --- | --- | --- |
+| LI-20261220-03 | Three single nightly failures of early December | fixed | test harness | 2026-12-11 | no |
+| LI-20261220-02 | A timed pause never ended when the watch loop ran in the second after it | fixed | product bug | 2026-12-19 | yes |
 | LI-20261220-01 | Crash seeds: a swap already written here never reached the baseline, and copies of a lost create's empty item read as strays | fixed | product bug and test bug | 2026-12-17 | no |
 | LI-20261128-01 | A synced file at the other name of a hard link was moved to the link's OneDrive name and deleted on OneDrive | fixed | product bug | 2026-11-25 | no |
 | LI-20261125-02 | The planner model's baseline, folder create and local move were unlike the store's and the executor's | fixed | test bug | 2026-11-25 | no |
@@ -125,6 +127,62 @@ the product fix and the broader tests named, not on a dedicated test.
 | LI-20260405-03 | Websocket watch tests timed websocket assertions before the steady-state subtree was ready | mitigated | test bug | 2026-04-24 | yes |
 | LI-20260405-02 | Stale root-level E2E artifacts inflated bootstrap and polluted live drives | fixed | test bug | 2026-04-05 | yes |
 | LI-20260403-01 | Live Graph metadata requests stalled before response headers | mitigated | graph quirk | 2026-04-05 | yes |
+
+## LI-20261220-02: A timed pause never ended when the watch loop ran in the second after it
+
+First seen: 2026-12-07 (scheduled nightly, `e2e`)
+Last seen: 2026-12-19 (scheduled run 50471575965, `e2e`)
+Area: `internal/multisync/watch_wake.go` (`nextPauseExpiryDelay`)
+Suite / test: `e2e.TestE2E_SyncWatch_TimedPauseExpiry`
+Classification: product bug
+Status: fixed
+Recurring: yes (2026-12-07, 2026-12-16, 2026-12-19)
+Summary: "timed out after 3m0s waiting for remote stat size 20" for the file
+written during the pause. The daemon stayed paused after a 30-second pause.
+
+Evidence: the daemon's debug logs of all three nights show the same. On
+2026-12-19 the reload that applied the pause ran at 10:06:02.2, followed by a
+tick every 30 seconds with `drive set unchanged` and no "Reloading the config
+(timed pause expired)" until the test stopped it at 10:09:37. The loop re-arms its pause wake before every wait, for
+`paused_until` plus one second, and skipped a pause already past
+`paused_until`: any iteration inside that second cancelled the wake and armed
+none. The test reads `status`, a control command and so an iteration, over and
+over as the pause runs out. A user's `status`, or the loop's own 15-second
+tick, does the same, and the drive then stays paused until a `resume` or
+another config change.
+
+Fix: a pause in force keeps the wake armed whether or not its end has passed,
+and one a failed reload left in force is asked for again a minute later.
+`TestRunWatch_ALoopWokenAsTheTimedPauseEndsStillEndsIt` was red before the fix.
+
+## LI-20261220-03: Three single nightly failures of early December
+
+First seen: 2026-12-07
+Last seen: 2026-12-11
+Area: live harness; `internal/devtool/verify_workflow_lint.go`
+Suite / test: `e2e.TestE2E_Sync_KillMidDownloadResumesPartial` (run 48086429826),
+`e2e.TestE2E_Shared_FolderNameDriveAdd_HonorsAccountFilter` (run 48864568729),
+`internal/devtool.TestVerifyLint_RefusesAnInvalidWorkflowFile` (run 47838285672)
+Classification: test harness (the two live tests); unknown, now diagnosable (the lint test)
+Status: fixed (the two live tests); mitigated (the lint test)
+Recurring: no
+Summary and evidence:
+- The killed download: OneDrive's download host reset the connection before the
+  first byte. The one-shot sync recorded a retry for the next sync and ended,
+  as it should; the test waited three minutes for a partial of a sync that was
+  gone.
+- The shared folder: `drive add <name>` found none of its 13 search results
+  actionable, and a `shared --json` moments later listed the folder. Each runs a
+  search of its own, whose results come and go (LI-20260422-04). The test took
+  the second answer as proof against the first and failed at once.
+- The workflow lint: `go run` of the pinned actionlint exited 1 without a
+  finding. The error held no word of the command's output, so the cause of that
+  night is not known.
+
+Fix: the kill test starts another sync when one ends before its download wrote
+a byte. The shared-folder test retries within its poll window and still fails
+when `drive add` misses the folder at the end of it while `shared --json` sees
+it. A lint that fails without a finding quotes what the command said.
 
 ## LI-20261220-01: Crash seeds: a swap already written here never reached the baseline, and copies of a lost create's empty item read as strays
 
