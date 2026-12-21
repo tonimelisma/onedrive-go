@@ -83,10 +83,17 @@ You do not need to write these by hand: `login`, `drive add` and
 | `poll_interval` | duration | `"5m"` | at least `"30s"` | How often `sync --watch` asks OneDrive for remote changes. |
 | `websocket` | boolean | `false` | | In `sync --watch`, also listen for OneDrive change notifications so remote changes are noticed sooner. Polling continues as a fallback. |
 | `dry_run` | boolean | `false` | | Make one-shot `sync` preview-only by default. `sync --watch` refuses to start while this is on. |
-| `log_level` | string | `"info"` | `debug`, `info`, `warn`, `error` | How much goes into the log file. The console is controlled by `--verbose`, `--debug` and `--quiet`. |
-| `log_file` | path | `""` (no log file) | a path | Also write structured JSON logs to this file. The file is created readable by you only (`0600`). |
+| `log_level` | string | `"debug"` | `debug`, `info`, `warn`, `error` | How much goes into the log file. The console is controlled by `--verbose`, `--debug` and `--quiet`. |
+| `log_file` | path | `logs/onedrive-go.log` in the data folder | a path; `""` turns it off | Where structured JSON logs are written. The file is readable by you only (`0600`). |
 | `log_format` | string | `"auto"` | `auto`, `text`, `json` | Console log format. `auto` is plain text for people, with journal priorities under systemd; `text` forces key=value lines and `json` forces JSON. |
-| `log_retention_days` | integer | `30` | 1 or more | Rotated log files older than this are deleted. |
+| `log_retention_days` | integer | `30` | 1 or more | Log files older than this are deleted. |
+| `activity_log` | boolean | `true` | | Keep a record of what sync did to each file, in `logs/activity.jsonl` in the data folder. |
+
+Each log is rotated at 20 MB and keeps four older files (`onedrive-go.log.1` is
+the newest), so logging never takes more than about 200 MB. Both name your files
+and accounts, and neither holds passwords or sign-in tokens.
+[Getting more detail](troubleshooting.md#getting-more-detail) shows how to read
+them.
 
 **Sizes** are a number with an optional unit: `B`, `KB`, `MB`, `GB`, `TB`
 (powers of 1000) or `KiB`, `MiB`, `GiB`, `TiB` (powers of 1024). A bare number

@@ -51,12 +51,21 @@ type SyncConfig struct {
 	DryRun       bool   `toml:"dry_run"`
 }
 
-// LoggingConfig controls log output behavior: level, format, and rotation.
+// LoggingConfig controls the logs kept on disk and the console log format. The
+// log file is diagnostics for whoever debugs the program; the activity log
+// (ActivityLog) is the record of what sync did to the user's files.
 type LoggingConfig struct {
 	LogLevel         string `toml:"log_level"`
 	LogFile          string `toml:"log_file"`
 	LogFormat        string `toml:"log_format"`
 	LogRetentionDays int    `toml:"log_retention_days"`
+	ActivityLog      bool   `toml:"activity_log"`
+}
+
+// LogFilePath is the log file's path with a leading ~ expanded, or empty when
+// file logging is off.
+func (c *LoggingConfig) LogFilePath() string {
+	return expandTilde(c.LogFile)
 }
 
 // Drive represents a single synced drive in the config file.

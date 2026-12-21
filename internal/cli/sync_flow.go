@@ -144,19 +144,33 @@ func runSyncCommand(ctx context.Context, cc *CLIContext, opts syncCommandOptions
 		return ownerErr
 	}
 
+	return runAnnouncedSyncOnce(ctx, cc, holder, drives, opts, effectiveDryRun, logger, controlSocketPath)
+}
+
+// runAnnouncedSyncOnce runs a one-shot sync that nothing refused, from its
+// first console line to its exit status, and records it in the activity log.
+func runAnnouncedSyncOnce(
+	ctx context.Context, cc *CLIContext, holder *config.Holder, drives []*config.ResolvedDrive,
+	opts syncCommandOptions, dryRun bool, logger *slog.Logger, controlSocketPath string,
+) (err error) {
+	mounts := standaloneMountSelectionFromResolvedDrives(drives).Mounts
+	activity := startActivityLog(holder, logger, mounts, opts.Mode, false, dryRun)
+	defer func() { activity.End(ctx, err) }()
+
 	console := newSyncConsole(cc, false)
-	console.Starting(standaloneMountSelectionFromResolvedDrives(drives).Mounts, opts.Mode, effectiveDryRun)
+	console.Starting(mounts, opts.Mode, dryRun)
 
 	result := runSyncOnce(ctx, cc, holder, drives, opts.Mode, syncengine.RunOptions{
-		DryRun:         effectiveDryRun,
+		DryRun:         dryRun,
 		FullReconcile:  opts.FullReconcile,
 		ConfirmDeletes: opts.ConfirmDeletes,
-	}, logger, controlSocketPath, console.ActivityHook())
+	}, logger, controlSocketPath, activity.Hook(console.ActivityHook()))
 
 	// The summary returns what each drive left unsynced, the numbers its
 	// lines just printed, so the exit status cannot say done while a summary
 	// line (or `status`) says otherwise (R-6.6.28).
 	left := console.Summary(result)
+	activity.Summary(console.summaryJSONEvents(result, left))
 	if err := runOnceResultError(result, left); err != nil {
 		// The run's own failure is the one returned; a stdout that also
 		// refused a line already said so on stderr.

@@ -245,7 +245,7 @@ func (c *syncConsole) Activity(ma multisync.MountActivity) {
 		return
 	}
 	if c.json {
-		c.jsonActivity(ma)
+		c.emitJSON(activityJSONEvent(&ma, plainErrorReason))
 		return
 	}
 
@@ -737,10 +737,13 @@ func (c *syncConsole) printErr(prefix, line string) {
 	}
 }
 
+// unknownErrorText stands for a failure that came without an error.
+const unknownErrorText = "unknown error"
+
 // plainErrorReason reduces an error chain to the part a user can act on.
 func plainErrorReason(err error) string {
 	if err == nil {
-		return "unknown error"
+		return unknownErrorText
 	}
 
 	if reason := networkErrorReason(err); reason != "" {

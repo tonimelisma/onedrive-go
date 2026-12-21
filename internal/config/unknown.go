@@ -26,7 +26,7 @@ func newKnownGlobalKeys() map[string]bool {
 		// Sync settings
 		"poll_interval": true, "websocket": true, "dry_run": true,
 		// Logging settings
-		"log_level": true, "log_file": true, "log_format": true, "log_retention_days": true,
+		"log_level": true, "log_file": true, "log_format": true, "log_retention_days": true, "activity_log": true,
 	}
 }
 

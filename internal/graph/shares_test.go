@@ -1,7 +1,9 @@
 package graph
 
 import (
+	"bytes"
 	"encoding/base64"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -9,6 +11,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/tonimelisma/onedrive-go/internal/retry"
 )
 
 func TestResolveShareURL_Success(t *testing.T) {
@@ -79,4 +83,45 @@ func TestResolveShareURL_Invalid(t *testing.T) {
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "not a OneDrive sharing link")
 	assert.Contains(t, err.Error(), "must start with https://")
+}
+
+// assertNoShareLink checks a log or error text for the tests' sharing link: a sharing link opens
+// its item for anybody who has it, and its encoded form is the link.
+func assertNoShareLink(t *testing.T, text string) {
+	t.Helper()
+
+	assert.NotContains(t, text, "s!secret", "the sharing link itself")
+	assert.NotContains(t, text, base64.RawURLEncoding.EncodeToString([]byte("https://1drv.ms/f/s!secret")), "its encoded form")
+}
+
+// Validates: R-4.7.9
+func TestResolveShareURL_NoLogOrErrorCarriesTheSharingLink(t *testing.T) {
+	t.Parallel()
+
+	for name, handler := range map[string]http.HandlerFunc{
+		"success":         func(w http.ResponseWriter, _ *http.Request) { writeTestResponse(t, w, `{"id":"item-1"}`) },
+		"not found":       func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNotFound) },
+		"retried":         func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusServiceUnavailable) },
+		"lost connection": func(http.ResponseWriter, *http.Request) { panic(http.ErrAbortHandler) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			srv := httptest.NewServer(handler)
+			defer srv.Close()
+
+			var logged bytes.Buffer
+			logger := slog.New(slog.NewTextHandler(&logged, &slog.HandlerOptions{Level: slog.LevelDebug}))
+			transport := &retry.RetryTransport{Inner: http.DefaultTransport, Policy: testRetryPolicy(), Logger: logger, Sleep: noopSleep}
+			client := MustNewClient(normalizeTestBaseURL(srv.URL), &http.Client{Transport: transport},
+				staticToken("test-token"), logger, "test-agent")
+
+			_, err := client.ResolveShareURL(t.Context(), "https://1drv.ms/f/s!secret")
+			if err != nil {
+				assertNoShareLink(t, err.Error())
+			}
+			assertNoShareLink(t, logged.String())
+			assert.Contains(t, logged.String(), "/shares/[REDACTED]/driveItem", "the request is still named")
+		})
+	}
 }

@@ -62,7 +62,7 @@ internal/
   graph/                      Graph API client: auth, Graph normalization, items CRUD, delta, transfers
   graphtransport/             Graph-facing HTTP transport profile construction
   localpath/                  Explicit arbitrary-local-path boundary helpers
-  logfile/                    Log file creation and retention
+  logfile/                    Log file creation, rotation and retention
   filelock/                   Advisory file locks: try, release, wait under a context, "cannot lock here" (leaf, stdlib-only)
   humanunit/                  Durations and sizes in human units, the one formatter of both for people (leaf, stdlib-only)
   multisync/                  Multi-mount sync control plane and watch reload

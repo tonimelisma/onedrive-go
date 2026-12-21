@@ -9,6 +9,8 @@ import (
 	"log/slog"
 	"net/http"
 	"strings"
+
+	"github.com/tonimelisma/onedrive-go/internal/retry"
 )
 
 // errRequestNotSent marks a request that never left the client: the token
@@ -78,6 +80,7 @@ func (c *Client) doRequestVia(
 	url := c.baseURL + path
 
 	resp, tokenFresh, err := c.doOnce(ctx, method, url, body, extraHeaders, route.client)
+	path = redactShareLink(path) // from here on it only names the request
 	if err != nil {
 		return nil, fmt.Errorf("graph: %s %s: %w", method, path, err)
 	}
@@ -149,7 +152,7 @@ func (c *Client) doOnce(
 ) (resp *http.Response, tokenFresh bool, err error) {
 	c.logger.Debug("preparing request",
 		slog.String("method", method),
-		slog.String("url", url),
+		slog.String("url", redactShareLink(url)),
 	)
 
 	tok, err := c.token.Token(ctx)
@@ -166,7 +169,7 @@ func (c *Client) doOnce(
 	if err != nil {
 		c.logger.Debug("HTTP request failed",
 			slog.String("method", method),
-			slog.String("url", url),
+			slog.String("url", redactShareLink(url)),
 			slog.Any("error", err),
 		)
 
@@ -177,7 +180,7 @@ func (c *Client) doOnce(
 
 	c.logger.Debug("HTTP response received",
 		slog.String("method", method),
-		slog.String("url", url),
+		slog.String("url", redactShareLink(url)),
 		slog.Int("status", resp.StatusCode),
 		slog.String("request_id", resp.Header.Get("request-id")),
 	)
@@ -243,7 +246,7 @@ func (c *Client) buildAuthorizedRequest(
 		}
 	}
 
-	return req, nil
+	return retry.WithRequestLogTarget(req, redactShareLink(url)), nil
 }
 
 // closeUnauthorizedBody closes a 401 response that will not be returned.
@@ -325,7 +328,7 @@ func (c *Client) retryUnauthorized(
 
 	c.logger.Info("retrying after 401 with refreshed token",
 		slog.String("method", method),
-		slog.String("url", url),
+		slog.String("url", redactShareLink(url)),
 	)
 
 	retryResp, err := c.dispatchRequestWith(client, req)

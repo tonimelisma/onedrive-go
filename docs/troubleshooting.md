@@ -216,12 +216,23 @@ When OneDrive cannot be reached, onedrive-go retries with backoff and says so
 
 - `-v`/`--verbose` shows more on the console; `--debug` adds every HTTP
   request.
-- `log_file = "<path>"` in the config also writes structured JSON logs, at the
-  level set by `log_level`.
+- `logs/activity.jsonl` in the data folder says what sync did to each file and
+  when, one JSON line per event, also for runs whose output is gone. To follow
+  one file:
+
+  ```bash
+  grep 'report.pdf' ~/.local/share/onedrive-go/logs/activity.jsonl
+  ```
+
+  On macOS the data folder is `~/Library/Application Support/onedrive-go`.
+- `logs/onedrive-go.log` beside it says how: every request, decision and error,
+  as JSON. Lines of one sync share a `run` id between the two files. Both are on
+  by default and rotate by themselves; `log_file`, `log_level` and
+  `activity_log` in the [configuration](configuration.md) change them.
 - Under systemd: `journalctl --user -u onedrive-go -p warning` shows warnings
   and errors only.
 
-Logs at debug level contain file names, paths and account details. Check them
+Both logs contain file names, paths and account details. Check them
 before sharing, and replace personal details (for example with
 `user@example.com`). Then open an
 [issue](https://github.com/tonimelisma/onedrive-go/issues).

@@ -487,9 +487,9 @@ which says what it left, before the tail of its error output
 `TestClassifyBenchProcessFailure_ASyncThatLeftWorkFailsWithItsSummary`).
 
 For this first scenario, explanation metrics come from the command's existing
-performance summary log line captured on stderr. Skip-config commands such as
-`drive list` do not switch into config-driven log-file routing, so the runner
-must not assume that a configured `log_file` will exist for every scenario.
+performance summary log line captured on stderr. The subject also
+writes its default logs into the data folder the scenario isolates; the runner
+does not read them.
 
 The implemented v1 representative sync scenario is
 `sync-bidirectional-catchup-100m`:

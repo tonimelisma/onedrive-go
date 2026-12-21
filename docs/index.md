@@ -9,7 +9,8 @@ A map of every doc, one line each, saying what question it answers.
   [R-1 file operations](requirements-file-operations.md), [R-2 sync](requirements-sync.md),
   [R-3 drive management](requirements-drive-management.md),
   [R-4 configuration](requirements-configuration.md), [R-5 transfers](requirements-transfers.md),
-  [R-6 non-functional](requirements-non-functional.md).
+  [R-6 non-functional](requirements-non-functional.md),
+  [R-7 live interfaces](requirements-interfaces.md) (planned).
 - [Architecture](architecture.md): the components, data, flows and failure handling on one page,
   linking the design doc and the ADR behind each.
 - [Decisions](adr/README.md): one ADR per decision that shapes the code (MADR 4, with

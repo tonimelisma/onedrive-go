@@ -232,6 +232,7 @@ go run ./cmd/devtool verify --dod --stage start | pre-merge --pr <N> | post-merg
 | R-4 Configuration | `docs/requirements-configuration.md` | `docs/design/config.md` |
 | R-5 Transfers | `docs/requirements-transfers.md` | `docs/design/drive-transfers.md` |
 | R-6 Non-Functional | `docs/requirements-non-functional.md` | `docs/design/system.md`, `docs/design/retry.md` |
+| R-7 Live Interfaces | `docs/requirements-interfaces.md` | `docs/design/sync-control-plane.md`, `docs/design/cli.md` |
 
 Every production `.go` file under `internal/`, `pkg/`, and `cmd/` must be named
 by exactly one design doc's `GOVERNS:` line, every `` `TestXxx` `` cited as
