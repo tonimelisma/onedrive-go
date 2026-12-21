@@ -3890,6 +3890,68 @@ func TestRunOnce_FoldersOneDriveTurnedInsideOutWithANewFileInsideEndInOneSync(t 
 	requireScenarioQuietPlan(t, eng)
 }
 
+// Validates: R-2.17.6
+//
+// p moved into x on one side, and a new p got a new folder g with a file in it,
+// while the other side made its own g, with its own file, in the p it still
+// had. The two g are in two folders and stay two: each sync ends with both
+// where they were made, and each file is transferred once.
+func TestRunOnce_NewFoldersAtOnePathInTwoFoldersStayTwo(t *testing.T) {
+	t.Parallel()
+
+	want := map[string]string{
+		"p": "/", "p/g": "/", "p/g/new": "in the new p\n",
+		"x": "/", "x/p": "/", "x/p/f": "f\n", "x/p/g": "/", "x/p/g/old": "in the old p\n",
+	}
+	start := func(t *testing.T) (*moveScenarioRemote, *testEngine, string) {
+		t.Helper()
+
+		remote := newMoveScenarioRemote(driveid.New(syncfixture.EngineTestDriveID))
+		remote.addFolder("item-p", "root", "p")
+		remote.addFile(t, "item-f", "item-p", "f", "f\n")
+		remote.addFolder("item-x", "root", "x")
+		eng, syncRoot, _ := newRecreateScenarioEngine(t, remote)
+
+		return remote, eng, syncRoot
+	}
+	finish := func(t *testing.T, remote *moveScenarioRemote, eng *testEngine, syncRoot string, downloads int) {
+		t.Helper()
+
+		runScenarioUntilDone(t, eng)
+		assert.Equal(t, want, remote.tree(), "OneDrive")
+		assert.Equal(t, want, harnessLocalTree(t, syncRoot), "this computer")
+		assert.Equal(t, 1, remote.uploads, "the file made here is uploaded once")
+		assert.Equal(t, downloads+1, remote.downloads, "the file made on OneDrive is downloaded once")
+		requireScenarioQuietPlan(t, eng)
+	}
+
+	t.Run("moved here", func(t *testing.T) {
+		t.Parallel()
+
+		remote, eng, syncRoot := start(t)
+		downloads := remote.downloads
+		require.NoError(t, os.Rename(filepath.Join(syncRoot, "p"), filepath.Join(syncRoot, "x", "p")))
+		require.NoError(t, os.MkdirAll(filepath.Join(syncRoot, "p", "g"), 0o750))
+		require.NoError(t, os.WriteFile(filepath.Join(syncRoot, "p", "g", "new"), []byte("in the new p\n"), 0o600))
+		remote.addFolder("item-g", "item-p", "g")
+		remote.addFile(t, "item-old", "item-g", "old", "in the old p\n")
+		finish(t, remote, eng, syncRoot, downloads)
+	})
+	t.Run("moved on OneDrive", func(t *testing.T) {
+		t.Parallel()
+
+		remote, eng, syncRoot := start(t)
+		downloads := remote.downloads
+		remote.moveAt(t, "p", "x/p")
+		remote.addFolder("item-p2", "root", "p")
+		remote.addFolder("item-g", "item-p2", "g")
+		remote.addFile(t, "item-new", "item-g", "new", "in the new p\n")
+		require.NoError(t, os.Mkdir(filepath.Join(syncRoot, "p", "g"), 0o750))
+		require.NoError(t, os.WriteFile(filepath.Join(syncRoot, "p", "g", "old"), []byte("in the old p\n"), 0o600))
+		finish(t, remote, eng, syncRoot, downloads)
+	})
+}
+
 // Validates: R-2.17.6, R-2.17.9
 //
 // Here the folder x is renamed q, while OneDrive deletes the synced file

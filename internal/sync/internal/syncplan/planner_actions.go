@@ -165,8 +165,11 @@ func (p *Planner) planBuiltActions(
 	trimmed := len(trimmedActions)
 	p.logLeftOut("it is inside a folder or file whose two versions are kept apart first", trimmedActions)
 	p.logLeftOut("its folder sits elsewhere here, where nothing is in the way", needlessCopies)
+	normalizedActions, splitPairs := dropPairsAMoveSplits(p.logger, normalizedActions)
+	p.logLeftOut("it pairs two new items a folder move parts, or lies in one", splitPairs)
 	normalizedActions, droppedCreateActions := dropCreatesOntoComposedItems(p.logger, normalizedActions, inputs, composition)
 	p.logLeftOut("another item still holds the path, or a folder above it is on its way", droppedCreateActions)
+	droppedCreateActions = append(droppedCreateActions, splitPairs...)
 	droppedCreates, droppedCreatesInMode := len(droppedCreateActions), countActionsAllowedInMode(droppedCreateActions, mode)
 	held := slices.Concat(waiting, trimmedActions, droppedCreateActions)
 	kept, withheld, withheldInMode := withholdDeletesOfHeldWork(
