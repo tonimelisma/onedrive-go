@@ -467,10 +467,21 @@ func requireCleanCheckout(ctx context.Context, runner commandRunner, repoRoot st
 // remote branch on merge, and the next increment cuts a new one from
 // origin/main. The caller has checked that the checkout is clean and that
 // the branch's tip is the head GitHub merged, so the delete loses nothing.
+//
+// git checks a branch out in one worktree at a time, so a linked worktree
+// whose main another worktree holds goes to a detached origin/main.
 func returnToMain(ctx context.Context, runner commandRunner, repoRoot string, branch string, stderr io.Writer) error {
+	toMain := []string{"checkout", "-B", mainBranchName, originMainRef}
+	held, err := mainHeldElsewhere(ctx, runner, repoRoot)
+	if err != nil {
+		return fmt.Errorf("dod post-merge return to %s from %s: %w", originMainRef, branch, err)
+	}
+	if held {
+		toMain = []string{"checkout", "--detach", originMainRef}
+	}
 	for _, args := range [][]string{
 		{"fetch", "--prune", "origin"},
-		{"checkout", "-B", "main", originMainRef},
+		toMain,
 		{"branch", "-D", branch},
 	} {
 		if err := runner.Run(ctx, repoRoot, os.Environ(), io.Discard, stderr, "git", args...); err != nil {
@@ -478,6 +489,22 @@ func returnToMain(ctx context.Context, runner commandRunner, repoRoot string, br
 		}
 	}
 	return nil
+}
+
+// mainHeldElsewhere reports whether a worktree other than repoRoot has main
+// checked out.
+func mainHeldElsewhere(ctx context.Context, runner commandRunner, repoRoot string) (bool, error) {
+	listing, err := runner.Output(ctx, repoRoot, os.Environ(), "git", "worktree", "list", "--porcelain")
+	if err != nil {
+		return false, fmt.Errorf("list worktrees: %w", err)
+	}
+	here := canonicalCleanupPath(repoRoot)
+	for _, worktree := range parseGitWorktreePorcelain(string(listing), repoRoot) {
+		if worktree.Branch == mainBranchName && canonicalCleanupPath(worktree.Path) != here {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 // requireBranchAtHead refuses a local branch whose tip is not the pull
