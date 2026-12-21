@@ -62,6 +62,7 @@ the product fix and the broader tests named, not on a dedicated test.
 
 | Incident | Title | Status | Classification | Last seen | Recurring |
 | --- | --- | --- | --- | --- | --- |
+| LI-20261221-15 | One failed question about a deleted item kept it here for a quarter of an hour | fixed | product bug | 2026-12-21 | no |
 | LI-20261221-14 | An edit on OneDrive was recorded as synced and never downloaded after a folder rename it refused once | fixed | product bug | 2026-12-21 | no |
 | LI-20261221-11 | A file moved on OneDrive into the folder that then replaced its own held every change around it | fixed | product bug | 2026-12-21 | no |
 | LI-20261221-12 | Two new folders at one path in two folders were recorded as one | fixed | product bug | 2026-12-21 | no |
@@ -140,6 +141,22 @@ the product fix and the broader tests named, not on a dedicated test.
 | LI-20260405-03 | Websocket watch tests timed websocket assertions before the steady-state subtree was ready | mitigated | test bug | 2026-04-24 | yes |
 | LI-20260405-02 | Stale root-level E2E artifacts inflated bootstrap and polluted live drives | fixed | test bug | 2026-04-05 | yes |
 | LI-20260403-01 | Live Graph metadata requests stalled before response headers | mitigated | graph quirk | 2026-04-05 | yes |
+
+## LI-20261221-15: One failed question about a deleted item kept it here for a quarter of an hour
+
+- Seen: watch seed 3600006 in a Linux seed sweep of 2026-12-21: an item deleted
+  on OneDrive and made again at its path was still the old one here when the
+  test's 90 seconds ended.
+- Evidence: a 410 had forced a full listing, and "could not confirm an item
+  missing from a listing is gone; keeping it" named the deleted item with a 503.
+- Cause: the item is rightly kept, and only the next full refresh asks again.
+  That was due after 15 minutes, the spacing meant for bursts of folder deletes.
+  Until then the new item at the path was held as a second item of the same
+  name.
+- Fix: the next full refresh comes after a minute, and the wait doubles while
+  the question keeps failing, up to a day
+  (`TestFullRefresh_UndecidedOrphanPullsTheNextRescanForward`,
+  `TestFullRefresh_PermanentlyUndecidedOrphanBacksOff`).
 
 ## LI-20261221-14: An edit on OneDrive was recorded as synced and never downloaded after a folder rename it refused once
 

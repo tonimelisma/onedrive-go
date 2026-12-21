@@ -160,10 +160,11 @@ Important properties:
 - a full refresh whose lookup of an orphan failed keeps the item (absence is
   not proof) and brings the next full refresh forward: the delta position
   saved with the refresh never reports that item again, so the next refresh,
-  not a day-later one, has to judge it. The delay starts at 15 minutes and
-  doubles per consecutive undecided refresh up to the daily cadence
+  not a day-later one, has to judge it. The delay starts at a minute, as the
+  lookup usually failed for a moment only, and doubles per consecutive
+  undecided refresh up to the daily cadence
   (`observation_state.undecided_refresh_streak`), so a lookup that keeps
-  failing does not re-enumerate the drive every 15 minutes forever; a refresh
+  failing does not re-enumerate the drive every minute forever; a refresh
   that decides every orphan resets it. A shared-folder mount's complete
   folder delta does the same; a mount listed in full every pass needs nothing,
   as the next listing judges the orphan again
