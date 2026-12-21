@@ -213,10 +213,6 @@ func countBlockedRetryWorkForScopeTx(ctx context.Context, runner sqlTxRunner, sc
 	return count, nil
 }
 
-func (s *SyncStore) DeleteRetryWorkByWork(ctx context.Context, work syncdomain.RetryWorkKey) error {
-	return deleteRetryWorkByWorkTx(ctx, s.db, work)
-}
-
 func (s *SyncStore) RecordRetryWorkFailure(
 	ctx context.Context,
 	failure *syncdomain.RetryWorkFailure,

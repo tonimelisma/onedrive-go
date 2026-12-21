@@ -150,7 +150,7 @@ func retryWorkMutators() []string {
 	return []string{
 		"RecordRetryWorkFailure", "RecordBlockedRetryWork", "ResolveRetryWork", "ClearBlockedRetryWork",
 		"ReleaseScopeWork", "DiscardScope", "PruneRetryWorkToCurrentActions", "ReleaseOrphanBlockedRetryWork",
-		"UpsertRetryWork", "DeleteRetryWorkByWork",
+		"UpsertRetryWork",
 	}
 }
 

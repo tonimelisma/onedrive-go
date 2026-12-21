@@ -128,16 +128,6 @@ func (s *Scheduler) HeldCount() int {
 	return len(s.held)
 }
 
-// HeldKeys is every retry-work key held, in no particular order.
-func (s *Scheduler) HeldKeys() []syncdomain.RetryWorkKey {
-	keys := make([]syncdomain.RetryWorkKey, 0, len(s.held))
-	for key := range s.held {
-		keys = append(keys, key)
-	}
-
-	return keys
-}
-
 // HeldUnderScope is how many actions are held under scope.
 func (s *Scheduler) HeldUnderScope(scope syncdomain.ScopeKey) int {
 	return len(s.heldByScope[scope])

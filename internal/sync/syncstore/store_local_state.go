@@ -259,69 +259,6 @@ func (s *SyncStore) GetLocalStateByPath(ctx context.Context, path string) (*sync
 	return row, true, nil
 }
 
-// UpsertLocalStateRows applies scoped local observations without changing the
-// store's local-truth confidence. Confidence changes are owned by full snapshot
-// replacement or explicit suspect markers.
-func (s *SyncStore) UpsertLocalStateRows(ctx context.Context, rows []syncdomain.LocalStateRow) (err error) {
-	tx, err := beginPerfTx(ctx, s.db)
-	if err != nil {
-		return fmt.Errorf("syncstore: beginning local_state upsert transaction: %w", err)
-	}
-	defer func() {
-		err = finalizeTxRollback(err, tx, "syncstore: rollback local_state upsert transaction")
-	}()
-
-	if err := upsertLocalStateRowsTx(ctx, tx, rows); err != nil {
-		return err
-	}
-
-	if err := tx.Commit(); err != nil {
-		return fmt.Errorf("syncstore: committing local_state upsert transaction: %w", err)
-	}
-
-	return nil
-}
-
-func (s *SyncStore) DeleteLocalStatePath(ctx context.Context, path string) (err error) {
-	tx, err := beginPerfTx(ctx, s.db)
-	if err != nil {
-		return fmt.Errorf("syncstore: beginning local_state delete transaction: %w", err)
-	}
-	defer func() {
-		err = finalizeTxRollback(err, tx, "syncstore: rollback local_state delete transaction")
-	}()
-
-	if err := deleteLocalStatePathTx(ctx, tx, path); err != nil {
-		return err
-	}
-
-	if err := tx.Commit(); err != nil {
-		return fmt.Errorf("syncstore: committing local_state delete transaction: %w", err)
-	}
-
-	return nil
-}
-
-func (s *SyncStore) DeleteLocalStatePrefix(ctx context.Context, prefix string) (err error) {
-	tx, err := beginPerfTx(ctx, s.db)
-	if err != nil {
-		return fmt.Errorf("syncstore: beginning local_state prefix delete transaction: %w", err)
-	}
-	defer func() {
-		err = finalizeTxRollback(err, tx, "syncstore: rollback local_state prefix delete transaction")
-	}()
-
-	if err := deleteLocalStatePrefixTx(ctx, tx, prefix); err != nil {
-		return err
-	}
-
-	if err := tx.Commit(); err != nil {
-		return fmt.Errorf("syncstore: committing local_state prefix delete transaction: %w", err)
-	}
-
-	return nil
-}
-
 func (s *SyncStore) ApplyLocalStatePatch(
 	ctx context.Context,
 	rows []syncdomain.LocalStateRow,

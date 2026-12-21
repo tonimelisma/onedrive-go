@@ -455,7 +455,7 @@ sync records the file under `local_call_abandoned` in the state store, where
 `status` reads it from another process (R-6.8.32,
 `TestRunOnce_AnUploadWhoseLocalReadWasLeftBehindIsAConditionStatusReads`,
 `TestClassifyResult_ALocalCallLeftBehindIsItsOwnRetriedCondition`).
-`AbandonedLocalCallCount` reports how many are in it. Only a stall
+Only a stall
 abandons a call, never a plain cancellation: a shutdown would otherwise
 disown the partial of every download that was writing, and a call that
 hangs during a shutdown is abandoned when the stall timer, which keeps

@@ -45,7 +45,7 @@ func TestRoot_RejectsEscapes(t *testing.T) {
 }
 
 // Validates: R-2.10, R-6.2
-func TestRoot_OpenAbsAndStatAbs(t *testing.T) {
+func TestRoot_OpenAbs(t *testing.T) {
 	dir := t.TempDir()
 	root, err := Open(dir)
 	require.NoError(t, err)
@@ -55,11 +55,10 @@ func TestRoot_OpenAbsAndStatAbs(t *testing.T) {
 
 	file, err := root.OpenAbs(absPath)
 	require.NoError(t, err)
-	require.NoError(t, file.Close())
-
-	info, err := root.StatAbs(absPath)
+	info, err := file.Stat()
 	require.NoError(t, err)
 	assert.Equal(t, int64(len("payload")), info.Size())
+	require.NoError(t, file.Close())
 }
 
 // Validates: R-2.10, R-6.2
@@ -121,11 +120,6 @@ func TestRoot_FileLifecycleOperations(t *testing.T) {
 	require.Len(t, entries, 1)
 	assert.Equal(t, "file.txt", entries[0].Name())
 
-	entries, err = root.ReadDirAbs(filepath.Join(dir, "nested"))
-	require.NoError(t, err)
-	require.Len(t, entries, 1)
-	assert.Equal(t, "file.txt", entries[0].Name())
-
 	require.NoError(t, root.Rename(filepath.Join("nested", "file.txt"), filepath.Join("nested", "renamed.txt")))
 
 	info, err := root.Stat(filepath.Join("nested", "renamed.txt"))
@@ -133,10 +127,6 @@ func TestRoot_FileLifecycleOperations(t *testing.T) {
 	assert.Equal(t, int64(len("payload")), info.Size())
 
 	require.NoError(t, root.Remove(filepath.Join("nested", "renamed.txt")))
-
-	absExtra := filepath.Join(dir, "nested", "abs-remove.txt")
-	require.NoError(t, os.WriteFile(absExtra, []byte("extra"), 0o600))
-	require.NoError(t, root.RemoveAbs(absExtra))
 }
 
 // Validates: R-2.10, R-6.2
@@ -278,188 +268,6 @@ func TestRoot_RemoveEmptyDirNoFollow_TargetReplacementFailsClosed(t *testing.T) 
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "removing empty directory")
 	assert.FileExists(t, target)
-}
-
-// Validates: R-2.10, R-6.2
-func TestRoot_TreesEqualNoFollow_MatchesStructureAndFileContent(t *testing.T) {
-	dir := t.TempDir()
-	root, err := Open(dir)
-	require.NoError(t, err)
-
-	for _, base := range []string{"left", "right"} {
-		require.NoError(t, os.MkdirAll(filepath.Join(dir, base, "nested", "empty"), 0o700))
-		require.NoError(t, os.WriteFile(filepath.Join(dir, base, "nested", "file.txt"), []byte("same"), 0o600))
-	}
-
-	equal, err := root.TreesEqualNoFollow("left", "right")
-	require.NoError(t, err)
-	assert.True(t, equal)
-}
-
-// Validates: R-2.10, R-6.2
-func TestRoot_TreesEqualNoFollow_DetectsMismatches(t *testing.T) {
-	tests := []struct {
-		name  string
-		setup func(t *testing.T, dir string)
-	}{
-		{
-			name: "content differs",
-			setup: func(t *testing.T, dir string) {
-				t.Helper()
-				require.NoError(t, os.MkdirAll(filepath.Join(dir, "left"), 0o700))
-				require.NoError(t, os.MkdirAll(filepath.Join(dir, "right"), 0o700))
-				require.NoError(t, os.WriteFile(filepath.Join(dir, "left", "file.txt"), []byte("left"), 0o600))
-				require.NoError(t, os.WriteFile(filepath.Join(dir, "right", "file.txt"), []byte("right"), 0o600))
-			},
-		},
-		{
-			name: "missing file",
-			setup: func(t *testing.T, dir string) {
-				t.Helper()
-				require.NoError(t, os.MkdirAll(filepath.Join(dir, "left"), 0o700))
-				require.NoError(t, os.MkdirAll(filepath.Join(dir, "right"), 0o700))
-				require.NoError(t, os.WriteFile(filepath.Join(dir, "left", "file.txt"), []byte("left"), 0o600))
-			},
-		},
-		{
-			name: "extra empty directory",
-			setup: func(t *testing.T, dir string) {
-				t.Helper()
-				require.NoError(t, os.MkdirAll(filepath.Join(dir, "left", "empty"), 0o700))
-				require.NoError(t, os.MkdirAll(filepath.Join(dir, "right"), 0o700))
-			},
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			dir := t.TempDir()
-			root, err := Open(dir)
-			require.NoError(t, err)
-			tt.setup(t, dir)
-
-			equal, err := root.TreesEqualNoFollow("left", "right")
-			require.NoError(t, err)
-			assert.False(t, equal)
-		})
-	}
-}
-
-// Validates: R-2.10, R-6.2
-func TestRoot_TreesEqualNoFollow_RejectsSymlinkEntries(t *testing.T) {
-	dir := t.TempDir()
-	root, err := Open(dir)
-	require.NoError(t, err)
-
-	require.NoError(t, os.MkdirAll(filepath.Join(dir, "left"), 0o700))
-	require.NoError(t, os.MkdirAll(filepath.Join(dir, "right"), 0o700))
-	if symlinkErr := os.Symlink("../right", filepath.Join(dir, "left", "link")); symlinkErr != nil {
-		t.Skipf("symlink not available on this filesystem: %v", symlinkErr)
-	}
-
-	equal, err := root.TreesEqualNoFollow("left", "right")
-	require.Error(t, err)
-	assert.False(t, equal)
-	require.ErrorIs(t, err, ErrUnsupportedTreeEntry)
-}
-
-// Validates: R-2.10, R-6.2
-func TestRoot_ValidateTreeNoFollow_RejectsSymlinkEntries(t *testing.T) {
-	dir := t.TempDir()
-	root, err := Open(dir)
-	require.NoError(t, err)
-
-	require.NoError(t, os.MkdirAll(filepath.Join(dir, "tree"), 0o700))
-	require.NoError(t, os.WriteFile(filepath.Join(dir, "target.txt"), []byte("target"), 0o600))
-	if symlinkErr := os.Symlink(filepath.Join(dir, "target.txt"), filepath.Join(dir, "tree", "link")); symlinkErr != nil {
-		t.Skipf("symlink not available on this filesystem: %v", symlinkErr)
-	}
-
-	err = root.ValidateTreeNoFollow("tree")
-
-	require.Error(t, err)
-	require.ErrorIs(t, err, ErrUnsupportedTreeEntry)
-}
-
-type openRejectingRootHandle struct {
-	root      rootHandle
-	openCalls *int
-}
-
-func (h openRejectingRootHandle) Open(name string) (*os.File, error) {
-	(*h.openCalls)++
-	return nil, errors.New("open should not be called")
-}
-
-func (h openRejectingRootHandle) OpenFile(name string, flag int, perm os.FileMode) (*os.File, error) {
-	//nolint:wrapcheck // test helper delegates all non-Open behavior.
-	return h.root.OpenFile(name, flag, perm)
-}
-
-func (h openRejectingRootHandle) Stat(name string) (os.FileInfo, error) {
-	//nolint:wrapcheck // test helper delegates all non-Open behavior.
-	return h.root.Stat(name)
-}
-
-func (h openRejectingRootHandle) Lstat(name string) (os.FileInfo, error) {
-	//nolint:wrapcheck // test helper delegates all non-Open behavior.
-	return h.root.Lstat(name)
-}
-
-func (h openRejectingRootHandle) Remove(name string) error {
-	//nolint:wrapcheck // test helper delegates all non-Open behavior.
-	return h.root.Remove(name)
-}
-
-func (h openRejectingRootHandle) RemoveAll(name string) error {
-	//nolint:wrapcheck // test helper delegates all non-Open behavior.
-	return h.root.RemoveAll(name)
-}
-
-func (h openRejectingRootHandle) Rename(oldname, newname string) error {
-	//nolint:wrapcheck // test helper delegates all non-Open behavior.
-	return h.root.Rename(oldname, newname)
-}
-
-func (h openRejectingRootHandle) Chtimes(name string, atime time.Time, mtime time.Time) error {
-	//nolint:wrapcheck // test helper delegates all non-Open behavior.
-	return h.root.Chtimes(name, atime, mtime)
-}
-
-func (h openRejectingRootHandle) Mkdir(name string, perm os.FileMode) error {
-	//nolint:wrapcheck // test helper delegates all non-Open behavior.
-	return h.root.Mkdir(name, perm)
-}
-
-func (h openRejectingRootHandle) FS() fs.FS {
-	return h.root.FS()
-}
-
-func (h openRejectingRootHandle) Close() error {
-	//nolint:wrapcheck // test helper delegates all non-Open behavior.
-	return h.root.Close()
-}
-
-// Validates: R-2.10, R-6.2
-func TestRoot_ValidateTreeNoFollow_DoesNotReadFileContent(t *testing.T) {
-	dir := t.TempDir()
-	root, err := Open(dir)
-	require.NoError(t, err)
-	require.NoError(t, os.MkdirAll(filepath.Join(dir, "tree"), 0o700))
-	require.NoError(t, os.WriteFile(filepath.Join(dir, "tree", "file.txt"), []byte("payload"), 0o600))
-
-	openRoot := root.ops.openRoot
-	openCalls := 0
-	root.ops.openRoot = func(dir string) (rootHandle, error) {
-		handle, err := openRoot(dir)
-		if err != nil {
-			return nil, err
-		}
-		return openRejectingRootHandle{root: handle, openCalls: &openCalls}, nil
-	}
-
-	require.NoError(t, root.ValidateTreeNoFollow("tree"))
-	assert.Zero(t, openCalls)
 }
 
 // Validates: R-2.10, R-6.2

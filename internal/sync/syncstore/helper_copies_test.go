@@ -284,12 +284,3 @@ func loadTestStoreTemplate(tb testing.TB) []byte {
 
 	return append([]byte(nil), testStoreTemplateData...)
 }
-
-func requireStoreTestRawDB(t *testing.T, store *SyncStore) *sql.DB {
-	t.Helper()
-
-	db := store.db
-	require.NotNil(t, db)
-
-	return db
-}

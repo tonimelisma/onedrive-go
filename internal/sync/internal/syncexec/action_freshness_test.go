@@ -27,12 +27,12 @@ func TestWorkerStartFreshness_LocalUploadMismatchIsSupersededBeforeExecution(t *
 		Hash:     "planned",
 		Size:     7,
 	}}))
-	require.NoError(t, store.UpsertLocalStateRows(ctx, []syncdomain.LocalStateRow{{
+	require.NoError(t, store.ApplyLocalStatePatch(ctx, []syncdomain.LocalStateRow{{
 		Path:     "upload.txt",
 		ItemType: syncdomain.ItemTypeFile,
 		Hash:     "changed",
 		Size:     7,
-	}}))
+	}}, nil))
 
 	collector := perf.NewCollector(nil)
 	pool := NewWorkerPool(WorkerPoolInputs{Store: store, Logger: syncfixture.TestLogger(t), CompletionBuffer: 1, Perf: collector})
@@ -311,12 +311,12 @@ func TestWorkerStartFreshness_SuspectLocalTruthDoesNotSupersedeFromLocalState(t 
 		Hash:     "planned",
 		Size:     7,
 	}}))
-	require.NoError(t, store.UpsertLocalStateRows(ctx, []syncdomain.LocalStateRow{{
+	require.NoError(t, store.ApplyLocalStatePatch(ctx, []syncdomain.LocalStateRow{{
 		Path:     "upload.txt",
 		ItemType: syncdomain.ItemTypeFile,
 		Hash:     "changed",
 		Size:     7,
-	}}))
+	}}, nil))
 	require.NoError(t, store.MarkLocalTruthSuspect(ctx, syncdomain.LocalTruthRecoveryDroppedEvents))
 
 	decision, err := EvaluateActionFreshnessFromStore(ctx, store, &syncdomain.Action{

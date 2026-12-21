@@ -1587,20 +1587,6 @@ func TestCommitObservationCursor_Update(t *testing.T) {
 	assert.Equal(t, "token-2", token)
 }
 
-// Validates: R-2.15.1
-func TestClearObservationCursor(t *testing.T) {
-	t.Parallel()
-
-	mgr := newTestStore(t)
-	ctx := t.Context()
-
-	require.NoError(t, mgr.CommitObservationCursor(ctx, driveid.New("d"), "token-1"))
-	require.NoError(t, mgr.ClearObservationCursor(ctx))
-
-	token := readObservationCursorForTest(t, mgr, ctx, "d")
-	assert.Empty(t, token)
-}
-
 // ---------------------------------------------------------------------------
 // Baseline cache tests (GetByPath, GetByID, put, delete, Len, ForEachPath)
 // ---------------------------------------------------------------------------

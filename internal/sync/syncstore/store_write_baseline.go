@@ -28,7 +28,6 @@ import (
 	"fmt"
 	"log/slog"
 
-	"github.com/tonimelisma/onedrive-go/internal/driveid"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 )
 
@@ -99,24 +98,6 @@ func upsertBaselineRowTx(ctx context.Context, tx sqlTxRunner, e *syncdomain.Base
 	_, err := tx.ExecContext(ctx, sqlUpsertBaseline, baselineRowArgs(e)...)
 
 	return err //nolint:wrapcheck // every caller names the path it was recording
-}
-
-// localBaselineRefresh is the explicit input for refreshing local baseline
-// identity after convergence paths such as keep-both conflict handling.
-type localBaselineRefresh struct {
-	Path             string
-	DriveID          driveid.ID
-	ItemID           string
-	ItemType         syncdomain.ItemType
-	LocalHash        string
-	LocalSize        int64
-	LocalSizeKnown   bool
-	LocalMtime       int64
-	LocalCtime       int64
-	LocalDevice      uint64
-	LocalInode       uint64
-	LocalBirthTime   int64 // entry birth time (Unix nanoseconds); zero means unknown
-	LocalHasIdentity bool
 }
 
 type baselineMutationKind int
@@ -223,79 +204,6 @@ func (s *SyncStore) applyOutcomeTx(
 	}
 
 	return dropped, settlePendingCreatesTx(ctx, tx, outcome, before)
-}
-
-// RefreshLocalBaseline updates the local-side comparison tuple for one path
-// while preserving any existing remote-side metadata. If a matching
-// remote_state row exists, it is marked synced in the same transaction.
-func (s *SyncStore) RefreshLocalBaseline(ctx context.Context, refresh *localBaselineRefresh) (err error) {
-	cache := s.cachedBaseline()
-	if cache == nil {
-		if _, loadErr := s.Load(ctx); loadErr != nil {
-			return fmt.Errorf("syncstore: loading baseline before refresh local baseline: %w", loadErr)
-		}
-		cache = s.cachedBaseline()
-	}
-
-	existing, hasExisting := cache.GetByPath(refresh.Path)
-
-	entry := &syncdomain.BaselineEntry{
-		Path:             refresh.Path,
-		DriveID:          refresh.DriveID,
-		ItemID:           refresh.ItemID,
-		ItemType:         refresh.ItemType,
-		LocalHash:        refresh.LocalHash,
-		LocalSize:        refresh.LocalSize,
-		LocalSizeKnown:   refresh.LocalSizeKnown,
-		LocalMtime:       refresh.LocalMtime,
-		LocalCtime:       refresh.LocalCtime,
-		LocalDevice:      refresh.LocalDevice,
-		LocalInode:       refresh.LocalInode,
-		LocalBirthTime:   refresh.LocalBirthTime,
-		LocalHasIdentity: refresh.LocalHasIdentity,
-	}
-
-	if hasExisting {
-		entry.ParentID = existing.ParentID
-		entry.RemoteHash = existing.RemoteHash
-		entry.RemoteSize = existing.RemoteSize
-		entry.RemoteSizeKnown = existing.RemoteSizeKnown
-		entry.RemoteMtime = existing.RemoteMtime
-		entry.ETag = existing.ETag
-	}
-
-	tx, err := beginPerfTx(ctx, s.db)
-	if err != nil {
-		return fmt.Errorf("syncstore: beginning refresh local baseline transaction: %w", err)
-	}
-	defer func() {
-		err = finalizeTxRollback(err, tx, fmt.Sprintf("syncstore: rollback refresh local baseline transaction for %s", refresh.Path))
-	}()
-
-	state, err := readObservationStateFromTx(ctx, tx)
-	if err != nil {
-		return err
-	}
-	if ensureErr := s.ensureContentDriveIDTx(ctx, tx, entry.DriveID, state); ensureErr != nil {
-		return ensureErr
-	}
-	if !state.ContentDriveID.IsZero() {
-		entry.DriveID = state.ContentDriveID
-	}
-
-	if err = upsertBaselineRowTx(ctx, tx, entry); err != nil {
-		return fmt.Errorf("syncstore: refreshing baseline for %s: %w", refresh.Path, err)
-	}
-
-	if err = tx.Commit(); err != nil {
-		return fmt.Errorf("syncstore: committing refresh local baseline transaction: %w", err)
-	}
-
-	s.applyBaselineCachePatch(baselineCachePatch{put: entry})
-	s.logger.Debug("baseline row's local side refreshed",
-		slog.String("path", entry.Path), slog.String("item_id", entry.ItemID))
-
-	return nil
 }
 
 // ForgetBaselineLocalCtime clears the stored inode change time of the

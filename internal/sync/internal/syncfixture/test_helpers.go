@@ -387,21 +387,6 @@ func (r *DebugEventRecorder) FindEvent(match func(syncdomain.EngineDebugEvent) b
 	return r.findEventIndex(match) >= 0
 }
 
-// CountEvents is how many of the events recorded so far match.
-func (r *DebugEventRecorder) CountEvents(match func(syncdomain.EngineDebugEvent) bool) int {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-
-	count := 0
-	for i := range r.history {
-		if match(r.history[i]) {
-			count++
-		}
-	}
-
-	return count
-}
-
 func (r *DebugEventRecorder) findEventIndex(match func(syncdomain.EngineDebugEvent) bool) int {
 	r.mu.Lock()
 	defer r.mu.Unlock()

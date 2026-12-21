@@ -99,22 +99,6 @@ func TestMarkFullRemoteRefresh_UpdatesNextDeadlineForLatestMode(t *testing.T) {
 	assert.Equal(t, testObservationState(driveID, "", second.Add(syncdomain.FullRemoteRefreshInterval).UnixNano()), state)
 }
 
-func TestClearObservationCursor_PreservesRefreshSchedules(t *testing.T) {
-	t.Parallel()
-
-	store := newTestStore(t)
-	ctx := t.Context()
-	driveID := driveid.New(syncfixture.TestDriveID)
-	remoteAt := time.Date(2026, 4, 19, 8, 0, 0, 0, time.UTC)
-
-	require.NoError(t, store.CommitObservationCursor(ctx, driveID, "token-before-clear"))
-	require.NoError(t, store.MarkFullRemoteRefresh(ctx, driveID, remoteAt, syncdomain.RemoteObservationModeEnumerate))
-	require.NoError(t, store.ClearObservationCursor(ctx))
-
-	state := readObservationStateForTest(t, store, ctx)
-	assert.Equal(t, testObservationState(driveID, "", remoteAt.Add(RemoteRefreshEnumerateInterval).UnixNano()), state)
-}
-
 func TestClampFullRemoteRefreshDeadline_ReturnsWhetherDeadlineMovedEarlier(t *testing.T) {
 	t.Parallel()
 

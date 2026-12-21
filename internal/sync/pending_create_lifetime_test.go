@@ -1019,16 +1019,16 @@ func TestWatch_PollKeepsTheIntentOfAFileThatIsStillThere(t *testing.T) {
 	t.Parallel()
 
 	w := newPollWatchTest(t)
-	require.NoError(t, w.eng.baseline.UpsertLocalStateRows(t.Context(), []syncdomain.LocalStateRow{{
+	require.NoError(t, w.eng.baseline.ApplyLocalStatePatch(t.Context(), []syncdomain.LocalStateRow{{
 		Path: "doc.txt", ItemType: syncdomain.ItemTypeFile, Hash: "my-hash", Size: 9,
-	}}))
+	}}, nil))
 	endedAt := failTestCreate(t, w.rt, w.bl, w.clock, dispatchTestCreate(t, w.rt, 1))
 
 	assert.Positive(t, w.poll(t, endedAt.Add(time.Second), false), "the intent is judged")
 	assert.True(t, w.intentKept(t), "and kept: the file is still there")
 	assert.Contains(t, w.rt.loop.createAttempts.endedAt, "doc.txt", "its path stays for a later poll")
 
-	require.NoError(t, w.eng.baseline.DeleteLocalStatePath(t.Context(), "doc.txt"))
+	require.NoError(t, w.eng.baseline.ApplyLocalStatePatch(t.Context(), nil, []string{"doc.txt"}))
 	w.poll(t, endedAt.Add(2*time.Second), false)
 	assert.False(t, w.intentKept(t), "a later poll drops it once the file is gone")
 	assert.Empty(t, w.rt.loop.createAttempts.endedAt)
@@ -1048,9 +1048,9 @@ func TestWatch_ReplanWaitsWhileAnUploadRunsBeforeItPrunesPendingCreates(t *testi
 	w := newPollWatchTest(t)
 	require.NoError(t, w.eng.baseline.ClearPendingCreateIntent(t.Context(), "doc.txt"))
 	adoptTestPlaceholder(t, w.eng.baseline)
-	require.NoError(t, w.eng.baseline.UpsertLocalStateRows(t.Context(), []syncdomain.LocalStateRow{{
+	require.NoError(t, w.eng.baseline.ApplyLocalStatePatch(t.Context(), []syncdomain.LocalStateRow{{
 		Path: "doc.txt", ItemType: syncdomain.ItemTypeFile, Hash: syncfixture.EmptyQuickXor, Size: 0,
-	}}))
+	}}, nil))
 	upload := dispatchTestAction(t, w.rt, 1, &syncdomain.Action{
 		Type: syncdomain.ActionUpload, Path: "doc.txt", DriveID: w.rt.cfg.driveID, ItemID: testPlaceholderID,
 		View: &syncdomain.PathView{Path: "doc.txt"},

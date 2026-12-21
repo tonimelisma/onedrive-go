@@ -172,30 +172,7 @@ func TestUpsertScope_ReplaceAndRemove(t *testing.T) {
 }
 
 // Validates: R-2.10.5
-func TestExtendScopeTrial(t *testing.T) {
-	t.Parallel()
-
-	now := time.Now().UTC()
-	blocks := []syncdomain.ActiveScope{
-		{
-			Key:           syncdomain.SKThrottleDrive(driveid.New("d")),
-			NextTrialAt:   now.Add(10 * time.Second),
-			TrialInterval: 10 * time.Second,
-		},
-	}
-
-	nextAt := now.Add(30 * time.Second)
-	updated, ok := extendScopeTrial(blocks, syncdomain.SKThrottleDrive(driveid.New("d")), nextAt, 20*time.Second)
-	require.True(t, ok)
-
-	got, ok := LookupScope(updated, syncdomain.SKThrottleDrive(driveid.New("d")))
-	require.True(t, ok)
-	assert.Equal(t, nextAt, got.NextTrialAt)
-	assert.Equal(t, 20*time.Second, got.TrialInterval)
-}
-
-// Validates: R-2.10.5
-func TestDueTrialsAndEarliestTrialAt(t *testing.T) {
+func TestDueTrials(t *testing.T) {
 	t.Parallel()
 
 	now := time.Now().UTC()
@@ -207,10 +184,6 @@ func TestDueTrialsAndEarliestTrialAt(t *testing.T) {
 
 	due := dueTrials(blocks, now)
 	assert.Equal(t, []syncdomain.ScopeKey{syncdomain.SKThrottleDrive(driveid.New("d"))}, due)
-
-	earliest, ok := earliestTrialAt(blocks)
-	require.True(t, ok)
-	assert.Equal(t, now.Add(-time.Second), earliest)
 }
 
 // Validates: R-2.10
