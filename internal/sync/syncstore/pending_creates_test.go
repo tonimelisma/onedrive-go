@@ -309,6 +309,43 @@ func TestCommitObservation_AFolderDeletedAtThePathKeepsTheIntent(t *testing.T) {
 
 // Validates: R-5.6.15
 //
+// A file deleted on OneDrive and edited here is uploaded again at its path.
+// The window after a crash reports the old file's deletion and the new empty
+// file together; the deletion of a file the client knew leaves the intent,
+// and that of one it never saw may be the intent's own item and ends it.
+func TestCommitObservation_AKnownFileDeletedAtThePathKeepsTheIntent(t *testing.T) {
+	t.Parallel()
+
+	driveID := driveid.New(syncfixture.TestDriveID)
+	oldFile := syncdomain.ObservedItem{
+		DriveID: driveID, ItemID: "old-file", ParentID: "root", Path: "x", ItemType: syncdomain.ItemTypeFile,
+		Hash: "old-hash", Size: 3, ETag: `"o,1"`,
+	}
+	gone := oldFile
+	gone.IsDeleted = true
+
+	for name, known := range map[string]bool{"known": true, "never seen": false} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			mgr := newTestStore(t)
+			if known {
+				require.NoError(t, mgr.CommitObservation(t.Context(), []syncdomain.ObservedItem{oldFile}, "t1", driveID))
+			}
+			require.NoError(t, mgr.RecordPendingCreateIntent(t.Context(), &syncdomain.PendingCreate{
+				DriveID: driveID, Path: "x", ParentID: "root", LocalSize: 7, LocalHash: "local-hash",
+			}))
+			require.NoError(t, mgr.CommitObservation(t.Context(), []syncdomain.ObservedItem{gone}, "t2", driveID))
+
+			_, found, err := mgr.PendingCreateAt(t.Context(), "x")
+			require.NoError(t, err)
+			assert.Equal(t, known, found)
+		})
+	}
+}
+
+// Validates: R-5.6.15
+//
 // An intent claims only an empty file, and only while fresh: a file with
 // content at the path is someone's real file, and an intent older than the
 // TTL could meet a stranger's empty file long after the attempt. Both drop

@@ -940,8 +940,8 @@ func adoptPlaceholderTx(
 //
 // A live file whose size Graph did not report (R-2.4.16) may be that empty
 // file or not: a fresh intent neither claims it nor is dropped, and an
-// observation that knows the size decides. Nor does the deletion of a folder
-// at the path (observationLeavesIntent).
+// observation that knows the size decides. Nor does the deletion of a folder,
+// or of a file the client knew, at the path (observationLeavesIntentTx).
 func claimIntendedPlaceholderTx(
 	ctx context.Context, tx sqlTxRunner, item *syncdomain.ObservedItem, now time.Time,
 ) (syncdomain.PendingCreate, bool, error) {
@@ -950,8 +950,9 @@ func claimIntendedPlaceholderTx(
 	if err != nil || !found {
 		return syncdomain.PendingCreate{}, false, err
 	}
-	if observationLeavesIntent(item, &pending, now) {
-		return syncdomain.PendingCreate{}, false, nil
+	leaves, err := observationLeavesIntentTx(ctx, tx, item, &pending, now)
+	if err != nil || leaves {
+		return syncdomain.PendingCreate{}, false, err
 	}
 	isLiveFile := !item.IsDeleted && item.ItemType == syncdomain.ItemTypeFile
 	claimable := pending.IntentIsFresh(now) && isLiveFile && !item.SizeUnknown && item.Size == 0
@@ -980,19 +981,32 @@ func claimIntendedPlaceholderTx(
 	return pending, true, nil
 }
 
-// observationLeavesIntent reports an observation at an intent's path that
-// neither claims the intent nor drops it. A folder's deletion there is another
-// item than the file the intent describes: sync deletes a folder before it
-// creates the file that replaced it locally, and the delta that follows
-// reports both, so it says nothing of the file. A live file whose size Graph
-// did not report may be the empty file or not, so a fresh intent waits for an
-// observation that knows.
-func observationLeavesIntent(item *syncdomain.ObservedItem, pending *syncdomain.PendingCreate, now time.Time) bool {
-	if item.IsDeleted {
-		return item.ItemType == syncdomain.ItemTypeFolder
+// observationLeavesIntentTx reports an observation at an intent's path that
+// neither claims the intent nor drops it. Two deletions there are of another
+// item than the file the intent describes, and say nothing of it: a folder's,
+// as sync deletes a folder before it creates the file that replaced it
+// locally, and that of a file the baseline or remote_state holds, as a file
+// deleted on OneDrive and edited here is uploaded again at its path, while
+// the intent's own item has no row until it is claimed. The observation that
+// follows reports the deletion and the new file together. A live file whose
+// size Graph did not report may be the empty file or not, so a fresh intent
+// waits for an observation that knows.
+func observationLeavesIntentTx(
+	ctx context.Context, tx sqlTxRunner, item *syncdomain.ObservedItem, pending *syncdomain.PendingCreate, now time.Time,
+) (bool, error) {
+	if !item.IsDeleted {
+		return item.ItemType == syncdomain.ItemTypeFile && item.SizeUnknown && pending.IntentIsFresh(now), nil
 	}
+	if item.ItemType == syncdomain.ItemTypeFolder {
+		return true, nil
+	}
+	synced, err := baselineHoldsItemTx(ctx, tx, item.ItemID)
+	if err != nil || synced {
+		return synced, err
+	}
+	_, observed, err := remoteStateRowByIDTx(ctx, tx, item.DriveID.String(), item.ItemID)
 
-	return item.ItemType == syncdomain.ItemTypeFile && item.SizeUnknown && pending.IntentIsFresh(now)
+	return observed, err
 }
 
 // baselineHoldsItemTx reports whether the baseline has a row for itemID.

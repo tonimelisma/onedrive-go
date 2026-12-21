@@ -122,3 +122,41 @@ func pathsHolding(tree map[string]string, content string) []string {
 
 	return paths
 }
+
+// Validates: R-5.6.14, R-5.6.15
+//
+// A file edited here and deleted on OneDrive is uploaded again. A crash right
+// after OneDrive made the new item left the record of the create without its
+// item, and the restart's full check then reported the old file's delete at
+// the same path before the new item. Taken for the new item's, the delete
+// ended the record, so the user's file became a conflict copy beside an empty
+// file (model test seeds 700711 and 810049).
+func TestCrash_ReuploadOfADeletedFileKeepsItsNameWhenTheDeleteIsReportedAfterTheCrash(t *testing.T) {
+	t.Parallel()
+
+	remote := newMoveScenarioRemote(driveid.New(syncfixture.EngineTestDriveID))
+	remote.addFile(t, "item-c", "root", conflictCrashPath, "c\n")
+	h := newSyncHarness(t, remote)
+	runScenarioPass(t, h.eng)
+
+	syncfixture.WriteLocalFile(t, h.syncRoot, conflictCrashPath, conflictCrashLocalContent)
+	remote.deleteAt(t, conflictCrashPath)
+	capture := &crashCapture{
+		point:  syncdomain.CrashPointUploadCreatedUnrecorded,
+		srcDir: filepath.Dir(h.syncRoot), dstDir: t.TempDir(), remote: remote,
+	}
+	h.eng.armCrash(capture.hook)
+	h.beginRound(t)
+	syncHarnessUntilQuiet(t, h)
+	require.True(t, capture.captured, "the upload reached %s", capture.point)
+
+	recovered := capture.reopen(t)
+	recovered.held = h.held
+	_, err := syncstoretest.RawDB(t, recovered.eng.baseline).ExecContext(t.Context(),
+		`UPDATE observation_state SET next_full_remote_refresh_at = 1`)
+	require.NoError(t, err)
+	syncHarnessUntilQuiet(t, recovered)
+
+	assert.Equal(t, map[string]string{conflictCrashPath: conflictCrashLocalContent}, recovered.remote.tree())
+	assertSyncInvariants(t, recovered)
+}
