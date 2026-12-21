@@ -602,7 +602,13 @@ setup timings.
 The engine scenarios run in the job `bench-engine` of
 `.github/workflows/bench.yml`, which holds no credential and no concurrency
 group, so a run from a branch can be compared with one from `main` without
-holding up an e2e job. They run anywhere else too, but on a computer doing other
+holding up an e2e job. GitHub's runners differ by more than most changes do (the
+same `engine-first-sync-100k` took 191 s on one and 111 s on another), so two
+dispatches are compared only by their counters. To compare times, dispatch the
+branch with `baseline_ref` (a branch or commit, `main` for one) and a count of
+`runs`: the job checks the baseline out beside the branch and takes one sample
+of each in turn on the one runner, `baseline-<n>.json` and `branch-<n>.json`,
+without warmup. They run anywhere else too, but on a computer doing other
 work only their counters and processor times are comparable.
 
 The live scenario runs only in CI, on manual dispatch of
