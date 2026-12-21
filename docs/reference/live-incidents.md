@@ -62,6 +62,7 @@ the product fix and the broader tests named, not on a dedicated test.
 
 | Incident | Title | Status | Classification | Last seen | Recurring |
 | --- | --- | --- | --- | --- | --- |
+| LI-20261221-06 | A folder made again here never took a change of case made on OneDrive on a disk that ignores case | fixed | product bug | 2026-12-21 | no |
 | LI-20261221-02 | Model seeds in which one item stayed unsynced on every pass, a pass ended with a store error, or a crash left a needless conflict copy | fixed | product bugs and test bugs | 2026-12-21 | no |
 | LI-20261221-01 | A crash that lost the record of a downloaded edit made a hard link or renamed copy of the old file be overwritten | fixed | product bug | 2026-12-20 | no |
 | LI-20261220-03 | Three single nightly failures of early December | fixed | test harness | 2026-12-11 | no |
@@ -129,6 +130,23 @@ the product fix and the broader tests named, not on a dedicated test.
 | LI-20260405-03 | Websocket watch tests timed websocket assertions before the steady-state subtree was ready | mitigated | test bug | 2026-04-24 | yes |
 | LI-20260405-02 | Stale root-level E2E artifacts inflated bootstrap and polluted live drives | fixed | test bug | 2026-04-05 | yes |
 | LI-20260403-01 | Live Graph metadata requests stalled before response headers | mitigated | graph quirk | 2026-04-05 | yes |
+
+## LI-20261221-06: A folder made again here never took a change of case made on OneDrive on a disk that ignores case
+
+- Seen: the scheduled run
+  [50787156135](https://github.com/tonimelisma/onedrive-go/actions/runs/50787156135)
+  of 2026-12-21, job `verify-full (macos-latest)`: crash seed 360159 of
+  `TestModel_CrashSeedsOfTheNightliesConverge`. Seed 810974, run
+  on a Mac, failed too and passes with the fix. Both always passed on Linux.
+- Evidence: every pass planned a `folder_create` of `remote-x/X` and a
+  `local_delete` of `remote-x/x`, and the create was superseded with "another
+  entry holds the name".
+- Cause: the local `x` had another identity than the synced folder, so
+  OneDrive's rename of it to `X` was not paired as a move. On a disk that takes
+  both names for one, `X` can't be made while `x` is there.
+- Fix: a folder at its synced path is the item whatever its identity, and is
+  renamed as OneDrive respelled it
+  (`TestRunOnce_AFolderMadeAgainHereFollowsOneDrivesRespelling`).
 
 ## LI-20261221-02: Model seeds in which one item stayed unsynced on every pass, a pass ended with a store error, or a crash left a needless conflict copy
 

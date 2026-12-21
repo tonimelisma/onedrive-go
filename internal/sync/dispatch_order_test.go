@@ -176,6 +176,7 @@ func runOnceScenarios() []func(*testing.T) {
 		TestRunOnce_DryRunLeavesSpellingRenameLeftover,
 		TestRunOnce_FileMovedOutOfASubfolderIntoTheRemadeFolderWithTheSubfolderRemovedConverges,
 		TestRunOnce_FolderMovedIntoItsOwnFormerChildConverges,
+		TestRunOnce_AFolderMadeAgainHereFollowsOneDrivesRespelling,
 		TestRunOnce_ReplacingMoveFindingANewFileAtTheFreedNameStillMoves,
 		TestRunOnce_SpellingRenameLeftoverIsPutBackBeforeThePlan,
 		TestRunOnce_SpellingRenameLeftoverWhosePlainNameIsTakenIsKeptAndReported,

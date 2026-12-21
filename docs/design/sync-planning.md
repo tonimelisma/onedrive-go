@@ -613,7 +613,15 @@ and the executor refuses to delete a folder OneDrive has put anything new in:
 once OneDrive moved a synced file into `x`, whose own move here waited for `x`,
 both stayed so on every pass (model test seed 360174,
 `TestRunOnce_FolderMadeAgainHereInAnotherCaseIsRenamedOnOneDrive`,
-`TestModel_KeptSeedsConverge`). When OneDrive renamed the folder too, its name
+`TestModel_KeptSeedsConverge`). The same holds the other way round: a folder
+made again here at its very path, whose path OneDrive respelled, itself or a
+folder above it, is renamed as OneDrive has it
+(`madeAgainWhereOneDriveRespelledIt`). Read as an `x` to delete and an `X` to
+make, that plan can't run on a disk that takes both for one name, where `x`
+holds the name `X` on every pass (model test seed 360159,
+`TestRunOnce_AFolderMadeAgainHereFollowsOneDrivesRespelling`). Moved by OneDrive
+to a path of another name, such a folder is made there, its entries move into
+it and the old one is deleted, which works on any disk. When OneDrive renamed the folder too, its name
 wins and the folder here moves to it; the baseline's identity is the old
 folder's, so the local move carries the folder the plan saw as `MovedLocal`,
 which the worker checks instead. When a file's content changed too, it is not
