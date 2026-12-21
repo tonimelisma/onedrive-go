@@ -1,8 +1,8 @@
 # Lessons
 
-Rules learned the hard way that the code does not make obvious, and the open problems, each with
-its issue. It is bounded: a rule leaves once a test, a design doc, an ADR or `CLAUDE.md` holds it,
-and a problem leaves when its issue closes. Decisions are ADRs ([adr/](adr/README.md)); the
+Rules learned the hard way that the code does not make obvious, and the open problems. It is
+bounded: a rule leaves once a test, a design doc, an ADR or `CLAUDE.md` holds it,
+and a problem leaves when it is resolved. Decisions are ADRs ([adr/](adr/README.md)); the
 measurements and analyses behind these rules are dated records in [research/](index.md#research).
 
 ## Rules learned
@@ -84,15 +84,17 @@ measurements and analyses behind these rules are dated records in [research/](in
 
 ## Open problems
 
-- Publication runs one fsync'd transaction per baseline update: [#1063](https://github.com/tonimelisma/onedrive-go/issues/1063).
-- Per-row unprepared statements in observation commits: [#1064](https://github.com/tonimelisma/onedrive-go/issues/1064).
-- `substr()` prefix predicates remain in the store: [#1065](https://github.com/tonimelisma/onedrive-go/issues/1065).
-- A changed but unsynced large file is hashed on every full scan: [#1066](https://github.com/tonimelisma/onedrive-go/issues/1066).
-- Engine hooks installed by setters after construction: [#1069](https://github.com/tonimelisma/onedrive-go/issues/1069).
-- The engine model is not fully deterministic: [#1070](https://github.com/tonimelisma/onedrive-go/issues/1070).
-- The local trash has no size cap or location setting: [#1072](https://github.com/tonimelisma/onedrive-go/issues/1072).
-- Behavior tested only locally, not live: [#1074](https://github.com/tonimelisma/onedrive-go/issues/1074).
-- Slow tests nobody has profiled: [#1075](https://github.com/tonimelisma/onedrive-go/issues/1075).
-- The R-6.1.1 memory target was never measured end to end: [#1076](https://github.com/tonimelisma/onedrive-go/issues/1076).
-- Adaptive throttling and a per-drive rate cap, not adopted: [#1077](https://github.com/tonimelisma/onedrive-go/issues/1077).
-- Two data-safety invariants pinned thinly: [#1078](https://github.com/tonimelisma/onedrive-go/issues/1078).
+[issue 1123](https://github.com/tonimelisma/onedrive-go/issues/1123) tracks the work on all of them.
+
+- Publication runs one fsync'd transaction per baseline update.
+- Per-row unprepared statements in observation commits.
+- `substr()` prefix predicates remain in the store.
+- A changed but unsynced large file is hashed on every full scan.
+- Engine hooks installed by setters after construction.
+- The engine model is not fully deterministic.
+- The local trash has no size cap or location setting.
+- Behavior tested only locally, not live.
+- Slow tests nobody has profiled.
+- The R-6.1.1 memory target was never measured end to end.
+- Adaptive throttling and a per-drive rate cap, not adopted.
+- Two data-safety invariants pinned thinly.
