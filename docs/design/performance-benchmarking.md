@@ -51,6 +51,7 @@ The implementation should stay deliberately small:
 | The verifier already owns machine-readable run summaries instead of forcing downstream tooling to scrape console text. | `TestRunVerifyWritesSummaryJSONOnSuccess`, `TestRunVerifyWritesSummaryJSONOnFailure` |
 | Repo-owned benchmarking now has a subject-aware `devtool bench` entrypoint with named scenarios, JSON result bundles, and deterministic summary aggregation. | `TestNewBenchCmdRequiresScenarioFlag`, `TestNewBenchCmdDefaultsSubjectToOnedriveGo`, `TestNewBenchCmdPassesFlagsThrough`, `TestRunBenchRequiresRepoRootAndScenario`, `TestBenchRegistriesAreSortedAndIncludeBuiltins`, `TestRunBenchStartupEmptyConfigSucceeds` |
 | A live run prepares its own remote fixture outside every sample and removes it after: it deletes what an earlier run left under the benchmark's one remote folder `/onedrive-go-e2e-bench`, uploads the golden fixture, creates the work slots' folder and waits until the golden is visible, and at cleanup deletes the folder on a context of its own. A drive the allowlist does not name is never touched: the preparation fails before its first command and every sample is a fixture failure that says why. The checked-in fixture's paths stay strictly inside that folder, whose name the e2e preflight scrub deletes. | `TestBidirectionalScenarioPreparesAndRemovesItsRemoteFixture`, `TestBidirectionalScenarioOffTheAllowlistTouchesNothingRemote`, `TestBenchRemoteFixturePathsStayInsideTheBenchmarkFolder` |
+| The engine scale scenarios measure one phase each through the engine's own test, with its counters, in a process of its own; an engine that does not measure fails the sample. | `TestScale_EnginePhase`, `TestBenchScaleScenario_MeasuresThroughTheEnginesTest`, `TestBenchScaleRun_AnEngineThatDoesNotMeasureFailsTheSample` |
 | The live benchmark lane is `.github/workflows/bench.yml`, dispatch-only, in the e2e jobs' concurrency group, with minimal token permissions, the e2e job's masked test drive, the result redacted before upload, every action pinned, and a timeout no longer than the group's longest ci.yml job. | `TestBenchWorkflowHoldsItsContract` |
 | The benchmark runner now owns one canonical live bidirectional catch-up scenario with a checked-in deterministic fixture contract, stable denominator math, scoped live config, and dry-run delta readiness checks; a measured sync that leaves the tree short of the expected fixture is an invalid sample, and a cleanup or probe reads a missing item only from the CLI's own error line for it, and a 5xx only from the CLI's server-problem line ("Error: OneDrive had a temporary server problem. Try again in a few minutes."), the one line that names it without `--verbose`, which the benchmark never passes; both sentences are held to the CLI's source. The remote reset, the visibility probe and the delta wait read their deadline from, and wait between attempts on, a clock the subject carries (`benchRetryClock`, the wall clock by default), so their tests record the waits and take no wall time. | `TestLoadSyncBidirectionalCatchup100MFixturePlanIsDeterministicAndSized`, `TestSyncBidirectionalCatchupMutationSelectionIsDisjoint`, `TestCreateBenchBidirectionalRuntimeWritesScopedIncludedDirs`, `TestWaitForBenchRemoteDeltaReadyReturnsOnceThePlanHoldsTheRemoteChanges`, `TestRunBidirectionalSampleCommandOrderAndPerfSummary`, `TestRunBidirectionalSampleIsInvalidWhenTheMeasuredSyncMissesTheRemoteChanges`, `TestCLIReportsRemoteItemMissing_ReadsOnlyTheCLIErrorLine`, `TestResetBenchRemoteScopeRetriesUntilSuccessOrNotFound`, `TestWaitForBenchRemoteScopeVisibleRetriesTheCLIsServerProblemLine`, `TestWaitForBenchRemoteScopeVisibleGivesUpAtItsDeadline`, `TestClassifyBenchVisibilityErrorAllowsRetryableFamilies`, `TestBenchCLIErrorLinesFollowTheCLIsSource` |
 
@@ -183,9 +184,9 @@ paths or machine names.
 Initial benchmark families:
 
 - `startup-empty-config`
-- `watch-idle-30m`
-- `sync-noop-reconcile-large`
-- `sync-initial-10k-small-files`
+- `engine-first-sync-10k`, `engine-first-sync-100k`
+- `engine-quiet-sync-10k`, `engine-quiet-sync-100k`
+- `engine-idle-watch-10k`, `engine-idle-watch-100k`
 - `sync-bidirectional-catchup-100m`
 - `sync-local-burst-1k-edits`
 - `sync-remote-burst-1k-edits`
@@ -306,7 +307,8 @@ Required run metadata:
 - benchmark class and scenario ID
 - git commit
 - benchmark runner version/schema version
-- machine description
+- machine description: operating system, architecture and processor count,
+  never the computer's name, since results are published
 - OS and Go version
 - account/fixture identity labels redacted to stable scenario-owned names
 - warm or cold start/cache policy
@@ -491,6 +493,30 @@ performance summary log line captured on stderr. The subject also
 writes its default logs into the data folder the scenario isolates; the runner
 does not read them.
 
+The engine scale scenarios (`internal/devtool/bench_scale.go`) each measure one
+phase of the sync engine at 10,000 or 100,000 files of about 25 bytes, 100 to a
+folder:
+
+- class: `controlled`; config profile: `default-safe`; defaults: `runs=3`,
+  `warmup=0`
+- `engine-first-sync-*`: a bidirectional sync that brings the whole drive down
+  into an empty folder, a fresh one for each sample
+- `engine-quiet-sync-*`: a sync of that tree with nothing changed
+- `engine-idle-watch-*`: `sync --watch` over that tree for six minutes after
+  its local observer is ready, which holds one poll at the default interval
+
+No product command can sync without OneDrive, so the phase is run by the
+engine's own test, `TestScale_EnginePhase`, in a process of its own per sample.
+The OneDrive it syncs with computes every item from its number and answers at
+once, so the numbers are the client's own work, its disk and its store, and the
+peak memory holds no fixture. They leave out the network, the Graph client's
+decoding and the command line around the engine; the live scenario measures
+those. It commits with production's disk waits and logs nothing. Elapsed and
+processor time are the phase's, without opening the engine; peak memory is the
+process's, the opening included. The engine's counters are the sample's
+`perf_summary`. A phase whose sync does not do exactly the expected work fails
+its sample.
+
 The implemented v1 representative sync scenario is
 `sync-bidirectional-catchup-100m`:
 
@@ -572,9 +598,15 @@ setup timings.
 
 ## Running In CI
 
+The engine scenarios run in the job `bench-engine` of
+`.github/workflows/bench.yml`, which holds no credential and no concurrency
+group, so a run from a branch can be compared with one from `main` without
+holding up an e2e job. They run anywhere else too, but on a computer doing other
+work only their counters and processor times are comparable.
+
 The live scenario runs only in CI, on manual dispatch of
-`.github/workflows/bench.yml` (R-6.10.15): never on a push, a pull request or
-the schedule, and never in a verify profile. Its one job runs on the e2e test
+the same workflow (R-6.10.15): never on a push, a pull request or
+the schedule, and never in a verify profile. Its job `bench` runs on the e2e test
 drive, so it joins the e2e jobs' concurrency group `live-account-e2e` and never
 runs beside them (cancel-in-progress off); GitHub keeps at most one waiting job
 per group, so a dispatch while an e2e job already waits replaces the waiting

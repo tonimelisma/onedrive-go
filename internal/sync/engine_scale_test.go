@@ -18,18 +18,19 @@ import (
 
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
 	"github.com/tonimelisma/onedrive-go/internal/graph"
+	"github.com/tonimelisma/onedrive-go/internal/perf"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 )
 
-// The scale scenarios of `devtool bench` (engine-scale-10k, engine-scale-100k)
-// run TestScale_EnginePhase once per phase, each in a process of its own over
-// one work directory, so a phase's peak memory is that phase's alone. Without
-// the variables the test runs the phases over a small tree.
+// The engine scale scenarios of `devtool bench` (internal/devtool/bench_scale.go)
+// each run one phase of TestScale_EnginePhase in a process of its own, so a
+// phase's peak memory is that phase's alone, in the directory that holds or
+// gets the synced tree. Without the variables the test runs the phases over a
+// small tree.
 const (
 	scalePhaseEnv = "ONEDRIVE_GO_SCALE_PHASE"
 	scaleFilesEnv = "ONEDRIVE_GO_SCALE_FILES"
-	scaleDirEnv   = "ONEDRIVE_GO_SCALE_DIR"
 	scaleIdleEnv  = "ONEDRIVE_GO_SCALE_IDLE"
 
 	scalePhaseFirst = "first-sync"
@@ -45,10 +46,13 @@ const (
 
 // scalePhaseResult is one phase's measurement, printed as JSON.
 type scalePhaseResult struct {
-	Phase         string `json:"phase"`
-	Files         int    `json:"files"`
-	ElapsedMicros int64  `json:"elapsed_micros"`
-	CPUMicros     int64  `json:"cpu_micros"`
+	Phase           string `json:"phase"`
+	Files           int    `json:"files"`
+	ElapsedMicros   int64  `json:"elapsed_micros"`
+	UserCPUMicros   int64  `json:"user_cpu_micros"`
+	SystemCPUMicros int64  `json:"system_cpu_micros"`
+	// Perf is what the engine counted, which says where the time went.
+	Perf perf.Snapshot `json:"perf"`
 }
 
 // scaleRemote is a OneDrive of files in folders of scaleFilesPerFolder that
@@ -155,6 +159,7 @@ func newScaleEngine(t *testing.T, remote *scaleRemote, dir string) *testEngine {
 
 	eng, _ := newTestEngineInDirWith(t, t.Context(), remote.client(), dir, func(inputs *engineInputs) {
 		inputs.Logger = slog.New(slog.DiscardHandler)
+		inputs.PerfCollector = perf.NewCollector(nil)
 	})
 	eng.hooks.assertInvariants = false
 
@@ -184,8 +189,8 @@ func TestScale_EnginePhase(t *testing.T) {
 	files, err := strconv.Atoi(os.Getenv(scaleFilesEnv))
 	require.NoError(t, err, scaleFilesEnv)
 	remote.files = files
-	dir := os.Getenv(scaleDirEnv)
-	require.NotEmpty(t, dir, scaleDirEnv)
+	dir, err := os.Getwd()
+	require.NoError(t, err)
 
 	switch phase {
 	case scalePhaseFirst, scalePhaseQuiet:
@@ -205,7 +210,7 @@ func runScaleSyncPhase(t *testing.T, remote *scaleRemote, dir, phase string) {
 	eng := newScaleEngine(t, remote, dir)
 	started, cpu := time.Now(), processCPU(t)
 	report, err := eng.RunOnce(t.Context(), syncdomain.SyncBidirectional, RunOptions{})
-	elapsed, used := time.Since(started), processCPU(t)-cpu
+	result := scalePhaseSince(t, eng, started, cpu)
 	require.NoError(t, err)
 
 	wantDownloads, wantFolders := remote.files, remote.folders()
@@ -216,9 +221,8 @@ func runScaleSyncPhase(t *testing.T, remote *scaleRemote, dir, phase string) {
 	assert.Equal(t, wantFolders, report.FolderCreates)
 	assert.Zero(t, report.Failed)
 	assert.Zero(t, report.Uploads)
-	printScaleResult(t, scalePhaseResult{
-		Phase: phase, Files: remote.files, ElapsedMicros: elapsed.Microseconds(), CPUMicros: used.Microseconds(),
-	})
+	result.Phase, result.Files = phase, remote.files
+	printScaleResult(t, &result)
 }
 
 // runScaleIdlePhase watches the synced tree with the production intervals and
@@ -251,15 +255,28 @@ func runScaleIdlePhase(t *testing.T, remote *scaleRemote, dir string, idle time.
 	case err := <-done:
 		require.NoError(t, err, "the watch ended while it was measured")
 	}
-	printScaleResult(t, scalePhaseResult{
-		Phase: scalePhaseIdle, Files: remote.files,
-		ElapsedMicros: time.Since(started).Microseconds(), CPUMicros: (processCPU(t) - cpu).Microseconds(),
-	})
+	result := scalePhaseSince(t, eng, started, cpu)
+	result.Phase, result.Files = scalePhaseIdle, remote.files
+	printScaleResult(t, &result)
 	cancel()
 	require.NoError(t, <-done)
 }
 
-func printScaleResult(t *testing.T, result scalePhaseResult) {
+// scalePhaseSince measures from the time and the processor time a phase
+// started at.
+func scalePhaseSince(t *testing.T, eng *testEngine, started time.Time, cpu cpuTime) scalePhaseResult {
+	t.Helper()
+
+	elapsed, now := time.Since(started), processCPU(t)
+
+	return scalePhaseResult{
+		ElapsedMicros: elapsed.Microseconds(),
+		UserCPUMicros: (now.user - cpu.user).Microseconds(), SystemCPUMicros: (now.system - cpu.system).Microseconds(),
+		Perf: eng.perfCollector.Snapshot(),
+	}
+}
+
+func printScaleResult(t *testing.T, result *scalePhaseResult) {
 	t.Helper()
 
 	encoded, err := json.Marshal(result)
@@ -267,12 +284,14 @@ func printScaleResult(t *testing.T, result scalePhaseResult) {
 	fmt.Println(scaleResultPrefix + string(encoded))
 }
 
-// processCPU is the user and system processor time this process has used.
-func processCPU(t *testing.T) time.Duration {
+// cpuTime is the processor time this process has used.
+type cpuTime struct{ user, system time.Duration }
+
+func processCPU(t *testing.T) cpuTime {
 	t.Helper()
 
 	var usage syscall.Rusage
 	require.NoError(t, syscall.Getrusage(syscall.RUSAGE_SELF, &usage))
 
-	return time.Duration(usage.Utime.Nano() + usage.Stime.Nano())
+	return cpuTime{user: time.Duration(usage.Utime.Nano()), system: time.Duration(usage.Stime.Nano())}
 }

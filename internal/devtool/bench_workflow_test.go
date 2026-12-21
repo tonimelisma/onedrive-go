@@ -15,6 +15,8 @@ import (
 const (
 	benchWorkflowPath = workflowDir + "/bench.yml"
 	benchWorkflowJob  = "bench"
+	// benchEngineWorkflowJob runs the engine scenarios, which use no account.
+	benchEngineWorkflowJob = "bench-engine"
 
 	// liveAccountE2EGroup is the concurrency group of the jobs that use the
 	// e2e test drive.
@@ -29,7 +31,7 @@ const (
 //
 // The live benchmark lane is bench.yml, and it holds to its contract: it
 // runs on manual dispatch alone, never on a push, a pull request or the
-// schedule; its one job joins the e2e jobs' concurrency group without
+// schedule; its live job joins the e2e jobs' concurrency group without
 // canceling a run, has only the token it needs (read the code, federate
 // with Azure), and times out within the longest run of that group that
 // ci.yml states, which the DoD wait and the nightly bound read as the
@@ -56,9 +58,9 @@ func TestBenchWorkflowHoldsItsContract(t *testing.T) {
 	assert.Contains(t, workflow, "\npermissions:\n  contents: read\n\njobs:\n", "the workflow's token reads the code, nothing else")
 
 	jobs := ciWorkflowJobs(workflow)
-	require.Len(t, jobs, 1)
-	job := jobs[0]
-	require.Equal(t, benchWorkflowJob, job.name)
+	require.Len(t, jobs, 2)
+	job := ciJobNamed(t, jobs, benchWorkflowJob)
+	requireBenchEngineJobIsApartFromTheLiveOne(t, workflow, ciJobNamed(t, jobs, benchEngineWorkflowJob))
 
 	group, inGroup, err := job.concurrencyGroup()
 	require.NoError(t, err)
@@ -110,6 +112,30 @@ func TestBenchWorkflowHoldsItsContract(t *testing.T) {
 	assert.True(t, slices.ContainsFunc(steps[runAt+1:], func(step []string) bool {
 		return strings.Contains(ciStepRun(step), "scripts/ci-keyvault.sh upload ")
 	}), "the drive's token is saved back after the run")
+}
+
+// requireBenchEngineJobIsApartFromTheLiveOne holds the job of the engine
+// scenarios to what sets it apart: it never waits for or blocks an e2e job,
+// it can read no credential, and each scenario runs in exactly one job.
+func requireBenchEngineJobIsApartFromTheLiveOne(t *testing.T, workflow string, job ciWorkflowJob) {
+	t.Helper()
+
+	_, inGroup, err := job.concurrencyGroup()
+	require.NoError(t, err)
+	assert.False(t, inGroup, "it holds no live account")
+	assert.Equal(t, []string{"contents: read"}, job.blockEntries(ciJobPermissionsKey))
+	assert.Equal(t, 1, strings.Count(workflow, "\n    environment: live\n"), "the live job alone reads the vault")
+	assert.Contains(t, workflow, "\n  bench:\n    if: ${{ !startsWith(inputs.scenario, 'engine-') }}\n")
+	assert.Contains(t, workflow, "\n  bench-engine:\n    if: ${{ startsWith(inputs.scenario, 'engine-') }}\n")
+	for _, scenario := range benchScaleScenarioIDs() {
+		assert.True(t, strings.HasPrefix(scenario, "engine-"), scenario)
+	}
+
+	steps := ciJobSteps(job)
+	require.NotEmpty(t, steps)
+	assert.Equal(t, []string{benchResultDir}, ciUploadPaths(steps[len(steps)-1]))
+	assert.Contains(t, ciStepRun(steps[len(steps)-2]), "--result-json "+benchResultDir+"/")
+	assert.NotContains(t, ciStepRun(steps[len(steps)-2]), "${{", "no expression is spliced into the script")
 }
 
 // ciWorkflowText is the repository's CI workflow.

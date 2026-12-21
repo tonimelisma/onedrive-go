@@ -1,0 +1,47 @@
+package devtool
+
+import (
+	"path/filepath"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+// Validates: R-6.1.7, R-6.1.8
+//
+// The scenario and the engine's test agree on the phases, the variables and
+// the printed line: a small tree goes through the real binary.
+func TestBenchScaleScenario_MeasuresThroughTheEnginesTest(t *testing.T) {
+	scenario := benchScaleScenario{phase: benchScalePhaseQuiet, files: 200}
+	prepared, err := scenario.prepare(t.Context(), benchScenarioPrepareRequest{RepoRoot: repoRootFromBenchTest(t)})
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, prepared.cleanup()) })
+
+	sample := prepared.run(t.Context(), preparedBenchSubject{}, benchSamplePhaseMeasured, 1)
+	require.Equal(t, BenchSampleSuccess, sample.Status, sample.FailureExcerpt)
+	assert.Positive(t, sample.ElapsedMicros)
+	assert.Positive(t, sample.UserCPUMicros)
+	assert.Positive(t, sample.PeakRSSBytes)
+	require.NotNil(t, sample.PerfSummary)
+	assert.Equal(t, 1, sample.PerfSummary.PlanRunCount)
+	assert.Zero(t, sample.PerfSummary.DownloadCount)
+}
+
+// Validates: R-6.1.8
+func TestBenchScaleRun_AnEngineThatDoesNotMeasureFailsTheSample(t *testing.T) {
+	t.Parallel()
+
+	run := &benchScaleRun{
+		scenario: benchScaleScenario{phase: benchScalePhaseQuiet, files: 200},
+		binary:   filepath.Join(t.TempDir(), "missing"), syncedDir: t.TempDir(),
+	}
+	sample := run.sample(t.Context(), preparedBenchSubject{}, benchSamplePhaseMeasured, 1)
+	assert.Equal(t, BenchSampleSubjectFailed, sample.Status)
+	assert.NotEmpty(t, sample.FailureExcerpt)
+
+	_, err := parseBenchScaleResult([]byte("PASS\n"))
+	require.ErrorContains(t, err, "printed no result")
+	_, err = parseBenchScaleResult([]byte(benchScaleResultPrefix + "{\n"))
+	require.ErrorContains(t, err, "decode the phase's result")
+}

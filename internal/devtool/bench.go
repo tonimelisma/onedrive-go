@@ -20,7 +20,7 @@ import (
 const (
 	DefaultBenchSubjectID = "onedrive-go"
 
-	benchSchemaVersion = 2
+	benchSchemaVersion = 3
 
 	benchFailureExcerptLimit = 512
 	linuxMaxRSSUnitBytes     = 1024
@@ -118,8 +118,9 @@ type benchResultSubject struct {
 	BuildMode      string `json:"build_mode"`
 }
 
+// benchEnvironment describes the computer a result was measured on, never
+// which one it is: results are published.
 type benchEnvironment struct {
-	Hostname  string `json:"hostname,omitempty"`
 	GoVersion string `json:"go_version"`
 	GOOS      string `json:"goos"`
 	GOARCH    string `json:"goarch"`
@@ -332,10 +333,7 @@ func BenchSubjectIDs() []string {
 }
 
 func BenchScenarioIDs() []string {
-	return []string{
-		startupEmptyConfigScenarioID,
-		syncBidirectionalCatchup100MID,
-	}
+	return append(benchScaleScenarioIDs(), startupEmptyConfigScenarioID, syncBidirectionalCatchup100MID)
 }
 
 //nolint:gocritic // BenchOptions is a CLI boundary value; copying keeps the internal runner side-effect free.
@@ -595,6 +593,9 @@ func lookupBenchScenarioDefinition(id string) (benchScenarioDefinition, error) {
 	case syncBidirectionalCatchup100MID:
 		return lookupSyncBidirectionalCatchup100MScenario()
 	default:
+		if scale, ok := lookupBenchScaleScenario(id); ok {
+			return scale, nil
+		}
 		return benchScenarioDefinition{}, fmt.Errorf(
 			"unknown bench scenario %q (known: %s)",
 			id,
@@ -953,13 +954,7 @@ func parseInt64Value(value string) (int64, error) {
 }
 
 func collectBenchEnvironment() benchEnvironment {
-	hostname, err := os.Hostname()
-	if err != nil {
-		hostname = ""
-	}
-
 	return benchEnvironment{
-		Hostname:  hostname,
 		GoVersion: runtime.Version(),
 		GOOS:      runtime.GOOS,
 		GOARCH:    runtime.GOARCH,
