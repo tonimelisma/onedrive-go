@@ -941,6 +941,20 @@ func TestPlannerModel_AFolderMoveNeverWaitsForANewFolderThatHoldsSomething(t *te
 	}
 }
 
+// Validates: R-2.17.6
+//
+// In both seeds OneDrive turns two folders inside out and makes something in
+// the inner one: seed 3002002 a folder, seed 5005061 a file. The create here
+// and the two moves waited for each other on every pass
+// (TestPlannerPairs_ANewItemInAFolderOneDriveTurnedInsideOutLandsBeforeTheMoves).
+func TestPlannerModel_ANewItemInAFolderTurnedInsideOutClosesNoCycle(t *testing.T) {
+	t.Parallel()
+
+	for _, seed := range []uint64{3002002, 5005061} {
+		runPlannerModel(t, seed)
+	}
+}
+
 // failureContext names the seed and the operations of the run. The
 // `seed-replay:` line a failing seed logs (logSeedReplayOnFailure) is the one
 // command that reruns it, so the context carries no second one.

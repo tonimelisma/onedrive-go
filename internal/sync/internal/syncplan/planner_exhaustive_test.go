@@ -2441,6 +2441,25 @@ func TestPlannerPairs_AFolderMadeAgainHereGivesWayToTheOneOneDriveMovedOntoItsPa
 
 // Validates: R-2.17.6
 //
+// OneDrive turns p and x inside out, p into x and x onto p, and puts a new
+// folder or file in the inner one. The new item lands in p here before p
+// moves, so it waits for no move, x takes the path p leaves, and every run,
+// with each create refused once, converges. The same change made here goes up
+// the same way.
+func TestPlannerPairs_ANewItemInAFolderOneDriveTurnedInsideOutLandsBeforeTheMoves(t *testing.T) {
+	t.Parallel()
+
+	for _, made := range []exEdit{{kind: exMakeFolder, to: "x/p/g"}, {kind: exCreateFile, to: "x/p/n"}} {
+		turned := []exEdit{
+			{kind: exMoveFolder, from: "p", to: "x/p"}, made, {kind: exMoveFolder, from: "x", to: "p"},
+		}
+		requirePairKeepsEveryInvariant(t, &exPair{start: exStartNamed(t, "synced"), remote: turned})
+		requirePairKeepsEveryInvariant(t, &exPair{start: exStartNamed(t, "synced"), local: turned})
+	}
+}
+
+// Validates: R-2.17.6
+//
 // From the held start, here p moved into the new x and the held folder,
 // which OneDrive keeps at the new x's path, into p (as x/p/x2 or as x/p/f,
 // where f, which OneDrive keeps in p, leaves p for the new x). The new x is

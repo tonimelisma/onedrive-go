@@ -3857,6 +3857,40 @@ func conflictCopyOf(t *testing.T, tree map[string]string, name string) string {
 	return kept[0]
 }
 
+// Validates: R-2.17.6
+//
+// OneDrive moves p into x, makes a file and a folder in it there, and moves x
+// onto p. One sync downloads the new file into p, moves p into x and x onto p,
+// and uploads nothing.
+func TestRunOnce_FoldersOneDriveTurnedInsideOutWithANewFileInsideEndInOneSync(t *testing.T) {
+	t.Parallel()
+
+	remote := newMoveScenarioRemote(driveid.New(syncfixture.EngineTestDriveID))
+	remote.addFolder("item-p", "root", "p")
+	remote.addFile(t, "item-f", "item-p", "f", "f\n")
+	remote.addFolder("item-x", "root", "x")
+	remote.addFile(t, "item-keep", "item-x", "keep", "keep\n")
+	eng, syncRoot, logs := newRecreateScenarioEngine(t, remote)
+	downloadsBefore := remote.downloads
+	remote.moveAt(t, "p", "x/p")
+	remote.addFile(t, "item-new", "item-p", "new", "new\n")
+	remote.addFolder("item-g", "item-p", "g")
+	remote.moveAt(t, "x", "p")
+
+	runs, superseded := runScenarioUntilDone(t, eng)
+	assert.Equal(t, 1, runs, "one sync finishes it")
+	assert.Zero(t, superseded)
+	want := map[string]string{
+		"p": "/", "p/keep": "keep\n", "p/p": "/", "p/p/f": "f\n", "p/p/new": "new\n", "p/p/g": "/",
+	}
+	assert.Equal(t, want, remote.tree(), "OneDrive")
+	assert.Equal(t, want, harnessLocalTree(t, syncRoot), "this computer")
+	assert.Zero(t, remote.uploads, "nothing is uploaded")
+	assert.Equal(t, downloadsBefore+1, remote.downloads, "only the new file is downloaded")
+	assert.NotContains(t, logs.String(), "dependency cycle")
+	requireScenarioQuietPlan(t, eng)
+}
+
 // Validates: R-2.17.6, R-2.17.9
 //
 // Here the folder x is renamed q, while OneDrive deletes the synced file
