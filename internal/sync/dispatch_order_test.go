@@ -164,6 +164,12 @@ func parentTestName(name string) string {
 //nolint:funlen // one scenario per line
 func runOnceScenarios() []func(*testing.T) {
 	return []func(*testing.T){
+		TestRunOnce_AMoveHereWinsOverACaseOnlyRenameOnOneDrive,
+		TestRunOnce_AFolderDeletedBelowAMovedFolderStaysWhileTheOtherSideUsesIt,
+		TestRunOnce_AFileSwappedIntoADeletedFolderDoesNotStopTheDrive,
+		TestRunOnce_OneNewNameOfAHardLinkedFileIsTheRenameOfOneItem,
+		TestRunOnce_AFileEditedAndMovedIntoAFolderRenamedOnBothSidesLands,
+		TestRunOnce_AnEmptyFolderGivesWayToAFolderWhoseFileWasReplacedHere,
 		TestRunOnce_AMountRootPositionThatIsNotALinkIsRecoveredByAFullEnumeration,
 		TestRunOnce_AMountRootPositionWhoseChangeListLeadsBackIsRecoveredByAFullEnumeration,
 		TestRunOnce_ASavedPositionThatIsNotALinkIsRecoveredByAFullEnumeration,

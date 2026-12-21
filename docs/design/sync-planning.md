@@ -645,7 +645,13 @@ item: to the same place, nothing moves and a publication-only
 keeping the content facts of a side that also edited the item so the edit is
 still transferred; to different places, OneDrive's location wins (R-2.17.6,
 chosen because neither choice loses data and remote-wins needs no remote
-mutation) and the local copy is moved there, with an Info notice. A cycle in the
+mutation) and the local copy is moved there, with an Info notice. The exception
+is a rename on OneDrive that changed only the name's case, Unicode form or emoji
+form (`respelledOnly`): OneDrive holds the item under the same name as before,
+so the relocation here is the one real move and goes up. Moved back instead, the
+item landed beside a new entry made here at its old name, which OneDrive takes
+for the same one, and neither could be synced
+(`TestRunOnce_AMoveHereWinsOverACaseOnlyRenameOnOneDrive`). A cycle in the
 target tree (local A→B/A while OneDrive moved B→A/B) undoes the local
 relocations on it, so local follows OneDrive and no folder nests in itself. Two
 items claiming one target path (namekey-folded), or a local claim landing where
@@ -972,6 +978,19 @@ folder's path here and on OneDrive
 (`TestRunOnce_AFileMovedOnOneDriveIntoAFolderWhoseMoveWaitsIsMovedHereOnce`,
 `TestRunOnce_AFileMadeOnOneDriveInAFolderWhoseMoveWaitsIsDownloadedOnceItMoves`,
 `TestPlanBuiltActions_AHeldRebasedCreateLogsTheFolderItWaitsFor`).
+A download that follows its own item's move here (`composedRemoteEditDownload`)
+is not rebased: its path is where that move puts the copy it replaces, and sent
+to where a folder above still sits it found no copy there, while that folder's
+move waited for it on every pass
+(`TestRunOnce_AFileEditedAndMovedIntoAFolderRenamedOnBothSidesLands`).
+A folder delete is held (`deletesOfFoldersInUseWhereCarried`) when a move of a
+folder above it on its side carries the folder along and other work of the plan
+lands in it, or moves an item out of it, at the path it is carried to. The
+delete runs ahead of the move, at the old path, where that work has not
+happened yet, so its own check refused it, and the move above and all that waits
+for it waited on every pass. Held, the folder above moves first, and the next
+pass meets the folder and that work at one path
+(`TestRunOnce_AFolderDeletedBelowAMovedFolderStaysWhileTheOtherSideUsesIt`).
 Deletes then follow one rule on each side
 (`withholdDeletesOfHeldWork`): a delete waits while work held for a later pass
 has its source at or below the deleted path there. Held work is an item's move
@@ -1765,6 +1784,12 @@ oracle of `TestBuildDependencies_MatchesScanningOracle`, which holds the
 indexed builder to its exact edges over random plans, and
 `BenchmarkBuildDependencies` pins the curve
 (docs/design/performance-benchmarking.md, Planner Micro-Benchmarks).
+
+A folder delete waits for the deletes below its path, except the delete of an
+empty unsynced folder that gives way to a move (`DeletesUnsyncedEntry`): it
+holds nothing, so a delete below its path is in the folder that lands there and
+waits for it (`addChildDeleteDeps`,
+`TestRunOnce_AnEmptyFolderGivesWayToAFolderWhoseFileWasReplacedHere`).
 
 ### Follow-Up Work
 
