@@ -6,6 +6,7 @@ import (
 
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncexec"
+	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncobserve"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncplan"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncsched"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
@@ -171,6 +172,7 @@ func newEngineFlow(in *flowInputs) *engineFlow {
 			remote:    in.remote,
 			local:     in.local,
 			shortcuts: in.shortcuts,
+			listing:   syncobserve.NewListingTurn(in.deps.clock, in.deps.logger),
 		},
 		hooks:     in.hooks,
 		planner:   in.planner,

@@ -684,6 +684,41 @@ func TestRunFullRemoteRefreshAsync_AFailedCheckRunsAgainOnABackoff(t *testing.T)
 }
 
 // Validates: R-2.8.4
+//
+// A full check holds the turn to list OneDrive until the loop has saved its
+// result: a poll that listed OneDrive meanwhile could be saved first, and the
+// check's older listing would then undo it.
+func TestRunFullRemoteRefreshAsync_HoldsTheListingTurnUntilItsResultIsSaved(t *testing.T) {
+	t.Parallel()
+
+	eng, _ := newTestEngine(t, &syncfixture.EngineMockClient{
+		DeltaFn: func(_ context.Context, driveID driveid.ID, _ string) (*graph.DeltaPage, error) {
+			return &graph.DeltaPage{
+				Items: []graph.Item{{ID: "root", IsRoot: true, DriveID: driveID}}, DeltaLink: "token",
+			}, nil
+		},
+	})
+	ctx := t.Context()
+	bl, err := eng.baseline.Load(ctx)
+	require.NoError(t, err)
+	setupWatchEngine(t, eng)
+	rt := testWatchRuntime(t, eng)
+	rt.resources.dirtyBuf = syncobserve.NewDirtyBufferForTest(eng.logger)
+	// Take tries once with a context that has ended.
+	ended, end := context.WithCancel(ctx)
+	end()
+
+	runFullRemoteRefreshAsyncForTest(t, eng, ctx, bl)
+	result := syncfixture.ReceiveWithin(t, rt.resources.refreshResults, "the full check's result")
+	require.ErrorIs(t, rt.listing.Take(ended), context.Canceled, "no poll lists OneDrive before the result is saved")
+
+	require.NoError(t, rt.applyRemoteRefreshResult(ctx, &result))
+	free, cancel := context.WithTimeout(ctx, syncfixture.EventWait)
+	defer cancel()
+	require.NoError(t, rt.listing.Take(free), "the turn is handed back once the result is saved")
+}
+
+// Validates: R-2.8.4
 func TestRunFullReconciliationAsync_NonBlocking(t *testing.T) {
 	t.Parallel()
 

@@ -225,62 +225,64 @@ func (rt *observation) watchMountRootRemote(
 	var outage syncobserve.PollOutageLog
 
 	for {
-		// When the poll began, before its first page was asked for: once the
-		// batch is applied, the watch loop judges create intents by it, as it
-		// does the primary watch's (RemoteObservationBatch.pollStartedAt). A
-		// poll that saw no events still hands over a batch: its findings
-		// manage the read-denied issue type, to clear it, so
-		// shouldSkipMountRootWatchBatch does not skip it, and a create
-		// attempt ends here the same way as after the primary watch's polls.
-		pollStartedAt := rt.deps.now()
-		observationBatch, err := rt.executeMountRootObservation(ctx, bl, false)
+		pollErr, err := rt.pollMountRoot(ctx, bl, batches, &outage)
 		if err != nil {
-			stop, handleErr := rt.handleMountRootPollError(ctx, bo, &outage, err)
-			if handleErr != nil || stop {
-				return handleErr
-			}
-			continue
-		}
-		outage.Recovered(ctx, rt.deps.logger, "Checking the shared folder for changes works again")
-		observationBatch.PollStartedAt = pollStartedAt
-		if err := rt.handleMountRootObservationResult(ctx, batches, interval, bo, &observationBatch); err != nil {
 			if syncdomain.RunEnded(ctx, err) {
 				return nil
 			}
 			return err
 		}
+		if pollErr != nil {
+			stop, handleErr := rt.handleMountRootPollError(ctx, bo, &outage, pollErr)
+			if handleErr != nil || stop {
+				return handleErr
+			}
+			continue
+		}
+
+		bo.Reset()
+		if stop, sleepErr := rt.sleepMountRootWatch(ctx, interval, "interval"); stop || sleepErr != nil {
+			return sleepErr
+		}
 	}
 }
 
-func (rt *observation) handleMountRootObservationResult(
+// pollMountRoot lists the shared folder once and hands the result to the loop,
+// holding the listing turn until the loop has saved it. pollErr is a failed
+// listing, which the watch retries; err ends the watch.
+func (rt *observation) pollMountRoot(
 	ctx context.Context,
+	bl syncdomain.BaselineView,
 	batches chan<- syncobserve.RemoteObservationBatch,
-	interval time.Duration,
-	bo *retry.Backoff,
-	observationBatch *syncobserve.RemoteObservationBatch,
-) error {
-	if shouldSkipMountRootWatchBatch(observationBatch) {
-		bo.Reset()
-		stop, sleepErr := rt.sleepMountRootWatch(ctx, interval, "zero-event")
-		if stop || sleepErr != nil {
-			return sleepErr
-		}
-		return nil
+	outage *syncobserve.PollOutageLog,
+) (pollErr, err error) {
+	if turnErr := rt.listing.Take(ctx); turnErr != nil {
+		return nil, turnErr
+	}
+	defer rt.listing.Give()
+
+	// When the poll began, before its first page was asked for: once the
+	// batch is applied, the watch loop judges create intents by it, as it
+	// does the primary watch's (RemoteObservationBatch.pollStartedAt). A
+	// poll that saw no events still hands over a batch: its findings
+	// manage the read-denied issue type, to clear it, so
+	// shouldSkipMountRootWatchBatch does not skip it, and a create
+	// attempt ends here the same way as after the primary watch's polls.
+	pollStartedAt := rt.deps.now()
+	batch, pollErr := rt.executeMountRootObservation(ctx, bl, false)
+	if pollErr != nil {
+		return pollErr, nil
+	}
+	outage.Recovered(ctx, rt.deps.logger, "Checking the shared folder for changes works again")
+	batch.PollStartedAt = pollStartedAt
+	if shouldSkipMountRootWatchBatch(&batch) {
+		return nil, nil
 	}
 
-	observationBatch.Source = syncobserve.RemoteObservationBatchMountRoot
-	observationBatch.ApplyAck = make(chan error, 1)
-	if dispatchErr := rt.dispatchMountRootBatch(ctx, batches, observationBatch); dispatchErr != nil {
-		return dispatchErr
-	}
+	batch.Source = syncobserve.RemoteObservationBatchMountRoot
+	batch.ApplyAck = make(chan error, 1)
 
-	bo.Reset()
-	stop, sleepErr := rt.sleepMountRootWatch(ctx, interval, "interval")
-	if stop || sleepErr != nil {
-		return sleepErr
-	}
-
-	return nil
+	return nil, rt.dispatchMountRootBatch(ctx, batches, &batch)
 }
 
 func shouldSkipMountRootWatchBatch(batch *syncobserve.RemoteObservationBatch) bool {

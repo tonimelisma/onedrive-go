@@ -1,5 +1,7 @@
 package sync
 
+import "github.com/tonimelisma/onedrive-go/internal/sync/internal/syncobserve"
+
 // observation is the part of a run that code off the loop goroutine may
 // reach: the engine's observing collaborators, each by name, the run's
 // configuration (cfg) and its capabilities (deps). It holds no run state: the scheduler, the
@@ -30,4 +32,7 @@ type observation struct {
 	// shortcuts owns the shortcut roots' rows, local projections and the
 	// child-work snapshot.
 	shortcuts *shortcutRoots
+	// listing is the turn a watch's poll and its periodic full check take to
+	// list OneDrive, so that no older listing is saved after a newer one.
+	listing *syncobserve.ListingTurn
 }

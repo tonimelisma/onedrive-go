@@ -90,6 +90,11 @@ type RemoteObserver struct {
 
 	// debugEvents is the engine's debug event sink; nil reports nothing.
 	debugEvents func(syncdomain.EngineDebugEvent)
+
+	// turn is held by Watch while it lists OneDrive and until the listing is
+	// saved; nil when nothing else lists the drive. turnHeld is Watch's own.
+	turn     *ListingTurn
+	turnHeld bool
 }
 
 // DeltaExpiredRecovery is the full refresh the engine hands the observer to
@@ -130,6 +135,9 @@ type RemoteObserverInputs struct {
 	DeltaExpiredRecovery DeltaExpiredRecovery
 	// DebugEvents is the engine's debug event sink; nil reports nothing.
 	DebugEvents func(syncdomain.EngineDebugEvent)
+	// Turn is the watch's listing turn, shared with its periodic full check;
+	// nil when nothing else lists the drive.
+	Turn *ListingTurn
 }
 
 // NewRemoteObserver creates a RemoteObserver from everything it works with.
@@ -148,6 +156,7 @@ func NewRemoteObserver(in *RemoteObserverInputs) *RemoteObserver {
 		clock:               clock,
 		recoverExpiredDelta: in.DeltaExpiredRecovery,
 		debugEvents:         in.DebugEvents,
+		turn:                in.Turn,
 	}
 	obs.Converter = NewPrimaryConverter(in.Baseline, in.DriveID, in.Logger, in.Items)
 	obs.Converter.RemotePathByID = in.RemotePathLookup
@@ -350,8 +359,14 @@ func (o *RemoteObserver) Watch(
 	var outage PollOutageLog
 	var stuck cursorServerErrorTracker
 	var lastRecovery time.Time
+	defer o.giveTurn()
 
 	for {
+		// Before the wake signals are dropped and the poll's start is taken:
+		// what happened during the wait is in what this poll sees.
+		if turnErr := o.takeTurn(ctx); turnErr != nil {
+			return nil // only the end of the run ends the wait
+		}
 		o.drainWakeSignals(wakeCh)
 
 		token := o.CurrentDeltaToken()
@@ -503,6 +518,9 @@ func (o *RemoteObserver) recoverExpiredDeltaInWatch(
 			if result := o.sleepForWatch(ctx, wait, "recovery spacing"); result.stop || result.err != nil {
 				return result
 			}
+			if turnErr := o.takeTurn(ctx); turnErr != nil {
+				return watchStepResult{stop: true}
+			}
 		}
 	}
 	*lastRecovery = o.clock.Now()
@@ -647,12 +665,36 @@ func (o *RemoteObserver) emitWatchBatch(
 	return batch.WaitApplied(ctx)
 }
 
+// takeTurn takes the watch's listing turn, unless Watch holds it already.
+func (o *RemoteObserver) takeTurn(ctx context.Context) error {
+	if o.turn == nil || o.turnHeld {
+		return nil
+	}
+	if err := o.turn.Take(ctx); err != nil {
+		return err
+	}
+	o.turnHeld = true
+
+	return nil
+}
+
+// giveTurn hands the listing turn back, when Watch holds it.
+func (o *RemoteObserver) giveTurn() {
+	if o.turnHeld {
+		o.turnHeld = false
+		o.turn.Give()
+	}
+}
+
+// sleepWatch waits between two polls. It hands the listing turn back first:
+// whatever the last poll listed is saved, or was dropped.
 func (o *RemoteObserver) sleepWatch(
 	ctx context.Context,
 	delay time.Duration,
 	phase string,
 	wakeCh <-chan struct{},
 ) watchStepResult {
+	o.giveTurn()
 	if wakeCh == nil {
 		return o.sleepForWatch(ctx, delay, phase)
 	}
@@ -679,6 +721,7 @@ func (o *RemoteObserver) sleepWatch(
 }
 
 func (o *RemoteObserver) sleepForWatch(ctx context.Context, delay time.Duration, phase string) watchStepResult {
+	o.giveTurn()
 	if sleepErr := o.clock.Sleep(ctx, delay); sleepErr != nil {
 		if syncdomain.RunEnded(ctx, sleepErr) {
 			return watchStepResult{stop: true}
