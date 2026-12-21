@@ -169,6 +169,7 @@ func runOnceScenarios() []func(*testing.T) {
 		TestRunOnce_AFolderDeletedBelowAMovedFolderStaysWhileTheOtherSideUsesIt,
 		TestRunOnce_AFileSwappedIntoADeletedFolderDoesNotStopTheDrive,
 		TestRunOnce_OneNewNameOfAHardLinkedFileIsTheRenameOfOneItem,
+		TestRunOnce_ARespelledHardLinkKeepsItsItemWhenAnotherNameOfItGoes,
 		TestRunOnce_AFileEditedAndMovedIntoAFolderRenamedOnBothSidesLands,
 		TestRunOnce_AnEmptyFolderGivesWayToAFolderWhoseFileWasReplacedHere,
 		TestRunOnce_AMountRootPositionThatIsNotALinkIsRecoveredByAFullEnumeration,

@@ -234,6 +234,58 @@ func TestRunOnce_OneNewNameOfAHardLinkedFileIsTheRenameOfOneItem(t *testing.T) {
 	assertSyncInvariants(t, h)
 }
 
+// Validates: R-2.17.8
+//
+// Of a synced file's names here, all hard links of it, one was deleted and
+// another changed only in case. The changed name is the item it respells, not
+// the deleted one's: OneDrive compares names without case, so no other item
+// can take the name while the respelled one holds it, and that one's delete
+// waited for the name's own content to arrive, on every pass (model test seed
+// 3050127).
+func TestRunOnce_ARespelledHardLinkKeepsItsItemWhenAnotherNameOfItGoes(t *testing.T) {
+	t.Parallel()
+
+	for _, tt := range []struct {
+		name, gone, kept, respelled string
+		folderInPlace               bool
+	}{
+		{name: "deleted", gone: "b", kept: "c", respelled: "C"},
+		{name: "a folder in its place", gone: "b", kept: "c", respelled: "C", folderInPlace: true},
+		{name: "beyond ASCII", gone: "b", kept: "ä", respelled: "Ä"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			remote := newMoveScenarioRemote(driveid.New(syncfixture.EngineTestDriveID))
+			remote.addFile(t, "item-a", "root", "a", "same\n")
+			h := newSyncHarness(t, remote)
+			runScenarioPass(t, h.eng)
+			local := scenarioLocalPath(h.syncRoot)
+			require.NoError(t, os.Link(local("a"), local(tt.gone)))
+			require.NoError(t, os.Link(local("a"), local(tt.kept)))
+			syncHarnessUntilQuiet(t, h)
+			kept, ok := remote.itemAt(tt.kept)
+			require.True(t, ok)
+
+			h.beginRound(t)
+			require.NoError(t, os.Remove(local(tt.gone)))
+			require.NoError(t, os.Rename(local(tt.kept), local(tt.respelled)))
+			want := map[string]string{"a": "same\n", tt.respelled: "same\n"}
+			if tt.folderInPlace {
+				syncfixture.WriteLocalFile(t, h.syncRoot, tt.gone+"/inside.txt", "in\n")
+				want[tt.gone], want[tt.gone+"/inside.txt"] = "/", "in\n"
+			}
+			syncHarnessUntilQuiet(t, h)
+
+			assert.Equal(t, want, remote.tree())
+			respelled, ok := remote.itemAt(tt.respelled)
+			require.True(t, ok)
+			assert.Equal(t, kept.ID, respelled.ID, "the file is respelled, not uploaded again")
+			assertSyncInvariants(t, h)
+		})
+	}
+}
+
 // Validates: R-2.17.6
 //
 // OneDrive edited a file and moved it into a folder both sides renamed

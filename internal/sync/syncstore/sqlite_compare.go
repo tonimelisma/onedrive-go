@@ -148,26 +148,39 @@ local_move_candidates AS (
 ),
 -- One new name is the rename of one item. Two synced names of one file (a
 -- hard link) share its identity, so when both are gone, the entry at a new
--- name matches both items: the first in path order is the one renamed, and
--- the other is a deleted name. Paired with both, the new name was planned as
--- the end of two moves (model test seed 812192). MIN() strips the paths'
+-- name matches both items: one is the item renamed, and the other is a
+-- deleted name. Paired with both, the new name was planned as the end of two
+-- moves (model test seed 812192). The one renamed is the item whose name the
+-- new one only respells (name_key: OneDrive compares names without case), as
+-- no other item can take the name on OneDrive while that item holds it;
+-- otherwise it is the first in path order. MIN() strips the path's
 -- TEXT affinity, and a join key without affinity gets no automatic index:
 -- every path scanned every move, so a local folder rename cost moved items x
--- paths (57 s at 10k items). The CASTs restore it.
+-- paths (57 s at 10k items). The CASTs keep it.
 local_move_sources AS MATERIALIZED (
 	SELECT
-		CAST(MIN(source_path) AS TEXT) AS source_path,
+		CAST(source_path AS TEXT) AS source_path,
 		CAST(target_path AS TEXT) AS target_path,
 		candidate_count
 	FROM (
 		SELECT
 			source_path,
-			MIN(target_path) AS target_path,
-			COUNT(*) AS candidate_count
-		FROM local_move_candidates
-		GROUP BY source_path
+			target_path,
+			candidate_count,
+			ROW_NUMBER() OVER (
+				PARTITION BY target_path
+				ORDER BY name_key(source_path) = name_key(target_path) DESC, source_path
+			) AS preference
+		FROM (
+			SELECT
+				source_path,
+				MIN(target_path) AS target_path,
+				COUNT(*) AS candidate_count
+			FROM local_move_candidates
+			GROUP BY source_path
+		)
 	)
-	GROUP BY target_path
+	WHERE preference = 1
 ),
 local_move_targets AS MATERIALIZED (
 	SELECT

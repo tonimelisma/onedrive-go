@@ -62,6 +62,7 @@ the product fix and the broader tests named, not on a dedicated test.
 
 | Incident | Title | Status | Classification | Last seen | Recurring |
 | --- | --- | --- | --- | --- | --- |
+| LI-20261221-18 | A hard link whose name changed only in case never synced when another name of the file was deleted | fixed | product bug | 2026-12-21 | no |
 | LI-20261221-15 | One failed question about a deleted item kept it here for a quarter of an hour | fixed | product bug | 2026-12-21 | no |
 | LI-20261221-14 | An edit on OneDrive was recorded as synced and never downloaded after a folder rename it refused once | fixed | product bug | 2026-12-21 | no |
 | LI-20261221-16 | A new file in a folder deleted here never arrived once OneDrive renamed a folder above it | fixed | product bug | 2026-12-21 | no |
@@ -176,6 +177,20 @@ the product fix and the broader tests named, not on a dedicated test.
 - Fix: a baseline update that carries an old path is a re-key whatever that
   path is (`TestRunOnce_ARekeyOntoItsOwnPathRecordsNoUnseenEdit`,
   `TestPublicationMutation_ARekeyRecordsNoUnseenEdit`).
+
+## LI-20261221-18: A hard link whose name changed only in case never synced when another name of the file was deleted
+
+- Seen: seed 3050127 of the engine and crash models, in a Linux seed sweep of
+  2026-12-21: a move, a delete and a new folder's files waited on every pass.
+- Evidence: the planner logged a move of b.txt's item to C.md, held for the next
+  pass, and the delete of c.md, which "waits for the create that carries its
+  content" at C.md.
+- Cause: a.txt, b.txt and c.md were hard links of one file. b.txt was deleted and
+  c.md renamed C.md, so C.md matched the items of both, and the first in path
+  order was taken: b.txt's. On OneDrive that item cannot take the name while
+  c.md's holds it, and c.md's delete waited for that move.
+- Fix: among the items a new name matches, the one it only respells is the item
+  renamed (`TestRunOnce_ARespelledHardLinkKeepsItsItemWhenAnotherNameOfItGoes`).
 
 ## LI-20261221-16: A new file in a folder deleted here never arrived once OneDrive renamed a folder above it
 
