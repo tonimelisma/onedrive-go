@@ -513,9 +513,9 @@ not-yet-dispatched old outbox work and any dependents released by already-runnin
 old actions without completing those dependency nodes as success. The next
 runtime plan is rebuilt from current truth and durable retry/block state. If
 local observation fails before replacement runtime installation, retired work
-remains retired and the dirty/full-refresh intent is rescheduled for a later
+remains retired and the replan is rescheduled for a later
 steady-state replan. Idle replans that fail during local observation preserve
-the same dirty/full-refresh intent through that scheduler instead of dropping
+the same replan through that scheduler instead of dropping
 the trigger.
 
 ## Executor Live Preconditions

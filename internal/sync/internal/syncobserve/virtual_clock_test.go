@@ -45,9 +45,8 @@ func TestDirtyBuffer_VirtualTime_FlushesOneQuietPeriodAfterTheLastSignal(t *test
 		syncfixture.VirtualWait(3 * time.Second)
 		buf.MarkDirty()
 
-		batch := <-out
+		<-out
 		assert.Equal(t, 8*time.Second, time.Since(start), "one quiet period after the last signal")
-		assert.False(t, batch.FullRefresh)
 
 		gosynctest.Wait()
 		select {

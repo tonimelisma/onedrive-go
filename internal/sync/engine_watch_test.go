@@ -382,7 +382,7 @@ func TestRunWatch_ProcessBatch_EmptyPlan(t *testing.T) {
 	applied, err := rt.runSteadyStateReplan(ctx, &watchPipeline{
 		bl:   bl,
 		mode: syncdomain.SyncBidirectional,
-	}, syncobserve.DirtyBatch{})
+	})
 	require.NoError(t, err)
 	assert.True(t, applied)
 	assert.Empty(t, rt.currentOutbox())
@@ -419,14 +419,12 @@ func TestRunWatch_BusyRuntimeQueuesPendingReplanInsteadOfOverlappingPrepare(t *t
 	err = rt.handleWatchReplanReady(ctx, &watchPipeline{
 		bl:   bl,
 		mode: syncdomain.SyncBidirectional,
-	}, syncobserve.DirtyBatch{})
+	})
 	require.NoError(t, err)
 	assert.Empty(t, rt.currentOutbox())
 	assert.True(t, rt.hasPendingReplan())
 
-	queued, ok := rt.takePendingReplan()
-	require.True(t, ok)
-	assert.False(t, queued.FullRefresh)
+	assert.True(t, rt.takePendingReplan())
 }
 
 // Validates: R-2.1.3

@@ -635,6 +635,15 @@ returns no delta cursor. The engine still advances the persisted cadence in
 `observation_state` so enumerate-only and mount-root sessions do not fall
 into back-to-back expensive full refreshes.
 
+A periodic refresh that fails, or whose result cannot be saved, is armed again
+by the loop (`retryFullRefresh`) on `retry.FullRefreshPolicy`: after 1 minute,
+doubling to 1 hour, reset by the first one that succeeds. Its saved deadline
+has passed, so arming at that would run it again at once; and only a success
+arms the daily timer, so without this a watch that failed once checked nothing
+again while it ran. A failed refresh asks for no replan, as it changed nothing
+(`TestRunFullRemoteRefreshAsync_AFailedCheckRunsAgainOnABackoff`,
+`TestHandleRemoteObservationBatch_FullRefreshApplyFailureRunsTheCheckAgain`).
+
 That cadence is capability-driven, not websocket-driven:
 
 - delta-based observation schedules the next full remote refresh 24 hours out
@@ -971,7 +980,7 @@ is one steady-state replan entry for that work: refresh local truth, load the
 already-committed remote/current state, build the current plan, reconcile
 runtime state, then append the resulting concrete worker frontier through the
 watch-owned frontier helpers. DirtyBuffer emits only a coarse
-dirty/full-refresh scheduler signal, and that signal feeds only this
+signal that carries nothing, and that signal feeds only this
 steady-state replan path; it does not define a second planning model.
 
 A steady-state replan observed the local tree only (`PassRefreshedLocalOnly`),
@@ -1039,7 +1048,7 @@ new dependents while a pending replan exists, that newly-ready frontier is also
 retired instead of appended to the old outbox. Once running work settles, the
 loop rebuilds from current committed truth plus durable `retry_work` /
 `block_scopes`. If local observation fails before that replacement runtime is
-installed, the retired work stays retired and the same dirty/full-refresh intent
+installed, the retired work stays retired and the same replan
 is rescheduled through `DirtyBuffer` instead of being dropped. The same
 reschedule rule applies when an idle runtime consumes a ready dirty signal
 directly and local observation fails before a replacement runtime is installed.
@@ -1134,8 +1143,8 @@ opposite source/destination peer needed for the mutation.
 
 Watch replan failure policy is also explicit. Pre-authority local observation
 failure is recoverable and reports that no replacement runtime was applied; the
-pending-replan and direct-idle callers reschedule the same dirty/full-refresh
-intent through `DirtyBuffer` rather than restoring retired work or dropping the
+pending-replan and direct-idle callers reschedule the same replan
+through `DirtyBuffer` rather than restoring retired work or dropping the
 trigger. Once the engine starts depending on authoritative current-truth writes
 or runtime state, failure is fatal to the current watch session: remote
 observation apply, observation findings reconciliation, local snapshot commit,

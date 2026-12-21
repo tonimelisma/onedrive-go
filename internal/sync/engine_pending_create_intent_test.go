@@ -146,7 +146,7 @@ func TestWatchRuntime_ReplanKeepsAFreshCreateIntentForTheBatchThatShowsItsFile(t
 	bl, err := eng.baseline.Load(ctx)
 	require.NoError(t, err)
 	pipe := &watchPipeline{bl: bl, mode: syncdomain.SyncBidirectional}
-	applied, err := rt.runSteadyStateReplan(ctx, pipe, syncobserve.DirtyBatch{})
+	applied, err := rt.runSteadyStateReplan(ctx, pipe)
 	require.NoError(t, err)
 	require.True(t, applied)
 	pending, found, err := eng.baseline.PendingCreateAt(ctx, "doc.txt")
@@ -171,7 +171,7 @@ func TestWatchRuntime_ReplanKeepsAFreshCreateIntentForTheBatchThatShowsItsFile(t
 	require.True(t, found)
 	require.Equal(t, landed.ID, pending.ItemID, "the batch claims the empty file for the intent")
 
-	applied, err = rt.runSteadyStateReplan(ctx, pipe, syncobserve.DirtyBatch{})
+	applied, err = rt.runSteadyStateReplan(ctx, pipe)
 	require.NoError(t, err)
 	require.True(t, applied)
 	outbox := rt.currentOutbox()

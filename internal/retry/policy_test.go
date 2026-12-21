@@ -124,6 +124,7 @@ func TestNamedPolicies_LongRunningPolicies(t *testing.T) {
 	t.Parallel()
 
 	assertPolicyShape(t, WatchLocalPolicy(), 0, 1*time.Second, 30*time.Second, 0.0)
+	assertPolicyShape(t, FullRefreshPolicy(), 0, 1*time.Minute, 1*time.Hour, 0.0)
 	assert.Equal(t, 0, WatchRemotePolicy().MaxAttempts)
 	assert.Equal(t, 5*time.Second, WatchRemotePolicy().Base)
 	assert.InDelta(t, 0.0, WatchRemotePolicy().Jitter, 0.0)

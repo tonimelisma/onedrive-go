@@ -340,7 +340,6 @@ func TestEngineFlow_ProcessNormalDecision_SupersededRetiresSubtreeWithoutRetryOr
 
 	batch := rt.resources.dirtyBuf.FlushImmediate()
 	require.NotNil(t, batch)
-	assert.False(t, batch.FullRefresh)
 }
 
 // Validates: R-2.8.7
@@ -954,7 +953,6 @@ func TestEngineFlow_ProcessTrialDecision_SupersededClearsExactRetryAndDiscardsEm
 
 	batch := rt.resources.dirtyBuf.FlushImmediate()
 	require.NotNil(t, batch)
-	assert.False(t, batch.FullRefresh)
 }
 
 func upsertBlockedRetryWorkForTest(t *testing.T, eng *testEngine, path string, scopeKey syncdomain.ScopeKey) {

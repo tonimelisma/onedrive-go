@@ -729,5 +729,4 @@ func TestPhase0_RunFullReconciliationAsync_UsesBufferHandoffInsteadOfDirectDispa
 
 	batch := rt.resources.dirtyBuf.FlushImmediate()
 	require.NotNil(t, batch)
-	assert.False(t, batch.FullRefresh)
 }

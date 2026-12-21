@@ -142,6 +142,15 @@ func (rt *watchRuntime) handleRemoteObservationBatch(
 		}()
 	}
 
+	if batch.RefreshFailed {
+		if ctx.Err() == nil {
+			rt.retryFullRefresh()
+		}
+		rt.deps.emit(syncdomain.EngineDebugEvent{Type: engineDebugEventRemoteRefreshApplied})
+		batch.FinishApplied(nil)
+		return nil
+	}
+
 	if err := rt.applyRemoteObservationBatch(ctx, batch); err != nil {
 		return rt.handleRemoteObservationBatchApplyFailure(ctx, batch, err)
 	}
@@ -149,13 +158,14 @@ func (rt *watchRuntime) handleRemoteObservationBatch(
 	rt.dropGoneCreateIntentsAfterPoll(ctx, batch.PollStartedAt)
 
 	if batch.Source == syncobserve.RemoteObservationBatchFullRefresh {
+		rt.resources.refreshBackoff.Reset()
 		rt.deps.emit(syncdomain.EngineDebugEvent{Type: engineDebugEventRemoteRefreshCommitted})
 	}
 
 	if batch.Source == syncobserve.RemoteObservationBatchFullRefresh && ctx.Err() != nil {
 		rt.deps.logger.Debug("full OneDrive check saved while stopping; the next sync plans from it")
 		if rt.resources.dirtyBuf != nil {
-			rt.resources.dirtyBuf.MarkFullRefresh()
+			rt.resources.dirtyBuf.MarkDirty()
 		}
 		batch.FinishApplied(nil)
 		rt.deps.emit(syncdomain.EngineDebugEvent{Type: engineDebugEventRemoteRefreshApplied})
@@ -190,15 +200,16 @@ func (rt *watchRuntime) handleRemoteObservationBatchApplyFailure(
 
 		return newFatalObserverError(fmt.Errorf("apply %s batch: %w", batch.Source, err))
 	case syncobserve.RemoteObservationBatchFullRefresh:
-		// The full refresh is re-armed below and retried, so this is a
-		// Warn, and a Ctrl-C landing during its commit is not reported.
+		// The full refresh is armed again, so this is a Warn, and a Ctrl-C
+		// landing during its commit is not reported.
 		if ctx.Err() == nil {
 			rt.deps.logger.Warn("Could not save the result of the full OneDrive check; will retry",
 				slog.Any("error", err),
 			)
+			rt.retryFullRefresh()
 		}
 		if rt.resources.dirtyBuf != nil {
-			rt.resources.dirtyBuf.MarkFullRefresh()
+			rt.resources.dirtyBuf.MarkDirty()
 		}
 		rt.deps.emit(syncdomain.EngineDebugEvent{Type: engineDebugEventRemoteRefreshApplied})
 		batch.FinishApplied(nil)
@@ -212,10 +223,6 @@ func (rt *watchRuntime) handleRemoteObservationBatchApplyFailure(
 func (rt *watchRuntime) markDirtyFromRemoteBatch(batch *syncobserve.RemoteObservationBatch) {
 	if rt == nil || rt.resources.dirtyBuf == nil || batch == nil {
 		return
-	}
-
-	if batch.MarkFullRefreshIfIdle {
-		rt.resources.dirtyBuf.MarkFullRefresh()
 	}
 
 	replans := rt.remoteBatchHasPlannerVisibleEffects(batch)

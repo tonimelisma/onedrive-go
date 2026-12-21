@@ -34,12 +34,14 @@ type RemoteObservationBatch struct {
 	// orphansUndecided marks a full refresh that kept an orphan it could not
 	// confirm: the next one is due on the undecided-refresh backoff
 	// (SyncStore.RecordFullRefreshOrphans).
-	OrphansUndecided      bool
-	Findings              syncdomain.ObservationFindingsBatch
-	ShortcutTopology      syncshortcut.ShortcutTopologyBatch
-	ArmFullRefreshTimer   bool
-	MarkFullRefreshIfIdle bool
-	ApplyAck              chan error
+	OrphansUndecided    bool
+	Findings            syncdomain.ObservationFindingsBatch
+	ShortcutTopology    syncshortcut.ShortcutTopologyBatch
+	ArmFullRefreshTimer bool
+	// RefreshFailed marks a full refresh that listed nothing: the loop only
+	// arms its next try.
+	RefreshFailed bool
+	ApplyAck      chan error
 	// fatalErr carries a panic recovered in the full-refresh goroutine. The
 	// loop returns it instead of applying the batch, so the mount fails the
 	// way an observer panic fails it (recoverObserverPanic).
@@ -108,7 +110,6 @@ func (batch *RemoteObservationBatch) DeferredProgress() *RemoteObservationBatch 
 	clone.Findings = syncdomain.ObservationFindingsBatch{}
 	clone.ShortcutTopology = syncshortcut.ShortcutTopologyBatch{}
 	clone.ArmFullRefreshTimer = false
-	clone.MarkFullRefreshIfIdle = false
 	clone.ApplyAck = nil
 
 	return &clone

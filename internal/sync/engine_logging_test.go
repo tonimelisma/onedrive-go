@@ -13,7 +13,6 @@ import (
 
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
-	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncobserve"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncshortcut"
 	"github.com/tonimelisma/onedrive-go/internal/synctest"
@@ -213,7 +212,7 @@ func TestEngineLog_NamesEachActionANewPlanRetires(t *testing.T) {
 	rt.sched.Queued(queued)
 	rt.replaceOutbox([]*syncdomain.TrackedAction{queued})
 
-	rt.queuePendingReplan(syncobserve.DirtyBatch{})
+	rt.queuePendingReplan()
 
 	retired := requireOneRecord(t, capture, "action not run: a new plan replaces the one it is from", "old.txt")
 	assert.Equal(t, "7", retired.Attrs["action_id"])

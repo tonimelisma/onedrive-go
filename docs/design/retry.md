@@ -62,6 +62,7 @@ rely on transport-level retry loops for action execution.
 | `WatchLocalPolicy()` | Local observer error recovery | 0 (infinite) | 1s | 30s |
 | `ReconcilePolicy()` | Engine-owned durable retry timing for `retry_work` | 0 (infinite) | 1s | 1h |
 | `WatchRemotePolicy()` | Remote observer error recovery | 0 (infinite) | 5s | 5m |
+| `FullRefreshPolicy()` | Failed full check of OneDrive in watch mode | 0 (infinite) | 1m | 1h |
 
 `MaxAttempts` counts every attempt, the first included, for every consumer:
 `RetryTransport`, the graph quirk retries, and the driveops visibility waits.
