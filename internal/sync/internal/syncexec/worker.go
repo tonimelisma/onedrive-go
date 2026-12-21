@@ -57,8 +57,11 @@ type WorkerPool struct {
 	// clock starts the pool's goroutines.
 	clock syncdomain.SyncClock
 
-	cancel    context.CancelCauseFunc
+	cancel context.CancelCauseFunc
+	// wg counts the workers, and closer the goroutine that waits for them,
+	// logs the pool's end and closes completions.
 	wg        stdsync.WaitGroup
+	closer    stdsync.WaitGroup
 	closeOnce stdsync.Once
 }
 
@@ -120,6 +123,7 @@ func (wp *WorkerPool) Start(ctx context.Context, total int) {
 		wp.clock.Go(func() { wp.worker(ctx) })
 	}
 
+	wp.closer.Add(1)
 	wp.clock.Go(wp.closeCompletionsWhenWorkersExit)
 
 	wp.logger.Info("worker pool started",
@@ -131,19 +135,23 @@ func (wp *WorkerPool) Start(ctx context.Context, total int) {
 // worker has returned, so the engine-owned completion loop ends. Waiting and
 // a close through sync.Once cannot panic, so it needs no boundary.
 func (wp *WorkerPool) closeCompletionsWhenWorkersExit() {
+	defer wp.closer.Done()
+
 	wp.wg.Wait()
 	wp.logger.Debug("worker pool stopped")
 	wp.closeCompletions()
 }
 
-// Stop cancels all in-flight work, waits for goroutines to exit, and closes
-// the completions channel so the engine-owned completion loop can terminate.
+// Stop cancels all in-flight work and waits for every goroutine Start began,
+// so nothing of the pool runs or logs after it returns. The last of them
+// closes the completions channel, which ends the engine-owned completion loop;
+// a pool never started has none, so Stop closes the channel itself.
 func (wp *WorkerPool) Stop() {
 	if wp.cancel != nil {
 		wp.cancel(ErrWorkerPoolStopped)
 	}
 
-	wp.wg.Wait()
+	wp.closer.Wait()
 	wp.closeCompletions()
 }
 

@@ -5,11 +5,13 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"sync"
 	"sync/atomic"
 	"testing"
+	gosynctest "testing/synctest"
 	"time"
 
 	"github.com/stretchr/testify/assert"
@@ -229,6 +231,60 @@ func TestWorkerPool_StopIsIdempotentAfterCompletionsClose(t *testing.T) {
 	pool.Stop()
 	pool.Stop()
 }
+
+// Validates: R-6.3.4
+//
+// Every goroutine the pool started has ended when Stop returns, the one that
+// logs the pool's end and closes the completions channel included: here that
+// goroutine is held in its log line, and Stop waits for it.
+func TestWorkerPool_StopWaitsForEveryGoroutineItStarted(t *testing.T) {
+	t.Parallel()
+
+	cfg, mgr, _ := newWorkerTestSetup(t)
+	gosynctest.Test(t, func(t *testing.T) {
+		held := &heldLogHandler{message: "worker pool stopped", release: make(chan struct{})}
+		pool := NewWorkerPool(WorkerPoolInputs{
+			Config: cfg, Dispatch: make(chan *syncdomain.TrackedAction), Store: mgr, Logger: slog.New(held), CompletionBuffer: 1,
+		})
+		pool.Start(t.Context(), 1)
+
+		stopped := make(chan struct{})
+		go func() {
+			pool.Stop()
+			close(stopped)
+		}()
+		gosynctest.Wait()
+		select {
+		case <-stopped:
+			assert.Fail(t, "Stop returned while a goroutine of the pool was still running")
+		default:
+		}
+
+		close(held.release)
+		<-stopped
+	})
+}
+
+// heldLogHandler holds the goroutine that logs message until release closes,
+// and drops every record.
+type heldLogHandler struct {
+	message string
+	release chan struct{}
+}
+
+func (h *heldLogHandler) Enabled(context.Context, slog.Level) bool { return true }
+
+func (h *heldLogHandler) Handle(_ context.Context, record slog.Record) error { //nolint:gocritic // slog.Handler's signature
+	if record.Message == h.message {
+		<-h.release
+	}
+
+	return nil
+}
+
+func (h *heldLogHandler) WithAttrs([]slog.Attr) slog.Handler { return h }
+
+func (h *heldLogHandler) WithGroup(string) slog.Handler { return h }
 
 func TestWorkerPool_SendResultDropsWhenContextCancellationWins(t *testing.T) {
 	t.Parallel()
