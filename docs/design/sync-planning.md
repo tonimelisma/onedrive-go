@@ -924,8 +924,17 @@ every sync would leave all three moves for the next one. A local move whose targ
 lies inside the destination of a local folder move of the plan, from a
 source outside the folder, lands inside the folder at its path here first,
 and the folder's move carries it, when an item leaving the folder needs the
-path it vacates (`landsInsideBeforeItMoves`; the folder's move waits for it,
-`landsInTheFolderMoveCarries`): a file parked inside a folder for a swap on
+path it vacates, or when the item leaves the folder whose place the moving one
+takes, which goes only once the item has left it
+(`landsInsideBeforeItMoves`; the folder's move waits for it,
+`landsInTheFolderMoveCarries`). The second case is OneDrive moving `p/f` into
+`x`, deleting `p` and renaming `x` to `p`: the file's path never changes, so its
+move had nothing to do and was put off on every pass, with the delete and the
+rename waiting for it. Its freshness check takes the item at its old path on
+OneDrive as planned (`TestPlannerPairs_AFileMovesIntoTheFolderThatReplacesItsOwn`,
+`TestRunOnce_AFileMovedIntoTheFolderThatReplacesItsOwnEndsInOneSync`,
+`TestActionFreshness_LocalMoveOfAnItemThatKeepsItsPathOnOneDriveIsFresh`).
+The first: a file parked inside a folder for a swap on
 OneDrive, the file at its target moving into the folder's destination, and
 the folder moving waited on each other in a cycle dropped on every pass
 (`TestComposeMoves_AFileWhoseTargetIsInAMovingFolderLandsInsideItFirst`,

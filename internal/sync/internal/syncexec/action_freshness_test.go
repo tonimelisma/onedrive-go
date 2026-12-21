@@ -684,6 +684,26 @@ func TestActionFreshness_LocalMoveOfAFolderMadeAgainHereRejectsAnotherFolder(t *
 	}
 }
 
+// Validates: R-2.17.6
+//
+// A local move whose item is back at its old path on OneDrive was undone there.
+// An item that moves into a folder which then takes the place of its own keeps
+// one path on OneDrive (MovedRemotePath), so finding it there is as planned.
+func TestActionFreshness_LocalMoveOfAnItemThatKeepsItsPathOnOneDriveIsFresh(t *testing.T) {
+	t.Parallel()
+
+	for remotePath, fresh := range map[string]bool{"p/f": true, "q/f": false, "": false} {
+		got := evaluateMoveEndpointFreshness(&syncdomain.Action{
+			Type: syncdomain.ActionLocalMove, Path: "x/f", OldPath: "p/f", ItemID: "item-f", MovedRemotePath: remotePath,
+			View: &syncdomain.PathView{Path: "x/f"},
+		}, actionFreshnessInputs{
+			RemoteTruthKnown: true, RemoteAtMovePeerFound: true,
+			RemoteAtMovePeer: &syncdomain.RemoteStateRow{Path: "p/f", ItemID: "item-f"},
+		})
+		assert.Equal(t, fresh, got.Fresh, "OneDrive holds it at %q", remotePath)
+	}
+}
+
 // Validates: R-6.2.16
 //
 // The executor's decisions on the action type panic with OutsideTheEnum on a

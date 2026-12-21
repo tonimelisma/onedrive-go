@@ -633,6 +633,12 @@ func (e *moveEmitter) landsWhereAFolderAboveItLeaves(side moveCoord, oldPath, ne
 // for it, while the folder waited for a child to leave, which waited for the
 // path n vacates: here d/c.swap-1.md, parked by an earlier pass of a swap on
 // OneDrive, moving to c.md, c.md moving into d's destination, and d moving.
+//
+// An item that leaves the folder whose place the moving one takes lands so
+// too: that folder goes only once the item has left it. Where OneDrive moved
+// d/a.txt into e, deleted d and renamed e to d, the file's path is the same
+// before and after, so a move to it had nothing to do and was put off on every
+// pass, with the delete and the rename waiting for it.
 func (e *moveEmitter) landsInsideBeforeItMoves(n *moveNode, side moveCoord, oldPath, newPath string, earlier *composedMove) (string, bool) {
 	if side != moveCoordLocal || earlier.side != moveCoordLocal || e.nodes[earlier.key].itemType != syncdomain.ItemTypeFolder ||
 		!strings.HasPrefix(newPath, earlier.newPath+"/") || pathAtOrBelow(oldPath, earlier.oldPath) ||
@@ -641,7 +647,7 @@ func (e *moveEmitter) landsInsideBeforeItMoves(n *moveNode, side moveCoord, oldP
 		// move to: n waits for that folder to leave it first.
 		return "", false
 	}
-	if !e.childLeavesForPath(earlier.oldPath, oldPath) {
+	if !e.childLeavesForPath(earlier.oldPath, oldPath) && !pathAtOrBelow(oldPath, earlier.newPath) {
 		return "", false
 	}
 	before := earlier.oldPath + strings.TrimPrefix(newPath, earlier.newPath)

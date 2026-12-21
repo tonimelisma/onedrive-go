@@ -2487,6 +2487,24 @@ func TestPlannerPairs_NewItemsAtOnePathInTwoFoldersAreNotPaired(t *testing.T) {
 
 // Validates: R-2.17.6
 //
+// OneDrive empties p into x, deletes p and renames x to p, so f sits at p/f
+// before and after, in another folder. Here f moves into x first, p goes, and
+// x takes its place, with f's name kept or changed on the way; every run, with
+// each step refused once, converges. The same change made here goes up too.
+func TestPlannerPairs_AFileMovesIntoTheFolderThatReplacesItsOwn(t *testing.T) {
+	t.Parallel()
+
+	for _, into := range []string{"x/f", "x/g"} {
+		replaced := []exEdit{
+			{kind: exMoveFile, from: "p/f", to: into}, {kind: exDeleteFolder, from: "p"}, {kind: exMoveFolder, from: "x", to: "p"},
+		}
+		requirePairKeepsEveryInvariant(t, &exPair{start: exStartNamed(t, "synced"), remote: replaced})
+		requirePairKeepsEveryInvariant(t, &exPair{start: exStartNamed(t, "synced"), local: replaced})
+	}
+}
+
+// Validates: R-2.17.6
+//
 // From the held start, here p moved into the new x and the held folder,
 // which OneDrive keeps at the new x's path, into p (as x/p/x2 or as x/p/f,
 // where f, which OneDrive keeps in p, leaves p for the new x). The new x is

@@ -63,6 +63,7 @@ the product fix and the broader tests named, not on a dedicated test.
 | Incident | Title | Status | Classification | Last seen | Recurring |
 | --- | --- | --- | --- | --- | --- |
 | LI-20261221-14 | An edit on OneDrive was recorded as synced and never downloaded after a folder rename it refused once | fixed | product bug | 2026-12-21 | no |
+| LI-20261221-11 | A file moved on OneDrive into the folder that then replaced its own held every change around it | fixed | product bug | 2026-12-21 | no |
 | LI-20261221-12 | Two new folders at one path in two folders were recorded as one | fixed | product bug | 2026-12-21 | no |
 | LI-20261221-08 | Folders OneDrive turned inside out never synced when it made something new in the inner one | fixed | product bug | 2026-12-21 | no |
 | LI-20261221-07 | A folder's move waited for ever for a new folder that held its place | fixed | product bug | 2026-12-21 | no |
@@ -157,6 +158,24 @@ the product fix and the broader tests named, not on a dedicated test.
 - Fix: a baseline update that carries an old path is a re-key whatever that
   path is (`TestRunOnce_ARekeyOntoItsOwnPathRecordsNoUnseenEdit`,
   `TestPublicationMutation_ARekeyRecordsNoUnseenEdit`).
+
+## LI-20261221-11: A file moved on OneDrive into the folder that then replaced its own held every change around it
+
+- Seen: seed 3233422 of `TestPlannerModel_RandomTriplesConverge` in a Linux
+  seed sweep of 2026-12-21: every pass planned nothing and the two sides stayed
+  different.
+- Evidence: "move waits for the next pass" for `d/a.txt` with one and the same
+  local, remote and target path, then the delete of `d`, the rename of `e` and a
+  new folder held for that move.
+- Cause: OneDrive moved `d/a.txt` into `e`, deleted `d` and renamed `e` to `d`.
+  The file is in another folder at the same path. The planner compared the two
+  paths, found nothing to move and put the item off. Planned, the move was then
+  refused as out of date by the worker, which read the file at its old path on
+  OneDrive as a move undone there.
+- Fix: the file moves into `e` first, `d` goes, and `e` takes its place; the
+  worker expects the file at that path on OneDrive
+  (`TestPlannerPairs_AFileMovesIntoTheFolderThatReplacesItsOwn`,
+  `TestRunOnce_AFileMovedIntoTheFolderThatReplacesItsOwnEndsInOneSync`).
 
 ## LI-20261221-12: Two new folders at one path in two folders were recorded as one
 
