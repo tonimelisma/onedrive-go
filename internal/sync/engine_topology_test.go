@@ -67,7 +67,6 @@ func TestApplyShortcutObservationBatch_PersistsParentStateBeforeHandler(t *testi
 				LocalAlias:        "Docs",
 				RemoteDriveID:     "drive-1",
 				RemoteItemID:      "target-1",
-				Complete:          true,
 			}},
 		},
 	})

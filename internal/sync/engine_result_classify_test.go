@@ -187,11 +187,10 @@ func TestClassifyResult_SuccessAndShutdown(t *testing.T) {
 			name: "success",
 			in:   &syncdomain.ActionCompletion{Success: true},
 			want: syncdomain.ResultDecision{
-				Class:         resultSuccess,
-				ConditionKey:  "",
-				Persistence:   syncdomain.PersistNone,
-				RecordSuccess: true,
-				TrialHint:     syncdomain.TrialHintRelease,
+				Class:        resultSuccess,
+				ConditionKey: "",
+				Persistence:  syncdomain.PersistNone,
+				TrialHint:    syncdomain.TrialHintRelease,
 			},
 		},
 		{
@@ -540,8 +539,6 @@ func TestPermissionCapabilityFallbacks(t *testing.T) {
 		HTTPStatus: http.StatusServiceUnavailable,
 	})))
 	assert.Equal(t, syncdomain.ScopeKey{}, deriveScopeKey(syncexec.CompletionForTest(&syncdomain.ActionCompletion{HTTPStatus: http.StatusForbidden})))
-	assert.Equal(t, "drive:"+driveID.String(), (&syncdomain.ActionCompletion{DriveID: driveID}).ThrottleTargetKey())
-	assert.Empty(t, (&syncdomain.ActionCompletion{}).ThrottleTargetKey())
 }
 
 // Validates: R-2.10.60, R-2.10.61, R-2.10.62

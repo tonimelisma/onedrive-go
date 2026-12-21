@@ -17,8 +17,7 @@ import (
 )
 
 type sharedTarget struct {
-	Ref           sharedref.Ref
-	OriginalInput string
+	Ref sharedref.Ref
 }
 
 func (t sharedTarget) Selector() string {
@@ -50,8 +49,7 @@ func resolveSharedTargetBootstrap(
 			"remote_drive_id", ref.RemoteDriveID, "remote_item_id", ref.RemoteItemID)
 
 		return &sharedTarget{
-			Ref:           ref,
-			OriginalInput: input,
+			Ref: ref,
 		}, true, nil
 	}
 
@@ -80,7 +78,6 @@ func resolveSharedTargetBootstrap(
 			RemoteDriveID: item.RemoteDriveID,
 			RemoteItemID:  item.RemoteItemID,
 		},
-		OriginalInput: input,
 	}, true, nil
 }
 

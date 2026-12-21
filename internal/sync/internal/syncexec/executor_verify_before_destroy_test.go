@@ -99,7 +99,7 @@ func TestExecuteRemoteDelete_LocalPathReappearedIsSuperseded(t *testing.T) {
 	identity, err := cfg.syncTree.RootIdentity()
 	require.NoError(t, err)
 	identity.Inode++
-	cfg.syncRootIdentity = syncdomain.FixedSyncRootIdentity(&identity)
+	cfg.syncRootIdentity = syncdomain.NewSyncRootIdentity(syncdomain.ResolvedSyncRoot{Expected: &identity}, "")
 	outcome = NewExecution(cfg, syncfixture.EmptyBaseline()).ExecuteRemoteDelete(t.Context(), action)
 	syncfixture.RequireOutcomeFailure(t, &outcome)
 	require.ErrorIs(t, outcome.Error, syncdomain.ErrMountRootUnavailable)

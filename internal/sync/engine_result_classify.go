@@ -28,9 +28,8 @@ const (
 func classifyResult(r *syncdomain.ActionCompletion) syncdomain.ResultDecision {
 	if r.Success {
 		return withRuntimeSummary(&syncdomain.ResultDecision{
-			Class:         resultSuccess,
-			RecordSuccess: true,
-			TrialHint:     syncdomain.TrialHintRelease,
+			Class:     resultSuccess,
+			TrialHint: syncdomain.TrialHintRelease,
 		})
 	}
 
@@ -448,8 +447,7 @@ func hasPermissionActionContext(r *syncdomain.ActionCompletion) bool {
 // conditionKeyForRuntimeResult maps one execution-time classified result into
 // the shared condition family used by logs, watch summaries, and status. A
 // transient runtime condition (a timeout, a conflict, a locked item) is an
-// expected failure that is retried, so it has no family; it used to be filed
-// as the unexpected condition. A failure with no condition at all is the
+// expected failure that is retried, so it has no family. A failure with no condition at all is the
 // unexpected condition, and a result that is not a failure has none.
 func conditionKeyForRuntimeResult(class errclass.Class, conditionType syncdomain.IssueType) syncdomain.ConditionKey {
 	if key, ok := syncdomain.ConditionKeyForIssueType(conditionType); ok {

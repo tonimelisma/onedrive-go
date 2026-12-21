@@ -9,11 +9,9 @@ package sync
 // has no reader. Watch keeps the runtime alive across timer ticks and
 // observation batches, so all four requests mean something.
 //
-// This was previously expressed by passing `watch *watchRuntime` into
-// engineFlow methods and nil-checking it at nineteen sites -- a parent taking
-// its own child as a nullable parameter, since watchRuntime embeds *engineFlow.
-// The no-op implementation states the same thing as a fact about the domain
-// rather than as an absence to be checked for.
+// The no-op implementation states that as a fact about the domain, so no
+// engineFlow method takes a nullable *watchRuntime, its own child, and checks
+// for its absence.
 type runtimeSignals interface {
 	// armHeldTimers asks the runtime to schedule the next due held retry or
 	// trial, whichever comes first.

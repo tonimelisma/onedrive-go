@@ -368,7 +368,7 @@ func (tm *TransferManager) publishPartial(target TargetFS, partialPath, targetPa
 
 	// Atomic rename: .partial -> target. On failure the .partial file is
 	// intentionally preserved so the next attempt can resume from it rather
-	// than re-downloading the entire file (B-207).
+	// than re-downloading the entire file.
 	if err := target.Rename(partialPath, targetPath); err != nil {
 		return fmt.Errorf("moving the download into place: %w", err)
 	}
@@ -447,7 +447,7 @@ func (tm *TransferManager) downloadToVerifiedPartial(
 	ctx context.Context, driveID driveid.ID, itemID, partialPath, targetPath string, resumable bool, opts DownloadOpts,
 ) (*DownloadResult, error) {
 	// Go 1.22 range-over-int: `range N` iterates 0..N-1, so `range maxRetries+1`
-	// gives exactly maxRetries+1 iterations (1 initial + maxRetries retries) (B-221).
+	// gives exactly maxRetries+1 iterations (1 initial + maxRetries retries).
 	maxRetries := resolveMaxRetries(opts.MaxHashRetries)
 	mismatches := make([]downloadAttempt, 0, maxRetries+1)
 
@@ -796,7 +796,7 @@ func downloadPartialName(base, versionTag string) string {
 // catch a splice of two versions.
 //
 // The .partial file is opened before stat to avoid a TOCTOU race where the
-// file could be deleted between stat and open (B-211). If open fails with
+// file could be deleted between stat and open. If open fails with
 // ErrNotExist, we fall through to a fresh download.
 //
 // resumable says partialPath is the file's own partial; a single-use one
@@ -929,7 +929,7 @@ func (tm *TransferManager) freshDownload(
 
 // resumeDownloadFromFile appends bytes to an already-open .partial file using
 // Range requests, then hashes the complete file from byte 0. The caller opens
-// the file and passes it to avoid a TOCTOU race (B-211).
+// the file and passes it to avoid a TOCTOU race.
 func (tm *TransferManager) resumeDownloadFromFile(
 	ctx context.Context, driveID driveid.ID, itemID string,
 	rd RangeDownloader, f *os.File, partialPath string, existingSize int64, opts DownloadOpts,

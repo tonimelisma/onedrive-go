@@ -18,8 +18,8 @@ func TestUpsertRetryWorkAndPruneToCurrentActions(t *testing.T) {
 	store := newTestStore(t)
 	ctx := t.Context()
 
-	require.NoError(t, store.UpsertRetryWork(ctx, syncfixture.TestDelayedRetryWorkRow("keep.txt", "", syncdomain.ActionUpload, 2, 10)))
-	require.NoError(t, store.UpsertRetryWork(ctx, syncfixture.TestDelayedRetryWorkRow("drop.txt", "", syncdomain.ActionDownload, 1, 20)))
+	require.NoError(t, store.UpsertRetryWorkForTest(ctx, syncfixture.TestDelayedRetryWorkRow("keep.txt", "", syncdomain.ActionUpload, 2, 10)))
+	require.NoError(t, store.UpsertRetryWorkForTest(ctx, syncfixture.TestDelayedRetryWorkRow("drop.txt", "", syncdomain.ActionDownload, 1, 20)))
 
 	pruned, err := store.PruneRetryWorkToCurrentActions(ctx, []syncdomain.RetryWorkKey{
 		{Path: "keep.txt", ActionType: syncdomain.ActionUpload},
@@ -42,8 +42,8 @@ func TestRetryWorkPruneDistinguishesOldPathSemanticWork(t *testing.T) {
 	store := newTestStore(t)
 	ctx := t.Context()
 
-	require.NoError(t, store.UpsertRetryWork(ctx, syncfixture.TestDelayedRetryWorkRow("dest.txt", "src-a.txt", syncdomain.ActionRemoteMove, 1, 1)))
-	require.NoError(t, store.UpsertRetryWork(ctx, syncfixture.TestDelayedRetryWorkRow("dest.txt", "src-b.txt", syncdomain.ActionRemoteMove, 1, 1)))
+	require.NoError(t, store.UpsertRetryWorkForTest(ctx, syncfixture.TestDelayedRetryWorkRow("dest.txt", "src-a.txt", syncdomain.ActionRemoteMove, 1, 1)))
+	require.NoError(t, store.UpsertRetryWorkForTest(ctx, syncfixture.TestDelayedRetryWorkRow("dest.txt", "src-b.txt", syncdomain.ActionRemoteMove, 1, 1)))
 
 	_, err := store.PruneRetryWorkToCurrentActions(ctx, []syncdomain.RetryWorkKey{
 		{Path: "dest.txt", OldPath: "src-b.txt", ActionType: syncdomain.ActionRemoteMove},
@@ -65,10 +65,10 @@ func TestRetryWorkReadyAndTrialCandidateQueries(t *testing.T) {
 	ctx := t.Context()
 	now := time.Unix(50, 0)
 
-	require.NoError(t, store.UpsertRetryWork(ctx, syncfixture.TestDelayedRetryWorkRow("retry-now.txt", "", syncdomain.ActionDownload, 1, now.UnixNano())))
-	require.NoError(t, store.UpsertRetryWork(ctx, syncfixture.TestDelayedRetryWorkRow("retry-later.txt", "", syncdomain.ActionUpload, 1, now.Add(time.Hour).UnixNano())))
+	require.NoError(t, store.UpsertRetryWorkForTest(ctx, syncfixture.TestDelayedRetryWorkRow("retry-now.txt", "", syncdomain.ActionDownload, 1, now.UnixNano())))
+	require.NoError(t, store.UpsertRetryWorkForTest(ctx, syncfixture.TestDelayedRetryWorkRow("retry-later.txt", "", syncdomain.ActionUpload, 1, now.Add(time.Hour).UnixNano())))
 	seedBlockScopeForTest(t, store, syncdomain.SKService())
-	require.NoError(t, store.UpsertRetryWork(ctx, testBlockedRetryWorkRow("blocked.txt", "", syncdomain.ActionRemoteDelete, syncdomain.SKService(), 2)))
+	require.NoError(t, store.UpsertRetryWorkForTest(ctx, testBlockedRetryWorkRow("blocked.txt", "", syncdomain.ActionRemoteDelete, syncdomain.SKService(), 2)))
 
 	blocked, err := store.ListBlockedRetryWork(ctx)
 	require.NoError(t, err)
@@ -96,11 +96,11 @@ func TestReadDriveStatusSnapshot_RetryingIgnoresBlockedAndLowAttemptRows(t *test
 	store := newTestStore(t)
 	ctx := t.Context()
 
-	require.NoError(t, store.UpsertRetryWork(ctx, syncfixture.TestDelayedRetryWorkRow("retrying-a.txt", "", syncdomain.ActionUpload, 3, 10)))
-	require.NoError(t, store.UpsertRetryWork(ctx, syncfixture.TestDelayedRetryWorkRow("retrying-b.txt", "", syncdomain.ActionDownload, 4, 20)))
+	require.NoError(t, store.UpsertRetryWorkForTest(ctx, syncfixture.TestDelayedRetryWorkRow("retrying-a.txt", "", syncdomain.ActionUpload, 3, 10)))
+	require.NoError(t, store.UpsertRetryWorkForTest(ctx, syncfixture.TestDelayedRetryWorkRow("retrying-b.txt", "", syncdomain.ActionDownload, 4, 20)))
 	seedBlockScopeForTest(t, store, syncdomain.SKService())
-	require.NoError(t, store.UpsertRetryWork(ctx, testBlockedRetryWorkRow("blocked.txt", "", syncdomain.ActionRemoteDelete, syncdomain.SKService(), 7)))
-	require.NoError(t, store.UpsertRetryWork(ctx, syncfixture.TestDelayedRetryWorkRow("fresh.txt", "", syncdomain.ActionUpload, 2, 30)))
+	require.NoError(t, store.UpsertRetryWorkForTest(ctx, testBlockedRetryWorkRow("blocked.txt", "", syncdomain.ActionRemoteDelete, syncdomain.SKService(), 7)))
+	require.NoError(t, store.UpsertRetryWorkForTest(ctx, syncfixture.TestDelayedRetryWorkRow("fresh.txt", "", syncdomain.ActionUpload, 2, 30)))
 
 	snapshot, err := store.ReadDriveStatusSnapshot(ctx)
 	require.NoError(t, err)
@@ -116,10 +116,10 @@ func TestRetryWorkScopeReadyAndDeleteHelpers(t *testing.T) {
 	ctx := t.Context()
 	now := time.Unix(75, 0).UnixNano()
 
-	require.NoError(t, store.UpsertRetryWork(ctx, syncfixture.TestDelayedRetryWorkRow("delete-me.txt", "", syncdomain.ActionUpload, 1, 1)))
+	require.NoError(t, store.UpsertRetryWorkForTest(ctx, syncfixture.TestDelayedRetryWorkRow("delete-me.txt", "", syncdomain.ActionUpload, 1, 1)))
 	seedBlockScopeForTest(t, store, syncdomain.SKService())
-	require.NoError(t, store.UpsertRetryWork(ctx, testBlockedRetryWorkRow("blocked-a.txt", "", syncdomain.ActionRemoteDelete, syncdomain.SKService(), 2)))
-	require.NoError(t, store.UpsertRetryWork(ctx, testBlockedRetryWorkRow("blocked-b.txt", "", syncdomain.ActionRemoteDelete, syncdomain.SKService(), 3)))
+	require.NoError(t, store.UpsertRetryWorkForTest(ctx, testBlockedRetryWorkRow("blocked-a.txt", "", syncdomain.ActionRemoteDelete, syncdomain.SKService(), 2)))
+	require.NoError(t, store.UpsertRetryWorkForTest(ctx, testBlockedRetryWorkRow("blocked-b.txt", "", syncdomain.ActionRemoteDelete, syncdomain.SKService(), 3)))
 
 	require.NoError(t, deleteRetryWorkByWorkTx(ctx, store.db, syncdomain.RetryWorkKey{
 		Path:       "delete-me.txt",
@@ -281,7 +281,7 @@ func TestClearBlockedRetryWork_RemovesOnlyMatchingScopedWork(t *testing.T) {
 
 	other := syncfixture.TestRetryWorkRow("blocked.txt", "old.txt", syncdomain.ActionRemoteMove)
 	other = *testBlockedRetryWorkRow(other.Path, other.OldPath, other.ActionType, syncdomain.SKService(), 2)
-	require.NoError(t, store.UpsertRetryWork(ctx, &other))
+	require.NoError(t, store.UpsertRetryWorkForTest(ctx, &other))
 
 	cleared, err := store.ClearBlockedRetryWork(ctx, syncdomain.RetryWorkKey{
 		Path:       "blocked.txt",
@@ -342,7 +342,7 @@ func TestResolveRetryWork_PreservesUnrelatedRetryWorkOnSamePath(t *testing.T) {
 
 	other := syncfixture.TestRetryWorkRow("docs/report.txt", "old.txt", syncdomain.ActionRemoteMove)
 	other = *syncfixture.TestDelayedRetryWorkRow(other.Path, other.OldPath, other.ActionType, 2, time.Now().Add(time.Minute).UnixNano())
-	require.NoError(t, store.UpsertRetryWork(ctx, &other))
+	require.NoError(t, store.UpsertRetryWorkForTest(ctx, &other))
 
 	_, found, err := store.ResolveRetryWork(ctx, syncdomain.RetryWorkKey{
 		Path:       "docs/report.txt",
@@ -366,7 +366,7 @@ func TestResolveRetryWork_DeletesRetryWorkWithoutIssueRow(t *testing.T) {
 
 	row := syncfixture.TestRetryWorkRow("docs/report.txt", "old.txt", syncdomain.ActionRemoteMove)
 	row = *syncfixture.TestDelayedRetryWorkRow(row.Path, row.OldPath, row.ActionType, 3, time.Now().Add(time.Minute).UnixNano())
-	require.NoError(t, store.UpsertRetryWork(ctx, &row))
+	require.NoError(t, store.UpsertRetryWorkForTest(ctx, &row))
 
 	resolved, found, err := store.ResolveRetryWork(ctx, syncdomain.RetryWorkKey{
 		Path:       "docs/report.txt",
@@ -399,8 +399,8 @@ func TestScanRetryWorkRow_ConditionTypeMustBeEmptyOrAMember(t *testing.T) {
 
 	actionable := syncfixture.TestDelayedRetryWorkRow("refused.txt", "", syncdomain.ActionUpload, 1, 1)
 	actionable.ConditionType = syncdomain.IssuePathTooLong
-	require.NoError(t, store.UpsertRetryWork(ctx, actionable))
-	require.NoError(t, store.UpsertRetryWork(ctx, syncfixture.TestDelayedRetryWorkRow("transient.txt", "", syncdomain.ActionDownload, 1, 1)))
+	require.NoError(t, store.UpsertRetryWorkForTest(ctx, actionable))
+	require.NoError(t, store.UpsertRetryWorkForTest(ctx, syncfixture.TestDelayedRetryWorkRow("transient.txt", "", syncdomain.ActionDownload, 1, 1)))
 
 	rows, err := store.ListRetryWork(ctx)
 	require.NoError(t, err)
@@ -430,7 +430,7 @@ func TestUpsertRetryWork_RefusesAConditionTypeNoMemberHas(t *testing.T) {
 
 	row := syncfixture.TestDelayedRetryWorkRow("refused.txt", "", syncdomain.ActionUpload, 1, 1)
 	row.ConditionType = syncdomain.IssueType("path_too_long_v2")
-	require.ErrorContains(t, store.UpsertRetryWork(ctx, row), `unknown condition type "path_too_long_v2"`)
+	require.ErrorContains(t, store.UpsertRetryWorkForTest(ctx, row), `unknown condition type "path_too_long_v2"`)
 
 	rows, err := store.ListRetryWork(ctx)
 	require.NoError(t, err)

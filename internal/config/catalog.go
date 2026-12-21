@@ -70,14 +70,9 @@ type CatalogDrive struct {
 	OwnerAccountCanonical string `json:"owner_account_canonical_id,omitempty"`
 	DriveType             string `json:"drive_type"`
 	DisplayName           string `json:"display_name,omitempty"`
-	SiteName              string `json:"site_name,omitempty"`
-	LibraryName           string `json:"library_name,omitempty"`
-	SharedOwnerName       string `json:"shared_owner_name,omitempty"`
-	SharedOwnerEmail      string `json:"shared_owner_email,omitempty"`
 	CachedAt              string `json:"cached_at,omitempty"`
 	PrimaryForAccount     bool   `json:"primary_for_account,omitempty"`
 	RemoteDriveID         string `json:"remote_drive_id,omitempty"`
-	SiteID                string `json:"site_id,omitempty"`
 }
 
 // ID returns the account's own canonical ID, and whether the record holds one.

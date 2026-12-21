@@ -40,7 +40,7 @@ func runStatusAllDrivesAllowError(
 ) (statusJSON, string, string, error) {
 	t.Helper()
 
-	stdout, stderr, err := runCLIWithConfigAllDrivesAllowError(t, cfgPath, env, "status", "--json")
+	stdout, stderr, err := runCLIWithoutDriveAllowError(t, cfgPath, env, "status", "--json")
 	return decodeStatusJSONResult(stdout, stderr, err)
 }
 

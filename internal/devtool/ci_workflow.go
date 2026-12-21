@@ -11,21 +11,17 @@ import (
 
 // The events of the CI workflow that devtool asks about: a DoD wait follows
 // a pull request's run before merge and the push run of the merge commit
-// after it; the nightly check and report read the scheduled run, and a
-// manual dispatch runs the same jobs.
+// after it; the nightly check and report read the scheduled run.
 const (
-	ciEventPullRequest      = "pull_request"
-	ciEventPush             = "push"
-	ciEventSchedule         = "schedule"
-	ciEventWorkflowDispatch = "workflow_dispatch"
+	ciEventPullRequest = "pull_request"
+	ciEventPush        = "push"
+	ciEventSchedule    = "schedule"
 
 	ciJobsKey              = "jobs:"
 	ciJobIndent            = "  "
 	ciJobKeyIndent         = "    "
 	ciJobIfKey             = "if"
-	ciJobNameKey           = "name"
 	ciJobNeedsKey          = "needs"
-	ciJobPermissionsKey    = "permissions"
 	ciJobTimeoutKey        = "timeout-minutes"
 	ciJobConcurrencyKey    = "concurrency"
 	ciBlockListPrefix      = "- "

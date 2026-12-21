@@ -361,46 +361,6 @@ func TestScopeKey_IsGlobal(t *testing.T) {
 }
 
 // Validates: R-2.10
-func TestScopeKey_IsPermDir(t *testing.T) {
-	t.Parallel()
-
-	assert.True(t, syncdomain.SKPermLocalWrite("Documents").IsPermDir())
-	assert.True(t, syncdomain.SKPermLocalRead("Documents").IsPermDir())
-	assert.False(t, syncdomain.SKThrottleDrive(driveid.New("0000000000000001")).IsPermDir())
-	assert.False(t, syncdomain.SKQuotaOwn().IsPermDir())
-}
-
-// Validates: R-2.10.34
-func TestScopeKey_IsPermRemote(t *testing.T) {
-	t.Parallel()
-
-	assert.True(t, syncdomain.SKPermRemoteWrite("Shared/TeamDocs").IsPermRemote())
-	assert.True(t, syncdomain.SKPermRemoteRead("Shared/TeamDocs").IsPermRemote())
-	assert.False(t, syncdomain.SKPermLocalWrite("Documents").IsPermRemote())
-	assert.False(t, syncdomain.SKThrottleDrive(driveid.New("0000000000000001")).IsPermRemote())
-}
-
-// Validates: R-2.10
-func TestScopeKey_DirPath(t *testing.T) {
-	t.Parallel()
-
-	assert.Equal(t, "Documents/Private", syncdomain.SKPermLocalWrite("Documents/Private").DirPath())
-	assert.Equal(t, "Documents/Private", syncdomain.SKPermLocalRead("Documents/Private").DirPath())
-
-	// DirPath on non-PermDir should panic.
-	assert.Panics(t, func() { syncdomain.SKThrottleDrive(driveid.New("0000000000000001")).DirPath() })
-}
-
-// Validates: R-2.10.34
-func TestScopeKey_RemotePath(t *testing.T) {
-	t.Parallel()
-
-	assert.Equal(t, "Shared/TeamDocs", syncdomain.SKPermRemoteWrite("Shared/TeamDocs").RemotePath())
-	assert.Equal(t, "Shared/TeamDocs", syncdomain.SKPermRemoteRead("Shared/TeamDocs").RemotePath())
-	assert.Panics(t, func() { syncdomain.SKThrottleDrive(driveid.New("0000000000000001")).RemotePath() })
-}
-
-// Validates: R-2.10
 func TestScopeKey_IssueType(t *testing.T) {
 	t.Parallel()
 

@@ -132,3 +132,18 @@ func SQLCreatePlannerVisibleLocalStateForTest() string {
 func SQLCreatePlannerVisibleRemoteStateForTest() string {
 	return sqlCreatePlannerVisibleRemoteState
 }
+
+// ReplaceLocalStateForTest commits rows as a full local snapshot that found
+// nothing else (CommitLocalSnapshot).
+func (s *SyncStore) ReplaceLocalStateForTest(
+	ctx context.Context,
+	rows []syncdomain.LocalStateRow,
+) error {
+	_, err := s.CommitLocalSnapshot(ctx, &LocalSnapshotCommit{Rows: rows})
+	return err
+}
+
+// UpsertRetryWorkForTest writes one retry_work row as given (upsertRetryWorkTx).
+func (s *SyncStore) UpsertRetryWorkForTest(ctx context.Context, row *syncdomain.RetryWorkRow) error {
+	return upsertRetryWorkTx(ctx, s.db, row)
+}

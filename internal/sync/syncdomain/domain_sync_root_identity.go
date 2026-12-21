@@ -77,12 +77,6 @@ func NewSyncRootIdentity(binding ResolvedSyncRoot, refusalHint string) *SyncRoot
 	return identity
 }
 
-// FixedSyncRootIdentity wraps a single known identity (tests, and callers
-// that validate once).
-func FixedSyncRootIdentity(expected *synctree.RootIdentity) *SyncRootIdentity {
-	return NewSyncRootIdentity(ResolvedSyncRoot{Expected: expected}, "")
-}
-
 // Expected returns a copy of the identity to validate against, or nil.
 func (s *SyncRootIdentity) Expected() *synctree.RootIdentity {
 	if s == nil {

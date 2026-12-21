@@ -103,12 +103,9 @@ func seedEmailReconcileFixture(t *testing.T) emailReconcileFixture {
 	})
 	seedCatalogDrive(t, fixture.oldSharePoint, func(drive *CatalogDrive) {
 		drive.RemoteDriveID = "drive-sharepoint"
-		drive.SiteID = "site-123"
 	})
 	seedCatalogDrive(t, fixture.oldShared, func(drive *CatalogDrive) {
 		drive.OwnerAccountCanonical = fixture.oldBusiness.String()
-		drive.SharedOwnerName = "Alice"
-		drive.SharedOwnerEmail = "alice@example.com"
 	})
 
 	writeConfigFixture(t, fixture.configPath, []byte(`# config

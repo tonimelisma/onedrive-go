@@ -115,7 +115,7 @@ func seedLocalStateBench(b *testing.B, store *SyncStore) int {
 			}
 		}
 	}
-	require.NoError(b, store.ReplaceLocalState(b.Context(), rows))
+	require.NoError(b, store.ReplaceLocalStateForTest(b.Context(), rows))
 
 	return len(rows)
 }

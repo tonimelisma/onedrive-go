@@ -32,9 +32,7 @@ func TestClassifyLoadOutcome(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			outcome := ClassifyLoadOutcome(tt.err, tt.warnings)
-			assert.Equal(t, tt.want, outcome.Class)
-			assert.Equal(t, len(tt.warnings), outcome.WarningCount)
+			assert.Equal(t, tt.want, ClassifyLoadOutcome(tt.err, tt.warnings))
 		})
 	}
 }

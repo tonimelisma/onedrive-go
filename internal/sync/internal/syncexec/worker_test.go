@@ -66,7 +66,7 @@ func newWorkerTestSetup(t *testing.T) (
 	ul := &syncfixture.WorkerMockUploader{}
 
 	cfg := mustNewExecutorConfig(t, &ExecutorInputs{
-		Items: items, Downloads: dl, Uploads: ul, SyncTree: syncTree, DriveID: driveID, Logger: logger,
+		Items: items, Transfers: driveops.NewTransferManager(dl, ul, nil, logger), SyncTree: syncTree, DriveID: driveID, Logger: logger,
 		Now: func() time.Time { return time.Date(2026, 2, 20, 10, 0, 0, 0, time.UTC) },
 	})
 	return cfg, mgr, syncRoot
@@ -385,7 +385,7 @@ func TestWorkerPool_StopCancelsWork(t *testing.T) {
 	dgh.Add(&actions[0], 0, nil)
 
 	started := make(chan struct{})
-	cfg.downloads = &syncfixture.WorkerMockDownloader{
+	dl := &syncfixture.WorkerMockDownloader{
 		DownloadFn: func(ctx context.Context, _ driveid.ID, _ string, _ io.Writer) (int64, error) {
 			select {
 			case <-started:
@@ -396,7 +396,7 @@ func TestWorkerPool_StopCancelsWork(t *testing.T) {
 			return 0, ctx.Err()
 		},
 	}
-	cfg.transferMgr = driveops.NewTransferManager(cfg.downloads, cfg.uploads, nil, synctest.TestLogger(t))
+	cfg.transferMgr = driveops.NewTransferManager(dl, &syncfixture.WorkerMockUploader{}, nil, synctest.TestLogger(t))
 
 	pool := NewWorkerPool(WorkerPoolInputs{Config: cfg, Dispatch: dgh.Dispatch(), Store: mgr, Logger: synctest.TestLogger(t), CompletionBuffer: 10})
 	pool.Start(ctx, 4)
@@ -468,12 +468,12 @@ func TestWorkerPool_FailedOutcome(t *testing.T) {
 	ctx := t.Context()
 
 	// Configure a download mock that always fails.
-	cfg.downloads = &syncfixture.WorkerMockDownloader{
+	dl := &syncfixture.WorkerMockDownloader{
 		DownloadFn: func(_ context.Context, _ driveid.ID, _ string, _ io.Writer) (int64, error) {
 			return 0, errors.New("simulated download failure")
 		},
 	}
-	cfg.transferMgr = driveops.NewTransferManager(cfg.downloads, cfg.uploads, nil, synctest.TestLogger(t))
+	cfg.transferMgr = driveops.NewTransferManager(dl, &syncfixture.WorkerMockUploader{}, nil, synctest.TestLogger(t))
 
 	actions := []syncdomain.Action{
 		{
@@ -515,7 +515,7 @@ func TestWorkerPool_FailedOutcome(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------
-// Regression: B-090 — parent resolution via baseline (no createdFolders map)
+// Parent resolution via baseline (no createdFolders map)
 // ---------------------------------------------------------------------------
 
 // Validates: R-5.1.1
@@ -531,14 +531,14 @@ func TestWorkerPool_FolderCreateThenUpload_ParentResolvedFromBaseline(t *testing
 	var capturedParentID string
 
 	// Override uploader to capture the parentID used.
-	cfg.uploads = &syncfixture.WorkerMockUploader{
+	ul := &syncfixture.WorkerMockUploader{
 		UploadFn: func(_ context.Context, _ driveid.ID, parentID, _ string, _ io.ReaderAt, _ int64, _ time.Time, _ graph.ProgressFunc) (*graph.Item, error) {
 			capturedParentID = parentID
 
 			return &graph.Item{ID: "uploaded-into-folder", ETag: "e1"}, nil
 		},
 	}
-	cfg.transferMgr = driveops.NewTransferManager(cfg.downloads, cfg.uploads, nil, synctest.TestLogger(t))
+	cfg.transferMgr = driveops.NewTransferManager(&syncfixture.WorkerMockDownloader{}, ul, nil, synctest.TestLogger(t))
 
 	// Action 0: create folder "Uploads".
 	// Action 1: upload file "Uploads/doc.txt" into that folder.
@@ -599,12 +599,12 @@ func TestWorkerPool_PanicRecovery(t *testing.T) {
 	ctx := t.Context()
 
 	// Configure a download mock that panics.
-	cfg.downloads = &syncfixture.WorkerMockDownloader{
+	dl := &syncfixture.WorkerMockDownloader{
 		DownloadFn: func(_ context.Context, _ driveid.ID, _ string, _ io.Writer) (int64, error) {
 			panic("intentional panic for testing")
 		},
 	}
-	cfg.transferMgr = driveops.NewTransferManager(cfg.downloads, cfg.uploads, nil, synctest.TestLogger(t))
+	cfg.transferMgr = driveops.NewTransferManager(dl, &syncfixture.WorkerMockUploader{}, nil, synctest.TestLogger(t))
 
 	actions := []syncdomain.Action{
 		{
@@ -762,7 +762,7 @@ func TestActionCompletion_HTTPStatusAndRetryAfter(t *testing.T) {
 	ctx := t.Context()
 
 	// Configure a download mock that returns a 429 with Retry-After.
-	cfg.downloads = &syncfixture.WorkerMockDownloader{
+	dl := &syncfixture.WorkerMockDownloader{
 		DownloadFn: func(_ context.Context, _ driveid.ID, _ string, _ io.Writer) (int64, error) {
 			return 0, &graph.GraphError{
 				StatusCode: 429,
@@ -771,7 +771,7 @@ func TestActionCompletion_HTTPStatusAndRetryAfter(t *testing.T) {
 			}
 		},
 	}
-	cfg.transferMgr = driveops.NewTransferManager(cfg.downloads, cfg.uploads, nil, synctest.TestLogger(t))
+	cfg.transferMgr = driveops.NewTransferManager(dl, &syncfixture.WorkerMockUploader{}, nil, synctest.TestLogger(t))
 
 	actions := []syncdomain.Action{
 		{
@@ -852,7 +852,7 @@ func TestEngineOwnsCounters(t *testing.T) {
 	require.NoError(t, os.WriteFile(filepath.Join(syncRoot, "ok.txt"), []byte("delete me"), 0o600))
 
 	// 2 actions: one succeeds, one fails.
-	cfg.downloads = &syncfixture.WorkerMockDownloader{
+	dl := &syncfixture.WorkerMockDownloader{
 		DownloadFn: func(_ context.Context, _ driveid.ID, itemID string, w io.Writer) (int64, error) {
 			if itemID == "fail-id" {
 				return 0, errors.New("simulated failure")
@@ -861,7 +861,7 @@ func TestEngineOwnsCounters(t *testing.T) {
 			return int64(n), err
 		},
 	}
-	cfg.transferMgr = driveops.NewTransferManager(cfg.downloads, cfg.uploads, nil, synctest.TestLogger(t))
+	cfg.transferMgr = driveops.NewTransferManager(dl, &syncfixture.WorkerMockUploader{}, nil, synctest.TestLogger(t))
 
 	actions := []syncdomain.Action{
 		{
@@ -1041,7 +1041,7 @@ func TestWorkerPool_StopReturnsWhileWorkerHashesBeforeUpload(t *testing.T) {
 
 	hashing := make(chan struct{})
 	var hashingOnce sync.Once
-	cfg.transferMgr = driveops.NewTransferManager(cfg.downloads, cfg.uploads, nil, synctest.TestLogger(t),
+	cfg.transferMgr = driveops.NewTransferManager(&syncfixture.WorkerMockDownloader{}, &syncfixture.WorkerMockUploader{}, nil, synctest.TestLogger(t),
 		driveops.WithContentHasher(func(ctx context.Context, _ string) (string, error) {
 			hashingOnce.Do(func() { close(hashing) })
 			<-ctx.Done()

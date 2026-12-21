@@ -44,8 +44,7 @@ func TestWatch_DetectsFileDelete(t *testing.T) {
 }
 
 // TestWatch_DeleteDirectoryRemovesWatch verifies that deleting a watched
-// directory removes its subtree from local truth and drops its watch
-// (B-112).
+// directory removes its subtree from local truth and drops its watch.
 // Validates: R-2.1.2
 func TestWatch_DeleteDirectoryRemovesWatch(t *testing.T) {
 	t.Parallel()
@@ -377,7 +376,7 @@ func TestHandleDelete_SendsTheRemovalOfThePath(t *testing.T) {
 
 // Validates: R-2.8.16
 // TestHandleDelete_CancelsCoalesceTimer verifies that handleDelete cancels
-// any pending write coalesce timer for the deleted path (B-107).
+// any pending write coalesce timer for the deleted path.
 func TestHandleDelete_CancelsCoalesceTimer(t *testing.T) {
 	t.Parallel()
 

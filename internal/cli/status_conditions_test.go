@@ -479,14 +479,12 @@ func TestPrintAccountStatus_RendersOptionalFieldsAndLiveDrive(t *testing.T) {
 	err := printAccountStatus(&buf, asBuiltStatusAccount(&statusAccount{
 		Email:          "alice@example.com",
 		DriveType:      "business",
-		UserID:         "user-123",
 		AuthState:      authStateAuthenticationNeeded,
 		AuthReason:     string(authReasonInvalidSavedLogin),
 		AuthAction:     authAction(authReasonInvalidSavedLogin),
 		DisplayName:    "Alice Example",
 		OrgName:        "Contoso",
 		DegradedReason: driveCatalogUnavailableReason,
-		DegradedAction: degradedAction(driveCatalogUnavailableReason),
 		Drives: []statusDrive{
 			{
 				InternalID: "business:alice@example.com",

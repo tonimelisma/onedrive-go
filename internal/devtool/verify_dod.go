@@ -113,7 +113,6 @@ type prCheckRun struct {
 // they run wherever gh reaches the REST API: on a developer's machine, in CI,
 // and in a Claude Code cloud session, which refuses GraphQL.
 type githubPullRequest struct {
-	State          string `json:"state"`
 	Title          string `json:"title"`
 	Merged         bool   `json:"merged"`
 	MergedAt       string `json:"merged_at"`
@@ -144,9 +143,6 @@ type githubRun struct {
 	StartedAt string
 	UpdatedAt string
 	URL       string
-	// Attempt counts the run's attempts, 1 before any rerun (`gh run view`
-	// only, when asked for).
-	Attempt int
 	// Jobs are the jobs of the run's latest attempt (`gh run view` only).
 	Jobs []githubJob
 }

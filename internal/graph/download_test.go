@@ -32,13 +32,6 @@ const (
 	freshDownloadPath = "/fresh"
 )
 
-func writeDownloadTestBody(t *testing.T, w http.ResponseWriter, body string) {
-	t.Helper()
-
-	_, err := w.Write([]byte(body))
-	require.NoError(t, err)
-}
-
 func assertDownloadError(t *testing.T, srv *httptest.Server, itemID string, want error) {
 	t.Helper()
 	t.Cleanup(srv.Close)
@@ -59,7 +52,7 @@ func TestDownload_Success(t *testing.T) {
 		assert.Equal(t, http.MethodGet, r.Method)
 		assert.Empty(t, r.Header.Get("Authorization"))
 		w.WriteHeader(http.StatusOK)
-		writeDownloadTestBody(t, w, fileContent)
+		writeTestResponse(t, w, fileContent)
 	}))
 	defer downloadSrv.Close()
 
@@ -113,7 +106,7 @@ func TestDownload_RetriesTransientMetadataNotFound(t *testing.T) {
 
 	dlSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusOK)
-		writeDownloadTestBody(t, w, "retry after metadata")
+		writeTestResponse(t, w, "retry after metadata")
 	}))
 	defer dlSrv.Close()
 
@@ -157,7 +150,7 @@ func TestDownload_VerifyBytesWritten(t *testing.T) {
 	content := "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
 	dlSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusOK)
-		writeDownloadTestBody(t, w, content)
+		writeTestResponse(t, w, content)
 	}))
 	defer dlSrv.Close()
 
@@ -238,7 +231,7 @@ func TestDownloadFromURL_WriterError(t *testing.T) {
 	// Verify that downloadFromURL returns an error when the writer fails mid-stream.
 	dlSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusOK)
-		writeDownloadTestBody(t, w, "some data that will fail to write")
+		writeTestResponse(t, w, "some data that will fail to write")
 	}))
 	defer dlSrv.Close()
 
@@ -267,7 +260,7 @@ func TestDownload_NoAuthOnPreAuthURL(t *testing.T) {
 		assert.Empty(t, r.Header.Get("Authorization"))
 		assert.Equal(t, "test-agent", r.Header.Get("User-Agent"))
 		w.WriteHeader(http.StatusOK)
-		writeDownloadTestBody(t, w, "ok")
+		writeTestResponse(t, w, "ok")
 	}))
 	defer dlSrv.Close()
 
@@ -309,7 +302,7 @@ func TestDownload_RefreshesPreAuthURLAfterUnauthorized(t *testing.T) {
 		case freshDownloadPath:
 			freshDownloadCalls.Add(1)
 			w.WriteHeader(http.StatusOK)
-			writeDownloadTestBody(t, w, "fresh content")
+			writeTestResponse(t, w, "fresh content")
 		default:
 			http.NotFound(w, r)
 		}
@@ -401,7 +394,7 @@ func TestDownloadRange_Success(t *testing.T) {
 		assert.Equal(t, fmt.Sprintf("bytes=%d-", offset), rangeHdr)
 		w.Header().Set("Content-Range", fmt.Sprintf("bytes %d-%d/%d", offset, len(fullContent)-1, len(fullContent)))
 		w.WriteHeader(http.StatusPartialContent)
-		writeDownloadTestBody(t, w, fullContent[offset:])
+		writeTestResponse(t, w, fullContent[offset:])
 	}))
 	defer dlSrv.Close()
 
@@ -450,7 +443,7 @@ func TestDownloadRange_RefreshesPreAuthURLAfterUnauthorized(t *testing.T) {
 			freshDownloadCalls.Add(1)
 			w.Header().Set("Content-Range", fmt.Sprintf("bytes %d-%d/%d", offset, len(fullContent)-1, len(fullContent)))
 			w.WriteHeader(http.StatusPartialContent)
-			writeDownloadTestBody(t, w, fullContent[offset:])
+			writeTestResponse(t, w, fullContent[offset:])
 		default:
 			http.NotFound(w, r)
 		}
@@ -526,7 +519,7 @@ func TestDownload_RetriesOn503(t *testing.T) {
 		}
 
 		w.WriteHeader(http.StatusOK)
-		writeDownloadTestBody(t, w, "retry success")
+		writeTestResponse(t, w, "retry success")
 	}))
 	defer dlSrv.Close()
 
@@ -639,7 +632,7 @@ func TestDownloadRange_RejectsUnboundOrMisalignedAnswers(t *testing.T) {
 			version: DownloadVersion{ETag: "v1"},
 			serve: func(w http.ResponseWriter, _ *http.Request) {
 				w.WriteHeader(http.StatusOK)
-				writeDownloadTestBody(t, w, content)
+				writeTestResponse(t, w, content)
 			},
 		},
 		{
@@ -648,7 +641,7 @@ func TestDownloadRange_RejectsUnboundOrMisalignedAnswers(t *testing.T) {
 			serve: func(w http.ResponseWriter, _ *http.Request) {
 				w.Header().Set("Content-Range", fmt.Sprintf("bytes 0-%d/%d", len(content)-1, len(content)))
 				w.WriteHeader(http.StatusPartialContent)
-				writeDownloadTestBody(t, w, content)
+				writeTestResponse(t, w, content)
 			},
 		},
 		{
@@ -718,7 +711,7 @@ func TestDownload_ErrorDocumentWithStatus200IsRejected(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			dlSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 				w.Header().Set("Content-Type", tt.served)
-				writeDownloadTestBody(t, w, errorBody)
+				writeTestResponse(t, w, errorBody)
 			}))
 			defer dlSrv.Close()
 

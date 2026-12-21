@@ -37,7 +37,7 @@ func TestDirtyBuffer_VirtualTime_FlushesOneQuietPeriodAfterTheLastSignal(t *test
 		ctx, cancel := context.WithCancel(t.Context())
 		defer cancel()
 
-		buf := NewDirtyBuffer(synctest.TestLogger(t))
+		buf := NewDirtyBufferForTest(synctest.TestLogger(t))
 		out := buf.FlushDebounced(ctx, 5*time.Second)
 		start := time.Now()
 
@@ -67,7 +67,7 @@ func TestDirtyBuffer_VirtualTime_ContinuousSignalsFlushAtExactlyTheMaxWait(t *te
 		defer cancel()
 
 		const debounce = 5 * time.Second
-		buf := NewDirtyBuffer(synctest.TestLogger(t))
+		buf := NewDirtyBufferForTest(synctest.TestLogger(t))
 		out := buf.FlushDebounced(ctx, debounce)
 		start := time.Now()
 

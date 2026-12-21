@@ -267,9 +267,8 @@ const oneShotScopeWaitLimit = 10 * time.Minute
 
 // oneShotScopeWait decides whether RunOnce waits out a scope's pause and runs
 // another pass. A 429 or a 503 with Retry-After pauses the drive and, by
-// design, ends the pass with the remaining work taken back; a one-shot sync
-// used to report that work as left for the next sync even when the pause was
-// 44 seconds (soak of 2026-11-02). When a pause scope still blocks work, its
+// design, ends the pass with the remaining work taken back; a pause of seconds
+// is no reason to leave that work to the next sync. When a pause scope still blocks work, its
 // trial is within oneShotScopeWaitLimit and the pass bound allows another
 // pass, the run waits for that trial and passes again (R-2.1.7).
 func (r *oneShotRunner) oneShotScopeWait(ctx context.Context, pass int, result oneShotPass) (string, bool) {

@@ -187,7 +187,6 @@ func readPlanningSnapshotTx(
 	}
 
 	return &syncdomain.PlanningSnapshot{
-		ContentDriveID:    contentDriveID,
 		Comparisons:       comparisons,
 		Local:             visible.Local,
 		Remote:            visible.Remote,

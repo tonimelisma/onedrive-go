@@ -21,7 +21,6 @@ import (
 type ResolvedDrive struct {
 	CanonicalID            driveid.CanonicalID
 	DisplayName            string
-	Owner                  string // drive owner name; populated for shared drives
 	Paused                 bool
 	PausedUntil            string // RFC3339 timestamp; empty when not timed
 	SyncDir                string // absolute path after tilde expansion
@@ -181,10 +180,9 @@ func buildResolvedDrive(cfg *Config, canonicalID driveid.CanonicalID, drive *Dri
 	resolved := &ResolvedDrive{
 		CanonicalID:     canonicalID,
 		DisplayName:     drive.DisplayName,
-		Owner:           drive.Owner,
 		Paused:          drive.IsPaused(time.Now()),
 		PausedUntil:     pausedUntil,
-		SyncDir:         expandTilde(drive.SyncDir),
+		SyncDir:         ExpandTilde(drive.SyncDir),
 		TransfersConfig: cfg.TransfersConfig,
 		SafetyConfig:    cfg.SafetyConfig,
 		SyncConfig:      cfg.SyncConfig,
@@ -387,7 +385,7 @@ func EffectiveSyncDir(
 func defaultSyncDir(cfg *Config, catalog *Catalog, canonicalID driveid.CanonicalID) string {
 	orgName, displayName := syncDirNames(cfg, catalog, canonicalID)
 
-	return expandTilde(DefaultSyncDir(canonicalID, orgName, displayName, otherSyncDirs(cfg, catalog, canonicalID)))
+	return ExpandTilde(DefaultSyncDir(canonicalID, orgName, displayName, otherSyncDirs(cfg, catalog, canonicalID)))
 }
 
 // syncDirNames are the names a drive's default folder is computed from, the
@@ -451,23 +449,13 @@ func ExpandTilde(path string) string {
 	return filepath.Join(home, path[2:])
 }
 
-func expandTilde(path string) string {
-	return ExpandTilde(path)
-}
-
 // DiscoverTokens lists token files in the default data directory and returns
 // canonical drive IDs extracted from filenames. Token files follow the naming
 // convention: token_{type}_{email}.json (e.g., token_personal_user@example.com.json).
 // Used for smart error messages and drive list. A missing data directory
 // has no tokens; a data directory that cannot be listed is an error.
 func DiscoverTokens(logger *slog.Logger) ([]driveid.CanonicalID, error) {
-	return discoverTokensIn(DefaultDataDir(), logger)
-}
-
-// discoverTokensIn scans dir for token files and extracts canonical IDs.
-// Files that don't match the token naming convention are silently skipped.
-func discoverTokensIn(dir string, logger *slog.Logger) ([]driveid.CanonicalID, error) {
-	return discoverCIDFiles(dir, logger)
+	return discoverCIDFiles(DefaultDataDir(), logger)
 }
 
 // DriveStatePath returns the state DB path for a canonical drive ID.

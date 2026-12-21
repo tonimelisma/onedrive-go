@@ -243,9 +243,3 @@ func (s *Scheduler) HeldBatch(scope syncdomain.ScopeKey, limit int) []syncdomain
 
 	return batch
 }
-
-// IsHeld reports whether an action is held under key.
-func (s *Scheduler) IsHeld(key syncdomain.RetryWorkKey) bool {
-	_, ok := s.HeldWork(key)
-	return ok
-}

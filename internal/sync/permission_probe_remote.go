@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"net/http"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -61,7 +60,6 @@ func (ph *permissionHandler) handle403(
 	ctx context.Context,
 	bl syncdomain.BaselineView,
 	failedPath string,
-	actionType syncdomain.ActionType,
 ) (permissionEvidence, error) {
 	if ph.permChecker == nil {
 		return permissionEvidence{}, nil
@@ -101,7 +99,7 @@ func (ph *permissionHandler) handle403(
 
 	perms, err := ph.permChecker.ListItemPermissions(ctx, remoteDriveID, parentItemID)
 	if err != nil {
-		return ph.handlePermissionCheckError(err, failedPath, parentFolder, actionType), nil
+		return ph.handlePermissionCheckError(err, failedPath, parentFolder), nil
 	}
 
 	access := graph.EvaluateWriteAccess(perms, ph.accountEmail)
@@ -133,9 +131,7 @@ func (ph *permissionHandler) handle403(
 	return ph.remoteBoundaryEvidence(
 		boundary,
 		"folder is read-only (no write access)",
-		http.StatusForbidden,
 		failedPath,
-		actionType,
 	), nil
 }
 
@@ -147,7 +143,6 @@ func (ph *permissionHandler) handlePermissionCheckError(
 	err error,
 	failedPath string,
 	parentFolder string,
-	actionType syncdomain.ActionType,
 ) permissionEvidence {
 	if errors.Is(err, graph.ErrNotFound) {
 		ph.logger.Debug("handle403: folder not found, recording as permission denied",
@@ -157,9 +152,7 @@ func (ph *permissionHandler) handlePermissionCheckError(
 		return ph.remoteBoundaryEvidence(
 			parentFolder,
 			"folder not found on remote (deleted or inaccessible)",
-			http.StatusNotFound,
 			failedPath,
-			actionType,
 		)
 	}
 
@@ -188,19 +181,14 @@ func (ph *permissionHandler) activeRemoteBoundary(ctx context.Context, failedPat
 func (ph *permissionHandler) remoteBoundaryEvidence(
 	boundary string,
 	errMsg string,
-	httpStatus int,
 	failedPath string,
-	actionType syncdomain.ActionType,
 ) permissionEvidence {
-	_ = actionType
-
 	return permissionEvidence{
 		Kind:         permissionEvidenceBoundaryDenied,
 		BoundaryPath: boundary,
 		TriggerPath:  failedPath,
 		IssueType:    syncdomain.IssueRemoteWriteDenied,
 		LastError:    errMsg,
-		HTTPStatus:   httpStatus,
 	}
 }
 

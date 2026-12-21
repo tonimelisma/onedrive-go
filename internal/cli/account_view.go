@@ -18,7 +18,6 @@ type accountView struct {
 	AccountCanonicalID    driveid.CanonicalID
 	Email                 string
 	DriveType             string
-	UserID                string
 	DisplayName           string
 	OrgName               string
 	Configured            bool
@@ -114,7 +113,6 @@ func populateStoredAccounts(stored *config.Catalog) map[string]*accountView {
 		view := &accountView{
 			Email:                 account.Email,
 			DriveType:             account.DriveType,
-			UserID:                account.UserID,
 			DisplayName:           account.DisplayName,
 			OrgName:               account.OrgName,
 			AuthRequirementReason: account.AuthRequirementReason,

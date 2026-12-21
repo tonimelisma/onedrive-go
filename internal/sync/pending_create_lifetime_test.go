@@ -280,7 +280,7 @@ func TestPrunePendingCreates_DropsTheRecordOfASettledEmptyPlaceholder(t *testing
 			if tc.local != nil {
 				scanned = append(scanned, *tc.local)
 			}
-			require.NoError(t, store.ReplaceLocalState(ctx, scanned))
+			require.NoError(t, store.ReplaceLocalStateForTest(ctx, scanned))
 
 			require.NoError(t, store.PrunePendingCreates(ctx, syncstore.PassRefreshedLocalOnly, func(string) bool { return true }))
 
@@ -867,7 +867,7 @@ func dispatchTestAction(t *testing.T, rt *watchRuntime, id int64, action *syncdo
 	require.NotNil(t, queued)
 	rt.sched.Queued(queued)
 	rt.replaceOutbox([]*syncdomain.TrackedAction{queued})
-	_, err := rt.runNonDrainingWatchStep(t.Context(), &watchPipeline{runtime: rt}, nil)
+	_, err := rt.runNonDrainingWatchStep(t.Context(), &watchPipeline{}, nil)
 	require.NoError(t, err)
 	select {
 	case dispatched := <-rt.dispatchCh:
@@ -915,7 +915,7 @@ func newPollWatchTest(t *testing.T) *pollWatchTest {
 	runScenarioPass(t, eng)
 	setupWatchEngine(t, eng)
 	rt := testWatchRuntime(t, eng)
-	rt.resources.dirtyBuf = syncobserve.NewDirtyBuffer(eng.logger)
+	rt.resources.dirtyBuf = syncobserve.NewDirtyBufferForTest(eng.logger)
 	bl, err := eng.baseline.Load(t.Context())
 	require.NoError(t, err)
 	require.NoError(t, eng.baseline.RecordPendingCreateIntent(t.Context(), &syncdomain.PendingCreate{
@@ -1057,7 +1057,7 @@ func TestWatch_ReplanWaitsWhileAnUploadRunsBeforeItPrunesPendingCreates(t *testi
 	})
 
 	w.rt.queuePendingReplan(syncobserve.DirtyBatch{})
-	replanned, err := w.rt.runPendingWatchReplan(t.Context(), &watchPipeline{runtime: w.rt, bl: w.bl})
+	replanned, err := w.rt.runPendingWatchReplan(t.Context(), &watchPipeline{bl: w.bl})
 	require.NoError(t, err)
 	assert.False(t, replanned, "no replan, so no prune, while the upload runs")
 	assert.True(t, w.rt.loop.hasPendingReplan, "the replan waits for the upload")
@@ -1160,7 +1160,7 @@ func newMountRootWatchTest(t *testing.T, withEvents bool) *mountRootWatchTest {
 	require.Positive(t, polls.Load(), "the pass read the folder")
 	setupWatchEngine(t, eng)
 	rt := testWatchRuntime(t, eng)
-	rt.resources.dirtyBuf = syncobserve.NewDirtyBuffer(eng.logger)
+	rt.resources.dirtyBuf = syncobserve.NewDirtyBufferForTest(eng.logger)
 	bl, err := eng.baseline.Load(t.Context())
 	require.NoError(t, err)
 	require.NoError(t, eng.baseline.RecordPendingCreateIntent(t.Context(), &syncdomain.PendingCreate{

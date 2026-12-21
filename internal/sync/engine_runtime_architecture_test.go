@@ -340,7 +340,7 @@ func seedDueRetryPublication(t *testing.T, rt *watchRuntime) {
 		AttemptCount: 1,
 		NextRetryAt:  now.Add(-time.Second).UnixNano(),
 	}
-	require.NoError(t, rt.deps.store.UpsertRetryWork(t.Context(), &row))
+	require.NoError(t, rt.deps.store.UpsertRetryWorkForTest(t.Context(), &row))
 	rt.initializeRuntimeState(&runtimePlan{RetryRows: []syncdomain.RetryWorkRow{row}})
 
 	publication := rt.sched.AddForTest(&syncdomain.Action{

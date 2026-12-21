@@ -37,13 +37,11 @@ func TestCatalogDriveFields_RoundTripSharePoint(t *testing.T) {
 
 	seedCatalogDrive(t, cid, func(drive *CatalogDrive) {
 		drive.RemoteDriveID = "sp789"
-		drive.SiteID = "site123"
 	})
 
 	loaded, found := loadCatalogDrive(t, cid)
 	require.True(t, found)
 	assert.Equal(t, "sp789", loaded.RemoteDriveID)
-	assert.Equal(t, "site123", loaded.SiteID)
 	assert.Equal(t, "business:bob@contoso.com", loaded.OwnerAccountCanonical)
 }
 
@@ -53,16 +51,12 @@ func TestCatalogDriveFields_RoundTripShared(t *testing.T) {
 
 	seedCatalogDrive(t, cid, func(drive *CatalogDrive) {
 		drive.OwnerAccountCanonical = catalogDriveTestOwnerPersonal
-		drive.SharedOwnerName = "Bob Jones"
-		drive.SharedOwnerEmail = catalogDriveTestOwnerEmail
 		drive.CachedAt = catalogDriveTestCachedAt
 	})
 
 	loaded, found := loadCatalogDrive(t, cid)
 	require.True(t, found)
 	assert.Equal(t, catalogDriveTestOwnerPersonal, loaded.OwnerAccountCanonical)
-	assert.Equal(t, "Bob Jones", loaded.SharedOwnerName)
-	assert.Equal(t, catalogDriveTestOwnerEmail, loaded.SharedOwnerEmail)
 }
 
 func TestCatalogDrive_NotFound(t *testing.T) {

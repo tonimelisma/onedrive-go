@@ -76,7 +76,7 @@ func (o *LocalObserver) watchLoop(
 			errBackoff.Reset()
 
 		case req := <-o.HashRequests:
-			// Deferred hash from write coalesce timer (B-107).
+			// Deferred hash from write coalesce timer.
 			o.HashAndEmit(ctx, tree, req)
 
 		case <-o.recoveryScanRequests:
@@ -200,9 +200,9 @@ func (o *LocalObserver) runDueRecoveryScan(
 	return nil
 }
 
-// rescanUnlessRootGone runs a full rescan, or reports the sync root gone
-// (B-113): a deleted root means the watcher is watching nothing. It reports
-// whether a scan ran.
+// rescanUnlessRootGone runs a full rescan, or reports the sync root gone:
+// a deleted root means the watcher is watching nothing. It reports whether a
+// scan ran.
 func (o *LocalObserver) rescanUnlessRootGone(ctx context.Context, tree *synctree.Root) (bool, error) {
 	if !SyncRootExists(tree.Path()) {
 		// Debug: the returned error is reported once by the watch runtime.
@@ -254,7 +254,7 @@ func (o *LocalObserver) handleWatcherError(
 		return true, nil //nolint:nilerr // cancellation is a clean stop
 	}
 
-	// After a watcher error, check that the sync root still exists (B-113).
+	// After a watcher error, check that the sync root still exists.
 	if !SyncRootExists(syncRoot) {
 		o.logger.Debug("sync root deleted, stopping watch",
 			slog.String("sync_root", syncRoot))
@@ -298,11 +298,8 @@ func (o *LocalObserver) HandleFsEvent(
 		o.logIgnoredEvent("watch: change at a shortcut's folder, which its own sync handles", fsEvent, dbRelPath, "")
 		if reservation.Path == dbRelPath {
 			o.reportProtectedRootEvent(syncshortcut.ProtectedRootEvent{
-				Type:         syncshortcut.ProtectedRootEventPathReserved,
-				Path:         dbRelPath,
-				ReservedPath: reservation.Path,
-				MountID:      reservation.MountID,
-				BindingID:    reservation.BindingID,
+				Path:      dbRelPath,
+				BindingID: reservation.BindingID,
 			})
 		}
 		return
@@ -386,17 +383,15 @@ func (o *LocalObserver) handleCreate(
 
 	if protectedRoot, ok := syncshortcut.ProtectedRootIdentityReservation(dbRelPath, info, o.protectedRoots); ok {
 		o.reportProtectedRootEvent(syncshortcut.ProtectedRootEvent{
-			Type:         syncshortcut.ProtectedRootEventIdentityMatch,
-			Path:         dbRelPath,
-			ReservedPath: protectedRoot.Path,
-			MountID:      protectedRoot.MountID,
-			BindingID:    protectedRoot.BindingID,
+			Path:      dbRelPath,
+			BindingID: protectedRoot.BindingID,
 		})
 		o.logSkip("skipping protected root identity match", dbRelPath, slog.String("reserved_path", protectedRoot.Path))
 		return
 	}
 
-	if skip := shouldObserveWithFilter(name, dbRelPath, infoKind(info), o.filterConfig, o.protectedRoots, o.observationRules); skip != nil {
+	kind := observedKindFromInfo(info)
+	if skip := shouldObserveWithFilter(name, dbRelPath, kind, o.filterConfig, o.protectedRoots, o.observationRules); skip != nil {
 		o.logFilteredEntry(dbRelPath, skip)
 		o.rescanIfSkippedEntryHidesSyncedItem(ctx, tree, dbRelPath, info)
 		return
@@ -494,7 +489,7 @@ func syncedPathGone(tree *synctree.Root, dbRelPath string) bool {
 // string on any failure. Extracted to deduplicate identical hash-failure
 // handling in handleCreate and scanNewDirectory. Both callers emit events
 // with empty hashes on failure because Create events and directory scans
-// have no guaranteed follow-up event (B-203).
+// have no guaranteed follow-up event.
 func (o *LocalObserver) stableHashOrEmpty(ctx context.Context, fsPath, dbRelPath string) string {
 	hash, err := computeStableHashWith(ctx, fsPath, o.hooks.HashFile)
 	if err != nil {
@@ -536,7 +531,7 @@ func (o *LocalObserver) HandleDelete(
 		return
 	}
 
-	// Clean up write coalesce timer for deleted path (B-107).
+	// Clean up write coalesce timer for deleted path.
 	o.cancelPendingTimer(dbRelPath)
 
 	if o.hasExcludedSymlinkAncestor(dbRelPath) {
@@ -548,12 +543,12 @@ func (o *LocalObserver) HandleDelete(
 		return
 	}
 
-	// Remove the watches of a deleted directory to prevent resource leaks
-	// (B-112): the watch set says what was a directory. Every watch below
+	// Remove the watches of a deleted directory to prevent resource
+	// leaks: the watch set says what was a directory. Every watch below
 	// the path goes, even when the directory's own Add failed, and then the
 	// directory's own. Linux inotify auto-cleans, but macOS kqueue may not.
 	// Uses fsPath directly instead of reconstructing from syncRoot +
-	// dbRelPath to avoid NFC/NFD mismatch on macOS HFS+ (B-312).
+	// dbRelPath to avoid NFC/NFD mismatch on macOS HFS+.
 	if o.watchedDirs.has(fsPath) {
 		o.forgetWatchedSubtree(watcher, fsPath, dbRelPath)
 	} else {
@@ -675,8 +670,8 @@ func (o *LocalObserver) forgetWatchedSubtree(watcher FsWatcher, fsPath, dbRelPat
 
 	// The directory itself is removed by its original event path, not the
 	// cleaned map key: on macOS HFS+ the NFD spelling must match what
-	// fsnotify registered (B-312). Linux inotify auto-cleans a deleted
-	// directory, but macOS kqueue may not (B-112).
+	// fsnotify registered. Linux inotify auto-cleans a deleted
+	// directory, but macOS kqueue may not.
 	o.removeWatch(watcher, fsPath, dbRelPath)
 }
 
@@ -808,7 +803,7 @@ func (o *LocalObserver) runSafetyScan(ctx context.Context, tree *synctree.Root) 
 		o.hooks.AfterSafetyScan()
 	}
 
-	// Log timing and resource counts for operational visibility (B-101).
+	// Log timing and resource counts for operational visibility.
 	elapsed := o.lastFullScanDuration
 	seen, ignored := o.eventsSeen, o.eventsIgnored
 	o.eventsSeen, o.eventsIgnored = 0, 0
@@ -831,15 +826,6 @@ func (o *LocalObserver) runSafetyScan(ctx context.Context, tree *synctree.Root) 
 	)
 
 	return true
-}
-
-// infoKind classifies a stat result for the observation filter.
-func infoKind(info os.FileInfo) syncdomain.ObservedKind {
-	if info.IsDir() {
-		return syncdomain.ObservedKindDir
-	}
-
-	return syncdomain.ObservedKindFile
 }
 
 // errSyncRootDeleted is returned when the sync root directory has been deleted

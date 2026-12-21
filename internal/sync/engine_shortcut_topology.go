@@ -182,7 +182,6 @@ func (s *shortcutRoots) confirmShortcutOmission(
 		RemoteDriveID:     root.RemoteDriveID.String(),
 		RemoteItemID:      root.RemoteItemID,
 		RemoteIsFolder:    root.RemoteIsFolder,
-		Complete:          true,
 	})
 }
 

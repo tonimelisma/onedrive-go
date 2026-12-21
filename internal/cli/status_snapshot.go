@@ -81,12 +81,10 @@ type statusAccount struct {
 	Drives         []statusDrive         `json:"drives"`
 
 	DriveType      string `json:"-"`
-	UserID         string `json:"-"`
 	AuthState      string `json:"-"`
 	AuthReason     string `json:"-"`
 	AuthAction     string `json:"-"`
 	DegradedReason string `json:"-"`
-	DegradedAction string `json:"-"`
 }
 
 type statusSignInRequired struct {

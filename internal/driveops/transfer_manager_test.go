@@ -1626,7 +1626,7 @@ func TestTransferManager_DriveID_InLogs(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------
-// B-208: session delete on any resume failure
+// Session delete on any resume failure
 // ---------------------------------------------------------------------------
 
 func TestSessionUpload_NonExpiredResumeError_DeletesSession(t *testing.T) {
@@ -1664,7 +1664,7 @@ func TestSessionUpload_NonExpiredResumeError_DeletesSession(t *testing.T) {
 
 	assert.Contains(t, err.Error(), "network error")
 
-	// B-208: session should be deleted even for non-expired errors.
+	// Session should be deleted even for non-expired errors.
 	rec, found, loadErr := store.Load(driveStr, localPath)
 	require.NoError(t, loadErr, "Load")
 	assert.False(t, found, "expected session to be deleted after non-expired resume error")
@@ -1830,7 +1830,7 @@ func TestRemovePartialIfNotCanceled(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------
-// B-214: rename failure preserves .partial for future resume
+// Rename failure preserves .partial for future resume
 // ---------------------------------------------------------------------------
 
 func TestDownloadToFile_RenameFailure_PreservesPartial(t *testing.T) {
@@ -1961,7 +1961,7 @@ func TestUploadFile_SourcePreconditionRunsDuringSessionRead(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------
-// B-215: session save failure still completes upload
+// Session save failure still completes upload
 // ---------------------------------------------------------------------------
 
 func TestSessionUpload_SaveFailure_StillCompletes(t *testing.T) {
@@ -2005,7 +2005,7 @@ func TestSessionUpload_SaveFailure_StillCompletes(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------
-// B-216: UploadFile stat failure wraps error correctly
+// UploadFile stat failure wraps error correctly
 // ---------------------------------------------------------------------------
 
 func TestUploadFile_StatFailure_WrapsError(t *testing.T) {
@@ -2027,7 +2027,7 @@ func TestUploadFile_StatFailure_WrapsError(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------
-// B-217: non-RangeDownloader with existing .partial starts fresh
+// Non-RangeDownloader with existing .partial starts fresh
 // ---------------------------------------------------------------------------
 
 func TestDownloadToFile_SimpleDownloader_OverwritesPartial(t *testing.T) {
@@ -2071,7 +2071,7 @@ func TestDownloadToFile_SimpleDownloader_OverwritesPartial(t *testing.T) {
 
 // TestTransferManager_ResumeDownload_PartialDeletedBeforeOpen verifies that
 // when a .partial file is deleted between the existence check and open
-// (TOCTOU race), downloadToPartial falls back to a fresh download (B-211).
+// (TOCTOU race), downloadToPartial falls back to a fresh download.
 func TestTransferManager_ResumeDownload_PartialDeletedBeforeOpen(t *testing.T) {
 	t.Parallel()
 
@@ -2111,7 +2111,7 @@ func TestTransferManager_ResumeDownload_PartialDeletedBeforeOpen(t *testing.T) {
 
 // TestDownloadToFile_EmptyRemoteHash_HashVerifiedFalse verifies that when
 // the remote item has no hash (common on some SharePoint files), the download
-// succeeds but HashVerified is false (B-021).
+// succeeds but HashVerified is false.
 func TestDownloadToFile_EmptyRemoteHash_HashVerifiedFalse(t *testing.T) {
 	t.Parallel()
 

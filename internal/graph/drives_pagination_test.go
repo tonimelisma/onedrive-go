@@ -147,7 +147,7 @@ func pagedListingCalls() map[string]func(ctx context.Context, client *Client) (a
 		},
 		"children": func(ctx context.Context, c *Client) (any, error) { return c.ListChildren(ctx, drive, "p") },
 		"children by path": func(ctx context.Context, c *Client) (any, error) {
-			return c.ListChildrenByPath(ctx, drive, "Docs")
+			return listChildrenByPath(ctx, c, drive, "Docs")
 		},
 		"recycle bin": func(ctx context.Context, c *Client) (any, error) { return c.ListRecycleBinItems(ctx, drive) },
 	}

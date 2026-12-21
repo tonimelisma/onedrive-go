@@ -44,9 +44,7 @@ func newBootstrapWatchPipelineForTest(
 	t.Cleanup(pool.Stop)
 
 	return &watchPipeline{
-		runtime:     rt,
 		bl:          bl,
-		pool:        pool,
 		completions: pool.Completions(),
 		mode:        mode,
 	}
@@ -214,7 +212,7 @@ func TestPhase0_RunWatch_BootstrapQuiescesWithFutureHeldRetryWork(t *testing.T) 
 	eng, syncRoot := newTestEngine(t, mock)
 	syncfixture.WriteLocalFile(t, syncRoot, "retry-later.txt", "retry me later")
 	now := eng.nowFunc()
-	require.NoError(t, eng.baseline.UpsertRetryWork(t.Context(), &syncdomain.RetryWorkRow{
+	require.NoError(t, eng.baseline.UpsertRetryWorkForTest(t.Context(), &syncdomain.RetryWorkRow{
 		Path:         "retry-later.txt",
 		ActionType:   syncdomain.ActionUpload,
 		AttemptCount: 1,
@@ -274,7 +272,7 @@ func TestPhase0_RunWatch_DueTrialDrainsDuringBootstrapBeforeObserversStart(t *te
 		TrialInterval: 10 * time.Second,
 		NextTrialAt:   now.Add(-time.Second),
 	}))
-	require.NoError(t, eng.baseline.UpsertRetryWork(t.Context(), &syncdomain.RetryWorkRow{
+	require.NoError(t, eng.baseline.UpsertRetryWorkForTest(t.Context(), &syncdomain.RetryWorkRow{
 		Path:         "trial-held.txt",
 		ActionType:   syncdomain.ActionUpload,
 		ScopeKey:     scopeKey,
@@ -318,7 +316,7 @@ func TestWaitForQuiescence_EmptyGraph(t *testing.T) {
 	setupWatchEngine(t, eng)
 	rt := testWatchRuntime(t, eng)
 
-	err := rt.runWatchUntilQuiescent(t.Context(), &watchPipeline{runtime: rt}, nil)
+	err := rt.runWatchUntilQuiescent(t.Context(), &watchPipeline{}, nil)
 	require.NoError(t, err)
 }
 
@@ -341,7 +339,7 @@ func TestWaitForQuiescence_ContextCancel(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 
-	err := rt.runWatchUntilQuiescent(ctx, &watchPipeline{runtime: rt}, nil)
+	err := rt.runWatchUntilQuiescent(ctx, &watchPipeline{}, nil)
 	require.NoError(t, err)
 }
 
@@ -605,7 +603,7 @@ func TestPhase0_ObserveLocalChanges_ClearsResolvedFilePermissionIssueWithoutDele
 	retryRow := syncfixture.TestRetryWorkRow("docs/file.txt", "", syncdomain.ActionUpload)
 	retryRow.AttemptCount = 3
 	retryRow.NextRetryAt = eng.nowFunc().Add(time.Minute).UnixNano()
-	require.NoError(t, eng.baseline.UpsertRetryWork(ctx, &retryRow))
+	require.NoError(t, eng.baseline.UpsertRetryWorkForTest(ctx, &retryRow))
 
 	bl, err := eng.baseline.Load(ctx)
 	require.NoError(t, err)
@@ -718,7 +716,7 @@ func TestPhase0_RunFullReconciliationAsync_UsesBufferHandoffInsteadOfDirectDispa
 
 	ready := setupWatchEngine(t, eng)
 	rt := testWatchRuntime(t, eng)
-	rt.resources.dirtyBuf = syncobserve.NewDirtyBuffer(eng.logger)
+	rt.resources.dirtyBuf = syncobserve.NewDirtyBufferForTest(eng.logger)
 
 	rt.runFullRemoteRefreshAsync(ctx, bl)
 	waitForRefreshDone(t, t.Context(), eng)

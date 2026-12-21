@@ -386,7 +386,6 @@ func TestSharedTargetClients_FlushTheTokenCacheAfterARename(t *testing.T) {
 	})
 	require.NoError(t, err)
 	require.NotNil(t, clients)
-	assert.Equal(t, newCID, clients.Account)
 
 	_, err = runtime.BootstrapClient(config.DriveTokenPath(oldCID))
 	require.NoError(t, err)

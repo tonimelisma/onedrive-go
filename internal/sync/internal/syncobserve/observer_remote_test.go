@@ -1282,7 +1282,6 @@ func TestFullDeltaWithShortcutTopology_EmitsShortcutFactsAndSuppressesContent(t 
 		RemoteDriveID:     "remote-drive",
 		RemoteItemID:      "remote-root",
 		RemoteIsFolder:    true,
-		Complete:          true,
 	}, topology.Upserts[0])
 }
 
@@ -1352,7 +1351,6 @@ func TestFullDeltaWithShortcutTopology_EnrichesSparseKnownShortcutMove(t *testin
 		RemoteDriveID:     "remote-drive",
 		RemoteItemID:      "remote-root",
 		RemoteIsFolder:    true,
-		Complete:          true,
 	}, topology.Upserts[0])
 	assert.Empty(t, topology.Unavailable)
 }
@@ -2126,7 +2124,7 @@ func TestFullDelta_RenameInPlace(t *testing.T) {
 
 // Validates: R-2.2.1
 // TestSelectHash_FallbackChain verifies the hash priority: QuickXorHash >
-// SHA256Hash > SHA1Hash > empty (B-021).
+// SHA256Hash > SHA1Hash > empty.
 func TestSelectHash_FallbackChain(t *testing.T) {
 	t.Parallel()
 
@@ -2167,9 +2165,9 @@ func TestSelectHash_FallbackChain(t *testing.T) {
 	}
 }
 
-// TestRemoteObserver_Stats verifies that Stats() returns non-zero counters
-// after processing delta events (B-127).
-func TestRemoteObserver_Stats(t *testing.T) {
+// A change list read to its end counts as one completed poll, the count the
+// observer logs when it stops.
+func TestRemoteObserver_CountsACompletedPoll(t *testing.T) {
 	t.Parallel()
 
 	fetcher := &mockDeltaFetcher{
@@ -2195,16 +2193,13 @@ func TestRemoteObserver_Stats(t *testing.T) {
 	_, _, err := obs.FullDelta(t.Context(), "")
 	require.NoError(t, err, "FullDelta")
 
-	stats := obs.Stats()
-
-	assert.NotZero(t, stats.EventsEmitted, "EventsEmitted should be > 0 after processing items")
-	assert.NotZero(t, stats.PollsCompleted, "PollsCompleted should be > 0 after a successful FullDelta")
+	assert.Equal(t, int64(1), obs.stats.pollsCompleted.Load())
 }
 
 // Validates: R-6.7.21
 // TestFullDelta_CrossDriveItems verifies path resolution for items that
 // reference a different drive than the observer's primary drive, e.g., shared
-// items where the item's DriveID differs from the observer's driveID (B-007).
+// items where the item's DriveID differs from the observer's driveID.
 func TestFullDelta_CrossDriveItems(t *testing.T) {
 	t.Parallel()
 
@@ -2270,7 +2265,7 @@ func TestFullDelta_CrossDriveItems(t *testing.T) {
 // Validates: R-2.4.7
 // TestFullDelta_PersonalVaultExcluded verifies that items with
 // specialFolder.name == "vault" are excluded from delta processing by default,
-// preventing data-loss from vault lock/unlock transitions (B-271).
+// preventing data-loss from vault lock/unlock transitions.
 func TestFullDelta_PersonalVaultExcluded(t *testing.T) {
 	t.Parallel()
 
@@ -2323,7 +2318,7 @@ func TestFullDelta_PersonalVaultExcluded(t *testing.T) {
 // vault parent in the same delta page. Without two-pass processing, the
 // child's parent is not yet in the inflight map when isDescendantOfVault
 // runs, causing it to be emitted as a normal file — data loss when the
-// vault re-locks (B-281).
+// vault re-locks.
 // Validates: R-2.4.7, R-6.7.1
 func TestFullDelta_VaultChildBeforeParent(t *testing.T) {
 	t.Parallel()
@@ -2333,7 +2328,7 @@ func TestFullDelta_VaultChildBeforeParent(t *testing.T) {
 			page: &graph.DeltaPage{
 				Items: []graph.Item{
 					{ID: "root", IsRoot: true, DriveID: driveid.New(synctest.TestDriveID)},
-					// Child appears BEFORE its vault parent — triggers B-281.
+					// Child appears BEFORE its vault parent.
 					{
 						ID: "vault-file", Name: "secret.pdf",
 						ParentID: "vault-folder", DriveID: driveid.New(synctest.TestDriveID),
@@ -2371,49 +2366,6 @@ func TestFullDelta_VaultChildBeforeParent(t *testing.T) {
 	// skipped regardless of ordering within the delta page.
 	require.Len(t, events, 1, "vault child skipped despite ordering")
 	assert.Equal(t, "readme.txt", path.Base(events[0].Path))
-}
-
-// TestObserverStats_HashesComputed verifies that the HashesComputed counter
-// increments for each item that has a non-empty content hash (B-282).
-func TestObserverStats_HashesComputed(t *testing.T) {
-	t.Parallel()
-
-	fetcher := &mockDeltaFetcher{
-		pages: []mockDeltaPage{{
-			page: &graph.DeltaPage{
-				Items: []graph.Item{
-					{ID: "root", IsRoot: true, DriveID: driveid.New(synctest.TestDriveID)},
-					{
-						ID: "f1", Name: "hashed.txt", ParentID: "root",
-						DriveID: driveid.New(synctest.TestDriveID), QuickXorHash: "abc123",
-					},
-					{
-						ID: "f2", Name: "no-hash.txt", ParentID: "root",
-						DriveID: driveid.New(synctest.TestDriveID),
-						// No hash fields set.
-					},
-					{
-						ID: "f3", Name: "sha256.txt", ParentID: "root",
-						DriveID: driveid.New(synctest.TestDriveID), SHA256Hash: "deadbeef",
-					},
-				},
-				DeltaLink: "delta-stats",
-			},
-		}},
-	}
-
-	obs := NewRemoteObserver(&RemoteObserverInputs{
-		Fetcher:  fetcher,
-		Baseline: syncfixture.EmptyBaseline(),
-		DriveID:  driveid.New(synctest.TestDriveID),
-		Logger:   synctest.TestLogger(t),
-	})
-
-	_, _, err := obs.FullDelta(t.Context(), "")
-	require.NoError(t, err, "FullDelta")
-
-	stats := obs.Stats()
-	assert.Equal(t, int64(1), stats.HashesComputed, "items with a comparable (QuickXor) hash")
 }
 
 // ---------------------------------------------------------------------------
@@ -3365,4 +3317,11 @@ func TestFullDelta_PlacesNamelessUntrackedDeleteByItsRemoteStatePath(t *testing.
 	assert.True(t, events[0].IsDeleted)
 	assert.Equal(t, "Projects/old.txt", events[0].Path)
 	assert.Equal(t, "old.txt", path.Base(events[0].Path))
+}
+
+// FullDelta fetches all delta pages and returns the accumulated reported items
+// plus the new delta token (DeltaLink URL) for the next sync pass, without the shortcut topology.
+func (o *RemoteObserver) FullDelta(ctx context.Context, savedToken string) ([]syncdomain.RemoteItem, string, error) {
+	events, token, _, err := o.FullDeltaWithShortcutTopology(ctx, savedToken)
+	return events, token, err
 }

@@ -145,7 +145,7 @@ func hasParentPathComponent(path string) bool {
 }
 
 // checkDriveSyncDirUniqueness ensures no two drives share the same expanded sync_dir.
-// Resolves symlinks so that two paths pointing to the same directory are detected (B-287).
+// Resolves symlinks so that two paths pointing to the same directory are detected.
 // Falls back to lexical comparison if the path doesn't exist yet.
 func checkDriveSyncDirUniqueness(id string, drive *Drive, seen map[string]string) []error {
 	if drive.SyncDir == "" {
@@ -165,7 +165,7 @@ func checkDriveSyncDirUniqueness(id string, drive *Drive, seen map[string]string
 }
 
 func canonicalSyncDirPath(syncDir string) string {
-	expanded := filepath.Clean(expandTilde(syncDir))
+	expanded := filepath.Clean(ExpandTilde(syncDir))
 	if !filepath.IsAbs(expanded) {
 		return expanded
 	}

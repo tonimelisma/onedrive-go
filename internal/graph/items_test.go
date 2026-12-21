@@ -1,6 +1,7 @@
 package graph
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -72,7 +73,6 @@ func TestGetItem_Success(t *testing.T) {
 	assert.Equal(t, "parent-456", item.ParentID)
 	assert.Equal(t, int64(1024), item.Size)
 	assert.Equal(t, "etag-abc", item.ETag)
-	assert.Equal(t, "ctag-def", item.CTag)
 	assert.False(t, item.IsFolder)
 	assert.False(t, item.IsDeleted)
 	assert.False(t, item.IsPackage)
@@ -82,7 +82,6 @@ func TestGetItem_Success(t *testing.T) {
 	assert.Equal(t, "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855", item.SHA256Hash)
 	assert.Equal(t, 2024, item.CreatedAt.Year())
 	assert.Equal(t, 2024, item.ModifiedAt.Year())
-	assert.Equal(t, ChildCountUnknown, item.ChildCount)
 }
 
 func TestGetItem_Folder(t *testing.T) {
@@ -106,7 +105,6 @@ func TestGetItem_Folder(t *testing.T) {
 	require.NoError(t, err)
 
 	assert.True(t, item.IsFolder)
-	assert.Equal(t, 42, item.ChildCount)
 	assert.Empty(t, item.MimeType)
 	assert.Empty(t, item.QuickXorHash)
 }
@@ -403,7 +401,6 @@ func TestGetItem_NilParentReference(t *testing.T) {
 	assert.True(t, item.DriveID.IsZero())
 	assert.Empty(t, item.ParentID)
 	assert.True(t, item.IsFolder)
-	assert.Equal(t, 10, item.ChildCount)
 }
 
 func TestGetItem_NilFileFacet(t *testing.T) {
@@ -463,7 +460,6 @@ func TestListChildren_SinglePage(t *testing.T) {
 	assert.Equal(t, "folder-c", items[2].Name)
 	assert.False(t, items[0].IsFolder)
 	assert.True(t, items[2].IsFolder)
-	assert.Equal(t, 5, items[2].ChildCount)
 }
 
 // Validates: R-1.1, R-1.1.3
@@ -533,7 +529,6 @@ func TestListChildren_KeepsNamesVerbatimAndKeepsPackages(t *testing.T) {
 	assert.Equal(t, "application/pdf", items[0].MimeType)
 	assert.True(t, items[1].IsFolder)
 	assert.Equal(t, "Photos%20%26%20Videos", items[1].Name)
-	assert.Equal(t, 100, items[1].ChildCount)
 	assert.True(t, items[2].IsPackage)
 	assert.Equal(t, "Notebook%20One", items[2].Name)
 }
@@ -715,7 +710,6 @@ func TestCreateFolder_Success(t *testing.T) {
 	assert.Equal(t, "new-folder-id", item.ID)
 	assert.Equal(t, "New Folder", item.Name)
 	assert.True(t, item.IsFolder)
-	assert.Equal(t, 0, item.ChildCount)
 }
 
 func TestCreateFolder_Conflict(t *testing.T) {
@@ -1224,14 +1218,13 @@ func TestToItem_RootFacet(t *testing.T) {
 		CreatedDateTime:      "2024-01-01T00:00:00Z",
 		LastModifiedDateTime: "2024-01-01T00:00:00Z",
 		ParentReference:      &parentRef{ID: "", DriveID: "d"},
-		Folder:               &folderFacet{ChildCount: 5},
+		Folder:               &folderFacet{},
 		Root:                 ptrRawMsg(json.RawMessage(`{}`)),
 	}
 
 	item := dir.toItem(testNoopLogger())
 	assert.True(t, item.IsRoot, "root facet should set IsRoot")
 	assert.True(t, item.IsFolder, "root is also a folder")
-	assert.Equal(t, 5, item.ChildCount)
 }
 
 func TestToItem_NonRootFolder(t *testing.T) {
@@ -1241,7 +1234,7 @@ func TestToItem_NonRootFolder(t *testing.T) {
 		CreatedDateTime:      "2024-01-01T00:00:00Z",
 		LastModifiedDateTime: "2024-01-01T00:00:00Z",
 		ParentReference:      &parentRef{ID: "root-id", DriveID: "d"},
-		Folder:               &folderFacet{ChildCount: 3},
+		Folder:               &folderFacet{},
 		// Root is nil — not a root folder.
 	}
 
@@ -1273,7 +1266,6 @@ func TestGetItem_RootItem(t *testing.T) {
 
 	assert.True(t, item.IsRoot, "root facet should be detected from API response")
 	assert.True(t, item.IsFolder)
-	assert.Equal(t, 10, item.ChildCount)
 }
 
 func TestToItem_FileWithNilHashes(t *testing.T) {
@@ -1456,7 +1448,6 @@ func TestGetItemByPath_Success(t *testing.T) {
 	assert.Equal(t, "file.txt", item.Name)
 	assert.Equal(t, int64(2048), item.Size)
 	assert.Equal(t, "etag-path", item.ETag)
-	assert.Equal(t, "ctag-path", item.CTag)
 	assert.Equal(t, driveid.New("d"), item.DriveID) // normalized to lowercase
 	assert.Equal(t, "documents-folder-id", item.ParentID)
 	assert.False(t, item.IsFolder)
@@ -1790,7 +1781,14 @@ func TestWithoutRepeats_KeepsEachIDOnce(t *testing.T) {
 	assert.Len(t, items, 5, "the input is not modified")
 }
 
-// --- ListChildrenByPath tests ---
+// --- ListChildrenByPathPages tests ---
+
+// listChildrenByPath gathers every page ListChildrenByPathPages hands on.
+func listChildrenByPath(ctx context.Context, c *Client, driveID driveid.ID, remotePath string) ([]Item, error) {
+	return collectChildPages(func(visit ChildrenPageFunc) error {
+		return c.ListChildrenByPathPages(ctx, driveID, remotePath, visit)
+	})
+}
 
 // Validates: R-1.1
 func TestListChildrenByPath_SinglePage(t *testing.T) {
@@ -1812,7 +1810,7 @@ func TestListChildrenByPath_SinglePage(t *testing.T) {
 	defer srv.Close()
 
 	client := newTestClient(t, srv.URL)
-	items, err := client.ListChildrenByPath(t.Context(), driveid.New("d"), "Documents")
+	items, err := listChildrenByPath(t.Context(), client, driveid.New("d"), "Documents")
 	require.NoError(t, err)
 
 	assert.Len(t, items, 3)
@@ -1822,7 +1820,6 @@ func TestListChildrenByPath_SinglePage(t *testing.T) {
 	assert.False(t, items[0].IsFolder)
 	assert.False(t, items[1].IsFolder)
 	assert.True(t, items[2].IsFolder)
-	assert.Equal(t, 12, items[2].ChildCount)
 }
 
 // Validates: R-1.1.3
@@ -1853,7 +1850,7 @@ func TestListChildrenByPath_MultiPage(t *testing.T) {
 	defer srv.Close()
 
 	client := newTestClient(t, srv.URL)
-	items, err := client.ListChildrenByPath(t.Context(), driveid.New("d"), "Documents")
+	items, err := listChildrenByPath(t.Context(), client, driveid.New("d"), "Documents")
 	require.NoError(t, err)
 
 	assert.Len(t, items, 2)
@@ -1863,7 +1860,7 @@ func TestListChildrenByPath_MultiPage(t *testing.T) {
 
 func TestListChildrenByPath_Empty(t *testing.T) {
 	assertEmptyGraphSliceCall(t, func(client *Client) ([]Item, error) {
-		return client.ListChildrenByPath(t.Context(), driveid.New("d"), "EmptyFolder")
+		return listChildrenByPath(t.Context(), client, driveid.New("d"), "EmptyFolder")
 	})
 }
 
@@ -1889,16 +1886,16 @@ func TestRemotePathValidation(t *testing.T) {
 			},
 		},
 		{
-			name: "ListChildrenByPath rejects empty path",
+			name: "ListChildrenByPathPages rejects empty path",
 			call: func(client *Client) error {
-				_, err := client.ListChildrenByPath(t.Context(), driveid.New("d"), "")
+				_, err := listChildrenByPath(t.Context(), client, driveid.New("d"), "")
 				return err
 			},
 		},
 		{
-			name: "ListChildrenByPath rejects leading slash",
+			name: "ListChildrenByPathPages rejects leading slash",
 			call: func(client *Client) error {
-				_, err := client.ListChildrenByPath(t.Context(), driveid.New("d"), "/Documents")
+				_, err := listChildrenByPath(t.Context(), client, driveid.New("d"), "/Documents")
 				return err
 			},
 		},
@@ -1920,7 +1917,6 @@ type sharedOwnerFallbackCase struct {
 	wantEmail    string
 	wantRemoteID string
 	wantDriveID  string
-	wantChildCnt int
 }
 
 func sharedOwnerFallbackCases() []sharedOwnerFallbackCase {
@@ -1931,7 +1927,7 @@ func sharedOwnerFallbackCases() []sharedOwnerFallbackCase {
 				withRemoteCreatedBy(
 					withRemoteOwner(
 						withRemoteSharedBy(
-							sharedFolderResponse("item-1", "source-item-id", "source-drive-id", 5),
+							sharedFolderResponse("item-1", "source-item-id", "source-drive-id"),
 							"Sharer", "sharer@example.com",
 						),
 						"Owner", "owner@example.com",
@@ -1944,14 +1940,13 @@ func sharedOwnerFallbackCases() []sharedOwnerFallbackCase {
 			wantEmail:    "sharer@example.com",
 			wantRemoteID: "source-item-id",
 			wantDriveID:  driveid.New("source-drive-id").String(),
-			wantChildCnt: 5,
 		},
 		{
 			name: "level 2: remoteItem.shared.owner when no sharedBy",
 			response: withTopLevelSharedOwner(
 				withRemoteCreatedBy(
 					withRemoteOwner(
-						sharedFolderResponse("item-2", "src-id", "src-drive", 3),
+						sharedFolderResponse("item-2", "src-id", "src-drive"),
 						"Owner", "owner@example.com",
 					),
 					"Creator", "creator@example.com",
@@ -1962,13 +1957,12 @@ func sharedOwnerFallbackCases() []sharedOwnerFallbackCase {
 			wantEmail:    "owner@example.com",
 			wantRemoteID: "src-id",
 			wantDriveID:  driveid.New("src-drive").String(),
-			wantChildCnt: 3,
 		},
 		{
 			name: "level 3: remoteItem.createdBy when no shared facet",
 			response: withTopLevelSharedOwner(
 				withRemoteCreatedBy(
-					sharedFolderResponse("item-3", "src-id", "src-drive", 0),
+					sharedFolderResponse("item-3", "src-id", "src-drive"),
 					"Creator", "creator@example.com",
 				),
 				"TopLevel", "toplevel@example.com",
@@ -1977,30 +1971,27 @@ func sharedOwnerFallbackCases() []sharedOwnerFallbackCase {
 			wantEmail:    "creator@example.com",
 			wantRemoteID: "src-id",
 			wantDriveID:  driveid.New("src-drive").String(),
-			wantChildCnt: 0,
 		},
 		{
 			name: "level 4: top-level shared.owner (no remoteItem identity)",
 			response: withTopLevelSharedOwner(
-				sharedFolderResponse("item-4", "source-item-id", "source-drive-id", 5),
+				sharedFolderResponse("item-4", "source-item-id", "source-drive-id"),
 				"John Doe", "john@example.com",
 			),
 			wantName:     "John Doe",
 			wantEmail:    "john@example.com",
 			wantRemoteID: "source-item-id",
 			wantDriveID:  driveid.New("source-drive-id").String(),
-			wantChildCnt: 5,
 		},
 		{
 			name: "createdBy displayName only (no email - search endpoint pattern)",
 			response: withRemoteCreatedBy(
-				sharedFolderResponse("item-5", "src-id", "src-drive", 0),
+				sharedFolderResponse("item-5", "src-id", "src-drive"),
 				"Creator Only", "",
 			),
 			wantName:     "Creator Only",
 			wantRemoteID: "src-id",
 			wantDriveID:  driveid.New("src-drive").String(),
-			wantChildCnt: 0,
 		},
 	}
 }
@@ -2018,7 +2009,6 @@ func TestToItem_SharedOwner_FallbackChain(t *testing.T) {
 			assert.Equal(t, tt.wantDriveID, item.RemoteDriveID)
 			assert.True(t, item.RemoteIsFolder)
 			assert.True(t, item.IsFolder)
-			assert.Equal(t, tt.wantChildCnt, item.ChildCount)
 		})
 	}
 }
@@ -2055,7 +2045,6 @@ func TestToItem_RemoteItemFolderOnNonFolderPlaceholder(t *testing.T) {
 	assert.True(t, item.RemoteIsFolder)
 	assert.Equal(t, "owner-folder", item.RemoteItemID)
 	assert.Equal(t, driveid.New("owner-drive").String(), item.RemoteDriveID)
-	assert.Equal(t, ChildCountUnknown, item.ChildCount)
 }
 
 func TestToItem_NilRemoteItem(t *testing.T) {
@@ -2675,14 +2664,12 @@ func TestEvaluateWriteAccess_IgnoresOwnerPermissionForDifferentUser(t *testing.T
 func TestEvaluateWriteAccess_IgnoresWriteGrantForDifferentUser(t *testing.T) {
 	perms := []Permission{
 		{
-			ID:    "recipient-read",
 			Roles: []string{"read"},
 			GrantedToV2: &permissionIdentitySet{
 				User: &sharedUserFacet{Email: "recipient@example.com"},
 			},
 		},
 		{
-			ID:    "other-user-write",
 			Roles: []string{"write"},
 			GrantedToV2: &permissionIdentitySet{
 				User: &sharedUserFacet{Email: "other@example.com"},
@@ -2697,7 +2684,6 @@ func TestEvaluateWriteAccess_IgnoresWriteGrantForDifferentUser(t *testing.T) {
 func TestEvaluateWriteAccess_MatchingGrantedToWriteIsWritable(t *testing.T) {
 	perms := []Permission{
 		{
-			ID:    "recipient-write",
 			Roles: []string{"write"},
 			GrantedToV2: &permissionIdentitySet{
 				SiteUser: &sharedUserFacet{Email: "recipient@example.com"},
@@ -2985,8 +2971,8 @@ func TestListItemPermissions_FollowsNextLinkAcrossPages(t *testing.T) {
 	require.NoError(t, err)
 
 	require.Len(t, perms, 2)
-	assert.Equal(t, "perm-1", perms[0].ID)
-	assert.Equal(t, "perm-2", perms[1].ID)
+	assert.Equal(t, []string{"read"}, perms[0].Roles)
+	assert.Equal(t, []string{"write"}, perms[1].Roles)
 	assert.Equal(t, PermissionWriteAccessWritable, EvaluateWriteAccess(perms, ""),
 		"the write grant on the second page must be seen")
 	firstPagePath := "/drives/" + driveid.New("drive-1").String() + "/items/item-1/permissions"

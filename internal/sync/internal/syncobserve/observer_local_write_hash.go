@@ -14,12 +14,12 @@ import (
 )
 
 // handleWrite processes a Write event by scheduling a deferred hash after a
-// cooldown period (B-107 write coalescing). Rapid saves (IDE auto-save) trigger
+// cooldown period (write coalescing). Rapid saves (IDE auto-save) trigger
 // multiple Write events per file; coalescing ensures only one hash + emit per
 // quiescence window. Emission is routed through the hashRequests channel →
 // HashAndEmit (which has the watchLoop's ctx).
 //
-// Stale baseline interaction (B-116): handleWrite reads the live baseline
+// Stale baseline interaction: handleWrite reads the live baseline
 // (RWMutex-protected, updated in-place by CommitMutation). If an action is
 // in-flight (dispatched to workers but not yet committed to baseline), the safety scan
 // may re-emit an event for something already being processed. This is safe:
@@ -57,14 +57,15 @@ func (o *LocalObserver) handleWrite(_ *synctree.Root, fsPath, dbRelPath string) 
 
 // scheduleWriteHash (re)arms the coalescing timer for a written file.
 //
-// Each Write restarts the quiet-period timer (B-107), so an IDE's burst of
+// Each Write restarts the quiet-period timer, so an IDE's burst of
 // saves costs one hash. Two limits keep that from going wrong:
 //   - a path is hashed at most maxWriteCoalesceWait after its first pending
-//     write: a file written more often than the quiet period used to restart
-//     the timer forever and was never observed between safety scans;
+//     write: a file written more often than the quiet period would
+//     otherwise restart the timer forever and never be observed between
+//     safety scans;
 //   - a path that keeps producing new content is marked unstable and backs
 //     off exponentially (D-081b): without it a log or database written every
-//     second was hashed, uploaded and superseded every second.
+//     second is hashed, uploaded and superseded every second.
 func (o *LocalObserver) scheduleWriteHash(fsPath, dbRelPath string) {
 	now := o.clock.Now()
 	churn := o.writeChurnFor(dbRelPath, now)

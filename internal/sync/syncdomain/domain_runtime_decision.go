@@ -37,7 +37,6 @@ type ResultDecision struct {
 	ScopeEvidence     ScopeKey
 	Persistence       resultPersistenceMode
 	RunScopeDetection bool
-	RecordSuccess     bool
 	TrialHint         trialHint
 	ConditionType     IssueType
 }

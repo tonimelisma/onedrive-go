@@ -17,14 +17,13 @@ import (
 )
 
 // ---------------------------------------------------------------------------
-// Hash failure modifies with empty hash (B-102) — Watch variant
+// Hash failure modifies with empty hash — Watch variant
 // ---------------------------------------------------------------------------
 
 // Validates: R-2.4.12, R-6.2.14
 // TestWatch_HashFailureModifyStillEmitsEvent verifies that a Write event for a
 // file whose hash cannot be computed (e.g., write-only permissions) still
-// writes the file's row with an empty hash instead of being silently dropped
-// (B-102).
+// writes the file's row with an empty hash instead of being silently dropped.
 func TestWatch_HashFailureModifyStillEmitsEvent(t *testing.T) {
 	if os.Getuid() == 0 {
 		t.Skip("test requires non-root user (root can read all files)")
@@ -61,7 +60,7 @@ func TestWatch_HashFailureModifyStillEmitsEvent(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------
-// Write coalescing tests (B-107)
+// Write coalescing tests
 // ---------------------------------------------------------------------------
 
 // Rapid writes coalescing into one hash one cooldown after the last write:

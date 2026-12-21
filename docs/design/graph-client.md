@@ -606,7 +606,7 @@ in one `askedPages`, delta enumeration against `maxDeltaPages` and every other
 listing against one cap, `maxListPages`: a listing of exactly that many pages
 completes, and a page past it is never asked for
 (`TestPagedListings_ThePageCapCountsThePagesAskedFor`,
-`TestDeltaListings_AListingOfExactlyThePageCapCompletes`, `TestDeltaAll_MaxPages`,
+`TestDeltaListings_AListingOfExactlyThePageCapCompletes`,
 `TestDeltaFolderAll_MaxPages`).
 
 Every continuation goes through `stripBaseURL`, a delta link and a saved
@@ -655,7 +655,7 @@ retrying transport and, for a page asked for at the drive root's children
 collection (the first page, and a later one whose link keeps that form), by
 the root 404 quirk retry: the pages before it are neither asked for again nor
 handed on twice, and the caller sees the page's error after them.
-`ListChildren`, `ListChildrenByPath` and `ListRecycleBinItems` are that loop
+`ListChildren` and `ListRecycleBinItems` are that loop
 appending every page, for callers that need the whole list: a sort or one
 output document (`ls`), a lookup by name (the created-item read-backs, the
 lookup after a 409, path resolution), or everything at once (sync,
@@ -680,8 +680,8 @@ listing with `graph: <listing> looped back from page N to page M` before that pa
 is asked for again: the slice forms return nothing, a delta enumeration no
 token either, and a walker has been handed each page once. A delta
 enumeration keys a page on the path its token resolves to: a link's path and
-query, and the listing's initial path for a token that is not a link, the
-empty one included (`TestResolveDeltaToken`). So a link back to
+query, and the listing's initial path for the empty token
+(`TestResolveDeltaToken`). So a link back to
 its first request, its own path or the saved token it started from, is a
 repeat as well; the repeat wraps no sentinel, like the cap's error, so its
 callers classify the two alike. A site search that reaches its limit before

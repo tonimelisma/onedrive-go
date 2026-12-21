@@ -29,8 +29,6 @@ func completeExecutorInputs(t *testing.T) ExecutorInputs {
 
 	return ExecutorInputs{
 		Items:          &syncfixture.ExecutorMockItemClient{},
-		Downloads:      dl,
-		Uploads:        ul,
 		Transfers:      driveops.NewTransferManager(dl, ul, nil, logger),
 		SyncTree:       syncTree,
 		DriveID:        driveid.New(synctest.TestDriveID),
@@ -64,8 +62,6 @@ func TestNewExecutorConfig_RejectsEachMissingRequiredField(t *testing.T) {
 		clear func(*ExecutorInputs)
 	}{
 		{field: "Items", clear: func(in *ExecutorInputs) { in.Items = nil }},
-		{field: "Downloads", clear: func(in *ExecutorInputs) { in.Downloads = nil }},
-		{field: "Uploads", clear: func(in *ExecutorInputs) { in.Uploads = nil }},
 		{field: "Transfers", clear: func(in *ExecutorInputs) { in.Transfers = nil }},
 		{field: "SyncTree", clear: func(in *ExecutorInputs) { in.SyncTree = nil }},
 		{field: "DriveID", clear: func(in *ExecutorInputs) { in.DriveID = driveid.ID{} }},

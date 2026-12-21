@@ -19,7 +19,6 @@ func TestFormatWatchConditionBreakdown_UsesUserWords(t *testing.T) {
 			{Key: syncdomain.ConditionRemoteWriteDenied, Count: 2},
 		},
 		ConditionTotal: 3,
-		Retrying:       99,
 	}
 
 	assert.Equal(t,

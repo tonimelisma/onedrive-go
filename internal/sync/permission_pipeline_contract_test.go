@@ -63,7 +63,6 @@ func TestPermissionProbe_HandlePermissionCheckError_DoesNotPersistDurableState(t
 		assert.AnError,
 		"Shared/Docs/file.txt",
 		"Shared/Docs",
-		syncdomain.ActionUpload,
 	)
 
 	assert.Equal(t, permissionEvidenceNone, evidence.Kind)

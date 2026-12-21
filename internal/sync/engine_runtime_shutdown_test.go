@@ -435,7 +435,7 @@ func TestEngineFlow_AStoppingRunAsksOneDriveNothingForATrial(t *testing.T) {
 	scopeKey := syncdomain.SKService()
 	setTestBlockScope(t, eng, &syncdomain.BlockScope{Key: scopeKey, NextTrialAt: eng.nowFunc()})
 	blocked := &syncdomain.RetryWorkRow{Path: trialPath, ActionType: syncdomain.ActionUpload, ScopeKey: scopeKey, Blocked: true, AttemptCount: 1}
-	require.NoError(t, eng.baseline.UpsertRetryWork(t.Context(), blocked))
+	require.NoError(t, eng.baseline.UpsertRetryWorkForTest(t.Context(), blocked))
 	flow.retryWork.rows[blocked.WorkKey()] = *blocked
 	flow.sched.AddForTest(&syncdomain.Action{Type: syncdomain.ActionUpload, Path: trialPath, View: &syncdomain.PathView{Path: trialPath}}, 1, nil)
 	refused := *syncexec.CompletionForTest(&syncdomain.ActionCompletion{
@@ -517,7 +517,7 @@ func TestEngineFlow_AStoppingRunProbesNoLocalFolderForATrial(t *testing.T) {
 	scopeKey := syncdomain.SKService()
 	setTestBlockScope(t, eng, &syncdomain.BlockScope{Key: scopeKey, NextTrialAt: eng.nowFunc()})
 	blocked := &syncdomain.RetryWorkRow{Path: trialPath, ActionType: syncdomain.ActionDownload, ScopeKey: scopeKey, Blocked: true, AttemptCount: 1}
-	require.NoError(t, eng.baseline.UpsertRetryWork(t.Context(), blocked))
+	require.NoError(t, eng.baseline.UpsertRetryWorkForTest(t.Context(), blocked))
 	flow.retryWork.rows[blocked.WorkKey()] = *blocked
 	flow.sched.AddForTest(&syncdomain.Action{Type: syncdomain.ActionDownload, Path: trialPath, View: &syncdomain.PathView{Path: trialPath}}, 1, nil)
 	refused := *syncexec.CompletionForTest(&syncdomain.ActionCompletion{
@@ -570,7 +570,7 @@ func TestEngineFlow_AStoppingRunReleasesNoHeldWork(t *testing.T) {
 	require.NoError(t, flow.processShutdownCompletion(stoppedContext(t), &completions[0], syncdomain.NewBaselineSnapshot(nil)))
 	require.NoError(t, flow.endStopDrain())
 
-	assert.True(t, flow.sched.IsHeld(syncdomain.RetryWorkKeyForAction(&held.Action)), "the due action stays held")
+	assert.True(t, flow.sched.IsHeldForTest(syncdomain.RetryWorkKeyForAction(&held.Action)), "the due action stays held")
 }
 
 // runStoppedAt returns the context of a run that stopped, as the run marks it

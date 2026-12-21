@@ -159,8 +159,6 @@ func TestResolveSharedTokenCID_ValidCatalogDrive(t *testing.T) {
 
 	seedCatalogDrive(t, cid, func(drive *CatalogDrive) {
 		drive.OwnerAccountCanonical = catalogDriveTestOwnerPersonal
-		drive.SharedOwnerName = tokenResolutionTestOwnerNameBob
-		drive.SharedOwnerEmail = "bob@contoso.com"
 	})
 
 	got, err := resolveSharedTokenCID(cid)
@@ -182,8 +180,6 @@ func TestResolveSharedTokenCID_EmptyAccountCID(t *testing.T) {
 	cid := driveid.MustCanonicalID("shared:alice@outlook.com:b!abc123:01DEFGH")
 
 	seedCatalogDrive(t, cid, func(drive *CatalogDrive) {
-		drive.SharedOwnerName = tokenResolutionTestOwnerNameBob
-		drive.SharedOwnerEmail = catalogDriveTestOwnerEmail
 	})
 
 	got, err := resolveSharedTokenCID(cid)

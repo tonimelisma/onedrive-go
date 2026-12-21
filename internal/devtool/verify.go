@@ -990,7 +990,7 @@ func verifyStepNames() []verifyStepName {
 		outputBoundariesStepName,
 		testConventionsStepName,
 		specGovernsStepName,
-		retiredBacklogIDsStepName,
+		undefinedLabelsStepName,
 		mutexOwnershipDocsStepName,
 		requirementTraceabilityStepName,
 		buildStepName,
@@ -1035,7 +1035,7 @@ func (name verifyStepName) runsGoTest() bool {
 		stressSyncConcurrencyRaceStepName, stressSyncRaceStepName, raceStepName, seedsStepName, failedTestRerunStepName:
 		return true
 	case formatStepName, lintStepName, workflowLintStepName, outputBoundariesStepName, testConventionsStepName,
-		specGovernsStepName, retiredBacklogIDsStepName,
+		specGovernsStepName, undefinedLabelsStepName,
 		mutexOwnershipDocsStepName, requirementTraceabilityStepName, buildStepName, hostBuildStepName,
 		taggedVetStepName, coverageStepName, fullE2ECompileStepName, fullE2EDiscoveryStepName:
 		return false
@@ -1081,21 +1081,21 @@ const (
 	outputBoundariesStepName        verifyStepName = "output-boundaries"
 	testConventionsStepName         verifyStepName = "test-conventions"
 	specGovernsStepName             verifyStepName = "spec-governs"
-	retiredBacklogIDsStepName       verifyStepName = "retired-backlog-ids"
+	undefinedLabelsStepName         verifyStepName = "undefined-labels"
 	mutexOwnershipDocsStepName      verifyStepName = "mutex-ownership-docs"
 	requirementTraceabilityStepName verifyStepName = "requirement-traceability"
 )
 
 // repoRuleSteps are the repository's static rules that lint cannot state: the
 // flattened-error-attribute, integration-test-name, spec-ownership,
-// backlog-id, mutex-doc and traceability checks. They take seconds, so every
+// undefined-label, mutex-doc and traceability checks. They take seconds, so every
 // profile that builds the tree runs them.
 func repoRuleSteps() []verifyStep {
 	return []verifyStep{
 		{name: outputBoundariesStepName, run: runOutputBoundaries},
 		{name: testConventionsStepName, run: runTestConventions},
 		{name: specGovernsStepName, run: runSpecGoverns},
-		{name: retiredBacklogIDsStepName, run: runRetiredBacklogIDs},
+		{name: undefinedLabelsStepName, run: runUndefinedLabels},
 		{name: mutexOwnershipDocsStepName, run: runMutexDocs},
 		{name: requirementTraceabilityStepName, run: runRequirementTraceability},
 	}

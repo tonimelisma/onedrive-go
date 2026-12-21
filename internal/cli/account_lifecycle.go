@@ -1,59 +1,20 @@
 package cli
 
-type accountLifecycleState string
-
-const (
-	accountLifecycleAbsent                    accountLifecycleState = "absent"
-	accountLifecycleLoggedInWithConfigured    accountLifecycleState = "logged_in_with_configured_drives"
-	accountLifecycleLoggedInWithoutConfigured accountLifecycleState = "logged_in_without_configured_drives"
-	accountLifecycleAuthRequiredMissingLogin  accountLifecycleState = "auth_required_missing_login"
-	accountLifecycleAuthRequiredInvalidLogin  accountLifecycleState = "auth_required_invalid_saved_login"
-	accountLifecycleAuthRequiredSyncRejected  accountLifecycleState = "auth_required_sync_rejected"
-)
-
-type accountLifecycleView struct {
-	State               accountLifecycleState
-	Known               bool
-	HasUsableSavedLogin bool
-	HasConfiguredDrives bool
-	SelectableForLogout bool
-	SelectableForPurge  bool
+// known reports whether the view names an account.
+func (v *accountView) known() bool {
+	return v.Email != ""
 }
 
-func accountLifecycle(entry *accountView) accountLifecycleView {
-	view := accountLifecycleView{
-		Known:               entry != nil && entry.Email != "",
-		HasUsableSavedLogin: entry != nil && entry.SavedLoginReason == "",
-		HasConfiguredDrives: entry != nil && entry.Configured,
-	}
-	view.SelectableForLogout = view.Known && view.HasUsableSavedLogin
-	view.SelectableForPurge = view.Known
-
-	switch {
-	case !view.Known:
-		view.State = accountLifecycleAbsent
-	case entry.SavedLoginReason == authReasonMissingLogin:
-		view.State = accountLifecycleAuthRequiredMissingLogin
-	case entry.SavedLoginReason == authReasonInvalidSavedLogin,
-		entry.SavedLoginReason == authReasonSavedLoginUnreadable:
-		// An unreadable token is handled like an invalid one for logout and
-		// purge selection: neither has a login this client can use.
-		view.State = accountLifecycleAuthRequiredInvalidLogin
-	case entry.AuthRequirementReason == authReasonSyncAuthRejected:
-		view.State = accountLifecycleAuthRequiredSyncRejected
-	case view.HasConfiguredDrives:
-		view.State = accountLifecycleLoggedInWithConfigured
-	default:
-		view.State = accountLifecycleLoggedInWithoutConfigured
-	}
-
-	return view
+// selectableForLogout reports whether the account has a saved login that a
+// logout could end.
+func (v *accountView) selectableForLogout() bool {
+	return v.known() && v.SavedLoginReason == ""
 }
 
 func knownAccountViews(views []accountView) []accountView {
 	known := make([]accountView, 0, len(views))
 	for i := range views {
-		if !accountLifecycle(&views[i]).Known {
+		if !views[i].known() {
 			continue
 		}
 		known = append(known, views[i])
@@ -65,7 +26,7 @@ func knownAccountViews(views []accountView) []accountView {
 func logoutSelectableAccountViews(views []accountView) []accountView {
 	selectable := make([]accountView, 0, len(views))
 	for i := range views {
-		if !accountLifecycle(&views[i]).SelectableForLogout {
+		if !views[i].selectableForLogout() {
 			continue
 		}
 		selectable = append(selectable, views[i])

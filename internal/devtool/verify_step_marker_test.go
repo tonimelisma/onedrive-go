@@ -160,7 +160,7 @@ func TestVerifyStepNamesSayWhetherTheyRunGoTest(t *testing.T) {
 	}
 	otherSteps := []verifyStepName{
 		formatStepName, lintStepName, workflowLintStepName, outputBoundariesStepName, testConventionsStepName,
-		specGovernsStepName, retiredBacklogIDsStepName,
+		specGovernsStepName, undefinedLabelsStepName,
 		mutexOwnershipDocsStepName, requirementTraceabilityStepName, buildStepName, hostBuildStepName,
 		taggedVetStepName, coverageStepName, fullE2ECompileStepName, fullE2EDiscoveryStepName,
 	}

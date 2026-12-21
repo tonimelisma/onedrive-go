@@ -29,7 +29,6 @@ type ActionCompletion struct {
 	Success           bool
 	ErrMsg            string
 	HTTPStatus        int // the Graph answer's status, 0 if Err carries none
-	FailurePath       string
 	FailureCapability PermissionCapability
 
 	// Size is the transferred file size for display, when the outcome knows it.
@@ -68,16 +67,4 @@ type ActionCompletion struct {
 	// ActionID is the TrackedAction.ID for the engine to call Complete on
 	// the DepGraph.
 	ActionID int64
-}
-
-// ThrottleTargetKey returns the narrowest remote boundary that can be blocked
-// after a 429 for this action completion.
-func (r *ActionCompletion) ThrottleTargetKey() string {
-	if r == nil {
-		return ""
-	}
-	if r.DriveID.IsZero() {
-		return ""
-	}
-	return throttleDriveParam(r.DriveID)
 }

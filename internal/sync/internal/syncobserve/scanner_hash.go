@@ -273,9 +273,9 @@ func withoutDroppedHashJobs(jobs []hashJob, availability *scanAvailability) []ha
 
 // computeStableHash hashes a file and verifies it was not modified during the
 // hash operation by comparing pre/post stat results. Returns errFileChangedDuringHash
-// if the file changed (B-119). Caller-specific handling: handleWrite skips
+// if the file changed. Caller-specific handling: handleWrite skips
 // (Write events guarantee a follow-up), handleCreate and scanNewDirectory emit
-// with empty hash (Create events and directory scans have no guaranteed follow-up; B-203).
+// with empty hash (Create events and directory scans have no guaranteed follow-up).
 //
 // The double os.Stat is intentional: pre-stat captures baseline metadata,
 // post-stat detects changes that occurred during hashing. The caller's earlier
@@ -339,5 +339,5 @@ func trustedStat(path string) (os.FileInfo, error) {
 }
 
 // errFileChangedDuringHash is returned when a file's metadata changes between
-// pre-hash stat and post-hash stat, indicating active writing (B-119).
+// pre-hash stat and post-hash stat, indicating active writing.
 var errFileChangedDuringHash = errors.New("file changed while it was being hashed")

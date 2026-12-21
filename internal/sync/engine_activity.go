@@ -1,8 +1,6 @@
 package sync
 
 import (
-	"time"
-
 	"github.com/tonimelisma/onedrive-go/internal/errclass"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 )
@@ -26,7 +24,6 @@ const (
 // Activity reports that one user-visible file action finished. Paths are
 // relative to the mount's sync root.
 type Activity struct {
-	At        time.Time
 	Kind      ActivityKind
 	Path      string
 	OldPath   string
@@ -105,7 +102,6 @@ func (e *Engine) emitActivity(r *syncdomain.ActionCompletion, decision *syncdoma
 	}
 
 	activity := Activity{
-		At:        e.nowFunc(),
 		Kind:      kind,
 		Path:      r.Path,
 		OldPath:   r.OldPath,
@@ -195,7 +191,6 @@ func (e *Engine) emitPlannedActivity(plan *syncdomain.ActionPlan) {
 		return
 	}
 
-	at := e.nowFunc()
 	for i := range plan.Actions {
 		action := &plan.Actions[i]
 		kind, ok := activityKindFor(action.Type)
@@ -203,7 +198,6 @@ func (e *Engine) emitPlannedActivity(plan *syncdomain.ActionPlan) {
 			continue
 		}
 		e.activityHook(Activity{
-			At:      at,
 			Kind:    kind,
 			Path:    action.Path,
 			OldPath: action.OldPath,

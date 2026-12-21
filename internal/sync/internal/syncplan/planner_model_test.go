@@ -240,7 +240,7 @@ func (s *pmState) writeStore() {
 			LocalHasIdentity: true,
 		})
 	}
-	require.NoError(t, store.ReplaceLocalState(ctx, local))
+	require.NoError(t, store.ReplaceLocalStateForTest(ctx, local))
 }
 
 // actionLine renders an action for logs and the golden matrix.

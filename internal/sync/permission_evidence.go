@@ -22,5 +22,4 @@ type permissionEvidence struct {
 	BoundaryPath string
 	IssueType    syncdomain.IssueType
 	LastError    string
-	HTTPStatus   int
 }

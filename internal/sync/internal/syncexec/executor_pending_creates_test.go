@@ -31,7 +31,7 @@ func newPendingCreateTestExecutor(t *testing.T, ul driveops.Uploader, logger *sl
 	dl := &syncfixture.ExecutorMockDownloader{}
 	store := syncstoretest.NewTestStore(t)
 	cfg := mustNewExecutorConfig(t, &ExecutorInputs{
-		Items: &syncfixture.ExecutorMockItemClient{}, Downloads: dl, Uploads: ul, SyncTree: syncTree,
+		Items: &syncfixture.ExecutorMockItemClient{}, Transfers: driveops.NewTransferManager(dl, ul, nil, logger), SyncTree: syncTree,
 		DriveID: driveid.New(syncfixture.TestDriveID), Logger: logger, PendingCreates: store,
 	})
 

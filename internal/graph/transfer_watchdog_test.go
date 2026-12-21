@@ -33,7 +33,7 @@ func TestDownload_StalledBodyIsAbandoned(t *testing.T) {
 	dlSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Length", "4096")
 		w.WriteHeader(http.StatusOK)
-		writeDownloadTestBody(t, w, string(bytes.Repeat([]byte("x"), 1024)))
+		writeTestResponse(t, w, string(bytes.Repeat([]byte("x"), 1024)))
 		flusher, ok := w.(http.Flusher)
 		if assert.True(t, ok) {
 			flusher.Flush()
@@ -91,8 +91,8 @@ func TestUploadChunk_StalledBodyIsAbandoned(t *testing.T) {
 
 	chunk := bytes.Repeat([]byte("u"), ChunkedUploadChunkSize)
 	start := time.Now()
-	_, _, err := client.UploadChunk(t.Context(), &UploadSession{UploadURL: UploadURL(srv.URL + "/s")},
-		bytes.NewReader(chunk), 0, int64(len(chunk)), int64(len(chunk)))
+	_, _, err := client.uploadChunk(t.Context(), &UploadSession{UploadURL: UploadURL(srv.URL + "/s")},
+		bytes.NewReader(chunk), 0, int64(len(chunk)), int64(len(chunk)), nil)
 
 	require.ErrorIs(t, err, ErrTransferStalled)
 	require.NotErrorIs(t, err, context.Canceled)
@@ -167,8 +167,8 @@ func TestUploadChunk_RetryAfterLongerThanStallTimeoutIsNotAStall(t *testing.T) {
 	client.stallTimeout = stallTimeout
 
 	chunk := bytes.Repeat([]byte("u"), ChunkedUploadChunkSize)
-	item, complete, err := client.UploadChunk(t.Context(), &UploadSession{UploadURL: UploadURL(srv.URL + "/s")},
-		bytes.NewReader(chunk), 0, int64(len(chunk)), int64(len(chunk)))
+	item, complete, err := client.uploadChunk(t.Context(), &UploadSession{UploadURL: UploadURL(srv.URL + "/s")},
+		bytes.NewReader(chunk), 0, int64(len(chunk)), int64(len(chunk)), nil)
 
 	// The wait is the transport obeying the server, not a stalled body.
 	require.NoError(t, err)
@@ -395,8 +395,8 @@ func TestUploadChunk_AStallInTheLocalReadSaysTheLocalSideStalled(t *testing.T) {
 	// (TestUploadChunk_AStuckLocalReadIsAbandonedWhileItIsStillBlocked).
 	chunk := &blockingChunk{readable: 1024, release: make(chan struct{})}
 	defer close(chunk.release)
-	_, _, err := client.UploadChunk(t.Context(), &UploadSession{UploadURL: UploadURL(srv.URL + "/s")},
-		chunk, 0, ChunkedUploadChunkSize, ChunkedUploadChunkSize)
+	_, _, err := client.uploadChunk(t.Context(), &UploadSession{UploadURL: UploadURL(srv.URL + "/s")},
+		chunk, 0, ChunkedUploadChunkSize, ChunkedUploadChunkSize, nil)
 
 	require.ErrorIs(t, err, ErrTransferStalled)
 	require.ErrorIs(t, err, ErrLocalSideStalled)
@@ -425,8 +425,8 @@ func TestUploadChunk_AStallOnTheNetworkSideIsNotALocalStall(t *testing.T) {
 	client.stallTimeout = testStallTimeout
 
 	chunk := bytes.Repeat([]byte("u"), ChunkedUploadChunkSize)
-	_, _, err := client.UploadChunk(t.Context(), &UploadSession{UploadURL: UploadURL(srv.URL + "/s")},
-		bytes.NewReader(chunk), 0, int64(len(chunk)), int64(len(chunk)))
+	_, _, err := client.uploadChunk(t.Context(), &UploadSession{UploadURL: UploadURL(srv.URL + "/s")},
+		bytes.NewReader(chunk), 0, int64(len(chunk)), int64(len(chunk)), nil)
 
 	require.ErrorIs(t, err, ErrTransferStalled)
 	assert.NotErrorIs(t, err, ErrLocalSideStalled)
@@ -457,7 +457,7 @@ func newQuietDownload(t *testing.T) string {
 		if !assert.True(t, ok) {
 			return
 		}
-		writeDownloadTestBody(t, w, strings.Repeat("x", 1024))
+		writeTestResponse(t, w, strings.Repeat("x", 1024))
 		flusher.Flush()
 		select {
 		case <-release:

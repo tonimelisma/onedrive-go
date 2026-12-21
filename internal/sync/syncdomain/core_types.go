@@ -14,7 +14,6 @@ type SkippedItem struct {
 	Path               string    // NFC-normalized, relative to sync root
 	Reason             IssueType // the observation issue type it is stored under
 	Detail             string    // human-readable explanation
-	FileSize           int64     // populated for IssueFileTooLarge (after stat)
 	BlocksReadBoundary bool      // true when observation proved an unreadable subtree boundary
 }
 
@@ -82,7 +81,6 @@ func StoredPathOf(rel string) string {
 type RemoteState struct {
 	ItemID   string
 	DriveID  driveid.ID // normalized (lowercase, zero-padded to 16 chars)
-	Name     string
 	ItemType ItemType
 	Size     int64
 	// SizeKnown is true when Size is the item's real size (zero included)
@@ -91,14 +89,12 @@ type RemoteState struct {
 	Hash      string
 	Mtime     int64
 	ETag      string
-	CTag      string
 	IsDeleted bool
 }
 
 // LocalState captures the current state of a path as observed from
 // the local filesystem.
 type LocalState struct {
-	Name             string
 	ItemType         ItemType
 	Size             int64
 	Hash             string
@@ -124,7 +120,6 @@ const (
 type pathTruthSource string
 
 const (
-	pathTruthSourceNone             pathTruthSource = ""
 	PathTruthSourceObservationIssue pathTruthSource = "observation_issue"
 )
 

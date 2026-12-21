@@ -79,7 +79,7 @@ type RemoteObserver struct {
 	mu         stdsync.Mutex
 	deltaToken string
 
-	// stats tracks observer-level metrics (B-127).
+	// stats tracks observer-level metrics.
 	stats observerCounters
 
 	// recoverExpiredDelta, when set, replaces Watch's bare re-enumeration
@@ -96,20 +96,10 @@ type RemoteObserver struct {
 // run for an expired delta token.
 type DeltaExpiredRecovery func(ctx context.Context, kind syncdomain.ResyncKind) (RemoteObservationBatch, error)
 
-// observerCounters holds atomic counters for observer metrics (B-127).
+// observerCounters holds atomic counters for observer metrics.
 type observerCounters struct {
-	eventsEmitted  atomic.Int64
 	pollsCompleted atomic.Int64
 	errors         atomic.Int64
-	hashesComputed atomic.Int64 // items with non-empty content hash (B-282)
-}
-
-// observerStats is a snapshot of observer metrics returned by Stats() (B-127).
-type observerStats struct {
-	EventsEmitted  int64
-	PollsCompleted int64
-	Errors         int64
-	HashesComputed int64 // items processed with a content hash (B-282)
 }
 
 // RemoteObserverInputs is everything a RemoteObserver works with, given once
@@ -159,18 +149,11 @@ func NewRemoteObserver(in *RemoteObserverInputs) *RemoteObserver {
 		recoverExpiredDelta: in.DeltaExpiredRecovery,
 		debugEvents:         in.DebugEvents,
 	}
-	obs.Converter = NewPrimaryConverter(in.Baseline, in.DriveID, in.Logger, &obs.stats, in.Items)
+	obs.Converter = NewPrimaryConverter(in.Baseline, in.DriveID, in.Logger, in.Items)
 	obs.Converter.RemotePathByID = in.RemotePathLookup
 	obs.Converter.ProtectedRootBindings = syncshortcut.ProtectedRootByBinding(roots)
 
 	return obs
-}
-
-// FullDelta fetches all delta pages and returns the accumulated reported items
-// plus the new delta token (DeltaLink URL) for the next sync pass.
-func (o *RemoteObserver) FullDelta(ctx context.Context, savedToken string) ([]syncdomain.RemoteItem, string, error) {
-	events, token, _, err := o.FullDeltaWithShortcutTopology(ctx, savedToken)
-	return events, token, err
 }
 
 func (o *RemoteObserver) FullDeltaWithShortcutTopology(
@@ -303,7 +286,6 @@ func (o *RemoteObserver) fullDelta(
 func (o *RemoteObserver) finishWindow(ctx context.Context, pages, events, windowItems int, start time.Time) {
 	o.Converter.logWindow("sorted the items of the change list", windowItems)
 	o.stats.pollsCompleted.Add(1)
-	o.stats.eventsEmitted.Add(int64(events))
 
 	// Info only when the poll found changes: an empty watch poll
 	// every few minutes is not progress worth showing at --verbose.
@@ -745,16 +727,6 @@ func (o *RemoteObserver) CurrentDeltaToken() string {
 	return o.deltaToken
 }
 
-// Stats returns a snapshot of observer metrics. Thread-safe (B-127).
-func (o *RemoteObserver) Stats() observerStats {
-	return observerStats{
-		EventsEmitted:  o.stats.eventsEmitted.Load(),
-		PollsCompleted: o.stats.pollsCompleted.Load(),
-		Errors:         o.stats.errors.Load(),
-		HashesComputed: o.stats.hashesComputed.Load(),
-	}
-}
-
 // setDeltaToken updates the internal delta token under the mutex.
 func (o *RemoteObserver) setDeltaToken(token string) {
 	o.mu.Lock()
@@ -899,7 +871,7 @@ func (g *deltaLoopGuard) next(nextKey string, pageItems []graph.Item) *syncdomai
 // done=false with NextLink for continued pagination. Classification waits for
 // the whole window (classifyWindow).
 //
-// Registering every item before any is classified (B-281) matters because the
+// Registering every item before any is classified matters because the
 // Graph API does not guarantee parent-before-child ordering, within a page or
 // across pages: vault and package descendants are recognized, and paths
 // materialized, only once their ancestors are known.

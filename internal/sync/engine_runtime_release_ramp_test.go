@@ -204,7 +204,7 @@ func TestEngineFlow_ThrottledMemberDuringProbation_ReblocksRetiresTheOutboxAndRe
 		assert.Equal(t, key, heldEntry.ScopeKey)
 	}
 	assert.Equal(t, 10, blockedRetryRowsForTest(t, eng, key), "every member is blocked again")
-	assert.Zero(t, rt.sched.QueuedCount())
+	assert.Zero(t, rt.sched.QueuedCountForTest())
 	output := logs.String()
 	assert.Zero(t, strings.Count(output, "OneDrive is limiting requests"), "a re-block of an announced scope is not announced again")
 	assert.Zero(t, strings.Count(output, "Resumed syncing"))
@@ -288,7 +288,7 @@ func TestWatchRuntime_ScopeActivationRetiresAdmittedWorkItBlocks(t *testing.T) {
 		require.NotNil(t, heldEntry, "%s is held under the scope", ta.Action.Path)
 		assert.Equal(t, syncsched.HeldScope, heldEntry.Reason)
 		assert.Equal(t, key, heldEntry.ScopeKey)
-		queued := rt.sched.IsQueued(ta.ID)
+		queued := rt.sched.IsQueuedForTest(ta.ID)
 		assert.False(t, queued)
 	}
 	assert.Equal(t, 3, blockedRetryRowsForTest(t, eng, key), "the retired work is persisted blocked under the scope")

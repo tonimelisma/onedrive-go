@@ -65,7 +65,7 @@ type LoggingConfig struct {
 // LogFilePath is the log file's path with a leading ~ expanded, or empty when
 // file logging is off.
 func (c *LoggingConfig) LogFilePath() string {
-	return expandTilde(c.LogFile)
+	return ExpandTilde(c.LogFile)
 }
 
 // Drive represents a single synced drive in the config file.
@@ -162,7 +162,6 @@ func (d *Drive) PauseExpiry() (until time.Time, ok bool) {
 // is different from not passing --dry-run at all.
 type CLIOverrides struct {
 	ConfigPath string // --config flag (empty = use default)
-	Account    string // --account flag (auth commands)
 	Drive      string // --drive flag (drive selection)
 	DryRun     *bool  // --dry-run flag
 }

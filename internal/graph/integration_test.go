@@ -465,7 +465,7 @@ func TestIntegration_RemoveEmptyItem_AfterAbandonedUploadSession(t *testing.T) {
 func skipOnProviderReadOnly(t *testing.T, err error) {
 	t.Helper()
 
-	if err != nil && IsProviderUnavailable(err) {
+	if err != nil && errors.Is(err, ErrProviderReadOnly) {
 		t.Skipf("provider read-only window; the suite could not run: %v", err)
 	}
 }

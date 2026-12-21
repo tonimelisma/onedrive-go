@@ -380,7 +380,7 @@ func TestTrySendLocalObservationBatch_DropRequestsRecoveryScan(t *testing.T) {
 
 	obs.TrySendLocalObservationBatch(t.Context(), &LocalObservation{DeletedPrefixes: []string{"x"}})
 
-	assert.Equal(t, int64(1), obs.DroppedEvents())
+	assert.Equal(t, int64(1), obs.DroppedEventsForTest())
 	assert.Len(t, obs.recoveryScanRequests, 1, "a dropped batch asks for a recovery rescan")
 }
 

@@ -30,7 +30,6 @@ func TestSyncStore_applyShortcutTopologyPersistsParentShortcutRoots(t *testing.T
 			RemoteDriveID:     "drive-1",
 			RemoteItemID:      "target-1",
 			RemoteIsFolder:    true,
-			Complete:          true,
 		}},
 	})
 	require.NoError(t, err)
@@ -109,7 +108,6 @@ func TestSyncStore_SamePathReplacementWaitsBehindRetiringRoot(t *testing.T) {
 			RemoteDriveID:     "new-drive",
 			RemoteItemID:      "new-target",
 			RemoteIsFolder:    true,
-			Complete:          true,
 		}},
 	})
 	require.NoError(t, err)
@@ -157,7 +155,6 @@ func TestSyncStore_SamePathUpsertDoesNotDowngradeActiveProtectedOwner(t *testing
 			RemoteDriveID:     "new-drive",
 			RemoteItemID:      "new-target",
 			RemoteIsFolder:    true,
-			Complete:          true,
 		}},
 	})
 	require.NoError(t, err)
@@ -196,7 +193,6 @@ func TestSyncStore_DuplicateAutomaticShortcutTargetIsParentBlocked(t *testing.T)
 				RemoteDriveID:     "drive-1",
 				RemoteItemID:      "target-1",
 				RemoteIsFolder:    true,
-				Complete:          true,
 			},
 			{
 				BindingItemID:     "binding-a",
@@ -205,7 +201,6 @@ func TestSyncStore_DuplicateAutomaticShortcutTargetIsParentBlocked(t *testing.T)
 				RemoteDriveID:     "drive-1",
 				RemoteItemID:      "target-1",
 				RemoteIsFolder:    true,
-				Complete:          true,
 			},
 		},
 	})
@@ -255,7 +250,6 @@ func TestSyncStore_RemoteShortcutRenameKeepsPreviousPathProtected(t *testing.T) 
 			RemoteDriveID:     "drive-1",
 			RemoteItemID:      "target-1",
 			RemoteIsFolder:    true,
-			Complete:          true,
 		}},
 	})
 	require.NoError(t, err)
@@ -352,7 +346,6 @@ func TestSyncStore_RemoteUpsertRestoresCleanupPendingRoot(t *testing.T) {
 			RemoteDriveID:     "new-drive",
 			RemoteItemID:      "new-target",
 			RemoteIsFolder:    true,
-			Complete:          true,
 		}},
 	})
 	require.NoError(t, err)

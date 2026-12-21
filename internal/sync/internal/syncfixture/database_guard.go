@@ -14,7 +14,7 @@ func DatabaseDownloadAction() *syncdomain.Action {
 		DriveID: driveid.New(synctest.TestDriveID),
 		View: &syncdomain.PathView{
 			Remote: &syncdomain.RemoteState{ItemID: "item-db", ETag: "etag-db"},
-			Local:  &syncdomain.LocalState{Name: "app.db", ItemType: syncdomain.ItemTypeFile, Size: 3},
+			Local:  &syncdomain.LocalState{ItemType: syncdomain.ItemTypeFile, Size: 3},
 		},
 	}
 }

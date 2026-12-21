@@ -225,7 +225,7 @@ func runLogoutWithContext(ctx context.Context, cc *CLIContext, purge bool) error
 
 	validated, warnings, err := config.LoadValidatedState(cc.CfgPath, logger)
 	if err == nil {
-		if outcome := config.ClassifyLoadOutcome(err, warnings); outcome.Class == errclass.ClassActionable {
+		if config.ClassifyLoadOutcome(err, warnings) == errclass.ClassActionable {
 			config.LogWarnings(cc.CfgPath, warnings, logger)
 		}
 

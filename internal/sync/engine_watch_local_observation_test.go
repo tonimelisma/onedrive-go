@@ -26,9 +26,9 @@ func TestWatchRuntime_LocalObservationBatchUpsertsScopedRows(t *testing.T) {
 	})
 	setupWatchEngine(t, eng)
 	rt := testWatchRuntime(t, eng)
-	rt.resources.dirtyBuf = syncobserve.NewDirtyBuffer(eng.logger)
+	rt.resources.dirtyBuf = syncobserve.NewDirtyBufferForTest(eng.logger)
 
-	require.NoError(t, eng.baseline.ReplaceLocalState(t.Context(), []syncdomain.LocalStateRow{{
+	require.NoError(t, eng.baseline.ReplaceLocalStateForTest(t.Context(), []syncdomain.LocalStateRow{{
 		Path:     "stale.txt",
 		ItemType: syncdomain.ItemTypeFile,
 		Hash:     "old",
@@ -93,9 +93,9 @@ func TestWatchRuntime_LocalObservationBatchDeletesDirectoryPrefix(t *testing.T) 
 	})
 	setupWatchEngine(t, eng)
 	rt := testWatchRuntime(t, eng)
-	rt.resources.dirtyBuf = syncobserve.NewDirtyBuffer(eng.logger)
+	rt.resources.dirtyBuf = syncobserve.NewDirtyBufferForTest(eng.logger)
 
-	require.NoError(t, eng.baseline.ReplaceLocalState(t.Context(), []syncdomain.LocalStateRow{
+	require.NoError(t, eng.baseline.ReplaceLocalStateForTest(t.Context(), []syncdomain.LocalStateRow{
 		{Path: "dir", ItemType: syncdomain.ItemTypeFolder},
 		{Path: "dir/file.txt", ItemType: syncdomain.ItemTypeFile},
 		{Path: "dir/nested", ItemType: syncdomain.ItemTypeFolder},
@@ -127,10 +127,10 @@ func TestWatchRuntime_LocalObservationBatchFullSnapshotReplacesLocalTruth(t *tes
 	})
 	setupWatchEngine(t, eng)
 	rt := testWatchRuntime(t, eng)
-	rt.resources.dirtyBuf = syncobserve.NewDirtyBuffer(eng.logger)
+	rt.resources.dirtyBuf = syncobserve.NewDirtyBufferForTest(eng.logger)
 
 	require.NoError(t, eng.baseline.MarkLocalTruthSuspect(t.Context(), syncdomain.LocalTruthRecoveryDroppedEvents))
-	require.NoError(t, eng.baseline.ReplaceLocalState(t.Context(), []syncdomain.LocalStateRow{
+	require.NoError(t, eng.baseline.ReplaceLocalStateForTest(t.Context(), []syncdomain.LocalStateRow{
 		{Path: "stale.txt", ItemType: syncdomain.ItemTypeFile},
 	}))
 	require.NoError(t, eng.baseline.MarkLocalTruthSuspect(t.Context(), syncdomain.LocalTruthRecoveryDroppedEvents))
@@ -163,9 +163,9 @@ func TestWatchRuntime_LocalObservationBatchMarksLocalTruthSuspect(t *testing.T) 
 	})
 	setupWatchEngine(t, eng)
 	rt := testWatchRuntime(t, eng)
-	rt.resources.dirtyBuf = syncobserve.NewDirtyBuffer(eng.logger)
+	rt.resources.dirtyBuf = syncobserve.NewDirtyBufferForTest(eng.logger)
 
-	require.NoError(t, eng.baseline.ReplaceLocalState(t.Context(), []syncdomain.LocalStateRow{
+	require.NoError(t, eng.baseline.ReplaceLocalStateForTest(t.Context(), []syncdomain.LocalStateRow{
 		{Path: "known.txt", ItemType: syncdomain.ItemTypeFile},
 	}))
 
@@ -189,7 +189,7 @@ func TestWatchRuntime_MaintenanceMarksLocalTruthSuspectAfterDroppedObservation(t
 	eng, _ := newTestEngine(t, &syncfixture.EngineMockClient{})
 	setupWatchEngine(t, eng)
 	rt := testWatchRuntime(t, eng)
-	rt.resources.dirtyBuf = syncobserve.NewDirtyBuffer(eng.logger)
+	rt.resources.dirtyBuf = syncobserve.NewDirtyBufferForTest(eng.logger)
 
 	bl, err := eng.baseline.Load(t.Context())
 	require.NoError(t, err)
@@ -200,7 +200,7 @@ func TestWatchRuntime_MaintenanceMarksLocalTruthSuspectAfterDroppedObservation(t
 	})
 	rt.resources.localObs.RestoreDropped(1, 1)
 
-	require.NoError(t, eng.baseline.ReplaceLocalState(t.Context(), []syncdomain.LocalStateRow{
+	require.NoError(t, eng.baseline.ReplaceLocalStateForTest(t.Context(), []syncdomain.LocalStateRow{
 		{Path: "known.txt", ItemType: syncdomain.ItemTypeFile},
 	}))
 
@@ -209,8 +209,8 @@ func TestWatchRuntime_MaintenanceMarksLocalTruthSuspectAfterDroppedObservation(t
 	state := syncstoretest.ReadObservationStateForTest(t, eng.baseline, t.Context())
 	assert.False(t, state.LocalTruthComplete)
 	assert.Equal(t, syncdomain.LocalTruthRecoveryDroppedEvents, state.LocalTruthRecoveryReason)
-	assert.Zero(t, rt.resources.localObs.DroppedEvents())
-	assert.Zero(t, rt.resources.localObs.DroppedRetries())
+	assert.Zero(t, rt.resources.localObs.DroppedEventsForTest())
+	assert.Zero(t, rt.resources.localObs.DroppedRetriesForTest())
 	require.NotNil(t, rt.resources.dirtyBuf.FlushImmediate())
 }
 
@@ -224,7 +224,7 @@ func TestWatchRuntime_DroppedObservationRescanFailureWarnsOnce(t *testing.T) {
 	eng, _ := newTestEngine(t, &syncfixture.EngineMockClient{})
 	setupWatchEngine(t, eng)
 	rt := testWatchRuntime(t, eng)
-	rt.resources.dirtyBuf = syncobserve.NewDirtyBuffer(eng.logger)
+	rt.resources.dirtyBuf = syncobserve.NewDirtyBufferForTest(eng.logger)
 	var logBuf bytes.Buffer
 	rt.deps.logger = slog.New(slog.NewTextHandler(&logBuf, &slog.HandlerOptions{Level: slog.LevelDebug}))
 
@@ -257,10 +257,10 @@ func TestWatchRuntime_DroppedObservationRescanFailureWarnsOnce(t *testing.T) {
 	}
 	assert.Equal(t, 1, warnLines(), "an unchanged failure warns once")
 	assert.Equal(t, 3, strings.Count(logBuf.String(), message), "repeats stay visible at Debug")
-	assert.Equal(t, int64(1), rt.resources.localObs.DroppedEvents(), "the dropped count is kept for the retry")
+	assert.Equal(t, int64(1), rt.resources.localObs.DroppedEventsForTest(), "the dropped count is kept for the retry")
 
 	rt.recoverDroppedLocalObservation(t.Context())
-	assert.Zero(t, rt.resources.localObs.DroppedEvents(), "the retry schedules the rescan")
+	assert.Zero(t, rt.resources.localObs.DroppedEventsForTest(), "the retry schedules the rescan")
 
 	rt.resources.localObs.RestoreDropped(1, 0)
 	rt.recoverDroppedLocalObservation(canceled)

@@ -43,7 +43,7 @@ func TestReleaseDueHeldRetriesNow_DoesNotConsultDurableRetryRowsWithoutHeldRunti
 	rt := testWatchRuntime(t, eng)
 	now := eng.nowFunc()
 
-	require.NoError(t, eng.baseline.UpsertRetryWork(t.Context(), &syncdomain.RetryWorkRow{
+	require.NoError(t, eng.baseline.UpsertRetryWorkForTest(t.Context(), &syncdomain.RetryWorkRow{
 		Path:         "retry.txt",
 		ActionType:   syncdomain.ActionUpload,
 		AttemptCount: 1,
@@ -97,7 +97,7 @@ func TestReleaseDueHeldTrialsNow_ReleasesFirstHeldScopeCandidateAsTrial(t *testi
 	assert.Equal(t, scopeKey, outbox[0].TrialScopeKey)
 
 	require.Equal(t, 1, rt.sched.HeldCount())
-	assert.True(t, rt.sched.IsHeld(syncdomain.RetryWorkKeyForAction(&second.Action)))
+	assert.True(t, rt.sched.IsHeldForTest(syncdomain.RetryWorkKeyForAction(&second.Action)))
 }
 
 // Validates: R-2.10.5
@@ -154,7 +154,7 @@ func TestClearRetryWorkOnSuccess_RemovesResolvedRetryRow(t *testing.T) {
 	flow := testEngineFlow(t, eng)
 	now := eng.nowFunc().UnixNano()
 
-	require.NoError(t, eng.baseline.UpsertRetryWork(t.Context(), &syncdomain.RetryWorkRow{
+	require.NoError(t, eng.baseline.UpsertRetryWorkForTest(t.Context(), &syncdomain.RetryWorkRow{
 		Path:         "done.txt",
 		ActionType:   syncdomain.ActionUpload,
 		AttemptCount: 2,

@@ -360,7 +360,7 @@ func TestPruneBlockScopesWithoutBlockedWork(t *testing.T) {
 		time.Unix(360, 0),
 	)))
 
-	require.NoError(t, store.UpsertRetryWork(ctx, testBlockedRetryWorkRow("blocked.txt", "", syncdomain.ActionUpload, syncdomain.SKService(), 1)))
+	require.NoError(t, store.UpsertRetryWorkForTest(ctx, testBlockedRetryWorkRow("blocked.txt", "", syncdomain.ActionUpload, syncdomain.SKService(), 1)))
 
 	require.NoError(t, store.PruneBlockScopesWithoutBlockedWork(ctx))
 
@@ -465,6 +465,11 @@ func readPathTruthStatus(
 	paths []string,
 ) (map[string]syncdomain.PathTruthStatus, error) {
 	return readWithInspector(ctx, dbPath, logger, func(inspector *storeInspector) (map[string]syncdomain.PathTruthStatus, error) {
-		return inspector.ReadPathTruthStatus(ctx, paths)
+		rows, err := queryObservationIssueRowsWithRunner(ctx, inspector.db)
+		if err != nil {
+			return nil, err
+		}
+
+		return syncdomain.NewTruthAvailabilityIndex(rows).StatusByPath(paths), nil
 	})
 }

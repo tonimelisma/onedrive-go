@@ -68,7 +68,7 @@ func TestWatch_NewDirectoryWatched(t *testing.T) {
 
 // TestWatch_NewDirectoryPreExistingFiles verifies that files already present
 // in a newly-created directory are detected immediately (not deferred to the
-// next safety scan). Regression test for B-100.
+// next safety scan).
 // Validates: R-2.1.2
 func TestWatch_NewDirectoryPreExistingFiles(t *testing.T) {
 	t.Parallel()
@@ -164,13 +164,13 @@ func TestWatch_NewDirectoryNestedRecursion(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------
-// Hash failure creates with empty hash (B-102) — Watch variant
+// Hash failure creates with empty hash — Watch variant
 // ---------------------------------------------------------------------------
 
 // Validates: R-2.4.12
 // TestWatch_HashFailureStillEmitsCreate verifies that a file whose hash cannot
 // be computed (e.g., unreadable) still gets a row with an empty hash instead
-// of being silently dropped (B-102).
+// of being silently dropped.
 func TestWatch_HashFailureStillEmitsCreate(t *testing.T) {
 	if os.Getuid() == 0 {
 		t.Skip("test requires non-root user (root can read all files)")
@@ -190,7 +190,7 @@ func TestWatch_HashFailureStillEmitsCreate(t *testing.T) {
 	// Create an unreadable file after the watch loop is live.
 	// The file must be born unreadable — if we create then chmod, the observer
 	// can hash the file between creation and chmod, producing a valid hash
-	// instead of the expected empty hash (B-310).
+	// instead of the expected empty hash.
 	path := filepath.Join(dir, "unreadable.txt")
 	require.NoError(t, os.WriteFile(path, []byte("secret"), 0o000))
 

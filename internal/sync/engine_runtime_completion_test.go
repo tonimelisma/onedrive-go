@@ -248,7 +248,7 @@ func TestEngineFlow_ApplyCompletionSuccess_ClearsRetryWorkAndAdmitsDependents(t 
 		AttemptCount: 1,
 		NextRetryAt:  now.Add(time.Minute).UnixNano(),
 	}
-	require.NoError(t, eng.baseline.UpsertRetryWork(t.Context(), &row))
+	require.NoError(t, eng.baseline.UpsertRetryWorkForTest(t.Context(), &row))
 	rt.initializeRuntimeState(&runtimePlan{RetryRows: []syncdomain.RetryWorkRow{row}})
 
 	current := rt.sched.AddForTest(&syncdomain.Action{
@@ -288,7 +288,7 @@ func TestEngineFlow_ProcessNormalDecision_SupersededRetiresSubtreeWithoutRetryOr
 	eng := newSingleOwnerEngine(t)
 	setupWatchEngine(t, eng)
 	rt := testWatchRuntime(t, eng)
-	rt.resources.dirtyBuf = syncobserve.NewDirtyBuffer(eng.logger)
+	rt.resources.dirtyBuf = syncobserve.NewDirtyBufferForTest(eng.logger)
 	flow := testEngineFlow(t, eng)
 
 	row := syncdomain.RetryWorkRow{
@@ -297,7 +297,7 @@ func TestEngineFlow_ProcessNormalDecision_SupersededRetiresSubtreeWithoutRetryOr
 		AttemptCount: 1,
 		NextRetryAt:  eng.nowFunc().UnixNano(),
 	}
-	require.NoError(t, eng.baseline.UpsertRetryWork(t.Context(), &row))
+	require.NoError(t, eng.baseline.UpsertRetryWorkForTest(t.Context(), &row))
 	flow.retryWork.rows[row.WorkKey()] = row
 
 	current := rt.sched.AddForTest(&syncdomain.Action{
@@ -660,7 +660,7 @@ func TestEngineFlow_ProcessTrialDecision_UnmatchedPermissionEvidenceFallsBackToR
 		Blocked:      true,
 		AttemptCount: 1,
 	}
-	require.NoError(t, eng.baseline.UpsertRetryWork(t.Context(), blockedRow))
+	require.NoError(t, eng.baseline.UpsertRetryWorkForTest(t.Context(), blockedRow))
 	flow.retryWork.rows[blockedRow.WorkKey()] = *blockedRow
 
 	current := rt.sched.AddForTest(&syncdomain.Action{
@@ -719,7 +719,7 @@ func TestEngineFlow_ProcessTrialDecision_FallbackActivatesReclassifiedBlockedSco
 		TrialInterval: time.Minute,
 		NextTrialAt:   eng.nowFunc(),
 	})
-	require.NoError(t, eng.baseline.UpsertRetryWork(t.Context(), &syncdomain.RetryWorkRow{
+	require.NoError(t, eng.baseline.UpsertRetryWorkForTest(t.Context(), &syncdomain.RetryWorkRow{
 		Path:         "file.txt",
 		ActionType:   syncdomain.ActionUpload,
 		ScopeKey:     trialScopeKey,
@@ -785,7 +785,7 @@ func TestEngineFlow_ProcessTrialDecision_ServiceRetryAfterMovesTheTrialsOnlyWork
 	trialScopeKey := syncdomain.SKThrottleDrive(eng.driveID)
 
 	setTestBlockScope(t, eng, &syncdomain.BlockScope{Key: trialScopeKey, NextTrialAt: eng.nowFunc()})
-	require.NoError(t, eng.baseline.UpsertRetryWork(t.Context(), &syncdomain.RetryWorkRow{
+	require.NoError(t, eng.baseline.UpsertRetryWorkForTest(t.Context(), &syncdomain.RetryWorkRow{
 		Path:         "file.txt",
 		ActionType:   syncdomain.ActionDownload,
 		ScopeKey:     trialScopeKey,
@@ -881,7 +881,7 @@ func TestEngineFlow_ProcessTrialDecision_FallbackKeepsOriginalScopeWithRemaining
 		"trial retry fallback should activate the newly classified blocked scope")
 	assert.True(t, rt.sched.HasScope(trialScopeKey),
 		"the original scope must stay active while unrelated blocked work still remains under it")
-	assert.True(t, rt.sched.IsHeld(syncdomain.RetryWorkKeyForAction(&other.Action)),
+	assert.True(t, rt.sched.IsHeldForTest(syncdomain.RetryWorkKeyForAction(&other.Action)),
 		"existing blocked work under the original scope must remain held in the runtime")
 
 	rowsByPath := retryRowsByPathForTest(t, eng)
@@ -906,7 +906,7 @@ func TestEngineFlow_ProcessTrialDecision_SupersededClearsExactRetryAndDiscardsEm
 
 	eng := newSingleOwnerEngine(t)
 	rt := testWatchRuntime(t, eng)
-	rt.resources.dirtyBuf = syncobserve.NewDirtyBuffer(eng.logger)
+	rt.resources.dirtyBuf = syncobserve.NewDirtyBufferForTest(eng.logger)
 	flow := testEngineFlow(t, eng)
 	trialScopeKey := syncdomain.SKService()
 
@@ -923,7 +923,7 @@ func TestEngineFlow_ProcessTrialDecision_SupersededClearsExactRetryAndDiscardsEm
 		Blocked:      true,
 		AttemptCount: 1,
 	}
-	require.NoError(t, eng.baseline.UpsertRetryWork(t.Context(), &row))
+	require.NoError(t, eng.baseline.UpsertRetryWorkForTest(t.Context(), &row))
 	flow.retryWork.rows[row.WorkKey()] = row
 
 	current := rt.sched.AddForTest(&syncdomain.Action{
@@ -960,7 +960,7 @@ func TestEngineFlow_ProcessTrialDecision_SupersededClearsExactRetryAndDiscardsEm
 func upsertBlockedRetryWorkForTest(t *testing.T, eng *testEngine, path string, scopeKey syncdomain.ScopeKey) {
 	t.Helper()
 
-	require.NoError(t, eng.baseline.UpsertRetryWork(t.Context(), &syncdomain.RetryWorkRow{
+	require.NoError(t, eng.baseline.UpsertRetryWorkForTest(t.Context(), &syncdomain.RetryWorkRow{
 		Path:         path,
 		ActionType:   syncdomain.ActionUpload,
 		ScopeKey:     scopeKey,

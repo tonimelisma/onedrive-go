@@ -99,7 +99,7 @@ func newTestExecutorConfigWithPathConvergence(
 	require.NoError(t, err)
 
 	cfg := mustNewExecutorConfig(t, &ExecutorInputs{
-		Items: items, Downloads: dl, Uploads: ul, SyncTree: syncTree, DriveID: driveID, Logger: logger,
+		Items: items, Transfers: driveops.NewTransferManager(dl, ul, nil, logger), SyncTree: syncTree, DriveID: driveID, Logger: logger,
 		PathConvergence: pathConvergence,
 		Now:             func() time.Time { return time.Date(2026, 1, 15, 12, 0, 0, 0, time.UTC) },
 	})
@@ -111,15 +111,11 @@ func newTestExecutorConfigWithPathConvergence(
 const testMountRootID = "mount-root-id"
 
 // mustNewExecutorConfig builds a configuration from in, filling what it
-// leaves zero of the transfer manager (over its downloader and uploader), the
-// clock (the wall clock), the trash (a fresh one in a temp directory) and the
+// leaves zero of the clock (the wall clock), the trash (a fresh one in a temp directory) and the
 // pending-create and move-intent records (in memory, on the clock).
 func mustNewExecutorConfig(t *testing.T, in *ExecutorInputs) *ExecutorConfig {
 	t.Helper()
 
-	if in.Transfers == nil {
-		in.Transfers = driveops.NewTransferManager(in.Downloads, in.Uploads, nil, in.Logger)
-	}
 	if in.Now == nil {
 		in.Now = time.Now
 	}
@@ -1273,7 +1269,7 @@ func TestExecutor_Download_MovedIntoPlaceTargetIsProvenByItsHash(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------
-// Download hash mismatch tests (B-132)
+// Download hash mismatch tests
 // ---------------------------------------------------------------------------
 
 // Validates: R-5.1
@@ -3329,7 +3325,7 @@ func TestPublicationMutation_SyncedUpdate_TypeFromObservedSide(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------
-// Regression: B-076 — partial file cleaned on download error after write
+// Partial file cleaned on download error after write
 // ---------------------------------------------------------------------------
 
 // TestExecutor_Download_PartialFileCleanedOnMidStreamError verifies that when a
@@ -3377,7 +3373,7 @@ func TestExecutor_Download_PartialFileCleanedOnMidStreamError(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------
-// Regression: B-081 — executor propagates file mtime to Uploader
+// Executor propagates file mtime to Uploader
 // ---------------------------------------------------------------------------
 
 // TestExecutor_Upload_MtimePassedToUploader verifies that ExecuteUpload reads

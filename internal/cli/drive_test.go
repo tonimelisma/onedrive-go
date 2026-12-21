@@ -32,7 +32,6 @@ import (
 const (
 	testDriveSearchAllPath      = "/me/drive/root/search(q='*')"
 	testGraphMePath             = "/me"
-	testSharedWithMePath        = "/me/drive/sharedWithMe"
 	driveTestUserExample        = "User Example"
 	testSharedFolderGetItemPath = "/drives/b!drive1234567890/items/source-item-folder"
 	testSharedFileGetItemPath   = "/drives/b!drive1234567891/items/source-item-file"
@@ -1854,8 +1853,7 @@ func TestDriveAdd_SharedTargetFolderAddsCanonicalSharedDrive(t *testing.T) {
 		CfgPath:      cfgPath,
 		GraphBaseURL: srv.URL,
 		SharedTarget: &sharedTarget{
-			Ref:           sharedref.MustParse("shared:user@example.com:b!drive1234567890:source-item-folder"),
-			OriginalInput: "https://1drv.ms/f/c/example",
+			Ref: sharedref.MustParse("shared:user@example.com:b!drive1234567890:source-item-folder"),
 		},
 	}
 
@@ -1908,8 +1906,7 @@ func TestDriveAdd_SharedTargetFileRejectsDirectFileGuidance(t *testing.T) {
 		CfgPath:      filepath.Join(t.TempDir(), "config.toml"),
 		GraphBaseURL: srv.URL,
 		SharedTarget: &sharedTarget{
-			Ref:           sharedref.MustParse("shared:user@example.com:b!drive1234567891:source-item-file"),
-			OriginalInput: "https://1drv.ms/t/c/example",
+			Ref: sharedref.MustParse("shared:user@example.com:b!drive1234567891:source-item-file"),
 		},
 	}
 

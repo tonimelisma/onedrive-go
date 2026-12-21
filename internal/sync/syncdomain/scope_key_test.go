@@ -46,11 +46,9 @@ func TestScopeKey_ThrottleTargetAccessors(t *testing.T) {
 	driveKey := SKThrottleDrive(driveID)
 
 	assert.True(t, driveKey.IsThrottleTarget())
-	assert.True(t, driveKey.IsThrottleDrive())
 	assert.Equal(t, throttleDriveParam(driveID), driveKey.ThrottleTargetKey())
 
 	assert.False(t, SKQuotaOwn().IsThrottleTarget())
-	assert.False(t, SKQuotaOwn().IsThrottleDrive())
 }
 
 // Validates: R-6.8.4
@@ -62,36 +60,14 @@ func TestScopeKey_ThrottleTargetKeyPanicsForNonTarget(t *testing.T) {
 	})
 }
 
-func TestScopeKey_IsPermDirAndDirPath(t *testing.T) {
-	t.Parallel()
-
-	key := SKPermLocalWrite("/docs")
-	assert.True(t, key.IsPermDir())
-	assert.Equal(t, "/docs", key.DirPath())
-}
-
-func TestScopeKey_IsPermRemoteAndRemotePath(t *testing.T) {
-	t.Parallel()
-
-	key := SKPermRemoteWrite("/readonly")
-	assert.True(t, key.IsPermRemote())
-	assert.Equal(t, "/readonly", key.RemotePath())
-}
-
+// Validates: R-2.10.33
 func TestScopeKey_CoveredPath(t *testing.T) {
 	t.Parallel()
 
 	assert.Equal(t, "/docs", SKPermLocalWrite("/docs").CoveredPath())
 	assert.Equal(t, "/readonly", SKPermRemoteRead("/readonly").CoveredPath())
+	assert.Equal(t, "/readonly", SKPermRemoteWrite("/readonly").CoveredPath())
 	assert.Empty(t, SKService().CoveredPath())
-}
-
-// Validates: R-2.10.33
-func TestScopeKey_CoveredPathMatchesFamilyAccessors(t *testing.T) {
-	t.Parallel()
-
-	assert.Equal(t, SKPermLocalWrite("/docs").CoveredPath(), SKPermLocalWrite("/docs").DirPath())
-	assert.Equal(t, SKPermRemoteWrite("/readonly").CoveredPath(), SKPermRemoteWrite("/readonly").RemotePath())
 }
 
 func TestScopeKey_PersistsInBlockScopes(t *testing.T) {
@@ -104,22 +80,6 @@ func TestScopeKey_PersistsInBlockScopes(t *testing.T) {
 	assert.False(t, SKPermLocalRead("/docs").PersistsInBlockScopes())
 	assert.False(t, SKPermRemoteRead("/readonly").PersistsInBlockScopes())
 	assert.False(t, ScopeKey{}.PersistsInBlockScopes())
-}
-
-func TestScopeKey_DirPathPanicsForNonPermDir(t *testing.T) {
-	t.Parallel()
-
-	require.Panics(t, func() {
-		_ = SKQuotaOwn().DirPath()
-	})
-}
-
-func TestScopeKey_RemotePathPanicsForNonPermRemote(t *testing.T) {
-	t.Parallel()
-
-	require.Panics(t, func() {
-		_ = SKQuotaOwn().RemotePath()
-	})
 }
 
 func TestDescribeScopeKey_PermRemoteWrite(t *testing.T) {

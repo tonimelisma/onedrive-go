@@ -92,7 +92,6 @@ func TestNewMountEngine_PropagatesOrdinaryMountConfig(t *testing.T) {
 
 	assert.Equal(t, mountCfg.SyncRoot, eng.syncRoot)
 	assert.Equal(t, mountCfg.DriveID, eng.driveID)
-	assert.Equal(t, mountCfg.DriveType, eng.driveType)
 	assert.Empty(t, eng.remoteRootItemID)
 	assert.False(t, eng.enableWebsocket)
 	assert.False(t, eng.localRules.RejectSharePointRootForms)
@@ -194,7 +193,6 @@ func TestNewMountEngine_PropagatesRootedMountConfig(t *testing.T) {
 
 	assert.Equal(t, mountCfg.SyncRoot, eng.syncRoot)
 	assert.Equal(t, mountCfg.DriveID, eng.driveID)
-	assert.Equal(t, mountCfg.DriveType, eng.driveType)
 	assert.Equal(t, mountCfg.RemoteRootItemID, eng.remoteRootItemID)
 	assert.False(t, eng.remoteRootDeltaCapable)
 	assert.True(t, eng.enableWebsocket)
@@ -232,13 +230,12 @@ func TestNewMountEngine_UsesMountConfigNotSessionResolvedFields(t *testing.T) {
 	})
 
 	assert.Equal(t, mountCfg.DriveID, eng.driveID)
-	assert.Equal(t, mountCfg.DriveType, eng.driveType)
 	assert.Equal(t, mountCfg.RemoteRootItemID, eng.remoteRootItemID)
 	assert.Equal(t, mountCfg.AccountEmail, eng.permHandler.accountEmail)
 	assert.False(t, eng.enableWebsocket)
 	assert.False(t, eng.localRules.RejectSharePointRootForms)
 	assert.NotEqual(t, session.DriveID, eng.driveID)
-	assert.NotEqual(t, session.AccountEmail(), eng.permHandler.accountEmail)
+	assert.NotEqual(t, session.AccountEmailValue, eng.permHandler.accountEmail)
 
 	mountSession, ok := eng.execCfg.PathConvergenceForTest().(*driveops.MountSession)
 	require.True(t, ok)

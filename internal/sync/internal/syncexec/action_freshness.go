@@ -152,7 +152,7 @@ func loadRemoteActionFreshnessInputs(
 		return nil
 	}
 
-	if actionUsesRemoteFreshness(action) {
+	if actionHasPlannerView(action) {
 		row, found, err := loadPlannedRemoteTruth(ctx, store, action)
 		if err != nil {
 			return err
@@ -253,7 +253,7 @@ func evaluateLocalActionFreshness(action *syncdomain.Action, inputs actionFreshn
 }
 
 func evaluateRemoteActionFreshness(action *syncdomain.Action, inputs actionFreshnessInputs) actionFreshnessDecision {
-	if !inputs.RemoteTruthKnown || !actionUsesRemoteFreshness(action) {
+	if !inputs.RemoteTruthKnown || !actionHasPlannerView(action) {
 		return freshAction()
 	}
 
@@ -374,10 +374,6 @@ func actionUsesLocalFreshness(action *syncdomain.Action) bool {
 	}
 
 	return true
-}
-
-func actionUsesRemoteFreshness(action *syncdomain.Action) bool {
-	return actionHasPlannerView(action)
 }
 
 func actionNeedsRemoteIdentityFreshness(action *syncdomain.Action) bool {

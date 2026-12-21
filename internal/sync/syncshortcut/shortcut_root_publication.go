@@ -28,7 +28,7 @@ func ShortcutChildWorkSnapshotFromRootsWithParentRoot(
 			childMountID := config.ChildMountID(namespaceID, root.BindingItemID)
 			snapshot.CleanupCommands = append(snapshot.CleanupCommands, ShortcutChildCleanupCommand{
 				ChildMountID: childMountID,
-				LocalRoot:    shortcutChildCleanupLocalRoot(parentSyncRoot, root.RelativeLocalPath),
+				LocalRoot:    shortcutLocalRoot(parentSyncRoot, root.RelativeLocalPath),
 				Reason:       ShortcutChildArtifactCleanupParentRemoved,
 				AckRef:       newShortcutChildAckRef(root.BindingItemID),
 			})
@@ -45,7 +45,7 @@ func ShortcutChildWorkSnapshotFromRootsWithParentRoot(
 			ChildMountID: config.ChildMountID(namespaceID, root.BindingItemID),
 			DisplayName:  root.LocalAlias,
 			Engine: ShortcutChildEngineSpec{
-				LocalRoot:         shortcutChildLocalRoot(parentSyncRoot, root.RelativeLocalPath),
+				LocalRoot:         shortcutLocalRoot(parentSyncRoot, root.RelativeLocalPath),
 				RemoteDriveID:     root.RemoteDriveID.String(),
 				RemoteItemID:      root.RemoteItemID,
 				LocalRootIdentity: shortcutRootIdentityFromFileIdentity(root.LocalRootIdentity),
@@ -187,11 +187,9 @@ func appendUniqueFilterPath(paths []string, path string) []string {
 	return append(paths, path)
 }
 
-func shortcutChildCleanupLocalRoot(parentSyncRoot string, relativeLocalPath string) string {
-	return shortcutChildLocalRoot(parentSyncRoot, relativeLocalPath)
-}
-
-func shortcutChildLocalRoot(parentSyncRoot string, relativeLocalPath string) string {
+// shortcutLocalRoot is a shortcut root's folder under the parent sync root,
+// empty when either is.
+func shortcutLocalRoot(parentSyncRoot string, relativeLocalPath string) string {
 	if parentSyncRoot == "" || relativeLocalPath == "" {
 		return ""
 	}

@@ -197,7 +197,7 @@ func TestLocalHashCache_StoreRoundTripAndPrune(t *testing.T) {
 	// a.txt gets a baseline row; the snapshot still lists a.txt and b.txt,
 	// gone.txt is no longer on disk.
 	require.NoError(t, store.CommitMutation(ctx, faultSeedOutcomeForCache("a.txt", "item-a")))
-	require.NoError(t, store.ReplaceLocalState(ctx, []syncdomain.LocalStateRow{
+	require.NoError(t, store.ReplaceLocalStateForTest(ctx, []syncdomain.LocalStateRow{
 		{Path: "a.txt", ItemType: syncdomain.ItemTypeFile, Hash: "hash-a", Size: 1, Mtime: 10},
 		{Path: "b.txt", ItemType: syncdomain.ItemTypeFile, Hash: "hash-b", Size: 2, Mtime: 20},
 	}))

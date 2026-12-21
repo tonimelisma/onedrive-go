@@ -18,7 +18,7 @@ func TestReplaceLocalState_ReplacesWholeSnapshot(t *testing.T) {
 	store := newTestStore(t)
 	ctx := t.Context()
 
-	require.NoError(t, store.ReplaceLocalState(ctx, []syncdomain.LocalStateRow{
+	require.NoError(t, store.ReplaceLocalStateForTest(ctx, []syncdomain.LocalStateRow{
 		{
 			Path:     "alpha.txt",
 			ItemType: syncdomain.ItemTypeFile,
@@ -32,7 +32,7 @@ func TestReplaceLocalState_ReplacesWholeSnapshot(t *testing.T) {
 		},
 	}))
 
-	require.NoError(t, store.ReplaceLocalState(ctx, []syncdomain.LocalStateRow{
+	require.NoError(t, store.ReplaceLocalStateForTest(ctx, []syncdomain.LocalStateRow{
 		{
 			Path:     "beta.txt",
 			ItemType: syncdomain.ItemTypeFile,
@@ -56,7 +56,7 @@ func TestReplaceLocalState_PersistsFilesystemIdentity(t *testing.T) {
 	store := newTestStore(t)
 	ctx := t.Context()
 
-	require.NoError(t, store.ReplaceLocalState(ctx, []syncdomain.LocalStateRow{
+	require.NoError(t, store.ReplaceLocalStateForTest(ctx, []syncdomain.LocalStateRow{
 		{
 			Path:             "folder",
 			ItemType:         syncdomain.ItemTypeFolder,
@@ -119,7 +119,7 @@ func TestReplaceLocalState_BackfillsBaselineIdentityForUnchangedItems(t *testing
 	_, err = store.Load(ctx)
 	require.NoError(t, err)
 
-	require.NoError(t, store.ReplaceLocalState(ctx, []syncdomain.LocalStateRow{
+	require.NoError(t, store.ReplaceLocalStateForTest(ctx, []syncdomain.LocalStateRow{
 		{Path: "folder", ItemType: syncdomain.ItemTypeFolder, LocalDevice: 1, LocalInode: 10, LocalHasIdentity: true},
 		{
 			Path: "folder/same.txt", ItemType: syncdomain.ItemTypeFile, Hash: "hash-a", Size: 12, Mtime: 34,
@@ -174,7 +174,7 @@ func TestScopedLocalStateMutation_UpsertReadAndDeleteExactPath(t *testing.T) {
 	store := newTestStore(t)
 	ctx := t.Context()
 
-	require.NoError(t, store.ReplaceLocalState(ctx, []syncdomain.LocalStateRow{{
+	require.NoError(t, store.ReplaceLocalStateForTest(ctx, []syncdomain.LocalStateRow{{
 		Path:     "kept.txt",
 		ItemType: syncdomain.ItemTypeFile,
 		Hash:     "old",
@@ -234,7 +234,7 @@ func TestApplyLocalStatePatch_DeletesDirectoryAndDescendantsOnly(t *testing.T) {
 	store := newTestStore(t)
 	ctx := t.Context()
 
-	require.NoError(t, store.ReplaceLocalState(ctx, []syncdomain.LocalStateRow{
+	require.NoError(t, store.ReplaceLocalStateForTest(ctx, []syncdomain.LocalStateRow{
 		{Path: "docs", ItemType: syncdomain.ItemTypeFolder},
 		{Path: "docs/a.txt", ItemType: syncdomain.ItemTypeFile},
 		{Path: "docs/nested", ItemType: syncdomain.ItemTypeFolder},
@@ -264,7 +264,7 @@ func TestApplyLocalStatePatch_EscapesSQLWildcards(t *testing.T) {
 	store := newTestStore(t)
 	ctx := t.Context()
 
-	require.NoError(t, store.ReplaceLocalState(ctx, []syncdomain.LocalStateRow{
+	require.NoError(t, store.ReplaceLocalStateForTest(ctx, []syncdomain.LocalStateRow{
 		{Path: `100%_done`, ItemType: syncdomain.ItemTypeFolder},
 		{Path: `100%_done/file.txt`, ItemType: syncdomain.ItemTypeFile},
 		{Path: `100xxdone/file.txt`, ItemType: syncdomain.ItemTypeFile},
@@ -293,7 +293,7 @@ func TestApplyLocalStatePatch_UsesCharacterLengthForUnicodePrefix(t *testing.T) 
 	store := newTestStore(t)
 	ctx := t.Context()
 
-	require.NoError(t, store.ReplaceLocalState(ctx, []syncdomain.LocalStateRow{
+	require.NoError(t, store.ReplaceLocalStateForTest(ctx, []syncdomain.LocalStateRow{
 		{Path: "é", ItemType: syncdomain.ItemTypeFolder},
 		{Path: "é/docs", ItemType: syncdomain.ItemTypeFolder},
 		{Path: "é/docs/file.txt", ItemType: syncdomain.ItemTypeFile},
@@ -330,7 +330,7 @@ func TestReplaceLocalState_MarksLocalTruthComplete(t *testing.T) {
 	assert.False(t, state.LocalTruthComplete)
 	assert.Equal(t, syncdomain.LocalTruthRecoveryDroppedEvents, state.LocalTruthRecoveryReason)
 
-	require.NoError(t, store.ReplaceLocalState(ctx, []syncdomain.LocalStateRow{{
+	require.NoError(t, store.ReplaceLocalStateForTest(ctx, []syncdomain.LocalStateRow{{
 		Path:     "fresh.txt",
 		ItemType: syncdomain.ItemTypeFile,
 	}}))

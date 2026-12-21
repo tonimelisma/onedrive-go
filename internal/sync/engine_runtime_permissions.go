@@ -66,7 +66,7 @@ func (flow *engineFlow) handleRemote403PermissionFailure(
 		return false, nil
 	}
 
-	evidence, err := flow.perms.handle403(ctx, bl, r.Path, r.ActionType)
+	evidence, err := flow.perms.handle403(ctx, bl, r.Path)
 	if err != nil {
 		return false, err
 	}
@@ -203,7 +203,7 @@ func (flow *engineFlow) permissionEvidenceForCompletion(
 		if bl == nil || flow.perms.permChecker == nil {
 			return permissionEvidence{}, false, nil
 		}
-		evidence, err := flow.perms.handle403(ctx, bl, r.Path, r.ActionType)
+		evidence, err := flow.perms.handle403(ctx, bl, r.Path)
 		if err != nil {
 			return permissionEvidence{}, true, err
 		}

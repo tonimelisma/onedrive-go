@@ -154,7 +154,7 @@ func convertMountRootItems(
 	logger *slog.Logger,
 	itemClient ItemClient,
 ) []syncdomain.RemoteItem {
-	converter := syncobserve.NewPrimaryConverter(bl, remoteDriveID, logger, nil, itemClient)
+	converter := syncobserve.NewPrimaryConverter(bl, remoteDriveID, logger, itemClient)
 	converter.RemoteRootItemID = remoteRootItemID
 	return converter.ConvertItems(ctx, items)
 }

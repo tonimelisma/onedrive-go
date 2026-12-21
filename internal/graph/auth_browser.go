@@ -207,7 +207,7 @@ func handleOAuthCallback(w http.ResponseWriter, r *http.Request, state string, r
 // shutdown gracefully shuts down the callback HTTP server and waits for its
 // serving goroutine, which returns as soon as Shutdown closes the listener.
 // Accepts an explicit logger instead of using slog.Default() so the caller
-// controls logging configuration (B-146).
+// controls logging configuration.
 func (s *callbackServer) shutdown(ctx context.Context, logger *slog.Logger) {
 	shutdownCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), callbackShutdownTimeout)
 	defer cancel()

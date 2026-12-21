@@ -38,7 +38,7 @@ type Engine struct {
 	fetcher         DeltaFetcher
 	socketIOFetcher SocketIOEndpointFetcher
 	itemsClient     ItemClient
-	driveVerifier   DriveVerifier      // optional (B-074)
+	driveVerifier   DriveVerifier      // optional
 	folderDelta     FolderDeltaFetcher // optional: mount-root delta observation
 	recursiveLister RecursiveLister    // optional: mount-root recursive enumeration fallback
 	permHandler     *permissionHandler // encapsulates all permission logic (6.4c)
@@ -52,7 +52,6 @@ type Engine struct {
 	// match; the executor and every observer read it, never a copy.
 	syncRootIdentity       *syncdomain.SyncRootIdentity
 	driveID                driveid.ID
-	driveType              string
 	remoteRootItemID       string
 	remoteRootDeltaCapable bool
 	logger                 *slog.Logger
@@ -169,7 +168,6 @@ func newEngine(ctx context.Context, cfg *engineInputs) (*Engine, error) {
 		syncRoot:               cfg.SyncRoot,
 		locks:                  locks,
 		driveID:                cfg.DriveID,
-		driveType:              cfg.DriveType,
 		remoteRootItemID:       cfg.RemoteRootItemID,
 		remoteRootDeltaCapable: cfg.RemoteRootDeltaCapable,
 		logger:                 cfg.Logger,
@@ -262,8 +260,6 @@ func newEngineExecutorConfig(
 ) (*syncexec.ExecutorConfig, error) {
 	execCfg, err := syncexec.NewExecutorConfig(&syncexec.ExecutorInputs{
 		Items:            cfg.Items,
-		Downloads:        cfg.Downloads,
-		Uploads:          cfg.Uploads,
 		Transfers:        transfers,
 		SyncTree:         syncTree,
 		DriveID:          cfg.DriveID,
@@ -299,7 +295,6 @@ func newEnginePermissionHandler(
 		accountEmail:     cfg.AccountEmail,
 		remoteRootItemID: cfg.RemoteRootItemID,
 		logger:           cfg.Logger,
-		nowFn:            engine.nowFunc,
 		readOnlyDir:      cfg.hooks.readOnlyDirProbe(),
 	}
 }

@@ -23,8 +23,8 @@ func watchDeleteRemainingRows(t *testing.T, baseline syncdomain.BaselineView, ro
 	eng, _ := newTestEngine(t, &syncfixture.EngineMockClient{})
 	setupWatchEngine(t, eng)
 	rt := testWatchRuntime(t, eng)
-	rt.resources.dirtyBuf = syncobserve.NewDirtyBuffer(eng.logger)
-	require.NoError(t, eng.baseline.ReplaceLocalState(t.Context(), rows))
+	rt.resources.dirtyBuf = syncobserve.NewDirtyBufferForTest(eng.logger)
+	require.NoError(t, eng.baseline.ReplaceLocalStateForTest(t.Context(), rows))
 
 	batches := make(chan syncobserve.LocalObservation, 1)
 	obs := syncobserve.NewLocalObserver(&syncobserve.LocalObserverInputs{

@@ -36,13 +36,6 @@ func (errorReadCloser) Close() error {
 	return nil
 }
 
-func writeUploadTestBody(t *testing.T, w http.ResponseWriter, body string) {
-	t.Helper()
-
-	_, err := w.Write([]byte(body))
-	require.NoError(t, err)
-}
-
 // createdFileETag is the eTag serveCreateFile gives the item it creates.
 const createdFileETag = `"created-etag"`
 
@@ -401,10 +394,10 @@ func TestUploadChunk_Intermediate(t *testing.T) {
 	session := &UploadSession{UploadURL: UploadURL(chunkSrv.URL + "/upload")}
 
 	chunkData := bytes.Repeat([]byte("A"), chunkAlignment)
-	item, complete, err := client.UploadChunk(
+	item, complete, err := client.uploadChunk(
 		t.Context(), session,
 		bytes.NewReader(chunkData),
-		0, int64(chunkAlignment), 2*int64(chunkAlignment),
+		0, int64(chunkAlignment), 2*int64(chunkAlignment), nil,
 	)
 	require.NoError(t, err)
 	assert.False(t, complete)
@@ -437,10 +430,10 @@ func TestUploadChunk_Final(t *testing.T) {
 
 	chunkData := bytes.Repeat([]byte("B"), chunkAlignment)
 	totalSize := 2 * int64(chunkAlignment)
-	item, complete, err := client.UploadChunk(
+	item, complete, err := client.uploadChunk(
 		t.Context(), session,
 		bytes.NewReader(chunkData),
-		int64(chunkAlignment), int64(chunkAlignment), totalSize,
+		int64(chunkAlignment), int64(chunkAlignment), totalSize, nil,
 	)
 	require.NoError(t, err)
 	assert.True(t, complete)
@@ -470,10 +463,10 @@ func TestUploadChunk_FinalWith200(t *testing.T) {
 	client := newTestClient(t, "http://unused")
 	session := &UploadSession{UploadURL: UploadURL(chunkSrv.URL + "/upload")}
 
-	item, complete, err := client.UploadChunk(
+	item, complete, err := client.uploadChunk(
 		t.Context(), session,
 		strings.NewReader("final-data"),
-		0, 10, 10,
+		0, 10, 10, nil,
 	)
 	require.NoError(t, err)
 	assert.True(t, complete)
@@ -498,10 +491,10 @@ func TestUploadChunk_ContentRange(t *testing.T) {
 	length := int64(chunkAlignment)
 	total := int64(3 * chunkAlignment)
 
-	_, complete, err := client.UploadChunk(
+	_, complete, err := client.uploadChunk(
 		t.Context(), session,
 		bytes.NewReader(make([]byte, chunkAlignment)),
-		offset, length, total,
+		offset, length, total, nil,
 	)
 	require.NoError(t, err)
 	assert.False(t, complete)
@@ -540,10 +533,10 @@ func TestUploadChunk_ErrorClassification(t *testing.T) {
 			client := newTestClient(t, "http://unused")
 			session := &UploadSession{UploadURL: UploadURL(chunkSrv.URL + "/upload")}
 
-			_, _, err := client.UploadChunk(
+			_, _, err := client.uploadChunk(
 				t.Context(), session,
 				strings.NewReader("data"),
-				0, 4, 4,
+				0, 4, 4, nil,
 			)
 			require.Error(t, err)
 			assert.ErrorIs(t, err, tt.wantErr)
@@ -558,10 +551,10 @@ func TestUploadChunk_ContextCanceled(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 
-	_, _, err := client.UploadChunk(
+	_, _, err := client.uploadChunk(
 		ctx, session,
 		strings.NewReader("data"),
-		0, 4, 4,
+		0, 4, 4, nil,
 	)
 	require.Error(t, err)
 }
@@ -746,10 +739,10 @@ func TestHandleChunkResponse_FinalDecodeError(t *testing.T) {
 	client := newTestClient(t, "http://unused")
 	session := &UploadSession{UploadURL: UploadURL(chunkSrv.URL + "/upload")}
 
-	_, _, err := client.UploadChunk(
+	_, _, err := client.uploadChunk(
 		t.Context(), session,
 		strings.NewReader("final-data"),
-		0, 10, 10,
+		0, 10, 10, nil,
 	)
 	require.Error(t, err)
 	require.ErrorIs(t, err, ErrUploadCompletedWithoutItem)
@@ -1537,10 +1530,10 @@ func TestUploadChunk_RetriesOn503(t *testing.T) {
 	client := newTestClient(t, "http://unused")
 	session := &UploadSession{UploadURL: UploadURL(chunkSrv.URL + "/upload")}
 
-	item, complete, err := client.UploadChunk(
+	item, complete, err := client.uploadChunk(
 		t.Context(), session,
 		strings.NewReader("data"),
-		0, 4, 8,
+		0, 4, 8, nil,
 	)
 	require.NoError(t, err)
 	assert.False(t, complete)
@@ -1553,7 +1546,7 @@ func TestCancelUploadSession_Unexpected2xx(t *testing.T) {
 	// If the server returns 200, the explicit 204 check should fail.
 	chunkSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusOK)
-		writeUploadTestBody(t, w, `{"unexpected":"response"}`)
+		writeTestResponse(t, w, `{"unexpected":"response"}`)
 	}))
 	defer chunkSrv.Close()
 
@@ -2164,8 +2157,8 @@ func TestMutationResponsesWithoutItem(t *testing.T) {
 			defer srv.Close()
 
 			client := newTestClient(t, srv.URL)
-			_, _, err := client.UploadChunk(t.Context(), &UploadSession{UploadURL: UploadURL(srv.URL + "/s")},
-				strings.NewReader("abc"), 0, 3, 3)
+			_, _, err := client.uploadChunk(t.Context(), &UploadSession{UploadURL: UploadURL(srv.URL + "/s")},
+				strings.NewReader("abc"), 0, 3, 3, nil)
 
 			// The content landed; an item without identity must never be
 			// returned as the upload result.

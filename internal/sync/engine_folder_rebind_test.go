@@ -112,7 +112,7 @@ func TestQueryReconciliationState_FolderWithNewItemIDAtSamePathIsBaselineUpdate(
 	_, err := syncstoretest.RawDB(t, mgr).ExecContext(ctx,
 		`INSERT INTO baseline (item_id, path, parent_id, item_type) VALUES ('id1', 'X', 'root', 'folder')`)
 	require.NoError(t, err)
-	require.NoError(t, mgr.ReplaceLocalState(ctx, []syncdomain.LocalStateRow{{Path: "X", ItemType: syncdomain.ItemTypeFolder}}))
+	require.NoError(t, mgr.ReplaceLocalStateForTest(ctx, []syncdomain.LocalStateRow{{Path: "X", ItemType: syncdomain.ItemTypeFolder}}))
 	require.NoError(t, mgr.CommitObservation(ctx, []syncdomain.ObservedItem{
 		{DriveID: driveID, ItemID: "id2", Path: "X", ItemType: syncdomain.ItemTypeFolder},
 	}, "", driveID))

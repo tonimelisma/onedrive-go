@@ -17,7 +17,7 @@ const (
 
 // skipRepositoryRuleDir reports whether a repository-rule walk leaves out a
 // directory of this name, at any depth. It is the one skip set of the
-// output-boundary, test-convention, spec-ownership, backlog-id, mutex-doc and
+// output-boundary, test-convention, spec-ownership, undefined-label, mutex-doc and
 // requirement-traceability walks. It also leaves out defaultVerifyLogDirName,
 // where verify keeps the output of failed go test steps: verify's own output,
 // which may quote any source, and, written by root, unreadable to the test
@@ -36,3 +36,10 @@ func skipRepositoryRuleDir(name string) bool {
 		return false
 	}
 }
+
+// The size of a rule's line scanner: a generated or table-formatted source
+// line can be longer than bufio's default limit.
+const (
+	sourceScanInitialBufBytes = 64 * 1024
+	sourceScanMaxLineBytes    = 1024 * 1024
+)

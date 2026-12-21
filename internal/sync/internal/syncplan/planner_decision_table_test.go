@@ -13,6 +13,9 @@ import (
 // decisionFlagCount is the number of boolean fields of DecisionState.
 const decisionFlagCount = 17
 
+// sideTypeCount is the number of SideType members.
+const sideTypeCount = int(syncdomain.SideRoot) + 1
+
 // decisionStateCount is the size of the normalized decision space: four side
 // types on each of three sides times every flag combination.
 const decisionStateCount = sideTypeCount * sideTypeCount * sideTypeCount << decisionFlagCount

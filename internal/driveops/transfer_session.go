@@ -425,7 +425,7 @@ func (tm *TransferManager) resumePersistedSession(
 	default:
 		// Any other resume failure drops the session (canceled on the
 		// server) and the next attempt starts fresh, preventing an endless
-		// resume loop (B-208).
+		// resume loop.
 		tm.dropSession(ctx, driveStr, up.key, session.UploadURL)
 		return nil, true, fmt.Errorf("resuming the upload: %w", resumeErr)
 	}

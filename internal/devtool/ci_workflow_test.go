@@ -18,6 +18,14 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+// The parts of the workflow files that only the tests read: the event of a
+// manual dispatch, which runs the scheduled run's jobs, and two job keys.
+const (
+	ciEventWorkflowDispatch = "workflow_dispatch"
+	ciJobNameKey            = "name"
+	ciJobPermissionsKey     = "permissions"
+)
+
 // eventScopedWorkflowFixture has the job conditions, the timeout shape and the
 // concurrency forms of ci.yml, with timeouts chosen so that every wrong
 // reading gives its own window: counting the nightly-only job, reading the
@@ -677,7 +685,7 @@ func TestCIMaskScript_MasksEverySpellingAndExportsTheNames(t *testing.T) {
 
 	list, err := readFile(filepath.Join(dir, ciTestMasksFile))
 	require.NoError(t, err)
-	assert.ElementsMatch(t, sortedKeys(masked), strings.Split(strings.TrimSpace(string(list)), "\n"))
+	assert.ElementsMatch(t, sortedSetKeys(masked), strings.Split(strings.TrimSpace(string(list)), "\n"))
 
 	assert.ElementsMatch(t, []string{
 		"ONEDRIVE_TEST_DRIVE=" + first,
@@ -856,16 +864,6 @@ func failCIMaskScript(t *testing.T, vault, vars map[string]string) string {
 	require.Error(t, cmd.Run())
 
 	return stderr.String()
-}
-
-func sortedKeys(set map[string]bool) []string {
-	keys := make([]string, 0, len(set))
-	for key := range set {
-		keys = append(keys, key)
-	}
-	sort.Strings(keys)
-
-	return keys
 }
 
 // ciJobSteps splits a job's `steps:` list into its steps' lines.

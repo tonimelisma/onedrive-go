@@ -119,15 +119,6 @@ func (p *stressRepeatedPackage) members() []string {
 	return members
 }
 
-// nonMembers are the package's non-members, none when it declares no list.
-func (p *stressRepeatedPackage) nonMembers() []stressNonMember {
-	if p.nonMemberList == nil {
-		return nil
-	}
-
-	return p.nonMemberList()
-}
-
 // stressNonMember is a test a repeated step leaves out on purpose, with the
 // reason in a few words.
 type stressNonMember struct {
@@ -143,22 +134,6 @@ type stressNonMember struct {
 type stressPlacementRule struct {
 	prefixes []string
 	phrases  []string
-}
-
-// requires reports whether the rule names test.
-func (r stressPlacementRule) requires(test string) bool {
-	for _, prefix := range r.prefixes {
-		if strings.HasPrefix(test, prefix) {
-			return true
-		}
-	}
-	for _, phrase := range r.phrases {
-		if strings.Contains(test, phrase) {
-			return true
-		}
-	}
-
-	return false
 }
 
 // stressRepeatedSteps are the two repeated steps, in the order they run: every

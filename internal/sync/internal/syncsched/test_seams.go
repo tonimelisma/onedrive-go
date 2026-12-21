@@ -37,3 +37,29 @@ func (s *Scheduler) WindowPathCountForTest(key syncdomain.ScopeKey, now time.Tim
 func (s *Scheduler) AddForTest(action *syncdomain.Action, id int64, depIDs []int64) *syncdomain.TrackedAction {
 	return s.graph.Add(action, id, depIDs)
 }
+
+// IsHeldForTest reports whether an action is held under key.
+func (s *Scheduler) IsHeldForTest(key syncdomain.RetryWorkKey) bool {
+	_, ok := s.HeldWork(key)
+	return ok
+}
+
+// QueuedCountForTest is how many admitted actions wait for a worker.
+func (s *Scheduler) QueuedCountForTest() int {
+	return len(s.queued)
+}
+
+// IsQueuedForTest reports whether action id is admitted and waiting for a worker.
+func (s *Scheduler) IsQueuedForTest(id int64) bool {
+	_, ok := s.queued[id]
+	return ok
+}
+
+// SetOwnerCheckForTest installs the check every scope accessor and graph method
+// runs first; nil removes it.
+func (s *Scheduler) SetOwnerCheckForTest(check func()) {
+	s.ownerCheck = check
+	if s.graph != nil {
+		s.graph.SetOwnerCheck(check)
+	}
+}

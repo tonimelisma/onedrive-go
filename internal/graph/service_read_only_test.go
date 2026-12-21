@@ -1,7 +1,6 @@
 package graph
 
 import (
-	"errors"
 	"net/http"
 	"testing"
 
@@ -56,15 +55,13 @@ func TestServiceReadOnly_IsClassifiedAsProviderUnavailable(t *testing.T) {
 	err := forbiddenGraphError("serviceReadOnly")
 	require.ErrorIs(t, err, ErrProviderReadOnly,
 		"a serviceReadOnly response must be recognizable as a provider read-only window")
-	assert.True(t, IsProviderUnavailable(err))
 }
 
 // Validates: R-6.7.35
 func TestServiceReadOnly_OrdinaryForbiddenIsNotProviderUnavailable(t *testing.T) {
 	t.Parallel()
 
-	assert.False(t, IsProviderUnavailable(forbiddenGraphError()))
-	assert.False(t, IsProviderUnavailable(errors.New("unrelated")))
+	assert.NotErrorIs(t, forbiddenGraphError(), ErrProviderReadOnly)
 }
 
 // Validates: R-2.10.72

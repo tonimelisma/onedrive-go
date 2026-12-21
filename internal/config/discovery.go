@@ -81,9 +81,9 @@ func discoverCIDFilesWithIO(dir string, logger *slog.Logger, io configIO) ([]dri
 // readDataDirForDiscovery lists the data directory for one discovery kind. A
 // missing directory is the ordinary first-run state and yields no entries. Any
 // other failure (permission denied, I/O error, a file where the directory
-// should be) is reported once here, at Warn, and returned, so the callers
-// that used to read it as "no accounts" or "no state databases" can say that
-// the data directory could not be read instead.
+// should be) is reported once here, at Warn, and returned, so callers
+// say that the data directory could not be read instead of reading it as "no
+// accounts" or "no state databases".
 func readDataDirForDiscovery(dir string, logger *slog.Logger, io configIO, kind string) ([]fs.DirEntry, error) {
 	entries, err := io.readManagedDir(dir)
 	if err == nil {

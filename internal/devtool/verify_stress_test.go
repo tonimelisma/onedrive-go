@@ -258,3 +258,28 @@ func linesWithPrefix(text string, prefix string) []string {
 
 	return kept
 }
+
+// nonMembers are the package's non-members, none when it declares no list.
+func (p *stressRepeatedPackage) nonMembers() []stressNonMember {
+	if p.nonMemberList == nil {
+		return nil
+	}
+
+	return p.nonMemberList()
+}
+
+// requires reports whether the rule names test.
+func (r stressPlacementRule) requires(test string) bool {
+	for _, prefix := range r.prefixes {
+		if strings.HasPrefix(test, prefix) {
+			return true
+		}
+	}
+	for _, phrase := range r.phrases {
+		if strings.Contains(test, phrase) {
+			return true
+		}
+	}
+
+	return false
+}

@@ -118,15 +118,6 @@ func (s *Scheduler) ResetWindows() {
 	s.windows = NewScopeState(s.now, s.logger)
 }
 
-// SetOwnerCheck installs the check every scope accessor and graph method
-// runs first; nil removes it.
-func (s *Scheduler) SetOwnerCheck(check func()) {
-	s.ownerCheck = check
-	if s.graph != nil {
-		s.graph.SetOwnerCheck(check)
-	}
-}
-
 func (s *Scheduler) checkOwner() {
 	if s.ownerCheck != nil {
 		s.ownerCheck()
@@ -249,21 +240,4 @@ func (s *Scheduler) Finished(ta *syncdomain.TrackedAction) bool {
 // RunningCount is how many actions are with a worker.
 func (s *Scheduler) RunningCount() int {
 	return s.runningCount
-}
-
-// QueuedCount is how many admitted actions wait for a worker.
-func (s *Scheduler) QueuedCount() int {
-	return len(s.queued)
-}
-
-// IsQueued reports whether action id is admitted and waiting for a worker.
-func (s *Scheduler) IsQueued(id int64) bool {
-	_, ok := s.queued[id]
-	return ok
-}
-
-// IsRunning reports whether action id is with a worker.
-func (s *Scheduler) IsRunning(id int64) bool {
-	_, ok := s.running[id]
-	return ok
 }

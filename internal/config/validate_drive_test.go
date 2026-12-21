@@ -11,12 +11,6 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
 )
 
-func TestValidateDrives_NoDrives_Valid(t *testing.T) {
-	cfg := DefaultConfig()
-	err := Validate(cfg)
-	assert.NoError(t, err)
-}
-
 func TestValidateDrives_ValidDrive(t *testing.T) {
 	cfg := DefaultConfig()
 	cfg.Drives[driveid.MustCanonicalID("personal:toni@outlook.com")] = Drive{SyncDir: "~/OneDrive"}
@@ -199,15 +193,6 @@ func TestValidateDrives_SamePrefixDifferentDir_OK(t *testing.T) {
 	cfg := DefaultConfig()
 	cfg.Drives[driveid.MustCanonicalID("personal:toni@outlook.com")] = Drive{SyncDir: "~/OneDrive"}
 	cfg.Drives[driveid.MustCanonicalID("business:alice@contoso.com")] = Drive{SyncDir: "~/OneDriveBackup"}
-
-	err := Validate(cfg)
-	assert.NoError(t, err)
-}
-
-func TestValidateDrives_SiblingDirs_OK(t *testing.T) {
-	cfg := DefaultConfig()
-	cfg.Drives[driveid.MustCanonicalID("personal:toni@outlook.com")] = Drive{SyncDir: "~/OneDrive"}
-	cfg.Drives[driveid.MustCanonicalID("business:alice@contoso.com")] = Drive{SyncDir: "~/Work"}
 
 	err := Validate(cfg)
 	assert.NoError(t, err)

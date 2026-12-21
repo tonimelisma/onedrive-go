@@ -21,7 +21,7 @@ func TestUserAgent_DecoratedFormOnEveryRequest(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		seen = append(seen, r.Header.Get("User-Agent"))
 		w.Header().Set("Content-Type", "application/json")
-		writeClientTestBody(t, w, `{"id":"me"}`)
+		writeTestResponse(t, w, `{"id":"me"}`)
 	}))
 	defer srv.Close()
 

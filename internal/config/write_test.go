@@ -1087,8 +1087,6 @@ func TestDriveSection_Format(t *testing.T) {
 	assert.Equal(t, "\n[\"personal:toni@outlook.com\"]\nsync_dir = \"~/OneDrive\"\n", result)
 }
 
-// --- B-284 edge case tests ---
-
 func TestSetDriveKey_InlineCommentPreserved(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "config.toml")

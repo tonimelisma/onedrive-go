@@ -55,7 +55,7 @@ var errFixture = errors.New("sync: a test may quote any text")
 
 	violations, err := findErrorPrefixViolations(repoRoot)
 	require.NoError(t, err)
-	assert.Equal(t, []outputBoundaryViolation{
+	assert.Equal(t, []sourceViolation{
 		{Path: "internal/sync/syncstore/store.go", Line: 12, Message: `error message leads with "sync:", another package's name; lead with "syncstore:" or with no package name`},
 		{Path: "internal/sync/syncstore/store.go", Line: 14, Message: `error message leads with "graph:", another package's name; lead with "syncstore:" or with no package name`},
 	}, violations)

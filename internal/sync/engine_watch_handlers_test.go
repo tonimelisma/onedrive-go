@@ -123,7 +123,7 @@ func TestRunPublicationDrainStage_DoesNotReleaseUnrelatedHeldWork(t *testing.T) 
 	require.NoError(t, err)
 	require.Len(t, outbox, 1)
 	assert.Equal(t, int64(2), outbox[0].ID, "publication drain should only enqueue dependents unlocked by publication success")
-	assert.True(t, rt.sched.IsHeld(syncdomain.RetryWorkKeyForAction(&held.Action)), "unrelated held retry work should not be released by publication drain")
+	assert.True(t, rt.sched.IsHeldForTest(syncdomain.RetryWorkKeyForAction(&held.Action)), "unrelated held retry work should not be released by publication drain")
 }
 
 // Validates: R-2.10.5, R-2.10.33
@@ -152,7 +152,7 @@ func TestRunPublicationDrainStage_PublicationSuccessClearsRetryWorkAndAdmitsDepe
 		AttemptCount: 1,
 		NextRetryAt:  now.Add(time.Minute).UnixNano(),
 	}
-	require.NoError(t, eng.baseline.UpsertRetryWork(ctx, &row))
+	require.NoError(t, eng.baseline.UpsertRetryWorkForTest(ctx, &row))
 	rt.initializeRuntimeState(&runtimePlan{RetryRows: []syncdomain.RetryWorkRow{row}})
 
 	bl, err := eng.baseline.Load(ctx)
@@ -263,7 +263,7 @@ func TestRunPublicationDrainStage_PersistsRetryWorkOnPublicationCommitFailure(t 
 	assert.Empty(t, outbox)
 
 	work := syncdomain.RetryWorkKeyForAction(&publication.Action)
-	require.True(t, rt.sched.IsHeld(work))
+	require.True(t, rt.sched.IsHeldForTest(work))
 
 	retryRows := listRetryWorkForTest(t, eng.baseline, ctx)
 	require.Len(t, retryRows, 1)
@@ -299,7 +299,7 @@ func TestWatchRuntime_HandleWatchHeldRelease_RetryTickReducesReleasedPublication
 		AttemptCount: 1,
 		NextRetryAt:  now.Add(-time.Second).UnixNano(),
 	}
-	require.NoError(t, eng.baseline.UpsertRetryWork(ctx, &row))
+	require.NoError(t, eng.baseline.UpsertRetryWorkForTest(ctx, &row))
 	rt.initializeRuntimeState(&runtimePlan{RetryRows: []syncdomain.RetryWorkRow{row}})
 
 	publication := rt.sched.AddForTest(&syncdomain.Action{

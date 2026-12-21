@@ -194,10 +194,10 @@ type logFileHandle struct {
 }
 
 // attachConfiguredLogging gives the command the log file the config asks for
-// before any command work runs. Commands that skip the strict config load
-// (auth, drive, status, sync, shared targets) used to keep the flag-only
-// bootstrap logger, so their INFO records -- the performance summary above
-// all -- never reached the log file. A config that cannot be
+// before any command work runs. It covers the commands that skip the
+// strict config load too (auth, drive, status, sync, shared targets), so their
+// INFO records, the performance summary above all, reach the log file. A
+// config that cannot be
 // read logs to the default place, and the command reports the problem itself
 // if it needs the config. bootstrapLogger takes what the config read logs.
 func (cc *CLIContext) attachConfiguredLogging(bootstrapLogger *slog.Logger) error {

@@ -256,7 +256,7 @@ func seedDurableRecoveryTruth(
 		RemoteMtime:     now.UnixNano(),
 		ETag:            "etag-report",
 	}))
-	require.NoError(t, mgr.ReplaceLocalState(ctx, []syncdomain.LocalStateRow{{
+	require.NoError(t, mgr.ReplaceLocalStateForTest(ctx, []syncdomain.LocalStateRow{{
 		Path:             "docs/report.txt",
 		ItemType:         syncdomain.ItemTypeFile,
 		Hash:             "local-hash",
@@ -284,7 +284,7 @@ func seedDurableRecoveryTruth(
 		}},
 		ManagedIssueTypes: []syncdomain.IssueType{syncdomain.IssueInvalidFilename},
 	}))
-	require.NoError(t, mgr.UpsertRetryWork(ctx, &syncdomain.RetryWorkRow{
+	require.NoError(t, mgr.UpsertRetryWorkForTest(ctx, &syncdomain.RetryWorkRow{
 		Path:         "retry-later.txt",
 		ActionType:   syncdomain.ActionUpload,
 		AttemptCount: 2,

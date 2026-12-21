@@ -85,17 +85,12 @@ const minDirtyMaxWait = 30 * time.Second
 const dirtyMaxWaitDebounceFactor = 6
 
 // dirtyMaxWait bounds how long continuous observations can postpone a
-// replan. The debounce alone is trailing: each observation restarted it, so
-// sustained local churn (a log written every two seconds, a long build)
-// postponed every replan indefinitely, and with it every remote change the
+// replan. The debounce alone is trailing: each observation restarts it, so
+// sustained local churn (a log written every two seconds, a long build) would
+// postpone every replan indefinitely, and with it every remote change the
 // poller had already committed and every other local change (R-2.8.20).
 func dirtyMaxWait(debounce time.Duration) time.Duration {
 	return max(minDirtyMaxWait, dirtyMaxWaitDebounceFactor*debounce)
-}
-
-// NewDirtyBuffer is NewDirtyBufferOn with the real clock.
-func NewDirtyBuffer(logger *slog.Logger) *DirtyBuffer {
-	return NewDirtyBufferOn(logger, syncdomain.RealClock{})
 }
 
 // NewDirtyBufferOn is a buffer whose debounce loop clock starts.

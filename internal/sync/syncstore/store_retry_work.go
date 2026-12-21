@@ -49,10 +49,6 @@ const (
 		ORDER BY condition_type, path, old_path, action_type`
 )
 
-func (s *SyncStore) UpsertRetryWork(ctx context.Context, row *syncdomain.RetryWorkRow) error {
-	return upsertRetryWorkTx(ctx, s.db, row)
-}
-
 func upsertRetryWorkTx(ctx context.Context, runner sqlTxRunner, row *syncdomain.RetryWorkRow) error {
 	if row == nil {
 		return errors.New("syncstore: upserting retry_work: nil row")

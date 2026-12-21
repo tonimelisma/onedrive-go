@@ -57,7 +57,6 @@ A map of every doc, one line each, saying what question it answers.
   [output by user journey vs abraunegg/onedrive](reference/output-journeys-vs-abraunegg.md):
   research on other clients.
 - [Rearchitecture candidates](reference/rearchitecture-candidates.md): structural changes that would rule out whole defect classes.
-- [Retired backlog IDs](reference/retired-backlog-ids.md): what the `B-NNN` markers in code are.
 
 ### Research
 

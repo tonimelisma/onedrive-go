@@ -231,9 +231,9 @@ func CountByType(actions []syncdomain.Action) map[syncdomain.ActionType]int {
 
 // isolateDependencyCycles builds the dependency graph and removes any actions
 // that sit on a dependency cycle, together with everything that waits on them
-// (D-059c). A cycle is a planner bug, but it used to abort the whole plan, so
-// one bad pair of actions stopped every other change from syncing. The rest
-// of the plan runs; the next pass replans the removed work from current truth.
+// (D-059c). A cycle is a planner bug, but one bad
+// pair of actions must not stop every other change from syncing: the rest of
+// the plan runs, and the next pass replans the removed work from current truth.
 // It also returns the removed actions.
 func isolateDependencyCycles(
 	actions []syncdomain.Action, logger *slog.Logger,
@@ -366,7 +366,7 @@ func withDependents(roots map[int]bool, deps [][]int) map[int]bool {
 
 // detectDependencyCycle performs a DFS to check for cycles in the dependency
 // graph. Returns ErrDependencyCycle if any cycle is found. Uses standard
-// white/gray/black three-color marking (B-313).
+// white/gray/black three-color marking.
 func detectDependencyCycle(deps [][]int) error {
 	const (
 		white = 0 // unvisited

@@ -16,8 +16,7 @@ import (
 // storeInspector is a read-only sync-state boundary for CLI status and other
 // package-local readers that must not own raw SQLite access themselves.
 type storeInspector struct {
-	db     *sql.DB
-	logger *slog.Logger
+	db *sql.DB
 	// hooks are the store's test seams (Hooks.BetweenSnapshotReads); the
 	// zero value is production.
 	hooks Hooks
@@ -29,8 +28,8 @@ type storeInspector struct {
 // "not fully converged yet"; exact local-only drift still requires a live scan.
 // The content test mirrors the planner's remote_changed (sqlite_compare.go):
 // folders change only by path or type, and a file's hash decides when either
-// side has one. Comparing folder mtimes, which baseline never records, made
-// every remote folder count as drift on a fully synced drive.
+// side has one. Folder mtimes are not compared: baseline never records
+// them, so every remote folder would count as drift on a fully synced drive.
 const sqlListRemoteDriftItems = `
 SELECT path, item_type FROM (
 	SELECT rs.item_id, rs.path, rs.item_type
@@ -188,21 +187,6 @@ func (s *SyncStore) ReadDriveStatusSnapshot(ctx context.Context) (DriveStatusSna
 	return inspector.ReadDriveStatusSnapshot(ctx)
 }
 
-// ReadPathTruthStatus derives current truth availability for the requested
-// paths from an already-open sync store.
-func (s *SyncStore) ReadPathTruthStatus(
-	ctx context.Context,
-	paths []string,
-) (map[string]syncdomain.PathTruthStatus, error) {
-	if s == nil {
-		return nil, errors.New("read path truth status: nil store")
-	}
-
-	inspector := s.inspector()
-
-	return inspector.ReadPathTruthStatus(ctx, paths)
-}
-
 // readWithInspector runs read over a read-only inspector of the store at
 // dbPath. A store another version wrote is refused first, with the typed
 // reason naming which side of the current generation it is on: read assumes
@@ -215,7 +199,7 @@ func readWithInspector[T any](
 	logger *slog.Logger,
 	read func(*storeInspector) (T, error),
 ) (result T, err error) {
-	inspector, err := openStoreInspector(dbPath, logger, Hooks{})
+	inspector, err := openStoreInspector(dbPath, Hooks{})
 	if err != nil {
 		return result, fmt.Errorf("open sync store inspector: %w", err)
 	}
@@ -288,16 +272,15 @@ func finalizeInspectorRead[T any](
 
 // openStoreInspector opens a read-only inspector of the store at dbPath, with
 // the store's test seams hooks (production passes the zero value).
-func openStoreInspector(dbPath string, logger *slog.Logger, hooks Hooks) (*storeInspector, error) {
+func openStoreInspector(dbPath string, hooks Hooks) (*storeInspector, error) {
 	db, err := openReadOnlySyncStoreDB(dbPath)
 	if err != nil {
 		return nil, err
 	}
 
 	return &storeInspector{
-		db:     db,
-		logger: logger,
-		hooks:  hooks,
+		db:    db,
+		hooks: hooks,
 	}, nil
 }
 
@@ -305,9 +288,8 @@ func openStoreInspector(dbPath string, logger *slog.Logger, hooks Hooks) (*store
 // with the store's test seams.
 func (s *SyncStore) inspector() *storeInspector {
 	return &storeInspector{
-		db:     s.db,
-		logger: s.logger,
-		hooks:  s.hooks,
+		db:    s.db,
+		hooks: s.hooks,
 	}
 }
 
@@ -448,23 +430,6 @@ func (i *storeInspector) ReadShortcutRootStatusSnapshot(
 		return nil, err
 	}
 	return syncshortcut.ShortcutRootStatusViewsFromRecords(records, namespaceID, parentSyncRoot), nil
-}
-
-// ReadPathTruthStatus returns the derived current-truth availability for the
-// requested paths without materializing any additional durable rows.
-func (i *storeInspector) ReadPathTruthStatus(
-	ctx context.Context,
-	paths []string,
-) (map[string]syncdomain.PathTruthStatus, error) {
-	if len(paths) == 0 {
-		return map[string]syncdomain.PathTruthStatus{}, nil
-	}
-
-	observationIssues, err := queryObservationIssueRowsWithRunner(ctx, i.db)
-	if err != nil {
-		return nil, fmt.Errorf("read path truth status observation issues: %w", err)
-	}
-	return syncdomain.NewTruthAvailabilityIndex(observationIssues).StatusByPath(paths), nil
 }
 
 func readCount(ctx context.Context, runner sqlTxRunner, query string) (int, error) {

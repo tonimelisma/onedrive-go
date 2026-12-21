@@ -46,7 +46,7 @@ func TestPrunePendingCreates_DropsTheRecordOfAnItemAtAPathTheScanDoesNotVisit(t 
 	require.NoError(t, store.RecordPendingCreateIntent(ctx, &syncdomain.PendingCreate{
 		DriveID: driveID, Path: "hidden-intent.txt", ParentID: syncexec.GraphRootID,
 	}))
-	require.NoError(t, store.ReplaceLocalState(ctx, nil))
+	require.NoError(t, store.ReplaceLocalStateForTest(ctx, nil))
 	scanned := func(path string) bool { return path != "hidden.txt" && path != "hidden-intent.txt" }
 
 	require.NoError(t, store.PrunePendingCreates(ctx, syncstore.PassObservedRemoteThenLocal, scanned))

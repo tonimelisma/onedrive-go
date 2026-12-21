@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
+	"github.com/tonimelisma/onedrive-go/internal/driveops"
 	"github.com/tonimelisma/onedrive-go/internal/graph"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
@@ -101,7 +102,7 @@ func newDeleteTestExecutor(t *testing.T) (*Executor, string) {
 	ul := &syncfixture.ExecutorMockUploader{}
 
 	cfg := mustNewExecutorConfig(t, &ExecutorInputs{
-		Items: items, Downloads: dl, Uploads: ul, SyncTree: syncTree, DriveID: driveID, Logger: logger,
+		Items: items, Transfers: driveops.NewTransferManager(dl, ul, nil, logger), SyncTree: syncTree, DriveID: driveID, Logger: logger,
 		ContentFilter: syncdomain.ContentFilterConfig{IgnoreJunkFiles: true},
 		Now:           func() time.Time { return time.Date(2026, 1, 15, 12, 0, 0, 0, time.UTC) },
 	})
@@ -121,8 +122,7 @@ func TestDeleteLocalFolder_JunkFileWhenIgnoreJunkDisabled_Fails(t *testing.T) {
 
 	cfg := mustNewExecutorConfig(t, &ExecutorInputs{
 		Items:     &syncfixture.ExecutorMockItemClient{},
-		Downloads: &syncfixture.ExecutorMockDownloader{},
-		Uploads:   &syncfixture.ExecutorMockUploader{},
+		Transfers: driveops.NewTransferManager(&syncfixture.ExecutorMockDownloader{}, &syncfixture.ExecutorMockUploader{}, nil, logger),
 		SyncTree:  syncTree,
 		DriveID:   driveID,
 		Logger:    logger,
@@ -190,7 +190,7 @@ func TestExecuteRemoteDelete_DoesNotUsePathConvergenceDelete(t *testing.T) {
 	pathConvergence := &executorPathConvergenceStub{}
 
 	cfg := mustNewExecutorConfig(t, &ExecutorInputs{
-		Items: items, Downloads: &syncfixture.ExecutorMockDownloader{}, Uploads: &syncfixture.ExecutorMockUploader{},
+		Items: items, Transfers: driveops.NewTransferManager(&syncfixture.ExecutorMockDownloader{}, &syncfixture.ExecutorMockUploader{}, nil, logger),
 		SyncTree: syncTree, DriveID: driveID, Logger: logger, PathConvergence: pathConvergence,
 	})
 	e := NewExecution(cfg, syncfixture.EmptyBaseline())

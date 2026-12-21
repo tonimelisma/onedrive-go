@@ -96,7 +96,7 @@ func runLoggedAction(
 	tree, err := synctree.Open(root)
 	require.NoError(t, err)
 	cfg := mustNewExecutorConfig(t, &ExecutorInputs{
-		Items: items, Downloads: dl, Uploads: ul, SyncTree: tree,
+		Items: items, Transfers: driveops.NewTransferManager(dl, ul, nil, logger), SyncTree: tree,
 		DriveID: driveid.New(synctest.TestDriveID), Logger: logger,
 	})
 	if prepare != nil {

@@ -94,7 +94,7 @@ func TestRunWatch_ALoopWokenAsTheTimedPauseEndsStillEndsIt(t *testing.T) {
 // The wake tries again a minute later, however often the loop runs until then.
 func TestWatchPauseExpiryWake_AReloadThatKeptThePauseIsRetried(t *testing.T) {
 	w := newTimedPauseWatch(t)
-	wake := watchPauseExpiryWake{orchestrator: w.orch}
+	wake := watchPauseExpiryWake{loopWake: loopWake{orchestrator: w.orch}}
 
 	w.clock.advance(w.wait + time.Hour)
 	wake.arm()

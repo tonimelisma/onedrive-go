@@ -1468,12 +1468,12 @@ func TestItemTypeFromDirEntry_Table(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------
-// Hash failure creates with empty hash (B-102) -- FullScan variant
+// Hash failure creates with empty hash -- FullScan variant
 // ---------------------------------------------------------------------------
 
 // Validates: R-2.4.12
 // TestFullScan_HashFailureStillEmitsCreate verifies that FullScan emits a
-// ChangeCreate event with empty hash when hash computation fails (B-102).
+// ChangeCreate event with empty hash when hash computation fails.
 func TestFullScan_HashFailureStillEmitsCreate(t *testing.T) {
 	if os.Getuid() == 0 {
 		t.Skip("test requires non-root user (root can read all files)")
@@ -1503,13 +1503,12 @@ func TestFullScan_HashFailureStillEmitsCreate(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------
-// Hash failure modifies with empty hash (B-102) -- FullScan variant
+// Hash failure modifies with empty hash -- FullScan variant
 // ---------------------------------------------------------------------------
 
 // Validates: R-2.4.12, R-6.2.14
 // TestFullScan_HashFailureModifyStillEmitsEvent verifies that FullScan keeps a
-// modified file's row, with an empty hash, when hash computation fails for it
-// (B-102), instead of silently dropping the change.
+// modified file's row, with an empty hash, when hash computation fails for it, instead of silently dropping the change.
 func TestFullScan_HashFailureModifyStillEmitsEvent(t *testing.T) {
 	if os.Getuid() == 0 {
 		t.Skip("test requires non-root user (root can read all files)")
@@ -1541,7 +1540,7 @@ func TestFullScan_HashFailureModifyStillEmitsEvent(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------
-// Sync root deletion detection (B-113)
+// Sync root deletion detection
 // ---------------------------------------------------------------------------
 
 // Validates: R-6.2.13
@@ -1867,10 +1866,7 @@ func TestFullScan_ProtectedRootIdentityMatchSuppressesRenamedRoot(t *testing.T) 
 	assert.Empty(t, result.Events)
 	require.Len(t, events, 1)
 	event := <-events
-	assert.Equal(t, syncshortcut.ProtectedRootEventIdentityMatch, event.Type)
 	assert.Equal(t, "Shared/Renamed", event.Path)
-	assert.Equal(t, "Shared/Docs", event.ReservedPath)
-	assert.Equal(t, "child", event.MountID)
 	assert.Equal(t, "binding", event.BindingID)
 }
 

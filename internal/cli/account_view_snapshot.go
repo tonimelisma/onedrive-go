@@ -35,12 +35,11 @@ func loadAccountViewSnapshot(ctx context.Context, cc *CLIContext) (accountViewSn
 	logger := cc.Logger
 
 	validated, warnings, err := config.LoadValidatedState(cc.CfgPath, logger)
-	outcome := config.ClassifyLoadOutcome(err, warnings)
 	if err != nil {
 		return accountViewSnapshot{}, fmt.Errorf("loading config and catalog: %w", err)
 	}
 
-	if outcome.Class == errclass.ClassActionable {
+	if config.ClassifyLoadOutcome(err, warnings) == errclass.ClassActionable {
 		config.LogWarnings(cc.CfgPath, warnings, logger)
 	}
 

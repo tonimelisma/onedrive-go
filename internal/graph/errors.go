@@ -391,15 +391,6 @@ func IsNotSupported(err error) bool {
 		graphErr.HasCode(graphCodeNotSupported)
 }
 
-// IsProviderUnavailable reports whether err is a provider-side condition that
-// no client retry or configuration change can clear. Only the live
-// integration tests (build tag integration) call it, to skip rather than fail
-// while OneDrive is in a read-only window; product code branches on
-// ErrProviderReadOnly itself.
-func IsProviderUnavailable(err error) bool {
-	return errors.Is(err, ErrProviderReadOnly)
-}
-
 // MostSpecificCode returns the innermost non-empty code of the answer's error
 // chain, or the outer code when no inner error names one.
 func (e *GraphError) MostSpecificCode() string {

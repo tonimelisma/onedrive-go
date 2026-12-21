@@ -9,7 +9,7 @@ import (
 
 // DownloadURL is a pre-authenticated, ephemeral download URL returned by
 // the Graph API. It implements slog.LogValuer to prevent accidental logging
-// of embedded auth tokens (architecture.md §9.2, B-158).
+// of embedded auth tokens.
 type DownloadURL string
 
 // LogValue redacts the URL content when passed to slog, preventing accidental
@@ -20,7 +20,7 @@ func (DownloadURL) LogValue() slog.Value {
 
 // UploadURL is a pre-authenticated, ephemeral upload session URL returned by
 // the Graph API. It implements slog.LogValuer to prevent accidental logging
-// of embedded auth tokens, mirroring DownloadURL (B-315).
+// of embedded auth tokens, mirroring DownloadURL.
 type UploadURL string
 
 // LogValue redacts the URL content when passed to slog, preventing accidental
@@ -39,9 +39,6 @@ func (SocketIONotificationURL) LogValue() slog.Value {
 	return slog.StringValue("[REDACTED]")
 }
 
-// ChildCountUnknown indicates the child count was not present in the API response.
-const ChildCountUnknown = -1
-
 // Item represents a OneDrive drive item (file, folder, or package).
 // Fields are normalized from the Graph API response — callers never see raw API data.
 type Item struct {
@@ -57,7 +54,6 @@ type Item struct {
 	ParentDriveType string     // parentReference.driveType: "personal", "business", "documentLibrary"; empty when Graph omits it
 	Size            int64
 	ETag            string
-	CTag            string
 	IsFolder        bool
 	IsRoot          bool // drive root folder (root facet present in API response)
 	IsDeleted       bool
@@ -74,9 +70,8 @@ type Item struct {
 	SHA256Hash        string // hex (Business accounts, sometimes)
 	CreatedAt         time.Time
 	ModifiedAt        time.Time
-	ChildCount        int         // ChildCountUnknown if not present
-	DownloadURL       DownloadURL // pre-authenticated, ephemeral; redacted via LogValue (B-158)
-	SpecialFolderName string      // "vault", "documents", etc.; empty if not a special folder (B-271)
+	DownloadURL       DownloadURL // pre-authenticated, ephemeral; redacted via LogValue
+	SpecialFolderName string      // "vault", "documents", etc.; empty if not a special folder
 	RemoteDriveID     string      // normalized owner-side driveId for embedded shared-folder items
 	RemoteItemID      string      // from remoteItem.id for embedded shared-folder items
 	RemoteIsFolder    bool        // true when remoteItem.folder is present, even if the local placeholder is not a folder
@@ -104,7 +99,7 @@ type User struct {
 	// Email is populated from the Graph API `mail` field, falling back to
 	// `userPrincipalName` when mail is empty (common on Personal accounts
 	// where the mail field is often blank). Business accounts may have
-	// different values for mail vs UPN (B-280).
+	// different values for mail vs UPN.
 	Email string
 }
 
@@ -113,8 +108,6 @@ type Drive struct {
 	ID         driveid.ID
 	Name       string
 	DriveType  string // "personal", "business", "documentLibrary"
-	OwnerName  string
-	OwnerEmail string // from owner.user.email; needed for shared drive display names (B-279)
 	QuotaUsed  int64
 	QuotaTotal int64
 }
@@ -134,7 +127,7 @@ type Organization struct {
 
 // UploadSession represents an in-progress resumable upload.
 type UploadSession struct {
-	UploadURL      UploadURL // pre-authenticated, ephemeral; redacted via LogValue (B-315)
+	UploadURL      UploadURL // pre-authenticated, ephemeral; redacted via LogValue
 	ExpirationTime time.Time
 	// ItemID is the item the session writes. CreatedETag is set when the
 	// session belongs to a file this client just created (CreateUploadSession):
@@ -146,7 +139,7 @@ type UploadSession struct {
 // UploadSessionStatus represents the current state of a resumable upload session.
 // Returned by QueryUploadSession to determine which byte ranges have been accepted.
 type UploadSessionStatus struct {
-	UploadURL          UploadURL // pre-authenticated, ephemeral; redacted via LogValue (B-315)
+	UploadURL          UploadURL // pre-authenticated, ephemeral; redacted via LogValue
 	ExpirationTime     time.Time
 	NextExpectedRanges []string // e.g., ["0-", "327680-"]
 }

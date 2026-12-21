@@ -120,7 +120,6 @@ type driveItemResponse struct {
 	Name                 string               `json:"name"`
 	Size                 int64                `json:"size"`
 	ETag                 string               `json:"eTag"`
-	CTag                 string               `json:"cTag"`
 	CreatedDateTime      string               `json:"createdDateTime"`
 	LastModifiedDateTime string               `json:"lastModifiedDateTime"`
 	FileSystemInfo       *fileSystemInfoFacet `json:"fileSystemInfo"`
@@ -167,9 +166,8 @@ type hashFacet struct {
 	SHA256Hash   string `json:"sha256Hash"`
 }
 
-type folderFacet struct {
-	ChildCount int `json:"childCount"`
-}
+// folderFacet says by its presence that the item is a folder.
+type folderFacet struct{}
 
 type remoteItemFacet struct {
 	ID              string            `json:"id"`
@@ -229,7 +227,6 @@ func (d *driveItemResponse) toItem(logger *slog.Logger) Item {
 		Name:      d.Name,
 		Size:      d.Size,
 		ETag:      d.ETag,
-		CTag:      d.CTag,
 		IsFolder:  d.Folder != nil,
 		IsRoot:    d.Root != nil,
 		IsDeleted: d.Deleted != nil,
@@ -243,7 +240,6 @@ func (d *driveItemResponse) toItem(logger *slog.Logger) Item {
 		// The facet's body (a description) is advisory; its presence is
 		// the documented signal that OneDrive's scan flagged the content.
 		MalwareDetected: d.Malware != nil,
-		ChildCount:      ChildCountUnknown,
 		DownloadURL:     DownloadURL(d.DownloadURL),
 	}
 
@@ -264,11 +260,6 @@ func (d *driveItemResponse) toItem(logger *slog.Logger) Item {
 		item.ParentPath, item.ParentPathKnown = parseParentReferencePath(d.ParentReference.Path, logger)
 		item.ParentDriveID = driveid.New(d.ParentReference.DriveID)
 		item.ParentDriveType = d.ParentReference.DriveType
-	}
-
-	// Folder child count
-	if d.Folder != nil {
-		item.ChildCount = d.Folder.ChildCount
 	}
 
 	// File hashes — nil-safe at each level

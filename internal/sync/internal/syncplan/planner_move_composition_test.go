@@ -293,7 +293,7 @@ func TestComposedDisplacement_EntryAtTheDestination(t *testing.T) {
 	const syncedHash = "synced-hash"
 	baseline := &syncdomain.BaselineEntry{ItemID: "b", ItemType: syncdomain.ItemTypeFile, Path: "b.txt", LocalHash: syncedHash}
 	file := func(hash string) *syncdomain.LocalState {
-		return &syncdomain.LocalState{Name: "b.txt", ItemType: syncdomain.ItemTypeFile, Hash: hash}
+		return &syncdomain.LocalState{ItemType: syncdomain.ItemTypeFile, Hash: hash}
 	}
 	stillOnline := map[string]*syncdomain.RemoteStateRow{"b": {ItemID: "b", Path: "elsewhere.txt"}}
 
@@ -313,7 +313,7 @@ func TestComposedDisplacement_EntryAtTheDestination(t *testing.T) {
 		{name: "a new file of unknown content that took the path is kept as a conflict copy", local: file(""), want: moveDisplaceConflictCopy},
 		{
 			name:  "a folder that took the path makes the move wait",
-			local: &syncdomain.LocalState{Name: "b.txt", ItemType: syncdomain.ItemTypeFolder}, want: moveDisplaceNever,
+			local: &syncdomain.LocalState{ItemType: syncdomain.ItemTypeFolder}, want: moveDisplaceNever,
 		},
 		{name: "an empty path needs no displacement", want: moveDisplaceNever},
 		{name: "the synced copy of unknown content makes the move wait", localPosition: "b.txt", local: file(""), want: moveDisplaceNever},
@@ -324,7 +324,7 @@ func TestComposedDisplacement_EntryAtTheDestination(t *testing.T) {
 		},
 		{
 			name: "a folder at the path of a synced copy moved elsewhere here makes the move wait", localPosition: "c.txt",
-			local: &syncdomain.LocalState{Name: "b.txt", ItemType: syncdomain.ItemTypeFolder}, want: moveDisplaceNever,
+			local: &syncdomain.LocalState{ItemType: syncdomain.ItemTypeFolder}, want: moveDisplaceNever,
 		},
 		{name: "a new file at the path of an item still online makes the move wait", local: file("new-hash"), remoteByID: stillOnline, want: moveDisplaceNever},
 		{name: "the synced copy of an item still online makes the move wait", localPosition: "b.txt", local: file(syncedHash), remoteByID: stillOnline, want: moveDisplaceNever},

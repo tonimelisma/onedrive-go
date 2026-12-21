@@ -31,83 +31,36 @@ const (
 	authTestDisplayNameAlice = "Alice"
 )
 
-func TestAccountLifecycle(t *testing.T) {
+func TestAccountView_SelectableForLogout(t *testing.T) {
 	tests := []struct {
-		name  string
-		entry accountView
-		want  accountLifecycleView
+		name       string
+		entry      accountView
+		known      bool
+		selectable bool
 	}{
+		{name: "no address", entry: accountView{}},
+		{name: "usable login", entry: accountView{Email: "ready@example.com"}, known: true, selectable: true},
 		{
-			name: "configured usable login",
-			entry: accountView{
-				Email:      "ready@example.com",
-				Configured: true,
-			},
-			want: accountLifecycleView{
-				State:               accountLifecycleLoggedInWithConfigured,
-				Known:               true,
-				HasUsableSavedLogin: true,
-				HasConfiguredDrives: true,
-				SelectableForLogout: true,
-				SelectableForPurge:  true,
-			},
+			name:  "missing login",
+			entry: accountView{Email: "missing@example.com", SavedLoginReason: authReasonMissingLogin},
+			known: true,
 		},
 		{
-			name: "usable login without configured drives",
-			entry: accountView{
-				Email: "discovered@example.com",
-			},
-			want: accountLifecycleView{
-				State:               accountLifecycleLoggedInWithoutConfigured,
-				Known:               true,
-				HasUsableSavedLogin: true,
-				SelectableForLogout: true,
-				SelectableForPurge:  true,
-			},
+			name:  "invalid login",
+			entry: accountView{Email: "invalid@example.com", SavedLoginReason: authReasonInvalidSavedLogin},
+			known: true,
 		},
 		{
-			name: "missing login",
-			entry: accountView{
-				Email:            "missing@example.com",
-				SavedLoginReason: authReasonMissingLogin,
-			},
-			want: accountLifecycleView{
-				State:              accountLifecycleAuthRequiredMissingLogin,
-				Known:              true,
-				SelectableForPurge: true,
-			},
-		},
-		{
-			name: "invalid login",
-			entry: accountView{
-				Email:            "invalid@example.com",
-				SavedLoginReason: authReasonInvalidSavedLogin,
-			},
-			want: accountLifecycleView{
-				State:              accountLifecycleAuthRequiredInvalidLogin,
-				Known:              true,
-				SelectableForPurge: true,
-			},
-		},
-		{
-			name: "persisted auth rejection",
-			entry: accountView{
-				Email:                 "rejected@example.com",
-				AuthRequirementReason: authReasonSyncAuthRejected,
-			},
-			want: accountLifecycleView{
-				State:               accountLifecycleAuthRequiredSyncRejected,
-				Known:               true,
-				HasUsableSavedLogin: true,
-				SelectableForLogout: true,
-				SelectableForPurge:  true,
-			},
+			name:  "login rejected by a sync",
+			entry: accountView{Email: "rejected@example.com", AuthRequirementReason: authReasonSyncAuthRejected},
+			known: true, selectable: true,
 		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			assert.Equal(t, tt.want, accountLifecycle(&tt.entry))
+			assert.Equal(t, tt.known, tt.entry.known())
+			assert.Equal(t, tt.selectable, tt.entry.selectableForLogout())
 		})
 	}
 }

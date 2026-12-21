@@ -36,7 +36,7 @@ func TestPlannerPlanCurrentState_LocalAbsenceDeletesRemoteOnlyWithBaseline(t *te
 			Mtime:    1,
 			ETag:     "etag-remote-only",
 		}}, "", driveID))
-		require.NoError(t, store.ReplaceLocalState(ctx, nil))
+		require.NoError(t, store.ReplaceLocalStateForTest(ctx, nil))
 
 		plan := planCurrentStateForStore(t, store)
 		assertNoActionForPath(t, plan, "remote-only.txt", syncdomain.ActionRemoteDelete)
@@ -64,7 +64,7 @@ func TestPlannerPlanCurrentState_LocalAbsenceDeletesRemoteOnlyWithBaseline(t *te
 			Mtime:    1,
 			ETag:     "etag-synced",
 		}}, "", driveID))
-		require.NoError(t, store.ReplaceLocalState(ctx, nil))
+		require.NoError(t, store.ReplaceLocalStateForTest(ctx, nil))
 
 		plan := planCurrentStateForStore(t, store)
 		assertPlanHasAction(t, plan, "synced.txt", syncdomain.ActionRemoteDelete)

@@ -58,9 +58,9 @@ func TestScheduler_InstallReplacesEveryPerPlanStructure(t *testing.T) {
 	throttle := syncdomain.ActiveScope{Key: syncdomain.SKThrottleDrive(driveid.New(testDriveID)), NextTrialAt: now}
 	s.Install(4, []syncdomain.ActiveScope{throttle})
 
-	assert.Zero(t, s.QueuedCount())
+	assert.Zero(t, s.QueuedCountForTest())
 	assert.Zero(t, s.RunningCount())
-	assert.False(t, s.IsRunning(running.ID))
+	assert.False(t, s.isRunning(running.ID))
 	assert.Zero(t, s.HeldCount())
 	assert.Zero(t, s.HeldUnderScope(syncdomain.SKService()))
 	assert.Equal(t, 4, s.ColdStartCeiling())
@@ -226,11 +226,17 @@ func TestScheduler_OwnerCheckRunsOnScopesAndGraph(t *testing.T) {
 
 	s := newTestScheduler(t, time.Now())
 	calls := 0
-	s.SetOwnerCheck(func() { calls++ })
+	s.SetOwnerCheckForTest(func() { calls++ })
 	s.HasScope(syncdomain.SKService())
 	s.InFlight()
 	s.NewGraph()
 	s.InFlight()
 
 	assert.Equal(t, 3, calls)
+}
+
+// isRunning reports whether action id is with a worker.
+func (s *Scheduler) isRunning(id int64) bool {
+	_, ok := s.running[id]
+	return ok
 }

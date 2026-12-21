@@ -26,19 +26,16 @@ type deltaListing struct {
 	token string
 }
 
-// deltaListingCalls are the client's all-pages delta listings, each called
-// with arguments the server ignores. One starts from a saved token, a link to
+// deltaListingCalls are the client's all-pages delta listing, called with
+// arguments the server ignores. One starts from a saved token, a link to
 // the server, so its first request is that link instead of the listing's own
 // path.
 func deltaListingCalls() map[string]func(ctx context.Context, c *Client) ([]Item, string, error) {
 	drive := driveid.New("d")
 
 	return map[string]func(ctx context.Context, c *Client) ([]Item, string, error){
-		"drive delta": func(ctx context.Context, c *Client) ([]Item, string, error) {
-			return c.DeltaAll(ctx, drive, "")
-		},
-		"drive delta from a saved token": func(ctx context.Context, c *Client) ([]Item, string, error) {
-			return c.DeltaAll(ctx, drive, c.baseURL+"/drives/d/root/delta?token=saved")
+		"folder delta from a saved token": func(ctx context.Context, c *Client) ([]Item, string, error) {
+			return c.DeltaFolderAll(ctx, drive, "folder-abc", c.baseURL+"/drives/d/items/folder-abc/delta?token=saved")
 		},
 		"folder delta": func(ctx context.Context, c *Client) ([]Item, string, error) {
 			return c.DeltaFolderAll(ctx, drive, "folder-abc", "")
@@ -382,153 +379,14 @@ func TestDelta_InvalidTokenURL(t *testing.T) {
 	assert.Contains(t, err.Error(), "does not match base URL")
 }
 
-func TestDeltaAll_SinglePage(t *testing.T) {
-	t.Parallel()
-
-	var srv *httptest.Server
-
-	srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(http.StatusOK)
-		writeTestResponsef(t, w, `{
-			"value": [
-				{"id":"item-1","name":"file1.txt","createdDateTime":"2024-01-01T00:00:00Z","lastModifiedDateTime":"2024-01-01T00:00:00Z","parentReference":{"id":"root","driveId":"d"}},
-				{"id":"item-2","name":"file2.txt","createdDateTime":"2024-01-01T00:00:00Z","lastModifiedDateTime":"2024-01-01T00:00:00Z","parentReference":{"id":"root","driveId":"d"}}
-			],
-			"@odata.deltaLink": "%s/drives/d/root/delta?token=final"
-		}`, srv.URL)
-	}))
-	defer srv.Close()
-
-	client := newTestClient(t, srv.URL)
-	items, token, err := client.DeltaAll(t.Context(), driveid.New("d"), "")
-	require.NoError(t, err)
-
-	assert.Len(t, items, 2)
-	assert.Equal(t, "item-1", items[0].ID)
-	assert.Equal(t, "item-2", items[1].ID)
-	assert.Contains(t, token, "token=final")
-}
-
-// Validates: R-6.7.32
-func TestDeltaAll_MultiPage(t *testing.T) {
-	t.Parallel()
-
-	var srv *httptest.Server
-
-	callCount := 0
-
-	srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		callCount++
-
-		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(http.StatusOK)
-
-		if !strings.Contains(r.URL.RawQuery, "token=page2") && !strings.Contains(r.URL.RawQuery, "token=page3") {
-			writeTestResponsef(t, w, `{
-				"value": [
-					{"id":"item-1","name":"file1.txt","createdDateTime":"2024-01-01T00:00:00Z","lastModifiedDateTime":"2024-01-01T00:00:00Z","parentReference":{"id":"root","driveId":"d"}}
-				],
-				"@odata.nextLink": "%s/drives/d/root/delta?token=page2"
-			}`, srv.URL)
-		} else if strings.Contains(r.URL.RawQuery, "token=page2") {
-			writeTestResponsef(t, w, `{
-				"value": [
-					{"id":"item-2","name":"file2.txt","createdDateTime":"2024-01-01T00:00:00Z","lastModifiedDateTime":"2024-01-01T00:00:00Z","parentReference":{"id":"root","driveId":"d"}}
-				],
-				"@odata.nextLink": "%s/drives/d/root/delta?token=page3"
-			}`, srv.URL)
-		} else {
-			writeTestResponsef(t, w, `{
-				"value": [
-					{"id":"item-3","name":"file3.txt","createdDateTime":"2024-01-01T00:00:00Z","lastModifiedDateTime":"2024-01-01T00:00:00Z","parentReference":{"id":"root","driveId":"d"}}
-				],
-				"@odata.deltaLink": "%s/drives/d/root/delta?token=alldone"
-			}`, srv.URL)
-		}
-	}))
-	defer srv.Close()
-
-	client := newTestClient(t, srv.URL)
-	items, token, err := client.DeltaAll(t.Context(), driveid.New("d"), "")
-	require.NoError(t, err)
-
-	assert.Len(t, items, 3)
-	assert.Equal(t, "item-1", items[0].ID)
-	assert.Equal(t, "item-2", items[1].ID)
-	assert.Equal(t, "item-3", items[2].ID)
-	assert.Contains(t, token, "token=alldone")
-	assert.Equal(t, 3, callCount)
-}
-
-// Validates: R-2.15.3
-func TestDeltaAll_GoneError(t *testing.T) {
-	t.Parallel()
-
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("request-id", "req-gone-all")
-		w.WriteHeader(http.StatusGone)
-		writeTestResponse(t, w, `{"error":{"code":"resyncRequired"}}`)
-	}))
-	defer srv.Close()
-
-	client := newTestClient(t, srv.URL)
-	_, _, err := client.DeltaAll(t.Context(), driveid.New("d"), "")
-	require.Error(t, err)
-	assert.ErrorIs(t, err, ErrGone)
-}
-
-// Validates: R-6.7.32
-func TestDeltaAll_MissingContinuationLinkReturnsError(t *testing.T) {
-	t.Parallel()
-
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(http.StatusOK)
-		writeTestResponse(t, w, `{
-			"value": [
-				{"id":"item-1","name":"file1.txt","createdDateTime":"2024-01-01T00:00:00Z","lastModifiedDateTime":"2024-01-01T00:00:00Z","parentReference":{"id":"root","driveId":"d"}}
-			]
-		}`)
-	}))
-	defer srv.Close()
-
-	client := newTestClient(t, srv.URL)
-	items, token, err := client.DeltaAll(t.Context(), driveid.New("d"), "")
-	require.Error(t, err)
-	assert.Nil(t, items)
-	assert.Empty(t, token)
-	assert.Contains(t, err.Error(), "neither nextLink nor deltaLink")
-}
-
-// A drive delta whose next links never end, each one new, stops at the page
-// cap: the cap's pages are asked for, the next one is not, and the caller
-// gets no items and no token.
-//
-// Validates: R-6.7.32
-func TestDeltaAll_MaxPages(t *testing.T) {
-	t.Parallel()
-
-	var requests atomic.Int64
-	client := newTestClient(t, pageOnServer(t, 0, &requests).URL)
-	client.maxDeltaPages = testListPages
-
-	items, token, err := client.DeltaAll(t.Context(), driveid.New("d"), "")
-	require.ErrorContains(t, err, fmt.Sprintf(deltaCapErrorFormat, testListPages))
-	require.ErrorIs(t, err, ErrPagingNeverEnds)
-	assert.Equal(t, int64(testListPages), requests.Load(), "no page past the cap is asked for")
-	assert.Nil(t, items)
-	assert.Empty(t, token)
-}
-
 // Only an empty token starts from the initial path. A token Graph returned
 // as a link continues from that link's path, its scheme and host in any
 // letter case and a relative link resolved against the base URL; a token
 // that is not a link is refused (ErrDeltaTokenNotALink), never read as the
 // initial path, which would take a full enumeration for the changes since
-// the token; a link off the base URL is refused. Delta and DeltaFolder build
-// their initial paths, which TestDelta_EmptyToken and
-// TestDeltaFolder_SinglePage check on the wire.
+// the token; a link off the base URL is refused. Delta and DeltaFolderAll
+// build their initial paths, which TestDelta_EmptyToken and
+// TestDeltaFolderAll_SinglePage check on the wire.
 //
 // Validates: R-2.15.2, R-6.7.32
 func TestResolveDeltaToken(t *testing.T) {
@@ -601,9 +459,9 @@ func TestDelta_APageCarriesItsPathAndItsNextPath(t *testing.T) {
 	assert.Equal(t, page.Path, page.NextPath, "the next link leads back to the page itself")
 }
 
-// --- DeltaFolder tests ---
+// --- DeltaFolderAll tests ---
 
-func TestDeltaFolder_SinglePage(t *testing.T) {
+func TestDeltaFolderAll_SinglePage(t *testing.T) {
 	t.Parallel()
 
 	var srv *httptest.Server
@@ -627,18 +485,17 @@ func TestDeltaFolder_SinglePage(t *testing.T) {
 	defer srv.Close()
 
 	client := newTestClient(t, srv.URL)
-	page, err := client.DeltaFolder(t.Context(), driveid.New("d"), "folder-abc", "")
+	items, token, err := client.DeltaFolderAll(t.Context(), driveid.New("d"), "folder-abc", "")
 	require.NoError(t, err)
 
-	assert.Len(t, page.Items, 2)
-	assert.Equal(t, "item-1", page.Items[0].ID)
-	assert.Equal(t, "item-2", page.Items[1].ID)
-	assert.True(t, page.Items[1].IsFolder)
-	assert.Empty(t, page.NextLink)
-	assert.Contains(t, page.DeltaLink, "token=newtoken")
+	assert.Len(t, items, 2)
+	assert.Equal(t, "item-1", items[0].ID)
+	assert.Equal(t, "item-2", items[1].ID)
+	assert.True(t, items[1].IsFolder)
+	assert.Contains(t, token, "token=newtoken")
 }
 
-func TestDeltaFolder_WithToken(t *testing.T) {
+func TestDeltaFolderAll_WithToken(t *testing.T) {
 	t.Parallel()
 
 	var srv *httptest.Server
@@ -660,15 +517,15 @@ func TestDeltaFolder_WithToken(t *testing.T) {
 
 	client := newTestClient(t, srv.URL)
 	token := srv.URL + "/drives/d/items/folder-abc/delta?token=prevtoken"
-	page, err := client.DeltaFolder(t.Context(), driveid.New("d"), "folder-abc", token)
+	items, _, err := client.DeltaFolderAll(t.Context(), driveid.New("d"), "folder-abc", token)
 	require.NoError(t, err)
 
-	assert.Len(t, page.Items, 1)
-	assert.Equal(t, "changed-1", page.Items[0].ID)
+	assert.Len(t, items, 1)
+	assert.Equal(t, "changed-1", items[0].ID)
 }
 
 // Validates: R-2.15.3
-func TestDeltaFolder_Gone(t *testing.T) {
+func TestDeltaFolderAll_Gone(t *testing.T) {
 	t.Parallel()
 
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -679,13 +536,13 @@ func TestDeltaFolder_Gone(t *testing.T) {
 	defer srv.Close()
 
 	client := newTestClient(t, srv.URL)
-	_, err := client.DeltaFolder(t.Context(), driveid.New("d"), "folder-abc", "")
+	_, _, err := client.DeltaFolderAll(t.Context(), driveid.New("d"), "folder-abc", "")
 	require.Error(t, err)
 	assert.ErrorIs(t, err, ErrGone)
 }
 
 // Validates: R-6.7.9
-func TestDeltaFolder_KeepsPackages(t *testing.T) {
+func TestDeltaFolderAll_KeepsPackages(t *testing.T) {
 	t.Parallel()
 
 	var srv *httptest.Server
@@ -704,40 +561,12 @@ func TestDeltaFolder_KeepsPackages(t *testing.T) {
 	defer srv.Close()
 
 	client := newTestClient(t, srv.URL)
-	page, err := client.DeltaFolder(t.Context(), driveid.New("d"), "folder-abc", "")
-	require.NoError(t, err)
-
-	assert.Len(t, page.Items, 2)
-	assert.Equal(t, "file-1", page.Items[0].ID)
-	assert.True(t, page.Items[1].IsPackage)
-}
-
-func TestDeltaFolderAll_SinglePage(t *testing.T) {
-	t.Parallel()
-
-	var srv *httptest.Server
-
-	srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(http.StatusOK)
-		writeTestResponsef(t, w, `{
-			"value": [
-				{"id":"item-1","name":"file1.txt","createdDateTime":"2024-01-01T00:00:00Z","lastModifiedDateTime":"2024-01-01T00:00:00Z","parentReference":{"id":"folder-abc","driveId":"d"}},
-				{"id":"item-2","name":"file2.txt","createdDateTime":"2024-01-01T00:00:00Z","lastModifiedDateTime":"2024-01-01T00:00:00Z","parentReference":{"id":"folder-abc","driveId":"d"}}
-			],
-			"@odata.deltaLink": "%s/drives/d/items/folder-abc/delta?token=final"
-		}`, srv.URL)
-	}))
-	defer srv.Close()
-
-	client := newTestClient(t, srv.URL)
-	items, token, err := client.DeltaFolderAll(t.Context(), driveid.New("d"), "folder-abc", "")
+	items, _, err := client.DeltaFolderAll(t.Context(), driveid.New("d"), "folder-abc", "")
 	require.NoError(t, err)
 
 	assert.Len(t, items, 2)
-	assert.Equal(t, "item-1", items[0].ID)
-	assert.Equal(t, "item-2", items[1].ID)
-	assert.Contains(t, token, "token=final")
+	assert.Equal(t, "file-1", items[0].ID)
+	assert.True(t, items[1].IsPackage)
 }
 
 // Validates: R-6.7.32
@@ -807,7 +636,8 @@ func TestDeltaFolderAll_MissingContinuationLinkReturnsError(t *testing.T) {
 }
 
 // A folder delta whose next links never end, each one new, stops at the page
-// cap as a drive delta does.
+// cap: the cap's pages are asked for, the next one is not, and the caller
+// gets no items and no token.
 //
 // Validates: R-6.7.32
 func TestDeltaFolderAll_MaxPages(t *testing.T) {

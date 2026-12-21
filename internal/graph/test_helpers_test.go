@@ -136,20 +136,16 @@ func sharedIdentity(displayName, email string) *identitySetFacet {
 	}
 }
 
-func sharedFolderResponse(itemID, remoteItemID, remoteDriveID string, childCount int) *driveItemResponse {
+func sharedFolderResponse(itemID, remoteItemID, remoteDriveID string) *driveItemResponse {
 	return &driveItemResponse{
 		ID:                   itemID,
 		Name:                 "Shared Folder",
 		CreatedDateTime:      testGraphTimestamp,
 		LastModifiedDateTime: testGraphTimestamp,
-		Folder: &folderFacet{
-			ChildCount: childCount,
-		},
+		Folder:               &folderFacet{},
 		RemoteItem: &remoteItemFacet{
-			ID: remoteItemID,
-			Folder: &folderFacet{
-				ChildCount: childCount,
-			},
+			ID:     remoteItemID,
+			Folder: &folderFacet{},
 			ParentReference: &parentRef{
 				DriveID: remoteDriveID,
 			},

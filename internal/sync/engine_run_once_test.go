@@ -326,13 +326,13 @@ func TestReconcileRuntimeState_PrunesRetryAndScopeState(t *testing.T) {
 	flow := testEngineFlow(t, eng)
 	ctx := t.Context()
 
-	require.NoError(t, eng.baseline.UpsertRetryWork(ctx, &syncdomain.RetryWorkRow{
+	require.NoError(t, eng.baseline.UpsertRetryWorkForTest(ctx, &syncdomain.RetryWorkRow{
 		Path:         "keep.txt",
 		ActionType:   syncdomain.ActionUpload,
 		AttemptCount: 1,
 		NextRetryAt:  time.Unix(100, 0).UnixNano(),
 	}))
-	require.NoError(t, eng.baseline.UpsertRetryWork(ctx, &syncdomain.RetryWorkRow{
+	require.NoError(t, eng.baseline.UpsertRetryWorkForTest(ctx, &syncdomain.RetryWorkRow{
 		Path:         "drop.txt",
 		ActionType:   syncdomain.ActionDownload,
 		AttemptCount: 1,
@@ -348,7 +348,7 @@ func TestReconcileRuntimeState_PrunesRetryAndScopeState(t *testing.T) {
 		TrialInterval: time.Minute,
 		NextTrialAt:   time.Unix(260, 0),
 	}))
-	require.NoError(t, eng.baseline.UpsertRetryWork(ctx, &syncdomain.RetryWorkRow{
+	require.NoError(t, eng.baseline.UpsertRetryWorkForTest(ctx, &syncdomain.RetryWorkRow{
 		Path:         "blocked.txt",
 		ActionType:   syncdomain.ActionRemoteDelete,
 		ScopeKey:     syncdomain.SKService(),
@@ -467,7 +467,7 @@ func TestBuildDryRunCurrentActionPlan_UsesScratchCommittedSnapshots(t *testing.T
 	flow := testEngineFlow(t, eng)
 	ctx := t.Context()
 
-	require.NoError(t, eng.baseline.ReplaceLocalState(ctx, []syncdomain.LocalStateRow{{
+	require.NoError(t, eng.baseline.ReplaceLocalStateForTest(ctx, []syncdomain.LocalStateRow{{
 		Path:     "stale-local.txt",
 		ItemType: syncdomain.ItemTypeFile,
 		Hash:     "stale-local-hash",

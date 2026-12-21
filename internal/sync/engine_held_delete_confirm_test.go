@@ -85,7 +85,7 @@ func TestWatchHeldDeleteConfirm_AcceptsOnlyTheHeldSet(t *testing.T) {
 	eng, _ := newTestEngine(t, &syncfixture.EngineMockClient{})
 	setupWatchEngine(t, eng)
 	rt := testWatchRuntime(t, eng)
-	rt.resources.dirtyBuf = syncobserve.NewDirtyBuffer(syncfixture.TestLogger(t))
+	rt.resources.dirtyBuf = syncobserve.NewDirtyBufferForTest(syncfixture.TestLogger(t))
 	ctx := t.Context()
 
 	confirm := func(confirmation syncdomain.HeldDeleteConfirmation) error {
