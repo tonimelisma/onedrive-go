@@ -149,7 +149,7 @@ func (s *remoteSource) mountRootItems(
 // confirms. One enumeration of a shared folder (/children pages, or a folder
 // delta) is not proof of absence: Graph omits items transiently, and a delete
 // synthesized from that omission removes the local copy, which the next
-// listing then downloads again (D-009). An item is gone when GetItem answers
+// listing then downloads again. An item is gone when GetItem answers
 // 404 or a deleted facet, or when its ancestors provably lead outside the
 // mount; an item still inside, one whose parent cannot be resolved, or a
 // lookup that failed is left for the next listing.

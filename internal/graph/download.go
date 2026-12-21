@@ -24,13 +24,13 @@ var ErrNoDownloadURL = errors.New("graph: item has no download URL")
 // server ignored the Range (200), or its Content-Range does not start at the
 // requested offset or describe the current size. Appending any of those to
 // the partial spliced two versions or two copies of one file, silently for
-// a hashless item (D-040). The caller discards the partial and starts over.
+// a hashless item. The caller discards the partial and starts over.
 var ErrRangeResumeRejected = errors.New("graph: ranged resume rejected")
 
 // ErrUnexpectedDownloadBody reports a download answered with an HTML or JSON
 // document for an item that is not one: an error page or a proxy's answer
 // with a 200 status. It must never replace the user's file, and a hashless item
-// has no other check that would catch it (D-038, D-039).
+// has no other check that would catch it.
 var ErrUnexpectedDownloadBody = errors.New("graph: download returned an error document instead of the file")
 
 // DownloadVersion binds a ranged resume to the version of the item its

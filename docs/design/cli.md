@@ -1036,7 +1036,7 @@ still fails after the replacement landed, the command succeeds and warns,
 naming the leftover file. On any failure of the operation, a canceled
 context included, the aside file gets its name back under a 30-second bound.
 Graph has no atomic replace for either operation, and deleting first left a
-user whose copy failed with neither file (D-082).
+user whose copy failed with neither file.
 
 A process killed between the rename aside and the cleanup leaves a
 `.onedrive-go-replacing-*` sibling. Every later `--force` run to that name

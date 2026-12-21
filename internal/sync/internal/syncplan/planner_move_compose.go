@@ -11,7 +11,7 @@ import (
 )
 
 // Move composition decides, once per synced item, where the item ends up and
-// which moves get it there (D-050, D-051, D-053, D-054, D-055).
+// which moves get it there.
 //
 // SQLite keeps structural pairing: it proves which current local path holds
 // a baseline item (filesystem identity plus content corroboration) and which
@@ -25,16 +25,15 @@ import (
 // side was relocated there; one whose parent moved simply follows it. The
 // target location is the side that relocated it, or, when both did:
 //
-//   - the same location on both sides: nothing moves, the baseline is re-keyed
-//     (D-050);
+//   - the same location on both sides: nothing moves, the baseline is re-keyed;
 //   - on OneDrive the same name in another case: the local one wins, since the
 //     item leaves that name (respelledOnly);
 //   - different locations otherwise: OneDrive's wins and the local copy is
-//     moved to it (R-2.17.6, D-051). Neither choice loses data; remote-wins needs no remote
+//     moved to it (R-2.17.6). Neither choice loses data; remote-wins needs no remote
 //     mutation, so the local rename is the cheapest correct repair, and it is
 //     the same rule that breaks cycles;
 //   - a cycle (local A→B/A while OneDrive moved B→A/B): the remote move is kept
-//     and the local one undone, so neither tree nests inside the other (D-055);
+//     and the local one undone, so neither tree nests inside the other;
 //   - two items claiming one target: the local claim is undone.
 //
 // Emission is deliberately conservative: a move is emitted only when its
@@ -111,7 +110,7 @@ type moveNode struct {
 	itemType syncdomain.ItemType
 	paths    [moveCoordCount]string
 	// displace says what a move of another item onto this node's baseline
-	// path may do with the entry there (D-058): this item's own copy once
+	// path may do with the entry there: this item's own copy once
 	// OneDrive no longer holds it, or, when the node has no local position or
 	// sits elsewhere here, the new file that took its baseline path
 	// (localDisplacementAt).

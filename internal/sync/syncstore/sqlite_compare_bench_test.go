@@ -12,7 +12,7 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 )
 
-// Benchmarks of the comparison SQL at drive scale (D-098): every plan runs
+// Benchmarks of the comparison SQL at drive scale: every plan runs
 // the comparison query over the whole state and then the Go decision table
 // on every row (decidedComparisonRows, what ReadPlanningSnapshot's query and
 // syncplan.DecideComparisons do), so its cost bounds how fast a pass over a large drive

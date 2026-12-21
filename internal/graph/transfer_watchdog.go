@@ -16,8 +16,8 @@ import (
 // ErrTransferStalled reports a transfer body that made no progress for the
 // stall timeout. The transports bound only dialing, TLS and the wait for
 // response headers; without this bound a connection that delivered headers
-// and then went quiet would hold a worker slot, and a one-shot run, for good
-// (D-045). The error is retryable: a download resumes from its partial, an
+// and then went quiet would hold a worker slot, and a one-shot run, for good.
+// The error is retryable: a download resumes from its partial, an
 // upload from its session.
 var ErrTransferStalled = errors.New("graph: transfer stalled")
 

@@ -424,7 +424,7 @@ func (e *moveEmitter) emptyNewFolderGivesWay(n *moveNode, isNode bool, p string)
 // localDisplacementAt is how the local entry at p gives way to a move onto
 // it. A composed occupant gives way as its own displacement says. An entry
 // that is no composed item may be a new file at the path of a synced file
-// OneDrive no longer has, saved there after a replacing move (D-058) freed
+// OneDrive no longer has, saved there after a replacing move freed
 // the name: that baseline item, absent here as itself, carries how the entry
 // at its path gives way (composedDisplacement). A new file at a path no
 // synced item had is the user's new content under the name OneDrive gave

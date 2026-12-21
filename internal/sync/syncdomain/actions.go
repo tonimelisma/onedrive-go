@@ -111,7 +111,7 @@ type Action struct {
 	// planned at its destination (View.Local): a synced file OneDrive no
 	// longer has, which the move verifies against that plan and takes out of
 	// the sync folder by the local delete rule (into the trash when the drive
-	// has one) before it renames onto the freed name (D-058).
+	// has one) before it renames onto the freed name.
 	ReplaceLocalTarget bool
 	// DeleteConfirmed marks a delete the user approved with
 	// `sync --confirm-deletes`. The store leaves it out of the delete ledger
@@ -248,7 +248,7 @@ type ActionOutcome struct {
 	DeletesUnsyncedEntry bool
 	// KeptLocally marks a local folder delete that removed the synced
 	// folder from the baseline but left the folder on disk because it holds
-	// only content sync ignores (D-012). The local identity fields describe
+	// only content sync ignores. The local identity fields describe
 	// that folder, so the store can tell it from a new folder later created
 	// at the path.
 	KeptLocally bool

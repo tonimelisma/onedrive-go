@@ -75,7 +75,7 @@ func (c *Client) uploadChunk(
 	contentRange := fmt.Sprintf("bytes %d-%d/%d", offset, offset+length-1, total)
 
 	// A fragment whose body stops moving is abandoned after the stall
-	// timeout and resumed through the session (D-045).
+	// timeout and resumed through the session.
 	ctx, watchdog := c.watchTransfer(ctx)
 	defer watchdog.stop()
 
@@ -189,7 +189,7 @@ func (c *Client) handleChunkResponse(resp *http.Response, localPath string, offs
 // PUT, so the request carries an exact Content-Length and a GetBody that
 // opens a fresh SectionReader over all size bytes. Without them the request
 // went out chunked and a retry after a 5xx sent the already-drained reader:
-// zero bytes, which replaced the online file with an empty one (D-033).
+// zero bytes, which replaced the online file with an empty one.
 // A failure before the request leaves (the context had ended, the request
 // could not be built, the token could not be had) carries errRequestNotSent.
 func (c *Client) doRawUpload(
@@ -459,7 +459,7 @@ func (c *Client) uploadChunksFrom(
 				// The last fragment may have committed even though its answer
 				// was lost or slow (a large file's commit can outlast the
 				// response-header timeout). The caller looks the item up
-				// before uploading again (D-036). One that never left cannot
+				// before uploading again. One that never left cannot
 				// have committed anything: its failure is a plain one.
 				return nil, fmt.Errorf("graph: uploading final chunk at offset %d: %w", offset,
 					&FinalFragmentError{Err: err})

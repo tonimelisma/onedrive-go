@@ -207,7 +207,7 @@ func (o *LocalObserver) hashJobResult(
 			// An I/O error is not a content change: without the
 			// issue the empty hash would read as "changed", and an
 			// upload that failed the same way would be planned on
-			// every pass (D-005). The issue makes the path
+			// every pass. The issue makes the path
 			// unavailable truth.
 			results.skip(syncdomain.SkippedItem{
 				Path:   job.dbRelPath,

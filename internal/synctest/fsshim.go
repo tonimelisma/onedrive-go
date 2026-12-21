@@ -18,7 +18,7 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/synctree"
 )
 
-// Filesystem shims (D-094). Each wraps the sync tree's contained handle
+// Filesystem shims. Each wraps the sync tree's contained handle
 // (synctree.Handle) and is installed with synctree.Root.Interpose, so every
 // rooted operation the sync engine performs meets the emulated filesystem.
 // Reads the engine makes outside the sync tree (upload sources and content

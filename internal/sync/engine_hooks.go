@@ -33,8 +33,8 @@ type engineHooks struct {
 	// scope ledger, watch timers and every dependency graph it builds carry.
 	// A test proves the run touches them from its own goroutine alone.
 	ownerCheckFactory func() func()
-	// dispatchOrder reorders every ready frontier before it is dispatched
-	// (D-090). Tests run scenarios forward, reversed or in a seeded shuffle
+	// dispatchOrder reorders every ready frontier before it is dispatched.
+	// Tests run scenarios forward, reversed or in a seeded shuffle
 	// so a bug that depends on dispatch order cannot pass by timing; nil
 	// keeps the dependency graph's order.
 	dispatchOrder func([]*syncdomain.TrackedAction) []*syncdomain.TrackedAction
@@ -97,7 +97,7 @@ type engineHooks struct {
 	lockFlock func(fd int, how int) error
 	// interposeSyncTree wraps the sync tree's filesystem handle. Tests put an
 	// emulated filesystem under the engine through it: a case-insensitive
-	// volume, injected errno (D-094).
+	// volume, injected errno.
 	interposeSyncTree func(synctree.Handle) synctree.Handle
 	// adaptSyncTree replaces the sync tree with one of its test variants
 	// (synctree.Root.WithoutNoReplaceFlagAndUnremovableName), after
@@ -158,8 +158,8 @@ func (h *engineHooks) runClock(wall syncdomain.RealClock) syncdomain.SyncClock {
 }
 
 // workerPoolSize is how many workers a run's pools run with these hooks: the
-// configured transfer workers with the pool's floor, or one when serialized
-// (D-090). It is the ceiling a fresh plan's slow start doubles toward
+// configured transfer workers with the pool's floor, or one when serialized.
+// It is the ceiling a fresh plan's slow start doubles toward
 // (R-6.8.25).
 func (h *engineHooks) workerPoolSize(transferWorkers int) int {
 	return syncexec.PoolWorkerCount(transferWorkers, h.serializeWorkers)

@@ -264,7 +264,7 @@ func composedRemoteMoveActions(
 }
 
 // recreatedSourceCreates plans the new local entry at a path the synced item
-// was renamed away from (D-056). It is created once OneDrive no longer holds
+// was renamed away from. It is created once OneDrive no longer holds
 // the moved item there: already moved elsewhere online, or moved by a remote
 // move of this plan, which the create waits for (buildDependencies). While
 // the move waits for a later pass, so does the create: uploading at the old

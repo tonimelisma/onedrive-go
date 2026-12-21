@@ -18,7 +18,7 @@ import (
 
 // One delta window is one set of facts, not a sequence of steps: the final
 // remote_state must not depend on the order its items arrive in, and items
-// that only change places must never look like OneDrive name twins (D-060).
+// that only change places must never look like OneDrive name twins.
 
 func orderTestStore(t *testing.T) (*SyncStore, *syncfixture.SyncLockedBuffer) {
 	t.Helper()

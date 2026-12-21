@@ -21,7 +21,7 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncstore"
 )
 
-// Planner-level model test (D-093). A pure model of the three truths (the
+// Planner-level model test. A pure model of the three truths (the
 // local tree, OneDrive, and the baseline of what was last synced) is written
 // into a fresh store, the real comparison SQL and planner plan it, and the
 // plan is applied to the model as a faithful executor would apply it, with no

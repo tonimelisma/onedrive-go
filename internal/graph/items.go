@@ -139,7 +139,7 @@ type driveItemResponse struct {
 
 // fileSystemInfoFacet is the client-reported timestamps facet. Its
 // lastModifiedDateTime is the file's own mtime; the top-level one is the
-// server's, which a rename or move can bump (D-046).
+// server's, which a rename or move can bump.
 type fileSystemInfoFacet struct {
 	LastModifiedDateTime string `json:"lastModifiedDateTime"`
 }
@@ -234,7 +234,7 @@ func (d *driveItemResponse) toItem(logger *slog.Logger) Item {
 		IsBundle:  d.Bundle != nil,
 		// Delta may send a sparse update without the facet that says what the
 		// item is; without this flag it read as a file, and a folder's sparse
-		// update planned a folder-to-file type change (D-064).
+		// update planned a folder-to-file type change.
 		TypeFacetMissing: d.Deleted == nil && d.File == nil && d.Folder == nil && d.Root == nil &&
 			d.Package == nil && d.Bundle == nil && d.RemoteItem == nil,
 		// The facet's body (a description) is advisory; its presence is
@@ -351,7 +351,7 @@ func (d *driveItemResponse) resolveSharedOwner() (name, email string) {
 // modification time, over the top-level lastModifiedDateTime, which records
 // when the server last changed the item: renames and moves bump it, so a
 // hashless item looked changed after every rename and a download stamped
-// the server's time on the local file (D-046). The top level is the fallback
+// the server's time on the local file. The top level is the fallback
 // for items without the facet.
 func (d *driveItemResponse) modifiedAt(logger *slog.Logger) time.Time {
 	if d.FileSystemInfo != nil && d.FileSystemInfo.LastModifiedDateTime != "" {

@@ -135,7 +135,7 @@ func TestReleaseJitter_OneShotBatchIsAdmittedOverAWindow(t *testing.T) {
 
 // Validates: R-6.8.24, R-6.10.31
 //
-// The same pass with the frontier reversed on one serialized worker (D-090):
+// The same pass with the frontier reversed on one serialized worker:
 // the in-loop wait for a parked member must not depend on worker count or
 // frontier order. A variant of the targeted test above, so it runs in the
 // full profiles only.

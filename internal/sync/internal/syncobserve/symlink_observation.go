@@ -577,7 +577,7 @@ func (o *LocalObserver) addObservedDirChildrenWatches(
 }
 
 // checkWatchDescriptorBudget stops watch setup before kqueue would hold more
-// descriptors than the budget (D-079). kqueue keeps one open descriptor per
+// descriptors than the budget. kqueue keeps one open descriptor per
 // watched directory and per file inside one, so watching a large tree used
 // to exhaust the process's open-file limit; hashing, uploads and SQLite then
 // failed with EMFILE while parts of the tree silently went unwatched. Over

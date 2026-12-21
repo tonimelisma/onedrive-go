@@ -546,7 +546,7 @@ func TestExecutor_LocalMove_SourceMissing(t *testing.T) {
 
 // Validates: R-2.8.10, R-2.17.7
 //
-// OneDrive renamed a file the user edited locally (D-053). The rename still
+// OneDrive renamed a file the user edited locally. The rename still
 // applies and carries the local bytes; the outcome keeps the baseline's
 // content facts, so the next pass sees the local edit at the new name and
 // uploads it. Refusing the move superseded it on every pass and stranded the
@@ -585,7 +585,7 @@ func TestExecutor_LocalMove_LocallyEditedSourceStillMovesAndKeepsTheEditPending(
 
 // Validates: R-2.8.10
 //
-// A local move never fabricates its destination's parent (D-054): planning
+// A local move never fabricates its destination's parent: planning
 // orders it after whatever puts the parent in place, so a missing parent is
 // stale truth, not something to create.
 func TestExecutor_LocalMove_MissingDestinationParentIsStale(t *testing.T) {
@@ -3925,7 +3925,7 @@ func TestExecutor_LocalMove_ReplacesOnlyTheVerifiedDestination(t *testing.T) {
 // Validates: R-2.17.10
 //
 // A directory's conflict copy is a rename of the directory to a free
-// conflict name (D-059a): the directory and what it holds move to the copy's
+// conflict name: the directory and what it holds move to the copy's
 // name, and nothing is left at the old one.
 func TestExecutor_ConflictCopy_DirectorySourceIsRenamed(t *testing.T) {
 	t.Parallel()

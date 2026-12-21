@@ -137,7 +137,7 @@ func TestEngineFlow_ProcessNormalDecision_RetryableTransientScopeEvidenceStaysUn
 // A 503 with Retry-After blocks the service scope at once, and the failure
 // that said so is that scope's first blocked work. Recorded unblocked before
 // the scope existed, it left a block scope with no blocked work, an invariant
-// violation found by the chaos Graph layer (D-092).
+// violation found by the chaos Graph layer.
 func TestEngineFlow_ProcessNormalDecision_ServiceRetryAfterBlocksTheTriggeringWork(t *testing.T) {
 	t.Parallel()
 
@@ -775,7 +775,7 @@ func TestEngineFlow_ProcessTrialDecision_FallbackActivatesReclassifiedBlockedSco
 // service scope it activates and discards the throttle scope it was the only
 // blocked work of, in one step: activated first, the service scope's
 // invariant check met an empty throttle scope (found by the chaos Graph
-// layer, D-092).
+// layer).
 func TestEngineFlow_ProcessTrialDecision_ServiceRetryAfterMovesTheTrialsOnlyWork(t *testing.T) {
 	t.Parallel()
 

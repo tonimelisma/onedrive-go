@@ -164,7 +164,7 @@ func classifyServerAnswer(status int, err error) syncdomain.ServerAnswer {
 		return syncdomain.ServerAnswerOther
 	case errors.Is(err, graph.ErrAuthTransient):
 		// A 401 that a just-refreshed token still got, naming a server-side
-		// validation fault: an outage, never "sign-in required" (D-072).
+		// validation fault: an outage, never "sign-in required".
 		return syncdomain.ServerAnswerServiceOutage
 	case errors.Is(err, graph.ErrPreAuthURLRejected):
 		return syncdomain.ServerAnswerTransferURLRejected

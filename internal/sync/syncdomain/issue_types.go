@@ -73,10 +73,10 @@ const (
 	// IssueLocalUnsyncableReplacement marks a synced path whose item is now
 	// something sync cannot represent: replaced by a symlink or special file,
 	// or renamed to an invalid name or an excluded location. The synced path
-	// is unavailable truth, never a delete (D-004, R-6.2.14).
+	// is unavailable truth, never a delete (R-6.2.14).
 	IssueLocalUnsyncableReplacement IssueType = "local_unsyncable_replacement"
 	// IssueLocalMountBoundary marks a folder on another filesystem inside the
-	// sync folder; sync does not cross into it (D-003, R-6.2.15).
+	// sync folder; sync does not cross into it (R-6.2.15).
 	IssueLocalMountBoundary IssueType = "local_mount_boundary"
 	// IssueLocalMountMissing marks a folder sync crossed into as the mount
 	// point of another filesystem (cross_filesystems) that is not mounted

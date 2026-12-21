@@ -107,7 +107,7 @@ local_move_candidates AS (
 		AND NOT EXISTS (SELECT 1 FROM remote_state occupied WHERE occupied.path = l.path AND occupied.item_id <> b.item_id)
 		-- The item has not left its baseline path while that path still
 		-- holds its identity: a second name for the same inode is a hard
-		-- link, which uploads as a new file, never as a move (D-056).
+		-- link, which uploads as a new file, never as a move.
 		AND NOT EXISTS (
 			SELECT 1 FROM local_state src
 			WHERE src.path = b.path
@@ -312,8 +312,8 @@ comparison_flags AS (
 		-- side types: item_type is NOT NULL and one of the enum's names in
 		-- every table this query reads (ComparisonRow).
 		COALESCE(b.item_type, '') AS baseline_item_type,
-		-- Filesystem identity is a pairing hint, never a change signal
-		-- (D-057). A folder has no content, so a new inode at its path (rm -rf
+		-- Filesystem identity is a pairing hint, never a change signal.
+		-- A folder has no content, so a new inode at its path (rm -rf
 		-- and restore, a device renumbered after reboot) changes nothing; a
 		-- file with a new inode changed only if its content did, and content
 		-- without a hash on both sides is not proof of equality. Either way
@@ -339,7 +339,7 @@ comparison_flags AS (
 		-- Remote content is compared by hash only when both sides carry one.
 		-- OneDrive omits the hash for some items (zero-byte files on
 		-- Business, some Office-for-web saves), and a hash that is known on
-		-- one side only is no evidence of an edit (D-059b): size and eTag
+		-- one side only is no evidence of an edit: size and eTag
 		-- decide, so a lost hash is unknown rather than changed.
 		CASE
 			WHEN b.path IS NULL OR r.path IS NULL THEN 0
@@ -361,7 +361,7 @@ comparison_flags AS (
 			ELSE 0
 		END AS remote_item_replaced,
 		-- The entry at the baseline path is not the synced item: renamed away
-		-- and a new entry created in its place (D-056).
+		-- and a new entry created in its place.
 		CASE
 			WHEN b.path IS NULL OR l.path IS NULL THEN 0
 			WHEN COALESCE(b.local_has_identity, 0) = 1 AND COALESCE(l.local_has_identity, 0) = 1
@@ -370,7 +370,7 @@ comparison_flags AS (
 		END AS local_item_replaced,
 		-- A folder has no content of its own, so whether it "changed" on a
 		-- side is whether anything below it did: a new entry, or one that
-		-- differs from its baseline (D-059). Only asked where it decides
+		-- differs from its baseline. Only asked where it decides
 		-- something, a folder the other side replaced with a file.
 		CASE
 			WHEN b.path IS NULL OR COALESCE(b.item_type, '') <> 'folder'
@@ -389,7 +389,7 @@ comparison_flags AS (
 			ELSE 0
 		END AS local_subtree_changed,
 		-- A folder deleted on OneDrive that the local delete kept because it
-		-- holds only content sync ignores (kept_local_folders, D-012). While
+		-- holds only content sync ignores (kept_local_folders). While
 		-- it is that same folder and nothing sync sees is inside it, it is
 		-- not new local content to create online (R-2.17.2). The kept row
 		-- is aliased b inside the subquery so the one identity rule,
@@ -428,7 +428,7 @@ comparison_flags AS (
 			WHEN COALESCE(l.item_type, '') <> COALESCE(r.item_type, '') THEN 0
 			WHEN COALESCE(l.item_type, '') = 'folder' THEN 1
 			-- A zero-byte file has no content to disagree about, and OneDrive
-			-- may carry no hash for one (D-059b): two known empty sizes prove
+			-- may carry no hash for one: two known empty sizes prove
 			-- equality where hashes cannot.
 			WHEN l.size = 0 AND r.size = 0 THEN 1
 			-- Equality must be proven, never assumed. A missing hash on either
@@ -467,7 +467,7 @@ comparison_flags AS (
 			-- it, or uploads into it target the dead ID forever (R-2.10.49).
 			WHEN COALESCE(b.item_type, '') = 'folder' AND COALESCE(r.item_type, '') = 'folder'
 				AND COALESCE(b.item_id, '') <> COALESCE(r.item_id, '') THEN 1
-			-- A new filesystem identity over unchanged content (D-057): the
+			-- A new filesystem identity over unchanged content: the
 			-- baseline must learn it, or the scanner's fast path never trusts
 			-- the recorded hash again and a later rename cannot pair. So must
 			-- a birth time the baseline was written without.

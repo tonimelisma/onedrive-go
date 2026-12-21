@@ -234,7 +234,7 @@ func (s *SyncStore) ForgetBaselineLocalCtime(ctx context.Context, path string) e
 
 // classifyMutation is classifyBaselineMutation for one outcome: a
 // publication-only baseline update that carries an old path re-keys the row
-// where both sides already hold the item (D-050), which is a move of the
+// where both sides already hold the item, which is a move of the
 // baseline row and its subtree. A delete of an entry no synced item is
 // (Action.DeletesUnsyncedEntry) removed nothing on record: the row at its
 // path, if any, is the item that lands there, so it changes nothing.
@@ -282,7 +282,7 @@ func applySingleMutation(
 
 	// item_id is the baseline's primary key. An upload or move whose Graph
 	// response carried no id was written with an empty key, and the next one
-	// rewrote that row's path (D-035): refuse it instead of corrupting the
+	// rewrote that row's path: refuse it instead of corrupting the
 	// baseline.
 	if (mutation == baselineMutationUpsert || mutation == baselineMutationMove) && o.ItemID == "" {
 		return nil, fmt.Errorf("syncstore: committing %s for %s: %w", o.Action.String(), o.Path, errMutationWithoutItemID)
@@ -474,7 +474,7 @@ func commitUpsert(ctx context.Context, tx sqlTxRunner, o *syncdomain.BaselineMut
 }
 
 // recordKeptLocalFolderTx remembers a folder deleted on OneDrive that the
-// local delete kept because it holds only content sync ignores (D-012). The
+// local delete kept because it holds only content sync ignores. The
 // planner does not create a kept folder online again while it is the same
 // folder and holds nothing sync sees (R-2.17.2). A folder without filesystem
 // identity cannot be told from a new one at the path, so it is not kept.

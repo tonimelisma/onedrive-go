@@ -211,7 +211,7 @@ func (o *LocalObserver) makeWalkFunc(
 			// The sync folder itself could not be read (EIO on a dying disk,
 			// a stale network mount). A read boundary would be recorded at
 			// ".", which no path lies under, so every synced file would look
-			// deleted. Nothing about the tree is known: stop the scan (D-005).
+			// deleted. Nothing about the tree is known: stop the scan.
 			return fmt.Errorf("%w: reading the sync folder: %w", syncdomain.ErrMountRootUnavailable, walkErr)
 		}
 		if walkErr != nil {
@@ -331,7 +331,7 @@ func (o *LocalObserver) processEntry(
 			})
 		} else {
 			// Anything but "it vanished" (an I/O error, a stale network
-			// handle) is unknown, not absent (D-005).
+			// handle) is unknown, not absent.
 			recordUnreadableEntry(skipped, dbRelPath, err)
 		}
 		// File disappeared between readdir and stat (an expected race), or
@@ -374,7 +374,7 @@ func (o *LocalObserver) processEntry(
 // folders with one stored path, the one that is the inode the baseline
 // recorded is the synced folder and the other is the twin; when neither is,
 // nothing says which holds the synced content, so both stay walked (unknown
-// is not absent, D-005) and only the collision is reported. Symlinks, special
+// is not absent) and only the collision is reported. Symlinks, special
 // files, mounts and protected roots never reach here, and a stored path with
 // no synced item is the collision check's case. The error is filepath.SkipDir
 // when the refused entry is a folder.

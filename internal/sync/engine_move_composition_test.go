@@ -19,7 +19,7 @@ import (
 // The same rename on both sides (or a crash after the move ran on one side
 // and before its outcome was recorded) leaves baseline P with the item at L
 // on both sides. Paired as a remote move P→L, freshness found L occupied and
-// superseded it on every pass (D-050).
+// superseded it on every pass.
 func TestRunOnce_BothSidesRenamedIdenticallyConverges(t *testing.T) {
 	t.Parallel()
 
@@ -144,8 +144,8 @@ func TestRunOnce_RemoteFolderRenameWithNewSubfolderConverges(t *testing.T) {
 
 // Validates: R-2.17.8
 //
-// A hard link is a second name for the synced file, not a move of it
-// (D-056). Paired as a move, the synced name looked moved away while it was
+// A hard link is a second name for the synced file, not a move of it.
+// Paired as a move, the synced name looked moved away while it was
 // still there, and the new name was never uploaded.
 func TestRunOnce_HardLinkUploadsAsANewFile(t *testing.T) {
 	t.Parallel()
@@ -238,7 +238,7 @@ func TestRunOnce_RenameAndRecreateMovesThenCreates(t *testing.T) {
 
 // Validates: R-2.17.6
 //
-// Local a→b while OneDrive renamed a→c (D-051). OneDrive's name wins (R-2.17.6):
+// Local a→b while OneDrive renamed a→c. OneDrive's name wins (R-2.17.6):
 // the local copy is renamed to c, nothing is uploaded or deleted, and the next
 // plan is quiet. Before, the plan moved the remote item from a, where it no
 // longer was, and was superseded on every pass.
@@ -268,7 +268,7 @@ func TestRunOnce_DivergentRenameConvergesInOneSync(t *testing.T) {
 
 // Validates: R-2.17.7, R-2.1.7
 //
-// OneDrive moved a file the user had edited locally (D-053). The local copy
+// OneDrive moved a file the user had edited locally. The local copy
 // follows the move with its edit, and the edit is uploaded at the new name as
 // a new version of the same item, never stranded at the old name. The upload
 // is planned by the pass after the move, which the same sync runs.
@@ -300,7 +300,7 @@ func TestRunOnce_RemoteMoveWithLocalEditMovesThenUploads(t *testing.T) {
 
 // Validates: R-2.17.6
 //
-// Local A→B/A while OneDrive moved B→A/B (D-055). Applied independently,
+// Local A→B/A while OneDrive moved B→A/B. Applied independently,
 // Graph rejected moving a folder into its own descendant and the local side
 // nested the trees. The OneDrive move is kept and the local one undone: A at
 // the top with B inside, every file kept, no folder nested in itself.
@@ -341,8 +341,7 @@ func TestRunOnce_CrossMoveCycleKeepsBothTreesWithoutNesting(t *testing.T) {
 // Validates: R-2.17.6
 //
 // OneDrive inverted a hierarchy (A/B → B, then A → B/A). Locally B must leave
-// A before A can move into B; a local move never fabricates a missing parent
-// (D-054).
+// A before A can move into B; a local move never fabricates a missing parent.
 func TestRunOnce_RemoteHierarchyInversionConverges(t *testing.T) {
 	t.Parallel()
 
@@ -373,7 +372,7 @@ func TestRunOnce_RemoteHierarchyInversionConverges(t *testing.T) {
 // Validates: R-2.17.6
 //
 // OneDrive renamed a populated folder and a file inside it in one batch, and
-// moved another file into it (D-054): the folder moves once, the child
+// moved another file into it: the folder moves once, the child
 // rename and the move-in follow inside it, nothing is re-created.
 func TestRunOnce_RemoteFolderRenameWithChildRenameAndMoveInConverges(t *testing.T) {
 	t.Parallel()
@@ -416,7 +415,7 @@ func TestRunOnce_RemoteFolderRenameWithChildRenameAndMoveInConverges(t *testing.
 
 // Validates: R-2.17.6
 //
-// The user renamed a populated folder and a file inside it (D-054): one
+// The user renamed a populated folder and a file inside it: one
 // remote folder move, then the child's rename addressed through the folder's
 // new path in the same pass.
 func TestRunOnce_LocalFolderRenameWithChildRenameConvergesInOnePass(t *testing.T) {
@@ -449,7 +448,7 @@ func TestRunOnce_LocalFolderRenameWithChildRenameConvergesInOnePass(t *testing.T
 
 // Validates: R-2.17.3
 //
-// A local rename while OneDrive edits the same file (D-052): the move
+// A local rename while OneDrive edits the same file: the move
 // publishes only the path, so the remote edit stays pending and is downloaded
 // at the new name instead of being recorded as synced over the old bytes.
 func TestRunOnce_LocalRenameWhileRemoteEditsDownloadsTheEdit(t *testing.T) {
@@ -565,7 +564,7 @@ func TestRunOnce_RemoteMoveAndEditComposeInOnePass(t *testing.T) {
 
 // Validates: R-2.17.9
 //
-// OneDrive moved a.txt over b.txt, replacing it (D-058). The local copy of
+// OneDrive moved a.txt over b.txt, replacing it. The local copy of
 // a.txt moves onto b.txt, whose old local copy is unchanged and therefore
 // replaced; nothing is uploaded, so a.txt is not resurrected online as a
 // spurious duplicate. The old b.txt is in the trash exactly once, as itself,

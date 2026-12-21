@@ -15,7 +15,7 @@ import (
 )
 
 // ---------------------------------------------------------------------------
-// D-079: kqueue descriptor budget
+// Kqueue descriptor budget
 // ---------------------------------------------------------------------------
 
 // Validates: R-2.8.18
@@ -63,7 +63,7 @@ func TestAddWatchesRecursive_WithinDescriptorBudgetWatches(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------
-// D-081c: network and FUSE sync roots
+// Network and FUSE sync roots
 // ---------------------------------------------------------------------------
 
 // Validates: R-2.8.19

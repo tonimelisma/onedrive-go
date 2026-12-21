@@ -20,7 +20,7 @@ import (
 // ErrSyncRootInUse means another onedrive-go engine, in this process or
 // another, already holds the sync root. The control-socket owner lock only
 // covers one control socket, so two configurations sharing a data directory
-// could each start an engine on one folder and fight over it (D-083).
+// could each start an engine on one folder and fight over it.
 var ErrSyncRootInUse = errors.New("another onedrive-go sync is already syncing this folder")
 
 // ErrSyncStoreInUse means another onedrive-go engine, in this process or

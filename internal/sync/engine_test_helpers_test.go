@@ -181,7 +181,7 @@ func newTestEngineInDir(t *testing.T, ctx context.Context, mock *syncfixture.Eng
 }
 
 // newTestEngineOnFS builds a test engine whose sync tree runs through
-// interpose: an emulated filesystem (internal/synctest, D-094).
+// interpose: an emulated filesystem (internal/synctest).
 func newTestEngineOnFS(
 	t *testing.T, mock *syncfixture.EngineMockClient, interpose func(synctree.Handle) synctree.Handle,
 ) (*testEngine, string) {

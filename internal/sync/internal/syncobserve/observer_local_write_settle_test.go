@@ -54,7 +54,7 @@ func syncedFileAt(t *testing.T, path string, info os.FileInfo, size int64, hash 
 }
 
 // ---------------------------------------------------------------------------
-// D-080: the destination half of a rename is not held back by hashing
+// The destination half of a rename is not held back by hashing
 // ---------------------------------------------------------------------------
 
 // Validates: R-2.8.15

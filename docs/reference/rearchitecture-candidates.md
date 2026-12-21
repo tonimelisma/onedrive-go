@@ -8,7 +8,7 @@ before committing to it. Nothing here is decided; each needs an ADR first.
 
 ## How the list was produced, and how to redo it
 
-1. **Defect corpus.** 95 distinct defects (D-001..D-132), drawn from about
+1. **Defect corpus.** 95 distinct defects, drawn from about
    1,400 upstream issues and threads: the abraunegg/onedrive tracker, rclone
    OneDrive and bisync issues, Microsoft Q&A and Graph documentation issues,
    Syncthing, Nextcloud, Dropbox, Unison and Mutagen bug classes, and
@@ -47,14 +47,14 @@ the migration.
 creates, behind gates such as "destination not occupied" and "source still
 exists".
 
-**Evidence:** most of WS5 (D-050..D-059e) and part of WS4 (D-060, D-061).
+**Evidence:** most of the move-composition defects and some of the delta-ordering ones.
 Every one of the 14 move-composition fixes in #799 is a rule that recovers
 identity from paths, and the model test's remaining non-converging seeds are
 more of the same (cross-move cycles, divergent renames, a move of an edited
 file).
 
 **Landed:** #808 applies each delta window as a set, keyed by item ID, and
-rebinds a folder recreated online at the same path (D-060, D-061), which
+rebinds a folder recreated online at the same path, which
 removes the path-ordering wedges on the remote side. #810 composes moves per
 item by (parent item, name) with SQLite keeping only structural pairing;
 #819 and #822 add the entry's birth time to local identity, the generation
@@ -87,7 +87,7 @@ An Identity-Keyed Planner).
 
 ### 2. A name model: comparison key separate from spelling
 
-**Evidence:** D-020..D-032, D-151, and the probes: OneDrive's name equality
+**Evidence:** the name-handling defects and the probes: OneDrive's name equality
 is its own collation (L-33, M-1), it ignores characters outside the BMP
 (L-30), and it keeps NFD bytes while refusing a normalization-only rename
 (L-04).
@@ -96,8 +96,8 @@ is its own collation (L-33, M-1), it ignores characters outside the BMP
 replays every probed pair, and routed every name comparison through it.
 
 **Still open:** names are still plain strings, so a new comparison site can
-bypass the key. D-023 (cross-side grouping in `sqlite_compare.go`) remains;
-D-025 (NFD names on byte-exact Linux filesystems) was closed by #815
+bypass the key. Cross-side grouping in `sqlite_compare.go` remains;
+NFD names on byte-exact Linux filesystems were closed by #815
 (`synctree.Root.Spelling`) and #823.
 
 **Proposal:** one `Name` value type holding on-disk bytes, the remote
@@ -110,7 +110,7 @@ collation probes, so a server-side change is caught.
 
 ### 3. Positive-evidence deletion
 
-**Evidence:** D-001..D-012, D-062, D-063, and the "deleted my whole OneDrive"
+**Evidence:** the unseen-absence defects and the "deleted my whole OneDrive"
 incident class in other clients.
 
 **Landed:** #805: the sync folder carries an identity token, mass and
@@ -138,7 +138,7 @@ it uses, then make the field mandatory so the compiler finds every site.
 
 ### 4. Name-free Graph addressing
 
-**Evidence:** D-020, D-021, D-022, D-027, D-029; probe 4 (`v1.0` was routed
+**Evidence:** the defects of names placed in URLs; probe 4 (`v1.0` was routed
 to `_api/v2.0`), L-05 and L-35 (URL length limits).
 
 **Landed:** #804: new files are created by body with
@@ -153,8 +153,8 @@ enters a URL; a request-shape golden test fails on any other.
 
 ### 5. Intents and receipts for every mutation
 
-**Evidence:** D-033..D-041, D-046, D-047, D-150 (a rename reset the
-modification time and nothing checked the reply).
+**Evidence:** the transfer-verification defects, and a rename that reset the
+modification time while nothing checked the reply.
 
 **Landed:** #803's transfer verification, #804's pending-create record, and
 #807's modification time carried on moves. #818 recognises the client's
@@ -175,11 +175,11 @@ an action; each is where a receipt would replace ad-hoc checks.
 
 ### 6. A journaled executor with crash points
 
-**Evidence:** D-036, D-037, D-050, D-091, and the "re-upload forever after a
-lost final fragment" class.
+**Evidence:** the defects of a run killed between a mutation and its record,
+and the "re-upload forever after a lost final fragment" class.
 
 **Landed:** the pending-create record (#804) is a first durable intent, and
-#811 added the crash-point harness (`internal/sync/syncdomain/crash_points.go`, D-091):
+#811 added the crash-point harness (`internal/sync/syncdomain/crash_points.go`):
 named commit boundaries (ten now) with a test hook that kills the run at each,
 and recovery must converge. The env-var injector proposed below exists as an
 in-process hook. The seeded crash model
@@ -200,9 +200,9 @@ converge.
 
 **Evidence:** the model test found more real bugs in a day than the
 scenario suite had. #811 added the engine-owned dispatch order and
-serialized worker (D-090) and the `testing/synctest` virtual clock (D-095);
-#812 the chaos Graph layer (D-092), filesystem shims (D-094) and the
-planner-level model (D-093). Remaining: uploads, hashing and
+serialized worker and the `testing/synctest` virtual clock;
+#812 the chaos Graph layer, filesystem shims and the
+planner-level model. Remaining: uploads, hashing and
 followed-symlink reads bypass the filesystem seam via `localpath`
 (system.md). The engine reads time through its `SyncClock` alone, held by lint.
 
@@ -229,13 +229,13 @@ graph-api-quirks.md is checked against its results.
 
 ### 9. Separate metadata change from content change
 
-**Evidence:** D-150 (a web rename changes the modification time), D-057
-(filesystem identity used as a content signal), D-066 (mtime-preserving
-edits), hashless Business items.
+**Evidence:** a web rename changes the modification time, filesystem
+identity was used as a content signal, some edits preserve the mtime, and
+Business items can lack a hash.
 
 **Landed:** #808 trusts a cached local hash only when size, nanosecond mtime,
-ctime and file identity all match (D-066). #810: identity is never a content
-signal (D-057) and a hash known on one side only is not an edit (D-059b).
+ctime and file identity all match. #810: identity is never a content
+signal and a hash known on one side only is not an edit.
 
 **Proposal:** observations carry independent content facts (a hash, or size
 and mtime with a confidence) and metadata facts (name, parent, mtime).

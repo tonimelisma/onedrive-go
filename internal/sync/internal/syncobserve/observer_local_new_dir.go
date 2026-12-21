@@ -54,7 +54,7 @@ func (o *LocalObserver) handleDirectoryCreate(
 	// The directory's own row goes out before its contents are scanned.
 	// When it is the destination half of a folder rename, its identity
 	// pairs the move; emitting it only after hashing a large tree left
-	// the replan seeing just the delete half (D-080).
+	// the replan seeing just the delete half.
 	o.TrySend(ctx, ev)
 
 	// Scan directory contents for files created before the watch was

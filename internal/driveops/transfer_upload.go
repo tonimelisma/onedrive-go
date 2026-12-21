@@ -29,7 +29,7 @@ type UploadOpts struct {
 	// IfMatch, when set, makes an overwrite by item ID conditional on this
 	// eTag: Graph answers 412 (graph.ErrPreconditionFailed) if the item
 	// changed after the caller's preflight read it, so a remote edit made
-	// during a long upload is not silently replaced (D-022, L-02). Sync
+	// during a long upload is not silently replaced (L-02). Sync
 	// passes the eTag its live preflight saw, not PlannedRemoteETag: a
 	// planned remote move bumps the eTag before the content upload.
 	IfMatch string
@@ -197,8 +197,7 @@ func (tm *TransferManager) uploadGraphItem(
 
 // uploadedItemOrError separates "the content landed but the mtime did not"
 // from a failed upload. Failing that upload re-sent content that was already
-// on OneDrive, one more version per attempt, and still never set the mtime
-// (D-034).
+// on OneDrive, one more version per attempt, and still never set the mtime.
 func (tm *TransferManager) uploadedItemOrError(localPath string, item *graph.Item, err error) (*graph.Item, error) {
 	if err == nil {
 		return item, nil

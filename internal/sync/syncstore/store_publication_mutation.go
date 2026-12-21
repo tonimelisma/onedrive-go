@@ -148,7 +148,7 @@ func PublicationMutationFromAction(action *syncdomain.Action, defaultDriveID dri
 }
 
 // keepPendingContentAcrossRekey makes a baseline re-key publish only the path
-// (D-050, as a move outcome does). Both sides hold the item at the new path,
+// (as a move outcome does). Both sides hold the item at the new path,
 // but either may also have edited it; recording that content as synced would
 // lose the edit silently, so a side whose content differs from the baseline
 // keeps the baseline's content facts and the next pass transfers it.

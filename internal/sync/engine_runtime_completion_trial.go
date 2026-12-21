@@ -78,7 +78,7 @@ func (flow *engineFlow) applyTrialRearmOrDiscardDecision(
 // trial's scope transitions to it in one step, which
 // discards the trial's scope if the trial was its only blocked work: checked
 // between the two, either order left a block scope without blocked work
-// (found by the chaos Graph layer, D-092). Otherwise the trial's scope is
+// (found by the chaos Graph layer). Otherwise the trial's scope is
 // rearmed or discarded.
 func (flow *engineFlow) applyTrialRetryFallback(
 	ctx context.Context,

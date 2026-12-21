@@ -426,7 +426,7 @@ func TestHandleFsEvent_DeletePassesFsPath(t *testing.T) {
 		Op:   fsnotify.Remove,
 	}
 	// The event reports a removal that happened: a delete event for a path
-	// that still exists is ignored (D-011).
+	// that still exists is ignored.
 	require.NoError(t, os.Remove(dirPath))
 
 	obs.HandleFsEvent(t.Context(), fsEvent, watcher, syncfixture.MustOpenSyncTree(t, syncRoot))

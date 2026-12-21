@@ -114,8 +114,8 @@ type RetryWorkRow struct {
 }
 
 // A file with a new identity whose content is provably the synced content is
-// the synced item too: identity is a pairing hint, never a change signal
-// (D-057). A folder rebuilt with the same files gives each a new inode, and
+// the synced item too: identity is a pairing hint, never a change signal.
+// A folder rebuilt with the same files gives each a new inode, and
 // requiring the old one superseded every move of them forever.
 func LocalRowIsBaselineItem(row *LocalStateRow, baseline *BaselineEntry) bool {
 	if row == nil || baseline == nil {

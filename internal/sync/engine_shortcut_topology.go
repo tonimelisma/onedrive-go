@@ -113,7 +113,7 @@ func (s *shortcutRoots) acknowledgeChildArtifactsPurged(
 // The planner turns a complete omission into a final drain, and the release
 // that ends it takes every synced file of the local projection out of the
 // sync folder, so one enumeration that dropped a placeholder (a known
-// transient Graph omission) removed every file under it (D-007). Here each
+// transient Graph omission) removed every file under it. Here each
 // omitted binding is looked up by ID:
 //   - still a live shortcut to the same target: it is re-added as observed and
 //     stays active;

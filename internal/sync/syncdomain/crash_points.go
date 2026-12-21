@@ -1,6 +1,6 @@
 package syncdomain
 
-// Crash points (D-091) name the commit boundaries where a process killed at
+// Crash points name the commit boundaries where a process killed at
 // that instant leaves its effects half recorded: the mutation done on one
 // side, the state database not yet told. A test hook (the CrashAt of
 // syncexec.Hooks and of syncstore.Hooks) is called at each one; production leaves both nil, and

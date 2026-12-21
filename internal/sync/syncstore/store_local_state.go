@@ -77,10 +77,10 @@ type LocalSnapshotCommitResult struct {
 
 // CommitLocalSnapshot commits one full local scan in one transaction: its
 // findings, then its rows, its root binding and its crossed mounts. A failure
-// anywhere stores none of them (D-001), so a scan's rows never land without
+// anywhere stores none of them, so a scan's rows never land without
 // its findings or its mounts. Only the rows that differ are written: watch
 // mode commits a snapshot at every five-minute safety scan, and rewriting an
-// idle 100k-file tree each time was gigabytes a day of SSD wear (D-081a).
+// idle 100k-file tree each time was gigabytes a day of SSD wear.
 func (s *SyncStore) CommitLocalSnapshot(
 	ctx context.Context,
 	commit *LocalSnapshotCommit,
@@ -290,7 +290,7 @@ func (s *SyncStore) ApplyLocalStatePatch(
 // Watch mode applies a full snapshot at every five-minute safety scan, so
 // deleting every row and re-inserting the snapshot would rewrite an idle
 // 100k-file tree's 100k rows (and their index entries and WAL pages) every
-// five minutes, gigabytes a day of SSD wear for no change (D-081a).
+// five minutes, gigabytes a day of SSD wear for no change.
 func replaceLocalStateTx(
 	ctx context.Context,
 	tx sqlTxRunner,

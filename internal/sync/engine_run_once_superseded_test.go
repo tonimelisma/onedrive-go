@@ -62,7 +62,7 @@ func TestRunOnce_ReplansASupersededMoveInTheSameRun(t *testing.T) {
 // Validates: R-2.1.7, R-2.8.7, R-5.6.2
 //
 // An overwrite is conditional on the eTag its preflight read, so a remote
-// edit saved between the preflight and the upload answers 412 (D-022). That
+// edit saved between the preflight and the upload answers 412. That
 // is a stale precondition although its error carries the 412: it is
 // superseded and replanned in the same run, the replan sees both edits and
 // keeps both, and no retry work is left. Classified by its 412 first, the

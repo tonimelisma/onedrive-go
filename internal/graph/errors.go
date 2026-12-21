@@ -106,7 +106,7 @@ var (
 // aadOutcomeError maps an Azure AD / OAuth outcome (the OAuth error code and
 // its AADSTS description) to a plain sentinel, or returns nil when the
 // outcome is not one the user can act on in plain words. It is the one table
-// shared by the device-code, browser and refresh paths (D-076), so the same
+// shared by the device-code, browser and refresh paths, so the same
 // AADSTS answer reads the same way wherever it arrives.
 func aadOutcomeError(code, description string) error {
 	lowerCode := strings.ToLower(code)

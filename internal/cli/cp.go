@@ -145,7 +145,7 @@ func runCp(cmd *cobra.Command, args []string, force bool) error {
 	}
 
 	// With --force, an existing destination is set aside, not deleted, until
-	// the copy has completed (D-082).
+	// the copy has completed.
 	var resourceID string
 	if force {
 		hintAboutLeftoverAside(ctx, cc, session, destPath, dest)

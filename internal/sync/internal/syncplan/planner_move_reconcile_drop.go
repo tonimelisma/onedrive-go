@@ -8,7 +8,7 @@ import (
 // that composition moves this pass. OneDrive moved it onto a path that held
 // another synced item, so SQLite reconciles the destination as that item
 // changed: a download (or a conflict) when the content differs, which left the
-// source behind to be uploaded again as a duplicate (D-058), or, when the
+// source behind to be uploaded again as a duplicate, or, when the
 // content is identical and only the eTag moved, a metadata baseline update that
 // recorded the moved item at the destination with the replaced file's local
 // identity. Composition's move publishes the destination itself.

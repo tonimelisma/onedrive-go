@@ -120,7 +120,7 @@ type VerifyFunc func(f *os.File, info os.FileInfo) error
 //
 // Hashing by path and then removing by path would unlink whatever is at the
 // path by then: an editor's atomic save during a long hash would lose the new
-// content (D-010). So the file is opened once without following links,
+// content. So the file is opened once without following links,
 // verified through that descriptor, renamed to a temporary sibling inside the
 // tree, and the sibling's identity is compared with the descriptor's. Only a
 // match leaves the tree; a mismatch is put back and reported as

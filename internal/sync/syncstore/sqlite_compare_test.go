@@ -335,7 +335,7 @@ func TestQueryReconciliationState_LocalFileMoveRequiresContentCorroboration(t *t
 
 // Validates: R-2.2.6
 //
-// Filesystem identity is a pairing hint, never a change signal (D-057). A new
+// Filesystem identity is a pairing hint, never a change signal. A new
 // inode at the same path (rm -rf and restore, cp over the file, a device
 // renumbered after reboot) is an edit only when the content says so; a folder
 // with a new inode is the same folder. Either way the baseline learns the new
@@ -404,7 +404,7 @@ func TestQueryReconciliationState_IdentityChangeAtSamePathIsNotAnEdit(t *testing
 
 // Validates: R-2.2.7
 //
-// Remote content facts OneDrive does not always supply (D-059b): a zero-byte
+// Remote content facts OneDrive does not always supply: a zero-byte
 // file may carry no hash, and some saves drop the hash an item had. Neither is
 // evidence of an edit or of a difference.
 func TestQueryReconciliationState_MissingRemoteHashIsUnknownNotChanged(t *testing.T) {
@@ -482,7 +482,7 @@ func TestQueryReconciliationState_LocallyDeletedFolderReplacedOnlineIsRecreatedL
 
 // Validates: R-2.17.8
 //
-// Move pairing asks whether the item left its baseline path (D-056). A second
+// Move pairing asks whether the item left its baseline path. A second
 // name for the same inode (a hard link) or a copy of an identity-less file
 // leaves the source in place and is a new file; a rename followed by a new
 // entry at the old name is a move plus a create.
@@ -707,7 +707,7 @@ func TestQueryReconciliationState_BirthTimeAtTheSamePath(t *testing.T) {
 		{name: "birth time learned", baselineBirth: 0, localBirth: born, want: "baseline_update"},
 		{name: "birth time not observed", baselineBirth: born, localBirth: 0, want: "noop"},
 		// The same content in an entry born later: nothing to transfer, and
-		// the baseline learns the new identity (D-057).
+		// the baseline learns the new identity.
 		{name: "reused inode with the synced content", baselineBirth: born, localBirth: reborn, want: "baseline_update"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

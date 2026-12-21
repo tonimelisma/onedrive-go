@@ -16,7 +16,7 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 )
 
-// Golden reconciliation matrix (D-093). Every combination of what the
+// Golden reconciliation matrix. Every combination of what the
 // baseline, the local tree and OneDrive hold at one path (and, for moves, at
 // a second), planned by the real comparison SQL and planner, with the plan
 // checked in as testdata/reconcile/matrix.golden. A change to any decision

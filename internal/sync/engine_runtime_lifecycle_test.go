@@ -455,7 +455,7 @@ func TestEngineFlow_AdmitReady_BlocksNormalActionUnderActiveScope(t *testing.T) 
 // A scope's trial that a higher-priority scope also blocks is held under that
 // scope instead, and its work moves there; the scope it left, with no blocked
 // work remaining, is discarded rather than left as dead state that fails the
-// persisted invariants (found by the chaos Graph layer, D-092).
+// persisted invariants (found by the chaos Graph layer).
 func TestEngineFlow_AdmitReady_RehomedWorkDoesNotStrandItsOldScope(t *testing.T) {
 	t.Parallel()
 

@@ -654,7 +654,7 @@ func (h failingCreateHandle) Mkdir(name string, _ os.FileMode) error {
 // turned a full disk (ENOSPC), a read-only mount (EROFS) or a permission
 // change (EACCES) under a new file or folder into "file does not exist",
 // which no disk, read-only or permission handling recognizes (found by the
-// errno shim, D-094).
+// errno shim).
 func TestRoot_CreateFailureKeepsItsErrno(t *testing.T) {
 	t.Parallel()
 

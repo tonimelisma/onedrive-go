@@ -46,7 +46,7 @@ import (
 //     observedFolderETags).
 //   - Delta pages are deterministic: an incremental page lists changes in
 //     the order they happened, a full one by item ID after the root. With
-//     shuffleDelta the order is a seeded permutation instead (D-090), as
+//     shuffleDelta the order is a seeded permutation instead, as
 //     Graph promises no order within a window.
 type moveScenarioRemote struct {
 	mu       stdsync.Mutex
@@ -111,7 +111,7 @@ type moveScenarioRemote struct {
 	// Delta and reads by ID see it at once.
 	invisibleFor map[string]int
 	// hashlessEmptyFiles gives every zero-byte file no hash, as a Business
-	// drive does (D-059b): its eTag and modification time are then all a
+	// drive does: its eTag and modification time are then all a
 	// comparison has.
 	hashlessEmptyFiles bool
 	// sessions are the open upload sessions by URL

@@ -617,7 +617,7 @@ starting engine work. Ownership is an exclusive, non-blocking `flock` on
 file and held for the owner's lifetime. It replaced "a live socket means an
 owner": two syncs starting together both failed to dial a stale socket, both
 removed it, and one deleted the other's live socket, so two owners synced the
-same drives (D-083). With the lock held, a socket file already at the path is
+same drives. With the lock held, a socket file already at the path is
 a crash leftover and is replaced; the old dial check stays only as a guard.
 On close the socket is removed first, then the lock file (while still
 locked), then the lock. A contender that opened the lock file just before

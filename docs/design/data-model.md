@@ -291,7 +291,7 @@ next scan recognises the empty folder as a disk that is not mounted.
 ## `kept_local_folders`
 
 `kept_local_folders` lists folders deleted on OneDrive whose local delete kept
-them because they hold only content sync ignores (D-012): `path` and the
+them because they hold only content sync ignores: `path` and the
 folder's `local_device`, `local_inode` and `local_birth_time`. The row is
 written in the transaction that drops the folder's baseline row. While
 `local_state` shows the same folder (`sqlSameLocalEntryL`) at that path with

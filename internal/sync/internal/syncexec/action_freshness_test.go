@@ -231,7 +231,7 @@ func TestWorkerStartFreshness_LocalDeleteMissingIsSupersededBeforeExecution(t *t
 // Validates: R-2.8.9
 //
 // The source of a remote-origin local move must still be the synced item.
-// Its content may have changed (D-053: the rename carries the edit, which is
+// Its content may have changed (the rename carries the edit, which is
 // uploaded next), but a different file at the source path (another identity)
 // is not the item OneDrive moved.
 func TestWorkerStartFreshness_LocalMoveSourceReplacedIsSupersededBeforeExecution(t *testing.T) {

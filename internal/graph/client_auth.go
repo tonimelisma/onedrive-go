@@ -111,7 +111,7 @@ func (c *Client) doRequestVia(
 	graphErr := c.buildError(method, path, resp)
 	if tokenFresh && isTransientAuthRejection(graphErr, wwwAuthenticate) {
 		// Microsoft issued this token moments ago, so the account is fine;
-		// the 401 is the service failing to validate it (D-072).
+		// the 401 is the service failing to validate it.
 		graphErr.Err = ErrAuthTransient
 		c.logger.Debug("treating the 401 as a service fault: a token issued moments ago was refused",
 			slog.String("method", method),

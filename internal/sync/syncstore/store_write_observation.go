@@ -162,7 +162,7 @@ func (s *SyncStore) commitObservationTx(
 
 // applyObservationWindowTx applies one observation window as one set of
 // facts, so the result does not depend on the order its items arrive in
-// (R-2.12.7, D-060). Delta reports a swap, a rename over a name another item
+// (R-2.12.7). Delta reports a swap, a rename over a name another item
 // gives up, or a delete and re-create at one path in any order, and across
 // pages; applied item by item, a newcomer could reach a path its occupant had
 // not left yet. remote_state.path is UNIQUE, so the newcomer was stored as a

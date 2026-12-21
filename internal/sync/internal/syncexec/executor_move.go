@@ -60,7 +60,7 @@ func (e *Executor) ExecuteLocalMove(ctx context.Context, action *syncdomain.Acti
 	}
 
 	// The parent must already exist. Planning orders a move after whatever
-	// creates or moves its target parent (D-054); fabricating a missing parent
+	// creates or moves its target parent; fabricating a missing parent
 	// here would hide an ordering bug and leave a stray folder for the next
 	// pass to upload.
 	if err := e.validateLocalMoveParentExists(dest); err != nil {
@@ -357,7 +357,7 @@ func (e *Executor) ExecuteRemoteMove(ctx context.Context, action *syncdomain.Act
 	}
 
 	// The live modification time rides along: a rename on OneDrive otherwise
-	// resets it to now, and the next comparison would see a change (D-150).
+	// resets it to now, and the next comparison would see a change.
 	item, err := e.items.MoveItemIfMatch(ctx, driveID, action.ItemID, newParentID, newName, graph.MoveOptions{
 		IfMatch:      sourceETag,
 		KeepModified: live.modified,

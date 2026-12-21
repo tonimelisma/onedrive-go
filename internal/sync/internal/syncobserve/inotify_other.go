@@ -38,7 +38,7 @@ const maxWatchDescriptorBudget = 1 << 30
 
 // watchDescriptorBudget is half of the process's open-file limit: fsnotify's
 // kqueue backend opens a descriptor for every watched directory and every
-// file inside one (D-079). It returns 0 (no budget) when the limit cannot be
+// file inside one. It returns 0 (no budget) when the limit cannot be
 // read, leaving EMFILE handling as the backstop.
 func watchDescriptorBudget() int {
 	var limit unix.Rlimit

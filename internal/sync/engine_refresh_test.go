@@ -1120,7 +1120,7 @@ func TestRunFullRemoteRefreshAsync_DurationInNoChangesLog(t *testing.T) {
 }
 
 // fullRefreshOneFileMock enumerates the root and file1 only; any other item
-// is confirmed gone by a live lookup (D-008).
+// is confirmed gone by a live lookup.
 func fullRefreshOneFileMock(driveID driveid.ID) *syncfixture.EngineMockClient {
 	return &syncfixture.EngineMockClient{
 		DeltaFn: func(_ context.Context, _ driveid.ID, _ string) (*graph.DeltaPage, error) {

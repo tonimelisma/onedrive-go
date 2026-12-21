@@ -21,7 +21,7 @@ import (
 	"golang.org/x/text/unicode/norm"
 )
 
-// Live sync coverage the hardening program found missing (D-097): sync moves,
+// Live sync coverage the hardening program found missing: sync moves,
 // a naming corpus, two clients writing to one folder, a multi-chunk file
 // carried between clients, and type changes both ways. Every test syncs an
 // isolated shared root, a fresh folder removed afterwards, so live-drive

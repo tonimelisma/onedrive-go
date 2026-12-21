@@ -23,7 +23,7 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 )
 
-// Dispatch-order control for tests (D-090). The engine's ready frontier
+// Dispatch-order control for tests. The engine's ready frontier
 // normally leaves in dependency-graph order and runs on a pool of workers, so
 // a bug that depends on which ready action runs first could pass by timing.
 // A test can pin the order -- forward, reversed or a seeded shuffle -- and

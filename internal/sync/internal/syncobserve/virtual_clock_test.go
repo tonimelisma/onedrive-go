@@ -17,7 +17,7 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/synctest"
 )
 
-// Virtual-clock harness (D-095). inVirtualTime runs a test in a
+// Virtual-clock harness. inVirtualTime runs a test in a
 // testing/synctest bubble: time.Now, timers, tickers and sleeps inside it run
 // on a fake clock that jumps forward only when every goroutine in the bubble
 // is blocked. A debounce, backoff or safety-scan test can then use the real

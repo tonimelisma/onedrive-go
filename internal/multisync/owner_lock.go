@@ -24,7 +24,7 @@ const maxOwnerLockAttempts = 8
 // Before it existed, ownership was "the socket file answers a dial": two
 // syncs starting together both failed to dial a stale socket, both removed
 // it, and one deleted the other's live socket, leaving two owners syncing
-// the same drives (D-083). flock is released by the kernel when the process
+// the same drives. flock is released by the kernel when the process
 // dies, so a crashed owner never blocks the next one, and taking it before
 // any stale-socket removal makes that removal safe.
 type ownerLock struct {

@@ -52,7 +52,7 @@ import (
 // scenario test (engine_move_scenario_test.go), because adding operations
 // renumbers what a seed does.
 //
-// A seed replays exactly (D-090): the engine dispatches each ready frontier in
+// A seed replays exactly: the engine dispatches each ready frontier in
 // an order shuffled by the seed on one worker, and the fake OneDrive shuffles
 // its delta pages by the seed, so the order-dependent bugs a pool of workers
 // hit only by timing are explored deliberately and reproduced on rerun.
@@ -130,7 +130,7 @@ const modelHardLinkNameGoneSeed = 328009
 // Validates: R-2.3.1
 //
 // The same seed twice gives the same actions in the same order and the same
-// trees (D-090): a failing seed is a reproducible bug, not a flake.
+// trees: a failing seed is a reproducible bug, not a flake.
 func TestModel_SameSeedReplaysIdentically(t *testing.T) {
 	syncfixture.SkipInShort(t)
 	t.Parallel()
@@ -161,8 +161,8 @@ func TestModel_SameSeedReplaysIdentically(t *testing.T) {
 
 // Validates: R-6.5.1, R-6.5.2
 //
-// Every batch of a few seeds also crashes at a crash point the seed picks
-// (D-091), sometimes losing the WAL too, and sync must converge from what the
+// Every batch of a few seeds also crashes at a crash point the seed picks,
+// sometimes losing the WAL too, and sync must converge from what the
 // crash left with every model check and invariant holding.
 func TestModel_CrashAtSeededPointsRecovers(t *testing.T) {
 	syncfixture.SkipInShort(t)
@@ -327,11 +327,11 @@ func runModelScenario(t *testing.T, seed uint64) {
 
 // modelOptions are the stresses a model run adds to its random edits.
 type modelOptions struct {
-	// crashes makes every batch crash at a crash point chosen by the seed
-	// (D-091): sync continues on a fresh engine opened on what the crash
+	// crashes makes every batch crash at a crash point chosen by the seed:
+	// sync continues on a fresh engine opened on what the crash
 	// left, and the batch's checks apply to it.
 	crashes bool
-	// chaos puts the chaos Graph layer (D-092) between the engine and the
+	// chaos puts the chaos Graph layer between the engine and the
 	// fake OneDrive: the first modelChaosPasses passes of every batch run in
 	// a storm of seeded faults, the rest in calm.
 	chaos bool
@@ -811,7 +811,7 @@ func (c *modelClock) advance(d time.Duration) {
 }
 
 // requireWipeHeld checks that the first pass after a side was wiped held the
-// deletes instead of propagating them (D-002), and reports whether the check
+// deletes instead of propagating them, and reports whether the check
 // is done. The hold for a vanished side (side_vanished) applies to a pass
 // whose observation sees the side empty. Through the chaos layer a pass can
 // see the wipe in part: a storm leaves items OneDrive no longer lists that
@@ -1173,7 +1173,7 @@ func (r *modelRun) remoteReplace(tree map[string]string) (syncfixture.ModelEdit,
 }
 
 // mirroredMove makes the same rename on both sides, as two devices (or a
-// crash after a move ran on one side, D-050) would. Only entries both sides
+// crash after a move ran on one side) would. Only entries both sides
 // still hold at the same path qualify.
 func (r *modelRun) mirroredMove() []syncfixture.ModelEdit {
 	local := r.localTree()

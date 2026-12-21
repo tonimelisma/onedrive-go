@@ -48,10 +48,10 @@ type ExecutorConfig struct {
 	logger           *slog.Logger
 	ignoreJunkFiles  bool
 	// contentFilter tells a folder delete which leftover children sync
-	// deliberately does not own (D-012).
+	// deliberately does not own.
 	contentFilter syncdomain.ContentFilter
 	// syncRootIdentity is the sync folder identity the engine validated;
-	// a remote delete re-checks it before acting on local absence (D-011).
+	// a remote delete re-checks it before acting on local absence.
 	syncRootIdentity *syncdomain.SyncRootIdentity
 
 	// transferMgr handles unified download/upload with resume and disk
@@ -111,10 +111,10 @@ type ExecutorInputs struct {
 	RemoteRootItemID string
 	Logger           *slog.Logger
 	// ContentFilter tells a folder delete which leftover children sync
-	// deliberately does not own (D-012).
+	// deliberately does not own.
 	ContentFilter syncdomain.ContentFilterConfig
 	// SyncRootIdentity is the sync folder identity remote deletes re-check
-	// before acting on local absence (D-011). It is shared, not copied, so a
+	// before acting on local absence. It is shared, not copied, so a
 	// binding made after startup is seen here too.
 	SyncRootIdentity *syncdomain.SyncRootIdentity
 	PathConvergence  driveops.PathConvergence

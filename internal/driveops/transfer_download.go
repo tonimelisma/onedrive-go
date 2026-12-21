@@ -108,7 +108,7 @@ func hasISOBMFFSignature(target TargetFS, name string) (bool, error) {
 // different ways, or with its size, or came back as an HTML/JSON error
 // document. The partial is discarded and the existing local file is left
 // alone. Accepting whatever arrived after three tries replaced good local
-// files with error pages, and re-downloaded them on every pass (D-038).
+// files with error pages, and re-downloaded them on every pass.
 var ErrDownloadIntegrity = errors.New("the downloaded file doesn't match OneDrive's copy")
 
 // DownloadOpts configures a single download operation.
@@ -378,8 +378,8 @@ func (tm *TransferManager) publishPartial(target TargetFS, partialPath, targetPa
 	)
 
 	// The rename is only durable once the directory entry is: without this
-	// a power cut could lose it after the baseline recorded the download
-	// (D-042). The bytes are already on disk, so a failure here is reported
+	// a power cut could lose it after the baseline recorded the download.
+	// The bytes are already on disk, so a failure here is reported
 	// rather than undone.
 	if err := target.SyncDir(parentDir); err != nil {
 		if !localpath.IsDirSyncUnsupported(err) {
@@ -400,8 +400,8 @@ func (tm *TransferManager) publishPartial(target TargetFS, partialPath, targetPa
 
 // finalizePartial gives the verified partial its final mode and makes its
 // bytes durable before the rename publishes them: the replaced file's
-// permission bits, or 0666 minus the umask for a new file (D-044), and an
-// fsync (D-042). Without the fsync a power cut after the rename and the
+// permission bits, or 0666 minus the umask for a new file, and an
+// fsync. Without the fsync a power cut after the rename and the
 // baseline commit could leave a zero-filled or empty file that the next pass
 // trusts, or uploads over the good remote copy.
 func (tm *TransferManager) finalizePartial(target TargetFS, partialPath, targetPath string) error {

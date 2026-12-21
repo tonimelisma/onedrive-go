@@ -62,7 +62,7 @@ func TestDetachRegularFile_VerifyRefusalLeavesTheFile(t *testing.T) {
 
 // An editor's atomic save lands while the old file is being verified: the
 // path now names a new inode. Only the verified inode may leave the tree, so
-// nothing moves and the new content stays (D-010).
+// nothing moves and the new content stays.
 //
 // Validates: R-6.2.4
 func TestDetachRegularFile_FileReplacedDuringVerifyIsKept(t *testing.T) {

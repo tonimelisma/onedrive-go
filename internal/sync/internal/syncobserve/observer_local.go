@@ -93,7 +93,7 @@ type localWatchState struct {
 	HashRequests  chan HashRequest                // timer callback → watchLoop
 
 	// writeChurn holds per-path write history for coalescing deadlines and
-	// unstable-file backoff (D-081b). Watch-loop only; pruned at safety scans.
+	// unstable-file backoff. Watch-loop only; pruned at safety scans.
 	writeChurn map[string]*pathWriteChurn
 
 	// excludedSymlinkPaths tracks alias paths that local observation excluded
@@ -935,7 +935,7 @@ type filesystemInfo struct {
 }
 
 // networkSafetyScanInterval is the safety-scan interval on a network or FUSE
-// sync root (D-081c). The default five minutes relied on events that such a
+// sync root. The default five minutes relied on events that such a
 // root never delivers for changes made elsewhere; a full scan of an unchanged
 // tree is stat-only, so scanning more often costs metadata reads, not
 // content reads.

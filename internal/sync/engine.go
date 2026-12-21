@@ -246,7 +246,7 @@ func newEngine(ctx context.Context, cfg *engineInputs) (*Engine, error) {
 
 // newEngineExecutorConfig builds the engine's executor configuration: the
 // mount's clients and remote root, the sync tree and its folder identity
-// that remote deletes re-check (D-011), the transfer manager, the local
+// that remote deletes re-check, the transfer manager, the local
 // trash (R-6.4.9), the store as the pending-create record (R-5.6.15), and
 // engine's run clock and progress feed.
 func newEngineExecutorConfig(
@@ -367,7 +367,7 @@ func syncRootRefusalHint(cfg *engineInputs) string {
 }
 
 // openBoundSyncTree opens the sync tree and resolves the folder identity
-// every scan of it is validated against (D-001).
+// every scan of it is validated against.
 func openBoundSyncTree(
 	ctx context.Context, store *syncstore.SyncStore, cfg *engineInputs,
 ) (*synctree.Root, syncdomain.ResolvedSyncRoot, error) {

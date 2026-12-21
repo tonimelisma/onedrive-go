@@ -176,7 +176,7 @@ func detectMountRootOrphans(items []graph.Item, remoteDriveID driveid.ID, bl syn
 // not hang off the listed folder: every item's parent must be the mount root
 // or a folder the same listing returned. A page that answered for another
 // folder, or a child whose folder the listing skipped, means the listing is
-// not a picture of the mount, and absence from it proves nothing (D-009).
+// not a picture of the mount, and absence from it proves nothing.
 func validateMountRootListingParents(items []graph.Item, remoteRootItemID string) error {
 	folders := make(map[string]struct{}, len(items)+1)
 	folders[remoteRootItemID] = struct{}{}
