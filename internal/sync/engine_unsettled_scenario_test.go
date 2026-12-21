@@ -261,3 +261,36 @@ func TestRunOnce_AFileEditedAndMovedIntoAFolderRenamedOnBothSidesLands(t *testin
 	assert.Equal(t, map[string]string{"online": "/", "online/a.txt": "edited\n", "online/b.txt": "b\n"}, remote.tree())
 	assertSyncInvariants(t, h)
 }
+
+// Validates: R-2.17.6
+//
+// Here x moved into q, its a.txt became a folder and a new empty x was made,
+// while OneDrive moved q into x. The empty folder gives way to x coming back:
+// it holds nothing, so its delete waits for no delete below its path. Waiting
+// for OneDrive's delete of the synced x/a.txt, which waits for x to be back,
+// it closed a cycle that every sync dropped whole (model test seed 700905).
+func TestRunOnce_AnEmptyFolderGivesWayToAFolderWhoseFileWasReplacedHere(t *testing.T) {
+	t.Parallel()
+
+	remote := newMoveScenarioRemote(driveid.New(syncfixture.EngineTestDriveID))
+	remote.addFolder("q-id", "root", "q")
+	remote.addFolder("x-id", "root", "x")
+	remote.addFile(t, "item-a", "x-id", "a.txt", "a\n")
+	remote.addFile(t, "item-b", "x-id", "b.txt", "b\n")
+	h := newSyncHarness(t, remote)
+	runScenarioPass(t, h.eng)
+
+	h.beginRound(t)
+	remote.moveAt(t, "q", "x/q")
+	local := func(name string) string { return filepath.Join(h.syncRoot, filepath.FromSlash(name)) }
+	require.NoError(t, os.Rename(local("x"), local("q/y")))
+	require.NoError(t, os.Mkdir(local("x"), 0o700))
+	require.NoError(t, os.Remove(local("q/y/a.txt")))
+	syncfixture.WriteLocalFile(t, h.syncRoot, filepath.FromSlash("q/y/a.txt/inside.txt"), "inside\n")
+	syncHarnessUntilQuiet(t, h)
+
+	assert.Equal(t, map[string]string{
+		"x": "/", "x/q": "/", "x/a.txt": "/", "x/a.txt/inside.txt": "inside\n", "x/b.txt": "b\n",
+	}, remote.tree())
+	assertSyncInvariants(t, h)
+}

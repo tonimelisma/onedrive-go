@@ -318,9 +318,13 @@ func addSamePathReplacementDep(deps []int, idx int, a *syncdomain.Action, delete
 	return deps
 }
 
-// addChildDeleteDeps makes folder deletes depend on child deletes at deeper paths.
+// addChildDeleteDeps makes folder deletes depend on child deletes at deeper
+// paths. The delete of an empty unsynced folder that gives way to a move
+// (DeletesUnsyncedEntry) waits for none: it holds nothing, so a delete below
+// its path is in the folder that lands there. OneDrive's delete of a file in
+// that folder waits for its move here, and the move for this delete, a cycle.
 func addChildDeleteDeps(deps []int, idx int, a *syncdomain.Action, index *dependencyIndex) []int {
-	if !isSubtreeDelete(a) {
+	if !isSubtreeDelete(a) || a.DeletesUnsyncedEntry {
 		return deps
 	}
 

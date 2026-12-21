@@ -586,7 +586,9 @@ func randomDependencyActions(rng *rand.Rand, actionCount int) []syncdomain.Actio
 			action.OldPath = pool.pickOldPath(path)
 		case syncdomain.ActionDownload:
 			action.ItemID = pool.pickItemID()
-		case syncdomain.ActionUpload, syncdomain.ActionLocalDelete, syncdomain.ActionRemoteDelete,
+		case syncdomain.ActionLocalDelete:
+			action.DeletesUnsyncedEntry = rng.IntN(4) == 0
+		case syncdomain.ActionUpload, syncdomain.ActionRemoteDelete,
 			syncdomain.ActionConflictCopy, syncdomain.ActionBaselineUpdate, syncdomain.ActionCleanup:
 		}
 		actions = append(actions, action)
@@ -680,7 +682,7 @@ func oracleAddChildDeleteDeps(deps []int, idx int, a *syncdomain.Action, deleteI
 	if a.Type != syncdomain.ActionLocalDelete && a.Type != syncdomain.ActionRemoteDelete {
 		return deps
 	}
-	if syncdomain.DeletedItemType(a) != syncdomain.ItemTypeFolder {
+	if syncdomain.DeletedItemType(a) != syncdomain.ItemTypeFolder || a.DeletesUnsyncedEntry {
 		return deps
 	}
 
