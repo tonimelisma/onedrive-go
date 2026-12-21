@@ -657,6 +657,33 @@ func TestActionFreshness_LocalOriginMoveRejectsADestinationBornAgain(t *testing.
 	}
 }
 
+// Validates: R-2.17.1
+//
+// The source of a local move that is the item by its name (MovedLocal) must
+// still be the folder the plan saw, whatever identity the baseline records.
+func TestActionFreshness_LocalMoveOfAFolderMadeAgainHereRejectsAnotherFolder(t *testing.T) {
+	t.Parallel()
+
+	action := &syncdomain.Action{
+		Type: syncdomain.ActionLocalMove, Path: "y", OldPath: "X", ItemID: "item-x",
+		View: &syncdomain.PathView{Path: "y", Baseline: &syncdomain.BaselineEntry{
+			ItemID: "item-x", ItemType: syncdomain.ItemTypeFolder, LocalDevice: 7, LocalInode: 8, LocalHasIdentity: true,
+		}},
+		MovedLocal: &syncdomain.LocalState{
+			ItemType: syncdomain.ItemTypeFolder, LocalDevice: 7, LocalInode: 9, LocalHasIdentity: true,
+		},
+	}
+	for inode, fresh := range map[uint64]bool{9: true, 10: false} {
+		got := evaluateMoveEndpointFreshness(action, actionFreshnessInputs{
+			LocalTruthComplete: true, LocalAtMovePeerFound: true,
+			LocalAtMovePeer: &syncdomain.LocalStateRow{
+				Path: "X", ItemType: syncdomain.ItemTypeFolder, LocalDevice: 7, LocalInode: inode, LocalHasIdentity: true,
+			},
+		})
+		assert.Equal(t, fresh, got.Fresh, "inode %d", inode)
+	}
+}
+
 // Validates: R-6.2.16
 //
 // The executor's decisions on the action type panic with OutsideTheEnum on a

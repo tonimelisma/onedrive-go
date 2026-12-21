@@ -131,7 +131,8 @@ func (e *Executor) observeLocalIdentity(o *syncdomain.ActionOutcome, local strin
 //   - ActionLocalMove propagates a remote move. The rename preserves content,
 //     size, mtime and filesystem identity, and validateLocalMovePrecondition
 //     proved the source still matched its baseline, so the source baseline's
-//     local half is exactly what now sits at the destination.
+//     local half is exactly what now sits at the destination. A folder made
+//     again here (MovedLocal) is recorded with its own identity instead.
 //   - If the remote item's content changed as well as its path, the local copy
 //     still holds the old content: the remote half keeps the source baseline's
 //     content facts so the next pass sees the remote edit and downloads it.
@@ -203,6 +204,15 @@ func (e *Executor) moveOutcome(action *syncdomain.Action) syncdomain.ActionOutco
 		}
 		fillRemoteOutcomeFromBaseline(&o, baseline, action.View.Remote != nil)
 	} else {
+		if made := action.MovedLocal; made != nil {
+			o.LocalMtime = made.Mtime
+			o.LocalCtime = made.LocalCtime
+			o.LocalDevice = made.LocalDevice
+			o.LocalInode = made.LocalInode
+			o.LocalBirthTime = made.LocalBirthTime
+			o.LocalHasIdentity = made.LocalHasIdentity
+			o.LocalIdentityObserved = true
+		}
 		fillOutcomeFromBaseline(&o, baseline, action.View.Remote != nil)
 	}
 	o.ItemType = movedItemType(action)

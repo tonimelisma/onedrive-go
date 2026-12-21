@@ -10,6 +10,7 @@
 //   - commitUpsert:            INSERT/UPDATE baseline for download/upload/create
 //   - commitDelete:            DELETE baseline for delete/cleanup
 //   - commitMove:              UPDATE path for move outcomes
+//   - dropPathClashesTx:       settle a folder move's rows that meet another's
 //
 // Related files:
 //   - store.go:             SyncStore type definition and lifecycle
@@ -166,8 +167,9 @@ func (s *SyncStore) CommitMutation(ctx context.Context, outcome *syncdomain.Base
 		outcome.DriveID = state.ContentDriveID
 	}
 
-	if applyErr := s.applyOutcomeTx(ctx, tx, outcome); applyErr != nil {
-		return applyErr
+	dropped, err := s.applyOutcomeTx(ctx, tx, outcome)
+	if err != nil {
+		return err
 	}
 	patch, err := s.cachePatchForMutationTx(ctx, tx, outcome)
 	if err != nil {
@@ -182,6 +184,11 @@ func (s *SyncStore) CommitMutation(ctx context.Context, outcome *syncdomain.Base
 		return fmt.Errorf("syncstore: committing outcome transaction: %w", err)
 	}
 	s.applyBaselineCachePatch(patch)
+	for i := range dropped {
+		s.logger.Debug("baseline row dropped: another item's row has its path once the folder moves",
+			slog.String("path", dropped[i].path), slog.String("item_id", dropped[i].itemID),
+			slog.String("moved_to", dropped[i].contested), slog.String("kept_item_id", dropped[i].keptItemID))
+	}
 	attrs := []any{
 		slog.String("path", outcome.Path),
 		slog.String("action_type", outcome.Action.String()),
@@ -198,20 +205,24 @@ func (s *SyncStore) CommitMutation(ctx context.Context, outcome *syncdomain.Base
 // applyOutcomeTx writes everything outcome changes, in tx: its baseline and
 // remote_state rows, its delete-ledger entry, and the end of the
 // pending-create records it settles (store_pending_creates.go), which goes
-// with the outcome, before the commit's crash point.
-func (s *SyncStore) applyOutcomeTx(ctx context.Context, tx sqlTxRunner, outcome *syncdomain.BaselineMutation) error {
+// with the outcome, before the commit's crash point. It returns the baseline
+// rows a folder move dropped (dropPathClashesTx).
+func (s *SyncStore) applyOutcomeTx(
+	ctx context.Context, tx sqlTxRunner, outcome *syncdomain.BaselineMutation,
+) ([]droppedBaselineRow, error) {
 	before, err := readBaselineBeforeOutcomeTx(ctx, tx, outcome)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	if applyErr := applySingleMutation(ctx, tx, outcome); applyErr != nil {
-		return applyErr
+	dropped, err := applySingleMutation(ctx, tx, outcome)
+	if err != nil {
+		return nil, err
 	}
 	if ledgerErr := s.recordDeleteLedgerTx(ctx, tx, outcome); ledgerErr != nil {
-		return ledgerErr
+		return nil, ledgerErr
 	}
 
-	return settlePendingCreatesTx(ctx, tx, outcome, before)
+	return dropped, settlePendingCreatesTx(ctx, tx, outcome, before)
 }
 
 // RefreshLocalBaseline updates the local-side comparison tuple for one path
@@ -351,11 +362,14 @@ func classifyBaselineMutation(action syncdomain.ActionType) (baselineMutationKin
 // remote item identity to key its baseline row by.
 var errMutationWithoutItemID = errors.New("mutation outcome has no item ID")
 
-// applySingleMutation dispatches a single mutation to the appropriate DB helper.
-func applySingleMutation(ctx context.Context, tx sqlTxRunner, o *syncdomain.BaselineMutation) error {
+// applySingleMutation dispatches a single mutation to the appropriate DB
+// helper and returns the baseline rows a folder move dropped.
+func applySingleMutation(
+	ctx context.Context, tx sqlTxRunner, o *syncdomain.BaselineMutation,
+) ([]droppedBaselineRow, error) {
 	mutation, err := classifyMutation(o)
 	if err != nil {
-		return err
+		return nil, err
 	}
 
 	// item_id is the baseline's primary key. An upload or move whose Graph
@@ -363,9 +377,10 @@ func applySingleMutation(ctx context.Context, tx sqlTxRunner, o *syncdomain.Base
 	// rewrote that row's path (D-035): refuse it instead of corrupting the
 	// baseline.
 	if (mutation == baselineMutationUpsert || mutation == baselineMutationMove) && o.ItemID == "" {
-		return fmt.Errorf("syncstore: committing %s for %s: %w", o.Action.String(), o.Path, errMutationWithoutItemID)
+		return nil, fmt.Errorf("syncstore: committing %s for %s: %w", o.Action.String(), o.Path, errMutationWithoutItemID)
 	}
 
+	var dropped []droppedBaselineRow
 	switch mutation {
 	case baselineMutationNoop:
 		err = nil
@@ -377,15 +392,15 @@ func applySingleMutation(ctx context.Context, tx sqlTxRunner, o *syncdomain.Base
 			err = recordKeptLocalFolderTx(ctx, tx, o)
 		}
 	case baselineMutationMove:
-		err = commitMove(ctx, tx, o)
+		dropped, err = commitMove(ctx, tx, o)
 	}
 
 	if err != nil {
-		return err
+		return nil, err
 	}
 
 	// Update remote_state in the same transaction.
-	return updateRemoteStateOnOutcome(ctx, tx, o)
+	return dropped, updateRemoteStateOnOutcome(ctx, tx, o)
 }
 
 // baselineCachePatch is how one committed transaction's baseline writes
@@ -586,8 +601,11 @@ func commitDelete(ctx context.Context, tx sqlTxRunner, path string) error {
 
 // commitMove atomically updates the path for move outcomes. With the ID-based
 // PK, a move is a single UPDATE (not DELETE+INSERT) — the row identity
-// (item_id) doesn't change, only the path does.
-func commitMove(ctx context.Context, tx sqlTxRunner, o *syncdomain.BaselineMutation) error {
+// (item_id) doesn't change, only the path does. It returns the rows a folder
+// move dropped because another item's row had their path.
+func commitMove(
+	ctx context.Context, tx sqlTxRunner, o *syncdomain.BaselineMutation,
+) ([]droppedBaselineRow, error) {
 	// The baseline row is the item, keyed by item_id; where it sat before is
 	// read from it, not from OldPath. OldPath is the moving side's path, and
 	// for a local copy moved to OneDrive's name after a divergent rename it is
@@ -595,17 +613,17 @@ func commitMove(ctx context.Context, tx sqlTxRunner, o *syncdomain.BaselineMutat
 	var previousPath string
 	err := tx.QueryRowContext(ctx, `SELECT path FROM baseline WHERE item_id = ?`, o.ItemID).Scan(&previousPath)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
-		return fmt.Errorf("syncstore: reading baseline path of moved item %s: %w", o.ItemID, err)
+		return nil, fmt.Errorf("syncstore: reading baseline path of moved item %s: %w", o.ItemID, err)
 	}
 
 	// Upsert handles both the path update and all other field updates.
 	// The ON CONFLICT(item_id) clause matches the existing row
 	// and updates path + all mutable fields atomically.
-	if err := commitUpsert(ctx, tx, o); err != nil {
-		return err
+	if upsertErr := commitUpsert(ctx, tx, o); upsertErr != nil {
+		return nil, upsertErr
 	}
 	if !isFolderPathMove(o) {
-		return nil
+		return nil, nil
 	}
 
 	// A folder move moves its whole subtree, on OneDrive and on disk alike,
@@ -613,18 +631,105 @@ func commitMove(ctx context.Context, tx sqlTxRunner, o *syncdomain.BaselineMutat
 	// descendants' baseline rows must follow in the same transaction; left at
 	// the old paths, every child looked like a fresh move whose source had
 	// vanished and was superseded on every replan.
-	if previousPath != "" && previousPath != o.Path {
-		if err := repathSubtreeTx(ctx, tx, "baseline", previousPath, o.Path); err != nil {
-			return err
-		}
-	}
 	if o.Action == syncdomain.ActionRemoteMove {
 		// The local-origin move just moved the remote subtree; remote
-		// observation would report the same paths later.
-		return repathSubtreeTx(ctx, tx, "remote_state", o.OldPath, o.Path)
+		// observation would report the same paths later. These rows go first:
+		// they settle whose the paths the baseline rows move to are.
+		if repathErr := repathSubtreeTx(ctx, tx, "remote_state", o.OldPath, o.Path); repathErr != nil {
+			return nil, repathErr
+		}
+	}
+	if previousPath == "" || previousPath == o.Path {
+		return nil, nil
+	}
+	dropped, err := dropPathClashesTx(ctx, tx, previousPath, o.Path)
+	if err != nil {
+		return nil, err
 	}
 
-	return nil
+	return dropped, repathSubtreeTx(ctx, tx, "baseline", previousPath, o.Path)
+}
+
+// droppedBaselineRow is a baseline row a folder's move left without a path:
+// the row of itemID at path, while keptItemID has the row at contested, the
+// path both have once the folder has moved.
+type droppedBaselineRow struct {
+	itemID     string
+	path       string
+	keptItemID string
+	contested  string
+}
+
+// dropPathClashesTx makes way for the baseline rows below oldPath to follow
+// their folder to newPath: where another item already has a row at the path
+// one of them moves to, only one can keep it, and the other is dropped. The
+// folder reached newPath on both sides before its row did, so an item made
+// there meanwhile can be synced before it. The item OneDrive holds at the
+// path keeps it; when OneDrive's rows name neither, the row recorded at the
+// path itself stays. Dropping a row deletes nothing on either side: it only
+// makes an item that still exists read as new. The children of a dropped
+// folder row become those of the folder that keeps the path, as when a folder
+// is rebound to a new item (commitUpsert).
+func dropPathClashesTx(ctx context.Context, tx sqlTxRunner, oldPath, newPath string) ([]droppedBaselineRow, error) {
+	clashes, err := readPathClashesTx(ctx, tx, oldPath, newPath)
+	if err != nil {
+		return nil, err
+	}
+	for i := range clashes {
+		clash := &clashes[i]
+		if _, err := tx.ExecContext(ctx, `
+			UPDATE baseline SET parent_id = kept.item_id
+			FROM (SELECT item_id FROM baseline WHERE item_id = ? AND item_type = ?) AS kept
+			WHERE parent_id = ?`,
+			clash.keptItemID, syncdomain.ItemTypeFolder, clash.itemID); err != nil {
+			return nil, fmt.Errorf("syncstore: rebinding children of %s: %w", clash.path, err)
+		}
+		if _, err := tx.ExecContext(ctx, `DELETE FROM baseline WHERE item_id = ?`, clash.itemID); err != nil {
+			return nil, fmt.Errorf("syncstore: dropping baseline row %s: %w", clash.path, err)
+		}
+	}
+
+	return clashes, nil
+}
+
+// readPathClashesTx reads each baseline row below oldPath whose path below
+// newPath another item's row has, as the row to drop and the item to keep. A
+// row at such a path that is itself below oldPath moves away with the folder
+// and holds nothing.
+func readPathClashesTx(
+	ctx context.Context, tx sqlTxRunner, oldPath, newPath string,
+) ([]droppedBaselineRow, error) {
+	rows, err := tx.QueryContext(ctx, `
+		SELECT follower.item_id, follower.path, holder.item_id, holder.path, COALESCE(remote.item_id, '')
+		FROM baseline follower
+		JOIN baseline holder ON holder.path = ? || substr(follower.path, length(?) + 1)
+		LEFT JOIN remote_state remote ON remote.path = holder.path
+		WHERE follower.path >= ? || '/' AND follower.path < ? || '0'
+			AND NOT (holder.path >= ? || '/' AND holder.path < ? || '0')
+		ORDER BY follower.path`,
+		newPath, oldPath, oldPath, oldPath, oldPath, oldPath)
+	if err != nil {
+		return nil, fmt.Errorf("syncstore: reading baseline rows already below %s: %w", newPath, err)
+	}
+	defer rows.Close() //nolint:errcheck // read-only cursor; iteration errors are reported by rows.Err
+
+	var clashes []droppedBaselineRow
+	for rows.Next() {
+		var followerID, followerPath, holderID, contested, remoteID string
+		if err := rows.Scan(&followerID, &followerPath, &holderID, &contested, &remoteID); err != nil {
+			return nil, fmt.Errorf("syncstore: scanning baseline rows already below %s: %w", newPath, err)
+		}
+		clash := droppedBaselineRow{itemID: followerID, path: followerPath, keptItemID: holderID, contested: contested}
+		if remoteID == followerID {
+			clash.itemID, clash.path, clash.keptItemID = holderID, contested, followerID
+		}
+		clashes = append(clashes, clash)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("syncstore: iterating baseline rows already below %s: %w", newPath, err)
+	}
+
+	return clashes, nil
 }
 
 func isFolderPathMove(o *syncdomain.BaselineMutation) bool {

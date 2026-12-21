@@ -651,6 +651,57 @@ func TestExecutor_LocalMove_FolderIdentityChangedReturnsStalePrecondition(t *tes
 	assert.NoDirExists(t, newPath)
 }
 
+// Validates: R-2.8.10, R-2.17.1
+//
+// A folder made again here is the synced item by its name, not by its
+// identity: the move checks the source against the folder the plan saw
+// (MovedLocal) and records that folder's identity. A folder that took its
+// place since is not moved.
+func TestExecutor_LocalMove_AFolderMadeAgainHereMovesWhileItIsTheOnePlanned(t *testing.T) {
+	t.Parallel()
+
+	for _, replaced := range []bool{false, true} {
+		t.Run(fmt.Sprintf("replaced=%t", replaced), func(t *testing.T) {
+			t.Parallel()
+
+			cfg, syncRoot := newTestExecutorConfig(t, &syncfixture.ExecutorMockItemClient{}, &syncfixture.ExecutorMockDownloader{}, &syncfixture.ExecutorMockUploader{})
+			e := NewExecution(cfg, syncfixture.EmptyBaseline())
+			oldPath, newPath := filepath.Join(syncRoot, "X"), filepath.Join(syncRoot, "y")
+			require.NoError(t, os.MkdirAll(oldPath, 0o700))
+			current, err := e.syncTree.IdentityNoFollow("X")
+			require.NoError(t, err)
+			planned := &syncdomain.LocalState{
+				ItemType: syncdomain.ItemTypeFolder, Mtime: 5,
+				LocalDevice: current.Device, LocalInode: current.Inode, LocalBirthTime: current.BirthTime, LocalHasIdentity: true,
+			}
+			if replaced {
+				planned.LocalInode ^= 1
+			}
+
+			o := e.ExecuteMove(t.Context(), &syncdomain.Action{
+				Type: syncdomain.ActionLocalMove, Path: "y", OldPath: "X", ItemID: "item-x", MovedLocal: planned,
+				View: &syncdomain.PathView{Baseline: &syncdomain.BaselineEntry{
+					ItemID: "item-x", ItemType: syncdomain.ItemTypeFolder,
+					LocalDevice: current.Device, LocalInode: current.Inode ^ 2, LocalHasIdentity: true,
+				}},
+			})
+
+			if replaced {
+				syncfixture.RequireOutcomeFailure(t, &o)
+				require.ErrorIs(t, o.Error, syncdomain.ErrActionPreconditionChanged)
+				assert.DirExists(t, oldPath)
+				assert.NoDirExists(t, newPath)
+				return
+			}
+			require.NoError(t, o.Error)
+			assert.DirExists(t, newPath)
+			assert.Equal(t, current.Inode, o.LocalInode, "the baseline learns the folder that is here")
+			assert.Equal(t, current.BirthTime, o.LocalBirthTime)
+			assert.True(t, o.LocalHasIdentity)
+		})
+	}
+}
+
 func TestExecutor_RemoteMove(t *testing.T) {
 	t.Parallel()
 

@@ -4,6 +4,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/tonimelisma/onedrive-go/internal/namekey"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 	"github.com/tonimelisma/onedrive-go/internal/synctree"
 )
@@ -26,9 +27,8 @@ type moveInputs struct {
 	// recreated maps an item's key to the baseline path it moved away from
 	// while a new local entry took that path (rename and recreate, D-056).
 	recreated map[string]string
-	// identified maps a local path to the key of the synced file found there
-	// by its identity (movedOntoAnotherItemsPath): the move here SQLite did
-	// not pair, as the path's baseline names another item.
+	// identified maps a local path to the key of the synced item found there
+	// that SQLite left unpaired (identifiedLocalPosition).
 	identified map[string]string
 	// filesByContent locates each file of the snapshots by the key a delete
 	// of its synced content carries (contentKey): a file here by its local
@@ -52,6 +52,7 @@ func moveCompositionInputs(
 	frozen := map[string]bool{}
 	recreated := map[string]string{}
 	identified := map[string]string{}
+	newHere := newEntriesHere{localRows: localRows, cmpByPath: cmpByPath}
 	for i := range comparisons {
 		cmp := &comparisons[i]
 		view := views[cmp.Path]
@@ -66,7 +67,7 @@ func moveCompositionInputs(
 			node.paths[moveCoordLocal] = at
 		}
 		if node.paths[moveCoordLocal] == "" {
-			if at, ok := identifiedLocalPosition(cmp, entry, localRows, remoteByID, cmpByPath, views); ok {
+			if at, ok := identifiedLocalPosition(cmp, entry, localRows, remoteByID, cmpByPath, views, &newHere); ok {
 				node.paths[moveCoordLocal] = at
 				identified[at] = node.key
 			}
@@ -88,14 +89,15 @@ func moveCompositionInputs(
 	}
 }
 
-// identifiedLocalPosition finds, by its identity, the synced entry gone from
-// its baseline path here (cmp, the row of that path) that SQLite left
-// unpaired: a file or a folder at a path another item had, or an edited file
-// where OneDrive moved it too.
+// identifiedLocalPosition finds the synced entry gone from its baseline path
+// here (cmp, the row of that path) that SQLite left unpaired: by its
+// identity, a file or a folder at a path another item had, or an edited file
+// where OneDrive moved it too; by its name, an entry made again here at the
+// path OneDrive takes for the item's.
 func identifiedLocalPosition(
 	cmp *DecidedComparison, entry *syncdomain.BaselineEntry,
 	localRows []syncdomain.LocalStateRow, remoteByID map[string]*syncdomain.RemoteStateRow,
-	cmpByPath map[string]*DecidedComparison, views map[string]*syncdomain.PathView,
+	cmpByPath map[string]*DecidedComparison, views map[string]*syncdomain.PathView, newHere *newEntriesHere,
 ) (string, bool) {
 	if at, ok := movedOntoAnotherItemsPath(cmp, entry, localRows, cmpByPath, views); ok {
 		return at, true
@@ -104,7 +106,66 @@ func identifiedLocalPosition(
 		return at, true
 	}
 
-	return editedWhereOneDriveMovedIt(cmp, entry, localRows, remoteByID)
+	if at, ok := editedWhereOneDriveMovedIt(cmp, entry, localRows, remoteByID); ok {
+		return at, true
+	}
+
+	return madeAgainUnderItsOneDriveName(cmp, entry, remoteByID, newHere)
+}
+
+// madeAgainUnderItsOneDriveName finds the entry made here at a path that
+// OneDrive takes for the synced path of an item gone from it here
+// (namekey.EqualPath: the names differ in case or Unicode form only): x
+// deleted, and X made. An entry made again at the very path is the item
+// whatever its identity (R-2.2.6), a folder always and a file when it holds
+// the synced content, and OneDrive has one name for the two paths, so X is
+// the item renamed. Read as a delete of x and a create of X, the create had
+// to wait for the delete, as OneDrive holds only one of them, and the delete
+// was refused for good once OneDrive had put anything new in x (model test
+// seed 360174). Only an entry nothing else claims: no synced item's path, no
+// move SQLite paired onto it, nothing OneDrive holds there, and the only one
+// here under that name.
+func madeAgainUnderItsOneDriveName(
+	cmp *DecidedComparison, entry *syncdomain.BaselineEntry,
+	remoteByID map[string]*syncdomain.RemoteStateRow, newHere *newEntriesHere,
+) (string, bool) {
+	if online := remoteByID[entry.ItemID]; cmp.LocalType.Present() || online == nil || online.ItemType != entry.ItemType {
+		return "", false
+	}
+	found := newHere.under(namekey.OfPath(cmp.Path))
+	if len(found) != 1 || found[0].ItemType != entry.ItemType ||
+		(entry.ItemType == syncdomain.ItemTypeFile && (found[0].Hash == "" || found[0].Hash != entry.LocalHash)) {
+		return "", false
+	}
+
+	return found[0].Path, true
+}
+
+// newEntriesHere finds the entries SQLite reads as new here, at a path no
+// synced item and nothing on OneDrive has and no local move ends at, by the
+// name OneDrive has for their path. The index is built at the first lookup:
+// a pass without a synced entry gone here makes none.
+type newEntriesHere struct {
+	localRows []syncdomain.LocalStateRow
+	cmpByPath map[string]*DecidedComparison
+	byName    map[namekey.PathKey][]*syncdomain.LocalStateRow
+}
+
+func (n *newEntriesHere) under(name namekey.PathKey) []*syncdomain.LocalStateRow {
+	if n.byName == nil {
+		n.byName = map[namekey.PathKey][]*syncdomain.LocalStateRow{}
+		for i := range n.localRows {
+			row := &n.localRows[i]
+			at := n.cmpByPath[row.Path]
+			if at == nil || at.ComparisonKind == ComparisonLocalMoveDest || at.BaselineType.Present() || at.RemoteType.Present() {
+				continue
+			}
+			key := namekey.OfPath(row.Path)
+			n.byName[key] = append(n.byName[key], row)
+		}
+	}
+
+	return n.byName[name]
 }
 
 // movedOntoAnotherItemsPath finds where this computer moved a synced file

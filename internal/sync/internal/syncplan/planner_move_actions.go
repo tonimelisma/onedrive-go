@@ -128,6 +128,12 @@ func composedLocalMoveActions(
 	action := makeAction(syncdomain.ActionLocalMove, view)
 	action.OldPath = move.oldPath
 	action.MovedRemotePath = move.remotePath
+	if source := viewAt(node.paths[moveCoordLocal]).Local; source != nil &&
+		source.ItemType == syncdomain.ItemTypeFolder && !localEntryIsBaselineItem(source, entry) {
+		// A folder made again here is the item by its name: only its own
+		// identity can tell the worker that it is still the one planned.
+		action.MovedLocal = source
+	}
 
 	switch move.displaced {
 	case moveDisplaceDeleteFirst:

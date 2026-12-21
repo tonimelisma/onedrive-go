@@ -1731,9 +1731,9 @@ func TestDropReconciliationOfComposedMoves_HeldMoveKeepsItsBaselineRow(t *testin
 	update := syncdomain.Action{Type: syncdomain.ActionBaselineUpdate, Path: "f/b.txt", ItemID: "item-b"}
 	other := syncdomain.Action{Type: syncdomain.ActionBaselineUpdate, Path: "f/c.txt", ItemID: "item-c"}
 
-	assert.Equal(t, []syncdomain.Action{other}, dropReconciliationOfComposedMoves([]syncdomain.Action{update, other}, held, nil, syncdomain.SyncBidirectional))
+	assert.Equal(t, []syncdomain.Action{other}, dropReconciliationOfComposedMoves([]syncdomain.Action{update, other}, held, &moveInputs{}, syncdomain.SyncBidirectional))
 	assert.Equal(t, []syncdomain.Action{update, other},
-		dropReconciliationOfComposedMoves([]syncdomain.Action{update, other}, held, nil, syncdomain.SyncDownloadOnly),
+		dropReconciliationOfComposedMoves([]syncdomain.Action{update, other}, held, &moveInputs{}, syncdomain.SyncDownloadOnly),
 		"download-only never moves the item on OneDrive")
 }
 

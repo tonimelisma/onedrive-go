@@ -155,7 +155,7 @@ func (p *Planner) planBuiltActions(
 		}
 	}
 
-	allActions := dropReconciliationOfComposedMoves(reconciled, composition, inputs.identified, mode)
+	allActions := dropReconciliationOfComposedMoves(reconciled, composition, inputs, mode)
 	p.logLeftOut("a move of the item replaces it", removedFrom(reconciled, allActions))
 	p.logLeftOut("it waits with a move held for a later pass", waiting)
 	allActions = append(allActions, composed...)

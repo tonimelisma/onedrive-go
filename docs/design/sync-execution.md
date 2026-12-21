@@ -144,7 +144,12 @@ move undone; superseding on it wedged the chain on every pass
 inode that still holds the synced content (size and hash) is the synced item
 (D-057), in worker-start freshness and in the executor alike: a folder rebuilt
 with the same files gave each a new inode, and every move of them superseded
-forever (`TestRunOnce_RemoteRenameInsideLocallyRecreatedFolderConverges`). SQLite's remote-move pairing and
+forever (`TestRunOnce_RemoteRenameInsideLocallyRecreatedFolderConverges`). A folder
+made again here under another spelling of its name is the item by that name
+alone: its move carries the folder the plan saw (`Action.MovedLocal`), freshness
+and the executor compare the source with that one, and the outcome records its
+identity (`TestExecutor_LocalMove_AFolderMadeAgainHereMovesWhileItIsTheOnePlanned`,
+`TestActionFreshness_LocalMoveOfAFolderMadeAgainHereRejectsAnotherFolder`). SQLite's remote-move pairing and
 move composition apply the same test, so a file replaced at the path by a
 different one (new inode, other content) is a new local entry, never the
 source of a planned move (`TestRunOnce_RemoteMoveOfAFileTheUserReplacedLocallyKeepsBoth`).

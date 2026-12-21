@@ -533,7 +533,7 @@ func (s *pmState) moveSynced(a *syncdomain.Action) {
 	row := s.baseline[from]
 	s.putSynced(a.Path, row)
 	if row.folder && from != a.Path {
-		repathSyncedSubtree(s.baseline, from, a.Path)
+		s.repathSyncedSubtree(from, a.Path)
 	}
 }
 
@@ -549,17 +549,22 @@ func (s *pmState) plannedSynced(id string) (pmSynced, bool) {
 }
 
 // repathSyncedSubtree moves the rows strictly below from to sit below to
-// (repathSubtreeTx).
-func repathSyncedSubtree(baseline map[string]pmSynced, from, to string) {
+// (repathSubtreeTx). Where another item already has a row at the new path,
+// the item OneDrive holds there keeps it, else the row recorded there
+// (dropPathClashesTx).
+func (s *pmState) repathSyncedSubtree(from, to string) {
 	moved := map[string]pmSynced{}
-	for key, row := range baseline {
+	for key, row := range s.baseline {
 		if rest, ok := strings.CutPrefix(key, from+"/"); ok {
 			moved[to+"/"+rest] = row
-			delete(baseline, key)
+			delete(s.baseline, key)
 		}
 	}
 	for key, row := range moved {
-		baseline[key] = row
+		if _, held := s.baseline[key]; held && s.remote[key].id != row.id {
+			continue
+		}
+		s.baseline[key] = row
 	}
 }
 

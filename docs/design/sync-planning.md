@@ -600,9 +600,25 @@ decomposed into delete + upload because Graph move cannot cross drive
 ownership.
 
 OneDrive's namespace is case-insensitive, so a case-only rename needs the same
-care (R-2.12.1). When it cannot be paired as a move because the content
-changed too, it plans `ActionRemoteDelete` of `edit.txt` and `ActionUpload` of
-`EDIT.txt`. Uploads replace on name conflict, so an upload that ran first
+care (R-2.12.1). An entry made again here under another spelling of the name
+(a folder deleted and made again, `x` as `X`) has no identity to pair, but
+OneDrive has one name for both paths, and an entry made again at the very path
+is the item whatever its identity (R-2.2.6). So it is the item renamed
+(`madeAgainUnderItsOneDriveName`): a folder always, a file when it holds the
+synced content, and only where nothing else claims the entry. A file in such a
+folder follows it on both sides and needs no move of its own, so what SQLite
+planned for it as a delete and an upload is left out (`identifiedFollowers`).
+Read as a delete of `x` and a create of `X`, the create waited for the delete,
+and the executor refuses to delete a folder OneDrive has put anything new in:
+once OneDrive moved a synced file into `x`, whose own move here waited for `x`,
+both stayed so on every pass (model test seed 360174,
+`TestRunOnce_FolderMadeAgainHereInAnotherCaseIsRenamedOnOneDrive`,
+`TestModel_StuckSeedsConverge`). When OneDrive renamed the folder too, its name
+wins and the folder here moves to it; the baseline's identity is the old
+folder's, so the local move carries the folder the plan saw as `MovedLocal`,
+which the worker checks instead. When a file's content changed too, it is not
+proven the item, and the plan is `ActionRemoteDelete` of `edit.txt` and
+`ActionUpload` of `EDIT.txt`. Uploads replace on name conflict, so an upload that ran first
 would overwrite the old item in place and the delete would then remove the new
 content. A remote upload, remote folder create or remote move therefore
 depends on any remote delete of a sibling whose path differs from it only in

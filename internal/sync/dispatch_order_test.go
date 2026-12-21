@@ -468,6 +468,7 @@ func runOnceScenarios() []func(*testing.T) {
 		TestRunOnce_NothingIsMadeInAFolderMovingAsideForTheNewFolderAtItsPath,
 		TestRunOnce_AFileEditedInASubfolderMovedWithItsRenamedFolderIsUploadedOnce,
 		TestRunOnce_NamesTradedHereInAnotherCaseAreMovedOnOneDrive,
+		TestRunOnce_FolderMadeAgainHereInAnotherCaseIsRenamedOnOneDrive,
 		TestRunOnce_AFileMadeOnOneDriveInAFolderWhoseMoveWaitsIsDownloadedOnceItMoves,
 		TestRunOnce_AFileMovedOnOneDriveIntoAFolderWhoseMoveWaitsIsMovedHereOnce,
 	}

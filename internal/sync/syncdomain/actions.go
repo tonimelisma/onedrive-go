@@ -88,6 +88,10 @@ type Action struct {
 	// OldPath, which is absent locally, so this is the only record of what
 	// now sits at the destination. Freshness checks the destination against
 	// it, and the move outcome publishes it as the baseline's local half.
+	// A remote-origin move (ActionLocalMove) carries it only for a folder
+	// here that is the item by its name while the baseline records another
+	// identity: the folder at OldPath, whose identity the worker checks and
+	// the outcome publishes instead of the baseline's.
 	MovedLocal *LocalState
 	// MovedLocalPath is where MovedLocal sits in the local snapshot when that
 	// is not Path: a move composed under a parent that an earlier move of the
