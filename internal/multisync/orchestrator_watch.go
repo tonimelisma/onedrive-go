@@ -116,6 +116,7 @@ func (o *Orchestrator) RunWatch(ctx context.Context, mode syncdomain.SyncMode, o
 		case cmd := <-commands:
 			stopRequested, cmdErr := o.handleControlCommand(ctx, &cmd, mode, opts, runners, runnerEvents, childWork)
 			if stopRequested {
+				o.logger.Info("Stopping: a stop was requested")
 				return nil
 			}
 			stuckErr = cmdErr
@@ -143,8 +144,10 @@ func (o *Orchestrator) RunWatch(ctx context.Context, mode syncdomain.SyncMode, o
 			// The deferred drain still stops the runners and closes the
 			// socket; the caller exits non-zero, so a service manager
 			// restarts a watch it can reach again.
+			o.logger.Debug("stopping: the watch lost a part it cannot run without", slog.Any("error", fatalErr))
 			return fatalErr
 		case <-ctx.Done():
+			o.logger.Info("Stopping: interrupted", slog.Any("cause", context.Cause(ctx)))
 			return nil
 		}
 		if stuckErr != nil {
