@@ -331,6 +331,7 @@ func stressSyncExecOneShotAndWorkerPoolMembers() []string {
 		"TestWorkerPool_StopCancelsWork",
 		"TestWorkerPool_StopIsIdempotentAfterCompletionsClose",
 		"TestWorkerPool_StopReturnsWhileWorkerHashesBeforeUpload",
+		"TestWorkerPool_StopWaitsForEveryGoroutineItStarted",
 	}
 }
 

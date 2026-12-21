@@ -48,6 +48,7 @@ scope lifecycle. It performs one action and reports the concrete outcome.
 | Behavior | Evidence |
 | --- | --- |
 | The executor's and its worker pools' test seams are one `Hooks` value (`executor_test_seams.go`), passed to `NewExecutorConfig`; its zero value hashes with QuickXorHash, keeps the full detached store-access and outcome-commit bounds and makes every crash point a no-op (R-6.10.29). | `TestHooks_ZeroValueIsProduction` |
+| Stopping the worker pool waits for every goroutine it started, so nothing of it runs or logs afterwards (R-6.3.4). | `TestWorkerPool_StopWaitsForEveryGoroutineItStarted` |
 | The executor configuration is built whole from `ExecutorInputs` or refused, naming the first missing required input (R-6.10.30). | `TestNewExecutorConfig_RejectsEachMissingRequiredField` |
 | A download replaces an existing local file only when its content hashes to the planned version, or to the baseline's local hash when the plan has no hash, so an unsynced edit that kept size and mtime survives (R-2.2.5). | `TestExecutor_Download_LocalContentDiffersFromBaselineIsSuperseded` |
 | A remote move whose item already sits at the destination succeeds without a Graph call. | `TestExecutor_RemoteMove_ItemAlreadyAtDestinationSucceedsWithoutMoving` |
@@ -105,6 +106,8 @@ the worker dispatch channel is intentionally unbuffered so not-yet-started
 actions remain in the engine-owned outbox until a worker is ready to receive
 one. The worker completion channel remains separately buffered so workers can
 report completed actions without reintroducing a hidden dispatch backlog.
+`WorkerPool.Stop` returns once every goroutine the pool started has ended, the
+one that logs the end and closes the completion channel included.
 When a replan signal is already ready, the watch loop consumes it before
 enabling the dispatch send for the current step, so the old outbox is retired
 instead of racing an idle worker receive.
