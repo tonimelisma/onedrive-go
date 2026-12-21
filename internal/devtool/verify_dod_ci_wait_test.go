@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -967,6 +968,31 @@ func TestClassifyPRChecks_NamesEveryPendingRequiredCheckInOrder(t *testing.T) {
 	snapshot = classifyPRChecks(checkRuns(checkPassed("verify")))
 	assert.Equal(t, prCheckStatePending, snapshot.state)
 	assert.Equal(t, "missing required checks: e2e, integration", snapshot.reason)
+}
+
+// Validates: R-6.10.16
+//
+// The ruleset asks for `CI gate` itself, which starts only once the jobs it
+// needs have ended: on a busy runner pool it stays queued for minutes, and a
+// merge asked for then is refused.
+func TestClassifyPRChecks_WaitsForTheGateOnceItsJobsPassed(t *testing.T) {
+	t.Parallel()
+
+	jobs := []rollupCheck{checkPassed("verify"), checkPassed("e2e"), checkPassed("integration")}
+	for _, gate := range []rollupCheck{checkQueued("CI gate"), checkRunning("CI gate")} {
+		snapshot := classifyPRChecks(checkRuns(append(slices.Clone(jobs), gate)...))
+		assert.Equal(t, prCheckStatePending, snapshot.state)
+		assert.Equal(t, []string{prCheckGate}, snapshot.pending)
+		assert.Equal(t, "CI gate is "+strings.ToLower(gate.status), snapshot.reason)
+	}
+
+	passed := classifyPRChecks(checkRuns(append(slices.Clone(jobs), checkPassed("CI gate"))...))
+	assert.Equal(t, prCheckStatePass, passed.state)
+
+	canceled := classifyPRChecks(checkRuns(append(slices.Clone(jobs), checkCancelled("CI gate"))...))
+	assert.Equal(t, prCheckStateFail, canceled.state)
+	assert.Equal(t, "CI gate", canceled.failedCheck)
+	assert.Equal(t, ciWaitRunID, canceled.failedRunID, "a canceled gate is rerun")
 }
 
 // Validates: R-6.10.16

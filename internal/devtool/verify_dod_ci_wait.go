@@ -28,8 +28,8 @@ const (
 	checkConclusionCancelled = "cancelled" //nolint:misspell // GitHub's spelling of the conclusion
 
 	// The checks the pre-merge wait requires on a pull request, the longest
-	// of the jobs `CI gate` needs; the ruleset requires the gate itself, so a
-	// merge with any of its jobs red is refused. `verify` is the aggregate
+	// of the jobs `CI gate` needs; the ruleset requires the gate itself, which
+	// the wait follows once they have passed (awaitGate). `verify` is the aggregate
 	// job of the verify lane. Each must succeed or be skipped, as `CI gate`
 	// takes them: the live jobs skip on a tree an earlier run already passed
 	// (script/ci-tested-tree), and the aggregate fails when the tree check
@@ -615,9 +615,35 @@ func classifyPRChecks(checks []prCheckRun) ciSnapshot {
 		snapshot.state, snapshot.reason = prCheckStatePending, "missing required checks: "+strings.Join(missing, ", ")
 	default:
 		snapshot.state, snapshot.reason = prCheckStatePass, "required PR checks passed"
+		snapshot.awaitGate(checks)
 	}
 
 	return snapshot
+}
+
+// awaitGate holds a pull request whose required jobs passed until `CI gate`,
+// which the ruleset asks for, has passed too. The gate starts only once those
+// jobs have ended, so a busy runner pool keeps it queued after them. A pull
+// request that reports no gate is left to the merge, which GitHub refuses.
+func (s *ciSnapshot) awaitGate(checks []prCheckRun) {
+	for _, check := range latestPRCheckRuns(checks) {
+		if !strings.EqualFold(check.Name, prCheckGate) {
+			continue
+		}
+		status, conclusion := strings.ToLower(check.Status), strings.ToLower(check.Conclusion)
+		switch {
+		case status != checkStatusCompleted:
+			s.state, s.reason = prCheckStatePending, check.Name+" is "+status
+			s.pending = append(s.pending, prCheckGate)
+			if status != checkStatusInProgress {
+				s.notStarted = append(s.notStarted, prCheckGate)
+			}
+		case prCheckFailed(prCheckGate, true, conclusion):
+			s.state, s.reason = prCheckStateFail, check.Name+" concluded "+conclusion
+			s.failedCheck = check.Name
+			s.failedRunID = rerunCandidateRunID(conclusion, check.DetailsURL)
+		}
+	}
 }
 
 func isRequiredPRCheck(name string) bool {
