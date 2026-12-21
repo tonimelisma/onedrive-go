@@ -1656,7 +1656,7 @@ func TestRunOnce_MountRootUndecidedOrphanPullsTheNextRescanForward(t *testing.T)
 	state, err := eng.baseline.ReadObservationState(t.Context())
 	require.NoError(t, err)
 	assert.Equal(t, 1, state.UndecidedRefreshStreak)
-	assert.LessOrEqual(t, state.NextFullRemoteRefreshAt, clock.Now().Add(syncdomain.FullRefreshAfterFolderDeleteDelay).UnixNano(),
+	assert.LessOrEqual(t, state.NextFullRemoteRefreshAt, clock.Now().Add(syncdomain.UndecidedOrphanRefreshDelay).UnixNano(),
 		"the next complete enumeration is pulled forward")
 	assert.FileExists(t, filepath.Join(syncRoot, "gone.txt"), "an undecided orphan is kept")
 }

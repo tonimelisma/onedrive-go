@@ -194,7 +194,7 @@ func (s *SyncStore) MarkFullRemoteRefresh(
 // could not confirm, after MarkFullRemoteRefresh. An undecided orphan makes
 // the next full refresh due after undecidedRefreshDelay of the streak of such
 // refreshes, so a lookup that keeps failing does not re-enumerate the drive
-// every 15 minutes forever; a refresh that decides every orphan ends the
+// every minute forever; a refresh that decides every orphan ends the
 // streak. It reports whether the deadline moved.
 func (s *SyncStore) RecordFullRefreshOrphans(
 	ctx context.Context,
@@ -245,10 +245,10 @@ func (s *SyncStore) RecordFullRefreshOrphans(
 }
 
 // undecidedRefreshDelay is how soon a full refresh follows the streak-th
-// consecutive one that left an orphan undecided: FullRefreshAfterFolderDeleteDelay,
+// consecutive one that left an orphan undecided: UndecidedOrphanRefreshDelay,
 // doubling per refresh, up to the normal cadence.
 func undecidedRefreshDelay(streak int) time.Duration {
-	delay := syncdomain.FullRefreshAfterFolderDeleteDelay
+	delay := syncdomain.UndecidedOrphanRefreshDelay
 	for range streak - 1 {
 		delay *= 2
 		if delay >= syncdomain.FullRemoteRefreshInterval {

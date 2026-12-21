@@ -31,3 +31,10 @@ const FullRemoteRefreshInterval = 24 * time.Hour
 // enumerations an hour, and a missed delete resolved within a quarter hour
 // instead of the 24-hour cadence.
 const FullRefreshAfterFolderDeleteDelay = 15 * time.Minute
+
+// UndecidedOrphanRefreshDelay is how soon a full remote refresh follows one
+// that could not ask OneDrive whether an item missing from the listing is
+// gone. Until it runs, the item stays here, and one OneDrive made since at its
+// path waits; the question usually fails for a moment only. The store doubles
+// it per consecutive such refresh, up to FullRemoteRefreshInterval.
+const UndecidedOrphanRefreshDelay = time.Minute

@@ -13,9 +13,10 @@ import (
 func TestUndecidedRefreshDelay_DoublesToTheDailyCadence(t *testing.T) {
 	t.Parallel()
 
-	assert.Equal(t, 15*time.Minute, undecidedRefreshDelay(1))
-	assert.Equal(t, 30*time.Minute, undecidedRefreshDelay(2))
-	assert.Equal(t, 2*time.Hour, undecidedRefreshDelay(4))
-	assert.Equal(t, syncdomain.FullRemoteRefreshInterval, undecidedRefreshDelay(8))
+	assert.Equal(t, time.Minute, undecidedRefreshDelay(1))
+	assert.Equal(t, 2*time.Minute, undecidedRefreshDelay(2))
+	assert.Equal(t, 8*time.Minute, undecidedRefreshDelay(4))
+	assert.Equal(t, 1024*time.Minute, undecidedRefreshDelay(11))
+	assert.Equal(t, syncdomain.FullRemoteRefreshInterval, undecidedRefreshDelay(12))
 	assert.Equal(t, syncdomain.FullRemoteRefreshInterval, undecidedRefreshDelay(1000))
 }

@@ -261,7 +261,8 @@ func TestFullRefresh_OrphanStillLiveOnOneDriveIsNotDeleted(t *testing.T) {
 // can judge it, and that was a day away: until then a file OneDrive replaced
 // by a folder stayed in the remote mirror, the folder was shown as a name
 // twin, and its contents were not synced (chaos Graph layer, seed 4).
-// An undecided orphan pulls the next full rescan forward.
+// An undecided orphan makes the next full rescan due a minute later: the
+// lookup usually failed for a moment only.
 func TestFullRefresh_UndecidedOrphanPullsTheNextRescanForward(t *testing.T) {
 	t.Parallel()
 
@@ -291,7 +292,7 @@ func TestFullRefresh_UndecidedOrphanPullsTheNextRescanForward(t *testing.T) {
 	require.NoError(t, err)
 	failLookup = false
 
-	clock.advance(syncdomain.FullRefreshAfterFolderDeleteDelay + time.Minute)
+	clock.advance(syncdomain.UndecidedOrphanRefreshDelay)
 	for range 2 {
 		runScenarioPass(t, h.eng)
 	}
@@ -303,9 +304,9 @@ func TestFullRefresh_UndecidedOrphanPullsTheNextRescanForward(t *testing.T) {
 // Validates: R-2.15.3, R-6.2.2
 //
 // An orphan whose lookup never succeeds must not cost a whole-drive
-// enumeration every 15 minutes forever: the pulled-forward refresh backs off
-// while the orphan stays undecided (doubling from 15 minutes towards the
-// daily cadence), and once a refresh decides it the normal cadence returns.
+// enumeration every minute forever: the pulled-forward refresh backs off
+// while the orphan stays undecided (doubling from a minute towards the daily
+// cadence), and once a refresh decides it the normal cadence returns.
 func TestFullRefresh_PermanentlyUndecidedOrphanBacksOff(t *testing.T) {
 	syncfixture.SkipInShort(t)
 	t.Parallel()
@@ -335,14 +336,14 @@ func TestFullRefresh_PermanentlyUndecidedOrphanBacksOff(t *testing.T) {
 	_, err := h.eng.RunOnce(t.Context(), syncdomain.SyncBidirectional, RunOptions{FullReconcile: true})
 	require.NoError(t, err)
 
-	// Passes every 16 minutes: refreshes are due 15, 30, 60, 120 and 240
-	// minutes apart, so six and a half hours (24 passes) run at most five
-	// and an hour and a half (6, the -race run, where a pass costs seconds)
-	// at most three; without the backoff, one every pass.
+	// Passes every 16 minutes: refreshes are due 1, 2, 4, 8, 16, 32, 64, 128
+	// and 256 minutes apart, so six and a half hours (24 passes) run eight and
+	// an hour and a half (6, the -race run, where a pass costs seconds) five;
+	// without the backoff, one every pass.
 	before := remote.fullDeltaCount()
-	passes, minRefreshes, maxRefreshes := 24, 3, 5
+	passes, minRefreshes, maxRefreshes := 24, 6, 9
 	if syncfixture.RaceDetectorEnabled {
-		passes, minRefreshes, maxRefreshes = 6, 2, 3
+		passes, minRefreshes, maxRefreshes = 6, 3, 5
 	}
 	for range passes {
 		clock.advance(syncdomain.FullRefreshAfterFolderDeleteDelay + time.Minute)
