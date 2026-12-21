@@ -37,6 +37,10 @@ on:
         description: 'Warmup samples (-1 uses the scenario default)'
         type: string
         default: '-1'
+      baseline_ref:
+        description: 'Engine scenarios: a branch or commit to time on the same runner, one sample of each in turn (needs runs)'
+        type: string
+        default: ''
 
 permissions:
   contents: read
@@ -205,6 +209,7 @@ jobs:
           BENCH_SCENARIO: ${{ inputs.scenario }}
           BENCH_RUNS: ${{ inputs.runs }}
           BENCH_WARMUP: ${{ inputs.warmup }}
+          BENCH_BASELINE_REF: ${{ inputs.baseline_ref }}
         run: |
           set -euo pipefail
           for count in "${BENCH_RUNS}" "${BENCH_WARMUP}"; do
@@ -214,11 +219,32 @@ jobs:
             fi
           done
           mkdir -p /tmp/bench-results
-          go run ./cmd/devtool bench \
-            --scenario "${BENCH_SCENARIO}" \
-            --runs "${BENCH_RUNS}" \
-            --warmup "${BENCH_WARMUP}" \
-            --result-json /tmp/bench-results/result.json
+          if [ -z "${BENCH_BASELINE_REF}" ]; then
+            go run ./cmd/devtool bench \
+              --scenario "${BENCH_SCENARIO}" \
+              --runs "${BENCH_RUNS}" \
+              --warmup "${BENCH_WARMUP}" \
+              --result-json /tmp/bench-results/result.json
+            exit 0
+          fi
+          # Runners differ more than most changes do, so a comparison times
+          # the baseline and this branch on one runner, a sample of each in
+          # turn: a slower stretch of the runner falls on both.
+          if ! [[ "${BENCH_BASELINE_REF}" =~ ^[A-Za-z0-9._/-]+$ ]] || ! [[ "${BENCH_RUNS}" =~ ^[1-9][0-9]*$ ]]; then
+            echo "::error::a baseline needs a ref of letters, digits and ._/- and a count of runs"
+            exit 1
+          fi
+          baseline=/tmp/bench-baseline
+          git fetch --no-tags --depth=1 origin "${BENCH_BASELINE_REF}"
+          git worktree add --detach "${baseline}" FETCH_HEAD
+          for i in $(seq 1 "${BENCH_RUNS}"); do
+            (cd "${baseline}" && go run ./cmd/devtool bench \
+              --scenario "${BENCH_SCENARIO}" --runs 1 --warmup 0 \
+              --result-json /tmp/bench-results/baseline-${i}.json)
+            go run ./cmd/devtool bench \
+              --scenario "${BENCH_SCENARIO}" --runs 1 --warmup 0 \
+              --result-json /tmp/bench-results/branch-${i}.json
+          done
 
       - name: Upload the benchmark result
         if: always()

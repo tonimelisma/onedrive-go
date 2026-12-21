@@ -134,8 +134,18 @@ func requireBenchEngineJobIsApartFromTheLiveOne(t *testing.T, workflow string, j
 	steps := ciJobSteps(job)
 	require.NotEmpty(t, steps)
 	assert.Equal(t, []string{benchResultDir}, ciUploadPaths(steps[len(steps)-1]))
-	assert.Contains(t, ciStepRun(steps[len(steps)-2]), "--result-json "+benchResultDir+"/")
-	assert.NotContains(t, ciStepRun(steps[len(steps)-2]), "${{", "no expression is spliced into the script")
+	run := ciStepRun(steps[len(steps)-2])
+	assert.Contains(t, run, "--result-json "+benchResultDir+"/")
+	assert.NotContains(t, run, "${{", "no expression is spliced into the script")
+
+	// A dispatch that names a baseline ref times it on the same runner, one
+	// sample of each in turn, since runners differ more than most changes do.
+	assert.Contains(t, ciBlockEntries(steps[len(steps)-2], "        env:"), "BENCH_BASELINE_REF")
+	assert.Contains(t, run, `git worktree add --detach "${baseline}" FETCH_HEAD`)
+	assert.Contains(t, run, "--result-json "+benchResultDir+`/baseline-${i}.json`)
+	assert.Contains(t, run, "--result-json "+benchResultDir+`/branch-${i}.json`)
+	assert.Less(t, strings.Index(run, "/baseline-${i}.json"), strings.Index(run, "/branch-${i}.json"),
+		"the samples alternate, the baseline first")
 }
 
 // ciWorkflowText is the repository's CI workflow.
