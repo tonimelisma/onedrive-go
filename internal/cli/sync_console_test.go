@@ -806,12 +806,12 @@ func TestSyncConsole_NoOutputErrorWhenStdoutTookEveryLine(t *testing.T) {
 func TestSyncConsole_AStderrLineThatCannotBeWrittenIsRecorded(t *testing.T) {
 	t.Parallel()
 
-	cc := &CLIContext{OutputWriter: io.Discard, StatusWriter: errWriter{}}
+	cc := &CLIContext{Logger: slog.New(slog.DiscardHandler), OutputWriter: io.Discard, StatusWriter: errWriter{}}
 	c := newSyncConsole(cc, false)
 	c.Activity(mountActivity(&syncengine.Activity{Kind: syncengine.ActivityUpload, Path: "b.txt", Err: os.ErrPermission}))
 	require.ErrorContains(t, cc.StatusError(), "write failed", "the failed action's line")
 
-	cc = &CLIContext{OutputWriter: io.Discard, StatusWriter: errWriter{}}
+	cc = &CLIContext{Logger: slog.New(slog.DiscardHandler), OutputWriter: io.Discard, StatusWriter: errWriter{}}
 	c = newSyncConsole(cc, false)
 	c.Summary(singleMountResult(&syncengine.Report{Duration: time.Second, HeldLocalDeletes: 2}))
 	require.ErrorContains(t, cc.StatusError(), "write failed", "the held deletes' line")

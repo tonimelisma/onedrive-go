@@ -177,6 +177,16 @@ func runMv(cmd *cobra.Command, args []string, force bool) error {
 	// A folder cannot move into itself or its own subtree. Graph rejects it
 	// with a bare 400, and with --force the replacement below would first set aside an
 	// existing destination inside the source, so refuse before anything runs.
+	logger.Debug("mv: destination resolved",
+		"source_id", sourceItem.ID,
+		"is_folder", sourceItem.IsFolder,
+		"dest_parent_id", dest.parentID,
+		"dest_name", dest.newName,
+		"replaces_id", dest.existingID,
+		"into_folder", dest.destIsDir,
+		"same_item", dest.sameItem,
+		"force", force,
+	)
 	if movesFolderIntoItself(sourceItem, sourcePath, destPath, dest) {
 		return fmt.Errorf("cannot move %s into itself", sourcePath)
 	}
@@ -236,6 +246,8 @@ func runMv(cmd *cobra.Command, args []string, force bool) error {
 	if _, err := session.WaitPathVisible(ctx, displayDest); err != nil {
 		return fmt.Errorf("confirming move to %q visibility: %w", displayDest, err)
 	}
+
+	logger.Debug("mv complete", "source", sourcePath, "dest", displayDest, "item_id", moved.ID)
 
 	return emitMoveResult(cc, sourcePath, displayDest, moved.ID)
 }

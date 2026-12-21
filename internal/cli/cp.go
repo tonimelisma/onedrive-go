@@ -123,6 +123,16 @@ func runCp(cmd *cobra.Command, args []string, force bool) error {
 
 	// Bail early if copying a file over itself — prevents both data loss
 	// (delete then fail) and silent duplicates (API auto-rename).
+	cc.Logger.Debug("cp: destination resolved",
+		"source_id", sourceItem.ID,
+		"is_folder", sourceItem.IsFolder,
+		"dest_parent_id", dest.parentID,
+		"dest_name", dest.newName,
+		"replaces_id", dest.existingID,
+		"into_folder", dest.destIsDir,
+		"same_item", dest.sameItem,
+		"force", force,
+	)
 	if selfErr := checkSelfCopy(sourceItem.ID, dest); selfErr != nil {
 		return selfErr
 	}
@@ -160,6 +170,7 @@ func runCp(cmd *cobra.Command, args []string, force bool) error {
 	if dest.destIsDir {
 		displayDest = joinDisplayPath(destPath, dest.newName)
 	}
+	cc.Logger.Debug("cp complete", "source", sourcePath, "dest", displayDest, "item_id", resourceID)
 
 	if cc.Flags.JSON {
 		return writeJSONDocument(cc.Output(), cpJSONOutput{
@@ -184,6 +195,7 @@ func awaitCopy(ctx context.Context, cc *CLIContext, meta *graph.Client, monitorU
 			return "", fmt.Errorf("polling copy status: %w", pollErr)
 		}
 
+		cc.Logger.Debug("copy progress", "status", status.Status, "percent", status.PercentageComplete)
 		if done, err := copyStatusOutcome(status.Status); done {
 			return status.ResourceID, err
 		}

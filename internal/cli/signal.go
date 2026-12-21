@@ -60,7 +60,8 @@ func shutdownContext(parent context.Context, logger *slog.Logger, beforeForceExi
 		}()
 
 		select {
-		case <-sigCh:
+		case sig := <-sigCh:
+			recordSignal(parent, "signal received; stopping", sig)
 			logger.Info("Stopping... (press Ctrl-C again to force quit)")
 			cancel(nil)
 		case <-ctx.Done():
@@ -69,7 +70,8 @@ func shutdownContext(parent context.Context, logger *slog.Logger, beforeForceExi
 
 		// Wait for second signal — force exit.
 		select {
-		case <-sigCh:
+		case sig := <-sigCh:
+			recordSignal(parent, "second signal received; forcing exit", sig)
 			logger.Warn("Forcing exit")
 			if beforeForceExit != nil {
 				beforeForceExit()
@@ -81,4 +83,17 @@ func shutdownContext(parent context.Context, logger *slog.Logger, beforeForceExi
 	}()
 
 	return ctx, stop
+}
+
+// recordSignal gives a signal to the command's log: logger, which tells the
+// terminal, knows no log file. Before the command has a logger there is none
+// to tell.
+func recordSignal(parent context.Context, message string, sig os.Signal) {
+	slot := commandLogSlotFrom(parent)
+	if slot == nil {
+		return
+	}
+	if logger := slot.Load(); logger != nil {
+		logger.Info(message, slog.String("signal", sig.String()), logFileOnly())
+	}
 }

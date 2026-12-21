@@ -49,6 +49,17 @@ func loadAccountViewSnapshot(ctx context.Context, cc *CLIContext) (accountViewSn
 		return accountViewSnapshot{}, fmt.Errorf("loading accounts: %w", err)
 	}
 
+	for i := range accounts {
+		logger.Debug("account state read",
+			"account", accounts[i].Email,
+			"drive_type", accounts[i].DriveType,
+			"saved_login_reason", string(accounts[i].SavedLoginReason),
+			"auth_state", accounts[i].AuthHealth.State,
+			"configured_drives", len(accounts[i].ConfiguredDriveIDs),
+			"state_dbs", accounts[i].StateDBCount,
+		)
+	}
+
 	return accountViewSnapshot{
 		Config:        validated.Config,
 		Stored:        validated.Catalog,
@@ -197,6 +208,16 @@ func loadDriveListSnapshot(
 		sharedDiscovery.AccountsRequiringAuth,
 	)
 	degraded := mergeDegradedNotices(discoveredDegraded, sharedDiscovery.AccountsDegraded)
+
+	logger.Debug("drive list assembled",
+		"configured", len(configured),
+		"available", len(available),
+		"accounts_requiring_auth", len(authRequired),
+		"accounts_degraded", len(degraded),
+		"sites_unlisted", len(gaps.UnlistedSites),
+		"site_searches_failed", len(gaps.FailedSiteSearches),
+		"site_limit", siteLimit,
+	)
 
 	return driveListSnapshot{
 		Configured:            configured,

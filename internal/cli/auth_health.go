@@ -127,7 +127,10 @@ func inspectSavedLogin(
 	tokenID := canonicalIDForToken(account, driveIDs)
 	if tokenID.IsZero() {
 		accountCID, err := config.LoadAccountCanonicalIDByEmail(config.DefaultDataDir(), account)
-		if err == nil {
+		if err != nil {
+			logger.Debug("could not look the account up in the catalog; trying its token files",
+				"account", account, "error", err)
+		} else {
 			tokenID = accountCID
 		}
 		if tokenID.IsZero() {
@@ -143,8 +146,14 @@ func inspectSavedLogin(
 	}
 
 	tokenPath := config.DriveTokenPath(tokenID)
+	answer := func(reason authstate.Reason, err error) authstate.Reason {
+		logger.Debug("saved login checked",
+			"account", account, "path", tokenPath, "reason", string(reason), "error", err)
+
+		return reason
+	}
 	if tokenPath == "" {
-		return authReasonMissingLogin
+		return answer(authReasonMissingLogin, nil)
 	}
 	exists, err := managedPathExists(tokenPath)
 	if err != nil {
@@ -156,21 +165,21 @@ func inspectSavedLogin(
 		return authReasonSavedLoginUnreadable
 	}
 	if !exists {
-		return authReasonMissingLogin
+		return answer(authReasonMissingLogin, nil)
 	}
 
 	// Only check the file: the command loads the token for real later, and
 	// that load is the one that logs "loaded saved token".
 	err = graph.CheckSavedLogin(tokenPath)
 	if err == nil {
-		return ""
+		return answer("", nil)
 	}
 
 	if errors.Is(err, graph.ErrNotLoggedIn) {
-		return authReasonMissingLogin
+		return answer(authReasonMissingLogin, err)
 	}
 
-	return authReasonInvalidSavedLogin
+	return answer(authReasonInvalidSavedLogin, err)
 }
 
 func clearAccountAuthRequirementForSource(

@@ -51,12 +51,13 @@ func signInContext(ctx context.Context, authHTTP *http.Client) context.Context {
 // *url.Error and *oauth2.RetrieveError and errors.Is for a context's error,
 // and it stays in the chain through a refresh's wrapping and a request not
 // sent. A caller asks for it with errors.As to name the sign-in service
-// instead of OneDrive.
+// instead of OneDrive. Its text is sanitized: oauth2 puts the whole body of an
+// answer without an OAuth error code in its own, and a body can hold tokens.
 type SignInRequestError struct {
 	Err error
 }
 
-func (e *SignInRequestError) Error() string { return e.Err.Error() }
+func (e *SignInRequestError) Error() string { return sanitizeGraphErrorText(e.Err.Error()) }
 
 func (e *SignInRequestError) Unwrap() error { return e.Err }
 

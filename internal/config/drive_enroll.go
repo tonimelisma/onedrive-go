@@ -84,7 +84,7 @@ func addDrive(
 	var result AddDriveResult
 	err := locker.withConfigAndCatalogLocks(ctx, req.ConfigPath, CatalogPathForDataDir(req.DataDir), func() error {
 		var enrollErr error
-		result, enrollErr = enrollLocked(req, io, now)
+		result, enrollErr = enrollLocked(req, io, now, logger)
 		return enrollErr
 	})
 	if err != nil {
@@ -164,7 +164,7 @@ type enrollmentPlan struct {
 	endsSignInRequirement bool
 }
 
-func enrollLocked(req *AddDriveRequest, io configIO, now time.Time) (AddDriveResult, error) {
+func enrollLocked(req *AddDriveRequest, io configIO, now time.Time, logger *slog.Logger) (AddDriveResult, error) {
 	snapshot, err := readEnrollmentSnapshot(req, io)
 	if err != nil {
 		return AddDriveResult{}, err
@@ -179,6 +179,14 @@ func enrollLocked(req *AddDriveRequest, io configIO, now time.Time) (AddDriveRes
 	// other failure to stat it is MakeSyncDir's to report, one step later.
 	_, statErr := io.statLocalPath(ExpandTilde(plan.syncDir))
 	dirMissing := errors.Is(statErr, os.ErrNotExist)
+	logger.Debug("drive enrollment planned",
+		slog.String("drive", req.Drive.String()),
+		slog.String("sync_dir", plan.syncDir),
+		slog.Bool("sync_dir_missing", dirMissing),
+		slog.Bool("section_exists", plan.sectionExists),
+		slog.Bool("writes_config", plan.newConfig != nil),
+		slog.Bool("writes_catalog", plan.newCatalog != nil),
+	)
 
 	if commitErr := commitEnrollment(req, io, &snapshot, &plan); commitErr != nil {
 		return AddDriveResult{}, commitErr

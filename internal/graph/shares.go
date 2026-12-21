@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"net/url"
 
@@ -47,6 +48,13 @@ func (c *Client) ResolveShareURL(ctx context.Context, rawURL string) (*Item, err
 	if item.RemoteItemID == "" {
 		item.RemoteItemID = item.ID
 	}
+	// The link itself is a credential and is never logged.
+	c.logger.Debug("resolved a sharing link",
+		slog.String("remote_drive_id", item.RemoteDriveID),
+		slog.String("remote_item_id", item.RemoteItemID),
+		slog.String("name", item.Name),
+		slog.Bool("is_folder", item.IsFolder),
+	)
 
 	return &item, nil
 }

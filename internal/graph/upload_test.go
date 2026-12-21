@@ -766,7 +766,7 @@ func TestHandleChunkResponse_IntermediateDrainError(t *testing.T) {
 		Body:       errorReadCloser{},
 	}
 
-	_, _, err := client.handleChunkResponse(resp)
+	_, _, err := client.handleChunkResponse(resp, "", 0)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "draining chunk response body")
 }

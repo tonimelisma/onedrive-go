@@ -68,6 +68,7 @@ func runGet(cmd *cobra.Command, args []string) error {
 			}
 		}
 
+		logger.Debug("get folder", "remote_path", remotePath, "local_path", localPath, "folder_id", item.ID)
 		return downloadFolder(ctx, cc, session.Meta, session.Transfer, session.DriveID, item.ID, remotePath, localPath)
 	}
 
@@ -109,6 +110,7 @@ func downloadOneFile(
 	if err != nil {
 		partialPath := driveops.DownloadPartialPath(localPath, opts)
 		if _, statErr := localpath.Stat(partialPath); statErr == nil {
+			cc.Logger.Debug("partial download kept", "path", partialPath)
 			cc.Statusf("Partial download saved: %s\n", partialPath)
 			cc.Statusf("Re-run the same command to resume.\n")
 		}

@@ -50,8 +50,10 @@ func runLs(cmd *cobra.Command, args []string) error {
 			return newRemoteOpError("listing", remotePath, err)
 		}
 
+		cc.Logger.Debug("ls: the path is a file, not a folder", "path", remotePath, "error", err)
 		items = []graph.Item{*file}
 	}
+	cc.Logger.Debug("ls complete", "path", remotePath, "items", len(items))
 
 	if cc.Flags.JSON {
 		return printItemsJSON(cc.Output(), items)

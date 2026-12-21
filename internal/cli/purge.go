@@ -36,6 +36,8 @@ func deleteStateDB(ctx context.Context, statePath, syncDir, rerun string, logger
 	}
 	if removed {
 		logger.Info("removed state database family", "path", statePath)
+	} else {
+		logger.Debug("no state database to remove", "path", statePath)
 	}
 
 	return removed, nil

@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
 	"github.com/tonimelisma/onedrive-go/internal/namekey"
@@ -30,6 +31,7 @@ func (c *Client) fetchItem(ctx context.Context, apiPath string) (*Item, error) {
 	}
 
 	item := dir.toItem(c.logger)
+	c.logItem("got item", &item)
 
 	return &item, nil
 }
@@ -62,10 +64,12 @@ func (c *Client) visitChildPages(
 	args := attrsToArgs(logAttrs)
 	c.logger.Debug(entryMsg, args...)
 
-	handed := 0
+	started := time.Now()
+	handed, page := 0, 0
 	pages := newAskedPages(entryMsg, c.maxListPages)
 	for apiPath != "" {
-		page, err := pages.ask(apiPath)
+		var err error
+		page, err = pages.ask(apiPath)
 		if err != nil {
 			return err
 		}
@@ -77,7 +81,8 @@ func (c *Client) visitChildPages(
 
 		handed += len(pageItems)
 		if !visit(pageItems) {
-			args = append(args, slog.Int("items_handed", handed), slog.Int("pages", page))
+			args = append(args, slog.Int("items_handed", handed), slog.Int("pages", page),
+				slog.Duration("duration", time.Since(started)))
 			c.logger.Debug(entryMsg+" stopped by its caller", args...)
 
 			return nil
@@ -86,7 +91,8 @@ func (c *Client) visitChildPages(
 		apiPath = nextPath
 	}
 
-	args = append(args, slog.Int("total_items", handed))
+	args = append(args, slog.Int("total_items", handed), slog.Int("pages", page),
+		slog.Duration("duration", time.Since(started)))
 	c.logger.Debug(doneMsg, args...)
 
 	return nil
@@ -141,6 +147,12 @@ func (c *Client) GetItemByPath(ctx context.Context, driveID driveid.ID, remotePa
 		return nil, err
 	}
 	if !answer.place.atPath() {
+		c.logger.Debug("the read by path answered an item from another place, taking it as not found",
+			slog.String("path", remotePath),
+			slog.String("item_id", answer.item.ID),
+			slog.String("elsewhere", answer.elsewhere),
+		)
+
 		return nil, fmt.Errorf("graph: requested path %q resolved to %s: %w", remotePath, answer.elsewhere, ErrNotFound)
 	}
 
@@ -429,6 +441,13 @@ func (c *Client) GetChildByName(ctx context.Context, driveID driveid.ID, parentI
 		return nil, err
 	}
 	if !itemSitsIn(item, driveID, parentID) || !namekey.Equal(item.Name, name) {
+		c.logger.Debug("the read by name answered another item, taking it as not found",
+			slog.String("parent_id", parentID),
+			slog.String("name", name),
+			slog.String("answered_name", item.Name),
+			slog.String("answered_parent_id", item.ParentID),
+		)
+
 		return nil, fmt.Errorf("graph: %q in folder %s resolved to %q in folder %s: %w",
 			name, parentID, item.Name, item.ParentID, ErrNotFound)
 	}
@@ -657,6 +676,8 @@ func (c *Client) ListChildrenByPathPages(ctx context.Context, driveID driveid.ID
 
 	encodedPath := encodePathSegments(remotePath)
 	if len(encodedPath) > maxPathAddressedLength {
+		c.logger.Debug("the path is too long for one request, listing its folder by ID", attrsToArgs(logAttrs)...)
+
 		folder, err := c.GetItemByPath(ctx, driveID, remotePath)
 		if err != nil {
 			return err
@@ -682,6 +703,11 @@ func (c *Client) ListChildrenByPathPages(ctx context.Context, driveID driveid.ID
 		"listing children by path", "listed children by path complete", logAttrs,
 		func(page []Item) bool {
 			if misplaced = c.heldToListedPath(ctx, &listed, page); misplaced != nil {
+				c.logger.Debug("the listing by path is not of the folder asked for, ending it",
+					slog.String("remote_path", remotePath),
+					slog.Any("error", misplaced),
+				)
+
 				return false
 			}
 
@@ -891,6 +917,7 @@ func (c *Client) listChildrenPage(ctx context.Context, path string, page int) ([
 		c.logger.Debug("fetched children page",
 			slog.Int("page", page),
 			slog.Int("count", len(items)),
+			slog.Bool("has_next_link", lcr.NextLink != ""),
 		)
 
 		var nextPath string

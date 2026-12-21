@@ -61,7 +61,7 @@ func openFailingTerminal(t *testing.T) failingTerminal {
 func TestWarnings_AFailedWriteIsRecorded(t *testing.T) {
 	t.Parallel()
 
-	cc := &CLIContext{StatusWriter: errWriter{}}
+	cc := &CLIContext{Logger: slog.New(slog.DiscardHandler), StatusWriter: errWriter{}}
 	printSharePointGapNotes(cc, sharePointGaps{
 		FailedSiteSearches: []failedSiteSearch{{Account: "user@example.com", Reason: gapReasonDenied}},
 	})
@@ -87,7 +87,7 @@ func TestProgressf_RecordsAFailedWrite(t *testing.T) {
 	t.Parallel()
 
 	_, status := withTerminalScreen(io.Discard, openFailingTerminal(t), func(string) string { return "xterm" })
-	cc := &CLIContext{StatusWriter: status}
+	cc := &CLIContext{Logger: slog.New(slog.DiscardHandler), StatusWriter: status}
 	cc.Progressf("Uploading: %s / %s", "10 MB", "50 MB")
 
 	require.ErrorContains(t, cc.StatusError(), "terminal hung up")
@@ -98,7 +98,7 @@ func TestProgressDone_RecordsAFailedWrite(t *testing.T) {
 	t.Parallel()
 
 	screen := newFakeTerminal(80, 24).screen()
-	cc := &CLIContext{StatusWriter: &terminalStream{screen: screen, w: screen.status}}
+	cc := &CLIContext{Logger: slog.New(slog.DiscardHandler), StatusWriter: &terminalStream{screen: screen, w: screen.status}}
 	cc.Progressf("Uploading")
 	screen.status = errWriter{}
 	cc.ProgressDone()

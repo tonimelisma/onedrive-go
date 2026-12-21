@@ -85,6 +85,12 @@ func (c *Client) CopyItem(
 		return nil, err
 	}
 
+	c.logger.Debug("copy accepted, OneDrive finishes it on its own",
+		slog.String("drive_id", driveID.String()),
+		slog.String("item_id", itemID),
+		slog.String("request_id", resp.Header.Get("request-id")),
+	)
+
 	return &CopyResult{MonitorURL: validatedMonitorURL}, nil
 }
 
@@ -120,6 +126,12 @@ func (c *Client) PollCopyStatus(ctx context.Context, monitorURL string) (*CopySt
 	if err := json.NewDecoder(resp.Body).Decode(&status); err != nil {
 		return nil, fmt.Errorf("graph: decoding copy status: %w", err)
 	}
+
+	c.logger.Debug("copy status",
+		slog.String("status", status.Status),
+		slog.Float64("percentage_complete", status.PercentageComplete),
+		slog.String("resource_id", status.ResourceID),
+	)
 
 	return &status, nil
 }

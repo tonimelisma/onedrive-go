@@ -242,7 +242,7 @@ func TestFolderTransferReport_ACanceledRunReportsThenEndsWithTheCancellation(t *
 	t.Parallel()
 
 	var stderr bytes.Buffer
-	cc := &CLIContext{StatusWriter: &stderr}
+	cc := &CLIContext{Logger: slog.New(slog.DiscardHandler), StatusWriter: &stderr}
 	report := &folderTransferReport{cc: cc, verb: "Downloaded", noun: "download", keepFile: func(*driveops.TreeEvent) {
 		assert.Fail(t, "a text run keeps no file entries")
 	}}

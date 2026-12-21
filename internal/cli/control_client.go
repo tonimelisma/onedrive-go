@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net"
 	"net/http"
 	"os"
@@ -73,6 +74,7 @@ func controlOwnerDidNotAnswer(err error) bool {
 type controlSocketClient struct {
 	transport *http.Transport
 	status    synccontrol.StatusResponse
+	logger    *slog.Logger
 }
 
 type controlOwnerProbe struct {
@@ -102,7 +104,24 @@ func (e *controlDaemonError) Error() string {
 	return e.message
 }
 
-func probeControlOwner(ctx context.Context) (controlOwnerProbe, error) {
+// probeControlOwner finds out whether a sync is running and which kind, and
+// logs the answer.
+func probeControlOwner(ctx context.Context, logger *slog.Logger) (controlOwnerProbe, error) {
+	probe, err := askControlOwner(ctx, logger)
+	attrs := []any{slog.String("state", string(probe.state))}
+	if probe.client != nil {
+		attrs = append(attrs, slog.Any("mounts", probe.client.status.Mounts))
+	}
+	if err != nil {
+		attrs = append(attrs, slog.Any("error", err))
+	}
+	logger.Debug("looked for a running sync", attrs...)
+
+	return probe, err
+}
+
+// askControlOwner asks whoever holds the control socket what it is.
+func askControlOwner(ctx context.Context, logger *slog.Logger) (controlOwnerProbe, error) {
 	socketPath, err := config.ControlSocketPath()
 	if err != nil {
 		return controlOwnerProbe{state: controlOwnerStatePathUnavailable}, fmt.Errorf("control socket path: %w", err)
@@ -110,6 +129,7 @@ func probeControlOwner(ctx context.Context) (controlOwnerProbe, error) {
 	transport := newControlSocketTransport(socketPath)
 	client := &controlSocketClient{
 		transport: transport,
+		logger:    logger,
 	}
 
 	requestCtx, cancel := context.WithTimeout(ctx, controlClientTimeout)
@@ -259,7 +279,10 @@ func (c *controlSocketClient) confirmDeletes(ctx context.Context, request syncco
 	return c.postJSONInto(ctx, synccontrol.PathConfirmDeletes, payload, controlConfirmClientTimeout, &response)
 }
 
-func (c *controlSocketClient) getJSON(ctx context.Context, path string, timeout time.Duration, target any) error {
+func (c *controlSocketClient) getJSON(ctx context.Context, path string, timeout time.Duration, target any) (err error) {
+	started := time.Now()
+	defer func() { c.logRequest(http.MethodGet, path, started, err) }()
+
 	requestCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 
@@ -284,7 +307,10 @@ func (c *controlSocketClient) postJSONInto(
 	payload []byte,
 	timeout time.Duration,
 	target any,
-) error {
+) (err error) {
+	started := time.Now()
+	defer func() { c.logRequest(http.MethodPost, path, started, err) }()
+
 	requestCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 
@@ -305,6 +331,20 @@ func (c *controlSocketClient) postJSONInto(
 // readControlErrorResponse reads an owner's `{status, code, message}` error
 // answer, closes the body, and returns it as a controlDaemonError. An answer
 // that is not that shape is an internal_error carrying what went wrong.
+// logRequest records a request to the running sync once it was answered, or
+// was not.
+func (c *controlSocketClient) logRequest(method, path string, started time.Time, err error) {
+	attrs := []any{
+		slog.String("method", method),
+		slog.String("path", path),
+		slog.Int64("duration_ms", time.Since(started).Milliseconds()),
+	}
+	if err != nil {
+		attrs = append(attrs, slog.Any("error", err))
+	}
+	c.logger.Debug("control request done", attrs...)
+}
+
 func readControlErrorResponse(resp *http.Response) error {
 	var decoded synccontrol.MutationResponse
 	decodeErr := json.NewDecoder(resp.Body).Decode(&decoded)

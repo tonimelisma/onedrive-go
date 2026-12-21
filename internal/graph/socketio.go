@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"time"
@@ -56,6 +57,13 @@ func (c *Client) SocketIOEndpoint(ctx context.Context, driveID driveid.ID) (*Soc
 			return nil, fmt.Errorf("graph: parsing socket.io expiration: %w", err)
 		}
 	}
+
+	// The notification URL and the endpoint's ID stay out of the log: the URL
+	// is a credential.
+	c.logger.Debug("fetched the notification endpoint",
+		slog.String("drive_id", driveID.String()),
+		slog.Time("expires", expiration),
+	)
 
 	return &SocketIOEndpoint{
 		ID:              decoded.ID,

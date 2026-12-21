@@ -84,7 +84,7 @@ func TestPutFile_ExistingFileIsOverwrittenByIDConditionally(t *testing.T) {
 	local := filepath.Join(t.TempDir(), "straße.txt")
 	require.NoError(t, os.WriteFile(local, []byte("new"), 0o600))
 
-	_, err := putFile(t.Context(), client, tm, driveid.New("d"), "parent", "stra\u00dfe.txt", local, driveops.UploadOpts{})
+	_, err := putFile(t.Context(), client, tm, driveid.New("d"), "parent", "stra\u00dfe.txt", local, driveops.UploadOpts{}, slog.New(slog.DiscardHandler))
 	require.ErrorIs(t, err, graph.ErrPreconditionFailed)
 	assert.Contains(t, *log, `POST /drives/000000000000000d/items/existing/createUploadSession if-match="e,3"`,
 		"the overwrite goes to the existing item, conditional on the eTag just read")
@@ -101,7 +101,7 @@ func TestPutFile_ExistingFolderIsAnError(t *testing.T) {
 	local := filepath.Join(t.TempDir(), "report")
 	require.NoError(t, os.WriteFile(local, []byte("new"), 0o600))
 
-	_, err := putFile(t.Context(), client, tm, driveid.New("d"), "parent", "report", local, driveops.UploadOpts{})
+	_, err := putFile(t.Context(), client, tm, driveid.New("d"), "parent", "report", local, driveops.UploadOpts{}, slog.New(slog.DiscardHandler))
 	require.ErrorContains(t, err, "is a folder")
 }
 
@@ -174,7 +174,7 @@ func TestPutFile_PrefersExactSpellingOverCaseVariant(t *testing.T) {
 			local := filepath.Join(t.TempDir(), "a.txt")
 			require.NoError(t, os.WriteFile(local, []byte("new"), 0o600))
 
-			_, err := putFile(t.Context(), client, tm, driveid.New("d"), "parent", "a.txt", local, driveops.UploadOpts{})
+			_, err := putFile(t.Context(), client, tm, driveid.New("d"), "parent", "a.txt", local, driveops.UploadOpts{}, slog.New(slog.DiscardHandler))
 			if tc.wantTo == "" {
 				require.ErrorIs(t, err, graph.ErrConflict)
 				for _, request := range *log {

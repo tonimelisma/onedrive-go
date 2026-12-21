@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"path/filepath"
 	"strings"
 
@@ -109,7 +110,7 @@ func runPut(cmd *cobra.Command, args []string) error {
 	result, err := putFile(ctx, session.Meta, tm, session.DriveID, parentItem.ID, name, localPath, driveops.UploadOpts{
 		Mtime:    fi.ModTime(),
 		Progress: cc.fileProgress("Uploading"),
-	})
+	}, logger)
 	if err != nil {
 		return newRemoteOpError("uploading", remotePath, err)
 	}
@@ -193,7 +194,7 @@ func uploadFolder(
 		// Zero UploadOpts: the transfer reads each file's own modification
 		// time, and four files at once leave no line for byte progress.
 		PutFile: func(ctx context.Context, parentID, fileName, filePath string) (*driveops.UploadResult, error) {
-			return putFile(ctx, session.Meta, tm, session.DriveID, parentID, fileName, filePath, driveops.UploadOpts{})
+			return putFile(ctx, session.Meta, tm, session.DriveID, parentID, fileName, filePath, driveops.UploadOpts{}, logger)
 		},
 		LocalRoot: localPath,
 		ParentID:  parentItem.ID,
@@ -226,12 +227,15 @@ func uploadFolder(
 func putFile(
 	ctx context.Context, lookup driveops.ChildLookup, tm *driveops.TransferManager,
 	driveID driveid.ID, parentID, name, localPath string, opts driveops.UploadOpts,
+	logger *slog.Logger,
 ) (*driveops.UploadResult, error) {
 	result, err := tm.UploadFile(ctx, driveID, parentID, name, localPath, opts)
 	if !errors.Is(err, graph.ErrConflict) {
 		return result, err //nolint:wrapcheck // the caller names the file
 	}
 
+	logger.Debug("the name is taken on OneDrive; replacing the item that has it",
+		"local_path", localPath, "parent_id", parentID, "error", err)
 	child, findErr := driveops.FindExistingChild(ctx, lookup, driveID, parentID, name)
 	existing := child.Item
 	switch {
@@ -245,6 +249,7 @@ func putFile(
 		return nil, fmt.Errorf("%q is a folder on OneDrive", existing.Name)
 	}
 
+	logger.Debug("found the item to replace", "local_path", localPath, "item_id", existing.ID)
 	opts.IfMatch = existing.ETag
 	return tm.UploadFileToItem(ctx, driveID, existing.ID, localPath, opts) //nolint:wrapcheck // the caller names the file
 }

@@ -123,12 +123,18 @@ func (cc *CLIContext) askAccountIdentityIfDue(
 	}
 	account, found := catalog.AccountByCanonicalID(accountCID)
 	if !found || account.UserID == "" || !account.IdentityCheckDue(cc.now()) {
+		cc.Logger.Debug("account identity check not due", "account", accountCID.String(), "scope", scope,
+			"in_catalog", found, "due_at", account.IdentityCheckDueAt)
+
 		return nil, false, nil
 	}
 
 	user, err = cc.askAccountIdentity(askCtx, runtime, accountCID, scope)
 	switch {
 	case err == nil:
+		cc.Logger.Debug("account identity check answered", "account", accountCID.String(), "scope", scope,
+			"email_changed", user.Email != accountCID.Email())
+
 		return user, true, nil
 	case isSignInRequired(err):
 		return nil, false, err
@@ -275,6 +281,9 @@ func (cc *CLIContext) catchUpConfigFromFormerEmails(ctx context.Context) error {
 		return nil
 	}
 	for i := range result.DriveRenames {
+		cc.Logger.Info("config section renamed after an account email change",
+			"config_path", cc.CfgPath,
+			"from", result.DriveRenames[i].From.String(), "to", result.DriveRenames[i].To.String())
 		cc.Statusf("Config file %s still named drive %s by a former email of its account; renamed it to %s.\n",
 			cc.CfgPath, result.DriveRenames[i].From, result.DriveRenames[i].To)
 	}

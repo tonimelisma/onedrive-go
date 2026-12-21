@@ -31,6 +31,12 @@ func openSyncNotifier(getenv func(string) string, logger *slog.Logger) *sdnotify
 		)
 		return nil
 	}
+	if notifier == nil {
+		logger.Debug("no systemd notify socket; the sync reports no service status")
+	} else {
+		logger.Debug("connected to systemd's notify socket",
+			slog.Duration("watchdog_interval", notifier.WatchdogInterval()))
+	}
 
 	return notifier
 }
@@ -73,16 +79,16 @@ func (s *syncNotifier) lifecycle(event multisync.WatchLifecycleEvent) {
 	switch event.Phase {
 	case multisync.WatchReady:
 		s.readyStatus = s.watchingStatus(event)
-		s.report(s.notifier.Ready(s.withUnsavedSignIns(s.readyStatus)))
+		s.send("ready", s.withUnsavedSignIns(s.readyStatus), s.notifier.Ready)
 	case multisync.WatchReloading:
-		s.report(s.notifier.Reloading("Reloading the config"))
+		s.send("reloading", "Reloading the config", s.notifier.Reloading)
 	case multisync.WatchReloaded:
 		s.reloaded(event)
 	case multisync.WatchStopping:
-		s.report(s.notifier.Stopping("Stopping"))
+		s.send("stopping", "Stopping", s.notifier.Stopping)
 	case multisync.WatchSignInSaveChanged:
 		s.unsavedSignIns = event.UnsavedSignIns
-		s.report(s.notifier.Status(s.withUnsavedSignIns(s.readyStatus)))
+		s.send("status", s.withUnsavedSignIns(s.readyStatus), s.notifier.Status)
 	}
 }
 
@@ -108,12 +114,12 @@ func (s *syncNotifier) reloaded(event multisync.WatchLifecycleEvent) {
 	switch event.Reload {
 	case multisync.ReloadApplied:
 		s.readyStatus = s.watchingStatus(event)
-		s.report(s.notifier.Ready(s.withUnsavedSignIns(s.readyStatus)))
+		s.send("ready", s.withUnsavedSignIns(s.readyStatus), s.notifier.Ready)
 	case multisync.ReloadKeptPreviousSettings:
-		s.report(s.notifier.Ready(s.withUnsavedSignIns(s.readyStatus + "; couldn't reload the config, kept the previous settings")))
+		s.send("ready", s.withUnsavedSignIns(s.readyStatus+"; couldn't reload the config, kept the previous settings"), s.notifier.Ready)
 	default:
 		// An outcome this side does not name changes nothing it can describe.
-		s.report(s.notifier.Ready(s.withUnsavedSignIns(s.readyStatus)))
+		s.send("ready", s.withUnsavedSignIns(s.readyStatus), s.notifier.Ready)
 	}
 }
 
@@ -131,7 +137,7 @@ func (s *syncNotifier) failed(err error) {
 	case errors.Is(err, config.ErrInvalidConfig):
 		status = "Invalid config: " + firstLine(err.Error())
 	}
-	s.report(s.notifier.Status(status))
+	s.send("status", status, s.notifier.Status)
 }
 
 // runWatchdog sends WATCHDOG=1 at the interval systemd asked for until ctx
@@ -172,6 +178,10 @@ func (s *syncNotifier) loopProgress(logged bool) (alive bool, silenceLogged bool
 	}
 	ok, step, silent := (*loopAlive)()
 	if ok {
+		if logged {
+			s.logger.Info("the sync loop makes progress again; the watchdog keepalive goes on")
+		}
+
 		return true, false
 	}
 	if !logged {
@@ -186,10 +196,18 @@ func (s *syncNotifier) loopProgress(logged bool) (alive bool, silenceLogged bool
 	return false, true
 }
 
-func (s *syncNotifier) report(err error) {
-	if err != nil {
-		s.logger.Warn("Couldn't send a status update to systemd", slog.Any("error", err))
+// send tells systemd state and status through notify, the notifier's call for
+// state. A failure is a warning: the sync goes on without its service manager
+// knowing.
+func (s *syncNotifier) send(state, status string, notify func(string) error) {
+	if s.notifier == nil {
+		return
 	}
+	if err := notify(status); err != nil {
+		s.logger.Warn("Couldn't send a status update to systemd", slog.Any("error", err))
+		return
+	}
+	s.logger.Debug("systemd notified", slog.String("state", state), slog.String("status", status))
 }
 
 // watchingStatus is the one STATUS= line of a ready watch. A watch whose

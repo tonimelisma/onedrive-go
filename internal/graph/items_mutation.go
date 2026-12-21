@@ -72,8 +72,23 @@ func (c *Client) CreateFolder(ctx context.Context, driveID driveid.ID, parentID,
 	}
 
 	item := dir.toItem(c.logger)
+	c.logItem("created folder", &item)
 
 	return &item, nil
+}
+
+// logItem records the outcome of a request that answered item.
+func (c *Client) logItem(outcome string, item *Item) {
+	c.logger.Debug(outcome,
+		slog.String("drive_id", item.DriveID.String()),
+		slog.String("item_id", item.ID),
+		slog.String("parent_id", item.ParentID),
+		slog.String("name", item.Name),
+		slog.Bool("is_folder", item.IsFolder),
+		slog.Int64("size", item.Size),
+		slog.String("item_etag", item.ETag),
+		slog.String("quickxor_hash", item.QuickXorHash),
+	)
 }
 
 func (c *Client) readCreatedFolderAfterEmptySuccessBody(
@@ -93,6 +108,7 @@ func (c *Client) readCreatedFolderAfterEmptySuccessBody(
 	for attempt := range c.policies.createFolderReadback.MaxAttempts {
 		item, err := c.createdFolderNamed(ctx, driveID, parentID, name)
 		if err == nil {
+			c.logItem("created folder", item)
 			return item, nil
 		}
 		lastErr = err
@@ -109,6 +125,7 @@ func (c *Client) readCreatedFolderAfterEmptySuccessBody(
 			slog.Int("attempt", attempt+1),
 			slog.Int("max_attempts", c.policies.createFolderReadback.MaxAttempts),
 			slog.Duration("backoff", backoff),
+			slog.Any("error", err),
 		)
 
 		if sleepErr := retry.TimeSleep(ctx, backoff); sleepErr != nil {
@@ -140,6 +157,11 @@ func (c *Client) createdFolderNamed(ctx context.Context, driveID driveid.ID, par
 		return nil, err
 	}
 
+	c.logger.Debug("reading the name did not settle it, listing its folder",
+		slog.String("parent_id", parentID),
+		slog.String("name", name),
+		slog.Any("error", err),
+	)
 	seek := NewNameSeek(name)
 	if err := c.ListChildrenPages(ctx, driveID, parentID, seek.Visit); err != nil {
 		return nil, err
@@ -211,6 +233,7 @@ func (c *Client) MoveItemIfMatch(
 		slog.String("new_parent_id", newParentID),
 		slog.String("new_name", newName),
 		slog.Time("keep_modified", opts.KeepModified),
+		slog.String("if_match_etag", opts.IfMatch),
 	)
 
 	path, err := itemRoute(driveID, itemID, "")
@@ -253,6 +276,7 @@ func (c *Client) MoveItemIfMatch(
 	}
 
 	item := dir.toItem(c.logger)
+	c.logItem("moved item", &item)
 
 	return &item, nil
 }
@@ -335,6 +359,12 @@ func (c *Client) decodeItemBody(body io.Reader, desc string) (item *Item, hasIte
 	}
 
 	if len(bytes.TrimSpace(raw)) == 0 {
+		c.logger.Debug("success response carried no item",
+			slog.String("operation", desc),
+			slog.Int("body_bytes", len(raw)),
+			slog.String("reason", "empty body"),
+		)
+
 		return nil, false, nil
 	}
 
@@ -376,6 +406,7 @@ func (c *Client) decodeMutatedItem(
 	}
 
 	if hasItem {
+		c.logItem(desc+" accepted", item)
 		return item, nil
 	}
 
@@ -421,6 +452,7 @@ func (c *Client) DeleteItemIfMatch(ctx context.Context, driveID driveid.ID, item
 	c.logger.Debug("deleting item",
 		slog.String("drive_id", driveID.String()),
 		slog.String("item_id", itemID),
+		slog.String("if_match_etag", ifMatch),
 	)
 
 	route, err := itemRoute(driveID, itemID, "")

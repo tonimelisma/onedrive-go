@@ -30,6 +30,8 @@ func (c *Client) CreateUploadSessionForItem(
 		slog.String("drive_id", driveID.String()),
 		slog.String("item_id", itemID),
 		slog.Int64("size", size),
+		slog.Time("mtime", mtime),
+		slog.String("if_match_etag", ifMatch),
 	)
 
 	path, err := itemRoute(driveID, itemID, "/createUploadSession")
@@ -74,7 +76,7 @@ const SessionCancelTimeout = 10 * time.Second
 // CancelUploadSession cancels an in-progress upload session.
 // The session URL is pre-authenticated, so no Authorization header is sent.
 func (c *Client) CancelUploadSession(ctx context.Context, session *UploadSession) error {
-	c.logger.Debug("canceling upload session")
+	c.logger.Debug("canceling upload session", slog.String("item_id", session.ItemID))
 
 	resp, err := c.doPreAuth(ctx, "cancel upload session", func() (*http.Request, error) {
 		uploadURL, urlErr := c.validatedUploadURL(session.UploadURL)
@@ -105,10 +107,14 @@ func (c *Client) CancelUploadSession(ctx context.Context, session *UploadSession
 		return fmt.Errorf("graph: cancel upload session failed with status %d", resp.StatusCode)
 	}
 
-	c.logger.Debug("upload session canceled")
+	c.logger.Debug("upload session canceled", slog.String("item_id", session.ItemID))
 
 	return nil
 }
+
+// maxLoggedRanges bounds how many of a session's missing ranges one record
+// lists; a resume starts at the first.
+const maxLoggedRanges = 3
 
 // QueryUploadSession queries an upload session's status to determine
 // which byte ranges have been accepted. Used for resume after interruption.
@@ -116,7 +122,7 @@ func (c *Client) CancelUploadSession(ctx context.Context, session *UploadSession
 func (c *Client) QueryUploadSession(
 	ctx context.Context, session *UploadSession,
 ) (*UploadSessionStatus, error) {
-	c.logger.Debug("querying upload session status")
+	c.logger.Debug("querying upload session status", slog.String("item_id", session.ItemID))
 
 	resp, err := c.doPreAuth(ctx, "query upload session", func() (*http.Request, error) {
 		uploadURL, urlErr := c.validatedUploadURL(session.UploadURL)
@@ -175,7 +181,10 @@ func (c *Client) QueryUploadSession(
 	}
 
 	c.logger.Debug("upload session status",
+		slog.String("item_id", session.ItemID),
 		slog.Int("pending_ranges", len(status.NextExpectedRanges)),
+		slog.Any("next_expected_ranges", status.NextExpectedRanges[:min(len(status.NextExpectedRanges), maxLoggedRanges)]),
+		slog.Time("expires", status.ExpirationTime),
 	)
 
 	return status, nil
@@ -205,7 +214,11 @@ func (c *Client) ResumeUpload(
 	ctx context.Context, session *UploadSession,
 	content io.ReaderAt, totalSize int64, progress ProgressFunc,
 ) (*Item, error) {
-	c.logger.Debug("attempting to resume upload session")
+	c.logger.Debug("attempting to resume upload session",
+		slog.String("path", namedLocalFile(content)),
+		slog.String("item_id", session.ItemID),
+		slog.Int64("total", totalSize),
+	)
 
 	status, err := c.QueryUploadSession(ctx, session)
 	if err != nil {
@@ -224,7 +237,8 @@ func (c *Client) ResumeUpload(
 		return nil, fmt.Errorf("graph: parsing resume offset from session status: %w", err)
 	}
 
-	c.logger.Info("resuming upload from offset",
+	c.logger.Debug("resuming upload from offset",
+		slog.String("path", namedLocalFile(content)),
 		slog.Int64("offset", resumeOffset),
 		slog.Int64("total", totalSize),
 	)

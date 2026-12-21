@@ -87,6 +87,13 @@ func runDriveSearchWithContext(ctx context.Context, cc *CLIContext, query string
 	}
 	authRequired := mergeAuthRequirements(businessAuthRequired, discoveredAuthRequired)
 	sortSharePointGaps(&gaps)
+	logger.Debug("SharePoint search finished",
+		"accounts", len(businessTokens),
+		"results", len(results),
+		"accounts_requiring_auth", len(authRequired),
+		"sites_unlisted", len(gaps.UnlistedSites),
+		"site_searches_failed", len(gaps.FailedSiteSearches),
+	)
 	printSharePointGapNotes(cc, gaps)
 
 	if cc.Flags.JSON {

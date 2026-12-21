@@ -44,7 +44,9 @@ func runMkdir(cmd *cobra.Command, args []string) error {
 
 	// An existing folder is success, like mkdir -p, but say so instead of
 	// claiming to have created it.
-	if existing, resolveErr := session.ResolveItem(ctx, remotePath); resolveErr == nil && existing.IsFolder {
+	existing, resolveErr := session.ResolveItem(ctx, remotePath)
+	if resolveErr == nil && existing.IsFolder {
+		logger.Debug("mkdir: the folder already exists", "path", remotePath, "folder_id", existing.ID)
 		if cc.Flags.JSON {
 			return writeJSONDocument(cc.Output(), mkdirJSONOutput{Created: "/" + remotePath, ID: existing.ID})
 		}
@@ -54,6 +56,9 @@ func runMkdir(cmd *cobra.Command, args []string) error {
 
 	// Walk path segments, creating each missing folder. The cleaned path
 	// holds no empty name.
+	// What stands in the way, if anything, fails the creation below.
+	logger.Debug("mkdir: creating the folder", "path", remotePath, "error", resolveErr)
+
 	segments := strings.Split(remotePath, "/")
 	parentID := mkdirStartParentID(session)
 

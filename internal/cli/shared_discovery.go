@@ -123,6 +123,12 @@ func discoverSharedTargets(
 
 	result.AccountsRequiringAuth = mergeAuthRequirements(result.AccountsRequiringAuth)
 	result.AccountsDegraded = mergeDegradedNotices(result.AccountsDegraded)
+	cc.Logger.Debug("shared discovery finished",
+		"accounts", len(accounts),
+		"items", len(result.Targets),
+		"accounts_requiring_auth", len(result.AccountsRequiringAuth),
+		"accounts_degraded", len(result.AccountsDegraded),
+	)
 
 	return result
 }
@@ -171,6 +177,7 @@ func discoverSharedTargetsForAccount(
 		targets, err := searchSharedTargets(ctx, client, tokenCID.Email(), logger)
 		if err != nil {
 			if errors.Is(err, graph.ErrUnauthorized) {
+				logger.Debug("shared discovery rejected the saved login", "account", tokenCID.String(), "error", err)
 				authRequired = append(authRequired, tokenAuthRequirement(tokenCID, authReasonSyncAuthRejected, logger))
 				continue
 			}

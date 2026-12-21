@@ -253,7 +253,13 @@ func (c *emailChanger) apply(ctx context.Context, journal *emailChangeJournal, b
 		return err
 	}
 
-	return c.removeJournal()
+	if err := c.removeJournal(); err != nil {
+		return err
+	}
+	c.logger.Info("account email change finished",
+		slog.Int("accounts", len(journal.AccountRenames)), slog.Int("drives", len(journal.DriveRenames)))
+
+	return nil
 }
 
 // moveJournalStateDBs moves the change's state databases through the mover.
@@ -294,8 +300,9 @@ func (c *emailChanger) moveJournalStateDBs(journal *emailChangeJournal, begin fu
 	return nil
 }
 
-// reached reports a finished step to the test hook.
+// reached logs a finished step and reports it to the test hook.
 func (c *emailChanger) reached(step emailChangeStep) error {
+	c.logger.Debug("account email change step done", slog.String("step", step.String()))
 	if c.afterStep == nil {
 		return nil
 	}

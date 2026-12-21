@@ -297,6 +297,7 @@ func appendAvailableCatalogDrive(
 	}
 
 	if _, exists := cfg.Drives[cid]; exists {
+		logger.Debug("drive already configured; not listed as available", "drive", cid.String())
 		return entries
 	}
 

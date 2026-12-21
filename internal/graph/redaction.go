@@ -10,8 +10,9 @@ import (
 
 var (
 	bearerTokenPattern = regexp.MustCompile(`(?i)\bBearer\s+[A-Za-z0-9._~+/=-]+`)
-	jsonTokenPattern   = regexp.MustCompile(`(?i)("?(?:access_token|refresh_token|client_secret|authorization)"?\s*:\s*")([^"]+)(")`)
-	urlPattern         = regexp.MustCompile(`https://[^\s"'<>]+`)
+	jsonTokenPattern   = regexp.MustCompile(
+		`(?i)("?(?:access_token|refresh_token|id_token|device_code|client_secret|authorization)"?\s*:\s*")([^"]+)(")`)
+	urlPattern = regexp.MustCompile(`https://[^\s"'<>]+`)
 	// sharePathPattern is the encoded sharing link in a shares API path.
 	sharePathPattern = regexp.MustCompile(`(/shares/)u![^/?\s]+`)
 )
@@ -109,7 +110,8 @@ func sanitizeJSONValue(value any) any {
 
 func isSensitiveJSONKey(key string) bool {
 	switch strings.ToLower(key) {
-	case "access_token", "authorization", "client_secret", "downloadurl", "notificationurl", "refresh_token", "uploadurl":
+	case "access_token", "authorization", "client_secret", "device_code", "downloadurl",
+		"id_token", "notificationurl", "refresh_token", "uploadurl":
 		return true
 	default:
 		return false

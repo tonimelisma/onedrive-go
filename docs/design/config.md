@@ -105,6 +105,16 @@ TOML configuration with flat global settings and per-drive sections. Drive secti
 
 Transfer validation behavior is not user-disableable. The config surface intentionally has no `disable_download_validation` or `disable_upload_validation` escape hatches; transfer correctness policy lives in the transfer and observation layers, not in mutable config toggles.
 
+## Logging
+
+What a load, a drive resolution, an enrollment and an email change decided is
+logged here, because only this package knows it: "account catalog loaded",
+"drive selector resolved" (a sharing link cut to its host), "drive settings
+resolved" and "drive enrollment planned" at Debug, and an email change's start
+and end at Info with one Debug record for each journaled step. The writers that
+take no logger (`SetDriveKey`, `DeleteDriveSection` and the catalog updates)
+stay silent: their callers log the change they asked for.
+
 ## Override Chain
 
 Four-layer resolution: defaults → config file → environment → CLI flags. CLI flags replace (never merge) config values.

@@ -39,6 +39,8 @@ func runDriveAddWithContext(ctx context.Context, cc *CLIContext, args []string) 
 	}
 
 	cid, parseErr := driveid.NewCanonicalID(selector)
+	cc.Logger.Debug("drive to add read from its selector",
+		"canonical_id", parseErr == nil, "shared", parseErr == nil && cid.IsShared())
 	if parseErr != nil {
 		if strings.Contains(selector, ":") {
 			return fmt.Errorf("invalid canonical ID %q: %w\n"+
@@ -128,6 +130,8 @@ func finishDriveAdd(ctx context.Context, cc *CLIContext, result driveAddResult, 
 	if err != nil {
 		return err
 	}
+	cc.Logger.Info("drive add finished",
+		"drive", result.Drive, "sync_dir", result.SyncDir, "added", result.Added, "completed", result.Completed)
 	notifyDaemonIfRunning(ctx, cc)
 
 	if cc.Flags.JSON {
@@ -398,6 +402,8 @@ func addSharedDriveByName(
 	}
 	discovery := discoverSharedTargets(ctx, cc, cc.runtime(), filterAccountViews(snapshot.Accounts, target.orNone(selected)))
 	matches := searchSharedDrives(selector, projectSharedFolders(cfg, discovery.Targets))
+
+	logger.Debug("shared folders matched by name", "shared_items", len(discovery.Targets), "matches", len(matches))
 
 	switch len(matches) {
 	case 0:

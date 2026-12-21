@@ -34,6 +34,25 @@ func standaloneMountSelectionFromResolvedDrives(drives []*config.ResolvedDrive) 
 	return selection
 }
 
+func logStandaloneSelection(selection *multisync.StandaloneMountSelection, logger *slog.Logger) {
+	for i := range selection.Mounts {
+		mount := &selection.Mounts[i]
+		logger.Debug("drive selected for sync",
+			slog.String("drive", mount.CanonicalID.String()),
+			slog.String("sync_dir", mount.SyncRoot),
+			slog.String("state_db", mount.StatePath),
+			slog.Bool("paused", mount.Paused),
+			slog.Bool("websocket", mount.EnableWebsocket),
+			slog.Bool("delta_capable", mount.RemoteRootDeltaCapable),
+		)
+	}
+	for i := range selection.StartupResults {
+		failed := &selection.StartupResults[i]
+		logger.Debug("drive cannot start with its settings",
+			slog.String("drive", failed.Identity.MountID), slog.Any("error", failed.Err))
+	}
+}
+
 func standaloneMountConfigFromResolvedDrive(
 	selectionIndex int,
 	rd *config.ResolvedDrive,
@@ -206,6 +225,7 @@ func runSyncDaemonWithFactory(
 		return errNoDrivesConfigured()
 	}
 	standaloneSelection := standaloneMountSelectionFromResolvedDrives(drives)
+	logStandaloneSelection(&standaloneSelection, logger)
 
 	cc := cliContextFrom(ctx)
 	runtime := cc.syncSessionRuntime(holder, logger)
@@ -300,7 +320,10 @@ func reloadStandaloneMountsFunc(
 			return multisync.StandaloneMountSelection{}, fmt.Errorf("resolve drives: %w", err)
 		}
 
-		return standaloneMountSelectionFromResolvedDrives(drives), nil
+		selection := standaloneMountSelectionFromResolvedDrives(drives)
+		logStandaloneSelection(&selection, logger)
+
+		return selection, nil
 	}
 }
 

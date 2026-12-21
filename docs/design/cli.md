@@ -94,6 +94,39 @@ A config that cannot be read still logs, to the default place
 opened (`config.CheckDevSafe`), and the package's tests run in their own data
 folder (`TestMain`), so neither writes to an installed client's logs.
 
+## Logging
+
+The log file alone must say what a command did (R-6.6.42):
+
+- **Start and end.** "command started" (Info) names the command, its flags and
+  arguments, the version, the platform, the process ID and the config, data and log paths;
+  "command finished" (Info) names the exit code, the error, whether a signal
+  stopped it, and the duration. A usage error, `--help` and a refusal made
+  before the command context exists have no log to write to.
+- **Decisions.** Each command logs, at Debug, the branch it took and why: how
+  a drive or shared item was found, what the destination of a move is, what
+  the control socket answered, which error a plain sentence for the user
+  stands for. A change to an account, a drive, the sync state or the trash
+  leaves an Info record of its outcome; a state change that needs
+  confirmation also logs that it was confirmed, and whether by `--yes`.
+- **Failures** a command returns are not logged where they happen: "command
+  finished" has the whole error.
+- **Signals** are logged at Info with `logFileOnly()`, since the console
+  prints its own stop notice. The signal handler starts before the command's
+  logger exists, so it reads the logger from a slot in the context that
+  `replaceCommandLogger` fills.
+- **The running sync.** `probeControlOwner` logs what it found, and the control
+  client each other request with its duration; the notifier logs each message
+  systemd accepted, except the watchdog keepalive.
+- **Secrets.** Flags, arguments, drive selectors and the final error pass
+  through `sharedref.RedactLinks`, which keeps only the host of a sharing
+  link. A copy's monitor address, sign-in addresses and codes are never
+  logged. The terminal screen and the renderers only display, and log nothing.
+
+`TestMainWithWriters_LogsTheCommandsStartAndItsEnd`,
+`TestMainWithWriters_NoSharingLinkReachesTheLog` and
+`TestCpForce_LogsEachStepAndNotTheMonitorAddress` hold these.
+
 ## Log Rotation
 
 `logfile.File` rotates before a write that would pass `Limits.MaxBytes`: the log

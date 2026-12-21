@@ -61,7 +61,7 @@ type syncRunOnceRunner func(
 func answerOrRefuseForRunningOwner(
 	ctx context.Context, cc *CLIContext, drives []*config.ResolvedDrive, opts syncCommandOptions, controlSocketPath string,
 ) (handled bool, err error) {
-	probe, probeErr := probeControlOwner(ctx)
+	probe, probeErr := probeControlOwner(ctx, cc.Logger)
 	if probeErr == nil && opts.ConfirmDeletes && probe.state == controlOwnerStateWatchOwner {
 		// The watch keeps running and takes the confirmation itself.
 		return true, confirmDeletesToRunningWatch(ctx, cc, probe.client, drives, opts.HeldSet)
@@ -71,10 +71,6 @@ func answerOrRefuseForRunningOwner(
 		return true, &multisync.ControlSocketInUseError{Path: controlSocketPath}
 	}
 	if probe.state == controlOwnerStateUnresponsive {
-		cc.Logger.Debug("control socket owner did not answer the probe",
-			slog.String("socket", controlSocketPath),
-			slog.Any("error", probeErr),
-		)
 		return true, &multisync.ControlSocketInUseError{Path: controlSocketPath}
 	}
 	if opts.HeldSet != "" {
@@ -121,6 +117,14 @@ func runSyncCommand(ctx context.Context, cc *CLIContext, opts syncCommandOptions
 	if err != nil {
 		return fmt.Errorf("resolve control socket path: %w", err)
 	}
+	logger.Info("sync starting",
+		slog.String("mode", syncModeJSON(opts.Mode)),
+		slog.Bool("watch", opts.Watch),
+		slog.Bool("dry_run", effectiveDryRun),
+		slog.Bool("full_reconcile", opts.FullReconcile),
+		slog.Bool("confirm_deletes", opts.ConfirmDeletes),
+		slog.String("control_socket", controlSocketPath),
+	)
 
 	if opts.Watch {
 		return runSyncWatch(ctx, cc, holder, selectors, opts.Mode, syncengine.WatchOptions{
@@ -252,6 +256,7 @@ func runSyncOnce(
 
 	runtime := cc.syncSessionRuntime(holder, logger)
 	standaloneSelection := standaloneMountSelectionFromResolvedDrives(drives)
+	logStandaloneSelection(&standaloneSelection, logger)
 
 	orch := multisync.NewOrchestrator(&multisync.OrchestratorConfig{
 		Holder:                 holder,
@@ -332,6 +337,9 @@ func reconcileLoadedSyncConfig(
 		if err != nil {
 			return nil, fmt.Errorf("reload config after email reconciliation: %w", err)
 		}
+	} else {
+		// The sync resolves its drives next and returns what is wrong.
+		logger.Debug("account identity checks skipped: the selected drives do not resolve")
 	}
 
 	return rawCfg, nil

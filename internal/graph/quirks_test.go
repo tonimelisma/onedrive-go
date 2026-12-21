@@ -260,7 +260,7 @@ func TestHandleChunkResponse_Intermediate202(t *testing.T) {
 	require.NoError(t, err)
 	defer resp.Body.Close()
 
-	item, complete, err := client.handleChunkResponse(resp)
+	item, complete, err := client.handleChunkResponse(resp, "", 0)
 	require.NoError(t, err)
 	assert.False(t, complete)
 	assert.Nil(t, item, "intermediate chunk should return nil item")
@@ -287,7 +287,7 @@ func TestHandleChunkResponse_Final201(t *testing.T) {
 	require.NoError(t, err)
 	defer resp.Body.Close()
 
-	item, complete, err := client.handleChunkResponse(resp)
+	item, complete, err := client.handleChunkResponse(resp, "", 0)
 	require.NoError(t, err)
 	assert.True(t, complete)
 	require.NotNil(t, item, "final chunk should return item")
@@ -314,7 +314,7 @@ func TestHandleChunkResponse_Final200(t *testing.T) {
 	require.NoError(t, err)
 	defer resp.Body.Close()
 
-	item, complete, err := client.handleChunkResponse(resp)
+	item, complete, err := client.handleChunkResponse(resp, "", 0)
 	require.NoError(t, err)
 	assert.True(t, complete)
 	require.NotNil(t, item)

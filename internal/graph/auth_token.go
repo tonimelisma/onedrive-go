@@ -43,6 +43,7 @@ func TokenSourceFromPath(
 
 	tok, err := loadSavedToken(tokenPath)
 	if err != nil {
+		logger.Debug("no usable saved token", slog.String("path", tokenPath), slog.Any("error", err))
 		return nil, err
 	}
 
@@ -218,6 +219,7 @@ func MovedSignIn(ts TokenSource, path string) TokenSource {
 	bridge.mu.Lock()
 	tok := bridge.tok
 	bridge.mu.Unlock()
+	bridge.logger.Debug("the sign-in moved to its final file", slog.String("path", path))
 
 	return newTokenBridge(bridge.cfg, bridge.authHTTP, path, tok, bridge.logger)
 }
@@ -269,7 +271,9 @@ func (b *tokenBridge) Token(ctx context.Context) (string, error) {
 func (b *tokenBridge) ForceRefresh(ctx context.Context) (string, error) {
 	b.mu.Lock()
 	if b.refreshing == nil && !b.lastForced.IsZero() && b.now().Sub(b.lastForced) < forcedRefreshMinInterval {
+		age := b.now().Sub(b.lastForced)
 		b.mu.Unlock()
+		b.logger.Debug("not forcing another token refresh: the last one is recent", slog.Duration("age", age))
 
 		return b.Token(ctx)
 	}
@@ -304,6 +308,8 @@ func (b *tokenBridge) refreshLocked(ctx context.Context, forced bool) (*tokenRef
 		// The wait for another process's refresh keeps the starting
 		// caller's deadline (lockWaitFor).
 		go b.redeem(context.WithoutCancel(ctx), b.lockWaitFor(ctx), b.tok, forced, b.refreshing)
+	} else {
+		b.logger.Debug("waiting for the token refresh under way", slog.Bool("forced", forced))
 	}
 	if forced {
 		b.refreshing.forced = true
@@ -358,6 +364,7 @@ func (b *tokenBridge) redeem(
 // requestToken makes a refresh's one request to the token endpoint, under ctx.
 func (b *tokenBridge) requestToken(ctx context.Context, refreshToken string) (*oauth2.Token, error) {
 	b.logger.Debug("refreshing access token")
+	started := b.now()
 
 	// A token with no access token is not valid, so the source redeems the
 	// refresh token at once.
@@ -365,6 +372,11 @@ func (b *tokenBridge) requestToken(ctx context.Context, refreshToken string) (*o
 	if err != nil {
 		return nil, b.tokenError(signInFailure(err))
 	}
+	b.logger.Debug("access token refreshed",
+		slog.Time("expiry", tok.Expiry),
+		slog.Bool("refresh_token_replaced", tok.RefreshToken != refreshToken),
+		slog.Duration("duration", b.now().Sub(started)),
+	)
 
 	return tok, nil
 }
