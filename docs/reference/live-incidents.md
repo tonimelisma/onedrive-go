@@ -195,7 +195,7 @@ file, the user's name was given up for OneDrive's.
 Fix: a path that holds OneDrive's edit still holds the item
 (`sqlite_compare.go`), and `writtenWhereOneDriveMovedIt` also follows moves that
 end at a new path. `TestRunOnce_TheUsersNameForAFileALostRecordReplacedIsKept`
-was red before the fix, and `TestModel_CrashSeedsOfTheNightliesConverge` keeps
+was red before the fix, and `TestModel_KeptSeedsConverge` keeps
 the seeds.
 ## LI-20261220-02: A timed pause never ended when the watch loop ran in the second after it
 
@@ -289,7 +289,7 @@ has there, the items are placed there and the baseline is re-keyed
 follows the user's copies by file identity, so a sync's own placeholder, a new
 file, is still a stray. `TestRunOnce_ASwapAlreadyWrittenHereIsRecorded`
 reproduces the first on any filesystem, and
-`TestModel_CrashSeedsOfTheNightliesConverge` keeps the seeds; both were red
+`TestModel_KeptSeedsConverge` keeps the seeds; both were red
 before the fix.
 
 ## LI-20261128-01: A synced file at the other name of a hard link was moved to the link's OneDrive name and deleted on OneDrive
@@ -325,7 +325,7 @@ removed here, its item moved on OneDrive) reproduces it.
 Fix: a path whose own synced file still holds the identity there is not a
 destination (`heldByItsOwnSyncedFile`), as SQLite's pairing already refuses
 a hard link while the source path holds the identity. The seed is kept as
-`TestModel_SeedOfAHardLinkWhoseNameWentHereConverges`, and the shape as
+`TestModel_KeptSeedsConverge`, and the shape as
 `TestRunOnce_AHardLinkDeletedHereAndMovedOnOneDriveLeavesTheOtherNameInPlace`
 and a case of `TestMovedOntoAnotherItemsPath_NeedsTheIdentityAndTheSyncedContent`,
 each red before the fix.
