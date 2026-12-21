@@ -1433,6 +1433,20 @@ re-paths the baseline subtree from the row's own previous path (looked up by
 item ID), not from `OldPath`, which for a local copy moved to OneDrive's name is
 a path the baseline never held.
 
+Content or identity places a synced file here, and after a crash that lost the
+store's record of a pass neither may: with OneDrive having swapped two files of
+one synced content and edited one, and the lost pass having written both paths,
+one path still holds what its old item had. That item read as unmoved, its move
+waited for a destination held by a file no item claimed, and every pass
+reported no changes while the baseline named the two items the other way round.
+When every path of such a ring already holds a file with the content of the
+item OneDrive has there, and no item of it moved here, the moves are done
+(`writtenWhereOneDriveMovedIt`): each item is where OneDrive has it, and only
+the baseline is re-keyed. One path of the ring still holding other content
+leaves the moves to run as any swap's (model test seed 350007, LI-20261220-01,
+`TestRunOnce_ASwapAlreadyWrittenHereIsRecorded`,
+`TestModel_CrashSeedsOfTheNightliesConverge`).
+
 A file this computer moved and edited is no move here by itself where no
 birth time proves it: identity alone then never pairs a file (R-2.17.1). Where OneDrive moved the item to the
 very path where the edited file now sits, that move corroborates the

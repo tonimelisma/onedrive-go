@@ -450,6 +450,7 @@ func runOnceScenarios() []func(*testing.T) {
 		TestRunOnce_ARotationThroughNestingSplitAcrossTheSidesConverges,
 		TestRunOnce_AFileEditedHereThatBothSidesMovedStaysOneItem,
 		TestRunOnce_AFileMovedAndEditedHereThatOneDriveMovedAlikeStaysOneItem,
+		TestRunOnce_ASwapAlreadyWrittenHereIsRecorded,
 		TestRunOnce_AFileOneDriveMadeInAFolderWhoseMoveWaitsIsDownloadedWithoutAConflictCopy,
 		TestRunOnce_AFolderDeletedOnOneDriveStaysHereWhileAMoveOutOfItWaits,
 		TestRunOnce_AFolderRenamedHereIsRenamedOnOneDriveWhileAMoveOutOfAFolderDeletedInItWaits,

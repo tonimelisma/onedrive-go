@@ -16,6 +16,7 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncstoretest"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
+	"github.com/tonimelisma/onedrive-go/internal/synctree"
 )
 
 // Invariant library (D-095). One assertion of everything a converged sync
@@ -44,7 +45,8 @@ import (
 //     on purpose declares its path (syncHarness.emptyFilesAllowed), and the
 //     item a create left on OneDrive whose intent the crash harness's lost-WAL
 //     variant then took with the WAL is allowed by its ID
-//     (syncHarness.placeholdersWithoutIntent).
+//     (syncHarness.placeholdersWithoutIntent), with the copies the user made
+//     of it (syncHarness.copiedPlaceholders).
 
 // syncHarness is a test engine, its sync root and the fake OneDrive it
 // syncs with.
@@ -66,6 +68,12 @@ type syncHarness struct {
 	// at one name (R-2.3.5) and downloads it, empty. A plain crash keeps the
 	// intent, so it adds nothing here.
 	placeholdersWithoutIntent map[string]bool
+
+	// copiedPlaceholders are the empty files here, by identity, once a
+	// round's edits were made (recordCopiedPlaceholders). No edit writes an
+	// empty file, so each is an allowed placeholder's download, or what the
+	// user made of one: a hard link of it, or the file itself renamed.
+	copiedPlaceholders map[synctree.FileIdentity]bool
 
 	// emptyFilesAllowed are the paths at which the scenario syncs a
 	// zero-byte file on purpose; any other empty file of a converged tree
@@ -102,6 +110,57 @@ func (h *syncHarness) beginRound(t *testing.T) {
 			}
 		}
 	}
+}
+
+// recordCopiedPlaceholders records which files here are empty now. Call it
+// after a round's edits, before the passes that sync them.
+func (h *syncHarness) recordCopiedPlaceholders(t *testing.T) {
+	t.Helper()
+
+	h.copiedPlaceholders = map[synctree.FileIdentity]bool{}
+	for _, identity := range h.emptyLocalFiles(t) {
+		h.copiedPlaceholders[identity] = true
+	}
+}
+
+// allowCopiedPlaceholders allows the OneDrive items of the files
+// recordCopiedPlaceholders recorded: the user's hard link of a placeholder,
+// or a placeholder renamed and synced as a new file, is an empty item of its
+// own, and no more a stray than the placeholder is. A sync's own placeholder
+// or claim is a new file here, or none, so it stays a stray.
+func (h *syncHarness) allowCopiedPlaceholders(t *testing.T) {
+	t.Helper()
+
+	remoteEmpty := h.remote.emptyFiles()
+	for p, identity := range h.emptyLocalFiles(t) {
+		if itemID, ok := remoteEmpty[p]; ok && h.copiedPlaceholders[identity] {
+			h.placeholdersWithoutIntent[itemID] = true
+		}
+	}
+}
+
+// emptyLocalFiles is the identity of every empty file here, by path. None
+// can be a placeholder's copy before a lost WAL left a placeholder, so there
+// is none to name until then.
+func (h *syncHarness) emptyLocalFiles(t *testing.T) map[string]synctree.FileIdentity {
+	t.Helper()
+
+	empty := map[string]synctree.FileIdentity{}
+	if len(h.placeholdersWithoutIntent) == 0 {
+		return empty
+	}
+	for p, content := range harnessLocalTree(t, h.syncRoot) {
+		if content != "" {
+			continue
+		}
+		info, err := os.Lstat(filepath.Join(h.syncRoot, filepath.FromSlash(p)))
+		require.NoError(t, err)
+		identity, ok := synctree.IdentityFromFileInfo(info)
+		require.True(t, ok)
+		empty[p] = identity
+	}
+
+	return empty
 }
 
 // assertSyncInvariants checks every invariant above, reports each violation
