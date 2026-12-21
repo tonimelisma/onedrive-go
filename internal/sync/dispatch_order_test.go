@@ -361,6 +361,7 @@ func runOnceScenarios() []func(*testing.T) {
 		TestRunOnce_SameRenameOnBothSidesStillAppliesTheRemoteEdit,
 		TestRunOnce_MountRootUndecidedOrphanPullsTheNextRescanForward,
 		TestRunOnce_LostMoveAnswerAfterARemoteEditStillAppliesTheEdit,
+		TestRunOnce_ASecondRenameNeedsNoChangeListToFollowTheFirst,
 		TestRunOnce_SavedTokenOneDriveKeepsRefusingIsReenumerated,
 		TestRunOnce_SharePointRootFormsRecordsActionableFailure,
 		TestRunOnce_SyncedItemsMadeUnrepresentableAreNotDeletedOnline,

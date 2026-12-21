@@ -62,6 +62,7 @@ the product fix and the broader tests named, not on a dedicated test.
 
 | Incident | Title | Status | Classification | Last seen | Recurring |
 | --- | --- | --- | --- | --- | --- |
+| LI-20261221-05 | A second change of a file renamed here was refused until the next poll of OneDrive | fixed | product bug | 2026-12-21 | no |
 | LI-20261221-04 | A conflict copy whose download failed renamed the file on OneDrive | fixed | product bug | 2026-12-21 | no |
 | LI-20261221-03 | The worker pool logged its end after `Stop` had returned | fixed | product bug | 2026-12-21 | no |
 | LI-20261221-02 | Model seeds in which one item stayed unsynced on every pass, a pass ended with a store error, or a crash left a needless conflict copy | fixed | product bugs and test bugs | 2026-12-21 | no |
@@ -131,6 +132,22 @@ the product fix and the broader tests named, not on a dedicated test.
 | LI-20260405-03 | Websocket watch tests timed websocket assertions before the steady-state subtree was ready | mitigated | test bug | 2026-04-24 | yes |
 | LI-20260405-02 | Stale root-level E2E artifacts inflated bootstrap and polluted live drives | fixed | test bug | 2026-04-05 | yes |
 | LI-20260403-01 | Live Graph metadata requests stalled before response headers | mitigated | graph quirk | 2026-04-05 | yes |
+
+## LI-20261221-05: A second change of a file renamed here was refused until the next poll of OneDrive
+
+- Seen: a sweep of fresh model seeds on Linux, run
+  [50849332234](https://github.com/tonimelisma/onedrive-go/actions/runs/50849332234)
+  of 2026-12-21: `TestModel_WatchModeConverges`, seed 3010037.
+- Evidence: right after a `remote move complete`, the next `remote_move` of the
+  same file ended `superseded` with "changed since planning" and was planned
+  again 638 times (`consecutive=638`), from one poll of the change list to the
+  next. The first plan after that poll moved it.
+- Cause: the commit of a remote move recorded the item's new path in
+  `remote_state` but not the eTag of the move's reply. The file's next action
+  was planned with the eTag from before the move, which OneDrive no longer had.
+- Fix: the move records that eTag
+  (`TestRunOnce_ASecondRenameNeedsNoChangeListToFollowTheFirst`,
+  `TestExecutor_RemoteMove_RecordsTheETagTheMoveGave`).
 
 ## LI-20261221-04: A conflict copy whose download failed renamed the file on OneDrive
 

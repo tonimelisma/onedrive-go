@@ -69,9 +69,9 @@ func updateRemoteStateOnOutcome(ctx context.Context, tx sqlTxRunner, o *syncdoma
 	case syncdomain.ActionRemoteMove:
 		if _, err := tx.ExecContext(ctx,
 			`UPDATE remote_state
-			 SET drive_id = ?, path = ?
+			 SET drive_id = ?, path = ?, etag = COALESCE(?, etag)
 			 WHERE item_id = ?`,
-			o.DriveID.String(), o.Path, o.ItemID,
+			o.DriveID.String(), o.Path, nullString(o.MovedETag), o.ItemID,
 		); err != nil {
 			return fmt.Errorf("syncstore: updating remote_state for remote move %s: %w", o.Path, err)
 		}
