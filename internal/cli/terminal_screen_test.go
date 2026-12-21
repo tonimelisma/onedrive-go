@@ -258,6 +258,15 @@ func TestWithTerminalScreen_OnlyWhereItCanRedraw(t *testing.T) {
 	assert.Nil(t, screenOf(status), "not a terminal")
 }
 
+// Validates: R-6.6.39
+func TestDrawsUnderForegroundGroup_OnlyAnotherNamedGroupIsBackground(t *testing.T) {
+	t.Parallel()
+
+	assert.True(t, drawsUnderForegroundGroup(42, 42), "our own job")
+	assert.False(t, drawsUnderForegroundGroup(7, 42), "the shell is in front")
+	assert.True(t, drawsUnderForegroundGroup(0, 42), "a group the kernel cannot name")
+}
+
 // Validates: R-6.6.41
 func TestPrintableName_EscapesWhatWouldMoveTheCursorOrMislead(t *testing.T) {
 	t.Parallel()

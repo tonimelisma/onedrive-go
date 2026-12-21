@@ -143,7 +143,16 @@ func terminalSize(fd int) (columns, rows int) {
 func inForeground(fd int) bool {
 	group, err := unix.IoctlGetInt(fd, unix.TIOCGPGRP)
 
-	return err != nil || group == unix.Getpgrp()
+	return err != nil || drawsUnderForegroundGroup(group, unix.Getpgrp())
+}
+
+// drawsUnderForegroundGroup reads the terminal's answer for the process group
+// own. Linux answers 0 when the foreground group is not one this process can
+// name: there is none, or it is in another PID namespace (a container run
+// from a shell outside it). That does not say the process is in the
+// background.
+func drawsUnderForegroundGroup(foreground, own int) bool {
+	return foreground == 0 || foreground == own
 }
 
 // write writes p to w with the area taken off first and put back after.
