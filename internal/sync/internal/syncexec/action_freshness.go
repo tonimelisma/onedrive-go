@@ -314,8 +314,10 @@ func evaluateLocalMoveEndpointFreshness(action *syncdomain.Action, inputs action
 	}
 	// The moved item back at its old path means the remote move was undone.
 	// Another item there is a chain or a swap: it took the path the move gave
-	// up and plans its own move into it once this one has vacated it.
-	if inputs.RemoteTruthKnown && action.OldPath != "" && inputs.RemoteAtMovePeerFound &&
+	// up and plans its own move into it once this one has vacated it. A move
+	// into a folder that then takes the place of the item's own leaves the
+	// item at one path on OneDrive throughout (MovedRemotePath).
+	if inputs.RemoteTruthKnown && action.OldPath != "" && action.MovedRemotePath != action.OldPath && inputs.RemoteAtMovePeerFound &&
 		(inputs.RemoteAtMovePeer == nil || inputs.RemoteAtMovePeer.ItemID == action.ItemID) {
 		return staleRemoteAction("%s remote move source reappeared in current remote truth", action.OldPath)
 	}

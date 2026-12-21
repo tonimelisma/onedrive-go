@@ -4251,3 +4251,34 @@ func TestRunOnce_AFolderMadeAgainHereFollowsOneDrivesRespelling(t *testing.T) {
 	assert.Equal(t, downloads, remote.downloads, "nothing is downloaded again")
 	requireScenarioQuietPlan(t, eng)
 }
+
+// Validates: R-2.17.6
+//
+// OneDrive moves p/f into x, deletes p and renames x to p, while a folder is
+// made in x here. One sync moves f into x, deletes the emptied p, renames x and
+// takes the new folder up, and transfers no file.
+func TestRunOnce_AFileMovedIntoTheFolderThatReplacesItsOwnEndsInOneSync(t *testing.T) {
+	t.Parallel()
+
+	remote := newMoveScenarioRemote(driveid.New(syncfixture.EngineTestDriveID))
+	remote.addFolder("item-p", "root", "p")
+	remote.addFile(t, "item-f", "item-p", "f", "f\n")
+	remote.addFolder("item-x", "root", "x")
+	remote.addFile(t, "item-keep", "item-x", "keep", "keep\n")
+	eng, syncRoot, _ := newRecreateScenarioEngine(t, remote)
+	downloadsBefore := remote.downloads
+	remote.moveAt(t, "p/f", "x/f")
+	remote.deleteAt(t, "p")
+	remote.moveAt(t, "x", "p")
+	require.NoError(t, os.Mkdir(filepath.Join(syncRoot, "x", "g"), 0o750))
+
+	runs, superseded := runScenarioUntilDone(t, eng)
+	assert.Equal(t, 1, runs, "one sync finishes it")
+	assert.Zero(t, superseded)
+	want := map[string]string{"p": "/", "p/keep": "keep\n", "p/f": "f\n", "p/g": "/"}
+	assert.Equal(t, want, remote.tree(), "OneDrive")
+	assert.Equal(t, want, harnessLocalTree(t, syncRoot), "this computer")
+	assert.Zero(t, remote.uploads, "nothing is uploaded")
+	assert.Equal(t, downloadsBefore, remote.downloads, "nothing is downloaded")
+	requireScenarioQuietPlan(t, eng)
+}

@@ -144,7 +144,10 @@ that no longer matches the planner's `Action.MovedLocal`, or occupied remote mov
 destination supersedes the old move before side effects. Another item at a local
 move's remote source path is a chain or swap that took the vacated path, not the
 move undone; superseding on it wedged the chain on every pass
-(`TestRunOnce_RemoteMoveChainIntoVacatedPathConverges`). A local move source with a new
+(`TestRunOnce_RemoteMoveChainIntoVacatedPathConverges`). Nor is the item itself
+there when the plan says OneDrive keeps it at that path (`Action.MovedRemotePath`):
+it moves into a folder that then takes the place of its own
+(`TestActionFreshness_LocalMoveOfAnItemThatKeepsItsPathOnOneDriveIsFresh`). A local move source with a new
 inode that still holds the synced content (size and hash) is the synced item,
 in worker-start freshness and in the executor alike: a folder rebuilt
 with the same files gave each a new inode, and every move of them superseded

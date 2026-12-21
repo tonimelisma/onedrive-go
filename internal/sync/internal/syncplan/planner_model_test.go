@@ -1024,6 +1024,18 @@ func runPlannerModel(t *testing.T, seed uint64) {
 	}
 }
 
+// Validates: R-2.17.6
+//
+// OneDrive moved a.txt into e, deleted d and renamed e to d, so the file's path
+// never changed: its move had nothing to do, and the delete and the rename
+// waited for it on every pass
+// (TestPlannerPairs_AFileMovesIntoTheFolderThatReplacesItsOwn).
+func TestPlannerModel_AFileMovedIntoTheFolderThatReplacesItsOwnNeverWaits(t *testing.T) {
+	t.Parallel()
+
+	runPlannerModel(t, 3233422)
+}
+
 // Validates: R-2.3.1
 //
 // The oracle follows content, not paths: an edit followed by a rename of the
