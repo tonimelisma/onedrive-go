@@ -241,3 +241,9 @@ func (s *Scheduler) Finished(ta *syncdomain.TrackedAction) bool {
 func (s *Scheduler) RunningCount() int {
 	return s.runningCount
 }
+
+// WorkersBusy reports whether every worker has an action. It is false until a
+// plan is installed, which is when the pool's size is known.
+func (s *Scheduler) WorkersBusy() bool {
+	return s.coldStartCeiling > 0 && s.runningCount >= s.coldStartCeiling
+}

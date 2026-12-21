@@ -57,10 +57,16 @@ func (flow *engineFlow) noteColdStartSuccess(ta *syncdomain.TrackedAction) {
 //
 // Dependency order is not starved: an action whose dependents are waiting
 // counts as one in flight, nothing more, and an entry behind the head is
-// taken when the head's target is full and its own is not. The scan is
-// linear in the outbox; the outbox is a plan's ready frontier, and the
-// common case stops at its head.
+// taken when the head's target is full and its own is not.
+//
+// With every worker busy nothing can be handed over, so nothing is looked
+// for: the completion that frees a worker asks again. Looking would read the
+// whole outbox and find nothing, because all of a one-drive plan has one
+// target and that target is full, and a first sync's outbox holds every file.
 func (flow *engineFlow) nextDispatchable(outbox []*syncdomain.TrackedAction, now time.Time) (int, time.Time) {
+	if flow.sched.WorkersBusy() {
+		return -1, time.Time{}
+	}
 	var nextAdmitAt time.Time
 	for i, ta := range outbox {
 		if ta == nil {
@@ -81,7 +87,9 @@ func (flow *engineFlow) nextDispatchable(outbox []*syncdomain.TrackedAction, now
 }
 
 // markDispatched records that outbox entry i is going to a worker and
-// removes it from the outbox, which is returned, order kept.
+// removes it from the outbox, which is returned, order kept. The entries
+// before i move, not the ones after it: i is almost always the head, and the
+// outbox can hold a whole first sync.
 func (flow *engineFlow) markDispatched(outbox []*syncdomain.TrackedAction, i int) []*syncdomain.TrackedAction {
 	ta := outbox[i]
 	flow.sched.Running(ta)
@@ -97,5 +105,8 @@ func (flow *engineFlow) markDispatched(outbox []*syncdomain.TrackedAction, i int
 		slog.Int("queued", len(outbox)-1),
 	)...)
 
-	return append(outbox[:i], outbox[i+1:]...)
+	copy(outbox[1:i+1], outbox[:i])
+	outbox[0] = nil
+
+	return outbox[1:]
 }
