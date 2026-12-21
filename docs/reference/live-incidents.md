@@ -62,6 +62,7 @@ the product fix and the broader tests named, not on a dedicated test.
 
 | Incident | Title | Status | Classification | Last seen | Recurring |
 | --- | --- | --- | --- | --- | --- |
+| LI-20261221-02 | Model seeds in which one item stayed unsynced on every pass, a pass ended with a store error, or a crash left a needless conflict copy | fixed | product bugs and test bugs | 2026-12-21 | no |
 | LI-20261221-01 | A crash that lost the record of a downloaded edit made a hard link or renamed copy of the old file be overwritten | fixed | product bug | 2026-12-20 | no |
 | LI-20261220-03 | Three single nightly failures of early December | fixed | test harness | 2026-12-11 | no |
 | LI-20261220-02 | A timed pause never ended when the watch loop ran in the second after it | fixed | product bug | 2026-12-19 | yes |
@@ -128,6 +129,50 @@ the product fix and the broader tests named, not on a dedicated test.
 | LI-20260405-03 | Websocket watch tests timed websocket assertions before the steady-state subtree was ready | mitigated | test bug | 2026-04-24 | yes |
 | LI-20260405-02 | Stale root-level E2E artifacts inflated bootstrap and polluted live drives | fixed | test bug | 2026-04-05 | yes |
 | LI-20260403-01 | Live Graph metadata requests stalled before response headers | mitigated | graph quirk | 2026-04-05 | yes |
+
+## LI-20261221-02: Model seeds in which one item stayed unsynced on every pass, a pass ended with a store error, or a crash left a needless conflict copy
+
+First seen: 2026-12-20 (sweeps of 5,000 new seeds, run by hand; issue 1116)
+Last seen: 2026-12-21
+Area: `internal/sync/internal/syncplan`; `internal/sync/syncstore`; the model's own rules
+Suite / test: `internal/sync.TestRunOnce_RandomizedBidirectionalEditsConverge` and `internal/sync.TestModel_CrashAtSeededPointsRecovers`, seeds 700169 to 812304 and 361014 to 361997
+Classification: product bugs and test bugs
+Status: fixed
+Recurring: no
+Summary: `sync did not converge`, two sides that differ, `UNIQUE constraint failed: remote_state.path`, an empty file without an allowance, and `remote ... missing`.
+
+Product bugs, each with a test in `engine_unsettled_scenario_test.go` that was
+red before its fix:
+
+- An item moved here whose name OneDrive changed only in case was moved back
+  beside a new entry at its old name, which OneDrive takes for the same name
+  (`TestRunOnce_AMoveHereWinsOverACaseOnlyRenameOnOneDrive`).
+- The delete of a folder below a moved folder, in use on the other side, was
+  refused on every pass, and the move above waited for it
+  (`TestRunOnce_AFolderDeletedBelowAMovedFolderStaysWhileTheOtherSideUsesIt`).
+- A file OneDrive moved into a folder and deleted with it keeps its row until
+  the next full check, since OneDrive reports only the folder; a second item
+  arriving at that path ended the pass with the UNIQUE error
+  (`TestRunOnce_AFileSwappedIntoADeletedFolderDoesNotStopTheDrive`).
+- One new name of a hard-linked file was paired with two items
+  (`TestRunOnce_OneNewNameOfAHardLinkedFileIsTheRenameOfOneItem`).
+- The download of a moved file's edit was sent to where the folder above still
+  sat (`TestRunOnce_AFileEditedAndMovedIntoAFolderRenamedOnBothSidesLands`).
+- An empty folder that gives way to a moved one waited for a delete inside the
+  moved one, a dependency cycle
+  (`TestRunOnce_AnEmptyFolderGivesWayToAFolderWhoseFileWasReplacedHere`).
+- After a crash during an upload to the path of a deleted file, OneDrive's
+  report of that delete ended the upload's record, so the client took its own
+  unfinished file for a stranger's and kept a conflict copy
+  (`TestCrash_ReuploadOfADeletedFileKeepsItsNameWhenTheDeleteIsReportedAfterTheCrash`).
+
+Test bugs: the model did not know that a hard link whose original is deleted
+reads as a rename, or that the delete of an unsynced folder waits for the daily
+full check; and its two-sided edits took an empty file held on one side for one
+held on both.
+
+The seeds are not kept as fixed seeds: their courses depend on the volume (inode
+reuse, case), and each cause has its own test.
 
 ## LI-20261221-01: A crash that lost the record of a downloaded edit made a hard link or renamed copy of the old file be overwritten
 

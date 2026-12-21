@@ -6,6 +6,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/tonimelisma/onedrive-go/internal/namekey"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 )
 
@@ -338,7 +339,7 @@ func remoteFolderOfAnotherItem(remote *syncdomain.RemoteState, key string) *sync
 func movedAwayOnOneDrive(composition *moveComposition, key, source string) bool {
 	for i := range composition.moves {
 		move := &composition.moves[i]
-		if move.key == key && move.side == moveCoordRemote && move.oldPath == source {
+		if move.key == key && move.side == moveCoordRemote && namekey.OfPath(move.oldPath) == namekey.OfPath(source) {
 			return true
 		}
 	}
@@ -464,7 +465,7 @@ func holdsOnlySyncedHere(folder string, localRows []syncdomain.LocalStateRow, vi
 }
 
 // recreatedSourceVacated reports whether OneDrive no longer holds key at
-// source once the plan's moves have run.
+// source, in any spelling, once the plan's moves have run.
 func recreatedSourceVacated(composition *moveComposition, key string, node *moveNode, source string) bool {
-	return node.paths[moveCoordRemote] != source || movedAwayOnOneDrive(composition, key, source)
+	return namekey.OfPath(node.paths[moveCoordRemote]) != namekey.OfPath(source) || movedAwayOnOneDrive(composition, key, source)
 }

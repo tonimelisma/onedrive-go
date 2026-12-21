@@ -400,7 +400,8 @@ func rebaseLocalWritesToLocalFolderPositions(
 	rebased = make([]syncdomain.Action, 0, len(actions))
 	for i := range actions {
 		action := actions[i]
-		if action.Type == syncdomain.ActionLocalMove || !writesLocally(&action) || deletesWhatIsHere(&action) {
+		if action.Type == syncdomain.ActionLocalMove || followsItsOwnMove(&action) ||
+			!writesLocally(&action) || deletesWhatIsHere(&action) {
 			rebased = append(rebased, action)
 			continue
 		}
@@ -419,6 +420,15 @@ func rebaseLocalWritesToLocalFolderPositions(
 	}
 
 	return rebased, needlessCopies
+}
+
+// followsItsOwnMove reports the download of an edit OneDrive made to an item
+// it also moved (composedRemoteEditDownload): it runs after the item's move
+// here and replaces the copy where that move puts it, so its path is composed
+// already. Sent to where a folder above still sits, it found no copy there,
+// and the folder's move waited for it on every pass.
+func followsItsOwnMove(action *syncdomain.Action) bool {
+	return action.Type == syncdomain.ActionDownload && action.MovedLocalPath != ""
 }
 
 // deletesWhatIsHere reports a local delete of the entry this computer has at

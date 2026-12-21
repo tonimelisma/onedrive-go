@@ -20,6 +20,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strings"
 
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
@@ -173,9 +174,10 @@ func (s *SyncStore) commitObservationTx(
 //     Parking before the deletes also lifts a child that moved out of a
 //     deleted folder clear of the folder's subtree delete.
 //  2. Tombstones (and synthesized orphan deletes) are applied.
-//  3. Live items are applied in window order and take their final paths.
-//     Only a path still held by a row outside this window's moves makes a
-//     newcomer a twin, which is then a real one (store_remote_twins.go).
+//  3. Live items take their final paths, folders above others first and
+//     otherwise in window order (parentsFirst). Only a path still held by a
+//     row outside this window's moves makes a newcomer a twin
+//     (store_remote_twins.go).
 //  4. A parked row the window did not place (a stale placeholder echo) goes
 //     back to its old path, and every path freed by parking is offered to a
 //     twin shadowed at it.
@@ -185,7 +187,7 @@ func (s *SyncStore) commitObservationTx(
 func (s *SyncStore) applyObservationWindowTx(
 	ctx context.Context, tx sqlTxRunner, events []syncdomain.ObservedItem,
 ) ([]*syncdomain.BaselineEntry, error) {
-	window := latestObservationPerItem(events)
+	window := parentsFirst(latestObservationPerItem(events))
 
 	parked, err := s.parkMovingRemoteRowsTx(ctx, tx, window)
 	if err != nil {
@@ -225,6 +227,23 @@ func latestObservationPerItem(events []syncdomain.ObservedItem) []*syncdomain.Ob
 			window = append(window, &events[i])
 		}
 	}
+
+	return window
+}
+
+// parentsFirst orders the window's items by the depth of their paths, items of
+// one depth in window order. A folder that moved carries the rows below it
+// that the window does not name to its new path, so an item applied below that
+// path before the folder could hold the path of one of them: a file OneDrive
+// moved into a folder it then deleted is reported by neither (R-2.17.2), and
+// its row, carried to where another file had taken its name, failed the
+// window's transaction, and with it every later pass. Applied after the
+// folder, the newcomer finds the path held and waits as a twin until the full
+// check that the folder's delete brings forward removes the row.
+func parentsFirst(window []*syncdomain.ObservedItem) []*syncdomain.ObservedItem {
+	slices.SortStableFunc(window, func(a, b *syncdomain.ObservedItem) int {
+		return strings.Count(a.Path, "/") - strings.Count(b.Path, "/")
+	})
 
 	return window
 }

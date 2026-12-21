@@ -27,8 +27,10 @@ import (
 //
 //   - the same location on both sides: nothing moves, the baseline is re-keyed
 //     (D-050);
-//   - different locations: OneDrive's wins and the local copy is moved to it
-//     (R-2.17.6, D-051). Neither choice loses data; remote-wins needs no remote
+//   - on OneDrive the same name in another case: the local one wins, since the
+//     item leaves that name (respelledOnly);
+//   - different locations otherwise: OneDrive's wins and the local copy is
+//     moved to it (R-2.17.6, D-051). Neither choice loses data; remote-wins needs no remote
 //     mutation, so the local rename is the cheapest correct repair, and it is
 //     the same rule that breaks cycles;
 //   - a cycle (local A→B/A while OneDrive moved B→A/B): the remote move is kept
@@ -378,6 +380,14 @@ func sameLocation(a, b moveLocation) bool {
 	return a.parent == b.parent
 }
 
+// respelledOnly reports that a side renamed an item in its folder and the new
+// name is the old one to OneDrive, which ignores case.
+func respelledOnly(from, to moveLocation) bool {
+	from.name, to.name = string(namekey.OfPath(from.name)), string(namekey.OfPath(to.name))
+
+	return sameLocation(from, to)
+}
+
 func unsyncedParentDir(parent string) string {
 	return parent[len(unsyncedParentPrefix)+1:]
 }
@@ -411,6 +421,11 @@ func (c *moveComposer) chooseTarget(n *moveNode) {
 		c.target[n.key], c.origin[n.key] = remote, moveTargetFromRemote
 	case sameLocation(local, remote):
 		c.target[n.key], c.origin[n.key] = remote, moveTargetAgreed
+	case respelledOnly(baseline, remote) && !respelledOnly(baseline, local):
+		// OneDrive changed only the case of the name the item leaves here.
+		// Moved back to it, the item met whatever the user put at the name,
+		// which is one name to OneDrive, and each waited for the other.
+		c.target[n.key], c.origin[n.key] = local, moveTargetFromLocal
 	default:
 		c.target[n.key], c.origin[n.key] = remote, moveTargetFromRemote
 		c.notices = append(c.notices, c.notice(moveNoticeDivergentRename, n))

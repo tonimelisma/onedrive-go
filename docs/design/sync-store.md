@@ -640,7 +640,14 @@ it here, and the delta that follows reports both, in either order; dropped on
 the folder's tombstone, the intent left the file's empty item to read as
 someone else's, a conflict copy of the user's file and the empty one
 downloaded in its place (`TestCommitObservation_AFolderDeletedAtThePathKeepsTheIntent`,
-chaos seed 63). An attempt known to have created nothing clears the intent, unless an earlier
+chaos seed 63). So does a file's deletion there
+(`observationLeavesIntent`): a file deleted on OneDrive and edited here is
+uploaded again at its path, or the client's own delete echoes at the path its
+folder has since moved to, and after a crash that deletion arrives with the
+new empty item
+(`TestCommitObservation_AFileDeletedAtThePathKeepsTheIntent`,
+`TestCrash_ReuploadOfADeletedFileKeepsItsNameWhenTheDeleteIsReportedAfterTheCrash`).
+An attempt known to have created nothing clears the intent, unless an earlier
 attempt left a fresh intent without an item at the path before it: that
 attempt's outcome is still unknown, so a refusal short of a 409 keeps it
 (`TestUploadNewFile_RefusedRetryKeepsTheIntentOfAnEarlierLostCreate`). An attempt that was
@@ -868,7 +875,14 @@ OneDrive. `applyObservationWindowTx` (R-2.12.7) therefore:
 2. parks every live item whose row holds a real path other than the one it
    is reported at at `:park:<itemID>`, subtree included (shadowed twins hold
    no real path and are not parked);
-3. applies tombstones and orphan deletes, then live items in window order;
+3. applies tombstones and orphan deletes, then live items, folders above
+   others first and otherwise in window order (`parentsFirst`), so a moved
+   folder places the rows it carries before anything new lands below it: the
+   row of a file moved into a folder OneDrive then deleted, which the window
+   never names, is one of them, and the file that took its name waits as a
+   twin until the full check the delete brings forward (R-2.17.2) instead of
+   failing the commit
+   (`TestRunOnce_AFileSwappedIntoADeletedFolderDoesNotStopTheDrive`);
 4. returns any parked row the window did not place to its old path,
    re-rooted under the current path of its nearest parked ancestor (old paths
    are read before anything is parked, so a child carried along by its

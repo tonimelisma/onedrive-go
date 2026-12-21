@@ -166,7 +166,9 @@ func (r *modelRun) localHardLink(tree map[string]string) []syncfixture.ModelEdit
 	require.NoError(r.t, os.Link(r.localAbs(src), r.localAbs(dst)))
 	r.logf("local hard link %s -> %s", dst, src)
 
-	return []syncfixture.ModelEdit{{Side: syncfixture.ModelLocalSide, Kind: syncfixture.ModelOpCreateFile, Path: dst, Content: tree[src]}}
+	return []syncfixture.ModelEdit{{
+		Side: syncfixture.ModelLocalSide, Kind: syncfixture.ModelOpCreateFile, Path: dst, Content: tree[src], HardLink: true,
+	}}
 }
 
 // localMoveThenRecreate moves an entry away and creates a new one of the
@@ -278,7 +280,7 @@ func (r *modelRun) remoteDeleteAndRecreate(tree map[string]string) []syncfixture
 	if p == "" {
 		return nil
 	}
-	r.remote.deleteAt(r.t, p)
+	r.deleteRemotely(p)
 	edits := []syncfixture.ModelEdit{{Side: syncfixture.ModelRemoteSide, Kind: syncfixture.ModelOpDelete, Path: p}}
 	if tree[p] == syncfixture.ModelFolderSentinel {
 		r.remote.mkdirAt(r.t, p)
@@ -314,13 +316,14 @@ func (r *modelRun) crossEdit(label string) []syncfixture.ModelEdit {
 }
 
 // sharedEntries is every entry both sides hold at the same path with the
-// same content.
+// same content. An entry only here is not shared, an empty file (a crash's
+// placeholder, downloaded) no more than any other.
 func (r *modelRun) sharedEntries() map[string]string {
 	local := r.localTree()
 	remote := r.remote.tree()
 	shared := map[string]string{}
 	for p, content := range local {
-		if remote[p] == content {
+		if online, ok := remote[p]; ok && online == content {
 			shared[p] = content
 		}
 	}
