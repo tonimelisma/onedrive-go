@@ -14,7 +14,7 @@ import (
 
 // errFolderTransferPlanned reports a reconciliation row that maps a folder to
 // a content transfer. Folders are created, moved or deleted, never uploaded
-// or downloaded (D-057); a row that says otherwise is a comparison bug, and
+// or downloaded; a row that says otherwise is a comparison bug, and
 // it fails the plan like a row outside the decision table (R-6.2.16):
 // dropped, the path would silently stop syncing.
 var errFolderTransferPlanned = errors.New("syncplan: folder planned as a content transfer")
@@ -681,7 +681,7 @@ func buildActionsForReconciliation(
 }
 
 // buildKeepBothActions resolves a conflict between entries of different types
-// at one path (D-059, D-059a): the local entry, file or folder, is renamed to
+// at one path: the local entry, file or folder, is renamed to
 // a conflict copy (uploaded later as new content), then OneDrive's item takes
 // the path as what it is: a folder is created locally, a file downloaded into
 // the now-missing target. No content of either side is deleted.

@@ -136,7 +136,7 @@ type observationIssueTruthVerdict struct {
 //
 // A value outside the enum cannot come from the store, which refuses an
 // unknown stored issue type (ParseIssueType). Should one appear anyway, its
-// path is unavailable on both sides: unknown is not absent (D-005). It bounds
+// path is unavailable on both sides: unknown is not absent. It bounds
 // no subtree by its type, because nothing says what it would cover; the
 // subtree boundaries are read scope keys and remote twins.
 func truthVerdictForIssueType(issueType IssueType) observationIssueTruthVerdict {

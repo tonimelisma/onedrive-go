@@ -31,7 +31,7 @@ const maxAsideNameBytes = 255
 //
 // The destination is not simply deleted first: a copy that fails afterwards
 // (quota, a monitor "failed", a timeout, Ctrl-C) would leave the user with
-// neither file outside the recycle bin (D-082). Graph has no atomic replace
+// neither file outside the recycle bin. Graph has no atomic replace
 // for copy or move, and the rename-aside keeps the original one undo away at
 // every step.
 func replaceDestination(

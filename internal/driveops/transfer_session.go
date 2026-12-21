@@ -88,12 +88,12 @@ const placeholderRemovalTimeout = 10 * time.Second
 //
 //   - A record for different content is canceled on the server before it is
 //     dropped: leaked sessions hold quota and, on Business, block a new
-//     session for the same item (D-037).
+//     session for the same item.
 //   - A resume whose session is gone, and a final fragment that failed, look
 //     the item up first: when it already holds these bytes the upload
 //     committed and is adopted, instead of uploading the whole file again,
-//     possibly forever for a file whose commit outlasts the response timeout
-//     (D-036). A lookup that fails leaves the outcome unknown: the record
+//     possibly forever for a file whose commit outlasts the response timeout.
+//     A lookup that fails leaves the outcome unknown: the record
 //     stays, and the error carries the lookup's failure only
 //     (uploadOutcomeUnknownError).
 //   - A session that is gone before its expiry while the item holds other

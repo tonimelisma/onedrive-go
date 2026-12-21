@@ -20,7 +20,7 @@ const (
 	keepAliveCount                = 3
 	// HTTP/2 health checks: TCP keepalive cannot see a stream whose peer
 	// stopped answering on a live connection, so an idle HTTP/2 connection
-	// is pinged, and one whose ping goes unanswered is closed (D-045).
+	// is pinged, and one whose ping goes unanswered is closed.
 	http2SendPingTimeout = 30 * time.Second
 	http2PingTimeout     = 15 * time.Second
 

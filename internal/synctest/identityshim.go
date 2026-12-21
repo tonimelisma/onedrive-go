@@ -15,7 +15,7 @@ import (
 // IdentityRule makes the entry at Path report a chosen filesystem identity.
 // The kernel cannot be made to reuse an inode, but a rule can report a new
 // entry with a deleted entry's inode, which is what ext4 or tmpfs may do
-// after a delete and a create (D-094).
+// after a delete and a create.
 type IdentityRule struct {
 	// Path is the exact sync-root-relative slash path the rule applies to.
 	Path string

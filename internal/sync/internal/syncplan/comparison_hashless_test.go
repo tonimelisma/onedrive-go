@@ -103,7 +103,7 @@ func TestPlanCurrentState_MatchingHashesStillCompareEqual(t *testing.T) {
 
 // Validates: R-2.2.7, R-6.2.11
 //
-// Zero-byte files carry no hash on OneDrive Business (D-059b). An empty file
+// Zero-byte files carry no hash on OneDrive Business. An empty file
 // present on both sides with no baseline used to become a create/create
 // conflict and a conflict copy of nothing; two known empty sizes prove the
 // copies equal.
@@ -166,7 +166,7 @@ func actionTypesOf(actions []syncdomain.Action) []syncdomain.ActionType {
 
 // Validates: R-2.2.6
 //
-// Folders are created, moved or deleted, never transferred as content (D-057).
+// Folders are created, moved or deleted, never transferred as content.
 // A reconciliation row that says otherwise is a comparison bug; it must not
 // reach the executor, where it failed and was replanned on every pass.
 func TestBuildActionsForReconciliation_RefusesFolderTransfers(t *testing.T) {

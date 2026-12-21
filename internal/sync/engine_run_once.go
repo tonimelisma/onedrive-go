@@ -711,7 +711,7 @@ func (flow *observation) observeRemoteFullWithShortcutTopology(
 	// Full enumeration: empty token returns ALL items as create/modify
 	// events, plus the raw ID of every live item Graph returned. The seen set
 	// is the raw IDs: an item the converter dropped was still enumerated, and
-	// building seen from events synthesized a delete for it (D-008).
+	// building seen from events synthesized a delete for it.
 	events, token, topology, seen, err := obs.FullEnumerationWithShortcutTopology(ctx)
 	if err != nil {
 		return fullRemoteObservation{}, fmt.Errorf("sync: full remote refresh delta: %w", err)

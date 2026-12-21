@@ -176,7 +176,7 @@ func TestComposeMoves_DivergentRenameKeepsTheOneDriveName(t *testing.T) {
 // Validates: R-2.17.6
 //
 // Local A→B/A while OneDrive moved B→A/B. Applied as two independent moves,
-// each folder ended up inside the other (D-055). The remote move is kept and
+// each folder ended up inside the other. The remote move is kept and
 // the local one undone, so local follows OneDrive: A at the top, B inside it.
 func TestComposeMoves_CrossMoveCycleKeepsTheRemoteMove(t *testing.T) {
 	t.Parallel()
@@ -2237,7 +2237,7 @@ func TestPlanBuiltActions_AHeldRebasedCreateLogsTheFolderItWaitsFor(t *testing.T
 
 // Validates: R-2.17.6
 //
-// Dependency edges for nested moves (D-054): work under a move's destination
+// Dependency edges for nested moves: work under a move's destination
 // waits for it, a child leaving a moving folder goes first, a move onto a
 // vacated path waits for the vacating move, and a create at a remotely moved
 // item's old path waits for that move.
@@ -2732,8 +2732,8 @@ func TestBuildDependencies_FileRebasedBelowAnotherFoldersVacatedPath(t *testing.
 
 // Validates: R-2.17.6
 //
-// A dependency cycle drops only the actions on it and their dependents
-// (D-059c): a cycle never stops the rest of the plan.
+// A dependency cycle drops only the actions on it and their dependents:
+// a cycle never stops the rest of the plan.
 func TestIsolateDependencyCycles_KeepsUnrelatedWork(t *testing.T) {
 	t.Parallel()
 

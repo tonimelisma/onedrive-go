@@ -52,9 +52,9 @@ sync's rooted target, which never creates a parent. The final mode
 is the replaced file's permission bits, or 0666 minus the umask for a new
 file; the umask is read once per `TransferManager` from `/proc/self/status`
 on Linux, or by creating a probe file elsewhere, since reading it with
-`umask(2)` would change it for every other goroutine (D-044, R-5.10.2). ACLs, extended attributes and Finder tags of a replaced file are not
+`umask(2)` would change it for every other goroutine (R-5.10.2). ACLs, extended attributes and Finder tags of a replaced file are not
 carried over. The fsync before the rename and the directory sync after it
-make the download durable before success is reported (D-042). Evidence:
+make the download durable before success is reported. Evidence:
 `TestDownloadToFile_FsyncsBeforeRenameAndSyncsDirAfter`,
 `TestDownloadToFile_PreservesExistingTargetMode`,
 `TestDownloadToFile_NewFileAndParentHonourUmask`,
@@ -291,7 +291,7 @@ metadata, it never empties a file) or `Mismatch`. A mismatch is
 read back by ID once, because server processing can briefly show pre-commit
 facts, and then fails with `ErrUploadVerificationFailed`: it used to be an
 Info line and a success, so the baseline recorded different bytes on each
-side as converged, forever (D-035). An upload completion without an item
+side as converged, forever. An upload completion without an item
 (`graph.ErrUploadCompletedWithoutItem`) is looked up by ID, or for a create
 by its name in the parent (`FindExistingChild`: one read of the name, the
 parent's listing only when the read cannot settle it; a folder holding the
@@ -313,7 +313,7 @@ Evidence: `TestTransferManager_Upload_PersonalHashMismatchFails`,
 
 Before 2026-10-25 files up to 4 MiB were PUT and then PATCHed, which live
 probe 7 showed makes two versions per upload on Personal as well as Business
-for the same two requests a session takes (D-034). Evidence:
+for the same two requests a session takes. Evidence:
 `TestUpload_SmallFileUsesSessionWithFileSystemInfo`,
 `TestUpload_ZeroByteMtimePatchFailureReturnsUploadedItem`,
 `TestUploadFile_ZeroByteMtimeNotAppliedStillSucceeds`.
@@ -477,13 +477,13 @@ action runs, so no record of an upload in flight is dropped. Before
 2026-11-23 such a record stayed until `CleanStale` removed it after 7 days,
 and its server session was never canceled. A record for other content is canceled on
 the server before it is dropped, and so is one whose resume fails for any
-reason but shutdown (D-037, R-5.6.13); records carry the session's
+reason but shutdown (R-5.6.13); records carry the session's
 `ExpiresAt`. A failed final fragment (`graph.FinalFragmentError`), a resume
 whose session is gone, or a resume whose session status lists no range left
 to upload (`graph.ErrUploadSessionComplete`: every byte arrived and the item
 is committed or committing) looks the item up first and adopts it only when
 it is provably the upload's own commit, so a commit that outlasted its
-response is never uploaded again (D-036, R-5.6.12). The empty status used to
+response is never uploaded again (R-5.6.12). The empty status used to
 parse as an error and drop the session, so a multi-GB file whose final
 fragment outlasted its response and was looked up before the server had
 committed was uploaded a second time. A matching QuickXor proves it. A
@@ -682,7 +682,7 @@ under the action's context. Evidence:
 `TestComputeQuickXorHashContext_ChunkedReadMatchesSinglePass`,
 `TestTransferManager_UploadFile_CanceledContextStopsAtTheHash`,
 `TestWorkerPool_StopReturnsWhileWorkerHashesBeforeUpload`,
-`TestExecutor_LocalMove_DestinationHashStopsWhenTheContextEnds`. `SelectHash` returns only an item's QuickXorHash: SHA-256 and SHA-1 can never equal a local QuickXor digest, so the old fallback made such items fail every verification and never compare equal (D-041). An item with SHA digests only is hashless, and its size is the evidence (`TestSelectHash_ReturnsOnlyQuickXor`).
+`TestExecutor_LocalMove_DestinationHashStopsWhenTheContextEnds`. `SelectHash` returns only an item's QuickXorHash: SHA-256 and SHA-1 can never equal a local QuickXor digest, so the old fallback made such items fail every verification and never compare equal. An item with SHA digests only is hashless, and its size is the evidence (`TestSelectHash_ReturnsOnlyQuickXor`).
 
 ## Download Verification
 
@@ -695,7 +695,7 @@ downloads again. After the last attempt only a deterministic server
 transform is accepted (`acceptsServerTransform`: the same bytes at the
 reported size every time, with a hash to differ from); anything else fails
 with `ErrDownloadIntegrity`, which sync reports as `download_integrity`, and
-the existing local file is never replaced (D-038, D-039, R-5.5.1, R-5.8.2).
+the existing local file is never replaced (R-5.5.1, R-5.8.2).
 An accepted transform sets `DownloadResult.AcceptedMismatch` and keeps
 OneDrive's reported hash as `EffectiveRemoteHash`: recording the local hash
 there made every later pass see a remote change and download the file again.
@@ -729,7 +729,7 @@ A partial file's name carries the remote version (`~v` plus 12 hex digits
 of the QuickXorHash, or of the eTag for a hashless item), so a resume only
 ever appends to bytes of the same version; the graph boundary also checks
 that the item is still that version and that the answer is a 206 whose
-Content-Range starts at the partial's length (D-040, R-5.2.2). `If-Range` is
+Content-Range starts at the partial's length (R-5.2.2). `If-Range` is
 deliberately not sent: the eTag format the download CDN compares is
 unprobed, and a mismatch would turn every resume into a full download; the
 version check plus the Content-Range check give the same protection. A partial

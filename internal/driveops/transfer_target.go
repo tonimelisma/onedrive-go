@@ -24,7 +24,7 @@ import (
 // the old download path ran MkdirAll on the target's parent and used
 // absolute paths for every write, so a local rename between planning and
 // dispatch re-created an empty folder holding the download, and a parent
-// swapped for a symlink redirected the write outside the sync root (D-043).
+// swapped for a symlink redirected the write outside the sync root.
 type TargetFS interface {
 	// PrepareParent makes sure dir can hold the download. The CLI creates
 	// it; sync requires that it already exists as the plan observed it.
@@ -169,7 +169,7 @@ func probeUmaskWithFile() os.FileMode {
 // downloadedFileMode is the mode the finished download gets: the replaced
 // target's permission bits (Perm drops setuid, setgid and sticky, which new
 // bytes must not inherit), so +x and group access survive every remote edit,
-// or the umask default for a new file (D-044, R-5.10.2).
+// or the umask default for a new file (R-5.10.2).
 func (tm *TransferManager) downloadedFileMode(target TargetFS, targetName string) (os.FileMode, error) {
 	info, err := target.Stat(targetName)
 	switch {

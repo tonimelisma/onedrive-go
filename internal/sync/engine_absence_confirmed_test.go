@@ -21,7 +21,7 @@ import (
 // A complete enumeration returned the item, but the converter dropped it (it
 // now carries a package facet the client does not sync). Building the full
 // refresh's seen set from converted events read that as "gone online" and
-// synthesized a local delete (D-008).
+// synthesized a local delete.
 //
 // Validates: R-6.2.2
 func TestFullRefresh_ItemTheConverterSkipsIsNotSynthesizedAsDelete(t *testing.T) {
@@ -260,7 +260,7 @@ func TestFullRefresh_OrphanStillLiveOnOneDriveIsNotDeleted(t *testing.T) {
 // position, which never reports that item again, so only the next full rescan
 // can judge it, and that was a day away: until then a file OneDrive replaced
 // by a folder stayed in the remote mirror, the folder was shown as a name
-// twin, and its contents were not synced (chaos Graph layer, D-092, seed 4).
+// twin, and its contents were not synced (chaos Graph layer, seed 4).
 // An undecided orphan pulls the next full rescan forward.
 func TestFullRefresh_UndecidedOrphanPullsTheNextRescanForward(t *testing.T) {
 	t.Parallel()

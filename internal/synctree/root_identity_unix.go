@@ -29,7 +29,7 @@ import (
 // fsid are proxies that churn on FUSE, SMB and FAT mounts and on macOS fsid
 // renumbering, and they can repeat: rm -rf and mkdir of the same path may get
 // the inode back. The token is the folder's own name for itself, so when the
-// recorded identity has one it alone decides (D-001). Filesystems without
+// recorded identity has one it alone decides. Filesystems without
 // user extended attributes leave it empty and fall back to inode and fsid.
 //
 // BirthTime is the folder's creation time in Unix nanoseconds, or zero when

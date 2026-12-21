@@ -26,7 +26,7 @@ import (
 // they are the ones that destroy data when containment is skipped.
 //
 // It is exported for one purpose: Root.Interpose, the seam tests use to put
-// an emulated filesystem under the sync tree (D-094).
+// an emulated filesystem under the sync tree.
 type Handle interface {
 	Open(name string) (*os.File, error)
 	OpenFile(name string, flag int, perm os.FileMode) (*os.File, error)

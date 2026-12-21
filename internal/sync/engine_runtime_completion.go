@@ -49,7 +49,7 @@ func (flow *engineFlow) applyRuntimeCompletionStage(
 	flow.deps.activity(r, &decision, flow.conditionStartsWith(&decision, r))
 	if decision.Class != errclass.ClassSuperseded {
 		// The action ran: whatever came of it, its supersedes were not
-		// consecutive, so a wedge streak (D-059d) starts over.
+		// consecutive, so a wedge streak starts over.
 		flow.clearSupersedeStreak(r)
 	}
 
@@ -343,8 +343,8 @@ func (flow *engineFlow) persistAndHoldFailure(
 // failure that crosses a sliding window), it is that scope's first blocked
 // work, recorded blocked under it and held for the scope's trial. Recorded as
 // ordinary retry work first, it left the new scope with no blocked work at
-// all, which the persisted invariants forbid (found by the chaos Graph layer,
-// D-092): a scope with nothing to trial is dead state. The scope row and the
+// all, which the persisted invariants forbid (found by the chaos Graph layer):
+// a scope with nothing to trial is dead state. The scope row and the
 // blocked row are written in one transaction, the scope row first, since the
 // blocked row references it.
 func (flow *engineFlow) persistFailureWithScopeEffects(

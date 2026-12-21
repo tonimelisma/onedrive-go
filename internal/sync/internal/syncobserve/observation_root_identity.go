@@ -18,7 +18,7 @@ import (
 // own store: the fingerprint recorded with the first committed local
 // snapshot. Without that, an unmounted disk, a wiped tmpfs, or a symlinked
 // root re-pointed at an empty folder scans successfully with zero entries,
-// and every synced file is planned as a remote delete (D-001).
+// and every synced file is planned as a remote delete.
 
 // ResolveSyncRootPath returns the folder the sync tree is opened on. When the
 // configured sync folder is itself a symbolic link, the tree is opened on its

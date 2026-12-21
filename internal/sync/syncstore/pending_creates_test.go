@@ -47,7 +47,7 @@ func TestCommitObservation_OwnPlaceholderIsAdoptedAsEmptySyncedContent(t *testin
 // which only says what was synced, not what OneDrive holds. Treated as the
 // path's occupant, it kept the placeholder from being adopted: the user's
 // file became a conflict copy and the empty item was downloaded in its place
-// (found by the chaos Graph layer, D-092).
+// (found by the chaos Graph layer).
 func TestCommitObservation_PlaceholderReplacesTheBaselineOfAnItemOneDriveDeleted(t *testing.T) {
 	t.Parallel()
 
@@ -86,7 +86,7 @@ func TestCommitObservation_PlaceholderReplacesTheBaselineOfAnItemOneDriveDeleted
 // at the old name, and the create stops after the empty item. The renamed
 // item's baseline row still holds the old name, which OneDrive had freed;
 // the placeholder is adopted there, and the renamed item stays in
-// remote_state at its new name (chaos Graph layer, D-092, seed 15).
+// remote_state at its new name (chaos Graph layer, seed 15).
 func TestCommitObservation_PlaceholderReplacesTheBaselineOfAnItemMovedAway(t *testing.T) {
 	t.Parallel()
 

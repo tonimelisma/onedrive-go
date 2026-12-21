@@ -74,7 +74,7 @@ func (w *addErrWatcher) removedPaths() []string {
 }
 
 // ---------------------------------------------------------------------------
-// D-078: resource-limit failures fall back instead of ending local sync
+// Resource-limit failures fall back instead of ending local sync
 // ---------------------------------------------------------------------------
 
 // Validates: R-2.8.22
@@ -145,7 +145,7 @@ func TestWatch_NewDirectoryEMFILEStopsWatchingForFallback(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------
-// D-077: a renamed or removed directory drops its descendants' watches
+// A renamed or removed directory drops its descendants' watches
 // ---------------------------------------------------------------------------
 
 // Validates: R-2.8.14

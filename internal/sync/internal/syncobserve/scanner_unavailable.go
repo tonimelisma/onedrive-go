@@ -21,12 +21,12 @@ import (
 // remote delete, and for a folder none beneath it):
 //
 //   - a synced path now occupied by a symlink sync does not follow, or by a
-//     FIFO, socket or device (D-004);
+//     FIFO, socket or device;
 //   - a synced item renamed to a name OneDrive refuses or a path too long, or
-//     into an excluded name such as a dotfile (D-004, R-6.2.14), recognized by its
+//     into an excluded name such as a dotfile (R-6.2.14), recognized by its
 //     filesystem identity reappearing under the skipped name;
 //   - a folder that is a mount point for another filesystem, which sync does
-//     not cross by default (D-003, R-6.2.15). The boundary is a read boundary, so
+//     not cross by default (R-6.2.15). The boundary is a read boundary, so
 //     whatever the baseline holds beneath it stays unavailable, and an
 //     unmounted disk leaves an empty folder that never held synced content.
 //
@@ -261,7 +261,7 @@ func (o *LocalObserver) isForeignMountPoint(
 // flaggedMountIsGone reports whether a folder recorded as a crossed mount
 // point no longer holds that filesystem: it now sits on its parent's device,
 // so the disk is not mounted and its synced content is unavailable, not
-// deleted (D-003). A flagged folder still on its own device is the mounted
+// deleted. A flagged folder still on its own device is the mounted
 // disk, and emptying it is an ordinary delete the hold judges. Call after
 // isForeignMountPoint recorded the folder's device.
 func (o *LocalObserver) flaggedMountIsGone(availability *scanAvailability, dbRelPath string) bool {
@@ -306,8 +306,7 @@ func MountBoundarySkippedItem(dbRelPath string) syncdomain.SkippedItem {
 }
 
 // recordUnreadableEntry turns an entry the walk listed but could not stat
-// into a read boundary. Only "it vanished" is absence; an I/O error is not
-// (D-005).
+// into a read boundary. Only "it vanished" is absence; an I/O error is not.
 func recordUnreadableEntry(skipped *[]syncdomain.SkippedItem, dbRelPath string, err error) {
 	if errors.Is(err, fs.ErrNotExist) {
 		return

@@ -169,7 +169,7 @@ func (o *RemoteObserver) FullDeltaWithShortcutTopology(
 // it converted into an event. Absence from a complete enumeration is the
 // evidence a full refresh deletes on, so it must be absence from what Graph
 // returned, not from what the converter kept: an item it skipped (an orphan
-// whose parent it could not fetch, for one) was still there (D-008).
+// whose parent it could not fetch, for one) was still there.
 func (o *RemoteObserver) FullEnumerationWithShortcutTopology(
 	ctx context.Context,
 ) ([]syncdomain.RemoteItem, string, syncshortcut.ShortcutTopologyBatch, map[string]struct{}, error) {

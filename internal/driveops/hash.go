@@ -22,7 +22,7 @@ const hashReadChunkSize = 1 << 20
 // side computes: QuickXorHash, or "" for an item without one (some SharePoint
 // files). An item that carries only SHA-256 or SHA-1 digests is hashless
 // here, since those can never equal a local QuickXor digest, and its size is
-// the evidence (D-041). SHA digests stay on the item for diagnostics.
+// the evidence. SHA digests stay on the item for diagnostics.
 func SelectHash(item *graph.Item) string {
 	if item == nil {
 		return ""

@@ -20,13 +20,13 @@ import (
 // through without setting a field (R-6.10.29).
 type Hooks struct {
 	// CrashAt is called at each crash point (crash_points.go): an error
-	// stops the operation there as a crash would (D-091).
+	// stops the operation there as a crash would.
 	CrashAt func(point string) error
 	// HashFile replaces the QuickXorHash of a file by path.
 	HashFile func(ctx context.Context, filePath string) (string, error)
 	// HashReader replaces the QuickXorHash of an open descriptor, which
 	// destructive actions verify the exact inode they then remove or
-	// replace through (D-010).
+	// replace through.
 	HashReader func(ctx context.Context, r io.Reader) (string, error)
 	// StoreAccessTimeout, when positive, shortens the bound of every store
 	// access the executor runs detached from its action's context.

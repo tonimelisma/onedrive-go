@@ -213,7 +213,7 @@ func runMv(cmd *cobra.Command, args []string, force bool) error {
 	}
 
 	// With --force, an existing destination is set aside, not deleted, until
-	// the move has landed (D-082). When the existing file is the source itself
+	// the move has landed. When the existing file is the source itself
 	// (two paths to one item) there is nothing to set aside.
 	replaced := dest
 	if isSelfReference(sourceItem.ID, dest) {

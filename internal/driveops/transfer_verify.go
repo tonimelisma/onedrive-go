@@ -18,7 +18,7 @@ import (
 // match the bytes that were sent, outside the known server-enrichment class.
 // It is never reported as a success: a baseline recording "local = what we
 // sent, remote = what OneDrive stored" would leave neither side differing from
-// its half again, a silent, permanent divergence (D-035). Interactive put/cp
+// its half again, a silent, permanent divergence. Interactive put/cp
 // fails, and sync keeps the action as retry work without committing a
 // converged baseline.
 var ErrUploadVerificationFailed = errors.New("OneDrive stored different content than was uploaded")
@@ -164,7 +164,7 @@ func (e *uploadOutcomeUnknownError) Unwrap() error { return e.lookupErr }
 
 // settleUncertainFinalFragment handles an upload whose last fragment may
 // have committed: the encapsulated small-file session canceled itself, but
-// the item is adopted if it is provably ours (D-036). When it is not, the
+// the item is adopted if it is provably ours. When it is not, the
 // create made it and the lookup shows it still empty, the content provably
 // did not land: the empty item is removed now, by its ID (removePlaceholder),
 // and the failure, still the one *graph.CreatedItemError naming the item,

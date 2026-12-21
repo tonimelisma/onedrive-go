@@ -27,7 +27,7 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
 )
 
-// Chaos Graph layer (D-092). chaosGraph wraps the scenario fake's client and,
+// Chaos Graph layer. chaosGraph wraps the scenario fake's client and,
 // while a storm is on, makes the calls fail the ways Graph does, by a seed:
 //
 //   - before the call reaches OneDrive: 429 and 503 with Retry-After, 500,

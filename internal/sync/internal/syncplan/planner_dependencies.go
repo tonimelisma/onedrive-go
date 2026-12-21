@@ -643,7 +643,7 @@ func carriesContentOf(create, deleted *syncdomain.Action) bool {
 	return writes && removes && carried == removed
 }
 
-// addMoveDeps orders moves (D-054). Move composition emits a move only when
+// addMoveDeps orders moves. Move composition emits a move only when
 // these rules give it a consistent place in the plan
 // (planner_move_emit.go), and every rule is expressed in the paths the
 // actions carry:
@@ -955,7 +955,7 @@ func movedSourcePath(a, move *syncdomain.Action) string {
 // createsAtVacatedSource reports a create of a new item at the path a move
 // vacates on the create's side, or below it when the moved item is a file and
 // a new folder takes its path: it must wait for the move (a new local entry
-// at a remotely moved item's old path, D-056).
+// at a remotely moved item's old path).
 func createsAtVacatedSource(a, move *syncdomain.Action) bool {
 	if move.OldPath == "" {
 		return false

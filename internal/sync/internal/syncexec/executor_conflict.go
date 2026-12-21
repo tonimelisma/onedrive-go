@@ -73,7 +73,7 @@ func (e *Executor) vanishedConflictCopySourceOutcome(action *syncdomain.Action) 
 // whole name, marker, ordinal and extension included, stays within
 // maxLocalNameBytes: the stem is trimmed to the room the marker and the
 // ordinal leave, so a second same-second copy of a long name is as writable
-// as the first (D-030). An extension too long to leave room for the marker is
+// as the first. An extension too long to leave room for the marker is
 // trimmed too.
 func conflictCopyPathWithOrdinal(path string, now time.Time, ordinal int) string {
 	stem, ext := syncdomain.ConflictStemExt(filepath.Base(path))

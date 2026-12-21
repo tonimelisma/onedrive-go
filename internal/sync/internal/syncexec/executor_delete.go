@@ -163,7 +163,7 @@ func (e *Executor) DeleteLocalFolder(ctx context.Context, action *syncdomain.Act
 			if e.allBlockersIgnored(relPath, blockers) {
 				// Everything left is content sync deliberately does not own
 				// (an ignored dir, a dotfile under ignore_dotfiles). Failing
-				// here retried forever (D-012). The folder's synced identity
+				// here retried forever. The folder's synced identity
 				// is gone on OneDrive, so drop it from the baseline and keep
 				// the folder with what it still holds. The outcome names the
 				// kept folder, so the planner does not read it as new local
@@ -205,7 +205,7 @@ func (e *Executor) DeleteLocalFolder(ctx context.Context, action *syncdomain.Act
 // DeleteLocalFile takes a file out of the sync folder after verifying that it
 // still holds the synced content, and puts it in the drive's trash (R-6.4.9).
 //
-// Verification and removal are bound to one inode (D-010): the file is
+// Verification and removal are bound to one inode: the file is
 // opened once, its content checked through that descriptor, and only that
 // inode leaves the folder. A file replaced while it was being hashed (an
 // editor's atomic save) is left in place and the delete is superseded. A
@@ -552,7 +552,7 @@ func NamedWithMore(count int, named []string) string {
 
 // validateRemoteDeleteLocalAbsence is the remote-delete mirror of S4: a
 // delete on OneDrive is planned from local absence, so the absence must still
-// hold when it runs (D-011). The item may have come back (a restore, a
+// hold when it runs. The item may have come back (a restore, a
 // lone MOVED_FROM that was really a move within the folder), and the sync
 // folder itself must still be the one the state belongs to, or "absent"
 // means nothing.
@@ -634,7 +634,7 @@ func (e *Executor) exactLocalNameExists(relPath string) bool {
 const RemoteFolderDeleteListLimit = 10000
 
 // validateRemoteFolderDeleteChildren refuses a recursive folder delete that
-// would take content the planner never saw (D-006). A DELETE of a folder
+// would take content the planner never saw. A DELETE of a folder
 // removes everything beneath it, and the folder precondition deliberately
 // skips the folder's eTag (it churns with every descendant change). A child
 // created on OneDrive after observation, or hidden by delta lag, was deleted

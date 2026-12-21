@@ -694,8 +694,8 @@ Built-in local observation policy remains:
   folder and the other is the twin, whichever the walk reaches first; when
   neither is that inode, nothing says which holds the synced content, so both
   are walked and only the collision is reported, since dropping either
-  folder's rows could read synced files as deleted (unknown is not absent,
-  D-005). Removing the twin is no
+  folder's rows could read synced files as deleted (unknown is not absent).
+  Removing the twin is no
   delete of the stored path, which still names the synced item
   (`TestFullScan_UnicodeFormTwinOfSyncedFileIsACollision`,
   `TestFullScan_UnicodeFormFolderTwinOfSyncedFileIsACollision`,
@@ -790,22 +790,22 @@ and a folder issue is a read boundary (`perm:dir:read` scope) covering the
 subtree:
 
 - a synced path now occupied by a symlink sync does not follow, or by a FIFO,
-  socket or device: `local_unsyncable_replacement` at that path (D-004);
+  socket or device: `local_unsyncable_replacement` at that path;
 - a synced item renamed to a name OneDrive refuses, a too-long path, or an
   excluded name (a dotfile under `ignore_dotfiles`, R-6.2.14):
   `local_unsyncable_replacement` at the old synced path, found by matching the
   skipped entry's (device, inode) against baseline identities; a regular file
   with other hard links is not evidence and is skipped;
 - an entry the walk listed but could not stat (any error but ENOENT) and a
-  file whose content could not be hashed: a read boundary or a hash error
-  (D-005), never an empty hash that reads as a change. The hash error is
+  file whose content could not be hashed: a read boundary or a hash error,
+ never an empty hash that reads as a change. The hash error is
   stored as `hash_error`: it covers a panic in a hash worker and any read
   error but "not found" and "permission denied" (which is
   `local_read_denied`); `status` shows it as the `hash_error` condition, and its truth verdict is unavailable local truth
   (`truthVerdictForIssueType`, sync-store.md);
 - a folder whose device differs from its parent's, both read in the same scan,
   is a mount point; unless `cross_filesystems = true` it is not descended and
-  is recorded as `local_mount_boundary` (D-003, R-6.2.15). Devices are only
+  is recorded as `local_mount_boundary` (R-6.2.15). Devices are only
   compared within one scan, because device numbers change between boots;
   the sync folder's own device is required, and a scan that cannot read it
   stops as an unavailable sync folder;

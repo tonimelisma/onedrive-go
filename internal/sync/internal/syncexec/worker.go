@@ -23,7 +23,7 @@ var (
 const minWorkers = 4
 
 // PoolWorkerCount is how many workers a pool runs for a requested count: the
-// floor applies unless the pool is serialized to one worker (D-090). The
+// floor applies unless the pool is serialized to one worker. The
 // engine's slow start doubles toward this same number (R-6.8.25).
 func PoolWorkerCount(requested int, serialize bool) int {
 	if serialize {
@@ -52,7 +52,7 @@ type WorkerPool struct {
 	completions chan syncdomain.ActionCompletion
 
 	// serialize runs exactly one worker, below the minWorkers floor, so a
-	// test's dispatch order is also the execution order (D-090).
+	// test's dispatch order is also the execution order.
 	serialize bool
 	// clock starts the pool's goroutines.
 	clock syncdomain.SyncClock
@@ -79,7 +79,7 @@ type WorkerPoolInputs struct {
 	// Perf is the collector the workers report to; nil reports nowhere.
 	Perf *perf.Collector
 	// Serialize runs exactly one worker, below the minWorkers floor, so a
-	// test's dispatch order is also the execution order (D-090). The engine
+	// test's dispatch order is also the execution order. The engine
 	// passes its test seam through; production's is false.
 	Serialize bool
 	// Clock starts the workers' goroutines: the engine's clock, so a test

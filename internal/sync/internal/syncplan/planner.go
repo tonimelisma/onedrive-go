@@ -230,8 +230,8 @@ func CountByType(actions []syncdomain.Action) map[syncdomain.ActionType]int {
 }
 
 // isolateDependencyCycles builds the dependency graph and removes any actions
-// that sit on a dependency cycle, together with everything that waits on them
-// (D-059c). A cycle is a planner bug, but one bad
+// that sit on a dependency cycle, together with everything that waits on them.
+// A cycle is a planner bug, but one bad
 // pair of actions must not stop every other change from syncing: the rest of
 // the plan runs, and the next pass replans the removed work from current truth.
 // It also returns the removed actions.

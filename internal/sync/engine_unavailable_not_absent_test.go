@@ -126,7 +126,7 @@ func TestRunOnce_SyncedItemsMadeUnrepresentableAreNotDeletedOnline(t *testing.T)
 // A disk mounted inside the sync folder was crossed under cross_filesystems
 // and synced; later it is not mounted, leaving an empty folder on the parent
 // filesystem. Three files are far below the delete-safety hold, so only the
-// recorded mount boundary keeps them from being deleted on OneDrive (D-003).
+// recorded mount boundary keeps them from being deleted on OneDrive.
 //
 // Validates: R-6.2.15
 func TestRunOnce_UnmountedNestedDiskWithFewFilesIsNotDeleted(t *testing.T) {

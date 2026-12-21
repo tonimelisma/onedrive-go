@@ -19,7 +19,7 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/synctree"
 )
 
-// Invariant library (D-095). One assertion of everything a converged sync
+// Invariant library. One assertion of everything a converged sync
 // must hold, shared by the model test and the scenario tests, so each new
 // harness checks the same properties instead of the few its author thought
 // of:

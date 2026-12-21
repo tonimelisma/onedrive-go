@@ -13,7 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// Crash-point harness (D-091). A hook at one commit boundary (crash_points.go)
+// Crash-point harness. A hook at one commit boundary (crash_points.go)
 // takes a snapshot of everything a process killed at that instant leaves
 // behind: the committed state database, the local tree and data directory,
 // and OneDrive as it is. A fresh engine then opens the snapshot and must

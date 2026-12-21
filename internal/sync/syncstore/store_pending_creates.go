@@ -727,7 +727,7 @@ func scanPendingCreate(row *sql.Row) (syncdomain.PendingCreate, bool, error) {
 // still exists elsewhere, reads as a new remote item and is downloaded, so
 // nothing is lost. Kept, the row turned our own empty item into a create
 // conflict: the user's file renamed to a conflict copy and the empty item
-// downloaded in its place (found by the chaos Graph layer, D-092).
+// downloaded in its place (found by the chaos Graph layer).
 //
 // The dropped row's item loses its record too, if it has one (an adopted
 // placeholder renamed online, whose record followed it): kept, the record

@@ -25,7 +25,7 @@ type moveInputs struct {
 	occupancy moveOccupancy
 	frozen    map[string]bool
 	// recreated maps an item's key to the baseline path it moved away from
-	// while a new local entry took that path (rename and recreate, D-056).
+	// while a new local entry took that path (rename and recreate).
 	recreated map[string]string
 	// identified maps a local path to the key of the synced item found there
 	// that SQLite left unpaired (identifiedLocalPosition).
@@ -644,7 +644,7 @@ func movedOntoAPathItsItemLeftOnOneDrive(
 // comparison row is at, which SQLite did not pair with the entry's own row
 // (cmp), while the item ID proves the item sits there:
 //   - the path is another synced item's, which OneDrive deleted (a
-//     replacing move, D-058), while this item also moved here, so its own
+//     replacing move), while this item also moved here, so its own
 //     row is a local move and names no remote target: p renamed q here,
 //     while OneDrive deleted x and moved p/f onto it, and x still stands
 //     here (sitsAtAnotherSyncedItemsPath answers the path freed here);

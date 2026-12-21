@@ -9,7 +9,7 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 )
 
-// benchBaselineItems is a drive-scale baseline (D-098).
+// benchBaselineItems is a drive-scale baseline.
 const benchBaselineItems = 100_000
 
 // BenchmarkBaselineLookups times what the scanner and the planner ask the

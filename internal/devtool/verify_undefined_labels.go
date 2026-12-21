@@ -12,11 +12,11 @@ import (
 )
 
 // undefinedLabelPattern matches the labels nothing in the repository defines:
-// a principle label such as "P-4", and an identifier of the dissolved backlog,
-// such as "B-207", or "_B207_" where it is part of a Go name. A rule is a
-// requirement and new work is a GitHub issue, which is what code and docs
-// cite.
-var undefinedLabelPattern = regexp.MustCompile(`\b(?:P-\d+|B-\d{3})\b|_B\d{3}_`)
+// a principle label such as "P-4", an identifier of the dissolved backlog,
+// such as "B-207", or "_B207_" where it is part of a Go name, and a defect
+// audit's identifier, such as "D-059c". A rule is a requirement and new work
+// is a GitHub issue, which is what code and docs cite.
+var undefinedLabelPattern = regexp.MustCompile(`\b(?:P-\d+|B-\d{3}|D-\d{3}[a-z]?)\b|_B\d{3}_`)
 
 func runUndefinedLabels(
 	_ context.Context,

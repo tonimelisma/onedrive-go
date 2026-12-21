@@ -171,7 +171,7 @@ func (c *Client) doPreAuth(
 	switch {
 	case resp.StatusCode == http.StatusUnauthorized:
 		// The URL's own credential was refused; the account sign-in was never
-		// involved, so this must not read as ErrUnauthorized (D-072).
+		// involved, so this must not read as ErrUnauthorized.
 		graphErr.Err = ErrPreAuthURLRejected
 	case resp.Header.Get(headerVirusInfected) != "":
 		graphErr.Err = ErrMalwareDetected

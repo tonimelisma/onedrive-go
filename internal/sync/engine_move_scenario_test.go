@@ -196,7 +196,7 @@ func TestRunOnce_RemoteRenameAppliedLocallyDoesNotReupload(t *testing.T) {
 func TestRunOnce_LocalRenameKeepsTheRemoteModificationTime(t *testing.T) {
 	t.Parallel()
 
-	// Manual test D-150: renaming a synced file locally left its OneDrive
+	// Renaming a synced file locally left its OneDrive
 	// copy with the rename's time as its modification time, because a
 	// rename PATCH that does not carry fileSystemInfo resets it (L-09).
 	driveID := driveid.New(syncfixture.EngineTestDriveID)
@@ -410,7 +410,7 @@ func TestRunOnce_ItemMovedIntoRemotelyDeletedFolderIsDeletedLocally(t *testing.T
 // Validates: R-2.17.4, R-2.17.10
 //
 // OneDrive replaced a file with a populated folder while the user edited the
-// file (D-059). Both survive: the local edit as a conflict copy that is then
+// file. Both survive: the local edit as a conflict copy that is then
 // uploaded, the new folder with its content locally. Before, local won and the
 // folder's descendants wedged against the file still at its path.
 func TestRunOnce_RemoteFileReplacedByNonEmptyFolderWithLocalEditKeepsBoth(t *testing.T) {
@@ -510,7 +510,7 @@ func TestRunOnce_LocalFolderReplacedByFileWithRemoteChildEditKeepsBoth(t *testin
 
 // Validates: R-2.3.1, R-2.17.10
 //
-// A create/create conflict between a local folder and a remote file (D-059a):
+// A create/create conflict between a local folder and a remote file:
 // the conflict copy of a directory is reserved as a directory, so the rename
 // succeeds instead of failing with ENOTDIR on every pass.
 func TestRunOnce_CreateConflictLocalDirRemoteFileKeepsBoth(t *testing.T) {
@@ -718,8 +718,8 @@ func TestRunOnce_LocalDeleteInsideFolderRenamedOnlineIsNotUndone(t *testing.T) {
 // Validates: R-2.17.1
 //
 // The user rebuilt a folder (same names and content, new inodes) while
-// OneDrive renamed a file in it. The file's new inode is not a change
-// (D-057), yet the local move applying the rename checked the source by
+// OneDrive renamed a file in it. The file's new inode is not a change,
+// yet the local move applying the rename checked the source by
 // inode alone, read it as a different item, and was superseded on every
 // pass (model test, folder recreate with a remote swap).
 func TestRunOnce_RemoteRenameInsideLocallyRecreatedFolderConverges(t *testing.T) {
@@ -809,7 +809,7 @@ func TestRunOnce_FileReplacedByFoldersOnBothSidesMergesThem(t *testing.T) {
 // local folder as unchanged and deleted it to make way for the file, but the
 // local delete checked the baseline's inode and refused it on every pass
 // (model test: local recreate folder, remote replace). Nothing below the
-// folder changed (D-057), so OneDrive's file takes the path; the delete now
+// folder changed, so OneDrive's file takes the path; the delete now
 // checks the folder the plan saw (R-2.8.10).
 func TestRunOnce_RemoteReplaceOfALocallyRecreatedFolderConverges(t *testing.T) {
 	t.Parallel()
@@ -1064,8 +1064,8 @@ func TestRunOnce_RemoteReplaceInsideFolderRenamedLocallyConverges(t *testing.T) 
 // OneDrive deleted folder q/x while the user re-created it locally (new
 // inode, nothing in it). The plan read the local folder as unchanged and
 // deleted it, but the local folder delete checked the baseline's inode and
-// refused it on every pass (model test seed 99). Nothing below it changed
-// (D-057), so OneDrive's delete is accepted; the delete now checks the folder
+// refused it on every pass (model test seed 99). Nothing below it changed,
+// so OneDrive's delete is accepted; the delete now checks the folder
 // the plan saw (R-2.8.10).
 func TestRunOnce_RemoteDeleteOfALocallyRecreatedEmptyFolderIsApplied(t *testing.T) {
 	t.Parallel()
@@ -1093,7 +1093,7 @@ func TestRunOnce_RemoteDeleteOfALocallyRecreatedEmptyFolderIsApplied(t *testing.
 //
 // OneDrive deleted folder X while the user restored X locally from a copy:
 // the same bytes, new inodes and new mtimes. Identity is a pairing hint,
-// never a change signal (D-057), so nothing under X changed locally and
+// never a change signal, so nothing under X changed locally and
 // OneDrive's delete is accepted: the restored copies go to the local trash.
 // The planner and the executor must agree on that. The planner read the
 // files as unchanged but the re-created folder as a new entry, re-created it
@@ -1126,7 +1126,7 @@ func TestRunOnce_RemoteFolderDeleteAcceptsAContentIdenticalLocalRestore(t *testi
 //
 // The disk holding the sync folder was renumbered (a new device number after a
 // reboot, every inode the same) and OneDrive deleted folder d. The new device
-// number is not a change (D-057): the delete reaches the local side. It was
+// number is not a change: the delete reaches the local side. It was
 // read as a re-created folder and created on OneDrive again.
 func TestRunOnce_RemoteFolderDeleteAfterDeviceRenumberingIsApplied(t *testing.T) {
 	t.Parallel()
@@ -1158,7 +1158,7 @@ func TestRunOnce_RemoteFolderDeleteAfterDeviceRenumberingIsApplied(t *testing.T)
 // The same rename on both sides while OneDrive also edited the file: one
 // pass rekeys the baseline to the shared new name, the next (in the same
 // sync) downloads the edit. A model loop that read a baseline-update-only pass as quiet stopped
-// between the two (chaos Graph layer, D-092, seed 35).
+// between the two (chaos Graph layer, seed 35).
 func TestRunOnce_SameRenameOnBothSidesStillAppliesTheRemoteEdit(t *testing.T) {
 	t.Parallel()
 

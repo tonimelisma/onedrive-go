@@ -15,7 +15,7 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/synctest"
 )
 
-// Scenarios on emulated filesystems (D-094): the engine runs over the sync
+// Scenarios on emulated filesystems: the engine runs over the sync
 // tree with a shim from internal/synctest interposed, and must classify what
 // the filesystem says the way the requirements do, then converge once the
 // filesystem heals.
@@ -114,7 +114,7 @@ func TestErrnoShim_DownloadFailuresAreClassifiedThenHeal(t *testing.T) {
 // Validates: R-2.12.4
 //
 // On a case-insensitive volume a remote case-only rename is applied, leaves
-// the new spelling on disk, and the next pass is quiet (D-031, on the
+// the new spelling on disk, and the next pass is quiet (on the
 // emulated volume rather than a hard link).
 func TestCaseInsensitiveShim_RemoteCaseOnlyRenameConverges(t *testing.T) {
 	t.Parallel()

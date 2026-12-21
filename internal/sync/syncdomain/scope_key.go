@@ -228,7 +228,7 @@ func (sk ScopeKey) BlocksAction(
 func scopePathMatches(path, boundary string) bool {
 	// "." is how a rooted-relative path spells the sync root itself. A boundary
 	// there covers everything; matching nothing would let every path under an
-	// unreadable root read as deleted (D-005).
+	// unreadable root read as deleted.
 	if boundary == "" || boundary == "." {
 		return true
 	}

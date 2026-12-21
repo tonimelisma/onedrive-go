@@ -34,7 +34,7 @@ type scratchPlanningSeed struct {
 	baselineEntries  []*syncdomain.BaselineEntry
 	remoteRows       []syncdomain.RemoteStateRow
 	// keptFolders are planner input too: a dry run that left them out
-	// planned the online re-creation of every kept folder (D-012).
+	// planned the online re-creation of every kept folder.
 	keptFolders []keptLocalFolderRow
 }
 

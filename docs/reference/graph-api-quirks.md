@@ -120,7 +120,7 @@ Runtime policy: every move or rename the client makes carries the item's
 current modification time in the same PATCH (`graph.MoveOptions.KeepModified`,
 `MoveItem`'s `keepModified`). The sync executor takes it from the live item its
 move preflight already read; `mv` from the resolved source, and `--force` from
-the destination it sets aside and may restore (D-150, R-2.17.5, R-1.7.4). A
+the destination it sets aside and may restore (R-2.17.5, R-1.7.4). A
 rename made in the OneDrive web UI still resets the time; the hash is unchanged,
 so the comparison treats it as a metadata-only change, not new content.
 

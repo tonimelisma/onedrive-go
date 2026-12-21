@@ -435,7 +435,7 @@ func (o *LocalObserver) handleCreate(
 // file's row reached the runtime only after the read finished; once that
 // took longer than the replan debounce, the replan saw only the delete half
 // and planned a remote delete instead of a move, losing the item's identity,
-// versions and sharing (D-080). So when the file's filesystem identity
+// versions and sharing. So when the file's filesystem identity
 // matches a synced item at another path:
 //   - unchanged size and mtime mean the same content: the synced hash is
 //     reused and no read happens at all (a renamed tree is not re-read);
@@ -522,7 +522,7 @@ func (o *LocalObserver) HandleDelete(
 	// A Remove or Rename event names a path, not an inode, and arrives late.
 	// A lone MOVED_FROM, an atomic save (rename over the path) or an event
 	// attributed to the wrong name would otherwise become a delete of a file
-	// that is still there, and then a delete on OneDrive (D-011). The path
+	// that is still there, and then a delete on OneDrive. The path
 	// is only deleted when it is actually gone; a replacement arrives as its
 	// own create or write event.
 	if localPathStillPresent(tree, dbRelPath, fsPath) {
@@ -564,7 +564,7 @@ func (o *LocalObserver) HandleDelete(
 // a name sync skips (recognized by filesystem identity). The rename's delete
 // half has already reached the runtime; the scan records the synced path as
 // unavailable (scanner_unavailable.go) within the same debounce window, so
-// the replan sees an unavailable path instead of a deleted one (D-004, R-6.2.14).
+// the replan sees an unavailable path instead of a deleted one (R-6.2.14).
 func (o *LocalObserver) rescanIfSkippedEntryHidesSyncedItem(
 	ctx context.Context,
 	tree *synctree.Root,
@@ -657,7 +657,7 @@ func isASCIIName(name string) bool {
 // forgetWatchedSubtree removes the watch on a deleted or renamed-away
 // directory and on every watched directory beneath it, deepest first.
 //
-// Removing only the directory's own watch was wrong after a rename (D-077):
+// Removing only the directory's own watch was wrong after a rename:
 // inotify watches follow the inode, and fsnotify keys its registrations by
 // path, so a descendant watch kept its old path. When the renamed tree was
 // re-added under its new name, fsnotify's register found the existing

@@ -17,7 +17,7 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
 )
 
-// The chaos Graph layer on the session route (D-092). A file above 4 MiB goes
+// The chaos Graph layer on the session route. A file above 4 MiB goes
 // through Graph's upload sessions (scenarioSessionClient), and in a storm
 // those calls fail the ways the small-file route's do: before the request
 // reaches OneDrive, or after it took effect with its answer lost. The large

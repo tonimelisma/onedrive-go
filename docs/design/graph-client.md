@@ -486,7 +486,7 @@ download that stalls keeps its partial and is retried; only a refused
 resume (`ErrRangeResumeRejected`, 416) starts over
 (`TestTransferManager_StalledResumeKeepsPartial`). The transports bound only dialing, TLS and the wait
 for headers, so a connection that delivered headers and went quiet held a
-worker forever (D-045, `TestDownload_StalledBodyIsAbandoned`,
+worker forever (`TestDownload_StalledBodyIsAbandoned`,
 `TestUploadChunk_StalledBodyIsAbandoned`). A download's response body comes
 back bounded like every response body (Error Handling below); handed to the
 watchdog's `networkBody`, it starts no timer of its own, so the watchdog alone
@@ -503,7 +503,7 @@ text, so that one transfer fails and nothing else (R-6.3.10,
 Mutation answers go through `decodeMutatedItem`: a 2xx whose body is empty
 (204), not a driveItem (a 201 carrying `{"error":…}`), or an item without
 `id` is read back by ID instead of failing as a JSON "EOF" decode error that
-classified a mutation that had succeeded as retry work (D-047, R-6.7.33,
+classified a mutation that had succeeded as retry work (R-6.7.33,
 `TestMutationResponsesWithoutItem`). An upload completion without its item
 returns `ErrUploadCompletedWithoutItem`, because a create has no ID to read
 back; the transfer layer looks it up. Items carry `parentReference.driveType`
@@ -511,12 +511,12 @@ as `ParentDriveType`. `MoveItemIfMatch` still decodes strictly; its echo
 check belongs with the move-outcome work. Moves take `MoveOptions`
 (`IfMatch`, `KeepModified`): a rename otherwise resets the item's modification
 time, so callers pass the time they already know and it rides in the same
-PATCH (L-09, D-150).
+PATCH (L-09).
 
 Every non-empty upload, create or overwrite, goes through an upload session
 whose creation carries `fileSystemInfo`, so content and mtime land in one
 version; zero-byte files are the created item, or a simple PUT overwrite, plus
-an mtime PATCH (D-034, live probe 7). The create by body retries the exact
+an mtime PATCH (live probe 7). The create by body retries the exact
 fresh-parent `404 itemNotFound` with `FileCreatePolicy()`; a
 read-only shared folder answers it with the correct `403`, which is not
 retried. A create never replaces: 409 `nameAlreadyExists` is `ErrConflict`
@@ -568,7 +568,7 @@ create is removed as for any other content-step failure
 `TestUploadFromSession_OnlyFinalFragmentFailureIsUncertain`).
 
 Overwrites by item ID take the caller's preflight eTag as `If-Match` on both
-routes (R-5.6.2, D-022, `TestUploadToItem_OverwriteIsConditionalOnBothRoutes`);
+routes (R-5.6.2, `TestUploadToItem_OverwriteIsConditionalOnBothRoutes`);
 a 412 is `ErrPreconditionFailed` and is never retried without the condition (`TestCreateUploadSessionForItem_PreconditionFailureIsNeverRetriedUnconditionally`); Business behaviour of If-Match on session creation is unprobed.
 
 For zero-byte simple uploads with non-zero mtime, the follow-on `PATCH /items/{itemID}`
@@ -814,7 +814,7 @@ its OneDrive time, while the baseline keeps its real local time. The
 relabelling stays as a defense; sync treats it as a generic per-file failure
 and has no user-visible condition for it. Items take their `ModifiedAt` from
 `fileSystemInfo.lastModifiedDateTime`, falling back to the top-level field,
-which renames and moves bump (D-046, `TestToItem_PrefersFileSystemInfoModifiedTime`).
+which renames and moves bump (`TestToItem_PrefersFileSystemInfoModifiedTime`).
 
 **Malware** — the `malware` facet decodes to `Item.MalwareDetected`.
 `Download`/`DownloadRange` refuse a flagged item with `ErrMalwareDetected`

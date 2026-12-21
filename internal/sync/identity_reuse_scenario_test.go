@@ -14,7 +14,7 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/synctest"
 )
 
-// Inode reuse (D-057, R-2.17.1). ext4 and tmpfs readily give a just-freed
+// Inode reuse (R-2.17.1). ext4 and tmpfs readily give a just-freed
 // inode number to the next entry created, so a deleted synced item and an
 // unrelated new one can share (device, inode). The entry's birth time tells
 // them apart where the filesystem records one. The kernel cannot be made to

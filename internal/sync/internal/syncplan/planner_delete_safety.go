@@ -16,7 +16,7 @@ import (
 // mass delete from a wrong tree that passed every identity check: an fscrypt
 // folder whose key is not loaded, a sync folder restored without its
 // contents, or a complete but anomalous remote enumeration. Such a tree reads
-// as "every file was deleted" and every per-item check passes (D-002).
+// as "every file was deleted" and every per-item check passes.
 //
 // Two rules, applied to each direction separately (R-6.2.5):
 //   - structural: a side with no entries at all while the baseline holds files

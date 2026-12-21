@@ -162,7 +162,7 @@ func (e *Executor) downloadOutcome(
 	// The local half records what the filesystem holds after the download,
 	// not the mtime that was asked for: a filesystem with coarse timestamps
 	// (FAT, SMB, some FUSE mounts) stores a rounded time, and recording the
-	// intended one made every later scan see a local change (D-046). A stat
+	// intended one made every later scan see a local change. A stat
 	// that fails here (the file went away the moment it landed) is dropped on
 	// purpose and keeps the intended mtime: the download succeeded, and the
 	// next scan observes whatever the path holds.
@@ -225,7 +225,7 @@ func (e *Executor) ExecuteUpload(ctx context.Context, action *syncdomain.Action)
 	if ShouldOverwriteKnownRemoteItem(action) {
 		// Conditional on the eTag the preflight just read: a remote edit made
 		// while a long upload runs answers 412 instead of being replaced
-		// (D-022, L-02). Not the planned eTag: a planned remote move bumps it
+		// (L-02). Not the planned eTag: a planned remote move bumps it
 		// before this content upload.
 		opts := e.uploadOpts(action, source)
 		opts.IfMatch = liveETag
@@ -298,7 +298,7 @@ func (e *Executor) ExecuteUpload(ctx context.Context, action *syncdomain.Action)
 // symlink after planning cannot redirect the write outside the root, and a
 // parent is never created. A download that created its parent, or wrote
 // through an absolute path, would re-create the old folder holding the
-// download after a local rename between planning and dispatch (D-043).
+// download after a local rename between planning and dispatch.
 // Sync's rule: no executor side effect creates namespace state the plan did
 // not observe; a missing parent is a stale plan, and the engine replans.
 type syncDownloadTarget struct {
@@ -386,8 +386,7 @@ func UploadTransferError(err error) error {
 // name changed on OneDrive after planning:
 //   - an invalidated session: another writer changed the item mid-upload
 //     (L-02);
-//   - 412 on a conditional overwrite: the item changed after the preflight
-//     (D-022);
+//   - 412 on a conditional overwrite: the item changed after the preflight;
 //   - 409 on a create: OneDrive already holds the name, or one it treats as
 //     the same, and a create never replaces (R-5.6.14). Retried as is, it
 //     failed with "graph: conflict" forever.

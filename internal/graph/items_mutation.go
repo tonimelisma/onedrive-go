@@ -337,7 +337,7 @@ func (c *Client) UpdateFileSystemInfo(
 // have landed, so callers look the item up instead of failing the upload or
 // recording an item without identity: such an item was written to the
 // baseline with an empty primary key, and a second one rewrote the first
-// row's path (D-035).
+// row's path.
 var ErrUploadCompletedWithoutItem = errors.New("graph: upload completed without returning the item")
 
 // errMutationReturnedNoItem is the readback-less form of the same condition.
@@ -396,7 +396,7 @@ func (c *Client) decodeItemBody(body io.Reader, desc string) (item *Item, hasIte
 // decodeMutatedItem decodes the item a 2xx mutation returned, reading it back
 // by ID when the body did not carry it. A 204 or an empty 200 is a
 // mutation that succeeded: failing it as a JSON "EOF" decode error would make
-// it retry work (D-047).
+// it retry work.
 func (c *Client) decodeMutatedItem(
 	ctx context.Context, body io.Reader, desc string, readback func(context.Context) (*Item, error),
 ) (*Item, error) {

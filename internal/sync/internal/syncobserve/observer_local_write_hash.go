@@ -64,7 +64,7 @@ func (o *LocalObserver) handleWrite(_ *synctree.Root, fsPath, dbRelPath string) 
 //     otherwise restart the timer forever and never be observed between
 //     safety scans;
 //   - a path that keeps producing new content is marked unstable and backs
-//     off exponentially (D-081b): without it a log or database written every
+//     off exponentially: without it a log or database written every
 //     second is hashed, uploaded and superseded every second.
 func (o *LocalObserver) scheduleWriteHash(fsPath, dbRelPath string) {
 	now := o.clock.Now()

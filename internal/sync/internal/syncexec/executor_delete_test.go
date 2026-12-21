@@ -456,7 +456,7 @@ func TestDeleteLocalFolder_AppleDoubleFiles_Succeeds(t *testing.T) {
 }
 
 // A junk-named folder never syncs, so a non-junk file inside it is content
-// sync does not own: the folder delete keeps it (D-012) instead of either
+// sync does not own: the folder delete keeps it instead of either
 // deleting it or failing forever.
 func TestDeleteLocalFolder_DisposableDirWithNonDisposableChildIsKept(t *testing.T) {
 	t.Parallel()

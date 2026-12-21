@@ -301,7 +301,7 @@ func evaluateLocalMoveEndpointFreshness(action *syncdomain.Action, inputs action
 			return staleLocalAction("%s local move source is missing from current local truth", action.OldPath)
 		}
 		// The source must still be the synced item; its content may have
-		// changed (D-053), which the rename carries and the next pass uploads.
+		// changed, which the rename carries and the next pass uploads.
 		// A folder made again here is the item by its name (MovedLocal), so
 		// it must still be the folder the plan saw.
 		if action.MovedLocal != nil {
@@ -335,7 +335,7 @@ func evaluateRemoteMoveEndpointFreshness(action *syncdomain.Action, inputs actio
 	}
 	// The same item at the destination means the move already happened (the
 	// other side made the same rename, or an earlier attempt's outcome was
-	// lost): the executor records it without a mutation (D-050).
+	// lost): the executor records it without a mutation.
 	if inputs.RemoteTruthKnown && action.Path != "" && action.Path != syncdomain.ActionViewPath(action) &&
 		inputs.RemoteAtMovePeerFound && (inputs.RemoteAtMovePeer == nil || inputs.RemoteAtMovePeer.ItemID != action.ItemID) {
 		return staleRemoteAction("%s remote move destination already exists in current remote truth", action.Path)

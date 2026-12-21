@@ -62,7 +62,7 @@ scope lifecycle. It performs one action and reports the concrete outcome.
 | A cross-filesystem trash placement or restore is durable before the source goes: the destination folder is fsynced after the rename, a sync failure discards the copy (only while its name still holds the copy's inode), and an entry left with only an interrupted `.copy-*` file is listed, never purged, and not restored as the file. | `TestCopyVerified_SyncsTheDestinationFolder`, `TestCopyVerified_DirectorySyncFailureLeavesNothingAtTheDestination`, `TestCopyVerified_DiscardLeavesAFileThatReplacedTheCopy`, `TestCopyVerified_ToleratesUnsupportedDirectorySync`, `TestTrash_CrossFilesystemRestoreSyncsTheTargetFolder`, `TestTrash_IncompleteCrossFilesystemCopyIsNeverPurged` |
 | A recursive remote folder delete refuses to take descendants sync never saw or that changed online; a remote delete re-checks local absence and the sync folder identity; a local folder delete over only ignored children converges and the folder stays deleted online until it holds something sync sees. | `TestExecuteRemoteDelete_FolderWithUnobservedChildIsStale`, `TestExecuteRemoteDelete_FolderWithOnlySyncedUnchangedChildrenRuns`, `TestExecuteRemoteDelete_FolderChildChangedOnlyInETagOrSizeIsStale`, `TestExecuteRemoteDelete_FolderOverListingCapIsDurableIssueNotStale`, `TestRunOnce_LocalFolderDeleteKeepsRemoteChildAddedAfterObservation`, `TestExecuteRemoteDelete_LocalPathReappearedIsSuperseded`, `TestDeleteLocalFolder_OnlyIgnoredChildrenConverges`, `TestRunOnce_RemoteFolderDeleteWithIgnoredLocalFileConverges`, `TestRunOnce_FolderRecreatedWhereAKeptFolderWasIsCreatedOnline` |
 | Through the engine, a folder whose live listing exceeds the cap is left on OneDrive, its delete recorded as a backed-off durable issue that the next pass neither relists nor retries; a child edited online after observation stops the folder delete and the edit comes back down; a folder back locally before its delete runs stays on both sides; and local absence still holds below a regular file and across a type change, so those remote deletes run. | `TestRunOnce_RemoteFolderDeleteOverListingCapIsADurableIssueNotRelistedEveryPass`, `TestRunOnce_RemoteFolderDeleteRefusesAChildEditedOnlineAfterObservation`, `TestRunOnce_RemoteFolderDeleteRefusedWhenTheFolderIsBackLocally`, `TestExecuteRemoteDelete_LocalAbsenceHoldsBelowAFileAndAcrossATypeChange` |
-| A crash right after a local delete moved the file into the trash (its entry still pending) or right after OneDrive deleted an item, before either outcome commits, recovers: the trash entry is listed once and restores, nothing is deleted twice, re-uploaded or downloaded again (crash points `delete.local_trashed` and `delete.remote_done`, D-091). | `TestCrashRecovery_DeleteBoundariesDeleteOnceAndKeepTheTrashEntry`, `TestCrashRecovery_EveryCrashPointConverges` |
+| A crash right after a local delete moved the file into the trash (its entry still pending) or right after OneDrive deleted an item, before either outcome commits, recovers: the trash entry is listed once and restores, nothing is deleted twice, re-uploaded or downloaded again (crash points `delete.local_trashed` and `delete.remote_done`). | `TestCrashRecovery_DeleteBoundariesDeleteOnceAndKeepTheTrashEntry`, `TestCrashRecovery_EveryCrashPointConverges` |
 | A crash between the two steps of a local move that replaces its destination, after the destination's file went to the trash and before the rename, recovers: the next plan finishes the move with no delete on OneDrive, no conflict copy and no upload, and the displaced file stays in the trash once (crash point `exec.local_move_destination_trashed`, R-2.17.9). | `TestCrashRecovery_ReplacingMoveBetweenItsTwoStepsFinishesTheMove` |
 | Executor live preconditions reject stale work at the side-effect boundary without mutating local or remote state. | `TestExecuteRemoteDelete_NotFoundPreflightReturnsStalePreconditionAndDoesNotDelete`, `TestExecuteRemoteDelete_ETagMismatchPreflightReturnsStalePreconditionAndDoesNotDelete`, `TestExecuteRemoteDelete_TransientPreflightFailureIsOrdinaryFailure`, `TestExecutor_RemoteDelete_UsesConditionalETagFromPreflight`, `TestExecutor_RemoteDelete_ConditionalMismatchReturnsStalePrecondition`, `TestExecutor_RemoteDelete_WrongDrivePreflightReturnsStalePrecondition`, `TestExecutor_RemoteDelete_StalePathPreflightReturnsStalePrecondition`, `TestExecutor_RemoteMove_StaleSourcePreflightReturnsStalePrecondition`, `TestExecutor_RemoteMove_UsesConditionalETagFromPreflight`, `TestExecutor_RemoteMove_ConditionalMismatchReturnsStalePrecondition`, `TestExecutor_CreateRemoteFolder_MissingParentPreflightReturnsStalePrecondition`, `TestExecutor_Upload_SourceHashChangedBeforeTransferReturnsStalePrecondition`, `TestExecutor_Download_TargetAppearsBeforeRenameReturnsStalePrecondition`, `TestExecutor_ConflictDownload_TargetReappearsAfterConflictCopyReturnsStalePrecondition`, `TestExecutor_Download_MountRootAllowsGraphDriveRootPath`, `TestExecutor_LocalMove_MissingDestinationParentIsStale`, `TestExecutor_LocalMove_LocallyEditedSourceStillMovesAndKeepsTheEditPending`, `TestExecutor_LocalMove_FolderIdentityChangedReturnsStalePrecondition`, `TestExecutor_LocalDelete_FolderIdentityChangedReturnsStalePrecondition`, `TestExecutor_LocalDelete_SymlinkedAncestorReturnsStalePrecondition` |
 | On a byte-exact filesystem every local operation addresses an existing entry by its spelling on disk: an NFD-named file uploads in one pass, a remote edit replaces it in place, a remote delete, rename or move removes or moves it, a conflict copy preserves it, an NFD-named folder receives remote additions inside itself and is deleted, a remote delete is superseded when the NFD-named file is back, and the permission probe reports the stored boundary (R-2.13.2). | `TestRunOnce_LocalNFDNamedFileUploadsInOnePass`, `TestRunOnce_RemoteEditReplacesTheNFDNamedLocalFile`, `TestRunOnce_RemoteDeleteRemovesTheNFDNamedLocalFile`, `TestRunOnce_RemoteMoveMovesTheNFDNamedLocalFile`, `TestRunOnce_ConflictingEditsOfAnNFDNamedFileKeepBoth`, `TestRunOnce_NFDNamedLocalFolderReceivesAdditionsAndIsDeleted`, `TestExecuteRemoteDelete_NFDNamedLocalFileBackIsSuperseded`, `TestPermHandler_HandleLocalPermission_ProbesTheNFDNamedFolder` |
@@ -141,8 +141,8 @@ destination supersedes the old move before side effects. Another item at a local
 move's remote source path is a chain or swap that took the vacated path, not the
 move undone; superseding on it wedged the chain on every pass
 (`TestRunOnce_RemoteMoveChainIntoVacatedPathConverges`). A local move source with a new
-inode that still holds the synced content (size and hash) is the synced item
-(D-057), in worker-start freshness and in the executor alike: a folder rebuilt
+inode that still holds the synced content (size and hash) is the synced item,
+in worker-start freshness and in the executor alike: a folder rebuilt
 with the same files gave each a new inode, and every move of them superseded
 forever (`TestRunOnce_RemoteRenameInsideLocallyRecreatedFolderConverges`). A folder
 made again here under another spelling of its name is the item by that name
@@ -433,7 +433,7 @@ nothing; a removal that fails keeps the intent for the next start (R-2.12.9,
 `TestSettleLocalMoveLeftovers_RemovesOnlyANameThatHoldsTheMovedFile`,
 `TestReplacePlannerVisibleStateTx_HidesALocalMovesOldNameOnlyWithoutABaselineRow`).
 
-A move that replaces its destination (D-058: OneDrive moved an item over a
+A move that replaces its destination (OneDrive moved an item over a
 file it deleted, whose local copy is the synced version) makes way first by
 the local delete rule: the file at the destination leaves the sync folder
 only while it is the version the plan saw, verified through the descriptor
@@ -607,14 +607,14 @@ child deletes have already run, so every remaining descendant must be a
 baseline item whose remote hash, eTag and size are unchanged (the baseline
 keeps no cTag); a descendant sync never saw (a child created online after
 observation, or hidden by delta lag) or one changed online supersedes the
-delete, and the next pass observes it and plans from the truth (D-006). A
+delete, and the next pass observes it and plans from the truth. A
 folder holding more than 10,000 items is not listed further: the delete fails
 with the durable `remote_folder_delete_unverifiable` issue instead of a stale
 verdict that would relist it on every pass. The folder eTag the preflight read is the `If-Match`, so a child
 added after the listing still turns the DELETE into a 412.
 
 A remote delete is planned from local absence, so before acting it re-checks
-that absence (`validateRemoteDeleteLocalAbsence`, D-011): the sync folder must
+that absence (`validateRemoteDeleteLocalAbsence`): the sync folder must
 still match the identity the engine validated, and an entry of the deleted
 item's kind back at the exact name supersedes the delete. An entry of the other
 kind is the new half of a type-change replacement, and a differently-cased
@@ -625,7 +625,7 @@ A local folder delete whose only remaining children are hidden by the content
 filter (an ignored directory, a dotfile under `ignore_dotfiles`, junk under
 `ignore_junk_files`) used to fail on every pass. It now succeeds without
 removing anything: the folder's baseline row goes, and the folder and its
-ignored content stay (D-012). The outcome is marked `KeptLocally` with the
+ignored content stay. The outcome is marked `KeptLocally` with the
 folder's identity, and the store records it in `kept_local_folders` in the
 same transaction, so the planner does not read the folder as new local content
 and re-create it, empty, online: the deletion on OneDrive stands (R-2.17.2).
@@ -719,7 +719,7 @@ Execution delegates transfer mechanics to `driveops.TransferManager`.
   Rule: no executor side effect creates or replaces namespace state the plan
   did not observe. Downloads used to `MkdirAll` the parent through absolute
   paths, so a local rename between planning and dispatch re-created the old
-  folder holding the download (D-043)
+  folder holding the download
 - uploads prefer overwrite-by-item-ID when the planner already knows the
   authoritative remote item
 - true creates still use parent-path upload because no remote item identity
@@ -869,7 +869,7 @@ Local delete keeps the ordinary per-item safety rule:
   A refusal for a row with no hash, verified by size and mtime only, proves
   nothing about content and records nothing
 
-Verification and removal are bound to one inode (D-010). `DeleteLocalFile`
+Verification and removal are bound to one inode. `DeleteLocalFile`
 hands `synctree.DetachRegularFile` a verify function that hashes through the
 descriptor the tree opened without following links. The tree stamps the file
 (size, mtime, ctime) before the check, compares the stamp again just before
@@ -983,7 +983,7 @@ left set aside in the sync folder. Purge expires committed entries after 30
 days and only removes reservations whose directory holds no file at all; it
 never deletes an uncommitted file. The crash point `delete.local_trashed`
 sits exactly between the move and the commit, and `delete.remote_done` right
-after a Graph DELETE succeeds (D-091, `docs/design/sync-engine.md`). Restore
+after a Graph DELETE succeeds (`docs/design/sync-engine.md`). Restore
 changes the sync folder only through its rooted capability (`putBack`,
 R-6.4.8): the trash lives under the data directory, outside every sync
 folder, and is reached by path, while the target's missing folders, the move

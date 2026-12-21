@@ -94,7 +94,7 @@ func TestDeleteLocalFile_ReleaseOfASharedFolderTrashesTheFileAsReleased(t *testi
 
 // The user saves a new version (an editor's write-then-rename) while sync is
 // hashing the old one for a delete. The old shape hashed by path and then
-// removed by path, unlinking the new content (D-010).
+// removed by path, unlinking the new content.
 //
 // Validates: R-6.2.4
 func TestDeleteLocalFile_FileReplacedMidHashSurvives(t *testing.T) {
@@ -264,7 +264,7 @@ func TestExecutor_LocalMove_AReservationThatFailsFailsTheReplacingMove(t *testin
 // A download may replace a local file only when that file is still the
 // synced version. The plan's local hash is checked when it has one; when it
 // has none, the baseline's local hash stands in, so an edit that kept size and
-// mtime (a `cp -p` or `touch -r` edit) is never overwritten (D-066).
+// mtime (a `cp -p` or `touch -r` edit) is never overwritten.
 //
 // Validates: R-2.2.5
 func TestExecutor_Download_LocalContentDiffersFromBaselineIsSuperseded(t *testing.T) {

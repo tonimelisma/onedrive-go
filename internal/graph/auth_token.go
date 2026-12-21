@@ -262,7 +262,7 @@ func (b *tokenBridge) Token(ctx context.Context) (string, error) {
 // token has not expired. A refresh driven by expiry alone never redeems a
 // valid token, so after a 401 against a token the server revoked early (or
 // one minted moments before an RPS fault) only this keeps the retry from
-// sending the same rejected token (D-072). The new token is written by the same
+// sending the same rejected token. The new token is written by the same
 // saver as any silent refresh. A burst of 401s from
 // parallel workers makes one token-endpoint call: each joins the refresh
 // under way, and for forcedRefreshMinInterval after a forced refresh

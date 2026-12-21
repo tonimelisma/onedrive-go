@@ -15,7 +15,7 @@ import (
 )
 
 // Model-test operations beyond create, edit, delete, move, mkdir and type
-// change (D-096): the shapes that found most of the hardening program's
+// change: the shapes that found most of the hardening program's
 // bugs. Each records the modelEdits the oracle needs; an operation that
 // cannot apply to the current tree records nothing.
 
@@ -39,7 +39,7 @@ const (
 // applyBatchEdits makes one batch's edits. Most batches are a few random
 // operations per side, sometimes a mirrored move and a cross-side
 // operation; now and then a batch wipes one side instead, and the next sync
-// must hold those deletes (D-002) until the model confirms them.
+// must hold those deletes until the model confirms them.
 func (r *modelRun) applyBatchEdits(label string) []syncfixture.ModelEdit {
 	// The draw is made either way, so a run without wipes draws the same
 	// stream as one with them.
@@ -483,7 +483,7 @@ func (r *modelRun) sharedFolders() map[string]string {
 }
 
 // wipeSide deletes everything on one side. The next pass must hold the
-// deletes it would propagate (D-002: the other side vanished).
+// deletes it would propagate (the other side vanished).
 func (r *modelRun) wipeSide() []syncfixture.ModelEdit {
 	side := r.pick([]string{syncfixture.ModelLocalSide, syncfixture.ModelRemoteSide})
 	tree := r.localTree()

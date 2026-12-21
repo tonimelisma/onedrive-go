@@ -293,7 +293,7 @@ func remoteStateRowFromGraphItem(item *graph.Item) *syncdomain.RemoteStateRow {
 	// NFC, like every path observation stores: OneDrive keeps a name in the
 	// NFD spelling it was uploaded with and refuses to rename it to its NFC
 	// spelling (L-04), so a raw comparison with the NFC action path read an
-	// unchanged NFD item as "moved" and superseded the action forever (D-027).
+	// unchanged NFD item as "moved" and superseded the action forever.
 	path := ""
 	if item.ParentPathKnown {
 		path = item.Name
@@ -639,7 +639,7 @@ func plannedCtimeChanged(planned *syncdomain.LocalState, info os.FileInfo) bool 
 // validateDownloadTargetBeforeReplace runs just before a finished download is
 // renamed over its target. An existing target is verified through the
 // descriptor of the inode that is then preserved in the trash, so the version
-// kept is exactly the version checked (D-010, R-6.4.9); the rename that
+// kept is exactly the version checked (R-6.4.9); the rename that
 // follows can no longer lose the content it replaces.
 func (e *Executor) validateDownloadTargetBeforeReplace(ctx context.Context, action *syncdomain.Action, target string) error {
 	info, err := e.syncTree.Lstat(target)
@@ -774,7 +774,7 @@ func (e *Executor) validateLocalDeleteFolderPrecondition(ctx context.Context, ac
 	// A folder is checked against the folder the plan saw, not the
 	// baseline's identity: the planner already decided, by content, that
 	// a folder with a new inode (rebuilt, restored, its disk renumbered)
-	// is the synced one with nothing changed below it (D-057). Checking
+	// is the synced one with nothing changed below it. Checking
 	// the baseline identity refused that decision on every pass. What
 	// R-2.8.10 guards against, a different folder swapped in after
 	// planning, still fails here.
@@ -809,7 +809,7 @@ func localMoveSourcePath(action *syncdomain.Action) string {
 // except the source itself: on a case-insensitive or normalization-insensitive
 // volume (macOS by default) a remote case-only or Unicode-form-only rename
 // finds its destination already "present" as the same inode, and refusing it
-// left the rename stale on every pass forever (D-031). dest is the rooted
+// left the rename stale on every pass forever. dest is the rooted
 // spelling on disk of action.Path.
 func (e *Executor) validateLocalMoveDestinationAbsent(action *syncdomain.Action, dest string, sourceInfo os.FileInfo) error {
 	destInfo, destErr := e.syncTree.Lstat(dest)
@@ -851,7 +851,7 @@ func (e *Executor) clearLocalMoveDestination(ctx context.Context, action *syncdo
 }
 
 // clearReplacedLocalMoveTarget makes way for a move that replaces the file at
-// its destination (D-058) by taking the file out of the sync folder the way a
+// its destination by taking the file out of the sync folder the way a
 // local delete does: only while it is still exactly the version the plan saw
 // (a regular file with its observed hash, metadata and ctime), verified
 // through the descriptor of the inode that leaves, into the trash. The hash stops when ctx ends. The file
@@ -887,7 +887,7 @@ func (e *Executor) clearReplacedLocalMoveTarget(ctx context.Context, action *syn
 // same type and, when known, the same filesystem identity, which is the
 // baseline's or, for a folder made again here, the one the plan saw
 // (MovedLocal).
-// Its content may have changed (D-053): a rename carries the bytes unchanged,
+// Its content may have changed: a rename carries the bytes unchanged,
 // the move outcome keeps the baseline's content facts, and the next pass
 // uploads the local edit at the destination. Requiring unchanged content
 // would supersede the remote move on every pass and strand the edit.
@@ -911,7 +911,7 @@ func (e *Executor) validateLocalMoveSource(
 	}
 
 	// A file with a new inode that still holds the synced content is the
-	// synced item (D-057): a folder rebuilt with the same files gives each
+	// synced item: a folder rebuilt with the same files gives each
 	// one a new inode, and refusing them wedged every move of them.
 	e.logger.Debug("local move source has a new identity but its synced content, moving it",
 		slog.String("path", source))
@@ -1059,7 +1059,7 @@ func (e *Executor) validateNoSymlinkBoundary(relPath string, verb string) error 
 // application has open: its write-ahead log or rollback journal is non-empty.
 // Renaming new bytes over the main file while the sidecar holds uncommitted
 // pages corrupts the database the next time the application checkpoints
-// (R-2.4.15, D-084). It is a per-file condition retried later, not a stale plan:
+// (R-2.4.15). It is a per-file condition retried later, not a stale plan:
 // superseding would replan the same download at once.
 var ErrDatabaseInUse = errors.New("the local database is open in an application (it has a live -wal or -journal file)")
 
