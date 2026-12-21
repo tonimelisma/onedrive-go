@@ -253,20 +253,17 @@ func formatMountCount(count int, singular, plural string) string {
 type MountActivity struct {
 	Identity    MountIdentity
 	DisplayName string
-	SyncRoot    string
 	Activity    syncengine.Activity
 }
 
 func mountActivityHook(mount *mountSpec, hook func(MountActivity)) func(syncengine.Activity) {
 	identity := mount.identity()
 	displayName := mount.displayName()
-	syncRoot := mount.syncRoot()
 
 	return func(activity syncengine.Activity) {
 		hook(MountActivity{
 			Identity:    identity,
 			DisplayName: displayName,
-			SyncRoot:    syncRoot,
 			Activity:    activity,
 		})
 	}

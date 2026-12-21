@@ -327,14 +327,6 @@ func reloadStandaloneMountsFunc(
 	}
 }
 
-// parsePollInterval converts the config poll_interval string to a
-// time.Duration. Returns 0 (use default) if the string is empty or invalid.
-// The value has already been validated by config loading, so parse failure
-// is not expected in practice.
-func parsePollInterval(s string) time.Duration {
-	return parseDurationOrZero(s)
-}
-
 // parseDurationOrZero converts a duration string to time.Duration, returning
 // 0 (use default) if the string is empty or invalid. Config values have
 // already been validated by config loading.

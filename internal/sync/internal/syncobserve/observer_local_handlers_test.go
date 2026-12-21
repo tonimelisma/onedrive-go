@@ -182,7 +182,7 @@ func TestLocalWatch_ContextCancellation(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------
-// watchLoop backoff reset tests (B-189)
+// watchLoop backoff reset tests
 // ---------------------------------------------------------------------------
 
 // Validates: R-6.8.2
@@ -293,13 +293,13 @@ func TestWatchLoop_BackoffEscalatesWithoutReset(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------
-// Combined fsnotify event tests (B-108, B-117, B-118)
+// Combined fsnotify event tests
 // ---------------------------------------------------------------------------
 
 // Validates: R-2.1.2
 // TestWatchLoop_ChmodCreateCombinedEvent verifies that a combined Chmod|Create
 // fsnotify event (which some watcher backends deliver) is handled as a
-// Create, not filtered out as a pure Chmod (B-108). The filter at
+// Create, not filtered out as a pure Chmod. The filter at
 // handleFsEvent ignores pure Chmod only; combined events must pass through.
 func TestWatchLoop_ChmodCreateCombinedEvent(t *testing.T) {
 	t.Parallel()
@@ -329,7 +329,7 @@ func TestWatchLoop_ChmodCreateCombinedEvent(t *testing.T) {
 // Validates: R-2.1.2
 // TestWatchLoop_TransientFileCreateDelete verifies that a transient file
 // (created then immediately deleted) does not cause errors when the Remove
-// event arrives for a path that was never observed by the watcher (B-117).
+// event arrives for a path that was never observed by the watcher.
 // On macOS kqueue, rapid Create+Remove can coalesce into just a Remove event.
 // The handler should send the removal of the path and not panic or error,
 // even though the path has no baseline entry.
@@ -359,7 +359,7 @@ func TestWatchLoop_TransientFileCreateDelete(t *testing.T) {
 
 // Validates: R-2.1.2
 // TestWatchLoop_MoveOutOfOrderRenameCreate verifies that out-of-order events
-// from a local `mv file.txt dir/file.txt` are handled correctly (B-118).
+// from a local `mv file.txt dir/file.txt` are handled correctly.
 // The move produces fsnotify Rename (delete at old path) + Create (at new
 // path). If events arrive out of order (Create before Rename), both should
 // still produce independent patches — a row for the new path and the removal

@@ -515,11 +515,8 @@ func (o *LocalObserver) processObservedInfo(
 ) error {
 	if protectedRoot, ok := syncshortcut.ProtectedRootIdentityReservation(dbRelPath, info, o.protectedRoots); ok {
 		o.reportProtectedRootEvent(syncshortcut.ProtectedRootEvent{
-			Type:         syncshortcut.ProtectedRootEventIdentityMatch,
-			Path:         dbRelPath,
-			ReservedPath: protectedRoot.Path,
-			MountID:      protectedRoot.MountID,
-			BindingID:    protectedRoot.BindingID,
+			Path:      dbRelPath,
+			BindingID: protectedRoot.BindingID,
 		})
 		if kind == syncdomain.ObservedKindDir {
 			identity := protectedRoot.FileIdentity()
@@ -559,10 +556,9 @@ func (o *LocalObserver) processObservedInfo(
 	// (the safety scan catches them).
 	if kind == syncdomain.ObservedKindFile && o.IsOversizedFile(info.Size(), dbRelPath) {
 		*skipped = append(*skipped, syncdomain.SkippedItem{
-			Path:     dbRelPath,
-			Reason:   syncdomain.IssueFileTooLarge,
-			Detail:   fmt.Sprintf("file is %d GB; OneDrive allows at most 250 GB", info.Size()/bytesPerGB),
-			FileSize: info.Size(),
+			Path:   dbRelPath,
+			Reason: syncdomain.IssueFileTooLarge,
+			Detail: fmt.Sprintf("file is %d GB; OneDrive allows at most 250 GB", info.Size()/bytesPerGB),
 		})
 		return nil
 	}

@@ -186,13 +186,6 @@ func TestDriveState_Paused(t *testing.T) {
 	assert.Equal(t, "paused", driveState(d))
 }
 
-func TestDriveState_PausedOverridesNoToken(t *testing.T) {
-	// Paused remains an explicit operational state regardless of auth health.
-	paused := true
-	d := &config.Drive{Paused: &paused}
-	assert.Equal(t, "paused", driveState(d))
-}
-
 // Validates: R-2.10.1
 func TestBuildChildStatusDrive_InheritsParentPause(t *testing.T) {
 	parentCID := driveid.MustCanonicalID("personal:alice@example.com")

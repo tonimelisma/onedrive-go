@@ -20,7 +20,7 @@ import (
 // Both halves are documented behavior of this codebase, not hypotheticals:
 // the scanner persists an empty hash when hashing fails ("hash computation
 // failed, emitting event with empty hash"), and driveops.SelectHash returns ""
-// when Graph supplies no quickXor/sha256/sha1 (B-021).
+// when Graph supplies no quickXor/sha256/sha1.
 func seedHashlessDivergence(t *testing.T, store *syncstore.SyncStore, localHash, remoteHash string, remoteSize int64) {
 	t.Helper()
 
@@ -38,7 +38,7 @@ func seedHashlessDivergence(t *testing.T, store *syncstore.SyncStore, localHash,
 		ETag: "etag-1",
 	}))
 
-	require.NoError(t, store.ReplaceLocalState(ctx, []syncdomain.LocalStateRow{{
+	require.NoError(t, store.ReplaceLocalStateForTest(ctx, []syncdomain.LocalStateRow{{
 		Path: "doc.txt", ItemType: syncdomain.ItemTypeFile,
 		Hash: localHash, Size: 100, Mtime: now.Add(time.Hour).UnixNano(),
 	}}))
@@ -113,7 +113,7 @@ func TestPlanCurrentState_HashlessZeroByteBothSidesIsEqual(t *testing.T) {
 	driveID := driveid.New(syncfixture.EngineTestDriveID)
 	now := time.Now()
 
-	require.NoError(t, store.ReplaceLocalState(ctx, []syncdomain.LocalStateRow{{
+	require.NoError(t, store.ReplaceLocalStateForTest(ctx, []syncdomain.LocalStateRow{{
 		Path: "empty.txt", ItemType: syncdomain.ItemTypeFile,
 		Hash: "AAAAAAAAAAAAAAAAAAAAAAAAAAA=", Size: 0, Mtime: now.UnixNano(),
 	}}))
@@ -139,7 +139,7 @@ func TestPlanCurrentState_HashlessNonEmptyCreateIsStillAConflict(t *testing.T) {
 	driveID := driveid.New(syncfixture.EngineTestDriveID)
 	now := time.Now()
 
-	require.NoError(t, store.ReplaceLocalState(ctx, []syncdomain.LocalStateRow{{
+	require.NoError(t, store.ReplaceLocalStateForTest(ctx, []syncdomain.LocalStateRow{{
 		Path: "doc.txt", ItemType: syncdomain.ItemTypeFile, Hash: "LOCAL", Size: 3, Mtime: now.UnixNano(),
 	}}))
 	require.NoError(t, store.CommitObservation(ctx, []syncdomain.ObservedItem{{

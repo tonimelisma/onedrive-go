@@ -65,7 +65,6 @@ func TestBuildWatchConditionSummary_AggregatesRawAuthorities(t *testing.T) {
 		},
 	})
 
-	assert.Equal(t, 4, summary.Retrying)
 	assert.Equal(t, 5, summary.ConditionTotal)
 	assert.ElementsMatch(t, []watchConditionCount{
 		{Key: syncdomain.ConditionInvalidFilename, Count: 1},

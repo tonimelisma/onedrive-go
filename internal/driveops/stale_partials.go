@@ -18,7 +18,7 @@ import (
 // completes, any surviving owned partial files are garbage: successful
 // downloads rename them away, failed downloads delete them via
 // removePartialIfNotCanceled, and context cancellation aborts the sync before
-// this function runs. The only edge case is rename failure (B-207), where
+// this function runs. The only edge case is rename failure, where
 // re-downloading on the next run is acceptable.
 //
 // Like SessionStore.CleanStale it goes on past a partial it cannot remove and

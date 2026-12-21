@@ -832,7 +832,6 @@ func TestEngine_Close_CleansStaleAndIsIdempotent(t *testing.T) {
 	// only; watch observers now belong to the runtime and are cleaned up by the
 	// watch coordinator, not by Engine.Close.
 	setupWatchEngine(t, testEng)
-	testWatchRuntime(t, testEng).resources.remoteObs = &syncobserve.RemoteObserver{}
 	testWatchRuntime(t, testEng).resources.localObs = &syncobserve.LocalObserver{}
 
 	// First Close should succeed.

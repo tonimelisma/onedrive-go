@@ -42,10 +42,8 @@ type ItemClient interface {
 // parentChecks, which guards itself and is reset for each plan.
 type ExecutorConfig struct {
 	items            ItemClient
-	downloads        driveops.Downloader
-	uploads          driveops.Uploader
 	syncTree         *synctree.Root
-	driveID          driveid.ID // mount remote drive context (B-068)
+	driveID          driveid.ID // mount remote drive context
 	remoteRootItemID string     // mounted remote root for mount-root engines; empty = drive root
 	logger           *slog.Logger
 	ignoreJunkFiles  bool
@@ -98,13 +96,11 @@ type Executor struct {
 }
 
 // ExecutorInputs is everything NewExecutorConfig builds an executor
-// configuration from. Items, Downloads, Uploads, Transfers, SyncTree,
-// DriveID, Logger, Trash, PendingCreates, MoveIntents and Now are required;
+// configuration from. Items, Transfers, SyncTree, DriveID,
+// Logger, Trash, PendingCreates, MoveIntents and Now are required;
 // the rest may be zero.
 type ExecutorInputs struct {
-	Items     ItemClient
-	Downloads driveops.Downloader
-	Uploads   driveops.Uploader
+	Items ItemClient
 	// Transfers handles unified download/upload with resume and disk space
 	// pre-checks (R-6.2.6).
 	Transfers *driveops.TransferManager
@@ -150,8 +146,6 @@ func NewExecutorConfig(in *ExecutorInputs) (*ExecutorConfig, error) {
 
 	return &ExecutorConfig{
 		items:            in.Items,
-		downloads:        in.Downloads,
-		uploads:          in.Uploads,
 		transferMgr:      in.Transfers,
 		syncTree:         in.SyncTree,
 		driveID:          in.DriveID,
@@ -179,8 +173,6 @@ func (in *ExecutorInputs) missingRequiredField() string {
 		missing bool
 	}{
 		{name: "Items", missing: in.Items == nil},
-		{name: "Downloads", missing: in.Downloads == nil},
-		{name: "Uploads", missing: in.Uploads == nil},
 		{name: "Transfers", missing: in.Transfers == nil},
 		{name: "SyncTree", missing: in.SyncTree == nil},
 		{name: "DriveID", missing: in.DriveID.IsZero()},
@@ -539,7 +531,7 @@ func (e *Executor) createRemoteFolder(ctx context.Context, action *syncdomain.Ac
 		ItemID:     item.ID,
 		ParentID:   parentID,
 		ItemType:   syncdomain.ItemTypeFolder,
-		RemoteHash: driveops.SelectHash(item), // SelectHash: driveops package (B-222)
+		RemoteHash: driveops.SelectHash(item),
 		ETag:       item.ETag,
 	}
 	// The folder already exists locally; its observed identity is what lets a

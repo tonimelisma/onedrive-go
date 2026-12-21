@@ -21,7 +21,7 @@ func TestWorkerStartFreshness_LocalUploadMismatchIsSupersededBeforeExecution(t *
 	store := syncstoretest.NewTestStore(t)
 	ctx := t.Context()
 
-	require.NoError(t, store.ReplaceLocalState(ctx, []syncdomain.LocalStateRow{{
+	require.NoError(t, store.ReplaceLocalStateForTest(ctx, []syncdomain.LocalStateRow{{
 		Path:     "upload.txt",
 		ItemType: syncdomain.ItemTypeFile,
 		Hash:     "planned",
@@ -172,7 +172,7 @@ func TestWorkerStartFreshness_DownloadDestinationAppearedIsSupersededBeforeExecu
 	store := syncstoretest.NewTestStore(t)
 	ctx := t.Context()
 
-	require.NoError(t, store.ReplaceLocalState(ctx, []syncdomain.LocalStateRow{{
+	require.NoError(t, store.ReplaceLocalStateForTest(ctx, []syncdomain.LocalStateRow{{
 		Path:     "download.txt",
 		ItemType: syncdomain.ItemTypeFile,
 		Hash:     "local-now",
@@ -208,7 +208,7 @@ func TestWorkerStartFreshness_LocalDeleteMissingIsSupersededBeforeExecution(t *t
 	store := syncstoretest.NewTestStore(t)
 	ctx := t.Context()
 
-	require.NoError(t, store.ReplaceLocalState(ctx, nil))
+	require.NoError(t, store.ReplaceLocalStateForTest(ctx, nil))
 
 	pool := NewWorkerPool(WorkerPoolInputs{Store: store, Logger: syncfixture.TestLogger(t), CompletionBuffer: 1})
 	pool.ExecuteActionForTest(ctx, &syncdomain.TrackedAction{
@@ -241,7 +241,7 @@ func TestWorkerStartFreshness_LocalMoveSourceReplacedIsSupersededBeforeExecution
 	ctx := t.Context()
 	remoteDriveID := driveid.New(syncfixture.TestDriveID)
 
-	require.NoError(t, store.ReplaceLocalState(ctx, []syncdomain.LocalStateRow{{
+	require.NoError(t, store.ReplaceLocalStateForTest(ctx, []syncdomain.LocalStateRow{{
 		Path:             "old.txt",
 		ItemType:         syncdomain.ItemTypeFile,
 		Hash:             "changed",
@@ -305,7 +305,7 @@ func TestWorkerStartFreshness_SuspectLocalTruthDoesNotSupersedeFromLocalState(t 
 	store := syncstoretest.NewTestStore(t)
 	ctx := t.Context()
 
-	require.NoError(t, store.ReplaceLocalState(ctx, []syncdomain.LocalStateRow{{
+	require.NoError(t, store.ReplaceLocalStateForTest(ctx, []syncdomain.LocalStateRow{{
 		Path:     "upload.txt",
 		ItemType: syncdomain.ItemTypeFile,
 		Hash:     "planned",
@@ -540,7 +540,7 @@ func TestActionFreshness_MovedIntoPlaceDownloadReadsTheMoveSource(t *testing.T) 
 
 			store := syncstoretest.NewTestStore(t)
 			ctx := t.Context()
-			require.NoError(t, store.ReplaceLocalState(ctx, []syncdomain.LocalStateRow{{
+			require.NoError(t, store.ReplaceLocalStateForTest(ctx, []syncdomain.LocalStateRow{{
 				Path: "old.txt", ItemType: syncdomain.ItemTypeFile, Hash: tc.hashNow, Size: 6,
 			}}))
 
@@ -567,7 +567,7 @@ func TestActionFreshness_MissingPlannerViewFailsClosedForExecutableAction(t *tes
 	store := syncstoretest.NewTestStore(t)
 	ctx := t.Context()
 
-	require.NoError(t, store.ReplaceLocalState(ctx, nil))
+	require.NoError(t, store.ReplaceLocalStateForTest(ctx, nil))
 
 	decision, err := EvaluateActionFreshnessFromStore(ctx, store, &syncdomain.Action{
 		Type: syncdomain.ActionUpload,

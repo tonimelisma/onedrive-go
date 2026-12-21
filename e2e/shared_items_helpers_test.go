@@ -973,7 +973,7 @@ func waitForDriveListSharedSelectorVisible(
 	var lastStderr string
 
 	for attempt := 0; ; attempt++ {
-		stdout, stderr, err := runCLIWithConfigAllDrivesAllowError(t, cfgPath, env, "drive", "list", "--json")
+		stdout, stderr, err := runCLIWithoutDriveAllowError(t, cfgPath, env, "drive", "list", "--json")
 		lastStderr = stderr
 
 		if err != nil {

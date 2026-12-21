@@ -16,11 +16,11 @@ import (
 
 // ErrUploadVerificationFailed reports an upload whose stored item does not
 // match the bytes that were sent, outside the known server-enrichment class.
-// It used to be logged at Info and the upload reported as a success, so the
-// baseline recorded "local = what we sent, remote = what OneDrive stored" and
-// neither side ever differed from its half again: a silent, permanent
-// divergence (D-035). Interactive put/cp now fails, and sync keeps the action
-// as retry work without committing a converged baseline.
+// It is never reported as a success: a baseline recording "local = what we
+// sent, remote = what OneDrive stored" would leave neither side differing from
+// its half again, a silent, permanent divergence (D-035). Interactive put/cp
+// fails, and sync keeps the action as retry work without committing a
+// converged baseline.
 var ErrUploadVerificationFailed = errors.New("OneDrive stored different content than was uploaded")
 
 // ItemReader reads remote items back after a transfer: by ID, or by name in

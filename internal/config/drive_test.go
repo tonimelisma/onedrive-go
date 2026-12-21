@@ -311,17 +311,6 @@ func TestBuildResolvedDrive_DisplayName(t *testing.T) {
 	assert.Equal(t, "home", resolved.DisplayName)
 }
 
-func TestBuildResolvedDrive_OwnerField(t *testing.T) {
-	cfg := DefaultConfig()
-	drive := &Drive{
-		SyncDir: "~/OneDrive",
-		Owner:   "Alice Smith",
-	}
-
-	resolved := buildResolvedDrive(cfg, driveid.MustCanonicalID("personal:toni@outlook.com"), drive, testLogger(t))
-	assert.Equal(t, "Alice Smith", resolved.Owner)
-}
-
 func TestBuildResolvedDrive_DefaultSyncDir_Personal(t *testing.T) {
 	cfg := DefaultConfig()
 	drive := &Drive{} // no sync_dir
@@ -368,16 +357,16 @@ func TestBuildResolvedDrive_ExplicitSyncDir_NotOverridden(t *testing.T) {
 	assert.Equal(t, filepath.Join(home, "CustomDir"), resolved.SyncDir)
 }
 
-// --- expandTilde ---
+// --- ExpandTilde ---
 
 func TestExpandTilde(t *testing.T) {
 	home, err := os.UserHomeDir()
 	require.NoError(t, err)
 
-	assert.Equal(t, filepath.Join(home, "OneDrive"), expandTilde("~/OneDrive"))
-	assert.Equal(t, "/absolute/path", expandTilde("/absolute/path"))
-	assert.Equal(t, "relative/path", expandTilde("relative/path"))
-	assert.Empty(t, expandTilde(""))
+	assert.Equal(t, filepath.Join(home, "OneDrive"), ExpandTilde("~/OneDrive"))
+	assert.Equal(t, "/absolute/path", ExpandTilde("/absolute/path"))
+	assert.Equal(t, "relative/path", ExpandTilde("relative/path"))
+	assert.Empty(t, ExpandTilde(""))
 }
 
 // --- DriveStatePath ---
@@ -522,43 +511,30 @@ display_name = "work"
 	assert.Equal(t, driveid.MustCanonicalID("business:alice@contoso.com"), resolved.CanonicalID)
 }
 
-// --- discoverTokensIn ---
+// --- discoverCIDFiles by file name ---
 
-func TestDiscoverTokensIn_EmptyDir(t *testing.T) {
-	dir := t.TempDir()
-	ids, err := discoverTokensIn(dir, testLogger(t))
-	require.NoError(t, err)
-	assert.Empty(t, ids)
-}
-
-func TestDiscoverTokensIn_EmptyPath(t *testing.T) {
-	ids, err := discoverTokensIn("", testLogger(t))
+func TestDiscoverCIDFiles_NonexistentDir(t *testing.T) {
+	ids, err := discoverCIDFiles("/nonexistent/path", testLogger(t))
 	require.NoError(t, err)
 	assert.Nil(t, ids)
 }
 
-func TestDiscoverTokensIn_NonexistentDir(t *testing.T) {
-	ids, err := discoverTokensIn("/nonexistent/path", testLogger(t))
-	require.NoError(t, err)
-	assert.Nil(t, ids)
-}
-
-func TestDiscoverTokensIn_OneToken(t *testing.T) {
+func TestDiscoverCIDFiles_OneToken(t *testing.T) {
 	dir := t.TempDir()
 	writeTokenFile(t, dir, "token_personal_user@example.com.json")
 
-	ids, err := discoverTokensIn(dir, testLogger(t))
+	ids, err := discoverCIDFiles(dir, testLogger(t))
 	require.NoError(t, err)
 	require.Len(t, ids, 1)
 	assert.Equal(t, driveid.MustCanonicalID("personal:user@example.com"), ids[0])
 }
 
-func TestDiscoverTokensIn_TwoTokens_Sorted(t *testing.T) {
+func TestDiscoverCIDFiles_TwoTokens_Sorted(t *testing.T) {
 	dir := t.TempDir()
 	writeTokenFile(t, dir, "token_personal_zack@example.com.json")
 	writeTokenFile(t, dir, "token_business_alice@contoso.com.json")
 
-	ids, err := discoverTokensIn(dir, testLogger(t))
+	ids, err := discoverCIDFiles(dir, testLogger(t))
 	require.NoError(t, err)
 	require.Len(t, ids, 2)
 	// Should be sorted alphabetically.
@@ -566,39 +542,39 @@ func TestDiscoverTokensIn_TwoTokens_Sorted(t *testing.T) {
 	assert.Equal(t, driveid.MustCanonicalID("personal:zack@example.com"), ids[1])
 }
 
-func TestDiscoverTokensIn_IgnoresNonTokenFiles(t *testing.T) {
+func TestDiscoverCIDFiles_IgnoresNonTokenFiles(t *testing.T) {
 	dir := t.TempDir()
 	writeTokenFile(t, dir, "token_personal_user@example.com.json")
 	writeTokenFile(t, dir, "state_personal_user@example.com.db")
 	writeTokenFile(t, dir, "config.toml")
 	writeTokenFile(t, dir, "random.json")
 
-	ids, err := discoverTokensIn(dir, testLogger(t))
+	ids, err := discoverCIDFiles(dir, testLogger(t))
 	require.NoError(t, err)
 	require.Len(t, ids, 1)
 	assert.Equal(t, driveid.MustCanonicalID("personal:user@example.com"), ids[0])
 }
 
-func TestDiscoverTokensIn_SkipsMalformed(t *testing.T) {
+func TestDiscoverCIDFiles_SkipsMalformed(t *testing.T) {
 	dir := t.TempDir()
 	writeTokenFile(t, dir, "token_personal_user@example.com.json") // valid
 	writeTokenFile(t, dir, "token_.json")                          // empty inner
 	writeTokenFile(t, dir, "token_nounderscore.json")              // no type/email separator
 
-	ids, err := discoverTokensIn(dir, testLogger(t))
+	ids, err := discoverCIDFiles(dir, testLogger(t))
 	require.NoError(t, err)
 	require.Len(t, ids, 1)
 	assert.Equal(t, driveid.MustCanonicalID("personal:user@example.com"), ids[0])
 }
 
-func TestDiscoverTokensIn_IgnoresDirectories(t *testing.T) {
+func TestDiscoverCIDFiles_IgnoresDirectories(t *testing.T) {
 	dir := t.TempDir()
 	writeTokenFile(t, dir, "token_personal_user@example.com.json")
 
 	// Create a subdirectory that matches the token naming pattern.
 	require.NoError(t, os.Mkdir(filepath.Join(dir, "token_personal_dir@example.com.json"), 0o700))
 
-	ids, err := discoverTokensIn(dir, testLogger(t))
+	ids, err := discoverCIDFiles(dir, testLogger(t))
 	require.NoError(t, err)
 	require.Len(t, ids, 1)
 	assert.Equal(t, driveid.MustCanonicalID("personal:user@example.com"), ids[0])

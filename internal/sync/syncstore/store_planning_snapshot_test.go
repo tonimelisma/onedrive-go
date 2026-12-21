@@ -60,13 +60,12 @@ func TestReadPlanningSnapshot_ReturnsThePlannerVisibleCurrentTruth(t *testing.T)
 	snapshot, err := store.ReadPlanningSnapshot(ctx, driveID, syncdomain.ContentFilterConfig{IgnoredDirs: []string{"skip"}})
 	require.NoError(t, err)
 
-	assert.True(t, driveID.Equal(snapshot.ContentDriveID), "the default drive stands in for an unrecorded content drive")
 	// The local docs folder is gone, so its file is pruned from the local
 	// side; skip/ is filtered from both.
 	assert.Equal(t, []string{"new.txt"}, localStatePaths(snapshot.Local))
 	assert.Equal(t, []string{"docs", "docs/file.txt"}, remoteStatePaths(snapshot.Remote))
 	for _, row := range snapshot.Remote {
-		assert.True(t, driveID.Equal(row.DriveID), "a remote row without a drive is the content drive's: %s", row.Path)
+		assert.True(t, driveID.Equal(row.DriveID), "a remote row without a drive is the content drive's, here the default drive: %s", row.Path)
 	}
 	comparisonPaths := make([]string, 0, len(snapshot.Comparisons))
 	for i := range snapshot.Comparisons {

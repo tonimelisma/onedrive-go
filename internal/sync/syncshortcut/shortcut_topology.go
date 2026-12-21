@@ -35,7 +35,6 @@ type ShortcutBindingUpsert struct {
 	RemoteDriveID     string
 	RemoteItemID      string
 	RemoteIsFolder    bool
-	Complete          bool
 }
 
 type ShortcutBindingDelete struct {

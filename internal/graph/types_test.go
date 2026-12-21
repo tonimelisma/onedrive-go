@@ -31,7 +31,7 @@ func assertRedactedURLLogValue(t *testing.T, message string, urlValue any, secre
 
 // TestDownloadURL_LogValuer verifies that DownloadURL implements slog.LogValuer
 // and redacts the actual URL when logged, preventing accidental exposure of
-// embedded authentication tokens (B-158).
+// embedded authentication tokens.
 func TestDownloadURL_LogValuer(t *testing.T) {
 	t.Parallel()
 
@@ -68,7 +68,7 @@ func TestDownloadURL_StringConversion(t *testing.T) {
 
 // TestUploadURL_LogValuer verifies that UploadURL implements slog.LogValuer
 // and redacts the actual URL when logged, preventing accidental exposure of
-// embedded authentication tokens (B-315).
+// embedded authentication tokens.
 func TestUploadURL_LogValuer(t *testing.T) {
 	t.Parallel()
 

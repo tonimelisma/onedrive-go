@@ -134,7 +134,6 @@ func writeIsolatedSharedRootWriterConfig(
 			OwnerAccountCanonical: drive,
 			DriveType:             driveid.DriveTypeShared,
 			DisplayName:           root.folder,
-			SharedOwnerEmail:      root.ownerEmail,
 			RemoteDriveID:         root.remoteDriveID,
 		})
 		return nil

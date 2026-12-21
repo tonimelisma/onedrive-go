@@ -112,11 +112,8 @@ func (o *LocalObserver) scanNewDirectoryEntry(
 
 	if protectedRoot, ok := syncshortcut.ProtectedRootIdentityReservation(entryRelPath, info, o.protectedRoots); ok {
 		o.reportProtectedRootEvent(syncshortcut.ProtectedRootEvent{
-			Type:         syncshortcut.ProtectedRootEventIdentityMatch,
-			Path:         entryRelPath,
-			ReservedPath: protectedRoot.Path,
-			MountID:      protectedRoot.MountID,
-			BindingID:    protectedRoot.BindingID,
+			Path:      entryRelPath,
+			BindingID: protectedRoot.BindingID,
 		})
 		o.logSkip("skipping protected root identity match", entryRelPath, slog.String("reserved_path", protectedRoot.Path))
 		return

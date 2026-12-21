@@ -34,7 +34,7 @@ func TestReadDriveStatusSnapshot_AWriteBetweenItsReadsIsNotSeenHalf(t *testing.T
 	// its two halves; later reads run as production does.
 	var writeErr error
 	written := false
-	inspector, err := openStoreInspector(dbPath, synctest.TestLogger(t), Hooks{BetweenSnapshotReads: func() {
+	inspector, err := openStoreInspector(dbPath, Hooks{BetweenSnapshotReads: func() {
 		if !written {
 			written = true
 			writeErr = commitIssueAndRetryRowTogether(t.Context(), store)

@@ -8,10 +8,10 @@ import (
 
 // remoteParentChecks remembers, for the plan being executed, which remote
 // parents the executor has already read live: paths whose visibility
-// converged, and item IDs read back as folders. Every create into a folder
-// used to make both reads again, so a tree of 6,000 new files in 62 folders
-// cost 12,000 reads that all answered the same, half of the requests of the
-// whole upload (soak of 2026-11-02). The first create into a parent in each
+// converged, and item IDs read back as folders. Without it every
+// create into a folder makes both reads again: a tree of 6,000 new files in 62
+// folders costs 12,000 reads that all answer the same, half of the requests of
+// the whole upload (measured 2026-11-02). The first create into a parent in each
 // plan still pays both reads (R-2.8.10); its siblings rely on the create
 // request itself, whose 404 names the same parent and is reported as the
 // same parent-gone fact. The engine clears the memo when it registers a plan.

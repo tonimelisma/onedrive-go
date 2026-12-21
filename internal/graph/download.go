@@ -29,8 +29,8 @@ var ErrRangeResumeRejected = errors.New("graph: ranged resume rejected")
 
 // ErrUnexpectedDownloadBody reports a download answered with an HTML or JSON
 // document for an item that is not one: an error page or a proxy's answer
-// with a 200 status. It used to be renamed over the user's file once the hash
-// retries ran out, or at once for a hashless item (D-038, D-039).
+// with a 200 status. It must never replace the user's file, and a hashless item
+// has no other check that would catch it (D-038, D-039).
 var ErrUnexpectedDownloadBody = errors.New("graph: download returned an error document instead of the file")
 
 // DownloadVersion binds a ranged resume to the version of the item its
@@ -175,7 +175,7 @@ func (c *Client) downloadItemMetadata(ctx context.Context, driveID driveid.ID, i
 	return doDocumentedGraphQuirkRetry(ctx, c, documentedGraphQuirkSpec{
 		name:   QuirkDownloadMetadataTransient404,
 		policy: c.policies.downloadMetadata,
-		match:  isTransientDownloadMetadataError,
+		match:  isTransientItemNotFoundError,
 	}, func() (*Item, error) {
 		return c.GetItem(ctx, driveID, itemID)
 	})

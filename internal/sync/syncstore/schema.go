@@ -12,80 +12,9 @@ const (
 	// currentSyncStoreGeneration is the compatibility contract for existing
 	// state DBs. store_metadata owns this store-level marker; engine startup
 	// rebuilds a store from an older generation and refuses one from a newer
-	// generation (R-2.5.9). Raise it with every schema change, and record the
-	// new schema's fingerprint in schema_test.go, whose test fails otherwise.
-	//
-	// Generation 17 adds local truth confidence fields to observation_state so
-	// incremental watch commits can distinguish complete local truth from a
-	// suspect snapshot that needs a full local refresh.
-	//
-	// Generation 18 adds pending_creates: new files whose empty item exists on
-	// OneDrive while their content upload has not committed (R-5.6.15).
-	//
-	// Generation 19 records the sync folder's fingerprint in observation_state,
-	// so a replaced or unmounted folder is refused instead of scanned as a
-	// mass deletion, and adds held_deletes, the deletes the delete-safety
-	// hold keeps for confirmation, and mount_boundaries, the folders a scan
-	// crossed into another filesystem under cross_filesystems.
-	//
-	// Generation 20 records the local inode change time (baseline.local_ctime,
-	// local_state.ctime) so the hash fast path can see an in-place edit that
-	// restored the old mtime (R-2.2.4).
-	//
-	// Generation 21 counts consecutive full refreshes that left an orphan
-	// undecided (observation_state.undecided_refresh_streak), so the refresh
-	// it pulls forward backs off instead of re-enumerating every 15 minutes.
-	//
-	// Generation 22 adds the entry's birth time to local filesystem identity
-	// (baseline.local_birth_time, local_state.local_birth_time,
-	// shortcut_roots.local_root_birth_time): a reused inode number is not the
-	// deleted entry it once named, and pairing on it renamed an unrelated new
-	// entry into the old OneDrive item (R-2.17.1).
-	//
-	// Generation 23 adds the sync folder's own birth time to its recorded
-	// identity (observation_state.sync_root_birth_time): a folder removed and
-	// re-created at the sync path can get the old inode back, and on a
-	// filesystem without the bind token's extended attribute that new, empty
-	// folder passed as the bound one (D-001).
-	//
-	// Generation 24 adds kept_local_folders: folders deleted on OneDrive that
-	// stay locally only because they hold content sync ignores (D-012). The
-	// next pass used to read such a folder as new local content and re-create
-	// it, empty, online (R-2.17.2).
-	//
-	// Generation 25 adds delete_ledger: the deletes sync ran without the
-	// user's confirmation, by side and commit time, so the proportional
-	// delete-safety rule counts a deletion spread over many small passes
-	// within its 24-hour window (R-6.2.5).
-	//
-	// Generation 26 adds local_hash_cache: the hashes a full scan computed
-	// for files the baseline did not know, with the metadata that must still
-	// match for one to be trusted, so a first scan interrupted before its
-	// pass commits does not re-read the files it already hashed (R-2.2.8).
-	//
-	// Generation 27 keys pending_creates by path and adds intended_at: the
-	// intent to create is recorded before the request that creates the item,
-	// so a placeholder whose creating request was in flight when the process
-	// died is still recognized as ours (R-5.6.15).
-	// Generation 28 adds condition_type to retry_work: an action refused by a
-	// condition only the user can clear keeps the condition with the row, so
-	// status lists it under that condition instead of as anonymous retrying
-	// work (R-2.10.71).
-	//
-	// Generation 29 makes the database refuse retry and block state the
-	// engine used to assert in a debug pass: retry_work.blocked_scope_key
-	// references the block_scopes row a blocked row waits under (read
-	// boundaries, which have no such row, leave it NULL), and CHECKs hold a
-	// non-empty path, a positive attempt count, and retry timing exactly on
-	// the rows that are not blocked. The stored issue type of a file that could
-	// not be read or hashed is renamed hash_error, the name of its condition;
-	// the old name named only a panic in a hash worker.
-	//
-	// Generation 30 adds local_move_intents: a local file move records its
-	// old and new paths before it renames, and clears them once the old name
-	// is gone, so an old name the move could not remove (a link or copy where
-	// the system refuses the no-replace flag) is known at the next start as
-	// the move's leftover, never uploaded as a new file (R-2.12.9).
+	// generation (R-2.5.9). Raise it with every change to the schema or to what
+	// a column means, and record the new schema's fingerprint in
+	// schema_test.go, whose test fails otherwise.
 	currentSyncStoreGeneration = 30
 	sqlReadStoreGeneration     = `SELECT schema_generation FROM store_metadata LIMIT 1`
 	sqlEnsureStoreMetadataRow  = `INSERT INTO store_metadata (schema_generation)

@@ -23,7 +23,7 @@ func startDrainLoop(t *testing.T) (chan syncdomain.ActionCompletion, func(), *te
 	eng := newSingleOwnerEngine(t)
 	rt := testWatchRuntime(t, eng)
 	rt.sched.ResetWindows()
-	rt.resources.dirtyBuf = syncobserve.NewDirtyBuffer(eng.logger)
+	rt.resources.dirtyBuf = syncobserve.NewDirtyBufferForTest(eng.logger)
 
 	results := make(chan syncdomain.ActionCompletion, 16)
 

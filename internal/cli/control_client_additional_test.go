@@ -159,9 +159,9 @@ func TestDecodeControlJSONResponseHandlesSuccessAndDecodeFailure(t *testing.T) {
 	var success synccontrol.MutationResponse
 	require.NoError(t, decodeControlJSONResponse(&http.Response{
 		StatusCode: http.StatusOK,
-		Body:       io.NopCloser(strings.NewReader(`{"status":"ok","message":"done"}`)),
+		Body:       io.NopCloser(strings.NewReader(`{"status":"reloaded","message":"done"}`)),
 	}, &success))
-	assert.Equal(t, synccontrol.StatusOK, success.Status)
+	assert.Equal(t, synccontrol.StatusReloaded, success.Status)
 	assert.Equal(t, "done", success.Message)
 
 	err := decodeControlJSONResponse(&http.Response{

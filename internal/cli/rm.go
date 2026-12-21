@@ -70,7 +70,7 @@ func runRm(cmd *cobra.Command, args []string) error {
 		return fmt.Errorf("refusing to delete the drive root %q; delete the items inside it instead", remotePath)
 	}
 
-	// Require --recursive for folder deletion (B-156).
+	// Require --recursive for folder deletion.
 	recursive, err := cmd.Flags().GetBool("recursive")
 	if err != nil {
 		return fmt.Errorf("read --recursive flag: %w", err)

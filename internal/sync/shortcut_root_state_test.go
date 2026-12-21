@@ -27,7 +27,7 @@ func seedShortcutLocalStateIdentityForTest(t *testing.T, eng *Engine, relativePa
 
 	identity, err := eng.syncTree.IdentityNoFollow(filepath.FromSlash(relativePath))
 	require.NoError(t, err)
-	require.NoError(t, eng.baseline.ReplaceLocalState(t.Context(), []syncdomain.LocalStateRow{{
+	require.NoError(t, eng.baseline.ReplaceLocalStateForTest(t.Context(), []syncdomain.LocalStateRow{{
 		Path:             relativePath,
 		ItemType:         syncdomain.ItemTypeFolder,
 		LocalDevice:      identity.Device,

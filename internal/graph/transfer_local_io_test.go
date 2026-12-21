@@ -89,6 +89,14 @@ func newDrainingUploadServer(t *testing.T) *httptest.Server {
 	return srv
 }
 
+// count is how many stuck calls the record holds.
+func (r *abandonedLocalCalls) count() int {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	return len(r.calls)
+}
+
 // Validates: R-6.8.20
 //
 // An upload whose read of the local file hangs past the stall timeout
@@ -107,8 +115,8 @@ func TestUploadChunk_AStuckLocalReadIsAbandonedWhileItIsStillBlocked(t *testing.
 		blockingChunk: blockingChunk{readable: 1024, release: make(chan struct{})},
 		name:          "/mnt/hung/a.bin",
 	}
-	_, _, err := client.UploadChunk(t.Context(), &UploadSession{UploadURL: UploadURL(srv.URL + "/s")},
-		io.NewSectionReader(chunk, 0, ChunkedUploadChunkSize), 0, ChunkedUploadChunkSize, ChunkedUploadChunkSize)
+	_, _, err := client.uploadChunk(t.Context(), &UploadSession{UploadURL: UploadURL(srv.URL + "/s")},
+		io.NewSectionReader(chunk, 0, ChunkedUploadChunkSize), 0, ChunkedUploadChunkSize, ChunkedUploadChunkSize, nil)
 
 	// The read is still blocked: chunk.release is not closed yet.
 	require.ErrorIs(t, err, ErrTransferStalled)
@@ -142,8 +150,8 @@ func TestUploadChunk_AFullRecordOfAbandonedCallsMakesTheTransferWait(t *testing.
 	chunk := &blockingChunk{readable: 1024, release: make(chan struct{})}
 	done := make(chan error, 1)
 	go func() {
-		_, _, err := client.UploadChunk(t.Context(), &UploadSession{UploadURL: UploadURL(srv.URL + "/s")},
-			chunk, 0, ChunkedUploadChunkSize, ChunkedUploadChunkSize)
+		_, _, err := client.uploadChunk(t.Context(), &UploadSession{UploadURL: UploadURL(srv.URL + "/s")},
+			chunk, 0, ChunkedUploadChunkSize, ChunkedUploadChunkSize, nil)
 		done <- err
 	}()
 
@@ -274,11 +282,4 @@ func (r *fillingReader) Read(p []byte) (int, error) {
 	}
 
 	return len(p), nil
-}
-
-func (r *abandonedLocalCalls) count() int {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-
-	return len(r.calls)
 }

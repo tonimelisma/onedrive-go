@@ -113,7 +113,7 @@ except that the type had once been public.
 
 `RemoteObserver` supports:
 
-- one-shot `FullDelta`
+- a one-shot pass over the change list (`FullDeltaWithShortcutTopology`)
 - watch-mode polling
 - optional Socket.IO wakeups that tell the observer to poll sooner. The wake source dials the notification URL Graph returned, rewritten to `wss://…/socket.io/?EIO=4&transport=websocket` with its `snthgk` credential kept in the query. A dial that fails comes back from `coder/websocket` wrapping the HTTP client's `*url.Error`, whose text is the whole URL; `socketIODialError` rebuilds the failure from host, operation and cause so the credential never reaches the first-retry Info line or the lifecycle event (`TestSocketIOWakeSource_DialFailureNeverLogsTheNotificationURL`)
 
@@ -562,7 +562,7 @@ stamps ctime from a coarse clock, so two writes in one tick share it).
   else forces a read. A created
 directory's own row is emitted before its contents are scanned.
 
-Write coalescing (B-107) restarts a path's quiet-period timer on every write,
+Write coalescing restarts a path's quiet-period timer on every write,
 but never past `maxWriteCoalesceWait` (30 s) after the first pending write, so a
 file written more often than the quiet period is still observed. A path that
 emits `unstableWriteEmits` content changes within `unstableWriteWindow` is

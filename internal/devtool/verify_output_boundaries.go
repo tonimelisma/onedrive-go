@@ -13,16 +13,10 @@ import (
 	"strings"
 )
 
-// outputBoundaryViolation is an "error" log attribute flattened to text in
+// sourceViolation is an "error" log attribute flattened to text in
 // product code. The other output boundaries (package-level slog, os.Stdout
 // and os.Stderr, log.Print) are lint rules: forbidigo in .golangci.yml, with
 // an exclusion for the files outputBoundaryFileAllowed allows here too.
-type outputBoundaryViolation struct {
-	Path    string
-	Line    int
-	Message string
-}
-
 const slogImportPath = "log/slog"
 
 func runOutputBoundaries(
@@ -49,11 +43,11 @@ func runOutputBoundaries(
 		return nil
 	}
 
-	return fmt.Errorf("output boundary check failed:\n%s", formatOutputBoundaryViolations(violations))
+	return fmt.Errorf("output boundary check failed:\n%s", formatSourceViolations(violations))
 }
 
-func findOutputBoundaryViolations(repoRoot string) ([]outputBoundaryViolation, error) {
-	var violations []outputBoundaryViolation
+func findOutputBoundaryViolations(repoRoot string) ([]sourceViolation, error) {
+	var violations []sourceViolation
 	fset := token.NewFileSet()
 
 	err := filepath.WalkDir(repoRoot, func(path string, entry fs.DirEntry, err error) error {
@@ -91,7 +85,7 @@ func findOutputBoundaryViolations(repoRoot string) ([]outputBoundaryViolation, e
 		imports := importedPackageNames(file)
 		ast.Inspect(file, func(node ast.Node) bool {
 			if call, isCall := node.(*ast.CallExpr); isCall && isFlattenedErrorAttr(imports, call) {
-				violations = append(violations, outputBoundaryViolation{
+				violations = append(violations, sourceViolation{
 					Path:    rel,
 					Line:    fset.Position(call.Pos()).Line,
 					Message: flattenedErrorAttrMessage,
@@ -177,23 +171,4 @@ func isFlattenedErrorAttr(imports map[string]string, call *ast.CallExpr) bool {
 	method, ok := value.Fun.(*ast.SelectorExpr)
 
 	return ok && method.Sel.Name == "Error"
-}
-
-func formatOutputBoundaryViolations(violations []outputBoundaryViolation) string {
-	var builder strings.Builder
-	for i, violation := range violations {
-		if i > 0 {
-			builder.WriteByte('\n')
-		}
-
-		_, _ = fmt.Fprintf(
-			&builder,
-			"%s:%d: %s",
-			violation.Path,
-			violation.Line,
-			violation.Message,
-		)
-	}
-
-	return builder.String()
 }

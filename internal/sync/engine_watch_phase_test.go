@@ -115,7 +115,7 @@ func TestWatchLoop_ServicesOnlyThePhasesEnabledInputs(t *testing.T) {
 				defer close(stepped)
 				for ctx.Err() == nil {
 					_, _ = rt.runNonDrainingWatchStep( //nolint:errcheck // the test drives steps; their results are not under test
-						ctx, &watchPipeline{runtime: rt}, logC)
+						ctx, &watchPipeline{}, logC)
 				}
 			}()
 			enabledRead := func() bool {
@@ -153,7 +153,7 @@ func TestRunWatch_CancelDuringBootstrapStopsWithoutStartingObservers(t *testing.
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 
-	require.NoError(t, rt.runLoopSteps(ctx, &watchPipeline{runtime: rt}, nil, true))
+	require.NoError(t, rt.runLoopSteps(ctx, &watchPipeline{}, nil, true))
 	assert.Equal(t, watchPhaseStopped, rt.phase())
 	require.ErrorIs(t, rt.beginObserverBackedRunning(), errWatchObserversDuringDrain)
 	assert.Zero(t, rt.resources.activeObservers)

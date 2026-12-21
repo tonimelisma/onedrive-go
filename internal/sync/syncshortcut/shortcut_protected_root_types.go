@@ -26,24 +26,14 @@ type ProtectedRoot struct {
 	HasIdentity    bool
 }
 
-// protectedRootEventType identifies the lifecycle fact the local observer found.
-type protectedRootEventType string
-
 // ProtectedRootEvent is a narrow parent-engine-internal notification from the
-// local observer to the watch runtime. It never plans child content work; it
-// only wakes the parent shortcut-root lifecycle so parent-owned state can
-// publish updated child work commands promptly.
-const (
-	ProtectedRootEventPathReserved  protectedRootEventType = "path_reserved"
-	ProtectedRootEventIdentityMatch protectedRootEventType = "identity_match"
-)
-
+// local observer to the watch runtime: the folder of the binding changed at
+// Path. It never plans child content work; it only wakes the parent
+// shortcut-root lifecycle so parent-owned state can publish updated child
+// work commands promptly.
 type ProtectedRootEvent struct {
-	Type         protectedRootEventType
-	Path         string
-	ReservedPath string
-	MountID      string
-	BindingID    string
+	Path      string
+	BindingID string
 }
 
 type ProtectedRootEventSink func(ProtectedRootEvent)

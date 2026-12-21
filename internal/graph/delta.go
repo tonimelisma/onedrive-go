@@ -32,20 +32,6 @@ var ErrDeltaTokenNotALink = errors.New("graph: delta token is not a link")
 // no token is provided.
 type deltaPathBuilder func() (string, error)
 
-// driveDeltaPath builds the initial path of a drive's delta.
-func driveDeltaPath(driveID driveid.ID) deltaPathBuilder {
-	return func() (string, error) {
-		return driveRoute(driveID, "/root/delta")
-	}
-}
-
-// folderDeltaPath builds the initial path of a folder-scoped delta.
-func folderDeltaPath(driveID driveid.ID, folderID string) deltaPathBuilder {
-	return func() (string, error) {
-		return itemRoute(driveID, folderID, "/delta")
-	}
-}
-
 // Delta fetches one page of delta changes for a drive.
 // Pass an empty token for the initial sync (fetches all items).
 // For subsequent calls, pass the DeltaLink or NextLink value from the
@@ -53,32 +39,14 @@ func folderDeltaPath(driveID driveid.ID, folderID string) deltaPathBuilder {
 // Returns a DeltaPage with normalized items, and either NextLink (more pages)
 // or DeltaLink (done). HTTP 410 (Gone) means the token has expired — returns ErrGone.
 func (c *Client) Delta(ctx context.Context, driveID driveid.ID, token string) (*DeltaPage, error) {
-	return c.fetchDeltaPage(ctx, token, driveDeltaPath(driveID), slog.String("drive_id", driveID.String()))
-}
-
-// DeltaFolder fetches one page of delta changes for a specific folder within a drive.
-// This is folder-scoped delta: /drives/{driveID}/items/{folderID}/delta.
-// Only works on OneDrive Personal — Business/SharePoint only support root-scoped delta.
-// Pass an empty token for initial sync. Returns ErrGone on HTTP 410.
-func (c *Client) DeltaFolder(ctx context.Context, driveID driveid.ID, folderID, token string) (*DeltaPage, error) {
-	return c.fetchDeltaPage(ctx, token, folderDeltaPath(driveID, folderID),
-		slog.String("drive_id", driveID.String()), slog.String("folder_id", folderID))
-}
-
-// fetchDeltaPage is the shared implementation for Delta and DeltaFolder: it
-// resolves the token to an API path and fetches the page there.
-func (c *Client) fetchDeltaPage(
-	ctx context.Context,
-	token string,
-	buildPath deltaPathBuilder,
-	logAttrs ...slog.Attr,
-) (*DeltaPage, error) {
-	path, err := c.resolveDeltaToken(token, buildPath)
+	path, err := c.resolveDeltaToken(token, func() (string, error) {
+		return driveRoute(driveID, "/root/delta")
+	})
 	if err != nil {
 		return nil, err
 	}
 
-	return c.fetchDeltaPath(ctx, path, token == "", logAttrs...)
+	return c.fetchDeltaPath(ctx, path, token == "", slog.String("drive_id", driveID.String()))
 }
 
 // fetchDeltaPath fetches the delta page at path, decodes the response, and
@@ -177,34 +145,23 @@ func isLink(token string) bool {
 	return strings.Contains(ref.Path, "/")
 }
 
-// DeltaAll fetches all pages of delta changes and returns the combined items
-// and the new delta token for the next sync run.
-// On success, the returned token is always a non-empty DeltaLink.
-func (c *Client) DeltaAll(ctx context.Context, driveID driveid.ID, token string) ([]Item, string, error) {
-	return c.deltaAllPages(ctx, token, driveDeltaPath(driveID), slog.String("drive_id", driveID.String()))
-}
-
-// DeltaFolderAll fetches all pages of folder-scoped delta changes and returns
-// the combined items and the new delta token.
-// Only works on OneDrive Personal — Business/SharePoint only support root-scoped delta.
+// DeltaFolderAll fetches all pages of folder-scoped delta changes
+// (/drives/{driveID}/items/{folderID}/delta) and returns the combined items
+// and the new delta token, always a non-empty DeltaLink on success. Only
+// works on OneDrive Personal: Business and SharePoint support root-scoped
+// delta only. Pass an empty token for the initial sync; an expired one
+// returns ErrGone.
+//
+// askedPages counts its pages, keyed on the path each token resolves to. A
+// loop that follows next links until a delta link comes can never finish on a
+// link back to a page it already asked for, the one just asked included, so
+// such a link fails the listing before that page is asked for again; a chain
+// of ever new links stops at maxDeltaPages.
 func (c *Client) DeltaFolderAll(ctx context.Context, driveID driveid.ID, folderID, token string) ([]Item, string, error) {
-	return c.deltaAllPages(ctx, token, folderDeltaPath(driveID, folderID),
-		slog.String("drive_id", driveID.String()), slog.String("folder_id", folderID))
-}
-
-// deltaAllPages is the shared pagination loop for DeltaAll and DeltaFolderAll:
-// it fetches page after page until a DeltaLink is received. askedPages counts
-// its pages, keyed on the path each token resolves to. A loop that follows
-// next links until a delta link comes can never finish on a link back to a
-// page it already asked for, the one just asked included, so such a link fails
-// the listing before that page is asked for again; a chain of ever new links
-// stops at maxDeltaPages.
-func (c *Client) deltaAllPages(
-	ctx context.Context,
-	token string,
-	buildPath deltaPathBuilder,
-	logAttrs ...slog.Attr,
-) ([]Item, string, error) {
+	initialPath := func() (string, error) {
+		return itemRoute(driveID, folderID, "/delta")
+	}
+	logAttrs := []slog.Attr{slog.String("drive_id", driveID.String()), slog.String("folder_id", folderID)}
 	args := attrsToArgs(logAttrs)
 	args = append(args, slog.Bool("initial_sync", token == ""))
 	c.logger.Info("starting full delta enumeration", args...)
@@ -216,7 +173,7 @@ func (c *Client) deltaAllPages(
 	currentToken := token
 
 	for {
-		path, err := c.resolveDeltaToken(currentToken, buildPath)
+		path, err := c.resolveDeltaToken(currentToken, initialPath)
 		if err != nil {
 			return nil, "", err
 		}

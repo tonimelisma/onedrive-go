@@ -7,7 +7,6 @@ import (
 	"strings"
 	"syscall"
 	"testing"
-	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -52,7 +51,6 @@ func newTestPermHandlerIn(t *testing.T, checker PermissionChecker, syncRoot stri
 		syncTree:    syncfixture.MustOpenSyncTree(t, syncRoot),
 		driveID:     driveid.New("test-drive"),
 		logger:      syncfixture.NewTestLogger(t),
-		nowFn:       time.Now,
 		readOnlyDir: hooks.readOnlyDirProbe(),
 	}
 }
@@ -63,7 +61,7 @@ func TestPermHandler_Handle403_NilChecker(t *testing.T) {
 
 	ph, _ := newTestPermHandler(t, nil)
 
-	result, err := ph.handle403(t.Context(), syncdomain.NewBaselineSnapshot(nil), "some/path.txt", syncdomain.ActionUpload)
+	result, err := ph.handle403(t.Context(), syncdomain.NewBaselineSnapshot(nil), "some/path.txt")
 	require.NoError(t, err)
 	assert.Equal(t, permissionEvidenceNone, result.Kind)
 }
@@ -75,7 +73,7 @@ func TestPermHandler_Handle403_NoPermissionRoot(t *testing.T) {
 	checker := &mockPermChecker{perms: map[string][]graph.Permission{}}
 	ph, _ := newTestPermHandler(t, checker)
 
-	result, err := ph.handle403(t.Context(), syncdomain.NewBaselineSnapshot(nil), "unmatched/path.txt", syncdomain.ActionUpload)
+	result, err := ph.handle403(t.Context(), syncdomain.NewBaselineSnapshot(nil), "unmatched/path.txt")
 	require.NoError(t, err)
 	assert.Equal(t, permissionEvidenceNone, result.Kind)
 }
@@ -97,7 +95,7 @@ func TestPermHandler_Handle403_BlockScopeReadFailureIsReturned(t *testing.T) {
 	assert.Nil(t, boundaries)
 	assert.Contains(t, err.Error(), "list remote block scopes")
 
-	result, err := ph.handle403(t.Context(), syncdomain.NewBaselineSnapshot(nil), "some/path.txt", syncdomain.ActionUpload)
+	result, err := ph.handle403(t.Context(), syncdomain.NewBaselineSnapshot(nil), "some/path.txt")
 	require.Error(t, err, "handle403 surfaces the store failure instead of probing as if nothing were blocked")
 	assert.Equal(t, permissionEvidenceNone, result.Kind)
 }
@@ -111,7 +109,6 @@ func TestPermHandler_HandlePermissionCheckError_NotFound(t *testing.T) {
 		graph.ErrNotFound,
 		"failed/file.txt",
 		"failed",
-		syncdomain.ActionUpload,
 	)
 	assert.NotEqual(t, permissionEvidenceNone, result.Kind)
 	assert.Equal(t, permissionEvidenceBoundaryDenied, result.Kind)
@@ -129,7 +126,6 @@ func TestPermHandler_HandlePermissionCheckError_OtherError(t *testing.T) {
 		errors.New("timeout"),
 		"failed/file.txt",
 		"failed",
-		syncdomain.ActionUpload,
 	)
 	assert.Equal(t, permissionEvidenceNone, result.Kind)
 }

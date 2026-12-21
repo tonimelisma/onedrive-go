@@ -501,10 +501,10 @@ func baseSyncDir(cid driveid.CanonicalID, orgName, displayName string) string {
 // containsExpanded compares with tilde expansion so
 // "~/OneDrive" matches "/home/user/OneDrive".
 func containsExpanded(dirs []string, candidate string) bool {
-	expanded := expandTilde(candidate)
+	expanded := ExpandTilde(candidate)
 
 	for _, d := range dirs {
-		if expandTilde(d) == expanded {
+		if ExpandTilde(d) == expanded {
 			return true
 		}
 	}

@@ -2,8 +2,6 @@ package syncdomain
 
 import (
 	"fmt"
-
-	"github.com/tonimelisma/onedrive-go/internal/driveid"
 )
 
 // PlanningSnapshot is the current truth one planning read returns
@@ -13,10 +11,6 @@ import (
 // table's inputs but no decided kind, since deciding is the planner's
 // (syncplan.DecideComparisons).
 type PlanningSnapshot struct {
-	// ContentDriveID is the drive whose content the store mirrors, or the
-	// default drive the read was given while the store has recorded none; a
-	// remote row without a drive of its own is this drive's.
-	ContentDriveID driveid.ID
 	// Comparisons are the planner-visible paths' comparison rows in path
 	// order.
 	Comparisons []ComparisonRow

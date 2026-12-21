@@ -7,9 +7,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// --- RED tests for B-272 + foundation fixes ---
-// All of these tests should FAIL before the GREEN implementation.
-
 // Validates: R-3.2.4
 func TestNewCanonicalID_SharedType(t *testing.T) {
 	assertNewCanonicalIDCases(t, []parseCanonicalCase{
@@ -216,9 +213,6 @@ func TestCanonicalID_SharedFieldIsolation(t *testing.T) {
 	assert.Empty(t, sp.SourceDriveID())
 	assert.Empty(t, sp.SourceItemID())
 }
-
-// TokenCanonicalID() was removed from CanonicalID (B-273).
-// Shared drive token resolution is tested in config/token_resolution_test.go.
 
 func TestID_Equal_ZeroValues(t *testing.T) {
 	// Both are "zero" per IsZero() — they must be Equal.

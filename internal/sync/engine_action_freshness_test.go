@@ -20,7 +20,7 @@ func TestEngineAdmissionFreshness_RemoteMismatchRetiresWithoutDispatchOrDependen
 	eng := newSingleOwnerEngineWith(t, func(inputs *engineInputs) { inputs.PerfCollector = perf.NewCollector(nil) })
 	refreshTestFlowInputs(eng)
 	rt := testWatchRuntime(t, eng)
-	rt.resources.dirtyBuf = syncobserve.NewDirtyBuffer(eng.logger)
+	rt.resources.dirtyBuf = syncobserve.NewDirtyBufferForTest(eng.logger)
 	flow := testEngineFlow(t, eng)
 	ctx := t.Context()
 	remoteDriveID := driveid.New(syncfixture.TestDriveID)

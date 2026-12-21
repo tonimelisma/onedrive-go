@@ -82,7 +82,7 @@ func TestReadPlanningSnapshot_FiltersCurrentStateBeforeComparison(t *testing.T) 
 		INSERT INTO baseline (item_id, path, item_type)
 		VALUES ('item-hidden', 'hidden/file.txt', 'file')`)
 	require.NoError(t, err)
-	require.NoError(t, eng.baseline.ReplaceLocalState(ctx, []syncdomain.LocalStateRow{{
+	require.NoError(t, eng.baseline.ReplaceLocalStateForTest(ctx, []syncdomain.LocalStateRow{{
 		Path:     "hidden/file.txt",
 		ItemType: syncdomain.ItemTypeFile,
 		Hash:     "local-hidden",
@@ -144,7 +144,7 @@ func TestFilterLifecycle_LocalSnapshotRefreshAndRemoteRawReprojection(t *testing
 
 	syncfixture.WriteLocalFile(t, syncRoot, "visible/local.txt", "visible local")
 	syncfixture.WriteLocalFile(t, syncRoot, "hidden/local.txt", "hidden local")
-	require.NoError(t, eng.baseline.ReplaceLocalState(ctx, []syncdomain.LocalStateRow{{
+	require.NoError(t, eng.baseline.ReplaceLocalStateForTest(ctx, []syncdomain.LocalStateRow{{
 		Path:     "hidden/stale.txt",
 		ItemType: syncdomain.ItemTypeFile,
 		Hash:     "stale",

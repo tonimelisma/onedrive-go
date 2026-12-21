@@ -161,25 +161,9 @@ func (sk ScopeKey) IsGlobal() bool {
 	return sk.Kind == ScopeService
 }
 
-// IsPermDir returns true for local directory scopes: permission denials and
-// read-only filesystems.
-func (sk ScopeKey) IsPermDir() bool {
-	return sk.IsPermLocalRead() || sk.IsPermLocalWrite() || sk.Kind == ScopeLocalReadOnly
-}
-
 // IsPermLocalRead returns true for local read-denied directory scopes.
 func (sk ScopeKey) IsPermLocalRead() bool {
 	return sk.Kind == ScopePermDirRead
-}
-
-// IsPermLocalWrite returns true for local write-denied directory scopes.
-func (sk ScopeKey) IsPermLocalWrite() bool {
-	return sk.Kind == ScopePermDirWrite
-}
-
-// IsPermRemote returns true for remote read- or write-denied subtree scopes.
-func (sk ScopeKey) IsPermRemote() bool {
-	return sk.IsPermRemoteRead() || sk.IsPermRemoteWrite()
 }
 
 // IsPermRemoteRead returns true for remote read-denied subtree scopes.
@@ -193,32 +177,9 @@ func (sk ScopeKey) IsPermRemoteWrite() bool {
 }
 
 // CoveredPath returns the subtree or path covered by this scope key when it is
-// path-scoped. Generic callers should use this accessor; DirPath and RemotePath
-// remain family-asserting helpers for callers that need to prove the scope
-// family before proceeding. Non-path scopes return the empty string.
+// path-scoped. Non-path scopes return the empty string.
 func (sk ScopeKey) CoveredPath() string {
 	return DescribeScopeKey(sk).ScopePath()
-}
-
-// DirPath returns the directory path for a local directory permission scope key.
-// Panics if called on a non-local-permission key (defensive — caller bug).
-func (sk ScopeKey) DirPath() string {
-	descriptor := DescribeScopeKey(sk)
-	if descriptor.Family != scopeFamilyPermDir {
-		panic("ScopeKey.DirPath() called on non-local-permission key")
-	}
-	return sk.CoveredPath()
-}
-
-// RemotePath returns the local boundary path for a remote read boundary or
-// remote write block scope key.
-// Panics if called on a non-remote-permission key (defensive — caller bug).
-func (sk ScopeKey) RemotePath() string {
-	descriptor := DescribeScopeKey(sk)
-	if descriptor.Family != scopeFamilyPermRemote {
-		panic("ScopeKey.RemotePath() called on non-remote-permission key")
-	}
-	return sk.CoveredPath()
 }
 
 // PersistsInBlockScopes reports whether this scope is a timed blocked-work
@@ -230,11 +191,6 @@ func (sk ScopeKey) PersistsInBlockScopes() bool {
 // IsThrottleTarget returns true for target-scoped throttle keys.
 func (sk ScopeKey) IsThrottleTarget() bool {
 	return sk.Kind == ScopeThrottleTarget
-}
-
-// IsThrottleDrive returns true when the throttle scope applies to one drive.
-func (sk ScopeKey) IsThrottleDrive() bool {
-	return sk.Kind == ScopeThrottleTarget && strings.HasPrefix(sk.Param, throttleDrivePrefix)
 }
 
 // ThrottleTargetKey returns the normalized target key for a target-scoped throttle.

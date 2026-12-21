@@ -101,6 +101,4 @@ type RangeDownloader interface {
 // follow-on path reads or path-authoritative delete routes.
 type PathConvergence interface {
 	WaitPathVisible(ctx context.Context, remotePath string) (*graph.Item, error)
-	DeleteResolvedPath(ctx context.Context, remotePath, itemID string) error
-	PermanentDeleteResolvedPath(ctx context.Context, remotePath, itemID string) error
 }

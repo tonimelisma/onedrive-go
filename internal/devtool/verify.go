@@ -990,7 +990,7 @@ func verifyStepNames() []verifyStepName {
 		outputBoundariesStepName,
 		testConventionsStepName,
 		specGovernsStepName,
-		retiredBacklogIDsStepName,
+		undefinedLabelsStepName,
 		mutexOwnershipDocsStepName,
 		requirementTraceabilityStepName,
 		markdownLinksStepName,
@@ -1036,7 +1036,7 @@ func (name verifyStepName) runsGoTest() bool {
 		stressSyncConcurrencyRaceStepName, stressSyncRaceStepName, raceStepName, seedsStepName, failedTestRerunStepName:
 		return true
 	case formatStepName, lintStepName, workflowLintStepName, outputBoundariesStepName, testConventionsStepName,
-		specGovernsStepName, retiredBacklogIDsStepName,
+		specGovernsStepName, undefinedLabelsStepName,
 		mutexOwnershipDocsStepName, requirementTraceabilityStepName, markdownLinksStepName, buildStepName, hostBuildStepName,
 		taggedVetStepName, coverageStepName, fullE2ECompileStepName, fullE2EDiscoveryStepName:
 		return false
@@ -1082,7 +1082,7 @@ const (
 	outputBoundariesStepName        verifyStepName = "output-boundaries"
 	testConventionsStepName         verifyStepName = "test-conventions"
 	specGovernsStepName             verifyStepName = "spec-governs"
-	retiredBacklogIDsStepName       verifyStepName = "retired-backlog-ids"
+	undefinedLabelsStepName         verifyStepName = "undefined-labels"
 	mutexOwnershipDocsStepName      verifyStepName = "mutex-ownership-docs"
 	requirementTraceabilityStepName verifyStepName = "requirement-traceability"
 	markdownLinksStepName           verifyStepName = "markdown-links"
@@ -1090,14 +1090,14 @@ const (
 
 // repoRuleSteps are the repository's static rules that lint cannot state: the
 // flattened-error-attribute, integration-test-name, spec-ownership,
-// backlog-id, mutex-doc, traceability and Markdown-link checks. They take seconds, so every
+// undefined-label, mutex-doc, traceability and Markdown-link checks. They take seconds, so every
 // profile that builds the tree runs them.
 func repoRuleSteps() []verifyStep {
 	return []verifyStep{
 		{name: outputBoundariesStepName, run: runOutputBoundaries},
 		{name: testConventionsStepName, run: runTestConventions},
 		{name: specGovernsStepName, run: runSpecGoverns},
-		{name: retiredBacklogIDsStepName, run: runRetiredBacklogIDs},
+		{name: undefinedLabelsStepName, run: runUndefinedLabels},
 		{name: mutexOwnershipDocsStepName, run: runMutexDocs},
 		{name: requirementTraceabilityStepName, run: runRequirementTraceability},
 		{name: markdownLinksStepName, run: runMarkdownLinks},

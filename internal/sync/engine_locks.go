@@ -59,8 +59,8 @@ const (
 // directory's lock folder, held for an engine's lifetime or for one offline
 // change. The lock file lives in the data directory, not the sync folder,
 // because flock on the folder itself fails on Linux NFS (EBADF on a
-// read-only directory descriptor) and on some FUSE filesystems (ENOSYS),
-// which made the engine refuse folders it used to sync. Lock files are never
+// read-only directory descriptor) and on some FUSE filesystems (ENOSYS).
+// Lock files are never
 // removed: unlinking one while another process may hold a descriptor to it
 // would split the lock in two.
 type dataDirLock struct {

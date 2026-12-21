@@ -274,9 +274,8 @@ func unsupportedEntryf(format string, args ...any) error {
 }
 
 type PathState struct {
-	Exists    bool
-	IsDir     bool
-	IsSymlink bool
+	Exists bool
+	IsDir  bool
 }
 
 // Open establishes a rooted sync-tree capability for dir.
@@ -542,9 +541,8 @@ func (r *Root) PathStateNoFollow(rel string) (PathState, error) {
 
 	isSymlink := info.Mode()&os.ModeSymlink != 0
 	return PathState{
-		Exists:    true,
-		IsDir:     info.IsDir() && !isSymlink,
-		IsSymlink: isSymlink,
+		Exists: true,
+		IsDir:  info.IsDir() && !isSymlink,
 	}, nil
 }
 

@@ -81,20 +81,6 @@ func previousProtectedProjectionCandidate(record *ShortcutRootRecord, candidates
 	return "", false
 }
 
-func ShortcutRootLocalPlanResult(plan *shortcutRootLocalObservationPlan) (ShortcutRootRecord, bool, bool, error) {
-	if plan == nil {
-		return ShortcutRootRecord{}, false, false, nil
-	}
-	return plan.Next, plan.Keep, plan.Changed, nil
-}
-
-func ShortcutRootLocalActionResult(plan *ShortcutRootLocalPlan) (ShortcutRootRecord, bool, bool, error) {
-	if plan == nil {
-		return ShortcutRootRecord{}, false, false, nil
-	}
-	return plan.Next, plan.Keep, plan.Changed, nil
-}
-
 func CleanShortcutRootRelativePath(relativeLocalPath string) (string, bool) {
 	if relativeLocalPath == "" {
 		return "", false

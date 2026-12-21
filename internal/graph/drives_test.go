@@ -149,15 +149,12 @@ func TestDrives_Success(t *testing.T) {
 	assert.Equal(t, driveid.New("drive-1"), drives[0].ID)
 	assert.Equal(t, "OneDrive", drives[0].Name)
 	assert.Equal(t, "personal", drives[0].DriveType)
-	assert.Equal(t, "Test User", drives[0].OwnerName)
-	assert.Equal(t, "test@example.com", drives[0].OwnerEmail)
 	assert.Equal(t, int64(1073741824), drives[0].QuotaUsed)
 	assert.Equal(t, int64(5368709120), drives[0].QuotaTotal)
 
 	assert.Equal(t, driveid.New("drive-2"), drives[1].ID)
 	assert.Equal(t, "SharePoint Docs", drives[1].Name)
 	assert.Equal(t, "documentLibrary", drives[1].DriveType)
-	assert.Equal(t, "SharePoint", drives[1].OwnerName)
 	assert.Equal(t, int64(524288), drives[1].QuotaUsed)
 	assert.Equal(t, int64(1099511627776), drives[1].QuotaTotal)
 }
@@ -225,8 +222,6 @@ func TestDrives_NormalizesPersonalPhantomDrives(t *testing.T) {
 	assert.Equal(t, 1, primaryCalls)
 	assert.Equal(t, driveid.New("primary-drive"), drives[0].ID)
 	assert.Equal(t, "personal", drives[0].DriveType)
-	assert.Equal(t, "Test User", drives[0].OwnerName)
-	assert.Equal(t, "test@outlook.com", drives[0].OwnerEmail)
 	assert.Equal(t, driveid.New("sharepoint-1"), drives[1].ID)
 	assert.Equal(t, "documentLibrary", drives[1].DriveType)
 }
@@ -362,8 +357,6 @@ func TestPrimaryDrive_Success(t *testing.T) {
 	assert.Equal(t, driveid.New("f1da660e69bdec82"), drive.ID)
 	assert.Equal(t, "OneDrive", drive.Name)
 	assert.Equal(t, "personal", drive.DriveType)
-	assert.Equal(t, "Test User", drive.OwnerName)
-	assert.Equal(t, "test@outlook.com", drive.OwnerEmail)
 	assert.Equal(t, int64(1560564), drive.QuotaUsed)
 	assert.Equal(t, int64(5368709120), drive.QuotaTotal)
 }
@@ -407,7 +400,6 @@ func TestDrive_Success(t *testing.T) {
 	assert.Equal(t, driveid.New("drive-abc"), drive.ID)
 	assert.Equal(t, "My Drive", drive.Name)
 	assert.Equal(t, "business", drive.DriveType)
-	assert.Equal(t, "Business User", drive.OwnerName)
 	assert.Equal(t, int64(2147483648), drive.QuotaUsed)
 	assert.Equal(t, int64(10737418240), drive.QuotaTotal)
 }
@@ -419,11 +411,11 @@ func TestDrive_NotFound(t *testing.T) {
 	}, ErrNotFound)
 }
 
-func TestDrive_NilOwnerAndQuota(t *testing.T) {
+func TestDrive_NilQuota(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusOK)
-		// Some drives may not have owner or quota facets.
+		// Some drives may not have a quota facet.
 		writeTestResponse(t, w, `{
 			"id": "drive-minimal",
 			"name": "Minimal Drive",
@@ -439,7 +431,6 @@ func TestDrive_NilOwnerAndQuota(t *testing.T) {
 	assert.Equal(t, driveid.New("drive-minimal"), drive.ID)
 	assert.Equal(t, "Minimal Drive", drive.Name)
 	assert.Equal(t, "personal", drive.DriveType)
-	assert.Empty(t, drive.OwnerName)
 	assert.Equal(t, int64(0), drive.QuotaUsed)
 	assert.Equal(t, int64(0), drive.QuotaTotal)
 }
@@ -471,21 +462,6 @@ func TestToUser_BothMailAndUPN(t *testing.T) {
 }
 
 // --- toDrive edge cases ---
-
-func TestToDrive_NilOwner(t *testing.T) {
-	dr := &driveResponse{
-		ID:        "d1",
-		Name:      "Drive",
-		DriveType: "personal",
-		Owner:     nil,
-		Quota:     &quotaFacet{Used: 100, Total: 200},
-	}
-
-	drive := dr.toDrive()
-	assert.Empty(t, drive.OwnerName)
-	assert.Equal(t, int64(100), drive.QuotaUsed)
-	assert.Equal(t, int64(200), drive.QuotaTotal)
-}
 
 // --- Organization tests ---
 
@@ -817,56 +793,8 @@ func TestDrives_NonRetryableErrorsDoNotRetry(t *testing.T) {
 	}
 }
 
-func TestToDrive_OwnerEmail(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch r.URL.Path {
-		case testMeDrivesPath:
-			w.Header().Set("Content-Type", "application/json")
-			w.WriteHeader(http.StatusOK)
-			writeTestResponse(t, w, `{
-				"value": [{
-					"id": "drive-owner-email",
-					"name": "Shared Drive",
-					"driveType": "personal",
-					"owner": {
-						"user": {
-							"displayName": "Alice",
-							"email": "alice@contoso.com"
-						}
-					}
-				}]
-			}`)
-		case testMeDrivePath:
-			w.Header().Set("Content-Type", "application/json")
-			w.WriteHeader(http.StatusOK)
-			writeTestResponse(t, w, `{
-				"id": "drive-owner-email",
-				"name": "Shared Drive",
-				"driveType": "personal",
-				"owner": {
-					"user": {
-						"displayName": "Alice",
-						"email": "alice@contoso.com"
-					}
-				}
-			}`)
-		default:
-			assert.Failf(t, "unexpected path", "%s", r.URL.Path)
-			http.Error(w, "unexpected path", http.StatusNotFound)
-		}
-	}))
-	defer srv.Close()
-
-	client := newTestClient(t, srv.URL)
-	drives, err := client.Drives(t.Context())
-	require.NoError(t, err)
-	require.Len(t, drives, 1)
-	assert.Equal(t, "Alice", drives[0].OwnerName)
-	assert.Equal(t, "alice@contoso.com", drives[0].OwnerEmail)
-}
-
 func TestSearchSites_URLEncodesQuery(t *testing.T) {
-	// B-283: Special characters in search queries must be URL-encoded
+	// Special characters in search queries must be URL-encoded
 	// to prevent malformed Graph API requests.
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// The query "Sales & Marketing" should be URL-encoded in the request.
@@ -888,15 +816,10 @@ func TestToDrive_NilQuota(t *testing.T) {
 		ID:        "d2",
 		Name:      "Drive",
 		DriveType: "business",
-		Owner: &ownerFacet{User: struct {
-			DisplayName string `json:"displayName"`
-			Email       string `json:"email"`
-		}{DisplayName: "Owner", Email: "owner@contoso.com"}},
-		Quota: nil,
+		Quota:     nil,
 	}
 
 	drive := dr.toDrive()
-	assert.Equal(t, "Owner", drive.OwnerName)
 	assert.Equal(t, int64(0), drive.QuotaUsed)
 	assert.Equal(t, int64(0), drive.QuotaTotal)
 }
@@ -951,8 +874,6 @@ func TestSearchDriveItems_Success(t *testing.T) {
 	assert.True(t, items[0].IsFolder)
 	assert.Equal(t, "remote-item-1", items[0].RemoteItemID)
 	assert.Equal(t, driveid.New("remote-drive-1").String(), items[0].RemoteDriveID)
-	assert.Equal(t, "Alice", items[0].SharedOwnerName)
-	assert.Equal(t, "alice@example.com", items[0].SharedOwnerEmail)
 
 	// Own file — no remoteItem
 	assert.Equal(t, "search-item-2", items[1].ID)

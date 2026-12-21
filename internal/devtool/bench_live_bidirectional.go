@@ -83,15 +83,13 @@ type benchBidirectionalScenarioState struct {
 }
 
 type benchBidirectionalRuntime struct {
-	rootDir          string
-	syncDir          string
-	configPath       string
-	logPath          string
-	driveID          string
-	includedDir      string
-	env              []string
-	remoteScopePath  string
-	scopeRelativeDir string
+	rootDir         string
+	syncDir         string
+	configPath      string
+	logPath         string
+	driveID         string
+	env             []string
+	remoteScopePath string
 }
 
 type benchSyncPlanCounts struct {
@@ -706,27 +704,18 @@ func createBenchBidirectionalRuntime(
 	)
 
 	return benchBidirectionalRuntime{
-		rootDir:          runtimeRoot,
-		syncDir:          syncDir,
-		configPath:       configPath,
-		logPath:          logPath,
-		driveID:          driveID,
-		includedDir:      includedDir,
-		env:              env,
-		remoteScopePath:  remoteScopePath,
-		scopeRelativeDir: includedDir,
+		rootDir:         runtimeRoot,
+		syncDir:         syncDir,
+		configPath:      configPath,
+		logPath:         logPath,
+		driveID:         driveID,
+		env:             env,
+		remoteScopePath: remoteScopePath,
 	}, nil
 }
 
 func (r *benchBidirectionalRuntime) commandSpec(args ...string) benchCommandSpec {
-	fullArgs := []string{"--config", r.configPath, "--drive", r.driveID}
-	fullArgs = append(fullArgs, args...)
-
-	return benchCommandSpec{
-		CWD: r.rootDir,
-		Env: r.env,
-		Arg: fullArgs,
-	}
+	return r.asLiveRuntime().commandSpec(args...)
 }
 
 func (r *benchBidirectionalRuntime) asLiveRuntime() benchLiveCommandRuntime {

@@ -25,7 +25,7 @@ type inflightParent struct {
 	ParentID      string
 	ParentDriveID driveid.ID // drive containing this item's parent
 	IsRoot        bool
-	IsVault       bool // true for Personal Vault folder (B-271)
+	IsVault       bool // true for Personal Vault folder
 	IsPackage     bool // true for packages (OneNote) and bundles (albums), which sync never manages
 
 	// HasUnmaterializableName marks a folder whose Graph name cannot be one
@@ -52,8 +52,7 @@ type itemConverter struct {
 	Baseline              syncdomain.BaselineView
 	DriveID               driveid.ID
 	Logger                *slog.Logger
-	Stats                 *observerCounters // nil-safe: primary observer provides this
-	Items                 ItemReader        // nil-safe: sparse parent enrich is best-effort
+	Items                 ItemReader // nil-safe: sparse parent enrich is best-effort
 	ShortcutTopology      *syncshortcut.ShortcutTopologyBatch
 	ProtectedRootBindings map[string]syncshortcut.ProtectedRoot
 
@@ -76,7 +75,7 @@ type itemConverter struct {
 	// sync root owns that directory already. Empty for full-drive observation.
 	RemoteRootItemID string
 
-	// EnableVaultFilter enables Personal Vault exclusion (B-271). Only
+	// EnableVaultFilter enables Personal Vault exclusion. Only
 	// applicable to the primary drive.
 	EnableVaultFilter bool
 
@@ -136,14 +135,12 @@ func NewPrimaryConverter(
 	baseline syncdomain.BaselineView,
 	driveID driveid.ID,
 	logger *slog.Logger,
-	stats *observerCounters,
 	items ItemReader,
 ) *itemConverter {
 	return &itemConverter{
 		Baseline:          baseline,
 		DriveID:           driveID,
 		Logger:            logger,
-		Stats:             stats,
 		Items:             items,
 		EnableVaultFilter: true,
 	}
@@ -477,7 +474,7 @@ func (c *itemConverter) recordAncestorFetchFailure(parentID string, parentDriveI
 
 // registerInflight adds an item to the inflight parent map without
 // classification. Called in pass 1 to ensure the full page/batch is
-// registered before any vault/classification checks (B-281).
+// registered before any vault/classification checks.
 func (c *itemConverter) registerInflight(item *graph.Item, inflight map[string]inflightParent) {
 	itemDriveID := c.resolveItemDriveID(item)
 	var existing *syncdomain.BaselineEntry
@@ -584,7 +581,7 @@ func (c *itemConverter) ClassifyItem(item *graph.Item, inflight map[string]infli
 		return nil
 	}
 
-	// Personal Vault exclusion (B-271): skip the vault folder itself and
+	// Personal Vault exclusion: skip the vault folder itself and
 	// any items whose parent chain includes a vault folder.
 	if c.shouldSkipVaultItem(item, inflight) {
 		return nil
@@ -671,7 +668,6 @@ func (c *itemConverter) emitShortcutTopologyFact(
 			RemoteDriveID:     remoteDriveID,
 			RemoteItemID:      remoteItemID,
 			RemoteIsFolder:    remoteIsFolder,
-			Complete:          true,
 		})
 		c.logShortcutFact("present", item.ID, fact.RelativeLocalPath)
 		return
@@ -744,9 +740,6 @@ func (c *itemConverter) classifyAndConvert(
 	name := effectiveItemName(item, existing)
 
 	hash := driveops.SelectHash(item)
-	if hash != "" && c.Stats != nil {
-		c.Stats.hashesComputed.Add(1)
-	}
 
 	ev := syncdomain.RemoteItem{ObservedItem: syncdomain.ObservedItem{
 		ItemID:    item.ID,
@@ -1097,7 +1090,7 @@ func (c *itemConverter) shouldSkipVaultItem(
 }
 
 // isDescendantOfVault walks the parent chain in the inflight map to check
-// whether any ancestor is a vault folder (B-271).
+// whether any ancestor is a vault folder.
 func (c *itemConverter) isDescendantOfVault(
 	item *graph.Item, inflight map[string]inflightParent,
 ) bool {

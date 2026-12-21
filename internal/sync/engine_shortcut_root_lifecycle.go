@@ -313,15 +313,13 @@ func (s *shortcutRoots) materializeShortcutRoot(
 		s.logger.Debug("could not make a shared folder's local folder",
 			slog.String("path", relativePath), slog.Any("error", createErr))
 		plan := syncshortcut.PlanShortcutRootMaterializeResult(record, syncshortcut.ShortcutRootMaterializeResult{CreateErr: createErr})
-		return syncshortcut.ShortcutRootLocalPlanResult(&plan)
+		return plan.Next, plan.Keep, plan.Changed, nil
 	}
 	identity, identityErr := s.syncTree.IdentityNoFollow(onDisk)
-	if identityErr != nil {
-		plan := syncshortcut.PlanShortcutRootMaterializeResult(record, syncshortcut.ShortcutRootMaterializeResult{IdentityErr: identityErr})
-		return syncshortcut.ShortcutRootLocalPlanResult(&plan)
-	}
-	plan := syncshortcut.PlanShortcutRootMaterializeResult(record, syncshortcut.ShortcutRootMaterializeResult{Identity: &identity})
-	return syncshortcut.ShortcutRootLocalPlanResult(&plan)
+	plan := syncshortcut.PlanShortcutRootMaterializeResult(record, syncshortcut.ShortcutRootMaterializeResult{
+		Identity: &identity, IdentityErr: identityErr,
+	})
+	return plan.Next, plan.Keep, plan.Changed, nil
 }
 
 func (s *shortcutRoots) reconcileMissingMaterializedShortcutRoot(
@@ -360,7 +358,7 @@ func (s *shortcutRoots) executeMissingMaterializedShortcutRootPlan(
 		}
 		s.logAliasMutationFailure(record, result.MutationErr)
 		resultPlan := syncshortcut.PlanMissingAliasDeleteResult(record, result)
-		return syncshortcut.ShortcutRootLocalActionResult(&resultPlan)
+		return resultPlan.Next, resultPlan.Keep, resultPlan.Changed, nil
 	case syncshortcut.ShortcutRootMissingAliasRename:
 		result := syncshortcut.ShortcutRootAliasMutationResult{
 			MutationErr: s.applyShortcutAliasMutation(ctx, plan.Mutation),
@@ -372,7 +370,7 @@ func (s *shortcutRoots) executeMissingMaterializedShortcutRootPlan(
 		}
 		s.logAliasMutationFailure(record, result.MutationErr)
 		resultPlan := syncshortcut.PlanMissingAliasRenameResult(record, plan.CandidatePath, result)
-		return syncshortcut.ShortcutRootLocalActionResult(&resultPlan)
+		return resultPlan.Next, resultPlan.Keep, resultPlan.Changed, nil
 	case syncshortcut.ShortcutRootMissingAliasRenameAmbiguous:
 		return plan.Next, plan.Keep, plan.Changed, nil
 	case syncshortcut.ShortcutRootMissingAliasNoop:
@@ -507,17 +505,15 @@ func (s *shortcutRoots) moveRemoteRenamedShortcutProjection(
 		s.logger.Debug("could not move a shared folder's local folder after its shortcut",
 			slog.String("old_path", fromRelativePath), slog.String("path", toRelativePath), slog.Any("error", moveErr))
 		plan := syncshortcut.PlanShortcutProjectionMoveResult(record, syncshortcut.ShortcutRootProjectionMoveResult{MoveErr: moveErr})
-		return syncshortcut.ShortcutRootLocalPlanResult(&plan)
+		return plan.Next, plan.Keep, plan.Changed, nil
 	}
 	s.logger.Debug("moved a shared folder's local folder after its shortcut",
 		slog.String("old_path", fromRelativePath), slog.String("path", toRelativePath))
 	identity, identityErr := s.syncTree.IdentityNoFollow(s.shortcutRootOnDisk(toRelativePath))
-	if identityErr != nil {
-		plan := syncshortcut.PlanShortcutProjectionMoveResult(record, syncshortcut.ShortcutRootProjectionMoveResult{IdentityErr: identityErr})
-		return syncshortcut.ShortcutRootLocalPlanResult(&plan)
-	}
-	plan := syncshortcut.PlanShortcutProjectionMoveResult(record, syncshortcut.ShortcutRootProjectionMoveResult{Identity: &identity})
-	return syncshortcut.ShortcutRootLocalPlanResult(&plan)
+	plan := syncshortcut.PlanShortcutProjectionMoveResult(record, syncshortcut.ShortcutRootProjectionMoveResult{
+		Identity: &identity, IdentityErr: identityErr,
+	})
+	return plan.Next, plan.Keep, plan.Changed, nil
 }
 
 func (s *shortcutRoots) moveShortcutRootProjection(fromRelativePath string, toRelativePath string) error {

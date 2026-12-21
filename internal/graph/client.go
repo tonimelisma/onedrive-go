@@ -36,7 +36,7 @@ func UserAgent(version string) string {
 const (
 
 	// maxErrBodySize caps error response body reads to prevent OOM from
-	// malicious or buggy servers returning enormous error responses (B-314).
+	// malicious or buggy servers returning enormous error responses.
 	maxErrBodySize = 64 * 1024
 
 	// maxItemResponseSize caps a success-path driveItem body. Every other
@@ -53,7 +53,7 @@ const (
 	// terminator to fall back on; a circular one fails at its first repeat.
 	defaultMaxListPages = 10000
 
-	// defaultMaxDeltaPages is the upper bound on pages fetched by DeltaAll/DeltaFolderAll.
+	// defaultMaxDeltaPages is the upper bound on pages fetched by DeltaFolderAll.
 	// A chain of ever new NextLinks would loop forever without this guard; a
 	// circular one fails at its first repeat (askedPages).
 	defaultMaxDeltaPages = 10000

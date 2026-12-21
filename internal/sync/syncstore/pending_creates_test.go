@@ -522,7 +522,7 @@ func runCreateIntentPruneCase(t *testing.T, tc *createIntentPruneCase) {
 	if tc.localFile {
 		scanned = append(scanned, syncdomain.LocalStateRow{Path: tc.path, ItemType: syncdomain.ItemTypeFile, Hash: "my-hash", Size: 9})
 	}
-	require.NoError(t, store.ReplaceLocalState(ctx, scanned))
+	require.NoError(t, store.ReplaceLocalStateForTest(ctx, scanned))
 	if tc.readDenied != "" {
 		seedObservationIssueRowForTest(t, store, &syncdomain.ObservationIssue{
 			Path: tc.readDenied, DriveID: driveID, IssueType: syncdomain.IssueLocalReadDenied, ScopeKey: syncdomain.SKPermLocalRead(tc.readDenied),

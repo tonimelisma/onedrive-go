@@ -117,16 +117,6 @@ func normalizeTestBaseURL(raw string) string {
 	return raw
 }
 
-func writeClientTestBody(t *testing.T, w http.ResponseWriter, body string) {
-	t.Helper()
-
-	_, err := w.Write([]byte(body))
-	// assert, not require: this runs on the httptest server goroutine, and
-	// require calls t.FailNow, which the testing package documents as safe
-	// only from the goroutine running the test.
-	assert.NoError(t, err)
-}
-
 // writeTruncatedClientTestBody writes a body the client is expected to stop
 // reading partway through, without asserting the write completed.
 //
@@ -143,7 +133,7 @@ func writeTruncatedClientTestBody(w http.ResponseWriter, body string) {
 func TestDo_Success(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusOK)
-		writeClientTestBody(t, w, `{"value":"ok"}`)
+		writeTestResponse(t, w, `{"value":"ok"}`)
 	}))
 	defer srv.Close()
 
@@ -259,7 +249,7 @@ func TestDo_ErrorClassification(t *testing.T) {
 			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 				w.Header().Set("request-id", "test-req-id")
 				w.WriteHeader(tt.status)
-				writeClientTestBody(t, w, `{"error":"something"}`)
+				writeTestResponse(t, w, `{"error":"something"}`)
 			}))
 			defer srv.Close()
 
@@ -283,7 +273,7 @@ func TestDo_ParsesStructuredGraphErrors(t *testing.T) {
 		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 			w.Header().Set("request-id", "test-req-id")
 			w.WriteHeader(http.StatusBadRequest)
-			writeClientTestBody(t, w, `{
+			writeTestResponse(t, w, `{
 				"error": {
 					"code": "badRequest",
 					"message": "outer message",
@@ -332,7 +322,7 @@ func TestDo_ParsesStructuredGraphErrors(t *testing.T) {
 				srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 					w.Header().Set("request-id", "test-req-id")
 					w.WriteHeader(http.StatusBadRequest)
-					writeClientTestBody(t, w, tt.body)
+					writeTestResponse(t, w, tt.body)
 				}))
 				defer srv.Close()
 
@@ -371,7 +361,7 @@ func TestDo_RetryOn5xx(t *testing.T) {
 		}
 
 		w.WriteHeader(http.StatusOK)
-		writeClientTestBody(t, w, `ok`)
+		writeTestResponse(t, w, `ok`)
 	}))
 	defer srv.Close()
 
@@ -417,7 +407,7 @@ func TestDo_RetryAfterHandling(t *testing.T) {
 				}
 
 				w.WriteHeader(http.StatusOK)
-				writeClientTestBody(t, w, `ok`)
+				writeTestResponse(t, w, `ok`)
 			}))
 			defer srv.Close()
 
@@ -761,7 +751,7 @@ func TestDoWithHeaders_SendsExtraHeaders(t *testing.T) {
 		assert.Equal(t, "deltashowremoteitemsaliasid", r.Header.Get("Prefer"))
 		assert.Equal(t, "Bearer test-token", r.Header.Get("Authorization"))
 		w.WriteHeader(http.StatusOK)
-		writeClientTestBody(t, w, `{"value":"ok"}`)
+		writeTestResponse(t, w, `{"value":"ok"}`)
 	}))
 	defer srv.Close()
 
@@ -804,7 +794,7 @@ func TestDoWithHeaders_RetriesWithHeaders(t *testing.T) {
 		}
 
 		w.WriteHeader(http.StatusOK)
-		writeClientTestBody(t, w, `ok`)
+		writeTestResponse(t, w, `ok`)
 	}))
 	defer srv.Close()
 
@@ -838,7 +828,7 @@ func TestDo_RetryWithReplayableBody(t *testing.T) {
 		}
 
 		w.WriteHeader(http.StatusOK)
-		writeClientTestBody(t, w, `{"id":"created"}`)
+		writeTestResponse(t, w, `{"id":"created"}`)
 	}))
 	defer srv.Close()
 
@@ -862,7 +852,7 @@ func TestDo_PostDoesNotUseGenericTransportRetry(t *testing.T) {
 		assert.JSONEq(t, retryBodyFixture, string(body))
 		calls.Add(1)
 		w.WriteHeader(http.StatusServiceUnavailable)
-		writeClientTestBody(t, w, `{"error":{"code":"serviceUnavailable","message":"try later"}}`)
+		writeTestResponse(t, w, `{"error":{"code":"serviceUnavailable","message":"try later"}}`)
 	}))
 	defer srv.Close()
 
@@ -894,7 +884,7 @@ func TestDoPreAuth_SuccessFirstTry(t *testing.T) {
 		assert.Empty(t, r.Header.Get("Authorization"))
 		assert.Equal(t, "test-agent", r.Header.Get("User-Agent"))
 		w.WriteHeader(http.StatusOK)
-		writeClientTestBody(t, w, `ok`)
+		writeTestResponse(t, w, `ok`)
 	}))
 	defer srv.Close()
 
@@ -957,7 +947,7 @@ func TestDoPreAuth_MakeReqError(t *testing.T) {
 // Validates: R-6.7.30
 func TestDo_ErrorBodyCappedAt64KiB(t *testing.T) {
 	// Verify that error response bodies are capped at maxErrBodySize (64 KiB)
-	// to prevent OOM from malicious/buggy servers (B-314).
+	// to prevent OOM from malicious/buggy servers.
 	bigBody := strings.Repeat("X", 128*1024) // 128 KiB — twice the cap
 
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -980,7 +970,7 @@ func TestDo_ErrorBodyCappedAt64KiB(t *testing.T) {
 
 // Validates: R-6.7.30
 func TestDoPreAuth_ErrorBodyCappedAt64KiB(t *testing.T) {
-	// Same test but for the pre-auth path (B-314).
+	// Same test but for the pre-auth path.
 	bigBody := strings.Repeat("Y", 128*1024)
 
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -1014,7 +1004,7 @@ func TestDo_CustomPolicy_LimitsAttempts(t *testing.T) {
 		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 			attempts.Add(1)
 			w.WriteHeader(http.StatusInternalServerError)
-			writeClientTestBody(t, w, `{"error":"server error"}`)
+			writeTestResponse(t, w, `{"error":"server error"}`)
 		}))
 		defer srv.Close()
 
@@ -1043,7 +1033,7 @@ func TestDo_CustomPolicy_LimitsAttempts(t *testing.T) {
 		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 			attempts.Add(1)
 			w.WriteHeader(http.StatusInternalServerError)
-			writeClientTestBody(t, w, `{"error":"server error"}`)
+			writeTestResponse(t, w, `{"error":"server error"}`)
 		}))
 		defer srv.Close()
 
@@ -1125,7 +1115,7 @@ func TestTerminalError_RetryAfter(t *testing.T) {
 					w.Header().Set("Date", tt.date)
 				}
 				w.WriteHeader(tt.status)
-				writeClientTestBody(t, w, tt.body)
+				writeTestResponse(t, w, tt.body)
 			}))
 			defer srv.Close()
 
@@ -1183,14 +1173,14 @@ func TestDoOnce_401_RefreshSucceeds(t *testing.T) {
 
 				if auth == "Bearer refreshed-token" {
 					w.WriteHeader(http.StatusOK)
-					writeClientTestBody(t, w, `{"value":"ok"}`)
+					writeTestResponse(t, w, `{"value":"ok"}`)
 
 					return
 				}
 
 				// Old token → 401.
 				w.WriteHeader(http.StatusUnauthorized)
-				writeClientTestBody(t, w, `{"error":"expired"}`)
+				writeTestResponse(t, w, `{"error":"expired"}`)
 			}))
 			defer srv.Close()
 
@@ -1236,13 +1226,13 @@ func TestDoOnce_401_RefreshSucceedsWithBodyAndQueryPreserved(t *testing.T) {
 
 		if r.Header.Get("Authorization") == refreshedBearer {
 			w.WriteHeader(http.StatusOK)
-			writeClientTestBody(t, w, `{"id":"item-1"}`)
+			writeTestResponse(t, w, `{"id":"item-1"}`)
 
 			return
 		}
 
 		w.WriteHeader(http.StatusUnauthorized)
-		writeClientTestBody(t, w, `{"error":"expired"}`)
+		writeTestResponse(t, w, `{"error":"expired"}`)
 	}))
 	defer srv.Close()
 
@@ -1270,7 +1260,7 @@ func TestDoOnce_401_RefreshStillUnauthorizedReturnsFatal(t *testing.T) {
 		}
 
 		w.WriteHeader(http.StatusUnauthorized)
-		writeClientTestBody(t, w, `{"error":{"code":"InvalidAuthenticationToken"}}`)
+		writeTestResponse(t, w, `{"error":{"code":"InvalidAuthenticationToken"}}`)
 	}))
 	defer srv.Close()
 
@@ -1294,7 +1284,7 @@ func TestDoOnce_401_SameToken_Returns401(t *testing.T) {
 
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusUnauthorized)
-		writeClientTestBody(t, w, `{"error":"invalid"}`)
+		writeTestResponse(t, w, `{"error":"invalid"}`)
 	}))
 	defer srv.Close()
 
@@ -1339,13 +1329,13 @@ func TestDo_401RetrySendsTheBytesOfTheFirstRequest(t *testing.T) {
 
 		if r.Header.Get("Authorization") == freshBearer {
 			w.WriteHeader(http.StatusOK)
-			writeClientTestBody(t, w, `{"id":"item-1"}`)
+			writeTestResponse(t, w, `{"id":"item-1"}`)
 
 			return
 		}
 
 		w.WriteHeader(http.StatusUnauthorized)
-		writeClientTestBody(t, w, `{"error":"expired"}`)
+		writeTestResponse(t, w, `{"error":"expired"}`)
 	}))
 	defer srv.Close()
 

@@ -48,22 +48,15 @@ func (c *Client) SimpleUploadToItem(
 // uploadChunkDesc names an upload fragment's request in errors and logs.
 const uploadChunkDesc = "upload chunk"
 
-// UploadChunk uploads a chunk of data to an upload session.
+// uploadChunk uploads a chunk of data to an upload session.
 // Returns the completed Item plus complete=true on the final chunk (201/200).
 // For intermediate chunks (202), it returns complete=false with a nil item.
 // offset is the byte offset, length is the chunk size, total is the full file size.
 // The session URL is pre-authenticated, so no Authorization header is sent.
 // chunk must be an io.ReaderAt — each retry creates a fresh SectionReader to avoid
 // racing with the HTTP transport's writeLoop goroutine from a previous attempt.
-func (c *Client) UploadChunk(
-	ctx context.Context, session *UploadSession, chunk io.ReaderAt,
-	offset, length, total int64,
-) (*Item, bool, error) {
-	return c.uploadChunk(ctx, session, chunk, offset, length, total, nil)
-}
-
-// uploadChunk is UploadChunk reporting the fragment's bytes to progress, when
-// it is not nil, as they are read for sending.
+// progress, when it is not nil, is told the fragment's bytes as they are read
+// for sending.
 func (c *Client) uploadChunk(
 	ctx context.Context, session *UploadSession, chunk io.ReaderAt,
 	offset, length, total int64, progress ProgressFunc,

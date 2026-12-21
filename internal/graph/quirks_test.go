@@ -18,15 +18,6 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
 )
 
-// writeQuirksTestBody writes a fake server's answer. assert, not require: it
-// runs on the server's goroutine, and t.FailNow is only safe on the test's.
-func writeQuirksTestBody(t *testing.T, w http.ResponseWriter, body string) {
-	t.Helper()
-
-	_, err := w.Write([]byte(body))
-	assert.NoError(t, err)
-}
-
 // ---------------------------------------------------------------------------
 // §1: Delta normalization pipeline quirk tests
 // ---------------------------------------------------------------------------
@@ -190,7 +181,7 @@ func TestPreAuthURL_NoAuthorizationHeader(t *testing.T) {
 		auth := r.Header.Get("Authorization")
 		assert.Empty(t, auth, "pre-auth URL must not have Authorization header")
 		w.WriteHeader(http.StatusOK)
-		writeQuirksTestBody(t, w, "content")
+		writeTestResponse(t, w, "content")
 	}))
 	defer srv.Close()
 
@@ -248,7 +239,7 @@ func TestSimpleUpload_OctetStreamContentType(t *testing.T) {
 func TestHandleChunkResponse_Intermediate202(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusAccepted)
-		writeQuirksTestBody(t, w, `{"nextExpectedRanges":["10485760-"]}`)
+		writeTestResponse(t, w, `{"nextExpectedRanges":["10485760-"]}`)
 	}))
 	defer srv.Close()
 
@@ -331,8 +322,8 @@ func TestHandleChunkResponse_Unexpected2xx(t *testing.T) {
 
 	client := newTestClient(t, srv.URL)
 	fragment := []byte("fragment")
-	item, complete, err := client.UploadChunk(t.Context(), &UploadSession{UploadURL: UploadURL(srv.URL + "/upload")},
-		bytes.NewReader(fragment), 0, int64(len(fragment)), int64(len(fragment)))
+	item, complete, err := client.uploadChunk(t.Context(), &UploadSession{UploadURL: UploadURL(srv.URL + "/upload")},
+		bytes.NewReader(fragment), 0, int64(len(fragment)), int64(len(fragment)), nil)
 	require.Error(t, err)
 	assert.False(t, complete)
 	assert.Nil(t, item)
@@ -349,7 +340,7 @@ func TestDelta_HTTP410_TokenExpired(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("request-id", "gone-req")
 		w.WriteHeader(http.StatusGone)
-		writeQuirksTestBody(t, w, `{"error":{"code":"resyncRequired"}}`)
+		writeTestResponse(t, w, `{"error":{"code":"resyncRequired"}}`)
 	}))
 	defer srv.Close()
 
@@ -419,7 +410,7 @@ func TestUpload_SessionCanceledOnChunkError(t *testing.T) {
 			// Chunk upload fails with non-retryable error.
 			w.Header().Set("request-id", "chunk-fail")
 			w.WriteHeader(http.StatusForbidden)
-			writeQuirksTestBody(t, w, `{"error":"forbidden"}`)
+			writeTestResponse(t, w, `{"error":"forbidden"}`)
 
 		case r.Method == http.MethodDelete && strings.Contains(r.URL.Path, "upload-session"):
 			// Session cancel.
@@ -588,7 +579,7 @@ func TestUploadChunk_ReaderAtEnablesRetrySafe(t *testing.T) {
 	session := &UploadSession{UploadURL: UploadURL(srv.URL + "/upload")}
 	chunk := bytes.NewReader(data)
 
-	item, complete, err := client.UploadChunk(t.Context(), session, chunk, 0, 1024, 1024)
+	item, complete, err := client.uploadChunk(t.Context(), session, chunk, 0, 1024, 1024, nil)
 	require.NoError(t, err)
 	assert.True(t, complete)
 	require.NotNil(t, item)
@@ -601,7 +592,7 @@ func TestUploadChunk_416_ClassifiedAsRangeError(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("request-id", "range-err")
 		w.WriteHeader(http.StatusRequestedRangeNotSatisfiable)
-		writeQuirksTestBody(t, w, `{"error":"range"}`)
+		writeTestResponse(t, w, `{"error":"range"}`)
 	}))
 	defer srv.Close()
 
@@ -610,7 +601,7 @@ func TestUploadChunk_416_ClassifiedAsRangeError(t *testing.T) {
 	session := &UploadSession{UploadURL: UploadURL(srv.URL + "/upload")}
 	chunk := bytes.NewReader(make([]byte, 1024))
 
-	_, _, err := client.UploadChunk(t.Context(), session, chunk, 0, 1024, 2048)
+	_, _, err := client.uploadChunk(t.Context(), session, chunk, 0, 1024, 2048, nil)
 	require.Error(t, err)
 
 	var graphErr *GraphError
@@ -648,24 +639,4 @@ func TestQueryUploadSession_ReturnsNextExpectedRanges(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, status.NextExpectedRanges, 1)
 	assert.Equal(t, "327680-", status.NextExpectedRanges[0])
-}
-
-// ---------------------------------------------------------------------------
-// §9: HTTP 410 on delta = token expired
-// ---------------------------------------------------------------------------
-
-// TestDeltaAll_HTTP410_ReturnsGone validates that DeltaAll correctly
-// propagates ErrGone when the delta token has expired.
-func TestDeltaAll_HTTP410_ReturnsGone(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.WriteHeader(http.StatusGone)
-		writeQuirksTestBody(t, w, `{"error":{"code":"resyncRequired"}}`)
-	}))
-	defer srv.Close()
-
-	client := newTestClient(t, srv.URL)
-
-	_, _, err := client.DeltaAll(t.Context(), driveid.New("drive1"), srv.URL+"/drives/drive1/root/delta?token=old")
-	require.Error(t, err)
-	assert.ErrorIs(t, err, ErrGone)
 }

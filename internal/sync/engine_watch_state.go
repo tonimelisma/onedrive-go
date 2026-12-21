@@ -122,9 +122,8 @@ type watchResources struct {
 	// user reads why watching stopped. Owned by the watch loop goroutine.
 	lastObserverErr error
 
-	// Observer references — set in startObservers, nil'd on shutdown.
-	remoteObs *syncobserve.RemoteObserver
-	localObs  *syncobserve.LocalObserver
+	// localObs is the running local observer, nil once the pipeline stops.
+	localObs *syncobserve.LocalObserver
 
 	// goroutines owns the observers, the full remote refresh and the
 	// socket.io wake source: the pipeline's cleanup cancels them and waits

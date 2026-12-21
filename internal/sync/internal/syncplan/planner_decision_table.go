@@ -4,9 +4,6 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 )
 
-// sideTypeCount is the number of SideType members.
-const sideTypeCount = int(syncdomain.SideRoot) + 1
-
 // Decision is the decision table's answer for one path: the comparison kind,
 // which move composition also reads, and what to do.
 type Decision struct {

@@ -273,9 +273,6 @@ type benchPerfLogLine struct {
 }
 
 type benchPerfSummary struct {
-	StartedAt time.Time `json:"started_at,omitempty"`
-	UpdatedAt time.Time `json:"updated_at,omitempty"`
-
 	DurationMS int64  `json:"duration_ms"`
 	Result     string `json:"result,omitempty"`
 
@@ -850,36 +847,36 @@ func readPerformanceSummaryFromTextLog(data []byte) (*benchPerfSummary, error) {
 			snapshot.Result = value
 		}
 		populateSnapshotInt(line, "command_items", func(v int64) { snapshot.CommandItems = int(v) })
-		populateSnapshotInt64(line, "command_bytes", func(v int64) { snapshot.CommandBytes = v })
+		populateSnapshotInt(line, "command_bytes", func(v int64) { snapshot.CommandBytes = v })
 		populateSnapshotInt(line, "http_requests", func(v int64) { snapshot.HTTPRequestCount = int(v) })
 		populateSnapshotInt(line, "http_successes", func(v int64) { snapshot.HTTPSuccessCount = int(v) })
 		populateSnapshotInt(line, "http_client_errors", func(v int64) { snapshot.HTTPClientErrorCount = int(v) })
 		populateSnapshotInt(line, "http_server_errors", func(v int64) { snapshot.HTTPServerErrorCount = int(v) })
 		populateSnapshotInt(line, "http_transport_errors", func(v int64) { snapshot.HTTPTransportErrors = int(v) })
 		populateSnapshotInt(line, "http_retries", func(v int64) { snapshot.HTTPRetryCount = int(v) })
-		populateSnapshotInt64(line, "http_time_ms", func(v int64) { snapshot.HTTPRequestTimeMS = v })
-		populateSnapshotInt64(line, "http_retry_backoff_ms", func(v int64) { snapshot.HTTPRetryBackoffMS = v })
+		populateSnapshotInt(line, "http_time_ms", func(v int64) { snapshot.HTTPRequestTimeMS = v })
+		populateSnapshotInt(line, "http_retry_backoff_ms", func(v int64) { snapshot.HTTPRetryBackoffMS = v })
 		populateSnapshotInt(line, "db_transactions", func(v int64) { snapshot.DBTransactionCount = int(v) })
-		populateSnapshotInt64(line, "db_transaction_time_ms", func(v int64) { snapshot.DBTransactionTimeMS = v })
+		populateSnapshotInt(line, "db_transaction_time_ms", func(v int64) { snapshot.DBTransactionTimeMS = v })
 		populateSnapshotInt(line, "downloads", func(v int64) { snapshot.DownloadCount = int(v) })
-		populateSnapshotInt64(line, "download_bytes", func(v int64) { snapshot.DownloadBytes = v })
+		populateSnapshotInt(line, "download_bytes", func(v int64) { snapshot.DownloadBytes = v })
 		populateSnapshotInt(line, "uploads", func(v int64) { snapshot.UploadCount = int(v) })
-		populateSnapshotInt64(line, "upload_bytes", func(v int64) { snapshot.UploadBytes = v })
-		populateSnapshotInt64(line, "transfer_time_ms", func(v int64) { snapshot.TransferTimeMS = v })
+		populateSnapshotInt(line, "upload_bytes", func(v int64) { snapshot.UploadBytes = v })
+		populateSnapshotInt(line, "transfer_time_ms", func(v int64) { snapshot.TransferTimeMS = v })
 		populateSnapshotInt(line, "observe_runs", func(v int64) { snapshot.ObserveRunCount = int(v) })
 		populateSnapshotInt(line, "observed_paths", func(v int64) { snapshot.ObservedPathCount = int(v) })
-		populateSnapshotInt64(line, "observe_time_ms", func(v int64) { snapshot.ObserveTimeMS = v })
+		populateSnapshotInt(line, "observe_time_ms", func(v int64) { snapshot.ObserveTimeMS = v })
 		populateSnapshotInt(line, "plan_runs", func(v int64) { snapshot.PlanRunCount = int(v) })
 		populateSnapshotInt(line, "actionable_actions", func(v int64) { snapshot.ActionableActionCount = int(v) })
-		populateSnapshotInt64(line, "plan_time_ms", func(v int64) { snapshot.PlanTimeMS = v })
+		populateSnapshotInt(line, "plan_time_ms", func(v int64) { snapshot.PlanTimeMS = v })
 		populateSnapshotInt(line, "execute_runs", func(v int64) { snapshot.ExecuteRunCount = int(v) })
 		populateSnapshotInt(line, "execute_actions", func(v int64) { snapshot.ExecuteActionCount = int(v) })
 		populateSnapshotInt(line, "execute_succeeded", func(v int64) { snapshot.ExecuteSucceededCount = int(v) })
 		populateSnapshotInt(line, "execute_failed", func(v int64) { snapshot.ExecuteFailedCount = int(v) })
-		populateSnapshotInt64(line, "execute_time_ms", func(v int64) { snapshot.ExecuteTimeMS = v })
+		populateSnapshotInt(line, "execute_time_ms", func(v int64) { snapshot.ExecuteTimeMS = v })
 		populateSnapshotInt(line, "refresh_runs", func(v int64) { snapshot.RefreshRunCount = int(v) })
 		populateSnapshotInt(line, "refresh_events", func(v int64) { snapshot.RefreshEventCount = int(v) })
-		populateSnapshotInt64(line, "refresh_time_ms", func(v int64) { snapshot.RefreshTimeMS = v })
+		populateSnapshotInt(line, "refresh_time_ms", func(v int64) { snapshot.RefreshTimeMS = v })
 		populateSnapshotInt(line, "watch_batches", func(v int64) { snapshot.WatchBatchCount = int(v) })
 		populateSnapshotInt(line, "watch_paths", func(v int64) { snapshot.WatchPathCount = int(v) })
 
@@ -925,10 +922,6 @@ func extractLogfmtValue(line, key string) (string, bool) {
 }
 
 func populateSnapshotInt(line, key string, set func(int64)) {
-	populateSnapshotInt64(line, key, set)
-}
-
-func populateSnapshotInt64(line, key string, set func(int64)) {
 	value, ok := extractLogfmtValue(line, key)
 	if !ok {
 		return

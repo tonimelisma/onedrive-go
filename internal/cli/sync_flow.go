@@ -128,7 +128,7 @@ func runSyncCommand(ctx context.Context, cc *CLIContext, opts syncCommandOptions
 
 	if opts.Watch {
 		return runSyncWatch(ctx, cc, holder, selectors, opts.Mode, syncengine.WatchOptions{
-			PollInterval: parsePollInterval(rawCfg.PollInterval),
+			PollInterval: parseDurationOrZero(rawCfg.PollInterval),
 		}, logger, cc.Status(), controlSocketPath)
 	}
 

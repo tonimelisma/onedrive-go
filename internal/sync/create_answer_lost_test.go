@@ -49,8 +49,7 @@ func newScenarioCreateExecutorOn(
 	store := syncstoretest.NewTestStoreOn(t, now)
 	cfg := mustNewTestExecutorConfig(t, &syncexec.ExecutorInputs{
 		Items:          client,
-		Downloads:      client,
-		Uploads:        client,
+		Transfers:      driveops.NewTransferManager(client, client, nil, logger),
 		SyncTree:       syncTree,
 		DriveID:        remote.driveID,
 		Logger:         logger,

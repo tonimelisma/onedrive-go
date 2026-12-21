@@ -3,7 +3,6 @@ package devtool
 import (
 	"fmt"
 	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
 
@@ -30,8 +29,8 @@ func repoWalkSkippedDirs() []string {
 
 // plantRepoWalkSources writes into dir a production file and an
 // integration-tagged test file that break every repository rule: a
-// flattened error attribute, an undocumented mutex, a backlog ID, a
-// principle label and an ungoverned file, and a test without the integration
+// flattened error attribute, an undocumented mutex, an
+// undefined label and an ungoverned file, and a test without the integration
 // prefix whose name and Validates line carry the folder's index.
 func plantRepoWalkSources(t *testing.T, root string, dir string, index int) {
 	t.Helper()
@@ -47,9 +46,9 @@ type guarded struct {
 	mu sync.Mutex
 }
 
-// Cites B-%03d and %s%d.
+// Cites %s%d.
 func logIt(err error) slog.Attr { return slog.String("error", err.Error()) }
-`, repoWalkBacklogBase+index, principleLabelMarker, index)
+`, undefinedLabelMarker, index)
 	test := fmt.Sprintf(`//go:build integration
 
 package planted
@@ -63,13 +62,10 @@ func TestPlanted%d(t *testing.T) {}
 	require.NoError(t, writeFile(filepath.Join(root, filepath.FromSlash(dir), "planted_test.go"), []byte(test)))
 }
 
-// repoWalkBacklogBase numbers the fixture's backlog IDs, one per folder.
-const repoWalkBacklogBase = 100
-
-// principleLabelMarker is a principle label's prefix, spelled in two pieces
-// so the principle-label check of the real tree does not read the fixture's
+// undefinedLabelMarker is a principle label's prefix, spelled in two pieces
+// so the undefined-label check of the real tree does not read the fixture's
 // label as one in this file.
-const principleLabelMarker = "P" + "-"
+const undefinedLabelMarker = "P" + "-"
 
 // validatesMarker is the traceability marker, spelled in two pieces so the
 // requirement-traceability check of the real tree does not read the
@@ -108,11 +104,11 @@ func TestRepositoryRuleWalksSkipTheSameFolders(t *testing.T) {
 		assert.True(t, inRead(violation.Path), "test conventions read %s", violation.Path)
 	}
 
-	labels, err := findPrincipleLabelViolations(root)
+	labels, err := findUndefinedLabelViolations(root)
 	require.NoError(t, err)
 	require.NotEmpty(t, labels)
 	for _, violation := range labels {
-		assert.True(t, inRead(violation.Location), "principle labels read %s", violation.Location)
+		assert.True(t, inRead(violation.Location), "undefined labels read %s", violation.Location)
 	}
 
 	mutexes, err := findMutexDocViolations(root)
@@ -139,15 +135,6 @@ func TestRepositoryRuleWalksSkipTheSameFolders(t *testing.T) {
 	for i := range repoWalkSkippedDirs() {
 		assert.NotContains(t, tests, fmt.Sprintf("TestPlanted%d", i+1), "spec test citations")
 	}
-
-	cited, _, err := collectBacklogIDCitations(root, map[string]bool{})
-	require.NoError(t, err)
-	citedIDs := []string{}
-	for id := range cited {
-		citedIDs = append(citedIDs, id)
-	}
-	slices.Sort(citedIDs)
-	assert.Equal(t, []string{fmt.Sprintf("B-%03d", repoWalkBacklogBase)}, citedIDs, "backlog ids")
 }
 
 // Validates: R-6.10.5
@@ -164,4 +151,13 @@ func TestSkipRepositoryRuleDirNamesTheSkippedFolders(t *testing.T) {
 	for _, name := range []string{"internal", "docs", "e2e", "testdata", ".github", "cmd"} {
 		assert.False(t, skipRepositoryRuleDir(name), name)
 	}
+}
+
+func repoRootForTest(t *testing.T) string {
+	t.Helper()
+
+	root, err := filepath.Abs(filepath.Join("..", ".."))
+	require.NoError(t, err)
+
+	return root
 }

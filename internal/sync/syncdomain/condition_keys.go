@@ -202,8 +202,8 @@ func conditionKeyRank(key ConditionKey) int {
 // keeps and whose results the engine's conditionKeyForRuntimeResult groups by their class,
 // and for the empty value, which means "no condition". A value outside the
 // enum, which the stores refuse and so only a programming error makes, is
-// ConditionUnexpectedCondition: a lookup used to miss it and let a caller
-// file it under whatever it tried next, a scope's condition included.
+// ConditionUnexpectedCondition, so no caller files it under whatever it tries
+// next, a scope's condition included.
 //
 //nolint:gocyclo,funlen // one case per member: the family table of the enum
 func ConditionKeyForIssueType(issueType IssueType) (ConditionKey, bool) {

@@ -657,10 +657,6 @@ func (o *Orchestrator) handleOneShotControlRequest(w http.ResponseWriter, r *htt
 }
 
 func parseControlCommand(r *http.Request) (controlCommand, bool) {
-	return parseRootControlCommand(r)
-}
-
-func parseRootControlCommand(r *http.Request) (controlCommand, bool) {
 	switch {
 	case r.Method == http.MethodGet && r.URL.Path == synccontrol.PathStatus:
 		return controlCommand{kind: controlCommandStatus}, true

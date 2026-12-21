@@ -231,7 +231,7 @@ func TestCLIContextSession_ConfiguredRootItemReachesInteractiveSession(t *testin
 	require.NotNil(t, session)
 	assert.Equal(t, driveid.New("remote-drive"), session.DriveID)
 	assert.Equal(t, "root-item", session.RemoteRootItemID)
-	assert.Equal(t, "user@example.com", session.AccountEmail())
+	assert.Equal(t, "user@example.com", session.AccountEmailValue)
 }
 
 // Validates: R-6.8.27
@@ -740,7 +740,7 @@ func TestCLIFlags_PopulatedByPersistentPreRunE(t *testing.T) {
 	assert.True(t, cc.Flags.Verbose)
 }
 
-// --- loadAndResolve error path tests (B-232) ---
+// --- loadAndResolve error path tests ---
 
 func TestLoadAndResolve_InvalidTOML(t *testing.T) {
 	tmpDir := t.TempDir()
@@ -1033,8 +1033,6 @@ func TestUseLoggingConfig_WarnsAboutALogFileItCannotOpen(t *testing.T) {
 	assert.True(t, strings.HasPrefix(lines[0], fmt.Sprintf("Warning: cannot open log file %q: ", logPath)), lines[0])
 	assert.Nil(t, cc.logCloser, "the console logs alone")
 }
-
-// --- B-296: sync command log_level fix ---
 
 // TestBuildLoggerWithStatusWriter_RawConfigLogLevelDoesNotAffectConsole verifies that the sync
 // command's raw config logging shim keeps terminal verbosity flag-owned.

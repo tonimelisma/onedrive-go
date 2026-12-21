@@ -53,7 +53,7 @@ func TestEngineFlow_RetryCacheMatchesStoreAfterEveryCompletion(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, rt.assertCurrentInvariants(ctx), "the cache took the store's row")
 
-	require.NoError(t, eng.baseline.UpsertRetryWork(ctx,
+	require.NoError(t, eng.baseline.UpsertRetryWorkForTest(ctx,
 		syncfixture.TestDelayedRetryWorkRow("behind.txt", "", syncdomain.ActionUpload, 1, syncdomain.StoredTimeNano(eng.nowFunc().Add(time.Hour)))))
 	require.ErrorContains(t, rt.assertCurrentInvariants(ctx), "retry_work cache")
 }
@@ -107,7 +107,7 @@ func TestEngineFlow_ReleaseScopeBatch_CacheEqualsStore(t *testing.T) {
 	setTestBlockScope(t, eng, &syncdomain.BlockScope{Key: key, TrialInterval: time.Minute, NextTrialAt: eng.nowFunc().Add(-time.Second)})
 	held := holdBlockedUploadsForTest(t, eng, rt, key, 10, 3)
 	retryAt := syncdomain.StoredTimeNano(eng.nowFunc().Add(time.Hour))
-	require.NoError(t, eng.baseline.UpsertRetryWork(ctx, syncfixture.TestDelayedRetryWorkRow(held[1].Action.Path, "", syncdomain.ActionUpload, 1, retryAt)))
+	require.NoError(t, eng.baseline.UpsertRetryWorkForTest(ctx, syncfixture.TestDelayedRetryWorkRow(held[1].Action.Path, "", syncdomain.ActionUpload, 1, retryAt)))
 	installRetryCacheFromStore(t, eng, rt)
 	scope, active := rt.sched.Scope(key)
 	require.True(t, active)
@@ -142,7 +142,7 @@ func TestEngineFlow_ResolveWithoutStoreRow_ClearsTheCachedRow(t *testing.T) {
 
 	_, cached := rt.retryWork.row(work)
 	assert.False(t, cached, "the cached row is gone")
-	assert.False(t, rt.sched.IsHeld(work), "and so is the hold")
+	assert.False(t, rt.sched.IsHeldForTest(work), "and so is the hold")
 }
 
 // retryWorkMutators are the store's methods that change retry_work.
@@ -150,7 +150,7 @@ func retryWorkMutators() []string {
 	return []string{
 		"RecordRetryWorkFailure", "RecordBlockedRetryWork", "ResolveRetryWork", "ClearBlockedRetryWork",
 		"ReleaseScopeWork", "DiscardScope", "PruneRetryWorkToCurrentActions", "ReleaseOrphanBlockedRetryWork",
-		"UpsertRetryWork",
+		"UpsertRetryWorkForTest",
 	}
 }
 

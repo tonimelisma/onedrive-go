@@ -39,7 +39,7 @@ func TestWatchRuntime_RunNonDrainingWatchStep_BootstrapRetryTickReducesReleasedP
 		AttemptCount: 1,
 		NextRetryAt:  now.Add(-time.Second).UnixNano(),
 	}
-	require.NoError(t, eng.baseline.UpsertRetryWork(ctx, &row))
+	require.NoError(t, eng.baseline.UpsertRetryWorkForTest(ctx, &row))
 	rt.initializeRuntimeState(&runtimePlan{RetryRows: []syncdomain.RetryWorkRow{row}})
 
 	publication := rt.sched.AddForTest(&syncdomain.Action{

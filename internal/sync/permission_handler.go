@@ -3,7 +3,6 @@ package sync
 import (
 	"log/slog"
 	"sync/atomic"
-	"time"
 
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncstore"
@@ -21,7 +20,6 @@ type permissionHandler struct {
 	accountEmail     string
 	remoteRootItemID string
 	logger           *slog.Logger
-	nowFn            func() time.Time
 
 	// readOnlyDir reports whether an absolute directory is on a read-only
 	// filesystem: isOnReadOnlyFilesystem, unless a test replaced it

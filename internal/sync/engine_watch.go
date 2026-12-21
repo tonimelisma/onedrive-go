@@ -175,13 +175,11 @@ func isWatchShutdownError(ctx context.Context, err error) bool {
 // watchPipeline holds watch-loop dependencies that are not already runtime-owned.
 // Created by initWatchInfra; cleaned up by its cleanup method.
 type watchPipeline struct {
-	runtime      *watchRuntime
 	bl           syncdomain.BaselineView
 	replanReady  <-chan syncobserve.DirtyBatch
 	completions  <-chan syncdomain.ActionCompletion
 	maintenanceC <-chan time.Time
 	mode         syncdomain.SyncMode
-	pool         *syncexec.WorkerPool // for bootstrapSync to access Completions()
 	cleanup      func()
 }
 
@@ -248,12 +246,10 @@ func (rt *watchRuntime) initWatchInfra(
 	rt.armTrialTimer()
 
 	pipe := &watchPipeline{
-		runtime:      rt,
 		replanReady:  replanReady,
 		completions:  pool.Completions(),
 		maintenanceC: syncdomain.TickerChan(maintenanceTicker),
 		mode:         mode,
-		pool:         pool,
 	}
 
 	pipe.cleanup = func() {
@@ -270,7 +266,6 @@ func (rt *watchRuntime) initWatchInfra(
 		rt.resources.localBatches = nil
 		rt.resources.remoteBatches = nil
 		rt.resources.activeObservers = 0
-		rt.resources.remoteObs = nil
 		rt.resources.localObs = nil
 		rt.deps.emit(syncdomain.EngineDebugEvent{Type: engineDebugEventWatchStopped})
 		rt.deps.logger.Info("watch mode stopped")
@@ -490,13 +485,12 @@ func (rt *watchRuntime) startLocalObserver(
 // scans and retries the watcher with backoff. It returns the observer's exit
 // error, or nil on shutdown.
 //
-// The fallback used to scan hourly for the rest of the session: a transient
-// limit (another program briefly holding inotify instances or descriptors)
-// degraded the session forever, the first scan came an hour late, and the
-// write-coalescing hashes and recovery scan the stopped watcher had pending
-// were simply lost. Now the fallback scans at once, then at the normal
-// safety-scan interval, and tries to watch again after 10 minutes, doubling
-// to an hour while the limit persists.
+// The fallback scans at once, which covers the write-coalescing hashes and the
+// recovery scan the stopped watcher had pending, then at the normal
+// safety-scan interval. It tries to watch again after 10 minutes, doubling to
+// an hour while the limit persists, so a transient limit (another program
+// briefly holding inotify instances or descriptors) does not degrade the rest
+// of the session.
 func (rt *observation) watchLocalWithFallback(ctx context.Context, localObs *syncobserve.LocalObserver) error {
 	tree := rt.cfg.syncTree
 	retryDelay := syncobserve.LocalWatchRetryInitialDelay

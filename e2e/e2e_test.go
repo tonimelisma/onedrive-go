@@ -574,7 +574,7 @@ func syncRunnerForDrive(cfgPath string, env map[string]string, driveID string) s
 }
 
 // syncRunnerAllDrives runs every configured drive in one pass, as
-// runCLIWithConfigAllDrives does.
+// runCLIWithoutDrive does.
 func syncRunnerAllDrives(cfgPath string, env map[string]string) syncRunner {
 	return syncRunner{cfgPath: cfgPath, env: env}
 }

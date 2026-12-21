@@ -143,7 +143,6 @@ func TestRoot_PathStateNoFollow_ReportsSymlinkAsUnsafeDirectory(t *testing.T) {
 	state, err := root.PathStateNoFollow("link")
 	require.NoError(t, err)
 	assert.True(t, state.Exists)
-	assert.True(t, state.IsSymlink)
 	assert.False(t, state.IsDir)
 }
 

@@ -32,10 +32,6 @@ func validateTransfers(t *TransfersConfig) []error {
 }
 
 func validateSafety(s *SafetyConfig) []error {
-	return validateSafetyRemaining(s)
-}
-
-func validateSafetyRemaining(s *SafetyConfig) []error {
 	var errs []error
 
 	if s.MinFreeSpace != "" && s.MinFreeSpace != "0" {

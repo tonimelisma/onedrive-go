@@ -95,7 +95,7 @@ func TestRunOnce_ReportCountsUnresolvedWork(t *testing.T) {
 	require.NoError(t, os.Mkdir(filepath.Join(syncRoot, "deep"), 0o750))
 	syncfixture.WriteLocalFile(t, syncRoot, "CON", "a name OneDrive reserves")
 	syncfixture.WriteLocalFile(t, syncRoot, "waiting.txt", "failed three times before")
-	require.NoError(t, eng.baseline.UpsertRetryWork(t.Context(), &syncdomain.RetryWorkRow{
+	require.NoError(t, eng.baseline.UpsertRetryWorkForTest(t.Context(), &syncdomain.RetryWorkRow{
 		Path:         "waiting.txt",
 		ActionType:   syncdomain.ActionUpload,
 		AttemptCount: syncfixture.UnresolvedTestRetryingAttempts,
@@ -144,7 +144,7 @@ func TestRunOnce_RetryRowsThePlanDoesNotActOnAreGone(t *testing.T) {
 		{Path: "gone/blocked.txt", ActionType: syncdomain.ActionUpload, ScopeKey: scope, Blocked: true, AttemptCount: 1},
 		{Path: "gone/deep", ActionType: syncdomain.ActionFolderCreate, ConditionType: syncdomain.IssuePathTooLong, AttemptCount: 1, NextRetryAt: future},
 	} {
-		require.NoError(t, eng.baseline.UpsertRetryWork(ctx, row))
+		require.NoError(t, eng.baseline.UpsertRetryWorkForTest(ctx, row))
 	}
 
 	report, err := eng.RunOnce(ctx, syncdomain.SyncBidirectional, RunOptions{})
@@ -366,7 +366,7 @@ func TestRunOnce_DryRunLeavesUnresolvedZero(t *testing.T) {
 	remote := newMoveScenarioRemote(driveid.New(syncfixture.EngineTestDriveID))
 	eng, syncRoot := newTestEngine(t, remote.client(t))
 	syncfixture.WriteLocalFile(t, syncRoot, "waiting.txt", "failed three times before")
-	require.NoError(t, eng.baseline.UpsertRetryWork(t.Context(), &syncdomain.RetryWorkRow{
+	require.NoError(t, eng.baseline.UpsertRetryWorkForTest(t.Context(), &syncdomain.RetryWorkRow{
 		Path:         "waiting.txt",
 		ActionType:   syncdomain.ActionUpload,
 		AttemptCount: syncfixture.UnresolvedTestRetryingAttempts,

@@ -20,8 +20,8 @@ func TestResolveItemType_ReadsTheObservedSideOverTheProducersShapes(t *testing.T
 	remoteFolder := &RemoteState{ItemID: "folder-1", ItemType: ItemTypeFolder}
 	remoteFile := &RemoteState{ItemID: "file-2", ItemType: ItemTypeFile, Hash: "rh"}
 	// A local folder carries no hash: the scanner hashes files only.
-	localFolder := &LocalState{Name: "docs", ItemType: ItemTypeFolder}
-	localFile := &LocalState{Name: "docs", ItemType: ItemTypeFile, Hash: "lh"}
+	localFolder := &LocalState{ItemType: ItemTypeFolder}
+	localFile := &LocalState{ItemType: ItemTypeFile, Hash: "lh"}
 
 	testCases := []struct {
 		name        string

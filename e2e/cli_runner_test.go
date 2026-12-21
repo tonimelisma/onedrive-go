@@ -163,24 +163,9 @@ func runCLIWithoutDrive(
 	return stdout, stderr
 }
 
-// runCLIWithConfigAllDrives runs the CLI without --drive flag.
-func runCLIWithConfigAllDrives(
-	t *testing.T,
-	cfgPath string,
-	env map[string]string,
-	args ...string,
-) (string, string) {
-	t.Helper()
-
-	stdout, stderr, err := runCLICore(t, cfgPath, env, "", args...)
-	requireCLISucceeded(t, err, args, stdout, stderr)
-
-	return stdout, stderr
-}
-
-// runCLIWithConfigAllDrivesAllowError runs the CLI without --drive and returns
+// runCLIWithoutDriveAllowError runs the CLI without --drive and returns
 // the output even on error.
-func runCLIWithConfigAllDrivesAllowError(
+func runCLIWithoutDriveAllowError(
 	t *testing.T,
 	cfgPath string,
 	env map[string]string,

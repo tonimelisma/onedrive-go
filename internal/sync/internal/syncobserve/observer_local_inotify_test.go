@@ -218,7 +218,7 @@ func TestFullScan_ExpectedSyncRootIdentityMismatchReturnsMountRootUnavailable(t 
 	obs := NewLocalObserver(&LocalObserverInputs{
 		Baseline:     syncfixture.EmptyBaseline(),
 		Logger:       synctest.TestLogger(t),
-		RootIdentity: syncdomain.FixedSyncRootIdentity(&identity),
+		RootIdentity: syncdomain.NewSyncRootIdentity(syncdomain.ResolvedSyncRoot{Expected: &identity}, ""),
 	})
 
 	_, err = obs.FullScan(t.Context(), syncfixture.MustOpenSyncTree(t, syncRoot))

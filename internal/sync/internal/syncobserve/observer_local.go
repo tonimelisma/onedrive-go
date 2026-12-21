@@ -38,7 +38,7 @@ const (
 	safetyScanInterval = 5 * time.Minute
 
 	// defaultWriteCoalesceCooldown is the per-path quiescence window for
-	// write coalescing (B-107). Multiple Write events within this window are
+	// write coalescing. Multiple Write events within this window are
 	// coalesced into a single hash + emit.
 	defaultWriteCoalesceCooldown = 500 * time.Millisecond
 
@@ -75,7 +75,7 @@ const (
 const maxCoalesceRetries = 3
 
 // HashRequest is sent from timer callbacks to the watchLoop goroutine when a
-// write coalesce timer fires and the file should be hashed (B-107).
+// write coalesce timer fires and the file should be hashed.
 type HashRequest struct {
 	FsPath    string
 	DbRelPath string
@@ -88,7 +88,7 @@ type HashRequest struct {
 // registrations, and collision caches stay grouped here so watch-mode state
 // does not sprawl across unrelated fields.
 type localWatchState struct {
-	// Write coalescing fields (B-107). Single watch-loop owner.
+	// Write coalescing fields. Single watch-loop owner.
 	PendingTimers map[string]syncdomain.SyncTimer // per-path timers; watchLoop-only (no mutex needed)
 	HashRequests  chan HashRequest                // timer callback → watchLoop
 
@@ -517,7 +517,7 @@ type LocalObserver struct {
 	// Watch-loop goroutine only.
 	watchUnavailable error
 
-	safetyScanInterval time.Duration // 0 → default (5 minutes); configurable (B-099)
+	safetyScanInterval time.Duration // 0 → default (5 minutes); configurable
 
 	// clock is the observer's time capability: safety-scan ticks, retry
 	// sleeps, and write-coalesce timers all read the same clock, so a test
@@ -816,13 +816,6 @@ func (o *LocalObserver) cancelRecoveryScan() {
 	}
 }
 
-// DroppedEvents returns the cumulative number of observations dropped on a
-// full batch channel. Production code uses ResetDroppedEvents for per-pass
-// reporting; this accessor is retained for tests and diagnostics.
-func (o *LocalObserver) DroppedEvents() int64 {
-	return o.droppedEvents.Load()
-}
-
 // ResetDroppedEvents atomically reads and resets the drop counter to zero.
 // Returns the number of events dropped since the last reset. Used by the
 // engine to log per-pass drops without double-counting across passes.
@@ -836,12 +829,6 @@ func (o *LocalObserver) ResetDroppedEvents() int64 {
 func (o *LocalObserver) RestoreDropped(events, retries int64) {
 	o.droppedEvents.Add(events)
 	o.droppedRetries.Add(retries)
-}
-
-// DroppedRetries returns the cumulative number of hash requests dropped
-// because the HashRequests channel was full. Safety scans catch these.
-func (o *LocalObserver) DroppedRetries() int64 {
-	return o.droppedRetries.Load()
 }
 
 func (o *LocalObserver) ResetDroppedRetries() int64 {
@@ -870,8 +857,7 @@ func (o *LocalObserver) EstimateDirCount() int {
 // brief watcher gaps or platform edge cases).
 //
 // An observation sent to a full batch channel is dropped and counted, and a
-// recovery scan is requested, which replaces local truth with a full snapshot
-// (B-114).
+// recovery scan is requested, which replaces local truth with a full snapshot.
 func (o *LocalObserver) Watch(ctx context.Context, tree *synctree.Root) error {
 	syncRoot := tree.Path()
 	o.logger.Info("local observer starting watch",

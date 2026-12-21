@@ -436,8 +436,8 @@ comparison_flags AS (
 			-- same length would compare equal. Both halves are reachable --
 			-- the scanner stores an empty hash when hashing fails, and
 			-- driveops.SelectHash returns "" when Graph supplies no hash at all
-			-- (B-021) -- and the result was a baseline update recording an
-			-- agreement that never existed.
+			-- -- and the result would be a baseline update
+			-- recording an agreement that never existed.
 			WHEN COALESCE(l.hash, '') = '' OR COALESCE(r.hash, '') = '' THEN 0
 			WHEN COALESCE(l.hash, '') <> COALESCE(r.hash, '') THEN 0
 			WHEN COALESCE(l.size, 0) <> COALESCE(r.size, 0) THEN 0

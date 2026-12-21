@@ -85,7 +85,7 @@ func badRequestServer(t *testing.T, contentType, body string) *httptest.Server {
 		}
 		w.WriteHeader(http.StatusBadRequest)
 		if body != "" {
-			writeClientTestBody(t, w, body)
+			writeTestResponse(t, w, body)
 		}
 	}))
 	t.Cleanup(srv.Close)
@@ -453,7 +453,7 @@ func TestUploadChunk_UnexpectedStatusRecordsNoBody(t *testing.T) {
 		w.Header().Set("Content-Type", "text/plain")
 		w.Header().Set("request-id", evidenceRequestID)
 		w.WriteHeader(http.StatusPartialContent)
-		writeClientTestBody(t, w, evidenceMessage)
+		writeTestResponse(t, w, evidenceMessage)
 	}))
 	t.Cleanup(srv.Close)
 
@@ -461,8 +461,8 @@ func TestUploadChunk_UnexpectedStatusRecordsNoBody(t *testing.T) {
 	logBuf := captureDebugLog(client)
 	session := &UploadSession{UploadURL: UploadURL(srv.URL + "/upload")}
 
-	_, complete, err := client.UploadChunk(t.Context(), session, strings.NewReader(evidenceFragment),
-		0, fragmentBytes, fragmentBytes)
+	_, complete, err := client.uploadChunk(t.Context(), session, strings.NewReader(evidenceFragment),
+		0, fragmentBytes, fragmentBytes, nil)
 	require.EqualError(t, err, "graph: chunk upload unexpected status 206")
 	assert.False(t, complete)
 	assert.NotContains(t, logBuf.String(), evidenceMessage, "the debug log never holds the answer's body")
@@ -489,8 +489,8 @@ func TestUploadChunk_UnreadableUnexpectedStatusBodyIsRecorded(t *testing.T) {
 	})
 	session := &UploadSession{UploadURL: UploadURL(evidenceUploadURL)}
 
-	_, complete, err := client.UploadChunk(t.Context(), session, strings.NewReader(evidenceFragment),
-		0, fragmentBytes, fragmentBytes)
+	_, complete, err := client.uploadChunk(t.Context(), session, strings.NewReader(evidenceFragment),
+		0, fragmentBytes, fragmentBytes, nil)
 	require.EqualError(t, err,
 		"graph: reading unexpected chunk response body: graph: reading the response: "+evidenceReadCause)
 	assert.False(t, complete)

@@ -59,7 +59,7 @@ func TestBuildAccountViews_AccountLifecycleMatrix(t *testing.T) {
 			assert.Equal(t, tc.wantAuthReason, view.AuthHealth.Reason)
 			assert.Equal(t, tc.wantState, view.AuthHealth.State)
 			assert.Equal(t, tc.wantConfigured, view.Configured)
-			assert.Equal(t, tc.wantSelectable, accountLifecycle(&view).SelectableForLogout)
+			assert.Equal(t, tc.wantSelectable, view.selectableForLogout())
 		})
 	}
 }

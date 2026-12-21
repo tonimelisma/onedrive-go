@@ -428,10 +428,9 @@ func (c *syncConsole) tallyFor(mountID string, r *syncengine.Report) *activityTa
 		return tally
 	}
 	if c.hooked && !r.DryRun {
-		// The feed was wired and reported nothing: nothing happened. A pass
-		// whose only planned action was held as retry work used to fall
-		// through to the planner's counts and say "uploaded 1 file" (fault
-		// round of 2026-11-03).
+		// The feed was wired and reported nothing: nothing happened. The
+		// planner's counts would say "uploaded 1 file" for a pass whose only
+		// planned action was held as retry work.
 		return newActivityTally()
 	}
 

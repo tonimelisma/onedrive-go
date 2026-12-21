@@ -58,7 +58,7 @@ func TestRemoteObservation_RowsAndChangesForEveryItemKind(t *testing.T) {
 		}
 	}
 
-	converter := syncobserve.NewPrimaryConverter(baseline, driveID, synctest.TestLogger(t), nil, nil)
+	converter := syncobserve.NewPrimaryConverter(baseline, driveID, synctest.TestLogger(t), nil)
 	events := converter.ConvertItems(t.Context(), items)
 	events = append(events, syncstore.FindBaselineOrphans(baseline, map[string]struct{}{
 		"old": {}, "new": {}, "doc": {}, "gone": {}, "m": {}, "mc": {},

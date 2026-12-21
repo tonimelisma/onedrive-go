@@ -57,7 +57,6 @@ const (
 type Status string
 
 const (
-	StatusOK       Status = "ok"
 	StatusError    Status = "error"
 	StatusReloaded Status = "reloaded"
 	// StatusReloadInProgress means the watch owner took the reload but had

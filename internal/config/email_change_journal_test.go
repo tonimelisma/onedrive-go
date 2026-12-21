@@ -119,7 +119,6 @@ func assertEmailReconcileFixtureKeptItsState(t *testing.T, fixture *emailReconci
 	assert.Equal(t, fixture.newBusiness.String(), drive.OwnerAccountCanonical)
 	sharePoint, found := loadCatalogDrive(t, fixture.newSharePoint)
 	require.True(t, found)
-	assert.Equal(t, "site-123", sharePoint.SiteID)
 	assert.Equal(t, fixture.newBusiness.String(), sharePoint.OwnerAccountCanonical)
 }
 

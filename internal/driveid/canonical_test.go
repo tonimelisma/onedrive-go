@@ -264,10 +264,6 @@ func TestCanonicalID_IsSharePoint(t *testing.T) {
 	}
 }
 
-// TokenCanonicalID() was removed from CanonicalID (B-273).
-// Token resolution now lives in config.TokenCanonicalID(cid, cfg).
-// See internal/config/token_resolution_test.go for coverage.
-
 func TestCanonicalID_IsZero(t *testing.T) {
 	assert.True(t, CanonicalID{}.IsZero())
 	assert.False(t, MustCanonicalID("personal:user@example.com").IsZero())

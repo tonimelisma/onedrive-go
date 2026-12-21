@@ -156,14 +156,6 @@ func isExactRootChildrenCollectionPath(path string) bool {
 		segments[4] == "children"
 }
 
-func isTransientRootChildrenError(err error) (*GraphError, bool) {
-	return isTransientItemNotFoundError(err)
-}
-
-func isTransientDownloadMetadataError(err error) (*GraphError, bool) {
-	return isTransientItemNotFoundError(err)
-}
-
 func isTransientSimpleUploadMtimeError(err error) (*GraphError, bool) {
 	if graphErr, ok := isTransientItemNotFoundError(err); ok {
 		return graphErr, true
@@ -193,10 +185,6 @@ func isTransientSimpleUploadMtimeError(err error) (*GraphError, bool) {
 	default:
 		return nil, false
 	}
-}
-
-func isTransientFileCreateError(err error) (*GraphError, bool) {
-	return isTransientItemNotFoundError(err)
 }
 
 func isTransientCopyDestinationError(err error) (*GraphError, bool) {

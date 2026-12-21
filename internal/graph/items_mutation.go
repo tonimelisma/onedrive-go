@@ -394,9 +394,9 @@ func (c *Client) decodeItemBody(body io.Reader, desc string) (item *Item, hasIte
 }
 
 // decodeMutatedItem decodes the item a 2xx mutation returned, reading it back
-// by ID when the body did not carry it. A 204 or an empty 200 used to fail as
-// a JSON "EOF" decode error, which classified the mutation that had just
-// succeeded as retry work (D-047).
+// by ID when the body did not carry it. A 204 or an empty 200 is a
+// mutation that succeeded: failing it as a JSON "EOF" decode error would make
+// it retry work (D-047).
 func (c *Client) decodeMutatedItem(
 	ctx context.Context, body io.Reader, desc string, readback func(context.Context) (*Item, error),
 ) (*Item, error) {

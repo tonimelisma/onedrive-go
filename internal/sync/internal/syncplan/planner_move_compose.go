@@ -214,7 +214,6 @@ const (
 // rename that lost to OneDrive's, or a move held for a later pass.
 type moveNotice struct {
 	kind         moveNoticeKind
-	key          string
 	baselinePath string
 	localPath    string
 	remotePath   string
@@ -643,7 +642,6 @@ func (c *moveComposer) remoteTargetPath(remotePath string) string {
 func (c *moveComposer) notice(kind moveNoticeKind, n *moveNode) moveNotice {
 	return moveNotice{
 		kind:         kind,
-		key:          n.key,
 		baselinePath: n.paths[moveCoordBaseline],
 		localPath:    n.paths[moveCoordLocal],
 		remotePath:   n.paths[moveCoordRemote],

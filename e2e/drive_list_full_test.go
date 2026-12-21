@@ -64,7 +64,7 @@ func TestE2E_DriveList_AllFlag(t *testing.T) {
 	var lastStderr string
 
 	for attempt := 0; ; attempt++ {
-		allOut, stderr, err := runCLIWithConfigAllDrivesAllowError(t, cfgPath, env, "drive", "list", "--json", "--all")
+		allOut, stderr, err := runCLIWithoutDriveAllowError(t, cfgPath, env, "drive", "list", "--json", "--all")
 		lastOut = allOut
 		lastStderr = stderr
 		if err != nil {

@@ -271,7 +271,7 @@ sync_dir = "~/OneDrive"`)
 func TestFindKeyInRange_ExactMatchOnly(t *testing.T) {
 	t.Parallel()
 
-	// "paused" should NOT match "paused_until" — this is the key bug B-284 fixes.
+	// "paused" should NOT match "paused_until", which it starts.
 	lines := parseLines(`["section"]
 paused_until = "2026-03-01T00:00:00Z"
 paused = true`)

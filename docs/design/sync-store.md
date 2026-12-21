@@ -567,7 +567,7 @@ bug rather than an input the store tolerates.
 
 Derived truth inspection stays read-only and authority-based. Observation-owned
 boundary issues tagged with read-scope keys suppress descendant truth through
-`SyncStore.ReadPathTruthStatus`; timed `block_scopes` for write blockers do not change
+`syncdomain.NewTruthAvailabilityIndex`; timed `block_scopes` for write blockers do not change
 truth availability on their own.
 
 `observation_issues.issue_type` and `retry_work.condition_type` hold an
@@ -980,12 +980,11 @@ Read-denied subtree boundaries do not persist as `block_scopes`. They remain
 tagged on `observation_issues` via `ScopeKey`, and truth-status reads derive
 blocked descendants from those boundary facts.
 
-`store_inspect.go` now owns two read-side shapes:
-
-- `DriveStatusSnapshot` for raw durable authorities used by `status` and watch
-- `SyncStore.ReadPathTruthStatus` for derived truth availability over requested paths,
-  built from `observation_issues` plus boundary-tagged `ScopeKey` facts without
-  materializing fake durable descendant rows
+`store_inspect.go` owns one read-side shape: `DriveStatusSnapshot`, the raw
+durable authorities used by `status` and watch. Truth availability over
+requested paths is derived from `observation_issues` and their boundary-tagged
+`ScopeKey` facts by `syncdomain.NewTruthAvailabilityIndex`, without materializing
+fake durable descendant rows.
 
 The inspector opens the store `mode=ro` and `query_only` and takes no lock: a
 reader runs beside a live engine. Every writer outside an engine holds the

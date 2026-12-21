@@ -139,10 +139,9 @@ func (e *Executor) remoteMoveAlreadyApplied(
 // parentReference.path decides (the drive root for a top-level path). known
 // is false when neither can be established, and callers then skip the check.
 //
-// The location used to be a path rebuilt from a URL-decoded
-// parentReference.path; L-32 showed Graph does not encode it, so a folder
-// literally named "a%20b" read as "a b", and a remote NFD spelling (L-04)
-// as a move.
+// parentReference.path is compared verbatim because Graph does not URL-encode
+// it (L-32): decoded, a folder literally named "a%20b" would read as "a b".
+// Names compare in NFC, so a remote NFD spelling (L-04) is not a move.
 func (e *Executor) remoteItemIsAt(item *graph.Item, relPath string) (at, known bool) {
 	if item == nil || item.Name == "" {
 		return false, false

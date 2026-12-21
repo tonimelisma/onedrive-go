@@ -37,16 +37,7 @@ type driveResponse struct {
 	ID        string      `json:"id"`
 	Name      string      `json:"name"`
 	DriveType string      `json:"driveType"`
-	Owner     *ownerFacet `json:"owner"`
 	Quota     *quotaFacet `json:"quota"`
-}
-
-// ownerFacet represents the owner block in a Graph API drive response.
-type ownerFacet struct {
-	User struct {
-		DisplayName string `json:"displayName"`
-		Email       string `json:"email"`
-	} `json:"user"`
 }
 
 // quotaFacet represents the quota block in a Graph API drive response.
@@ -62,17 +53,12 @@ type drivesListResponse struct {
 }
 
 // toDrive normalizes a Graph API drive response into our Drive type.
-// Nil-safe for optional owner and quota facets.
+// Nil-safe for the optional quota facet.
 func (d *driveResponse) toDrive() Drive {
 	drive := Drive{
 		ID:        driveid.New(d.ID),
 		Name:      d.Name,
 		DriveType: d.DriveType,
-	}
-
-	if d.Owner != nil {
-		drive.OwnerName = d.Owner.User.DisplayName
-		drive.OwnerEmail = d.Owner.User.Email
 	}
 
 	if d.Quota != nil {

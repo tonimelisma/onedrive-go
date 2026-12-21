@@ -49,7 +49,6 @@ func (rt *watchRuntime) startPrimaryRootWatch(
 		},
 		DebugEvents: rt.deps.emit,
 	})
-	rt.resources.remoteObs = remoteObs
 	wakeCh := rt.startSocketIOWakeSource(ctx)
 
 	state, tokenErr := rt.deps.store.ReadObservationState(ctx)

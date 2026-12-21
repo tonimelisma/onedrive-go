@@ -16,9 +16,7 @@ import (
 // identities are both needed to decide whether a role applies to the current
 // caller or to some other principal such as the owner.
 type Permission struct {
-	ID                    string                  `json:"id"`
 	Roles                 []string                `json:"roles"`
-	ShareID               string                  `json:"shareId"`
 	Link                  *permissionLink         `json:"link,omitempty"`
 	GrantedToV2           *permissionIdentitySet  `json:"grantedToV2,omitempty"`
 	GrantedTo             *permissionIdentitySet  `json:"grantedTo,omitempty"`
@@ -27,10 +25,8 @@ type Permission struct {
 }
 
 type permissionLink struct {
-	Scope            string `json:"scope"`
-	Type             string `json:"type"`
-	WebURL           string `json:"webUrl"`
-	PreventsDownload bool   `json:"preventsDownload"`
+	Scope string `json:"scope"`
+	Type  string `json:"type"`
 }
 
 type permissionIdentitySet struct {

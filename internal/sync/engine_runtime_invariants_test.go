@@ -59,7 +59,7 @@ func TestEngineFlow_AssertPersistedInvariants_AllowsDelayedRetryWorkAtBothEndsOf
 	flow := testEngineFlow(t, eng)
 
 	for path, stored := range map[string]int64{"before.txt": math.MinInt64, "past.txt": math.MaxInt64} {
-		require.NoError(t, eng.baseline.UpsertRetryWork(t.Context(), &syncdomain.RetryWorkRow{
+		require.NoError(t, eng.baseline.UpsertRetryWorkForTest(t.Context(), &syncdomain.RetryWorkRow{
 			Path:         path,
 			ActionType:   syncdomain.ActionUpload,
 			AttemptCount: 1,
@@ -77,7 +77,7 @@ func TestEngineFlow_AssertPersistedInvariants_AllowsDelayedRetryWorkWithTiming(t
 	eng := newSingleOwnerEngine(t)
 	flow := testEngineFlow(t, eng)
 
-	require.NoError(t, eng.baseline.UpsertRetryWork(t.Context(), &syncdomain.RetryWorkRow{
+	require.NoError(t, eng.baseline.UpsertRetryWorkForTest(t.Context(), &syncdomain.RetryWorkRow{
 		Path:         "delayed.txt",
 		ActionType:   syncdomain.ActionUpload,
 		AttemptCount: 1,

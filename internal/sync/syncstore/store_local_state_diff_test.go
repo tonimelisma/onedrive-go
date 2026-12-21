@@ -53,7 +53,7 @@ func TestReplaceLocalState_UnchangedSnapshotWritesNoRows(t *testing.T) {
 
 	store := newTestStore(t)
 	ctx := t.Context()
-	require.NoError(t, store.ReplaceLocalState(ctx, localSnapshotRows()))
+	require.NoError(t, store.ReplaceLocalStateForTest(ctx, localSnapshotRows()))
 	writes := installLocalStateWriteCounter(t, store)
 
 	result, err := store.CommitLocalSnapshot(ctx, &LocalSnapshotCommit{Rows: localSnapshotRows()})
@@ -69,7 +69,7 @@ func TestReplaceLocalState_WritesOnlyTheDifference(t *testing.T) {
 
 	store := newTestStore(t)
 	ctx := t.Context()
-	require.NoError(t, store.ReplaceLocalState(ctx, localSnapshotRows()))
+	require.NoError(t, store.ReplaceLocalStateForTest(ctx, localSnapshotRows()))
 	writes := installLocalStateWriteCounter(t, store)
 
 	next := localSnapshotRows()
@@ -95,7 +95,7 @@ func TestReplaceLocalState_RestoringCompleteTruthReportsChange(t *testing.T) {
 
 	store := newTestStore(t)
 	ctx := t.Context()
-	require.NoError(t, store.ReplaceLocalState(ctx, localSnapshotRows()))
+	require.NoError(t, store.ReplaceLocalStateForTest(ctx, localSnapshotRows()))
 	require.NoError(t, store.MarkLocalTruthSuspect(ctx, syncdomain.LocalTruthRecoveryWatcherError))
 
 	result, err := store.CommitLocalSnapshot(ctx, &LocalSnapshotCommit{Rows: localSnapshotRows()})

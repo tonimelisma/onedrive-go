@@ -158,7 +158,7 @@ func TestFault_RetryWorkPruneThatFailsMidwayDeletesNothing(t *testing.T) {
 	store, fault := newFaultStore(t)
 	ctx := t.Context()
 	for _, path := range []string{"a.txt", "b.txt", "c.txt"} {
-		require.NoError(t, store.UpsertRetryWork(ctx, syncfixture.TestDelayedRetryWorkRow(path, "", syncdomain.ActionUpload, 1, 1)))
+		require.NoError(t, store.UpsertRetryWorkForTest(ctx, syncfixture.TestDelayedRetryWorkRow(path, "", syncdomain.ActionUpload, 1, 1)))
 	}
 
 	fault.ArmAfter(sqlDeleteRetryWorkByPathType, 1, syncfixture.ErrInjectedFault)

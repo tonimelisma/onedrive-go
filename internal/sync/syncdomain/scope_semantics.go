@@ -16,19 +16,17 @@ const (
 type scopeAccess string
 
 const (
-	scopeAccessUnknown scopeAccess = ""
-	scopeAccessNone    scopeAccess = "none"
-	scopeAccessRead    scopeAccess = "read"
-	scopeAccessWrite   scopeAccess = "write"
+	scopeAccessNone  scopeAccess = "none"
+	scopeAccessRead  scopeAccess = "read"
+	scopeAccessWrite scopeAccess = "write"
 )
 
 type scopeSubjectKind string
 
 const (
-	scopeSubjectKindUnknown scopeSubjectKind = ""
-	scopeSubjectKindNone    scopeSubjectKind = "none"
-	scopeSubjectKindDrive   scopeSubjectKind = "drive"
-	scopeSubjectKindPath    scopeSubjectKind = "path"
+	scopeSubjectKindNone  scopeSubjectKind = "none"
+	scopeSubjectKindDrive scopeSubjectKind = "drive"
+	scopeSubjectKindPath  scopeSubjectKind = "path"
 )
 
 const ScopePriorityMax = 99

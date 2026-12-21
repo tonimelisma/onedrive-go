@@ -61,9 +61,9 @@ func installOwnerCheck(t *testing.T, rt *watchRuntime) {
 	check := newOwnerCheck(t, func() {
 		assert.Fail(t, "a run-owned structure was used off the run's goroutine")
 	})
-	rt.sched.SetOwnerCheck(check)
+	rt.sched.SetOwnerCheckForTest(check)
 	rt.timers.ownerCheck = check
-	rt.sched.SetOwnerCheck(check)
+	rt.sched.SetOwnerCheckForTest(check)
 }
 
 // assertOwnerCheckFires proves an owner check installed through install
@@ -104,7 +104,7 @@ func TestOwnerCheck_SchedulerScopesCatchASecondGoroutine(t *testing.T) {
 
 	scheduler := syncsched.New(time.Now, synctest.TestLogger(t), nil)
 	assertOwnerCheckFires(t,
-		func(check func()) { scheduler.SetOwnerCheck(check) },
+		func(check func()) { scheduler.SetOwnerCheckForTest(check) },
 		func() { scheduler.HasScope(syncdomain.SKService()) },
 	)
 }

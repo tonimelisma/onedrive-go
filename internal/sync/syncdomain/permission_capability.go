@@ -13,7 +13,3 @@ const (
 	PermissionCapabilityRemoteRead  PermissionCapability = "remote_read"
 	PermissionCapabilityRemoteWrite PermissionCapability = "remote_write"
 )
-
-func (c PermissionCapability) IsLocal() bool {
-	return c == PermissionCapabilityLocalRead || c == PermissionCapabilityLocalWrite
-}

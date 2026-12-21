@@ -6,22 +6,16 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 )
 
-// watchRestartWake is the RunWatch loop's single timer for the earliest
-// backed-off runner restart. The loop re-arms it before every select, from
-// the absolute restart times in watchReportState, so it never drifts and
-// never runs when nothing is waiting.
-type watchRestartWake struct {
+// loopWake is one timer of the RunWatch loop: the loop selects on ch, which is
+// nil while nothing is armed.
+type loopWake struct {
 	orchestrator *Orchestrator
 	ch           <-chan time.Time
 	cancel       func()
 }
 
-func (w *watchRestartWake) arm() {
-	w.stop()
-	delay, ok := w.orchestrator.nextRunnerRestartDelay()
-	if !ok {
-		return
-	}
+// armAfter starts the timer, on the orchestrator's timer source.
+func (w *loopWake) armAfter(delay time.Duration) {
 	timer := w.orchestrator.restartTimer
 	if timer == nil {
 		timer = newOneShotTimer
@@ -29,51 +23,50 @@ func (w *watchRestartWake) arm() {
 	w.ch, w.cancel = timer(delay)
 }
 
-func (w *watchRestartWake) stop() {
+func (w *loopWake) stop() {
 	if w.cancel != nil {
 		w.cancel()
 	}
 	w.ch, w.cancel = nil, nil
 }
 
+// watchRestartWake is the RunWatch loop's single timer for the earliest
+// backed-off runner restart. The loop re-arms it before every select, from
+// the absolute restart times in watchReportState, so it never drifts and
+// never runs when nothing is waiting.
+type watchRestartWake struct {
+	loopWake
+}
+
+func (w *watchRestartWake) arm() {
+	w.stop()
+	if delay, ok := w.orchestrator.nextRunnerRestartDelay(); ok {
+		w.armAfter(delay)
+	}
+}
+
 // watchPauseExpiryWake is the RunWatch loop's timer for the earliest timed
-// pause to run out. `pause 1h` records paused_until in the config, and the
-// expired pause used to be noticed only by the next config reload, which
-// nothing scheduled: without a `resume` or an unrelated config change the
-// drive stayed paused for good (R-2.8.12). Re-armed before every select from
+// pause to run out. `pause 1h` records paused_until in the config, and only a
+// config reload notices that it has passed, so the wake is what lifts a pause
+// nobody resumes (R-2.8.12). Re-armed before every select from
 // the absolute paused_until times, like watchRestartWake, until a reload has
 // lifted the pause.
 type watchPauseExpiryWake struct {
-	orchestrator *Orchestrator
+	loopWake
 	// lastFired is when the wake last asked for the reload, zero before.
 	lastFired time.Time
-	ch        <-chan time.Time
-	cancel    func()
 }
 
 func (w *watchPauseExpiryWake) arm() {
 	w.stop()
-	delay, ok := w.orchestrator.nextPauseExpiryDelay(w.lastFired)
-	if !ok {
-		return
+	if delay, ok := w.orchestrator.nextPauseExpiryDelay(w.lastFired); ok {
+		w.armAfter(delay)
 	}
-	timer := w.orchestrator.restartTimer
-	if timer == nil {
-		timer = newOneShotTimer
-	}
-	w.ch, w.cancel = timer(delay)
 }
 
 // fired records that the wake ran out and the loop reloads the config for it.
 func (w *watchPauseExpiryWake) fired() {
 	w.lastFired = w.orchestrator.clockNow()
-}
-
-func (w *watchPauseExpiryWake) stop() {
-	if w.cancel != nil {
-		w.cancel()
-	}
-	w.ch, w.cancel = nil, nil
 }
 
 const (

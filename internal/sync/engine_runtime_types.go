@@ -31,8 +31,6 @@ type engineFlow struct {
 	exec    *syncexec.ExecutorConfig
 	perms   *permissionHandler
 	upkeep  *housekeeper
-	// ownerCheck is the run's owner check (beginRun), nil in production.
-	ownerCheck func()
 
 	// signals is how this flow asks for future work. Watch supplies the live
 	// runtime; one-shot supplies no-ops, because a one-shot pass has no future
@@ -95,7 +93,6 @@ type runConfig struct {
 	transferWorkers  int
 	// poolSize is how many workers the run's pools run (workerPoolSize).
 	poolSize            int
-	checkWorkers        int
 	contentFilter       syncdomain.ContentFilterConfig
 	localRules          syncdomain.LocalObservationRules
 	shortcutNamespaceID string
@@ -118,10 +115,11 @@ type flowInputs struct {
 	local     *localSource
 	shortcuts *shortcutRoots
 
-	planner    *syncplan.Planner
-	exec       *syncexec.ExecutorConfig
-	perms      *permissionHandler
-	upkeep     *housekeeper
+	planner *syncplan.Planner
+	exec    *syncexec.ExecutorConfig
+	perms   *permissionHandler
+	upkeep  *housekeeper
+	// ownerCheck is the run's owner check (beginRun), nil in production.
 	ownerCheck func()
 }
 
@@ -141,7 +139,6 @@ func (e *Engine) flowInputs() *flowInputs {
 			syncTree:            e.syncTree,
 			transferWorkers:     e.transferWorkers,
 			poolSize:            hooks.workerPoolSize(e.transferWorkers),
-			checkWorkers:        e.checkWorkers,
 			contentFilter:       e.contentFilter,
 			localRules:          e.localRules,
 			shortcutNamespaceID: e.shortcutNamespaceID,
@@ -175,18 +172,17 @@ func newEngineFlow(in *flowInputs) *engineFlow {
 			local:     in.local,
 			shortcuts: in.shortcuts,
 		},
-		hooks:      in.hooks,
-		planner:    in.planner,
-		exec:       in.exec,
-		perms:      in.perms,
-		upkeep:     in.upkeep,
-		ownerCheck: in.ownerCheck,
-		signals:    noRuntimeSignals{},
-		inspect:    noWatchInspector{},
-		admitted:   noAdmittedWork{},
-		runID:      in.runID,
-		sched:      syncsched.New(in.deps.now, in.deps.logger, in.ownerCheck),
-		retryWork:  retryWork{rows: make(map[syncdomain.RetryWorkKey]syncdomain.RetryWorkRow)},
+		hooks:     in.hooks,
+		planner:   in.planner,
+		exec:      in.exec,
+		perms:     in.perms,
+		upkeep:    in.upkeep,
+		signals:   noRuntimeSignals{},
+		inspect:   noWatchInspector{},
+		admitted:  noAdmittedWork{},
+		runID:     in.runID,
+		sched:     syncsched.New(in.deps.now, in.deps.logger, in.ownerCheck),
+		retryWork: retryWork{rows: make(map[syncdomain.RetryWorkKey]syncdomain.RetryWorkRow)},
 
 		supersedeStreaks: make(map[string]int),
 	}

@@ -31,7 +31,7 @@ func TestPlannerPlanCurrentState_BuildsActionsFromSQLiteReconciliation(t *testin
 			('item-folder', 'folder', 'folder', '', '', NULL, NULL, NULL, NULL, NULL)`)
 	require.NoError(t, err)
 
-	require.NoError(t, store.ReplaceLocalState(ctx, []syncdomain.LocalStateRow{
+	require.NoError(t, store.ReplaceLocalStateForTest(ctx, []syncdomain.LocalStateRow{
 		{
 			Path:     "upload.txt",
 			ItemType: syncdomain.ItemTypeFile,
@@ -103,7 +103,7 @@ func TestPlannerPlanCurrentState_LocalFolderMoveByIdentityPlansSingleRemoteMove(
 			('item-file', 'Projects/a.txt', 'file', 'hash-a', 'hash-a', 5, 5, 1, 1, 33, 44, 1)`)
 	require.NoError(t, err)
 
-	require.NoError(t, store.ReplaceLocalState(ctx, []syncdomain.LocalStateRow{
+	require.NoError(t, store.ReplaceLocalStateForTest(ctx, []syncdomain.LocalStateRow{
 		{
 			Path:             "Renamed Projects",
 			ItemType:         syncdomain.ItemTypeFolder,
@@ -153,7 +153,7 @@ func TestPlannerPlanCurrentState_IdentityMatchedEditedFileIsDeleteAndCreate(t *t
 		VALUES ('item-file', 'old.txt', 'file', 'old-hash', 'old-hash', 10, 10, 1, 1, 5, 6, 1)`)
 	require.NoError(t, err)
 
-	require.NoError(t, store.ReplaceLocalState(ctx, []syncdomain.LocalStateRow{{
+	require.NoError(t, store.ReplaceLocalStateForTest(ctx, []syncdomain.LocalStateRow{{
 		Path:             "new.txt",
 		ItemType:         syncdomain.ItemTypeFile,
 		Hash:             "new-hash",
@@ -207,7 +207,7 @@ func TestPlannerPlanCurrentState_UnhashedMoveCarriesDestinationTruthAndReuploads
 		LocalInode:       6,
 		LocalHasIdentity: true,
 	}
-	require.NoError(t, store.ReplaceLocalState(ctx, []syncdomain.LocalStateRow{destination}))
+	require.NoError(t, store.ReplaceLocalStateForTest(ctx, []syncdomain.LocalStateRow{destination}))
 
 	_, err = syncstoretest.RawDB(t, store).ExecContext(ctx, `
 		INSERT INTO remote_state (item_id, path, item_type, hash, size, mtime)
@@ -308,7 +308,7 @@ func TestPlannerPlanCurrentState_RemoteMoveCarriesSourceBaseline(t *testing.T) {
 		VALUES ('item-file', 'renamed.txt', 'file', 'h', 'h', 2, 2, 3, 3, 5, 6, 1, 'etag-old')`)
 	require.NoError(t, err)
 
-	require.NoError(t, store.ReplaceLocalState(ctx, []syncdomain.LocalStateRow{{
+	require.NoError(t, store.ReplaceLocalStateForTest(ctx, []syncdomain.LocalStateRow{{
 		Path:             "renamed.txt",
 		ItemType:         syncdomain.ItemTypeFile,
 		Hash:             "h",
@@ -357,7 +357,7 @@ func TestPlannerPlanCurrentState_UnpairedLocalFolderMoveDeletesSourceAfterChildM
 			('item-leaf', 'deep/leaf.md', 'file', 'hash-leaf', 'hash-leaf', 5, 5, 1, 1, 33, 44, 1)`)
 	require.NoError(t, err)
 
-	require.NoError(t, store.ReplaceLocalState(ctx, []syncdomain.LocalStateRow{
+	require.NoError(t, store.ReplaceLocalStateForTest(ctx, []syncdomain.LocalStateRow{
 		{
 			Path:             "moved-deep",
 			ItemType:         syncdomain.ItemTypeFolder,
@@ -416,7 +416,7 @@ func TestPlannerPlanCurrentState_ExpandsEditEditConflictIntoConcreteActions(t *t
 		VALUES ('item-conflict', 'conflict.txt', 'file', 'old-hash', 'old-hash', 1, 1, 1, 1, 'etag-old')`)
 	require.NoError(t, err)
 
-	require.NoError(t, store.ReplaceLocalState(ctx, []syncdomain.LocalStateRow{{
+	require.NoError(t, store.ReplaceLocalStateForTest(ctx, []syncdomain.LocalStateRow{{
 		Path:     "conflict.txt",
 		ItemType: syncdomain.ItemTypeFile,
 		Hash:     "local-new",
@@ -465,7 +465,7 @@ func TestPlannerPlanCurrentState_ExpandsCreateCreateConflictIntoConcreteActions(
 	ctx := t.Context()
 	driveID := driveid.New(syncfixture.EngineTestDriveID)
 
-	require.NoError(t, store.ReplaceLocalState(ctx, []syncdomain.LocalStateRow{{
+	require.NoError(t, store.ReplaceLocalStateForTest(ctx, []syncdomain.LocalStateRow{{
 		Path:     "new-collision.txt",
 		ItemType: syncdomain.ItemTypeFile,
 		Hash:     "local-new",
@@ -509,7 +509,7 @@ func TestPlannerPlanCurrentState_EditDeleteRecreateUploadClearsItemID(t *testing
 		VALUES ('deleted-item', 'edit-delete.txt', 'file', 'old-hash', 'old-hash', 1, 1, 1, 1, 'etag-old')`)
 	require.NoError(t, err)
 
-	require.NoError(t, store.ReplaceLocalState(ctx, []syncdomain.LocalStateRow{{
+	require.NoError(t, store.ReplaceLocalStateForTest(ctx, []syncdomain.LocalStateRow{{
 		Path:     "edit-delete.txt",
 		ItemType: syncdomain.ItemTypeFile,
 		Hash:     "local-new",
@@ -536,7 +536,7 @@ func TestPlannerPlanCurrentState_RemoteParentDeletePlansDescendantLocalDeleteThr
 	driveID := driveid.New(syncfixture.EngineTestDriveID)
 	seedFolderCascadeBaseline(t, store)
 
-	require.NoError(t, store.ReplaceLocalState(ctx, []syncdomain.LocalStateRow{
+	require.NoError(t, store.ReplaceLocalStateForTest(ctx, []syncdomain.LocalStateRow{
 		{Path: "Projects", ItemType: syncdomain.ItemTypeFolder},
 		{Path: "Projects/file.txt", ItemType: syncdomain.ItemTypeFile, Hash: "old-hash", Size: 1, Mtime: 1},
 	}))
@@ -567,7 +567,7 @@ func TestPlannerPlanCurrentState_RemoteParentDeleteRecreatesParentForEditedLocal
 	driveID := driveid.New(syncfixture.EngineTestDriveID)
 	seedFolderCascadeBaseline(t, store)
 
-	require.NoError(t, store.ReplaceLocalState(ctx, []syncdomain.LocalStateRow{
+	require.NoError(t, store.ReplaceLocalStateForTest(ctx, []syncdomain.LocalStateRow{
 		{Path: "Projects", ItemType: syncdomain.ItemTypeFolder},
 		{Path: "Projects/file.txt", ItemType: syncdomain.ItemTypeFile, Hash: "local-new", Size: 2, Mtime: 2},
 	}))
@@ -600,7 +600,7 @@ func TestPlannerPlanCurrentState_DownloadOnlyKeepsParentDeleteWhenEditedChildUpl
 	driveID := driveid.New(syncfixture.EngineTestDriveID)
 	seedFolderCascadeBaseline(t, store)
 
-	require.NoError(t, store.ReplaceLocalState(ctx, []syncdomain.LocalStateRow{
+	require.NoError(t, store.ReplaceLocalStateForTest(ctx, []syncdomain.LocalStateRow{
 		{Path: "Projects", ItemType: syncdomain.ItemTypeFolder},
 		{Path: "Projects/file.txt", ItemType: syncdomain.ItemTypeFile, Hash: "local-new", Size: 2, Mtime: 2},
 	}))
@@ -632,7 +632,7 @@ func TestPlannerPlanCurrentState_UploadOnlyPreservesRemoteParentForAdmittedEdite
 	driveID := driveid.New(syncfixture.EngineTestDriveID)
 	seedFolderCascadeBaseline(t, store)
 
-	require.NoError(t, store.ReplaceLocalState(ctx, []syncdomain.LocalStateRow{
+	require.NoError(t, store.ReplaceLocalStateForTest(ctx, []syncdomain.LocalStateRow{
 		{Path: "Projects", ItemType: syncdomain.ItemTypeFolder},
 		{Path: "Projects/file.txt", ItemType: syncdomain.ItemTypeFile, Hash: "local-new", Size: 2, Mtime: 2},
 	}))
@@ -665,7 +665,7 @@ func TestPlannerPlanCurrentState_LocalParentDeleteCreatesParentForChangedRemoteC
 	driveID := driveid.New(syncfixture.EngineTestDriveID)
 	seedFolderCascadeBaseline(t, store)
 
-	require.NoError(t, store.ReplaceLocalState(ctx, []syncdomain.LocalStateRow{{
+	require.NoError(t, store.ReplaceLocalStateForTest(ctx, []syncdomain.LocalStateRow{{
 		Path:     "Projects/file.txt",
 		ItemType: syncdomain.ItemTypeFile,
 		Hash:     "old-hash",
@@ -707,7 +707,7 @@ func TestPlannerPlanCurrentState_BothParentSidesDeletedCleansUpDescendantsThroug
 	ctx := t.Context()
 	seedFolderCascadeBaseline(t, store)
 
-	require.NoError(t, store.ReplaceLocalState(ctx, []syncdomain.LocalStateRow{{
+	require.NoError(t, store.ReplaceLocalStateForTest(ctx, []syncdomain.LocalStateRow{{
 		Path:     "Projects/file.txt",
 		ItemType: syncdomain.ItemTypeFile,
 		Hash:     "old-hash",
@@ -780,7 +780,7 @@ func TestPlannerPlanCurrentState_UploadOnlyDefersRemoteWinnerDownloadWithoutConf
 		VALUES ('item-conflict', 'conflict.txt', 'file', 'old-hash', 'old-hash', 1, 1, 1, 1, 'etag-old')`)
 	require.NoError(t, err)
 
-	require.NoError(t, store.ReplaceLocalState(ctx, []syncdomain.LocalStateRow{{
+	require.NoError(t, store.ReplaceLocalStateForTest(ctx, []syncdomain.LocalStateRow{{
 		Path:     "conflict.txt",
 		ItemType: syncdomain.ItemTypeFile,
 		Hash:     "local-new",
@@ -952,7 +952,7 @@ func planForUnavailableRemoteReadBoundaryDescendant(t *testing.T) *syncdomain.Ac
 		INSERT INTO baseline (item_id, path, item_type, local_hash, remote_hash, local_size, remote_size, local_mtime, remote_mtime, etag)
 		VALUES ('item-shared', 'Shared/sub/file.txt', 'file', 'hash', 'hash', 10, 10, 1, 1, 'etag-shared')`)
 	require.NoError(t, err)
-	require.NoError(t, store.ReplaceLocalState(ctx, []syncdomain.LocalStateRow{{
+	require.NoError(t, store.ReplaceLocalStateForTest(ctx, []syncdomain.LocalStateRow{{
 		Path:     "Shared/sub/file.txt",
 		ItemType: syncdomain.ItemTypeFile,
 		Hash:     "hash",
@@ -1002,7 +1002,7 @@ func planForUnavailableRemoteReadBoundaryCleanupCandidate(t *testing.T) *syncdom
 		VALUES ('item-shared-dir', 'Shared/sub', 'folder', '', '', 0, 0, 1, 1, ''),
 		       ('item-shared-file', 'Shared/sub/file.txt', 'file', 'hash', 'hash', 10, 10, 1, 1, 'etag-shared')`)
 	require.NoError(t, err)
-	require.NoError(t, store.ReplaceLocalState(ctx, []syncdomain.LocalStateRow{
+	require.NoError(t, store.ReplaceLocalStateForTest(ctx, []syncdomain.LocalStateRow{
 		{
 			Path:     "Shared/sub",
 			ItemType: syncdomain.ItemTypeFolder,
@@ -1170,7 +1170,7 @@ func TestPlannerPlanCurrentState_RemoteReadBoundaryDoesNotDeleteLocalData(t *tes
 		VALUES ('item-shared', 'Shared/a.txt', 'file', 'hash', 'hash', 10, 10, 1, 1, 'etag-shared')`)
 	require.NoError(t, err)
 
-	require.NoError(t, store.ReplaceLocalState(ctx, []syncdomain.LocalStateRow{{
+	require.NoError(t, store.ReplaceLocalStateForTest(ctx, []syncdomain.LocalStateRow{{
 		Path:     "Shared/a.txt",
 		ItemType: syncdomain.ItemTypeFile,
 		Hash:     "hash",
@@ -1236,7 +1236,7 @@ func TestPlannerPlanCurrentState_RemoteReadBoundaryBlocksLocalDeletesForDescenda
 			('item-team-a', 'Team/a.txt', 'file', 'hash-a', 'hash-a', 10, 10, 1, 1, 'etag-team-a'),
 			('item-team-b', 'Team/sub/b.txt', 'file', 'hash-b', 'hash-b', 11, 11, 2, 2, 'etag-team-b')`)
 	require.NoError(t, err)
-	require.NoError(t, store.ReplaceLocalState(ctx, []syncdomain.LocalStateRow{
+	require.NoError(t, store.ReplaceLocalStateForTest(ctx, []syncdomain.LocalStateRow{
 		{
 			Path:     "Team/a.txt",
 			ItemType: syncdomain.ItemTypeFile,
@@ -1318,7 +1318,7 @@ func TestPlannerPlanCurrentState_RemoteReadBoundarySuppressesLocalOnlySubtreeAct
 	store := syncstoretest.NewTestStore(t)
 	ctx := t.Context()
 
-	require.NoError(t, store.ReplaceLocalState(ctx, []syncdomain.LocalStateRow{
+	require.NoError(t, store.ReplaceLocalStateForTest(ctx, []syncdomain.LocalStateRow{
 		{
 			Path:     "Shared",
 			ItemType: syncdomain.ItemTypeFolder,
@@ -1561,7 +1561,7 @@ func TestPlannerPlanCurrentState_LocalFileReplacedByFolderReplacesRemoteItem(t *
 		INSERT INTO baseline (item_id, path, item_type, local_hash, remote_hash, local_size, remote_size, local_mtime, remote_mtime)
 		VALUES ('item-lower', 'lowercase.txt', 'file', 'h', 'h', 1, 1, 1, 1)`)
 	require.NoError(t, err)
-	require.NoError(t, store.ReplaceLocalState(ctx, []syncdomain.LocalStateRow{
+	require.NoError(t, store.ReplaceLocalStateForTest(ctx, []syncdomain.LocalStateRow{
 		{Path: "lowercase.txt", ItemType: syncdomain.ItemTypeFolder},
 		{Path: "lowercase.txt/inside.txt", ItemType: syncdomain.ItemTypeFile, Hash: "inside", Size: 1, Mtime: 2},
 	}))
@@ -1600,7 +1600,7 @@ func TestPlannerPlanCurrentState_LocalFolderReplacedByFileReplacesRemoteItem(t *
 			('item-dir', 'thing', 'folder', NULL, NULL, NULL, NULL, NULL, NULL),
 			('item-child', 'thing/child.txt', 'file', 'c', 'c', 1, 1, 1, 1)`)
 	require.NoError(t, err)
-	require.NoError(t, store.ReplaceLocalState(ctx, []syncdomain.LocalStateRow{
+	require.NoError(t, store.ReplaceLocalStateForTest(ctx, []syncdomain.LocalStateRow{
 		{Path: "thing", ItemType: syncdomain.ItemTypeFile, Hash: "now-a-file", Size: 3, Mtime: 4},
 	}))
 	_, err = syncstoretest.RawDB(t, store).ExecContext(ctx, `
@@ -1637,7 +1637,7 @@ func TestPlannerPlanCurrentState_RemoteFileReplacedByFolderReplacesLocalItem(t *
 		INSERT INTO baseline (item_id, path, item_type, local_hash, remote_hash, local_size, remote_size, local_mtime, remote_mtime)
 		VALUES ('item-old-file', 'shape', 'file', 'h', 'h', 1, 1, 1, 1)`)
 	require.NoError(t, err)
-	require.NoError(t, store.ReplaceLocalState(ctx, []syncdomain.LocalStateRow{
+	require.NoError(t, store.ReplaceLocalStateForTest(ctx, []syncdomain.LocalStateRow{
 		{Path: "shape", ItemType: syncdomain.ItemTypeFile, Hash: "h", Size: 1, Mtime: 1},
 	}))
 	_, err = syncstoretest.RawDB(t, store).ExecContext(ctx, `
@@ -1674,7 +1674,7 @@ func TestPlannerPlanCurrentState_RemoteFolderReplacedByFileReplacesLocalItem(t *
 		INSERT INTO baseline (item_id, path, item_type, local_hash, remote_hash, local_size, remote_size, local_mtime, remote_mtime)
 		VALUES ('item-old-dir', 'shape', 'folder', NULL, NULL, NULL, NULL, NULL, NULL)`)
 	require.NoError(t, err)
-	require.NoError(t, store.ReplaceLocalState(ctx, []syncdomain.LocalStateRow{
+	require.NoError(t, store.ReplaceLocalStateForTest(ctx, []syncdomain.LocalStateRow{
 		{Path: "shape", ItemType: syncdomain.ItemTypeFolder},
 	}))
 	_, err = syncstoretest.RawDB(t, store).ExecContext(ctx, `
@@ -1707,7 +1707,7 @@ func TestPlannerPlanCurrentState_CaseOnlyRenameWithEditUploadsAfterOldNameIsDele
 		INSERT INTO baseline (item_id, path, item_type, local_hash, remote_hash, local_size, remote_size, local_mtime, remote_mtime)
 		VALUES ('item-edit', 'edit.txt', 'file', 'old', 'old', 3, 3, 1, 1)`)
 	require.NoError(t, err)
-	require.NoError(t, store.ReplaceLocalState(ctx, []syncdomain.LocalStateRow{
+	require.NoError(t, store.ReplaceLocalStateForTest(ctx, []syncdomain.LocalStateRow{
 		{Path: "EDIT.txt", ItemType: syncdomain.ItemTypeFile, Hash: "new", Size: 30, Mtime: 2},
 	}))
 	_, err = syncstoretest.RawDB(t, store).ExecContext(ctx, `
@@ -1769,7 +1769,7 @@ func TestPlannerPlanCurrentState_AnEntryMadeAgainUnderItsOneDriveNameIsTheItemRe
 				INSERT INTO remote_state (item_id, path, item_type, hash, size, mtime) VALUES ('item-x', 'x', ?, ?, 3, 1)`,
 				tt.itemType, hash, hash, tt.itemType, hash)
 			require.NoError(t, err)
-			require.NoError(t, store.ReplaceLocalState(t.Context(), tt.local))
+			require.NoError(t, store.ReplaceLocalStateForTest(t.Context(), tt.local))
 
 			index := planActionIndex(t, planCurrentStateForStore(t, store))
 			_, moved := index[syncdomain.ActionRemoteMove.String()+":X"]

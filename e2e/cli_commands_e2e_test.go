@@ -168,7 +168,7 @@ func TestE2E_Resume_AllDrives(t *testing.T) {
 	runCLIWithConfigForDrive(t, cfgPath, env, drive2, "pause")
 
 	// Resume all drives (no --drive flag).
-	_, stderr := runCLIWithConfigAllDrives(t, cfgPath, env, "resume")
+	_, stderr := runCLIWithoutDrive(t, cfgPath, env, "resume")
 	assertOutputContains(t, stderr, "resumed", "resume all should confirm drives resumed")
 }
 

@@ -29,13 +29,13 @@ func TestDownloadRange_DroppedConnectionIsAResponseReadError(t *testing.T) {
 		w.Header().Set("Content-Range", "bytes 1-99/100")
 		if !hangUp.Load() {
 			w.WriteHeader(http.StatusPartialContent)
-			writeDownloadTestBody(t, w, "complete")
+			writeTestResponse(t, w, "complete")
 			return
 		}
 		// Promise more than is sent, then hang up.
 		w.Header().Set("Content-Length", "100")
 		w.WriteHeader(http.StatusPartialContent)
-		writeDownloadTestBody(t, w, "partial")
+		writeTestResponse(t, w, "partial")
 		hj, ok := w.(http.Hijacker)
 		if !assert.True(t, ok) {
 			return

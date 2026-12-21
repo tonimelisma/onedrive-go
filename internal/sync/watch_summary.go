@@ -23,7 +23,6 @@ type watchConditionCount struct {
 type watchConditionSummary struct {
 	Counts         []watchConditionCount
 	ConditionTotal int
-	Retrying       int
 	RemoteBlocked  []watchRemoteBlockedGroup
 }
 
@@ -40,7 +39,6 @@ func buildWatchConditionSummary(snapshot *syncstore.DriveStatusSnapshot) watchCo
 	return watchConditionSummary{
 		Counts:         summaryCounts,
 		ConditionTotal: watchConditionCountTotal(summaryCounts),
-		Retrying:       snapshot.RetryingItems,
 		RemoteBlocked:  remoteGroups,
 	}
 }

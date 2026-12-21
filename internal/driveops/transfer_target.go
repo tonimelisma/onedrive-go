@@ -169,8 +169,7 @@ func probeUmaskWithFile() os.FileMode {
 // downloadedFileMode is the mode the finished download gets: the replaced
 // target's permission bits (Perm drops setuid, setgid and sticky, which new
 // bytes must not inherit), so +x and group access survive every remote edit,
-// or the umask default for a new file (D-044, R-5.10.2). Downloads used to be
-// 0600 always, and a replaced file lost its mode on every remote edit.
+// or the umask default for a new file (D-044, R-5.10.2).
 func (tm *TransferManager) downloadedFileMode(target TargetFS, targetName string) (os.FileMode, error) {
 	info, err := target.Stat(targetName)
 	switch {

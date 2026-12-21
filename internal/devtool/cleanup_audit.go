@@ -38,16 +38,7 @@ const (
 	cleanupOriginMainBranchDetail = "origin main branch"
 )
 
-type cleanupSubject string
-
-const (
-	cleanupSubjectWorktree     cleanupSubject = "worktree"
-	cleanupSubjectLocalBranch  cleanupSubject = "local_branch"
-	cleanupSubjectRemoteBranch cleanupSubject = "remote_branch"
-)
-
 type cleanupAuditEntry struct {
-	Subject        cleanupSubject
 	Name           string
 	Path           string
 	Branch         string
@@ -328,9 +319,8 @@ func refReachableFromMain(ctx context.Context, runner commandRunner, repoRoot, r
 
 func classifyWorktreeEntry(worktree gitWorktreeState, reachableFromMain bool) cleanupAuditEntry {
 	entry := cleanupAuditEntry{
-		Subject: cleanupSubjectWorktree,
-		Path:    worktree.Path,
-		Branch:  worktree.Branch,
+		Path:   worktree.Path,
+		Branch: worktree.Branch,
 	}
 
 	switch {
@@ -353,8 +343,7 @@ func classifyWorktreeEntry(worktree gitWorktreeState, reachableFromMain bool) cl
 
 func classifyLocalBranchEntry(branch gitBranchState, reachableFromMain bool) cleanupAuditEntry {
 	entry := cleanupAuditEntry{
-		Subject: cleanupSubjectLocalBranch,
-		Name:    branch.Name,
+		Name: branch.Name,
 	}
 
 	switch {
@@ -380,8 +369,7 @@ func classifyLocalBranchEntry(branch gitBranchState, reachableFromMain bool) cle
 
 func classifyRemoteBranchEntry(branch gitBranchState, reachableFromMain bool) cleanupAuditEntry {
 	entry := cleanupAuditEntry{
-		Subject: cleanupSubjectRemoteBranch,
-		Name:    branch.Name,
+		Name: branch.Name,
 	}
 
 	switch {

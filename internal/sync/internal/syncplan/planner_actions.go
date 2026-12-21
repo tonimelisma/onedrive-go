@@ -924,7 +924,6 @@ func LocalStateFromSnapshotRow(row *syncdomain.LocalStateRow) *syncdomain.LocalS
 	}
 
 	return &syncdomain.LocalState{
-		Name:             path.Base(row.Path),
 		ItemType:         row.ItemType,
 		Size:             row.Size,
 		Hash:             row.Hash,
@@ -945,7 +944,6 @@ func remoteStateFromSnapshotRow(row *syncdomain.RemoteStateRow) *syncdomain.Remo
 	return &syncdomain.RemoteState{
 		ItemID:    row.ItemID,
 		DriveID:   row.DriveID,
-		Name:      path.Base(row.Path),
 		ItemType:  row.ItemType,
 		Size:      row.Size,
 		SizeKnown: row.SizeKnown,

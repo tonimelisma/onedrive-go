@@ -828,14 +828,6 @@ func (c *Client) readListedFolder(ctx context.Context, listed *listedPath, child
 	return folder, nil
 }
 
-// ListChildrenByPath is ListChildren for a folder identified by path, with
-// the path rules of ListChildrenByPathPages.
-func (c *Client) ListChildrenByPath(ctx context.Context, driveID driveid.ID, remotePath string) ([]Item, error) {
-	return collectChildPages(func(visit ChildrenPageFunc) error {
-		return c.ListChildrenByPathPages(ctx, driveID, remotePath, visit)
-	})
-}
-
 // ListChildrenRecursive returns all descendants of a folder by recursively
 // listing children of subfolders. Returns a flat list including both files
 // and folders. Used for enumerating shared folder content on Business/SharePoint
@@ -945,7 +937,7 @@ func (c *Client) listChildrenPage(ctx context.Context, path string, page int) ([
 	result, err := doDocumentedGraphQuirkRetry(ctx, c, documentedGraphQuirkSpec{
 		name:   QuirkRootChildrenTransient404,
 		policy: c.policies.rootChildren,
-		match:  isTransientRootChildrenError,
+		match:  isTransientItemNotFoundError,
 	}, op)
 	if err != nil {
 		return nil, "", err

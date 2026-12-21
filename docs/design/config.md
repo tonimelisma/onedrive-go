@@ -94,7 +94,7 @@ TOML configuration with flat global settings and per-drive sections. Drive secti
 | Token-owner resolution stays config-owned for shared and business-derived drives. | `TestDriveTokenPath_Shared_WithCatalogDrive`, `TestTokenAccountCID_Shared`, `TestTokenAccountCID_SharePoint` |
 | Control-socket path derivation keeps the socket under the data dir when possible, falls back to a stable hashed runtime dir when necessary, and fails explicitly when neither path can satisfy the Unix socket length budget. | `TestControlSocketPath_UsesDataDirWhenShortEnough`, `TestControlSocketPath_UsesShortRuntimePathWhenDataDirIsTooLong`, `TestControlSocketPath_ReturnsErrorWhenFallbackStillExceedsLimit` |
 | Child mount state DB path derivation is stable, collision-resistant, and bounded by common basename limits. | `TestMountStatePath_UsesManagedMountPrefix`, `TestMountStatePath_EncodesManagedMountIDWithoutCollisions`, `TestMountStatePath_LongIDUsesBoundedFilename` |
-| Token and state-database discovery treats a missing data directory as empty and an unreadable one as a Warn plus an error naming the directory, never as "nothing found". | `TestDiscoverCIDFiles_ReadDirError`, `TestDiscoverCIDFiles_MissingDataDirIsNotAnError`, `TestDiscoverTokensIn_NonexistentDir` |
+| Token and state-database discovery treats a missing data directory as empty and an unreadable one as a Warn plus an error naming the directory, never as "nothing found". | `TestDiscoverCIDFiles_ReadDirError`, `TestDiscoverCIDFiles_MissingDataDirIsNotAnError`, `TestDiscoverCIDFiles_NonexistentDir` |
 | Config writes are locked across processes, and an append refuses a section that is already there. | `TestAppendDriveSection_CrossProcessCreatesPreserveAllSections`, `TestAppendDriveSection_RefusesASectionThatIsThere` |
 | The catalog is refused whole when a record key, a record's `canonical_id`, a drive's `owner_account_canonical_id` or an account's `primary_drive_canonical_id` is not a canonical drive ID, with an error naming the file, the record and the field and saying how to recover (R-4.1.4, R-4.1.5). | `TestDecodeCatalog_RefusesAMalformedCanonicalID`, `TestUpdateCatalog_RefusesToStoreAMalformedCanonicalID`, `TestDecodeCatalog_AcceptsWhatTheWritersWrite` |
 | Drive-section values are written as the kind the drive-key schema gives their key, a value the key cannot hold is refused with the file unchanged, and a section name keeps a quote or a backslash through append, find, set and delete (R-4.2.2). | `TestSetDriveKey_StringKeyGivenTrueLoadsBackAsAString`, `TestSetDriveKey_RefusesAValueItsKeyCannotHold`, `TestConfigSchema_DriveKeyKindsMatchTheDriveStruct`, `TestDriveSection_NameWithQuoteAndBackslashRoundTrips`, `TestParseSectionHeader_ReadsEveryHeaderForm`, `TestTOMLString_EveryValueLoadsBackUnchanged` |
@@ -181,15 +181,16 @@ text-level edits.
 
 ### Derived Account States
 
-CLI account surfaces derive one lifecycle state from the durable facts above:
+An account is in one of these situations, read from the durable facts above
+(`accountView`); the names are this document's, no code spells them:
 
 | State | Durable facts |
 | --- | --- |
-| `logged_in_with_configured_drives` | usable saved login + at least one configured drive |
-| `logged_in_without_configured_drives` | usable saved login + zero configured drives |
-| `auth_required_missing_login` | known account metadata/state remains but no usable saved login exists |
-| `auth_required_invalid_saved_login` | token file exists but the saved login is invalid or unreadable, or the token file cannot be checked at all (auth reason `saved_login_unreadable`, whose action names the data directory rather than `login`) |
-| `auth_required_sync_rejected` | usable saved login plus a persisted catalog auth requirement |
+| logged in, drives configured | usable saved login + at least one configured drive |
+| logged in, no drive configured | usable saved login + zero configured drives |
+| sign-in missing | known account metadata/state remains but no usable saved login exists |
+| sign-in unusable | token file exists but the saved login is invalid or unreadable, or the token file cannot be checked at all (auth reason `saved_login_unreadable`, whose action names the data directory rather than `login`) |
+| sign-in rejected by a sync | usable saved login plus a persisted catalog auth requirement |
 | `absent` | no durable account facts remain |
 
 ### Derived Drive Inventory States
@@ -216,8 +217,8 @@ account currently has a usable saved login.
 | `logout` | delete saved login and all configured drive sections for the selected account |
 | `logout --purge` | `logout` durable mutations plus delete retained state DBs (after a running watch is told, under the store lock) and purge the selected account/drives from the catalog, using best-effort recovery when validated state cannot load |
 | external token deletion | removes saved login only; catalog/state may still keep the account known |
-| invalid/unreadable token file | keeps the saved-login file path but moves the derived account state to `auth_required_invalid_saved_login`; a token file that cannot be checked (unreadable data directory) lands in the same state with reason `saved_login_unreadable` |
-| persisted catalog auth requirement creation | keeps other durable facts intact but moves the derived account state to `auth_required_sync_rejected` |
+| invalid/unreadable token file | keeps the saved-login file path but makes the account's sign-in unusable; a token file that cannot be checked (unreadable data directory) is the same situation with reason `saved_login_unreadable` |
+| persisted catalog auth requirement creation | keeps other durable facts intact but marks its sign-in rejected by a sync |
 | successful authenticated proof | clears the persisted catalog auth requirement and returns the derived account state to the matching logged-in state |
 
 Degraded discovery is intentionally outside this lifecycle model. It is a

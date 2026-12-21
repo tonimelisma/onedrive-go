@@ -51,7 +51,7 @@ func buildDependencyGraph(actions []syncdomain.Action) (deps [][]int, leftOut []
 		deps[i] = addMoveOutOfDeletedFolderDeps(deps[i], i, &actions[i], actions, index)
 		deps[i] = addRemoteCaseVariantDeps(deps[i], i, &actions[i], actions, index)
 		deps[i] = addRekeyDestinationDep(deps[i], i, &actions[i], index.rekeysByPath)
-		// Sort dependency indices for reproducible ordering (B-154).
+		// Sort dependency indices for reproducible ordering.
 		sort.Ints(deps[i])
 	}
 	leftOut = addContentCarrierDeps(deps, actions, index)

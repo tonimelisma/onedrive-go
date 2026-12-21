@@ -265,13 +265,6 @@ func TestParseDurationOrZero(t *testing.T) {
 	assert.Equal(t, 5*time.Minute, parseDurationOrZero("5m"))
 }
 
-func TestParsePollInterval(t *testing.T) {
-	t.Parallel()
-
-	assert.Equal(t, 30*time.Second, parsePollInterval("30s"))
-	assert.Zero(t, parsePollInterval("bogus"))
-}
-
 func TestSyncDryRunOverride_DefaultUnset(t *testing.T) {
 	t.Parallel()
 

@@ -86,7 +86,7 @@ func TestE2E_Orchestrator_Status(t *testing.T) {
 	syncDir2 := t.TempDir()
 	cfgPath, env := writeMultiDriveConfig(t, syncDir1, syncDir2)
 
-	stdout, _ := runCLIWithConfigAllDrives(t, cfgPath, env, "status")
+	stdout, _ := runCLIWithoutDrive(t, cfgPath, env, "status")
 
 	// Both drive IDs (which contain the email) should appear in status output.
 	email1 := strings.SplitN(drive, ":", 2)[1]
@@ -176,7 +176,7 @@ func TestE2E_Orchestrator_OneDriveFails(t *testing.T) {
 	t.Cleanup(func() { cleanupRemoteFolder(t, testFolder) })
 
 	// Run sync — should exit non-zero because drive2 fails (no token).
-	stdout, stderr, err := runCLIWithConfigAllDrivesAllowError(t, cfgPath, env, "sync", "--upload-only")
+	stdout, stderr, err := runCLIWithoutDriveAllowError(t, cfgPath, env, "sync", "--upload-only")
 
 	// Overall should fail (one drive failed).
 	require.Error(t, err, "sync should exit non-zero when one drive fails")

@@ -20,13 +20,13 @@ var errorPrefixPattern = regexp.MustCompile(`^([a-z][a-z0-9]*): `)
 // the repository's packages: an error leads with its own package's name or
 // with none, so a failure never reads as another package's (CLAUDE.md: error
 // prefixes name the current package). Tests may quote any text.
-func findErrorPrefixViolations(repoRoot string) ([]outputBoundaryViolation, error) {
+func findErrorPrefixViolations(repoRoot string) ([]sourceViolation, error) {
 	packages, err := repositoryPackageNames(repoRoot)
 	if err != nil {
 		return nil, err
 	}
 
-	var violations []outputBoundaryViolation
+	var violations []sourceViolation
 	fset := token.NewFileSet()
 	walkErr := walkRepositoryGoFiles(repoRoot, func(path, rel string) error {
 		if strings.HasSuffix(rel, "_test.go") {
@@ -55,7 +55,7 @@ func findErrorPrefixViolations(repoRoot string) ([]outputBoundaryViolation, erro
 			if len(m) < 2 || m[1] == own || !packages[m[1]] {
 				return true
 			}
-			violations = append(violations, outputBoundaryViolation{
+			violations = append(violations, sourceViolation{
 				Path: rel,
 				Line: fset.Position(call.Pos()).Line,
 				Message: fmt.Sprintf("error message leads with %q, another package's name; lead with %q or with no package name",

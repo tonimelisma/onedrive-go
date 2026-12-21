@@ -97,7 +97,7 @@ func itemRouteCalls(drive driveid.ID) []itemRouteCall {
 			return err
 		}},
 		{route: "folder delta", call: func(ctx context.Context, c *Client) error {
-			_, err := c.DeltaFolder(ctx, drive, routedItemID, "")
+			_, _, err := c.DeltaFolderAll(ctx, drive, routedItemID, "")
 			return err
 		}},
 	}
@@ -149,7 +149,7 @@ func driveRouteCalls(drive driveid.ID) []itemRouteCall {
 			return err
 		}},
 		itemRouteCall{route: "children by path", call: func(ctx context.Context, c *Client) error {
-			_, err := c.ListChildrenByPath(ctx, drive, "docs")
+			_, err := listChildrenByPath(ctx, c, drive, "docs")
 			return err
 		}},
 		itemRouteCall{route: "drive delta", call: func(ctx context.Context, c *Client) error {

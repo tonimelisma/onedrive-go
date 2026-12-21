@@ -82,9 +82,9 @@ func (o *Orchestrator) RunWatch(ctx context.Context, mode syncdomain.SyncMode, o
 	reconcileTickCh, stopReconcileTicks := o.reconcileTicks(reconcileWatchInterval(opts.PollInterval))
 	defer stopReconcileTicks()
 
-	restarts := watchRestartWake{orchestrator: o}
+	restarts := watchRestartWake{loopWake: loopWake{orchestrator: o}}
 	defer restarts.stop()
-	pauseExpiry := watchPauseExpiryWake{orchestrator: o}
+	pauseExpiry := watchPauseExpiryWake{loopWake: loopWake{orchestrator: o}}
 	defer pauseExpiry.stop()
 
 	heartbeatTickCh, stopHeartbeatTicks := o.heartbeatTicks(loopHeartbeatInterval)

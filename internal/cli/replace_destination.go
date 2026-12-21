@@ -29,11 +29,11 @@ const maxAsideNameBytes = 255
 // aside copy is deleted (to the recycle bin); on any failure, including a
 // copy the monitor reports as failed, it is renamed back.
 //
-// --force used to delete the destination and then copy or move. A copy that
-// failed afterwards (quota, a monitor "failed", a timeout, Ctrl-C) left the
-// user with neither file outside the recycle bin (D-082). Graph has no
-// atomic replace for copy or move, and the rename-aside keeps the original
-// one undo away at every step.
+// The destination is not simply deleted first: a copy that fails afterwards
+// (quota, a monitor "failed", a timeout, Ctrl-C) would leave the user with
+// neither file outside the recycle bin (D-082). Graph has no atomic replace
+// for copy or move, and the rename-aside keeps the original one undo away at
+// every step.
 func replaceDestination(
 	ctx context.Context,
 	cc *CLIContext,

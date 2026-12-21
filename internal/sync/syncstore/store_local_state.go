@@ -52,16 +52,6 @@ const (
 			)`
 )
 
-// ReplaceLocalState atomically replaces the durable local snapshot with the
-// current admissible observation result for the drive.
-func (s *SyncStore) ReplaceLocalState(
-	ctx context.Context,
-	rows []syncdomain.LocalStateRow,
-) error {
-	_, err := s.CommitLocalSnapshot(ctx, &LocalSnapshotCommit{Rows: rows})
-	return err
-}
-
 // LocalSnapshotCommit is what one full local scan commits.
 type LocalSnapshotCommit struct {
 	Rows []syncdomain.LocalStateRow
@@ -297,10 +287,10 @@ func (s *SyncStore) ApplyLocalStatePatch(
 // replaceLocalStateTx makes local_state equal rows by writing only the
 // difference, and returns how many rows it wrote and how many it deleted.
 //
-// It used to delete every row and re-insert the snapshot. Watch mode applies
-// a full snapshot at every five-minute safety scan, so an idle 100k-file tree
-// rewrote 100k rows (and their index entries and WAL pages) every five
-// minutes, gigabytes a day of SSD wear for no change (D-081a).
+// Watch mode applies a full snapshot at every five-minute safety scan, so
+// deleting every row and re-inserting the snapshot would rewrite an idle
+// 100k-file tree's 100k rows (and their index entries and WAL pages) every
+// five minutes, gigabytes a day of SSD wear for no change (D-081a).
 func replaceLocalStateTx(
 	ctx context.Context,
 	tx sqlTxRunner,

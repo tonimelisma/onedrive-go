@@ -665,7 +665,7 @@ func logValueEnd(text string, start int) int {
 func isIdentifierKey(key string) bool {
 	switch key {
 	case "id", "email", "etag", "remote_drive",
-		"owner_name", "shared_by_name", "shared_owner_name", "org_name", "site_name", "library_name":
+		"owner_name", "shared_by_name", "org_name", "site_name", "library_name":
 		return true
 	case "run_id":
 		return false

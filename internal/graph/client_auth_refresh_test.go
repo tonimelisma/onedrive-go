@@ -52,7 +52,7 @@ func unauthorizedServer(t *testing.T, accept string, body string, header string)
 	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if accept != "" && r.Header.Get("Authorization") == "Bearer "+accept {
 			w.Header().Set("Content-Type", "application/json")
-			writeClientTestBody(t, w, `{"id":"me"}`)
+			writeTestResponse(t, w, `{"id":"me"}`)
 			return
 		}
 		if header != "" {
@@ -60,7 +60,7 @@ func unauthorizedServer(t *testing.T, accept string, body string, header string)
 		}
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusUnauthorized)
-		writeClientTestBody(t, w, body)
+		writeTestResponse(t, w, body)
 	}))
 }
 
@@ -247,7 +247,7 @@ func TestTokenBridge_InteractionRequiredIsPlainSignInRequired(t *testing.T) {
 	tokenSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusBadRequest)
-		writeClientTestBody(t, w, `{"error":"interaction_required","error_description":"AADSTS50076: Due to a configuration change made by your administrator, you must use multi-factor authentication."}`)
+		writeTestResponse(t, w, `{"error":"interaction_required","error_description":"AADSTS50076: Due to a configuration change made by your administrator, you must use multi-factor authentication."}`)
 	}))
 	defer tokenSrv.Close()
 

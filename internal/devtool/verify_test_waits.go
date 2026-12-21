@@ -132,17 +132,17 @@ func readTestWaitImports(file *ast.File) testWaitImports {
 // literalWaitViolations holds every wait call of a test file the rule reads
 // whose bound is written with the time package's units, unless the file's
 // exception names the call.
-func literalWaitViolations(fset *token.FileSet, rel string, file *ast.File) []testConventionViolation {
+func literalWaitViolations(fset *token.FileSet, rel string, file *ast.File) []sourceViolation {
 	if !isTestWaitRulePath(rel) {
 		return nil
 	}
 
-	var violations []testConventionViolation
+	var violations []sourceViolation
 	for _, site := range literalWaitSites(file) {
 		if testWaitExcepted(rel, site.call) {
 			continue
 		}
-		violations = append(violations, testConventionViolation{
+		violations = append(violations, sourceViolation{
 			Path: rel,
 			Line: fset.Position(site.pos).Line,
 			Message: site.call + " waits on a literal duration: name the bound (eventWait, syncfixture.EventWait) " +

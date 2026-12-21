@@ -58,7 +58,6 @@ func NewMountSession(session *Session, remoteRootItemID string) *MountSession {
 type AccountClients struct {
 	Meta     *graph.Client
 	Transfer *graph.Client
-	Account  driveid.CanonicalID
 }
 
 // MountSessionConfig is the mount-owned identity required to create an
@@ -78,15 +77,6 @@ func (s *Session) log() *slog.Logger {
 	}
 
 	return s.logger
-}
-
-// AccountEmail returns the account email associated with this session.
-func (s *Session) AccountEmail() string {
-	if s == nil {
-		return ""
-	}
-
-	return s.AccountEmailValue
 }
 
 // SetAuthenticatedSuccessHooks installs the same best-effort success hook on
@@ -319,7 +309,6 @@ func (r *SessionRuntime) SharedTargetClients(
 	return &AccountClients{
 		Meta:     meta,
 		Transfer: transfer,
-		Account:  cid,
 	}, nil
 }
 

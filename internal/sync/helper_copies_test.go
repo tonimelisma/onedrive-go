@@ -77,8 +77,7 @@ func newPendingCreateTestExecutorWith(
 	store := syncstoretest.NewTestStore(t)
 	in := syncexec.ExecutorInputs{
 		Items:          &syncfixture.ExecutorMockItemClient{},
-		Downloads:      &syncfixture.ExecutorMockDownloader{},
-		Uploads:        ul,
+		Transfers:      driveops.NewTransferManager(&syncfixture.ExecutorMockDownloader{}, ul, nil, logger),
 		SyncTree:       syncTree,
 		DriveID:        driveid.New(syncfixture.TestDriveID),
 		Logger:         logger,
@@ -92,16 +91,12 @@ func newPendingCreateTestExecutorWith(
 }
 
 // mustNewTestExecutorConfig builds an executor configuration from in,
-// filling what it leaves zero of the transfer manager (over its downloader
-// and uploader), the clock (the wall clock), the trash (a fresh one in a temp
-// directory) and the pending-create and move-intent records (in memory, on
-// the clock).
+// filling what it leaves zero of the clock (the wall clock), the trash (a
+// fresh one in a temp directory) and the pending-create and move-intent
+// records (in memory, on the clock).
 func mustNewTestExecutorConfig(t *testing.T, in *syncexec.ExecutorInputs) *syncexec.ExecutorConfig {
 	t.Helper()
 
-	if in.Transfers == nil {
-		in.Transfers = driveops.NewTransferManager(in.Downloads, in.Uploads, nil, in.Logger)
-	}
 	if in.Now == nil {
 		in.Now = time.Now
 	}
@@ -145,8 +140,7 @@ func newTestExecutorConfigWith(
 	require.NoError(t, err)
 	in := syncexec.ExecutorInputs{
 		Items:     items,
-		Downloads: dl,
-		Uploads:   ul,
+		Transfers: driveops.NewTransferManager(dl, ul, nil, synctest.TestLogger(t)),
 		SyncTree:  syncTree,
 		DriveID:   driveid.New(synctest.TestDriveID),
 		Logger:    synctest.TestLogger(t),
@@ -235,13 +229,12 @@ func newWorkerTestSetupWith(t *testing.T, configure func(*syncexec.ExecutorInput
 				return nil
 			},
 		},
-		Downloads: &syncfixture.WorkerMockDownloader{
+		Transfers: driveops.NewTransferManager(&syncfixture.WorkerMockDownloader{
 			DownloadFn: func(_ context.Context, _ driveid.ID, _ string, w io.Writer) (int64, error) {
 				n, err := w.Write([]byte("file-content"))
 				return int64(n), err
 			},
-		},
-		Uploads:  &syncfixture.WorkerMockUploader{},
+		}, &syncfixture.WorkerMockUploader{}, nil, synctest.TestLogger(t)),
 		SyncTree: syncTree,
 		DriveID:  driveid.New("0000000000000001"),
 		Logger:   synctest.TestLogger(t),

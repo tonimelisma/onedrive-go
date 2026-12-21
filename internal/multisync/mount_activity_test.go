@@ -23,7 +23,6 @@ func TestMountActivityHook_TagsActivityWithItsMount(t *testing.T) {
 
 	require.Len(t, got, 1)
 	assert.Equal(t, "Personal", got[0].DisplayName)
-	assert.Equal(t, cfg.SyncRoot, got[0].SyncRoot)
 	assert.Equal(t, mount.identity(), got[0].Identity)
 	assert.Equal(t, "a.txt", got[0].Activity.Path)
 }

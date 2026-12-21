@@ -15,9 +15,8 @@ import (
 )
 
 // Unavailable is not absent. A full scan builds local truth from what it
-// could represent; everything else used to be simply missing from that
-// truth, and a synced path that is missing reads as a delete. These helpers
-// turn each "could not represent" case into an observation issue on the
+// could represent; a synced path that is simply missing from that truth reads
+// as a delete. These helpers turn each "could not represent" case into an observation issue on the
 // synced path, which the planner treats as unavailable local truth (no
 // remote delete, and for a folder none beneath it):
 //

@@ -50,7 +50,6 @@ func CompletionFromTrackedAction(
 
 	if outcome != nil {
 		r.Success = outcome.Success
-		r.FailurePath = outcome.FailurePath
 		r.FailureCapability = outcome.FailureCapability
 		r.Size, r.SizeKnown = outcomeDisplaySize(outcome)
 		if outcome.Error != nil {

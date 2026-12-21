@@ -731,16 +731,6 @@ func newMockAuthCodeServer(t *testing.T, tokenHandler http.HandlerFunc) *oauth2.
 	}
 }
 
-// testAuthCodeConfig builds a test config for auth code flow.
-func testAuthCodeConfig(t *testing.T, endpoint *oauth2.Endpoint) *oauth2.Config {
-	t.Helper()
-
-	cfg := oauthConfig()
-	cfg.Endpoint = *endpoint
-
-	return cfg
-}
-
 // simulateBrowserCallback acts as the browser: fetches the auth URL which
 // redirects to the localhost callback server, delivering the code.
 func simulateBrowserCallback(t *testing.T) func(context.Context, string) error {
@@ -783,7 +773,7 @@ func TestDoAuthCodeLogin_Success(t *testing.T) {
 	tmpDir := t.TempDir()
 	tokenPath := filepath.Join(tmpDir, "tokens", "authcode.json")
 
-	cfg := testAuthCodeConfig(t, endpoint)
+	cfg := testOAuthConfig(t, endpoint)
 	openURL := simulateBrowserCallback(t)
 
 	ts, err := doAuthCodeLogin(t.Context(), tokenPath, testAuthClient(), cfg, openURL, slog.Default())
@@ -828,7 +818,7 @@ func TestDoAuthCodeLogin_InvalidState(t *testing.T) {
 
 	tmpDir := t.TempDir()
 	tokenPath := filepath.Join(tmpDir, "tokens", "csrf.json")
-	cfg := testAuthCodeConfig(t, endpoint)
+	cfg := testOAuthConfig(t, endpoint)
 	openURL := simulateBrowserCallback(t)
 
 	_, err := doAuthCodeLogin(t.Context(), tokenPath, testAuthClient(), cfg, openURL, slog.Default())
@@ -859,7 +849,7 @@ func TestDoAuthCodeLogin_ContextCancel(t *testing.T) {
 
 	tmpDir := t.TempDir()
 	tokenPath := filepath.Join(tmpDir, "tokens", "cancel.json")
-	cfg := testAuthCodeConfig(t, endpoint)
+	cfg := testOAuthConfig(t, endpoint)
 
 	ctx, cancel := context.WithTimeout(t.Context(), 500*time.Millisecond)
 	defer cancel()
@@ -910,7 +900,7 @@ func TestDoAuthCodeLogin_MissingCode(t *testing.T) {
 
 	tmpDir := t.TempDir()
 	tokenPath := filepath.Join(tmpDir, "tokens", "nocode.json")
-	cfg := testAuthCodeConfig(t, endpoint)
+	cfg := testOAuthConfig(t, endpoint)
 	openURL := simulateBrowserCallback(t)
 
 	_, err := doAuthCodeLogin(t.Context(), tokenPath, testAuthClient(), cfg, openURL, slog.Default())
@@ -929,7 +919,7 @@ func TestDoAuthCodeLogin_ExchangeError(t *testing.T) {
 
 	tmpDir := t.TempDir()
 	tokenPath := filepath.Join(tmpDir, "tokens", "exchange-fail.json")
-	cfg := testAuthCodeConfig(t, endpoint)
+	cfg := testOAuthConfig(t, endpoint)
 	openURL := simulateBrowserCallback(t)
 
 	_, err := doAuthCodeLogin(t.Context(), tokenPath, testAuthClient(), cfg, openURL, slog.Default())
@@ -947,7 +937,7 @@ func TestDoAuthCodeLogin_SaveError(t *testing.T) {
 	require.NoError(t, os.WriteFile(blocker, []byte("x"), tokenfile.FilePerms))
 
 	tokenPath := filepath.Join(blocker, "tokens", "test.json")
-	cfg := testAuthCodeConfig(t, endpoint)
+	cfg := testOAuthConfig(t, endpoint)
 	openURL := simulateBrowserCallback(t)
 
 	_, err := doAuthCodeLogin(t.Context(), tokenPath, testAuthClient(), cfg, openURL, slog.Default())
@@ -962,7 +952,7 @@ func TestDoAuthCodeLogin_OpenURLFails(t *testing.T) {
 	tmpDir := t.TempDir()
 	tokenPath := filepath.Join(tmpDir, "tokens", "fallback.json")
 
-	cfg := testAuthCodeConfig(t, endpoint)
+	cfg := testOAuthConfig(t, endpoint)
 
 	// openURL fails, but we still need to simulate the browser hitting the
 	// callback. Parse the auth URL and do the redirect manually.

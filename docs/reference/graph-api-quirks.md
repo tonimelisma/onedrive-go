@@ -1274,8 +1274,8 @@ most specific code rather than the outer one:
 
 - `graph.MostSpecificErrorCode(body)` returns the innermost code, falling back
   to the outer code.
-- `graph.IsProviderUnavailable(err)` / `errors.Is(err, graph.ErrProviderReadOnly)`
-  identify the condition on a returned error.
+- `errors.Is(err, graph.ErrProviderReadOnly)` identifies the condition on a
+  returned error.
 
 Two behaviors depend on the distinction. The `drives-token-propagation` retry
 family excludes `serviceReadOnly`, because projection lag clears in seconds

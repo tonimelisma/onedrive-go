@@ -2,7 +2,6 @@ package syncshortcut
 
 import (
 	"path"
-	"path/filepath"
 
 	"github.com/tonimelisma/onedrive-go/internal/config"
 )
@@ -10,7 +9,6 @@ import (
 type shortcutRootIssueClass string
 
 const (
-	shortcutRootIssueNone                       shortcutRootIssueClass = ""
 	shortcutRootIssueTargetUnavailable          shortcutRootIssueClass = "target_unavailable"
 	shortcutRootIssueLocalRootUnavailable       shortcutRootIssueClass = "local_root_unavailable"
 	shortcutRootIssueBlockedPath                shortcutRootIssueClass = "blocked_path"
@@ -28,7 +26,6 @@ const (
 type shortcutRootRecoveryClass string
 
 const (
-	shortcutRootRecoveryNone                       shortcutRootRecoveryClass = ""
 	shortcutRootRecoveryRestoreTargetOrRemoveAlias shortcutRootRecoveryClass = "restore_target_or_remove_alias"
 	shortcutRootRecoveryRestoreLocalRootOrDiscard  shortcutRootRecoveryClass = "restore_local_root_or_discard"
 	shortcutRootRecoveryClearBlockedPath           shortcutRootRecoveryClass = "clear_blocked_path"
@@ -91,7 +88,7 @@ func shortcutRootStatusViewFromRecord(
 		MountID:          config.ChildMountID(namespaceID, normalized.BindingItemID),
 		SortPath:         normalized.RelativeLocalPath,
 		DisplayName:      shortcutRootStatusDisplayName(normalized.LocalAlias, normalized.RelativeLocalPath),
-		DisplayLocalRoot: shortcutRootStatusLocalRoot(parentSyncRoot, normalized.RelativeLocalPath),
+		DisplayLocalRoot: shortcutLocalRoot(parentSyncRoot, normalized.RelativeLocalPath),
 		Metadata:         metadata,
 		Reason:           metadata.Issue,
 		Detail:           normalized.BlockedDetail,
@@ -100,7 +97,7 @@ func shortcutRootStatusViewFromRecord(
 		view.WaitingReplacementPath = normalized.Waiting.RelativeLocalPath
 	}
 	if metadata.ProtectsPath {
-		view.ProtectedCurrentLocalRoot = shortcutRootStatusLocalRoot(parentSyncRoot, normalized.RelativeLocalPath)
+		view.ProtectedCurrentLocalRoot = shortcutLocalRoot(parentSyncRoot, normalized.RelativeLocalPath)
 		reservedPaths := shortcutRootStatusReservedPaths(
 			normalized.RelativeLocalPath,
 			normalized.ProtectedPaths,
@@ -129,20 +126,13 @@ func shortcutRootStatusDisplayName(localAlias string, relativeLocalPath string) 
 	return path.Base(relativeLocalPath)
 }
 
-func shortcutRootStatusLocalRoot(parentSyncRoot string, relativeLocalPath string) string {
-	if parentSyncRoot == "" || relativeLocalPath == "" {
-		return ""
-	}
-	return filepath.Join(parentSyncRoot, filepath.FromSlash(relativeLocalPath))
-}
-
 func shortcutRootStatusLocalRoots(parentSyncRoot string, relativePaths []string) []string {
 	if parentSyncRoot == "" || len(relativePaths) == 0 {
 		return nil
 	}
 	roots := make([]string, 0, len(relativePaths))
 	for _, relativePath := range relativePaths {
-		root := shortcutRootStatusLocalRoot(parentSyncRoot, relativePath)
+		root := shortcutLocalRoot(parentSyncRoot, relativePath)
 		if root != "" {
 			roots = append(roots, root)
 		}

@@ -92,7 +92,7 @@ func scanFileForUndocumentedMutexes(repoRoot string, path string) ([]checkViolat
 	)
 
 	scanner := bufio.NewScanner(f)
-	scanner.Buffer(make([]byte, 0, backlogScanInitialBufBytes), backlogScanMaxLineBytes)
+	scanner.Buffer(make([]byte, 0, sourceScanInitialBufBytes), sourceScanMaxLineBytes)
 
 	for lineNo := 1; scanner.Scan(); lineNo++ {
 		line := scanner.Text()

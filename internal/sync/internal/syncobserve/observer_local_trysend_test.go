@@ -41,7 +41,7 @@ func TestTrySend_ChannelAvailable_SendsEvent(t *testing.T) {
 		require.Fail(t, "expected a patch on the channel")
 	}
 
-	assert.Equal(t, int64(0), obs.DroppedEvents())
+	assert.Equal(t, int64(0), obs.DroppedEventsForTest())
 }
 
 func TestTrySend_ChannelFull_DropsEvent(t *testing.T) {
@@ -63,13 +63,13 @@ func TestTrySend_ChannelFull_DropsEvent(t *testing.T) {
 
 	obs.TrySend(ctx, &second)
 
-	assert.Equal(t, int64(1), obs.DroppedEvents())
+	assert.Equal(t, int64(1), obs.DroppedEventsForTest())
 	assert.Len(t, obs.recoveryScanRequests, 1, "a dropped patch asks for a recovery rescan")
 
-	// ResetDroppedEvents returns the count and resets to 0 (B-190).
+	// ResetDroppedEvents returns the count and resets to 0.
 	reset := obs.ResetDroppedEvents()
 	assert.Equal(t, int64(1), reset)
-	assert.Equal(t, int64(0), obs.DroppedEvents())
+	assert.Equal(t, int64(0), obs.DroppedEventsForTest())
 
 	// Original patch still in channel.
 	assert.Equal(t, []string{"first.txt"}, patchRowPaths(drainLocalPatches(batches)))
