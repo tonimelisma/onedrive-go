@@ -316,13 +316,14 @@ func (r *modelRun) crossEdit(label string) []syncfixture.ModelEdit {
 }
 
 // sharedEntries is every entry both sides hold at the same path with the
-// same content.
+// same content. An entry only here is not shared, an empty file (a crash's
+// placeholder, downloaded) no more than any other.
 func (r *modelRun) sharedEntries() map[string]string {
 	local := r.localTree()
 	remote := r.remote.tree()
 	shared := map[string]string{}
 	for p, content := range local {
-		if remote[p] == content {
+		if online, ok := remote[p]; ok && online == content {
 			shared[p] = content
 		}
 	}

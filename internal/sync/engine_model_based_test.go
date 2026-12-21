@@ -1176,13 +1176,7 @@ func (r *modelRun) remoteReplace(tree map[string]string) (syncfixture.ModelEdit,
 func (r *modelRun) mirroredMove() []syncfixture.ModelEdit {
 	local := r.localTree()
 	remote := r.remote.tree()
-	shared := map[string]string{}
-	for p, content := range local {
-		if remote[p] == content || (content == syncfixture.ModelFolderSentinel && remote[p] == syncfixture.ModelFolderSentinel) {
-			shared[p] = content
-		}
-	}
-	from, to, ok := r.pickMove(shared)
+	from, to, ok := r.pickMove(r.sharedEntries())
 	if !ok {
 		return nil
 	}
