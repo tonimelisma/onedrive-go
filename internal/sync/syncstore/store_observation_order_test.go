@@ -274,7 +274,7 @@ func TestCommitObservation_RepeatedItemInOneWindowUsesItsLastObservation(t *test
 }
 
 // A child inside a parked folder that the window reports too, but then does
-// not place (a stale echo of our own placeholder), used to be "restored" to
+// not place (a stale echo of our own placeholder), must not be "restored" to
 // its parked path :park:<folder>/<child> and stay there for good. It goes
 // back under its folder's current path, and no parked path ever survives a
 // window.

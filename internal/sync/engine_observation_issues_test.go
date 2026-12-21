@@ -35,8 +35,8 @@ func interruptedRemovalStatusPaths(t *testing.T, store *syncstore.SyncStore) []s
 // it, so the scan that no longer finds it has proven it gone: the local
 // findings batch clears the condition and status stops listing it. A scan
 // that still finds it keeps it, and that re-report is not a change that
-// replans (R-2.8.21). The condition used to be left out of the batch's
-// managed types and outlived the leftover for good.
+// replans (R-2.8.21). The condition is a managed type of the batch; left out
+// of them, it would outlive the leftover for good.
 //
 // Validates: R-6.4.9, R-2.8.21
 func TestSyncStore_ReconcileObservationFindings_InterruptedRemovalLastsAsLongAsTheLeftover(t *testing.T) {

@@ -42,10 +42,10 @@ persistence, a thirteen-state machine with a validated transition table, a
 status projection, and an effectful shell. It also accounts for a large share
 of what other packages consume from `internal/sync`.
 
-Before this split it was spread across the store and engine families, which
-produced two edges that looked structural and were not: the store appeared to
-depend on the engine (sixteen symbols, all shortcut) and observation appeared
-to as well (fourteen, likewise). Naming the family removed both.
+Spread across the store and engine families, it would produce two edges that
+look structural and are not: the store would appear to depend on the engine
+(sixteen symbols, all shortcut) and observation would appear to as well
+(fourteen, likewise). Naming the family removes both.
 
 ## Verified By
 

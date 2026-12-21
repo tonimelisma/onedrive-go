@@ -12,7 +12,7 @@ import (
 // Validates: R-6.6.28
 //
 // Only a missing file (or a missing parent) is "absent". Any other failure to
-// check is an error: a permission problem or a symlink loop used to read as
+// check is an error: a permission problem or a symlink loop must not read as
 // "no login" and "nothing synced".
 func TestManagedPathExists_DistinguishesAbsentFromUnreadable(t *testing.T) {
 	t.Parallel()

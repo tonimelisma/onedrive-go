@@ -339,9 +339,9 @@ func TestQueryReconciliationState_LocalFileMoveRequiresContentCorroboration(t *t
 // inode at the same path (rm -rf and restore, cp over the file, a device
 // renumbered after reboot) is an edit only when the content says so; a folder
 // with a new inode is the same folder. Either way the baseline learns the new
-// identity. Before, every identity change read as local_changed: a recreated
-// folder planned an "upload" of a directory, and a renumbered device
-// re-uploaded every file as a new version.
+// identity. Reading every identity change as local_changed would plan an "upload" of a
+// directory for a recreated folder, and re-upload every file as a new version
+// after a device is renumbered.
 func TestQueryReconciliationState_IdentityChangeAtSamePathIsNotAnEdit(t *testing.T) {
 	t.Parallel()
 
@@ -765,8 +765,8 @@ func TestSQLSameLocalEntry_EveryAliasFollowsThePattern(t *testing.T) {
 // served bytes locally and OneDrive's reported hash remotely), and the local
 // file now holds the content OneDrive reports. Content proven equal never
 // transfers, whichever side changed: the row is equal_again, a baseline
-// update. It used to be diverged and an upload of bytes OneDrive already
-// holds, which made a new version online for nothing.
+// update. It is not diverged with an upload of bytes OneDrive already
+// holds, which would make a new version online for nothing.
 func TestQueryReconciliationState_LocalEditEqualToUnchangedRemoteIsABaselineUpdate(t *testing.T) {
 	t.Parallel()
 

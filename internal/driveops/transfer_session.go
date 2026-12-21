@@ -275,8 +275,8 @@ func (tm *TransferManager) openSessionForUpload(ctx context.Context, up *persist
 // steps and names that item in a *graph.CreatedItemError. Graph has already
 // tried to remove the empty item, but only best effort (its bounded read-back
 // and conditional delete can fail or give up), and an empty file nobody
-// recorded reads on the next pass as someone else's (R-5.6.15). Before this,
-// the hook ran only once a session was open, and sync cleared the intent of
+// recorded reads on the next pass as someone else's (R-5.6.15). Were the
+// hook to run only once a session is open, sync would clear the intent of
 // an attempt whose hook never ran. An item the error reports removed is not
 // recorded: it can never receive the content, and a record of it would name
 // an item that no longer exists. The item is not adopted as up.createdItem:

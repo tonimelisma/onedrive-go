@@ -58,8 +58,8 @@ func TestRunOnce_RenumberedDeviceTransfersNothing(t *testing.T) {
 // Validates: R-2.2.6
 //
 // rm -rf docs followed by restoring the same tree (from a backup, a git
-// checkout) gives the folder and its files new inodes. The folder used to be
-// planned as an "upload" of a directory and superseded forever.
+// checkout) gives the folder and its files new inodes. The folder must not be
+// planned as an "upload" of a directory, which would be superseded forever.
 func TestRunOnce_FolderDeletedAndRestoredLocallyTransfersNothing(t *testing.T) {
 	t.Parallel()
 

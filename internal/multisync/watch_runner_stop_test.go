@@ -737,9 +737,9 @@ func receiveBeforeReturn[T any](t *testing.T, ch <-chan T, returned <-chan error
 }
 
 // The control socket's owner lock is the proof that this process owns its
-// drives. It used to be released the moment the context was canceled, while
-// the runners were still draining, so `drive reset-sync-state` and a second
-// sync saw no owner during a slow drain. The drain reports when it starts
+// drives. It is not released the moment the context is canceled while the
+// runners are still draining: `drive reset-sync-state` and a second sync
+// would see no owner during a slow drain. The drain reports when it starts
 // waiting for the canceled drives, which return only when the test lets them:
 // RunWatch cannot return before then, and the lock must be held. The drain
 // closes each drive's sync state only once that drive returned, one drive

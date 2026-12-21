@@ -143,9 +143,9 @@ func remoteStatePaths(rows []syncdomain.RemoteStateRow) []string {
 	return paths
 }
 
-// The prune statements used to be a correlated EXISTS over baseline with a
-// substr() prefix test per visible row (rows x baseline rows). They are kept
-// here as the oracle for the range-delete form that replaced them.
+// The prune statements below, a correlated EXISTS over baseline with a
+// substr() prefix test per visible row (rows x baseline rows), are the
+// oracle for the range-delete form.
 const (
 	oraclePrunePlannerVisibleLocalDescendants = `DELETE FROM planner_visible_local_state
 		WHERE EXISTS (

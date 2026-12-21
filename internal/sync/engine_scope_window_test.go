@@ -36,9 +36,9 @@ func refuseUploadsWithQuota(client *syncfixture.EngineMockClient, refused *atomi
 // Validates: R-2.10.33
 //
 // One 507 is below the quota window (three paths in ten seconds), so no scope
-// activates. The row used to be recorded blocked under quota:own anyway, a
-// scope that did not exist: nothing ever trialed or released it, and on the
-// test account two such rows sat blocked across a restart (2026-11-03). It is
+// activates. The row must not be recorded blocked under quota:own, a
+// scope that does not exist: nothing would ever trial or release it (on the
+// test account two such rows sat blocked across a restart, 2026-11-03). It is
 // timed retry work that keeps the scope as evidence.
 func TestRunOnce_AQuotaRefusalBelowTheWindowIsTimedRetryWorkNotABlock(t *testing.T) {
 	t.Parallel()

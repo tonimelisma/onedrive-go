@@ -80,8 +80,8 @@ func TestPermHandler_Handle403_NoPermissionRoot(t *testing.T) {
 
 // Validates: R-2.14.1, R-6.6.28
 //
-// A failure to read the persisted block scopes used to be Debug-logged and
-// answered as "no blocked boundaries", which re-admitted writes under a
+// A failure to read the persisted block scopes is not Debug-logged and
+// answered as "no blocked boundaries", which would re-admit writes under a
 // read-only remote subtree. It is a store error and is returned.
 func TestPermHandler_Handle403_BlockScopeReadFailureIsReturned(t *testing.T) {
 	t.Parallel()

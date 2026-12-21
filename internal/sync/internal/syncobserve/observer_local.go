@@ -208,8 +208,8 @@ func WatchUnavailableCauseOf(err error) (WatchUnavailableCause, bool) {
 // classifyWatchAddError maps a failed watcher.Add to the resource limit it
 // hit. Any other error (EACCES on one directory, a vanished path) is a
 // per-directory failure that the safety scan covers, not a reason to stop
-// watching. Before this, only ENOSPC was recognized: EMFILE, ENFILE and ENOMEM
-// were logged at Debug and the directories silently went unwatched.
+// watching. Recognizing only ENOSPC would leave EMFILE, ENFILE and ENOMEM
+// logged at Debug and the directories silently unwatched.
 func classifyWatchAddError(err error) (WatchUnavailableCause, bool) {
 	switch {
 	case errors.Is(err, syscall.ENOSPC):
@@ -226,7 +226,7 @@ func classifyWatchAddError(err error) (WatchUnavailableCause, bool) {
 // classifyWatcherCreateError maps a failed watcher creation to its limit.
 // EMFILE from inotify_init1 means max_user_instances on Linux, not the
 // open-file limit, so that case is platform-owned (watchCreateEMFILECause).
-// Before this, any creation failure ended local observation for the session.
+// Without it, any creation failure would end local observation for the session.
 func classifyWatcherCreateError(err error) (WatchUnavailableCause, bool) {
 	switch {
 	case errors.Is(err, syscall.EMFILE):

@@ -27,8 +27,10 @@ and dependency rules.
   ([sync-control-plane.md](design/sync-control-plane.md);
   [ADR 0014](adr/0014-control-plane-separate-from-runtime.md)).
 - **Sync engine** (`internal/sync` and its packages): one mount's sync, split by authority into
-  vocabulary (`syncdomain`), the store (`syncstore`), shortcuts (`syncshortcut`), and the private
-  observation, planning and execution stages, wired only by the engine
+  vocabulary (`syncdomain`), the store (`syncstore`), shortcuts (`syncshortcut`), and four private
+  packages wired only by the engine: observation (`syncobserve`), planning (`syncplan`), execution
+  (`syncexec`), and scheduling (`syncsched`: which planned actions are ready, held or waiting for a
+  retry, and how many run at once)
   ([sync-engine.md](design/sync-engine.md); [ADR 0015](adr/0015-sync-split-by-authority.md)).
 - **Root-bound filesystem capabilities** (`internal/synctree`, `internal/fsroot`,
   `internal/localpath`): every write the client makes goes through a capability bound to its root

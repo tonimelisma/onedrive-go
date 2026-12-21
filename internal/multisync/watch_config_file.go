@@ -61,10 +61,10 @@ type configReloadWatch struct {
 
 // watchConfigReloadTriggers delivers one value whenever config.toml changes
 // on disk and the change has settled (configFilePoll), or the process
-// receives SIGHUP (systemd's ExecReload). Before this, only control-socket
-// requests (pause, resume, drive add) reloaded the config: a hand edit such
-// as new ignored_dirs or websocket = true was silently ignored until the
-// watch restarted.
+// receives SIGHUP (systemd's ExecReload). Without it, only control-socket
+// requests (pause, resume, drive add) would reload the config, and a hand edit
+// such as new ignored_dirs or websocket = true would be silently ignored until
+// the watch restarted.
 func watchConfigReloadTriggers(ctx context.Context, watch configReloadWatch) (<-chan string, func()) {
 	readStamp := watch.readStamp
 	if readStamp == nil {

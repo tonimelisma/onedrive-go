@@ -459,7 +459,7 @@ func TestRuntimeConditionKey_RepresentativeMappings(t *testing.T) {
 }
 
 // A transient runtime condition is an expected failure that is retried: its
-// result has no condition family. It used to be logged with condition_key
+// result has no condition family. It is not logged with condition_key
 // unexpected_condition, the key of a failure nothing explains.
 // Validates: R-6.6.13, R-6.8.16
 func TestRuntimeConditionKey_TransientConditionsHaveNoFamily(t *testing.T) {

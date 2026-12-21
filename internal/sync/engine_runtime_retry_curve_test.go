@@ -37,7 +37,7 @@ func TestRetryDelayForCondition_ConditionsThatDoNotClearByThemselvesWaitOnTheDur
 // clears that lands on the one-second curve is retried in a hot loop, which
 // is how a too-large folder was relisted on every pass. A value outside the
 // enum is not known to clear by itself, so it waits on the durable curve; it
-// used to take the transient one.
+// must not take the transient one.
 // Validates: R-2.10.71, R-2.8.10
 func TestRetryDelayForCondition_EveryMemberIsDecided(t *testing.T) {
 	t.Parallel()

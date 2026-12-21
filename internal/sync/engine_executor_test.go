@@ -46,8 +46,8 @@ func TestExecutor_Download_HashMismatch_FailsWithoutWritingTarget(t *testing.T) 
 
 	o := e.ExecuteDownload(t.Context(), action)
 
-	// It used to be accepted after three attempts and renamed into place,
-	// with the local hash recorded as the remote one.
+	// It is not accepted after three attempts and renamed into place with the
+	// local hash recorded as the remote one.
 	syncfixture.RequireOutcomeFailure(t, &o)
 	require.ErrorIs(t, o.Error, driveops.ErrDownloadIntegrity)
 	assert.Equal(t, 3, callCount, "1 initial + 2 retries")

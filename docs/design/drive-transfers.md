@@ -289,9 +289,9 @@ whose ID starts `b!` when Graph omits the type, and only when the stored
 item is non-empty and at least as large as what was sent: enrichment adds
 metadata, it never empties a file) or `Mismatch`. A mismatch is
 read back by ID once, because server processing can briefly show pre-commit
-facts, and then fails with `ErrUploadVerificationFailed`: it used to be an
-Info line and a success, so the baseline recorded different bytes on each
-side as converged, forever. An upload completion without an item
+facts, and then fails with `ErrUploadVerificationFailed`: an Info line and a
+success would leave the baseline recording different bytes on each side as
+converged, forever. An upload completion without an item
 (`graph.ErrUploadCompletedWithoutItem`) is looked up by ID, or for a create
 by its name in the parent (`FindExistingChild`: one read of the name, the
 parent's listing only when the read cannot settle it; a folder holding the
@@ -609,9 +609,9 @@ A large create makes its item and opens its session in one Graph call
 exists, Graph names the item in a `graph.CreatedItemError` and has already
 tried to remove it; `recordItemOfFailedSession` still runs `OnCreated` for
 that item, once, because the removal is best effort and an empty file nobody
-recorded reads on the next pass as someone else's (R-5.6.15). Before, the
-hook ran only once a session was open, so the caller cleared its intent and a
-failed removal left a stranger's empty file (live, e2e
+recorded reads on the next pass as someone else's (R-5.6.15). Were the
+hook to run only once a session is open, the caller would clear its intent and
+a failed removal would leave a stranger's empty file (live, e2e
 `TestE2E_SyncWatch_PauseResume`). An item the error reports removed is not
 recorded: it is gone, and a record would name an item no upload can use
 (`TestRecordItemOfFailedSession_SkipsARemovedItem`). The item is not adopted

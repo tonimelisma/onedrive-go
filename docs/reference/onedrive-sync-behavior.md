@@ -72,12 +72,11 @@ client's one refresh-and-retry lifecycle boundary.
 
 ## Permanent Deletion Availability
 
-Permanent deletion is `POST /items/{id}/permanentDelete`; a plain `DELETE /items/{id}` sends the item to the recycle bin. This section previously said permanent deletion is only supported on OneDrive for Business and SharePoint and that Personal always uses the recycle bin. A live probe on a OneDrive Personal account on 2026-10-25 got **204** from `permanentDelete` and the item was gone, so it works on Personal too. National clouds may not support permanent deletion regardless of account type.
+Permanent deletion is `POST /items/{id}/permanentDelete`; a plain `DELETE /items/{id}` sends the item to the recycle bin. A live probe on a OneDrive Personal account on 2026-10-25 got **204** from `permanentDelete` and the item was gone, so it works on Personal too. National clouds may not support permanent deletion regardless of account type.
 
 ## NFC/NFD Unicode Normalization
 
-OneDrive **does** treat NFC and NFD forms of a name as the same name. This
-section previously said the opposite. A live probe on a OneDrive Personal
+OneDrive **does** treat NFC and NFD forms of a name as the same name. A live probe on a OneDrive Personal
 account on 2026-10-25 uploaded `café.txt` in NFC form, then uploaded the NFD
 form (`e` + U+0301) to the same parent: the second upload returned 200 with the
 **first item's ID** and replaced its content.

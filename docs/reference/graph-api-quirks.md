@@ -188,7 +188,7 @@ The same item can appear multiple times in a single delta response page or acros
 
 ### Item Names Are Not URL-Encoded
 
-Item names come back literally. A live probe on Personal (2026-10-25) created `a%20b.txt`, `test%46.txt`, `x%2Fy.txt`, `plus+sign.txt` and `pct%.txt`; the create response, `GET` by ID, `/children` and `/delta` all returned the literal names. An earlier version of this document claimed "some responses" URL-encode names, citing no endpoint, and the client decoded every name: that renamed `a%20b.txt` to `a b.txt` after one round trip and turned `x%2Fy` into a subfolder. Names are now opaque (R-6.7.8). `parentReference.path` is not encoded either (L-32).
+Item names come back literally. A live probe on Personal (2026-10-25) created `a%20b.txt`, `test%46.txt`, `x%2Fy.txt`, `plus+sign.txt` and `pct%.txt`; the create response, `GET` by ID, `/children` and `/delta` all returned the literal names. No response URL-encodes names, so decoding them would rename `a%20b.txt` to `a b.txt` after one round trip and turn `x%2Fy` into a subfolder. Names are opaque (R-6.7.8). `parentReference.path` is not encoded either (L-32).
 
 Upgrade note: a name with a literal `%XX` sequence that an earlier build decoded on the way down (a folder `a%20b` that became `a b` locally) is renamed back to its real name, `a%20b`, on the first full enumeration after the upgrade.
 
@@ -830,8 +830,7 @@ Do not rely on `RateLimit-*` headers. Microsoft's current SharePoint Online
 throttling guidance states that SharePoint "does not return or support IETF
 RateLimit headers" and that clients should honor `Retry-After` instead
 ([how to avoid getting throttled](https://learn.microsoft.com/en-us/sharepoint/dev/general-development/how-to-avoid-getting-throttled-or-blocked-in-sharepoint-online),
-checked 2026-10-25). An earlier version of this entry said the headers exist
-but only cover per-app 1-minute resource units; that is superseded. The client
+checked 2026-10-25). The client
 reads no `RateLimit-*` header: `Retry-After` is the only throttling header it
 honours, through the one reader `retry.ResponseRetryAfter`
 (`internal/retry/retry_after.go`), which also accepts the HTTP-date form RFC
@@ -1179,7 +1178,7 @@ progress.
 
 ### parentReference.path Is Not URL-Encoded (L-32)
 
-An earlier version of this entry said `parentReference.path` contains URL-encoded characters and the client decoded it. Live probe L-32 (Personal, 2026-10-26) disproved that: folders named `a b`, `a%b`, `a%20b`, `a#b`, `ä`, `a+b`, `a&b` and `a'b` all appear verbatim in the path of their children, in the create answer, `GET` and delta alike. Decoding turned a folder literally named `a%20b` into `a b`. The client now strips the `/drives/{id}/root:` prefix and keeps the rest verbatim as `graph.Item.ParentPath`; a valid root parent path is the empty string, so `graph.Item.ParentPathKnown` records whether Graph supplied a valid path, and a path without the `/root:` marker is ignored. Sync places items and checks locations by parent ID first, and uses this path only as a fallback. The report of encoded spaces in shared-folder delta (onedrive-api-docs#1765) predates the probe and is unconfirmed on Personal; Business is unprobed.
+`parentReference.path` is not URL-encoded. Live probe L-32 (Personal, 2026-10-26): folders named `a b`, `a%b`, `a%20b`, `a#b`, `ä`, `a+b`, `a&b` and `a'b` all appear verbatim in the path of their children, in the create answer, `GET` and delta alike. Decoding would turn a folder literally named `a%20b` into `a b`. The client strips the `/drives/{id}/root:` prefix and keeps the rest verbatim as `graph.Item.ParentPath`; a valid root parent path is the empty string, so `graph.Item.ParentPathKnown` records whether Graph supplied a valid path, and a path without the `/root:` marker is ignored. Sync places items and checks locations by parent ID first, and uses this path only as a fallback. The report of encoded spaces in shared-folder delta (onedrive-api-docs#1765) predates the probe and is unconfirmed on Personal; Business is unprobed.
 
 ## Case Sensitivity
 
@@ -1251,10 +1250,9 @@ All delta responses pass through a normalization pipeline (`internal/graph/norma
 
 The `/drives/{id}/special/recyclebin/children` endpoint only works on Business/SharePoint drives. Personal OneDrive accounts return **HTTP 400** (`"The special folder identifier isn't valid"`) because the `special` folder collection does not include `recyclebin` on Personal accounts.
 
-`permanentDelete` (used by `rm --permanent` and `recycle-bin empty`) was
-previously documented here as returning **HTTP 405** on Personal accounts. A
-live probe on a OneDrive Personal account on 2026-10-25 got **204 and the item
-was permanently deleted**, so that claim is stale. `recycle-bin empty` still
+`permanentDelete` (used by `rm --permanent` and `recycle-bin empty`) works
+on Personal accounts: a live probe on a OneDrive Personal account on 2026-10-25
+got **204 and the item was permanently deleted**. `recycle-bin empty` still
 falls back to a regular `DELETE` if a drive answers 405
 (`internal/cli/recycle_bin_flow.go`), which is harmless where it is never
 taken.

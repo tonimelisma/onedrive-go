@@ -63,7 +63,7 @@ type engineFlow struct {
 	// key (type, old path, path) and resets when that action succeeds. A
 	// superseded action leaves no retry row and no user-facing output, so an
 	// action that is superseded on every replan would otherwise stall
-	// silently (a folder move once did, on a churning folder eTag).
+	// silently (as a folder move did, on a churning folder eTag).
 	supersedeStreaks map[string]int
 
 	// confirmedHeldDeletes is the held set a running watch's user confirmed

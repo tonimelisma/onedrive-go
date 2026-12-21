@@ -411,8 +411,8 @@ func TestRunOnce_ItemMovedIntoRemotelyDeletedFolderIsDeletedLocally(t *testing.T
 //
 // OneDrive replaced a file with a populated folder while the user edited the
 // file. Both survive: the local edit as a conflict copy that is then
-// uploaded, the new folder with its content locally. Before, local won and the
-// folder's descendants wedged against the file still at its path.
+// uploaded, the new folder with its content locally. Local winning would wedge the
+// folder's descendants against the file still at its path.
 func TestRunOnce_RemoteFileReplacedByNonEmptyFolderWithLocalEditKeepsBoth(t *testing.T) {
 	t.Parallel()
 
