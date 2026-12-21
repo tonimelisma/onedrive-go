@@ -741,22 +741,46 @@ func squashMessage(body string) string {
 // mergePR squash-merges the pull request over REST, pinned to the head commit
 // the stage checked: GitHub refuses the merge when the branch moved since. The
 // commit is titled like GitHub's own squash ("<title> (#N)") and carries
-// squashMessage. The request is sent once; whether it merged, also when it
-// failed after GitHub carried it out or when the pull request was merged
-// already, is the server's merge state, read next.
+// squashMessage. Whether it merged, also when the request failed after GitHub
+// carried it out or when the pull request was merged already, is the server's
+// merge state, read next. The request is sent again only when GitHub refused
+// it because the required check still ran (mergeAwaitsCheck).
 func mergePR(ctx context.Context, gh ghClient, repoRoot string, prNumber int, pr *githubPullRequest) (githubPullRequest, error) {
 	number := strconv.Itoa(prNumber)
-	_, mergeErr := gh.outputOnce(ctx, repoRoot, "dod merge PR #"+number+" (PUT repos/{owner}/{repo}/pulls/"+number+"/merge)",
-		"api", "-X", "PUT", githubRepoPath+"/pulls/"+number+"/merge", "-f", "merge_method=squash", "-f", "sha="+pr.Head.SHA,
-		"-f", "commit_title="+pr.Title+" (#"+number+")", "-f", "commit_message="+squashMessage(pr.Body))
-	merged, stateErr := requirePRMerged(ctx, gh, repoRoot, prNumber)
-	if stateErr == nil {
-		return merged, nil
+	for attempt := 1; ; attempt++ {
+		_, mergeErr := gh.outputOnce(ctx, repoRoot, "dod merge PR #"+number+" (PUT repos/{owner}/{repo}/pulls/"+number+"/merge)",
+			"api", "-X", "PUT", githubRepoPath+"/pulls/"+number+"/merge", "-f", "merge_method=squash", "-f", "sha="+pr.Head.SHA,
+			"-f", "commit_title="+pr.Title+" (#"+number+")", "-f", "commit_message="+squashMessage(pr.Body))
+		merged, stateErr := requirePRMerged(ctx, gh, repoRoot, prNumber)
+		if stateErr == nil {
+			return merged, nil
+		}
+		if mergeErr == nil {
+			return githubPullRequest{}, stateErr
+		}
+		if attempt == mergeAttempts || !mergeAwaitsCheck(mergeErr) {
+			return githubPullRequest{}, fmt.Errorf("dod merge PR #%d: %w (server merge check: %w)", prNumber, mergeErr, stateErr)
+		}
+		if err := gh.sleep(ctx, mergeRetryWait); err != nil {
+			return githubPullRequest{}, fmt.Errorf("dod merge PR #%d: wait to ask again: %w", prNumber, err)
+		}
 	}
-	if mergeErr != nil {
-		return githubPullRequest{}, fmt.Errorf("dod merge PR #%d: %w (server merge check: %w)", prNumber, mergeErr, stateErr)
-	}
-	return githubPullRequest{}, stateErr
+}
+
+// mergeAttempts and mergeRetryWait bound how long mergePR asks for a merge
+// GitHub refuses because the required check still runs: five minutes. The
+// stage has seen that check end, so only GitHub's own count of it lags.
+const (
+	mergeAttempts  = 21
+	mergeRetryWait = 15 * time.Second
+)
+
+// mergeAwaitsCheck reports GitHub's refusal of a merge whose required check
+// it counts as running: `Required status check "CI gate" is in progress.
+// (HTTP 405)`. It merged nothing.
+func mergeAwaitsCheck(err error) bool {
+	return strings.Contains(err.Error(), "HTTP 405") && strings.Contains(err.Error(), "Required status check") &&
+		strings.Contains(err.Error(), "is in progress")
 }
 
 func requirePRMerged(ctx context.Context, gh ghClient, repoRoot string, prNumber int) (githubPullRequest, error) {
