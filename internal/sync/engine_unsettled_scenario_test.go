@@ -1,8 +1,10 @@
 package sync
 
 import (
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -66,6 +68,101 @@ func TestRunOnce_AMoveHereWinsOverACaseOnlyRenameOnOneDrive(t *testing.T) {
 
 			assert.Equal(t, tt.want, remote.tree())
 			assert.Equal(t, "docs/moved.txt", remote.pathOf("item-a"), "the item itself moved")
+			assertSyncInvariants(t, h)
+		})
+	}
+}
+
+// Validates: R-2.17.6
+//
+// One side deleted a folder and moved the folder above it, while the other
+// side moved a synced file into it or edited one that left it. The delete ran
+// ahead of the move, the check of what it removes refused it, and all that
+// waited for it waited too, on every sync (model test seeds 700169, 810567,
+// 810695, 811277 and 701033). The folder above moves first now, and the next
+// pass decides the folder at its new path.
+func TestRunOnce_AFolderDeletedBelowAMovedFolderStaysWhileTheOtherSideUsesIt(t *testing.T) {
+	t.Parallel()
+
+	for _, tt := range []struct {
+		name string
+		edit func(t *testing.T, remote *moveScenarioRemote, root string)
+		want map[string]string
+	}{
+		{
+			name: "deleted here, a file moved into it on OneDrive",
+			edit: func(t *testing.T, remote *moveScenarioRemote, root string) {
+				t.Helper()
+				require.NoError(t, os.RemoveAll(filepath.Join(root, "top/sub")))
+				require.NoError(t, os.Rename(filepath.Join(root, "top"), filepath.Join(root, "new")))
+				remote.moveAt(t, "c.txt", "top/sub/c.txt")
+			},
+			want: map[string]string{"new": "/", "new/sub": "/", "new/sub/c.txt": "c\n"},
+		},
+		{
+			name: "deleted here with a file moved out, the file edited on OneDrive",
+			edit: func(t *testing.T, remote *moveScenarioRemote, root string) {
+				t.Helper()
+				require.NoError(t, os.Rename(filepath.Join(root, "top/sub/in.txt"), filepath.Join(root, "top/out.txt")))
+				require.NoError(t, os.RemoveAll(filepath.Join(root, "top/sub")))
+				require.NoError(t, os.Rename(filepath.Join(root, "top"), filepath.Join(root, "new")))
+				remote.setContent(t, "item-in", "edited\n")
+			},
+			want: map[string]string{"new": "/", "new/out.txt": "edited\n", "c.txt": "c\n"},
+		},
+		{
+			name: "deleted on OneDrive, a file moved into it here",
+			edit: func(t *testing.T, remote *moveScenarioRemote, root string) {
+				t.Helper()
+				remote.deleteAt(t, "top/sub")
+				remote.moveAt(t, "top", "new")
+				require.NoError(t, os.Rename(filepath.Join(root, "c.txt"), filepath.Join(root, "top/sub/c.txt")))
+			},
+			want: map[string]string{"new": "/", "new/sub": "/", "new/sub/c.txt": "c\n"},
+		},
+		{
+			name: "replaced by a file on OneDrive, a file moved into it here",
+			edit: func(t *testing.T, remote *moveScenarioRemote, root string) {
+				t.Helper()
+				remote.deleteAt(t, "top/sub")
+				remote.putFileAt(t, "top/sub", "file\n")
+				remote.moveAt(t, "top", "new")
+				require.NoError(t, os.Rename(filepath.Join(root, "c.txt"), filepath.Join(root, "top/sub/c.txt")))
+			},
+		},
+		{
+			name: "replaced by a file here, a file moved into it on OneDrive",
+			edit: func(t *testing.T, remote *moveScenarioRemote, root string) {
+				t.Helper()
+				require.NoError(t, os.RemoveAll(filepath.Join(root, "top/sub")))
+				syncfixture.WriteLocalFile(t, root, "top/sub", "file\n")
+				require.NoError(t, os.Rename(filepath.Join(root, "top"), filepath.Join(root, "new")))
+				remote.moveAt(t, "c.txt", "top/sub/c.txt")
+			},
+		},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			remote := newMoveScenarioRemote(driveid.New(syncfixture.EngineTestDriveID))
+			remote.addFolder("top-id", "root", "top")
+			remote.addFolder("sub-id", "top-id", "sub")
+			remote.addFile(t, "item-in", "sub-id", "in.txt", "in\n")
+			remote.addFile(t, "item-c", "root", "c.txt", "c\n")
+			h := newSyncHarness(t, remote)
+			runScenarioPass(t, h.eng)
+
+			h.beginRound(t)
+			tt.edit(t, remote, h.syncRoot)
+			syncHarnessUntilQuiet(t, h)
+
+			if tt.want != nil {
+				assert.Equal(t, tt.want, remote.tree())
+			} else {
+				contents := slices.Collect(maps.Values(remote.tree()))
+				assert.Contains(t, contents, "file\n")
+				assert.Contains(t, contents, "c\n")
+			}
 			assertSyncInvariants(t, h)
 		})
 	}

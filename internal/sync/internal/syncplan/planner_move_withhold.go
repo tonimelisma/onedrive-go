@@ -48,6 +48,7 @@ func withholdDeletesOfHeldWork(
 		for i := range deletesOfUncarriedContent(logger, kept, inputs.filesByContent, mode) {
 			roots[i] = true
 		}
+		deletesOfFoldersInUseWhereCarried(logger, kept, mode, roots)
 		var carried [][]int
 		if len(roots) > 0 || deletesContentACreateWrites(kept) {
 			deps, leftOut := buildDependencyGraph(kept)
@@ -203,6 +204,66 @@ func deletesOfHeldWork(
 	}
 
 	return roots
+}
+
+// deletesOfFoldersInUseWhereCarried adds to roots each folder delete whose
+// folder a move of a folder above it on its side carries along, when other
+// work of the plan lands in the folder, or moves an item out of it, at the
+// path it is carried to. Both read the folder there, while the delete runs
+// ahead of the move, at the old path: an entry the other side moved in was
+// still in it, or one that is to leave it, so its own check refused it, and
+// the folder's move and all that waits for it waited on every pass. Held, the
+// folder above moves first, and the next pass meets the folder and that work
+// at one path, where the folder is kept for what lands in it
+// (preserveParentFoldersForRunnableDescendants). It logs each at Debug.
+func deletesOfFoldersInUseWhereCarried(
+	logger *slog.Logger, actions []syncdomain.Action, mode syncdomain.SyncMode, roots map[int]bool,
+) {
+	bySource := movesBySource(actions)
+	var deps [][]int
+	for i := range actions {
+		deleted := &actions[i]
+		side, deletes := deleteSide(deleted)
+		if roots[i] || !deletes || !isFolderDelete(deleted) || !actionAllowedInMode(deleted, mode) ||
+			nearestMoveAbove(deleted.Path, bySource[side], nil, -1) < 0 {
+			continue
+		}
+		if deps == nil {
+			deps = buildDependencies(actions)
+		}
+		carriedTo := carriedPath(actions, deps, bySource, deleted)
+		used, inUse := workBelow(actions, carriedTo, side, mode)
+		if carriedTo == deleted.Path || !inUse {
+			continue
+		}
+		roots[i] = true
+		if logger != nil {
+			logger.Debug("folder delete waits for the move of the folder above it",
+				slog.String("action", deleted.Type.String()),
+				slog.String("path", deleted.Path),
+				slog.String("carried_to", carriedTo),
+				slog.String("used_by", used))
+		}
+	}
+}
+
+// workBelow reports the path of an action the mode runs that lands below
+// folder, or that moves an item out of it on side.
+func workBelow(actions []syncdomain.Action, folder string, side moveCoord, mode syncdomain.SyncMode) (string, bool) {
+	for i := range actions {
+		work := &actions[i]
+		if isDeleteAction(work) || !actionAllowedInMode(work, mode) {
+			continue
+		}
+		if strings.HasPrefix(work.Path, folder+"/") {
+			return work.Path, true
+		}
+		if isMoveAction(work) && moveSide(work.Type) == side && strings.HasPrefix(work.OldPath, folder+"/") {
+			return work.OldPath, true
+		}
+	}
+
+	return "", false
 }
 
 // deletesContentACreateWrites reports whether a create of the plan writes the
