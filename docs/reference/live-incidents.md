@@ -134,11 +134,11 @@ the product fix and the broader tests named, not on a dedicated test.
 First seen: 2026-12-20 (a sweep of 600 seeds from 360000, run by hand on a case-sensitive macOS volume; no nightly had drawn it)
 Last seen: 2026-12-20
 Area: `internal/sync/syncstore/sqlite_compare.go`; `internal/sync/internal/syncplan/planner_move_inputs.go`
-Suite / test: `internal/sync.TestModel_CrashAtSeededPointsRecovers`, seeds 360159 and 701330
+Suite / test: `internal/sync.TestModel_CrashAtSeededPointsRecovers`, seed 360159
 Classification: product bug
 Status: fixed
 Recurring: no
-Summary: 360159 reported a file made here as lost; 701330 did not converge.
+Summary: a file made here was reported as lost.
 
 Evidence: OneDrive edited `B.txt`, a pass wrote the edit here, and a crash lost
 the record. The user's hard link of the old file, `c.md`, was then the only name
