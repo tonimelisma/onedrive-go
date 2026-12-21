@@ -28,10 +28,10 @@ of its data-safety protections are listed separately in
   reused in any case, so you sign in again with `onedrive-go login`.
 - Bandwidth limits.
 - Performance measurements. Performance has not been benchmarked end to end,
-  so no speed or memory claims are made. The one repo benchmark so far
-  measures sync planning cost: a quiet pass over 100,000 synced files spends
-  about 23 s in planning queries on a 2-core machine
-  (`docs/design/performance-benchmarking.md`).
+  so no speed or memory claims are made. What is measured is parts of a sync:
+  reading what a plan needs for 100,000 synced files with nothing to do took
+  about 5 s on a 2-core machine in November 2026
+  ([performance benchmarking](design/performance-benchmarking.md#comparison-sql-micro-benchmarks)).
 
 ## Command limits
 

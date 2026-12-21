@@ -2,7 +2,7 @@
 
 Structural changes that would make whole defect classes impossible to write,
 not just easier to catch. Written 2026-10-25 from the hardening research and
-updated 2026-10-31 after PRs #799-#825. Each entry says what it would change,
+updated 2026-12-21. Each entry says what it would change,
 the evidence, how far the hardening PRs already went, and how to research it
 before committing to it. Nothing here is decided; each needs an ADR first.
 
@@ -180,9 +180,12 @@ lost final fragment" class.
 
 **Landed:** the pending-create record (#804) is a first durable intent, and
 #811 added the crash-point harness (`internal/sync/syncdomain/crash_points.go`, D-091):
-six named commit boundaries with a test hook that kills the run at each, and
-recovery must converge. The env-var injector proposed below exists as an
-in-process hook.
+named commit boundaries (ten now) with a test hook that kills the run at each,
+and recovery must converge. The env-var injector proposed below exists as an
+in-process hook. The seeded crash model
+(`TestModel_CrashAtSeededPointsRecovers`) kills runs at them in random courses,
+which is how the losses and stuck syncs of a lost record were found and fixed
+(LI-20261220-01, LI-20261221-01).
 
 **Proposal:** a durable intent before every remote mutation; on start,
 resolve open intents (did it land?) before planning; an
@@ -201,7 +204,7 @@ serialized worker (D-090) and the `testing/synctest` virtual clock (D-095);
 #812 the chaos Graph layer (D-092), filesystem shims (D-094) and the
 planner-level model (D-093). Remaining: uploads, hashing and
 followed-symlink reads bypass the filesystem seam via `localpath`
-(system.md), and `time.Now`/`os.*` sites outside the seams.
+(system.md). The engine reads time through its `SyncClock` alone, held by lint.
 
 **Proposal:** one seeded scheduler owns worker dispatch, watcher events and
 timers; a fake clock; the fake Graph with chaos (429, 5xx, timeouts,
@@ -209,8 +212,8 @@ reordered pages, lost replies); a fake filesystem with capability flags
 (case-insensitive, NFD, 2-second mtime, ENOSPC). Every failure replays from
 its seed.
 
-**How to research it:** count the remaining direct `time.Now`, `os.*` and
-goroutine sites outside the seams; WS9's dispatch seam is the first step.
+**How to research it:** count the remaining direct `os.*` and goroutine sites
+outside the seams; WS9's dispatch seam is the first step.
 
 ### 8. A per-drive capability profile with a live conformance suite
 
@@ -249,6 +252,10 @@ complaint in every client studied.
 receipt (item 5) in a bounded SQLite history; `onedrive-go explain <path>`
 prints the item's last decisions in plain language. It doubles as the
 debugging tool for the model and live tests.
+
+**Landed:** the activity log (R-4.7.6) records each applied action on disk.
+What is missing is the evidence behind each and a command that explains one
+path.
 
 ## Sequencing
 

@@ -993,6 +993,7 @@ func verifyStepNames() []verifyStepName {
 		retiredBacklogIDsStepName,
 		mutexOwnershipDocsStepName,
 		requirementTraceabilityStepName,
+		markdownLinksStepName,
 		buildStepName,
 		hostBuildStepName,
 		taggedVetStepName,
@@ -1036,7 +1037,7 @@ func (name verifyStepName) runsGoTest() bool {
 		return true
 	case formatStepName, lintStepName, workflowLintStepName, outputBoundariesStepName, testConventionsStepName,
 		specGovernsStepName, retiredBacklogIDsStepName,
-		mutexOwnershipDocsStepName, requirementTraceabilityStepName, buildStepName, hostBuildStepName,
+		mutexOwnershipDocsStepName, requirementTraceabilityStepName, markdownLinksStepName, buildStepName, hostBuildStepName,
 		taggedVetStepName, coverageStepName, fullE2ECompileStepName, fullE2EDiscoveryStepName:
 		return false
 	}
@@ -1084,11 +1085,12 @@ const (
 	retiredBacklogIDsStepName       verifyStepName = "retired-backlog-ids"
 	mutexOwnershipDocsStepName      verifyStepName = "mutex-ownership-docs"
 	requirementTraceabilityStepName verifyStepName = "requirement-traceability"
+	markdownLinksStepName           verifyStepName = "markdown-links"
 )
 
 // repoRuleSteps are the repository's static rules that lint cannot state: the
 // flattened-error-attribute, integration-test-name, spec-ownership,
-// backlog-id, mutex-doc and traceability checks. They take seconds, so every
+// backlog-id, mutex-doc, traceability and Markdown-link checks. They take seconds, so every
 // profile that builds the tree runs them.
 func repoRuleSteps() []verifyStep {
 	return []verifyStep{
@@ -1098,6 +1100,7 @@ func repoRuleSteps() []verifyStep {
 		{name: retiredBacklogIDsStepName, run: runRetiredBacklogIDs},
 		{name: mutexOwnershipDocsStepName, run: runMutexDocs},
 		{name: requirementTraceabilityStepName, run: runRequirementTraceability},
+		{name: markdownLinksStepName, run: runMarkdownLinks},
 	}
 }
 
