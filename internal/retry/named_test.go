@@ -29,6 +29,7 @@ func TestReconcilePolicy_DelayAttemptZero(t *testing.T) {
 	assert.LessOrEqual(t, delay, 1250*time.Millisecond, "Delay(0) should be <= 1.25s")
 }
 
+// Validates: R-6.8.11
 func TestReconcilePolicy_DelayCappedAt1Hour(t *testing.T) {
 	t.Parallel()
 

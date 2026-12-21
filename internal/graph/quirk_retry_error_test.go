@@ -15,6 +15,7 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/retry"
 )
 
+// Validates: R-6.8.7
 func TestDoQuirkRetry_ExhaustionWrapsTerminalErrorWithAttemptEvidence(t *testing.T) {
 	t.Parallel()
 

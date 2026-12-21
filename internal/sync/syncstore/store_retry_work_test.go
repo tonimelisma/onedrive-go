@@ -218,7 +218,7 @@ func TestRecordRetryWorkFailure_RejectsInvalidInput(t *testing.T) {
 	assert.Contains(t, err.Error(), "missing scope key")
 }
 
-// Validates: R-2.10.33
+// Validates: R-2.10.33, R-6.8.7, R-6.8.10
 func TestRecordRetryWorkFailure_PopulatesRetryAndBlockedRows(t *testing.T) {
 	t.Parallel()
 

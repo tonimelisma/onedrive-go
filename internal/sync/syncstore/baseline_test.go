@@ -208,7 +208,7 @@ func TestCheckpoint_PreservesRemoteMirrorRows(t *testing.T) {
 	assert.Equal(t, 1, count, "checkpoint should not prune the remote mirror")
 }
 
-// Validates: R-2.5.2, R-2.5.6, R-6.5.1
+// Validates: R-2.5.2, R-2.5.6, R-6.5.1, R-6.5.3
 func TestSyncStore_ReopenPreservesDurableRecoveryTruth(t *testing.T) {
 	t.Parallel()
 

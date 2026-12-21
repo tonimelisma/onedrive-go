@@ -2,7 +2,7 @@
 
 GOVERNS: internal/cli/sync.go, internal/multisync/*.go, internal/synccontrol/*.go
 
-Implements: R-6.2.17 [verified], R-2.4.8 [verified], R-2.4.9 [verified], R-2.4.10 [verified], R-2.8.1 [verified], R-2.8.2 [verified], R-2.8.3 [verified], R-2.8.11 [verified], R-2.9.1 [verified], R-2.9.2 [verified], R-2.9.3 [verified], R-2.9.7 [verified], R-3.4.2 [verified], R-6.3.3 [verified], R-6.3.4 [verified], R-6.6.15 [verified], R-6.6.16 [verified], R-6.6.17 [verified], R-6.6.32 [verified], R-6.10.6 [verified], R-6.10.13 [verified], R-6.3.8 [verified], R-6.3.9 [verified], R-6.3.10 [verified]
+Implements: R-6.2.17, R-2.4.8, R-2.4.9, R-2.4.10, R-2.8.1, R-2.8.2, R-2.8.3, R-2.8.11, R-2.9.1, R-2.9.2, R-2.9.3, R-2.9.7, R-3.4.2, R-6.3.3, R-6.3.4, R-6.6.15, R-6.6.16, R-6.6.17, R-6.6.32, R-6.10.6, R-6.10.13, R-6.3.8, R-6.3.9, R-6.3.10
 
 ## Control Socket Exposure
 

@@ -2,6 +2,8 @@ package cli
 
 import (
 	"bytes"
+	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -185,6 +187,44 @@ func TestStatusScopeKindFromScopeKey_CoversKinds(t *testing.T) {
 	assert.Equal(t, statusScopeDirectory, statusScopeKindFromScopeKey(syncdomain.SKPermLocalWrite("/tmp")))
 	assert.Equal(t, statusScopeDisk, statusScopeKindFromScopeKey(syncdomain.SKDiskLocal()))
 	assert.Equal(t, statusScopeFile, statusScopeKindFromScopeKey(syncdomain.ScopeKey{Kind: syncdomain.ScopeKeyKind(99)}))
+}
+
+// Validates: R-2.3.7
+func TestStatus_AnIssueGroupShowsFivePathsAndCountsTheRest(t *testing.T) {
+	t.Parallel()
+
+	const paths = 7
+	snapshot := &syncstore.DriveStatusSnapshot{}
+	for i := range paths {
+		snapshot.ObservationIssues = append(snapshot.ObservationIssues, syncdomain.ObservationIssueRow{
+			Path: fmt.Sprintf("/bad:%d.txt", i), IssueType: syncdomain.IssueInvalidFilename,
+		})
+	}
+
+	for _, tc := range []struct {
+		name    string
+		verbose bool
+		shown   int
+		more    string
+	}{
+		{name: "sampled", shown: 5, more: "... and 2 more (use --verbose to see all)"},
+		{name: "verbose", verbose: true, shown: paths},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			info := buildSyncStateInfo(snapshot, statusStoreRootDrive, tc.verbose, defaultVisiblePaths)
+			require.Len(t, info.Conditions, 1, "one heading")
+			assert.Equal(t, paths, info.Conditions[0].Count)
+			assert.Len(t, info.Conditions[0].Paths, tc.shown, "the JSON sample")
+
+			var text bytes.Buffer
+			require.NoError(t, printSyncStateText(&text, "", &info))
+			assert.Equal(t, tc.shown, strings.Count(text.String(), "/bad:"), "the text sample")
+			assert.Equal(t, tc.more != "", strings.Contains(text.String(), "more (use --verbose"))
+			assert.Contains(t, text.String(), tc.more)
+		})
+	}
 }
 
 func TestSampleStrings_CoversVerboseAndTruncation(t *testing.T) {

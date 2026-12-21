@@ -2,6 +2,7 @@ package syncstore
 
 import (
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 
@@ -62,4 +63,13 @@ func TestEvaluateScopeTrialOutcome_UsesSharedLifecyclePolicy(t *testing.T) {
 		TrialHint:     syncdomain.TrialHintExtendOnMatchingScope,
 		ScopeEvidence: syncdomain.SKQuotaOwn(),
 	}))
+}
+
+// Validates: R-2.10.5, R-2.10.14
+func TestComputeTrialInterval_IsAMinuteUnlessTheServerNamedAWait(t *testing.T) {
+	t.Parallel()
+
+	assert.Equal(t, time.Minute, ComputeTrialInterval(0))
+	assert.Equal(t, 5*time.Second, ComputeTrialInterval(5*time.Second), "a shorter wait is honored exactly")
+	assert.Equal(t, 48*time.Hour, ComputeTrialInterval(48*time.Hour), "a longer one has no cap")
 }

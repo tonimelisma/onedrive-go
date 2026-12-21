@@ -2,6 +2,7 @@ package devtool
 
 import (
 	"bytes"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -33,7 +34,7 @@ func writeRequirementFixture(t *testing.T, requirements, design, goSource string
 func TestFindRequirementViolations_ResolvedReferencesPass(t *testing.T) {
 	root := writeRequirementFixture(t,
 		"## R-1 Group\n\n- R-1.1: does a thing. [verified]\n",
-		"Implements: R-1 [verified]\n",
+		"Implements: R-1\n",
 		"package demo\n\n// Validates: R-1.1\nfunc TestThing() {}\n")
 
 	violations, err := findRequirementViolations(root)
@@ -49,7 +50,7 @@ func TestFindRequirementViolations_ResolvedReferencesPass(t *testing.T) {
 func TestFindRequirementViolations_DanglingValidatesReferenceFails(t *testing.T) {
 	root := writeRequirementFixture(t,
 		"- R-1.1: does a thing. [verified]\n",
-		"Implements: R-1.1 [verified]\n",
+		"Implements: R-1.1\n",
 		"package demo\n\n// Validates: R-9.9.9\nfunc TestThing() {}\n")
 
 	violations, err := findRequirementViolations(root)
@@ -63,7 +64,7 @@ func TestFindRequirementViolations_DanglingValidatesReferenceFails(t *testing.T)
 func TestFindRequirementViolations_DanglingImplementsReferenceFails(t *testing.T) {
 	root := writeRequirementFixture(t,
 		"- R-1.1: does a thing. [verified]\n",
-		"Implements: R-1.1 [verified], R-8.8 [verified]\n",
+		"Implements: R-1.1, R-8.8\n",
 		"package demo\n\n// Validates: R-1.1\nfunc TestThing() {}\n")
 
 	violations, err := findRequirementViolations(root)
@@ -79,7 +80,7 @@ func TestFindRequirementViolations_DanglingImplementsReferenceFails(t *testing.T
 func TestFindRequirementViolations_VerifiedWithoutEvidenceFails(t *testing.T) {
 	root := writeRequirementFixture(t,
 		"- R-1.1: does a thing. [verified]\n- R-2.1: does another. [verified]\n",
-		"Implements: R-1.1 [verified]\n",
+		"Implements: R-1.1\n",
 		"package demo\n\n// Validates: R-1.1\nfunc TestThing() {}\n")
 
 	violations, err := findRequirementViolations(root)
@@ -96,7 +97,7 @@ func TestFindRequirementViolations_VerifiedWithoutEvidenceFails(t *testing.T) {
 func TestFindRequirementViolations_GroupLevelEvidenceCoversItsCriteria(t *testing.T) {
 	root := writeRequirementFixture(t,
 		"## R-1 Group\n\n- R-1.1: a. [verified]\n- R-1.2: b. [verified]\n",
-		"Implements: R-1 [verified]\n",
+		"Implements: R-1\n",
 		"package demo\n")
 
 	violations, err := findRequirementViolations(root)
@@ -128,7 +129,7 @@ func TestRequirementTraceability_RefusesAnIDDefinedTwice(t *testing.T) {
 
 	root := writeRequirementFixture(t,
 		"## R-1 Group\n\n- R-1.1: does a thing. [verified]\n- R-1.2: does another. [planned]\n",
-		"Implements: R-1 [verified]\n",
+		"Implements: R-1\n",
 		"package demo\n\n// Validates: R-1.1\nfunc TestThing() {}\n")
 	require.NoError(t, os.WriteFile(
 		filepath.Join(root, "docs", "requirements-more.md"),
@@ -148,4 +149,54 @@ func TestFindRequirementViolations_RealRepoIsClean(t *testing.T) {
 	violations, err := findRequirementViolations(repoRootForTest(t))
 	require.NoError(t, err)
 	assert.Empty(t, violations)
+}
+
+// Validates: R-6.10.12
+//
+// A criterion that wraps over several lines carries its status on the last
+// one. The check read the first line alone, so seventeen criteria had no
+// status it knew of and a verified one among them needed no evidence.
+func TestFindRequirementViolations_ReadsTheStatusOfAWrappedCriterion(t *testing.T) {
+	root := writeRequirementFixture(t,
+		"- R-1.1: does a thing\n  over two lines. [verified]\n\nProse. [aside]\n",
+		"No implementation line.\n",
+		"package demo\n")
+
+	violations, err := findRequirementViolations(root)
+	require.NoError(t, err)
+	require.Len(t, violations, 1)
+	assert.Contains(t, violations[0].Detail, "R-1.1 is marked [verified] but no test cites it")
+}
+
+// Validates: R-6.10.12
+func TestFindRequirementViolations_EveryCriterionEndsWithAStatusOfTheLegend(t *testing.T) {
+	root := writeRequirementFixture(t,
+		"- R-1.1: has none.\n- R-1.2: has prose after it. [future] Later.\n- R-1.3: is unknown. [done]\n- R-1.4: is fine. [future]\n",
+		"No implementation line.\n",
+		"package demo\n")
+
+	violations, err := findRequirementViolations(root)
+	require.NoError(t, err)
+	require.Len(t, violations, 3)
+	for i, id := range []string{"R-1.1", "R-1.2", "R-1.3"} {
+		assert.Contains(t, violations[i].Detail, id+" does not end with a status of the legend")
+		assert.Equal(t, fmt.Sprintf("docs/requirements-reqs.md:%d", i+1), violations[i].Location)
+	}
+}
+
+// Validates: R-6.10.12
+//
+// The requirement line owns the status. A design doc that repeated it told
+// another one for ten IDs.
+func TestFindRequirementViolations_ADesignDocRepeatsNoStatus(t *testing.T) {
+	root := writeRequirementFixture(t,
+		"- R-1.1: does a thing. [verified]\n",
+		"Implements: R-1.1 [designed]\n",
+		"package demo\n")
+
+	violations, err := findRequirementViolations(root)
+	require.NoError(t, err)
+	require.Len(t, violations, 1)
+	assert.Equal(t, "docs/design/design.md:1", violations[0].Location)
+	assert.Contains(t, violations[0].Detail, "names a status; the requirement line owns it")
 }

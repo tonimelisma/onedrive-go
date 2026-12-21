@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 )
@@ -20,6 +21,12 @@ const (
 	verifiedStatus       = "verified"
 )
 
+// requirementStatuses returns the status legend of docs/requirements.md.
+func requirementStatuses() []string {
+	//nolint:misspell // the legend's own spelling
+	return []string{"future", "planned", "designed", "implemented", verifiedStatus, "cancelled", "target"}
+}
+
 var (
 	// requirementBulletPattern matches an acceptance criterion declaration.
 	requirementBulletPattern = regexp.MustCompile(`^- (R-[0-9.]+):`)
@@ -28,11 +35,16 @@ var (
 	// declares the group id that acceptance criteria hang off.
 	requirementHeadingPattern = regexp.MustCompile(`^#+\s*(R-[0-9.]+)\b`)
 
-	// requirementStatusPattern captures the trailing bracketed status.
+	// requirementStatusPattern captures a criterion's trailing bracketed
+	// status.
 	requirementStatusPattern = regexp.MustCompile(`\[([a-z]+)\]\s*$`)
 
 	validatesPattern     = regexp.MustCompile(`//\s*Validates:\s*(.+)`)
 	requirementIDPattern = regexp.MustCompile(`R-[0-9.]+`)
+
+	// implementsStatusPattern matches an ID that a design doc follows with a
+	// status.
+	implementsStatusPattern = regexp.MustCompile(`R-[0-9.]+ \[[a-z]+\]`)
 )
 
 type requirementRef struct {
@@ -46,6 +58,9 @@ type requirementDeclarations struct {
 	declared map[string]bool
 	// statuses holds the bracketed status of each acceptance criterion.
 	statuses map[string]string
+	// statusless lists, in file and line order, the criteria that do not end
+	// with a status of the legend.
+	statusless []requirementRef
 	// definedAt lists the lines that declare each ID, in file and line order.
 	definedAt map[string][]string
 }
@@ -65,6 +80,10 @@ type requirementDeclarations struct {
 // Unique: each ID is declared by one requirement line. Two lines with one ID
 // make every citation of it ambiguous, and the status of either can stand in
 // for the other's.
+//
+// Status: each criterion ends with one status of the legend, and nothing else
+// states it. A design doc names the IDs it implements; a status repeated
+// there is a second owner of one fact, and the two came to disagree.
 func runRequirementTraceability(
 	_ context.Context,
 	_ commandRunner,
@@ -88,12 +107,20 @@ func findRequirementViolations(repoRoot string) ([]checkViolation, error) {
 		return nil, err
 	}
 
-	implements, err := collectImplementsRefs(repoRoot)
+	implements, repeatedStatuses, err := collectImplementsRefs(repoRoot)
 	if err != nil {
 		return nil, err
 	}
 
 	violations := duplicateRequirementDefinitions(declarations.definedAt)
+	for _, ref := range declarations.statusless {
+		violations = append(violations, checkViolation{
+			Location: ref.Location,
+			Detail: fmt.Sprintf("%s does not end with a status of the legend ([%s])",
+				ref.ID, strings.Join(requirementStatuses(), "], [")),
+		})
+	}
+	violations = append(violations, repeatedStatuses...)
 
 	for _, ref := range append(append([]requirementRef{}, validates...), implements...) {
 		if !requirementKnown(ref.ID, declarations.declared) {
@@ -225,41 +252,60 @@ func readDeclaredRequirements(repoRoot string) (requirementDeclarations, error) 
 			return requirementDeclarations{}, fmt.Errorf("read %s: %w", repoRelative(repoRoot, path), readErr)
 		}
 
-		for lineNo, line := range strings.Split(string(data), "\n") {
-			id, status, ok := requirementDeclaration(line)
-			if !ok {
-				continue
-			}
-
-			declarations.declared[id] = true
-			declarations.definedAt[id] = append(declarations.definedAt[id],
-				fmt.Sprintf("%s:%d", repoRelative(repoRoot, path), lineNo+1))
-			if status != "" {
-				declarations.statuses[id] = status
-			}
-		}
+		declarations.read(repoRelative(repoRoot, path), string(data))
 	}
 
 	return declarations, nil
 }
 
-// requirementDeclaration reads the ID one line of a requirement file declares,
-// a group heading's or an acceptance criterion's, and the criterion's trailing
-// status. ok is false for a line that declares nothing.
-func requirementDeclaration(line string) (id, status string, ok bool) {
+// read adds what one requirement file declares.
+func (d *requirementDeclarations) read(path, content string) {
+	lines := strings.Split(content, "\n")
+	for i, line := range lines {
+		id, criterion := requirementDeclaration(line)
+		if id == "" {
+			continue
+		}
+
+		location := fmt.Sprintf("%s:%d", path, i+1)
+		d.declared[id] = true
+		d.definedAt[id] = append(d.definedAt[id], location)
+		if !criterion {
+			continue
+		}
+
+		status := requirementStatusPattern.FindStringSubmatch(criterionText(lines[i:]))
+		if len(status) < 2 || !slices.Contains(requirementStatuses(), status[1]) {
+			d.statusless = append(d.statusless, requirementRef{Location: location, ID: id})
+			continue
+		}
+		d.statuses[id] = status[1]
+	}
+}
+
+// requirementDeclaration reads the ID one line of a requirement file declares:
+// an acceptance criterion's, or a group heading's (criterion false). The ID is
+// empty for a line that declares nothing.
+func requirementDeclaration(line string) (id string, criterion bool) {
 	if m := requirementHeadingPattern.FindStringSubmatch(line); m != nil {
-		return m[1], "", true
+		return m[1], false
+	}
+	if m := requirementBulletPattern.FindStringSubmatch(line); m != nil {
+		return m[1], true
 	}
 
-	m := requirementBulletPattern.FindStringSubmatch(line)
-	if m == nil {
-		return "", "", false
-	}
-	if s := requirementStatusPattern.FindStringSubmatch(strings.TrimRight(line, " \t")); s != nil {
-		status = s[1]
+	return "", false
+}
+
+// criterionText is the criterion that starts at the first of lines: that line
+// and the indented ones it wraps onto.
+func criterionText(lines []string) string {
+	end := 1
+	for end < len(lines) && strings.HasPrefix(lines[end], " ") && strings.TrimSpace(lines[end]) != "" {
+		end++
 	}
 
-	return m[1], status, true
+	return strings.Join(lines[:end], "\n")
 }
 
 func collectValidatesRefs(repoRoot string) ([]requirementRef, error) {
@@ -338,19 +384,22 @@ func scanFileForValidatesRefs(repoRoot string, path string) ([]requirementRef, e
 	return refs, nil
 }
 
-func collectImplementsRefs(repoRoot string) ([]requirementRef, error) {
+// collectImplementsRefs reads the IDs the design docs implement, and reports
+// each `Implements:` line that repeats a status.
+func collectImplementsRefs(repoRoot string) ([]requirementRef, []checkViolation, error) {
 	dir := filepath.Join(repoRoot, designDocsDir)
 
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
-			return nil, nil
+			return nil, nil, nil
 		}
 
-		return nil, fmt.Errorf("read %s: %w", designDocsDir, err)
+		return nil, nil, fmt.Errorf("read %s: %w", designDocsDir, err)
 	}
 
 	var refs []requirementRef
+	var repeated []checkViolation
 
 	for _, entry := range entries {
 		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".md") {
@@ -361,12 +410,18 @@ func collectImplementsRefs(repoRoot string) ([]requirementRef, error) {
 
 		data, readErr := os.ReadFile(path) //nolint:gosec // repo-relative verifier input
 		if readErr != nil {
-			return nil, fmt.Errorf("read %s: %w", entry.Name(), readErr)
+			return nil, nil, fmt.Errorf("read %s: %w", entry.Name(), readErr)
 		}
 
 		for lineNo, line := range strings.Split(string(data), "\n") {
 			if !strings.HasPrefix(line, "Implements:") {
 				continue
+			}
+			if named := implementsStatusPattern.FindString(line); named != "" {
+				repeated = append(repeated, checkViolation{
+					Location: fmt.Sprintf("%s:%d", repoRelative(repoRoot, path), lineNo+1),
+					Detail:   named + " names a status; the requirement line owns it",
+				})
 			}
 
 			for _, id := range requirementIDPattern.FindAllString(line, -1) {
@@ -378,5 +433,5 @@ func collectImplementsRefs(repoRoot string) ([]requirementRef, error) {
 		}
 	}
 
-	return refs, nil
+	return refs, repeated, nil
 }

@@ -2,7 +2,7 @@
 
 GOVERNS: main.go, internal/cli/*.go, internal/logfile/logfile.go, internal/logfile/rotate.go, internal/loglevel/loglevel.go, internal/sdnotify/sdnotify.go
 
-Implements: R-1 [implemented], R-6.2.17 [verified], R-6.2.18 [verified], R-2.3.3 [verified], R-6.3.6 [verified], R-2.5.5 [verified], R-2.5.6 [verified], R-2.5.9 [verified], R-2.8.3 [verified], R-2.9 [verified], R-2.10.4 [designed], R-2.10.47 [verified], R-6.6.8 [verified], R-6.6.11 [verified], R-6.6.17 [verified], R-6.6.18 [verified], R-6.6.19 [verified], R-6.6.20 [verified], R-6.6.21 [verified], R-6.6.22 [verified], R-6.6.23 [verified], R-6.6.24 [verified], R-6.6.25 [verified], R-6.6.26 [verified], R-6.6.27 [verified], R-6.6.28 [verified], R-2.6.5 [verified], R-6.6.5 [verified], R-6.6.29 [verified], R-6.6.39 [verified], R-6.6.40 [verified], R-6.6.41 [verified], R-6.6.31 [verified], R-6.6.32 [verified], R-6.6.36 [verified], R-6.6.33 [verified], R-6.6.37 [verified], R-6.8.16 [verified], R-2.10.50 [verified], R-6.3.9 [verified], R-6.3.10 [verified], R-6.8.28 [verified], R-6.8.31 [verified]
+Implements: R-1, R-6.2.17, R-6.2.18, R-2.3.3, R-6.3.6, R-2.5.5, R-2.5.6, R-2.5.9, R-2.8.3, R-2.9, R-2.10.4, R-2.10.47, R-6.6.8, R-6.6.11, R-6.6.17, R-6.6.18, R-6.6.19, R-6.6.20, R-6.6.21, R-6.6.22, R-6.6.23, R-6.6.24, R-6.6.25, R-6.6.26, R-6.6.27, R-6.6.28, R-2.6.5, R-6.6.5, R-6.6.29, R-6.6.39, R-6.6.40, R-6.6.41, R-6.6.31, R-6.6.32, R-6.6.36, R-6.6.33, R-6.6.37, R-6.8.16, R-2.10.50, R-6.3.9, R-6.3.10, R-6.8.28, R-6.8.31
 
 ## Overview
 

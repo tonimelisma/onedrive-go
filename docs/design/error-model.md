@@ -1,6 +1,6 @@
 # Error Model
 
-Implements: R-6.8.16 [verified]
+Implements: R-6.8.16
 
 ## Overview
 

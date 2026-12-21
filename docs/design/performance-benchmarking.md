@@ -2,7 +2,7 @@
 
 GOVERNS: README.md (Representative Performance section), cmd/devtool/main.go, internal/devtool/bench*.go
 
-Implements: R-6.1.6 [planned], R-6.1.7 [planned], R-6.1.8 [planned], R-6.1.9 [planned], R-6.1.10 [planned], R-6.10.6 [verified], R-6.10.14 [verified], R-6.10.15 [verified]
+Implements: R-6.1.6, R-6.1.7, R-6.1.8, R-6.1.9, R-6.1.10, R-6.10.6, R-6.10.14, R-6.10.15
 
 ## Overview
 

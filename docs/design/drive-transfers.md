@@ -2,7 +2,7 @@
 
 GOVERNS: internal/cli/folder_transfer.go, internal/cli/get.go, internal/cli/put.go, internal/driveops/cleanup.go, internal/driveops/disk_unix.go, internal/driveops/doc.go, internal/driveops/errors.go, internal/driveops/hash.go, internal/driveops/interfaces.go, internal/driveops/local_errors.go, internal/driveops/session.go, internal/driveops/session_store.go, internal/driveops/stale_partials.go, internal/driveops/transfer_download.go, internal/driveops/transfer_manager.go, internal/driveops/transfer_session.go, internal/driveops/transfer_target.go, internal/driveops/transfer_upload.go, internal/driveops/transfer_verify.go, internal/driveops/tree.go, internal/driveops/tree_download.go, internal/driveops/tree_upload.go, pkg/quickxorhash/quickxorhash.go
 
-Implements: R-5.1 [verified], R-5.2 [verified], R-5.3 [verified], R-5.5 [verified], R-5.5.2 [verified], R-1.2 [verified], R-1.2.5 [verified], R-1.2.7 [verified], R-1.3 [verified], R-1.3.5 [verified], R-1.3.6 [verified], R-1.4.4 [verified], R-2.8.10 [verified], R-5.6 [verified], R-5.7 [verified], R-5.8 [verified], R-5.8.2 [verified], R-5.10 [verified], R-6.7.14 [verified], R-6.8.3 [verified], R-6.2.6 [verified], R-6.4.7 [verified], R-6.2.10 [verified], R-6.10.6 [verified], R-6.7.38 [verified]
+Implements: R-5.1, R-5.2, R-5.3, R-5.5, R-5.5.2, R-1.2, R-1.2.5, R-1.2.7, R-1.3, R-1.3.5, R-1.3.6, R-1.4.4, R-2.8.10, R-5.6, R-5.7, R-5.8, R-5.8.2, R-5.10, R-6.7.14, R-6.8.3, R-6.2.6, R-6.4.7, R-6.2.10, R-6.10.6, R-6.7.38
 
 ## TransferManager
 
@@ -31,7 +31,7 @@ Unified download/upload manager shared by both CLI file operations and the sync 
 
 ### Download
 
-Implements: R-6.2.3 [verified]
+Implements: R-6.2.3
 
 1. Create a namespaced `.onedrive-go.<target-name>.partial` file in the target directory (the naming rule is `synctree`'s, `transfer_artifact.go`: the transfer manager builds the names, and the sync content filter, the planner's delete safety and the CLI's error wording recognize them through `synctree.IsOwnedTransferArtifactName`)
 2. If that owned partial exists with content, resume via HTTP Range request
@@ -808,7 +808,7 @@ Evidence: `TestDownloadToFile_LeavesItsStartDecisionAndOutcome`,
 
 ## Disk Space Pre-Check
 
-Implements: R-6.2.6 [verified], R-6.4.7 [verified], R-2.10.43 [verified], R-2.10.44 [verified]
+Implements: R-6.2.6, R-6.4.7, R-2.10.43, R-2.10.44
 
 `TransferManager.DownloadToFile` runs a disk space pre-check before every download — both sync engine and CLI `get` benefit automatically. Configured via `WithDiskCheck(minFreeSpace, diskAvailableFunc)` functional option at construction time. Two-tier check:
 

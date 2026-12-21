@@ -25,7 +25,7 @@ func writeCoverageRequirement(t *testing.T, repoRoot string, percent string) {
 	require.NoError(t, writeFile(
 		filepath.Join(repoRoot, coverageRequirementFile),
 		[]byte("- "+coverageRequirementID+": Total statement coverage, measured over all packages, "+
-			"shall not drop below "+percent+"% in the verification gate.\n"),
+			"shall not drop below "+percent+"% in the verification gate. [implemented]\n"),
 	))
 }
 

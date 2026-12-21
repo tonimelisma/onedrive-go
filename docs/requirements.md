@@ -42,6 +42,9 @@ files are the source of truth.
 - `cancelled` — requirement ID is retained for traceability, but the capability is no longer planned
 - `target` — quantitative goal to be measured (performance benchmarks)
 
+The status stands at the end of the requirement itself and nowhere else; design
+docs name the IDs they implement, without a status (R-6.10.12).
+
 Status promotion rules:
 
 - Promote to `designed` only when a governing design doc names the requirement

@@ -1,6 +1,6 @@
 # Data Model
 
-Implements: R-2.5.1 [designed], R-2.5.2 [verified], R-2.5.4 [designed], R-2.10.33 [designed], R-2.15.1 [designed], R-6.5.1 [verified]
+Implements: R-2.5.1, R-2.5.2, R-2.5.4, R-2.10.33, R-2.15.1, R-6.5.1
 
 ## Verified By
 
