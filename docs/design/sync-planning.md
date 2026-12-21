@@ -908,6 +908,12 @@ target in the same plan (`moveOneIntoItsWaitingFolder`). The entry's move
 carries `MovedRemotePath`, OneDrive's path for it, and lands in the folder
 the folder's move carries, not in a new folder at the path that move
 vacates, so it does not wait for that move (`landsInTheFolderMoveCarries`).
+What OneDrive made in the entry meanwhile is created here at the path the
+entry still has, the path the folder's move lands on, so it does not wait for
+that move either (`createsInTheLocalSnapshot`): the entry waits for it as work
+below its source, and the three waited on each other on every pass
+(`TestPlannerPairs_ANewItemInAFolderOneDriveTurnedInsideOutLandsBeforeTheMoves`,
+`TestRunOnce_FoldersOneDriveTurnedInsideOutWithANewFileInsideEndInOneSync`).
 The same rotation made here is replayed on OneDrive the same way, the
 entry's remote move carrying `MovedLocalPath`, where this computer holds it,
 since OneDrive too refuses a move onto a name a sibling holds

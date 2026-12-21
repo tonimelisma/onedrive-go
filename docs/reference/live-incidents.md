@@ -62,6 +62,7 @@ the product fix and the broader tests named, not on a dedicated test.
 
 | Incident | Title | Status | Classification | Last seen | Recurring |
 | --- | --- | --- | --- | --- | --- |
+| LI-20261221-08 | Folders OneDrive turned inside out never synced when it made something new in the inner one | fixed | product bug | 2026-12-21 | no |
 | LI-20261221-07 | A folder's move waited for ever for a new folder that held its place | fixed | product bug | 2026-12-21 | no |
 | LI-20261221-06 | A folder made again here never took a change of case made on OneDrive on a disk that ignores case | fixed | product bug | 2026-12-21 | no |
 | LI-20261221-05 | A second change of a file renamed here was refused until the next poll of OneDrive | fixed | product bug | 2026-12-21 | no |
@@ -134,6 +135,25 @@ the product fix and the broader tests named, not on a dedicated test.
 | LI-20260405-03 | Websocket watch tests timed websocket assertions before the steady-state subtree was ready | mitigated | test bug | 2026-04-24 | yes |
 | LI-20260405-02 | Stale root-level E2E artifacts inflated bootstrap and polluted live drives | fixed | test bug | 2026-04-05 | yes |
 | LI-20260403-01 | Live Graph metadata requests stalled before response headers | mitigated | graph quirk | 2026-04-05 | yes |
+
+## LI-20261221-08: Folders OneDrive turned inside out never synced when it made something new in the inner one
+
+- Seen: seeds 3002002 and 5005061 of `TestPlannerModel_RandomTriplesConverge`,
+  the first in a Linux seed sweep of 2026-12-21, the second in a local run of
+  20,000 fresh seeds: every pass planned nothing and the two sides stayed
+  different.
+- Evidence: the planner logged "planner dropped an action caught in a
+  dependency cycle; it is replanned next pass" for the same three actions on
+  every pass: the create of the new item, and the moves of the two folders.
+- Cause: OneDrive moved d into e, made something in it, and moved e onto d. The
+  new item is created in d here before d moves. Its path lies below d, where e
+  lands, so the planner read it as going into e and made it wait for e's move,
+  while d's move waited for the create and e's for d's.
+- Fix: a create here at the path its folder has now does not wait for a move
+  that lands on that path
+  (`TestPlannerPairs_ANewItemInAFolderOneDriveTurnedInsideOutLandsBeforeTheMoves`,
+  `TestRunOnce_FoldersOneDriveTurnedInsideOutWithANewFileInsideEndInOneSync`,
+  `TestPlannerModel_ANewItemInAFolderTurnedInsideOutClosesNoCycle`).
 
 ## LI-20261221-07: A folder's move waited for ever for a new folder that held its place
 

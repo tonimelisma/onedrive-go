@@ -878,12 +878,7 @@ func underMoveDestination(a, move *syncdomain.Action) bool {
 	if a.Path == move.Path && !isMoveAction(a) && !isDeleteAction(a) && a.Type != syncdomain.ActionConflictCopy {
 		return true
 	}
-	if (a.Type == syncdomain.ActionLocalDelete || a.Type == syncdomain.ActionCleanup) && move.Type == syncdomain.ActionLocalMove {
-		// A local delete is in snapshot coordinates too, and a cleanup in
-		// the baseline's, which the move re-paths only once it commits:
-		// below the destination either removes what holds the destination
-		// now, the folder the move waits to see deleted
-		// (moveDisplaceDeleteFirst), whose delete waits for them.
+	if move.Type == syncdomain.ActionLocalMove && worksInTheLocalSnapshot(a) {
 		return false
 	}
 	bothLocal := a.Type == syncdomain.ActionLocalMove && move.Type == syncdomain.ActionLocalMove
@@ -907,6 +902,28 @@ func underMoveDestination(a, move *syncdomain.Action) bool {
 	// on OneDrive, leaves for the new x; waiting for z's move, f's closed
 	// a cycle through p's move, which waits for f to leave.
 	return isMoveAction(a) && strings.HasPrefix(a.OldPath, move.Path+"/") && !movesAFile(move)
+}
+
+// worksInTheLocalSnapshot reports an action whose path names an entry as this
+// computer has it now, before any local move of the plan lands: a rebased
+// create (createsInTheLocalSnapshot), a local delete, and a cleanup, whose path
+// is the baseline's, which a move re-paths only once it commits. Below a local
+// move's destination, a delete or a cleanup removes what holds the destination
+// now, the folder the move waits to see deleted (moveDisplaceDeleteFirst),
+// whose delete waits for them.
+func worksInTheLocalSnapshot(a *syncdomain.Action) bool {
+	return a.Type == syncdomain.ActionLocalDelete || a.Type == syncdomain.ActionCleanup || createsInTheLocalSnapshot(a)
+}
+
+// createsInTheLocalSnapshot reports a create here that was rebased from the
+// path OneDrive has it at to where its folder sits here now. Below a local
+// move's destination it lands in what holds that destination now, which leaves
+// it with the create inside: OneDrive moved p into x and x onto p and made g
+// in the inner folder, so g lands in p here, then p moves into x, then x onto
+// p. Read as landing in what x's move brings, it waited for that move, x's for
+// p's, and p's for it as work below its source, a cycle dropped on every pass.
+func createsInTheLocalSnapshot(a *syncdomain.Action) bool {
+	return createsOnSide(a, moveCoordLocal) && a.Path != syncdomain.ActionViewPath(a)
 }
 
 // movesAFile reports a move of a synced file.

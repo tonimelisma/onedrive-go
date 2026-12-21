@@ -459,6 +459,7 @@ func runOnceScenarios() []func(*testing.T) {
 		TestRunOnce_AnEmptyNewFolderGivesWayToTheFolderWhoseMoveHereIsUndone,
 		TestRunOnce_ANewFolderWithContentIsKeptAsideOfTheFolderWhoseMoveHereIsUndone,
 		TestRunOnce_AFolderMadeAgainHereWithContentIsKeptWhenOneDriveMovesAnotherOntoItsPath,
+		TestRunOnce_FoldersOneDriveTurnedInsideOutWithANewFileInsideEndInOneSync,
 		TestRunOnce_AFolderMovedOnBothSidesOntoAnEntryOneDriveDeletedEndsOnce,
 		TestRunOnce_ARotationThroughNestingSplitAcrossTheSidesConverges,
 		TestRunOnce_AFileEditedHereThatBothSidesMovedStaysOneItem,
