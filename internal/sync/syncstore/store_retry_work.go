@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"log/slog"
 	"time"
 
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
@@ -266,6 +267,7 @@ func (s *SyncStore) RecordRetryWorkFailure(
 	if err := tx.Commit(); err != nil {
 		return nil, fmt.Errorf("syncstore: committing retry_work failure for %s: %w", failure.Work.Path, err)
 	}
+	s.logger.Debug("retry_work row saved", retryWorkAttrs(row)...)
 
 	return row, nil
 }
@@ -334,8 +336,37 @@ func (s *SyncStore) RecordBlockedRetryWork(
 	if err := tx.Commit(); err != nil {
 		return nil, fmt.Errorf("syncstore: committing blocked retry_work for %s: %w", work.Path, err)
 	}
+	s.logger.Debug("retry_work row saved", retryWorkAttrs(row)...)
+	if activates != nil {
+		s.logger.Debug("block scope saved", blockScopeAttrs(activates)...)
+	}
 
 	return row, nil
+}
+
+// retryWorkAttrs are the log attributes of a stored retry_work row: when it
+// is due, or the scope that has to end before it is.
+func retryWorkAttrs(row *syncdomain.RetryWorkRow) []any {
+	attrs := []any{
+		slog.String("path", row.Path),
+		slog.String("action_type", row.ActionType.String()),
+		slog.Int("attempt_count", row.AttemptCount),
+		slog.Bool("blocked", row.Blocked),
+	}
+	if row.OldPath != "" {
+		attrs = append(attrs, slog.String("old_path", row.OldPath))
+	}
+	if !row.ScopeKey.IsZero() {
+		attrs = append(attrs, slog.String("scope_key", row.ScopeKey.String()))
+	}
+	if row.ConditionType != "" {
+		attrs = append(attrs, slog.String("condition_type", string(row.ConditionType)))
+	}
+	if !row.Blocked {
+		attrs = append(attrs, storedTimeAttr("next_retry_at", row.NextRetryAt))
+	}
+
+	return attrs
 }
 
 func loadRetryWorkByWorkTx(
@@ -421,6 +452,14 @@ func (s *SyncStore) ClearBlockedRetryWork(
 
 	if err = tx.Commit(); err != nil {
 		return false, fmt.Errorf("syncstore: commit clear blocked retry_work for %s: %w", work.Path, err)
+	}
+
+	if deleted > 0 {
+		s.logger.Debug("blocked retry_work row deleted",
+			slog.String("path", work.Path),
+			slog.String("action_type", work.ActionType.String()),
+			slog.String("scope_key", scopeKey.String()),
+		)
 	}
 
 	return deleted > 0, nil
@@ -529,6 +568,14 @@ func (s *SyncStore) PruneRetryWorkToCurrentActions(
 
 	if err = tx.Commit(); err != nil {
 		return nil, fmt.Errorf("syncstore: committing retry_work prune: %w", err)
+	}
+
+	if len(pruned) > 0 {
+		s.logger.Debug("retry_work pruned: the current plan has no such work",
+			slog.Int("deleted", len(pruned)),
+			slog.Int("kept", len(rows)-len(pruned)),
+			slog.String("first_path", pruned[0].Path),
+		)
 	}
 
 	return pruned, nil

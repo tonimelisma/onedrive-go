@@ -149,9 +149,13 @@ func newShortcutChildArtifactCleanupExecutor(logger *slog.Logger, dataDir string
 		remove:  localpath.Remove,
 		deleteUploadSessions: func(childMountID string, localRoot string) error {
 			sessionStore := driveops.NewSessionStore(dataDir, logger)
-			_, err := sessionStore.DeleteForScope(childMountID, localRoot)
+			deleted, err := sessionStore.DeleteForScope(childMountID, localRoot)
 			if err != nil {
 				return fmt.Errorf("delete upload sessions: %w", err)
+			}
+			if deleted > 0 && logger != nil {
+				logger.Debug("discarded a removed shortcut's unfinished uploads",
+					slog.String("mount_id", childMountID), slog.Int("deleted", deleted))
 			}
 			return nil
 		},
@@ -247,7 +251,11 @@ func (o *Orchestrator) purgeAndAcknowledgeShortcutChildArtifacts(
 	purged := make([]shortcutChildArtifactCleanup, 0, len(cleanups))
 	for _, cleanup := range cleanups {
 		scope := shortcutChildArtifactScope{mountID: cleanup.mountID, localRoot: cleanup.localRoot}
+		o.debugArtifactCleanup("cleaning up a removed shortcut", cleanup,
+			slog.String("source", string(source)), slog.String("reason", string(cleanup.reason)))
 		if err := o.childArtifactCleanupExecutor().purge(ctx, scope); err != nil {
+			o.debugArtifactCleanup("a removed shortcut was not cleaned up; the next pass tries again", cleanup,
+				slog.Any("error", err))
 			errs = append(errs, fmt.Errorf("removed shortcut %s: %w", cleanup.localRoot, err))
 			continue
 		}
@@ -265,6 +273,17 @@ func (o *Orchestrator) purgeAndAcknowledgeShortcutChildArtifacts(
 		o.clearShortcutCleanupDiagnostics(source)
 	}
 	return err
+}
+
+// debugArtifactCleanup records a step of one removed shortcut's cleanup.
+func (o *Orchestrator) debugArtifactCleanup(message string, cleanup shortcutChildArtifactCleanup, attrs ...any) {
+	if o == nil || o.logger == nil {
+		return
+	}
+	o.logger.Debug(message, append([]any{
+		slog.String("mount_id", cleanup.mountID),
+		slog.String("parent_mount_id", cleanup.namespaceID),
+	}, attrs...)...)
 }
 
 func (o *Orchestrator) recordShortcutCleanupDiagnostic(
@@ -347,6 +366,8 @@ func (o *Orchestrator) acknowledgeShortcutChildArtifactCleanups(
 			Ref: cleanup.ackRef,
 		})
 		if err != nil {
+			o.debugArtifactCleanup("the drive did not record that its removed shortcut is cleaned up", cleanup,
+				slog.Any("error", err))
 			errs = append(errs, classifiedShortcutChildCleanupError(
 				shortcutChildArtifactCleanupParentAckFailure,
 				fmt.Sprintf("acknowledge child artifact cleanup for mount %s", cleanup.mountID),
@@ -355,6 +376,7 @@ func (o *Orchestrator) acknowledgeShortcutChildArtifactCleanups(
 			continue
 		}
 		childWork.receive(parentID, snapshot)
+		o.debugArtifactCleanup("the drive recorded that its removed shortcut is cleaned up", cleanup)
 	}
 	return errors.Join(errs...)
 }

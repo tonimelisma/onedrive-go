@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"time"
 
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
@@ -45,7 +46,7 @@ func (s *SyncStore) ReleaseScopeWork(
 		return nil, false, countErr
 	}
 	if remaining == 0 {
-		if deleteErr := deleteBlockScopeWithRunner(ctx, tx, scopeKey); deleteErr != nil {
+		if _, deleteErr := deleteBlockScopeWithRunner(ctx, tx, scopeKey); deleteErr != nil {
 			return nil, false, deleteErr
 		}
 	}
@@ -53,6 +54,14 @@ func (s *SyncStore) ReleaseScopeWork(
 	if err = tx.Commit(); err != nil {
 		return nil, false, fmt.Errorf("syncstore: committing release-scope for %s: %w", wire, err)
 	}
+
+	s.logger.Debug("blocked work released",
+		slog.String("scope_key", wire),
+		slog.Int("requested", len(work)),
+		slog.Int("released", len(released)),
+		slog.Int("still_blocked", remaining),
+		slog.Bool("scope_removed", remaining == 0),
+	)
 
 	return released, remaining == 0, nil
 }
@@ -87,12 +96,20 @@ func (s *SyncStore) DiscardScope(ctx context.Context, scopeKey syncdomain.ScopeK
 	if err != nil {
 		return nil, err
 	}
-	if deleteErr := deleteBlockScopeWithRunner(ctx, tx, scopeKey); deleteErr != nil {
+	scopeRows, deleteErr := deleteBlockScopeWithRunner(ctx, tx, scopeKey)
+	if deleteErr != nil {
 		return nil, deleteErr
 	}
 
 	if err = tx.Commit(); err != nil {
 		return nil, fmt.Errorf("syncstore: committing discard-scope for %s: %w", wire, err)
+	}
+
+	if len(deleted) > 0 || scopeRows > 0 {
+		s.logger.Debug("block scope discarded with the work blocked under it",
+			slog.String("scope_key", wire),
+			slog.Int("deleted", len(deleted)),
+		)
 	}
 
 	return deleted, nil
@@ -116,9 +133,11 @@ func (s *SyncStore) PruneBlockScopesWithoutBlockedWork(ctx context.Context) erro
 			continue
 		}
 
-		if err := deleteBlockScopeWithRunner(ctx, s.db, block.Key); err != nil {
+		if _, err := deleteBlockScopeWithRunner(ctx, s.db, block.Key); err != nil {
 			return fmt.Errorf("syncstore: pruning block scope %s without blocked work: %w", block.Key.String(), err)
 		}
+		s.logger.Debug("block scope deleted: no work is blocked under it",
+			slog.String("scope_key", block.Key.String()))
 	}
 
 	return nil

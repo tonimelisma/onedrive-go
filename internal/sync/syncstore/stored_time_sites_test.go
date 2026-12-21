@@ -44,6 +44,7 @@ func TestStoredTimes_EveryDecodeIsDeclared(t *testing.T) {
 	declared := map[string]map[string]int{
 		"internal/sync/syncdomain/domain_stored_time.go":         {decodesRangeBound: 2, decodesRemoteModTime: 1},
 		"internal/sync/syncstore/block_scope_rows.go":            {decodesOrderedTime: 1},
+		"internal/sync/syncstore/store_sql_encoding.go":          {decodesOrderedTime: 1},
 		"internal/sync/engine_runtime_lifecycle.go":              {decodesOrderedTime: 1},
 		"internal/sync/internal/syncsched/admission.go":          {decodesOrderedTime: 1},
 		"internal/sync/engine_watch_maintenance.go":              {decodesOrderedTime: 3},

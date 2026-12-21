@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"log/slog"
 	"time"
 
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
@@ -139,6 +140,7 @@ func (s *SyncStore) CommitObservationCursor(
 		return ensureErr
 	}
 
+	previousCursor := state.Cursor
 	state.Cursor = cursor
 	if writeErr := s.writeObservationStateTx(ctx, tx, state); writeErr != nil {
 		return writeErr
@@ -146,6 +148,13 @@ func (s *SyncStore) CommitObservationCursor(
 
 	if err = tx.Commit(); err != nil {
 		return fmt.Errorf("syncstore: committing observation cursor transaction: %w", err)
+	}
+	// The cursor is a delta link, which can carry a token: never its value.
+	if previousCursor != cursor {
+		s.logger.Debug("observation cursor saved",
+			slog.String("drive_id", driveID.String()),
+			slog.Bool("first", previousCursor == ""),
+		)
 	}
 
 	return nil
@@ -166,7 +175,8 @@ func (s *SyncStore) MarkFullRemoteRefresh(
 	at time.Time,
 	mode syncdomain.RemoteObservationMode,
 ) error {
-	return s.markObservationRefresh(
+	var nextRefresh int64
+	err := s.markObservationRefresh(
 		ctx,
 		driveID,
 		"syncstore: beginning full remote refresh transaction",
@@ -174,8 +184,19 @@ func (s *SyncStore) MarkFullRemoteRefresh(
 		"syncstore: committing full remote refresh transaction",
 		func(state *syncdomain.ObservationState) {
 			applyRemoteRefreshSchedule(state, at, mode)
+			nextRefresh = state.NextFullRemoteRefreshAt
 		},
 	)
+	if err != nil {
+		return err
+	}
+	s.logger.Debug("full remote refresh recorded",
+		slog.String("drive_id", driveID.String()),
+		slog.String("mode", string(mode)),
+		storedTimeAttr("next_refresh_at", nextRefresh),
+	)
+
+	return nil
 }
 
 // RecordFullRefreshOrphans records whether a full refresh left an orphan it
@@ -191,6 +212,8 @@ func (s *SyncStore) RecordFullRefreshOrphans(
 	undecided bool,
 ) (bool, error) {
 	changed := false
+	var streakBefore, streak int
+	var nextRefresh int64
 	err := s.markObservationRefresh(
 		ctx,
 		driveID,
@@ -198,20 +221,36 @@ func (s *SyncStore) RecordFullRefreshOrphans(
 		"syncstore: rollback undecided-orphan refresh transaction",
 		"syncstore: committing undecided-orphan refresh transaction",
 		func(state *syncdomain.ObservationState) {
+			streakBefore = state.UndecidedRefreshStreak
 			if !undecided {
 				state.UndecidedRefreshStreak = 0
 				return
 			}
 			state.UndecidedRefreshStreak++
+			streak = state.UndecidedRefreshStreak
 			deadline := syncdomain.StoredTimeNano(at.Add(undecidedRefreshDelay(state.UndecidedRefreshStreak)))
 			if !syncdomain.StoredTimeIsSet(state.NextFullRemoteRefreshAt) || state.NextFullRemoteRefreshAt > deadline {
 				state.NextFullRemoteRefreshAt = deadline
 				changed = true
 			}
+			nextRefresh = state.NextFullRemoteRefreshAt
 		},
 	)
+	if err != nil {
+		return changed, err
+	}
+	switch {
+	case undecided:
+		s.logger.Debug("full remote refresh left an orphan undecided",
+			slog.Int("streak", streak),
+			slog.Bool("deadline_moved", changed),
+			storedTimeAttr("next_refresh_at", nextRefresh),
+		)
+	case streakBefore > 0:
+		s.logger.Debug("full remote refresh decided every orphan", slog.Int("ended_streak", streakBefore))
+	}
 
-	return changed, err
+	return changed, nil
 }
 
 // undecidedRefreshDelay is how soon a full refresh follows the streak-th
@@ -253,6 +292,13 @@ func (s *SyncStore) ClampFullRemoteRefreshDeadline(
 			}
 		},
 	)
+	if err == nil && changed {
+		s.logger.Debug("full remote refresh pulled forward",
+			slog.String("drive_id", driveID.String()),
+			storedTimeAttr("next_refresh_at", deadline),
+		)
+	}
+
 	return changed, err
 }
 
@@ -493,17 +539,33 @@ func bindSyncRootIdentityTx(
 // A disk gone for good is let go of by removing its folder, which the next
 // snapshot prunes (recordMountBoundariesTx).
 func (s *SyncStore) ClearSyncRootIdentity(ctx context.Context) error {
-	return s.updateObservationState(ctx, func(state *syncdomain.ObservationState) {
+	wasBound := false
+	if err := s.updateObservationState(ctx, func(state *syncdomain.ObservationState) {
+		wasBound = state.SyncRootIdentity != nil
 		state.SyncRootIdentity = nil
 		state.SyncRootRebind = true
-	})
+	}); err != nil {
+		return err
+	}
+	s.logger.Debug("sync folder identity cleared; the next start binds the folder it finds",
+		slog.Bool("was_bound", wasBound))
+
+	return nil
 }
 
 func (s *SyncStore) MarkLocalTruthSuspect(ctx context.Context, reason string) error {
-	return s.updateObservationState(ctx, func(state *syncdomain.ObservationState) {
+	wasComplete := false
+	if err := s.updateObservationState(ctx, func(state *syncdomain.ObservationState) {
+		wasComplete = state.LocalTruthComplete
 		state.LocalTruthComplete = false
 		state.LocalTruthRecoveryReason = reason
-	})
+	}); err != nil {
+		return err
+	}
+	s.logger.Debug("local truth marked suspect; a full local scan restores it",
+		slog.String("reason", reason), slog.Bool("was_complete", wasComplete))
+
+	return nil
 }
 
 func (s *SyncStore) updateObservationState(

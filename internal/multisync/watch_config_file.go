@@ -94,6 +94,7 @@ func watchConfigReloadTriggers(ctx context.Context, watch configReloadWatch) (<-
 		}
 
 		poll := configFilePoll{last: readStamp(watch.path)}
+		present := poll.last.exists
 		for {
 			select {
 			case <-ctx.Done():
@@ -105,7 +106,12 @@ func watchConfigReloadTriggers(ctx context.Context, watch configReloadWatch) (<-
 				if watch.path == "" {
 					continue
 				}
-				if poll.observe(readStamp(watch.path)) {
+				current := readStamp(watch.path)
+				if current.exists != present {
+					present = current.exists
+					watch.logConfigFilePresence(present)
+				}
+				if poll.observe(current) {
 					sendLatest(triggers, "config file changed")
 				}
 			}
@@ -117,6 +123,19 @@ func watchConfigReloadTriggers(ctx context.Context, watch configReloadWatch) (<-
 		cancel()
 		<-done
 	}
+}
+
+// logConfigFilePresence records that the config file went away, which reloads
+// nothing, or came back.
+func (w configReloadWatch) logConfigFilePresence(present bool) {
+	if w.logger == nil {
+		return
+	}
+	message := "the config file is gone; keeping the running settings until it is back"
+	if present {
+		message = "the config file is back"
+	}
+	w.logger.Debug(message, slog.String("path", w.path))
 }
 
 // configFilePoll decides, one poll at a time, when an edit is complete. An

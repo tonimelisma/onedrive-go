@@ -156,6 +156,9 @@ func startControlSocketServer(ctx context.Context, cfg *controlServerConfig) (*c
 	if listen == nil {
 		listen = listenControlSocket
 	}
+	// A socket file under a lock nobody held is what an owner that did not
+	// shut down cleanly left behind.
+	_, leftoverErr := localpath.Stat(path)
 	listener, err := listen(ctx, path)
 	if err != nil {
 		return nil, errors.Join(err, lock.release())
@@ -195,6 +198,12 @@ func startControlSocketServer(ctx context.Context, cfg *controlServerConfig) (*c
 			reportControlServeEnd(logger, path, cfg.fatal, serveErr)
 		}
 	}()
+	if logger != nil {
+		logger.Debug("control channel listening; this process owns the sync",
+			slog.String("path", path),
+			slog.Bool("replaced_leftover_socket", leftoverErr == nil),
+		)
+	}
 
 	return control, nil
 }
@@ -388,6 +397,12 @@ func (s *controlSocketServer) Close(ctx context.Context) error {
 			slog.Any("error", dirErr),
 		)
 	}
+	if s.logger != nil {
+		s.logger.Debug("control channel closed; this process no longer owns the sync",
+			slog.String("path", s.path),
+			slog.Bool("clean", err == nil),
+		)
+	}
 
 	return err
 }
@@ -419,10 +434,14 @@ func (o *Orchestrator) startControlServer(
 	}
 
 	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		o.handleControlRequest(w, r, mode, commands)
+		answer := &controlAnswerRecorder{ResponseWriter: w}
+		started := o.clockNow()
+		// Deferred, so a handler that panicked is recorded as unanswered.
+		defer func() { o.logControlRequest(r, answer, o.clockNow().Sub(started)) }()
+		o.handleControlRequest(answer, r, mode, commands)
 	})
 
-	return startControlSocketServer(ctx, &controlServerConfig{
+	server, err := startControlSocketServer(ctx, &controlServerConfig{
 		path:     o.cfg.ControlSocketPath,
 		handler:  handler,
 		logger:   o.logger,
@@ -430,6 +449,54 @@ func (o *Orchestrator) startControlServer(
 		fatal:    fatal,
 		listen:   o.controlListen,
 	})
+	if err != nil {
+		o.logger.Debug("control channel did not start",
+			slog.String("path", o.cfg.ControlSocketPath),
+			slog.String("owner_mode", string(mode)),
+			slog.Any("error", err),
+		)
+	}
+
+	return server, err
+}
+
+// controlAnswerRecorder keeps what one control request was answered with, for
+// its log record. Unwrap lets http.ResponseController reach the connection's
+// deadlines (extendControlWriteDeadline).
+type controlAnswerRecorder struct {
+	http.ResponseWriter
+	// status is 0 until an answer starts, and stays 0 for a client that went
+	// away first.
+	status int
+	// mutation is the answer to a request that asks for a change, or an error.
+	mutation synccontrol.MutationResponse
+}
+
+func (r *controlAnswerRecorder) WriteHeader(status int) {
+	r.status = status
+	r.ResponseWriter.WriteHeader(status)
+}
+
+func (r *controlAnswerRecorder) Unwrap() http.ResponseWriter { return r.ResponseWriter }
+
+// logControlRequest leaves the one record of a control request. The body is
+// never in it: a confirmation of held deletes carries a token.
+func (o *Orchestrator) logControlRequest(r *http.Request, answer *controlAnswerRecorder, took time.Duration) {
+	attrs := []any{
+		slog.String("method", r.Method),
+		slog.String("path", r.URL.Path),
+		slog.Int("status", answer.status),
+	}
+	if answer.mutation.Status != "" {
+		attrs = append(attrs, slog.String("answer", string(answer.mutation.Status)))
+	}
+	if answer.mutation.Code != "" {
+		attrs = append(attrs,
+			slog.String("code", string(answer.mutation.Code)),
+			slog.String("message", answer.mutation.Message),
+		)
+	}
+	o.logger.Debug("control request", append(attrs, slog.Duration("duration", took))...)
 }
 
 func (o *Orchestrator) handleControlRequest(
@@ -484,6 +551,11 @@ func (o *Orchestrator) handleControlRequest(
 	case response := <-cmd.response:
 		if response.confirmTarget != nil {
 			response = confirmHeldDeletes(r.Context(), response.confirmTarget, cmd.confirmDeletes, timeouts.confirm)
+			o.logger.Debug("held deletes confirmation handed to the drive",
+				slog.String("mount_id", cmd.confirmDeletes.Drive),
+				slog.Int("count", cmd.confirmDeletes.Count),
+				slog.Bool("confirmed", response.Err == nil),
+			)
 		}
 		writeControlResponse(w, response)
 	case <-answerTimer.C:
@@ -652,6 +724,11 @@ func responseStatus(status int) int {
 // purpose: the status line has already gone out, so the only failure left is
 // a client that went away, and there is nobody left to tell.
 func writeJSON(w http.ResponseWriter, status int, body any) {
+	if recorder, ok := w.(*controlAnswerRecorder); ok {
+		if mutation, isMutation := body.(synccontrol.MutationResponse); isMutation {
+			recorder.mutation = mutation
+		}
+	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
 	if err := json.NewEncoder(w).Encode(body); err != nil {

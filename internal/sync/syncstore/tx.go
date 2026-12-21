@@ -102,6 +102,17 @@ func finalizeTxRollback(err error, tx txRollbacker, action string) error {
 	return errors.Join(err, rollbackErr)
 }
 
+// changedRows is how many rows result changed, for a log record: a driver that
+// cannot say reports none, and the write itself was checked by its caller.
+func changedRows(result sql.Result) int64 {
+	changed, err := result.RowsAffected()
+	if err != nil {
+		return 0
+	}
+
+	return changed
+}
+
 // record records the transaction's time from begin to now on its collector,
 // the first time it is called.
 func (tx *perfTx) record() {

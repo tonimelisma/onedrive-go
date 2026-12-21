@@ -3,6 +3,7 @@ package syncstore
 import (
 	"context"
 	"fmt"
+	"log/slog"
 
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 )
@@ -44,6 +45,10 @@ func (s *SyncStore) NewLocalHashCache(ctx context.Context) (*storeLocalHashCache
 		return nil, fmt.Errorf("syncstore: iterating the local hash cache: %w", err)
 	}
 
+	if len(entries) > 0 {
+		s.logger.Debug("local hash cache loaded", slog.Int("entries", len(entries)))
+	}
+
 	return &storeLocalHashCache{store: s, entries: entries}, nil
 }
 
@@ -80,20 +85,22 @@ func (c *storeLocalHashCache) Record(ctx context.Context, entries []syncdomain.L
 	if err = tx.Commit(); err != nil {
 		return fmt.Errorf("syncstore: commit local hash cache transaction: %w", err)
 	}
+	c.store.logger.Debug("local hashes cached", slog.Int("entries", len(entries)))
 
 	return nil
 }
 
 // pruneLocalHashCacheTx drops cached hashes the baseline now owns and those
 // of files the committed local snapshot no longer has. It runs inside the
-// snapshot's own transaction.
-func pruneLocalHashCacheTx(ctx context.Context, tx sqlTxRunner) error {
-	if _, err := tx.ExecContext(ctx,
+// snapshot's own transaction, and returns how many it dropped.
+func pruneLocalHashCacheTx(ctx context.Context, tx sqlTxRunner) (int64, error) {
+	result, err := tx.ExecContext(ctx,
 		`DELETE FROM local_hash_cache
 		 WHERE path IN (SELECT path FROM baseline)
-		    OR path NOT IN (SELECT path FROM local_state)`); err != nil {
-		return fmt.Errorf("syncstore: pruning the local hash cache: %w", err)
+		    OR path NOT IN (SELECT path FROM local_state)`)
+	if err != nil {
+		return 0, fmt.Errorf("syncstore: pruning the local hash cache: %w", err)
 	}
 
-	return nil
+	return changedRows(result), nil
 }

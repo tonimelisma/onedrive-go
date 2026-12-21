@@ -63,6 +63,11 @@ func (o *Orchestrator) startNextWatchRunner(
 ) (*watchRunner, error) {
 	generation := o.nextWatchRunnerGeneration()
 	o.attachParentChildWorkSink(mount, generation, childWork, runnerEvents, nil)
+	o.logger.Debug("starting watch runner",
+		slog.String("mount_id", mount.id().String()),
+		slog.Uint64("generation", generation),
+		slog.Bool("final_drain", mount.isFinalDrainChild()),
+	)
 
 	return o.startWatchRunner(ctx, mount, generation, mode, opts, runnerEvents)
 }
@@ -81,6 +86,7 @@ func (o *Orchestrator) startWatchRunner(
 ) (*watchRunner, error) {
 	endStep := o.heartbeat.beatFor("starting a drive", watchRunnerStartStepLimit)
 	defer endStep()
+	startingAt := o.clockNow()
 	if err := o.requireAccountInCatalog(mount); err != nil {
 		return nil, err
 	}
@@ -160,20 +166,39 @@ func (o *Orchestrator) startWatchRunner(
 			// Reported once, in user words, by handleWatchRunnerEvent.
 			o.logger.Debug("watch runner exited",
 				slog.String("mount_id", mount.id().String()),
+				slog.Uint64("generation", generation),
 				slog.Any("error", runErr),
 			)
 			sendWatchRunnerEvent(mountCtx, runnerEvents, watchRunnerEvent{
 				mountID: mount.id(), generation: generation, err: runErr,
 			})
+			return
 		}
+		o.logWatchRunnerReturn(mount, generation, mountCtx.Err() != nil, runErr)
 	}()
 
 	o.logger.Info("Started syncing drive",
 		slog.String("drive", mount.label()),
 		slog.String("mount_id", mount.id().String()),
+		slog.Uint64("generation", generation),
+		slog.Duration("duration", wr.startedAt.Sub(startingAt)),
 	)
 
 	return wr, nil
+}
+
+// logWatchRunnerReturn records a runner that ended without a failure to
+// report: it was told to stop, or its engine returned on its own.
+func (o *Orchestrator) logWatchRunnerReturn(mount *mountSpec, generation uint64, canceled bool, runErr error) {
+	attrs := []any{
+		slog.String("mount_id", mount.id().String()),
+		slog.Uint64("generation", generation),
+		slog.Bool("canceled", canceled),
+	}
+	if runErr != nil {
+		attrs = append(attrs, slog.Any("error", runErr))
+	}
+	o.logger.Debug("watch runner returned", attrs...)
 }
 
 // sendWatchRunnerEvent hands event to the watch loop, or drops it once

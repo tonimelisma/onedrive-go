@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"log/slog"
 
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 	"github.com/tonimelisma/onedrive-go/internal/synctree"
@@ -102,12 +103,12 @@ func (s *SyncStore) CommitLocalSnapshot(
 		err = finalizeTxRollback(err, tx, "syncstore: rollback local_state transaction")
 	}()
 
-	backfilled, err := s.commitLocalSnapshotTx(ctx, tx, commit, &result)
+	change, err := s.commitLocalSnapshotTx(ctx, tx, commit, &result)
 	if err != nil {
 		return result, err
 	}
 	var patch baselineCachePatch
-	if backfilled > 0 {
+	if change.identitiesBackfilled > 0 {
 		patch, err = s.reloadPatchTx(ctx, tx)
 		if err != nil {
 			return result, fmt.Errorf("syncstore: reloading baseline cache after identity backfill: %w", err)
@@ -118,74 +119,110 @@ func (s *SyncStore) CommitLocalSnapshot(
 		return result, fmt.Errorf("syncstore: committing local_state transaction: %w", err)
 	}
 	s.applyBaselineCachePatch(patch)
+	// An idle safety scan commits a snapshot that changes nothing, every few
+	// minutes: no record.
+	if change != (localSnapshotChange{}) {
+		s.logger.Debug("local snapshot committed",
+			slog.Int("rows", len(commit.Rows)),
+			slog.Int("upserted", change.upserted),
+			slog.Int("deleted", change.deleted),
+			slog.Bool("findings_changed", change.findingsChanged),
+			slog.Int64("identities_backfilled", change.identitiesBackfilled),
+			slog.Bool("local_truth_restored", change.truthRestored),
+			slog.Bool("sync_root_bound", change.syncRootBound),
+			slog.Int64("kept_folders_forgotten", change.keptFoldersForgotten),
+			slog.Int64("cached_hashes_dropped", change.cachedHashesDropped),
+			slog.Int64("mounts_recorded", change.mountsRecorded),
+			slog.Int64("mounts_forgotten", change.mountsForgotten),
+			slog.Duration("duration", syncdomain.WallSince(tx.startedAt)),
+		)
+	}
 
 	return result, nil
 }
 
+// localSnapshotChange is what committing one local snapshot changed in the
+// store. Its zero value is a snapshot equal to what the store already held.
+type localSnapshotChange struct {
+	upserted             int
+	deleted              int
+	findingsChanged      bool
+	truthRestored        bool
+	syncRootBound        bool
+	identitiesBackfilled int64
+	keptFoldersForgotten int64
+	cachedHashesDropped  int64
+	mountsRecorded       int64
+	mountsForgotten      int64
+}
+
 // commitLocalSnapshotTx writes one snapshot inside tx, in the order
-// CommitLocalSnapshot names, fills result, and returns how many baseline
-// rows got their filesystem identity backfilled.
+// CommitLocalSnapshot names, fills result, and returns what it changed.
 func (s *SyncStore) commitLocalSnapshotTx(
 	ctx context.Context,
 	tx sqlTxRunner,
 	commit *LocalSnapshotCommit,
 	result *LocalSnapshotCommitResult,
-) (int64, error) {
-	var err error
+) (localSnapshotChange, error) {
+	var change localSnapshotChange
 	if commit.Findings != nil {
-		if result.FindingsChanged, err = s.reconcileObservationFindingsTx(ctx, tx, commit.Findings); err != nil {
-			return 0, err
+		plan, err := s.reconcileObservationFindingsTx(ctx, tx, commit.Findings)
+		if err != nil {
+			return change, err
 		}
+		change.findingsChanged = plan.changesIssues
+		result.FindingsChanged = plan.changesIssues
 	}
-	changed, backfilled, err := replaceLocalTruthTx(ctx, tx, commit.Rows)
-	if err != nil {
-		return 0, err
+	if err := replaceLocalTruthTx(ctx, tx, commit.Rows, &change); err != nil {
+		return change, err
 	}
-	result.RowsChanged = changed
+	// Restoring complete local truth is a change even when no row moved:
+	// work held or superseded while truth was suspect needs a replan.
+	result.RowsChanged = change.upserted > 0 || change.deleted > 0 || change.truthRestored
 	if commit.Bind != nil {
-		if result.Bound, err = bindSyncRootIdentityTx(ctx, tx, *commit.Bind); err != nil {
-			return 0, err
+		bound, err := bindSyncRootIdentityTx(ctx, tx, *commit.Bind)
+		if err != nil {
+			return change, err
 		}
+		result.Bound = bound
+		change.syncRootBound = true
 	}
-	if recordErr := recordMountBoundariesTx(ctx, tx, commit.CrossedMounts); recordErr != nil {
-		return 0, recordErr
+	if err := recordMountBoundariesTx(ctx, tx, commit.CrossedMounts, &change); err != nil {
+		return change, err
 	}
-	if result.MountBoundaries, err = listMountBoundariesTx(ctx, tx); err != nil {
-		return 0, err
+	boundaries, err := listMountBoundariesTx(ctx, tx)
+	if err != nil {
+		return change, err
 	}
+	result.MountBoundaries = boundaries
 
-	return backfilled, nil
+	return change, nil
 }
 
 // replaceLocalTruthTx writes the snapshot's rows and what follows from them:
-// the prunes, the identity backfill and the complete-truth mark. It reports
-// whether anything changed and how many baseline rows were backfilled.
+// the prunes, the identity backfill and the complete-truth mark. It adds what
+// it changed to change.
 func replaceLocalTruthTx(
 	ctx context.Context,
 	tx sqlTxRunner,
 	rows []syncdomain.LocalStateRow,
-) (bool, int64, error) {
-	changed, err := replaceLocalStateTx(ctx, tx, rows)
-	if err != nil {
-		return false, 0, err
+	change *localSnapshotChange,
+) (err error) {
+	if change.upserted, change.deleted, err = replaceLocalStateTx(ctx, tx, rows); err != nil {
+		return err
 	}
-	if pruneErr := pruneKeptLocalFoldersTx(ctx, tx); pruneErr != nil {
-		return false, 0, pruneErr
+	if change.keptFoldersForgotten, err = pruneKeptLocalFoldersTx(ctx, tx); err != nil {
+		return err
 	}
-	if pruneErr := pruneLocalHashCacheTx(ctx, tx); pruneErr != nil {
-		return false, 0, pruneErr
+	if change.cachedHashesDropped, err = pruneLocalHashCacheTx(ctx, tx); err != nil {
+		return err
 	}
-	backfilled, err := backfillBaselineIdentityTx(ctx, tx)
-	if err != nil {
-		return false, 0, err
+	if change.identitiesBackfilled, err = backfillBaselineIdentityTx(ctx, tx); err != nil {
+		return err
 	}
-	becameComplete, err := markLocalTruthCompleteTx(ctx, tx)
-	if err != nil {
-		return false, 0, err
-	}
-	// Restoring complete local truth is a change even when no row moved:
-	// work held or superseded while truth was suspect needs a replan.
-	return changed || becameComplete, backfilled, nil
+	change.truthRestored, err = markLocalTruthCompleteTx(ctx, tx)
+
+	return err
 }
 
 // backfillBaselineIdentityTx attaches the full snapshot's filesystem identity
@@ -310,12 +347,18 @@ func (s *SyncStore) ApplyLocalStatePatch(
 	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("syncstore: committing local_state patch transaction: %w", err)
 	}
+	if len(rows) > 0 || len(deletedPrefixes) > 0 {
+		s.logger.Debug("local changes committed",
+			slog.Int("rows", len(rows)),
+			slog.Int("deleted_prefixes", len(deletedPrefixes)),
+		)
+	}
 
 	return nil
 }
 
 // replaceLocalStateTx makes local_state equal rows by writing only the
-// difference, and reports whether anything changed.
+// difference, and returns how many rows it wrote and how many it deleted.
 //
 // It used to delete every row and re-insert the snapshot. Watch mode applies
 // a full snapshot at every five-minute safety scan, so an idle 100k-file tree
@@ -325,10 +368,10 @@ func replaceLocalStateTx(
 	ctx context.Context,
 	tx sqlTxRunner,
 	rows []syncdomain.LocalStateRow,
-) (bool, error) {
+) (upserted, deleted int, err error) {
 	current, err := listLocalStateRows(ctx, tx)
 	if err != nil {
-		return false, err
+		return 0, 0, err
 	}
 
 	stored := make(map[string]syncdomain.LocalStateRow, len(current))
@@ -336,7 +379,6 @@ func replaceLocalStateTx(
 		stored[current[i].Path] = current[i]
 	}
 
-	changed := false
 	for i := range rows {
 		if old, ok := stored[rows[i].Path]; ok {
 			delete(stored, rows[i].Path)
@@ -345,19 +387,19 @@ func replaceLocalStateTx(
 			}
 		}
 		if err := upsertLocalStateRowTx(ctx, tx, rows[i]); err != nil {
-			return false, err
+			return 0, 0, err
 		}
-		changed = true
+		upserted++
 	}
 
 	for path := range stored {
 		if err := deleteLocalStatePathTx(ctx, tx, path); err != nil {
-			return false, err
+			return 0, 0, err
 		}
-		changed = true
+		deleted++
 	}
 
-	return changed, nil
+	return upserted, deleted, nil
 }
 
 func upsertLocalStateRowsTx(ctx context.Context, tx sqlTxRunner, rows []syncdomain.LocalStateRow) error {
@@ -543,16 +585,21 @@ func scanLocalStateRow(
 // filesystem, and forgets flags for folders that are neither synced nor
 // present any more. A flag outlives an unmount on purpose: it is what tells
 // the next scan that the empty folder is a disk that is not mounted.
-func recordMountBoundariesTx(ctx context.Context, tx sqlTxRunner, crossed []string) error {
+func recordMountBoundariesTx(ctx context.Context, tx sqlTxRunner, crossed []string, change *localSnapshotChange) error {
 	for _, boundary := range crossed {
-		if _, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO mount_boundaries (path) VALUES (?)`, boundary); err != nil {
+		result, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO mount_boundaries (path) VALUES (?)`, boundary)
+		if err != nil {
 			return fmt.Errorf("syncstore: recording mount boundary %s: %w", boundary, err)
 		}
+		change.mountsRecorded += changedRows(result)
 	}
-	if _, err := tx.ExecContext(ctx, `DELETE FROM mount_boundaries
-		WHERE path NOT IN (SELECT path FROM baseline) AND path NOT IN (SELECT path FROM local_state)`); err != nil {
+	result, err := tx.ExecContext(ctx, `DELETE FROM mount_boundaries
+		WHERE path NOT IN (SELECT path FROM baseline) AND path NOT IN (SELECT path FROM local_state)`)
+	if err != nil {
 		return fmt.Errorf("syncstore: pruning mount boundaries: %w", err)
 	}
+	change.mountsForgotten = changedRows(result)
+
 	return nil
 }
 
@@ -591,16 +638,18 @@ func queryPathsTx(ctx context.Context, runner sqlTxRunner, query, what string) (
 // pruneKeptLocalFoldersTx forgets kept folders (recordKeptLocalFolderTx) that
 // a full snapshot no longer shows as the same folder at the same path: one
 // the user deleted, moved or replaced. The kept row is aliased b so the one
-// SQL identity rule, sqlSameLocalEntryL, decides "the same folder".
-func pruneKeptLocalFoldersTx(ctx context.Context, tx sqlTxRunner) error {
-	if _, err := tx.ExecContext(ctx, `DELETE FROM kept_local_folders AS b
+// SQL identity rule, sqlSameLocalEntryL, decides "the same folder". It returns
+// how many it forgot.
+func pruneKeptLocalFoldersTx(ctx context.Context, tx sqlTxRunner) (int64, error) {
+	result, err := tx.ExecContext(ctx, `DELETE FROM kept_local_folders AS b
 		WHERE NOT EXISTS (
 			SELECT 1 FROM local_state l
 			WHERE l.path = b.path AND l.item_type = 'folder' AND l.local_has_identity = 1
 				AND `+sqlSameLocalEntryL+`
-		)`); err != nil {
-		return fmt.Errorf("syncstore: pruning kept local folders: %w", err)
+		)`)
+	if err != nil {
+		return 0, fmt.Errorf("syncstore: pruning kept local folders: %w", err)
 	}
 
-	return nil
+	return changedRows(result), nil
 }

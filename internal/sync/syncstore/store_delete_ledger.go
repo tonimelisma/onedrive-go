@@ -3,6 +3,7 @@ package syncstore
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"time"
 
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
@@ -82,8 +83,13 @@ func (s *SyncStore) RecentUnconfirmedDeletes(ctx context.Context, since time.Tim
 // user has just confirmed a held set there, which reviewed what went before.
 func (s *SyncStore) ClearDeleteLedger(ctx context.Context, sides []syncdomain.DeleteSafetySide) error {
 	for _, side := range sides {
-		if _, err := s.db.ExecContext(ctx, `DELETE FROM delete_ledger WHERE side = ?`, string(side)); err != nil {
+		result, err := s.db.ExecContext(ctx, `DELETE FROM delete_ledger WHERE side = ?`, string(side))
+		if err != nil {
 			return fmt.Errorf("syncstore: clearing the %s delete ledger: %w", side, err)
+		}
+		if cleared := changedRows(result); cleared > 0 {
+			s.logger.Debug("delete ledger cleared after a confirmation",
+				slog.String("side", string(side)), slog.Int64("deleted", cleared))
 		}
 	}
 

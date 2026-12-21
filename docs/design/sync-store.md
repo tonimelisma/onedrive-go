@@ -1202,6 +1202,25 @@ The target architecture prefers a new store generation plus explicit reset over
 compatibility bridges. New DBs bootstrap directly into the current schema.
 Non-canonical stores are rejected loudly at the store boundary.
 
+## Logging
+
+Every committed change of durable state leaves one debug record, written after
+the commit: counts for a bulk write, the path and the key for a single row,
+and the reason for a delete or a prune. A transaction that changed nothing (an
+idle safety scan's snapshot, the same cursor or findings again) leaves none,
+so an idle watch stays quiet. Where the engine already records the outcome of
+a write, such as a resolved `retry_work` row, the store adds nothing.
+
+- An open is Info: `sync store initialized` with the path, whether the store
+  was created, the schema generation, the row counts and the duration. The
+  integrity check, a refused store and the close are Debug.
+- A stored time is logged as a time, or as `none` when the row holds none.
+- The observation cursor is a delta link, which can carry a token: records say
+  that it moved, never its value. Records hold no SQL arguments.
+
+`syncverify` leaves one debug record per file that differs from the baseline
+and one summary per run.
+
 ## What The Store Does Not Own
 
 The store does not own:

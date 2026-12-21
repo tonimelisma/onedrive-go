@@ -74,6 +74,13 @@ func (o *Orchestrator) retireWatchRunner(ctx context.Context, runners map[mountI
 	}
 
 	delete(runners, id)
+	now := o.clockNow()
+	o.logger.Debug("watch runner stopped and its sync state closed",
+		slog.String("mount_id", id.String()),
+		slog.Uint64("generation", wr.generation),
+		slog.Duration("duration", now.Sub(wr.stopRequestedAt)),
+		slog.Duration("ran_for", wr.stopRequestedAt.Sub(wr.startedAt)),
+	)
 	return nil
 }
 
@@ -86,6 +93,10 @@ func (o *Orchestrator) requestWatchRunnerStop(wr *watchRunner) {
 	}
 	wr.stopRequestedAt = o.clockNow()
 	wr.cancel()
+	o.logger.Debug("asked watch runner to stop",
+		slog.String("mount_id", wr.mount.id().String()),
+		slog.Uint64("generation", wr.generation),
+	)
 }
 
 // markWatchRunnerStuck records that wr missed a bound and returns the error
@@ -142,7 +153,8 @@ func (o *Orchestrator) stopInactiveWatchRunners(
 		if wr.mount.projectionKind() == MountProjectionChild {
 			_, parentRestarting = restartingParents[wr.mount.childParentMountID()]
 		}
-		if next, ok := runnable[id]; ok && !parentRestarting {
+		next, ok := runnable[id]
+		if ok && !parentRestarting {
 			if mountSpecsEquivalentForWatchRestart(wr.mount, next) {
 				wr.mount = next
 				continue
@@ -155,9 +167,10 @@ func (o *Orchestrator) stopInactiveWatchRunners(
 		o.logger.Info("Stopped syncing drive",
 			slog.String("drive", wr.mount.label()),
 			slog.String("mount_id", id.String()),
+			slog.String("reason", stopReason(ok, parentRestarting)),
 		)
 
-		if _, stillSelected := runnable[id]; !stillSelected {
+		if !ok {
 			o.forgetRunnerRestart(id)
 		}
 		if wr.mount.projectionKind() == MountProjectionStandalone {
@@ -167,6 +180,20 @@ func (o *Orchestrator) stopInactiveWatchRunners(
 	}
 
 	return stopped, nil
+}
+
+// stopReason is why a reconcile stopped a runner: its parent drive stops or
+// restarts and takes it along, or the mount set no longer has it (removed or
+// paused), or has it with other settings.
+func stopReason(stillSelected, parentRestarting bool) string {
+	switch {
+	case parentRestarting:
+		return "parent_drive_stopping"
+	case !stillSelected:
+		return "removed_or_paused"
+	default:
+		return "settings_changed"
+	}
 }
 
 func removeChildRunnablesForParents(

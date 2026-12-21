@@ -63,8 +63,10 @@ func (o *Orchestrator) RunOnce(
 
 	parentMounts, err := buildStandaloneMountSpecs(o.cfg.StandaloneMounts)
 	if err != nil {
+		o.logger.Debug("the sync pass did not start", slog.Any("error", err))
 		return processFailureRunOnceResult(err)
 	}
+	startedAt := o.clockNow()
 	o.setControlMountIDs(mountIDsForSpecs(parentMounts))
 
 	o.logger.Info("Syncing drives",
@@ -93,15 +95,34 @@ func (o *Orchestrator) RunOnce(
 
 	allReports := append([]*MountReport{}, parentReports...)
 	allReports = append(allReports, childCoordinator.reports()...)
-	o.logger.Info("Sync pass finished", slog.Int("drives", len(allReports)))
 
 	startupResults := append([]MountStartupResult{}, parentStartup.Results...)
 	startupResults = append(startupResults, childCoordinator.startupResults()...)
+	startup := summarizeStartupResults(startupResults)
+	o.logger.Info("Sync pass finished",
+		slog.Int("drives", len(allReports)),
+		slog.Int("failed", failedReportCount(allReports)),
+		slog.Int("skipped", len(startup.SkippedResults())),
+		slog.Duration("duration", o.clockNow().Sub(startedAt)),
+	)
+
 	return RunOnceResult{
-		Startup: summarizeStartupResults(startupResults),
+		Startup: startup,
 		Reports: allReports,
 		Stuck:   childCoordinator.stuck(),
 	}
+}
+
+// failedReportCount is how many of a pass's reports carry an error.
+func failedReportCount(reports []*MountReport) int {
+	failed := 0
+	for _, report := range reports {
+		if report != nil && report.Err != nil {
+			failed++
+		}
+	}
+
+	return failed
 }
 
 // runIndexedMountWork runs every work item on a goroutine of its own and
@@ -195,6 +216,10 @@ func (o *Orchestrator) prepareRunOnceWork(
 	for i := range mounts {
 		mount := mounts[i]
 		if mount.paused() {
+			o.logger.Info("Skipping paused drive",
+				slog.String("drive", mount.label()),
+				slog.String("mount_id", mount.id().String()),
+			)
 			startResults = append(startResults, MountStartupResult{
 				SelectionIndex: mount.selectionIndex(),
 				Identity:       mount.identity(),
@@ -208,15 +233,15 @@ func (o *Orchestrator) prepareRunOnceWork(
 
 		session, err := o.cfg.Runtime.SyncSession(mount.syncSessionConfig())
 		if err != nil {
-			startResults = append(startResults, mountStartupResultForMount(
-				mount,
-				fmt.Errorf("connect to OneDrive: %w", err),
-			))
+			err = fmt.Errorf("connect to OneDrive: %w", err)
+			o.logRunOnceStartFailure(mount, err)
+			startResults = append(startResults, mountStartupResultForMount(mount, err))
 			continue
 		}
 
 		w, engineErr := o.buildEngineWork(ctx, mount, session, mode, opts)
 		if engineErr != nil {
+			o.logRunOnceStartFailure(mount, engineErr)
 			startResults = append(startResults, mountStartupResultForMount(mount, engineErr))
 			continue
 		}
@@ -231,6 +256,15 @@ func (o *Orchestrator) prepareRunOnceWork(
 	}
 
 	return work, summarizeStartupResults(startResults), reports
+}
+
+// logRunOnceStartFailure records a drive or shortcut the pass could not start.
+// Its startup result is what the user is told.
+func (o *Orchestrator) logRunOnceStartFailure(mount *mountSpec, err error) {
+	o.logger.Debug("drive did not start",
+		slog.String("mount_id", mount.id().String()),
+		slog.Any("error", err),
+	)
 }
 
 func mountStartupResultForMount(mount *mountSpec, err error) MountStartupResult {
@@ -335,6 +369,15 @@ func (o *Orchestrator) finalizeSuccessfulFinalDrainMounts(
 	if len(successful) == 0 {
 		o.reportKeptFinalDrains(results, decisions.Mounts)
 		return false, nil
+	}
+	if o.logger != nil {
+		for _, result := range results {
+			o.logger.Debug("removed shared folder final drain classified",
+				slog.String("mount_id", result.MountID),
+				slog.String("status", string(result.Status)),
+				slog.String("detail", result.Detail),
+			)
+		}
 	}
 
 	cleanups, err := acknowledgeSuccessfulFinalDrains(ctx, successful, decisions.Mounts, parentAckers)
