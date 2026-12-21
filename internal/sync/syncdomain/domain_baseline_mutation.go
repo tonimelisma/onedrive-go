@@ -1,10 +1,15 @@
 package syncdomain
 
+// MutationFromActionOutcome is what o changes in the store, nil for nothing. A
+// conflict copy changes it only when a file was set aside and its identity is
+// known: the store then ends the row of the item the file was
+// (SyncStore.CommitMutation). A folder's items are still where the copy took
+// them, and move with it.
 func MutationFromActionOutcome(o *ActionOutcome) *BaselineMutation {
 	if o == nil {
 		return nil
 	}
-	if o.Action == ActionConflictCopy {
+	if o.Action == ActionConflictCopy && (o.ItemType != ItemTypeFile || !o.LocalHasIdentity) {
 		return nil
 	}
 

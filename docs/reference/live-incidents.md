@@ -63,6 +63,7 @@ the product fix and the broader tests named, not on a dedicated test.
 | Incident | Title | Status | Classification | Last seen | Recurring |
 | --- | --- | --- | --- | --- | --- |
 | LI-20261221-06 | A folder made again here never took a change of case made on OneDrive on a disk that ignores case | fixed | product bug | 2026-12-21 | no |
+| LI-20261221-04 | A conflict copy whose download failed renamed the file on OneDrive | fixed | product bug | 2026-12-21 | no |
 | LI-20261221-03 | The worker pool logged its end after `Stop` had returned | fixed | product bug | 2026-12-21 | no |
 | LI-20261221-02 | Model seeds in which one item stayed unsynced on every pass, a pass ended with a store error, or a crash left a needless conflict copy | fixed | product bugs and test bugs | 2026-12-21 | no |
 | LI-20261221-01 | A crash that lost the record of a downloaded edit made a hard link or renamed copy of the old file be overwritten | fixed | product bug | 2026-12-20 | no |
@@ -148,6 +149,23 @@ the product fix and the broader tests named, not on a dedicated test.
 - Fix: a folder at its synced path is the item whatever its identity, and is
   renamed as OneDrive respelled it
   (`TestRunOnce_AFolderMadeAgainHereFollowsOneDrivesRespelling`).
+
+## LI-20261221-04: A conflict copy whose download failed renamed the file on OneDrive
+
+- Seen: the scheduled run
+  [50787156135](https://github.com/tonimelisma/onedrive-go/actions/runs/50787156135)
+  of 2026-12-21, job `model-seeds`: seed 354001 of
+  `TestModel_WatchModeConverges` did not converge.
+- Evidence: after `saved conflict copy`, the next plan held a `remote_move` of
+  the item from its name to the copy's name, and each later round added one
+  more `.conflict-` marker to it.
+- Cause: a conflict copy is a rename, so the file keeps its device, inode and
+  birth time, and its commit left the item's baseline row as it was. When the
+  download after it failed or was superseded, the row still named that file, and
+  the next plan paired the copy as the user's rename of the item.
+- Fix: the conflict copy of a synced file ends the item's baseline row
+  (`TestRunOnce_AConflictCopyIsNoRenameWhenTheDownloadAfterItFails`,
+  `TestCommitMutation_AConflictCopyEndsTheRowOfTheFileItWas`).
 
 ## LI-20261221-03: The worker pool logged its end after `Stop` had returned
 
