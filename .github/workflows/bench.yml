@@ -1,7 +1,9 @@
 name: Bench
 
-# A live benchmark run on demand (R-6.10.15): `devtool bench` against the e2e
-# test drive, its result bundle uploaded as an artifact. It runs on manual
+# A benchmark run on demand (R-6.10.15): `devtool bench`, its result bundle
+# uploaded as an artifact. The live scenario runs against the e2e test drive in
+# the job `bench`; the engine scenarios need no account and run in a job of
+# their own, which holds no credential and waits for no e2e job. It runs on manual
 # dispatch only, never on a push, a pull request or the schedule: benchmark
 # numbers are evidence a person asks for, not a gate.
 #
@@ -20,6 +22,12 @@ on:
         options:
           - sync-bidirectional-catchup-100m
           - startup-empty-config
+          - engine-first-sync-10k
+          - engine-first-sync-100k
+          - engine-quiet-sync-10k
+          - engine-quiet-sync-100k
+          - engine-idle-watch-10k
+          - engine-idle-watch-100k
         default: sync-bidirectional-catchup-100m
       runs:
         description: 'Measured samples (-1 uses the scenario default)'
@@ -35,6 +43,7 @@ permissions:
 
 jobs:
   bench:
+    if: ${{ !startsWith(inputs.scenario, 'engine-') }}
     runs-on: ubuntu-latest
     # The live scenario's default run: the remote fixture's preparation (a
     # 100 MiB upload of 2668 files, under 30 minutes), three samples (a
@@ -171,3 +180,51 @@ jobs:
 
           echo "Saving rotated token for ONEDRIVE_TEST_DRIVE"
           bash scripts/ci-keyvault.sh upload "${ONEDRIVE_TEST_DRIVE_VAULT_SECRET}" "$TOKEN_PATH"
+
+  # No live environment, no credential and no concurrency group: the engine
+  # scenarios answer for OneDrive themselves, and a run from any branch can be
+  # compared with one from main on the same kind of runner.
+  bench-engine:
+    if: ${{ startsWith(inputs.scenario, 'engine-') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+
+      - name: Run the benchmark
+        env:
+          BENCH_SCENARIO: ${{ inputs.scenario }}
+          BENCH_RUNS: ${{ inputs.runs }}
+          BENCH_WARMUP: ${{ inputs.warmup }}
+        run: |
+          set -euo pipefail
+          for count in "${BENCH_RUNS}" "${BENCH_WARMUP}"; do
+            if ! [[ "${count}" =~ ^(-1|[0-9]+)$ ]]; then
+              echo "::error::runs and warmup must be -1 or a count, got '${count}'"
+              exit 1
+            fi
+          done
+          mkdir -p /tmp/bench-results
+          go run ./cmd/devtool bench \
+            --scenario "${BENCH_SCENARIO}" \
+            --runs "${BENCH_RUNS}" \
+            --warmup "${BENCH_WARMUP}" \
+            --result-json /tmp/bench-results/result.json
+
+      - name: Upload the benchmark result
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: bench-result
+          path: /tmp/bench-results/
+          if-no-files-found: warn
+          retention-days: 30

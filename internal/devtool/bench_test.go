@@ -31,9 +31,18 @@ func TestBenchRegistriesAreSortedAndIncludeBuiltins(t *testing.T) {
 
 	assert.Equal(t, []string{DefaultBenchSubjectID}, BenchSubjectIDs())
 	assert.Equal(t, []string{
+		"engine-first-sync-100k", "engine-first-sync-10k",
+		"engine-idle-watch-100k", "engine-idle-watch-10k",
+		"engine-quiet-sync-100k", "engine-quiet-sync-10k",
 		startupEmptyConfigScenarioID,
 		syncBidirectionalCatchup100MID,
 	}, BenchScenarioIDs())
+	assert.IsIncreasing(t, BenchScenarioIDs())
+	for _, id := range BenchScenarioIDs() {
+		def, lookupErr := lookupBenchScenarioDefinition(id)
+		require.NoError(t, lookupErr)
+		assert.Equal(t, id, def.Spec.ID)
+	}
 
 	subjectDef, err := lookupBenchSubjectDefinition(DefaultBenchSubjectID)
 	require.NoError(t, err)

@@ -10,8 +10,8 @@ Performance targets, data integrity, process model, safety, observability, and p
 - R-6.1.4: Startup time shall be under 1 second. [target]
 - R-6.1.5: Binary size shall be under 20 MB (single static binary, no runtime dependencies). [target]
 - R-6.1.6: When operating in production, the system shall meet CPU, memory, and I/O performance targets validated via repo-owned profiling and benchmark scenarios. [planned]
-- R-6.1.7: The repository shall define stable named representative benchmark scenarios, starting with a harness-validation startup scenario and one canonical live bidirectional catch-up workload before broadening coverage. [planned]
-- R-6.1.8: Representative benchmark runs shall record both external process metrics (for proof) and repo-owned internal perf/timing metrics (for explanation) in machine-readable artifacts. [planned]
+- R-6.1.7: The repository shall define stable, named benchmark scenarios: the startup of a command, a live catch-up of 100 MiB changed on both sides, and the engine's first sync, quiet sync and idle watch at 10,000 and 100,000 files. [verified]
+- R-6.1.8: Representative benchmark runs shall record both external process metrics (for proof) and repo-owned internal perf/timing metrics (for explanation) in machine-readable artifacts. [verified]
 - R-6.1.9: Publicly reported representative performance numbers shall be generated from repo-owned benchmark artifacts and accompanied by machine/date/methodology and subject-under-test context. [planned]
 - R-6.1.10: Cross-app comparison results shall use documented fixtures and methodology, and shall not be mixed into required per-PR verification claims. [planned]
 
