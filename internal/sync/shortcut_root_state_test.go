@@ -632,7 +632,7 @@ func TestEngine_ReconcileShortcutRootLocalStateMovesRemoteMovedProjectionAcrossL
 
 // A shared folder's shortcut folder sits in the parent's sync tree, and so
 // does a parent a moved one needs: folders in the user's tree like any other
-// sync creates, asked for 0777 and given the umask. They used to be 0700
+// sync creates, asked for 0777 and given the umask. They are not 0700
 // whatever the umask. A folder that already exists keeps its mode.
 //
 // Validates: R-5.10.2, R-2.4.8
@@ -726,9 +726,9 @@ func TestEngine_ReconcileShortcutRootLocalStateRetriesRemovedReleasePending(t *t
 }
 
 // Validates: R-2.4.8
-// Regression: entering the cleanup-blocked state used to return the cleanup
-// error once, which in watch mode ended the remote observer. The transition
-// now persists the blocked state, warns once, and returns no error.
+// Regression: entering the cleanup-blocked state must not return the cleanup
+// error, which in watch mode would end the remote observer. The transition
+// persists the blocked state, warns once, and returns no error.
 func TestEngine_ReconcileShortcutRootLocalStatePersistsCleanupBlockedWithoutError(t *testing.T) {
 	t.Parallel()
 
@@ -765,8 +765,8 @@ func TestEngine_ReconcileShortcutRootLocalStatePersistsCleanupBlockedWithoutErro
 }
 
 // Validates: R-2.4.8
-// Regression: an unchanged blocked cleanup used to return its error on every
-// pass, failing each one-shot run and ending the watch remote observer.
+// Regression: an unchanged blocked cleanup must not return its error on every
+// pass, which would fail each one-shot run and end the watch remote observer.
 func TestEngine_ReconcileShortcutRootLocalStateRepeatedCleanupBlockedIsQuiet(t *testing.T) {
 	t.Parallel()
 

@@ -22,11 +22,11 @@ Product vision: a fast, safe, well-tested CLI OneDrive client for Linux and macO
 | ID | Capability | File | Status |
 |----|------------|------|--------|
 | R-1 | File Operations | [requirements-file-operations.md](requirements-file-operations.md) | verified |
-| R-2 | Sync | [requirements-sync.md](requirements-sync.md) | verified (some status and retry-scope requirements still `designed`) |
+| R-2 | Sync | [requirements-sync.md](requirements-sync.md) | verified |
 | R-3 | Drive Management | [requirements-drive-management.md](requirements-drive-management.md) | verified (migration from other clients `future`) |
 | R-4 | Configuration | [requirements-configuration.md](requirements-configuration.md) | verified (interactive setup and service management `future`) |
 | R-5 | Transfers | [requirements-transfers.md](requirements-transfers.md) | verified |
-| R-6 | Non-Functional | [requirements-non-functional.md](requirements-non-functional.md) | partial (performance targets not yet measured) |
+| R-6 | Non-Functional | [requirements-non-functional.md](requirements-non-functional.md) | partial (performance targets measured, not all met) |
 | R-7 | Live Interfaces | [requirements-interfaces.md](requirements-interfaces.md) | planned |
 
 The status column summarizes the requirement statuses inside each file; the

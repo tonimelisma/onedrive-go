@@ -328,9 +328,9 @@ func TestEngineFlow_BlockScope_ReportedOnceWhenItStarts(t *testing.T) {
 	assert.Contains(t, output, "OneDrive storage is full; uploads are paused")
 }
 
-// "all observers have exited" used to be logged at ERROR and returned too,
-// and the multisync runner logged the returned error again. It is now
-// returned once, carrying the cause; cancellation is never reported.
+// "all observers have exited" is not logged at ERROR and returned too, which
+// the multisync runner would log again. It is returned once, carrying the
+// cause; cancellation is never reported.
 //
 // Validates: R-6.6.21, R-6.6.22
 func TestWatchRuntime_ObserverExit_ReturnedOnceWithCause(t *testing.T) {

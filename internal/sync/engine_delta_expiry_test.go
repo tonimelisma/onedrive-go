@@ -178,8 +178,8 @@ func TestRunOnce_SavedTokenOneDriveKeepsRefusingIsReenumerated(t *testing.T) {
 	remote.removeUnreported("item-gone")
 	*refuse = true
 
-	// The token used to be retried on every run and the drive never synced
-	// again; now the second refusal re-enumerates, orphans included.
+	// A token retried on every run would leave the drive never syncing again;
+	// the second refusal re-enumerates, orphans included.
 	report := runScenarioPass(t, eng)
 	assert.Equal(t, 2, refusals, "refused twice, then not asked again")
 	assert.Equal(t, 1, report.LocalDeletes, "%+v", report)

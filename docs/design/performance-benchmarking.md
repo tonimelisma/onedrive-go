@@ -365,10 +365,11 @@ number looks stable.
 
 ## Outputs And Publication
 
-The benchmark harness must write one machine-readable result bundle per run and
-should also support generated Markdown summaries from the same data.
-
-Planned output layers:
+The benchmark harness writes one machine-readable result bundle per run.
+Generated Markdown reports, published representative results and comparison
+subjects are not built
+([issue 1160](https://github.com/tonimelisma/onedrive-go/issues/1160)). The output
+layers they will use:
 
 - local run output under an explicit output directory such as
   `./.artifacts/benchmarks/` or `--output`
@@ -683,71 +684,6 @@ Cross-app comparisons must compare like with like as closely as possible.
 - Comparison artifacts must record app version, command/config, machine, and
   run order.
 
-## Increment Plan
-
-This work is intentionally staged.
-
-### Increment 1: Spec And Schema
-
-- create the benchmark design doc
-- add the missing non-functional requirements
-- define scenario IDs, output schema shape, and publication rules
-
-### Increment 2: Benchmark Runner Skeleton [delivered]
-
-- add a repo-owned `cmd/devtool` benchmark entrypoint
-- add scenario registration and JSON output plumbing
-- make the result schema and runner subject-aware so they also work for
-  cross-app measurement later
-- record external process metrics and baseline run metadata
-- define the scenario contract shape, denominator fields, and sample-size policy
-- implement the harness-validation scenario `startup-empty-config`
-
-### Increment 3: Canonical Live Bidirectional Catch-Up Benchmark [delivered]
-
-- implement `sync-bidirectional-catchup-100m`
-- keep one benchmark harness and one artifact format instead of parallel
-  benchmark subsystems
-- add a deterministic 100 MiB fixture manifest with disjoint local and remote
-  mutation sets
-- scope the live benchmark with `included_dirs` so it never observes or mutates
-  the rest of the configured drive
-- establish an unmeasured bidirectional baseline, prove remote delta readiness
-  with no-commit dry-run probes, then measure a bidirectional catch-up pass
-- keep the scenario manual-only and outside default verification (since run
-  by dispatch of `.github/workflows/bench.yml`, Running In CI above)
-- reuse existing `internal/perf` summaries for explanation metrics while the
-  benchmark runner records external proof metrics
-
-### Increment 4: Fixture Prepare And Ready Slot Pool [partly delivered]
-
-Delivered: each run prepares its own golden fixture and removes it after
-(Benchmark Runner Ownership above). Not delivered: a ready slot pool that
-outlives a run, which the test drive's whole-drive e2e syncs make costly.
-
-- add `devtool bench prepare --scenario sync-bidirectional-catchup-100m`
-- maintain benchmark-owned golden and working remote fixture slots
-- validate ready slots through the sync planning path instead of path
-  visibility alone
-- mark consumed slots dirty and replenish them outside measured sample windows
-
-### Increment 5: Reporting Surface And Simple README Update
-
-- add generated Markdown report output
-- add `docs/reference/performance-benchmarks.md`
-- add a small README summary section backed by generated artifacts
-- include a representative-results table that cites machine, date, scenario,
-  config profile, and run count
-
-### Increment 6: Live And Comparative Runs
-
-- add scheduled/manual live representative benchmark lanes (the manual lane is
-  delivered: `.github/workflows/bench.yml`)
-- add documented cross-app comparison methodology and initial comparison runs
-- implement the first comparison subject adapter for `abraunegg/onedrive`
-- implement the second comparison subject adapter for `rclone`
-- add paired-run ordering and fixture-reset rules for comparative execution
-
 ## Open Design Constraints
 
 - The benchmark runner must not create a second source of truth for runtime
@@ -789,8 +725,8 @@ itself (about 11 s per query at 100k items) is the next target.
 
 Since 2026-11-20 the benchmark times what a plan reads (then `QueryPlannerRows`; since the planning read moved into the store and the decision into the planner, `decidedComparisonRows`, the same query and loop):
 one query over the comparison chain, then the Go decision table
-(`syncplan.Decide`) on every row. Before, the two SQL `CASE` expressions
-decided and the chain ran twice, once per query. Same host, one iteration
+(`syncplan.Decide`) on every row. The chain runs once per plan, and
+its SQL yields facts, never the decision. Same host, one iteration
 each, both measured in the same session (the host also ran another branch's
 tests):
 
@@ -886,6 +822,6 @@ now total a few seconds in-process, so planning no longer stands in the way,
 but the target is about the whole sync, which is dominated by hashing the
 tree and by Graph upload latency and throughput. Promoting it needs a
 representative-benchmark run of the startup-plus-first-sync scenario
-(Increment 5 above) against a live test drive with 10k files, recording wall
+against a live test drive with 10k files, recording wall
 time, CPU and peak RSS per R-6.1.8, not a planner micro-benchmark.
 

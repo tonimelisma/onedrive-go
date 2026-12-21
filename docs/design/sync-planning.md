@@ -21,32 +21,17 @@ planner's Go decision and action builder.
 
 The executable plan is runtime-owned and is not a durable SQLite authority.
 
-### The Vocabulary Moved Out
+### What Planning Depends On
 
-`Action`, `ItemType`, `Baseline`, the sentinel errors, and the rest of the sync
-vocabulary used to live in this family. Because every other family needs those
-names, every other family appeared to depend on planning: 28 symbols from the
-store, 32 from observation, 24 from execution.
+Planning is a deterministic transform above the store, not a foundation beneath
+everything. The names every stage shares (`Action`, `ItemType`, `Baseline`, the
+sentinel errors) are the vocabulary's ([sync-domain.md](sync-domain.md)), so no
+other stage depends on planning to use them.
 
-That inverted the real relationship. Planning is a deterministic transform
-sitting *above* the store, not a foundation beneath everything. The vocabulary
-now lives in [sync-domain.md](sync-domain.md), and planning's inbound coupling
-is a single symbol.
+`planner_actions.go` holds no SQL: its functions build, normalize and partition
+the action set from reconciliation rows already loaded into Go. The SQL half of
+planning is the store's: `sqlite_compare.go` and the planner-visible projection.
 
-### File Names Follow Ownership, Not History
-
-`planner_actions.go` was called `planner_sqlite.go` and contains no SQL at all:
-its functions build, normalize, and partition the action set from
-reconciliation rows already loaded into Go. The SQL half of planning lives in
-`sqlite_compare.go` and in the store-owned planner-visible projection.
-
-That mattered beyond tidiness. `docs/design/system.md` measures cross-family
-coupling to decide whether `internal/sync` can be split, and it slices by
-filename prefix. A planning file named for SQL is scored as store coupling, and
-a store file named for planning is scored as planning coupling, so the measured
-tangle was partly an artifact of the names. Filing this file by its name rather
-than its content produced a phantom store-to-planning edge of 16 symbols; the
-real number is 1.
 Shortcut-root lifecycle planning follows the same functional-core rule inside
 `internal/sync`: remote shortcut topology observations and local alias identity
 facts enter deterministic shortcut-root planner helpers, while Graph,
@@ -318,7 +303,7 @@ side always has a type, and only an absent one reads as the empty string
 Remote content is compared by hash only when both the baseline and the current
 item carry one (R-2.2.7). OneDrive omits hashes for zero-byte files on Business
 and for some Office-for-web saves; a hash known on one side only falls back to
-size and eTag, so a lost hash is unknown rather than an edit (which used to
+size and eTag, so a lost hash is unknown rather than an edit (which would
 download the file again, or conflict with a local edit). Two files whose known
 sizes are both zero are equal, so an empty file present on both sides without a
 baseline is a baseline update, not a create/create conflict copy.
@@ -557,14 +542,14 @@ Identity mismatch at the same path is never a move, and never by itself a
 change (R-2.2.6): identity is a pairing hint. A folder with a new identity, or a
 file with a new identity whose hash and size equal the baseline's, is a
 `baseline_update` that records the new identity; a file whose content differs or
-cannot be proven equal (no hash on one side) is an ordinary edit. Before, every
-identity change set `local_changed`: a folder removed and restored planned an
-upload of a directory that failed every pass, and a device renumbered after a
-reboot re-uploaded every file. `buildActionsForReconciliation` refuses a folder
+cannot be proven equal (no hash on one side) is an ordinary edit. Treating every
+identity change as `local_changed` would plan an upload of a directory that
+fails every pass for a folder removed and restored, and re-upload every file
+after a device is renumbered by a reboot. `buildActionsForReconciliation` refuses a folder
 upload or download as a comparison bug (`errFolderTransferPlanned`), which
 fails the plan like a row outside the decision table (see Decision Table
-Kinds); it used to be logged and the row dropped, a path that silently stopped
-syncing.
+Kinds); logging it and dropping the row would leave a path that silently
+stops syncing.
 
 A type change (file <-> folder) at one path is a replacement (R-2.17.4):
 `replace_remote` emits `ActionRemoteDelete` of the old item and then a remote
@@ -577,10 +562,10 @@ and OneDrive's item takes the path (a folder is created locally, a file
 downloaded into the vacated target). A folder counts as changed when anything
 below it is new or differs from its baseline (`local_subtree_changed`,
 `remote_subtree_changed`, computed only for a folder the other side replaced
-with a file). Before, local won: a local edit inside a folder OneDrive replaced
-with a file was deleted with the folder, a remote edit inside a folder the user
-replaced with a file went with the remote delete, and a remote folder's children
-wedged against a local file still at the path. `trimKeepBothDescendants` keeps
+with a file). Local winning would delete a local edit inside a folder OneDrive
+replaced with a file along with the folder, lose a remote edit inside a folder
+the user replaced with a file to the remote delete, and wedge a remote folder's
+children against a local file still at the path. `trimKeepBothDescendants` keeps
 below the path only OneDrive content arriving into the folder that takes it
 (turning the remote deletes of its unchanged children into local restores) and
 baseline cleanup; work addressed at the renamed local entry is replanned next
@@ -592,8 +577,8 @@ folder takes, the sync tree's no-replace rename with its fallbacks
 conflict copy). When only one side changed, local wins as before
 (`replace_remote`), because a replaced OneDrive item survives in the recycle
 bin. A remote delete under a folder the user replaced with a file treats the
-path as absent (nothing can exist below a file); its local-absence check used to
-fail on the non-folder parent and held the folder's delete forever. Delete
+path as absent (nothing can exist below a file); its local-absence check would
+otherwise fail on the non-folder parent and hold the folder's delete forever. Delete
 ordering and parent preservation use the deleted side's type
 (`DeletedItemType`), since the two sides disagree across a type change. Moves that cross drive ownership are
 decomposed into delete + upload because Graph move cannot cross drive
@@ -895,8 +880,8 @@ as a swap's parked item does, carrying the entry, and both wait; the next
 pass makes the new folder, moves the entry into it and the folder below the
 entry (`parkOneVacatingLoop`,
 `TestComposeMoves_FolderMovedIntoItsOwnFormerChildMovesAsideFirst`,
-`TestRunOnce_FolderMovedIntoItsOwnFormerChildConverges`). Before, both were
-deferred on every pass and a one-shot sync ended with them unfinished. The
+`TestRunOnce_FolderMovedIntoItsOwnFormerChildConverges`). Without it, both would be
+deferred on every pass and a one-shot sync would end with them unfinished. The
 loop of an entry that OneDrive moved into a folder which then took the
 entry's old path (`mv p x/p, mv x p`, `mv p/f x/f, mv x p/f`, `mv z p/z,
 mv p z`) holds on this computer only: the folder's move waits for the entry
@@ -932,8 +917,8 @@ OneDrive after that move, though the holder waits for a later pass
 the holder below it. A holder that cannot be parked has the move taken back
 as before (`TestComposeMoves_AFolderWhoseTargetLiesBelowAMoveIntoAFolderAtItsPathMovesAsideFirst`,
 `TestPlannerPairs_AFolderMovedIntoANewFolderAtThePathOfAFolderMovedBelowItConverges`,
-`TestRunOnce_ThreeFoldersMovedIntoEachOthersNewFoldersConverge`). Before,
-every sync left all three moves for the next one. A local move whose target
+`TestRunOnce_ThreeFoldersMovedIntoEachOthersNewFoldersConverge`). Without it,
+every sync would leave all three moves for the next one. A local move whose target
 lies inside the destination of a local folder move of the plan, from a
 source outside the folder, lands inside the folder at its path here first,
 and the folder's move carries it, when an item leaving the folder needs the
@@ -952,8 +937,8 @@ out of it onto its path; the creates below it wait with it
 (`asideFolders`,
 `TestComposeMoves_AFolderInsideTheNewFolderAtItsPathMovesItAsideFirst`,
 `TestRunOnce_AFolderMovedBackOutOfANewFolderAtItsPathKeepsTheNewFolderAsAConflictCopy`).
-Before, the folder waited for good and the creates below it failed on every
-pass, their parent unknown to the baseline. The conflict copy is left empty
+Without it, the folder would wait for good and the creates below it would fail
+on every pass, their parent unknown to the baseline. The conflict copy is left empty
 on both sides once the items leave it: data-safe, and the user removes it. The loop of a
 folder whose destination is held by a file that waits for it, as one of the
 folders OneDrive relocates, lasts until the move that vacates the file's
@@ -1550,9 +1535,9 @@ paths keep their items and exchange content, which is the same end state
 without a temporary name.
 
 A remote move onto the path of a synced file OneDrive deleted (a replacing
-move) used to be planned as a download at the destination, which left
+move) would be planned as a download at the destination, leaving
 the source behind to be uploaded again as a duplicate. The destination's
-baseline item now gives way (`moveDisplacement`) when it no longer exists
+baseline item gives way (`moveDisplacement`) when it no longer exists
 online: a file whose local copy is provably the synced version is replaced by
 the local move (`Action.ReplaceLocalTarget`; the executor re-verifies it through
 the descriptor it keeps in the trash, R-6.4.9), an edited one is renamed to a
@@ -1620,7 +1605,7 @@ merge instead of the move, which binds the item's baseline row to the path
 with the new folder's identity and deletes the empty copy here
 (`composedMergeActions`), the baseline update SQLite planned for the item
 left to it, and the executor's delete refusing the copy if it gained an
-entry since the scan. Before, the move here waited for good for the new
+entry since the scan. Without it, the move here would wait for good for the new
 folder to leave its destination. No local move of the plan may carry the
 copy or the destination, the parent of the path must be the item's target
 parent here, and a copy holding anything is left to the move. Where the new
@@ -1696,7 +1681,7 @@ conflict at that name, which SQLite pairs as no move, though the item ID
 proves the item sits there and OneDrive's move is shadowed by the one here.
 Composition takes that path as the file's position on OneDrive, the file
 moves onto it here, and the new file is renamed to a conflict copy first
-and uploaded as a new file. Before, the moved file was downloaded at the
+and uploaded as a new file. Without it, the moved file would be downloaded at the
 name beside its copy here, pass after pass. Only a file meeting a new file
 composes so: two folders at one path merge, and an OneDrive move the other
 side did not also make is reconciled as a delete at the old path, which no
@@ -1923,10 +1908,10 @@ enumeration). So, per direction (R-6.2.5):
   the last 24 hours (`DeleteSafetyWindow`) count with the plan's, against the
   baseline as it stood before them (`delete_ledger`, written and
   pruned by `CommitMutation` in the outcome's own transaction, read by
-  `RecentUnconfirmedDeletes` at plan time). Each plan used to be judged alone,
-  so a process removing files below the threshold per pass (a failing disk, a
-  misbehaving app, a cron job) emptied the drive one small batch at a time and
-  was never held;
+  `RecentUnconfirmedDeletes` at plan time). Judging each plan alone
+  would let a process removing files below the threshold per pass (a failing
+  disk, a misbehaving app, a cron job) empty the drive one small batch at a
+  time and never be held;
 - **mount point gone**: a delete toward OneDrive of a recorded mount point
   (`mount_boundaries`, R-6.2.15) whose folder is not in the local snapshot,
   or of anything below it, is held however few such deletes there are; the

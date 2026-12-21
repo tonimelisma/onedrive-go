@@ -350,10 +350,10 @@ func movedAwayOnOneDrive(composition *moveComposition, key, source string) bool 
 // displaceFoldersDeletedHere marks a synced folder OneDrive deleted as giving
 // way to a move onto its path when the plan deletes it here (localDeletes,
 // the paths SQLite reconciles as a local delete): the folder is unmoved
-// here and gone online. Before, such a folder made the move wait, while the
+// here and gone online. Otherwise such a folder would make the move wait, while the
 // moved item was downloaded at the folder's path and its copy here uploaded
 // again: OneDrive replacing a deleted folder by a moved file (`rm x, mv z
-// x`) left the file twice on both sides.
+// x`) would leave the file twice on both sides.
 func displaceFoldersDeletedHere(inputs *moveInputs, localDeletes map[string]bool) {
 	for i := range inputs.nodes {
 		n := &inputs.nodes[i]
@@ -375,8 +375,8 @@ func displaceFoldersDeletedHere(inputs *moveInputs, localDeletes map[string]bool
 // to the moved folder while the deleted one still stood there. A folder
 // that holds anything else written here is renamed to a conflict copy
 // first, with everything in it, and uploaded later as a new folder, so the
-// move lands and nothing written here is lost. Before, the folder made the
-// move wait for good, and a file moved onto its path was downloaded there
+// move lands and nothing written here is lost. Otherwise the folder would make the
+// move wait for good, and a file moved onto its path would be downloaded there
 // while its copy here went back to OneDrive as a new file. A folder made
 // again here at the path is the folder too, whatever its identity (R-2.2.6),
 // and is kept as a copy when it holds anything written here; otherwise what it

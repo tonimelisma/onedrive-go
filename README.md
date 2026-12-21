@@ -20,8 +20,8 @@ A OneDrive command-line client and two-way sync client for Linux and macOS.
 > lose. onedrive-go is not affiliated with Microsoft.
 
 File commands, two-way sync, drive management, configuration and transfers
-are implemented and covered by tests; some status and retry details are still
-being finished, and performance has not been measured yet. The
+are implemented and covered by tests. Not every performance target is met yet:
+memory at 100,000 files is above its target. The
 [requirements](docs/requirements.md) are the source of truth for what
 each capability does and how far it is proven.
 

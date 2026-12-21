@@ -540,8 +540,8 @@ func TestPostSyncHousekeeping_WarnsOncePerStreakWhenLeftoversCannotBeRemoved(t *
 
 // Validates: R-6.6.30
 //
-// A trash purge that keeps failing used to be Debug-only, hourly, forever,
-// while the trash grew without bound. It is one Warn per failure streak,
+// A trash purge that keeps failing must not stay Debug-only, hourly, forever,
+// while the trash grows without bound. It is one Warn per failure streak,
 // naming the trash directory, Debug on repeats, and the streak ends when a
 // purge succeeds.
 func TestPurgeExpiredTrash_WarnsOncePerFailureStreak(t *testing.T) {

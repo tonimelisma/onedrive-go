@@ -50,9 +50,9 @@ func onlyShortcutRoot(t *testing.T, eng *testEngine) syncshortcut.ShortcutRootRe
 }
 
 // A user's folder x2 stands where a shortcut alias X2 is to be made, on a
-// volume that folds case. The alias used to take x2 for its own folder (the
-// lstat of X2 found it, and MkdirAllNoFollow called it done), so the shared
-// folder's content would have been synced into the user's folder. The alias
+// volume that folds case. The alias must not take x2 for its own folder (the
+// lstat of X2 finds it, and MkdirAllNoFollow would call it done), or the shared
+// folder's content would be synced into the user's folder. The alias
 // adopts nothing it did not make: its path is blocked, and x2 stays as it is.
 //
 // Validates: R-2.4.8, R-2.12.10

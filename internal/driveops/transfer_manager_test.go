@@ -751,8 +751,8 @@ func TestTransferManager_IntegrityFailureKeepsCanonicalFile(t *testing.T) {
 			_, err := newTestTM(dl, &tmMockUploader{}, nil).DownloadToFile(
 				t.Context(), driveid.New("d1"), "item1", targetPath, tt.opts)
 
-			// These used to be renamed over the user's file: after three
-			// attempts with a hash, at once without one.
+			// These must not be renamed over the user's file, whether after
+			// three attempts with a hash or at once without one.
 			require.ErrorIs(t, err, ErrDownloadIntegrity)
 			got, readErr := localpath.ReadFile(targetPath)
 			require.NoError(t, readErr)
@@ -849,9 +849,9 @@ func TestTransferManager_PartialWithoutVersionIsNotResumed(t *testing.T) {
 //
 // The documented OneDrive/iOS HEIC quirk serves a smaller post-processed file
 // than the metadata describes. Re-downloading returns the same bytes, so the
-// download is accepted on the first attempt (it used to be fetched three
-// times), and the known, unactionable condition is logged at Debug only (it
-// used to print four warnings per photo).
+// download is accepted on the first attempt (not fetched three times), and
+// the known, unactionable condition is logged at Debug only (not as four
+// warnings per photo).
 func TestTransferManager_HEICMetadataMismatch_AcceptsFirstDownloadQuietly(t *testing.T) {
 	t.Parallel()
 
@@ -931,8 +931,8 @@ func heifSignedBody(payload string) []byte {
 //
 // The HEIC quirk is a smaller HEIF file, nothing else. An error page served
 // with HTTP 200, an empty or truncated body, or a body that is not an ISO
-// BMFF file used to be accepted as the photo on the first attempt and
-// recorded in the baseline as synced, never to be fetched again.
+// BMFF file must not be accepted as the photo on the first attempt: it would
+// be recorded in the baseline as synced, never to be fetched again.
 func TestTransferManager_HEICQuirkRequiresASmallerHEIFBody(t *testing.T) {
 	t.Parallel()
 
@@ -2307,8 +2307,8 @@ func tmDownloadWriting(content []byte) *tmSimpleDownloader {
 	}
 }
 
-// Downloads used to be 0600 and new parents 0700 whatever the umask, which
-// broke group sharing (Samba, shared folders) for every file. The test runs
+// Downloads are not 0600 and new parents not 0700 whatever the umask, which
+// would break group sharing (Samba, shared folders) for every file. The test runs
 // under a umask that leaves group write, so a 0755 parent cannot pass for a
 // 0775 one as it can under the usual 022.
 //

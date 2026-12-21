@@ -216,16 +216,15 @@ reconciliation row are the planner's.
 
 ## Why It Exists
 
-Before this family, the vocabulary lived in `sync-planning.md`. Because every
-other family needs `Action`, `ScopeKey`, and `Baseline`, every other family
-appeared to depend on planning -- 28 symbols from the store, 32 from
-observation, 24 from execution. That inverted the real relationship: planning
-is a deterministic transform that sits *above* the store, not a foundation
-beneath it.
+Every other family needs `Action`, `ScopeKey`, and `Baseline`. Were the
+vocabulary kept in planning, every other family would appear to depend on it --
+28 symbols from the store, 32 from observation, 24 from execution. That would
+invert the real relationship: planning is a deterministic transform that sits
+*above* the store, not a foundation beneath it.
 
-Separating the vocabulary drops planning's inbound coupling to a single symbol
-and makes the order a strict downward chain. Since the split each family is
-a package, and the compiler and depguard enforce the chain. See the layering
+Separating the vocabulary keeps planning's inbound coupling to a single symbol
+and makes the order a strict downward chain. Each family is a package, and the
+compiler and depguard enforce the chain. See the layering
 section in [system.md](system.md).
 
 ## Verified By

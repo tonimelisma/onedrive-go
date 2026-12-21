@@ -467,13 +467,12 @@ sync observes.) Watch keeps
 the runtime alive across timer ticks and observation batches, so all four mean
 something.
 
-This was previously expressed by passing `watch *watchRuntime` into `engineFlow`
-methods and nil-checking it at nineteen sites -- a parent taking its own child
-as a nullable parameter, since `watchRuntime` embeds `*engineFlow`. The
-consequence was that `engineFlow` could not be reasoned about without knowing
-which callers passed nil, and the type relationship was circular. The no-op
-implementation states the same rule as a fact about one-shot rather than as an
-absence every call site must remember to check.
+Passing `watch *watchRuntime` into `engineFlow` methods and nil-checking it
+would make a parent take its own child as a nullable parameter, since
+`watchRuntime` embeds `*engineFlow`. `engineFlow` could not be reasoned about
+without knowing which callers passed nil, and the type relationship would be
+circular. The no-op implementation states the same rule as a fact about
+one-shot rather than as an absence every call site must remember to check.
 
 `watchInspector` is the parallel seam for the debug-only invariant pass, which
 production leaves disabled through `engineHooks.assertInvariants`; it holds the

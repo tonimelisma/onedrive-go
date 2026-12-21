@@ -83,9 +83,9 @@ func TestPlanCurrentState_UnclassifiedComparisonRowFailsThePlan(t *testing.T) {
 
 // Validates: R-2.2.6, R-6.2.16
 //
-// A folder planned as a content transfer is a comparison bug. It used to be
-// logged and dropped, a path that silently stopped syncing; it now fails the
-// plan, naming the path.
+// A folder planned as a content transfer is a comparison bug. It fails the
+// plan, naming the path; logging and dropping it would leave a path that
+// silently stops syncing.
 func TestPlanCurrentState_FolderTransferFailsThePlan(t *testing.T) {
 	t.Parallel()
 

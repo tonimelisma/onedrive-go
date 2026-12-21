@@ -75,8 +75,8 @@ const validatesMarker = "Valid" + "ates:"
 // Validates: R-6.10.5, R-6.10.17
 //
 // Every repository-rule walk skips the same folders, so a tree nested in one
-// of them is read by no rule: the output-boundary walk once read
-// `.worktrees` while the test-convention walk skipped it. Each walk reads the
+// of them is read by no rule: were one walk to read `.worktrees` while
+// another skipped it, the rules would disagree. Each walk reads the
 // fixture's read folder and none of the skipped ones.
 func TestRepositoryRuleWalksSkipTheSameFolders(t *testing.T) {
 	t.Parallel()

@@ -54,10 +54,9 @@ func seedHashlessDivergence(t *testing.T, store *syncstore.SyncStore, localHash,
 //
 // Equality between local and remote must be proven, never assumed. When
 // neither side has a content hash, matching sizes say nothing about content,
-// so the engine must not conclude the two copies agree. It previously did:
-// ” = ” compared equal, size matched, and the only planned action was a
-// baseline update recording agreement that did not exist — permanently and
-// silently diverging the two copies.
+// so the engine must not conclude the two copies agree. Two
+// empty hashes compared as equal would plan only a baseline update, recording
+// agreement that does not exist and diverging the two copies silently for good.
 func TestPlanCurrentState_HashlessSameSizeIsNotTreatedAsEqual(t *testing.T) {
 	store := syncstoretest.NewTestStore(t)
 	seedHashlessDivergence(t, store, "", "", 100)

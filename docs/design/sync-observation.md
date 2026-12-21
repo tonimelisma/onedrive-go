@@ -57,10 +57,10 @@ ended (R-6.8.29; `TestFullDelta_RetriesATimedOutPageUpToItsPolicy`,
 `LocalObserver` and `RemoteObserver` hold the engine's `SyncClock` rather than
 separate sleep, tick, and timer function fields. So does the Socket.IO wake
 source: its endpoint refresh deadline, the refresh timer, and its reconnect
-backoff sleeps all read one clock (`SocketIOWakeSourceOptions.Clock`). It once
-took separate now and sleep hooks while the refresh timer ran on wall time, so
-the refresh test waited on a real 400 ms timer and failed on a loaded host
-(`TestSocketIOWakeSource_RefreshesEndpointBeforeExpiry` now advances a manual
+backoff sleeps all read one clock (`SocketIOWakeSourceOptions.Clock`). Separate
+now and sleep hooks with the refresh timer on wall time would make the refresh
+test wait on a real 400 ms timer and fail on a loaded host
+(`TestSocketIOWakeSource_RefreshesEndpointBeforeExpiry` advances a manual
 clock). Observer fields are also
 unexported: the type is unexported, so exported fields on it conveyed nothing
 except that the type had once been public.
@@ -535,9 +535,9 @@ stamps ctime from a coarse clock, so two writes in one tick share it).
   truncating them hid sub-second edits.
 - ctime is the only timestamp no unprivileged call can set back. `cp -p`,
   `touch -r`, `rsync -t --inplace` and mmap writes followed by `utimes` restore
-  size and mtime but move ctime. The stale hash used to be reused, written to
-  `local_state`, and made permanent by the `baseline_update` that followed;
-  a later remote edit then downloaded over the unsynced edit.
+  size and mtime but move ctime. Reusing the stale hash would write it to
+  `local_state` and make it permanent through the `baseline_update` that
+  follows; a later remote edit would then download over the unsynced edit.
 - Identity catches a different file renamed over the synced one with the same
   size and mtime.
 - A baseline with no ctime or identity proves nothing and is re-read.
@@ -617,8 +617,8 @@ full: its loop is inside a long replan) is deferred, not run: it requests a
 recovery scan, which stays armed at the base delay (a deferral is not a scan
 that ended, so it does not double the pace) until the channel has room, and
 the first scan after that covers everything the deferred ones would have.
-Before this each deferred scan ran, dropped its snapshot, and re-armed the
-next at twice the delay: six full scans in ten minutes that delivered nothing
+Running each deferred scan would drop its snapshot and re-arm the
+next at twice the delay: six full scans in ten minutes that deliver nothing
 (R-2.8.21).
 Every full scan in a running watch then re-adds watches for scanned
 directories missing from `watchedDirs`, parents first and at most
@@ -842,9 +842,9 @@ subtree:
   (`TestRunOnce_MountMissingClearsWhenTheScanNoLongerFindsIt`); a row an
   older store holds for it under `local_mount_boundary` is replaced by the
   next full scan, whose issue at the same path overwrites it.
-  Before this (2026-11-04) the first two were written once and never cleared: a
-  symlink put back as a file, or a folder unmounted again, stayed unavailable
-  truth for good and its edits never uploaded.
+  Were the first two written once and never cleared, a symlink put back as a
+  file, or a folder unmounted again, would stay unavailable truth for good and
+  its edits would never upload.
 
 Every issue type a local scan reports is a managed type of the local findings
 batch: `invalid_filename`, `path_too_long`, `file_too_large`,

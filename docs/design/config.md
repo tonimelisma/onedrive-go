@@ -10,18 +10,14 @@ Implements: R-3.7, R-4.1, R-4.1.5, R-4.2, R-4.3, R-4.4, R-4.8.1, R-4.8.2, R-4.8.
 outside a login. A login ends the requirement in the catalog write of its
 enrollment transaction (`recordLogin`, see "Transition Summary"), so it never
 depends on a second step that could fail alone. `ClearAccountAuthRequirement`
-used to accept an `AuthClearSource` and ignore it, which advertised
-a boundary the catalog does not have: the catalog records whether a
-requirement stands, never how it ended. The parameter is gone, and callers name
-the reason in their own logging instead, so the log is where the source lives
-and the signature no longer implies otherwise.
+takes no `AuthClearSource`: the catalog records whether a requirement stands,
+never how it ended, so a parameter would advertise a boundary the catalog does
+not have. Callers name the reason in their own logging, so the log is where the
+source lives.
 
-`ApplyPlainLogout` was a verbatim copy of that function under a different name,
-giving one durable field two writers. Logout now calls the shared path, which
-also means a logout-driven clear is logged with its source like every other
-clear; previously it was the one clear that happened silently. That is what
-`AuthClearSourceLogout` was for -- it existed but nothing used it, which was
-the visible end of this duplication.
+Logout calls that same shared path rather than a copy of it, so one durable
+field has one writer, and a logout-driven clear is logged with its source like
+every other clear (`AuthClearSourceLogout`).
 
 The requirement belongs to one account record, named by canonical ID.
 `MarkAccountAuthRequired`, `ClearAccountAuthRequirement`,
@@ -348,8 +344,8 @@ signed-in accounts, and the threat model counts other local users reading
 managed files as an actor. A folder these writes create (the config folder,
 the data folder the catalog lives in, any missing one above them) is `0700`
 (`configDirPermissions`), as the XDG base directory rule asks of a directory
-created where none existed; it used to be `0755`, which let every account on
-the machine list the folder that names the signed-in accounts. A folder that
+created where none existed; `0755` would let every account on the machine list
+the folder that names the signed-in accounts. A folder that
 already exists keeps its mode (`TestAtomicWriteFile_CreatesItsFoldersOwnerOnly`).
 
 Section-header rewrites are also config-owned. `RenameDriveSections()` edits

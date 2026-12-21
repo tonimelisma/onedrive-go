@@ -2301,8 +2301,8 @@ func TestPollCopyStatus_Failed(t *testing.T) {
 
 // Validates: R-6.6.26
 //
-// A failed monitor request used to be decoded as a status document, giving an
-// empty Status and hiding the HTTP failure from the caller.
+// A failed monitor request is not decoded as a status document, which would
+// give an empty Status and hide the HTTP failure from the caller.
 func TestPollCopyStatus_NonSuccessStatusReturnsGraphError(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")

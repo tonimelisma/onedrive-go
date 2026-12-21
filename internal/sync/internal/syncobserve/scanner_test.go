@@ -312,8 +312,8 @@ func TestFullScan_StoresFilesystemIdentityForFilesAndDirectories(t *testing.T) {
 // Sync sets aside only a regular file while removing it, so only a regular
 // file under that hidden name is reported as an interrupted removal. A folder
 // or a FIFO with such a name is the user's: it is excluded like every entry
-// with that name (neither synced nor walked), and it is not reported. Before,
-// either was reported as a set-aside file.
+// with that name (neither synced nor walked), and it is not reported. Reporting
+// either as a set-aside file would be wrong.
 //
 // Validates: R-6.4.9
 func TestFullScan_OnlyARegularFileIsReportedAsAnInterruptedRemoval(t *testing.T) {

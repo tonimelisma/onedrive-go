@@ -91,8 +91,8 @@ func TestFault_CommitMutationFailureLeavesCacheAndDatabaseAgreeing(t *testing.T)
 // A folder move re-paths a subtree, so its commit rebuilds the cache from
 // the database. That read happens inside the transaction, before COMMIT: a
 // failing read fails the commit with nothing written, and nothing that
-// follows COMMIT can fail. Before, the read followed the commit, so a
-// committed move was reported failed and left the cache on the old paths.
+// follows COMMIT can fail. A read after the commit would report a
+// committed move as failed and leave the cache on the old paths.
 func TestFault_FolderMoveCacheReloadFailureCommitsNothing(t *testing.T) {
 	t.Parallel()
 

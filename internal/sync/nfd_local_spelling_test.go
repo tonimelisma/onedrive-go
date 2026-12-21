@@ -48,8 +48,8 @@ func syncedNFDFileHarness(t *testing.T) *syncHarness {
 // Validates: R-2.13.1, R-2.13.2
 //
 // An NFD-named local file uploads in the first pass, under its NFC name, and
-// the next pass is quiet. The upload used to be superseded on every pass
-// ("upload source ... is missing") while the sync reported success.
+// the next pass is quiet. The upload must not be superseded on every pass
+// ("upload source ... is missing") while the sync reports success.
 func TestRunOnce_LocalNFDNamedFileUploadsInOnePass(t *testing.T) {
 	t.Parallel()
 

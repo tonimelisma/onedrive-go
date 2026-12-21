@@ -42,8 +42,8 @@ func TestRunOnce_InPlaceEditWithRestoredMtimeUploads(t *testing.T) {
 
 	rewriteKeepingMtime(t, filepath.Join(syncRoot, "doc.txt"), "EDITED version")
 
-	// The edit used to be invisible: size and mtime matched the baseline, so
-	// the scan reused the synced hash and nothing was ever uploaded.
+	// The edit must not be invisible: size and mtime match the baseline, so a
+	// scan that reused the synced hash would never upload it.
 	report := runScenarioPass(t, eng)
 	assert.Equal(t, 1, report.Uploads, "the in-place edit is uploaded: %+v", report)
 	assert.Equal(t, "EDITED version", remote.contents["item-1"])

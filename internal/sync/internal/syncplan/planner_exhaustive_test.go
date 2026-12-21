@@ -1859,8 +1859,8 @@ func TestPlannerPairs_AHeldFolderMovedIntoARenamedFolderRunsOnceItsNameIsFree(t 
 // held the synced f, or onto the empty x, with this computer leaving the
 // folder as synced or deleting f in it. The plan deletes the folder here and
 // the move of z onto its path waits for that delete, so z ends once on each
-// side, on every run with each create refused once. Before, the folder made
-// the move wait, and z was downloaded at the folder's path while its copy
+// side, on every run with each create refused once. Without it, the folder would make
+// the move wait, and z would be downloaded at the folder's path while its copy
 // here went back to OneDrive as a new file.
 func TestPlannerPairs_AFileMovedOnOneDriveOntoAFolderItDeletedEndsOnce(t *testing.T) {
 	t.Parallel()
@@ -1901,8 +1901,8 @@ func TestPlannerPairs_AFileMovedOnOneDriveOntoAFolderItDeletedEndsOnce(t *testin
 // into x, or p onto the empty x. A folder that holds anything else written
 // here is renamed to a conflict copy with all it holds, and the move lands
 // on its path, whether a folder or a file moves there. Every run keeps
-// every invariant, with each create refused once. Before, the folder made
-// the move wait for good, and a file moved onto its path ended twice.
+// every invariant, with each create refused once. Without it, the folder would make
+// the move wait for good, and a file moved onto its path would end twice.
 func TestPlannerPairs_AFolderOneDriveDeletedGivesWayToAnItemItMovedOntoItsPath(t *testing.T) {
 	t.Parallel()
 
@@ -1959,7 +1959,7 @@ func TestPlannerPairs_AFolderOneDriveDeletedGivesWayToAnItemItMovedOntoItsPath(t
 // OneDrive moved z onto the old x, deleted, whose path here holds the new
 // folder made in its place: that folder is kept as a conflict copy and z
 // moved onto its path. Every run ends with each content once, with each
-// create refused once. Before, the item was downloaded at OneDrive's path
+// create refused once. Without it, the item would be downloaded at OneDrive's path
 // and its copy here uploaded again as a new file.
 func TestPlannerPairs_AnItemMovedOnBothSidesOntoAnEntryOneDriveDeletedEndsOnce(t *testing.T) {
 	t.Parallel()
@@ -2014,7 +2014,7 @@ func TestPlannerPairs_AnItemMovedOnBothSidesOntoAnEntryOneDriveDeletedEndsOnce(t
 // OneDrive's copy as a new file; the file's identity places it here, its
 // moves compose, OneDrive's place wins and nothing is uploaded or
 // downloaded again. Every run ends with each content once, with each create
-// refused once. Before, the file was downloaded at OneDrive's path and
+// refused once. Without it, the file would be downloaded at OneDrive's path and
 // uploaded at this computer's.
 func TestPlannerPairs_AFileMovedHereOntoAPathAnotherItemHadAndElsewhereOnOneDriveEndsOnce(t *testing.T) {
 	t.Parallel()
@@ -2061,9 +2061,9 @@ func TestPlannerPairs_AFileMovedHereOntoAPathAnotherItemHadAndElsewhereOnOneDriv
 // OneDrive move lands in the new p, at the old p's path there, and the old
 // p's target lies below x's. The old p moves aside on OneDrive first, the new
 // p is made there and x moves into it, and a later pass makes p/x/a and moves
-// the old p into it, on every run with each create refused once. Before,
-// x's move was taken back while the old p held the path, and the old p
-// waited for x: nothing moved, ever.
+// the old p into it, on every run with each create refused once. Without it,
+// x's move would be taken back while the old p held the path, and the old p
+// would wait for x: nothing would move, ever.
 func TestPlannerPairs_AFolderMovedIntoANewFolderAtThePathOfAFolderMovedBelowItConverges(t *testing.T) {
 	t.Parallel()
 
@@ -2087,9 +2087,8 @@ func TestPlannerPairs_AFolderMovedIntoANewFolderAtThePathOfAFolderMovedBelowItCo
 // planned at the path p left with OneDrive's own new p as its OneDrive truth,
 // so the freshness check, which supersedes a create planned without OneDrive
 // truth at a path OneDrive holds, lets it through and it adopts that folder;
-// p/a is then made on OneDrive and p/b here. Before, the create was planned
-// without OneDrive truth and superseded on every pass, and p's move, waiting
-// for p/b, never came.
+// p/a is then made on OneDrive and p/b here. Planned without OneDrive truth, the create would be
+// superseded on every pass, and p's move, waiting for p/b, would never come.
 func TestPlannerPairs_AFolderMovedIntoDifferentNewFoldersAtItsOwnPathOnEachSideConverges(t *testing.T) {
 	t.Parallel()
 

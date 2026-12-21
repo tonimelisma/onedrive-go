@@ -219,7 +219,7 @@ func TestExecutor_Download_KnownEmptyItemRejectsNonEmptyBody(t *testing.T) {
 		View:    &syncdomain.PathView{Remote: &syncdomain.RemoteState{Size: 0, SizeKnown: true, Mtime: 1}},
 	})
 
-	// A size of 0 used to read as "unknown", so any body was accepted.
+	// A known size of 0 is not read as "unknown", which would accept any body.
 	syncfixture.RequireOutcomeFailure(t, &o)
 	require.ErrorIs(t, o.Error, driveops.ErrDownloadIntegrity)
 	assert.NoFileExists(t, filepath.Join(syncRoot, "empty.txt"))

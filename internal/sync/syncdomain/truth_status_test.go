@@ -171,10 +171,10 @@ func TestObservationIssueBlocksLocalTruth_ValueOutsideTheEnumIsUnavailable(t *te
 	assert.Equal(t, outsideTheEnum, status.Local.IssueType)
 }
 
-// The same value leaves the path's OneDrive truth unavailable too. Before,
-// remote truth was blocked by two equality tests, so any value they did not
-// name read as "not blocking": a remote side that might be absent for a
-// reason no member names was planned from as if it were known.
+// The same value leaves the path's OneDrive truth unavailable too. Remote
+// truth blocked by two equality tests would read any value they did not
+// name as "not blocking": a remote side that might be absent for a
+// reason no member names would be planned from as if it were known.
 // Validates: R-6.2.14
 func TestObservationIssueBlocksRemoteTruth_ValueOutsideTheEnumIsUnavailable(t *testing.T) {
 	t.Parallel()

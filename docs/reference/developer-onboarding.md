@@ -410,7 +410,7 @@ in:
 | --- | --- |
 | `internal/graphtransport` | Builds stateless Graph-facing HTTP transport profiles and transport defaults |
 | `internal/graph/auth.go`, `normalize.go`, `errors.go` | Authentication and Graph-specific normalization/error handling |
-| `internal/graph/delta.go`, `items.go`, `socketio.go`, `transfers.go` | Graph API surfaces for sync, file ops, websocket/bootstrap, and transfers |
+| `internal/graph/delta.go`, `items.go`, `socketio.go`, `download.go`, `upload.go` | Graph API surfaces for sync, file ops, websocket/bootstrap, and transfers |
 | `internal/driveops` | `SessionRuntime`, authenticated drive/file operations, and transfer/path-convergence workflows |
 | `internal/retry` | Stateful retry and backoff behavior reused across remote operations |
 | `internal/driveid` | Canonical identity types used to keep drive references explicit |

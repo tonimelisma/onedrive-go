@@ -70,7 +70,7 @@ func TestStartObservers_LocalSetupFailureStartsNoObserver(t *testing.T) {
 // A watch that fails returns only after its remote observer has: the local
 // observer panics, which fails the watch without its shutdown drain, while
 // the remote observer is still inside a delta call, and the watch waits for
-// that call to end. It used to return with the remote observer still running.
+// that call to end. It must not return with the remote observer still running.
 //
 // Validates: R-6.3.4, R-6.3.8
 func TestRunWatch_ReturnsOnlyAfterObserversHaveExited(t *testing.T) {

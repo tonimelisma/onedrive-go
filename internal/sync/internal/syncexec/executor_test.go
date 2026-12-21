@@ -183,8 +183,9 @@ func TestExecutor_CreateLocalFolder(t *testing.T) {
 }
 
 // A folder sync creates in the sync tree is asked for 0777 and gets the
-// umask, like the files downloaded into it. It used to be 0755 whatever the
-// umask, so under 002 the files were group-writable and their folder was not.
+// umask, like the files downloaded into it. It is not 0755 whatever the
+// umask, which under 002 would leave the files group-writable and their folder
+// not.
 //
 // Validates: R-5.10.2
 func TestExecutor_CreatedFolderFollowsTheUmask(t *testing.T) {

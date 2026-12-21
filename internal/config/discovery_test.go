@@ -70,9 +70,9 @@ func TestDiscoverStateDBsForEmail_EmptyInputs(t *testing.T) {
 
 // Validates: R-6.6.28
 //
-// A data directory that cannot be listed used to be reported as "no accounts",
-// which sent the user to sign in again. It is now a Warn and an error naming
-// the directory; only a directory that does not exist yet is an empty result.
+// A data directory that cannot be listed is not "no accounts", which would send
+// the user to sign in again. It is a Warn and an error naming the directory;
+// only a directory that does not exist yet is an empty result.
 func TestDiscoverCIDFiles_ReadDirError(t *testing.T) {
 	var logBuf bytes.Buffer
 	logger := slog.New(slog.NewTextHandler(&logBuf, &slog.HandlerOptions{Level: slog.LevelDebug}))

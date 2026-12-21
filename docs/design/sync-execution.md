@@ -252,9 +252,9 @@ is never read as the create's parent being gone
 (`TestExecuteUpload_LookupFailureAfterACreateIsNotAGoneParent`).
 Kept for good, an intent whose file was renamed away could claim an empty
 file a stranger made at that path, and the next pass then deleted it.
-Before, the unanswered create cleared its intent, and when it had in fact
-landed the next pass read the empty file as someone else's: the user's file
-was renamed aside as a conflict copy and the empty one downloaded (live,
+An unanswered create that cleared its intent would, when it had in fact
+landed, have the next pass read the empty file as someone else's: the user's
+file would be renamed aside as a conflict copy and the empty one downloaded (live,
 2026-11-11, during a network outage;
 `TestRunOnce_CreateWhoseAnswerWasLostFinishesIntoItsOwnEmptyFile`).
 `uploadNewFile` checks the unknown outcome before the conflict, and reads the
@@ -759,10 +759,10 @@ planned again from what is there, and the entry is left untouched
 (`TestExecutor_CreateLocalFolder_CaseVariantOfAnotherFolderIsNotAdopted`,
 `TestExecutor_CreateLocalFolder_FileAtTheNameIsRefused`,
 `TestRoot_MkdirExact_RefusesACaseVariantOfAnotherFolder`,
-`TestRoot_MkdirExact_RefusesAFileOrALinkAtTheName`). It used to be
-`MkdirAll`, which on a case-insensitive volume took a user's folder `x2` for
-the `X2` it was asked to make: the remote folder's baseline was bound to the
-user's folder and its content downloaded into it. The planner holds a create
+`TestRoot_MkdirExact_RefusesAFileOrALinkAtTheName`). A plain
+`MkdirAll` would, on a case-insensitive volume, take a user's folder `x2` for
+the `X2` it was asked to make, bind the remote folder's baseline to the
+user's folder and download its content into it. The planner holds a create
 whose case variant it sees waiting (R-2.12.1), but it cannot see a folder
 made between the plan and the dispatch in watch mode, or an entry its
 filters hide, so the create itself has to refuse. On a volume that stores

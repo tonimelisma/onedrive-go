@@ -1953,8 +1953,9 @@ func TestStatusCommand_UnreadableStateStoreIsReportedAsUnavailable(t *testing.T)
 // Validates: R-6.6.25, R-6.6.28
 //
 // The existence check itself failing (here a symlink loop; a permission
-// problem on the data directory behaves the same) used to read as "no state
-// database": a drive that had synced for months showed "Not synced yet".
+// problem on the data directory behaves the same) must not read as "no state
+// database", which would show a drive that had synced for months as "Not
+// synced yet".
 func TestStatusCommand_UncheckableStateDatabaseIsReportedAsUnavailable(t *testing.T) {
 	cid, cfgPath := seedDamagedStatusDrive(t)
 	statePath := config.DriveStatePath(cid)

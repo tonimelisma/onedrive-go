@@ -285,7 +285,7 @@ func readOnlyRoot(t *testing.T) *Root {
 
 	dir := t.TempDir()
 	// Searchable but not writable: a lookup inside still answers "absent",
-	// which is the condition under which a refused create used to read as one.
+	// which is the condition under which a refused create could read as one.
 	//nolint:gosec // a test folder is made read-only on purpose; it keeps its search bit.
 	require.NoError(t, os.Chmod(dir, 0o500))
 	// Cleanups run last in, first out, so the folder is writable again before

@@ -426,7 +426,7 @@ func (e *moveEmitter) resolveMove(n *moveNode, side moveCoord, newPath string) b
 // two folders at the path are one folder by path, as two folders made at one
 // path on both sides are (R-2.17.13): the new folder takes n's item, which
 // composition records at the path with the new folder's identity, and n's
-// empty copy is deleted here, so nothing moves. Before, the move waited for
+// empty copy is deleted here, so nothing moves. Otherwise the move would wait for
 // good for the new folder to leave its destination (`rm x, mv p x` on
 // OneDrive from the held start, where x here is the new folder made in the
 // held one's place and p is empty here since f left it). The executor's

@@ -148,10 +148,9 @@ tried again after a quarter of the limit.
 shared -- a home logs directory, or a system one. Retention therefore deletes only the configured log file and its
 rotations, matched by name.
 
-Deleting every `*.log` in that directory, which is what retention used to do,
-removes files this program never created and knows nothing about. That is not
-retention; the fact that it happens quietly, on a best-effort path that ignores
-its own errors, makes it worse. Nothing else in the product deletes outside
+Deleting every `*.log` in that directory would remove files this program never
+created and knows nothing about. That is not retention; doing it quietly, on a
+best-effort path that ignores its own errors, would make it worse. Nothing else in the product deletes outside
 what it owns, and a log directory is not owned merely by being written to.
 
 Retention no longer ignores its own errors. `logfile.RemoveExpired` runs
@@ -188,10 +187,10 @@ is interruptible rather than only `sync`. The first SIGINT/SIGTERM cancels the
 command context and the command unwinds through its own cleanup; the second is
 the escape hatch for a stuck process.
 
-Previously only `sync` installed a handler, so a signal during any other
-command killed the process outright and nothing deferred ran. Interrupting a
-transfer left its temporary state on disk with no opportunity to clean up, and
-recovery depended entirely on the next run noticing.
+Without a handler, a signal during a command would kill the process outright
+and nothing deferred would run. Interrupting a transfer would leave its
+temporary state on disk with no opportunity to clean up, and recovery would
+depend entirely on the next run noticing.
 
 The handler is per invocation, not per process, so the returned stop function
 must be called when the command finishes: it cancels the context, stops the
@@ -539,7 +538,7 @@ for its error and `main` prints the returned error through
 network becomes one plain line naming the cause, the full chain is added with
 `--verbose`/`--debug`. Messages composed for display wrap their cause in
 `presentedError` so classification still sees it; flattening them with `%s`
-previously hid `ErrNotLoggedIn` and doubled the output. With several drives,
+would hide `ErrNotLoggedIn` and double the output. With several drives,
 each drive's error is printed under its name and the command error only counts
 them.
 
@@ -588,10 +587,10 @@ x.Error())` in production code; a stored message with no error value left
 
 `initializeCLIContext` attaches the configured log file before any command
 work, for every command (`attachConfiguredLogging`, a lenient best-effort read
-of the logging settings). Commands that skip the strict config load -- auth,
-`drive`, `status`, `sync`, `pause`/`resume`, `perf`, shared targets --
-previously kept the flag-only bootstrap logger, so their performance summary
-and graph logs never reached the log file. `useLoggingConfig` is the one
+of the logging settings). Without it, commands that skip the strict config
+load -- auth, `drive`, `status`, `sync`, `pause`/`resume`, `perf`, shared
+targets -- would keep the flag-only bootstrap logger, and their performance
+summary and graph logs would never reach the log file. `useLoggingConfig` is the one
 place that builds the command logger; a later call with the same settings
 (strict drive resolution, `sync` re-reading its config) keeps the logger, so
 the file is opened and its warnings printed once. The few records logged

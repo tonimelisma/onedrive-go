@@ -9,11 +9,11 @@ Implements: R-6.2.18, R-2.5, R-2.5.7, R-2.5.8, R-2.5.9, R-2.7, R-2.8.8, R-2.8.17
 Baseline verification reports files it could not check separately from files it
 checked and found intact. A baseline entry can carry no local hash --
 SharePoint-enriched files populate only `remote_hash`, and the scanner records
-an empty hash when hashing fails -- and those used to be counted as verified.
+an empty hash when hashing fails -- and those are not counted as verified.
 
-That answers "is my data intact" with evidence that does not exist, and it is
+Counting them would answer "is my data intact" with evidence that does not exist, and it is
 the same mistake as treating equal sizes as proof of equal content: absence of
-a comparison is not a passing comparison. The count a user reads now means what
+a comparison is not a passing comparison. The count a user reads means what
 it says, and the unchecked files are named so the gap is visible rather than
 absorbed.
 
@@ -76,11 +76,11 @@ writer's transaction, so reading it never ensures it, and a writer on another
 connection holding the write lock never stalls a plan
 (`TestReadPlanningSnapshot_ReadsWhileAnotherConnectionHoldsTheWriteLock`).
 
-`store_planner_visible.go` (previously `planner_visibility.go`) is store-owned
+`store_planner_visible.go` is store-owned
 for the same reason every other table writer is: it issues the `INSERT` and
 `DELETE` statements that materialize the transaction-local
 `planner_visible_local_state` and `planner_visible_remote_state` tables, and it
-is the only file outside this family that consumed the store's SQL encoding
+is the only file outside this family that consumes the store's SQL encoding
 helpers (`boolInt`, `nullString`, `nullKnownInt64`, `nullOptionalInt64`,
 `sqlTxRunner`). Which paths are visible is the drive's compiled
 `ContentFilterConfig`, which the read is handed; applying it and writing the
@@ -1017,8 +1017,8 @@ hash); folders differ by presence or type alone and the root row is not an
 item. In watch mode `local_state` is live truth, so an edit counts from the
 moment the observer commits it until its upload lands, and the drive is
 `syncing` or `pending` rather than `up_to_date` while the engine still owes a
-plan or a transfer for it (R-2.10.50). Before this, 300 committed edits whose
-plan a livelocked watch loop never dispatched read as "Up to date" for an hour
+plan or a transfer for it (R-2.10.50). Without it, 300 committed edits whose
+plan a livelocked watch loop never dispatched would read as "Up to date" for an hour
 (`TestReadDriveStatusSnapshot_LocalDriftUsesPlannerContentTest`).
 
 `ReadDriveStatusSnapshotWithFilter` reads the whole snapshot in one read

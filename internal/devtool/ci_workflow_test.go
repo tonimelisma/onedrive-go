@@ -66,9 +66,9 @@ jobs:
 
 // Validates: R-6.10.16
 //
-// A push to main runs only the PR lane's 15- and 20-minute jobs, but the
-// window used to be the longest timeout anywhere in the workflow, the
-// nightly e2e job's 180 minutes, so a dead post-merge wait took over three
+// A push to main runs only the PR lane's 15- and 20-minute jobs, so the
+// window must not be the longest timeout anywhere in the workflow, the
+// nightly e2e job's 180 minutes: a dead post-merge wait would take over three
 // hours to say so.
 func TestCIStallWindow_PostMergeUsesOnlyPushJobs(t *testing.T) {
 	t.Parallel()

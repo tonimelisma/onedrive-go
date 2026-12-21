@@ -171,9 +171,9 @@ func TestClearRetryWorkOnSuccess_RemovesResolvedRetryRow(t *testing.T) {
 
 // Validates: R-2.10.33, R-6.6.28
 //
-// A store failure while clearing the row used to be Debug-only: the row stayed,
-// `status` kept listing a file that had just synced as retrying, and it was
-// retried again. It is returned like any store write failure in the
+// A store failure while clearing the row must not be Debug-only: the row would
+// stay, `status` would keep listing a file that had just synced as retrying,
+// and it would be retried again. It is returned like any store write failure in the
 // completion path.
 func TestClearRetryWorkOnSuccess_StoreFailureIsReturned(t *testing.T) {
 	t.Parallel()

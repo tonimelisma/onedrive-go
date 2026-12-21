@@ -924,7 +924,7 @@ The sign-in file is the one authority between processes that use the same
 account (a watch and a one-shot command, two commands): each holds its own
 token in memory, and the sign-in service replaces the refresh token on a
 refresh and refuses the replaced one, so a process that redeemed its stale
-copy used to be told "sign-in required" (R-6.8.30). Every refresh
+copy would be told "sign-in required" (R-6.8.30). Every refresh
 (`refreshShared`, `auth_refresh.go`) therefore runs under the file's lock,
 `tokenfile.AcquireLock` (`<token>.json.lock` beside it, built on the shared
 `filelock` package; token discovery takes only `.json` names):
