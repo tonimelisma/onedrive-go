@@ -64,6 +64,7 @@ the product fix and the broader tests named, not on a dedicated test.
 | --- | --- | --- | --- | --- | --- |
 | LI-20261221-08 | Folders OneDrive turned inside out never synced when it made something new in the inner one | fixed | product bug | 2026-12-21 | no |
 | LI-20261221-07 | A folder's move waited for ever for a new folder that held its place | fixed | product bug | 2026-12-21 | no |
+| LI-20261221-10 | An older listing of OneDrive was saved over a newer one | fixed | product bug | 2026-12-21 | no |
 | LI-20261221-09 | A running watch never repeated a full check of OneDrive that had failed | fixed | product bug | 2026-12-21 | no |
 | LI-20261221-06 | A folder made again here never took a change of case made on OneDrive on a disk that ignores case | fixed | product bug | 2026-12-21 | no |
 | LI-20261221-05 | A second change of a file renamed here was refused until the next poll of OneDrive | fixed | product bug | 2026-12-21 | no |
@@ -174,6 +175,23 @@ the product fix and the broader tests named, not on a dedicated test.
   (`TestPlannerPairs_AFolderWhoseMoveHereIsUndoneSetsANewFolderWithContentAside`,
   `TestPlannerPairs_AFolderMadeAgainHereGivesWayToTheOneOneDriveMovedOntoItsPath`,
   `TestPlannerModel_AFolderMoveNeverWaitsForANewFolderThatHoldsSomething`).
+
+## LI-20261221-10: An older listing of OneDrive was saved over a newer one
+
+- Seen: seed 3250028 of `TestModel_WatchModeConverges` in a Linux seed sweep of
+  2026-12-21. A file moved on OneDrive went back to its old place here, and the
+  two sides stayed different while the engine had nothing to do.
+- Evidence: the change list expired, so the poll listed the whole drive, while
+  the full check, due just then, did the same. The check read the file's page,
+  the file moved, and the poll read the new place. The poll's listing was saved
+  first and the check's 20 ms later: "local move complete" from the new place
+  to the old one.
+- Cause: the two list OneDrive from their own goroutines, and the loop saved
+  the listings in the order they ended. The poll went on from a change-list
+  position past the move, so OneDrive never reported it again.
+- Fix: one listing at a time, saved before the next begins
+  (`TestWatch_VirtualTime_APollAndAnotherListingNeverOverlap`,
+  `TestRunFullRemoteRefreshAsync_HoldsTheListingTurnUntilItsResultIsSaved`).
 
 ## LI-20261221-09: A running watch never repeated a full check of OneDrive that had failed
 

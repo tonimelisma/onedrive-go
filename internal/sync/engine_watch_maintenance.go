@@ -172,8 +172,19 @@ func (rt *watchRuntime) runFullRemoteRefreshAsync(ctx context.Context, bl syncdo
 	rt.resources.goroutines.start(ctx, rt.deps.clock, watchGoroutineFullRefresh, func(ctx context.Context) {
 		defer obs.recoverFullRemoteRefreshPanic(ctx, out)
 
+		// Until the loop has saved the result, or the run ends: see ListingTurn.
+		if err := obs.listing.Take(ctx); err != nil {
+			finishFullRemoteRefresh(ctx, out, canceledFullRemoteRefresh())
+			return
+		}
+		defer obs.listing.Give()
+
 		result := obs.performFullRemoteRefresh(ctx, bl)
+		result.ApplyAck = make(chan error, 1)
 		finishFullRemoteRefresh(ctx, out, &result)
+		if err := result.WaitApplied(ctx); err != nil {
+			obs.deps.logger.Debug("full OneDrive check was not saved: the sync is stopping", slog.Any("error", err))
+		}
 	})
 }
 
@@ -245,6 +256,14 @@ func (rt *observation) performFullRemoteRefresh(
 	)
 
 	return result
+}
+
+// canceledFullRemoteRefresh is the result of a full check the end of the run
+// stopped before it began. The loop counts on one result for each check.
+func canceledFullRemoteRefresh() *syncobserve.RemoteObservationBatch {
+	return &syncobserve.RemoteObservationBatch{
+		Source: syncobserve.RemoteObservationBatchFullRefresh, RefreshFailed: true,
+	}
 }
 
 // finishFullRemoteRefresh hands a refresh's result to the loop on out.

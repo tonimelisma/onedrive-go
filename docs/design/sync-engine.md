@@ -644,6 +644,17 @@ again while it ran. A failed refresh asks for no replan, as it changed nothing
 (`TestRunFullRemoteRefreshAsync_AFailedCheckRunsAgainOnABackoff`,
 `TestHandleRemoteObservationBatch_FullRefreshApplyFailureRunsTheCheckAgain`).
 
+The poll and the periodic refresh list OneDrive from two goroutines, and the
+loop saves each listing as it arrives. They take turns (`syncobserve.ListingTurn`,
+one per run): a turn lasts from before the first page until the loop has saved
+the listing. Without it a refresh begun before a poll could be saved after it
+and put rows back to an older state, and since the poll's cursor was past the
+newer one, OneDrive never reported the difference again. The cost is that a
+poll waits out a refresh that is running
+(`TestWatch_VirtualTime_APollAndAnotherListingNeverOverlap`,
+`TestRunFullRemoteRefreshAsync_HoldsTheListingTurnUntilItsResultIsSaved`,
+`TestWatch_MountRootPollDropsTheFreshIntentOfAGoneFile`).
+
 That cadence is capability-driven, not websocket-driven:
 
 - delta-based observation schedules the next full remote refresh 24 hours out

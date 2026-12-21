@@ -48,6 +48,7 @@ func (rt *watchRuntime) startPrimaryRootWatch(
 			return batch, nil
 		},
 		DebugEvents: rt.deps.emit,
+		Turn:        rt.listing,
 	})
 	wakeCh := rt.startSocketIOWakeSource(ctx)
 
