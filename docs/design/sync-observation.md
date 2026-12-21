@@ -149,7 +149,9 @@ Important properties:
   folder in the same window: its row stayed at the old path as a ghost and its
   synced local copy was never deleted. The full refresh's orphans are confirmed
   by ID before anything is deleted. The echo of a folder this client deleted
-  is no longer in the baseline and costs nothing
+  is no longer in the baseline and costs nothing; neither does the delete of a
+  folder never synced here, so a ghost it hides waits for the daily full
+  refresh
   (`TestRunOnce_ItemMovedIntoRemotelyDeletedFolderIsDeletedLocally`,
   `TestHandleRemoteObservationBatch_SyncedFolderTombstonePullsFullRefreshForward`,
   `TestRunOnce_VirtualTime_FolderDeletesSpaceFullRefreshes`)
