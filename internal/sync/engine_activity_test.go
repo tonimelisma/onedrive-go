@@ -20,7 +20,7 @@ func TestEmitActivity_ClassifiesOutcomesForDisplay(t *testing.T) {
 
 	eng := newSingleOwnerEngine(t)
 	var got []Activity
-	eng.SetActivityHook(func(a Activity) { got = append(got, a) })
+	eng.listeners.Activity = func(a Activity) { got = append(got, a) }
 
 	failure := errors.New("boom")
 	emit := func(r *syncdomain.ActionCompletion, class errclass.Class) {
@@ -60,7 +60,7 @@ func TestRunOnce_ActivityHookNamesEachCompletedFile(t *testing.T) {
 	syncfixture.WriteLocalFile(t, syncRoot, "local.txt", "local-content")
 
 	var got []Activity
-	eng.SetActivityHook(func(a Activity) { got = append(got, a) })
+	eng.listeners.Activity = func(a Activity) { got = append(got, a) }
 
 	_, err := eng.RunOnce(t.Context(), syncdomain.SyncBidirectional, RunOptions{})
 	require.NoError(t, err)
@@ -89,7 +89,7 @@ func TestRunOnce_DryRunActivityListsPlannedActions(t *testing.T) {
 	syncfixture.WriteLocalFile(t, syncRoot, "local.txt", "local-content")
 
 	var got []Activity
-	eng.SetActivityHook(func(a Activity) { got = append(got, a) })
+	eng.listeners.Activity = func(a Activity) { got = append(got, a) }
 
 	_, err := eng.RunOnce(t.Context(), syncdomain.SyncBidirectional, RunOptions{DryRun: true})
 	require.NoError(t, err)
@@ -110,7 +110,7 @@ func TestActivity_AFolderDeleteIsMarkedAsAFolder(t *testing.T) {
 
 	eng := newSingleOwnerEngine(t)
 	var got []Activity
-	eng.SetActivityHook(func(a Activity) { got = append(got, a) })
+	eng.listeners.Activity = func(a Activity) { got = append(got, a) }
 
 	folderView := &syncdomain.PathView{Baseline: &syncdomain.BaselineEntry{ItemType: syncdomain.ItemTypeFolder}}
 	fileView := &syncdomain.PathView{Baseline: &syncdomain.BaselineEntry{ItemType: syncdomain.ItemTypeFile}}

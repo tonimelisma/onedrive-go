@@ -395,12 +395,12 @@ func attachDebugEventRecorderWithHook(
 	hook func(syncdomain.EngineDebugEvent),
 ) *syncfixture.DebugEventRecorder {
 	recorder := syncfixture.NewDebugEventRecorder()
-	eng.SetDebugEventHook(func(event syncdomain.DebugEvent) {
+	eng.listeners.DebugEvent = func(event syncdomain.DebugEvent) {
 		recorder.Record(event)
 		if hook != nil {
 			hook(event)
 		}
-	})
+	}
 	return recorder
 }
 

@@ -228,8 +228,11 @@ test-conventions check refuses, in a non-test file, a hooks-typed composite
 literal with a field in it and an assignment to a field of a hooks value
 (R-6.10.29, `TestRunTestConventionsRefusesAProductionFileThatSetsAHook`). A
 test that arms a crash after its engine has synced arms the crash switch its
-test engine was built with. The production hooks (`SetDebugEventHook`,
-`SetActivityHook`) are not test seams and stay apart.
+test engine was built with. The callbacks a run reports to
+(`Listeners`: debug events, activity, progress) are not test seams and stay
+apart: they are part of `EngineMountConfig`, set when the engine is built, and
+no setter exists, so a run's goroutines read them without a lock
+(`TestNewMountEngine_ReportsToTheListenersOfItsConfig`).
 
 Production entrypoints now call `NewMountEngine()` with:
 
@@ -2180,9 +2183,9 @@ reconstruct a run without repeating it (R-6.6.42):
 - Pure code (planning helpers, classification) does not log; the engine code
   that calls it logs what it answered.
 
-## Activity Hook
+## Activity Listener
 
-`Engine.SetActivityHook` reports each finished user-visible file action as an
+`Listeners.Activity` reports each finished user-visible file action as an
 `Activity` (kind, path, old path, size, success, will-retry, error), so the CLI
 can name files instead of printing counts (R-6.6.18). It is emitted from
 `applyRuntimeCompletionStage`, the one completion seam shared by one-shot and
@@ -2191,13 +2194,13 @@ shutdown and superseded completions are not (the work stopped on request or
 was replaced by newer truth), and bookkeeping actions (baseline updates,
 cleanups) are never activity. A dry run reports each planned action with
 `Planned` set. `internal/multisync` tags activity with its mount
-(`MountActivity`) so multi-drive output can say where it happened. The hook
+(`MountActivity`) so multi-drive output can say where it happened. The listener
 runs on the completion path and must not block.
 
-## Progress Hook
+## Progress Listener
 
-`Engine.SetProgressHook` reports what a running pass is doing now, for display
-only (R-6.6.39); what a run did stays with the activity hook and the report.
+`Listeners.Progress` reports what a running pass is doing now, for display
+only (R-6.6.39); what a run did stays with the activity listener and the report.
 The loop reports the steps before the first transfer (`ProgressCheckingRemote`,
 `ProgressCheckingLocal`, `ProgressPlanning`) for a one-shot pass and a watch's
 first one, not for the watch's later passes, which are frequent and short, and

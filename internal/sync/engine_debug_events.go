@@ -13,7 +13,7 @@ const (
 )
 
 // emitDebugEvent stamps event with the engine's clock and drive and hands it
-// to the installed hook, if any. Every debug event of a run, the watch
+// to the listener, if any. Every debug event of a run, the watch
 // observers' included, passes through here.
 //
 //nolint:gocritic // Value semantics are intentional so runtime hooks cannot mutate engine-owned events.
@@ -25,16 +25,9 @@ func (e *Engine) emitDebugEvent(event syncdomain.EngineDebugEvent) {
 		event.DriveID = e.driveID.String()
 	}
 
-	if e.debugEventHook != nil {
-		e.debugEventHook(event)
+	if e.listeners.DebugEvent != nil {
+		e.listeners.DebugEvent(event)
 	}
-}
-
-// SetDebugEventHook installs the sink of the engine's debug event stream.
-// Call it before a run starts; the hook is called on the goroutine that
-// emits each event.
-func (e *Engine) SetDebugEventHook(hook func(syncdomain.DebugEvent)) {
-	e.debugEventHook = hook
 }
 
 // engineDebugObserverLocal is the local observer's name in an event's

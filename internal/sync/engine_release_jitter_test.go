@@ -22,7 +22,7 @@ type dispatchTrace struct {
 	passes [][]time.Time
 }
 
-//nolint:gocritic // Value semantics match SetDebugEventHook, so the hook cannot mutate engine-owned events.
+//nolint:gocritic // Value semantics match Listeners.DebugEvent, so the hook cannot mutate engine-owned events.
 func (tr *dispatchTrace) record(event syncdomain.DebugEvent) {
 	if event.Type != engineDebugEventActionDispatched {
 		return
@@ -85,7 +85,7 @@ func TestReleaseJitter_OneShotBatchIsAdmittedOverAWindow(t *testing.T) {
 	installManualClockForTestEngine(eng, clock)
 	scopeKey := syncdomain.SKThrottleDrive(driveID)
 	trace := &dispatchTrace{}
-	eng.SetDebugEventHook(trace.record)
+	eng.listeners.DebugEvent = trace.record
 	h := &syncHarness{eng: eng, remote: remote, syncRoot: syncRoot}
 	for i := range files {
 		syncfixture.WriteLocalFile(t, syncRoot, "file-"+string(rune('a'+i))+".txt", "content\n")

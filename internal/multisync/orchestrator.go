@@ -195,6 +195,7 @@ func NewOrchestrator(cfg *OrchestratorConfig) *Orchestrator {
 			if err != nil {
 				return nil, err
 			}
+			mountCfg.Listeners = mountListeners(req.Mount, cfg)
 			engine, err := syncengine.NewMountEngine(
 				ctx,
 				req.Session,
@@ -206,15 +207,6 @@ func NewOrchestrator(cfg *OrchestratorConfig) *Orchestrator {
 			if err != nil {
 				//nolint:wrapcheck // The engine names its own startup failure; the caller names the drive.
 				return nil, err
-			}
-			if cfg.DebugEventHook != nil {
-				engine.SetDebugEventHook(cfg.DebugEventHook)
-			}
-			if cfg.ActivityHook != nil {
-				engine.SetActivityHook(mountActivityHook(req.Mount, cfg.ActivityHook))
-			}
-			if cfg.ProgressHook != nil {
-				engine.SetProgressHook(mountProgressHook(req.Mount, cfg.ProgressHook))
 			}
 			return engineRunnerAdapter{engine: engine}, nil
 		},

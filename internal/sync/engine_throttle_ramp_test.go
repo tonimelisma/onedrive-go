@@ -165,7 +165,7 @@ type throttleScopeTrace struct {
 	batches  [][]int
 }
 
-//nolint:gocritic // Value semantics match SetDebugEventHook, so the hook cannot mutate engine-owned events.
+//nolint:gocritic // Value semantics match Listeners.DebugEvent, so the hook cannot mutate engine-owned events.
 func (tr *throttleScopeTrace) record(event syncdomain.DebugEvent) {
 	if event.ScopeKey != tr.key {
 		return
@@ -305,7 +305,7 @@ func TestRunOnce_ThrottledBacklogRampsInsteadOfFlooding(t *testing.T) {
 	installManualClockForTestEngine(eng, clock)
 	scopeKey := syncdomain.SKThrottleDrive(driveID)
 	trace := &throttleScopeTrace{key: scopeKey}
-	eng.SetDebugEventHook(trace.record)
+	eng.listeners.DebugEvent = trace.record
 	h := &syncHarness{eng: eng, remote: remote, syncRoot: syncRoot}
 
 	for i := range files {

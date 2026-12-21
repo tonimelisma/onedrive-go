@@ -162,7 +162,7 @@ func newColdStartTrace() *coldStartTrace {
 	return &coldStartTrace{raised: make(chan int, 64), handedOver: make(chan struct{}, 64)}
 }
 
-//nolint:gocritic // Value semantics match SetDebugEventHook, so the hook cannot mutate engine-owned events.
+//nolint:gocritic // Value semantics match Listeners.DebugEvent, so the hook cannot mutate engine-owned events.
 func (tr *coldStartTrace) record(event syncdomain.DebugEvent) {
 	var line string
 	if event.Type == engineDebugEventColdStartAllowanceRaised {
@@ -247,7 +247,7 @@ func TestColdStart_OneShotRampsInFlightFromTwo(t *testing.T) {
 	eng, syncRoot := newTestEngine(t, gate.wrap(remote.client(t)))
 	eng.transferWorkers = workers
 	trace := newColdStartTrace()
-	eng.SetDebugEventHook(trace.record)
+	eng.listeners.DebugEvent = trace.record
 	for i := range files {
 		syncfixture.WriteLocalFile(t, syncRoot, fmt.Sprintf("file-%02d.txt", i), fmt.Sprintf("content %d\n", i))
 	}
@@ -329,7 +329,7 @@ func newColdStartHandOverRun(t *testing.T) *coldStartHandOverRun {
 	eng.transferWorkers = coldStartHandOverWorkers
 	installManualClockForTestEngine(eng, clock)
 	trace := newColdStartTrace()
-	eng.SetDebugEventHook(trace.record)
+	eng.listeners.DebugEvent = trace.record
 	h := &syncHarness{eng: eng, remote: remote, syncRoot: syncRoot}
 	for i := range coldStartHandOverFiles {
 		syncfixture.WriteLocalFile(t, syncRoot, fmt.Sprintf("file-%02d.txt", i), fmt.Sprintf("content %d\n", i))

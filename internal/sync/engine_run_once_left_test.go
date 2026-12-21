@@ -173,11 +173,11 @@ func TestRunOnce_ALastStoreReadThatFailsReturnsTheReportAndTheError(t *testing.T
 	syncfixture.WriteLocalFile(t, syncRoot, "a.txt", "content")
 	db := syncstoretest.RawDB(t, eng.baseline)
 	var damageErr error
-	eng.SetActivityHook(func(Activity) {
+	eng.listeners.Activity = func(Activity) {
 		// An issue type no member has: the snapshot read refuses the row.
 		_, damageErr = db.ExecContext(context.Background(),
 			`INSERT INTO observation_issues (path, issue_type, scope_key) VALUES ('x.txt', 'not_an_issue_type', '')`)
-	})
+	}
 
 	report, err := eng.RunOnce(t.Context(), syncdomain.SyncUploadOnly, RunOptions{})
 	require.NoError(t, damageErr)

@@ -170,15 +170,15 @@ func (r *modelRun) watchBatch(label string, storm time.Duration) []syncfixture.M
 	}
 
 	localStarted := make(chan struct{}, 1)
-	r.eng.SetDebugEventHook(func(event syncdomain.DebugEvent) {
+	r.eng.listeners.DebugEvent = func(event syncdomain.DebugEvent) {
 		if event.Type == engineDebugEventObserverStarted && event.Observer == engineDebugObserverLocal {
 			select {
 			case localStarted <- struct{}{}:
 			default:
 			}
 		}
-	})
-	defer r.eng.SetDebugEventHook(nil)
+	}
+	defer func() { r.eng.listeners.DebugEvent = nil }()
 
 	r.clock.compressed.Store(true)
 	weather := &batchStorm{chaos: r.chaos, on: r.chaos != nil && storm > 0, ends: time.Now().Add(storm)}

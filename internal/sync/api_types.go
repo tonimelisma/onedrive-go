@@ -166,6 +166,7 @@ type engineInputs struct {
 	CheckWorkers             int
 	MinFreeSpace             int64
 	PerfCollector            *perf.Collector
+	Listeners                Listeners
 
 	// hooks are the engine's test seams; the zero value is production.
 	hooks engineHooks

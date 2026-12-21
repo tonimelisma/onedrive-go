@@ -50,7 +50,7 @@ func TestRunOnce_ProgressFollowsThePassAndEachTransfer(t *testing.T) {
 	syncfixture.WriteLocalFile(t, syncRoot, "local.txt", "local-content")
 
 	var got progressRecorder
-	eng.SetProgressHook(got.hook)
+	eng.listeners.Progress = got.hook
 	_, err := eng.RunOnce(t.Context(), syncdomain.SyncBidirectional, RunOptions{})
 	require.NoError(t, err)
 
@@ -102,7 +102,7 @@ func TestRunOnce_ProgressEndsATransferThatFailsOrPanics(t *testing.T) {
 			eng, _ := newTestEngine(t, mock)
 
 			var got progressRecorder
-			eng.SetProgressHook(got.hook)
+			eng.listeners.Progress = got.hook
 			_, err := eng.RunOnce(t.Context(), syncdomain.SyncBidirectional, RunOptions{})
 			require.NoError(t, err)
 

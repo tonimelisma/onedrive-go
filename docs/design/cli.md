@@ -458,7 +458,7 @@ The console prints:
 
 - before a one-shot run, one line per drive: "Syncing ~/OneDrive with
   user@example.com..." (R-6.6.19)
-- one line per finished file action, fed by the engine activity hook through
+- one line per finished file action, fed by the engine activity listener through
   `OrchestratorConfig.ActivityHook` (R-6.6.18). Successes and dry-run plans go
   to stdout, because for `sync` they are the command's output; failures that
   need the user go to stderr; failures the engine keeps as retry work appear

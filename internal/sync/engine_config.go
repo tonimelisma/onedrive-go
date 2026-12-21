@@ -12,6 +12,22 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncshortcut"
 )
 
+// Listeners are the callbacks an engine reports to while it runs. They are
+// given when the engine is built and never change, so every goroutine of a
+// run reads them without a lock. A nil one is not called.
+type Listeners struct {
+	// DebugEvent receives the engine's debug event stream, on the goroutine
+	// that emits each event.
+	DebugEvent func(syncdomain.DebugEvent)
+	// Activity receives each finished file action. It runs on the engine's
+	// completion path, so it must not block.
+	Activity func(Activity)
+	// Progress receives live progress. It is called from the engine's loop and
+	// from every transfer worker, for each buffer moved, so it must be quick
+	// and safe for concurrent use.
+	Progress func(Progress)
+}
+
 // EngineMountConfig carries the non-client runtime facts needed to construct an
 // engine for one mounted content root.
 type EngineMountConfig struct {
@@ -42,6 +58,8 @@ type EngineMountConfig struct {
 	// the owner of its token. Its catalog record carries the sign-in
 	// requirement the engine marks, checks at startup and clears.
 	AccountCanonicalID driveid.CanonicalID
+	// Listeners are who the engine reports to while it runs.
+	Listeners Listeners
 }
 
 // NewMountEngine constructs an Engine directly from the authenticated session
@@ -107,6 +125,7 @@ func NewMountEngine(
 		CheckWorkers:             mountCfg.CheckWorkers,
 		MinFreeSpace:             mountCfg.MinFreeSpace,
 		PerfCollector:            perfCollector,
+		Listeners:                mountCfg.Listeners,
 	}
 
 	if verifyDrive {

@@ -418,7 +418,7 @@ func TestFailureKeptForRetry_TheFeedAndThePassCountAgree(t *testing.T) {
 	eng := newSingleOwnerEngine(t)
 	flow := testEngineFlow(t, eng)
 	var activities []Activity
-	eng.SetActivityHook(func(a Activity) { activities = append(activities, a) })
+	eng.listeners.Activity = func(a Activity) { activities = append(activities, a) }
 
 	for _, class := range []errclass.Class{
 		errclass.ClassRetryableTransient,
