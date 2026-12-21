@@ -3,6 +3,7 @@ package cli
 import (
 	"bytes"
 	"encoding/json"
+	"log/slog"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -79,7 +80,7 @@ func (c *confirmRecorder) sent() []synccontrol.ConfirmDeletesRequest {
 func probeTestWatchOwner(t *testing.T) *controlSocketClient {
 	t.Helper()
 
-	probe, err := probeControlOwner(t.Context())
+	probe, err := probeControlOwner(t.Context(), slog.New(slog.DiscardHandler))
 	require.NoError(t, err)
 	require.Equal(t, controlOwnerStateWatchOwner, probe.state)
 

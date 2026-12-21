@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -20,6 +21,7 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/graph"
 	"github.com/tonimelisma/onedrive-go/internal/panicguard"
 	"github.com/tonimelisma/onedrive-go/internal/perf"
+	"github.com/tonimelisma/onedrive-go/internal/sharedref"
 )
 
 // version is set at build time via ldflags.
@@ -130,24 +132,27 @@ type cliSeams struct {
 type CLIContext struct {
 	Flags            CLIFlags
 	Logger           *slog.Logger
-	OutputWriter     io.Writer                  // destination for primary command output (default: os.Stdout)
-	StatusWriter     io.Writer                  // destination for status, warning and progress lines (default: os.Stderr)
-	CfgPath          string                     // resolved config file path (set for every account command)
-	Env              config.EnvOverrides        // environment overrides read at startup (zero when no account is needed)
-	GraphBaseURL     string                     // Graph root of the command's clients; empty means graph.DefaultBaseURL
-	SharedTarget     *sharedTarget              // nil for ordinary drive/path commands
-	Cfg              *config.ResolvedDrive      // the resolved drive; nil until a data command resolves one
-	Runtime          *driveops.SessionRuntime   // every account command's runtime, with the config once a drive resolves
-	PerfSession      *perf.Session              // command-scoped performance collector/logging session
-	runtimes         []*driveops.SessionRuntime // every runtime newSessionRuntime built for the command, in order
-	seams            cliSeams                   // test injection points; see cliSeams
-	logCloser        io.Closer                  // log file closer; nil when no log file is configured
-	fileLogLevel     *slog.LevelVar             // the log file's level; nil when no log file is configured
-	logging          config.LoggingConfig       // logging settings the command logger was last built from
-	hasLogging       bool                       // logging holds settings from a config file (not just the bootstrap flags)
-	statusMu         sync.Mutex                 // guards statusErr for concurrent progress callbacks
-	statusErr        error                      // the first write StatusWriter refused; main reads it once the command returned
-	reconcileMu      sync.Mutex                 // guards reconcileNotices and selector mutation
+	OutputWriter     io.Writer                    // destination for primary command output (default: os.Stdout)
+	StatusWriter     io.Writer                    // destination for status, warning and progress lines (default: os.Stderr)
+	CfgPath          string                       // resolved config file path (set for every account command)
+	Env              config.EnvOverrides          // environment overrides read at startup (zero when no account is needed)
+	GraphBaseURL     string                       // Graph root of the command's clients; empty means graph.DefaultBaseURL
+	SharedTarget     *sharedTarget                // nil for ordinary drive/path commands
+	Cfg              *config.ResolvedDrive        // the resolved drive; nil until a data command resolves one
+	Runtime          *driveops.SessionRuntime     // every account command's runtime, with the config once a drive resolves
+	PerfSession      *perf.Session                // command-scoped performance collector/logging session
+	runtimes         []*driveops.SessionRuntime   // every runtime newSessionRuntime built for the command, in order
+	seams            cliSeams                     // test injection points; see cliSeams
+	startedAt        time.Time                    // when logCommandStarted recorded the command
+	commandPath      string                       // the command as logCommandStarted recorded it
+	logSlot          *atomic.Pointer[slog.Logger] // where Logger is published for the signal handler; nil without one
+	logCloser        io.Closer                    // log file closer; nil when no log file is configured
+	fileLogLevel     *slog.LevelVar               // the log file's level; nil when no log file is configured
+	logging          config.LoggingConfig         // logging settings the command logger was last built from
+	hasLogging       bool                         // logging holds settings from a config file (not just the bootstrap flags)
+	statusMu         sync.Mutex                   // guards statusErr for concurrent progress callbacks
+	statusErr        error                        // the first write StatusWriter refused; main reads it once the command returned
+	reconcileMu      sync.Mutex                   // guards reconcileNotices and selector mutation
 	reconcileNotices map[string]struct{}
 	lastBadLogLevel  string // the unknown log_level last warned about on a reload
 	// isWatchCommand marks `sync --watch` itself, which an account email
@@ -298,6 +303,11 @@ func (cc *CLIContext) Session(ctx context.Context) (*driveops.MountSession, erro
 	if err != nil {
 		return nil, fmt.Errorf("create drive session: %w", err)
 	}
+	cc.Logger.Debug("drive session ready",
+		"drive", cc.Cfg.CanonicalID.String(),
+		"account", mountCfg.TokenOwnerCanonical.String(),
+		"root_item_id", session.RemoteRootItemID,
+	)
 
 	// Successful authenticated Graph calls prove the saved login still works.
 	// Attach a best-effort hook so live CLI commands clear stale catalog auth
@@ -425,15 +435,17 @@ func initializeCLIContext(
 
 	// cobra's Execute gives every command a context, so none is nil here.
 	ctx := cmd.Context()
+	cc.logSlot = commandLogSlotFrom(ctx)
 
 	// Every command gets the configured log file before it does any work,
 	// including the commands that skip the strict config load (auth, drive,
 	// status, sync, shared targets). A command that resolves a drive later
 	// reuses this logger, because logging settings are global.
-	if err := cc.attachConfiguredLogging(); err != nil {
+	if err := cc.attachConfiguredLogging(bootstrapLogger); err != nil {
 		return err
 	}
 	bootstrapLog.replayInto(ctx, cc.Logger.Handler())
+	cc.logCommandStarted(cmd, args)
 	// The command's one session runtime is built when it is first needed
 	// (cc.runtime, syncSessionRuntime, initializeResolvedCLIContext), never
 	// here: a data command would otherwise hold this one and the one its
@@ -704,7 +716,7 @@ func mainWithWriters(args []string, outputWriter, statusWriter io.Writer) (exitC
 	// The signal logger writes to the status stream because the configured
 	// command logger does not exist until the command starts.
 	signalLogger := newSignalLogger(statusWriter)
-	ctx, cancel := shutdownContext(context.Background(), signalLogger, clearProgress)
+	ctx, cancel := shutdownContext(withCommandLogSlot(context.Background()), signalLogger, clearProgress)
 	defer cancel()
 	// The last line of defense: a panic on the command's own goroutine that
 	// nothing below recovered ends the command with exit 1, never Go's 2
@@ -730,6 +742,7 @@ func mainWithWriters(args []string, outputWriter, statusWriter io.Writer) (exitC
 	}
 	// Read while the log file is open, so the failure reaches it.
 	statusErr := statusStreamFailure(cmd)
+	logCommandFinished(cmd, exitCodeAfterStatusStream(exitCode, statusErr), stopRequested, err)
 	if closeErr := closeRootCommandLogger(cmd); closeErr != nil {
 		if err == nil {
 			exitCode = commandExitCode(closeErr, stopRequested)
@@ -819,6 +832,7 @@ func reportMainPanic(cmd *cobra.Command, statusWriter io.Writer, fallback *slog.
 
 	err := panicguard.Recovered(logger, "in onedrive-go", r)
 	completeRootCommandPerf(cmd, err)
+	logCommandFinished(cmd, exitFailure, false, err)
 	if closeErr := closeRootCommandLogger(cmd); closeErr != nil {
 		_ = writeWarningf(statusWriter, "Warning: could not close the log file: %v\n", closeErr) //nolint:errcheck // see the doc comment
 	}
@@ -880,9 +894,9 @@ func loadAndResolve(
 
 	logger.Debug("resolving config",
 		slog.String("config_path", cli.ConfigPath),
-		slog.String("cli_drive", cli.Drive),
+		slog.String("cli_drive", sharedref.RedactLinks(cli.Drive)),
 		slog.String("env_config", env.ConfigPath),
-		slog.String("env_drive", env.Drive),
+		slog.String("env_drive", sharedref.RedactLinks(env.Drive)),
 	)
 
 	resolved, rawCfg, err := config.ResolveDrive(env, cli, logger)

@@ -11,13 +11,19 @@ import (
 	"io"
 	"log/slog"
 	"os"
+	"runtime"
+	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/mattn/go-isatty"
+	"github.com/spf13/cobra"
+	"github.com/spf13/pflag"
 
 	"github.com/tonimelisma/onedrive-go/internal/config"
 	"github.com/tonimelisma/onedrive-go/internal/logfile"
 	"github.com/tonimelisma/onedrive-go/internal/loglevel"
+	"github.com/tonimelisma/onedrive-go/internal/sharedref"
 )
 
 // Log format constants for the log_format config setting.
@@ -69,6 +75,9 @@ func (cc *CLIContext) replaceCommandLogger(logger *slog.Logger, closer io.Closer
 
 	if logger != nil {
 		cc.Logger = logger
+	}
+	if cc.logSlot != nil {
+		cc.logSlot.Store(cc.Logger)
 	}
 	cc.logCloser = closer
 	if cc.PerfSession != nil && cc.Logger != nil {
@@ -129,7 +138,7 @@ func (cc *CLIContext) applyFileLogLevel(level string) {
 		return
 	}
 	if level == "" {
-		cc.fileLogLevel.Set(slog.LevelInfo)
+		cc.setFileLogLevel(slog.LevelInfo)
 		return
 	}
 	mapped, ok := parseLogLevel(level)
@@ -142,7 +151,28 @@ func (cc *CLIContext) applyFileLogLevel(level string) {
 		}
 		return
 	}
-	cc.fileLogLevel.Set(mapped)
+	cc.setFileLogLevel(mapped)
+}
+
+// setFileLogLevel moves the log file to level and records the change at
+// whichever of the two levels still takes an Info record.
+func (cc *CLIContext) setFileLogLevel(level slog.Level) {
+	from := cc.fileLogLevel.Level()
+	if from == level {
+		return
+	}
+	record := func() {
+		if cc.Logger != nil {
+			cc.Logger.Info("log file level changed", slog.String("from", from.String()), slog.String("to", level.String()))
+		}
+	}
+	if level > from {
+		record()
+		cc.fileLogLevel.Set(level)
+		return
+	}
+	cc.fileLogLevel.Set(level)
+	record()
 }
 
 // applyLogLevelFunc returns the command's log-level setter for the watch
@@ -169,9 +199,9 @@ type logFileHandle struct {
 // bootstrap logger, so their INFO records -- the performance summary above
 // all -- never reached the log file. A config that cannot be
 // read logs to the default place, and the command reports the problem itself
-// if it needs the config.
-func (cc *CLIContext) attachConfiguredLogging() error {
-	rawCfg, _, err := config.LoadOrDefaultLenient(cc.CfgPath, slog.New(slog.DiscardHandler))
+// if it needs the config. bootstrapLogger takes what the config read logs.
+func (cc *CLIContext) attachConfiguredLogging(bootstrapLogger *slog.Logger) error {
+	rawCfg, _, err := config.LoadOrDefaultLenient(cc.CfgPath, bootstrapLogger)
 	if err != nil {
 		if logErr := cc.useLoggingConfig(config.DefaultConfig().LoggingConfig); logErr != nil {
 			return logErr
@@ -182,6 +212,85 @@ func (cc *CLIContext) attachConfiguredLogging() error {
 	}
 
 	return cc.useLoggingConfig(rawCfg.LoggingConfig)
+}
+
+// commandLogSlotKey is the context key of the slot the command logger is
+// published in.
+type commandLogSlotKey struct{}
+
+// withCommandLogSlot returns ctx with an empty slot for the command logger.
+// The signal handler starts before the command has a logger and runs beside
+// it, so it reads the logger from here (recordSignal).
+func withCommandLogSlot(ctx context.Context) context.Context {
+	return context.WithValue(ctx, commandLogSlotKey{}, new(atomic.Pointer[slog.Logger]))
+}
+
+// commandLogSlotFrom is ctx's slot for the command logger, or nil.
+func commandLogSlotFrom(ctx context.Context) *atomic.Pointer[slog.Logger] {
+	slot, ok := ctx.Value(commandLogSlotKey{}).(*atomic.Pointer[slog.Logger])
+	if !ok {
+		return nil
+	}
+
+	return slot
+}
+
+// logCommandStarted records which command runs, where and with what. Any
+// flag or argument may hold a sharing link, so each goes through
+// sharedref.RedactLinks.
+func (cc *CLIContext) logCommandStarted(cmd *cobra.Command, args []string) {
+	cc.startedAt = time.Now()
+	cc.commandPath = cmd.CommandPath()
+
+	var flags []string
+	cmd.Flags().Visit(func(flag *pflag.Flag) {
+		value := flag.Value.String()
+		if list, ok := flag.Value.(pflag.SliceValue); ok {
+			value = strings.Join(list.GetSlice(), ",")
+		}
+		flags = append(flags, flag.Name+"="+sharedref.RedactLinks(value))
+	})
+	safeArgs := make([]string, len(args))
+	for i, arg := range args {
+		safeArgs[i] = sharedref.RedactLinks(arg)
+	}
+
+	cc.Logger.Info("command started",
+		slog.String("command", cc.commandPath),
+		slog.Any("flags", flags),
+		slog.Any("args", safeArgs),
+		slog.String("version", version),
+		slog.String("os", runtime.GOOS),
+		slog.String("arch", runtime.GOARCH),
+		slog.String("go_version", runtime.Version()),
+		slog.Int("pid", os.Getpid()),
+		slog.String("config_path", cc.CfgPath),
+		slog.String("data_dir", config.DefaultDataDir()),
+		slog.String("log_file", cc.logging.LogFilePath()),
+		slog.String("log_level", cc.logging.LogLevel),
+		slog.String("log_format", cc.logging.LogFormat),
+		slog.Int("log_retention_days", cc.logging.LogRetentionDays),
+	)
+}
+
+// logCommandFinished records how the command ended, before its log file
+// closes. A command whose context was never built has no log to say it in.
+func logCommandFinished(cmd *cobra.Command, exitCode int, stopRequested bool, err error) {
+	cc := rootCLIContext(cmd)
+	if cc == nil || cc.Logger == nil {
+		return
+	}
+
+	attrs := []slog.Attr{
+		slog.String("command", cc.commandPath),
+		slog.Int("exit_code", exitCode),
+		slog.Bool("stop_requested", stopRequested),
+		slog.Int64("duration_ms", time.Since(cc.startedAt).Milliseconds()),
+	}
+	if err != nil {
+		attrs = append(attrs, slog.String("error", sharedref.RedactLinks(err.Error())))
+	}
+	cc.Logger.LogAttrs(cmd.Context(), slog.LevelInfo, "command finished", attrs...)
 }
 
 func (cc *CLIContext) closeCommandLogger() error {

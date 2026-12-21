@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"os"
@@ -187,7 +188,7 @@ func TestBulkTransferError_NamesEachFailureAndFails(t *testing.T) {
 	require.NoError(t, bulkTransferError(nil, "download", nil))
 
 	var stderr bytes.Buffer
-	err := bulkTransferError(&CLIContext{StatusWriter: &stderr}, "download", []string{"a.txt: boom", "b.txt: bang"})
+	err := bulkTransferError(&CLIContext{Logger: slog.New(slog.DiscardHandler), StatusWriter: &stderr}, "download", []string{"a.txt: boom", "b.txt: bang"})
 	require.EqualError(t, err, "2 items failed to download")
 	assert.Equal(t, "Failed: a.txt: boom\nFailed: b.txt: bang\n", stderr.String())
 

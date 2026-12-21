@@ -51,6 +51,7 @@ func replaceDestination(
 	if _, err := session.MoveItem(ctx, dest.existingID, "", asideName, dest.existingModified); err != nil {
 		return newRemoteOpError("setting aside existing", destPath, err)
 	}
+	cc.Logger.Debug("existing destination set aside", "path", destPath, "item_id", dest.existingID, "aside_name", asideName)
 
 	if err := perform(); err != nil {
 		// Restore even when the caller's context was canceled: leaving the
@@ -67,6 +68,7 @@ func replaceDestination(
 				"the original %s is kept on OneDrive as %q; restoring its name failed: %w",
 				destPath, asideName, restoreErr))
 		}
+		cc.Logger.Debug("existing destination put back after a failure", "path", destPath, "item_id", dest.existingID)
 		return err
 	}
 
@@ -74,7 +76,9 @@ func replaceDestination(
 	// the aside copy now. DeleteResolvedPath rides out Graph's brief
 	// itemNotFound after a rename; an aside already gone is the goal.
 	asidePath := joinDisplayPath("/"+parentRemotePath(destPath), asideName)
-	if err := session.DeleteResolvedPath(ctx, asidePath, dest.existingID); err != nil && !errors.Is(err, graph.ErrNotFound) {
+	if err := session.DeleteResolvedPath(ctx, asidePath, dest.existingID); err == nil || errors.Is(err, graph.ErrNotFound) {
+		cc.Logger.Debug("replaced destination deleted", "path", asidePath, "item_id", dest.existingID, "error", err)
+	} else {
 		cc.Logger.Warn("replaced "+destPath+", but the previous version is left on OneDrive as "+asidePath+
 			"; delete it when you no longer need it",
 			slog.Any("error", err),
@@ -110,6 +114,7 @@ func hintAboutLeftoverAside(ctx context.Context, cc *CLIContext, session *driveo
 			if isAsideNameFor(children[i].Name, dest.newName) {
 				cc.Statusf("Note: %s is a previous version of %s left by an interrupted --force; rename or delete it.\n",
 					joinDisplayPath("/"+folder, children[i].Name), dest.newName)
+				cc.Logger.Debug("found a leftover --force copy", "folder", folder, "name", children[i].Name)
 			}
 		}
 

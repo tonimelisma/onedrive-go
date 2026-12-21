@@ -91,6 +91,7 @@ func runDriveForgetMountWithInput(ctx context.Context, cc *CLIContext, stdin io.
 	if err != nil {
 		return fmt.Errorf("read the recorded mount points of %s: %w", cid, err)
 	}
+	cc.Logger.Debug("read the recorded mount points", "drive", cid.String(), "path", rel, "recorded", recorded)
 	if !slices.Contains(recorded, rel) {
 		return notRecordedMountPointError(cid.String(), rel, recorded)
 	}
@@ -102,6 +103,9 @@ func runDriveForgetMountWithInput(ctx context.Context, cc *CLIContext, stdin io.
 	if err := confirmForgetMountIntent(stdin, cc.Status(), cid.String(), rel, present, yes); err != nil {
 		return err
 	}
+
+	cc.Logger.Info("drive state change confirmed", "drive", cid.String(), "action", forgetMountAction, "yes_flag", yes,
+		"path", rel, "files_in_folder", present)
 
 	if err := changeDriveStateUnderLock(ctx, syncDir, dbPath, refuseOfflineChange(forgetMountAction), cc.Logger,
 		func() error {
@@ -118,6 +122,8 @@ func runDriveForgetMountWithInput(ctx context.Context, cc *CLIContext, stdin io.
 		}); err != nil {
 		return err
 	}
+
+	cc.Logger.Info("recorded mount point forgotten", "drive", cid.String(), "path", rel)
 
 	if cc.Flags.JSON {
 		return writeJSONDocument(cc.Output(), driveForgetMountJSONOutput{

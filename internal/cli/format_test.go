@@ -3,6 +3,7 @@ package cli
 import (
 	"bytes"
 	"errors"
+	"log/slog"
 	"testing"
 	"time"
 
@@ -91,6 +92,7 @@ func TestStatusf_RecordsWriterError(t *testing.T) {
 	t.Parallel()
 
 	cc := &CLIContext{
+		Logger:       slog.New(slog.DiscardHandler),
 		StatusWriter: errWriter{},
 	}
 
@@ -144,6 +146,7 @@ func TestStatusf(t *testing.T) {
 
 		var buf bytes.Buffer
 		cc := &CLIContext{
+			Logger:       slog.New(slog.DiscardHandler),
 			Flags:        CLIFlags{Quiet: true},
 			StatusWriter: &buf,
 		}
@@ -156,6 +159,7 @@ func TestStatusf(t *testing.T) {
 		t.Parallel()
 
 		cc := &CLIContext{
+			Logger:       slog.New(slog.DiscardHandler),
 			StatusWriter: nil,
 		}
 
@@ -167,6 +171,7 @@ func TestStatusf(t *testing.T) {
 
 		var buf bytes.Buffer
 		cc := &CLIContext{
+			Logger:       slog.New(slog.DiscardHandler),
 			StatusWriter: &buf,
 		}
 
@@ -180,7 +185,7 @@ func TestProgressf_OnlyOnATerminal(t *testing.T) {
 	t.Parallel()
 
 	var piped bytes.Buffer
-	cc := &CLIContext{StatusWriter: &piped}
+	cc := &CLIContext{Logger: slog.New(slog.DiscardHandler), StatusWriter: &piped}
 	cc.Progressf("Uploading: %s / %s", "10 MB", "50 MB")
 	cc.ProgressDone()
 	cc.Statusf("Uploaded 1 file\n")

@@ -105,6 +105,8 @@ func openDriveTrash(cc *CLIContext, verb string) (*driveTrash, error) {
 		return nil, fmt.Errorf("open the trash of %s's shortcuts: %w", drive, err)
 	}
 
+	cc.Logger.Debug("local trash opened", "drive", drive, "path", own.Dir(), "shared_folder_trashes", len(children))
+
 	return &driveTrash{drive: drive, trashes: append([]*localtrash.Trash{own}, children...)}, nil
 }
 
@@ -219,6 +221,7 @@ func runTrashList(_ context.Context, cc *CLIContext) error {
 	if err != nil {
 		return err
 	}
+	cc.Logger.Debug("local trash listed", "drive", trash.drive, "entries", len(entries))
 
 	if cc.Flags.JSON {
 		out := trashListJSONOutput{Drive: trash.drive}
@@ -301,6 +304,10 @@ func runTrashRestore(_ context.Context, cc *CLIContext, id string) error {
 		return err
 	}
 	target, restoreErr := trash.restore(id)
+	if target != "" {
+		cc.Logger.Info("restored a file from the local trash",
+			"drive", trash.drive, "entry_id", id, "path", target, "error", restoreErr)
+	}
 
 	return reportTrashRestore(cc, trash.drive, id, target, restoreErr)
 }
@@ -345,6 +352,7 @@ func runTrashEmpty(_ context.Context, cc *CLIContext, confirm bool) error {
 		return err
 	}
 	removed, err := trash.empty()
+	cc.Logger.Info("local trash empty finished", "drive", trash.drive, "files", removed, "error", err)
 	if err != nil {
 		return err
 	}

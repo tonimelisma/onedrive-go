@@ -68,6 +68,8 @@ const (
 func openActivityLog(logging *config.LoggingConfig, logger *slog.Logger) *activityLog {
 	path := config.ActivityLogPath()
 	if !logging.ActivityLog || path == "" {
+		logger.Debug("activity log is off", slog.Bool("activity_log", logging.ActivityLog), slog.String("path", path))
+
 		return nil
 	}
 
@@ -109,7 +111,7 @@ func (l *activityLog) Start(mounts []multisync.StandaloneMountConfig, mode syncd
 		return
 	}
 
-	l.logger.Info("sync run started", slog.String("run", l.run))
+	l.logger.Info("sync run started", slog.String("run", l.run), slog.String("activity_log", config.ActivityLogPath()))
 	l.write(&activityRecord{
 		syncJSONEvent: syncJSONEvent{Event: activityEventRunStart, Mode: syncModeJSON(mode), DryRun: dryRun},
 		Version:       version,
@@ -212,6 +214,7 @@ func (l *activityLog) End(ctx context.Context, runErr error) {
 		record.Error = wholeErrorText(runErr)
 	}
 	l.write(record)
+	l.logger.Info("sync run finished", slog.String("run", l.run), slog.String("status", record.Status))
 
 	if err := l.file.Close(); err != nil {
 		l.logger.Warn("could not close the activity log", slog.Any("error", err))

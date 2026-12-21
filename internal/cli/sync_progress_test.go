@@ -224,7 +224,7 @@ func TestFileProgress_ABarOnATerminal(t *testing.T) {
 
 	term := newFakeTerminal(80, 24)
 	screen := term.screen()
-	cc := &CLIContext{StatusWriter: &terminalStream{screen: screen, w: term}}
+	cc := &CLIContext{Logger: slog.New(slog.DiscardHandler), StatusWriter: &terminalStream{screen: screen, w: term}}
 	cc.fileProgress("Downloading")(12*testMB, 28*testMB)
 	assert.Equal(t, "Downloading: [========>           ]  42%  12.0 MB of 28.0 MB", term.text())
 	cc.Statusf("Downloaded a\n")

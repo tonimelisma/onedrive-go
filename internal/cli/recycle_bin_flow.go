@@ -36,11 +36,14 @@ func runRecycleBinListWithFactory(
 	items, err := session.ListRecycleBinItems(ctx)
 	if err != nil {
 		if errors.Is(err, graph.ErrBadRequest) {
+			cc.Logger.Debug("recycle bin listing refused", "error", err)
 			return errors.New("recycle bin listing is not available on Personal OneDrive accounts")
 		}
 
 		return fmt.Errorf("listing recycle bin: %w", err)
 	}
+
+	cc.Logger.Debug("recycle bin listed", "items", len(items))
 
 	if cc.Flags.JSON {
 		return printRecycleBinJSON(cc.Output(), items)
@@ -63,11 +66,14 @@ func runRecycleBinRestoreWithFactory(
 	item, err := session.RestoreItem(ctx, itemID)
 	if err != nil {
 		if errors.Is(err, graph.ErrConflict) {
+			cc.Logger.Debug("recycle bin restore refused", "item_id", itemID, "error", err)
 			return fmt.Errorf("cannot restore %q: a file with the same name already exists at the original location", itemID)
 		}
 
 		return fmt.Errorf("restoring item: %w", err)
 	}
+
+	cc.Logger.Debug("recycle bin item restored", "item_id", item.ID, "name", item.Name)
 
 	if cc.Flags.JSON {
 		return writeJSONDocument(cc.Output(), recycleBinJSONItem{
@@ -102,6 +108,7 @@ func runRecycleBinEmptyWithFactory(
 	items, err := session.ListRecycleBinItems(ctx)
 	if err != nil {
 		if errors.Is(err, graph.ErrBadRequest) {
+			cc.Logger.Debug("recycle bin listing refused", "error", err)
 			return errors.New("recycle bin listing is not available on Personal OneDrive accounts")
 		}
 
@@ -124,6 +131,7 @@ func runRecycleBinEmptyWithFactory(
 	}
 
 	deleteRecycleBinItems(ctx, cc, session, items, &report)
+	cc.Logger.Info("recycle bin empty finished", "deleted", len(report.Deleted), "failed", len(report.Failed))
 
 	if cc.Flags.JSON {
 		if err := writeJSONDocument(cc.Output(), report.withEmptyLists()); err != nil {
@@ -155,10 +163,12 @@ func deleteRecycleBinItems(
 	for i := range items {
 		deleteErr := session.PermanentDeleteItem(ctx, items[i].ID)
 		if deleteErr != nil && errors.Is(deleteErr, graph.ErrMethodNotAllowed) {
+			cc.Logger.Debug("permanent delete not offered here; using a plain delete", "item_id", items[i].ID, "error", deleteErr)
 			deleteErr = session.DeleteItem(ctx, items[i].ID)
 		}
 
 		if deleteErr != nil {
+			cc.Logger.Debug("recycle bin item not deleted", "item_id", items[i].ID, "name", items[i].Name, "error", deleteErr)
 			cc.Statusf("  Failed to delete %q: %v\n", items[i].Name, deleteErr)
 			report.Failed = append(report.Failed, recycleBinEmptyJSONItem{
 				ID: items[i].ID, Name: items[i].Name, Error: deleteErr.Error(),
@@ -166,6 +176,7 @@ func deleteRecycleBinItems(
 			continue
 		}
 
+		cc.Logger.Debug("recycle bin item deleted", "item_id", items[i].ID, "name", items[i].Name)
 		report.Deleted = append(report.Deleted, recycleBinEmptyJSONItem{ID: items[i].ID, Name: items[i].Name})
 		if !cc.Flags.JSON {
 			cc.Statusf("  Deleted %q\n", items[i].Name)

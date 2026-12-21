@@ -3,6 +3,7 @@ package sharedref
 
 import (
 	"fmt"
+	"regexp"
 	"strings"
 )
 
@@ -10,6 +11,24 @@ import (
 const Prefix = "shared:"
 
 const selectorPartCount = 4
+
+var (
+	// linkPattern is a URL that says more than its host. One slash after the
+	// scheme is enough: that is what is left of a link cleaned as a path.
+	linkPattern = regexp.MustCompile(`(?i)\b(https?|wss?):/{1,2}(?:[^\s"'<>/?#@]*@)?([^\s"'<>/?#@]+)[/?#][^\s"'<>]+`)
+	// schemelessLinkPattern is a sharing link pasted without its scheme.
+	schemelessLinkPattern = regexp.MustCompile(
+		`(?i)(^|[\s"'])((?:[a-z0-9-]+\.)*(?:1drv\.ms|sharepoint\.com|onedrive\.live\.com))[/?][^\s"'<>]+`)
+)
+
+// RedactLinks returns text with every link cut down to its scheme and host. A
+// sharing link opens its item for whoever holds it, so an input or an error
+// that may quote one passes through here before it is logged.
+func RedactLinks(text string) string {
+	text = linkPattern.ReplaceAllString(text, "${1}://${2}/[REDACTED]")
+
+	return schemelessLinkPattern.ReplaceAllString(text, "${1}${2}/[REDACTED]")
+}
 
 // Ref identifies one shared item for one recipient account. It intentionally
 // stays separate from driveid.CanonicalID because shared files are direct item

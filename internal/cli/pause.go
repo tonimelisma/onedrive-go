@@ -60,7 +60,7 @@ const daemonBusyNote = "The running 'sync --watch' is busy; it will pick up the 
 // change applies when sync next starts" is said only when no running watch
 // will apply it.
 func notifyDaemonWithOptions(ctx context.Context, cc *CLIContext, reportNoDaemon bool) {
-	probe, err := probeControlOwner(ctx)
+	probe, err := probeControlOwner(ctx, cc.Logger)
 	switch probe.state {
 	case controlOwnerStateWatchOwner:
 	case controlOwnerStatePathUnavailable:

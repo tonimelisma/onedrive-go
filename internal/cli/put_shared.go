@@ -49,6 +49,8 @@ func runSharedPut(cmd *cobra.Command, args []string, cc *CLIContext, fi os.FileI
 		return newRemoteOpError("uploading", cc.SharedTarget.Selector(), err)
 	}
 
+	cc.Logger.Debug("shared file replaced", "local_path", args[0], "item_id", result.Item.ID, "size", fi.Size())
+
 	if cc.Flags.JSON {
 		return writeJSONDocument(cc.Output(), putJSONOutput{
 			Path: cc.SharedTarget.Selector(),

@@ -50,6 +50,8 @@ func LoadValidatedState(cfgPath string, logger *slog.Logger) (ValidatedState, []
 		return ValidatedState{}, warnings, fmt.Errorf("loading catalog: %w", err)
 	}
 
+	logger.Debug("account catalog loaded", "accounts", len(stored.Accounts), "drives", len(stored.Drives))
+
 	if err := validateConfiguredDrivesInCatalog(cfgPath, cfg, stored); err != nil {
 		return ValidatedState{}, warnings, markInvalidConfig(err)
 	}

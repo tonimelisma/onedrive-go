@@ -3,6 +3,7 @@ package cli
 import (
 	"bytes"
 	"context"
+	"log/slog"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -239,7 +240,7 @@ func TestEnsureNoLiveStateResetOwner_AllowsUnmanagedActiveOwner(t *testing.T) {
 		http.Error(w, "unexpected mutation", http.StatusInternalServerError)
 	})
 
-	err := ensureNoLiveSyncOwner(t.Context(), driveid.MustCanonicalID("personal:reset@example.com"), "reset sync state")
+	err := ensureNoLiveSyncOwner(t.Context(), driveid.MustCanonicalID("personal:reset@example.com"), "reset sync state", slog.New(slog.DiscardHandler))
 	require.NoError(t, err)
 }
 
@@ -252,7 +253,7 @@ func TestEnsureNoLiveStateResetOwner_ProbeFailureReturnsError(t *testing.T) {
 		http.Error(w, "unexpected mutation", http.StatusInternalServerError)
 	})
 
-	err := ensureNoLiveSyncOwner(t.Context(), driveid.MustCanonicalID("personal:reset@example.com"), "reset sync state")
+	err := ensureNoLiveSyncOwner(t.Context(), driveid.MustCanonicalID("personal:reset@example.com"), "reset sync state", slog.New(slog.DiscardHandler))
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "probe control owner")
 }

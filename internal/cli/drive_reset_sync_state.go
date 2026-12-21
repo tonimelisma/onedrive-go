@@ -81,7 +81,7 @@ func resolveDriveForStateChange(
 		return nil, driveid.CanonicalID{}, fmt.Errorf("drive %q not found in config", driveSelector)
 	}
 
-	if err := ensureNoLiveSyncOwner(ctx, cid, action); err != nil {
+	if err := ensureNoLiveSyncOwner(ctx, cid, action, cc.Logger); err != nil {
 		return nil, driveid.CanonicalID{}, err
 	}
 
@@ -104,6 +104,8 @@ func runDriveResetSyncStateWithInput(
 		return err
 	}
 
+	cc.Logger.Info("drive state change confirmed", "drive", cid.String(), "action", resetSyncStateAction, "yes_flag", yes)
+
 	dbPath := config.DriveStatePath(cid)
 	if dbPath == "" {
 		return fmt.Errorf("cannot determine state DB path for drive %q", cid)
@@ -119,6 +121,8 @@ func runDriveResetSyncStateWithInput(
 		}); err != nil {
 		return err
 	}
+
+	cc.Logger.Info("sync state reset", "drive", cid.String(), "path", dbPath)
 
 	if cc.Flags.JSON {
 		return writeJSONDocument(cc.Output(), driveResetSyncStateJSONOutput{Drive: cid.String(), Reset: true})
@@ -168,6 +172,7 @@ func changeDriveStateUnderLock(
 	logger *slog.Logger,
 	change func() error,
 ) (err error) {
+	logger.Debug("locking the drive for an offline change", "sync_dir", syncDir, "state_db", dbPath)
 	release, err := syncengine.LockDriveForOfflineChange(ctx, config.DefaultDataDir(), syncDir, dbPath, logger)
 	switch {
 	case isSyncInUse(err):
@@ -200,8 +205,8 @@ func refuseOfflineChange(action string) func(inUse error) error {
 
 // ensureNoLiveSyncOwner refuses an offline state mutation (named by action)
 // while a sync owner holds the drive: the owner's next commit would race it.
-func ensureNoLiveSyncOwner(ctx context.Context, canonicalID driveid.CanonicalID, action string) error {
-	probe, err := probeControlOwner(ctx)
+func ensureNoLiveSyncOwner(ctx context.Context, canonicalID driveid.CanonicalID, action string, logger *slog.Logger) error {
+	probe, err := probeControlOwner(ctx, logger)
 	switch probe.state {
 	case controlOwnerStateProbeFailed, controlOwnerStateUnresponsive:
 		// An owner that did not answer is still an owner: refuse, as for a

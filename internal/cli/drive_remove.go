@@ -77,6 +77,8 @@ type driveRemoveJSONOutput struct {
 }
 
 func reportDriveRemove(cc *CLIContext, result driveRemoveJSONOutput) error {
+	cc.Logger.Info("drive remove finished",
+		"drive", result.Drive, "removed_from_config", result.RemovedFromConfig, "purged", result.Purged)
 	if !cc.Flags.JSON {
 		return nil
 	}

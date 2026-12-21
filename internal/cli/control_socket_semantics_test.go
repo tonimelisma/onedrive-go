@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"net"
 	"net/http"
 	"os"
@@ -136,7 +137,7 @@ func TestNotifyDaemon_ReportsControlSocketPathFailureClearly(t *testing.T) {
 	t.Setenv("TMPDIR", filepath.Join(t.TempDir(), strings.Repeat("very-long-runtime-root-", 8)))
 
 	var status bytes.Buffer
-	cc := &CLIContext{StatusWriter: &status}
+	cc := &CLIContext{Logger: slog.New(slog.DiscardHandler), StatusWriter: &status}
 
 	notifyDaemon(t.Context(), cc)
 	assert.Contains(t, status.String(), "cannot use its control socket path")
@@ -155,7 +156,7 @@ func TestNotifyDaemon_ReportsAmbiguousProbeFailureClearly(t *testing.T) {
 	})
 
 	var status bytes.Buffer
-	cc := &CLIContext{StatusWriter: &status}
+	cc := &CLIContext{Logger: slog.New(slog.DiscardHandler), StatusWriter: &status}
 
 	notifyDaemon(t.Context(), cc)
 	assert.Contains(t, status.String(), "could not check for a running 'sync --watch'")
@@ -165,34 +166,31 @@ func TestNotifyDaemon_ReportsAmbiguousProbeFailureClearly(t *testing.T) {
 
 // Validates: R-2.9.3
 func TestProbeControlOwner_ClassifiesOutcomes(t *testing.T) {
-	t.Run("watch owner", func(t *testing.T) {
-		t.Setenv("XDG_DATA_HOME", t.TempDir())
-		startCLIControlSocket(t, synccontrol.StatusResponse{OwnerMode: synccontrol.OwnerModeWatch}, func(w http.ResponseWriter, _ *http.Request) {
-			http.Error(w, "unexpected mutation", http.StatusInternalServerError)
+	for _, owner := range []struct {
+		name string
+		mode synccontrol.OwnerMode
+		want controlOwnerState
+	}{
+		{name: "watch owner", mode: synccontrol.OwnerModeWatch, want: controlOwnerStateWatchOwner},
+		{name: "one-shot owner", mode: synccontrol.OwnerModeOneShot, want: controlOwnerStateOneShotOwner},
+	} {
+		t.Run(owner.name, func(t *testing.T) {
+			t.Setenv("XDG_DATA_HOME", t.TempDir())
+			startCLIControlSocket(t, synccontrol.StatusResponse{OwnerMode: owner.mode}, func(w http.ResponseWriter, _ *http.Request) {
+				http.Error(w, "unexpected mutation", http.StatusInternalServerError)
+			})
+
+			probe, err := probeControlOwner(t.Context(), slog.New(slog.DiscardHandler))
+			require.NoError(t, err)
+			assert.Equal(t, owner.want, probe.state)
+			require.NotNil(t, probe.client)
 		})
-
-		probe, err := probeControlOwner(t.Context())
-		require.NoError(t, err)
-		assert.Equal(t, controlOwnerStateWatchOwner, probe.state)
-		require.NotNil(t, probe.client)
-	})
-
-	t.Run("one-shot owner", func(t *testing.T) {
-		t.Setenv("XDG_DATA_HOME", t.TempDir())
-		startCLIControlSocket(t, synccontrol.StatusResponse{OwnerMode: synccontrol.OwnerModeOneShot}, func(w http.ResponseWriter, _ *http.Request) {
-			http.Error(w, "unexpected mutation", http.StatusInternalServerError)
-		})
-
-		probe, err := probeControlOwner(t.Context())
-		require.NoError(t, err)
-		assert.Equal(t, controlOwnerStateOneShotOwner, probe.state)
-		require.NotNil(t, probe.client)
-	})
+	}
 
 	t.Run("no socket", func(t *testing.T) {
 		t.Setenv("XDG_DATA_HOME", t.TempDir())
 
-		probe, err := probeControlOwner(t.Context())
+		probe, err := probeControlOwner(t.Context(), slog.New(slog.DiscardHandler))
 		require.NoError(t, err)
 		assert.Equal(t, controlOwnerStateNoSocket, probe.state)
 		assert.Nil(t, probe.client)
@@ -203,7 +201,7 @@ func TestProbeControlOwner_ClassifiesOutcomes(t *testing.T) {
 		t.Setenv("XDG_DATA_HOME", longDataHome)
 		t.Setenv("TMPDIR", filepath.Join(t.TempDir(), strings.Repeat("very-long-runtime-root-", 8)))
 
-		probe, err := probeControlOwner(t.Context())
+		probe, err := probeControlOwner(t.Context(), slog.New(slog.DiscardHandler))
 		require.Error(t, err)
 		assert.Equal(t, controlOwnerStatePathUnavailable, probe.state)
 		assert.Contains(t, err.Error(), "control socket path")
@@ -217,7 +215,7 @@ func TestProbeControlOwner_ClassifiesOutcomes(t *testing.T) {
 			http.Error(w, "unexpected mutation", http.StatusInternalServerError)
 		})
 
-		probe, err := probeControlOwner(t.Context())
+		probe, err := probeControlOwner(t.Context(), slog.New(slog.DiscardHandler))
 		require.Error(t, err)
 		assert.Equal(t, controlOwnerStateProbeFailed, probe.state)
 		assert.Contains(t, err.Error(), "unexpected control status response")
@@ -229,7 +227,7 @@ func TestProbeControlOwner_ClassifiesOutcomes(t *testing.T) {
 		t.Setenv("XDG_DATA_HOME", t.TempDir())
 		startCLIControlSocketWithStatusHandler(t, answerControlBusy(t), refuseControlMutation(t))
 
-		probe, err := probeControlOwner(t.Context())
+		probe, err := probeControlOwner(t.Context(), slog.New(slog.DiscardHandler))
 		require.Error(t, err)
 		assert.Equal(t, controlOwnerStateUnresponsive, probe.state)
 		assert.Nil(t, probe.client)
@@ -242,7 +240,7 @@ func TestProbeControlOwner_ClassifiesOutcomes(t *testing.T) {
 
 		ctx, cancel := context.WithTimeout(t.Context(), controlTestClientDeadline)
 		defer cancel()
-		probe, err := probeControlOwner(ctx)
+		probe, err := probeControlOwner(ctx, slog.New(slog.DiscardHandler))
 		require.Error(t, err)
 		assert.Equal(t, controlOwnerStateUnresponsive, probe.state)
 		assert.Nil(t, probe.client)
@@ -291,7 +289,7 @@ func TestNotifyDaemon_BusySyncSaysItWillPickTheChangeUp(t *testing.T) {
 			ctx, cancel := context.WithTimeout(t.Context(), controlTestClientDeadline)
 			defer cancel()
 			var status bytes.Buffer
-			notifyDaemon(ctx, &CLIContext{StatusWriter: &status})
+			notifyDaemon(ctx, &CLIContext{Logger: slog.New(slog.DiscardHandler), StatusWriter: &status})
 
 			assert.Equal(t, controlTestBusyNote, status.String())
 		})
@@ -314,7 +312,7 @@ func TestNotifyDaemon_ReloadInProgressSaysSo(t *testing.T) {
 		})
 
 	var status bytes.Buffer
-	notifyDaemon(t.Context(), &CLIContext{StatusWriter: &status})
+	notifyDaemon(t.Context(), &CLIContext{Logger: slog.New(slog.DiscardHandler), StatusWriter: &status})
 
 	assert.Equal(t, "The running 'sync --watch' is applying the change.\n", status.String())
 }
@@ -332,7 +330,7 @@ func TestNotifyDaemon_ReloadRejectedByRunningSyncIsAWarning(t *testing.T) {
 		})
 
 	var status bytes.Buffer
-	cc := &CLIContext{StatusWriter: &status}
+	cc := &CLIContext{Logger: slog.New(slog.DiscardHandler), StatusWriter: &status}
 
 	notifyDaemon(t.Context(), cc)
 	assert.Equal(t,

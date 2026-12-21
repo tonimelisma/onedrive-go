@@ -96,6 +96,8 @@ func loadStatusLiveOverlay(
 	for i := range snapshot.Accounts {
 		entry := &snapshot.Accounts[i]
 		if entry.SavedLoginReason != "" || entry.RepresentativeTokenID.IsZero() {
+			logger.Debug("status: account not asked for live details: it has no usable saved login",
+				"account", entry.Email, "reason", string(entry.SavedLoginReason))
 			continue
 		}
 
@@ -280,6 +282,8 @@ func markStatusAccountSignInRequired(ctx context.Context, account driveid.Canoni
 	reason := unauthorizedAuthReason(err)
 	if markErr := config.MarkAccountAuthRequired(ctx, config.DefaultDataDir(), account, reason); markErr != nil {
 		logger.Warn("status: persisting account auth requirement", "account", account.String(), "error", markErr)
+	} else {
+		logger.Info("status: account needs a new sign-in", "account", account.String(), "reason", string(reason), "error", err)
 	}
 
 	return authstate.RequiredHealth(reason)

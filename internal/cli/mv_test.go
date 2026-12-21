@@ -187,7 +187,7 @@ func TestNoOpMoveProducesOutput(t *testing.T) {
 	t.Parallel()
 
 	var buf bytes.Buffer
-	cc := &CLIContext{StatusWriter: &buf}
+	cc := &CLIContext{Logger: slog.New(slog.DiscardHandler), StatusWriter: &buf}
 
 	// Simulate a no-op move output.
 	require.NoError(t, emitMoveResult(cc, "file.txt", "file.txt", "item-1"))

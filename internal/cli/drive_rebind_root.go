@@ -81,6 +81,9 @@ func runDriveRebindRootWithInput(ctx context.Context, cc *CLIContext, stdin io.R
 	// the state records. An engine started before the move holds the store
 	// lock, whatever folder it syncs; one starting now would take the lock of
 	// the folder at the path.
+	cc.Logger.Info("drive state change confirmed", "drive", cid.String(), "action", rebindRootAction, "yes_flag", yes,
+		"sync_dir", syncDir, "synced_files", synced, "files_in_folder", present)
+
 	if err := changeDriveStateUnderLock(ctx, syncDir, dbPath, refuseOfflineChange(rebindRootAction), cc.Logger,
 		func() error {
 			if rebindErr := syncstore.RebindSyncRoot(ctx, dbPath, cc.Logger); rebindErr != nil {
@@ -90,6 +93,8 @@ func runDriveRebindRootWithInput(ctx context.Context, cc *CLIContext, stdin io.R
 		}); err != nil {
 		return err
 	}
+
+	cc.Logger.Info("sync folder rebound", "drive", cid.String(), "sync_dir", syncDir)
 
 	if cc.Flags.JSON {
 		return writeJSONDocument(cc.Output(), driveRebindRootJSONOutput{
