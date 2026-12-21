@@ -149,7 +149,8 @@ Go conventions that lint and the repository rules do not enforce (lint does enfo
   Golden files (`-update`) for structured output. Concurrent paths get `-race` and `-count=100`
   stress on flaky candidates. A test is exhaustive (`skipInShort`, skip message `exhaustive: runs
   in the full verify profiles`) only when it is a breadth, replay, randomized or many-pass variant
-  of behavior a targeted test proves; under `-short` every targeted sync engine test runs.
+  of behavior a targeted test proves; under `-short` every targeted sync engine test runs, a
+  kept model seed (`engineKeptSeeds`) among them.
 
 ## Commands
 

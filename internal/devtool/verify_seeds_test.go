@@ -179,6 +179,64 @@ func TestSeededFamiliesLogTheirReplayLineWithTheirVariable(t *testing.T) {
 		"the tests that call logSeedReplayOnFailure with their own t are the families of the table")
 }
 
+// Validates: R-6.10.22, R-6.10.25
+//
+// A pull request runs the short tier, so a kept seed that waits for the full
+// tier reaches main untested: the tests of the sync tree that run a model and
+// skip in the short tier are the searches and the tests of the runs themselves, no test
+// of a kept seed.
+func TestKeptSeedsRunInTheShortTier(t *testing.T) {
+	t.Parallel()
+
+	files := parseSyncTestFiles(t)
+	runsAModel := []string{"runModelScenario", "runModelScenarioWith", "runPlannerModel"}
+	skipped := []string{}
+	for _, file := range files {
+		for _, decl := range file.Decls {
+			fn, isFunc := decl.(*ast.FuncDecl)
+			if !isFunc || fn.Body == nil || !strings.HasPrefix(fn.Name.Name, "Test") {
+				continue
+			}
+			called := calledNames(fn.Body)
+			if called["SkipInShort"] && slices.ContainsFunc(runsAModel, func(name string) bool { return called[name] }) {
+				skipped = append(skipped, fn.Name.Name)
+			}
+		}
+	}
+	want := []string{
+		"TestModel_ChaosRunWaitsInVirtualTime", "TestModel_ChaosSameSeedReplaysIdentically", "TestModel_SameSeedReplaysIdentically",
+	}
+	for _, family := range seededFamilies() {
+		want = append(want, family.test)
+	}
+	assert.ElementsMatch(t, want, skipped, "a test of a kept seed has no SkipInShort")
+
+	kept := syncTestFunc(files, "TestModel_KeptSeedsConverge")
+	require.NotNil(t, kept)
+	assert.True(t, calledNames(kept.Body)["runModelScenarioWith"])
+}
+
+// calledNames are the names of the functions and methods body calls.
+func calledNames(body ast.Node) map[string]bool {
+	names := map[string]bool{}
+	ast.Inspect(body, func(node ast.Node) bool {
+		call, isCall := node.(*ast.CallExpr)
+		if !isCall {
+			return true
+		}
+		switch fun := call.Fun.(type) {
+		case *ast.Ident:
+			names[fun.Name] = true
+		case *ast.SelectorExpr:
+			names[fun.Sel.Name] = true
+		}
+
+		return true
+	})
+
+	return names
+}
+
 // testsHandingTheWriterTheirT are the top-level functions of files that call
 // LogSeedReplayOnFailure with the identifier t, sorted: the tests whose
 // failing seeds print a replay line. A test of the writer itself hands it a
