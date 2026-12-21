@@ -735,6 +735,7 @@ func mainWithWriters(args []string, outputWriter, statusWriter io.Writer) (exitC
 	completeRootCommandPerf(cmd, err)
 	stopRequested := ctx.Err() != nil
 	exitCode = commandExitCode(err, stopRequested)
+	logCommandFinished(cmd, exitCode, stopRequested, err)
 	if writeErr := writeFinalCommandError(cmd, statusWriter, exitCode, err); writeErr != nil {
 		if cc := rootCLIContext(cmd); cc != nil {
 			cc.recordStatusError(fmt.Errorf("write final error: %w", writeErr))
@@ -742,7 +743,6 @@ func mainWithWriters(args []string, outputWriter, statusWriter io.Writer) (exitC
 	}
 	// Read while the log file is open, so the failure reaches it.
 	statusErr := statusStreamFailure(cmd)
-	logCommandFinished(cmd, exitCodeAfterStatusStream(exitCode, statusErr), stopRequested, err)
 	if closeErr := closeRootCommandLogger(cmd); closeErr != nil {
 		if err == nil {
 			exitCode = commandExitCode(closeErr, stopRequested)

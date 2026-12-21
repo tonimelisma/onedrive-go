@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"syscall"
 	"testing"
 
@@ -98,6 +99,28 @@ func TestMainWithWriters_LogsTheCommandsStartAndItsEnd(t *testing.T) {
 				assert.Contains(t, finished["error"], tt.wantErr)
 			}
 			assert.NotContains(t, stderr.String(), "command started", "the console stays as quiet as before")
+		})
+	}
+}
+
+// The command's error ends what the terminal shows at every verbosity: no
+// record follows it.
+//
+// Validates: R-6.6.42
+func TestMainWithWriters_TheErrorIsTheLastLineAtEveryVerbosity(t *testing.T) {
+	for _, flag := range []string{"--verbose", "--debug"} {
+		t.Run(flag, func(t *testing.T) {
+			setTestDriveHome(t)
+			cfgPath, logPath := writeDebugLogConfig(t)
+
+			var stdout, stderr bytes.Buffer
+			code := mainWithWriters([]string{"--config", cfgPath, flag, "ls", "/Documents"}, &stdout, &stderr)
+			require.Equal(t, exitSignInRequired, code)
+
+			lines := strings.Split(strings.TrimSpace(stderr.String()), "\n")
+			assert.Contains(t, lines[len(lines)-1], "Run 'onedrive-go login'.")
+			assert.NotContains(t, lines[len(lines)-1], "level=")
+			logFileRecord(t, readLogFile(t, logPath), "command finished")
 		})
 	}
 }

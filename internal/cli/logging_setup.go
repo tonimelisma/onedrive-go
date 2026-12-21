@@ -273,8 +273,9 @@ func (cc *CLIContext) logCommandStarted(cmd *cobra.Command, args []string) {
 	)
 }
 
-// logCommandFinished records how the command ended, before its log file
-// closes. A command whose context was never built has no log to say it in.
+// logCommandFinished records how the command ended, before main writes its
+// error: that is the last line the terminal shows, at every verbosity. A
+// command whose context was never built has no log to say it in.
 func logCommandFinished(cmd *cobra.Command, exitCode int, stopRequested bool, err error) {
 	cc := rootCLIContext(cmd)
 	if cc == nil || cc.Logger == nil {
@@ -283,7 +284,7 @@ func logCommandFinished(cmd *cobra.Command, exitCode int, stopRequested bool, er
 
 	attrs := []slog.Attr{
 		slog.String("command", cc.commandPath),
-		slog.Int("exit_code", exitCode),
+		slog.Int("exit_code", exitCodeAfterStatusStream(exitCode, cc.StatusError())),
 		slog.Bool("stop_requested", stopRequested),
 		slog.Int64("duration_ms", time.Since(cc.startedAt).Milliseconds()),
 	}
