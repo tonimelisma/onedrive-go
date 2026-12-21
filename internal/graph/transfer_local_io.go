@@ -94,12 +94,6 @@ func newAbandonedLocalCalls(limit int) *abandonedLocalCalls {
 	return &abandonedLocalCalls{limit: limit, now: time.Now, calls: make(map[*localIO]abandonedLocalCall)}
 }
 
-// AbandonedLocalCallCount reports how many stuck local file calls this
-// client's transfers have abandoned and that have not returned yet.
-func (c *Client) AbandonedLocalCallCount() int {
-	return c.abandonedLocalRecord().count()
-}
-
 // adopt takes owner's goroutine over, recording call, unless the bound is
 // reached. It reports whether it did.
 func (r *abandonedLocalCalls) adopt(owner *localIO, call abandonedLocalCall) bool {
@@ -125,13 +119,6 @@ func (r *abandonedLocalCalls) release(owner *localIO) abandonedLocalCall {
 	delete(r.calls, owner)
 
 	return call
-}
-
-func (r *abandonedLocalCalls) count() int {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-
-	return len(r.calls)
 }
 
 // abandonedLocalRecord is the record this client's transfers hand stuck

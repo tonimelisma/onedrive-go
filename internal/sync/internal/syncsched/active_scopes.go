@@ -4,8 +4,6 @@
 package syncsched
 
 import (
-	"time"
-
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 )
 
@@ -112,45 +110,4 @@ func LookupScope(blocks []syncdomain.ActiveScope, key syncdomain.ScopeKey) (sync
 	}
 
 	return syncdomain.ActiveScope{}, false
-}
-
-// extendScopeTrial returns a copy of blocks with the given scope's trial
-// metadata updated. The boolean reports whether the scope existed.
-func extendScopeTrial(
-	blocks []syncdomain.ActiveScope,
-	key syncdomain.ScopeKey,
-	nextAt time.Time,
-	newInterval time.Duration,
-) ([]syncdomain.ActiveScope, bool) {
-	for i := range blocks {
-		if blocks[i].Key != key {
-			continue
-		}
-
-		next := append([]syncdomain.ActiveScope(nil), blocks...)
-		next[i].NextTrialAt = nextAt
-		next[i].TrialInterval = newInterval
-		return next, true
-	}
-
-	return append([]syncdomain.ActiveScope(nil), blocks...), false
-}
-
-// earliestTrialAt returns the earliest pending trial time across all active
-// scopes. Scopes with zero NextTrialAt are skipped.
-func earliestTrialAt(blocks []syncdomain.ActiveScope) (time.Time, bool) {
-	var earliest time.Time
-	found := false
-
-	for i := range blocks {
-		if blocks[i].NextTrialAt.IsZero() {
-			continue
-		}
-		if !found || blocks[i].NextTrialAt.Before(earliest) {
-			earliest = blocks[i].NextTrialAt
-			found = true
-		}
-	}
-
-	return earliest, found
 }

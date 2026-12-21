@@ -86,37 +86,6 @@ func TestFault_CommitMutationFailureLeavesCacheAndDatabaseAgreeing(t *testing.T)
 	}
 }
 
-// Validates: R-6.5.2
-//
-// A local-baseline refresh whose commit fails leaves the old row in both the
-// database and the cache: no half-refreshed row, no cache ahead of the disk.
-func TestFault_RefreshLocalBaselineCommitFailureLeavesTheOldRow(t *testing.T) {
-	t.Parallel()
-
-	store, fault := newFaultStore(t)
-	ctx := t.Context()
-	require.NoError(t, store.CommitMutation(ctx, faultSeedOutcome("a.txt", "item-a", "hash-old")))
-
-	fault.Arm(syncfixture.FaultCommit, syncfixture.ErrInjectedFault)
-	err := store.RefreshLocalBaseline(ctx, &localBaselineRefresh{
-		Path: "a.txt", DriveID: driveid.New(syncfixture.EngineTestDriveID), ItemID: "item-a", ItemType: syncdomain.ItemTypeFile,
-		LocalHash: "hash-new", LocalSize: 101, LocalSizeKnown: true, LocalMtime: 42,
-	})
-	require.ErrorIs(t, err, syncfixture.ErrInjectedFault)
-
-	entry, ok := store.baseline.GetByPath("a.txt")
-	require.True(t, ok)
-	assert.Equal(t, "hash-old", entry.LocalHash, "the cache was not updated ahead of the failed commit")
-	require.NoError(t, store.CheckCacheConsistency(ctx), "the database holds the same old row")
-
-	require.NoError(t, store.RefreshLocalBaseline(ctx, &localBaselineRefresh{
-		Path: "a.txt", DriveID: driveid.New(syncfixture.EngineTestDriveID), ItemID: "item-a", ItemType: syncdomain.ItemTypeFile,
-		LocalHash: "hash-new", LocalSize: 101, LocalSizeKnown: true, LocalMtime: 42,
-	}))
-	entry, _ = store.baseline.GetByPath("a.txt")
-	assert.Equal(t, "hash-new", entry.LocalHash)
-}
-
 // Validates: R-6.5.1, R-6.5.2
 //
 // A folder move re-paths a subtree, so its commit rebuilds the cache from

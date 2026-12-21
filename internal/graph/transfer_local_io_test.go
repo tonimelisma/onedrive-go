@@ -275,3 +275,10 @@ func (r *fillingReader) Read(p []byte) (int, error) {
 
 	return len(p), nil
 }
+
+func (r *abandonedLocalCalls) count() int {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	return len(r.calls)
+}

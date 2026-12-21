@@ -160,15 +160,6 @@ func (s *SyncStore) CommitObservationCursor(
 	return nil
 }
 
-func (s *SyncStore) ClearObservationCursor(ctx context.Context) error {
-	state, err := s.ReadObservationState(ctx)
-	if err != nil {
-		return err
-	}
-	state.Cursor = ""
-	return s.replaceObservationState(ctx, state)
-}
-
 func (s *SyncStore) MarkFullRemoteRefresh(
 	ctx context.Context,
 	driveID driveid.ID,
@@ -591,26 +582,6 @@ func (s *SyncStore) updateObservationState(
 
 	if err = tx.Commit(); err != nil {
 		return fmt.Errorf("syncstore: commit observation-state update tx: %w", err)
-	}
-
-	return nil
-}
-
-func (s *SyncStore) replaceObservationState(ctx context.Context, state *syncdomain.ObservationState) (err error) {
-	tx, err := beginPerfTx(ctx, s.db)
-	if err != nil {
-		return fmt.Errorf("syncstore: begin observation-state replace tx: %w", err)
-	}
-	defer func() {
-		err = finalizeTxRollback(err, tx, "syncstore: rollback observation-state replace tx")
-	}()
-
-	if writeErr := s.writeObservationStateTx(ctx, tx, state); writeErr != nil {
-		return writeErr
-	}
-
-	if err = tx.Commit(); err != nil {
-		return fmt.Errorf("syncstore: commit observation-state replace tx: %w", err)
 	}
 
 	return nil

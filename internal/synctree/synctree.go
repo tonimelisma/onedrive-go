@@ -5,14 +5,11 @@
 package synctree
 
 import (
-	"crypto/sha256"
 	"errors"
 	"fmt"
-	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
-	"sort"
 	"strings"
 	"time"
 
@@ -282,19 +279,6 @@ type PathState struct {
 	IsSymlink bool
 }
 
-type rootedTreeEntryKind string
-
-const (
-	rootedTreeEntryDir  rootedTreeEntryKind = "dir"
-	rootedTreeEntryFile rootedTreeEntryKind = "file"
-)
-
-type rootedTreeEntry struct {
-	kind rootedTreeEntryKind
-	size int64
-	hash [sha256.Size]byte
-}
-
 // Open establishes a rooted sync-tree capability for dir.
 func Open(dir string) (*Root, error) {
 	if dir == "" {
@@ -540,15 +524,6 @@ func (r *Root) nameForMessage(clean string) string {
 	return clean
 }
 
-func (r *Root) StatAbs(abs string) (os.FileInfo, error) {
-	rel, err := r.Rel(abs)
-	if err != nil {
-		return nil, err
-	}
-
-	return r.Stat(rel)
-}
-
 func (r *Root) Lstat(rel string) (os.FileInfo, error) {
 	return r.statWithRoot(rel, "stating %s without following links", func(root rootHandle, clean string) (os.FileInfo, error) {
 		return root.Lstat(clean)
@@ -602,15 +577,6 @@ func (r *Root) ReadDir(rel string) ([]os.DirEntry, error) {
 	return entries, nil
 }
 
-func (r *Root) ReadDirAbs(abs string) ([]os.DirEntry, error) {
-	rel, err := r.Rel(abs)
-	if err != nil {
-		return nil, err
-	}
-
-	return r.ReadDir(rel)
-}
-
 // DirEmptyNoFollow reports whether rel is an empty directory. The final path
 // and every discovered child are inspected with Lstat so projection callers do
 // not follow symlinks while deciding whether a mount-root move is safe.
@@ -643,164 +609,6 @@ func (r *Root) DirEmptyNoFollow(rel string) (bool, error) {
 	}
 
 	return false, nil
-}
-
-// TreesEqualNoFollow compares two directory trees without following symlinks.
-// It intentionally compares only directory structure plus regular-file size and
-// SHA-256 content. Metadata such as mtime, mode, owner, and xattrs are outside
-// this safety check.
-func (r *Root) TreesEqualNoFollow(leftRel string, rightRel string) (bool, error) {
-	left, err := r.rootedTreeManifestNoFollow(leftRel)
-	if err != nil {
-		return false, fmt.Errorf("reading tree %s: %w", leftRel, err)
-	}
-	right, err := r.rootedTreeManifestNoFollow(rightRel)
-	if err != nil {
-		return false, fmt.Errorf("reading tree %s: %w", rightRel, err)
-	}
-	if len(left) != len(right) {
-		return false, nil
-	}
-
-	for rel, leftEntry := range left {
-		rightEntry, ok := right[rel]
-		if !ok || leftEntry != rightEntry {
-			return false, nil
-		}
-	}
-
-	return true, nil
-}
-
-// ValidateTreeNoFollow verifies that rel is a directory tree made only of
-// directories and regular files. It walks with Lstat so projection callers can
-// reject symlinks and unsupported entries before moving mount infrastructure.
-func (r *Root) ValidateTreeNoFollow(rel string) error {
-	clean, err := cleanRelative(rel)
-	if err != nil {
-		return err
-	}
-
-	if err := r.validateTreeNoFollow(clean); err != nil {
-		return fmt.Errorf("validating tree %s: %w", rel, err)
-	}
-
-	return nil
-}
-
-func (r *Root) validateTreeNoFollow(rel string) error {
-	info, err := r.Lstat(rel)
-	if err != nil {
-		return err
-	}
-	switch {
-	case info.Mode()&os.ModeSymlink != 0:
-		return unsupportedEntryf("%s is a symbolic link", rel)
-	case info.IsDir():
-		children, err := r.ReadDir(rel)
-		if err != nil {
-			return err
-		}
-		sort.Slice(children, func(i, j int) bool {
-			return children[i].Name() < children[j].Name()
-		})
-		for _, child := range children {
-			if err := r.validateTreeNoFollow(filepath.Join(rel, child.Name())); err != nil {
-				return err
-			}
-		}
-		return nil
-	case info.Mode().IsRegular():
-		return nil
-	default:
-		return unsupportedEntryf("%s is not a regular file or folder (mode %s)", rel, info.Mode())
-	}
-}
-
-func (r *Root) rootedTreeManifestNoFollow(baseRel string) (map[string]rootedTreeEntry, error) {
-	base, err := cleanRelative(baseRel)
-	if err != nil {
-		return nil, err
-	}
-
-	rootInfo, err := r.Lstat(base)
-	if err != nil {
-		return nil, err
-	}
-	if rootInfo.Mode()&os.ModeSymlink != 0 || !rootInfo.IsDir() {
-		return nil, unsafePathf("%s is not a folder", baseRel)
-	}
-
-	entries := make(map[string]rootedTreeEntry)
-	if err := r.appendRootedTreeManifest(base, ".", entries); err != nil {
-		return nil, err
-	}
-
-	return entries, nil
-}
-
-func (r *Root) appendRootedTreeManifest(baseRel string, rel string, entries map[string]rootedTreeEntry) error {
-	currentRel := baseRel
-	if rel != "." {
-		currentRel = filepath.Join(baseRel, rel)
-	}
-
-	children, err := r.ReadDir(currentRel)
-	if err != nil {
-		return err
-	}
-	sort.Slice(children, func(i, j int) bool {
-		return children[i].Name() < children[j].Name()
-	})
-
-	for _, child := range children {
-		childRel := filepath.Join(rel, child.Name())
-		rootedChildRel := filepath.Join(baseRel, childRel)
-		info, err := r.Lstat(rootedChildRel)
-		if err != nil {
-			return err
-		}
-		switch {
-		case info.Mode()&os.ModeSymlink != 0:
-			return unsupportedEntryf("%s is a symbolic link", rootedChildRel)
-		case info.IsDir():
-			entries[childRel] = rootedTreeEntry{kind: rootedTreeEntryDir}
-			if err := r.appendRootedTreeManifest(baseRel, childRel, entries); err != nil {
-				return err
-			}
-		case info.Mode().IsRegular():
-			hash, err := r.hashRegularFile(rootedChildRel)
-			if err != nil {
-				return err
-			}
-			entries[childRel] = rootedTreeEntry{
-				kind: rootedTreeEntryFile,
-				size: info.Size(),
-				hash: hash,
-			}
-		default:
-			return unsupportedEntryf("%s is not a regular file or folder (mode %s)", rootedChildRel, info.Mode())
-		}
-	}
-
-	return nil
-}
-
-func (r *Root) hashRegularFile(rel string) ([sha256.Size]byte, error) {
-	file, err := r.Open(rel)
-	if err != nil {
-		return [sha256.Size]byte{}, err
-	}
-	defer file.Close() //nolint:errcheck // the file is opened read-only for hashing; there is nothing buffered to flush
-
-	hash := sha256.New()
-	if _, err := io.Copy(hash, file); err != nil {
-		return [sha256.Size]byte{}, fmt.Errorf("hashing %s: %w", rel, err)
-	}
-
-	var sum [sha256.Size]byte
-	copy(sum[:], hash.Sum(nil))
-	return sum, nil
 }
 
 // MkdirExact creates the folder rel inside the sync root, and any parent it
@@ -1129,15 +937,6 @@ func (r *Root) RemoveAll(rel string) error {
 	return r.mutateWithRoot(rel, "removing tree %s", func(root rootHandle, clean string) error {
 		return r.ops.removeAll(root, clean)
 	})
-}
-
-func (r *Root) RemoveAbs(abs string) error {
-	rel, err := r.Rel(abs)
-	if err != nil {
-		return err
-	}
-
-	return r.Remove(rel)
 }
 
 // Rename moves srcRel to dstRel inside the sync root. Either path resolving
