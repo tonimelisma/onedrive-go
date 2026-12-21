@@ -27,6 +27,7 @@ package syncstore
 import (
 	"context"
 	"database/sql"
+	"database/sql/driver"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -39,6 +40,7 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
 	"github.com/tonimelisma/onedrive-go/internal/driveops"
 	"github.com/tonimelisma/onedrive-go/internal/fsroot"
+	"github.com/tonimelisma/onedrive-go/internal/namekey"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 
 	// Pure-Go SQLite driver (no CGO).
@@ -113,6 +115,28 @@ const (
 	storeJournalSizeLimitBytes = 64 << 20
 )
 
+// registerNameKey gives every connection the driver opens from then on the SQL
+// function name_key(path), namekey.OfPath: two paths have one key when OneDrive
+// takes them for one name. SQLite's own lower() and NOCASE fold ASCII only.
+//
+//nolint:gochecknoglobals // the driver takes a function once per process and refuses it a second time
+var registerNameKey = stdsync.OnceValue(func() error {
+	err := sqlite.RegisterDeterministicScalarFunction("name_key", 1,
+		func(_ *sqlite.FunctionContext, args []driver.Value) (driver.Value, error) {
+			path, ok := args[0].(string)
+			if !ok {
+				return nil, fmt.Errorf("syncstore: name_key takes a path, not %T", args[0])
+			}
+
+			return string(namekey.OfPath(path)), nil
+		})
+	if err != nil {
+		return fmt.Errorf("syncstore: register name_key: %w", err)
+	}
+
+	return nil
+})
+
 // SqliteFileURI is the SQLite URI of the database file at path, carrying
 // query. The path is percent-encoded: SQLite reads a '?' in a "file:" URI
 // as the start of the query and a '#' as the start of a fragment, so a data
@@ -151,6 +175,10 @@ func openSyncStoreWithHooks(
 	}
 	if mkdirErr := root.MkdirAll(syncStoreDirPerm); mkdirErr != nil {
 		return nil, fmt.Errorf("create sync store directory: %w", mkdirErr)
+	}
+
+	if registerErr := registerNameKey(); registerErr != nil {
+		return nil, registerErr
 	}
 
 	// DSN parameters ensure pragmas apply to every connection from the pool.

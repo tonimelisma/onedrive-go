@@ -1542,7 +1542,14 @@ identity (a hard link), a hash pair while the baseline path still exists (a copy
 without identity). It is refused too while that path holds OneDrive's edit of
 the item: a pass wrote it there and a crash lost the record, and the other name
 is the user's own file, over which the edit was downloaded (model test seed
-360159, LI-20261221-01). When the baseline path holds a new entry (rename and
+360159, LI-20261221-01). A new name that matches several synced names of one
+file, hard links of each other that are all gone, is the rename of one of them:
+the one it only respells, compared as OneDrive compares names (the SQL function
+`name_key`, which is `namekey.OfPath`), since no other item can take the name on
+OneDrive while that one holds it; otherwise the first in path order
+(`TestRunOnce_ARespelledHardLinkKeepsItsItemWhenAnotherNameOfItGoes`,
+`TestRunOnce_OneNewNameOfAHardLinkedFileIsTheRenameOfOneItem`).
+When the baseline path holds a new entry (rename and
 recreate), SQLite still reports `local_move_source` and composition also plans
 the new entry as an upload or remote folder create that waits for the remote
 move to vacate the path. Where OneDrive moved the item away too and made a
