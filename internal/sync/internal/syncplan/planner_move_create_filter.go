@@ -61,7 +61,7 @@ func dropCreatesOntoComposedItems(
 	heldLocally := foldedHeldPaths(heldBy[moveCoordLocal])
 	vacated := pathsVacatedByPlan(actions)
 	remoteMoves := remoteMoveBoundaries(actions)
-	heldRebases := heldFolderRebases(actions, inputs, composition)
+	rebases := createRebases{held: heldFolderRebases(actions, inputs, composition), madeHere: foldersMadeHere(actions)}
 	nodeByKey := make(map[string]*moveNode, len(inputs.nodes))
 	for i := range inputs.nodes {
 		nodeByKey[inputs.nodes[i].key] = &inputs.nodes[i]
@@ -104,7 +104,7 @@ func dropCreatesOntoComposedItems(
 			continue
 		}
 		if meetsAnItemARemoteMoveCarries(logger, action, side, remoteMoves, &inputs.occupancy, vacated[side]) ||
-			rebasedCreateWaits(logger, action, side, &inputs.occupancy, vacated[side], heldRebases) {
+			rebasedCreateWaits(logger, action, side, &inputs.occupancy, vacated[side], &rebases) {
 			dropped = append(dropped, *action)
 			continue
 		}
@@ -139,10 +139,12 @@ func meetsAnItemARemoteMoveCarries(
 // rebasedCreateWaits reports a create a rebase moved off the path SQLite
 // reconciled it at that waits for the next pass: onto a path the snapshot
 // holds (rebasedCreateBlocked), or, here, through a folder whose move on
-// OneDrive waits (rebasedThroughHeldFolder, logged at Debug).
+// OneDrive waits (rebasedThroughHeldFolder) or into a folder that is not here
+// and that nothing in the plan makes (landsInNoFolderHere), both logged at
+// Debug.
 func rebasedCreateWaits(
 	logger *slog.Logger, action *syncdomain.Action, side moveCoord,
-	occupancy *moveOccupancy, vacated map[string]bool, heldRebases []graphFolderMoveBoundary,
+	occupancy *moveOccupancy, vacated map[string]bool, rebases *createRebases,
 ) bool {
 	if action.Path == syncdomain.ActionViewPath(action) {
 		return false
@@ -153,12 +155,67 @@ func rebasedCreateWaits(
 	if side != moveCoordLocal {
 		return false
 	}
-	folder, through := rebasedThroughHeldFolder(action, heldRebases)
+	folder, through := rebasedThroughHeldFolder(action, rebases.held)
 	if through {
 		logRebasedCreateHeld(logger, action, folder)
+		return true
 	}
 
-	return through
+	if landsInNoFolderHere(action.Path, occupancy, rebases.madeHere) {
+		if logger != nil {
+			logger.Debug("create waits: its folder is not here until a folder above it has moved",
+				slog.String("action", action.Type.String()),
+				slog.String("path", action.Path))
+		}
+		return true
+	}
+
+	return false
+}
+
+// createRebases is what decides whether a create here that a rebase moved can
+// run in this pass.
+type createRebases struct {
+	// held lists the folders whose move on OneDrive waits (heldFolderRebases).
+	held []graphFolderMoveBoundary
+	// madeHere holds the folder paths the plan makes here (foldersMadeHere).
+	madeHere map[string]bool
+}
+
+// foldersMadeHere reports the paths at which the plan makes a folder here or
+// lands a move.
+func foldersMadeHere(actions []syncdomain.Action) map[string]bool {
+	made := map[string]bool{}
+	for i := range actions {
+		side, isCreate := createSide(&actions[i])
+		if actions[i].Type == syncdomain.ActionLocalMove || (isCreate && side == moveCoordLocal) {
+			made[actions[i].Path] = true
+		}
+	}
+
+	return made
+}
+
+// landsInNoFolderHere reports a path here whose folder is not in the snapshot
+// and that the plan does not make, itself or by landing a folder above it.
+// OneDrive made an item in a folder deleted here and renamed the folder
+// above: SQLite reconciles the deleted folder as moved along with that one, so
+// it plans neither its delete nor its return. The create failed for want of
+// its folder, and the rename, which waits for the writes below its source,
+// waited for it on every pass. With the rename made first, the next pass
+// brings the folder back with what OneDrive made in it.
+func landsInNoFolderHere(p string, occupancy *moveOccupancy, made map[string]bool) bool {
+	parent := path.Dir(p)
+	if parent == "." || occupancy.localFolders[parent] {
+		return false
+	}
+	for dir := parent; dir != "."; dir = path.Dir(dir) {
+		if made[dir] {
+			return false
+		}
+	}
+
+	return true
 }
 
 // dropCreatesBelowSpelled removes, with the creates already dropped, every

@@ -179,6 +179,7 @@ func runOnceScenarios() []func(*testing.T) {
 		TestRunOnce_FolderMovedIntoItsOwnFormerChildConverges,
 		TestRunOnce_AFolderMadeAgainHereFollowsOneDrivesRespelling,
 		TestRunOnce_ARekeyOntoItsOwnPathRecordsNoUnseenEdit,
+		TestRunOnce_ANewFileInAFolderDeletedHereArrivesWhenOneDriveRenamesTheFolderAbove,
 		TestRunOnce_ReplacingMoveFindingANewFileAtTheFreedNameStillMoves,
 		TestRunOnce_SpellingRenameLeftoverIsPutBackBeforeThePlan,
 		TestRunOnce_SpellingRenameLeftoverWhosePlainNameIsTakenIsKeptAndReported,

@@ -293,6 +293,43 @@ func runMoveThroughRecreatedFolder(t *testing.T, tc *recreatedFolderMoveCase) {
 	requireScenarioQuietPlan(t, eng)
 }
 
+// Validates: R-2.17.2, R-2.17.6
+//
+// A folder deleted here while OneDrive made a file in it, and renamed the
+// folder above it. The delete here is not a delete of what it never saw, so
+// the folder comes back here with the new file. The file was planned as a
+// download into the folder at its place before the rename, which nothing
+// made there, and the rename waited for the download: no pass did anything.
+func TestRunOnce_ANewFileInAFolderDeletedHereArrivesWhenOneDriveRenamesTheFolderAbove(t *testing.T) {
+	t.Parallel()
+
+	for _, newName := range []string{"q", "P"} {
+		t.Run(newName, func(t *testing.T) {
+			t.Parallel()
+
+			remote := newMoveScenarioRemote(driveid.New(syncfixture.EngineTestDriveID))
+			remote.addFolder("item-p", "root", "p")
+			remote.addFile(t, "item-k", "item-p", "keep.txt", "keep\n")
+			remote.addFolder("item-x", "item-p", "x")
+			remote.addFile(t, "item-a", "item-x", "a.txt", "alpha\n")
+			h := newSyncHarness(t, remote)
+			runScenarioPass(t, h.eng)
+
+			require.NoError(t, os.RemoveAll(scenarioLocalPath(h.syncRoot)("p/x")))
+			remote.putFileAt(t, "p/x/new.txt", "new\n")
+			remote.moveAt(t, "p", newName)
+			runScenarioUntilDone(t, h.eng)
+
+			want := map[string]string{
+				newName: "/", newName + "/keep.txt": "keep\n", newName + "/x": "/", newName + "/x/new.txt": "new\n",
+			}
+			assert.Equal(t, want, harnessLocalTree(t, h.syncRoot), "this computer")
+			assert.Equal(t, want, remote.tree(), "OneDrive")
+			requireScenarioQuietPlan(t, h.eng)
+		})
+	}
+}
+
 // Validates: R-2.17.6, R-2.17.1
 //
 // On OneDrive, docs is moved to archive and its subfolder sub is then moved to
