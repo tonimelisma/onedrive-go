@@ -2459,6 +2459,34 @@ func TestPlannerPairs_ANewItemInAFolderOneDriveTurnedInsideOutLandsBeforeTheMove
 
 // Validates: R-2.17.6
 //
+// One side moves p into x and makes a new p with a new item g in it, while the
+// other makes g in the p it still has. Both g are at p/g, in two folders: p's
+// move carries one of them to x/p/g and leaves the other, so they are never
+// recorded as one. Each ends in its own folder on both sides, whatever g holds,
+// and every run, with each step refused once, converges.
+func TestPlannerPairs_NewItemsAtOnePathInTwoFoldersAreNotPaired(t *testing.T) {
+	t.Parallel()
+
+	folder, file := exEdit{kind: exMakeFolder, to: "p/g"}, exEdit{kind: exCreateFile, to: "p/g"}
+	inside := exEdit{kind: exCreateFile, to: "p/g/n"}
+	moved := []exEdit{{kind: exMoveFolder, from: "p", to: "x/p"}, {kind: exMakeFolder, to: "p"}}
+	for _, made := range []struct{ here, there []exEdit }{
+		{here: []exEdit{folder}, there: []exEdit{folder}},
+		{here: []exEdit{file}, there: []exEdit{file}},
+		{here: []exEdit{folder, inside}, there: []exEdit{folder}},
+		{here: []exEdit{folder}, there: []exEdit{folder, inside}},
+		{here: []exEdit{folder, inside}, there: []exEdit{folder, inside}},
+		{here: []exEdit{folder, {kind: exMoveFile, from: "z", to: "p/g/z"}}, there: []exEdit{folder}},
+		{here: []exEdit{folder}, there: []exEdit{folder, {kind: exMoveFile, from: "z", to: "p/g/z"}}},
+	} {
+		movedSide := slices.Concat(moved, made.here)
+		requirePairKeepsEveryInvariant(t, &exPair{start: exStartNamed(t, "synced"), local: movedSide, remote: made.there})
+		requirePairKeepsEveryInvariant(t, &exPair{start: exStartNamed(t, "synced"), local: made.there, remote: movedSide})
+	}
+}
+
+// Validates: R-2.17.6
+//
 // From the held start, here p moved into the new x and the held folder,
 // which OneDrive keeps at the new x's path, into p (as x/p/x2 or as x/p/f,
 // where f, which OneDrive keeps in p, leaves p for the new x). The new x is

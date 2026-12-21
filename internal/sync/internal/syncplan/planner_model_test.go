@@ -955,6 +955,18 @@ func TestPlannerModel_ANewItemInAFolderTurnedInsideOutClosesNoCycle(t *testing.T
 	}
 }
 
+// Validates: R-2.17.6
+//
+// Here e moved to d/e and a new e got a new folder d, while OneDrive made a
+// folder d in the e it still had. The two folders d were recorded as one at
+// e/d, and the move of e carried OneDrive's away
+// (TestPlannerPairs_NewItemsAtOnePathInTwoFoldersAreNotPaired).
+func TestPlannerModel_NewFoldersAtOnePathInTwoFoldersAreNotPaired(t *testing.T) {
+	t.Parallel()
+
+	runPlannerModel(t, 3102870)
+}
+
 // failureContext names the seed and the operations of the run. The
 // `seed-replay:` line a failing seed logs (logSeedReplayOnFailure) is the one
 // command that reruns it, so the context carries no second one.

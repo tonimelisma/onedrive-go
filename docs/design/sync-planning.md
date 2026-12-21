@@ -1,6 +1,6 @@
 # Sync Planning
 
-GOVERNS: internal/sync/internal/syncplan/planner.go, internal/sync/internal/syncplan/planner_log.go, internal/sync/internal/syncplan/planner_decision_table.go, internal/sync/internal/syncplan/planner_decision_kinds.go, internal/sync/internal/syncplan/planner_decide.go, internal/sync/internal/syncplan/planner_dependencies.go, internal/sync/internal/syncplan/planner_actions.go, internal/sync/internal/syncplan/planner_kinds.go, internal/sync/internal/syncplan/planner_move_compose.go, internal/sync/internal/syncplan/planner_move_emit.go, internal/sync/internal/syncplan/planner_move_emit_park.go, internal/sync/internal/syncplan/planner_move_emit_landing.go, internal/sync/internal/syncplan/planner_move_inputs.go, internal/sync/internal/syncplan/planner_move_actions.go, internal/sync/internal/syncplan/planner_move_create_filter.go, internal/sync/internal/syncplan/planner_move_withhold.go, internal/sync/internal/syncplan/planner_move_reconcile_drop.go, internal/sync/internal/syncplan/planner_content_holds.go, internal/sync/internal/syncplan/planner_set_aside.go, internal/sync/internal/syncplan/planner_delete_safety.go, internal/sync/internal/syncplan/planner_truth_overlay.go, internal/sync/internal/syncplan/planner_test_seams.go, internal/sync/internal/syncplan/doc.go
+GOVERNS: internal/sync/internal/syncplan/planner.go, internal/sync/internal/syncplan/planner_log.go, internal/sync/internal/syncplan/planner_decision_table.go, internal/sync/internal/syncplan/planner_decision_kinds.go, internal/sync/internal/syncplan/planner_decide.go, internal/sync/internal/syncplan/planner_dependencies.go, internal/sync/internal/syncplan/planner_actions.go, internal/sync/internal/syncplan/planner_kinds.go, internal/sync/internal/syncplan/planner_move_compose.go, internal/sync/internal/syncplan/planner_move_emit.go, internal/sync/internal/syncplan/planner_move_emit_park.go, internal/sync/internal/syncplan/planner_move_emit_landing.go, internal/sync/internal/syncplan/planner_move_inputs.go, internal/sync/internal/syncplan/planner_move_actions.go, internal/sync/internal/syncplan/planner_move_create_filter.go, internal/sync/internal/syncplan/planner_move_split_pair.go, internal/sync/internal/syncplan/planner_move_withhold.go, internal/sync/internal/syncplan/planner_move_reconcile_drop.go, internal/sync/internal/syncplan/planner_content_holds.go, internal/sync/internal/syncplan/planner_set_aside.go, internal/sync/internal/syncplan/planner_delete_safety.go, internal/sync/internal/syncplan/planner_truth_overlay.go, internal/sync/internal/syncplan/planner_test_seams.go, internal/sync/internal/syncplan/doc.go
 
 Implements: R-2.1.3, R-2.17.11, R-2.17.12, R-2.17.13, R-2.1.7, R-6.2.11, R-2.1.4, R-2.2, R-2.3.1, R-2.14.2, R-6.2.1, R-6.2.5, R-6.2.16, R-6.4.2
 
@@ -151,6 +151,7 @@ same derivation rather than a second planner-shaped helper.
    may land), `planner_move_inputs.go` (nodes from the SQLite comparison),
    `planner_move_actions.go` (composed moves as actions),
    `planner_move_create_filter.go` (creates onto composed items),
+   `planner_move_split_pair.go` (two new items a folder move parts),
    `planner_move_withhold.go` (deletes of held work) and
    `planner_move_reconcile_drop.go` (reconciliation the composed moves
    replace). Normalization: preserve a deleted parent folder only when
@@ -1836,6 +1837,11 @@ set where the planner leaves ready work:
   path, where OneDrive refuses the folder create, and the next pass meets the
   two at one path as a keep-both conflict, R-2.17.10,
   `TestDropCreatesOntoComposedItems_RemoteCreateOntoAnItemAFolderMoveCarriesWaits`),
+  the record of a new item here and a new one on OneDrive as one, when a
+  folder move of the plan takes only one of them along, with the creates in
+  them (`dropPairsAMoveSplits`: here p moved into x and a new p got a g, while
+  OneDrive made a g in the p it still has; the next pass finds each g at its
+  own path, `TestRunOnce_NewFoldersAtOnePathInTwoFoldersStayTwo`),
   creates here at a name an item that stays put here holds under OneDrive's
   name comparison rather than as spelled (`foldedHeldPaths`: on a
   case-insensitive volume, macOS's default, a folder OneDrive made as X2

@@ -63,6 +63,7 @@ the product fix and the broader tests named, not on a dedicated test.
 | Incident | Title | Status | Classification | Last seen | Recurring |
 | --- | --- | --- | --- | --- | --- |
 | LI-20261221-14 | An edit on OneDrive was recorded as synced and never downloaded after a folder rename it refused once | fixed | product bug | 2026-12-21 | no |
+| LI-20261221-12 | Two new folders at one path in two folders were recorded as one | fixed | product bug | 2026-12-21 | no |
 | LI-20261221-08 | Folders OneDrive turned inside out never synced when it made something new in the inner one | fixed | product bug | 2026-12-21 | no |
 | LI-20261221-07 | A folder's move waited for ever for a new folder that held its place | fixed | product bug | 2026-12-21 | no |
 | LI-20261221-09 | A running watch never repeated a full check of OneDrive that had failed | fixed | product bug | 2026-12-21 | no |
@@ -155,6 +156,23 @@ the product fix and the broader tests named, not on a dedicated test.
 - Fix: a baseline update that carries an old path is a re-key whatever that
   path is (`TestRunOnce_ARekeyOntoItsOwnPathRecordsNoUnseenEdit`,
   `TestPublicationMutation_ARekeyRecordsNoUnseenEdit`).
+
+## LI-20261221-12: Two new folders at one path in two folders were recorded as one
+
+- Seen: seed 3102870 of `TestPlannerModel_RandomTriplesConverge` in a Linux
+  seed sweep of 2026-12-21: "baseline update e/d: missing a side".
+- Evidence: the plan held a move of `e` to `d/e` on OneDrive and a record of
+  `e/d` as synced. A whole sync of the same shape failed an upload with "parent
+  folder p/g has not been synced yet", and with the folder moved on OneDrive it
+  put a file made in the old folder into the new one, on both sides.
+- Cause: here `e` had moved and a new `e` got a new folder `d`, while OneDrive
+  made its own `d` in the `e` it still had. The planner pairs new items by path,
+  so it took the two for one folder, although the move parts them.
+- Fix: such a pair, and what the plan does inside it, waits for the pass after
+  the move, which finds each folder at its own path
+  (`TestRunOnce_NewFoldersAtOnePathInTwoFoldersStayTwo`,
+  `TestPlannerPairs_NewItemsAtOnePathInTwoFoldersAreNotPaired`,
+  `TestPlannerModel_NewFoldersAtOnePathInTwoFoldersAreNotPaired`).
 
 ## LI-20261221-08: Folders OneDrive turned inside out never synced when it made something new in the inner one
 
