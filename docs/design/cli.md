@@ -2,7 +2,7 @@
 
 GOVERNS: main.go, internal/cli/*.go, internal/logfile/logfile.go, internal/logfile/rotate.go, internal/loglevel/loglevel.go, internal/sdnotify/sdnotify.go
 
-Implements: R-1 [implemented], R-6.2.17 [verified], R-6.2.18 [verified], R-2.3.3 [verified], R-6.3.6 [verified], R-2.5.5 [verified], R-2.5.6 [verified], R-2.5.9 [verified], R-2.8.3 [verified], R-2.9 [verified], R-2.10.4 [designed], R-2.10.47 [verified], R-6.6.8 [verified], R-6.6.11 [verified], R-6.6.17 [verified], R-6.6.18 [verified], R-6.6.19 [verified], R-6.6.20 [verified], R-6.6.21 [verified], R-6.6.22 [verified], R-6.6.23 [verified], R-6.6.24 [verified], R-6.6.25 [verified], R-6.6.26 [verified], R-6.6.27 [verified], R-6.6.28 [verified], R-2.6.5 [verified], R-6.6.29 [verified], R-6.6.31 [verified], R-6.6.32 [verified], R-6.6.36 [verified], R-6.6.33 [verified], R-6.6.37 [verified], R-6.8.16 [verified], R-2.10.50 [verified], R-6.3.9 [verified], R-6.3.10 [verified], R-6.8.28 [verified], R-6.8.31 [verified]
+Implements: R-1 [implemented], R-6.2.17 [verified], R-6.2.18 [verified], R-2.3.3 [verified], R-6.3.6 [verified], R-2.5.5 [verified], R-2.5.6 [verified], R-2.5.9 [verified], R-2.8.3 [verified], R-2.9 [verified], R-2.10.4 [designed], R-2.10.47 [verified], R-6.6.8 [verified], R-6.6.11 [verified], R-6.6.17 [verified], R-6.6.18 [verified], R-6.6.19 [verified], R-6.6.20 [verified], R-6.6.21 [verified], R-6.6.22 [verified], R-6.6.23 [verified], R-6.6.24 [verified], R-6.6.25 [verified], R-6.6.26 [verified], R-6.6.27 [verified], R-6.6.28 [verified], R-2.6.5 [verified], R-6.6.5 [verified], R-6.6.29 [verified], R-6.6.39 [verified], R-6.6.40 [verified], R-6.6.41 [verified], R-6.6.31 [verified], R-6.6.32 [verified], R-6.6.36 [verified], R-6.6.33 [verified], R-6.6.37 [verified], R-6.8.16 [verified], R-2.10.50 [verified], R-6.3.9 [verified], R-6.3.10 [verified], R-6.8.28 [verified], R-6.8.31 [verified]
 
 ## Overview
 
@@ -879,8 +879,10 @@ compactly, `stat` exactly with the zone name); `--json` timestamps are always
 UTC.
 
 Transfer progress goes through `CLIContext.Progressf`, which redraws one line
-(`\r` + erase-line) on a terminal and prints nothing otherwise; `Statusf`, a
-warning (`warnf`) and main's final error clear it first (R-6.6.29). A folder
+at most ten times a second on the terminal screen (Progress Display) and prints
+nothing without one; `Statusf`, a warning (`warnf`) and main's final error clear
+it first (R-6.6.29). `get` and `put` of one file draw a bar
+(`CLIContext.fileProgress`, `TestFileProgress_ABarOnATerminal`). A folder
 `get` or `put` shows a running count, `Downloaded N files` or `Uploaded N
 files`, and no total: its
 transfers start before the tree is listed (`drive-transfers.md`, "Recursive
@@ -894,6 +896,49 @@ Every count the CLI prints, on stdout, stderr or in the systemd `STATUS=`
 line, is worded by `countOf` (`format.go`), singular for one; a string with a
 number verb straight before a plural noun fails
 `TestCLIStrings_EveryCountIsWordedByCountOf`.
+
+### Progress Display
+
+**One owner of the terminal** (`terminal_screen.go`, R-6.6.40). A redrawn area
+survives only if every write to that terminal knows about it. Sync's lines, the
+log handlers, the signal notice, startup warnings and main's final error each
+have their own writer and lock, so the owner sits below them all:
+`mainWithWriters` replaces the process's stdout and stderr with two
+`terminalStream`s of one `terminalScreen`, and each write takes the area off,
+writes and puts it back under the screen's lock. No caller changes, and none
+can forget. `withTerminalScreen` decides once whether there is a screen; when
+there is none the writers stay as they were and no control character is ever
+written. The area holds plain lines, cut to one column less than the terminal's
+width so none wraps, and the last ones that fit its height; its rows are
+counted at the width of the moment it is erased, since a terminal made narrower
+has wrapped them. While the last write ended inside a line (a prompt) nothing
+is drawn. The tests read a small terminal emulator's screen, not the byte
+stream (`TestTerminalScreen_LinesGoAboveTheArea`,
+`TestTerminalScreen_FitsTheTerminal`,
+`TestTerminalScreen_LeavesAPromptAndTheShellAlone`,
+`TestTerminalScreen_ConcurrentWritersNeverMix`,
+`TestWithTerminalScreen_OnlyWhereItCanRedraw`).
+
+**`sync`'s progress** (`sync_progress.go`, R-6.6.39). `syncProgress` is fed by
+`OrchestratorConfig.ProgressHook` from every transfer worker, for every buffer
+moved, so `Report` only counts under a mutex that is never held across a write.
+One goroutine, owned by `StartProgress`'s stop, draws four times a second; a
+slow terminal delays the drawing and not a transfer, and a panic in it ends the
+display and is logged, while the sync goes on. The engine's events are described
+in `sync-engine.md`, Progress Hook. A total for a one-shot run is measured
+against its plan; a watch's plan also holds work that waits for a retry or for
+the user, so its total is what it moved since it was last idle. The speed is
+measured over ten seconds. Under `--quiet` and `--json` there is no
+`syncProgress` and the engines report nothing. No TUI library is used: the area
+needs two control sequences (`TestSyncProgress_AOneShotRunOnATerminal`,
+`TestSyncProgress_AWatchOnATerminal`,
+`TestSyncProgress_WithoutATerminalOneLineAMinute`,
+`TestSyncProgress_LinesFitAnyTerminal`,
+`TestSyncProgress_StopTakesTheAreaOff`).
+
+**Names** (`printableName`, R-6.6.41) are escaped where sync's text lines are
+made, so a name from someone else's shared folder cannot write to the terminal
+(`TestSyncConsole_AFileNameCannotWriteTheTerminal`).
 
 ### Commands Must Consume The Command Context
 

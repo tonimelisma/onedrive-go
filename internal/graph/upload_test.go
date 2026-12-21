@@ -1365,6 +1365,7 @@ func TestUpload_ChunkedCancelsSessionOnError(t *testing.T) {
 	assert.True(t, sessionCanceled, "session should be canceled on chunk failure")
 }
 
+// Validates: R-6.6.39
 func TestUpload_ProgressCallback(t *testing.T) {
 	// Verify that the progress callback is invoked with correct values.
 	// Use a file size that requires exactly 2 chunks (10 MiB + 1 byte).
@@ -1426,9 +1427,14 @@ func TestUpload_ProgressCallback(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	var progressCalls []int64
+	var (
+		progressMu    stdsync.Mutex
+		progressCalls []int64
+	)
 
 	progress := func(uploaded, total int64) {
+		progressMu.Lock()
+		defer progressMu.Unlock()
 		progressCalls = append(progressCalls, uploaded)
 		assert.Equal(t, fileSize, total)
 	}
@@ -1442,10 +1448,44 @@ func TestUpload_ProgressCallback(t *testing.T) {
 	require.NotNil(t, item)
 	assert.Equal(t, "progress-item", item.ID)
 
-	// Should have 2 progress calls: after first chunk (10 MiB) and after second (10 MiB + 1).
-	require.Len(t, progressCalls, 2)
-	assert.Equal(t, int64(ChunkedUploadChunkSize), progressCalls[0])
-	assert.Equal(t, fileSize, progressCalls[1])
+	// A fragment is 10 MiB: progress that moved only when one was accepted
+	// would hold a smaller file at nothing until it was done.
+	require.Greater(t, len(progressCalls), 2, "progress moves inside a fragment")
+	assert.Less(t, progressCalls[0], int64(ChunkedUploadChunkSize))
+	assert.IsNonDecreasing(t, progressCalls)
+	assert.Contains(t, progressCalls, int64(ChunkedUploadChunkSize))
+	assert.Equal(t, fileSize, progressCalls[len(progressCalls)-1])
+}
+
+// A fragment sent again counts from its own start: bytes the first attempt
+// sent are not added to the second's. Once the fragment's call has returned,
+// a late read by an abandoned attempt reports nothing.
+//
+// Validates: R-6.6.39
+func TestFragmentProgress_CountsEachAttemptFromTheFragmentStart(t *testing.T) {
+	t.Parallel()
+
+	var got []int64
+	progress := newFragmentProgress(func(sent, total int64) {
+		assert.Equal(t, int64(100), total)
+		got = append(got, sent)
+	}, 40, 100)
+
+	first := progress.body(strings.NewReader("abcdef"))
+	_, err := io.CopyN(io.Discard, first, 4)
+	require.NoError(t, err)
+
+	second := progress.body(strings.NewReader("abcdef"))
+	_, err = io.Copy(io.Discard, second)
+	require.NoError(t, err)
+	_, err = io.Copy(io.Discard, first)
+	require.NoError(t, err)
+
+	progress.stop()
+	_, err = io.Copy(io.Discard, progress.body(strings.NewReader("late")))
+	require.NoError(t, err)
+
+	assert.Equal(t, []int64{44, 40, 46}, got, "the abandoned first attempt says nothing once the second started")
 }
 
 func TestUpload_NilProgress(t *testing.T) {
@@ -2214,7 +2254,9 @@ func TestUploadFromSession_UnsentFinalFragmentIsNotUncertain(t *testing.T) {
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
 			progress := func(sent, _ int64) {
-				if sent == tc.cancelAt {
+				// Reported as the fragment is read and again once it is
+				// accepted, which is the one after the fragment.
+				if sent == tc.cancelAt && puts.Load() > 0 {
 					cancel()
 				}
 			}

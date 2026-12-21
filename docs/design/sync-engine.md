@@ -2164,6 +2164,20 @@ cleanups) are never activity. A dry run reports each planned action with
 (`MountActivity`) so multi-drive output can say where it happened. The hook
 runs on the completion path and must not block.
 
+## Progress Hook
+
+`Engine.SetProgressHook` reports what a running pass is doing now, for display
+only (R-6.6.39); what a run did stays with the activity hook and the report.
+The loop reports the steps before the first transfer (`ProgressCheckingRemote`,
+`ProgressCheckingLocal`, `ProgressPlanning`) for a one-shot pass and a watch's
+first one, not for the watch's later passes, which are frequent and short, and
+`ProgressPlanned` with what each new plan transfers. The transfer workers report
+each upload's and download's start, bytes and end, which the executor hands the
+engine (`syncexec.TransferProgress`, `sync-execution.md`). The hook runs for
+every buffer moved, on several goroutines at once
+(`TestRunOnce_ProgressFollowsThePassAndEachTransfer`,
+`TestRunOnce_ProgressEndsATransferThatFailsOrPanics`).
+
 ## What The Engine Does Not Own
 
 The engine does not own:

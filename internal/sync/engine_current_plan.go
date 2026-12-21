@@ -178,14 +178,18 @@ func (flow *engineFlow) observeAndCommitCurrentState(
 	bl syncdomain.BaselineView,
 	fullReconcile bool,
 ) (*syncobserve.RemoteObservationBatch, error) {
+	flow.deps.progress(Progress{Kind: ProgressCheckingRemote})
 	pendingRemoteObservation, err := flow.observeAndCommitRemoteCurrentState(ctx, bl, fullReconcile)
 	if err != nil {
 		return nil, err
 	}
 
+	flow.deps.progress(Progress{Kind: ProgressCheckingLocal})
 	if _, err := flow.refreshAndCommitLocalCurrentState(ctx, bl); err != nil {
 		return nil, err
 	}
+
+	flow.deps.progress(Progress{Kind: ProgressPlanning})
 
 	return pendingRemoteObservation, nil
 }
@@ -388,16 +392,19 @@ func (flow *engineFlow) loadDryRunCurrentObservation(
 	bl syncdomain.BaselineView,
 	fullReconcile bool,
 ) (result *currentObservation, err error) {
+	flow.deps.progress(Progress{Kind: ProgressCheckingRemote})
 	observationBatch, err := flow.executePrimaryRootObservation(ctx, bl, fullReconcile)
 	if err != nil {
 		return nil, err
 	}
 
+	flow.deps.progress(Progress{Kind: ProgressCheckingLocal})
 	localResult, err := flow.observeLocalCurrentState(ctx, bl, false)
 	if err != nil {
 		return nil, err
 	}
 
+	flow.deps.progress(Progress{Kind: ProgressPlanning})
 	scratchStore, cleanup, err := flow.deps.store.CreateScratchPlanningStore(ctx)
 	if err != nil {
 		return nil, err

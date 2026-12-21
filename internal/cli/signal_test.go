@@ -38,7 +38,7 @@ func TestShutdownContext_FirstSignalCancels(t *testing.T) {
 	defer cancel()
 
 	logger := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelError}))
-	ctx, stop := shutdownContext(parent, logger)
+	ctx, stop := shutdownContext(parent, logger, nil)
 	defer stop()
 
 	// Send SIGINT to ourselves.
@@ -174,7 +174,7 @@ func TestShutdownContext_ParentCancelStopsGoroutine(t *testing.T) {
 
 	parent, cancel := context.WithCancel(t.Context())
 	logger := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelError}))
-	ctx, stop := shutdownContext(parent, logger)
+	ctx, stop := shutdownContext(parent, logger, nil)
 	defer stop()
 
 	// Cancel parent — derived context should also cancel.
@@ -185,7 +185,7 @@ func TestShutdownContext_ParentCancelStopsGoroutine(t *testing.T) {
 
 func runShutdownContextSecondSignalHelper() {
 	logger := slog.New(slog.DiscardHandler)
-	ctx, stop := shutdownContext(context.Background(), logger)
+	ctx, stop := shutdownContext(context.Background(), logger, nil)
 	defer stop()
 
 	mustWriteHelperLine("ready")
@@ -221,7 +221,7 @@ func runSyncWatchFirstSignalHelper() {
 	cmd := newSyncCmd()
 	// Mirror the real entry point, which installs signal handling once for
 	// every command rather than inside runSync.
-	signalCtx, stopSignals := shutdownContext(context.Background(), slog.New(slog.DiscardHandler))
+	signalCtx, stopSignals := shutdownContext(context.Background(), slog.New(slog.DiscardHandler), nil)
 	defer stopSignals()
 
 	cmd.SetContext(context.WithValue(signalCtx, cliContextKey{}, cc))
@@ -298,7 +298,7 @@ sync_dir = %q
 	cmd := newSyncCmd()
 	// Mirror the real entry point, which installs signal handling once for
 	// every command rather than inside runSync.
-	signalCtx, stopSignals := shutdownContext(context.Background(), slog.New(slog.DiscardHandler))
+	signalCtx, stopSignals := shutdownContext(context.Background(), slog.New(slog.DiscardHandler), nil)
 	defer stopSignals()
 
 	cmd.SetContext(context.WithValue(signalCtx, cliContextKey{}, cc))
@@ -329,7 +329,7 @@ func TestShutdownContext_CancelReleasesSignalGoroutine(t *testing.T) {
 	before := runtime.NumGoroutine()
 
 	for range 50 {
-		_, stop := shutdownContext(context.Background(), logger)
+		_, stop := shutdownContext(context.Background(), logger, nil)
 		stop()
 	}
 
@@ -352,7 +352,7 @@ func TestShutdownContext_StopAfterFirstSignalReleasesSignalGoroutine(t *testing.
 	logger := slog.New(slog.DiscardHandler)
 	before := runtime.NumGoroutine()
 
-	ctx, stop := shutdownContext(context.Background(), logger)
+	ctx, stop := shutdownContext(context.Background(), logger, nil)
 
 	require.NoError(t, syscall.Kill(os.Getpid(), syscall.SIGINT), "failed to send SIGINT")
 	receiveWithin(t, ctx.Done(), "the first SIGINT to cancel the context")
@@ -381,7 +381,7 @@ func TestShutdownContext_HandlerPanicCancelsTheCommandWithTheError(t *testing.T)
 		Message: "Stopping... (press Ctrl-C again to force quit)",
 		Next:    slog.DiscardHandler,
 	})
-	ctx, stop := shutdownContext(context.Background(), logger)
+	ctx, stop := shutdownContext(context.Background(), logger, nil)
 	defer stop()
 
 	require.NoError(t, syscall.Kill(os.Getpid(), syscall.SIGINT), "failed to send SIGINT")
@@ -407,7 +407,7 @@ func TestShutdownContext_HandlerPanicStopsTheRequestInFlight(t *testing.T) {
 		Message: "Stopping... (press Ctrl-C again to force quit)",
 		Next:    slog.DiscardHandler,
 	})
-	ctx, stop := shutdownContext(context.Background(), logger)
+	ctx, stop := shutdownContext(context.Background(), logger, nil)
 	defer stop()
 
 	// The server stops the command once the request has reached it, and

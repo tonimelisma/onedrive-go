@@ -135,6 +135,7 @@ func TestRunSyncOnce_UsesInjectedRunner(t *testing.T) {
 		slog.New(slog.DiscardHandler),
 		"/tmp/control.sock",
 		nil,
+		nil,
 	)
 	assert.Equal(t, expectedResult, result)
 }

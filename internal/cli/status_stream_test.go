@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -85,7 +86,8 @@ func TestUseLoggingConfig_AWarningItCannotWriteIsRecorded(t *testing.T) {
 func TestProgressf_RecordsAFailedWrite(t *testing.T) {
 	t.Parallel()
 
-	cc := &CLIContext{StatusWriter: openFailingTerminal(t)}
+	_, status := withTerminalScreen(io.Discard, openFailingTerminal(t), func(string) string { return "xterm" })
+	cc := &CLIContext{StatusWriter: status}
 	cc.Progressf("Uploading: %s / %s", "10 MB", "50 MB")
 
 	require.ErrorContains(t, cc.StatusError(), "terminal hung up")
@@ -95,11 +97,14 @@ func TestProgressf_RecordsAFailedWrite(t *testing.T) {
 func TestProgressDone_RecordsAFailedWrite(t *testing.T) {
 	t.Parallel()
 
-	cc := &CLIContext{StatusWriter: errWriter{}, progressShown: true}
+	screen := newFakeTerminal(80, 24).screen()
+	cc := &CLIContext{StatusWriter: &terminalStream{screen: screen, w: screen.status}}
+	cc.Progressf("Uploading")
+	screen.status = errWriter{}
 	cc.ProgressDone()
 
 	require.ErrorContains(t, cc.StatusError(), "write failed")
-	assert.False(t, cc.progressShown, "the line counts as cleared: the next write starts a new one")
+	assert.Empty(t, screen.drawn, "the line counts as cleared: the next write starts a new one")
 }
 
 // resumeTestConfig writes a config with a log file and one drive that is not

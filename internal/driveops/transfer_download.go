@@ -126,6 +126,10 @@ type DownloadOpts struct {
 	// target path. nil means LocalTarget: absolute local paths, missing
 	// parents created.
 	Target TargetFS
+	// Progress, when set, is told the file's bytes on disk as they arrive: a
+	// resumed download starts at the partial's size, and one that starts over
+	// goes back to zero.
+	Progress graph.ProgressFunc
 }
 
 func (opts DownloadOpts) target() TargetFS {
@@ -614,13 +618,29 @@ type partialSink struct {
 	target TargetFS
 	tm     *TransferManager
 
+	// received is the file's bytes in the partial, total its size and
+	// progress who is told (nil for nobody).
+	received int64
+	total    int64
+	progress graph.ProgressFunc
+
 	abandoned atomic.Bool
 }
 
 var _ graph.AbandonableWriter = (*partialSink)(nil)
 
-func (tm *TransferManager) newPartialSink(target TargetFS, f *os.File, path string, w io.Writer) *partialSink {
-	return &partialSink{w: w, file: f, path: path, target: target, tm: tm}
+// newPartialSink is the sink of one attempt that finds existing bytes of the
+// file already in the partial.
+func (tm *TransferManager) newPartialSink(opts DownloadOpts, f *os.File, path string, w io.Writer, existing int64) *partialSink {
+	sink := &partialSink{
+		w: w, file: f, path: path, target: opts.target(), tm: tm,
+		received: existing, total: opts.RemoteSize, progress: opts.Progress,
+	}
+	if sink.progress != nil {
+		sink.progress(existing, sink.total)
+	}
+
+	return sink
 }
 
 // Write writes the partial, and refuses once the partial has been given up:
@@ -630,7 +650,14 @@ func (s *partialSink) Write(p []byte) (int, error) {
 		return 0, errPartialDisowned
 	}
 
-	return s.w.Write(p) //nolint:wrapcheck // the file's own error; the download wraps it
+	n, err := s.w.Write(p)
+	// A write that was stuck and returns now is no longer this download's.
+	if s.progress != nil && n > 0 && !s.abandoned.Load() {
+		s.received += int64(n)
+		s.progress(s.received, s.total)
+	}
+
+	return n, err //nolint:wrapcheck // the file's own error; the download wraps it
 }
 
 // Name names the partial, for the graph client's record of abandoned calls.
@@ -789,7 +816,7 @@ func (tm *TransferManager) freshDownload(
 	}
 
 	h := quickxorhash.New()
-	sink := tm.newPartialSink(opts.target(), f, partialPath, io.MultiWriter(f, h))
+	sink := tm.newPartialSink(opts, f, partialPath, io.MultiWriter(f, h), 0)
 
 	size, err := tm.downloads.Download(ctx, driveID, itemID, sink)
 	if sink.isAbandoned() {
@@ -849,7 +876,7 @@ func (tm *TransferManager) resumeDownloadFromFile(
 		slog.Int64("existing_bytes", existingSize),
 	)
 
-	sink := tm.newPartialSink(opts.target(), f, partialPath, f)
+	sink := tm.newPartialSink(opts, f, partialPath, f, existingSize)
 	n, err := rd.DownloadRange(ctx, driveID, itemID, sink, existingSize, downloadVersion(opts))
 	if sink.isAbandoned() {
 		// The stuck write owns the file and the partial now (partialSink).

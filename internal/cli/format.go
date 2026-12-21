@@ -300,62 +300,25 @@ func formatAPITimeForHumans(apiTime string) string {
 	return formatTime(parsed)
 }
 
-// clearLine returns a terminal to column 0 (\r) and clears the old line's
-// tail (\x1b[K).
-const clearLine = "\r\x1b[K"
-
 // Progressf redraws one transient progress line on stderr. It shows only
-// when a person is watching (stderr is a terminal) and the run is neither
-// --quiet nor --json; piped and scripted runs get the final summary only,
-// instead of one stored line per chunk, second or file. A write that fails
+// when a person is watching (stderr is a terminal the process can redraw,
+// withTerminalScreen) and the run is neither --quiet nor --json; piped and
+// scripted runs get the final summary only, instead of one stored line per
+// chunk, second or file. Other output goes above the line. A write that fails
 // is recorded like a failed status line.
 func (cc *CLIContext) Progressf(format string, args ...any) {
-	if cc.StatusWriter == nil || cc.Flags.Quiet || cc.Flags.JSON || !isWriterTTY(cc.StatusWriter) {
+	screen := screenOf(cc.StatusWriter)
+	if screen == nil || cc.Flags.Quiet || cc.Flags.JSON {
 		return
 	}
 
-	cc.recordStatusError(cc.drawProgress(fmt.Sprintf(format, args...)))
+	cc.recordStatusError(screen.showLine(fmt.Sprintf(format, args...)))
 }
 
-// drawProgress replaces the progress line with line under statusMu and
-// returns the write's error for the caller to record once the mutex is
-// released.
-func (cc *CLIContext) drawProgress(line string) error {
-	cc.statusMu.Lock()
-	defer cc.statusMu.Unlock()
-
-	if _, err := io.WriteString(cc.StatusWriter, clearLine+line); err != nil {
-		return fmt.Errorf("write progress line: %w", err)
-	}
-	cc.progressShown = true
-
-	return nil
-}
-
-// ProgressDone clears the progress line so the next message starts clean. A
-// write that fails is recorded like a failed status line.
+// ProgressDone takes the progress line off. A write that fails is recorded
+// like a failed status line.
 func (cc *CLIContext) ProgressDone() {
-	if cc.StatusWriter == nil {
-		return
+	if screen := screenOf(cc.StatusWriter); screen != nil {
+		cc.recordStatusError(screen.show(nil))
 	}
-
-	cc.recordStatusError(cc.clearProgress())
-}
-
-// clearProgress clears a progress line on screen under statusMu and returns
-// the write's error for the caller to record once the mutex is released. The
-// line counts as cleared either way, so the next write does not try again.
-func (cc *CLIContext) clearProgress() error {
-	cc.statusMu.Lock()
-	defer cc.statusMu.Unlock()
-
-	if !cc.progressShown {
-		return nil
-	}
-	cc.progressShown = false
-	if _, err := io.WriteString(cc.StatusWriter, clearLine); err != nil {
-		return fmt.Errorf("clear progress line: %w", err)
-	}
-
-	return nil
 }

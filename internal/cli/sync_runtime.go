@@ -150,6 +150,22 @@ func runSyncDaemon(
 	)
 }
 
+// watchStartWarning writes the warning of a drive that did not start. One
+// stderr refuses is recorded like a refused status line, for main to read
+// once the watch has stopped.
+func watchStartWarning(cc *CLIContext, statusWriter io.Writer, logger *slog.Logger) func(multisync.StartupWarning) {
+	return func(warning multisync.StartupWarning) {
+		err := writeWatchStartWarnings(statusWriter, warning)
+		switch {
+		case err == nil:
+		case cc != nil:
+			cc.recordStatusError(fmt.Errorf("write warning: %w", err))
+		default:
+			logger.Warn(startWarningUnwrittenMessage, slog.Any("error", err))
+		}
+	}
+}
+
 func runSyncDaemonWithFactory(
 	ctx context.Context,
 	holder *config.Holder,
@@ -223,24 +239,14 @@ func runSyncDaemonWithFactory(
 		DataDir:                config.DefaultDataDir(),
 		Logger:                 logger,
 		ControlSocketPath:      controlSocketPath,
-		StartWarning: func(warning multisync.StartupWarning) {
-			warnErr := writeWatchStartWarnings(statusWriter, warning)
-			switch {
-			case warnErr == nil:
-			case cc != nil:
-				// Recorded like a refused status line, for main to read
-				// once the watch has stopped.
-				cc.recordStatusError(fmt.Errorf("write warning: %w", warnErr))
-			default:
-				logger.Warn(startWarningUnwrittenMessage, slog.Any("error", warnErr))
-			}
-		},
-		DebugEventHook:   debugEventHook,
-		ActivityHook:     activity.Hook(console.ActivityHook()),
-		WatchLifecycle:   activity.Lifecycle(serviceNotifier.lifecycle),
-		PerfParent:       perf.FromContext(ctx),
-		ApplyLogLevel:    applyLogLevelFunc(ctx),
-		AccountInCatalog: catalogHoldsAccount,
+		StartWarning:           watchStartWarning(cc, statusWriter, logger),
+		DebugEventHook:         debugEventHook,
+		ActivityHook:           activity.Hook(console.ActivityHook()),
+		ProgressHook:           console.ProgressHook(),
+		WatchLifecycle:         activity.Lifecycle(serviceNotifier.lifecycle),
+		PerfParent:             perf.FromContext(ctx),
+		ApplyLogLevel:          applyLogLevelFunc(ctx),
+		AccountInCatalog:       catalogHoldsAccount,
 	})
 
 	if beating, ok := orch.(interface {
@@ -255,7 +261,10 @@ func runSyncDaemonWithFactory(
 	// A keepalive's panic is the cause of this function's own context, which
 	// main cannot see: it replaces the stop it caused and joins any failure
 	// the watch ended with on its way out.
+	stopProgress := console.StartProgress(ctx, logger)
+	defer stopProgress()
 	watchErr := withCommandPanic(ctx, orch.RunWatch(ctx, mode, opts))
+	stopProgress()
 	if watchErr != nil {
 		// The terminal gets the message through main; the log file gets it
 		// here, so a watch that refuses to start (its sync folder missing,

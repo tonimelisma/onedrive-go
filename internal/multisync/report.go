@@ -271,3 +271,20 @@ func mountActivityHook(mount *mountSpec, hook func(MountActivity)) func(syncengi
 		})
 	}
 }
+
+// MountProgress is one live progress event together with the mount it comes
+// from.
+type MountProgress struct {
+	Identity    MountIdentity
+	DisplayName string
+	Progress    syncengine.Progress
+}
+
+func mountProgressHook(mount *mountSpec, hook func(*MountProgress)) func(syncengine.Progress) {
+	identity := mount.identity()
+	displayName := mount.displayName()
+
+	return func(progress syncengine.Progress) {
+		hook(&MountProgress{Identity: identity, DisplayName: displayName, Progress: progress})
+	}
+}

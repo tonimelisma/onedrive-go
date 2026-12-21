@@ -145,9 +145,8 @@ type CLIContext struct {
 	fileLogLevel     *slog.LevelVar             // the log file's level; nil when no log file is configured
 	logging          config.LoggingConfig       // logging settings the command logger was last built from
 	hasLogging       bool                       // logging holds settings from a config file (not just the bootstrap flags)
-	statusMu         sync.Mutex                 // guards statusErr and progressShown for concurrent progress callbacks
+	statusMu         sync.Mutex                 // guards statusErr for concurrent progress callbacks
 	statusErr        error                      // the first write StatusWriter refused; main reads it once the command returned
-	progressShown    bool                       // a redrawn progress line is on screen and must be cleared before other output
 	reconcileMu      sync.Mutex                 // guards reconcileNotices and selector mutation
 	reconcileNotices map[string]struct{}
 	lastBadLogLevel  string // the unknown log_level last warned about on a reload
@@ -612,9 +611,6 @@ func newSignalLogger(statusWriter io.Writer) *slog.Logger {
 func writeCommandError(w io.Writer, text string) error {
 	if isWriterJournal(w) {
 		text = "<3>" + strings.ReplaceAll(text, "\n", "\n<3>")
-	} else if isWriterTTY(w) {
-		// Clear a progress line the failed command may have left behind.
-		text = clearLine + text
 	}
 
 	return writeWarningf(w, "%s\n", text)
@@ -687,6 +683,17 @@ const statusStreamFailedMessage = "could not write to stderr"
 // close, and the final error of a command whose only failure was that close.
 // Both are written only for a command whose exit status is not 0 already.
 func mainWithWriters(args []string, outputWriter, statusWriter io.Writer) (exitCode int) {
+	outputWriter, statusWriter = withTerminalScreen(
+		outputWriterOrDefault(outputWriter), statusWriterOrDefault(statusWriter), os.Getenv)
+	// Whatever a command left on the screen goes before main's last lines,
+	// and before the shell's prompt.
+	clearProgress := func() {
+		if screen := screenOf(statusWriter); screen != nil {
+			_ = screen.show(nil) //nolint:errcheck // the lines after it meet the same terminal
+		}
+	}
+	defer clearProgress()
+
 	cmd := newRootCmdWithWriters(outputWriter, statusWriter)
 	cmd.SetArgs(args)
 
@@ -697,7 +704,7 @@ func mainWithWriters(args []string, outputWriter, statusWriter io.Writer) (exitC
 	// The signal logger writes to the status stream because the configured
 	// command logger does not exist until the command starts.
 	signalLogger := newSignalLogger(statusWriter)
-	ctx, cancel := shutdownContext(context.Background(), signalLogger)
+	ctx, cancel := shutdownContext(context.Background(), signalLogger, clearProgress)
 	defer cancel()
 	// The last line of defense: a panic on the command's own goroutine that
 	// nothing below recovered ends the command with exit 1, never Go's 2
@@ -709,6 +716,7 @@ func mainWithWriters(args []string, outputWriter, statusWriter io.Writer) (exitC
 	}()
 
 	executed, err := cmd.ExecuteContextC(ctx)
+	clearProgress()
 	err = asUsageError(executed, err)
 	err = withCommandPanic(cmd.Context(), err)
 	err = withTokenSaveFailure(rootCLIContext(cmd).tokenSaveFailure(), err)

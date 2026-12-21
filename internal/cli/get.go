@@ -101,8 +101,11 @@ func downloadOneFile(
 	subject, localPath string,
 ) error {
 	opts := driveops.DownloadOptsForItem(item)
+	opts.Progress = cc.fileProgress("Downloading")
 
 	result, err := tm.DownloadToFile(ctx, driveID, itemID, localPath, opts)
+	// Off before a --json document or an error main prints.
+	cc.ProgressDone()
 	if err != nil {
 		partialPath := driveops.DownloadPartialPath(localPath, opts)
 		if _, statErr := localpath.Stat(partialPath); statErr == nil {

@@ -74,7 +74,7 @@ Check each stream separately, once, at startup:
 | **Audience** | Person, now | Program | Nobody unless it fails | Person, occasionally | `journalctl`, later |
 | **Startup line** | Not needed for short runs | No | No | **Yes**: account, folder, mode, how changes are detected | Yes, once |
 | **Per-file activity** | Yes, one line per completed transfer/delete/conflict | No | No (or to log file) | **Yes**, timestamped | Yes, one line each, INFO |
-| **Progress** | Single redrawing line on stderr, for transfers over a few seconds | Never | Never | Periodic one-line summaries, no redraw spam in scrollback | Never; `STATUS=` instead |
+| **Progress** | Redrawn below the output on stderr: one line for `get`, `put` and `cp`, a few for `sync` | Never redrawn; `sync` writes one plain line a minute while it works | As piped | As one-shot, only while files move; it is erased, so it leaves nothing in the scrollback | Never redrawn; one plain line a minute while files move |
 | **Summary** | Human: "Downloaded 19 files (300 MB) in 6 s" | Exit code (and `--json`) | Silent on success | Per pass, only when something happened | Per pass, only when something happened |
 | **Timestamps on console** | No | No | n/a | Yes (scrollback has none) | **No**: journald adds them |
 | **Warnings/errors** | Plain reason + action | Errors only | Errors only (cron mails them) | Plain reason + action | With `<3>`/`<4>` priority prefixes |

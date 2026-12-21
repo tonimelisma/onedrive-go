@@ -57,6 +57,7 @@ Dry run, nothing was changed. Would download 19 files, create 2 folders.
 
 $ onedrive-go sync
 Syncing ~/OneDrive with user@example.com...
+To do: download 19 files (339.2 MB).
 Downloaded Accessory Structures.pdf (746.6 KB)
 Created folder Documents
 …

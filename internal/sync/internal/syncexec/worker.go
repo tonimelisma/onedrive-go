@@ -474,9 +474,9 @@ func (wp *WorkerPool) dispatchAction(
 	case syncdomain.ActionLocalMove, syncdomain.ActionRemoteMove:
 		return exec.ExecuteMove(ctx, action)
 	case syncdomain.ActionDownload:
-		return exec.ExecuteDownload(ctx, action)
+		return exec.executeTransfer(ctx, action, exec.ExecuteDownload)
 	case syncdomain.ActionUpload:
-		return exec.ExecuteUpload(ctx, action)
+		return exec.executeTransfer(ctx, action, exec.ExecuteUpload)
 	case syncdomain.ActionLocalDelete:
 		return exec.ExecuteLocalDelete(ctx, action)
 	case syncdomain.ActionRemoteDelete:
