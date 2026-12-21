@@ -7,22 +7,22 @@ go 1.26.0
 // release: CI resolves go-version-file from this file, and pinning the floor
 // alone built against the unpatched 1.25.0 standard library, which govulncheck
 // correctly rejected with 29 stdlib advisories.
-toolchain go1.26.11
+toolchain go1.26.12
 
 require (
 	github.com/BurntSushi/toml v1.6.0
-	github.com/coder/websocket v1.8.15
+	github.com/coder/websocket v1.8.16
 	github.com/fsnotify/fsnotify v1.10.1
 	github.com/google/uuid v1.6.0 // indirect
 	github.com/mattn/go-isatty v0.0.24
 	github.com/spf13/cobra v1.10.2
 	github.com/stretchr/testify v1.12.1
 	golang.org/x/oauth2 v0.38.0
-	golang.org/x/text v0.44.0
-	modernc.org/sqlite v1.63.0
+	golang.org/x/text v0.45.0
+	modernc.org/sqlite v1.64.0
 )
 
-require golang.org/x/sys v0.50.0
+require golang.org/x/sys v0.51.0
 
 require (
 	github.com/dustin/go-humanize v1.1.0 // indirect
