@@ -3812,6 +3812,85 @@ func TestExecutor_RemoteMove_FileETagMismatchStillSupersedes(t *testing.T) {
 	require.ErrorIs(t, o.Error, syncdomain.ErrActionPreconditionChanged)
 }
 
+// Validates: R-2.17.1, R-2.17.3
+//
+// The eTag a move gave a file goes to remote_state only when it covers
+// nothing but the move, and to the baseline only when no edit on OneDrive
+// waits for its download: with a hash unknown, that eTag is all that tells of
+// the edit.
+func TestExecutor_RemoteMove_RecordsTheETagTheMoveGave(t *testing.T) {
+	t.Parallel()
+
+	const file, folder = syncdomain.ItemTypeFile, syncdomain.ItemTypeFolder
+	driveID := driveid.New(synctest.TestDriveID)
+	for _, tt := range []struct {
+		name                  string
+		itemType              syncdomain.ItemType
+		live                  graph.Item // its eTag and hash
+		planned               syncdomain.RemoteState
+		alreadyMoved          bool
+		wantBaseline, wantRow string
+	}{
+		{
+			name: "a file", itemType: file, live: graph.Item{ETag: "e1", QuickXorHash: "h"},
+			planned: syncdomain.RemoteState{ETag: "e1", Hash: "h"}, wantBaseline: "e2", wantRow: "e2",
+		},
+		{
+			name: "no eTag to hold the move to", itemType: file, live: graph.Item{QuickXorHash: "h"},
+			planned: syncdomain.RemoteState{ETag: "e1", Hash: "h"}, wantBaseline: "e2",
+		},
+		{
+			name: "a folder", itemType: folder, live: graph.Item{ETag: "e1"},
+			planned: syncdomain.RemoteState{ETag: "e1"}, wantBaseline: "e2",
+		},
+		{
+			name: "an edit waits, its hash known", itemType: file, live: graph.Item{ETag: "e9", QuickXorHash: "h9"},
+			planned: syncdomain.RemoteState{ETag: "e9", Hash: "h9"}, wantBaseline: "e1", wantRow: "e2",
+		},
+		{
+			name: "an edit waits, its hash unknown", itemType: file, live: graph.Item{ETag: "e9"},
+			planned: syncdomain.RemoteState{ETag: "e9"}, wantBaseline: "e1", wantRow: "e2",
+		},
+		{
+			name: "already moved", itemType: file, live: graph.Item{ETag: "e2", QuickXorHash: "h"},
+			planned: syncdomain.RemoteState{ETag: "e1", Hash: "h"}, alreadyMoved: true, wantBaseline: "e2", wantRow: "e2",
+		},
+		{
+			name: "already moved, its hash unknown", itemType: file, live: graph.Item{ETag: "e2"},
+			planned: syncdomain.RemoteState{ETag: "e1"}, alreadyMoved: true, wantBaseline: "e2",
+		},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			live, planned := tt.live, tt.planned
+			live.ID, live.DriveID, live.Name, live.ParentPathKnown, live.IsFolder = "item1", driveID, "a.txt", true, tt.itemType == folder
+			if tt.alreadyMoved {
+				live.Name = "b.txt"
+			}
+			planned.DriveID, planned.ItemID, planned.ItemType = driveID, live.ID, tt.itemType
+			items := &syncfixture.ExecutorMockItemClient{
+				GetItemFn: func(context.Context, driveid.ID, string) (*graph.Item, error) { return &live, nil },
+				MoveItemIfMatchFn: func(context.Context, driveid.ID, string, string, string, string) (*graph.Item, error) {
+					assert.False(t, tt.alreadyMoved, "an item already moved is not moved again")
+					return &graph.Item{ID: "item1", ETag: "e2"}, nil
+				},
+			}
+			cfg, _ := newTestExecutorConfig(t, items, &syncfixture.ExecutorMockDownloader{}, &syncfixture.ExecutorMockUploader{})
+			o := NewExecution(cfg, syncfixture.EmptyBaseline()).ExecuteMove(t.Context(), &syncdomain.Action{
+				Type: syncdomain.ActionRemoteMove, Path: "b.txt", OldPath: "a.txt", ItemID: "item1", DriveID: driveID,
+				View: &syncdomain.PathView{
+					Path: "a.txt", Remote: &planned,
+					Baseline: &syncdomain.BaselineEntry{DriveID: driveID, ItemID: "item1", ItemType: tt.itemType, ETag: "e1", RemoteHash: "h"},
+				},
+			})
+			syncfixture.RequireOutcomeSuccess(t, &o)
+			assert.Equal(t, tt.wantBaseline, o.ETag, "the baseline's eTag")
+			assert.Equal(t, tt.wantRow, o.MovedETag, "remote_state's eTag")
+		})
+	}
+}
+
 // Validates: R-2.8.10, R-2.17.2
 func TestExecutor_RemoteMove_ItemAlreadyAtDestinationSucceedsWithoutMoving(t *testing.T) {
 	t.Parallel()

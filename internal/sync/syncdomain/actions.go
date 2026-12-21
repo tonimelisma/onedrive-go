@@ -242,6 +242,12 @@ type ActionOutcome struct {
 	LocalMtime            int64 // local mtime at sync time
 	RemoteMtime           int64 // remote mtime at sync time; zero means unknown
 	ETag                  string
+	// MovedETag is the eTag OneDrive gave a file with a remote move, when it
+	// covers nothing but the move: remote_state takes it, so the item's next
+	// action is not measured against the eTag from before the move. Empty
+	// when that is not known. ETag is the baseline's, which stays the old one
+	// while an edit on OneDrive waits for its download.
+	MovedETag string
 	// DeleteConfirmed: see Action.DeleteConfirmed.
 	DeleteConfirmed bool
 	// DeletesUnsyncedEntry: see Action.DeletesUnsyncedEntry.

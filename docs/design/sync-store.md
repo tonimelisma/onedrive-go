@@ -478,6 +478,13 @@ That same store boundary also owns publication-only planner actions:
 
 ### Outcome writes
 
+A remote move writes the item's new path to `remote_state` and, for a file, the
+eTag the move gave it (`MovedETag`), because OneDrive's change list reports the
+move only at a later poll. With the eTag from before the move in the row, the
+file's next upload, move or delete is planned against it, found stale by the
+live check and superseded on every pass until that poll. An outcome without a
+`MovedETag` leaves the stored one.
+
 The target store API persists three durable control authorities:
 
 - `observation_issues` for durable current-truth/content problems
