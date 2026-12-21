@@ -35,8 +35,6 @@ func (r *folderTransferReport) add(event driveops.TreeEvent) {
 		r.cc.Progressf("%s %s", r.verb, countOf(r.filesDone, "file"))
 	case driveops.TreeFileFailed, driveops.TreeFolderFailed:
 		r.failures = append(r.failures, failureLine(&event))
-		r.cc.Logger.Debug("folder "+r.noun+" could not transfer an item",
-			"local_path", event.LocalPath, "error", event.Err)
 	case driveops.TreeFolderCreated:
 	}
 }
@@ -57,10 +55,6 @@ func (r *folderTransferReport) finish(
 	summary driveops.TreeSummary, treeErr error,
 	printJSON func(foldersCreated int, failures []string) error,
 ) error {
-	r.cc.Logger.Debug("folder "+r.noun+" finished",
-		"files", summary.Files, "folders", summary.Folders, "bytes", summary.Bytes,
-		"failed", len(r.failures), "stopped", treeErr != nil)
-
 	var failed error
 	if r.cc.Flags.JSON {
 		if err := printJSON(summary.Folders, r.failures); err != nil {

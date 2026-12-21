@@ -293,10 +293,11 @@ func (c *Client) closingRedirects(client *http.Client) *http.Client {
 		next.Response.Body = http.NoBody
 
 		if err == nil {
-			// The host only: a redirect's URL can be a credential.
+			// Not the address: a redirect's URL can be a credential, and its
+			// host can name a tenant.
 			c.logger.Debug("following a redirect",
 				slog.Int("status", next.Response.StatusCode),
-				slog.String("host", next.URL.Hostname()),
+				slog.Bool("other_host", len(via) > 0 && next.URL.Host != via[len(via)-1].URL.Host),
 			)
 		}
 
