@@ -1269,6 +1269,114 @@ func TestCommitMutation_FolderMoveRepathsSubtree(t *testing.T) {
 	}
 }
 
+// A synced folder re-keyed to its new path carries the rows below it onto a
+// path that may already have a row: an item OneDrive made there, synced
+// before the folder's own row moved. The two rows cannot both have the path,
+// so the item OneDrive holds there keeps it and the other row goes; with
+// OneDrive's rows naming neither, the row recorded at the path stays. The
+// store refused the move instead ("UNIQUE constraint failed: baseline.path"),
+// on every pass (model test seed 360544).
+//
+// Validates: R-2.17.6
+func TestCommitMutation_FolderMoveOntoARowAlreadyAtTheNewPath(t *testing.T) {
+	t.Parallel()
+
+	driveID := driveid.New(syncfixture.TestDriveID)
+	for _, tt := range []struct {
+		name   string
+		action syncdomain.ActionType
+		remote []syncdomain.ObservedItem
+		want   string // the item whose row the clashing path keeps
+		drops  string // the path of the row that goes
+	}{
+		{
+			name: "OneDrive holds the item recorded there", action: syncdomain.ActionBaselineUpdate,
+			remote: []syncdomain.ObservedItem{obsFolder("dir", "new"), obsFile("remade", "new/c.md"), obsFile("kept", "new/k.md")},
+			want:   "remade", drops: "old/c.md",
+		},
+		{
+			name: "OneDrive holds the item that follows its folder", action: syncdomain.ActionBaselineUpdate,
+			remote: []syncdomain.ObservedItem{obsFolder("dir", "new"), obsFile("synced", "new/c.md"), obsFile("kept", "new/k.md")},
+			want:   "synced", drops: "new/c.md",
+		},
+		{
+			name: "OneDrive holds neither", action: syncdomain.ActionBaselineUpdate,
+			remote: []syncdomain.ObservedItem{obsFolder("dir", "new"), obsFile("kept", "new/k.md")},
+			want:   "remade", drops: "old/c.md",
+		},
+		{
+			// OneDrive's rows still have the old paths when the folder's move
+			// there commits; they move with it before the rows are compared.
+			name: "a folder this computer moved on OneDrive", action: syncdomain.ActionRemoteMove,
+			remote: []syncdomain.ObservedItem{obsFolder("dir", "old"), obsFile("synced", "old/c.md"), obsFile("kept", "old/k.md")},
+			want:   "synced", drops: "new/c.md",
+		},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			mgr, capture := newLoggedTestStore(t)
+			for _, seed := range []syncdomain.BaselineMutation{
+				{Action: syncdomain.ActionFolderCreate, Success: true, Path: "old", DriveID: driveID, ItemID: "dir", ItemType: syncdomain.ItemTypeFolder},
+				{Action: syncdomain.ActionUpload, Success: true, Path: "old/c.md", DriveID: driveID, ItemID: "synced", ItemType: syncdomain.ItemTypeFile},
+				{Action: syncdomain.ActionUpload, Success: true, Path: "old/k.md", DriveID: driveID, ItemID: "kept", ItemType: syncdomain.ItemTypeFile},
+				{Action: syncdomain.ActionDownload, Success: true, Path: "new/c.md", DriveID: driveID, ItemID: "remade", ItemType: syncdomain.ItemTypeFile},
+			} {
+				require.NoError(t, mgr.CommitMutation(t.Context(), &seed))
+			}
+			_, err := mgr.db.ExecContext(t.Context(), `DELETE FROM remote_state`)
+			require.NoError(t, err)
+			require.NoError(t, mgr.CommitObservation(t.Context(), tt.remote, "t1", driveID))
+
+			require.NoError(t, mgr.CommitMutation(t.Context(), &syncdomain.BaselineMutation{
+				Action: tt.action, Success: true, Path: "new", OldPath: "old",
+				DriveID: driveID, ItemID: "dir", ItemType: syncdomain.ItemTypeFolder,
+			}))
+
+			want := map[string]string{"new": "dir", "new/c.md": tt.want, "new/k.md": "kept"}
+			got := map[string]string{}
+			mgr.cachedBaseline().ForEachPath(func(p string, entry syncdomain.BaselineEntry) { got[p] = entry.ItemID })
+			assert.Equal(t, want, got, "the cached baseline")
+			require.NoError(t, mgr.CheckCacheConsistency(t.Context()))
+			requireStoreLogRecord(t, capture, storeLogRecord{
+				message: "baseline row dropped: another item's row has its path once the folder moves",
+				attrs:   map[string]string{"path": tt.drops, "moved_to": "new/c.md", "kept_item_id": tt.want},
+			})
+		})
+	}
+}
+
+// Two rows of one folder meeting at a path leave the children of the dropped
+// row under the folder that keeps it.
+//
+// Validates: R-2.17.6
+func TestCommitMutation_FolderMoveOntoAFolderRowAlreadyAtTheNewPath(t *testing.T) {
+	t.Parallel()
+
+	driveID := driveid.New(syncfixture.TestDriveID)
+	mgr := newTestStore(t)
+	for _, seed := range []syncdomain.BaselineMutation{
+		{Action: syncdomain.ActionFolderCreate, Success: true, Path: "old", DriveID: driveID, ItemID: "dir", ItemType: syncdomain.ItemTypeFolder},
+		{Action: syncdomain.ActionFolderCreate, Success: true, Path: "old/d", DriveID: driveID, ItemID: "synced", ParentID: "dir", ItemType: syncdomain.ItemTypeFolder},
+		{Action: syncdomain.ActionUpload, Success: true, Path: "old/d/x.txt", DriveID: driveID, ItemID: "x", ParentID: "synced", ItemType: syncdomain.ItemTypeFile},
+		{Action: syncdomain.ActionFolderCreate, Success: true, Path: "new/d", DriveID: driveID, ItemID: "remade", ParentID: "dir", ItemType: syncdomain.ItemTypeFolder},
+	} {
+		require.NoError(t, mgr.CommitMutation(t.Context(), &seed))
+	}
+
+	require.NoError(t, mgr.CommitMutation(t.Context(), &syncdomain.BaselineMutation{
+		Action: syncdomain.ActionBaselineUpdate, Success: true, Path: "new", OldPath: "old",
+		DriveID: driveID, ItemID: "dir", ItemType: syncdomain.ItemTypeFolder,
+	}))
+
+	child, ok := mgr.cachedBaseline().GetByPath("new/d/x.txt")
+	require.True(t, ok)
+	kept, ok := mgr.cachedBaseline().GetByPath("new/d")
+	require.True(t, ok)
+	assert.Equal(t, kept.ItemID, child.ParentID)
+	require.NoError(t, mgr.CheckCacheConsistency(t.Context()))
+}
+
 // Validates: R-2.2
 func TestCommitMutation_SkipsFailedOutcome(t *testing.T) {
 	t.Parallel()

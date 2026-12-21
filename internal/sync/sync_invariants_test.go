@@ -141,12 +141,14 @@ func (h *syncHarness) allowCopiedPlaceholders(t *testing.T) {
 
 // emptyLocalFiles is the identity of every empty file here, by path. None
 // can be a placeholder's copy before a lost WAL left a placeholder, so there
-// is none to name until then.
+// is none to name until then. A recorded copy counts by itself: a crash
+// recovery drops the items no longer empty on OneDrive, which can be every
+// allowed one while the copy here is still to be uploaded.
 func (h *syncHarness) emptyLocalFiles(t *testing.T) map[string]synctree.FileIdentity {
 	t.Helper()
 
 	empty := map[string]synctree.FileIdentity{}
-	if len(h.placeholdersWithoutIntent) == 0 {
+	if len(h.placeholdersWithoutIntent) == 0 && len(h.copiedPlaceholders) == 0 {
 		return empty
 	}
 	for p, content := range harnessLocalTree(t, h.syncRoot) {

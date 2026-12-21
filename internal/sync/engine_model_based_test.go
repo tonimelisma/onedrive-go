@@ -179,22 +179,46 @@ func TestModel_CrashAtSeededPointsRecovers(t *testing.T) {
 
 // Validates: R-2.17.1, R-2.17.6, R-6.5.1, R-6.5.2
 //
-// The crash seeds the December 2026 nightlies found (LI-20261220-01). 350007
+// Crash seeds, the first five found by the December 2026 nightlies
+// (LI-20261220-01) and the last two by a sweep of new seeds. 350007
 // lost the store's record of a swap it had written here, and the baseline
 // then named the two items the other way round for good
 // (TestRunOnce_ASwapAlreadyWrittenHereIsRecorded). In the others the user
 // hard-linked or renamed the empty item a lost WAL leaves of a create, which
-// the run took for a stray (syncHarness.allowCopiedPlaceholders). Their
-// courses run through hard links beside names differing in case only, so they
-// take another course where the filesystem folds case.
+// the run took for a stray (syncHarness.allowCopiedPlaceholders); in 360124
+// and 360367 a second crash came while such a copy was the only empty file
+// left, still to be uploaded. Their courses run through hard links beside
+// names differing in case only, so they take another course where the
+// filesystem folds case.
 func TestModel_CrashSeedsOfTheNightliesConverge(t *testing.T) {
 	syncfixture.SkipInShort(t)
 	t.Parallel()
 
-	for _, seed := range []uint64{334011, 336002, 342003, 350005, 350007} {
+	for _, seed := range []uint64{334011, 336002, 342003, 350005, 350007, 360124, 360367} {
 		t.Run("seed="+strconv.FormatUint(seed, 10), func(t *testing.T) {
 			t.Parallel()
 			runModelScenarioWith(t, seed, modelOptions{crashes: true})
+		})
+	}
+}
+
+// Validates: R-2.17.1, R-2.17.6, R-6.5.1, R-6.5.2
+//
+// Two seeds in which one action failed on every sync for good:
+// in 360544 the store refused the re-key of a folder below which an item made
+// again on OneDrive was already synced
+// (TestCommitMutation_FolderMoveOntoARowAlreadyAtTheNewPath), and in 360174 a
+// folder made again here in another case waited for the delete of the synced
+// one, into which OneDrive had moved a file
+// (TestRunOnce_FolderMadeAgainHereInAnotherCaseIsRenamedOnOneDrive).
+func TestModel_StuckSeedsConverge(t *testing.T) {
+	syncfixture.SkipInShort(t)
+	t.Parallel()
+
+	for _, seed := range []uint64{360174, 360544} {
+		t.Run("seed="+strconv.FormatUint(seed, 10), func(t *testing.T) {
+			t.Parallel()
+			runModelScenario(t, seed)
 		})
 	}
 }
@@ -290,10 +314,10 @@ type modelRun struct {
 	waited time.Duration
 }
 
-func runModelScenario(t *testing.T, seed uint64) *modelRun {
+func runModelScenario(t *testing.T, seed uint64) {
 	t.Helper()
 
-	return runModelScenarioWith(t, seed, modelOptions{})
+	runModelScenarioWith(t, seed, modelOptions{})
 }
 
 // modelOptions are the stresses a model run adds to its random edits.

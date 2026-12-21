@@ -731,7 +731,7 @@ func (e *Executor) validateLocalMovePrecondition(ctx context.Context, action *sy
 		return nil
 	}
 
-	return e.validateLocalMoveSourceAgainstBaseline(ctx, source, info, action.View.Baseline)
+	return e.validateLocalMoveSource(ctx, source, info, action)
 }
 
 // validateLocalMoveParentExists requires the parent directory of dest (rooted,
@@ -884,22 +884,29 @@ func (e *Executor) clearReplacedLocalMoveTarget(ctx context.Context, action *syn
 	}
 }
 
-// validateLocalMoveSourceAgainstBaseline requires the source to still be the
-// synced item: the same type and, when known, the same filesystem identity.
+// validateLocalMoveSource requires the source to still be the synced item: the
+// same type and, when known, the same filesystem identity, which is the
+// baseline's or, for a folder made again here, the one the plan saw
+// (MovedLocal).
 // Its content may have changed (D-053): a rename carries the bytes unchanged,
 // the move outcome keeps the baseline's content facts, and the next pass
 // uploads the local edit at the destination. Requiring unchanged content
 // would supersede the remote move on every pass and strand the edit.
-func (e *Executor) validateLocalMoveSourceAgainstBaseline(
+func (e *Executor) validateLocalMoveSource(
 	ctx context.Context,
 	source string,
 	info os.FileInfo,
-	baseline *syncdomain.BaselineEntry,
+	action *syncdomain.Action,
 ) error {
+	baseline := action.View.Baseline
 	if info.IsDir() != (baseline.ItemType == syncdomain.ItemTypeFolder) {
 		return stalePreconditionError("local move source %s changed type", source)
 	}
-	identityErr := e.validateLocalSourceIdentity("local move", source, baseline)
+	planned, known := baseline.FileIdentity()
+	if action.MovedLocal != nil {
+		planned, known = action.MovedLocal.FileIdentity()
+	}
+	identityErr := e.validateLocalSourceIdentity("local move", source, planned, known)
 	if identityErr == nil || info.IsDir() || !e.localFileHoldsBaselineContent(ctx, source, info, baseline) {
 		return identityErr
 	}
@@ -929,16 +936,14 @@ func (e *Executor) localFileHoldsBaselineContent(
 	return err == nil && currentHash == baseline.LocalHash
 }
 
-func (e *Executor) validateLocalSourceIdentity(op string, source string, baseline *syncdomain.BaselineEntry) error {
-	if !baseline.LocalHasIdentity {
+// validateLocalSourceIdentity requires the entry at source to have the
+// planned filesystem identity, when that is known.
+func (e *Executor) validateLocalSourceIdentity(op, source string, planned synctree.FileIdentity, known bool) error {
+	if !known {
 		return nil
 	}
 	identity, err := e.syncTree.IdentityNoFollow(source)
-	if err == nil && !synctree.SameIdentity(identity, synctree.FileIdentity{
-		Device:    baseline.LocalDevice,
-		Inode:     baseline.LocalInode,
-		BirthTime: baseline.LocalBirthTime,
-	}) {
+	if err == nil && !synctree.SameIdentity(identity, planned) {
 		return stalePreconditionError("%s source %s changed identity", op, source)
 	}
 
@@ -980,7 +985,9 @@ func (e *Executor) validateLocalSourceAgainstBaseline(
 			}
 		}
 	}
-	return e.validateLocalSourceIdentity(op, source, baseline)
+	planned, known := baseline.FileIdentity()
+
+	return e.validateLocalSourceIdentity(op, source, planned, known)
 }
 
 // SymlinkBoundaryForPath reports the first component of relPath, the final

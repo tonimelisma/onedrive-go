@@ -3932,3 +3932,97 @@ func TestRunOnce_AFileMovedAndEditedHereThatOneDriveMovedAlikeStaysOneItem(t *te
 	assert.NotContains(t, logs.String(), "dependency cycle")
 	requireScenarioQuietPlan(t, eng)
 }
+
+// Validates: R-2.17.1, R-2.17.6
+//
+// The user made the folder d again here with its files, its folder x now
+// spelled X, so X is a new folder on disk. OneDrive takes X for x's name: X is
+// x renamed, so OneDrive's folder is renamed and what is in it on OneDrive
+// comes along. Read as x deleted and X made, the plan asked OneDrive to delete
+// x, which is refused once OneDrive moved a synced file into it (the swap),
+// and X, which cannot be made beside x, waited for that delete for good
+// (model test seed 360174).
+func TestRunOnce_FolderMadeAgainHereInAnotherCaseIsRenamedOnOneDrive(t *testing.T) {
+	t.Parallel()
+
+	for _, tt := range []struct {
+		name     string
+		oneDrive func(t *testing.T, remote *moveScenarioRemote)
+		want     map[string]string
+		// xAt is where both sides hold x in the end, and inX the item
+		// OneDrive holds at in.txt in it.
+		xAt string
+		inX string
+	}{
+		{
+			name:     "OneDrive changed nothing",
+			oneDrive: func(*testing.T, *moveScenarioRemote) {},
+			want:     map[string]string{"d": "/", "d/X": "/", "d/X/in.txt": "in\n", "d/docs": "/", "d/docs/b.txt": "b\n"},
+			xAt:      "d/X",
+			inX:      "item-in",
+		},
+		{
+			name: "OneDrive made a file in it",
+			oneDrive: func(t *testing.T, remote *moveScenarioRemote) {
+				t.Helper()
+				remote.putFileAt(t, "d/x/new.txt", "new\n")
+			},
+			want: map[string]string{
+				"d": "/", "d/X": "/", "d/X/in.txt": "in\n", "d/X/new.txt": "new\n", "d/docs": "/", "d/docs/b.txt": "b\n",
+			},
+			xAt: "d/X",
+			inX: "item-in",
+		},
+		{
+			name: "OneDrive swapped its file with another",
+			oneDrive: func(t *testing.T, remote *moveScenarioRemote) {
+				t.Helper()
+				remote.moveAt(t, "d/x/in.txt", "swap.txt")
+				remote.moveAt(t, "d/docs/b.txt", "d/x/in.txt")
+				remote.moveAt(t, "swap.txt", "d/docs/b.txt")
+			},
+			want: map[string]string{"d": "/", "d/X": "/", "d/X/in.txt": "b\n", "d/docs": "/", "d/docs/b.txt": "in\n"},
+			xAt:  "d/X",
+			inX:  "item-b",
+		},
+		{
+			name: "OneDrive renamed it too",
+			oneDrive: func(t *testing.T, remote *moveScenarioRemote) {
+				t.Helper()
+				remote.moveAt(t, "d/x", "d/y")
+			},
+			want: map[string]string{"d": "/", "d/y": "/", "d/y/in.txt": "in\n", "d/docs": "/", "d/docs/b.txt": "b\n"},
+			xAt:  "d/y",
+			inX:  "item-in",
+		},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			remote := newMoveScenarioRemote(driveid.New(syncfixture.EngineTestDriveID))
+			remote.addFolder("item-d", "root", "d")
+			remote.addFolder("item-x", "item-d", "x")
+			remote.addFile(t, "item-in", "item-x", "in.txt", "in\n")
+			remote.addFolder("item-docs", "item-d", "docs")
+			remote.addFile(t, "item-b", "item-docs", "b.txt", "b\n")
+			h := newSyncHarness(t, remote)
+			runScenarioPass(t, h.eng)
+
+			h.beginRound(t)
+			tt.oneDrive(t, remote)
+			require.NoError(t, os.Rename(filepath.Join(h.syncRoot, "d"), filepath.Join(h.syncRoot, "old")))
+			syncfixture.WriteLocalFile(t, h.syncRoot, "d/X/in.txt", "in\n")
+			syncfixture.WriteLocalFile(t, h.syncRoot, "d/docs/b.txt", "b\n")
+			require.NoError(t, os.RemoveAll(filepath.Join(h.syncRoot, "old")))
+			syncHarnessUntilQuiet(t, h)
+
+			assert.Equal(t, tt.want, remote.tree(), "OneDrive")
+			assert.Equal(t, tt.want, harnessLocalTree(t, h.syncRoot), "this computer")
+			assert.Equal(t, tt.xAt, remote.pathOf("item-x"), "x is still the item it was")
+			assert.Equal(t, tt.xAt+"/in.txt", remote.pathOf(tt.inX))
+			assert.Empty(t, remote.deletes, "nothing is deleted on OneDrive")
+			assert.Zero(t, remote.uploads, "nothing is uploaded")
+			assertSyncInvariants(t, h)
+		})
+	}
+}

@@ -1727,6 +1727,62 @@ func TestPlannerPlanCurrentState_CaseOnlyRenameWithEditUploadsAfterOldNameIsDele
 		"OneDrive names are case-insensitive: an upload that ran first would replace the item the delete then removes")
 }
 
+// An entry made again here under another spelling of the name OneDrive has for
+// it is the item renamed, but only where nothing makes that doubtful.
+//
+// Validates: R-2.12.1, R-2.17.1
+func TestPlannerPlanCurrentState_AnEntryMadeAgainUnderItsOneDriveNameIsTheItemRenamed(t *testing.T) {
+	t.Parallel()
+
+	file := func(path, hash string) syncdomain.LocalStateRow {
+		return syncdomain.LocalStateRow{Path: path, ItemType: syncdomain.ItemTypeFile, Hash: hash, Size: 3, Mtime: 2}
+	}
+	folder := func(path string) syncdomain.LocalStateRow {
+		return syncdomain.LocalStateRow{
+			Path: path, ItemType: syncdomain.ItemTypeFolder, LocalDevice: 1, LocalInode: 99, LocalHasIdentity: true,
+		}
+	}
+	for _, tt := range []struct {
+		name     string
+		itemType syncdomain.ItemType
+		local    []syncdomain.LocalStateRow
+		renamed  bool
+	}{
+		{name: "a folder", itemType: syncdomain.ItemTypeFolder, local: []syncdomain.LocalStateRow{folder("X")}, renamed: true},
+		{name: "a file holding the synced content", itemType: syncdomain.ItemTypeFile, local: []syncdomain.LocalStateRow{file("X", "old")}, renamed: true},
+		{name: "a file holding other content", itemType: syncdomain.ItemTypeFile, local: []syncdomain.LocalStateRow{file("X", "new")}},
+		{name: "a file whose content is unknown", itemType: syncdomain.ItemTypeFile, local: []syncdomain.LocalStateRow{file("X", "")}},
+		{name: "a file where a folder was", itemType: syncdomain.ItemTypeFolder, local: []syncdomain.LocalStateRow{file("X", "old")}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			store := syncstoretest.NewTestStore(t)
+			hash := "old"
+			if tt.itemType == syncdomain.ItemTypeFolder {
+				hash = ""
+			}
+			_, err := syncstoretest.RawDB(t, store).ExecContext(t.Context(), `
+				INSERT INTO baseline (item_id, path, item_type, local_hash, remote_hash, local_size, remote_size, local_mtime, remote_mtime,
+					local_device, local_inode, local_has_identity)
+				VALUES ('item-x', 'x', ?, ?, ?, 3, 3, 1, 1, 1, 7, 1);
+				INSERT INTO remote_state (item_id, path, item_type, hash, size, mtime) VALUES ('item-x', 'x', ?, ?, 3, 1)`,
+				tt.itemType, hash, hash, tt.itemType, hash)
+			require.NoError(t, err)
+			require.NoError(t, store.ReplaceLocalState(t.Context(), tt.local))
+
+			index := planActionIndex(t, planCurrentStateForStore(t, store))
+			_, moved := index[syncdomain.ActionRemoteMove.String()+":X"]
+			_, deleted := index[syncdomain.ActionRemoteDelete.String()+":x"]
+			assert.Equal(t, tt.renamed, moved, "%v", index)
+			assert.Equal(t, !tt.renamed, deleted, "%v", index)
+			if tt.renamed {
+				assert.Len(t, index, 1, "nothing is made or uploaded beside the rename: %v", index)
+			}
+		})
+	}
+}
+
 // Validates: R-2.12.1
 func TestBuildDependencies_CaseVariantMovesDoNotWaitOnEachOther(t *testing.T) {
 	t.Parallel()
@@ -1822,22 +1878,24 @@ func TestPlannerActionTypeDecisions_PanicOnATypeOutsideTheEnum(t *testing.T) {
 	mode := syncdomain.SyncBidirectional
 
 	decisions := map[string]func(){
-		"actionAllowedInMode":               func() { actionAllowedInMode(outside(), syncdomain.SyncBidirectional) },
-		"writesLocally":                     func() { writesLocally(outside()) },
-		"countRenames":                      func() { countRenames([]syncdomain.Action{*outside()}) },
-		"indexByPath":                       func() { newDependencyIndex([]syncdomain.Action{*outside()}) },
-		"indexVacatedNames":                 func() { (&dependencyIndex{}).indexVacatedNames([]syncdomain.Action{*outside()}) },
-		"isDeleteAction":                    func() { isDeleteAction(outside()) },
-		"isMoveAction":                      func() { isMoveAction(outside()) },
-		"addMoveOutOfDeletedFolderDeps":     func() { addMoveOutOfDeletedFolderDeps(nil, 0, outside(), nil, &dependencyIndex{}) },
-		"addRemoteCaseVariantDeps":          func() { addRemoteCaseVariantDeps(nil, 0, outside(), nil, &dependencyIndex{}) },
-		"vacatesCaseVariantOf":              func() { vacatesCaseVariantOf(outside(), upload("docs/A.txt")) },
-		"underMoveSource":                   func() { underMoveSource(upload("docs/x.txt"), outside()) },
-		"createsAtVacatedSource":            func() { createsAtVacatedSource(upload("docs"), outside()) },
-		"pathsVacatedByPlan":                func() { pathsVacatedByPlan([]syncdomain.Action{*outside()}) },
-		"createSide":                        func() { createSide(outside()) },
-		"deleteSide":                        func() { deleteSide(outside()) },
-		"dropReconciliationOfComposedMoves": func() { dropReconciliationOfComposedMoves([]syncdomain.Action{*outside()}, movedLocally, nil, mode) },
+		"actionAllowedInMode":           func() { actionAllowedInMode(outside(), syncdomain.SyncBidirectional) },
+		"writesLocally":                 func() { writesLocally(outside()) },
+		"countRenames":                  func() { countRenames([]syncdomain.Action{*outside()}) },
+		"indexByPath":                   func() { newDependencyIndex([]syncdomain.Action{*outside()}) },
+		"indexVacatedNames":             func() { (&dependencyIndex{}).indexVacatedNames([]syncdomain.Action{*outside()}) },
+		"isDeleteAction":                func() { isDeleteAction(outside()) },
+		"isMoveAction":                  func() { isMoveAction(outside()) },
+		"addMoveOutOfDeletedFolderDeps": func() { addMoveOutOfDeletedFolderDeps(nil, 0, outside(), nil, &dependencyIndex{}) },
+		"addRemoteCaseVariantDeps":      func() { addRemoteCaseVariantDeps(nil, 0, outside(), nil, &dependencyIndex{}) },
+		"vacatesCaseVariantOf":          func() { vacatesCaseVariantOf(outside(), upload("docs/A.txt")) },
+		"underMoveSource":               func() { underMoveSource(upload("docs/x.txt"), outside()) },
+		"createsAtVacatedSource":        func() { createsAtVacatedSource(upload("docs"), outside()) },
+		"pathsVacatedByPlan":            func() { pathsVacatedByPlan([]syncdomain.Action{*outside()}) },
+		"createSide":                    func() { createSide(outside()) },
+		"deleteSide":                    func() { deleteSide(outside()) },
+		"dropReconciliationOfComposedMoves": func() {
+			dropReconciliationOfComposedMoves([]syncdomain.Action{*outside()}, movedLocally, &moveInputs{}, mode)
+		},
 	}
 	for name, decide := range decisions {
 		assert.PanicsWithValue(t, syncdomain.OutsideTheEnum(unlisted), decide, name)

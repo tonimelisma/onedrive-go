@@ -302,7 +302,13 @@ func evaluateLocalMoveEndpointFreshness(action *syncdomain.Action, inputs action
 		}
 		// The source must still be the synced item; its content may have
 		// changed (D-053), which the rename carries and the next pass uploads.
-		if action.View.Baseline != nil && !syncdomain.LocalRowIsBaselineItem(inputs.LocalAtMovePeer, action.View.Baseline) {
+		// A folder made again here is the item by its name (MovedLocal), so
+		// it must still be the folder the plan saw.
+		if action.MovedLocal != nil {
+			if !localRowMatchesPlanned(inputs.LocalAtMovePeer, action.MovedLocal) {
+				return staleLocalAction("%s local move source changed since planning", action.OldPath)
+			}
+		} else if action.View.Baseline != nil && !syncdomain.LocalRowIsBaselineItem(inputs.LocalAtMovePeer, action.View.Baseline) {
 			return staleLocalAction("%s local move source is no longer the synced item", action.OldPath)
 		}
 	}
