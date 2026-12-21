@@ -636,7 +636,8 @@ The target is the relocating side's location. When both sides relocated an
 item: to the same place, nothing moves and a publication-only
 `ActionBaselineUpdate` with `OldPath` re-keys the baseline row and its subtree,
 keeping the content facts of a side that also edited the item so the edit is
-still transferred; to different places, OneDrive's location wins (R-2.17.6,
+still transferred, also when the row already stands at the new path
+(`TestRunOnce_ARekeyOntoItsOwnPathRecordsNoUnseenEdit`); to different places, OneDrive's location wins (R-2.17.6,
 chosen because neither choice loses data and remote-wins needs no remote
 mutation) and the local copy is moved there, with an Info notice. The exception
 is a rename on OneDrive that changed only the name's case, Unicode form or emoji

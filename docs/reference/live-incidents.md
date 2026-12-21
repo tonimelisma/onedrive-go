@@ -62,6 +62,7 @@ the product fix and the broader tests named, not on a dedicated test.
 
 | Incident | Title | Status | Classification | Last seen | Recurring |
 | --- | --- | --- | --- | --- | --- |
+| LI-20261221-14 | An edit on OneDrive was recorded as synced and never downloaded after a folder rename it refused once | fixed | product bug | 2026-12-21 | no |
 | LI-20261221-08 | Folders OneDrive turned inside out never synced when it made something new in the inner one | fixed | product bug | 2026-12-21 | no |
 | LI-20261221-07 | A folder's move waited for ever for a new folder that held its place | fixed | product bug | 2026-12-21 | no |
 | LI-20261221-09 | A running watch never repeated a full check of OneDrive that had failed | fixed | product bug | 2026-12-21 | no |
@@ -136,6 +137,24 @@ the product fix and the broader tests named, not on a dedicated test.
 | LI-20260405-03 | Websocket watch tests timed websocket assertions before the steady-state subtree was ready | mitigated | test bug | 2026-04-24 | yes |
 | LI-20260405-02 | Stale root-level E2E artifacts inflated bootstrap and polluted live drives | fixed | test bug | 2026-04-05 | yes |
 | LI-20260403-01 | Live Graph metadata requests stalled before response headers | mitigated | graph quirk | 2026-04-05 | yes |
+
+## LI-20261221-14: An edit on OneDrive was recorded as synced and never downloaded after a folder rename it refused once
+
+- Seen: watch seed 3130003 in a Linux seed sweep of 2026-12-21: a file kept its
+  old content here while OneDrive held an edit of it, and sync reported nothing
+  left to do.
+- Evidence: the "action planned" record of a `baseline_update` whose `path` and
+  `old_path` were the same named OneDrive's new hash beside the old one here;
+  after it no pass planned anything for the file.
+- Cause: a folder was renamed here, and OneDrive answered that rename with an
+  error once. OneDrive's rename of a file inside it had been applied here
+  already, so the file's baseline row stood at its final path. The next plan
+  re-keyed the row onto that same path. A re-key keeps the content facts of a
+  side with an edit still to transfer, but it was recognized by its two paths
+  being different, so this one recorded the edit as synced.
+- Fix: a baseline update that carries an old path is a re-key whatever that
+  path is (`TestRunOnce_ARekeyOntoItsOwnPathRecordsNoUnseenEdit`,
+  `TestPublicationMutation_ARekeyRecordsNoUnseenEdit`).
 
 ## LI-20261221-08: Folders OneDrive turned inside out never synced when it made something new in the inner one
 

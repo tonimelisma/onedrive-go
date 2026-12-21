@@ -139,7 +139,7 @@ func PublicationMutationFromAction(action *syncdomain.Action, defaultDriveID dri
 		}
 
 		fillMutationFromBaselineDefaults(mutation, action.View.Baseline, action.View.Remote != nil)
-		if action.OldPath != "" && action.OldPath != action.Path {
+		if action.OldPath != "" {
 			keepPendingContentAcrossRekey(mutation, action.View)
 		}
 	}
@@ -151,7 +151,9 @@ func PublicationMutationFromAction(action *syncdomain.Action, defaultDriveID dri
 // (as a move outcome does). Both sides hold the item at the new path,
 // but either may also have edited it; recording that content as synced would
 // lose the edit silently, so a side whose content differs from the baseline
-// keeps the baseline's content facts and the next pass transfers it.
+// keeps the baseline's content facts and the next pass transfers it. OldPath
+// marks a re-key even when it equals the new path: a local move made while a
+// folder above waited can have put the row at its final path already.
 func keepPendingContentAcrossRekey(mutation *syncdomain.BaselineMutation, view *syncdomain.PathView) {
 	baseline := view.Baseline
 	if baseline == nil {
