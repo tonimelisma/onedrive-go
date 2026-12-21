@@ -341,16 +341,24 @@ func (s *pmState) applyAction(a *syncdomain.Action) {
 	case syncdomain.ActionFolderCreate:
 		s.createFolder(a)
 	case syncdomain.ActionConflictCopy:
-		// The executor renames the entry, so a folder's copy carries its
-		// whole subtree; the baseline is left as it was (ExecuteConflictCopy).
-		_, ok := s.local[a.Path]
-		require.True(s.t, ok, "conflict copy of %s: no local entry", a.Path)
-		moveTree(s.local, a.Path, conflictModelPath(a.Path, s.next()))
+		s.conflictCopy(a)
 	case syncdomain.ActionBaselineUpdate:
 		s.updateBaseline(a)
 	case syncdomain.ActionCleanup:
 		delete(s.baseline, a.Path)
 	}
+}
+
+// conflictCopy renames the entry as the executor does, so a folder's copy
+// carries its whole subtree. A file that was the synced one ends its item's
+// row (commitSetAside).
+func (s *pmState) conflictCopy(a *syncdomain.Action) {
+	entry, ok := s.local[a.Path]
+	require.True(s.t, ok, "conflict copy of %s: no local entry", a.Path)
+	if synced, was := s.baseline[a.Path]; was && !entry.folder && !synced.folder && synced.inode == entry.inode {
+		delete(s.baseline, a.Path)
+	}
+	moveTree(s.local, a.Path, conflictModelPath(a.Path, s.next()))
 }
 
 // download fetches by ID, as Graph serves it: the item may still sit at

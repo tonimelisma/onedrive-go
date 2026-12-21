@@ -165,6 +165,7 @@ func parentTestName(name string) string {
 func runOnceScenarios() []func(*testing.T) {
 	return []func(*testing.T){
 		TestRunOnce_AMoveHereWinsOverACaseOnlyRenameOnOneDrive,
+		TestRunOnce_AConflictCopyIsNoRenameWhenTheDownloadAfterItFails,
 		TestRunOnce_AFolderDeletedBelowAMovedFolderStaysWhileTheOtherSideUsesIt,
 		TestRunOnce_AFileSwappedIntoADeletedFolderDoesNotStopTheDrive,
 		TestRunOnce_OneNewNameOfAHardLinkedFileIsTheRenameOfOneItem,

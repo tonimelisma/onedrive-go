@@ -1122,8 +1122,19 @@ state. If the canonical path reappears before the dependent download runs or
 before its final atomic rename, that is a stale local-write precondition and the executor returns
 `ErrActionPreconditionChanged` instead of overwriting the newly appeared file.
 
+The copy is the same file on disk as the synced one was, identity included. So
+that no later plan reads it as the user's rename of the item, which would
+rename OneDrive's file to the conflict name, the conflict copy of a file ends
+the item's baseline row when the row recorded that very file
+(`TestCommitMutation_AConflictCopyEndsTheRowOfTheFileItWas`). The copy is then a
+new file to upload, and the item one to download. The row goes whole: one kept
+without a file at its path would plan a delete on OneDrive. A crash between the
+rename and that commit leaves the row, and OneDrive's file is then renamed with
+the copy; both versions are kept.
+
 If the download fails, the preserved local conflict copy remains on disk and
-the canonical path stays pending for retry/replan. Execution does not recreate
+the canonical path stays pending for retry/replan
+(`TestRunOnce_AConflictCopyIsNoRenameWhenTheDownloadAfterItFails`). Execution does not recreate
 an abstract conflict action to roll the pair back.
 
 ### Edit/delete

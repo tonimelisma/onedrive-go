@@ -62,6 +62,7 @@ the product fix and the broader tests named, not on a dedicated test.
 
 | Incident | Title | Status | Classification | Last seen | Recurring |
 | --- | --- | --- | --- | --- | --- |
+| LI-20261221-04 | A conflict copy whose download failed renamed the file on OneDrive | fixed | product bug | 2026-12-21 | no |
 | LI-20261221-02 | Model seeds in which one item stayed unsynced on every pass, a pass ended with a store error, or a crash left a needless conflict copy | fixed | product bugs and test bugs | 2026-12-21 | no |
 | LI-20261221-01 | A crash that lost the record of a downloaded edit made a hard link or renamed copy of the old file be overwritten | fixed | product bug | 2026-12-20 | no |
 | LI-20261220-03 | Three single nightly failures of early December | fixed | test harness | 2026-12-11 | no |
@@ -129,6 +130,23 @@ the product fix and the broader tests named, not on a dedicated test.
 | LI-20260405-03 | Websocket watch tests timed websocket assertions before the steady-state subtree was ready | mitigated | test bug | 2026-04-24 | yes |
 | LI-20260405-02 | Stale root-level E2E artifacts inflated bootstrap and polluted live drives | fixed | test bug | 2026-04-05 | yes |
 | LI-20260403-01 | Live Graph metadata requests stalled before response headers | mitigated | graph quirk | 2026-04-05 | yes |
+
+## LI-20261221-04: A conflict copy whose download failed renamed the file on OneDrive
+
+- Seen: the scheduled run
+  [50787156135](https://github.com/tonimelisma/onedrive-go/actions/runs/50787156135)
+  of 2026-12-21, job `model-seeds`: seed 354001 of
+  `TestModel_WatchModeConverges` did not converge.
+- Evidence: after `saved conflict copy`, the next plan held a `remote_move` of
+  the item from its name to the copy's name, and each later round added one
+  more `.conflict-` marker to it.
+- Cause: a conflict copy is a rename, so the file keeps its device, inode and
+  birth time, and its commit left the item's baseline row as it was. When the
+  download after it failed or was superseded, the row still named that file, and
+  the next plan paired the copy as the user's rename of the item.
+- Fix: the conflict copy of a synced file ends the item's baseline row
+  (`TestRunOnce_AConflictCopyIsNoRenameWhenTheDownloadAfterItFails`,
+  `TestCommitMutation_AConflictCopyEndsTheRowOfTheFileItWas`).
 
 ## LI-20261221-02: Model seeds in which one item stayed unsynced on every pass, a pass ended with a store error, or a crash left a needless conflict copy
 
