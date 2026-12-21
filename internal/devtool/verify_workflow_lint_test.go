@@ -175,6 +175,7 @@ func TestRunWorkflowLint_NamesEveryFinding(t *testing.T) {
 	err = runWorkflowLint(context.Background(), runner, repoRoot, nil, io.Discard, io.Discard)
 	require.ErrorIs(t, err, assert.AnError)
 	assert.NotContains(t, err.Error(), "workflow lint:", "no finding to name")
+	assert.Contains(t, err.Error(), "go: downloading the module failed", "the command's own words are the only cause on record")
 }
 
 // Validates: R-6.10.2
@@ -199,5 +200,5 @@ func TestRunWorkflowLint_ACompileErrorIsNotAFinding(t *testing.T) {
 	err := runWorkflowLint(context.Background(), runner, repoRoot, nil, io.Discard, io.Discard)
 	require.ErrorIs(t, err, assert.AnError)
 	assert.NotContains(t, err.Error(), "workflow lint:", "a compile error is no workflow finding")
-	assert.NotContains(t, err.Error(), "rule_expression.go")
+	assert.Contains(t, err.Error(), "undefined: exprNode", "the error quotes the build's own words as the cause")
 }

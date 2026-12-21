@@ -1049,13 +1049,12 @@ func waitForSharedFolderNameDriveAdd(
 					suiteDriveRoles.Redact(lastSharedErr.Error()),
 					printable(lastSharedStderr),
 				)
-			} else if lastSharedVisible {
-				require.NoErrorf(t, err,
-					"drive add <shared-folder-name> missed fixture that shared --json exposed by exact name and remote identity\nstderr: %s\nshared --json: %s",
-					printable(stderr),
-					printable(lastSharedListing),
-				)
 			}
+			// shared --json seeing the fixture proves no fault of drive
+			// add: each ran a search of its own, and Graph's results come
+			// and go between two searches seconds apart (LI-20260422-04). One
+			// drive add still misses while shared --json sees it when the
+			// wait ends fails the test (endSharedFolderNameDriveAddWait).
 		} else if !isRetryableGraphGatewayFailure(stderr) {
 			require.NoErrorf(t, err,
 				"drive add <shared-folder-name> should succeed or expose known provider discovery failure\nstderr: %s",

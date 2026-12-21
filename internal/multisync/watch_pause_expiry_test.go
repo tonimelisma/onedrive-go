@@ -55,6 +55,57 @@ func TestRunWatch_TimedPauseExpiresWithoutAReload(t *testing.T) {
 	stopWatch(t, cancel, done)
 }
 
+// Validates: R-2.8.12
+//
+// The wake is armed a second past the pause's end and again before every wait
+// of the loop. A loop woken inside that second, by a `status` command or a
+// tick, read the pause as over and armed nothing, so the drive stayed paused
+// for good (LI-20261220-02).
+func TestRunWatch_ALoopWokenAsTheTimedPauseEndsStillEndsIt(t *testing.T) {
+	w := newTimedPauseWatch(t)
+	ticks := make(chan time.Time)
+	w.orch.heartbeatTicks = func(time.Duration) (<-chan time.Time, func()) { return ticks, func() {} }
+
+	cancel, done := runWatchInBackground(t, w.orch)
+	require.Eventually(t, func() bool {
+		return len(w.armedDelays()) > 0
+	}, eventWait, 5*time.Millisecond, "the pause-expiry wake-up was not armed")
+
+	w.clock.advance(w.wait - pauseExpirySlack/2)
+	ticks <- w.clock.now()
+	// The loop takes a second tick only from its next wait, so the wake armed
+	// after the first is on record by then.
+	ticks <- w.clock.now()
+
+	armed := w.armedDelays()
+	require.Greater(t, len(armed), 1, "the wake-up was dropped as the pause ended")
+	assert.Equal(t, pauseExpirySlack/2, armed[1], "armed again for what is left of the wait")
+
+	w.clock.advance(pauseExpirySlack / 2)
+	w.fire <- w.clock.now()
+	receiveWithin(t, w.started, "the drive to start when its timed pause expired")
+
+	stopWatch(t, cancel, done)
+}
+
+// Validates: R-2.8.12
+//
+// A reload that could not read the config leaves the expired pause in force.
+// The wake tries again a minute later, however often the loop runs until then.
+func TestWatchPauseExpiryWake_AReloadThatKeptThePauseIsRetried(t *testing.T) {
+	w := newTimedPauseWatch(t)
+	wake := watchPauseExpiryWake{orchestrator: w.orch}
+
+	w.clock.advance(w.wait + time.Hour)
+	wake.arm()
+	wake.fired()
+	wake.arm()
+	w.clock.advance(15 * time.Second)
+	wake.arm()
+
+	assert.Equal(t, []time.Duration{0, pauseExpiryRetry, pauseExpiryRetry - 15*time.Second}, w.armedDelays())
+}
+
 // timedPauseWatch is an orchestrator whose one drive is paused until an hour
 // from now on the wall clock, running on a test clock the test moves past
 // that end, with the restart timer and the engine factory stubbed.
@@ -168,24 +219,25 @@ func TestNextPauseExpiryDelay_OnlyATimedPauseArmsTheWake(t *testing.T) {
 	orch := NewOrchestrator(cfg)
 	orch.now = clock.now
 
-	_, ok := orch.nextPauseExpiryDelay()
+	_, ok := orch.nextPauseExpiryDelay(time.Time{})
 	assert.False(t, ok, "a drive that is not paused arms nothing")
 
 	require.NoError(t, config.SetDriveKey(t.Context(), cfgPath, rd.CanonicalID, "paused", "true"))
 	reloadTestOrchestratorConfig(t, orch, cfgPath)
-	_, ok = orch.nextPauseExpiryDelay()
+	_, ok = orch.nextPauseExpiryDelay(time.Time{})
 	assert.False(t, ok, "an indefinite pause arms nothing")
 
 	until := clock.now().Add(2 * time.Minute)
 	require.NoError(t, config.SetDriveKey(t.Context(), cfgPath, rd.CanonicalID, "paused_until", until.Format(time.RFC3339)))
 	reloadTestOrchestratorConfig(t, orch, cfgPath)
-	delay, ok := orch.nextPauseExpiryDelay()
+	delay, ok := orch.nextPauseExpiryDelay(time.Time{})
 	require.True(t, ok)
 	assert.Equal(t, 2*time.Minute+pauseExpirySlack, delay)
 
 	clock.advance(3 * time.Minute)
-	_, ok = orch.nextPauseExpiryDelay()
-	assert.False(t, ok, "a pause already past its end is for the reload to clear, not a timer")
+	delay, ok = orch.nextPauseExpiryDelay(time.Time{})
+	require.True(t, ok, "a pause past its end that still holds is due now")
+	assert.Zero(t, delay)
 }
 
 func reloadTestOrchestratorConfig(t *testing.T, orch *Orchestrator, cfgPath string) {

@@ -41,16 +41,19 @@ func (w *watchRestartWake) stop() {
 // expired pause used to be noticed only by the next config reload, which
 // nothing scheduled: without a `resume` or an unrelated config change the
 // drive stayed paused for good (R-2.8.12). Re-armed before every select from
-// the absolute paused_until times, like watchRestartWake.
+// the absolute paused_until times, like watchRestartWake, until a reload has
+// lifted the pause.
 type watchPauseExpiryWake struct {
 	orchestrator *Orchestrator
-	ch           <-chan time.Time
-	cancel       func()
+	// lastFired is when the wake last asked for the reload, zero before.
+	lastFired time.Time
+	ch        <-chan time.Time
+	cancel    func()
 }
 
 func (w *watchPauseExpiryWake) arm() {
 	w.stop()
-	delay, ok := w.orchestrator.nextPauseExpiryDelay()
+	delay, ok := w.orchestrator.nextPauseExpiryDelay(w.lastFired)
 	if !ok {
 		return
 	}
@@ -61,6 +64,11 @@ func (w *watchPauseExpiryWake) arm() {
 	w.ch, w.cancel = timer(delay)
 }
 
+// fired records that the wake ran out and the loop reloads the config for it.
+func (w *watchPauseExpiryWake) fired() {
+	w.lastFired = w.orchestrator.clockNow()
+}
+
 func (w *watchPauseExpiryWake) stop() {
 	if w.cancel != nil {
 		w.cancel()
@@ -68,13 +76,23 @@ func (w *watchPauseExpiryWake) stop() {
 	w.ch, w.cancel = nil, nil
 }
 
-// pauseExpirySlack is added to the wait so the reload reads the pause as
-// expired even when the config's second-precision timestamp rounds up.
-const pauseExpirySlack = time.Second
+const (
+	// pauseExpirySlack is added to the wait so the reload reads the pause as
+	// expired even when the config's second-precision timestamp rounds up.
+	pauseExpirySlack = time.Second
+	// pauseExpiryRetry is how long the wake waits after a reload that left an
+	// expired pause in force: it could not read the config.
+	pauseExpiryRetry = time.Minute
+)
 
-// nextPauseExpiryDelay returns how long until the earliest timed pause among
-// the configured drives runs out, or false when no timed pause is active.
-func (o *Orchestrator) nextPauseExpiryDelay() (time.Duration, bool) {
+// nextPauseExpiryDelay returns how long until the wake is due for the
+// earliest timed pause among the configured drives, or false when none has
+// one. A pause past its end still counts until a reload has cleared it: the
+// loop runs for other reasons too, a `status` command or a tick, and one of
+// them between the pause's end and the wake must not drop the wake. lastFired
+// is when the wake last fired; a pause that outlived that reload is due
+// pauseExpiryRetry after it.
+func (o *Orchestrator) nextPauseExpiryDelay(lastFired time.Time) (time.Duration, bool) {
 	if o.cfg == nil || o.cfg.Holder == nil {
 		return 0, false
 	}
@@ -82,23 +100,28 @@ func (o *Orchestrator) nextPauseExpiryDelay() (time.Duration, bool) {
 	if cfg == nil {
 		return 0, false
 	}
-	now := o.clockNow()
-	var next time.Duration
+	var next time.Time
 	found := false
 	for cid := range cfg.Drives {
 		drive := cfg.Drives[cid]
 		until, ok := drive.PauseExpiry()
-		if !ok || !now.Before(until) {
+		if !ok {
 			continue
 		}
-		wait := until.Sub(now) + pauseExpirySlack
-		if !found || wait < next {
-			next = wait
+		due := until.Add(pauseExpirySlack)
+		if !lastFired.IsZero() && !due.After(lastFired) {
+			due = lastFired.Add(pauseExpiryRetry)
+		}
+		if !found || due.Before(next) {
+			next = due
 			found = true
 		}
 	}
+	if !found {
+		return 0, false
+	}
 
-	return next, found
+	return max(0, next.Sub(o.clockNow())), true
 }
 
 func reconcileWatchInterval(pollInterval time.Duration) time.Duration {

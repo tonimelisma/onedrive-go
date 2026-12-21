@@ -24,6 +24,9 @@ const (
 	// workflowLintTimeout bounds one lint, the first run's module download
 	// and build included, which take under a minute.
 	workflowLintTimeout = 5 * time.Minute
+
+	// workflowLintOutputLimit bounds the command output an error quotes.
+	workflowLintOutputLimit = 2000
 )
 
 // actionlintArgs are the flags of every workflow lint. shellcheck and pyflakes
@@ -75,6 +78,11 @@ func runWorkflowLint(ctx context.Context, runner commandRunner, repoRoot string,
 	}
 	findings := actionlintFindings(output, files)
 	if len(findings) == 0 {
+		// The command failed before it linted (the module download, say): its
+		// own words are the only cause on record.
+		if said := strings.TrimSpace(output); said != "" {
+			runErr = fmt.Errorf("%w: %s", runErr, tailString(said, workflowLintOutputLimit))
+		}
 		return errors.Join(pinErr, runErr)
 	}
 
