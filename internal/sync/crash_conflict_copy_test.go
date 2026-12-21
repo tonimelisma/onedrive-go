@@ -1,6 +1,9 @@
 package sync
 
 import (
+	"context"
+	"errors"
+	"io"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -159,4 +162,56 @@ func TestCrash_ReuploadOfADeletedFileKeepsItsNameWhenTheDeleteIsReportedAfterThe
 
 	assert.Equal(t, map[string]string{conflictCrashPath: conflictCrashLocalContent}, recovered.remote.tree())
 	assertSyncInvariants(t, recovered)
+}
+
+// Validates: R-2.3.5, R-2.17.1
+//
+// A file edited on both sides is renamed here to a conflict copy, and the
+// download of OneDrive's edit fails. The copy is the same file on disk, and the
+// next pass took it for the user's rename of the synced file: OneDrive's file
+// was renamed to the conflict name, met the edit there again, and each failed
+// download added a conflict name to the last one (model test seed 354001). The
+// copy is new content, and OneDrive's file keeps its name.
+func TestRunOnce_AConflictCopyIsNoRenameWhenTheDownloadAfterItFails(t *testing.T) {
+	t.Parallel()
+
+	remote := newMoveScenarioRemote(driveid.New(syncfixture.EngineTestDriveID))
+	remote.addFile(t, "item-c", "root", conflictCrashPath, "c\n")
+	client := remote.client(t)
+	download := client.DownloadFn
+	failDownloads := 0
+	client.DownloadFn = func(ctx context.Context, driveID driveid.ID, itemID string, w io.Writer) (int64, error) {
+		if failDownloads > 0 {
+			failDownloads--
+
+			return 0, errors.New("connection reset by peer")
+		}
+
+		return download(ctx, driveID, itemID, w)
+	}
+	h := newSyncHarnessWithClient(t, remote, client)
+	h.eng.hooks.serializeWorkers = true
+	runScenarioPass(t, h.eng)
+
+	syncfixture.WriteLocalFile(t, h.syncRoot, conflictCrashPath, conflictCrashLocalContent)
+	remote.putFileAt(t, conflictCrashPath, conflictCrashRemoteContent)
+	h.beginRound(t)
+	failDownloads = 1
+	report, err := h.eng.RunOnce(t.Context(), syncdomain.SyncBidirectional, RunOptions{})
+	require.NoError(t, err)
+	require.Equal(t, 1, report.Failed, "the download after the conflict copy failed")
+	require.Zero(t, failDownloads)
+	expireRetryWork(t, h.eng)
+
+	syncHarnessUntilQuiet(t, h)
+	assert.Empty(t, remote.moves, "OneDrive's file is not renamed")
+	item, err := remote.getItemByPath(conflictCrashPath)
+	require.NoError(t, err)
+	assert.Equal(t, "item-c", item.ID)
+	local := harnessLocalTree(t, h.syncRoot)
+	assert.Equal(t, conflictCrashRemoteContent, local[conflictCrashPath], "OneDrive's edit is at the file's name")
+	kept := pathsHolding(local, conflictCrashLocalContent)
+	require.Len(t, kept, 1, "the edit made here is kept once: %v", local)
+	assert.Equal(t, 1, strings.Count(kept[0], modelConflictMarker), "in one conflict copy: %s", kept[0])
+	assertSyncInvariants(t, h)
 }

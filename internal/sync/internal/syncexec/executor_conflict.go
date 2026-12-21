@@ -15,9 +15,10 @@ import (
 )
 
 // ExecuteConflictCopy preserves the local canonical file or folder by renaming
-// it to a unique conflict-copy path. It performs no baseline or remote
-// mutation; the current-state planner schedules any follow-up download/upload
-// action separately.
+// it to a unique conflict-copy path. It changes nothing on OneDrive; the
+// current-state planner schedules any follow-up download/upload action
+// separately. A file's outcome carries its identity, by which the store ends
+// the row of the item the file was.
 func (e *Executor) ExecuteConflictCopy(_ context.Context, action *syncdomain.Action) syncdomain.ActionOutcome {
 	// The entry is renamed from its spelling on disk; the copy is a new entry,
 	// named from the stored name inside the parents' spellings on disk
@@ -48,7 +49,13 @@ func (e *Executor) ExecuteConflictCopy(_ context.Context, action *syncdomain.Act
 			action.Path, syncdomain.PermissionCapabilityLocalWrite)
 	}
 
-	return e.renameToConflictCopy(action, source, e.syncTree.SpellingOfParent(action.Path), candidateName)
+	o := e.renameToConflictCopy(action, source, e.syncTree.SpellingOfParent(action.Path), candidateName)
+	if o.Success && o.OldPath != action.Path && statErr == nil && info.Mode().IsRegular() {
+		o.ItemType = syncdomain.ItemTypeFile
+		e.observeLocalIdentity(&o, o.OldPath)
+	}
+
+	return o
 }
 
 // vanishedConflictCopySourceOutcome is the outcome of a conflict copy whose

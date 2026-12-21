@@ -48,6 +48,7 @@ scope lifecycle. It performs one action and reports the concrete outcome.
 | Behavior | Evidence |
 | --- | --- |
 | The executor's and its worker pools' test seams are one `Hooks` value (`executor_test_seams.go`), passed to `NewExecutorConfig`; its zero value hashes with QuickXorHash, keeps the full detached store-access and outcome-commit bounds and makes every crash point a no-op (R-6.10.29). | `TestHooks_ZeroValueIsProduction` |
+| Stopping the worker pool waits for every goroutine it started, so nothing of it runs or logs afterwards (R-6.3.4). | `TestWorkerPool_StopWaitsForEveryGoroutineItStarted` |
 | The executor configuration is built whole from `ExecutorInputs` or refused, naming the first missing required input (R-6.10.30). | `TestNewExecutorConfig_RejectsEachMissingRequiredField` |
 | A download replaces an existing local file only when its content hashes to the planned version, or to the baseline's local hash when the plan has no hash, so an unsynced edit that kept size and mtime survives (R-2.2.5). | `TestExecutor_Download_LocalContentDiffersFromBaselineIsSuperseded` |
 | A remote move whose item already sits at the destination succeeds without a Graph call. | `TestExecutor_RemoteMove_ItemAlreadyAtDestinationSucceedsWithoutMoving` |
@@ -106,6 +107,8 @@ the worker dispatch channel is intentionally unbuffered so not-yet-started
 actions remain in the engine-owned outbox until a worker is ready to receive
 one. The worker completion channel remains separately buffered so workers can
 report completed actions without reintroducing a hidden dispatch backlog.
+`WorkerPool.Stop` returns once every goroutine the pool started has ended, the
+one that logs the end and closes the completion channel included.
 When a replan signal is already ready, the watch loop consumes it before
 enabling the dispatch send for the current step, so the old outbox is retired
 instead of racing an idle worker receive.
@@ -1123,8 +1126,19 @@ state. If the canonical path reappears before the dependent download runs or
 before its final atomic rename, that is a stale local-write precondition and the executor returns
 `ErrActionPreconditionChanged` instead of overwriting the newly appeared file.
 
+The copy is the same file on disk as the synced one was, identity included. So
+that no later plan reads it as the user's rename of the item, which would
+rename OneDrive's file to the conflict name, the conflict copy of a file ends
+the item's baseline row when the row recorded that very file
+(`TestCommitMutation_AConflictCopyEndsTheRowOfTheFileItWas`). The copy is then a
+new file to upload, and the item one to download. The row goes whole: one kept
+without a file at its path would plan a delete on OneDrive. A crash between the
+rename and that commit leaves the row, and OneDrive's file is then renamed with
+the copy; both versions are kept.
+
 If the download fails, the preserved local conflict copy remains on disk and
-the canonical path stays pending for retry/replan. Execution does not recreate
+the canonical path stays pending for retry/replan
+(`TestRunOnce_AConflictCopyIsNoRenameWhenTheDownloadAfterItFails`). Execution does not recreate
 an abstract conflict action to roll the pair back.
 
 ### Edit/delete

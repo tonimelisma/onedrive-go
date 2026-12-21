@@ -61,6 +61,13 @@ const (
 		 etag = excluded.etag`
 
 	sqlDeleteBaseline = `DELETE FROM baseline WHERE path = ?`
+
+	// sqlDeleteBaselineOfFile deletes the row at a path only while the file
+	// it records is the one of the given identity (synctree.SameIdentity).
+	sqlDeleteBaselineOfFile = `DELETE FROM baseline
+		WHERE path = ? AND item_type = 'file' AND local_has_identity = 1
+			AND local_device = ? AND local_inode = ?
+			AND (local_birth_time = 0 OR ? = 0 OR local_birth_time = ?)`
 )
 
 // baselineRowArgs is the one mapping from a baseline entry to the bound
@@ -107,6 +114,9 @@ const (
 	baselineMutationUpsert
 	baselineMutationDelete
 	baselineMutationMove
+	// baselineMutationSetAside ends the row of a file renamed to a conflict
+	// copy (commitSetAside).
+	baselineMutationSetAside
 )
 
 // CommitMutation atomically applies a single mutation to the baseline in a
@@ -252,7 +262,7 @@ func classifyMutation(o *syncdomain.BaselineMutation) (baselineMutationKind, err
 func classifyBaselineMutation(action syncdomain.ActionType) (baselineMutationKind, error) {
 	switch action {
 	case syncdomain.ActionConflictCopy:
-		return baselineMutationNoop, nil
+		return baselineMutationSetAside, nil
 	case syncdomain.ActionDownload, syncdomain.ActionUpload, syncdomain.ActionFolderCreate, syncdomain.ActionBaselineUpdate:
 		return baselineMutationUpsert, nil
 	case syncdomain.ActionLocalDelete, syncdomain.ActionRemoteDelete, syncdomain.ActionCleanup:
@@ -301,6 +311,8 @@ func applySingleMutation(
 		}
 	case baselineMutationMove:
 		dropped, err = commitMove(ctx, tx, o)
+	case baselineMutationSetAside:
+		err = commitSetAside(ctx, tx, o)
 	}
 
 	if err != nil {
@@ -370,6 +382,12 @@ func (s *SyncStore) cachePatchForMutationTx(
 		}
 		return baselineCachePatch{put: &entry}, nil
 	case baselineMutationDelete:
+		return baselineCachePatch{remove: o.Path}, nil
+	case baselineMutationSetAside:
+		occupant, err := baselineOccupantAtTx(ctx, tx, o.Path)
+		if err != nil || occupant != "" {
+			return baselineCachePatch{}, err
+		}
 		return baselineCachePatch{remove: o.Path}, nil
 	case baselineMutationMove:
 		if isFolderPathMove(o) {
@@ -502,6 +520,28 @@ func commitDelete(ctx context.Context, tx sqlTxRunner, path string) error {
 	_, err := tx.ExecContext(ctx, sqlDeleteBaseline, path)
 	if err != nil {
 		return fmt.Errorf("syncstore: deleting baseline for %s: %w", path, err)
+	}
+
+	return nil
+}
+
+// commitSetAside ends the row of the synced file that is now a conflict copy.
+// The file keeps its identity under the copy's name, and with its row left the
+// next plan read it as the user's rename of the item: OneDrive's file was
+// renamed to the conflict name. The copy is new content, and the item, when
+// OneDrive still holds it, is one this computer has yet to download. The row
+// goes whole: one left without a file at its path would be a delete to send. A
+// row whose file is another one, which the user had moved away before the copy
+// was made, stays.
+func commitSetAside(ctx context.Context, tx sqlTxRunner, o *syncdomain.BaselineMutation) error {
+	if o.ItemType != syncdomain.ItemTypeFile || !o.LocalHasIdentity {
+		return nil
+	}
+	if _, err := tx.ExecContext(ctx, sqlDeleteBaselineOfFile, o.Path,
+		int64(o.LocalDevice), int64(o.LocalInode),
+		o.LocalBirthTime, o.LocalBirthTime,
+	); err != nil {
+		return fmt.Errorf("syncstore: ending the baseline of %s, now a conflict copy: %w", o.Path, err)
 	}
 
 	return nil

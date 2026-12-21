@@ -1186,6 +1186,50 @@ func TestCommitMutation_DeleteOfAnUnsyncedEntryRecordsNothing(t *testing.T) {
 	assert.Equal(t, "item-p", entry.ItemID)
 }
 
+// Validates: R-2.3.5, R-2.17.1
+func TestCommitMutation_AConflictCopyEndsTheRowOfTheFileItWas(t *testing.T) {
+	t.Parallel()
+
+	driveID := driveid.New(syncfixture.TestDriveID)
+	copied := syncdomain.BaselineMutation{
+		Action: syncdomain.ActionConflictCopy, Success: true, Path: "a.txt", OldPath: "a.conflict-1.txt", DriveID: driveID,
+		ItemID: "item-a", ItemType: syncdomain.ItemTypeFile, LocalDevice: 1, LocalInode: 7, LocalBirthTime: 70, LocalHasIdentity: true,
+	}
+	for _, tt := range []struct {
+		name  string
+		set   func(*syncdomain.BaselineMutation)
+		stays bool
+	}{
+		{name: "the synced file", set: func(*syncdomain.BaselineMutation) {}},
+		{name: "no birth time is known", set: func(m *syncdomain.BaselineMutation) { m.LocalBirthTime = 0 }},
+		{name: "another file at its path", set: func(m *syncdomain.BaselineMutation) { m.LocalInode = 8 }, stays: true},
+		{name: "a file born later on its inode", set: func(m *syncdomain.BaselineMutation) { m.LocalBirthTime = 71 }, stays: true},
+		{name: "a file whose identity is unknown", set: func(m *syncdomain.BaselineMutation) { m.LocalHasIdentity = false }, stays: true},
+		{name: "a folder", set: func(m *syncdomain.BaselineMutation) { m.ItemType = syncdomain.ItemTypeFolder }, stays: true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			mgr := newTestStore(t)
+			require.NoError(t, mgr.CommitMutation(t.Context(), &syncdomain.BaselineMutation{
+				Action: syncdomain.ActionDownload, Success: true, Path: "a.txt", DriveID: driveID, ItemID: "item-a",
+				ItemType: syncdomain.ItemTypeFile, LocalDevice: 1, LocalInode: 7, LocalBirthTime: 70, LocalHasIdentity: true,
+			}))
+			mutation := copied
+			tt.set(&mutation)
+			require.NoError(t, mgr.CommitMutation(t.Context(), &mutation))
+
+			cached, err := mgr.Load(t.Context())
+			require.NoError(t, err)
+			_, inCache := cached.GetByPath("a.txt")
+			assert.Equal(t, tt.stays, inCache, "the cached row")
+			var rows int
+			require.NoError(t, mgr.db.QueryRowContext(t.Context(), `SELECT COUNT(*) FROM baseline WHERE item_id = 'item-a'`).Scan(&rows))
+			assert.Equal(t, tt.stays, rows == 1, "the stored row")
+		})
+	}
+}
+
 // Validates: R-2.2
 func TestCommitMutation_Move(t *testing.T) {
 	t.Parallel()
