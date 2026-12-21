@@ -365,19 +365,10 @@ func (o *Orchestrator) finalizeSuccessfulFinalDrainMounts(
 	if len(results) == 0 {
 		return false, nil
 	}
+	o.reportKeptFinalDrains(results, decisions.Mounts)
 	successful := cleanShortcutChildDrainResults(results)
 	if len(successful) == 0 {
-		o.reportKeptFinalDrains(results, decisions.Mounts)
 		return false, nil
-	}
-	if o.logger != nil {
-		for _, result := range results {
-			o.logger.Debug("removed shared folder final drain classified",
-				slog.String("mount_id", result.MountID),
-				slog.String("status", string(result.Status)),
-				slog.String("detail", result.Detail),
-			)
-		}
 	}
 
 	cleanups, err := acknowledgeSuccessfulFinalDrains(ctx, successful, decisions.Mounts, parentAckers)
