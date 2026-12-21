@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -589,6 +590,31 @@ func TestReturnToMainChecksOutMainAndDeletesTheMergedBranch(t *testing.T) {
 		"git checkout -B main origin/main",
 		"git branch -D fix/the-head",
 	}, got)
+}
+
+// Validates: R-6.10.16
+//
+// git refuses to check main out in two worktrees, and refuses only after the
+// merge is in: a linked worktree whose main another worktree holds goes to a
+// detached origin/main instead, and the other worktree is not touched.
+func TestReturnToMainDetachesWhereAnotherWorktreeHoldsMain(t *testing.T) {
+	t.Parallel()
+
+	repo := newPruneTestRepo(t)
+	linked := repo.addBuilder("increment")
+	repo.commitFile(repo.mainRoot, "merged.txt", "merged\n", "merged increment")
+	pruneGit(t, repo.mainRoot, "push", "origin", "main")
+
+	require.NoError(t, returnToMain(t.Context(), ExecRunner{}, linked, "worktree-increment", io.Discard))
+
+	assert.FileExists(t, filepath.Join(linked, "merged.txt"), "the worktree is at the fresh main")
+	assert.False(t, repo.branchExists("worktree-increment"))
+	worktrees, err := ExecRunner{}.Output(t.Context(), linked, os.Environ(), "git", "worktree", "list", "--porcelain")
+	require.NoError(t, err)
+	states := parseGitWorktreePorcelain(string(worktrees), repo.mainRoot)
+	require.Len(t, states, 2)
+	assert.Equal(t, "main", states[0].Branch, "the other worktree keeps main")
+	assert.Empty(t, states[1].Branch, "the linked worktree is detached")
 }
 
 // Validates: R-6.10.16
