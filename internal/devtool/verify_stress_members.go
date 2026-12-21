@@ -222,6 +222,7 @@ func stressSyncObserveWatchMembers() []string {
 		"TestHandleWrite_DifferentPathsNotCoalesced",
 		"TestHandleWrite_VirtualTime_RapidWritesCoalesceIntoOneHash",
 		"TestRemoteObserverWatch_BacksOffAfterATimedOutPollInsteadOfStopping",
+		"TestWatchHandlers_LogWhatBecameOfEachEvent",
 		"TestWatchLoop_BackoffEscalatesWithoutReset",
 		"TestWatchLoop_BackoffResetsOnSafetyScan",
 		"TestWatchLoop_ChmodCreateCombinedEvent",
