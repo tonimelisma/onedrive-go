@@ -63,7 +63,7 @@ func TestRunOnce_AMoveHereWinsOverACaseOnlyRenameOnOneDrive(t *testing.T) {
 
 			h.beginRound(t)
 			remote.moveAt(t, "docs/a.txt", "docs/A.txt")
-			require.NoError(t, os.Rename(filepath.Join(h.syncRoot, "docs/a.txt"), filepath.Join(h.syncRoot, "docs/moved.txt")))
+			require.NoError(t, os.Rename(filepath.Join(h.syncRoot, filepath.FromSlash("docs/a.txt")), filepath.Join(h.syncRoot, filepath.FromSlash("docs/moved.txt"))))
 			tt.atOld(t, h.syncRoot)
 			syncHarnessUntilQuiet(t, h)
 
@@ -94,7 +94,7 @@ func TestRunOnce_AFolderDeletedBelowAMovedFolderStaysWhileTheOtherSideUsesIt(t *
 			name: "deleted here, a file moved into it on OneDrive",
 			edit: func(t *testing.T, remote *moveScenarioRemote, root string) {
 				t.Helper()
-				require.NoError(t, os.RemoveAll(filepath.Join(root, "top/sub")))
+				require.NoError(t, os.RemoveAll(filepath.Join(root, filepath.FromSlash("top/sub"))))
 				require.NoError(t, os.Rename(filepath.Join(root, "top"), filepath.Join(root, "new")))
 				remote.moveAt(t, "c.txt", "top/sub/c.txt")
 			},
@@ -104,8 +104,8 @@ func TestRunOnce_AFolderDeletedBelowAMovedFolderStaysWhileTheOtherSideUsesIt(t *
 			name: "deleted here with a file moved out, the file edited on OneDrive",
 			edit: func(t *testing.T, remote *moveScenarioRemote, root string) {
 				t.Helper()
-				require.NoError(t, os.Rename(filepath.Join(root, "top/sub/in.txt"), filepath.Join(root, "top/out.txt")))
-				require.NoError(t, os.RemoveAll(filepath.Join(root, "top/sub")))
+				require.NoError(t, os.Rename(filepath.Join(root, filepath.FromSlash("top/sub/in.txt")), filepath.Join(root, filepath.FromSlash("top/out.txt"))))
+				require.NoError(t, os.RemoveAll(filepath.Join(root, filepath.FromSlash("top/sub"))))
 				require.NoError(t, os.Rename(filepath.Join(root, "top"), filepath.Join(root, "new")))
 				remote.setContent(t, "item-in", "edited\n")
 			},
@@ -117,7 +117,7 @@ func TestRunOnce_AFolderDeletedBelowAMovedFolderStaysWhileTheOtherSideUsesIt(t *
 				t.Helper()
 				remote.deleteAt(t, "top/sub")
 				remote.moveAt(t, "top", "new")
-				require.NoError(t, os.Rename(filepath.Join(root, "c.txt"), filepath.Join(root, "top/sub/c.txt")))
+				require.NoError(t, os.Rename(filepath.Join(root, "c.txt"), filepath.Join(root, filepath.FromSlash("top/sub/c.txt"))))
 			},
 			want: map[string]string{"new": "/", "new/sub": "/", "new/sub/c.txt": "c\n"},
 		},
@@ -128,14 +128,14 @@ func TestRunOnce_AFolderDeletedBelowAMovedFolderStaysWhileTheOtherSideUsesIt(t *
 				remote.deleteAt(t, "top/sub")
 				remote.putFileAt(t, "top/sub", "file\n")
 				remote.moveAt(t, "top", "new")
-				require.NoError(t, os.Rename(filepath.Join(root, "c.txt"), filepath.Join(root, "top/sub/c.txt")))
+				require.NoError(t, os.Rename(filepath.Join(root, "c.txt"), filepath.Join(root, filepath.FromSlash("top/sub/c.txt"))))
 			},
 		},
 		{
 			name: "replaced by a file here, a file moved into it on OneDrive",
 			edit: func(t *testing.T, remote *moveScenarioRemote, root string) {
 				t.Helper()
-				require.NoError(t, os.RemoveAll(filepath.Join(root, "top/sub")))
+				require.NoError(t, os.RemoveAll(filepath.Join(root, filepath.FromSlash("top/sub"))))
 				syncfixture.WriteLocalFile(t, root, "top/sub", "file\n")
 				require.NoError(t, os.Rename(filepath.Join(root, "top"), filepath.Join(root, "new")))
 				remote.moveAt(t, "c.txt", "top/sub/c.txt")
@@ -217,12 +217,12 @@ func TestRunOnce_OneNewNameOfAHardLinkedFileIsTheRenameOfOneItem(t *testing.T) {
 	remote.addFile(t, "item-a", "docs-id", "a.txt", "a\n")
 	h := newSyncHarness(t, remote)
 	runScenarioPass(t, h.eng)
-	require.NoError(t, os.Link(filepath.Join(h.syncRoot, "docs/a.txt"), filepath.Join(h.syncRoot, "docs/b.txt")))
+	require.NoError(t, os.Link(filepath.Join(h.syncRoot, filepath.FromSlash("docs/a.txt")), filepath.Join(h.syncRoot, filepath.FromSlash("docs/b.txt"))))
 	syncHarnessUntilQuiet(t, h)
 	require.Equal(t, map[string]string{"docs": "/", "docs/a.txt": "a\n", "docs/b.txt": "a\n"}, remote.tree())
 
 	h.beginRound(t)
-	require.NoError(t, os.Rename(filepath.Join(h.syncRoot, "docs/a.txt"), filepath.Join(h.syncRoot, "new.txt")))
+	require.NoError(t, os.Rename(filepath.Join(h.syncRoot, filepath.FromSlash("docs/a.txt")), filepath.Join(h.syncRoot, "new.txt")))
 	require.NoError(t, os.RemoveAll(filepath.Join(h.syncRoot, "docs")))
 	syncfixture.WriteLocalFile(t, h.syncRoot, "docs", "file\n")
 	syncHarnessUntilQuiet(t, h)

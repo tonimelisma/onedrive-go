@@ -624,14 +624,9 @@ func (r *modelRun) syncUntilQuiet(label string) []syncfixture.ModelEdit {
 		r.tracePass(label, pass, report)
 		// The user renames what the engine reports as a name collision,
 		// once the pass is quiet or the collision is what failed.
-		quiet := changed == 0 && report.Failed == 0 && !r.fullCheckDueByNextPass()
+		quiet := changed == 0 && report.Failed == 0 && !r.awaitsFullCheck()
 		if quiet || (report.Failed > 0 && pass > 1) {
 			resolved := r.resolveNameCollisions()
-			if quiet && r.unsyncedFolderDeleted {
-				r.unsyncedFolderDeleted = false
-				r.clock.advance(syncdomain.FullRemoteRefreshInterval)
-				continue
-			}
 			if quiet && len(resolved) == 0 {
 				// A wipe a storm let through in part, with nothing left
 				// to hold, ends its check with the loop.
@@ -666,11 +661,18 @@ func (r *modelRun) deleteRemotely(p string) {
 	r.remote.deleteAt(r.t, p)
 }
 
-// fullCheckDueByNextPass reports whether a full check of OneDrive falls due
-// before the user's next pass. A deleted folder brings one forward, as the
-// change list never reports an item moved into it first, and until that check
-// the item stands where it was (R-2.17.2): the batch has not settled.
-func (r *modelRun) fullCheckDueByNextPass() bool {
+// awaitsFullCheck reports whether a full check of OneDrive has something left
+// to settle. A deleted folder brings one forward, as the change list never
+// reports an item moved into it first, and until that check the item stands
+// where it was (R-2.17.2). Nothing brings one forward for a folder this client
+// never synced (deleteRemotely), so the clock moves on to the daily one.
+func (r *modelRun) awaitsFullCheck() bool {
+	if r.unsyncedFolderDeleted {
+		r.unsyncedFolderDeleted = false
+		r.clock.advance(syncdomain.FullRemoteRefreshInterval)
+
+		return true
+	}
 	state, err := r.eng.baseline.ReadObservationState(r.t.Context())
 	require.NoError(r.t, err)
 
