@@ -929,7 +929,7 @@ func adoptPlaceholderTx(
 // its path that has no item ID yet. An empty, live file observed there
 // within PendingCreateIntentTTL of the intent, and not already synced, is the
 // placeholder the dying process created: the row takes its ID and eTag.
-// Anything else at the path (content, a folder, a deletion) or an expired
+// Anything else live at the path (content, a folder) or an expired
 // intent means no placeholder of ours is there, and the intent is dropped.
 //
 // So does an empty file the baseline already holds: the client knows it, so
@@ -940,8 +940,8 @@ func adoptPlaceholderTx(
 //
 // A live file whose size Graph did not report (R-2.4.16) may be that empty
 // file or not: a fresh intent neither claims it nor is dropped, and an
-// observation that knows the size decides. Nor does the deletion of a folder,
-// or of a file the client knew, at the path (observationLeavesIntentTx).
+// observation that knows the size decides. Nor does a deletion at the path
+// (observationLeavesIntent).
 func claimIntendedPlaceholderTx(
 	ctx context.Context, tx sqlTxRunner, item *syncdomain.ObservedItem, now time.Time,
 ) (syncdomain.PendingCreate, bool, error) {
@@ -950,12 +950,10 @@ func claimIntendedPlaceholderTx(
 	if err != nil || !found {
 		return syncdomain.PendingCreate{}, false, err
 	}
-	leaves, err := observationLeavesIntentTx(ctx, tx, item, &pending, now)
-	if err != nil || leaves {
-		return syncdomain.PendingCreate{}, false, err
+	if observationLeavesIntent(item, &pending, now) {
+		return syncdomain.PendingCreate{}, false, nil
 	}
-	isLiveFile := !item.IsDeleted && item.ItemType == syncdomain.ItemTypeFile
-	claimable := pending.IntentIsFresh(now) && isLiveFile && !item.SizeUnknown && item.Size == 0
+	claimable := pending.IntentIsFresh(now) && item.ItemType == syncdomain.ItemTypeFile && !item.SizeUnknown && item.Size == 0
 	if claimable {
 		synced, syncedErr := baselineHoldsItemTx(ctx, tx, item.ItemID)
 		if syncedErr != nil {
@@ -981,32 +979,21 @@ func claimIntendedPlaceholderTx(
 	return pending, true, nil
 }
 
-// observationLeavesIntentTx reports an observation at an intent's path that
-// neither claims the intent nor drops it. Two deletions there are of another
-// item than the file the intent describes, and say nothing of it: a folder's,
-// as sync deletes a folder before it creates the file that replaced it
-// locally, and that of a file the baseline or remote_state holds, as a file
-// deleted on OneDrive and edited here is uploaded again at its path, while
-// the intent's own item has no row until it is claimed. The observation that
-// follows reports the deletion and the new file together. A live file whose
-// size Graph did not report may be the empty file or not, so a fresh intent
-// waits for an observation that knows.
-func observationLeavesIntentTx(
-	ctx context.Context, tx sqlTxRunner, item *syncdomain.ObservedItem, pending *syncdomain.PendingCreate, now time.Time,
-) (bool, error) {
-	if !item.IsDeleted {
-		return item.ItemType == syncdomain.ItemTypeFile && item.SizeUnknown && pending.IntentIsFresh(now), nil
-	}
-	if item.ItemType == syncdomain.ItemTypeFolder {
-		return true, nil
-	}
-	synced, err := baselineHoldsItemTx(ctx, tx, item.ItemID)
-	if err != nil || synced {
-		return synced, err
-	}
-	_, observed, err := remoteStateRowByIDTx(ctx, tx, item.DriveID.String(), item.ItemID)
-
-	return observed, err
+// observationLeavesIntent reports an observation at an intent's path that
+// neither claims the intent nor drops it. A deletion there is of an item that
+// held the path before the file the intent describes: sync deletes a folder
+// before it creates the file that replaced it locally, a file deleted on
+// OneDrive and edited here is uploaded again at its path, and this client's
+// own delete echoes at the path its folder has since moved to. The window
+// that follows reports the deletion and the new file together, in either
+// order, so it says nothing of the file. Were the file itself made and
+// deleted before any observation, the intent claims nothing and ends like any
+// other whose create left no item. A live file whose size Graph did not
+// report may be the empty file or not, so a fresh intent waits for an
+// observation that knows.
+func observationLeavesIntent(item *syncdomain.ObservedItem, pending *syncdomain.PendingCreate, now time.Time) bool {
+	return item.IsDeleted ||
+		item.ItemType == syncdomain.ItemTypeFile && item.SizeUnknown && pending.IntentIsFresh(now)
 }
 
 // baselineHoldsItemTx reports whether the baseline has a row for itemID.

@@ -311,9 +311,10 @@ func TestCommitObservation_AFolderDeletedAtThePathKeepsTheIntent(t *testing.T) {
 //
 // A file deleted on OneDrive and edited here is uploaded again at its path.
 // The window after a crash reports the old file's deletion and the new empty
-// file together; the deletion of a file the client knew leaves the intent,
-// and that of one it never saw may be the intent's own item and ends it.
-func TestCommitObservation_AKnownFileDeletedAtThePathKeepsTheIntent(t *testing.T) {
+// file together, and the client may have dropped its own row of the old file
+// already, when it deleted the file itself (model test seed 812304). Neither
+// deletion ends the intent.
+func TestCommitObservation_AFileDeletedAtThePathKeepsTheIntent(t *testing.T) {
 	t.Parallel()
 
 	driveID := driveid.New(syncfixture.TestDriveID)
@@ -324,7 +325,7 @@ func TestCommitObservation_AKnownFileDeletedAtThePathKeepsTheIntent(t *testing.T
 	gone := oldFile
 	gone.IsDeleted = true
 
-	for name, known := range map[string]bool{"known": true, "never seen": false} {
+	for name, known := range map[string]bool{"the client holds its row": true, "the client deleted it": false} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
@@ -339,7 +340,7 @@ func TestCommitObservation_AKnownFileDeletedAtThePathKeepsTheIntent(t *testing.T
 
 			_, found, err := mgr.PendingCreateAt(t.Context(), "x")
 			require.NoError(t, err)
-			assert.Equal(t, known, found)
+			assert.True(t, found, "the deletion does not drop the new file's intent")
 		})
 	}
 }

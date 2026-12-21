@@ -640,11 +640,12 @@ it here, and the delta that follows reports both, in either order; dropped on
 the folder's tombstone, the intent left the file's empty item to read as
 someone else's, a conflict copy of the user's file and the empty one
 downloaded in its place (`TestCommitObservation_AFolderDeletedAtThePathKeepsTheIntent`,
-chaos seed 63). So does the deletion of a file the client knew
-(`observationLeavesIntentTx`): a file deleted on OneDrive and edited here is
-uploaded again at its path, and after a crash the old file's deletion arrives
-with the new empty item
-(`TestCommitObservation_AKnownFileDeletedAtThePathKeepsTheIntent`,
+chaos seed 63). So does a file's deletion there
+(`observationLeavesIntent`): a file deleted on OneDrive and edited here is
+uploaded again at its path, or the client's own delete echoes at the path its
+folder has since moved to, and after a crash that deletion arrives with the
+new empty item
+(`TestCommitObservation_AFileDeletedAtThePathKeepsTheIntent`,
 `TestCrash_ReuploadOfADeletedFileKeepsItsNameWhenTheDeleteIsReportedAfterTheCrash`).
 An attempt known to have created nothing clears the intent, unless an earlier
 attempt left a fresh intent without an item at the path before it: that
