@@ -3324,6 +3324,45 @@ func TestPublicationMutation_SyncedUpdate_TypeFromObservedSide(t *testing.T) {
 	assert.Equal(t, syncdomain.ItemTypeFile, mutation.ItemType)
 }
 
+// A re-key records a path. An edit made on either side stays to be transferred,
+// also when the item's row already stands at the re-key's path.
+//
+// Validates: R-2.17.6
+func TestPublicationMutation_ARekeyRecordsNoUnseenEdit(t *testing.T) {
+	t.Parallel()
+
+	for _, tt := range []struct{ name, oldPath, localHash, remoteHash string }{
+		{"edited on OneDrive, row at another path", "a.txt", "synced", "edited"},
+		{"edited on OneDrive, row at the path", "b.txt", "synced", "edited"},
+		{"edited here, row at another path", "a.txt", "edited", "synced"},
+		{"edited here, row at the path", "b.txt", "edited", "synced"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			mutation, err := syncstore.PublicationMutationFromAction(&syncdomain.Action{
+				Type:    syncdomain.ActionBaselineUpdate,
+				Path:    "b.txt",
+				OldPath: tt.oldPath,
+				ItemID:  "file1",
+				DriveID: driveid.New(synctest.TestDriveID),
+				View: &syncdomain.PathView{
+					Baseline: &syncdomain.BaselineEntry{
+						ItemID: "file1", ItemType: syncdomain.ItemTypeFile, LocalHash: "synced", RemoteHash: "synced",
+					},
+					Local:  &syncdomain.LocalState{ItemType: syncdomain.ItemTypeFile, Hash: tt.localHash},
+					Remote: &syncdomain.RemoteState{ItemID: "file1", ItemType: syncdomain.ItemTypeFile, Hash: tt.remoteHash},
+				},
+			}, driveid.New(synctest.TestDriveID))
+			require.NoError(t, err)
+
+			assert.Equal(t, "b.txt", mutation.Path)
+			assert.Equal(t, "synced", mutation.LocalHash)
+			assert.Equal(t, "synced", mutation.RemoteHash)
+		})
+	}
+}
+
 // ---------------------------------------------------------------------------
 // Partial file cleaned on download error after write
 // ---------------------------------------------------------------------------

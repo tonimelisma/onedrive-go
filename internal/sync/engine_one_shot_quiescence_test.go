@@ -2,6 +2,7 @@ package sync
 
 import (
 	"context"
+	"net/http"
 	"os"
 	"path/filepath"
 	"testing"
@@ -11,6 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
+	"github.com/tonimelisma/onedrive-go/internal/graph"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 )
@@ -142,6 +144,61 @@ func TestRunWatch_FinishesTheRemoteEditBehindARekey(t *testing.T) {
 
 	syncfixture.StopWatch(t, cancel, done)
 	assert.Zero(t, remote.uploads)
+}
+
+// Validates: R-2.17.6, R-2.2.1
+//
+// An edit made on OneDrive reaches this computer however the file's own path
+// was recorded. The folder o/p was renamed here to o/q, and OneDrive refused
+// that rename once. OneDrive renamed o and the file inside, which was applied
+// here first, so the file's row already stands at its final path when OneDrive
+// edits it. The next plan re-keys that row onto the path it has. Taken for an
+// ordinary update, it would record OneDrive's edit as synced beside the old
+// content here: the edit would never be downloaded, and the next edit here
+// would replace it.
+func TestRunOnce_ARekeyOntoItsOwnPathRecordsNoUnseenEdit(t *testing.T) {
+	t.Parallel()
+
+	remote := newMoveScenarioRemote(driveid.New(syncfixture.EngineTestDriveID))
+	remote.addFolder("item-o", "root", "o")
+	remote.addFolder("item-p", "item-o", "p")
+	remote.addFile(t, "item-f", "item-p", "f.txt", "synced\n")
+	clock := syncfixture.NewManualClock(time.Date(2026, 11, 17, 12, 0, 0, 0, time.UTC))
+	eng, syncRoot := newTestEngineInDirWith(t, t.Context(), remote.client(t), t.TempDir(), func(inputs *engineInputs) {
+		inputs.hooks.clock = clock
+	})
+	h := &syncHarness{eng: eng, remote: remote, syncRoot: syncRoot}
+	runScenarioPass(t, h.eng)
+
+	h.beginRound(t)
+	local := scenarioLocalPath(h.syncRoot)
+	require.NoError(t, os.Rename(local("o/p"), local("o/q")))
+	remote.moveAt(t, "o/p/f.txt", "o/p/g.txt")
+	remote.moveAt(t, "o", "n")
+	remote.refuseMove = func(itemID, _ string) error {
+		if itemID != "item-p" {
+			return nil
+		}
+		return &graph.GraphError{StatusCode: http.StatusBadGateway, Err: graph.ErrServerError}
+	}
+	report, err := h.eng.RunOnce(t.Context(), syncdomain.SyncBidirectional, RunOptions{})
+	require.NoError(t, err)
+	require.Positive(t, report.Failed, "OneDrive refuses the folder's rename")
+	requireScenarioLocalFile(t, h.syncRoot, "n/q/g.txt", "synced\n")
+
+	remote.refuseMove = nil
+	clock.Advance(time.Hour)
+	remote.setContent(t, "item-f", "edited online\n")
+	h.beginRound(t)
+	syncHarnessUntilQuiet(t, h)
+
+	want := map[string]string{
+		"n": syncfixture.ModelFolderSentinel, "n/q": syncfixture.ModelFolderSentinel, "n/q/g.txt": "edited online\n",
+	}
+	assert.Equal(t, want, remote.tree(), "OneDrive")
+	assert.Equal(t, want, harnessLocalTree(t, h.syncRoot), "this computer")
+	assert.Zero(t, remote.uploads)
+	assertSyncInvariants(t, h)
 }
 
 // plannedFollowUp plans current truth without executing it and returns what
