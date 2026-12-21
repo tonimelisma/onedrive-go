@@ -93,7 +93,8 @@ func moveCompositionInputs(
 // here (cmp, the row of that path) that SQLite left unpaired: by its
 // identity, a file or a folder at a path another item had, or an edited file
 // where OneDrive moved it too; by its name, an entry made again here at the
-// path OneDrive takes for the item's.
+// path OneDrive takes for the item's. One more is not gone but has another
+// identity: a folder made again at its path, whose name OneDrive respelled.
 func identifiedLocalPosition(
 	cmp *DecidedComparison, entry *syncdomain.BaselineEntry,
 	localRows []syncdomain.LocalStateRow, remoteByID map[string]*syncdomain.RemoteStateRow,
@@ -108,6 +109,9 @@ func identifiedLocalPosition(
 
 	if at, ok := editedWhereOneDriveMovedIt(cmp, entry, localRows, remoteByID); ok {
 		return at, true
+	}
+	if madeAgainWhereOneDriveRespelledIt(cmp, entry, remoteByID) {
+		return cmp.Path, true
 	}
 
 	return madeAgainUnderItsOneDriveName(cmp, entry, remoteByID, newHere)
@@ -139,6 +143,25 @@ func madeAgainUnderItsOneDriveName(
 	}
 
 	return found[0].Path, true
+}
+
+// madeAgainWhereOneDriveRespelledIt reports a folder made again here at its
+// synced path (another identity, which a crash's restored copy has too) whose
+// path OneDrive spells differently now, itself or above it: x here, X there.
+// It is not one made at the path of a synced folder that moved away here.
+// The folder at the path is the item whatever its identity (R-2.2.6), so
+// OneDrive's rename is this folder's. Read as x to delete and X to make, the
+// plan could not run on a disk that takes the two for one name (model test
+// seed 360159). Moved to a path that is another name to OneDrive, the folder
+// is made there and its entries move into it, on any disk.
+func madeAgainWhereOneDriveRespelledIt(
+	cmp *DecidedComparison, entry *syncdomain.BaselineEntry, remoteByID map[string]*syncdomain.RemoteStateRow,
+) bool {
+	online := remoteByID[entry.ItemID]
+
+	return entry.ItemType == syncdomain.ItemTypeFolder && cmp.LocalType == syncdomain.SideFolder &&
+		cmp.ComparisonKind != ComparisonLocalMoveSource && online != nil && online.ItemType == syncdomain.ItemTypeFolder &&
+		online.Path != cmp.Path && namekey.EqualPath(online.Path, cmp.Path)
 }
 
 // newEntriesHere finds the entries SQLite reads as new here, at a path no
@@ -652,7 +675,9 @@ func movedOntoAPathItsItemLeftOnOneDrive(
 //     (movedOntoAnotherItemsPath): OneDrive's destination reads as a new
 //     file;
 //   - the path is another synced item's, which OneDrive moved elsewhere
-//     without SQLite pairing that move (movedOntoAPathItsItemLeftOnOneDrive).
+//     without SQLite pairing that move (movedOntoAPathItsItemLeftOnOneDrive);
+//   - the folder here is another one than the synced one, which SQLite pairs
+//     by identity (madeAgainWhereOneDriveRespelledIt).
 //
 // Without it the item had no remote position and was downloaded at
 // OneDrive's path while its copy here went back up as a new file.
@@ -665,7 +690,7 @@ func unpairedRemoteMoveOf(
 	if at.BaselineType.Present() && remoteByID[at.BaselineItemID] == nil {
 		return true
 	}
-	if movedOntoAPathItsItemLeftOnOneDrive(at, entry, remoteByID) {
+	if movedOntoAPathItsItemLeftOnOneDrive(at, entry, remoteByID) || madeAgainWhereOneDriveRespelledIt(cmp, entry, remoteByID) {
 		return true
 	}
 

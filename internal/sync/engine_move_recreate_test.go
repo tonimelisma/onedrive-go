@@ -4026,3 +4026,44 @@ func TestRunOnce_FolderMadeAgainHereInAnotherCaseIsRenamedOnOneDrive(t *testing.
 		})
 	}
 }
+
+// Validates: R-2.2.6, R-2.17.1
+//
+// The folder x was made again here at its own path, with the synced files put
+// back into it, as after a restore from a copy, while OneDrive renamed x to X.
+// The folder at the path is the item whatever its identity, so OneDrive's
+// rename applies to it. Read as a new X to make and an x to delete, the plan
+// had no way to run on a disk that takes the two names for one: x held the
+// name X, and every pass ended superseded.
+func TestRunOnce_AFolderMadeAgainHereFollowsOneDrivesRespelling(t *testing.T) {
+	t.Parallel()
+
+	remote := newMoveScenarioRemote(driveid.New(syncfixture.EngineTestDriveID))
+	remote.addFolder("item-p", "root", "p")
+	remote.addFolder("item-x", "item-p", "x")
+	remote.addFolder("item-sub", "item-x", "sub")
+	remote.addFile(t, "item-a", "item-x", "a.txt", "alpha\n")
+	remote.addFile(t, "item-b", "item-sub", "b.txt", "beta\n")
+	eng, syncRoot := newTestEngine(t, remote.client(t))
+	runScenarioPass(t, eng)
+	uploads, downloads := remote.uploads, remote.downloads
+
+	local := scenarioLocalPath(syncRoot)
+	require.NoError(t, os.Rename(local("p/x"), local("p/old")))
+	require.NoError(t, os.MkdirAll(local("p/x/sub"), 0o750))
+	require.NoError(t, os.Rename(local("p/old/a.txt"), local("p/x/a.txt")))
+	require.NoError(t, os.Rename(local("p/old/sub/b.txt"), local("p/x/sub/b.txt")))
+	require.NoError(t, os.RemoveAll(local("p/old")))
+	remote.moveAt(t, "p/x", "p/X")
+
+	report := runScenarioPass(t, eng)
+	assert.Equal(t, 1, report.Moves, "x is renamed, and what is in it goes with it")
+	assert.Zero(t, report.Superseded)
+	assert.Zero(t, report.LocalDeletes+report.RemoteDeletes+report.FolderCreates)
+	want := map[string]string{"p": "/", "p/X": "/", "p/X/a.txt": "alpha\n", "p/X/sub": "/", "p/X/sub/b.txt": "beta\n"}
+	assert.Equal(t, want, harnessLocalTree(t, syncRoot), "this computer")
+	assert.Equal(t, want, remote.tree(), "OneDrive")
+	assert.Equal(t, uploads, remote.uploads, "nothing is uploaded again")
+	assert.Equal(t, downloads, remote.downloads, "nothing is downloaded again")
+	requireScenarioQuietPlan(t, eng)
+}

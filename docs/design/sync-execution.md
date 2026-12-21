@@ -149,8 +149,8 @@ inode that still holds the synced content (size and hash) is the synced item,
 in worker-start freshness and in the executor alike: a folder rebuilt
 with the same files gave each a new inode, and every move of them superseded
 forever (`TestRunOnce_RemoteRenameInsideLocallyRecreatedFolderConverges`). A folder
-made again here under another spelling of its name is the item by that name
-alone: its move carries the folder the plan saw (`Action.MovedLocal`), freshness
+made again here, under another spelling of its name or while OneDrive respelled
+it, is the item by that name alone: its move carries the folder the plan saw (`Action.MovedLocal`), freshness
 and the executor compare the source with that one, and the outcome records its
 identity (`TestExecutor_LocalMove_AFolderMadeAgainHereMovesWhileItIsTheOnePlanned`,
 `TestActionFreshness_LocalMoveOfAFolderMadeAgainHereRejectsAnotherFolder`). SQLite's remote-move pairing and
