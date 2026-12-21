@@ -109,7 +109,7 @@ func TestAppendDriveSection_CreatesFileWhenMissing(t *testing.T) {
 
 	// Template header present (same as AppendDriveSection used to produce).
 	assert.Contains(t, content, "# onedrive-go configuration")
-	assert.Contains(t, content, "# log_level = \"info\"")
+	assert.Contains(t, content, "# log_level = \"debug\"")
 	assert.Contains(t, content, "# poll_interval = \"5m\"")
 
 	// Drive section present.
@@ -882,7 +882,7 @@ func TestCommentPreservation_AppendDriveSection(t *testing.T) {
 	assert.Contains(t, resultStr, "# My personal drive")
 	// Template comments preserved
 	assert.Contains(t, resultStr, "# onedrive-go configuration")
-	assert.Contains(t, resultStr, "# log_level = \"info\"")
+	assert.Contains(t, resultStr, "# log_level = \"debug\"")
 	// Both sections present
 	assert.Contains(t, resultStr, `["personal:toni@outlook.com"]`)
 	assert.Contains(t, resultStr, `["business:alice@contoso.com"]`)
@@ -1214,7 +1214,7 @@ func TestScenario_FirstLoginThenSecondLogin(t *testing.T) {
 	require.Len(t, cfg.Drives, 2)
 
 	// Defaults are loaded correctly
-	assert.Equal(t, "info", cfg.LogLevel)
+	assert.Equal(t, "debug", cfg.LogLevel)
 }
 
 func TestScenario_DriveRemove(t *testing.T) {

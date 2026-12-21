@@ -206,12 +206,13 @@ func runSyncDaemonWithFactory(
 					return
 				}
 
-				logger.Warn("debug event sink close failed",
-					slog.Any("error", closeErr),
-				)
+				logger.Warn("debug event sink close failed", slog.Any("error", closeErr))
 			}
 		}()
 	}
+
+	activity := startActivityLog(holder, logger, standaloneSelection.Mounts, mode, true, false)
+	defer func() { activity.End(ctx, err) }()
 
 	orch := orchestratorFactory(&multisync.OrchestratorConfig{
 		Holder:                 holder,
@@ -235,8 +236,8 @@ func runSyncDaemonWithFactory(
 			}
 		},
 		DebugEventHook:   debugEventHook,
-		ActivityHook:     console.ActivityHook(),
-		WatchLifecycle:   serviceNotifier.lifecycle,
+		ActivityHook:     activity.Hook(console.ActivityHook()),
+		WatchLifecycle:   activity.Lifecycle(serviceNotifier.lifecycle),
 		PerfParent:       perf.FromContext(ctx),
 		ApplyLogLevel:    applyLogLevelFunc(ctx),
 		AccountInCatalog: catalogHoldsAccount,

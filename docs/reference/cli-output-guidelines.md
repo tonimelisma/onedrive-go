@@ -80,7 +80,7 @@ Check each stream separately, once, at startup:
 | **Warnings/errors** | Plain reason + action | Errors only | Errors only (cron mails them) | Plain reason + action | With `<3>`/`<4>` priority prefixes |
 | **Color** | If stderr TTY and not disabled | Never | Never | Allowed | Never |
 | **Prompts** | Allowed | Never | Never | Never | Never |
-| **Log file** | Optional | No | Useful | Recommended | **No**: the journal is the log |
+| **Log files** | On by default | On by default | On by default | On by default | On by default: the journal has the console's lines, not the debug records |
 | **Exit code** | Informational | The contract | Drives cron mail / unit failure | Read by the wrapper | Drives `Restart=` |
 
 ## 5. Message style

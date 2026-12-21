@@ -1,6 +1,6 @@
 # CLI
 
-GOVERNS: main.go, internal/cli/*.go, internal/logfile/logfile.go, internal/loglevel/loglevel.go, internal/sdnotify/sdnotify.go
+GOVERNS: main.go, internal/cli/*.go, internal/logfile/logfile.go, internal/logfile/rotate.go, internal/loglevel/loglevel.go, internal/sdnotify/sdnotify.go
 
 Implements: R-1 [implemented], R-6.2.17 [verified], R-6.2.18 [verified], R-2.3.3 [verified], R-6.3.6 [verified], R-2.5.5 [verified], R-2.5.6 [verified], R-2.5.9 [verified], R-2.8.3 [verified], R-2.9 [verified], R-2.10.4 [designed], R-2.10.47 [verified], R-6.6.8 [verified], R-6.6.11 [verified], R-6.6.17 [verified], R-6.6.18 [verified], R-6.6.19 [verified], R-6.6.20 [verified], R-6.6.21 [verified], R-6.6.22 [verified], R-6.6.23 [verified], R-6.6.24 [verified], R-6.6.25 [verified], R-6.6.26 [verified], R-6.6.27 [verified], R-6.6.28 [verified], R-2.6.5 [verified], R-6.6.29 [verified], R-6.6.31 [verified], R-6.6.32 [verified], R-6.6.36 [verified], R-6.6.33 [verified], R-6.6.37 [verified], R-6.8.16 [verified], R-2.10.50 [verified], R-6.3.9 [verified], R-6.3.10 [verified], R-6.8.28 [verified], R-6.8.31 [verified]
 
@@ -45,6 +45,7 @@ are inserted, updated, pruned, and validated.
 | `drive reset-sync-state` remains the only destructive sync-state recreate surface and requires explicit drive selection plus confirmation. It and `drive rebind-root` refuse while a sync owner holds the drive, and also while any engine holds the drive's sync folder or its state store (R-6.3.9). `drive remove --purge` and `logout --purge` remove the config sections, tell a running watch, and then delete each state store under the same locks, keeping one an engine still has open and naming the command that finishes (R-3.3.8, R-3.1.4). | `TestNewDriveResetSyncStateCmd_HasYesFlag`, `TestRunDriveResetSyncStateWithInput_RequiresDrive`, `TestRunDriveResetSyncStateWithInput_RequiresInteractiveConfirmationWithoutYes`, `TestRunDriveResetSyncStateWithInput_ResetsAndRecreatesStateDB`, `TestRunDriveResetSyncStateWithInput_RefusesLiveSyncOwner`, `TestOfflineStateChanges_RefuseWhileAnEngineHoldsTheDrive`, `TestDriveRemovePurge_KeepsTheStateWhileAnEngineHoldsIt`, `TestLogoutPurge_KeepsTheStateWhileAnEngineHoldsIt`, `TestDriveRemovePurge_NotifiesTheWatchBeforeDeleting`, `TestLogoutPurge_NotifiesTheWatchBeforeDeleting` |
 | `pause` and `resume` remain CLI-owned config mutations rather than direct sync-store writes. | `TestPauseCommand_PersistsTimedPause`, `TestResumeCommand_ClearsPausedKeys`, `TestClearPausedKeys_RemovesBothKeys` |
 | After a config change the CLI says what the running watch did with it: picked up, being applied (`reload_in_progress`), busy (the sync owner's `busy` or the client's deadline, on the probe or the reload), or rejected (`reload_failed`); the reload's client timeout outlasts the sync owner's waits; `status` says when the running sync did not answer, and says nothing about it when the user stopped `status` (R-2.9.3). | `TestNotifyDaemon_BusySyncSaysItWillPickTheChangeUp`, `TestNotifyDaemon_ReloadInProgressSaysSo`, `TestDecodeControlJSONResponse_BodyTimeoutReadsAsDidNotAnswer`, `TestRunStatusCommand_PerfProbesTheSocketOnce`, `TestNotifyDaemon_ReloadRejectedByRunningSyncIsAWarning`, `TestProbeControlOwner_ClassifiesOutcomes`, `TestControlSocketClientReloadAndPostJSON`, `TestControlSocketErrorClassification`, `TestRunStatusCommand_SaysWhenTheRunningSyncDidNotAnswer`, `TestRunStatusCommand_AStoppedStatusSaysNothingAboutTheRunningSync` |
+| Both logs are on by default, bounded by rotation, shared safely between processes, and never stop a command when they fail (R-4.7.4 to R-4.7.8). | `TestFile_RotatesAtTheLimitAndKeepsTheNewestRotations`, `TestFile_ARecordLargerThanTheLimitIsWrittenWhole`, `TestFile_FollowsARotationAnotherProcessMade`, `TestFile_WritersOfOnePathLoseNoLineWhenTheyRotateAtOnce`, `TestFile_ARotationThatFailsKeepsLoggingAndSaysSoOnce`, `TestFile_ALogThatIsNotARegularFileIsNeverRotated`, `TestActivityLog_RecordsARunFromStartToEnd`, `TestActivityLog_LeavesOutWhatADryRunOnlyPlanned`, `TestActivityLog_RecordsWatchTransitionsAndTheStop`, `TestActivityLog_AFailedOpenWarnsAndTheSyncGoesOn`, `TestActivityLog_AFailedWriteWarnsOnce`, `TestActivityLog_IsOffWhenTheConfigSaysSo`, `TestActivityLog_DrivesRecordAtOnceWithoutMixingLines`, `TestMainWithWriters_LogsToTheDefaultFileAtDebugLevel`, `TestMainWithWriters_AnEmptyLogFileTurnsTheLogOff`, `TestMainWithWriters_AnUnreadableConfigStillLogsToTheDefaultFile` |
 | Watch and one-shot sync command wiring stays inside the CLI composition boundary and delegates runtime ownership to the sync daemon/orchestrator seam. | `TestDryRunFlagSurfaceOnlySyncCommand`, `TestRunSyncCommand_UsesConfigDryRunWhenFlagUnset`, `TestRunSyncCommand_DryRunOpensLogFileAndWarnsOnFailure`, `TestRunSyncCommand_DryRunFailsWhenControlSocketPathCannotBeDerived`, `TestRunSyncCommand_WatchRejectsEffectiveDryRun`, `TestRunSyncCommand_PassesMissingSyncDirToRunOnce`, `TestRunSyncCommand_DryRunPassesMissingSyncDirWithoutCreatingIt`, `TestRunSyncCommand_PassesPausedInvalidDriveToRunnerAsPaused`, `TestRunSyncWatch_UsesInjectedRunner`, `TestRunSyncDaemonWithFactory_CallsOrchestrator`, `TestSyncConsole_MultiDriveNamesEachDrive`, `TestSyncConsole_WatchingEveryDrivePausedSaysWhatItWaitsFor` |
 | `sync` names every finished file, summarizes in human units, prints errors once, and renders console logs as human or journal text. | `TestSyncConsole_NamesEveryCompletedFile`, `TestSyncConsole_FailuresGoToStderrAndRetriesOnlyWhenVerbose`, `TestSyncConsole_SummaryInHumanUnits`, `TestSyncConsole_SingleDriveErrorIsLeftToTheReturnedError`, `TestSyncConsole_WatchLinesAreTimestampedAndAnnounceStartAndStop`, `TestConsoleLogHandler_JournalLinesCarryPriorityAndNoTimestamp`, `TestConsoleLogHandler_DefaultConsoleShowsOutageAndItsRecoveryPlainly`, `TestConsoleLogHandler_JournalFilesNoticeAtNoticePriority`, `TestWithConsoleTimestamps_StampsHumanLinesOnly`, `TestNotice_SitsBetweenInfoAndWarn`, `TestReplaceLevelName_PrintsNoticeInStructuredOutput`, `TestCommandLogger_PerfSummaryInLogFileNotDefaultConsole`, `TestCommandLogger_SyncSchemaFieldsOnlyInLogFileAndVerboseConsole`, `TestMainWithWriters_SkipConfigCommandLogsPerfSummaryToLogFile`, `TestMainWithWriters_BootstrapRecordsFollowTheCommandLogger`, `TestCommandErrorText_NetworkFailureIsOnePlainLine`, `TestUnauthorizedAuthReason_DistinguishesExpiredLogin` |
 | Shortcut child lifecycle status is formatted from sync-owned `ShortcutRootStatusView` values, and the CLI supplies the managed data directory to multisync rather than letting the control plane derive ambient paths. | `TestBuildChildStatusDrive_RendersLifecycleState`, `TestBuildChildStatusDrive_SurfacesProtectedPaths`, `TestRunSyncDaemonWithFactory_CallsOrchestrator` |
@@ -73,11 +74,45 @@ being synced and the accounts they belong to, and the threat model counts
 other local users reading them as an actor; `0644` logs handed that to every
 account on the machine. A directory the user already owns keeps its mode.
 
+## Two Logs, On By Default
+
+[ADR 0024](../adr/0024-logs-on-disk-by-default.md) decides that both exist and
+are on. The **log file** (`log_file`) is every record of the command logger, for
+finding out why. The **activity log** (`activity_log.go`, `activityLog`) is one
+JSON line per run, drive, file outcome and watch transition, for finding out
+what. It wraps the hooks the sync console already hears
+(`activityLog.Hook`, `activityLog.Lifecycle`) and records before it passes the
+event on, so `--quiet`, a repeated refusal the console suppresses, or a stdout
+that stopped working costs no record. Its lines are the `sync --json` events
+(`activityJSONEvent`, `summaryJSONEvents`) with the time, the run id and the
+whole error chain; the log file's "sync run started" record carries the same id.
+A nil `*activityLog` is a log that is off or could not be opened, and does
+nothing.
+
+A config that cannot be read still logs, to the default place
+(`attachConfiguredLogging`). A development build is refused before any log is
+opened (`config.CheckDevSafe`), and the package's tests run in their own data
+folder (`TestMain`), so neither writes to an installed client's logs.
+
+## Log Rotation
+
+`logfile.File` rotates before a write that would pass `Limits.MaxBytes`: the log
+becomes `.1`, each rotation moves one on, the oldest is dropped. A watch and
+every other command append to one log at once, so once a second, and before it
+rotates, a File compares the file it holds with the one the path names and
+reopens when they differ, which also follows logrotate. A record written in
+between lands in the file just rotated. Comparing before every record cost
+146 us a record against about 5 us now (`BenchmarkFile_Write`), which a debug
+log cannot afford. Only
+the holder of a lock file beside the log (`.<name>.lock`) renames; one that
+finds it taken writes where it is and follows at its next check, so logging
+never waits. A rotation that fails is recorded in the log itself, once, and
+tried again after a quarter of the limit.
+
 ## Log Retention Deletes Only Its Own Logs
 
-`log_file` is an arbitrary path the user chooses, and it has no default, so the
-directory it lands in is very likely shared -- a home logs directory, or a
-system one. Retention therefore deletes only the configured log file and its
+`log_file` can be any path the user chooses, so the directory it lands in may be
+shared -- a home logs directory, or a system one. Retention therefore deletes only the configured log file and its
 rotations, matched by name.
 
 Deleting every `*.log` in that directory, which is what retention used to do,

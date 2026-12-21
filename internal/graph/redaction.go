@@ -12,6 +12,8 @@ var (
 	bearerTokenPattern = regexp.MustCompile(`(?i)\bBearer\s+[A-Za-z0-9._~+/=-]+`)
 	jsonTokenPattern   = regexp.MustCompile(`(?i)("?(?:access_token|refresh_token|client_secret|authorization)"?\s*:\s*")([^"]+)(")`)
 	urlPattern         = regexp.MustCompile(`https://[^\s"'<>]+`)
+	// sharePathPattern is the encoded sharing link in a shares API path.
+	sharePathPattern = regexp.MustCompile(`(/shares/)u![^/?\s]+`)
 )
 
 const (
@@ -224,7 +226,12 @@ func isSocketIONotificationURL(parsed *url.URL) bool {
 // (TestRedactURLError_MustRunBeforeWrapping).
 func redactURLError(err error) error {
 	var urlErr *url.Error
-	if !errors.As(err, &urlErr) || !isSensitiveURL(urlErr.URL) {
+	if !errors.As(err, &urlErr) {
+		return err
+	}
+	if !isSensitiveURL(urlErr.URL) {
+		urlErr.URL = redactShareLink(urlErr.URL)
+
 		return err
 	}
 
@@ -236,4 +243,11 @@ func redactURLError(err error) error {
 	urlErr.URL = redacted
 
 	return err
+}
+
+// redactShareLink returns a Graph URL or path as logs and errors may name it.
+// A shares API path holds the sharing link in an encoding anybody can undo,
+// and a link made for anyone opens its item for whoever has it.
+func redactShareLink(target string) string {
+	return sharePathPattern.ReplaceAllString(target, "${1}[REDACTED]")
 }

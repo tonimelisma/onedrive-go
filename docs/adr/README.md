@@ -24,3 +24,5 @@ One ADR per decision that shapes the code, in MADR 4 form (template: [0000-templ
 - [0020. Live tests run only in CI, with test accounts kept in Key Vault](0020-live-tests-in-ci-only.md)
 - [0021. Foreign keys only where the code already asserts the reference](0021-foreign-keys-only-where-asserted.md)
 - [0022. Shutdown cancels at the first signal and never drains](0022-shutdown-cancels-never-drains.md)
+- [0023. The syncing process owns live state, and every viewer is a client of it](0023-service-owns-live-state-viewers-are-clients.md)
+- [0024. A debug log and an activity log are kept on disk by default](0024-logs-on-disk-by-default.md)

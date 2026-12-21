@@ -1,5 +1,5 @@
-// Package logfile opens the log file structured logging writes to and removes
-// this program's expired logs. It does not rotate logs.
+// Package logfile owns the files this program logs to: it opens them, keeps
+// their size bounded by rotating them (rotate.go), and removes expired ones.
 package logfile
 
 import (
@@ -27,14 +27,10 @@ const (
 	retentionDay = 24 * time.Hour
 )
 
-// Open creates or opens the log file at path in append mode, owner-only, and
-// creates missing parent directories owner-only.
-func Open(path string) (*os.File, error) {
-	root, name, err := fsroot.OpenPath(path)
-	if err != nil {
-		return nil, fmt.Errorf("open log root: %w", err)
-	}
-
+// openAppend creates or opens the log file name in root in append mode,
+// owner-only, and creates missing parent directories owner-only. A log that
+// is not a regular file (a pipe, a device) keeps the mode its owner gave it.
+func openAppend(root *fsroot.Root, name string) (*os.File, error) {
 	if mkdirErr := root.MkdirAll(dirPerm); mkdirErr != nil {
 		return nil, fmt.Errorf("create log directory: %w", mkdirErr)
 	}
@@ -43,25 +39,39 @@ func Open(path string) (*os.File, error) {
 	if err != nil {
 		return nil, fmt.Errorf("open log file: %w", err)
 	}
-	if chmodErr := file.Chmod(filePerm); chmodErr != nil {
-		chmodErr = fmt.Errorf("set log file permissions: %w", chmodErr)
+	if ownErr := makeOwnerOnly(file); ownErr != nil {
 		if closeErr := file.Close(); closeErr != nil {
-			return nil, errors.Join(chmodErr, fmt.Errorf("close log file: %w", closeErr))
+			return nil, errors.Join(ownErr, fmt.Errorf("close log file: %w", closeErr))
 		}
 
-		return nil, chmodErr
+		return nil, ownErr
 	}
 
 	return file, nil
+}
+
+func makeOwnerOnly(file *os.File) error {
+	info, err := file.Stat()
+	if err != nil {
+		return fmt.Errorf("check log file: %w", err)
+	}
+	if !info.Mode().IsRegular() {
+		return nil
+	}
+	if err := file.Chmod(filePerm); err != nil {
+		return fmt.Errorf("set log file permissions: %w", err)
+	}
+
+	return nil
 }
 
 // RemoveExpired deletes the log file at path and its rotations when they are
 // older than retentionDays; retentionDays <= 0 keeps everything. Call it
 // before Open: an expired current log is removed, and Open starts it afresh.
 //
-// Scoping matters here. log_file is an arbitrary path the user chooses and has
-// no default, so the directory it lands in is very likely shared -- a home
-// logs directory, or a system one. Deleting every *.log there would destroy
+// Scoping matters here. log_file can be any path the user chooses, so the
+// directory it lands in may be shared -- a home logs directory, or a system
+// one. Deleting every *.log there would destroy
 // files this program never created and knows nothing about, which is not
 // retention but collateral damage.
 //

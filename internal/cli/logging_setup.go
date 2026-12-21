@@ -110,7 +110,7 @@ func (cc *CLIContext) useLoggingConfig(logging config.LoggingConfig) error {
 // when the log file is open, an unknown log_level (the file logs at info).
 func (cc *CLIContext) warnAboutLogging(drive *config.ResolvedDrive, logFileOpen bool, openErr error) {
 	if openErr != nil {
-		cc.warnf("Warning: cannot open log file %q: %v\n", drive.LogFile, openErr)
+		cc.warnf("Warning: cannot open log file %q: %v\n", drive.LogFilePath(), openErr)
 	}
 	if _, known := consoleLogFormat(drive); !known {
 		cc.warnf("Warning: unknown log_format %q in the config; using auto.\n", drive.LogFormat)
@@ -167,13 +167,16 @@ type logFileHandle struct {
 // before any command work runs. Commands that skip the strict config load
 // (auth, drive, status, sync, shared targets) used to keep the flag-only
 // bootstrap logger, so their INFO records -- the performance summary above
-// all -- never reached the log file. It is best effort: a config that cannot
-// be read leaves the console-only logger in place, and the command reports the
-// problem itself if it needs the config.
+// all -- never reached the log file. A config that cannot be
+// read logs to the default place, and the command reports the problem itself
+// if it needs the config.
 func (cc *CLIContext) attachConfiguredLogging() error {
 	rawCfg, _, err := config.LoadOrDefaultLenient(cc.CfgPath, slog.New(slog.DiscardHandler))
 	if err != nil {
-		cc.Logger.Debug("log file not attached: config unreadable", slog.Any("error", err))
+		if logErr := cc.useLoggingConfig(config.DefaultConfig().LoggingConfig); logErr != nil {
+			return logErr
+		}
+		cc.Logger.Debug("config unreadable; logging with the default settings", slog.Any("error", err))
 
 		return nil
 	}
@@ -427,6 +430,17 @@ func (m *multiHandler) WithGroup(name string) slog.Handler {
 	return &multiHandler{handlers: handlers}
 }
 
+// Each log on disk, the log file and the activity log, keeps at most
+// diskLogRotations+1 files of diskLogMaxBytes: 100 MB.
+const (
+	diskLogMaxBytes  = 20 * 1000 * 1000
+	diskLogRotations = 4
+)
+
+func diskLogLimits() logfile.Limits {
+	return logfile.Limits{MaxBytes: diskLogMaxBytes, Rotations: diskLogRotations}
+}
+
 // buildLoggerDualWithStatusWriter creates an slog.Logger with optional dual
 // output. When cfg.LogFile is set, logs go to both statusWriter (stderr when
 // nil; console format, CLI-flag-driven level) and the file (JSON format,
@@ -437,18 +451,18 @@ func (m *multiHandler) WithGroup(name string) slog.Handler {
 func buildLoggerDualWithStatusWriter(
 	cfg *config.ResolvedDrive, flags CLIFlags, statusWriter io.Writer,
 ) (*slog.Logger, io.Closer, error) {
-	if cfg == nil || cfg.LogFile == "" {
+	if cfg == nil || cfg.LogFilePath() == "" {
 		return buildLoggerWithStatusWriter(cfg, flags, statusWriter), nil, nil
 	}
 
 	// Retention runs before the open, so an expired current log is removed and
 	// the open starts it afresh. What it could not do is reported once, through
 	// the logger built here; it never keeps the log from opening.
-	retentionErr := logfile.RemoveExpired(cfg.LogFile, cfg.LogRetentionDays)
+	retentionErr := logfile.RemoveExpired(cfg.LogFilePath(), cfg.LogRetentionDays)
 	logger, closer, openErr := buildFileLogger(cfg, flags, statusWriter)
 	if retentionErr != nil {
 		logger.Warn("could not remove expired log files",
-			slog.String("log_file", cfg.LogFile),
+			slog.String("log_file", cfg.LogFilePath()),
 			slog.Any("error", retentionErr),
 		)
 	}
@@ -460,7 +474,7 @@ func buildLoggerDualWithStatusWriter(
 // logger on it, falling back to the console alone, and returning why, when
 // the file cannot be opened.
 func buildFileLogger(cfg *config.ResolvedDrive, flags CLIFlags, statusWriter io.Writer) (*slog.Logger, io.Closer, error) {
-	f, err := logfile.Open(cfg.LogFile)
+	f, err := logfile.Open(cfg.LogFilePath(), diskLogLimits())
 	if err != nil {
 		// The warning names the log file and prints this as its reason.
 		return buildLoggerWithStatusWriter(cfg, flags, statusWriter), nil, err

@@ -20,7 +20,7 @@ func TestOpen_CreatesFile(t *testing.T) {
 	t.Parallel()
 
 	path := filepath.Join(t.TempDir(), "test.log")
-	f, err := Open(path)
+	f, err := Open(path, Limits{})
 	require.NoError(t, err)
 	defer f.Close()
 
@@ -33,7 +33,7 @@ func TestOpen_CreatesParentDirs(t *testing.T) {
 	t.Parallel()
 
 	path := filepath.Join(t.TempDir(), "deep", "nested", "dir", "test.log")
-	f, err := Open(path)
+	f, err := Open(path, Limits{})
 	require.NoError(t, err)
 	defer f.Close()
 
@@ -52,10 +52,10 @@ func TestOpen_AppendsToExisting(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "append.log")
 	require.NoError(t, os.WriteFile(path, []byte("existing content\n"), 0o600))
 
-	f, err := Open(path)
+	f, err := Open(path, Limits{})
 	require.NoError(t, err)
 
-	_, writeErr := f.WriteString("new content\n")
+	_, writeErr := f.Write([]byte("new content\n"))
 	require.NoError(t, writeErr)
 	require.NoError(t, f.Close())
 
@@ -72,7 +72,7 @@ func TestOpen_Permissions(t *testing.T) {
 	t.Parallel()
 
 	path := filepath.Join(t.TempDir(), "perms.log")
-	f, err := Open(path)
+	f, err := Open(path, Limits{})
 	require.NoError(t, err)
 	defer f.Close()
 
@@ -109,7 +109,7 @@ func TestOpen_CleansOwnOldLogsOnly(t *testing.T) {
 
 	logPath := filepath.Join(dir, "current.log")
 	require.NoError(t, RemoveExpired(logPath, 7))
-	f, err := Open(logPath)
+	f, err := Open(logPath, Limits{})
 	require.NoError(t, err)
 	defer f.Close()
 

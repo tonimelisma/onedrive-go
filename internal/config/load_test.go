@@ -101,7 +101,7 @@ func TestLoadOrDefault_MinimalConfig_UsesDefaults(t *testing.T) {
 
 	assert.Equal(t, 8, cfg.TransferWorkers)
 	assert.Equal(t, 4, cfg.CheckWorkers)
-	assert.Equal(t, "info", cfg.LogLevel)
+	assert.Equal(t, "debug", cfg.LogLevel)
 	assert.Equal(t, "5m", cfg.PollInterval)
 }
 
@@ -144,7 +144,7 @@ func TestLoadOrDefault_FileExists(t *testing.T) {
 func TestLoadOrDefault_FileNotFound(t *testing.T) {
 	cfg, err := LoadOrDefault("/nonexistent/path/config.toml", testLogger(t))
 	require.NoError(t, err)
-	assert.Equal(t, "info", cfg.LogLevel)
+	assert.Equal(t, "debug", cfg.LogLevel)
 	assert.Equal(t, 8, cfg.TransferWorkers)
 }
 
@@ -720,7 +720,7 @@ func TestLoadOrDefaultLenient_MissingFile_ReturnsDefaults(t *testing.T) {
 	require.NoError(t, err)
 	require.NotNil(t, cfg)
 	assert.Empty(t, warnings)
-	assert.Equal(t, "info", cfg.LogLevel)
+	assert.Equal(t, "debug", cfg.LogLevel)
 	assert.Equal(t, 8, cfg.TransferWorkers)
 }
 

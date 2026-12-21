@@ -46,6 +46,12 @@ The system shall resolve settings with a four-layer override chain: defaults →
 - R-4.7.1: The system shall support dual-channel logging: console (stderr, controlled by `--verbose`/`--quiet`/`--debug`) and file (controlled by `log_level`/`log_file`). [verified]
 - R-4.7.2: The log file shall use structured JSON format. [verified]
 - R-4.7.3: The system shall support configurable log retention (`log_retention_days`). [verified]
+- R-4.7.4: The log file and the activity log shall each be rotated by the client before a record would take them past 20 MB, keeping the four newest rotations (`<name>.1` the newest), so neither takes more than about 100 MB. A record is never split or lost: one that finds rotation failing is written to the log that is open, which says once why it keeps growing. A log that is not a regular file is not rotated. [verified]
+- R-4.7.5: Several onedrive-go processes writing one log shall lose no record when one of them rotates it, and a process that keeps a log open shall go on in the new file within a second of any rotation, one made by another program included. [verified]
+- R-4.7.6: `sync` and `sync --watch` shall keep an activity log, on unless `activity_log = false`: one JSON line for the start of a run, each drive it covers, each file action that finished, failed, will be retried or waits for the user, each watch transition (ready, reload, stopping), each drive's summary and the end of the run. Each line carries the time and an id shared by the run's lines and its log-file record; a failure carries its whole error chain. It is written whatever the console shows, and leaves out what a dry run only planned. [verified]
+- R-4.7.7: A log that cannot be opened or written shall be warned about once and shall never stop or fail a command. [verified]
+- R-4.7.8: With no `log_file` set, every command shall log at debug level to `logs/onedrive-go.log` in the data folder, also when the config file cannot be read; `log_file = ""` turns the log file off. [verified]
+- R-4.7.9: No log record and no error text shall carry a sharing link, in its own form or as the shares API encodes it: a link made for anyone opens its item for whoever holds it. Records name such a request with the link replaced. [verified]
 
 ## R-4.8 Config Validation [verified]
 

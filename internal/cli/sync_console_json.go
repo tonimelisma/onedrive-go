@@ -47,6 +47,8 @@ type syncJSONEvent struct {
 const (
 	syncJSONStatusDone   = "done"
 	syncJSONStatusFailed = "failed"
+	// syncJSONStatusWillRetry is a failure the engine keeps as retry work.
+	syncJSONStatusWillRetry = "will_retry"
 	// syncJSONStatusIncomplete is a drive's summary when its run finished
 	// but left work (Report.LeftWork), and the run exits 1 (R-6.6.28).
 	syncJSONStatusIncomplete = "incomplete"
@@ -100,21 +102,27 @@ func (c *syncConsole) emitJSON(event *syncJSONEvent) {
 
 func (c *syncConsole) jsonMountEvents(event string, mounts []multisync.StandaloneMountConfig, mode syncdomain.SyncMode, dryRun bool) {
 	for i := range mounts {
-		m := &mounts[i]
-		c.emitJSON(&syncJSONEvent{
-			Event:   event,
-			Drive:   m.DisplayName,
-			SyncDir: m.SyncRoot,
-			Account: m.AccountEmail,
-			Mode:    syncModeJSON(mode),
-			DryRun:  dryRun,
-			Paused:  m.Paused,
-		})
+		c.emitJSON(mountJSONEvent(event, &mounts[i], mode, dryRun))
 	}
 }
 
-//nolint:gocritic // Matches the orchestrator hook signature (see Activity).
-func (c *syncConsole) jsonActivity(ma multisync.MountActivity) {
+// mountJSONEvent describes a drive a sync is starting on.
+func mountJSONEvent(event string, m *multisync.StandaloneMountConfig, mode syncdomain.SyncMode, dryRun bool) *syncJSONEvent {
+	return &syncJSONEvent{
+		Event:   event,
+		Drive:   m.DisplayName,
+		SyncDir: m.SyncRoot,
+		Account: m.AccountEmail,
+		Mode:    syncModeJSON(mode),
+		DryRun:  dryRun,
+		Paused:  m.Paused,
+	}
+}
+
+// activityJSONEvent describes one file action, with errorText naming its
+// failure in the words of the reader: the console's plain reason, or the
+// activity log's whole chain.
+func activityJSONEvent(ma *multisync.MountActivity, errorText func(error) string) *syncJSONEvent {
 	a := &ma.Activity
 	event := &syncJSONEvent{
 		Event:   "activity",
@@ -137,22 +145,32 @@ func (c *syncConsole) jsonActivity(ma multisync.MountActivity) {
 	case a.ConditionKey != "":
 		event.Status = syncJSONStatusStillOpen
 		event.Condition = string(a.ConditionType)
-		event.Error = plainErrorReason(a.Err)
+		event.Error = errorText(a.Err)
 	case a.WillRetry:
-		event.Status = "will_retry"
-		event.Error = plainErrorReason(a.Err)
+		event.Status = syncJSONStatusWillRetry
+		event.Error = errorText(a.Err)
 	default:
 		event.Status = syncJSONStatusFailed
-		event.Error = plainErrorReason(a.Err)
+		event.Error = errorText(a.Err)
 	}
 
-	c.emitJSON(event)
+	return event
 }
 
-// jsonSummary writes one summary line per drive report. Its counts are the
+// jsonSummary writes one summary line per drive report.
+func (c *syncConsole) jsonSummary(result multisync.RunOnceResult, left map[string]syncengine.LeftWork) {
+	for _, event := range c.summaryJSONEvents(result, left) {
+		c.emitJSON(event)
+	}
+}
+
+// summaryJSONEvents is one summary per drive report. Its counts are the
 // text summary's (left, from Report.LeftWork): a drive that left work is
 // "incomplete", and will_retry includes the work left for the next sync.
-func (c *syncConsole) jsonSummary(result multisync.RunOnceResult, left map[string]syncengine.LeftWork) {
+func (c *syncConsole) summaryJSONEvents(
+	result multisync.RunOnceResult, left map[string]syncengine.LeftWork,
+) []*syncJSONEvent {
+	events := make([]*syncJSONEvent, 0, len(result.Reports))
 	for _, report := range result.Reports {
 		if report == nil {
 			continue
@@ -162,7 +180,7 @@ func (c *syncConsole) jsonSummary(result multisync.RunOnceResult, left map[strin
 		if report.Err != nil {
 			event.Status = syncJSONStatusFailed
 			event.Error = formatMountReportErrorMessage(report)
-			c.emitJSON(event)
+			events = append(events, event)
 			continue
 		}
 		if report.Report == nil {
@@ -198,6 +216,8 @@ func (c *syncConsole) jsonSummary(result multisync.RunOnceResult, left map[strin
 				event.FolderCounts[activityJSONAction(kind)] = n
 			}
 		}
-		c.emitJSON(event)
+		events = append(events, event)
 	}
+
+	return events
 }
