@@ -62,6 +62,7 @@ the product fix and the broader tests named, not on a dedicated test.
 
 | Incident | Title | Status | Classification | Last seen | Recurring |
 | --- | --- | --- | --- | --- | --- |
+| LI-20261221-03 | The worker pool logged its end after `Stop` had returned | fixed | product bug | 2026-12-21 | no |
 | LI-20261221-02 | Model seeds in which one item stayed unsynced on every pass, a pass ended with a store error, or a crash left a needless conflict copy | fixed | product bugs and test bugs | 2026-12-21 | no |
 | LI-20261221-01 | A crash that lost the record of a downloaded edit made a hard link or renamed copy of the old file be overwritten | fixed | product bug | 2026-12-20 | no |
 | LI-20261220-03 | Three single nightly failures of early December | fixed | test harness | 2026-12-11 | no |
@@ -129,6 +130,21 @@ the product fix and the broader tests named, not on a dedicated test.
 | LI-20260405-03 | Websocket watch tests timed websocket assertions before the steady-state subtree was ready | mitigated | test bug | 2026-04-24 | yes |
 | LI-20260405-02 | Stale root-level E2E artifacts inflated bootstrap and polluted live drives | fixed | test bug | 2026-04-05 | yes |
 | LI-20260403-01 | Live Graph metadata requests stalled before response headers | mitigated | graph quirk | 2026-04-05 | yes |
+
+## LI-20261221-03: The worker pool logged its end after `Stop` had returned
+
+- Seen: the scheduled run
+  [50787156135](https://github.com/tonimelisma/onedrive-go/actions/runs/50787156135)
+  of 2026-12-21, job `stress`, once in the repeated race runs.
+- Evidence: `panic: Log in goroutine after
+  TestWorkerPool_FolderCreateThenUpload_ParentResolvedFromBaseline has
+  completed`, from the `worker pool stopped` log line of `worker.go`.
+- Cause: a goroutine of the pool waits for the workers, logs, then closes the
+  completion channel. `Stop` waited for the workers too, but not for that
+  goroutine, and closed the channel itself, so it could return first. In the
+  product the late line did no harm.
+- Fix: `Stop` waits for that goroutine
+  (`TestWorkerPool_StopWaitsForEveryGoroutineItStarted`).
 
 ## LI-20261221-02: Model seeds in which one item stayed unsynced on every pass, a pass ended with a store error, or a crash left a needless conflict copy
 
