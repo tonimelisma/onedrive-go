@@ -936,7 +936,7 @@ file per scan would fill the log with a large tree's silence.
   when the debounce is configured longer) from the first unflushed signal: a
   trailing debounce alone let sustained local churn postpone every replan, and
   with it every remote change, indefinitely
-- keep one pending coarse dirty signal plus a full-refresh bit
+- keep one pending coarse dirty signal
 - flush deterministically on shutdown/final drain
 
 It is not a durable queue, not a semantic event journal, not a second planning

@@ -110,6 +110,8 @@ func (flow *observation) logFullRemoteRefreshDecision(full bool, reason string, 
 		append([]any{slog.Bool("full_check", full), slog.String("reason", reason)}, attrs...)...)
 }
 
+// armFullRefreshTimer arms the next full check of OneDrive at the saved
+// deadline.
 func (rt *watchRuntime) armFullRefreshTimer(ctx context.Context) error {
 	delay, err := rt.fullRemoteRefreshDelay(ctx)
 	if err != nil {
@@ -120,6 +122,29 @@ func (rt *watchRuntime) armFullRefreshTimer(ctx context.Context) error {
 		return fmt.Errorf("sync: reading observation state for remote refresh timer: %w", err)
 	}
 
+	rt.armFullRefreshIn(delay)
+	rt.deps.logger.Debug("full remote refresh armed",
+		slog.Duration("delay", delay),
+		slog.Time("due_at", time.Unix(0, state.NextFullRemoteRefreshAt)),
+	)
+
+	return nil
+}
+
+// retryFullRefresh arms the next try of a full check that failed or whose
+// result could not be saved. The saved deadline has passed, so arming at it
+// would run the check again at once, and without a timer nothing would run it
+// again while the watch lives: the tries back off instead
+// (retry.FullRefreshPolicy), until one succeeds.
+func (rt *watchRuntime) retryFullRefresh() {
+	failures := rt.resources.refreshBackoff.Consecutive() + 1
+	delay := rt.resources.refreshBackoff.Next()
+	rt.armFullRefreshIn(delay)
+	rt.deps.logger.Debug("full remote refresh armed again after a failure",
+		slog.Duration("delay", delay), slog.Int("consecutive_failures", failures))
+}
+
+func (rt *watchRuntime) armFullRefreshIn(delay time.Duration) {
 	refreshCh, now := rt.resources.refreshCh, rt.deps.now
 	rt.resetRefreshTimer(rt.deps.clock.AfterFunc(delay, func() {
 		select {
@@ -127,13 +152,6 @@ func (rt *watchRuntime) armFullRefreshTimer(ctx context.Context) error {
 		default:
 		}
 	}))
-
-	rt.deps.logger.Debug("full remote refresh armed",
-		slog.Duration("delay", delay),
-		slog.Time("due_at", time.Unix(0, state.NextFullRemoteRefreshAt)),
-	)
-
-	return nil
 }
 
 // runFullRemoteRefreshAsync spawns a goroutine for full delta enumeration +
@@ -200,20 +218,19 @@ func (rt *observation) performFullRemoteRefresh(
 	observationBatch, err := rt.executePrimaryRootObservation(ctx, bl, true)
 	if err != nil {
 		if ctx.Err() == nil {
-			// Warn, not Error: the refresh is retried when watch is idle.
+			// Warn, not Error: the loop arms the next try (retryFullRefresh).
 			rt.deps.logger.Warn("Full check of OneDrive for changes failed; will retry",
 				slog.Any("error", err),
 			)
 		} else {
 			rt.deps.logger.Debug("periodic full remote refresh canceled", slog.Any("error", err))
 		}
-		result.MarkFullRefreshIfIdle = true
+		result.RefreshFailed = true
 		return result
 	}
 
 	observationBatch.Source = syncobserve.RemoteObservationBatchFullRefresh
 	observationBatch.ArmFullRefreshTimer = true
-	observationBatch.MarkFullRefreshIfIdle = len(observationBatch.Changes) == 0
 	result = observationBatch
 	if len(result.Changes) == 0 {
 		rt.deps.logger.Info("periodic full remote refresh complete: no changes",

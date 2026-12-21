@@ -4,10 +4,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"math/rand/v2"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -320,8 +323,8 @@ func (r *modelRun) awaitWatchConverged(label string, weather *batchStorm, done <
 	for {
 		select {
 		case <-deadline.C:
-			require.Failf(r.t, modelNotConvergedMessage, "%s: the watch did not converge within %s; %s\nstate:%s",
-				label, modelWatchConvergeWithin, r.failureContext(), syncStateDump(r.t, r.eng))
+			require.Failf(r.t, modelNotConvergedMessage, "%s: the watch did not converge within %s; %s\ntrees:%s\nstate:%s",
+				label, modelWatchConvergeWithin, r.failureContext(), r.liveTreeDifferences(), syncStateDump(r.t, r.eng))
 			return userEdits
 		case err := <-done:
 			require.FailNow(r.t, "the watch returned while it was converging", "%s: %v; %s", label, err, r.failureContext())
@@ -351,6 +354,32 @@ func (r *modelRun) awaitWatchConverged(label string, weather *batchStorm, done <
 			return userEdits
 		}
 	}
+}
+
+// liveTreeDifferences lists every path the two sides hold differently: what
+// a watch that has nothing left to plan does not see.
+func (r *modelRun) liveTreeDifferences() string {
+	local, err := readModelLocalTree(r.syncRoot)
+	if err != nil {
+		return "\n  reading the sync folder: " + err.Error()
+	}
+	remote := r.remote.tree()
+	var out strings.Builder
+	for _, p := range slices.Sorted(maps.Keys(local)) {
+		if content, ok := remote[p]; !ok || content != local[p] {
+			fmt.Fprintf(&out, "\n  %s: here %q, OneDrive %q (held there: %t)", p, local[p], content, ok)
+		}
+	}
+	for _, p := range slices.Sorted(maps.Keys(remote)) {
+		if _, ok := local[p]; !ok {
+			fmt.Fprintf(&out, "\n  %s: only on OneDrive %q", p, remote[p])
+		}
+	}
+	if out.Len() == 0 {
+		return " the same now, not yet for long enough"
+	}
+
+	return out.String()
 }
 
 // liveLocalTree is localTree read while the watch may be changing the

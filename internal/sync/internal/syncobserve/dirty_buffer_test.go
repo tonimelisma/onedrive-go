@@ -67,18 +67,16 @@ func (t *fakeDirtyDebounceTimer) resetCountSnapshot() int {
 }
 
 // Validates: R-2.1.2
-func TestDirtyBuffer_FlushImmediate_CoalescesDirtySignalAndPreservesFullRefresh(t *testing.T) {
+func TestDirtyBuffer_FlushImmediate_CoalescesDirtySignals(t *testing.T) {
 	t.Parallel()
 
 	buf := NewDirtyBufferForTest(synctest.TestLogger(t))
 	buf.MarkDirty()
 	buf.MarkDirty()
 	buf.MarkDirty()
-	buf.MarkFullRefresh()
 
 	batch := buf.FlushImmediate()
 	require.NotNil(t, batch)
-	assert.True(t, batch.FullRefresh)
 	assert.Nil(t, buf.FlushImmediate())
 }
 
@@ -104,8 +102,7 @@ func TestDirtyBuffer_FlushDebounced_UsesLastObservationWindow(t *testing.T) {
 	resetCount := timer.resetCountSnapshot()
 	assert.GreaterOrEqual(t, resetCount, 1)
 
-	batch := fireDirtyDebounceUntilBatch(t, timer, out)
-	assert.False(t, batch.FullRefresh)
+	fireDirtyDebounceUntilBatch(t, timer, out)
 }
 
 // Validates: R-2.1.2
@@ -122,7 +119,6 @@ func TestDirtyBuffer_FlushDebounced_CoalescesMultipleDirtySignalsIntoOneBatch(t 
 
 	buf.MarkDirty()
 	buf.MarkDirty()
-	buf.MarkFullRefresh()
 
 	select {
 	case <-timer.resetCh:
@@ -133,8 +129,7 @@ func TestDirtyBuffer_FlushDebounced_CoalescesMultipleDirtySignalsIntoOneBatch(t 
 	resetCount := timer.resetCountSnapshot()
 	assert.GreaterOrEqual(t, resetCount, 1)
 
-	batch := fireDirtyDebounceUntilBatch(t, timer, out)
-	assert.True(t, batch.FullRefresh)
+	fireDirtyDebounceUntilBatch(t, timer, out)
 
 	select {
 	case extra := <-out:
@@ -195,7 +190,7 @@ func TestDirtyBuffer_FlushDebounced_ContinuousSignalsFlushAtMaxWait(t *testing.T
 	waitReset(deadline, "deadline armed")
 	buf.MarkDirty()
 	waitReset(quiet, "second quiet-period reset")
-	buf.MarkFullRefresh()
+	buf.MarkDirty()
 	waitReset(quiet, "third quiet-period reset")
 
 	assert.Equal(t, 1, deadline.resetCountSnapshot(), "later observations do not push the deadline back")
@@ -205,8 +200,7 @@ func TestDirtyBuffer_FlushDebounced_ContinuousSignalsFlushAtMaxWait(t *testing.T
 	// churn never allows.
 	deadline.Fire()
 	select {
-	case batch := <-out:
-		assert.True(t, batch.FullRefresh)
+	case <-out:
 	case <-time.After(syncfixture.EventWait):
 		require.Fail(t, "continuous observations must still flush at the max wait")
 	}

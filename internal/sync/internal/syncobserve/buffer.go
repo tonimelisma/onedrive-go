@@ -52,23 +52,19 @@ func newRealDebounceTimer(delay time.Duration) debounceTimer {
 	return &realDebounceTimer{timer: time.NewTimer(delay)}
 }
 
-// DirtyBatch is a debounced scheduling signal for refresh/replan work. The
-// signal itself means "replan from current truth now"; FullRefresh is the only
-// additional scheduler hint the runtime preserves.
-type DirtyBatch struct {
-	FullRefresh bool
-}
+// DirtyBatch is a debounced request to replan from current truth now. It
+// carries nothing: the plan reads all of it from the store.
+type DirtyBatch struct{}
 
 // DirtyBuffer coalesces dirty observations into debounced replan signals for
 // the snapshot-first runtime. It deliberately does not preserve path subsets or
 // event history because the runtime always replans from committed current truth.
 type DirtyBuffer struct {
-	mu          sync.Mutex // guards dirty, fullRefresh, and notify
-	dirty       bool
-	fullRefresh bool
-	notify      chan struct{}
-	logger      *slog.Logger
-	newTimer    func(time.Duration) debounceTimer
+	mu       sync.Mutex // guards dirty and notify
+	dirty    bool
+	notify   chan struct{}
+	logger   *slog.Logger
+	newTimer func(time.Duration) debounceTimer
 	// newDeadlineTimer builds the max-wait timer; a separate seam so tests
 	// can drive the quiet-period timer and the deadline independently.
 	newDeadlineTimer func(time.Duration) debounceTimer
@@ -111,29 +107,16 @@ func (b *DirtyBuffer) MarkDirty() {
 	b.signalNewLocked()
 }
 
-func (b *DirtyBuffer) MarkFullRefresh() {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-
-	b.fullRefresh = true
-	b.signalNewLocked()
-}
-
 func (b *DirtyBuffer) FlushImmediate() *DirtyBatch {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 
-	if !b.dirty && !b.fullRefresh {
+	if !b.dirty {
 		return nil
 	}
-
-	batch := &DirtyBatch{
-		FullRefresh: b.fullRefresh,
-	}
 	b.dirty = false
-	b.fullRefresh = false
 
-	return batch
+	return &DirtyBatch{}
 }
 
 func (b *DirtyBuffer) FlushDebounced(ctx context.Context, debounce time.Duration) <-chan DirtyBatch {
@@ -243,8 +226,7 @@ func (b *DirtyBuffer) flushTo(ctx context.Context, out chan<- DirtyBatch, becaus
 	if batch == nil {
 		return true
 	}
-	b.logger.Debug("changes noticed, asking for a new plan",
-		slog.String("because", because), slog.Bool("full_refresh", batch.FullRefresh))
+	b.logger.Debug("changes noticed, asking for a new plan", slog.String("because", because))
 
 	select {
 	case out <- *batch:
@@ -266,9 +248,7 @@ func (b *DirtyBuffer) finalDrain(out chan<- DirtyBatch) {
 	default:
 		// Debug: only reachable on shutdown; the next start rescans, so the
 		// dropped batch loses nothing.
-		b.logger.Debug("dirty buffer final drain discarded: output channel full",
-			slog.Bool("full_refresh", batch.FullRefresh),
-		)
+		b.logger.Debug("dirty buffer final drain discarded: output channel full")
 	}
 }
 

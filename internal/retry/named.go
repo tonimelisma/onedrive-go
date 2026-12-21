@@ -37,6 +37,8 @@ const (
 	watchLocalMaxDelay         = 30 * time.Second
 	watchRemoteBaseDelay       = 5 * time.Second
 	watchRemoteMaxDelay        = 5 * time.Minute
+	fullRefreshBaseDelay       = 1 * time.Minute
+	fullRefreshMaxDelay        = 1 * time.Hour
 )
 
 // DeltaPagePolicy is the bounded retry for one page of the change list when
@@ -205,6 +207,20 @@ func WatchRemotePolicy() Policy {
 		MaxAttempts: infiniteAttempts,
 		Base:        watchRemoteBaseDelay,
 		Max:         watchRemoteMaxDelay,
+		Multiplier:  standardMultiplier,
+		Jitter:      noJitter,
+	}
+}
+
+// FullRefreshPolicy is the watch's backoff between tries of a full check of
+// OneDrive that failed (engine_watch_maintenance.go). Infinite attempts, 1m
+// base, 1h max, 2x multiplier, no jitter: the check lists the whole drive, so
+// its retries are far apart, and it is due only once a day.
+func FullRefreshPolicy() Policy {
+	return Policy{
+		MaxAttempts: infiniteAttempts,
+		Base:        fullRefreshBaseDelay,
+		Max:         fullRefreshMaxDelay,
 		Multiplier:  standardMultiplier,
 		Jitter:      noJitter,
 	}

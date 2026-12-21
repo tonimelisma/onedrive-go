@@ -17,7 +17,6 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
 	"github.com/tonimelisma/onedrive-go/internal/graph"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
-	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncobserve"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncplan"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncstoretest"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
@@ -419,7 +418,7 @@ func TestRunSteadyStateReplan_PrunesStaleDurableRuntimeStateLikeBootstrapCurrent
 	applied, err := rt.runSteadyStateReplan(ctx, &watchPipeline{
 		bl:   dirtyBaseline,
 		mode: syncdomain.SyncBidirectional,
-	}, syncobserve.DirtyBatch{})
+	})
 	require.NoError(t, err)
 	assert.True(t, applied)
 	assert.Empty(t, rt.currentOutbox())
@@ -583,7 +582,7 @@ func TestRunSteadyStateReplan_UnclassifiedRowEndsTheReplanNamingThePath(t *testi
 	syncfixture.WriteLocalFile(t, syncRoot, "new.txt", "local content")
 
 	rt := testWatchRuntime(t, eng)
-	applied, err := rt.runSteadyStateReplan(ctx, &watchPipeline{bl: bl, mode: syncdomain.SyncBidirectional}, syncobserve.DirtyBatch{})
+	applied, err := rt.runSteadyStateReplan(ctx, &watchPipeline{bl: bl, mode: syncdomain.SyncBidirectional})
 	require.ErrorIs(t, err, syncplan.ErrUnclassifiedPlan)
 	require.ErrorContains(t, err, "sync: watch replan build_current_plan: "+unclassifiedNewFileError)
 	assert.False(t, applied)

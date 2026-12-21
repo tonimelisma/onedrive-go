@@ -182,18 +182,17 @@ func (rt *watchRuntime) runPendingWatchReplan(
 
 	pendingStartedAt := rt.pendingReplanStartedAt()
 	rt.advancePendingReplanDrainIdleTracking()
-	batch, ok := rt.takePendingReplan()
-	if !ok {
+	if !rt.takePendingReplan() {
 		return false, nil
 	}
 	rt.emitRuntimeDebugEvent(engineDebugEventRunningActionsDrained, "", 0, pendingStartedAt)
 
-	applied, err := rt.runSteadyStateReplan(ctx, p, batch)
+	applied, err := rt.runSteadyStateReplan(ctx, p)
 	if err != nil {
 		return true, err
 	}
 	if !applied {
-		return true, rt.rescheduleReplanIntent(batch)
+		return true, rt.rescheduleReplanIntent()
 	}
 
 	return true, nil
@@ -210,11 +209,11 @@ func (rt *watchRuntime) runNonDrainingWatchStep(
 	}
 
 	select {
-	case batch, ok := <-p.replanReady:
+	case _, ok := <-p.replanReady:
 		if rt.beginWatchDrainIfContextCanceled(ctx) {
 			return false, nil
 		}
-		return rt.handleWatchReplanSignal(ctx, p, batch, ok)
+		return rt.handleWatchReplanSignal(ctx, p, ok)
 	default:
 	}
 
@@ -237,11 +236,11 @@ func (rt *watchRuntime) runNonDrainingWatchStep(
 	case dispatchCh <- rt.outboxEntry(next):
 		rt.handleWatchDispatch(next)
 		return false, nil
-	case batch, ok := <-p.replanReady:
+	case _, ok := <-p.replanReady:
 		if rt.beginWatchDrainIfContextCanceled(ctx) {
 			return false, nil
 		}
-		return rt.handleWatchReplanSignal(ctx, p, batch, ok)
+		return rt.handleWatchReplanSignal(ctx, p, ok)
 	case completion, ok := <-p.completions:
 		return rt.handleWatchCompletionSignal(ctx, p, &completion, ok)
 	case batch, ok := <-recvIf(observe, rt.resources.localBatches):
@@ -292,7 +291,6 @@ func (rt *watchRuntime) handleWatchDispatch(next int) {
 func (rt *watchRuntime) handleWatchReplanSignal(
 	ctx context.Context,
 	p *watchPipeline,
-	batch syncobserve.DirtyBatch,
 	ok bool,
 ) (bool, error) {
 	if !ok {
@@ -303,7 +301,7 @@ func (rt *watchRuntime) handleWatchReplanSignal(
 		return false, errors.New("sync: dirty scheduler stopped unexpectedly")
 	}
 
-	return false, rt.handleWatchReplanReady(ctx, p, batch)
+	return false, rt.handleWatchReplanReady(ctx, p)
 }
 
 func (rt *watchRuntime) handleWatchCompletionSignal(
@@ -545,19 +543,18 @@ func (rt *watchRuntime) dispatchChannelForOutbox() (chan<- *syncdomain.TrackedAc
 func (rt *watchRuntime) handleWatchReplanReady(
 	ctx context.Context,
 	p *watchPipeline,
-	batch syncobserve.DirtyBatch,
 ) error {
 	if !rt.canPrepareNow() {
-		rt.queuePendingReplan(batch)
+		rt.queuePendingReplan()
 		return nil
 	}
 
-	applied, err := rt.runSteadyStateReplan(ctx, p, batch)
+	applied, err := rt.runSteadyStateReplan(ctx, p)
 	if err != nil {
 		return err
 	}
 	if !applied {
-		return rt.rescheduleReplanIntent(batch)
+		return rt.rescheduleReplanIntent()
 	}
 	return nil
 }

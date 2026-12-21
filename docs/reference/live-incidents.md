@@ -64,6 +64,7 @@ the product fix and the broader tests named, not on a dedicated test.
 | --- | --- | --- | --- | --- | --- |
 | LI-20261221-08 | Folders OneDrive turned inside out never synced when it made something new in the inner one | fixed | product bug | 2026-12-21 | no |
 | LI-20261221-07 | A folder's move waited for ever for a new folder that held its place | fixed | product bug | 2026-12-21 | no |
+| LI-20261221-09 | A running watch never repeated a full check of OneDrive that had failed | fixed | product bug | 2026-12-21 | no |
 | LI-20261221-06 | A folder made again here never took a change of case made on OneDrive on a disk that ignores case | fixed | product bug | 2026-12-21 | no |
 | LI-20261221-05 | A second change of a file renamed here was refused until the next poll of OneDrive | fixed | product bug | 2026-12-21 | no |
 | LI-20261221-04 | A conflict copy whose download failed renamed the file on OneDrive | fixed | product bug | 2026-12-21 | no |
@@ -173,6 +174,25 @@ the product fix and the broader tests named, not on a dedicated test.
   (`TestPlannerPairs_AFolderWhoseMoveHereIsUndoneSetsANewFolderWithContentAside`,
   `TestPlannerPairs_AFolderMadeAgainHereGivesWayToTheOneOneDriveMovedOntoItsPath`,
   `TestPlannerModel_AFolderMoveNeverWaitsForANewFolderThatHoldsSomething`).
+
+## LI-20261221-09: A running watch never repeated a full check of OneDrive that had failed
+
+- Seen: seeds 3120008, 3130039 and 3200012 of `TestModel_WatchModeConverges`
+  in the Linux seed sweeps of 2026-12-21: the two sides stayed different while
+  the engine had nothing to do. Seed 3120008 failed so on a Mac too.
+- Evidence: a poll in which the change list expired listed the drive again.
+  OneDrive had replaced a file, and the lookup of the old item timed out, so
+  its row was kept and the new item read as a second one under its name, to
+  be judged by a full check due in 15 minutes. That check failed too: "Full
+  check of OneDrive for changes failed; will retry". No later check followed.
+- Cause: the failed check only marked the next replan as a full refresh, which
+  the replan logged and ignored, and only a check that succeeded armed the next
+  one. In production the daily check stopped the same way after one failure,
+  until a restart or a change that asks for one.
+- Fix: a failed check is armed again on a backoff from 1 minute to 1 hour, and
+  the mark nothing read is gone
+  (`TestRunFullRemoteRefreshAsync_AFailedCheckRunsAgainOnABackoff`,
+  `TestHandleRemoteObservationBatch_FullRefreshApplyFailureRunsTheCheckAgain`).
 
 ## LI-20261221-06: A folder made again here never took a change of case made on OneDrive on a disk that ignores case
 

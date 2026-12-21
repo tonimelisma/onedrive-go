@@ -22,6 +22,7 @@
 //   - [DriveDiscoveryPolicy]: Transient 403 retry during drive enumeration — 5 attempts.
 //   - [WatchLocalPolicy]: Local observer error backoff — infinite, 1s-30s, no jitter.
 //   - [WatchRemotePolicy]: Remote observer error backoff — infinite, 5s-dynamic, no jitter.
+//   - [FullRefreshPolicy]: Failed full check of OneDrive in watch mode — infinite, 1m-1h, no jitter.
 //
 // # Exclusions
 //

@@ -631,35 +631,56 @@ func TestRunFullRemoteRefreshAsync_NoChanges(t *testing.T) {
 
 	batch := testWatchRuntime(t, e).resources.dirtyBuf.FlushImmediate()
 	require.NotNil(t, batch, "remote refresh should mark dirty work for the watch loop")
-	assert.False(t, batch.FullRefresh)
 }
 
-// Validates: R-2.1.6
-func TestRunFullRemoteRefreshAsync_DeltaError(t *testing.T) {
+// Validates: R-2.8.4
+//
+// A full check that fails runs again after a minute, twice as long after each
+// further failure, and plans nothing: it changed nothing. The first one that
+// succeeds brings the daily cadence back, and the next failure starts at a
+// minute again.
+func TestRunFullRemoteRefreshAsync_AFailedCheckRunsAgainOnABackoff(t *testing.T) {
 	t.Parallel()
 
-	mock := &syncfixture.EngineMockClient{
-		DeltaFn: func(_ context.Context, _ driveid.ID, _ string) (*graph.DeltaPage, error) {
-			return nil, errors.New("delta unavailable")
+	fail := true
+	eng, _ := newTestEngine(t, &syncfixture.EngineMockClient{
+		DeltaFn: func(_ context.Context, driveID driveid.ID, _ string) (*graph.DeltaPage, error) {
+			if fail {
+				return nil, errors.New("delta unavailable")
+			}
+			return &graph.DeltaPage{
+				Items: []graph.Item{{ID: "root", IsRoot: true, DriveID: driveID}}, DeltaLink: "token",
+			}, nil
 		},
+	})
+	ctx := t.Context()
+	bl, err := eng.baseline.Load(ctx)
+	require.NoError(t, err)
+	setupWatchEngine(t, eng)
+	clock := syncfixture.NewManualClock(time.Date(2026, 4, 22, 9, 0, 0, 0, time.UTC))
+	installManualClockForTestEngine(eng, clock)
+	rt := testWatchRuntime(t, eng)
+	rt.resources.dirtyBuf = syncobserve.NewDirtyBufferForTest(eng.logger)
+	refresh := func() {
+		runFullRemoteRefreshAsyncForTest(t, eng, ctx, bl)
+		waitForRefreshDone(t, ctx, eng)
 	}
 
-	e, _ := newTestEngine(t, mock)
-	ctx := t.Context()
+	for _, wait := range []time.Duration{time.Minute, 2 * time.Minute, 4 * time.Minute} {
+		refresh()
+		require.True(t, clock.HasPendingTimerAt(clock.Now().Add(wait)), "the failed check is due again in %s", wait)
+		assert.Nil(t, rt.resources.dirtyBuf.FlushImmediate(), "a failed check asks for no plan")
+		clock.Advance(wait)
+		syncfixture.ReceiveWithin(t, rt.resources.refreshCh, "the failed check's next try")
+	}
 
-	bl, err := e.baseline.Load(ctx)
-	require.NoError(t, err)
+	fail = false
+	refresh()
+	assert.True(t, clock.HasPendingTimerAt(clock.Now().Add(syncdomain.FullRemoteRefreshInterval)), "the daily cadence is back")
 
-	setupWatchEngine(t, e)
-	testWatchRuntime(t, e).resources.dirtyBuf = syncobserve.NewDirtyBufferForTest(e.logger)
-
-	// Should not panic — error is logged and function returns.
-	runFullRemoteRefreshAsyncForTest(t, e, ctx, bl)
-	waitForRefreshDone(t, t.Context(), e)
-
-	batch := testWatchRuntime(t, e).resources.dirtyBuf.FlushImmediate()
-	require.NotNil(t, batch)
-	assert.True(t, batch.FullRefresh)
+	fail = true
+	refresh()
+	assert.True(t, clock.HasPendingTimerAt(clock.Now().Add(time.Minute)), "a new run of failures starts over")
 }
 
 // Validates: R-2.8.4
@@ -806,7 +827,6 @@ func TestRunFullRemoteRefreshAsync_FeedsBuffer(t *testing.T) {
 
 	batch := testWatchRuntime(t, e).resources.dirtyBuf.FlushImmediate()
 	require.NotNil(t, batch, "dirty scheduler should contain a coarse dirty signal from reconciliation")
-	assert.False(t, batch.FullRefresh)
 }
 
 // Validates: R-2.1.2
@@ -829,7 +849,6 @@ func TestWatchDirtyScheduling_PathFanoutStillProducesOneCoarseDirtySignal(t *tes
 
 	batch := rt.resources.dirtyBuf.FlushImmediate()
 	require.NotNil(t, batch)
-	assert.False(t, batch.FullRefresh)
 	assert.Nil(t, rt.resources.dirtyBuf.FlushImmediate())
 }
 
@@ -882,7 +901,6 @@ func TestWatchLoop_RefreshTick_RunsPeriodicFullRemoteRefreshThroughResultHandoff
 
 	batch := rt.resources.dirtyBuf.FlushImmediate()
 	require.NotNil(t, batch)
-	assert.False(t, batch.FullRefresh)
 
 	select {
 	case ta := <-ready:
@@ -960,7 +978,6 @@ func TestRunFullRemoteRefreshAsync_ShutdownAfterCommit(t *testing.T) {
 
 	batch := testWatchRuntime(t, e).resources.dirtyBuf.FlushImmediate()
 	require.NotNil(t, batch, "shutdown-aware early exit should request a fresh replan")
-	assert.True(t, batch.FullRefresh)
 }
 
 func TestRunFullReconciliationAsync_SkipLogPromotedToInfo(t *testing.T) {

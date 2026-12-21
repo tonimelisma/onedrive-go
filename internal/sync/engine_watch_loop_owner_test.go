@@ -295,7 +295,7 @@ func TestWatchRuntime_PendingReplanLocalObservationFailureReschedulesDirtySignal
 	require.NotNil(t, queued)
 	rt.sched.Queued(queued)
 	rt.replaceOutbox([]*syncdomain.TrackedAction{queued})
-	rt.queuePendingReplan(syncobserve.DirtyBatch{FullRefresh: true})
+	rt.queuePendingReplan()
 	require.Empty(t, rt.currentOutbox())
 	require.Zero(t, rt.sched.QueuedCountForTest())
 	require.NoError(t, os.RemoveAll(syncRoot))
@@ -313,47 +313,33 @@ func TestWatchRuntime_PendingReplanLocalObservationFailureReschedulesDirtySignal
 	assert.Equal(t, 1, rt.sched.InFlight(), "retired outbox must stay retired after failed replacement replan")
 	batch := rt.resources.dirtyBuf.FlushImmediate()
 	require.NotNil(t, batch)
-	assert.True(t, batch.FullRefresh)
 }
 
 // Validates: R-2.8.6
 func TestWatchRuntime_IdleReplanLocalObservationFailureReschedulesDirtySignal(t *testing.T) {
 	t.Parallel()
 
-	for _, tc := range []struct {
-		name        string
-		fullRefresh bool
-	}{
-		{name: "dirty", fullRefresh: false},
-		{name: "full_refresh", fullRefresh: true},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
+	eng, syncRoot := newTestEngine(t, &syncfixture.EngineMockClient{})
+	setupWatchEngine(t, eng)
+	rt := testWatchRuntime(t, eng)
+	rt.resources.dirtyBuf = syncobserve.NewDirtyBufferForTest(eng.logger)
+	bl, err := eng.baseline.Load(t.Context())
+	require.NoError(t, err)
+	require.NoError(t, os.RemoveAll(syncRoot))
 
-			eng, syncRoot := newTestEngine(t, &syncfixture.EngineMockClient{})
-			setupWatchEngine(t, eng)
-			rt := testWatchRuntime(t, eng)
-			rt.resources.dirtyBuf = syncobserve.NewDirtyBufferForTest(eng.logger)
-			bl, err := eng.baseline.Load(t.Context())
-			require.NoError(t, err)
-			require.NoError(t, os.RemoveAll(syncRoot))
+	err = rt.handleWatchReplanReady(t.Context(), &watchPipeline{
+		bl:   bl,
+		mode: syncdomain.SyncBidirectional,
+	})
 
-			err = rt.handleWatchReplanReady(t.Context(), &watchPipeline{
-				bl:   bl,
-				mode: syncdomain.SyncBidirectional,
-			}, syncobserve.DirtyBatch{FullRefresh: tc.fullRefresh})
-
-			require.NoError(t, err)
-			assert.False(t, rt.hasPendingReplan())
-			assert.Empty(t, rt.currentOutbox())
-			assert.Zero(t, rt.sched.QueuedCountForTest())
-			assert.Equal(t, 0, rt.sched.RunningCount())
-			assert.Equal(t, 0, rt.sched.InFlight())
-			batch := rt.resources.dirtyBuf.FlushImmediate()
-			require.NotNil(t, batch)
-			assert.Equal(t, tc.fullRefresh, batch.FullRefresh)
-		})
-	}
+	require.NoError(t, err)
+	assert.False(t, rt.hasPendingReplan())
+	assert.Empty(t, rt.currentOutbox())
+	assert.Zero(t, rt.sched.QueuedCountForTest())
+	assert.Equal(t, 0, rt.sched.RunningCount())
+	assert.Equal(t, 0, rt.sched.InFlight())
+	batch := rt.resources.dirtyBuf.FlushImmediate()
+	require.NotNil(t, batch)
 }
 
 // Validates: R-2.8.6, R-6.6.17
@@ -376,7 +362,7 @@ func TestWatchRuntime_QueuePendingReplanRetiresOldOutbox(t *testing.T) {
 	rt.sched.Queued(queued)
 	rt.replaceOutbox([]*syncdomain.TrackedAction{queued})
 
-	rt.queuePendingReplan(syncobserve.DirtyBatch{})
+	rt.queuePendingReplan()
 
 	assert.True(t, rt.hasPendingReplan())
 	assert.True(t, rt.canPrepareNow())
@@ -437,7 +423,7 @@ func TestWatchRuntime_PendingReplanRetiresDependentsReleasedByRunningAction(t *t
 	}, 2, []int64{1})
 	require.Nil(t, child)
 	rt.sched.Running(root)
-	rt.queuePendingReplan(syncobserve.DirtyBatch{})
+	rt.queuePendingReplan()
 	advance(10 * time.Millisecond)
 
 	err = rt.handleWatchActionCompletion(t.Context(), &watchPipeline{bl: bl}, &syncdomain.ActionCompletion{

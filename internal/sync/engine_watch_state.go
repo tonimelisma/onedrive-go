@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/tonimelisma/onedrive-go/internal/perf"
+	"github.com/tonimelisma/onedrive-go/internal/retry"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncobserve"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncshortcut"
@@ -15,7 +16,6 @@ import (
 type watchLoopState struct {
 	phase                         watchPhase
 	outbox                        []*syncdomain.TrackedAction
-	pendingReplan                 syncobserve.DirtyBatch
 	hasPendingReplan              bool
 	pendingReplanAt               time.Time
 	pendingReplanDrainIdleAt      time.Time
@@ -135,8 +135,10 @@ type watchResources struct {
 	// stable for the runtime lifetime because timer callbacks and refresh
 	// goroutines send through them asynchronously; the loop disables select cases
 	// by phase instead of racing those senders by niling channel fields.
-	refreshActive  bool
-	refreshTimer   syncdomain.SyncTimer
+	refreshActive bool
+	refreshTimer  syncdomain.SyncTimer
+	// refreshBackoff spaces the tries of a full refresh that keeps failing.
+	refreshBackoff *retry.Backoff
 	refreshCh      chan time.Time
 	refreshResults chan syncobserve.RemoteObservationBatch
 
@@ -174,6 +176,7 @@ func newWatchRuntime(engine *Engine) *watchRuntime {
 		},
 		resources: watchResources{
 			refreshCh:          make(chan time.Time, 1),
+			refreshBackoff:     retry.NewBackoff(retry.FullRefreshPolicy(), nil),
 			refreshResults:     make(chan syncobserve.RemoteObservationBatch, 1),
 			heldDeleteConfirms: engine.heldDeleteConfirms,
 		},
@@ -263,7 +266,7 @@ func (rt *watchRuntime) canPrepareNow() bool {
 	return len(rt.loop.outbox) == 0 && rt.sched.RunningCount() == 0
 }
 
-func (rt *watchRuntime) queuePendingReplan(batch syncobserve.DirtyBatch) {
+func (rt *watchRuntime) queuePendingReplan() {
 	wasPending := rt.loop.hasPendingReplan
 	rt.loop.hasPendingReplan = true
 	if !wasPending {
@@ -274,11 +277,7 @@ func (rt *watchRuntime) queuePendingReplan(batch syncobserve.DirtyBatch) {
 			slog.String("run_id", rt.runID),
 			slog.Int("running", rt.sched.RunningCount()),
 			slog.Int("queued", len(rt.currentOutbox())),
-			slog.Bool("full_refresh", batch.FullRefresh),
 		)
-	}
-	if batch.FullRefresh {
-		rt.loop.pendingReplan.FullRefresh = true
 	}
 	rt.retireOutboxForPendingReplan()
 }
@@ -287,19 +286,17 @@ func (rt *watchRuntime) hasPendingReplan() bool {
 	return rt.loop.hasPendingReplan
 }
 
-func (rt *watchRuntime) takePendingReplan() (syncobserve.DirtyBatch, bool) {
+func (rt *watchRuntime) takePendingReplan() bool {
 	if !rt.hasPendingReplan() {
-		return syncobserve.DirtyBatch{}, false
+		return false
 	}
 
-	batch := rt.loop.pendingReplan
-	rt.loop.pendingReplan = syncobserve.DirtyBatch{}
 	rt.loop.hasPendingReplan = false
 	rt.loop.pendingReplanAt = time.Time{}
 	rt.loop.pendingReplanDrainIdleAt = time.Time{}
 	rt.loop.pendingReplanDrainIdleWorkers = 0
 
-	return batch, true
+	return true
 }
 
 func (rt *watchRuntime) pendingReplanStartedAt() time.Time {
@@ -404,15 +401,11 @@ func (rt *watchRuntime) advancePendingReplanDrainIdleTracking() {
 	rt.loop.pendingReplanDrainIdleWorkers = rt.idleWorkers()
 }
 
-func (rt *watchRuntime) rescheduleReplanIntent(batch syncobserve.DirtyBatch) error {
+func (rt *watchRuntime) rescheduleReplanIntent() error {
 	if rt.resources.dirtyBuf == nil {
 		return errors.New("sync: reschedule watch replan: dirty buffer not initialized")
 	}
-	rt.deps.logger.Debug("the new plan was not made; trying again", slog.Bool("full_refresh", batch.FullRefresh))
-	if batch.FullRefresh {
-		rt.resources.dirtyBuf.MarkFullRefresh()
-		return nil
-	}
+	rt.deps.logger.Debug("the new plan was not made; trying again")
 	rt.resources.dirtyBuf.MarkDirty()
 	return nil
 }

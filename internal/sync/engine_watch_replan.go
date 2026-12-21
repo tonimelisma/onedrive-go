@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/tonimelisma/onedrive-go/internal/perf"
-	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncobserve"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 )
 
@@ -24,15 +23,13 @@ import (
 func (rt *watchRuntime) runSteadyStateReplan(
 	ctx context.Context,
 	p *watchPipeline,
-	batch syncobserve.DirtyBatch,
 ) (bool, error) {
 	if p == nil || p.bl == nil {
 		return false, errors.New("sync: steady-state replan requires loaded baseline")
 	}
 
 	rt.deps.logger.Debug("processing watch steady-state replan",
-		slog.Bool("dirty_signal", true),
-		slog.Bool("full_refresh", batch.FullRefresh),
+		slog.String("run_id", rt.runID),
 	)
 	rt.deps.perf.RecordWatchBatch(1)
 

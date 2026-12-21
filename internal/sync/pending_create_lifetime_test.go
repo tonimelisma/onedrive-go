@@ -1056,7 +1056,7 @@ func TestWatch_ReplanWaitsWhileAnUploadRunsBeforeItPrunesPendingCreates(t *testi
 		View: &syncdomain.PathView{Path: "doc.txt"},
 	})
 
-	w.rt.queuePendingReplan(syncobserve.DirtyBatch{})
+	w.rt.queuePendingReplan()
 	replanned, err := w.rt.runPendingWatchReplan(t.Context(), &watchPipeline{bl: w.bl})
 	require.NoError(t, err)
 	assert.False(t, replanned, "no replan, so no prune, while the upload runs")

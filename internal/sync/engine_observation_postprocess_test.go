@@ -378,8 +378,11 @@ func TestCommitLocalScan_ReturnsErrorOnFailure(t *testing.T) {
 	require.Error(t, err)
 }
 
-// Validates: R-2.1.2
-func TestHandleRemoteObservationBatch_FullRefreshApplyFailureMarksDirtyForRetry(t *testing.T) {
+// Validates: R-2.8.4
+//
+// A full check whose result could not be saved runs again after a minute, and
+// a new plan reads what of it was saved.
+func TestHandleRemoteObservationBatch_FullRefreshApplyFailureRunsTheCheckAgain(t *testing.T) {
 	t.Parallel()
 
 	eng, _ := newTestEngine(t, &syncfixture.EngineMockClient{})
@@ -400,13 +403,13 @@ func TestHandleRemoteObservationBatch_FullRefreshApplyFailureMarksDirtyForRetry(
 	)
 	batch.Source = syncobserve.RemoteObservationBatchFullRefresh
 	batch.ArmFullRefreshTimer = true
-	batch.MarkFullRefreshIfIdle = true
+	clock := syncfixture.NewManualClock(time.Date(2026, 4, 22, 9, 0, 0, 0, time.UTC))
+	installManualClockForTestEngine(eng, clock)
 	err := rt.handleRemoteObservationBatch(ctx, &batch)
 	require.NoError(t, err)
 
-	dirty := rt.resources.dirtyBuf.FlushImmediate()
-	require.NotNil(t, dirty)
-	assert.True(t, dirty.FullRefresh)
+	assert.NotNil(t, rt.resources.dirtyBuf.FlushImmediate())
+	assert.True(t, clock.HasPendingTimerAt(clock.Now().Add(time.Minute)))
 }
 
 // Validates: R-2.10.4

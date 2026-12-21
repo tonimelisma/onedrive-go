@@ -67,7 +67,7 @@ func TestWatchRuntime_SafetyScanWithoutNewTruthKeepsAdmittedPlan(t *testing.T) {
 	rt.resources.dirtyBuf = syncobserve.NewDirtyBufferForTest(eng.logger)
 	pipe := &watchPipeline{bl: bl, mode: syncdomain.SyncBidirectional}
 
-	applied, err := rt.runSteadyStateReplan(ctx, pipe, syncobserve.DirtyBatch{})
+	applied, err := rt.runSteadyStateReplan(ctx, pipe)
 	require.NoError(t, err)
 	require.True(t, applied)
 	require.Len(t, rt.currentOutbox(), 1, "the edit is planned as one upload")
@@ -99,7 +99,7 @@ func TestWatchRuntime_SafetyScanWithoutNewTruthKeepsAdmittedPlan(t *testing.T) {
 	// it, and the ready replan retired the admitted upload for a plan that
 	// could only come out identical.
 	if flushed := rt.resources.dirtyBuf.FlushImmediate(); flushed != nil {
-		require.NoError(t, rt.handleWatchReplanReady(ctx, pipe, *flushed))
+		require.NoError(t, rt.handleWatchReplanReady(ctx, pipe))
 	}
 
 	assert.False(t, rt.hasPendingReplan(), "a rescan that changed no committed truth schedules no replan")

@@ -231,7 +231,7 @@ func (rt *watchRuntime) initWatchInfra(
 	pool.Start(ctx, rt.cfg.transferWorkers)
 
 	// DirtyBuffer is the watch scheduler boundary. Observation marks coarse
-	// dirty/full-refresh signals only; snapshot refresh and planning happen
+	// dirty signals only; snapshot refresh and planning happen
 	// after debounce.
 	dirtyBuf := syncobserve.NewDirtyBufferOn(rt.deps.logger, rt.deps.clock)
 	rt.resources.dirtyBuf = dirtyBuf
