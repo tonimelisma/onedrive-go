@@ -271,6 +271,12 @@ func (rt *watchRuntime) queuePendingReplan(batch syncobserve.DirtyBatch) {
 		rt.loop.pendingReplanAt = rt.deps.now()
 		rt.startPendingReplanDrainIdleTracking(rt.loop.pendingReplanAt)
 		rt.emitRuntimeDebugEvent(engineDebugEventPendingReplanSet, "", 0, time.Time{})
+		rt.deps.logger.Debug("a new plan waits for the running actions to finish",
+			slog.String("run_id", rt.runID),
+			slog.Int("running", rt.sched.RunningCount()),
+			slog.Int("queued", len(rt.currentOutbox())),
+			slog.Bool("full_refresh", batch.FullRefresh),
+		)
 	}
 	if batch.FullRefresh {
 		rt.loop.pendingReplan.FullRefresh = true
@@ -326,6 +332,7 @@ func (rt *watchRuntime) retireOutboxForPendingReplan() {
 		// rebuilds dependency state from current truth.
 		rt.sched.Finished(ta)
 	}
+	rt.logRetiredForReplan(outbox)
 	rt.replaceOutbox(nil)
 	rt.deps.perf.RecordSuperseded(perf.SupersededSourcePendingReplanRetirement, len(outbox))
 	rt.emitRuntimeDebugEvent(engineDebugEventOldOutboxRetired, "", len(outbox), rt.pendingReplanStartedAt())
@@ -355,8 +362,15 @@ func (rt *watchRuntime) retireReadyFrontierForPendingReplan(ready []*syncdomain.
 	for _, ta := range ready {
 		rt.sched.Finished(ta)
 	}
+	rt.logRetiredForReplan(ready)
 	rt.deps.perf.RecordSuperseded(perf.SupersededSourcePendingReplanRetirement, len(ready))
 	rt.emitRuntimeDebugEvent(engineDebugEventOldOutboxRetired, "released_ready_frontier", len(ready), rt.pendingReplanStartedAt())
+}
+
+func (rt *watchRuntime) logRetiredForReplan(actions []*syncdomain.TrackedAction) {
+	for _, ta := range actions {
+		rt.deps.logger.Debug("action not run: a new plan replaces the one it is from", rt.actionLogFields(ta)...)
+	}
 }
 
 func (rt *watchRuntime) recordReplanWorkerIdle(phase perf.ReplanIdlePhase, start time.Time, idleWorkers int) {
@@ -395,6 +409,7 @@ func (rt *watchRuntime) rescheduleReplanIntent(batch syncobserve.DirtyBatch) err
 	if rt.resources.dirtyBuf == nil {
 		return errors.New("sync: reschedule watch replan: dirty buffer not initialized")
 	}
+	rt.deps.logger.Debug("the new plan was not made; trying again", slog.Bool("full_refresh", batch.FullRefresh))
 	if batch.FullRefresh {
 		rt.resources.dirtyBuf.MarkFullRefresh()
 		return nil
@@ -602,6 +617,10 @@ func (rt *watchRuntime) scheduleFollowUpIfSettled() {
 	}
 	f.pending = false
 	if rt.results.succeeded == f.succeededAt || rt.results.failed != f.failedAt {
+		rt.deps.logger.Debug("no follow-up plan: the last one made no progress or had failures",
+			slog.Int("succeeded", rt.results.succeeded-f.succeededAt),
+			slog.Int("failed", rt.results.failed-f.failedAt),
+		)
 		return
 	}
 	if f.streak+1 >= oneShotMaxPasses {

@@ -70,6 +70,12 @@ func (rt *watchRuntime) runDrainStep(
 	}
 
 	drainErr := rt.endStopDrain()
+	rt.deps.logger.Debug("shutdown drain ended",
+		slog.String("run_id", rt.runID),
+		slog.Bool("completions_closed", p.completions == nil),
+		slog.Int("observers", rt.resources.activeObservers),
+		slog.Bool("clean", err == nil && drainErr == nil),
+	)
 	if err != nil {
 		return done, err
 	}

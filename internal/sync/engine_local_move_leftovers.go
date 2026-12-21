@@ -29,6 +29,9 @@ func (e *Engine) settleLocalMoveLeftovers(ctx context.Context) {
 			slog.Any("error", err))
 		return
 	}
+	if len(intents) > 0 {
+		e.logger.Debug("checking local moves an earlier sync left unfinished", slog.Int("count", len(intents)))
+	}
 	for i := range intents {
 		if ctx.Err() != nil {
 			return
@@ -69,6 +72,8 @@ func settleLocalMoveLeftover(
 			append(attrs, slog.Any("error", oldErr))...)
 		return
 	case oldErr != nil, !oldInfo.Mode().IsRegular(), newErr != nil, !newInfo.Mode().IsRegular():
+		logger.Debug("an unfinished local move left nothing to remove; forgetting its record",
+			append(attrs, slog.Bool("old_name_exists", oldErr == nil), slog.Bool("new_name_exists", newErr == nil))...)
 		clearLocalMoveIntentAtStart(ctx, store, intent, logger)
 		return
 	}

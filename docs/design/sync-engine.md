@@ -2150,6 +2150,31 @@ reports each fact once (R-6.6.21, R-6.6.22, R-6.6.30):
   whose one bound cut records short is not quiet: it warns once, with their
   count.
 
+## Logging
+
+The JSON log file is on by default at Debug, so the engine logs enough there to
+reconstruct a run without repeating it (R-6.6.42):
+
+- A planned action is followed by its `run_id` and `action_id`: `action planned`
+  carries the facts of each side the plan decided it from, then `action
+  admitted` or the record that says what holds it, then `action dispatched`. An
+  action that never runs is named with what stopped it: a new plan, the
+  shutdown, or the action it waited for
+  (`TestEngineLog_FollowsEachActionFromThePlanToItsWorker`,
+  `TestEngineLog_NamesEachActionANewPlanRetires`).
+- Each phase of a pass (the OneDrive and local observations, the plan, its
+  execution, housekeeping) leaves a record with its counts and duration, and a
+  choice between two ways to do it leaves its reason, such as a full OneDrive
+  check rather than the change list
+  (`TestEngineLog_RecordsEachPhaseOfAPassAndNoChangeListPosition`).
+- Items are Debug, and Info holds what happens at most once per pass. A watch
+  records its lifecycle, each phase change included, and a poll that changed
+  nothing adds no item records (`TestEngineLog_FollowsTheWatchLifecycle`).
+- The saved change-list position is a pre-authenticated link and is never
+  logged; a record says only whether one is saved.
+- Pure code (planning helpers, classification, the scheduler) does not log; the
+  engine code that calls it logs what it answered.
+
 ## Activity Hook
 
 `Engine.SetActivityHook` reports each finished user-visible file action as an

@@ -86,6 +86,8 @@ func (ph *permissionHandler) handle403(
 	}
 
 	if ph.remoteRootItemID == "" {
+		ph.logger.Debug("handle403: not a shared folder, folder permissions not checked",
+			slog.String("path", failedPath))
 		return permissionEvidence{}, nil
 	}
 
@@ -224,6 +226,8 @@ func (ph *permissionHandler) walkPermissionBoundary(
 
 		parentPerms, parentErr := ph.permChecker.ListItemPermissions(ctx, remoteDriveID, parentID)
 		if parentErr != nil {
+			ph.logger.Debug("handle403: could not check a parent folder; the read-only boundary stays below it",
+				slog.String("path", parent), slog.String("boundary", boundary), slog.Any("error", parentErr))
 			break
 		}
 

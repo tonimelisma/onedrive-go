@@ -78,6 +78,7 @@ func (flow *observation) fullRemoteRefreshDelay(ctx context.Context) (time.Durat
 
 func (flow *observation) shouldRunFullRemoteRefresh(ctx context.Context, requested bool) (bool, error) {
 	if requested {
+		flow.logFullRemoteRefreshDecision(true, "requested")
 		return true, nil
 	}
 
@@ -85,12 +86,28 @@ func (flow *observation) shouldRunFullRemoteRefresh(ctx context.Context, request
 	if err != nil {
 		return false, fmt.Errorf("sync: reading observation state for full remote refresh: %w", err)
 	}
-	if state.Cursor == "" || !syncdomain.StoredTimeIsSet(state.NextFullRemoteRefreshAt) {
+	if state.Cursor == "" {
+		flow.logFullRemoteRefreshDecision(true, "no saved change-list position")
+		return true, nil
+	}
+	if !syncdomain.StoredTimeIsSet(state.NextFullRemoteRefreshAt) {
+		flow.logFullRemoteRefreshDecision(true, "no full check recorded")
 		return true, nil
 	}
 
 	dueAt := time.Unix(0, state.NextFullRemoteRefreshAt)
-	return !flow.deps.now().Before(dueAt), nil
+	if flow.deps.now().Before(dueAt) {
+		flow.logFullRemoteRefreshDecision(false, "not due", slog.Time("due_at", dueAt))
+		return false, nil
+	}
+	flow.logFullRemoteRefreshDecision(true, "due", slog.Time("due_at", dueAt))
+
+	return true, nil
+}
+
+func (flow *observation) logFullRemoteRefreshDecision(full bool, reason string, attrs ...any) {
+	flow.deps.logger.Debug("chose between a full check of OneDrive and its change list",
+		append([]any{slog.Bool("full_check", full), slog.String("reason", reason)}, attrs...)...)
 }
 
 func (rt *watchRuntime) armFullRefreshTimer(ctx context.Context) error {
@@ -187,6 +204,8 @@ func (rt *observation) performFullRemoteRefresh(
 			rt.deps.logger.Warn("Full check of OneDrive for changes failed; will retry",
 				slog.Any("error", err),
 			)
+		} else {
+			rt.deps.logger.Debug("periodic full remote refresh canceled", slog.Any("error", err))
 		}
 		result.MarkFullRefreshIfIdle = true
 		return result
@@ -240,4 +259,5 @@ func (rt *watchRuntime) applyRemoteRefreshResult(
 func (rt *watchRuntime) dropRemoteRefreshResultOnShutdown() {
 	rt.resources.refreshActive = false
 	rt.deps.emit(syncdomain.EngineDebugEvent{Type: engineDebugEventRemoteRefreshDroppedOnShutdown})
+	rt.deps.logger.Debug("full OneDrive check dropped: the sync is stopping; the next sync checks again")
 }

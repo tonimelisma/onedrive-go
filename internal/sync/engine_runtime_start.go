@@ -124,13 +124,21 @@ func (flow *engineFlow) registerPlanActions(plan *syncdomain.ActionPlan) []*sync
 			depIDs = append(depIDs, actionIDs[depIdx])
 		}
 
+		action := &plan.Actions[i]
+		flow.deps.logger.Debug("action planned", append(append(
+			flow.actionLogFields(&syncdomain.TrackedAction{Action: *action, ID: actionIDs[i]}),
+			slog.Any("waits_for", depIDs)),
+			plannedActionReasonFields(action)...)...)
 		if ta := flow.sched.WireDeps(actionIDs[i], depIDs); ta != nil {
 			initialReady = append(initialReady, ta)
 		}
 	}
 
 	flow.deps.logger.Info("runtime plan registered",
+		slog.String("run_id", flow.runID),
 		slog.Int("actions", len(plan.Actions)),
+		planCountsLogGroup(plan.Actions),
+		slog.Int("ready", len(initialReady)),
 	)
 
 	return initialReady

@@ -3,6 +3,7 @@ package sync
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"time"
 
 	"github.com/tonimelisma/onedrive-go/internal/perf"
@@ -120,13 +121,18 @@ func (flow *engineFlow) applyAdmissionDecisions(
 		case syncsched.AdmitNow:
 			flow.sched.Queued(ta)
 			dispatch = append(dispatch, ta)
+			flow.deps.logger.Debug("action admitted", flow.actionLogFields(ta)...)
 		case syncsched.HoldForRetry:
 			flow.sched.Hold(ta, syncsched.HeldRetry, syncdomain.ScopeKey{}, decision.NextRetryAt)
+			flow.deps.logger.Debug("action held until its retry time",
+				append(flow.actionLogFields(ta), slog.Time("next_retry_at", decision.NextRetryAt))...)
 		case syncsched.HoldForScope:
 			if err := flow.persistHeldScopeDecision(ctx, ta, decision); err != nil {
 				return dispatch, err
 			}
 			flow.sched.Hold(ta, syncsched.HeldScope, decision.ScopeKey, time.Time{})
+			flow.deps.logger.Debug("action held under a block scope",
+				append(flow.actionLogFields(ta), slog.String("scope_key", decision.ScopeKey.String()))...)
 		}
 	}
 
@@ -142,6 +148,12 @@ func (flow *engineFlow) applyAdmissionScopeClear(
 	if decision == nil || decision.ClearScopeKey.IsZero() {
 		return nil
 	}
+
+	flow.deps.logger.Debug("the block scope an action was held under does not cover it; the action leaves the scope",
+		slog.String("path", decision.RetryWorkKey.Path),
+		slog.String("action_type", decision.RetryWorkKey.ActionType.String()),
+		slog.String("scope_key", decision.ClearScopeKey.String()),
+	)
 
 	return flow.clearBlockedRetryWorkForScope(ctx, decision.RetryWorkKey, decision.ClearScopeKey)
 }

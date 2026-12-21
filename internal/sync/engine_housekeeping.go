@@ -53,10 +53,18 @@ type housekeeper struct {
 // only when the protected-root list was refreshed for this pass: a stale list
 // could let the parent delete a child mount's in-flight partials.
 func (h *housekeeper) afterSync(ctx context.Context) {
-	if h.refreshRoots(ctx) {
+	start := h.now()
+	h.logger.Debug("housekeeping starting")
+	refreshed := h.refreshRoots(ctx)
+	if refreshed {
 		h.cleanTransferArtifacts()
 	}
 	h.purgeExpiredTrash(true)
+	h.logger.Debug("housekeeping complete",
+		slog.Bool("checked_transfer_leftovers", refreshed),
+		slog.Bool("checked_trash", h.trash != nil),
+		slog.Duration("duration", h.now().Sub(start)),
+	)
 }
 
 // streakReport names one repeated step's failure streak and the three lines

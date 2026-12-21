@@ -47,7 +47,16 @@ const oneShotMaxPasses = 4
 // (beginRun).
 func (e *Engine) RunOnce(ctx context.Context, mode syncdomain.SyncMode, opts RunOptions) (_ *Report, err error) {
 	runCtx, end := e.beginRun(ctx)
-	defer func() { err = end(err) }()
+	start := e.nowFunc()
+	defer func() {
+		err = end(err)
+		// The caller reports the error; this record says the run is over.
+		e.logger.Debug("sync run ended",
+			slog.Bool("completed", err == nil),
+			slog.Bool("canceled", ctx.Err() != nil),
+			slog.Duration("duration", e.since(start)),
+		)
+	}()
 
 	return e.runOnce(runCtx, mode, opts)
 }
@@ -57,10 +66,7 @@ func (e *Engine) runOnce(ctx context.Context, mode syncdomain.SyncMode, opts Run
 	start := e.nowFunc()
 	runner := newOneShotRunner(e)
 
-	e.logger.Info("sync pass starting",
-		slog.String("mode", mode.String()),
-		slog.Bool("dry_run", opts.DryRun),
-	)
+	runner.logPassStarting(1, mode, opts)
 
 	bl, err := e.runStartup(ctx, runner.engineFlow)
 	if err != nil {
@@ -101,6 +107,7 @@ func (e *Engine) runOnce(ctx context.Context, mode syncdomain.SyncMode, opts Run
 		}
 		if !again {
 			stoppedAtPassBound = pass >= runner.hooks.oneShotPasses() && oneShotFollowUpWanted(ctx, result)
+			runner.logNoFurtherPass(ctx, pass, result, stoppedAtPassBound)
 			break
 		}
 		e.logger.Debug("running a follow-up sync pass for work the previous pass left",
@@ -120,10 +127,7 @@ func (e *Engine) runOnce(ctx context.Context, mode syncdomain.SyncMode, opts Run
 			return total, err
 		}
 		opts.ConfirmDeletes = false
-		e.logger.Info("sync pass starting",
-			slog.String("mode", mode.String()),
-			slog.Bool("dry_run", false),
-		)
+		runner.logPassStarting(pass+1, mode, opts)
 	}
 
 	if endErr := e.endOneShotRun(ctx, runner, opts, total, last, stoppedAtPassBound, executed); endErr != nil {
@@ -194,6 +198,11 @@ func (e *Engine) readIssuesTheRunLeft(ctx context.Context, report *Report) error
 	}
 	report.UnsyncedIssues = snapshot.UnsyncedIssueCount()
 	report.InterruptedRemovals = snapshot.InterruptedRemovalCount()
+	e.logger.Debug("read what the sync run left",
+		slog.Int("left_for_next_sync", report.LeftForNextSync),
+		slog.Int("unsynced_issues", report.UnsyncedIssues),
+		slog.Int("interrupted_removals", report.InterruptedRemovals),
+	)
 
 	return nil
 }
@@ -273,6 +282,7 @@ func (r *oneShotRunner) oneShotScopeWait(ctx context.Context, pass int, result o
 	}
 	left := result.report.LeftForNextSync + r.countWorkBlockedUnderPause(ctx)
 	if left == 0 {
+		r.deps.logger.Debug("OneDrive paused this drive, but no work waits for the pause to end")
 		return "", false
 	}
 	wait := trialAt.Sub(r.deps.now())
@@ -289,6 +299,7 @@ func (r *oneShotRunner) oneShotScopeWait(ctx context.Context, pass int, result o
 			slog.Int("left", left),
 		)
 		if err := r.waitFor(ctx, wait); err != nil {
+			r.deps.logger.Debug("the wait for OneDrive's pause to end was cut short", slog.Any("error", err))
 			return "", false
 		}
 	}
@@ -343,12 +354,12 @@ func (e *Engine) runOneShotLivePass(
 	if err != nil {
 		return oneShotPass{}, err
 	}
-	if err := runner.shortcuts.publishShortcutChildWorkSnapshot(ctx, runtime.ChildPublication); err != nil {
-		return oneShotPass{}, err
+	if publishErr := runner.shortcuts.publishShortcutChildWorkSnapshot(ctx, runtime.ChildPublication); publishErr != nil {
+		return oneShotPass{}, publishErr
 	}
 
 	// SQLite-derived plan approved — commit the deferred observation progress now.
-	if _, err := runner.commitPendingRemoteObservation(ctx, runtime.PendingRemoteObservation); err != nil {
+	if _, err = runner.commitPendingRemoteObservation(ctx, runtime.PendingRemoteObservation); err != nil {
 		return oneShotPass{}, err
 	}
 
@@ -361,7 +372,9 @@ func (e *Engine) runOneShotLivePass(
 
 	// Execute plan: run workers, drain results (failures, 403s, upload issues).
 	executeStart := e.nowFunc()
-	if err := runner.executePreparedPlan(ctx, runtime, bl); err != nil {
+	err = runner.executePreparedPlan(ctx, runtime, bl)
+	runner.logPlanExecuted(report, len(plan.Actions), e.since(executeStart), err)
+	if err != nil {
 		report.Duration = e.since(passStart)
 		e.collector().RecordExecute(len(plan.Actions), report.Succeeded, report.Failed, e.since(executeStart))
 		return oneShotPass{report: report}, err
@@ -403,6 +416,11 @@ func (e *Engine) runOnceDryRun(
 	}
 
 	e.emitPlannedActivity(runtime.Plan)
+	for i := range runtime.Plan.Actions {
+		action := &runtime.Plan.Actions[i]
+		e.logger.Debug("dry run: action planned, not run",
+			append(plannedActionLogFields(action), plannedActionReasonFields(action)...)...)
+	}
 
 	return e.completeDryRunReport(start, runtime.Report), nil
 }
@@ -583,6 +601,10 @@ func (flow *engineFlow) commitPendingRemoteObservation(
 		); err != nil {
 			return false, fmt.Errorf("sync: committing primary observation cursor: %w", err)
 		}
+		flow.deps.logger.Debug("saved the OneDrive change-list position",
+			slog.String("run_id", flow.runID),
+			slog.String("observation_mode", string(observation.ObservationMode)),
+		)
 	}
 	if observation.MarkFullRemoteRefresh {
 		if err := flow.deps.store.MarkFullRemoteRefresh(
@@ -603,6 +625,12 @@ func (flow *engineFlow) commitPendingRemoteObservation(
 		if err != nil {
 			return false, fmt.Errorf("sync: recording undecided orphans: %w", err)
 		}
+		flow.deps.logger.Debug("recorded a full OneDrive check",
+			slog.String("run_id", flow.runID),
+			slog.String("observation_mode", string(observation.ObservationMode)),
+			slog.Bool("orphans_undecided", observation.OrphansUndecided),
+			slog.Bool("deadline_changed", deadlineChanged),
+		)
 		if !observation.FullRefreshDueSoon {
 			return deadlineChanged, nil
 		}
@@ -619,6 +647,10 @@ func (flow *engineFlow) commitPendingRemoteObservation(
 		if err != nil {
 			return false, fmt.Errorf("sync: pulling full remote refresh forward: %w", err)
 		}
+		flow.deps.logger.Debug("OneDrive deleted a synced folder; the next full check comes soon",
+			slog.Duration("within", syncdomain.FullRefreshAfterFolderDeleteDelay),
+			slog.Bool("deadline_changed", deadlineChanged),
+		)
 
 		return deadlineChanged, nil
 	}
@@ -662,6 +694,11 @@ func (flow *observation) observeRemoteFullWithShortcutTopology(
 	bl syncdomain.BaselineView,
 	kind syncdomain.ResyncKind,
 ) (fullRemoteObservation, error) {
+	start := flow.deps.now()
+	flow.deps.logger.Debug("full OneDrive rescan starting",
+		slog.String("drive_id", flow.cfg.driveID.String()),
+		slog.Bool("missing_items_are_deletes", kind.OrphansAreDeletes()),
+	)
 	if err := flow.roots.refresh(ctx); err != nil {
 		return fullRemoteObservation{}, fmt.Errorf("sync: refresh shortcut protected roots: %w", err)
 	}
@@ -716,6 +753,8 @@ func (flow *observation) observeRemoteFullWithShortcutTopology(
 	flow.deps.logger.Info(summary,
 		slog.Int("total_events", len(events)),
 		slog.Int("orphans", len(orphans)),
+		slog.Bool("orphans_undecided", undecided),
+		slog.Duration("duration", flow.deps.since(start)),
 	)
 
 	return fullRemoteObservation{items: events, token: token, topology: topology, orphansUndecided: undecided}, nil

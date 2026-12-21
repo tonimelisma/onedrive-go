@@ -3,6 +3,7 @@ package sync
 import (
 	"context"
 	"fmt"
+	"log/slog"
 
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 )
@@ -16,9 +17,13 @@ func (e *Engine) runStartup(
 	ctx context.Context,
 	flow *engineFlow,
 ) (syncdomain.BaselineView, error) {
+	start := e.nowFunc()
 	hasAccountAuthRequirement, err := e.hasPersistedAccountAuthRequirement()
 	if err != nil {
 		return nil, err
+	}
+	if hasAccountAuthRequirement {
+		e.logger.Debug("the last sync recorded that sign-in is required; this start checks whether it still is")
 	}
 
 	proof, proofErr := e.proveDriveIdentity(ctx)
@@ -44,6 +49,11 @@ func (e *Engine) runStartup(
 	if err != nil {
 		return nil, fmt.Errorf("sync: loading baseline after startup preparation: %w", err)
 	}
+	e.logger.Debug("sync startup checks complete",
+		slog.String("run_id", flow.runID),
+		slog.Int("baseline_entries", bl.Len()),
+		slog.Duration("duration", e.since(start)),
+	)
 
 	return bl, nil
 }

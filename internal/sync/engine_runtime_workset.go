@@ -1,6 +1,8 @@
 package sync
 
 import (
+	"log/slog"
+
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 )
 
@@ -16,6 +18,12 @@ func (flow *engineFlow) initializeRuntimeState(runtime *runtimePlan) {
 			continue
 		}
 		activeScopes = append(activeScopes, syncdomain.ActiveScopeFromBlockScopeRow(runtime.BlockScopes[i]))
+		flow.deps.logger.Debug("block scope still active",
+			slog.String("run_id", flow.runID),
+			slog.String("scope_key", runtime.BlockScopes[i].Key.String()),
+			slog.Duration("trial_interval", runtime.BlockScopes[i].TrialInterval),
+			slog.Time("next_trial_at", runtime.BlockScopes[i].NextTrialAt),
+		)
 	}
 	flow.sched.Install(flow.cfg.poolSize, activeScopes)
 	// A target already under a throttle (or service) scope when the plan
