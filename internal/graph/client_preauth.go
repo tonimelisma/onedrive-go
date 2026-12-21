@@ -115,13 +115,16 @@ func (c *Client) logFailedAnswer(method, path string, resp *http.Response, body 
 func (c *Client) doPreAuth(
 	ctx context.Context, desc string, makeReq func() (*http.Request, error),
 ) (*http.Response, error) {
+	logTarget := preAuthLogTarget(desc)
 	if ctx.Err() != nil {
+		c.logPreAuthNotSent(logTarget, context.Cause(ctx))
 		// The cause, as below: a stall is retryable, a cancellation is not.
 		return nil, fmt.Errorf("graph: %s canceled before it was sent: %w: %w", desc, errRequestNotSent, context.Cause(ctx))
 	}
 
 	req, err := makeReq()
 	if err != nil {
+		c.logPreAuthNotSent(logTarget, err)
 		return nil, fmt.Errorf("%w: %w", errRequestNotSent, err)
 	}
 
@@ -141,11 +144,13 @@ func (c *Client) doPreAuth(
 		}
 	}
 
-	logTarget := preAuthLogTarget(desc)
 	req = retry.WithRequestLogTarget(req, logTarget)
 
 	resp, err := c.dispatchRequest(req)
 	if err != nil {
+		if errors.Is(err, errRequestNotSent) {
+			c.logPreAuthNotSent(logTarget, err)
+		}
 		if ctx.Err() != nil {
 			// The cause, not ctx.Err(): a transfer the stall watchdog
 			// abandoned is retryable, while context.Canceled reads as a
@@ -175,6 +180,14 @@ func (c *Client) doPreAuth(
 	return nil, graphErr
 }
 
+// logPreAuthNotSent records a pre-authenticated request that never left.
+func (c *Client) logPreAuthNotSent(logTarget string, err error) {
+	c.logger.Debug("request not sent",
+		slog.String("url", logTarget),
+		slog.Any("error", err),
+	)
+}
+
 // preAuthLogTarget is what the logs name the pre-authenticated request desc
 // by, never its URL, which carries a credential.
 func preAuthLogTarget(desc string) string {
@@ -196,9 +209,15 @@ func (c *Client) dispatchRequest(req *http.Request) (*http.Response, error) {
 // transport returned unsent because the throttle wait outlasts its deadline
 // (*retry.ThrottledError) carries errRequestNotSent and ErrThrottled: it is
 // the earlier 429's answer, and nothing was asked of OneDrive.
+//
+// Every request that left has exactly one outcome record here: "HTTP response
+// received" once the answer's headers are in, or "HTTP request failed". Its
+// duration covers the whole round trip, a retrying transport's attempts and
+// waits included.
 func (c *Client) dispatchRequestWith(client *http.Client, req *http.Request) (*http.Response, error) {
 	// Callers validate the request URL before dispatch: Graph base URLs are
 	// checked in NewClient and pre-auth URLs are validated at their boundary.
+	started := time.Now()
 	resp, err := c.closingRedirects(client).Do(req) //nolint:gosec // Request URLs are validated by the Graph/pre-auth boundary helpers.
 	if err != nil {
 		// net/http wraps transport failures in *url.Error, whose text carries
@@ -211,8 +230,23 @@ func (c *Client) dispatchRequestWith(client *http.Client, req *http.Request) (*h
 			return nil, fmt.Errorf("dispatching request: %w: %w: %w", errRequestNotSent, ErrThrottled, redacted)
 		}
 
+		c.logger.Debug("HTTP request failed",
+			slog.String("method", req.Method),
+			slog.String("url", retry.RequestLogTarget(req)),
+			slog.Duration("duration", time.Since(started)),
+			slog.Any("error", redacted),
+		)
+
 		return nil, fmt.Errorf("dispatching request: %w", redacted)
 	}
+
+	c.logger.Debug("HTTP response received",
+		slog.String("method", req.Method),
+		slog.String("url", retry.RequestLogTarget(req)),
+		slog.Int("status", resp.StatusCode),
+		slog.String("request_id", resp.Header.Get("request-id")),
+		slog.Duration("duration", time.Since(started)),
+	)
 
 	if resp.Body != nil {
 		resp.Body = newResponseBody(resp.Body, c.stallWindow(), c.logger)
@@ -257,6 +291,14 @@ func (c *Client) closingRedirects(client *http.Client) *http.Client {
 			)
 		}
 		next.Response.Body = http.NoBody
+
+		if err == nil {
+			// The host only: a redirect's URL can be a credential.
+			c.logger.Debug("following a redirect",
+				slog.Int("status", next.Response.StatusCode),
+				slog.String("host", next.URL.Hostname()),
+			)
+		}
 
 		return err
 	}

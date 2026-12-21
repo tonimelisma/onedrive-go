@@ -8,6 +8,7 @@ import (
 	"path"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/tonimelisma/onedrive-go/internal/synctree"
 )
@@ -29,6 +30,7 @@ func CleanStalePartials(
 	logger *slog.Logger,
 	opts TransferArtifactCleanupOptions,
 ) (int, error) {
+	started := time.Now()
 	deleted := 0
 	var failures []error
 	skipDirs := normalizePartialCleanupSkipDirs(opts.SkipDirs)
@@ -76,12 +78,13 @@ func CleanStalePartials(
 		removeErr := tree.Remove(relPath)
 		switch {
 		case removeErr == nil:
-			logger.Info("deleted stale partial file", slog.String("path", relPath))
+			logger.Debug("deleted stale partial file", slog.String("path", relPath))
 
 			deleted++
 		case errors.Is(removeErr, fs.ErrNotExist):
 			// Gone between the walk and the removal: nothing is left over,
 			// and this cleanup did not remove it.
+			logger.Debug("stale partial file was already gone", slog.String("path", relPath))
 		default:
 			failures = append(failures, fmt.Errorf("leftover download file: %w", removeErr))
 		}
@@ -91,6 +94,14 @@ func CleanStalePartials(
 	if err != nil {
 		failures = append(failures, fmt.Errorf("scanning for partial files: %w", err))
 	}
+
+	logger.Debug("looked for leftover download files",
+		slog.Int("deleted", deleted),
+		slog.Int("failed", len(failures)),
+		slog.Int("skip_dirs", len(skipDirs)),
+		slog.Int("included_dirs", len(includedDirs)),
+		slog.Duration("duration", time.Since(started)),
+	)
 
 	return deleted, errors.Join(failures...)
 }

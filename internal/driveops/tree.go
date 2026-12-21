@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log/slog"
 	gosync "sync"
+	"time"
 
 	"github.com/tonimelisma/onedrive-go/internal/panicguard"
 )
@@ -113,6 +114,7 @@ type treePool struct {
 	onEvent    func(TreeEvent)
 	jobs       chan treeJob
 	events     chan TreeEvent
+	started    time.Time
 	workers    gosync.WaitGroup
 	collector  gosync.WaitGroup
 	// summary is written by the collector alone and read once the
@@ -129,6 +131,7 @@ type treePool struct {
 // verb and noun name the transfer in its errors ("downloading", "folder
 // download"); onEvent, which may be nil, receives every event.
 func startTreePool(ctx context.Context, logger *slog.Logger, verb, noun string, onEvent func(TreeEvent)) *treePool {
+	logger.Info(noun+" started", slog.Int("workers", TreeWorkers))
 	pool := &treePool{
 		logger:  logger,
 		verb:    verb,
@@ -136,6 +139,7 @@ func startTreePool(ctx context.Context, logger *slog.Logger, verb, noun string, 
 		onEvent: onEvent,
 		jobs:    make(chan treeJob, TreeWorkers),
 		events:  make(chan TreeEvent, TreeWorkers),
+		started: time.Now(),
 	}
 	for range TreeWorkers {
 		pool.workers.Go(func() {
@@ -246,9 +250,29 @@ func (p *treePool) collect() {
 	deliver := p.onEvent != nil
 	for event := range p.events {
 		p.summary.count(&event)
+		p.logEvent(&event)
 		if deliver {
 			deliver = p.deliver(event)
 		}
+	}
+}
+
+// logEvent records one outcome of the run.
+func (p *treePool) logEvent(event *TreeEvent) {
+	attrs := []any{
+		slog.String("path", event.LocalPath),
+		slog.String("rel_path", event.RelPath),
+		slog.String("item_id", event.ItemID),
+	}
+	switch event.Kind {
+	case TreeFolderCreated:
+		p.logger.Debug(p.noun+": folder ready", attrs...)
+	case TreeFileDone:
+		p.logger.Debug(p.noun+": file done", append(attrs, slog.Int64("size", event.Size))...)
+	case TreeFileFailed:
+		p.logger.Debug(p.noun+": file failed", append(attrs, slog.Any("error", event.Err))...)
+	case TreeFolderFailed:
+		p.logger.Debug(p.noun+": folder failed", append(attrs, slog.Any("error", event.Err))...)
 	}
 }
 
@@ -315,14 +339,22 @@ func (p *treePool) finish(ctx context.Context) (TreeSummary, error) {
 	failure := p.failure
 	p.mu.Unlock()
 
+	if err := ctx.Err(); failure == nil && err != nil {
+		failure = fmt.Errorf("%s stopped: %w", p.noun, err)
+	}
+	attrs := []any{
+		slog.Int("files", p.summary.Files),
+		slog.Int("folders", p.summary.Folders),
+		slog.Int("failed", p.summary.Failed),
+		slog.Int64("bytes", p.summary.Bytes),
+		slog.Duration("duration", time.Since(p.started)),
+	}
 	if failure != nil {
-		return p.summary, failure
+		attrs = append(attrs, slog.Any("error", failure))
 	}
-	if err := ctx.Err(); err != nil {
-		return p.summary, fmt.Errorf("%s stopped: %w", p.noun, err)
-	}
+	p.logger.Info(p.noun+" finished", attrs...)
 
-	return p.summary, nil
+	return p.summary, failure
 }
 
 // joinRelPath is the path below a tree's root of the child name of the

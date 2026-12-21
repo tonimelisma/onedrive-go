@@ -772,9 +772,35 @@ human units (`TestTransferManager_DownloadError_NamesNoLocalPath`,
 `TestDownloadOneFile_AnExistingPartialItCannotWriteIsNamed`,
 `TestCommandErrorText_APartialFileIsNamedByItsFolderOnlyWhereThatIsTrue`).
 Housekeeping (expired or corrupt upload-session files, unreadable directories
-met by the partial-file cleanup walk) logs at Debug or Info: there is nothing
+met by the partial-file cleanup walk) logs at Debug: there is nothing
 for the user to do, and the walk runs at the end of every sync run that did
 work.
+
+## Logging
+
+Implements: R-6.6.42
+
+One transfer can be followed in the debug log from its inputs to its outcome,
+by its local path and item ID. A download records its target, partial and the
+remote hash, eTag and size it expects; whether it resumes or takes the whole
+file, and why; each attempt's verdict; the flush, the rename into place and,
+when it fails, whether the partial was kept or removed. An upload records the
+source's hash, size and mtime; whether a saved session was found, resumed,
+dropped or left for another item, and how the resume ended; the lookup that
+settles an uncertain upload, with both sides' sizes and hashes; and the
+outcome with the item's hash and duration. The session store records what a
+pass over it renamed, deleted and skipped, and a `Session` the fallbacks from a
+read by path and each wait for a change to become visible.
+
+These are Debug, one or a few per file. Info has two records per folder
+transfer, its start and its finish with counts, bytes and duration. A saved
+session is named by its key or local path, never by its upload URL. An error
+that ends a transfer is returned with its cause and logged by the caller.
+Evidence: `TestDownloadToFile_LeavesItsStartDecisionAndOutcome`,
+`TestUploadFileToItem_LeavesItsSessionDecisionAndOutcome`,
+`TestSessionStore_PassesOverTheStoreRecordWhatTheyChangedAndSkipped`,
+`TestCleanStalePartials_LeavesItsRemovalsAndOutcome`,
+`TestMountSession_PathConvergenceLeavesItsWaitsAndOutcome`.
 
 ## Cleanup
 

@@ -158,6 +158,7 @@ func (s *tokenSaver) observe(onDisk *oauth2.Token) {
 
 	s.fileRefresh = onDisk.RefreshToken
 	if s.pending != nil && s.fileRefresh != s.pendingBase {
+		s.logger.Debug("dropped the unsaved sign-in: the file holds a newer one", slog.String("path", s.path))
 		s.clearPendingLocked()
 	}
 }
@@ -168,6 +169,10 @@ func (s *tokenSaver) signedOut() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
+	s.logger.Debug("the sign-in file is gone: the account was signed out",
+		slog.String("path", s.path),
+		slog.Bool("dropped_unsaved", s.pending != nil),
+	)
 	s.clearPendingLocked()
 }
 

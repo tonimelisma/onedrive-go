@@ -178,6 +178,11 @@ func (tm *TransferManager) uploadGraphItem(
 		return item, err
 	}
 
+	tm.logger.Debug("uploading without a resumable record",
+		slog.String("path", localPath),
+		slog.Int64("size", size),
+		slog.Bool("session_store", tm.sessionStore != nil),
+	)
 	if creating, ok := tm.uploads.(CreatingUploader); ok && onCreated != nil {
 		item, err := creating.UploadCreating(ctx, driveID, parentID, name, content, size, mtime, progress,
 			func(created *graph.Item) error { return onCreated(created.ID, created.ETag) })
@@ -212,17 +217,30 @@ func (tm *TransferManager) uploadedItemOrError(localPath string, item *graph.Ite
 	return nil, fmt.Errorf("sending the file: %w", err)
 }
 
-// recordUploadPerf counts one finished upload, a create or an overwrite, of
-// size bytes in the command's performance collector, when ctx carries one.
-func recordUploadPerf(ctx context.Context, size int64, startedAt time.Time) {
+// recordUpload logs one finished upload, a create or an overwrite, of src as
+// item, and counts it in the command's performance collector, when ctx carries
+// one.
+func (tm *TransferManager) recordUpload(
+	ctx context.Context, localPath string, src *uploadSource, item *graph.Item, startedAt time.Time,
+) {
+	elapsed := time.Since(startedAt)
+	tm.logger.Debug("upload complete",
+		slog.String("path", localPath),
+		slog.String("item_id", item.ID),
+		slog.Int64("size", src.size),
+		slog.String("local_hash", src.hash),
+		slog.String("remote_hash", item.QuickXorHash),
+		slog.String("item_etag", item.ETag),
+		slog.Duration("duration", elapsed),
+	)
 	collector := perf.FromContext(ctx)
 	if collector == nil {
 		return
 	}
 
-	collector.RecordTransfer(perf.TransferKindUpload, size, time.Since(startedAt))
+	collector.RecordTransfer(perf.TransferKindUpload, src.size, elapsed)
 	collector.AddCommandItems(1)
-	collector.AddCommandBytes(size)
+	collector.AddCommandBytes(src.size)
 }
 
 // uploadSource is a local file checked, hashed and opened for one upload.
@@ -259,10 +277,19 @@ func (tm *TransferManager) prepareUploadSource(
 	// then re-opened below for the actual upload. This double-open is
 	// intentional: hashing consumes an io.Reader sequentially, while upload
 	// requires io.ReaderAt for random-access (session-based resume).
+	hashStarted := time.Now()
 	localHash, err := tm.hashFunc(ctx, localPath)
 	if err != nil {
 		return nil, err
 	}
+	tm.logger.Debug("hashed the upload source",
+		slog.String("path", localPath),
+		slog.Int64("size", size),
+		slog.String("local_hash", localHash),
+		slog.String("expected_hash", opts.ExpectedHash),
+		slog.Time("mtime", info.ModTime()),
+		slog.Duration("duration", time.Since(hashStarted)),
+	)
 	if validationErr := validateUploadExpectedHash(opts, localPath, localHash); validationErr != nil {
 		return nil, validationErr
 	}
@@ -292,9 +319,10 @@ func (tm *TransferManager) UploadFile(
 		return nil, err
 	}
 
-	tm.logger.Debug("UploadFile",
+	tm.logger.Debug("uploading a new file",
 		slog.String("drive_id", driveID.String()),
 		slog.String("path", localPath),
+		slog.String("parent_id", parentID),
 		slog.String("name", name),
 	)
 
@@ -333,12 +361,7 @@ func (tm *TransferManager) UploadFile(
 		return nil, err
 	}
 
-	tm.logger.Debug("upload complete",
-		slog.String("path", localPath),
-		slog.String("item_id", item.ID),
-		slog.Int64("size", src.size),
-	)
-	recordUploadPerf(ctx, src.size, startedAt)
+	tm.recordUpload(ctx, localPath, src, item, startedAt)
 
 	return &UploadResult{Item: item, LocalHash: src.hash, Size: src.size, Mtime: src.mtime}, nil
 }
@@ -355,10 +378,12 @@ func (tm *TransferManager) UploadFileToItem(
 		return nil, err
 	}
 
-	tm.logger.Debug("UploadFileToItem",
+	tm.logger.Debug("uploading over an existing file",
 		slog.String("drive_id", driveID.String()),
 		slog.String("path", localPath),
 		slog.String("item_id", itemID),
+		slog.String("if_match_etag", opts.IfMatch),
+		slog.String("planned_etag", opts.PlannedRemoteETag),
 	)
 
 	src, err := tm.prepareUploadSource(ctx, localPath, opts)
@@ -391,12 +416,7 @@ func (tm *TransferManager) UploadFileToItem(
 		return nil, err
 	}
 
-	tm.logger.Debug("upload complete",
-		slog.String("path", localPath),
-		slog.String("item_id", item.ID),
-		slog.Int64("size", src.size),
-	)
-	recordUploadPerf(ctx, src.size, startedAt)
+	tm.recordUpload(ctx, localPath, src, item, startedAt)
 
 	return &UploadResult{Item: item, LocalHash: src.hash, Size: src.size, Mtime: src.mtime}, nil
 }
@@ -436,6 +456,11 @@ func (tm *TransferManager) uploadExistingItem(
 		return nil, errors.New("sending the file: the uploader does not support item-ID overwrite")
 	}
 
+	tm.logger.Debug("uploading without a resumable record",
+		slog.String("path", localPath),
+		slog.Int64("size", size),
+		slog.Bool("session_store", tm.sessionStore != nil),
+	)
 	item, err := itemUploader.UploadToItem(ctx, driveID, itemID, ifMatch, content, size, mtime, progress)
 
 	return tm.uploadedItemOrError(localPath, item, err)
@@ -450,7 +475,10 @@ func (tm *TransferManager) deleteSession(driveID, localPath string) {
 			slog.String("path", localPath),
 			slog.Any("error", err),
 		)
+
+		return
 	}
+	tm.logger.Debug("deleted the upload session record", slog.String("key", localPath))
 }
 
 // fileTooLargeForOneDriveError gives the file's size in human units; the

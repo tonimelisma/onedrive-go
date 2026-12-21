@@ -3,6 +3,7 @@ package graph
 import (
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"testing"
@@ -104,7 +105,10 @@ func (f failingRoundTripper) RoundTrip(*http.Request) (*http.Response, error) { 
 func TestDispatchRequest_RedactsPreAuthURLFromTransportError(t *testing.T) {
 	t.Parallel()
 
-	client := &Client{httpClient: &http.Client{Transport: failingRoundTripper{err: errors.New("unexpected EOF")}}}
+	client := &Client{
+		httpClient: &http.Client{Transport: failingRoundTripper{err: errors.New("unexpected EOF")}},
+		logger:     slog.New(slog.DiscardHandler),
+	}
 
 	for _, rawURL := range []string{
 		"https://public.bn1304.livefilestore.com/y4msecret-token-here/file.txt",
@@ -133,7 +137,10 @@ func TestDispatchRequest_RedactsPreAuthURLFromTransportError(t *testing.T) {
 func TestDispatchRequest_KeepsGraphAPIURLInTransportError(t *testing.T) {
 	t.Parallel()
 
-	client := &Client{httpClient: &http.Client{Transport: failingRoundTripper{err: errors.New("unexpected EOF")}}}
+	client := &Client{
+		httpClient: &http.Client{Transport: failingRoundTripper{err: errors.New("unexpected EOF")}},
+		logger:     slog.New(slog.DiscardHandler),
+	}
 	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, "https://graph.microsoft.com/v1.0/me/drive/root", http.NoBody)
 	require.NoError(t, err)
 

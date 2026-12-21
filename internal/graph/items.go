@@ -320,7 +320,7 @@ func parseParentReferencePath(rawPath string, logger *slog.Logger) (string, bool
 	if !found {
 		if logger != nil {
 			logger.Debug("parentReference.path missing root marker, ignoring",
-				slog.String("path", rawPath),
+				slog.String("path", redactShareLink(rawPath)),
 			)
 		}
 
