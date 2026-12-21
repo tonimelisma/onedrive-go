@@ -18,6 +18,7 @@ const (
 	ciWaitPR       = 7
 	ciWaitRunID    = int64(111)
 	ciWaitPushRun  = int64(222)
+	ciWaitNewerRun = int64(333)
 	ciWaitHeadSHA  = "head-sha"
 	ciWaitMergeSHA = "merge-sha"
 	ciWaitShard    = "verify-unit (macos-latest, 2/3)"
@@ -567,6 +568,43 @@ func TestWaitForPRCI_CancelledRunOfAnOlderCommitIsNotRerun(t *testing.T) {
 
 	assert.Empty(t, recordedReruns(runner), "a run of an older commit is never rerun")
 	assert.Equal(t, 1, script.calls[ciWaitRunViewCommand])
+	assert.Equal(t, ciWaitTestPoll, clock.elapsed())
+}
+
+// Validates: R-6.10.16
+//
+// A push and an edit of the pull request's body start two runs of one commit,
+// and the newer cancels the older. Rerunning the older one canceled the newer
+// in turn, until every rerun was spent and both runs were canceled. The newer
+// run decides, although it has not reported the aggregate check yet and the
+// older run's was the last to start.
+func TestWaitForPRCI_CancelledRunANewerRunOfItsCommitReplacedIsNotRerun(t *testing.T) {
+	t.Parallel()
+
+	newerStarted := prViewJSON(t,
+		checkRunning(ciWaitShard).inRun(ciWaitNewerRun),
+		checkCancelled(ciWaitShard).startedLater(),
+		verifyCheckFailed(),
+	)
+	newerPassed := prViewJSON(t,
+		checkPassed(ciWaitShard).inRun(ciWaitNewerRun),
+		checkPassed("verify").inRun(ciWaitNewerRun),
+		checkPassed("integration").inRun(ciWaitNewerRun),
+		checkPassed("e2e").inRun(ciWaitNewerRun),
+		checkCancelled(ciWaitShard).startedLater(),
+		verifyCheckFailed().startedLater(),
+	)
+	runner, _ := scriptedRunner(map[string][]string{
+		ciWaitPRViewCommand:  {newerStarted, newerPassed},
+		ciWaitPRHeadCommand:  {prHeadJSON()},
+		ciWaitRunViewCommand: {canceledShardRun(t, ciWaitHeadSHA, "2026-11-11T10:20:00Z")},
+	})
+	clock := newFakeCIClock()
+
+	err := waitForPRCI(context.Background(), runner, testCleanupRepoRoot, ciWaitPR, testCIWaitConfig(clock, io.Discard))
+	require.NoError(t, err)
+
+	assert.Empty(t, recordedReruns(runner))
 	assert.Equal(t, ciWaitTestPoll, clock.elapsed())
 }
 

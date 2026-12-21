@@ -1,6 +1,7 @@
 package devtool
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -233,6 +234,8 @@ type ciSnapshot struct {
 	// canceled jobs, zero when no rerun could clear the failure.
 	failedCheck string
 	failedRunID int64
+	// newestRuns is the newest run that lists each check, by lower-case name.
+	newestRuns map[string]int64
 	// fingerprint changes exactly when some check changes state.
 	fingerprint string
 }
@@ -375,7 +378,7 @@ func (w *ciWait) run(ctx context.Context) error {
 			w.lastChange = w.cfg.now()
 		}
 
-		step, err := w.decide(ctx, snapshot)
+		step, err := w.decide(ctx, &snapshot)
 		if err != nil {
 			return err
 		}
@@ -391,7 +394,7 @@ func (w *ciWait) run(ctx context.Context) error {
 	}
 }
 
-func (w *ciWait) decide(ctx context.Context, snapshot ciSnapshot) (ciStep, error) {
+func (w *ciWait) decide(ctx context.Context, snapshot *ciSnapshot) (ciStep, error) {
 	switch snapshot.state {
 	case prCheckStatePass:
 		return ciStep{done: true}, nil
@@ -408,7 +411,7 @@ func (w *ciWait) decide(ctx context.Context, snapshot ciSnapshot) (ciStep, error
 // failed for real ends the wait. One whose only trouble is canceled jobs is
 // rerun when the run has finished and belongs to the head commit, and waited
 // for while either is not yet true.
-func (w *ciWait) examineFailure(ctx context.Context, snapshot ciSnapshot) (ciStep, error) {
+func (w *ciWait) examineFailure(ctx context.Context, snapshot *ciSnapshot) (ciStep, error) {
 	failed := w.target.label + " " + w.target.failedVerb + ": " + snapshot.reason
 	if snapshot.failedRunID == 0 {
 		return ciStep{}, errors.New(failed)
@@ -446,6 +449,11 @@ func (w *ciWait) examineFailure(ctx context.Context, snapshot ciSnapshot) (ciSte
 		// not worth live-account time. The head commit's own run decides.
 		return waitingOnFailure(snapshot, fmt.Sprintf("run %d is of superseded commit %s", runID, shortSHA(run.HeadSHA))), nil
 	}
+	if newer := newerRunOf(&run, runID, snapshot.newestRuns); newer != 0 {
+		// Both runs are of the head commit, and they share a concurrency
+		// group: rerunning the older one would cancel the newer.
+		return waitingOnFailure(snapshot, fmt.Sprintf("run %d is superseded by run %d", runID, newer)), nil
+	}
 	if w.rerunsUsed >= w.cfg.maxReruns {
 		return ciStep{}, fmt.Errorf("%s: %s canceled; reruns used: %d of %d (--ci-max-reruns); %s",
 			failed, strings.Join(jobs.canceled, ", "), w.rerunsUsed, w.cfg.maxReruns, run.URL)
@@ -455,6 +463,21 @@ func (w *ciWait) examineFailure(ctx context.Context, snapshot ciSnapshot) (ciSte
 	}
 
 	return waitingOnFailure(snapshot, fmt.Sprintf("run %d was rerun", runID)), nil
+}
+
+// newerRunOf returns the newest run after runID that lists one of its jobs as
+// a check, zero when there is none. A shared job name is what tells a newer
+// run of the same workflow from another workflow's.
+func newerRunOf(run *githubRun, runID int64, newestRuns map[string]int64) int64 {
+	newest := runID
+	for i := range run.Jobs {
+		newest = max(newest, newestRuns[strings.ToLower(run.Jobs[i].Name)])
+	}
+	if newest == runID {
+		return 0
+	}
+
+	return newest
 }
 
 // rerun asks GitHub to rerun the failed and canceled jobs of a finished run.
@@ -511,7 +534,7 @@ func isRerunAlreadyRunning(err error) bool {
 
 // waitingOnFailure keeps waiting for a failed check whose run may yet clear it,
 // alongside the checks still pending.
-func waitingOnFailure(snapshot ciSnapshot, why string) ciStep {
+func waitingOnFailure(snapshot *ciSnapshot, why string) ciStep {
 	pending := slices.Clone(snapshot.pending)
 	pending = append(pending, snapshot.failedCheck)
 	sort.Strings(pending)
@@ -544,11 +567,12 @@ func classifyCIRunJobs(jobs []githubJob) ciRunJobs {
 // checks must all succeed; a failure outranks checks still pending, because no
 // amount of waiting clears it.
 func classifyPRChecks(checks []prCheckRun) ciSnapshot {
-	snapshot := ciSnapshot{fingerprint: prChecksFingerprint(checks)}
+	snapshot := ciSnapshot{fingerprint: prChecksFingerprint(checks), newestRuns: map[string]int64{}}
 	reported := map[string]bool{}
 	firstPending := ""
 	for _, check := range latestPRCheckRuns(checks) {
 		name := strings.ToLower(check.Name)
+		snapshot.newestRuns[name] = ciRunIDFromDetailsURL(check.DetailsURL)
 		required := isRequiredPRCheck(name)
 		if required {
 			reported[name] = true
@@ -641,7 +665,9 @@ func rerunCandidateRunID(conclusion, detailsURL string) int64 {
 
 // latestPRCheckRuns keeps the newest run of every check, in the order the
 // checks first appear. A rerun lists a second run of a check beside the
-// first, and only the newer one says where the check stands.
+// first, and only the newer one says where the check stands. A check of a
+// later workflow run is newer whenever it started: canceling the earlier run
+// may start its aggregate check after the later run's.
 func latestPRCheckRuns(checks []prCheckRun) []prCheckRun {
 	latest := make([]prCheckRun, 0, len(checks))
 	index := make(map[string]int, len(checks))
@@ -653,7 +679,10 @@ func latestPRCheckRuns(checks []prCheckRun) []prCheckRun {
 			latest = append(latest, check)
 			continue
 		}
-		if checkStartedAt(check).After(checkStartedAt(latest[i])) {
+		if cmp.Or(
+			cmp.Compare(ciRunIDFromDetailsURL(check.DetailsURL), ciRunIDFromDetailsURL(latest[i].DetailsURL)),
+			checkStartedAt(check).Compare(checkStartedAt(latest[i])),
+		) > 0 {
 			latest[i] = check
 		}
 	}
