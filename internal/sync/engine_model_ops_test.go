@@ -166,7 +166,9 @@ func (r *modelRun) localHardLink(tree map[string]string) []syncfixture.ModelEdit
 	require.NoError(r.t, os.Link(r.localAbs(src), r.localAbs(dst)))
 	r.logf("local hard link %s -> %s", dst, src)
 
-	return []syncfixture.ModelEdit{{Side: syncfixture.ModelLocalSide, Kind: syncfixture.ModelOpCreateFile, Path: dst, Content: tree[src]}}
+	return []syncfixture.ModelEdit{{
+		Side: syncfixture.ModelLocalSide, Kind: syncfixture.ModelOpCreateFile, Path: dst, Content: tree[src], HardLink: true,
+	}}
 }
 
 // localMoveThenRecreate moves an entry away and creates a new one of the
@@ -278,7 +280,7 @@ func (r *modelRun) remoteDeleteAndRecreate(tree map[string]string) []syncfixture
 	if p == "" {
 		return nil
 	}
-	r.remote.deleteAt(r.t, p)
+	r.deleteRemotely(p)
 	edits := []syncfixture.ModelEdit{{Side: syncfixture.ModelRemoteSide, Kind: syncfixture.ModelOpDelete, Path: p}}
 	if tree[p] == syncfixture.ModelFolderSentinel {
 		r.remote.mkdirAt(r.t, p)

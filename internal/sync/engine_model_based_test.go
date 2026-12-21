@@ -305,6 +305,9 @@ type modelRun struct {
 	// noWipe keeps applyBatchEdits from wiping a side: a watch cannot
 	// confirm the held deletes a wipe needs.
 	noWipe bool
+	// unsyncedFolderDeleted is set when OneDrive deleted a folder no pass had
+	// synced (deleteRemotely).
+	unsyncedFolderDeleted bool
 	// dispatched is signaled, without blocking, at every dispatch.
 	dispatched chan struct{}
 	// faults is the run's seeded fault plan in watch mode, and newFiles
@@ -624,6 +627,11 @@ func (r *modelRun) syncUntilQuiet(label string) []syncfixture.ModelEdit {
 		quiet := changed == 0 && report.Failed == 0 && !r.fullCheckDueByNextPass()
 		if quiet || (report.Failed > 0 && pass > 1) {
 			resolved := r.resolveNameCollisions()
+			if quiet && r.unsyncedFolderDeleted {
+				r.unsyncedFolderDeleted = false
+				r.clock.advance(syncdomain.FullRemoteRefreshInterval)
+				continue
+			}
 			if quiet && len(resolved) == 0 {
 				// A wipe a storm let through in part, with nothing left
 				// to hold, ends its check with the loop.
@@ -637,6 +645,25 @@ func (r *modelRun) syncUntilQuiet(label string) []syncfixture.ModelEdit {
 		label, modelMaxSyncPasses+stormPasses, stormPasses, r.failureContext(), syncStateDump(r.t, r.eng))
 
 	return userEdits
+}
+
+// deleteRemotely deletes the item at p on OneDrive. A folder made there since
+// the last pass and deleted again is a tombstone of an item this client never
+// synced, which the echo of its own delete looks like too, so it brings no
+// full check forward. A synced item moved into it first is then found gone
+// only by the daily full check (R-2.8.4), and the batch waits for that one.
+func (r *modelRun) deleteRemotely(p string) {
+	r.remote.mu.Lock()
+	item, ok := r.remote.itemAt(p)
+	r.remote.mu.Unlock()
+	if ok && item.IsFolder {
+		bl, err := r.eng.baseline.Load(r.t.Context())
+		require.NoError(r.t, err)
+		if _, synced := bl.GetByID(item.ID); !synced {
+			r.unsyncedFolderDeleted = true
+		}
+	}
+	r.remote.deleteAt(r.t, p)
 }
 
 // fullCheckDueByNextPass reports whether a full check of OneDrive falls due
@@ -855,11 +882,16 @@ func (r *modelRun) requireWrittenContentSurvives(label string, edits []syncfixtu
 		if edit.Content == "" || syncfixture.ModelOverwrittenLater(edits, i) {
 			continue
 		}
-		if !present[edit.Content] && r.chaos != nil {
+		if !present[edit.Content] && (r.chaos != nil || edit.HardLink) {
+			// A hard link whose first name was deleted reads as a rename of
+			// the synced file, so an edit of that file on OneDrive wins over
+			// it as over any rename (ModelEdit.HardLink), and OneDrive keeps
+			// the content as the file's version.
+			//
 			// Another client writing mid-pass (to this item, or to the item
 			// after a move) supersedes content on OneDrive, which keeps it
-			// as a version: kept, not lost. Without the chaos layer nobody
-			// else writes, and the converged trees must hold it.
+			// as a version: kept, not lost. For any other edit without the chaos
+			// layer nobody else writes, and the converged trees must hold it.
 			if retained == nil {
 				retained = r.retainedContents()
 			}
@@ -1078,7 +1110,7 @@ func (r *modelRun) remoteBasicEdit(kind string, tree map[string]string) (syncfix
 		if p == "" {
 			return syncfixture.ModelEdit{}, false
 		}
-		r.remote.deleteAt(r.t, p)
+		r.deleteRemotely(p)
 		r.logf("remote delete %s", p)
 		return syncfixture.ModelEdit{Side: syncfixture.ModelRemoteSide, Kind: syncfixture.ModelOpDelete, Path: p}, true
 	case syncfixture.ModelOpMove:
