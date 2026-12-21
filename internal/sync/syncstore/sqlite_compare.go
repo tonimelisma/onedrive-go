@@ -146,21 +146,32 @@ local_move_candidates AS (
 		AND EXISTS (SELECT 1 FROM remote_state rs WHERE rs.item_id = b.item_id)
 		AND NOT EXISTS (SELECT 1 FROM remote_state occupied WHERE occupied.path = l.path AND occupied.item_id <> b.item_id)
 ),
+-- One new name is the rename of one item. Two synced names of one file (a
+-- hard link) share its identity, so when both are gone, the entry at a new
+-- name matches both items: the first in path order is the one renamed, and
+-- the other is a deleted name. Paired with both, the new name was planned as
+-- the end of two moves (model test seed 812192). MIN() strips the paths'
+-- TEXT affinity, and a join key without affinity gets no automatic index:
+-- every path scanned every move, so a local folder rename cost moved items x
+-- paths (57 s at 10k items). The CASTs restore it.
 local_move_sources AS MATERIALIZED (
 	SELECT
-		source_path,
-		MIN(target_path) AS target_path,
-		COUNT(*) AS candidate_count
-	FROM local_move_candidates
-	GROUP BY source_path
+		CAST(MIN(source_path) AS TEXT) AS source_path,
+		CAST(target_path AS TEXT) AS target_path,
+		candidate_count
+	FROM (
+		SELECT
+			source_path,
+			MIN(target_path) AS target_path,
+			COUNT(*) AS candidate_count
+		FROM local_move_candidates
+		GROUP BY source_path
+	)
+	GROUP BY target_path
 ),
--- The per-path join on target_path must be able to use an index. MIN()
--- strips the column's TEXT affinity, and a join key without affinity gets no
--- automatic index: every path scanned every move, so a local folder rename
--- cost moved items x paths (57 s at 10k items). The CAST restores it.
 local_move_targets AS MATERIALIZED (
 	SELECT
-		CAST(target_path AS TEXT) AS target_path,
+		target_path,
 		source_path,
 		candidate_count
 	FROM local_move_sources

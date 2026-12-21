@@ -201,3 +201,35 @@ func TestRunOnce_AFileSwappedIntoADeletedFolderDoesNotStopTheDrive(t *testing.T)
 	assert.Equal(t, map[string]string{"new": "/", "new/f.txt": "in gone\n"}, remote.tree())
 	assertSyncInvariants(t, h)
 }
+
+// Validates: R-2.17.1
+//
+// A synced file has a second synced name here, a hard link, and both names
+// go while a new one appears: the file was renamed once, so one item moves
+// to the new name and the other is deleted. Paired with both items, the new
+// name was planned as the end of two moves, on every pass (model test seed
+// 812192).
+func TestRunOnce_OneNewNameOfAHardLinkedFileIsTheRenameOfOneItem(t *testing.T) {
+	t.Parallel()
+
+	remote := newMoveScenarioRemote(driveid.New(syncfixture.EngineTestDriveID))
+	remote.addFolder("docs-id", "root", "docs")
+	remote.addFile(t, "item-a", "docs-id", "a.txt", "a\n")
+	h := newSyncHarness(t, remote)
+	runScenarioPass(t, h.eng)
+	require.NoError(t, os.Link(filepath.Join(h.syncRoot, "docs/a.txt"), filepath.Join(h.syncRoot, "docs/b.txt")))
+	syncHarnessUntilQuiet(t, h)
+	require.Equal(t, map[string]string{"docs": "/", "docs/a.txt": "a\n", "docs/b.txt": "a\n"}, remote.tree())
+
+	h.beginRound(t)
+	require.NoError(t, os.Rename(filepath.Join(h.syncRoot, "docs/a.txt"), filepath.Join(h.syncRoot, "new.txt")))
+	require.NoError(t, os.RemoveAll(filepath.Join(h.syncRoot, "docs")))
+	syncfixture.WriteLocalFile(t, h.syncRoot, "docs", "file\n")
+	syncHarnessUntilQuiet(t, h)
+
+	assert.Equal(t, map[string]string{"docs": "file\n", "new.txt": "a\n"}, remote.tree())
+	moved, ok := remote.itemAt("new.txt")
+	require.True(t, ok)
+	assert.Equal(t, "item-a", moved.ID, "the file is renamed, not uploaded again")
+	assertSyncInvariants(t, h)
+}
