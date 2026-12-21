@@ -78,6 +78,9 @@ func (s *shortcutRoots) reconcileShortcutRootLocalState(ctx context.Context) (bo
 		}
 		nextRecords = append(nextRecords, step.records...)
 		changed = changed || step.changed
+		if step.changed {
+			s.logRootChange(&records[i], step.records)
+		}
 		if step.releaseCleanupErr == nil {
 			continue
 		}
@@ -124,6 +127,28 @@ func (s *shortcutRoots) reconcileShortcutRootLocalState(ctx context.Context) (bo
 type shortcutRootCleanupBlockedReport struct {
 	relativeLocalPath string
 	err               error
+}
+
+// logRootChange records what one shared folder's record became; no record
+// left means it is forgotten.
+func (s *shortcutRoots) logRootChange(before *syncshortcut.ShortcutRootRecord, after []syncshortcut.ShortcutRootRecord) {
+	if len(after) == 0 {
+		s.logger.Debug("shared folder forgotten",
+			slog.String("binding_id", before.BindingItemID),
+			slog.String("path", before.RelativeLocalPath),
+			slog.String("from", string(before.State)),
+		)
+	}
+	for i := range after {
+		s.logger.Debug("shared folder state changed",
+			slog.String("binding_id", after[i].BindingItemID),
+			slog.String("path", after[i].RelativeLocalPath),
+			slog.String("old_path", before.RelativeLocalPath),
+			slog.String("from", string(before.State)),
+			slog.String("to", string(after[i].State)),
+			slog.String("detail", after[i].BlockedDetail),
+		)
+	}
 }
 
 type shortcutRootLocalReconcileStep struct {
@@ -285,6 +310,8 @@ func (s *shortcutRoots) materializeShortcutRoot(
 	// the name blocks the alias's path (synctree.ErrTargetExists).
 	onDisk, createErr := s.syncTree.MkdirExact(s.shortcutRootOnDisk(relativePath))
 	if createErr != nil {
+		s.logger.Debug("could not make a shared folder's local folder",
+			slog.String("path", relativePath), slog.Any("error", createErr))
 		plan := syncshortcut.PlanShortcutRootMaterializeResult(record, syncshortcut.ShortcutRootMaterializeResult{CreateErr: createErr})
 		return syncshortcut.ShortcutRootLocalPlanResult(&plan)
 	}
@@ -331,6 +358,7 @@ func (s *shortcutRoots) executeMissingMaterializedShortcutRootPlan(
 		result := syncshortcut.ShortcutRootAliasMutationResult{
 			MutationErr: s.applyShortcutAliasMutation(ctx, plan.Mutation),
 		}
+		s.logAliasMutationFailure(record, result.MutationErr)
 		resultPlan := syncshortcut.PlanMissingAliasDeleteResult(record, result)
 		return syncshortcut.ShortcutRootLocalActionResult(&resultPlan)
 	case syncshortcut.ShortcutRootMissingAliasRename:
@@ -342,6 +370,7 @@ func (s *shortcutRoots) executeMissingMaterializedShortcutRootPlan(
 			result.Identity = &identity
 			result.IdentityErr = identityErr
 		}
+		s.logAliasMutationFailure(record, result.MutationErr)
 		resultPlan := syncshortcut.PlanMissingAliasRenameResult(record, plan.CandidatePath, result)
 		return syncshortcut.ShortcutRootLocalActionResult(&resultPlan)
 	case syncshortcut.ShortcutRootMissingAliasRenameAmbiguous:
@@ -353,6 +382,14 @@ func (s *shortcutRoots) executeMissingMaterializedShortcutRootPlan(
 	default:
 		return *record, true, false, nil
 	}
+}
+
+func (s *shortcutRoots) logAliasMutationFailure(record *syncshortcut.ShortcutRootRecord, err error) {
+	if err == nil {
+		return
+	}
+	s.logger.Debug("could not change a shared-folder shortcut on OneDrive; it stays blocked",
+		slog.String("path", record.RelativeLocalPath), slog.Any("error", err))
 }
 
 func (s *shortcutRoots) shortcutRootIdentityCandidates(
@@ -467,9 +504,13 @@ func (s *shortcutRoots) moveRemoteRenamedShortcutProjection(
 	}
 	moveErr := s.moveShortcutRootProjection(fromRelativePath, toRelativePath)
 	if moveErr != nil {
+		s.logger.Debug("could not move a shared folder's local folder after its shortcut",
+			slog.String("old_path", fromRelativePath), slog.String("path", toRelativePath), slog.Any("error", moveErr))
 		plan := syncshortcut.PlanShortcutProjectionMoveResult(record, syncshortcut.ShortcutRootProjectionMoveResult{MoveErr: moveErr})
 		return syncshortcut.ShortcutRootLocalPlanResult(&plan)
 	}
+	s.logger.Debug("moved a shared folder's local folder after its shortcut",
+		slog.String("old_path", fromRelativePath), slog.String("path", toRelativePath))
 	identity, identityErr := s.syncTree.IdentityNoFollow(s.shortcutRootOnDisk(toRelativePath))
 	if identityErr != nil {
 		plan := syncshortcut.PlanShortcutProjectionMoveResult(record, syncshortcut.ShortcutRootProjectionMoveResult{IdentityErr: identityErr})
@@ -592,6 +633,9 @@ func (s *shortcutRoots) finalizeShortcutRootReleaseByBinding(ctx context.Context
 		next, recordChanged, recordErr := s.finalizeShortcutRootReleaseRecord(&record)
 		changed = changed || recordChanged
 		nextRecords = append(nextRecords, next...)
+		if recordChanged {
+			s.logRootChange(&record, next)
+		}
 		if recordErr != nil {
 			cleanupErr = recordErr
 		}

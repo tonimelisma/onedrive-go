@@ -42,6 +42,9 @@ type Scheduler struct {
 	held          map[syncdomain.RetryWorkKey]*Held
 	heldByScope   map[syncdomain.ScopeKey][]syncdomain.RetryWorkKey
 	nextHeldOrder uint64
+	// heldLogged counts the holds and releases of the current plan that got
+	// a record of their own (heldLogLimit).
+	heldLogged int
 
 	// active is the run's active block scopes (scopes.go).
 	active []syncdomain.ActiveScope
@@ -75,6 +78,7 @@ func (s *Scheduler) resetPlanState() {
 	s.held = make(map[syncdomain.RetryWorkKey]*Held)
 	s.heldByScope = make(map[syncdomain.ScopeKey][]syncdomain.RetryWorkKey)
 	s.nextHeldOrder = 0
+	s.heldLogged = 0
 }
 
 // Install starts a new plan: every per-plan structure starts over (the
@@ -89,6 +93,10 @@ func (s *Scheduler) Install(poolSize int, scopes []syncdomain.ActiveScope) {
 	if s.windows == nil {
 		s.windows = NewScopeState(s.now, s.logger)
 	}
+	s.logger.Debug("scheduler installed plan",
+		slog.Int("workers", poolSize),
+		slog.Int("active_scopes", len(scopes)),
+	)
 }
 
 // NewGraph replaces the dependency graph with an empty one that carries the

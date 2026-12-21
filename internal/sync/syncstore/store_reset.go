@@ -231,6 +231,10 @@ func ForgetMountBoundary(ctx context.Context, dbPath string, path string, logger
 	if err != nil {
 		return false, fmt.Errorf("syncstore: forgetting mount boundary %s: %w", path, err)
 	}
+	store.logger.Debug("forgot the recorded mount point",
+		slog.String("path", path),
+		slog.Bool("was_recorded", removed > 0),
+	)
 
 	return removed > 0, nil
 }

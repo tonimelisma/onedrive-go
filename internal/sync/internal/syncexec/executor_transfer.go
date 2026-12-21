@@ -168,6 +168,9 @@ func (e *Executor) downloadOutcome(
 	// next scan observes whatever the path holds.
 	if info, statErr := e.syncTree.Stat(target); statErr == nil {
 		o.LocalMtime = info.ModTime().UnixNano()
+	} else {
+		e.logger.Debug("downloaded file could not be read back, recording the requested time",
+			slog.String("path", action.Path), slog.Any("error", statErr))
 	}
 	o.ParentID = e.resolvedParentIDForOutcome(action, nil)
 	e.observeLocalIdentity(&o, target)
@@ -226,6 +229,8 @@ func (e *Executor) ExecuteUpload(ctx context.Context, action *syncdomain.Action)
 		// before this content upload.
 		opts := e.uploadOpts(action, source)
 		opts.IfMatch = liveETag
+		e.logger.Debug("upload overwrites the synced remote item",
+			slog.String("path", action.Path), slog.String("item_id", action.ItemID), slog.String("etag", liveETag))
 		result, err = e.transferMgr.UploadFileToItem(ctx, driveID, action.ItemID, localPath, opts)
 		err = UploadTransferError(err)
 		if err != nil {
@@ -258,6 +263,8 @@ func (e *Executor) ExecuteUpload(ctx context.Context, action *syncdomain.Action)
 			return e.failedOutcomeWithFailure(action, syncdomain.ActionUpload, waitErr, action.Path, syncdomain.PermissionCapabilityUnknown)
 		}
 
+		e.logger.Debug("upload creates a new remote item",
+			slog.String("path", action.Path), slog.String("parent_id", parentID))
 		result, err = e.uploadNewFile(ctx, action, driveID, parentID, source, localPath)
 		if gone := remoteCreateParentGone(err, "upload create", parentID); gone != nil {
 			return e.failedOutcomeWithFailure(action, syncdomain.ActionUpload, gone, action.Path, syncdomain.PermissionCapabilityRemoteRead)
@@ -708,7 +715,10 @@ func (e *Executor) forgetRemovedPlaceholder(ctx context.Context, action *syncdom
 	}); err != nil {
 		e.logger.Warn("Could not forget the record of a removed placeholder",
 			slog.String("path", action.Path), slog.String("item_id", itemID), slog.Any("error", err))
+		return
 	}
+	e.logger.Debug("forgot the removed placeholder of a failed upload",
+		slog.String("path", action.Path), slog.String("item_id", itemID))
 }
 
 // resolveCreateConflict handles a create that OneDrive refused because the
@@ -762,6 +772,7 @@ func (e *Executor) resolveCreateConflict(
 		return nil, priorIntent, fmt.Errorf("resolving the refused create of %s: %w", action.Path, listErr)
 	}
 	child, found := classifyCreateConflict(children, name)
+	e.logRefusedCreate(action, parentID, child, found, priorIntent)
 	switch found {
 	case createConflictRival:
 		return nil, false, &RemoteNameTakenError{localName: name, remoteName: child.Name, err: conflictErr}
@@ -775,6 +786,22 @@ func (e *Executor) resolveCreateConflict(
 	}
 
 	return nil, priorIntent, conflictErr
+}
+
+// logRefusedCreate records what holds the name a create was refused for (409).
+func (e *Executor) logRefusedCreate(
+	action *syncdomain.Action, parentID string, child *graph.Item, found createConflictFound, priorIntent bool,
+) {
+	attrs := []any{
+		slog.String("path", action.Path),
+		slog.String("parent_id", parentID),
+		slog.String("held_by", found.String()),
+		slog.Bool("prior_intent", priorIntent),
+	}
+	if child != nil {
+		attrs = append(attrs, slog.String("name", child.Name), slog.String("item_id", child.ID), slog.Int64("size", child.Size))
+	}
+	e.logger.Debug("create refused, OneDrive already holds the name", attrs...)
 }
 
 // childrenHoldingName are the children of the folder parentID that hold name
@@ -818,6 +845,19 @@ const (
 	// stored form (namekey.SameName), such as STRASSE.txt for stra\u00dfe.txt.
 	createConflictRival
 )
+
+func (f createConflictFound) String() string {
+	switch f {
+	case createConflictWanted:
+		return "same_name"
+	case createConflictRival:
+		return "equivalent_name"
+	case createConflictNothing:
+		return "nothing_visible"
+	default:
+		return "unknown"
+	}
+}
 
 // classifyCreateConflict reads the children of the folder a create was refused
 // in (409: the name is taken) and says what holds the name, by namekey.Find:
@@ -866,13 +906,20 @@ func (e *Executor) finishIntoPlaceholder(
 	item, getErr := e.items.GetItem(ctx, driveID, itemID)
 	switch {
 	case errors.Is(getErr, graph.ErrNotFound):
+		e.logger.Debug("placeholder of an earlier create is gone",
+			slog.String("path", action.Path), slog.String("item_id", itemID))
 		return nil, false, nil
 	case getErr != nil:
 		return nil, true, fmt.Errorf("resolving the refused create of %s: reading its placeholder %s: %w",
 			action.Path, itemID, getErr)
 	case !isEmptyLiveFile(item), !e.placeholderIsAtCreate(item, action.Path, parentID):
+		e.logger.Debug("placeholder of an earlier create now holds content or sits elsewhere",
+			slog.String("path", action.Path), slog.String("item_id", itemID),
+			slog.String("name", item.Name), slog.Int64("size", item.Size))
 		return nil, false, nil
 	}
+	e.logger.Debug("finishing the upload into its placeholder",
+		slog.String("path", action.Path), slog.String("item_id", itemID))
 
 	opts := e.uploadOpts(action, source)
 	opts.IfMatch = item.ETag

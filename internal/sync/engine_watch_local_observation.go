@@ -46,6 +46,8 @@ func (rt *watchRuntime) applyLocalObservationBatch(
 			return false, err
 		}
 		rt.deps.perf.RecordLocalObservationSuspect(reason)
+		rt.deps.logger.Debug("the saved state of the sync folder may be out of date; the next plan scans it again",
+			slog.String("reason", reason))
 		return true, nil
 	case syncobserve.LocalSnapshot:
 		return rt.applyLocalSnapshot(ctx, batch)
@@ -90,12 +92,20 @@ func (rt *watchRuntime) applyLocalSnapshot(ctx context.Context, batch *syncobser
 		result, err = rt.commitLocalScan(ctx, batch.Rows, batch.Findings, batch.CrossedMounts)
 	}
 	if err != nil && isWatchShutdownError(ctx, err) {
+		rt.deps.logger.Debug("local scan not saved: the sync is stopping", slog.Any("error", err))
 		return false, nil
 	}
 	if err != nil {
 		return false, err
 	}
 	rt.deps.perf.RecordLocalObservationFullSnapshotReplacement()
+	rt.deps.logger.Debug("local scan saved",
+		slog.String("run_id", rt.runID),
+		slog.Int("rows", len(batch.Rows)),
+		slog.Int("skipped", len(batch.Findings)),
+		slog.Bool("rows_changed", result.RowsChanged),
+		slog.Bool("issues_changed", result.FindingsChanged),
+	)
 	if rt.resources.localObs != nil {
 		rt.resources.localObs.ReplaceMountBoundaryFlags(result.MountBoundaries)
 	}
@@ -122,6 +132,17 @@ func (rt *watchRuntime) applyLocalPatch(ctx context.Context, batch *syncobserve.
 		len(batch.Rows),
 		len(batch.DeletedPrefixes),
 	)
+	for i := range batch.Rows {
+		rt.deps.logger.Debug("local change saved",
+			slog.String("path", batch.Rows[i].Path),
+			slog.String("item_type", batch.Rows[i].ItemType.String()),
+			slog.Int64("size", batch.Rows[i].Size),
+			slog.String("hash", batch.Rows[i].Hash),
+		)
+	}
+	for _, prefix := range batch.DeletedPrefixes {
+		rt.deps.logger.Debug("local delete saved", slog.String("path", prefix))
+	}
 
 	return true, nil
 }

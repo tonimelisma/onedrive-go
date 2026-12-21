@@ -93,9 +93,9 @@ func (e *Executor) FinishIntoPlaceholderForTest(
 }
 
 // ExecuteActionForTest runs one action on the calling goroutine, as a worker
-// does (executeAction).
+// does (safeExecuteAction).
 func (wp *WorkerPool) ExecuteActionForTest(ctx context.Context, ta *syncdomain.TrackedAction) {
-	wp.executeAction(ctx, ta)
+	wp.safeExecuteAction(ctx, ta)
 }
 
 // DispatchActionForTest runs one action's executor call (dispatchAction).

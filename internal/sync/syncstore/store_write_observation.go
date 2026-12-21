@@ -59,7 +59,7 @@ func (s *SyncStore) commitObservation(
 		err = finalizeTxRollback(err, tx, "syncstore: rollback observation transaction")
 	}()
 
-	adopted, commitErr := s.commitObservationTx(ctx, tx, events, newToken, driveID)
+	adopted, cursorMoved, commitErr := s.commitObservationTx(ctx, tx, events, newToken, driveID)
 	if commitErr != nil {
 		err = commitErr
 		return err
@@ -88,27 +88,49 @@ func (s *SyncStore) commitObservation(
 		s.cacheAdoptedPlaceholders(adopted)
 	}
 
-	s.logger.Debug("observations committed",
-		slog.Int("items", len(events)),
-		slog.String("drive_id", driveID.String()),
-	)
+	// An idle poll commits no item and the cursor it already had: no record.
+	if len(events) > 0 || cursorMoved {
+		s.logger.Debug("observations committed",
+			slog.Int("items", len(events)),
+			slog.Int("deleted", deletedItemCount(events)),
+			slog.Int("adopted_placeholders", len(adopted)),
+			slog.Bool("cursor_moved", cursorMoved),
+			slog.Bool("baseline_reloaded", reload.reload != nil),
+			slog.String("drive_id", driveID.String()),
+			slog.Duration("duration", syncdomain.WallSince(tx.startedAt)),
+		)
+	}
 
 	return nil
 }
 
+// deletedItemCount is how many of a window's items are reported deleted.
+func deletedItemCount(events []syncdomain.ObservedItem) int {
+	deleted := 0
+	for i := range events {
+		if events[i].IsDeleted {
+			deleted++
+		}
+	}
+
+	return deleted
+}
+
+// commitObservationTx applies the window and saves the cursor in tx. It returns
+// the placeholders it adopted and whether the cursor changed.
 func (s *SyncStore) commitObservationTx(
 	ctx context.Context,
 	tx sqlTxRunner,
 	events []syncdomain.ObservedItem,
 	newToken string,
 	driveID driveid.ID,
-) ([]*syncdomain.BaselineEntry, error) {
+) (adopted []*syncdomain.BaselineEntry, cursorMoved bool, err error) {
 	state, err := readObservationStateFromTx(ctx, tx)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	if ensureErr := s.ensureContentDriveIDTx(ctx, tx, driveID, state); ensureErr != nil {
-		return nil, ensureErr
+		return nil, false, ensureErr
 	}
 	if driveID.IsZero() {
 		driveID = state.ContentDriveID
@@ -119,21 +141,22 @@ func (s *SyncStore) commitObservationTx(
 			events[i].DriveID = driveID
 		}
 	}
-	adopted, err := s.applyObservationWindowTx(ctx, tx, events)
+	adopted, err = s.applyObservationWindowTx(ctx, tx, events)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	if twinErr := s.reconcileRemoteTwinIssuesTx(ctx, tx); twinErr != nil {
-		return nil, twinErr
+		return nil, false, twinErr
 	}
 
 	if newToken != "" {
+		cursorMoved = state.Cursor != newToken
 		state.Cursor = newToken
 		if saveErr := s.writeObservationStateTx(ctx, tx, state); saveErr != nil {
-			return nil, saveErr
+			return nil, false, saveErr
 		}
 	}
-	return adopted, nil
+	return adopted, cursorMoved, nil
 }
 
 // applyObservationWindowTx applies one observation window as one set of
@@ -611,6 +634,8 @@ func (s *SyncStore) ForgetRemoteItem(ctx context.Context, itemID string) (err er
 	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("syncstore: committing forget-remote-item transaction: %w", err)
 	}
+	s.logger.Debug("remote item forgotten: a live read found it gone",
+		slog.String("path", path), slog.String("item_id", itemID), slog.String("item_type", itemType))
 
 	return nil
 }

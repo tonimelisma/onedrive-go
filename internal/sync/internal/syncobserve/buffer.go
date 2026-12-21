@@ -227,14 +227,14 @@ func (b *DirtyBuffer) debounceLoop(ctx context.Context, debounce time.Duration, 
 		case <-quiet.timer.Chan():
 			quiet.active = false
 			deadline.stop()
-			if !b.flushTo(ctx, out) {
+			if !b.flushTo(ctx, out, "quiet") {
 				return
 			}
 
 		case <-deadline.timer.Chan():
 			deadline.active = false
 			quiet.stop()
-			if !b.flushTo(ctx, out) {
+			if !b.flushTo(ctx, out, "max_wait") {
 				return
 			}
 		}
@@ -242,12 +242,14 @@ func (b *DirtyBuffer) debounceLoop(ctx context.Context, debounce time.Duration, 
 }
 
 // flushTo hands the pending batch, if any, to out. It reports false when the
-// context ended first.
-func (b *DirtyBuffer) flushTo(ctx context.Context, out chan<- DirtyBatch) bool {
+// context ended first. because names the timer that ended the wait.
+func (b *DirtyBuffer) flushTo(ctx context.Context, out chan<- DirtyBatch, because string) bool {
 	batch := b.FlushImmediate()
 	if batch == nil {
 		return true
 	}
+	b.logger.Debug("changes noticed, asking for a new plan",
+		slog.String("because", because), slog.Bool("full_refresh", batch.FullRefresh))
 
 	select {
 	case out <- *batch:

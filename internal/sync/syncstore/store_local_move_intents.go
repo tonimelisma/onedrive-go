@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 )
@@ -32,6 +33,8 @@ func (s *SyncStore) RecordLocalMoveIntent(ctx context.Context, oldPath, newPath 
 	); err != nil {
 		return fmt.Errorf("syncstore: recording the move of %s to %s: %w", oldPath, newPath, err)
 	}
+	s.logger.Debug("local move intent recorded",
+		slog.String("old_path", oldPath), slog.String("path", newPath))
 
 	return nil
 }
@@ -39,8 +42,12 @@ func (s *SyncStore) RecordLocalMoveIntent(ctx context.Context, oldPath, newPath 
 // ClearLocalMoveIntent forgets the move from oldPath: its old name is gone,
 // or what is there now is the user's to sync.
 func (s *SyncStore) ClearLocalMoveIntent(ctx context.Context, oldPath string) error {
-	if _, err := s.db.ExecContext(ctx, `DELETE FROM local_move_intents WHERE old_path = ?`, oldPath); err != nil {
+	result, err := s.db.ExecContext(ctx, `DELETE FROM local_move_intents WHERE old_path = ?`, oldPath)
+	if err != nil {
 		return fmt.Errorf("syncstore: clearing the move of %s: %w", oldPath, err)
+	}
+	if changedRows(result) > 0 {
+		s.logger.Debug("local move intent cleared", slog.String("old_path", oldPath))
 	}
 
 	return nil

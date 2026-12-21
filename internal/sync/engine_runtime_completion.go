@@ -41,6 +41,11 @@ func (flow *engineFlow) applyRuntimeCompletionStage(
 		)
 	}
 	current := flow.sched.TrackedForCompletion(r)
+	fields := append(flow.resultLogFields(&decision, r), slog.Bool("success", r.Success))
+	if r.Err != nil {
+		fields = append(fields, slog.Any("error", r.Err))
+	}
+	flow.deps.logger.Debug("action completed", fields...)
 	flow.deps.activity(r, &decision, flow.conditionStartsWith(&decision, r))
 	if decision.Class != errclass.ClassSuperseded {
 		// The action ran: whatever came of it, its supersedes were not
@@ -213,6 +218,8 @@ func (flow *engineFlow) forgetRemoteItemProvenGone(ctx context.Context, r *syncd
 	if err := flow.deps.store.ForgetRemoteItem(ctx, gone.ItemID); err != nil {
 		return fmt.Errorf("sync: forgetting remote item %s proven gone: %w", gone.ItemID, err)
 	}
+	flow.deps.logger.Debug("forgot a saved OneDrive item that OneDrive no longer has",
+		slog.Int64("action_id", r.ActionID), slog.String("path", r.Path), slog.String("item_id", gone.ItemID))
 
 	return nil
 }
@@ -229,6 +236,8 @@ func (flow *engineFlow) forgetLocalCtimeProvenChanged(ctx context.Context, r *sy
 	if err := flow.deps.store.ForgetBaselineLocalCtime(ctx, changed.Path); err != nil {
 		return fmt.Errorf("sync: recording the changed content of %s: %w", changed.Path, err)
 	}
+	flow.deps.logger.Debug("a file kept from a delete has changed; the next scan reads it",
+		slog.Int64("action_id", r.ActionID), slog.String("path", changed.Path))
 
 	return nil
 }
@@ -577,6 +586,8 @@ func (flow *engineFlow) completePublicationDrainAction(
 		return nil, nil
 	}
 
+	flow.deps.logger.Debug("action completed", append(flow.actionLogFields(current), slog.Bool("success", true))...)
+
 	return flow.applyTrackedActionSuccess(ctx, current, nil, "successful action completion")
 }
 
@@ -689,6 +700,9 @@ func (flow *engineFlow) recordRetryWork(
 		slog.Bool("blocked", blocked),
 	)
 	fields = append(fields, slog.Int("attempt_count", row.AttemptCount))
+	if syncdomain.StoredTimeIsSet(row.NextRetryAt) {
+		fields = append(fields, slog.Time("next_retry_at", time.Unix(0, row.NextRetryAt)))
+	}
 	flow.deps.logger.Debug("retry_work recorded", fields...)
 
 	return row, nil

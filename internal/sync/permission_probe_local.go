@@ -151,6 +151,8 @@ func (ph *permissionHandler) readOnlyFilesystemEvidence(r *syncdomain.ActionComp
 
 	absPath, err := ph.syncTree.Abs(ph.syncTree.Spelling(r.Path))
 	if err != nil {
+		ph.logger.Debug("could not resolve a path on a read-only filesystem; blocking only that path",
+			slog.String("path", r.Path), slog.Any("error", err))
 		return fileEvidence
 	}
 
@@ -173,6 +175,8 @@ func (ph *permissionHandler) readOnlyFilesystemEvidence(r *syncdomain.ActionComp
 
 	relBoundary, err := ph.syncTree.Rel(boundary)
 	if err != nil {
+		ph.logger.Debug("could not name the read-only folder; blocking only the path",
+			slog.String("path", r.Path), slog.Any("error", err))
 		return fileEvidence
 	}
 	if relBoundary == "." {

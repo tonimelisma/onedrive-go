@@ -275,6 +275,7 @@ func (o *Orchestrator) startReloadWatchRunners(
 		if o.runnerRestartPending(id) {
 			o.logger.Debug("waiting before restarting drive",
 				slog.String("mount_id", id.String()),
+				slog.Duration("wait", o.runnerRestartWait(id)),
 			)
 			continue
 		}

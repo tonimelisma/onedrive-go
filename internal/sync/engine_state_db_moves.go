@@ -86,6 +86,14 @@ func MoveStateDBs(
 	if err != nil {
 		return err
 	}
+	logger.Debug("moving sync state for an account email change",
+		slog.Int("drives", len(moves)),
+		slog.Int("shared_folders", len(children)),
+		slog.Int("to_move", len(pending)),
+		slog.Int("already_moved", len(leftovers)),
+		slog.Int("trash_folders", len(trashMoves)),
+		slog.Bool("resumed", begin == nil),
+	)
 
 	for _, move := range pending {
 		foldStateDBLogBeforeMove(ctx, move, logger)

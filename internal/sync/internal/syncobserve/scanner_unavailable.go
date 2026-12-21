@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"log/slog"
 	"path"
 	"path/filepath"
 	"strings"
@@ -188,6 +189,7 @@ func (o *LocalObserver) recordSyncedPathReplaced(skipped *[]syncdomain.SkippedIt
 			itemNoun(entry.ItemType), what),
 		BlocksReadBoundary: entry.ItemType == syncdomain.ItemTypeFolder,
 	})
+	o.logSkip("a synced path holds something sync skips, keeping the OneDrive copy", dbRelPath, slog.String("holds", what))
 }
 
 // recordSyncedItemMovedOutOfReach keeps a synced item that was renamed to
@@ -223,6 +225,8 @@ func (o *LocalObserver) recordSyncedItemMovedOutOfReach(
 			itemNoun(entry.ItemType), dbRelPath),
 		BlocksReadBoundary: entry.ItemType == syncdomain.ItemTypeFolder,
 	})
+	o.logSkip("a synced item was renamed to something sync skips, keeping the OneDrive copy", entry.Path,
+		slog.String("now_at", dbRelPath))
 }
 
 // isForeignMountPoint records the folder's device and reports whether the
@@ -248,6 +252,7 @@ func (o *LocalObserver) isForeignMountPoint(
 	}
 	if o.filterConfig.CrossFilesystems {
 		availability.crossedMounts = append(availability.crossedMounts, dbRelPath)
+		o.logSkip("crossing into another filesystem", dbRelPath)
 		return false
 	}
 

@@ -25,6 +25,8 @@ func (s *shortcutRoots) publishShortcutChildWorkSnapshot(
 	if err := s.sink(ctx, publication); err != nil {
 		return fmt.Errorf("sync: publish shortcut child work snapshot: %w", err)
 	}
+	s.logger.Debug("shared folders to sync published",
+		slog.Int("run", len(publication.RunCommands)), slog.Int("clean_up", len(publication.CleanupCommands)))
 	return nil
 }
 
@@ -56,13 +58,15 @@ func (s *shortcutRoots) acknowledgeChildFinalDrain(
 	if s == nil || s.store == nil || s.namespaceID == "" {
 		return syncshortcut.ShortcutChildWorkSnapshot{}, nil
 	}
-	if _, err := s.store.MarkShortcutChildFinalDrainReleasePending(ctx, ack); err != nil {
+	marked, err := s.store.MarkShortcutChildFinalDrainReleasePending(ctx, ack)
+	if err != nil {
 		return syncshortcut.ShortcutChildWorkSnapshot{}, fmt.Errorf("sync: mark shortcut child final drain release pending: %w", err)
 	}
-	if err := s.releaseShortcutRootProjectionAfterDrain(ctx, ack); err != nil {
-		return syncshortcut.ShortcutChildWorkSnapshot{}, err
+	s.logger.Debug("a removed shared folder finished its final sync", slog.Bool("release_pending", marked))
+	if releaseErr := s.releaseShortcutRootProjectionAfterDrain(ctx, ack); releaseErr != nil {
+		return syncshortcut.ShortcutChildWorkSnapshot{}, releaseErr
 	}
-	if _, err := s.reconcileShortcutRootLocalState(ctx); err != nil {
+	if _, err = s.reconcileShortcutRootLocalState(ctx); err != nil {
 		return syncshortcut.ShortcutChildWorkSnapshot{}, fmt.Errorf("sync: reconcile shortcut roots after child final drain: %w", err)
 	}
 	snapshot, err := s.store.ShortcutChildWorkSnapshot(ctx, s.namespaceID, s.syncRoot, s.contentFilter)
@@ -87,9 +91,11 @@ func (s *shortcutRoots) acknowledgeChildArtifactsPurged(
 	if s == nil || s.store == nil || s.namespaceID == "" {
 		return syncshortcut.ShortcutChildWorkSnapshot{}, nil
 	}
-	if _, err := s.store.AcknowledgeShortcutChildArtifactsPurged(ctx, ack); err != nil {
+	forgotten, err := s.store.AcknowledgeShortcutChildArtifactsPurged(ctx, ack)
+	if err != nil {
 		return syncshortcut.ShortcutChildWorkSnapshot{}, fmt.Errorf("sync: acknowledge shortcut child artifact cleanup: %w", err)
 	}
+	s.logger.Debug("a removed shared folder's saved state is cleaned up", slog.Bool("changed", forgotten))
 	snapshot, err := s.store.ShortcutChildWorkSnapshot(ctx, s.namespaceID, s.syncRoot, s.contentFilter)
 	if err != nil {
 		return syncshortcut.ShortcutChildWorkSnapshot{}, fmt.Errorf("sync: read shortcut child work snapshot after artifact cleanup: %w", err)
@@ -143,6 +149,7 @@ func (s *shortcutRoots) confirmShortcutOmission(
 	live, err := s.items.GetItem(ctx, s.driveID, root.BindingItemID)
 	switch {
 	case errors.Is(err, graph.ErrNotFound):
+		s.logOmissionConfirmed(root, "not found")
 		return
 	case err != nil:
 		s.logger.Debug("could not confirm an omitted shortcut is gone; keeping its files",
@@ -158,9 +165,11 @@ func (s *shortcutRoots) confirmShortcutOmission(
 		})
 		return
 	case live == nil || live.IsDeleted:
+		s.logOmissionConfirmed(root, "deleted")
 		return
 	case live.RemoteItemID != root.RemoteItemID ||
 		(live.RemoteDriveID != "" && !driveid.New(live.RemoteDriveID).Equal(root.RemoteDriveID)):
+		s.logOmissionConfirmed(root, "points to another folder")
 		return
 	}
 
@@ -175,6 +184,14 @@ func (s *shortcutRoots) confirmShortcutOmission(
 		RemoteIsFolder:    root.RemoteIsFolder,
 		Complete:          true,
 	})
+}
+
+func (s *shortcutRoots) logOmissionConfirmed(root *syncshortcut.ShortcutRootRecord, reason string) {
+	s.logger.Debug("a shared-folder shortcut missing from the listing is gone",
+		slog.String("binding_id", root.BindingItemID),
+		slog.String("path", root.RelativeLocalPath),
+		slog.String("reason", reason),
+	)
 }
 
 func ApplyShortcutChildRunCommandToEngineMountConfig(

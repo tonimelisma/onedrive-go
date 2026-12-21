@@ -332,6 +332,9 @@ question about a run:
   (`TestScheduler_InstallReplacesEveryPerPlanStructure`); the windows and the
   action ID counter outlive a plan, and a watch's start resets the graph and
   the windows.
+  Its one effect is Debug records: a hold and its release with the reason, a
+  block scope's start and end, and the failures counted toward one. Holds are
+  logged one by one up to `heldLogLimit` per plan.
 - `runResults` -- what the run will report when it finishes
 
 Tests reach the scheduler through the same API the loop uses; nothing in
@@ -2149,6 +2152,34 @@ reports each fact once (R-6.6.21, R-6.6.22, R-6.6.30):
   that succeeded clears its intent on a detached, bounded context. A stop
   whose one bound cut records short is not quiet: it warns once, with their
   count.
+
+## Logging
+
+The JSON log file is on by default at Debug, so the engine logs enough there to
+reconstruct a run without repeating it (R-6.6.42):
+
+- A planned action is followed by its `run_id` and `action_id`: `action planned`
+  carries the facts of each side the plan decided it from, then `action
+  admitted` or the scheduler's `holding action` with the reason, then `action
+  dispatched`, the worker's own records, and `action completed` with its class
+  and error; a failure's `retry_work
+  recorded` says when it is due. An action that never runs is named with what
+  stopped it: a new plan, the shutdown, or the action it waited for
+  (`TestEngineLog_FollowsEachActionFromThePlanToItsResult`,
+  `TestEngineLog_SaysWhatAFailedActionBecame`,
+  `TestEngineLog_NamesEachActionANewPlanRetires`).
+- Each phase of a pass (the OneDrive and local observations, the plan, its
+  execution, housekeeping) leaves a record with its counts and duration, and a
+  choice between two ways to do it leaves its reason, such as a full OneDrive
+  check rather than the change list
+  (`TestEngineLog_RecordsEachPhaseOfAPassAndNoChangeListPosition`).
+- Items are Debug, and Info holds what happens at most once per pass. A watch
+  records its lifecycle, each phase change included, and a poll that changed
+  nothing adds no item records (`TestEngineLog_FollowsTheWatchLifecycle`).
+- The saved change-list position is a pre-authenticated link and is never
+  logged; a record says only whether one is saved.
+- Pure code (planning helpers, classification) does not log; the engine code
+  that calls it logs what it answered.
 
 ## Activity Hook
 

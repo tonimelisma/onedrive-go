@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"time"
 
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncobserve"
@@ -199,6 +200,7 @@ func (flow *engineFlow) observeAndCommitRemoteCurrentState(
 	bl syncdomain.BaselineView,
 	fullReconcile bool,
 ) (*syncobserve.RemoteObservationBatch, error) {
+	start := flow.deps.now()
 	observationBatch, err := flow.executePrimaryRootObservation(ctx, bl, fullReconcile)
 	if err != nil {
 		return nil, err
@@ -221,6 +223,16 @@ func (flow *engineFlow) observeAndCommitRemoteCurrentState(
 	); err != nil {
 		return nil, err
 	}
+
+	flow.deps.logger.Debug("OneDrive state observed and saved",
+		slog.String("run_id", flow.runID),
+		slog.String("observation_mode", string(observationBatch.ObservationMode)),
+		slog.Bool("full_check", observationBatch.MarkFullRemoteRefresh),
+		slog.Int("items", len(observationBatch.Observed)),
+		slog.Int("changes", len(observationBatch.Changes)),
+		slog.Int("issues", len(observationBatch.Findings.Issues)),
+		slog.Duration("duration", flow.deps.since(start)),
+	)
 
 	return observationBatch.DeferredProgress(), nil
 }
@@ -250,6 +262,14 @@ func (flow *engineFlow) applyShortcutObservationBatch(ctx context.Context, batch
 	if !remoteChanged && !localChanged {
 		return nil
 	}
+	flow.deps.logger.Debug("shared-folder shortcuts changed",
+		slog.String("run_id", flow.runID),
+		slog.Bool("changed_on_onedrive", remoteChanged),
+		slog.Bool("changed_here", localChanged),
+		slog.Int("upserts", len(topology.Upserts)),
+		slog.Int("deletes", len(topology.Deletes)),
+		slog.Int("unavailable", len(topology.Unavailable)),
+	)
 	if refreshErr := flow.roots.refresh(ctx); refreshErr != nil {
 		return fmt.Errorf("sync: refresh shortcut protected roots: %w", refreshErr)
 	}
@@ -285,15 +305,26 @@ func (flow *engineFlow) refreshAndCommitLocalCurrentState(
 	ctx context.Context,
 	bl syncdomain.BaselineView,
 ) (syncobserve.ScanResult, error) {
+	start := flow.deps.now()
 	localResult, err := flow.observeLocalCurrentState(ctx, bl, true)
 	if err != nil {
 		return syncobserve.ScanResult{}, err
 	}
-	if _, err := flow.commitLocalScan(
+	committed, err := flow.commitLocalScan(
 		ctx, syncobserve.BuildLocalStateRows(localResult), localResult.Skipped, localResult.CrossedMounts,
-	); err != nil {
+	)
+	if err != nil {
 		return syncobserve.ScanResult{}, localCurrentRefreshFailure(localCurrentRefreshStepSnapshotCommit, err)
 	}
+	flow.deps.logger.Debug("sync folder observed and saved",
+		slog.String("run_id", flow.runID),
+		slog.Int("rows", len(localResult.Rows)),
+		slog.Int("skipped", len(localResult.Skipped)),
+		slog.Int("crossed_mounts", len(localResult.CrossedMounts)),
+		slog.Bool("rows_changed", committed.RowsChanged),
+		slog.Bool("issues_changed", committed.FindingsChanged),
+		slog.Duration("duration", flow.deps.since(start)),
+	)
 
 	return localResult, nil
 }
@@ -580,7 +611,9 @@ func (flow *engineFlow) buildCurrentPlanStage(
 		}
 	}
 	logDeleteSafetyHold(flow.deps.logger, plan.HeldDeletes)
-	flow.deps.perf.RecordPlan(len(plan.Actions), flow.deps.since(planStart))
+	planDuration := flow.deps.since(planStart)
+	flow.deps.perf.RecordPlan(len(plan.Actions), planDuration)
+	flow.logPlanBuilt(plan, observation.snapshot, len(approved), planDuration)
 
 	counts := syncplan.CountByType(plan.Actions)
 	report := buildReportFromCounts(counts, plan.DeferredByMode, mode, opts)
@@ -615,6 +648,12 @@ func (flow *engineFlow) reconcileRuntimeStateStage(
 	if err != nil {
 		return nil, err
 	}
+	flow.deps.logger.Debug("saved retry state matched to the plan",
+		slog.String("run_id", flow.runID),
+		slog.Int("retry_rows", len(retryRows)),
+		slog.Int("block_scopes", len(blockScopes)),
+		slog.Int("held_deletes", len(build.Plan.HeldDeletes)),
+	)
 
 	return &runtimePlan{
 		Plan:                     build.Plan,
@@ -648,6 +687,9 @@ func (flow *engineFlow) reconcileRuntimeState(ctx context.Context, plan *syncdom
 	prunedUploads, err := flow.retryWork.prune(ctx, flow.deps.store, retryWorkKeysForActions(plan.Actions))
 	if err != nil {
 		return fmt.Errorf("sync: pruning retry_work to current actions: %w", err)
+	}
+	for _, path := range prunedUploads {
+		flow.deps.logger.Debug("forgot the retry of an upload the plan no longer holds", slog.String("path", path))
 	}
 	flow.dropGivenUpUploadSessions(ctx, plan, prunedUploads)
 
@@ -778,6 +820,37 @@ func logDeleteSafetyHold(logger *slog.Logger, held []syncdomain.HeldDelete) {
 		slog.Int("held_local_deletes", local),
 		slog.Int("held_remote_deletes", remote),
 		slog.String("reason", string(held[0].Reason)),
+	)
+	for i := range held {
+		logger.Debug("delete held for confirmation",
+			slog.String("path", held[i].Path),
+			slog.String("item_id", held[i].ItemID),
+			slog.String("item_type", held[i].ItemType.String()),
+			slog.String("side", string(held[i].Side)),
+			slog.String("reason", string(held[i].Reason)),
+		)
+	}
+}
+
+// logPlanBuilt records what the planner saw and what it made of it. Work a
+// plan leaves out is counted here; its items are in the planner's records and,
+// for a held delete, in logDeleteSafetyHold's.
+func (flow *engineFlow) logPlanBuilt(
+	plan *syncdomain.ActionPlan, snapshot *syncdomain.PlanningSnapshot, approvedDeletes int, duration time.Duration,
+) {
+	flow.deps.logger.Debug("plan built",
+		slog.String("run_id", flow.runID),
+		slog.Int("local_rows", len(snapshot.Local)),
+		slog.Int("remote_rows", len(snapshot.Remote)),
+		slog.Int("actions", len(plan.Actions)),
+		planCountsLogGroup(plan.Actions),
+		slog.Int("held_deletes", len(plan.HeldDeletes)),
+		slog.Int("approved_deletes", approvedDeletes),
+		slog.Int("deferred_by_mode", plan.DeferredByMode.Total()),
+		slog.Int("renames", plan.FollowUp.Renames),
+		slog.Int("deferred_to_next_pass", plan.FollowUp.Deferred),
+		slog.Int("dropped_to_next_pass", plan.FollowUp.Dropped),
+		slog.Duration("duration", duration),
 	)
 }
 

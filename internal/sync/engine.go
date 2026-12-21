@@ -130,6 +130,7 @@ func newEngine(ctx context.Context, cfg *engineInputs) (*Engine, error) {
 	if cfg.DriveID.IsZero() {
 		return nil, errors.New("sync: engine requires non-zero drive ID")
 	}
+	logEngineOpening(cfg)
 
 	if !syncobserve.SyncRootExists(cfg.SyncRoot) {
 		return nil, fmt.Errorf("%w: %s is missing or is not a folder", syncdomain.ErrMountRootUnavailable, cfg.SyncRoot)
@@ -239,6 +240,7 @@ func newEngine(ctx context.Context, cfg *engineInputs) (*Engine, error) {
 		return nil, execErr
 	}
 	e.execCfg = execCfg
+	logEngineOpened(e, trashDir)
 
 	storeOwnedByEngine = true
 	return e, nil
@@ -302,6 +304,46 @@ func newEnginePermissionHandler(
 	}
 }
 
+// logEngineOpening records what an engine is built from, so the log says which
+// drive, folder, state database and rules every later record is about.
+func logEngineOpening(cfg *engineInputs) {
+	filter := &cfg.ContentFilter
+	cfg.Logger.Debug("opening sync engine",
+		slog.String("mount_id", cfg.MountID),
+		slog.String("drive_id", cfg.DriveID.String()),
+		slog.String("drive_type", cfg.DriveType),
+		slog.String("sync_root", cfg.SyncRoot),
+		slog.String("db_path", cfg.DBPath),
+		slog.String("remote_root_item_id", cfg.RemoteRootItemID),
+		slog.Bool("remote_root_delta_capable", cfg.RemoteRootDeltaCapable),
+		slog.String("shortcut_namespace", cfg.ShortcutNamespaceID),
+		slog.Int("transfer_workers", cfg.TransferWorkers),
+		slog.Int("check_workers", cfg.CheckWorkers),
+		slog.Int64("min_free_space", cfg.MinFreeSpace),
+		slog.Bool("websocket", cfg.EnableWebsocket),
+		slog.Bool("verifies_drive", cfg.DriveVerifier != nil),
+		slog.Group("filter",
+			slog.Any("ignored_dirs", filter.IgnoredDirs),
+			slog.Any("included_dirs", filter.IncludedDirs),
+			slog.Any("ignored_paths", filter.IgnoredPaths),
+			slog.Bool("ignore_dotfiles", filter.IgnoreDotfiles),
+			slog.Bool("ignore_junk_files", filter.IgnoreJunkFiles),
+			slog.Bool("follow_symlinks", filter.FollowSymlinks),
+			slog.Bool("cross_filesystems", filter.CrossFilesystems),
+		),
+	)
+}
+
+func logEngineOpened(e *Engine, trashDir string) {
+	e.logger.Debug("sync engine opened",
+		slog.String("drive_id", e.driveID.String()),
+		slog.String("sync_root", e.syncRoot),
+		slog.String("trash_dir", trashDir),
+		slog.Bool("upload_sessions_saved", e.upkeep.sessionStore != nil),
+		slog.Int("protected_roots", len(e.protectedRoots.current())),
+	)
+}
+
 func closeEngineSyncStoreOnStartupFailure(
 	ctx context.Context,
 	logger *slog.Logger,
@@ -354,6 +396,12 @@ func openBoundSyncTree(
 	if cfg.ExpectedSyncRootIdentity == nil {
 		warnAboutPutBackWindow(syncTree, cfg.Logger)
 	}
+	cfg.Logger.Debug("sync folder identity checked",
+		slog.String("path", syncTree.Path()),
+		slog.Bool("issued_by_parent", cfg.ExpectedSyncRootIdentity != nil),
+		slog.Bool("binds_on_first_scan", binding.BindPending),
+	)
+
 	return syncTree, binding, nil
 }
 
@@ -468,6 +516,7 @@ func (e *Engine) Close(ctx context.Context) error {
 	if err := e.baseline.Close(ctx); err != nil {
 		return fmt.Errorf("sync: closing state store: %w", err)
 	}
+	e.logger.Debug("sync engine closed", slog.String("drive_id", e.driveID.String()))
 
 	return nil
 }
@@ -496,6 +545,9 @@ func (e *Engine) proveDriveIdentity(ctx context.Context) (driveIdentityProof, er
 
 func (e *Engine) logVerifiedDrive(proof driveIdentityProof) {
 	if !proof.attempted || proof.drive == nil {
+		e.logger.Debug("drive identity not checked at this start",
+			slog.String("drive_id", e.driveID.String()),
+		)
 		return
 	}
 

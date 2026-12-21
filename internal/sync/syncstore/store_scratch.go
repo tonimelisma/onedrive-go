@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
 
@@ -103,6 +104,12 @@ func (s *SyncStore) CreateScratchPlanningStore(
 		}
 		return nil, nil, fmt.Errorf("syncstore: seeding scratch planning store: %w", err)
 	}
+
+	s.logger.Debug("scratch planning store seeded",
+		slog.Int("baseline", len(seed.baselineEntries)),
+		slog.Int("remote_state", len(seed.remoteRows)),
+		slog.Int("kept_folders", len(seed.keptFolders)),
+	)
 
 	return scratch, cleanup, nil
 }

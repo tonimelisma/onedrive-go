@@ -131,6 +131,8 @@ func (c *oneShotChildRuns) startChildrenForParent(ctx context.Context, parentID 
 		return
 	}
 	if ctx != nil && ctx.Err() != nil {
+		c.orchestrator.logger.Debug("not starting the drive's shortcuts: the pass was canceled",
+			slog.String("parent_mount_id", parentID.String()))
 		return
 	}
 	parent, snapshot, claimed := c.claimChildRun(parentID)
@@ -236,8 +238,17 @@ func (c *oneShotChildRuns) runChildrenForParent(
 				"while syncing the shortcuts of "+parent.label(), r)))
 		}
 	}()
+	c.orchestrator.logger.Debug("starting the drive's shortcuts",
+		slog.String("parent_mount_id", parentID.String()),
+		slog.Int("children", len(snapshot.RunCommands)),
+		slog.Int("cleanups", len(snapshot.CleanupCommands)),
+	)
 	decisions, err := c.orchestrator.buildRuntimeWorkForParentSnapshot(parent, snapshot)
 	if err != nil {
+		c.orchestrator.logger.Debug("the drive's shortcuts did not start",
+			slog.String("parent_mount_id", parentID.String()),
+			slog.Any("error", err),
+		)
 		c.appendStartup(MountStartupResult{
 			SelectionIndex: parent.selectionIndex(),
 			Identity:       parent.identity(),

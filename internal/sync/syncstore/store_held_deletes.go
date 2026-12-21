@@ -3,6 +3,7 @@ package syncstore
 import (
 	"context"
 	"fmt"
+	"log/slog"
 
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 )
@@ -32,7 +33,8 @@ func (s *SyncStore) ReplaceHeldDeletes(ctx context.Context, held []syncdomain.He
 		err = finalizeTxRollback(err, tx, "syncstore: rollback held deletes transaction")
 	}()
 
-	if _, err = tx.ExecContext(ctx, `DELETE FROM held_deletes`); err != nil {
+	cleared, err := tx.ExecContext(ctx, `DELETE FROM held_deletes`)
+	if err != nil {
 		return fmt.Errorf("syncstore: clearing held deletes: %w", err)
 	}
 	for i := range held {
@@ -46,6 +48,11 @@ func (s *SyncStore) ReplaceHeldDeletes(ctx context.Context, held []syncdomain.He
 
 	if err = tx.Commit(); err != nil {
 		return fmt.Errorf("syncstore: commit held deletes transaction: %w", err)
+	}
+	// A hold that stands is replaced on every plan and logged by the planner.
+	if previous := changedRows(cleared); previous != int64(len(held)) {
+		s.logger.Debug("held deletes replaced",
+			slog.Int64("previous", previous), slog.Int("held", len(held)))
 	}
 
 	return nil

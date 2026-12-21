@@ -80,10 +80,8 @@ const (
 //  3. Case collision detection (sequential) over the new and changed entries.
 func (o *LocalObserver) FullScan(ctx context.Context, tree *synctree.Root) (ScanResult, error) {
 	syncRoot := tree.Path()
-	o.logger.Info("local observer starting full scan",
-		slog.String("sync_root", syncRoot),
-		slog.Int("baseline_entries", o.baseline.Len()),
-	)
+	o.logScanStart(ctx, syncRoot)
+	defer func() { o.scanLog.active = false }()
 
 	if err := o.validateFullScanRoot(tree, syncRoot); err != nil {
 		return ScanResult{}, err
@@ -165,20 +163,17 @@ func (o *LocalObserver) FullScan(ctx context.Context, tree *synctree.Root) (Scan
 	var caseSkipped []syncdomain.SkippedItem
 	events, caseSkipped = DetectCaseCollisions(events, names)
 	skipped = append(skipped, caseSkipped...)
+	o.logNameCollisions(caseSkipped)
 
-	o.logger.Info("local observer completed full scan",
-		slog.Int("rows", len(currentRows)),
-		slog.Int("observed", len(observed)),
-		slog.Int("hashed", len(jobs)),
-		slog.Int("skipped", len(skipped)),
-	)
-
-	return ScanResult{
+	result := ScanResult{
 		Events:        events,
 		Rows:          sortedLocalStateRows(currentRows),
 		Skipped:       skipped,
 		CrossedMounts: append([]string(nil), o.scanAvailability.crossedMounts...),
-	}, nil
+	}
+	o.logScanDone(ctx, &result, observed, len(jobs))
+
+	return result, nil
 }
 
 func (o *LocalObserver) validateFullScanRoot(tree *synctree.Root, syncRoot string) error {
@@ -222,7 +217,7 @@ func (o *LocalObserver) makeWalkFunc(
 		if walkErr != nil {
 			// Debug: a persistent unreadable folder would warn on every
 			// scan; the skipped item below is the single user-facing report.
-			o.logger.Debug("walk error", slog.String("path", fsPath), slog.Any("error", walkErr))
+			o.logSkip("walk error", fsPath, slog.Any("error", walkErr))
 			// Any unreadable entry other than one that vanished mid-walk is a
 			// read boundary: an I/O error must not make content look deleted
 			// any more than a permission error does.
@@ -256,7 +251,7 @@ func (o *LocalObserver) makeWalkFunc(
 				o.rememberExcludedSymlink(dbRelPath)
 				o.recordSyncedPathReplaced(skipped, dbRelPath, "a symbolic link")
 				o.observeSetAside(observed, dbRelPath, fsPath)
-				o.logger.Debug("skipping symlink", slog.String("path", dbRelPath))
+				o.logSkip("skipping symlink", dbRelPath)
 				return skipEntry(d)
 			}
 
@@ -288,12 +283,8 @@ func (o *LocalObserver) makeWalkFunc(
 		); skipItem != nil {
 			if skipItem.Reason != "" {
 				*skipped = append(*skipped, *skipItem)
-				o.logger.Debug("skipping invalid entry",
-					slog.String("path", dbRelPath),
-					slog.String("reason", string(skipItem.Reason)))
-			} else {
-				o.logger.Debug("skipping excluded entry", slog.String("path", dbRelPath))
 			}
+			o.logFilteredEntry(dbRelPath, skipItem)
 			if synctree.IsDetachArtifactName(name) && d.Type().IsRegular() {
 				// A file set aside by a removal a crash interrupted: user
 				// content left under a hidden name. Report it every scan
@@ -307,6 +298,7 @@ func (o *LocalObserver) makeWalkFunc(
 					Detail: "sync set this file aside while removing it and was interrupted; " +
 						"rename it back to keep it, or delete it",
 				})
+				o.logSkip("found a file an interrupted removal set aside, leaving it", dbRelPath)
 			}
 			// A synced item renamed to this skipped name (invalid, too long,
 			// excluded) is still the synced item: keep its synced path
@@ -344,8 +336,7 @@ func (o *LocalObserver) processEntry(
 		}
 		// File disappeared between readdir and stat (an expected race), or
 		// is unreadable (recorded above) -- skip and continue.
-		o.logger.Debug("stat failed (file may have disappeared)",
-			slog.String("path", dbRelPath), slog.Any("error", err))
+		o.logSkip("stat failed (file may have disappeared)", dbRelPath, slog.Any("error", err))
 		return nil
 	}
 
@@ -447,8 +438,9 @@ func (o *LocalObserver) reportSyncedTwin(first, current *syncedEntry, dbRelPath 
 			Reason: syncdomain.IssueCaseCollision,
 			Detail: sameUnicodeFormCollisionDetail,
 		})
-		o.logger.Debug("a second entry has a synced item's name in another Unicode form",
-			slog.String("path", dbRelPath))
+		o.logSkip("a second entry has a synced item's name in another Unicode form", dbRelPath,
+			slog.Bool("first_is_synced_item", first.isSynced),
+			slog.Bool("second_is_synced_item", current.isSynced))
 	}
 	first.twinReported = true
 	current.twinReported = true
@@ -546,8 +538,7 @@ func (o *LocalObserver) processObservedInfo(
 				LocalHasIdentity: true,
 			}
 		}
-		o.logger.Debug("skipping protected root identity match",
-			slog.String("path", dbRelPath),
+		o.logSkip("skipping protected root identity match", dbRelPath,
 			slog.String("reserved_path", protectedRoot.Path))
 		return nil
 	}
@@ -558,8 +549,7 @@ func (o *LocalObserver) processObservedInfo(
 	if isSpecialFile(info) {
 		o.recordSyncedPathReplaced(skipped, dbRelPath, "a FIFO, socket or device file")
 		o.observeSetAside(observed, dbRelPath, fsPath)
-		o.logger.Debug("skipping special file",
-			slog.String("path", dbRelPath),
+		o.logSkip("skipping special file", dbRelPath,
 			slog.String("mode", info.Mode().Type().String()))
 		return nil
 	}
@@ -582,13 +572,13 @@ func (o *LocalObserver) processObservedInfo(
 		if o.isForeignMountPoint(o.scanAvailability, dbRelPath, identity, hasIdentity) {
 			*skipped = append(*skipped, MountBoundarySkippedItem(dbRelPath))
 			o.observeSetAside(observed, dbRelPath, fsPath)
-			o.logger.Debug("not crossing into another filesystem", slog.String("path", dbRelPath))
+			o.logSkip("not crossing into another filesystem", dbRelPath)
 			return filepath.SkipDir
 		}
 		if o.flaggedMountIsGone(o.scanAvailability, dbRelPath) {
 			*skipped = append(*skipped, VanishedMountSkippedItem(dbRelPath))
 			o.observeSetAside(observed, dbRelPath, fsPath)
-			o.logger.Debug("a crossed mount point is no longer mounted", slog.String("path", dbRelPath))
+			o.logSkip("a crossed mount point is no longer mounted", dbRelPath)
 			return filepath.SkipDir
 		}
 	}
@@ -643,10 +633,14 @@ func (o *LocalObserver) classifyObservedInfo(
 		if kind == syncdomain.ObservedKindDir {
 			// A new folder goes directly to events (no hashing needed).
 			*events = append(*events, syncdomain.LocalEntry{Path: dbRelPath, ItemType: syncdomain.ItemTypeFolder})
+			o.logScanChange("found a new local folder", dbRelPath, "")
 		} else if hash, ok := o.cachedHashForNewFile(dbRelPath, info, &observedRow, scanStartNano); ok {
 			// A scan before this one hashed the file and recorded it; the
 			// file has not changed since by every fact the fast path checks.
 			*events = append(*events, syncdomain.LocalEntry{Path: dbRelPath, ItemType: syncdomain.ItemTypeFile})
+			o.scanLog.cachedHashes++
+			o.logScanChange("found a new local file", dbRelPath, hash,
+				slog.Int64("size", info.Size()), slog.String("hash", hash), slog.Bool("hash_from_earlier_scan", true))
 			currentRows[dbRelPath] = syncdomain.LocalStateRow{
 				Path:             dbRelPath,
 				ItemType:         syncdomain.ItemTypeFile,
@@ -704,8 +698,7 @@ func (o *LocalObserver) detectFileContentChange(
 	observedRow := currentRows[dbRelPath]
 
 	if CanReuseBaselineHash(info, base, scanStartNano) {
-		o.logger.Debug("fast path: mtime+size match, skipping hash",
-			slog.String("path", dbRelPath))
+		o.scanLog.unchanged++
 		currentRows[dbRelPath] = syncdomain.LocalStateRow{
 			Path:             dbRelPath,
 			ItemType:         syncdomain.ItemTypeFile,
@@ -723,8 +716,7 @@ func (o *LocalObserver) detectFileContentChange(
 	}
 
 	if base.LocalSizeKnown && currentSize == base.LocalSize && currentMtime == base.LocalMtime {
-		o.logger.Debug("size and mtime match but ctime, identity or the racily-clean window force a hash check",
-			slog.String("path", dbRelPath))
+		o.logSkip("size and mtime match but ctime, identity or the racily-clean window force a hash check", dbRelPath)
 	}
 
 	// Slow path: metadata differs (or racily clean) — queue for hash phase.
@@ -768,9 +760,7 @@ func sortedLocalStateRows(current map[string]syncdomain.LocalStateRow) []syncdom
 // observation filter — requires a stat result, so it runs after stat.
 func (o *LocalObserver) IsOversizedFile(size int64, path string) bool {
 	if size > maxOneDriveFileSize {
-		o.logger.Debug("skipping oversized file",
-			slog.String("path", path),
-			slog.Int64("size", size))
+		o.logSkip("skipping oversized file", path, slog.Int64("size", size))
 		return true
 	}
 	return false

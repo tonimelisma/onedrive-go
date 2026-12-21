@@ -146,6 +146,12 @@ func (flow *engineFlow) beginStopDrain() {
 	}
 
 	flow.stop = &stopDrain{deadline: flow.stopDeadline()}
+	flow.deps.logger.Debug("the sync is stopping; recording the results of running actions",
+		slog.String("run_id", flow.runID),
+		slog.Int("running", flow.sched.RunningCount()),
+		slog.Int("held", flow.sched.HeldCount()),
+		slog.Time("deadline", flow.stop.deadline),
+	)
 }
 
 // stopDeadline is the stop's one deadline: the running drain's, or, while no
@@ -186,6 +192,7 @@ func (flow *engineFlow) endStopDrain() error {
 	}
 	flow.stop = nil
 	if drain.unrecorded == 0 {
+		flow.deps.logger.Debug("every running action's result was recorded before the stop", slog.String("run_id", flow.runID))
 		return nil
 	}
 
@@ -250,7 +257,8 @@ func (flow *engineFlow) completeTrackedActionAsShutdown(ta *syncdomain.TrackedAc
 
 	flow.sched.Finished(ta)
 	ready := flow.completeDepGraphAction(ta.ID, "completeTrackedActionAsShutdown")
-	flow.completeSubtree(ready)
+	flow.deps.logger.Debug("action not run: the sync is stopping", flow.actionLogFields(ta)...)
+	flow.completeSubtree(ready, ta.ID, "the sync is stopping")
 }
 
 func (flow *engineFlow) logSuppressedShutdownCompletionError(

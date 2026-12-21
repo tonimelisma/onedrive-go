@@ -173,9 +173,7 @@ func (o *LocalObserver) nextObservedDirStack(
 	}
 
 	if _, cycle := dirStack[resolvedDir]; cycle {
-		o.logger.Debug(cycleLog,
-			slog.String("path", dbRelPath),
-			slog.String("target", resolvedDir))
+		o.logSkip(cycleLog, dbRelPath, slog.String("target", resolvedDir))
 		return nil, true, nil
 	}
 
@@ -204,9 +202,7 @@ func (o *LocalObserver) walkFollowedDirectory(
 		"skipping symlinked directory cycle",
 	)
 	if err != nil {
-		o.logger.Debug("skipping symlinked directory with unresolved target",
-			slog.String("path", dbRelPath),
-			slog.Any("error", err))
+		o.logSkip("skipping symlinked directory with unresolved target", dbRelPath, slog.Any("error", err))
 		recordUnreadableObservedBoundary(skipped, dbRelPath, err, unreadableSymlinkTargetDetail)
 		return nil
 	}
@@ -249,9 +245,7 @@ func (o *LocalObserver) walkObservedDirectory(
 		"skipping observed directory cycle",
 	)
 	if err != nil {
-		o.logger.Debug("resolve observed directory failed",
-			slog.String("path", dbRelPath),
-			slog.Any("error", err))
+		o.logSkip("resolve observed directory failed", dbRelPath, slog.Any("error", err))
 		recordUnreadableObservedBoundary(skipped, dbRelPath, err, unreadableDirectoryDetail)
 		return nil
 	}
@@ -286,9 +280,7 @@ func (o *LocalObserver) walkObservedEntries(
 ) error {
 	entries, err := localpath.ReadDir(fsPath)
 	if err != nil {
-		o.logger.Debug("read dir failed "+stage,
-			slog.String("path", dbRelPath),
-			slog.Any("error", err))
+		o.logSkip("read dir failed "+stage, dbRelPath, slog.Any("error", err))
 		recordUnreadableObservedBoundary(skipped, dbRelPath, err, unreadableDirectoryDetail)
 		return nil
 	}
@@ -339,8 +331,7 @@ func (o *LocalObserver) walkObservedEntry(
 
 	if entry.Type()&fs.ModeSymlink != 0 {
 		if !syncdomain.NewContentFilter(o.filterConfig).ShouldFollowSymlinks() {
-			o.logger.Debug("skipping symlink",
-				slog.String("path", entryRelPath))
+			o.logSkip("skipping symlink", entryRelPath)
 			return nil
 		}
 
@@ -371,15 +362,14 @@ func (o *LocalObserver) walkObservedEntry(
 		if skipItem.Reason != "" {
 			*skipped = append(*skipped, *skipItem)
 		}
+		o.logFilteredEntry(entryRelPath, skipItem)
 
 		return nil
 	}
 
 	info, err := entry.Info()
 	if err != nil {
-		o.logger.Debug("stat failed "+stage,
-			slog.String("path", entryRelPath),
-			slog.Any("error", err))
+		o.logSkip("stat failed "+stage, entryRelPath, slog.Any("error", err))
 		recordUnreadableObservedBoundary(skipped, entryRelPath, err, unreadableDirectoryDetail)
 		return nil
 	}
@@ -420,6 +410,9 @@ func (o *LocalObserver) walkObservedEntry(
 type watchSetupCounts struct {
 	watched int
 	failed  int
+	// excluded counts the symlinks and folders left unwatched because sync
+	// skips them; the scan logs each.
+	excluded int
 	// entries counts the directory entries seen under watched directories.
 	// The kqueue backend opens one descriptor for every entry of a watched
 	// directory, files and subdirectories alike (a watched subdirectory's own
@@ -480,6 +473,7 @@ func (o *LocalObserver) addObservedDirWatches(
 	if dbRelPath != "." {
 		name := namekey.Stored(filepath.Base(fsPath))
 		if shouldObserveWithFilter(name, dbRelPath, syncdomain.ObservedKindDir, o.filterConfig, o.protectedRoots, o.observationRules) != nil {
+			counts.excluded++
 			return nil
 		}
 	}
@@ -623,6 +617,7 @@ func (o *LocalObserver) addObservedChildWatch(
 	if entry.Type()&fs.ModeSymlink != 0 {
 		if !syncdomain.NewContentFilter(o.filterConfig).ShouldFollowSymlinks() {
 			o.rememberExcludedSymlink(childRelPath)
+			counts.excluded++
 			return nil
 		}
 
@@ -643,6 +638,7 @@ func (o *LocalObserver) addObservedChildWatch(
 		o.protectedRoots,
 		o.observationRules,
 	) != nil {
+		counts.excluded++
 		return nil
 	}
 
@@ -664,9 +660,7 @@ func (o *LocalObserver) processSymlinkPath(
 ) error {
 	info, isSymlink, err := statObservedPath(fsPath)
 	if err != nil {
-		o.logger.Debug("skipping symlink with unreadable target",
-			slog.String("path", dbRelPath),
-			slog.Any("error", err))
+		o.logSkip("skipping symlink with unreadable target", dbRelPath, slog.Any("error", err))
 		if isSymlink {
 			recordUnreadableObservedBoundary(skipped, dbRelPath, err, unreadableSymlinkTargetDetail)
 		} else {
@@ -676,8 +670,7 @@ func (o *LocalObserver) processSymlinkPath(
 	}
 
 	if shouldSkipObservedSymlink(isSymlink, o.filterConfig) {
-		o.logger.Debug("skipping symlink",
-			slog.String("path", dbRelPath))
+		o.logSkip("skipping symlink", dbRelPath)
 		return nil
 	}
 
@@ -688,6 +681,7 @@ func (o *LocalObserver) processSymlinkPath(
 		if skipItem.Reason != "" {
 			*skipped = append(*skipped, *skipItem)
 		}
+		o.logFilteredEntry(dbRelPath, skipItem)
 
 		return nil
 	}

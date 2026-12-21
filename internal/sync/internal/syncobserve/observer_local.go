@@ -107,6 +107,12 @@ type localWatchState struct {
 	// watch loop is the single writer, so no mutex is needed.
 	watchedDirs watchRegistry
 
+	// eventsSeen and eventsIgnored count file-system events since the last
+	// full scan; ignored ones (attribute changes, writes to entries sync
+	// skips) are too many for a record each. Watch-loop only.
+	eventsSeen    int
+	eventsIgnored int
+
 	// Recovery scan (R-2.8.13). When observation is known to have missed
 	// changes -- a kernel queue overflow, a watcher error, a dropped batch or
 	// hash request -- marking local truth suspect alone left the missed
@@ -457,6 +463,9 @@ type LocalObserver struct {
 	// scanNames collects the on-disk names a full scan accepts, for its
 	// collision phase; nil outside a FullScan.
 	scanNames ScanNames
+	// scanLog holds the running full scan's counts and what earlier scans of
+	// this observer already logged (scan_log.go).
+	scanLog scanLog
 	// watchIdentityLookup caches the identity index the watch handlers use
 	// to recognize a synced item renamed to a skipped name; rebuilt every
 	// watchIdentityIndexMaxAge. Touched only by the goroutine running Watch.
@@ -661,6 +670,13 @@ func (o *LocalObserver) cancelPendingTimer(path string) {
 // a patch, without blocking (TrySendLocalObservationBatch).
 func (o *LocalObserver) TrySend(ctx context.Context, ev *syncdomain.LocalEntry) {
 	if ev != nil {
+		o.logger.Debug("watch: observed a local change",
+			slog.String("path", ev.Path),
+			slog.String("item_type", ev.ItemType.String()),
+			slog.Bool("deleted", ev.IsDeleted),
+			slog.Int64("size", ev.Size),
+			slog.String("hash", ev.Hash),
+		)
 		batch := localObservationBatchForEvent(ev)
 		o.TrySendLocalObservationBatch(ctx, &batch)
 	}
@@ -741,6 +757,7 @@ func (o *LocalObserver) armRecoveryScan() {
 	}
 
 	delay := o.recoveryScanDelayNow()
+	o.logger.Debug("recovery scan scheduled", slog.Duration("delay", delay))
 	due := o.recoveryScanDue
 	gen := o.recoveryScanGen
 	o.recoveryScanTimer = o.clock.AfterFunc(delay, func() {
@@ -878,6 +895,15 @@ func (o *LocalObserver) Watch(ctx context.Context, tree *synctree.Root) error {
 
 	defer o.cancelPendingTimers()
 	defer o.cancelRecoveryScan()
+	// Runs before the cancels above, so it still sees what they drop.
+	defer func() {
+		o.logger.Info("local observer stopped watching",
+			slog.Int("watches", len(o.watchedDirs.dirs)),
+			slog.Int("pending_hashes", len(o.PendingTimers)),
+			slog.Bool("recovery_scan_pending", o.recoveryScanTimer != nil),
+			slog.Bool("canceled", ctx.Err() != nil),
+		)
+	}()
 
 	o.activeWatcher = watcher
 	defer func() { o.activeWatcher = nil }()
@@ -943,6 +969,7 @@ func (o *LocalObserver) adaptToRootFilesystem(syncRoot string) {
 		return
 	}
 	if !info.remote {
+		o.logger.Debug("sync folder is on a local filesystem", slog.String("filesystem", info.kind))
 		return
 	}
 
@@ -991,6 +1018,7 @@ func (o *LocalObserver) rollbackAddedWatches(watcher FsWatcher, session *watchAd
 		return
 	}
 
+	o.logger.Debug("watch setup stopped, removing the watches it added", slog.Int("watches", len(session.added)))
 	for i := len(session.added) - 1; i >= 0; i-- {
 		path := session.added[i]
 		if err := watcher.Remove(path); err != nil {
@@ -1010,6 +1038,7 @@ func (o *LocalObserver) AddWatchesRecursive(ctx context.Context, watcher FsWatch
 	syncRoot := tree.Path()
 	counts := &watchSetupCounts{}
 	session := newWatchAddSession()
+	start := o.clock.Now()
 	err := o.addObservedDirWatches(ctx, watcher, syncRoot, ".", counts, make(map[string]struct{}), session)
 	if isFatalWatchSetupError(ctx, err) {
 		o.rollbackAddedWatches(watcher, session)
@@ -1024,6 +1053,10 @@ func (o *LocalObserver) AddWatchesRecursive(ctx context.Context, watcher FsWatch
 	o.logger.Log(ctx, logLevel, "watch setup complete",
 		slog.Int("watches_added", counts.watched),
 		slog.Int("watches_failed", counts.failed),
+		slog.Int("excluded", counts.excluded),
+		slog.Int("entries", counts.entries),
+		slog.Int("descriptor_budget", o.descriptorBudget),
+		slog.Duration("elapsed", o.clock.Now().Sub(start)),
 	)
 
 	if err != nil {

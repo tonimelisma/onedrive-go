@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"time"
 
 	"github.com/tonimelisma/onedrive-go/internal/graph"
@@ -34,11 +35,15 @@ func (s *shortcutRoots) applyShortcutAliasMutation(ctx context.Context, mutation
 		if _, err := s.items.MoveItem(ctx, s.driveID, mutation.BindingItemID, "", mutation.LocalAlias, time.Time{}); err != nil {
 			return fmt.Errorf("sync: rename shortcut alias: %w", err)
 		}
+		s.logger.Debug("renamed a shared-folder shortcut on OneDrive after its local folder",
+			slog.String("binding_id", mutation.BindingItemID), slog.String("path", mutation.RelativeLocalPath))
 		return s.recordShortcutAliasRename(ctx, mutation)
 	case syncshortcut.ShortcutAliasMutationDelete:
 		if err := s.items.DeleteItem(ctx, s.driveID, mutation.BindingItemID); err != nil && !errors.Is(err, graph.ErrNotFound) {
 			return fmt.Errorf("sync: delete shortcut alias: %w", err)
 		}
+		s.logger.Debug("deleted a shared-folder shortcut on OneDrive after its local folder",
+			slog.String("binding_id", mutation.BindingItemID), slog.String("path", mutation.RelativeLocalPath))
 		return s.recordShortcutAliasDelete(ctx, mutation)
 	default:
 		return fmt.Errorf("sync: unsupported shortcut alias mutation %q", mutation.Kind)

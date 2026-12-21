@@ -170,9 +170,17 @@ func (flow *engineFlow) parkWedgedAction(ctx context.Context, r *syncdomain.Acti
 	if current != nil {
 		work = syncdomain.RetryWorkKeyForAction(&current.Action)
 	}
-	if _, err := flow.retryWork.recordFailure(ctx, flow.deps.store, &syncdomain.RetryWorkFailure{Work: work}, supersedeParkDelay); err != nil {
+	row, err := flow.retryWork.recordFailure(ctx, flow.deps.store, &syncdomain.RetryWorkFailure{Work: work}, supersedeParkDelay)
+	if err != nil {
 		return fmt.Errorf("park wedged action %s: %w", r.Path, err)
 	}
+	flow.deps.logger.Debug("parked an action that keeps going stale",
+		slog.String("run_id", flow.runID),
+		slog.String("path", work.Path),
+		slog.String("action_type", work.ActionType.String()),
+		slog.Int("attempt_count", row.AttemptCount),
+		slog.Time("next_retry_at", time.Unix(0, row.NextRetryAt)),
+	)
 	flow.signals.armRetryTimer()
 
 	return nil

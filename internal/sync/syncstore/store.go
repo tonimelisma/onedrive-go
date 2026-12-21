@@ -143,6 +143,8 @@ func openSyncStoreWithHooks(
 	if now == nil {
 		now = syncdomain.WallNow
 	}
+	openedAt := syncdomain.WallNow()
+	existed, existsErr := StateDBFileExists(dbPath)
 	root, _, err := fsroot.OpenPath(dbPath)
 	if err != nil {
 		return nil, fmt.Errorf("prepare sync store path: %w", err)
@@ -177,8 +179,6 @@ func openSyncStoreWithHooks(
 		}
 	}
 
-	logger.Info("sync store initialized", slog.String("db_path", dbPath))
-
 	store := &SyncStore{
 		db:      db,
 		logger:  logger,
@@ -188,8 +188,46 @@ func openSyncStoreWithHooks(
 	if hooks.OnOpen != nil {
 		hooks.OnOpen(store, db)
 	}
+	attrs := []any{
+		slog.String("db_path", dbPath),
+		slog.Bool("created", existsErr == nil && !existed),
+	}
+	if ensureSchema {
+		// Only a store of this generation is known to have these tables.
+		attrs = append(attrs, slog.Int("schema_generation", currentSyncStoreGeneration), store.rowCountsAttr(ctx))
+	}
+	attrs = append(attrs, slog.Duration("duration", syncdomain.WallSince(openedAt)))
+	logger.Info("sync store initialized", attrs...)
 
 	return store, nil
+}
+
+// rowCountsAttr is how many rows each table that decides a plan holds, for the
+// record of the store's open: a plan full of downloads or uploads reads
+// differently beside an empty baseline. A count that fails is part of the
+// record and stops nothing; what the engine does with the store next meets the
+// same failure and reports it.
+func (s *SyncStore) rowCountsAttr(ctx context.Context) slog.Attr {
+	var baseline, remote, local, retry, issues, pending int64
+	if err := s.db.QueryRowContext(ctx, `SELECT
+		(SELECT COUNT(*) FROM baseline),
+		(SELECT COUNT(*) FROM remote_state),
+		(SELECT COUNT(*) FROM local_state),
+		(SELECT COUNT(*) FROM retry_work),
+		(SELECT COUNT(*) FROM observation_issues),
+		(SELECT COUNT(*) FROM pending_creates)`,
+	).Scan(&baseline, &remote, &local, &retry, &issues, &pending); err != nil {
+		return slog.Any("row_counts_error", err)
+	}
+
+	return slog.Group("rows",
+		slog.Int64("baseline", baseline),
+		slog.Int64("remote_state", remote),
+		slog.Int64("local_state", local),
+		slog.Int64("retry_work", retry),
+		slog.Int64("observation_issues", issues),
+		slog.Int64("pending_creates", pending),
+	)
 }
 
 // StoreCloseCheckpointTimeout bounds the WAL checkpoint Close runs detached
@@ -216,14 +254,20 @@ func (s *SyncStore) Close(ctx context.Context) error {
 	// pass their context as it is.
 	checkpointCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), StoreCloseCheckpointTimeout)
 	defer cancel()
-	if err := s.Checkpoint(checkpointCtx); err != nil {
+	closingAt := syncdomain.WallNow()
+	checkpointErr := s.Checkpoint(checkpointCtx)
+	if checkpointErr != nil {
 		s.logger.Warn("Could not checkpoint the sync database while closing it; committed data is unaffected",
-			slog.Any("error", err))
+			slog.Any("error", checkpointErr))
 	}
 
 	if err := s.db.Close(); err != nil {
 		return fmt.Errorf("close sync store database: %w", err)
 	}
+	s.logger.Debug("sync store closed",
+		slog.Bool("checkpointed", checkpointErr == nil),
+		slog.Duration("duration", syncdomain.WallSince(closingAt)),
+	)
 
 	return nil
 }

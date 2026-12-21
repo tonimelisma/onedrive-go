@@ -1,6 +1,7 @@
 package multisync
 
 import (
+	"errors"
 	"log/slog"
 	"strings"
 	"testing"
@@ -8,6 +9,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	syncengine "github.com/tonimelisma/onedrive-go/internal/sync"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncshortcut"
 	"github.com/tonimelisma/onedrive-go/internal/synctest"
 )
@@ -69,6 +71,47 @@ func TestReportKeptFinalDrains_NoticesOnceUntilReasonChanges(t *testing.T) {
 	orch.reportKeptFinalDrains(clean, decisions.Mounts)
 	assert.Len(t, keptDrainNotices(capture), 2, "a clean drain is not a kept copy")
 	assert.Empty(t, capture.AtLeast(slog.LevelWarn))
+}
+
+// One removed shared folder whose last sync finished does not hide the notice
+// about another whose copy is kept. The notice does not wait for the finished
+// one to be released either, which fails here for want of a running parent.
+//
+// Validates: R-2.4.8
+func TestFinalizeFinalDrains_AFinishedFolderDoesNotHideAKeptOne(t *testing.T) {
+	t.Setenv("XDG_DATA_HOME", t.TempDir())
+
+	parent := testStandaloneMount(t, "personal:kept-drain@example.com", "Parent")
+	parentID := mountID(parent.CanonicalID.String())
+	done := testChildRecord(t, parentID, "binding-done", "Shortcuts/Done")
+	done.Mode = syncshortcut.ShortcutChildRunModeFinalDrain
+	kept := testChildRecord(t, parentID, "binding-kept", "Shortcuts/Kept")
+	kept.Mode = syncshortcut.ShortcutChildRunModeFinalDrain
+	decisions, err := buildRuntimeWork([]StandaloneMountConfig{parent}, testParentSnapshots(&parent, done, kept), t.TempDir())
+	require.NoError(t, err)
+
+	reports := make([]*MountReport, 0, len(decisions.Mounts))
+	for _, mount := range decisions.Mounts {
+		if !mount.isFinalDrainChild() {
+			continue
+		}
+		report := &MountReport{Identity: mount.identity(), Report: &syncengine.Report{}}
+		if strings.Contains(mount.label(), "Kept") {
+			report = &MountReport{Identity: mount.identity(), Err: errors.New("sync did not finish")}
+		}
+		reports = append(reports, report)
+	}
+	require.Len(t, reports, 2)
+
+	capture, logger := synctest.NewLogCapture()
+	cfg := testOrchestratorConfig(t, parent)
+	cfg.Logger = logger
+	_, err = NewOrchestrator(cfg).finalizeSuccessfulFinalDrainMounts(t.Context(), decisions, reports, nil, nil)
+	require.ErrorContains(t, err, "can't be released yet")
+
+	notices := keptDrainNotices(capture)
+	require.Len(t, notices, 1)
+	assert.Contains(t, notices[0].Message, "Kept")
 }
 
 func keptDrainNotices(capture *synctest.LogCapture) []synctest.CapturedRecord {

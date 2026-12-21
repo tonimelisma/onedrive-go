@@ -119,5 +119,7 @@ func (r *hashCacheRecorder) write(ctx context.Context, entries []syncdomain.Loca
 			r.logger.Warn("Could not record scan hashes; a restart during this scan will hash these files again",
 				slog.Int("files", len(entries)), slog.Any("error", err))
 		}
+		return
 	}
+	r.logger.Debug("recorded scan hashes", slog.Int("files", len(entries)))
 }

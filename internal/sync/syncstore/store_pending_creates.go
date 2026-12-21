@@ -163,6 +163,7 @@ func (s *SyncStore) RecordPendingCreateIntent(ctx context.Context, pending *sync
 	); err != nil {
 		return fmt.Errorf("syncstore: recording pending create intent at %s: %w", pending.Path, err)
 	}
+	s.logger.Debug("create intent recorded", slog.String("path", pending.Path))
 
 	return nil
 }
@@ -185,6 +186,8 @@ func (s *SyncStore) RecordPendingCreate(ctx context.Context, pending *syncdomain
 	); err != nil {
 		return fmt.Errorf("syncstore: recording pending create of %s (item %s): %w", pending.Path, pending.ItemID, err)
 	}
+	s.logger.Debug("created item recorded before its upload",
+		slog.String("path", pending.Path), slog.String("item_id", pending.ItemID))
 
 	return nil
 }
@@ -196,8 +199,12 @@ func (s *SyncStore) RecordPendingCreate(ctx context.Context, pending *syncdomain
 // so nothing on OneDrive is ours to recognize there. A row that already names
 // an item is kept.
 func (s *SyncStore) ClearPendingCreateIntent(ctx context.Context, path string) error {
-	if _, err := s.db.ExecContext(ctx, `DELETE FROM pending_creates WHERE path = ? AND item_id = ''`, path); err != nil {
+	result, err := s.db.ExecContext(ctx, `DELETE FROM pending_creates WHERE path = ? AND item_id = ''`, path)
+	if err != nil {
 		return fmt.Errorf("syncstore: clearing pending create intent at %s: %w", path, err)
+	}
+	if changedRows(result) > 0 {
+		s.logger.Debug("create intent cleared: the attempt left no item to recognize", slog.String("path", path))
 	}
 
 	return nil
@@ -210,12 +217,15 @@ func (s *SyncStore) ClearPendingCreateIntent(ctx context.Context, path string) e
 // made it answered, so no other item of that attempt can appear. A row naming
 // another item is kept.
 func (s *SyncStore) ForgetRemovedPlaceholder(ctx context.Context, path, itemID string) error {
-	if _, err := s.db.ExecContext(ctx,
+	result, err := s.db.ExecContext(ctx,
 		`DELETE FROM pending_creates WHERE (item_id = ? AND item_id <> '') OR (path = ? AND item_id = '')`,
 		itemID, path,
-	); err != nil {
+	)
+	if err != nil {
 		return fmt.Errorf("syncstore: forgetting the removed placeholder %s at %s: %w", itemID, path, err)
 	}
+	s.logger.Debug("record of a removed placeholder dropped",
+		slog.String("path", path), slog.String("item_id", itemID), slog.Int64("deleted", changedRows(result)))
 
 	return nil
 }
