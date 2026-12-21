@@ -453,6 +453,7 @@ func runOnceScenarios() []func(*testing.T) {
 		TestRunOnce_AFileEditedHereThatBothSidesMovedStaysOneItem,
 		TestRunOnce_AFileMovedAndEditedHereThatOneDriveMovedAlikeStaysOneItem,
 		TestRunOnce_ASwapAlreadyWrittenHereIsRecorded,
+		TestRunOnce_TheUsersNameForAFileALostRecordReplacedIsKept,
 		TestRunOnce_AFileOneDriveMadeInAFolderWhoseMoveWaitsIsDownloadedWithoutAConflictCopy,
 		TestRunOnce_AFolderDeletedOnOneDriveStaysHereWhileAMoveOutOfItWaits,
 		TestRunOnce_AFolderRenamedHereIsRenamedOnOneDriveWhileAMoveOutOfAFolderDeletedInItWaits,

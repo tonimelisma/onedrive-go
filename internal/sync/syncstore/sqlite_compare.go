@@ -114,6 +114,18 @@ local_move_candidates AS (
 				AND src.local_has_identity = 1
 				AND ` + sqlSameLocalEntrySrc + `
 		)
+		-- Nor has it left while that path holds OneDrive's edit of it: a
+		-- pass wrote the edit there and a crash lost the record. The other
+		-- name is the user's own hard link or copy of the old file; paired,
+		-- the edit was downloaded over it (model test seed 360159).
+		AND NOT EXISTS (
+			SELECT 1 FROM local_state src
+			JOIN remote_state rs ON rs.path = src.path AND rs.item_id = b.item_id
+			WHERE src.path = b.path
+				AND COALESCE(src.item_type, '') = 'file'
+				AND NULLIF(rs.hash, '') = NULLIF(src.hash, '')
+				AND rs.hash <> COALESCE(b.remote_hash, '')
+		)
 	UNION ALL
 	SELECT
 		b.path AS source_path,

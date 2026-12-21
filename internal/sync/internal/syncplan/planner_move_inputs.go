@@ -472,18 +472,25 @@ func composedLocalPosition(cmp *DecidedComparison, view *syncdomain.PathView) st
 	return ""
 }
 
-// writtenWhereOneDriveMovedIt finds a synced file of a ring OneDrive moved
-// around (a swap, or a longer rotation) that is already written here: every
-// path of the ring holds a file with the content of the item OneDrive has
-// there now, while the baseline still names the items where they were (a
-// crash lost the store's record of the pass that wrote them). Content alone
-// decides where such an item is here: when the ring gave a path the content
-// its old item had, that item read as unmoved and its move waited for its
-// destination, which a file no item claims held for good, so the baseline
-// stayed wrong while every pass reported no changes (model test seed
-// 350007). The whole ring must be written: one path of it still holding its
-// old content is a copy the moves have to carry. So must no item of it have
-// moved here, since its copy is at the path SQLite paired it with.
+// writtenWhereOneDriveMovedIt finds a synced file OneDrive moved that is
+// already written here: a crash lost the store's record of the pass that
+// wrote it, so the baseline still names the item where it was. It follows the
+// items OneDrive moved, each onto the path the next one had, until the way
+// closes (a swap, or a longer rotation) or ends at a path no synced item had.
+// Every path on it must hold a file with the content of the item OneDrive has
+// there now: one still holding its old content is a copy the moves have to
+// carry. Content alone decides where such an item is here:
+//
+//   - When a ring gave a path the content its old item had, that item read as
+//     unmoved and its move waited for its destination, which a file no item
+//     claims held for good, so the baseline stayed wrong while every pass
+//     reported no changes (model test seed 350007).
+//   - What the user has of the old file, renamed or a hard link of it, has the
+//     item's identity and read as the item's own move, so the user's file was
+//     given up for OneDrive's. It is a new file of theirs.
+//
+// No item on the way whose path was taken may have moved here, since its copy
+// is at the path SQLite paired it with.
 func writtenWhereOneDriveMovedIt(
 	entry *syncdomain.BaselineEntry, remoteByID map[string]*syncdomain.RemoteStateRow,
 	cmpByPath map[string]*DecidedComparison, views map[string]*syncdomain.PathView,
@@ -495,12 +502,14 @@ func writtenWhereOneDriveMovedIt(
 	for at, seen := moved.Path, map[string]bool{}; !seen[at]; {
 		seen[at] = true
 		cmp, view := cmpByPath[at], views[at]
-		if cmp == nil || view == nil || view.Baseline == nil || cmp.ComparisonKind == ComparisonLocalMoveSource ||
-			!holdsWhatOneDriveHas(view) {
+		if cmp == nil || view == nil || !holdsWhatOneDriveHas(view) {
 			return "", false
 		}
-		if at == entry.Path {
-			return moved.Path, true
+		if at == entry.Path || view.Baseline == nil {
+			return moved.Path, cmp.ComparisonKind != ComparisonLocalMoveSource
+		}
+		if cmp.ComparisonKind == ComparisonLocalMoveSource {
+			return "", false
 		}
 		next, online := remoteByID[view.Baseline.ItemID]
 		if !online {

@@ -1470,8 +1470,12 @@ reported no changes while the baseline named the two items the other way round.
 When every path of such a ring already holds a file with the content of the
 item OneDrive has there, and no item of it moved here, the moves are done
 (`writtenWhereOneDriveMovedIt`): each item is where OneDrive has it, and only
-the baseline is re-keyed. One path of the ring still holding other content
-leaves the moves to run as any swap's (model test seed 350007, LI-20261220-01,
+the baseline is re-keyed. So it is when the way ends at a path no synced item
+had instead of closing. What the user has of the old file, renamed or a hard
+link of it, still has the item's identity; it is then a new file of theirs, not
+the item's move
+(`TestRunOnce_TheUsersNameForAFileALostRecordReplacedIsKept`). One path still
+holding other content leaves the moves to run as any swap's (model test seed 350007, LI-20261220-01,
 `TestRunOnce_ASwapAlreadyWrittenHereIsRecorded`,
 `TestModel_CrashSeedsOfTheNightliesConverge`).
 
@@ -1498,7 +1502,10 @@ the same item; the reconciliation matrix records the case
 Move pairing requires the item to have left its baseline path (R-2.17.8): an
 identity pair is refused while the baseline path still holds the baseline
 identity (a hard link), a hash pair while the baseline path still exists (a copy
-without identity). When the baseline path holds a new entry (rename and
+without identity). It is refused too while that path holds OneDrive's edit of
+the item: a pass wrote it there and a crash lost the record, and the other name
+is the user's own file, over which the edit was downloaded (model test seed
+360159, LI-20261221-01). When the baseline path holds a new entry (rename and
 recreate), SQLite still reports `local_move_source` and composition also plans
 the new entry as an upload or remote folder create that waits for the remote
 move to vacate the path. Where OneDrive moved the item away too and made a

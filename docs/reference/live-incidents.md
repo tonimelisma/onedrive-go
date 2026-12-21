@@ -62,6 +62,7 @@ the product fix and the broader tests named, not on a dedicated test.
 
 | Incident | Title | Status | Classification | Last seen | Recurring |
 | --- | --- | --- | --- | --- | --- |
+| LI-20261221-01 | A crash that lost the record of a downloaded edit made a hard link or renamed copy of the old file be overwritten | fixed | product bug | 2026-12-20 | no |
 | LI-20261220-03 | Three single nightly failures of early December | fixed | test harness | 2026-12-11 | no |
 | LI-20261220-02 | A timed pause never ended when the watch loop ran in the second after it | fixed | product bug | 2026-12-19 | yes |
 | LI-20261220-01 | Crash seeds: a swap already written here never reached the baseline, and copies of a lost create's empty item read as strays | fixed | product bug and test bug | 2026-12-17 | no |
@@ -128,6 +129,29 @@ the product fix and the broader tests named, not on a dedicated test.
 | LI-20260405-02 | Stale root-level E2E artifacts inflated bootstrap and polluted live drives | fixed | test bug | 2026-04-05 | yes |
 | LI-20260403-01 | Live Graph metadata requests stalled before response headers | mitigated | graph quirk | 2026-04-05 | yes |
 
+## LI-20261221-01: A crash that lost the record of a downloaded edit made a hard link or renamed copy of the old file be overwritten
+
+First seen: 2026-12-20 (a sweep of 600 seeds from 360000, run by hand on a case-sensitive macOS volume; no nightly had drawn it)
+Last seen: 2026-12-20
+Area: `internal/sync/syncstore/sqlite_compare.go`; `internal/sync/internal/syncplan/planner_move_inputs.go`
+Suite / test: `internal/sync.TestModel_CrashAtSeededPointsRecovers`, seeds 360159 and 701330
+Classification: product bug
+Status: fixed
+Recurring: no
+Summary: 360159 reported a file made here as lost; 701330 did not converge.
+
+Evidence: OneDrive edited `B.txt`, a pass wrote the edit here, and a crash lost
+the record. The user's hard link of the old file, `c.md`, was then the only name
+with the synced identity, so the plan moved the item to `c.md` on OneDrive and
+downloaded the edit over it. The old content was left only in OneDrive's version
+history. A renamed old file met the same end, and where OneDrive had moved the
+file, the user's name was given up for OneDrive's.
+
+Fix: a path that holds OneDrive's edit still holds the item
+(`sqlite_compare.go`), and `writtenWhereOneDriveMovedIt` also follows moves that
+end at a new path. `TestRunOnce_TheUsersNameForAFileALostRecordReplacedIsKept`
+was red before the fix, and `TestModel_CrashSeedsOfTheNightliesConverge` keeps
+the seeds.
 ## LI-20261220-02: A timed pause never ended when the watch loop ran in the second after it
 
 First seen: 2026-12-07 (scheduled nightly, `e2e`)
