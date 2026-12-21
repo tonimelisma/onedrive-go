@@ -1365,6 +1365,12 @@ func TestNightlyCheckClaimsUnownedFailure(t *testing.T) {
 	assert.Equal(t, nightlyClaimFormat, claim.Format)
 	assert.Equal(t, []string{nightlyTestE2EJob}, claim.Jobs, "the claim records the job a fix must make pass")
 	assert.Contains(t, out, nightlyTestKey+": claimed by this increment")
+
+	record, err := json.Marshal(claim)
+	require.NoError(t, err)
+	var fields map[string]any
+	require.NoError(t, json.Unmarshal(record, &fields))
+	assert.NotContains(t, fields, "host", "a claim is a public issue and names no machine")
 }
 
 // nightlyBoundWorkflow is a workflow whose scheduled run can take at most

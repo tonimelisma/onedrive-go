@@ -119,13 +119,14 @@ type NightlyOptions struct {
 	Sleep func(context.Context, time.Duration) error
 }
 
+// nightlyClaim is a claim's record. It is public, as the issue that keeps it
+// is, so it names the branch that holds the claim and never the machine.
 type nightlyClaim struct {
 	State string `json:"state"`
 	Key   string `json:"key"`
 	// Format is nightlyClaimFormat for every claim this code writes.
 	Format string `json:"format"`
 	Owner  string `json:"owner"`
-	Host   string `json:"host,omitempty"`
 	// Jobs are the ci.yml jobs the key failed in: a fixed claim is confirmed
 	// only by a run in which each of them passed.
 	Jobs      []string `json:"jobs,omitempty"`
@@ -435,7 +436,6 @@ func resolveNightlyKey(
 			Key:     key,
 			Format:  nightlyClaimFormat,
 			Owner:   owner,
-			Host:    hostName(),
 			Jobs:    failedIn,
 			RunID:   run.DatabaseID,
 			RunHead: run.HeadSHA,
@@ -503,7 +503,7 @@ func decideNightlyKey(
 		return true, mine, nil
 	}
 	if !nightlyClaimExpired(claim, at) {
-		detail := fmt.Sprintf("%s on %s since %s", claim.Owner, claim.Host, claim.At)
+		detail := fmt.Sprintf("%s since %s", claim.Owner, claim.At)
 		return false, nightlyKeyResult{Key: key, Disposition: nightlyHeld, Detail: detail}, nil
 	}
 	if owner == "" {
@@ -738,7 +738,6 @@ func renewNightlyClaims(ctx context.Context, gh ghClient, repoRoot string, owner
 	for _, key := range sortedClaimKeys(held) {
 		current := held[key]
 		next := current.Claim
-		next.Host = hostName()
 		next.At = now.UTC().Format(time.RFC3339)
 		swapErr := swapNightlyClaim(ctx, gh, repoRoot, current.Name, current.Version, &next)
 		if errors.Is(swapErr, errNightlyClaimLost) {
@@ -861,17 +860,6 @@ func markNightlyClaimsFixed(
 		}
 	}
 	return nil
-}
-
-// hostName is this machine's name for a claim record, or "" when the system
-// does not say: the host only helps a person find where a claim is held, and
-// no decision reads it.
-func hostName() string {
-	name, err := os.Hostname()
-	if err != nil {
-		return ""
-	}
-	return name
 }
 
 // currentIncrementBranch returns the checked-out branch, or "" on main or a

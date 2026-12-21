@@ -169,7 +169,13 @@ func (e *Engine) reportWhatTheRunLeft(ctx context.Context, total *Report, last o
 		return nil
 	}
 
-	total.LeftForNextSync += last.followUp.LeftWhenTheRunEnds(stoppedAtPassBound)
+	if left := last.followUp.LeftWhenTheRunEnds(stoppedAtPassBound); left > 0 {
+		// The last pass may have planned nothing and logged no changes: a
+		// move that waits on every pass shows here, once a run.
+		e.logger.Warn("sync ended with work left for the next sync", slog.Int("left", left))
+		total.LeftForNextSync += left
+	}
+
 	return e.readIssuesTheRunLeft(ctx, total)
 }
 
