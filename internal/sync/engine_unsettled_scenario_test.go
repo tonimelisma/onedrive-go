@@ -12,6 +12,7 @@ import (
 
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
+	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 )
 
 // Validates: R-2.17.6
@@ -166,4 +167,37 @@ func TestRunOnce_AFolderDeletedBelowAMovedFolderStaysWhileTheOtherSideUsesIt(t *
 			assertSyncInvariants(t, h)
 		})
 	}
+}
+
+// Validates: R-2.12.7, R-2.17.2
+//
+// OneDrive reports a deleted folder alone, so a file swapped into the folder
+// before the delete keeps its row at its old path. When the folder of that
+// old path moved in the same window, the row it carried along met the file
+// that took its name, and the failed write stopped every pass (model test
+// seeds 700981 and 812218: "UNIQUE constraint failed: remote_state.path").
+func TestRunOnce_AFileSwappedIntoADeletedFolderDoesNotStopTheDrive(t *testing.T) {
+	t.Parallel()
+
+	remote := newMoveScenarioRemote(driveid.New(syncfixture.EngineTestDriveID))
+	remote.addFolder("gone-id", "root", "gone")
+	remote.addFolder("top-id", "root", "top")
+	remote.addFile(t, "item-in", "gone-id", "f.txt", "in gone\n")
+	remote.addFile(t, "item-top", "top-id", "f.txt", "in top\n")
+	h := newSyncHarness(t, remote)
+	clock := newModelClock(1)
+	h.eng.hooks.clock = clock
+	runScenarioPass(t, h.eng)
+
+	h.beginRound(t)
+	remote.moveAt(t, "top/f.txt", "gone/other.txt")
+	remote.moveAt(t, "gone/f.txt", "top/f.txt")
+	remote.deleteAt(t, "gone")
+	remote.moveAt(t, "top", "new")
+	runScenarioPass(t, h.eng)
+	clock.advance(syncdomain.FullRefreshAfterFolderDeleteDelay)
+	syncHarnessUntilQuiet(t, h)
+
+	assert.Equal(t, map[string]string{"new": "/", "new/f.txt": "in gone\n"}, remote.tree())
+	assertSyncInvariants(t, h)
 }

@@ -621,7 +621,7 @@ func (r *modelRun) syncUntilQuiet(label string) []syncfixture.ModelEdit {
 		r.tracePass(label, pass, report)
 		// The user renames what the engine reports as a name collision,
 		// once the pass is quiet or the collision is what failed.
-		quiet := changed == 0 && report.Failed == 0
+		quiet := changed == 0 && report.Failed == 0 && !r.fullCheckDueByNextPass()
 		if quiet || (report.Failed > 0 && pass > 1) {
 			resolved := r.resolveNameCollisions()
 			if quiet && len(resolved) == 0 {
@@ -637,6 +637,18 @@ func (r *modelRun) syncUntilQuiet(label string) []syncfixture.ModelEdit {
 		label, modelMaxSyncPasses+stormPasses, stormPasses, r.failureContext(), syncStateDump(r.t, r.eng))
 
 	return userEdits
+}
+
+// fullCheckDueByNextPass reports whether a full check of OneDrive falls due
+// before the user's next pass. A deleted folder brings one forward, as the
+// change list never reports an item moved into it first, and until that check
+// the item stands where it was (R-2.17.2): the batch has not settled.
+func (r *modelRun) fullCheckDueByNextPass() bool {
+	state, err := r.eng.baseline.ReadObservationState(r.t.Context())
+	require.NoError(r.t, err)
+
+	return syncdomain.StoredTimeIsSet(state.NextFullRemoteRefreshAt) &&
+		time.Unix(0, state.NextFullRemoteRefreshAt).Before(r.clock.Now().Add(modelPassInterval))
 }
 
 // startPass moves the clock to the pass and sets the chaos layer's storm,

@@ -868,7 +868,14 @@ OneDrive. `applyObservationWindowTx` (R-2.12.7) therefore:
 2. parks every live item whose row holds a real path other than the one it
    is reported at at `:park:<itemID>`, subtree included (shadowed twins hold
    no real path and are not parked);
-3. applies tombstones and orphan deletes, then live items in window order;
+3. applies tombstones and orphan deletes, then live items, folders above
+   others first and otherwise in window order (`parentsFirst`), so a moved
+   folder places the rows it carries before anything new lands below it: the
+   row of a file moved into a folder OneDrive then deleted, which the window
+   never names, is one of them, and the file that took its name waits as a
+   twin until the full check the delete brings forward (R-2.17.2) instead of
+   failing the commit
+   (`TestRunOnce_AFileSwappedIntoADeletedFolderDoesNotStopTheDrive`);
 4. returns any parked row the window did not place to its old path,
    re-rooted under the current path of its nearest parked ancestor (old paths
    are read before anything is parked, so a child carried along by its
