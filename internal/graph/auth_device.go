@@ -86,7 +86,7 @@ func doLoginWithFlow(
 		return nil, fmt.Errorf("graph: device auth request failed: %w", err)
 	}
 
-	logger.Info("device code received, waiting for user authorization")
+	logger.Info("device code received, waiting for user authorization", slog.Time("expires", da.Expiry))
 
 	display(DeviceAuth{
 		UserCode:        da.UserCode,

@@ -92,6 +92,7 @@ func (o *Orchestrator) receiveParentChildWorkSnapshotFromParent(
 		o.logger.Info("received parent child work snapshot",
 			"namespace_id", parent.id().String(),
 			"children", len(normalized.RunCommands),
+			"cleanups", len(normalized.CleanupCommands),
 		)
 	}
 	return normalized, changed

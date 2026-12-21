@@ -93,6 +93,14 @@ func (flow *engineFlow) handleLocalPermissionFailure(
 	if evidence.Kind == permissionEvidenceNone {
 		return false, nil
 	}
+	flow.deps.logger.Debug("judged a local permission failure",
+		slog.Int64("action_id", r.ActionID),
+		slog.String("path", r.Path),
+		slog.String("condition_type", string(evidence.IssueType)),
+		slog.Bool("blocks_folder", evidence.Kind == permissionEvidenceBoundaryDenied),
+		slog.String("boundary", evidence.BoundaryPath),
+		slog.Any("error", r.Err),
+	)
 
 	if err := flow.applyPermissionFailureEvidence(ctx, current, r, evidence, false); err != nil {
 		return true, err

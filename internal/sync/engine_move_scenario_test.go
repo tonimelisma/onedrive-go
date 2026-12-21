@@ -3,6 +3,7 @@ package sync
 import (
 	"context"
 	"fmt"
+	"maps"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -927,6 +928,75 @@ func TestRunOnce_LocalRenameAndDeleteWhileOneDriveSwapsThemConverges(t *testing.
 	assert.NoFileExists(t, filepath.Join(h.syncRoot, "r.txt"), "the renamed file moved, not copied")
 	assert.NotContains(t, remote.tree(), "r.txt", "the renamed file is not uploaded as a new file")
 	assertSyncInvariants(t, h)
+}
+
+// Validates: R-2.17.1, R-2.17.6
+//
+// OneDrive swapped p.txt and q.txt, whose synced contents were the same, and
+// edited p.txt's item, and both paths here already hold what OneDrive has
+// there: a crash lost the store's record of a pass that had written them.
+// p.txt still read as its old item, by content, whose move waited for q.txt to
+// be free, which it never was: every pass planned nothing, reported no
+// changes and left the baseline naming the items the other way round (model
+// test seed 350007). Nothing is left to write, so the baseline takes the
+// items' new paths.
+func TestRunOnce_ASwapAlreadyWrittenHereIsRecorded(t *testing.T) {
+	t.Parallel()
+
+	for _, tt := range []struct {
+		name  string
+		swap  func(t *testing.T, remote *moveScenarioRemote)
+		local map[string]string
+	}{
+		{
+			name: "swap",
+			swap: func(t *testing.T, remote *moveScenarioRemote) {
+				t.Helper()
+				remote.moveAt(t, "p.txt", "swap.txt")
+				remote.moveAt(t, "q.txt", "p.txt")
+				remote.moveAt(t, "swap.txt", "q.txt")
+			},
+			local: map[string]string{"p.txt": "same\n", "q.txt": "edited\n"},
+		},
+		{
+			name: "chain onto a new path",
+			swap: func(t *testing.T, remote *moveScenarioRemote) {
+				t.Helper()
+				remote.moveAt(t, "q.txt", "r.txt")
+				remote.moveAt(t, "p.txt", "q.txt")
+				remote.putFileAt(t, "p.txt", "same\n")
+			},
+			local: map[string]string{"p.txt": "same\n", "q.txt": "edited\n", "r.txt": "same\n"},
+		},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			remote := newMoveScenarioRemote(driveid.New(syncfixture.EngineTestDriveID))
+			remote.addFile(t, "item-p", "root", "p.txt", "same\n")
+			remote.addFile(t, "item-q", "root", "q.txt", "same\n")
+			remote.addFile(t, "item-keep", "root", "keep.txt", "keep\n")
+			h := newSyncHarness(t, remote)
+			runScenarioPass(t, h.eng)
+
+			h.beginRound(t)
+			remote.setContent(t, "item-p", "edited\n")
+			tt.swap(t, remote)
+			for name, content := range tt.local {
+				require.NoError(t, os.RemoveAll(filepath.Join(h.syncRoot, name)))
+				syncfixture.WriteLocalFile(t, h.syncRoot, name, content)
+			}
+			syncHarnessUntilQuiet(t, h)
+
+			want := maps.Clone(tt.local)
+			want["keep.txt"] = "keep\n"
+			assert.Equal(t, want, remote.tree(), "nothing is written to OneDrive")
+			for name, content := range want {
+				requireScenarioLocalFile(t, h.syncRoot, name, content)
+			}
+			assertSyncInvariants(t, h)
+		})
+	}
 }
 
 // Validates: R-2.17.1, R-2.17.2

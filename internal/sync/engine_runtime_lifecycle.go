@@ -88,6 +88,8 @@ func (flow *engineFlow) dropStartupScopeRow(ctx context.Context, key syncdomain.
 		ScopeKey: key,
 		Note:     note,
 	})
+	flow.deps.logger.Debug("dropped a saved block scope at start",
+		slog.String("scope_key", key.String()), slog.String("reason", note))
 	return nil
 }
 
@@ -523,6 +525,10 @@ func (flow *engineFlow) discardScope(ctx context.Context, key syncdomain.ScopeKe
 	}
 
 	flow.sched.DropScope(key)
+	flow.deps.logger.Debug("block scope ended without a successful trial; its work is retried on its own",
+		slog.String("scope_key", key.String()),
+		slog.Int("released", len(deleted)),
+	)
 	flow.signals.armTrialTimer()
 	if len(deleted) > 0 {
 		flow.signals.armRetryTimer()
@@ -660,6 +666,10 @@ func (flow *engineFlow) drainDueHeldWorkNow(
 
 	if len(ready) == 0 {
 		return nil, nil
+	}
+
+	for _, ta := range ready {
+		flow.deps.logger.Debug("held action is due", flow.actionLogFields(ta)...)
 	}
 
 	return flow.admitReady(ctx, ready)

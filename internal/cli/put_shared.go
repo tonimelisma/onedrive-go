@@ -32,10 +32,6 @@ func runSharedPut(cmd *cobra.Command, args []string, cc *CLIContext, fi os.FileI
 		)
 	}
 
-	progress := func(uploaded, total int64) {
-		cc.Progressf("Uploading: %s / %s", humanunit.Size(uploaded), humanunit.Size(total))
-	}
-
 	store := driveops.NewSessionStore(config.DefaultDataDir(), cc.Logger)
 	tm := driveops.NewTransferManager(clients.Transfer, clients.Transfer, store, cc.Logger)
 
@@ -46,12 +42,14 @@ func runSharedPut(cmd *cobra.Command, args []string, cc *CLIContext, fi os.FileI
 		args[0],
 		driveops.UploadOpts{
 			Mtime:    fi.ModTime(),
-			Progress: progress,
+			Progress: cc.fileProgress("Uploading"),
 		},
 	)
 	if err != nil {
 		return newRemoteOpError("uploading", cc.SharedTarget.Selector(), err)
 	}
+
+	cc.Logger.Debug("shared file replaced", "local_path", args[0], "item_id", result.Item.ID, "size", fi.Size())
 
 	if cc.Flags.JSON {
 		return writeJSONDocument(cc.Output(), putJSONOutput{

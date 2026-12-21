@@ -361,6 +361,77 @@ func TestTransferManager_ResumeDownload_Success(t *testing.T) {
 	assert.Equal(t, fullContent, got)
 }
 
+// A resumed download's progress starts at the bytes already on disk, and a
+// resume OneDrive refuses goes back to zero with the download that replaces
+// it.
+//
+// Validates: R-6.6.39
+func TestTransferManager_DownloadProgress(t *testing.T) {
+	t.Parallel()
+
+	content := []byte("existing-appended")
+	const existing = len("existing-")
+
+	tests := []struct {
+		name    string
+		refuse  bool
+		partial []byte
+		want    []int64
+	}{
+		{name: "fresh", want: []int64{0, 9, 17}},
+		{name: "resumed", partial: content[:existing], want: []int64{9, 17}},
+		{name: "resume refused", partial: content[:existing], refuse: true, want: []int64{9, 0, 9, 17}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			writeAll := func(w io.Writer, parts ...[]byte) (int64, error) {
+				var written int64
+				for _, part := range parts {
+					n, err := w.Write(part)
+					written += int64(n)
+					if err != nil {
+						return written, fmt.Errorf("write: %w", err)
+					}
+				}
+
+				return written, nil
+			}
+			dl := &tmMockDownloader{
+				downloadFn: func(_ context.Context, _ driveid.ID, _ string, w io.Writer) (int64, error) {
+					return writeAll(w, content[:existing], content[existing:])
+				},
+				downloadRangeFn: func(_ context.Context, _ driveid.ID, _ string, w io.Writer, offset int64) (int64, error) {
+					if tt.refuse {
+						return 0, graph.ErrRangeNotSatisfiable
+					}
+
+					return writeAll(w, content[offset:])
+				},
+			}
+
+			var got []int64
+			opts := DownloadOpts{
+				RemoteHash: tmHashBytes(content),
+				RemoteSize: int64(len(content)),
+				Progress: func(done, total int64) {
+					assert.Equal(t, int64(len(content)), total)
+					got = append(got, done)
+				},
+			}
+			targetPath := filepath.Join(t.TempDir(), "file.txt")
+			if tt.partial != nil {
+				require.NoError(t, os.WriteFile(DownloadPartialPath(targetPath, opts), tt.partial, 0o600))
+			}
+
+			_, err := newTestTM(dl, &tmMockUploader{}, nil).DownloadToFile(t.Context(), driveid.New("d1"), "item1", targetPath, opts)
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, got)
+		})
+	}
+}
+
 // Validates: R-5.2.2, R-5.5.1, R-6.8.3
 func TestTransferManager_ResumeDownload_CorruptPartial_RetriesFresh(t *testing.T) {
 	t.Parallel()

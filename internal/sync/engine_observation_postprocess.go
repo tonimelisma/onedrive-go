@@ -153,6 +153,7 @@ func (rt *watchRuntime) handleRemoteObservationBatch(
 	}
 
 	if batch.Source == syncobserve.RemoteObservationBatchFullRefresh && ctx.Err() != nil {
+		rt.deps.logger.Debug("full OneDrive check saved while stopping; the next sync plans from it")
 		if rt.resources.dirtyBuf != nil {
 			rt.resources.dirtyBuf.MarkFullRefresh()
 		}
@@ -217,8 +218,36 @@ func (rt *watchRuntime) markDirtyFromRemoteBatch(batch *syncobserve.RemoteObserv
 		rt.resources.dirtyBuf.MarkFullRefresh()
 	}
 
-	if rt.remoteBatchHasPlannerVisibleEffects(batch) {
+	replans := rt.remoteBatchHasPlannerVisibleEffects(batch)
+	if replans {
 		rt.resources.dirtyBuf.MarkDirty()
+	}
+	rt.logRemoteBatchApplied(batch, replans)
+}
+
+// logRemoteBatchApplied records a saved batch and whether it asks for a new
+// plan. A batch without items or a full check, which an idle listed shared
+// folder sends on every poll, leaves no record.
+func (rt *watchRuntime) logRemoteBatchApplied(batch *syncobserve.RemoteObservationBatch, replans bool) {
+	if len(batch.Observed)+len(batch.Changes) == 0 && !batch.MarkFullRemoteRefresh && !batch.HasObservationFindings() {
+		return
+	}
+	rt.deps.logger.Debug("OneDrive changes saved",
+		slog.String("run_id", rt.runID),
+		slog.String("source", string(batch.Source)),
+		slog.String("observation_mode", string(batch.ObservationMode)),
+		slog.Bool("full_check", batch.MarkFullRemoteRefresh),
+		slog.Int("items", len(batch.Observed)),
+		slog.Int("changes", len(batch.Changes)),
+		slog.Int("issues", len(batch.Findings.Issues)),
+		slog.Bool("replans", replans),
+	)
+	for i := range batch.Changes {
+		rt.deps.logger.Debug("OneDrive change",
+			slog.String("path", batch.Changes[i].Path),
+			slog.String("old_path", batch.Changes[i].OldPath),
+			slog.String("item_type", batch.Changes[i].ItemType.String()),
+		)
 	}
 }
 

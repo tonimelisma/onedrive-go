@@ -24,6 +24,7 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncplan"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncstoretest"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
+	"github.com/tonimelisma/onedrive-go/internal/synctree"
 )
 
 // Model-based randomized testing in the style of Dropbox's CanopyCheck: each
@@ -171,6 +172,28 @@ func TestModel_CrashAtSeededPointsRecovers(t *testing.T) {
 		t.Run("seed="+strconv.FormatUint(seed, 10), func(t *testing.T) {
 			t.Parallel()
 			syncfixture.LogSeedReplayOnFailure(t, modelSeedEnv, seed)
+			runModelScenarioWith(t, seed, modelOptions{crashes: true})
+		})
+	}
+}
+
+// Validates: R-2.17.1, R-2.17.6, R-6.5.1, R-6.5.2
+//
+// The crash seeds the December 2026 nightlies found (LI-20261220-01). 350007
+// lost the store's record of a swap it had written here, and the baseline
+// then named the two items the other way round for good
+// (TestRunOnce_ASwapAlreadyWrittenHereIsRecorded). In the others the user
+// hard-linked or renamed the empty item a lost WAL leaves of a create, which
+// the run took for a stray (syncHarness.allowCopiedPlaceholders). Their
+// courses run through hard links beside names differing in case only, so they
+// take another course where the filesystem folds case.
+func TestModel_CrashSeedsOfTheNightliesConverge(t *testing.T) {
+	syncfixture.SkipInShort(t)
+	t.Parallel()
+
+	for _, seed := range []uint64{334011, 336002, 342003, 350005, 350007} {
+		t.Run("seed="+strconv.FormatUint(seed, 10), func(t *testing.T) {
+			t.Parallel()
 			runModelScenarioWith(t, seed, modelOptions{crashes: true})
 		})
 	}
@@ -364,6 +387,7 @@ func runModelSeed(t *testing.T, seed uint64, opts modelOptions, report *modelSee
 			edits = run.watchBatch(label, run.faults.storm(batch))
 		} else {
 			edits = run.applyBatchEdits(label)
+			run.harness.recordCopiedPlaceholders(t)
 			var capture *crashCapture
 			if crashes {
 				capture = run.armCrash(crashRng)
@@ -377,6 +401,7 @@ func runModelSeed(t *testing.T, seed uint64, opts modelOptions, report *modelSee
 		converged := run.requireConverged(label)
 		run.requireWrittenContentSurvives(label, edits, converged)
 		run.requireUntouchedFilesUnchanged(label, before, edits, converged)
+		h.allowCopiedPlaceholders(t)
 		if !assertSyncInvariants(t, h) {
 			require.FailNow(t, "sync invariants violated", "%s: %s\nstate:%s", label, run.failureContext(), syncStateDump(t, run.eng))
 		}
@@ -441,6 +466,12 @@ func (r *modelRun) recoverFrom(capture *crashCapture, label string) *syncHarness
 	for _, itemID := range recovered.remote.emptyFiles() {
 		if r.harness.placeholdersWithoutIntent[itemID] {
 			recovered.placeholdersWithoutIntent[itemID] = true
+		}
+	}
+	recovered.copiedPlaceholders = map[synctree.FileIdentity]bool{}
+	for identity := range r.harness.copiedPlaceholders {
+		if renewed, ok := capture.identities[identity]; ok {
+			recovered.copiedPlaceholders[renewed] = true
 		}
 	}
 	r.harness = recovered

@@ -178,6 +178,11 @@ func (e *Executor) DeleteLocalFolder(ctx context.Context, action *syncdomain.Act
 				e.observeLocalIdentity(&outcome, relPath)
 				return outcome
 			}
+			e.logger.Debug("local delete: folder holds content that is not on OneDrive, keeping it",
+				slog.String("path", action.Path),
+				slog.Int("blockers", len(blockers)),
+				slog.String("named", NamedWithMore(len(blockers), blockers[:min(len(blockers), loggedBlockersLimit)])),
+			)
 			return e.failedOutcome(action, syncdomain.ActionLocalDelete, folderNotEmptyError(blockers))
 		}
 	}
@@ -264,6 +269,8 @@ func (e *Executor) verifyLocalDeleteContent(ctx context.Context, action *syncdom
 
 	if baselineHash == "" {
 		if localDeleteUnchangedWithoutHash(baselineEntry, info) {
+			e.logger.Debug("local delete: no synced hash, size and modification time still match",
+				slog.String("path", action.Path), slog.Int64("size", info.Size()))
 			return nil
 		}
 		return fmt.Errorf("%w: local delete unverifiable for %s (no baseline hash; remote=%s size=%d mtime=%d)",
@@ -351,7 +358,7 @@ func (e *Executor) takeOutVerifiedLocalFile(
 	if err := e.reachCrashPoint(trashedPoint); err != nil {
 		return err
 	}
-	e.commitTrashPlacement(rel, placement)
+	e.commitTrashPlacement(rel, reason, placement)
 
 	return nil
 }
@@ -360,14 +367,20 @@ func (e *Executor) takeOutVerifiedLocalFile(
 // folder. The file is out of the folder already, so a failure here does not
 // fail the action; the entry keeps its pending record, which lists and
 // restores and is never purged automatically.
-func (e *Executor) commitTrashPlacement(rel string, placement *localtrash.Placement) {
+func (e *Executor) commitTrashPlacement(rel string, reason localtrash.Reason, placement *localtrash.Placement) {
 	if _, err := placement.Commit(); err != nil {
 		e.logger.Warn("could not finish recording a trashed file; it stays listed as interrupted and can be restored",
 			slog.String("path", rel),
 			slog.String("trash_path", placement.ItemPath),
 			slog.Any("error", err),
 		)
+		return
 	}
+	e.logger.Debug("kept local file in the trash",
+		slog.String("path", rel),
+		slog.String("trash_path", placement.ItemPath),
+		slog.String("reason", string(reason)),
+	)
 }
 
 // ExecuteRemoteDelete removes an item from OneDrive after checking the planned
@@ -462,7 +475,9 @@ func (e *Executor) RemoveDisposableChildren(relPath string, entries []os.DirEntr
 				slog.Any("error", rmErr),
 			)
 			errs = append(errs, fmt.Errorf("removing %s: %w", entryPath, rmErr))
+			continue
 		}
+		e.logger.Debug("removed junk from a deleted folder", slog.String("path", entryPath))
 	}
 	return errors.Join(errs...)
 }
@@ -511,6 +526,10 @@ func folderNotEmptyError(blockers []string) error {
 // FolderNotEmptyNamedLimit is how many blockers the folder-not-empty sentence
 // names.
 const FolderNotEmptyNamedLimit = 3
+
+// loggedBlockersLimit is how many blockers of a kept folder its log record
+// names.
+const loggedBlockersLimit = 20
 
 // FolderNotEmptyReason is folderNotEmptyError's sentence for count blockers
 // of which named are the first few. A removed shared folder's release that
@@ -658,6 +677,11 @@ func (e *Executor) validateRemoteFolderDeleteChildren(ctx context.Context, drive
 			}
 		}
 	}
+	e.logger.Debug("remote delete: folder holds only synced, unchanged items",
+		slog.String("path", action.Path),
+		slog.String("item_id", action.ItemID),
+		slog.Int("descendants", seen),
+	)
 
 	return nil
 }

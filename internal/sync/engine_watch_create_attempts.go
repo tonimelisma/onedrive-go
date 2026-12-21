@@ -144,4 +144,6 @@ func (rt *watchRuntime) dropGoneCreateIntentsAfterPoll(ctx context.Context, poll
 	}
 	attempts.dropFailing = false
 	attempts.settled(paths, kept)
+	rt.deps.logger.Debug("checked the creates that ended without a result",
+		slog.Int("paths", len(paths)), slog.Int("kept", len(kept)))
 }

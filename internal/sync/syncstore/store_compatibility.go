@@ -14,6 +14,7 @@ import (
 
 	"github.com/tonimelisma/onedrive-go/internal/config"
 	"github.com/tonimelisma/onedrive-go/internal/localpath"
+	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 )
 
 // quickCheckOK is the single row PRAGMA quick_check returns for a sound DB.
@@ -120,8 +121,11 @@ func OpenEngineSyncStore(
 		store, err = openSyncStoreWithHooks(ctx, dbPath, logger, true, now, hooks)
 	}
 	if err == nil {
+		checkedAt := syncdomain.WallNow()
 		checkErr := checkStoreIntegrity(ctx, store)
 		if checkErr == nil {
+			logger.Debug("sync state DB passed its integrity check",
+				slog.String("db_path", dbPath), slog.Duration("duration", syncdomain.WallSince(checkedAt)))
 			return store, nil
 		}
 		if closeErr := store.Close(ctx); closeErr != nil {
@@ -155,6 +159,10 @@ func OpenEngineSyncStore(
 	case isSQLiteCorruption(err):
 		reason = StateStoreIncompatibleReasonCorrupt
 	}
+
+	// The error the caller reports is one plain sentence without its cause.
+	logger.Debug("refused the sync state DB and left it as it is",
+		slog.String("db_path", dbPath), slog.String("reason", string(reason)), slog.Any("error", err))
 
 	return nil, &StateStoreIncompatibleError{
 		Reason: reason,

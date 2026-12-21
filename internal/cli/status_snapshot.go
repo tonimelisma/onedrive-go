@@ -238,7 +238,7 @@ func runStatusCommand(ctx context.Context, cc *CLIContext, showPerf bool) error 
 	printStatusLiveNotes(cc, accounts, liveOverlays)
 	// One probe of the control socket feeds both overlays: a watch too busy
 	// to answer costs one probe timeout, not one per overlay.
-	probe, probeErr := probeControlOwner(ctx)
+	probe, probeErr := probeControlOwner(ctx, cc.Logger)
 	runtimeOverlay := loadStatusRuntimeOverlay(ctx, probe, probeErr)
 	applyStatusRuntimeOverlay(accounts, runtimeOverlay)
 	if runtimeOverlay.unavailableNote != "" {
@@ -246,6 +246,7 @@ func runStatusCommand(ctx context.Context, cc *CLIContext, showPerf bool) error 
 		cc.Statusf("%s", runtimeOverlay.unavailableNote)
 	}
 	applyStatusPerfOverlay(accounts, loadStatusPerfOverlay(ctx, showPerf, probe, probeErr))
+	logStatusAnswer(accounts, logger)
 	if !cc.Flags.Verbose && !cc.Flags.Debug {
 		dropStatusDebugDetail(accounts)
 	}
@@ -254,6 +255,23 @@ func runStatusCommand(ctx context.Context, cc *CLIContext, showPerf bool) error 
 	}
 
 	return printStatusText(cc.Output(), accounts)
+}
+
+// logStatusAnswer records the state status shows for each drive.
+func logStatusAnswer(accounts []statusAccount, logger *slog.Logger) {
+	for i := range accounts {
+		account := &accounts[i]
+		logger.Debug("status: account",
+			"account", account.Email, "auth_state", account.AuthState, "auth_reason", account.AuthReason,
+			"degraded_reason", account.DegradedReason, "drives", len(account.Drives))
+		for j := range account.Drives {
+			drive := &account.Drives[j]
+			logger.Debug("status: drive",
+				"drive", drive.InternalID, "state", drive.State, "state_reason", drive.StateReason,
+				"runtime_owner", drive.RuntimeOwner, "runtime_state", drive.RuntimeState,
+				"shared_folders", len(drive.SharedFolders))
+		}
+	}
 }
 
 // dropStatusDebugDetail removes the raw diagnostics behind each state, which
@@ -796,8 +814,8 @@ func querySyncStateWithOptions(
 ) *syncStateInfo {
 	snapshot, err := readDriveStatusSnapshot(ctx, statePath, logger, filter)
 	info := buildSyncStateInfo(&snapshot, root, verbose, examplesLimit)
-	if version := storeVersionOf(err); version != "" {
-		info.StoreVersion = version
+	if storeVersion := storeVersionOf(err); storeVersion != "" {
+		info.StoreVersion = storeVersion
 	} else if err != nil {
 		info.ReadError = err.Error()
 	}

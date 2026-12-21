@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bytes"
+	"log/slog"
 	"path/filepath"
 	"testing"
 	"time"
@@ -49,7 +50,7 @@ func TestResumeAllDrives_ContinuesPastAFailingDrive(t *testing.T) {
 
 	var status bytes.Buffer
 
-	cc := &CLIContext{CfgPath: cfgPath, StatusWriter: &status}
+	cc := &CLIContext{Logger: slog.New(slog.DiscardHandler), CfgPath: cfgPath, StatusWriter: &status}
 
 	err := resumeAllDrivesWithNow(t.Context(), cc, time.Now, cfg)
 

@@ -61,7 +61,7 @@ type syncRunOnceRunner func(
 func answerOrRefuseForRunningOwner(
 	ctx context.Context, cc *CLIContext, drives []*config.ResolvedDrive, opts syncCommandOptions, controlSocketPath string,
 ) (handled bool, err error) {
-	probe, probeErr := probeControlOwner(ctx)
+	probe, probeErr := probeControlOwner(ctx, cc.Logger)
 	if probeErr == nil && opts.ConfirmDeletes && probe.state == controlOwnerStateWatchOwner {
 		// The watch keeps running and takes the confirmation itself.
 		return true, confirmDeletesToRunningWatch(ctx, cc, probe.client, drives, opts.HeldSet)
@@ -71,10 +71,6 @@ func answerOrRefuseForRunningOwner(
 		return true, &multisync.ControlSocketInUseError{Path: controlSocketPath}
 	}
 	if probe.state == controlOwnerStateUnresponsive {
-		cc.Logger.Debug("control socket owner did not answer the probe",
-			slog.String("socket", controlSocketPath),
-			slog.Any("error", probeErr),
-		)
 		return true, &multisync.ControlSocketInUseError{Path: controlSocketPath}
 	}
 	if opts.HeldSet != "" {
@@ -121,6 +117,14 @@ func runSyncCommand(ctx context.Context, cc *CLIContext, opts syncCommandOptions
 	if err != nil {
 		return fmt.Errorf("resolve control socket path: %w", err)
 	}
+	logger.Info("sync starting",
+		slog.String("mode", syncModeJSON(opts.Mode)),
+		slog.Bool("watch", opts.Watch),
+		slog.Bool("dry_run", effectiveDryRun),
+		slog.Bool("full_reconcile", opts.FullReconcile),
+		slog.Bool("confirm_deletes", opts.ConfirmDeletes),
+		slog.String("control_socket", controlSocketPath),
+	)
 
 	if opts.Watch {
 		return runSyncWatch(ctx, cc, holder, selectors, opts.Mode, syncengine.WatchOptions{
@@ -144,19 +148,36 @@ func runSyncCommand(ctx context.Context, cc *CLIContext, opts syncCommandOptions
 		return ownerErr
 	}
 
-	console := newSyncConsole(cc, false)
-	console.Starting(standaloneMountSelectionFromResolvedDrives(drives).Mounts, opts.Mode, effectiveDryRun)
+	return runAnnouncedSyncOnce(ctx, cc, holder, drives, opts, effectiveDryRun, logger, controlSocketPath)
+}
 
+// runAnnouncedSyncOnce runs a one-shot sync that nothing refused, from its
+// first console line to its exit status, and records it in the activity log.
+func runAnnouncedSyncOnce(
+	ctx context.Context, cc *CLIContext, holder *config.Holder, drives []*config.ResolvedDrive,
+	opts syncCommandOptions, dryRun bool, logger *slog.Logger, controlSocketPath string,
+) (err error) {
+	mounts := standaloneMountSelectionFromResolvedDrives(drives).Mounts
+	activity := startActivityLog(holder, logger, mounts, opts.Mode, false, dryRun)
+	defer func() { activity.End(ctx, err) }()
+
+	console := newSyncConsole(cc, false)
+	console.Starting(mounts, opts.Mode, dryRun)
+
+	stopProgress := console.StartProgress(ctx, logger)
+	defer stopProgress()
 	result := runSyncOnce(ctx, cc, holder, drives, opts.Mode, syncengine.RunOptions{
-		DryRun:         effectiveDryRun,
+		DryRun:         dryRun,
 		FullReconcile:  opts.FullReconcile,
 		ConfirmDeletes: opts.ConfirmDeletes,
-	}, logger, controlSocketPath, console.ActivityHook())
+	}, logger, controlSocketPath, activity.Hook(console.ActivityHook()), console.ProgressHook())
+	stopProgress()
 
 	// The summary returns what each drive left unsynced, the numbers its
 	// lines just printed, so the exit status cannot say done while a summary
 	// line (or `status`) says otherwise (R-6.6.28).
 	left := console.Summary(result)
+	activity.Summary(console.summaryJSONEvents(result, left))
 	if err := runOnceResultError(result, left); err != nil {
 		// The run's own failure is the one returned; a stdout that also
 		// refused a line already said so on stderr.
@@ -227,6 +248,7 @@ func runSyncOnce(
 	logger *slog.Logger,
 	controlSocketPath string,
 	activity func(multisync.MountActivity),
+	progress func(*multisync.MountProgress),
 ) multisync.RunOnceResult {
 	if cc != nil && cc.seams.syncRunOnce != nil {
 		return cc.seams.syncRunOnce(ctx, holder, drives, mode, opts, logger, controlSocketPath)
@@ -234,6 +256,7 @@ func runSyncOnce(
 
 	runtime := cc.syncSessionRuntime(holder, logger)
 	standaloneSelection := standaloneMountSelectionFromResolvedDrives(drives)
+	logStandaloneSelection(&standaloneSelection, logger)
 
 	orch := multisync.NewOrchestrator(&multisync.OrchestratorConfig{
 		Holder:                 holder,
@@ -245,6 +268,7 @@ func runSyncOnce(
 		Logger:                 logger,
 		ControlSocketPath:      controlSocketPath,
 		ActivityHook:           activity,
+		ProgressHook:           progress,
 		PerfParent:             perf.FromContext(ctx),
 	})
 
@@ -313,6 +337,9 @@ func reconcileLoadedSyncConfig(
 		if err != nil {
 			return nil, fmt.Errorf("reload config after email reconciliation: %w", err)
 		}
+	} else {
+		// The sync resolves its drives next and returns what is wrong.
+		logger.Debug("account identity checks skipped: the selected drives do not resolve")
 	}
 
 	return rawCfg, nil

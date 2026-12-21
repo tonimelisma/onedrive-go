@@ -27,3 +27,22 @@ func TestMountActivityHook_TagsActivityWithItsMount(t *testing.T) {
 	assert.Equal(t, mount.identity(), got[0].Identity)
 	assert.Equal(t, "a.txt", got[0].Activity.Path)
 }
+
+// Validates: R-6.6.39
+func TestMountProgressHook_TagsProgressWithItsMount(t *testing.T) {
+	t.Setenv("XDG_DATA_HOME", t.TempDir())
+
+	cfg := testStandaloneMount(t, "personal:owner@example.com", "Personal")
+	mount, err := buildStandaloneMountSpec(&cfg)
+	require.NoError(t, err)
+
+	var got []MountProgress
+	hook := mountProgressHook(mount, func(mp *MountProgress) { got = append(got, *mp) })
+	hook(syncengine.Progress{Kind: syncengine.ProgressTransferMoved, Path: "a.txt", Done: 3, Total: 5})
+
+	assert.Equal(t, []MountProgress{{
+		Identity:    mount.identity(),
+		DisplayName: "Personal",
+		Progress:    syncengine.Progress{Kind: syncengine.ProgressTransferMoved, Path: "a.txt", Done: 3, Total: 5},
+	}}, got)
+}

@@ -123,6 +123,10 @@ func (s *localSource) commitSnapshotBinding(
 	if bound == nil {
 		bound = &bind
 	}
+	s.logger.Info("sync folder bound to this drive's sync state",
+		slog.String("path", s.syncTree.Path()),
+		slog.Bool("marked", bound.Token != ""),
+	)
 	return result, bound, nil
 }
 

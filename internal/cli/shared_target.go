@@ -46,6 +46,9 @@ func resolveSharedTargetBootstrap(
 			return nil, false, fmt.Errorf("--account %q does not match shared target account %q", cc.Flags.Account, ref.AccountEmail)
 		}
 
+		cc.Logger.Debug("shared target read from its selector", "account", ref.AccountEmail,
+			"remote_drive_id", ref.RemoteDriveID, "remote_item_id", ref.RemoteItemID)
+
 		return &sharedTarget{
 			Ref:           ref,
 			OriginalInput: input,
@@ -66,6 +69,10 @@ func resolveSharedTargetBootstrap(
 	if err != nil {
 		return nil, false, fmt.Errorf("resolving share URL: %w", err)
 	}
+
+	cc.Logger.Debug("shared target resolved from a sharing link", "account", accountEmail,
+		"account_from_flag", cc.Flags.Account != "",
+		"remote_drive_id", item.RemoteDriveID, "remote_item_id", item.RemoteItemID)
 
 	return &sharedTarget{
 		Ref: sharedref.Ref{

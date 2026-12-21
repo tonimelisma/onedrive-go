@@ -143,6 +143,7 @@ func TestApplyEmailReconcileResult_RemapsEveryExactSelectorOfTheInvocation(t *te
 	newCID := driveid.MustCanonicalID("business:renamed@example.com")
 	var status bytes.Buffer
 	cc := &CLIContext{
+		Logger:       slog.New(slog.DiscardHandler),
 		StatusWriter: &status,
 		Flags:        CLIFlags{Account: oldCID.Email(), Drive: []string{oldCID.String(), "Work"}},
 		Env:          config.EnvOverrides{Drive: oldCID.String()},

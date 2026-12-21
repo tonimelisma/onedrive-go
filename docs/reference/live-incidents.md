@@ -64,6 +64,7 @@ the product fix and the broader tests named, not on a dedicated test.
 | --- | --- | --- | --- | --- | --- |
 | LI-20261220-03 | Three single nightly failures of early December | fixed | test harness | 2026-12-11 | no |
 | LI-20261220-02 | A timed pause never ended when the watch loop ran in the second after it | fixed | product bug | 2026-12-19 | yes |
+| LI-20261220-01 | Crash seeds: a swap already written here never reached the baseline, and copies of a lost create's empty item read as strays | fixed | product bug and test bug | 2026-12-17 | no |
 | LI-20261128-01 | A synced file at the other name of a hard link was moved to the link's OneDrive name and deleted on OneDrive | fixed | product bug | 2026-11-25 | no |
 | LI-20261125-02 | The planner model's baseline, folder create and local move were unlike the store's and the executor's | fixed | test bug | 2026-11-25 | no |
 | LI-20261125-01 | A file made here in a folder carried on by a second folder move was uploaded at a path the moves had emptied | fixed | product bug | 2026-11-25 | no |
@@ -182,6 +183,45 @@ Fix: the kill test starts another sync when one ends before its download wrote
 a byte. The shared-folder test retries within its poll window and still fails
 when `drive add` misses the folder at the end of it while `shared --json` sees
 it. A lint that fails without a finding quotes what the command said.
+
+## LI-20261220-01: Crash seeds: a swap already written here never reached the baseline, and copies of a lost create's empty item read as strays
+
+First seen: 2026-12-01 (scheduled run 46754007998, `model-seeds`, Linux; issue #1087, then #1088 on 2026-12-03, #1091 on 2026-12-09, and #1094 and #1095 on 2026-12-17)
+Last seen: 2026-12-17
+Area: `internal/sync/internal/syncplan/planner_move_inputs.go`; `internal/sync/sync_invariants_test.go`
+Suite / test: `internal/sync.TestModel_CrashAtSeededPointsRecovers`, seeds 350007 (product bug) and 334011, 336002, 342003, 350005 (test bug)
+Classification: product bug and test bug
+Status: fixed
+Recurring: no
+Summary: 350007 reported "no baseline rows whose item is elsewhere"; the
+other four reported "no empty file without an allowance".
+
+Evidence: all five fail on Linux and on a case-sensitive macOS volume, and
+pass where the filesystem folds case, since the model then takes another
+course.
+- 350007 lost the WAL at `download.renamed`, after the pass had written both
+  paths of a OneDrive swap (`x/a+b.txt <-> a+b.txt`, two files synced with one
+  content, one of them edited). The engine's log shows the same Debug line on
+  every later pass, "move waits for the next pass" for `a+b.txt`, then 0
+  actions and "no changes detected". `a+b.txt` still matched its old item by
+  content, so the item read as unmoved; its destination held the version
+  OneDrive has there, which matched no baseline item, so nothing ever vacated
+  it. Files were right on both sides; only the baseline was wrong, for good.
+- The other four lost the WAL at `upload.created_unrecorded`, which leaves the
+  create's empty item on OneDrive and downloads it beside the user's file, as
+  designed (R-2.3.5). A later batch hard-linked or renamed that empty file
+  here, and the copy was uploaded as an item of its own. The state dumps show
+  the copy with the inode of the allowed file (1215, 1351, 1556 and 1780);
+  the invariant allowed the first item's ID only.
+
+Fix: when every path of a ring of OneDrive moves already holds what OneDrive
+has there, the items are placed there and the baseline is re-keyed
+(`writtenWhereOneDriveMovedIt`, sync-planning.md). The empty-file allowance
+follows the user's copies by file identity, so a sync's own placeholder, a new
+file, is still a stray. `TestRunOnce_ASwapAlreadyWrittenHereIsRecorded`
+reproduces the first on any filesystem, and
+`TestModel_CrashSeedsOfTheNightliesConverge` keeps the seeds; both were red
+before the fix.
 
 ## LI-20261128-01: A synced file at the other name of a hard link was moved to the link's OneDrive name and deleted on OneDrive
 

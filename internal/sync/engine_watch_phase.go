@@ -2,6 +2,7 @@ package sync
 
 import (
 	"fmt"
+	"log/slog"
 )
 
 // watchPhase is the watch lifecycle. The runtime moves between phases only
@@ -127,6 +128,12 @@ func (rt *watchRuntime) transition(ev watchEvent) error {
 	if err != nil {
 		return err
 	}
+	rt.deps.logger.Debug("watch phase changed",
+		slog.String("run_id", rt.runID),
+		slog.String("from", rt.loop.phase.String()),
+		slog.String("to", next.String()),
+		slog.String("event", ev.String()),
+	)
 	rt.loop.phase = next
 
 	return nil

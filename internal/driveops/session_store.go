@@ -331,7 +331,7 @@ func (s *SessionStore) RenameMountID(from, to string) (int, error) {
 		if entry.IsDir() || !strings.HasSuffix(entry.Name(), sessionRecordSuffix) {
 			continue
 		}
-		changed, err := renameRecordMountID(root, entry.Name(), from, to)
+		changed, err := s.renameRecordMountID(root, entry.Name(), from, to)
 		if err != nil {
 			errs = append(errs, err)
 			continue
@@ -346,7 +346,7 @@ func (s *SessionStore) RenameMountID(from, to string) (int, error) {
 
 // renameRecordMountID rewrites the record file name with the mount ID to
 // when it is a readable record of the mount from, and says whether it did.
-func renameRecordMountID(root *fsroot.Root, name, from, to string) (bool, error) {
+func (s *SessionStore) renameRecordMountID(root *fsroot.Root, name, from, to string) (bool, error) {
 	data, err := root.ReadFile(name)
 	if errors.Is(err, os.ErrNotExist) {
 		return false, nil
@@ -355,8 +355,14 @@ func renameRecordMountID(root *fsroot.Root, name, from, to string) (bool, error)
 		return false, fmt.Errorf("reading session file %s: %w", name, err)
 	}
 	rec, err := decodeSessionRecord(data)
-	if err != nil || rec.MountID != from {
-		return false, nil //nolint:nilerr // an unreadable record is DeleteForScope's and Load's to remove
+	if err != nil {
+		// An unreadable record is DeleteForScope's and Load's to remove.
+		s.logSkippedRecord(name, err)
+
+		return false, nil
+	}
+	if rec.MountID != from {
+		return false, nil
 	}
 	rec.MountID = to
 	updated, err := json.Marshal(rec)
@@ -366,8 +372,23 @@ func renameRecordMountID(root *fsroot.Root, name, from, to string) (bool, error)
 	if err := root.AtomicWrite(name, updated, sessionFilePerms, sessionDirPerms, sessionTempPattern); err != nil {
 		return false, fmt.Errorf("writing session file %s: %w", name, err)
 	}
+	s.logger.Debug("moved an upload session record to its mount's new ID",
+		slog.String("key", rec.LocalPath),
+		slog.String("from", from),
+		slog.String("to", to),
+	)
 
 	return true, nil
+}
+
+// logSkippedRecord records that a pass over the store left the session file
+// name alone because it holds no readable record. The decode error never
+// carries the file's content, which may hold a pre-authenticated upload URL.
+func (s *SessionStore) logSkippedRecord(name string, reason error) {
+	s.logger.Debug("skipped an unreadable upload session file",
+		slog.String("file", name),
+		slog.Any("reason", reason),
+	)
 }
 
 // deleteRecordForScope removes the record file name when it belongs to the
@@ -403,6 +424,11 @@ func (s *SessionStore) deleteRecordForScope(root *fsroot.Root, name, mountID, lo
 	if err := root.Remove(name); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return false, fmt.Errorf("deleting session file %s: %w", name, err)
 	}
+	s.logger.Debug("deleted an upload session record of a removed mount",
+		slog.String("key", rec.LocalPath),
+		slog.String("mount_id", rec.MountID),
+		slog.String("local_root", rec.LocalRoot),
+	)
 
 	return true, nil
 }
@@ -476,6 +502,7 @@ func (s *SessionStore) RecordsForLocalPaths(localPaths map[string]struct{}) ([]S
 		}
 		rec, decodeErr := decodeSessionRecord(data)
 		if decodeErr != nil {
+			s.logSkippedRecord(entry.Name(), decodeErr)
 			continue
 		}
 		if _, ok := localPaths[uploadLocalPathOfKey(rec.LocalPath)]; ok {

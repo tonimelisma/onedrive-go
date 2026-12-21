@@ -687,11 +687,6 @@ func requireSyncEventuallyConvergesWith(
 // (R-6.6.28).
 var syncLeftWorkPattern = regexp.MustCompile(`\d+ failed|will be retried on the next sync|still not synced`)
 
-// syncLeftWorkErrorPattern matches the command error of a one-shot sync that
-// left work, for one mount ("sync left 2 files unsynced") or for several,
-// however the closing count names its drives and shared folders.
-var syncLeftWorkErrorPattern = regexp.MustCompile(`left \d+ files? unsynced|left files unsynced \(see above\)`)
-
 // syncPassFinishedWork reports whether a pass exited zero and left no work.
 // A requireSyncEventuallyConverges predicate that waits for remote state and
 // then reads what the same pass uploaded checks it, so the loop also runs

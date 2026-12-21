@@ -140,22 +140,22 @@ func (s *socketIOWakeSource) runConnection(
 				return result.err
 			}
 
-			s.logger.Debug("socket.io packet received",
-				slog.String("drive_id", s.driveID.String()),
-				slog.String("packet", truncateSocketIOPacket(result.packet)),
-			)
-
+			s.notePacket(conn, result.packet)
 			action, err := handleSocketIOPacket(ctx, conn.conn, result.packet, wakes)
 			if err != nil {
 				return err
 			}
 			if action.notificationWake {
+				s.logger.Debug("socket.io notification wakes the remote check",
+					slog.String("drive_id", s.driveID.String()))
 				s.emitLifecycleEvent(SocketIOLifecycleEvent{
 					Type:       SocketIOLifecycleEventNotificationWake,
 					EndpointID: endpointID,
 				})
 			}
 			if action.wakeCoalesced {
+				s.logger.Debug("socket.io notification joins a wake already waiting",
+					slog.String("drive_id", s.driveID.String()))
 				s.emitLifecycleEvent(SocketIOLifecycleEvent{
 					Type:       SocketIOLifecycleEventWakeCoalesced,
 					EndpointID: endpointID,
@@ -163,6 +163,28 @@ func (s *socketIOWakeSource) runConnection(
 			}
 		}
 	}
+}
+
+// notePacket counts a packet and logs what kind it is. Its content is never
+// logged: a connect packet carries the session ID that authorizes the
+// connection, and the rest whatever the server put there. Pings, which arrive
+// around the clock, are only counted.
+func (s *socketIOWakeSource) notePacket(conn *socketIOConn, packet string) {
+	kind, event := describeSocketIOPacket(packet)
+	if kind == socketIOPacketPing || kind == socketIOPacketPong {
+		conn.pings++
+		return
+	}
+	conn.packets++
+	attrs := []any{
+		slog.String("drive_id", s.driveID.String()),
+		slog.String("kind", kind),
+		slog.Int("bytes", len(packet)),
+	}
+	if event != "" {
+		attrs = append(attrs, slog.String("event", event))
+	}
+	s.logger.Debug("socket.io packet received", attrs...)
 }
 
 // readPackets reads the connection's text packets into out until a read fails
@@ -218,13 +240,4 @@ func (s *socketIOWakeSource) closeConnection(ctx context.Context, conn *socketIO
 			slog.Any("error", closeErr),
 		)
 	}
-}
-
-func truncateSocketIOPacket(packet string) string {
-	const maxPacketLogLength = 200
-	if len(packet) <= maxPacketLogLength {
-		return packet
-	}
-
-	return packet[:maxPacketLogLength] + "...(truncated)"
 }

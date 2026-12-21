@@ -126,6 +126,10 @@ type DownloadOpts struct {
 	// target path. nil means LocalTarget: absolute local paths, missing
 	// parents created.
 	Target TargetFS
+	// Progress, when set, is told the file's bytes on disk as they arrive: a
+	// resumed download starts at the partial's size, and one that starts over
+	// goes back to zero.
+	Progress graph.ProgressFunc
 }
 
 func (opts DownloadOpts) target() TargetFS {
@@ -270,13 +274,20 @@ func (tm *TransferManager) downloadToFile(
 		return nil, errors.New("download: item ID must not be empty")
 	}
 
-	tm.logger.Debug("DownloadToFile",
+	target := opts.target()
+	partialPath, resumable := tm.partialPathFor(targetPath, opts)
+	tm.logger.Debug("downloading to a file",
 		slog.String("drive_id", driveID.String()),
 		slog.String("target", targetPath),
 		slog.String("item_id", itemID),
+		slog.String("remote_hash", opts.RemoteHash),
+		slog.String("remote_etag", opts.RemoteETag),
+		slog.Int64("remote_size", opts.RemoteSize),
+		slog.Time("remote_mtime", opts.RemoteMtime),
+		slog.String("partial", partialPath),
+		slog.Bool("resumable", resumable),
 	)
 
-	target := opts.target()
 	parentDir := filepath.Dir(targetPath)
 
 	// Disk space pre-check (R-6.2.6, R-2.10.43, R-2.10.44).
@@ -289,7 +300,6 @@ func (tm *TransferManager) downloadToFile(
 		return nil, fmt.Errorf("preparing the folder: %w", err)
 	}
 
-	partialPath, resumable := tm.partialPathFor(targetPath, opts)
 	result, err := tm.downloadToVerifiedPartial(ctx, driveID, itemID, partialPath, targetPath, resumable, opts)
 	if err != nil {
 		return nil, err
@@ -308,12 +318,18 @@ func (tm *TransferManager) downloadToFile(
 		return nil, err
 	}
 
-	tm.logger.Debug("download complete",
+	elapsed := time.Since(startedAt)
+	tm.logger.Debug("download published",
 		slog.String("target", targetPath),
+		slog.String("item_id", itemID),
 		slog.Int64("size", result.Size),
+		slog.String("local_hash", result.LocalHash),
+		slog.Bool("hash_verified", result.HashVerified),
+		slog.Bool("accepted_mismatch", result.AcceptedMismatch),
+		slog.Duration("duration", elapsed),
 	)
 	if collector := perf.FromContext(ctx); collector != nil {
-		collector.RecordTransfer(perf.TransferKindDownload, result.Size, time.Since(startedAt))
+		collector.RecordTransfer(perf.TransferKindDownload, result.Size, elapsed)
 		collector.AddCommandItems(1)
 		collector.AddCommandBytes(result.Size)
 	}
@@ -341,6 +357,12 @@ func (tm *TransferManager) publishPartial(target TargetFS, partialPath, targetPa
 	}
 
 	if err := validateDownloadTargetBeforeRename(opts); err != nil {
+		tm.logger.Debug("not publishing the download: the target changed, keeping the partial",
+			slog.String("target", targetPath),
+			slog.String("partial", partialPath),
+			slog.Any("error", err),
+		)
+
 		return err
 	}
 
@@ -350,6 +372,10 @@ func (tm *TransferManager) publishPartial(target TargetFS, partialPath, targetPa
 	if err := target.Rename(partialPath, targetPath); err != nil {
 		return fmt.Errorf("moving the download into place: %w", err)
 	}
+	tm.logger.Debug("moved the download into place",
+		slog.String("partial", partialPath),
+		slog.String("target", targetPath),
+	)
 
 	// The rename is only durable once the directory entry is: without this
 	// a power cut could lose it after the baseline recorded the download
@@ -400,6 +426,10 @@ func (tm *TransferManager) finalizePartial(target TargetFS, partialPath, targetP
 	if err := f.Close(); err != nil {
 		return fmt.Errorf("closing the download: %w", err)
 	}
+	tm.logger.Debug("flushed the download to disk",
+		slog.String("partial", partialPath),
+		slog.String("mode", mode.String()),
+	)
 
 	return nil
 }
@@ -524,11 +554,24 @@ func describeMismatches(opts DownloadOpts, attempts []downloadAttempt) string {
 }
 
 func (tm *TransferManager) removePartial(target TargetFS, partialPath string) {
-	if err := target.Remove(partialPath); err != nil && !errors.Is(err, os.ErrNotExist) {
+	err := target.Remove(partialPath)
+	switch {
+	case err == nil:
+		tm.logger.Debug("removed a partial download", slog.String("path", partialPath))
+	case !errors.Is(err, os.ErrNotExist):
 		tm.logger.Warn("couldn't remove a leftover download file",
 			slog.String("path", partialPath),
 			slog.Any("error", err))
 	}
+}
+
+// logPartialKept records a partial a failed attempt left for a later one to
+// resume, and the failure.
+func (tm *TransferManager) logPartialKept(partialPath string, cause error) {
+	tm.logger.Debug("kept the partial download to resume it later",
+		slog.String("path", partialPath),
+		slog.Any("error", cause),
+	)
 }
 
 // DownloadPartialPath is where an interrupted download of targetPath keeps
@@ -614,13 +657,29 @@ type partialSink struct {
 	target TargetFS
 	tm     *TransferManager
 
+	// received is the file's bytes in the partial, total its size and
+	// progress who is told (nil for nobody).
+	received int64
+	total    int64
+	progress graph.ProgressFunc
+
 	abandoned atomic.Bool
 }
 
 var _ graph.AbandonableWriter = (*partialSink)(nil)
 
-func (tm *TransferManager) newPartialSink(target TargetFS, f *os.File, path string, w io.Writer) *partialSink {
-	return &partialSink{w: w, file: f, path: path, target: target, tm: tm}
+// newPartialSink is the sink of one attempt that finds existing bytes of the
+// file already in the partial.
+func (tm *TransferManager) newPartialSink(opts DownloadOpts, f *os.File, path string, w io.Writer, existing int64) *partialSink {
+	sink := &partialSink{
+		w: w, file: f, path: path, target: opts.target(), tm: tm,
+		received: existing, total: opts.RemoteSize, progress: opts.Progress,
+	}
+	if sink.progress != nil {
+		sink.progress(existing, sink.total)
+	}
+
+	return sink
 }
 
 // Write writes the partial, and refuses once the partial has been given up:
@@ -630,7 +689,14 @@ func (s *partialSink) Write(p []byte) (int, error) {
 		return 0, errPartialDisowned
 	}
 
-	return s.w.Write(p) //nolint:wrapcheck // the file's own error; the download wraps it
+	n, err := s.w.Write(p)
+	// A write that was stuck and returns now is no longer this download's.
+	if s.progress != nil && n > 0 && !s.abandoned.Load() {
+		s.received += int64(n)
+		s.progress(s.received, s.total)
+	}
+
+	return n, err //nolint:wrapcheck // the file's own error; the download wraps it
 }
 
 // Name names the partial, for the graph client's record of abandoned calls.
@@ -640,6 +706,7 @@ func (s *partialSink) Name() string { return s.path }
 func (s *partialSink) Abandon() {
 	s.abandoned.Store(true)
 	s.tm.holdPartial(s.path)
+	s.tm.logger.Debug("gave the partial download up to a write stuck in it", slog.String("path", s.path))
 }
 
 // AbandonedWriteReturned runs on the abandoned write's goroutine once the
@@ -740,11 +807,22 @@ func (tm *TransferManager) downloadToPartial(
 	version := downloadVersion(opts)
 	rd, canRange := tm.downloads.(RangeDownloader)
 
-	if resumable && allowResume && canRange && (version.QuickXorHash != "" || version.ETag != "") {
+	freshBecause := ""
+	switch {
+	case !resumable:
+		freshBecause = "a stuck write holds the file's own partial"
+	case !allowResume:
+		freshBecause = "the attempt before did not match"
+	case !canRange:
+		freshBecause = "the downloader cannot resume"
+	case version.QuickXorHash == "" && version.ETag == "":
+		freshBecause = "the remote version is not known"
+	default:
 		f, openErr := opts.target().OpenFile(partialPath, os.O_APPEND|os.O_WRONLY, downloadTempFilePerms)
 		if openErr == nil {
 			info, statErr := f.Stat()
 			if statErr != nil || info.Size() == 0 {
+				freshBecause = "the partial is empty or unreadable"
 				// Empty or unreadable — close and start fresh.
 				if closeErr := f.Close(); closeErr != nil {
 					tm.logger.Warn("failed to close partial file before fresh download",
@@ -754,11 +832,19 @@ func (tm *TransferManager) downloadToPartial(
 			} else {
 				return tm.resumeDownloadFromFile(ctx, driveID, itemID, rd, f, partialPath, info.Size(), opts)
 			}
-		} else if !errors.Is(openErr, os.ErrNotExist) {
+		} else if errors.Is(openErr, os.ErrNotExist) {
+			freshBecause = "there is no partial"
+		} else {
+			freshBecause = "the partial cannot be opened"
 			tm.logger.Warn("cannot open partial file for resume, starting fresh",
 				slog.String("path", partialPath), slog.Any("error", openErr))
 		}
 	}
+
+	tm.logger.Debug("downloading the whole file",
+		slog.String("path", partialPath),
+		slog.String("reason", freshBecause),
+	)
 
 	return tm.freshDownload(ctx, driveID, itemID, partialPath, opts, resumable)
 }
@@ -767,14 +853,12 @@ func (tm *TransferManager) downloadToPartial(
 // canceled (preserving the partial for future resume). Extracted to deduplicate
 // the identical pattern in freshDownload and resumeDownload.
 func (tm *TransferManager) removePartialIfNotCanceled(ctx context.Context, target TargetFS, path string) {
-	if ctx.Err() == nil {
-		if removeErr := target.Remove(path); removeErr != nil && !errors.Is(removeErr, os.ErrNotExist) {
-			tm.logger.Warn("couldn't remove a leftover download file",
-				slog.String("path", path),
-				slog.Any("error", removeErr),
-			)
-		}
+	if ctx.Err() != nil {
+		tm.logPartialKept(path, context.Cause(ctx))
+		return
 	}
+
+	tm.removePartial(target, path)
 }
 
 // freshDownload performs a full download to a new .partial file. resumable
@@ -789,7 +873,7 @@ func (tm *TransferManager) freshDownload(
 	}
 
 	h := quickxorhash.New()
-	sink := tm.newPartialSink(opts.target(), f, partialPath, io.MultiWriter(f, h))
+	sink := tm.newPartialSink(opts, f, partialPath, io.MultiWriter(f, h), 0)
 
 	size, err := tm.downloads.Download(ctx, driveID, itemID, sink)
 	if sink.isAbandoned() {
@@ -801,6 +885,10 @@ func (tm *TransferManager) freshDownload(
 		// Business omits the download URL of some empty files. An empty
 		// file has nothing to fetch, so the truncated partial is the file
 		// (RCL-053); without this every such item failed forever.
+		tm.logger.Debug("OneDrive gives no download for the empty file, taking it as downloaded",
+			slog.String("item_id", itemID),
+			slog.String("path", partialPath),
+		)
 		size, err = 0, nil
 	}
 	if err != nil {
@@ -817,6 +905,8 @@ func (tm *TransferManager) freshDownload(
 			tm.removePartial(opts.target(), partialPath)
 		case !errors.Is(err, graph.ErrTransferStalled):
 			tm.removePartialIfNotCanceled(ctx, opts.target(), partialPath)
+		default:
+			tm.logPartialKept(partialPath, err)
 		}
 
 		return "", 0, fmt.Errorf("receiving the file: %w", err)
@@ -849,7 +939,7 @@ func (tm *TransferManager) resumeDownloadFromFile(
 		slog.Int64("existing_bytes", existingSize),
 	)
 
-	sink := tm.newPartialSink(opts.target(), f, partialPath, f)
+	sink := tm.newPartialSink(opts, f, partialPath, f, existingSize)
 	n, err := rd.DownloadRange(ctx, driveID, itemID, sink, existingSize, downloadVersion(opts))
 	if sink.isAbandoned() {
 		// The stuck write owns the file and the partial now (partialSink).
@@ -872,6 +962,7 @@ func (tm *TransferManager) resumeDownloadFromFile(
 			// and let the retry resume again. Starting over here threw away
 			// every resumed byte, so a link that stalls before a file
 			// finishes never finished it.
+			tm.logPartialKept(partialPath, err)
 			return "", 0, fmt.Errorf("resuming the download: %w", err)
 		}
 
@@ -950,6 +1041,13 @@ func (tm *TransferManager) checkDiskSpace(ctx context.Context, target TargetFS, 
 
 		return nil
 	}
+
+	tm.logger.Debug("checked free disk space",
+		slog.String("path", checkPath),
+		slog.Uint64("available", available),
+		slog.Int64("min_free_space", tm.minFreeSpace),
+		slog.Int64("file_size", fileSize),
+	)
 
 	minFree := uint64(tm.minFreeSpace)
 	if available < minFree {

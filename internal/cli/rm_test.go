@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -314,7 +315,7 @@ func TestConfirmRmParentVisibility_WarnsButSucceedsOnSettlingParent(t *testing.T
 	}
 
 	var status bytes.Buffer
-	err := confirmRmParentVisibility(t.Context(), &CLIContext{StatusWriter: &status}, waiter, "/docs/old-report.pdf")
+	err := confirmRmParentVisibility(t.Context(), &CLIContext{Logger: slog.New(slog.DiscardHandler), StatusWriter: &status}, waiter, "/docs/old-report.pdf")
 	require.NoError(t, err)
 	assert.Equal(t, []string{"docs"}, waiter.calls)
 	assert.Equal(t, "Note: deleted /docs/old-report.pdf; OneDrive may take a moment to show the change in /docs.\n",
@@ -329,7 +330,7 @@ func TestConfirmRmParentVisibility_FailsOnNonVisibilityError(t *testing.T) {
 	}
 
 	var status bytes.Buffer
-	err := confirmRmParentVisibility(t.Context(), &CLIContext{StatusWriter: &status}, waiter, "/docs/old-report.pdf")
+	err := confirmRmParentVisibility(t.Context(), &CLIContext{Logger: slog.New(slog.DiscardHandler), StatusWriter: &status}, waiter, "/docs/old-report.pdf")
 	require.Error(t, err)
 	require.ErrorContains(t, err, "confirming parent \"/docs\" visibility after delete")
 	require.ErrorContains(t, err, "transport exploded")

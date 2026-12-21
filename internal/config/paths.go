@@ -91,6 +91,31 @@ func DefaultDataDir() string {
 	}
 }
 
+// logDirName is the folder of the data directory both logs are kept in.
+const logDirName = "logs"
+
+// DefaultLogFilePath is where the log file goes unless log_file names another
+// place. It is empty, which turns file logging off, when there is no home
+// directory to put it in.
+func DefaultLogFilePath() string {
+	return defaultLogPath(appName + ".log")
+}
+
+// ActivityLogPath is where the activity log is kept, or empty when there is
+// no home directory to put it in.
+func ActivityLogPath() string {
+	return defaultLogPath("activity.jsonl")
+}
+
+func defaultLogPath(name string) string {
+	dataDir := DefaultDataDir()
+	if dataDir == "" {
+		return ""
+	}
+
+	return filepath.Join(dataDir, logDirName, name)
+}
+
 // ErrDevBuildUnsafe reports a development build started without full XDG
 // isolation.
 var ErrDevBuildUnsafe = errors.New("refusing to run a development build without XDG isolation")

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"sort"
 	"time"
 
@@ -57,6 +58,8 @@ func runPauseCommand(ctx context.Context, cc *CLIContext, now func() time.Time, 
 	} else if !cc.Flags.JSON {
 		cc.Statusf("Paused %s until you run 'onedrive-go resume'.\n", configuredDriveLabel(cid, &drive))
 	}
+
+	cc.Logger.Info("drive paused", slog.String("drive", result.Drive), slog.String("paused_until", result.PausedUntil))
 
 	notifyDaemon(ctx, cc)
 
@@ -240,12 +243,15 @@ func resumeOneDrive(
 ) (resumeOutcome, error) {
 	if !drive.IsPaused(now()) {
 		if drive.Paused == nil || !*drive.Paused {
+			cc.Logger.Debug("drive is not paused", slog.String("drive", cid.String()))
+
 			return resumeOutcomeNotPaused, nil
 		}
 
 		if err := clearPausedKeys(ctx, cc.CfgPath, cid); err != nil {
 			return resumeOutcomeResumeFailed, fmt.Errorf("clearing expired pause for %s: %w", cid.String(), err)
 		}
+		cc.Logger.Info("cleared an expired pause", slog.String("drive", cid.String()))
 
 		if !cc.Flags.JSON {
 			cc.Statusf("Drive %s: expired timed pause cleared\n", configuredDriveLabel(cid, drive))
@@ -257,6 +263,7 @@ func resumeOneDrive(
 	if err := clearPausedKeys(ctx, cc.CfgPath, cid); err != nil {
 		return resumeOutcomeResumeFailed, fmt.Errorf("resuming %s: %w", cid.String(), err)
 	}
+	cc.Logger.Info("drive resumed", slog.String("drive", cid.String()))
 
 	if !cc.Flags.JSON {
 		cc.Statusf("Drive %s resumed\n", configuredDriveLabel(cid, drive))

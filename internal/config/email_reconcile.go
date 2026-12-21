@@ -185,6 +185,18 @@ func (c *emailChanger) startLocked(
 		return EmailReconcileResult{}, err
 	}
 
+	for i := range journal.AccountRenames {
+		c.logger.Info("account email change started",
+			slog.String("from", journal.AccountRenames[i].From.String()),
+			slog.String("to", journal.AccountRenames[i].To.String()),
+			slog.String("config_path", configPath),
+			slog.Int("drives", len(journal.DriveRenames)),
+			slog.Int("state_dbs", len(journal.StateDBMoves)),
+			slog.Int("tokens", len(journal.TokenMoves)),
+			slog.Any("kept_state_dbs", plan.keptStateDBs),
+		)
+	}
+
 	begin := func() error {
 		if writeErr := c.writeJournal(journal); writeErr != nil {
 			return writeErr

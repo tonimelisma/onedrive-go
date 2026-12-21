@@ -107,6 +107,17 @@ func schemaKey(t reflect.Type) string {
 	return t.String()
 }
 
+// encodedJSONSchemas is every type the package encodes: those a command
+// prints, and the activity log's line, which goes to a file through the same
+// encoder and leaves an empty list out.
+func encodedJSONSchemas() map[string]jsonSchema {
+	encoded := declaredJSONSchemas()
+	activityLine := jsonSchema{typ: reflect.TypeFor[activityRecord]()}
+	encoded[schemaKey(activityLine.typ)] = activityLine
+
+	return encoded
+}
+
 // declaredJSONSchemas is every type the --json contract cases say a command
 // prints, keyed by schemaKey.
 func declaredJSONSchemas() map[string]jsonSchema {
@@ -183,7 +194,7 @@ func TestJSONOutputCalls_PrintDeclaredTypesWithTheirListsFilled(t *testing.T) {
 	t.Parallel()
 
 	src := parseCLISource(t)
-	declared := declaredJSONSchemas()
+	declared := encodedJSONSchemas()
 
 	calls := src.encoderCalls()
 	require.NotEmpty(t, calls, "the scan found no call of writeJSONDocument or writeJSONLine")

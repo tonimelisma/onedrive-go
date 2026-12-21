@@ -105,6 +105,16 @@ TOML configuration with flat global settings and per-drive sections. Drive secti
 
 Transfer validation behavior is not user-disableable. The config surface intentionally has no `disable_download_validation` or `disable_upload_validation` escape hatches; transfer correctness policy lives in the transfer and observation layers, not in mutable config toggles.
 
+## Logging
+
+What a load, a drive resolution, an enrollment and an email change decided is
+logged here, because only this package knows it: "account catalog loaded",
+"drive selector resolved" (a sharing link cut to its host), "drive settings
+resolved" and "drive enrollment planned" at Debug, and an email change's start
+and end at Info with one Debug record for each journaled step. The writers that
+take no logger (`SetDriveKey`, `DeleteDriveSection` and the catalog updates)
+stay silent: their callers log the change they asked for.
+
 ## Override Chain
 
 Four-layer resolution: defaults → config file → environment → CLI flags. CLI flags replace (never merge) config values.
@@ -292,10 +302,11 @@ This table is the authoritative config-package view of the current schema.
 | `poll_interval` | `string` | `5m` | duration `>= 30s` | `sync --watch` | Remote observation fallback poll cadence. |
 | `websocket` | `bool` | `false` | boolean | `sync --watch` | Enables Socket.IO remote wakeups where supported. |
 | `dry_run` | `bool` | `false` | boolean | `sync` | Config-owned default for dry-run sync. CLI flag may override. |
-| `log_level` | `string` | `info` | `debug`, `info`, `warn`, `error` | `all CLI` | File-log verbosity. Console verbosity is owned by `--verbose`, `--debug`, and `--quiet`. |
-| `log_file` | `string` | `""` | path string | `all CLI` | Empty disables file logging. A non-empty path enables dual-channel logging. |
+| `log_level` | `string` | `debug` | `debug`, `info`, `warn`, `error` | `all CLI` | File-log verbosity. Console verbosity is owned by `--verbose`, `--debug`, and `--quiet`. |
+| `log_file` | `string` | `<data dir>/logs/onedrive-go.log` | path string; `~/` is expanded | `all CLI` | Where the log file goes (`LoggingConfig.LogFilePath`). Empty disables file logging. |
 | `log_format` | `string` | `auto` | `auto`, `json`, `text` | `all CLI` | Console log format. `auto` is human text: plain "Warning: …" lines at default verbosity, timestamped key=value with `--verbose`/`--debug`, and `<N>`-prefixed lines under the systemd journal. `text` forces key=value, `json` forces JSON. File logs are structured JSON. |
 | `log_retention_days` | `int` | `30` | `>= 1` | `all CLI` | Log rotation retention window. |
+| `activity_log` | `bool` | `true` | `true`, `false` | `sync`, `sync --watch` | Keeps the activity log at `<data dir>/logs/activity.jsonl` (`ActivityLogPath`). |
 
 `dry_run = true` is only a config-owned default for one-shot `sync`; it is not
 a global app mode and it does not make watch mode dry-run capable. When the

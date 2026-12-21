@@ -27,6 +27,7 @@ Product vision: a fast, safe, well-tested CLI OneDrive client for Linux and macO
 | R-4 | Configuration | [requirements-configuration.md](requirements-configuration.md) | verified (interactive setup and service management `future`) |
 | R-5 | Transfers | [requirements-transfers.md](requirements-transfers.md) | verified |
 | R-6 | Non-Functional | [requirements-non-functional.md](requirements-non-functional.md) | partial (performance targets not yet measured) |
+| R-7 | Live Interfaces | [requirements-interfaces.md](requirements-interfaces.md) | planned |
 
 The status column summarizes the requirement statuses inside each file; the
 files are the source of truth.

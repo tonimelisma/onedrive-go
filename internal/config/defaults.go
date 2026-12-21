@@ -12,9 +12,10 @@ const (
 	defaultCheckWorkers     = 4
 	defaultMinFreeSpace     = "1GB"
 	defaultPollInterval     = "5m"
-	defaultLogLevel         = "info"
+	defaultLogLevel         = "debug"
 	defaultLogFormat        = "auto"
 	defaultLogRetentionDays = 30
+	defaultActivityLog      = true
 )
 
 // DefaultConfig returns a Config populated with all default values.
@@ -50,10 +51,15 @@ func defaultSyncConfig() SyncConfig {
 	}
 }
 
+// defaultLoggingConfig logs everything to disk: the client is young, and a
+// problem that was not logged when it happened cannot be explained afterwards.
+// Both logs are size-bounded, so the default costs a fixed amount of disk.
 func defaultLoggingConfig() LoggingConfig {
 	return LoggingConfig{
 		LogLevel:         defaultLogLevel,
+		LogFile:          DefaultLogFilePath(),
 		LogFormat:        defaultLogFormat,
 		LogRetentionDays: defaultLogRetentionDays,
+		ActivityLog:      defaultActivityLog,
 	}
 }

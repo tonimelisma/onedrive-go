@@ -91,7 +91,6 @@ measurements and analyses behind these rules are dated records in [research/](in
 - Engine hooks installed by setters after construction: [#1069](https://github.com/tonimelisma/onedrive-go/issues/1069).
 - The engine model is not fully deterministic: [#1070](https://github.com/tonimelisma/onedrive-go/issues/1070).
 - The local trash has no size cap or location setting: [#1072](https://github.com/tonimelisma/onedrive-go/issues/1072).
-- The process never rotates its own log: [#1073](https://github.com/tonimelisma/onedrive-go/issues/1073).
 - Behavior tested only locally, not live: [#1074](https://github.com/tonimelisma/onedrive-go/issues/1074).
 - Slow tests nobody has profiled: [#1075](https://github.com/tonimelisma/onedrive-go/issues/1075).
 - The R-6.1.1 memory target was never measured end to end: [#1076](https://github.com/tonimelisma/onedrive-go/issues/1076).

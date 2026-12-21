@@ -1,8 +1,8 @@
 # CLI
 
-GOVERNS: main.go, internal/cli/*.go, internal/logfile/logfile.go, internal/loglevel/loglevel.go, internal/sdnotify/sdnotify.go
+GOVERNS: main.go, internal/cli/*.go, internal/logfile/logfile.go, internal/logfile/rotate.go, internal/loglevel/loglevel.go, internal/sdnotify/sdnotify.go
 
-Implements: R-1 [implemented], R-6.2.17 [verified], R-6.2.18 [verified], R-2.3.3 [verified], R-6.3.6 [verified], R-2.5.5 [verified], R-2.5.6 [verified], R-2.5.9 [verified], R-2.8.3 [verified], R-2.9 [verified], R-2.10.4 [designed], R-2.10.47 [verified], R-6.6.8 [verified], R-6.6.11 [verified], R-6.6.17 [verified], R-6.6.18 [verified], R-6.6.19 [verified], R-6.6.20 [verified], R-6.6.21 [verified], R-6.6.22 [verified], R-6.6.23 [verified], R-6.6.24 [verified], R-6.6.25 [verified], R-6.6.26 [verified], R-6.6.27 [verified], R-6.6.28 [verified], R-2.6.5 [verified], R-6.6.29 [verified], R-6.6.31 [verified], R-6.6.32 [verified], R-6.6.36 [verified], R-6.6.33 [verified], R-6.6.37 [verified], R-6.8.16 [verified], R-2.10.50 [verified], R-6.3.9 [verified], R-6.3.10 [verified], R-6.8.28 [verified], R-6.8.31 [verified]
+Implements: R-1 [implemented], R-6.2.17 [verified], R-6.2.18 [verified], R-2.3.3 [verified], R-6.3.6 [verified], R-2.5.5 [verified], R-2.5.6 [verified], R-2.5.9 [verified], R-2.8.3 [verified], R-2.9 [verified], R-2.10.4 [designed], R-2.10.47 [verified], R-6.6.8 [verified], R-6.6.11 [verified], R-6.6.17 [verified], R-6.6.18 [verified], R-6.6.19 [verified], R-6.6.20 [verified], R-6.6.21 [verified], R-6.6.22 [verified], R-6.6.23 [verified], R-6.6.24 [verified], R-6.6.25 [verified], R-6.6.26 [verified], R-6.6.27 [verified], R-6.6.28 [verified], R-2.6.5 [verified], R-6.6.5 [verified], R-6.6.29 [verified], R-6.6.39 [verified], R-6.6.40 [verified], R-6.6.41 [verified], R-6.6.31 [verified], R-6.6.32 [verified], R-6.6.36 [verified], R-6.6.33 [verified], R-6.6.37 [verified], R-6.8.16 [verified], R-2.10.50 [verified], R-6.3.9 [verified], R-6.3.10 [verified], R-6.8.28 [verified], R-6.8.31 [verified]
 
 ## Overview
 
@@ -45,6 +45,7 @@ are inserted, updated, pruned, and validated.
 | `drive reset-sync-state` remains the only destructive sync-state recreate surface and requires explicit drive selection plus confirmation. It and `drive rebind-root` refuse while a sync owner holds the drive, and also while any engine holds the drive's sync folder or its state store (R-6.3.9). `drive remove --purge` and `logout --purge` remove the config sections, tell a running watch, and then delete each state store under the same locks, keeping one an engine still has open and naming the command that finishes (R-3.3.8, R-3.1.4). | `TestNewDriveResetSyncStateCmd_HasYesFlag`, `TestRunDriveResetSyncStateWithInput_RequiresDrive`, `TestRunDriveResetSyncStateWithInput_RequiresInteractiveConfirmationWithoutYes`, `TestRunDriveResetSyncStateWithInput_ResetsAndRecreatesStateDB`, `TestRunDriveResetSyncStateWithInput_RefusesLiveSyncOwner`, `TestOfflineStateChanges_RefuseWhileAnEngineHoldsTheDrive`, `TestDriveRemovePurge_KeepsTheStateWhileAnEngineHoldsIt`, `TestLogoutPurge_KeepsTheStateWhileAnEngineHoldsIt`, `TestDriveRemovePurge_NotifiesTheWatchBeforeDeleting`, `TestLogoutPurge_NotifiesTheWatchBeforeDeleting` |
 | `pause` and `resume` remain CLI-owned config mutations rather than direct sync-store writes. | `TestPauseCommand_PersistsTimedPause`, `TestResumeCommand_ClearsPausedKeys`, `TestClearPausedKeys_RemovesBothKeys` |
 | After a config change the CLI says what the running watch did with it: picked up, being applied (`reload_in_progress`), busy (the sync owner's `busy` or the client's deadline, on the probe or the reload), or rejected (`reload_failed`); the reload's client timeout outlasts the sync owner's waits; `status` says when the running sync did not answer, and says nothing about it when the user stopped `status` (R-2.9.3). | `TestNotifyDaemon_BusySyncSaysItWillPickTheChangeUp`, `TestNotifyDaemon_ReloadInProgressSaysSo`, `TestDecodeControlJSONResponse_BodyTimeoutReadsAsDidNotAnswer`, `TestRunStatusCommand_PerfProbesTheSocketOnce`, `TestNotifyDaemon_ReloadRejectedByRunningSyncIsAWarning`, `TestProbeControlOwner_ClassifiesOutcomes`, `TestControlSocketClientReloadAndPostJSON`, `TestControlSocketErrorClassification`, `TestRunStatusCommand_SaysWhenTheRunningSyncDidNotAnswer`, `TestRunStatusCommand_AStoppedStatusSaysNothingAboutTheRunningSync` |
+| Both logs are on by default, bounded by rotation, shared safely between processes, and never stop a command when they fail (R-4.7.4 to R-4.7.8). | `TestFile_RotatesAtTheLimitAndKeepsTheNewestRotations`, `TestFile_ARecordLargerThanTheLimitIsWrittenWhole`, `TestFile_FollowsARotationAnotherProcessMade`, `TestFile_WritersOfOnePathLoseNoLineWhenTheyRotateAtOnce`, `TestFile_ARotationThatFailsKeepsLoggingAndSaysSoOnce`, `TestFile_ALogThatIsNotARegularFileIsNeverRotated`, `TestActivityLog_RecordsARunFromStartToEnd`, `TestActivityLog_LeavesOutWhatADryRunOnlyPlanned`, `TestActivityLog_RecordsWatchTransitionsAndTheStop`, `TestActivityLog_AFailedOpenWarnsAndTheSyncGoesOn`, `TestActivityLog_AFailedWriteWarnsOnce`, `TestActivityLog_IsOffWhenTheConfigSaysSo`, `TestActivityLog_DrivesRecordAtOnceWithoutMixingLines`, `TestMainWithWriters_LogsToTheDefaultFileAtDebugLevel`, `TestMainWithWriters_AnEmptyLogFileTurnsTheLogOff`, `TestMainWithWriters_AnUnreadableConfigStillLogsToTheDefaultFile` |
 | Watch and one-shot sync command wiring stays inside the CLI composition boundary and delegates runtime ownership to the sync daemon/orchestrator seam. | `TestDryRunFlagSurfaceOnlySyncCommand`, `TestRunSyncCommand_UsesConfigDryRunWhenFlagUnset`, `TestRunSyncCommand_DryRunOpensLogFileAndWarnsOnFailure`, `TestRunSyncCommand_DryRunFailsWhenControlSocketPathCannotBeDerived`, `TestRunSyncCommand_WatchRejectsEffectiveDryRun`, `TestRunSyncCommand_PassesMissingSyncDirToRunOnce`, `TestRunSyncCommand_DryRunPassesMissingSyncDirWithoutCreatingIt`, `TestRunSyncCommand_PassesPausedInvalidDriveToRunnerAsPaused`, `TestRunSyncWatch_UsesInjectedRunner`, `TestRunSyncDaemonWithFactory_CallsOrchestrator`, `TestSyncConsole_MultiDriveNamesEachDrive`, `TestSyncConsole_WatchingEveryDrivePausedSaysWhatItWaitsFor` |
 | `sync` names every finished file, summarizes in human units, prints errors once, and renders console logs as human or journal text. | `TestSyncConsole_NamesEveryCompletedFile`, `TestSyncConsole_FailuresGoToStderrAndRetriesOnlyWhenVerbose`, `TestSyncConsole_SummaryInHumanUnits`, `TestSyncConsole_SingleDriveErrorIsLeftToTheReturnedError`, `TestSyncConsole_WatchLinesAreTimestampedAndAnnounceStartAndStop`, `TestConsoleLogHandler_JournalLinesCarryPriorityAndNoTimestamp`, `TestConsoleLogHandler_DefaultConsoleShowsOutageAndItsRecoveryPlainly`, `TestConsoleLogHandler_JournalFilesNoticeAtNoticePriority`, `TestWithConsoleTimestamps_StampsHumanLinesOnly`, `TestNotice_SitsBetweenInfoAndWarn`, `TestReplaceLevelName_PrintsNoticeInStructuredOutput`, `TestCommandLogger_PerfSummaryInLogFileNotDefaultConsole`, `TestCommandLogger_SyncSchemaFieldsOnlyInLogFileAndVerboseConsole`, `TestMainWithWriters_SkipConfigCommandLogsPerfSummaryToLogFile`, `TestMainWithWriters_BootstrapRecordsFollowTheCommandLogger`, `TestCommandErrorText_NetworkFailureIsOnePlainLine`, `TestUnauthorizedAuthReason_DistinguishesExpiredLogin` |
 | Shortcut child lifecycle status is formatted from sync-owned `ShortcutRootStatusView` values, and the CLI supplies the managed data directory to multisync rather than letting the control plane derive ambient paths. | `TestBuildChildStatusDrive_RendersLifecycleState`, `TestBuildChildStatusDrive_SurfacesProtectedPaths`, `TestRunSyncDaemonWithFactory_CallsOrchestrator` |
@@ -73,11 +74,78 @@ being synced and the accounts they belong to, and the threat model counts
 other local users reading them as an actor; `0644` logs handed that to every
 account on the machine. A directory the user already owns keeps its mode.
 
+## Two Logs, On By Default
+
+[ADR 0024](../adr/0024-logs-on-disk-by-default.md) decides that both exist and
+are on. The **log file** (`log_file`) is every record of the command logger, for
+finding out why. The **activity log** (`activity_log.go`, `activityLog`) is one
+JSON line per run, drive, file outcome and watch transition, for finding out
+what. It wraps the hooks the sync console already hears
+(`activityLog.Hook`, `activityLog.Lifecycle`) and records before it passes the
+event on, so `--quiet`, a repeated refusal the console suppresses, or a stdout
+that stopped working costs no record. Its lines are the `sync --json` events
+(`activityJSONEvent`, `summaryJSONEvents`) with the time, the run id and the
+whole error chain; the log file's "sync run started" record carries the same id.
+A nil `*activityLog` is a log that is off or could not be opened, and does
+nothing.
+
+A config that cannot be read still logs, to the default place
+(`attachConfiguredLogging`). A development build is refused before any log is
+opened (`config.CheckDevSafe`), and the package's tests run in their own data
+folder (`TestMain`), so neither writes to an installed client's logs.
+
+## Logging
+
+The log file alone must say what a command did (R-6.6.42):
+
+- **Start and end.** "command started" (Info) names the command, its flags and
+  arguments, the version, the platform, the process ID and the config, data and log paths;
+  "command finished" (Info) names the exit code, the error, whether a signal
+  stopped it, and the duration. A usage error, `--help` and a refusal made
+  before the command context exists have no log to write to.
+- **Decisions.** Each command logs, at Debug, the branch it took and why: how
+  a drive or shared item was found, what the destination of a move is, what
+  the control socket answered, which error a plain sentence for the user
+  stands for. A change to an account, a drive, the sync state or the trash
+  leaves an Info record of its outcome; a state change that needs
+  confirmation also logs that it was confirmed, and whether by `--yes`.
+- **Failures** a command returns are not logged where they happen: "command
+  finished" has the whole error.
+- **Signals** are logged at Info with `logFileOnly()`, since the console
+  prints its own stop notice. The signal handler starts before the command's
+  logger exists, so it reads the logger from a slot in the context that
+  `replaceCommandLogger` fills.
+- **The running sync.** `probeControlOwner` logs what it found, and the control
+  client each other request with its duration; the notifier logs each message
+  systemd accepted, except the watchdog keepalive.
+- **Secrets.** Flags, arguments, drive selectors and the final error pass
+  through `sharedref.RedactLinks`, which keeps only the host of a sharing
+  link. A copy's monitor address, sign-in addresses and codes are never
+  logged. The terminal screen and the renderers only display, and log nothing.
+
+`TestMainWithWriters_LogsTheCommandsStartAndItsEnd`,
+`TestMainWithWriters_NoSharingLinkReachesTheLog` and
+`TestCpForce_LogsEachStepAndNotTheMonitorAddress` hold these.
+
+## Log Rotation
+
+`logfile.File` rotates before a write that would pass `Limits.MaxBytes`: the log
+becomes `.1`, each rotation moves one on, the oldest is dropped. A watch and
+every other command append to one log at once, so once a second, and before it
+rotates, a File compares the file it holds with the one the path names and
+reopens when they differ, which also follows logrotate. A record written in
+between lands in the file just rotated. Comparing before every record cost
+146 us a record against about 5 us now (`BenchmarkFile_Write`), which a debug
+log cannot afford. Only
+the holder of a lock file beside the log (`.<name>.lock`) renames; one that
+finds it taken writes where it is and follows at its next check, so logging
+never waits. A rotation that fails is recorded in the log itself, once, and
+tried again after a quarter of the limit.
+
 ## Log Retention Deletes Only Its Own Logs
 
-`log_file` is an arbitrary path the user chooses, and it has no default, so the
-directory it lands in is very likely shared -- a home logs directory, or a
-system one. Retention therefore deletes only the configured log file and its
+`log_file` can be any path the user chooses, so the directory it lands in may be
+shared -- a home logs directory, or a system one. Retention therefore deletes only the configured log file and its
 rotations, matched by name.
 
 Deleting every `*.log` in that directory, which is what retention used to do,
@@ -844,8 +912,10 @@ compactly, `stat` exactly with the zone name); `--json` timestamps are always
 UTC.
 
 Transfer progress goes through `CLIContext.Progressf`, which redraws one line
-(`\r` + erase-line) on a terminal and prints nothing otherwise; `Statusf`, a
-warning (`warnf`) and main's final error clear it first (R-6.6.29). A folder
+at most ten times a second on the terminal screen (Progress Display) and prints
+nothing without one; `Statusf`, a warning (`warnf`) and main's final error clear
+it first (R-6.6.29). `get` and `put` of one file draw a bar
+(`CLIContext.fileProgress`, `TestFileProgress_ABarOnATerminal`). A folder
 `get` or `put` shows a running count, `Downloaded N files` or `Uploaded N
 files`, and no total: its
 transfers start before the tree is listed (`drive-transfers.md`, "Recursive
@@ -859,6 +929,49 @@ Every count the CLI prints, on stdout, stderr or in the systemd `STATUS=`
 line, is worded by `countOf` (`format.go`), singular for one; a string with a
 number verb straight before a plural noun fails
 `TestCLIStrings_EveryCountIsWordedByCountOf`.
+
+### Progress Display
+
+**One owner of the terminal** (`terminal_screen.go`, R-6.6.40). A redrawn area
+survives only if every write to that terminal knows about it. Sync's lines, the
+log handlers, the signal notice, startup warnings and main's final error each
+have their own writer and lock, so the owner sits below them all:
+`mainWithWriters` replaces the process's stdout and stderr with two
+`terminalStream`s of one `terminalScreen`, and each write takes the area off,
+writes and puts it back under the screen's lock. No caller changes, and none
+can forget. `withTerminalScreen` decides once whether there is a screen; when
+there is none the writers stay as they were and no control character is ever
+written. The area holds plain lines, cut to one column less than the terminal's
+width so none wraps, and the last ones that fit its height; its rows are
+counted at the width of the moment it is erased, since a terminal made narrower
+has wrapped them. While the last write ended inside a line (a prompt) nothing
+is drawn. The tests read a small terminal emulator's screen, not the byte
+stream (`TestTerminalScreen_LinesGoAboveTheArea`,
+`TestTerminalScreen_FitsTheTerminal`,
+`TestTerminalScreen_LeavesAPromptAndTheShellAlone`,
+`TestTerminalScreen_ConcurrentWritersNeverMix`,
+`TestWithTerminalScreen_OnlyWhereItCanRedraw`).
+
+**`sync`'s progress** (`sync_progress.go`, R-6.6.39). `syncProgress` is fed by
+`OrchestratorConfig.ProgressHook` from every transfer worker, for every buffer
+moved, so `Report` only counts under a mutex that is never held across a write.
+One goroutine, owned by `StartProgress`'s stop, draws four times a second; a
+slow terminal delays the drawing and not a transfer, and a panic in it ends the
+display and is logged, while the sync goes on. The engine's events are described
+in `sync-engine.md`, Progress Hook. A total for a one-shot run is measured
+against its plan; a watch's plan also holds work that waits for a retry or for
+the user, so its total is what it moved since it was last idle. The speed is
+measured over ten seconds. Under `--quiet` and `--json` there is no
+`syncProgress` and the engines report nothing. No TUI library is used: the area
+needs two control sequences (`TestSyncProgress_AOneShotRunOnATerminal`,
+`TestSyncProgress_AWatchOnATerminal`,
+`TestSyncProgress_WithoutATerminalOneLineAMinute`,
+`TestSyncProgress_LinesFitAnyTerminal`,
+`TestSyncProgress_StopTakesTheAreaOff`).
+
+**Names** (`printableName`, R-6.6.41) are escaped where sync's text lines are
+made, so a name from someone else's shared folder cannot write to the terminal
+(`TestSyncConsole_AFileNameCannotWriteTheTerminal`).
 
 ### Commands Must Consume The Command Context
 

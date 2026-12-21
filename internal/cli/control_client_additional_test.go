@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"os"
 	"strings"
@@ -76,7 +77,7 @@ func TestControlSocketClientReloadAndPostJSON(t *testing.T) {
 			}
 		})
 
-		probe, err := probeControlOwner(t.Context())
+		probe, err := probeControlOwner(t.Context(), slog.New(slog.DiscardHandler))
 		require.NoError(t, err)
 		require.NotNil(t, probe.client)
 		reloadStatus, err := probe.client.reload(t.Context())
@@ -95,7 +96,7 @@ func TestControlSocketClientReloadAndPostJSON(t *testing.T) {
 			}))
 		})
 
-		probe, err := probeControlOwner(t.Context())
+		probe, err := probeControlOwner(t.Context(), slog.New(slog.DiscardHandler))
 		require.NoError(t, err)
 		require.NotNil(t, probe.client)
 		reloadStatus, err := probe.client.reload(t.Context())
@@ -107,7 +108,7 @@ func TestControlSocketClientReloadAndPostJSON(t *testing.T) {
 		t.Setenv("XDG_DATA_HOME", t.TempDir())
 		startCLIControlSocket(t, synccontrol.StatusResponse{OwnerMode: synccontrol.OwnerModeWatch}, answerControlBusy(t))
 
-		probe, err := probeControlOwner(t.Context())
+		probe, err := probeControlOwner(t.Context(), slog.New(slog.DiscardHandler))
 		require.NoError(t, err)
 		require.NotNil(t, probe.client)
 		_, err = probe.client.reload(t.Context())
@@ -136,7 +137,7 @@ func TestControlSocketClientReloadAndPostJSON(t *testing.T) {
 			}
 		})
 
-		probe, err := probeControlOwner(t.Context())
+		probe, err := probeControlOwner(t.Context(), slog.New(slog.DiscardHandler))
 		require.NoError(t, err)
 		require.NotNil(t, probe.client)
 

@@ -25,8 +25,9 @@ func TestDefaultConfig_AllFieldsPopulated(t *testing.T) {
 	assert.False(t, cfg.DryRun)
 
 	// Logging defaults
-	assert.Equal(t, "info", cfg.LogLevel)
-	assert.Empty(t, cfg.LogFile)
+	assert.Equal(t, "debug", cfg.LogLevel)
+	assert.Equal(t, DefaultLogFilePath(), cfg.LogFile)
+	assert.True(t, cfg.ActivityLog)
 	assert.Equal(t, "auto", cfg.LogFormat)
 	assert.Equal(t, 30, cfg.LogRetentionDays)
 
@@ -105,5 +106,5 @@ func TestConfig_EmbeddedStructPromotion(t *testing.T) {
 	assert.Equal(t, 8, cfg.TransferWorkers)
 	assert.Equal(t, "1GB", cfg.MinFreeSpace)
 	assert.Equal(t, "5m", cfg.PollInterval)
-	assert.Equal(t, "info", cfg.LogLevel)
+	assert.Equal(t, "debug", cfg.LogLevel)
 }

@@ -55,6 +55,11 @@ func (flow *observation) observeMountRootRemote(
 			token = state.Cursor
 		}
 
+		flow.deps.logger.Debug("reading a shared folder's change list",
+			slog.String("remote_root_item_id", flow.cfg.remoteRootItemID),
+			slog.Bool("has_token", token != ""),
+			slog.Bool("full_check", fullReconcile),
+		)
 		items, newToken, err := flow.remote.folderDelta.DeltaFolderAll(ctx, flow.cfg.driveID, flow.cfg.remoteRootItemID, token)
 		orphanKind := syncdomain.ResyncKindApplyDifferences
 		if kind, unusable := unusableMountRootCursor(err); unusable && !fullReconcile {
@@ -104,6 +109,8 @@ func (flow *observation) observeMountRootRemote(
 			fmt.Errorf("sync: recursive lister not available for mount root %s", flow.cfg.remoteRootItemID)
 	}
 
+	flow.deps.logger.Debug("listing a whole shared folder",
+		slog.String("remote_root_item_id", flow.cfg.remoteRootItemID))
 	items, err := flow.remote.recursiveLister.ListChildrenRecursive(ctx, flow.cfg.driveID, flow.cfg.remoteRootItemID)
 	if err != nil {
 		return mountRootObservation{mode: syncdomain.RemoteObservationModeEnumerate}, fmt.Errorf("sync: mount-root recursive listing: %w", err)

@@ -64,6 +64,9 @@ func checkInotifyCapacity(estimatedDirs int, logger *slog.Logger) {
 	}
 
 	usage := float64(estimatedDirs) / float64(limit)
+	logger.Debug("checked the inotify watch limit",
+		slog.Int("estimated_dirs", estimatedDirs),
+		slog.Int("max_user_watches", limit))
 	if usage >= inotifyCapacityThreshold {
 		logger.Warn(fmt.Sprintf("Watching about %d folders is close to the system limit (%d). "+
 			"Raise it with: sudo sysctl -w fs.inotify.max_user_watches=524288", estimatedDirs, limit),

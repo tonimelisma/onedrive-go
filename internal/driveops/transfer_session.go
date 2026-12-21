@@ -139,18 +139,27 @@ func (tm *TransferManager) loadUsableSessionRecord(ctx context.Context, up *pers
 		rec, found = tm.loadCreateRecordForOverwrite(ctx, up, driveStr)
 	}
 
-	if found && rec.FileHash != up.localHash {
+	if !found {
+		tm.logger.Debug("no saved upload session to resume", slog.String("path", up.localPath))
+		return nil, false
+	}
+	if rec.FileHash != up.localHash {
+		tm.logger.Debug("the saved upload session is for other content, dropping it",
+			slog.String("path", up.localPath),
+			slog.String("local_hash", up.localHash),
+			slog.String("session_hash", rec.FileHash),
+		)
 		tm.dropSession(ctx, driveStr, up.key, graph.UploadURL(rec.SessionURL))
 		return nil, false
 	}
-	if found && rec.ItemID != "" && rec.CreatedETag != "" {
+	if rec.ItemID != "" && rec.CreatedETag != "" {
 		// The record names the item a create made: look it up by ID, not
 		// by name (M2).
 		up.target.itemID = rec.ItemID
 		up.createdItem = &graph.Item{ID: rec.ItemID, ETag: rec.CreatedETag}
 	}
 
-	return rec, found
+	return rec, true
 }
 
 // loadCreateRecordForOverwrite finds the session a crashed create left for an
@@ -170,10 +179,22 @@ func (tm *TransferManager) loadCreateRecordForOverwrite(
 	}
 
 	rec, found, err := tm.sessionStore.Load(driveStr, up.localPath)
-	if err != nil || !found || rec.ItemID != up.target.itemID {
+	if err != nil {
+		tm.logger.Debug("couldn't read the upload session record of the item's create",
+			slog.String("path", up.localPath),
+			slog.Any("error", err),
+		)
+
+		return nil, false
+	}
+	if !found || rec.ItemID != up.target.itemID {
 		return nil, false
 	}
 	if rec.FileHash != up.localHash {
+		tm.logger.Debug("the upload session of the item's create is for other content, dropping it",
+			slog.String("path", up.localPath),
+			slog.String("item_id", rec.ItemID),
+		)
 		tm.dropSession(ctx, driveStr, up.localPath, graph.UploadURL(rec.SessionURL))
 		return nil, false
 	}
@@ -210,6 +231,10 @@ func (tm *TransferManager) openSessionForUpload(ctx context.Context, up *persist
 		// to that item, conditional on its creation eTag. Creating the file
 		// again would meet its own placeholder with 409.
 		createdItem := up.createdItem
+		tm.logger.Debug("opening a new session on the item an earlier attempt created",
+			slog.String("path", up.localPath),
+			slog.String("item_id", createdItem.ID),
+		)
 		create = func() (*graph.UploadSession, error) {
 			session, sessionErr := up.createForCreated(createdItem.ID, createdItem.ETag)
 			if session != nil {
@@ -306,6 +331,12 @@ func (tm *TransferManager) persistedSessionUploadOnce(ctx context.Context, up *p
 			slog.String("path", up.localPath),
 			slog.Any("error", saveErr),
 		)
+	} else {
+		tm.logger.Debug("saved the upload session record",
+			slog.String("path", up.localPath),
+			slog.String("item_id", session.ItemID),
+			slog.Time("expires", session.ExpirationTime),
+		)
 	}
 
 	item, err := up.sessions.UploadFromSession(ctx, session, up.content, up.size, up.progress)
@@ -313,6 +344,10 @@ func (tm *TransferManager) persistedSessionUploadOnce(ctx context.Context, up *p
 		tm.deleteSession(driveStr, up.key)
 		return item, nil
 	}
+	tm.logger.Debug("the upload through the session failed",
+		slog.String("path", up.localPath),
+		slog.Any("error", err),
+	)
 
 	switch {
 	case errors.Is(err, graph.ErrUploadCompletedWithoutItem):
@@ -349,15 +384,26 @@ func (tm *TransferManager) resumePersistedSession(
 	ctx context.Context, up *persistedUpload, rec *SessionRecord, sent uploadedContent,
 ) (item *graph.Item, done bool, err error) {
 	driveStr := up.target.driveID.String()
-	tm.logger.Debug("attempting upload session resume", slog.String("path", up.localPath))
+	tm.logger.Debug("attempting upload session resume",
+		slog.String("path", up.localPath),
+		slog.String("item_id", rec.ItemID),
+		slog.Int64("size", up.size),
+		slog.Time("expires", rec.ExpiresAt),
+	)
 
-	session := &graph.UploadSession{UploadURL: graph.UploadURL(rec.SessionURL), ExpirationTime: rec.ExpiresAt}
+	session := &graph.UploadSession{
+		UploadURL: graph.UploadURL(rec.SessionURL), ExpirationTime: rec.ExpiresAt, ItemID: rec.ItemID,
+	}
 
 	item, resumeErr := up.sessions.ResumeUpload(ctx, session, up.content, up.size, up.progress)
 	if resumeErr == nil {
 		tm.deleteSession(driveStr, up.key)
 		return item, true, nil
 	}
+	tm.logger.Debug("the saved upload session did not finish the upload",
+		slog.String("path", up.localPath),
+		slog.Any("error", resumeErr),
+	)
 
 	if ctx.Err() != nil {
 		// Shutting down: keep the record so the next run resumes.
@@ -401,6 +447,9 @@ func (tm *TransferManager) resumePersistedSession(
 		// The session has nothing left to upload, or the final fragment
 		// failed for another reason, and the item is not ours: drop the
 		// session (canceled on the server) and start over.
+		tm.logger.Debug("the finished session did not store this file, starting the upload over",
+			slog.String("path", up.localPath),
+		)
 		tm.dropSession(ctx, driveStr, up.key, session.UploadURL)
 		return nil, false, nil
 	}
@@ -429,6 +478,7 @@ func (tm *TransferManager) adoptLandedUpload(
 ) (*graph.Item, bool, error) {
 	item, err := tm.lookupUploadTarget(ctx, target)
 	if errors.Is(err, graph.ErrNotFound) {
+		tm.logger.Debug("the uncertain upload's item is not on OneDrive", slog.String("name", sent.name), slog.Any("error", err))
 		return nil, false, nil
 	}
 	if err != nil {
@@ -443,11 +493,19 @@ func (tm *TransferManager) adoptLandedUpload(
 		adopted = committedByThisUpload(sent, item)
 	}
 
+	outcome := "the stored item is not provably this upload's"
 	if adopted {
-		tm.logger.Debug("upload had already committed; adopting the stored item",
-			slog.String("item_id", item.ID),
-		)
+		outcome = "upload had already committed; adopting the stored item"
 	}
+	tm.logger.Debug(outcome,
+		slog.String("item_id", item.ID),
+		slog.String("item_etag", item.ETag),
+		slog.String("planned_etag", sent.planETag),
+		slog.Int64("local_size", sent.size),
+		slog.Int64("remote_size", item.Size),
+		slog.String("local_hash", sent.quickXorHash),
+		slog.String("remote_hash", item.QuickXorHash),
+	)
 
 	return item, adopted, nil
 }
@@ -484,6 +542,7 @@ func committedByThisUpload(sent uploadedContent, item *graph.Item) bool {
 func (tm *TransferManager) removePlaceholder(ctx context.Context, driveID driveid.ID, itemID string) bool {
 	remover, ok := tm.uploads.(PlaceholderRemover)
 	if !ok || itemID == "" {
+		tm.logger.Debug("the uploader cannot remove the empty file a failed upload created", slog.String("item_id", itemID))
 		return false
 	}
 
@@ -502,9 +561,12 @@ func (tm *TransferManager) removePlaceholder(ctx context.Context, driveID drivei
 		tm.logger.Debug("left the file a failed upload created in place: it holds content, or has no eTag to delete it by",
 			slog.String("item_id", itemID),
 		)
-	}
 
-	return removed
+		return false
+	}
+	tm.logger.Debug("the empty file a failed upload created is gone", slog.String("item_id", itemID))
+
+	return true
 }
 
 // DropUploadSessions ends the uploads of localPaths (absolute paths) that the
@@ -530,6 +592,10 @@ func (tm *TransferManager) DropUploadSessions(ctx context.Context, localPaths []
 		rec := &records[i]
 		tm.dropSession(ctx, rec.DriveID, rec.LocalPath, graph.UploadURL(rec.SessionURL))
 	}
+	tm.logger.Debug("dropped the upload sessions of files no longer uploaded",
+		slog.Int("paths", len(localPaths)),
+		slog.Int("dropped", len(records)),
+	)
 	if err != nil {
 		return len(records), fmt.Errorf("read upload sessions to drop: %w", err)
 	}
@@ -554,7 +620,11 @@ func (tm *TransferManager) dropSession(ctx context.Context, driveID, key string,
 	if err := canceler.CancelUploadSession(cancelCtx, &graph.UploadSession{UploadURL: uploadURL}); err != nil {
 		// Debug only: the session expires on its own; the user cannot act.
 		tm.logger.Debug("couldn't cancel a dropped upload session",
+			slog.String("key", key),
 			slog.Any("error", err),
 		)
+
+		return
 	}
+	tm.logger.Debug("canceled a dropped upload session", slog.String("key", key))
 }

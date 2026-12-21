@@ -11,13 +11,19 @@ import (
 	"io"
 	"log/slog"
 	"os"
+	"runtime"
+	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/mattn/go-isatty"
+	"github.com/spf13/cobra"
+	"github.com/spf13/pflag"
 
 	"github.com/tonimelisma/onedrive-go/internal/config"
 	"github.com/tonimelisma/onedrive-go/internal/logfile"
 	"github.com/tonimelisma/onedrive-go/internal/loglevel"
+	"github.com/tonimelisma/onedrive-go/internal/sharedref"
 )
 
 // Log format constants for the log_format config setting.
@@ -70,6 +76,9 @@ func (cc *CLIContext) replaceCommandLogger(logger *slog.Logger, closer io.Closer
 	if logger != nil {
 		cc.Logger = logger
 	}
+	if cc.logSlot != nil {
+		cc.logSlot.Store(cc.Logger)
+	}
 	cc.logCloser = closer
 	if cc.PerfSession != nil && cc.Logger != nil {
 		cc.PerfSession.SetLogger(cc.Logger)
@@ -110,7 +119,7 @@ func (cc *CLIContext) useLoggingConfig(logging config.LoggingConfig) error {
 // when the log file is open, an unknown log_level (the file logs at info).
 func (cc *CLIContext) warnAboutLogging(drive *config.ResolvedDrive, logFileOpen bool, openErr error) {
 	if openErr != nil {
-		cc.warnf("Warning: cannot open log file %q: %v\n", drive.LogFile, openErr)
+		cc.warnf("Warning: cannot open log file %q: %v\n", drive.LogFilePath(), openErr)
 	}
 	if _, known := consoleLogFormat(drive); !known {
 		cc.warnf("Warning: unknown log_format %q in the config; using auto.\n", drive.LogFormat)
@@ -129,7 +138,7 @@ func (cc *CLIContext) applyFileLogLevel(level string) {
 		return
 	}
 	if level == "" {
-		cc.fileLogLevel.Set(slog.LevelInfo)
+		cc.setFileLogLevel(slog.LevelInfo)
 		return
 	}
 	mapped, ok := parseLogLevel(level)
@@ -142,7 +151,28 @@ func (cc *CLIContext) applyFileLogLevel(level string) {
 		}
 		return
 	}
-	cc.fileLogLevel.Set(mapped)
+	cc.setFileLogLevel(mapped)
+}
+
+// setFileLogLevel moves the log file to level and records the change at
+// whichever of the two levels still takes an Info record.
+func (cc *CLIContext) setFileLogLevel(level slog.Level) {
+	from := cc.fileLogLevel.Level()
+	if from == level {
+		return
+	}
+	record := func() {
+		if cc.Logger != nil {
+			cc.Logger.Info("log file level changed", slog.String("from", from.String()), slog.String("to", level.String()))
+		}
+	}
+	if level > from {
+		record()
+		cc.fileLogLevel.Set(level)
+		return
+	}
+	cc.fileLogLevel.Set(level)
+	record()
 }
 
 // applyLogLevelFunc returns the command's log-level setter for the watch
@@ -167,18 +197,101 @@ type logFileHandle struct {
 // before any command work runs. Commands that skip the strict config load
 // (auth, drive, status, sync, shared targets) used to keep the flag-only
 // bootstrap logger, so their INFO records -- the performance summary above
-// all -- never reached the log file. It is best effort: a config that cannot
-// be read leaves the console-only logger in place, and the command reports the
-// problem itself if it needs the config.
-func (cc *CLIContext) attachConfiguredLogging() error {
-	rawCfg, _, err := config.LoadOrDefaultLenient(cc.CfgPath, slog.New(slog.DiscardHandler))
+// all -- never reached the log file. A config that cannot be
+// read logs to the default place, and the command reports the problem itself
+// if it needs the config. bootstrapLogger takes what the config read logs.
+func (cc *CLIContext) attachConfiguredLogging(bootstrapLogger *slog.Logger) error {
+	rawCfg, _, err := config.LoadOrDefaultLenient(cc.CfgPath, bootstrapLogger)
 	if err != nil {
-		cc.Logger.Debug("log file not attached: config unreadable", slog.Any("error", err))
+		if logErr := cc.useLoggingConfig(config.DefaultConfig().LoggingConfig); logErr != nil {
+			return logErr
+		}
+		cc.Logger.Debug("config unreadable; logging with the default settings", slog.Any("error", err))
 
 		return nil
 	}
 
 	return cc.useLoggingConfig(rawCfg.LoggingConfig)
+}
+
+// commandLogSlotKey is the context key of the slot the command logger is
+// published in.
+type commandLogSlotKey struct{}
+
+// withCommandLogSlot returns ctx with an empty slot for the command logger.
+// The signal handler starts before the command has a logger and runs beside
+// it, so it reads the logger from here (recordSignal).
+func withCommandLogSlot(ctx context.Context) context.Context {
+	return context.WithValue(ctx, commandLogSlotKey{}, new(atomic.Pointer[slog.Logger]))
+}
+
+// commandLogSlotFrom is ctx's slot for the command logger, or nil.
+func commandLogSlotFrom(ctx context.Context) *atomic.Pointer[slog.Logger] {
+	slot, ok := ctx.Value(commandLogSlotKey{}).(*atomic.Pointer[slog.Logger])
+	if !ok {
+		return nil
+	}
+
+	return slot
+}
+
+// logCommandStarted records which command runs, where and with what. Any
+// flag or argument may hold a sharing link, so each goes through
+// sharedref.RedactLinks.
+func (cc *CLIContext) logCommandStarted(cmd *cobra.Command, args []string) {
+	cc.startedAt = time.Now()
+	cc.commandPath = cmd.CommandPath()
+
+	var flags []string
+	cmd.Flags().Visit(func(flag *pflag.Flag) {
+		value := flag.Value.String()
+		if list, ok := flag.Value.(pflag.SliceValue); ok {
+			value = strings.Join(list.GetSlice(), ",")
+		}
+		flags = append(flags, flag.Name+"="+sharedref.RedactLinks(value))
+	})
+	safeArgs := make([]string, len(args))
+	for i, arg := range args {
+		safeArgs[i] = sharedref.RedactLinks(arg)
+	}
+
+	cc.Logger.Info("command started",
+		slog.String("command", cc.commandPath),
+		slog.Any("flags", flags),
+		slog.Any("args", safeArgs),
+		slog.String("version", version),
+		slog.String("os", runtime.GOOS),
+		slog.String("arch", runtime.GOARCH),
+		slog.String("go_version", runtime.Version()),
+		slog.Int("pid", os.Getpid()),
+		slog.String("config_path", cc.CfgPath),
+		slog.String("data_dir", config.DefaultDataDir()),
+		slog.String("log_file", cc.logging.LogFilePath()),
+		slog.String("log_level", cc.logging.LogLevel),
+		slog.String("log_format", cc.logging.LogFormat),
+		slog.Int("log_retention_days", cc.logging.LogRetentionDays),
+	)
+}
+
+// logCommandFinished records how the command ended, before main writes its
+// error: that is the last line the terminal shows, at every verbosity. A
+// command whose context was never built has no log to say it in.
+func logCommandFinished(cmd *cobra.Command, exitCode int, stopRequested bool, err error) {
+	cc := rootCLIContext(cmd)
+	if cc == nil || cc.Logger == nil {
+		return
+	}
+
+	attrs := []slog.Attr{
+		slog.String("command", cc.commandPath),
+		slog.Int("exit_code", exitCodeAfterStatusStream(exitCode, cc.StatusError())),
+		slog.Bool("stop_requested", stopRequested),
+		slog.Int64("duration_ms", time.Since(cc.startedAt).Milliseconds()),
+	}
+	if err != nil {
+		attrs = append(attrs, slog.String("error", sharedref.RedactLinks(err.Error())))
+	}
+	cc.Logger.LogAttrs(cmd.Context(), slog.LevelInfo, "command finished", attrs...)
 }
 
 func (cc *CLIContext) closeCommandLogger() error {
@@ -427,6 +540,17 @@ func (m *multiHandler) WithGroup(name string) slog.Handler {
 	return &multiHandler{handlers: handlers}
 }
 
+// Each log on disk, the log file and the activity log, keeps at most
+// diskLogRotations+1 files of diskLogMaxBytes: 100 MB.
+const (
+	diskLogMaxBytes  = 20 * 1000 * 1000
+	diskLogRotations = 4
+)
+
+func diskLogLimits() logfile.Limits {
+	return logfile.Limits{MaxBytes: diskLogMaxBytes, Rotations: diskLogRotations}
+}
+
 // buildLoggerDualWithStatusWriter creates an slog.Logger with optional dual
 // output. When cfg.LogFile is set, logs go to both statusWriter (stderr when
 // nil; console format, CLI-flag-driven level) and the file (JSON format,
@@ -437,18 +561,18 @@ func (m *multiHandler) WithGroup(name string) slog.Handler {
 func buildLoggerDualWithStatusWriter(
 	cfg *config.ResolvedDrive, flags CLIFlags, statusWriter io.Writer,
 ) (*slog.Logger, io.Closer, error) {
-	if cfg == nil || cfg.LogFile == "" {
+	if cfg == nil || cfg.LogFilePath() == "" {
 		return buildLoggerWithStatusWriter(cfg, flags, statusWriter), nil, nil
 	}
 
 	// Retention runs before the open, so an expired current log is removed and
 	// the open starts it afresh. What it could not do is reported once, through
 	// the logger built here; it never keeps the log from opening.
-	retentionErr := logfile.RemoveExpired(cfg.LogFile, cfg.LogRetentionDays)
+	retentionErr := logfile.RemoveExpired(cfg.LogFilePath(), cfg.LogRetentionDays)
 	logger, closer, openErr := buildFileLogger(cfg, flags, statusWriter)
 	if retentionErr != nil {
 		logger.Warn("could not remove expired log files",
-			slog.String("log_file", cfg.LogFile),
+			slog.String("log_file", cfg.LogFilePath()),
 			slog.Any("error", retentionErr),
 		)
 	}
@@ -460,7 +584,7 @@ func buildLoggerDualWithStatusWriter(
 // logger on it, falling back to the console alone, and returning why, when
 // the file cannot be opened.
 func buildFileLogger(cfg *config.ResolvedDrive, flags CLIFlags, statusWriter io.Writer) (*slog.Logger, io.Closer, error) {
-	f, err := logfile.Open(cfg.LogFile)
+	f, err := logfile.Open(cfg.LogFilePath(), diskLogLimits())
 	if err != nil {
 		// The warning names the log file and prints this as its reason.
 		return buildLoggerWithStatusWriter(cfg, flags, statusWriter), nil, err

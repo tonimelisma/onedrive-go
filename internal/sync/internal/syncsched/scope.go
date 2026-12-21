@@ -125,8 +125,15 @@ func (ss *ScopeState) UpdateScope(r *syncdomain.ActionCompletion) syncdomain.Sco
 // which knows which specific blocked scope a trial was admitted against. Doing
 // it in both places would give two owners for one transition.
 func (ss *ScopeState) RecordSuccess() {
-	delete(ss.windows, syncdomain.SKQuotaOwn())
-	delete(ss.windows, syncdomain.SKService())
+	for _, sk := range []syncdomain.ScopeKey{syncdomain.SKQuotaOwn(), syncdomain.SKService()} {
+		w, ok := ss.windows[sk]
+		if !ok {
+			continue
+		}
+		ss.logger.Debug("a success ended a failure streak",
+			slog.String("scope_key", sk.String()), slog.Int("failures", len(w.entries)))
+		delete(ss.windows, sk)
+	}
 }
 
 // checkWindow adds a failure to the named sliding window and returns a
@@ -160,6 +167,12 @@ func (ss *ScopeState) checkWindow(
 			ConditionType: conditionType,
 		}
 	}
+	ss.logger.Debug("failure counted toward a block scope",
+		slog.String("scope_key", sk.String()),
+		slog.String("path", path),
+		slog.Int("unique_paths", w.uniqueCount(now)),
+		slog.Int("threshold", threshold),
+	)
 
 	return syncdomain.ScopeUpdateResult{}
 }

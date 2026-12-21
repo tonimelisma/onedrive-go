@@ -65,6 +65,9 @@ type ExecutorConfig struct {
 	// value is production.
 	hooks Hooks
 
+	// progress follows the transfers (ExecutorInputs.Progress); nil for none.
+	progress func(TransferProgress)
+
 	nowFunc         func() time.Time
 	pathConvergence driveops.PathConvergence
 
@@ -131,6 +134,10 @@ type ExecutorInputs struct {
 	// Now is the executor's clock, the engine's run clock in production.
 	Now   func() time.Time
 	Hooks Hooks
+	// Progress, when set, is told every upload's and download's start, bytes
+	// and end, from the worker that runs it. It must be quick and safe for
+	// concurrent use.
+	Progress func(TransferProgress)
 }
 
 // NewExecutorConfig builds the executor configuration bound to one drive and
@@ -159,6 +166,7 @@ func NewExecutorConfig(in *ExecutorInputs) (*ExecutorConfig, error) {
 		moveIntents:      in.MoveIntents,
 		nowFunc:          in.Now,
 		hooks:            in.Hooks,
+		progress:         in.Progress,
 		parentChecks:     newRemoteParentChecks(),
 	}, nil
 }
@@ -211,6 +219,8 @@ func (cfg *ExecutorConfig) DropUploadSessions(ctx context.Context, relPaths []st
 		for _, spelled := range []string{rel, cfg.syncTree.Spelling(rel), cfg.syncTree.SpellingOfParent(rel)} {
 			abs, err := cfg.syncTree.Abs(spelled)
 			if err != nil {
+				cfg.logger.Debug("upload session not looked up for an unusable path",
+					slog.String("path", spelled), slog.Any("error", err))
 				continue
 			}
 			candidates = append(candidates, abs)
@@ -235,8 +245,14 @@ func (e *Executor) confirmRemotePathVisible(ctx context.Context, action *syncdom
 		return
 	}
 
+	started := e.nowFunc()
 	_, err := pathConvergence.WaitPathVisible(ctx, remotePath)
 	if err == nil {
+		e.logger.Debug("remote path visible after mutation",
+			slog.String("path", action.Path),
+			slog.String("target_path", remotePath),
+			slog.Duration("waited", e.nowFunc().Sub(started)),
+		)
 		// A folder just created or moved here is now a parent its
 		// children's creates need not probe again this plan.
 		e.parentChecks.markPathVisible(remotePath)
@@ -303,9 +319,15 @@ func (e *Executor) waitRemoteParentVisible(ctx context.Context, action *syncdoma
 		return nil
 	}
 
+	started := e.nowFunc()
 	if _, err := pathConvergence.WaitPathVisible(ctx, remotePath); err != nil {
 		return fmt.Errorf("confirm parent folder %s is on OneDrive: %w", parentPath, err)
 	}
+	e.logger.Debug("parent folder visible on OneDrive",
+		slog.String("path", action.Path),
+		slog.String("parent_path", remotePath),
+		slog.Duration("waited", e.nowFunc().Sub(started)),
+	)
 	e.parentChecks.markPathVisible(remotePath)
 
 	return nil

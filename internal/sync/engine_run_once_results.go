@@ -3,6 +3,7 @@ package sync
 import (
 	"context"
 	"fmt"
+	"log/slog"
 
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 )
@@ -250,6 +251,13 @@ func (r *oneShotRunner) handleOneShotCompletion(
 		return nil
 	}
 
+	r.deps.logger.Debug("a result ends the sync pass; the actions still queued do not run",
+		slog.String("run_id", r.runID),
+		slog.Int64("action_id", completion.ActionID),
+		slog.String("path", completion.Path),
+		slog.Int("queued", len(r.outbox)),
+		slog.Int("running", r.sched.RunningCount()),
+	)
 	if cancel != nil {
 		cancel()
 	}

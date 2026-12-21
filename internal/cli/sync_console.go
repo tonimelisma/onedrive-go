@@ -1,9 +1,11 @@
 package cli
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
@@ -39,6 +41,8 @@ type syncConsole struct {
 	hooked bool
 	now    func() time.Time
 	home   string
+	// progress is the live part of the console: nil under --quiet and --json.
+	progress *syncProgress
 
 	// recordStatusError keeps a line stderr refused, for main to fail a
 	// sync that otherwise worked (CLIContext.recordStatusError). Nil for a
@@ -94,7 +98,7 @@ func newSyncConsole(cc *CLIContext, watch bool) *syncConsole {
 		home = ""
 	}
 
-	return &syncConsole{
+	console := &syncConsole{
 		out:               cc.Output(),
 		errOut:            cc.Status(),
 		quiet:             cc.Flags.Quiet,
@@ -107,6 +111,39 @@ func newSyncConsole(cc *CLIContext, watch bool) *syncConsole {
 		tallies:           make(map[string]*activityTally),
 		recordStatusError: cc.recordStatusError,
 	}
+	if !console.quiet && !console.json {
+		console.progress = &syncProgress{
+			screen:    screenOf(cc.Status()),
+			watch:     watch,
+			now:       time.Now,
+			printLine: console.printOut,
+			planLine: func(displayName, line string) {
+				console.printOut(console.mountPrefix(displayName), line)
+			},
+		}
+	}
+
+	return console
+}
+
+// ProgressHook returns the orchestrator's progress callback, or nil when the
+// console shows no progress, so the engines report none.
+func (c *syncConsole) ProgressHook() func(*multisync.MountProgress) {
+	if c == nil || c.progress == nil {
+		return nil
+	}
+
+	return c.progress.Report
+}
+
+// StartProgress shows the run's live progress until the returned stop is
+// called.
+func (c *syncConsole) StartProgress(ctx context.Context, logger *slog.Logger) (stop func()) {
+	if c == nil || c.progress == nil {
+		return func() {}
+	}
+
+	return c.progress.start(ctx, logger)
 }
 
 // syncOutputError is a write stdout refused while sync reported its work.
@@ -245,9 +282,11 @@ func (c *syncConsole) Activity(ma multisync.MountActivity) {
 		return
 	}
 	if c.json {
-		c.jsonActivity(ma)
+		c.emitJSON(activityJSONEvent(&ma, plainErrorReason))
 		return
 	}
+	// ma is this call's own copy, so only the printed names change.
+	a.Path, a.OldPath = printableName(a.Path), printableName(a.OldPath)
 
 	prefix := c.mountPrefix(ma.DisplayName)
 	switch {
@@ -737,10 +776,13 @@ func (c *syncConsole) printErr(prefix, line string) {
 	}
 }
 
+// unknownErrorText stands for a failure that came without an error.
+const unknownErrorText = "unknown error"
+
 // plainErrorReason reduces an error chain to the part a user can act on.
 func plainErrorReason(err error) string {
 	if err == nil {
-		return "unknown error"
+		return unknownErrorText
 	}
 
 	if reason := networkErrorReason(err); reason != "" {

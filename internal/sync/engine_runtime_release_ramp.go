@@ -122,6 +122,10 @@ func (flow *engineFlow) releaseScopeBatch(
 	if scope.ReleaseAllowance > 0 {
 		scope.BatchOutstanding = max(scope.BatchOutstanding-1, 0)
 		if scope.BatchOutstanding > 0 {
+			flow.deps.logger.Debug("trial succeeded; the next batch waits for the rest of this one",
+				slog.String("scope_key", key.String()),
+				slog.Int("outstanding", scope.BatchOutstanding),
+			)
 			flow.sched.PutScope(&scope)
 			return nil, nil
 		}

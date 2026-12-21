@@ -19,6 +19,7 @@ import (
 
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
+	"github.com/tonimelisma/onedrive-go/internal/synctest"
 	"github.com/tonimelisma/onedrive-go/pkg/quickxorhash"
 )
 
@@ -272,6 +273,33 @@ func TestVerifyBaseline_SortsMismatchesByPath(t *testing.T) {
 		report.Mismatches[1].Path,
 		report.Mismatches[2].Path,
 	})
+}
+
+// A verification's log names each file that differs and what the run covered.
+//
+// Validates: R-6.6.42
+func TestVerifyBaseline_LogsMismatchesAndSummary(t *testing.T) {
+	t.Parallel()
+
+	capture, logger := synctest.NewLogCapture()
+	bl := syncdomain.NewBaselineSnapshot([]*syncdomain.BaselineEntry{{
+		Path: "gone.txt", DriveID: driveid.New("d"), ItemID: "i1",
+		ItemType: syncdomain.ItemTypeFile, LocalHash: "hash-a",
+	}})
+	_, err := verifyBaselineWithHasher(t.Context(), bl,
+		fakeVerifyTree{statFn: func(string) (os.FileInfo, error) { return nil, os.ErrNotExist }},
+		func(context.Context, string) (string, error) { return "", nil }, logger)
+	require.NoError(t, err)
+
+	records := capture.Records()
+	require.Len(t, records, 2)
+	assert.Equal(t, "verify: file does not match the baseline", records[0].Message)
+	assert.Equal(t, "gone.txt", records[0].Attrs["path"])
+	assert.Equal(t, VerifyMissing, records[0].Attrs["status"])
+	assert.Equal(t, "verified local files against the baseline", records[1].Message)
+	assert.Equal(t, "1", records[1].Attrs["mismatches"])
+	assert.Equal(t, "false", records[1].Attrs["canceled"])
+	assert.Contains(t, records[1].Attrs, "duration")
 }
 
 // Validates: R-2.7

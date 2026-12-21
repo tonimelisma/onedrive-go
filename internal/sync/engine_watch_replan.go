@@ -71,6 +71,13 @@ func (rt *watchRuntime) runSteadyStateReplan(
 	// A plan of publication-only work has already settled.
 	rt.scheduleFollowUpIfSettled()
 	rt.emitRuntimeDebugEvent(engineDebugEventNewPlanInstalled, "", len(dispatch), replanStart)
+	rt.deps.logger.Debug("watch replan complete",
+		slog.String("run_id", rt.runID),
+		slog.Int("actions", len(runtime.Plan.Actions)),
+		slog.Int("queued", len(dispatch)),
+		slog.Int("held", rt.sched.HeldCount()),
+		slog.Duration("duration", rt.deps.since(replanStart)),
+	)
 
 	return true, nil
 }
@@ -96,6 +103,8 @@ func (rt *watchRuntime) handleSteadyStateLocalRefreshError(
 	err error,
 ) (bool, error) {
 	if isWatchShutdownError(ctx, err) {
+		rt.deps.logger.Debug("steady-state replan stopped by shutdown",
+			slog.String("step", "local_refresh"), slog.Any("error", err))
 		return false, nil
 	}
 

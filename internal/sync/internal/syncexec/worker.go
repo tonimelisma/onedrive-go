@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"strings"
 	stdsync "sync" // used by WaitGroup
 	"time"
 
@@ -131,6 +132,7 @@ func (wp *WorkerPool) Start(ctx context.Context, total int) {
 // a close through sync.Once cannot panic, so it needs no boundary.
 func (wp *WorkerPool) closeCompletionsWhenWorkersExit() {
 	wp.wg.Wait()
+	wp.logger.Debug("worker pool stopped")
 	wp.closeCompletions()
 }
 
@@ -169,10 +171,12 @@ func (wp *WorkerPool) worker(ctx context.Context) {
 	}
 }
 
-// safeExecuteAction wraps executeAction with panic recovery so a single
-// action panic doesn't crash the entire program. The engine receives the
-// panic as a failed ActionCompletion and decides how to handle it.
+// safeExecuteAction runs one action between its start and finish records and
+// reports it to the engine, with panic recovery so a single action panic
+// doesn't crash the entire program. The engine receives the panic as a failed
+// ActionCompletion and decides how to handle it.
 func (wp *WorkerPool) safeExecuteAction(ctx context.Context, ta *syncdomain.TrackedAction) {
+	started := wp.clock.Now()
 	defer func() {
 		if r := recover(); r != nil {
 			// Logged with the stack here because the goroutine that could
@@ -180,38 +184,44 @@ func (wp *WorkerPool) safeExecuteAction(ctx context.Context, ta *syncdomain.Trac
 			// completion, and the recovered value names only "what".
 			panicErr := panicguard.Recovered(wp.logger, "while syncing "+ta.Action.Path, r,
 				slog.Int64("action_id", ta.ID))
+			wp.logActionFinished(ctx, ta, started, &actionResult{err: panicErr})
 			wp.sendResult(ctx, ta, nil, panicErr)
 			// NO DepGraph.Complete() — engine owns completion decisions.
 		}
 	}()
 
-	wp.executeAction(ctx, ta)
+	wp.logActionStarted(ctx, ta)
+	result := wp.executeAction(ctx, ta)
+	wp.logActionFinished(ctx, ta, started, &result)
+	wp.sendResult(ctx, ta, result.outcome, result.err)
+	// NO DepGraph.Complete() — engine owns completion decisions.
 }
 
-// executeAction runs a single tracked action: execute, persist success
-// outcomes, and send the result to the engine. Workers never call
-// DepGraph.Complete(); the engine owns all completion decisions.
-func (wp *WorkerPool) executeAction(ctx context.Context, ta *syncdomain.TrackedAction) {
+// actionResult is how one action ended: the executor's outcome, or, for an
+// action the executor did not finish and record, a nil outcome with the error
+// and the stage that stopped it.
+type actionResult struct {
+	outcome *syncdomain.ActionOutcome
+	err     error
+	stage   string
+}
+
+// executeAction runs a single tracked action: execute and persist success
+// outcomes.
+func (wp *WorkerPool) executeAction(ctx context.Context, ta *syncdomain.TrackedAction) actionResult {
 	// actionCtx is canceled when executeAction returns, which stops what the
 	// action started under it.
 	actionCtx, cancel := context.WithCancelCause(ctx)
 	defer cancel(ErrActionReturned)
 
 	if freshnessErr := wp.validateActionFreshness(actionCtx, ta); freshnessErr != nil {
-		wp.sendResult(ctx, ta, nil, freshnessErr)
-		return
+		return actionResult{err: freshnessErr, stage: "check the plan is current"}
 	}
 
 	// Load baseline (cached after first call).
 	bl, loadErr := wp.baseline.Load(actionCtx)
 	if loadErr != nil {
-		// Debug: the error is returned as this action's failure and
-		// reported once by the engine and console.
-		wp.logger.Debug("worker: baseline load failed",
-			slog.Any("error", loadErr),
-		)
-		wp.sendResult(ctx, ta, nil, loadErr)
-		return
+		return actionResult{err: loadErr, stage: "load the baseline"}
 	}
 
 	// Execute the action.
@@ -228,20 +238,112 @@ func (wp *WorkerPool) executeAction(ctx context.Context, ta *syncdomain.TrackedA
 		mutation := syncdomain.MutationFromActionOutcome(&outcome)
 		if mutation != nil {
 			if commitErr := wp.commitOutcome(ctx, mutation); commitErr != nil {
-				// Debug: returned as the action's failure (and a shutdown
-				// cancellation is not a failure the user needs to see).
-				wp.logger.Debug("worker: commit outcome failed",
-					slog.Int64("id", ta.ID),
-					slog.Any("error", commitErr),
-				)
-				wp.sendResult(ctx, ta, nil, commitErr)
-				return
+				return actionResult{err: commitErr, stage: "record the finished action"}
 			}
 		}
 	}
 
-	wp.sendResult(ctx, ta, &outcome, outcome.Error)
-	// NO DepGraph.Complete() — engine owns completion decisions.
+	return actionResult{outcome: &outcome, err: outcome.Error}
+}
+
+// logActionStarted records an action as a worker takes it: what it is asked
+// to do and which sides the plan saw it on.
+func (wp *WorkerPool) logActionStarted(ctx context.Context, ta *syncdomain.TrackedAction) {
+	action := &ta.Action
+	attrs := []slog.Attr{
+		slog.Int64("action_id", ta.ID),
+		slog.String("action", action.Type.String()),
+		slog.String("path", action.Path),
+	}
+	if action.OldPath != "" {
+		attrs = append(attrs, slog.String("old_path", action.OldPath))
+	}
+	attrs = append(attrs,
+		slog.String("item_id", action.ItemID),
+		slog.String("drive_id", action.DriveID.String()),
+		slog.String("planned_sides", plannedSides(action.View)),
+	)
+	if action.Type == syncdomain.ActionFolderCreate {
+		attrs = append(attrs, slog.String("create_side", action.CreateSide.String()))
+	}
+	if size := PlannedTransferSize(action); size > 0 {
+		attrs = append(attrs, slog.Int64("size", size))
+	}
+	if ta.IsTrial {
+		attrs = append(attrs, slog.String("trial_scope", ta.TrialScopeKey.String()))
+	}
+
+	wp.logger.LogAttrs(ctx, slog.LevelDebug, "action started", attrs...)
+}
+
+// plannedSides names the sides the plan saw an action's path on.
+func plannedSides(view *syncdomain.PathView) string {
+	if view == nil {
+		return ""
+	}
+	var sides []string
+	if view.Baseline != nil {
+		sides = append(sides, "baseline")
+	}
+	if view.Local != nil {
+		sides = append(sides, "local")
+	}
+	if view.Remote != nil {
+		sides = append(sides, "remote")
+	}
+
+	return strings.Join(sides, "+")
+}
+
+// logActionFinished records how an action ended. Its error is here only when
+// the executor did not report it: the executor's own failures are logged with
+// their error by failedOutcome, and a panic with its stack.
+func (wp *WorkerPool) logActionFinished(
+	ctx context.Context, ta *syncdomain.TrackedAction, started time.Time, result *actionResult,
+) {
+	attrs := []slog.Attr{
+		slog.Int64("action_id", ta.ID),
+		slog.String("action", ta.Action.Type.String()),
+		slog.String("path", ta.Action.Path),
+		slog.String("outcome", actionOutcomeName(ctx, result)),
+		slog.Duration("duration", wp.clock.Now().Sub(started)),
+	}
+	if outcome := result.outcome; outcome != nil {
+		attrs = append(attrs, slog.String("item_id", outcome.ItemID))
+		if size, known := outcomeDisplaySize(outcome); known {
+			attrs = append(attrs, slog.Int64("bytes", size))
+		}
+		if outcome.FailureCapability != syncdomain.PermissionCapabilityUnknown {
+			attrs = append(attrs, slog.String("failure_capability", string(outcome.FailureCapability)))
+		}
+		if outcome.FailurePath != "" && outcome.FailurePath != ta.Action.Path {
+			attrs = append(attrs, slog.String("failure_path", outcome.FailurePath))
+		}
+	}
+	if status := ExtractHTTPStatus(result.err); status != 0 {
+		attrs = append(attrs, slog.Int("http_status", status))
+	}
+	if result.stage != "" {
+		attrs = append(attrs, slog.String("stage", result.stage), slog.Any("error", result.err))
+	}
+
+	wp.logger.LogAttrs(ctx, slog.LevelDebug, "action finished", attrs...)
+}
+
+// actionOutcomeName is the word the finish record gives an action's end.
+func actionOutcomeName(ctx context.Context, result *actionResult) string {
+	switch {
+	case result.err == nil && result.outcome != nil && result.outcome.Success:
+		return "succeeded"
+	case errors.Is(result.err, panicguard.ErrPanic):
+		return "panicked"
+	case errors.Is(result.err, syncdomain.ErrActionPreconditionChanged):
+		return "superseded"
+	case syncdomain.RunEnded(ctx, result.err):
+		return "canceled"
+	default:
+		return "failed"
+	}
 }
 
 // commitOutcome persists a completed action's baseline mutation detached
@@ -474,9 +576,9 @@ func (wp *WorkerPool) dispatchAction(
 	case syncdomain.ActionLocalMove, syncdomain.ActionRemoteMove:
 		return exec.ExecuteMove(ctx, action)
 	case syncdomain.ActionDownload:
-		return exec.ExecuteDownload(ctx, action)
+		return exec.executeTransfer(ctx, action, exec.ExecuteDownload)
 	case syncdomain.ActionUpload:
-		return exec.ExecuteUpload(ctx, action)
+		return exec.executeTransfer(ctx, action, exec.ExecuteUpload)
 	case syncdomain.ActionLocalDelete:
 		return exec.ExecuteLocalDelete(ctx, action)
 	case syncdomain.ActionRemoteDelete:

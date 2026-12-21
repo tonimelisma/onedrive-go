@@ -63,6 +63,7 @@ func (o *LocalObserver) watchLoop(
 
 		case fsEvent, ok := <-watcher.Events():
 			if !ok {
+				o.logger.Debug("watch: the event channel closed")
 				return nil
 			}
 
@@ -88,6 +89,7 @@ func (o *LocalObserver) watchLoop(
 
 		case watchErr, ok := <-watcher.Errors():
 			if !ok {
+				o.logger.Debug("watch: the error channel closed")
 				return nil
 			}
 
@@ -137,6 +139,14 @@ func (o *LocalObserver) rewatchUnwatchedDirectories(tree *synctree.Root, rows []
 	})
 
 	added := 0
+	defer func() {
+		if added > 0 {
+			o.logger.Debug("watching folders that a full scan found unwatched",
+				slog.Int("added", added),
+				slog.Int("limit", maxRewatchPerScan),
+				slog.Int("watches", len(o.watchedDirs.dirs)))
+		}
+	}()
 	for _, rel := range dirs {
 		if added >= maxRewatchPerScan {
 			return
@@ -261,8 +271,10 @@ func (o *LocalObserver) HandleFsEvent(
 	ctx context.Context, fsEvent fsnotify.Event, watcher FsWatcher,
 	tree *synctree.Root,
 ) {
+	o.eventsSeen++
 	// Ignore chmod events — mode changes are not synced.
 	if fsEvent.Has(fsnotify.Chmod) && !fsEvent.Has(fsnotify.Create) && !fsEvent.Has(fsnotify.Write) {
+		o.eventsIgnored++
 		return
 	}
 
@@ -283,6 +295,7 @@ func (o *LocalObserver) HandleFsEvent(
 	name := namekey.Stored(filepath.Base(fsEvent.Name))
 
 	if reservation, ok := syncshortcut.ProtectedRootPathReservation(dbRelPath, o.protectedRoots); ok {
+		o.logIgnoredEvent("watch: change at a shortcut's folder, which its own sync handles", fsEvent, dbRelPath, "")
 		if reservation.Path == dbRelPath {
 			o.reportProtectedRootEvent(syncshortcut.ProtectedRootEvent{
 				Type:         syncshortcut.ProtectedRootEventPathReserved,
@@ -306,12 +319,7 @@ func (o *LocalObserver) HandleFsEvent(
 		o.protectedRoots,
 		o.observationRules,
 	); skip != nil {
-		if skip.Reason != "" {
-			o.logger.Debug("watch: skipping file",
-				slog.String("path", dbRelPath),
-				slog.String("reason", string(skip.Reason)))
-		}
-
+		o.logIgnoredEvent("watch: skipping file", fsEvent, dbRelPath, string(skip.Reason))
 		return
 	}
 
@@ -331,6 +339,20 @@ func (o *LocalObserver) HandleFsEvent(
 	}
 }
 
+// logIgnoredEvent records an event for a path sync skips; reason is empty for
+// an excluded path. Writes are only counted (eventsIgnored): an application
+// can write to an excluded file many times a second for days.
+func (o *LocalObserver) logIgnoredEvent(msg string, fsEvent fsnotify.Event, dbRelPath, reason string) {
+	o.eventsIgnored++
+	if fsEvent.Has(fsnotify.Write) && !fsEvent.Has(fsnotify.Create) {
+		return
+	}
+	o.logger.Debug(msg,
+		slog.String("path", dbRelPath),
+		slog.String("event", fsEvent.Op.String()),
+		slog.String("reason", reason))
+}
+
 // handleCreate processes a Create event: stat, hash (files), add watch (dirs).
 func (o *LocalObserver) handleCreate(
 	ctx context.Context, tree *synctree.Root,
@@ -348,6 +370,7 @@ func (o *LocalObserver) handleCreate(
 
 	if shouldSkipObservedSymlink(isSymlink, o.filterConfig) {
 		o.rememberExcludedSymlink(dbRelPath)
+		o.logSkip("skipping symlink", dbRelPath)
 		o.rescanIfSkippedEntryHidesSyncedItem(ctx, tree, dbRelPath, info)
 		return
 	}
@@ -356,6 +379,7 @@ func (o *LocalObserver) handleCreate(
 
 	if isSpecialFile(info) {
 		// FIFOs, sockets and devices are never synced (see processObservedInfo).
+		o.logSkip("skipping special file", dbRelPath, slog.String("mode", info.Mode().Type().String()))
 		o.rescanIfSkippedEntryHidesSyncedItem(ctx, tree, dbRelPath, info)
 		return
 	}
@@ -368,10 +392,12 @@ func (o *LocalObserver) handleCreate(
 			MountID:      protectedRoot.MountID,
 			BindingID:    protectedRoot.BindingID,
 		})
+		o.logSkip("skipping protected root identity match", dbRelPath, slog.String("reserved_path", protectedRoot.Path))
 		return
 	}
 
 	if skip := shouldObserveWithFilter(name, dbRelPath, infoKind(info), o.filterConfig, o.protectedRoots, o.observationRules); skip != nil {
+		o.logFilteredEntry(dbRelPath, skip)
 		o.rescanIfSkippedEntryHidesSyncedItem(ctx, tree, dbRelPath, info)
 		return
 	}
@@ -436,8 +462,12 @@ func (o *LocalObserver) watchCreateHash(
 		if entry != nil && entry.Path != dbRelPath && entry.ItemType == syncdomain.ItemTypeFile &&
 			syncedPathGone(tree, entry.Path) {
 			if CanReuseBaselineHash(info, entry, o.clock.Now().UnixNano()) {
+				o.logger.Debug("watch: a synced file was moved here unchanged, keeping its hash",
+					slog.String("path", dbRelPath), slog.String("from", entry.Path))
 				return entry.LocalHash
 			}
+			o.logger.Debug("watch: a synced file was moved here with new metadata, hashing it later",
+				slog.String("path", dbRelPath), slog.String("from", entry.Path))
 
 			o.writeChurnFor(dbRelPath, o.clock.Now()).firstPendingAt = o.clock.Now()
 			o.scheduleDeferredHash(fsPath, dbRelPath, 0, o.writeCooldown())
@@ -510,6 +540,7 @@ func (o *LocalObserver) HandleDelete(
 	o.cancelPendingTimer(dbRelPath)
 
 	if o.hasExcludedSymlinkAncestor(dbRelPath) {
+		o.logger.Debug("ignoring delete event at or under a skipped symlink", slog.String("path", dbRelPath))
 		if _, ok := o.baseline.GetByPath(dbRelPath); !ok {
 			o.forgetExcludedSymlink(dbRelPath)
 		}
@@ -652,7 +683,12 @@ func (o *LocalObserver) forgetWatchedSubtree(watcher FsWatcher, fsPath, dbRelPat
 // forgetWatchedDescendants removes every watch strictly beneath fsPath,
 // deepest first.
 func (o *LocalObserver) forgetWatchedDescendants(watcher FsWatcher, fsPath, dbRelPath string) {
-	for _, watched := range o.watchedDirs.descendants(fsPath) {
+	watches := o.watchedDirs.descendants(fsPath)
+	if len(watches) > 0 {
+		o.logger.Debug("watch: dropping the watches below a folder that is gone or replaced",
+			slog.String("path", dbRelPath), slog.Int("watches", len(watches)))
+	}
+	for _, watched := range watches {
 		o.removeWatch(watcher, watched, dbRelPath)
 	}
 }
@@ -696,6 +732,7 @@ func (o *LocalObserver) reportWatchAddFailure(msg, dbRelPath string, addErr erro
 
 	if watchCauseStopsWatching(cause) {
 		if o.watchUnavailable == nil {
+			o.logger.Debug(msg, slog.String("path", dbRelPath), slog.Any("error", addErr))
 			o.watchUnavailable = &localWatchUnavailableError{cause: cause, err: addErr}
 		}
 
@@ -773,11 +810,24 @@ func (o *LocalObserver) runSafetyScan(ctx context.Context, tree *synctree.Root) 
 
 	// Log timing and resource counts for operational visibility (B-101).
 	elapsed := o.lastFullScanDuration
-	o.logger.Info("safety scan complete",
+	seen, ignored := o.eventsSeen, o.eventsIgnored
+	o.eventsSeen, o.eventsIgnored = 0, 0
+	// Info only for a scan that found something no scan before it had: an idle
+	// watch rescans for days, and an item waiting to be synced is found each time.
+	found := o.scanLog.found.Load()
+	level := slog.LevelDebug
+	if found > 0 {
+		level = slog.LevelInfo
+	}
+	o.logger.Log(ctx, level, "safety scan complete",
+		slog.Int64("newly_found", found),
 		slog.Duration("elapsed", elapsed),
 		slog.Int("rows", len(result.Rows)),
 		slog.Int("skipped", len(result.Skipped)),
 		slog.Int("baseline_entries", o.baseline.Len()),
+		slog.Int("events_seen", seen),
+		slog.Int("events_ignored", ignored),
+		slog.Int("watches", len(o.watchedDirs.dirs)),
 	)
 
 	return true

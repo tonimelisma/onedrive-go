@@ -54,7 +54,16 @@ const quiescenceLogInterval = 30 * time.Second
 // panicguard.ErrPanic (beginRun).
 func (e *Engine) RunWatch(ctx context.Context, mode syncdomain.SyncMode, opts WatchOptions) (err error) {
 	runCtx, end := e.beginRun(ctx)
-	defer func() { err = end(err) }()
+	start := e.nowFunc()
+	defer func() {
+		err = end(err)
+		// The caller reports the error; this record says the watch is over.
+		e.logger.Debug("watch run ended",
+			slog.Bool("clean", err == nil),
+			slog.Bool("canceled", ctx.Err() != nil),
+			slog.Duration("duration", e.since(start)),
+		)
+	}()
 
 	return e.runWatch(runCtx, newWatchRuntime(e), mode, opts)
 }
@@ -64,6 +73,7 @@ func (e *Engine) RunWatch(ctx context.Context, mode syncdomain.SyncMode, opts Wa
 // stop's bound starts at the cancel.
 func (e *Engine) runWatch(ctx context.Context, rt *watchRuntime, mode syncdomain.SyncMode, opts WatchOptions) error {
 	e.logger.Info("watch mode starting",
+		slog.String("run_id", rt.runID),
 		slog.String("mode", mode.String()),
 		slog.Duration("poll_interval", resolvePollInterval(opts)),
 		slog.Duration("debounce", resolveDebounce(opts)),
@@ -278,7 +288,8 @@ func (rt *watchRuntime) initWatchInfra(
 //
 // Must be called after startup + initWatchInfra and before startObservers.
 func (rt *watchRuntime) bootstrapSync(ctx context.Context, mode syncdomain.SyncMode, pipe *watchPipeline) error {
-	rt.deps.logger.Info("bootstrap sync starting", slog.String("mode", mode.String()))
+	start := rt.deps.now()
+	rt.deps.logger.Info("bootstrap sync starting", slog.String("run_id", rt.runID), slog.String("mode", mode.String()))
 
 	if pipe == nil || pipe.bl == nil {
 		return errors.New("sync: bootstrap requires startup baseline")
@@ -292,7 +303,7 @@ func (rt *watchRuntime) bootstrapSync(ctx context.Context, mode syncdomain.SyncM
 		return publishErr
 	}
 	if len(runtime.Plan.Actions) == 0 {
-		return rt.finishBootstrapWithoutActions(ctx, runtime.PendingRemoteObservation)
+		return rt.finishBootstrapWithoutActions(ctx, runtime.PendingRemoteObservation, start)
 	}
 
 	// Commit the deferred delta token before dispatching bootstrap actions.
@@ -316,12 +327,13 @@ func (rt *watchRuntime) bootstrapSync(ctx context.Context, mode syncdomain.SyncM
 		return nil
 	}
 
-	return rt.finishBootstrapAfterActions(ctx)
+	return rt.finishBootstrapAfterActions(ctx, start)
 }
 
 func (rt *watchRuntime) finishBootstrapWithoutActions(
 	ctx context.Context,
 	pendingRemoteObservation *syncobserve.RemoteObservationBatch,
+	start time.Time,
 ) error {
 	if _, err := rt.commitPendingRemoteObservation(ctx, pendingRemoteObservation); err != nil {
 		return err
@@ -333,12 +345,16 @@ func (rt *watchRuntime) finishBootstrapWithoutActions(
 	if err := rt.armFullRefreshTimer(ctx); err != nil {
 		return fmt.Errorf("sync: arming full remote refresh timer: %w", err)
 	}
-	rt.deps.logger.Info("bootstrap sync complete: no changes detected")
+	rt.deps.logger.Info("bootstrap sync complete: no changes detected",
+		slog.String("run_id", rt.runID),
+		slog.Duration("duration", rt.deps.since(start)),
+	)
 	return nil
 }
 
 func (rt *watchRuntime) finishBootstrapAfterActions(
 	ctx context.Context,
+	start time.Time,
 ) error {
 	rt.deps.emit(syncdomain.EngineDebugEvent{Type: engineDebugEventBootstrapQuiesced})
 	rt.scheduleFollowUpIfSettled()
@@ -346,7 +362,14 @@ func (rt *watchRuntime) finishBootstrapAfterActions(
 	if err := rt.armFullRefreshTimer(ctx); err != nil {
 		return fmt.Errorf("sync: arming full remote refresh timer: %w", err)
 	}
-	rt.deps.logger.Info("bootstrap sync complete")
+	rt.deps.logger.Info("bootstrap sync complete",
+		slog.String("run_id", rt.runID),
+		slog.Int("succeeded", rt.results.succeeded),
+		slog.Int("failed", rt.results.failed),
+		slog.Int("superseded", rt.results.superseded),
+		slog.Int("held", rt.sched.HeldCount()),
+		slog.Duration("duration", rt.deps.since(start)),
+	)
 	return nil
 }
 
@@ -385,6 +408,11 @@ func (rt *watchRuntime) startObservers(
 	rt.resources.localBatches = localBatches
 	rt.resources.protectedRootEvents = protectedRootEvents
 	rt.resources.remoteBatches = remoteBatches
+	rt.deps.logger.Debug("watch observers started",
+		slog.String("run_id", rt.runID),
+		slog.String("drive_id", rt.cfg.driveID.String()),
+		slog.Duration("poll_interval", resolvePollInterval(opts)),
+	)
 	return nil
 }
 
@@ -533,6 +561,8 @@ func (rt *watchRuntime) startRemoteObserver(
 
 func (rt *watchRuntime) startSocketIOWakeSource(ctx context.Context) <-chan struct{} {
 	if !rt.cfg.enableWebsocket || rt.remote.socketIO == nil {
+		rt.deps.logger.Debug("instant change notifications are off; checking OneDrive on the poll interval",
+			slog.Bool("enabled", rt.cfg.enableWebsocket))
 		return nil
 	}
 

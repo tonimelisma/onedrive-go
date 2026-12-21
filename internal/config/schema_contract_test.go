@@ -18,6 +18,7 @@ import (
 
 func expectedGlobalSchemaKeys() []string {
 	return []string{
+		"activity_log",
 		"check_workers",
 		"dry_run",
 		"log_file",

@@ -46,6 +46,13 @@ func doDocumentedGraphQuirkRetry[T any](ctx context.Context, c *Client, spec doc
 	for attempt := 0; ; attempt++ {
 		value, err := op()
 		if err == nil {
+			if attempt > 0 {
+				c.logger.Debug("documented graph quirk passed",
+					slog.String("quirk", spec.name),
+					slog.Int("attempts", attempt+1),
+				)
+			}
+
 			return value, nil
 		}
 

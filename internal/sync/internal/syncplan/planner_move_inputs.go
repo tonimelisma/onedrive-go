@@ -62,14 +62,11 @@ func moveCompositionInputs(
 		node := moveNode{key: entry.ItemID, itemType: entry.ItemType}
 		node.paths[moveCoordBaseline] = cmp.Path
 		node.paths[moveCoordLocal] = composedLocalPosition(cmp, view)
+		if at, ok := writtenWhereOneDriveMovedIt(entry, remoteByID, cmpByPath, views); ok {
+			node.paths[moveCoordLocal] = at
+		}
 		if node.paths[moveCoordLocal] == "" {
-			if at, ok := movedOntoAnotherItemsPath(cmp, entry, localRows, cmpByPath, views); ok {
-				node.paths[moveCoordLocal] = at
-				identified[at] = node.key
-			} else if at, ok := folderMovedOntoAPathItsItemLeft(cmp, entry, localRows, cmpByPath); ok {
-				node.paths[moveCoordLocal] = at
-				identified[at] = node.key
-			} else if at, ok := editedWhereOneDriveMovedIt(cmp, entry, localRows, remoteByID); ok {
+			if at, ok := identifiedLocalPosition(cmp, entry, localRows, remoteByID, cmpByPath, views); ok {
 				node.paths[moveCoordLocal] = at
 				identified[at] = node.key
 			}
@@ -89,6 +86,25 @@ func moveCompositionInputs(
 		nodes: nodes, occupancy: occupancy, frozen: frozen, recreated: recreated, identified: identified,
 		filesByContent: filesByContent(remoteRows, localRows),
 	}
+}
+
+// identifiedLocalPosition finds, by its identity, the synced entry gone from
+// its baseline path here (cmp, the row of that path) that SQLite left
+// unpaired: a file or a folder at a path another item had, or an edited file
+// where OneDrive moved it too.
+func identifiedLocalPosition(
+	cmp *DecidedComparison, entry *syncdomain.BaselineEntry,
+	localRows []syncdomain.LocalStateRow, remoteByID map[string]*syncdomain.RemoteStateRow,
+	cmpByPath map[string]*DecidedComparison, views map[string]*syncdomain.PathView,
+) (string, bool) {
+	if at, ok := movedOntoAnotherItemsPath(cmp, entry, localRows, cmpByPath, views); ok {
+		return at, true
+	}
+	if at, ok := folderMovedOntoAPathItsItemLeft(cmp, entry, localRows, cmpByPath); ok {
+		return at, true
+	}
+
+	return editedWhereOneDriveMovedIt(cmp, entry, localRows, remoteByID)
 }
 
 // movedOntoAnotherItemsPath finds where this computer moved a synced file
@@ -393,6 +409,54 @@ func composedLocalPosition(cmp *DecidedComparison, view *syncdomain.PathView) st
 	}
 
 	return ""
+}
+
+// writtenWhereOneDriveMovedIt finds a synced file of a ring OneDrive moved
+// around (a swap, or a longer rotation) that is already written here: every
+// path of the ring holds a file with the content of the item OneDrive has
+// there now, while the baseline still names the items where they were (a
+// crash lost the store's record of the pass that wrote them). Content alone
+// decides where such an item is here: when the ring gave a path the content
+// its old item had, that item read as unmoved and its move waited for its
+// destination, which a file no item claims held for good, so the baseline
+// stayed wrong while every pass reported no changes (model test seed
+// 350007). The whole ring must be written: one path of it still holding its
+// old content is a copy the moves have to carry. So must no item of it have
+// moved here, since its copy is at the path SQLite paired it with.
+func writtenWhereOneDriveMovedIt(
+	entry *syncdomain.BaselineEntry, remoteByID map[string]*syncdomain.RemoteStateRow,
+	cmpByPath map[string]*DecidedComparison, views map[string]*syncdomain.PathView,
+) (string, bool) {
+	moved, online := remoteByID[entry.ItemID]
+	if !online || moved.Path == entry.Path {
+		return "", false
+	}
+	for at, seen := moved.Path, map[string]bool{}; !seen[at]; {
+		seen[at] = true
+		cmp, view := cmpByPath[at], views[at]
+		if cmp == nil || view == nil || view.Baseline == nil || cmp.ComparisonKind == ComparisonLocalMoveSource ||
+			!holdsWhatOneDriveHas(view) {
+			return "", false
+		}
+		if at == entry.Path {
+			return moved.Path, true
+		}
+		next, online := remoteByID[view.Baseline.ItemID]
+		if !online {
+			return "", false
+		}
+		at = next.Path
+	}
+
+	return "", false
+}
+
+// holdsWhatOneDriveHas reports whether both sides hold a file at the path of
+// view with one known content.
+func holdsWhatOneDriveHas(view *syncdomain.PathView) bool {
+	return view.Local != nil && view.Remote != nil &&
+		view.Local.ItemType == syncdomain.ItemTypeFile && view.Remote.ItemType == syncdomain.ItemTypeFile &&
+		view.Local.Hash != "" && view.Local.Hash == view.Remote.Hash
 }
 
 // localEntryIsBaselineItem applies the source check a local move's freshness

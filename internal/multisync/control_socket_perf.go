@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"path/filepath"
 	"time"
@@ -66,6 +67,12 @@ func (o *Orchestrator) handlePerfCaptureRequest(
 	// body is read; until then the server-wide timeouts hold, so a client
 	// that never finishes its body is cut off by the read timeout.
 	extendControlWriteDeadline(w, opts.Duration+o.controlTimeouts.write, o.logger)
+	o.logger.Debug("perf capture started",
+		slog.Duration("duration", opts.Duration),
+		slog.String("output_dir", opts.OutputDir),
+		slog.Bool("trace", opts.Trace),
+		slog.Bool("full_detail", opts.FullDetail),
+	)
 	result, err := o.capturePerf(r.Context(), opts)
 	if err != nil {
 		statusCode, code := perfCaptureErrorStatus(err)
@@ -77,6 +84,7 @@ func (o *Orchestrator) handlePerfCaptureRequest(
 		return
 	}
 
+	o.logger.Debug("perf capture finished", slog.String("output_dir", result.OutputDir))
 	writeJSON(w, http.StatusOK, synccontrol.PerfCaptureResponse{
 		OwnerMode: mode,
 		Result:    result,

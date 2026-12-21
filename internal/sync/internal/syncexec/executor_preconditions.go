@@ -705,7 +705,7 @@ func (e *Executor) preserveReplacedDownloadTarget(action *syncdomain.Action, tar
 		}
 		return fmt.Errorf("keeping the replaced version of %s: %w", action.Path, err)
 	}
-	e.commitTrashPlacement(target, placement)
+	e.commitTrashPlacement(target, localtrash.ReasonReplaced, placement)
 
 	return nil
 }
@@ -907,6 +907,8 @@ func (e *Executor) validateLocalMoveSourceAgainstBaseline(
 	// A file with a new inode that still holds the synced content is the
 	// synced item (D-057): a folder rebuilt with the same files gives each
 	// one a new inode, and refusing them wedged every move of them.
+	e.logger.Debug("local move source has a new identity but its synced content, moving it",
+		slog.String("path", source))
 	return nil
 }
 

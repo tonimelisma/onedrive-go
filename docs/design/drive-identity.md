@@ -215,6 +215,14 @@ on another device is refused, because forgetting its record would let the
 next sync delete the disk's content on OneDrive or cross the disk unseen
 (R-6.2.18, cli.md Verified By).
 
+## Logging
+
+`driveid` and `sharedref` are deterministic and log nothing; the drive commands
+log how a selector was read, how many shared folders a name matched, what the
+listing and the searches found, and the outcome of each add, remove, rebind,
+reset and forgotten mount. `sharedref.RedactLinks` owns how a sharing link is
+written to a log: its host, never its path or query, which grant access.
+
 ## Design Constraints
 
 - `driveid` stays pure value logic. Runtime drive-ID resolution is config-owned:

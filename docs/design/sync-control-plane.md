@@ -933,6 +933,29 @@ nothing about systemd.
 The CLI command does not reach into per-mount engine internals. It only speaks
 to the control-plane boundary.
 
+## Logging
+
+Lifecycle is Info: watching begins and ends, a drive starts, stops (with the
+reason: removed or paused, its settings changed, its parent drive stops) or is
+skipped as paused, a pass finishes with its failed and skipped counts, and a
+reload is applied. The steps between are Debug:
+
+- a runner under its mount ID and generation: starting, asked to stop,
+  returned, stopped with its sync state closed; and, after a failure, the
+  consecutive failure count and the wait before the restart;
+- the control channel opening and closing, which is when this process takes
+  and gives up ownership, and one `control request` record per request with
+  its method, path, HTTP status, answer, error code and duration. A request's
+  body is never logged: a confirmation of held deletes carries a token;
+- a reload's difference from the running config: drives added, removed and
+  paused, and a changed log level;
+- a removed shortcut's cleanup: why it runs, what became of it, and the
+  parent drive's acknowledgement.
+
+An idle watch leaves one `drive set unchanged` record per reconcile tick.
+Heartbeats and timers being armed leave none: the service watchdog reports a
+loop that stops beating.
+
 ## Design Constraints
 
 - No mount-to-mount coordination state exists in memory or in SQLite.

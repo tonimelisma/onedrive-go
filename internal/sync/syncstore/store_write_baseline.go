@@ -25,6 +25,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"log/slog"
 
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
@@ -181,6 +182,15 @@ func (s *SyncStore) CommitMutation(ctx context.Context, outcome *syncdomain.Base
 		return fmt.Errorf("syncstore: committing outcome transaction: %w", err)
 	}
 	s.applyBaselineCachePatch(patch)
+	attrs := []any{
+		slog.String("path", outcome.Path),
+		slog.String("action_type", outcome.Action.String()),
+		slog.String("item_id", outcome.ItemID),
+	}
+	if outcome.OldPath != "" {
+		attrs = append(attrs, slog.String("old_path", outcome.OldPath))
+	}
+	s.logger.Debug("outcome committed to the baseline", attrs...)
 
 	return nil
 }
@@ -271,6 +281,8 @@ func (s *SyncStore) RefreshLocalBaseline(ctx context.Context, refresh *localBase
 	}
 
 	s.applyBaselineCachePatch(baselineCachePatch{put: entry})
+	s.logger.Debug("baseline row's local side refreshed",
+		slog.String("path", entry.Path), slog.String("item_id", entry.ItemID))
 
 	return nil
 }
@@ -282,8 +294,12 @@ func (s *SyncStore) RefreshLocalBaseline(ctx context.Context, refresh *localBase
 // without a change time is one the next scan reads instead of trusting
 // (CanReuseBaselineHash). A path with no row is left alone.
 func (s *SyncStore) ForgetBaselineLocalCtime(ctx context.Context, path string) error {
-	if _, err := s.db.ExecContext(ctx, `UPDATE baseline SET local_ctime = 0 WHERE path = ?`, path); err != nil {
+	result, err := s.db.ExecContext(ctx, `UPDATE baseline SET local_ctime = 0 WHERE path = ?`, path)
+	if err != nil {
 		return fmt.Errorf("syncstore: forgetting the change time of %s: %w", path, err)
+	}
+	if changedRows(result) > 0 {
+		s.logger.Debug("baseline row's change time forgotten; the next scan reads the file", slog.String("path", path))
 	}
 	cache := s.cachedBaseline()
 	if cache == nil {

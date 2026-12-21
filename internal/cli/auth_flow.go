@@ -25,7 +25,7 @@ func runLoginWithContext(ctx context.Context, cc *CLIContext, useBrowser bool) e
 	tempPath := pendingTokenPath()
 	ts, err := authenticateLogin(ctx, cc, useBrowser, tempPath)
 	if err != nil {
-		return withPendingTokenRemoved(fmt.Errorf("authenticate account: %w", err), tempPath)
+		return withPendingTokenRemoved(fmt.Errorf("authenticate account: %w", err), tempPath, logger)
 	}
 
 	return completeLogin(ctx, cc, ts, tempPath)
@@ -42,22 +42,23 @@ func completeLogin(ctx context.Context, cc *CLIContext, ts graph.TokenSource, te
 
 	canonicalID, user, orgName, primaryDriveID, err := discoverAccount(ctx, ts, tempPath, logger, cc.runtime())
 	if err != nil {
-		return withPendingTokenRemoved(fmt.Errorf("discovering account: %w", err), tempPath)
+		return withPendingTokenRemoved(fmt.Errorf("discovering account: %w", err), tempPath, logger)
 	}
 
 	if _, reconcileErr := cc.reconcileGraphUser(ctx, canonicalID, user); reconcileErr != nil {
-		return withPendingTokenRemoved(reconcileErr, tempPath)
+		return withPendingTokenRemoved(reconcileErr, tempPath, logger)
 	}
 
 	finalTokenPath := config.DriveTokenPath(canonicalID)
 	if finalTokenPath == "" {
-		return withPendingTokenRemoved(fmt.Errorf("cannot determine token path for drive %q", canonicalID.String()), tempPath)
+		return withPendingTokenRemoved(fmt.Errorf("cannot determine token path for drive %q", canonicalID.String()), tempPath, logger)
 	}
 
 	restoreToken, err := installLoginToken(ctx, tempPath, finalTokenPath)
 	if err != nil {
-		return withPendingTokenRemoved(err, tempPath)
+		return withPendingTokenRemoved(err, tempPath, logger)
 	}
+	logger.Debug("sign-in installed", slog.String("path", finalTokenPath))
 
 	enrolled, err := config.AddDrive(ctx, &config.AddDriveRequest{
 		ConfigPath: cc.CfgPath,
@@ -76,6 +77,7 @@ func completeLogin(ctx context.Context, cc *CLIContext, ts graph.TokenSource, te
 		if restoreErr := restoreToken(); restoreErr != nil {
 			return errors.Join(enrollErr, fmt.Errorf("putting the previous token back: %w", restoreErr))
 		}
+		logger.Debug("previous sign-in put back after a failed login", slog.String("path", finalTokenPath))
 
 		return enrollErr
 	}
@@ -86,6 +88,12 @@ func completeLogin(ctx context.Context, cc *CLIContext, ts graph.TokenSource, te
 	// that file and never brings the pending one back. A failed enrollment
 	// put the previous sign-in back above and hands nothing on.
 	cc.runtime().AdoptSignIn(finalTokenPath, graph.MovedSignIn(ts, finalTokenPath))
+
+	logger.Info("login finished",
+		slog.String("drive", canonicalID.String()),
+		slog.Bool("added", enrolled.Added),
+		slog.Bool("completed", enrolled.Completed),
+	)
 
 	email := canonicalID.Email()
 	if err := printLoginResult(cc.resultWriter(), canonicalID, orgName, &enrolled, logger); err != nil {
@@ -203,10 +211,11 @@ func authenticateLogin(
 // token was installed, after the pending sign-in at path is removed. A pending
 // sign-in that could not be removed joins err rather than going unsaid: the
 // next login overwrites it, but until then a saved sign-in is left on disk.
-func withPendingTokenRemoved(err error, path string) error {
+func withPendingTokenRemoved(err error, path string, logger *slog.Logger) error {
 	if cleanupErr := removePathIfExists(path); cleanupErr != nil {
 		return errors.Join(err, fmt.Errorf("remove the pending sign-in: %w", cleanupErr))
 	}
+	logger.Debug("pending sign-in removed after a failed login", slog.String("path", path))
 
 	return err
 }
@@ -267,6 +276,12 @@ func logoutAndReport(
 	if err != nil {
 		return err
 	}
+	cc.Logger.Info("logout finished",
+		slog.String("account", result.Account),
+		slog.Bool("token_removed", result.TokenRemoved),
+		slog.Bool("purged", result.Purged),
+		slog.Any("drives", result.Drives),
+	)
 
 	if cc.Flags.JSON {
 		return writeJSONDocument(cc.Output(), result.withEmptyLists())

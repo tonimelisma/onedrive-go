@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"log/slog"
 
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
@@ -45,7 +46,8 @@ func (s *SyncStore) ReconcileObservationFindingsReportingChange(
 		err = finalizeTxRollback(err, tx, "syncstore: rollback observation findings reconcile")
 	}()
 
-	if changed, err = s.reconcileObservationFindingsTx(ctx, tx, batch); err != nil {
+	plan, err := s.reconcileObservationFindingsTx(ctx, tx, batch)
+	if err != nil {
 		return false, err
 	}
 
@@ -53,30 +55,37 @@ func (s *SyncStore) ReconcileObservationFindingsReportingChange(
 		return false, fmt.Errorf("syncstore: commit observation findings reconcile: %w", err)
 	}
 
-	return changed, nil
+	if plan.changesIssues {
+		s.logger.Debug("observation issues reconciled",
+			slog.Int("reported", len(plan.issueUpserts)),
+			slog.Int("cleared", len(plan.issueDeletes)),
+		)
+	}
+
+	return plan.changesIssues, nil
 }
 
-// reconcileObservationFindingsTx reconciles the batch inside tx and reports
-// whether the persisted issue set changed.
+// reconcileObservationFindingsTx reconciles the batch inside tx and returns
+// the plan it applied, which says whether the persisted issue set changed.
 func (s *SyncStore) reconcileObservationFindingsTx(
 	ctx context.Context,
 	tx sqlTxRunner,
 	batch *syncdomain.ObservationFindingsBatch,
-) (bool, error) {
+) (observationReconcilePlan, error) {
 	state, err := loadObservationReconcileStoreStateTx(ctx, tx)
 	if err != nil {
-		return false, err
+		return observationReconcilePlan{}, err
 	}
 	plan, err := buildObservationReconcilePlan(batch, state)
 	if err != nil {
-		return false, err
+		return observationReconcilePlan{}, err
 	}
 
 	if applyErr := s.applyObservationFindingsReconcilePlanTx(ctx, tx, plan); applyErr != nil {
-		return false, applyErr
+		return observationReconcilePlan{}, applyErr
 	}
 
-	return plan.changesIssues, nil
+	return plan, nil
 }
 
 func (s *SyncStore) applyObservationFindingsReconcilePlanTx(

@@ -344,6 +344,10 @@ func (rt *watchRuntime) handleWatchProtectedRootEventSignal(
 	if event == nil {
 		return false, nil
 	}
+	rt.deps.logger.Debug("a shared folder's local folder changed; checking the shared folders again",
+		slog.String("path", event.Path),
+		slog.String("binding_id", event.BindingID),
+	)
 	bl, err := rt.deps.store.Load(ctx)
 	if err != nil {
 		return false, fmt.Errorf("sync: load baseline for protected root event: %w", err)
@@ -624,6 +628,7 @@ func (rt *watchRuntime) handleWatchHeldRelease(
 	trial bool,
 ) error {
 	if rt.hasPendingReplan() {
+		rt.deps.logger.Debug("held work is due, but a new plan is coming; the plan decides it again", slog.Bool("trial", trial))
 		return nil
 	}
 

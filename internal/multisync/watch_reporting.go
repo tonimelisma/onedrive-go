@@ -247,6 +247,11 @@ func (o *Orchestrator) recordRunnerFailure(id mountID, startedAt time.Time, err 
 	text := err.Error()
 	isNew := state.lastErr != text
 	state.lastErr = text
+	o.logger.Debug("drive restart scheduled",
+		slog.String("mount_id", id.String()),
+		slog.Int("consecutive_failures", state.consecutiveFailures),
+		slog.Duration("retry_in", delay),
+	)
 
 	return delay, isNew
 }
@@ -266,8 +271,18 @@ func runnerRestartDelay(consecutiveFailures int) time.Duration {
 
 // runnerRestartPending reports whether id is still waiting out its backoff.
 func (o *Orchestrator) runnerRestartPending(id mountID) bool {
+	return o.runnerRestartWait(id) > 0
+}
+
+// runnerRestartWait is how much of its backoff id still has to wait out; zero
+// or less when it may start.
+func (o *Orchestrator) runnerRestartWait(id mountID) time.Duration {
 	state := o.watchReports().restarts[id]
-	return state != nil && o.clockNow().Before(state.notBefore)
+	if state == nil {
+		return 0
+	}
+
+	return state.notBefore.Sub(o.clockNow())
 }
 
 // nextRunnerRestartDelay returns the time until the earliest pending restart.
@@ -293,8 +308,16 @@ func (o *Orchestrator) nextRunnerRestartDelay() (time.Duration, bool) {
 // overrides the waits; the failure counts and the already-reported errors are
 // kept so an unchanged failure is not announced again.
 func (o *Orchestrator) releaseRunnerRestartWaits() {
+	released := 0
+	now := o.clockNow()
 	for _, state := range o.watchReports().restarts {
+		if now.Before(state.notBefore) {
+			released++
+		}
 		state.notBefore = time.Time{}
+	}
+	if released > 0 {
+		o.logger.Debug("drives waiting to restart may start now", slog.Int("drives", released))
 	}
 }
 

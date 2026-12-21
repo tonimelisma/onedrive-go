@@ -1,6 +1,7 @@
 package syncsched
 
 import (
+	"log/slog"
 	"time"
 
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
@@ -12,19 +13,60 @@ func (s *Scheduler) ReplaceScopes(blocks []syncdomain.ActiveScope) {
 
 	s.active = s.active[:0]
 	s.active = append(s.active, blocks...)
+	for i := range s.active {
+		s.logScope("active block scope", &s.active[i])
+	}
 }
 
 // PutScope adds block, or replaces the active scope with its key.
 func (s *Scheduler) PutScope(block *syncdomain.ActiveScope) {
 	s.checkOwner()
 
+	previous, _ := LookupScope(s.active, blockKey(block))
 	s.active = UpsertScope(s.active, block)
+	if block != nil && !sameButBatchProgress(&previous, block) {
+		s.logScope("active block scope", block)
+	}
+}
+
+// blockKey is block's key, zero for no block.
+func blockKey(block *syncdomain.ActiveScope) syncdomain.ScopeKey {
+	if block == nil {
+		return syncdomain.ScopeKey{}
+	}
+
+	return block.Key
+}
+
+// sameButBatchProgress reports whether two states of a scope differ at most in
+// how much of the released batch is outstanding, which changes with every
+// finished member and is not worth a record.
+func sameButBatchProgress(a, b *syncdomain.ActiveScope) bool {
+	x, y := *a, *b
+	x.BatchOutstanding, y.BatchOutstanding = 0, 0
+
+	return x == y
+}
+
+// logScope records an active block scope as it now stands.
+func (s *Scheduler) logScope(message string, scope *syncdomain.ActiveScope) {
+	s.logger.Debug(message,
+		slog.String("scope_key", scope.Key.String()),
+		slog.Duration("trial_interval", scope.TrialInterval),
+		slog.Time("next_trial", scope.NextTrialAt),
+		slog.Int("release_allowance", scope.ReleaseAllowance),
+		slog.Int("held", len(s.heldByScope[scope.Key])),
+	)
 }
 
 // DropScope removes the active scope with key, if any.
 func (s *Scheduler) DropScope(key syncdomain.ScopeKey) {
 	s.checkOwner()
 
+	if HasScope(s.active, key) {
+		s.logger.Debug("block scope ended",
+			slog.String("scope_key", key.String()), slog.Int("held", len(s.heldByScope[key])))
+	}
 	s.active = RemoveScope(s.active, key)
 }
 

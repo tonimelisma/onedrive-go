@@ -59,7 +59,10 @@ func (e *Engine) releaseLocalTree(ctx context.Context, report *Report) error {
 		return fmt.Errorf("sync: reading issues before releasing the local tree: %w", err)
 	}
 	unreachable := sharedFolderUnreadable(issues)
-	if !releaseMayRun(report.LocalTreeHolds(), unreachable) {
+	holds := report.LocalTreeHolds()
+	if !releaseMayRun(holds, unreachable) {
+		e.logger.Debug("not releasing the local copy of a removed shared folder yet",
+			slog.Any("reasons", holds.Reasons()), slog.Bool("shared_folder_unreadable", unreachable))
 		return nil
 	}
 
@@ -521,6 +524,7 @@ func (r *releaseRun) batch(ctx context.Context, batch []syncdomain.BaselineEntry
 		outcome := r.exec.ExecuteLocalDelete(ctx, &action)
 		if outcome.Success && !outcome.KeptLocally {
 			r.released++
+			e.logger.Debug("released a synced entry", slog.String("path", row.Path))
 			continue
 		}
 		if !e.releaseEntryRemains(row.Path) {
@@ -750,6 +754,13 @@ func (e *Engine) recordReleaseKept(
 	issues []syncdomain.ObservationIssueRow,
 	sharedFolderUnreachable bool,
 ) error {
+	e.logger.Debug("what keeps the local copy of a removed shared folder",
+		slog.Int("not_on_onedrive", len(survey.notOnOneDrive)),
+		slog.Int("not_synced", len(survey.unsynced)),
+		slog.Int("not_writable", len(survey.notWritable)),
+		slog.Int("not_removed", len(survey.notRemoved)),
+		slog.Bool("shared_folder_unreadable", sharedFolderUnreachable),
+	)
 	kept := slices.Concat(survey.notOnOneDrive, survey.notWritable, survey.notRemoved)
 	report.KeptNotOnOneDrive = newKeptEntries(survey.notOnOneDrive)
 	report.KeptNotWritable = newKeptEntries(survey.notWritable)

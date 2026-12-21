@@ -3,6 +3,7 @@ package sync
 import (
 	"context"
 	"fmt"
+	"log/slog"
 
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 )
@@ -27,13 +28,13 @@ func (flow *engineFlow) applyCompletedSubtree(
 	}
 
 	ready := flow.completeDepGraphAction(actionID, reason)
-	flow.completeSubtree(ready)
+	flow.completeSubtree(ready, actionID, reason)
 }
 
 // completeSubtree silently completes all transitive dependents without
 // success, retry, or failure-recording semantics. Used when the current runtime
 // must retire old graph work instead of admitting its dependents.
-func (flow *engineFlow) completeSubtree(ready []*syncdomain.TrackedAction) {
+func (flow *engineFlow) completeSubtree(ready []*syncdomain.TrackedAction, causeID int64, reason string) {
 	seen := make(map[int64]bool)
 	queue := ready
 
@@ -45,6 +46,10 @@ func (flow *engineFlow) completeSubtree(ready []*syncdomain.TrackedAction) {
 			continue
 		}
 		seen[current.ID] = true
+		flow.deps.logger.Debug("action dropped with the action it waited for", append(flow.actionLogFields(current),
+			slog.Int64("cause_action_id", causeID),
+			slog.String("reason", reason),
+		)...)
 
 		next := flow.completeDepGraphAction(current.ID, "completeSubtree")
 		queue = append(queue, next...)

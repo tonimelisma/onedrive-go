@@ -30,6 +30,9 @@ type runtimeDeps struct {
 	// Engine.activitySaysConditionStarts); nil publishes nothing.
 	activityFeed    func(*syncdomain.ActionCompletion, *syncdomain.ResultDecision, bool)
 	activityListens func(*syncdomain.ResultDecision, *syncdomain.ActionCompletion, bool) bool
+	// progressFeed publishes live progress (Engine.emitProgress); nil
+	// publishes nothing.
+	progressFeed func(Progress)
 }
 
 // newRuntimeDeps is a run's dependencies on engine, with the clock the run's
@@ -44,6 +47,7 @@ func newRuntimeDeps(engine *Engine, hooks *engineHooks) runtimeDeps {
 		wall:            engine.wallClock,
 		activityFeed:    engine.emitActivity,
 		activityListens: engine.activitySaysConditionStarts,
+		progressFeed:    engine.emitProgress,
 	}
 }
 

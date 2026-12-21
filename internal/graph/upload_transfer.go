@@ -26,6 +26,7 @@ func (c *Client) SimpleUploadToItem(
 		slog.String("drive_id", driveID.String()),
 		slog.String("item_id", itemID),
 		slog.Int64("size", size),
+		slog.String("if_match_etag", ifMatch),
 	)
 
 	path, err := itemRoute(driveID, itemID, "/content")
@@ -58,7 +59,21 @@ func (c *Client) UploadChunk(
 	ctx context.Context, session *UploadSession, chunk io.ReaderAt,
 	offset, length, total int64,
 ) (*Item, bool, error) {
+	return c.uploadChunk(ctx, session, chunk, offset, length, total, nil)
+}
+
+// uploadChunk is UploadChunk reporting the fragment's bytes to progress, when
+// it is not nil, as they are read for sending.
+func (c *Client) uploadChunk(
+	ctx context.Context, session *UploadSession, chunk io.ReaderAt,
+	offset, length, total int64, progress ProgressFunc,
+) (*Item, bool, error) {
+	sent := newFragmentProgress(progress, offset, total)
+	defer sent.stop()
+
+	localPath := namedLocalFile(chunk)
 	c.logger.Debug("uploading chunk",
+		slog.String("path", localPath),
 		slog.Int64("offset", offset),
 		slog.Int64("length", length),
 		slog.Int64("total", total),
@@ -70,7 +85,6 @@ func (c *Client) UploadChunk(
 	// timeout and resumed through the session (D-045).
 	ctx, watchdog := c.watchTransfer(ctx)
 	defer watchdog.stop()
-	localPath := namedLocalFile(chunk)
 
 	resp, err := c.doPreAuth(ctx, uploadChunkDesc, func() (*http.Request, error) {
 		// Fresh SectionReader per attempt — io.ReaderAt.ReadAt is goroutine-safe,
@@ -80,7 +94,7 @@ func (c *Client) UploadChunk(
 		// file afresh. The file stays its owner's to close; an *os.File
 		// closed while a read is stuck in it releases its descriptor when
 		// that read returns.
-		reader := watchdog.localBody(io.NewSectionReader(chunk, 0, length), localPath)
+		reader := sent.body(watchdog.localBody(io.NewSectionReader(chunk, 0, length), localPath))
 		uploadURL, urlErr := c.validatedUploadURL(session.UploadURL)
 		if urlErr != nil {
 			return nil, urlErr
@@ -103,7 +117,7 @@ func (c *Client) UploadChunk(
 	}
 	defer resp.Body.Close() //nolint:errcheck // response body is read-only; its close reports nothing a caller can act on
 
-	return c.handleChunkResponse(resp)
+	return c.handleChunkResponse(resp, localPath, offset)
 }
 
 // handleChunkResponse processes the HTTP response from an upload chunk request.
@@ -111,7 +125,8 @@ func (c *Client) UploadChunk(
 // (including 416 Range Not Satisfiable) are handled by doPreAuth and
 // returned as *GraphError with appropriate sentinels (e.g., ErrRangeNotSatisfiable).
 // 202 Accepted means intermediate chunk; 200/201 means upload complete with item data.
-func (c *Client) handleChunkResponse(resp *http.Response) (*Item, bool, error) {
+// localPath and offset name the chunk in the records.
+func (c *Client) handleChunkResponse(resp *http.Response, localPath string, offset int64) (*Item, bool, error) {
 	switch resp.StatusCode {
 	case http.StatusAccepted:
 		// Intermediate chunk accepted. Drain body to reuse connection.
@@ -119,7 +134,11 @@ func (c *Client) handleChunkResponse(resp *http.Response) (*Item, bool, error) {
 			return nil, false, fmt.Errorf("graph: draining chunk response body: %w", drainErr)
 		}
 
-		c.logger.Debug("intermediate chunk accepted")
+		c.logger.Debug("intermediate chunk accepted",
+			slog.String("path", localPath),
+			slog.Int64("offset", offset),
+			slog.String("request_id", resp.Header.Get("request-id")),
+		)
 
 		return nil, false, nil
 
@@ -135,7 +154,9 @@ func (c *Client) handleChunkResponse(resp *http.Response) (*Item, bool, error) {
 			return nil, false, ErrUploadCompletedWithoutItem
 		}
 
-		c.logger.Debug("upload complete",
+		c.logger.Debug("final chunk accepted",
+			slog.String("path", localPath),
+			slog.Int64("offset", offset),
 			slog.String("item_id", item.ID),
 			slog.String("item_name", item.Name),
 		)
@@ -187,14 +208,18 @@ func (c *Client) doRawUpload(
 		slog.String("method", method),
 		slog.String("path", path),
 		slog.String("content_type", contentType),
+		slog.Int64("size", size),
+		slog.String("if_match_etag", ifMatch),
 	)
 
 	if ctx.Err() != nil {
+		c.logRawUploadNotSent(method, path, context.Cause(ctx))
 		return nil, fmt.Errorf("graph: raw upload canceled before it was sent: %w: %w", errRequestNotSent, context.Cause(ctx))
 	}
 
 	req, err := http.NewRequestWithContext(ctx, method, url, replayableUploadBody(content, size))
 	if err != nil {
+		c.logRawUploadNotSent(method, path, err)
 		return nil, fmt.Errorf("graph: creating raw upload request: %w: %w", errRequestNotSent, err)
 	}
 
@@ -205,6 +230,7 @@ func (c *Client) doRawUpload(
 
 	tok, err := c.token.Token(ctx)
 	if err != nil {
+		c.logRawUploadNotSent(method, path, err)
 		return nil, fmt.Errorf("graph: obtaining token for upload: %w: %w", errRequestNotSent, err)
 	}
 
@@ -217,13 +243,9 @@ func (c *Client) doRawUpload(
 
 	resp, err := c.dispatchRequest(req)
 	if err != nil {
-		// Returned, not logged above Debug: the caller reports the failure
-		// once, and a canceled context here is an ordinary shutdown.
-		c.logger.Debug("raw upload request failed",
-			slog.String("method", method),
-			slog.String("path", path),
-			slog.Any("error", err),
-		)
+		if errors.Is(err, errRequestNotSent) {
+			c.logRawUploadNotSent(method, path, err)
+		}
 
 		return nil, fmt.Errorf("graph: raw upload request failed: %w", err)
 	}
@@ -233,6 +255,15 @@ func (c *Client) doRawUpload(
 	}
 
 	return resp, nil
+}
+
+// logRawUploadNotSent records a raw upload that never left.
+func (c *Client) logRawUploadNotSent(method, path string, err error) {
+	c.logger.Debug("request not sent",
+		slog.String("method", method),
+		slog.String("url", c.baseURL+path),
+		slog.Any("error", err),
+	)
 }
 
 // rawUploadError reads and closes the body of a failed raw upload's answer
@@ -361,6 +392,12 @@ func (c *Client) chunkedUploadToExistingItem(
 
 	item, err := c.uploadAllChunks(ctx, session, content, size, progress)
 	if err != nil {
+		c.logger.Debug("canceling the upload session after a failed upload",
+			slog.String("drive_id", driveID.String()),
+			slog.String("item_id", itemID),
+			slog.Any("error", err),
+		)
+
 		cancelCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), SessionCancelTimeout)
 		defer cancel()
 
@@ -369,6 +406,7 @@ func (c *Client) chunkedUploadToExistingItem(
 			// Best-effort cleanup the user cannot act on; the upload error
 			// returned below is the report.
 			c.logger.Debug("failed to cancel upload session after error",
+				slog.String("item_id", itemID),
 				slog.Any("error", cancelErr),
 			)
 		}
@@ -408,7 +446,7 @@ func (c *Client) uploadChunksFrom(
 
 		chunk := io.NewSectionReader(content, offset, chunkSize)
 
-		item, complete, err := c.UploadChunk(ctx, session, chunk, offset, chunkSize, totalSize)
+		item, complete, err := c.uploadChunk(ctx, session, chunk, offset, chunkSize, totalSize, progress)
 		if err != nil {
 			if errors.Is(err, ErrRangeNotSatisfiable) {
 				recoveredOffset, recoverErr := c.recoverUploadChunkOffset(ctx, session, offset, totalSize)

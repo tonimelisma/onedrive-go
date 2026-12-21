@@ -319,15 +319,19 @@ func TestConfiguredMinFreeSpace(t *testing.T) {
 	require.NoError(t, err)
 	assert.Zero(t, minFree, "no configured drive, no check")
 
-	minFree, err = configuredMinFreeSpace(&CLIContext{Cfg: &config.ResolvedDrive{
-		SafetyConfig: config.SafetyConfig{MinFreeSpace: "2KiB"},
-	}})
+	minFree, err = configuredMinFreeSpace(&CLIContext{
+		Logger: slog.New(slog.DiscardHandler), Cfg: &config.ResolvedDrive{
+			SafetyConfig: config.SafetyConfig{MinFreeSpace: "2KiB"},
+		},
+	})
 	require.NoError(t, err)
 	assert.Equal(t, int64(2048), minFree)
 
-	unreadable := &CLIContext{Cfg: &config.ResolvedDrive{
-		SafetyConfig: config.SafetyConfig{MinFreeSpace: "not-a-size"},
-	}}
+	unreadable := &CLIContext{
+		Logger: slog.New(slog.DiscardHandler), Cfg: &config.ResolvedDrive{
+			SafetyConfig: config.SafetyConfig{MinFreeSpace: "not-a-size"},
+		},
+	}
 	_, err = configuredMinFreeSpace(unreadable)
 	require.ErrorContains(t, err, "min_free_space")
 	_, err = newDownloadManager(unreadable, nil)

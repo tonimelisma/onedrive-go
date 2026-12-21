@@ -78,7 +78,7 @@ func runPerfCapture(cmd *cobra.Command, _ []string) error {
 		return fmt.Errorf("read --full-detail flag: %w", err)
 	}
 
-	probe, err := probeControlOwner(cmd.Context())
+	probe, err := probeControlOwner(cmd.Context(), cc.Logger)
 	if err != nil {
 		return fmt.Errorf("probe active sync owner: %w", err)
 	}
@@ -101,6 +101,8 @@ func runPerfCapture(cmd *cobra.Command, _ []string) error {
 	if err != nil {
 		return err
 	}
+
+	cc.Logger.Info("performance capture saved", "path", response.Result.OutputDir, "duration", duration)
 
 	if cc.Flags.JSON {
 		return writeJSONDocument(cc.Output(), &response)

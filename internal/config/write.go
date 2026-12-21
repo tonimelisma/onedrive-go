@@ -70,6 +70,7 @@ func defaultConfigTemplate() string {
 # log_file = %q
 # log_format = %q
 # log_retention_days = %d
+# activity_log = %t
 
 # ── Drives ──
 # Added automatically by 'login' and 'drive add'.
@@ -91,9 +92,10 @@ func defaultConfigTemplate() string {
 		defaultMinFreeSpace,
 		defaultPollInterval,
 		defaultLogLevel,
-		"",
+		DefaultLogFilePath(),
 		defaultLogFormat,
 		defaultLogRetentionDays,
+		defaultActivityLog,
 	)
 }
 

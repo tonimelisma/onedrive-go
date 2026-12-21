@@ -9,6 +9,8 @@ import (
 	"log/slog"
 	"net/http"
 	"strings"
+
+	"github.com/tonimelisma/onedrive-go/internal/retry"
 )
 
 // errRequestNotSent marks a request that never left the client: the token
@@ -78,7 +80,16 @@ func (c *Client) doRequestVia(
 	url := c.baseURL + path
 
 	resp, tokenFresh, err := c.doOnce(ctx, method, url, body, extraHeaders, route.client)
+	path = redactShareLink(path) // from here on it only names the request
 	if err != nil {
+		if errors.Is(err, errRequestNotSent) {
+			c.logger.Debug("request not sent",
+				slog.String("method", method),
+				slog.String("url", redactShareLink(url)),
+				slog.Any("error", err),
+			)
+		}
+
 		return nil, fmt.Errorf("graph: %s %s: %w", method, path, err)
 	}
 
@@ -88,12 +99,6 @@ func (c *Client) doRequestVia(
 
 	// 2xx -> success, caller owns the response body.
 	if resp.StatusCode >= http.StatusOK && resp.StatusCode < http.StatusMultipleChoices {
-		c.logger.Debug("request succeeded",
-			slog.String("method", method),
-			slog.String("path", path),
-			slog.Int("status", resp.StatusCode),
-			slog.String("request_id", resp.Header.Get("request-id")),
-		)
 		if c.authSuccessHook != nil {
 			c.authSuccessHook(ctx)
 		}
@@ -108,6 +113,11 @@ func (c *Client) doRequestVia(
 		// Microsoft issued this token moments ago, so the account is fine;
 		// the 401 is the service failing to validate it (D-072).
 		graphErr.Err = ErrAuthTransient
+		c.logger.Debug("treating the 401 as a service fault: a token issued moments ago was refused",
+			slog.String("method", method),
+			slog.String("path", path),
+			slog.String("request_id", graphErr.RequestID),
+		)
 	}
 
 	return nil, graphErr
@@ -149,7 +159,7 @@ func (c *Client) doOnce(
 ) (resp *http.Response, tokenFresh bool, err error) {
 	c.logger.Debug("preparing request",
 		slog.String("method", method),
-		slog.String("url", url),
+		slog.String("url", redactShareLink(url)),
 	)
 
 	tok, err := c.token.Token(ctx)
@@ -164,23 +174,10 @@ func (c *Client) doOnce(
 
 	resp, err = c.dispatchRequestWith(client, req)
 	if err != nil {
-		c.logger.Debug("HTTP request failed",
-			slog.String("method", method),
-			slog.String("url", url),
-			slog.Any("error", err),
-		)
-
 		// doRequest adds the method and path; *url.Error already names the
 		// URL. Wrapping here again printed the request three times.
 		return nil, false, err
 	}
-
-	c.logger.Debug("HTTP response received",
-		slog.String("method", method),
-		slog.String("url", url),
-		slog.Int("status", resp.StatusCode),
-		slog.String("request_id", resp.Header.Get("request-id")),
-	)
 
 	// 401 token refresh: if the server rejects the token, try once more with
 	// a fresh token. The token source refreshes only an expired token, so
@@ -243,7 +240,7 @@ func (c *Client) buildAuthorizedRequest(
 		}
 	}
 
-	return req, nil
+	return retry.WithRequestLogTarget(req, redactShareLink(url)), nil
 }
 
 // closeUnauthorizedBody closes a 401 response that will not be returned.
@@ -262,6 +259,15 @@ func closeUnauthorizedBody(resp *http.Response) error {
 type unauthorizedRetry struct {
 	retried    bool // a second request was sent with a different token
 	tokenFresh bool // a forced refresh succeeded, so the account sign-in is good
+}
+
+// logUnretried401 records why a 401 is final without a second request.
+func (c *Client) logUnretried401(method, url, reason string) {
+	c.logger.Debug("not retrying after 401",
+		slog.String("method", method),
+		slog.String("url", redactShareLink(url)),
+		slog.String("reason", reason),
+	)
 }
 
 // retryUnauthorized sends the request once more after a 401, with a token
@@ -295,6 +301,7 @@ func (c *Client) retryUnauthorized(
 	if newTok == token {
 		refresher, canForce := c.token.(forceRefresher)
 		if !canForce {
+			c.logUnretried401(method, url, "the token source cannot refresh a token that has not expired")
 			return nil, outcome, nil
 		}
 		newTok, err = refresher.ForceRefresh(ctx)
@@ -308,6 +315,7 @@ func (c *Client) retryUnauthorized(
 		if newTok == token {
 			// The bridge rate-limits forced refreshes, so a burst of 401s
 			// shares one; this token is that fresh one and was rejected.
+			c.logUnretried401(method, url, "the refused token is the newest one")
 			return nil, outcome, nil
 		}
 	}
@@ -325,7 +333,7 @@ func (c *Client) retryUnauthorized(
 
 	c.logger.Info("retrying after 401 with refreshed token",
 		slog.String("method", method),
-		slog.String("url", url),
+		slog.String("url", redactShareLink(url)),
 	)
 
 	retryResp, err := c.dispatchRequestWith(client, req)

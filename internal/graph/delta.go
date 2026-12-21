@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net/url"
 	"strings"
+	"time"
 
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
 )
@@ -92,6 +93,7 @@ func (c *Client) fetchDeltaPath(
 	args := attrsToArgs(logAttrs)
 	args = append(args, slog.Bool("initial_sync", initialSync))
 	c.logger.Debug("fetching delta page", args...)
+	started := time.Now()
 
 	resp, err := c.doGetWithHeaders(ctx, path, c.deltaPreferHeader)
 	if err != nil {
@@ -113,12 +115,14 @@ func (c *Client) fetchDeltaPath(
 	// hash clearing, dedup, deletion reordering).
 	items = normalizeDeltaItems(items, c.logger)
 
-	c.logger.Debug("fetched delta page",
+	args = append(args,
 		slog.Int("raw_count", len(dr.Value)),
 		slog.Int("normalized_count", len(items)),
 		slog.Bool("has_next_link", dr.NextLink != ""),
 		slog.Bool("has_delta_link", dr.DeltaLink != ""),
+		slog.Duration("duration", time.Since(started)),
 	)
+	c.logger.Debug("fetched delta page", args...)
 
 	page := &DeltaPage{
 		Items:     items,
@@ -129,9 +133,11 @@ func (c *Client) fetchDeltaPath(
 	if dr.NextLink != "" {
 		// A next link that does not resolve leaves NextPath empty; the
 		// request for it is refused when it is asked for.
-		if nextPath, linkErr := c.stripBaseURL(dr.NextLink); linkErr == nil {
-			page.NextPath = nextPath
+		nextPath, linkErr := c.stripBaseURL(dr.NextLink)
+		if linkErr != nil {
+			c.logger.Debug("the delta page's next link does not resolve", slog.Any("error", linkErr))
 		}
+		page.NextPath = nextPath
 	}
 
 	return page, nil
@@ -203,6 +209,7 @@ func (c *Client) deltaAllPages(
 	args = append(args, slog.Bool("initial_sync", token == ""))
 	c.logger.Info("starting full delta enumeration", args...)
 
+	started := time.Now()
 	var allItems []Item
 
 	pages := newAskedPages("delta enumeration", c.maxDeltaPages)
@@ -238,6 +245,7 @@ func (c *Client) deltaAllPages(
 			doneArgs = append(doneArgs,
 				slog.Int("total_items", len(allItems)),
 				slog.Int("pages", page),
+				slog.Duration("duration", time.Since(started)),
 			)
 			c.logger.Info("full delta enumeration complete", doneArgs...)
 

@@ -173,7 +173,12 @@ fallback it uses when the field is absent.
 ### What the transport says (R-6.6.8)
 
 - every attempt, backoff and the final give-up log at Debug with method and
-  log target
+  log target; a retry's record also has the attempt, the policy's maximum, the
+  `Retry-After` it was given and the wait
+- a failure the transport may not resend logs its reason at Debug (a second
+  send could apply the change twice, or the body cannot be read again), and so
+  does a request held back by an earlier rate limit, with the wait
+  (`TestRetryTransport_RecordsWhyItRetriesOrDoesNot`)
 - the second consecutive network failure of a request announces "can't reach
   OneDrive, retrying" at Warn with the cause, the wait in human units and the
   attempt count, but only if no other request has announced the same outage:

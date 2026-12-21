@@ -52,11 +52,12 @@ func (c *Client) SearchSites(ctx context.Context, query string, limit int) ([]Si
 		}
 	}
 
+	truncated := path != "" || len(sites) > limit
 	if len(sites) > limit {
 		sites = sites[:limit]
 	}
 
-	c.logger.Info("found SharePoint sites", slog.Int("count", len(sites)))
+	c.logger.Info("found SharePoint sites", slog.Int("count", len(sites)), slog.Bool("truncated", truncated))
 
 	return sites, nil
 }

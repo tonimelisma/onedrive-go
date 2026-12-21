@@ -56,6 +56,7 @@ func runStat(cmd *cobra.Command, args []string) error {
 		return newRemoteOpError("resolving", remotePath, err)
 	}
 
+	cc.Logger.Debug("stat complete", "path", remotePath, "item_id", item.ID, "is_folder", item.IsFolder, "size", item.Size)
 	if cc.Flags.JSON {
 		return printStatJSON(cc.Output(), item, statPrintOptions{})
 	}

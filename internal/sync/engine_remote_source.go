@@ -178,7 +178,12 @@ func (s *remoteSource) confirmEnumerationOrphans(
 	orphans []syncdomain.RemoteItem,
 	inside map[string]struct{},
 ) (confirmed []syncdomain.RemoteItem, undecided bool) {
-	if len(orphans) == 0 || s.items == nil {
+	if len(orphans) == 0 {
+		return orphans, false
+	}
+	if s.items == nil {
+		s.logger.Debug("items missing from a listing are taken as gone without asking OneDrive",
+			slog.Int("count", len(orphans)))
 		return orphans, false
 	}
 
@@ -188,20 +193,25 @@ func (s *remoteSource) confirmEnumerationOrphans(
 		live, err := s.items.GetItem(ctx, s.driveID, orphan.ItemID)
 		switch {
 		case errors.Is(err, graph.ErrNotFound):
+			s.logOrphanConfirmed(&orphan, "not_found")
 			confirmed = append(confirmed, orphan)
 		case err != nil:
 			undecided = true
 			s.logger.Debug("could not confirm an item missing from a listing is gone; keeping it",
 				slog.String("path", orphan.Path), slog.Any("error", err))
 		case live == nil:
+			s.logger.Debug("OneDrive answered without an item for one missing from a listing; keeping it",
+				slog.String("path", orphan.Path), slog.String("item_id", orphan.ItemID))
 			continue
 		case live.IsDeleted:
+			s.logOrphanConfirmed(&orphan, "deleted")
 			confirmed = append(confirmed, orphan)
 		case inside == nil:
 			s.logger.Debug("a full rescan omitted a live item; not deleting it",
 				slog.String("path", orphan.Path), slog.String("item_id", orphan.ItemID))
 		default:
 			if s.liveItemLeftMount(ctx, live, inside) {
+				s.logOrphanConfirmed(&orphan, "left_the_shared_folder")
 				confirmed = append(confirmed, orphan)
 				continue
 			}
@@ -211,6 +221,14 @@ func (s *remoteSource) confirmEnumerationOrphans(
 	}
 
 	return confirmed, undecided
+}
+
+func (s *remoteSource) logOrphanConfirmed(orphan *syncdomain.RemoteItem, reason string) {
+	s.logger.Debug("an item missing from a listing is gone from OneDrive",
+		slog.String("path", orphan.Path),
+		slog.String("item_id", orphan.ItemID),
+		slog.String("reason", reason),
+	)
 }
 
 // mountAncestorLookupLimit bounds the parent walk that proves an item left
@@ -234,6 +252,8 @@ func (s *remoteSource) liveItemLeftMount(ctx context.Context, live *graph.Item, 
 		}
 		parent, err := s.items.GetItem(ctx, s.driveID, parentID)
 		if err != nil || parent == nil || parent.IsDeleted {
+			s.logger.Debug("could not follow a live item's folders up to the drive root; taking it as still shared",
+				slog.String("item_id", live.ID), slog.String("parent_id", parentID), slog.Any("error", err))
 			return false
 		}
 		if parent.IsRoot {

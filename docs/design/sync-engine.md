@@ -108,7 +108,7 @@ removed shared folder that cannot be read reconciles the same batch empty.
 | Repeated supersedes of one action are visible: Debug on each, one Warn per streak, reset on success. From the streak threshold the action is parked in retry_work with exponential backoff (30 s doubling to 1 h), so a wedge is a slow retry visible in status instead of a hot replan loop in watch mode (R-2.8.11, D-059d). Only consecutive supersedes count: any other completion of the action, or a plan without it, resets the streak. | `TestRecordSupersede_WarnsOnceWhenTheSameActionKeepsGoingStale`, `TestPruneSupersedeStreaks_ForgetsActionsTheNewPlanLacks`, `TestApplySupersededCompletion_ParksTheSameActionAfterAStreak`, `TestSupersedeParkDelay_DoublesToACap`, `TestRunOnce_RandomizedBidirectionalEditsConverge` |
 | Every ready frontier leaves through one engine-owned dispatch order (`engineHooks.dispatchOrder`, nil in production), and a test can serialize the worker pool to one worker (`engineHooks.serializeWorkers`), so a test pins the execution order forward, reversed or seeded-shuffled (D-090, R-6.10.31). A second hook (`engineHooks.recordFrontier`, nil in production) is told every publication-only action the engine applies and every action a frontier dispatches, after the dispatch order and also for a frontier of one action or of publications alone; it receives copies, so it records without being able to reorder, and the model test keeps it in its transcript. Every TestRunOnce_ scenario also passes with the frontier reversed, and one model-test seed replays the same actions and trees, as twenty runs of each of the chaos seeds 1, 2, 50 and 79 do (`TestModel_ChaosSameSeedReplaysIdentically`, R-6.10.34). `ONEDRIVE_GO_DISPATCH_ORDER=forward|reverse|shuffle:<seed>` runs the package's test engines under one order. The reversed re-run and the replay are exhaustive tests: `go test -short` (the per-PR `verify quick` lane) skips them (`skipInShort`), and the full profiles and nightly CI run them. | `TestReverseDispatch_RunOnceScenariosPass`, `TestReverseDispatchTable_ListsEveryRunOnceScenario`, `TestModel_SameSeedReplaysIdentically`, `TestRecordFrontier_OneActionPassLeavesItsRecord`, `TestRecordFrontier_PublicationOnlyPassLeavesItsRecord`, `TestRecordFrontier_RecordsTheOrderTheFrontierLeavesIn` |
 | Timing-dependent watch behavior is tested on a virtual clock (`inVirtualTime`, a `testing/synctest` bubble): the real timers run and the tests state exact durations -- one quiet period after the last signal, the max wait under sustained churn, one write-coalescing hash one cooldown after the last write, the safety scan at its interval -- without real waiting (D-095). | `TestDirtyBuffer_VirtualTime_FlushesOneQuietPeriodAfterTheLastSignal`, `TestDirtyBuffer_VirtualTime_ContinuousSignalsFlushAtExactlyTheMaxWait`, `TestHandleWrite_VirtualTime_RapidWritesCoalesceIntoOneHash`, `TestWatch_VirtualTime_SafetyScanFindsAMissedFileAtItsInterval` |
-| One invariant assertion (`assertSyncInvariants`) checks a converged sync for the model test and key scenarios: a further pass changes nothing; the trees agree; every content either side held is still on a side, in the fake OneDrive's recycle bin or versions, or in the local trash; integrity and foreign-key checks pass; no `:park:` rows; baseline agrees with remote_state and local_state; retry_work, held deletes and pending creates are empty; no partials or upload sessions remain, and no empty file on either side outside an explicit allowance: the paths a scenario that syncs zero-byte files on purpose declares (`syncHarness.emptyFilesAllowed`) and the lost-WAL crash variant's placeholders, by item, so a lost claim's empty file at an ordinary name fails as one at a conflict-copy name does (D-095). | `TestStrayEmptyFiles_EveryEmptyFileNeedsAnAllowance`, `TestRunOnce_RandomizedBidirectionalEditsConverge`, `TestRunOnce_ItemMovedIntoRemotelyDeletedFolderIsDeletedLocally`, `TestRunOnce_RemoteMoveChainIntoVacatedPathConverges`, `TestRunOnce_RemoteFileReplacedByNonEmptyFolderWithLocalEditKeepsBoth` |
+| One invariant assertion (`assertSyncInvariants`) checks a converged sync for the model test and key scenarios: a further pass changes nothing; the trees agree; every content either side held is still on a side, in the fake OneDrive's recycle bin or versions, or in the local trash; integrity and foreign-key checks pass; no `:park:` rows; baseline agrees with remote_state and local_state; retry_work, held deletes and pending creates are empty; no partials or upload sessions remain, and no empty file on either side outside an explicit allowance: the paths a scenario that syncs zero-byte files on purpose declares (`syncHarness.emptyFilesAllowed`) and the lost-WAL crash variant's placeholders, by item, with the hard links and renamed copies the user makes of them, by the file's identity (`syncHarness.allowCopiedPlaceholders`), so a lost claim's empty file at an ordinary name fails as one at a conflict-copy name does (D-095). | `TestStrayEmptyFiles_EveryEmptyFileNeedsAnAllowance`, `TestRunOnce_RandomizedBidirectionalEditsConverge`, `TestRunOnce_ItemMovedIntoRemotelyDeletedFolderIsDeletedLocally`, `TestRunOnce_RemoteMoveChainIntoVacatedPathConverges`, `TestRunOnce_RemoteFileReplacedByNonEmptyFolderWithLocalEditKeepsBoth` |
 | The model test's operations cover the shapes that found most sync bugs (D-096): beyond create, edit, delete, move, mkdir and type change, a remote swap, a remote delete and re-create at the same path, the same rename on both sides, divergent renames, a local move with a remote edit and the reverse, a hard link, a move then re-create, a folder rebuilt with new inodes, case-only renames (on a case-sensitive filesystem), cross-side case-variant creates, percent and plus names, and wiping a side, whose first pass must hold the deletes (D-002). The model plays the user who renames a name collision the engine reports, and advances the engine clock past retry backoff between passes. The model test, its replay, chaos and crash variants, the planner model and the reconcile matrix are the exhaustive tier: skipped under `go test -short` (the per-PR lane), run by `verify public` and nightly CI; the named TestRunOnce_ scenarios they generalize stay in the short lane. | `TestRunOnce_RandomizedBidirectionalEditsConverge` |
 | A process killed at a commit boundary recovers (D-091): crash points after OneDrive moved an item, after a local rename, after a new file's empty item exists but before its record (only the intent knows it is ours), after an upload reached OneDrive, after a download was renamed into place, after a local delete moved the file into the trash under a still-pending entry, after OneDrive deleted an item, after a replacing local move took the file at its destination into the trash and before it renamed, and before an observation window or an action outcome commits (`crash_points.go`; the `CrashAt` hook of `syncexec.Hooks` and of `syncstore.Hooks`, nil in production). A fresh engine on a snapshot taken at each point (committed database, local tree with its file identities, OneDrive as it is) converges with nothing lost, and so does one whose database lost every commit since the last checkpoint. At the replacing move's point a test of its own also holds the state the crash leaves: with the database as committed, the next plan finishes the move, deletes nothing on OneDrive and keeps the displaced file in the trash once (`TestCrashRecovery_ReplacingMoveBetweenItsTwoStepsFinishesTheMove`). At the two delete boundaries the file deleted on OneDrive is in the local trash exactly once and restores, the file deleted locally is deleted on OneDrive exactly once and neither re-uploaded nor downloaded again, and both baseline rows are gone. The model test also crashes every batch of a few seeds at a seeded point and continues on the recovered engine. The per-crash-point test runs in every lane; the seeded model variant is exhaustive and skipped under `-short`. | `TestCrashRecovery_EveryCrashPointConverges`, `TestCrashRecovery_DeleteBoundariesDeleteOnceAndKeepTheTrashEntry`, `TestModel_CrashAtSeededPointsRecovers` |
 | Executor live preconditions use the same superseded completion path as worker-start and admission stale-work checks. | `TestExecuteRemoteDelete_NotFoundPreflightReturnsStalePreconditionAndDoesNotDelete`, `TestExecutor_RemoteDelete_ConditionalMismatchReturnsStalePrecondition`, `TestExecutor_RemoteMove_ConditionalMismatchReturnsStalePrecondition`, `TestExecutor_LocalDelete_FolderIdentityChangedReturnsStalePrecondition`, `TestExecutor_Upload_SourceHashChangedBeforeTransferReturnsStalePrecondition`, `TestExecutor_Download_TargetAppearsBeforeRenameReturnsStalePrecondition` |
@@ -332,6 +332,9 @@ question about a run:
   (`TestScheduler_InstallReplacesEveryPerPlanStructure`); the windows and the
   action ID counter outlive a plan, and a watch's start resets the graph and
   the windows.
+  Its one effect is Debug records: a hold and its release with the reason, a
+  block scope's start and end, and the failures counted toward one. Holds are
+  logged one by one up to `heldLogLimit` per plan.
 - `runResults` -- what the run will report when it finishes
 
 Tests reach the scheduler through the same API the loop uses; nothing in
@@ -2150,6 +2153,34 @@ reports each fact once (R-6.6.21, R-6.6.22, R-6.6.30):
   whose one bound cut records short is not quiet: it warns once, with their
   count.
 
+## Logging
+
+The JSON log file is on by default at Debug, so the engine logs enough there to
+reconstruct a run without repeating it (R-6.6.42):
+
+- A planned action is followed by its `run_id` and `action_id`: `action planned`
+  carries the facts of each side the plan decided it from, then `action
+  admitted` or the scheduler's `holding action` with the reason, then `action
+  dispatched`, the worker's own records, and `action completed` with its class
+  and error; a failure's `retry_work
+  recorded` says when it is due. An action that never runs is named with what
+  stopped it: a new plan, the shutdown, or the action it waited for
+  (`TestEngineLog_FollowsEachActionFromThePlanToItsResult`,
+  `TestEngineLog_SaysWhatAFailedActionBecame`,
+  `TestEngineLog_NamesEachActionANewPlanRetires`).
+- Each phase of a pass (the OneDrive and local observations, the plan, its
+  execution, housekeeping) leaves a record with its counts and duration, and a
+  choice between two ways to do it leaves its reason, such as a full OneDrive
+  check rather than the change list
+  (`TestEngineLog_RecordsEachPhaseOfAPassAndNoChangeListPosition`).
+- Items are Debug, and Info holds what happens at most once per pass. A watch
+  records its lifecycle, each phase change included, and a poll that changed
+  nothing adds no item records (`TestEngineLog_FollowsTheWatchLifecycle`).
+- The saved change-list position is a pre-authenticated link and is never
+  logged; a record says only whether one is saved.
+- Pure code (planning helpers, classification) does not log; the engine code
+  that calls it logs what it answered.
+
 ## Activity Hook
 
 `Engine.SetActivityHook` reports each finished user-visible file action as an
@@ -2163,6 +2194,20 @@ cleanups) are never activity. A dry run reports each planned action with
 `Planned` set. `internal/multisync` tags activity with its mount
 (`MountActivity`) so multi-drive output can say where it happened. The hook
 runs on the completion path and must not block.
+
+## Progress Hook
+
+`Engine.SetProgressHook` reports what a running pass is doing now, for display
+only (R-6.6.39); what a run did stays with the activity hook and the report.
+The loop reports the steps before the first transfer (`ProgressCheckingRemote`,
+`ProgressCheckingLocal`, `ProgressPlanning`) for a one-shot pass and a watch's
+first one, not for the watch's later passes, which are frequent and short, and
+`ProgressPlanned` with what each new plan transfers. The transfer workers report
+each upload's and download's start, bytes and end, which the executor hands the
+engine (`syncexec.TransferProgress`, `sync-execution.md`). The hook runs for
+every buffer moved, on several goroutines at once
+(`TestRunOnce_ProgressFollowsThePassAndEachTransfer`,
+`TestRunOnce_ProgressEndsATransferThatFailsOrPanics`).
 
 ## What The Engine Does Not Own
 

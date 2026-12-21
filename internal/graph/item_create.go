@@ -108,6 +108,7 @@ func (c *Client) CreateFile(ctx context.Context, driveID driveid.ID, parentID, n
 		return nil, fmt.Errorf("graph: reading the answer to creating file %q: %w: %w", name, ErrCreateOutcomeUnknown, err)
 	}
 	if hasItem {
+		c.logItem("created file", item)
 		return item, nil
 	}
 
@@ -158,6 +159,11 @@ func (c *Client) readCreatedFileByName(ctx context.Context, driveID driveid.ID, 
 	item, err := c.GetChildByName(ctx, driveID, parentID, name)
 	ambiguous := false
 	if err != nil && ReadCannotSettleName(err) {
+		c.logger.Debug("reading the name did not settle it, listing its folder",
+			slog.String("parent_id", parentID),
+			slog.String("name", name),
+			slog.Any("error", err),
+		)
 		item, ambiguous, err = c.listedChildNamed(ctx, driveID, parentID, name)
 	}
 	if err != nil {
@@ -170,6 +176,7 @@ func (c *Client) readCreatedFileByName(ctx context.Context, driveID driveid.ID, 
 	if item == nil || item.IsFolder || item.ID == "" {
 		return nil, fmt.Errorf("graph: created file %q is not in its folder: %w", name, ErrCreateOutcomeUnknown)
 	}
+	c.logItem("created file", item)
 
 	return item, nil
 }
@@ -315,8 +322,15 @@ const placeholderCleanupAttempts = 3
 // placeholder is an ordinary remote file the next pass sees, and a removal
 // that failed reports the item as not removed.
 func (c *Client) removeCreatedPlaceholder(ctx context.Context, driveID driveid.ID, created *Item, cause error) bool {
-	if IsFinalFragmentUncertain(cause) || errors.Is(cause, ErrUploadCompletedWithoutItem) ||
-		created == nil || created.ID == "" {
+	if created == nil || created.ID == "" {
+		return false
+	}
+	if IsFinalFragmentUncertain(cause) || errors.Is(cause, ErrUploadCompletedWithoutItem) {
+		c.logger.Debug("left the file a failed upload created in place: its content may have landed",
+			slog.String("item_id", created.ID),
+			slog.Any("error", cause),
+		)
+
 		return false
 	}
 
@@ -335,9 +349,14 @@ func (c *Client) removeCreatedPlaceholder(ctx context.Context, driveID driveid.I
 		c.logger.Debug("left the file a failed upload created in place: it holds content, or has no eTag to delete it by",
 			slog.String("item_id", created.ID),
 		)
-	}
 
-	return removed
+		return false
+	}
+	c.logger.Debug("removed the empty file a failed upload created",
+		slog.String("item_id", created.ID),
+	)
+
+	return true
 }
 
 // RemoveEmptyItem deletes itemID while it is still an empty file. Each attempt
@@ -357,7 +376,7 @@ func (c *Client) removeCreatedPlaceholder(ctx context.Context, driveID driveid.I
 func (c *Client) RemoveEmptyItem(ctx context.Context, driveID driveid.ID, itemID string) (removed bool, err error) {
 	var refused error
 
-	for range placeholderCleanupAttempts {
+	for attempt := range placeholderCleanupAttempts {
 		current, readErr := c.GetItem(ctx, driveID, itemID)
 		if errors.Is(readErr, ErrNotFound) {
 			return true, nil
@@ -378,6 +397,12 @@ func (c *Client) RemoveEmptyItem(ctx context.Context, driveID driveid.ID, itemID
 		}
 
 		// The eTag moved between the read and the delete: read again.
+		c.logger.Debug("the empty file changed before its delete, reading it again",
+			slog.String("item_id", itemID),
+			slog.String("if_match_etag", current.ETag),
+			slog.Int("attempt", attempt+1),
+			slog.Int("max_attempts", placeholderCleanupAttempts),
+		)
 		refused = deleteErr
 	}
 

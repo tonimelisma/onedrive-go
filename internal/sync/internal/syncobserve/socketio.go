@@ -72,6 +72,10 @@ type socketIOConn struct {
 	// readerDone is closed as the connection's reader returns. runConnection
 	// creates it and waits for it, so no reader outlives its connection.
 	readerDone chan struct{}
+	// packets and pings count what arrived, for the record of the
+	// connection's end; only runConnection's goroutine writes them.
+	packets int
+	pings   int
 }
 
 // SocketIOEndpointFetcher fetches the outbound Socket.IO websocket endpoint
@@ -161,8 +165,11 @@ func NewSocketIOWakeSourceWithOptions(
 // in the background; a panic of the connection's reader ends Run with it.
 func (s *socketIOWakeSource) Run(ctx context.Context, wakes chan<- struct{}) error {
 	if s.fetcher == nil {
+		s.logger.Debug("socket.io wake source not started: no endpoint fetcher")
 		return nil
 	}
+	s.logger.Debug("socket.io wake source started", slog.String("drive_id", s.driveID.String()))
+	defer s.logger.Debug("socket.io wake source stopped", slog.String("drive_id", s.driveID.String()))
 
 	s.emitLifecycleEvent(SocketIOLifecycleEvent{Type: SocketIOLifecycleEventStarted})
 	defer s.emitLifecycleEvent(SocketIOLifecycleEvent{Type: SocketIOLifecycleEventStopped})
@@ -235,7 +242,19 @@ func (s *socketIOWakeSource) runIteration(
 	})
 
 	bo.Reset()
+	connectedAt := s.clock.Now()
+	s.logger.Debug("socket.io connected",
+		slog.String("drive_id", s.driveID.String()),
+		slog.Time("endpoint_expires", endpoint.ExpirationTime),
+		slog.Time("refresh_at", refreshAt),
+	)
 	runErr := s.runConnection(ctx, conn, endpoint.ID, refreshAt, wakes)
+	s.logger.Debug("socket.io connection ended",
+		slog.String("drive_id", s.driveID.String()),
+		slog.Duration("connected_for", s.clock.Now().Sub(connectedAt)),
+		slog.Int("packets", conn.packets),
+		slog.Int("pings", conn.pings),
+	)
 
 	// Only the end of the wake source's run stops it: a connection that
 	// timed out while the run goes on reconnects after its backoff.

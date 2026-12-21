@@ -205,7 +205,7 @@ func (rt *RetryTransport) waitFits(req *http.Request, d time.Duration, waitingFo
 
 	rt.Logger.Debug("not waiting past the request's deadline",
 		slog.String("method", req.Method),
-		slog.String("url", requestLogTarget(req)),
+		slog.String("url", RequestLogTarget(req)),
 		slog.String("waiting_for", waitingFor),
 		slog.Duration("wait", d.Round(retryLogPrecision)),
 		slog.Duration("deadline_in", time.Until(deadline).Round(retryLogPrecision)),
@@ -228,11 +228,11 @@ func (rt *RetryTransport) handleNetworkError(req *http.Request, err error, attem
 		// transfer is not a shutdown).
 		return false, fmt.Errorf("request canceled: %w", context.Cause(req.Context()))
 	}
-	if !retryableRequest(req) || !requestBodyReplayable(req) {
+	if !rt.resendable(req, slog.Any("error", err)) {
 		return false, err
 	}
 
-	logTarget := requestLogTarget(req)
+	logTarget := RequestLogTarget(req)
 	if !rt.retriesLeft(attempt) {
 		// Debug only: the error is returned and the command reports it once,
 		// in plain words ("can't reach OneDrive ..."). Logging it here as
@@ -300,7 +300,7 @@ func (rt *RetryTransport) handleResponse(
 	if !isRetryable(resp.StatusCode) {
 		return true, resp, nil
 	}
-	if !retryableRequest(req) || !requestBodyReplayable(req) {
+	if !rt.resendable(req, slog.Int("status", resp.StatusCode)) {
 		return true, resp, nil
 	}
 
@@ -310,7 +310,7 @@ func (rt *RetryTransport) handleResponse(
 	if !rt.retriesLeft(attempt) {
 		rt.Logger.Debug("request failed after all retries",
 			slog.String("method", req.Method),
-			slog.String("url", requestLogTarget(req)),
+			slog.String("url", RequestLogTarget(req)),
 			slog.Int("attempts", attempt+1),
 			slog.Int("status", resp.StatusCode),
 		)
@@ -334,7 +334,7 @@ func (rt *RetryTransport) handleResponse(
 	// answers that reach it. Over HTTP/2 the close resets only the answer's
 	// stream; over HTTP/1 it costs the connection, which a retry after a
 	// backoff can afford. A close failure is not terminal for the retry.
-	logTarget := requestLogTarget(req)
+	logTarget := RequestLogTarget(req)
 	if closeErr := resp.Body.Close(); closeErr != nil {
 		rt.Logger.Debug("closing a retried response body failed",
 			slog.String("method", req.Method),
@@ -349,6 +349,8 @@ func (rt *RetryTransport) handleResponse(
 		slog.String("url", logTarget),
 		slog.Int("status", resp.StatusCode),
 		slog.Int("attempt", attempt+1),
+		slog.Int("max_attempts", rt.Policy.MaxAttempts),
+		slog.String("retry_after", resp.Header.Get("Retry-After")),
 		slog.Duration("backoff", backoff),
 	)
 
@@ -371,6 +373,30 @@ func backoffInterrupted(req *http.Request, sleepErr error) error {
 	}
 
 	return fmt.Errorf("request canceled during backoff: %w", sleepErr)
+}
+
+// resendable reports whether a retryable failure of req may be retried by
+// sending req again. A refusal is recorded at Debug with outcome, the failure
+// that is then final.
+func (rt *RetryTransport) resendable(req *http.Request, outcome slog.Attr) bool {
+	var reason string
+	switch {
+	case !retryableRequest(req):
+		reason = "a second send could apply the change twice"
+	case !requestBodyReplayable(req):
+		reason = "the request body cannot be read again"
+	default:
+		return true
+	}
+
+	rt.Logger.Debug("not retrying the request",
+		slog.String("method", req.Method),
+		slog.String("url", RequestLogTarget(req)),
+		slog.String("reason", reason),
+		outcome,
+	)
+
+	return false
 }
 
 // retryableRequest reports whether the transport may resend req: its method
@@ -429,6 +455,11 @@ func (rt *RetryTransport) waitForThrottle(req *http.Request, sleepFn SleepFunc) 
 		return &ThrottledError{Until: throttledUntil}
 	}
 
+	rt.Logger.Debug("waiting for an earlier rate limit to end",
+		slog.String("method", req.Method),
+		slog.String("url", RequestLogTarget(req)),
+		slog.Duration("wait", delay.Round(retryLogPrecision)),
+	)
 	rt.announceLongWait(http.StatusTooManyRequests, delay)
 
 	if err := sleepObserved(req, sleepFn, delay); err != nil {
@@ -464,7 +495,10 @@ func (rt *RetryTransport) retryBackoff(resp *http.Response, attempt int) time.Du
 	return rt.Policy.Delay(attempt, rt.Jitter)
 }
 
-func requestLogTarget(req *http.Request) string {
+// RequestLogTarget is the name a log record gives req: the target
+// WithRequestLogTarget set, else its URL. A request whose URL is a credential
+// must carry a target before anything logs it.
+func RequestLogTarget(req *http.Request) string {
 	target, ok := req.Context().Value(logTargetKey{}).(string)
 	if ok && target != "" {
 		return target

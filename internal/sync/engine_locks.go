@@ -121,6 +121,11 @@ func acquireEngineLocks(cfg *engineInputs) (engineLocks, error) {
 		return engineLocks{}, errors.Join(refuseErr, locks.release())
 	}
 
+	if cfg.Logger != nil {
+		cfg.Logger.Debug("locked the sync folder and its state",
+			slog.String("sync_root", cfg.SyncRoot), slog.String("db_path", cfg.DBPath))
+	}
+
 	return locks, nil
 }
 

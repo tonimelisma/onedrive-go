@@ -1,6 +1,6 @@
 # Sync Observation
 
-GOVERNS: internal/sync/syncstore/baseline_orphans.go, internal/sync/internal/syncobserve/buffer.go, internal/sync/internal/syncobserve/inotify_linux.go, internal/sync/internal/syncobserve/inotify_other.go, internal/sync/internal/syncobserve/item_converter.go, internal/sync/internal/syncobserve/local_hash_reuse.go, internal/sync/internal/syncobserve/local_observation_batch.go, internal/sync/internal/syncobserve/observation_remote_batch.go, internal/sync/internal/syncobserve/observation_root_identity.go, internal/sync/internal/syncobserve/observed_items.go, internal/sync/internal/syncobserve/observer_local.go, internal/sync/internal/syncobserve/dir_names.go, internal/sync/internal/syncobserve/observer_local_handlers.go, internal/sync/internal/syncobserve/observer_local_new_dir.go, internal/sync/internal/syncobserve/observer_local_write_hash.go, internal/sync/internal/syncobserve/observer_remote.go, internal/sync/internal/syncobserve/scanner.go, internal/sync/internal/syncobserve/scanner_collisions.go, internal/sync/internal/syncobserve/scanner_hash.go, internal/sync/internal/syncobserve/scanner_names.go, internal/sync/internal/syncobserve/scanner_unavailable.go, internal/sync/internal/syncobserve/scanner_hash_cache.go, internal/sync/internal/syncobserve/socketio.go, internal/sync/internal/syncobserve/socketio_conn.go, internal/sync/internal/syncobserve/socketio_protocol.go, internal/sync/internal/syncobserve/symlink_observation.go, internal/sync/internal/syncobserve/observer_local_watch_timing.go, internal/sync/internal/syncobserve/observer_test_seams.go, internal/sync/internal/syncobserve/doc.go
+GOVERNS: internal/sync/syncstore/baseline_orphans.go, internal/sync/internal/syncobserve/buffer.go, internal/sync/internal/syncobserve/item_converter_log.go, internal/sync/internal/syncobserve/scan_log.go, internal/sync/internal/syncobserve/inotify_linux.go, internal/sync/internal/syncobserve/inotify_other.go, internal/sync/internal/syncobserve/item_converter.go, internal/sync/internal/syncobserve/local_hash_reuse.go, internal/sync/internal/syncobserve/local_observation_batch.go, internal/sync/internal/syncobserve/observation_remote_batch.go, internal/sync/internal/syncobserve/observation_root_identity.go, internal/sync/internal/syncobserve/observed_items.go, internal/sync/internal/syncobserve/observer_local.go, internal/sync/internal/syncobserve/dir_names.go, internal/sync/internal/syncobserve/observer_local_handlers.go, internal/sync/internal/syncobserve/observer_local_new_dir.go, internal/sync/internal/syncobserve/observer_local_write_hash.go, internal/sync/internal/syncobserve/observer_remote.go, internal/sync/internal/syncobserve/scanner.go, internal/sync/internal/syncobserve/scanner_collisions.go, internal/sync/internal/syncobserve/scanner_hash.go, internal/sync/internal/syncobserve/scanner_names.go, internal/sync/internal/syncobserve/scanner_unavailable.go, internal/sync/internal/syncobserve/scanner_hash_cache.go, internal/sync/internal/syncobserve/socketio.go, internal/sync/internal/syncobserve/socketio_conn.go, internal/sync/internal/syncobserve/socketio_protocol.go, internal/sync/internal/syncobserve/symlink_observation.go, internal/sync/internal/syncobserve/observer_local_watch_timing.go, internal/sync/internal/syncobserve/observer_test_seams.go, internal/sync/internal/syncobserve/doc.go
 
 Implements: R-2.1.2 [verified], R-2.2.4 [verified], R-2.15.2 [verified], R-2.15.4 [verified], R-2.4.11 [verified], R-2.4.12 [verified], R-2.4.16 [verified], R-2.8.8 [verified], R-2.8.22 [verified], R-2.8.13 [verified], R-2.8.14 [verified], R-2.8.21 [verified], R-2.8.15 [verified], R-2.8.16 [verified], R-2.8.18 [verified], R-2.8.19 [verified], R-2.8.20 [verified], R-2.11 [verified], R-2.12 [verified], R-2.13.1 [verified], R-2.13.2 [verified], R-6.6.17 [verified], R-6.7.1 [verified], R-6.7.3 [verified], R-6.7.5 [verified], R-6.7.19 [verified], R-6.7.20 [verified], R-6.7.21 [verified], R-6.7.24 [verified], R-6.7.28 [verified], R-6.7.29 [verified], R-6.2.12 [verified], R-6.2.13 [verified], R-6.2.14 [verified], R-6.2.15 [verified], R-2.2.8 [verified]
 
@@ -890,6 +890,39 @@ When that entry occupies a synced path, or carries a synced item's identity
 (looked up in an index rebuilt at most once a minute), the handler runs a
 safety scan immediately, so the issue reaches the store within the same
 debounce window as the rename's delete half.
+
+## Logging
+
+What observation decides about an item gets one Debug record naming the path
+and the reason; what it finds unchanged is only counted, since a record per
+file per scan would fill the log with a large tree's silence.
+
+- **Full scan** (`scan_log.go`). A record for each new folder, new file,
+  changed content and skipped entry, and a closing record with the counts
+  (rows, unchanged, hashed, hashed with the same content, skipped) and the
+  elapsed time. A watch session scans every few minutes and finds the same
+  symlinks and excluded files each time, so an entry is logged when a scan
+  first finds it in that condition and counted afterwards. Each kind stops at
+  `scanNoticeLimit` records. A one-shot scan starts and ends at Info. A
+  watch's safety scan reports at Info only when it found a change no scan
+  before it had, a missing synced item included, so an idle watch stays silent
+  at Info (`TestFullScan_LogsWhatItDecidedAndCountsTheRest`,
+  `TestSafetyScan_ReportsAtInfoOnlyWhenItFindsSomethingNew`).
+- **Watch events.** Each event's outcome is logged: a row or delete sent, a
+  hash scheduled, a write that changed nothing, a delete for a path that still
+  exists, an entry skipped. Attribute changes and writes to skipped entries
+  are counted in the next safety scan's record, because an application can
+  write to an excluded file many times a second
+  (`TestWatchHandlers_LogWhatBecameOfEachEvent`).
+- **Change list** (`item_converter_log.go`). A record per item that differs
+  from what the last sync recorded, up to `windowItemLogLimit` in one window,
+  and a closing record with the counts, the parents read by ID and those left
+  unread (`TestFullDelta_LogsChangesAndCountsUnchangedItems`).
+- **Socket.IO.** Records name the kind of packet and the event, never the
+  content: the open and connect packets carry the session ID, and the endpoint
+  URL is itself a credential
+  (`TestSocketIOWakeSource_LogsPacketsWithoutTheirContent`). Pings and pongs
+  are counted in the connection's closing record.
 
 ## Dirty Buffer
 

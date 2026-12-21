@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
+	"github.com/tonimelisma/onedrive-go/internal/sharedref"
 )
 
 // ResolveDrive loads configuration and applies the four-layer override chain:
@@ -60,9 +61,9 @@ func (r driveResolver) resolveDrive(env EnvOverrides, cli CLIOverrides) (*Resolv
 	}
 
 	r.logger.Debug("drive selector resolved",
-		"selector", selector,
-		"source_env", env.Drive,
-		"source_cli", cli.Drive,
+		"selector", sharedref.RedactLinks(selector),
+		"source_env", sharedref.RedactLinks(env.Drive),
+		"source_cli", sharedref.RedactLinks(cli.Drive),
 	)
 
 	canonicalID, drive, err := MatchDrive(cfg, selector, r.logger)

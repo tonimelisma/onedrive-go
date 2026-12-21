@@ -65,6 +65,10 @@ func (flow *engineFlow) acceptHeldDeleteConfirmation(
 	if err != nil {
 		return fmt.Errorf("sync: reading the held deletes to confirm: %w", err)
 	}
+	if len(held) == 0 || !confirmation.Matches(held) {
+		flow.deps.logger.Debug("refused a confirmation of held deletes",
+			slog.Int("shown", confirmation.Count), slog.Int("held", len(held)))
+	}
 	if len(held) == 0 {
 		return ErrNoHeldDeletes
 	}
@@ -96,6 +100,7 @@ func (flow *engineFlow) approvedHeldDeletes(ctx context.Context, opts RunOptions
 	if err != nil {
 		return nil, fmt.Errorf("sync: reading the held deletes to confirm: %w", err)
 	}
+	flow.deps.logger.Debug("--confirm-deletes approves the held deletes", slog.Int("count", len(approved)))
 
 	return approved, nil
 }

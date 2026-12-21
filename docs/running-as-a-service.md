@@ -86,11 +86,9 @@ onedrive-go pause --drive personal:user@example.com 2h   # pause one drive for 2
 onedrive-go resume --drive personal:user@example.com
 ```
 
-onedrive-go does not rotate its own `log_file`: `log_retention_days` only
-deletes old rotations of it. Rotate it externally with copy-truncate (for
-example logrotate's `copytruncate`), since the running process keeps the file
-open ([#1073](https://github.com/tonimelisma/onedrive-go/issues/1073)). The
-journal rotates by itself.
+The service also keeps its own [log files](configuration.md#global-settings),
+which it rotates itself; no logrotate rule is needed. The journal rotates by
+itself.
 
 Under the journal every line carries a priority, so `-p warning` filters
 reliably. `pause` and `resume` take effect in the running service

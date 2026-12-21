@@ -235,6 +235,10 @@ func (tm *TransferManager) settleUploadedItem(
 
 	if item == nil || item.ID == "" {
 		looked, err := tm.lookupUploadTarget(ctx, target)
+		tm.logger.Debug("the upload completed without its item, looked it up",
+			slog.String("path", localPath),
+			slog.Bool("found", err == nil),
+		)
 		if err != nil {
 			const answer = "sending the file: the upload completed without the item"
 			return nil, keepCreateMark(created, outcomeUnknownAfter(answer, err))
@@ -262,6 +266,13 @@ func (tm *TransferManager) settleUploadedItem(
 
 	reread, err := tm.lookupUploadTarget(ctx, uploadTarget{driveID: target.driveID, itemID: item.ID})
 	if err == nil && verifyTransfer(sent, reread) != transferMismatch {
+		tm.logger.Debug("the uploaded file matches on a second read",
+			slog.String("path", localPath),
+			slog.String("item_id", reread.ID),
+			slog.String("first_hash", item.QuickXorHash),
+			slog.String("remote_hash", reread.QuickXorHash),
+		)
+
 		return reread, nil
 	}
 
@@ -271,6 +282,7 @@ func (tm *TransferManager) settleUploadedItem(
 		slog.Int64("remote_size", item.Size),
 		slog.String("local_hash", sent.quickXorHash),
 		slog.String("remote_hash", item.QuickXorHash),
+		slog.Any("reread_error", err),
 	)
 
 	return nil, fmt.Errorf("%w (sent %s, OneDrive has %s)",

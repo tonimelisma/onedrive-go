@@ -20,6 +20,9 @@ import (
 // same way. Work in flight is not waited for to complete. The second signal
 // remains the escape hatch for a stuck process.
 //
+// beforeForceExit, when not nil, runs right before the forced exit, which
+// runs nothing deferred: it leaves the terminal as the shell expects it.
+//
 // The returned stop function must be called when the caller is done. It
 // cancels the context, stops the signal goroutine and unregisters the handler,
 // which matters because this is installed once per command invocation rather
@@ -30,7 +33,7 @@ import (
 // process dying with Go's exit status 2. The cause also answers to
 // context.Canceled (panicguard.AsCancelCause), so the work it interrupts
 // reads as stopped.
-func shutdownContext(parent context.Context, logger *slog.Logger) (context.Context, context.CancelFunc) {
+func shutdownContext(parent context.Context, logger *slog.Logger, beforeForceExit func()) (context.Context, context.CancelFunc) {
 	ctx, cancel := context.WithCancelCause(parent)
 
 	sigCh := make(chan os.Signal, 1)
@@ -57,7 +60,8 @@ func shutdownContext(parent context.Context, logger *slog.Logger) (context.Conte
 		}()
 
 		select {
-		case <-sigCh:
+		case sig := <-sigCh:
+			recordSignal(parent, "signal received; stopping", sig)
 			logger.Info("Stopping... (press Ctrl-C again to force quit)")
 			cancel(nil)
 		case <-ctx.Done():
@@ -66,8 +70,12 @@ func shutdownContext(parent context.Context, logger *slog.Logger) (context.Conte
 
 		// Wait for second signal — force exit.
 		select {
-		case <-sigCh:
+		case sig := <-sigCh:
+			recordSignal(parent, "second signal received; forcing exit", sig)
 			logger.Warn("Forcing exit")
+			if beforeForceExit != nil {
+				beforeForceExit()
+			}
 			os.Exit(1)
 		case <-released:
 			return
@@ -75,4 +83,17 @@ func shutdownContext(parent context.Context, logger *slog.Logger) (context.Conte
 	}()
 
 	return ctx, stop
+}
+
+// recordSignal gives a signal to the command's log: logger, which tells the
+// terminal, knows no log file. Before the command has a logger there is none
+// to tell.
+func recordSignal(parent context.Context, message string, sig os.Signal) {
+	slot := commandLogSlotFrom(parent)
+	if slot == nil {
+		return
+	}
+	if logger := slot.Load(); logger != nil {
+		logger.Info(message, slog.String("signal", sig.String()), logFileOnly())
+	}
 }

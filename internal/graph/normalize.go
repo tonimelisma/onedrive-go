@@ -84,7 +84,7 @@ func deduplicateItems(items []Item, logger *slog.Logger) []Item {
 	slices.Reverse(kept)
 
 	if dupes := len(items) - len(kept); dupes > 0 {
-		logger.Info("deduplicated items in delta batch",
+		logger.Debug("deduplicated items in delta batch",
 			slog.Int("duplicate_count", dupes),
 			slog.Int("remaining_count", len(kept)),
 		)

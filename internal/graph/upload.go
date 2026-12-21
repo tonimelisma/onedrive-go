@@ -17,9 +17,12 @@ const chunksOfAlignmentPerFragment = 32
 // a whole number of aligned chunks.
 const ChunkedUploadChunkSize = chunksOfAlignmentPerFragment * chunkAlignment
 
-// ProgressFunc is a callback invoked after each chunk upload completes.
-// bytesUploaded is cumulative; totalBytes is the full file size.
-type ProgressFunc func(bytesUploaded, totalBytes int64)
+// ProgressFunc is told how many bytes of a file have moved: bytesDone is
+// cumulative over the whole file, and goes back when part of it is sent or
+// fetched again; totalBytes is the full file size, 0 when it is not known.
+// It is called for every buffer read or written, from the goroutine that
+// moves the bytes, so it must be quick and safe for concurrent use.
+type ProgressFunc func(bytesDone, totalBytes int64)
 
 // Upload session request/response types for Graph API JSON serialization.
 type createUploadSessionRequest struct {

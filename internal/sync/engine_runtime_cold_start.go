@@ -91,5 +91,11 @@ func (flow *engineFlow) markDispatched(outbox []*syncdomain.TrackedAction, i int
 		Note: syncsched.ColdStartTarget(ta),
 	})
 
+	flow.deps.logger.Debug("action dispatched", append(flow.actionLogFields(ta),
+		slog.String("target", syncsched.ColdStartTarget(ta)),
+		slog.Int("running", flow.sched.RunningCount()),
+		slog.Int("queued", len(outbox)-1),
+	)...)
+
 	return append(outbox[:i], outbox[i+1:]...)
 }

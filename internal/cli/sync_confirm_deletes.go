@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 
 	"github.com/tonimelisma/onedrive-go/internal/config"
 	syncengine "github.com/tonimelisma/onedrive-go/internal/sync"
@@ -45,6 +46,8 @@ func readDrivesHeldSets(ctx context.Context, cc *CLIContext, drives []*config.Re
 			return nil, fmt.Errorf("read the held deletes of %s: %w", drive.CanonicalID, err)
 		}
 		held := syncstore.HeldDeletesFromRows(snapshot.HeldDeletes)
+		cc.Logger.Debug("read the drive's held deletes",
+			slog.String("drive", drive.CanonicalID.String()), slog.Int("count", len(held)))
 		if len(held) == 0 {
 			continue
 		}
@@ -102,6 +105,8 @@ func confirmDeletesToRunningWatch(
 	}); err != nil {
 		return confirmDeletesAnswerError(err)
 	}
+	cc.Logger.Info("held deletes confirmed to the running sync",
+		slog.String("drive", target.drive.CanonicalID.String()), slog.Int("count", named.Count))
 
 	return writef(cc.Output(), "The running 'sync --watch' applies the %s of %s in its next pass.\n",
 		countOf(named.Count, "confirmed delete"), target.drive.CanonicalID)

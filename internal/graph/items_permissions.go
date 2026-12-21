@@ -284,6 +284,12 @@ func (c *Client) ListItemPermissions(ctx context.Context, driveID driveid.ID, it
 		}
 	}
 
+	c.logger.Debug("listed item permissions",
+		slog.String("drive_id", driveID.String()),
+		slog.String("item_id", itemID),
+		slog.Int("count", len(permissions)),
+	)
+
 	return permissions, nil
 }
 
@@ -356,6 +362,7 @@ func (c *Client) RestoreItem(
 	}
 
 	item := dir.toItem(c.logger)
+	c.logItem("restored item", &item)
 
 	return &item, nil
 }

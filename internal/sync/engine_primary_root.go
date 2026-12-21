@@ -83,8 +83,14 @@ func (flow *observation) executePrimaryRootObservation(
 // to read: no events and no new cursor, only the root's read issue, so the
 // whole tree is unavailable rather than absent.
 func (flow *observation) rootReadFailureBatch(
-	mode syncdomain.RemoteObservationMode, issueType syncdomain.IssueType,
+	mode syncdomain.RemoteObservationMode, issueType syncdomain.IssueType, err error,
 ) syncobserve.RemoteObservationBatch {
+	flow.deps.logger.Debug("OneDrive refused the read of the synced root; recording it as an issue",
+		slog.String("drive_id", flow.cfg.driveID.String()),
+		slog.String("remote_root_item_id", flow.cfg.remoteRootItemID),
+		slog.String("condition_type", string(issueType)),
+		slog.Any("error", err),
+	)
 	return buildRemoteObservationBatch(
 		flow.deps.logger,
 		mode,
@@ -113,7 +119,7 @@ func (flow *observation) executeDriveRootObservation(
 		return flow.executeDriveRootFullObservation(ctx, bl, syncdomain.ResyncKindOf(err))
 	}
 	if issueType, ok := rootReadFailureIssueType(err); ok {
-		return flow.rootReadFailureBatch(syncdomain.RemoteObservationModeDelta, issueType), nil
+		return flow.rootReadFailureBatch(syncdomain.RemoteObservationModeDelta, issueType, err), nil
 	}
 
 	batch := buildRemoteObservationBatch(
@@ -171,7 +177,7 @@ func (flow *observation) executeDriveRootFullObservation(
 	// "not found": it says nothing about the root, so it is returned like any
 	// other failure.
 	if issueType, ok := rootReadFailureIssueType(err); ok && !errors.Is(err, syncdomain.ErrDeltaExpired) {
-		return flow.rootReadFailureBatch(syncdomain.RemoteObservationModeDelta, issueType), nil
+		return flow.rootReadFailureBatch(syncdomain.RemoteObservationModeDelta, issueType, err), nil
 	}
 
 	batch := buildRemoteObservationBatch(
@@ -194,7 +200,7 @@ func (flow *observation) executeMountRootObservation(
 ) (syncobserve.RemoteObservationBatch, error) {
 	observed, err := flow.observeMountRootRemote(ctx, bl, fullReconcile)
 	if issueType, ok := rootReadFailureIssueType(err); ok {
-		return flow.rootReadFailureBatch(observed.mode, issueType), nil
+		return flow.rootReadFailureBatch(observed.mode, issueType, err), nil
 	}
 
 	// A complete folder delta (requested, or after an expired token) is a

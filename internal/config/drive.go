@@ -245,8 +245,32 @@ func buildResolvedDrive(cfg *Config, canonicalID driveid.CanonicalID, drive *Dri
 			"canonical_id", canonicalID.String(),
 		)
 	}
+	logResolvedDrive(resolved, logger)
 
 	return resolved
+}
+
+func logResolvedDrive(rd *ResolvedDrive, logger *slog.Logger) {
+	logger.Debug("drive settings resolved",
+		"canonical_id", rd.CanonicalID.String(),
+		"drive_id", rd.DriveID.String(),
+		"sync_dir", rd.SyncDir,
+		"paused", rd.Paused,
+		"paused_until", rd.PausedUntil,
+		"ignored_dirs", rd.IgnoredDirs,
+		"included_dirs", rd.IncludedDirs,
+		"ignored_paths", rd.IgnoredPaths,
+		"ignore_dotfiles", rd.IgnoreDotfiles,
+		"ignore_junk_files", rd.JunkFilesIgnored(),
+		"follow_symlinks", rd.FollowSymlinks,
+		"cross_filesystems", rd.CrossFilesystems,
+		"dry_run", rd.DryRun,
+		"poll_interval", rd.PollInterval,
+		"websocket", rd.Websocket,
+		"transfer_workers", rd.TransferWorkers,
+		"check_workers", rd.CheckWorkers,
+		"min_free_space", rd.MinFreeSpace,
+	)
 }
 
 // remoteRootDeltaCapable reports whether a shared drive's mount root can use

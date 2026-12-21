@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"os"
 	"sort"
+	"time"
 
 	"github.com/tonimelisma/onedrive-go/internal/synctree"
 
@@ -64,6 +65,7 @@ func verifyBaselineWithHasher(
 	logger *slog.Logger,
 ) (*Report, error) {
 	report := &Report{}
+	startedAt := time.Now()
 
 	var ctxErr error
 
@@ -90,8 +92,24 @@ func verifyBaselineWithHasher(
 			report.Unverifiable = append(report.Unverifiable, result)
 		default:
 			report.Mismatches = append(report.Mismatches, result)
+			if result.Status == VerifyUnreadable {
+				return // verifyEntry recorded why it could not be read.
+			}
+			logger.Debug("verify: file does not match the baseline",
+				slog.String("path", result.Path),
+				slog.String("status", result.Status),
+				slog.String("expected", result.Expected),
+				slog.String("actual", result.Actual),
+			)
 		}
 	})
+	logger.Debug("verified local files against the baseline",
+		slog.Int("verified", report.Verified),
+		slog.Int("mismatches", len(report.Mismatches)),
+		slog.Int("unverifiable", len(report.Unverifiable)),
+		slog.Bool("canceled", ctxErr != nil),
+		slog.Duration("duration", time.Since(startedAt)),
+	)
 
 	if ctxErr != nil {
 		return nil, ctxErr

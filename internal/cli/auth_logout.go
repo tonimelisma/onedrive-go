@@ -239,6 +239,8 @@ func removeLogoutToken(
 		)
 	}
 
+	logger.Debug("no saved login to remove", slog.String("account", account))
+
 	return driveid.CanonicalID{}, writef(w, "Token already removed for %s.\n", account)
 }
 
@@ -278,6 +280,8 @@ func executePurgeLogout(
 	}
 	if err := config.ApplyPurgeLogout(ctx, config.DefaultDataDir(), target.Account); err != nil {
 		errs = append(errs, fmt.Errorf("updating catalog after purge logout: %w", err))
+	} else {
+		logger.Info("removed account from the catalog", slog.String("account", target.Account.String()))
 	}
 	if err := errors.Join(errs...); err != nil {
 		return err
@@ -333,7 +337,11 @@ func purgeOrphanedFiles(
 	var errs []error
 	rerun := logoutPurgeCommand(cmp.Or(scope.rerunSelector, scope.email))
 	for _, path := range paths {
-		if handled[path] || (scope.owns != nil && !scope.owns(path)) {
+		if handled[path] {
+			continue
+		}
+		if scope.owns != nil && !scope.owns(path) {
+			logger.Debug("kept another account's state database", slog.String("path", path))
 			continue
 		}
 		removed, deleteErr := deleteStateDB(ctx, path, "", rerun, logger)

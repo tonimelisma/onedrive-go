@@ -378,7 +378,7 @@ output now carries the plain-words narrative. Item 9 is done for state and
 wording; canonical IDs stay in `drive list` because `drive add` takes them.
 Item 10 is done: journal priorities, `Type=notify` (R-6.6.32) and exit
 statuses 77/78 for `RestartPreventExitStatus=` (R-6.6.31). Item 8
-(progress bars) remains `[future]` (R-6.6.5).
+(progress bars) is done (R-6.6.5, R-6.6.39).
 
 1. **Watch mode startup line and per-file activity lines** at default
    verbosity (stderr, timestamped when on a TTY and not the journal).
@@ -394,7 +394,7 @@ statuses 77/78 for `RestartPreventExitStatus=` (R-6.6.31). Item 8
    path`, `checkpoint failed on close` on cancellation) to DEBUG.
 7. **Make `-v` a real middle level** in user vocabulary; move today's `-v`
    content to `--debug`.
-8. **Progress** for long transfers on a TTY (already `[future]` R-6.6.5).
+8. **Progress** for long transfers on a TTY (R-6.6.5).
 9. **`drive list` correctness and vocabulary**: no `up_to_date` for a never-synced
    drive; English states; IDs only with `-v`.
 10. **systemd**: `$JOURNAL_STREAM` detection with `<N>` priorities and no

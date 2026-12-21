@@ -226,7 +226,8 @@ func (s *SyncStore) ReplaceShortcutRoots(ctx context.Context, records []syncshor
 		err = finalizeTxRollback(err, tx, "syncstore: rollback shortcut_roots replacement")
 	}()
 
-	if _, err = tx.ExecContext(ctx, `DELETE FROM shortcut_roots`); err != nil {
+	cleared, err := tx.ExecContext(ctx, `DELETE FROM shortcut_roots`)
+	if err != nil {
 		return fmt.Errorf("syncstore: clearing shortcut_roots: %w", err)
 	}
 	stmt, err := tx.PrepareContext(ctx, `
@@ -283,6 +284,16 @@ func (s *SyncStore) ReplaceShortcutRoots(ctx context.Context, records []syncshor
 	if err = tx.Commit(); err != nil {
 		return fmt.Errorf("syncstore: committing shortcut_roots replacement: %w", err)
 	}
+	states := make(map[string]int)
+	for i := range records {
+		states[string(syncshortcut.NormalizeShortcutRootRecord(&records[i]).State)]++
+	}
+	s.logger.Debug("shortcut roots replaced",
+		slog.Int64("previous", changedRows(cleared)),
+		slog.Int("roots", len(records)),
+		slog.Any("states", states),
+	)
+
 	return nil
 }
 

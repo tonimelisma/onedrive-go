@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"time"
 
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
 )
@@ -104,12 +105,6 @@ func (c *Client) Download(ctx context.Context, driveID driveid.ID, itemID string
 		}
 	}
 
-	c.logger.Debug("download complete",
-		slog.String("drive_id", driveID.String()),
-		slog.String("item_id", itemID),
-		slog.Int64("bytes_written", n),
-	)
-
 	return n, nil
 }
 
@@ -172,13 +167,6 @@ func (c *Client) DownloadRange(
 			return 0, err
 		}
 	}
-
-	c.logger.Debug("range download complete",
-		slog.String("drive_id", driveID.String()),
-		slog.String("item_id", itemID),
-		slog.Int64("bytes_written", n),
-		slog.Int64("offset", offset),
-	)
 
 	return n, nil
 }
@@ -267,15 +255,8 @@ func (c *Client) downloadFromURLWithRange(
 		return 0, bodyErr
 	}
 
-	n, copyErr := io.Copy(watchdog.localWriter(w), watchdog.networkBody(resp.Body))
+	n, copyErr := c.streamContent(w, resp, watchdog, item, offset, routeDownloadURL)
 	if copyErr != nil {
-		// Returned, not logged above Debug: the caller reports the failure
-		// once, and a canceled context here is an ordinary shutdown.
-		c.logger.Debug("streaming range download content failed",
-			slog.Any("error", copyErr),
-			slog.Int64("bytes_before_error", n),
-		)
-
 		return n, watchdog.explain(ctx, fmt.Errorf("graph: streaming range download content: %w", copyErr))
 	}
 
@@ -390,17 +371,47 @@ func (c *Client) downloadFromURL(ctx context.Context, item *Item, w io.Writer) (
 		return 0, bodyErr
 	}
 
-	n, copyErr := io.Copy(watchdog.localWriter(w), watchdog.networkBody(resp.Body))
+	n, copyErr := c.streamContent(w, resp, watchdog, item, offset, routeDownloadURL)
 	if copyErr != nil {
-		// Returned, not logged above Debug: the caller reports the failure
-		// once, and a canceled context here is an ordinary shutdown.
-		c.logger.Debug("streaming download content failed",
-			slog.Any("error", copyErr),
-			slog.Int64("bytes_before_error", n),
-		)
-
 		return n, watchdog.explain(ctx, fmt.Errorf("graph: streaming download content: %w", copyErr))
 	}
+
+	return n, nil
+}
+
+// The routes a download's content comes through, as the records name them.
+const (
+	routeDownloadURL     = "download_url"
+	routeContentEndpoint = "content_endpoint"
+)
+
+// streamContent copies an accepted answer's content to w and records the
+// stream's start and its end: the bytes written and the time they took. The
+// failure is recorded at Debug and returned as it is; the caller names the
+// step and reports it once.
+func (c *Client) streamContent(
+	w io.Writer, resp *http.Response, watchdog *stallWatchdog, item *Item, offset int64, route string,
+) (int64, error) {
+	named := []any{
+		slog.String("drive_id", item.DriveID.String()),
+		slog.String("item_id", item.ID),
+		slog.String("route", route),
+		slog.Int64("offset", offset),
+	}
+	c.logger.Debug("streaming download content", append(named,
+		slog.Int64("item_size", item.Size),
+		slog.Int64("content_length", resp.ContentLength),
+		slog.String("request_id", resp.Header.Get("request-id")),
+	)...)
+
+	started := time.Now()
+	n, err := io.Copy(watchdog.localWriter(w), watchdog.networkBody(resp.Body))
+	named = append(named, slog.Int64("bytes_written", n), slog.Duration("duration", time.Since(started)))
+	if err != nil {
+		c.logger.Debug("streaming download content failed", append(named, slog.Any("error", err))...)
+		return n, err //nolint:wrapcheck // every caller wraps it with the name of its step
+	}
+	c.logger.Debug("download complete", named...)
 
 	return n, nil
 }
@@ -431,6 +442,8 @@ func (c *Client) downloadViaContentEndpoint(
 	c.logger.Debug("downloading through the content endpoint",
 		slog.String("drive_id", driveID.String()),
 		slog.String("item_id", item.ID),
+		slog.Int64("offset", offset),
+		slog.Bool("has_download_url", item.DownloadURL != ""),
 	)
 
 	ctx, watchdog := c.watchTransfer(ctx)
@@ -472,7 +485,7 @@ func (c *Client) downloadViaContentEndpoint(
 		return 0, bodyErr
 	}
 
-	n, copyErr := io.Copy(watchdog.localWriter(w), watchdog.networkBody(resp.Body))
+	n, copyErr := c.streamContent(w, resp, watchdog, item, offset, routeContentEndpoint)
 	if copyErr != nil {
 		return n, watchdog.explain(ctx, fmt.Errorf("graph: streaming content download: %w", copyErr))
 	}

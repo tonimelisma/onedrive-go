@@ -3,6 +3,7 @@ package multisync
 import (
 	"context"
 	"log/slog"
+	"time"
 
 	"github.com/tonimelisma/onedrive-go/internal/panicguard"
 	syncengine "github.com/tonimelisma/onedrive-go/internal/sync"
@@ -39,11 +40,27 @@ func (dr *MountRunner) run(ctx context.Context, fn func(context.Context) (*synce
 		result.Err = recoveredSyncPanic(dr.logger, dr.name(), dr.identity.Label(), r)
 	}()
 
+	startedAt := time.Now()
+	dr.debug("drive sync started")
 	report, err := fn(ctx)
 	result.Report = report
 	result.Err = err
+	attrs := []any{slog.Duration("duration", time.Since(startedAt)), slog.Bool("succeeded", err == nil)}
+	if err != nil {
+		attrs = append(attrs, slog.Any("error", err))
+	}
+	dr.debug("drive sync ended", attrs...)
 
 	return result
+}
+
+// debug records a step of this mount's run under its mount ID. A runner without
+// a logger records nothing.
+func (dr *MountRunner) debug(message string, attrs ...any) {
+	if dr.logger == nil {
+		return
+	}
+	dr.logger.Debug(message, append([]any{slog.String("mount_id", dr.identity.Label())}, attrs...)...)
 }
 
 // name is how the mount is called in messages: its display name, or its

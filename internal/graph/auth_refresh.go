@@ -52,6 +52,13 @@ func (b *tokenBridge) refreshShared(
 	lockCtx, cancel := context.WithTimeout(ctx, lockWait)
 	defer cancel()
 
+	b.logger.Debug("taking the sign-in lock to refresh the access token",
+		slog.String("path", b.saver.path),
+		slog.Bool("forced", forced),
+		slog.Time("expiry", held.Expiry),
+		slog.Duration("lock_wait", lockWait),
+	)
+	started := b.now()
 	release, err := tokenfile.AcquireLock(lockCtx, b.saver.path)
 	if err != nil {
 		if !errors.Is(err, tokenfile.ErrLockUnsupported) {
@@ -68,6 +75,12 @@ func (b *tokenBridge) refreshShared(
 		}
 	}()
 
+	b.logger.Debug("reading the sign-in file before the refresh",
+		slog.String("path", b.saver.path),
+		slog.Bool("locked", err == nil),
+		slog.Duration("waited", b.now().Sub(started)),
+	)
+
 	onDisk, err := b.readSignIn()
 	if err != nil {
 		return nil, err
@@ -82,6 +95,7 @@ func (b *tokenBridge) refreshShared(
 			b.logger.Info(adoptedSignInLog, slog.String("path", b.saver.path), slog.Time("expiry", onDisk.Expiry))
 			return onDisk, nil
 		}
+		b.logger.Debug("redeeming the refresh token another process wrote", slog.String("path", b.saver.path))
 		refreshToken = onDisk.RefreshToken
 	}
 
