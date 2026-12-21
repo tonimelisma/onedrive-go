@@ -124,15 +124,11 @@ func (flow *engineFlow) applyAdmissionDecisions(
 			flow.deps.logger.Debug("action admitted", flow.actionLogFields(ta)...)
 		case syncsched.HoldForRetry:
 			flow.sched.Hold(ta, syncsched.HeldRetry, syncdomain.ScopeKey{}, decision.NextRetryAt)
-			flow.deps.logger.Debug("action held until its retry time",
-				append(flow.actionLogFields(ta), slog.Time("next_retry_at", decision.NextRetryAt))...)
 		case syncsched.HoldForScope:
 			if err := flow.persistHeldScopeDecision(ctx, ta, decision); err != nil {
 				return dispatch, err
 			}
 			flow.sched.Hold(ta, syncsched.HeldScope, decision.ScopeKey, time.Time{})
-			flow.deps.logger.Debug("action held under a block scope",
-				append(flow.actionLogFields(ta), slog.String("scope_key", decision.ScopeKey.String()))...)
 		}
 	}
 

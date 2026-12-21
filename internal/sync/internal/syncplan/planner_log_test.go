@@ -2,7 +2,7 @@ package syncplan
 
 import (
 	"fmt"
-	"log/slog"
+	"strconv"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -59,7 +59,7 @@ func plannerRecordsNamed(records []synctest.CapturedRecord, message string) []sy
 }
 
 // Validates: R-6.6.42
-func TestPlannerLogsEachActionWithItsDecision(t *testing.T) {
+func TestPlannerLogsHowManyPathsGotEachDecision(t *testing.T) {
 	t.Parallel()
 
 	records := planNewRemoteFiles(t, 1, syncdomain.SyncBidirectional, nil)
@@ -67,13 +67,6 @@ func TestPlannerLogsEachActionWithItsDecision(t *testing.T) {
 	decided := plannerRecordsNamed(records, "planner decided every path")
 	require.Len(t, decided, 1)
 	assert.Equal(t, map[string]string{"download": "1"}, decided[0].Attrs)
-	planned := plannerRecordsNamed(records, "planned action")
-	require.Len(t, planned, 1)
-	assert.Equal(t, slog.LevelDebug, planned[0].Level)
-	assert.Equal(t, map[string]string{
-		"index": "0", "action": "download", "path": "f0000.txt", "item_id": "item-f0000.txt",
-		"comparison": "remote_only_create", "reconciliation": "download",
-	}, planned[0].Attrs)
 }
 
 // Validates: R-6.6.42
@@ -109,7 +102,6 @@ func TestPlannerLogsWhyAPathGotNoAction(t *testing.T) {
 
 			records := planNewRemoteFiles(t, 1, tt.mode, tt.issues)
 
-			assert.Empty(t, plannerRecordsNamed(records, "planned action"))
 			reasons := plannerRecordsNamed(records, tt.message)
 			require.Len(t, reasons, 1)
 			for key, want := range tt.attrs {
@@ -123,16 +115,12 @@ func TestPlannerLogsWhyAPathGotNoAction(t *testing.T) {
 func TestPlannerBoundsTheActionsItLogs(t *testing.T) {
 	t.Parallel()
 
-	planned := planNewRemoteFiles(t, plannedLogLimit+1, syncdomain.SyncBidirectional, nil)
-	assert.Len(t, plannerRecordsNamed(planned, "planned action"), plannedLogLimit)
 	leftOut := planNewRemoteFiles(t, leftOutLogLimit+1, syncdomain.SyncUploadOnly, nil)
 	assert.Len(t, plannerRecordsNamed(leftOut, "action left out of the plan"), leftOutLogLimit)
 
-	for _, records := range [][]synctest.CapturedRecord{planned, leftOut} {
-		rest := plannerRecordsNamed(records, "more of these are not logged one by one")
-		require.Len(t, rest, 1)
-		assert.NotEmpty(t, rest[0].Attrs["total"])
-	}
+	rest := plannerRecordsNamed(leftOut, "more of these are not logged one by one")
+	require.Len(t, rest, 1)
+	assert.Equal(t, strconv.Itoa(leftOutLogLimit+1), rest[0].Attrs["total"])
 }
 
 // Validates: R-6.6.42

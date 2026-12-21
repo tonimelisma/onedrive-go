@@ -1,5 +1,6 @@
-// What the planner logs: the decision counts, each planned action with the
-// decision behind it, and each action a step left out of the plan.
+// What the planner logs: the decision counts, and each path or action that is
+// not in the plan. The engine logs each action that is, with the facts it was
+// decided from, when it gives the action its ID.
 
 package syncplan
 
@@ -11,19 +12,10 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 )
 
-const (
-	// plannedLogLimit is how many planned actions of one plan are logged
-	// each. A first sync plans an action per file of the drive, whose records
-	// alone would push everything else out of the log; each action is logged
-	// again when a worker takes it.
-	plannedLogLimit = 1000
-	// leftOutLogLimit is how many actions one step left out are logged each.
-	// It is smaller, as a standing condition (a one-way mode, an unreadable
-	// folder) leaves the same actions out of every plan.
-	leftOutLogLimit = 100
-	// loggedDepsLimit is how many of an action's dependencies are logged.
-	loggedDepsLimit = 10
-)
+// leftOutLogLimit is how many actions one step left out are logged each:
+// a standing condition (a one-way mode, an unreadable folder) leaves the
+// same actions out of every plan.
+const leftOutLogLimit = 100
 
 // logDecisions records how many paths got each reconciliation decision.
 func (p *Planner) logDecisions(reconciliations []ReconciliationRow) {
@@ -65,38 +57,6 @@ func (p *Planner) logSuppressed(reconciliations []ReconciliationRow, views map[s
 		)
 	}
 	p.logRest("no action planned while a side of the path cannot be read", suppressed, leftOutLogLimit)
-}
-
-// logPlanned records each action of the plan with the decision behind it.
-func (p *Planner) logPlanned(
-	plan *syncdomain.ActionPlan, comparisons map[string]*DecidedComparison, reconciliations []ReconciliationRow,
-) {
-	decided := make(map[string]ReconciliationKind, len(reconciliations))
-	for i := range reconciliations {
-		decided[reconciliations[i].Path] = reconciliations[i].ReconciliationKind
-	}
-	for i := range plan.Actions[:min(len(plan.Actions), plannedLogLimit)] {
-		action := &plan.Actions[i]
-		attrs := append([]any{slog.Int("index", i)}, plannedActionAttrs(action)...)
-		// The view keeps the path the action was decided at; a rebase through
-		// a folder move changes only where it runs.
-		decidedAt := syncdomain.ActionViewPath(action)
-		if decidedAt != action.Path {
-			attrs = append(attrs, slog.String("decided_at", decidedAt))
-		}
-		if comparison, ok := comparisons[decidedAt]; ok {
-			attrs = append(attrs,
-				slog.String("comparison", comparison.ComparisonKind.String()),
-				slog.String("reconciliation", decided[decidedAt].String()))
-		}
-		if deps := plan.Deps[i]; len(deps) > 0 {
-			attrs = append(attrs,
-				slog.Int("dependencies", len(deps)),
-				slog.Any("depends_on", deps[:min(len(deps), loggedDepsLimit)]))
-		}
-		p.logger.Debug("planned action", attrs...)
-	}
-	p.logRest("planned action", len(plan.Actions), plannedLogLimit)
 }
 
 // logLeftOut records each action a step of planning left out, and why.

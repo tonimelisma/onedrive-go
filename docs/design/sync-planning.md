@@ -193,12 +193,13 @@ same derivation rather than a second planner-shaped helper.
 
 `PlanCurrentState` logs a plan as it takes shape (`planner_log.go`): the count
 of each decision kind over every path, the paths no action is planned for
-because a side cannot be read, each action a later step leaves out with the
-reason, and each action of the finished plan with the comparison and the
-decision it came from and the actions it waits for. The steps themselves stay
-free of effects: the caller compares what went into a step with what came out.
-Records are Debug and bounded per plan (`plannedLogLimit`, `leftOutLogLimit`),
-with one record for the rest.
+because a side cannot be read, and each action a later step leaves out with
+the reason. The actions of the finished plan are the engine's to log, once
+each, with their IDs and the facts they were decided from
+([sync-engine.md](sync-engine.md), Logging). The steps themselves stay free of
+effects: the caller compares what went into a step with what came out. Records
+are Debug and bounded per plan (`leftOutLogLimit`), with one record for the
+rest.
 
 ## File Decisions
 

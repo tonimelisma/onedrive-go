@@ -86,7 +86,6 @@ func (p *Planner) PlanCurrentState(
 	if planErr != nil {
 		return nil, planErr
 	}
-	p.logPlanned(plan, comparisonByPath, reconciliations)
 
 	return plan, nil
 }

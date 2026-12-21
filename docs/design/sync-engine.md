@@ -2160,8 +2160,9 @@ reconstruct a run without repeating it (R-6.6.42):
 
 - A planned action is followed by its `run_id` and `action_id`: `action planned`
   carries the facts of each side the plan decided it from, then `action
-  admitted` or the record that says what holds it, then `action dispatched`,
-  then `action completed` with its class and error; a failure's `retry_work
+  admitted` or the scheduler's `holding action` with the reason, then `action
+  dispatched`, the worker's own records, and `action completed` with its class
+  and error; a failure's `retry_work
   recorded` says when it is due. An action that never runs is named with what
   stopped it: a new plan, the shutdown, or the action it waited for
   (`TestEngineLog_FollowsEachActionFromThePlanToItsResult`,
@@ -2177,8 +2178,8 @@ reconstruct a run without repeating it (R-6.6.42):
   nothing adds no item records (`TestEngineLog_FollowsTheWatchLifecycle`).
 - The saved change-list position is a pre-authenticated link and is never
   logged; a record says only whether one is saved.
-- Pure code (planning helpers, classification, the scheduler) does not log; the
-  engine code that calls it logs what it answered.
+- Pure code (planning helpers, classification) does not log; the engine code
+  that calls it logs what it answered.
 
 ## Activity Hook
 

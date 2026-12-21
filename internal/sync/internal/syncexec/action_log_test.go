@@ -177,7 +177,7 @@ func loggedTransfersAndDeletes(t *testing.T) []loggedAction {
 			},
 			started: map[string]string{"action": "download", "planned_sides": "remote", "size": "10"},
 			ended:   map[string]string{"bytes": "10", "item_id": "item1"},
-			did:     "download complete",
+			did:     "download published",
 		},
 		{
 			name: "upload",
