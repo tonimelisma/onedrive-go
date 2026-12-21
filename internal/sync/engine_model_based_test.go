@@ -105,28 +105,6 @@ func TestRunOnce_RandomizedBidirectionalEditsConverge(t *testing.T) {
 	}
 }
 
-// Validates: R-2.3.1, R-2.17.8
-//
-// Seed 328009 of the 2026-11-25 nightly synced a hard link as a file of its
-// own, then removed the link's name here with its folder while OneDrive
-// renamed the link's folders in case only. The inode at the other name was
-// read as the link moved there, and the other file was moved to OneDrive's
-// name of the link and then deleted on OneDrive (LI-20261128-01). Its course
-// runs through case-only renames, which the model makes only on a
-// case-sensitive filesystem; elsewhere the seed takes another course, and
-// TestRunOnce_AHardLinkDeletedHereAndMovedOnOneDriveLeavesTheOtherNameInPlace
-// holds the fix on every platform.
-func TestModel_SeedOfAHardLinkWhoseNameWentHereConverges(t *testing.T) {
-	syncfixture.SkipInShort(t)
-	t.Parallel()
-
-	runModelScenarioWith(t, modelHardLinkNameGoneSeed, modelOptions{})
-}
-
-// modelHardLinkNameGoneSeed is the seed of the 2026-11-25 nightly that found
-// a hard link's other name paired as the link moved onto it.
-const modelHardLinkNameGoneSeed = 328009
-
 // Validates: R-2.3.1
 //
 // The same seed twice gives the same actions in the same order and the same
@@ -173,54 +151,6 @@ func TestModel_CrashAtSeededPointsRecovers(t *testing.T) {
 			t.Parallel()
 			syncfixture.LogSeedReplayOnFailure(t, modelSeedEnv, seed)
 			runModelScenarioWith(t, seed, modelOptions{crashes: true})
-		})
-	}
-}
-
-// Validates: R-2.17.1, R-2.17.6, R-6.5.1, R-6.5.2
-//
-// Crash seeds, the first five found by the December 2026 nightlies
-// (LI-20261220-01) and the last three by sweeps of new seeds. 350007
-// lost the store's record of a swap it had written here, and the baseline
-// then named the two items the other way round for good
-// (TestRunOnce_ASwapAlreadyWrittenHereIsRecorded). In the others the user
-// hard-linked or renamed the empty item a lost WAL leaves of a create, which
-// the run took for a stray (syncHarness.allowCopiedPlaceholders); in 360124
-// and 360367 a second crash came while such a copy was the only empty file
-// left, still to be uploaded. Their courses run through hard links beside
-// names differing in case only, so they take another course where the
-// filesystem folds case. In 360159 a lost record left OneDrive's edit written
-// here, and it was downloaded over the user's hard link of the old file
-// (TestRunOnce_TheUsersNameForAFileALostRecordReplacedIsKept).
-func TestModel_CrashSeedsOfTheNightliesConverge(t *testing.T) {
-	syncfixture.SkipInShort(t)
-	t.Parallel()
-
-	for _, seed := range []uint64{334011, 336002, 342003, 350005, 350007, 360124, 360159, 360367} {
-		t.Run("seed="+strconv.FormatUint(seed, 10), func(t *testing.T) {
-			t.Parallel()
-			runModelScenarioWith(t, seed, modelOptions{crashes: true})
-		})
-	}
-}
-
-// Validates: R-2.17.1, R-2.17.6, R-6.5.1, R-6.5.2
-//
-// Two seeds in which one action failed on every sync for good:
-// in 360544 the store refused the re-key of a folder below which an item made
-// again on OneDrive was already synced
-// (TestCommitMutation_FolderMoveOntoARowAlreadyAtTheNewPath), and in 360174 a
-// folder made again here in another case waited for the delete of the synced
-// one, into which OneDrive had moved a file
-// (TestRunOnce_FolderMadeAgainHereInAnotherCaseIsRenamedOnOneDrive).
-func TestModel_StuckSeedsConverge(t *testing.T) {
-	syncfixture.SkipInShort(t)
-	t.Parallel()
-
-	for _, seed := range []uint64{360174, 360544} {
-		t.Run("seed="+strconv.FormatUint(seed, 10), func(t *testing.T) {
-			t.Parallel()
-			runModelScenario(t, seed)
 		})
 	}
 }

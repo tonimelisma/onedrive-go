@@ -1,0 +1,127 @@
+name: Seed sweep
+
+# A wide search of fresh model seeds on Linux, on demand: the branch it is
+# dispatched on and main run the same seeds, and it fails when the branch has a
+# failing seed main does not (R-6.10.43). A fix of the sync engine shows with it
+# that it breaks nothing the kept seeds do not hold. It also replays named
+# seeds, for a session on a computer without Linux.
+on:
+  workflow_dispatch:
+    inputs:
+      start:
+        description: 'First seed; pick one nobody has run'
+        type: string
+        required: true
+      seeds:
+        description: 'Named seeds to replay in place of a range, separated by spaces'
+        type: string
+        default: ''
+
+permissions:
+  contents: read
+
+jobs:
+  sweep:
+    strategy:
+      fail-fast: false
+      matrix:
+        side: [branch, main]
+        shard: [0, 1, 2, 3, 4, 5]
+    runs-on: ubuntu-latest
+    # Above the 40-minute go test deadline of the range plus setup.
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ matrix.side == 'main' && 'main' || github.sha }}
+          persist-credentials: false
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      # A failing seed is a result, not an error of this job: the job fails
+      # only when the search did not run to its end.
+      - name: Search
+        env:
+          START: ${{ inputs.start }}
+          NAMED: ${{ inputs.seeds }}
+          SHARD: ${{ matrix.shard }}
+          SIDE: ${{ matrix.side }}
+        run: |
+          set -euo pipefail
+          if ! [[ "${START}" =~ ^[0-9]+$ && "${NAMED}" =~ ^[0-9\ ]*$ ]]; then
+            echo "::error::start is a number and seeds are numbers separated by spaces"
+            exit 1
+          fi
+          mkdir -p results
+          log="${RUNNER_TEMP}/sweep.log"
+          failing="results/${SIDE}-${SHARD}.txt"
+          : > "${log}"
+          engine='^(TestModel_WatchModeConverges|TestRunOnce_RandomizedBidirectionalEditsConverge|TestModel_CrashAtSeededPointsRecovers|TestModel_ChaosGraphConverges)$'
+          run() {
+            local status=0
+            go test -count=1 -timeout=40m "$@" > "${RUNNER_TEMP}/run.log" 2>&1 || status=$?
+            cat "${RUNNER_TEMP}/run.log" >> "${log}"
+            if [ "${status}" -ne 0 ] && { grep -q 'panic: test timed out' "${RUNNER_TEMP}/run.log" ||
+              ! grep -q 'seed-replay: ' "${RUNNER_TEMP}/run.log"; }; then
+              tail -n 100 "${RUNNER_TEMP}/run.log"
+              echo "::error::the search ended without a result"
+              exit 1
+            fi
+          }
+          if [ -n "${NAMED}" ]; then
+            index=0
+            for seed in ${NAMED}; do
+              if [ $((index % 6)) -eq "${SHARD}" ]; then
+                export ONEDRIVE_GO_MODEL_SEED="${seed}" ONEDRIVE_GO_PLANNER_SEED="${seed}"
+                run -run "${engine}" ./internal/sync
+                run -run '^TestPlannerModel_RandomTriplesConverge$' ./internal/sync/internal/syncplan
+              fi
+              index=$((index + 1))
+            done
+          else
+            first=$((START + SHARD * 10000))
+            export ONEDRIVE_GO_MODEL_SEED_START="${first}" ONEDRIVE_GO_MODEL_SEEDS=250
+            export ONEDRIVE_GO_WATCH_SEED_START="${first}" ONEDRIVE_GO_WATCH_SEEDS=40
+            export ONEDRIVE_GO_CHAOS_SEED_START="${first}" ONEDRIVE_GO_CHAOS_SEEDS=40
+            export ONEDRIVE_GO_PLANNER_SEED_START="${first}" ONEDRIVE_GO_PLANNER_SEEDS=5000
+            run -run "${engine}" ./internal/sync
+            run -run '^TestPlannerModel_RandomTriplesConverge$' ./internal/sync/internal/syncplan
+          fi
+          { grep -oE 'seed-replay: .*' "${log}" || true; } | sort -u > "${failing}"
+          echo "failing seeds: $(wc -l < "${failing}")"
+          cat "${failing}"
+          gzip -c "${log}" > "results/${SIDE}-${SHARD}.log.gz"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sweep-${{ matrix.side }}-${{ matrix.shard }}
+          path: results/
+          retention-days: 14
+
+  compare:
+    needs: [sweep]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: sweep-*
+          merge-multiple: true
+          path: results
+      - name: The branch fails no seed that main passes
+        run: |
+          set -euo pipefail
+          cat results/branch-*.txt | sort -u > branch.txt
+          cat results/main-*.txt | sort -u > main.txt
+          comm -23 branch.txt main.txt > new.txt
+          {
+            echo "Failing seeds: $(wc -l < branch.txt) on the branch, $(wc -l < main.txt) on main."
+            echo
+            echo "Only on the branch:"; echo '```'; cat new.txt; echo '```'
+            echo "Only on main:"; echo '```'; comm -13 branch.txt main.txt; echo '```'
+            echo "On both:"; echo '```'; comm -12 branch.txt main.txt; echo '```'
+          } | tee -a "${GITHUB_STEP_SUMMARY}"
+          test ! -s new.txt
