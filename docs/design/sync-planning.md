@@ -1569,7 +1569,12 @@ the moved folder, so the planner plans the delete in its place. Holding
 anything else written here, it is renamed to a conflict copy with all it
 holds (`moveDisplaceConflictCopy`; a folder's conflict copy trims the work
 below it like one between types, `keepBothPaths`) and the move lands, and
-the next pass uploads the copy as a new folder. Such a delete is never
+the next pass uploads the copy as a new folder. So is a folder this computer
+deleted and made again at the path with anything new in it
+(`folderMadeAgainHere`): it is the synced folder whatever its identity
+(R-2.2.6), and read as another one it held the path, for which the move waited
+on every pass (planner model seed 2118010). Holding nothing new, it needs no
+rule of its own: it gives way empty or merges, as below. Such a delete is never
 turned into a folder create to keep it for work below its path
 (`deletesAFolderOneDriveGaveAway`): that work, on OneDrive, belongs to the
 item that took the path. And a local delete of what this computer holds at
@@ -1578,7 +1583,9 @@ its path is never rebased through a folder's remote move
 delete of p/f removes the local p/f, not x/f
 (`TestPlannerPairs_AFolderOneDriveDeletedGivesWayToAnItemItMovedOntoItsPath`,
 `TestRunOnce_AFolderMovedOnOneDriveOntoAFolderItDeletedReplacesTheFolderHere`,
-`TestRunOnce_AFolderWrittenIntoHereThatOneDriveReplacedByAMovedFileIsKeptAsAConflictCopy`).
+`TestRunOnce_AFolderWrittenIntoHereThatOneDriveReplacedByAMovedFileIsKeptAsAConflictCopy`,
+`TestPlannerPairs_AFolderMadeAgainHereGivesWayToTheOneOneDriveMovedOntoItsPath`,
+`TestRunOnce_AFolderMadeAgainHereWithContentIsKeptWhenOneDriveMovesAnotherOntoItsPath`).
 Nor is a conflict copy rebased so: it keeps the entry this computer holds at
 its path, and where the comparison set that entry beside OneDrive's item in
 a folder that sits elsewhere here (a file made in the new folder that took a
@@ -1610,10 +1617,18 @@ left to it, and the executor's delete refusing the copy if it gained an
 entry since the scan. Before, the move here waited for good for the new
 folder to leave its destination. No local move of the plan may carry the
 copy or the destination, the parent of the path must be the item's target
-parent here, and a copy holding anything is left to the move, which waits
+parent here, and a copy holding anything is left to the move. Where the new
+folder holds something too, and this computer's move of the item was undone in
+a cycle, the new folder is renamed to a conflict copy and the item lands
+(`newFolderAtAnUndonePlace`); it never leaves the path otherwise, and every
+folder of the cycle waited for it on every pass (planner model seed 354355).
+Outside a cycle SQLite binds the item to the new folder and moves what the
+copy holds into it, so nothing waits
 (`TestComposeMoves_AFolderLandingOnANewFolderHereMergesWithItOnlyWhenItsCopyIsEmpty`,
 `TestPlannerPairs_ANewFolderHereMergesWithTheFolderOneDriveMovedOntoItsPath`,
 `TestPlannerPairs_AFolderWhoseMoveHereIsUndoneMergesWithANewFolderAtItsPlace`,
+`TestPlannerPairs_AFolderWhoseMoveHereIsUndoneSetsANewFolderWithContentAside`,
+`TestRunOnce_ANewFolderWithContentIsKeptAsideOfTheFolderWhoseMoveHereIsUndone`,
 `TestRunOnce_ANewFolderHereMergesWithTheFolderOneDriveMovedOntoItsPath`,
 `TestRunOnce_AFolderWhoseMoveHereIsUndoneMergesWithANewFolderAtItsPlace`).
 A folder OneDrive put at the path a synced item left by this computer's

@@ -301,6 +301,11 @@ type moveComposer struct {
 	// back never takes the place of a folder made here (mergesWithANewFolderHere,
 	// emptyNewFolderGivesWay), which would undo what the user did here twice.
 	collisionUndone map[string]bool
+	// cycleUndone holds the items whose local relocation was undone because
+	// it closed a cycle of nested folders (findTargetCycle): a folder made
+	// here at their place gives way as a conflict copy when it holds anything
+	// (newFolderAtAnUndonePlace).
+	cycleUndone map[string]bool
 	// unresolvable holds items whose target could not be made consistent
 	// (defensive: undoing local relocations always yields the remote tree).
 	// They keep their baseline path for composition and are deferred.
@@ -319,6 +324,7 @@ func composeMoves(nodes []moveNode, occupancy moveOccupancy, frozen map[string]b
 		unresolvable: make(map[string]bool, len(frozen)),
 
 		collisionUndone: map[string]bool{},
+		cycleUndone:     map[string]bool{},
 	}
 	for key := range frozen {
 		c.unresolvable[key] = true
@@ -473,6 +479,8 @@ func (c *moveComposer) undoLocalRelocations(keys []string, kind moveNoticeKind) 
 		c.notices = append(c.notices, c.notice(kind, n))
 		if kind == moveNoticeCollision {
 			c.collisionUndone[key] = true
+		} else {
+			c.cycleUndone[key] = true
 		}
 		undone = true
 	}

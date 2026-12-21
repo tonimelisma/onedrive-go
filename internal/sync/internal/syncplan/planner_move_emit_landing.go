@@ -404,6 +404,9 @@ func (e *moveEmitter) destinationFree(n *moveNode, side moveCoord, newPath strin
 		if e.emptyNewFolderGivesWay(n, isNode, snapshotPath) {
 			return true, moveDisplaceEmptyFolder
 		}
+		if e.newFolderAtAnUndonePlace(n, isNode, snapshotPath) {
+			return true, moveDisplaceConflictCopy
+		}
 	}
 
 	return false, moveDisplaceNever
@@ -419,6 +422,21 @@ func (e *moveEmitter) destinationFree(n *moveNode, side moveCoord, newPath strin
 func (e *moveEmitter) emptyNewFolderGivesWay(n *moveNode, isNode bool, p string) bool {
 	return n.itemType == syncdomain.ItemTypeFolder && !isNode && !e.collisionUndone[n.key] && e.occupancy.localFolders[p] &&
 		!e.holdsAnythingHere(p)
+}
+
+// newFolderAtAnUndonePlace reports a synced folder n going back to its place p
+// here, its move here undone because it closed a cycle with OneDrive's
+// (cycleUndone), where the entry is a folder made here that is no synced item
+// and holds something, as n's own copy does (an empty one of the two is
+// settled by mergesWithANewFolderHere and emptyNewFolderGivesWay). The new
+// folder is renamed to a conflict copy, kept with everything in it, so n
+// lands. It never leaves the path otherwise, and the folders of the cycle
+// waited for it on every pass (here p moved into x and a new p made with a
+// folder in it, while OneDrive moved x into p). A folder OneDrive moves onto
+// a new folder here outside a cycle never comes here: SQLite binds the item
+// to the new folder and moves what the old one holds into it.
+func (e *moveEmitter) newFolderAtAnUndonePlace(n *moveNode, isNode bool, p string) bool {
+	return n.itemType == syncdomain.ItemTypeFolder && !isNode && e.cycleUndone[n.key] && e.occupancy.localFolders[p]
 }
 
 // localDisplacementAt is how the local entry at p gives way to a move onto

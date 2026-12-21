@@ -924,6 +924,23 @@ const plannerModelCarriedFolderMoveSeed = 6943
 // nightly that found the model's folder conflict copy dropping its subtree.
 const plannerModelFolderConflictCopySeed = 327056
 
+// Validates: R-2.17.10, R-2.17.13
+//
+// In both seeds a folder's move here lands where a folder made here, holding
+// something, is, and waited for it on every pass: seed 354355 undoes a move
+// that closed a cycle with OneDrive's
+// (TestPlannerPairs_AFolderWhoseMoveHereIsUndoneSetsANewFolderWithContentAside),
+// seed 2118010 has OneDrive move a folder onto the path of one deleted there
+// and made again here
+// (TestPlannerPairs_AFolderMadeAgainHereGivesWayToTheOneOneDriveMovedOntoItsPath).
+func TestPlannerModel_AFolderMoveNeverWaitsForANewFolderThatHoldsSomething(t *testing.T) {
+	t.Parallel()
+
+	for _, seed := range []uint64{354355, 2118010} {
+		runPlannerModel(t, seed)
+	}
+}
+
 // failureContext names the seed and the operations of the run. The
 // `seed-replay:` line a failing seed logs (logSeedReplayOnFailure) is the one
 // command that reruns it, so the context carries no second one.

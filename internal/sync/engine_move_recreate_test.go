@@ -3768,6 +3768,95 @@ func TestRunOnce_AnEmptyNewFolderGivesWayToTheFolderWhoseMoveHereIsUndone(t *tes
 	})
 }
 
+// Validates: R-2.17.13, R-2.17.6
+//
+// Here P is moved into x and a new P made with a file in it, while OneDrive
+// moves x into P: a cycle, in which OneDrive's nesting wins and P goes back
+// to its path, where the new P is. Both hold something, so the new P is kept
+// as a conflict copy, P lands and x moves into it, and the copy goes up as a
+// new folder. One sync finishes it, and P, x and f are still the items they
+// were.
+func TestRunOnce_ANewFolderWithContentIsKeptAsideOfTheFolderWhoseMoveHereIsUndone(t *testing.T) {
+	t.Parallel()
+
+	remote := newMoveScenarioRemote(driveid.New(syncfixture.EngineTestDriveID))
+	remote.addFolder("item-x", "root", "x")
+	remote.addFolder("item-P", "root", "P")
+	remote.addFile(t, "item-f", "item-P", "f", "f\n")
+	eng, syncRoot, logs := newRecreateScenarioEngine(t, remote)
+	local := scenarioLocalPath(syncRoot)
+	require.NoError(t, os.Rename(local("P"), local("x/P")))
+	require.NoError(t, os.Mkdir(local("P"), 0o750))
+	require.NoError(t, os.WriteFile(local("P/new"), []byte("new\n"), 0o600))
+	remote.moveAt(t, "x", "P/x")
+
+	runs, superseded := runScenarioUntilDone(t, eng)
+	assert.Equal(t, 1, runs, "one sync finishes it")
+	assert.Zero(t, superseded)
+	tree := harnessLocalTree(t, syncRoot)
+	assert.Equal(t, tree, remote.tree(), "both sides hold the same")
+	kept := conflictCopyOf(t, tree, "P")
+	assert.Equal(t, map[string]string{
+		"P": "/", "P/f": "f\n", "P/x": "/", kept: "/", kept + "/new": "new\n",
+	}, tree)
+	for item, at := range map[string]string{"item-x": "P/x", "item-P": "P", "item-f": "P/f"} {
+		assert.Equal(t, at, remote.pathOf(item), "%s is still the item it was", item)
+	}
+	assert.Empty(t, remote.deletes, "nothing is deleted on OneDrive")
+	assert.NotContains(t, logs.String(), "dependency cycle")
+	requireScenarioQuietPlan(t, eng)
+}
+
+// Validates: R-2.2.6, R-2.17.10
+//
+// OneDrive deletes P and moves x, with keep in it, onto its path, while here P
+// is deleted and made again with a new file. The P here is the folder OneDrive
+// deleted, whatever its identity, and holds something OneDrive never had: it
+// is kept as a conflict copy, x lands at P, and the copy goes up as a new
+// folder. One sync finishes it.
+func TestRunOnce_AFolderMadeAgainHereWithContentIsKeptWhenOneDriveMovesAnotherOntoItsPath(t *testing.T) {
+	t.Parallel()
+
+	remote := newMoveScenarioRemote(driveid.New(syncfixture.EngineTestDriveID))
+	remote.addFolder("item-x", "root", "x")
+	remote.addFile(t, "item-keep", "item-x", "keep", "keep\n")
+	remote.addFolder("item-P", "root", "P")
+	remote.addFile(t, "item-f", "item-P", "f", "f\n")
+	eng, syncRoot, logs := newRecreateScenarioEngine(t, remote)
+	local := scenarioLocalPath(syncRoot)
+	require.NoError(t, os.RemoveAll(local("P")))
+	require.NoError(t, os.Mkdir(local("P"), 0o750))
+	require.NoError(t, os.WriteFile(local("P/new"), []byte("new\n"), 0o600))
+	remote.deleteAt(t, "P")
+	remote.moveAt(t, "x", "P")
+
+	runs, superseded := runScenarioUntilDone(t, eng)
+	assert.Equal(t, 1, runs, "one sync finishes it")
+	assert.Zero(t, superseded)
+	tree := harnessLocalTree(t, syncRoot)
+	assert.Equal(t, tree, remote.tree(), "both sides hold the same")
+	kept := conflictCopyOf(t, tree, "P")
+	assert.Equal(t, map[string]string{"P": "/", "P/keep": "keep\n", kept: "/", kept + "/new": "new\n"}, tree)
+	assert.Equal(t, "P", remote.pathOf("item-x"), "x is still the item it was")
+	assert.NotContains(t, logs.String(), "dependency cycle")
+	requireScenarioQuietPlan(t, eng)
+}
+
+// conflictCopyOf is the path in tree of the one conflict copy of name.
+func conflictCopyOf(t *testing.T, tree map[string]string, name string) string {
+	t.Helper()
+
+	var kept []string
+	for p := range tree {
+		if strings.HasPrefix(p, name+".conflict-") && !strings.Contains(p, "/") {
+			kept = append(kept, p)
+		}
+	}
+	require.Len(t, kept, 1, "the folder %s made here is kept: %v", name, tree)
+
+	return kept[0]
+}
+
 // Validates: R-2.17.6, R-2.17.9
 //
 // Here the folder x is renamed q, while OneDrive deletes the synced file

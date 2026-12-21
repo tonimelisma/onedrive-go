@@ -62,6 +62,7 @@ the product fix and the broader tests named, not on a dedicated test.
 
 | Incident | Title | Status | Classification | Last seen | Recurring |
 | --- | --- | --- | --- | --- | --- |
+| LI-20261221-07 | A folder's move waited for ever for a new folder that held its place | fixed | product bug | 2026-12-21 | no |
 | LI-20261221-06 | A folder made again here never took a change of case made on OneDrive on a disk that ignores case | fixed | product bug | 2026-12-21 | no |
 | LI-20261221-05 | A second change of a file renamed here was refused until the next poll of OneDrive | fixed | product bug | 2026-12-21 | no |
 | LI-20261221-04 | A conflict copy whose download failed renamed the file on OneDrive | fixed | product bug | 2026-12-21 | no |
@@ -133,6 +134,25 @@ the product fix and the broader tests named, not on a dedicated test.
 | LI-20260405-03 | Websocket watch tests timed websocket assertions before the steady-state subtree was ready | mitigated | test bug | 2026-04-24 | yes |
 | LI-20260405-02 | Stale root-level E2E artifacts inflated bootstrap and polluted live drives | fixed | test bug | 2026-04-05 | yes |
 | LI-20260403-01 | Live Graph metadata requests stalled before response headers | mitigated | graph quirk | 2026-04-05 | yes |
+
+## LI-20261221-07: A folder's move waited for ever for a new folder that held its place
+
+- Seen: the scheduled run
+  [50787156135](https://github.com/tonimelisma/onedrive-go/actions/runs/50787156135)
+  of 2026-12-21, job `model-seeds`: seed 354355 of
+  `TestPlannerModel_RandomTriplesConverge` ended with the two sides different.
+  Seed 2118010 of the same test, from a sweep, failed the same way.
+- Evidence: every pass logged "move waits for the next pass" for the same
+  folder and planned nothing else. The folder's place here was held by a folder
+  made here with something in it.
+- Cause: such a folder leaves its path only when the user moves it. The planner
+  had a rule for an empty one and for two more shapes, but none for the folder
+  a cycle of moves sends back to its place, nor for a folder deleted and made
+  again at a path OneDrive moved another folder onto.
+- Fix: the new folder is kept as a conflict copy and the move lands
+  (`TestPlannerPairs_AFolderWhoseMoveHereIsUndoneSetsANewFolderWithContentAside`,
+  `TestPlannerPairs_AFolderMadeAgainHereGivesWayToTheOneOneDriveMovedOntoItsPath`,
+  `TestPlannerModel_AFolderMoveNeverWaitsForANewFolderThatHoldsSomething`).
 
 ## LI-20261221-06: A folder made again here never took a change of case made on OneDrive on a disk that ignores case
 
