@@ -70,7 +70,7 @@ func TestAuthClient_BoundsEveryRequest(t *testing.T) {
 	assert.NotSame(t, AuthClient().Transport, client.Transport, "each auth client owns its transport")
 }
 
-// Validates: R-6.2.10
+// Validates: R-6.2.10, R-6.8.7, R-6.8.8
 func TestSyncClientSet_NoRetryTransport(t *testing.T) {
 	t.Parallel()
 

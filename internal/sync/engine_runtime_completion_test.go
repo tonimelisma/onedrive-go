@@ -232,7 +232,7 @@ func TestEngineFlow_ProcessNormalDecision_ServiceWindowBlocksTheCrossingWork(t *
 	require.NoError(t, flow.assertPersistedInvariants(t.Context()))
 }
 
-// Validates: R-2.10.5, R-2.10.33
+// Validates: R-2.10.5, R-2.10.33, R-2.10.41
 func TestEngineFlow_ApplyCompletionSuccess_ClearsRetryWorkAndAdmitsDependents(t *testing.T) {
 	t.Parallel()
 

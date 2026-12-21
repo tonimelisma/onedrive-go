@@ -2,7 +2,7 @@
 
 GOVERNS: internal/config/account_owner.go, internal/config/catalog.go, internal/config/catalog_lifecycle.go, internal/config/config.go, internal/config/decoder.go, internal/config/defaults.go, internal/config/discovery.go, internal/config/display_name.go, internal/config/drive.go, internal/config/drive_enroll.go, internal/config/email_change_journal.go, internal/config/email_reconcile.go, internal/config/env.go, internal/config/failure_class.go, internal/config/holder.go, internal/config/load.go, internal/config/managed_io.go, internal/config/mount_state_path.go, internal/config/mutation_lock.go, internal/config/mutation_lock_file.go, internal/config/paths.go, internal/config/resolved_validator.go, internal/config/resolver.go, internal/config/size.go, internal/config/token_resolution.go, internal/config/toml_lines.go, internal/config/unknown.go, internal/config/validate.go, internal/config/validate_drive.go, internal/config/validated_state.go, internal/config/validator.go, internal/config/write.go
 
-Implements: R-3.7 [verified], R-4.1 [verified], R-4.1.5 [verified], R-4.2 [verified], R-4.3 [verified], R-4.4 [verified], R-4.8.1 [verified], R-4.8.2 [verified], R-4.8.3 [verified], R-4.8.4 [verified], R-4.8.5 [verified], R-4.8.6 [verified], R-4.9.1 [verified], R-4.9.2 [verified], R-4.9.3 [verified], R-4.9.4 [verified], R-6.3.4 [verified], R-6.6.31 [verified], R-6.8.16 [verified], R-6.10.6 [verified], R-6.10.13 [verified]
+Implements: R-3.7, R-4.1, R-4.1.5, R-4.2, R-4.3, R-4.4, R-4.8.1, R-4.8.2, R-4.8.3, R-4.8.4, R-4.8.5, R-4.8.6, R-4.9.1, R-4.9.2, R-4.9.3, R-4.9.4, R-6.3.4, R-6.6.31, R-6.8.16, R-6.10.6, R-6.10.13
 
 ## Clearing The Account Auth Requirement Has One Owner Outside A Login
 
@@ -362,7 +362,7 @@ left as it was (`TestRenameDriveSections_Collision`).
 
 ## Drive Sections
 
-Implements: R-3.4.1 [verified], R-3.4.3 [verified]
+Implements: R-3.4.1, R-3.4.3
 
 Each drive section contains per-drive settings (`sync_dir`, paused state,
 display metadata, and sync visibility filters). When a drive section omits `sync_dir`,
@@ -423,7 +423,7 @@ or legacy metadata files.
 
 ## Email Reconciliation
 
-Implements: R-3.7.1 [verified], R-3.7.2 [verified], R-3.7.3 [verified], R-3.7.4 [verified], R-3.7.5 [verified]
+Implements: R-3.7.1, R-3.7.2, R-3.7.3, R-3.7.4, R-3.7.5
 
 `config.ReconcileAccountEmail()` owns durable email-change mutation. Given the
 current authenticated account type, stable Graph user GUID, and current Graph
@@ -750,7 +750,7 @@ of treating absent optional state as a load failure.
 
 ## Validation
 
-Implements: R-4.8.1 [verified], R-4.8.2 [verified], R-4.8.3 [verified], R-6.4.3 [verified]
+Implements: R-4.8.1, R-4.8.2, R-4.8.3, R-6.4.3
 
 Unknown config keys are fatal errors (`unknown.go`). There are no delete-threshold keys: the delete-safety hold uses fixed policy (`TestLoadOrDefault_UnknownKey_DeleteSafetyThresholdsAreNotConfiguration`). Per-drive validation checks sync_dir, filter patterns, size parsing, and drive-specific constraints. Global validation checks log level, transfer workers, and safety thresholds. `checkSyncDirOverlap()` prevents overlapping sync directories, comparing resolved paths component by component (`pathContains`), so `/` overlaps every other sync directory (`TestValidateDrives_FilesystemRootOverlapsEveryOtherSyncDir`). `checkSyncDirMeetsNoManagedFolder()` refuses a sync directory and the data directory or the configuration directory, resolved the same way, that are the same folder or contain one another: inside a sync folder the client would upload its own sign-ins, sync state and trash, and a trashed file could not be restored; inside the data folder a sync folder would hold the trash or lie beside it. Containment is decided by the paths' text and, for a folder that exists, also by what it is (`os.SameFile` against each existing folder above the other path, which need not exist yet), so another spelling of a folder on a volume that ignores letter case is still found (`TestValidateDrives_SyncDirSpelledInAnotherCaseStillMeetsTheDataFolder`, `TestNestingOf_ComparesAnExistingFolderWithAPathNotMadeYet`). The message names both paths, says which holds which and what to change; no ignore rule stands in for it (`TestValidateDrives_SyncDirAndManagedFolderHoldingOneAnotherAreRefused`). Config load checks every configured `sync_dir`, and `ValidateResolvedForSync` checks the folder a resolved drive syncs into, so a drive without a `sync_dir` is checked on its default folder (`TestValidateResolvedForSync_DefaultSyncDirHoldingTheDataFolderIsRefused`). Validation runs at both config load and control-plane startup. `LoadValidatedState`, the lenient load of the commands that print config warnings (`status`, `drive list`, `drive search`, `shared`, `drive add` when it adds a shared folder by name, and `logout`), runs the same check on the default folder of each drive that sets no `sync_dir`, computing the default from the catalog it has just validated, and returns what it finds as warnings in the words of the refusal; a configured `sync_dir` is left to validation, so each drive is warned about once (`TestLoadValidatedState_WarnsOnceAboutASyncDirHoldingTheDataFolder`, `TestStatusCommand_WarnsOnceAboutASyncDirHoldingTheDataFolder`).
 
@@ -758,7 +758,7 @@ Unknown config keys are fatal errors (`unknown.go`). There are no delete-thresho
 
 ### Validation Tiers [verified]
 
-Implements: R-4.8.4 [verified]
+Implements: R-4.8.4
 
 Two loading paths: strict (`LoadOrDefault`) for data commands, lenient (`LoadOrDefaultLenient`) for informational commands. Both return defaults when the file does not exist.
 

@@ -2,7 +2,7 @@
 
 GOVERNS: internal/graph/auth.go, internal/graph/auth_browser.go, internal/graph/auth_device.go, internal/graph/auth_persist.go, internal/graph/auth_refresh.go, internal/graph/auth_token.go, internal/graph/client.go, internal/graph/client_auth.go, internal/graph/client_construction.go, internal/graph/client_preauth.go, internal/graph/delta.go, internal/graph/download.go, internal/graph/drives.go, internal/graph/drives_identity.go, internal/graph/drives_shared.go, internal/graph/drives_sites.go, internal/graph/errors.go, internal/graph/item_paths.go, internal/graph/item_create.go, internal/graph/items.go, internal/graph/items_copy.go, internal/graph/items_fetch.go, internal/graph/items_mutation.go, internal/graph/items_permissions.go, internal/graph/normalize.go, internal/graph/quirks.go, internal/graph/redaction.go, internal/graph/response_body.go, internal/graph/shares.go, internal/graph/socketio.go, internal/graph/transfer_local_io.go, internal/graph/transfer_watchdog.go, internal/graph/types.go, internal/graph/upload.go, internal/graph/upload_progress.go, internal/graph/upload_session.go, internal/graph/upload_transfer.go, internal/graph/url_validation.go, internal/graphtransport/doc.go, internal/graphtransport/profiles.go, internal/tokenfile/lock.go, internal/tokenfile/tempfile.go, internal/tokenfile/tokenfile.go
 
-Implements: R-3.1 [verified], R-6.7 [implemented], R-6.8 [verified], R-1.1 [verified], R-1.4 [verified], R-1.5 [verified], R-1.6 [verified], R-1.6.2 [verified], R-1.7 [verified], R-1.8 [verified], R-1.2.5 [verified], R-1.3.5 [verified], R-3.6.4 [verified], R-6.7.8 [verified], R-6.7.9 [verified], R-6.7.10 [verified], R-6.7.11 [verified], R-6.7.12 [verified], R-6.7.13 [verified], R-6.7.16 [verified], R-6.7.17 [verified], R-6.7.18 [verified], R-6.7.22 [verified], R-6.7.23 [verified], R-6.7.26 [verified], R-6.8.4 [verified], R-6.8.6 [verified], R-6.8.8 [verified], R-6.8.14 [verified], R-6.3.4 [verified], R-6.8.16 [verified], R-6.10.6 [verified], R-6.8.17 [verified], R-6.8.27 [verified], R-6.7.30 [verified], R-6.7.35 [verified], R-6.7.36 [verified], R-6.7.37 [verified], R-6.7.38 [verified], R-6.8.20 [verified]
+Implements: R-3.1, R-6.7, R-6.8, R-1.1, R-1.4, R-1.5, R-1.6, R-1.6.2, R-1.7, R-1.8, R-1.2.5, R-1.3.5, R-3.6.4, R-6.7.8, R-6.7.9, R-6.7.10, R-6.7.11, R-6.7.12, R-6.7.13, R-6.7.16, R-6.7.17, R-6.7.18, R-6.7.22, R-6.7.23, R-6.7.26, R-6.8.4, R-6.8.6, R-6.8.8, R-6.8.14, R-6.3.4, R-6.8.16, R-6.10.6, R-6.8.17, R-6.8.27, R-6.7.30, R-6.7.35, R-6.7.36, R-6.7.37, R-6.7.38, R-6.8.20
 
 ## Overview
 
@@ -856,11 +856,11 @@ attributing traffic (MS-190). Every CLI and sync construction site uses it
 escalation next to the request ID (`TestGraphError_KeepsAgsDiagnosticHeader`,
 `TestBuildQuirkRetryAttempt_CarriesAgsDiagnostic`).
 
-**RetryAfter Header** — `RetryAfter time.Duration` field on `GraphError`, filled for 429 and 503 responses on every error path (Graph requests, pre-authenticated requests, raw uploads) by `retry.ResponseRetryAfter`, the one `Retry-After` reader (see [retry.md](retry.md), "Reading `Retry-After`"): delay-seconds or an HTTP-date measured against the response's `Date`, saturating rather than wrapping, never capped (`TestTerminalError_RetryAfter`). Implements: R-6.8.6 [verified]
+**RetryAfter Header** — `RetryAfter time.Duration` field on `GraphError`, filled for 429 and 503 responses on every error path (Graph requests, pre-authenticated requests, raw uploads) by `retry.ResponseRetryAfter`, the one `Retry-After` reader (see [retry.md](retry.md), "Reading `Retry-After`"): delay-seconds or an HTTP-date measured against the response's `Date`, saturating rather than wrapping, never capped (`TestTerminalError_RetryAfter`). Implements: R-6.8.6
 
 ## Transport-Layer Retry
 
-Implements: R-6.8.8 [verified]
+Implements: R-6.8.8
 
 Generic retry has been extracted from the graph client into `retry.RetryTransport`, an `http.RoundTripper` wrapper. The graph client no longer has generic retry loops (`doRetry`/`doPreAuthRetry` deleted), throttle state, or transport-layer Retry-After coordination. The transport only replays methods that are safe at that generic boundary (`GET`, `HEAD`, `OPTIONS`, `TRACE`, `PUT`, `DELETE`); unsafe `POST` and `PATCH` calls return their first transient response to the graph operation that owns the mutation semantics. The one exception is an operation that marks its request `retry.WithReplaySafe`: `CreateFile` and `CreateFolder`, whose `conflictBehavior=fail` makes a replay of a committed create answer 409 without creating anything (R-6.8.21, `TestCreate_TransientFailureIsResentByARetryingTransport`). Before that, one 503 on a create failed `put` outright (e2e `TestE2E_Sync_UploadOnlyDefersRemoteOnlyChanges`). The only client-local retries are documented Graph API quirk normalizations: transient 403 on `/me/drives`, transient 404 on root-child listing, transient 404 on item-by-ID download metadata fetch before a pre-authenticated download begins, transient 404 or 502/503/504 on the immediate post-simple-upload `UpdateFileSystemInfo` PATCH, transient 404 on the create of a new file under a freshly created parent, and the documented simple-upload fallback path. All other retry, backoff, Retry-After parsing, and shared 429 coordination live below `graph` in the retry/HTTP-profile layer.
 
@@ -916,7 +916,7 @@ names it in the transport's log as `preauth:copy status`, never by its URL,
 and it carries the User-Agent (R-6.8.17, R-6.8.18,
 `TestPollCopyStatus_RetryLogNeverNamesTheMonitorURL`).
 
-Pre-authenticated requests (upload chunks, downloads) go through `httpClient.Do()` directly. The `doPreAuth` helper sets `req.GetBody` using the `makeReq` factory so `RetryTransport` can rewind request bodies between attempts (e.g., `io.SectionReader` for upload chunks). It also attaches a request-scoped redacted log target such as `preauth:upload chunk`, so transport retry logs never emit the pre-authenticated URL itself. Transport failures come back from `http.Client.Do` as `*url.Error`, whose text embeds the full request URL; `dispatchRequest` scrubs it to scheme and host (`redactURLError`) before the error is wrapped, so surfaced error text and logs never carry the credential either. Implements: R-6.8.17 [verified]
+Pre-authenticated requests (upload chunks, downloads) go through `httpClient.Do()` directly. The `doPreAuth` helper sets `req.GetBody` using the `makeReq` factory so `RetryTransport` can rewind request bodies between attempts (e.g., `io.SectionReader` for upload chunks). It also attaches a request-scoped redacted log target such as `preauth:upload chunk`, so transport retry logs never emit the pre-authenticated URL itself. Transport failures come back from `http.Client.Do` as `*url.Error`, whose text embeds the full request URL; `dispatchRequest` scrubs it to scheme and host (`redactURLError`) before the error is wrapped, so surfaced error text and logs never carry the credential either. Implements: R-6.8.17
 
 ## Refresh Across Processes
 
@@ -986,7 +986,7 @@ install's lock, and waits for the lock even when the login was canceled
 
 ## 401 Token Refresh
 
-Implements: R-6.8.14 [verified], R-6.6.34 [verified]
+Implements: R-6.8.14, R-6.6.34
 
 Transparent token refresh on 401 inside `doOnce()`, independent of retry transport. On 401: refresh token → retry once. If still 401 → return `ErrUnauthorized` (fatal). Auth refresh is lifecycle management, not transient retry — it works regardless of whether the HTTP client has a `RetryTransport`.
 

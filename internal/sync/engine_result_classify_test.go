@@ -21,7 +21,7 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 )
 
-// Validates: R-2.10.4, R-2.10.7, R-2.10.8, R-2.11.7
+// Validates: R-2.10.4, R-2.10.7, R-2.10.8, R-2.11.7, R-6.8.15
 func TestIssueTypeForHTTPResult_RepresentativeMappings(t *testing.T) {
 	t.Parallel()
 
@@ -647,7 +647,7 @@ func TestShouldHandleLocalPermission_IncludesReadOnlyFilesystem(t *testing.T) {
 	})))
 }
 
-// Validates: R-2.10.64, R-2.10.65, R-2.10.66, R-2.10.67
+// Validates: R-2.10.64, R-2.10.65, R-2.10.66, R-2.10.67, R-6.8.15
 func TestClassifyResult_ServerAnswerTable(t *testing.T) {
 	t.Parallel()
 

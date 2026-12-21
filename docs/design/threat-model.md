@@ -1,6 +1,6 @@
 # Threat Model
 
-Implements: R-6.10.7 [verified]
+Implements: R-6.10.7
 
 ## Verified By
 

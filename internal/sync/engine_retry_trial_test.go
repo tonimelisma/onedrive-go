@@ -146,7 +146,7 @@ func TestReleaseDueHeldTrialsNow_DoesNotConsultDurableBlockedRetryRowsWithoutHel
 	assert.True(t, retryRows[0].Blocked)
 }
 
-// Validates: R-2.10.33
+// Validates: R-2.10.33, R-2.10.41
 func TestClearRetryWorkOnSuccess_RemovesResolvedRetryRow(t *testing.T) {
 	t.Parallel()
 

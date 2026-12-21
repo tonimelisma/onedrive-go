@@ -2,7 +2,7 @@
 
 GOVERNS: internal/synctree/*.go, internal/localtrash/*.go, internal/fsroot/*.go, internal/localpath/*.go, internal/perf/*.go, internal/devtool/*.go, internal/errclass/*.go, internal/sharedref/*.go, internal/authstate/*.go, internal/synctest/*.go, internal/namekey/*.go, internal/panicguard/*.go, internal/filelock/*.go, internal/humanunit/*.go, internal/sync/internal/syncfixture/*.go, internal/sync/internal/syncstoretest/*.go
 
-Implements: R-6.2.2 [verified], R-6.3.1 [verified], R-6.6.17 [verified], R-6.10.1 [verified], R-6.10.32 [verified], R-6.10.33 [verified], R-6.10.34 [verified], R-6.10.36 [verified], R-6.10.37 [verified], R-6.10.38 [verified], R-6.10.39 [cancelled], R-6.10.40 [verified], R-6.10.41 [verified], R-6.10.2 [verified], R-6.10.5 [verified], R-6.10.7 [verified], R-6.10.8 [verified], R-6.10.9 [verified], R-6.10.11 [verified], R-6.10.12 [verified], R-6.10.13 [verified], R-6.10.16 [verified], R-6.10.17 [verified], R-6.10.22 [verified], R-6.10.23 [verified], R-6.10.24 [verified], R-6.10.25 [verified], R-6.10.26 [verified], R-6.10.27 [verified], R-6.10.28 [verified], R-6.10.29 [verified], R-6.3.10 [verified], R-6.6.38 [verified]
+Implements: R-6.2.2, R-6.3.1, R-6.6.17, R-6.10.1, R-6.10.32, R-6.10.33, R-6.10.34, R-6.10.36, R-6.10.37, R-6.10.38, R-6.10.39, R-6.10.40, R-6.10.41, R-6.10.2, R-6.10.5, R-6.10.7, R-6.10.8, R-6.10.9, R-6.10.11, R-6.10.12, R-6.10.13, R-6.10.16, R-6.10.17, R-6.10.22, R-6.10.23, R-6.10.24, R-6.10.25, R-6.10.26, R-6.10.27, R-6.10.28, R-6.10.29, R-6.3.10, R-6.6.38
 
 ## Verified By
 
@@ -43,7 +43,7 @@ Implements: R-6.2.2 [verified], R-6.3.1 [verified], R-6.6.17 [verified], R-6.10.
 
 ## Package Structure
 
-Implements: R-6.1.4 [target], R-6.1.5 [target], R-6.9.1 [verified]
+Implements: R-6.1.4, R-6.1.5, R-6.9.1
 
 ```
 .                             Root package (thin process entrypoint)
@@ -821,6 +821,11 @@ Static verification is a first-class architectural constraint, not a best-effort
   other's; two requirements once shared R-2.8.12 and every check passed. The
   check names each line that declares a duplicated ID
   (`TestRequirementTraceability_RefusesAnIDDefinedTwice`).
+  Status: each criterion ends with one status of the legend, wrapped lines
+  included (`TestFindRequirementViolations_ReadsTheStatusOfAWrappedCriterion`,
+  `TestFindRequirementViolations_EveryCriterionEndsWithAStatusOfTheLegend`),
+  and an `Implements:` line names IDs alone, since the requirement line owns
+  the status (`TestFindRequirementViolations_ADesignDocRepeatsNoStatus`).
 - Every mutex states what it guards, and `devtool verify` fails when one does
   not. Which data a mutex protects is never inferable from the declaration:
   field order suggests an answer that is frequently wrong. The rule was written

@@ -2,7 +2,7 @@
 
 GOVERNS: internal/retry/backoff.go, internal/retry/doc.go, internal/retry/jitter.go, internal/retry/named.go, internal/retry/notices.go, internal/retry/policy.go, internal/retry/retry_after.go, internal/retry/throttle_gate.go, internal/retry/transport.go, internal/retry/unreached.go
 
-Implements: R-6.8.1 [verified], R-6.8.2 [verified], R-6.8.6 [verified], R-6.8.7 [designed], R-6.8.8 [verified], R-6.8.19 [verified], R-6.8.10 [designed], R-6.8.11 [designed], R-6.6.8 [verified], R-2.10.3 [designed], R-2.10.5 [designed], R-2.10.6 [designed], R-2.10.7 [designed], R-2.10.8 [designed], R-2.10.14 [designed], R-6.8.16 [designed], R-6.10.6 [verified], R-6.10.35 [verified]
+Implements: R-6.8.1, R-6.8.2, R-6.8.6, R-6.8.7, R-6.8.8, R-6.8.19, R-6.8.10, R-6.8.11, R-6.6.8, R-2.10.3, R-2.10.5, R-2.10.6, R-2.10.7, R-2.10.8, R-2.10.14, R-6.8.16, R-6.10.6, R-6.10.35
 
 ## Overview
 
