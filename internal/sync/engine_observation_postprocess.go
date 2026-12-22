@@ -48,16 +48,18 @@ func (rt *watchRuntime) applyRemoteObservationBatch(
 	}
 
 	commitToken := ""
-	progress := *batch
 	if batch.Source == syncobserve.RemoteObservationBatchPrimaryWatch && !batch.MarkFullRemoteRefresh {
 		commitToken = batch.CursorToken
-		progress.CursorToken = ""
 	}
 
 	if len(batch.Observed) > 0 || commitToken != "" {
-		if err := rt.commitObservedItems(ctx, batch.Observed, commitToken); err != nil {
+		if err := rt.commitObservedItems(ctx, batch, commitToken); err != nil {
 			return fmt.Errorf("commit remote observations: %w", err)
 		}
+	}
+	progress := *batch
+	if commitToken != "" {
+		progress.CursorToken = ""
 	}
 
 	// Watch mode must rearm the live refresh timer in the same control path that

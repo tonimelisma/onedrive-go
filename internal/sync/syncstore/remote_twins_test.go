@@ -1,6 +1,7 @@
 package syncstore
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -149,6 +150,55 @@ func TestCommitObservation_RemoteTwinRecoversWhenOneIsDeletedOrRenamed(t *testin
 			assert.Equal(t, "renamed.txt", readRemoteStateRow(t, mgr.db, renamed.moved).Path)
 			assert.Equal(t, syncfixture.RemoteTwinPath, readRemoteStateRow(t, mgr.db, renamed.stays).Path)
 			assert.Empty(t, twinIssuePaths(t, mgr))
+		})
+	}
+}
+
+// Validates: R-2.17.2
+//
+// A new item at the path another one is recorded at tells that the other is
+// gone, unless the window reports where it, or a folder above it, went.
+func TestCommitObservationWindow_MissesADeleteWhenAnItemIsAtAnUnreportedOnesPath(t *testing.T) {
+	t.Parallel()
+
+	driveID := driveid.New(syncfixture.TestDriveID)
+	file := func(id, parent, at string) syncdomain.ObservedItem {
+		return syncdomain.ObservedItem{DriveID: driveID, ItemID: id, ParentID: parent, Path: at, ItemType: syncdomain.ItemTypeFile, Hash: "h-" + id, Size: 1}
+	}
+	folder := func(id, at string) syncdomain.ObservedItem {
+		return syncdomain.ObservedItem{DriveID: driveID, ItemID: id, ParentID: "root", Path: at, ItemType: syncdomain.ItemTypeFolder}
+	}
+	deleted := func(item syncdomain.ObservedItem) syncdomain.ObservedItem {
+		item.IsDeleted = true
+		return item
+	}
+	created := file("new", "root", "docs/a.txt")
+
+	for name, tc := range map[string]struct {
+		window []syncdomain.ObservedItem
+		want   bool
+	}{
+		"the window is silent about the recorded item": {window: []syncdomain.ObservedItem{created}, want: true},
+		"both are reported":                            {window: []syncdomain.ObservedItem{file("a", "docs", "docs/a.txt"), created}},
+		"the recorded item moved away":                 {window: []syncdomain.ObservedItem{created, file("a", "root", "b.txt")}},
+		"the recorded item is reported deleted":        {window: []syncdomain.ObservedItem{deleted(file("a", "docs", "docs/a.txt")), created}},
+		"its folder moved away with it":                {window: []syncdomain.ObservedItem{folder("docs", "old"), created}},
+		"the item at its path is a deleted one":        {window: []syncdomain.ObservedItem{deleted(created)}},
+		"a path nothing holds":                         {window: []syncdomain.ObservedItem{file("new", "docs", "docs/b.txt")}},
+		"nothing changed":                              {},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			mgr := newTestStore(t)
+			require.NoError(t, mgr.CommitObservation(t.Context(), []syncdomain.ObservedItem{folder("docs", "docs"), file("a", "docs", "docs/a.txt")}, "t1", driveID))
+			// The same window again answers the same: a pass that failed after
+			// the commit reads it once more.
+			for range 2 {
+				missing, err := mgr.CommitObservationWindow(t.Context(), slices.Clone(tc.window), "t2", driveID)
+				require.NoError(t, err)
+				assert.Equal(t, tc.want, missing)
+			}
 		})
 	}
 }

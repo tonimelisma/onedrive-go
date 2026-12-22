@@ -369,14 +369,14 @@ func TestRunWatch_ProcessBatch_EmptyPlan(t *testing.T) {
 	require.NoError(t, err, "Load")
 
 	setupWatchEngine(t, eng)
-	require.NoError(t, testWatchRuntime(t, eng).commitObservedItems(ctx, []syncdomain.ObservedItem{{
+	require.NoError(t, testWatchRuntime(t, eng).commitObservedItems(ctx, &syncobserve.RemoteObservationBatch{Observed: []syncdomain.ObservedItem{{
 		DriveID:  driveID,
 		ItemID:   "item-as",
 		Path:     "already-synced.txt",
 		ItemType: syncdomain.ItemTypeFile,
 		Hash:     contentHash,
 		Size:     5,
-	}}, ""))
+	}}}, ""))
 
 	rt := testWatchRuntime(t, eng)
 	applied, err := rt.runSteadyStateReplan(ctx, &watchPipeline{

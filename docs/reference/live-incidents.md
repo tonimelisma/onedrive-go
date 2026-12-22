@@ -348,9 +348,9 @@ the product fix and the broader tests named, not on a dedicated test.
   change list reports the deleted folder alone, which means nothing to this
   client, so the old item stayed recorded at `c.md` until the daily full check
   and held the new one back.
-- Fix: a new item at the path of a synced one that the same window says
-  nothing about makes the full check due within 15 minutes
-  (`deltaWindowTakesAnUnreportedItemsPath`,
+- Fix: a new item at the path another one is recorded at, and that the same
+  window says nothing about, makes the full check due within 15 minutes
+  (`windowMissesADeleteTx`,
   `TestRunOnce_NewItemAtThePathOfAnItemDeletedInAnUnsyncedFolderIsDownloaded`).
 
 ## LI-20261221-36: A folder moved below new folders at its own path and at the path of a folder in it never moved on OneDrive
