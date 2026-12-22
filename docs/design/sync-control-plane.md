@@ -514,7 +514,11 @@ arms one timer for the earliest pending restart and reconciles when it fires,
 so a backed-off drive does not wait for the next reconcile tick. The exit is
 logged once per distinct error as "Stopped syncing <drive>; retrying in <delay>"
 (a lost sync folder is INFO, because the restart's start failure is what gets
-announced). A final drain the orchestrator canceled sends no event, so
+announced). A final drain that ends without an error but leaves the folder in
+place, or whose acknowledgement or cleanup fails, waits the same way
+(`reportUnfinishedFinalDrain`), and however long it ran it never starts the
+sequence over: it is a full reconcile, and with no wait it would run back to
+back for as long as one file holds the folder. A final drain the orchestrator canceled sends no event, so
 reloads and parent changes never surface "context canceled".
 
 Every runner gets a generation from a counter the RunWatch goroutine owns

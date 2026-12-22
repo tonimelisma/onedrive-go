@@ -1352,12 +1352,13 @@ func TestHandleFinalDrainWatchRunnerEvent_DoesNotAckParentWhenDrainErrs(t *testi
 		mount: childMount,
 	}
 
-	orch.handleFinalDrainWatchRunnerEvent(t.Context(), runners, wr, watchRunnerEvent{
+	err = orch.handleFinalDrainWatchRunnerEvent(t.Context(), runners, wr, watchRunnerEvent{
 		mountID: childMount.id(),
 		report:  &syncengine.Report{},
 		err:     fmt.Errorf("opening child root: %w", syncdomain.ErrMountRootUnavailable),
 	}, childWork)
 
+	require.ErrorIs(t, err, errFinalDrainKept)
 	assert.Equal(t, 0, ackCount)
 	publication := childWork.latestFor(mountID(parent.CanonicalID.String()))
 	require.Len(t, publication.RunCommands, 1)

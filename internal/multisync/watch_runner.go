@@ -315,12 +315,17 @@ func (o *Orchestrator) handleWatchRunnerEvent(
 		}
 	}
 
+	var drainErr error
 	if wr.mount.isFinalDrainChild() {
-		o.handleFinalDrainWatchRunnerEvent(ctx, runners, wr, event, childWork)
+		drainErr = o.handleFinalDrainWatchRunnerEvent(ctx, runners, wr, event, childWork)
 	}
 
-	if event.err != nil && ctx.Err() == nil {
+	switch {
+	case ctx.Err() != nil:
+	case event.err != nil:
 		o.reportWatchRunnerExit(wr, event.err)
+	case drainErr != nil:
+		o.reportUnfinishedFinalDrain(ctx, wr, drainErr)
 	}
 
 	return o.reconcileWatchRunners(ctx, mode, opts, runners, runnerEvents, childWork)
@@ -356,6 +361,26 @@ func (o *Orchestrator) reportWatchRunnerExit(wr *watchRunner, err error) {
 	}
 }
 
+// reportUnfinishedFinalDrain makes a final drain that ran without an error but
+// did not finish wait like a failed runner, so it does not check OneDrive in
+// full again and again for as long as something holds it. How long the drain
+// ran does not start the waits over: a full check of a large folder is no
+// sign of progress. What holds a kept folder is reported where it is found
+// (reportKeptFinalDrains); a failure to finish is warned about once per
+// distinct error.
+func (o *Orchestrator) reportUnfinishedFinalDrain(ctx context.Context, wr *watchRunner, err error) {
+	delay, isNew := o.recordRunnerFailure(wr.mount.id(), time.Time{}, err)
+	level := slog.LevelDebug
+	if isNew && !errors.Is(err, errFinalDrainKept) {
+		level = slog.LevelWarn
+	}
+	o.logger.Log(ctx, level,
+		fmt.Sprintf("Couldn't finish removing shortcut %s; retrying in %s",
+			wr.mount.label(), humanunit.Duration(delay, humanunit.Wait)),
+		slog.Any("error", err),
+	)
+}
+
 // parentSnapshotEventIsCurrent accepts a parent snapshot event only from the
 // parent runner now running under its mount ID, and only while the snapshot
 // is still the one cached for that parent. Equal content is not enough: a
@@ -379,19 +404,22 @@ func parentSnapshotEventIsCurrent(
 	return syncshortcut.ShortcutChildWorkSnapshotsEqual(childWork.latestFor(event.mountID), eventSnapshot)
 }
 
+// errFinalDrainKept is a final drain that ran and left the removed shared
+// folder's local copy in place.
+var errFinalDrainKept = errors.New("the final sync has not finished cleanly")
+
+// handleFinalDrainWatchRunnerEvent finishes the removal of a shared folder
+// whose final drain ended, and returns why the removal is not finished.
 func (o *Orchestrator) handleFinalDrainWatchRunnerEvent(
 	ctx context.Context,
 	runners map[mountID]*watchRunner,
 	wr *watchRunner,
 	event watchRunnerEvent,
 	childWork *parentChildWorkSnapshots,
-) {
+) error {
 	decisions, err := o.buildRuntimeWorkSet(ctx, o.cfg.StandaloneMounts, o.cfg.InitialStartupResults, childWork)
 	if err != nil {
-		o.logger.Warn(fmt.Sprintf("Couldn't finish removing shortcut %s; will retry", wr.mount.label()),
-			slog.Any("error", err),
-		)
-		return
+		return err
 	}
 	report := &MountReport{
 		SelectionIndex: wr.mount.selectionIndex(),
@@ -408,17 +436,17 @@ func (o *Orchestrator) handleFinalDrainWatchRunnerEvent(
 		childWork,
 	)
 	if err != nil {
-		o.logger.Warn(fmt.Sprintf("Couldn't finish removing shortcut %s; will retry", wr.mount.label()),
-			slog.Any("error", err),
-		)
-		return
+		return err
 	}
-	if finalized {
-		o.logger.Info("Finished removing shortcut",
-			slog.String("shortcut", wr.mount.label()),
-			slog.String("mount_id", event.mountID.String()),
-		)
+	if !finalized {
+		return errFinalDrainKept
 	}
+	o.logger.Info("Finished removing shortcut",
+		slog.String("shortcut", wr.mount.label()),
+		slog.String("mount_id", event.mountID.String()),
+	)
+
+	return nil
 }
 
 // watchParentAckers maps each running drive to the handle its shortcut
