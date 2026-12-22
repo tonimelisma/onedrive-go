@@ -37,3 +37,19 @@ func TestPanicOnMessage_PanicsOnlyOnItsMessage(t *testing.T) {
 	assert.True(t, capture.Contains("calm"), "every other record reaches the next handler")
 	assert.False(t, capture.Contains("boom"))
 }
+
+// Validates: R-6.3.10
+func TestLogCapture_FindsRecordsByMessageAndPath(t *testing.T) {
+	t.Parallel()
+
+	capture, logger := NewLogCapture()
+	logger.Info("moved", slog.String("path", "a.txt"))
+	logger.Info("moved", slog.String("path", "b.txt"))
+	logger.Info("kept", slog.String("path", "a.txt"))
+
+	assert.Len(t, capture.With("moved"), 2)
+	assert.Empty(t, capture.With("mov"), "the whole message has to match")
+	about := capture.About("moved", "b.txt")
+	require.Len(t, about, 1)
+	assert.Equal(t, "b.txt", about[0].Attrs["path"])
+}

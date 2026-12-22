@@ -167,13 +167,6 @@ func treeListing(t *testing.T, root string) []string {
 	return listing
 }
 
-func writeTestFile(t *testing.T, path, content string) {
-	t.Helper()
-
-	require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o700))
-	require.NoError(t, os.WriteFile(path, []byte(content), 0o600))
-}
-
 // A start that finds no leftover changes nothing, whatever else the tree
 // holds, and says nothing above Debug.
 //
@@ -182,9 +175,9 @@ func TestRestoreSpellingRenameLeftovers_NoLeftoverTouchesNothing(t *testing.T) {
 	t.Parallel()
 
 	root := t.TempDir()
-	writeTestFile(t, filepath.Join(root, "A.txt"), "alpha\n")
-	writeTestFile(t, filepath.Join(root, "Docs", "b.txt"), "beta\n")
-	writeTestFile(t, filepath.Join(root, "Docs", ".onedrive-go.spelling"), "not a leftover: no plain name\n")
+	syncfixture.WriteTestFile(t, root, "A.txt", "alpha\n")
+	syncfixture.WriteTestFile(t, root, "Docs/b.txt", "beta\n")
+	syncfixture.WriteTestFile(t, root, "Docs/.onedrive-go.spelling", "not a leftover: no plain name\n")
 	require.NoError(t, os.MkdirAll(filepath.Join(root, "Empty"), 0o700))
 	before := treeListing(t, root)
 	logger, logs := syncfixture.NewCapturedLogger()
@@ -205,8 +198,8 @@ func TestRestoreSpellingRenameLeftovers_PutsBackFilesAndFolders(t *testing.T) {
 	t.Parallel()
 
 	root := t.TempDir()
-	writeTestFile(t, filepath.Join(root, "Docs", spellingLeftoverName("Report.txt")), "report\n")
-	writeTestFile(t, filepath.Join(root, spellingLeftoverName("Photos"), "one.jpg"), "one\n")
+	syncfixture.WriteTestFile(t, root, filepath.Join("Docs", spellingLeftoverName("Report.txt")), "report\n")
+	syncfixture.WriteTestFile(t, root, filepath.Join(spellingLeftoverName("Photos"), "one.jpg"), "one\n")
 
 	restoreSpellingRenameLeftovers(t.Context(), syncfixture.MustOpenSyncTree(t, root),
 		syncdomain.ContentFilterConfig{}, nil, syncfixture.TestLogger(t))
@@ -230,9 +223,9 @@ func TestRestoreSpellingRenameLeftovers_KeepsWhatItCannotPutBack(t *testing.T) {
 	t.Parallel()
 
 	root := t.TempDir()
-	writeTestFile(t, filepath.Join(root, "a.txt"), "other spelling\n")
-	writeTestFile(t, filepath.Join(root, spellingLeftoverName("A.txt")), "leftover\n")
-	writeTestFile(t, filepath.Join(root, spellingLeftoverName("v-2")), "numbered\n")
+	syncfixture.WriteTestFile(t, root, "a.txt", "other spelling\n")
+	syncfixture.WriteTestFile(t, root, spellingLeftoverName("A.txt"), "leftover\n")
+	syncfixture.WriteTestFile(t, root, spellingLeftoverName("v-2"), "numbered\n")
 	before := treeListing(t, root)
 	logger, logs := syncfixture.NewCapturedLogger()
 
@@ -260,7 +253,7 @@ func TestRestoreSpellingRenameLeftovers_RemovesATemporaryNameTheFileWasPutBackBe
 	root := t.TempDir()
 	leftover := filepath.Join(root, "Docs", spellingLeftoverName("A.txt"))
 	plain := filepath.Join(root, "Docs", "A.txt")
-	writeTestFile(t, leftover, "alpha\n")
+	syncfixture.WriteTestFile(t, filepath.Dir(leftover), filepath.Base(leftover), "alpha\n")
 	logger, logs := syncfixture.NewCapturedLogger()
 	tree := syncfixture.MustOpenSyncTree(t, root)
 
@@ -285,8 +278,8 @@ func TestRestoreSpellingRenameLeftovers_KeepsALeftoverBesideADifferentFileOfItsN
 	t.Parallel()
 
 	root := t.TempDir()
-	writeTestFile(t, filepath.Join(root, "A.txt"), "alpha\n")
-	writeTestFile(t, filepath.Join(root, spellingLeftoverName("A.txt")), "alpha\n")
+	syncfixture.WriteTestFile(t, root, "A.txt", "alpha\n")
+	syncfixture.WriteTestFile(t, root, spellingLeftoverName("A.txt"), "alpha\n")
 	before := treeListing(t, root)
 	logger, logs := syncfixture.NewCapturedLogger()
 
@@ -307,9 +300,9 @@ func TestRestoreSpellingRenameLeftovers_LeavesFoldersSyncDoesNotObserveAlone(t *
 	t.Parallel()
 
 	root := t.TempDir()
-	writeTestFile(t, filepath.Join(root, "Ignored", spellingLeftoverName("x.txt")), "ignored\n")
-	writeTestFile(t, filepath.Join(root, "Shared", spellingLeftoverName("y.txt")), "shared\n")
-	writeTestFile(t, filepath.Join(root, spellingLeftoverName("z.tmp")), "junk\n")
+	syncfixture.WriteTestFile(t, root, filepath.Join("Ignored", spellingLeftoverName("x.txt")), "ignored\n")
+	syncfixture.WriteTestFile(t, root, filepath.Join("Shared", spellingLeftoverName("y.txt")), "shared\n")
+	syncfixture.WriteTestFile(t, root, spellingLeftoverName("z.tmp"), "junk\n")
 	before := treeListing(t, root)
 
 	restoreSpellingRenameLeftovers(t.Context(), syncfixture.MustOpenSyncTree(t, root),

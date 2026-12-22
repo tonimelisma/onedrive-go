@@ -56,16 +56,6 @@ func TestExecutePreparedPlan_APassThatEndsAtItsFirstDispatchLeavesItsWork(t *tes
 	assert.Equal(t, LeftWork{WillRetry: len(runtime.Plan.Actions)}, report.LeftWork())
 }
 
-// lastPassTestThrottle answers OneDrive's 429 with a Retry-After.
-func lastPassTestThrottle(retryAfter time.Duration) error {
-	return &graph.GraphError{
-		StatusCode: http.StatusTooManyRequests,
-		Code:       "activityLimitReached",
-		Err:        graph.ErrThrottled,
-		RetryAfter: retryAfter,
-	}
-}
-
 // throttledUploadTestEngine is an engine with two new local files and a
 // remote whose first two uploads, made together, are refused by a 30 s
 // throttle; answer decides every later upload, by its number from 3 on.
@@ -95,7 +85,7 @@ func throttledUploadTestEngine(
 			case <-bothIn:
 			case <-time.After(synctest.EventWait):
 			}
-			return nil, lastPassTestThrottle(30 * time.Second)
+			return nil, throttledFor(30 * time.Second)
 		}
 		if err := answer(call); err != nil {
 			return nil, err
@@ -129,7 +119,7 @@ func TestRunOnce_APauseThatRefusesItsTrialAgainLeavesEachFileOnce(t *testing.T) 
 
 	eng, remote := throttledUploadTestEngine(t, func(call int32) error {
 		if call == 3 {
-			return lastPassTestThrottle(time.Hour)
+			return throttledFor(time.Hour)
 		}
 		return nil
 	})

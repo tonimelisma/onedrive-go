@@ -1838,12 +1838,7 @@ func TestLeaveOutNewLocalItems_KeepsTheNewFoldersAnAdmittedMoveNeeds(t *testing.
 		"folder_create New/Deeper/Deepest",
 		"local_move New/Deeper/Deepest/moved.txt",
 	}, paths, "only the new file beside the moved one is left out")
-	var leftOut []synctest.CapturedRecord
-	for _, record := range capture.Records() {
-		if record.Message == "plan of a tree being released leaves out items new to it" {
-			leftOut = append(leftOut, record)
-		}
-	}
+	leftOut := capture.With("plan of a tree being released leaves out items new to it")
 	require.Len(t, leftOut, 1)
 	assert.Equal(t, slog.LevelDebug, leftOut[0].Level)
 	assert.Equal(t, "1", leftOut[0].Attrs["left_out"])

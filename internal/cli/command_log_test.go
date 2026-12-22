@@ -23,15 +23,10 @@ import (
 func requireLogRecord(t *testing.T, capture *synctest.LogCapture, message string) map[string]string {
 	t.Helper()
 
-	var found []map[string]string
-	for _, record := range capture.Records() {
-		if record.Message == message {
-			found = append(found, record.Attrs)
-		}
-	}
+	found := capture.With(message)
 	require.Len(t, found, 1, "records %q among %v", message, capture.Records())
 
-	return found[0]
+	return found[0].Attrs
 }
 
 // writeDebugLogConfig writes a config with one drive that logs at debug
