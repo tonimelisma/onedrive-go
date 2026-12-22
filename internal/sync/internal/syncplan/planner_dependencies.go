@@ -319,7 +319,8 @@ func addParentFolderDep(deps []int, idx int, a *syncdomain.Action, actions []syn
 
 	parentDir = filepath.ToSlash(parentDir)
 
-	if fcIdx, ok := index.folderCreateIdx[parentDir]; ok && fcIdx != idx && !landsInAFolderMovingAway(a, parentDir, actions, index) {
+	if fcIdx, ok := index.folderCreateIdx[parentDir]; ok && fcIdx != idx &&
+		!landsInAFolderMovingAway(a, parentDir, actions, index) && !landsInAFolderAMoveCarries(a, actions, index) {
 		deps = append(deps, fcIdx)
 	}
 
@@ -342,6 +343,29 @@ func landsInAFolderMovingAway(a *syncdomain.Action, parentDir string, actions []
 	return slices.ContainsFunc(index.movesByOldPath[parentDir], func(moveIdx int) bool {
 		return actions[moveIdx].Type == syncdomain.ActionLocalMove
 	})
+}
+
+// landsInAFolderAMoveCarries reports a move that runs inside a folder before
+// that folder's own move of the plan carries both on
+// (landsInTheFolderMoveCarries): the folder there now is its parent, not a
+// folder a create makes at the path once it has left. Here docs moved into
+// photos, a new docs was made, photos moved into it as docs/x, and a new photos
+// was made: docs's move onto photos/docs waited for the new photos, the new
+// photos for photos to leave, photos for the new docs, and that one for docs to
+// leave, a cycle that dropped all four on every pass.
+func landsInAFolderAMoveCarries(a *syncdomain.Action, actions []syncdomain.Action, index *dependencyIndex) bool {
+	if !isMoveAction(a) {
+		return false
+	}
+	for parent := range pathAncestors(a.Path) {
+		if slices.ContainsFunc(index.movesByOldPath[parent], func(moveIdx int) bool {
+			return landsInTheFolderMoveCarries(a, &actions[moveIdx])
+		}) {
+			return true
+		}
+	}
+
+	return false
 }
 
 // addConflictCopyDep makes a local create at a path wait for the conflict copy

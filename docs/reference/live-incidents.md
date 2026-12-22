@@ -69,6 +69,7 @@ the product fix and the broader tests named, not on a dedicated test.
 | LI-20261221-27 | The model read a folder kept until the daily full check as non-convergence when OneDrive replaced the new folder holding it | fixed | test bug | 2026-12-21 | no |
 | LI-20261221-28 | A hard link moved into the folder replacing its twin held the twin's delete on OneDrive on every pass | fixed | product bug | 2026-12-21 | no |
 | LI-20261221-29 | The model looked for a case variant's local file at its own path after the engine kept its folder apart as a conflict copy | fixed | test bug | 2026-12-21 | no |
+| LI-20261221-31 | Two folders moved into each other here and made again never moved on OneDrive | fixed | product bug | 2026-12-22 | no |
 | LI-20261221-30 | A file leaving a moving folder for the path of a file that follows the folder closed a cycle dropped on every pass | fixed | product bug | 2026-12-21 | no |
 | LI-20261221-19 | A file OneDrive made where a file moved away here was planned for deletion with its folder | fixed | product bug | 2026-12-21 | no |
 | LI-20261221-22 | A file moved inside a rotation through nesting made here closed a cycle with the rotation's moves on OneDrive | fixed | product bug | 2026-12-21 | no |
@@ -311,6 +312,23 @@ the product fix and the broader tests named, not on a dedicated test.
 - Fix: a baseline update that carries an old path is a re-key whatever that
   path is (`TestRunOnce_ARekeyOntoItsOwnPathRecordsNoUnseenEdit`,
   `TestPublicationMutation_ARekeyRecordsNoUnseenEdit`).
+
+## LI-20261221-31: Two folders moved into each other here and made again never moved on OneDrive
+
+- Seen: seed 4820004 of `TestRunOnce_RandomizedBidirectionalEditsConverge` and
+  `TestModel_ChaosGraphConverges` in Linux seed sweeps of 2026-12-21: "sync did
+  not converge".
+- Evidence: "planner dropped an action caught in a dependency cycle" for the
+  same moves and folder creates on every pass.
+- Cause: here `docs` moved into `photos`, a new `docs` was made, `photos`
+  moved into it and a new `photos` was made. The move of `docs` runs inside
+  the old `photos` before that folder moves, but it also waited for the new
+  `photos`, which waits for the old one to leave its path, and so round to
+  `docs` leaving its own.
+- Fix: a move that runs inside a folder another move of the plan then carries
+  on waits for no folder create at that folder's path
+  (`landsInAFolderAMoveCarries`,
+  `TestRunOnce_FoldersMovedIntoEachOtherAndMadeAgainHereMoveOnOneDrive`).
 
 ## LI-20261221-30: A file leaving a moving folder for the path of a file that follows the folder closed a cycle dropped on every pass
 

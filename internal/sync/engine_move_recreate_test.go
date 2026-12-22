@@ -4734,3 +4734,41 @@ func TestRunOnce_AFileRenamedHereOntoAFileDeletedHereWhileOneDriveRespelledIt(t 
 	assert.Equal(t, downloadsBefore, remote.downloads)
 	requireScenarioQuietPlan(t, eng)
 }
+
+// Validates: R-2.17.1, R-2.17.6
+//
+// Here docs moves into photos as photos/docs, a new docs is made and photos
+// moves into it as docs/x, and a new photos is made. On OneDrive docs moves
+// into photos before photos leaves, as it did here. Its parent was found by
+// path, the new photos, which waits for photos to leave, photos for the new
+// docs, and the new docs for docs to leave: a cycle dropped on every pass
+// (model test seed 4820004).
+func TestRunOnce_FoldersMovedIntoEachOtherAndMadeAgainHereMoveOnOneDrive(t *testing.T) {
+	t.Parallel()
+
+	remote := newMoveScenarioRemote(driveid.New(syncfixture.EngineTestDriveID))
+	remote.addFolder("item-docs", "root", "docs")
+	remote.addFile(t, "item-a", "item-docs", "a.txt", "a\n")
+	remote.addFolder("item-photos", "root", "photos")
+	eng, syncRoot, logs := newRecreateScenarioEngine(t, remote)
+	downloadsBefore := remote.downloads
+
+	local := scenarioLocalPath(syncRoot)
+	require.NoError(t, os.Rename(local("docs"), local("photos/docs")))
+	require.NoError(t, os.Mkdir(local("docs"), 0o700))
+	require.NoError(t, os.Rename(local("photos"), local("docs/x")))
+	require.NoError(t, os.Mkdir(local("photos"), 0o700))
+
+	runs, superseded := runScenarioUntilDone(t, eng)
+	assert.Equal(t, 1, runs, "one sync finishes the moves")
+	assert.Zero(t, superseded)
+	want := map[string]string{"docs": "/", "docs/x": "/", "docs/x/docs": "/", "docs/x/docs/a.txt": "a\n", "photos": "/"}
+	assert.Equal(t, want, remote.tree(), "OneDrive")
+	assert.Equal(t, want, harnessLocalTree(t, syncRoot), "this computer")
+	assert.Equal(t, "docs/x", remote.pathOf("item-photos"))
+	assert.Equal(t, "docs/x/docs", remote.pathOf("item-docs"))
+	assert.Zero(t, remote.uploads)
+	assert.Equal(t, downloadsBefore, remote.downloads)
+	assert.NotContains(t, logs.String(), "dependency cycle")
+	requireScenarioQuietPlan(t, eng)
+}
