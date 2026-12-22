@@ -85,15 +85,6 @@ func shortcutChildArtifactCleanupClasses(err error) []shortcutChildArtifactClean
 			}
 			return
 		}
-		if typed, ok := any(current).(*shortcutChildArtifactCleanupError); ok {
-			if typed != nil {
-				if _, alreadySeen := seen[typed.class]; !alreadySeen {
-					seen[typed.class] = struct{}{}
-					classes = append(classes, typed.class)
-				}
-			}
-			return
-		}
 		type multiUnwrapper interface {
 			Unwrap() []error
 		}
@@ -162,7 +153,7 @@ func newShortcutChildArtifactCleanupExecutor(logger *slog.Logger, dataDir string
 }
 
 func (o *Orchestrator) childArtifactCleanupExecutor() shortcutChildArtifactCleanupExecutor {
-	if o == nil || o.artifactCleanup.remove == nil {
+	if o.artifactCleanup.remove == nil {
 		return shortcutChildArtifactCleanupExecutor{}
 	}
 	return o.artifactCleanup
@@ -268,7 +259,7 @@ func (o *Orchestrator) purgeAndAcknowledgeShortcutChildArtifacts(
 
 // debugArtifactCleanup records a step of one removed shortcut's cleanup.
 func (o *Orchestrator) debugArtifactCleanup(message string, cleanup shortcutChildArtifactCleanup, attrs ...any) {
-	if o == nil || o.logger == nil {
+	if o.logger == nil {
 		return
 	}
 	o.logger.Debug(message, append([]any{
@@ -281,7 +272,7 @@ func (o *Orchestrator) recordShortcutCleanupDiagnostic(
 	source shortcutChildArtifactCleanupSource,
 	err error,
 ) {
-	if o == nil || err == nil {
+	if err == nil {
 		return
 	}
 	classes := shortcutChildArtifactCleanupClasses(err)
@@ -308,9 +299,6 @@ func (o *Orchestrator) recordShortcutCleanupDiagnostic(
 }
 
 func (o *Orchestrator) clearShortcutCleanupDiagnostics(source shortcutChildArtifactCleanupSource) {
-	if o == nil {
-		return
-	}
 	o.statusMu.Lock()
 	defer o.statusMu.Unlock()
 	if len(o.shortcutCleanupDiagnostics) == 0 {
@@ -327,9 +315,6 @@ func (o *Orchestrator) clearShortcutCleanupDiagnostics(source shortcutChildArtif
 }
 
 func (o *Orchestrator) shortcutCleanupDiagnosticSnapshot() []synccontrol.ShortcutCleanupDiagnostic {
-	if o == nil {
-		return nil
-	}
 	o.statusMu.RLock()
 	defer o.statusMu.RUnlock()
 	return append([]synccontrol.ShortcutCleanupDiagnostic(nil), o.shortcutCleanupDiagnostics...)

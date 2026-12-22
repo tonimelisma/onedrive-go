@@ -84,6 +84,17 @@ func (dr *MountRunner) report(report *syncengine.Report, err error) *MountReport
 	}
 }
 
+// mountReport is mount's report of one outcome.
+func mountReport(mount *mountSpec, report *syncengine.Report, err error) *MountReport {
+	return &MountReport{
+		SelectionIndex: mount.selectionIndex(),
+		Identity:       mount.identity(),
+		DisplayName:    mount.displayName(),
+		Report:         report,
+		Err:            err,
+	}
+}
+
 // recoveredSyncPanic is the one place a panic recovered at a mount's
 // goroutine boundary is logged and turned into the mount's error: one-shot
 // MountRunner.run and the watch runner goroutine both use it, so a panic reads

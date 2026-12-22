@@ -1141,7 +1141,6 @@ func TestPrepareMountWork_ThreadsWebsocketConfig(t *testing.T) {
 	require.NoError(t, err)
 	require.NotNil(t, captured)
 	assert.True(t, captured.Mount.enableWebsocket())
-	assert.True(t, captured.VerifyDrive)
 	assert.NotNil(t, captured.Session)
 	assert.NotNil(t, captured.Session.Meta)
 }
@@ -1180,7 +1179,6 @@ func TestStartWatchRunner_ThreadsWebsocketConfig(t *testing.T) {
 	require.NoError(t, err)
 	require.NotNil(t, captured)
 	assert.True(t, captured.Mount.enableWebsocket())
-	assert.True(t, captured.VerifyDrive)
 	assert.NotNil(t, captured.Session)
 	assert.NotNil(t, captured.Session.Meta)
 	assert.Equal(t, rd.RemoteRootItemID, captured.Mount.remoteRootItemID())

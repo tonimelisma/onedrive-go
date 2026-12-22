@@ -454,7 +454,6 @@ func TestRunOnce_ControlSocketInUseIsReportedOnceForAllDrives(t *testing.T) {
 	failure := result.Startup.Results[0]
 	var inUse *ControlSocketInUseError
 	require.ErrorAs(t, failure.Err, &inUse)
-	assert.Equal(t, socketPath, inUse.Path)
 	assert.NotContains(t, failure.Err.Error(), socketPath)
 	assert.Contains(t, failure.Err.Error(), "another onedrive-go sync is already running")
 }

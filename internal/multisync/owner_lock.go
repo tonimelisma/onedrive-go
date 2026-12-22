@@ -20,10 +20,10 @@ const controlLockSuffix = ".lock"
 const maxOwnerLockAttempts = 8
 
 // ownerLock is the durable proof that this process owns the control socket.
-// Before it existed, ownership was "the socket file answers a dial": two
-// syncs starting together both failed to dial a stale socket, both removed
-// it, and one deleted the other's live socket, leaving two owners syncing
-// the same drives. flock is released by the kernel when the process
+// "The socket file answers a dial" is no such proof: two syncs starting
+// together can both fail to dial a stale socket and both remove it, one of
+// them the other's live socket, which leaves two owners syncing the same
+// drives. flock is released by the kernel when the process
 // dies, so a crashed owner never blocks the next one, and taking it before
 // any stale-socket removal makes that removal safe.
 type ownerLock struct {
@@ -40,7 +40,7 @@ type ownerLock struct {
 // inode just before it is unlinked and then lock that orphan. After locking,
 // the descriptor's inode is compared with the path's: a mismatch means the
 // lock is on a file nobody else will ever see, so it is dropped and retried.
-func acquireOwnerLock(path, socketPath string) (*ownerLock, error) {
+func acquireOwnerLock(path string) (*ownerLock, error) {
 	for range maxOwnerLockAttempts {
 		file, err := localpath.OpenFile(path, os.O_RDWR|os.O_CREATE, controlSocketFilePerm)
 		if err != nil {
@@ -50,7 +50,7 @@ func acquireOwnerLock(path, socketPath string) (*ownerLock, error) {
 		if locked, lockErr := filelock.TryLock(nil, int(file.Fd())); !locked {
 			closeErr := file.Close()
 			if lockErr == nil {
-				return nil, &ControlSocketInUseError{Path: socketPath}
+				return nil, &ControlSocketInUseError{}
 			}
 			return nil, errors.Join(fmt.Errorf("lock control lock %s: %w", path, lockErr), closeErr)
 		}

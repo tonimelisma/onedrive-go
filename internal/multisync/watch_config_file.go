@@ -140,8 +140,8 @@ func (w configReloadWatch) logConfigFilePresence(present bool) {
 
 // configFilePoll decides, one poll at a time, when an edit is complete. An
 // editor or os.WriteFile truncates and then writes in place, so a poll can
-// land between the two; reloading there parsed an empty or half-written file,
-// warned, and reloaded again on the next poll. A new version must therefore
+// land between the two; reloading there would parse an empty or half-written
+// file, warn, and reload again on the next poll. A new version must therefore
 // read the same on two consecutive polls before it counts.
 type configFilePoll struct {
 	last    configFileStamp

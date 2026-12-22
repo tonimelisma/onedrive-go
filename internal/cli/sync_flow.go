@@ -59,7 +59,7 @@ type syncRunOnceRunner func(
 // a held set named with no watch running is refused. handled reports that
 // the sync goes no further, with err its outcome.
 func answerOrRefuseForRunningOwner(
-	ctx context.Context, cc *CLIContext, drives []*config.ResolvedDrive, opts syncCommandOptions, controlSocketPath string,
+	ctx context.Context, cc *CLIContext, drives []*config.ResolvedDrive, opts syncCommandOptions,
 ) (handled bool, err error) {
 	probe, probeErr := probeControlOwner(ctx, cc.Logger)
 	if probeErr == nil && opts.ConfirmDeletes && probe.state == controlOwnerStateWatchOwner {
@@ -68,10 +68,10 @@ func answerOrRefuseForRunningOwner(
 	}
 	if probeErr == nil &&
 		(probe.state == controlOwnerStateWatchOwner || probe.state == controlOwnerStateOneShotOwner) {
-		return true, &multisync.ControlSocketInUseError{Path: controlSocketPath}
+		return true, &multisync.ControlSocketInUseError{}
 	}
 	if probe.state == controlOwnerStateUnresponsive {
-		return true, &multisync.ControlSocketInUseError{Path: controlSocketPath}
+		return true, &multisync.ControlSocketInUseError{}
 	}
 	if opts.HeldSet != "" {
 		return true, errHeldSetWithoutWatch
@@ -142,7 +142,7 @@ func runSyncCommand(ctx context.Context, cc *CLIContext, opts syncCommandOptions
 	// Refuse before announcing: "Checking (dry run) ~/OneDrive..." followed
 	// by "another onedrive-go sync is already running" read as a run that
 	// started and then broke.
-	if handled, ownerErr := answerOrRefuseForRunningOwner(ctx, cc, drives, opts, controlSocketPath); handled {
+	if handled, ownerErr := answerOrRefuseForRunningOwner(ctx, cc, drives, opts); handled {
 		return ownerErr
 	}
 

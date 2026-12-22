@@ -34,8 +34,8 @@ type engineRunnerAdapter struct {
 }
 
 // The adapter returns engine errors as they are. The engine already names
-// what it was doing, and this layer adds no information: a wrapper here only
-// put "run sync engine once:" in front of every per-drive error a user sees.
+// what it was doing, and this layer adds no information: a wrapper here would
+// only put "run sync engine once:" in front of every per-drive error a user sees.
 func (a engineRunnerAdapter) RunOnce(
 	ctx context.Context,
 	mode syncdomain.SyncMode,
@@ -79,7 +79,6 @@ type engineFactoryRequest struct {
 	Session       *driveops.Session
 	Mount         *mountSpec
 	Logger        *slog.Logger
-	VerifyDrive   bool
 	PerfCollector *perf.Collector
 }
 
@@ -202,7 +201,6 @@ func NewOrchestrator(cfg *OrchestratorConfig) *Orchestrator {
 				mountCfg,
 				req.Logger,
 				req.PerfCollector,
-				req.VerifyDrive,
 			)
 			if err != nil {
 				//nolint:wrapcheck // The engine names its own startup failure; the caller names the drive.

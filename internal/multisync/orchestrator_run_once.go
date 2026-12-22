@@ -185,7 +185,7 @@ func withRecoveredPanic(report *MountReport, runner *MountRunner, r any) *MountR
 // processFailureRunOnceResult reports a failure that stops the whole run
 // before any drive starts, such as another sync already owning the control
 // socket. It is one condition, so it is one result with no drive identity:
-// copying it onto every selected drive printed the same line once per drive.
+// copied onto every selected drive it would print once per drive.
 // Per-drive config failures from InitialStartupResults are left out on
 // purpose; the next run that gets past this point reports them.
 func processFailureRunOnceResult(err error) RunOnceResult {
@@ -291,7 +291,6 @@ func (o *Orchestrator) buildEngineWork(
 		Session:       session,
 		Mount:         mount,
 		Logger:        o.logger,
-		VerifyDrive:   true,
 		PerfCollector: mountCollector,
 	})
 	if engineErr != nil {
@@ -312,16 +311,23 @@ func (o *Orchestrator) buildEngineWork(
 		// The engine puts mountCollector, which rolls up to the owner
 		// aggregate and the command collector, on its own run context.
 		fn: func(c context.Context) (*syncengine.Report, error) {
-			runMode := mode
-			runOpts := opts
 			if mount.isFinalDrainChild() {
-				runMode = syncdomain.SyncBidirectional
-				runOpts.FullReconcile = true
-				runOpts.ReleaseLocalTree = true
+				return runFinalDrain(c, engine, opts)
 			}
-			return engine.RunOnce(c, runMode, runOpts)
+			return engine.RunOnce(c, mode, opts)
 		},
 	}, nil
+}
+
+// runFinalDrain is the last pass of a shared folder whose shortcut is gone: a
+// full one, in both directions whatever the run's mode, that then lets go of
+// the local tree.
+func runFinalDrain(ctx context.Context, engine engineRunner, opts syncengine.RunOptions) (*syncengine.Report, error) {
+	opts.FullReconcile = true
+	opts.ReleaseLocalTree = true
+
+	//nolint:wrapcheck // The engine error carries its own context; this layer only reports it.
+	return engine.RunOnce(ctx, syncdomain.SyncBidirectional, opts)
 }
 
 // closeRunOnceEngines closes the engines of the work items of one projection

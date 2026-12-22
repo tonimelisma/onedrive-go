@@ -94,7 +94,7 @@ const (
 // that starts, is paused, or (after a full pass) no longer appears among the
 // failures is forgotten, so a later failure is announced again.
 func (o *Orchestrator) emitStartWarning(results []MountStartupResult, scope startAnnounceScope) {
-	if o == nil || o.cfg == nil {
+	if o.cfg == nil {
 		return
 	}
 

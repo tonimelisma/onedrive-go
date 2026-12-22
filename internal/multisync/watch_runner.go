@@ -103,7 +103,6 @@ func (o *Orchestrator) startWatchRunner(
 		Session:       session,
 		Mount:         mount,
 		Logger:        o.logger,
-		VerifyDrive:   true,
 		PerfCollector: mountCollector,
 	})
 	if engineErr != nil {
@@ -205,8 +204,8 @@ func (o *Orchestrator) logWatchRunnerReturn(mount *mountSpec, generation uint64,
 // sendWatchRunnerEvent hands event to the watch loop, or drops it once
 // runnerCtx is canceled. A canceled runner's event describes a runner the
 // loop is stopping or already stopped, which the generation check would
-// ignore anyway; blocking on a full channel instead held the runner's done
-// open while the loop waited for it.
+// ignore anyway; blocking on a full channel instead would hold the
+// runner's done open while the loop waits for it.
 func sendWatchRunnerEvent(runnerCtx context.Context, runnerEvents chan<- watchRunnerEvent, event watchRunnerEvent) {
 	if runnerEvents == nil {
 		return
@@ -221,8 +220,8 @@ func sendWatchRunnerEvent(runnerCtx context.Context, runnerEvents chan<- watchRu
 // removed shortcut child, watch mode for everything else -- and is the panic
 // boundary of the runner goroutine. A panic becomes this mount's error, so
 // handleWatchRunnerEvent restarts the one mount with the usual backoff and
-// its siblings keep running; without the recover it unwound the whole process
-// past every other mount and the drain the design promises.
+// its siblings keep running; without the recover it would unwind the whole
+// process past every other mount and the drain the design promises.
 func (o *Orchestrator) runWatchRunnerEngine(
 	ctx context.Context,
 	mount *mountSpec,
@@ -242,11 +241,7 @@ func (o *Orchestrator) runWatchRunnerEngine(
 	// The engine's errors already name what it was doing; see the
 	// engineRunnerAdapter comment for why this layer adds no prefix.
 	if mount.isFinalDrainChild() {
-		//nolint:wrapcheck // The engine error carries its own context; this layer only reports it.
-		return engine.RunOnce(ctx, syncdomain.SyncBidirectional, syncengine.RunOptions{
-			FullReconcile:    true,
-			ReleaseLocalTree: true,
-		})
+		return runFinalDrain(ctx, engine, syncengine.RunOptions{})
 	}
 
 	//nolint:wrapcheck // The engine error carries its own context; this layer only reports it.
@@ -254,18 +249,10 @@ func (o *Orchestrator) runWatchRunnerEngine(
 }
 
 func (o *Orchestrator) registerMountPerfCollector(mountID string) *perf.Collector {
-	if o == nil || o.perfRuntime == nil {
-		return nil
-	}
-
 	return o.perfRuntime.RegisterMount(mountID)
 }
 
 func (o *Orchestrator) removeMountPerfCollector(mountID string) {
-	if o == nil || o.perfRuntime == nil {
-		return
-	}
-
 	o.perfRuntime.RemoveMount(mountID)
 }
 
@@ -422,13 +409,6 @@ func (o *Orchestrator) handleFinalDrainWatchRunnerEvent(
 	if err != nil {
 		return err
 	}
-	report := &MountReport{
-		SelectionIndex: wr.mount.selectionIndex(),
-		Identity:       wr.mount.identity(),
-		DisplayName:    wr.mount.displayName(),
-		Report:         event.report,
-		Err:            event.err,
-	}
 	// Another shared folder's final drain ends in its own event: here it has
 	// no report, which reads as a failed one.
 	drained := slices.DeleteFunc(decisions.Mounts, func(mount *mountSpec) bool {
@@ -437,7 +417,7 @@ func (o *Orchestrator) handleFinalDrainWatchRunnerEvent(
 	finalized, err := o.finalizeSuccessfulFinalDrainMounts(
 		ctx,
 		drained,
-		[]*MountReport{report},
+		[]*MountReport{mountReport(wr.mount, event.report, event.err)},
 		watchParentAckers(runners),
 		childWork,
 	)

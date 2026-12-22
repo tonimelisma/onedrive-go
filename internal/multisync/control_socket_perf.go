@@ -95,10 +95,6 @@ func (o *Orchestrator) controlPerfStatus(mode synccontrol.OwnerMode) synccontrol
 	status := synccontrol.PerfStatusResponse{
 		OwnerMode: mode,
 	}
-	if o == nil || o.perfRuntime == nil {
-		return status
-	}
-
 	status.Aggregate = o.perfRuntime.AggregateSnapshot()
 	status.Mounts = o.perfRuntime.SnapshotByMount()
 
@@ -106,10 +102,6 @@ func (o *Orchestrator) controlPerfStatus(mode synccontrol.OwnerMode) synccontrol
 }
 
 func (o *Orchestrator) capturePerf(ctx context.Context, opts perf.CaptureOptions) (perf.CaptureResult, error) {
-	if o == nil || o.perfRuntime == nil {
-		return perf.CaptureResult{}, perf.ErrCaptureUnavailable
-	}
-
 	//nolint:wrapcheck // perf errors already say "capture ..."; a "capture perf:" prefix only stuttered.
 	return o.perfRuntime.Capture(ctx, opts)
 }

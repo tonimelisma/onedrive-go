@@ -289,7 +289,7 @@ func (c *oneShotChildRuns) runChildrenForParent(
 		c.cache,
 	); purgeErr != nil {
 		// The report is the user-facing channel for this failure; logging it
-		// at WARN as well printed it twice.
+		// at WARN as well would print it twice.
 		c.appendReports(parentMountReport(parent, fmt.Errorf("clean up removed shortcuts: %w", purgeErr)))
 	}
 	if finalized, finalizeErr := c.orchestrator.finalizeSuccessfulFinalDrainMounts(
@@ -311,12 +311,7 @@ func (c *oneShotChildRuns) runChildrenForParent(
 // parentMountReport is a report against parent for work of its shortcuts
 // that failed outside any one shortcut's run.
 func parentMountReport(parent *mountSpec, err error) *MountReport {
-	return &MountReport{
-		SelectionIndex: parent.selectionIndex(),
-		Identity:       parent.identity(),
-		DisplayName:    parent.displayName(),
-		Err:            err,
-	}
+	return mountReport(parent, nil, err)
 }
 
 func (c *oneShotChildRuns) parentAckersFor(parentID mountID) map[mountID]shortcutChildAckHandle {

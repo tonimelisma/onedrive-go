@@ -70,7 +70,6 @@ func NewMountEngine(
 	mountCfg *EngineMountConfig,
 	logger *slog.Logger,
 	perfCollector *perf.Collector,
-	verifyDrive bool,
 ) (*Engine, error) {
 	if session == nil {
 		return nil, errors.New("sync: session is required")
@@ -108,6 +107,7 @@ func NewMountEngine(
 		ExpectedSyncRootIdentity: syncshortcut.ShortcutRootIdentityToFileIdentity(mountCfg.ExpectedSyncRootIdentity),
 		Fetcher:                  session.Meta,
 		SocketIOFetcher:          session.Meta,
+		DriveVerifier:            session.Meta,
 		Items:                    session.Meta,
 		Downloads:                session.Transfer,
 		Uploads:                  session.Transfer,
@@ -126,10 +126,6 @@ func NewMountEngine(
 		MinFreeSpace:             mountCfg.MinFreeSpace,
 		PerfCollector:            perfCollector,
 		Listeners:                mountCfg.Listeners,
-	}
-
-	if verifyDrive {
-		cfg.DriveVerifier = session.Meta
 	}
 
 	return newEngine(ctx, cfg)

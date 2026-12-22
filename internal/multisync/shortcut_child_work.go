@@ -35,7 +35,7 @@ func (o *Orchestrator) parentChildWorkSinkForMount(
 	watchEvents chan<- watchRunnerEvent,
 	notify parentChildWorkNotify,
 ) syncshortcut.ShortcutChildWorkSink {
-	if o == nil || mount == nil || mount.projectionKind() != MountProjectionStandalone {
+	if mount == nil || mount.projectionKind() != MountProjectionStandalone {
 		return nil
 	}
 

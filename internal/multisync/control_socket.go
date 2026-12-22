@@ -10,10 +10,10 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"strings"
 	"syscall"
 	"time"
 
+	"github.com/tonimelisma/onedrive-go/internal/config"
 	synccontrol "github.com/tonimelisma/onedrive-go/internal/synccontrol"
 
 	"github.com/tonimelisma/onedrive-go/internal/localpath"
@@ -113,12 +113,11 @@ type controlResponse struct {
 	confirmTarget engineRunner
 }
 
-type ControlSocketInUseError struct {
-	Path string
-}
+// ControlSocketInUseError is the refusal of a sync while another owns the
+// control socket.
+type ControlSocketInUseError struct{}
 
-// Error names the condition and the way out. The socket path is an internal
-// detail kept on the struct for diagnostics; it is not part of the message.
+// Error names the condition and the way out.
 func (e *ControlSocketInUseError) Error() string {
 	return "another onedrive-go sync is already running; stop it or wait for it to finish, then try again"
 }
@@ -147,7 +146,7 @@ func startControlSocketServer(ctx context.Context, cfg *controlServerConfig) (*c
 		return nil, err
 	}
 
-	lock, err := acquireOwnerLock(path+controlLockSuffix, path)
+	lock, err := acquireOwnerLock(path + controlLockSuffix)
 	if err != nil {
 		return nil, err
 	}
@@ -342,7 +341,7 @@ func listenControlSocket(ctx context.Context, path string) (net.Listener, error)
 	}
 
 	if controlSocketLive(ctx, path) {
-		return nil, &ControlSocketInUseError{Path: path}
+		return nil, &ControlSocketInUseError{}
 	}
 	if removeErr := localpath.Remove(path); removeErr != nil && !errors.Is(removeErr, os.ErrNotExist) {
 		return nil, fmt.Errorf("remove stale control socket %s: %w", path, removeErr)
@@ -409,7 +408,7 @@ func (s *controlSocketServer) Close(ctx context.Context) error {
 
 func removeEmptyRuntimeSocketDir(socketPath string) error {
 	dir := filepath.Dir(socketPath)
-	if filepath.Dir(dir) != filepath.Clean(os.TempDir()) || !strings.HasPrefix(filepath.Base(dir), "odgo-") {
+	if !config.IsRuntimeSocketDir(dir) {
 		return nil
 	}
 

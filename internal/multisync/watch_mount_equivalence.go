@@ -1,8 +1,6 @@
 package multisync
 
 import (
-	"slices"
-
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncshortcut"
 )
@@ -42,7 +40,7 @@ func mountSpecRuntimeEquivalent(current *mountSpec, next *mountSpec) bool {
 		current.statePath() == next.statePath() &&
 		current.enableWebsocket() == next.enableWebsocket() &&
 		current.remoteRootDeltaCapable() == next.remoteRootDeltaCapable() &&
-		contentFilterConfigsEquivalent(current.contentFilter(), next.contentFilter()) &&
+		syncdomain.ContentFilterConfigsEqual(current.contentFilter(), next.contentFilter()) &&
 		childEngineSpecsEquivalent(current, next)
 }
 
@@ -62,14 +60,4 @@ func mountSpecTuningEquivalent(current *mountSpec, next *mountSpec) bool {
 	return current.transferWorkers() == next.transferWorkers() &&
 		current.checkWorkers() == next.checkWorkers() &&
 		current.minFreeSpace() == next.minFreeSpace()
-}
-
-func contentFilterConfigsEquivalent(current syncdomain.ContentFilterConfig, next syncdomain.ContentFilterConfig) bool {
-	return slices.Equal(current.IgnoredDirs, next.IgnoredDirs) &&
-		slices.Equal(current.IncludedDirs, next.IncludedDirs) &&
-		slices.Equal(current.IgnoredPaths, next.IgnoredPaths) &&
-		current.IgnoreDotfiles == next.IgnoreDotfiles &&
-		current.IgnoreJunkFiles == next.IgnoreJunkFiles &&
-		current.FollowSymlinks == next.FollowSymlinks &&
-		current.CrossFilesystems == next.CrossFilesystems
 }
