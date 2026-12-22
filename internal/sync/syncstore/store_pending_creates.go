@@ -601,17 +601,18 @@ func movePendingCreatesTx(ctx context.Context, tx sqlTxRunner, outcome *syncdoma
 	}
 
 	oldPrefix, newPrefix := previousPath+"/", outcome.Path+"/"
+	lo, hi := prefixBounds(oldPrefix)
 	if _, err := tx.ExecContext(ctx, `DELETE FROM pending_creates
-		WHERE substr(path, 1, length(?)) = ? COLLATE BINARY
+		WHERE path >= ? AND path < ?
 			AND EXISTS (SELECT 1 FROM pending_creates taken
 				WHERE taken.path = ? || substr(pending_creates.path, length(?) + 1))`,
-		oldPrefix, oldPrefix, newPrefix, oldPrefix); err != nil {
+		lo, hi, newPrefix, oldPrefix); err != nil {
 		return fmt.Errorf("syncstore: dropping the pending creates below %s whose new path holds one: %w", previousPath, err)
 	}
 	if _, err := tx.ExecContext(ctx, `UPDATE OR IGNORE pending_creates
 		SET path = ? || substr(path, length(?) + 1)
-		WHERE substr(path, 1, length(?)) = ? COLLATE BINARY`,
-		newPrefix, oldPrefix, oldPrefix, oldPrefix); err != nil {
+		WHERE path >= ? AND path < ?`,
+		newPrefix, oldPrefix, lo, hi); err != nil {
 		return fmt.Errorf("syncstore: moving the pending creates below %s to %s: %w", previousPath, outcome.Path, err)
 	}
 

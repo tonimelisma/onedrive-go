@@ -86,9 +86,6 @@ measurements and analyses behind these rules are dated records in [research/](in
 
 [issue 1123](https://github.com/tonimelisma/onedrive-go/issues/1123) tracks the work on all of them.
 
-- Publication runs one fsync'd transaction per baseline update.
-- Per-row unprepared statements in observation commits.
-- `substr()` prefix predicates remain in the store.
 - A changed but unsynced large file is hashed on every full scan.
 - The engine model is not fully deterministic.
 - The local trash has no size cap or location setting.

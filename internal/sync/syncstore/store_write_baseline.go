@@ -720,6 +720,18 @@ func isFolderPathMove(o *syncdomain.BaselineMutation) bool {
 	return o.ItemType == syncdomain.ItemTypeFolder && o.OldPath != "" && o.OldPath != o.Path
 }
 
+// prefixBounds is the half-open range [lo, hi) of the paths that start with
+// prefix, under the BINARY collation every path column has: hi is prefix with
+// its last byte raised by one. A range seeks the path index, where a
+// substr() prefix test reads every row of the table per statement (a first
+// sync's observation windows grew with the rows already stored).
+func prefixBounds(prefix string) (lo, hi string) {
+	upper := []byte(prefix)
+	upper[len(upper)-1]++
+
+	return prefix, string(upper)
+}
+
 // repathSubtreeTx rewrites every path strictly below oldPath to sit below
 // newPath. Prefix matching uses SQLite's own length() on the bound prefix so
 // multi-byte names cut at the same character boundary they are matched on.
@@ -727,10 +739,11 @@ func isFolderPathMove(o *syncdomain.BaselineMutation) bool {
 func repathSubtreeTx(ctx context.Context, tx sqlTxRunner, table, oldPath, newPath string) error {
 	oldPrefix := oldPath + "/"
 	newPrefix := newPath + "/"
+	lo, hi := prefixBounds(oldPrefix)
 	query := `UPDATE ` + table + `
 		SET path = ? || substr(path, length(?) + 1)
-		WHERE substr(path, 1, length(?)) = ? COLLATE BINARY`
-	if _, err := tx.ExecContext(ctx, query, newPrefix, oldPrefix, oldPrefix, oldPrefix); err != nil {
+		WHERE path >= ? AND path < ?`
+	if _, err := tx.ExecContext(ctx, query, newPrefix, oldPrefix, lo, hi); err != nil {
 		return fmt.Errorf("syncstore: moving %s subtree %s -> %s: %w", table, oldPath, newPath, err)
 	}
 

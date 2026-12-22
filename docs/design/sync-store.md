@@ -377,7 +377,18 @@ is no pattern, a sibling such as `p-old` or `p.txt` stays, and non-ASCII names
 compare by their bytes (`TestApplyLocalStatePatch_SeeksThePrimaryKey`,
 `BenchmarkDeleteLocalStateSubtree`: on 100,000 rows the range removes a folder
 of 1,000 rows in 6 ms where a substr() prefix test took 44 ms, and 100
-single-file deletes in 12 ms where it took 4.4 s).
+single-file deletes in 12 ms where it took 4.4 s). Every other path-prefix
+predicate in the store is the same range (`prefixBounds`, whose upper bound is
+the prefix with its last byte raised by one, so a prefix ending in `:twin:`
+works as one ending in `/`). An observation commit also lists the shadowed
+remote twins, whose marker sits inside the path: the partial index
+`idx_remote_state_twin_shadows` (generation 31) holds those rows alone, so
+neither that list nor the check for parked rows reads the table, and a
+window costs the same however much the drive already holds
+(`TestObservationCommit_ScansNoTablePerWindow`,
+`BenchmarkCommitObservationWindow` on 100,000 rows: a watch poll's window of
+2 items took 17.4 ms with the scans and 0.28 ms without them, a window of 200
+new files 30.2 and 13.9 ms).
 
 `observation_state.local_truth_complete` records whether `local_state` is a
 complete local mirror. Full local snapshot replacement marks it complete and

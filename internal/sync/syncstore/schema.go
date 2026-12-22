@@ -15,7 +15,7 @@ const (
 	// generation (R-2.5.9). Raise it with every change to the schema or to what
 	// a column means, and record the new schema's fingerprint in
 	// schema_test.go, whose test fails otherwise.
-	currentSyncStoreGeneration = 30
+	currentSyncStoreGeneration = 31
 	sqlReadStoreGeneration     = `SELECT schema_generation FROM store_metadata LIMIT 1`
 	sqlEnsureStoreMetadataRow  = `INSERT INTO store_metadata (schema_generation)
 		SELECT ?
@@ -133,6 +133,8 @@ CREATE TABLE IF NOT EXISTS remote_state (
 );
 
 CREATE UNIQUE INDEX IF NOT EXISTS idx_remote_state_path ON remote_state(path);
+CREATE INDEX IF NOT EXISTS idx_remote_state_twin_shadows ON remote_state(path)
+    WHERE instr(path, '/:twin:') > 0;
 
 CREATE TABLE IF NOT EXISTS local_state (
     path       TEXT    NOT NULL PRIMARY KEY,
