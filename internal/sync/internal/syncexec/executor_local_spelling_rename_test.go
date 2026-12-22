@@ -185,7 +185,7 @@ func TestExecutor_StoredNameSpelling_TwoKeyEqualEntriesAreAnError(t *testing.T) 
 // A folder holding two entries of a path's stored form (its NFC and NFD
 // spellings, which a byte-exact filesystem keeps apart) holds the name: the
 // answer stays "exists", and one entry alone is found by either spelling.
-func TestExecutor_ExactLocalNameExists_TwoEntriesOfOneStoredForm(t *testing.T) {
+func TestExecutor_ExactLocalPathExists_TwoEntriesOfOneStoredForm(t *testing.T) {
 	t.Parallel()
 	const (
 		nfc = "caf\u00e9.txt"  // LATIN SMALL LETTER E WITH ACUTE
@@ -196,10 +196,28 @@ func TestExecutor_ExactLocalNameExists_TwoEntriesOfOneStoredForm(t *testing.T) {
 	cfg, syncRoot := newTestExecutorConfig(t, &syncfixture.ExecutorMockItemClient{}, &syncfixture.ExecutorMockDownloader{}, &syncfixture.ExecutorMockUploader{})
 	e := NewExecution(cfg, syncfixture.EmptyBaseline())
 
-	assert.False(t, e.exactLocalNameExists(nfc), "no entry")
+	assert.False(t, e.exactLocalPathExists(nfc), "no entry")
 	syncfixture.WriteExecTestFile(t, syncRoot, nfd, "decomposed")
-	assert.True(t, e.exactLocalNameExists(nfc), "the NFD entry holds the NFC path")
-	assert.False(t, e.exactLocalNameExists("CAF\u00c9.txt"), "another stored form is another name here")
+	assert.True(t, e.exactLocalPathExists(nfc), "the NFD entry holds the NFC path")
+	assert.False(t, e.exactLocalPathExists("CAF\u00c9.txt"), "another stored form is another name here")
 	syncfixture.WriteExecTestFile(t, syncRoot, nfc, "composed")
-	assert.True(t, e.exactLocalNameExists(nfc), "two entries of the stored form")
+	assert.True(t, e.exactLocalPathExists(nfc), "two entries of the stored form")
+}
+
+// Validates: R-2.8.10, R-2.13.2
+//
+// What lies in a folder respelled here is not the entry a path below the old
+// spelling names. A filesystem that folds case finds it there all the same,
+// and the deletes planned below the old spelling found their files back on
+// every pass (model test seed 360174).
+func TestExecutor_ExactLocalPathExists_BelowAFolderInAnotherCase(t *testing.T) {
+	t.Parallel()
+
+	cfg, syncRoot := newTestExecutorConfig(t, &syncfixture.ExecutorMockItemClient{}, &syncfixture.ExecutorMockDownloader{}, &syncfixture.ExecutorMockUploader{})
+	e := NewExecution(cfg, syncfixture.EmptyBaseline())
+	syncfixture.WriteExecTestFile(t, syncRoot, "top/F/sub/in.txt", "in")
+
+	assert.True(t, e.exactLocalPathExists("top/F/sub/in.txt"), "the entry as it is spelled")
+	assert.False(t, e.exactLocalPathExists("top/f/sub/in.txt"), "a folder on the way is spelled otherwise")
+	assert.False(t, e.exactLocalPathExists("top/F/sub/IN.txt"), "the name itself is spelled otherwise")
 }

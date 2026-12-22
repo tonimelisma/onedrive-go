@@ -4355,6 +4355,16 @@ func TestRunOnce_FolderMadeAgainHereInAnotherCaseIsRenamedOnOneDrive(t *testing.
 			inX: "item-in",
 		},
 		{
+			name: "OneDrive moved a file into it",
+			oneDrive: func(t *testing.T, remote *moveScenarioRemote) {
+				t.Helper()
+				remote.moveAt(t, "d/docs/b.txt", "d/x/b.txt")
+			},
+			want: map[string]string{"d": "/", "d/X": "/", "d/X/in.txt": "in\n", "d/X/b.txt": "b\n", "d/docs": "/"},
+			xAt:  "d/X",
+			inX:  "item-in",
+		},
+		{
 			name: "OneDrive swapped its file with another",
 			oneDrive: func(t *testing.T, remote *moveScenarioRemote) {
 				t.Helper()

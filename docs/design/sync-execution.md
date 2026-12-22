@@ -624,12 +624,14 @@ A remote delete is planned from local absence, so before acting it re-checks
 that absence (`validateRemoteDeleteLocalAbsence`): the sync folder must
 still match the identity the engine validated, and an entry of the deleted
 item's kind back at the exact name supersedes the delete. An entry of the other
-kind is the new half of a type-change replacement, and a differently-cased
-name on a case-insensitive volume is the rename the delete belongs to; neither
-blocks. Nor does the entry of a delete marked `DeletesReplacedHere`, while it
-has the identity the plan saw: the file was deleted here and another synced
-item took its path, which a remote move of the plan brings there on OneDrive
-once this delete has run. Any other entry there is the file back again.
+kind is the new half of a type-change replacement. On a case-insensitive
+volume a differently-cased name is the rename the delete belongs to, and what
+lies in a differently-cased folder is at another path (`exactLocalPathExists`
+compares every component). None of them blocks. Nor does the entry of a delete
+marked `DeletesReplacedHere`, while it has the identity the plan saw: the file
+was deleted here and another synced item took its path, which a remote move of
+the plan brings there on OneDrive once this delete has run. Any other entry
+there is the file back again.
 
 A local folder delete whose only remaining children are hidden by the content
 filter (an ignored directory, a dotfile under `ignore_dotfiles`, junk under
