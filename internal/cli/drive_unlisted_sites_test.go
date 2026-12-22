@@ -517,7 +517,7 @@ func TestSharePointDiscovery_AStopIsNoGapAndEndsTheSiteLoop(t *testing.T) {
 			_, cc := startSiteListing(t, srv.URL, CLIFlags{})
 
 			results, unlisted, authRequired, err := searchAccountSharePoint(
-				ctx, driveid.MustCanonicalID(siteListingTestBusinessDrive), siteListingTestQuery,
+				ctx, testAccountView(siteListingTestBusinessDrive), siteListingTestQuery,
 				cc.Logger, newAuthProofRecorder(cc.Logger), cc.runtime())
 
 			require.ErrorIs(t, err, context.Canceled)

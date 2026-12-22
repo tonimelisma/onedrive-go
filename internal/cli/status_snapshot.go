@@ -460,13 +460,6 @@ func buildStatusAccountsFromViews(
 	return accounts
 }
 
-// accountDisplayName is the display name on account's catalog record, "" when
-// it holds none.
-func accountDisplayName(account driveid.CanonicalID, logger *slog.Logger) string {
-	_, displayName := config.ResolveAccountNames(account, logger)
-	return displayName
-}
-
 // driveState returns the human-readable state for a drive based on its
 // paused flag only. Auth health is shown at the account level.
 func driveState(d *config.Drive) string {

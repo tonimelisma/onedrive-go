@@ -167,17 +167,6 @@ func accountStateDBs(
 	return owned, nil
 }
 
-// accountViewByCanonicalID finds the view of the account named by account.
-func accountViewByCanonicalID(views []accountView, account driveid.CanonicalID) (accountView, bool) {
-	for i := range views {
-		if views[i].AccountCanonicalID.Equal(account) {
-			return views[i], true
-		}
-	}
-
-	return accountView{}, false
-}
-
 // accountViewAuthByDrive is each configured drive's account sign-in health,
 // from the view of the account that owns the drive.
 func accountViewAuthByDrive(views []accountView) map[driveid.CanonicalID]authstate.Health {
@@ -203,13 +192,7 @@ func accountViewAuthRequirements(views []accountView, include func(accountView) 
 			continue
 		}
 
-		result = append(result, authRequirement(
-			view.Email,
-			view.DisplayName,
-			view.DriveType,
-			view.StateDBCount,
-			view.AuthHealth,
-		))
+		result = append(result, authRequirement(view, view.AuthHealth))
 	}
 
 	sortAccountAuthRequirements(result)
@@ -217,11 +200,10 @@ func accountViewAuthRequirements(views []accountView, include func(accountView) 
 	return result
 }
 
-// searchableBusinessTokenIDs lists the sign-ins of the work or school
-// accounts SharePoint search can ask: those of the named account alone when
-// account is not nil.
-func searchableBusinessTokenIDs(views []accountView, account *accountTarget) []driveid.CanonicalID {
-	var result []driveid.CanonicalID
+// searchableBusinessAccounts lists the signed-in work or school accounts
+// SharePoint search can ask: the named account alone when account is not nil.
+func searchableBusinessAccounts(views []accountView, account *accountTarget) []*accountView {
+	var result []*accountView
 
 	for i := range views {
 		view := &views[i]
@@ -234,22 +216,10 @@ func searchableBusinessTokenIDs(views []accountView, account *accountTarget) []d
 		if view.AuthHealth.State == authstate.StateAuthenticationRequired {
 			continue
 		}
-		result = append(result, view.AccountCanonicalID)
+		result = append(result, view)
 	}
 
-	slices.SortFunc(result, compareCanonicalID)
 	return result
-}
-
-// accountIDs lists the canonical IDs of the views' accounts, sorted.
-func accountIDs(views []accountView) []driveid.CanonicalID {
-	ids := make([]driveid.CanonicalID, 0, len(views))
-	for i := range views {
-		ids = append(ids, views[i].AccountCanonicalID)
-	}
-
-	slices.SortFunc(ids, compareCanonicalID)
-	return ids
 }
 
 func compareCanonicalID(a, b driveid.CanonicalID) int {

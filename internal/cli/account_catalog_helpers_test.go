@@ -18,7 +18,4 @@ func TestCanonicalIDHelpers(t *testing.T) {
 	assert.Positive(t, compareCanonicalID(personal, business))
 	assert.Negative(t, compareCanonicalID(business, personal))
 	assert.Zero(t, compareCanonicalID(personal, personal))
-
-	views := []accountView{{AccountCanonicalID: personal}, {AccountCanonicalID: business}}
-	assert.Equal(t, []driveid.CanonicalID{business, personal}, accountIDs(views))
 }
