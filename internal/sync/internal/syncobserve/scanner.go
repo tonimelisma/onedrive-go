@@ -99,7 +99,7 @@ func (o *LocalObserver) FullScan(ctx context.Context, tree *synctree.Root) (Scan
 	}
 
 	// Phase 1: Walk — collect observed paths, new folders, hash jobs, and skipped items.
-	if err := tree.WalkDir(o.makeWalkFunc(ctx, scan, rootObservedDirStack(syncRoot, o.logger))); err != nil {
+	if err := tree.WalkDir(o.makeWalkFunc(ctx, scan)); err != nil {
 		if ctx.Err() != nil {
 			return ScanResult{}, fmt.Errorf("syncobserve: local scan canceled: %w", ctx.Err())
 		}
@@ -175,8 +175,10 @@ func (o *LocalObserver) validateFullScanRoot(tree *synctree.Root, syncRoot strin
 // Files that need hashing are appended to jobs for phase 2. User-actionable
 // rejections are appended to skipped for engine recording.
 func (o *LocalObserver) makeWalkFunc(
-	ctx context.Context, scan *fullScan, dirStack map[string]struct{},
+	ctx context.Context, scan *fullScan,
 ) fs.WalkDirFunc {
+	resolvedRoot := resolvedScanRoot(scan.root, o.logger)
+
 	return func(relPath string, d fs.DirEntry, walkErr error) error {
 		if walkErr != nil && relPath == "." {
 			// The sync folder itself could not be read (EIO on a dying disk,
@@ -220,7 +222,7 @@ func (o *LocalObserver) makeWalkFunc(
 				return skipEntry(d)
 			}
 
-			return o.processSymlinkPath(ctx, fsPath, dbRelPath, name, scan, dirStack)
+			return o.processSymlinkPath(ctx, fsPath, dbRelPath, name, scan, dirStackAbove(resolvedRoot, relPath))
 		}
 
 		o.forgetExcludedSymlink(dbRelPath)

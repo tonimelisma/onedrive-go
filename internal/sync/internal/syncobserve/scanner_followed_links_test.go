@@ -117,3 +117,28 @@ func TestFullScan_ASyncedItemRenamedToARefusedNameIsKeptThroughAFollowedLink(t *
 		assert.Nil(t, findSkipped(result.Skipped, "Docs"), "the folder it points to is still where it was")
 	})
 }
+
+// A followed link that leads back to a folder it is in is walked no further,
+// also when it leads there by way of a folder above the sync folder: followed
+// on, every file would be found again one level deeper, and uploaded, until
+// the path is too long.
+//
+// Validates: R-2.4.6
+func TestFullScan_AFollowedLinkBackUpEndsThere(t *testing.T) {
+	t.Parallel()
+
+	above := t.TempDir()
+	dir := filepath.Join(above, "sync")
+	require.NoError(t, os.MkdirAll(filepath.Join(dir, "docs"), 0o700))
+	syncfixture.WriteTestFile(t, dir, "docs/a.txt", "a")
+	require.NoError(t, os.Symlink(above, filepath.Join(dir, "up")))
+	require.NoError(t, os.Symlink(filepath.Join(dir, "docs"), filepath.Join(dir, "docs", "self")))
+
+	result := scanFollowingLinks(t, dir, syncfixture.EmptyBaseline())
+
+	paths := make([]string, 0, len(result.Rows))
+	for i := range result.Rows {
+		paths = append(paths, result.Rows[i].Path)
+	}
+	assert.Equal(t, []string{"docs", "docs/a.txt", "docs/self", "up", "up/sync"}, paths)
+}

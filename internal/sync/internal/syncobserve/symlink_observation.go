@@ -64,22 +64,31 @@ func cloneObservedDirStack(stack map[string]struct{}) map[string]struct{} {
 	return cloned
 }
 
-func rootObservedDirStack(syncRoot string, logger *slog.Logger) map[string]struct{} {
-	stack := make(map[string]struct{}, 1)
-
-	realRoot, err := localpath.EvalSymlinks(syncRoot)
+// resolvedScanRoot is the sync folder's path with its links resolved, or the
+// path as it is when they cannot be.
+func resolvedScanRoot(syncRoot string, logger *slog.Logger) string {
+	resolved, err := resolvedObservedDirPath(syncRoot)
 	if err != nil {
-		if logger != nil {
-			logger.Debug("could not resolve sync root while building symlink guard",
-				slog.String("sync_root", syncRoot),
-				slog.Any("error", err))
-		}
+		logger.Debug("could not resolve sync root while building symlink guard",
+			slog.String("sync_root", syncRoot),
+			slog.Any("error", err))
 
-		stack[filepath.Clean(syncRoot)] = struct{}{}
-		return stack
+		return filepath.Clean(syncRoot)
 	}
 
-	stack[filepath.Clean(realRoot)] = struct{}{}
+	return resolved
+}
+
+// dirStackAbove holds the folders the entry at relPath is in, from the sync
+// folder down. A link met there that leads back to one of them is a cycle.
+// No link lies between the root and relPath: the walk of the sync folder
+// itself follows none.
+func dirStackAbove(resolvedRoot, relPath string) map[string]struct{} {
+	stack := map[string]struct{}{resolvedRoot: {}}
+	for parent := filepath.Dir(relPath); parent != "."; parent = filepath.Dir(parent) {
+		stack[filepath.Join(resolvedRoot, parent)] = struct{}{}
+	}
+
 	return stack
 }
 
@@ -208,7 +217,7 @@ func (o *LocalObserver) walkFollowedDirectory(
 func (o *LocalObserver) walkObservedDirectory(
 	ctx context.Context, fsPath, dbRelPath string, scan *fullScan, dirStack map[string]struct{},
 ) error {
-	nextStack, _, err := o.nextObservedDirStack(
+	nextStack, skipChildren, err := o.nextObservedDirStack(
 		dirStack,
 		fsPath,
 		dbRelPath,
@@ -217,6 +226,11 @@ func (o *LocalObserver) walkObservedDirectory(
 	if err != nil {
 		o.logSkip("resolve observed directory failed", dbRelPath, slog.Any("error", err))
 		recordUnreadableObservedBoundary(&scan.skipped, dbRelPath, err, unreadableDirectoryDetail)
+		return nil
+	}
+	if skipChildren {
+		// A link further up led out of the sync folder, and this is the way
+		// back into a folder the walk is already in.
 		return nil
 	}
 

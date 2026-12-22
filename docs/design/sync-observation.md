@@ -743,7 +743,11 @@ Built-in local observation policy remains:
   Policy), so with `cross_filesystems` a file beneath a directory alias to
   another disk uploads. Without it such an alias is a mount boundary like a
   mounted folder: the alias alone is left out, never the entries beside it
-  (`TestFullScan_AFollowedLinkToAnotherDiskHidesNothingBesideIt`)
+  (`TestFullScan_AFollowedLinkToAnotherDiskHidesNothingBesideIt`). A link, or
+  a folder reached through one, that leads back to a folder the walk is
+  already in is kept as an empty folder and walked no further: walked on, the
+  same files would be found, and uploaded, a second time at a longer path
+  (`TestFullScan_AFollowedLinkBackUpEndsThere`)
 - never let unreadable content look deleted (R-2.4.12): any walk error other
   than a vanished entry, an unreadable directory reached through a followed
   symlink, and a followed symlink whose target is missing or unreadable all
