@@ -162,7 +162,7 @@ and every other significant type in the tree already matched its own name
 | The store remains the sole durable owner of schema validation/open semantics and explicit reset flows. | `TestNewSyncStore_CreatesDB`, `TestNewSyncStore_AppliesSchema`, `TestNewSyncStore_CreatesCanonicalSchema`, `TestNewSyncStore_RejectsNonCanonicalSchema`, `TestRunDriveResetSyncStateWithInput_ResetsAndRecreatesStateDB` |
 | A store write that fails part-way (a statement inside the transaction, or the commit itself) leaves the database and the in-memory baseline cache agreeing, with the failed outcome in neither, and the same write succeeds once the fault is gone; a failed read is returned, never answered as an empty result. Proven through `Hooks.Driver`, the seam the tests use to open the store through a fault-injecting wrapper of the SQLite driver that fails the next statement matching a SQL fragment or the next commit. | `TestFault_CommitMutationFailureLeavesCacheAndDatabaseAgreeing`, `TestFault_ReadFailureIsReturnedNotEmpty` |
 | Baseline, local observation truth, remote mirror truth, observation cursor/confidence, observation issues, retry work, and block scopes survive close/reopen as one restart authority. | `TestSyncStore_ReopenPreservesDurableRecoveryTruth` |
-| Dry-run current-plan scratch stores are temporary SQLite stores seeded from committed truth, read from the database in one transaction and never from the baseline cache, and removed after preview planning. | `TestCreateScratchPlanningStore_SeedsCommittedStateAndCleansUp`, `TestCreateScratchPlanningStore_CopiesTheDatabaseNotAStaleCache` |
+| Dry-run current-plan scratch stores are temporary SQLite stores seeded from committed truth, read from the database in one transaction and never from the baseline cache, and removed after preview planning. They carry every fact the plan is read from, unknown sizes and the old names of interrupted local moves included. | `TestCreateScratchPlanningStore_SeedsCommittedStateAndCleansUp`, `TestCreateScratchPlanningStore_CopiesTheDatabaseNotAStaleCache`, `TestCreateScratchPlanningStore_PlansFromWhatTheLiveRunPlansFrom` |
 | Read-only status and derived-truth queries continue to depend on store-owned raw-authority helpers rather than ad hoc writable opens; shortcut status leaves the store through sync-owned status views instead of raw shortcut-root rows. | `TestReadDriveStatusSnapshot`, `TestReadPathTruthStatus_DerivesUnavailableTruthFromDurableAuthorities`, `TestQuerySyncState_UsesReadOnlyStatusSnapshotHelper`, `TestStatusCommand_UnreadableStateStoreIsReportedAsUnavailable`, `TestBuildChildStatusDrive_RendersLifecycleState` |
 | The baseline cache stays the one object callers hold across full rebuilds, and planning uses the baseline of its own comparison snapshot. | `TestCommitMutation_FolderMoveKeepsHeldBaselineViewCurrent`, `TestPlanning_UsesBaselineFromTheComparisonSnapshot` |
 | The store owns the planning read: `ReadPlanningSnapshot` returns the planner-visible rows (filter applied, descendants of a folder a side lost pruned), their undecided comparison rows, the filtered observation issues and the baseline, read in one measured transaction that rolls its TEMP tables back; the engine holds no SQL or table name of it. | `TestReadPlanningSnapshot_ReturnsThePlannerVisibleCurrentTruth`, `TestReadPlanningSnapshot_ReadsEveryFactInOneTransaction`, `TestPlanning_UsesBaselineFromTheComparisonSnapshot` |
@@ -1013,10 +1013,11 @@ The inspector opens the store `mode=ro` and `query_only` and takes no lock: a
 reader runs beside a live engine. Every writer outside an engine holds the
 store lock first (sync-engine.md, Sync root and store ownership).
 
-`DriveStatusSnapshot.RemoteDriftItems` (status "Remote changes") uses the same
-content test as the planner's `remote_changed` in `sqlite_compare.go`: folders
-differ only by path or type, and a file's hash decides whenever either side has
-one. Baseline stores no folder mtime, so comparing folder times counted every
+`DriveStatusSnapshot.RemoteDriftItems` (status "Remote changes") uses the
+content test of the planner's `remote_changed`, one SQL text both queries hold
+(`sqlRemoteContentChanged` in `sqlite_compare.go`): folders differ only by path
+or type, and a file by its hash when both sides have one, else by a size both
+know, its mtime when neither has a hash, and its eTag. Baseline stores no folder mtime, so comparing folder times counted every
 remote folder as drift on a converged drive (R-2.10.48). The rows are read,
 not counted, and `ReadDriveStatusSnapshotWithFilter` keeps those the drive's
 `ContentFilterConfig` makes `Visible`, the test `store_planner_visible.go`
@@ -1025,7 +1026,7 @@ whole account's change list, and counting it all reported thousands of pending
 remote changes forever (`TestReadDriveStatusSnapshot_RemoteDriftCountsOnlyTheSyncScope`).
 
 `DriveStatusSnapshot.LocalDriftItems` (status "Local changes") is the local
-half, mirroring the planner's `local_changed`: a `local_state` row without a
+half, on the planner's `local_changed` test (`sqlLocalContentChanged`): a `local_state` row without a
 baseline row, a baseline row without a `local_state` row, a type change, or a
 file whose hash differs (size and mtime decide only when neither side has a
 hash); folders differ by presence or type alone and the root row is not an

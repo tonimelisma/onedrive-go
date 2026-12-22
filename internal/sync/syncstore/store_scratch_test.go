@@ -134,7 +134,7 @@ func TestCreateScratchPlanningStore_SeedsCommittedStateAndCleansUp(t *testing.T)
 	assert.Equal(t, "cursor-seeded", state.Cursor)
 	assert.Equal(t, refreshAt.Add(syncdomain.FullRemoteRefreshInterval).UnixNano(), state.NextFullRemoteRefreshAt)
 
-	remoteRows, err := listScratchRemoteStateRows(ctx, scratch.db)
+	remoteRows, err := queryRemoteStateRowsWithRunner(ctx, scratch.db, sqlListRemoteState+" ORDER BY path", driveid.ID{})
 	require.NoError(t, err)
 	require.Len(t, remoteRows, 2)
 	assert.Equal(t, "folder/remote-two.txt", remoteRows[0].Path)
@@ -193,4 +193,46 @@ func TestCreateScratchPlanningStore_CopiesTheDatabaseNotAStaleCache(t *testing.T
 	assert.True(t, ok, "the committed row is planned from")
 	_, ok = planned.GetByPath("cache-only.txt")
 	assert.False(t, ok, "a row only the cache holds is not")
+}
+
+// Validates: R-2.1.5, R-2.4.16, R-2.12.9
+//
+// A dry run plans from the same facts as the live run: a remote size OneDrive
+// did not report stays unknown, and the old name an interrupted local move
+// left behind is not a new file to upload.
+func TestCreateScratchPlanningStore_PlansFromWhatTheLiveRunPlansFrom(t *testing.T) {
+	t.Parallel()
+
+	store := newTestStore(t)
+	ctx := t.Context()
+	driveID := driveid.New(syncfixture.TestDriveID)
+	require.NoError(t, store.CommitObservation(ctx, []syncdomain.ObservedItem{{
+		DriveID: driveID, ItemID: "remote-1", Path: "unsized.txt", ItemType: syncdomain.ItemTypeFile, Hash: "h", SizeUnknown: true,
+	}}, "", driveID))
+	require.NoError(t, store.RecordLocalMoveIntent(ctx, "old-name.txt", "new-name.txt"))
+
+	scratch, cleanup, err := store.CreateScratchPlanningStore(ctx)
+	require.NoError(t, err)
+	defer func() { require.NoError(t, cleanup(ctx)) }()
+
+	// The dry run scans the disk into the scratch store, the old name included.
+	for _, planned := range []*SyncStore{store, scratch} {
+		require.NoError(t, planned.ReplaceLocalStateForTest(ctx, []syncdomain.LocalStateRow{
+			{Path: "old-name.txt", ItemType: syncdomain.ItemTypeFile, Hash: "h", Size: 3},
+			{Path: "unsized.txt", ItemType: syncdomain.ItemTypeFile, Hash: "other", Size: 0},
+		}))
+	}
+	live, err := store.ReadPlanningSnapshot(ctx, driveID, syncdomain.ContentFilterConfig{})
+	require.NoError(t, err)
+	dry, err := scratch.ReadPlanningSnapshot(ctx, driveID, syncdomain.ContentFilterConfig{})
+	require.NoError(t, err)
+
+	assert.Equal(t, live.Local, dry.Local)
+	assert.Equal(t, live.Remote, dry.Remote)
+	assert.Equal(t, live.Comparisons, dry.Comparisons)
+
+	require.Len(t, live.Comparisons, 1, "the old name is not planned")
+	assert.False(t, live.Comparisons[0].CurrentEqual, "an unknown size does not make an empty file equal")
+	require.Len(t, live.Remote, 1)
+	assert.False(t, live.Remote[0].SizeKnown)
 }

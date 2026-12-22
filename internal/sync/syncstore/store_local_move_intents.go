@@ -26,15 +26,23 @@ func (s *SyncStore) RecordLocalMoveIntent(ctx context.Context, oldPath, newPath 
 	if oldPath == "" || newPath == "" {
 		return errors.New("syncstore: recording a local move intent: missing path")
 	}
-	if _, err := s.db.ExecContext(ctx, `INSERT INTO local_move_intents (old_path, new_path, intended_at)
+	if err := s.recordLocalMoveIntent(ctx, s.db, oldPath, newPath); err != nil {
+		return err
+	}
+	s.logger.Debug("local move intent recorded",
+		slog.String("old_path", oldPath), slog.String("path", newPath))
+
+	return nil
+}
+
+func (s *SyncStore) recordLocalMoveIntent(ctx context.Context, runner sqlTxRunner, oldPath, newPath string) error {
+	if _, err := runner.ExecContext(ctx, `INSERT INTO local_move_intents (old_path, new_path, intended_at)
 		VALUES (?, ?, ?)
 		ON CONFLICT(old_path) DO UPDATE SET new_path = excluded.new_path, intended_at = excluded.intended_at`,
 		oldPath, newPath, syncdomain.StoredTimeNano(s.nowFunc()),
 	); err != nil {
 		return fmt.Errorf("syncstore: recording the move of %s to %s: %w", oldPath, newPath, err)
 	}
-	s.logger.Debug("local move intent recorded",
-		slog.String("old_path", oldPath), slog.String("path", newPath))
 
 	return nil
 }
@@ -54,8 +62,12 @@ func (s *SyncStore) ClearLocalMoveIntent(ctx context.Context, oldPath string) er
 }
 
 // ListLocalMoveIntents returns every recorded local move, by old path.
-func (s *SyncStore) ListLocalMoveIntents(ctx context.Context) (intents []LocalMoveIntent, err error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT old_path, new_path FROM local_move_intents ORDER BY old_path`)
+func (s *SyncStore) ListLocalMoveIntents(ctx context.Context) ([]LocalMoveIntent, error) {
+	return listLocalMoveIntents(ctx, s.db)
+}
+
+func listLocalMoveIntents(ctx context.Context, runner sqlTxRunner) (intents []LocalMoveIntent, err error) {
+	rows, err := runner.QueryContext(ctx, `SELECT old_path, new_path FROM local_move_intents ORDER BY old_path`)
 	if err != nil {
 		return nil, fmt.Errorf("syncstore: listing local move intents: %w", err)
 	}

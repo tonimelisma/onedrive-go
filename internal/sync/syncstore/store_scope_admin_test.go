@@ -136,6 +136,7 @@ func TestReadDriveStatusSnapshot_RemoteDriftUsesPlannerContentTest(t *testing.T)
 	for _, file := range []struct{ path, id, hash string }{
 		{path: "same.txt", id: "item-same", hash: "abc"},
 		{path: "changed.txt", id: "item-changed", hash: "abc"},
+		{path: "lost-hash.txt", id: "item-lost-hash", hash: "abc"},
 	} {
 		require.NoError(t, store.CommitMutation(t.Context(), &syncdomain.BaselineMutation{
 			Action:          syncdomain.ActionDownload,
@@ -162,13 +163,15 @@ func TestReadDriveStatusSnapshot_RemoteDriftUsesPlannerContentTest(t *testing.T)
 		VALUES
 			('item-docs', 'Docs', 'folder', NULL, NULL, 1777605693000000000),
 			('item-same', 'same.txt', 'file', 'abc', 3, 1700000999),
+			('item-lost-hash', 'lost-hash.txt', 'file', NULL, 3, 1700000000),
 			('item-changed', 'changed.txt', 'file', 'def', 3, 1700000000)`)
 	require.NoError(t, err)
 
 	snapshot, err := ReadDriveStatusSnapshot(t.Context(), syncStorePathForStoreScopeTest(t, store), syncfixture.TestLogger(t))
 	require.NoError(t, err)
-	// Only changed.txt differs: the folder's mtime and same.txt's mtime are
-	// not changes when the planner would not act on them.
+	// Only changed.txt differs: the folder's mtime, same.txt's mtime and the
+	// hash OneDrive no longer gives for lost-hash.txt are not changes when the
+	// planner would not act on them.
 	assert.Equal(t, 1, snapshot.RemoteDriftItems)
 }
 

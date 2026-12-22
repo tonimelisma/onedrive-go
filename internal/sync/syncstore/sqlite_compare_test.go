@@ -404,8 +404,9 @@ func TestQueryReconciliationState_IdentityChangeAtSamePathIsNotAnEdit(t *testing
 
 // Validates: R-2.2.7
 //
-// Remote content facts OneDrive does not always supply: a zero-byte
-// file may carry no hash, and some saves drop the hash an item had. Neither is
+// Remote content facts OneDrive does not always supply: a zero-byte file may
+// carry no hash, some saves drop the hash an item had, and a size can be
+// missing. None is
 // evidence of an edit or of a difference.
 func TestQueryReconciliationState_MissingRemoteHashIsUnknownNotChanged(t *testing.T) {
 	t.Parallel()
@@ -417,13 +418,15 @@ func TestQueryReconciliationState_MissingRemoteHashIsUnknownNotChanged(t *testin
 		INSERT INTO baseline (item_id, path, item_type, local_hash, remote_hash, local_size, remote_size, local_mtime, remote_mtime, etag)
 		VALUES
 			('item-lost', 'lost-hash.txt', 'file', 'h', 'h', 7, 7, 1, 1, 'e1'),
-			('item-resized', 'resized.txt', 'file', 'h', 'h', 7, 7, 1, 1, 'e1')`)
+			('item-resized', 'resized.txt', 'file', 'h', 'h', 7, 7, 1, 1, 'e1'),
+			('item-unsized', 'unsized.txt', 'file', 'h', NULL, 7, 7, 1, 1, 'e1')`)
 	require.NoError(t, err)
 
 	_, err = store.db.ExecContext(ctx, `
 		INSERT INTO local_state (path, item_type, hash, size, mtime)
 		VALUES
 			('lost-hash.txt', 'file', 'h', 7, 1),
+			('unsized.txt', 'file', 'h', 7, 1),
 			('resized.txt', 'file', 'h', 7, 1),
 			('empty.txt', 'file', 'AAAAAAAAAAAAAAAAAAAAAAAAAAA=', 0, 5)`)
 	require.NoError(t, err)
@@ -432,6 +435,7 @@ func TestQueryReconciliationState_MissingRemoteHashIsUnknownNotChanged(t *testin
 		INSERT INTO remote_state (item_id, path, item_type, hash, size, mtime, etag)
 		VALUES
 			('item-lost', 'lost-hash.txt', 'file', NULL, 7, 9, 'e1'),
+			('item-unsized', 'unsized.txt', 'file', NULL, NULL, 1, 'e1'),
 			('item-resized', 'resized.txt', 'file', NULL, 8, 9, 'e2'),
 			('item-empty', 'empty.txt', 'file', NULL, 0, 6, 'e3')`)
 	require.NoError(t, err)
@@ -443,6 +447,7 @@ func TestQueryReconciliationState_MissingRemoteHashIsUnknownNotChanged(t *testin
 		remoteChanged[comparisonRows[i].Path] = comparisonRows[i].RemoteChanged
 	}
 	assert.False(t, remoteChanged["lost-hash.txt"], "a lost hash with the same size and eTag is not an edit")
+	assert.False(t, remoteChanged["unsized.txt"], "a size OneDrive did not report is not an edit")
 	assert.True(t, remoteChanged["resized.txt"], "size still proves a change without a hash")
 
 	reconciliationRows, err := queryReconciliationState(ctx, store)

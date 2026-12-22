@@ -2,7 +2,6 @@ package syncstore
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -15,12 +14,6 @@ import (
 )
 
 const (
-	sqlListScratchRemoteState = `SELECT ` + sqlSelectRemoteStateCols + `
-		FROM remote_state
-		ORDER BY path`
-	sqlInsertScratchRemoteState = `INSERT INTO remote_state
-		(drive_id, item_id, path, item_type, hash, size, mtime, etag)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
 	sqlCopyScratchKeptLocalFolders = `SELECT path, local_device, local_inode, local_birth_time
 		FROM kept_local_folders
 		ORDER BY path`
@@ -36,6 +29,10 @@ type scratchPlanningSeed struct {
 	// keptFolders are planner input too: a dry run that left them out
 	// planned the online re-creation of every kept folder.
 	keptFolders []keptLocalFolderRow
+	// moveIntents hide the old name a local move left behind
+	// (sqlHideLocalMoveLeftovers): without them a dry run planned to upload
+	// it, which the live run never does.
+	moveIntents []LocalMoveIntent
 }
 
 // keptLocalFolderRow is one kept_local_folders row, copied as stored.
@@ -109,6 +106,7 @@ func (s *SyncStore) CreateScratchPlanningStore(
 		slog.Int("baseline", len(seed.baselineEntries)),
 		slog.Int("remote_state", len(seed.remoteRows)),
 		slog.Int("kept_folders", len(seed.keptFolders)),
+		slog.Int("move_intents", len(seed.moveIntents)),
 	)
 
 	return scratch, cleanup, nil
@@ -128,7 +126,13 @@ func (s *SyncStore) readScratchPlanningSeed(ctx context.Context) (seed scratchPl
 		return scratchPlanningSeed{}, fmt.Errorf("syncstore: reading scratch planning observation state: %w", err)
 	}
 
-	remoteRows, err := listScratchRemoteStateRows(ctx, tx)
+	// No drive stands in for one a row does not name: the copy is as stored.
+	remoteRows, err := queryRemoteStateRowsWithRunner(ctx, tx, sqlListRemoteState, driveid.ID{})
+	if err != nil {
+		return scratchPlanningSeed{}, fmt.Errorf("syncstore: reading scratch planning remote state: %w", err)
+	}
+
+	moveIntents, err := listLocalMoveIntents(ctx, tx)
 	if err != nil {
 		return scratchPlanningSeed{}, err
 	}
@@ -148,6 +152,7 @@ func (s *SyncStore) readScratchPlanningSeed(ctx context.Context) (seed scratchPl
 		baselineEntries:  baselineEntries,
 		remoteRows:       remoteRows,
 		keptFolders:      keptFolders,
+		moveIntents:      moveIntents,
 	}, nil
 }
 
@@ -180,6 +185,12 @@ func (s *SyncStore) applyScratchPlanningSeed(ctx context.Context, seed scratchPl
 		}
 	}
 
+	for _, intent := range seed.moveIntents {
+		if err := s.recordLocalMoveIntent(ctx, tx, intent.OldPath, intent.NewPath); err != nil {
+			return err
+		}
+	}
+
 	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("syncstore: committing scratch planning seed transaction: %w", err)
 	}
@@ -201,57 +212,6 @@ func insertScratchBaselineEntries(
 	return nil
 }
 
-func listScratchRemoteStateRows(ctx context.Context, runner sqlTxRunner) ([]syncdomain.RemoteStateRow, error) {
-	rows, err := runner.QueryContext(ctx, sqlListScratchRemoteState)
-	if err != nil {
-		return nil, fmt.Errorf("syncstore: querying scratch remote_state seed rows: %w", err)
-	}
-	defer rows.Close() //nolint:errcheck // read-only cursor; iteration errors are reported by rows.Err
-
-	var result []syncdomain.RemoteStateRow
-	for rows.Next() {
-		var (
-			rawDriveID string
-			row        syncdomain.RemoteStateRow
-			hash       sql.NullString
-			size       sql.NullInt64
-			mtime      sql.NullInt64
-			etag       sql.NullString
-		)
-
-		if err := rows.Scan(
-			&rawDriveID,
-			&row.ItemID,
-			&row.Path,
-			&row.ItemType,
-			&hash,
-			&size,
-			&mtime,
-			&etag,
-		); err != nil {
-			return nil, fmt.Errorf("syncstore: scanning scratch remote_state seed row: %w", err)
-		}
-
-		row.DriveID = remoteStateDriveID(rawDriveID, driveid.ID{})
-		row.Hash = hash.String
-		row.ETag = etag.String
-		if size.Valid {
-			row.Size = size.Int64
-		}
-		if mtime.Valid {
-			row.Mtime = mtime.Int64
-		}
-
-		result = append(result, row)
-	}
-
-	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("syncstore: iterating scratch remote_state seed rows: %w", err)
-	}
-
-	return result, nil
-}
-
 func insertScratchRemoteStateRows(
 	ctx context.Context,
 	tx sqlTxRunner,
@@ -259,13 +219,13 @@ func insertScratchRemoteStateRows(
 ) error {
 	for i := range rows {
 		row := rows[i]
-		if _, err := tx.ExecContext(ctx, sqlInsertScratchRemoteState,
+		if _, err := tx.ExecContext(ctx, sqlInsertRemoteState,
 			row.DriveID.String(),
 			row.ItemID,
 			row.Path,
 			row.ItemType,
 			nullString(row.Hash),
-			nullKnownInt64(row.Size, true),
+			nullKnownInt64(row.Size, row.SizeKnown),
 			nullOptionalInt64(row.Mtime),
 			nullString(row.ETag),
 		); err != nil {

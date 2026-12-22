@@ -26,37 +26,28 @@ type storeInspector struct {
 // that are not yet reflected in baseline, for countVisibleRemoteDrift to
 // count the ones the content filter shows. This is the durable remote half of
 // "not fully converged yet"; exact local-only drift still requires a live scan.
-// The content test mirrors the planner's remote_changed (sqlite_compare.go):
-// folders change only by path or type, and a file's hash decides when either
-// side has one. Folder mtimes are not compared: baseline never records
-// them, so every remote folder would count as drift on a fully synced drive.
+// The content test is the planner's own (sqlRemoteContentChanged); folders
+// change only by path or type. Folder mtimes are not compared: baseline never
+// records them, so every remote folder would count as drift on a fully synced
+// drive.
 const sqlListRemoteDriftItems = `
 SELECT path, item_type FROM (
-	SELECT rs.item_id, rs.path, rs.item_type
-	FROM remote_state rs
+	SELECT r.item_id, r.path, r.item_type
+	FROM remote_state r
 	LEFT JOIN baseline b
-	  ON b.item_id = rs.item_id
+	  ON b.item_id = r.item_id
 	WHERE (
 		b.item_id IS NULL OR
-		b.path <> rs.path OR
-		b.item_type <> rs.item_type OR
-		(rs.item_type <> 'folder' AND (
-			CASE
-				WHEN COALESCE(b.remote_hash, '') <> '' OR COALESCE(rs.hash, '') <> '' THEN
-					COALESCE(b.remote_hash, '') <> COALESCE(rs.hash, '')
-				ELSE
-					COALESCE(b.remote_size, 0) <> COALESCE(rs.size, 0) OR
-					COALESCE(b.remote_mtime, 0) <> COALESCE(rs.mtime, 0) OR
-					COALESCE(b.etag, '') <> COALESCE(rs.etag, '')
-			END
-		))
+		b.path <> r.path OR
+		b.item_type <> r.item_type OR
+		(r.item_type <> 'folder' AND ` + sqlRemoteContentChanged + ` = 1)
 	  )
 	UNION
 	SELECT b.item_id, b.path, b.item_type
 	FROM baseline b
-	LEFT JOIN remote_state rs
-	  ON rs.item_id = b.item_id
-	WHERE rs.item_id IS NULL
+	LEFT JOIN remote_state r
+	  ON r.item_id = b.item_id
+	WHERE r.item_id IS NULL
 ) remote_drift`
 
 // sqlCountLocalDriftItems counts observed local-side differences that are not
@@ -64,34 +55,25 @@ SELECT path, item_type FROM (
 // watch mode local_state is live truth, so an edit counts from the moment the
 // observer commits it until its upload lands, and `status` cannot say
 // "Up to date" while the engine still owes a plan or a transfer for it
-// (R-2.10.50). The content test mirrors the planner's local_changed
-// (sqlite_compare.go): folders differ only by presence or type, and a file's
-// hash decides when either side has one. The root row is not an item.
+// (R-2.10.50). The content test is the planner's own (sqlLocalContentChanged);
+// folders differ only by presence or type. The root row is not an item.
 const sqlCountLocalDriftItems = `
 SELECT COUNT(*) FROM (
-	SELECT ls.path
-	FROM local_state ls
+	SELECT l.path
+	FROM local_state l
 	LEFT JOIN baseline b
-	  ON b.path = ls.path
-	WHERE ls.path <> '' AND ls.item_type <> 'root' AND (
+	  ON b.path = l.path
+	WHERE l.path <> '' AND l.item_type <> 'root' AND (
 		b.path IS NULL OR
-		b.item_type <> ls.item_type OR
-		(ls.item_type <> 'folder' AND (
-			CASE
-				WHEN COALESCE(b.local_hash, '') <> '' OR COALESCE(ls.hash, '') <> '' THEN
-					COALESCE(b.local_hash, '') <> COALESCE(ls.hash, '')
-				ELSE
-					COALESCE(b.local_size, 0) <> COALESCE(ls.size, 0) OR
-					COALESCE(b.local_mtime, 0) <> COALESCE(ls.mtime, 0)
-			END
-		))
+		b.item_type <> l.item_type OR
+		(l.item_type <> 'folder' AND ` + sqlLocalContentChanged + ` = 1)
 	  )
 	UNION
 	SELECT b.path
 	FROM baseline b
-	LEFT JOIN local_state ls
-	  ON ls.path = b.path
-	WHERE b.path <> '' AND b.item_type <> 'root' AND ls.path IS NULL
+	LEFT JOIN local_state l
+	  ON l.path = b.path
+	WHERE b.path <> '' AND b.item_type <> 'root' AND l.path IS NULL
 ) local_drift`
 
 // DriveStatusSnapshot is the raw per-mount authority snapshot consumed by the

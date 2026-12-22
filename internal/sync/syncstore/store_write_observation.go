@@ -28,9 +28,6 @@ import (
 )
 
 const (
-	sqlGetRemoteStateRow = `SELECT ` + sqlSelectRemoteStateCols + `
-		FROM remote_state WHERE item_id = ?`
-
 	sqlInsertRemoteState = `INSERT INTO remote_state
 		(drive_id, item_id, path, item_type, hash, size, mtime, etag)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
@@ -694,7 +691,7 @@ func remoteStateRowByIDTx(
 	row, err = scanRemoteStateRowWithQuerier(
 		driveid.New(driveID),
 		func(dest ...any) error {
-			return tx.QueryRowContext(ctx, sqlGetRemoteStateRow, itemID).Scan(dest...)
+			return tx.QueryRowContext(ctx, sqlGetRemoteStateByID, itemID).Scan(dest...)
 		},
 	)
 	switch {
