@@ -121,6 +121,11 @@ Features:
   HTTP/1 it costs the connection
   (`TestRetryTransport_ARetriedAnswerIsClosedUnread`)
 - request-scoped log target override via `WithRequestLogTarget(req, target)`
+- the throttle deadline: every 429 that names a `Retry-After` sets it
+  (`recordThrottle`), also one that is not retried because the change must not
+  be sent twice or the attempts are used up, so the next request waits instead
+  of being throttled again
+  (`TestRetryTransport_AFinal429SetsTheThrottleDeadlineToo`)
 - retryable status codes: 408, 429, 500, 502, 503, 504, 509
 - no wait past the request's deadline (R-6.8.8): every wait the transport
   would start, a `Retry-After`, the backoff ladder or the throttle deadline,
