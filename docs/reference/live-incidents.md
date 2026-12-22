@@ -66,6 +66,7 @@ the product fix and the broader tests named, not on a dedicated test.
 | LI-20261221-20 | A file OneDrive made in a folder whose move here was undone waited for the folder it would later sit beside | fixed | product bug | 2026-12-21 | no |
 | LI-20261221-25 | A folder moved away on OneDrive stayed here for a move into it that waited for the folder | fixed | product bug | 2026-12-21 | no |
 | LI-20261221-26 | A move out of a folder that left on one side waited for the folder taking its name | fixed | product bug | 2026-12-21 | no |
+| LI-20261221-27 | The model read a folder kept until the daily full check as non-convergence when OneDrive replaced the new folder holding it | fixed | test bug | 2026-12-21 | no |
 | LI-20261221-19 | A file OneDrive made where a file moved away here was planned for deletion with its folder | fixed | product bug | 2026-12-21 | no |
 | LI-20261221-22 | A file moved inside a rotation through nesting made here closed a cycle with the rotation's moves on OneDrive | fixed | product bug | 2026-12-21 | no |
 | LI-20261221-23 | Two folders nested the other way on each side never finished moving | fixed | product bug | 2026-12-21 | no |
@@ -307,6 +308,23 @@ the product fix and the broader tests named, not on a dedicated test.
 - Fix: a baseline update that carries an old path is a re-key whatever that
   path is (`TestRunOnce_ARekeyOntoItsOwnPathRecordsNoUnseenEdit`,
   `TestPublicationMutation_ARekeyRecordsNoUnseenEdit`).
+
+## LI-20261221-27: The model read a folder kept until the daily full check as non-convergence when OneDrive replaced the new folder holding it
+
+- Seen: seed 4100189 of `TestRunOnce_RandomizedBidirectionalEditsConverge` and
+  `TestModel_CrashAtSeededPointsRecovers` in Linux seed sweeps and replays of
+  2026-12-21 (run 50950766968): "local and OneDrive differ", where this
+  computer held `q%20r/docs/c.md` and OneDrive did not.
+- Evidence: the store's three tables agreed with each other and with this
+  computer; only the fake OneDrive lacked `q%20r/docs`. OneDrive had made a new
+  folder `x`, moved the synced `docs` into it and replaced `x` with a file
+  before any pass, and the change list reports a deleted folder alone.
+- Cause: the client finds such an item gone only at the daily full check
+  (R-2.8.4), which the model waits for when OneDrive deletes a folder this
+  client never synced (`deleteRemotely`). Its remote replace, and the remote
+  half of its wipe, deleted around that rule.
+- Fix: every remote delete of the model goes through `deleteRemotely`
+  (`TestModel_ARemoteReplaceOfANewFolderWaitsForTheFullCheck`).
 
 ## LI-20261221-26: A move out of a folder that left on one side waited for the folder taking its name
 

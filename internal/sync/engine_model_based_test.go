@@ -1091,7 +1091,7 @@ func (r *modelRun) remoteReplace(tree map[string]string) (syncfixture.ModelEdit,
 	if p == "" {
 		return syncfixture.ModelEdit{}, false
 	}
-	r.remote.deleteAt(r.t, p)
+	r.deleteRemotely(p)
 	content := r.nextContent(syncfixture.ModelRemoteSide)
 	if tree[p] == syncfixture.ModelFolderSentinel {
 		r.remote.putFileAt(r.t, p, content)
@@ -1175,4 +1175,30 @@ func modelPaths(tree map[string]string) []string {
 	sort.Strings(paths)
 
 	return paths
+}
+
+// Validates: R-2.8.4
+//
+// A folder OneDrive made and then replaced before any pass is a tombstone of
+// an item this client never synced, which brings no full check forward, as
+// is its plain delete (deleteRemotely). A synced item moved into it first is
+// then found gone only by the daily full check, which the model must wait for
+// (seed 4100189: the model's replace deleted the folder around that rule and
+// read the moved folder's row, kept until that check, as non-convergence).
+func TestModel_ARemoteReplaceOfANewFolderWaitsForTheFullCheck(t *testing.T) {
+	t.Parallel()
+
+	remote := newMoveScenarioRemote(driveid.New(syncfixture.EngineTestDriveID))
+	h := newSyncHarnessWithClient(t, remote, remote.client(t))
+	run := &modelRun{
+		t: t, seed: 1, rng: rand.New(rand.NewPCG(1, 1)), //nolint:gosec // deterministic test RNG
+		remote: remote, syncRoot: h.syncRoot, harness: h,
+		clock: newModelClock(1), dispatched: make(chan struct{}, 1),
+	}
+	run.adoptEngine(h.eng)
+	remote.mkdirAt(t, "new")
+
+	_, replaced := run.remoteReplace(map[string]string{"new": syncfixture.ModelFolderSentinel})
+	require.True(t, replaced)
+	assert.True(t, run.awaitsFullCheck(), "a new folder replaced before any pass waits for the daily full check")
 }
