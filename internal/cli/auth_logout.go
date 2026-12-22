@@ -105,7 +105,7 @@ func (t *accountTarget) ownsStateDB(stored *config.Catalog) func(string) bool {
 	}
 
 	return func(path string) bool {
-		return stateDBBelongsToAccount(path, t.Account, stored)
+		return stored.StateDBBelongsToAccount(path, t.Account)
 	}
 }
 
