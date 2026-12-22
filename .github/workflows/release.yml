@@ -147,17 +147,24 @@ jobs:
         with:
           subject-path: dist/onedrive-go-${{ steps.version.outputs.version }}-*
 
+      # A refused tag of a commit main has moved past leaves the release to the
+      # newer commit (tagged=false). The script is main's: the commit's own tree
+      # may be older than it.
       - name: Tag the commit
+        id: tag
         if: steps.version.outputs.action == 'create'
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           VERSION: ${{ steps.version.outputs.version }}
           COMMIT: ${{ steps.commit.outputs.sha }}
-        run: gh api "repos/${GH_REPO}/git/refs" -f "ref=refs/tags/${VERSION}" -f "sha=${COMMIT}"
+        run: |
+          set -euo pipefail
+          git show refs/remotes/origin/main:scripts/release-tag.sh > "${RUNNER_TEMP}/release-tag.sh"
+          bash "${RUNNER_TEMP}/release-tag.sh" "${GH_REPO}" "${VERSION}" "${COMMIT}" | tee -a "${GITHUB_OUTPUT}"
 
       - name: Publish the release
-        if: steps.version.outputs.action != 'skip'
+        if: steps.version.outputs.action != 'skip' && steps.tag.outputs.tagged != 'false'
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
@@ -186,7 +193,7 @@ jobs:
           gh release edit "${VERSION}" --draft=false --prerelease=false "--latest=${LATEST}"
 
       - name: Verify the published release as a consumer does
-        if: steps.version.outputs.action != 'skip'
+        if: steps.version.outputs.action != 'skip' && steps.tag.outputs.tagged != 'false'
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}

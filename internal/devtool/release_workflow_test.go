@@ -16,6 +16,7 @@ const (
 	releaseWorkflowFile  = ".github/workflows/release.yml"
 	releaseVersionScript = "scripts/release-version.sh"
 	releaseSmokeScript   = "scripts/release-smoke.sh"
+	releaseTagScript     = "scripts/release-tag.sh"
 )
 
 // releaseRepo is a throwaway git repository with a main branch, for the
@@ -186,6 +187,64 @@ func TestReleaseVersionScript_Refuses(t *testing.T) {
 	assert.Contains(t, refusal, "is not a commit")
 }
 
+// Validates: R-6.10.41
+//
+// GitHub refused, with HTTP 403, the tag of a commit main had moved past
+// (releases v0.1.18 and v0.1.45): the release is left to the newer commit,
+// which contains it. A refusal for the tip of main, or for another reason,
+// fails.
+func TestReleaseTagScript_LeavesARefusedTagToTheNewerMerge(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name    string
+		refusal string
+		tip     string
+		want    string
+		message string
+	}{
+		{name: "tagged", tip: "newer", want: "tagged=true\n"},
+		{
+			name: "refused, main moved on", refusal: "gh: Resource not accessible by integration (HTTP 403)", tip: "newer",
+			want: "tagged=false\n", message: "GitHub refused the tag v0.1.18 on older; main is at newer",
+		},
+		{
+			name: "refused for the tip of main", refusal: "gh: Resource not accessible by integration (HTTP 403)", tip: "older",
+			message: "GitHub refused v0.1.18 on older, the tip of main",
+		},
+		{
+			name: "refused for another reason", refusal: "gh: Reference already exists (HTTP 422)", tip: "newer",
+			message: "Reference already exists",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			bin := t.TempDir()
+			stub := `#!/usr/bin/env bash
+case "$2" in
+*/git/refs)
+  [ -z "$REFUSAL" ] && exit 0
+  echo "$REFUSAL" >&2
+  exit 1 ;;
+*/commits/main) echo "$TIP" ;;
+*) exit 64 ;;
+esac
+`
+			require.NoError(t, os.WriteFile(filepath.Join(bin, "gh"), []byte(stub), 0o700)) //nolint:gosec // a test stub in the test's own temp dir
+			script := filepath.Join(repoRootFromDevtoolPackage(t), releaseTagScript)
+			cmd := exec.CommandContext(t.Context(), "bash", script, "owner/repo", "v0.1.18", "older") //nolint:gosec // the repository's own script under a fixed interpreter
+			cmd.Env = append(os.Environ(), "PATH="+bin+":"+os.Getenv("PATH"), "REFUSAL="+tc.refusal, "TIP="+tc.tip)
+			var stdout, stderr strings.Builder
+			cmd.Stdout, cmd.Stderr = &stdout, &stderr
+			err := cmd.Run()
+			assert.Equal(t, tc.want == "", err != nil, "%v: %s", err, stderr.String())
+			assert.Equal(t, tc.want, stdout.String())
+			assert.Contains(t, stderr.String(), tc.message)
+		})
+	}
+}
+
 // smokeStub writes a stand-in for the release binary: it prints the given
 // version, and for `sync --watch` checks the paused throwaway configuration,
 // then either runs until SIGTERM or exits at once.
@@ -315,7 +374,8 @@ func TestReleaseWorkflow_OnlyMainReleasesAndNothingRunsOnTags(t *testing.T) {
 		"internal/cli.version=${VERSION}",
 		"bash scripts/release-smoke.sh",
 		"actions/attest-build-provenance@",
-		`gh api "repos/${GH_REPO}/git/refs" -f "ref=refs/tags/${VERSION}"`,
+		`bash "${RUNNER_TEMP}/release-tag.sh" "${GH_REPO}" "${VERSION}" "${COMMIT}"`,
+		"- name: Publish the release\n        if: steps.version.outputs.action != 'skip' && steps.tag.outputs.tagged != 'false'",
 		"--generate-notes",
 		`--signer-workflow "${GH_REPO}/.github/workflows/release.yml"`,
 		"--source-ref refs/heads/main",
