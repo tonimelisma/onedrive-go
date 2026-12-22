@@ -519,9 +519,9 @@ the product fix and the broader tests named, not on a dedicated test.
   planned as the move's source alone, so OneDrive's new file was never
   downloaded, and with nothing to keep `e` the delete of `e` went to OneDrive.
   In the engine's scenario only the delete's eTag check refused it, because
-  the test's OneDrive changes a folder's eTag when a file is made in it; that
-  real OneDrive does so is not recorded, and the planner model checks no
-  folder eTag.
+  the test's OneDrive changes a folder's eTag when a file is made in it, as
+  OneDrive does (graph-api-quirks.md); the planner model checks no folder
+  eTag.
 - Fix: what OneDrive made at the path a file moved away from here is made
   here, a file downloaded as a folder already was
   (`createOneDrivesItemsAtAMovedSource`), which keeps `e`

@@ -1157,8 +1157,19 @@ Live probe, OneDrive Personal, 2026-10-25: the earliest
 
 Consequences: a local file with a pre-1900 mtime cannot keep that mtime on
 OneDrive, and a 404 on an mtime PATCH carrying such a date is a range error,
-not evidence that the item is gone. The client does not yet clamp or classify
-this; that is tracked as transfer hardening work.
+not evidence that the item is gone. The client sends no date before
+1900-01-01 (`sendableMtime`, which warns) and reads that 404 as
+`ErrTimestampOutOfRange`.
+
+### A Folder's eTag Changes With What Is In It
+
+Observed on a live Personal account on 2026-10-25: a folder this client made
+and then uploaded files into answers `GetItem` with another eTag than the one
+its creation returned, while the store still held the creation's eTag. A
+folder's eTag is therefore no evidence that the folder itself was renamed,
+moved or replaced: sync checks a folder on its ID, drive, type and path
+([sync-execution.md](../design/sync-execution.md)). Comparing it once made
+every local folder move give up and plan again without end.
 
 ### A Rename Resets The Remote Modification Time
 
@@ -1171,10 +1182,8 @@ parent folder leaves its children's mtimes alone (their eTag changes, their
 cTag does not). Renames made on the web therefore look like metadata-only
 changes with an equal hash.
 
-At the time of writing the client's remote renames do not send
-`fileSystemInfo`, so every rename it performs moves the remote mtime away from
-the local one; the fix (send the baseline mtime in the same PATCH) is in
-progress.
+The client's renames and moves therefore send the modification time to keep
+in the same PATCH (`MoveOptions.KeepModified`).
 
 ### parentReference.path Is Not URL-Encoded (L-32)
 

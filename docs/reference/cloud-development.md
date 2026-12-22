@@ -10,8 +10,8 @@ session is the maintainer's one-time live-test credential bootstrap
 
 - An ephemeral Linux container, running as root, rebuilt when the session
   starts on a fresh machine. Anything left only in it is lost.
-- One branch per increment (`feat/`, `fix/`, `docs/`, `chore/`, `refactor/` or
-  `perf/` plus a topic, cut from `origin/main`), which the session pushes and
+- One branch per increment (`feat/`, `fix/`, `docs/`, `chore/`, `refactor/`,
+  `perf/`, `test/` or `ci/` plus a topic, cut from `origin/main`), which the session pushes and
   opens pull requests from.
 - GitHub reached through a proxy: `gh` works for the REST API (`gh api`,
   `gh run`), GraphQL is refused with HTTP 403, and tag pushes and branch

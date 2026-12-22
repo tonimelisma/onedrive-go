@@ -389,7 +389,7 @@ curl to read the test data and write rotated tokens back.
 ## Git, CI and PRs
 
 - One branch per increment, cut from a fresh `origin/main`, named `feat/`, `fix/`, `docs/`,
-  `chore/`, `refactor/` or `perf/` plus a short topic. Never reuse a branch after its PR merged;
+  `chore/`, `refactor/`, `perf/`, `test/` or `ci/` plus a short topic. Never reuse a branch after its PR merged;
   never name a branch for the tool that wrote it.
 - Every change lands through a PR whose body fills `.github/pull_request_template.md`. CI checks
   the body, and that a PR titled `fix...` changes a test.
