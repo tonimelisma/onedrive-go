@@ -4984,3 +4984,40 @@ func TestRunOnce_FoldersMovedIntoEachOtherAndMadeAgainHereMoveOnOneDrive(t *test
 	assert.NotContains(t, logs.String(), "dependency cycle")
 	requireScenarioQuietPlan(t, eng)
 }
+
+// Validates: R-2.17.1, R-2.17.6
+//
+// Here folder c is respelled C, a file c is saved beside it and d is deleted,
+// while OneDrive moves c's in.txt into d and puts the same file at c. The two names are one to OneDrive, so
+// the clash is reported and in.txt moves nowhere until the user renames one of
+// them. The delete of d on OneDrive waits for it: planned, it was refused on
+// every pass for the in.txt that d holds (model test seed 5850149).
+func TestRunOnce_ADeleteWaitsForAFileANameClashHoldsInTheFolder(t *testing.T) {
+	t.Parallel()
+
+	remote := newMoveScenarioRemote(driveid.New(syncfixture.EngineTestDriveID))
+	remote.addFolder("item-c", "root", "c")
+	remote.addFile(t, "item-in", "item-c", "in.txt", "in\n")
+	remote.addFolder("item-d", "root", "d")
+	eng, syncRoot, _ := newRecreateScenarioEngine(t, remote)
+
+	local := scenarioLocalPath(syncRoot)
+	require.NoError(t, os.Rename(local("c"), local("C")))
+	require.NoError(t, os.WriteFile(local("c"), []byte("file c\n"), 0o600))
+	require.NoError(t, os.Remove(local("d")))
+	remote.moveAt(t, "c/in.txt", "d/in.txt")
+	remote.deleteAt(t, "c")
+	remote.putFileAt(t, "c", "file c\n")
+
+	// The first sync reports the clash; the later ones meet it as known.
+	_, err := eng.RunOnce(t.Context(), syncdomain.SyncBidirectional, RunOptions{})
+	require.NoError(t, err)
+	for range 2 {
+		report, err := eng.RunOnce(t.Context(), syncdomain.SyncBidirectional, RunOptions{})
+		require.NoError(t, err)
+		assert.Zero(t, report.Superseded, "the delete is not planned while the file waits in the folder")
+	}
+	assert.Equal(t, "in\n", remote.tree()["d/in.txt"], "the file stays on OneDrive")
+	assert.FileExists(t, local("C/in.txt"))
+	assert.Empty(t, remote.deletes)
+}

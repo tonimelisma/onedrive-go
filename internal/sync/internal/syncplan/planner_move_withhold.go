@@ -455,7 +455,11 @@ func withoutWorkTheMoveCarries(actions []syncdomain.Action, deps [][]int) [][]in
 // above the parent hold by themselves only the delete of an ancestor whose
 // folders between are not deleted, such as one that a folder between leaves
 // with the item: that delete waits one pass, and the next plans it after the
-// move.
+// move. A frozen item whose move waits counts on both sides, wherever the move
+// is to go: it moves on neither while it is blocked, so a delete above it on
+// either would meet it there (a file kept from moving by a name clash here sat
+// in a folder on OneDrive that was deleted here, and the folder's delete was
+// refused on every pass).
 func pathsAboveHeldMoves(actions []syncdomain.Action, inputs *moveInputs, composition *moveComposition) map[moveCoord]map[string]string {
 	held := keysStillToMove(actions, composition)
 	above := map[moveCoord]map[string]string{moveCoordLocal: {}, moveCoordRemote: {}}
@@ -469,8 +473,9 @@ func pathsAboveHeldMoves(actions []syncdomain.Action, inputs *moveInputs, compos
 	}
 	for i := range inputs.nodes {
 		n := &inputs.nodes[i]
+		blocked := inputs.frozen[n.key] && composition.deferred[n.key]
 		for _, side := range []moveCoord{moveCoordLocal, moveCoordRemote} {
-			if !held[side][n.key] || !n.present(side) {
+			if (!held[side][n.key] && !blocked) || !n.present(side) {
 				continue
 			}
 			mark(side, n.paths[side], n.paths[side])

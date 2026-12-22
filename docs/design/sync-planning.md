@@ -1090,7 +1090,9 @@ that waits with such a move (the new entry at a path its item was renamed away
 from), work below a keep-both path, a create onto a path a composed item
 holds, an action caught in a dependency cycle; and whatever the rule itself
 holds. The source of a move is the
-item's path on its side; the source of a create is the synced item whose
+item's path on its side, and on both sides for an item frozen by a path that
+cannot be read, which moves on neither
+(`TestRunOnce_ADeleteWaitsForAFileANameClashHoldsInTheFolder`); the source of a create is the synced item whose
 content it writes at another path on that side: the file here that an upload
 carries, when SQLite could not pair its rename because OneDrive keeps another
 item at the new path, or the item OneDrive keeps that a download fetches.
