@@ -108,3 +108,27 @@ func TestPruneSupersedeStreaks_ForgetsActionsTheNewPlanLacks(t *testing.T) {
 	assert.Equal(t, 1, flow.supersedeStreaks[supersedeStreakKey(kept)])
 	assert.NotContains(t, flow.supersedeStreaks, supersedeStreakKey(dropped))
 }
+
+// Validates: R-2.8.11
+//
+// A plan with nothing to do forgets every streak: the change that kept going
+// stale is settled, and a later one at the same path is a new one.
+func TestStartRuntimeStage_AnEmptyPlanForgetsTheStreaks(t *testing.T) {
+	t.Parallel()
+
+	logger := syncfixture.TestLogger(t)
+	flow := &engineFlow{
+		observation:      observation{deps: runtimeDeps{store: syncstoretest.NewTestStore(t), logger: logger}},
+		supersedeStreaks: make(map[string]int),
+		sched:            syncsched.New(time.Now, logger, func() {}),
+	}
+	stale := &syncdomain.ActionCompletion{ActionType: syncdomain.ActionUpload, Path: "busy.txt"}
+	flow.recordSupersede(stale)
+
+	runtime := &runtimePlan{}
+	runtime.Plan = &syncdomain.ActionPlan{}
+	_, running, err := flow.startRuntimeStage(t.Context(), runtime, nil)
+	require.NoError(t, err)
+	assert.False(t, running)
+	assert.Empty(t, flow.supersedeStreaks)
+}

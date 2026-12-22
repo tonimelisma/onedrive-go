@@ -25,6 +25,7 @@ func (flow *engineFlow) startRuntimeStage(
 	flow.initializeRuntimeState(runtime)
 	flow.sched.NewGraph()
 	flow.deps.progress(plannedProgress(plan))
+	flow.pruneSupersedeStreaks(plan)
 
 	if len(plan.Actions) == 0 {
 		return nil, false, nil
@@ -101,10 +102,6 @@ func (flow *engineFlow) reduceReadyFrontier(
 }
 
 func (flow *engineFlow) registerPlanActions(plan *syncdomain.ActionPlan) []*syncdomain.TrackedAction {
-	flow.pruneSupersedeStreaks(plan)
-	if plan == nil || len(plan.Actions) == 0 {
-		return nil
-	}
 	if flow.exec != nil {
 		// A new plan reads every parent live again before its first
 		// create into it; the memo is per plan.
