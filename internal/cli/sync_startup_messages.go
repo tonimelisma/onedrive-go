@@ -8,6 +8,8 @@ import (
 
 	"github.com/tonimelisma/onedrive-go/internal/config"
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
+	"github.com/tonimelisma/onedrive-go/internal/driveops"
+	"github.com/tonimelisma/onedrive-go/internal/graph"
 	"github.com/tonimelisma/onedrive-go/internal/multisync"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncstore"
 )
@@ -36,10 +38,24 @@ func formatStartupResultMessage(result *multisync.MountStartupResult) string {
 		if result.Err == nil {
 			return ""
 		}
-		return result.Err.Error()
+		return result.Err.Error() + startupSignInAdvice(result.Err)
 	}
 
 	return ""
+}
+
+// startupSignInAdvice ends the message of a drive that could not start with
+// the command that signs its account in, "" when signing in would not help.
+func startupSignInAdvice(err error) string {
+	var unknown *driveops.UnknownDriveError
+	switch {
+	case errors.As(err, &unknown):
+		return "; run 'onedrive-go login --account " + unknown.AccountEmail + "' to set it up again"
+	case errors.Is(err, graph.ErrNotLoggedIn):
+		return "; run 'onedrive-go login' first"
+	default:
+		return ""
+	}
 }
 
 func formatStateStoreIncompatibleMessage(identity *multisync.MountIdentity, err error) string {

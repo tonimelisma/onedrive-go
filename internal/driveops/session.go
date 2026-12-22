@@ -193,10 +193,8 @@ func NewSessionRuntime(holder *config.Holder, userAgent string, logger *slog.Log
 // tokenSourceFromPath is the default TokenSourceFn: the saved sign-in at
 // tokenPath, refreshed through the runtime's auth client.
 func (r *SessionRuntime) tokenSourceFromPath(tokenPath string, logger *slog.Logger) (graph.TokenSource, error) {
-	// The graph error already says what failed, and every caller of the
-	// runtime adds its own context ("not logged in — run ..."), so the
-	// runtime passes it through as it always has for TokenSourceFn errors.
-	return graph.TokenSourceFromPath(tokenPath, r.authHTTP, logger) //nolint:wrapcheck // callers add the context, see above
+	// The graph error already says what failed, as a TokenSourceFn's does.
+	return graph.TokenSourceFromPath(tokenPath, r.authHTTP, logger) //nolint:wrapcheck // see above
 }
 
 // InteractiveSession creates or retrieves an authenticated interactive Session
@@ -213,6 +211,17 @@ func (r *SessionRuntime) InteractiveSession(mount *MountSessionConfig) (*MountSe
 	}
 
 	return NewMountSession(session, mount.RemoteRootItemID), nil
+}
+
+// UnknownDriveError is a session asked for a drive whose record holds no
+// OneDrive drive ID, which a missing or damaged saved login leaves behind.
+// Signing in again records it.
+type UnknownDriveError struct {
+	AccountEmail string
+}
+
+func (e *UnknownDriveError) Error() string {
+	return "no OneDrive drive ID is recorded for " + e.AccountEmail
 }
 
 // errMountConfigRequired is a session constructor called without the mount it
@@ -240,23 +249,11 @@ func (r *SessionRuntime) session(
 
 	meta, transfer, err := r.clientsForTokenPath(tokenPath, httpClients)
 	if err != nil {
-		if errors.Is(err, graph.ErrNotLoggedIn) {
-			return nil, fmt.Errorf("not logged in — run 'onedrive-go login' first: %w", err)
-		}
-
 		return nil, err
 	}
 
 	if mount.DriveID.IsZero() {
-		// The drive record lost its OneDrive drive ID (a missing or damaged
-		// saved login). Say it in the user's terms: which account, and the
-		// one command that restores it.
-		email := mount.TokenOwnerCanonical.Email()
-		return nil, fmt.Errorf(
-			"onedrive-go doesn't know which OneDrive to use for %s; run 'onedrive-go login --account %s' to set it up again",
-			email,
-			email,
-		)
+		return nil, &UnknownDriveError{AccountEmail: mount.TokenOwnerCanonical.Email()}
 	}
 
 	r.logger.Debug("session created",
@@ -299,10 +296,6 @@ func (r *SessionRuntime) SharedTargetClients(
 		r.interactiveClientsForSharedTarget(cid.Email(), remoteDriveID, remoteItemID),
 	)
 	if err != nil {
-		if errors.Is(err, graph.ErrNotLoggedIn) {
-			return nil, fmt.Errorf("not logged in — run 'onedrive-go login' first: %w", err)
-		}
-
 		return nil, err
 	}
 

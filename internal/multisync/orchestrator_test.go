@@ -2561,8 +2561,9 @@ func TestRunOnce_ZeroDriveID_ReportsError(t *testing.T) {
 	require.Len(t, result.Startup.SkippedResults(), 1)
 	require.Empty(t, result.Reports)
 	require.Error(t, result.Startup.SkippedResults()[0].Err)
-	assert.Contains(t, result.Startup.SkippedResults()[0].Err.Error(), "doesn't know which OneDrive to use")
-	assert.Contains(t, result.Startup.SkippedResults()[0].Err.Error(), "login")
+	var unknown *driveops.UnknownDriveError
+	require.ErrorAs(t, result.Startup.SkippedResults()[0].Err, &unknown)
+	assert.Equal(t, cid.Email(), unknown.AccountEmail)
 }
 
 // Validates: R-2.9.1

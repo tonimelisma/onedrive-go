@@ -329,6 +329,18 @@ func localFailureText(err error) string {
 	}
 }
 
+// unknownDriveText says how to restore a drive whose record holds no OneDrive
+// drive ID (driveops.UnknownDriveError), "" for any other failure.
+func unknownDriveText(err error) string {
+	var unknown *driveops.UnknownDriveError
+	if !errors.As(err, &unknown) {
+		return ""
+	}
+
+	return "onedrive-go doesn't know which OneDrive to use for " + unknown.AccountEmail +
+		". Run 'onedrive-go login --account " + unknown.AccountEmail + "' to set it up again."
+}
+
 // commandErrorText is what main prints for a failed command: one plain line
 // for the failures a user can understand or fix, the error itself otherwise.
 // details adds the full chain for --verbose/--debug.
@@ -364,6 +376,9 @@ func commandErrorText(err error, details bool) string {
 	}
 	if plain == "" {
 		plain = remoteFailureText(err)
+	}
+	if plain == "" {
+		plain = unknownDriveText(err)
 	}
 	if plain == "" {
 		plain = localFailureText(err)
