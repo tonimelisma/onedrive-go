@@ -10,7 +10,7 @@ import (
 )
 
 func (flow *engineFlow) resultLogFields(decision *syncdomain.ResultDecision, r *syncdomain.ActionCompletion) []any {
-	if flow == nil || decision == nil || r == nil {
+	if decision == nil || r == nil {
 		return nil
 	}
 
@@ -141,10 +141,6 @@ func (flow *engineFlow) summaryLogFields(
 	path string,
 	scopeKey syncdomain.ScopeKey,
 ) []any {
-	if flow == nil {
-		return nil
-	}
-
 	fields := []any{
 		slog.String("run_id", flow.runID),
 		slog.String("condition_key", string(conditionKey)),

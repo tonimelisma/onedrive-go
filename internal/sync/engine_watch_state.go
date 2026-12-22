@@ -370,7 +370,7 @@ func (rt *watchRuntime) logRetiredForReplan(actions []*syncdomain.TrackedAction)
 }
 
 func (rt *watchRuntime) recordReplanWorkerIdle(phase perf.ReplanIdlePhase, start time.Time, idleWorkers int) {
-	if rt == nil || start.IsZero() {
+	if start.IsZero() {
 		return
 	}
 
@@ -414,9 +414,6 @@ func (rt *watchRuntime) rescheduleReplanIntent() error {
 // itself uses (workerPoolSize), so the idle count the replan reports matches
 // the workers there are.
 func (rt *watchRuntime) totalWorkers() int {
-	if rt == nil {
-		return 0
-	}
 	return rt.cfg.poolSize
 }
 

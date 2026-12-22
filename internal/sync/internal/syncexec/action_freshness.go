@@ -66,7 +66,7 @@ func EvaluateActionFreshnessFromStore(
 		return actionFreshnessDecision{}, fmt.Errorf("syncexec: validating action freshness after cancellation: %w", ctx.Err())
 	default:
 	}
-	if store == nil || action == nil || actionSkipsFreshnessValidation(action) {
+	if store == nil || actionSkipsFreshnessValidation(action) {
 		return freshAction(), nil
 	}
 	if !actionHasPlannerView(action) {
@@ -206,7 +206,7 @@ func loadPlannedRemoteTruth(ctx context.Context, store ExecutorStore, action *sy
 }
 
 func evaluateActionFreshness(action *syncdomain.Action, inputs actionFreshnessInputs) actionFreshnessDecision {
-	if action == nil || actionSkipsFreshnessValidation(action) {
+	if actionSkipsFreshnessValidation(action) {
 		return freshAction()
 	}
 	if !actionHasPlannerView(action) {
@@ -386,7 +386,7 @@ func actionNeedsRemoteIdentityFreshness(action *syncdomain.Action) bool {
 }
 
 func actionHasPlannerView(action *syncdomain.Action) bool {
-	return action != nil && action.View != nil && syncdomain.ActionViewPath(action) != ""
+	return action.View != nil && syncdomain.ActionViewPath(action) != ""
 }
 
 // localFreshnessPath is where freshness reads an action's planned local truth
@@ -406,14 +406,14 @@ func localFreshnessPath(action *syncdomain.Action) string {
 // a local move of the same plan puts at its path (the planner's
 // composedRemoteEditDownload).
 func movedIntoPlaceDownload(action *syncdomain.Action) bool {
-	return action != nil && action.Type == syncdomain.ActionDownload && action.MovedLocalPath != ""
+	return action.Type == syncdomain.ActionDownload && action.MovedLocalPath != ""
 }
 
 // localMovePeerPath is where freshness reads a move's other endpoint in
 // local_state: the snapshot path of a remote move's item, which differs from
 // the destination when an earlier move of the plan places its parent.
 func localMovePeerPath(action *syncdomain.Action) (string, bool) {
-	if action != nil && action.Type == syncdomain.ActionRemoteMove && action.MovedLocalPath != "" {
+	if action.Type == syncdomain.ActionRemoteMove && action.MovedLocalPath != "" {
 		return action.MovedLocalPath, actionHasPlannerView(action)
 	}
 
@@ -445,10 +445,6 @@ func movePeerPath(action *syncdomain.Action) (string, bool) {
 }
 
 func expectedRemoteIdentityPath(action *syncdomain.Action) string {
-	if action == nil {
-		return ""
-	}
-
 	if action.Type == syncdomain.ActionRemoteMove {
 		if action.OldPath != "" {
 			return action.OldPath
@@ -535,7 +531,7 @@ func plannedPostRemoteMoveContentTransfer(action *syncdomain.Action) bool {
 // no change of the content the transfer was planned against. Content drift
 // still makes it stale (remoteRowMatchesPostRemoteMoveTransfer).
 func contentTransferHasMovedBaseline(action *syncdomain.Action) bool {
-	if action == nil || action.View == nil ||
+	if action.View == nil ||
 		(action.Type != syncdomain.ActionUpload && action.Type != syncdomain.ActionDownload) {
 		return false
 	}

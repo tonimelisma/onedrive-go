@@ -488,7 +488,7 @@ func (e *Executor) validateRemoteUploadPrecondition(ctx context.Context, driveID
 }
 
 func ShouldOverwriteKnownRemoteItem(action *syncdomain.Action) bool {
-	if action == nil || action.ItemID == "" {
+	if action.ItemID == "" {
 		return false
 	}
 
