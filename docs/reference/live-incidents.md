@@ -8,6 +8,10 @@ issues may also be summarized in curated reference docs such as
 [graph-api-quirks.md](graph-api-quirks.md), but the ledger remains the source
 of truth for what was seen, when it was seen, and how it was handled.
 
+Each incident is one entry, headed by its ID and title. The entry
+itself says its status, its classification and when it was last seen, and
+whether it recurs; no other list repeats them.
+
 Promotion contract:
 - this ledger owns chronology and investigation history
 - promoted design/reference docs own the current repo policy
@@ -58,118 +62,9 @@ the product fix and the broader tests named, not on a dedicated test.
 | `TestE2E_RecycleBinEmpty` | 2026-11, renamed for its bucket family | renamed to `TestE2E_RecycleBin_Empty` |
 | `TestLocalObservationBatchForEvent_DirectoryDeleteRemovesPrefix` | 2026-11, a removal no longer carries a kind | merged into `TestLocalObservationBatchForEvent_FileDeleteRemovesSubtree` |
 
-## Index
-
-| Incident | Title | Status | Classification | Last seen | Recurring |
-| --- | --- | --- | --- | --- | --- |
-| LI-20261221-21 | A folder made in a folder whose move here was undone kept its baseline row where the folder had been | fixed | product bug | 2026-12-21 | no |
-| LI-20261221-20 | A file OneDrive made in a folder whose move here was undone waited for the folder it would later sit beside | fixed | product bug | 2026-12-21 | no |
-| LI-20261221-25 | A folder moved away on OneDrive stayed here for a move into it that waited for the folder | fixed | product bug | 2026-12-21 | no |
-| LI-20261221-26 | A move out of a folder that left on one side waited for the folder taking its name | fixed | product bug | 2026-12-21 | no |
-| LI-20261221-27 | The model read a folder kept until the daily full check as non-convergence when OneDrive replaced the new folder holding it | fixed | test bug | 2026-12-21 | no |
-| LI-20261221-28 | A hard link moved into the folder replacing its twin held the twin's delete on OneDrive on every pass | fixed | product bug | 2026-12-21 | no |
-| LI-20261221-29 | The model looked for a case variant's local file at its own path after the engine kept its folder apart as a conflict copy | fixed | test bug | 2026-12-21 | no |
-| LI-20261221-31 | Two folders moved into each other here and made again never moved on OneDrive | fixed | product bug | 2026-12-22 | no |
-| LI-20261221-32 | A folder making way for a new one was sent into a folder OneDrive had respelled, which had no synced row there | fixed | product bug | 2026-12-22 | no |
-| LI-20261221-33 | A file saved under the name of a folder moved away here held the folder when OneDrive's nesting won | fixed | product bug | 2026-12-22 | no |
-| LI-20261221-34 | A folder made again here with a new file in it held the move of the folder above it | fixed | product bug | 2026-12-22 | no |
-| LI-20261221-35 | The watch model's storm outlasted the watch's start | fixed | test bug | 2026-12-22 | no |
-| LI-20261221-36 | A folder moved below new folders at its own path and at the path of a folder in it never moved on OneDrive | fixed | product bug | 2026-12-22 | no |
-| LI-20261221-37 | A new file at the path of one OneDrive deleted unseen waited a day and was called a second item of its name | fixed | product bug | 2026-12-22 | no |
-| LI-20261221-38 | A folder moved into a new folder at the path of a file it now holds was never moved here | fixed | product bug | 2026-12-22 | no |
-| LI-20261221-39 | A folder deleted here was refused on OneDrive on every pass while it held a file a name clash blocks | fixed | product bug | 2026-12-22 | no |
-| LI-20261221-30 | A file leaving a moving folder for the path of a file that follows the folder closed a cycle dropped on every pass | fixed | product bug | 2026-12-21 | no |
-| LI-20261221-40 | A folder OneDrive moved to the path of a folder replaced with a file here was deleted for the file | fixed | product bug | 2026-12-22 | no |
-| LI-20261221-19 | A file OneDrive made where a file moved away here was planned for deletion with its folder | fixed | product bug | 2026-12-21 | no |
-| LI-20261221-22 | A file moved inside a rotation through nesting made here closed a cycle with the rotation's moves on OneDrive | fixed | product bug | 2026-12-21 | no |
-| LI-20261221-23 | Two folders nested the other way on each side never finished moving | fixed | product bug | 2026-12-21 | no |
-| LI-20261221-24 | A file renamed here onto a deleted file's name never moved when OneDrive changed only the case of its name | fixed | product bug | 2026-12-21 | no |
-| LI-20261221-13 | A synced file whose move failed was copied when a folder took its old path | fixed | product bug | 2026-12-21 | no |
-| LI-20261221-17 | A new folder at a moved file's old path never reached OneDrive when the file's new folder had moved into it | fixed | product bug | 2026-12-21 | no |
-| LI-20261221-18 | A hard link whose name changed only in case never synced when another name of the file was deleted | fixed | product bug | 2026-12-21 | no |
-| LI-20261221-15 | One failed question about a deleted item kept it here for a quarter of an hour | fixed | product bug | 2026-12-21 | no |
-| LI-20261221-14 | An edit on OneDrive was recorded as synced and never downloaded after a folder rename it refused once | fixed | product bug | 2026-12-21 | no |
-| LI-20261221-16 | A new file in a folder deleted here never arrived once OneDrive renamed a folder above it | fixed | product bug | 2026-12-21 | no |
-| LI-20261221-11 | A file moved on OneDrive into the folder that then replaced its own held every change around it | fixed | product bug | 2026-12-21 | no |
-| LI-20261221-12 | Two new folders at one path in two folders were recorded as one | fixed | product bug | 2026-12-21 | no |
-| LI-20261221-08 | Folders OneDrive turned inside out never synced when it made something new in the inner one | fixed | product bug | 2026-12-21 | no |
-| LI-20261221-07 | A folder's move waited for ever for a new folder that held its place | fixed | product bug | 2026-12-21 | no |
-| LI-20261221-10 | An older listing of OneDrive was saved over a newer one | fixed | product bug | 2026-12-21 | no |
-| LI-20261221-09 | A running watch never repeated a full check of OneDrive that had failed | fixed | product bug | 2026-12-21 | no |
-| LI-20261221-06 | A folder made again here never took a change of case made on OneDrive on a disk that ignores case | fixed | product bug | 2026-12-21 | no |
-| LI-20261221-05 | A second change of a file renamed here was refused until the next poll of OneDrive | fixed | product bug | 2026-12-21 | no |
-| LI-20261221-04 | A conflict copy whose download failed renamed the file on OneDrive | fixed | product bug | 2026-12-21 | no |
-| LI-20261221-03 | The worker pool logged its end after `Stop` had returned | fixed | product bug | 2026-12-21 | no |
-| LI-20261221-02 | Model seeds in which one item stayed unsynced on every pass, a pass ended with a store error, or a crash left a needless conflict copy | fixed | product bugs and test bugs | 2026-12-21 | no |
-| LI-20261221-01 | A crash that lost the record of a downloaded edit made a hard link or renamed copy of the old file be overwritten | fixed | product bug | 2026-12-20 | no |
-| LI-20261220-03 | Three single nightly failures of early December | fixed | test harness | 2026-12-11 | no |
-| LI-20261220-02 | A timed pause never ended when the watch loop ran in the second after it | fixed | product bug | 2026-12-19 | yes |
-| LI-20261220-01 | Crash seeds: a swap already written here never reached the baseline, and copies of a lost create's empty item read as strays | fixed | product bug and test bug | 2026-12-17 | no |
-| LI-20261128-01 | A synced file at the other name of a hard link was moved to the link's OneDrive name and deleted on OneDrive | fixed | product bug | 2026-11-25 | no |
-| LI-20261125-02 | The planner model's baseline, folder create and local move were unlike the store's and the executor's | fixed | test bug | 2026-11-25 | no |
-| LI-20261125-01 | A file made here in a folder carried on by a second folder move was uploaded at a path the moves had emptied | fixed | product bug | 2026-11-25 | no |
-| LI-20261124-05 | The planner model's folder conflict copy left the folder's subtree behind and reported a new file lost | fixed | test bug | 2026-11-24 | no |
-| LI-20261124-04 | The e2e fault proxy wrote an answer of unknown length unframed, and a folder create's answer never ended | fixed | test bug | 2026-11-24 | no |
-| LI-20261124-03 | A chaos seed's fault draws were checked on macOS, where the model takes another course | fixed | test bug | 2026-11-24 | no |
-| LI-20261124-02 | A folder OneDrive made at a name a waiting folder here held in another case was made into that folder on macOS | fixed | product bug | 2026-11-24 | no |
-| LI-20261124-01 | An observer's exit event came before the watch counted it stopped | fixed | test bug | 2026-11-24 | no |
-| LI-20261123-02 | A refused retry dropped the intent of a lost create, and the user's new file became a conflict copy beside an empty one | fixed | product bug | 2026-11-23 | no |
-| LI-20261123-01 | A watch test still counted the pools' workers without their floor | fixed | test bug | 2026-11-23 | no |
-| LI-20261121-02 | The nightly report could not read a red job's log and did not say why | fixed | test harness | 2026-11-24 | yes |
-| LI-20261121-01 | The full tier's `internal/sync` race+coverage run ran past go test's 20-minute per-package deadline | fixed | test harness | 2026-11-21 | yes |
-| LI-20261115-01 | Graph answered an ordinary folder move with 400 `Invalid request` | mitigated | graph quirk | 2026-11-15 | yes |
-| LI-20261115-02 | The stress lane's race runs of the sync tree ran past a fixed 40-minute deadline | fixed | test harness | 2026-11-15 | yes |
-| LI-20261115-03 | Nightly incremental-delta E2E read only the last converge pass for a download an earlier pass made | fixed | test bug | 2026-11-15 | no |
-| LI-20261112-01 | Graph answered `GET /me` with 502/504 and every upload-session URL with 401 for the Personal test accounts | closed | provider incident | 2026-11-13 | no |
-| LI-20261111-01 | Graph answered an ordinary folder create with 400 `Invalid request` while sibling creates were in flight | mitigated | graph quirk | 2026-11-15 | yes |
-| LI-20261110-01 | A failed upload's cleanup was refused with 412 and left an empty file on OneDrive | fixed | product bug | 2026-11-10 | yes |
-| LI-20261029-01 | NFD-named local file was never uploaded on Linux while sync reported success | fixed | product bug | 2026-10-29 | no |
-| LI-20261024-01 | Overlapping live E2E runs against one test account failed each other | fixed | CI configuration | 2026-10-24 | no |
-| LI-20260830-01 | Watch shutdown test intermittently saw watch mode stop before it began draining | fixed | product bug | 2026-08-31 | yes |
-| LI-20260823-01 | Graph returned `serviceReadOnly` on `/me/drives` for every test account | mitigated | provider outage | 2026-08-23 | no |
-| LI-20260503-01 | Nightly incremental-delta E2E failed on unrelated unrecoverable delete noise | fixed | product bug | 2026-05-03 | no |
-| LI-20260430-03 | NestedDeletion setup treated transient mount-root delta 504 as deterministic failure | fixed | test harness | 2026-04-30 | yes |
-| LI-20260430-02 | Conflict-resolution downloads rejected their own conflict-copy removal | fixed | product bug | 2026-04-30 | no |
-| LI-20260430-01 | Output validation E2Es assumed selected parents had stable shortcut children | fixed | test bug | 2026-04-30 | no |
-| LI-20260426-01 | Pre-authenticated shared download URL returned 401 immediately after fresh metadata | mitigated | graph quirk | 2026-04-26 | yes |
-| LI-20260425-01 | Fast shortcut fixture preflight saw shared target before delayed root placeholder reappeared | mitigated | graph quirk | 2026-04-30 | yes |
-| LI-20260424-02 | Recovery E2Es overfit whole-run `No changes detected` output in multi-mount sync | fixed | test harness | 2026-04-25 | yes |
-| LI-20260424-01 | Nightly status E2Es decoded deleted drive-shaped status JSON fields | fixed | test bug | 2026-04-24 | no |
-| LI-20260422-01 | Nightly `e2e_full` buckets still carried removed manual-resolution and path-narrowing workflows | fixed | test bug | 2026-04-23 | yes |
-| LI-20260422-02 | Shared-root full-sync commands widened or destabilized the configured subtree after nightly harness repair | fixed | product bug | 2026-04-22 | no |
-| LI-20260422-03 | Shared-drive sync startup still aborted when `sync_dir` did not exist yet | fixed | product bug | 2026-04-22 | no |
-| LI-20260422-04 | Shared-folder `drive list` exact-selector check assumed one-pass search visibility | fixed | test harness | 2026-04-30 | yes |
-| LI-20260422-05 | Transfer-worker E2E assumed one upload-only pass could not leave retryable transient work | fixed | test harness | 2026-11-11 | yes |
-| LI-20260417-01 | Nightly `e2e_full` preflight duplicated `TestE2E_Status_ConfigTolerance` and stopped before live full-suite coverage | fixed | test bug | 2026-04-22 | yes |
-| LI-20260420-01 | Fast E2E smoke `get` exhausted the documented download-metadata `404` quirk budget | mitigated | graph quirk | 2026-04-28 | yes |
-| LI-20260416-01 | Fast E2E suite preflight assumed local `.testdata` always carried `drive_*.json` | fixed | test harness | 2026-04-16 | no |
-| LI-20260415-01 | Nightly `e2e_full` preflight still referenced deleted sync-control status counters | fixed | test bug | 2026-04-16 | yes |
-| LI-20260413-01 | Directional one-shot sync reported deferred remote drift as `No changes detected` | fixed | product bug | 2026-04-13 | no |
-| LI-20260412-04 | `internal/sync` stress verification outgrew the old 20-minute race budget | fixed | test harness | 2026-04-13 | yes |
-| LI-20260412-03 | Directional conflict E2Es still expected one-way overwrite semantics | fixed | test bug | 2026-04-12 | no |
-| LI-20260412-02 | Queued conflict resolution could re-detect the same path before follow-up convergence | fixed | product bug | 2026-04-12 | no |
-| LI-20260412-01 | Fast E2E smoke lane silently reran demoted direct file-op tests | fixed | test bug | 2026-04-12 | no |
-| LI-20260410-01 | Server-side copy rejected a freshly visible destination folder | fixed | graph quirk | 2026-04-10 | no |
-| LI-20260408-03 | Serialized `e2e_full` package exceeded the old 30-minute harness timeout | fixed | test harness | 2026-04-08 | no |
-| LI-20260408-02 | `CreateFolder` returned success status with an empty body | mitigated | graph quirk | 2026-04-08 | no |
-| LI-20260408-01 | Immediate post-simple-upload mtime PATCH failed transiently after successful create | mitigated | graph quirk | 2026-04-24 | yes |
-| LI-20260405-06 | Strict auth preflight treated transient `/me` or `/me/drives` glitches as durable failure | mitigated | graph quirk | 2026-04-28 | yes |
-| LI-20260405-09 | Recently created parent folder lagged child create and child-list routes | mitigated | graph quirk | 2026-04-23 | yes |
-| LI-20260405-08 | Delete-by-ID returned `404 itemNotFound` after successful path lookup | mitigated | graph quirk | 2026-04-07 | yes |
-| LI-20260405-07 | Destination path stayed unreadable after successful mutation | mitigated | graph quirk | 2026-04-22 | yes |
-| LI-20260407-04 | Shared-file preflight assumed only one configured recipient could open the raw link | fixed | test bug | 2026-04-07 | no |
-| LI-20260407-03 | Exact delete-target path lookup lagged parent listing during repeated sibling deletes | fixed | graph quirk | 2026-04-07 | no |
-| LI-20260407-02 | Keep-local conflict resolution used parent-route upload despite known item identity | fixed | product bug | 2026-04-07 | no |
-| LI-20260407-01 | Follow-on `put` lost a freshly visible parent path | fixed | graph quirk | 2026-04-07 | no |
-| LI-20260406-01 | Personal scoped delta not ready after path resolution | fixed | graph quirk | 2026-04-06 | no |
-| LI-20260405-05 | One-shot crash recovery left durable work unreplayed | fixed | product bug | 2026-04-05 | no |
-| LI-20260405-04 | Fast E2E download-only assumed delta visibility too early | closed as test | graph quirk | 2026-05-01 | yes |
-| LI-20260405-03 | Websocket watch tests timed websocket assertions before the steady-state subtree was ready | mitigated | test bug | 2026-04-24 | yes |
-| LI-20260405-02 | Stale root-level E2E artifacts inflated bootstrap and polluted live drives | fixed | test bug | 2026-04-05 | yes |
-| LI-20260403-01 | Live Graph metadata requests stalled before response headers | mitigated | graph quirk | 2026-04-05 | yes |
-
 ## LI-20261221-24: A file renamed here onto a deleted file's name never moved when OneDrive changed only the case of its name
 
+- Status: fixed; product bug; last seen 2026-12-21
 - Seen: crash model seed 4300014 in a Linux seed sweep of 2026-12-21 (issue
   1116): the sides still differed when the test ended, with "move waits for
   the next pass" for the same file on every pass. It reproduces on any disk.
@@ -191,6 +86,7 @@ the product fix and the broader tests named, not on a dedicated test.
 
 ## LI-20261221-23: Two folders nested the other way on each side never finished moving
 
+- Status: fixed; product bug; last seen 2026-12-21
 - Seen: engine seed 4320165 in a Linux seed sweep of 2026-12-21 (issue 1116):
   the sides still differed when the test ended, and every pass logged "planner
   dropped an action caught in a dependency cycle" for the same two moves.
@@ -210,6 +106,7 @@ the product fix and the broader tests named, not on a dedicated test.
 
 ## LI-20261221-22: A file moved inside a rotation through nesting made here closed a cycle with the rotation's moves on OneDrive
 
+- Status: fixed; product bug; last seen 2026-12-21
 - Seen: planner seed 11007204 of `TestPlannerModel_RandomTriplesConverge` in a
   local run of 20,000 fresh seeds on 2026-12-21: "local and OneDrive differ"
   after a pass that planned only an unrelated download.
@@ -230,6 +127,7 @@ the product fix and the broader tests named, not on a dedicated test.
 
 ## LI-20261221-21: A folder made in a folder whose move here was undone kept its baseline row where the folder had been
 
+- Status: fixed; product bug; last seen 2026-12-21
 - Seen: planner seeds 4250291 and 3713008 of `TestPlannerModel_RandomTriplesConverge`
   in Linux seed sweeps of 2026-12-21: "local and OneDrive differ" after a
   pass that planned nothing, OneDrive's move of a folder waiting every pass.
@@ -253,6 +151,7 @@ the product fix and the broader tests named, not on a dedicated test.
 
 ## LI-20261221-20: A file OneDrive made in a folder whose move here was undone waited for the folder it would later sit beside
 
+- Status: fixed; product bug; last seen 2026-12-21
 - Seen: planner seeds 4213058 and 3841471 of `TestPlannerModel_RandomTriplesConverge`
   in Linux seed sweeps of 2026-12-21: "local and OneDrive differ" after a pass
   that planned nothing for the moves.
@@ -273,6 +172,7 @@ the product fix and the broader tests named, not on a dedicated test.
 
 ## LI-20261221-13: A synced file whose move failed was copied when a folder took its old path
 
+- Status: fixed; product bug; last seen 2026-12-21
 - Seen: `TestPlannerExhaustive_ShortHistoriesOnBothSidesKeepContentAndConverge`
   with every pair, run by hand on 2026-12-21 (issue 1153): two pairs ended with
   the synced file `f` twice on both sides. No CI lane ran every pair.
@@ -290,6 +190,7 @@ the product fix and the broader tests named, not on a dedicated test.
 
 ## LI-20261221-15: One failed question about a deleted item kept it here for a quarter of an hour
 
+- Status: fixed; product bug; last seen 2026-12-21
 - Seen: watch seed 3600006 in a Linux seed sweep of 2026-12-21: an item deleted
   on OneDrive and made again at its path was still the old one here when the
   test's 90 seconds ended.
@@ -306,6 +207,7 @@ the product fix and the broader tests named, not on a dedicated test.
 
 ## LI-20261221-14: An edit on OneDrive was recorded as synced and never downloaded after a folder rename it refused once
 
+- Status: fixed; product bug; last seen 2026-12-21
 - Seen: watch seed 3130003 in a Linux seed sweep of 2026-12-21: a file kept its
   old content here while OneDrive held an edit of it, and sync reported nothing
   left to do.
@@ -324,6 +226,7 @@ the product fix and the broader tests named, not on a dedicated test.
 
 ## LI-20261221-38: A folder moved into a new folder at the path of a file it now holds was never moved here
 
+- Status: fixed; product bug; last seen 2026-12-22
 - Seen: seed 5340185 of `TestRunOnce_RandomizedBidirectionalEditsConverge` and
   `TestModel_CrashAtSeededPointsRecovers` in the Linux seed sweeps of
   2026-12-22, on `main` too: "sync did not converge". It fails on every replay.
@@ -338,6 +241,7 @@ the product fix and the broader tests named, not on a dedicated test.
 
 ## LI-20261221-37: A new file at the path of one OneDrive deleted unseen waited a day and was called a second item of its name
 
+- Status: fixed; product bug; last seen 2026-12-22
 - Seen: seed 4700027 of `TestModel_WatchModeConverges` in Linux seed sweeps
   of 2026-12-21: "sync did not converge". It fails on every replay.
 - Evidence: "OneDrive has two items that this computer would store under one
@@ -355,6 +259,7 @@ the product fix and the broader tests named, not on a dedicated test.
 
 ## LI-20261221-36: A folder moved below new folders at its own path and at the path of a folder in it never moved on OneDrive
 
+- Status: fixed; product bug; last seen 2026-12-22
 - Seen: seed 3540037 of `TestRunOnce_RandomizedBidirectionalEditsConverge` and
   `TestModel_ChaosGraphConverges` in Linux seed sweeps of 2026-12-21: "sync did
   not converge".
@@ -371,6 +276,7 @@ the product fix and the broader tests named, not on a dedicated test.
 
 ## LI-20261221-35: The watch model's storm outlasted the watch's start
 
+- Status: fixed; test bug; last seen 2026-12-22
 - Seen: seed 3850025 of `TestModel_WatchModeConverges` in Linux seed sweeps and
   replays of 2026-12-21: "timed out waiting for batch 4: the watch's local
   observer to start". It fails on every replay.
@@ -386,6 +292,7 @@ the product fix and the broader tests named, not on a dedicated test.
 
 ## LI-20261221-34: A folder made again here with a new file in it held the move of the folder above it
 
+- Status: fixed; product bug; last seen 2026-12-22
 - Seen: seeds 3830025 and 4210213 of `TestModel_CrashAtSeededPointsRecovers`,
   and 3830025 of `TestRunOnce_RandomizedBidirectionalEditsConverge`, in Linux
   seed sweeps of 2026-12-21: "sync did not converge".
@@ -402,6 +309,7 @@ the product fix and the broader tests named, not on a dedicated test.
 
 ## LI-20261221-33: A file saved under the name of a folder moved away here held the folder when OneDrive's nesting won
 
+- Status: fixed; product bug; last seen 2026-12-22
 - Seen: seed 4800014 of `TestRunOnce_RandomizedBidirectionalEditsConverge` and
   `TestModel_CrashAtSeededPointsRecovers` in Linux seed sweeps of 2026-12-21:
   "sync did not converge".
@@ -417,6 +325,7 @@ the product fix and the broader tests named, not on a dedicated test.
 
 ## LI-20261221-32: A folder making way for a new one was sent into a folder OneDrive had respelled, which had no synced row there
 
+- Status: fixed; product bug; last seen 2026-12-22
 - Seen: seed 4730074 of all four model tests in Linux seed sweeps of
   2026-12-21: "sync did not converge".
 - Evidence: the move failed on every pass with "parent folder x/Photos has not
@@ -433,6 +342,7 @@ the product fix and the broader tests named, not on a dedicated test.
 
 ## LI-20261221-31: Two folders moved into each other here and made again never moved on OneDrive
 
+- Status: fixed; product bug; last seen 2026-12-22
 - Seen: seed 4820004 of `TestRunOnce_RandomizedBidirectionalEditsConverge` and
   `TestModel_ChaosGraphConverges` in Linux seed sweeps of 2026-12-21: "sync did
   not converge".
@@ -450,6 +360,7 @@ the product fix and the broader tests named, not on a dedicated test.
 
 ## LI-20261221-39: A folder deleted here was refused on OneDrive on every pass while it held a file a name clash blocks
 
+- Status: fixed; product bug; last seen 2026-12-22
 - Seen: seed 5850149 of `TestRunOnce_RandomizedBidirectionalEditsConverge` and
   `TestModel_CrashAtSeededPointsRecovers` in a Linux seed sweep of 2026-12-22:
   "sync did not converge".
@@ -465,6 +376,7 @@ the product fix and the broader tests named, not on a dedicated test.
 
 ## LI-20261221-30: A file leaving a moving folder for the path of a file that follows the folder closed a cycle dropped on every pass
 
+- Status: fixed; product bug; last seen 2026-12-21
 - Seen: seed 4110213 of `TestRunOnce_RandomizedBidirectionalEditsConverge` in
   Linux seed sweeps of 2026-12-21: "sync did not converge".
 - Evidence: "planner dropped an action caught in a dependency cycle" for four
@@ -481,6 +393,7 @@ the product fix and the broader tests named, not on a dedicated test.
 
 ## LI-20261221-29: The model looked for a case variant's local file at its own path after the engine kept its folder apart as a conflict copy
 
+- Status: fixed; test bug; last seen 2026-12-21
 - Seen: seed 3810014 of `TestRunOnce_RandomizedBidirectionalEditsConverge`,
   `TestModel_ChaosGraphConverges` and `TestModel_CrashAtSeededPointsRecovers`
   in Linux seed sweeps of 2026-12-21: "the local case variant photos/a.txt
@@ -498,6 +411,7 @@ the product fix and the broader tests named, not on a dedicated test.
 
 ## LI-20261221-28: A hard link moved into the folder replacing its twin held the twin's delete on OneDrive on every pass
 
+- Status: fixed; product bug; last seen 2026-12-21
 - Seen: seed 4140203 of `TestRunOnce_RandomizedBidirectionalEditsConverge` in
   Linux seed sweeps of 2026-12-21 (run 50950766968): "sync did not converge",
   the same five actions left out of the plan on every pass.
@@ -516,6 +430,7 @@ the product fix and the broader tests named, not on a dedicated test.
 
 ## LI-20261221-27: The model read a folder kept until the daily full check as non-convergence when OneDrive replaced the new folder holding it
 
+- Status: fixed; test bug; last seen 2026-12-21
 - Seen: seed 4100189 of `TestRunOnce_RandomizedBidirectionalEditsConverge` and
   `TestModel_CrashAtSeededPointsRecovers` in Linux seed sweeps and replays of
   2026-12-21 (run 50950766968): "local and OneDrive differ", where this
@@ -533,6 +448,7 @@ the product fix and the broader tests named, not on a dedicated test.
 
 ## LI-20261221-26: A move out of a folder that left on one side waited for the folder taking its name
 
+- Status: fixed; product bug; last seen 2026-12-21
 - Seen: seed 4601849 of `TestPlannerModel_RandomTriplesConverge` in the Linux
   seed sweep of 2026-12-21 (run 50942734692, on the branch and on main alike;
   the planner model is the same everywhere): "local and OneDrive differ".
@@ -554,6 +470,7 @@ the product fix and the broader tests named, not on a dedicated test.
 
 ## LI-20261221-25: A folder moved away on OneDrive stayed here for a move into it that waited for the folder
 
+- Status: fixed; product bug; last seen 2026-12-21
 - Seen: seed 4644119 of `TestPlannerModel_RandomTriplesConverge` in the Linux
   seed sweep of 2026-12-21 (run 50942734692, on the branch and on main alike;
   the planner model is the same everywhere): "local and OneDrive differ".
@@ -573,6 +490,7 @@ the product fix and the broader tests named, not on a dedicated test.
 
 ## LI-20261221-40: A folder OneDrive moved to the path of a folder replaced with a file here was deleted for the file
 
+- Status: fixed; product bug; last seen 2026-12-22
 - Seen: seed 6504771 of `TestPlannerModel_RandomTriplesConverge` in a Linux
   seed sweep of 2026-12-22, on `main` too: "local create-file of d/b.txt was
   lost". It fails on every replay.
@@ -589,6 +507,7 @@ the product fix and the broader tests named, not on a dedicated test.
 
 ## LI-20261221-19: A file OneDrive made where a file moved away here was planned for deletion with its folder
 
+- Status: fixed; product bug; last seen 2026-12-21
 - Seen: seed 3634898 of `TestPlannerModel_RandomTriplesConverge` in Linux seed
   sweeps of 2026-12-21 (and on a Mac: the planner model is the same
   everywhere): "remote create-file of e/c.txt was lost".
@@ -611,6 +530,7 @@ the product fix and the broader tests named, not on a dedicated test.
 
 ## LI-20261221-17: A new folder at a moved file's old path never reached OneDrive when the file's new folder had moved into it
 
+- Status: fixed; product bug; last seen 2026-12-21
 - Seen: seed 3240065 of the engine, crash, chaos and watch models, in a Linux
   seed sweep of 2026-12-21: the new folder's files were not uploaded on any
   pass, and neither move was made on OneDrive.
@@ -628,6 +548,7 @@ the product fix and the broader tests named, not on a dedicated test.
 
 ## LI-20261221-18: A hard link whose name changed only in case never synced when another name of the file was deleted
 
+- Status: fixed; product bug; last seen 2026-12-21
 - Seen: seed 3050127 of the engine and crash models, in a Linux seed sweep of
   2026-12-21: a move, a delete and a new folder's files waited on every pass.
 - Evidence: the planner logged a move of b.txt's item to C.md, held for the next
@@ -642,6 +563,7 @@ the product fix and the broader tests named, not on a dedicated test.
 
 ## LI-20261221-16: A new file in a folder deleted here never arrived once OneDrive renamed a folder above it
 
+- Status: fixed; product bug; last seen 2026-12-21
 - Seen: seeds 3310207, 3030054, 3040087, 3050197, 3140157, 3500005 and 3510088
   of the engine, crash, chaos and watch models, in Linux seed sweeps of
   2026-12-21: the same download was superseded on every sync, and the rename
@@ -660,6 +582,7 @@ the product fix and the broader tests named, not on a dedicated test.
 
 ## LI-20261221-11: A file moved on OneDrive into the folder that then replaced its own held every change around it
 
+- Status: fixed; product bug; last seen 2026-12-21
 - Seen: seed 3233422 of `TestPlannerModel_RandomTriplesConverge` in a Linux
   seed sweep of 2026-12-21: every pass planned nothing and the two sides stayed
   different.
@@ -678,6 +601,7 @@ the product fix and the broader tests named, not on a dedicated test.
 
 ## LI-20261221-12: Two new folders at one path in two folders were recorded as one
 
+- Status: fixed; product bug; last seen 2026-12-21
 - Seen: seed 3102870 of `TestPlannerModel_RandomTriplesConverge` in a Linux
   seed sweep of 2026-12-21: "baseline update e/d: missing a side".
 - Evidence: the plan held a move of `e` to `d/e` on OneDrive and a record of
@@ -695,6 +619,7 @@ the product fix and the broader tests named, not on a dedicated test.
 
 ## LI-20261221-08: Folders OneDrive turned inside out never synced when it made something new in the inner one
 
+- Status: fixed; product bug; last seen 2026-12-21
 - Seen: seeds 3002002 and 5005061 of `TestPlannerModel_RandomTriplesConverge`,
   the first in a Linux seed sweep of 2026-12-21, the second in a local run of
   20,000 fresh seeds: every pass planned nothing and the two sides stayed
@@ -714,6 +639,7 @@ the product fix and the broader tests named, not on a dedicated test.
 
 ## LI-20261221-07: A folder's move waited for ever for a new folder that held its place
 
+- Status: fixed; product bug; last seen 2026-12-21
 - Seen: the scheduled run
   [50787156135](https://github.com/tonimelisma/onedrive-go/actions/runs/50787156135)
   of 2026-12-21, job `model-seeds`: seed 354355 of
@@ -733,6 +659,7 @@ the product fix and the broader tests named, not on a dedicated test.
 
 ## LI-20261221-10: An older listing of OneDrive was saved over a newer one
 
+- Status: fixed; product bug; last seen 2026-12-21
 - Seen: seed 3250028 of `TestModel_WatchModeConverges` in a Linux seed sweep of
   2026-12-21. A file moved on OneDrive went back to its old place here, and the
   two sides stayed different while the engine had nothing to do.
@@ -750,6 +677,7 @@ the product fix and the broader tests named, not on a dedicated test.
 
 ## LI-20261221-09: A running watch never repeated a full check of OneDrive that had failed
 
+- Status: fixed; product bug; last seen 2026-12-21
 - Seen: seeds 3120008, 3130039 and 3200012 of `TestModel_WatchModeConverges`
   in the Linux seed sweeps of 2026-12-21: the two sides stayed different while
   the engine had nothing to do. Seed 3120008 failed so on a Mac too.
@@ -769,6 +697,7 @@ the product fix and the broader tests named, not on a dedicated test.
 
 ## LI-20261221-06: A folder made again here never took a change of case made on OneDrive on a disk that ignores case
 
+- Status: fixed; product bug; last seen 2026-12-21
 - Seen: the scheduled run
   [50787156135](https://github.com/tonimelisma/onedrive-go/actions/runs/50787156135)
   of 2026-12-21, job `verify-full (macos-latest)`: crash seed 360159 of
@@ -786,6 +715,7 @@ the product fix and the broader tests named, not on a dedicated test.
 
 ## LI-20261221-05: A second change of a file renamed here was refused until the next poll of OneDrive
 
+- Status: fixed; product bug; last seen 2026-12-21
 - Seen: a sweep of fresh model seeds on Linux, run
   [50849332234](https://github.com/tonimelisma/onedrive-go/actions/runs/50849332234)
   of 2026-12-21: `TestModel_WatchModeConverges`, seed 3010037.
@@ -802,6 +732,7 @@ the product fix and the broader tests named, not on a dedicated test.
 
 ## LI-20261221-04: A conflict copy whose download failed renamed the file on OneDrive
 
+- Status: fixed; product bug; last seen 2026-12-21
 - Seen: the scheduled run
   [50787156135](https://github.com/tonimelisma/onedrive-go/actions/runs/50787156135)
   of 2026-12-21, job `model-seeds`: seed 354001 of
@@ -819,6 +750,7 @@ the product fix and the broader tests named, not on a dedicated test.
 
 ## LI-20261221-03: The worker pool logged its end after `Stop` had returned
 
+- Status: fixed; product bug; last seen 2026-12-21
 - Seen: the scheduled run
   [50787156135](https://github.com/tonimelisma/onedrive-go/actions/runs/50787156135)
   of 2026-12-21, job `stress`, once in the repeated race runs.
@@ -1140,7 +1072,7 @@ and LI-20261125-02 (the other six, model bugs).
 ## LI-20261124-04: The e2e fault proxy wrote an answer of unknown length unframed, and a folder create's answer never ended
 
 First seen: 2026-11-23 (nightly run 45275981385 on `ec8c705f`)
-Last seen: 2026-11-23
+Last seen: 2026-11-24
 Area: `e2e` fault proxy (`e2e/sync_lost_create_answer_full_e2e_test.go`)
 Suite / test: `e2e.TestE2E_Sync_CreateWhoseAnswerWasLostFinishesIntoItsOwnFile`
 (`e2e-full`, bucket `full-serial-sync`)
@@ -1174,7 +1106,7 @@ Promoted docs: none (test harness only).
 ## LI-20261124-03: A chaos seed's fault draws were checked on macOS, where the model takes another course
 
 First seen: 2026-11-23 (nightly run 45275981385 on `ec8c705f`, `verify-full (macos-latest)`)
-Last seen: 2026-11-23
+Last seen: 2026-11-24
 Area: `internal/sync` chaos model test (`chaos_remote_test.go`)
 Suite / test: `internal/sync.TestModel_ChaosGraphConverges/ONEDRIVE_GO_MODEL_SEED=79`
 Classification: test bug
@@ -1196,7 +1128,7 @@ Promoted docs: none.
 ## LI-20261124-02: A folder OneDrive made at a name a waiting folder here held in another case was made into that folder on macOS
 
 First seen: 2026-11-23 (nightly run 45275981385 on `ec8c705f`, `verify-full (macos-latest)`)
-Last seen: 2026-11-23
+Last seen: 2026-11-24
 Area: `internal/sync/internal/syncplan` (`dropCreatesOntoComposedItems`)
 Suite / test: `internal/sync.TestRunOnce_AFileEditedHereThatBothSidesMovedStaysOneItem`,
 `internal/sync.TestRunOnce_AFileWhoseMoveWaitsKeepsItsSyncedRowAndIsNeverCopied`,
@@ -1861,17 +1793,17 @@ get checks.
 ## LI-20260830-01: Watch shutdown test intermittently saw watch mode stop before it began draining
 
 First seen: 2026-08-30
-Last seen: 2026-08-30
+Last seen: 2026-08-31
 Area: `internal/sync` watch runtime lifecycle
 Suite / test: `go test -race -count=50 ./internal/sync`,
 `TestRunWatch_ShutdownStopsRetryAndTrialTimers`
-Classification: under investigation
-Status: instrumented
+Classification: product bug
+Status: fixed
 Recurring: yes
 Summary: Roughly one run in twenty-five, the test failed with
 `timed out waiting for debug event: shutdown started`. The reported symptom
-was misleading in two ways, and both were fixed; the underlying race is not
-yet explained.
+was misleading in two ways, and both were fixed; the race under them is
+explained under Root cause.
 
 Evidence:
 - Reproduced 2 failures in 48 runs under `-race -count=50`. Two later probe
@@ -3323,7 +3255,7 @@ Promoted docs: [graph-api-quirks.md#transient-504-profileexception-on-me-during-
 ## LI-20260405-09: Recently created parent folder lagged child create and child-list routes
 
 First seen: 2026-04-05
-Last seen: 2026-04-22
+Last seen: 2026-04-23
 Area: `e2e_full` and fast `e2e`, child create or child-list after recently created parent visibility
 Suite / test: `verify e2e-full`, `TestE2E_SyncWatch_WebsocketStartupSmoke`; later `TestE2E_Sync_CreateCreateConflict_ResolveKeepLocal`; later `TestE2E_Sync_DriveRemoveAndReAdd`; later PR `e2e` CI `TestE2E_Sync_IgnoreMarkerRemovalReconcilesBlockedRemoteDownload` fixture setup (historical test names; see [Historical test names](#historical-test-names))
 Classification: graph quirk
@@ -3981,7 +3913,7 @@ Promoted docs: [graph-api-quirks.md](graph-api-quirks.md)
 ## LI-20260405-03: Websocket watch tests timed websocket assertions before the steady-state subtree was ready
 
 First seen: 2026-04-05
-Last seen: 2026-04-22
+Last seen: 2026-04-24
 Area: websocket watch E2E harness
 Suite / test: `e2e`, `TestE2E_SyncWatch_WebsocketStartupSmoke`; later `e2e_full`, `TestE2E_SyncWatch_WebsocketRemoteWakeAndRestart`
 Classification: test bug
