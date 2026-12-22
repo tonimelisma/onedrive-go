@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
 	"github.com/tonimelisma/onedrive-go/internal/fsroot"
@@ -34,7 +35,7 @@ const (
 )
 
 // Drive-section keys the writers of this package name: enrollment writes the
-// first two, and the clearing of an expired timed pause removes the last two.
+// first two, and a pause and its end the last two.
 const (
 	syncDirKey     = "sync_dir"
 	displayNameKey = "display_name"
@@ -256,6 +257,47 @@ func setDriveKeySnapshot(path string, canonicalID driveid.CanonicalID, key, valu
 	}
 
 	return atomicWriteFile(path, content)
+}
+
+// SetDrivePause records in one locked write that a drive is paused until the
+// given time, or, with the zero time, until it is resumed. The end time of an
+// earlier pause never outlives it, and no reader meets a timed pause without
+// its end.
+func SetDrivePause(ctx context.Context, path string, canonicalID driveid.CanonicalID, until time.Time) error {
+	return withConfigMutationLock(ctx, path, false, func() error {
+		return setDrivePauseSnapshot(path, canonicalID, until)
+	})
+}
+
+func setDrivePauseSnapshot(path string, canonicalID driveid.CanonicalID, until time.Time) error {
+	data, err := readManagedFile(path)
+	if err != nil {
+		return fmt.Errorf("reading config file: %w", err)
+	}
+
+	keys := []driveKey{{name: pausedKey, formattedValue: "true"}}
+	if until.IsZero() {
+		lines, found := deleteDriveKeyFromSnapshot(data, canonicalID, pausedUntilKey)
+		if !found {
+			return fmt.Errorf("drive section %q not found in config", canonicalID.String())
+		}
+		data = []byte(renderLines(lines))
+	} else {
+		keys = append(keys, driveKey{name: pausedUntilKey, formattedValue: tomlString(until.Format(time.RFC3339))})
+	}
+
+	content, err := withDriveKeysSet(data, canonicalID, keys)
+	if err != nil {
+		return err
+	}
+
+	return atomicWriteFile(path, content)
+}
+
+// ClearDrivePause removes a drive's pause and its end time in one locked
+// write. A drive that is not paused is left as it is.
+func ClearDrivePause(ctx context.Context, path string, canonicalID driveid.CanonicalID) error {
+	return DeleteDriveKeys(ctx, path, canonicalID, pausedKey, pausedUntilKey)
 }
 
 // DeleteDriveKeys removes keys from a drive section in one locked write, so
