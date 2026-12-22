@@ -50,16 +50,10 @@ func runShared(cmd *cobra.Command, _ []string) error {
 }
 
 func runSharedList(ctx context.Context, cc *CLIContext) error {
-	snapshot, err := loadAccountViewSnapshotWithBestEffortIdentityRefresh(ctx, cc)
+	discovery, err := discoverSelectedSharedTargets(ctx, cc, "list shared items of")
 	if err != nil {
 		return err
 	}
-
-	target, selected, err := cc.selectedAccount(snapshot.Stored, "list shared items of")
-	if err != nil {
-		return err
-	}
-	discovery := discoverSharedTargets(ctx, cc, cc.runtime(), filterAccountViews(snapshot.Accounts, target.orNone(selected)))
 	items := sharedListItemsFromTargets(discovery.Targets)
 	if cc.Flags.JSON {
 		return printSharedJSON(cc.Output(), items, discovery.AccountsRequiringAuth, discovery.AccountsDegraded)

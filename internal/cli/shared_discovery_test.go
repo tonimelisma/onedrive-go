@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -324,4 +325,49 @@ func TestSharedList_JSONIncludesAuthRequiredWhenSearchUnauthorized(t *testing.T)
 	assert.Equal(t, "user@example.com", parsed.AccountsRequiringAuth[0].Email)
 	assert.Equal(t, authstate.ReasonSavedLoginExpired, parsed.AccountsRequiringAuth[0].Reason)
 	assert.Empty(t, parsed.AccountsDegraded)
+}
+
+// A stop while shared items are searched ends the command with the
+// cancellation: it names no account as unavailable and prints no list.
+//
+// Validates: R-6.3.6
+func TestSharedSearch_AStopEndsWithTheCancellation(t *testing.T) {
+	for name, command := range map[string]func(context.Context, *CLIContext) error{
+		"shared": runSharedList,
+		"drive add <name>": func(ctx context.Context, cc *CLIContext) error {
+			return runDriveAddWithContext(ctx, cc, []string{"Team"})
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			setTestDriveHome(t)
+			writeTestTokenFile(t, config.DefaultDataDir(), "token_personal_user@example.com.json")
+			ctx, stop := context.WithCancel(t.Context())
+			defer stop()
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path == "/me" {
+					writeTestResponse(t, w, `{"id":"user-1","userPrincipalName":"user@example.com"}`)
+					return
+				}
+				stop()
+				<-r.Context().Done()
+			}))
+			defer srv.Close()
+
+			var out, status, warnings bytes.Buffer
+			cc := &CLIContext{
+				Logger:       slog.New(slog.NewTextHandler(&warnings, &slog.HandlerOptions{Level: slog.LevelWarn})),
+				OutputWriter: &out,
+				StatusWriter: &status,
+				CfgPath:      filepath.Join(t.TempDir(), "config.toml"),
+				GraphBaseURL: srv.URL,
+			}
+			err := command(ctx, cc)
+
+			require.ErrorIs(t, err, context.Canceled)
+			assert.Equal(t, exitInterrupted, commandExitCode(err, true))
+			assert.Empty(t, out.String())
+			assert.Empty(t, status.String())
+			assert.Empty(t, warnings.String())
+		})
+	}
 }

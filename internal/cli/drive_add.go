@@ -381,16 +381,10 @@ func addSharedDriveByName(
 		return driveAddResult{}, fmt.Errorf("loading config: %w", err)
 	}
 
-	snapshot, err := loadAccountViewSnapshotWithBestEffortIdentityRefresh(ctx, cc)
+	discovery, err := discoverSelectedSharedTargets(ctx, cc, "search shared folders of")
 	if err != nil {
 		return driveAddResult{}, err
 	}
-
-	target, selected, err := cc.selectedAccount(snapshot.Stored, "search shared folders of")
-	if err != nil {
-		return driveAddResult{}, err
-	}
-	discovery := discoverSharedTargets(ctx, cc, cc.runtime(), filterAccountViews(snapshot.Accounts, target.orNone(selected)))
 	matches := searchSharedDrives(selector, projectSharedFolders(cfg, discovery.Targets))
 
 	logger.Debug("shared folders matched by name", "shared_items", len(discovery.Targets), "matches", len(matches))

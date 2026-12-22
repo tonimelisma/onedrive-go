@@ -129,6 +129,27 @@ func discoverSharedTargets(
 	return result
 }
 
+// discoverSelectedSharedTargets finds the items shared with the accounts, or
+// with the one --account names; purpose words the refusal of a name that fits
+// several. A stop is not an account that did not answer: the search ends with
+// it, as every command does.
+func discoverSelectedSharedTargets(ctx context.Context, cc *CLIContext, purpose string) (sharedDiscoveryResult, error) {
+	snapshot, err := loadAccountViewSnapshotWithBestEffortIdentityRefresh(ctx, cc)
+	if err != nil {
+		return sharedDiscoveryResult{}, err
+	}
+	target, selected, err := cc.selectedAccount(snapshot.Stored, purpose)
+	if err != nil {
+		return sharedDiscoveryResult{}, err
+	}
+	discovery := discoverSharedTargets(ctx, cc, cc.runtime(), filterAccountViews(snapshot.Accounts, target.orNone(selected)))
+	if err := ctx.Err(); err != nil {
+		return sharedDiscoveryResult{}, fmt.Errorf("searching shared items: %w", err)
+	}
+
+	return discovery, nil
+}
+
 func discoverSharedTargetsForAccount(
 	ctx context.Context,
 	cc *CLIContext,
@@ -158,6 +179,9 @@ func discoverSharedTargetsForAccount(
 	if errors.Is(err, graph.ErrUnauthorized) {
 		logger.Debug("shared discovery rejected the saved login", "account", account.String(), "error", err)
 		return nil, []accountAuthRequirement{tokenAuthRequirement(entry, err)}, nil
+	}
+	if ctx.Err() != nil {
+		return nil, nil, unknown
 	}
 	if err != nil {
 		logger.Warn("degrading shared discovery after search failure", "account", account.String(), "error", err)
