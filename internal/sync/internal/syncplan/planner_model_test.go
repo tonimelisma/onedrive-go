@@ -1183,6 +1183,19 @@ func TestPlannerModel_AFileOneDriveMadeWhereOneMovedAwayHereIsKept(t *testing.T)
 	runPlannerModel(t, 3634898)
 }
 
+// Validates: R-2.17.6
+//
+// Seed 4644119: here a.txt was renamed in d and e deleted; OneDrive moved d
+// into e, made a new d and moved b.txt into it as d/a.txt. b.txt's move here
+// lands in the old d, which kept d where it was, but the move itself waits for
+// a.txt, whose synced row is at d/a.txt and which follows d: nothing moved,
+// and the delete of e waited for d, on every pass.
+func TestPlannerModel_AMoveIntoAFolderLeavingWaitsForTheRowThatFollowsIt(t *testing.T) {
+	t.Parallel()
+
+	runPlannerModel(t, 4644119)
+}
+
 // Validates: R-2.3.1
 //
 // The oracle follows content, not paths: an edit followed by a rename of the

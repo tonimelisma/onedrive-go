@@ -677,7 +677,14 @@ folders that each move into a new folder at the other's path converge
 A move decided first lands in the folder that holds the path; while that
 folder's own move waits, this computer shows the moved item inside the old
 folder, and no remote move is planned for it, until a later pass moves the
-folder and then the item. Such a folder is not the item parked to break a
+folder and then the item. A move that lands on the synced path of an item
+that follows the folder does not hold the folder: it waits for that item,
+which leaves only with the folder, so the folder moves first (here `a.txt`
+renamed in `d` and `e` deleted, while OneDrive moved `d` into `e`, made a new
+`d` and moved `b.txt` into it as `d/a.txt`: held for `b.txt`, `d` never moved
+and the delete of `e` waited for it;
+`TestPlannerModel_AMoveIntoAFolderLeavingWaitsForTheRowThatFollowsIt`,
+`TestRunOnce_AMoveIntoAFolderLeavingWaitsForTheRowThatFollowsIt`). Such a folder is not the item parked to break a
 swap or rotation on this computer
 (`TestComposeMoves_FolderAMoveLandsInIsNotParkedToBreakASwap`). On OneDrive
 the twin, a folder made here at the path of an item moved here, is created in

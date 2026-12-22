@@ -4592,6 +4592,41 @@ func TestRunOnce_AFileOneDriveMadeWhereOneMovedAwayHereIsKept(t *testing.T) {
 
 // Validates: R-2.17.6
 //
+// Here a.txt was renamed and edited in d and e deleted; OneDrive moved d into
+// e, made a new d and moved b.txt into it as d/a.txt (planner model seed
+// 4644119). b.txt's move lands in the old d here, but waits for a.txt, whose
+// synced row is at d/a.txt and which follows d. Held in place for that move,
+// d never moved, and the delete of e waited for d on every pass.
+func TestRunOnce_AMoveIntoAFolderLeavingWaitsForTheRowThatFollowsIt(t *testing.T) {
+	t.Parallel()
+
+	remote := newMoveScenarioRemote(driveid.New(syncfixture.EngineTestDriveID))
+	remote.addFolder("item-d", "root", "d")
+	remote.addFile(t, "item-a", "item-d", "a.txt", "a\n")
+	remote.addFile(t, "item-b", "root", "b.txt", "b\n")
+	remote.addFolder("item-e", "root", "e")
+	remote.addFile(t, "item-c", "item-e", "c.txt", "c\n")
+	eng, syncRoot, _ := newRecreateScenarioEngine(t, remote)
+	local := scenarioLocalPath(syncRoot)
+	require.NoError(t, os.Rename(local("d/a.txt"), local("d/moved-a.txt")))
+	require.NoError(t, os.WriteFile(local("d/moved-a.txt"), []byte("edited here\n"), 0o600))
+	require.NoError(t, os.RemoveAll(local("e")))
+	remote.move("item-d", "item-e", "d")
+	remote.addFolder("item-new-d", "root", "d")
+	remote.move("item-b", "item-new-d", "a.txt")
+
+	runScenarioUntilDone(t, eng)
+	want := map[string]string{
+		"d": "/", "d/a.txt": "b\n", "e": "/", "e/d": "/", "e/d/moved-a.txt": "edited here\n",
+	}
+	assert.Equal(t, want, remote.tree(), "OneDrive")
+	assert.Equal(t, want, harnessLocalTree(t, syncRoot), "this computer")
+	assert.Equal(t, "e/d", remote.pathOf("item-d"), "d is still the item it was")
+	requireScenarioQuietPlan(t, eng)
+}
+
+// Validates: R-2.17.6
+//
 // Here notes.txt is deleted and draft.txt renamed onto its name, while
 // OneDrive changed only the case of draft.txt's name. The rename here wins,
 // so draft.txt moves onto notes.txt on OneDrive, where notes.txt, deleted
