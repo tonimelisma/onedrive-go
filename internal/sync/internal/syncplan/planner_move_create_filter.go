@@ -162,11 +162,9 @@ func rebasedCreateWaits(
 	}
 
 	if landsInNoFolderHere(action.Path, occupancy, rebases.madeHere) {
-		if logger != nil {
-			logger.Debug("create waits: its folder is not here until a folder above it has moved",
-				slog.String("action", action.Type.String()),
-				slog.String("path", action.Path))
-		}
+		logger.Debug("create waits: its folder is not here until a folder above it has moved",
+			slog.String("action", action.Type.String()),
+			slog.String("path", action.Path))
 		return true
 	}
 
@@ -293,9 +291,6 @@ func baselineRowsOfHeldItems(actions []syncdomain.Action, inputs *moveInputs, co
 // logMoveOntoAHeldItemsRow logs at Debug a move held for the next pass
 // because it lands on the baseline path of an item whose own move waits.
 func logMoveOntoAHeldItemsRow(logger *slog.Logger, action *syncdomain.Action, holder string) {
-	if logger == nil {
-		return
-	}
 	logger.Debug("move waits for the item whose synced path it lands on",
 		slog.String("action", action.Type.String()),
 		slog.String("path", action.Path),
@@ -394,9 +389,6 @@ func belowAnotherItemsFolder(
 // logCreateBelowAnotherItemsFolder logs, at Debug, a create that waits for the
 // item holding a folder's path above it to leave (belowAnotherItemsFolder).
 func logCreateBelowAnotherItemsFolder(logger *slog.Logger, action *syncdomain.Action, folder string) {
-	if logger == nil {
-		return
-	}
 	logger.Debug("create waits for another item to leave the folder path above it",
 		slog.String("action", action.Type.String()),
 		slog.String("path", action.Path),
@@ -427,9 +419,6 @@ func atOrBelowOwnLanding(p string, landings map[namekey.PathKey]bool) bool {
 // on OneDrive of the folder it was rebased through: the folder's path here and
 // the one OneDrive keeps until the move runs.
 func logRebasedCreateHeld(logger *slog.Logger, action *syncdomain.Action, folder graphFolderMoveBoundary) {
-	if logger == nil {
-		return
-	}
 	logger.Debug("create waits for its folder's move on OneDrive",
 		slog.String("action", action.Type.String()),
 		slog.String("path", action.Path),
@@ -536,12 +525,10 @@ func createsOntoAHeldName(logger *slog.Logger, action *syncdomain.Action, heldLo
 	if !held || holder.key == action.ItemID {
 		return false
 	}
-	if logger != nil {
-		logger.Debug("create waits for an item here to leave its name",
-			slog.String("action", action.Type.String()),
-			slog.String("path", action.Path),
-			slog.String("held_by", holder.path))
-	}
+	logger.Debug("create waits for an item here to leave its name",
+		slog.String("action", action.Type.String()),
+		slog.String("path", action.Path),
+		slog.String("held_by", holder.path))
 
 	return true
 }
@@ -633,9 +620,6 @@ func carriedOntoByRemoteMove(
 // because a folder move of the plan carries another item to its path
 // (carriedOntoByRemoteMove).
 func logCreateOntoCarriedItem(logger *slog.Logger, action *syncdomain.Action, carried string) {
-	if logger == nil {
-		return
-	}
 	logger.Debug("create waits for an item a folder move carries to its path",
 		slog.String("action", action.Type.String()),
 		slog.String("path", action.Path),

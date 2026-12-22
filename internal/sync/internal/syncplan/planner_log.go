@@ -61,9 +61,6 @@ func (p *Planner) logSuppressed(reconciliations []ReconciliationRow, views map[s
 
 // logLeftOut records each action a step of planning left out, and why.
 func (p *Planner) logLeftOut(because string, actions []syncdomain.Action) {
-	if p.logger == nil {
-		return
-	}
 	for i := range actions[:min(len(actions), leftOutLogLimit)] {
 		p.logger.Debug("action left out of the plan",
 			append(plannedActionAttrs(&actions[i]), slog.String("because", because))...)

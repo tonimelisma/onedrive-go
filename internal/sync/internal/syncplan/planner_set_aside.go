@@ -3,8 +3,6 @@ package syncplan
 import (
 	"log/slog"
 	"path"
-	"strconv"
-	"strings"
 
 	"github.com/tonimelisma/onedrive-go/internal/namekey"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
@@ -56,12 +54,10 @@ func setAsideRemovedContent(
 		if aside == "" {
 			continue
 		}
-		if logger != nil {
-			logger.Debug("synced file moved aside on OneDrive until the upload of its content runs",
-				slog.String("path", deleted.Path),
-				slog.String("aside_path", aside),
-				slog.String("upload_path", create.Path))
-		}
+		logger.Debug("synced file moved aside on OneDrive until the upload of its content runs",
+			slog.String("path", deleted.Path),
+			slog.String("aside_path", aside),
+			slog.String("upload_path", create.Path))
 		taken[namekey.OfPath(aside)] = true
 		setAside[edge.waiter] = true
 		actions[edge.waiter] = asideMove(deleted, create, aside)
@@ -132,33 +128,12 @@ func asideTakenPaths(actions []syncdomain.Action, inputs *moveInputs) map[nameke
 // the item would go with the folder. It is "" when no free name is found.
 func asidePath(p string, removed []string, taken map[namekey.PathKey]bool) string {
 	dir := path.Dir(p)
-	for dir != "." && removedWith(dir, removed) {
+	for dir != "." && underAnyFolder(dir, removed) {
 		dir = path.Dir(dir)
 	}
 	if dir == "." {
 		dir = ""
 	}
-	name := path.Base(p)
-	ext := path.Ext(name)
-	stem := strings.TrimSuffix(name, ext)
-	for i := 1; i <= len(taken)+1; i++ {
-		suffix := MoveSwapInfix + strconv.Itoa(i) + ext
-		candidate := joinMovePath(dir, truncateNameBytes(stem, moveNameMaxBytes-len(suffix))+suffix)
-		if !taken[namekey.OfPath(candidate)] {
-			return candidate
-		}
-	}
 
-	return ""
-}
-
-// removedWith reports whether dir is at or below one of the removed folders.
-func removedWith(dir string, removed []string) bool {
-	for _, folder := range removed {
-		if syncdomain.PathAtOrBelow(dir, folder) {
-			return true
-		}
-	}
-
-	return false
+	return freeMoveName(dir, path.Base(p), taken)
 }

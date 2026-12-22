@@ -63,7 +63,7 @@ func (e *moveEmitter) landingFolderHolder(side moveCoord, key, targetPath string
 			if side == moveCoordLocal {
 				folder = at
 			}
-			if !held || !strings.HasPrefix(e.nodes[occupant].paths[side], e.nodes[key].paths[side]+"/") {
+			if !held || !syncdomain.IsAncestorPath(e.nodes[key].paths[side], e.nodes[occupant].paths[side]) {
 				return holder, folder, held
 			}
 		}
@@ -243,7 +243,7 @@ func (e *moveEmitter) holdsALocalLanding(key string) bool {
 func (e *moveEmitter) landsOnARowThatFollows(key string, move *composedMove) bool {
 	other, ok := e.byPath[moveCoordBaseline][move.newPath]
 
-	return ok && other != move.key && strings.HasPrefix(e.targetPath(other), e.targetPath(key)+"/")
+	return ok && other != move.key && syncdomain.IsAncestorPath(e.targetPath(key), e.targetPath(other))
 }
 
 // vacatingFolder finds the folder whose move on side vacates the path n's
@@ -375,7 +375,7 @@ func (e *moveEmitter) rebasedSourceMisread(source, target string) bool {
 		if move.side != moveCoordRemote || e.nodes[move.key].itemType != syncdomain.ItemTypeFolder {
 			continue
 		}
-		if strings.HasPrefix(source, move.oldPath+"/") && !strings.HasPrefix(target, move.newPath+"/") {
+		if syncdomain.IsAncestorPath(move.oldPath, source) && !syncdomain.IsAncestorPath(move.newPath, target) {
 			return true
 		}
 	}
@@ -588,7 +588,7 @@ func (e *moveEmitter) snapshotPath(side moveCoord, p string) string {
 		switch {
 		case p == earlier.newPath:
 			p = earlier.oldPath
-		case strings.HasPrefix(p, earlier.newPath+"/"):
+		case syncdomain.IsAncestorPath(earlier.newPath, p):
 			p = earlier.oldPath + strings.TrimPrefix(p, earlier.newPath)
 		}
 	}

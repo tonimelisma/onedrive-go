@@ -371,7 +371,7 @@ func rebaseThroughCarryingFolderMoves(p string, folderMoves []*syncdomain.Action
 	for {
 		next := -1
 		for i, move := range folderMoves {
-			if applied[i] || !strings.HasPrefix(p, move.OldPath+"/") {
+			if applied[i] || !syncdomain.IsAncestorPath(move.OldPath, p) {
 				continue
 			}
 			if last == nil || landsInTheFolderMoveCarries(last, move) {
@@ -488,9 +488,6 @@ type graphFolderMoveBoundary struct {
 
 // logMoveNotices reports composition decisions a user may want to know about.
 func logMoveNotices(logger *slog.Logger, notices []moveNotice) {
-	if logger == nil {
-		return
-	}
 	for i := range notices {
 		n := &notices[i]
 		attrs := []any{
@@ -525,7 +522,7 @@ func comparisonPaths(rows []DecidedComparison) []string {
 }
 
 func logActionPlanSummary(logger *slog.Logger, message string, plan *syncdomain.ActionPlan) {
-	if logger == nil || plan == nil {
+	if plan == nil {
 		return
 	}
 
@@ -890,7 +887,7 @@ func (p *Planner) leaveOutNewLocalItems(actions []syncdomain.Action, mode syncdo
 		}
 		kept = append(kept, *action)
 	}
-	if leftOut > 0 && p.logger != nil {
+	if leftOut > 0 {
 		p.logger.Debug("plan of a tree being released leaves out items new to it",
 			slog.Int("left_out", leftOut))
 	}

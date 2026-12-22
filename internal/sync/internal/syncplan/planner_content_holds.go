@@ -85,12 +85,10 @@ func deletesOfUncarriedContent(
 			continue
 		}
 		roots[i] = true
-		if logger != nil {
-			logger.Debug("delete waits for the create that carries its content",
-				slog.String("action", removal.Type.String()),
-				slog.String("path", removal.Path),
-				slog.String("content_path", elsewhere))
-		}
+		logger.Debug("delete waits for the create that carries its content",
+			slog.String("action", removal.Type.String()),
+			slog.String("path", removal.Path),
+			slog.String("content_path", elsewhere))
 	}
 
 	return roots

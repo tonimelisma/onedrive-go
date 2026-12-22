@@ -104,12 +104,12 @@ func ApplyDeleteSafetyHold(plan *syncdomain.ActionPlan, input *DeleteSafetyInput
 		return nil
 	}
 
-	heldIdx := heldDeleteClosure(plan, seeds)
+	heldIdx := heldWithDependents(plan, seeds)
 	kept := make([]syncdomain.Action, 0, len(plan.Actions)-len(heldIdx))
 	var held []syncdomain.HeldDelete
 	for i := range plan.Actions {
 		action := &plan.Actions[i]
-		if _, isHeld := heldIdx[i]; !isHeld {
+		if !heldIdx[i] {
 			kept = append(kept, *action)
 			continue
 		}
@@ -281,44 +281,22 @@ func deleteSafetyThreshold(baselineItems int) int {
 	return max(DeleteSafetyMinItems, proportional)
 }
 
-// heldDeleteClosure returns the indexes of every held delete plus every action
-// that depends on one, directly or transitively. A dependent cannot run
-// safely alone: the create half of a type-change replacement would land on
-// the item the held delete was to remove, and an upload waiting on the delete
-// of a case variant would overwrite it in place.
-func heldDeleteClosure(plan *syncdomain.ActionPlan, seeds map[int]syncdomain.DeleteSafetyReason) map[int]struct{} {
+// heldWithDependents returns every held delete and every action that depends
+// on one, directly or transitively. A dependent cannot run safely alone: the
+// create half of a type-change replacement would land on the item the held
+// delete was to remove, and an upload waiting on the delete of a case variant
+// would overwrite it in place.
+func heldWithDependents(plan *syncdomain.ActionPlan, seeds map[int]syncdomain.DeleteSafetyReason) map[int]bool {
 	deps := plan.Deps
 	if len(deps) != len(plan.Actions) {
 		deps = buildDependencies(plan.Actions)
 	}
-	dependents := make([][]int, len(plan.Actions))
-	for i := range deps {
-		for _, dep := range deps[i] {
-			dependents[dep] = append(dependents[dep], i)
-		}
+	roots := make(map[int]bool, len(seeds))
+	for i := range seeds {
+		roots[i] = true
 	}
 
-	held := make(map[int]struct{})
-	var queue []int
-	for i := range plan.Actions {
-		if _, ok := seeds[i]; ok {
-			held[i] = struct{}{}
-			queue = append(queue, i)
-		}
-	}
-	for len(queue) > 0 {
-		next := queue[0]
-		queue = queue[1:]
-		for _, dependent := range dependents[next] {
-			if _, seen := held[dependent]; seen {
-				continue
-			}
-			held[dependent] = struct{}{}
-			queue = append(queue, dependent)
-		}
-	}
-
-	return held
+	return withDependents(roots, deps)
 }
 
 // countBaselineItems counts synced files and folders.

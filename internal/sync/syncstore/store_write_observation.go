@@ -368,7 +368,7 @@ func restoredParkPathTx(ctx context.Context, tx sqlTxRunner, p parkedRemoteRow, 
 	var ancestor *parkedRemoteRow
 	for i := range parked {
 		q := &parked[i]
-		if q.itemID == p.itemID || !strings.HasPrefix(p.oldPath, q.oldPath+"/") {
+		if q.itemID == p.itemID || !syncdomain.IsAncestorPath(q.oldPath, p.oldPath) {
 			continue
 		}
 		if ancestor == nil || len(q.oldPath) > len(ancestor.oldPath) {

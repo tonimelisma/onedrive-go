@@ -605,7 +605,7 @@ func TestComposeMoves_EntryBelowAFolderOnOneSideOnlyKeepsItsSource(t *testing.T)
 			if tc.subWork[0].Type == syncdomain.ActionRemoteDelete {
 				assert.Contains(t, buildDependencies(actions)[3], 1, "the delete of docs/sub waits for inner.txt to leave it")
 			}
-			kept, _, _ := isolateDependencyCycles(actions, nil)
+			kept, _, _ := isolateDependencyCycles(actions, slog.New(slog.DiscardHandler))
 			assert.Len(t, kept, tc.wantKept)
 		})
 	}
@@ -663,7 +663,7 @@ func TestComposeMoves_FolderMovedIntoItsOwnFormerChildMovesAsideFirst(t *testing
 			assert.Equal(t, map[string]bool{"docs": true, "sub": true}, c.deferred)
 
 			actions := composedMoveActions(&c, nodes)
-			kept, _, _ := isolateDependencyCycles(actions, nil)
+			kept, _, _ := isolateDependencyCycles(actions, slog.New(slog.DiscardHandler))
 			assert.Len(t, kept, len(actions), "every action of the plan has an order")
 		})
 	}
@@ -694,13 +694,13 @@ func TestWithholdDeletesInsideFolderMoveCycles_HoldsTheDeleteThatClosesTheCycle(
 		syncdomain.Action{Type: syncdomain.ActionFolderCreate, Path: "docs", CreateSide: syncdomain.CreateRemote},
 		syncdomain.Action{Type: syncdomain.ActionRemoteDelete, Path: "docs/sub", View: folder})
 
-	kept, withheld := withholdDeletesInsideFolderMoveCycles(nil, actions, syncdomain.SyncBidirectional)
+	kept, withheld := withholdDeletesInsideFolderMoveCycles(slog.New(slog.DiscardHandler), actions, syncdomain.SyncBidirectional)
 
 	require.Len(t, withheld, 1)
 	assert.Equal(t, syncdomain.ActionRemoteDelete, withheld[0].Type)
 	assert.Equal(t, "docs/sub", withheld[0].Path)
 	assert.Len(t, kept, len(actions)-1, "docs's move, inner.txt's move and the new docs stay")
-	_, _, cycled := isolateDependencyCycles(kept, nil)
+	_, _, cycled := isolateDependencyCycles(kept, slog.New(slog.DiscardHandler))
 	assert.Empty(t, cycled, "every action left has an order")
 
 	unmoved := []syncdomain.Action{
@@ -710,7 +710,7 @@ func TestWithholdDeletesInsideFolderMoveCycles_HoldsTheDeleteThatClosesTheCycle(
 		},
 		{Type: syncdomain.ActionRemoteDelete, Path: "sub", View: folder},
 	}
-	kept, withheld = withholdDeletesInsideFolderMoveCycles(nil, unmoved, syncdomain.SyncBidirectional)
+	kept, withheld = withholdDeletesInsideFolderMoveCycles(slog.New(slog.DiscardHandler), unmoved, syncdomain.SyncBidirectional)
 	assert.Empty(t, withheld)
 	assert.Len(t, kept, len(unmoved))
 }
@@ -811,7 +811,7 @@ func TestComposeMoves_EntryBelowARelocatedSubfolderWaitsForTheNextPass(t *testin
 			assert.Equal(t, map[string]bool{"inner": true}, c.deferred, "inner.txt waits for the next pass")
 
 			actions := append(composedMoveActions(&c, tc.nodes), tc.creates...)
-			kept, _, cycled := isolateDependencyCycles(actions, nil)
+			kept, _, cycled := isolateDependencyCycles(actions, slog.New(slog.DiscardHandler))
 			assert.Len(t, kept, len(actions), "no action is dropped as a cycle")
 			assert.Empty(t, cycled)
 		})
@@ -916,7 +916,7 @@ func TestComposeMoves_FileMovedBackOutOfAFolderMovedIntoAnotherFoldersPathWaits(
 			assert.Equal(t, map[string]bool{"b": true}, c.deferred)
 
 			actions := append(composedMoveActions(&c, nodes), newFolders...)
-			kept, _, _ := isolateDependencyCycles(actions, nil)
+			kept, _, _ := isolateDependencyCycles(actions, slog.New(slog.DiscardHandler))
 			assert.Len(t, kept, len(actions))
 		})
 	}
@@ -956,7 +956,7 @@ func TestComposeMoves_FileMovedBackWaitsForAFolderDecidedAfterIt(t *testing.T) {
 	actions := append(composedMoveActions(&c, nodes),
 		syncdomain.Action{Type: syncdomain.ActionFolderCreate, Path: "c", CreateSide: syncdomain.CreateRemote},
 		syncdomain.Action{Type: syncdomain.ActionFolderCreate, Path: "p", CreateSide: syncdomain.CreateRemote})
-	kept, _, _ := isolateDependencyCycles(actions, nil)
+	kept, _, _ := isolateDependencyCycles(actions, slog.New(slog.DiscardHandler))
 	assert.Len(t, kept, len(actions))
 }
 
@@ -1063,7 +1063,7 @@ func TestComposeMoves_FolderMovedIntoAFolderMadeWhereAnotherFolderLeftWaits(t *t
 			assert.Equal(t, tc.wantDeferred, c.deferred)
 
 			actions := composedMoveActions(&c, tc.nodes)
-			kept, _, _ := isolateDependencyCycles(actions, nil)
+			kept, _, _ := isolateDependencyCycles(actions, slog.New(slog.DiscardHandler))
 			assert.Len(t, kept, len(actions))
 		})
 	}
@@ -1354,7 +1354,7 @@ func TestComposeMoves_MoveIntoAFolderMadeHereWaitsWhileOneDriveKeepsAnItemAtItsP
 			for _, made := range tc.creates {
 				actions = append(actions, syncdomain.Action{Type: syncdomain.ActionFolderCreate, Path: made, CreateSide: syncdomain.CreateRemote})
 			}
-			kept, _, _ := isolateDependencyCycles(actions, nil)
+			kept, _, _ := isolateDependencyCycles(actions, slog.New(slog.DiscardHandler))
 			assert.Len(t, kept, len(actions), "every action of the plan has an order")
 		})
 	}
@@ -1481,7 +1481,7 @@ func TestComposeMoves_AnItemMovedIntoANewFolderAtItsOwnPathMovesAsideFirst(t *te
 			assert.Empty(t, c.ownLandings[other], "nothing is held on the other side")
 
 			actions := composedMoveActions(&c, tc.nodes)
-			kept, _, _ := isolateDependencyCycles(actions, nil)
+			kept, _, _ := isolateDependencyCycles(actions, slog.New(slog.DiscardHandler))
 			assert.Len(t, kept, len(actions), "every action of the plan has an order")
 		})
 	}
@@ -1510,7 +1510,7 @@ func TestComposeMoves_AFileWhoseTargetIsInAMovingFolderLandsInsideItFirst(t *tes
 	assert.ElementsMatch(t, []string{"d->e/d", "c.md->d/c.md", "d/c.swap-1.md->c.md"}, composedMovesBySide(&c, moveCoordLocal))
 	assert.Empty(t, c.deferred)
 	actions := composedMoveActions(&c, nodes)
-	kept, _, _ := isolateDependencyCycles(actions, nil)
+	kept, _, _ := isolateDependencyCycles(actions, slog.New(slog.DiscardHandler))
 	assert.Len(t, kept, len(actions), "every action of the plan has an order")
 }
 
@@ -1572,7 +1572,7 @@ func TestComposeMoves_AFolderWhoseTargetLiesBelowAMoveIntoAFolderAtItsPathMovesA
 	assert.False(t, atOrBelowOwnLanding("H", c.ownLandings[moveCoordRemote]), "the new H is made on OneDrive")
 
 	actions := composedMoveActions(&c, nodes)
-	kept, _, _ := isolateDependencyCycles(actions, nil)
+	kept, _, _ := isolateDependencyCycles(actions, slog.New(slog.DiscardHandler))
 	assert.Len(t, kept, len(actions), "every action of the plan has an order")
 }
 
@@ -1632,7 +1632,7 @@ func TestComposeMoves_AnEntryMovedOnOneDriveIntoAFolderThatTakesItsPathMovesInto
 			assert.Empty(t, c.deferred)
 
 			actions := composedMoveActions(&c, tc.nodes)
-			kept, deps, _ := isolateDependencyCycles(actions, nil)
+			kept, deps, _ := isolateDependencyCycles(actions, slog.New(slog.DiscardHandler))
 			require.Len(t, kept, len(actions), "no move is dropped as a dependency cycle")
 			assert.Equal(t, []int{0}, deps[1], "the folder's move waits for the entry to leave its destination")
 			assert.Empty(t, deps[0], "the entry's move into the folder waits for nothing")
@@ -1669,7 +1669,7 @@ func TestComposeMoves_FolderAMoveLandsInIsNotParkedToBreakASwap(t *testing.T) {
 	assert.Equal(t, map[string]bool{"z": true, "h": true}, c.deferred)
 
 	actions := composedMoveActions(&c, nodes)
-	kept, deps, _ := isolateDependencyCycles(actions, nil)
+	kept, deps, _ := isolateDependencyCycles(actions, slog.New(slog.DiscardHandler))
 	assert.Len(t, kept, len(actions))
 	assert.Contains(t, deps[1], 0, "m's move waits for Q's")
 }
@@ -2136,7 +2136,7 @@ func TestPlanBuiltActions_ADeleteAboveAMoveHeldForTheNextPassWaitsWithIt(t *test
 				composition.deferredMoves[tc.node.key] = tc.held
 			}
 			inputs := &moveInputs{nodes: []moveNode{tc.node}}
-			plan, err := NewPlanner(nil).planBuiltActions(
+			plan, err := NewPlanner(slog.New(slog.DiscardHandler)).planBuiltActions(
 				tc.actions, tc.composed, tc.waiting, composition, inputs, PlannerMountContext{}, tc.mode)
 			require.NoError(t, err)
 
@@ -2371,7 +2371,7 @@ func TestBuildDependencies_MovesThroughAFolderRecreatedAtAVacatedPathHaveAnOrder
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			kept, deps, _ := isolateDependencyCycles(tc.actions, nil)
+			kept, deps, _ := isolateDependencyCycles(tc.actions, slog.New(slog.DiscardHandler))
 			assert.Len(t, kept, len(tc.actions), "no action is dropped as a cycle")
 			require.NoError(t, detectDependencyCycle(deps))
 			assert.Equal(t, tc.wantDeps, deps)
@@ -2440,7 +2440,7 @@ func TestBuildDependencies_MoveIntoThePathAnotherMoveVacatesWaitsForIt(t *testin
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			kept, deps, _ := isolateDependencyCycles(tc.actions, nil)
+			kept, deps, _ := isolateDependencyCycles(tc.actions, slog.New(slog.DiscardHandler))
 			assert.Len(t, kept, len(tc.actions), "no action is dropped as a cycle")
 			assert.Equal(t, tc.wantDeps, deps)
 		})
@@ -2467,7 +2467,7 @@ func TestBuildDependencies_ALocalMoveOntoAFolderDeletedHereWaitsForItsDelete(t *
 		{Type: syncdomain.ActionLocalDelete, Path: "archive", View: folder},
 		{Type: syncdomain.ActionLocalMove, OldPath: "notes.txt", Path: "archive", View: file},
 	}
-	kept, deps, _ := isolateDependencyCycles(actions, nil)
+	kept, deps, _ := isolateDependencyCycles(actions, slog.New(slog.DiscardHandler))
 	require.Len(t, kept, len(actions), "no action is dropped as a cycle")
 	assert.Equal(t, [][]int{nil, nil, {0, 1}, {2}}, deps)
 
@@ -2501,7 +2501,7 @@ func TestBuildDependencies_ALocalMoveFromBelowAnotherLocalMovesDestinationRunsFi
 		{Type: syncdomain.ActionLocalMove, OldPath: "x", Path: "p/x", View: folder},
 		{Type: syncdomain.ActionLocalMove, OldPath: "z", Path: "x", View: file},
 	}
-	kept, deps, _ := isolateDependencyCycles(local, nil)
+	kept, deps, _ := isolateDependencyCycles(local, slog.New(slog.DiscardHandler))
 	require.Len(t, kept, len(local), "no move is dropped as a cycle")
 	assert.Equal(t, [][]int{nil, {0}, {1}}, deps, "p leaves x, x moves into p, z lands where x was")
 
@@ -2510,7 +2510,7 @@ func TestBuildDependencies_ALocalMoveFromBelowAnotherLocalMovesDestinationRunsFi
 		{Type: syncdomain.ActionLocalMove, OldPath: "docs", Path: "archive", View: folder},
 		{Type: syncdomain.ActionLocalMove, OldPath: "photos", Path: "docs", View: folder},
 	}
-	kept, deps, _ = isolateDependencyCycles(renamedInside, nil)
+	kept, deps, _ = isolateDependencyCycles(renamedInside, slog.New(slog.DiscardHandler))
 	require.Len(t, kept, len(renamedInside), "no move is dropped as a cycle")
 	assert.Equal(t, [][]int{nil, {0}, {1}}, deps, "sub is renamed inside docs, docs moves, photos lands where docs was")
 
@@ -2550,7 +2550,7 @@ func TestBuildDependencies_MoveIntoAFolderMadeAtADeletedPathWaitsForTheDeleteAnd
 				{Type: syncdomain.ActionFolderCreate, Path: tc.made, CreateSide: syncdomain.CreateRemote},
 				{Type: syncdomain.ActionRemoteMove, OldPath: "f", Path: tc.made + "/f", View: folder},
 			}
-			kept, deps, _ := isolateDependencyCycles(actions, nil)
+			kept, deps, _ := isolateDependencyCycles(actions, slog.New(slog.DiscardHandler))
 			assert.Len(t, kept, len(actions), "no action is dropped as a cycle")
 			assert.Equal(t, [][]int{nil, {0}, {1}}, deps)
 		})
@@ -2686,7 +2686,7 @@ func assertDependencyRows(t *testing.T, rows []dependencyRow) {
 			t.Parallel()
 
 			assert.Equal(t, tc.wantDeps, buildDependencies(tc.actions))
-			kept, _, _ := isolateDependencyCycles(tc.actions, nil)
+			kept, _, _ := isolateDependencyCycles(tc.actions, slog.New(slog.DiscardHandler))
 			assert.Len(t, kept, tc.wantKept)
 		})
 	}
@@ -2750,7 +2750,7 @@ func TestIsolateDependencyCycles_KeepsUnrelatedWork(t *testing.T) {
 	}
 	require.Error(t, detectDependencyCycle(buildDependencies(actions)), "the fixture must contain a cycle")
 
-	kept, deps, _ := isolateDependencyCycles(actions, nil)
+	kept, deps, _ := isolateDependencyCycles(actions, slog.New(slog.DiscardHandler))
 
 	require.Len(t, kept, 1)
 	assert.Equal(t, "unrelated.txt", kept[0].Path)
@@ -2783,7 +2783,7 @@ func TestComposeMoves_AFileLeavingAFolderMovedOnOneDriveMovesAfterIt(t *testing.
 	assert.Empty(t, composedMovesBySide(&c, moveCoordLocal))
 
 	actions := append(composedMoveActions(&c, nodes), syncdomain.Action{Type: syncdomain.ActionFolderCreate, Path: "x", CreateSide: syncdomain.CreateRemote})
-	kept, _, cycled := isolateDependencyCycles(actions, nil)
+	kept, _, cycled := isolateDependencyCycles(actions, slog.New(slog.DiscardHandler))
 	assert.Len(t, kept, len(actions))
 	assert.Empty(t, cycled)
 }

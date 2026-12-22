@@ -302,7 +302,7 @@ func (e *moveEmitter) holdsTheLandingOfAFolderAbove(key, folderKey string, side 
 func (e *moveEmitter) parkAwayFromItsOwnLanding(key string, side moveCoord) bool {
 	source := e.nodes[key].paths[side]
 	for i := range e.result.moves {
-		if earlier := &e.result.moves[i]; earlier.side == side && strings.HasPrefix(source, earlier.oldPath+"/") {
+		if earlier := &e.result.moves[i]; earlier.side == side && syncdomain.IsAncestorPath(earlier.oldPath, source) {
 			e.deferNode(key)
 			return true
 		}
@@ -426,10 +426,17 @@ func (e *moveEmitter) freeParkingPath(p string) string {
 	if dir == "." {
 		dir = ""
 	}
+
+	return freeMoveName(dir, name, e.takenPathsFolded())
+}
+
+// freeMoveName is a temporary name for name in dir that is not among the
+// taken paths: name with MoveSwapInfix and a number before its extension. It
+// is "" when none of the numbers it can need is free.
+func freeMoveName(dir, name string, taken map[namekey.PathKey]bool) string {
 	ext := path.Ext(name)
 	stem := strings.TrimSuffix(name, ext)
-	taken := e.takenPathsFolded()
-	for i := 1; i <= len(e.keys)+1; i++ {
+	for i := 1; i <= len(taken)+1; i++ {
 		suffix := MoveSwapInfix + strconv.Itoa(i) + ext
 		candidate := joinMovePath(dir, truncateNameBytes(stem, moveNameMaxBytes-len(suffix))+suffix)
 		if !taken[namekey.OfPath(candidate)] {

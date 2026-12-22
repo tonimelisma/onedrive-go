@@ -3,7 +3,6 @@ package syncplan
 import (
 	"path"
 	"sort"
-	"strings"
 
 	"github.com/tonimelisma/onedrive-go/internal/namekey"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
@@ -419,7 +418,7 @@ func folderMovedOntoAPathItsItemLeft(
 // computer moved below p, into the folder that took its path.
 func displacedIntoIt(at *DecidedComparison, entry *syncdomain.BaselineEntry, p string) bool {
 	return at != nil && at.BaselineType == syncdomain.SideFolder && at.BaselineItemID != entry.ItemID && at.LocalItemReplaced &&
-		at.ComparisonKind == ComparisonLocalMoveSource && strings.HasPrefix(at.LocalMoveTarget, p+"/")
+		at.ComparisonKind == ComparisonLocalMoveSource && syncdomain.IsAncestorPath(p, at.LocalMoveTarget)
 }
 
 // losesAnEntryHere reports whether a synced entry below folder (the moved
@@ -431,7 +430,7 @@ func displacedIntoIt(at *DecidedComparison, entry *syncdomain.BaselineEntry, p s
 // SQLite reads it, and the rotation is then taken apart by parking.
 func losesAnEntryHere(folder string, cmpByPath map[string]*DecidedComparison) bool {
 	for p, row := range cmpByPath {
-		if strings.HasPrefix(p, folder+"/") && row.BaselineType.Present() && !row.LocalType.Present() &&
+		if syncdomain.IsAncestorPath(folder, p) && row.BaselineType.Present() && !row.LocalType.Present() &&
 			row.ComparisonKind != ComparisonLocalMoveSource {
 			return true
 		}

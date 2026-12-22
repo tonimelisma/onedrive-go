@@ -2,7 +2,6 @@ package syncplan
 
 import (
 	"log/slog"
-	"strings"
 
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
@@ -192,10 +191,6 @@ func deletesAnUnsyncedFolder(action *syncdomain.Action) bool {
 }
 
 func isFolderDelete(action *syncdomain.Action) bool {
-	if action == nil {
-		return false
-	}
-
 	return isDeleteAction(action) && syncdomain.DeletedItemType(action) == syncdomain.ItemTypeFolder
 }
 
@@ -203,11 +198,9 @@ func isFolderDelete(action *syncdomain.Action) bool {
 // parentPath needs the folder to exist: anything but a delete or cleanup,
 // which removes an entry and never needs its parent (addParentFolderDep).
 func runnableSubtreeActionRequiresParent(actions []syncdomain.Action, parentPath string, mode syncdomain.SyncMode) bool {
-	prefix := parentPath + "/"
-
 	for i := range actions {
 		action := &actions[i]
-		if !strings.HasPrefix(action.Path, prefix) || !actionAllowedInMode(action, mode) {
+		if !syncdomain.IsAncestorPath(parentPath, action.Path) || !actionAllowedInMode(action, mode) {
 			continue
 		}
 		if !isDeleteAction(action) {
@@ -253,7 +246,7 @@ func isolateDependencyCycles(
 				continue
 			}
 			removed = append(removed, actions[i])
-			if logger != nil && onCycle[i] {
+			if onCycle[i] {
 				logger.Error("planner dropped an action caught in a dependency cycle; it is replanned next pass",
 					slog.String("action", actions[i].Type.String()),
 					slog.String("path", actions[i].Path),
@@ -341,67 +334,38 @@ func dependencyComponents(deps [][]int) (component []int, members map[int]bool) 
 // withDependents extends roots with every action that depends on one of them,
 // directly or transitively.
 func withDependents(roots map[int]bool, deps [][]int) map[int]bool {
-	dropped := make(map[int]bool, len(roots))
-	for v := range roots {
-		dropped[v] = true
+	dependents := make([][]int, len(deps))
+	for i := range deps {
+		for _, dep := range deps[i] {
+			dependents[dep] = append(dependents[dep], i)
+		}
 	}
-	for changed := true; changed; {
-		changed = false
-		for v := range deps {
-			if dropped[v] {
-				continue
-			}
-			for _, w := range deps[v] {
-				if dropped[w] {
-					dropped[v] = true
-					changed = true
-					break
-				}
+
+	reached := make(map[int]bool, len(roots))
+	queue := make([]int, 0, len(roots))
+	for i := range roots {
+		reached[i] = true
+		queue = append(queue, i)
+	}
+	for len(queue) > 0 {
+		next := queue[0]
+		queue = queue[1:]
+		for _, dependent := range dependents[next] {
+			if !reached[dependent] {
+				reached[dependent] = true
+				queue = append(queue, dependent)
 			}
 		}
 	}
 
-	return dropped
+	return reached
 }
 
-// detectDependencyCycle performs a DFS to check for cycles in the dependency
-// graph. Returns ErrDependencyCycle if any cycle is found. Uses standard
-// white/gray/black three-color marking.
+// detectDependencyCycle returns ErrDependencyCycle when an action waits for
+// itself, directly or through others.
 func detectDependencyCycle(deps [][]int) error {
-	const (
-		white = 0 // unvisited
-		gray  = 1 // in current DFS path
-		black = 2 // fully explored, no cycle
-	)
-
-	color := make([]int, len(deps))
-
-	var dfs func(node int) bool
-	dfs = func(node int) bool {
-		color[node] = gray
-
-		for _, neighbor := range deps[node] {
-			switch color[neighbor] {
-			case gray:
-				return true // back edge → cycle
-			case white:
-				if dfs(neighbor) {
-					return true
-				}
-			}
-		}
-
-		color[node] = black
-
-		return false
-	}
-
-	for i := range deps {
-		if color[i] == white {
-			if dfs(i) {
-				return syncdomain.ErrDependencyCycle
-			}
-		}
+	if len(dependencyCycleMembers(deps)) > 0 {
+		return syncdomain.ErrDependencyCycle
 	}
 
 	return nil

@@ -2,6 +2,7 @@ package syncplan
 
 import (
 	"fmt"
+	"log/slog"
 	"math/rand/v2"
 	"path"
 	"slices"
@@ -269,7 +270,7 @@ func TestBuildDependencies_OfTwoContentEdgesThatCloseACycleOnlyTogetherTheFirstI
 	assert.Equal(t, []softEdge{{waiter: 2, waitsFor: 3}}, leftOut)
 	require.NoError(t, detectDependencyCycle(deps))
 
-	kept, withheld, _ := withholdDeletesOfHeldWork(nil, slices.Clone(actions), nil, &moveInputs{}, &moveComposition{}, syncdomain.SyncBidirectional)
+	kept, withheld, _ := withholdDeletesOfHeldWork(slog.New(slog.DiscardHandler), slices.Clone(actions), nil, &moveInputs{}, &moveComposition{}, syncdomain.SyncBidirectional)
 	assert.Len(t, kept, len(actions), "the plan keeps every action")
 	assert.Zero(t, withheld)
 }
