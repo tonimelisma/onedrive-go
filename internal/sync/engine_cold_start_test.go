@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"slices"
 	stdsync "sync"
 	"testing"
 	"time"
@@ -517,4 +518,66 @@ func TestWatchRuntime_DispatchIsGatedByTheColdStartAllowance(t *testing.T) {
 	assert.Nil(t, dispatch(), "four in flight under an allowance of four")
 	assert.Len(t, rt.currentOutbox(), 1)
 	assert.Equal(t, 4, rt.sched.RunningCount())
+}
+
+// Validates: R-6.8.25
+//
+// With every worker busy the outbox is not searched, whatever it holds: an
+// action no allowance gates waits for the next completion like the rest. The
+// search is what made a first sync's cost grow with the square of its size.
+func TestNextDispatchable_LooksForNothingWhileEveryWorkerIsBusy(t *testing.T) {
+	t.Parallel()
+
+	rt := testWatchRuntime(t, newSingleOwnerEngine(t))
+	rt.sched.ResetColdStart(1)
+	now := rt.deps.now()
+	outbox := localFolderCreatesForDispatch(t, rt, 2)
+	outbox[1].AdmitAt = now.Add(time.Minute)
+
+	next, admitAt := rt.nextDispatchable(outbox, now)
+	require.Equal(t, 0, next)
+	assert.True(t, admitAt.IsZero())
+
+	busy := outbox[0]
+	outbox = rt.markDispatched(outbox, next)
+	next, admitAt = rt.nextDispatchable(outbox, now)
+	assert.Equal(t, -1, next)
+	assert.True(t, admitAt.IsZero(), "a completion asks again, not the clock")
+
+	_, err := rt.applyRuntimeCompletionStage(t.Context(), trialSuccessForTest(busy), syncdomain.NewBaselineSnapshot(nil))
+	require.NoError(t, err)
+	next, admitAt = rt.nextDispatchable(outbox, now)
+	assert.Equal(t, -1, next)
+	assert.Equal(t, now.Add(time.Minute), admitAt)
+}
+
+func TestMarkDispatched_KeepsTheOrderOfTheRest(t *testing.T) {
+	t.Parallel()
+
+	for i := range 4 {
+		rt := testWatchRuntime(t, newSingleOwnerEngine(t))
+		outbox := localFolderCreatesForDispatch(t, rt, 4)
+		want := slices.Delete(slices.Clone(outbox), i, i+1)
+
+		assert.Equal(t, want, rt.markDispatched(outbox, i), "entry %d dispatched", i)
+	}
+}
+
+// localFolderCreatesForDispatch is an outbox of n folder creates on this
+// computer, which send nothing to a drive, so no allowance gates them.
+func localFolderCreatesForDispatch(t *testing.T, rt *watchRuntime, n int) []*syncdomain.TrackedAction {
+	t.Helper()
+
+	outbox := make([]*syncdomain.TrackedAction, 0, n)
+	for i := range n {
+		path := fmt.Sprintf("folder-%d", i)
+		ta := rt.sched.AddForTest(&syncdomain.Action{
+			Type: syncdomain.ActionFolderCreate, CreateSide: syncdomain.CreateLocal, Path: path,
+			View: &syncdomain.PathView{Path: path},
+		}, int64(i+1), nil)
+		require.NotNil(t, ta)
+		outbox = append(outbox, ta)
+	}
+
+	return outbox
 }

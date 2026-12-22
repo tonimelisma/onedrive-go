@@ -74,6 +74,8 @@ Dated records of analyses and measurements: what was found then, not current beh
   budgets and how builders and reviewers were briefed.
 - [Test suite and CI profile](research/2026-11-20-test-suite-and-ci-profile.md) (2026-11-20):
   where test and CI time goes.
+- [Dispatch without scanning](research/2026-12-21-dispatch-without-scanning.md) (2026-12-21):
+  a first sync's dispatch cost, measured on one runner against main.
 
 ## User documentation
 

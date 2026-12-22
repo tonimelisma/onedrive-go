@@ -2087,7 +2087,16 @@ Two follow-ups measured on the same live account after the ramp landed.
   on every one-shot pass, the watch bootstrap and each replan, which is also
   when a changed worker count takes effect. Publication-only actions never
   reach a worker and do not count. Both loops and the reverse-dispatch test
-  order go through the same picker.
+  order go through the same picker. While every worker is busy the picker
+  looks for nothing (`Scheduler.WorkersBusy`): the completion that frees a
+  worker asks again. Looking read the whole outbox and found nothing, since
+  all of a one-drive plan has one target and that target is full, so a first
+  sync's dispatch cost grew with the square of its files; taking the head
+  moves nothing behind it (`markDispatched`). At 100k files the first sync
+  took 18% less time and half the user CPU
+  ([dispatch without scanning](../research/2026-12-21-dispatch-without-scanning.md),
+  `TestNextDispatchable_LooksForNothingWhileEveryWorkerIsBusy`,
+  `TestMarkDispatched_KeepsTheOrderOfTheRest`).
 - **A released batch is spread over a window** (R-6.8.24). `releaseScopeBatch`
   gives each member an admission instant, `TrackedAction.AdmitAt`, uniformly
   within `releaseBatchAdmissionWindow` (1 s) of the release through the
