@@ -23,27 +23,40 @@ func defaultRecycleBinSessionFactory(cc *CLIContext) recycleBinSessionFactory {
 	}
 }
 
+// openRecycleBin opens the drive's session and lists its recycle bin.
+func openRecycleBin(
+	ctx context.Context,
+	cc *CLIContext,
+	sessionFactory recycleBinSessionFactory,
+) (recycleBinSession, []graph.Item, error) {
+	session, err := sessionFactory(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	items, err := session.ListRecycleBinItems(ctx)
+	if errors.Is(err, graph.ErrBadRequest) {
+		cc.Logger.Debug("recycle bin listing refused", "error", err)
+		return nil, nil, errors.New("recycle bin listing is not available on Personal OneDrive accounts")
+	}
+	if err != nil {
+		return nil, nil, fmt.Errorf("listing recycle bin: %w", err)
+	}
+
+	cc.Logger.Debug("recycle bin listed", "items", len(items))
+
+	return session, items, nil
+}
+
 func runRecycleBinListWithFactory(
 	ctx context.Context,
 	cc *CLIContext,
 	sessionFactory recycleBinSessionFactory,
 ) error {
-	session, err := sessionFactory(ctx)
+	_, items, err := openRecycleBin(ctx, cc, sessionFactory)
 	if err != nil {
 		return err
 	}
-
-	items, err := session.ListRecycleBinItems(ctx)
-	if err != nil {
-		if errors.Is(err, graph.ErrBadRequest) {
-			cc.Logger.Debug("recycle bin listing refused", "error", err)
-			return errors.New("recycle bin listing is not available on Personal OneDrive accounts")
-		}
-
-		return fmt.Errorf("listing recycle bin: %w", err)
-	}
-
-	cc.Logger.Debug("recycle bin listed", "items", len(items))
 
 	if cc.Flags.JSON {
 		return printRecycleBinJSON(cc.Output(), items)
@@ -76,13 +89,7 @@ func runRecycleBinRestoreWithFactory(
 	cc.Logger.Debug("recycle bin item restored", "item_id", item.ID, "name", item.Name)
 
 	if cc.Flags.JSON {
-		return writeJSONDocument(cc.Output(), recycleBinJSONItem{
-			ID:      item.ID,
-			Name:    item.Name,
-			Size:    item.Size,
-			Type:    itemType(item),
-			Deleted: formatAPITime(item.ModifiedAt),
-		})
+		return writeJSONDocument(cc.Output(), recycleBinItemJSON(item))
 	}
 
 	cc.Statusf("Restored %q (id: %s)\n", item.Name, item.ID)
@@ -100,19 +107,9 @@ func runRecycleBinEmptyWithFactory(
 		return errors.New("--confirm flag required to permanently delete all recycle bin items")
 	}
 
-	session, err := sessionFactory(ctx)
+	session, items, err := openRecycleBin(ctx, cc, sessionFactory)
 	if err != nil {
 		return err
-	}
-
-	items, err := session.ListRecycleBinItems(ctx)
-	if err != nil {
-		if errors.Is(err, graph.ErrBadRequest) {
-			cc.Logger.Debug("recycle bin listing refused", "error", err)
-			return errors.New("recycle bin listing is not available on Personal OneDrive accounts")
-		}
-
-		return fmt.Errorf("listing recycle bin: %w", err)
 	}
 
 	var report recycleBinEmptyJSONOutput
@@ -169,7 +166,7 @@ func deleteRecycleBinItems(
 
 		if deleteErr != nil {
 			cc.Logger.Debug("recycle bin item not deleted", "item_id", items[i].ID, "name", items[i].Name, "error", deleteErr)
-			cc.Statusf("  Failed to delete %q: %v\n", items[i].Name, deleteErr)
+			cc.warnf("  Failed to delete %q: %v\n", items[i].Name, deleteErr)
 			report.Failed = append(report.Failed, recycleBinEmptyJSONItem{
 				ID: items[i].ID, Name: items[i].Name, Error: deleteErr.Error(),
 			})

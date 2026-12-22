@@ -889,6 +889,7 @@ The mutating commands' documents:
 | `trash list` | `drive`, `entries[]` (the drive's own and its shortcut children's) of `id`, `path`, `sync_root`, `reason` (`deleted`, `replaced`, `released`), `size`, `trashed_at`, `state` (`committed`, `pending`, `orphan`) |
 | `trash restore` | `drive`, `id`, `restored_to`, `warning` (what failed after the file was put back; the command then exits 1 although the file is at `restored_to`; omitted for a clean restore) |
 | `trash empty` | `drive`, `removed` |
+| `recycle-bin list`, `recycle-bin restore` | `id`, `name`, `size`, `type`, `modified` (Graph has no time of deletion), per item and for the restored one |
 | `recycle-bin empty` | `deleted[]` and `failed[]` of `id`, `name` (and `error`) |
 
 `TestCommandTree_EveryLeafHonorsJSON` walks the real command tree, runs every

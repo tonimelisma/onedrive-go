@@ -199,11 +199,11 @@ func redactPositionShapeCases() []redactShapeCase {
 		},
 		{
 			name: "recycle-bin list text",
-			input: "NAME              SIZE  TYPE  DELETED                  ID                                \n" +
+			input: "NAME              SIZE  TYPE  MODIFIED                 ID                                \n" +
 				"recycle-test.txt  24 B  file  2026-11-15 10:00:00 UTC  " + outsideItemID + "  \n" +
 				"empty-test.txt    27 B  file  2026-11-15 10:01:00 UTC  00A1B2C3D4E5F607!987\n\nUp to date\n",
 			keeps: []string{
-				"NAME              SIZE  TYPE  DELETED                  ID",
+				"NAME              SIZE  TYPE  MODIFIED                 ID",
 				"recycle-test.txt  24 B  file  2026-11-15 10:00:00 UTC  masked",
 				"empty-test.txt    27 B  file  2026-11-15 10:01:00 UTC  masked\n\nUp to date\n",
 			},

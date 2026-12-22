@@ -179,9 +179,9 @@ func TestRecycleBinTableMaskFollowsTheProductsHeaders(t *testing.T) {
 
 	source, err := os.ReadFile(filepath.Join("..", "internal", "cli", "recycle_bin.go"))
 	require.NoError(t, err)
-	assert.Contains(t, string(source), `headers := []string{"NAME", "SIZE", "TYPE", "DELETED", "ID"}`,
+	assert.Contains(t, string(source), `headers := []string{"NAME", "SIZE", "TYPE", "MODIFIED", "ID"}`,
 		"recycle-bin list's table changed: give recycleBinHeaderPattern and maskRecycleBinIDs its new columns")
-	assert.Regexp(t, recycleBinHeaderPattern, "NAME  SIZE  TYPE  DELETED  ID")
+	assert.Regexp(t, recycleBinHeaderPattern, "NAME  SIZE  TYPE  MODIFIED  ID")
 }
 
 // inventedOutsideAddress is an address no catalog holds and no fixture

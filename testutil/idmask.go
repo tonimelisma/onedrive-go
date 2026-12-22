@@ -44,7 +44,7 @@ var (
 	restoreArgPattern    = regexp.MustCompile(`recycle-bin restore ([^\s\]"']+)`)
 	// recycleBinHeaderPattern is the header of recycle-bin list's table,
 	// whose last column is the item ID (internal/cli's printRecycleBinTable).
-	recycleBinHeaderPattern = regexp.MustCompile(`(?m)^NAME +SIZE +TYPE +DELETED +ID *$`)
+	recycleBinHeaderPattern = regexp.MustCompile(`(?m)^NAME +SIZE +TYPE +MODIFIED +ID *$`)
 )
 
 // The shapes Graph gives the identifiers of both account kinds.
@@ -123,7 +123,7 @@ func maskIdentifierPositions(text string, keep func(string) bool, longestRole in
 	if strings.Contains(text, "recycle-bin restore ") {
 		text = maskGroups(text, restoreArgPattern, mask)
 	}
-	if strings.Contains(text, "DELETED") {
+	if strings.Contains(text, "MODIFIED") {
 		text = maskRecycleBinIDs(text, mask)
 	}
 

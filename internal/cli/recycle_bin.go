@@ -85,12 +85,24 @@ func runRecycleBinEmpty(cmd *cobra.Command, _ []string) error {
 
 // --- formatting ---
 
+// recycleBinJSONItem is one recycled item. Graph reports when it was last
+// modified; it has no field for when it was deleted.
 type recycleBinJSONItem struct {
-	ID      string `json:"id"`
-	Name    string `json:"name"`
-	Size    int64  `json:"size"`
-	Type    string `json:"type"`
-	Deleted string `json:"deleted"`
+	ID       string `json:"id"`
+	Name     string `json:"name"`
+	Size     int64  `json:"size"`
+	Type     string `json:"type"`
+	Modified string `json:"modified"`
+}
+
+func recycleBinItemJSON(item *graph.Item) recycleBinJSONItem {
+	return recycleBinJSONItem{
+		ID:       item.ID,
+		Name:     item.Name,
+		Size:     item.Size,
+		Type:     itemType(item),
+		Modified: formatAPITime(item.ModifiedAt),
+	}
 }
 
 func printRecycleBinTable(w io.Writer, items []graph.Item) error {
@@ -98,7 +110,7 @@ func printRecycleBinTable(w io.Writer, items []graph.Item) error {
 		return writeln(w, "Recycle bin is empty")
 	}
 
-	headers := []string{"NAME", "SIZE", "TYPE", "DELETED", "ID"}
+	headers := []string{"NAME", "SIZE", "TYPE", "MODIFIED", "ID"}
 	rows := make([][]string, 0, len(items))
 
 	for i := range items {
@@ -125,13 +137,7 @@ func (out recycleBinListJSONOutput) withEmptyLists() recycleBinListJSONOutput {
 func printRecycleBinJSON(w io.Writer, items []graph.Item) error {
 	var out recycleBinListJSONOutput
 	for i := range items {
-		out = append(out, recycleBinJSONItem{
-			ID:      items[i].ID,
-			Name:    items[i].Name,
-			Size:    items[i].Size,
-			Type:    itemType(&items[i]),
-			Deleted: formatAPITime(items[i].ModifiedAt),
-		})
+		out = append(out, recycleBinItemJSON(&items[i]))
 	}
 
 	return writeJSONDocument(w, out.withEmptyLists())
