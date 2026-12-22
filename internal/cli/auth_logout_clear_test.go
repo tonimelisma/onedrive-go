@@ -174,6 +174,45 @@ func TestLogout_ACanonicalIDSelectorRemovesOnlyThatAccount(t *testing.T) {
 	}
 }
 
+// An account the catalog does not hold is still not the other account at its
+// address: logout with its ID, --purge included, leaves the other account's
+// token, drive section and sync database alone.
+//
+// Validates: R-3.5.2, R-3.1.3
+func TestLogout_AnUnknownAccountIDLeavesTheOtherAccountAtItsAddress(t *testing.T) {
+	personal := driveid.MustCanonicalID("personal:two-accounts@example.com")
+	business := driveid.MustCanonicalID("business:two-accounts@example.com")
+
+	for _, pair := range [][2]driveid.CanonicalID{{personal, business}, {business, personal}} {
+		named, other := pair[0], pair[1]
+		t.Run(named.DriveType(), func(t *testing.T) {
+			setTestDriveHome(t)
+			cfgPath := filepath.Join(t.TempDir(), "config.toml")
+			require.NoError(t, config.AppendDriveSection(t.Context(), cfgPath, other, t.TempDir()))
+			seedCatalogAccount(t, other, nil)
+			seedCatalogDrive(t, other, func(drive *config.CatalogDrive) {
+				drive.OwnerAccountCanonical = other.String()
+				drive.PrimaryForAccount = true
+			})
+			writeTestTokenFile(t, config.DefaultDataDir(), "token_"+other.DriveType()+"_"+other.Email()+".json")
+			statePath := config.DriveStatePath(other)
+			require.NoError(t, os.WriteFile(statePath, []byte("sync state"), 0o600))
+
+			var out bytes.Buffer
+			cc := newCommandContext(&out, cfgPath)
+			cc.Flags.Account = named.String()
+			//nolint:errcheck // whether an unknown account is an error is not under test, only what stays
+			runLogoutWithContext(t.Context(), cc, true)
+
+			assert.FileExists(t, config.DriveTokenPath(other), "the other account keeps its token")
+			assert.FileExists(t, statePath, "and its sync database")
+			cfg, err := config.LoadOrDefault(cfgPath, slog.New(slog.DiscardHandler))
+			require.NoError(t, err)
+			assert.Contains(t, cfg.Drives, other, "and its drive section")
+		})
+	}
+}
+
 // A logout whose catalog cannot be read falls back to its recovery load, and
 // the config's warning (an unknown key) is logged once, not once for the
 // failed validated load and again for the recovery load of the same file.
