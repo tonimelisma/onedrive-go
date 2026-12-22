@@ -171,3 +171,26 @@ func TestCILintJobRunsEveryLintPass(t *testing.T) {
 	assert.Equal(t, strings.Join(names, ", "), matrix)
 	assert.True(t, runsNamedPass, "each leg runs the pass its matrix value names")
 }
+
+// A changed file is named whole whatever its name holds: git quotes a name
+// that is not plain, and a space is no end of one.
+//
+// Validates: R-6.10.22
+func TestChangedFiles_NamesFilesWithSpacesAndLettersOutsideASCII(t *testing.T) {
+	t.Parallel()
+
+	repo := t.TempDir()
+	cleanupTestGit(t, repo, "init", "-q")
+	cleanupTestGit(t, repo, "config", "user.name", "Test User")
+	cleanupTestGit(t, repo, "config", "user.email", "test@example.com")
+	cleanupTestGit(t, repo, "commit", "-q", "--allow-empty", "-m", "base")
+	cleanupTestGit(t, repo, "update-ref", "refs/remotes/"+originMainRef, "HEAD")
+	for _, name := range []string{"a note.txt", "über.txt"} {
+		require.NoError(t, os.WriteFile(filepath.Join(repo, name), []byte("x"), 0o600))
+	}
+	cleanupTestGit(t, repo, "add", "a note.txt")
+
+	files, err := changedFiles(t.Context(), ExecRunner{}, repo, os.Environ())
+	require.NoError(t, err)
+	assert.Equal(t, []string{"a note.txt", "über.txt"}, files)
+}

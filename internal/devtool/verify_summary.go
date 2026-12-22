@@ -314,15 +314,16 @@ func (c *verifySummaryCollector) recordClassifiedRerun(
 	})
 }
 
+// finalize prints the run's summary and writes it as JSON. A quirk count it
+// cannot read fails the run and costs none of the rest.
 func (c *verifySummaryCollector) finalize(runErr error) error {
-	if c.e2eLogDir != "" {
-		quirkEventCount, err := readE2EQuirkEventCount(c.e2eLogDir)
-		if err != nil {
-			return err
-		}
-		c.summary.QuirkEventCount = quirkEventCount
-	}
+	quirkEventCount, quirkErr := readE2EQuirkEventCount(c.e2eLogDir)
+	c.summary.QuirkEventCount = quirkEventCount
 
+	return errors.Join(quirkErr, c.writeSummary(errors.Join(runErr, quirkErr)))
+}
+
+func (c *verifySummaryCollector) writeSummary(runErr error) error {
 	c.summary.TotalDurationMS = durationMS(time.Since(c.startedAt))
 	c.summary.Status = verifySummaryStatusPass
 	if runErr != nil {

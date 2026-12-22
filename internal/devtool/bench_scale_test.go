@@ -1,6 +1,7 @@
 package devtool
 
 import (
+	"os"
 	"path/filepath"
 	"testing"
 
@@ -44,4 +45,32 @@ func TestBenchScaleRun_AnEngineThatDoesNotMeasureFailsTheSample(t *testing.T) {
 	require.ErrorContains(t, err, "printed no result")
 	_, err = parseBenchScaleResult([]byte(benchScaleResultPrefix + "{\n"))
 	require.ErrorContains(t, err, "decode the phase's result")
+}
+
+// A first sync's sample whose folder cannot be removed says so.
+//
+// Validates: R-6.1.8
+func TestBenchScaleRun_ASampleFolderItCannotRemoveFailsTheSample(t *testing.T) {
+	t.Parallel()
+
+	if os.Geteuid() == 0 {
+		t.Skip("the superuser ignores folder modes")
+	}
+
+	workRoot := t.TempDir()
+	t.Cleanup(func() {
+		//nolint:gosec // directories need execute bits; 0700 restores the private test directory.
+		assert.NoError(t, os.Chmod(workRoot, 0o700))
+	})
+	engine := filepath.Join(t.TempDir(), "engine")
+	//nolint:gosec // the test runs this script.
+	require.NoError(t, os.WriteFile(engine, []byte("#!/bin/sh\nchmod 500 ..\necho '"+benchScaleResultPrefix+
+		`{"phase":"`+benchScalePhaseFirst+`","files":200}`+"'\n"), 0o700))
+	run := &benchScaleRun{
+		scenario: benchScaleScenario{phase: benchScalePhaseFirst, files: 200}, binary: engine, workRoot: workRoot,
+	}
+
+	sample := run.sample(t.Context(), preparedBenchSubject{}, benchSamplePhaseMeasured, 1)
+	assert.Equal(t, BenchSampleFixtureFailed, sample.Status)
+	assert.Contains(t, sample.FailureExcerpt, "remove all")
 }

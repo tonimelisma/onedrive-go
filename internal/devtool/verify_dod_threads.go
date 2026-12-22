@@ -345,7 +345,8 @@ func applyManifestReviewThreads(
 // each thread's live state is checked first; without that, every pre-merge
 // run from the same checkout replied to the same long-resolved thread again,
 // crediting whichever PR was merging. threads is updated in place, and changed
-// reports whether any is_resolved flag moved so the caller can persist it.
+// reports whether any thread was answered or resolved, so the caller can
+// persist it.
 func replyToManifestThreads(
 	ctx context.Context,
 	gh ghClient,
@@ -373,9 +374,13 @@ func replyToManifestThreads(
 			summary.AlreadyResolved++
 			continue
 		}
-		body := renderDODThreadReply(thread, prNumber, commit)
-		if _, err := postReviewThreadReply(ctx, gh, repoRoot, thread.ThreadID, body); err != nil {
-			return summary, changed, err
+		if thread.ReplyURL == "" {
+			body := renderDODThreadReply(thread, prNumber, commit)
+			thread.ReplyURL, err = postReviewThreadReply(ctx, gh, repoRoot, thread.ThreadID, body)
+			if err != nil {
+				return summary, changed, err
+			}
+			changed = true
 		}
 		if err := resolveReviewThread(ctx, gh, repoRoot, thread.ThreadID); err != nil {
 			return summary, changed, err

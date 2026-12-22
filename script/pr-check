@@ -104,7 +104,7 @@ def main():
                 problems.append(f"description section '## {heading}' is empty")
 
     if re.match(r"fix\b", title, re.I):
-        changed = git("diff", "--name-only", f"{base}...{head}").split()
+        changed = [f for f in git("diff", "--name-only", "-z", f"{base}...{head}").split("\0") if f]
         regexes = [glob_regex(g) for g in test_globs().split()]
         tests = [f for f in changed if any(r.match(f) for r in regexes)]
         if not tests:

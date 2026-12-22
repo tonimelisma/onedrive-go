@@ -104,16 +104,16 @@ func changedFiles(ctx context.Context, runner commandRunner, repoRoot string, en
 	if err != nil {
 		return nil, fmt.Errorf("merge base: %w", err)
 	}
-	tracked, err := runner.Output(ctx, repoRoot, env, "git", "diff", "--name-only", strings.TrimSpace(string(base)))
+	tracked, err := runner.Output(ctx, repoRoot, env, "git", "diff", "--name-only", "-z", strings.TrimSpace(string(base)))
 	if err != nil {
 		return nil, fmt.Errorf("changed files: %w", err)
 	}
-	untracked, err := runner.Output(ctx, repoRoot, env, "git", "ls-files", "--others", "--exclude-standard")
+	untracked, err := runner.Output(ctx, repoRoot, env, "git", "ls-files", "--others", "--exclude-standard", "-z")
 	if err != nil {
 		return nil, fmt.Errorf("untracked files: %w", err)
 	}
 
-	return strings.Fields(string(tracked) + "\n" + string(untracked)), nil
+	return strings.FieldsFunc(string(tracked)+"\x00"+string(untracked), func(r rune) bool { return r == 0 }), nil
 }
 
 // holdsGoFile reports whether dir, relative to the repository, holds a Go
