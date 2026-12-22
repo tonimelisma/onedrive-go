@@ -1,5 +1,6 @@
 // Package syncverify re-hashes local files against the persisted sync baseline
-// through a rooted sync-tree capability.
+// through a rooted sync-tree capability, so a live test can tell whether a
+// synced tree holds what the store says. Only tests import it.
 package syncverify
 
 import (

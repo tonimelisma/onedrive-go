@@ -1264,8 +1264,9 @@ a write, such as a resolved `retry_work` row, the store adds nothing.
 - The observation cursor is a delta link, which can carry a token: records say
   that it moved, never its value. Records hold no SQL arguments.
 
-`syncverify` leaves one debug record per file that differs from the baseline
-and one summary per run.
+`internal/syncverify` re-hashes a synced tree against its baseline for the live
+tests; no product code imports it (`.golangci.yml`). It leaves one debug record
+per file that differs from the baseline and one summary per run.
 
 ## What The Store Does Not Own
 
