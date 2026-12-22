@@ -68,6 +68,7 @@ the product fix and the broader tests named, not on a dedicated test.
 | LI-20261221-26 | A move out of a folder that left on one side waited for the folder taking its name | fixed | product bug | 2026-12-21 | no |
 | LI-20261221-27 | The model read a folder kept until the daily full check as non-convergence when OneDrive replaced the new folder holding it | fixed | test bug | 2026-12-21 | no |
 | LI-20261221-28 | A hard link moved into the folder replacing its twin held the twin's delete on OneDrive on every pass | fixed | product bug | 2026-12-21 | no |
+| LI-20261221-29 | The model looked for a case variant's local file at its own path after the engine kept its folder apart as a conflict copy | fixed | test bug | 2026-12-21 | no |
 | LI-20261221-19 | A file OneDrive made where a file moved away here was planned for deletion with its folder | fixed | product bug | 2026-12-21 | no |
 | LI-20261221-22 | A file moved inside a rotation through nesting made here closed a cycle with the rotation's moves on OneDrive | fixed | product bug | 2026-12-21 | no |
 | LI-20261221-23 | Two folders nested the other way on each side never finished moving | fixed | product bug | 2026-12-21 | no |
@@ -309,6 +310,23 @@ the product fix and the broader tests named, not on a dedicated test.
 - Fix: a baseline update that carries an old path is a re-key whatever that
   path is (`TestRunOnce_ARekeyOntoItsOwnPathRecordsNoUnseenEdit`,
   `TestPublicationMutation_ARekeyRecordsNoUnseenEdit`).
+
+## LI-20261221-29: The model looked for a case variant's local file at its own path after the engine kept its folder apart as a conflict copy
+
+- Seen: seed 3810014 of `TestRunOnce_RandomizedBidirectionalEditsConverge`,
+  `TestModel_ChaosGraphConverges` and `TestModel_CrashAtSeededPointsRecovers`
+  in Linux seed sweeps of 2026-12-21: "the local case variant photos/a.txt
+  must survive the collision", with no such file.
+- Evidence: the Debug log shows the planner keeping OneDrive's move of
+  `photos` over a local move that would nest the folders (R-2.17.6), which
+  brought the synced folder back to `photos`, where a new local folder held
+  the new `a.txt`. That new folder was kept apart as
+  `photos.conflict-<stamp>`, and `a.txt` uploaded from there with its content.
+- Cause: no data was lost. The model's user, who renames the local file of a
+  case-variant pair after the first pass, read it only at its own path.
+- Fix: the model finds the file inside a conflict copy of a folder above it,
+  out of the collision, and renames nothing
+  (`TestModel_ACaseVariantKeptApartInItsFoldersConflictCopyNeedsNoRename`).
 
 ## LI-20261221-28: A hard link moved into the folder replacing its twin held the twin's delete on OneDrive on every pass
 
