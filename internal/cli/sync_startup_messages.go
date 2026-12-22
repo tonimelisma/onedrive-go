@@ -180,11 +180,6 @@ func startupFailureError(message string, failures []multisync.MountStartupResult
 	return errors.New(message)
 }
 
-// startWarningUnwrittenMessage is the watch logger's record of a startup
-// warning the status stream refused, for a watch run without a command
-// context.
-const startWarningUnwrittenMessage = "could not write a drive's startup warning"
-
 // writeWatchStartWarnings writes one warning per drive that did not start and
 // returns the writes' errors, which the watch's start-warning hook records in
 // the command context.

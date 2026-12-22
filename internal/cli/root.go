@@ -175,16 +175,10 @@ func (cc *CLIContext) runtime() *driveops.SessionRuntime {
 }
 
 // newSessionRuntime builds a session runtime for the command and keeps it, so
-// main asks
-// every runtime the command used for the sign-ins it could not save
-// (tokenSaveFailure). Call it from the command goroutine. A nil cc builds a
-// runtime nobody keeps.
+// main asks every runtime the command used for the sign-ins it could not save
+// (tokenSaveFailure). Call it from the command goroutine.
 func (cc *CLIContext) newSessionRuntime(logger *slog.Logger) *driveops.SessionRuntime {
 	runtime := driveops.NewSessionRuntime(graph.UserAgent(version), logger)
-	if cc == nil {
-		return runtime
-	}
-
 	cc.runtimes = append(cc.runtimes, runtime)
 
 	return runtime
@@ -250,8 +244,7 @@ func mustCLIContext(ctx context.Context) *CLIContext {
 }
 
 // Session is the file-command helper for creating an interactive session from
-// the resolved CLI drive at the config boundary.
-// Eliminates 7 identical boilerplate blocks across file operation commands.
+// the resolved CLI drive.
 func (cc *CLIContext) Session(ctx context.Context) (*driveops.MountSession, error) {
 	runtime := cc.runtime()
 

@@ -2511,7 +2511,7 @@ Evidence:
 - Current focused CLI regressions cover both startup paths:
   [`TestRunSyncCommand_PassesMissingSyncDirToRunOnce`](../../internal/cli/sync_test.go)
   and
-  [`TestRunSyncDaemonWithFactory_PassesMissingSyncDirToOrchestrator`](../../internal/cli/sync_runtime_test.go).
+  [`TestRunSyncDaemon_PassesMissingSyncDirToOrchestrator`](../../internal/cli/sync_runtime_test.go).
 Resolution / mitigation: the original fix created roots in one-shot/watch
 startup. The May 1, 2026 ownership change supersedes that by materializing
 `sync_dir` during login/drive add and keeping sync startup read-only with

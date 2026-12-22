@@ -105,7 +105,6 @@ type Snapshot struct {
 
 type Collector struct {
 	parent *Collector
-	nowFn  func() time.Time
 
 	// mu guards state, which every recording call site updates.
 	mu    sync.Mutex
@@ -113,12 +112,10 @@ type Collector struct {
 }
 
 func NewCollector(parent *Collector) *Collector {
-	nowFn := time.Now
-	startedAt := nowFn()
+	startedAt := time.Now()
 
 	return &Collector{
 		parent: parent,
-		nowFn:  nowFn,
 		state: Snapshot{
 			StartedAt: startedAt,
 			UpdatedAt: startedAt,
@@ -137,7 +134,7 @@ func (c *Collector) Snapshot() Snapshot {
 	snapshot := c.state
 	end := snapshot.UpdatedAt
 	if snapshot.Result == "" {
-		end = c.nowFn()
+		end = time.Now()
 	}
 	snapshot.DurationMS = durationMS(end.Sub(snapshot.StartedAt))
 
@@ -337,7 +334,7 @@ func (c *Collector) apply(update func(*Snapshot)) {
 		return
 	}
 
-	now := c.nowFn()
+	now := time.Now()
 	c.mu.Lock()
 	update(&c.state)
 	c.state.UpdatedAt = now

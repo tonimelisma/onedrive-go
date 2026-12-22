@@ -101,9 +101,8 @@ func controlRequestFailed(err error) error {
 }
 
 type controlDaemonError struct {
-	statusCode int
-	code       synccontrol.ErrorCode
-	message    string
+	code    synccontrol.ErrorCode
+	message string
 	// err is what went wrong reading an answer the client could not use
 	// (controlResponseReadError), kept so a caller can branch on it; nil for
 	// an error the owner itself answered.
@@ -375,7 +374,7 @@ func (c *controlSocketClient) logRequest(method, path string, started time.Time,
 func readControlErrorResponse(resp *http.Response) error {
 	var decoded synccontrol.MutationResponse
 	decodeErr := json.NewDecoder(resp.Body).Decode(&decoded)
-	if err := controlResponseReadError(resp, decodeErr, resp.Body.Close()); err != nil {
+	if err := controlResponseReadError(decodeErr, resp.Body.Close()); err != nil {
 		return err
 	}
 	if decoded.Message == "" {
@@ -383,9 +382,8 @@ func readControlErrorResponse(resp *http.Response) error {
 	}
 
 	return &controlDaemonError{
-		statusCode: resp.StatusCode,
-		code:       decoded.Code,
-		message:    decoded.Message,
+		code:    decoded.Code,
+		message: decoded.Message,
 	}
 }
 
@@ -396,7 +394,7 @@ func decodeControlJSONResponse(resp *http.Response, target any) error {
 
 	decodeErr := json.NewDecoder(resp.Body).Decode(target)
 
-	return controlResponseReadError(resp, decodeErr, resp.Body.Close())
+	return controlResponseReadError(decodeErr, resp.Body.Close())
 }
 
 // controlResponseReadError is the internal_error for an owner's answer that
@@ -407,7 +405,7 @@ func decodeControlJSONResponse(resp *http.Response, target any) error {
 // in time (controlOwnerDidNotAnswer), as when the deadline passes before the
 // headers. The callers close the body themselves, where the bodyclose linter
 // can see it.
-func controlResponseReadError(resp *http.Response, decodeErr, closeErr error) error {
+func controlResponseReadError(decodeErr, closeErr error) error {
 	if decodeErr != nil && controlOwnerDidNotAnswer(decodeErr) {
 		if closeErr != nil {
 			return fmt.Errorf("decode control response: %w (close: %w)", decodeErr, closeErr)
@@ -429,9 +427,8 @@ func controlResponseReadError(resp *http.Response, decodeErr, closeErr error) er
 	}
 
 	return &controlDaemonError{
-		statusCode: resp.StatusCode,
-		code:       synccontrol.ErrorInternal,
-		message:    message,
-		err:        errors.Join(decodeErr, closeErr),
+		code:    synccontrol.ErrorInternal,
+		message: message,
+		err:     errors.Join(decodeErr, closeErr),
 	}
 }

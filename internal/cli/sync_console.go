@@ -87,10 +87,6 @@ type activityTally struct {
 }
 
 func newSyncConsole(cc *CLIContext, watch bool) *syncConsole {
-	if cc == nil {
-		return nil
-	}
-
 	journal := isWriterJournal(cc.Status())
 	// Without a home directory paths are shown in full, which is still correct.
 	home, homeErr := os.UserHomeDir()
@@ -129,7 +125,7 @@ func newSyncConsole(cc *CLIContext, watch bool) *syncConsole {
 // ProgressHook returns the orchestrator's progress callback, or nil when the
 // console shows no progress, so the engines report none.
 func (c *syncConsole) ProgressHook() func(*multisync.MountProgress) {
-	if c == nil || c.progress == nil {
+	if c.progress == nil {
 		return nil
 	}
 
@@ -139,7 +135,7 @@ func (c *syncConsole) ProgressHook() func(*multisync.MountProgress) {
 // StartProgress shows the run's live progress until the returned stop is
 // called.
 func (c *syncConsole) StartProgress(ctx context.Context, logger *slog.Logger) (stop func()) {
-	if c == nil || c.progress == nil {
+	if c.progress == nil {
 		return func() {}
 	}
 
@@ -165,10 +161,6 @@ func (e *syncOutputError) Unwrap() error { return e.err }
 // returns it only when the run ended with no other error: a script reading
 // the output must not take a cut-off report for a whole one.
 func (c *syncConsole) OutputError() error {
-	if c == nil {
-		return nil
-	}
-
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
@@ -205,9 +197,6 @@ func (c *syncConsole) Starting(mounts []multisync.StandaloneMountConfig, mode sy
 
 // Watching announces watch mode, one line per mount.
 func (c *syncConsole) Watching(mounts []multisync.StandaloneMountConfig, mode syncdomain.SyncMode) {
-	if c == nil {
-		return
-	}
 	c.setMountCount(len(mounts))
 	if c.json {
 		c.jsonMountEvents("watching", mounts, mode, false)
@@ -237,23 +226,11 @@ func (c *syncConsole) Watching(mounts []multisync.StandaloneMountConfig, mode sy
 
 // Stopped reports a clean end of watch mode.
 func (c *syncConsole) Stopped() {
-	if c == nil {
-		return
-	}
 	if c.json {
 		c.emitJSON(&syncJSONEvent{Event: "stopped"})
 		return
 	}
 	c.printOut("", "Stopped.")
-}
-
-// ActivityHook returns the orchestrator callback, or nil for a nil console so
-// callers without one keep the orchestrator's no-hook path.
-func (c *syncConsole) ActivityHook() func(multisync.MountActivity) {
-	if c == nil {
-		return nil
-	}
-	return c.Activity
 }
 
 func newActivityTally() *activityTally {

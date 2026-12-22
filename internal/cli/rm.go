@@ -38,13 +38,6 @@ type rmJSONOutput struct {
 	Deleted string `json:"deleted"`
 }
 
-type rmDeleteMode int
-
-const (
-	rmDeleteRecycleBin rmDeleteMode = iota + 1
-	rmDeletePermanent
-)
-
 func runRm(cmd *cobra.Command, args []string) error {
 	remotePath := args[0]
 	ctx := cmd.Context()
@@ -79,12 +72,12 @@ func runRm(cmd *cobra.Command, args []string) error {
 		return fmt.Errorf("cannot delete folder %q without --recursive (-r) flag", remotePath)
 	}
 
-	deleteMode, err := resolveRmDeleteMode(cmd)
+	permanent, err := cmd.Flags().GetBool("permanent")
 	if err != nil {
-		return err
+		return fmt.Errorf("read --permanent flag: %w", err)
 	}
 
-	if err := executeRmDelete(ctx, session, item.ID, remotePath, deleteMode, logger); err != nil {
+	if err := executeRmDelete(ctx, session, item.ID, remotePath, permanent, logger); err != nil {
 		return err
 	}
 
@@ -96,7 +89,7 @@ func runRm(cmd *cobra.Command, args []string) error {
 		return writeJSONDocument(cc.Output(), rmJSONOutput{Deleted: printedRemotePath(remotePath)})
 	}
 
-	writeRmStatus(cc, remotePath, deleteMode)
+	writeRmStatus(cc, remotePath, permanent)
 
 	return nil
 }
@@ -130,21 +123,6 @@ func confirmRmParentVisibility(
 	return nil
 }
 
-func resolveRmDeleteMode(
-	cmd *cobra.Command,
-) (rmDeleteMode, error) {
-	permanent, err := cmd.Flags().GetBool("permanent")
-	if err != nil {
-		return 0, fmt.Errorf("read --permanent flag: %w", err)
-	}
-
-	if !permanent {
-		return rmDeleteRecycleBin, nil
-	}
-
-	return rmDeletePermanent, nil
-}
-
 func executeRmDelete(
 	ctx context.Context,
 	session interface {
@@ -152,33 +130,27 @@ func executeRmDelete(
 		PermanentDeleteResolvedPath(context.Context, string, string) error
 	},
 	itemID, remotePath string,
-	deleteMode rmDeleteMode,
+	permanent bool,
 	logger *slog.Logger,
 ) error {
-	switch deleteMode {
-	case rmDeletePermanent:
-		if err := session.PermanentDeleteResolvedPath(ctx, remotePath, itemID); err != nil {
-			return newRemoteOpError("permanently deleting", remotePath, err)
-		}
-
-		logger.Debug("permanent delete complete", "path", remotePath, "item_id", itemID)
-	case rmDeleteRecycleBin:
-		if err := session.DeleteResolvedPath(ctx, remotePath, itemID); err != nil {
-			return newRemoteOpError("deleting", remotePath, err)
-		}
-
-		logger.Debug("delete complete", "path", remotePath, "item_id", itemID)
+	remove, action := session.DeleteResolvedPath, "deleting"
+	if permanent {
+		remove, action = session.PermanentDeleteResolvedPath, "permanently deleting"
 	}
+	if err := remove(ctx, remotePath, itemID); err != nil {
+		return newRemoteOpError(action, remotePath, err)
+	}
+	logger.Debug("delete complete", "path", remotePath, "item_id", itemID, "permanent", permanent)
 
 	return nil
 }
 
-func writeRmStatus(cc *CLIContext, remotePath string, deleteMode rmDeleteMode) {
+func writeRmStatus(cc *CLIContext, remotePath string, permanent bool) {
 	printed := printedRemotePath(remotePath)
-	switch deleteMode {
-	case rmDeletePermanent:
+	if permanent {
 		cc.Statusf("Permanently deleted %s\n", printed)
-	case rmDeleteRecycleBin:
-		cc.Statusf("Deleted %s (moved to recycle bin)\n", printed)
+
+		return
 	}
+	cc.Statusf("Deleted %s (moved to recycle bin)\n", printed)
 }

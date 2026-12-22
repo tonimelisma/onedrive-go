@@ -132,7 +132,7 @@ func runCapture(ctx context.Context, opts CaptureOptions, result *CaptureResult)
 		return fmt.Errorf("open CPU profile: %w", err)
 	}
 	defer func() {
-		err = joinError(err, closeCaptureFile(cpuFile, "close CPU profile"))
+		err = errors.Join(err, closeCaptureFile(cpuFile, "close CPU profile"))
 	}()
 
 	startCPUProfileErr := pprof.StartCPUProfile(cpuFile)
@@ -148,7 +148,7 @@ func runCapture(ctx context.Context, opts CaptureOptions, result *CaptureResult)
 			return fmt.Errorf("open trace output: %w", err)
 		}
 		defer func() {
-			err = joinError(err, closeCaptureFile(traceFile, "close trace output"))
+			err = errors.Join(err, closeCaptureFile(traceFile, "close trace output"))
 		}()
 
 		startTraceErr := trace.Start(traceFile)
@@ -196,7 +196,7 @@ func writeHeapProfile(path string) (err error) {
 		return fmt.Errorf("open heap profile: %w", err)
 	}
 	defer func() {
-		err = joinError(err, closeCaptureFile(file, "close heap profile"))
+		err = errors.Join(err, closeCaptureFile(file, "close heap profile"))
 	}()
 
 	runtime.GC()
@@ -213,7 +213,7 @@ func writeLookupProfile(name, path string, debug int) (err error) {
 		return fmt.Errorf("open %s profile: %w", name, err)
 	}
 	defer func() {
-		err = joinError(err, closeCaptureFile(file, fmt.Sprintf("close %s profile", name)))
+		err = errors.Join(err, closeCaptureFile(file, fmt.Sprintf("close %s profile", name)))
 	}()
 
 	profile := pprof.Lookup(name)
@@ -238,15 +238,4 @@ func closeCaptureFile(file *os.File, action string) error {
 	}
 
 	return fmt.Errorf("%s: %w", action, closeErr)
-}
-
-func joinError(current error, next error) error {
-	if next == nil {
-		return current
-	}
-	if current == nil {
-		return next
-	}
-
-	return errors.Join(current, next)
 }

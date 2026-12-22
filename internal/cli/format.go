@@ -148,7 +148,7 @@ func formatTime(t time.Time) string {
 	}
 
 	// Show the user's local time, as ls(1) does. Graph timestamps arrive in
-	// UTC, so printing them unconverted was hours off with no zone label.
+	// UTC, hours off for the reader and without a zone label.
 	t = t.Local()
 	now := time.Now()
 

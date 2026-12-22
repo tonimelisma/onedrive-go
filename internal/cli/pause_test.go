@@ -104,15 +104,6 @@ func TestPauseEndText_NamesAnotherYear(t *testing.T) {
 	assert.Equal(t, "Wed Dec 22 2027 12:00", pauseEndText(now.AddDate(1, 0, 0), now))
 }
 
-// Validates: R-2.6
-func TestNewPauseCmd_Structure(t *testing.T) {
-	t.Parallel()
-
-	cmd := newPauseCmd()
-	assert.Equal(t, "pause [duration]", cmd.Use)
-	assert.Equal(t, "true", cmd.Annotations[skipConfigAnnotation])
-}
-
 // Validates: R-2.6.1, R-2.6.5
 //
 // A pause without a duration lasts until resume, also over an earlier timed

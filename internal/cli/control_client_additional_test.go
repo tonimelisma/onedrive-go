@@ -115,7 +115,6 @@ func TestControlSocketClientReloadAndPostJSON(t *testing.T) {
 
 		var daemonErr *controlDaemonError
 		require.ErrorAs(t, err, &daemonErr)
-		assert.Equal(t, http.StatusServiceUnavailable, daemonErr.statusCode)
 		assert.Equal(t, synccontrol.ErrorBusy, daemonErr.code)
 		assert.True(t, controlOwnerDidNotAnswer(err))
 	})
@@ -146,7 +145,6 @@ func TestControlSocketClientReloadAndPostJSON(t *testing.T) {
 
 		var daemonErr *controlDaemonError
 		require.ErrorAs(t, err, &daemonErr)
-		assert.Equal(t, http.StatusInternalServerError, daemonErr.statusCode)
 		assert.Equal(t, synccontrol.ErrorInternal, daemonErr.code)
 		assert.Equal(t, "reload failed", daemonErr.message)
 	})
@@ -173,7 +171,6 @@ func TestDecodeControlJSONResponseHandlesSuccessAndDecodeFailure(t *testing.T) {
 
 	var daemonErr *controlDaemonError
 	require.ErrorAs(t, err, &daemonErr)
-	assert.Equal(t, http.StatusBadRequest, daemonErr.statusCode)
 	assert.Equal(t, synccontrol.ErrorInternal, daemonErr.code)
 	assert.Contains(t, daemonErr.message, "decode control response")
 }
@@ -241,7 +238,6 @@ func TestDecodeControlJSONResponse_ClosesOnceAndNamesEachFailure(t *testing.T) {
 
 			var daemonErr *controlDaemonError
 			require.ErrorAs(t, err, &daemonErr)
-			assert.Equal(t, tc.statusCode, daemonErr.statusCode)
 			assert.Equal(t, synccontrol.ErrorInternal, daemonErr.code)
 			assert.Equal(t, tc.wantMessage, daemonErr.message)
 			assert.Equal(t, 1, closer.callCount, "the body is closed exactly once")

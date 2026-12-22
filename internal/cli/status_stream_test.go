@@ -2,7 +2,6 @@ package cli
 
 import (
 	"bytes"
-	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -19,8 +18,6 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/config"
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
 	"github.com/tonimelisma/onedrive-go/internal/multisync"
-	syncengine "github.com/tonimelisma/onedrive-go/internal/sync"
-	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 )
 
 // failingTerminal is a status writer isWriterTTY takes for a terminal, since
@@ -192,72 +189,35 @@ func TestMainWithWriters_ARefusedFinalErrorIsRecordedInTheLogFile(t *testing.T) 
 	assert.Contains(t, record["error"], "write failed")
 }
 
-// runWatchThatWarnsAtStart runs a watch on ctx whose orchestrator delivers
-// the warning that a drive did not start, on a status stream that refuses
-// every write.
-func runWatchThatWarnsAtStart(t *testing.T, ctx context.Context, logger *slog.Logger) error {
-	t.Helper()
-
-	cfgPath := filepath.Join(t.TempDir(), "config.toml")
-	cid := driveid.MustCanonicalID("personal:watch@example.com")
-	syncDir := t.TempDir()
-	require.NoError(t, config.AppendDriveSectionForTest(ctx, cfgPath, cid, syncDir))
-	holder := loadSyncTestHolder(t, cfgPath)
-
-	return runSyncDaemonWithFactory(
-		ctx,
-		holder,
-		nil,
-		syncdomain.SyncBidirectional,
-		syncengine.WatchOptions{},
-		logger,
-		errWriter{},
-		"/tmp/control.sock",
-		nil,
-		nil,
-		func(cfg *multisync.OrchestratorConfig) syncDaemonOrchestrator {
-			cfg.StartWarning(multisync.StartupWarning{
-				Summary: multisync.StartupSelectionSummary{
-					Results: []multisync.MountStartupResult{{
-						Identity: testStandaloneMountIdentity(cid),
-						Status:   multisync.MountStartupFatal,
-						Err:      errors.New("sync folder missing"),
-					}},
-				},
-			})
-			return &testSyncDaemonOrchestrator{}
-		},
-	)
-}
-
 // The warning that a drive did not start reaches the watch through the
 // orchestrator's hook; one the status stream refuses is recorded in the
 // command context like a status line, so main fails a watch that then stops
 // cleanly.
 //
 // Validates: R-6.6.31
-func TestRunSyncDaemonWithFactory_AStartWarningThatCannotBeWrittenIsRecorded(t *testing.T) {
+func TestRunSyncDaemon_AStartWarningThatCannotBeWrittenIsRecorded(t *testing.T) {
 	setTestDriveHome(t)
 
-	ctx := newSyncTestContext(t.Context(), "", errWriter{})
-	require.NoError(t, runWatchThatWarnsAtStart(t, ctx, slog.New(slog.DiscardHandler)))
+	cfgPath := filepath.Join(t.TempDir(), "config.toml")
+	cid := driveid.MustCanonicalID("personal:watch@example.com")
+	syncDir := t.TempDir()
+	require.NoError(t, config.AppendDriveSectionForTest(t.Context(), cfgPath, cid, syncDir))
+	holder := loadSyncTestHolder(t, cfgPath)
 
-	require.ErrorContains(t, cliContextFrom(ctx).StatusError(), "write failed")
-}
+	run := testSyncDaemonRun(t, holder, func(cfg *multisync.OrchestratorConfig) syncDaemonOrchestrator {
+		cfg.StartWarning(multisync.StartupWarning{
+			Summary: multisync.StartupSelectionSummary{
+				Results: []multisync.MountStartupResult{{
+					Identity: testStandaloneMountIdentity(cid),
+					Status:   multisync.MountStartupFatal,
+					Err:      errors.New("sync folder missing"),
+				}},
+			},
+		})
+		return &testSyncDaemonOrchestrator{}
+	})
+	run.cc.StatusWriter = errWriter{}
+	require.NoError(t, runSyncDaemon(t.Context(), run))
 
-// Run without a command context, the watch gives a start warning the status
-// stream refuses to its logger, the log file's half included, at warn level.
-//
-// Validates: R-6.6.1
-func TestRunSyncDaemonWithFactory_AStartWarningThatCannotBeWrittenIsLoggedWithoutACommandContext(t *testing.T) {
-	setTestDriveHome(t)
-
-	var logged bytes.Buffer
-	require.NoError(t, runWatchThatWarnsAtStart(t, t.Context(), slog.New(slog.NewJSONHandler(&logged, nil))))
-
-	contents := logged.String()
-	assert.Equal(t, 1, strings.Count(contents, `"msg":"`+startWarningUnwrittenMessage+`"`), contents)
-	record := logFileRecord(t, contents, startWarningUnwrittenMessage)
-	assert.Equal(t, "WARN", record["level"])
-	assert.Contains(t, record["error"], "write failed")
+	require.ErrorContains(t, run.cc.StatusError(), "write failed")
 }
