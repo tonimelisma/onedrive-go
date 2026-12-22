@@ -15,7 +15,7 @@ import (
 )
 
 var (
-	ErrUnknownActionType         = errors.New("syncexec: unknown action type in worker dispatch")
+	errUnknownActionType         = errors.New("syncexec: unknown action type in worker dispatch")
 	errPublicationOnlyActionType = errors.New("syncexec: publication-only action routed to worker")
 )
 
@@ -605,7 +605,7 @@ func (wp *WorkerPool) dispatchAction(
 			Action:  action.Type,
 			Path:    action.Path,
 			Success: false,
-			Error:   fmt.Errorf("%w: %s", ErrUnknownActionType, syncdomain.OutsideTheEnum(action.Type)),
+			Error:   fmt.Errorf("%w: %s", errUnknownActionType, syncdomain.OutsideTheEnum(action.Type)),
 		}
 	}
 }

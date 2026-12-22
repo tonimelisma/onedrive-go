@@ -417,13 +417,9 @@ func (e *Executor) validateUploadSourcePrecondition(action *syncdomain.Action, s
 	if plannedCtimeChanged(planned, info) {
 		return stalePreconditionError("upload source %s changed since it was observed", action.Path)
 	}
-	if planned.LocalHasIdentity {
-		identity, identityOK := synctree.IdentityFromFileInfo(info)
-		if identityOK && !synctree.SameIdentity(identity, synctree.FileIdentity{
-			Device:    planned.LocalDevice,
-			Inode:     planned.LocalInode,
-			BirthTime: planned.LocalBirthTime,
-		}) {
+	if identity, known := planned.FileIdentity(); known {
+		live, liveKnown := synctree.IdentityFromFileInfo(info)
+		if liveKnown && !synctree.SameIdentity(live, identity) {
 			return stalePreconditionError("upload source %s changed identity", action.Path)
 		}
 	}
@@ -785,23 +781,9 @@ func (e *Executor) validateLocalDeleteFolderPrecondition(ctx context.Context, ac
 	// the baseline identity refused that decision on every pass. What
 	// R-2.8.10 guards against, a different folder swapped in after
 	// planning, still fails here.
-	return e.validateLocalFolderIdentityAgainstPlan("local delete", relPath, action.View.Local)
-}
+	planned, known := action.View.Local.FileIdentity()
 
-func (e *Executor) validateLocalFolderIdentityAgainstPlan(op, source string, planned *syncdomain.LocalState) error {
-	if !planned.LocalHasIdentity {
-		return nil
-	}
-	identity, err := e.syncTree.IdentityNoFollow(source)
-	if err == nil && !synctree.SameIdentity(identity, synctree.FileIdentity{
-		Device:    planned.LocalDevice,
-		Inode:     planned.LocalInode,
-		BirthTime: planned.LocalBirthTime,
-	}) {
-		return stalePreconditionError("%s source %s changed identity since planning", op, source)
-	}
-
-	return nil
+	return e.validateLocalSourceIdentity("local delete", relPath, planned, known)
 }
 
 func localMoveSourcePath(action *syncdomain.Action) string {

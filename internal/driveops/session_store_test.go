@@ -50,7 +50,6 @@ func TestSessionStore_SaveLoadDelete(t *testing.T) {
 	err = store.Save(driveID, localPath, &SessionRecord{
 		SessionURL: "https://example.com/upload/abc",
 		FileHash:   "hash123",
-		FileSize:   1024,
 		CreatedAt:  now,
 	})
 	require.NoError(t, err)
@@ -65,7 +64,6 @@ func TestSessionStore_SaveLoadDelete(t *testing.T) {
 	assert.Equal(t, localPath, rec.LocalPath)
 	assert.Equal(t, "https://example.com/upload/abc", rec.SessionURL)
 	assert.Equal(t, "hash123", rec.FileHash)
-	assert.Equal(t, int64(1024), rec.FileSize)
 	assert.True(t, rec.CreatedAt.Equal(now), "CreatedAt = %v, want %v", rec.CreatedAt, now)
 
 	// Delete it.
@@ -91,7 +89,6 @@ func TestSessionStore_ReopenPreservesUploadSession(t *testing.T) {
 	require.NoError(t, store.Save(driveID, localPath, &SessionRecord{
 		SessionURL: "https://example.com/upload/restart",
 		FileHash:   "restart-hash",
-		FileSize:   4096,
 		CreatedAt:  now,
 		MountID:    "personal:user@example.com",
 		LocalRoot:  "/sync/root",
@@ -104,7 +101,6 @@ func TestSessionStore_ReopenPreservesUploadSession(t *testing.T) {
 	require.NotNil(t, rec)
 	assert.Equal(t, "https://example.com/upload/restart", rec.SessionURL)
 	assert.Equal(t, "restart-hash", rec.FileHash)
-	assert.Equal(t, int64(4096), rec.FileSize)
 	assert.Equal(t, "personal:user@example.com", rec.MountID)
 	assert.Equal(t, "/sync/root", rec.LocalRoot)
 	assert.True(t, rec.CreatedAt.Equal(now))
@@ -121,10 +117,10 @@ func TestSessionStore_RenameMountID_MovesTheRecordsOfOneMount(t *testing.T) {
 
 	store := NewSessionStore(t.TempDir(), testLogger(t))
 	require.NoError(t, store.Save(testSessionDriveID, "/renamed.bin", &SessionRecord{
-		MountID: "personal:old@example.com", SessionURL: "https://example.com/a", FileHash: "a", FileSize: 1,
+		MountID: "personal:old@example.com", SessionURL: "https://example.com/a", FileHash: "a",
 	}))
 	require.NoError(t, store.Save(testSessionDriveID, "/other.bin", &SessionRecord{
-		MountID: "personal:other@example.com", SessionURL: "https://example.com/b", FileHash: "b", FileSize: 2,
+		MountID: "personal:other@example.com", SessionURL: "https://example.com/b", FileHash: "b",
 	}))
 
 	renamed, err := store.RenameMountID("personal:old@example.com", "personal:new@example.com")
@@ -160,21 +156,18 @@ func TestSessionStore_DeleteForScope_RemovesMatchingMountOrRoot(t *testing.T) {
 		LocalRoot:  childRoot,
 		SessionURL: "https://example.com/a",
 		FileHash:   "a",
-		FileSize:   1,
 	}))
 	require.NoError(t, store.Save(testSessionDriveID, "/child-b.bin", &SessionRecord{
 		MountID:    "other-mount",
 		LocalRoot:  filepath.Join(childRoot, "Nested"),
 		SessionURL: "https://example.com/b",
 		FileHash:   "b",
-		FileSize:   2,
 	}))
 	require.NoError(t, store.Save(testSessionDriveID, "/explicit.bin", &SessionRecord{
 		MountID:    "shared:explicit",
 		LocalRoot:  otherRoot,
 		SessionURL: "https://example.com/c",
 		FileHash:   "c",
-		FileSize:   3,
 	}))
 
 	deleted, err := store.DeleteForScope(childMountID, childRoot)
@@ -211,7 +204,6 @@ func TestSessionStore_SaveAndLoadRoundTripTheCurrentRecord(t *testing.T) {
 		LocalRoot:   "/sync/root",
 		SessionURL:  "https://example.com/upload/round-trip",
 		FileHash:    "round-trip-hash",
-		FileSize:    4096,
 		CreatedAt:   createdAt,
 		ExpiresAt:   expiresAt,
 		ItemID:      "item-1",
@@ -250,7 +242,7 @@ func TestSessionStore_Load_RemovesARecordInAnyOtherFormat(t *testing.T) {
 		sessionURL = "https://example.com/upload/pre-authenticated-secret"
 	)
 	// current is a record in today's format without its closing brace.
-	current := fmt.Sprintf(`{"version":%d,"drive_id":%q,"local_path":%q,"session_url":%q,"file_hash":"h","file_size":100,"created_at":"2026-01-01T00:00:00Z"`,
+	current := fmt.Sprintf(`{"version":%d,"drive_id":%q,"local_path":%q,"session_url":%q,"file_hash":"h","created_at":"2026-01-01T00:00:00Z"`,
 		currentSessionVersion, testSessionDriveID, localPath, sessionURL)
 
 	cases := []struct {
@@ -287,7 +279,7 @@ func TestSessionStore_Load_RemovesARecordInAnyOtherFormat(t *testing.T) {
 		},
 		{
 			name: "a version 1 record in today's shape",
-			record: fmt.Sprintf(`{"version":1,"drive_id":%q,"local_path":%q,"session_url":%q,"file_hash":"h","file_size":100,"created_at":"2025-06-01T00:00:00Z"}`,
+			record: fmt.Sprintf(`{"version":1,"drive_id":%q,"local_path":%q,"session_url":%q,"file_hash":"h","created_at":"2025-06-01T00:00:00Z"}`,
 				testSessionDriveID, localPath, sessionURL),
 			wantReason: "version 1",
 		},
@@ -298,7 +290,7 @@ func TestSessionStore_Load_RemovesARecordInAnyOtherFormat(t *testing.T) {
 		},
 		{
 			name: "a version this binary does not know",
-			record: fmt.Sprintf(`{"version":99,"drive_id":%q,"local_path":%q,"session_url":%q,"file_hash":"h","file_size":100,"created_at":"2026-01-01T00:00:00Z"}`,
+			record: fmt.Sprintf(`{"version":99,"drive_id":%q,"local_path":%q,"session_url":%q,"file_hash":"h","created_at":"2026-01-01T00:00:00Z"}`,
 				testSessionDriveID, localPath, sessionURL),
 			wantReason: "version 99",
 		},
@@ -494,14 +486,12 @@ func TestSessionStore_Overwrite(t *testing.T) {
 	require.NoError(t, store.Save(driveID, localPath, &SessionRecord{
 		SessionURL: "https://example.com/old",
 		FileHash:   "old-hash",
-		FileSize:   100,
 	}))
 
 	// Overwrite with new record.
 	require.NoError(t, store.Save(driveID, localPath, &SessionRecord{
 		SessionURL: "https://example.com/new",
 		FileHash:   "new-hash",
-		FileSize:   200,
 	}))
 
 	// Load should return the new record.
@@ -523,13 +513,11 @@ func TestSessionStore_DifferentKeys(t *testing.T) {
 	require.NoError(t, store.Save(testSessionDriveID, "/path-a", &SessionRecord{
 		SessionURL: "https://example.com/a",
 		FileHash:   "hash-a",
-		FileSize:   100,
 	}))
 
 	require.NoError(t, store.Save(testSessionDriveID, "/path-b", &SessionRecord{
 		SessionURL: "https://example.com/b",
 		FileHash:   "hash-b",
-		FileSize:   200,
 	}))
 
 	recA, foundA, err := store.Load(testSessionDriveID, "/path-a")
@@ -557,7 +545,6 @@ func TestSessionStore_Load_StaleSessionReturnsNil(t *testing.T) {
 	require.NoError(t, store.Save(driveID, localPath, &SessionRecord{
 		SessionURL: "https://example.com/upload/stale",
 		FileHash:   "hash-stale",
-		FileSize:   512,
 	}))
 
 	// Age the file beyond StaleSessionAge.
@@ -587,7 +574,6 @@ func TestSessionStore_CleanStale(t *testing.T) {
 	require.NoError(t, store.Save(testSessionDriveID, "/stale.txt", &SessionRecord{
 		SessionURL: "https://example.com/stale",
 		FileHash:   "hash-stale",
-		FileSize:   100,
 	}))
 
 	// Back-date the file to make it stale.
@@ -601,7 +587,6 @@ func TestSessionStore_CleanStale(t *testing.T) {
 	require.NoError(t, store.Save(testSessionDriveID, "/fresh.txt", &SessionRecord{
 		SessionURL: "https://example.com/fresh",
 		FileHash:   "hash-fresh",
-		FileSize:   200,
 	}))
 
 	// Clean with 7-day TTL.
@@ -715,7 +700,6 @@ func TestSessionStore_FilePermissions(t *testing.T) {
 	require.NoError(t, store.Save(testSessionDriveID, "/perms.txt", &SessionRecord{
 		SessionURL: "https://example.com/perms",
 		FileHash:   "hash",
-		FileSize:   100,
 	}))
 
 	// Check file permissions.
@@ -738,7 +722,6 @@ func TestSessionStore_SaveSetsCreatedAt(t *testing.T) {
 	require.NoError(t, store.Save(testSessionDriveID, "/auto-time.txt", &SessionRecord{
 		SessionURL: "https://example.com/auto",
 		FileHash:   "hash",
-		FileSize:   100,
 		// CreatedAt intentionally zero — Save should populate it.
 	}))
 
@@ -787,7 +770,6 @@ func TestSessionStore_AtomicSave_NoTmpLeftover(t *testing.T) {
 	require.NoError(t, store.Save(testSessionDriveID, "/atomic.txt", &SessionRecord{
 		SessionURL: "https://example.com/atomic",
 		FileHash:   "hash",
-		FileSize:   100,
 	}))
 
 	// Verify no .tmp files remain after successful save.
@@ -826,7 +808,6 @@ func TestSessionStore_ConcurrentSaveLoadDelete(t *testing.T) {
 				err := store.Save(drive, path, &SessionRecord{
 					SessionURL: "https://example.com/session",
 					FileHash:   "hash",
-					FileSize:   100,
 				})
 				if !assert.NoError(t, err, "Save") {
 					return

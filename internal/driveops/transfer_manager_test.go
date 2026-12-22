@@ -452,8 +452,7 @@ func TestTransferManager_ResumeDownload_CorruptPartial_RetriesFresh(t *testing.T
 	dir := t.TempDir()
 	targetPath := filepath.Join(dir, "file.txt")
 	opts := DownloadOpts{
-		RemoteHash:     expectedHash,
-		MaxHashRetries: 1,
+		RemoteHash: expectedHash,
 	}
 	partialPath := DownloadPartialPath(targetPath, opts)
 	require.NoError(t, os.WriteFile(partialPath, corruptPartial, 0o600))
@@ -490,8 +489,7 @@ func TestTransferManager_ResumeDownload_RemoteChangedDuringResume_RetriesFresh(t
 	dir := t.TempDir()
 	targetPath := filepath.Join(dir, "changed.txt")
 	opts := DownloadOpts{
-		RemoteHash:     expectedHash,
-		MaxHashRetries: 1,
+		RemoteHash: expectedHash,
 	}
 	partialPath := DownloadPartialPath(targetPath, opts)
 	require.NoError(t, os.WriteFile(partialPath, partialData, 0o600))
@@ -538,8 +536,7 @@ func TestTransferManager_ResumeDownload_OversizedPartial_RetriesFresh(t *testing
 	dir := t.TempDir()
 	targetPath := filepath.Join(dir, "oversized-partial.txt")
 	opts := DownloadOpts{
-		RemoteHash:     expectedHash,
-		MaxHashRetries: 1,
+		RemoteHash: expectedHash,
 	}
 	partialPath := DownloadPartialPath(targetPath, opts)
 	require.NoError(t, os.WriteFile(partialPath, oversizedPartial, 0o600))
@@ -643,8 +640,7 @@ func TestTransferManager_HashMismatch_Retry(t *testing.T) {
 	targetPath := filepath.Join(t.TempDir(), "file.txt")
 
 	result, err := tm.DownloadToFile(t.Context(), driveid.New("d1"), "item1", targetPath, DownloadOpts{
-		RemoteHash:     correctHash,
-		MaxHashRetries: 3,
+		RemoteHash: correctHash,
 	})
 	require.NoError(t, err, "DownloadToFile")
 
@@ -668,9 +664,8 @@ func TestTransferManager_DeterministicMismatchAtReportedSize_AcceptedOnce(t *tes
 	targetPath := filepath.Join(t.TempDir(), "file.txt")
 
 	result, err := tm.DownloadToFile(t.Context(), driveid.New("d1"), "item1", targetPath, DownloadOpts{
-		RemoteHash:     "reported-hash",
-		RemoteSize:     int64(len(content)),
-		MaxHashRetries: 1,
+		RemoteHash: "reported-hash",
+		RemoteSize: int64(len(content)),
 	})
 	require.NoError(t, err, "DownloadToFile")
 
@@ -759,7 +754,7 @@ func TestTransferManager_IntegrityFailureKeepsCanonicalFile(t *testing.T) {
 			got, readErr := localpath.ReadFile(targetPath)
 			require.NoError(t, readErr)
 			assert.Equal(t, good, string(got))
-			assert.Equal(t, defaultMaxHashRetries+1, attempts, "bounded retries")
+			assert.Equal(t, maxHashRetries+1, attempts, "bounded retries")
 			_, statErr := os.Stat(DownloadPartialPath(targetPath, tt.opts))
 			assert.ErrorIs(t, statErr, os.ErrNotExist, "no partial is left behind")
 		})
@@ -898,9 +893,8 @@ func TestTransferManager_HEICMetadataMismatch_AcceptsFirstDownloadQuietly(t *tes
 	targetPath := filepath.Join(t.TempDir(), "IMG_0001.HEIC")
 
 	result, err := tm.DownloadToFile(t.Context(), driveid.New("d1"), "item1", targetPath, DownloadOpts{
-		RemoteHash:     "definitely-wrong-hash",
-		RemoteSize:     int64(len(content) + 1234),
-		MaxHashRetries: 2,
+		RemoteHash: "definitely-wrong-hash",
+		RemoteSize: int64(len(content) + 1234),
 	})
 	require.NoError(t, err)
 	assert.Equal(t, 1, downloadCount, "re-downloading cannot fix the server-side HEIC quirk")
@@ -936,9 +930,8 @@ func TestTransferManager_HEICSameSizeHashMismatch_StillRetries(t *testing.T) {
 	targetPath := filepath.Join(t.TempDir(), "IMG_0002.heic")
 
 	_, err := tm.DownloadToFile(t.Context(), driveid.New("d1"), "item1", targetPath, DownloadOpts{
-		RemoteHash:     "definitely-wrong-hash",
-		RemoteSize:     int64(len(content)),
-		MaxHashRetries: 2,
+		RemoteHash: "definitely-wrong-hash",
+		RemoteSize: int64(len(content)),
 	})
 	require.NoError(t, err)
 	assert.Equal(t, 3, downloadCount)
@@ -1014,9 +1007,8 @@ func TestTransferManager_HEICQuirkRequiresASmallerHEIFBody(t *testing.T) {
 			targetPath := filepath.Join(dir, tt.fileName)
 			_, err := newTestTM(dl, &tmMockUploader{}, nil).DownloadToFile(
 				t.Context(), driveid.New("d1"), "item1", targetPath, DownloadOpts{
-					RemoteHash:     "reported-hash",
-					RemoteSize:     reportedSize,
-					MaxHashRetries: 2,
+					RemoteHash: "reported-hash",
+					RemoteSize: reportedSize,
 				})
 			require.ErrorIs(t, err, ErrDownloadIntegrity)
 			assert.Contains(t, err.Error(), tt.reason)
@@ -1067,9 +1059,8 @@ func TestTransferManager_AcceptedTransformWarnsOnlyOnPersonalDrives(t *testing.T
 			targetPath := filepath.Join(t.TempDir(), "file.txt")
 
 			result, err := tm.DownloadToFile(t.Context(), driveid.New(tt.driveID), "item1", targetPath, DownloadOpts{
-				RemoteHash:     "definitely-wrong-hash",
-				RemoteSize:     int64(len(content)),
-				MaxHashRetries: 2,
+				RemoteHash: "definitely-wrong-hash",
+				RemoteSize: int64(len(content)),
 			})
 			require.NoError(t, err)
 			assert.True(t, result.AcceptedMismatch)
@@ -1540,7 +1531,6 @@ func TestTransferManager_SessionUpload_Resume(t *testing.T) {
 	saveErr := store.Save(driveStr, localPath, &SessionRecord{
 		SessionURL: "https://upload.example.com/existing",
 		FileHash:   fileHash,
-		FileSize:   int64(len(largeData)),
 	})
 	require.NoError(t, saveErr, "Save")
 
@@ -1586,7 +1576,6 @@ func TestTransferManager_SessionUpload_ExpiredFallback(t *testing.T) {
 	saveErr := store.Save(driveStr, localPath, &SessionRecord{
 		SessionURL: "https://upload.example.com/expired",
 		FileHash:   fileHash,
-		FileSize:   int64(len(largeData)),
 	})
 	require.NoError(t, saveErr, "Save")
 
@@ -1680,9 +1669,9 @@ func TestSessionUpload_AFailedResumeKeepsASessionThatDidNotRefuse(t *testing.T) 
 
 			dir := t.TempDir()
 			store := NewSessionStore(dir, slog.Default())
-			localPath, data, hash := sessionTestFile(t, dir)
+			localPath, _, hash := sessionTestFile(t, dir)
 			require.NoError(t, store.Save(driveid.New("d1").String(), localPath, &SessionRecord{
-				SessionURL: "https://upload.example.com/old", FileHash: hash, FileSize: int64(len(data)),
+				SessionURL: "https://upload.example.com/old", FileHash: hash,
 			}))
 			resumes, creates := 0, 0
 			ul := &tmMockUploader{
@@ -2524,7 +2513,7 @@ func TestSessionUpload_GoneSessionWithLandedItemIsAdopted(t *testing.T) {
 	store := NewSessionStore(dir, slog.Default())
 	localPath, data, hash := sessionTestFile(t, dir)
 	require.NoError(t, store.Save(driveid.New("d1").String(), localPath, &SessionRecord{
-		SessionURL: "https://upload.example.com/old", FileHash: hash, FileSize: int64(len(data)),
+		SessionURL: "https://upload.example.com/old", FileHash: hash,
 		ExpiresAt: time.Now().Add(time.Hour),
 	}))
 
@@ -2562,7 +2551,7 @@ func TestSessionUpload_CompletedSessionWithLandedItemIsAdopted(t *testing.T) {
 	store := NewSessionStore(dir, slog.Default())
 	localPath, data, hash := sessionTestFile(t, dir)
 	require.NoError(t, store.Save(driveid.New("d1").String(), localPath, &SessionRecord{
-		SessionURL: "https://upload.example.com/old", FileHash: hash, FileSize: int64(len(data)),
+		SessionURL: "https://upload.example.com/old", FileHash: hash,
 		ExpiresAt: time.Now().Add(time.Hour),
 	}))
 
@@ -2602,7 +2591,7 @@ func TestSessionUpload_CompletedSessionWithoutLandedItemStartsFresh(t *testing.T
 	store := NewSessionStore(dir, slog.Default())
 	localPath, data, hash := sessionTestFile(t, dir)
 	require.NoError(t, store.Save(driveid.New("d1").String(), localPath, &SessionRecord{
-		SessionURL: "https://upload.example.com/old", FileHash: hash, FileSize: int64(len(data)),
+		SessionURL: "https://upload.example.com/old", FileHash: hash,
 		ExpiresAt: time.Now().Add(time.Hour),
 	}))
 
@@ -2637,9 +2626,9 @@ func TestSessionUpload_GoneSessionBeforeExpiryIsInvalidation(t *testing.T) {
 
 	dir := t.TempDir()
 	store := NewSessionStore(dir, slog.Default())
-	localPath, data, hash := sessionTestFile(t, dir)
+	localPath, _, hash := sessionTestFile(t, dir)
 	require.NoError(t, store.Save(driveid.New("d1").String(), existingItemSessionKey(localPath, "item-1"), &SessionRecord{
-		SessionURL: "https://upload.example.com/old", FileHash: hash, FileSize: int64(len(data)),
+		SessionURL: "https://upload.example.com/old", FileHash: hash,
 		ExpiresAt: time.Now().Add(time.Hour),
 	}))
 
@@ -2693,9 +2682,9 @@ func TestSessionUpload_SessionExpiryIsJudgedOnTheManagersClock(t *testing.T) {
 
 			dir := t.TempDir()
 			store := NewSessionStore(dir, slog.Default())
-			localPath, data, hash := sessionTestFile(t, dir)
+			localPath, _, hash := sessionTestFile(t, dir)
 			require.NoError(t, store.Save(driveid.New("d1").String(), existingItemSessionKey(localPath, "item-1"), &SessionRecord{
-				SessionURL: "https://upload.example.com/old", FileHash: hash, FileSize: int64(len(data)),
+				SessionURL: "https://upload.example.com/old", FileHash: hash,
 				ExpiresAt: expiresAt,
 			}))
 			var creates int
@@ -2739,9 +2728,9 @@ func TestSessionUpload_DroppedSessionsAreCancelled(t *testing.T) {
 
 			dir := t.TempDir()
 			store := NewSessionStore(dir, slog.Default())
-			localPath, data, hash := sessionTestFile(t, dir)
+			localPath, _, hash := sessionTestFile(t, dir)
 			require.NoError(t, store.Save(driveid.New("d1").String(), localPath, &SessionRecord{
-				SessionURL: "https://upload.example.com/old", FileHash: tt.recHash(hash), FileSize: int64(len(data)),
+				SessionURL: "https://upload.example.com/old", FileHash: tt.recHash(hash),
 			}))
 
 			ul := &tmMockUploader{
@@ -2956,7 +2945,7 @@ func adoptionFixture(
 	store := NewSessionStore(dir, slog.Default())
 	localPath, data, hash := sessionTestFile(t, dir, name...)
 	require.NoError(t, store.Save(driveid.New("d1").String(), existingItemSessionKey(localPath, "item-1"), &SessionRecord{
-		SessionURL: "https://upload.example.com/old", FileHash: hash, FileSize: int64(len(data)),
+		SessionURL: "https://upload.example.com/old", FileHash: hash,
 		ExpiresAt: time.Now().Add(time.Hour),
 	}))
 

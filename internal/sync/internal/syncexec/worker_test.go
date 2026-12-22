@@ -1138,3 +1138,17 @@ func TestWorkerPool_StopReturnsWhileWorkerHashesBeforeUpload(t *testing.T) {
 		require.Fail(t, "Stop must not wait on a hash that honors the pool context")
 	}
 }
+
+// The plan refuses an action outside the enum before it is admitted; one that
+// got to a worker all the same is failed, not run.
+func TestDispatchAction_ATypeOutsideTheEnumIsAnError(t *testing.T) {
+	t.Parallel()
+
+	const unlisted = syncdomain.ActionCleanup + 1
+	outcome := (&WorkerPool{}).dispatchAction(t.Context(), nil,
+		&syncdomain.TrackedAction{Action: syncdomain.Action{Type: unlisted, Path: "a.txt"}})
+
+	require.ErrorIs(t, outcome.Error, errUnknownActionType)
+	require.ErrorContains(t, outcome.Error, syncdomain.OutsideTheEnum(unlisted))
+	assert.False(t, outcome.Success)
+}

@@ -368,7 +368,6 @@ func TestSessionRuntime_SyncSession_UsesMountSessionConfig(t *testing.T) {
 	require.NoError(t, err)
 	require.NotNil(t, session)
 	assert.Equal(t, config.DriveTokenPath(ownerCID), tokenPath)
-	assert.Equal(t, "owner@example.com", session.AccountEmailValue)
 }
 
 // unsavedTokenSource is a token source whose refreshed sign-in could not be
@@ -463,7 +462,6 @@ func TestSession_Fields(t *testing.T) {
 	assert.Nil(t, s.Meta)
 	assert.Nil(t, s.Transfer)
 	assert.True(t, s.DriveID.IsZero())
-	assert.Empty(t, s.AccountEmailValue)
 }
 
 // --- TokenSourceFn error propagation ---

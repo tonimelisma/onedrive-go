@@ -63,7 +63,7 @@ func (e *Executor) ExecuteDownload(ctx context.Context, action *syncdomain.Actio
 	// rename re-checks the target the ordinary way.
 	preserved := false
 	opts := driveops.DownloadOpts{
-		Target:   syncDownloadTarget{tree: e.syncTree},
+		Target:   syncDownloadTarget{Root: e.syncTree},
 		Progress: e.transferBytes(action),
 		ValidateTargetBeforeRename: func() error {
 			if preserved {
@@ -275,13 +275,12 @@ func (e *Executor) ExecuteUpload(ctx context.Context, action *syncdomain.Action)
 // syncDownloadTarget is the driveops.TargetFS sync downloads write through:
 // every operation is rooted in the sync tree, so a parent swapped for a
 // symlink after planning cannot redirect the write outside the root, and a
-// parent is never created. A download that created its parent, or wrote
-// through an absolute path, would re-create the old folder holding the
-// download after a local rename between planning and dispatch.
+// parent is never created: after a local rename between planning and
+// dispatch, that would make the old folder again, holding the download.
 // Sync's rule: no executor side effect creates namespace state the plan did
 // not observe; a missing parent is a stale plan, and the engine replans.
 type syncDownloadTarget struct {
-	tree *synctree.Root
+	*synctree.Root
 }
 
 func (t syncDownloadTarget) PrepareParent(dir string) error {
@@ -289,7 +288,7 @@ func (t syncDownloadTarget) PrepareParent(dir string) error {
 		return nil
 	}
 
-	info, err := t.tree.Lstat(dir)
+	info, err := t.Lstat(dir)
 	if errors.Is(err, os.ErrNotExist) {
 		return stalePreconditionError("download parent %s is missing", dir)
 	}
@@ -301,38 +300,6 @@ func (t syncDownloadTarget) PrepareParent(dir string) error {
 	}
 
 	return nil
-}
-
-func (t syncDownloadTarget) OpenFile(name string, flag int, perm os.FileMode) (*os.File, error) {
-	return t.tree.OpenFile(name, flag, perm) //nolint:wrapcheck // synctree names the path
-}
-
-func (t syncDownloadTarget) Open(name string) (*os.File, error) {
-	return t.tree.Open(name) //nolint:wrapcheck // synctree names the path
-}
-
-func (t syncDownloadTarget) Stat(name string) (os.FileInfo, error) {
-	return t.tree.Stat(name) //nolint:wrapcheck // synctree names the path
-}
-
-func (t syncDownloadTarget) Remove(name string) error {
-	return t.tree.Remove(name) //nolint:wrapcheck // synctree names the path
-}
-
-func (t syncDownloadTarget) Rename(oldName, newName string) error {
-	return t.tree.Rename(oldName, newName) //nolint:wrapcheck // synctree names the paths
-}
-
-func (t syncDownloadTarget) Chtimes(name string, atime, mtime time.Time) error {
-	return t.tree.Chtimes(name, atime, mtime) //nolint:wrapcheck // synctree names the path
-}
-
-func (t syncDownloadTarget) SyncDir(dir string) error {
-	return t.tree.SyncDir(dir) //nolint:wrapcheck // synctree names the path
-}
-
-func (t syncDownloadTarget) Abs(name string) (string, error) {
-	return t.tree.Abs(name) //nolint:wrapcheck // synctree names the path
 }
 
 func downloadTransferFailureCapability(err error) syncdomain.PermissionCapability {

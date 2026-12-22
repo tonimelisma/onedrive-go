@@ -34,10 +34,10 @@ func seedDropSessionRecords(t *testing.T, store *SessionStore, givenUp, other st
 	driveStr := driveid.New("d1").String()
 	createURL := graph.UploadURL("https://upload.example.com/create")
 	overwriteURL := graph.UploadURL("https://upload.example.com/overwrite")
-	require.NoError(t, store.Save(driveStr, givenUp, &SessionRecord{SessionURL: string(createURL), FileSize: 1}))
+	require.NoError(t, store.Save(driveStr, givenUp, &SessionRecord{SessionURL: string(createURL)}))
 	require.NoError(t, store.Save(driveStr, existingItemSessionKey(givenUp, "item-1"),
-		&SessionRecord{SessionURL: string(overwriteURL), FileSize: 1}))
-	require.NoError(t, store.Save(driveStr, other, &SessionRecord{SessionURL: "https://upload.example.com/other", FileSize: 1}))
+		&SessionRecord{SessionURL: string(overwriteURL)}))
+	require.NoError(t, store.Save(driveStr, other, &SessionRecord{SessionURL: "https://upload.example.com/other"}))
 
 	return []graph.UploadURL{createURL, overwriteURL}
 }

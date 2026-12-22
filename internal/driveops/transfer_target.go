@@ -18,11 +18,8 @@ import (
 // directory. Names are whatever the implementation resolves (absolute paths
 // for the CLI, sync-root-relative paths for sync).
 //
-// Sync implements it over its rooted sync tree and never creates parents:
-// the old download path ran MkdirAll on the target's parent and used
-// absolute paths for every write, so a local rename between planning and
-// dispatch re-created an empty folder holding the download, and a parent
-// swapped for a symlink redirected the write outside the sync root.
+// Sync implements it over its rooted sync tree and never creates parents
+// (syncexec's syncDownloadTarget).
 type TargetFS interface {
 	// PrepareParent makes sure dir can hold the download. The CLI creates
 	// it; sync requires that it already exists as the plan observed it.
