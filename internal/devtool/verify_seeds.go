@@ -118,12 +118,19 @@ func seededFamilyOf(test string) (seededFamily, bool) {
 	return seededFamily{}, false
 }
 
-// seedsRunPattern selects the five families' tests and nothing else.
+// exhaustivePlannerTest plans every pair of short histories when it runs
+// without the race detector, which of the nightly lanes only the seeds profile
+// does: under it, a run takes a sample.
+const exhaustivePlannerTest = "TestPlannerExhaustive_ShortHistoriesOnBothSidesKeepContentAndConverge"
+
+// seedsRunPattern selects the five families' tests and the exhaustive planner
+// test, and nothing else.
 func seedsRunPattern() string {
-	tests := make([]string, 0, len(seededFamilies()))
+	tests := make([]string, 0, len(seededFamilies())+1)
 	for _, family := range seededFamilies() {
 		tests = append(tests, family.test)
 	}
+	tests = append(tests, exhaustivePlannerTest)
 
 	return "^(" + strings.Join(tests, "|") + ")$"
 }
@@ -178,8 +185,8 @@ func seedsEnv(env []string, start uint64) []string {
 	return seeded
 }
 
-// runSeedsVerification runs the seeds profile: the five families' tests over
-// the sync tree, without -short (they are exhaustive tests), without the race
+// runSeedsVerification runs the seeds profile: the five families' tests and
+// the exhaustive planner test over the sync tree, without -short (they are exhaustive tests), without the race
 // detector and never from go test's cache, through the empty-run guard. It
 // prints its start seed and counts before go test starts, so a later rerun
 // of the night can pass that start, and the seeds that failed at the end,

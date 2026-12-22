@@ -119,16 +119,17 @@ func TestNightlySeedStrideCoversEveryCount(t *testing.T) {
 
 // Validates: R-6.10.25
 //
-// The run pattern names the family table's tests, which exist in
+// The run pattern names the family table's tests and the exhaustive planner
+// test, which exist in
 // the sync tree, so a rename cannot leave the nightly searching nothing, and
 // every variable the profile sets is one the model tests read.
 func TestSeedsRunPatternNamesExistingTests(t *testing.T) {
 	t.Parallel()
 
-	const familyCount = 5
+	const testCount = 6
 	sources := syncTestSources(t)
 	names := strings.Split(strings.TrimSuffix(strings.TrimPrefix(seedsRunPattern(), "^("), ")$"), "|")
-	require.Len(t, names, familyCount, "watch, engine, crash, planner, chaos")
+	require.Len(t, names, testCount, "watch, engine, crash, planner, chaos, and every planner pair")
 	for _, name := range names {
 		assert.Regexp(t, `(?m)^func `+regexp.QuoteMeta(name)+`\(t \*testing\.T\) \{$`, sources,
 			"the seeds pattern names %s, which the sync tree does not define", name)

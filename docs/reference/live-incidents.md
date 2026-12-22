@@ -62,6 +62,7 @@ the product fix and the broader tests named, not on a dedicated test.
 
 | Incident | Title | Status | Classification | Last seen | Recurring |
 | --- | --- | --- | --- | --- | --- |
+| LI-20261221-13 | A synced file whose move failed was copied when a folder took its old path | fixed | product bug | 2026-12-21 | no |
 | LI-20261221-17 | A new folder at a moved file's old path never reached OneDrive when the file's new folder had moved into it | fixed | product bug | 2026-12-21 | no |
 | LI-20261221-18 | A hard link whose name changed only in case never synced when another name of the file was deleted | fixed | product bug | 2026-12-21 | no |
 | LI-20261221-15 | One failed question about a deleted item kept it here for a quarter of an hour | fixed | product bug | 2026-12-21 | no |
@@ -144,6 +145,23 @@ the product fix and the broader tests named, not on a dedicated test.
 | LI-20260405-03 | Websocket watch tests timed websocket assertions before the steady-state subtree was ready | mitigated | test bug | 2026-04-24 | yes |
 | LI-20260405-02 | Stale root-level E2E artifacts inflated bootstrap and polluted live drives | fixed | test bug | 2026-04-05 | yes |
 | LI-20260403-01 | Live Graph metadata requests stalled before response headers | mitigated | graph quirk | 2026-04-05 | yes |
+
+## LI-20261221-13: A synced file whose move failed was copied when a folder took its old path
+
+- Seen: `TestPlannerExhaustive_ShortHistoriesOnBothSidesKeepContentAndConverge`
+  with every pair, run by hand on 2026-12-21 (issue 1153): two pairs ended with
+  the synced file `f` twice on both sides. No CI lane ran every pair.
+- Evidence: the store keeps one row per path. The pass that made a folder at
+  `f`'s synced path recorded it there, which dropped `f`'s row, while `f`'s own
+  move in the same plan failed.
+- Cause: nothing ordered the two. With its row gone, `f`'s two copies read as two
+  new files in the next pass, and each was copied to the other side. Any failed
+  move could do it: a folder here that took no changes for a moment was enough.
+- Fix: what records another item at the synced path of a moved item waits for
+  that item's move, and is skipped with it when it fails (`addRowTakenDeps`,
+  `TestRunOnce_AFileWhoseMoveFailsIsNotCopiedWhenAFolderTakesItsPath`,
+  `TestPlannerPairs_AnItemWhoseMoveFailsKeepsItsRow`). The nightly seeds lane
+  runs every pair.
 
 ## LI-20261221-15: One failed question about a deleted item kept it here for a quarter of an hour
 

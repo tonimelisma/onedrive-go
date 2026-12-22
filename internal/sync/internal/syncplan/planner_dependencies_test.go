@@ -265,7 +265,7 @@ func TestBuildDependencies_OfTwoContentEdgesThatCloseACycleOnlyTogetherTheFirstI
 	assert.Equal(t, []int{2}, deps[1], "B.txt's upload waits for b.txt's delete")
 	assert.Empty(t, deps[2], "b.txt's delete waits for nothing")
 	assert.Equal(t, []int{0}, deps[3], "A.txt's upload waits for a.txt's delete")
-	assert.Equal(t, []contentEdge{{deleteIdx: 2, createIdx: 3}}, leftOut)
+	assert.Equal(t, []softEdge{{waiter: 2, waitsFor: 3}}, leftOut)
 	require.NoError(t, detectDependencyCycle(deps))
 
 	kept, withheld, _ := withholdDeletesOfHeldWork(nil, slices.Clone(actions), nil, &moveInputs{}, &moveComposition{}, syncdomain.SyncBidirectional)
@@ -628,6 +628,28 @@ func viewItemType(present bool, itemType func() syncdomain.ItemType) string {
 	return itemType().String()
 }
 
+// Validates: R-2.17.11
+//
+// A folder made at the synced path of a file that moved elsewhere waits for the
+// file's move, so a failed move keeps the file's row. A file that moves into the
+// folder made at its own path waits for the folder instead.
+func TestBuildDependencies_WhatTakesARowWaitsForTheItemsMove(t *testing.T) {
+	t.Parallel()
+
+	made := syncdomain.Action{Type: syncdomain.ActionFolderCreate, CreateSide: syncdomain.CreateLocal, Path: "f", ItemID: "folder"}
+	moved := func(to string) syncdomain.Action {
+		return syncdomain.Action{
+			Type: syncdomain.ActionLocalMove, Path: to, OldPath: "b/f", ItemID: "file",
+			View: &syncdomain.PathView{Path: to, Baseline: &syncdomain.BaselineEntry{
+				Path: "f", ItemID: "file", ItemType: syncdomain.ItemTypeFile,
+			}},
+		}
+	}
+
+	assert.Equal(t, [][]int{{1}, nil}, buildDependencies([]syncdomain.Action{made, moved("a/f")}))
+	assert.Equal(t, [][]int{{}, {0}}, buildDependencies([]syncdomain.Action{made, moved("f/f")}))
+}
+
 // oracleBuildDependencies is buildDependencies as it was before the index:
 // every rule that relates two actions scans the whole list for each action.
 func oracleBuildDependencies(actions []syncdomain.Action) [][]int {
@@ -665,17 +687,38 @@ func oracleBuildDependencies(actions []syncdomain.Action) [][]int {
 		sort.Ints(deps[i])
 	}
 
-	var contentEdges []contentEdge
+	var contentEdges []softEdge
 	for deleteIdx := range actions {
 		for createIdx := range actions {
 			if carriesContentOf(&actions[createIdx], &actions[deleteIdx]) {
-				contentEdges = append(contentEdges, contentEdge{deleteIdx: deleteIdx, createIdx: createIdx})
+				contentEdges = append(contentEdges, softEdge{waiter: deleteIdx, waitsFor: createIdx})
 			}
 		}
 	}
-	addContentEdges(deps, contentEdges)
+	addSoftEdges(deps, contentEdges)
+
+	addSoftEdges(deps, oracleRowTakenEdges(actions))
 
 	return deps
+}
+
+// oracleRowTakenEdges finds rule 9's edges by comparing every pair of actions.
+func oracleRowTakenEdges(actions []syncdomain.Action) []softEdge {
+	var edges []softEdge
+	for i := range actions {
+		move := &actions[i]
+		if !isMoveAction(move) || move.View == nil || move.View.Baseline == nil {
+			continue
+		}
+		for taker := range actions {
+			if recordsAnItem(&actions[taker]) && actions[taker].ItemID != move.ItemID &&
+				actions[taker].Path == move.View.Baseline.Path {
+				edges = append(edges, softEdge{waiter: taker, waitsFor: i})
+			}
+		}
+	}
+
+	return edges
 }
 
 func oracleAddChildDeleteDeps(deps []int, idx int, a *syncdomain.Action, deleteIdx map[string]int) []int {
