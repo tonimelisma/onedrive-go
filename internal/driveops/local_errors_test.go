@@ -107,20 +107,55 @@ func TestDownloadToFile_WriteOutOfSpaceReturnsErrDiskFull(t *testing.T) {
 	assert.Contains(t, err.Error(), "no space left on the local disk")
 }
 
+// relativeTarget names files from the folder root, as sync does.
+type relativeTarget struct {
+	localTarget
+	root string
+}
+
+func (t relativeTarget) Abs(name string) (string, error) { return filepath.Join(t.root, name), nil }
+
+// A full disk is asked for its free inodes at the folder the file goes to,
+// also when the target is named from the sync folder.
+//
+// Validates: R-2.10.60
+func TestDownloadToFile_AFullDiskIsAskedForInodesWhereTheFileGoes(t *testing.T) {
+	root := t.TempDir()
+	t.Chdir(root)
+	dl := &tmMockDownloader{
+		downloadFn: func(context.Context, driveid.ID, string, io.Writer) (int64, error) {
+			return 0, &os.PathError{Op: "write", Path: "x.partial", Err: syscall.ENOSPC}
+		},
+	}
+	tm := newTestTM(dl, &tmMockUploader{}, nil)
+	var asked string
+	tm.inodesExhausted = func(dir string) bool {
+		asked = dir
+		return true
+	}
+
+	_, err := tm.DownloadToFile(t.Context(), driveid.New("d1"), "item1", "big.iso",
+		DownloadOpts{Target: relativeTarget{root: "/sync/folder"}})
+
+	require.ErrorIs(t, err, ErrDiskFull)
+	assert.Contains(t, err.Error(), "no free inodes")
+	assert.Equal(t, "/sync/folder", asked)
+}
+
 // Validates: R-2.10.60
 func TestWrapLocalWriteError_NamesQuotaAndLeavesOthersAlone(t *testing.T) {
 	t.Parallel()
 
-	dir := t.TempDir()
-	quota := wrapLocalWriteError(dir, &os.PathError{Op: "write", Path: "a", Err: syscall.EDQUOT})
+	noInodes := func() bool { return true }
+	quota := wrapLocalWriteError(&os.PathError{Op: "write", Path: "a", Err: syscall.EDQUOT}, noInodes)
 	require.ErrorIs(t, quota, ErrDiskFull)
 	assert.Contains(t, quota.Error(), "disk quota")
 
 	other := errors.New("connection reset")
-	assert.Same(t, other, wrapLocalWriteError(dir, other))
+	assert.Same(t, other, wrapLocalWriteError(other, noInodes))
 
 	already := fmt.Errorf("pre-check: %w", ErrDiskFull)
-	assert.Same(t, already, wrapLocalWriteError(dir, already), "never double-wrap the reserve error")
+	assert.Same(t, already, wrapLocalWriteError(already, noInodes), "never double-wrap the reserve error")
 }
 
 // Validates: R-2.10.60
