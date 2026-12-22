@@ -131,6 +131,44 @@ func (e *moveEmitter) targetHangsOff(key, ancestor string) bool {
 	return false
 }
 
+// parkOneHolderBelowItsOwnLanding breaks one wait of a folder and an item for
+// each other on this computer: OneDrive made a new folder at the item's path,
+// moved the folder into it, and the item into the folder. The folder cannot
+// land here while the item holds the new folder's path (cannotLandInTheHolder),
+// and the item's target hangs off the folder, so both were deferred on every
+// pass. The item moves to a free name beside its source, as a swap's parked
+// item does (park), which frees the path; the next pass makes the new folder
+// there and moves the folder into it and the item into the folder. The same
+// wait on OneDrive is broken by takeBackHeldLandings (parkedFirst). It reports
+// whether it parked an item.
+func (e *moveEmitter) parkOneHolderBelowItsOwnLanding(order []string) bool {
+	for _, key := range order {
+		holder, waits := e.holderBelowItsOwnLanding(key, moveCoordLocal)
+		if waits && !e.holdsALocalLanding(holder) && e.park(holder, moveCoordLocal) {
+			return true
+		}
+	}
+
+	return false
+}
+
+// holderBelowItsOwnLanding reports the pending item that key's local move
+// cannot land in (cannotLandInTheHolder) and whose own target hangs off key,
+// so neither can go first.
+func (e *moveEmitter) holderBelowItsOwnLanding(key string, side moveCoord) (string, bool) {
+	n := e.nodes[key]
+	if side != moveCoordLocal || e.state[key] != moveEmitPending || e.unresolvable[key] || !n.present(side) ||
+		!e.isMoveParticipant(n) || sameLocation(e.location(n, side), e.target[key]) ||
+		e.parentState(key) != moveEmitSettled {
+		return "", false
+	}
+	targetPath := e.targetPath(key)
+	holder, held := e.localFolderHolder(key, targetPath)
+
+	return holder, held && e.state[holder] == moveEmitPending && !e.unresolvable[holder] &&
+		e.cannotLandInTheHolder(key, targetPath) && e.targetHangsOff(holder, key)
+}
+
 // moveOneIntoItsWaitingFolder breaks one rotation through nesting made on
 // one side: p moved into x, then x moved to p (or x moved into p and p to
 // x, or p/f moved into x and x onto p/f). On the other side the entry still

@@ -101,7 +101,8 @@ func (c *moveComposer) emitRun(order []string, takenBack, parkedFirst map[string
 	}
 	for range len(order) + 1 {
 		e.resolvePending(order)
-		if !e.parkOneOccupancyCycle(order) && !e.parkOneVacatingLoop(order) && !e.moveOneIntoItsWaitingFolder(order) {
+		if !e.parkOneOccupancyCycle(order) && !e.parkOneVacatingLoop(order) && !e.moveOneIntoItsWaitingFolder(order) &&
+			!e.parkOneHolderBelowItsOwnLanding(order) {
 			break
 		}
 	}
@@ -490,6 +491,9 @@ func (e *moveEmitter) holdsAnythingHere(folder string) bool {
 // whether key left the pending state.
 func (e *moveEmitter) deferRefusedMove(key string, side moveCoord) bool {
 	if _, waits := e.blockingPendingMove(key, side); waits && !e.remoteHeld[key] {
+		return false
+	}
+	if _, waits := e.holderBelowItsOwnLanding(key, side); waits {
 		return false
 	}
 	e.deferNode(key)
