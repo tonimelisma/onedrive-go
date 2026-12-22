@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncexec"
+	"github.com/tonimelisma/onedrive-go/internal/synctest"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -130,7 +131,7 @@ func TestRemoteObserverWatch_AFailedBatchEndsTheWatchUnlessItsRunEnded(t *testin
 				return syncobserve.RemoteObservationBatch{ApplyAck: applied}, nil
 			}
 
-			err := syncfixture.RunWithin(t, runCtx, "the remote watch to return", func(ctx context.Context) error {
+			err := synctest.RunWithin(t, runCtx, "the remote watch to return", func(ctx context.Context) error {
 				return obs.Watch(ctx, "saved-token", make(chan syncobserve.RemoteObservationBatch, 1), syncdomain.MinPollInterval, nil, handle)
 			})
 

@@ -17,6 +17,7 @@ import (
 	syncengine "github.com/tonimelisma/onedrive-go/internal/sync"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 	synccontrol "github.com/tonimelisma/onedrive-go/internal/synccontrol"
+	"github.com/tonimelisma/onedrive-go/internal/synctest"
 )
 
 const contextPerfUploadBytes = 512
@@ -129,15 +130,15 @@ func TestOrchestrator_MountPerfIncludesContextRecordedMetrics(t *testing.T) {
 		}, nil
 	}
 
-	cancel, done := runInBackground(t, perf.WithCollector(t.Context(), commandCollector), runWatchOf(orch))
+	cancel, done := synctest.RunInBackground(t, perf.WithCollector(t.Context(), commandCollector), runWatchOf(orch))
 
-	require.NoError(t, receiveWithin(t, recorded, "the watch runner to record"))
+	require.NoError(t, synctest.ReceiveWithin(t, recorded, "the watch runner to record"))
 
 	// Read while the watch still runs, as `status --perf` does: a mount's
 	// collector leaves the runtime when its runner exits.
 	mounts := orch.perfRuntime.SnapshotByMount()
 
-	stopWatch(t, cancel, done)
+	synctest.StopWatch(t, cancel, done)
 
 	assertContextPerfMetricsAtEveryLevel(t, rd.CanonicalID.String(), mounts, orch.perfRuntime, commandCollector)
 }
@@ -190,7 +191,7 @@ func TestOrchestrator_OneShotMountPerfIncludesContextRecordedMetrics(t *testing.
 func TestOrchestrator_OneShotControlSocket_PerfStatusAndCapture(t *testing.T) {
 	rd := testStandaloneMount(t, "personal:perf-control@example.com", "PerfControl")
 	cfg := testOrchestratorConfig(t, rd)
-	cfg.ControlSocketPath = shortControlSocketPath(t)
+	cfg.ControlSocketPath = filepath.Join(synctest.ShortSocketDir(t), "control.sock")
 	orch := NewOrchestrator(cfg)
 
 	orch.perfRuntime.Collector().RecordHTTPRequest(http.StatusOK, 15*time.Millisecond, nil)
@@ -200,7 +201,7 @@ func TestOrchestrator_OneShotControlSocket_PerfStatusAndCapture(t *testing.T) {
 
 	control, err := orch.startControlServer(t.Context(), synccontrol.OwnerModeOneShot, nil, nil)
 	require.NoError(t, err)
-	t.Cleanup(func() { closeWithin(t, "the one-shot control server", control.Close) })
+	t.Cleanup(func() { synctest.CloseWithin(t, "the one-shot control server", control.Close) })
 
 	client := controlTestClient(cfg.ControlSocketPath)
 
@@ -264,12 +265,12 @@ func TestOrchestrator_OneShotControlSocket_PerfStatusAndCapture(t *testing.T) {
 func TestOrchestrator_OneShotControlSocket_PerfCaptureRejectsInvalidDuration(t *testing.T) {
 	rd := testStandaloneMount(t, "personal:perf-invalid@example.com", "PerfInvalid")
 	cfg := testOrchestratorConfig(t, rd)
-	cfg.ControlSocketPath = shortControlSocketPath(t)
+	cfg.ControlSocketPath = filepath.Join(synctest.ShortSocketDir(t), "control.sock")
 	orch := NewOrchestrator(cfg)
 
 	control, err := orch.startControlServer(t.Context(), synccontrol.OwnerModeOneShot, nil, nil)
 	require.NoError(t, err)
-	t.Cleanup(func() { closeWithin(t, "the one-shot control server", control.Close) })
+	t.Cleanup(func() { synctest.CloseWithin(t, "the one-shot control server", control.Close) })
 
 	client := controlTestClient(cfg.ControlSocketPath)
 	requestBody, err := json.Marshal(synccontrol.PerfCaptureRequest{DurationMS: 0})

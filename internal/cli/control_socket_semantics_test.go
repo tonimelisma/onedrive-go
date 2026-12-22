@@ -19,6 +19,7 @@ import (
 
 	"github.com/tonimelisma/onedrive-go/internal/config"
 	synccontrol "github.com/tonimelisma/onedrive-go/internal/synccontrol"
+	"github.com/tonimelisma/onedrive-go/internal/synctest"
 )
 
 const controlSocketTestReadHeaderTimeout = 5 * time.Second
@@ -116,17 +117,17 @@ func startCLIControlSocketWithStatusHandler(
 		}),
 	}
 
-	runInBackground(t, t.Context(), func(context.Context) error {
+	synctest.RunInBackground(t, t.Context(), func(context.Context) error {
 		if err := server.Serve(listener); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			assert.NoError(t, err, "test control server")
 		}
 		return nil
 	})
 
-	// Registered after runInBackground's cleanup, so it runs first and ends
+	// Registered after RunInBackground's cleanup, so it runs first and ends
 	// the Serve that cleanup waits for.
 	t.Cleanup(func() {
-		closeWithin(t, "the test control server", server.Shutdown)
+		synctest.CloseWithin(t, "the test control server", server.Shutdown)
 		assert.NoError(t, os.RemoveAll(socketPath))
 	})
 }

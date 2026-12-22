@@ -121,7 +121,7 @@ func waitForLocalPatch(
 ) LocalObservation {
 	t.Helper()
 
-	timeout := time.After(syncfixture.EventWait)
+	timeout := time.After(synctest.EventWait)
 	for {
 		select {
 		case batch := <-batches:
@@ -140,7 +140,7 @@ func waitForLocalPatch(
 func waitForLocalSnapshot(t *testing.T, batches <-chan LocalObservation, what string) LocalObservation {
 	t.Helper()
 
-	timeout := time.After(syncfixture.EventWait)
+	timeout := time.After(synctest.EventWait)
 	for {
 		select {
 		case batch := <-batches:
@@ -229,7 +229,7 @@ func startMockWatch(
 	t.Helper()
 
 	tree := syncfixture.MustOpenSyncTree(t, dir)
-	cancel, done := syncfixture.RunInBackground(t, t.Context(), func(ctx context.Context) error {
+	cancel, done := synctest.RunInBackground(t, t.Context(), func(ctx context.Context) error {
 		return obs.Watch(ctx, tree)
 	})
 
@@ -237,7 +237,7 @@ func startMockWatch(
 	case err := <-done:
 		require.FailNow(t, "watch exited before becoming ready", "returned %v", err)
 	case <-watcher.Added():
-	case <-time.After(syncfixture.EventWait):
+	case <-time.After(synctest.EventWait):
 		require.FailNow(t, "timed out waiting for mock watch setup")
 	}
 

@@ -280,7 +280,7 @@ func TestSocketIOWakeSource_RetriesNeverWarn(t *testing.T) {
 		}},
 	})
 
-	require.NoError(t, syncfixture.RunWithin(t, ctx, "the fifth retry sleep to stop the wake source", func(runCtx context.Context) error {
+	require.NoError(t, synctest.RunWithin(t, ctx, "the fifth retry sleep to stop the wake source", func(runCtx context.Context) error {
 		return source.Run(runCtx, make(chan struct{}, 1))
 	}))
 

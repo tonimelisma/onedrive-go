@@ -21,6 +21,7 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncstoretest"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncstore"
+	"github.com/tonimelisma/onedrive-go/internal/synctest"
 )
 
 // goneItemID is the remote item a stopping run's download found missing.
@@ -192,13 +193,13 @@ func TestOneShotEngineLoop_ACanceledPassRecordsTheCompletionsItDrains(t *testing
 	runner.dispatchCh = make(chan *syncdomain.TrackedAction, 1)
 	completions := closedCompletions(stoppingRunCompletions(t, eng, runner.sched))
 
-	err := syncfixture.RunWithin(t, stoppedContext(t), "the canceled pass to drain its completions", func(ctx context.Context) error {
+	err := synctest.RunWithin(t, stoppedContext(t), "the canceled pass to drain its completions", func(ctx context.Context) error {
 		return runner.runResultsLoopWithInitialOutbox(ctx, nil, nil, completions, nil)
 	})
 	require.NoError(t, err)
 
 	requireStoppingRunRecorded(t, eng)
-	require.Eventually(t, func() bool { return runner.canceledAt.Load() != nil }, syncfixture.EventWait, time.Millisecond,
+	require.Eventually(t, func() bool { return runner.canceledAt.Load() != nil }, synctest.EventWait, time.Millisecond,
 		"the pass records its cancel, which its stop's bound starts at")
 }
 
@@ -236,7 +237,7 @@ func TestWatchRuntime_AStoreThatDoesNotAnswerEndsTheDrainAtItsBound(t *testing.T
 	rt.beginWatchDrain(stopped)
 
 	release := holdStoreConnection(t, eng.baseline)
-	err := syncfixture.RunWithin(t, t.Context(), "the drain to end at its bound", func(context.Context) error {
+	err := synctest.RunWithin(t, t.Context(), "the drain to end at its bound", func(context.Context) error {
 		return runWatchDrain(stopped, rt, p)
 	})
 	release()
@@ -311,7 +312,7 @@ func TestWatchRuntime_AStopsBoundStartsAtItsCancel(t *testing.T) {
 	})
 	release()
 	require.ErrorIs(t, err, syncdomain.ErrStoreAccessTimedOut, "the run's goroutine waited out the store")
-	require.Eventually(t, func() bool { return rt.canceledAt.Load() != nil }, syncfixture.EventWait, time.Millisecond,
+	require.Eventually(t, func() bool { return rt.canceledAt.Load() != nil }, synctest.EventWait, time.Millisecond,
 		"the cancel is recorded")
 
 	seen := time.Now()
@@ -367,7 +368,7 @@ func TestOneShotEngineLoop_ACanceledPassSealsItsOutbox(t *testing.T) {
 	admitted := runner.sched.AddForTest(&syncdomain.Action{Type: syncdomain.ActionUpload, Path: "queued.txt", View: &syncdomain.PathView{Path: "queued.txt"}}, 1, nil)
 	require.NotNil(t, admitted)
 
-	err := syncfixture.RunWithin(t, stoppedContext(t), "the canceled pass to seal its outbox", func(ctx context.Context) error {
+	err := synctest.RunWithin(t, stoppedContext(t), "the canceled pass to seal its outbox", func(ctx context.Context) error {
 		return runner.runResultsLoopWithInitialOutbox(ctx, nil, nil, make(chan syncdomain.ActionCompletion), []*syncdomain.TrackedAction{admitted})
 	})
 	require.NoError(t, err)
@@ -547,7 +548,7 @@ func TestRunWatch_RecordsTheCancelOfItsRun(t *testing.T) {
 	rt := newWatchRuntime(eng.Engine)
 
 	require.NoError(t, eng.runWatch(stoppedContext(t), rt, syncdomain.SyncBidirectional, WatchOptions{}))
-	require.Eventually(t, func() bool { return rt.canceledAt.Load() != nil }, syncfixture.EventWait, time.Millisecond,
+	require.Eventually(t, func() bool { return rt.canceledAt.Load() != nil }, synctest.EventWait, time.Millisecond,
 		"the watch records its cancel")
 }
 
@@ -621,7 +622,7 @@ func TestWatchRuntime_ACompletionAppliedAtTheCancelIsCountedWhenTheStopsTimeRuns
 	stopped := runStoppedAt(t, rt.engineFlow)
 
 	release := holdStoreConnection(t, eng.baseline)
-	err := syncfixture.RunWithin(t, t.Context(), "the completion to end at the stop's deadline", func(context.Context) error {
+	err := synctest.RunWithin(t, t.Context(), "the completion to end at the stop's deadline", func(context.Context) error {
 		return rt.handleWatchActionCompletion(stopped, p, &completions[0])
 	})
 	release()

@@ -70,7 +70,7 @@ func newSocketIOTestServer(
 }
 
 func writeSocketIOText(ctx context.Context, conn *websocket.Conn, packet string) error {
-	writeCtx, cancel := context.WithTimeout(ctx, syncfixture.EventWait)
+	writeCtx, cancel := context.WithTimeout(ctx, synctest.EventWait)
 	defer cancel()
 	if err := conn.Write(writeCtx, websocket.MessageText, []byte(packet)); err != nil {
 		return fmt.Errorf("write websocket text %q: %w", packet, err)
@@ -80,7 +80,7 @@ func writeSocketIOText(ctx context.Context, conn *websocket.Conn, packet string)
 }
 
 func readSocketIOText(ctx context.Context, conn *websocket.Conn) (string, error) {
-	readCtx, cancel := context.WithTimeout(ctx, syncfixture.EventWait)
+	readCtx, cancel := context.WithTimeout(ctx, synctest.EventWait)
 	defer cancel()
 
 	typ, payload, err := conn.Read(readCtx)
@@ -156,18 +156,18 @@ func TestSocketIOWakeSource_NotificationTriggersWake(t *testing.T) {
 	})
 
 	wakes := make(chan struct{}, 1)
-	ctx, cancel := context.WithTimeout(t.Context(), syncfixture.EventWait)
+	ctx, cancel := context.WithTimeout(t.Context(), synctest.EventWait)
 	defer cancel()
 
-	_, done := syncfixture.RunInBackground(t, ctx, func(runCtx context.Context) error {
+	_, done := synctest.RunInBackground(t, ctx, func(runCtx context.Context) error {
 		return source.Run(runCtx, wakes)
 	})
 
-	syncfixture.ReceiveWithin(t, wakes, "a wake from the socket.io notification")
+	synctest.ReceiveWithin(t, wakes, "a wake from the socket.io notification")
 
 	cancel()
 	close(holdConn)
-	require.NoError(t, syncfixture.ReceiveWithin(t, done, "the wake source to stop"))
+	require.NoError(t, synctest.ReceiveWithin(t, done, "the wake source to stop"))
 	assert.Equal(t, 1, fetcher.CallCount())
 	assert.True(t, containsLifecycleEvent(lifecycleEvents, SocketIOLifecycleEventConnected))
 	assert.True(t, containsLifecycleEvent(lifecycleEvents, SocketIOLifecycleEventNotificationWake))
@@ -219,7 +219,7 @@ func TestSocketIOWakeSource_ConnectionClosesNormallyAndLeavesNoReader(t *testing
 	select {
 	case status := <-closeStatus:
 		assert.Equal(t, websocket.StatusNormalClosure, status, "the server saw a close frame")
-	case <-time.After(syncfixture.EventWait):
+	case <-time.After(synctest.EventWait):
 		require.Fail(t, "the server never saw the connection end")
 	}
 }
@@ -272,18 +272,18 @@ func TestSocketIOWakeSource_ReconnectsAfterDisconnect(t *testing.T) {
 	})
 
 	wakes := make(chan struct{}, 1)
-	ctx, cancel := context.WithTimeout(t.Context(), syncfixture.EventWait)
+	ctx, cancel := context.WithTimeout(t.Context(), synctest.EventWait)
 	defer cancel()
 
-	_, done := syncfixture.RunInBackground(t, ctx, func(runCtx context.Context) error {
+	_, done := synctest.RunInBackground(t, ctx, func(runCtx context.Context) error {
 		return source.Run(runCtx, wakes)
 	})
 
-	syncfixture.ReceiveWithin(t, wakes, "a wake after the reconnect")
+	synctest.ReceiveWithin(t, wakes, "a wake after the reconnect")
 
 	cancel()
 	close(holdSecond)
-	require.NoError(t, syncfixture.ReceiveWithin(t, done, "the wake source to stop"))
+	require.NoError(t, synctest.ReceiveWithin(t, done, "the wake source to stop"))
 	assert.GreaterOrEqual(t, fetcher.CallCount(), 2, "disconnect should force endpoint refetch and reconnect")
 }
 
@@ -336,26 +336,26 @@ func TestSocketIOWakeSource_RefreshesEndpointBeforeExpiry(t *testing.T) {
 	})
 
 	wakes := make(chan struct{}, 1)
-	ctx, cancel := context.WithTimeout(t.Context(), syncfixture.EventWait)
+	ctx, cancel := context.WithTimeout(t.Context(), synctest.EventWait)
 	defer cancel()
 
-	_, done := syncfixture.RunInBackground(t, ctx, func(runCtx context.Context) error {
+	_, done := synctest.RunInBackground(t, ctx, func(runCtx context.Context) error {
 		return source.Run(runCtx, wakes)
 	})
 
-	assert.Equal(t, firstEndpointTTL-refreshLeadTime, syncfixture.ReceiveWithin(t, refreshArmed, "the first connection to arm its refresh"),
+	assert.Equal(t, firstEndpointTTL-refreshLeadTime, synctest.ReceiveWithin(t, refreshArmed, "the first connection to arm its refresh"),
 		"the refresh is due the lead time before the endpoint expires")
 
 	clock.Advance(firstEndpointTTL - refreshLeadTime - time.Nanosecond)
 	assert.Equal(t, 1, fetcher.CallCount(), "nothing refreshes before the deadline")
 
 	clock.Advance(time.Nanosecond)
-	syncfixture.ReceiveWithin(t, wakes, "a wake from the refreshed endpoint")
+	synctest.ReceiveWithin(t, wakes, "a wake from the refreshed endpoint")
 
 	cancel()
 	close(firstReleased)
 	close(holdSecond)
-	require.NoError(t, syncfixture.ReceiveWithin(t, done, "the wake source to stop"))
+	require.NoError(t, synctest.ReceiveWithin(t, done, "the wake source to stop"))
 	assert.Equal(t, 2, fetcher.CallCount(), "the deadline refreshes the endpoint once")
 }
 
@@ -378,7 +378,7 @@ func TestSocketIOWakeSource_EndpointFetchFailureEmitsLifecycleEvent(t *testing.T
 		},
 	})
 
-	err := syncfixture.RunWithin(t, ctx, "the wake source to stop after the endpoint fetch failed", func(runCtx context.Context) error {
+	err := synctest.RunWithin(t, ctx, "the wake source to stop after the endpoint fetch failed", func(runCtx context.Context) error {
 		return source.Run(runCtx, make(chan struct{}, 1))
 	})
 	require.NoError(t, err)
@@ -414,7 +414,7 @@ func TestSocketIOWakeSource_ConnectFailureEmitsLifecycleEvent(t *testing.T) {
 		},
 	})
 
-	err := syncfixture.RunWithin(t, ctx, "the wake source to stop after the dial failed", func(runCtx context.Context) error {
+	err := synctest.RunWithin(t, ctx, "the wake source to stop after the dial failed", func(runCtx context.Context) error {
 		return source.Run(runCtx, make(chan struct{}, 1))
 	})
 	require.NoError(t, err)
@@ -459,17 +459,17 @@ func TestSocketIOWakeSource_PingPongHandling(t *testing.T) {
 		Logger: synctest.TestLogger(t),
 	})
 
-	ctx, cancel := context.WithTimeout(t.Context(), syncfixture.EventWait)
+	ctx, cancel := context.WithTimeout(t.Context(), synctest.EventWait)
 	defer cancel()
 
-	_, done := syncfixture.RunInBackground(t, ctx, func(runCtx context.Context) error {
+	_, done := synctest.RunInBackground(t, ctx, func(runCtx context.Context) error {
 		return source.Run(runCtx, make(chan struct{}, 1))
 	})
 
-	syncfixture.ReceiveWithin(t, pongSeen, "the socket.io pong")
+	synctest.ReceiveWithin(t, pongSeen, "the socket.io pong")
 	cancel()
 	close(holdConn)
-	require.NoError(t, syncfixture.ReceiveWithin(t, done, "the wake source to stop"))
+	require.NoError(t, synctest.ReceiveWithin(t, done, "the wake source to stop"))
 }
 
 func containsLifecycleEvent(events []SocketIOLifecycleEvent, target socketIOLifecycleEventType) bool {
@@ -550,7 +550,7 @@ func TestSocketIOWakeSource_DialFailureNeverLogsTheNotificationURL(t *testing.T)
 		},
 	})
 
-	require.NoError(t, syncfixture.RunWithin(t, ctx, "the wake source to stop after the refused dial", func(runCtx context.Context) error {
+	require.NoError(t, synctest.RunWithin(t, ctx, "the wake source to stop after the refused dial", func(runCtx context.Context) error {
 		return source.Run(runCtx, make(chan struct{}, 1))
 	}))
 

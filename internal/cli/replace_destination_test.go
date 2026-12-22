@@ -15,6 +15,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/tonimelisma/onedrive-go/internal/graph"
+	"github.com/tonimelisma/onedrive-go/internal/synctest"
 )
 
 func fakeCopyFinishes(fake *fakeGraphDrive) func(context.Context, *CLIContext, *graph.Client, string) (string, error) {
@@ -381,7 +382,7 @@ func TestReplaceDestination_RestoreIsBounded(t *testing.T) {
 	fake.mu.Unlock()
 
 	started := time.Now()
-	err = runWithin(t, t.Context(), "replaceDestination to return after the restore of the original hung",
+	err = synctest.RunWithin(t, t.Context(), "replaceDestination to return after the restore of the original hung",
 		func(ctx context.Context) error {
 			return replaceDestination(ctx, cc, session, "/dst.txt",
 				destInfo{parentID: fakeGraphRootID, newName: "dst.txt", existingID: existing.ID}, time.Unix(7, 0),

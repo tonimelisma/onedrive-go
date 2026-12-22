@@ -4,12 +4,10 @@ import (
 	"bytes"
 	"context"
 	"errors"
-	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"slices"
-	"strings"
 	"testing"
 	"time"
 
@@ -21,57 +19,9 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/synctest"
 )
 
-// anyValue in a wantRecord asks only that the attribute is there.
-const anyValue = "*"
-
 // loggedSecret is in every credential the logging tests let a server hand
 // out or a caller pass in: no record may hold it.
 const loggedSecret = "s3cr3tcredential"
-
-// wantRecord is a record a test expects: its message, and the attributes it
-// must carry (others are allowed).
-type wantRecord struct {
-	message string
-	attrs   map[string]string
-}
-
-// requireRecords asserts that the records hold each wanted one, in order.
-func requireRecords(t *testing.T, records []synctest.CapturedRecord, wanted []wantRecord) {
-	t.Helper()
-
-	next := 0
-	for i := range records {
-		if next < len(wanted) && recordMatches(&records[i], wanted[next]) {
-			next++
-		}
-	}
-	if next < len(wanted) {
-		require.Failf(t, "a record is missing", "wanted %+v after %d others, in:\n%s", wanted[next], next, recordLines(records))
-	}
-}
-
-func recordMatches(record *synctest.CapturedRecord, want wantRecord) bool {
-	if record.Message != want.message {
-		return false
-	}
-	for key, value := range want.attrs {
-		got, ok := record.Attrs[key]
-		if !ok || (value != anyValue && got != value) {
-			return false
-		}
-	}
-
-	return true
-}
-
-func recordLines(records []synctest.CapturedRecord) string {
-	var lines strings.Builder
-	for i := range records {
-		fmt.Fprintf(&lines, "%s %s %v\n", records[i].Level, records[i].Message, records[i].Attrs)
-	}
-
-	return lines.String()
-}
 
 // loggingServer answers the requests of the logging tests; every
 // pre-authenticated URL it hands out points back at itself and holds
@@ -127,15 +77,15 @@ type loggingCase struct {
 	name string
 	run  func(ctx context.Context, c *Client) error
 	fail bool
-	want []wantRecord
+	want []synctest.WantRecord
 }
 
 // readLoggingCases are the operations that change nothing on OneDrive.
 func readLoggingCases() []loggingCase {
 	drive := driveid.New("a")
-	received := func(target string) wantRecord {
-		return wantRecord{"HTTP response received", map[string]string{
-			"url": target, "status": "200", "request_id": "req-1", "duration": anyValue,
+	received := func(target string) synctest.WantRecord {
+		return synctest.WantRecord{Message: "HTTP response received", Attrs: map[string]string{
+			"url": target, "status": "200", "request_id": "req-1", "duration": synctest.AnyValue,
 		}}
 	}
 
@@ -146,19 +96,19 @@ func readLoggingCases() []loggingCase {
 				_, err := c.ListChildren(ctx, drive, "listed")
 				return err
 			},
-			want: []wantRecord{
-				{"listing children", map[string]string{"parent_id": "listed"}},
-				{"listed children complete", map[string]string{"total_items": "1", "pages": "1", "duration": anyValue}},
+			want: []synctest.WantRecord{
+				{Message: "listing children", Attrs: map[string]string{"parent_id": "listed"}},
+				{Message: "listed children complete", Attrs: map[string]string{"total_items": "1", "pages": "1", "duration": synctest.AnyValue}},
 			},
 		},
 		{
 			name: "an item read",
 			run:  func(ctx context.Context, c *Client) error { _, err := c.GetItem(ctx, drive, "file"); return err },
-			want: []wantRecord{
-				{"getting item", map[string]string{"item_id": "file"}},
-				{"preparing request", map[string]string{"method": "GET", "url": anyValue}},
-				received(anyValue),
-				{"got item", map[string]string{"item_id": "file", "name": "a.txt", "size": "5", "item_etag": "e1"}},
+			want: []synctest.WantRecord{
+				{Message: "getting item", Attrs: map[string]string{"item_id": "file"}},
+				{Message: "preparing request", Attrs: map[string]string{"method": "GET", "url": synctest.AnyValue}},
+				received(synctest.AnyValue),
+				{Message: "got item", Attrs: map[string]string{"item_id": "file", "name": "a.txt", "size": "5", "item_etag": "e1"}},
 			},
 		},
 		{
@@ -167,30 +117,30 @@ func readLoggingCases() []loggingCase {
 				_, err := c.Download(ctx, drive, "file", io.Discard)
 				return err
 			},
-			want: []wantRecord{
-				{"downloading item", map[string]string{"item_id": "file"}},
+			want: []synctest.WantRecord{
+				{Message: "downloading item", Attrs: map[string]string{"item_id": "file"}},
 				received("preauth:download"),
-				{"streaming download content", map[string]string{"route": routeDownloadURL, "offset": "0", "item_size": "5"}},
-				{"download complete", map[string]string{"item_id": "file", "bytes_written": "5", "duration": anyValue}},
+				{Message: "streaming download content", Attrs: map[string]string{"route": routeDownloadURL, "offset": "0", "item_size": "5"}},
+				{Message: "download complete", Attrs: map[string]string{"item_id": "file", "bytes_written": "5", "duration": synctest.AnyValue}},
 			},
 		},
 		{
 			name: "a delta page whose next link leads elsewhere",
 			run:  func(ctx context.Context, c *Client) error { _, err := c.Delta(ctx, drive, ""); return err },
-			want: []wantRecord{
-				{"fetching delta page", map[string]string{"initial_sync": "true"}},
-				{"fetched delta page", map[string]string{"drive_id": drive.String(), "raw_count": "0", "duration": anyValue}},
-				{"the delta page's next link does not resolve", map[string]string{"error": anyValue}},
+			want: []synctest.WantRecord{
+				{Message: "fetching delta page", Attrs: map[string]string{"initial_sync": "true"}},
+				{Message: "fetched delta page", Attrs: map[string]string{"drive_id": drive.String(), "raw_count": "0", "duration": synctest.AnyValue}},
+				{Message: "the delta page's next link does not resolve", Attrs: map[string]string{"error": synctest.AnyValue}},
 			},
 		},
 		{
 			name: "a 401 no refresh can answer",
 			fail: true,
 			run:  func(ctx context.Context, c *Client) error { _, err := c.GetItem(ctx, drive, "refused"); return err },
-			want: []wantRecord{
-				{"HTTP response received", map[string]string{"status": "401"}},
-				{"not retrying after 401", map[string]string{"reason": anyValue}},
-				{"request failed", map[string]string{"status": "401"}},
+			want: []synctest.WantRecord{
+				{Message: "HTTP response received", Attrs: map[string]string{"status": "401"}},
+				{Message: "not retrying after 401", Attrs: map[string]string{"reason": synctest.AnyValue}},
+				{Message: "request failed", Attrs: map[string]string{"status": "401"}},
 			},
 		},
 		{
@@ -202,7 +152,7 @@ func readLoggingCases() []loggingCase {
 				_, err := c.GetItem(ended, drive, "file")
 				return err
 			},
-			want: []wantRecord{{"request not sent", map[string]string{"method": "GET", "error": anyValue}}},
+			want: []synctest.WantRecord{{Message: "request not sent", Attrs: map[string]string{"method": "GET", "error": synctest.AnyValue}}},
 		},
 		{
 			name: "a sharing link",
@@ -210,15 +160,15 @@ func readLoggingCases() []loggingCase {
 				_, err := c.ResolveShareURL(ctx, "https://1drv.ms/"+loggedSecret)
 				return err
 			},
-			want: []wantRecord{
-				{"parentReference.path missing root marker, ignoring", map[string]string{"path": anyValue}},
-				{"resolved a sharing link", map[string]string{"remote_item_id": "shared"}},
+			want: []synctest.WantRecord{
+				{Message: "parentReference.path missing root marker, ignoring", Attrs: map[string]string{"path": synctest.AnyValue}},
+				{Message: "resolved a sharing link", Attrs: map[string]string{"remote_item_id": "shared"}},
 			},
 		},
 		{
 			name: "a notification endpoint",
 			run:  func(ctx context.Context, c *Client) error { _, err := c.SocketIOEndpoint(ctx, drive); return err },
-			want: []wantRecord{{"fetched the notification endpoint", map[string]string{"drive_id": drive.String()}}},
+			want: []synctest.WantRecord{{Message: "fetched the notification endpoint", Attrs: map[string]string{"drive_id": drive.String()}}},
 		},
 	}
 }
@@ -235,12 +185,12 @@ func writeLoggingCases() []loggingCase {
 				_, err := c.UploadToItem(ctx, drive, "file", "e1", content, content.Size(), time.Now(), nil)
 				return err
 			},
-			want: []wantRecord{
-				{"creating upload session for existing item", map[string]string{"item_id": "file", "if_match_etag": "e1"}},
-				{"upload session created", nil},
-				{"uploading chunk", map[string]string{"offset": "0", "length": "5", "total": "5"}},
-				{"HTTP response received", map[string]string{"url": "preauth:upload chunk", "status": "201"}},
-				{"final chunk accepted", map[string]string{"item_id": "file", "offset": "0"}},
+			want: []synctest.WantRecord{
+				{Message: "creating upload session for existing item", Attrs: map[string]string{"item_id": "file", "if_match_etag": "e1"}},
+				{Message: "upload session created"},
+				{Message: "uploading chunk", Attrs: map[string]string{"offset": "0", "length": "5", "total": "5"}},
+				{Message: "HTTP response received", Attrs: map[string]string{"url": "preauth:upload chunk", "status": "201"}},
+				{Message: "final chunk accepted", Attrs: map[string]string{"item_id": "file", "offset": "0"}},
 			},
 		},
 		{
@@ -251,11 +201,11 @@ func writeLoggingCases() []loggingCase {
 					func(*Item) error { return errors.New("no record") })
 				return err
 			},
-			want: []wantRecord{
-				{"creating file", map[string]string{"parent_id": "parent", "name": "b.txt"}},
-				{"created file", map[string]string{"item_id": "empty"}},
-				{"deleting item", map[string]string{"item_id": "empty", "if_match_etag": "e2"}},
-				{"removed the empty file a failed upload created", map[string]string{"item_id": "empty"}},
+			want: []synctest.WantRecord{
+				{Message: "creating file", Attrs: map[string]string{"parent_id": "parent", "name": "b.txt"}},
+				{Message: "created file", Attrs: map[string]string{"item_id": "empty"}},
+				{Message: "deleting item", Attrs: map[string]string{"item_id": "empty", "if_match_etag": "e2"}},
+				{Message: "removed the empty file a failed upload created", Attrs: map[string]string{"item_id": "empty"}},
 			},
 		},
 		{
@@ -268,10 +218,10 @@ func writeLoggingCases() []loggingCase {
 				_, err = c.PollCopyStatus(ctx, result.MonitorURL)
 				return err
 			},
-			want: []wantRecord{
-				{"copying item", map[string]string{"item_id": "file"}},
-				{"copy accepted, OneDrive finishes it on its own", map[string]string{"item_id": "file"}},
-				{"copy status", map[string]string{"status": "completed", "resource_id": "copy"}},
+			want: []synctest.WantRecord{
+				{Message: "copying item", Attrs: map[string]string{"item_id": "file"}},
+				{Message: "copy accepted, OneDrive finishes it on its own", Attrs: map[string]string{"item_id": "file"}},
+				{Message: "copy status", Attrs: map[string]string{"status": "completed", "resource_id": "copy"}},
 			},
 		},
 	}
@@ -295,8 +245,8 @@ func TestClient_OperationsLeaveTheirStartDecisionAndOutcome(t *testing.T) {
 				require.NoError(t, err)
 			}
 
-			requireRecords(t, capture.Records(), tc.want)
-			assert.NotContains(t, recordLines(capture.Records()), loggedSecret, "a record holds a credential")
+			synctest.RequireRecords(t, capture.Records(), tc.want...)
+			assert.NotContains(t, synctest.RecordLines(capture.Records()), loggedSecret, "a record holds a credential")
 			assert.Empty(t, capture.AtLeast(1), "nothing here is for the console")
 		})
 	}
@@ -313,10 +263,10 @@ func TestDispatchRequest_AFailedRoundTripIsRecordedOnce(t *testing.T) {
 	_, err := client.emptyItem(t.Context(), driveid.New("a"), "file", "e1")
 	require.Error(t, err)
 
-	requireRecords(t, capture.Records(), []wantRecord{
-		{"emptying an existing item", map[string]string{"item_id": "file", "if_match_etag": "e1"}},
-		{"HTTP request failed", map[string]string{"method": "PUT", "url": anyValue, "duration": anyValue, "error": anyValue}},
-	})
+	synctest.RequireRecords(t, capture.Records(), []synctest.WantRecord{
+		{Message: "emptying an existing item", Attrs: map[string]string{"item_id": "file", "if_match_etag": "e1"}},
+		{Message: "HTTP request failed", Attrs: map[string]string{"method": "PUT", "url": synctest.AnyValue, "duration": synctest.AnyValue, "error": synctest.AnyValue}},
+	}...)
 	failures := 0
 	for _, record := range capture.Records() {
 		if record.Attrs["error"] != "" {
@@ -324,7 +274,7 @@ func TestDispatchRequest_AFailedRoundTripIsRecordedOnce(t *testing.T) {
 		}
 	}
 	assert.Equal(t, 1, failures)
-	assert.NotContains(t, recordLines(capture.Records()), loggedSecret)
+	assert.NotContains(t, synctest.RecordLines(capture.Records()), loggedSecret)
 }
 
 // Validates: R-6.6.42
@@ -345,17 +295,17 @@ func TestTokenBridge_ARefreshLeavesItsStartAndOutcome(t *testing.T) {
 	_, err = refresher.ForceRefresh(t.Context())
 	require.NoError(t, err)
 
-	requireRecords(t, capture.Records(), []wantRecord{
-		{"loaded saved token", map[string]string{"expired": "true"}},
-		{"taking the sign-in lock to refresh the access token", map[string]string{"forced": "false", "expiry": anyValue}},
-		{"reading the sign-in file before the refresh", map[string]string{"locked": "true", "waited": anyValue}},
-		{"access token refreshed", map[string]string{"refresh_token_replaced": "true", "duration": anyValue}},
-		{"refreshed sign-in", map[string]string{"path": anyValue}},
-		{"taking the sign-in lock to refresh the access token", map[string]string{"forced": "true"}},
-		{"not forcing another token refresh: the last one is recent", map[string]string{"age": anyValue}},
-	})
+	synctest.RequireRecords(t, capture.Records(), []synctest.WantRecord{
+		{Message: "loaded saved token", Attrs: map[string]string{"expired": "true"}},
+		{Message: "taking the sign-in lock to refresh the access token", Attrs: map[string]string{"forced": "false", "expiry": synctest.AnyValue}},
+		{Message: "reading the sign-in file before the refresh", Attrs: map[string]string{"locked": "true", "waited": synctest.AnyValue}},
+		{Message: "access token refreshed", Attrs: map[string]string{"refresh_token_replaced": "true", "duration": synctest.AnyValue}},
+		{Message: "refreshed sign-in", Attrs: map[string]string{"path": synctest.AnyValue}},
+		{Message: "taking the sign-in lock to refresh the access token", Attrs: map[string]string{"forced": "true"}},
+		{Message: "not forcing another token refresh: the last one is recent", Attrs: map[string]string{"age": synctest.AnyValue}},
+	}...)
 	for _, secret := range []string{token, rotatedRefreshToken, savedRefreshToken} {
-		assert.NotContains(t, recordLines(capture.Records()), secret, "a record holds a token")
+		assert.NotContains(t, synctest.RecordLines(capture.Records()), secret, "a record holds a token")
 	}
 }
 

@@ -280,7 +280,7 @@ func (r *DebugEventRecorder) WaitForEvent(
 ) {
 	t.Helper()
 
-	timer := time.NewTimer(EventWait)
+	timer := time.NewTimer(synctest.EventWait)
 	defer timer.Stop()
 
 	for {
@@ -317,7 +317,7 @@ func (r *DebugEventRecorder) WaitUntilSeenOrExit(
 		return done
 	}
 
-	timer := time.NewTimer(EventWait)
+	timer := time.NewTimer(synctest.EventWait)
 	defer timer.Stop()
 
 	for {
@@ -357,7 +357,7 @@ func (r *DebugEventRecorder) WaitUntilSeen(
 		return
 	}
 
-	timer := time.NewTimer(EventWait)
+	timer := time.NewTimer(synctest.EventWait)
 	defer timer.Stop()
 
 	for {
@@ -553,7 +553,7 @@ func (c *ManualClock) AutoAdvanceTimers(t *testing.T) {
 		c.Mu.Lock()
 		c.armed = nil
 		c.Mu.Unlock()
-		ReceiveWithin(t, done, "the manual clock's advancing goroutine to stop")
+		synctest.ReceiveWithin(t, done, "the manual clock's advancing goroutine to stop")
 	})
 }
 
@@ -832,16 +832,6 @@ const EngineTestDriveID = "0000000000000001"
 
 // TestDriveID is the canonical drive ID used by engine tests.
 const TestDriveID = synctest.TestDriveID
-
-// EventWait is how long a test waits for an event that must come: a debug
-// event, an observer's change, a pass's result, a goroutine's return. A wait
-// returns the moment its event arrives, so a passing test never spends it; it
-// only bounds how long a broken one hangs. It is long because events that take
-// milliseconds alone took over ten seconds on a loaded two-core host under the
-// race detector, and a ten-second wait failed tests there that were correct.
-// A test never shows that something did not happen by letting a wait run out:
-// it waits for the signal that the input was handled, then checks.
-const EventWait = time.Minute
 
 // EmptyBaseline returns a baseline with no entries.
 func EmptyBaseline() *syncdomain.BaselineSnapshot {

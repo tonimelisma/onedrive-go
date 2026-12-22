@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"path/filepath"
 	"strings"
 	gosync "sync"
 	"sync/atomic"
@@ -47,7 +48,7 @@ func stopTestRunners(t *testing.T, runners map[mountID]*watchRunner) {
 	t.Helper()
 	for id, runner := range runners {
 		runner.cancel()
-		receiveWithin(t, runner.done, "the canceled watch runner of mount "+id.String()+" to return")
+		synctest.ReceiveWithin(t, runner.done, "the canceled watch runner of mount "+id.String()+" to return")
 		delete(runners, id)
 	}
 }
@@ -180,7 +181,7 @@ func (h *backoffHarness) exit(err error) {
 	wr := h.runners[h.id]
 	require.NotNil(h.t, wr)
 	wr.cancel()
-	receiveWithin(h.t, wr.done, "the canceled watch runner to return")
+	synctest.ReceiveWithin(h.t, wr.done, "the canceled watch runner to return")
 	require.NoError(h.t, h.orch.handleWatchRunnerEvent(h.t.Context(),
 		watchRunnerEvent{mountID: h.id, generation: wr.generation, err: err},
 		syncdomain.SyncBidirectional, syncengine.WatchOptions{}, h.runners, h.events, h.childWork))
@@ -329,7 +330,7 @@ func TestRunWatch_RestartsFailedRunnerWhenBackoffTimerFires(t *testing.T) {
 		armedMu.Lock()
 		defer armedMu.Unlock()
 		return len(armed) > 0
-	}, eventWait, 5*time.Millisecond, "restart timer was not armed")
+	}, synctest.EventWait, 5*time.Millisecond, "restart timer was not armed")
 	armedMu.Lock()
 	assert.Equal(t, runnerRestartBaseDelay, armed[0])
 	armedMu.Unlock()
@@ -338,9 +339,9 @@ func TestRunWatch_RestartsFailedRunnerWhenBackoffTimerFires(t *testing.T) {
 	clock.advance(runnerRestartBaseDelay)
 	fire <- clock.now()
 
-	receiveWithin(t, restarted, "the runner's restart when the backoff timer fired")
+	synctest.ReceiveWithin(t, restarted, "the runner's restart when the backoff timer fired")
 
-	stopWatch(t, cancel, done)
+	synctest.StopWatch(t, cancel, done)
 
 	assert.Len(t, warningsContaining(capture, "Stopped syncing BackoffLoop"), 1)
 	for _, record := range capture.AtLeast(slog.LevelWarn) {
@@ -417,9 +418,9 @@ func TestStartWatchRunner_CanceledFinalDrainSendsNoEvent(t *testing.T) {
 	events := make(chan watchRunnerEvent, 1)
 	wr, err := orch.startWatchRunner(t.Context(), childMount, 1, syncdomain.SyncBidirectional, syncengine.WatchOptions{}, events)
 	require.NoError(t, err)
-	receiveWithin(t, draining, "the final drain to start")
+	synctest.ReceiveWithin(t, draining, "the final drain to start")
 	wr.cancel()
-	receiveWithin(t, wr.done, "the canceled final-drain runner to return")
+	synctest.ReceiveWithin(t, wr.done, "the canceled final-drain runner to return")
 
 	select {
 	case event := <-events:
@@ -438,7 +439,7 @@ func TestRunOnce_ControlSocketInUseIsReportedOnceForAllDrives(t *testing.T) {
 	rd2 := testStandaloneMount(t, "personal:in-use-2@example.com", "InUse2")
 	setupXDGIsolation(t, rd1.CanonicalID, rd2.CanonicalID)
 
-	socketPath := shortControlSocketPath(t)
+	socketPath := filepath.Join(synctest.ShortSocketDir(t), "control.sock")
 	releaseSocket := occupyControlSocket(t, socketPath)
 	defer releaseSocket()
 
@@ -552,11 +553,11 @@ func runFailingFirstWatchBesideASibling(t *testing.T, firstRun func(*slog.Logger
 
 	cancel, done := runWatchInBackground(t, orch)
 
-	receiveWithin(t, engines.siblingStarted, "the sibling drive to start")
+	synctest.ReceiveWithin(t, engines.siblingStarted, "the sibling drive to start")
 
 	// The failure reaches the loop as a runner failure: a restart is armed
 	// with the first backoff delay, and the drive is reported stopped once.
-	assert.Equal(t, runnerRestartBaseDelay, receiveWithin(t, armed, "the failed drive's restart to be armed"))
+	assert.Equal(t, runnerRestartBaseDelay, synctest.ReceiveWithin(t, armed, "the failed drive's restart to be armed"))
 	require.Len(t, warningsContaining(capture, "Stopped syncing Panicky"), 1)
 
 	select {
@@ -569,9 +570,9 @@ func runFailingFirstWatchBesideASibling(t *testing.T, firstRun func(*slog.Logger
 
 	clock.advance(runnerRestartBaseDelay)
 	fire <- clock.now()
-	receiveWithin(t, engines.panickyRestarted, "the failed drive's restart when its backoff fired")
+	synctest.ReceiveWithin(t, engines.panickyRestarted, "the failed drive's restart when its backoff fired")
 
-	stopWatch(t, cancel, done)
+	synctest.StopWatch(t, cancel, done)
 	assert.Equal(t, int32(2), engines.panickyStarts.Load())
 
 	return capture
@@ -731,7 +732,7 @@ func TestRunWatch_UnsavedSignInIsLoggedOncePerDistinctFailure(t *testing.T) {
 	default:
 	}
 
-	stopWatch(t, cancel, done)
+	synctest.StopWatch(t, cancel, done)
 }
 
 // The final sync of a removed shared folder that leaves something behind runs
@@ -756,7 +757,7 @@ func TestHandleWatchRunnerEvent_AFinalDrainThatLeavesSomethingWaitsBeforeItRunsA
 		return &mockEngine{report: &syncengine.Report{KeptNotUploaded: syncengine.KeptEntries{Count: 1}}}, nil
 	}
 	drainEnds := func() {
-		event := receiveWithin(t, h.events, "the final drain to end")
+		event := synctest.ReceiveWithin(t, h.events, "the final drain to end")
 		require.Equal(t, mountID(child.ChildMountID), event.mountID)
 		require.NoError(t, event.err)
 		require.NoError(t, h.orch.handleWatchRunnerEvent(t.Context(), event,

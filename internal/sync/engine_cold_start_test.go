@@ -16,6 +16,7 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/graph"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
+	"github.com/tonimelisma/onedrive-go/internal/synctest"
 )
 
 // gatedUploadClient parks every upload until the test releases it and
@@ -123,14 +124,14 @@ func (c *gatedUploadClient) releaseAll() {
 }
 
 // waitArrivals blocks until n uploads have arrived in total, each within
-// eventWait: the first follows a whole observe-plan-start of the pass.
+// EventWait: the first follows a whole observe-plan-start of the pass.
 func (c *gatedUploadClient) waitArrivals(t *testing.T, n int) {
 	t.Helper()
 
 	for c.arrivalCount() < n {
 		select {
 		case <-c.arrived:
-		case <-time.After(syncfixture.EventWait):
+		case <-time.After(synctest.EventWait):
 			require.Failf(t, "uploads did not arrive", "waited for %d arrivals, have %d", n, c.arrivalCount())
 		}
 	}
@@ -210,7 +211,7 @@ func (tr *coldStartTrace) waitHandedOver(t *testing.T) {
 
 	select {
 	case <-tr.handedOver:
-	case <-time.After(syncfixture.EventWait):
+	case <-time.After(synctest.EventWait):
 		require.Fail(t, "the slow start was not handed over to a scope")
 	}
 }
@@ -221,7 +222,7 @@ func (tr *coldStartTrace) waitRaised(t *testing.T, want int) {
 	select {
 	case got := <-tr.raised:
 		require.Equal(t, want, got, "slow-start allowance")
-	case <-time.After(syncfixture.EventWait):
+	case <-time.After(synctest.EventWait):
 		require.Failf(t, "allowance not raised", "waited for the allowance to reach %d", want)
 	}
 }
@@ -278,7 +279,7 @@ func TestColdStart_OneShotRampsInFlightFromTwo(t *testing.T) {
 	select {
 	case err := <-runErr:
 		require.NoError(t, err)
-	case <-time.After(syncfixture.EventWait):
+	case <-time.After(synctest.EventWait):
 		require.Fail(t, "the pass did not finish")
 	}
 
@@ -376,7 +377,7 @@ func (run *coldStartHandOverRun) runThrottledFirstPass(t *testing.T) syncdomain.
 	select {
 	case err := <-runErr:
 		require.NoError(t, err)
-	case <-time.After(syncfixture.EventWait):
+	case <-time.After(synctest.EventWait):
 		require.Fail(t, "the first pass did not finish")
 	}
 	assert.Equal(t, sentWhenThrottled, gate.arrivalCount(), "nothing more is sent after the 429 is applied")

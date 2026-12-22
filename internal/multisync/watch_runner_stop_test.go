@@ -5,6 +5,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"path/filepath"
 	gosync "sync"
 	"sync/atomic"
 	"testing"
@@ -39,7 +40,7 @@ func handMadeRunner(mount *mountSpec, exited bool) *watchRunner {
 	return &watchRunner{mount: mount, engine: &mockEngine{}, cancel: func() {}, done: done, generation: 1}
 }
 
-// handleEventWithin runs handleWatchRunnerEvent through runWithin, so a call
+// handleEventWithin runs handleWatchRunnerEvent through RunWithin, so a call
 // that does not return fails the test instead of hanging it: an event from a
 // replaced runner that waited on its replacement's done channel would never
 // return.
@@ -51,7 +52,7 @@ func handleEventWithin(
 ) {
 	t.Helper()
 
-	require.NoError(t, runWithin(t, t.Context(), "the replaced runner's event to be handled without its replacement",
+	require.NoError(t, synctest.RunWithin(t, t.Context(), "the replaced runner's event to be handled without its replacement",
 		func(ctx context.Context) error {
 			return orch.handleWatchRunnerEvent(ctx, event, syncdomain.SyncBidirectional, syncengine.WatchOptions{},
 				runners, make(chan watchRunnerEvent, 1), newParentChildWorkSnapshots())
@@ -222,7 +223,7 @@ func TestApplyWatchMountSetForParent_NormalToFinalDrainRestartsChild(t *testing.
 	assert.Equal(t, 1, stopped, "the normal runner is stopped")
 	assert.Equal(t, 1, started, "a final-drain runner replaces it")
 	assert.Equal(t, 1, stops)
-	receiveWithin(t, drained, "the final drain to run")
+	synctest.ReceiveWithin(t, drained, "the final drain to run")
 	stopTestRunners(t, runners)
 }
 
@@ -551,7 +552,7 @@ func startStuckWatch(t *testing.T, cidStr, name string) *stuckWatch {
 	var logger *slog.Logger
 	w.capture, logger = synctest.NewLogCapture()
 	w.cfg = testOrchestratorConfigWithPath(t, w.cfgPath, rd)
-	w.cfg.ControlSocketPath = shortControlSocketPath(t)
+	w.cfg.ControlSocketPath = filepath.Join(synctest.ShortSocketDir(t), "control.sock")
 	w.cfg.Runtime.TokenSourceFn = stubTokenSourceFn
 	w.cfg.Logger = logger
 	orch := NewOrchestrator(w.cfg)
@@ -572,7 +573,7 @@ func startStuckWatch(t *testing.T, cidStr, name string) *stuckWatch {
 	}
 
 	w.cancel, w.done = runWatchInBackground(t, orch)
-	receiveWithin(t, started, "the drive to start")
+	synctest.ReceiveWithin(t, started, "the drive to start")
 
 	return w
 }
@@ -580,7 +581,7 @@ func startStuckWatch(t *testing.T, cidStr, name string) *stuckWatch {
 func (w *stuckWatch) result(t *testing.T) error {
 	t.Helper()
 
-	return receiveWithin(t, w.done, "the watch to end instead of waiting for a drive that does not stop")
+	return synctest.ReceiveWithin(t, w.done, "the watch to end instead of waiting for a drive that does not stop")
 }
 
 // A reload that has to stop a drive whose sync ignores the stop ends the
@@ -649,10 +650,10 @@ func TestStartWatchRunner_CancelledRunnerDoesNotBlockOnAFullEventChannel(t *test
 	unread := make(chan watchRunnerEvent)
 	wr, err := orch.startWatchRunner(t.Context(), drainMount, 1, syncdomain.SyncBidirectional, syncengine.WatchOptions{}, unread)
 	require.NoError(t, err)
-	receiveWithin(t, draining, "the final drain to start")
+	synctest.ReceiveWithin(t, draining, "the final drain to start")
 	wr.cancel()
 
-	receiveWithin(t, wr.done, "the canceled runner to return instead of blocking on the event channel")
+	synctest.ReceiveWithin(t, wr.done, "the canceled runner to return instead of blocking on the event channel")
 }
 
 // unfiredTimer is a retire timer that never runs out, so no bound of the
@@ -720,7 +721,7 @@ func newDrainingDrives(lockPath string, ids ...mountID) (map[mountID]*drainingDr
 }
 
 // receiveBeforeReturn returns what ch delivers, and fails the test when
-// RunWatch returns first (returned) or nothing comes within eventWait.
+// RunWatch returns first (returned) or nothing comes within EventWait.
 func receiveBeforeReturn[T any](t *testing.T, ch <-chan T, returned <-chan error, what string) T {
 	t.Helper()
 
@@ -729,7 +730,7 @@ func receiveBeforeReturn[T any](t *testing.T, ch <-chan T, returned <-chan error
 		return value
 	case err := <-returned:
 		require.FailNow(t, "RunWatch returned before "+what, "returned %v", err)
-	case <-time.After(eventWait):
+	case <-time.After(synctest.EventWait):
 		require.FailNow(t, "timed out waiting for "+what)
 	}
 	var none T
@@ -753,7 +754,7 @@ func TestRunWatch_OwnerLockHeldUntilRunnersDrain(t *testing.T) {
 	setupXDGIsolation(t, first.CanonicalID, second.CanonicalID)
 	cfgPath := writeTestConfig(t, first.CanonicalID, second.CanonicalID)
 	cfg := testOrchestratorConfigWithPath(t, cfgPath, first, second)
-	cfg.ControlSocketPath = shortControlSocketPath(t)
+	cfg.ControlSocketPath = filepath.Join(synctest.ShortSocketDir(t), "control.sock")
 	cfg.Runtime.TokenSourceFn = stubTokenSourceFn
 	lockPath := cfg.ControlSocketPath + controlLockSuffix
 	orch := NewOrchestrator(cfg)
@@ -788,7 +789,7 @@ func TestRunWatch_OwnerLockHeldUntilRunnersDrain(t *testing.T) {
 		require.NoError(t, lockErr, "as the drain closed the sync state of drive %d of %d", closed+1, len(drives))
 	}
 
-	require.NoError(t, receiveWithin(t, done, "RunWatch to return after the drain"))
+	require.NoError(t, synctest.ReceiveWithin(t, done, "RunWatch to return after the drain"))
 	assert.NoFileExists(t, cfg.ControlSocketPath)
 	assert.NoFileExists(t, lockPath)
 }

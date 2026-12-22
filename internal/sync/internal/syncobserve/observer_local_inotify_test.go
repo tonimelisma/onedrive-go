@@ -175,7 +175,7 @@ func TestWatch_ENOSPC_ReturnsWatchLimitExhausted(t *testing.T) {
 
 	tree := syncfixture.MustOpenSyncTree(t, root)
 
-	err := syncfixture.RunWithin(t, t.Context(), "the watch to stop at the watch limit", func(ctx context.Context) error {
+	err := synctest.RunWithin(t, t.Context(), "the watch to stop at the watch limit", func(ctx context.Context) error {
 		return obs.Watch(ctx, tree)
 	})
 

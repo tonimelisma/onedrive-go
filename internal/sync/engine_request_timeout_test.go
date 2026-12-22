@@ -21,6 +21,7 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncobserve"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
+	"github.com/tonimelisma/onedrive-go/internal/synctest"
 )
 
 // timedOutRequestRetryWait is past the first retry of a transient failure,
@@ -176,9 +177,9 @@ func TestRunWatch_TimedOutRequestIsRetriedAndItsDependentRuns(t *testing.T) {
 	clock.Advance(timedOutRequestRetryWait)
 	require.Eventually(t, func() bool {
 		return remote.tree()["dir/a.txt"] == "below the folder\n"
-	}, syncfixture.EventWait, 10*time.Millisecond, "the create is retried and the upload below it runs")
+	}, synctest.EventWait, 10*time.Millisecond, "the create is retried and the upload below it runs")
 
-	syncfixture.StopWatch(t, cancel, done)
+	synctest.StopWatch(t, cancel, done)
 	assert.Equal(t, int32(2), creates.Load())
 	assert.Equal(t, int64(1), requests.Load())
 }
@@ -241,19 +242,19 @@ func TestWatch_MountRootPollThatTimedOutBacksOffAndPollsAgain(t *testing.T) {
 	backoff := bo.Next()
 	backoffEnds := w.clock.Now().Add(backoff)
 	batches := make(chan syncobserve.RemoteObservationBatch)
-	cancel, done := syncfixture.RunInBackground(t, t.Context(), func(ctx context.Context) error {
+	cancel, done := synctest.RunInBackground(t, t.Context(), func(ctx context.Context) error {
 		return w.rt.watchMountRootRemote(ctx, w.bl, batches, syncdomain.MinPollInterval)
 	})
 
-	require.Eventually(t, func() bool { return w.clock.HasPendingTimerAt(backoffEnds) }, syncfixture.EventWait, time.Millisecond,
+	require.Eventually(t, func() bool { return w.clock.HasPendingTimerAt(backoffEnds) }, synctest.EventWait, time.Millisecond,
 		"the watch waits out one backoff after the timed-out poll")
 	assert.Equal(t, polledBefore+1, w.polls.Load(), "the timed-out poll")
 	w.clock.Advance(backoff)
-	batch := syncfixture.ReceiveWithin(t, batches, "the batch of the poll after the backoff")
+	batch := synctest.ReceiveWithin(t, batches, "the batch of the poll after the backoff")
 
 	assert.Equal(t, syncobserve.RemoteObservationBatchMountRoot, batch.Source)
 	assert.Equal(t, polledBefore+2, w.polls.Load())
-	syncfixture.StopWatch(t, cancel, done)
+	synctest.StopWatch(t, cancel, done)
 }
 
 // An observer whose request timed out while the run goes on has stopped

@@ -22,6 +22,7 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncsched"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncstoretest"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
+	"github.com/tonimelisma/onedrive-go/internal/synctest"
 )
 
 func newBootstrapWatchPipelineForTest(
@@ -81,7 +82,7 @@ func TestPhase0_RunWatch_BootstrapCompletesBeforeLocalObserverStarts(t *testing.
 	}
 
 	cancel, done := runWatchInBackground(t, eng, syncdomain.SyncUploadOnly, quietWatchOptions())
-	syncfixture.ReceiveWithin(t, uploadStarted, "the bootstrap upload to start before the observers")
+	synctest.ReceiveWithin(t, uploadStarted, "the bootstrap upload to start before the observers")
 	assert.False(t, recorder.FindEvent(func(event syncdomain.EngineDebugEvent) bool {
 		return event.Type == engineDebugEventBootstrapQuiesced
 	}), "bootstrap must not quiesce while the bootstrap upload is blocked")
@@ -98,7 +99,7 @@ func TestPhase0_RunWatch_BootstrapCompletesBeforeLocalObserverStarts(t *testing.
 		return event.Type == engineDebugEventObserverStarted && event.Observer == engineDebugObserverLocal
 	}, "local observer started")
 
-	syncfixture.StopWatch(t, cancel, done)
+	synctest.StopWatch(t, cancel, done)
 
 	recorder.RequireOrderedSubsequence(t, []func(syncdomain.EngineDebugEvent) bool{
 		func(event syncdomain.EngineDebugEvent) bool {
@@ -158,7 +159,7 @@ func TestPhase0_RunWatch_BootstrapCompletesBeforeRemoteObserverStarts(t *testing
 		PollInterval: 20 * time.Millisecond,
 		Debounce:     5 * time.Millisecond,
 	})
-	syncfixture.ReceiveWithin(t, downloadStarted, "the bootstrap download to start before the remote observer")
+	synctest.ReceiveWithin(t, downloadStarted, "the bootstrap download to start before the remote observer")
 
 	assert.Equal(t, int32(1), deltaCalls.Load(),
 		"remote observer must not start polling until bootstrap has drained")
@@ -178,7 +179,7 @@ func TestPhase0_RunWatch_BootstrapCompletesBeforeRemoteObserverStarts(t *testing
 		return event.Type == engineDebugEventObserverStarted && event.Observer == syncdomain.EngineDebugObserverRemote
 	}, "remote observer started")
 
-	syncfixture.StopWatch(t, cancel, done)
+	synctest.StopWatch(t, cancel, done)
 
 	recorder.RequireOrderedSubsequence(t, []func(syncdomain.EngineDebugEvent) bool{
 		func(event syncdomain.EngineDebugEvent) bool {
@@ -231,7 +232,7 @@ func TestPhase0_RunWatch_BootstrapQuiescesWithFutureHeldRetryWork(t *testing.T) 
 
 	assert.Equal(t, int32(0), uploadCalls.Load(), "future-held retry work must not dispatch during bootstrap")
 
-	syncfixture.StopWatch(t, cancel, done)
+	synctest.StopWatch(t, cancel, done)
 }
 
 // Validates: R-2.1.2, R-2.10.5
@@ -283,7 +284,7 @@ func TestPhase0_RunWatch_DueTrialDrainsDuringBootstrapBeforeObserversStart(t *te
 	recorder := attachDebugEventRecorder(eng)
 	cancel, done := runWatchInBackground(t, eng, syncdomain.SyncUploadOnly, quietWatchOptions())
 
-	syncfixture.ReceiveWithin(t, uploadStarted, "the due trial to dispatch bootstrap work before the observers start")
+	synctest.ReceiveWithin(t, uploadStarted, "the due trial to dispatch bootstrap work before the observers start")
 
 	assert.False(t, recorder.FindEvent(func(event syncdomain.EngineDebugEvent) bool {
 		return event.Type == engineDebugEventBootstrapQuiesced
@@ -301,7 +302,7 @@ func TestPhase0_RunWatch_DueTrialDrainsDuringBootstrapBeforeObserversStart(t *te
 		return event.Type == engineDebugEventObserverStarted && event.Observer == engineDebugObserverLocal
 	}, "local observer started")
 
-	syncfixture.StopWatch(t, cancel, done)
+	synctest.StopWatch(t, cancel, done)
 }
 
 // ---------------------------------------------------------------------------
@@ -388,7 +389,7 @@ func TestBootstrapSync_WithChanges(t *testing.T) {
 	ctx := t.Context()
 	pipe := newBootstrapWatchPipelineForTest(t, eng, ctx, syncdomain.SyncDownloadOnly, 2)
 
-	err := syncfixture.RunWithin(t, ctx, "bootstrap to finish the download", func(runCtx context.Context) error {
+	err := synctest.RunWithin(t, ctx, "bootstrap to finish the download", func(runCtx context.Context) error {
 		return testWatchRuntime(t, eng).bootstrapSync(runCtx, syncdomain.SyncDownloadOnly, pipe)
 	})
 	require.NoError(t, err)
@@ -439,7 +440,7 @@ func TestBootstrapSync_ReconcilesRemoteDeleteDriftWithoutFreshDelta(t *testing.T
 
 	pipe := newBootstrapWatchPipelineForTest(t, eng, ctx, syncdomain.SyncBidirectional, 1)
 
-	err := syncfixture.RunWithin(t, ctx, "bootstrap to finish the local delete", func(runCtx context.Context) error {
+	err := synctest.RunWithin(t, ctx, "bootstrap to finish the local delete", func(runCtx context.Context) error {
 		return testWatchRuntime(t, eng).bootstrapSync(runCtx, syncdomain.SyncDownloadOnly, pipe)
 	})
 	require.NoError(t, err)

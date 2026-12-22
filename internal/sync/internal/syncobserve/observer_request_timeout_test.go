@@ -84,7 +84,7 @@ func TestRemoteObserverWatch_BacksOffAfterATimedOutPollInsteadOfStopping(t *test
 		return sleepCtx.Err()
 	}}
 
-	err := syncfixture.RunWithin(t, ctx, "the remote watch to return", func(watchCtx context.Context) error {
+	err := synctest.RunWithin(t, ctx, "the remote watch to return", func(watchCtx context.Context) error {
 		return obs.Watch(watchCtx, savedPosition, make(chan RemoteObservationBatch), syncdomain.MinPollInterval, nil, testPrimaryWatchBatchHandler(obs.driveID))
 	})
 
@@ -176,7 +176,7 @@ func nextSocketIOEvent(
 	t.Helper()
 
 	for {
-		event := syncfixture.ReceiveWithin(t, events, "the socket.io "+string(want)+" event")
+		event := synctest.ReceiveWithin(t, events, "the socket.io "+string(want)+" event")
 		if event.Type == want {
 			return event
 		}
@@ -206,20 +206,20 @@ func TestSocketIOWakeSource_ReconnectsAfterAConnectionThatTimedOut(t *testing.T)
 		LifecycleHook: func(event SocketIOLifecycleEvent) { events <- event },
 		BackoffMax:    time.Second,
 	})
-	cancel, done := syncfixture.RunInBackground(t, t.Context(), func(ctx context.Context) error {
+	cancel, done := synctest.RunInBackground(t, t.Context(), func(ctx context.Context) error {
 		return source.Run(ctx, make(chan struct{}, 1))
 	})
 
 	nextSocketIOEvent(t, events, SocketIOLifecycleEventConnected)
-	require.NoError(t, syncfixture.ReceiveWithin(t, dialed, "the first connection").expire())
+	require.NoError(t, synctest.ReceiveWithin(t, dialed, "the first connection").expire())
 	dropped := nextSocketIOEvent(t, events, SocketIOLifecycleEventConnectionDropped)
 	assert.Contains(t, dropped.Error, context.DeadlineExceeded.Error())
 	retryAt := clock.Now().Add(dropped.Delay)
-	require.Eventually(t, func() bool { return clock.HasPendingTimerAt(retryAt) }, syncfixture.EventWait, time.Millisecond,
+	require.Eventually(t, func() bool { return clock.HasPendingTimerAt(retryAt) }, synctest.EventWait, time.Millisecond,
 		"the wake source waits out its backoff")
 	clock.Advance(dropped.Delay)
 
 	nextSocketIOEvent(t, events, SocketIOLifecycleEventConnected)
 	assert.Equal(t, 2, fetcher.CallCount(), "the reconnect fetches the endpoint again")
-	syncfixture.StopWatch(t, cancel, done)
+	synctest.StopWatch(t, cancel, done)
 }

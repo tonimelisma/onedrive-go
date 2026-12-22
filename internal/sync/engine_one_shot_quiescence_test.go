@@ -15,6 +15,7 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/graph"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
+	"github.com/tonimelisma/onedrive-go/internal/synctest"
 )
 
 // Validates: R-2.1.7, R-2.17.7
@@ -111,9 +112,9 @@ func TestRunWatch_FinishesWorkTheBootstrapMovesLeaveForTheNextPass(t *testing.T)
 
 	require.Eventually(t, func() bool {
 		return remote.tree()["docs-renamed/plan.txt"] == "plan v2 locally\n"
-	}, syncfixture.EventWait, 10*time.Millisecond, "the edit reaches OneDrive with no further event")
+	}, synctest.EventWait, 10*time.Millisecond, "the edit reaches OneDrive with no further event")
 
-	syncfixture.StopWatch(t, cancel, done)
+	synctest.StopWatch(t, cancel, done)
 	requireScenarioLocalFile(t, h.syncRoot, "docs-renamed/plan.txt", "plan v2 locally\n")
 }
 
@@ -140,9 +141,9 @@ func TestRunWatch_FinishesTheRemoteEditBehindARekey(t *testing.T) {
 	require.Eventually(t, func() bool {
 		data, err := os.ReadFile(filepath.Join(h.syncRoot, "b.txt"))
 		return err == nil && string(data) == "edited online\n"
-	}, syncfixture.EventWait, 10*time.Millisecond, "the remote edit is downloaded with no further event")
+	}, synctest.EventWait, 10*time.Millisecond, "the remote edit is downloaded with no further event")
 
-	syncfixture.StopWatch(t, cancel, done)
+	synctest.StopWatch(t, cancel, done)
 	assert.Zero(t, remote.uploads)
 }
 

@@ -14,6 +14,7 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncobserve"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
+	"github.com/tonimelisma/onedrive-go/internal/synctest"
 )
 
 // Live incident, 2026-11-01: a watch runtime whose steady-state replan took
@@ -91,7 +92,7 @@ func TestWatchRuntime_SafetyScanWithoutNewTruthKeepsAdmittedPlan(t *testing.T) {
 	require.NotEmpty(t, result.Changed, "against the baseline the edit is still an event")
 
 	obs.TrySendFullLocalSnapshot(ctx, result)
-	snapshot := syncfixture.ReceiveWithin(t, batches, "safety scan snapshot")
+	snapshot := synctest.ReceiveWithin(t, batches, "safety scan snapshot")
 	require.Equal(t, syncobserve.LocalSnapshot, snapshot.Kind)
 	require.NoError(t, rt.handleWatchLocalObservationBatch(ctx, &snapshot))
 

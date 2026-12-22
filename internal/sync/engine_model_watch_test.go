@@ -19,6 +19,7 @@ import (
 
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
+	"github.com/tonimelisma/onedrive-go/internal/synctest"
 )
 
 // The watch model: the engine model's batches synced by a running watch
@@ -263,7 +264,7 @@ func (r *modelRun) watchBatch(label string, storm time.Duration) []syncfixture.M
 
 	// The watch's own bounds run on real time while it stops.
 	r.clock.compressed.Store(false)
-	syncfixture.StopWatch(r.t, cancel, done)
+	synctest.StopWatch(r.t, cancel, done)
 
 	return append(edits, r.takeConcurrentEdits()...)
 }
@@ -341,7 +342,7 @@ func (r *modelRun) startWatch(
 		inStorm := weather.on
 		cancel, done := runWatchInBackground(r.t, r.eng, syncdomain.SyncBidirectional,
 			WatchOptions{PollInterval: modelWatchPollInterval, Debounce: modelWatchDebounce})
-		how, err := weather.awaitStart(localStarted, done, syncfixture.EventWait)
+		how, err := weather.awaitStart(localStarted, done, synctest.EventWait)
 		switch how {
 		case watchStarted:
 			return cancel, done

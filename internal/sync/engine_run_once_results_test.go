@@ -18,6 +18,7 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncsched"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
+	"github.com/tonimelisma/onedrive-go/internal/synctest"
 )
 
 // Validates: R-6.8.9
@@ -61,7 +62,7 @@ func TestOneShotEngineLoop_ClosedResultsStillProcessBufferedRetryWork(t *testing
 	}
 	close(results)
 
-	err := syncfixture.RunWithin(t, t.Context(), "the results loop to finish its closed channel", func(ctx context.Context) error {
+	err := synctest.RunWithin(t, t.Context(), "the results loop to finish its closed channel", func(ctx context.Context) error {
 		return runner.runResultsLoopWithInitialOutbox(ctx, nil, nil, results, nil)
 	})
 	require.NoError(t, err)
@@ -113,7 +114,7 @@ func TestOneShotEngineLoop_UnauthorizedTerminatesAndDrainsQueuedReady(t *testing
 	})
 	close(results)
 
-	err := syncfixture.RunWithin(t, t.Context(), "the results loop to stop on the unauthorized completion", func(ctx context.Context) error {
+	err := synctest.RunWithin(t, t.Context(), "the results loop to stop on the unauthorized completion", func(ctx context.Context) error {
 		return runner.runResultsLoopWithInitialOutbox(ctx, nil, nil, results, nil)
 	})
 	require.ErrorIs(t, err, graph.ErrUnauthorized)
@@ -367,7 +368,7 @@ func TestOneShotRunner_RunResultsLoopIdle_ReleasesDueHeldWorkBeforeBlocking(t *t
 	ctx, cancel := context.WithCancel(t.Context())
 	results := make(chan syncdomain.ActionCompletion, 1)
 
-	syncfixture.RunInBackground(t, ctx, func(workerCtx context.Context) error {
+	synctest.RunInBackground(t, ctx, func(workerCtx context.Context) error {
 		defer close(results)
 		select {
 		case dispatched := <-runner.dispatchCh:
@@ -383,7 +384,7 @@ func TestOneShotRunner_RunResultsLoopIdle_ReleasesDueHeldWorkBeforeBlocking(t *t
 		return nil
 	})
 
-	err := syncfixture.RunWithin(t, ctx, "the one-shot results loop to release due held work while idle", func(loopCtx context.Context) error {
+	err := synctest.RunWithin(t, ctx, "the one-shot results loop to release due held work while idle", func(loopCtx context.Context) error {
 		return runner.runResultsLoopWithInitialOutbox(loopCtx, nil, nil, results, nil)
 	})
 	require.NoError(t, err)

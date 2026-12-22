@@ -61,7 +61,7 @@ func TestRunOnce_AnEngineThatDoesNotCloseFailsTheRun(t *testing.T) {
 	errorLogs := capture.AtLeast(slog.LevelError)
 	require.Len(t, errorLogs, 1)
 	assert.Contains(t, errorLogs[0].Attrs["stack"], "goroutine ")
-	closeCtx := receiveWithin(t, closeCtxs, "the engine's close to start")
+	closeCtx := synctest.ReceiveWithin(t, closeCtxs, "the engine's close to start")
 	require.NoError(t, closeCtx.Err())
 	deadline, hasDeadline := closeCtx.Deadline()
 	require.True(t, hasDeadline, "the close is bounded")

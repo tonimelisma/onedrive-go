@@ -554,7 +554,8 @@ linters:
       # The defaults, plus panicguard.Recovered: like errors.New it makes the
       # error (the account of a recovered panic), so there is nothing to wrap;
       # and localpath.JoinOnOneLine: like errors.Join it joins two errors its
-      # caller has already wrapped.
+      # caller has already wrapped; and the test helpers that hand back what
+      # the test's own function or channel gave them.
       ignore-sigs:
         - .Errorf(
         - errors.New(
@@ -567,6 +568,8 @@ linters:
         - .WithStack(
         - panicguard.Recovered(
         - localpath.JoinOnOneLine(
+        - synctest.RunWithin(
+        - synctest.ReceiveWithin[
 
     whitespace:
       multi-if: false
@@ -642,7 +645,7 @@ linters:
         linters:
           - lll
           - mnd
-      - path: internal/sync/internal/(syncfixture|syncstoretest)/
+      - path: internal/(sync/internal/(syncfixture|syncstoretest)|synctest)/
         linters:
           - forbidigo
         text: use fsroot, synctree, or localpath filesystem boundaries instead of raw os\.\* calls

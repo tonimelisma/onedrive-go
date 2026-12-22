@@ -44,7 +44,7 @@ func TestShutdownContext_FirstSignalCancels(t *testing.T) {
 	// Send SIGINT to ourselves.
 	require.NoError(t, syscall.Kill(os.Getpid(), syscall.SIGINT), "failed to send SIGINT")
 
-	receiveWithin(t, ctx.Done(), "the first SIGINT to cancel the context")
+	synctest.ReceiveWithin(t, ctx.Done(), "the first SIGINT to cancel the context")
 
 	// Clean up: cancel parent to stop the goroutine.
 	cancel()
@@ -56,7 +56,7 @@ func TestShutdownContext_SecondSignalForcesExit(t *testing.T) {
 		return
 	}
 
-	ctx, cancel := context.WithTimeout(t.Context(), eventWait)
+	ctx, cancel := context.WithTimeout(t.Context(), synctest.EventWait)
 	defer cancel()
 
 	exe, err := os.Executable()
@@ -138,7 +138,7 @@ func runFirstSignalSyncWatchSubprocess(
 ) {
 	t.Helper()
 
-	ctx, cancel := context.WithTimeout(t.Context(), eventWait)
+	ctx, cancel := context.WithTimeout(t.Context(), synctest.EventWait)
 	defer cancel()
 
 	exe, err := os.Executable()
@@ -180,7 +180,7 @@ func TestShutdownContext_ParentCancelStopsGoroutine(t *testing.T) {
 	// Cancel parent — derived context should also cancel.
 	cancel()
 
-	receiveWithin(t, ctx.Done(), "the parent's cancel to cancel the derived context")
+	synctest.ReceiveWithin(t, ctx.Done(), "the parent's cancel to cancel the derived context")
 }
 
 func runShutdownContextSecondSignalHelper() {
@@ -335,7 +335,7 @@ func TestShutdownContext_CancelReleasesSignalGoroutine(t *testing.T) {
 
 	require.Eventually(t, func() bool {
 		return runtime.NumGoroutine() <= before+2
-	}, eventWait, 10*time.Millisecond,
+	}, synctest.EventWait, 10*time.Millisecond,
 		"signal goroutines should unwind after cancel")
 }
 
@@ -355,13 +355,13 @@ func TestShutdownContext_StopAfterFirstSignalReleasesSignalGoroutine(t *testing.
 	ctx, stop := shutdownContext(context.Background(), logger, nil)
 
 	require.NoError(t, syscall.Kill(os.Getpid(), syscall.SIGINT), "failed to send SIGINT")
-	receiveWithin(t, ctx.Done(), "the first SIGINT to cancel the context")
+	synctest.ReceiveWithin(t, ctx.Done(), "the first SIGINT to cancel the context")
 
 	stop()
 
 	require.Eventually(t, func() bool {
 		return runtime.NumGoroutine() <= before+2
-	}, eventWait, 10*time.Millisecond,
+	}, synctest.EventWait, 10*time.Millisecond,
 		"the signal goroutine must unwind once stop is called after a first signal")
 }
 
@@ -385,7 +385,7 @@ func TestShutdownContext_HandlerPanicCancelsTheCommandWithTheError(t *testing.T)
 	defer stop()
 
 	require.NoError(t, syscall.Kill(os.Getpid(), syscall.SIGINT), "failed to send SIGINT")
-	receiveWithin(t, ctx.Done(), "the handler's panic to end the command")
+	synctest.ReceiveWithin(t, ctx.Done(), "the handler's panic to end the command")
 
 	require.ErrorIs(t, commandPanicCause(ctx), panicguard.ErrPanic)
 	require.ErrorContains(t, commandPanicCause(ctx), "internal error in the signal handler: log call exploded")

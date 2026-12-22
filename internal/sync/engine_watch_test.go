@@ -18,6 +18,7 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncobserve"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncstoretest"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
+	"github.com/tonimelisma/onedrive-go/internal/synctest"
 )
 
 // ---------------------------------------------------------------------------
@@ -76,8 +77,8 @@ func TestRunWatch_ContextCancel(t *testing.T) {
 		Debounce:     1 * time.Hour,
 	})
 
-	syncfixture.ReceiveWithin(t, started, "RunWatch to enter bootstrap observation")
-	syncfixture.StopWatch(t, cancel, done)
+	synctest.ReceiveWithin(t, started, "RunWatch to enter bootstrap observation")
+	synctest.StopWatch(t, cancel, done)
 
 	assert.False(t, recorder.FindEvent(func(event syncdomain.EngineDebugEvent) bool {
 		return event.Type == engineDebugEventObserverStarted
@@ -140,7 +141,7 @@ func TestRunWatch_WebsocketEnabledStartsWakeSource(t *testing.T) {
 			event.Note == "sid=sid-1"
 	}, "websocket connected")
 
-	syncfixture.StopWatch(t, cancel, done)
+	synctest.StopWatch(t, cancel, done)
 	recorder.WaitForEvent(t, func(event syncdomain.EngineDebugEvent) bool {
 		return event.Type == engineDebugEventWebsocketWakeSourceStopped && event.DriveID == driveID.String()
 	}, "websocket wake source stopped")
@@ -168,7 +169,7 @@ func TestRunWatch_WebsocketDisabledKeepsPollingOnly(t *testing.T) {
 	waitForWakeSourceDecision(t, recorder)
 	assert.Zero(t, wakeSourcesMade.Load(), "wake source should not start when websocket is disabled")
 
-	syncfixture.StopWatch(t, cancel, done)
+	synctest.StopWatch(t, cancel, done)
 	assert.Zero(t, wakeSourcesMade.Load(), noWakeSourceAfterTheDecision)
 	assert.False(t, recorder.FindEvent(func(event syncdomain.EngineDebugEvent) bool {
 		return event.Type == engineDebugEventWebsocketWakeSourceStarted ||
@@ -232,7 +233,7 @@ func TestRunWatch_MountRootKeepsPollingOnly(t *testing.T) {
 	waitForWakeSourceDecision(t, recorder)
 	assert.Zero(t, wakeSourcesMade.Load(), "wake source should not start for mount-root watch")
 
-	syncfixture.StopWatch(t, cancel, done)
+	synctest.StopWatch(t, cancel, done)
 	assert.Zero(t, wakeSourcesMade.Load(), noWakeSourceAfterTheDecision)
 }
 
@@ -262,7 +263,7 @@ func TestRunWatch_CancellationWinsOverFinalObserverExit(t *testing.T) {
 	}, "local observer started")
 
 	cancel()
-	require.NoError(t, syncfixture.ReceiveWithin(t, done, "RunWatch to return after cancellation"),
+	require.NoError(t, synctest.ReceiveWithin(t, done, "RunWatch to return after cancellation"),
 		"RunWatch should prefer graceful shutdown over all-observers-exited")
 
 	recorder.WaitUntilSeen(t, func(event syncdomain.EngineDebugEvent) bool {
@@ -303,7 +304,7 @@ func TestRunWatch_UploadOnly_StartsRemoteObserver(t *testing.T) {
 		return event.Type == engineDebugEventObserverStarted && event.Observer == engineDebugObserverLocal
 	}, "local observer started")
 
-	syncfixture.StopWatch(t, cancel, done)
+	synctest.StopWatch(t, cancel, done)
 
 	assert.Positive(t, deltaCalls.Load(), "upload-only watch should still issue delta calls")
 	assert.True(t, recorder.FindEvent(func(event syncdomain.EngineDebugEvent) bool {
@@ -465,7 +466,7 @@ func TestRunWatch_DownloadOnly_StartsLocalObserver(t *testing.T) {
 	// remain suppressed by mode admission.
 	syncfixture.WriteLocalFile(t, syncRoot, "local-only.txt", "should-be-ignored")
 
-	syncfixture.StopWatch(t, cancel, done)
+	synctest.StopWatch(t, cancel, done)
 
 	bl, err := eng.baseline.Load(context.Background())
 	require.NoError(t, err)
@@ -510,11 +511,11 @@ func TestRunWatch_WatchLimitExhausted_FallsBackToPolling(t *testing.T) {
 		Debounce:     10 * time.Millisecond,
 	})
 
-	syncfixture.ReceiveWithin(t, watcher.Failures(), "the local watcher to hit ENOSPC")
+	synctest.ReceiveWithin(t, watcher.Failures(), "the local watcher to hit ENOSPC")
 
 	// RunWatch returns nil (clean shutdown), not an "all observers exited" error.
 	cancel()
-	require.NoError(t, syncfixture.ReceiveWithin(t, done, "RunWatch to return after cancellation"),
+	require.NoError(t, synctest.ReceiveWithin(t, done, "RunWatch to return after cancellation"),
 		"RunWatch should return nil on clean shutdown with fallback polling")
 }
 
@@ -554,7 +555,7 @@ func TestRunWatch_ShutdownStopsRetryAndTrialTimers(t *testing.T) {
 	}, "shutdown started")
 
 	clock.Advance(10 * time.Second)
-	require.NoError(t, syncfixture.ReceiveWithin(t, done, "the watch loop to exit once its timers were advanced"))
+	require.NoError(t, synctest.ReceiveWithin(t, done, "the watch loop to exit once its timers were advanced"))
 
 	recorder.RequireOrderedSubsequence(t, []func(syncdomain.EngineDebugEvent) bool{
 		func(event syncdomain.EngineDebugEvent) bool {
@@ -655,21 +656,21 @@ func TestRunWatch_ShutdownAfterCommittedRefreshDoesNotDropAppliedBatch(t *testin
 	})
 
 	// The watch runs on watchCtx, which the recorder's hook cancels.
-	_, done := syncfixture.RunInBackground(t, watchCtx, func(ctx context.Context) error {
+	_, done := synctest.RunInBackground(t, watchCtx, func(ctx context.Context) error {
 		return eng.RunWatch(ctx, syncdomain.SyncUploadOnly, quietWatchOptions())
 	})
 
 	recorder.WaitUntilSeen(t, func(event syncdomain.EngineDebugEvent) bool {
 		return event.Type == engineDebugEventObserverStarted && event.Observer == engineDebugObserverLocal
 	}, "local observer started")
-	syncfixture.ReceiveWithin(t, watcher.Added(), "local watch setup to add a watcher")
-	syncfixture.ReceiveWithin(t, refreshTimerCreated, "the refresh timer to be created")
+	synctest.ReceiveWithin(t, watcher.Added(), "local watch setup to add a watcher")
+	synctest.ReceiveWithin(t, refreshTimerCreated, "the refresh timer to be created")
 
 	clock.Advance(15 * time.Minute)
 	recorder.WaitUntilSeen(t, func(event syncdomain.EngineDebugEvent) bool {
 		return event.Type == engineDebugEventRemoteRefreshStarted
 	}, "full remote refresh started")
-	syncfixture.ReceiveWithin(t, refreshStarted, "the full remote refresh's delta fetch to start")
+	synctest.ReceiveWithin(t, refreshStarted, "the full remote refresh's delta fetch to start")
 
 	close(refreshReleased)
 
@@ -677,7 +678,7 @@ func TestRunWatch_ShutdownAfterCommittedRefreshDoesNotDropAppliedBatch(t *testin
 		return event.Type == engineDebugEventShutdownStarted
 	}, "shutdown started")
 
-	require.NoError(t, syncfixture.ReceiveWithin(t, done, "the watch loop to exit after shutdown during committed refresh application"))
+	require.NoError(t, synctest.ReceiveWithin(t, done, "the watch loop to exit after shutdown during committed refresh application"))
 
 	recorder.RequireOrderedSubsequence(t, []func(syncdomain.EngineDebugEvent) bool{
 		func(event syncdomain.EngineDebugEvent) bool {
@@ -742,12 +743,12 @@ func TestRunWatch_FallbackSleepHonorsCancellation(t *testing.T) {
 	recorder.WaitForEvent(t, func(event syncdomain.EngineDebugEvent) bool {
 		return event.Type == engineDebugEventObserverFallbackStarted
 	}, "fallback started")
-	syncfixture.ReceiveWithin(t, tickerCreated, "the fallback ticker to be created")
+	synctest.ReceiveWithin(t, tickerCreated, "the fallback ticker to be created")
 	clock.Advance(degradedInterval)
-	syncfixture.ReceiveWithin(t, sleepStarted, "the fallback jitter sleep to start")
+	synctest.ReceiveWithin(t, sleepStarted, "the fallback jitter sleep to start")
 
 	// The sleep is a manual clock's: only cancellation can end it.
-	syncfixture.StopWatch(t, cancel, done)
+	synctest.StopWatch(t, cancel, done)
 
 	recorder.WaitUntilSeen(t, func(event syncdomain.EngineDebugEvent) bool {
 		return event.Type == engineDebugEventObserverFallbackStopped

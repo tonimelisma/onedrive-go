@@ -8,7 +8,6 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 	"time"
 
@@ -24,47 +23,14 @@ import (
 // no record may hold it.
 const loggedSessionURL = "https://upload.example.com/s3cr3tcredential"
 
-// anyValue in a wantRecord asks only that the attribute is there.
-const anyValue = "*"
-
-// wantRecord is a record a test expects: its message, and the attributes it
-// must carry (others are allowed).
-type wantRecord struct {
-	message string
-	attrs   map[string]string
-}
-
 // requireRecords asserts that the records hold each wanted one, in order, and
 // that none holds the upload URL.
-func requireRecords(t *testing.T, capture *synctest.LogCapture, wanted ...wantRecord) {
+func requireRecords(t *testing.T, capture *synctest.LogCapture, wanted ...synctest.WantRecord) {
 	t.Helper()
 
-	var lines strings.Builder
-	next := 0
-	for _, record := range capture.Records() {
-		fmt.Fprintf(&lines, "%s %s %v\n", record.Level, record.Message, record.Attrs)
-		if next < len(wanted) && recordMatches(&record, wanted[next]) {
-			next++
-		}
-	}
-	if next < len(wanted) {
-		require.Failf(t, "a record is missing", "wanted %+v after %d others, in:\n%s", wanted[next], next, lines.String())
-	}
-	assert.NotContains(t, lines.String(), "s3cr3tcredential", "a record holds an upload URL")
-}
-
-func recordMatches(record *synctest.CapturedRecord, want wantRecord) bool {
-	if record.Message != want.message {
-		return false
-	}
-	for key, value := range want.attrs {
-		got, ok := record.Attrs[key]
-		if !ok || (value != anyValue && got != value) {
-			return false
-		}
-	}
-
-	return true
+	records := capture.Records()
+	synctest.RequireRecords(t, records, wanted...)
+	assert.NotContains(t, synctest.RecordLines(records), "s3cr3tcredential", "a record holds an upload URL")
 }
 
 // Validates: R-6.6.42
@@ -76,17 +42,17 @@ func TestDownloadToFile_LeavesItsStartDecisionAndOutcome(t *testing.T) {
 		name     string
 		download *tmMockDownloader
 		fail     bool
-		want     []wantRecord
+		want     []synctest.WantRecord
 	}{
 		{
 			name:     "a download that verifies",
 			download: tmDownloadWriting(content),
-			want: []wantRecord{
-				{"downloading to a file", map[string]string{"item_id": "item1", "target": anyValue, "resumable": "true"}},
-				{"downloading the whole file", map[string]string{"reason": anyValue}},
-				{"flushed the download to disk", nil},
-				{"moved the download into place", map[string]string{"target": anyValue}},
-				{"download published", map[string]string{"hash_verified": "true", "duration": anyValue}},
+			want: []synctest.WantRecord{
+				{Message: "downloading to a file", Attrs: map[string]string{"item_id": "item1", "target": synctest.AnyValue, "resumable": "true"}},
+				{Message: "downloading the whole file", Attrs: map[string]string{"reason": synctest.AnyValue}},
+				{Message: "flushed the download to disk"},
+				{Message: "moved the download into place", Attrs: map[string]string{"target": synctest.AnyValue}},
+				{Message: "download published", Attrs: map[string]string{"hash_verified": "true", "duration": synctest.AnyValue}},
 			},
 		},
 		{
@@ -95,9 +61,9 @@ func TestDownloadToFile_LeavesItsStartDecisionAndOutcome(t *testing.T) {
 				return 0, errors.New("refused")
 			}},
 			fail: true,
-			want: []wantRecord{
-				{"downloading to a file", map[string]string{"item_id": "item1"}},
-				{"removed a partial download", map[string]string{"path": anyValue}},
+			want: []synctest.WantRecord{
+				{Message: "downloading to a file", Attrs: map[string]string{"item_id": "item1"}},
+				{Message: "removed a partial download", Attrs: map[string]string{"path": synctest.AnyValue}},
 			},
 		},
 	} {
@@ -130,42 +96,42 @@ func TestUploadFileToItem_LeavesItsSessionDecisionAndOutcome(t *testing.T) {
 		return nil, graph.ErrUploadSessionExpired
 	}
 
-	fresh := []wantRecord{
-		{"saved the upload session record", map[string]string{"path": anyValue}},
-		{"deleted the upload session record", nil},
+	fresh := []synctest.WantRecord{
+		{Message: "saved the upload session record", Attrs: map[string]string{"path": synctest.AnyValue}},
+		{Message: "deleted the upload session record"},
 	}
 	for _, tc := range []struct {
 		name      string
 		savedHash string // of the record an earlier attempt left, "" for none, "same" for this content
 		resume    func(context.Context, *graph.UploadSession, io.ReaderAt, int64, graph.ProgressFunc) (*graph.Item, error)
-		want      []wantRecord
+		want      []synctest.WantRecord
 	}{
 		{
 			name: "no saved session",
-			want: append([]wantRecord{{"no saved upload session to resume", map[string]string{"path": anyValue}}}, fresh...),
+			want: append([]synctest.WantRecord{{Message: "no saved upload session to resume", Attrs: map[string]string{"path": synctest.AnyValue}}}, fresh...),
 		},
 		{
 			name:      "a saved session that finishes",
 			savedHash: "same",
 			resume:    finish,
-			want:      []wantRecord{{"attempting upload session resume", map[string]string{"path": anyValue}}},
+			want:      []synctest.WantRecord{{Message: "attempting upload session resume", Attrs: map[string]string{"path": synctest.AnyValue}}},
 		},
 		{
 			name:      "a saved session that is gone",
 			savedHash: "same",
 			resume:    expired,
-			want: append([]wantRecord{
-				{"attempting upload session resume", nil},
-				{"the saved upload session did not finish the upload", map[string]string{"error": anyValue}},
-				{"the stored item is not provably this upload's", map[string]string{"item_id": "item-1", "remote_size": "1"}},
+			want: append([]synctest.WantRecord{
+				{Message: "attempting upload session resume"},
+				{Message: "the saved upload session did not finish the upload", Attrs: map[string]string{"error": synctest.AnyValue}},
+				{Message: "the stored item is not provably this upload's", Attrs: map[string]string{"item_id": "item-1", "remote_size": "1"}},
 			}, fresh...),
 		},
 		{
 			name:      "a saved session for other content",
 			savedHash: "other",
-			want: append([]wantRecord{
-				{"the saved upload session is for other content, dropping it", map[string]string{"session_hash": "other"}},
-				{"canceled a dropped upload session", map[string]string{"key": anyValue}},
+			want: append([]synctest.WantRecord{
+				{Message: "the saved upload session is for other content, dropping it", Attrs: map[string]string{"session_hash": "other"}},
+				{Message: "canceled a dropped upload session", Attrs: map[string]string{"key": synctest.AnyValue}},
 			}, fresh...),
 		},
 	} {
@@ -195,12 +161,12 @@ func TestUploadFileToItem_LeavesItsSessionDecisionAndOutcome(t *testing.T) {
 			_, err := tm.UploadFileToItem(t.Context(), driveid.New("d1"), "item-1", localPath, UploadOpts{IfMatch: "live"})
 			require.NoError(t, err)
 
-			want := append([]wantRecord{
-				{"uploading over an existing file", map[string]string{"item_id": "item-1", "if_match_etag": "live"}},
-				{"hashed the upload source", map[string]string{"local_hash": hash, "duration": anyValue}},
+			want := append([]synctest.WantRecord{
+				{Message: "uploading over an existing file", Attrs: map[string]string{"item_id": "item-1", "if_match_etag": "live"}},
+				{Message: "hashed the upload source", Attrs: map[string]string{"local_hash": hash, "duration": synctest.AnyValue}},
 			}, tc.want...)
-			want = append(want, wantRecord{"upload complete", map[string]string{
-				"item_id": "item-1", "local_hash": hash, "remote_hash": hash, "duration": anyValue,
+			want = append(want, synctest.WantRecord{Message: "upload complete", Attrs: map[string]string{
+				"item_id": "item-1", "local_hash": hash, "remote_hash": hash, "duration": synctest.AnyValue,
 			}})
 			requireRecords(t, capture, want...)
 		})
@@ -223,14 +189,14 @@ func TestSessionStore_PassesOverTheStoreRecordWhatTheyChangedAndSkipped(t *testi
 	_, err = store.DeleteForScope("new", "")
 	require.NoError(t, err)
 
-	requireRecords(t, capture, wantRecord{"deleted an upload session record of a removed mount", map[string]string{
+	requireRecords(t, capture, synctest.WantRecord{Message: "deleted an upload session record of a removed mount", Attrs: map[string]string{
 		"key": "/sync/a.bin", "mount_id": "new",
 	}})
-	requireRecords(t, capture, wantRecord{"moved an upload session record to its mount's new ID", map[string]string{
+	requireRecords(t, capture, synctest.WantRecord{Message: "moved an upload session record to its mount's new ID", Attrs: map[string]string{
 		"key": "/sync/a.bin", "from": "old", "to": "new",
 	}})
-	requireRecords(t, capture, wantRecord{"skipped an unreadable upload session file", map[string]string{
-		"file": "bad.json", "reason": anyValue,
+	requireRecords(t, capture, synctest.WantRecord{Message: "skipped an unreadable upload session file", Attrs: map[string]string{
+		"file": "bad.json", "reason": synctest.AnyValue,
 	}})
 }
 
@@ -250,10 +216,10 @@ func TestCleanStalePartials_LeavesItsRemovalsAndOutcome(t *testing.T) {
 	require.NoError(t, err)
 
 	requireRecords(t, capture,
-		wantRecord{"deleted stale partial file", map[string]string{"path": filepath.Base(partial)}},
-		wantRecord{"keeping a partial download the next attempt resumes", map[string]string{"path": filepath.Base(resumable)}},
-		wantRecord{"looked for leftover download files", map[string]string{
-			"deleted": "1", "kept": "1", "failed": "0", "duration": anyValue,
+		synctest.WantRecord{Message: "deleted stale partial file", Attrs: map[string]string{"path": filepath.Base(partial)}},
+		synctest.WantRecord{Message: "keeping a partial download the next attempt resumes", Attrs: map[string]string{"path": filepath.Base(resumable)}},
+		synctest.WantRecord{Message: "looked for leftover download files", Attrs: map[string]string{
+			"deleted": "1", "kept": "1", "failed": "0", "duration": synctest.AnyValue,
 		}},
 	)
 }
@@ -280,8 +246,8 @@ func TestMountSession_PathConvergenceLeavesItsWaitsAndOutcome(t *testing.T) {
 	require.NoError(t, err)
 
 	requireRecords(t, capture,
-		wantRecord{"the read by path found nothing, looking in the parent's listing", map[string]string{"path": "Documents/file.txt"}},
-		wantRecord{"the changed path is not visible yet, waiting", map[string]string{"attempt": "1", "error": anyValue}},
-		wantRecord{"the changed path became visible", map[string]string{"item_id": "doc-id", "duration": anyValue}},
+		synctest.WantRecord{Message: "the read by path found nothing, looking in the parent's listing", Attrs: map[string]string{"path": "Documents/file.txt"}},
+		synctest.WantRecord{Message: "the changed path is not visible yet, waiting", Attrs: map[string]string{"attempt": "1", "error": synctest.AnyValue}},
+		synctest.WantRecord{Message: "the changed path became visible", Attrs: map[string]string{"item_id": "doc-id", "duration": synctest.AnyValue}},
 	)
 }

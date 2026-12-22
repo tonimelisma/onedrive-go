@@ -101,7 +101,7 @@ func startLocalWatch(t *testing.T, obs *LocalObserver, dir string) (context.Canc
 	}
 
 	tree := syncfixture.MustOpenSyncTree(t, dir)
-	cancel, done := syncfixture.RunInBackground(t, t.Context(), func(ctx context.Context) error {
+	cancel, done := synctest.RunInBackground(t, t.Context(), func(ctx context.Context) error {
 		return obs.Watch(ctx, tree)
 	})
 
@@ -109,7 +109,7 @@ func startLocalWatch(t *testing.T, obs *LocalObserver, dir string) (context.Canc
 	case err := <-done:
 		require.FailNow(t, "watch exited before becoming ready", "returned %v", err)
 	case <-ready:
-	case <-time.After(syncfixture.EventWait):
+	case <-time.After(synctest.EventWait):
 		require.FailNow(t, "timed out waiting for watch loop readiness")
 	}
 
@@ -652,7 +652,7 @@ func TestFullScan_SymlinkDirectoryCycleStopsAtAliasBoundary(t *testing.T) {
 
 	require.NoError(t, os.Symlink(dir, filepath.Join(dir, "loop")), "Symlink")
 
-	ctx, cancel := context.WithTimeout(t.Context(), syncfixture.EventWait)
+	ctx, cancel := context.WithTimeout(t.Context(), synctest.EventWait)
 	defer cancel()
 
 	obs := NewLocalObserver(&LocalObserverInputs{
@@ -1844,7 +1844,7 @@ func TestFullScan_SkipsFIFOAndSocketWithoutBlocking(t *testing.T) {
 	t.Cleanup(func() { assert.NoError(t, listener.Close()) })
 
 	// Opening the FIFO for reading would block forever; the scan must not.
-	ctx, cancel := context.WithTimeout(t.Context(), syncfixture.EventWait)
+	ctx, cancel := context.WithTimeout(t.Context(), synctest.EventWait)
 	defer cancel()
 	obs := NewLocalObserver(&LocalObserverInputs{
 		Baseline: syncfixture.EmptyBaseline(),

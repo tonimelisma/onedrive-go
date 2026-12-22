@@ -28,14 +28,14 @@ type watchOutcome struct {
 	escaped any
 }
 
-// runWatchCatchingPanics runs RunWatch through runWithin, in a run that
+// runWatchCatchingPanics runs RunWatch through RunWithin, in a run that
 // catches whatever escapes it, so a missing boundary fails the test instead of
 // ending the test binary. The run writes the outcome before it returns.
 func runWatchCatchingPanics(t *testing.T, orch *Orchestrator) watchOutcome {
 	t.Helper()
 
 	var outcome watchOutcome
-	require.NoError(t, runWithin(t, t.Context(), "RunWatch to return", func(ctx context.Context) error {
+	require.NoError(t, synctest.RunWithin(t, t.Context(), "RunWatch to return", func(ctx context.Context) error {
 		defer func() { outcome.escaped = recover() }()
 		outcome.err = orch.RunWatch(ctx, syncdomain.SyncBidirectional, syncengine.WatchOptions{})
 		return nil
@@ -67,7 +67,7 @@ func TestRunWatch_LoopPanicIsLoggedWithStackAndReturnsAnError(t *testing.T) {
 	cfgPath := writeTestConfig(t, rd.CanonicalID)
 	capture, logger := synctest.NewLogCapture()
 	cfg := testOrchestratorConfigWithPath(t, cfgPath, rd)
-	cfg.ControlSocketPath = shortControlSocketPath(t)
+	cfg.ControlSocketPath = filepath.Join(synctest.ShortSocketDir(t), "control.sock")
 	cfg.Runtime.TokenSourceFn = stubTokenSourceFn
 	cfg.Logger = logger
 	cfg.WatchLifecycle = func(event WatchLifecycleEvent) {
@@ -118,7 +118,7 @@ func TestRunWatch_APanicDuringStartupStopsTheDrivesThatStarted(t *testing.T) {
 	cfgPath := writeTestConfig(t, first.CanonicalID, second.CanonicalID)
 	capture, logger := synctest.NewLogCapture()
 	cfg := testOrchestratorConfigWithPath(t, cfgPath, first, second)
-	cfg.ControlSocketPath = shortControlSocketPath(t)
+	cfg.ControlSocketPath = filepath.Join(synctest.ShortSocketDir(t), "control.sock")
 	cfg.Runtime.TokenSourceFn = stubTokenSourceFn
 	cfg.Logger = logger
 	// A drive section the CLI could not read is announced as a start warning.
@@ -186,7 +186,7 @@ func TestRunWatch_ControlServerPanicEndsTheWatch(t *testing.T) {
 	cfgPath := writeTestConfig(t, rd.CanonicalID)
 	capture, logger := synctest.NewLogCapture()
 	cfg := testOrchestratorConfigWithPath(t, cfgPath, rd)
-	cfg.ControlSocketPath = shortControlSocketPath(t)
+	cfg.ControlSocketPath = filepath.Join(synctest.ShortSocketDir(t), "control.sock")
 	cfg.Runtime.TokenSourceFn = stubTokenSourceFn
 	cfg.Logger = logger
 	orch := NewOrchestrator(cfg)
@@ -201,7 +201,7 @@ func TestRunWatch_ControlServerPanicEndsTheWatch(t *testing.T) {
 		return &mockEngine{}, nil
 	}
 
-	err := runWithin(t, t.Context(), "RunWatch to end with the control server's panic", runWatchOf(orch))
+	err := synctest.RunWithin(t, t.Context(), "RunWatch to end with the control server's panic", runWatchOf(orch))
 
 	require.ErrorIs(t, err, panicguard.ErrPanic)
 	require.ErrorContains(t, err, "control channel stopped")
@@ -228,7 +228,7 @@ func TestRunOnce_ControlServerPanicIsLoggedAndThePassFinishes(t *testing.T) {
 	rd := testStandaloneMount(t, "personal:oneshot-control-panic@example.com", "OneShotControlPanic")
 	capture, logger := synctest.NewLogCapture()
 	cfg := testOrchestratorConfig(t, rd)
-	cfg.ControlSocketPath = shortControlSocketPath(t)
+	cfg.ControlSocketPath = filepath.Join(synctest.ShortSocketDir(t), "control.sock")
 	cfg.Runtime.TokenSourceFn = stubTokenSourceFn
 	cfg.Logger = logger
 	orch := NewOrchestrator(cfg)
@@ -290,7 +290,7 @@ func TestWatchConfigReloadTriggers_PanicIsReportedOnTheFatalChannel(t *testing.T
 	})
 	defer stop()
 
-	err := receiveWithin(t, fatal, "the watcher's panic on the fatal channel")
+	err := synctest.ReceiveWithin(t, fatal, "the watcher's panic on the fatal channel")
 	require.ErrorIs(t, err, panicguard.ErrPanic)
 	require.ErrorContains(t, err, "stat exploded")
 	assert.Len(t, panicErrorLogs(capture), 1)
@@ -446,11 +446,11 @@ func TestControlServer_HandlerPanicIsLoggedThroughTheOwnersLogger(t *testing.T) 
 	mux.HandleFunc("/", func(http.ResponseWriter, *http.Request) {
 		panic("handler exploded")
 	})
-	serverCfg := testControlServerConfig(t, shortControlSocketPath(t), mux)
+	serverCfg := testControlServerConfig(t, filepath.Join(synctest.ShortSocketDir(t), "control.sock"), mux)
 	serverCfg.logger = logger
 	control, err := startControlSocketServer(t.Context(), serverCfg)
 	require.NoError(t, err)
-	t.Cleanup(func() { closeWithin(t, "the control server", control.Close) })
+	t.Cleanup(func() { synctest.CloseWithin(t, "the control server", control.Close) })
 
 	request, err := http.NewRequestWithContext(t.Context(), http.MethodGet, "http://localhost/v1/status", http.NoBody)
 	require.NoError(t, err)
@@ -467,7 +467,7 @@ func TestControlServer_HandlerPanicIsLoggedThroughTheOwnersLogger(t *testing.T) 
 			}
 		}
 		return false
-	}, eventWait, time.Millisecond, "the handler's panic reaches the owner's logger at Error")
+	}, synctest.EventWait, time.Millisecond, "the handler's panic reaches the owner's logger at Error")
 }
 
 // oneDriveWork is the one-shot work of the first drive of cfg, a report it
@@ -512,7 +512,7 @@ func TestRunIndexedMountWork_APanicWhileStartingShortcutsIsThatDrivesReport(t *t
 
 	reports := make([]*MountReport, 1)
 	var shortcutReports []*MountReport
-	require.NoError(t, runWithin(t, t.Context(), "the pass to finish instead of hanging on the lock the panic left held",
+	require.NoError(t, synctest.RunWithin(t, t.Context(), "the pass to finish instead of hanging on the lock the panic left held",
 		func(ctx context.Context) error {
 			runIndexedMountWork(ctx, work, reports, coordinator)
 			coordinator.wait()

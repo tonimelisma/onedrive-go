@@ -15,6 +15,7 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/graph"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
+	"github.com/tonimelisma/onedrive-go/internal/synctest"
 )
 
 // Validates: R-2.15.2
@@ -291,7 +292,7 @@ func TestWatch_TransientErrorRetriesAndKeepsToken(t *testing.T) {
 	batches := make(chan RemoteObservationBatch, 4)
 	_ = startTestRemoteBatchDrain(t, ctx, batches, nil)
 
-	require.NoError(t, syncfixture.RunWithin(t, ctx, "the third sleep to end the watch", func(watchCtx context.Context) error {
+	require.NoError(t, synctest.RunWithin(t, ctx, "the third sleep to end the watch", func(watchCtx context.Context) error {
 		return obs.Watch(watchCtx, "kept-token", batches, time.Hour, nil, testPrimaryWatchBatchHandler(obs.driveID))
 	}))
 
@@ -328,7 +329,7 @@ func TestWatch_SustainedServerErrorsOnTheCursorResetIt(t *testing.T) {
 	batches := make(chan RemoteObservationBatch, 4)
 	_ = startTestRemoteBatchDrain(t, ctx, batches, nil)
 
-	require.NoError(t, syncfixture.RunWithin(t, ctx, "the cursor reset's re-enumeration to end the watch", func(watchCtx context.Context) error {
+	require.NoError(t, synctest.RunWithin(t, ctx, "the cursor reset's re-enumeration to end the watch", func(watchCtx context.Context) error {
 		return obs.Watch(watchCtx, "stuck-token", batches, time.Minute, nil, testPrimaryWatchBatchHandler(obs.driveID))
 	}))
 
@@ -379,7 +380,7 @@ func TestWatch_RepeatedlyFailingRecoveryBacksOff(t *testing.T) {
 	batches := make(chan RemoteObservationBatch, 4)
 	_ = startTestRemoteBatchDrain(t, ctx, batches, nil)
 
-	require.NoError(t, syncfixture.RunWithin(t, ctx, "the last recovery attempt to end the watch", func(watchCtx context.Context) error {
+	require.NoError(t, synctest.RunWithin(t, ctx, "the last recovery attempt to end the watch", func(watchCtx context.Context) error {
 		return obs.Watch(watchCtx, "expired", batches, time.Minute, nil, testPrimaryWatchBatchHandler(obs.driveID))
 	}))
 

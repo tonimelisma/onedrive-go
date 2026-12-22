@@ -19,6 +19,7 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/graph"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncexec"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
+	"github.com/tonimelisma/onedrive-go/internal/synctest"
 )
 
 // Validates: R-5.6.15
@@ -95,7 +96,7 @@ func createThroughGraph(t *testing.T, answer chaosAnswer) (int64, error) {
 	if answer.notSent {
 		tokenErr = errChaosNotSent
 	}
-	client, err := graph.NewClient(server.URL, &http.Client{Timeout: syncfixture.EventWait}, chaosPinTokenSource{err: tokenErr},
+	client, err := graph.NewClient(server.URL, &http.Client{Timeout: synctest.EventWait}, chaosPinTokenSource{err: tokenErr},
 		slog.New(slog.DiscardHandler), "chaos-pin")
 	require.NoError(t, err)
 

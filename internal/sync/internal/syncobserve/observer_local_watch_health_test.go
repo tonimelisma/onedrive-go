@@ -118,7 +118,7 @@ func TestWatch_NewDirectoryEMFILEStopsWatchingForFallback(t *testing.T) {
 	obs.hooks.BeforeWatchLoop = func() { close(watching) }
 
 	tree := syncfixture.MustOpenSyncTree(t, dir)
-	_, done := syncfixture.RunInBackground(t, t.Context(), func(ctx context.Context) error {
+	_, done := synctest.RunInBackground(t, t.Context(), func(ctx context.Context) error {
 		return obs.Watch(ctx, tree)
 	})
 
@@ -126,7 +126,7 @@ func TestWatch_NewDirectoryEMFILEStopsWatchingForFallback(t *testing.T) {
 	case <-watching:
 	case err := <-done:
 		require.FailNow(t, "watch exited before becoming ready", "returned %v", err)
-	case <-time.After(syncfixture.EventWait):
+	case <-time.After(synctest.EventWait):
 		require.FailNow(t, "timed out waiting for watch setup")
 	}
 
@@ -137,7 +137,7 @@ func TestWatch_NewDirectoryEMFILEStopsWatchingForFallback(t *testing.T) {
 	// kqueue holds a descriptor per watched directory: once they run out,
 	// keeping the watcher starves transfers and SQLite, so watching stops and
 	// the runtime falls back to periodic scans.
-	err := syncfixture.ReceiveWithin(t, done, "the watch to stop at the descriptor limit")
+	err := synctest.ReceiveWithin(t, done, "the watch to stop at the descriptor limit")
 	require.ErrorIs(t, err, errLocalWatchUnavailable)
 	cause, ok := WatchUnavailableCauseOf(err)
 	require.True(t, ok)
@@ -227,7 +227,7 @@ func TestWatch_RenamedDirectoryDescendantEventsUseNewPath(t *testing.T) {
 	}, "a row for the file created inside the renamed tree")
 	assert.Equal(t, []string{"b/sub/new.txt"}, patchRowPaths([]LocalObservation{patch}),
 		"a descendant watch must not keep reporting the directory's old path")
-	syncfixture.StopWatch(t, cancel, done)
+	synctest.StopWatch(t, cancel, done)
 }
 
 // Validates: R-2.8.14
@@ -324,24 +324,24 @@ func TestWatch_EventOverflowRunsRecoveryScan(t *testing.T) {
 
 	watcher.Errs <- fsnotify.ErrEventOverflow
 
-	suspect := syncfixture.ReceiveWithin(t, batches, "suspect marker")
+	suspect := synctest.ReceiveWithin(t, batches, "suspect marker")
 	assert.Equal(t, LocalTruthSuspect, suspect.Kind)
 
 	// Before the fix nothing rescanned until the five-minute safety scan.
 	var timer capturedTimer
 	select {
 	case timer = <-timers:
-	case <-time.After(syncfixture.EventWait):
+	case <-time.After(synctest.EventWait):
 		require.Fail(t, "an overflow must arm a recovery rescan")
 	}
 	assert.Equal(t, recoveryScanDelay, timer.delay)
 
 	timer.fn()
 
-	snapshot := syncfixture.ReceiveWithin(t, batches, "recovery full snapshot")
+	snapshot := synctest.ReceiveWithin(t, batches, "recovery full snapshot")
 	require.Equal(t, LocalSnapshot, snapshot.Kind, "the recovery scan replaces local truth with a full snapshot")
 	assert.True(t, containsLocalRow(snapshot.Rows, "missed.txt"), "the change the kernel dropped is observed")
-	syncfixture.StopWatch(t, cancel, done)
+	synctest.StopWatch(t, cancel, done)
 }
 
 // Validates: R-2.8.13
@@ -516,20 +516,20 @@ func TestWatch_DirectoryCreatedDuringOverflowIsWatchedAfterRecoveryScan(t *testi
 	require.NoError(t, os.MkdirAll(filepath.Join(missed, "inner"), 0o700))
 	watcher.Errs <- fsnotify.ErrEventOverflow
 
-	assert.Equal(t, LocalTruthSuspect, syncfixture.ReceiveWithin(t, batches, "suspect marker").Kind)
+	assert.Equal(t, LocalTruthSuspect, synctest.ReceiveWithin(t, batches, "suspect marker").Kind)
 	var timer capturedTimer
 	select {
 	case timer = <-timers:
-	case <-time.After(syncfixture.EventWait):
+	case <-time.After(synctest.EventWait):
 		require.Fail(t, "an overflow must arm a recovery rescan")
 	}
 	timer.fn()
-	require.Equal(t, LocalSnapshot, syncfixture.ReceiveWithin(t, batches, "recovery snapshot").Kind)
+	require.Equal(t, LocalSnapshot, synctest.ReceiveWithin(t, batches, "recovery snapshot").Kind)
 
 	// Before the fix the directory stayed unwatched for the whole session.
 	assert.Contains(t, watcher.addedPaths(), missed, "the recovery scan watches the directory it found")
 	assert.Contains(t, watcher.addedPaths(), filepath.Join(missed, "inner"))
-	syncfixture.StopWatch(t, cancel, done)
+	synctest.StopWatch(t, cancel, done)
 }
 
 // Validates: R-2.8.13

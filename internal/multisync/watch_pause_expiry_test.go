@@ -31,7 +31,7 @@ func TestRunWatch_TimedPauseExpiresWithoutAReload(t *testing.T) {
 
 	require.Eventually(t, func() bool {
 		return len(w.armedDelays()) > 0
-	}, eventWait, 5*time.Millisecond, "the pause-expiry wake-up was not armed")
+	}, synctest.EventWait, 5*time.Millisecond, "the pause-expiry wake-up was not armed")
 	assert.Equal(t, w.wait, w.armedDelays()[0], "armed for the pause's end")
 	select {
 	case <-w.started:
@@ -42,7 +42,7 @@ func TestRunWatch_TimedPauseExpiresWithoutAReload(t *testing.T) {
 	w.clock.advance(w.wait)
 	w.fire <- w.clock.now()
 
-	receiveWithin(t, w.started, "the drive to start when its timed pause expired")
+	synctest.ReceiveWithin(t, w.started, "the drive to start when its timed pause expired")
 
 	loaded, err := config.LoadOrDefault(w.cfgPath, w.logger)
 	require.NoError(t, err)
@@ -52,7 +52,7 @@ func TestRunWatch_TimedPauseExpiresWithoutAReload(t *testing.T) {
 	assert.True(t, w.logged("Reloading the config (timed pause expired)"),
 		"the expiry is reported as the reason for the reload")
 
-	stopWatch(t, cancel, done)
+	synctest.StopWatch(t, cancel, done)
 }
 
 // Validates: R-2.8.12
@@ -69,7 +69,7 @@ func TestRunWatch_ALoopWokenAsTheTimedPauseEndsStillEndsIt(t *testing.T) {
 	cancel, done := runWatchInBackground(t, w.orch)
 	require.Eventually(t, func() bool {
 		return len(w.armedDelays()) > 0
-	}, eventWait, 5*time.Millisecond, "the pause-expiry wake-up was not armed")
+	}, synctest.EventWait, 5*time.Millisecond, "the pause-expiry wake-up was not armed")
 
 	w.clock.advance(w.wait - pauseExpirySlack/2)
 	ticks <- w.clock.now()
@@ -83,9 +83,9 @@ func TestRunWatch_ALoopWokenAsTheTimedPauseEndsStillEndsIt(t *testing.T) {
 
 	w.clock.advance(pauseExpirySlack / 2)
 	w.fire <- w.clock.now()
-	receiveWithin(t, w.started, "the drive to start when its timed pause expired")
+	synctest.ReceiveWithin(t, w.started, "the drive to start when its timed pause expired")
 
-	stopWatch(t, cancel, done)
+	synctest.StopWatch(t, cancel, done)
 }
 
 // Validates: R-2.8.12

@@ -17,6 +17,7 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncobserve"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
+	"github.com/tonimelisma/onedrive-go/internal/synctest"
 )
 
 // Validates: R-2.8.22
@@ -48,7 +49,7 @@ func TestRunWatch_WatcherCreateEMFILEFallsBackToPeriodicScan(t *testing.T) {
 	}, "fallback started after watcher creation failed with EMFILE")
 
 	cancel()
-	require.NoError(t, syncfixture.ReceiveWithin(t, done, "RunWatch to return after cancellation"),
+	require.NoError(t, synctest.ReceiveWithin(t, done, "RunWatch to return after cancellation"),
 		"a watcher that cannot be created must degrade, not fail the session")
 }
 
@@ -91,13 +92,13 @@ func TestRunWatch_WatchFallbackScansAtOnceThenAtSafetyInterval(t *testing.T) {
 		return event.Type == engineDebugEventObserverFallbackScanned
 	}, "immediate fallback scan")
 
-	syncfixture.ReceiveWithin(t, tickerCreated, "fallback scans to run at the safety-scan interval, not hourly")
+	synctest.ReceiveWithin(t, tickerCreated, "fallback scans to run at the safety-scan interval, not hourly")
 	clock.Advance(syncobserve.LocalWatchHealthySafetyScanInterval)
 	recorder.WaitForEvent(t, func(event syncdomain.EngineDebugEvent) bool {
 		return event.Type == engineDebugEventObserverFallbackScanned
 	}, "scan at the safety-scan interval")
 
-	syncfixture.StopWatch(t, cancel, done)
+	synctest.StopWatch(t, cancel, done)
 }
 
 // Validates: R-2.8.22
@@ -120,15 +121,15 @@ func TestRunWatch_WatchFallbackRetriesTheWatcher(t *testing.T) {
 	recorder.WaitForEvent(t, func(event syncdomain.EngineDebugEvent) bool {
 		return event.Type == engineDebugEventObserverFallbackStarted
 	}, "fallback started")
-	syncfixture.ReceiveWithin(t, retryArmed, "a watcher retry to be scheduled")
+	synctest.ReceiveWithin(t, retryArmed, "a watcher retry to be scheduled")
 
 	// The limit was transient. Before the fix the session stayed degraded.
 	clock.Advance(syncobserve.LocalWatchRetryInitialDelay)
 	recorder.WaitForEvent(t, func(event syncdomain.EngineDebugEvent) bool {
 		return event.Type == engineDebugEventObserverFallbackStopped
 	}, "fallback ends for the retry")
-	syncfixture.ReceiveWithin(t, recovered.Added(), "the retried watcher to be established")
+	synctest.ReceiveWithin(t, recovered.Added(), "the retried watcher to be established")
 	assert.Equal(t, int64(2), factoryCalls.Load())
 
-	syncfixture.StopWatch(t, cancel, done)
+	synctest.StopWatch(t, cancel, done)
 }

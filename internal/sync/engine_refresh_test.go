@@ -19,6 +19,7 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncstoretest"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncstore"
+	"github.com/tonimelisma/onedrive-go/internal/synctest"
 )
 
 // ---------------------------------------------------------------------------
@@ -544,7 +545,7 @@ func waitForRefreshDone(t *testing.T, ctx context.Context, eng *testEngine) {
 	select {
 	case result := <-rt.resources.refreshResults:
 		require.NoError(t, rt.applyRemoteRefreshResult(ctx, &result))
-	case <-time.After(syncfixture.EventWait):
+	case <-time.After(synctest.EventWait):
 		require.Fail(t, "refresh result was not delivered")
 	}
 
@@ -651,7 +652,7 @@ func TestRunFullRemoteRefreshAsync_AFailedCheckRunsAgainOnABackoff(t *testing.T)
 		require.True(t, clock.HasPendingTimerAt(clock.Now().Add(wait)), "the failed check is due again in %s", wait)
 		assert.Nil(t, rt.resources.dirtyBuf.FlushImmediate(), "a failed check asks for no plan")
 		clock.Advance(wait)
-		syncfixture.ReceiveWithin(t, rt.resources.refreshCh, "the failed check's next try")
+		synctest.ReceiveWithin(t, rt.resources.refreshCh, "the failed check's next try")
 	}
 
 	fail = false
@@ -689,11 +690,11 @@ func TestRunFullRemoteRefreshAsync_HoldsTheListingTurnUntilItsResultIsSaved(t *t
 	end()
 
 	runFullRemoteRefreshAsyncForTest(t, eng, ctx, bl)
-	result := syncfixture.ReceiveWithin(t, rt.resources.refreshResults, "the full check's result")
+	result := synctest.ReceiveWithin(t, rt.resources.refreshResults, "the full check's result")
 	require.ErrorIs(t, rt.listing.Take(ended), context.Canceled, "no poll lists OneDrive before the result is saved")
 
 	require.NoError(t, rt.applyRemoteRefreshResult(ctx, &result))
-	free, cancel := context.WithTimeout(ctx, syncfixture.EventWait)
+	free, cancel := context.WithTimeout(ctx, synctest.EventWait)
 	defer cancel()
 	require.NoError(t, rt.listing.Take(free), "the turn is handed back once the result is saved")
 }
@@ -786,7 +787,7 @@ func TestWatchPipelineCleanup_KeepsRefreshResultChannelUsable(t *testing.T) {
 
 	select {
 	case <-done:
-	case <-time.After(syncfixture.EventWait):
+	case <-time.After(synctest.EventWait):
 		require.FailNow(t, "watch cleanup left refresh result senders blocked")
 	}
 }
@@ -901,7 +902,7 @@ func TestWatchLoop_RefreshTick_RunsPeriodicFullRemoteRefreshThroughResultHandoff
 
 	refreshC := make(chan time.Time, 1)
 	rt.resources.refreshCh = refreshC
-	_, done := syncfixture.RunInBackground(t, ctx, func(loopCtx context.Context) error {
+	_, done := synctest.RunInBackground(t, ctx, func(loopCtx context.Context) error {
 		return rt.runWatchLoop(loopCtx, &watchPipeline{
 			bl:   bl,
 			mode: syncdomain.SyncBidirectional,
@@ -926,7 +927,7 @@ func TestWatchLoop_RefreshTick_RunsPeriodicFullRemoteRefreshThroughResultHandoff
 	savedToken := syncstoretest.ReadObservationCursorForTest(t, eng.baseline, t.Context(), driveID.String())
 	assert.Equal(t, "watch-refresh-token", savedToken)
 
-	syncfixture.StopWatch(t, cancel, done)
+	synctest.StopWatch(t, cancel, done)
 }
 
 // Validates: R-2.8.3

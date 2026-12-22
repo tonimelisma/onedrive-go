@@ -53,7 +53,7 @@ func TestWatch_HashFailureModifyStillEmitsEvent(t *testing.T) {
 	require.NoError(t, os.WriteFile(filePath, []byte("modified"), 0o200))
 
 	row := waitForLocalRow(t, batches, "watchable.txt")
-	syncfixture.StopWatch(t, cancel, done)
+	synctest.StopWatch(t, cancel, done)
 
 	require.Empty(t, row.Hash, "hash should be empty when computation fails")
 	require.Equal(t, int64(len("modified")), row.Size)
@@ -112,13 +112,13 @@ func TestHandleWrite_DifferentPathsNotCoalesced(t *testing.T) {
 
 	require.Eventually(t, func() bool {
 		return clock.ActiveTimerCount() == 2
-	}, syncfixture.EventWait, time.Millisecond)
+	}, synctest.EventWait, time.Millisecond)
 
 	clock.Advance(50 * time.Millisecond)
 
 	// Collect both rows.
 	collected := make(map[string]syncdomain.LocalStateRow)
-	timeout := time.After(syncfixture.EventWait)
+	timeout := time.After(synctest.EventWait)
 
 	for len(collected) < 2 {
 		select {
@@ -138,7 +138,7 @@ func TestHandleWrite_DifferentPathsNotCoalesced(t *testing.T) {
 	require.Equal(t, hashContent(t, "newA"), collected["fileA.txt"].Hash)
 	require.Equal(t, hashContent(t, "newB"), collected["fileB.txt"].Hash)
 
-	syncfixture.StopWatch(t, cancel, done)
+	synctest.StopWatch(t, cancel, done)
 }
 
 // Validates: R-2.8.16
@@ -176,7 +176,7 @@ func TestHandleWrite_DeleteClearsTimer(t *testing.T) {
 
 	require.Eventually(t, func() bool {
 		return clock.ActiveTimerCount() == 1
-	}, syncfixture.EventWait, time.Millisecond)
+	}, synctest.EventWait, time.Millisecond)
 
 	// Delete the file before timer fires.
 	require.NoError(t, os.Remove(filePath))
@@ -187,7 +187,7 @@ func TestHandleWrite_DeleteClearsTimer(t *testing.T) {
 
 	require.Eventually(t, func() bool {
 		return clock.ActiveTimerCount() == 0
-	}, syncfixture.EventWait, time.Millisecond)
+	}, synctest.EventWait, time.Millisecond)
 
 	// Should get only the removal, not a row for the write.
 	patch := waitForLocalPatch(t, batches, func(*LocalObservation) bool { return true }, "the delete's patch")
@@ -198,7 +198,7 @@ func TestHandleWrite_DeleteClearsTimer(t *testing.T) {
 
 	requireNoLocalPatch(t, batches, "the canceled write timer")
 
-	syncfixture.StopWatch(t, cancel, done)
+	synctest.StopWatch(t, cancel, done)
 }
 
 // Validates: R-2.8.3
@@ -243,7 +243,7 @@ func TestCancelPendingTimers(t *testing.T) {
 
 	require.Eventually(t, func() bool {
 		return clock.ActiveTimerCount() == 2
-	}, syncfixture.EventWait, time.Millisecond)
+	}, synctest.EventWait, time.Millisecond)
 
 	// Cancel context — should trigger cancelPendingTimers via defer.
 	cancel()
@@ -251,7 +251,7 @@ func TestCancelPendingTimers(t *testing.T) {
 	select {
 	case err := <-done:
 		require.NoError(t, err)
-	case <-time.After(syncfixture.EventWait):
+	case <-time.After(synctest.EventWait):
 		require.Fail(t, "Watch did not return after context cancellation")
 	}
 

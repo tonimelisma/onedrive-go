@@ -40,7 +40,7 @@ func TestWatch_DetectsFileDelete(t *testing.T) {
 	require.NoError(t, os.Remove(filepath.Join(dir, "doomed.txt")))
 
 	waitForLocalRemoval(t, batches, "doomed.txt")
-	syncfixture.StopWatch(t, cancel, done)
+	synctest.StopWatch(t, cancel, done)
 }
 
 // TestWatch_DeleteDirectoryRemovesWatch verifies that deleting a watched
@@ -67,7 +67,7 @@ func TestWatch_DeleteDirectoryRemovesWatch(t *testing.T) {
 	require.NoError(t, os.Remove(subDir))
 
 	waitForLocalRemoval(t, batches, "subdir")
-	syncfixture.StopWatch(t, cancel, done)
+	synctest.StopWatch(t, cancel, done)
 
 	assert.False(t, obs.watchedDirs.has(subDir), "a deleted directory's watch is dropped")
 }

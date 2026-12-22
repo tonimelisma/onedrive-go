@@ -7,9 +7,9 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncobserve"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
+	"github.com/tonimelisma/onedrive-go/internal/synctest"
 )
 
 // startDrainLoop creates a real engine with DepGraph, watch-mode scope state,
@@ -29,7 +29,7 @@ func startDrainLoop(t *testing.T) (chan syncdomain.ActionCompletion, func(), *te
 
 	bl, err := eng.baseline.Load(t.Context())
 	require.NoError(t, err)
-	cancel, done := syncfixture.RunInBackground(t, t.Context(), func(ctx context.Context) error {
+	cancel, done := synctest.RunInBackground(t, t.Context(), func(ctx context.Context) error {
 		defer rt.stopTrialTimer()
 		runResultDrainLoopForTest(ctx, rt, bl, results)
 		return nil
@@ -156,7 +156,7 @@ func readReadyAction(t *testing.T, ready <-chan *syncdomain.TrackedAction) *sync
 	select {
 	case ta := <-ready:
 		return ta
-	case <-time.After(syncfixture.EventWait):
+	case <-time.After(synctest.EventWait):
 		require.Fail(t, "timed out waiting for action on ready channel")
 	}
 

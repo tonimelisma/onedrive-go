@@ -16,6 +16,7 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/perf"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
+	"github.com/tonimelisma/onedrive-go/internal/synctest"
 )
 
 // newCollectingTestEngine is a test engine built with collector, as a sync
@@ -76,7 +77,7 @@ func TestRunWatch_CountsOnTheEngineCollectorWithoutAnOwnerWrap(t *testing.T) {
 	recorder.WaitForEvent(t, func(event syncdomain.EngineDebugEvent) bool {
 		return event.Type == engineDebugEventBootstrapQuiesced
 	}, "bootstrap quiesced")
-	syncfixture.StopWatch(t, cancel, done)
+	synctest.StopWatch(t, cancel, done)
 
 	snapshot := mountCollector.Snapshot()
 	assert.Positive(t, snapshot.DBTransactionCount, "store transactions of the bootstrap")

@@ -7,6 +7,7 @@ import (
 	"github.com/stretchr/testify/assert"
 
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
+	"github.com/tonimelisma/onedrive-go/internal/synctest"
 )
 
 // A run that returns once the awaited event is recorded hands its one result
@@ -33,5 +34,5 @@ func TestWaitUntilSeenOrExit_HandsBackAResultItTook(t *testing.T) {
 
 	result := recorder.WaitUntilSeenOrExit(t, done, match, "shutdown started")
 
-	assert.Equal(t, runErr, ReceiveWithin(t, result, "the run's result the wait took"))
+	assert.Equal(t, runErr, synctest.ReceiveWithin(t, result, "the run's result the wait took"))
 }

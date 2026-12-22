@@ -362,23 +362,19 @@ Static verification is a first-class architectural constraint, not a best-effort
   tier is off (`TestFileBuildConstraintNames_FollowsNegationAndBothOperands`).
 - A test's wait for an event that must come (a debug event, an observer
   batch, a pass result, a goroutine's return) is bounded by one named wait,
-  long enough for a loaded two-core host under the race detector: `eventWait`
-  (one minute), declared once in the test helpers of `internal/sync`,
-  `internal/multisync` and `internal/cli`; a deadline that is itself the
-  subject of a test keeps its own name. A wait returns as soon as its event
-  arrives, so the bound decides only how long a broken test hangs; ten-second
-  bounds failed correct watch tests under load. In `internal/sync`,
-  `internal/multisync` and `internal/cli` a test never waits unboundedly for
-  a watch or loop to return, whether it runs in the background or is the
-  test's own call: it starts one in a goroutine only through
-  `runInBackground` (`runWatchInBackground` for `RunWatch` on the test's
-  context), whose cleanup cancels it and waits within `eventWait`, so a
-  failing test never leaves one running into the next, and reads the result
-  with `receiveWithin` or `stopWatch`; its own call of one goes through
-  `runWithin`. Each package declares those its tests use in its own test
-  helpers, and each fails naming what it waited for once `eventWait` has
-  passed (`TestWatchHelpers_FailNamingWhatTheyWaitedFor`). A call whose
-  state makes it return at once (a canceled context, a quiescent phase, a
+  long enough for a loaded two-core host under the race detector:
+  `synctest.EventWait` (one minute); a deadline that is itself the subject of
+  a test keeps its own name. A wait returns as soon as its event arrives, so
+  the bound decides only how long a broken test hangs; ten-second bounds
+  failed correct watch tests under load. A test never waits unboundedly for a
+  watch or loop to return, whether it runs in the background or is the test's
+  own call: it starts one in a goroutine only through
+  `synctest.RunInBackground`, whose cleanup cancels it and waits within
+  `EventWait`, so a failing test never leaves one running into the next, and
+  reads the result with `ReceiveWithin` or `StopWatch`; its own call of one
+  goes through `RunWithin`. Each fails naming what it waited for once
+  `EventWait` has passed (`TestWatchHelpers_FailNamingWhatTheyWaitedFor`). A
+  call whose state makes it return at once (a canceled context, a quiescent phase, a
   signal already queued, a fake that returns at once) stays a plain call.
   Inside a `testing/synctest` bubble a blocked receive is reported as a
   deadlock instead, and virtual waits stay as they are.
@@ -403,7 +399,7 @@ Static verification is a first-class architectural constraint, not a best-effort
 - A test never shows that something does not happen by waiting a fixed time:
   on a loaded host the event a short window rules out can arrive after it,
   and the test then passes whether the product is right or wrong. It waits,
-  within `eventWait`, for the signal that the product handled the input, and
+  within `EventWait`, for the signal that the product handled the input, and
   then asserts that nothing was emitted. The signal is a debug event of the
   engine's hook where one marks the decision as made (the local observer's
   start follows the wake-source decision, `waitForWakeSourceDecision`), an

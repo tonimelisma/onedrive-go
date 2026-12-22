@@ -59,7 +59,7 @@ func (s *sleepRecorder) sleep(_ context.Context, d time.Duration) error {
 func (s *sleepRecorder) waitForCalls(t *testing.T, n int) {
 	t.Helper()
 
-	deadline := time.After(syncfixture.EventWait)
+	deadline := time.After(synctest.EventWait)
 
 	for {
 		s.mu.Lock()
@@ -108,7 +108,7 @@ func TestWatch_StartupSafetyScanCatchesChangeDuringWatchSetup(t *testing.T) {
 	cancel, done := startMockWatch(t, obs, mockWatcher, dir)
 
 	snapshot := waitForLocalSnapshot(t, batches, "the startup safety scan's snapshot")
-	syncfixture.StopWatch(t, cancel, done)
+	synctest.StopWatch(t, cancel, done)
 	row := findRow(snapshot.Rows, "during-setup.txt")
 	require.NotNil(t, row, "the startup safety scan observes the file created during setup")
 	assert.Equal(t, hashContent(t, "created during setup"), row.Hash)
@@ -135,7 +135,7 @@ func TestWatch_DetectsFileModify(t *testing.T) {
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "existing.txt"), []byte("modified"), 0o600))
 
 	row := waitForLocalRow(t, batches, "existing.txt")
-	syncfixture.StopWatch(t, cancel, done)
+	synctest.StopWatch(t, cancel, done)
 
 	assert.Equal(t, hashContent(t, "modified"), row.Hash)
 	assert.Equal(t, int64(len("modified")), row.Size)
@@ -162,7 +162,7 @@ func TestWatch_IgnoresExcludedFiles(t *testing.T) {
 	syncfixture.WriteTestFile(t, dir, "valid.txt", "keep")
 
 	patch := waitForLocalPatch(t, batches, func(*LocalObservation) bool { return true }, "any local patch")
-	syncfixture.StopWatch(t, cancel, done)
+	synctest.StopWatch(t, cancel, done)
 
 	assert.Equal(t, []string{"valid.txt"}, patchRowPaths([]LocalObservation{patch}), "excluded file should be ignored")
 }
@@ -178,7 +178,7 @@ func TestLocalWatch_ContextCancellation(t *testing.T) {
 	})
 
 	cancel, done := startLocalWatch(t, obs, dir)
-	syncfixture.StopWatch(t, cancel, done)
+	synctest.StopWatch(t, cancel, done)
 }
 
 // ---------------------------------------------------------------------------
@@ -244,7 +244,7 @@ func TestWatchLoop_BackoffResetsOnSafetyScan(t *testing.T) {
 	require.Equal(t, retry.WatchLocalPolicy().Base, calls[1],
 		"second error after safety scan should use initial backoff (reset)")
 
-	syncfixture.StopWatch(t, cancel, done)
+	synctest.StopWatch(t, cancel, done)
 }
 
 // Validates: R-6.8.2
@@ -289,7 +289,7 @@ func TestWatchLoop_BackoffEscalatesWithoutReset(t *testing.T) {
 	require.Equal(t, retry.WatchLocalPolicy().Base*time.Duration(retry.WatchLocalPolicy().Multiplier), calls[1],
 		"second error: escalated backoff (no safety scan to reset)")
 
-	syncfixture.StopWatch(t, cancel, done)
+	synctest.StopWatch(t, cancel, done)
 }
 
 // ---------------------------------------------------------------------------
@@ -323,7 +323,7 @@ func TestWatchLoop_ChmodCreateCombinedEvent(t *testing.T) {
 	require.Equal(t, hashContent(t, "combined event content"), row.Hash,
 		"combined Chmod|Create should be handled as Create")
 
-	syncfixture.StopWatch(t, cancel, done)
+	synctest.StopWatch(t, cancel, done)
 }
 
 // Validates: R-2.1.2
@@ -354,7 +354,7 @@ func TestWatchLoop_TransientFileCreateDelete(t *testing.T) {
 
 	waitForLocalRemoval(t, batches, "transient.txt")
 
-	syncfixture.StopWatch(t, cancel, done)
+	synctest.StopWatch(t, cancel, done)
 }
 
 // Validates: R-2.1.2
@@ -415,7 +415,7 @@ func TestWatchLoop_MoveOutOfOrderRenameCreate(t *testing.T) {
 
 	row := waitForLocalRow(t, batches, "dest/moved.txt")
 	waitForLocalRemoval(t, batches, "original.txt")
-	syncfixture.StopWatch(t, cancel, done)
+	synctest.StopWatch(t, cancel, done)
 
 	assert.Equal(t, hashContent(t, "moved content"), row.Hash)
 }

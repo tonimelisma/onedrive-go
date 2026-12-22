@@ -4,6 +4,7 @@ import (
 	"context"
 	"log/slog"
 	"net/http"
+	"path/filepath"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -44,7 +45,7 @@ func TestRunWatch_LogsWhyItStopped(t *testing.T) {
 			require.NoError(t, config.SetDriveKeyForTest(t.Context(), cfgPath, rd.CanonicalID, "paused", "true"))
 			rd.Paused = true
 			cfg := testOrchestratorConfigWithPath(t, cfgPath, rd)
-			cfg.ControlSocketPath = shortControlSocketPath(t)
+			cfg.ControlSocketPath = filepath.Join(synctest.ShortSocketDir(t), "control.sock")
 			capture, logger := synctest.NewLogCapture()
 			cfg.Logger = logger
 			ready := make(chan struct{}, 1)
@@ -55,9 +56,9 @@ func TestRunWatch_LogsWhyItStopped(t *testing.T) {
 			}
 
 			cancel, done := runWatchInBackground(t, NewOrchestrator(cfg))
-			receiveWithin(t, ready, "the watch to be ready")
+			synctest.ReceiveWithin(t, ready, "the watch to be ready")
 			tc.stop(t, cfg.ControlSocketPath, cancel)
-			require.NoError(t, receiveWithin(t, done, "RunWatch to return"))
+			require.NoError(t, synctest.ReceiveWithin(t, done, "RunWatch to return"))
 
 			assertLogged(t, capture, []logWant{tc.want})
 		})
