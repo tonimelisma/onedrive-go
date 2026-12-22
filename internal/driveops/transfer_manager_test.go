@@ -9,6 +9,7 @@ import (
 	"io"
 	"log/slog"
 	"math"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -1626,104 +1627,74 @@ func TestTransferManager_DriveID_InLogs(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------
-// Session delete on any resume failure
+// A resume that fails
 // ---------------------------------------------------------------------------
 
-func TestSessionUpload_NonExpiredResumeError_DeletesSession(t *testing.T) {
+// What ended a resumed upload decides whether its session goes on: a session
+// dropped because the link broke sent a large file from its first byte again,
+// and a link that broke once more before the end never finished it.
+//
+// Validates: R-5.2.4, R-5.6.13
+func TestSessionUpload_AFailedResumeKeepsASessionThatDidNotRefuse(t *testing.T) {
 	t.Parallel()
 
-	dir := t.TempDir()
-	store := NewSessionStore(dir, slog.Default())
+	for _, tc := range []struct {
+		name     string
+		cause    error
+		wantKept bool
+	}{
+		{name: "a dropped connection", cause: io.ErrUnexpectedEOF, wantKept: true},
+		{name: "a stall", cause: graph.ErrTransferStalled, wantKept: true},
+		{name: "throttling", cause: &graph.GraphError{StatusCode: http.StatusTooManyRequests, Err: graph.ErrThrottled}, wantKept: true},
+		{name: "a server error", cause: &graph.GraphError{StatusCode: http.StatusBadGateway, Err: graph.ErrServerError}, wantKept: true},
+		{name: "a refusal", cause: &graph.GraphError{StatusCode: http.StatusBadRequest, Err: graph.ErrBadRequest}},
+		{name: "a status that names nowhere to go on", cause: graph.ErrUploadSessionUnusable},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 
-	localPath := filepath.Join(dir, "network-err.bin")
-	largeData := make([]byte, persistedSessionMinSize+1)
+			dir := t.TempDir()
+			store := NewSessionStore(dir, slog.Default())
+			localPath, data, hash := sessionTestFile(t, dir)
+			require.NoError(t, store.Save(driveid.New("d1").String(), localPath, &SessionRecord{
+				SessionURL: "https://upload.example.com/old", FileHash: hash, FileSize: int64(len(data)),
+			}))
+			resumes, creates := 0, 0
+			ul := &tmMockUploader{
+				resumeUploadFn: func(_ context.Context, _ *graph.UploadSession, content io.ReaderAt, size int64, _ graph.ProgressFunc) (*graph.Item, error) {
+					resumes++
+					if resumes == 1 {
+						return nil, fmt.Errorf("chunk: %w", tc.cause)
+					}
 
-	require.NoError(t, os.WriteFile(localPath, largeData, 0o600))
+					return tmUploadedItem(t, "uploaded", content, size), nil
+				},
+				createUploadSessionFn: func(context.Context, driveid.ID, string, string, int64, time.Time) (*graph.UploadSession, error) {
+					creates++
+					return &graph.UploadSession{UploadURL: "https://upload.example.com/new"}, nil
+				},
+				uploadFromSessionFn: func(_ context.Context, _ *graph.UploadSession, content io.ReaderAt, size int64, _ graph.ProgressFunc) (*graph.Item, error) {
+					return tmUploadedItem(t, "uploaded", content, size), nil
+				},
+			}
+			tm := newTestTM(&tmSimpleDownloader{}, ul, store)
 
-	fileHash, hashErr := ComputeQuickXorHashContext(t.Context(), localPath)
-	require.NoError(t, hashErr, "ComputeQuickXorHash")
+			_, err := tm.UploadFile(t.Context(), driveid.New("d1"), "parent1", "big.bin", localPath, UploadOpts{})
+			require.ErrorIs(t, err, tc.cause)
+			_, err = tm.UploadFile(t.Context(), driveid.New("d1"), "parent1", "big.bin", localPath, UploadOpts{})
+			require.NoError(t, err)
 
-	driveStr := driveid.New("d1").String()
-	saveErr := store.Save(driveStr, localPath, &SessionRecord{
-		SessionURL: "https://upload.example.com/broken",
-		FileHash:   fileHash,
-		FileSize:   int64(len(largeData)),
-	})
-	require.NoError(t, saveErr, "Save")
-
-	ul := &tmMockUploader{
-		resumeUploadFn: func(_ context.Context, _ *graph.UploadSession, _ io.ReaderAt, _ int64, _ graph.ProgressFunc) (*graph.Item, error) {
-			return nil, errors.New("network error")
-		},
+			if tc.wantKept {
+				assert.Equal(t, 2, resumes, "the next attempt goes on in the same session")
+				assert.Zero(t, creates)
+				assert.Empty(t, ul.canceledSessions)
+			} else {
+				assert.Equal(t, 1, resumes)
+				assert.Equal(t, 1, creates, "the next attempt opens a fresh session")
+				assert.Equal(t, []graph.UploadURL{"https://upload.example.com/old"}, ul.canceledSessions)
+			}
+		})
 	}
-
-	tm := newTestTM(&tmSimpleDownloader{}, ul, store)
-
-	_, err := tm.UploadFile(t.Context(), driveid.New("d1"), "parent1", "network-err.bin", localPath, UploadOpts{})
-	require.Error(t, err)
-
-	assert.Contains(t, err.Error(), "network error")
-
-	// Session should be deleted even for non-expired errors.
-	rec, found, loadErr := store.Load(driveStr, localPath)
-	require.NoError(t, loadErr, "Load")
-	assert.False(t, found, "expected session to be deleted after non-expired resume error")
-	assert.Nil(t, rec, "expected session to be deleted after non-expired resume error")
-}
-
-func TestSessionUpload_NonExpiredResumeError_FreshOnRetry(t *testing.T) {
-	t.Parallel()
-
-	dir := t.TempDir()
-	store := NewSessionStore(dir, slog.Default())
-
-	localPath := filepath.Join(dir, "retry.bin")
-	largeData := make([]byte, persistedSessionMinSize+1)
-
-	require.NoError(t, os.WriteFile(localPath, largeData, 0o600))
-
-	fileHash, hashErr := ComputeQuickXorHashContext(t.Context(), localPath)
-	require.NoError(t, hashErr, "ComputeQuickXorHash")
-
-	driveStr := driveid.New("d1").String()
-	saveErr := store.Save(driveStr, localPath, &SessionRecord{
-		SessionURL: "https://upload.example.com/broken-retry",
-		FileHash:   fileHash,
-		FileSize:   int64(len(largeData)),
-	})
-	require.NoError(t, saveErr, "Save")
-
-	callCount := 0
-
-	ul := &tmMockUploader{
-		resumeUploadFn: func(_ context.Context, _ *graph.UploadSession, _ io.ReaderAt, _ int64, _ graph.ProgressFunc) (*graph.Item, error) {
-			callCount++
-			return nil, errors.New("rate limited")
-		},
-		createUploadSessionFn: func(_ context.Context, _ driveid.ID, _, _ string, _ int64, _ time.Time) (*graph.UploadSession, error) {
-			return &graph.UploadSession{UploadURL: "https://upload.example.com/fresh-retry"}, nil
-		},
-		uploadFromSessionFn: func(_ context.Context, _ *graph.UploadSession, content io.ReaderAt, size int64, _ graph.ProgressFunc) (*graph.Item, error) {
-			return tmUploadedItem(t, "fresh-retry-item", content, size), nil
-		},
-	}
-
-	tm := newTestTM(&tmSimpleDownloader{}, ul, store)
-
-	// First call fails (resume returns non-expired error).
-	_, err := tm.UploadFile(t.Context(), driveid.New("d1"), "parent1", "retry.bin", localPath, UploadOpts{})
-	require.Error(t, err)
-
-	assert.Equal(t, 1, callCount)
-
-	// Second call should NOT attempt resume (session was deleted), should create fresh.
-	result, err := tm.UploadFile(t.Context(), driveid.New("d1"), "parent1", "retry.bin", localPath, UploadOpts{})
-	require.NoError(t, err, "UploadFile retry")
-
-	// Resume should not be called again (session deleted, so no match).
-	assert.Equal(t, 1, callCount, "resumeUpload should not be called again after session deleted")
-
-	assert.Equal(t, "fresh-retry-item", result.Item.ID)
 }
 
 // ---------------------------------------------------------------------------

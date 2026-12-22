@@ -203,6 +203,33 @@ var ErrUploadSessionExpired = errors.New("graph: upload session expired")
 // adopts it; nothing is left to send.
 var ErrUploadSessionComplete = errors.New("graph: upload session has no ranges left to upload")
 
+// ErrUploadSessionUnusable is a session whose status names no place to go on
+// from: a range the client cannot read, one past the end of the file, or the
+// very range it has just refused.
+var ErrUploadSessionUnusable = errors.New("graph: upload session cannot be continued")
+
+// UploadSessionRefused reports whether the failure of a resumed upload is a
+// verdict on its session, so that the same session would fail again: the
+// session refused the request (a 4xx that is neither a timeout nor
+// throttling), or it is ErrUploadSessionUnusable. A dropped connection, a
+// stall, throttling and a server error say nothing about it.
+func UploadSessionRefused(err error) bool {
+	if errors.Is(err, ErrUploadSessionUnusable) {
+		return true
+	}
+	var graphErr *GraphError
+	if !errors.As(err, &graphErr) {
+		return false
+	}
+
+	switch code := graphErr.StatusCode; code {
+	case http.StatusRequestTimeout, http.StatusTooManyRequests:
+		return false
+	default:
+		return code >= http.StatusBadRequest && code < http.StatusInternalServerError
+	}
+}
+
 // ResumeUpload resumes an interrupted chunked upload from where it left off.
 // It queries the session to find the next expected byte offset, then uploads
 // the remaining chunks. Returns ErrUploadSessionExpired, wrapped together with
@@ -234,7 +261,7 @@ func (c *Client) ResumeUpload(
 	}
 	resumeOffset, err := parseNextExpectedRangeStart(status.NextExpectedRanges)
 	if err != nil {
-		return nil, fmt.Errorf("graph: parsing resume offset from session status: %w", err)
+		return nil, fmt.Errorf("graph: parsing resume offset from session status: %w: %w", ErrUploadSessionUnusable, err)
 	}
 
 	c.logger.Debug("resuming upload from offset",
