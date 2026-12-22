@@ -14,6 +14,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/tonimelisma/onedrive-go/internal/synctest"
 )
 
 const localpathImportPath = "github.com/tonimelisma/onedrive-go/internal/localpath"
@@ -207,16 +209,9 @@ func move(a, b string) error {
 func TestLocalpathFunctions_AreEachDeclaredReadingOrChanging(t *testing.T) {
 	t.Parallel()
 
-	files, err := filepath.Glob(filepath.Join("..", "..", "..", "localpath", "*.go"))
-	require.NoError(t, err)
 	var exported []string
-	for _, path := range files {
-		if strings.HasSuffix(path, "_test.go") {
-			continue
-		}
-		file, parseErr := parser.ParseFile(token.NewFileSet(), path, nil, parser.SkipObjectResolution)
-		require.NoError(t, parseErr)
-		for _, decl := range file.Decls {
+	for _, source := range synctest.ProductSources(t, filepath.Join("..", "..", "..", "localpath")) {
+		for _, decl := range source.File.Decls {
 			if function, ok := decl.(*ast.FuncDecl); ok && function.Recv == nil && function.Name.IsExported() {
 				exported = append(exported, function.Name.Name)
 			}

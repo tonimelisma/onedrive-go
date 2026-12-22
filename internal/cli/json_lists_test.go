@@ -5,10 +5,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"go/ast"
-	"go/parser"
 	"go/token"
 	"go/types"
-	"path/filepath"
 	"reflect"
 	"slices"
 	"sort"
@@ -18,6 +16,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/tonimelisma/onedrive-go/internal/synctest"
 )
 
 // The empty-list rule: a list in a --json document or line prints [], never
@@ -764,23 +764,16 @@ type jsonEncoderCall struct {
 func parseCLISource(t *testing.T) *cliSource {
 	t.Helper()
 
-	paths, err := filepath.Glob("*.go")
-	require.NoError(t, err)
-
+	sources := synctest.ProductSources(t, ".")
 	src := &cliSource{
-		fset:    token.NewFileSet(),
+		fset:    sources[0].Fset,
 		types:   map[string]*ast.TypeSpec{},
 		funcs:   map[string]*ast.FuncDecl{},
 		methods: map[string][]*ast.FuncDecl{},
 	}
-	for _, path := range paths {
-		if strings.HasSuffix(path, "_test.go") {
-			continue
-		}
-		file, parseErr := parser.ParseFile(src.fset, path, nil, parser.SkipObjectResolution)
-		require.NoError(t, parseErr)
-		src.files = append(src.files, file)
-		src.index(file)
+	for _, source := range sources {
+		src.files = append(src.files, source.File)
+		src.index(source.File)
 	}
 
 	return src

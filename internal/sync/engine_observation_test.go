@@ -2,14 +2,11 @@ package sync
 
 import (
 	"go/ast"
-	"go/parser"
-	"go/token"
-	"path/filepath"
-	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
+
+	"github.com/tonimelisma/onedrive-go/internal/synctest"
 )
 
 // Every goroutine the watch starts for observation, and every callback an
@@ -19,18 +16,9 @@ import (
 func TestObservation_OffLoopGoroutinesNeverHoldTheRuntime(t *testing.T) {
 	t.Parallel()
 
-	files, err := filepath.Glob("engine_*.go")
-	require.NoError(t, err)
-
-	fset := token.NewFileSet()
 	checked := 0
-	for _, name := range files {
-		if strings.HasSuffix(name, "_test.go") {
-			continue
-		}
-		file, err := parser.ParseFile(fset, name, nil, 0)
-		require.NoError(t, err)
-		ast.Inspect(file, func(n ast.Node) bool {
+	for _, source := range synctest.ProductSources(t, ".") {
+		ast.Inspect(source.File, func(n ast.Node) bool {
 			for _, arg := range offLoopCallbacks(n) {
 				lit, ok := arg.(*ast.FuncLit)
 				if !ok {
@@ -40,7 +28,7 @@ func TestObservation_OffLoopGoroutinesNeverHoldTheRuntime(t *testing.T) {
 				ast.Inspect(lit.Body, func(m ast.Node) bool {
 					if id, ok := m.(*ast.Ident); ok {
 						assert.NotContains(t, []string{"rt", "flow"}, id.Name,
-							"%s: an off-loop goroutine names %q", fset.Position(id.Pos()), id.Name)
+							"%s: an off-loop goroutine names %q", source.Fset.Position(id.Pos()), id.Name)
 					}
 					return true
 				})

@@ -1,11 +1,9 @@
 package panicguard
 
 import (
-	"fmt"
 	"go/ast"
 	"go/parser"
 	"go/token"
-	"io/fs"
 	"os"
 	"path/filepath"
 	"sort"
@@ -15,6 +13,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/tonimelisma/onedrive-go/internal/synctest"
 )
 
 // repoRoot is the module root, seen from this package's directory.
@@ -69,30 +69,16 @@ func productPackages(t *testing.T) []goPackage {
 		require.True(t, info.IsDir())
 	}
 
-	byDir := map[string][]string{".": {filepath.Join(repoRoot, "main.go")}}
-	for _, top := range []string{"internal", "pkg"} {
-		err := filepath.WalkDir(filepath.Join(repoRoot, top), func(path string, entry fs.DirEntry, walkErr error) error {
-			if walkErr != nil {
-				return walkErr
-			}
-			rel, relErr := filepath.Rel(repoRoot, path)
-			if relErr != nil {
-				return fmt.Errorf("relative path of %s: %w", path, relErr)
-			}
-			rel = filepath.ToSlash(rel)
-			if entry.IsDir() {
-				if _, skip := excluded[rel]; skip || entry.Name() == "testdata" {
-					return filepath.SkipDir
-				}
-				return nil
-			}
-			if strings.HasSuffix(rel, ".go") && !strings.HasSuffix(rel, "_test.go") {
-				byDir[filepath.ToSlash(filepath.Dir(rel))] = append(byDir[filepath.ToSlash(filepath.Dir(rel))], path)
-			}
-			return nil
-		})
-		require.NoError(t, err)
-	}
+	byDir := map[string][]string{}
+	synctest.WalkModuleProductFiles(t, func(path, rel string) error {
+		dir := filepath.ToSlash(filepath.Dir(rel))
+		linked := rel == "main.go" || strings.HasPrefix(rel, "internal/") || strings.HasPrefix(rel, "pkg/")
+		if _, skip := excluded[dir]; linked && !skip {
+			byDir[dir] = append(byDir[dir], path)
+		}
+
+		return nil
+	})
 
 	dirs := make([]string, 0, len(byDir))
 	for dir := range byDir {

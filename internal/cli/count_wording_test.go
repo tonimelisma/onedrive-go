@@ -2,9 +2,7 @@ package cli
 
 import (
 	"go/ast"
-	"go/parser"
 	"go/token"
-	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
@@ -12,6 +10,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/tonimelisma/onedrive-go/internal/synctest"
 )
 
 // numberVerbAndWords finds a number verb (%d, %5d, %[1]d, %v) followed by a
@@ -60,19 +60,9 @@ func pluralAfterNumberVerb(s string) string {
 func TestCLIStrings_EveryCountIsWordedByCount(t *testing.T) {
 	t.Parallel()
 
-	paths, err := filepath.Glob("*.go")
-	require.NoError(t, err)
-
-	fset := token.NewFileSet()
 	var found []string
-	for _, path := range paths {
-		if strings.HasSuffix(path, "_test.go") {
-			continue
-		}
-		file, parseErr := parser.ParseFile(fset, path, nil, parser.SkipObjectResolution)
-		require.NoError(t, parseErr)
-
-		ast.Inspect(file, func(node ast.Node) bool {
+	for _, source := range synctest.ProductSources(t, ".") {
+		ast.Inspect(source.File, func(node ast.Node) bool {
 			literal, isLiteral := node.(*ast.BasicLit)
 			if !isLiteral || literal.Kind != token.STRING {
 				return true
@@ -80,7 +70,7 @@ func TestCLIStrings_EveryCountIsWordedByCount(t *testing.T) {
 			value, unquoteErr := strconv.Unquote(literal.Value)
 			require.NoError(t, unquoteErr)
 			if match := pluralAfterNumberVerb(value); match != "" {
-				found = append(found, fset.Position(literal.Pos()).String()+": "+match)
+				found = append(found, source.Fset.Position(literal.Pos()).String()+": "+match)
 			}
 
 			return true
