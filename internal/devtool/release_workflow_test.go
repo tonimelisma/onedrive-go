@@ -365,6 +365,14 @@ func TestReleaseWorkflow_OnlyMainReleasesAndNothingRunsOnTags(t *testing.T) {
 	assert.Contains(t, workflow, "set -euo pipefail\n          bash scripts/release-version.sh",
 		"a refused version fails its step")
 
+	// Attested before its tag, a version whose tag GitHub refused went on to
+	// the next merge with two attested binaries of its name.
+	tag := strings.Index(workflow, "- name: Tag the commit\n")
+	attest := strings.Index(workflow,
+		"- name: Attest the binaries\n        if: steps.version.outputs.action != 'skip' && steps.tag.outputs.tagged != 'false'\n")
+	require.Positive(t, tag)
+	assert.Greater(t, attest, tag, "a binary is attested only once its version is tagged")
+
 	for _, fragment := range []string{
 		"group: release\n  cancel-in-progress: false",
 		"head_sha }}",
