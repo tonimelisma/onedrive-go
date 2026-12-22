@@ -11,6 +11,7 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
+	"github.com/tonimelisma/onedrive-go/internal/synctest"
 )
 
 func TestRemoteRefreshIntervalForMode_CoversDegradedAndDefault(t *testing.T) {
@@ -50,7 +51,7 @@ func TestContentDriveIDForRead_ReadsPersistedValueFromDB(t *testing.T) {
 
 	require.NoError(t, store.CommitObservationCursor(ctx, driveID, "token-from-db"))
 
-	reopened, err := NewSyncStore(ctx, syncStorePathForStoreScopeTest(t, store), syncfixture.NewTestLogger(t))
+	reopened, err := NewSyncStore(ctx, syncStorePathForStoreScopeTest(t, store), synctest.TestLogger(t))
 	require.NoError(t, err)
 	t.Cleanup(func() {
 		assert.NoError(t, reopened.Close(context.Background()))

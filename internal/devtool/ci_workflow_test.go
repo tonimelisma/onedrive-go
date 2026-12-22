@@ -57,7 +57,7 @@ jobs:
     concurrency:
       group: live-account-e2e
       cancel-in-progress: false
-    if: vars.AZURE_CLIENT_ID != '' && github.event_name != 'push'
+    if: needs.tested.outputs.tested != 'true' && github.event_name != 'push'
   live-soak:
     timeout-minutes: 200
     concurrency: live-account-e2e

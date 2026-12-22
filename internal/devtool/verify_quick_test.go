@@ -389,32 +389,6 @@ func TestRunVerifyPRLintScopeFollowsTheChange(t *testing.T) {
 	}
 }
 
-// Validates: R-6.10.22
-func TestRunVerifyPlatformRunsHostBuildAndShortTier(t *testing.T) {
-	t.Parallel()
-
-	runner := &fakeRunner{}
-
-	err := RunVerify(context.Background(), runner, &VerifyOptions{
-		RepoRoot:         t.TempDir(),
-		Profile:          VerifyPlatform,
-		Shard:            "1/2",
-		ShortUnitTimeout: testShortUnitTimeout,
-		Stdout:           &bytes.Buffer{},
-		Stderr:           &bytes.Buffer{},
-	})
-	require.NoError(t, err)
-
-	// The secondary-OS leg: no format tools to install, no cross-compiles,
-	// no repository rules (they are platform-independent), just the host
-	// build and the short unit tier.
-	assert.Equal(t, []string{"go build ./...", "go test -short"}, recordedCommandSequence(runner))
-	assert.Equal(t,
-		[]string{"test", "-short", testShortUnitTimeoutArg, "-run=^(.{2})*$", "./..."},
-		runner.runCommands[1].args,
-	)
-}
-
 // The short tier's 10-minute deadline fits the CI runners, whose core count is
 // the reference. At the reference and above the deadline stays, so no CI job's
 // deadline moves past its job timeout. Below it the deadline is 60 core-minutes
@@ -453,7 +427,7 @@ func TestRunVerifyShortTierDeadlineComesFromTheCoresByDefault(t *testing.T) {
 
 	want := "-timeout=" + shortUnitTestTimeoutForCores(runtime.GOMAXPROCS(0)).String()
 
-	for _, profile := range []VerifyProfile{VerifyQuick, VerifyPR, VerifyPlatform} {
+	for _, profile := range []VerifyProfile{VerifyQuick, VerifyPR} {
 		repoRoot := t.TempDir()
 		runner := changedPackagesRunner(t, repoRoot, "internal/a/a.go\n")
 

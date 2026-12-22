@@ -12,6 +12,7 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
+	"github.com/tonimelisma/onedrive-go/internal/synctest"
 )
 
 const storeScopeMainDatabaseName = "main"
@@ -232,7 +233,7 @@ func TestReadPathTruthStatus_DerivesReadBoundaryDescendantsFromObservationIssues
 func TestFinalizeInspectorRead_PreservesSuccessfulReadOnCloseError(t *testing.T) {
 	t.Parallel()
 
-	result, err := finalizeInspectorRead("state.db", syncfixture.NewTestLogger(t), true, nil, assert.AnError)
+	result, err := finalizeInspectorRead("state.db", synctest.TestLogger(t), true, nil, assert.AnError)
 	require.NoError(t, err)
 	assert.True(t, result)
 }
@@ -243,7 +244,7 @@ func TestFinalizeInspectorRead_JoinsReadAndCloseErrors(t *testing.T) {
 	readErr := assert.AnError
 	closeErr := context.Canceled
 
-	_, err := finalizeInspectorRead("state.db", syncfixture.NewTestLogger(t), false, readErr, closeErr)
+	_, err := finalizeInspectorRead("state.db", synctest.TestLogger(t), false, readErr, closeErr)
 	require.Error(t, err)
 	require.ErrorIs(t, err, readErr)
 	require.ErrorIs(t, err, closeErr)

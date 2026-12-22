@@ -17,6 +17,7 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncstoretest"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
+	"github.com/tonimelisma/onedrive-go/internal/synctest"
 )
 
 func newTestPermHandler(t *testing.T, checker PermissionChecker) (*permissionHandler, string) {
@@ -50,7 +51,7 @@ func newTestPermHandlerIn(t *testing.T, checker PermissionChecker, syncRoot stri
 		permChecker: checker,
 		syncTree:    syncfixture.MustOpenSyncTree(t, syncRoot),
 		driveID:     driveid.New("test-drive"),
-		logger:      syncfixture.NewTestLogger(t),
+		logger:      synctest.TestLogger(t),
 		readOnlyDir: hooks.readOnlyDirProbe(),
 	}
 }

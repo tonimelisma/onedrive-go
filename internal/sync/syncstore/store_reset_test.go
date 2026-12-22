@@ -14,6 +14,7 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
+	"github.com/tonimelisma/onedrive-go/internal/synctest"
 )
 
 // Validates: R-2.1.3
@@ -21,7 +22,7 @@ func TestResetStateDB_RecreatesFreshCanonicalStore(t *testing.T) {
 	t.Parallel()
 
 	dbPath := filepath.Join(t.TempDir(), "state.db")
-	store, err := NewSyncStore(t.Context(), dbPath, syncfixture.NewTestLogger(t))
+	store, err := NewSyncStore(t.Context(), dbPath, synctest.TestLogger(t))
 	require.NoError(t, err)
 
 	seedObservationIssueRowForTest(t, store, &syncdomain.ObservationIssue{
@@ -39,9 +40,9 @@ func TestResetStateDB_RecreatesFreshCanonicalStore(t *testing.T) {
 	require.NoError(t, os.WriteFile(dbPath+"-wal", []byte("stale wal"), 0o600))
 	require.NoError(t, os.WriteFile(dbPath+"-shm", []byte("stale shm"), 0o600))
 
-	require.NoError(t, ResetStateDB(t.Context(), dbPath, syncfixture.NewTestLogger(t)))
+	require.NoError(t, ResetStateDB(t.Context(), dbPath, synctest.TestLogger(t)))
 
-	reopened, err := OpenSyncStoreForTest(t.Context(), dbPath, syncfixture.NewTestLogger(t), false, nil, Hooks{})
+	reopened, err := OpenSyncStoreForTest(t.Context(), dbPath, synctest.TestLogger(t), false, nil, Hooks{})
 	require.NoError(t, err)
 	t.Cleanup(func() {
 		assert.NoError(t, reopened.Close(context.Background()))
@@ -119,7 +120,7 @@ func TestStateDBFamily_SQLitePairsALogWithADatabaseByNameAlone(t *testing.T) {
 		dbPath := filepath.Join(dir, "created.db")
 		syncfixture.CopyStateFile(t, donorPath+"-wal", dbPath+"-wal")
 
-		store, openErr := NewSyncStore(t.Context(), dbPath, syncfixture.NewTestLogger(t))
+		store, openErr := NewSyncStore(t.Context(), dbPath, synctest.TestLogger(t))
 		require.NoError(t, openErr)
 		t.Cleanup(func() {
 			assert.NoError(t, store.Close(context.Background()))
@@ -139,7 +140,7 @@ func TestStateDBFamily_SQLitePairsALogWithADatabaseByNameAlone(t *testing.T) {
 
 	t.Run("a log beside another database is replayed into it", func(t *testing.T) {
 		dbPath := filepath.Join(dir, "other.db")
-		store, openErr := NewSyncStore(t.Context(), dbPath, syncfixture.NewTestLogger(t))
+		store, openErr := NewSyncStore(t.Context(), dbPath, synctest.TestLogger(t))
 		require.NoError(t, openErr)
 		require.NoError(t, store.Close(context.Background()))
 		syncfixture.CopyStateFile(t, donorPath+"-wal", dbPath+"-wal")

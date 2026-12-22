@@ -16,7 +16,7 @@ import (
 // constants and to the plans they resolve to, and
 // TestDeveloperOnboardingListsEveryVerifyProfile holds the onboarding guide
 // to it.
-const VerifyProfileUsage = "public|pr|quick|lint|platform|e2e|e2e-full|integration|stress|race|seeds|failed-test"
+const VerifyProfileUsage = "public|pr|quick|lint|e2e|e2e-full|integration|stress|race|seeds|failed-test"
 
 // verifyShard is one slice of the short unit tier, `--shard index/count`.
 // A zero value means the whole tier.
@@ -71,7 +71,7 @@ func resolveVerifyShard(plan verifyPlan, spec string) (verifyShard, error) {
 	if spec == "" {
 		return verifyShard{}, nil
 	}
-	if !plan.runQuickChecks && !plan.runPlatformChecks {
+	if !plan.runQuickChecks {
 		return verifyShard{}, errors.New("--shard applies to the quick and platform profiles only")
 	}
 
@@ -129,8 +129,6 @@ func runPRLaneVerification(
 	case plan.runChangedTests:
 		steps = append(steps, verifyStep{name: formatStepName, run: formatStep(plan.checkFormat)})
 		steps = append(steps, repoRuleSteps()...)
-	case plan.runPlatformChecks:
-		steps = append(steps, verifyStep{name: hostBuildStepName, run: runHostBuild})
 	}
 	if len(steps) == 0 {
 		return nil
@@ -143,28 +141,13 @@ func runPRLaneVerification(
 			return runChangedUnitTests(ctx, runner, repoRoot, env, shortUnitTimeout, stdout, stderr)
 		})
 	}
-	if !plan.runQuickChecks && !plan.runPlatformChecks {
+	if !plan.runQuickChecks {
 		return nil
 	}
 
 	return collector.runStep(shortUnitTestsStepName, func() error {
 		return runShortUnitTests(ctx, runner, repoRoot, env, shard, shortUnitTimeout, stdout, stderr)
 	})
-}
-
-// hostBuildStepName names the platform profile's build step, the host build
-// alone.
-const hostBuildStepName verifyStepName = "host-build"
-
-func runHostBuild(ctx context.Context, runner commandRunner, repoRoot string, env []string, stdout, stderr io.Writer) error {
-	if err := writeStatus(stdout, "==> go build\n"); err != nil {
-		return fmt.Errorf("write status: %w", err)
-	}
-	if err := runner.Run(ctx, repoRoot, env, stdout, stderr, "go", "build", "./..."); err != nil {
-		return fmt.Errorf("build: %w", err)
-	}
-
-	return nil
 }
 
 // shortUnitTestsStepName names the short unit tier's step.

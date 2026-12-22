@@ -377,7 +377,7 @@ func TestDevtoolBinary_VerifyRejectsUnknownProfile(t *testing.T) {
 	_, stderr, err := runBinary(t, t.TempDir(), binPath, "verify", "weird")
 	require.Error(t, err)
 	assert.Contains(t, stderr,
-		"usage: devtool verify [public|pr|quick|lint|platform|e2e|e2e-full|integration|stress|race|seeds|failed-test]")
+		"usage: devtool verify [public|pr|quick|lint|e2e|e2e-full|integration|stress|race|seeds|failed-test]")
 }
 
 // Validates: R-6.10.22, R-6.10.25

@@ -32,7 +32,7 @@ func TestSyncStore_ReopensAStoreInAFolderNamedWithURIDelimiters(t *testing.T) {
 	ctx := t.Context()
 	parent := t.TempDir()
 	dbPath := filepath.Join(parent, uriDelimiterFolder, "state.db")
-	logger := syncfixture.NewTestLogger(t)
+	logger := synctest.TestLogger(t)
 	block := syncfixture.TestBlockScope(syncdomain.SKService(), time.Minute, time.Date(2025, 6, 15, 12, 1, 0, 0, time.UTC))
 
 	store, err := NewSyncStore(ctx, dbPath, logger)

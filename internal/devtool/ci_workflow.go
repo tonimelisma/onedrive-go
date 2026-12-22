@@ -31,7 +31,6 @@ const (
 	ciExpressionSuffix     = "}}"
 	ciAlwaysCondition      = "always()"
 	ciEventNameOperand     = "github.event_name"
-	ciVariablePrefix       = "vars."
 	ciHeadRepoPrefix       = "github.event.pull_request.head.repo."
 	ciTestedTreeOperand    = "needs.tested.outputs.tested"
 )
@@ -196,7 +195,7 @@ func evaluateCITerm(term string, event string) (bool, error) {
 	switch {
 	case operand == ciEventNameOperand:
 		return (event == literal) == (operator == "=="), nil
-	case strings.HasPrefix(operand, ciVariablePrefix), strings.HasPrefix(operand, ciHeadRepoPrefix),
+	case strings.HasPrefix(operand, ciHeadRepoPrefix),
 		operand == ciTestedTreeOperand:
 		return true, nil
 	default:

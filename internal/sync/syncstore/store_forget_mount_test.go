@@ -7,7 +7,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
+	"github.com/tonimelisma/onedrive-go/internal/synctest"
 )
 
 // Forgetting one recorded mount point removes that record alone and keeps
@@ -19,7 +19,7 @@ func TestForgetMountBoundary_ForgetsOneRecordAndNothingElse(t *testing.T) {
 	t.Parallel()
 
 	ctx := t.Context()
-	logger := syncfixture.NewTestLogger(t)
+	logger := synctest.TestLogger(t)
 	dbPath := filepath.Join(t.TempDir(), "state.db")
 	store, err := NewSyncStore(ctx, dbPath, logger)
 	require.NoError(t, err)

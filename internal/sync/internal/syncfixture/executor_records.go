@@ -147,15 +147,3 @@ func (r *MemoryExecutorRecords) ClearLocalMoveIntent(ctx context.Context, oldPat
 
 	return nil
 }
-
-// LocalMoveIntents is every recorded local move, old path to new path.
-func (r *MemoryExecutorRecords) LocalMoveIntents() map[string]string {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	moves := make(map[string]string, len(r.moves))
-	for oldPath, newPath := range r.moves {
-		moves[oldPath] = newPath
-	}
-
-	return moves
-}

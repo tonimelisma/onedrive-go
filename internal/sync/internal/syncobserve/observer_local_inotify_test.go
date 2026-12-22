@@ -35,7 +35,7 @@ func TestEstimateDirCount_Empty(t *testing.T) {
 func TestEstimateDirCount_WithFolders(t *testing.T) {
 	t.Parallel()
 
-	bl := syncfixture.NewBaselineForTest([]*syncdomain.BaselineEntry{
+	bl := syncdomain.NewBaselineSnapshot([]*syncdomain.BaselineEntry{
 		{Path: "docs", ItemType: syncdomain.ItemTypeFolder},
 		{Path: "docs/sub", ItemType: syncdomain.ItemTypeFolder},
 		{Path: "file.txt", ItemType: syncdomain.ItemTypeFile},

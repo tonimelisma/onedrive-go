@@ -274,7 +274,7 @@ func (f *verifyFlags) registerProfileFlags(cmd *cobra.Command) {
 		&f.shard,
 		"shard",
 		"",
-		"run one slice of the pr, quick or platform profile's short unit tier, as index/count (for example 1/2)",
+		"run one slice of the pr or quick profile's short unit tier, as index/count (for example 1/2)",
 	)
 	cmd.Flags().StringVar(
 		&f.lintPass,

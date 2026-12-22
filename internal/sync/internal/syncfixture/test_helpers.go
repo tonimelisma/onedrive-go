@@ -861,20 +861,10 @@ func BaselineWith(entries ...*syncdomain.BaselineEntry) *syncdomain.BaselineSnap
 	return syncdomain.NewBaselineSnapshot(entries)
 }
 
-// NewBaselineForTest returns a baseline holding the given entries.
-func NewBaselineForTest(entries []*syncdomain.BaselineEntry) *syncdomain.BaselineSnapshot {
-	return syncdomain.NewBaselineSnapshot(entries)
-}
-
 // TestLogger returns a *slog.Logger wired to t.Log for clean test output.
 func TestLogger(t *testing.T) *slog.Logger {
 	t.Helper()
 	return synctest.TestLogger(t)
-}
-
-func NewTestLogger(tb testing.TB) *slog.Logger {
-	tb.Helper()
-	return synctest.TestLogger(tb)
 }
 
 func SetTestDirPermissions(t *testing.T, path string, perms os.FileMode) {

@@ -16,6 +16,7 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
+	"github.com/tonimelisma/onedrive-go/internal/synctest"
 )
 
 const updatedHash = "h2"
@@ -33,7 +34,7 @@ func TestNewSyncStore_CreatesDB(t *testing.T) {
 	t.Parallel()
 
 	dbPath := filepath.Join(t.TempDir(), "test.db")
-	logger := syncfixture.NewTestLogger(t)
+	logger := synctest.TestLogger(t)
 
 	mgr, err := NewSyncStore(t.Context(), dbPath, logger)
 	require.NoError(t, err)
@@ -66,7 +67,7 @@ func TestSyncStore_Close_CheckpointsWAL(t *testing.T) {
 	t.Parallel()
 
 	dbPath := filepath.Join(t.TempDir(), "test.db")
-	logger := syncfixture.NewTestLogger(t)
+	logger := synctest.TestLogger(t)
 
 	mgr, err := NewSyncStore(t.Context(), dbPath, logger)
 	require.NoError(t, err)
@@ -218,12 +219,12 @@ func TestSyncStore_ReopenPreservesDurableRecoveryTruth(t *testing.T) {
 	now := time.Date(2026, 5, 5, 12, 0, 0, 0, time.UTC)
 	scopeKey := syncdomain.SKPermRemoteWrite("Shared/Docs")
 
-	mgr, err := NewSyncStore(ctx, dbPath, syncfixture.NewTestLogger(t))
+	mgr, err := NewSyncStore(ctx, dbPath, synctest.TestLogger(t))
 	require.NoError(t, err)
 	seedDurableRecoveryTruth(t, ctx, mgr, driveID, scopeKey, now)
 	require.NoError(t, mgr.Close(ctx))
 
-	reopened, err := NewSyncStore(ctx, dbPath, syncfixture.NewTestLogger(t))
+	reopened, err := NewSyncStore(ctx, dbPath, synctest.TestLogger(t))
 	require.NoError(t, err)
 	defer reopened.Close(ctx)
 	assertDurableRecoveryTruth(t, ctx, reopened, scopeKey)
@@ -895,7 +896,7 @@ func TestSchemaBootstrap_Idempotent(t *testing.T) {
 	t.Parallel()
 
 	dbPath := filepath.Join(t.TempDir(), "test.db")
-	logger := syncfixture.NewTestLogger(t)
+	logger := synctest.TestLogger(t)
 
 	// First open: applies canonical schema.
 	mgr1, err := NewSyncStore(t.Context(), dbPath, logger)
@@ -2100,7 +2101,7 @@ func TestCommitMutation_PersistsLocalFilesystemIdentity(t *testing.T) {
 func TestSyncStore_CheckpointReportsFailure(t *testing.T) {
 	t.Parallel()
 
-	mgr, err := NewSyncStore(t.Context(), filepath.Join(t.TempDir(), "test.db"), syncfixture.NewTestLogger(t))
+	mgr, err := NewSyncStore(t.Context(), filepath.Join(t.TempDir(), "test.db"), synctest.TestLogger(t))
 	require.NoError(t, err)
 
 	require.NoError(t, mgr.Checkpoint(t.Context()))
