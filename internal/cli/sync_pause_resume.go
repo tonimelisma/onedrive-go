@@ -39,24 +39,22 @@ func runPauseCommand(ctx context.Context, cc *CLIContext, now func() time.Time, 
 		return fmt.Errorf("choosing the drive to pause: %w", err)
 	}
 
-	if err := config.SetDriveKey(ctx, cc.CfgPath, cid, "paused", "true"); err != nil {
-		return fmt.Errorf("setting paused flag: %w", err)
+	var until time.Time
+	if duration > 0 {
+		until = now().Add(duration)
+	}
+	if err := config.SetDrivePause(ctx, cc.CfgPath, cid, until); err != nil {
+		return fmt.Errorf("record the pause: %w", err)
 	}
 
 	result := pauseJSONOutput{Drive: cid.String(), Paused: true}
-
-	if duration > 0 {
-		until := now().Add(duration)
-		if err := config.SetDriveKey(ctx, cc.CfgPath, cid, "paused_until", until.Format(time.RFC3339)); err != nil {
-			return fmt.Errorf("setting paused_until: %w", err)
-		}
-
+	ends := "you run 'onedrive-go resume'"
+	if !until.IsZero() {
 		result.PausedUntil = until.UTC().Format(time.RFC3339)
-		if !cc.Flags.JSON {
-			cc.Statusf("Paused %s until %s.\n", configuredDriveLabel(cid, &drive), until.Local().Format("Mon Jan 2 15:04"))
-		}
-	} else if !cc.Flags.JSON {
-		cc.Statusf("Paused %s until you run 'onedrive-go resume'.\n", configuredDriveLabel(cid, &drive))
+		ends = until.Local().Format("Mon Jan 2 15:04")
+	}
+	if !cc.Flags.JSON {
+		cc.Statusf("Paused %s until %s.\n", configuredDriveLabel(cid, &drive), ends)
 	}
 
 	cc.Logger.Info("drive paused", slog.String("drive", result.Drive), slog.String("paused_until", result.PausedUntil))
@@ -143,7 +141,7 @@ func resumeSingleDriveWithNow(ctx context.Context, cc *CLIContext, now func() ti
 		cc.Statusf("Drive %s is not paused\n", cid.String())
 	}
 
-	if outcome == resumeOutcomeResumed {
+	if outcome.cleared() {
 		notifyDaemon(ctx, cc)
 	}
 

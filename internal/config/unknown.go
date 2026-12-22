@@ -54,8 +54,8 @@ const (
 func newDriveKeyKinds() map[string]driveKeyKind {
 	return map[string]driveKeyKind{
 		syncDirKey:          driveKeyString,
-		"paused":            driveKeyBool,
-		"paused_until":      driveKeyString,
+		pausedKey:           driveKeyBool,
+		pausedUntilKey:      driveKeyString,
 		displayNameKey:      driveKeyString,
 		"owner":             driveKeyString,
 		"ignored_dirs":      driveKeyStringList,
