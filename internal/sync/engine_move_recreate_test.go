@@ -4482,6 +4482,43 @@ func TestRunOnce_AFileMovedIntoTheFolderThatReplacesItsOwnEndsInOneSync(t *testi
 
 // Validates: R-2.17.6
 //
+// Here photos moved out of archive and archive into photos, while OneDrive
+// renamed archive to docs. The divergent rename keeps OneDrive's name, so
+// archive moves here to docs, out of photos, and photos moves on OneDrive out
+// of docs: each folder leaves the other on its own side, and neither move
+// needs the other. The local move's source, below photos's path here, was read
+// as below the path photos's OneDrive move lands on, and that move's source,
+// below docs on OneDrive, as below the local move's destination: each waited
+// for the other, a cycle dropped on every pass. One sync converges.
+func TestRunOnce_FoldersNestedTheOtherWayOnEachSideConverge(t *testing.T) {
+	t.Parallel()
+
+	remote := newMoveScenarioRemote(driveid.New(syncfixture.EngineTestDriveID))
+	remote.addFolder("item-archive", "root", "archive")
+	remote.addFolder("item-photos", "item-archive", "photos")
+	remote.addFile(t, "item-c", "item-photos", "c.txt", "c\n")
+	eng, syncRoot, logs := newRecreateScenarioEngine(t, remote)
+	downloadsBefore := remote.downloads
+
+	local := scenarioLocalPath(syncRoot)
+	require.NoError(t, os.Rename(local("archive/photos"), local("photos")))
+	require.NoError(t, os.Rename(local("archive"), local("photos/archive")))
+	remote.moveAt(t, "archive", "docs")
+
+	runs, superseded := runScenarioUntilDone(t, eng)
+	assert.Equal(t, 1, runs, "one sync finishes the moves")
+	assert.Zero(t, superseded)
+	want := map[string]string{"docs": "/", "photos": "/", "photos/c.txt": "c\n"}
+	assert.Equal(t, want, remote.tree(), "OneDrive")
+	assert.Equal(t, want, harnessLocalTree(t, syncRoot), "this computer")
+	assert.Zero(t, remote.uploads)
+	assert.Equal(t, downloadsBefore, remote.downloads)
+	assert.NotContains(t, logs.String(), "dependency cycle")
+	requireScenarioQuietPlan(t, eng)
+}
+
+// Validates: R-2.17.6
+//
 // Here archive moved into docs as docs/docs, docs's a.txt into it and docs
 // to archive: a rotation through nesting made on this computer, replayed on
 // OneDrive. a.txt's move there runs after docs's, from the path docs's move

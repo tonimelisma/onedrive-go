@@ -66,6 +66,7 @@ the product fix and the broader tests named, not on a dedicated test.
 | LI-20261221-20 | A file OneDrive made in a folder whose move here was undone waited for the folder it would later sit beside | fixed | product bug | 2026-12-21 | no |
 | LI-20261221-19 | A file OneDrive made where a file moved away here was planned for deletion with its folder | fixed | product bug | 2026-12-21 | no |
 | LI-20261221-22 | A file moved inside a rotation through nesting made here closed a cycle with the rotation's moves on OneDrive | fixed | product bug | 2026-12-21 | no |
+| LI-20261221-23 | Two folders nested the other way on each side never finished moving | fixed | product bug | 2026-12-21 | no |
 | LI-20261221-13 | A synced file whose move failed was copied when a folder took its old path | fixed | product bug | 2026-12-21 | no |
 | LI-20261221-17 | A new folder at a moved file's old path never reached OneDrive when the file's new folder had moved into it | fixed | product bug | 2026-12-21 | no |
 | LI-20261221-18 | A hard link whose name changed only in case never synced when another name of the file was deleted | fixed | product bug | 2026-12-21 | no |
@@ -149,6 +150,25 @@ the product fix and the broader tests named, not on a dedicated test.
 | LI-20260405-03 | Websocket watch tests timed websocket assertions before the steady-state subtree was ready | mitigated | test bug | 2026-04-24 | yes |
 | LI-20260405-02 | Stale root-level E2E artifacts inflated bootstrap and polluted live drives | fixed | test bug | 2026-04-05 | yes |
 | LI-20260403-01 | Live Graph metadata requests stalled before response headers | mitigated | graph quirk | 2026-04-05 | yes |
+
+## LI-20261221-23: Two folders nested the other way on each side never finished moving
+
+- Seen: engine seed 4320165 in a Linux seed sweep of 2026-12-21 (issue 1116):
+  the sides still differed when the test ended, and every pass logged "planner
+  dropped an action caught in a dependency cycle" for the same two moves.
+- Evidence: here a folder moved out of its parent and the parent moved into it,
+  while OneDrive renamed the parent. The divergent rename keeps OneDrive's name,
+  so the parent moved here out of the child, and the child moved on OneDrive out
+  of the parent. The cycle held exactly those two moves.
+- Cause: a move waited for another move whose destination held its source,
+  whatever side each ran on. The local move's source, a path in this computer's
+  tree, lay below the remote move's destination, a path in OneDrive's tree, and
+  the reverse held too: the same paths named different folders on each side, so
+  each move waited for the other on every pass.
+- Fix: only a move on the same side waits for a destination that holds its
+  source (`underMoveDestination`,
+  `TestUnderMoveDestination_AMoveOnTheOtherSideIsNotBelowIt`,
+  `TestRunOnce_FoldersNestedTheOtherWayOnEachSideConverge`).
 
 ## LI-20261221-22: A file moved inside a rotation through nesting made here closed a cycle with the rotation's moves on OneDrive
 
