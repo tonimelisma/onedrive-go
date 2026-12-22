@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"time"
 
 	"github.com/tonimelisma/onedrive-go/internal/humanunit"
@@ -428,9 +429,14 @@ func (o *Orchestrator) handleFinalDrainWatchRunnerEvent(
 		Report:         event.report,
 		Err:            event.err,
 	}
+	// Another shared folder's final drain ends in its own event: here it has
+	// no report, which reads as a failed one.
+	drained := slices.DeleteFunc(decisions.Mounts, func(mount *mountSpec) bool {
+		return mount == nil || mount.id() != event.mountID
+	})
 	finalized, err := o.finalizeSuccessfulFinalDrainMounts(
 		ctx,
-		decisions,
+		drained,
 		[]*MountReport{report},
 		watchParentAckers(runners),
 		childWork,

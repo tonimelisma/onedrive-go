@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -19,6 +20,7 @@ import (
 	"time"
 
 	synccontrol "github.com/tonimelisma/onedrive-go/internal/synccontrol"
+	"github.com/tonimelisma/onedrive-go/internal/synctest"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -1363,6 +1365,47 @@ func TestHandleFinalDrainWatchRunnerEvent_DoesNotAckParentWhenDrainErrs(t *testi
 	publication := childWork.latestFor(mountID(parent.CanonicalID.String()))
 	require.Len(t, publication.RunCommands, 1)
 	assert.Equal(t, syncshortcut.ShortcutChildRunModeFinalDrain, publication.RunCommands[0].Mode)
+}
+
+// Two shared folders were removed online and one's last sync ends: watch mode
+// says nothing about the other, whose own is still running. It said that it
+// keeps the other's local copy.
+//
+// Validates: R-2.4.8
+func TestHandleFinalDrainWatchRunnerEvent_SaysNothingOfADrainStillRunning(t *testing.T) {
+	t.Setenv("XDG_DATA_HOME", t.TempDir())
+
+	parent := testStandaloneMount(t, "personal:watch-two-drains@example.com", "Parent")
+	parentID := mountID(parent.CanonicalID.String())
+	ended := testChildRecord(t, parentID, "binding-ended", "Shortcuts/Ended")
+	ended.Mode = syncshortcut.ShortcutChildRunModeFinalDrain
+	running := testChildRecord(t, parentID, "binding-running", "Shortcuts/Running")
+	running.Mode = syncshortcut.ShortcutChildRunModeFinalDrain
+
+	capture, logger := synctest.NewLogCapture()
+	cfg := testOrchestratorConfig(t, parent)
+	cfg.Runtime.TokenSourceFn = stubTokenSourceFn
+	cfg.Logger = logger
+	orch := NewOrchestrator(cfg)
+	childWork := newParentChildWorkSnapshots()
+	childWork.receive(parentID, processSnapshotForParent(&parent, ended, running))
+
+	parentMounts, err := buildStandaloneMountSpecs(cfg.StandaloneMounts)
+	require.NoError(t, err)
+	decisions, err := orch.buildRuntimeWorkFromParentSnapshots(parentMounts, childWork.forParents(parentMounts))
+	require.NoError(t, err)
+	at := slices.IndexFunc(decisions.Mounts, func(mount *mountSpec) bool { return mount.id().String() == ended.ChildMountID })
+	require.NotEqual(t, -1, at)
+
+	err = orch.handleFinalDrainWatchRunnerEvent(t.Context(), nil, &watchRunner{mount: decisions.Mounts[at]}, watchRunnerEvent{
+		mountID: mountID(ended.ChildMountID),
+		err:     errors.New("sync did not finish"),
+	}, childWork)
+
+	require.ErrorIs(t, err, errFinalDrainKept)
+	notices := keptDrainNotices(capture)
+	require.Len(t, notices, 1)
+	assert.Contains(t, notices[0].Message, "Ended")
 }
 
 // Validates: R-2.4
