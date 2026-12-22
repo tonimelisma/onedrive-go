@@ -402,7 +402,7 @@ func TestDetectCaseCollisions_BaselineCrossCheck(t *testing.T) {
 
 	// Baseline has "File.txt" synced. A new event for "file.txt" arrives.
 	// The new file should collide with the baseline entry.
-	baseline := syncfixture.NewBaselineForTest([]*syncdomain.BaselineEntry{
+	baseline := syncdomain.NewBaselineSnapshot([]*syncdomain.BaselineEntry{
 		{Path: "File.txt", DriveID: driveid.New("d"), ItemID: "id1"},
 	})
 
@@ -440,7 +440,7 @@ func TestDetectCaseCollisions_EmojiOnlyDifferenceCollidesAndNamesBothFiles(t *te
 
 	// Manual test: a.txt retried "graph: conflict" forever against a synced
 	// a😀.txt, because OneDrive ignores the emoji when comparing names.
-	baseline := syncfixture.NewBaselineForTest([]*syncdomain.BaselineEntry{
+	baseline := syncdomain.NewBaselineSnapshot([]*syncdomain.BaselineEntry{
 		{Path: "a\U0001F600.txt", DriveID: driveid.New("d"), ItemID: "id1"},
 	})
 	events := []syncdomain.LocalEntry{{Path: "a.txt"}}
@@ -488,7 +488,7 @@ func TestDetectCaseCollisions_CaseOnlyRenameIsNotACollision(t *testing.T) {
 
 	// mv File.txt file.txt: the baseline still names File.txt, but the scan
 	// no longer finds it on disk, so nothing collides.
-	baseline := syncfixture.NewBaselineForTest([]*syncdomain.BaselineEntry{
+	baseline := syncdomain.NewBaselineSnapshot([]*syncdomain.BaselineEntry{
 		{Path: "File.txt", DriveID: driveid.New("d"), ItemID: "id1"},
 	})
 	events := []syncdomain.LocalEntry{
@@ -509,7 +509,7 @@ func TestDetectCaseCollisions_BaselineExactMatch_NoCollision(t *testing.T) {
 	t.Parallel()
 
 	// Baseline has "File.txt" synced. Event for "File.txt" (same casing) is NOT a collision.
-	baseline := syncfixture.NewBaselineForTest([]*syncdomain.BaselineEntry{
+	baseline := syncdomain.NewBaselineSnapshot([]*syncdomain.BaselineEntry{
 		{Path: "File.txt", DriveID: driveid.New("d"), ItemID: "id1"},
 	})
 
@@ -529,7 +529,7 @@ func TestDetectCaseCollisions_BaselineAndEventCollision(t *testing.T) {
 	// Baseline has "FILE.txt" synced. Two new events: "File.txt" and "file.txt".
 	// All three should be treated as colliders, but only the events are flagged
 	// (baseline entry is already synced and produces no event).
-	baseline := syncfixture.NewBaselineForTest([]*syncdomain.BaselineEntry{
+	baseline := syncdomain.NewBaselineSnapshot([]*syncdomain.BaselineEntry{
 		{Path: "FILE.txt", DriveID: driveid.New("d"), ItemID: "id1"},
 	})
 
@@ -548,7 +548,7 @@ func TestDetectCaseCollisions_BaselineInSubdir(t *testing.T) {
 	t.Parallel()
 
 	// Baseline has "docs/Report.md". Event for "docs/report.md" — collision.
-	baseline := syncfixture.NewBaselineForTest([]*syncdomain.BaselineEntry{
+	baseline := syncdomain.NewBaselineSnapshot([]*syncdomain.BaselineEntry{
 		{Path: "docs/Report.md", DriveID: driveid.New("d"), ItemID: "id1"},
 	})
 

@@ -54,7 +54,6 @@ const (
 	VerifyPR          VerifyProfile = "pr"
 	VerifyQuick       VerifyProfile = "quick"
 	VerifyLint        VerifyProfile = "lint"
-	VerifyPlatform    VerifyProfile = "platform"
 	VerifyE2E         VerifyProfile = "e2e"
 	VerifyE2EFull     VerifyProfile = "e2e-full"
 	VerifyIntegration VerifyProfile = "integration"
@@ -254,15 +253,14 @@ type verifyPlan struct {
 	// runChangedTests runs format, the repository rules and the short tests of
 	// the packages changed against origin/main (changedTestPackages), and no
 	// build, vet or other package's tests: the pr profile's local check.
-	runChangedTests   bool
-	runPlatformChecks bool
-	runE2E            bool
-	runE2EFull        bool
-	runIntegration    bool
-	runStress         bool
-	runRace           bool
-	runSeeds          bool
-	runFailedTest     bool
+	runChangedTests bool
+	runE2E          bool
+	runE2EFull      bool
+	runIntegration  bool
+	runStress       bool
+	runRace         bool
+	runSeeds        bool
+	runFailedTest   bool
 	// checkFormat makes the format step list instead of rewrite (--check-format).
 	checkFormat bool
 	// lintPasses are the golangci-lint passes of the lint step: every pass,
@@ -444,10 +442,6 @@ func resolveVerifyPlan(profile VerifyProfile) (verifyPlan, error) {
 	case VerifyLint:
 		return verifyPlan{
 			runLint: true,
-		}, nil
-	case VerifyPlatform:
-		return verifyPlan{
-			runPlatformChecks: true,
 		}, nil
 	case VerifyE2E:
 		return verifyPlan{
@@ -995,7 +989,6 @@ func verifyStepNames() []verifyStepName {
 		requirementTraceabilityStepName,
 		markdownLinksStepName,
 		buildStepName,
-		hostBuildStepName,
 		taggedVetStepName,
 		unitTestsStepName,
 		coverageStepName,
@@ -1037,7 +1030,7 @@ func (name verifyStepName) runsGoTest() bool {
 		return true
 	case formatStepName, lintStepName, workflowLintStepName, outputBoundariesStepName, testConventionsStepName,
 		specGovernsStepName, undefinedLabelsStepName,
-		mutexOwnershipDocsStepName, requirementTraceabilityStepName, markdownLinksStepName, buildStepName, hostBuildStepName,
+		mutexOwnershipDocsStepName, requirementTraceabilityStepName, markdownLinksStepName, buildStepName,
 		taggedVetStepName, coverageStepName, fullE2ECompileStepName, fullE2EDiscoveryStepName:
 		return false
 	}

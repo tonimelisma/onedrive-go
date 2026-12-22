@@ -1392,7 +1392,7 @@ const nightlyBoundWorkflow = `jobs:
     concurrency:
       group: live-account-e2e
       cancel-in-progress: false
-    if: vars.AZURE_CLIENT_ID != '' && github.event_name != 'push'
+    if: needs.tested.outputs.tested != 'true' && github.event_name != 'push'
   nightly-report:
     timeout-minutes: 10
     needs: [verify, e2e]

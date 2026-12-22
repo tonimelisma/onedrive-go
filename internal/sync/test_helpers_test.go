@@ -18,6 +18,7 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncstoretest"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncstore"
+	"github.com/tonimelisma/onedrive-go/internal/synctest"
 )
 
 // makeReadOnlyForTest takes the owner's write access from dir, so nothing in
@@ -70,7 +71,7 @@ func TestNewTestStore_TemplateMatchesFreshStore(t *testing.T) {
 	t.Parallel()
 
 	freshPath := filepath.Join(t.TempDir(), "fresh.db")
-	fresh, err := syncstore.OpenSyncStoreForTest(t.Context(), freshPath, syncfixture.NewTestLogger(t), true, nil,
+	fresh, err := syncstore.OpenSyncStoreForTest(t.Context(), freshPath, synctest.TestLogger(t), true, nil,
 		syncstoretest.WithRawDB(t, syncstore.Hooks{}))
 	require.NoError(t, err)
 	t.Cleanup(func() {

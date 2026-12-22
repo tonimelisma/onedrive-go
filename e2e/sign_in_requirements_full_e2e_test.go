@@ -16,14 +16,14 @@ import (
 	"github.com/tonimelisma/onedrive-go/testutil"
 )
 
-type w7LiveAuthRequirement struct {
+type liveAuthRequirement struct {
 	Email     string `json:"email"`
 	DriveType string `json:"drive_type"`
 	Reason    string `json:"reason"`
 	StateDBs  int    `json:"state_dbs"`
 }
 
-type w7LiveStatusOutput struct {
+type liveStatusOutput struct {
 	Accounts []struct {
 		Email          string `json:"email"`
 		SignInRequired *struct {
@@ -37,13 +37,13 @@ type w7LiveStatusOutput struct {
 	} `json:"accounts"`
 }
 
-type w7LiveDriveListOutput struct {
-	Configured            []struct{}              `json:"configured"`
-	Available             []struct{}              `json:"available"`
-	AccountsRequiringAuth []w7LiveAuthRequirement `json:"accounts_requiring_auth"`
+type liveDriveListOutput struct {
+	Configured            []struct{}            `json:"configured"`
+	Available             []struct{}            `json:"available"`
+	AccountsRequiringAuth []liveAuthRequirement `json:"accounts_requiring_auth"`
 }
 
-type w7LiveSharedOutput struct {
+type liveSharedOutput struct {
 	Items []struct {
 		Selector      string `json:"selector"`
 		Type          string `json:"type"`
@@ -51,7 +51,7 @@ type w7LiveSharedOutput struct {
 		RemoteDriveID string `json:"remote_drive_id"`
 		RemoteItemID  string `json:"remote_item_id"`
 	} `json:"items"`
-	AccountsRequiringAuth []w7LiveAuthRequirement `json:"accounts_requiring_auth"`
+	AccountsRequiringAuth []liveAuthRequirement `json:"accounts_requiring_auth"`
 	AccountsDegraded      []struct {
 		Email     string `json:"email"`
 		DriveType string `json:"drive_type"`
@@ -96,7 +96,7 @@ func TestE2E_Logout_PreservesOfflineAccountCatalog(t *testing.T) {
 	stdout, stderr, err = runCLICore(t, cfgPath, env, "", "status", "--json")
 	require.NoErrorf(t, err, "offline status should still succeed after logout\nstdout: %s\nstderr: %s", printable(stdout), printable(stderr))
 
-	var statusAfterLogout w7LiveStatusOutput
+	var statusAfterLogout liveStatusOutput
 	require.NoError(t, json.Unmarshal([]byte(stdout), &statusAfterLogout))
 	var loggedOutAccountFound bool
 	for i := range statusAfterLogout.Accounts {
@@ -125,7 +125,7 @@ func requireReadyAccountBeforeLogout(t *testing.T, cfgPath string, env map[strin
 		t, cfgPath, env, "", "status", "--json",
 	)
 
-	var beforeLogout w7LiveStatusOutput
+	var beforeLogout liveStatusOutput
 	require.NoError(t, json.Unmarshal([]byte(stdout), &beforeLogout))
 	var configuredBeforeLogout *struct {
 		Email          string `json:"email"`
@@ -158,7 +158,7 @@ func assertDriveListRequiresLoginAfterLogout(t *testing.T, cfgPath string, env m
 	stdout, stderr, err := runCLICore(t, cfgPath, env, "", "drive", "list", "--json")
 	require.NoErrorf(t, err, "drive list should still succeed after logout\nstdout: %s\nstderr: %s", printable(stdout), printable(stderr))
 
-	var driveListAfterLogout w7LiveDriveListOutput
+	var driveListAfterLogout liveDriveListOutput
 	require.NoError(t, json.Unmarshal([]byte(stdout), &driveListAfterLogout))
 	// A count, not the list: its entries name the drives.
 	configuredAfterLogout := len(driveListAfterLogout.Configured)
@@ -196,7 +196,7 @@ func TestE2E_SharedRead_JSON_RecipientListingUsesLiveAccountCatalog(t *testing.T
 		"--json",
 	)
 
-	var listing w7LiveSharedOutput
+	var listing liveSharedOutput
 	require.NoError(t, json.Unmarshal([]byte(stdout), &listing))
 	// Counts, not the lists: their entries name the accounts.
 	requiringAuthCount := len(listing.AccountsRequiringAuth)

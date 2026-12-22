@@ -9,7 +9,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
+	"github.com/tonimelisma/onedrive-go/internal/synctest"
 )
 
 // writeStoreAtGeneration creates a canonical store at dbPath whose marker
@@ -17,7 +17,7 @@ import (
 func writeStoreAtGeneration(t *testing.T, dbPath string, generation int) {
 	t.Helper()
 
-	store, err := NewSyncStore(t.Context(), dbPath, syncfixture.NewTestLogger(t))
+	store, err := NewSyncStore(t.Context(), dbPath, synctest.TestLogger(t))
 	require.NoError(t, err)
 	requireStoreTestExec(t, store, `UPDATE store_metadata SET schema_generation = ?`, generation)
 	require.NoError(t, store.Close(t.Context()))
@@ -35,7 +35,7 @@ func TestOpenEngineSyncStore_RebuildThatCannotDeleteKeepsTheOlderStore(t *testin
 	diskErr := errors.New("input/output error")
 	failing := Hooks{RemoveStoreFiles: func(string) error { return diskErr }}
 
-	store, err := OpenEngineSyncStore(t.Context(), dbPath, syncfixture.NewTestLogger(t), nil, failing)
+	store, err := OpenEngineSyncStore(t.Context(), dbPath, synctest.TestLogger(t), nil, failing)
 	require.Error(t, err)
 	require.Nil(t, store)
 	require.ErrorIs(t, err, diskErr)
@@ -43,7 +43,7 @@ func TestOpenEngineSyncStore_RebuildThatCannotDeleteKeepsTheOlderStore(t *testin
 	assert.False(t, IsStateStoreIncompatible(err), "a failed delete is not a store a reset would fix")
 	assert.FileExists(t, dbPath, "a failed rebuild keeps the older store")
 
-	store, err = OpenEngineSyncStore(t.Context(), dbPath, syncfixture.NewTestLogger(t), nil, Hooks{})
+	store, err = OpenEngineSyncStore(t.Context(), dbPath, synctest.TestLogger(t), nil, Hooks{})
 	require.NoError(t, err, "the next start rebuilds the store")
 	metadata, err := readStoreCompatibilityMetadata(t.Context(), store.db)
 	require.NoError(t, err)
@@ -75,7 +75,7 @@ func TestReadDriveStatusSnapshot_NamesAStoreAnotherVersionWrote(t *testing.T) {
 			before, err := os.ReadFile(dbPath) //nolint:gosec // test-owned temp path
 			require.NoError(t, err)
 
-			_, err = ReadDriveStatusSnapshot(t.Context(), dbPath, syncfixture.NewTestLogger(t))
+			_, err = ReadDriveStatusSnapshot(t.Context(), dbPath, synctest.TestLogger(t))
 			var refusal *StateStoreIncompatibleError
 			require.ErrorAs(t, err, &refusal)
 			assert.Equal(t, tc.want, refusal.Reason)
@@ -96,6 +96,6 @@ func TestReadDriveStatusSnapshot_CurrentGenerationReads(t *testing.T) {
 	dbPath := filepath.Join(t.TempDir(), "state.db")
 	writeStoreAtGeneration(t, dbPath, currentSyncStoreGeneration)
 
-	_, err := ReadDriveStatusSnapshot(t.Context(), dbPath, syncfixture.NewTestLogger(t))
+	_, err := ReadDriveStatusSnapshot(t.Context(), dbPath, synctest.TestLogger(t))
 	require.NoError(t, err)
 }

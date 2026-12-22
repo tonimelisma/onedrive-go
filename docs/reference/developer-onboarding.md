@@ -562,7 +562,6 @@ Every profile, as `go run ./cmd/devtool verify --help` lists them:
 - `quick`: format, build, the tagged vets, the repository rules and the short
   unit tier (`go test -short`), shardable with `--shard`
 - `lint`: the linter and the workflow lint
-- `platform`: the host build and the short unit tier
 - `e2e`: the fast live suite, the per-PR smoke lane
 - `e2e-full`: the full live suite
 - `integration`: the Graph integration tier
@@ -610,7 +609,7 @@ The file-family split inside `internal/devtool` is also worth knowing:
 | File family | Role |
 | --- | --- |
 | `verify.go`, `verify_e2e.go`, `verify_stress.go`, `verify_coverage.go`, `verify_summary.go` | Verification profile orchestration, E2E orchestration, stress profiles, the coverage gate (its number is read from R-6.10.4), summaries |
-| `verify_quick.go`, `verify_test_match.go` | The per-PR lane (the quick, lint, platform and pr profiles and test sharding); the empty-run guard every go test step goes through |
+| `verify_quick.go`, `verify_test_match.go` | The per-PR lane (the quick, lint and pr profiles and test sharding); the empty-run guard every go test step goes through |
 | `verify_race.go`, `verify_seeds.go`, `seed_replay.go` | The race profile; the seeds profile, its nightly start seed and the seeded families' table; the reading of the model tests' `seed-replay:` lines |
 | `verify_failed.go`, `go_test_log.go` | The failed-test profile; the one reader of go test logs, raw or `-json` |
 | `nightly.go`, `nightly_verdict.go`, `nightly_report.go`, `nightly_seed_issues.go` | The nightly claims and check; the verdict rule of a scheduled run; the nightly's commit status and issue; the failing seeds' issues |

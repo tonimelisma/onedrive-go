@@ -12,7 +12,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
+	"github.com/tonimelisma/onedrive-go/internal/synctest"
 )
 
 // Validates: R-2.5.6, R-2.3.2
@@ -80,7 +80,7 @@ func requireNewSyncStoreRefusesSchema(t *testing.T, ddl string) {
 	require.NoError(t, err)
 	require.NoError(t, db.Close())
 
-	store, err := NewSyncStore(t.Context(), dbPath, syncfixture.NewTestLogger(t))
+	store, err := NewSyncStore(t.Context(), dbPath, synctest.TestLogger(t))
 	require.Error(t, err)
 	require.Nil(t, store)
 	require.ErrorIs(t, err, errIncompatibleSchema)
