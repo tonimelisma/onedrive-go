@@ -42,7 +42,6 @@ func expectedDriveSchemaKeys() []string {
 		"ignored_dirs",
 		"ignored_paths",
 		"included_dirs",
-		"owner",
 		"paused",
 		"paused_until",
 		"sync_dir",

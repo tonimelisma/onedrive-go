@@ -226,5 +226,5 @@ func TestID_Equal_ZeroValues(t *testing.T) {
 }
 
 func TestIsValidDriveType_Shared(t *testing.T) {
-	assert.True(t, IsValidDriveType("shared"))
+	assert.True(t, isValidDriveType("shared"))
 }
