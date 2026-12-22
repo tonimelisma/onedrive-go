@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"testing"
 	"unicode"
 
 	"github.com/stretchr/testify/assert"
@@ -402,20 +403,49 @@ func (r *modelRun) caseVariantCreate(label string) []syncfixture.ModelEdit {
 	r.logf("case variants: local create %s, remote create %s", name, variant)
 
 	r.afterFirstPass = func() []syncfixture.ModelEdit {
-		at := r.findCaseVariant(name, localContent)
-		data, err := os.ReadFile(r.localAbs(at))
-		require.NoError(r.t, err, "%s: the local case variant %s must survive the collision; %s", label, at, r.failureContext())
-		assert.Equal(r.t, localContent, string(data), "%s: the local case variant %s was overwritten; %s", label, at, r.failureContext())
-		resolved := r.freeResolvedName(at)
-		require.NoError(r.t, os.Rename(r.localAbs(at), r.localAbs(resolved)))
-		r.logf("user renames the local case variant %s -> %s", at, resolved)
-		return []syncfixture.ModelEdit{{Side: syncfixture.ModelLocalSide, Kind: syncfixture.ModelOpMove, Path: at, To: resolved}}
+		return r.resolveCaseVariant(label, name, localContent)
 	}
 
 	return []syncfixture.ModelEdit{
 		{Side: syncfixture.ModelLocalSide, Kind: syncfixture.ModelOpCreateFile, Path: name, Content: localContent},
 		{Side: syncfixture.ModelRemoteSide, Kind: syncfixture.ModelOpCreateFile, Path: variant, Content: remoteContent},
 	}
+}
+
+// resolveCaseVariant checks, after the first pass, that the local file of a
+// case-variant pair kept its content, and renames it as the user the engine
+// asks to "rename one of them". A folder above it that the engine kept apart
+// as a conflict copy (a new folder here at the path of a synced folder whose
+// move OneDrive's won) carries the file out of the collision: it is then
+// found inside that copy and needs no rename.
+func (r *modelRun) resolveCaseVariant(label, name, localContent string) []syncfixture.ModelEdit {
+	if keptApart := modelKeptApartCopy(r.localTree(), name, localContent); keptApart != "" {
+		r.logf("the local case variant %s is kept apart at %s", name, keptApart)
+		return nil
+	}
+	at := r.findCaseVariant(name, localContent)
+	data, err := os.ReadFile(r.localAbs(at))
+	require.NoError(r.t, err, "%s: the local case variant %s must survive the collision; %s", label, at, r.failureContext())
+	assert.Equal(r.t, localContent, string(data), "%s: the local case variant %s was overwritten; %s", label, at, r.failureContext())
+	resolved := r.freeResolvedName(at)
+	require.NoError(r.t, os.Rename(r.localAbs(at), r.localAbs(resolved)))
+	r.logf("user renames the local case variant %s -> %s", at, resolved)
+
+	return []syncfixture.ModelEdit{{Side: syncfixture.ModelLocalSide, Kind: syncfixture.ModelOpMove, Path: at, To: resolved}}
+}
+
+// modelKeptApartCopy is the path in tree, if any, of the file name with
+// content inside a conflict copy of a folder above it: name with that
+// folder's conflict stamp added.
+func modelKeptApartCopy(tree map[string]string, name, content string) string {
+	for p, held := range tree {
+		if held == content && p != name && strings.Contains(path.Dir(p), modelConflictMarker) &&
+			modelConflictStamp.ReplaceAllString(p, "") == name {
+			return p
+		}
+	}
+
+	return ""
 }
 
 // findCaseVariant is where the user finds the local case variant made at
@@ -580,4 +610,24 @@ func localFSIsCaseSensitive(dir string) bool {
 	_, err := os.Stat(filepath.Join(dir, "CASE-PROBE"))
 
 	return os.IsNotExist(err)
+}
+
+// Validates: R-2.12.1
+//
+// A local file of a case-variant pair whose folder the engine kept apart as a
+// conflict copy is found in that copy, out of the collision, and the model
+// renames nothing (seed 3810014: a new folder here at the path of a synced
+// folder whose move OneDrive's won).
+func TestModel_ACaseVariantKeptApartInItsFoldersConflictCopyNeedsNoRename(t *testing.T) {
+	t.Parallel()
+
+	syncRoot := t.TempDir()
+	syncfixture.WriteLocalFile(t, syncRoot, filepath.FromSlash("photos.conflict-20000101-060600/a.txt"), "local\n")
+	run := &modelRun{t: t, seed: 1, syncRoot: syncRoot}
+
+	assert.Empty(t, run.resolveCaseVariant("batch 1", "photos/a.txt", "local\n"))
+	assert.Equal(t, map[string]string{
+		"photos.conflict-20000101-060600":       syncfixture.ModelFolderSentinel,
+		"photos.conflict-20000101-060600/a.txt": "local\n",
+	}, run.localTree())
 }
