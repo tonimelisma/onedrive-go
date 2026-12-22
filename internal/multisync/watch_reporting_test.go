@@ -257,6 +257,30 @@ func TestHandleWatchRunnerEvent_HealthyRunResetsBackoff(t *testing.T) {
 	assert.Equal(t, int32(3), h.starts.Load())
 }
 
+// A drive removed while it waits to restart starts clean when it is added
+// again: at once, with the first wait, and its failure is news.
+//
+// Validates: R-2.8.11
+func TestHandleWatchRunnerEvent_ADriveRemovedWhileItWaitsStartsClean(t *testing.T) {
+	h := newBackoffHarness(t)
+	failure := errors.New("sync: initial sync failed: database is locked")
+
+	h.reconcile()
+	h.exit(failure)
+	mounts := h.orch.cfg.StandaloneMounts
+	h.orch.cfg.StandaloneMounts = nil
+	h.reconcile()
+	h.orch.cfg.StandaloneMounts = mounts
+	h.reconcile()
+	require.Equal(t, int32(2), h.starts.Load(), "added again, it does not wait")
+
+	h.exit(failure)
+	assert.Equal(t, []string{
+		"Stopped syncing Backoff; retrying in 5 s",
+		"Stopped syncing Backoff; retrying in 5 s",
+	}, h.stopWarnings())
+}
+
 // The RunWatch loop itself wakes up for a backed-off restart; it does not wait
 // for the next five-minute reconcile tick.
 //

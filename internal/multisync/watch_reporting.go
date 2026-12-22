@@ -3,6 +3,7 @@ package multisync
 import (
 	"errors"
 	"log/slog"
+	"maps"
 	"slices"
 	"strconv"
 	"time"
@@ -321,8 +322,12 @@ func (o *Orchestrator) releaseRunnerRestartWaits() {
 	}
 }
 
-// forgetRunnerRestart drops backoff state for a mount that is no longer
-// selected, so re-adding it later starts clean.
-func (o *Orchestrator) forgetRunnerRestart(id mountID) {
-	delete(o.watchReports().restarts, id)
+// forgetUnselectedRestarts drops the backoff state of every mount that is no
+// longer to run, whether it was running or waiting to restart, so adding it
+// again starts clean.
+func (o *Orchestrator) forgetUnselectedRestarts(runnable map[mountID]*mountSpec) {
+	maps.DeleteFunc(o.watchReports().restarts, func(id mountID, _ *runnerRestartState) bool {
+		_, selected := runnable[id]
+		return !selected
+	})
 }
