@@ -449,6 +449,37 @@ func TestOpenBrowser_StartsValidatedCommand(t *testing.T) {
 	}, eventWait, 25*time.Millisecond, "the browser command did not receive the URL")
 }
 
+// The launcher can start and then fail, with no display for one, which the
+// login never sees: the address is printed whatever the launch did, under
+// --quiet too.
+//
+// Validates: R-3.1.2
+func TestOpenSignInPage_AlwaysPrintsTheAddress(t *testing.T) {
+	command, err := browserOpenCommand(runtime.GOOS)
+	if err != nil {
+		t.Skipf("unsupported platform for browser launch test: %v", err)
+	}
+
+	const executablePerms = 0o755
+	const authURL = "https://login.microsoftonline.com/common/oauth2/v2.0/authorize?client_id=test"
+
+	failing := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(failing, command), []byte("#!/bin/sh\nexit 3\n"), executablePerms))
+
+	for name, path := range map[string]string{"the launcher fails": failing, "no launcher": t.TempDir()} {
+		t.Run(name, func(t *testing.T) {
+			t.Setenv("PATH", path)
+
+			var status bytes.Buffer
+			cc := &CLIContext{Flags: CLIFlags{Quiet: true}, StatusWriter: &status, Logger: slog.New(slog.DiscardHandler)}
+			openErr := cc.openSignInPage(t.Context(), authURL)
+
+			assert.Equal(t, path != failing, openErr != nil)
+			assert.Contains(t, status.String(), authURL)
+		})
+	}
+}
+
 func TestOpenBrowser_CommandStartFailure(t *testing.T) {
 	_, err := browserOpenCommand(runtime.GOOS)
 	if err != nil {

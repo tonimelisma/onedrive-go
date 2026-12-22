@@ -138,7 +138,7 @@ type callbackResult struct {
 //  6. Returns a TokenSource for use with Client
 //
 // openURL is called with the authorization URL; the CLI uses it to launch the
-// default browser and owns any user-facing fallback output if opening fails.
+// default browser and owns what the user is told, the URL included.
 //
 // authHTTP sends the code exchange and the returned source's refreshes; the
 // browser, not authHTTP, follows the authorization URL. As for Login, ctx

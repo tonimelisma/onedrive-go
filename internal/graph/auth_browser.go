@@ -219,14 +219,14 @@ func (s *callbackServer) shutdown(ctx context.Context, logger *slog.Logger) {
 	<-s.done
 }
 
-// launchBrowser attempts to open the auth URL. The openURL callback owns any
-// user-facing fallback because the CLI owns terminal output formatting.
+// launchBrowser attempts to open the auth URL. The openURL callback also
+// shows the user the URL, because the CLI owns terminal output formatting.
 func launchBrowser(ctx context.Context, authURL string, openURL func(context.Context, string) error, logger *slog.Logger) {
 	logger.Info("opening browser for authorization")
 
 	if openErr := openURL(ctx, authURL); openErr != nil {
-		// Debug only: the openURL callback already told the user to open
-		// the URL by hand, which is the report that matters.
+		// Debug only: the openURL callback already showed the user the URL
+		// to open by hand, which is the report that matters.
 		logger.Debug("failed to open browser",
 			slog.Any("error", openErr),
 		)
