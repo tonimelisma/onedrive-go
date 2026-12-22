@@ -150,15 +150,9 @@ func (overlay statusPerfOverlay) lookup(mountID string) (*perf.Snapshot, string)
 	return nil, statusPerfUnavailableCollecting
 }
 
+// hasPersistentStatusData reports whether the drive's stored state holds
+// anything to show.
 func (ss *syncStateInfo) hasPersistentStatusData() bool {
-	if ss == nil {
-		return false
-	}
-
-	return ss.hasPersistentSummaryData()
-}
-
-func (ss *syncStateInfo) hasPersistentSummaryData() bool {
 	return ss.FileCount > 0 ||
 		ss.ConditionCount > 0 ||
 		len(ss.Conditions) > 0 ||

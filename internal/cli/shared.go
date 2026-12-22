@@ -222,9 +222,6 @@ func sharedOwnerLabel(item *sharedListItem) string {
 	if item.SharedByName != "" {
 		return item.SharedByName
 	}
-	if item.OwnerIdentityStatus == sharedOwnerIdentityStatusUnavailableRetryable {
-		return sharedOwnerUnavailableRetryLaterText
-	}
 
 	return sharedOwnerUnavailableRetryLaterText
 }

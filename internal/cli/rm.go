@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"path"
 
 	"github.com/spf13/cobra"
 
@@ -112,7 +111,7 @@ func confirmRmParentVisibility(
 	session rmParentVisibilitySession,
 	remotePath string,
 ) error {
-	parentPath := removableParentPath(remotePath)
+	parentPath := parentRemotePath(remotePath)
 	if parentPath == "" {
 		return nil
 	}
@@ -181,18 +180,4 @@ func writeRmStatus(cc *CLIContext, remotePath string, deleteMode rmDeleteMode) {
 	case rmDeleteRecycleBin:
 		cc.Statusf("Deleted %s (moved to recycle bin)\n", remotePath)
 	}
-}
-
-func removableParentPath(remotePath string) string {
-	clean := driveops.CleanRemotePath(remotePath)
-	if clean == "" {
-		return ""
-	}
-
-	parent := path.Dir(clean)
-	if parent == "." || parent == "/" || parent == "" {
-		return ""
-	}
-
-	return parent
 }

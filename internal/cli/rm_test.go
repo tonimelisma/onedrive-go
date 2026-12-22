@@ -340,9 +340,9 @@ func TestConfirmRmParentVisibility_FailsOnNonVisibilityError(t *testing.T) {
 func TestRemovableParentPath(t *testing.T) {
 	t.Parallel()
 
-	assert.Empty(t, removableParentPath("/old-report.pdf"))
-	assert.Equal(t, "docs", removableParentPath("/docs/old-report.pdf"))
-	assert.Equal(t, "docs/sub", removableParentPath("/docs/sub/report.pdf"))
+	assert.Empty(t, parentRemotePath("/old-report.pdf"))
+	assert.Equal(t, "docs", parentRemotePath("/docs/old-report.pdf"))
+	assert.Equal(t, "docs/sub", parentRemotePath("/docs/sub/report.pdf"))
 }
 
 // Validates: R-1.4.5

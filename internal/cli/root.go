@@ -40,8 +40,8 @@ const (
 	watchCommandPerfUpdateInterval = 5 * time.Minute
 )
 
-// CLIFlags contains parsed CLI flag values. Populated in Phase 1 of
-// PersistentPreRunE from Cobra flag bindings. All commands (including auth)
+// CLIFlags contains parsed CLI flag values. Cobra parses the
+// root flags into it (bindRootFlags). All commands (including auth)
 // access flags through this struct — no global mutable state.
 type CLIFlags struct {
 	ConfigPath string
@@ -51,28 +51,6 @@ type CLIFlags struct {
 	Verbose    bool
 	Debug      bool
 	Quiet      bool
-}
-
-type rootFlagBindings struct {
-	configPath string
-	account    string
-	drive      []string
-	json       bool
-	verbose    bool
-	debug      bool
-	quiet      bool
-}
-
-func (b rootFlagBindings) cliFlags() CLIFlags {
-	return CLIFlags{
-		ConfigPath: b.configPath,
-		Account:    b.account,
-		Drive:      b.drive,
-		JSON:       b.json,
-		Verbose:    b.verbose,
-		Debug:      b.debug,
-		Quiet:      b.quiet,
-	}
 }
 
 // SingleDrive returns the single --drive selector, or "" if none was provided.
@@ -328,16 +306,11 @@ func interactiveMountSessionConfigFromResolvedDrive(rd *config.ResolvedDrive) (*
 		return nil, fmt.Errorf("token owner for drive %q: %w", rd.CanonicalID, err)
 	}
 
-	accountEmail := rd.CanonicalID.Email()
-	if accountEmail == "" {
-		accountEmail = tokenOwnerCanonical.Email()
-	}
-
 	return &driveops.MountSessionConfig{
 		TokenOwnerCanonical: tokenOwnerCanonical,
 		DriveID:             rd.DriveID,
 		RemoteRootItemID:    rd.RemoteRootItemID,
-		AccountEmail:        accountEmail,
+		AccountEmail:        rd.CanonicalID.Email(),
 	}, nil
 }
 
@@ -402,7 +375,7 @@ func commandNeedsNoAccount(cmd *cobra.Command) bool {
 func initializeCLIContext(
 	cmd *cobra.Command,
 	args []string,
-	bindings rootFlagBindings,
+	flags CLIFlags,
 	outputWriter io.Writer,
 	statusWriter io.Writer,
 ) error {
@@ -416,7 +389,6 @@ func initializeCLIContext(
 		return nil
 	}
 
-	flags := bindings.cliFlags()
 	// Finding the config file logs before the log settings are known, so
 	// those records wait in a buffer and go through the command logger once
 	// it is built: same console rules, and into the log file too.
@@ -512,16 +484,16 @@ func initializeResolvedCLIContext(cmd *cobra.Command, cc *CLIContext) error {
 	return nil
 }
 
-func bindRootFlags(cmd *cobra.Command, bindings *rootFlagBindings) {
-	cmd.PersistentFlags().StringVar(&bindings.configPath, "config", "", "config file path")
-	cmd.PersistentFlags().StringVar(&bindings.account, "account", "",
+func bindRootFlags(cmd *cobra.Command, flags *CLIFlags) {
+	cmd.PersistentFlags().StringVar(&flags.ConfigPath, "config", "", "config file path")
+	cmd.PersistentFlags().StringVar(&flags.Account, "account", "",
 		"account email, or account ID when two accounts share it (e.g., user@example.com, business:user@example.com)")
-	cmd.PersistentFlags().StringArrayVar(&bindings.drive, "drive", nil,
+	cmd.PersistentFlags().StringArrayVar(&flags.Drive, "drive", nil,
 		"drive selector (canonical ID, display name, or partial match); repeatable for sync")
-	cmd.PersistentFlags().BoolVar(&bindings.json, "json", false, "output in JSON format")
-	cmd.PersistentFlags().BoolVarP(&bindings.verbose, "verbose", "v", false, "show detailed output")
-	cmd.PersistentFlags().BoolVar(&bindings.debug, "debug", false, "enable debug logging (HTTP requests, config resolution)")
-	cmd.PersistentFlags().BoolVarP(&bindings.quiet, "quiet", "q", false, "suppress informational output")
+	cmd.PersistentFlags().BoolVar(&flags.JSON, "json", false, "output in JSON format")
+	cmd.PersistentFlags().BoolVarP(&flags.Verbose, "verbose", "v", false, "show detailed output")
+	cmd.PersistentFlags().BoolVar(&flags.Debug, "debug", false, "enable debug logging (HTTP requests, config resolution)")
+	cmd.PersistentFlags().BoolVarP(&flags.Quiet, "quiet", "q", false, "suppress informational output")
 	cmd.MarkFlagsMutuallyExclusive("verbose", "debug", "quiet")
 }
 
@@ -529,7 +501,7 @@ func newRootCmdWithWriters(outputWriter, statusWriter io.Writer) *cobra.Command 
 	outputWriter = outputWriterOrDefault(outputWriter)
 	statusWriter = statusWriterOrDefault(statusWriter)
 
-	var bindings rootFlagBindings
+	var flags CLIFlags
 
 	cmd := &cobra.Command{
 		Use:           "onedrive-go",
@@ -546,14 +518,14 @@ func newRootCmdWithWriters(outputWriter, statusWriter io.Writer) *cobra.Command 
 				return &usageError{commandPath: cmd.CommandPath(), err: err}
 			}
 
-			return initializeCLIContext(cmd, args, bindings, outputWriter, statusWriter)
+			return initializeCLIContext(cmd, args, flags, outputWriter, statusWriter)
 		},
 	}
 
 	// cobra writes the help text itself, to the command's own output stream.
 	cmd.SetOut(outputWriter)
 
-	bindRootFlags(cmd, &bindings)
+	bindRootFlags(cmd, &flags)
 
 	addRootSubcommands(cmd)
 	markUsageErrors(cmd)
@@ -885,10 +857,6 @@ func newCommandPerfSession(
 	cmd *cobra.Command,
 	logger *slog.Logger,
 ) (*perf.Session, context.Context) {
-	if cmd == nil {
-		return nil, ctx
-	}
-
 	interval := commandPerfUpdateInterval
 	if cmd.Name() == syncCommandName {
 		if watch, err := cmd.Flags().GetBool("watch"); err == nil && watch {

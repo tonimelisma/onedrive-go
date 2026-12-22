@@ -1,6 +1,7 @@
 package driveops
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -66,7 +67,13 @@ type MountSessionConfig struct {
 	TokenOwnerCanonical driveid.CanonicalID
 	DriveID             driveid.ID
 	RemoteRootItemID    string
-	AccountEmail        string
+	// AccountEmail is the address the drive is configured under, "" for the
+	// token owner's.
+	AccountEmail string
+}
+
+func (m *MountSessionConfig) accountEmail() string {
+	return cmp.Or(m.AccountEmail, m.TokenOwnerCanonical.Email())
 }
 
 // log is the session's logger: the runtime's for a session it built, one that
@@ -262,16 +269,11 @@ func (r *SessionRuntime) session(
 		slog.String("root_item_id", mount.RemoteRootItemID),
 	)
 
-	accountEmail := mount.AccountEmail
-	if accountEmail == "" {
-		accountEmail = mount.TokenOwnerCanonical.Email()
-	}
-
 	return &Session{
 		Meta:                   meta,
 		Transfer:               transfer,
 		DriveID:                mount.DriveID,
-		AccountEmailValue:      accountEmail,
+		AccountEmailValue:      mount.accountEmail(),
 		logger:                 r.logger,
 		visibilityWaitSchedule: slices.Clone(r.VisibilityWaitSchedule),
 	}, nil
@@ -556,10 +558,7 @@ func (r *SessionRuntime) BootstrapMeta(tokenPath string) *http.Client {
 }
 
 func (r *SessionRuntime) interactiveClientsForMount(mount *MountSessionConfig) graphtransport.ClientSet {
-	account := mount.AccountEmail
-	if account == "" {
-		account = mount.TokenOwnerCanonical.Email()
-	}
+	account := mount.accountEmail()
 	if mount.RemoteRootItemID != "" {
 		return r.interactiveClientsForSharedTarget(account, mount.DriveID.String(), mount.RemoteRootItemID)
 	}
