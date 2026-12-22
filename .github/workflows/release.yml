@@ -141,12 +141,6 @@ jobs:
           fi
           bash scripts/release-smoke.sh "${binary}" "${VERSION}"
 
-      - name: Attest the binaries
-        if: steps.version.outputs.action != 'skip'
-        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
-        with:
-          subject-path: dist/onedrive-go-${{ steps.version.outputs.version }}-*
-
       # A refused tag of a commit main has moved past leaves the release to the
       # newer commit (tagged=false). The script is main's: the commit's own tree
       # may be older than it.
@@ -162,6 +156,16 @@ jobs:
           set -euo pipefail
           git show refs/remotes/origin/main:scripts/release-tag.sh > "${RUNNER_TEMP}/release-tag.sh"
           bash "${RUNNER_TEMP}/release-tag.sh" "${GH_REPO}" "${VERSION}" "${COMMIT}" | tee -a "${GITHUB_OUTPUT}"
+
+      # Only binaries whose version is tagged on this commit are attested: a
+      # version whose tag was refused goes to the next merge, and two different
+      # binaries of one version would both pass a consumer's check. A run that
+      # fails from here on is finished by a rerun, which finds the tag.
+      - name: Attest the binaries
+        if: steps.version.outputs.action != 'skip' && steps.tag.outputs.tagged != 'false'
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: dist/onedrive-go-${{ steps.version.outputs.version }}-*
 
       - name: Publish the release
         if: steps.version.outputs.action != 'skip' && steps.tag.outputs.tagged != 'false'
