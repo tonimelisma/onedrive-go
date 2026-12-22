@@ -94,7 +94,8 @@ func loadShortcutRootStatusSnapshots(
 		if !exists {
 			continue
 		}
-		records, err := syncstore.ReadShortcutRootStatusSnapshot(ctx, statePath, cid.String(), cfg.Drives[cid].SyncDir, logger)
+		syncDir := config.EffectiveSyncDir(cfg, cid, cfg.Drives[cid].SyncDir, logger)
+		records, err := syncstore.ReadShortcutRootStatusSnapshot(ctx, statePath, cid.String(), syncDir, logger)
 		if err != nil {
 			if logger != nil {
 				logger.Debug("skip shortcut root status snapshot",

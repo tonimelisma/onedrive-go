@@ -219,7 +219,23 @@ func TestBuildConfiguredDriveEntries_NoSyncDir_ComputesDefault(t *testing.T) {
 	entries := buildConfiguredDriveEntries(t.Context(), cfg, nil, testDriveLogger(t))
 	require.Len(t, entries, 1)
 	// Without a catalog account entry, personal defaults to "~/OneDrive".
-	assert.Equal(t, "~/OneDrive", entries[0].SyncDir)
+	assert.Equal(t, config.ExpandTilde("~/OneDrive"), entries[0].SyncDir)
+}
+
+// drive list names the folder a shared drive syncs into, which its default
+// takes from its display_name.
+//
+// Validates: R-3.3.2, R-4.1.5
+func TestBuildConfiguredDriveEntries_NoSyncDir_SharedDrive(t *testing.T) {
+	setTestDriveHome(t)
+	cid := driveid.MustCanonicalID("shared:user@example.com:b!drive1234567890:item")
+	cfg := config.DefaultConfig()
+	cfg.Drives[cid] = config.Drive{DisplayName: "Team Plans"}
+
+	entries := buildConfiguredDriveEntries(t.Context(), cfg, nil, testDriveLogger(t))
+	require.Len(t, entries, 1)
+	assert.Equal(t, config.EffectiveSyncDir(cfg, cid, "", testDriveLogger(t)), entries[0].SyncDir)
+	assert.Contains(t, entries[0].SyncDir, "Team Plans")
 }
 
 func TestBuildConfiguredDriveEntries_NoSyncDir_WithCatalogAccount(t *testing.T) {
@@ -240,11 +256,8 @@ func TestBuildConfiguredDriveEntries_NoSyncDir_WithCatalogAccount(t *testing.T) 
 
 	entries := buildConfiguredDriveEntries(t.Context(), cfg, nil, testDriveLogger(t))
 	require.Len(t, entries, 1)
-	assert.Equal(t, "~/OneDrive - Contoso", entries[0].SyncDir)
+	assert.Equal(t, config.ExpandTilde("~/OneDrive - Contoso"), entries[0].SyncDir)
 }
-
-// Tests for CollectOtherSyncDirs and ResolveAccountNames live in
-// internal/config/drive_test.go.
 
 // --- listAvailableDrives ---
 

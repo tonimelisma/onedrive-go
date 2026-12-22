@@ -69,14 +69,6 @@ func buildConfiguredDriveEntries(
 		d := cfg.Drives[id]
 		state, _ := configuredDriveState(ctx, id, &d, syncQ)
 
-		syncDir := d.SyncDir
-		if syncDir == "" {
-			// Compute default sync_dir for display.
-			orgName, displayName := config.ResolveAccountNames(id, logger)
-			otherDirs := config.CollectOtherSyncDirs(cfg, id, logger)
-			syncDir = config.DefaultSyncDir(id, orgName, displayName, otherDirs)
-		}
-
 		// Use explicit display_name from config, falling back to auto-derived.
 		displayName := d.DisplayName
 		if displayName == "" {
@@ -86,7 +78,7 @@ func buildConfiguredDriveEntries(
 		entries = append(entries, driveListEntry{
 			CanonicalID: id.String(),
 			DisplayName: displayName,
-			SyncDir:     syncDir,
+			SyncDir:     config.EffectiveSyncDir(cfg, id, d.SyncDir, logger),
 			State:       state,
 			Source:      "configured",
 			parsedCID:   id,
