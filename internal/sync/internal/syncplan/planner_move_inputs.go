@@ -1,6 +1,7 @@
 package syncplan
 
 import (
+	"path"
 	"sort"
 	"strings"
 
@@ -112,7 +113,8 @@ func markReplacedHere(nodes []moveNode, identified map[string]string, views map[
 // identity, a file or a folder at a path another item had, or an edited file
 // where OneDrive moved it too; by its name, an entry made again here at the
 // path OneDrive takes for the item's. One more is not gone but has another
-// identity: a folder made again at its path, whose name OneDrive respelled.
+// identity: a folder made again at its path, which OneDrive respelled or
+// carried elsewhere with the folder above it.
 func identifiedLocalPosition(
 	cmp *DecidedComparison, entry *syncdomain.BaselineEntry,
 	localRows []syncdomain.LocalStateRow, remoteByID map[string]*syncdomain.RemoteStateRow,
@@ -128,7 +130,7 @@ func identifiedLocalPosition(
 	if at, ok := editedWhereOneDriveMovedIt(cmp, entry, localRows, remoteByID); ok {
 		return at, true
 	}
-	if madeAgainWhereOneDriveRespelledIt(cmp, entry, remoteByID) {
+	if madeAgainWhereOneDriveKeptIt(cmp, entry, remoteByID, cmpByPath) {
 		return cmp.Path, true
 	}
 
@@ -163,23 +165,46 @@ func madeAgainUnderItsOneDriveName(
 	return found[0].Path, true
 }
 
-// madeAgainWhereOneDriveRespelledIt reports a folder made again here at its
-// synced path (another identity, which a crash's restored copy has too) whose
-// path OneDrive spells differently now, itself or above it: x here, X there.
-// It is not one made at the path of a synced folder that moved away here.
-// The folder at the path is the item whatever its identity (R-2.2.6), so
-// OneDrive's rename is this folder's. Read as x to delete and X to make, the
-// plan could not run on a disk that takes the two for one name (model test
-// seed 360159). Moved to a path that is another name to OneDrive, the folder
-// is made there and its entries move into it, on any disk.
-func madeAgainWhereOneDriveRespelledIt(
-	cmp *DecidedComparison, entry *syncdomain.BaselineEntry, remoteByID map[string]*syncdomain.RemoteStateRow,
+// madeAgainWhereOneDriveKeptIt reports a folder made again here at its synced
+// path (another identity, which a crash's restored copy has too) that OneDrive
+// holds at another path that is still the same place: spelled differently,
+// itself or above it (x here, X there), or carried there by a folder above it
+// (carriedWithItsParent). It is not one made at the path of a synced folder
+// that moved away here. The folder at the path is the item whatever its
+// identity (R-2.2.6), so OneDrive's rename is this folder's, and a move above
+// it takes it along. Read as x to delete and X to make, the plan could not run
+// on a disk that takes the two for one name (model test seed 360159); below a
+// moved folder the delete was refused for good once the folder made again held
+// a new file (model test seeds 3830025 and 4210213). Moved itself to a path
+// that is another name to OneDrive, the folder is made there and its entries
+// move into it, on any disk.
+func madeAgainWhereOneDriveKeptIt(
+	cmp *DecidedComparison, entry *syncdomain.BaselineEntry,
+	remoteByID map[string]*syncdomain.RemoteStateRow, cmpByPath map[string]*DecidedComparison,
 ) bool {
 	online := remoteByID[entry.ItemID]
+	if entry.ItemType != syncdomain.ItemTypeFolder || cmp.LocalType != syncdomain.SideFolder ||
+		cmp.ComparisonKind == ComparisonLocalMoveSource || online == nil || online.ItemType != syncdomain.ItemTypeFolder ||
+		online.Path == cmp.Path {
+		return false
+	}
 
-	return entry.ItemType == syncdomain.ItemTypeFolder && cmp.LocalType == syncdomain.SideFolder &&
-		cmp.ComparisonKind != ComparisonLocalMoveSource && online != nil && online.ItemType == syncdomain.ItemTypeFolder &&
-		online.Path != cmp.Path && namekey.EqualPath(online.Path, cmp.Path)
+	return namekey.EqualPath(online.Path, cmp.Path) || carriedWithItsParent(cmp.Path, online.Path, remoteByID, cmpByPath)
+}
+
+// carriedWithItsParent reports whether OneDrive holds at online the item synced
+// at p only because it moved a folder above it: the item keeps its name, and
+// OneDrive holds the synced folder p was in as the folder online is in.
+func carriedWithItsParent(
+	p, online string, remoteByID map[string]*syncdomain.RemoteStateRow, cmpByPath map[string]*DecidedComparison,
+) bool {
+	parent := cmpByPath[path.Dir(p)]
+	if parent == nil || !parent.BaselineType.Present() || path.Base(p) != path.Base(online) {
+		return false
+	}
+	moved := remoteByID[parent.BaselineItemID]
+
+	return moved != nil && moved.Path == path.Dir(online)
 }
 
 // newEntriesHere finds the entries SQLite reads as new here, at a path no
@@ -626,7 +651,7 @@ func composedRemotePosition(
 		return row.Path
 	case row.Path == localPosition && heldHereWhereOneDriveHasIt(at, entry):
 		return row.Path
-	case unpairedRemoteMoveOf(cmp, at, entry, remoteByID):
+	case unpairedRemoteMoveOf(cmp, at, entry, remoteByID, cmpByPath):
 		return row.Path
 	default:
 		return ""
@@ -695,12 +720,13 @@ func movedOntoAPathItsItemLeftOnOneDrive(
 //   - the path is another synced item's, which OneDrive moved elsewhere
 //     without SQLite pairing that move (movedOntoAPathItsItemLeftOnOneDrive);
 //   - the folder here is another one than the synced one, which SQLite pairs
-//     by identity (madeAgainWhereOneDriveRespelledIt).
+//     by identity (madeAgainWhereOneDriveKeptIt).
 //
 // Without it the item had no remote position and was downloaded at
 // OneDrive's path while its copy here went back up as a new file.
 func unpairedRemoteMoveOf(
-	cmp, at *DecidedComparison, entry *syncdomain.BaselineEntry, remoteByID map[string]*syncdomain.RemoteStateRow,
+	cmp, at *DecidedComparison, entry *syncdomain.BaselineEntry,
+	remoteByID map[string]*syncdomain.RemoteStateRow, cmpByPath map[string]*DecidedComparison,
 ) bool {
 	if at.RemoteItemID != entry.ItemID {
 		return false
@@ -708,7 +734,7 @@ func unpairedRemoteMoveOf(
 	if at.BaselineType.Present() && remoteByID[at.BaselineItemID] == nil {
 		return true
 	}
-	if movedOntoAPathItsItemLeftOnOneDrive(at, entry, remoteByID) || madeAgainWhereOneDriveRespelledIt(cmp, entry, remoteByID) {
+	if movedOntoAPathItsItemLeftOnOneDrive(at, entry, remoteByID) || madeAgainWhereOneDriveKeptIt(cmp, entry, remoteByID, cmpByPath) {
 		return true
 	}
 
