@@ -66,6 +66,18 @@ func engineKeptSeeds() []keptSeeds {
 			seeds: []uint64{334011, 336002, 342003, 350005, 350007, 360124, 360159, 360367, 700711, 810049, 810476, 810797, 812304},
 		},
 		{
+			// The pass moved the folder holding a case variant the model's
+			// user made to where OneDrive has it; the model looked for the
+			// file only where it made it.
+			why:   "the model looked for a case variant where it made it",
+			seeds: []uint64{4400174},
+		},
+		{
+			why:   "the model looked for a case variant where it made it, with crashes",
+			opts:  crashes,
+			seeds: []uint64{4400174},
+		},
+		{
 			why:   "a sync that never settled after a crash",
 			opts:  crashes,
 			seeds: []uint64{701330, 811800, 812218},
