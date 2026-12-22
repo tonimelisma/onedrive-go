@@ -476,6 +476,7 @@ func runOnceScenarios() []func(*testing.T) {
 		TestRunOnce_AFolderMadeAgainHereFollowsTheFolderOneDriveMoved,
 		TestRunOnce_AFolderMovedBelowNewFoldersAtItsOwnAndItsChildsPathMovesOnOneDrive,
 		TestRunOnce_AFileWhosePathTakesTheFolderItMovedIntoMovesAsideFirst,
+		TestRunOnce_ADeleteWaitsForAFileANameClashHoldsInTheFolder,
 		TestRunOnce_AMoveIntoAFolderLeavingWaitsForTheRowThatFollowsIt,
 		TestRunOnce_AFolderOneDriveMovedToAPathReplacedHereIsNotDeleted,
 		TestRunOnce_AFileOneDriveMovedToAPathReplacedHereIsNotDeleted,

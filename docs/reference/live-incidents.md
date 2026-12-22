@@ -77,6 +77,7 @@ the product fix and the broader tests named, not on a dedicated test.
 | LI-20261221-36 | A folder moved below new folders at its own path and at the path of a folder in it never moved on OneDrive | fixed | product bug | 2026-12-22 | no |
 | LI-20261221-37 | A new file at the path of one OneDrive deleted unseen waited a day and was called a second item of its name | fixed | product bug | 2026-12-22 | no |
 | LI-20261221-38 | A folder moved into a new folder at the path of a file it now holds was never moved here | fixed | product bug | 2026-12-22 | no |
+| LI-20261221-39 | A folder deleted here was refused on OneDrive on every pass while it held a file a name clash blocks | fixed | product bug | 2026-12-22 | no |
 | LI-20261221-30 | A file leaving a moving folder for the path of a file that follows the folder closed a cycle dropped on every pass | fixed | product bug | 2026-12-21 | no |
 | LI-20261221-40 | A folder OneDrive moved to the path of a folder replaced with a file here was deleted for the file | fixed | product bug | 2026-12-22 | no |
 | LI-20261221-19 | A file OneDrive made where a file moved away here was planned for deletion with its folder | fixed | product bug | 2026-12-21 | no |
@@ -446,6 +447,21 @@ the product fix and the broader tests named, not on a dedicated test.
   on waits for no folder create at that folder's path
   (`landsInAFolderAMoveCarries`,
   `TestRunOnce_FoldersMovedIntoEachOtherAndMadeAgainHereMoveOnOneDrive`).
+
+## LI-20261221-39: A folder deleted here was refused on OneDrive on every pass while it held a file a name clash blocks
+
+- Seen: seed 5850149 of `TestRunOnce_RandomizedBidirectionalEditsConverge` and
+  `TestModel_CrashAtSeededPointsRecovers` in a Linux seed sweep of 2026-12-22:
+  "sync did not converge".
+- Evidence: every pass planned one action, the delete of `photos/x` on
+  OneDrive, and refused it because the folder holds `c.md/inside.txt`.
+- Cause: `C.md/inside.txt` here could not move while the folder `C.md` clashes
+  with the file `c.md`, and OneDrive had it in `photos/x`, deleted here. A held
+  item kept a delete from being planned only on the side it is to move on, and
+  this one was to move here only.
+- Fix: an item kept from moving by a path that cannot be read holds the deletes
+  above it on both sides (`pathsAboveHeldMoves`,
+  `TestRunOnce_ADeleteWaitsForAFileANameClashHoldsInTheFolder`).
 
 ## LI-20261221-30: A file leaving a moving folder for the path of a file that follows the folder closed a cycle dropped on every pass
 
