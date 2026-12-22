@@ -1610,6 +1610,42 @@ func TestExecutor_Upload_CreateByParentMissingAfterVisibilityWaitReturnsStalePre
 	assert.Equal(t, []string{"folder"}, pathConvergence.waitCalls)
 }
 
+// Validates: R-2.8.7, R-2.8.10
+func TestExecutor_CreateRemoteFolder_ParentGoneAfterTheVisibilityWaitIsAParentGoneFact(t *testing.T) {
+	t.Parallel()
+
+	items := &syncfixture.ExecutorMockItemClient{
+		GetItemFn: func(context.Context, driveid.ID, string) (*graph.Item, error) {
+			return nil, graph.ErrNotFound
+		},
+		CreateFolderFn: func(context.Context, driveid.ID, string, string) (*graph.Item, error) {
+			require.FailNow(t, "a folder is not created in a parent that is gone")
+			return nil, assert.AnError
+		},
+	}
+	pathConvergence := &executorPathConvergenceStub{waitErr: driveops.ErrPathNotVisible}
+	cfg, _ := newTestExecutorConfigWithPathConvergence(t, items,
+		&syncfixture.ExecutorMockDownloader{}, &syncfixture.ExecutorMockUploader{}, pathConvergence)
+	e := NewExecution(cfg, syncfixture.BaselineWith(&syncdomain.BaselineEntry{
+		Path:     "folder",
+		ItemID:   "parent-id",
+		DriveID:  driveid.New(synctest.TestDriveID),
+		ItemType: syncdomain.ItemTypeFolder,
+	}))
+
+	o := e.ExecuteFolderCreate(t.Context(), &syncdomain.Action{
+		Type:       syncdomain.ActionFolderCreate,
+		CreateSide: syncdomain.CreateRemote,
+		Path:       "folder/new",
+		DriveID:    driveid.New(synctest.TestDriveID),
+		View:       &syncdomain.PathView{Path: "folder/new"},
+	})
+
+	syncfixture.RequireOutcomeFailure(t, &o)
+	require.ErrorIs(t, o.Error, syncdomain.ErrActionPreconditionChanged)
+	assert.Equal(t, syncdomain.PermissionCapabilityRemoteRead, o.FailureCapability)
+}
+
 // Validates: R-2.8.10
 //
 // An upload's response carries its item, and sync reads no file by path

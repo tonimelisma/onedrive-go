@@ -570,7 +570,8 @@ already-planned parent path to become visible through the convergence boundary,
 then run the stale parent preflight so transient post-create Graph visibility
 lag is absorbed before stale proof is evaluated. If the visibility wait times
 out because the parent is actually gone, the stale parent preflight result takes
-precedence over the visibility timeout. Both parent reads are made once per
+precedence over the visibility timeout (`readyRemoteParent`, which both
+creates use). Both parent reads are made once per
 parent per plan (`remoteParentChecks`, cleared when the engine registers a
 plan): the first create into a folder waits for its path and reads the item,
 its siblings skip both, and a create into a parent gone since then is answered

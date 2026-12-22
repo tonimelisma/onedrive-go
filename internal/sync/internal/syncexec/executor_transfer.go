@@ -248,19 +248,8 @@ func (e *Executor) ExecuteUpload(ctx context.Context, action *syncdomain.Action)
 		if err != nil {
 			return e.failedOutcomeWithFailure(action, syncdomain.ActionUpload, err, action.Path, syncdomain.PermissionCapabilityUnknown)
 		}
-		waitErr := e.waitRemoteParentVisible(ctx, action)
-		parentPreconditionErr := e.validateRemoteParentPrecondition(ctx, driveID, parentID, action, "upload create")
-		if parentPreconditionErr != nil {
-			return e.failedOutcomeWithFailure(
-				action,
-				syncdomain.ActionUpload,
-				parentPreconditionErr,
-				action.Path,
-				syncdomain.PermissionCapabilityRemoteRead,
-			)
-		}
-		if waitErr != nil {
-			return e.failedOutcomeWithFailure(action, syncdomain.ActionUpload, waitErr, action.Path, syncdomain.PermissionCapabilityUnknown)
+		if capability, parentErr := e.readyRemoteParent(ctx, driveID, parentID, action, "upload create"); parentErr != nil {
+			return e.failedOutcomeWithFailure(action, syncdomain.ActionUpload, parentErr, action.Path, capability)
 		}
 
 		e.logger.Debug("upload creates a new remote item",
