@@ -245,8 +245,8 @@ func confirmDriveStateResetIntent(
 		return nil
 	}
 
-	if !isWriterTTY(stdinAsWriter(stdin)) {
-		return errors.New("reset-sync-state requires confirmation; rerun with --yes or use an interactive terminal")
+	if err := requireTerminalForConfirmation(stdin, "reset-sync-state"); err != nil {
+		return err
 	}
 
 	if err := writeln(output, "This deletes and recreates the sync state database for "+canonicalID.String()+"."); err != nil {
@@ -255,20 +255,39 @@ func confirmDriveStateResetIntent(
 	if err := writeln(output, "Local files, remote files, config, and tokens will not be changed."); err != nil {
 		return err
 	}
-	if err := writef(output, "Type RESET to continue: "); err != nil {
+
+	return confirmByTyping(stdin, output, "reset-sync-state", "RESET", "continue")
+}
+
+// confirmByTyping asks for word on output ("Type RESET to continue: ") and
+// reads the answer from stdin. Any other answer cancels command, and so does
+// a stdin that is no terminal, where --yes is the way to confirm.
+func confirmByTyping(stdin io.Reader, output io.Writer, command, word, purpose string) error {
+	if err := requireTerminalForConfirmation(stdin, command); err != nil {
+		return err
+	}
+	if err := writef(output, "Type %s to %s: ", word, purpose); err != nil {
 		return err
 	}
 
-	reader := bufio.NewReader(stdin)
-	line, err := reader.ReadString('\n')
+	line, err := bufio.NewReader(stdin).ReadString('\n')
 	if err != nil && !errors.Is(err, io.EOF) {
-		return fmt.Errorf("read reset confirmation: %w", err)
+		return fmt.Errorf("read %s confirmation: %w", command, err)
 	}
-	if strings.TrimSpace(line) != "RESET" {
-		return errors.New("reset-sync-state canceled: confirmation token did not match RESET")
+	if strings.TrimSpace(line) != word {
+		return fmt.Errorf("%s canceled: confirmation token did not match %s", command, word)
 	}
 
 	return nil
+}
+
+// requireTerminalForConfirmation refuses a confirmation nobody can type.
+func requireTerminalForConfirmation(stdin io.Reader, command string) error {
+	if isWriterTTY(stdinAsWriter(stdin)) {
+		return nil
+	}
+
+	return fmt.Errorf("%s requires confirmation; rerun with --yes or use an interactive terminal", command)
 }
 
 func stdinAsWriter(r io.Reader) io.Writer {
