@@ -343,7 +343,7 @@ able to scan this table and place every top-level code area.
 | `internal/synccontrol` | JSON-over-HTTP Unix-socket protocol shared by CLI and multisync owner | You are changing daemon/control-socket communication |
 | `internal/synctest` | Shared sync-package test helpers | You are writing sync-adjacent tests |
 | `internal/synctree` | Rooted filesystem capability for sync-runtime operations under one sync root | You are changing sync-local filesystem interaction |
-| `internal/syncverify` | Re-hash local files against the persisted baseline | You are changing baseline verification behavior |
+| `internal/syncverify` | Re-hash local files against the persisted baseline, for the live tests only | You are changing how the live tests check a synced tree |
 | `internal/tokenfile` | OAuth token file I/O | You are changing token persistence semantics |
 
 ### 5.3 Test and support code

@@ -143,6 +143,8 @@ linters:
               desc: syncstoretest is test support; only tests import it
             - pkg: github.com/tonimelisma/onedrive-go/internal/synctest$
               desc: synctest is test support; only tests import it
+            - pkg: github.com/tonimelisma/onedrive-go/internal/syncverify$
+              desc: syncverify checks a synced tree for the live tests; only tests import it
         graph-no-config:
           files:
             - "**/internal/graph/*.go"
