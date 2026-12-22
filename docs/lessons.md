@@ -64,7 +64,7 @@ measurements and analyses behind these rules are dated records in [research/](in
   against `main` and the fix, and compare convergence, final trees and superseded counts.
 - **Run the repository self-checks explicitly.** Removing a test can delete the last citation of
   an identifier; run the `RealRepoIsClean` tests in `internal/devtool`, which a targeted `-run`
-  skips.
+  skips. The pre-pr stage runs them for a change to a doc, a workflow or a script.
 - **File dates past 2262 do not hold.** `os.Chtimes` wraps times outside 1678–2262, and macOS
   did not hold a date past 2262; tests that set extreme times accept the clamped value.
 - **A step name in a recording fake is a claim,** and a call on a concrete OS type needs a seam

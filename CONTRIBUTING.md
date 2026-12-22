@@ -76,7 +76,9 @@ UTC day runs the same seeds; a later rerun of a night passes `--seed-start
 <n>` with the start that night printed. Before a push,
 `go run ./cmd/devtool verify pr` is the local check, and it is what the
 `pre-pr` stage below runs: format, lint of the changed packages, the
-repository rules and the short tests of the changed packages only. The full
+repository rules and the short tests of what the change touches: its
+packages, and the repository's own tests (`internal/devtool`, `testutil`) for a
+workflow, a script, the lint configuration or a doc. The full
 suite runs once, in CI, which never tests the same tree twice
 (`script/ci-tested-tree`); `verify public` runs the full
 offline tier, and takes more than an hour on a 2-core host (its race-tier

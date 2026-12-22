@@ -204,11 +204,11 @@ func runShortUnitTests(
 }
 
 // changedUnitTestsStepName names the pr profile's test step, the short tests
-// of the changed packages.
+// of the packages the change touches.
 const changedUnitTestsStepName verifyStepName = "changed-unit-tests"
 
-// runChangedUnitTests runs `go test -short` over the packages changed against
-// origin/main, and nothing when no Go package changed. A changed package may
+// runChangedUnitTests runs `go test -short` over the packages whose tests read
+// what changed against origin/main (changedTestPackages). Such a package may
 // hold no test of its own, so no guard requires a test to have run: the step
 // checks what the change touched, and CI runs every test.
 func runChangedUnitTests(
@@ -224,13 +224,13 @@ func runChangedUnitTests(
 		return fmt.Errorf("changed unit tests: %w", err)
 	}
 	if len(packages) == 0 {
-		if err := writeStatus(stdout, "==> go test -short: no Go package changed against "+originMainRef+"\n"); err != nil {
+		if err := writeStatus(stdout, "==> go test -short: nothing changed against "+originMainRef+"\n"); err != nil {
 			return fmt.Errorf("write status: %w", err)
 		}
 
 		return nil
 	}
-	if err := writeStatus(stdout, fmt.Sprintf("==> go test -short (%d changed packages)\n", len(packages))); err != nil {
+	if err := writeStatus(stdout, fmt.Sprintf("==> go test -short (%d packages the change touches)\n", len(packages))); err != nil {
 		return fmt.Errorf("write status: %w", err)
 	}
 	args := append([]string{"test", "-short", "-timeout=" + timeout.String()}, packages...)
