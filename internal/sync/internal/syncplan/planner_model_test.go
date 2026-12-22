@@ -1036,6 +1036,18 @@ func TestPlannerModel_AFileMovedIntoTheFolderThatReplacesItsOwnNeverWaits(t *tes
 	runPlannerModel(t, 3233422)
 }
 
+// Validates: R-2.3.1, R-2.17.6
+//
+// e/c.txt moved here to a.txt and e was deleted, while OneDrive moved the file
+// to d/moved-c.txt and made a new e/c.txt. The path read as the source of the
+// local move alone, so the new file was never downloaded, and with nothing
+// left under e the delete of e reached OneDrive and took the new file with it.
+func TestPlannerModel_AFileOneDriveMadeWhereOneMovedAwayHereIsKept(t *testing.T) {
+	t.Parallel()
+
+	runPlannerModel(t, 3634898)
+}
+
 // Validates: R-2.3.1
 //
 // The oracle follows content, not paths: an edit followed by a rename of the

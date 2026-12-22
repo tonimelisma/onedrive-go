@@ -62,6 +62,7 @@ the product fix and the broader tests named, not on a dedicated test.
 
 | Incident | Title | Status | Classification | Last seen | Recurring |
 | --- | --- | --- | --- | --- | --- |
+| LI-20261221-19 | A file OneDrive made where a file moved away here was planned for deletion with its folder | fixed | product bug | 2026-12-21 | no |
 | LI-20261221-13 | A synced file whose move failed was copied when a folder took its old path | fixed | product bug | 2026-12-21 | no |
 | LI-20261221-17 | A new folder at a moved file's old path never reached OneDrive when the file's new folder had moved into it | fixed | product bug | 2026-12-21 | no |
 | LI-20261221-18 | A hard link whose name changed only in case never synced when another name of the file was deleted | fixed | product bug | 2026-12-21 | no |
@@ -196,6 +197,28 @@ the product fix and the broader tests named, not on a dedicated test.
 - Fix: a baseline update that carries an old path is a re-key whatever that
   path is (`TestRunOnce_ARekeyOntoItsOwnPathRecordsNoUnseenEdit`,
   `TestPublicationMutation_ARekeyRecordsNoUnseenEdit`).
+
+## LI-20261221-19: A file OneDrive made where a file moved away here was planned for deletion with its folder
+
+- Seen: seed 3634898 of `TestPlannerModel_RandomTriplesConverge` in Linux seed
+  sweeps of 2026-12-21 (and on a Mac: the planner model is the same
+  everywhere): "remote create-file of e/c.txt was lost".
+- Evidence: the plan held a remote delete of `e` and no download of OneDrive's
+  new `e/c.txt`; the comparison read `e/c.txt` as the source of the local move
+  of the file to `a.txt` and nothing else.
+- Cause: here `e/c.txt` moved to `a.txt` and `e` was deleted, while OneDrive
+  moved the file to `d/moved-c.txt` and made a new `e/c.txt`. The path was
+  planned as the move's source alone, so OneDrive's new file was never
+  downloaded, and with nothing to keep `e` the delete of `e` went to OneDrive.
+  In the engine's scenario only the delete's eTag check refused it, because
+  the test's OneDrive changes a folder's eTag when a file is made in it; that
+  real OneDrive does so is not recorded, and the planner model checks no
+  folder eTag.
+- Fix: what OneDrive made at the path a file moved away from here is made
+  here, a file downloaded as a folder already was
+  (`createOneDrivesItemsAtAMovedSource`), which keeps `e`
+  (`TestPlannerModel_AFileOneDriveMadeWhereOneMovedAwayHereIsKept`,
+  `TestRunOnce_AFileOneDriveMadeWhereOneMovedAwayHereIsKept`).
 
 ## LI-20261221-17: A new folder at a moved file's old path never reached OneDrive when the file's new folder had moved into it
 
