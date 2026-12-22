@@ -75,8 +75,8 @@ func applyShortcutRootRemoteUnavailable(
 		fact := unavailable[i]
 		next := shortcutRootRecordFromUnavailable(namespaceID, fact)
 		if existing, ok := byBinding[fact.BindingItemID]; ok {
-			next.LocalRootIdentity = existing.LocalRootIdentity
 			next.Waiting = cloneShortcutRootReplacement(existing.Waiting)
+			keepShortcutRootLocalFolder(&existing, &next)
 			transitioned := plannedShortcutRootTransition(&existing,
 				shortcutRootEventRemoteUnavailable,
 				ShortcutRootStateTargetUnavailable,
@@ -108,7 +108,9 @@ func applyShortcutRootRemoteUpserts(
 				ShortcutRootStateBlockedPath,
 				"the path is already used by another shared folder",
 			)
-			next.ProtectedPaths = protectedPathsForShortcutRoot(next.RelativeLocalPath, next.ProtectedPaths)
+			if existing, ok := byBinding[next.BindingItemID]; ok {
+				keepShortcutRootLocalFolder(&existing, &next)
+			}
 			changed = upsertShortcutRootRecord(byBinding, &next) || changed
 			continue
 		}
@@ -165,14 +167,25 @@ func planShortcutRootRemoteUpsertForExisting(
 	)
 	normalizedNext.State = transitioned.State
 	normalizedNext.BlockedDetail = transitioned.BlockedDetail
-	normalizedNext.LocalRootIdentity = existing.LocalRootIdentity
-	if existing.RelativeLocalPath != "" && existing.RelativeLocalPath != normalizedNext.RelativeLocalPath {
-		normalizedNext.ProtectedPaths = protectedPathsForShortcutRoot(
-			normalizedNext.RelativeLocalPath,
-			append(existing.ProtectedPaths, existing.RelativeLocalPath),
-		)
-	}
+	keepShortcutRootLocalFolder(existing, &normalizedNext)
 	return normalizedNext
+}
+
+// keepShortcutRootLocalFolder carries what existing knows of the folder on
+// disk into next, the record a fact from OneDrive makes of it: which folder it
+// is, and the paths it may still be at. OneDrive's fact says where the folder
+// belongs, not that it is there yet, and a folder no record protects would
+// sync as the parent drive's own. The old paths go only from an active record
+// OneDrive still names as it is recorded: nothing waits to be moved for it.
+func keepShortcutRootLocalFolder(existing, next *ShortcutRootRecord) {
+	next.LocalRootIdentity = existing.LocalRootIdentity
+	if existing.State == ShortcutRootStateActive && existing.RelativeLocalPath == next.RelativeLocalPath {
+		return
+	}
+	next.ProtectedPaths = protectedPathsForShortcutRoot(
+		next.RelativeLocalPath,
+		append(slices.Clone(existing.ProtectedPaths), existing.RelativeLocalPath),
+	)
 }
 
 func applyShortcutRootCompleteOmission(

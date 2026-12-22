@@ -152,6 +152,23 @@ func PlanShortcutRootLocalObservation(
 	}
 }
 
+// PlanShortcutRootPathHeldByAnother is the record of a shared folder whose
+// path is taken by another shared folder's own local folder. It waits as it
+// is, its own folder and that folder's paths kept: taking the other folder
+// over would sync one shared folder's files into the other.
+func PlanShortcutRootPathHeldByAnother(record *ShortcutRootRecord) ShortcutRootLocalPlan {
+	normalized := NormalizeShortcutRootRecord(record)
+	next := planShortcutRootBlocked(&normalized,
+		"another shared folder's local folder is at this path; rename one of the two on OneDrive")
+
+	return ShortcutRootLocalPlan{
+		Action:  ShortcutRootLocalKeepRecord,
+		Next:    next,
+		Keep:    true,
+		Changed: !shortcutRootRecordsEqual(&normalized, &next),
+	}
+}
+
 func PlanRetiringShortcutRootLocalObservation(
 	record *ShortcutRootRecord,
 	observation *ShortcutRootLocalObservation,
