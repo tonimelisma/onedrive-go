@@ -74,7 +74,7 @@ onedrive-go status --json | jq '.summary'
 
 The document has `accounts` (each with its `drives`, and each drive with its
 `shared_folders`) and a `summary` with totals such as `total_drives`,
-`paused`, `with_issues`, `accounts_requiring_sign_in` and `total_issues`. Each
+`paused`, `not_synced`, `with_issues`, `accounts_requiring_sign_in` and `total_issues`. Each
 drive's `sync_state.issues` lists problem groups:
 
 ```json

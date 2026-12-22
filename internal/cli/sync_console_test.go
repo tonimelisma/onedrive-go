@@ -537,6 +537,21 @@ func TestSyncConsole_MultiDriveNamesEachDrive(t *testing.T) {
 	assert.Contains(t, out.String(), "Family: Up to date")
 }
 
+// A watch that started with one drive names the drive on its lines once a
+// second one, added while it runs, has lines too.
+//
+// Validates: R-6.6.22
+func TestSyncConsole_ADriveAddedToARunningWatchIsNamed(t *testing.T) {
+	t.Parallel()
+
+	c, _, _ := testSyncConsole()
+	c.setMountCount(1)
+
+	assert.Empty(t, c.mountPrefix("Work"))
+	assert.Equal(t, "Home: ", c.mountPrefix("Home"))
+	assert.Equal(t, "Work: ", c.mountPrefix("Work"))
+}
+
 // A shared folder has its own lines: its result does not repeat under another
 // drive that has the same position in the selection.
 //

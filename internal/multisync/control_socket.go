@@ -737,7 +737,9 @@ func writeJSON(w http.ResponseWriter, status int, body any) {
 // drives; a selection that does not compile names none.
 func (o *Orchestrator) controlStatus(mode synccontrol.OwnerMode) synccontrol.StatusResponse {
 	mounts := o.controlMountIDs()
-	if len(mounts) == 0 {
+	if mounts == nil {
+		// Still starting: every selected drive counts as held, so nothing
+		// changes the state of one this sync is about to run.
 		configured, err := buildStandaloneMountSpecs(o.cfg.StandaloneMounts)
 		if err == nil {
 			mounts = mountIDsForSpecs(configured)

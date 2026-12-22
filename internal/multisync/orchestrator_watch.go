@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"slices"
 	"sort"
 
 	synccontrol "github.com/tonimelisma/onedrive-go/internal/synccontrol"
@@ -389,10 +390,13 @@ func (o *Orchestrator) setControlMountIDs(ids []string) {
 	}
 
 	o.statusMu.Lock()
-	o.controlMounts = append([]string(nil), ids...)
+	// Never nil: a sync that holds no drive (every one paused) says so.
+	o.controlMounts = append([]string{}, ids...)
 	o.statusMu.Unlock()
 }
 
+// controlMountIDs is what setControlMountIDs last recorded: nil before the
+// sync has decided which drives it runs, empty when it runs none.
 func (o *Orchestrator) controlMountIDs() []string {
 	if o == nil {
 		return nil
@@ -401,5 +405,5 @@ func (o *Orchestrator) controlMountIDs() []string {
 	o.statusMu.RLock()
 	defer o.statusMu.RUnlock()
 
-	return append([]string(nil), o.controlMounts...)
+	return slices.Clone(o.controlMounts)
 }

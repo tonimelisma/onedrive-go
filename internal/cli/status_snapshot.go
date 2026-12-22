@@ -164,8 +164,8 @@ type syncStateInfo struct {
 	Conditions     []statusConditionJSON `json:"issues,omitempty"`
 	ExamplesLimit  int                   `json:"examples_limit,omitempty"`
 	Verbose        bool                  `json:"verbose,omitempty"`
-	// NeverSynced is a state database that has not completed a sync yet
-	// (no delta cursor, empty baseline): its zero counts mean "unknown".
+	// NeverSynced is a state database that is missing or has not completed a
+	// sync yet (no delta cursor, empty baseline): its zero counts mean "unknown".
 	NeverSynced           bool           `json:"never_synced,omitempty"`
 	Perf                  *perf.Snapshot `json:"perf,omitempty"`
 	PerfUnavailableReason string         `json:"perf_unavailable_reason,omitempty"`
@@ -179,6 +179,7 @@ type statusSummary struct {
 	Syncing               int    `json:"syncing,omitempty"`
 	Pending               int    `json:"pending,omitempty"`
 	Paused                int    `json:"paused,omitempty"`
+	NotSynced             int    `json:"not_synced,omitempty"`
 	Issues                int    `json:"with_issues,omitempty"`
 	Unavailable           int    `json:"unavailable,omitempty"`
 	AccountsRequiringAuth int    `json:"accounts_requiring_sign_in,omitempty"`
@@ -512,7 +513,7 @@ func statusConfiguredDriveName(cid driveid.CanonicalID, drive *config.Drive, acc
 		if acct != nil && acct.OrgName != "" {
 			return "OneDrive - " + acct.OrgName
 		}
-		return accountDisplayNameForDrive(acct, cid.Email()) + "'s work OneDrive"
+		return possessive(accountDisplayNameForDrive(acct, cid.Email())) + " work OneDrive"
 	case cid.IsSharePoint():
 		if drive != nil && drive.DisplayName != "" {
 			return drive.DisplayName
@@ -555,7 +556,7 @@ func possessive(name string) string {
 }
 
 func finalizeStatusDriveState(drive *statusDrive) {
-	if drive == nil || drive.State == driveStatePaused || drive.State == driveStateUnavailable {
+	if drive.State == driveStatePaused || drive.State == driveStateUnavailable {
 		return
 	}
 	if drive.SyncState == nil {
@@ -565,9 +566,14 @@ func finalizeStatusDriveState(drive *statusDrive) {
 		return
 	}
 	if drive.SyncState.NeverSynced {
-		// A store with no committed observation and an empty baseline (right
-		// after a reset) knows nothing yet: zero drift is not "up to date".
-		// A running watch is bootstrapping it; otherwise a sync is due.
+		// A store that is not there yet, or one with no committed observation
+		// and an empty baseline (right after a reset), knows nothing: zero
+		// drift is not "up to date". A running watch is bootstrapping it;
+		// otherwise a sync is due. A shared folder that waits for something
+		// else (it cannot be reached, say) keeps saying that.
+		if drive.State != driveStateReady && drive.State != driveStateNotSynced {
+			return
+		}
 		if drive.RuntimeState == statusRuntimeStateActive {
 			drive.State = driveStateSyncing
 		} else {

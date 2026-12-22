@@ -28,7 +28,7 @@ func readDriveStatusSnapshot(
 ) (syncstore.DriveStatusSnapshot, error) {
 	exists, err := managedPathExists(statePath)
 	if err == nil && !exists {
-		return syncstore.DriveStatusSnapshot{}, nil
+		return syncstore.DriveStatusSnapshot{NeverSynced: true}, nil
 	}
 
 	var snapshot syncstore.DriveStatusSnapshot

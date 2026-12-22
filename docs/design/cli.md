@@ -1195,7 +1195,7 @@ The JSON surface follows the user model:
 Drive rows expose `kind`, `name`, `folder`, `state`, optional `storage`,
 optional lifecycle fields, optional `sync_state`, and optional
 `shared_folders`. User-facing states are `up_to_date`, `syncing`, `pending`,
-`paused`, `issues`, and `unavailable`. Text output uses `Folder`, `Storage`,
+`paused`, `not_synced`, `issues`, and `unavailable`, and the summary counts each. Text output uses `Folder`, `Storage`,
 `Files`, `Local changes`, `Remote changes`, `Retrying`, and `Issues` labels
 (`local_changes` and `remote_changes` in JSON; either count makes a drive
 `syncing` while a sync owner runs and `pending` otherwise, R-2.10.48,
