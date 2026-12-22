@@ -116,8 +116,7 @@ func PublicationMutationFromAction(action *syncdomain.Action, defaultDriveID dri
 		if action.View.Remote != nil {
 			mutation.ItemID = action.View.Remote.ItemID
 			mutation.RemoteHash = action.View.Remote.Hash
-			mutation.RemoteSize = action.View.Remote.Size
-			mutation.RemoteSizeKnown = true
+			mutation.RemoteSize, mutation.RemoteSizeKnown = action.View.Remote.KnownSize()
 			mutation.RemoteMtime = action.View.Remote.Mtime
 			mutation.ETag = action.View.Remote.ETag
 			if !action.View.Remote.DriveID.IsZero() {

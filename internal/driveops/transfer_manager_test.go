@@ -786,6 +786,30 @@ func TestTransferManager_EmptyItemWithoutDownloadURLCreatesEmptyFile(t *testing.
 	assert.Zero(t, info.Size())
 }
 
+// A file whose size is unknown (OneDrive reported a negative one) is no empty
+// file: without a download it fails rather than being written empty.
+//
+// Validates: R-2.4.16, R-5.5.1
+func TestTransferManager_AFileOfUnknownSizeWithoutADownloadIsNotWrittenEmpty(t *testing.T) {
+	t.Parallel()
+
+	dl := &tmSimpleDownloader{
+		downloadFn: func(context.Context, driveid.ID, string, io.Writer) (int64, error) {
+			return 0, graph.ErrNoDownloadURL
+		},
+	}
+	targetPath := filepath.Join(t.TempDir(), "odd.bin")
+	require.NoError(t, os.WriteFile(targetPath, []byte("kept"), 0o600))
+
+	_, err := newTestTM(dl, &tmMockUploader{}, nil).DownloadToFile(
+		t.Context(), driveid.New("d1"), "item1", targetPath, DownloadOpts{})
+
+	require.ErrorIs(t, err, graph.ErrNoDownloadURL)
+	got, readErr := localpath.ReadFile(targetPath)
+	require.NoError(t, readErr)
+	assert.Equal(t, "kept", string(got))
+}
+
 // Validates: R-5.2.2
 func TestTransferManager_StalePartialFromOldVersionIsNotResumed(t *testing.T) {
 	t.Parallel()

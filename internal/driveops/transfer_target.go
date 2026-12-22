@@ -1,10 +1,9 @@
 package driveops
 
 import (
-	"encoding/base64"
+	"context"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -12,7 +11,6 @@ import (
 	"time"
 
 	"github.com/tonimelisma/onedrive-go/internal/localpath"
-	"github.com/tonimelisma/onedrive-go/pkg/quickxorhash"
 )
 
 // TargetFS is the filesystem capability a download writes through: its
@@ -185,17 +183,12 @@ func (tm *TransferManager) downloadedFileMode(target TargetFS, targetName string
 // hashTargetFile hashes a file through the target, for a resumed partial.
 // The target names the file in a failure to open it, and a read's os error
 // the file it read.
-func hashTargetFile(target TargetFS, name string) (string, error) {
+func hashTargetFile(ctx context.Context, target TargetFS, name string) (string, error) {
 	f, err := target.Open(name)
 	if err != nil {
 		return "", err //nolint:wrapcheck // the target names the open and the path
 	}
 	defer f.Close() //nolint:errcheck // read-only; nothing buffered to flush
 
-	h := quickxorhash.New()
-	if _, err := io.Copy(h, f); err != nil {
-		return "", fmt.Errorf("reading: %w", err)
-	}
-
-	return base64.StdEncoding.EncodeToString(h.Sum(nil)), nil
+	return ComputeQuickXorHashFromReaderContext(ctx, f)
 }

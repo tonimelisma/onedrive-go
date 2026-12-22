@@ -155,8 +155,7 @@ func (e *Executor) moveOutcome(action *syncdomain.Action) syncdomain.ActionOutco
 	if remote := action.View.Remote; remote != nil {
 		o.ETag = remote.ETag
 		o.RemoteHash = remote.Hash
-		o.RemoteSize = remote.Size
-		o.RemoteSizeKnown = true
+		o.RemoteSize, o.RemoteSizeKnown = remote.KnownSize()
 		o.RemoteMtime = remote.Mtime
 		// A move publishes only what it changed: the path. Remote content
 		// that changed since the baseline is still pending in either

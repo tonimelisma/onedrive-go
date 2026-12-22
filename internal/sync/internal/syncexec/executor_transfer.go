@@ -89,8 +89,7 @@ func (e *Executor) ExecuteDownload(ctx context.Context, action *syncdomain.Actio
 	if action.View != nil && action.View.Remote != nil {
 		opts.RemoteHash = action.View.Remote.Hash
 		opts.RemoteMtime = syncdomain.RemoteModTime(action.View.Remote.Mtime)
-		opts.RemoteSize = action.View.Remote.Size
-		opts.RemoteSizeKnown = action.View.Remote.SizeKnown
+		opts.RemoteSize, opts.RemoteSizeKnown = action.View.Remote.KnownSize()
 		opts.RemoteETag = action.View.Remote.ETag
 	}
 
@@ -153,7 +152,7 @@ func (e *Executor) downloadOutcome(
 		// whose Unix nanoseconds are that value again.
 		o.LocalMtime = action.View.Remote.Mtime
 		o.RemoteMtime = action.View.Remote.Mtime
-		o.RemoteSize = action.View.Remote.Size
+		o.RemoteSize, o.RemoteSizeKnown = action.View.Remote.KnownSize()
 
 		if remoteHash == "" {
 			o.RemoteHash = action.View.Remote.Hash
@@ -421,8 +420,8 @@ func (e *Executor) uploadOutcome(
 		RemoteHash:      remoteHash,
 		LocalSize:       result.Size,
 		LocalSizeKnown:  true,
-		RemoteSize:      result.Item.Size,
-		RemoteSizeKnown: true,
+		RemoteSize:      max(result.Item.Size, 0),
+		RemoteSizeKnown: result.Item.Size >= 0,
 		LocalMtime:      result.Mtime.UnixNano(),
 		// The encoding the item converter stores for the next observation
 		// of this item, so the two compare equal.
