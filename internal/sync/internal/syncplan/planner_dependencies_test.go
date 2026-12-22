@@ -923,3 +923,20 @@ func TestBuildDependencies_AMoveLandingInNothingADestinationHoldsRunsFirst(t *te
 	assert.ElementsMatch(t, []int{0, 1}, deps[2], "x moves into p after p left it")
 	assert.Equal(t, oracleBuildDependencies(local), deps)
 }
+
+// Validates: R-2.17.6
+//
+// A local move's source names this computer's tree and a remote move's
+// destination OneDrive's: when the sides nested two folders the other way,
+// the same path names a different folder on each, so the local move does not
+// work below the remote move's destination.
+func TestUnderMoveDestination_AMoveOnTheOtherSideIsNotBelowIt(t *testing.T) {
+	t.Parallel()
+
+	remoteMove := &syncdomain.Action{Type: syncdomain.ActionRemoteMove, Path: "photos", OldPath: "docs/photos"}
+	localMove := &syncdomain.Action{Type: syncdomain.ActionLocalMove, Path: "docs", OldPath: "photos/archive"}
+	assert.False(t, underMoveDestination(localMove, remoteMove), "a local move against a remote destination")
+
+	sameSide := &syncdomain.Action{Type: syncdomain.ActionRemoteMove, Path: "docs", OldPath: "photos/archive"}
+	assert.True(t, underMoveDestination(sameSide, remoteMove), "a remote move against a remote destination")
+}

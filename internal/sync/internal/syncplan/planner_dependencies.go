@@ -955,8 +955,12 @@ func underMoveDestination(a, move *syncdomain.Action) bool {
 	// on lies in what holds the path now, which it leaves first: from the
 	// held start, here p moved into the new x and z onto p, while f, in p
 	// on OneDrive, leaves for the new x; waiting for z's move, f's closed
-	// a cycle through p's move, which waits for f to leave.
-	return isMoveAction(a) && strings.HasPrefix(a.OldPath, move.Path+"/") && !movesAFile(move)
+	// a cycle through p's move, which waits for f to leave. Only a move on
+	// move's own side reads its source in the same tree as move's
+	// destination: a local move's source names this computer's tree, a
+	// remote move's OneDrive's, and the two hold different folders at the
+	// same path when the sides nested folders the other way.
+	return a.Type == move.Type && strings.HasPrefix(a.OldPath, move.Path+"/") && !movesAFile(move)
 }
 
 // worksInTheLocalSnapshot reports an action whose path names an entry as this
