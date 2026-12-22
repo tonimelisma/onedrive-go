@@ -466,6 +466,7 @@ func runOnceScenarios() []func(*testing.T) {
 		TestRunOnce_FoldersOneDriveTurnedInsideOutWithANewFileInsideEndInOneSync,
 		TestRunOnce_AFileMovedIntoTheFolderThatReplacesItsOwnEndsInOneSync,
 		TestRunOnce_NewFoldersAtOnePathInTwoFoldersStayTwo,
+		TestRunOnce_AFileWhoseMoveFailsIsNotCopiedWhenAFolderTakesItsPath,
 		TestRunOnce_AFolderMovedOnBothSidesOntoAnEntryOneDriveDeletedEndsOnce,
 		TestRunOnce_ARotationThroughNestingSplitAcrossTheSidesConverges,
 		TestRunOnce_AFileEditedHereThatBothSidesMovedStaysOneItem,

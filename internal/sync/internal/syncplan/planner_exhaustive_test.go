@@ -111,8 +111,9 @@ const (
 	// race detector plans: the planner is single-goroutine apart from the
 	// store.
 	exRaceStride = 40
-	// exSampleStride is the share of pairs any run outside the full tier
-	// plans (syncfixture.FullTier).
+	// exSampleStride is the share of pairs any other run under the race
+	// detector plans (syncfixture.FullTier). A run without it plans every
+	// pair, as the nightly seeds lane does (R-6.10.25).
 	exSampleStride = 400
 )
 
@@ -1786,11 +1787,11 @@ func TestPlannerExhaustive_ShortHistoriesOnBothSidesKeepContentAndConverge(t *te
 	registerExCachingDriver(t)
 	stride := 1
 	switch {
-	case *updateGolden:
-	case !syncfixture.FullTier():
-		stride = exSampleStride
-	case syncfixture.RaceDetectorEnabled:
+	case *updateGolden, !syncfixture.RaceDetectorEnabled:
+	case syncfixture.FullTier():
 		stride = exRaceStride
+	default:
+		stride = exSampleStride
 	}
 	requireExhaustiveGolden(t, exRunPairs(t, exPairs(t), stride), stride == 1)
 }
@@ -2636,4 +2637,21 @@ func TestPlannerPairs_AFileEditedHereThatBothSidesMovedStaysOneItem(t *testing.T
 	assert.NotContains(t, log, "download", "OneDrive's version is not downloaded beside the edit:\n%s", log)
 	assert.Contains(t, log, "local_move x2/f <- x/f", "the edit moves where OneDrive put f:\n%s", log)
 	assert.Contains(t, log, "upload x2/f", "the edit is uploaded there:\n%s", log)
+}
+
+// Validates: R-2.17.6, R-2.17.11
+//
+// From the held start, OneDrive moves f into its X2, which has no place here
+// beside x2, and x or z onto f's synced path, p/f. f's move here fails until
+// the name is free. What takes p/f waits for it, so f keeps its row and stays
+// one file, on every run, with each create refused once too.
+func TestPlannerPairs_AnItemWhoseMoveFailsKeepsItsRow(t *testing.T) {
+	t.Parallel()
+
+	held := exStartNamed(t, "held")
+	away := exEdit{kind: exMoveFile, from: "p/f", to: "X2/f"}
+	requirePairKeepsEveryInvariant(t, &exPair{start: held, remote: []exEdit{away, {kind: exMoveFolder, from: "x", to: "p/f"}}})
+	requirePairKeepsEveryInvariant(t, &exPair{
+		start: held, local: []exEdit{{kind: exMoveFile, from: "z", to: "p/f"}}, remote: []exEdit{away},
+	})
 }

@@ -3967,6 +3967,47 @@ func TestRunOnce_FoldersOneDriveTurnedInsideOutWithANewFileInsideEndInOneSync(t 
 	requireScenarioQuietPlan(t, eng)
 }
 
+// Validates: R-2.17.6, R-2.17.11
+//
+// f moved to b here and to a on OneDrive, which then made a folder at f's
+// synced path. b takes no change here for a while, so f's move to a fails. The
+// folder waits for it, f stays the item it was, and once b takes changes again
+// the next sync moves it: f is neither uploaded nor downloaded.
+func TestRunOnce_AFileWhoseMoveFailsIsNotCopiedWhenAFolderTakesItsPath(t *testing.T) {
+	t.Parallel()
+
+	if os.Geteuid() == 0 {
+		t.Skip("root ignores the permissions this test takes away")
+	}
+	remote := newMoveScenarioRemote(driveid.New(syncfixture.EngineTestDriveID))
+	remote.addFile(t, "item-f", "root", "f", "f\n")
+	remote.addFolder("item-a", "root", "a")
+	remote.addFolder("item-b", "root", "b")
+	eng, syncRoot, _ := newRecreateScenarioEngine(t, remote)
+	clock := syncfixture.NewManualClock(time.Date(2026, 11, 17, 12, 0, 0, 0, time.UTC))
+	installManualClockForTestEngine(eng, clock)
+	downloads := remote.downloads
+	b := filepath.Join(syncRoot, "b")
+	require.NoError(t, os.Rename(filepath.Join(syncRoot, "f"), filepath.Join(b, "f")))
+	remote.moveAt(t, "f", "a/f")
+	remote.addFolder("item-folder", "root", "f")
+
+	require.NoError(t, os.Chmod(b, 0o500)) //nolint:gosec // the test makes its own folder read-only
+	_, err := eng.RunOnce(t.Context(), syncdomain.SyncBidirectional, RunOptions{})
+	require.NoError(t, os.Chmod(b, 0o700)) //nolint:gosec // the test makes its own folder writable again
+	require.NoError(t, err)
+	assert.Equal(t, "f\n", harnessLocalTree(t, syncRoot)["b/f"], "the move failed")
+	clock.Advance(time.Hour)
+
+	runScenarioUntilDone(t, eng)
+	want := map[string]string{"a": "/", "a/f": "f\n", "b": "/", "f": "/"}
+	assert.Equal(t, want, remote.tree(), "OneDrive")
+	assert.Equal(t, want, harnessLocalTree(t, syncRoot), "this computer")
+	assert.Zero(t, remote.uploads, "f is not uploaded as a new file")
+	assert.Equal(t, downloads, remote.downloads, "f is not downloaded again")
+	requireScenarioQuietPlan(t, eng)
+}
+
 // Validates: R-2.17.6
 //
 // p moved into x on one side, and a new p got a new folder g with a file in it,

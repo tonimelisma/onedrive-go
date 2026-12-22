@@ -1433,6 +1433,8 @@ moves it; the plan made the same folder again on the next pass.
    it was downloaded into `x2` beside its copy)
    (`TestPlannerPairs_AnItemWhoseMoveWaitsKeepsItsRowAndIsNeverCopied`,
    `TestRunOnce_AFileWhoseMoveWaitsKeepsItsSyncedRowAndIsNeverCopied`).
+   An item whose move is in the plan and fails keeps its row the same way:
+   what takes the row waits for the move (`addRowTakenDeps`).
    Fixed, the two synced pairs where two moves meet at one name. Here `p`
    renamed `q` while OneDrive renamed `x` to `q` and moved `p/f` onto `x`:
    the two `q` folders merge as one made on both sides, so SQLite never read
@@ -1795,6 +1797,17 @@ the upload of a file left unpaired in a folder renamed here, which waits for the
 folder's move, which waits for the delete of the file's old copy
 (`TestBuildDependencies_ADeleteWaitsForTheCreateThatWritesItsContent`,
 `TestBuildDependencies_ADeleteDoesNotWaitForACreateThatWaitsForIt`).
+
+An action that records an item at the synced path of another item the plan
+moves waits for that move (`addRowTakenDeps`): the record drops the row the
+store keeps at the path, so if the move then failed, the moved item read as two
+new files and each copy went to the other side. In this order the action is
+skipped with the failed move. An item moved into the folder made at its own
+synced path has to wait for the folder instead, so an edge that would close a
+cycle is left out
+(`TestBuildDependencies_WhatTakesARowWaitsForTheItemsMove`,
+`TestPlannerPairs_AnItemWhoseMoveFailsKeepsItsRow`,
+`TestRunOnce_AFileWhoseMoveFailsIsNotCopiedWhenAFolderTakesItsPath`).
 
 A baseline update below the path a baseline rekey moves a subtree to (a folder
 both sides moved alike) waits for the rekey (`addRekeyDestinationDep`). The

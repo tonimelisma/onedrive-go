@@ -48,8 +48,8 @@ func setAsideRemovedContent(
 	removed := remoteFolderDeletePaths(actions)
 	setAside := map[int]bool{}
 	for _, edge := range leftOut {
-		deleted, create := &actions[edge.deleteIdx], &actions[edge.createIdx]
-		if setAside[edge.deleteIdx] || !setsAsideForUpload(deleted, create, mode) {
+		deleted, create := &actions[edge.waiter], &actions[edge.waitsFor]
+		if setAside[edge.waiter] || !setsAsideForUpload(deleted, create, mode) {
 			continue
 		}
 		aside := asidePath(deleted.Path, removed, taken)
@@ -63,8 +63,8 @@ func setAsideRemovedContent(
 				slog.String("upload_path", create.Path))
 		}
 		taken[namekey.OfPath(aside)] = true
-		setAside[edge.deleteIdx] = true
-		actions[edge.deleteIdx] = asideMove(deleted, create, aside)
+		setAside[edge.waiter] = true
+		actions[edge.waiter] = asideMove(deleted, create, aside)
 	}
 
 	return actions

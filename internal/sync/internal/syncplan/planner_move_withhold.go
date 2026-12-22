@@ -303,17 +303,17 @@ func deletesContentACreateWrites(actions []syncdomain.Action) bool {
 // its folder's path waits for that folder's delete, would be held with it. It
 // logs each at Debug.
 func deletesAheadOfTheirContent(
-	logger *slog.Logger, actions []syncdomain.Action, leftOut []contentEdge, carried [][]int, carriedTo map[int]string,
+	logger *slog.Logger, actions []syncdomain.Action, leftOut []softEdge, carried [][]int, carriedTo map[int]string,
 	mode syncdomain.SyncMode, roots map[int]bool,
 ) {
 	for _, edge := range leftOut {
-		deleted, create := &actions[edge.deleteIdx], &actions[edge.createIdx]
-		if roots[edge.deleteIdx] || !actionAllowedInMode(deleted, mode) ||
-			namekey.OfPath(carriedTo[edge.deleteIdx]) == namekey.OfPath(create.Path) ||
-			waitsFor(carried, edge.createIdx, edge.deleteIdx) {
+		deleted, create := &actions[edge.waiter], &actions[edge.waitsFor]
+		if roots[edge.waiter] || !actionAllowedInMode(deleted, mode) ||
+			namekey.OfPath(carriedTo[edge.waiter]) == namekey.OfPath(create.Path) ||
+			waitsFor(carried, edge.waitsFor, edge.waiter) {
 			continue
 		}
-		roots[edge.deleteIdx] = true
+		roots[edge.waiter] = true
 		if logger != nil {
 			logger.Debug("delete waits for work held for the next pass",
 				slog.String("action", deleted.Type.String()),
@@ -329,15 +329,15 @@ func deletesAheadOfTheirContent(
 // walks, not the plan's size. deps are the plan's dependencies as built,
 // before withoutWorkTheMoveCarries takes out a folder move's waits for the
 // moves of subfolders below its source.
-func carriedPaths(actions []syncdomain.Action, deps [][]int, leftOut []contentEdge) map[int]string {
+func carriedPaths(actions []syncdomain.Action, deps [][]int, leftOut []softEdge) map[int]string {
 	if len(leftOut) == 0 {
 		return nil
 	}
 	bySource := movesBySource(actions)
 	carriedTo := make(map[int]string, len(leftOut))
 	for _, edge := range leftOut {
-		if _, known := carriedTo[edge.deleteIdx]; !known {
-			carriedTo[edge.deleteIdx] = carriedPath(actions, deps, bySource, &actions[edge.deleteIdx])
+		if _, known := carriedTo[edge.waiter]; !known {
+			carriedTo[edge.waiter] = carriedPath(actions, deps, bySource, &actions[edge.waiter])
 		}
 	}
 

@@ -23,7 +23,9 @@ import (
 // (7) a delete waits for the create on its side that writes the deleted
 // file's content at another path, unless that closes a cycle
 // (addContentCarrierDeps), (8) a baseline update below the path a baseline
-// rekey moves a subtree to waits for the rekey (addRekeyDestinationDep).
+// rekey moves a subtree to waits for the rekey (addRekeyDestinationDep),
+// (9) what records another item at the baseline path of a moved item waits
+// for its move, unless that closes a cycle (addRowTakenDeps).
 //
 // Every rule relates an action to actions at its own path, at the folders
 // above it, at the OneDrive name keys of its path and of those folders, or
@@ -38,7 +40,7 @@ func buildDependencies(actions []syncdomain.Action) [][]int {
 
 // buildDependencyGraph is buildDependencies, and it also returns the content
 // edges rule 7 leaves out as they would close a cycle (addContentCarrierDeps).
-func buildDependencyGraph(actions []syncdomain.Action) (deps [][]int, leftOut []contentEdge) {
+func buildDependencyGraph(actions []syncdomain.Action) (deps [][]int, leftOut []softEdge) {
 	deps = make([][]int, len(actions))
 	index := newDependencyIndex(actions)
 
@@ -55,6 +57,7 @@ func buildDependencyGraph(actions []syncdomain.Action) (deps [][]int, leftOut []
 		sort.Ints(deps[i])
 	}
 	leftOut = addContentCarrierDeps(deps, actions, index)
+	addRowTakenDeps(deps, actions, index)
 
 	return deps, leftOut
 }
@@ -164,6 +167,38 @@ func (index *dependencyIndex) indexByPath(i int, a *syncdomain.Action, folderDel
 	default:
 		panic(syncdomain.OutsideTheEnum(a.Type))
 	}
+}
+
+// addRowTakenDeps makes an action that records an item at a path wait for the
+// move of another item whose baseline row is at that path. The store keys rows
+// by path too, so the record drops that row, and if the item's own move then
+// failed, the next pass read its two copies as two new files and copied each to
+// the other side: f moved to b here and to a on OneDrive, which made a folder at
+// f, and b took no change here for a while. Run in this order, the action is
+// skipped with the failed move and planned again with it. Where the edge would
+// close a cycle the two run unordered, as an item moved into the folder made at
+// its own path must.
+func addRowTakenDeps(deps [][]int, actions []syncdomain.Action, index *dependencyIndex) {
+	var edges []softEdge
+	for i := range actions {
+		move := &actions[i]
+		if !isMoveAction(move) || move.View == nil || move.View.Baseline == nil {
+			continue
+		}
+		for _, taker := range index.actionsByPath[move.View.Baseline.Path] {
+			if recordsAnItem(&actions[taker]) && actions[taker].ItemID != move.ItemID {
+				edges = append(edges, softEdge{waiter: taker, waitsFor: i})
+			}
+		}
+	}
+	addSoftEdges(deps, edges)
+}
+
+// recordsAnItem reports an action whose outcome is a baseline row at its path.
+func recordsAnItem(a *syncdomain.Action) bool {
+	_, creates := createSide(a)
+
+	return creates || isMoveAction(a) || a.Type == syncdomain.ActionBaselineUpdate
 }
 
 // addRekeyDestinationDep makes a baseline update below the path a rekey
@@ -444,48 +479,50 @@ func vacatesCaseVariantOf(other, a *syncdomain.Action) bool {
 // that side without the content until a later pass whenever the create, or
 // what it waits for, failed; run after it, the delete is skipped with the
 // failed chain and planned again with it. An edge that would close a
-// dependency cycle is left out (addContentEdges) and returned: there the
+// dependency cycle is left out (addSoftEdges) and returned: there the
 // create waits for the delete through the other rules, as the upload of a
 // file unpaired in a folder renamed here waits for the folder's move, which waits for the delete
 // of the file's old copy, and no order of this plan keeps the content
 // (deletesAheadOfTheirContent holds some such deletes for the next pass).
-func addContentCarrierDeps(deps [][]int, actions []syncdomain.Action, index *dependencyIndex) []contentEdge {
+func addContentCarrierDeps(deps [][]int, actions []syncdomain.Action, index *dependencyIndex) []softEdge {
 	if len(index.contentDeletes) == 0 || len(index.contentCarriers) == 0 {
 		return nil
 	}
 
-	var edges []contentEdge
+	var edges []softEdge
 	for _, deleteIdx := range index.contentDeletes {
 		key, _ := deletedContentKey(&actions[deleteIdx])
 		for _, createIdx := range index.contentCarriers[key] {
 			if carriesContentOf(&actions[createIdx], &actions[deleteIdx]) {
-				edges = append(edges, contentEdge{deleteIdx: deleteIdx, createIdx: createIdx})
+				edges = append(edges, softEdge{waiter: deleteIdx, waitsFor: createIdx})
 			}
 		}
 	}
 
-	return addContentEdges(deps, edges)
+	return addSoftEdges(deps, edges)
 }
 
-// contentEdge is a delete that waits for a create carrying its content.
-type contentEdge struct {
-	deleteIdx, createIdx int
+// softEdge is an action that waits for another unless that closes a cycle: a
+// delete for a create carrying its content (addContentCarrierDeps), or what
+// takes the baseline row of an item for that item's move (addRowTakenDeps).
+type softEdge struct {
+	waiter, waitsFor int
 }
 
-// addContentEdges adds each edge to deps, except one the delete already has
-// and one whose create already waits for its delete, which would close a
+// addSoftEdges adds each edge to deps, except one the waiter already has and
+// one whose other end already waits for the waiter, which would close a
 // cycle, and returns the edges it leaves out. Edges are decided one at a time,
-// each against the plan's other edges and the content edges kept before it:
-// of two edges that close a cycle only together, the first is kept, so one
-// of the deletes still waits for its content. Only an edge whose ends share a
-// strongly connected component (dependencyComponents) once every edge is in
-// can close a cycle, so the others are kept without a walk, and none at all
-// is walked in a plan whose content edges lie on no cycle.
-func addContentEdges(deps [][]int, edges []contentEdge) (leftOut []contentEdge) {
+// each against the plan's other edges and the soft edges kept before it: of
+// two edges that close a cycle only together, the first is kept, so one of
+// the two still waits. Only an edge whose ends share a strongly connected
+// component (dependencyComponents) once every edge is in can close a cycle, so
+// the others are kept without a walk, and none at all is walked in a plan
+// whose soft edges lie on no cycle.
+func addSoftEdges(deps [][]int, edges []softEdge) (leftOut []softEdge) {
 	added := edges[:0:0]
 	for _, edge := range edges {
-		if !slices.Contains(deps[edge.deleteIdx], edge.createIdx) {
-			deps[edge.deleteIdx] = append(deps[edge.deleteIdx], edge.createIdx)
+		if !slices.Contains(deps[edge.waiter], edge.waitsFor) {
+			deps[edge.waiter] = append(deps[edge.waiter], edge.waitsFor)
 			added = append(added, edge)
 		}
 	}
@@ -493,24 +530,24 @@ func addContentEdges(deps [][]int, edges []contentEdge) (leftOut []contentEdge) 
 		return nil
 	}
 	for _, edge := range added {
-		sort.Ints(deps[edge.deleteIdx])
+		sort.Ints(deps[edge.waiter])
 	}
 
 	component, _ := dependencyComponents(deps)
-	var onCycles []contentEdge
+	var onCycles []softEdge
 	for _, edge := range added {
-		if component[edge.deleteIdx] == component[edge.createIdx] {
-			deps[edge.deleteIdx] = withoutDep(deps[edge.deleteIdx], edge.createIdx)
+		if component[edge.waiter] == component[edge.waitsFor] {
+			deps[edge.waiter] = withoutDep(deps[edge.waiter], edge.waitsFor)
 			onCycles = append(onCycles, edge)
 		}
 	}
 	for _, edge := range onCycles {
-		if waitsFor(deps, edge.createIdx, edge.deleteIdx) {
+		if waitsFor(deps, edge.waitsFor, edge.waiter) {
 			leftOut = append(leftOut, edge)
 			continue
 		}
-		at, _ := slices.BinarySearch(deps[edge.deleteIdx], edge.createIdx)
-		deps[edge.deleteIdx] = slices.Insert(deps[edge.deleteIdx], at, edge.createIdx)
+		at, _ := slices.BinarySearch(deps[edge.waiter], edge.waitsFor)
+		deps[edge.waiter] = slices.Insert(deps[edge.waiter], at, edge.waitsFor)
 	}
 
 	return leftOut
