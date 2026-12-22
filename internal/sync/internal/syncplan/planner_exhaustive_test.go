@@ -1356,7 +1356,7 @@ func (w *exWorld) exRemoteDelete(a *syncdomain.Action) bool {
 	if !found {
 		return false
 	}
-	if here, ok := w.local[a.Path]; ok && here.folder == item.folder {
+	if here, ok := w.local[a.Path]; ok && here.folder == item.folder && !exReplacedHereBy(a, here) {
 		return false
 	}
 	if item.folder && !w.remoteHoldsOnlySynced(at) {
@@ -1368,6 +1368,13 @@ func (w *exWorld) exRemoteDelete(a *syncdomain.Action) bool {
 	delete(w.baseline, a.Path)
 
 	return true
+}
+
+// exReplacedHereBy is the executor's exception to a remote delete's absence
+// check: a file replaced here (DeletesReplacedHere) whose path holds the
+// entry the plan found there, by its identity.
+func exReplacedHereBy(a *syncdomain.Action, here pmItem) bool {
+	return a.DeletesReplacedHere && a.View != nil && a.View.Local != nil && a.View.Local.LocalInode == here.inode
 }
 
 func (w *exWorld) remoteHoldsOnlySynced(folder string) bool {
@@ -2703,6 +2710,30 @@ func TestPlannerPairs_AnItemWhoseMoveFailsKeepsItsRow(t *testing.T) {
 	requirePairKeepsEveryInvariant(t, &exPair{
 		start: held, local: []exEdit{{kind: exMoveFile, from: "z", to: "p/f"}}, remote: []exEdit{away},
 	})
+}
+
+// Validates: R-2.17.6
+//
+// Here z is deleted and f moved onto its path, while OneDrive changed only
+// the case of f's name. The move here wins over the respelling, so f moves
+// onto z on OneDrive, where z, deleted here, still stands: it is deleted
+// there first. The move waited for z to leave while z's own work was left out
+// as the move's, on every pass (crash model seed 4300014).
+func TestPlannerPairs_AFileMovedHereOntoAFileDeletedHereWhileOneDriveRespelledIt(t *testing.T) {
+	t.Parallel()
+
+	pair := exPair{
+		start:  exStartNamed(t, "synced"),
+		local:  []exEdit{{kind: exDeleteFile, from: "z"}, {kind: exMoveFile, from: "p/f", to: "z"}},
+		remote: []exEdit{{kind: exMoveFile, from: "p/f", to: "p/F"}},
+	}
+	requirePairKeepsEveryInvariant(t, &pair)
+	registerExCachingDriver(t)
+	r := newExRun(t, exQuietStore(t), &pair)
+	r.run()
+	log := strings.Join(r.log, "\n")
+	assert.Contains(t, log, "remote_delete z", "z goes from OneDrive:\n%s", log)
+	assert.NotContains(t, log, "upload", "f is moved, not uploaded again:\n%s", log)
 }
 
 // Validates: R-2.17.6

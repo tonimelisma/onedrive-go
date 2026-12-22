@@ -122,6 +122,12 @@ type Action struct {
 	// place of. Its commit records nothing, as the baseline row at its path,
 	// if any, is the item that lands there.
 	DeletesUnsyncedEntry bool
+	// DeletesReplacedHere marks a remote delete of a synced file deleted
+	// here whose path here now holds another synced item, which a remote
+	// move of the plan brings onto the path on OneDrive once this delete
+	// has run. The entry here is not the deleted file coming back: the delete
+	// runs while that entry has the identity planned in View.Local.
+	DeletesReplacedHere bool
 	// ReleasesSharedFolder marks a local delete that releases a synced
 	// entry of a shared folder removed from this account
 	// (engine_shortcut_release.go): nothing was deleted on OneDrive, so the

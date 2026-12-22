@@ -4589,3 +4589,35 @@ func TestRunOnce_AFileOneDriveMadeWhereOneMovedAwayHereIsKept(t *testing.T) {
 	assert.Empty(t, remote.deletes, "nothing on OneDrive is deleted")
 	requireScenarioQuietPlan(t, eng)
 }
+
+// Validates: R-2.17.6
+//
+// Here notes.txt is deleted and draft.txt renamed onto its name, while
+// OneDrive changed only the case of draft.txt's name. The rename here wins,
+// so draft.txt moves onto notes.txt on OneDrive, where notes.txt, deleted
+// here, is deleted first. The move waited for notes.txt to leave OneDrive
+// while nothing deleted it, on every sync (crash model seed 4300014).
+func TestRunOnce_AFileRenamedHereOntoAFileDeletedHereWhileOneDriveRespelledIt(t *testing.T) {
+	t.Parallel()
+
+	remote := newMoveScenarioRemote(driveid.New(syncfixture.EngineTestDriveID))
+	remote.addFile(t, "item-notes", "root", "notes.txt", "notes\n")
+	remote.addFile(t, "item-draft", "root", "draft.txt", "draft\n")
+	eng, syncRoot, _ := newRecreateScenarioEngine(t, remote)
+	downloadsBefore := remote.downloads
+
+	local := scenarioLocalPath(syncRoot)
+	require.NoError(t, os.Remove(local("notes.txt")))
+	require.NoError(t, os.Rename(local("draft.txt"), local("notes.txt")))
+	remote.moveAt(t, "draft.txt", "Draft.txt")
+
+	runs, superseded := runScenarioUntilDone(t, eng)
+	assert.Equal(t, 1, runs, "one sync finishes the move")
+	assert.Zero(t, superseded)
+	want := map[string]string{"notes.txt": "draft\n"}
+	assert.Equal(t, want, remote.tree(), "OneDrive")
+	assert.Equal(t, want, harnessLocalTree(t, syncRoot), "this computer")
+	assert.Zero(t, remote.uploads)
+	assert.Equal(t, downloadsBefore, remote.downloads)
+	requireScenarioQuietPlan(t, eng)
+}

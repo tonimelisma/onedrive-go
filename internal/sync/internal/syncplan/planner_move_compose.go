@@ -115,6 +115,11 @@ type moveNode struct {
 	// sits elsewhere here, the new file that took its baseline path
 	// (localDisplacementAt).
 	displace moveDisplacement
+	// replacedHere marks a synced file deleted here, unchanged on OneDrive,
+	// whose path here holds another synced item (identified): a move of that
+	// item onto the path on OneDrive deletes it there first
+	// (destinationFree).
+	replacedHere bool
 }
 
 // moveDisplacement is how an entry at a local move's destination gives way.
