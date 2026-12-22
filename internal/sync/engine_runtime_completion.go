@@ -365,9 +365,8 @@ func (flow *engineFlow) persistFailureWithScopeEffects(
 		// The failure names a scope, but detection has not crossed its
 		// window yet (a 507 needs three paths in ten seconds) and no scope
 		// is active: there is nothing to block under. Recorded blocked, the
-		// row referenced a scope that did not exist, which nothing ever
-		// trialed or released (R-2.10.33; live on 2026-11-03, where two
-		// quota rows sat blocked across a restart with no scope). It is
+		// row would name a scope that does not exist, which nothing ever
+		// trials or releases (R-2.10.33; live on 2026-11-03). It is
 		// timed retry work carrying the scope as evidence; the activation a
 		// later failure brings blocks it then.
 		persistAs = decisionAsScopeEvidence(decision)
@@ -430,7 +429,10 @@ func decisionAsScopeEvidence(decision *syncdomain.ResultDecision) *syncdomain.Re
 }
 
 // detectFailureScope feeds a failure that will be persisted as retry work
-// into scope detection and returns the verdict.
+// into scope detection's sliding windows and returns the verdict. The caller
+// persists the work blocked under the scope, together with the scope row,
+// before activating it (persistFailureWithScopeEffects). A completion with no
+// status is fed too: a request OneDrive never answered is outage evidence.
 func (flow *engineFlow) detectFailureScope(
 	decision *syncdomain.ResultDecision, r *syncdomain.ActionCompletion,
 ) syncdomain.ScopeUpdateResult {
@@ -438,7 +440,7 @@ func (flow *engineFlow) detectFailureScope(
 		return syncdomain.ScopeUpdateResult{}
 	}
 
-	return flow.detectScope(r)
+	return flow.sched.ObserveFailure(r)
 }
 
 func (flow *engineFlow) armFailureTimers(

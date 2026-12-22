@@ -30,7 +30,7 @@ func (flow *engineFlow) mustAssertReleasedScope(ctx context.Context, key syncdom
 	}
 	checkCtx, cancel := detachedInvariantCheckContext(ctx)
 	defer cancel()
-	if err := flow.assertReleasedScope(checkCtx, key); err != nil {
+	if err := flow.assertScopeGone(checkCtx, key, "released"); err != nil {
 		panic(fmt.Sprintf("%s: %v", stage, err))
 	}
 }
@@ -41,7 +41,7 @@ func (flow *engineFlow) mustAssertDiscardedScope(ctx context.Context, key syncdo
 	}
 	checkCtx, cancel := detachedInvariantCheckContext(ctx)
 	defer cancel()
-	if err := flow.assertDiscardedScope(checkCtx, key); err != nil {
+	if err := flow.assertScopeGone(checkCtx, key, "discarded"); err != nil {
 		panic(fmt.Sprintf("%s: %v", stage, err))
 	}
 }
@@ -250,9 +250,11 @@ func (links persistedScopeLinks) hasRelatedRows(key syncdomain.ScopeKey) bool {
 	return links.retryCountByScope[key] > 0
 }
 
-func (flow *engineFlow) assertReleasedScope(ctx context.Context, key syncdomain.ScopeKey) error {
+// assertScopeGone fails when anything of a scope is left once it was released
+// or discarded, which how says.
+func (flow *engineFlow) assertScopeGone(ctx context.Context, key syncdomain.ScopeKey, how string) error {
 	if flow.sched.HasScope(key) {
-		return fmt.Errorf("released scope %s still active in runtime state", key.String())
+		return fmt.Errorf("%s scope %s still active in runtime state", how, key.String())
 	}
 
 	blocks, err := flow.deps.store.ListBlockScopes(ctx)
@@ -261,7 +263,7 @@ func (flow *engineFlow) assertReleasedScope(ctx context.Context, key syncdomain.
 	}
 	for i := range blocks {
 		if blocks[i] != nil && blocks[i].Key == key {
-			return fmt.Errorf("released scope %s still persisted", key.String())
+			return fmt.Errorf("%s scope %s still persisted", how, key.String())
 		}
 	}
 
@@ -271,35 +273,7 @@ func (flow *engineFlow) assertReleasedScope(ctx context.Context, key syncdomain.
 	}
 	for i := range retryWork {
 		if retryWork[i].ScopeKey == key && retryWork[i].Blocked {
-			return fmt.Errorf("released scope %s still has blocked retry_work %s", key.String(), retryWork[i].Path)
-		}
-	}
-
-	return nil
-}
-
-func (flow *engineFlow) assertDiscardedScope(ctx context.Context, key syncdomain.ScopeKey) error {
-	if flow.sched.HasScope(key) {
-		return fmt.Errorf("discarded scope %s still active in runtime state", key.String())
-	}
-
-	blocks, err := flow.deps.store.ListBlockScopes(ctx)
-	if err != nil {
-		return fmt.Errorf("listing block scopes: %w", err)
-	}
-	for i := range blocks {
-		if blocks[i] != nil && blocks[i].Key == key {
-			return fmt.Errorf("discarded scope %s still persisted", key.String())
-		}
-	}
-
-	retryWork, err := flow.deps.store.ListRetryWork(ctx)
-	if err != nil {
-		return fmt.Errorf("listing retry_work rows: %w", err)
-	}
-	for i := range retryWork {
-		if retryWork[i].Blocked && retryWork[i].ScopeKey == key {
-			return fmt.Errorf("discarded scope %s still has blocked retry_work %s", key.String(), retryWork[i].Path)
+			return fmt.Errorf("%s scope %s still has blocked retry_work %s", how, key.String(), retryWork[i].Path)
 		}
 	}
 

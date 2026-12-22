@@ -2050,9 +2050,8 @@ minutes against one announced activation. Two rules fix both halves:
 - **Activation retires admitted work.** Each block activation
   (`applyBlockActivation`, `extendScopeTrial`,
   `transitionTrialScopeToPersistedBlock`) bumps the scope's `Generation` and
-  then asks the runtime for the admitted, not yet dispatched work the scope
-  blocks (`admittedWorkOwner.takeAdmittedWorkBlockedBy`: the watch loop's
-  outbox, or the one-shot results loop's); the flow holds it under the scope
+  then takes the admitted, not yet dispatched work the scope blocks out of the
+  outbox (`retireAdmittedWorkBlockedBy`); the flow holds it under the scope
   and persists it blocked through the ordinary `holdActionUnderScope` path.
   Work a worker already took finishes and is classified normally. A member's
   completion carries the generation it was released under

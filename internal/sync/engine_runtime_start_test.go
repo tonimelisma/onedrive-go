@@ -23,13 +23,15 @@ func TestStartRuntimeStage_ReleasesDueHeldTrialImmediately(t *testing.T) {
 
 	scopeKey := syncdomain.SKService()
 	runtime := &runtimePlan{
-		Plan: &syncdomain.ActionPlan{
-			Actions: []syncdomain.Action{{
-				Type: syncdomain.ActionUpload,
-				Path: "held.txt",
-				View: &syncdomain.PathView{Path: "held.txt"},
-			}},
-			Deps: [][]int{nil},
+		builtCurrentPlan: builtCurrentPlan{
+			Plan: &syncdomain.ActionPlan{
+				Actions: []syncdomain.Action{{
+					Type: syncdomain.ActionUpload,
+					Path: "held.txt",
+					View: &syncdomain.PathView{Path: "held.txt"},
+				}},
+				Deps: [][]int{nil},
+			},
 		},
 		RetryRows: []syncdomain.RetryWorkRow{{
 			Path:         "held.txt",

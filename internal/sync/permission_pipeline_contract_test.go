@@ -1,6 +1,8 @@
 package sync
 
 import (
+	"bytes"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"testing"
@@ -10,6 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncexec"
+	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncstore"
 )
@@ -85,7 +88,7 @@ func TestPermissionApply_ActivateTimedRemoteWriteScope_PersistsRetryWorkAndScope
 		BoundaryPath: "Shared/Docs",
 		TriggerPath:  "Shared/Docs/file.txt",
 		IssueType:    syncdomain.IssueRemoteWriteDenied,
-	}, true))
+	}))
 
 	retryRows := listRetryWorkForTest(t, eng.baseline, t.Context())
 	require.Len(t, retryRows, 1)
@@ -115,7 +118,7 @@ func TestPermissionApply_ReadBoundaryScope_DoesNotPersistBlockScopeRow(t *testin
 		BoundaryPath: "Private",
 		TriggerPath:  "Private/file.txt",
 		IssueType:    syncdomain.IssueLocalReadDenied,
-	}, false))
+	}))
 
 	retryRows := listRetryWorkForTest(t, eng.baseline, t.Context())
 	require.Len(t, retryRows, 1)
@@ -152,7 +155,7 @@ func TestPermissionApply_KnownActiveBoundary_DoesNotPersistOrArmRetryTimer(t *te
 		BoundaryPath: "Shared/Docs",
 		TriggerPath:  "Shared/Docs/file.txt",
 		IssueType:    syncdomain.IssueRemoteWriteDenied,
-	}, true))
+	}))
 	assert.False(t, rt.hasRetryTimer())
 	assert.Empty(t, listRetryWorkForTest(t, eng.baseline, t.Context()))
 
@@ -164,4 +167,35 @@ func TestPermissionApply_KnownActiveBoundary_DoesNotPersistOrArmRetryTimer(t *te
 	observationIssues, err := eng.baseline.ListObservationIssues(t.Context())
 	require.NoError(t, err)
 	assert.Empty(t, observationIssues)
+}
+
+// A file's denial is said with the error it failed with, by an ordinary
+// failure and by a scope's trial alike.
+// Validates: R-2.10.71
+func TestPermissionFailure_TheTrialSaysTheSameAsAnOrdinaryFailure(t *testing.T) {
+	t.Parallel()
+
+	for _, trial := range []bool{false, true} {
+		var logs bytes.Buffer
+		eng, syncRoot := newTestEngineWithLogger(t, &syncfixture.EngineMockClient{},
+			slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelWarn})))
+		require.NoError(t, os.WriteFile(filepath.Join(syncRoot, "a.txt"), []byte("a"), 0o600))
+		flow := testEngineFlow(t, eng)
+		completion := &syncdomain.ActionCompletion{
+			Path: "a.txt", ActionType: syncdomain.ActionUpload, Err: os.ErrPermission, ErrMsg: "open a.txt: permission denied",
+		}
+
+		if trial {
+			completion.TrialScopeKey = syncdomain.SKService()
+			_, persisted, err := flow.applyTrialPermissionReclassification(t.Context(), completion, nil)
+			require.NoError(t, err)
+			require.True(t, persisted)
+		} else {
+			handled, err := flow.maybeHandlePermissionFailure(t.Context(), &syncdomain.ResultDecision{}, nil, completion, nil)
+			require.NoError(t, err)
+			require.True(t, handled)
+		}
+
+		assert.Contains(t, logs.String(), "Not syncing a.txt: open a.txt: permission denied", "trial: %t", trial)
+	}
 }

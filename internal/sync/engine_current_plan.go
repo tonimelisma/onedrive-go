@@ -164,11 +164,9 @@ type builtCurrentPlan struct {
 }
 
 type runtimePlan struct {
-	Plan                     *syncdomain.ActionPlan
-	Report                   *Report
-	PendingRemoteObservation *syncobserve.RemoteObservationBatch
-	RetryRows                []syncdomain.RetryWorkRow
-	BlockScopes              []*syncdomain.BlockScope
+	builtCurrentPlan
+	RetryRows   []syncdomain.RetryWorkRow
+	BlockScopes []*syncdomain.BlockScope
 }
 
 func (flow *engineFlow) observeAndCommitCurrentState(
@@ -619,11 +617,9 @@ func (flow *engineFlow) reconcileRuntimeStateStage(
 	flow.deps.progress(plannedProgress(build.Plan))
 
 	return &runtimePlan{
-		Plan:                     build.Plan,
-		Report:                   build.Report,
-		PendingRemoteObservation: build.PendingRemoteObservation,
-		RetryRows:                retryRows,
-		BlockScopes:              blockScopes,
+		builtCurrentPlan: *build,
+		RetryRows:        retryRows,
+		BlockScopes:      blockScopes,
 	}, nil
 }
 
@@ -634,11 +630,7 @@ func (flow *engineFlow) keepBuiltCurrentPlan(build *builtCurrentPlan) *runtimePl
 		return nil
 	}
 
-	return &runtimePlan{
-		Plan:                     build.Plan,
-		Report:                   build.Report,
-		PendingRemoteObservation: build.PendingRemoteObservation,
-	}
+	return &runtimePlan{builtCurrentPlan: *build}
 }
 
 func (flow *engineFlow) reconcileRuntimeState(ctx context.Context, plan *syncdomain.ActionPlan, observed syncstore.PassObservation) error {

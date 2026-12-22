@@ -127,11 +127,7 @@ func (ph *permissionHandler) handle403(
 
 	boundary = ph.walkPermissionBoundary(ctx, bl, parentFolder, ph.remoteRootItemID, remoteDriveID)
 
-	return ph.remoteBoundaryEvidence(
-		boundary,
-		"folder is read-only (no write access)",
-		failedPath,
-	), nil
+	return ph.remoteBoundaryEvidence(boundary, failedPath), nil
 }
 
 // handlePermissionCheckError handles errors from ListItemPermissions during
@@ -148,11 +144,7 @@ func (ph *permissionHandler) handlePermissionCheckError(
 			slog.String("path", parentFolder),
 		)
 
-		return ph.remoteBoundaryEvidence(
-			parentFolder,
-			"folder not found on remote (deleted or inaccessible)",
-			failedPath,
-		)
+		return ph.remoteBoundaryEvidence(parentFolder, failedPath)
 	}
 
 	ph.logger.Debug("handle403: permission check failed, not suppressing",
@@ -179,7 +171,6 @@ func (ph *permissionHandler) activeRemoteBoundary(ctx context.Context, failedPat
 
 func (ph *permissionHandler) remoteBoundaryEvidence(
 	boundary string,
-	errMsg string,
 	failedPath string,
 ) permissionEvidence {
 	return permissionEvidence{
@@ -187,7 +178,6 @@ func (ph *permissionHandler) remoteBoundaryEvidence(
 		BoundaryPath: boundary,
 		TriggerPath:  failedPath,
 		IssueType:    syncdomain.IssueRemoteWriteDenied,
-		LastError:    errMsg,
 	}
 }
 

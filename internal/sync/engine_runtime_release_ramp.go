@@ -13,23 +13,6 @@ import (
 // (R-6.8.24); the ramp's arithmetic is the scheduler's
 // (syncsched/release_ramp.go).
 
-// admittedWorkOwner is the runtime that holds admitted, not yet dispatched
-// work: the watch loop's outbox or the one-shot results loop's. A block scope
-// that activates takes back the admitted work it blocks through this seam;
-// the owner hands those actions over and forgets them, and the flow holds
-// them under the scope. Only the loop goroutine that owns the outbox calls
-// it, from inside a completion it is applying.
-type admittedWorkOwner interface {
-	takeAdmittedWorkBlockedBy(key syncdomain.ScopeKey) []*syncdomain.TrackedAction
-}
-
-// noAdmittedWork is the owner of a flow that has no outbox of its own.
-type noAdmittedWork struct{}
-
-func (noAdmittedWork) takeAdmittedWorkBlockedBy(syncdomain.ScopeKey) []*syncdomain.TrackedAction {
-	return nil
-}
-
 // takeOutboxBlockedBy splits an outbox into the actions key blocks, which are
 // returned, and the rest, which is the new outbox. Order is kept on both
 // sides.
@@ -50,10 +33,11 @@ func takeOutboxBlockedBy(outbox []*syncdomain.TrackedAction, key syncdomain.Scop
 // admission path. Work a worker already took is not reachable here; it
 // finishes and its outcome is classified normally.
 func (flow *engineFlow) retireAdmittedWorkBlockedBy(ctx context.Context, key syncdomain.ScopeKey) error {
-	taken := flow.admitted.takeAdmittedWorkBlockedBy(key)
+	taken, kept := takeOutboxBlockedBy(flow.outbox, key)
 	if len(taken) == 0 {
 		return nil
 	}
+	flow.outbox = kept
 
 	decisions := make([]syncsched.Admission, 0, len(taken))
 	for _, ta := range taken {

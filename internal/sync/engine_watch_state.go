@@ -15,7 +15,6 @@ import (
 
 type watchLoopState struct {
 	phase                         watchPhase
-	outbox                        []*syncdomain.TrackedAction
 	hasPendingReplan              bool
 	pendingReplanAt               time.Time
 	pendingReplanDrainIdleAt      time.Time
@@ -186,7 +185,6 @@ func newWatchRuntime(engine *Engine) *watchRuntime {
 	// future that completion and scope decisions are asking about.
 	rt.signals = rt
 	rt.inspect = rt
-	rt.admitted = rt
 	rt.resources.goroutines.exited = rt.reportGoroutineExited
 
 	return rt
@@ -250,20 +248,20 @@ func (rt *watchRuntime) enterDraining() bool {
 }
 
 func (rt *watchRuntime) currentOutbox() []*syncdomain.TrackedAction {
-	return rt.loop.outbox
+	return rt.outbox
 }
 
 func (rt *watchRuntime) replaceOutbox(outbox []*syncdomain.TrackedAction) {
 	if len(outbox) == 0 {
-		rt.loop.outbox = nil
+		rt.outbox = nil
 		return
 	}
 
-	rt.loop.outbox = append(rt.loop.outbox[:0], outbox...)
+	rt.outbox = append(rt.outbox[:0], outbox...)
 }
 
 func (rt *watchRuntime) canPrepareNow() bool {
-	return len(rt.loop.outbox) == 0 && rt.sched.RunningCount() == 0
+	return len(rt.outbox) == 0 && rt.sched.RunningCount() == 0
 }
 
 func (rt *watchRuntime) queuePendingReplan() {
@@ -306,11 +304,11 @@ func (rt *watchRuntime) pendingReplanStartedAt() time.Time {
 // outboxEntry returns outbox entry i, or nil for the "nothing to dispatch"
 // index.
 func (rt *watchRuntime) outboxEntry(i int) *syncdomain.TrackedAction {
-	if i < 0 || i >= len(rt.loop.outbox) {
+	if i < 0 || i >= len(rt.outbox) {
 		return nil
 	}
 
-	return rt.loop.outbox[i]
+	return rt.outbox[i]
 }
 
 func (rt *watchRuntime) retireOutboxForPendingReplan() {
@@ -335,20 +333,6 @@ func (rt *watchRuntime) retireOutboxForPendingReplan() {
 	if rt.sched.RunningCount() > 0 {
 		rt.emitRuntimeDebugEvent(engineDebugEventWaitingForRunningActions, "", 0, rt.pendingReplanStartedAt())
 	}
-}
-
-// takeAdmittedWorkBlockedBy satisfies admittedWorkOwner: a scope that
-// activates takes the admitted work it blocks back out of the outbox before
-// a worker reaches it (R-6.8.24). Loop goroutine only, like every other
-// outbox mutation.
-func (rt *watchRuntime) takeAdmittedWorkBlockedBy(key syncdomain.ScopeKey) []*syncdomain.TrackedAction {
-	taken, kept := takeOutboxBlockedBy(rt.currentOutbox(), key)
-	if len(taken) == 0 {
-		return nil
-	}
-	rt.replaceOutbox(kept)
-
-	return taken
 }
 
 func (rt *watchRuntime) retireReadyFrontierForPendingReplan(ready []*syncdomain.TrackedAction) {

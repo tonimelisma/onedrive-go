@@ -85,7 +85,7 @@ func (s *shortcutRoots) acknowledgeChildFinalDrain(
 		return syncshortcut.ShortcutChildWorkSnapshot{}, fmt.Errorf("sync: mark shortcut child final drain release pending: %w", err)
 	}
 	s.logger.Debug("a removed shared folder finished its final sync", slog.Bool("release_pending", marked))
-	if releaseErr := s.releaseShortcutRootProjectionAfterDrain(ctx, ack); releaseErr != nil {
+	if releaseErr := s.finalizeShortcutRootReleaseByBinding(ctx, ack.Ref); releaseErr != nil {
 		return syncshortcut.ShortcutChildWorkSnapshot{}, releaseErr
 	}
 	if _, err = s.reconcileShortcutRootLocalState(ctx); err != nil {

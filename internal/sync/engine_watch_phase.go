@@ -3,6 +3,7 @@ package sync
 import (
 	"fmt"
 	"log/slog"
+	"slices"
 )
 
 // watchPhase is the watch lifecycle. The runtime moves between phases only
@@ -139,53 +140,31 @@ func (rt *watchRuntime) transition(ev watchEvent) error {
 	return nil
 }
 
-// watchInput names one source the watch select reads.
+// watchInput names one source of the watch select that only some phases read.
+// The select reads every other source in each phase that reaches it.
 type watchInput uint8
 
 const (
-	watchInputDispatch watchInput = iota
-	watchInputReplanReady
-	watchInputCompletions
-	watchInputObservations // local batches, protected-root events, remote batches
+	watchInputObservations watchInput = iota // local batches, protected-root events, remote batches
 	watchInputRefreshTick
-	watchInputRefreshResults
-	watchInputMaintenance
 	watchInputObserverErrs
-	watchInputHeldTimers // trial, retry and admit timers
 	watchInputBootstrapLog
-	watchInputCancel
 	watchInputHeldDeleteConfirm // a user's confirmation of held deletes
 )
 
-// watchInputsEnabled says which inputs each phase reads; it replaces turning
-// inputs off by assigning nil to their channels. The draining row lists what
-// the drain step reads; observer errors there are read while observers remain.
+// watchInputsEnabled says which of them each phase reads; it replaces turning
+// inputs off by assigning nil to their channels. A phase without a row reads
+// none: the drain has a select of its own.
 var watchInputsEnabled = map[watchPhase][]watchInput{ //nolint:gochecknoglobals // the fixed per-phase input table, never written
-	watchPhaseBootstrap: {
-		watchInputDispatch, watchInputReplanReady, watchInputCompletions,
-		watchInputRefreshResults, watchInputMaintenance, watchInputHeldTimers,
-		watchInputBootstrapLog, watchInputCancel,
-	},
+	watchPhaseBootstrap: {watchInputBootstrapLog},
 	watchPhaseRunning: {
-		watchInputDispatch, watchInputReplanReady, watchInputCompletions,
-		watchInputObservations, watchInputRefreshTick, watchInputRefreshResults,
-		watchInputMaintenance, watchInputObserverErrs, watchInputHeldTimers,
-		watchInputCancel, watchInputHeldDeleteConfirm,
-	},
-	watchPhaseDraining: {
-		watchInputCompletions, watchInputRefreshResults, watchInputObserverErrs,
+		watchInputObservations, watchInputRefreshTick, watchInputObserverErrs, watchInputHeldDeleteConfirm,
 	},
 }
 
 // watchInputOn reports whether phase reads in.
 func watchInputOn(phase watchPhase, in watchInput) bool {
-	for _, enabled := range watchInputsEnabled[phase] {
-		if enabled == in {
-			return true
-		}
-	}
-
-	return false
+	return slices.Contains(watchInputsEnabled[phase], in)
 }
 
 // recvIf returns ch when on and nil otherwise, so a select case on the result

@@ -16,16 +16,17 @@ import (
 
 // durableRecheckDelay is the first wait before an action refused by a
 // condition that does not clear by itself is tried again
-// (retryDelayForCondition).
-const durableRecheckDelay = 30 * time.Second
+// (retryDelayForCondition); durableRecheckMaxDelay is the longest.
+const (
+	durableRecheckDelay    = 30 * time.Second
+	durableRecheckMaxDelay = time.Hour
+)
 
 // retryDelayForDecision is the backoff curve for the retry work a decision
 // records. Work refused by a condition only the user can clear
 // (ClassActionable: OneDrive refused the name or path, a local folder is not
 // writable, the file is too large) does not succeed by being tried sooner,
-// so it waits on the durable curve whatever the condition; before, only the
-// two conditions named below did, and a folder OneDrive refused as too long
-// was retried every few seconds (soak of 2026-11-02).
+// so it waits on the durable curve whatever the condition (soak of 2026-11-02).
 // The reconcile curve's jitter is drawn from jitter, the run's clock.
 func retryDelayForDecision(decision *syncdomain.ResultDecision, jitter retry.JitterSource) func(int) time.Duration {
 	if decision == nil {
@@ -122,12 +123,14 @@ func reconcileRetryDelay(jitter retry.JitterSource) func(int) time.Duration {
 	return func(attempt int) time.Duration { return policy.Delay(attempt, jitter) }
 }
 
+// durableRecheckRetryDelay is the durable curve, by attempt from 0: it doubles
+// from durableRecheckDelay to an hour. A wedged action is parked on it too.
 func durableRecheckRetryDelay(attempt int) time.Duration {
 	delay := durableRecheckDelay
 	for range attempt {
 		delay *= 2
-		if delay >= time.Hour {
-			return time.Hour
+		if delay >= durableRecheckMaxDelay {
+			return durableRecheckMaxDelay
 		}
 	}
 
@@ -143,25 +146,6 @@ func durableRecheckRetryDelay(attempt int) time.Duration {
 // action shows in status as a retrying item, and the park outlives the run.
 const supersedeParkThreshold = supersedeStreakWarnThreshold
 
-const (
-	supersedeParkBaseDelay = 30 * time.Second
-	supersedeParkMaxDelay  = time.Hour
-)
-
-// supersedeParkDelay is the backoff after the attempt-th park (0-based) of
-// one wedged action: doubling from the base to a cap.
-func supersedeParkDelay(attempt int) time.Duration {
-	delay := supersedeParkBaseDelay
-	for range attempt {
-		delay *= 2
-		if delay >= supersedeParkMaxDelay {
-			return supersedeParkMaxDelay
-		}
-	}
-
-	return delay
-}
-
 // parkWedgedAction persists a wedged action in retry_work, the durable owner
 // of per-action retry timing. The row is keyed by the action, so a replan that
 // plans something else prunes it and a success resolves it.
@@ -170,7 +154,7 @@ func (flow *engineFlow) parkWedgedAction(ctx context.Context, r *syncdomain.Acti
 	if current != nil {
 		work = syncdomain.RetryWorkKeyForAction(&current.Action)
 	}
-	row, err := flow.retryWork.recordFailure(ctx, flow.deps.store, &syncdomain.RetryWorkFailure{Work: work}, supersedeParkDelay)
+	row, err := flow.retryWork.recordFailure(ctx, flow.deps.store, &syncdomain.RetryWorkFailure{Work: work}, durableRecheckRetryDelay)
 	if err != nil {
 		return fmt.Errorf("park wedged action %s: %w", r.Path, err)
 	}

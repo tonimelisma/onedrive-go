@@ -242,7 +242,7 @@ func (rt *watchRuntime) initWatchInfra(
 	rt.resetRefreshTimer(nil)
 	maintenanceTicker := rt.deps.clock.NewTicker(maintenanceInterval)
 
-	// Arm retrier timer from DB — picks up items from prior crash or prior pass.
+	// Arm the retry timer from the store: it picks up the items an earlier run left.
 	rt.kickRetryHeldReleaseNow()
 	rt.armTrialTimer()
 
@@ -393,7 +393,7 @@ func (rt *watchRuntime) startObservers(
 	}
 
 	rt.deps.emit(syncdomain.EngineDebugEvent{Type: engineDebugEventObserverStarted, Observer: syncdomain.EngineDebugObserverRemote})
-	rt.startRemoteObserver(ctx, bl, remoteBatches, errs, opts)
+	rt.startPrimaryRootWatch(ctx, bl, remoteBatches, errs, resolvePollInterval(opts))
 
 	rt.resources.localObs = localObs
 	rt.deps.emit(syncdomain.EngineDebugEvent{Type: engineDebugEventObserverStarted, Observer: engineDebugObserverLocal})
@@ -462,7 +462,7 @@ func (rt *watchRuntime) buildWatchLocalObserver(
 }
 
 // startLocalObserver owns the local observer goroutine, mirroring
-// startRemoteObserver so both observers are launched through one shape.
+// startPrimaryRootWatch so both observers are launched through one shape.
 func (rt *watchRuntime) startLocalObserver(
 	ctx context.Context,
 	localObs *syncobserve.LocalObserver,
@@ -541,17 +541,6 @@ func (rt *observation) watchLocalWithFallback(ctx context.Context, localObs *syn
 		retryDelay = min(2*retryDelay, syncobserve.LocalWatchRetryMaxDelay)
 		rt.deps.logger.Info("retrying to watch the sync folder for changes")
 	}
-}
-
-func (rt *watchRuntime) startRemoteObserver(
-	ctx context.Context,
-	bl syncdomain.BaselineView,
-	remoteBatches chan<- syncobserve.RemoteObservationBatch,
-	errs chan<- error,
-	opts WatchOptions,
-) {
-	pollInterval := resolvePollInterval(opts)
-	rt.startPrimaryRootWatch(ctx, bl, remoteBatches, errs, pollInterval)
 }
 
 func (rt *watchRuntime) startSocketIOWakeSource(ctx context.Context) <-chan struct{} {

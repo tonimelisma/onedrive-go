@@ -10,9 +10,8 @@ import (
 // This allows tests to verify which paths were passed to watcher.Remove().
 type recordingFsWatcher struct {
 	MockFsWatcher
-	mu        stdsync.Mutex // guards removed and removeErr
-	removed   []string
-	removeErr error // injectable error for Remove()
+	mu      stdsync.Mutex // guards removed
+	removed []string
 }
 
 func NewRecordingFsWatcher() *recordingFsWatcher {
@@ -27,9 +26,8 @@ func NewRecordingFsWatcher() *recordingFsWatcher {
 func (r *recordingFsWatcher) Remove(name string) error {
 	r.mu.Lock()
 	r.removed = append(r.removed, name)
-	err := r.removeErr
 	r.mu.Unlock()
-	return err
+	return nil
 }
 
 func (r *recordingFsWatcher) GetRemovedPaths() []string {

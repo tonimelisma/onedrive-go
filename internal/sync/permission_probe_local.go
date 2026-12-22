@@ -33,11 +33,7 @@ func (ph *permissionHandler) handleLocalPermission(
 			)
 		}
 
-		return localFilePermissionEvidence(
-			r.Path,
-			issueType,
-			"sync root directory not accessible (check filesystem permissions)",
-		)
+		return localFilePermissionEvidence(r.Path, issueType)
 	}
 
 	ph.rootInaccessibleReported.Store(false)
@@ -52,7 +48,7 @@ func (ph *permissionHandler) handleLocalPermission(
 			slog.Any("error", absErr),
 		)
 
-		return localFilePermissionEvidence(r.Path, issueType, localFileNotAccessibleReason)
+		return localFilePermissionEvidence(r.Path, issueType)
 	}
 	parentDir := filepath.Dir(absPath)
 
@@ -67,7 +63,7 @@ func (ph *permissionHandler) handleLocalPermission(
 			}
 		}
 
-		return localFilePermissionEvidence(r.Path, issueType, localFileNotAccessibleReason)
+		return localFilePermissionEvidence(r.Path, issueType)
 	}
 
 	boundary := ph.deepestDeniedBoundary(parentDir)
@@ -78,23 +74,18 @@ func (ph *permissionHandler) handleLocalPermission(
 			slog.Any("error", relErr),
 		)
 
-		return localFilePermissionEvidence(r.Path, issueType, localFileNotAccessibleReason)
+		return localFilePermissionEvidence(r.Path, issueType)
 	}
 
 	return localDirectoryPermissionEvidence(syncdomain.StoredPathOf(relBoundary), r.Path, issueType)
 }
 
-// localFileNotAccessibleReason is the reason recorded for a file the local
-// probe could not attribute to a denied folder.
-const localFileNotAccessibleReason = "file not accessible (check filesystem permissions)"
-
 // localFilePermissionEvidence is a denial of the file at path itself.
-func localFilePermissionEvidence(path string, issueType syncdomain.IssueType, errMsg string) permissionEvidence {
+func localFilePermissionEvidence(path string, issueType syncdomain.IssueType) permissionEvidence {
 	return permissionEvidence{
 		Kind:        permissionEvidenceFileDenied,
 		TriggerPath: path,
 		IssueType:   issueType,
-		LastError:   errMsg,
 	}
 }
 
@@ -106,7 +97,6 @@ func localDirectoryPermissionEvidence(boundaryPath, triggerPath string, issueTyp
 		BoundaryPath: boundaryPath,
 		TriggerPath:  triggerPath,
 		IssueType:    issueType,
-		LastError:    "directory not accessible (check filesystem permissions)",
 	}
 }
 
@@ -135,19 +125,13 @@ func localPermissionIssueType(r *syncdomain.ActionCompletion) syncdomain.IssueTy
 }
 
 // readOnlyFilesystemEvidence turns an EROFS write failure into one boundary
-// scope. Every write under a read-only mount fails the same way, so before
-// this each file was its own "unexpected" failure. The boundary is the
+// scope, because every write under a read-only mount fails the same way. The boundary is the
 // highest sync-folder directory still on the read-only filesystem: the inner
 // mount point, or the sync root itself when the whole folder is read-only.
 // The scope is revalidated by the normal timed write trial, so a remount
 // read-write resumes syncing without user action.
 func (ph *permissionHandler) readOnlyFilesystemEvidence(r *syncdomain.ActionCompletion) permissionEvidence {
-	fileEvidence := permissionEvidence{
-		Kind:        permissionEvidenceFileDenied,
-		TriggerPath: r.Path,
-		IssueType:   syncdomain.IssueLocalReadOnly,
-		LastError:   "the local filesystem is read-only",
-	}
+	fileEvidence := localFilePermissionEvidence(r.Path, syncdomain.IssueLocalReadOnly)
 
 	absPath, err := ph.syncTree.Abs(ph.syncTree.Spelling(r.Path))
 	if err != nil {
@@ -183,11 +167,5 @@ func (ph *permissionHandler) readOnlyFilesystemEvidence(r *syncdomain.ActionComp
 		relBoundary = ""
 	}
 
-	return permissionEvidence{
-		Kind:         permissionEvidenceBoundaryDenied,
-		BoundaryPath: syncdomain.StoredPathOf(relBoundary),
-		TriggerPath:  r.Path,
-		IssueType:    syncdomain.IssueLocalReadOnly,
-		LastError:    "the local filesystem is read-only",
-	}
+	return localDirectoryPermissionEvidence(syncdomain.StoredPathOf(relBoundary), r.Path, syncdomain.IssueLocalReadOnly)
 }

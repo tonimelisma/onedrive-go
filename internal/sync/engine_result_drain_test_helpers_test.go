@@ -87,11 +87,11 @@ func runResultDrainLoopIdleForTest(
 		}
 		return appendDrainOutcome(rt, ctx, bl, nil, &workerResult)
 	case <-rt.trialTimerChan():
-		released, err := rt.releaseDueHeldTrialsNow(ctx, bl)
+		released, err := rt.releaseDueHeldWork(ctx, bl, true)
 		mustNoDrainLoopError(err)
 		return released, false
 	case <-rt.retryTimerChan():
-		released, err := rt.releaseDueHeldRetriesNow(ctx, bl)
+		released, err := rt.releaseDueHeldWork(ctx, bl, false)
 		mustNoDrainLoopError(err)
 		return released, false
 	case <-ctx.Done():
@@ -115,11 +115,11 @@ func runResultDrainLoopWithOutboxForTest(
 		}
 		return appendDrainOutcome(rt, ctx, bl, outbox, &workerResult)
 	case <-rt.trialTimerChan():
-		released, err := rt.releaseDueHeldTrialsNow(ctx, bl)
+		released, err := rt.releaseDueHeldWork(ctx, bl, true)
 		mustNoDrainLoopError(err)
 		return append(outbox, released...), false
 	case <-rt.retryTimerChan():
-		released, err := rt.releaseDueHeldRetriesNow(ctx, bl)
+		released, err := rt.releaseDueHeldWork(ctx, bl, false)
 		mustNoDrainLoopError(err)
 		return append(outbox, released...), false
 	case <-ctx.Done():

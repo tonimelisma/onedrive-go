@@ -42,11 +42,9 @@ type engineFlow struct {
 	// pass, which production leaves disabled.
 	inspect watchInspector
 
-	// admitted is the runtime holding admitted, not yet dispatched work. A
-	// block scope that activates takes back what it blocks through it
-	// (R-6.8.24). Watch and one-shot each supply their own outbox; a bare
-	// flow has none.
-	admitted admittedWorkOwner
+	// outbox is the admitted work the loop has not handed to a worker yet.
+	// A block scope that activates takes back what it blocks (R-6.8.24).
+	outbox []*syncdomain.TrackedAction
 
 	// One goroutine owns all the run state below (engine_runtime_owners.go).
 	// sched is the run's scheduling state (syncsched): the dependency graph,
@@ -181,7 +179,6 @@ func newEngineFlow(in *flowInputs) *engineFlow {
 		upkeep:    in.upkeep,
 		signals:   noRuntimeSignals{},
 		inspect:   noWatchInspector{},
-		admitted:  noAdmittedWork{},
 		runID:     in.runID,
 		sched:     syncsched.New(in.deps.now, in.deps.logger, in.ownerCheck),
 		retryWork: retryWork{rows: make(map[syncdomain.RetryWorkKey]syncdomain.RetryWorkRow)},
@@ -193,30 +190,8 @@ func newEngineFlow(in *flowInputs) *engineFlow {
 
 type oneShotRunner struct {
 	*engineFlow
-
-	// outbox is the admitted work the results loop has not handed to a
-	// worker yet. Owned by the results loop goroutine; a scope activation
-	// applied by that goroutine takes blocked work back out of it.
-	outbox []*syncdomain.TrackedAction
 }
 
 func newOneShotRunner(engine *Engine) *oneShotRunner {
-	runner := &oneShotRunner{
-		engineFlow: newEngineFlow(engine.flowInputs()),
-	}
-	runner.admitted = runner
-
-	return runner
-}
-
-// takeAdmittedWorkBlockedBy satisfies admittedWorkOwner for the one-shot
-// results loop.
-func (r *oneShotRunner) takeAdmittedWorkBlockedBy(key syncdomain.ScopeKey) []*syncdomain.TrackedAction {
-	taken, kept := takeOutboxBlockedBy(r.outbox, key)
-	if len(taken) == 0 {
-		return nil
-	}
-	r.outbox = kept
-
-	return taken
+	return &oneShotRunner{engineFlow: newEngineFlow(engine.flowInputs())}
 }

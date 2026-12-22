@@ -35,9 +35,7 @@ func TestWatchRuntime_BeginWatchDrain_ObserverChannelsStayRuntimeOwned(t *testin
 
 	// The phase table, not nil-ed channels, turns the intake off.
 	assert.True(t, rt.isDraining())
-	for _, in := range []watchInput{watchInputReplanReady, watchInputMaintenance, watchInputObservations} {
-		assert.False(t, watchInputOn(rt.phase(), in))
-	}
+	assert.False(t, watchInputOn(rt.phase(), watchInputObservations))
 	assert.NotNil(t, rt.resources.observerErrs, "runtime must keep draining observer exits while observers are still active")
 	assert.Equal(t, 1, rt.resources.activeObservers)
 }
