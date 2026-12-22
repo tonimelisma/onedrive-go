@@ -408,6 +408,20 @@ func TestCommandErrorText_AReadOnlyWindowIsNotADeniedItem(t *testing.T) {
 
 // Validates: R-6.6.26
 //
+// A sync that cannot open its own control socket has a problem on this
+// computer: the message named OneDrive as out of reach.
+//
+// Validates: R-6.6.28
+func TestCommandErrorText_AControlSocketThatCannotBeOpenedIsNoNetworkProblem(t *testing.T) {
+	t.Parallel()
+
+	refused := &net.OpError{Op: "listen", Net: "unix", Err: os.NewSyscallError("bind", syscall.EACCES)}
+	text := commandErrorText(fmt.Errorf("listen on control socket: %w", refused), false)
+
+	assert.NotContains(t, text, "OneDrive")
+	assert.Contains(t, text, "permission denied")
+}
+
 // The control socket is local: its failures name the running sync, never
 // OneDrive or the network.
 func TestCommandErrorText_AControlSocketFailureNamesTheRunningSync(t *testing.T) {
