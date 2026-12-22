@@ -143,3 +143,77 @@ func TestDownloadRange_ContentEndpointRefusesAFullBodyAtAnOffset(t *testing.T) {
 	require.ErrorIs(t, err, ErrRangeResumeRejected)
 	assert.Zero(t, buf.Len(), "nothing is appended to the partial")
 }
+
+// refusedURLServer is a Graph server whose item carries a downloadUrl that the
+// content host always refuses with 401, and whose /content route serves the
+// file. Without refetched, the second read of the item has no downloadUrl.
+func refusedURLServer(t *testing.T, payload string, refetched bool) *httptest.Server {
+	t.Helper()
+
+	reads := 0
+	var srv *httptest.Server
+	srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/refused":
+			w.WriteHeader(http.StatusUnauthorized)
+		case strings.HasSuffix(r.URL.Path, "/content"):
+			w.Header().Set("Location", srv.URL+"/file")
+			w.WriteHeader(http.StatusFound)
+		case r.URL.Path == "/file":
+			body := payload
+			if r.Header.Get("Range") == "bytes=3-" {
+				body = payload[3:]
+				w.Header().Set("Content-Range", fmt.Sprintf("bytes 3-%d/%d", len(payload)-1, len(payload)))
+				w.WriteHeader(http.StatusPartialContent)
+			}
+			writeTestResponse(t, w, body)
+		default:
+			reads++
+			downloadURL := srv.URL + "/refused"
+			if reads > 1 && !refetched {
+				downloadURL = ""
+			}
+			w.Header().Set("Content-Type", "application/json")
+			writeTestResponsef(t, w, `{
+				"id": "item-1", "name": "a.bin", "size": %d, "eTag": "v1",
+				"createdDateTime": "2024-01-01T00:00:00Z", "lastModifiedDateTime": "2024-01-01T00:00:00Z",
+				"parentReference": {"id": "parent", "driveId": "d"},
+				"file": {"mimeType": "application/octet-stream"},
+				"@microsoft.graph.downloadUrl": %q
+			}`, len(payload), downloadURL)
+		}
+	}))
+	t.Cleanup(srv.Close)
+
+	return srv
+}
+
+// A refused downloadUrl is refetched once; when the fresh one is refused too,
+// or there is none, the content comes through /content, from the start and
+// from an offset alike.
+//
+// Validates: R-5.9.1
+func TestDownload_ARefusedURLFallsBackToTheContentEndpoint(t *testing.T) {
+	for name, refetched := range map[string]bool{
+		"the fresh URL is refused too": true,
+		"no fresh URL":                 false,
+	} {
+		t.Run(name, func(t *testing.T) {
+			whole := newTestClient(t, refusedURLServer(t, "abcdefgh", refetched).URL)
+			allowAnyContentHost(whole)
+			var buf bytes.Buffer
+			n, err := whole.Download(t.Context(), driveid.New("d"), "item-1", &buf)
+			require.NoError(t, err)
+			assert.Equal(t, "abcdefgh", buf.String())
+			assert.Equal(t, int64(8), n)
+
+			resumed := newTestClient(t, refusedURLServer(t, "abcdefgh", refetched).URL)
+			allowAnyContentHost(resumed)
+			buf.Reset()
+			n, err = resumed.DownloadRange(t.Context(), driveid.New("d"), "item-1", &buf, 3, DownloadVersion{ETag: "v1"})
+			require.NoError(t, err)
+			assert.Equal(t, "defgh", buf.String())
+			assert.Equal(t, int64(5), n)
+		})
+	}
+}

@@ -589,7 +589,7 @@ func TestTransfersCanceledMidFlightLogNothingAboveDebug(t *testing.T) {
 	downloadCtx, cancelDownload := context.WithCancel(t.Context())
 	defer cancelDownload()
 
-	_, err := client.downloadFromURL(downloadCtx, &Item{DownloadURL: DownloadURL(srv.URL + "/content")}, cancelOnWrite{cancel: cancelDownload})
+	_, err := client.downloadFromURL(downloadCtx, &Item{DownloadURL: DownloadURL(srv.URL + "/content")}, cancelOnWrite{cancel: cancelDownload}, 0)
 	require.Error(t, err)
 	require.ErrorIs(t, err, context.Canceled)
 
