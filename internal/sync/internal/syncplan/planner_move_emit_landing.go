@@ -210,19 +210,34 @@ func (e *moveEmitter) cannotLandInTheHolder(key, targetPath string) bool {
 
 // holdsALocalLanding reports whether a local move this plan makes lands in a
 // folder at key's local path (localFolderHolder): key's own local move waits
-// for the next pass, which sees that move made.
+// for the next pass, which sees that move made. A move that lands on the
+// synced path of an item that follows key does not hold it
+// (landsOnARowThatFollows).
 func (e *moveEmitter) holdsALocalLanding(key string) bool {
 	for i := range e.result.moves {
 		move := &e.result.moves[i]
 		if move.side != moveCoordLocal || e.state[move.key] != moveEmitSettled {
 			continue
 		}
-		if holder, held := e.localFolderHolder(move.key, move.newPath); held && holder == key {
+		if holder, held := e.localFolderHolder(move.key, move.newPath); held && holder == key &&
+			!e.landsOnARowThatFollows(key, move) {
 			return true
 		}
 	}
 
 	return false
+}
+
+// landsOnARowThatFollows reports whether move lands on the baseline path of
+// another item whose target lies below key's. That item leaves the path only
+// with key or after it, so the move waits for it (baselineRowsOfHeldItems)
+// and does not run this pass: held in place for it, key never moved, and the
+// item waited for key (here a.txt was renamed in d while OneDrive moved d
+// away, made a new d and moved b.txt into it as d/a.txt).
+func (e *moveEmitter) landsOnARowThatFollows(key string, move *composedMove) bool {
+	other, ok := e.byPath[moveCoordBaseline][move.newPath]
+
+	return ok && other != move.key && strings.HasPrefix(e.targetPath(other), e.targetPath(key)+"/")
 }
 
 // vacatingFolder finds the folder whose move on side vacates the path n's

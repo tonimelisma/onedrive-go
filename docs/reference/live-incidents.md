@@ -64,6 +64,7 @@ the product fix and the broader tests named, not on a dedicated test.
 | --- | --- | --- | --- | --- | --- |
 | LI-20261221-21 | A folder made in a folder whose move here was undone kept its baseline row where the folder had been | fixed | product bug | 2026-12-21 | no |
 | LI-20261221-20 | A file OneDrive made in a folder whose move here was undone waited for the folder it would later sit beside | fixed | product bug | 2026-12-21 | no |
+| LI-20261221-25 | A folder moved away on OneDrive stayed here for a move into it that waited for the folder | fixed | product bug | 2026-12-21 | no |
 | LI-20261221-19 | A file OneDrive made where a file moved away here was planned for deletion with its folder | fixed | product bug | 2026-12-21 | no |
 | LI-20261221-22 | A file moved inside a rotation through nesting made here closed a cycle with the rotation's moves on OneDrive | fixed | product bug | 2026-12-21 | no |
 | LI-20261221-23 | Two folders nested the other way on each side never finished moving | fixed | product bug | 2026-12-21 | no |
@@ -305,6 +306,25 @@ the product fix and the broader tests named, not on a dedicated test.
 - Fix: a baseline update that carries an old path is a re-key whatever that
   path is (`TestRunOnce_ARekeyOntoItsOwnPathRecordsNoUnseenEdit`,
   `TestPublicationMutation_ARekeyRecordsNoUnseenEdit`).
+
+## LI-20261221-25: A folder moved away on OneDrive stayed here for a move into it that waited for the folder
+
+- Seen: seed 4644119 of `TestPlannerModel_RandomTriplesConverge` in the Linux
+  seed sweep of 2026-12-21 (run 50942734692, on the branch and on main alike;
+  the planner model is the same everywhere): "local and OneDrive differ".
+- Evidence: the planner's debug log of the second pass held the local move of
+  `d` to `e/d` for the next pass, left out `b.txt`'s move to `d/a.txt` as
+  "another item still holds the path", and held the delete of `e` for the
+  work below it; the pass planned nothing while the sides differed.
+- Cause: here `d/a.txt` was renamed and edited and `e` deleted, while OneDrive
+  moved `d` into `e`, made a new `d` and moved `b.txt` into it as `d/a.txt`.
+  `b.txt`'s move lands in the old `d` here, so `d`'s own move waited a pass
+  (`holdsALocalLanding`). But that move waits for `a.txt`, whose synced row is
+  at `d/a.txt`, and `a.txt` follows `d`: no move ran, on any pass.
+- Fix: a move that lands on the synced path of an item that follows the folder
+  does not hold the folder (`landsOnARowThatFollows`)
+  (`TestPlannerModel_AMoveIntoAFolderLeavingWaitsForTheRowThatFollowsIt`,
+  `TestRunOnce_AMoveIntoAFolderLeavingWaitsForTheRowThatFollowsIt`).
 
 ## LI-20261221-19: A file OneDrive made where a file moved away here was planned for deletion with its folder
 
