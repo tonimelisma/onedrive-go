@@ -67,6 +67,7 @@ the product fix and the broader tests named, not on a dedicated test.
 | LI-20261221-25 | A folder moved away on OneDrive stayed here for a move into it that waited for the folder | fixed | product bug | 2026-12-21 | no |
 | LI-20261221-26 | A move out of a folder that left on one side waited for the folder taking its name | fixed | product bug | 2026-12-21 | no |
 | LI-20261221-27 | The model read a folder kept until the daily full check as non-convergence when OneDrive replaced the new folder holding it | fixed | test bug | 2026-12-21 | no |
+| LI-20261221-28 | A hard link moved into the folder replacing its twin held the twin's delete on OneDrive on every pass | fixed | product bug | 2026-12-21 | no |
 | LI-20261221-19 | A file OneDrive made where a file moved away here was planned for deletion with its folder | fixed | product bug | 2026-12-21 | no |
 | LI-20261221-22 | A file moved inside a rotation through nesting made here closed a cycle with the rotation's moves on OneDrive | fixed | product bug | 2026-12-21 | no |
 | LI-20261221-23 | Two folders nested the other way on each side never finished moving | fixed | product bug | 2026-12-21 | no |
@@ -308,6 +309,24 @@ the product fix and the broader tests named, not on a dedicated test.
 - Fix: a baseline update that carries an old path is a re-key whatever that
   path is (`TestRunOnce_ARekeyOntoItsOwnPathRecordsNoUnseenEdit`,
   `TestPublicationMutation_ARekeyRecordsNoUnseenEdit`).
+
+## LI-20261221-28: A hard link moved into the folder replacing its twin held the twin's delete on OneDrive on every pass
+
+- Seen: seed 4140203 of `TestRunOnce_RandomizedBidirectionalEditsConverge` in
+  Linux seed sweeps of 2026-12-21 (run 50950766968): "sync did not converge",
+  the same five actions left out of the plan on every pass.
+- Evidence: the planner's Debug log named the root, "delete waits for the
+  create that carries its content", for the delete of `q%20r/c.md` on
+  OneDrive with its content at `q%20r/c.md/a.txt` here. The state dump,
+  rebuilt into a store, planned the same on a Mac.
+- Cause: `docs/c.md` and `q%20r/c.md` were hard links synced as two items.
+  `docs/c.md` moved here into a new folder at `q%20r/c.md`, so the other
+  item's delete on OneDrive found its content here at the moved name and
+  waited for an upload of it, which no pass plans: the move carries that
+  content. The folder waited for the delete, and the move for the folder.
+- Fix: a move on the removal's side that brings an item with the same synced
+  content to where the content is releases the removal (`contentMovedThere`,
+  `TestRunOnce_AHardLinkMovedIntoTheFolderReplacingItsTwinLetsTheTwinGo`).
 
 ## LI-20261221-27: The model read a folder kept until the daily full check as non-convergence when OneDrive replaced the new folder holding it
 

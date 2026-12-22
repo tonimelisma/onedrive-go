@@ -80,7 +80,8 @@ func deletesOfUncarriedContent(
 			continue
 		}
 		elsewhere, held := located[key]
-		if !held || elsewhere == syncdomain.ActionViewPath(removal) || contentCarried(actions, removal) {
+		if !held || elsewhere == syncdomain.ActionViewPath(removal) || contentCarried(actions, removal) ||
+			contentMovedThere(actions, removal, elsewhere) {
 			continue
 		}
 		roots[i] = true
@@ -106,4 +107,37 @@ func contentCarried(actions []syncdomain.Action, removal *syncdomain.Action) boo
 	}
 
 	return false
+}
+
+// contentMovedThere reports whether a move of the plan brings an item with the
+// removed file's synced content, on the removal's side, to elsewhere, where the
+// other side holds that content: the side keeps the content in the moved item
+// whether or not the move has run, so the removal leaves it without nothing.
+// Two hard links of one file synced as two items are such a pair: one moved
+// here, the other deleted here, and the moved one's local file is the content
+// the delete removes on OneDrive.
+func contentMovedThere(actions []syncdomain.Action, removal *syncdomain.Action, elsewhere string) bool {
+	side := contentRemovalSide(removal)
+	for i := range actions {
+		move := &actions[i]
+		if isMoveAction(move) && moveSide(move.Type) == side && move.Path == elsewhere &&
+			sameSyncedContent(move, removal, side) {
+			return true
+		}
+	}
+
+	return false
+}
+
+// sameSyncedContent reports whether two actions' synced files had the same
+// known content on side.
+func sameSyncedContent(a, b *syncdomain.Action, side moveCoord) bool {
+	if a.View == nil || a.View.Baseline == nil || b.View == nil || b.View.Baseline == nil {
+		return false
+	}
+	if side == moveCoordRemote {
+		return sameKnownHash(a.View.Baseline.RemoteHash, b.View.Baseline.RemoteHash)
+	}
+
+	return sameKnownHash(a.View.Baseline.LocalHash, b.View.Baseline.LocalHash)
 }

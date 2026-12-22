@@ -1131,6 +1131,13 @@ such removal is logged at Debug with the path where the content is
 `TestBuildDependencies_ADownloadOverASyncedFileWaitsForTheDownloadOfItsItem`,
 `TestPlannerPairs_AFileRenamedIntoAFolderInAHeldFoldersPlaceKeepsItsOneDriveCopy`,
 `TestPlannerPairs_AFileOverwrittenHereWaitsForTheDownloadOfItsMovedContent`).
+A move of the plan on the removal's side that brings an item with the same
+synced content to where the other side holds it carries the content too: the
+side keeps it in that item whether or not the move has run (`contentMovedThere`).
+Two hard links of one file here, synced as two items, are such a pair: one
+moved into a new folder that takes the other's path, whose item goes on
+OneDrive
+(`TestRunOnce_AHardLinkMovedIntoTheFolderReplacingItsTwinLetsTheTwinGo`).
 Where the create that writes the content needs the path the removal frees,
 no order keeps the content: the upload of a file moved up onto its deleted
 folder's path waits for the folder's delete, which waits for the delete of
