@@ -563,7 +563,12 @@ and OneDrive's item takes the path (a folder is created locally, a file
 downloaded into the vacated target). A folder counts as changed when anything
 below it is new or differs from its baseline (`local_subtree_changed`,
 `remote_subtree_changed`, computed only for a folder the other side replaced
-with a file). Local winning would delete a local edit inside a folder OneDrive
+with a file). OneDrive's side also counts as changed when the item at the path
+is not the synced one (`remote_item_replaced`): a folder moved there looks like
+the old one while it is empty, and deleting it deleted what the user was adding
+to it at its old path
+(`TestRunOnce_AFolderOneDriveMovedToAPathReplacedHereIsNotDeleted`,
+`TestRunOnce_AFileOneDriveMovedToAPathReplacedHereIsNotDeleted`). Local winning would delete a local edit inside a folder OneDrive
 replaced with a file along with the folder, lose a remote edit inside a folder
 the user replaced with a file to the remote delete, and wedge a remote folder's
 children against a local file still at the path. `trimKeepBothDescendants` keeps

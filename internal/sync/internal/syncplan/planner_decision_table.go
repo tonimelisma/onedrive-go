@@ -239,10 +239,12 @@ func reconcileDivergedTypes(in reconcileInputs) (ReconciliationKind, bool) {
 	switch {
 	// Different types with changes on both sides keep both: the local entry
 	// becomes a conflict copy and OneDrive's item takes the path; replacing
-	// either side would delete the other's content. A new
+	// either side would delete the other's content. Another OneDrive item at
+	// the path is a change even when it looks like the synced one: it can be
+	// a folder that moved there with what the user is adding to it. A new
 	// filesystem identity alone is not a local change.
-	case in.Local != in.Remote &&
-		(in.LocalChanged || in.LocalSubtreeChanged) && (in.RemoteChanged || in.RemoteSubtreeChanged):
+	case in.Local != in.Remote && (in.LocalChanged || in.LocalSubtreeChanged) &&
+		(in.RemoteChanged || in.RemoteSubtreeChanged || in.RemoteItemReplaced):
 		return ReconcileConflictKeepBoth, true
 	// Both sides replaced the item with the same new type: two creates at
 	// one path, not a type change one side wins.

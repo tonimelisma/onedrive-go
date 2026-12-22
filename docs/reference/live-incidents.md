@@ -73,6 +73,7 @@ the product fix and the broader tests named, not on a dedicated test.
 | LI-20261221-32 | A folder making way for a new one was sent into a folder OneDrive had respelled, which had no synced row there | fixed | product bug | 2026-12-22 | no |
 | LI-20261221-33 | A file saved under the name of a folder moved away here held the folder when OneDrive's nesting won | fixed | product bug | 2026-12-22 | no |
 | LI-20261221-30 | A file leaving a moving folder for the path of a file that follows the folder closed a cycle dropped on every pass | fixed | product bug | 2026-12-21 | no |
+| LI-20261221-40 | A folder OneDrive moved to the path of a folder replaced with a file here was deleted for the file | fixed | product bug | 2026-12-22 | no |
 | LI-20261221-19 | A file OneDrive made where a file moved away here was planned for deletion with its folder | fixed | product bug | 2026-12-21 | no |
 | LI-20261221-22 | A file moved inside a rotation through nesting made here closed a cycle with the rotation's moves on OneDrive | fixed | product bug | 2026-12-21 | no |
 | LI-20261221-23 | Two folders nested the other way on each side never finished moving | fixed | product bug | 2026-12-21 | no |
@@ -470,6 +471,22 @@ the product fix and the broader tests named, not on a dedicated test.
   does not hold the folder (`landsOnARowThatFollows`)
   (`TestPlannerModel_AMoveIntoAFolderLeavingWaitsForTheRowThatFollowsIt`,
   `TestRunOnce_AMoveIntoAFolderLeavingWaitsForTheRowThatFollowsIt`).
+
+## LI-20261221-40: A folder OneDrive moved to the path of a folder replaced with a file here was deleted for the file
+
+- Seen: seed 6504771 of `TestPlannerModel_RandomTriplesConverge` in a Linux
+  seed sweep of 2026-12-22, on `main` too: "local create-file of d/b.txt was
+  lost". It fails on every replay.
+- Evidence: the first pass planned `remote_delete e` beside the uploads into
+  `d`. The same course through the engine deleted the item `d` on OneDrive,
+  never uploaded the new file in it and never settled.
+- Cause: here `e` was replaced with a file, while OneDrive deleted `e` and moved
+  `d` there. The folder at `e` held nothing new, so it read as the synced `e`,
+  unchanged, which a file made here replaces: its delete deleted `d`.
+- Fix: another OneDrive item at the path counts as a change, so both are kept
+  (`reconcileDivergedTypes`,
+  `TestRunOnce_AFolderOneDriveMovedToAPathReplacedHereIsNotDeleted`,
+  `TestRunOnce_AFileOneDriveMovedToAPathReplacedHereIsNotDeleted`).
 
 ## LI-20261221-19: A file OneDrive made where a file moved away here was planned for deletion with its folder
 
