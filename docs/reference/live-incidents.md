@@ -62,6 +62,7 @@ the product fix and the broader tests named, not on a dedicated test.
 
 | Incident | Title | Status | Classification | Last seen | Recurring |
 | --- | --- | --- | --- | --- | --- |
+| LI-20261221-20 | A file OneDrive made in a folder whose move here was undone waited for the folder it would later sit beside | fixed | product bug | 2026-12-21 | no |
 | LI-20261221-19 | A file OneDrive made where a file moved away here was planned for deletion with its folder | fixed | product bug | 2026-12-21 | no |
 | LI-20261221-13 | A synced file whose move failed was copied when a folder took its old path | fixed | product bug | 2026-12-21 | no |
 | LI-20261221-17 | A new folder at a moved file's old path never reached OneDrive when the file's new folder had moved into it | fixed | product bug | 2026-12-21 | no |
@@ -146,6 +147,26 @@ the product fix and the broader tests named, not on a dedicated test.
 | LI-20260405-03 | Websocket watch tests timed websocket assertions before the steady-state subtree was ready | mitigated | test bug | 2026-04-24 | yes |
 | LI-20260405-02 | Stale root-level E2E artifacts inflated bootstrap and polluted live drives | fixed | test bug | 2026-04-05 | yes |
 | LI-20260403-01 | Live Graph metadata requests stalled before response headers | mitigated | graph quirk | 2026-04-05 | yes |
+
+## LI-20261221-20: A file OneDrive made in a folder whose move here was undone waited for the folder it would later sit beside
+
+- Seen: planner seeds 4213058 and 3841471 of `TestPlannerModel_RandomTriplesConverge`
+  in Linux seed sweeps of 2026-12-21: "local and OneDrive differ" after a pass
+  that planned nothing for the moves.
+- Evidence: "planner dropped an action caught in a dependency cycle" for a
+  download into the folder, a folder create at the folder's path here and the
+  folder's move back.
+- Cause: here `e` moved into `d` as `d/e`, while OneDrive made `d/e`, moved `d`
+  into `e` and made a file in `e`. OneDrive's nesting is kept, so `e` moves back
+  here, and the new file is made in `e` where it sits here at first, `d/e`. Its
+  parent was found by path: the folder create of OneDrive's new `d/e`, which
+  waits for `e` to leave that path, while `e`'s move waits for the file.
+- Fix: a create made where its folder sits here now waits for no folder create
+  at that path while a local move takes the folder there away
+  (`landsInAFolderMovingAway`; `TestPlannerPairs_ACreateInAFolderMovingBackLandsInIt`,
+  `TestRunOnce_AFileOneDriveMadeInAFolderMovingBackLandsInIt`,
+  `TestPlannerModel_ACreateInAFolderMovingBackLandsInIt`). The exhaustive pairs
+  stop at three edits; this takes four.
 
 ## LI-20261221-13: A synced file whose move failed was copied when a folder took its old path
 

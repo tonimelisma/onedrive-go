@@ -901,6 +901,15 @@ that move either (`createsInTheLocalSnapshot`): the entry waits for it as work
 below its source, and the three waited on each other on every pass
 (`TestPlannerPairs_ANewItemInAFolderOneDriveTurnedInsideOutLandsBeforeTheMoves`,
 `TestRunOnce_FoldersOneDriveTurnedInsideOutWithANewFileInsideEndInOneSync`).
+Such a create waits for no folder create at its parent's path while a local
+move of the plan takes away the folder there now (`landsInAFolderMovingAway`):
+it lands in that folder. Here `p` moved into `x`, while OneDrive made `x/p`,
+moved `x` into `p` and made `p/a`: `a` is made at `x/p/a`, in `p` before it
+leaves, and OneDrive's new folder at `x/p` waits for `p` to leave. Read as a
+file of that new folder, `a` waited for it, the folder for `p`'s move, and the
+move for `a`, a cycle dropped on every pass
+(`TestPlannerPairs_ACreateInAFolderMovingBackLandsInIt`,
+`TestRunOnce_AFileOneDriveMadeInAFolderMovingBackLandsInIt`).
 The same rotation made here is replayed on OneDrive the same way, the
 entry's remote move carrying `MovedLocalPath`, where this computer holds it,
 since OneDrive too refuses a move onto a name a sibling holds
