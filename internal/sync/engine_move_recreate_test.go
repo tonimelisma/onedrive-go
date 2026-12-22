@@ -4592,6 +4592,38 @@ func TestRunOnce_AFileOneDriveMadeWhereOneMovedAwayHereIsKept(t *testing.T) {
 
 // Validates: R-2.17.6
 //
+// OneDrive renamed q to r inside photos, moved d into r/x as docs, moved
+// photos/c.md into docs and photos/q/x/f to photos/c.md. Here f's move left q
+// before q's (children leave first), but it lands where c.md stands, which
+// waits for q's move to make r/x: a cycle dropped on every pass (model test
+// seed 4110213). f now waits a pass and moves from r/x.
+func TestRunOnce_AFileLeavingForThePathOfAFileFollowingItsFolderWaitsAPass(t *testing.T) {
+	t.Parallel()
+
+	remote := newMoveScenarioRemote(driveid.New(syncfixture.EngineTestDriveID))
+	remote.addFolder("item-photos", "root", "photos")
+	remote.addFolder("item-q", "item-photos", "q")
+	remote.addFolder("item-x", "item-q", "x")
+	remote.addFile(t, "item-f", "item-x", "f", "f\n")
+	remote.addFile(t, "item-c", "item-photos", "c.md", "c\n")
+	remote.addFolder("item-d", "root", "d")
+	eng, syncRoot, _ := newRecreateScenarioEngine(t, remote)
+	remote.move("item-q", "item-photos", "r")
+	remote.move("item-d", "item-x", "docs")
+	remote.move("item-c", "item-d", "c.md")
+	remote.move("item-f", "item-photos", "c.md")
+
+	runScenarioUntilDone(t, eng)
+	want := map[string]string{
+		"photos": "/", "photos/c.md": "f\n", "photos/r": "/", "photos/r/x": "/",
+		"photos/r/x/docs": "/", "photos/r/x/docs/c.md": "c\n",
+	}
+	assert.Equal(t, want, remote.tree(), "OneDrive")
+	assert.Equal(t, want, harnessLocalTree(t, syncRoot), "this computer")
+}
+
+// Validates: R-2.17.6
+//
 // Here a.txt left d for c.txt, d moved into e and e was renamed d, while
 // OneDrive deleted b.txt and made a folder in d (planner model seed 4601849).
 // a.txt's move on OneDrive, from where OneDrive has it now, waited for e's

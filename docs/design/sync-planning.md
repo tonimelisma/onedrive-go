@@ -876,6 +876,12 @@ folder may be deleted or moved on their own, and their deletes wait for it
 at their paths as the plan has them
 (`TestComposeMoves_AFileLeavingAFolderMovedOnOneDriveMovesAfterIt`,
 `TestPlannerPairs_AHeldFolderMovedIntoARenamedFolderRunsOnceItsNameIsFree`).
+Here no source is rebased before the next scan, so an item leaving a moving
+folder for the path of another item whose own move lands below the folder's
+new path waits for the next pass: it would wait for that item, that item for
+the folder, and the folder for it, and the next pass moves it from the
+folder's new place (`landsWhereAnItemFollowingTheFolderStands`,
+`TestRunOnce_AFileLeavingForThePathOfAFileFollowingItsFolderWaitsAPass`).
 Anything that cannot be ordered is
 deferred, with a Debug notice, and the next pass, which observes the moves
 this one made, plans it simply. An item is decided after the item its target
