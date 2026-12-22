@@ -1297,6 +1297,30 @@ func TestAddSharedDrive_NoToken(t *testing.T) {
 	assert.Contains(t, err.Error(), "no token file")
 }
 
+// Two shared folders of one account whose names OneDrive could not give get
+// two names, so each can be picked by its own.
+//
+// Validates: R-3.6.3
+func TestSharedDriveDisplayName_FallbackNamesDiffer(t *testing.T) {
+	setTestDriveHome(t)
+
+	first := driveid.MustCanonicalID("shared:user@example.com:drive1:item1")
+	second := driveid.MustCanonicalID("shared:user@example.com:drive2:item2")
+	cfgPath := filepath.Join(t.TempDir(), "config.toml")
+	runtime := driveops.NewSessionRuntime(nil, "test-agent", testDriveLogger(t))
+	noToken := filepath.Join(t.TempDir(), "no-token.json")
+
+	firstName, err := sharedDriveDisplayName(t.Context(), cfgPath, first, "", noToken, testDriveLogger(t), runtime)
+	require.NoError(t, err)
+	require.NoError(t, os.WriteFile(cfgPath,
+		[]byte("[\""+first.String()+"\"]\ndisplay_name = \""+firstName+"\"\n"), 0o600))
+	secondName, err := sharedDriveDisplayName(t.Context(), cfgPath, second, "", noToken, testDriveLogger(t), runtime)
+	require.NoError(t, err)
+
+	assert.NotEmpty(t, firstName)
+	assert.NotEqual(t, firstName, secondName)
+}
+
 // Validates: R-3.3.5
 func TestAddSharedDrive_CreatesSyncDir(t *testing.T) {
 	setTestDriveHome(t)

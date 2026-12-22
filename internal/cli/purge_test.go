@@ -278,6 +278,32 @@ func TestDriveRemove_NamesTheFolderTheDriveSynced(t *testing.T) {
 	assert.Contains(t, out.String(), "Sync directory untouched: "+home+string(filepath.Separator))
 }
 
+// A display name two drives have names neither of them, so the commands that
+// delete refuse it, list the two IDs and delete nothing.
+//
+// Validates: R-3.5.1
+func TestDriveRemovePurge_RefusesADisplayNameTwoDrivesHave(t *testing.T) {
+	setTestDriveHome(t)
+
+	personal := driveid.MustCanonicalID("personal:same-name@example.com")
+	business := driveid.MustCanonicalID("business:same-name@example.com")
+	cfgPath := filepath.Join(t.TempDir(), "config.toml")
+	content := "[\"" + personal.String() + "\"]\ndisplay_name = \"Work\"\n\n" +
+		"[\"" + business.String() + "\"]\ndisplay_name = \"Work\"\n"
+	require.NoError(t, os.WriteFile(cfgPath, []byte(content), 0o600))
+
+	var out bytes.Buffer
+	cc := newCommandContext(&out, cfgPath)
+	cc.Flags.Drive = []string{"work"}
+
+	err := runDriveRemoveWithContext(t.Context(), cc, true)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), business.String()+", "+personal.String())
+	after, readErr := os.ReadFile(cfgPath) //nolint:gosec // test-owned temp path
+	require.NoError(t, readErr)
+	assert.Equal(t, content, string(after), "both drives stay configured")
+}
+
 // A write-ahead log left without its database is still the account's
 // retained state: logout --purge finds the store by it and deletes it, so
 // the purge leaves nothing of the account's sync state on disk.

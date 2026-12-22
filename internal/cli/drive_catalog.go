@@ -628,7 +628,7 @@ func stateDBCountForEmail(email string, logger *slog.Logger) int {
 // resolveExactDriveSelector resolves --drive for commands that delete state
 // (drive remove, drive reset-sync-state). They accept an exact canonical ID,
 // which may name a drive no longer in config.toml so its leftovers can be
-// purged, or a configured drive's display name. Unlike sync and pause they
+// purged, or a display name only one configured drive has. Unlike sync and pause they
 // never take a partial match, so a substring can't select the wrong drive.
 func resolveExactDriveSelector(cfg *config.Config, selector string) (driveid.CanonicalID, bool, error) {
 	if cid, err := driveid.NewCanonicalID(selector); err == nil {
@@ -636,10 +636,10 @@ func resolveExactDriveSelector(cfg *config.Config, selector string) (driveid.Can
 		return cid, inConfig, nil
 	}
 
-	for cid := range cfg.Drives {
-		if strings.EqualFold(cfg.Drives[cid].DisplayName, selector) {
-			return cid, true, nil
-		}
+	named, found, err := config.MatchDisplayName(cfg, selector)
+	if err != nil || found {
+		//nolint:wrapcheck // The refusal names the selector and every drive it matches.
+		return named, found, err
 	}
 
 	configured := make([]string, 0, len(cfg.Drives))
