@@ -310,9 +310,10 @@ type moveComposer struct {
 	// emptyNewFolderGivesWay), which would undo what the user did here twice.
 	collisionUndone map[string]bool
 	// cycleUndone holds the items whose local relocation was undone because
-	// it closed a cycle of nested folders (findTargetCycle): a folder made
-	// here at their place gives way as a conflict copy when it holds anything
-	// (newFolderAtAnUndonePlace).
+	// it closed a cycle of nested folders (findTargetCycle): a file made here
+	// at their place, or a folder that holds anything, gives way as a conflict
+	// copy
+	// (newEntryAtAnUndonePlace).
 	cycleUndone map[string]bool
 	// unresolvable holds items whose target could not be made consistent
 	// (defensive: undoing local relocations always yields the remote tree).

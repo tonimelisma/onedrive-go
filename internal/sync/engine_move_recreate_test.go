@@ -4735,6 +4735,49 @@ func TestRunOnce_AFileRenamedHereOntoAFileDeletedHereWhileOneDriveRespelledIt(t 
 	requireScenarioQuietPlan(t, eng)
 }
 
+// Validates: R-2.17.6, R-2.17.2
+//
+// Here archive moved into docs and a file was saved under its name, while
+// OneDrive moved docs into archive. OneDrive's move wins, so archive goes
+// back to its place, which the new file holds: the file is renamed to a
+// conflict copy and kept. Without it archive, docs and the file's own upload
+// waited for each other on every pass (model test seed 4800014).
+func TestRunOnce_AFolderMovedBackOntoANewFileKeepsTheFileAsAConflictCopy(t *testing.T) {
+	t.Parallel()
+
+	remote := newMoveScenarioRemote(driveid.New(syncfixture.EngineTestDriveID))
+	remote.addFolder("item-archive", "root", "archive")
+	remote.addFile(t, "item-old", "item-archive", "old.txt", "old\n")
+	remote.addFolder("item-docs", "root", "docs")
+	remote.addFile(t, "item-a", "item-docs", "a.txt", "a\n")
+	eng, syncRoot, logs := newRecreateScenarioEngine(t, remote)
+
+	local := scenarioLocalPath(syncRoot)
+	require.NoError(t, os.Rename(local("archive"), local("docs/archive")))
+	syncfixture.WriteLocalFile(t, syncRoot, "archive", "saved here\n")
+	remote.moveAt(t, "docs", "archive/docs")
+
+	runs, _ := runScenarioUntilDone(t, eng)
+	assert.Equal(t, 1, runs, "one sync finishes")
+
+	tree := remote.tree()
+	assert.Equal(t, tree, harnessLocalTree(t, syncRoot), "both sides end equal")
+	var copies []string
+	for p, content := range tree {
+		if strings.HasPrefix(p, "archive.conflict-") {
+			copies = append(copies, content)
+			delete(tree, p)
+		}
+	}
+	assert.Equal(t, []string{"saved here\n"}, copies, "the new file is kept as one conflict copy")
+	want := map[string]string{"archive": "/", "archive/old.txt": "old\n", "archive/docs": "/", "archive/docs/a.txt": "a\n"}
+	assert.Equal(t, want, tree, "every file once, at OneDrive's place")
+	assert.Equal(t, "archive", remote.pathOf("item-archive"))
+	assert.Empty(t, remote.deletes, "nothing is deleted on OneDrive")
+	assert.NotContains(t, logs.String(), "dependency cycle")
+	requireScenarioQuietPlan(t, eng)
+}
+
 // Validates: R-2.17.1, R-2.17.6
 //
 // Here docs moves into x/photos, a new docs is made and photos moves into it,

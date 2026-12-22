@@ -71,6 +71,7 @@ the product fix and the broader tests named, not on a dedicated test.
 | LI-20261221-29 | The model looked for a case variant's local file at its own path after the engine kept its folder apart as a conflict copy | fixed | test bug | 2026-12-21 | no |
 | LI-20261221-31 | Two folders moved into each other here and made again never moved on OneDrive | fixed | product bug | 2026-12-22 | no |
 | LI-20261221-32 | A folder making way for a new one was sent into a folder OneDrive had respelled, which had no synced row there | fixed | product bug | 2026-12-22 | no |
+| LI-20261221-33 | A file saved under the name of a folder moved away here held the folder when OneDrive's nesting won | fixed | product bug | 2026-12-22 | no |
 | LI-20261221-30 | A file leaving a moving folder for the path of a file that follows the folder closed a cycle dropped on every pass | fixed | product bug | 2026-12-21 | no |
 | LI-20261221-19 | A file OneDrive made where a file moved away here was planned for deletion with its folder | fixed | product bug | 2026-12-21 | no |
 | LI-20261221-22 | A file moved inside a rotation through nesting made here closed a cycle with the rotation's moves on OneDrive | fixed | product bug | 2026-12-21 | no |
@@ -313,6 +314,21 @@ the product fix and the broader tests named, not on a dedicated test.
 - Fix: a baseline update that carries an old path is a re-key whatever that
   path is (`TestRunOnce_ARekeyOntoItsOwnPathRecordsNoUnseenEdit`,
   `TestPublicationMutation_ARekeyRecordsNoUnseenEdit`).
+
+## LI-20261221-33: A file saved under the name of a folder moved away here held the folder when OneDrive's nesting won
+
+- Seen: seed 4800014 of `TestRunOnce_RandomizedBidirectionalEditsConverge` and
+  `TestModel_CrashAtSeededPointsRecovers` in Linux seed sweeps of 2026-12-21:
+  "sync did not converge".
+- Evidence: the moves of both folders and the upload of the new file were left
+  out of the plan on every pass, each waiting for another.
+- Cause: here `archive` moved into `docs` and a file was saved as `archive`,
+  while OneDrive moved `docs` into `archive`. OneDrive's nesting is kept, so
+  `archive` goes back to its place, where the new file is. Only a new folder
+  there gave way.
+- Fix: a new file there is renamed to a conflict copy too, kept and uploaded
+  (`newEntryAtAnUndonePlace`,
+  `TestRunOnce_AFolderMovedBackOntoANewFileKeepsTheFileAsAConflictCopy`).
 
 ## LI-20261221-32: A folder making way for a new one was sent into a folder OneDrive had respelled, which had no synced row there
 
