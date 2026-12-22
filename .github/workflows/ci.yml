@@ -178,7 +178,7 @@ jobs:
       VERIFY_SHARD: ${{ matrix.shard }}
     steps:
       # How long the test tiers take, and the full tier's go test deadline
-      # (20 minutes on 3 cores and more, 180 core-minutes divided by the cores
+      # (30 minutes on 3 cores and more, 180 core-minutes divided by the cores
       # below that), depend on the runner's cores, so the log says how many
       # this one had.
       - name: Runner cores
@@ -243,13 +243,13 @@ jobs:
       matrix:
         os: [ubuntu-latest, macos-latest]
     runs-on: ${{ matrix.os }}
-    # Above devtool's 20-minute go test deadline plus lint, build and the
+    # Above devtool's 30-minute go test deadline plus lint, build and the
     # coverage gate, so the test deadline, not the job, ends a slow run.
     timeout-minutes: 45
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     steps:
       # How long the test tiers take, and the full tier's go test deadline
-      # (20 minutes on 3 cores and more, 180 core-minutes divided by the cores
+      # (30 minutes on 3 cores and more, 180 core-minutes divided by the cores
       # below that), depend on the runner's cores, so the log says how many
       # this one had.
       - name: Runner cores

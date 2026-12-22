@@ -549,8 +549,8 @@ The full verification tier a session runs is:
 go run ./cmd/devtool verify public
 ```
 
-The per-PR gate is `go run ./cmd/devtool verify pr`, which a plain `verify`
-runs too. The live profiles (`e2e`, `e2e-full`) run only in CI, where the test
+The check before a push is `go run ./cmd/devtool verify pr`, which a plain
+`verify` runs too; CI runs the rest. The live profiles (`e2e`, `e2e-full`) run only in CI, where the test
 accounts exist.
 
 Every profile, as `go run ./cmd/devtool verify --help` lists them:
@@ -558,7 +558,8 @@ Every profile, as `go run ./cmd/devtool verify --help` lists them:
 - `public`: format, lint, build, the repository rules, the full unit tier
   under `-race` with the coverage gate and every exhaustive test; no live
   tests
-- `pr`: `lint`, then `quick`, the per-PR lane in one local run
+- `pr`: the local check before a push: lint of the changed packages, format,
+  the repository rules and the changed packages' short tests
 - `quick`: format, build, the tagged vets, the repository rules and the short
   unit tier (`go test -short`), shardable with `--shard`
 - `lint`: the linter and the workflow lint
@@ -572,7 +573,7 @@ Every profile, as `go run ./cmd/devtool verify --help` lists them:
 - `failed-test`: reruns the last failed test of a CI log (`--failed-log`)
 
 Working in a Claude Code cloud session (a root container, one assigned
-branch, GitHub only through connector tools)? Read
+branch, GitHub over its REST API)? Read
 [cloud-development.md](cloud-development.md) for how the process differs
 there: `verify --as-user` runs the tests as a non-root user, and
 `devtool worktree prune-merged` removes builder worktrees whose work is in
