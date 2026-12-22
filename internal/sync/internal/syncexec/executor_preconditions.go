@@ -83,7 +83,7 @@ func (e *Executor) remoteSourcePrecondition(
 	action *syncdomain.Action,
 	op string,
 ) (liveRemoteSource, error) {
-	if action == nil || action.ItemID == "" {
+	if action.ItemID == "" {
 		return liveRemoteSource{}, nil
 	}
 
@@ -331,7 +331,7 @@ func remoteStateRowFromGraphItem(item *graph.Item) *syncdomain.RemoteStateRow {
 }
 
 func plannedRemoteStateForPrecondition(action *syncdomain.Action) *syncdomain.RemoteState {
-	if action == nil || action.View == nil {
+	if action.View == nil {
 		return nil
 	}
 	if action.View.Remote != nil {
@@ -357,10 +357,7 @@ func (e *Executor) expectedRemotePreconditionPath(action *syncdomain.Action) str
 	// Graph reports GetItem parentReference paths relative to the drive root.
 	// Mount-root engines plan actions relative to the mounted item, so that path
 	// is a different coordinate system unless observation rematerializes it.
-	if e != nil && e.remoteRootItemID != "" {
-		return ""
-	}
-	if action == nil {
+	if e.remoteRootItemID != "" {
 		return ""
 	}
 	if action.Type == syncdomain.ActionRemoteMove && action.OldPath != "" {
@@ -373,10 +370,6 @@ func (e *Executor) expectedRemotePreconditionPath(action *syncdomain.Action) str
 // validateUploadSourcePrecondition requires the file at source, the rooted
 // spelling on disk of action.Path, to still be the file the plan observed.
 func (e *Executor) validateUploadSourcePrecondition(action *syncdomain.Action, source string) error {
-	if action == nil {
-		return nil
-	}
-
 	info, err := e.uploadSourceInfo(source)
 	if err != nil {
 		return err
@@ -468,7 +461,7 @@ func (e *Executor) uploadSourceInfo(path string) (os.FileInfo, error) {
 }
 
 func expectedUploadHash(action *syncdomain.Action) string {
-	if action == nil || action.View == nil || action.View.Local == nil {
+	if action.View == nil || action.View.Local == nil {
 		return ""
 	}
 
@@ -478,10 +471,6 @@ func expectedUploadHash(action *syncdomain.Action) string {
 // validateDownloadTargetPrecondition requires target, the rooted path the
 // download writes (downloadTargetSpelling), to still hold what the plan saw.
 func (e *Executor) validateDownloadTargetPrecondition(ctx context.Context, action *syncdomain.Action, target string) error {
-	if action == nil {
-		return nil
-	}
-
 	info, err := e.syncTree.Lstat(target)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
@@ -540,11 +529,11 @@ func (e *Executor) refuseDownloadTargetTwin(action *syncdomain.Action, target st
 }
 
 func actionClearsLocalBeforeDownload(action *syncdomain.Action) bool {
-	return action != nil && action.Type == syncdomain.ActionDownload && action.RequireMissingLocalTarget
+	return action.Type == syncdomain.ActionDownload && action.RequireMissingLocalTarget
 }
 
 func plannedLocalState(action *syncdomain.Action) *syncdomain.LocalState {
-	if action == nil || action.View == nil {
+	if action.View == nil {
 		return nil
 	}
 
@@ -590,7 +579,7 @@ func expectedDownloadTargetHash(action *syncdomain.Action, planned *syncdomain.L
 	if planned != nil && planned.Hash != "" {
 		return planned.Hash
 	}
-	if action == nil || action.View == nil || action.View.Baseline == nil {
+	if action.View == nil || action.View.Baseline == nil {
 		return ""
 	}
 	if action.View.Baseline.ItemType != syncdomain.ItemTypeFile {
@@ -713,9 +702,6 @@ func (e *Executor) preserveReplacedDownloadTarget(action *syncdomain.Action, tar
 // validateLocalMovePrecondition checks a local move between source and dest,
 // the rooted spellings on disk of action.OldPath and action.Path.
 func (e *Executor) validateLocalMovePrecondition(ctx context.Context, action *syncdomain.Action, source, dest string) error {
-	if action == nil {
-		return nil
-	}
 	info, err := e.syncTree.Lstat(source)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
@@ -756,7 +742,7 @@ func (e *Executor) validateLocalMoveParentExists(dest string) error {
 }
 
 func (e *Executor) validateLocalDeleteFolderPrecondition(ctx context.Context, action *syncdomain.Action, relPath string) error {
-	if action == nil || action.View == nil || action.View.Baseline == nil {
+	if action.View == nil || action.View.Baseline == nil {
 		return nil
 	}
 

@@ -2,7 +2,6 @@ package sync
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"log/slog"
 	"strings"
@@ -76,9 +75,6 @@ func (flow *engineFlow) normalizePersistedScopes(
 }
 
 func (flow *engineFlow) activateScope(ctx context.Context, block *syncdomain.ActiveScope) error {
-	if block == nil {
-		return errors.New("sync: activating scope: missing block")
-	}
 	if err := flow.persistActiveScope(ctx, block); err != nil {
 		return fmt.Errorf("sync: activating scope %s: %w", block.Key.String(), err)
 	}

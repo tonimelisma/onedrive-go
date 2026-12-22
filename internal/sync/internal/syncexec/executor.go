@@ -232,7 +232,7 @@ func (cfg *ExecutorConfig) DropUploadSessions(ctx context.Context, relPaths []st
 const uploadPathSpellings = 3
 
 func (e *Executor) confirmRemotePathVisible(ctx context.Context, action *syncdomain.Action) {
-	pathConvergence, remotePath, ok := e.pathConvergenceForAction(action)
+	pathConvergence, remotePath, ok := e.pathConvergenceForPath(action.Path)
 	if !ok {
 		return
 	}
@@ -266,16 +266,8 @@ func (e *Executor) confirmRemotePathVisible(ctx context.Context, action *syncdom
 	)
 }
 
-func (e *Executor) pathConvergenceForAction(action *syncdomain.Action) (driveops.PathConvergence, string, bool) {
-	if action == nil {
-		return nil, "", false
-	}
-
-	return e.pathConvergenceForPath(action, action.Path)
-}
-
-func (e *Executor) pathConvergenceForPath(action *syncdomain.Action, actionPath string) (driveops.PathConvergence, string, bool) {
-	if e.pathConvergence == nil || action == nil {
+func (e *Executor) pathConvergenceForPath(actionPath string) (driveops.PathConvergence, string, bool) {
+	if e.pathConvergence == nil {
 		return nil, "", false
 	}
 
@@ -292,16 +284,12 @@ func (e *Executor) pathConvergenceForPath(action *syncdomain.Action, actionPath 
 // This keeps sync from spending a freshly created parent item ID on child
 // create/upload routes before Graph has converged the parent path.
 func (e *Executor) waitRemoteParentVisible(ctx context.Context, action *syncdomain.Action) error {
-	if action == nil {
-		return nil
-	}
-
 	parentPath := filepath.Dir(action.Path)
 	if parentPath == "." || parentPath == "" {
 		return nil
 	}
 
-	pathConvergence, remotePath, ok := e.pathConvergenceForPath(action, parentPath)
+	pathConvergence, remotePath, ok := e.pathConvergenceForPath(parentPath)
 	if !ok || remotePath == "" {
 		return nil
 	}
@@ -414,13 +402,10 @@ func (e *Executor) resolvedParentIDForOutcome(action *syncdomain.Action, item *g
 	if item != nil && item.ParentID != "" {
 		return item.ParentID
 	}
-	if action != nil {
-		parentID, err := e.ResolveParentID(action.Path)
-		if err == nil {
-			return parentID
-		}
+	if parentID, err := e.ResolveParentID(action.Path); err == nil {
+		return parentID
 	}
-	if action != nil && action.View != nil && action.View.Baseline != nil {
+	if action.View != nil && action.View.Baseline != nil {
 		return action.View.Baseline.ParentID
 	}
 
@@ -606,12 +591,10 @@ func (e *Executor) resolveDriveID(action *syncdomain.Action) driveid.ID {
 		return action.DriveID
 	}
 
-	if action != nil {
-		parentDir := filepath.ToSlash(filepath.Dir(action.Path))
-		if parentDir != "." && parentDir != "" {
-			if entry, ok := e.baseline.GetByPath(parentDir); ok && !entry.DriveID.IsZero() {
-				return entry.DriveID
-			}
+	parentDir := filepath.ToSlash(filepath.Dir(action.Path))
+	if parentDir != "." && parentDir != "" {
+		if entry, ok := e.baseline.GetByPath(parentDir); ok && !entry.DriveID.IsZero() {
+			return entry.DriveID
 		}
 	}
 

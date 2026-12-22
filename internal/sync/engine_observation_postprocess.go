@@ -39,10 +39,6 @@ func (rt *watchRuntime) applyRemoteObservationBatch(
 	ctx context.Context,
 	batch *syncobserve.RemoteObservationBatch,
 ) error {
-	if batch == nil {
-		return nil
-	}
-
 	if err := rt.applyShortcutObservationBatch(ctx, batch); err != nil {
 		return fmt.Errorf("apply shortcut observation batch: %w", err)
 	}
@@ -127,9 +123,6 @@ func (rt *watchRuntime) handleRemoteObservationBatch(
 	ctx context.Context,
 	batch *syncobserve.RemoteObservationBatch,
 ) error {
-	if batch == nil {
-		return nil
-	}
 	if batch.PollOnly {
 		// A poll that returned no items: nothing to commit and nothing to
 		// replan, only the time it began, which may settle create intents.
@@ -189,10 +182,6 @@ func (rt *watchRuntime) handleRemoteObservationBatchApplyFailure(
 	batch *syncobserve.RemoteObservationBatch,
 	err error,
 ) error {
-	if batch == nil {
-		return err
-	}
-
 	switch batch.Source {
 	case syncobserve.RemoteObservationBatchPrimaryWatch, syncobserve.RemoteObservationBatchMountRoot:
 		batch.FinishApplied(err)
@@ -223,7 +212,7 @@ func (rt *watchRuntime) handleRemoteObservationBatchApplyFailure(
 }
 
 func (rt *watchRuntime) markDirtyFromRemoteBatch(batch *syncobserve.RemoteObservationBatch) {
-	if rt == nil || rt.resources.dirtyBuf == nil || batch == nil {
+	if rt.resources.dirtyBuf == nil {
 		return
 	}
 
@@ -261,7 +250,7 @@ func (rt *watchRuntime) logRemoteBatchApplied(batch *syncobserve.RemoteObservati
 }
 
 func (rt *watchRuntime) remoteBatchHasPlannerVisibleEffects(batch *syncobserve.RemoteObservationBatch) bool {
-	if rt == nil || batch == nil || len(batch.Changes) == 0 {
+	if len(batch.Changes) == 0 {
 		return false
 	}
 

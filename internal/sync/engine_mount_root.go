@@ -293,10 +293,6 @@ func (rt *observation) pollMountRoot(
 }
 
 func shouldSkipMountRootWatchBatch(batch *syncobserve.RemoteObservationBatch) bool {
-	if batch == nil {
-		return true
-	}
-
 	return len(batch.Changes) == 0 &&
 		!batch.HasObservationFindings() &&
 		batch.DeferredProgress() == nil &&
@@ -327,10 +323,6 @@ func (rt *observation) dispatchMountRootBatch(
 	batches chan<- syncobserve.RemoteObservationBatch,
 	batch *syncobserve.RemoteObservationBatch,
 ) error {
-	if batch == nil {
-		return nil
-	}
-
 	select {
 	case batches <- *batch:
 	case <-ctx.Done():

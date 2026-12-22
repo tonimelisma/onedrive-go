@@ -235,7 +235,7 @@ func (flow *engineFlow) observeAndCommitRemoteCurrentState(
 }
 
 func (flow *engineFlow) applyShortcutObservationBatch(ctx context.Context, batch *syncobserve.RemoteObservationBatch) error {
-	if flow == nil || flow.shortcuts == nil || batch == nil {
+	if flow.shortcuts == nil {
 		return nil
 	}
 
