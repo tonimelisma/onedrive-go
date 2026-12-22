@@ -647,6 +647,47 @@ func TestDODPostMergeRefusesABranchAheadOfThePRsHead(t *testing.T) {
 
 // Validates: R-6.10.16
 //
+// A stage whose wait for main's CI failed has merged and deleted the branch
+// already. Run again from main, it takes the branch from the pull request,
+// merges and deletes nothing, and goes on with that wait.
+func TestDODPostMergeRunAgainGoesOnWithTheWaitForMainsCI(t *testing.T) {
+	t.Parallel()
+
+	waited := errors.New("the wait for main's CI")
+	for _, branch := range []string{"", "fix/the-head"} {
+		runner := &fakeRunner{outputFunc: func(_ string, _ []string, name string, args ...string) ([]byte, error) {
+			switch key := name + " " + strings.Join(args, " "); {
+			case key == "gh api "+githubRepoPath+"/pulls/7":
+				return []byte(`{"state":"closed","merged":true,"merged_at":"2026-04-30T04:15:18Z","merge_commit_sha":"merge-sha",` +
+					`"head":{"ref":"fix/the-head","sha":"head-sha"}}`), nil
+			case key == "git rev-parse --abbrev-ref HEAD":
+				return []byte("main\n"), nil
+			case key == "git branch --list fix/the-head":
+				return nil, nil
+			case name == githubCLI && strings.Contains(key, "merge-sha"):
+				return nil, waited
+			default:
+				return nil, errors.New("unscripted: " + key)
+			}
+		}}
+		err := RunVerify(context.Background(), runner, &VerifyOptions{
+			RepoRoot:  writeWorkflowFixture(t, nightlyBoundWorkflow),
+			DOD:       true,
+			DODStage:  DODStagePostMerge,
+			DODPR:     7,
+			DODBranch: branch,
+			Stdout:    &bytes.Buffer{},
+			Stderr:    &bytes.Buffer{},
+		})
+
+		require.ErrorIs(t, err, waited, "--branch %q", branch)
+		assertNoMergeRequest(t, runner)
+		assert.Empty(t, runner.runCommands, "no branch is touched")
+	}
+}
+
+// Validates: R-6.10.16
+//
 // The squash commit's message is the pull request's body, which drops the
 // commits' trailers, so the merge appends the attribution trailer once.
 func TestSquashMessageEndsWithTheAttributionTrailerOnce(t *testing.T) {

@@ -379,35 +379,19 @@ func runDODPostMerge(ctx context.Context, runner commandRunner, gh ghClient, opt
 	if err != nil {
 		return err
 	}
-	branch, err := postMergeBranch(ctx, runner, opts)
-	if err != nil {
-		return err
-	}
 	pr, err := loadPullRequest(ctx, gh, opts.RepoRoot, opts.DODPR)
 	if err != nil {
 		return err
 	}
-	if pr.Head.Ref != branch {
-		return fmt.Errorf("dod post-merge: --branch %s is not the head branch of PR #%d, %s", branch, opts.DODPR, pr.Head.Ref)
-	}
-	// The branch is deleted once the merge is in, so a change it does not
-	// hold yet would be lost: refuse before anything happens.
-	if cleanErr := requireCleanCheckout(ctx, runner, opts.RepoRoot); cleanErr != nil {
-		return cleanErr
-	}
-	if headErr := requireBranchAtHead(ctx, runner, opts.RepoRoot, branch, pr.Head.SHA); headErr != nil {
-		return headErr
-	}
-
-	merged, err := mergePR(ctx, gh, opts.RepoRoot, opts.DODPR, &pr)
+	branch, landed, err := postMergeBranch(ctx, runner, opts, &pr)
 	if err != nil {
 		return err
 	}
-	if err := markNightlyClaimsFixed(ctx, gh, opts.RepoRoot, branch, merged.MergeCommitSHA, time.Now()); err != nil {
-		return err
-	}
-	if err := returnToMain(ctx, runner, opts.RepoRoot, branch, stderr); err != nil {
-		return err
+	merged := pr
+	if !landed {
+		if merged, err = mergeAndReturnToMain(ctx, runner, gh, opts, &pr, branch, stderr); err != nil {
+			return err
+		}
 	}
 	if err := waitForPostMergePushCI(ctx, runner, opts.RepoRoot, merged.MergeCommitSHA, ciWait); err != nil {
 		return err
@@ -428,20 +412,64 @@ func runDODPostMerge(ctx context.Context, runner commandRunner, gh ghClient, opt
 	return writeStatus(stdout, "dod post-merge: merge, return to main, and post-merge CI interpretation passed\n")
 }
 
-// postMergeBranch is the increment's branch: --branch, else the branch the
-// checkout is on, the increment's branch.
-func postMergeBranch(ctx context.Context, runner commandRunner, opts *VerifyOptions) (string, error) {
-	if opts.DODBranch != "" {
-		return opts.DODBranch, nil
+// mergeAndReturnToMain merges pr, marks its branch's nightly claims fixed,
+// returns the checkout to a fresh main and deletes the local branch.
+func mergeAndReturnToMain(
+	ctx context.Context, runner commandRunner, gh ghClient, opts *VerifyOptions, pr *githubPullRequest, branch string, stderr io.Writer,
+) (githubPullRequest, error) {
+	// The branch is deleted once the merge is in, so a change it does not
+	// hold yet would be lost: refuse before anything happens.
+	if err := requireCleanCheckout(ctx, runner, opts.RepoRoot); err != nil {
+		return githubPullRequest{}, err
 	}
-	branch, err := currentIncrementBranch(ctx, runner, opts.RepoRoot)
+	if err := requireBranchAtHead(ctx, runner, opts.RepoRoot, branch, pr.Head.SHA); err != nil {
+		return githubPullRequest{}, err
+	}
+	merged, err := mergePR(ctx, gh, opts.RepoRoot, opts.DODPR, pr)
 	if err != nil {
-		return "", err
+		return githubPullRequest{}, err
+	}
+	if err := markNightlyClaimsFixed(ctx, gh, opts.RepoRoot, branch, merged.MergeCommitSHA, time.Now()); err != nil {
+		return githubPullRequest{}, err
+	}
+	if err := returnToMain(ctx, runner, opts.RepoRoot, branch, stderr); err != nil {
+		return githubPullRequest{}, err
+	}
+
+	return merged, nil
+}
+
+// postMergeBranch is the increment's branch: --branch, else the branch the
+// checkout is on. It must be pr's head branch. landed reports that an earlier
+// run of the stage merged pr and deleted the branch, the last step before its
+// wait for main's CI: with pr merged and no such branch here, the branch is
+// pr's own and only the steps from that wait on are left.
+func postMergeBranch(ctx context.Context, runner commandRunner, opts *VerifyOptions, pr *githubPullRequest) (
+	branch string, landed bool, err error,
+) {
+	if pr.Merged && (opts.DODBranch == "" || opts.DODBranch == pr.Head.Ref) {
+		out, listErr := runner.Output(ctx, opts.RepoRoot, os.Environ(), "git", "branch", "--list", pr.Head.Ref)
+		if listErr != nil {
+			return "", false, fmt.Errorf("dod post-merge look for branch %s: %w", pr.Head.Ref, listErr)
+		}
+		if strings.TrimSpace(string(out)) == "" {
+			return pr.Head.Ref, true, nil
+		}
+	}
+	branch = opts.DODBranch
+	if branch == "" {
+		if branch, err = currentIncrementBranch(ctx, runner, opts.RepoRoot); err != nil {
+			return "", false, err
+		}
 	}
 	if branch == "" {
-		return "", errors.New("dod post-merge: run it on the increment's branch, or pass --branch")
+		return "", false, errors.New("dod post-merge: run it on the increment's branch, or pass --branch")
 	}
-	return branch, nil
+	if pr.Head.Ref != branch {
+		return "", false, fmt.Errorf("dod post-merge: --branch %s is not the head branch of PR #%d, %s", branch, opts.DODPR, pr.Head.Ref)
+	}
+
+	return branch, false, nil
 }
 
 // requireCleanCheckout refuses a checkout holding a change git tracks or a
@@ -723,7 +751,7 @@ func gitHeadShort(ctx context.Context, runner commandRunner, repoRoot string) (s
 // mergeTrailer ends every squash commit's message. The repository squashes
 // with the pull request's body as the message, which drops the commits'
 // trailers, so the merge states the attribution itself.
-const mergeTrailer = "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
+const mergeTrailer = "Co-Authored-By: Claude <noreply@anthropic.com>"
 
 // squashMessage is the squash commit's message: the pull request's body,
 // then mergeTrailer unless the body already ends with it.
