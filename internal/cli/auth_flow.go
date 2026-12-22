@@ -171,6 +171,16 @@ func printLoginResult(
 	}
 }
 
+// openSignInPage opens Microsoft's sign-in page in the browser. Its address is
+// printed first and always: a launcher that starts and then fails, on a
+// machine without a display for one, tells the login nothing, which would wait
+// for a page nobody can see.
+func (cc *CLIContext) openSignInPage(ctx context.Context, authURL string) error {
+	cc.warnf("Opening the sign-in page in your browser. If it does not open, visit:\n%s\n", authURL)
+
+	return openBrowser(ctx, authURL)
+}
+
 func authenticateLogin(
 	ctx context.Context,
 	cc *CLIContext,
@@ -182,14 +192,7 @@ func authenticateLogin(
 	authHTTP := graphtransport.AuthClient()
 
 	if useBrowser {
-		ts, err := graph.LoginWithBrowser(ctx, tempPath, authHTTP, func(openCtx context.Context, authURL string) error {
-			openErr := openBrowser(openCtx, authURL)
-			if openErr != nil {
-				cc.warnf("Open this URL in your browser:\n%s\n", authURL)
-			}
-
-			return openErr
-		}, cc.Logger)
+		ts, err := graph.LoginWithBrowser(ctx, tempPath, authHTTP, cc.openSignInPage, cc.Logger)
 		if err != nil {
 			return nil, fmt.Errorf("browser login: %w", err)
 		}
