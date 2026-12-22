@@ -223,7 +223,7 @@ func runSyncDaemonWithFactory(
 	logStandaloneSelection(&standaloneSelection, logger)
 
 	cc := cliContextFrom(ctx)
-	runtime := cc.syncSessionRuntime(holder, logger)
+	runtime := cc.syncSessionRuntime(logger)
 
 	debugEventHook, closeDebugEvents, err := openSyncDebugEventHookFromEnv(logger)
 	if err != nil {

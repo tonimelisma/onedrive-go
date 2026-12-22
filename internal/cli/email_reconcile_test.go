@@ -347,9 +347,6 @@ func TestSharedTargetClients_FlushTheTokenCacheAfterARename(t *testing.T) {
 	})
 	writeTestTokenFile(t, config.DefaultDataDir(), "token_business_user@example.com.json")
 
-	rawCfg, err := config.LoadOrDefault(configPath, slog.New(slog.DiscardHandler))
-	require.NoError(t, err)
-
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		assert.Equal(t, "/me", r.URL.Path)
 		w.Header().Set("Content-Type", "application/json")
@@ -362,7 +359,7 @@ func TestSharedTargetClients_FlushTheTokenCacheAfterARename(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	runtime := driveops.NewSessionRuntime(config.NewHolder(rawCfg, configPath), "test-agent", slog.New(slog.DiscardHandler))
+	runtime := driveops.NewSessionRuntime("test-agent", slog.New(slog.DiscardHandler))
 	runtime.GraphBaseURL = srv.URL
 	var tokenPaths []string
 	runtime.TokenSourceFn = func(path string, _ *slog.Logger) (graph.TokenSource, error) {

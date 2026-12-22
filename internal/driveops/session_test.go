@@ -126,8 +126,7 @@ func TestCleanRemotePath(t *testing.T) {
 // --- NewSessionRuntime ---
 
 func TestNewSessionRuntime(t *testing.T) {
-	holder := config.NewHolder(config.DefaultConfig(), "")
-	p := NewSessionRuntime(holder, "test/1.0", discardLogger())
+	p := NewSessionRuntime("test/1.0", discardLogger())
 
 	require.NotNil(t, p)
 	assert.NotNil(t, p.TokenSourceFn, "default TokenSourceFn should be set")
@@ -136,8 +135,7 @@ func TestNewSessionRuntime(t *testing.T) {
 // --- SessionRuntime interactive session error paths ---
 
 func TestSessionRuntime_EmptyTokenPath(t *testing.T) {
-	holder := config.NewHolder(config.DefaultConfig(), "")
-	p := NewSessionRuntime(holder, "test/1.0", discardLogger())
+	p := NewSessionRuntime("test/1.0", discardLogger())
 
 	_, err := p.InteractiveSession(&MountSessionConfig{})
 	require.Error(t, err)
@@ -145,8 +143,7 @@ func TestSessionRuntime_EmptyTokenPath(t *testing.T) {
 }
 
 func TestSessionRuntime_NotLoggedIn(t *testing.T) {
-	holder := config.NewHolder(config.DefaultConfig(), "")
-	p := NewSessionRuntime(holder, "test/1.0", discardLogger())
+	p := NewSessionRuntime("test/1.0", discardLogger())
 	p.TokenSourceFn = func(_ string, _ *slog.Logger) (graph.TokenSource, error) {
 		return nil, graph.ErrNotLoggedIn
 	}
@@ -165,8 +162,7 @@ func TestSessionRuntime_NotLoggedIn(t *testing.T) {
 }
 
 func TestSessionRuntime_ZeroDriveID(t *testing.T) {
-	holder := config.NewHolder(config.DefaultConfig(), "")
-	p := NewSessionRuntime(holder, "test/1.0", discardLogger())
+	p := NewSessionRuntime("test/1.0", discardLogger())
 	p.TokenSourceFn = func(_ string, _ *slog.Logger) (graph.TokenSource, error) {
 		return &stubTokenSource{}, nil
 	}
@@ -189,8 +185,7 @@ func TestSessionRuntime_ZeroDriveID(t *testing.T) {
 // --- Token caching ---
 
 func TestSessionRuntime_TokenCaching(t *testing.T) {
-	holder := config.NewHolder(config.DefaultConfig(), "")
-	p := NewSessionRuntime(holder, "test/1.0", discardLogger())
+	p := NewSessionRuntime("test/1.0", discardLogger())
 
 	var callCount int
 	ts := &stubTokenSource{}
@@ -221,8 +216,7 @@ func TestSessionRuntime_TokenCaching(t *testing.T) {
 }
 
 func TestSessionRuntime_InteractiveClientsReuseThrottleGatePerMountTarget(t *testing.T) {
-	holder := config.NewHolder(config.DefaultConfig(), "")
-	runtime := NewSessionRuntime(holder, "test/1.0", discardLogger())
+	runtime := NewSessionRuntime("test/1.0", discardLogger())
 
 	ownerCID := driveid.MustCanonicalID("personal:user@example.com")
 	driveA := runtime.interactiveClientsForMount(&MountSessionConfig{
@@ -285,8 +279,7 @@ func TestSessionRuntime_InteractiveClientsReuseThrottleGatePerMountTarget(t *tes
 // every retrying client of the runtime, so one outage prints one "can't reach
 // OneDrive" line however many targets and transfers are in flight.
 func TestSessionRuntime_RetryingClientsShareOneRetryNotices(t *testing.T) {
-	holder := config.NewHolder(config.DefaultConfig(), "")
-	runtime := NewSessionRuntime(holder, "test/1.0", discardLogger())
+	runtime := NewSessionRuntime("test/1.0", discardLogger())
 
 	ownerCID := driveid.MustCanonicalID("personal:user@example.com")
 	driveA := runtime.interactiveClientsForMount(&MountSessionConfig{
@@ -319,8 +312,7 @@ func TestSessionRuntime_RetryingClientsShareOneRetryNotices(t *testing.T) {
 // --- FlushTokenCache ---
 
 func TestSessionRuntime_FlushTokenCache(t *testing.T) {
-	holder := config.NewHolder(config.DefaultConfig(), "")
-	p := NewSessionRuntime(holder, "test/1.0", discardLogger())
+	p := NewSessionRuntime("test/1.0", discardLogger())
 
 	var callCount int
 	p.TokenSourceFn = func(_ string, _ *slog.Logger) (graph.TokenSource, error) {
@@ -357,8 +349,7 @@ func TestSessionRuntime_FlushTokenCache(t *testing.T) {
 }
 
 func TestSessionRuntime_SyncSession_UsesMountSessionConfig(t *testing.T) {
-	holder := config.NewHolder(config.DefaultConfig(), "")
-	p := NewSessionRuntime(holder, "test/1.0", discardLogger())
+	p := NewSessionRuntime("test/1.0", discardLogger())
 
 	var tokenPath string
 	p.TokenSourceFn = func(path string, _ *slog.Logger) (graph.TokenSource, error) {
@@ -395,7 +386,7 @@ func (s *unsavedTokenSource) SaveError() error { return s.err }
 // per sign-in file, sorted by file; sources that save fine, or write no
 // file, add nothing, and a flush forgets the sources it let go of.
 func TestSessionRuntime_TokenSaveErrors(t *testing.T) {
-	p := NewSessionRuntime(config.NewHolder(config.DefaultConfig(), ""), "test/1.0", discardLogger())
+	p := NewSessionRuntime("test/1.0", discardLogger())
 	pathA, pathB := "/sign-ins/a.json", "/sign-ins/b.json"
 	failures := map[string]error{
 		pathB: fmt.Errorf("%w to %s: disk full", graph.ErrTokenNotSaved, pathB),
@@ -431,8 +422,7 @@ func TestSessionRuntime_TokenSaveErrors(t *testing.T) {
 // --- Thread safety ---
 
 func TestSessionRuntime_ThreadSafety(t *testing.T) {
-	holder := config.NewHolder(config.DefaultConfig(), "")
-	p := NewSessionRuntime(holder, "test/1.0", discardLogger())
+	p := NewSessionRuntime("test/1.0", discardLogger())
 	p.TokenSourceFn = func(_ string, _ *slog.Logger) (graph.TokenSource, error) {
 		return &stubTokenSource{}, nil
 	}
@@ -479,8 +469,7 @@ func TestSession_Fields(t *testing.T) {
 // --- TokenSourceFn error propagation ---
 
 func TestSessionRuntime_TokenSourceError(t *testing.T) {
-	holder := config.NewHolder(config.DefaultConfig(), "")
-	p := NewSessionRuntime(holder, "test/1.0", discardLogger())
+	p := NewSessionRuntime("test/1.0", discardLogger())
 	p.TokenSourceFn = func(_ string, _ *slog.Logger) (graph.TokenSource, error) {
 		return nil, errors.New("disk read failed")
 	}
@@ -508,7 +497,7 @@ func TestSessionRuntime_TokenSourceError(t *testing.T) {
 // callers ask and from however many goroutines, so a refresh by one is the
 // token every other one uses.
 func TestSessionRuntime_BootstrapClientReusesOneTokenSourcePerPath(t *testing.T) {
-	runtime := NewSessionRuntime(config.NewHolder(config.DefaultConfig(), ""), "test/1.0", discardLogger())
+	runtime := NewSessionRuntime("test/1.0", discardLogger())
 
 	var sourcesBuilt atomic.Int32
 	runtime.TokenSourceFn = func(_ string, _ *slog.Logger) (graph.TokenSource, error) {
@@ -548,7 +537,7 @@ func TestSessionRuntime_BootstrapClientReusesOneTokenSourcePerPath(t *testing.T)
 
 // Validates: R-6.8.27
 func TestSessionRuntime_BootstrapClientKeepsNotLoggedIn(t *testing.T) {
-	runtime := NewSessionRuntime(config.NewHolder(config.DefaultConfig(), ""), "test/1.0", discardLogger())
+	runtime := NewSessionRuntime("test/1.0", discardLogger())
 
 	var sourcesTried int
 	runtime.TokenSourceFn = func(_ string, _ *slog.Logger) (graph.TokenSource, error) {
@@ -569,7 +558,7 @@ func TestSessionRuntime_BootstrapClientKeepsNotLoggedIn(t *testing.T) {
 
 // Validates: R-6.8.27
 func TestSessionRuntime_BootstrapClientNeedsATokenPath(t *testing.T) {
-	runtime := NewSessionRuntime(config.NewHolder(config.DefaultConfig(), ""), "test/1.0", discardLogger())
+	runtime := NewSessionRuntime("test/1.0", discardLogger())
 	runtime.TokenSourceFn = func(_ string, _ *slog.Logger) (graph.TokenSource, error) {
 		assert.Fail(t, "no token source may be built for an empty path")
 		return &stubTokenSource{}, nil
@@ -592,7 +581,7 @@ func TestSessionRuntime_BootstrapClientUsesTheRuntimeBaseURL(t *testing.T) {
 	}))
 	t.Cleanup(srv.Close)
 
-	runtime := NewSessionRuntime(config.NewHolder(config.DefaultConfig(), ""), "test/1.0", discardLogger())
+	runtime := NewSessionRuntime("test/1.0", discardLogger())
 	runtime.GraphBaseURL = srv.URL
 	runtime.TokenSourceFn = func(_ string, _ *slog.Logger) (graph.TokenSource, error) {
 		return &stubTokenSource{}, nil
@@ -612,7 +601,7 @@ func TestSessionRuntime_BootstrapClientUsesTheRuntimeBaseURL(t *testing.T) {
 // The default token source gets the runtime's auth client: a nil one would
 // make every token load fail.
 func TestSessionRuntime_DefaultTokenSourceHasTheAuthClient(t *testing.T) {
-	runtime := NewSessionRuntime(config.NewHolder(config.DefaultConfig(), ""), "test/1.0", discardLogger())
+	runtime := NewSessionRuntime("test/1.0", discardLogger())
 	require.NotNil(t, runtime.authHTTP)
 	assert.Positive(t, runtime.authHTTP.Timeout, "sign-in requests must have a deadline")
 

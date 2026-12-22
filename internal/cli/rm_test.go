@@ -71,7 +71,7 @@ func newRmTestCommand(t *testing.T, cid driveid.CanonicalID, handler http.Handle
 	srv := httptest.NewServer(handler)
 	t.Cleanup(srv.Close)
 
-	provider := driveops.NewSessionRuntime(nil, "test-agent", testDriveLogger(t))
+	provider := driveops.NewSessionRuntime("test-agent", testDriveLogger(t))
 	provider.GraphBaseURL = srv.URL
 
 	var out bytes.Buffer

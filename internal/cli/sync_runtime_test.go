@@ -671,13 +671,12 @@ func TestSyncSessionRuntime_ReusesTheCommandsRuntime(t *testing.T) {
 	t.Parallel()
 
 	cc := &CLIContext{Logger: slog.New(slog.DiscardHandler)}
-	holder := config.NewHolder(config.DefaultConfig(), "")
-	first := cc.syncSessionRuntime(holder, cc.Logger)
+	first := cc.syncSessionRuntime(cc.Logger)
 
-	assert.Same(t, first, cc.syncSessionRuntime(holder, cc.Logger))
+	assert.Same(t, first, cc.syncSessionRuntime(cc.Logger))
 	assert.Same(t, first, cc.runtime(), "the probe's runtime is the same one")
 	assert.Len(t, cc.runtimes, 1)
 
 	var noContext *CLIContext
-	assert.NotNil(t, noContext.syncSessionRuntime(holder, cc.Logger), "without a command context, a runtime nobody keeps")
+	assert.NotNil(t, noContext.syncSessionRuntime(cc.Logger), "without a command context, a runtime nobody keeps")
 }

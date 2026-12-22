@@ -232,7 +232,7 @@ func TestLoadValidatedState_WarnsOnceAboutASyncDirHoldingTheDataFolder(t *testin
 			if tc.section != "" {
 				return
 			}
-			resolved, _, err := ResolveDrive(EnvOverrides{ConfigPath: cfgPath}, CLIOverrides{Drive: drive}, testConfigLogger())
+			resolved, err := ResolveDrive(EnvOverrides{ConfigPath: cfgPath}, CLIOverrides{Drive: drive}, testConfigLogger())
 			require.NoError(t, err)
 			require.EqualError(t, ValidateResolvedForSync(resolved), warnings[0].Message)
 		})

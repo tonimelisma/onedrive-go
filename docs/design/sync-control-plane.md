@@ -973,16 +973,14 @@ loop that stops beating.
   runtime one sign-in file has one token source (R-6.8.27). The `sync`
   command has one runtime for its sync-bootstrap identity probe and its
   engines (`CLIContext.syncSessionRuntime`): `runSyncCommand` builds it
-  before the probe, over the `config.Holder` the engines and the control
-  plane read and with the logger the engines log through (timestamped for a
-  watch on a terminal, `syncRuntimeLogger`), and `runSyncOnce` and
+  before the probe, with the logger the engines log through (timestamped for
+  a watch on a terminal, `syncRuntimeLogger`), and `runSyncOnce` and
   `runSyncDaemonWithFactory` reuse it, so one process keeps one token source
   per sign-in file (`TestRunSync_ProbeAndEngineShareOneSessionRuntime`,
   `TestSyncSessionRuntime_ReusesTheCommandsRuntime`).
-- Reload updates config through one shared `config.Holder` and uses the
-  CLI-supplied standalone-mount selection compiler, so both the control plane
-  and session runtime see the same config snapshot without giving multisync
-  authority over resolved-drive construction.
+- Reload updates config through one `config.Holder` and uses the CLI-supplied
+  standalone-mount selection compiler, which gives multisync no authority over
+  resolved-drive construction.
 
 ## Rationale
 

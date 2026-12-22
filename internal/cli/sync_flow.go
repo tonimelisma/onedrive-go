@@ -102,16 +102,14 @@ func runSyncCommand(ctx context.Context, cc *CLIContext, opts syncCommandOptions
 	// One session runtime serves the sync's identity probe and its engines
 	// (R-6.8.27), so the process keeps one token source per sign-in file.
 	// It is built before the probe, with the logger the engines log
-	// through, and its holder is the one the engines and the control plane
-	// read.
-	holder := config.NewHolder(rawCfg, cc.CfgPath)
-	cc.syncSessionRuntime(holder, syncRuntimeLogger(cc, logger, opts.Watch))
+	// through.
+	cc.syncSessionRuntime(syncRuntimeLogger(cc, logger, opts.Watch))
 
 	rawCfg, err = reconcileLoadedSyncConfig(ctx, cc, rawCfg, logger)
 	if err != nil {
 		return err
 	}
-	holder.Update(rawCfg)
+	holder := config.NewHolder(rawCfg, cc.CfgPath)
 
 	controlSocketPath, err := config.ControlSocketPath()
 	if err != nil {
@@ -254,7 +252,7 @@ func runSyncOnce(
 		return cc.seams.syncRunOnce(ctx, holder, drives, mode, opts, logger, controlSocketPath)
 	}
 
-	runtime := cc.syncSessionRuntime(holder, logger)
+	runtime := cc.syncSessionRuntime(logger)
 	standaloneSelection := standaloneMountSelectionFromResolvedDrives(drives)
 	logStandaloneSelection(&standaloneSelection, logger)
 
@@ -276,16 +274,16 @@ func runSyncOnce(
 }
 
 // syncSessionRuntime is the one session runtime of a sync command: the
-// command's own (CLIContext.Runtime) once there is one, else a new one over
-// holder logging through logger, which becomes the command's. A nil cc (a
-// test of the daemon without a command context) gets a runtime nobody keeps.
-// Call it from the command goroutine.
-func (cc *CLIContext) syncSessionRuntime(holder *config.Holder, logger *slog.Logger) *driveops.SessionRuntime {
+// command's own (CLIContext.Runtime) once there is one, else a new one
+// logging through logger, which becomes the command's. A nil cc (a test of
+// the daemon without a command context) gets a runtime nobody keeps. Call it
+// from the command goroutine.
+func (cc *CLIContext) syncSessionRuntime(logger *slog.Logger) *driveops.SessionRuntime {
 	if cc == nil {
-		return cc.newSessionRuntime(holder, logger)
+		return cc.newSessionRuntime(logger)
 	}
 	if cc.Runtime == nil {
-		cc.Runtime = cc.newSessionRuntime(holder, logger)
+		cc.Runtime = cc.newSessionRuntime(logger)
 	}
 
 	return cc.runtime()

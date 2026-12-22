@@ -143,14 +143,11 @@ type SessionRuntime struct {
 	// process start, and never replaced; Jitter guards its own state.
 	retryJitter *retry.Jitter
 
-	// mu guards holder and the lazily built caches below: tokenSources,
+	// mu guards the lazily built caches below: tokenSources,
 	// bootstrapMeta, interactiveMeta, interactiveTransfer, and syncClients.
 	// Sessions for different mounts build them concurrently. It is never
 	// held while a sign-in file is read.
 	mu gosync.Mutex
-	// holder is the command's resolved config, nil until the command has
-	// one (UseHolder).
-	holder *config.Holder
 	// tokenSources holds one load per sign-in file, finished or under way.
 	tokenSources map[string]*tokenSourceLoad
 	// bootstrapMeta holds one bootstrap metadata client per sign-in file, so
@@ -176,13 +173,12 @@ type tokenSourceLoad struct {
 var errTokenSourceLoadAbandoned = errors.New("loading the sign-in did not finish")
 
 // NewSessionRuntime creates a SessionRuntime with default TokenSourceFn.
-func NewSessionRuntime(holder *config.Holder, userAgent string, logger *slog.Logger) *SessionRuntime {
+func NewSessionRuntime(userAgent string, logger *slog.Logger) *SessionRuntime {
 	if logger == nil {
 		logger = slog.Default()
 	}
 
 	runtime := &SessionRuntime{
-		holder:          holder,
 		userAgent:       userAgent,
 		logger:          logger,
 		authHTTP:        graphtransport.AuthClient(),
@@ -204,7 +200,7 @@ func (r *SessionRuntime) tokenSourceFromPath(tokenPath string, logger *slog.Logg
 	return graph.TokenSourceFromPath(tokenPath, r.authHTTP, logger) //nolint:wrapcheck // see above
 }
 
-// InteractiveSession creates or retrieves an authenticated interactive Session
+// InteractiveSession builds an authenticated interactive Session
 // for one mounted remote root. Mount-root sessions use a root-scoped throttle
 // key so interactive metadata retries stay scoped to the concrete remote root.
 func (r *SessionRuntime) InteractiveSession(mount *MountSessionConfig) (*MountSession, error) {
@@ -235,7 +231,7 @@ func (e *UnknownDriveError) Error() string {
 // is for.
 var errMountConfigRequired = errors.New("mount session config is required")
 
-// SyncSession creates or retrieves the authenticated Session used by sync
+// SyncSession builds the authenticated Session used by sync
 // workers. Sync paths intentionally bypass retry-wrapped HTTP clients.
 func (r *SessionRuntime) SyncSession(mount *MountSessionConfig) (*Session, error) {
 	return r.session(mount, r.syncClientSet())
@@ -509,34 +505,6 @@ func (r *SessionRuntime) FlushTokenCache() {
 	r.mu.Unlock()
 
 	r.logger.Info("token cache flushed")
-}
-
-// UpdateConfig replaces the shared raw config snapshot backing the runtime's
-// token-resolution holder. Used when a command rewrites canonical IDs in the
-// config and needs subsequent Session() calls to resolve shared-drive tokens
-// through the updated metadata.
-func (r *SessionRuntime) UpdateConfig(cfg *config.Config) {
-	if r == nil || cfg == nil {
-		return
-	}
-
-	r.mu.Lock()
-	holder := r.holder
-	r.mu.Unlock()
-	if holder != nil {
-		holder.Update(cfg)
-	}
-}
-
-// UseHolder gives a runtime built before its command resolved a config that
-// config's holder, so the command keeps the one runtime, and the token
-// sources it has loaded, instead of building a second one for the same
-// sign-in files.
-func (r *SessionRuntime) UseHolder(holder *config.Holder) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-
-	r.holder = holder
 }
 
 // BootstrapMeta returns the retrying metadata client for account-level calls

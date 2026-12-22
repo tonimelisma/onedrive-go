@@ -368,8 +368,7 @@ display metadata, and sync visibility filters). When a drive section omits `sync
 canonical ID before command-specific validation runs. Drive resolution
 (`ResolveDrive`) matches by exact canonical ID → exact display_name
 (case-insensitive) → substring. Ambiguous matches produce an error with
-suggestions. `ResolveDrive()` returns both `*ResolvedDrive` and `*Config` —
-the raw config is needed by shared drive token resolution.
+suggestions.
 
 For `shared:email:sourceDriveID:sourceItemID` drives, `buildResolvedDrive`
 always preserves `RemoteRootItemID` from the canonical ID even when `DriveID` is
@@ -787,7 +786,7 @@ manager stops restarting a run that would fail the same way (R-6.6.31).
 
 ## Config Holder
 
-`config.Holder` wraps `*Config` + immutable config path behind an `RWMutex`. Both `SessionRuntime` and `multisync.OrchestratorConfig` share the same `*Holder` instance. On control-socket reload, multisync reloads the config file, uses the CLI-supplied standalone-mount compiler, then one `holder.Update(newCfg)` call atomically updates config for all consumers.
+`config.Holder` wraps `*Config` + immutable config path behind an `RWMutex`. The sync command shares one with `multisync.OrchestratorConfig`. On control-socket reload, multisync reloads the config file, uses the CLI-supplied standalone-mount compiler, then one `holder.Update(newCfg)` call atomically updates config for all consumers.
 
 ## Runtime Ownership
 

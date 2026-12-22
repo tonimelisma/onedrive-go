@@ -1259,7 +1259,7 @@ func TestAddSharedDrive_AlreadyConfigured(t *testing.T) {
 	cfgPath := filepath.Join(t.TempDir(), "config.toml")
 	cid := driveid.MustCanonicalID("shared:user@example.com:driveX:itemY")
 	writeTestTokenFile(t, config.DefaultDataDir(), "token_personal_user@example.com.json")
-	runtime := driveops.NewSessionRuntime(nil, "test-agent", testDriveLogger(t))
+	runtime := driveops.NewSessionRuntime("test-agent", testDriveLogger(t))
 
 	_, err := addSharedDrive(t.Context(), cfgPath, io.Discard, cid, driveid.MustCanonicalID("personal:user@example.com"), "Test", testDriveLogger(t), runtime)
 	require.NoError(t, err)
@@ -1292,7 +1292,7 @@ func TestAddSharedDrive_NoToken(t *testing.T) {
 	// Empty config — no primary drive to resolve token from.
 	require.NoError(t, os.WriteFile(cfgPath, []byte(""), 0o600))
 
-	_, err := addSharedDrive(t.Context(), cfgPath, io.Discard, cid, driveid.MustCanonicalID("personal:nobody@example.com"), "", testDriveLogger(t), driveops.NewSessionRuntime(nil, "test-agent", testDriveLogger(t)))
+	_, err := addSharedDrive(t.Context(), cfgPath, io.Discard, cid, driveid.MustCanonicalID("personal:nobody@example.com"), "", testDriveLogger(t), driveops.NewSessionRuntime("test-agent", testDriveLogger(t)))
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "no token file")
 }
@@ -1307,7 +1307,7 @@ func TestSharedDriveDisplayName_FallbackNamesDiffer(t *testing.T) {
 	first := driveid.MustCanonicalID("shared:user@example.com:drive1:item1")
 	second := driveid.MustCanonicalID("shared:user@example.com:drive2:item2")
 	cfgPath := filepath.Join(t.TempDir(), "config.toml")
-	runtime := driveops.NewSessionRuntime(nil, "test-agent", testDriveLogger(t))
+	runtime := driveops.NewSessionRuntime("test-agent", testDriveLogger(t))
 	noToken := filepath.Join(t.TempDir(), "no-token.json")
 
 	firstName, err := sharedDriveDisplayName(t.Context(), cfgPath, first, "", noToken, testDriveLogger(t), runtime)
@@ -1339,7 +1339,7 @@ func TestAddSharedDrive_CreatesSyncDir(t *testing.T) {
 		ownerCID,
 		"Shared Folder",
 		testDriveLogger(t),
-		driveops.NewSessionRuntime(nil, "test-agent", testDriveLogger(t)),
+		driveops.NewSessionRuntime("test-agent", testDriveLogger(t)),
 	)
 	require.NoError(t, err)
 
@@ -1377,7 +1377,7 @@ func TestAddSharedDrive_ConfigWriteFailureLeavesNoCatalogRecord(t *testing.T) {
 		ownerCID,
 		"Shared Folder",
 		testDriveLogger(t),
-		driveops.NewSessionRuntime(nil, "test-agent", testDriveLogger(t)),
+		driveops.NewSessionRuntime("test-agent", testDriveLogger(t)),
 	)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "writing config")
@@ -1428,7 +1428,7 @@ func TestAddSharedDrive_ConfigWriteFailurePreservesPreExistingCatalogDrive(t *te
 		ownerCID,
 		"New Shared Folder",
 		testDriveLogger(t),
-		driveops.NewSessionRuntime(nil, "test-agent", testDriveLogger(t)),
+		driveops.NewSessionRuntime("test-agent", testDriveLogger(t)),
 	)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "writing config")

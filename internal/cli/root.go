@@ -160,11 +160,11 @@ func isSyncWatchCommand(cmd *cobra.Command) bool {
 // goroutines that fan out (drive discovery) receive the runtime it returned.
 func (cc *CLIContext) runtime() *driveops.SessionRuntime {
 	if cc == nil {
-		return driveops.NewSessionRuntime(nil, graph.UserAgent(version), slog.Default())
+		return driveops.NewSessionRuntime(graph.UserAgent(version), slog.Default())
 	}
 
 	if cc.Runtime == nil {
-		cc.Runtime = cc.newSessionRuntime(nil, cc.Logger)
+		cc.Runtime = cc.newSessionRuntime(cc.Logger)
 	}
 
 	if cc.GraphBaseURL != "" && cc.Runtime.GraphBaseURL != cc.GraphBaseURL {
@@ -174,13 +174,13 @@ func (cc *CLIContext) runtime() *driveops.SessionRuntime {
 	return cc.Runtime
 }
 
-// newSessionRuntime builds a session runtime for the command over holder
-// (nil for a command without a resolved config) and keeps it, so main asks
+// newSessionRuntime builds a session runtime for the command and keeps it, so
+// main asks
 // every runtime the command used for the sign-ins it could not save
 // (tokenSaveFailure). Call it from the command goroutine. A nil cc builds a
 // runtime nobody keeps.
-func (cc *CLIContext) newSessionRuntime(holder *config.Holder, logger *slog.Logger) *driveops.SessionRuntime {
-	runtime := driveops.NewSessionRuntime(holder, graph.UserAgent(version), logger)
+func (cc *CLIContext) newSessionRuntime(logger *slog.Logger) *driveops.SessionRuntime {
+	runtime := driveops.NewSessionRuntime(graph.UserAgent(version), logger)
 	if cc == nil {
 		return runtime
 	}
@@ -461,27 +461,14 @@ func initializeCLIContext(
 }
 
 func initializeResolvedCLIContext(cmd *cobra.Command, cc *CLIContext) error {
-	resolved, rawCfg, err := loadAndResolve(cmd, cc.Flags, cc.Env, cc.Logger)
+	resolved, err := loadAndResolve(cmd, cc.Flags, cc.Env, cc.Logger)
 	if err != nil {
 		return err
 	}
 
 	cc.Cfg = resolved
 
-	if err := cc.useLoggingConfig(resolved.LoggingConfig); err != nil {
-		return err
-	}
-	// One runtime per command: a runtime a setup step already built through
-	// cc.runtime gets the resolved holder instead of a second runtime beside
-	// it, which would load its own token source for the same sign-in file.
-	holder := config.NewHolder(rawCfg, cc.CfgPath)
-	if cc.Runtime == nil {
-		cc.Runtime = cc.newSessionRuntime(holder, cc.Logger)
-	} else {
-		cc.Runtime.UseHolder(holder)
-	}
-
-	return nil
+	return cc.useLoggingConfig(resolved.LoggingConfig)
 }
 
 func bindRootFlags(cmd *cobra.Command, flags *CLIFlags) {
@@ -877,11 +864,10 @@ func completeRootCommandPerf(cmd *cobra.Command, err error) {
 }
 
 // loadAndResolve resolves the effective configuration from the four-layer
-// override chain. Returns the resolved drive config and the raw parsed config
-// (needed by SessionRuntime for shared drive token resolution).
+// override chain.
 func loadAndResolve(
 	cmd *cobra.Command, flags CLIFlags, env config.EnvOverrides, logger *slog.Logger,
-) (*config.ResolvedDrive, *config.Config, error) {
+) (*config.ResolvedDrive, error) {
 	cli := config.CLIOverrides{
 		ConfigPath: flags.ConfigPath,
 	}
@@ -891,7 +877,7 @@ func loadAndResolve(
 	// valid for the sync command (which handles resolution itself).
 	if cmd.Flags().Changed("drive") {
 		if len(flags.Drive) > 1 {
-			return nil, nil, errors.New("--drive can only be specified once for this command (use 'sync' for multi-drive)")
+			return nil, errors.New("--drive can only be specified once for this command (use 'sync' for multi-drive)")
 		}
 
 		if len(flags.Drive) == 1 {
@@ -906,9 +892,9 @@ func loadAndResolve(
 		slog.String("env_drive", sharedref.RedactLinks(env.Drive)),
 	)
 
-	resolved, rawCfg, err := config.ResolveDrive(env, cli, logger)
+	resolved, err := config.ResolveDrive(env, cli, logger)
 	if err != nil {
-		return nil, nil, fmt.Errorf("resolve drive config: %w", err)
+		return nil, fmt.Errorf("resolve drive config: %w", err)
 	}
 
 	logger.Debug("config resolved",
@@ -917,7 +903,7 @@ func loadAndResolve(
 		slog.String("drive_id", resolved.DriveID.String()),
 	)
 
-	return resolved, rawCfg, nil
+	return resolved, nil
 }
 
 // commandWantsErrorDetails reports whether --verbose or --debug asked for the

@@ -120,7 +120,7 @@ func TestDiscoverAccount_BusinessFetchesOrganizationName(t *testing.T) {
 }
 
 func newDiscoverAccountTestRuntime(baseURL string) *driveops.SessionRuntime {
-	runtime := driveops.NewSessionRuntime(nil, "test/1.0", slog.New(slog.DiscardHandler))
+	runtime := driveops.NewSessionRuntime("test/1.0", slog.New(slog.DiscardHandler))
 	runtime.GraphBaseURL = baseURL
 
 	return runtime

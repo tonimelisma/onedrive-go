@@ -17,7 +17,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/tonimelisma/onedrive-go/internal/config"
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
 	"github.com/tonimelisma/onedrive-go/internal/graph"
 	"github.com/tonimelisma/onedrive-go/internal/retry"
@@ -75,7 +74,7 @@ func newThrottledSignInServer(t *testing.T, throttled string) *throttledSignInSe
 func signInTestRuntime(t *testing.T, graphURL string) *SessionRuntime {
 	t.Helper()
 
-	runtime := NewSessionRuntime(config.NewHolder(config.DefaultConfig(), ""), "test/1.0", discardLogger())
+	runtime := NewSessionRuntime("test/1.0", discardLogger())
 	runtime.GraphBaseURL = graphURL
 	runtime.TokenSourceFn = pathTokenSourceFn
 
