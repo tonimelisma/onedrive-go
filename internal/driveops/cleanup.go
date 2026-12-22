@@ -17,6 +17,9 @@ import (
 type TransferArtifactCleanupOptions struct {
 	SkipDirs     []string
 	IncludedDirs []string
+	// Resumes says which partials, by rooted path, a download that is still
+	// due goes on from: those stay. Nil when none is due.
+	Resumes func(partialPath string) bool
 }
 
 // TransferArtifactCleanup is what one post-sync cleanup did. Each half goes

@@ -152,7 +152,7 @@ func (e *Engine) endOneShotRun(
 	executed bool,
 ) error {
 	if executed || opts.ReleaseLocalTree {
-		runner.upkeep.afterSync(ctx)
+		runner.upkeep.afterSync(ctx, opts.ReleaseLocalTree)
 	}
 	if err := e.reportWhatTheRunLeft(ctx, total, last, stoppedAtPassBound); err != nil {
 		return err

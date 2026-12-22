@@ -288,6 +288,8 @@ func (tm *TransferManager) downloadToFile(
 		slog.Bool("resumable", resumable),
 	)
 
+	tm.dropSupersededPartial(target, partialPath)
+
 	parentDir := filepath.Dir(targetPath)
 
 	// Disk space pre-check (R-6.2.6, R-2.10.43, R-2.10.44).
@@ -565,15 +567,6 @@ func (tm *TransferManager) removePartial(target TargetFS, partialPath string) {
 	}
 }
 
-// logPartialKept records a partial a failed attempt left for a later one to
-// resume, and the failure.
-func (tm *TransferManager) logPartialKept(partialPath string, cause error) {
-	tm.logger.Debug("kept the partial download to resume it later",
-		slog.String("path", partialPath),
-		slog.Any("error", cause),
-	)
-}
-
 // DownloadPartialPath is where an interrupted download of targetPath keeps
 // its bytes, so callers can point users at it. The name carries the remote
 // version (its QuickXorHash, or its eTag for a hashless item), so a partial
@@ -664,6 +657,11 @@ type partialSink struct {
 	progress graph.ProgressFunc
 
 	abandoned atomic.Bool
+
+	// holdsBytes says the partial holds bytes of the file, writeFailed that
+	// the disk refused some.
+	holdsBytes  bool
+	writeFailed bool
 }
 
 var _ graph.AbandonableWriter = (*partialSink)(nil)
@@ -674,6 +672,7 @@ func (tm *TransferManager) newPartialSink(opts DownloadOpts, f *os.File, path st
 	sink := &partialSink{
 		w: w, file: f, path: path, target: opts.target(), tm: tm,
 		received: existing, total: opts.RemoteSize, progress: opts.Progress,
+		holdsBytes: existing > 0,
 	}
 	if sink.progress != nil {
 		sink.progress(existing, sink.total)
@@ -690,6 +689,10 @@ func (s *partialSink) Write(p []byte) (int, error) {
 	}
 
 	n, err := s.w.Write(p)
+	if !s.abandoned.Load() {
+		s.holdsBytes = s.holdsBytes || n > 0
+		s.writeFailed = s.writeFailed || err != nil
+	}
 	// A write that was stuck and returns now is no longer this download's.
 	if s.progress != nil && n > 0 && !s.abandoned.Load() {
 		s.received += int64(n)
@@ -853,11 +856,27 @@ func (tm *TransferManager) downloadToPartial(
 // canceled, when the next run resumes from it.
 func (tm *TransferManager) removePartialIfNotCanceled(ctx context.Context, target TargetFS, path string) {
 	if ctx.Err() != nil {
-		tm.logPartialKept(path, context.Cause(ctx))
+		tm.keepPartial(path, context.Cause(ctx))
 		return
 	}
 
 	tm.removePartial(target, path)
+}
+
+// settleFailedPartial keeps the partial of a failed attempt when the next one
+// can go on from it: resumable says a later attempt opens it, and it holds
+// bytes of this version. Why the attempt ended does not matter: after a
+// stall, a dropped connection, a server error or a cancellation those bytes
+// are as good as any, and starting over would never finish a file on a link
+// that breaks before the file ends. Only a disk that refused a write gets its
+// space back.
+func (tm *TransferManager) settleFailedPartial(sink *partialSink, resumable bool, err error) {
+	switch {
+	case !resumable || !sink.holdsBytes || sink.writeFailed:
+		tm.removePartial(sink.target, sink.path)
+	default:
+		tm.keepPartial(sink.path, err)
+	}
 }
 
 // freshDownload performs a full download to a new .partial file. resumable
@@ -896,17 +915,7 @@ func (tm *TransferManager) freshDownload(
 				slog.String("path", partialPath), slog.Any("error", closeErr))
 		}
 
-		// Preserve the partial on cancellation, and on a stalled transfer,
-		// so the retry resumes from it; a single-use partial is never
-		// resumed, so it goes whatever the failure.
-		switch {
-		case !resumable:
-			tm.removePartial(opts.target(), partialPath)
-		case !errors.Is(err, graph.ErrTransferStalled):
-			tm.removePartialIfNotCanceled(ctx, opts.target(), partialPath)
-		default:
-			tm.logPartialKept(partialPath, err)
-		}
+		tm.settleFailedPartial(sink, resumable && partialVersionTag(opts) != "", err)
 
 		return "", 0, fmt.Errorf("receiving the file: %w", err)
 	}
@@ -956,12 +965,7 @@ func (tm *TransferManager) resumeDownloadFromFile(
 
 	if err != nil {
 		if !resumeRefused(err) {
-			// A stall, a cancellation or a dropped connection: the partial
-			// still holds verified-offset bytes of this version, so keep it
-			// and let the retry resume again. Starting over here threw away
-			// every resumed byte, so a link that stalls before a file
-			// finishes never finished it.
-			tm.logPartialKept(partialPath, err)
+			tm.settleFailedPartial(sink, true, err)
 			return "", 0, fmt.Errorf("resuming the download: %w", err)
 		}
 

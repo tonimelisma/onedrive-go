@@ -14,12 +14,12 @@ import (
 )
 
 // CleanStalePartials deletes onedrive-go-owned partial files found under the
-// sync tree, leaving the subtrees opts excludes untouched. After a sync run
-// completes, any surviving owned partial files are garbage: successful
-// downloads rename them away, failed downloads delete them via
-// removePartialIfNotCanceled, and context cancellation aborts the sync before
-// this function runs. The only edge case is rename failure, where
-// re-downloading on the next run is acceptable.
+// sync tree, leaving the subtrees opts excludes untouched. A partial stays
+// while the download it belongs to is still due (opts.Resumes), so one a stall
+// or a dropped connection ended goes on where it stopped in the next run
+// (R-5.2.4). Every other partial is garbage by the time this runs: no download
+// is running, a finished one renames its partial away, and nothing wants one
+// whose file changed, moved or went on OneDrive.
 //
 // Like SessionStore.CleanStale it goes on past a partial it cannot remove and
 // returns every such failure, joined with a failed walk, beside the count it
@@ -31,7 +31,7 @@ func CleanStalePartials(
 	opts TransferArtifactCleanupOptions,
 ) (int, error) {
 	started := time.Now()
-	deleted := 0
+	deleted, kept := 0, 0
 	var failures []error
 	skipDirs := normalizePartialCleanupSkipDirs(opts.SkipDirs)
 	includedDirs := normalizePartialCleanupDirList(opts.IncludedDirs)
@@ -75,6 +75,13 @@ func CleanStalePartials(
 			return nil
 		}
 
+		if opts.Resumes != nil && opts.Resumes(relPath) {
+			logger.Debug("keeping a partial download the next attempt resumes", slog.String("path", relPath))
+			kept++
+
+			return nil
+		}
+
 		removeErr := tree.Remove(relPath)
 		switch {
 		case removeErr == nil:
@@ -97,6 +104,7 @@ func CleanStalePartials(
 
 	logger.Debug("looked for leftover download files",
 		slog.Int("deleted", deleted),
+		slog.Int("kept", kept),
 		slog.Int("failed", len(failures)),
 		slog.Int("skip_dirs", len(skipDirs)),
 		slog.Int("included_dirs", len(includedDirs)),

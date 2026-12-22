@@ -239,16 +239,22 @@ func TestCleanStalePartials_LeavesItsRemovalsAndOutcome(t *testing.T) {
 	t.Parallel()
 
 	dir := t.TempDir()
-	partial := DownloadPartialPath(filepath.Join(dir, "a.txt"), DownloadOpts{RemoteETag: "v1", RemoteSize: 1})
+	partial := DownloadPartialPath(filepath.Join(dir, "a.txt"), DownloadOpts{})
 	require.NoError(t, os.WriteFile(partial, []byte("x"), 0o600))
+	resumable := DownloadPartialPath(filepath.Join(dir, "b.txt"), DownloadOpts{RemoteETag: "v1"})
+	require.NoError(t, os.WriteFile(resumable, []byte("xy"), 0o600))
 
 	capture, logger := synctest.NewLogCapture()
-	_, err := CleanStalePartials(mustOpenSyncTree(t, dir), logger, TransferArtifactCleanupOptions{})
+	_, err := CleanStalePartials(mustOpenSyncTree(t, dir), logger,
+		TransferArtifactCleanupOptions{Resumes: ResumesDownloadsOf([]string{"b.txt"})})
 	require.NoError(t, err)
 
 	requireRecords(t, capture,
 		wantRecord{"deleted stale partial file", map[string]string{"path": filepath.Base(partial)}},
-		wantRecord{"looked for leftover download files", map[string]string{"deleted": "1", "failed": "0", "duration": anyValue}},
+		wantRecord{"keeping a partial download the next attempt resumes", map[string]string{"path": filepath.Base(resumable)}},
+		wantRecord{"looked for leftover download files", map[string]string{
+			"deleted": "1", "kept": "1", "failed": "0", "duration": anyValue,
+		}},
 	)
 }
 
