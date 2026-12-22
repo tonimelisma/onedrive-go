@@ -379,7 +379,7 @@ func TestWaitForPRCI_ProgressExtendsTheWait(t *testing.T) {
 	})
 	clock := newFakeCIClock()
 
-	err := waitForPRCI(context.Background(), runner, testCleanupRepoRoot, ciWaitPR, testCIWaitConfig(clock, io.Discard))
+	err := waitForPRCI(context.Background(), runner, testDodRepoRoot, ciWaitPR, testCIWaitConfig(clock, io.Discard))
 	require.NoError(t, err)
 
 	assert.Equal(t, 4*ciWaitTestPoll, clock.elapsed(), "the wait outlived one stall window because a check changed state")
@@ -396,7 +396,7 @@ func TestWaitForPRCI_StallEndsTheWaitNamingThePendingChecks(t *testing.T) {
 	})
 	clock := newFakeCIClock()
 
-	err := waitForPRCI(context.Background(), runner, testCleanupRepoRoot, ciWaitPR, testCIWaitConfig(clock, io.Discard))
+	err := waitForPRCI(context.Background(), runner, testDodRepoRoot, ciWaitPR, testCIWaitConfig(clock, io.Discard))
 	require.Error(t, err)
 
 	assert.Contains(t, err.Error(), "dod pre-merge PR CI stalled")
@@ -417,7 +417,7 @@ func TestWaitForPRCI_StallNamesARequiredCheckThatNeverReported(t *testing.T) {
 	})
 	clock := newFakeCIClock()
 
-	err := waitForPRCI(context.Background(), runner, testCleanupRepoRoot, ciWaitPR, testCIWaitConfig(clock, io.Discard))
+	err := waitForPRCI(context.Background(), runner, testDodRepoRoot, ciWaitPR, testCIWaitConfig(clock, io.Discard))
 	require.Error(t, err)
 
 	assert.Contains(t, err.Error(), "still pending: integration")
@@ -464,11 +464,11 @@ func TestWaitForPRCI_CancelledShardIsRerunOnceAndTheWaitThenSucceeds(t *testing.
 	clock := newFakeCIClock()
 	stdout := &bytes.Buffer{}
 
-	err := waitForPRCI(context.Background(), runner, testCleanupRepoRoot, ciWaitPR, testCIWaitConfig(clock, stdout))
+	err := waitForPRCI(context.Background(), runner, testDodRepoRoot, ciWaitPR, testCIWaitConfig(clock, stdout))
 	require.NoError(t, err)
 
 	assert.Equal(t, []string{ciWaitRerunCommand}, recordedRerunKeys(runner))
-	assert.Equal(t, testCleanupRepoRoot, recordedReruns(runner)[0].cwd)
+	assert.Equal(t, testDodRepoRoot, recordedReruns(runner)[0].cwd)
 	assert.Contains(t, stdout.String(), ciWaitShard)
 	assert.Contains(t, stdout.String(), "rerun 1 of 2")
 	assert.Equal(t, 3*ciWaitTestPoll, clock.elapsed())
@@ -488,7 +488,7 @@ func TestWaitForPRCI_RepeatsAPollGitHubFailed(t *testing.T) {
 	})
 	clock := newFakeCIClock()
 
-	err := waitForPRCI(context.Background(), runner, testCleanupRepoRoot, ciWaitPR, testCIWaitConfig(clock, io.Discard))
+	err := waitForPRCI(context.Background(), runner, testDodRepoRoot, ciWaitPR, testCIWaitConfig(clock, io.Discard))
 	require.NoError(t, err)
 
 	assert.Equal(t, 2, script.calls[ciWaitPRViewCommand])
@@ -513,7 +513,7 @@ func TestWaitForPRCI_ThirdCancellationFails(t *testing.T) {
 	})
 	clock := newFakeCIClock()
 
-	err := waitForPRCI(context.Background(), runner, testCleanupRepoRoot, ciWaitPR, testCIWaitConfig(clock, io.Discard))
+	err := waitForPRCI(context.Background(), runner, testDodRepoRoot, ciWaitPR, testCIWaitConfig(clock, io.Discard))
 	require.Error(t, err)
 
 	assert.Contains(t, err.Error(), "dod pre-merge PR CI failed")
@@ -536,7 +536,7 @@ func TestWaitForPRCI_NoRerunsAllowedFailsOnTheFirstCancellation(t *testing.T) {
 	cfg := testCIWaitConfig(clock, io.Discard)
 	cfg.maxReruns = 0
 
-	err := waitForPRCI(context.Background(), runner, testCleanupRepoRoot, ciWaitPR, cfg)
+	err := waitForPRCI(context.Background(), runner, testDodRepoRoot, ciWaitPR, cfg)
 	require.Error(t, err)
 
 	assert.Contains(t, err.Error(), "reruns used: 0 of 0 (--ci-max-reruns)")
@@ -564,7 +564,7 @@ func TestWaitForPRCI_CancelledRunOfAnOlderCommitIsNotRerun(t *testing.T) {
 	})
 	clock := newFakeCIClock()
 
-	err := waitForPRCI(context.Background(), runner, testCleanupRepoRoot, ciWaitPR, testCIWaitConfig(clock, io.Discard))
+	err := waitForPRCI(context.Background(), runner, testDodRepoRoot, ciWaitPR, testCIWaitConfig(clock, io.Discard))
 	require.NoError(t, err)
 
 	assert.Empty(t, recordedReruns(runner), "a run of an older commit is never rerun")
@@ -602,7 +602,7 @@ func TestWaitForPRCI_CancelledRunANewerRunOfItsCommitReplacedIsNotRerun(t *testi
 	})
 	clock := newFakeCIClock()
 
-	err := waitForPRCI(context.Background(), runner, testCleanupRepoRoot, ciWaitPR, testCIWaitConfig(clock, io.Discard))
+	err := waitForPRCI(context.Background(), runner, testDodRepoRoot, ciWaitPR, testCIWaitConfig(clock, io.Discard))
 	require.NoError(t, err)
 
 	assert.Empty(t, recordedReruns(runner))
@@ -623,7 +623,7 @@ func TestWaitForPRCI_SupersededRunStillStalls(t *testing.T) {
 	})
 	clock := newFakeCIClock()
 
-	err := waitForPRCI(context.Background(), runner, testCleanupRepoRoot, ciWaitPR, testCIWaitConfig(clock, io.Discard))
+	err := waitForPRCI(context.Background(), runner, testDodRepoRoot, ciWaitPR, testCIWaitConfig(clock, io.Discard))
 	require.Error(t, err)
 
 	assert.Contains(t, err.Error(), "stalled")
@@ -653,7 +653,7 @@ func TestWaitForPRCI_RealJobFailureIsNotRerun(t *testing.T) {
 	})
 	clock := newFakeCIClock()
 
-	err := waitForPRCI(context.Background(), runner, testCleanupRepoRoot, ciWaitPR, testCIWaitConfig(clock, io.Discard))
+	err := waitForPRCI(context.Background(), runner, testDodRepoRoot, ciWaitPR, testCIWaitConfig(clock, io.Discard))
 	require.Error(t, err)
 
 	assert.Contains(t, err.Error(), "dod pre-merge PR CI failed")
@@ -687,7 +687,7 @@ func TestWaitForPRCI_CancelledRequiredCheckIsRerun(t *testing.T) {
 	})
 	clock := newFakeCIClock()
 
-	err := waitForPRCI(context.Background(), runner, testCleanupRepoRoot, ciWaitPR, testCIWaitConfig(clock, io.Discard))
+	err := waitForPRCI(context.Background(), runner, testDodRepoRoot, ciWaitPR, testCIWaitConfig(clock, io.Discard))
 	require.NoError(t, err)
 
 	assert.Equal(t, []string{ciWaitRerunCommand}, recordedRerunKeys(runner))
@@ -713,7 +713,7 @@ func TestWaitForPRCI_FailureWithoutACancelledJobIsNotRerun(t *testing.T) {
 	})
 
 	err := waitForPRCI(
-		context.Background(), runner, testCleanupRepoRoot, ciWaitPR, testCIWaitConfig(newFakeCIClock(), io.Discard),
+		context.Background(), runner, testDodRepoRoot, ciWaitPR, testCIWaitConfig(newFakeCIClock(), io.Discard),
 	)
 	require.Error(t, err)
 
@@ -786,7 +786,7 @@ func TestWaitForPRCI_WaitsForTheRunToFinishBeforeRerunning(t *testing.T) {
 	})
 	clock := newFakeCIClock()
 
-	err := waitForPRCI(context.Background(), runner, testCleanupRepoRoot, ciWaitPR, testCIWaitConfig(clock, io.Discard))
+	err := waitForPRCI(context.Background(), runner, testDodRepoRoot, ciWaitPR, testCIWaitConfig(clock, io.Discard))
 	require.NoError(t, err)
 
 	assert.Equal(t, []string{ciWaitRerunCommand}, recordedRerunKeys(runner))
@@ -809,7 +809,7 @@ func TestWaitForPRCI_HardCapEndsAWaitThatKeepsChanging(t *testing.T) {
 	cfg := testCIWaitConfig(clock, io.Discard)
 	cfg.hardCap = 45 * time.Minute
 
-	err := waitForPRCI(context.Background(), runner, testCleanupRepoRoot, ciWaitPR, cfg)
+	err := waitForPRCI(context.Background(), runner, testDodRepoRoot, ciWaitPR, cfg)
 	require.Error(t, err)
 
 	assert.Contains(t, err.Error(), "dod pre-merge PR CI timed out after 45m0s")
@@ -827,7 +827,7 @@ func TestWaitForPRCI_ContextEndStopsTheWait(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 
-	err := waitForPRCI(ctx, runner, testCleanupRepoRoot, ciWaitPR, testCIWaitConfig(newFakeCIClock(), io.Discard))
+	err := waitForPRCI(ctx, runner, testDodRepoRoot, ciWaitPR, testCIWaitConfig(newFakeCIClock(), io.Discard))
 	require.ErrorIs(t, err, context.Canceled)
 	assert.Contains(t, err.Error(), "dod pre-merge PR CI wait")
 }
@@ -853,7 +853,7 @@ func TestWaitForPostMergePushCI_CancelledPushRunIsRerunOnce(t *testing.T) {
 	clock := newFakeCIClock()
 	stdout := &bytes.Buffer{}
 
-	err := waitForPostMergePushCI(context.Background(), runner, testCleanupRepoRoot, ciWaitMergeSHA, testCIWaitConfig(clock, stdout))
+	err := waitForPostMergePushCI(context.Background(), runner, testDodRepoRoot, ciWaitMergeSHA, testCIWaitConfig(clock, stdout))
 	require.NoError(t, err)
 
 	assert.Equal(t, []string{ciWaitPushRerunCommand}, recordedRerunKeys(runner))
@@ -872,7 +872,7 @@ func TestWaitForPostMergePushCI_SkippedRunFailsWithoutLookingForCancelledJobs(t 
 	})
 
 	err := waitForPostMergePushCI(
-		context.Background(), runner, testCleanupRepoRoot, ciWaitMergeSHA, testCIWaitConfig(newFakeCIClock(), io.Discard),
+		context.Background(), runner, testDodRepoRoot, ciWaitMergeSHA, testCIWaitConfig(newFakeCIClock(), io.Discard),
 	)
 	require.Error(t, err)
 
@@ -888,7 +888,7 @@ func TestWaitForPostMergePushCI_StallNamesTheMissingRun(t *testing.T) {
 	runner, _ := scriptedRunner(map[string][]string{ciWaitRunListCommand: {"[]"}})
 	clock := newFakeCIClock()
 
-	err := waitForPostMergePushCI(context.Background(), runner, testCleanupRepoRoot, ciWaitMergeSHA, testCIWaitConfig(clock, io.Discard))
+	err := waitForPostMergePushCI(context.Background(), runner, testDodRepoRoot, ciWaitMergeSHA, testCIWaitConfig(clock, io.Discard))
 	require.Error(t, err)
 
 	assert.Contains(t, err.Error(), "dod post-merge CI stalled")
@@ -901,7 +901,7 @@ func TestWaitForPostMergePushCI_RequiresAMergeCommit(t *testing.T) {
 	t.Parallel()
 
 	err := waitForPostMergePushCI(
-		context.Background(), &fakeRunner{}, testCleanupRepoRoot, "", testCIWaitConfig(newFakeCIClock(), io.Discard),
+		context.Background(), &fakeRunner{}, testDodRepoRoot, "", testCIWaitConfig(newFakeCIClock(), io.Discard),
 	)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "missing merge commit")
@@ -1156,7 +1156,7 @@ func TestWaitForPRCI_RerunGitHubStartedDespiteA5xxIsWaitedFor(t *testing.T) {
 	clock := newFakeCIClock()
 	stdout := &bytes.Buffer{}
 
-	err := waitForPRCI(context.Background(), runner, testCleanupRepoRoot, ciWaitPR, testCIWaitConfig(clock, stdout))
+	err := waitForPRCI(context.Background(), runner, testDodRepoRoot, ciWaitPR, testCIWaitConfig(clock, stdout))
 	require.NoError(t, err)
 
 	assert.Equal(t, 2, script.calls[ciWaitRerunCommand], "the refused repeat is not followed by a third request")
@@ -1182,7 +1182,7 @@ func TestWaitForPRCI_RefusedRerunOfAFinishedRunFails(t *testing.T) {
 		},
 	})
 
-	err := waitForPRCI(context.Background(), runner, testCleanupRepoRoot, ciWaitPR, testCIWaitConfig(newFakeCIClock(), io.Discard))
+	err := waitForPRCI(context.Background(), runner, testDodRepoRoot, ciWaitPR, testCIWaitConfig(newFakeCIClock(), io.Discard))
 	require.ErrorContains(t, err, "already running")
 	assert.Contains(t, err.Error(), "reads completed")
 }
@@ -1224,7 +1224,7 @@ func TestWaitForPRCI_CheckQueuedInItsGroupWaitsOneRunOfTheGroup(t *testing.T) {
 			})
 			clock := newFakeCIClock()
 
-			err := waitForPRCI(context.Background(), runner, testCleanupRepoRoot, ciWaitPR, queuedCheckWaitConfig(clock))
+			err := waitForPRCI(context.Background(), runner, testDodRepoRoot, ciWaitPR, queuedCheckWaitConfig(clock))
 			require.ErrorContains(t, err, "stalled")
 			assert.Contains(t, err.Error(), "e2e")
 			assert.Equal(t, ciWaitQueuedWindow, clock.elapsed(), "not stalled at 56 minutes: the check had not started")
@@ -1243,7 +1243,7 @@ func TestWaitForPRCI_RunningCheckStallsAtTheEventsWindow(t *testing.T) {
 	})
 	clock := newFakeCIClock()
 
-	err := waitForPRCI(context.Background(), runner, testCleanupRepoRoot, ciWaitPR, queuedCheckWaitConfig(clock))
+	err := waitForPRCI(context.Background(), runner, testDodRepoRoot, ciWaitPR, queuedCheckWaitConfig(clock))
 	require.ErrorContains(t, err, "stalled")
 	assert.Equal(t, 50*time.Minute, clock.elapsed())
 }

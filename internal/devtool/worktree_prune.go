@@ -99,10 +99,6 @@ func PruneMergedWorktrees(ctx context.Context, runner commandRunner, opts Worktr
 	if stdout == nil {
 		stdout = os.Stdout
 	}
-	processRunning := opts.ProcessRunning
-	if processRunning == nil {
-		processRunning = procProcessRunning
-	}
 
 	if err := runner.Run(ctx, opts.RepoRoot, os.Environ(), io.Discard, os.Stderr,
 		"git", "fetch", "origin", mainBranchName); err != nil {
@@ -120,18 +116,14 @@ func PruneMergedWorktrees(ctx context.Context, runner commandRunner, opts Worktr
 	// git lists the main worktree first.
 	mainRoot := worktrees[0].Path
 	buildersRoot := canonicalCleanupPath(filepath.Join(mainRoot, builderWorktreesDir))
-	here := canonicalCleanupPath(opts.RepoRoot)
 
-	mainTree, err := runner.Output(ctx, mainRoot, os.Environ(), "git", "rev-parse", originMainRef+"^{tree}")
+	judge, err := newWorktreeJudge(ctx, runner, mainRoot)
 	if err != nil {
-		return fmt.Errorf("worktree prune-merged: read %s tree: %w", originMainRef, err)
+		return fmt.Errorf("worktree prune-merged: %w", err)
 	}
-	judge := worktreeJudge{
-		runner:         runner,
-		mainRoot:       mainRoot,
-		mainTree:       strings.TrimSpace(string(mainTree)),
-		here:           here,
-		processRunning: processRunning,
+	judge.here = canonicalCleanupPath(opts.RepoRoot)
+	if opts.ProcessRunning != nil {
+		judge.processRunning = opts.ProcessRunning
 	}
 
 	var (
@@ -232,14 +224,33 @@ func removeBuilderWorktree(ctx context.Context, runner commandRunner, mainRoot s
 }
 
 // worktreeJudge holds what every verdict reads: the main checkout git runs
-// in and origin/main's tree.
+// in and origin/main's tree. `worktree prune-merged` and the cleanup audit
+// judge by it.
 type worktreeJudge struct {
-	runner         commandRunner
-	mainRoot       string
-	mainTree       string
+	runner   commandRunner
+	mainRoot string
+	mainTree string
+	// here is the worktree the command runs in, which a prune keeps.
 	here           string
 	processRunning func(pid int, startTicks string) bool
 }
+
+func newWorktreeJudge(ctx context.Context, runner commandRunner, mainRoot string) (worktreeJudge, error) {
+	mainTree, err := runner.Output(ctx, mainRoot, os.Environ(), "git", "rev-parse", originMainRef+"^{tree}")
+	if err != nil {
+		return worktreeJudge{}, fmt.Errorf("read %s tree: %w", originMainRef, err)
+	}
+
+	return worktreeJudge{
+		runner:         runner,
+		mainRoot:       mainRoot,
+		mainTree:       strings.TrimSpace(string(mainTree)),
+		processRunning: procProcessRunning,
+	}, nil
+}
+
+// worktreeGoneReason is the verdict on a worktree whose folder is gone.
+const worktreeGoneReason = "its directory is gone; `git worktree prune` clears the entry"
 
 func (j worktreeJudge) decide(ctx context.Context, worktree gitWorktreeState) (worktreePruneDecision, error) {
 	decision := worktreePruneDecision{path: worktree.Path, branch: worktree.Branch}
@@ -256,7 +267,7 @@ func (j worktreeJudge) decide(ctx context.Context, worktree gitWorktreeState) (w
 	case canonicalCleanupPath(worktree.Path) == j.here:
 		return keep("this command runs in it")
 	case worktree.Prunable:
-		return keep("its directory is gone; `git worktree prune` clears the entry")
+		return keep(worktreeGoneReason)
 	case worktree.Branch == "":
 		return keep("detached HEAD: no branch to judge")
 	case worktree.Locked:

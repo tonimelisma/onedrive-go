@@ -18,6 +18,9 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+// testDodRepoRoot is the checkout the stages run in; no git runs there.
+const testDodRepoRoot = "/repo"
+
 // Validates: R-6.10.16
 func TestDODManifestGenerationPreservesManualClassification(t *testing.T) {
 	t.Parallel()
@@ -124,7 +127,7 @@ func TestDODFetchPullRequestReviewThreadsPaginates(t *testing.T) {
 	threads, err := fetchPullRequestReviewThreads(
 		context.Background(),
 		newGHClient(runner, nil),
-		testCleanupRepoRoot,
+		testDodRepoRoot,
 		githubRepo{Owner: "tonimelisma", Name: "onedrive-go"},
 		683,
 	)
@@ -579,7 +582,7 @@ func TestReturnToMainChecksOutMainAndDeletesTheMergedBranch(t *testing.T) {
 	t.Parallel()
 
 	runner := &fakeRunner{}
-	require.NoError(t, returnToMain(context.Background(), runner, testCleanupRepoRoot, "fix/the-head", io.Discard))
+	require.NoError(t, returnToMain(context.Background(), runner, testDodRepoRoot, "fix/the-head", io.Discard))
 
 	got := make([]string, 0, len(runner.runCommands))
 	for _, command := range runner.runCommands {
@@ -776,7 +779,7 @@ func TestDODMergeSquashesOverRESTAndReadsTheServerState(t *testing.T) {
 				}
 			}}
 
-			state, err := mergePR(context.Background(), newGHClient(runner, nil), testCleanupRepoRoot, 682, mergeTestPR())
+			state, err := mergePR(context.Background(), newGHClient(runner, nil), testDodRepoRoot, 682, mergeTestPR())
 			require.NoError(t, err)
 			assert.True(t, state.Merged)
 			assert.Equal(t, "merge-sha", state.MergeCommitSHA)
@@ -801,7 +804,7 @@ func TestDODMergeFailsWhenTheServerSaysItIsNotMerged(t *testing.T) {
 		}
 	}}
 
-	_, err := mergePR(context.Background(), newGHClient(runner, nil), testCleanupRepoRoot, 682, mergeTestPR())
+	_, err := mergePR(context.Background(), newGHClient(runner, nil), testDodRepoRoot, 682, mergeTestPR())
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "Head branch was modified")
 	assert.Contains(t, err.Error(), "server state is not merged")
@@ -850,7 +853,7 @@ func TestDODMergeAsksAgainWhileGitHubCountsTheCheckAsRunning(t *testing.T) {
 				return nil
 			})
 
-			_, err := mergePR(t.Context(), gh, testCleanupRepoRoot, 682, mergeTestPR())
+			_, err := mergePR(t.Context(), gh, testDodRepoRoot, 682, mergeTestPR())
 			if tc.merged {
 				require.NoError(t, err)
 				assert.Equal(t, tc.refusals+1, requests)
@@ -881,7 +884,7 @@ func TestLoadGitHubRepoReadsTheRepositoryOverREST(t *testing.T) {
 	runner := &fakeRunner{outputs: map[string][]byte{
 		"gh api " + githubRepoPath: []byte(`{"full_name":"octo/widgets","name":"widgets"}`),
 	}}
-	repo, err := loadGitHubRepo(t.Context(), newGHClient(runner, nil), testCleanupRepoRoot)
+	repo, err := loadGitHubRepo(t.Context(), newGHClient(runner, nil), testDodRepoRoot)
 	require.NoError(t, err)
 	assert.Equal(t, githubRepo{Owner: "octo", Name: "widgets"}, repo)
 
@@ -889,7 +892,7 @@ func TestLoadGitHubRepoReadsTheRepositoryOverREST(t *testing.T) {
 		bad := &fakeRunner{outputs: map[string][]byte{
 			"gh api " + githubRepoPath: []byte(fmt.Sprintf(`{"full_name":%q}`, fullName)),
 		}}
-		_, err := loadGitHubRepo(t.Context(), newGHClient(bad, nil), testCleanupRepoRoot)
+		_, err := loadGitHubRepo(t.Context(), newGHClient(bad, nil), testDodRepoRoot)
 		require.Error(t, err, fullName)
 		assert.Contains(t, err.Error(), "invalid full_name", fullName)
 	}
@@ -938,7 +941,7 @@ func TestFetchRecentMergedPullRequestNumbersReadsPagesUntilEnoughAreMerged(t *te
 		pagePath(2): closedPRPage(t, []int{899, 898, 897}, map[int]bool{898: true, 897: true}),
 	}}
 
-	numbers, err := fetchRecentMergedPullRequestNumbers(t.Context(), newGHClient(runner, nil), testCleanupRepoRoot,
+	numbers, err := fetchRecentMergedPullRequestNumbers(t.Context(), newGHClient(runner, nil), testDodRepoRoot,
 		githubRepo{Owner: "octo", Name: "widgets"}, 3)
 	require.NoError(t, err)
 	assert.Equal(t, []int{1000, 950, 898}, numbers)
