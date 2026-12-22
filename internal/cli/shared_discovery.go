@@ -9,8 +9,6 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/tonimelisma/onedrive-go/internal/authstate"
-
 	"github.com/tonimelisma/onedrive-go/internal/config"
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
 	"github.com/tonimelisma/onedrive-go/internal/driveops"
@@ -63,7 +61,7 @@ func discoverSharedTargets(
 		func(i int) string { return "while searching the items shared with " + accounts[i].Email },
 		func(i int) {
 			entry := &accounts[i]
-			if entry.AuthHealth.State == authstate.StateAuthenticationRequired {
+			if entry.AuthHealth.State == authStateRequired {
 				perAccount[i].AccountsRequiringAuth = []accountAuthRequirement{authRequirement(entry, entry.AuthHealth)}
 				return
 			}

@@ -254,19 +254,19 @@ func TestMergeAuthRequirements_PrefersExistingFieldsAndSorts(t *testing.T) {
 
 	merged := mergeAuthRequirements(
 		[]accountAuthRequirement{
-			authRequirement(&accountView{Email: "b@example.com", DriveType: "business"}, authstate.Health{
+			authRequirement(&accountView{Email: "b@example.com", DriveType: "business"}, authHealth{
 				Reason: authstate.ReasonMissingLogin,
-				Action: authstate.PresentationForReason(authstate.ReasonMissingLogin).Action,
+				Action: authReasonTextFor(authstate.ReasonMissingLogin).Action,
 			}),
-			authRequirement(&accountView{Email: "a@example.com", DisplayName: "Alpha", DriveType: "personal", StateDBCount: 1}, authstate.Health{
+			authRequirement(&accountView{Email: "a@example.com", DisplayName: "Alpha", DriveType: "personal", StateDBCount: 1}, authHealth{
 				Reason: authstate.ReasonSyncAuthRejected,
-				Action: authstate.PresentationForReason(authstate.ReasonSyncAuthRejected).Action,
+				Action: authReasonTextFor(authstate.ReasonSyncAuthRejected).Action,
 			}),
 		},
 		[]accountAuthRequirement{
-			authRequirement(&accountView{Email: "b@example.com", DisplayName: "Bravo", DriveType: "business", StateDBCount: 2}, authstate.Health{
+			authRequirement(&accountView{Email: "b@example.com", DisplayName: "Bravo", DriveType: "business", StateDBCount: 2}, authHealth{
 				Reason: authstate.ReasonInvalidSavedLogin,
-				Action: authstate.PresentationForReason(authstate.ReasonInvalidSavedLogin).Action,
+				Action: authReasonTextFor(authstate.ReasonInvalidSavedLogin).Action,
 			}),
 			{},
 		},
@@ -279,7 +279,7 @@ func TestMergeAuthRequirements_PrefersExistingFieldsAndSorts(t *testing.T) {
 	assert.Equal(t, "business", merged[1].DriveType)
 	assert.Equal(t, 2, merged[1].StateDBs)
 	assert.Equal(t, authstate.ReasonMissingLogin, merged[1].Reason)
-	assert.Equal(t, authstate.PresentationForReason(authstate.ReasonMissingLogin).Action, merged[1].Action)
+	assert.Equal(t, authReasonTextFor(authstate.ReasonMissingLogin).Action, merged[1].Action)
 }
 
 // Two accounts at one address are two requirements: they merge by address
@@ -291,15 +291,15 @@ func TestMergeAuthRequirements_KeepsTwoAccountsAtOneAddressApart(t *testing.T) {
 
 	merged := mergeAuthRequirements(
 		[]accountAuthRequirement{
-			authRequirement(&accountView{Email: "b@example.com", DriveType: "personal"}, authstate.Health{
+			authRequirement(&accountView{Email: "b@example.com", DriveType: "personal"}, authHealth{
 				Reason: authstate.ReasonMissingLogin,
-				Action: authstate.PresentationForReason(authstate.ReasonMissingLogin).Action,
+				Action: authReasonTextFor(authstate.ReasonMissingLogin).Action,
 			}),
 		},
 		[]accountAuthRequirement{
-			authRequirement(&accountView{Email: "b@example.com", DisplayName: "Bravo", DriveType: "business", StateDBCount: 1}, authstate.Health{
+			authRequirement(&accountView{Email: "b@example.com", DisplayName: "Bravo", DriveType: "business", StateDBCount: 1}, authHealth{
 				Reason: authstate.ReasonInvalidSavedLogin,
-				Action: authstate.PresentationForReason(authstate.ReasonInvalidSavedLogin).Action,
+				Action: authReasonTextFor(authstate.ReasonInvalidSavedLogin).Action,
 			}),
 		},
 	)
@@ -311,15 +311,15 @@ func TestMergeAuthRequirements_KeepsTwoAccountsAtOneAddressApart(t *testing.T) {
 func TestAuthReasonTextAndAction_ReturnExpectedStrings(t *testing.T) {
 	t.Parallel()
 
-	assert.Equal(t, "No saved login was found for this account.", authReasonText(authstate.ReasonMissingLogin))
-	assert.Equal(t, "The saved login for this account is invalid or unreadable.", authReasonText(authstate.ReasonInvalidSavedLogin))
-	assert.Equal(t, "OneDrive rejected the saved login for this account.", authReasonText(authstate.ReasonSyncAuthRejected))
-	assert.Empty(t, authReasonText("unknown"))
+	assert.Equal(t, "No saved login was found for this account.", authReasonTextFor(authstate.ReasonMissingLogin).Reason)
+	assert.Equal(t, "The saved login for this account is invalid or unreadable.", authReasonTextFor(authstate.ReasonInvalidSavedLogin).Reason)
+	assert.Equal(t, "OneDrive rejected the saved login for this account.", authReasonTextFor(authstate.ReasonSyncAuthRejected).Reason)
+	assert.Empty(t, authReasonTextFor("unknown").Reason)
 
-	assert.Equal(t, "Run 'onedrive-go login' to sign in.", authstate.PresentationForReason(authstate.ReasonMissingLogin).Action)
-	assert.Equal(t, "Run 'onedrive-go login' to sign in.", authstate.PresentationForReason(authstate.ReasonInvalidSavedLogin).Action)
-	assert.Equal(t, "Run 'onedrive-go status' to re-check access, or 'onedrive-go login' to sign in again.", authstate.PresentationForReason(authstate.ReasonSyncAuthRejected).Action)
-	assert.Empty(t, authstate.PresentationForReason("unknown").Action)
+	assert.Equal(t, "Run 'onedrive-go login' to sign in.", authReasonTextFor(authstate.ReasonMissingLogin).Action)
+	assert.Equal(t, "Run 'onedrive-go login' to sign in.", authReasonTextFor(authstate.ReasonInvalidSavedLogin).Action)
+	assert.Equal(t, "Run 'onedrive-go status' to re-check access, or 'onedrive-go login' to sign in again.", authReasonTextFor(authstate.ReasonSyncAuthRejected).Action)
+	assert.Empty(t, authReasonTextFor("unknown").Action)
 }
 
 // Checking a saved login is not loading it: the health check behind status

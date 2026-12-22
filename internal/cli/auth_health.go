@@ -164,11 +164,7 @@ func clearAccountAuthRequirement(
 	return nil
 }
 
-func authReasonText(reason authstate.Reason) string {
-	return authstate.PresentationForReason(reason).Reason
-}
-
-func authRequirement(account *accountView, health authstate.Health) accountAuthRequirement {
+func authRequirement(account *accountView, health authHealth) accountAuthRequirement {
 	return accountAuthRequirement{
 		Email:       account.Email,
 		DisplayName: account.DisplayName,
@@ -267,7 +263,7 @@ func printAccountAuthRequirementsText(w io.Writer, items []accountAuthRequiremen
 		if err := writef(w, "  %s — %s, %s\n", nameLabel, acct.DriveType, stateDBLabel); err != nil {
 			return err
 		}
-		if reasonText := authReasonText(acct.Reason); reasonText != "" {
+		if reasonText := authReasonTextFor(acct.Reason).Reason; reasonText != "" {
 			if err := writef(w, "    %s\n", reasonText); err != nil {
 				return err
 			}
@@ -315,7 +311,7 @@ func authErrorMessage(err error) string {
 		return "Error: this app registration accepts only work or school accounts, not personal Microsoft accounts. " +
 			"Sign in with a work or school account, or use an app registration that allows personal accounts."
 	case errors.Is(err, graph.ErrNotLoggedIn), errors.Is(err, graph.ErrUnauthorized):
-		presentation := authstate.PresentationForReason(signInFailureReason(err))
+		presentation := authReasonTextFor(signInFailureReason(err))
 
 		return presentation.Title + ": " + presentation.Reason + " " + presentation.Action
 	default:

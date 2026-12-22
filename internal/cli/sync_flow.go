@@ -125,8 +125,13 @@ func runSyncCommand(ctx context.Context, cc *CLIContext, opts syncCommandOptions
 	)
 
 	if opts.Watch {
+		pollInterval, parseErr := time.ParseDuration(rawCfg.PollInterval)
+		if parseErr != nil {
+			return fmt.Errorf("parse poll_interval: %w", parseErr)
+		}
+
 		return runSyncWatch(ctx, cc, holder, selectors, opts.Mode, syncengine.WatchOptions{
-			PollInterval: parseDurationOrZero(rawCfg.PollInterval),
+			PollInterval: pollInterval,
 		}, logger, cc.Status(), controlSocketPath)
 	}
 

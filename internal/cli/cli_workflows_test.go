@@ -19,7 +19,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/tonimelisma/onedrive-go/internal/authstate"
 	"github.com/tonimelisma/onedrive-go/internal/config"
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
 	"github.com/tonimelisma/onedrive-go/internal/graph"
@@ -368,7 +367,7 @@ func TestDriveRemove_PurgePreservesCatalogAccount(t *testing.T) {
 	entry := requireAccountViewByEmail(t, views, "alice@contoso.com")
 	assert.False(t, entry.Configured)
 	assert.Equal(t, "Alice Smith", entry.DisplayName)
-	assert.Equal(t, authstate.StateReady, entry.AuthHealth.State)
+	assert.Equal(t, authStateReady, entry.AuthHealth.State)
 	assert.Contains(t, out.String(), "Sync directory untouched")
 }
 

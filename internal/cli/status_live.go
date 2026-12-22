@@ -8,7 +8,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/tonimelisma/onedrive-go/internal/authstate"
 	"github.com/tonimelisma/onedrive-go/internal/config"
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
 	"github.com/tonimelisma/onedrive-go/internal/graph"
@@ -38,7 +37,7 @@ var errStatusLiveBudgetSpent = errors.New("status: live details budget spent")
 
 type statusAccountLiveOverlay struct {
 	DisplayName string
-	AuthHealth  authstate.Health
+	AuthHealth  authHealth
 	Storage     map[string]statusStorage
 	// Unanswered says why some of the account's live details are missing, in
 	// the user's words; empty when every answer arrived or the user stopped
@@ -109,7 +108,7 @@ func loadStatusLiveOverlay(
 		if err != nil {
 			logger.Debug("status: loading sign-in for live overlay", "account", entry.Email, "error", err)
 			results[i], hasOverlay[i] = statusAccountLiveOverlay{
-				AuthHealth: authstate.RequiredHealth(signInFailureReason(err)),
+				AuthHealth: requiredAuthHealth(signInFailureReason(err)),
 			}, true
 			continue
 		}
@@ -243,7 +242,7 @@ func statusConfiguredDriveOverlay(
 
 	overlay := statusAccountLiveOverlay{
 		DisplayName: user.DisplayName,
-		AuthHealth:  authstate.ReadyHealth(),
+		AuthHealth:  readyAuthHealth(),
 		Storage:     make(map[string]statusStorage),
 	}
 
@@ -280,7 +279,7 @@ func statusConfiguredDriveOverlay(
 // markStatusAccountSignInRequired records that OneDrive rejected the saved
 // login of account, the owner of the token status asked with, and returns the
 // health status shows for it.
-func markStatusAccountSignInRequired(ctx context.Context, account driveid.CanonicalID, err error, logger *slog.Logger) authstate.Health {
+func markStatusAccountSignInRequired(ctx context.Context, account driveid.CanonicalID, err error, logger *slog.Logger) authHealth {
 	reason := signInFailureReason(err)
 	if markErr := config.MarkAccountAuthRequired(ctx, config.DefaultDataDir(), account, reason); markErr != nil {
 		logger.Warn("status: persisting account auth requirement", "account", account.String(), "error", markErr)
@@ -288,7 +287,7 @@ func markStatusAccountSignInRequired(ctx context.Context, account driveid.Canoni
 		logger.Info("status: account needs a new sign-in", "account", account.String(), "reason", string(reason), "error", err)
 	}
 
-	return authstate.RequiredHealth(reason)
+	return requiredAuthHealth(reason)
 }
 
 func fetchConfiguredStatusDrive(
@@ -346,7 +345,7 @@ func applyStatusLiveOverlay(accounts []statusAccount, overlays map[string]status
 			accounts[i].AuthReason = string(overlay.AuthHealth.Reason)
 			accounts[i].AuthAction = overlay.AuthHealth.Action
 			accounts[i].SignInRequired = nil
-			if accounts[i].AuthState == authstate.StateAuthenticationRequired {
+			if accounts[i].AuthState == authStateRequired {
 				setAccountSignInRequired(&accounts[i])
 			}
 		}

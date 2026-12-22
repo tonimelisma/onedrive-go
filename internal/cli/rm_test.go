@@ -3,7 +3,6 @@ package cli
 import (
 	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"log/slog"
 	"net/http"
@@ -53,12 +52,8 @@ func TestRmJSONOutput(t *testing.T) {
 	t.Parallel()
 
 	var buf bytes.Buffer
-	err := writeJSONDocument(&buf, rmJSONOutput{Deleted: "/docs/old-report.pdf"})
-	require.NoError(t, err)
-
-	var decoded rmJSONOutput
-	require.NoError(t, json.Unmarshal(buf.Bytes(), &decoded))
-	assert.Equal(t, "/docs/old-report.pdf", decoded.Deleted)
+	require.NoError(t, writeJSONDocument(&buf, rmJSONOutput{Deleted: "/docs/old-report.pdf"}))
+	assert.JSONEq(t, `{"deleted":"/docs/old-report.pdf"}`, buf.String())
 }
 
 func newRmTestCommand(t *testing.T, cid driveid.CanonicalID, handler http.Handler) (*cobra.Command, *bytes.Buffer) {

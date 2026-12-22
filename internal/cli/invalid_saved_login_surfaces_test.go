@@ -152,7 +152,7 @@ func TestRunStatusCommand_AuthRequiredOnlyJSON(t *testing.T) {
 	require.Len(t, decoded.Accounts, 1)
 	assert.Equal(t, "orphan@example.com", decoded.Accounts[0].Email)
 	require.NotNil(t, decoded.Accounts[0].SignInRequired)
-	assert.Equal(t, authstate.PresentationForReason(authstate.ReasonMissingLogin).Action, decoded.Accounts[0].SignInRequired.Action)
+	assert.Equal(t, authReasonTextFor(authstate.ReasonMissingLogin).Action, decoded.Accounts[0].SignInRequired.Action)
 	assert.Empty(t, decoded.Accounts[0].Drives)
 }
 
@@ -252,7 +252,7 @@ func TestDriveList_JSONSurfacesConfiguredAuthRequirement(t *testing.T) {
 	require.NoError(t, json.Unmarshal(out.Bytes(), &decoded))
 	require.Len(t, decoded.Configured, 1)
 	assert.Equal(t, cid.String(), decoded.Configured[0].CanonicalID)
-	assert.Equal(t, authstate.StateAuthenticationRequired, decoded.Configured[0].AuthState)
+	assert.Equal(t, authStateRequired, decoded.Configured[0].AuthState)
 	assert.Empty(t, decoded.Available)
 	require.Len(t, decoded.AccountsRequiringAuth, 1)
 	assert.Equal(t, "blocked@example.com", decoded.AccountsRequiringAuth[0].Email)

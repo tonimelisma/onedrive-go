@@ -8,6 +8,24 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncstore"
 )
 
+// defaultVisiblePaths caps sampled per-mount status rows and condition paths
+// when --verbose is not set.
+const defaultVisiblePaths = 5
+
+// statusConditionJSON is one condition of a drive or shared folder as status
+// prints it.
+type statusConditionJSON struct {
+	ConditionKey  string   `json:"-"`
+	ConditionType string   `json:"type"`
+	Title         string   `json:"title"`
+	Reason        string   `json:"reason"`
+	Action        string   `json:"action"`
+	ScopeKind     string   `json:"scope_kind,omitempty"`
+	Scope         string   `json:"scope,omitempty"`
+	Count         int      `json:"count"`
+	Paths         []string `json:"paths,omitempty"`
+}
+
 const (
 	statusScopeDrive     = "drive"
 	statusScopeDirectory = "directory"
@@ -163,7 +181,7 @@ func describeStatusCondition(key syncdomain.ConditionKey) statusConditionDescrip
 //
 //nolint:funlen // one entry per condition key
 func statusConditionTexts() map[syncdomain.ConditionKey]statusConditionDescriptor {
-	signIn := authstate.PresentationForReason(authstate.ReasonSyncAuthRejected)
+	signIn := authReasonTextFor(authstate.ReasonSyncAuthRejected)
 
 	//exhaustive:enforce
 	return map[syncdomain.ConditionKey]statusConditionDescriptor{

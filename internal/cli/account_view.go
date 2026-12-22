@@ -26,7 +26,7 @@ type accountView struct {
 	StateDBCount          int
 	SavedLoginReason      authstate.Reason
 	AuthRequirementReason authstate.Reason
-	AuthHealth            authstate.Health
+	AuthHealth            authHealth
 }
 
 // buildAccountViews projects config and catalog into one view per catalog
@@ -169,8 +169,8 @@ func accountStateDBs(
 
 // accountViewAuthByDrive is each configured drive's account sign-in health,
 // from the view of the account that owns the drive.
-func accountViewAuthByDrive(views []accountView) map[driveid.CanonicalID]authstate.Health {
-	result := make(map[driveid.CanonicalID]authstate.Health)
+func accountViewAuthByDrive(views []accountView) map[driveid.CanonicalID]authHealth {
+	result := make(map[driveid.CanonicalID]authHealth)
 	for i := range views {
 		for _, cid := range views[i].ConfiguredDriveIDs {
 			result[cid] = views[i].AuthHealth
@@ -188,7 +188,7 @@ func accountViewAuthRequirements(views []accountView, include func(accountView) 
 		if !include(*view) {
 			continue
 		}
-		if view.AuthHealth.State != authstate.StateAuthenticationRequired {
+		if view.AuthHealth.State != authStateRequired {
 			continue
 		}
 
@@ -213,7 +213,7 @@ func searchableBusinessAccounts(views []accountView, account *accountTarget) []*
 		if view.DriveType != driveid.DriveTypeBusiness {
 			continue
 		}
-		if view.AuthHealth.State == authstate.StateAuthenticationRequired {
+		if view.AuthHealth.State == authStateRequired {
 			continue
 		}
 		result = append(result, view)
@@ -226,14 +226,14 @@ func compareCanonicalID(a, b driveid.CanonicalID) int {
 	return cmp.Compare(a.String(), b.String())
 }
 
-func evaluateAccountViewAuth(savedLoginReason, authRequirementReason authstate.Reason) authstate.Health {
+func evaluateAccountViewAuth(savedLoginReason, authRequirementReason authstate.Reason) authHealth {
 	if savedLoginReason != "" {
-		return authstate.RequiredHealth(savedLoginReason)
+		return requiredAuthHealth(savedLoginReason)
 	}
 	if authRequirementReason != "" {
-		return authstate.RequiredHealth(authRequirementReason)
+		return requiredAuthHealth(authRequirementReason)
 	}
-	return authstate.ReadyHealth()
+	return readyAuthHealth()
 }
 
 // accountTarget is the account an --account selector names.

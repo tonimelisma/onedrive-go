@@ -2,7 +2,6 @@ package cli
 
 import (
 	"bytes"
-	"encoding/json"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -58,58 +57,11 @@ func TestSelfCopyReturnsEarly(t *testing.T) {
 	assert.Contains(t, err.Error(), "cannot copy")
 }
 
-func TestCpJSONOutput_Serialization(t *testing.T) {
-	out := cpJSONOutput{
-		Source:      "/docs/report.pdf",
-		Destination: "/backup/report.pdf",
-		ID:          "item-789",
-	}
-
-	data, err := json.Marshal(out)
-	require.NoError(t, err)
-
-	var decoded cpJSONOutput
-	require.NoError(t, json.Unmarshal(data, &decoded))
-
-	assert.Equal(t, "/docs/report.pdf", decoded.Source)
-	assert.Equal(t, "/backup/report.pdf", decoded.Destination)
-	assert.Equal(t, "item-789", decoded.ID)
-}
-
-func TestCpJSONOutput_Fields(t *testing.T) {
-	out := cpJSONOutput{
-		Source:      "a",
-		Destination: "b",
-		ID:          "c",
-	}
-
-	data, err := json.Marshal(out)
-	require.NoError(t, err)
-
-	var raw map[string]interface{}
-	require.NoError(t, json.Unmarshal(data, &raw))
-
-	assert.Contains(t, raw, "source")
-	assert.Contains(t, raw, "destination")
-	assert.Contains(t, raw, "id")
-	assert.Len(t, raw, 3)
-}
-
 // Validates: R-1.8.1
 func TestCpJSONOutput(t *testing.T) {
 	t.Parallel()
 
 	var buf bytes.Buffer
-	err := writeJSONDocument(&buf, cpJSONOutput{
-		Source:      "/docs/report.pdf",
-		Destination: "/backup/report.pdf",
-		ID:          "item-789",
-	})
-	require.NoError(t, err)
-
-	var decoded cpJSONOutput
-	require.NoError(t, json.Unmarshal(buf.Bytes(), &decoded))
-	assert.Equal(t, "/docs/report.pdf", decoded.Source)
-	assert.Equal(t, "/backup/report.pdf", decoded.Destination)
-	assert.Equal(t, "item-789", decoded.ID)
+	require.NoError(t, writeJSONDocument(&buf, cpJSONOutput{Source: "/docs/report.pdf", Destination: "/backup/report.pdf", ID: "item-789"}))
+	assert.JSONEq(t, `{"source":"/docs/report.pdf","destination":"/backup/report.pdf","id":"item-789"}`, buf.String())
 }

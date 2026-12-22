@@ -11,7 +11,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/spf13/cobra"
 	"github.com/stretchr/testify/assert"
@@ -255,14 +254,6 @@ func walkCommandTree(cmd *cobra.Command, visit func(*cobra.Command)) {
 	for _, child := range cmd.Commands() {
 		walkCommandTree(child, visit)
 	}
-}
-
-func TestParseDurationOrZero(t *testing.T) {
-	t.Parallel()
-
-	assert.Zero(t, parseDurationOrZero(""))
-	assert.Zero(t, parseDurationOrZero("not-a-duration"))
-	assert.Equal(t, 5*time.Minute, parseDurationOrZero("5m"))
 }
 
 func TestSyncDryRunOverride_DefaultUnset(t *testing.T) {

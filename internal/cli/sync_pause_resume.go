@@ -246,7 +246,7 @@ func resumeOneDrive(
 			return resumeOutcomeNotPaused, nil
 		}
 
-		if err := clearPausedKeys(ctx, cc.CfgPath, cid); err != nil {
+		if err := config.ClearDrivePause(ctx, cc.CfgPath, cid); err != nil {
 			return resumeOutcomeResumeFailed, fmt.Errorf("clearing expired pause for %s: %w", cid.String(), err)
 		}
 		cc.Logger.Info("cleared an expired pause", slog.String("drive", cid.String()))
@@ -258,7 +258,7 @@ func resumeOneDrive(
 		return resumeOutcomeExpiredPause, nil
 	}
 
-	if err := clearPausedKeys(ctx, cc.CfgPath, cid); err != nil {
+	if err := config.ClearDrivePause(ctx, cc.CfgPath, cid); err != nil {
 		return resumeOutcomeResumeFailed, fmt.Errorf("resuming %s: %w", cid.String(), err)
 	}
 	cc.Logger.Info("drive resumed", slog.String("drive", cid.String()))

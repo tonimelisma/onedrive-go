@@ -290,22 +290,6 @@ func reloadStandaloneMountsFunc(
 	}
 }
 
-// parseDurationOrZero converts a duration string to time.Duration, returning
-// 0 (use default) if the string is empty or invalid. Config values have
-// already been validated by config loading.
-func parseDurationOrZero(s string) time.Duration {
-	if s == "" {
-		return 0
-	}
-
-	d, err := time.ParseDuration(s)
-	if err != nil {
-		return 0
-	}
-
-	return d
-}
-
 // catalogHoldsAccount reports whether the catalog holds account, the check a
 // watch runner makes before it starts an engine
 // (multisync.OrchestratorConfig.AccountInCatalog).

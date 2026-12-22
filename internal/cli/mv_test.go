@@ -3,7 +3,6 @@ package cli
 import (
 	"bytes"
 	"context"
-	"encoding/json"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -182,60 +181,13 @@ func TestIsNoOpMove(t *testing.T) {
 	}
 }
 
-func TestMvJSONOutput_Serialization(t *testing.T) {
-	out := mvJSONOutput{
-		Source:      "/docs/report.pdf",
-		Destination: "/archive/report.pdf",
-		ID:          "item-456",
-	}
-
-	data, err := json.Marshal(out)
-	require.NoError(t, err)
-
-	var decoded mvJSONOutput
-	require.NoError(t, json.Unmarshal(data, &decoded))
-
-	assert.Equal(t, "/docs/report.pdf", decoded.Source)
-	assert.Equal(t, "/archive/report.pdf", decoded.Destination)
-	assert.Equal(t, "item-456", decoded.ID)
-}
-
-func TestMvJSONOutput_Fields(t *testing.T) {
-	out := mvJSONOutput{
-		Source:      "a",
-		Destination: "b",
-		ID:          "c",
-	}
-
-	data, err := json.Marshal(out)
-	require.NoError(t, err)
-
-	var raw map[string]interface{}
-	require.NoError(t, json.Unmarshal(data, &raw))
-
-	assert.Contains(t, raw, "source")
-	assert.Contains(t, raw, "destination")
-	assert.Contains(t, raw, "id")
-	assert.Len(t, raw, 3)
-}
-
 // Validates: R-1.7.1
 func TestMvJSONOutput(t *testing.T) {
 	t.Parallel()
 
 	var buf bytes.Buffer
-	err := writeJSONDocument(&buf, mvJSONOutput{
-		Source:      "/docs/report.pdf",
-		Destination: "/archive/report.pdf",
-		ID:          "item-456",
-	})
-	require.NoError(t, err)
-
-	var decoded mvJSONOutput
-	require.NoError(t, json.Unmarshal(buf.Bytes(), &decoded))
-	assert.Equal(t, "/docs/report.pdf", decoded.Source)
-	assert.Equal(t, "/archive/report.pdf", decoded.Destination)
-	assert.Equal(t, "item-456", decoded.ID)
+	require.NoError(t, writeJSONDocument(&buf, mvJSONOutput{Source: "/docs/report.pdf", Destination: "/archive/report.pdf", ID: "item-456"}))
+	assert.JSONEq(t, `{"source":"/docs/report.pdf","destination":"/archive/report.pdf","id":"item-456"}`, buf.String())
 }
 
 // `mv Report.txt report.txt`: OneDrive resolves the destination to the source

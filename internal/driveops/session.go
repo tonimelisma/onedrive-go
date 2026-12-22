@@ -590,7 +590,7 @@ func interactiveSharedKey(account, remoteDriveID, remoteItemID string) string {
 func (s *MountSession) ResolveItem(ctx context.Context, remotePath string) (*graph.Item, error) {
 	clean := CleanRemotePath(remotePath)
 	if clean == "" {
-		rootID := s.remoteRootItemID()
+		rootID := s.RootItemID()
 		item, err := s.Meta.GetItem(ctx, s.DriveID, rootID)
 		if err != nil {
 			return nil, fmt.Errorf("resolve root item: %w", err)
@@ -761,7 +761,7 @@ func (s *MountSession) resolveConvergingPath(ctx context.Context, remotePath str
 func (s *MountSession) ListChildrenPages(ctx context.Context, remotePath string, visit graph.ChildrenPageFunc) error {
 	clean := CleanRemotePath(remotePath)
 	if clean == "" {
-		if err := s.Meta.ListChildrenPages(ctx, s.DriveID, s.remoteRootItemID(), visit); err != nil {
+		if err := s.Meta.ListChildrenPages(ctx, s.DriveID, s.RootItemID(), visit); err != nil {
 			return fmt.Errorf("list root children: %w", err)
 		}
 
@@ -1016,10 +1016,12 @@ func (s *Session) RestoreItem(ctx context.Context, itemID string) (*graph.Item, 
 const graphDriveRootItemID = "root"
 
 func (s *MountSession) hasMountRoot() bool {
-	return s != nil && s.RemoteRootItemID != "" && s.RemoteRootItemID != graphDriveRootItemID
+	return s.RemoteRootItemID != "" && s.RemoteRootItemID != graphDriveRootItemID
 }
 
-func (s *MountSession) remoteRootItemID() string {
+// RootItemID is the ID of the folder the session's paths start at: the
+// mount's root item, or the drive's own root.
+func (s *MountSession) RootItemID() string {
 	if s.hasMountRoot() {
 		return s.RemoteRootItemID
 	}
@@ -1030,7 +1032,7 @@ func (s *MountSession) remoteRootItemID() string {
 // resolveItemFromMountRoot walks remotePath, a path CleanRemotePath has
 // cleaned, down from the mount's root item a name at a time (walkByName).
 func (s *MountSession) resolveItemFromMountRoot(ctx context.Context, remotePath string) (*graph.Item, error) {
-	return s.walkByName(ctx, s.remoteRootItemID(), strings.Split(remotePath, "/"))
+	return s.walkByName(ctx, s.RootItemID(), strings.Split(remotePath, "/"))
 }
 
 // walkByName walks segments down from the folder startID a name at a time,
