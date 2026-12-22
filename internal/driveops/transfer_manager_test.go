@@ -36,15 +36,15 @@ import (
 // Mock types
 // ---------------------------------------------------------------------------
 
-// tmMockDownloader implements Downloader + RangeDownloader.
+// tmMockDownloader is a Downloader whose answers a test scripts.
 type tmMockDownloader struct {
 	downloadFn      func(ctx context.Context, driveID driveid.ID, itemID string, w io.Writer) (int64, error)
 	downloadRangeFn func(ctx context.Context, driveID driveid.ID, itemID string, w io.Writer, offset int64) (int64, error)
 }
 
 var (
-	_ Downloader      = (*tmMockDownloader)(nil)
-	_ RangeDownloader = (*tmMockDownloader)(nil)
+	_ Downloader = (*tmMockDownloader)(nil)
+	_ Uploader   = (*tmMockUploader)(nil)
 )
 
 func (m *tmMockDownloader) Download(ctx context.Context, driveID driveid.ID, itemID string, w io.Writer) (int64, error) {
@@ -63,7 +63,7 @@ func (m *tmMockDownloader) DownloadRange(ctx context.Context, driveID driveid.ID
 	return 0, errors.New("DownloadRange not mocked")
 }
 
-// tmMockUploader implements Uploader + SessionUploader.
+// tmMockUploader is an Uploader whose answers a test scripts.
 type tmMockUploader struct {
 	uploadFn              func(ctx context.Context, driveID driveid.ID, parentID, name string, content io.ReaderAt, size int64, mtime time.Time, progress graph.ProgressFunc) (*graph.Item, error)
 	createUploadSessionFn func(ctx context.Context, driveID driveid.ID, parentID, name string, size int64, mtime time.Time) (*graph.UploadSession, error)
@@ -78,12 +78,6 @@ func (m *tmMockUploader) CancelUploadSession(_ context.Context, session *graph.U
 	m.canceledSessions = append(m.canceledSessions, session.UploadURL)
 	return nil
 }
-
-var (
-	_ Uploader        = (*tmMockUploader)(nil)
-	_ SessionUploader = (*tmMockUploader)(nil)
-	_ ItemReader      = (*tmMockUploader)(nil)
-)
 
 func (m *tmMockUploader) GetItem(ctx context.Context, driveID driveid.ID, itemID string) (*graph.Item, error) {
 	if m.getItemFn != nil {
@@ -163,20 +157,27 @@ func (m *tmMockUploader) ResumeUpload(ctx context.Context, session *graph.Upload
 	return nil, errors.New("ResumeUpload not mocked")
 }
 
-// tmSimpleDownloader implements only Downloader (no RangeDownloader), used to
-// test the fresh-download-only path.
-type tmSimpleDownloader struct {
-	downloadFn func(ctx context.Context, driveID driveid.ID, itemID string, w io.Writer) (int64, error)
+func (m *tmMockUploader) UploadCreating(
+	ctx context.Context, driveID driveid.ID, parentID, name string,
+	content io.ReaderAt, size int64, mtime time.Time, progress graph.ProgressFunc, _ graph.CreatedFunc,
+) (*graph.Item, error) {
+	return m.Upload(ctx, driveID, parentID, name, content, size, mtime, progress)
 }
 
-var _ Downloader = (*tmSimpleDownloader)(nil)
+func (m *tmMockUploader) UploadToItem(
+	context.Context, driveid.ID, string, string, io.ReaderAt, int64, time.Time, graph.ProgressFunc,
+) (*graph.Item, error) {
+	return nil, errors.New("UploadToItem not mocked")
+}
 
-func (m *tmSimpleDownloader) Download(ctx context.Context, driveID driveid.ID, itemID string, w io.Writer) (int64, error) {
-	if m.downloadFn != nil {
-		return m.downloadFn(ctx, driveID, itemID, w)
-	}
+func (m *tmMockUploader) CreateUploadSessionForItem(
+	context.Context, driveid.ID, string, string, int64, time.Time,
+) (*graph.UploadSession, error) {
+	return nil, errors.New("CreateUploadSessionForItem not mocked")
+}
 
-	return 0, errors.New("Download not mocked")
+func (m *tmMockUploader) RemoveEmptyItem(context.Context, driveid.ID, string) (bool, error) {
+	return false, errors.New("RemoveEmptyItem not mocked")
 }
 
 // ---------------------------------------------------------------------------
@@ -233,7 +234,7 @@ func TestTransferManager_FreshDownload_Success(t *testing.T) {
 	content := []byte("hello world download")
 	expectedHash := tmHashBytes(content)
 
-	dl := &tmSimpleDownloader{
+	dl := &tmMockDownloader{
 		downloadFn: func(_ context.Context, _ driveid.ID, _ string, w io.Writer) (int64, error) {
 			n, err := w.Write(content)
 			return int64(n), err
@@ -268,7 +269,7 @@ func TestTransferManager_FreshDownload_Success(t *testing.T) {
 func TestTransferManager_FreshDownload_Error(t *testing.T) {
 	t.Parallel()
 
-	dl := &tmSimpleDownloader{
+	dl := &tmMockDownloader{
 		downloadFn: func(_ context.Context, _ driveid.ID, _ string, _ io.Writer) (int64, error) {
 			return 0, errors.New("network failure")
 		},
@@ -293,7 +294,7 @@ func TestTransferManager_FreshDownload_CtxCancel_PreservesPartial(t *testing.T) 
 
 	ctx, cancel := context.WithCancel(t.Context())
 
-	dl := &tmSimpleDownloader{
+	dl := &tmMockDownloader{
 		downloadFn: func(_ context.Context, _ driveid.ID, _ string, w io.Writer) (int64, error) {
 			// Write some data, then simulate cancellation.
 			n, err := w.Write([]byte("partial-data"))
@@ -622,7 +623,7 @@ func TestTransferManager_HashMismatch_Retry(t *testing.T) {
 	correctHash := tmHashBytes(correctContent)
 	var downloadCount int
 
-	dl := &tmSimpleDownloader{
+	dl := &tmMockDownloader{
 		downloadFn: func(_ context.Context, _ driveid.ID, _ string, w io.Writer) (int64, error) {
 			downloadCount++
 			if downloadCount <= 2 {
@@ -656,7 +657,7 @@ func TestTransferManager_DeterministicMismatchAtReportedSize_AcceptedOnce(t *tes
 	t.Parallel()
 
 	content := []byte("always-the-same-bytes")
-	dl := &tmSimpleDownloader{
+	dl := &tmMockDownloader{
 		downloadFn: func(_ context.Context, _ driveid.ID, _ string, w io.Writer) (int64, error) {
 			n, err := w.Write(content)
 			return int64(n), err
@@ -739,7 +740,7 @@ func TestTransferManager_IntegrityFailureKeepsCanonicalFile(t *testing.T) {
 			t.Parallel()
 
 			var attempts int
-			dl := &tmSimpleDownloader{
+			dl := &tmMockDownloader{
 				downloadFn: func(_ context.Context, _ driveid.ID, _ string, w io.Writer) (int64, error) {
 					attempts++
 					return tt.download(attempts, w)
@@ -769,7 +770,7 @@ func TestTransferManager_IntegrityFailureKeepsCanonicalFile(t *testing.T) {
 func TestTransferManager_EmptyItemWithoutDownloadURLCreatesEmptyFile(t *testing.T) {
 	t.Parallel()
 
-	dl := &tmSimpleDownloader{
+	dl := &tmMockDownloader{
 		downloadFn: func(_ context.Context, _ driveid.ID, _ string, _ io.Writer) (int64, error) {
 			return 0, graph.ErrNoDownloadURL
 		},
@@ -793,7 +794,7 @@ func TestTransferManager_EmptyItemWithoutDownloadURLCreatesEmptyFile(t *testing.
 func TestTransferManager_AFileOfUnknownSizeWithoutADownloadIsNotWrittenEmpty(t *testing.T) {
 	t.Parallel()
 
-	dl := &tmSimpleDownloader{
+	dl := &tmMockDownloader{
 		downloadFn: func(context.Context, driveid.ID, string, io.Writer) (int64, error) {
 			return 0, graph.ErrNoDownloadURL
 		},
@@ -885,7 +886,7 @@ func TestTransferManager_HEICMetadataMismatch_AcceptsFirstDownloadQuietly(t *tes
 	content := heifSignedBody("heic-bytes-after-download")
 
 	var downloadCount int
-	dl := &tmSimpleDownloader{
+	dl := &tmMockDownloader{
 		downloadFn: func(_ context.Context, _ driveid.ID, _ string, w io.Writer) (int64, error) {
 			downloadCount++
 			n, err := w.Write(content)
@@ -923,7 +924,7 @@ func TestTransferManager_HEICSameSizeHashMismatch_StillRetries(t *testing.T) {
 	content := []byte("heic-bytes")
 
 	var downloadCount int
-	dl := &tmSimpleDownloader{
+	dl := &tmMockDownloader{
 		downloadFn: func(_ context.Context, _ driveid.ID, _ string, w io.Writer) (int64, error) {
 			downloadCount++
 			n, err := w.Write(content)
@@ -1001,7 +1002,7 @@ func TestTransferManager_HEICQuirkRequiresASmallerHEIFBody(t *testing.T) {
 			t.Parallel()
 
 			var attempts int
-			dl := &tmSimpleDownloader{
+			dl := &tmMockDownloader{
 				downloadFn: func(_ context.Context, _ driveid.ID, _ string, w io.Writer) (int64, error) {
 					attempts++
 					n, err := w.Write(tt.body)
@@ -1055,7 +1056,7 @@ func TestTransferManager_AcceptedTransformWarnsOnlyOnPersonalDrives(t *testing.T
 			logger := slog.New(slog.NewTextHandler(&buf, &slog.HandlerOptions{Level: slog.LevelInfo}))
 			content := []byte("always-the-same-bytes")
 
-			dl := &tmSimpleDownloader{
+			dl := &tmMockDownloader{
 				downloadFn: func(_ context.Context, _ driveid.ID, _ string, w io.Writer) (int64, error) {
 					n, err := w.Write(content)
 					return int64(n), err
@@ -1094,7 +1095,7 @@ func TestTransferManager_NoRemoteHash_DoesNotWarn(t *testing.T) {
 	var buf bytes.Buffer
 	logger := slog.New(slog.NewTextHandler(&buf, &slog.HandlerOptions{Level: slog.LevelWarn}))
 
-	dl := &tmSimpleDownloader{
+	dl := &tmMockDownloader{
 		downloadFn: func(_ context.Context, _ driveid.ID, _ string, w io.Writer) (int64, error) {
 			n, err := w.Write([]byte("content"))
 			return int64(n), err
@@ -1119,7 +1120,7 @@ func TestTransferManager_DiskCheckFailure_WarnsOnce(t *testing.T) {
 	var buf bytes.Buffer
 	logger := slog.New(slog.NewTextHandler(&buf, &slog.HandlerOptions{Level: slog.LevelWarn}))
 
-	dl := &tmSimpleDownloader{
+	dl := &tmMockDownloader{
 		downloadFn: func(_ context.Context, _ driveid.ID, _ string, w io.Writer) (int64, error) {
 			n, err := w.Write([]byte("content"))
 			return int64(n), err
@@ -1148,7 +1149,7 @@ func TestTransferManager_DiskCheckFailure_WarnsOnce(t *testing.T) {
 func TestTransferManager_DownloadError_NamesNoLocalPath(t *testing.T) {
 	t.Parallel()
 
-	dl := &tmSimpleDownloader{
+	dl := &tmMockDownloader{
 		downloadFn: func(context.Context, driveid.ID, string, io.Writer) (int64, error) {
 			return 0, errors.New("connection reset")
 		},
@@ -1174,7 +1175,7 @@ func TestTransferManager_DownloadIntoAReadOnlyFolderNamesThePartialOnce(t *testi
 	dir := filepath.Join(t.TempDir(), "ro")
 	require.NoError(t, os.Mkdir(dir, 0o500))
 	t.Cleanup(func() { assert.NoError(t, os.Chmod(dir, 0o700)) }) //nolint:gosec // restores the private test folder
-	tm := newTestTM(&tmSimpleDownloader{}, &tmMockUploader{}, nil)
+	tm := newTestTM(&tmMockDownloader{}, &tmMockUploader{}, nil)
 	targetPath := filepath.Join(dir, "report.pdf")
 	opts := DownloadOpts{}
 
@@ -1197,7 +1198,7 @@ func TestTransferManager_Upload_Success(t *testing.T) {
 		},
 	}
 
-	tm := newTestTM(&tmSimpleDownloader{}, ul, nil)
+	tm := newTestTM(&tmMockDownloader{}, ul, nil)
 
 	// Create a temp file to upload.
 	dir := t.TempDir()
@@ -1241,7 +1242,7 @@ func TestTransferManager_Upload_PersonalHashMismatchFails(t *testing.T) {
 	localPath := filepath.Join(t.TempDir(), "report.docx")
 	require.NoError(t, os.WriteFile(localPath, []byte("upload data"), 0o600))
 
-	_, err := newTestTM(&tmSimpleDownloader{}, ul, nil).UploadFile(
+	_, err := newTestTM(&tmMockDownloader{}, ul, nil).UploadFile(
 		t.Context(), driveid.New("d1"), "parent1", "report.docx", localPath, UploadOpts{})
 
 	// Logged at Info and reported as success before: the baseline then
@@ -1267,7 +1268,7 @@ func TestTransferManager_Upload_MismatchThatReadsBackVerifiedSucceeds(t *testing
 	localPath := filepath.Join(t.TempDir(), "a.txt")
 	require.NoError(t, os.WriteFile(localPath, data, 0o600))
 
-	result, err := newTestTM(&tmSimpleDownloader{}, ul, nil).UploadFile(
+	result, err := newTestTM(&tmMockDownloader{}, ul, nil).UploadFile(
 		t.Context(), driveid.New("d1"), "parent1", "a.txt", localPath, UploadOpts{})
 	require.NoError(t, err)
 	assert.Equal(t, "committed", result.Item.ETag, "the verified read-back is the recorded item")
@@ -1295,7 +1296,7 @@ func TestTransferManager_Upload_WarnsOnHashMismatch(t *testing.T) {
 	localPath := filepath.Join(t.TempDir(), "report.docx")
 	require.NoError(t, os.WriteFile(localPath, []byte("upload data"), 0o600))
 
-	tm := NewTransferManager(&tmSimpleDownloader{}, ul, nil, logger)
+	tm := NewTransferManager(&tmMockDownloader{}, ul, nil, logger)
 
 	// SharePoint rewrites Office documents on every upload: the stored item
 	// is recorded as it is, without a failure or a warning.
@@ -1327,7 +1328,7 @@ func TestTransferManager_Upload_CompletionWithoutItemIsLookedUp(t *testing.T) {
 	localPath := filepath.Join(t.TempDir(), "nil-item.txt")
 	require.NoError(t, os.WriteFile(localPath, data, 0o600))
 
-	result, err := newTestTM(&tmSimpleDownloader{}, ul, nil).UploadFile(
+	result, err := newTestTM(&tmMockDownloader{}, ul, nil).UploadFile(
 		t.Context(), driveid.New("d1"), "parent1", "nil-item.txt", localPath, UploadOpts{})
 	require.NoError(t, err)
 	assert.Equal(t, "found", result.Item.ID, "an item without identity is never recorded")
@@ -1374,7 +1375,7 @@ func TestTransferManager_Upload_CreateOutcomeUnknownKeepsItsMark(t *testing.T) {
 			localPath := filepath.Join(dir, "new.bin")
 			require.NoError(t, os.WriteFile(localPath, make([]byte, tc.size), 0o600))
 
-			_, err := newTestTM(&tmSimpleDownloader{}, ul, NewSessionStore(dir, slog.Default())).UploadFile(
+			_, err := newTestTM(&tmMockDownloader{}, ul, NewSessionStore(dir, slog.Default())).UploadFile(
 				t.Context(), driveid.New("d1"), "parent1", "new.bin", localPath, UploadOpts{})
 			require.ErrorIs(t, err, graph.ErrCreateOutcomeUnknown)
 		})
@@ -1391,7 +1392,7 @@ func TestTransferManager_Upload_NilItem(t *testing.T) {
 		},
 	}
 
-	tm := newTestTM(&tmSimpleDownloader{}, ul, nil)
+	tm := newTestTM(&tmMockDownloader{}, ul, nil)
 
 	localPath := filepath.Join(t.TempDir(), "nil-item.txt")
 	require.NoError(t, os.WriteFile(localPath, []byte("data"), 0o600))
@@ -1411,7 +1412,7 @@ func TestTransferManager_Upload_ErrorWrapping(t *testing.T) {
 		},
 	}
 
-	tm := newTestTM(&tmSimpleDownloader{}, ul, nil)
+	tm := newTestTM(&tmMockDownloader{}, ul, nil)
 
 	dir := t.TempDir()
 	localPath := filepath.Join(dir, "err-wrap.txt")
@@ -1441,7 +1442,7 @@ func TestTransferManager_UploadOfAnUnreadableFileNamesItOnce(t *testing.T) {
 			return nil, errors.New("an unreadable file is never sent")
 		},
 	}
-	tm := newTestTM(&tmSimpleDownloader{}, ul, nil)
+	tm := newTestTM(&tmMockDownloader{}, ul, nil)
 	localPath := filepath.Join(t.TempDir(), "locked.txt")
 	require.NoError(t, os.WriteFile(localPath, []byte("data"), 0o000))
 
@@ -1473,7 +1474,7 @@ func TestTransferManager_Upload_RejectsOversizedFileBeforeHashOrTransfer(t *test
 		},
 	}
 
-	tm := newTestTM(&tmSimpleDownloader{}, ul, nil)
+	tm := newTestTM(&tmMockDownloader{}, ul, nil)
 	tm.hashFunc = func(context.Context, string) (string, error) {
 		hashCalled = true
 		return "unexpected", nil
@@ -1503,7 +1504,7 @@ func TestTransferManager_SessionUpload_Success(t *testing.T) {
 		},
 	}
 
-	tm := newTestTM(&tmSimpleDownloader{}, ul, store)
+	tm := newTestTM(&tmMockDownloader{}, ul, store)
 
 	// Create a file larger than persistedSessionMinSize.
 	localPath := filepath.Join(dir, "large.bin")
@@ -1557,7 +1558,7 @@ func TestTransferManager_SessionUpload_Resume(t *testing.T) {
 		},
 	}
 
-	tm := newTestTM(&tmSimpleDownloader{}, ul, store)
+	tm := newTestTM(&tmMockDownloader{}, ul, store)
 
 	result, err := tm.UploadFile(t.Context(), driveid.New("d1"), "parent1", "resume.bin", localPath, UploadOpts{})
 	require.NoError(t, err, "UploadFile")
@@ -1610,7 +1611,7 @@ func TestTransferManager_SessionUpload_ExpiredFallback(t *testing.T) {
 		},
 	}
 
-	tm := newTestTM(&tmSimpleDownloader{}, ul, store)
+	tm := newTestTM(&tmMockDownloader{}, ul, store)
 
 	result, err := tm.UploadFile(t.Context(), driveid.New("d1"), "parent1", "expired.bin", localPath, UploadOpts{})
 	require.NoError(t, err, "UploadFile")
@@ -1630,7 +1631,7 @@ func TestTransferManager_DriveID_InLogs(t *testing.T) {
 	content := []byte("log-test")
 	expectedHash := tmHashBytes(content)
 
-	dl := &tmSimpleDownloader{
+	dl := &tmMockDownloader{
 		downloadFn: func(_ context.Context, _ driveid.ID, _ string, w io.Writer) (int64, error) {
 			n, err := w.Write(content)
 			return int64(n), err
@@ -1701,7 +1702,7 @@ func TestSessionUpload_AFailedResumeKeepsASessionThatDidNotRefuse(t *testing.T) 
 					return tmUploadedItem(t, "uploaded", content, size), nil
 				},
 			}
-			tm := newTestTM(&tmSimpleDownloader{}, ul, store)
+			tm := newTestTM(&tmMockDownloader{}, ul, store)
 
 			_, err := tm.UploadFile(t.Context(), driveid.New("d1"), "parent1", "big.bin", localPath, UploadOpts{})
 			require.ErrorIs(t, err, tc.cause)
@@ -1728,7 +1729,7 @@ func TestSessionUpload_AFailedResumeKeepsASessionThatDidNotRefuse(t *testing.T) 
 func TestDownloadToFile_EmptyTargetPath(t *testing.T) {
 	t.Parallel()
 
-	tm := newTestTM(&tmSimpleDownloader{}, &tmMockUploader{}, nil)
+	tm := newTestTM(&tmMockDownloader{}, &tmMockUploader{}, nil)
 
 	_, err := tm.DownloadToFile(t.Context(), driveid.New("d1"), "item1", "", DownloadOpts{})
 	require.Error(t, err)
@@ -1739,7 +1740,7 @@ func TestDownloadToFile_EmptyTargetPath(t *testing.T) {
 func TestDownloadToFile_EmptyItemID(t *testing.T) {
 	t.Parallel()
 
-	tm := newTestTM(&tmSimpleDownloader{}, &tmMockUploader{}, nil)
+	tm := newTestTM(&tmMockDownloader{}, &tmMockUploader{}, nil)
 
 	_, err := tm.DownloadToFile(t.Context(), driveid.New("d1"), "", "/tmp/file.txt", DownloadOpts{})
 	require.Error(t, err)
@@ -1750,7 +1751,7 @@ func TestDownloadToFile_EmptyItemID(t *testing.T) {
 func TestUploadFile_EmptyName(t *testing.T) {
 	t.Parallel()
 
-	tm := newTestTM(&tmSimpleDownloader{}, &tmMockUploader{}, nil)
+	tm := newTestTM(&tmMockDownloader{}, &tmMockUploader{}, nil)
 
 	_, err := tm.UploadFile(t.Context(), driveid.New("d1"), "parent1", "", "/tmp/file.txt", UploadOpts{})
 	require.Error(t, err)
@@ -1761,7 +1762,7 @@ func TestUploadFile_EmptyName(t *testing.T) {
 func TestUploadFile_EmptyParentID(t *testing.T) {
 	t.Parallel()
 
-	tm := newTestTM(&tmSimpleDownloader{}, &tmMockUploader{}, nil)
+	tm := newTestTM(&tmMockDownloader{}, &tmMockUploader{}, nil)
 
 	_, err := tm.UploadFile(t.Context(), driveid.New("d1"), "", "file.txt", "/tmp/file.txt", UploadOpts{})
 	require.Error(t, err)
@@ -1772,7 +1773,7 @@ func TestUploadFile_EmptyParentID(t *testing.T) {
 func TestUploadFile_EmptyLocalPath(t *testing.T) {
 	t.Parallel()
 
-	tm := newTestTM(&tmSimpleDownloader{}, &tmMockUploader{}, nil)
+	tm := newTestTM(&tmMockDownloader{}, &tmMockUploader{}, nil)
 
 	_, err := tm.UploadFile(t.Context(), driveid.New("d1"), "parent1", "file.txt", "", UploadOpts{})
 	require.Error(t, err)
@@ -1787,7 +1788,7 @@ func TestUploadFile_EmptyLocalPath(t *testing.T) {
 func TestRemovePartialIfNotCanceled(t *testing.T) {
 	t.Parallel()
 
-	tm := newTestTM(&tmSimpleDownloader{}, nil, nil)
+	tm := newTestTM(&tmMockDownloader{}, nil, nil)
 
 	t.Run("removes file when context is active", func(t *testing.T) {
 		t.Parallel()
@@ -1834,7 +1835,7 @@ func TestDownloadToFile_RenameFailure_PreservesPartial(t *testing.T) {
 	content := []byte("data-to-preserve")
 	expectedHash := tmHashBytes(content)
 
-	dl := &tmSimpleDownloader{
+	dl := &tmMockDownloader{
 		downloadFn: func(_ context.Context, _ driveid.ID, _ string, w io.Writer) (int64, error) {
 			n, err := w.Write(content)
 			return int64(n), err
@@ -1873,7 +1874,7 @@ func TestDownloadToFile_TargetPreconditionBeforeRenamePreservesPartial(t *testin
 
 	content := []byte("data-to-preserve")
 	expectedHash := tmHashBytes(content)
-	dl := &tmSimpleDownloader{
+	dl := &tmMockDownloader{
 		downloadFn: func(_ context.Context, _ driveid.ID, _ string, w io.Writer) (int64, error) {
 			n, err := w.Write(content)
 			return int64(n), err
@@ -1908,7 +1909,7 @@ func TestUploadFile_SourcePreconditionRunsBeforeUpload(t *testing.T) {
 			return nil, assert.AnError
 		},
 	}
-	tm := newTestTM(&tmSimpleDownloader{}, ul, nil)
+	tm := newTestTM(&tmMockDownloader{}, ul, nil)
 	localPath := filepath.Join(t.TempDir(), "preflight.txt")
 	require.NoError(t, os.WriteFile(localPath, []byte("hello"), 0o600))
 
@@ -1938,7 +1939,7 @@ func TestUploadFile_SourcePreconditionRunsDuringSessionRead(t *testing.T) {
 
 	dir := t.TempDir()
 	store := NewSessionStore(dir, slog.Default())
-	tm := newTestTM(&tmSimpleDownloader{}, ul, store)
+	tm := newTestTM(&tmMockDownloader{}, ul, store)
 	localPath := filepath.Join(dir, "large.bin")
 	require.NoError(t, os.WriteFile(localPath, make([]byte, persistedSessionMinSize+1), 0o600))
 
@@ -1981,7 +1982,7 @@ func TestSessionUpload_SaveFailure_StillCompletes(t *testing.T) {
 		},
 	}
 
-	tm := newTestTM(&tmSimpleDownloader{}, ul, store)
+	tm := newTestTM(&tmMockDownloader{}, ul, store)
 
 	// Make the store directory read-only so Save fails.
 	setTestDirPermissions(t, store.dir, 0o444)
@@ -2006,7 +2007,7 @@ func TestSessionUpload_SaveFailure_StillCompletes(t *testing.T) {
 func TestUploadFile_StatFailure_WrapsError(t *testing.T) {
 	t.Parallel()
 
-	tm := newTestTM(&tmSimpleDownloader{}, &tmMockUploader{}, nil)
+	tm := newTestTM(&tmMockDownloader{}, &tmMockUploader{}, nil)
 
 	_, err := tm.UploadFile(
 		t.Context(), driveid.New("d1"), "parent1", "file.txt",
@@ -2019,49 +2020,6 @@ func TestUploadFile_StatFailure_WrapsError(t *testing.T) {
 
 	// Error should contain "stat" context.
 	assert.Contains(t, err.Error(), "stat")
-}
-
-// ---------------------------------------------------------------------------
-// Non-RangeDownloader with existing .partial starts fresh
-// ---------------------------------------------------------------------------
-
-func TestDownloadToFile_SimpleDownloader_OverwritesPartial(t *testing.T) {
-	t.Parallel()
-
-	freshContent := []byte("fresh-content-overwrites")
-	expectedHash := tmHashBytes(freshContent)
-
-	dl := &tmSimpleDownloader{
-		downloadFn: func(_ context.Context, _ driveid.ID, _ string, w io.Writer) (int64, error) {
-			n, err := w.Write(freshContent)
-			return int64(n), err
-		},
-	}
-
-	tm := newTestTM(dl, &tmMockUploader{}, nil)
-	dir := t.TempDir()
-	targetPath := filepath.Join(dir, "file.txt")
-	opts := DownloadOpts{
-		RemoteHash: expectedHash,
-	}
-	partialPath := DownloadPartialPath(targetPath, opts)
-
-	// Pre-create a .partial file with old content — should be overwritten.
-	require.NoError(t, os.WriteFile(partialPath, []byte("old-partial-data-that-should-go-away"), 0o600))
-
-	result, err := tm.DownloadToFile(t.Context(), driveid.New("d1"), "item1", targetPath, opts)
-	require.NoError(t, err, "DownloadToFile")
-
-	// Final file should contain fresh content, not concatenated with old.
-	got, readErr := localpath.ReadFile(targetPath)
-	require.NoError(t, readErr, "ReadFile")
-
-	assert.Equal(t, freshContent, got)
-	assert.Equal(t, expectedHash, result.LocalHash)
-
-	// .partial should not exist after successful download.
-	_, statErr := os.Stat(partialPath)
-	assert.True(t, os.IsNotExist(statErr), "expected .partial to be removed")
 }
 
 // TestTransferManager_ResumeDownload_PartialDeletedBeforeOpen verifies that
@@ -2081,8 +2039,6 @@ func TestTransferManager_ResumeDownload_PartialDeletedBeforeOpen(t *testing.T) {
 
 			return int64(n), err
 		},
-		// DownloadRange is set so the downloader satisfies RangeDownloader,
-		// but should NOT be called since the .partial doesn't exist.
 		downloadRangeFn: func(_ context.Context, _ driveid.ID, _ string, _ io.Writer, _ int64) (int64, error) {
 			require.Fail(t, "DownloadRange should not be called when .partial is absent")
 			return 0, nil
@@ -2112,7 +2068,7 @@ func TestDownloadToFile_EmptyRemoteHash_HashVerifiedFalse(t *testing.T) {
 
 	content := []byte("no-hash file content")
 
-	dl := &tmSimpleDownloader{
+	dl := &tmMockDownloader{
 		downloadFn: func(_ context.Context, _ driveid.ID, _ string, w io.Writer) (int64, error) {
 			n, err := w.Write(content)
 			return int64(n), err
@@ -2150,7 +2106,7 @@ func TestTransferManager_DiskSpaceCheck(t *testing.T) {
 
 	content := []byte("disk-check-content")
 	expectedHash := tmHashBytes(content)
-	downloader := &tmSimpleDownloader{
+	downloader := &tmMockDownloader{
 		downloadFn: func(_ context.Context, _ driveid.ID, _ string, w io.Writer) (int64, error) {
 			written, err := w.Write(content)
 			return int64(written), err
@@ -2293,8 +2249,8 @@ func tmUploadedItem(t *testing.T, id string, content io.ReaderAt, size int64) *g
 }
 
 // tmDownloadWriting returns a downloader that serves content.
-func tmDownloadWriting(content []byte) *tmSimpleDownloader {
-	return &tmSimpleDownloader{
+func tmDownloadWriting(content []byte) *tmMockDownloader {
+	return &tmMockDownloader{
 		downloadFn: func(_ context.Context, _ driveid.ID, _ string, w io.Writer) (int64, error) {
 			n, err := w.Write(content)
 			return int64(n), err
@@ -2422,7 +2378,8 @@ func TestDownloadToFile_FsyncsBeforeRenameAndSyncsDirAfter(t *testing.T) {
 	// the next pass trusted or uploaded over the good remote copy.
 	// The mtime is set before the fsync so the flush makes it durable too.
 	partial := downloadPartialName("f.txt", partialVersionTag(DownloadOpts{RemoteHash: tmHashBytes(content)}))
-	assert.Equal(t, []string{"open-partial", "chtimes", "reopen-partial", "fsync:" + partial, "rename", "syncdir:folder"}, target.steps)
+	// The first open looks for a partial to resume, the second makes one.
+	assert.Equal(t, []string{"open-partial", "open-partial", "chtimes", "reopen-partial", "fsync:" + partial, "rename", "syncdir:folder"}, target.steps)
 }
 
 // Validates: R-6.7.34
@@ -2494,7 +2451,7 @@ func TestDownloadToFile_ParentRefusalStopsBeforeAnyWrite(t *testing.T) {
 	t.Parallel()
 
 	var downloads int
-	dl := &tmSimpleDownloader{downloadFn: func(_ context.Context, _ driveid.ID, _ string, _ io.Writer) (int64, error) {
+	dl := &tmMockDownloader{downloadFn: func(_ context.Context, _ driveid.ID, _ string, _ io.Writer) (int64, error) {
 		downloads++
 		return 0, nil
 	}}
@@ -2546,7 +2503,7 @@ func TestSessionUpload_FinalFragmentFailureAdoptsCommittedItem(t *testing.T) {
 		},
 	}
 
-	result, err := newTestTM(&tmSimpleDownloader{}, ul, store).UploadFile(
+	result, err := newTestTM(&tmMockDownloader{}, ul, store).UploadFile(
 		t.Context(), driveid.New("d1"), "parent1", "big.bin", localPath, UploadOpts{})
 
 	// It used to fail, and the next attempt's resume got 404 and uploaded
@@ -2585,7 +2542,7 @@ func TestSessionUpload_GoneSessionWithLandedItemIsAdopted(t *testing.T) {
 		},
 	}
 
-	result, err := newTestTM(&tmSimpleDownloader{}, ul, store).UploadFile(
+	result, err := newTestTM(&tmMockDownloader{}, ul, store).UploadFile(
 		t.Context(), driveid.New("d1"), "parent1", "big.bin", localPath, UploadOpts{})
 	require.NoError(t, err)
 	assert.Equal(t, "landed", result.Item.ID)
@@ -2623,7 +2580,7 @@ func TestSessionUpload_CompletedSessionWithLandedItemIsAdopted(t *testing.T) {
 		},
 	}
 
-	result, err := newTestTM(&tmSimpleDownloader{}, ul, store).UploadFile(
+	result, err := newTestTM(&tmMockDownloader{}, ul, store).UploadFile(
 		t.Context(), driveid.New("d1"), "parent1", "big.bin", localPath, UploadOpts{})
 	require.NoError(t, err)
 	assert.Equal(t, "landed", result.Item.ID)
@@ -2666,7 +2623,7 @@ func TestSessionUpload_CompletedSessionWithoutLandedItemStartsFresh(t *testing.T
 		},
 	}
 
-	result, err := newTestTM(&tmSimpleDownloader{}, ul, store).UploadFile(
+	result, err := newTestTM(&tmMockDownloader{}, ul, store).UploadFile(
 		t.Context(), driveid.New("d1"), "parent1", "big.bin", localPath, UploadOpts{})
 	require.NoError(t, err)
 	assert.Equal(t, "fresh", result.Item.ID)
@@ -2689,7 +2646,7 @@ func TestSessionUpload_GoneSessionBeforeExpiryIsInvalidation(t *testing.T) {
 	var creates int
 	ul := goneSessionChangedItemUploader(&creates)
 
-	_, err := newTestTM(&tmSimpleDownloader{}, ul, store).UploadFileToItem(
+	_, err := newTestTM(&tmMockDownloader{}, ul, store).UploadFileToItem(
 		t.Context(), driveid.New("d1"), "item-1", localPath, UploadOpts{})
 
 	// Live probe L-02: a session opened before another writer's change
@@ -2743,7 +2700,7 @@ func TestSessionUpload_SessionExpiryIsJudgedOnTheManagersClock(t *testing.T) {
 			}))
 			var creates int
 			ul := goneSessionChangedItemUploader(&creates)
-			tm := NewTransferManager(&tmSimpleDownloader{}, ul, store, slog.Default(),
+			tm := NewTransferManager(&tmMockDownloader{}, ul, store, slog.Default(),
 				WithClock(func() time.Time { return tt.now }))
 
 			_, err := tm.UploadFileToItem(t.Context(), driveid.New("d1"), "item-1", localPath, UploadOpts{})
@@ -2799,7 +2756,7 @@ func TestSessionUpload_DroppedSessionsAreCancelled(t *testing.T) {
 				},
 			}
 
-			_, err := newTestTM(&tmSimpleDownloader{}, ul, store).UploadFile(
+			_, err := newTestTM(&tmMockDownloader{}, ul, store).UploadFile(
 				t.Context(), driveid.New("d1"), "parent1", "big.bin", localPath, UploadOpts{})
 			if tt.resumeErr == nil {
 				require.NoError(t, err, "a fresh session follows the dropped one")
@@ -2829,13 +2786,14 @@ func TestUploadFile_SmallFileFinalFragmentFailureAdoptsCommittedItem(t *testing.
 	localPath := filepath.Join(t.TempDir(), "a.txt")
 	require.NoError(t, os.WriteFile(localPath, data, 0o600))
 
-	result, err := newTestTM(&tmSimpleDownloader{}, ul, nil).UploadFile(
+	result, err := newTestTM(&tmMockDownloader{}, ul, nil).UploadFile(
 		t.Context(), driveid.New("d1"), "parent1", "a.txt", localPath, UploadOpts{})
 	require.NoError(t, err)
 	assert.Equal(t, "landed", result.Item.ID)
 }
 
-// tmItemSessionUploader adds the item-ID session methods to tmMockUploader.
+// tmItemSessionUploader is a tmMockUploader that opens sessions on existing
+// items.
 type tmItemSessionUploader struct {
 	tmMockUploader
 	createForItem func()
@@ -2853,12 +2811,6 @@ func (m *tmItemSessionUploader) CreateUploadSessionForItem(
 	return &graph.UploadSession{UploadURL: "https://upload.example.com/new"}, nil
 }
 
-func (m *tmItemSessionUploader) UploadToItem(
-	_ context.Context, _ driveid.ID, _, _ string, _ io.ReaderAt, _ int64, _ time.Time, _ graph.ProgressFunc,
-) (*graph.Item, error) {
-	return nil, errors.New("UploadToItem not mocked")
-}
-
 // Validates: R-5.2.2, R-6.8.20
 func TestDownloadToFile_AnInterruptedFirstAttemptKeepsItsPartial(t *testing.T) {
 	t.Parallel()
@@ -2873,7 +2825,7 @@ func TestDownloadToFile_AnInterruptedFirstAttemptKeepsItsPartial(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			dl := &tmSimpleDownloader{downloadFn: func(_ context.Context, _ driveid.ID, _ string, w io.Writer) (int64, error) {
+			dl := &tmMockDownloader{downloadFn: func(_ context.Context, _ driveid.ID, _ string, w io.Writer) (int64, error) {
 				n, err := w.Write([]byte("first half"))
 				if err != nil {
 					return int64(n), err
@@ -2902,7 +2854,7 @@ func TestDownloadToFile_AnotherVersionReplacesTheInterruptedOnesPartial(t *testi
 	t.Parallel()
 
 	interrupted := true
-	dl := &tmSimpleDownloader{downloadFn: func(_ context.Context, _ driveid.ID, _ string, w io.Writer) (int64, error) {
+	dl := &tmMockDownloader{downloadFn: func(_ context.Context, _ driveid.ID, _ string, w io.Writer) (int64, error) {
 		n, err := io.WriteString(w, "content")
 		if err == nil && interrupted {
 			err = io.ErrUnexpectedEOF
@@ -2938,7 +2890,7 @@ func (refusingDisk) Write([]byte) (int, error) { return 0, syscall.ENOSPC }
 func TestSettleFailedPartial_ADiskThatRefusedAWriteGetsItsSpaceBack(t *testing.T) {
 	t.Parallel()
 
-	tm := newTestTM(&tmSimpleDownloader{}, &tmMockUploader{}, nil)
+	tm := newTestTM(&tmMockDownloader{}, &tmMockUploader{}, nil)
 	partial := filepath.Join(t.TempDir(), "big.bin.partial")
 	require.NoError(t, os.WriteFile(partial, []byte("half"), 0o600))
 	sink := tm.newPartialSink(DownloadOpts{}, nil, partial, refusingDisk{}, int64(len("half")))
@@ -3023,7 +2975,7 @@ func adoptionFixture(
 		},
 	}, createForItem: func() { *creates++ }}
 
-	return newTestTM(&tmSimpleDownloader{}, ul, store), ul, store, localPath, creates
+	return newTestTM(&tmMockDownloader{}, ul, store), ul, store, localPath, creates
 }
 
 // adoptionMtime is the modification time the adoption tests upload with.
@@ -3177,7 +3129,7 @@ func TestTransferManager_Upload_EnrichedButEmptyAnswerIsReadBackAndFails(t *test
 	localPath := filepath.Join(t.TempDir(), "report.docx")
 	require.NoError(t, os.WriteFile(localPath, []byte("a real document"), 0o600))
 
-	_, err := newTestTM(&tmSimpleDownloader{}, ul, nil).UploadFile(
+	_, err := newTestTM(&tmMockDownloader{}, ul, nil).UploadFile(
 		t.Context(), driveid.New("d1"), "parent1", "report.docx", localPath, UploadOpts{})
 
 	// Enrichment adds metadata; it never empties a document.
@@ -3195,7 +3147,7 @@ func TestLookupUploadTarget_MatchesNameAcrossCaseAndNormalization(t *testing.T) 
 
 	// OneDrive treats NFC/NFD and case variants as one name (live probes 2
 	// and 3), so an exact comparison missed the item the upload wrote.
-	item, err := newTestTM(&tmSimpleDownloader{}, ul, nil).lookupUploadTarget(t.Context(),
+	item, err := newTestTM(&tmMockDownloader{}, ul, nil).lookupUploadTarget(t.Context(),
 		uploadTarget{driveID: driveid.New("d1"), parentID: "p", name: "café.txt"})
 	require.NoError(t, err)
 	assert.Equal(t, "found", item.ID)
@@ -3270,7 +3222,7 @@ func TestTransferManager_EmptyHashedItemNeverAcceptsIdenticalWrongBodies(t *test
 	t.Parallel()
 
 	var attempts int
-	dl := &tmSimpleDownloader{downloadFn: func(_ context.Context, _ driveid.ID, _ string, w io.Writer) (int64, error) {
+	dl := &tmMockDownloader{downloadFn: func(_ context.Context, _ driveid.ID, _ string, w io.Writer) (int64, error) {
 		attempts++
 		n, err := w.Write([]byte("same wrong bytes"))
 		return int64(n), err
@@ -3300,7 +3252,7 @@ func TestUploadFileToItem_PassesTheCallersIfMatchToTheSession(t *testing.T) {
 			return &graph.Item{ID: "item-1", Size: int64(len(data)), QuickXorHash: hash}, nil
 		},
 	}}
-	tm := newTestTM(&tmSimpleDownloader{}, ul, store)
+	tm := newTestTM(&tmMockDownloader{}, ul, store)
 
 	_, err := tm.UploadFileToItem(t.Context(), driveid.New("d1"), "item-1", localPath, UploadOpts{IfMatch: `"live"`})
 	require.NoError(t, err)
@@ -3327,7 +3279,7 @@ func TestUploadFileToItem_CountsInThePerfRecordAndKeepsTheFilesMtime(t *testing.
 	}}
 	collector := perf.NewCollector(nil)
 
-	result, err := newTestTM(&tmSimpleDownloader{}, ul, NewSessionStore(dir, slog.Default())).
+	result, err := newTestTM(&tmMockDownloader{}, ul, NewSessionStore(dir, slog.Default())).
 		UploadFileToItem(perf.WithCollector(t.Context(), collector), driveid.New("d1"), "item-1", localPath, UploadOpts{})
 
 	require.NoError(t, err)
@@ -3357,7 +3309,7 @@ func TestTransferManager_UploadFile_CanceledContextStopsAtTheHash(t *testing.T) 
 			return &graph.Item{ID: "unexpected"}, nil
 		},
 	}
-	tm := newTestTM(&tmSimpleDownloader{}, ul, nil)
+	tm := newTestTM(&tmMockDownloader{}, ul, nil)
 
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
@@ -3390,7 +3342,7 @@ func TestTransferManager_SessionUpload_UnreadableRecordWarnsAndStartsOver(t *tes
 	require.NoError(t, os.MkdirAll(store.filePath(driveStr, localPath), 0o700))
 
 	ul := newFreshSessionUploader(t)
-	tm := NewTransferManager(&tmSimpleDownloader{}, ul.uploader, store, logger)
+	tm := NewTransferManager(&tmMockDownloader{}, ul.uploader, store, logger)
 
 	result, err := tm.UploadFile(t.Context(), driveid.New("d1"), "parent1", "unreadable.bin", localPath, UploadOpts{})
 	require.NoError(t, err, "UploadFile")
@@ -3469,7 +3421,7 @@ func TestTransferManager_SessionUpload_RecordInAnOlderFormatStartsOver(t *testin
 		driveStr, localPath, recordedURL, fileHash, len(largeData)), sessionFilePerms))
 
 	ul := newFreshSessionUploader(t)
-	tm := NewTransferManager(&tmSimpleDownloader{}, ul.uploader, store, logger)
+	tm := NewTransferManager(&tmMockDownloader{}, ul.uploader, store, logger)
 
 	result, err := tm.UploadFile(t.Context(), driveid.New("d1"), "parent1", "older.bin", localPath, UploadOpts{})
 	require.NoError(t, err, "UploadFile")

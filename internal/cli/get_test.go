@@ -226,6 +226,12 @@ func (d failingDownloader) Download(_ context.Context, _ driveid.ID, _ string, w
 	return int64(n), err
 }
 
+func (d failingDownloader) DownloadRange(
+	context.Context, driveid.ID, string, io.Writer, int64, graph.DownloadVersion,
+) (int64, error) {
+	return 0, errors.New("no attempt here resumes a partial file")
+}
+
 // A single get whose download fails for a reason that is not local, an
 // integrity mismatch or a transport error, names the remote file it was
 // working on once, the way a single put names its remote path, and no local

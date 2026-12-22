@@ -21,26 +21,6 @@ import (
 // the item instead (sync replans; put reports it).
 var ErrUploadSessionInvalidated = errors.New("the file changed on OneDrive while it was being uploaded")
 
-// SessionCanceler cancels a server-side upload session. Satisfied by
-// *graph.Client and type-asserted from the uploader.
-type SessionCanceler interface {
-	CancelUploadSession(ctx context.Context, session *graph.UploadSession) error
-}
-
-// sessionTransport is what a persisted upload needs from the uploader once
-// the session exists. SessionUploader and ItemSessionUploader both provide
-// it.
-type sessionTransport interface {
-	UploadFromSession(
-		ctx context.Context, session *graph.UploadSession,
-		content io.ReaderAt, totalSize int64, progress graph.ProgressFunc,
-	) (*graph.Item, error)
-	ResumeUpload(
-		ctx context.Context, session *graph.UploadSession,
-		content io.ReaderAt, totalSize int64, progress graph.ProgressFunc,
-	) (*graph.Item, error)
-}
-
 // persistedUpload is one resumable upload whose session is recorded in the
 // SessionStore under key.
 type persistedUpload struct {
@@ -61,7 +41,6 @@ type persistedUpload struct {
 	// createdItem is the empty item this create made (ID and creation eTag),
 	// once known.
 	createdItem *graph.Item
-	sessions    sessionTransport
 	// sent describes the upload for verification and adoption.
 	sent uploadedContent
 }
@@ -339,7 +318,7 @@ func (tm *TransferManager) persistedSessionUploadOnce(ctx context.Context, up *p
 		)
 	}
 
-	item, err := up.sessions.UploadFromSession(ctx, session, up.content, up.size, up.progress)
+	item, err := tm.uploads.UploadFromSession(ctx, session, up.content, up.size, up.progress)
 	if err == nil {
 		tm.deleteSession(driveStr, up.key)
 		return item, nil
@@ -395,7 +374,7 @@ func (tm *TransferManager) resumePersistedSession(
 		UploadURL: graph.UploadURL(rec.SessionURL), ExpirationTime: rec.ExpiresAt, ItemID: rec.ItemID,
 	}
 
-	item, resumeErr := up.sessions.ResumeUpload(ctx, session, up.content, up.size, up.progress)
+	item, resumeErr := tm.uploads.ResumeUpload(ctx, session, up.content, up.size, up.progress)
 	if resumeErr == nil {
 		tm.deleteSession(driveStr, up.key)
 		return item, true, nil
@@ -531,7 +510,7 @@ func committedByThisUpload(sent uploadedContent, item *graph.Item) bool {
 }
 
 // removePlaceholder removes the empty item a create made once its upload
-// failed, through the uploader's PlaceholderRemover: that reads the item and
+// failed, through the uploader's RemoveEmptyItem: that reads the item and
 // deletes it only while it is still empty, conditional on the eTag just read,
 // and reads again when the delete answers 412 (R-5.6.14). The creation eTag
 // does not work for this: opening and canceling an upload session on the
@@ -544,16 +523,14 @@ func committedByThisUpload(sent uploadedContent, item *graph.Item) bool {
 // identifies when one was written (R-5.6.15), and a removal that failed
 // reports the item as not removed.
 func (tm *TransferManager) removePlaceholder(ctx context.Context, driveID driveid.ID, itemID string) bool {
-	remover, ok := tm.uploads.(PlaceholderRemover)
-	if !ok || itemID == "" {
-		tm.logger.Debug("the uploader cannot remove the empty file a failed upload created", slog.String("item_id", itemID))
+	if itemID == "" {
 		return false
 	}
 
 	removeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), placeholderRemovalTimeout)
 	defer cancel()
 
-	removed, err := remover.RemoveEmptyItem(removeCtx, driveID, itemID)
+	removed, err := tm.uploads.RemoveEmptyItem(removeCtx, driveID, itemID)
 	if err != nil {
 		tm.logger.Debug("couldn't remove the empty file a failed upload created",
 			slog.String("item_id", itemID),
@@ -613,15 +590,14 @@ func (tm *TransferManager) DropUploadSessions(ctx context.Context, localPaths []
 func (tm *TransferManager) dropSession(ctx context.Context, driveID, key string, uploadURL graph.UploadURL) {
 	tm.deleteSession(driveID, key)
 
-	canceler, ok := tm.uploads.(SessionCanceler)
-	if !ok || uploadURL == "" {
+	if uploadURL == "" {
 		return
 	}
 
 	cancelCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), graph.SessionCancelTimeout)
 	defer cancel()
 
-	if err := canceler.CancelUploadSession(cancelCtx, &graph.UploadSession{UploadURL: uploadURL}); err != nil {
+	if err := tm.uploads.CancelUploadSession(cancelCtx, &graph.UploadSession{UploadURL: uploadURL}); err != nil {
 		// Debug only: the session expires on its own; the user cannot act.
 		tm.logger.Debug("couldn't cancel a dropped upload session",
 			slog.String("key", key),

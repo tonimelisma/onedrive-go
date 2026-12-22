@@ -56,7 +56,7 @@ func TestTransferManager_DropUploadSessions_DropsBothKeysAndCancelsEachOnce(t *t
 	other := filepath.Join(dir, "sync", "other.bin")
 	urls := seedDropSessionRecords(t, store, givenUp, other)
 	ul := &tmMockUploader{}
-	tm := newTestTM(&tmSimpleDownloader{}, ul, store)
+	tm := newTestTM(&tmMockDownloader{}, ul, store)
 
 	dropped, err := tm.DropUploadSessions(t.Context(), []string{givenUp})
 	require.NoError(t, err)
@@ -87,7 +87,7 @@ func TestTransferManager_DropUploadSessions_AFailedCancelStillDropsTheRecord(t *
 	givenUp := filepath.Join(dir, "sync", "big.bin")
 	urls := seedDropSessionRecords(t, store, givenUp, filepath.Join(dir, "sync", "other.bin"))
 	ul := &failingCancelUploader{}
-	tm := newTestTM(&tmSimpleDownloader{}, ul, store)
+	tm := newTestTM(&tmMockDownloader{}, ul, store)
 
 	dropped, err := tm.DropUploadSessions(t.Context(), []string{givenUp})
 	require.NoError(t, err)
@@ -106,11 +106,11 @@ func TestTransferManager_DropUploadSessions_NothingToDrop(t *testing.T) {
 	t.Parallel()
 
 	ul := &tmMockUploader{}
-	dropped, err := newTestTM(&tmSimpleDownloader{}, ul, nil).DropUploadSessions(t.Context(), []string{"/sync/a.bin"})
+	dropped, err := newTestTM(&tmMockDownloader{}, ul, nil).DropUploadSessions(t.Context(), []string{"/sync/a.bin"})
 	require.NoError(t, err)
 	assert.Zero(t, dropped)
 
-	dropped, err = newTestTM(&tmSimpleDownloader{}, ul, NewSessionStore(t.TempDir(), slog.Default())).DropUploadSessions(t.Context(), nil)
+	dropped, err = newTestTM(&tmMockDownloader{}, ul, NewSessionStore(t.TempDir(), slog.Default())).DropUploadSessions(t.Context(), nil)
 	require.NoError(t, err)
 	assert.Zero(t, dropped)
 	assert.Empty(t, ul.canceledSessions)

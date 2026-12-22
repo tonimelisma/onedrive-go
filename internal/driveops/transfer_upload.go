@@ -142,8 +142,6 @@ func validateUploadExpectedHash(opts UploadOpts, localPath, localHash string) er
 
 func (tm *TransferManager) uploadGraphItem(
 	ctx context.Context,
-	su SessionUploader,
-	hasSessionUploader bool,
 	content io.ReaderAt,
 	driveID driveid.ID,
 	parentID string,
@@ -156,24 +154,19 @@ func (tm *TransferManager) uploadGraphItem(
 	onCreated func(itemID, createdETag string) error,
 	sent uploadedContent,
 ) (*graph.Item, error) {
-	if size > persistedSessionMinSize && tm.sessionStore != nil && hasSessionUploader {
+	if size > persistedSessionMinSize && tm.sessionStore != nil {
 		item, err := tm.persistedSessionUpload(ctx, &persistedUpload{
 			target:  uploadTarget{driveID: driveID, parentID: parentID, name: name},
 			key:     localPath,
 			content: content, localPath: localPath, localHash: localHash, size: size, progress: progress,
 			create: func() (*graph.UploadSession, error) {
-				return su.CreateUploadSession(ctx, driveID, parentID, name, size, mtime)
+				return tm.uploads.CreateUploadSession(ctx, driveID, parentID, name, size, mtime)
 			},
 			onCreated: onCreated,
 			createForCreated: func(itemID, createdETag string) (*graph.UploadSession, error) {
-				isu, ok := tm.uploads.(ItemSessionUploader)
-				if !ok {
-					return nil, errors.New("uploader cannot open a session for an existing item")
-				}
-				return isu.CreateUploadSessionForItem(ctx, driveID, itemID, createdETag, size, mtime)
+				return tm.uploads.CreateUploadSessionForItem(ctx, driveID, itemID, createdETag, size, mtime)
 			},
-			sessions: su,
-			sent:     sent,
+			sent: sent,
 		})
 		return item, err
 	}
@@ -183,8 +176,8 @@ func (tm *TransferManager) uploadGraphItem(
 		slog.Int64("size", size),
 		slog.Bool("session_store", tm.sessionStore != nil),
 	)
-	if creating, ok := tm.uploads.(CreatingUploader); ok && onCreated != nil {
-		item, err := creating.UploadCreating(ctx, driveID, parentID, name, content, size, mtime, progress,
+	if onCreated != nil {
+		item, err := tm.uploads.UploadCreating(ctx, driveID, parentID, name, content, size, mtime, progress,
 			func(created *graph.Item) error { return onCreated(created.ID, created.ETag) })
 
 		return tm.uploadedItemOrError(localPath, item, err)
@@ -307,8 +300,8 @@ func (tm *TransferManager) prepareUploadSource(
 }
 
 // UploadFile uploads a local file to OneDrive. For large files when a
-// SessionStore and SessionUploader are available, the upload session is
-// persisted for cross-crash resume.
+// SessionStore is available, the upload session is persisted for cross-crash
+// resume.
 func (tm *TransferManager) UploadFile(
 	ctx context.Context, driveID driveid.ID, parentID, name, localPath string, opts UploadOpts,
 ) (*UploadResult, error) {
@@ -331,15 +324,11 @@ func (tm *TransferManager) UploadFile(
 	}
 	defer src.file.Close() //nolint:errcheck // the file is opened read-only for upload; there is nothing buffered to flush
 
-	// For large files with session store + SessionUploader, use session-based upload.
-	su, hasSU := tm.uploads.(SessionUploader)
 	sent := uploadedContent{
 		size: src.size, quickXorHash: src.hash, name: name, mtime: src.mtime, planETag: opts.PlannedRemoteETag,
 	}
 	item, err := tm.uploadGraphItem(
 		ctx,
-		su,
-		hasSU,
 		validatingReaderAt{ReaderAt: src.file, Validate: opts.ValidateSourceBeforeRead},
 		driveID,
 		parentID,
@@ -366,7 +355,7 @@ func (tm *TransferManager) UploadFile(
 }
 
 // UploadFileToItem overwrites an existing remote file identified by item ID.
-// For large files when a SessionStore and ItemSessionUploader are available,
+// For large files when a SessionStore is available,
 // the upload session is persisted for cross-crash resume.
 func (tm *TransferManager) UploadFileToItem(
 	ctx context.Context, driveID driveid.ID, itemID, localPath string, opts UploadOpts,
@@ -433,26 +422,18 @@ func (tm *TransferManager) uploadExistingItem(
 	ifMatch string,
 	sent uploadedContent,
 ) (*graph.Item, error) {
-	sessionUploader, hasSessionUploader := tm.uploads.(ItemSessionUploader)
-	itemUploader, hasItemUploader := tm.uploads.(ItemUploader)
-
-	if size > persistedSessionMinSize && tm.sessionStore != nil && hasSessionUploader {
+	if size > persistedSessionMinSize && tm.sessionStore != nil {
 		item, err := tm.persistedSessionUpload(ctx, &persistedUpload{
 			target:  uploadTarget{driveID: driveID, itemID: itemID},
 			key:     existingItemSessionKey(localPath, itemID),
 			content: content, localPath: localPath, localHash: localHash, size: size, progress: progress,
 			create: func() (*graph.UploadSession, error) {
-				return sessionUploader.CreateUploadSessionForItem(ctx, driveID, itemID, ifMatch, size, mtime)
+				return tm.uploads.CreateUploadSessionForItem(ctx, driveID, itemID, ifMatch, size, mtime)
 			},
-			sessions: sessionUploader,
-			sent:     sent,
+			sent: sent,
 		})
 
 		return item, err
-	}
-
-	if !hasItemUploader {
-		return nil, errors.New("sending the file: the uploader does not support item-ID overwrite")
 	}
 
 	tm.logger.Debug("uploading without a resumable record",
@@ -460,7 +441,7 @@ func (tm *TransferManager) uploadExistingItem(
 		slog.Int64("size", size),
 		slog.Bool("session_store", tm.sessionStore != nil),
 	)
-	item, err := itemUploader.UploadToItem(ctx, driveID, itemID, ifMatch, content, size, mtime, progress)
+	item, err := tm.uploads.UploadToItem(ctx, driveID, itemID, ifMatch, content, size, mtime, progress)
 
 	return tm.uploadedItemOrError(localPath, item, err)
 }

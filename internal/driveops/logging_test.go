@@ -74,7 +74,7 @@ func TestDownloadToFile_LeavesItsStartDecisionAndOutcome(t *testing.T) {
 	content := []byte("hello")
 	for _, tc := range []struct {
 		name     string
-		download *tmSimpleDownloader
+		download *tmMockDownloader
 		fail     bool
 		want     []wantRecord
 	}{
@@ -91,7 +91,7 @@ func TestDownloadToFile_LeavesItsStartDecisionAndOutcome(t *testing.T) {
 		},
 		{
 			name: "a download that fails",
-			download: &tmSimpleDownloader{downloadFn: func(context.Context, driveid.ID, string, io.Writer) (int64, error) {
+			download: &tmMockDownloader{downloadFn: func(context.Context, driveid.ID, string, io.Writer) (int64, error) {
 				return 0, errors.New("refused")
 			}},
 			fail: true,
@@ -191,7 +191,7 @@ func TestUploadFileToItem_LeavesItsSessionDecisionAndOutcome(t *testing.T) {
 					return &graph.Item{ID: "item-1", Size: 1, QuickXorHash: "before", ETag: "live"}, nil
 				},
 			}}
-			tm := NewTransferManager(&tmSimpleDownloader{}, ul, store, logger)
+			tm := NewTransferManager(&tmMockDownloader{}, ul, store, logger)
 			_, err := tm.UploadFileToItem(t.Context(), driveid.New("d1"), "item-1", localPath, UploadOpts{IfMatch: "live"})
 			require.NoError(t, err)
 

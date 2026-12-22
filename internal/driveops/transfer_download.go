@@ -796,11 +796,10 @@ func downloadPartialName(base, versionTag string) string {
 }
 
 // downloadToPartial streams a remote file to a .partial file while computing
-// the QuickXorHash. When allowResume is set, the partial already holds bytes
-// of this remote version (its name is version-tagged) and the downloader
-// supports range requests, it resumes from the existing file. A partial with
-// no version to bind to is never resumed: for a hashless item nothing would
-// catch a splice of two versions.
+// the QuickXorHash. When allowResume is set and the partial already holds
+// bytes of this remote version (its name is version-tagged), it resumes from
+// the existing file. A partial with no version to bind to is never resumed:
+// for a hashless item nothing would catch a splice of two versions.
 //
 // The .partial file is opened before stat to avoid a TOCTOU race where the
 // file could be deleted between stat and open. If open fails with
@@ -812,7 +811,6 @@ func (tm *TransferManager) downloadToPartial(
 	ctx context.Context, driveID driveid.ID, itemID, partialPath string, opts DownloadOpts, resumable, allowResume bool,
 ) (string, int64, error) {
 	version := downloadVersion(opts)
-	rd, canRange := tm.downloads.(RangeDownloader)
 
 	freshBecause := ""
 	switch {
@@ -820,8 +818,6 @@ func (tm *TransferManager) downloadToPartial(
 		freshBecause = "a stuck write holds the file's own partial"
 	case !allowResume:
 		freshBecause = "the attempt before did not match"
-	case !canRange:
-		freshBecause = "the downloader cannot resume"
 	case version.QuickXorHash == "" && version.ETag == "":
 		freshBecause = "the remote version is not known"
 	default:
@@ -837,7 +833,7 @@ func (tm *TransferManager) downloadToPartial(
 						slog.Any("error", closeErr))
 				}
 			} else {
-				return tm.resumeDownloadFromFile(ctx, driveID, itemID, rd, f, partialPath, info.Size(), opts)
+				return tm.resumeDownloadFromFile(ctx, driveID, itemID, f, partialPath, info.Size(), opts)
 			}
 		} else if errors.Is(openErr, os.ErrNotExist) {
 			freshBecause = "there is no partial"
@@ -944,7 +940,7 @@ func (tm *TransferManager) freshDownload(
 // the file and passes it to avoid a TOCTOU race.
 func (tm *TransferManager) resumeDownloadFromFile(
 	ctx context.Context, driveID driveid.ID, itemID string,
-	rd RangeDownloader, f *os.File, partialPath string, existingSize int64, opts DownloadOpts,
+	f *os.File, partialPath string, existingSize int64, opts DownloadOpts,
 ) (string, int64, error) {
 	tm.logger.Debug("resuming download from partial file",
 		slog.String("path", partialPath),
@@ -952,7 +948,7 @@ func (tm *TransferManager) resumeDownloadFromFile(
 	)
 
 	sink := tm.newPartialSink(opts, f, partialPath, f, existingSize)
-	n, err := rd.DownloadRange(ctx, driveID, itemID, sink, existingSize, downloadVersion(opts))
+	n, err := tm.downloads.DownloadRange(ctx, driveID, itemID, sink, existingSize, downloadVersion(opts))
 	if sink.isAbandoned() {
 		// The stuck write owns the file and the partial now (partialSink).
 		return "", 0, fmt.Errorf("resuming the download: %w", sink.failure(err))

@@ -34,6 +34,8 @@ func (m *ExecutorMockDownloader) Download(ctx context.Context, driveID driveid.I
 }
 
 type ExecutorMockUploader struct {
+	noUploadSessions
+	noItemReads
 	// RawResponse returns uploadFn's item as is instead of a faithful one,
 	// to model a server that stored something other than what was sent.
 	RawResponse    bool

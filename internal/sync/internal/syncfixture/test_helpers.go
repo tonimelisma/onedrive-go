@@ -29,6 +29,8 @@ import (
 )
 
 type EngineMockClient struct {
+	noUploadSessions
+
 	// DeltaFetcher
 	DeltaFn                 func(ctx context.Context, driveID driveid.ID, token string) (*graph.DeltaPage, error)
 	socketIOEndpointFn      func(ctx context.Context, driveID driveid.ID) (*graph.SocketIOEndpoint, error)
@@ -128,8 +130,8 @@ func (m *EngineMockClient) ListChildren(ctx context.Context, driveID driveid.ID,
 
 // GetChildByName answers a read of one name from the folder ListChildren
 // holds, as Graph answers it (ChildNamed). With ListChildrenPages it makes
-// the mock the transfer manager's driveops.ItemReader and the sync item
-// client.
+// the mock an uploader the transfer manager can read items back through, and
+// the sync item client.
 func (m *EngineMockClient) GetChildByName(ctx context.Context, driveID driveid.ID, parentID, name string) (*graph.Item, error) {
 	children, err := m.ListChildren(ctx, driveID, parentID)
 	if err != nil {

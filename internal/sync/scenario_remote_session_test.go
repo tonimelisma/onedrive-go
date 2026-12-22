@@ -22,9 +22,8 @@ import (
 )
 
 // Resumable upload sessions in the scenario fake. driveops sends a file above
-// 4 MiB through a recorded session when its uploader offers one
-// (driveops.SessionUploader, ItemSessionUploader), and EngineMockClient does
-// not: without these, scenario, chaos and model tests never ran the large-file
+// 4 MiB through a recorded session, which EngineMockClient refuses: without
+// these, scenario, chaos and model tests never ran the large-file
 // route, where the session request of a new file fails after its create.
 // Content goes up in fragments and a session keeps what it accepted, so a
 // fault between two fragments leaves a part-uploaded session for a resume to
@@ -66,9 +65,7 @@ func scenarioSessionExpiry() time.Time {
 }
 
 // scenarioSessionClient is the scenario fake's client with Graph's upload
-// sessions. It is its own type because a method set cannot be optional: on
-// EngineMockClient itself, every engine test with a large file would change
-// route. Tests opt in with newScenarioSessionEngine.
+// sessions. Tests opt in with newScenarioSessionEngine.
 type scenarioSessionClient struct {
 	*syncfixture.EngineMockClient
 	t      *testing.T
@@ -78,11 +75,7 @@ type scenarioSessionClient struct {
 	chaos *chaosGraph
 }
 
-var (
-	_ driveops.SessionUploader     = (*scenarioSessionClient)(nil)
-	_ driveops.ItemSessionUploader = (*scenarioSessionClient)(nil)
-	_ driveops.SessionCanceler     = (*scenarioSessionClient)(nil)
-)
+var _ driveops.Uploader = (*scenarioSessionClient)(nil)
 
 func (r *moveScenarioRemote) sessionClient(t *testing.T) *scenarioSessionClient {
 	t.Helper()

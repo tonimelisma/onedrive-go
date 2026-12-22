@@ -23,14 +23,6 @@ import (
 // converged baseline.
 var ErrUploadVerificationFailed = errors.New("OneDrive stored different content than was uploaded")
 
-// ItemReader reads remote items back after a transfer: by ID, or by name in
-// a folder (ChildLookup). Satisfied by *graph.Client and type-asserted from
-// the Uploader, like the other optional transfer capabilities.
-type ItemReader interface {
-	GetItem(ctx context.Context, driveID driveid.ID, itemID string) (*graph.Item, error)
-	ChildLookup
-}
-
 // uploadTarget names where an upload's item lives: by item ID for an
 // overwrite, by parent ID plus name for a create.
 type uploadTarget struct {
@@ -296,13 +288,8 @@ func (tm *TransferManager) settleUploadedItem(
 // name OneDrive treats as the same; two such children and none spelled so are
 // not found. A folder that holds the name is not the upload's file.
 func (tm *TransferManager) lookupUploadTarget(ctx context.Context, target uploadTarget) (*graph.Item, error) {
-	reader, ok := tm.uploads.(ItemReader)
-	if !ok {
-		return nil, errors.New("uploader cannot read items back")
-	}
-
 	if target.itemID != "" {
-		item, err := reader.GetItem(ctx, target.driveID, target.itemID)
+		item, err := tm.uploads.GetItem(ctx, target.driveID, target.itemID)
 		if err != nil {
 			return nil, fmt.Errorf("reading item %s: %w", target.itemID, err)
 		}
@@ -310,7 +297,7 @@ func (tm *TransferManager) lookupUploadTarget(ctx context.Context, target upload
 		return item, nil
 	}
 
-	child, err := FindExistingChild(ctx, reader, target.driveID, target.parentID, target.name)
+	child, err := FindExistingChild(ctx, tm.uploads, target.driveID, target.parentID, target.name)
 	switch {
 	case err != nil:
 		return nil, fmt.Errorf("looking %q up in parent %s: %w", target.name, target.parentID, err)

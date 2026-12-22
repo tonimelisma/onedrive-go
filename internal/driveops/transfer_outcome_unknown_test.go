@@ -97,7 +97,7 @@ func TestUploadFile_FailedLookupAfterAnUncertainFinalFragmentIsAnUnknownOutcome(
 			localPath := filepath.Join(t.TempDir(), "a.txt")
 			require.NoError(t, os.WriteFile(localPath, []byte("small file"), 0o600))
 
-			_, err := newTestTM(&tmSimpleDownloader{}, ul, nil).UploadFile(
+			_, err := newTestTM(&tmMockDownloader{}, ul, nil).UploadFile(
 				t.Context(), driveid.New("d1"), "parent1", "a.txt", localPath, UploadOpts{})
 
 			requireOutcomeUnknownOfTheLookup(t, tc, err)
@@ -132,7 +132,7 @@ func TestSessionUpload_FailedLookupAfterAnUncertainFinalFragmentIsAnUnknownOutco
 				},
 			}
 
-			_, err := newTestTM(&tmSimpleDownloader{}, ul, store).UploadFile(
+			_, err := newTestTM(&tmMockDownloader{}, ul, store).UploadFile(
 				t.Context(), driveid.New("d1"), "parent1", "big.bin", localPath, UploadOpts{})
 
 			requireOutcomeUnknownOfTheLookup(t, tc, err)

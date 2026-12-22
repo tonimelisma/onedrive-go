@@ -42,8 +42,7 @@ func (u *CreatingTestUploader) GetItem(_ context.Context, _ driveid.ID, itemID s
 	return u.GetItemFunc(itemID)
 }
 
-// GetChildByName and ListChildrenPages make the uploader the transfer
-// manager's driveops.ItemReader; both refuse, as a create's outcome is looked
+// GetChildByName and ListChildrenPages refuse, as a create's outcome is looked
 // up by its item ID.
 func (u *CreatingTestUploader) GetChildByName(context.Context, driveid.ID, string, string) (*graph.Item, error) {
 	return nil, errors.New("a create's outcome is looked up by its item ID, never by its name")
