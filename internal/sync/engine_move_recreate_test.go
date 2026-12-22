@@ -4737,6 +4737,53 @@ func TestRunOnce_AFileRenamedHereOntoAFileDeletedHereWhileOneDriveRespelledIt(t 
 
 // Validates: R-2.17.1, R-2.17.6
 //
+// OneDrive moved a.txt into docs, made a folder at a.txt's path and moved docs
+// into it. Here a.txt holds the path of the new folder that docs lands in, and
+// lands in docs itself. Each waited for the other on every pass (model test
+// seed 5340185).
+func TestRunOnce_AFileWhosePathTakesTheFolderItMovedIntoMovesAsideFirst(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name, parent, at string
+	}{
+		{name: "straight into the folder", parent: "item-docs", at: "a.txt/docs/moved.txt"},
+		{name: "into a folder below it", parent: "item-sub", at: "a.txt/docs/sub/moved.txt"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			remote := newMoveScenarioRemote(driveid.New(syncfixture.EngineTestDriveID))
+			remote.addFile(t, "item-a", "root", "a.txt", "a\n")
+			remote.addFolder("item-docs", "root", "docs")
+			remote.addFolder("item-sub", "item-docs", "sub")
+			eng, syncRoot, logs := newRecreateScenarioEngine(t, remote)
+			downloadsBefore := remote.downloads
+
+			syncfixture.WriteLocalFile(t, syncRoot, "docs/new-here.txt", "new here\n")
+			remote.move("item-a", tc.parent, "moved.txt")
+			remote.addFolder("item-new", "root", "a.txt")
+			remote.addFile(t, "item-inside", "item-new", "inside.txt", "inside\n")
+			remote.move("item-docs", "item-new", "docs")
+
+			runScenarioUntilDone(t, eng)
+			want := map[string]string{
+				"a.txt": "/", "a.txt/inside.txt": "inside\n", "a.txt/docs": "/", "a.txt/docs/sub": "/",
+				"a.txt/docs/new-here.txt": "new here\n", tc.at: "a\n",
+			}
+			assert.Equal(t, want, remote.tree(), "OneDrive")
+			assert.Equal(t, want, harnessLocalTree(t, syncRoot), "this computer")
+			assert.Equal(t, tc.at, remote.pathOf("item-a"), "a.txt is still the item it was")
+			assert.Empty(t, remote.deletes)
+			assert.Equal(t, downloadsBefore+1, remote.downloads, "only the new file is downloaded")
+			assert.NotContains(t, logs.String(), "dependency cycle")
+			requireScenarioQuietPlan(t, eng)
+		})
+	}
+}
+
+// Validates: R-2.17.1, R-2.17.6
+//
 // Here x, which holds a folder photos, moved into a new x/photos, and
 // docs/a.txt beside it. On OneDrive x and its photos still hold the paths
 // of the two new folders x lands in, and x carries its photos along, so x

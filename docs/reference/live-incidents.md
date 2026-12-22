@@ -76,6 +76,7 @@ the product fix and the broader tests named, not on a dedicated test.
 | LI-20261221-35 | The watch model's storm outlasted the watch's start | fixed | test bug | 2026-12-22 | no |
 | LI-20261221-36 | A folder moved below new folders at its own path and at the path of a folder in it never moved on OneDrive | fixed | product bug | 2026-12-22 | no |
 | LI-20261221-37 | A new file at the path of one OneDrive deleted unseen waited a day and was called a second item of its name | fixed | product bug | 2026-12-22 | no |
+| LI-20261221-38 | A folder moved into a new folder at the path of a file it now holds was never moved here | fixed | product bug | 2026-12-22 | no |
 | LI-20261221-30 | A file leaving a moving folder for the path of a file that follows the folder closed a cycle dropped on every pass | fixed | product bug | 2026-12-21 | no |
 | LI-20261221-40 | A folder OneDrive moved to the path of a folder replaced with a file here was deleted for the file | fixed | product bug | 2026-12-22 | no |
 | LI-20261221-19 | A file OneDrive made where a file moved away here was planned for deletion with its folder | fixed | product bug | 2026-12-21 | no |
@@ -319,6 +320,20 @@ the product fix and the broader tests named, not on a dedicated test.
 - Fix: a baseline update that carries an old path is a re-key whatever that
   path is (`TestRunOnce_ARekeyOntoItsOwnPathRecordsNoUnseenEdit`,
   `TestPublicationMutation_ARekeyRecordsNoUnseenEdit`).
+
+## LI-20261221-38: A folder moved into a new folder at the path of a file it now holds was never moved here
+
+- Seen: seed 5340185 of `TestRunOnce_RandomizedBidirectionalEditsConverge` and
+  `TestModel_CrashAtSeededPointsRecovers` in the Linux seed sweeps of
+  2026-12-22, on `main` too: "sync did not converge". It fails on every replay.
+- Evidence: "move waits for the next pass" for the same two items on each of
+  eight syncs, with nothing else left that could run.
+- Cause: OneDrive moved the file into `docs`, made a folder at the path of the
+  file and moved `docs` into it. Here `docs` could not land while the file held
+  the path of the new folder, and the file waited for `docs`, below which it
+  lands.
+- Fix: the file moves aside first (`parkOneHolderBelowItsOwnLanding`,
+  `TestRunOnce_AFileWhosePathTakesTheFolderItMovedIntoMovesAsideFirst`).
 
 ## LI-20261221-37: A new file at the path of one OneDrive deleted unseen waited a day and was called a second item of its name
 

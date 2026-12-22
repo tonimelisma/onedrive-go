@@ -776,6 +776,13 @@ item waits for the pass after `Y`'s move, which moves it aside there
 `TestRunOnce_AnItemMovedIntoANewFolderAtItsOwnPathMovesAsideFirst`,
 `TestRunOnce_AFolderMovedIntoTheFolderThatTakesItsPathConvergesWithAnEditInIt`,
 `TestRunOnce_NothingIsMadeInAFolderMovingAsideForTheNewFolderAtItsPath`).
+A file here whose path a new folder takes on OneDrive, when that folder holds a
+folder the file itself moved into (OneDrive moved `a.txt` into `docs`, made a
+folder `a.txt` and moved `docs` into it), moves aside first as well: `docs`
+cannot land while the file holds the new folder's path, and the file lands
+below `docs`, so both waited on every pass (`parkOneHolderBelowItsOwnLanding`,
+`TestRunOnce_AFileWhosePathTakesTheFolderItMovedIntoMovesAsideFirst`). On
+OneDrive the same wait is broken the same way (`parkedFirst`).
 On both sides a move into a chain of new folders (`x` and `x/sub`) is held by the
 item at the first path above its new folders that a synced item holds: looked
 for at `x/sub` alone, `f`'s move into it would be planned after `x`'s and
