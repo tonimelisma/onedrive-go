@@ -4737,6 +4737,51 @@ func TestRunOnce_AFileRenamedHereOntoAFileDeletedHereWhileOneDriveRespelledIt(t 
 
 // Validates: R-2.17.1, R-2.17.6
 //
+// Here x, which holds a folder photos, moved into a new x/photos, and
+// docs/a.txt beside it. On OneDrive x and its photos still hold the paths
+// of the two new folders x lands in, and x carries its photos along, so x
+// moves aside first. Only the photos below x was seen to hold the path, which
+// follows x, so x waited for it and everything below x waited for x, on every
+// pass (model test seed 3540037).
+func TestRunOnce_AFolderMovedBelowNewFoldersAtItsOwnAndItsChildsPathMovesOnOneDrive(t *testing.T) {
+	t.Parallel()
+
+	remote := newMoveScenarioRemote(driveid.New(syncfixture.EngineTestDriveID))
+	remote.addFolder("item-docs", "root", "docs")
+	remote.addFile(t, "item-a", "item-docs", "a.txt", "a\n")
+	remote.addFolder("item-x", "root", "x")
+	remote.addFile(t, "item-b", "item-x", "b.txt", "b\n")
+	remote.addFolder("item-photos", "item-x", "photos")
+	remote.addFile(t, "item-c", "item-photos", "c.txt", "c\n")
+	eng, syncRoot, logs := newRecreateScenarioEngine(t, remote)
+	downloadsBefore := remote.downloads
+
+	local := scenarioLocalPath(syncRoot)
+	require.NoError(t, os.Rename(local("x"), local("docs/old-x")))
+	require.NoError(t, os.Mkdir(local("x"), 0o700))
+	require.NoError(t, os.Mkdir(local("x/photos"), 0o700))
+	require.NoError(t, os.Rename(local("docs/old-x"), local("x/photos/old-x")))
+	require.NoError(t, os.Rename(local("docs/a.txt"), local("x/photos/a.txt")))
+
+	runScenarioUntilDone(t, eng)
+	want := map[string]string{
+		"docs": "/", "x": "/", "x/photos": "/", "x/photos/a.txt": "a\n", "x/photos/old-x": "/", "x/photos/old-x/b.txt": "b\n",
+		"x/photos/old-x/photos": "/", "x/photos/old-x/photos/c.txt": "c\n",
+	}
+	assert.Equal(t, want, remote.tree(), "OneDrive")
+	assert.Equal(t, want, harnessLocalTree(t, syncRoot), "this computer")
+	assert.Equal(t, "x/photos/old-x", remote.pathOf("item-x"))
+	assert.Equal(t, "x/photos/old-x/photos", remote.pathOf("item-photos"))
+	assert.Equal(t, "x/photos/a.txt", remote.pathOf("item-a"))
+	assert.Empty(t, remote.deletes)
+	assert.Zero(t, remote.uploads)
+	assert.Equal(t, downloadsBefore, remote.downloads)
+	assert.NotContains(t, logs.String(), "dependency cycle")
+	requireScenarioQuietPlan(t, eng)
+}
+
+// Validates: R-2.17.1, R-2.17.6
+//
 // Here docs/notes.txt moved out of docs/q to docs/kept.txt, and q was made
 // again with a new notes.txt in it, while OneDrive renamed docs to papers. q
 // is at its path under the folder it was in on both sides, so it follows

@@ -473,6 +473,7 @@ func runOnceScenarios() []func(*testing.T) {
 		TestRunOnce_AFolderMakesWayBesideTheFolderOneDriveRespelled,
 		TestRunOnce_AFolderMovedBackOntoANewFileKeepsTheFileAsAConflictCopy,
 		TestRunOnce_AFolderMadeAgainHereFollowsTheFolderOneDriveMoved,
+		TestRunOnce_AFolderMovedBelowNewFoldersAtItsOwnAndItsChildsPathMovesOnOneDrive,
 		TestRunOnce_AMoveIntoAFolderLeavingWaitsForTheRowThatFollowsIt,
 		TestRunOnce_AFolderOneDriveMovedToAPathReplacedHereIsNotDeleted,
 		TestRunOnce_AFileOneDriveMovedToAPathReplacedHereIsNotDeleted,
