@@ -164,6 +164,30 @@ func TestTrash_OrphanItemIsListedAndKept(t *testing.T) {
 	assert.Contains(t, err.Error(), filepath.Join(orphanDir, "item"), "the user is told where the file is")
 }
 
+// Validates: R-6.4.9
+//
+// A record that does not say its file is committed never lets the purge
+// delete the file: one without a state read as committed, and one without a
+// time as older than any retention.
+func TestTrash_ARecordWithoutAStateIsKeptAsAnOrphan(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	trash := Open(dir, nil)
+	entryDir := filepath.Join(dir, "20200101T000000.000000000Z-abcd")
+	require.NoError(t, os.MkdirAll(entryDir, 0o700))
+	require.NoError(t, os.WriteFile(filepath.Join(entryDir, itemName), []byte("x"), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(entryDir, entryFileName), []byte("{}"), 0o600))
+
+	removed, err := trash.Purge()
+	require.NoError(t, err)
+	assert.Zero(t, removed)
+	entries, err := trash.List()
+	require.NoError(t, err)
+	require.Len(t, entries, 1)
+	assert.Equal(t, StateOrphan, entries[0].State)
+}
+
 // forceCrossFilesystem makes every move of trash into a sync folder fail as a
 // move across filesystems does, so a restore takes its copy path.
 func forceCrossFilesystem(trash *Trash) {

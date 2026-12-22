@@ -608,21 +608,19 @@ func (t *Trash) scanEntry(dirEntry os.DirEntry) scannedEntry {
 	}
 	found.entry.ID = id
 	found.entry.ItemPath = itemPath
-	if found.entry.State == "" {
-		found.entry.State = StateCommitted
-	}
 	return found
 }
 
-// readRecord reads an entry's entry.json; a missing or unreadable record is
-// reported as absent, which makes a directory with a file an orphan.
+// readRecord reads an entry's entry.json; a missing or unreadable record, or
+// one without a state, is reported as absent, which makes a directory with a
+// file an orphan: only a record that says so is committed, and purged.
 func (t *Trash) readRecord(id string) (Entry, bool) {
 	data, err := localpath.ReadFile(filepath.Join(t.dir, id, entryFileName))
 	if err != nil {
 		return Entry{}, false
 	}
 	var entry Entry
-	if err := json.Unmarshal(data, &entry); err != nil {
+	if err := json.Unmarshal(data, &entry); err != nil || entry.State == "" {
 		return Entry{}, false
 	}
 	return entry, true
