@@ -463,7 +463,7 @@ func (s *SyncStore) processObservedItem(ctx context.Context, tx sqlTxRunner, ite
 	}
 
 	if item.IsDeleted {
-		if err := deleteObservedRemoteStateTree(ctx, tx, item, existing); err != nil {
+		if err := deleteRemoteStateTreeTx(ctx, tx, existing.ItemID, existing.Path, existing.ItemType); err != nil {
 			return err
 		}
 		return forgetBaselineForReuploadTx(ctx, tx, item)
@@ -537,25 +537,25 @@ func forgetBaselineForReuploadTx(ctx context.Context, tx sqlTxRunner, item *sync
 	return nil
 }
 
-// deleteObservedRemoteStateTree removes a deleted item's row and, for a
-// folder, its subtree, then hands the freed path to a shadowed twin.
-func deleteObservedRemoteStateTree(
-	ctx context.Context, tx sqlTxRunner, item *syncdomain.ObservedItem, existing *syncdomain.RemoteStateRow,
+// deleteRemoteStateTreeTx removes a deleted item's row and, for a folder, its
+// subtree, then hands the freed path to a shadowed twin.
+func deleteRemoteStateTreeTx(
+	ctx context.Context, tx sqlTxRunner, itemID, itemPath string, itemType syncdomain.ItemType,
 ) error {
-	if err := deleteObservedRemoteState(ctx, tx, item, existing.Path); err != nil {
-		return err
+	if _, err := tx.ExecContext(ctx, `DELETE FROM remote_state WHERE item_id = ?`, itemID); err != nil {
+		return fmt.Errorf("syncstore: deleting remote_state for %s: %w", itemPath, err)
 	}
-	if existing.ItemType == syncdomain.ItemTypeFolder {
+	if itemType == syncdomain.ItemTypeFolder {
 		// Delta reports a deleted folder as one item, like a moved one.
 		// Left behind, a child that was never downloaded stayed in
 		// remote_state forever: status showed "Remote changes: 1 item"
 		// and "Syncing" for a folder that no longer existed.
-		if err := deleteRemoteStateSubtreeTx(ctx, tx, existing.Path); err != nil {
+		if err := deleteRemoteStateSubtreeTx(ctx, tx, itemPath); err != nil {
 			return err
 		}
 	}
 
-	return promoteRemoteTwinTx(ctx, tx, existing.Path)
+	return promoteRemoteTwinTx(ctx, tx, itemPath)
 }
 
 // followObservedPathChangeTx moves a renamed or moved folder's subtree with
@@ -596,24 +596,9 @@ func (s *SyncStore) insertObservedRemoteState(ctx context.Context, tx sqlTxRunne
 	return s.insertRemoteState(ctx, tx, item)
 }
 
-func deleteObservedRemoteState(
-	ctx context.Context,
-	tx sqlTxRunner,
-	item *syncdomain.ObservedItem,
-	existingPath string,
-) error {
-	if _, err := tx.ExecContext(ctx,
-		`DELETE FROM remote_state WHERE item_id = ?`,
-		item.ItemID,
-	); err != nil {
-		return fmt.Errorf("syncstore: deleting remote_state for %s: %w", existingPath, err)
-	}
-
-	return nil
-}
-
 // ForgetRemoteItem removes itemID, and its subtree when it is a folder, from
-// remote_state after a live read proved it gone.
+// remote_state after a live read proved it gone. A twin that waited for its
+// path takes it, as after a delete OneDrive reported.
 func (s *SyncStore) ForgetRemoteItem(ctx context.Context, itemID string) (err error) {
 	tx, err := beginPerfTx(ctx, s.db)
 	if err != nil {
@@ -641,13 +626,11 @@ func (s *SyncStore) ForgetRemoteItem(ctx context.Context, itemID string) (err er
 	if err != nil {
 		return fmt.Errorf("syncstore: reading remote_state of %s at %s: %w", itemID, path, err)
 	}
-	if _, err := tx.ExecContext(ctx, `DELETE FROM remote_state WHERE item_id = ?`, itemID); err != nil {
-		return fmt.Errorf("syncstore: deleting remote_state for %s: %w", path, err)
+	if err := deleteRemoteStateTreeTx(ctx, tx, itemID, path, parsed); err != nil {
+		return err
 	}
-	if parsed == syncdomain.ItemTypeFolder {
-		if err := deleteRemoteStateSubtreeTx(ctx, tx, path); err != nil {
-			return err
-		}
+	if err := s.reconcileRemoteTwinIssuesTx(ctx, tx); err != nil {
+		return err
 	}
 
 	if err := tx.Commit(); err != nil {
