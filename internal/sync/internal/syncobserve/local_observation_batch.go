@@ -14,16 +14,16 @@ import (
 type LocalObservation struct {
 	Kind localObservationKind
 
-	// rows are the patch's upserts, or every row of the snapshot's scan.
+	// Rows are the patch's upserts, or every row of the snapshot's scan.
 	Rows []syncdomain.LocalStateRow
 	// DeletedPrefixes are the patch's deletes. Every local delete removes the
 	// path's whole subtree (a path is its own prefix), so there is no
 	// separate list of exact deletes.
 	DeletedPrefixes []string
-	// dirty asks the patch's apply to mark the runtime dirty.
+	// Dirty asks the patch's apply to mark the runtime dirty.
 	Dirty bool
 
-	// findings and crossedMounts are the snapshot's scan findings (the whole
+	// Findings and crossedMounts are the snapshot's scan findings (the whole
 	// set, the empty one included) and the mount points it crossed.
 	Findings      []syncdomain.SkippedItem
 	CrossedMounts []string

@@ -55,12 +55,12 @@ const (
 // LocalSnapshotCommit is what one full local scan commits.
 type LocalSnapshotCommit struct {
 	Rows []syncdomain.LocalStateRow
-	// findings, when not nil, is the scan's whole finding set; it is
+	// Findings, when not nil, is the scan's whole finding set; it is
 	// reconciled before the rows are replaced.
 	Findings *syncdomain.ObservationFindingsBatch
-	// bind, when not nil, is recorded as the sync folder's identity.
+	// Bind, when not nil, is recorded as the sync folder's identity.
 	Bind *synctree.RootIdentity
-	// crossedMounts are the mount points the scan crossed.
+	// CrossedMounts are the mount points the scan crossed.
 	CrossedMounts []string
 }
 
@@ -68,9 +68,9 @@ type LocalSnapshotCommit struct {
 type LocalSnapshotCommitResult struct {
 	RowsChanged     bool
 	FindingsChanged bool
-	// bound is the identity the store holds after a bind.
+	// Bound is the identity the store holds after a bind.
 	Bound *synctree.RootIdentity
-	// mountBoundaries are the folders recorded as crossed mount points
+	// MountBoundaries are the folders recorded as crossed mount points
 	// after the commit.
 	MountBoundaries []string
 }

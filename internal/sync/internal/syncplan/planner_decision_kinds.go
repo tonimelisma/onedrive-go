@@ -166,13 +166,8 @@ func (k ReconciliationKind) String() string {
 func reconciliationRowOf(r *syncdomain.ComparisonRow, decision Decision) ReconciliationRow {
 	rec := ReconciliationRow{
 		Path:               r.Path,
-		ItemType:           r.ItemType(),
 		ComparisonKind:     decision.Comparison,
 		ReconciliationKind: decision.Reconciliation,
-		LocalMoveTarget:    r.LocalMoveTarget,
-		LocalMoveSource:    r.LocalMoveSource,
-		RemoteMoveTarget:   r.RemoteMoveTarget,
-		RemoteMoveSource:   r.RemoteMoveSource,
 	}
 	if rec.IsUnclassified() {
 		rec.DecisionInputs = r.DecisionState().Inputs()
@@ -183,13 +178,8 @@ func reconciliationRowOf(r *syncdomain.ComparisonRow, decision Decision) Reconci
 
 type ReconciliationRow struct {
 	Path               string
-	ItemType           syncdomain.ItemType
 	ComparisonKind     ComparisonKind
 	ReconciliationKind ReconciliationKind
-	LocalMoveTarget    string
-	LocalMoveSource    string
-	RemoteMoveTarget   string
-	RemoteMoveSource   string
 	// DecisionInputs are the decision-table inputs of an unclassified row,
 	// for the plan error (DecisionState.Inputs); nil for every classified
 	// row.

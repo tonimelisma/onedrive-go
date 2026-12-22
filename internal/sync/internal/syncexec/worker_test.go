@@ -93,9 +93,9 @@ func newTestDepGraphHelper(t *testing.T) *testDepGraphHelper {
 	}
 }
 
-// Add wraps DepGraph.Add and sends ready actions to dispatchCh.
+// Add wraps DepGraph.AddForTest and sends ready actions to dispatchCh.
 func (h *testDepGraphHelper) Add(action *syncdomain.Action, id int64, deps []int64) {
-	ta := h.dg.Add(action, id, deps)
+	ta := h.dg.AddForTest(action, id, deps)
 	if ta != nil {
 		h.dispatchCh <- ta
 	}

@@ -28,7 +28,6 @@ func TestDecideComparisons_GoDecidesEveryRowOfOneRead(t *testing.T) {
 	for i := range comparisons {
 		assert.Equal(t, read[i].Path, comparisons[i].Path)
 		assert.Equal(t, comparisons[i].Path, reconciliations[i].Path)
-		assert.Equal(t, syncdomain.ItemTypeFile, reconciliations[i].ItemType)
 		assert.Equal(t, ComparisonLocalOnlyCreate, comparisons[i].ComparisonKind)
 		assert.Equal(t, ComparisonLocalOnlyCreate, reconciliations[i].ComparisonKind)
 		assert.Equal(t, ReconcileUpload, reconciliations[i].ReconciliationKind)

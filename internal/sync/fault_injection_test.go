@@ -53,7 +53,7 @@ func TestFault_ContextCancel_WorkerPool(t *testing.T) {
 		ItemID: "item-1",
 		View:   &syncdomain.PathView{Remote: &syncdomain.RemoteState{ItemID: "parent"}},
 	}
-	ta := dg.Add(action, 0, nil)
+	ta := dg.AddForTest(action, 0, nil)
 	if ta != nil {
 		dispatchCh <- ta
 	}

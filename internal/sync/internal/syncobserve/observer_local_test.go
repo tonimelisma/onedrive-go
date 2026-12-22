@@ -9,8 +9,8 @@ import (
 	"net"
 	"os"
 	"path/filepath"
-	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -31,26 +31,6 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/synctree"
 	"github.com/tonimelisma/onedrive-go/pkg/quickxorhash"
 )
-
-// Validates: R-2.4.8, R-2.11.1
-func TestContentFilterConfigDoesNotCarryProtectedRoots(t *testing.T) {
-	t.Parallel()
-
-	filterType := reflect.TypeOf(syncdomain.ContentFilterConfig{})
-	_, hasProtectedRoots := filterType.FieldByName("ProtectedRoots")
-
-	assert.False(t, hasProtectedRoots)
-}
-
-// itemTypeFromDirEntry maps a DirEntry to the sync engine's ItemType.
-// Test-only helper — not used in production code.
-func itemTypeFromDirEntry(d fs.DirEntry) syncdomain.ItemType {
-	if d.IsDir() {
-		return syncdomain.ItemTypeFolder
-	}
-
-	return syncdomain.ItemTypeFile
-}
 
 // ---------------------------------------------------------------------------
 // Test helpers
@@ -239,26 +219,6 @@ func TestFullScan_ModifiedFile(t *testing.T) {
 	assert.Equal(t, hashContent(t, "updated content"), ev.Hash)
 }
 
-// Validates: R-2.2.1
-func TestFullScan_UnchangedFile(t *testing.T) {
-	t.Parallel()
-
-	dir := t.TempDir()
-	content := "same content"
-	syncfixture.WriteTestFile(t, dir, "stable.txt", content)
-
-	baseline := syncfixture.BaselineWith(&syncdomain.BaselineEntry{
-		Path: "stable.txt", DriveID: driveid.New("d"), ItemID: "i1",
-		ItemType: syncdomain.ItemTypeFile, LocalHash: hashContent(t, content),
-	})
-
-	obs := NewLocalObserver(&LocalObserverInputs{Baseline: baseline, Logger: synctest.TestLogger(t)})
-	result, err := obs.FullScan(t.Context(), syncfixture.MustOpenSyncTree(t, dir))
-	require.NoError(t, err, "FullScan")
-
-	assert.Empty(t, result.Changed, "file unchanged")
-}
-
 // Validates: R-2.1.1
 //
 // A scan is the whole of local truth: a synced file that is gone is the
@@ -331,36 +291,6 @@ func TestFullScan_MtimeChangeNoContentChange(t *testing.T) {
 	require.NoError(t, err, "FullScan")
 
 	assert.Empty(t, result.Changed, "mtime change only, hash matches")
-}
-
-// Validates: R-2.2.1
-func TestFullScan_MtimeSizeFastPath(t *testing.T) {
-	t.Parallel()
-
-	dir := t.TempDir()
-	content := "fast path content"
-	syncfixture.WriteTestFile(t, dir, "cached.txt", content)
-
-	// Set mtime to 1 hour ago so it's well outside the racily-clean window.
-	oldTime := time.Now().Add(-time.Hour)
-	require.NoError(t, os.Chtimes(filepath.Join(dir, "cached.txt"), oldTime, oldTime), "Chtimes")
-
-	info, err := os.Stat(filepath.Join(dir, "cached.txt"))
-	require.NoError(t, err, "Stat")
-
-	// Baseline matches file's actual mtime, size, and hash — fast path should skip hashing.
-	baseline := syncfixture.BaselineWith(&syncdomain.BaselineEntry{
-		Path: "cached.txt", DriveID: driveid.New("d"), ItemID: "i1",
-		ItemType: syncdomain.ItemTypeFile, LocalHash: hashContent(t, content),
-		LocalSize: info.Size(), LocalSizeKnown: true,
-		LocalMtime: info.ModTime().UnixNano(),
-	})
-
-	obs := NewLocalObserver(&LocalObserverInputs{Baseline: baseline, Logger: synctest.TestLogger(t)})
-	result, err := obs.FullScan(t.Context(), syncfixture.MustOpenSyncTree(t, dir))
-	require.NoError(t, err, "FullScan")
-
-	assert.Empty(t, result.Changed, "fast path should skip unchanged file")
 }
 
 // Validates: R-2.2.4, R-6.7.15
@@ -534,23 +464,16 @@ func TestFullScan_RacilyCleanForcesHash(t *testing.T) {
 	t.Parallel()
 
 	dir := t.TempDir()
-	// File content differs from baseline hash, but mtime+size will match.
-	// Since the file was just created, mtime is within 1 second of scan start,
-	// so the racily-clean guard should force a hash check and detect the change.
+	// The file was just created, so its mtime is within 1 second of the scan's
+	// start: the racily-clean guard forces a hash check and finds the change.
 	actualContent := "actual_xx"
 	baselineContent := "baseline_"
 	syncfixture.WriteTestFile(t, dir, "racy.txt", actualContent)
 
-	info, err := os.Stat(filepath.Join(dir, "racy.txt"))
-	require.NoError(t, err, "Stat")
-
-	// Baseline has same mtime and size but different hash.
-	baseline := syncfixture.BaselineWith(&syncdomain.BaselineEntry{
-		Path: "racy.txt", DriveID: driveid.New("d"), ItemID: "i1",
-		ItemType: syncdomain.ItemTypeFile, LocalHash: hashContent(t, baselineContent),
-		LocalSize: info.Size(), LocalSizeKnown: true,
-		LocalMtime: info.ModTime().UnixNano(),
-	})
+	// Every fact the fast path checks agrees, so only the window forces the
+	// hash; just the recorded hash is of other content.
+	entry := baselineEntryFromFile(t, dir, "racy.txt", hashContent(t, baselineContent))
+	baseline := syncfixture.BaselineWith(entry)
 
 	obs := NewLocalObserver(&LocalObserverInputs{Baseline: baseline, Logger: synctest.TestLogger(t)})
 	result, err := obs.FullScan(t.Context(), syncfixture.MustOpenSyncTree(t, dir))
@@ -571,20 +494,8 @@ func TestFullScan_RacilyCleanUnchangedFileStillProducesSnapshotRow(t *testing.T)
 	content := "stable-content"
 	syncfixture.WriteTestFile(t, dir, "stable.txt", content)
 
-	info, err := os.Stat(filepath.Join(dir, "stable.txt"))
-	require.NoError(t, err, "Stat")
-
 	hash := hashContent(t, content)
-	baseline := syncfixture.BaselineWith(&syncdomain.BaselineEntry{
-		Path:           "stable.txt",
-		DriveID:        driveid.New("d"),
-		ItemID:         "i1",
-		ItemType:       syncdomain.ItemTypeFile,
-		LocalHash:      hash,
-		LocalSize:      info.Size(),
-		LocalSizeKnown: true,
-		LocalMtime:     info.ModTime().UnixNano(),
-	})
+	baseline := syncfixture.BaselineWith(baselineEntryFromFile(t, dir, "stable.txt", hash))
 
 	obs := NewLocalObserver(&LocalObserverInputs{Baseline: baseline, Logger: synctest.TestLogger(t)})
 	result, err := obs.FullScan(t.Context(), syncfixture.MustOpenSyncTree(t, dir))
@@ -1105,115 +1016,85 @@ func TestFullScan_MixedChanges(t *testing.T) {
 	assert.Nil(t, findRow(result.Rows, "deleted.txt"), "deleted.txt has no row")
 }
 
-// Validates: R-2.11.1, R-2.11.2, R-2.11.3
+// Validates: R-2.11.1, R-2.11.2, R-2.11.3, R-2.11.4
 func TestValidateOneDriveName(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		name      string
-		in        string
-		wantValid bool
+		name  string
+		valid bool
 	}{
-		// Valid names.
-		{"simple file", "hello.txt", true},
-		{"with spaces", "my file.txt", true},
-		{"with dots", "file.tar.gz", true},
-		{"unicode", "caf\u00e9.txt", true},
-		{"max length", strings.Repeat("a", 255), true},
-		{"numbers", "12345", true},
-
-		// Empty.
-		{"empty", "", false},
-
-		// Trailing dot or space.
-		{"trailing dot", "file.", false},
-		{"trailing space", "file ", false},
-
-		// Leading space.
-		{"leading space", " file", false},
-
-		// A long name: only the path is limited.
-		{"256 bytes are not too long", strings.Repeat("a", 256), true},
-
-		// Reserved device names.
-		{"CON upper", "CON", false},
-		{"con lower", "con", false},
-		{"PRN", "PRN", false},
-		{"prn", "prn", false},
-		{"AUX", "AUX", false},
-		{"NUL", "NUL", false},
-		{"COM0", "COM0", false},
-		{"COM9", "COM9", false},
-		{"com5", "com5", false},
-		{"LPT0", "LPT0", false},
-		{"LPT9", "LPT9", false},
-		{"lpt3", "lpt3", false},
-		{"COM10 is valid", "COM10", true},
-		{"CONX is valid", "CONX", true},
-		{"COMMA is valid", "comma", true},
-
-		// .lock extension.
-		{"lock file", "file.lock", false},
-		{"LOCK upper", "FILE.LOCK", false},
-
-		// desktop.ini.
-		{"desktop.ini", "desktop.ini", false},
-		{"Desktop.INI", "Desktop.INI", false},
-
-		// ~$ prefix.
-		{"tilde-dollar", "~$Budget.xlsx", false},
-
-		// _vti_ substring.
-		{"vti substring", "test_vti_file", false},
-		{"vti prefix", "_vti_history", false},
-
-		// Invalid characters.
-		{"double quote", "file\"name", false},
-		{"asterisk", "file*name", false},
-		{"colon", "file:name", false},
-		{"less than", "file<name", false},
-		{"greater than", "file>name", false},
-		{"question mark", "file?name", false},
-		{"forward slash", "file/name", false},
-		{"backslash", "file\\name", false},
-		{"pipe", "file|name", false},
+		{"hello.txt", true},
+		{"my file.txt", true},
+		{"file.tar.gz", true},
+		{"café.txt", true},
+		{"日本語.doc", true},
+		{"12345", true},
+		{".hidden", true},
+		{"comma", true},
+		{"console.txt", true},
+		{"COM10", true},
+		{"COMX", true},
+		{"CONX", true},
+		{"LPT", true},
+		{"COM¹.txt", true},
+		{"", false},
+		{"file.", false},
+		{" file", false},
+		{"file ", false},
+		{"CON", false},
+		{"con", false},
+		{"PRN", false},
+		{"prn", false},
+		{"AUX", false},
+		{"NUL", false},
+		{"COM0", false},
+		{"COM9", false},
+		{"com5", false},
+		{"LPT0", false},
+		{"LPT9", false},
+		{"lpt3", false},
+		// A device name is reserved with any extension (verified against Graph).
+		{"NUL.txt", false},
+		{"con.txt", false},
+		{"com1.txt", false},
+		{"nul.tar.gz", false},
+		{"file.lock", false},
+		{"FILE.LOCK", false},
+		{"desktop.ini", false},
+		{"Desktop.INI", false},
+		{"~$Budget.xlsx", false},
+		{"_vti_cnf", false},
+		{"test_vti_file", false},
+		{"my_vti_file.txt", false},
+		{"file\"name", false},
+		{"file*name", false},
+		{"file:name", false},
+		{"file<name", false},
+		{"file>name", false},
+		{"file?name", false},
+		{"file/name", false},
+		{"file\\name", false},
+		{"file|name", false},
+		{"tab\tname.txt", false},
+		{"new\nline.txt", false},
+		{"del\x7f.txt", false},
+		{"bad-\xff.txt", false},
 	}
 
-	for i := range tests {
-		tt := tests[i]
-		t.Run(tt.name, func(t *testing.T) {
+	for _, tt := range tests {
+		t.Run(strconv.Quote(tt.name), func(t *testing.T) {
 			t.Parallel()
 
-			reason, _ := validateOneDriveName(tt.in)
-			if tt.wantValid {
-				assert.Empty(t, reason, "ValidateOneDriveName(%q) should return empty reason", tt.in)
-			} else {
-				assert.NotEmpty(t, reason, "ValidateOneDriveName(%q) should return non-empty reason", tt.in)
+			reason, detail := validateOneDriveName(tt.name)
+			if tt.valid {
+				assert.Empty(t, reason)
+				assert.Empty(t, detail)
+				return
 			}
+			assert.Equal(t, syncdomain.IssueInvalidFilename, reason)
+			assert.NotEmpty(t, detail)
 		})
-	}
-}
-
-func TestItemTypeFromDirEntry(t *testing.T) {
-	t.Parallel()
-
-	dir := t.TempDir()
-	syncfixture.WriteTestFile(t, dir, "file.txt", "x")
-
-	require.NoError(t, os.Mkdir(filepath.Join(dir, "subdir"), 0o700), "Mkdir")
-
-	entries, err := os.ReadDir(dir)
-	require.NoError(t, err, "ReadDir")
-
-	for _, e := range entries {
-		got := itemTypeFromDirEntry(e)
-
-		switch {
-		case e.IsDir():
-			assert.Equal(t, syncdomain.ItemTypeFolder, got, "%s should be ItemTypeFolder", e.Name())
-		default:
-			assert.Equal(t, syncdomain.ItemTypeFile, got, "%s should be ItemTypeFile", e.Name())
-		}
 	}
 }
 
@@ -1401,70 +1282,6 @@ func containsPath(paths []string, target string) bool {
 	}
 
 	return false
-}
-
-// mockDirEntry implements fs.DirEntry for unit tests of helper functions.
-type mockDirEntry struct {
-	name  string
-	isDir bool
-}
-
-func (m mockDirEntry) Name() string { return m.name }
-func (m mockDirEntry) IsDir() bool  { return m.isDir }
-func (m mockDirEntry) Info() (fs.FileInfo, error) {
-	return mockFileInfo{name: m.name, dir: m.isDir}, nil
-}
-
-func (m mockDirEntry) Type() fs.FileMode {
-	if m.isDir {
-		return fs.ModeDir
-	}
-
-	return 0
-}
-
-type mockFileInfo struct {
-	name string
-	dir  bool
-}
-
-func (m mockFileInfo) Name() string       { return m.name }
-func (m mockFileInfo) Size() int64        { return 0 }
-func (m mockFileInfo) Mode() fs.FileMode  { return m.mode() }
-func (m mockFileInfo) ModTime() time.Time { return time.Time{} }
-func (m mockFileInfo) IsDir() bool        { return m.dir }
-func (m mockFileInfo) Sys() any           { return nil }
-
-func (m mockFileInfo) mode() fs.FileMode {
-	if m.dir {
-		return fs.ModeDir
-	}
-
-	return 0
-}
-
-func TestItemTypeFromDirEntry_Table(t *testing.T) {
-	t.Parallel()
-
-	tests := []struct {
-		name  string
-		isDir bool
-		want  syncdomain.ItemType
-	}{
-		{"file", false, syncdomain.ItemTypeFile},
-		{"directory", true, syncdomain.ItemTypeFolder},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			d := mockDirEntry{name: "test", isDir: tt.isDir}
-			got := itemTypeFromDirEntry(d)
-
-			assert.Equal(t, tt.want, got)
-		})
-	}
 }
 
 // ---------------------------------------------------------------------------
@@ -1873,68 +1690,6 @@ func TestFullScan_ProtectedRootIdentityMatchSuppressesRenamedRoot(t *testing.T) 
 }
 
 // ---------------------------------------------------------------------------
-// ValidateOneDriveName unit tests
-// ---------------------------------------------------------------------------
-
-// Validates: R-2.11.1, R-2.11.2, R-2.11.4
-func TestValidateOneDriveName_AllCases(t *testing.T) {
-	t.Parallel()
-
-	tests := []struct {
-		name       string
-		input      string
-		wantReason syncdomain.IssueType
-		wantDetail bool // true if we expect a non-empty detail string
-	}{
-		{
-			name:       "valid name",
-			input:      "hello.txt",
-			wantReason: "",
-			wantDetail: false,
-		},
-		{
-			name:       "empty name",
-			input:      "",
-			wantReason: syncdomain.IssueInvalidFilename,
-			wantDetail: true,
-		},
-		{
-			name:       "trailing dot",
-			input:      "file.",
-			wantReason: syncdomain.IssueInvalidFilename,
-			wantDetail: true,
-		},
-		{
-			name:       "reserved name (CON)",
-			input:      "CON",
-			wantReason: syncdomain.IssueInvalidFilename,
-			wantDetail: true,
-		},
-		{
-			name:       "invalid chars (asterisk)",
-			input:      "file*name",
-			wantReason: syncdomain.IssueInvalidFilename,
-			wantDetail: true,
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			reason, detail := validateOneDriveName(tt.input)
-			assert.Equal(t, tt.wantReason, reason, "ValidateOneDriveName(%q) reason", tt.input)
-
-			if tt.wantDetail {
-				assert.NotEmpty(t, detail, "ValidateOneDriveName(%q) should return a detail string", tt.input)
-			} else {
-				assert.Empty(t, detail, "ValidateOneDriveName(%q) should return empty detail", tt.input)
-			}
-		})
-	}
-}
-
-// ---------------------------------------------------------------------------
 // Scanner hash phase panic recovery tests
 // ---------------------------------------------------------------------------
 
@@ -2072,22 +1827,6 @@ func TestFullScan_HashPanicDoesNotAbort(t *testing.T) {
 	require.NotNil(t, badSkip, "panicking file should be in Skipped")
 	assert.Equal(t, syncdomain.IssueHashError, badSkip.Reason)
 	assert.Contains(t, badSkip.Detail, "corrupted file")
-}
-
-// ---------------------------------------------------------------------------
-// Constructor tests
-// ---------------------------------------------------------------------------
-
-// Validates that maps are initialized in constructor, not Watch().
-func TestNewLocalObserver_MapsInitialized(t *testing.T) {
-	t.Parallel()
-
-	obs := NewLocalObserver(&LocalObserverInputs{
-		Baseline: syncfixture.EmptyBaseline(),
-		Logger:   synctest.TestLogger(t),
-	})
-	assert.NotNil(t, obs.PendingTimers, "pendingTimers should be initialized in constructor")
-	assert.NotNil(t, obs.HashRequests, "hashRequests should be initialized in constructor")
 }
 
 // Validates: R-2.4.13

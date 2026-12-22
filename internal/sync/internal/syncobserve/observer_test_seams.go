@@ -2,11 +2,8 @@ package syncobserve
 
 import (
 	"context"
-	"fmt"
 	"log/slog"
 	"time"
-
-	"github.com/fsnotify/fsnotify"
 
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 	"github.com/tonimelisma/onedrive-go/internal/synctree"
@@ -35,20 +32,6 @@ type Hooks struct {
 	// WriteCoalesceCooldown, when positive, replaces
 	// defaultWriteCoalesceCooldown.
 	WriteCoalesceCooldown time.Duration
-}
-
-// newWatcher builds the filesystem watcher Watch reads events from.
-func (o *LocalObserver) newWatcher() (FsWatcher, error) {
-	if o.hooks.WatcherFactory != nil {
-		return o.hooks.WatcherFactory()
-	}
-
-	w, err := fsnotify.NewWatcher()
-	if err != nil {
-		return nil, fmt.Errorf("create fsnotify watcher: %w", err)
-	}
-
-	return &fsnotifyWrapper{w: w}, nil
 }
 
 // RunSafetyScanForTest runs one safety scan of tree (runSafetyScan).

@@ -21,6 +21,10 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/synctest"
 )
 
+// savedPosition is a change-list position as the client saves one: a link. It
+// refuses anything else as expired without a request.
+const savedPosition = "drives/0000000000000001/root/delta?token=saved"
+
 // A page of the change list whose request timed out is retried like any
 // other transport failure until the page policy's attempts are used.
 //
@@ -42,7 +46,7 @@ func TestFullDelta_RetriesATimedOutPageUpToItsPolicy(t *testing.T) {
 		return nil
 	}}
 
-	_, _, err := obs.FullDelta(t.Context(), "drives/0000000000000001/root/delta?token=saved") // a saved position is a link
+	_, _, err := obs.FullDelta(t.Context(), savedPosition)
 
 	require.ErrorIs(t, err, context.DeadlineExceeded)
 	policy := retry.DeltaPagePolicy()
@@ -81,7 +85,7 @@ func TestRemoteObserverWatch_BacksOffAfterATimedOutPollInsteadOfStopping(t *test
 	}}
 
 	err := syncfixture.RunWithin(t, ctx, "the remote watch to return", func(watchCtx context.Context) error {
-		return obs.Watch(watchCtx, "saved-token", make(chan RemoteObservationBatch), syncdomain.MinPollInterval, nil, nil)
+		return obs.Watch(watchCtx, savedPosition, make(chan RemoteObservationBatch), syncdomain.MinPollInterval, nil, testPrimaryWatchBatchHandler(obs.driveID))
 	})
 
 	require.NoError(t, err)

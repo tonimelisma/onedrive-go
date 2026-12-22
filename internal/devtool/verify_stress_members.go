@@ -238,7 +238,6 @@ func stressSyncObserveWatchMembers() []string {
 		"TestWatch_CurrentDeltaToken",
 		"TestWatch_DeleteDirectoryRemovesWatch",
 		"TestWatch_DeltaExpiredRecoversThroughTheFullRefresh",
-		"TestWatch_DeltaExpiredResets",
 		"TestWatch_DetectsFileCreate",
 		"TestWatch_DetectsFileDelete",
 		"TestWatch_DetectsFileModify",

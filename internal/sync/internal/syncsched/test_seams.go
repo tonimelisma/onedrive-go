@@ -31,11 +31,19 @@ func (s *Scheduler) WindowPathCountForTest(key syncdomain.ScopeKey, now time.Tim
 	return window.uniqueCount(now), true
 }
 
-// AddForTest registers one action and its dependencies in one call
-// (DepGraph.Add), so a test builds a graph without a plan. It returns the
-// action when it is ready at once.
+// AddForTest registers one action and wires its dependencies in one call, so a
+// test builds a graph without a plan. It returns the action when it is ready
+// at once.
+func (g *DepGraph) AddForTest(action *syncdomain.Action, id int64, depIDs []int64) *syncdomain.TrackedAction {
+	g.Register(action, id)
+	return g.WireDeps(id, depIDs)
+}
+
+// AddForTest adds an action to the scheduler's graph, as DepGraph.AddForTest
+// does.
 func (s *Scheduler) AddForTest(action *syncdomain.Action, id int64, depIDs []int64) *syncdomain.TrackedAction {
-	return s.graph.Add(action, id, depIDs)
+	s.graph.Register(action, id)
+	return s.graph.WireDeps(id, depIDs)
 }
 
 // IsHeldForTest reports whether an action is held under key.
@@ -59,7 +67,5 @@ func (s *Scheduler) IsQueuedForTest(id int64) bool {
 // runs first; nil removes it.
 func (s *Scheduler) SetOwnerCheckForTest(check func()) {
 	s.ownerCheck = check
-	if s.graph != nil {
-		s.graph.SetOwnerCheck(check)
-	}
+	s.graph.SetOwnerCheck(check)
 }

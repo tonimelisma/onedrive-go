@@ -57,52 +57,6 @@ func (g *DepGraph) SetOwnerCheck(check func()) {
 	g.ownerCheck = check
 }
 
-// Add registers an action and wires up its dependencies in a single call. If
-// all dependencies are already satisfied (depIDs is empty or all deps already
-// completed/unknown), the TrackedAction is returned as immediately ready.
-// Otherwise nil is returned and the action waits until Complete() decrements
-// its depsLeft to zero.
-// WARNING: depIDs must reference actions that have ALREADY been added —
-// forward references (depID not yet in the graph) are silently dropped.
-// Every plan registers through Register and WireDeps (registerPlanActions),
-// which take dependencies in any order; tests use Add to build a graph in one
-// call.
-func (g *DepGraph) Add(action *syncdomain.Action, id int64, depIDs []int64) *syncdomain.TrackedAction {
-	// Wrap the TrackedAction in an internal trackedNode that carries the
-	// dependency-tracking fields (depsLeft, dependents).
-	node := &trackedNode{
-		TrackedAction: &syncdomain.TrackedAction{
-			Action: *action,
-			ID:     id,
-		},
-	}
-
-	g.checkOwner()
-
-	g.actions[id] = node
-
-	var depsRemaining int32
-
-	for _, depID := range depIDs {
-		dep, ok := g.actions[depID]
-		if !ok {
-			// Dependency not tracked (already completed or unknown) — skip.
-			continue
-		}
-
-		dep.dependents = append(dep.dependents, node)
-		depsRemaining++
-	}
-
-	node.depsLeft = depsRemaining
-
-	if depsRemaining == 0 {
-		return node.TrackedAction
-	}
-
-	return nil
-}
-
 // Register adds an action to the graph without wiring any dependencies.
 // The action is NOT immediately ready — call WireDeps to resolve
 // dependencies and determine readiness. Used in the two-phase pattern

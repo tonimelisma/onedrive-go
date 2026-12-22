@@ -58,12 +58,10 @@ type SocketIOWakeSourceOptions struct {
 	// the reconnect backoff sleeps. Nil means wall time. One clock rather
 	// than separate now and sleep hooks, so a test cannot advance one while
 	// the refresh timer keeps running on the other.
-	Clock            syncdomain.SyncClock
-	LifecycleHook    func(SocketIOLifecycleEvent)
-	HandshakeTimeout time.Duration
-	RefreshLeadTime  time.Duration
-	RefreshInterval  time.Duration
-	BackoffMax       time.Duration
+	Clock           syncdomain.SyncClock
+	LifecycleHook   func(SocketIOLifecycleEvent)
+	RefreshLeadTime time.Duration
+	BackoffMax      time.Duration
 }
 
 type socketIOConn struct {
@@ -87,16 +85,14 @@ type SocketIOEndpointFetcher interface {
 // wake the remote delta observer. It never interprets change payloads as truth;
 // every notification is reduced to a coalesced wake signal.
 type socketIOWakeSource struct {
-	fetcher          SocketIOEndpointFetcher
-	driveID          driveid.ID
-	logger           *slog.Logger
-	dialFunc         func(context.Context, string, *websocket.DialOptions) (*websocket.Conn, *http.Response, error)
-	clock            syncdomain.SyncClock
-	lifecycleHook    func(SocketIOLifecycleEvent)
-	handshakeTimeout time.Duration
-	refreshLeadTime  time.Duration
-	refreshInterval  time.Duration
-	backoffMax       time.Duration
+	fetcher         SocketIOEndpointFetcher
+	driveID         driveid.ID
+	logger          *slog.Logger
+	dialFunc        func(context.Context, string, *websocket.DialOptions) (*websocket.Conn, *http.Response, error)
+	clock           syncdomain.SyncClock
+	lifecycleHook   func(SocketIOLifecycleEvent)
+	refreshLeadTime time.Duration
+	backoffMax      time.Duration
 
 	// retryReported is set once a retry has been reported at Info and
 	// cleared when a connection succeeds, so a long outage logs one Info
@@ -125,19 +121,9 @@ func NewSocketIOWakeSourceWithOptions(
 		clock = syncdomain.RealClock{}
 	}
 
-	handshakeTimeout := opts.HandshakeTimeout
-	if handshakeTimeout == 0 {
-		handshakeTimeout = socketIOHandshakeTimeout
-	}
-
 	refreshLeadTime := opts.RefreshLeadTime
 	if refreshLeadTime == 0 {
 		refreshLeadTime = socketIORefreshLeadTime
-	}
-
-	refreshInterval := opts.RefreshInterval
-	if refreshInterval == 0 {
-		refreshInterval = socketIOFallbackRefreshInterval
 	}
 
 	backoffMax := opts.BackoffMax
@@ -146,16 +132,14 @@ func NewSocketIOWakeSourceWithOptions(
 	}
 
 	return &socketIOWakeSource{
-		fetcher:          fetcher,
-		driveID:          driveID,
-		logger:           logger,
-		dialFunc:         dialFunc,
-		clock:            clock,
-		lifecycleHook:    opts.LifecycleHook,
-		handshakeTimeout: handshakeTimeout,
-		refreshLeadTime:  refreshLeadTime,
-		refreshInterval:  refreshInterval,
-		backoffMax:       backoffMax,
+		fetcher:         fetcher,
+		driveID:         driveID,
+		logger:          logger,
+		dialFunc:        dialFunc,
+		clock:           clock,
+		lifecycleHook:   opts.LifecycleHook,
+		refreshLeadTime: refreshLeadTime,
+		backoffMax:      backoffMax,
 	}
 }
 
@@ -309,7 +293,7 @@ func (s *socketIOWakeSource) refreshDeadline(endpoint *graph.SocketIOEndpoint) t
 		return refreshAt
 	}
 
-	return now.Add(s.refreshInterval)
+	return now.Add(socketIOFallbackRefreshInterval)
 }
 
 func (s *socketIOWakeSource) sleepUntilRetry(ctx context.Context, delay time.Duration, action string) (bool, error) {

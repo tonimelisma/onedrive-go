@@ -82,10 +82,9 @@ type RemoteObserver struct {
 	// stats tracks observer-level metrics.
 	stats observerCounters
 
-	// recoverExpiredDelta, when set, replaces Watch's bare re-enumeration
-	// after a 410 with the engine's full refresh, the only path that also
-	// finds the deletes the expired window lost (R-2.15.3). It returns the
-	// batch to emit; the batch's cursor token becomes the watch token.
+	// recoverExpiredDelta is the engine's full refresh, which Watch runs
+	// after a 410: only it also finds the deletes the expired window lost
+	// (R-2.15.3). It returns the batch to emit; the batch's cursor token becomes the watch token.
 	recoverExpiredDelta DeltaExpiredRecovery
 
 	// debugEvents is the engine's debug event sink; nil reports nothing.
@@ -130,8 +129,8 @@ type RemoteObserverInputs struct {
 	// observer reports bindings against.
 	ShortcutNamespaceID string
 	ProtectedRoots      []syncshortcut.ProtectedRoot
-	// DeltaExpiredRecovery, when set, replaces Watch's bare re-enumeration
-	// after a 410 with the engine's full refresh (see recoverExpiredDelta).
+	// DeltaExpiredRecovery is the engine's full refresh, which Watch needs for
+	// a 410 (see recoverExpiredDelta).
 	DeltaExpiredRecovery DeltaExpiredRecovery
 	// DebugEvents is the engine's debug event sink; nil reports nothing.
 	DebugEvents func(syncdomain.EngineDebugEvent)
@@ -373,7 +372,7 @@ func (o *RemoteObserver) Watch(
 
 		// Taken before the first page is asked for: a create that ended before
 		// this time can be in what the poll sees, and the watch loop judges
-		// create intents by it (RemoteObservationBatch.pollStartedAt).
+		// create intents by it (RemoteObservationBatch.PollStartedAt).
 		pollStartedAt := o.clock.Now()
 		polledItems, newToken, topology, windowItems, err := o.fullDelta(ctx, token, nil)
 		if stuck.observe(o.clock.Now(), token, err) {
@@ -382,7 +381,7 @@ func (o *RemoteObserver) Watch(
 				slog.Any("error", err))
 			err = syncdomain.NewCursorUnusableError("OneDrive kept failing the saved position", err)
 		}
-		if err != nil && errors.Is(err, syncdomain.ErrDeltaExpired) && o.recoverExpiredDelta != nil {
+		if err != nil && errors.Is(err, syncdomain.ErrDeltaExpired) {
 			result := o.recoverExpiredDeltaInWatch(ctx, batches, syncdomain.ResyncKindOf(err), interval, bo, &outage, &lastRecovery, wakeCh)
 			if result.err != nil {
 				return result.err
@@ -438,18 +437,12 @@ func (o *RemoteObserver) handleWatchBatch(
 		return o.handleZeroEventPoll(ctx, batches, pollStartedAt, interval, bo, wakeCh)
 	}
 
-	batch := RemoteObservationBatch{
-		Changes: remoteChangesOf(polledItems),
-	}
-	if handleBatch != nil {
-		var handleErr error
-		batch, handleErr = handleBatch(ctx, polledItems, newToken, topology)
-		if handleErr != nil {
-			if syncdomain.RunEnded(ctx, handleErr) {
-				return watchStepResult{stop: true}
-			}
-			return watchStepResult{err: handleErr}
+	batch, handleErr := handleBatch(ctx, polledItems, newToken, topology)
+	if handleErr != nil {
+		if syncdomain.RunEnded(ctx, handleErr) {
+			return watchStepResult{stop: true}
 		}
+		return watchStepResult{err: handleErr}
 	}
 	batch.PollStartedAt = pollStartedAt
 
@@ -589,16 +582,6 @@ func (o *RemoteObserver) handleWatchPollError(
 ) watchStepResult {
 	if syncdomain.RunEnded(ctx, err) {
 		return watchStepResult{stop: true}
-	}
-
-	if errors.Is(err, syncdomain.ErrDeltaExpired) {
-		// Self-healing: the next poll re-enumerates from scratch.
-		o.logger.Info("OneDrive change history expired; rescanning the whole drive (this may take a while)",
-			slog.String("resync_kind", syncdomain.ResyncKindOf(err).String()))
-		o.setDeltaToken("")
-		bo.Reset()
-
-		return watchStepResult{}
 	}
 
 	delay := bo.Next()

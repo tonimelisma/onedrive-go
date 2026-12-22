@@ -81,7 +81,7 @@ func TestWatch_DeltaExpiredRecoversThroughTheFullRefresh(t *testing.T) {
 		return nil
 	})
 	_, done := syncfixture.RunInBackground(t, ctx, func(watchCtx context.Context) error {
-		return obs.Watch(watchCtx, "expired-token", batches, time.Hour, nil, nil)
+		return obs.Watch(watchCtx, "expired-token", batches, time.Hour, nil, testPrimaryWatchBatchHandler(obs.driveID))
 	})
 
 	assert.Equal(t, syncdomain.ResyncKindUploadDifferences, syncfixture.ReceiveWithin(t, recovered, "the delta-expired recovery to run"),

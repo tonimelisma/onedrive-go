@@ -3,7 +3,6 @@ package syncobserve
 import (
 	"errors"
 	"fmt"
-	"log/slog"
 	"syscall"
 	"testing"
 
@@ -12,13 +11,6 @@ import (
 )
 
 // Cross-platform smoke tests: verify inotify functions compile and don't panic.
-
-func TestCheckInotifyCapacity_NoPanic(t *testing.T) {
-	t.Parallel()
-
-	// Must not panic regardless of platform.
-	checkInotifyCapacity(100, slog.Default())
-}
 
 // Validates: R-2.8.22
 func TestClassifyWatchAddError_ResourceLimitsAreWatchUnavailable(t *testing.T) {

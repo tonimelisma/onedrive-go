@@ -78,7 +78,7 @@ func socketIODialError(err error) error {
 }
 
 func (s *socketIOWakeSource) completeHandshake(ctx context.Context, conn *websocket.Conn) (string, error) {
-	handshakeCtx, cancel := context.WithTimeout(ctx, s.handshakeTimeout)
+	handshakeCtx, cancel := context.WithTimeout(ctx, socketIOHandshakeTimeout)
 	defer cancel()
 
 	open, err := readEngineOpenPacket(handshakeCtx, conn)
