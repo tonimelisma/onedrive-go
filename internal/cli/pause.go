@@ -3,9 +3,9 @@ package cli
 import (
 	"context"
 	"errors"
-	"fmt"
-	"regexp"
+	"math"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -114,50 +114,38 @@ func reportDaemonReloadError(cc *CLIContext, err error) {
 	}
 }
 
-// hoursPerDay is used to convert day durations to hours.
-const hoursPerDay = 24
+const day = 24 * time.Hour
 
-// durationPattern matches durations like "30m", "2h", "1d", "1h30m".
-var durationPattern = regexp.MustCompile(`^(\d+d)?(\d+h)?(\d+m)?(\d+s)?$`)
-
-// parseDuration parses a human-friendly duration string. Supports Go duration
-// syntax (e.g., "2h30m") plus a "d" suffix for days (converted to 24h).
+// parseDuration parses a pause's duration: Go's syntax ("2h30m"), with whole
+// days in front if wanted ("1d", "1d12h").
 func parseDuration(s string) (time.Duration, error) {
-	// Try standard Go duration first.
-	if d, err := time.ParseDuration(s); err == nil {
-		if d <= 0 {
-			return 0, errors.New("duration must be positive")
-		}
-
-		return d, nil
-	}
-
-	// Try our extended format with "d" for days.
-	if !durationPattern.MatchString(s) || s == "" {
-		return 0, errors.New("expected format like 30m, 2h, 1d, or 1h30m")
+	errFormat := errors.New("expected format like 30m, 2h, 1d, or 1h30m")
+	if s == "" {
+		return 0, errFormat
 	}
 
 	var total time.Duration
-
-	re := regexp.MustCompile(`(\d+)([dhms])`)
-	for _, match := range re.FindAllStringSubmatch(s, -1) {
-		n, err := strconv.Atoi(match[1])
+	rest := s
+	if days, after, found := strings.Cut(s, "d"); found {
+		n, err := strconv.ParseUint(days, 10, 63)
+		if errors.Is(err, strconv.ErrRange) || n > uint64(math.MaxInt64/day) {
+			return 0, errors.New("duration is too long")
+		}
 		if err != nil {
-			return 0, fmt.Errorf("invalid number %q: %w", match[1], err)
+			return 0, errFormat
 		}
-
-		switch match[2] {
-		case "d":
-			total += time.Duration(n) * hoursPerDay * time.Hour
-		case "h":
-			total += time.Duration(n) * time.Hour
-		case "m":
-			total += time.Duration(n) * time.Minute
-		case "s":
-			total += time.Duration(n) * time.Second
-		}
+		total, rest = time.Duration(n)*day, after
 	}
-
+	if rest != "" {
+		d, err := time.ParseDuration(rest)
+		if err != nil || d < 0 && total > 0 {
+			return 0, errFormat
+		}
+		if total > math.MaxInt64-max(d, 0) {
+			return 0, errors.New("duration is too long")
+		}
+		total += d
+	}
 	if total <= 0 {
 		return 0, errors.New("duration must be positive")
 	}

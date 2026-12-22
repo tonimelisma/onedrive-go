@@ -51,7 +51,7 @@ func runPauseCommand(ctx context.Context, cc *CLIContext, now func() time.Time, 
 	ends := "you run 'onedrive-go resume'"
 	if !until.IsZero() {
 		result.PausedUntil = until.UTC().Format(time.RFC3339)
-		ends = until.Local().Format("Mon Jan 2 15:04")
+		ends = pauseEndText(until.Local(), now().Local())
 	}
 	if !cc.Flags.JSON {
 		cc.Statusf("Paused %s until %s.\n", configuredDriveLabel(cid, &drive), ends)
@@ -278,4 +278,14 @@ func configuredDriveLabel(cid driveid.CanonicalID, drive *config.Drive) string {
 	}
 
 	return cid.String()
+}
+
+// pauseEndText is when a pause ends, with the year when it is another one than
+// now's.
+func pauseEndText(until, now time.Time) string {
+	if until.Year() != now.Year() {
+		return until.Format("Mon Jan 2 2006 15:04")
+	}
+
+	return until.Format("Mon Jan 2 15:04")
 }
