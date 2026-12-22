@@ -12,20 +12,17 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
 )
 
-// SimpleUploadToItem overwrites an existing file by item ID using a single PUT
-// request. Files larger than 4 MiB should use UploadToItem or
-// CreateUploadSessionForItem.
+// emptyItem replaces the content of an existing file with none, by item ID in
+// one PUT: an upload session cannot carry zero bytes. With no body to send it
+// is an ordinary authenticated request.
 //
 // A non-empty ifMatch makes the overwrite conditional: Graph answers 412
 // (ErrPreconditionFailed) when the item changed after the caller's
 // preflight (L-02), instead of replacing another writer's edit.
-func (c *Client) SimpleUploadToItem(
-	ctx context.Context, driveID driveid.ID, itemID, ifMatch string, content io.ReaderAt, size int64,
-) (*Item, error) {
-	c.logger.Debug("simple upload existing item",
+func (c *Client) emptyItem(ctx context.Context, driveID driveid.ID, itemID, ifMatch string) (*Item, error) {
+	c.logger.Debug("emptying an existing item",
 		slog.String("drive_id", driveID.String()),
 		slog.String("item_id", itemID),
-		slog.Int64("size", size),
 		slog.String("if_match_etag", ifMatch),
 	)
 
@@ -34,13 +31,17 @@ func (c *Client) SimpleUploadToItem(
 		return nil, err
 	}
 
-	resp, err := c.doRawUpload(ctx, http.MethodPut, path, "application/octet-stream", content, size, ifMatch)
+	headers := http.Header{headerContentType: {"application/octet-stream"}}
+	if ifMatch != "" {
+		headers.Set("If-Match", ifMatch)
+	}
+	resp, err := c.doRequest(ctx, http.MethodPut, path, nil, headers)
 	if err != nil {
 		return nil, err
 	}
 	defer resp.Body.Close() //nolint:errcheck // response body is read-only; its close reports nothing a caller can act on
 
-	return c.decodeMutatedItem(ctx, resp.Body, "simple upload", func(ctx context.Context) (*Item, error) {
+	return c.decodeMutatedItem(ctx, resp.Body, "emptying an item", func(ctx context.Context) (*Item, error) {
 		return c.GetItem(ctx, driveID, itemID)
 	})
 }
@@ -183,126 +184,6 @@ func (c *Client) handleChunkResponse(resp *http.Response, localPath string, offs
 	}
 }
 
-// doRawUpload sends an authenticated request with a custom content type.
-// Used for SimpleUpload where application/octet-stream is needed instead of
-// application/json. The interactive clients' RetryTransport does retry this
-// PUT, so the request carries an exact Content-Length and a GetBody that
-// opens a fresh SectionReader over all size bytes. Without them the request
-// went out chunked and a retry after a 5xx sent the already-drained reader:
-// zero bytes, which replaced the online file with an empty one.
-// A failure before the request leaves (the context had ended, the request
-// could not be built, the token could not be had) carries errRequestNotSent.
-func (c *Client) doRawUpload(
-	ctx context.Context, method, path, contentType string, content io.ReaderAt, size int64, ifMatch string,
-) (*http.Response, error) {
-	url := c.baseURL + path
-
-	c.logger.Debug("preparing raw upload request",
-		slog.String("method", method),
-		slog.String("path", path),
-		slog.String("content_type", contentType),
-		slog.Int64("size", size),
-		slog.String("if_match_etag", ifMatch),
-	)
-
-	if ctx.Err() != nil {
-		c.logRawUploadNotSent(method, path, context.Cause(ctx))
-		return nil, fmt.Errorf("graph: raw upload canceled before it was sent: %w: %w", errRequestNotSent, context.Cause(ctx))
-	}
-
-	req, err := http.NewRequestWithContext(ctx, method, url, replayableUploadBody(content, size))
-	if err != nil {
-		c.logRawUploadNotSent(method, path, err)
-		return nil, fmt.Errorf("graph: creating raw upload request: %w: %w", errRequestNotSent, err)
-	}
-
-	req.ContentLength = size
-	req.GetBody = func() (io.ReadCloser, error) {
-		return io.NopCloser(replayableUploadBody(content, size)), nil
-	}
-
-	tok, err := c.token.Token(ctx)
-	if err != nil {
-		c.logRawUploadNotSent(method, path, err)
-		return nil, fmt.Errorf("graph: obtaining token for upload: %w: %w", errRequestNotSent, err)
-	}
-
-	req.Header.Set("Authorization", "Bearer "+tok)
-	req.Header.Set("Content-Type", contentType)
-	req.Header.Set("User-Agent", c.userAgent)
-	if ifMatch != "" {
-		req.Header.Set("If-Match", ifMatch)
-	}
-
-	resp, err := c.dispatchRequest(req)
-	if err != nil {
-		if errors.Is(err, errRequestNotSent) {
-			c.logRawUploadNotSent(method, path, err)
-		}
-
-		return nil, fmt.Errorf("graph: raw upload request failed: %w", err)
-	}
-
-	if resp.StatusCode < http.StatusOK || resp.StatusCode >= http.StatusMultipleChoices {
-		return nil, c.rawUploadError(method, path, resp)
-	}
-
-	return resp, nil
-}
-
-// logRawUploadNotSent records a raw upload that never left.
-func (c *Client) logRawUploadNotSent(method, path string, err error) {
-	c.logger.Debug("request not sent",
-		slog.String("method", method),
-		slog.String("url", c.baseURL+path),
-		slog.Any("error", err),
-	)
-}
-
-// rawUploadError reads and closes the body of a failed raw upload's answer
-// and returns its error: a *GraphError, recorded like every failed answer
-// (logFailedAnswer). An error body that cannot be read leaves its own record
-// and a plain error, not a *GraphError: unlike buildError, no placeholder
-// answer is built from it.
-func (c *Client) rawUploadError(method, path string, resp *http.Response) error {
-	errBody, readErr := io.ReadAll(io.LimitReader(resp.Body, maxErrBodySize))
-	if readErr != nil {
-		c.logBodyReadFailure(method, path, resp, readErr)
-		if closeErr := resp.Body.Close(); closeErr != nil {
-			c.logger.Debug("failed to close upload error response body after read failure",
-				slog.String("method", method),
-				slog.String("path", path),
-				slog.Any("error", closeErr),
-			)
-		}
-
-		return fmt.Errorf("graph: reading upload error body: %w", readErr)
-	}
-
-	if closeErr := resp.Body.Close(); closeErr != nil {
-		c.logger.Debug("failed to close upload error response body",
-			slog.String("method", method),
-			slog.String("path", path),
-			slog.Any("error", closeErr),
-		)
-	}
-
-	graphErr := graphErrorOfAnswer(resp, errBody)
-	c.logFailedAnswer(method, path, resp, errBody, graphErr)
-
-	return graphErr
-}
-
-// replayableUploadBody returns a reader over exactly size bytes of content.
-// A zero-byte upload sends http.NoBody so the request is not chunked.
-func replayableUploadBody(content io.ReaderAt, size int64) io.Reader {
-	if size == 0 {
-		return http.NoBody
-	}
-
-	return io.NewSectionReader(content, 0, size)
-}
-
 // UploadToItem overwrites an existing file by item ID. Like Upload, every
 // non-empty overwrite goes through a session carrying fileSystemInfo and only
 // a zero-byte overwrite is PUT and then PATCHed, with the same
@@ -316,7 +197,7 @@ func (c *Client) UploadToItem(
 	content io.ReaderAt, size int64, mtime time.Time, progress ProgressFunc,
 ) (*Item, error) {
 	if size == 0 {
-		item, err := c.SimpleUploadToItem(ctx, driveID, itemID, ifMatch, content, size)
+		item, err := c.emptyItem(ctx, driveID, itemID, ifMatch)
 		if err != nil {
 			return nil, err
 		}

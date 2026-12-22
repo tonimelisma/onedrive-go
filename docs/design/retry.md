@@ -108,9 +108,7 @@ Features:
 - request-body rewinding between attempts through `GetBody` or `Seek`; a
   request whose body can be neither is returned after one attempt rather
   than resent with the bytes the first attempt consumed (R-6.8.19,
-  `TestRetryTransport_NonReplayableBodyIsNotRetried`). The simple-upload PUT
-  once went out that way, and a retry after a 503 replaced the file online
-  with zero bytes
+  `TestRetryTransport_NonReplayableBodyIsNotRetried`)
 - `POST` and `PATCH` are not resent, except a request whose context is marked
   `WithReplaySafe`: the file and folder creates, whose `conflictBehavior=fail`
   makes a replay of a committed create a harmless 409 (R-6.8.21,
@@ -149,7 +147,7 @@ return the result immediately, and let the engine classify it.
 `ResponseRetryAfter(resp, now)` is the only reader of the `Retry-After` field:
 `RetryTransport` uses it for its backoff and throttle deadline, and the graph
 client uses it to fill `GraphError.RetryAfter` on every error path (Graph
-requests, pre-authenticated requests, raw uploads), which is what sync's scope
+requests, pre-authenticated requests), which is what sync's scope
 timing reads. It returns 0, meaning "no Retry-After", for any status other
 than 429 and 503 and for an unusable value; each caller then applies the
 fallback it uses when the field is absent.

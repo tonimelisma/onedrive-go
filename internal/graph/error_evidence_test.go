@@ -425,22 +425,6 @@ func TestUploadToItem_RefusedEmptyOverwriteRecordsTheAnswer(t *testing.T) {
 }
 
 // Validates: R-2.10.72
-func TestUploadToItem_UnreadableErrorBodyIsRecorded(t *testing.T) {
-	t.Parallel()
-
-	client, logBuf := newAnswerClient(t, cutAnswer())
-	err := overwriteWithNothing(t, client)
-
-	require.EqualError(t, err, "graph: reading upload error body: graph: reading the response: "+evidenceReadCause)
-	var graphErr *GraphError
-	require.NotErrorAs(t, err, &graphErr, "an answer whose body could not be read is not classified as a Graph answer")
-
-	records, _ := loggedRecords(t, logBuf)
-	assertBodyReadFailureRecord(t, &records[recordIndex(t, records, bodyReadFailedMessage)],
-		http.MethodPut, emptyOverwritePath(), http.StatusBadRequest)
-}
-
-// Validates: R-2.10.72
 func TestUploadChunk_UnexpectedStatusRecordsNoBody(t *testing.T) {
 	t.Parallel()
 

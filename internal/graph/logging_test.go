@@ -310,11 +310,11 @@ func TestDispatchRequest_AFailedRoundTripIsRecordedOnce(t *testing.T) {
 	httpClient := &http.Client{Transport: failingRoundTripper{err: errors.New("connection reset")}}
 	client := MustNewClient("https://graph.microsoft.com/v1.0", httpClient, staticToken(loggedSecret), logger, "test-agent")
 
-	_, err := client.SimpleUploadToItem(t.Context(), driveid.New("a"), "file", "e1", bytes.NewReader(nil), 0)
+	_, err := client.emptyItem(t.Context(), driveid.New("a"), "file", "e1")
 	require.Error(t, err)
 
 	requireRecords(t, capture.Records(), []wantRecord{
-		{"preparing raw upload request", map[string]string{"size": "0", "if_match_etag": "e1"}},
+		{"emptying an existing item", map[string]string{"item_id": "file", "if_match_etag": "e1"}},
 		{"HTTP request failed", map[string]string{"method": "PUT", "url": anyValue, "duration": anyValue, "error": anyValue}},
 	})
 	failures := 0

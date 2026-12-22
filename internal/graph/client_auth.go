@@ -19,8 +19,8 @@ import (
 // retrying transport returned it unsent because the throttle wait outlasted
 // its deadline. OneDrive saw nothing, so nothing the request asked for
 // happened. On the 401 path the request not sent is the retry, and the
-// attempt before it was refused. doPreAuth and doRawUpload mark the same
-// failures of their requests, and the quirk retry a backoff whose context
+// attempt before it was refused. doPreAuth marks the same failures of its
+// requests, and the quirk retry a backoff whose context
 // ended. Callers that must know whether a write may have landed (a file
 // create, an upload's last fragment) test for it with errors.Is.
 var errRequestNotSent = errors.New("request not sent")
@@ -227,8 +227,8 @@ func (c *Client) buildAuthorizedRequest(
 
 	// A request with a body declares it JSON: every authenticated Graph
 	// mutation (PATCH, POST) takes JSON. A body-less request that must still
-	// declare it passes the header in extraHeaders (RestoreItem); content
-	// uploads go through doRawUpload or pre-authenticated URLs instead.
+	// declare one passes the header in extraHeaders (RestoreItem, emptyItem); content
+	// uploads go through pre-authenticated URLs instead.
 	if len(body) > 0 {
 		req.Header.Set(headerContentType, contentTypeJSON)
 	}

@@ -1,7 +1,6 @@
 package graph
 
 import (
-	"bytes"
 	"context"
 	"io"
 	"net/http"
@@ -89,7 +88,7 @@ func itemRouteCalls(drive driveid.ID) []itemRouteCall {
 			return err
 		}},
 		{route: "content", call: func(ctx context.Context, c *Client) error {
-			_, err := c.SimpleUploadToItem(ctx, drive, routedItemID, "", bytes.NewReader(content), int64(len(content)))
+			_, err := c.emptyItem(ctx, drive, routedItemID, "")
 			return err
 		}},
 		{route: "download", call: func(ctx context.Context, c *Client) error {
