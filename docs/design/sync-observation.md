@@ -153,8 +153,13 @@ Important properties:
   by ID before anything is deleted. The echo of a folder this client deleted
   is no longer in the baseline and costs nothing; neither does the delete of a
   folder never synced here, so a ghost it hides waits for the daily full
-  refresh
+  refresh, unless a new item takes its path: a window with an item at the path
+  of a synced one, and with no word of that one or of a folder above it, makes
+  the full refresh due as soon (`deltaWindowTakesAnUnreportedItemsPath`). Until
+  then the two read as remote twins, and the new item did not sync for a day
   (`TestRunOnce_ItemMovedIntoRemotelyDeletedFolderIsDeletedLocally`,
+  `TestRunOnce_NewItemAtThePathOfAnItemDeletedInAnUnsyncedFolderIsDownloaded`,
+  `TestDeltaWindowHidesADelete_ANewItemAtAnUnreportedItemsPath`,
   `TestHandleRemoteObservationBatch_SyncedFolderTombstonePullsFullRefreshForward`,
   `TestRunOnce_VirtualTime_FolderDeletesSpaceFullRefreshes`)
 - a full refresh whose lookup of an orphan failed keeps the item (absence is

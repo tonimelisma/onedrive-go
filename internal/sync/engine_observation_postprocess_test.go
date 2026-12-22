@@ -452,6 +452,38 @@ func TestHandleRemoteObservationBatch_DoesNotReloadActiveScopesAfterObservationR
 	assert.Empty(t, runtime.Plan.Actions, "read-denied observation findings should suppress planning without reloading active scopes")
 }
 
+// Validates: R-2.17.2
+//
+// A new item at a synced item's path tells that the synced one is gone, unless
+// the window reports where it, or a folder above it, went.
+func TestDeltaWindowHidesADelete_ANewItemAtAnUnreportedItemsPath(t *testing.T) {
+	t.Parallel()
+
+	bl := syncdomain.NewBaselineSnapshot([]*syncdomain.BaselineEntry{
+		{Path: "docs", ItemID: "docs", ItemType: syncdomain.ItemTypeFolder},
+		{Path: "docs/a.txt", ItemID: "a", ParentID: "docs", ItemType: syncdomain.ItemTypeFile},
+	})
+	event := func(id, at string, deleted bool) syncdomain.RemoteItem {
+		return syncdomain.RemoteItem{ObservedItem: syncdomain.ObservedItem{ItemID: id, Path: at, IsDeleted: deleted}}
+	}
+	created := event("new", "docs/a.txt", false)
+
+	for name, tc := range map[string]struct {
+		events []syncdomain.RemoteItem
+		want   bool
+	}{
+		"the window is silent about the synced item": {events: []syncdomain.RemoteItem{created}, want: true},
+		"the synced item itself was edited":          {events: []syncdomain.RemoteItem{event("a", "docs/a.txt", false)}},
+		"the synced item moved away":                 {events: []syncdomain.RemoteItem{created, event("a", "b.txt", false)}},
+		"the synced item is reported deleted":        {events: []syncdomain.RemoteItem{event("a", "docs/a.txt", true), created}},
+		"its folder moved away with it":              {events: []syncdomain.RemoteItem{event("docs", "old", false), created}},
+		"the item at its path is a deleted one":      {events: []syncdomain.RemoteItem{event("new", "docs/a.txt", true)}},
+		"a path nothing synced holds":                {events: []syncdomain.RemoteItem{event("new", "docs/b.txt", false)}},
+	} {
+		assert.Equal(t, tc.want, deltaWindowHidesADelete(bl, tc.events), name)
+	}
+}
+
 // Validates: R-2.17.2, R-2.15.3
 //
 // A watch-mode delta that deletes a synced folder makes the full refresh due
