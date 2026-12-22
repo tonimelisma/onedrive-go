@@ -769,8 +769,16 @@ find no `x/sub` on this computer
 (`TestRunOnce_FolderMovedOnOneDriveIntoAChainOfNewFoldersConverges`,
 `TestRunOnce_FolderMovedOnOneDriveIntoNewFoldersWhereAFolderMovedDeeperLeftConverges`).
 OneDrive moves are rebased through an ancestor's committed move (remote_state
-and the baseline follow it). Local moves are not, because `local_state` is
-observation-owned:
+and the baseline follow it), and such a move says so (`SourceRebased`): only a
+rebased source below the path another folder's move lands on names what that
+move brings, and waits for it. A source no move rebased is where OneDrive has
+the item now, in what holds that path and leaves it first, so the move runs
+before (here `d` moved into `e`, `e` was renamed `d` and `a.txt` left `d`:
+waiting for `e`'s move onto `d`, `a.txt`'s closed a cycle through `d`'s, which
+waits for `a.txt` to leave;
+`TestPlannerModel_AMoveOutOfAFolderLeavingRunsBeforeTheFolderLandingThere`,
+`TestRunOnce_AMoveOutOfAFolderLeavingRunsBeforeTheFolderLandingThere`).
+Local moves are not rebased, because `local_state` is observation-owned:
 a local child move runs inside its folder before the folder moves, or waits a
 pass. An item whose target lies at or below the path a folder above it vacates
 on that side (a folder made at that path, or the path itself) is decided after

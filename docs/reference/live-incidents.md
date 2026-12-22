@@ -65,6 +65,7 @@ the product fix and the broader tests named, not on a dedicated test.
 | LI-20261221-21 | A folder made in a folder whose move here was undone kept its baseline row where the folder had been | fixed | product bug | 2026-12-21 | no |
 | LI-20261221-20 | A file OneDrive made in a folder whose move here was undone waited for the folder it would later sit beside | fixed | product bug | 2026-12-21 | no |
 | LI-20261221-25 | A folder moved away on OneDrive stayed here for a move into it that waited for the folder | fixed | product bug | 2026-12-21 | no |
+| LI-20261221-26 | A move out of a folder that left on one side waited for the folder taking its name | fixed | product bug | 2026-12-21 | no |
 | LI-20261221-19 | A file OneDrive made where a file moved away here was planned for deletion with its folder | fixed | product bug | 2026-12-21 | no |
 | LI-20261221-22 | A file moved inside a rotation through nesting made here closed a cycle with the rotation's moves on OneDrive | fixed | product bug | 2026-12-21 | no |
 | LI-20261221-23 | Two folders nested the other way on each side never finished moving | fixed | product bug | 2026-12-21 | no |
@@ -306,6 +307,27 @@ the product fix and the broader tests named, not on a dedicated test.
 - Fix: a baseline update that carries an old path is a re-key whatever that
   path is (`TestRunOnce_ARekeyOntoItsOwnPathRecordsNoUnseenEdit`,
   `TestPublicationMutation_ARekeyRecordsNoUnseenEdit`).
+
+## LI-20261221-26: A move out of a folder that left on one side waited for the folder taking its name
+
+- Seen: seed 4601849 of `TestPlannerModel_RandomTriplesConverge` in the Linux
+  seed sweep of 2026-12-21 (run 50942734692, on the branch and on main alike;
+  the planner model is the same everywhere): "local and OneDrive differ".
+- Evidence: every pass logged at Error "planner dropped an action caught in a
+  dependency cycle" for three OneDrive moves; printing the cycle's edges gave
+  `a.txt`'s move waiting for `e`'s move onto `d`, which waited for `d`'s move,
+  which waited for `a.txt`'s.
+- Cause: here `a.txt` left `d` for `c.txt`, `d` moved into `e` and `e` was
+  renamed `d`. The rule that a move whose source lies below another move's
+  destination waits for that move (`underMoveDestination`) is right for a
+  source rebased through that move, which names what it brings, but
+  `d/a.txt` was where OneDrive had the file now, inside the old `d` that
+  leaves first.
+- Fix: an OneDrive move records whether its source was rebased
+  (`SourceRebased`), and only a rebased source waits for the move landing
+  above it (`TestBuildDependencies_ALocalMoveFromBelowAnotherLocalMovesDestinationRunsFirst`,
+  `TestPlannerModel_AMoveOutOfAFolderLeavingRunsBeforeTheFolderLandingThere`,
+  `TestRunOnce_AMoveOutOfAFolderLeavingRunsBeforeTheFolderLandingThere`).
 
 ## LI-20261221-25: A folder moved away on OneDrive stayed here for a move into it that waited for the folder
 

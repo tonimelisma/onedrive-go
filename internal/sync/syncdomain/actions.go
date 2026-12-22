@@ -107,6 +107,11 @@ type Action struct {
 	// move (ActionLocalMove) when that is not Path: a child renamed inside a
 	// folder before an OneDrive rename of the folder is applied locally.
 	MovedRemotePath string
+	// SourceRebased marks a local-origin move (ActionRemoteMove) whose OldPath
+	// is not where OneDrive holds the item now but where an earlier move of
+	// the plan carries it: the move runs after that one, from the item's
+	// rebased path. Without it, OldPath is the item's path on OneDrive now.
+	SourceRebased bool
 	// ReplaceLocalTarget lets a remote-origin local move replace the entry
 	// planned at its destination (View.Local): a synced file OneDrive no
 	// longer has, which the move verifies against that plan and takes out of
