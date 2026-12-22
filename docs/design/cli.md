@@ -1029,6 +1029,13 @@ names without regard to case or Unicode form) is a rename in place to the
 requested spelling and needs no `--force` (R-1.7.5); `resolveDest` checks the
 resolved item's ID against the source before anything else.
 
+A folder as the destination takes the item under its own name, so
+`resolveDest` also reads that name in the folder: a file there needs `--force`
+like any existing destination, a folder is an error, and the source itself is
+a move that changes nothing
+(`TestMvAndCp_IntoAFolderThatHoldsTheName`,
+`TestMvForce_IntoAFolderThatHoldsAFolderOfTheName`).
+
 `cp --force` and `mv --force` replace an existing destination file through
 `replaceDestination` (`replace_destination.go`): the existing file is renamed
 aside to `.onedrive-go-replacing-<unix-ns>-<name>` (trimmed to 255 bytes on a
