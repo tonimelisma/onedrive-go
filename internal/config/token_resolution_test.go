@@ -28,9 +28,9 @@ func tokenAccountCID(cid driveid.CanonicalID) driveid.CanonicalID {
 }
 
 func TestDriveTokenPath_Personal(t *testing.T) {
-	path := DriveTokenPath(driveid.MustCanonicalID("personal:toni@outlook.com"))
+	path := DriveTokenPath(driveid.MustCanonicalID("personal:user@outlook.com"))
 	assert.NotEmpty(t, path)
-	assert.Contains(t, path, "token_personal_toni@outlook.com.json")
+	assert.Contains(t, path, "token_personal_user@outlook.com.json")
 }
 
 func TestDriveTokenPath_Business(t *testing.T) {
@@ -91,7 +91,7 @@ func TestDriveTokenPath_ZeroID(t *testing.T) {
 func TestDriveTokenPath_PlatformSpecific(t *testing.T) {
 	setConfigTestHome(t)
 
-	path := DriveTokenPath(driveid.MustCanonicalID("personal:toni@outlook.com"))
+	path := DriveTokenPath(driveid.MustCanonicalID("personal:user@outlook.com"))
 
 	switch runtime.GOOS {
 	case platformDarwin:

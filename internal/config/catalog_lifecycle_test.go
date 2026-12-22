@@ -14,7 +14,7 @@ import (
 
 const (
 	catalogLifecycleUserID      = "user-123"
-	catalogLifecycleDisplayName = "Toni"
+	catalogLifecycleDisplayName = "Sample User"
 )
 
 // Validates: R-3.1.5, R-2.10.45

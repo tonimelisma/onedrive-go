@@ -15,7 +15,7 @@ import (
 //
 // Examples:
 //
-//	"personal:toni@outlook.com"                    -> "{dataDir}/token_personal_toni@outlook.com.json"
+//	"personal:user@outlook.com"                    -> "{dataDir}/token_personal_user@outlook.com.json"
 //	"sharepoint:alice@contoso.com:marketing:Docs"  -> "{dataDir}/token_business_alice@contoso.com.json"
 //	"shared:alice@outlook.com:drv123:item456"      -> "{dataDir}/token_personal_alice@outlook.com.json" (via catalog drive ownership)
 func DriveTokenPath(canonicalID driveid.CanonicalID) string {
