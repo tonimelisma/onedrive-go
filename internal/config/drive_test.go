@@ -108,6 +108,19 @@ func TestMatchDrive_DisplayNameMatch_CaseInsensitive(t *testing.T) {
 	assert.Equal(t, driveid.MustCanonicalID("personal:toni@outlook.com"), id2)
 }
 
+// A display name two drives have selects neither of them: map order would
+// pick one, and `drive remove --purge` could remove the wrong drive.
+// Validates: R-3.5.1
+func TestMatchDrive_ADisplayNameTwoDrivesHaveSelectsNeither(t *testing.T) {
+	cfg := DefaultConfig()
+	cfg.Drives[driveid.MustCanonicalID("personal:user@example.com")] = Drive{SyncDir: "~/OneDrive", DisplayName: "Work"}
+	cfg.Drives[driveid.MustCanonicalID("business:user@example.com")] = Drive{SyncDir: "~/Work", DisplayName: "work"}
+
+	_, _, err := MatchDrive(cfg, "Work", testLogger(t))
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), `ambiguous drive selector "Work" matches: business:user@example.com, personal:user@example.com`)
+}
+
 // Validates: R-3.5.1
 func TestMatchDrive_PartialMatch(t *testing.T) {
 	cfg := DefaultConfig()

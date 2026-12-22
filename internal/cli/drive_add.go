@@ -276,6 +276,8 @@ func sharedDriveDisplayName(
 	displayName, err := resolveSharedDisplayName(ctx, cid, tokenPath, cfg, runtime)
 	if err != nil {
 		fallback := config.DefaultDisplayName(cid)
+		fallback = firstAvailableSharedDisplayName(collectExistingDisplayNames(cfg),
+			fallback, sharedRemoteIdentityDisplayName(cid.SourceDriveID(), cid.SourceItemID(), fallback))
 		logger.Warn("could not derive shared drive display name, using fallback",
 			"error", err, "fallback", fallback)
 

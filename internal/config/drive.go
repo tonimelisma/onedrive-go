@@ -110,15 +110,48 @@ func matchBySelector(cfg *Config, selector string, logger *slog.Logger) (driveid
 	}
 
 	// Display name match.
-	for id := range cfg.Drives {
-		if strings.EqualFold(cfg.Drives[id].DisplayName, selector) {
-			logger.Debug("drive matched by display_name", "display_name", selector, "canonical_id", id.String())
+	named, found, err := MatchDisplayName(cfg, selector)
+	if err != nil {
+		return driveid.CanonicalID{}, Drive{}, err
+	}
+	if found {
+		logger.Debug("drive matched by display_name", "display_name", selector, "canonical_id", named.String())
 
-			return id, cfg.Drives[id], nil
-		}
+		return named, cfg.Drives[named], nil
 	}
 
 	return matchPartial(cfg, selector, logger)
+}
+
+// MatchDisplayName finds the one configured drive with display name name, in
+// any case. Nothing keeps two drives from one name, and a name two drives have
+// selects neither: the error lists the IDs that do.
+func MatchDisplayName(cfg *Config, name string) (id driveid.CanonicalID, found bool, err error) {
+	var matches []driveid.CanonicalID
+	for id := range cfg.Drives {
+		if strings.EqualFold(cfg.Drives[id].DisplayName, name) {
+			matches = append(matches, id)
+		}
+	}
+
+	switch len(matches) {
+	case 0:
+		return driveid.CanonicalID{}, false, nil
+	case 1:
+		return matches[0], true, nil
+	default:
+		return driveid.CanonicalID{}, false, ambiguousSelectorError(name, matches)
+	}
+}
+
+func ambiguousSelectorError(selector string, matches []driveid.CanonicalID) error {
+	ids := make([]string, 0, len(matches))
+	for _, id := range matches {
+		ids = append(ids, id.String())
+	}
+	slices.Sort(ids)
+
+	return fmt.Errorf("ambiguous drive selector %q matches: %s", selector, strings.Join(ids, ", "))
 }
 
 // matchPartial finds drives whose canonical ID contains the selector as a substring.
@@ -138,15 +171,7 @@ func matchPartial(cfg *Config, selector string, logger *slog.Logger) (driveid.Ca
 	}
 
 	if len(matches) > 1 {
-		strs := make([]string, 0, len(matches))
-		for _, m := range matches {
-			strs = append(strs, m.String())
-		}
-
-		slices.Sort(strs)
-
-		return driveid.CanonicalID{}, Drive{}, fmt.Errorf("ambiguous drive selector %q matches: %s",
-			selector, strings.Join(strs, ", "))
+		return driveid.CanonicalID{}, Drive{}, ambiguousSelectorError(selector, matches)
 	}
 
 	return driveid.CanonicalID{}, Drive{}, fmt.Errorf("no drive matching %q; configured drives: %s",
