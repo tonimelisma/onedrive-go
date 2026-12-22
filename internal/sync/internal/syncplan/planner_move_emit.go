@@ -552,13 +552,23 @@ func (e *moveEmitter) planMove(n *moveNode, side moveCoord, newPath string) (com
 			continue
 		}
 		oldPath = earlier.newPath + strings.TrimPrefix(oldPath, earlier.oldPath)
+		if n.itemType == syncdomain.ItemTypeFile && e.rebasedSourceMisread(oldPath, newPath) {
+			// The rebased source lies below another folder's source that
+			// the ancestor's move fills once that folder has left.
+			return composedMove{}, false
+		}
 	}
-	// The holder is looked up at the final newPath: a local move that runs
-	// inside a folder before the folder moves lands where that folder is now.
-	if e.waitsForTheNextPass(n.key, side, oldPath, newPath) {
-		return composedMove{}, false
-	}
-	if oldPath == newPath {
+
+	return e.placeMove(n, side, oldPath, newPath, remotePath)
+}
+
+// placeMove builds n's move on side from oldPath to newPath once every
+// earlier move of the plan has placed it, or reports that it waits for a later
+// pass: for what holds its destination, or because it moves nothing. The
+// holder is looked up at the final newPath: a local move that runs inside a
+// folder before the folder moves lands where that folder is now.
+func (e *moveEmitter) placeMove(n *moveNode, side moveCoord, oldPath, newPath, remotePath string) (composedMove, bool) {
+	if e.waitsForTheNextPass(n.key, side, oldPath, newPath) || oldPath == newPath {
 		return composedMove{}, false
 	}
 	free, displaced := e.destinationFree(n, side, newPath)

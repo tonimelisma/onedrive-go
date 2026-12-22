@@ -2704,3 +2704,22 @@ func TestPlannerPairs_AnItemWhoseMoveFailsKeepsItsRow(t *testing.T) {
 		start: held, local: []exEdit{{kind: exMoveFile, from: "z", to: "p/f"}}, remote: []exEdit{away},
 	})
 }
+
+// Validates: R-2.17.6
+//
+// Here x moves into p as p/p, p's f into it and p to x: a rotation through
+// nesting made on this computer. On OneDrive f's move runs after p's, from
+// x/f, which also reads as below x's old path, so x's move waited for f's,
+// f's for p's, and p's for x to leave its path: a cycle dropped on every
+// pass. f waits for the pass that sees the folders moved. Every run, with
+// each step refused once, converges.
+func TestPlannerPairs_ARotationThroughNestingHereWithAFileMovedInside(t *testing.T) {
+	t.Parallel()
+
+	requirePairKeepsEveryInvariant(t, &exPair{
+		start: exStartNamed(t, "synced"),
+		local: []exEdit{
+			{kind: exMoveFolder, from: "x", to: "p/p"}, {kind: exMoveFile, from: "p/f", to: "p/p/f"}, {kind: exMoveFolder, from: "p", to: "x"},
+		},
+	})
+}

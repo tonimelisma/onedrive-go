@@ -1076,6 +1076,17 @@ func TestPlannerModel_AFileMovedIntoTheFolderThatReplacesItsOwnNeverWaits(t *tes
 	runPlannerModel(t, 3233422)
 }
 
+// Validates: R-2.17.6
+//
+// d moved into e as e/e here, e's c.txt into it and e to d, while OneDrive made
+// files: the rotation's moves on OneDrive waited on each other in a cycle
+// (TestPlannerPairs_ARotationThroughNestingHereWithAFileMovedInside).
+func TestPlannerModel_ARotationThroughNestingHereWithAFileMovedInside(t *testing.T) {
+	t.Parallel()
+
+	runPlannerModel(t, 11007204)
+}
+
 // Validates: R-6.10.25
 //
 // A folder OneDrive moved while this computer made one in it: the model made

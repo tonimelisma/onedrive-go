@@ -915,7 +915,16 @@ entry's remote move carrying `MovedLocalPath`, where this computer holds it,
 since OneDrive too refuses a move onto a name a sibling holds
 (`TestComposeMoves_AnEntryMovedOnOneDriveIntoAFolderThatTakesItsPathMovesIntoItHereFirst`,
 `TestRunOnce_ARotationThroughNestingMadeOnOneDriveConverges`,
-`TestRunOnce_AFolderRotatedThroughNestingHereIsRotatedOnOneDrive`). The loop of a
+`TestRunOnce_AFolderRotatedThroughNestingHereIsRotatedOnOneDrive`). A file
+that moved along inside such a rotation moves on OneDrive after its folder,
+from the path that folder's move carries it to, rebased; when that source lies
+below the path another folder of the rotation vacates, the dependency rules
+read it as work leaving that folder first, and the three moves waited on each
+other. The file waits for the pass that sees the folders moved
+(`rebasedSourceMisread`, applied whether the file's source is rebased through
+an ancestor's move or through the move that vacates its target's path;
+`TestPlannerPairs_ARotationThroughNestingHereWithAFileMovedInside`,
+`TestRunOnce_ARotationThroughNestingHereWithAFileMovedInsideConverges`). The loop of a
 folder whose OneDrive move lands in a folder made here at the path OneDrive
 still gives another folder, whose own target lies below the first one's
 (here `H` moved aside, `Y` into a new `H` as `H/Y`, and the old `H` into
