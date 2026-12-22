@@ -63,7 +63,7 @@ func (e *SignInRequestError) Unwrap() error { return e.Err }
 
 // signInFailure marks err, the failure of a request to the sign-in service,
 // as a *SignInRequestError. Every sign-in request's failure passes through
-// it: tokenBridge.redeem, requestDeviceAuth, exchangeDeviceAccessToken and
+// it: tokenBridge.requestToken, requestDeviceAuth, exchangeDeviceAccessToken and
 // exchangeAndSave.
 func signInFailure(err error) error {
 	if err == nil {

@@ -14,7 +14,6 @@ import (
 )
 
 type socketIOEndpointResponse struct {
-	ID                 string `json:"id"`
 	NotificationURL    string `json:"notificationUrl"`
 	ExpirationDateTime string `json:"expirationDateTime"`
 }
@@ -58,15 +57,13 @@ func (c *Client) SocketIOEndpoint(ctx context.Context, driveID driveid.ID) (*Soc
 		}
 	}
 
-	// The notification URL and the endpoint's ID stay out of the log: the URL
-	// is a credential.
+	// The notification URL stays out of the log: it is a credential.
 	c.logger.Debug("fetched the notification endpoint",
 		slog.String("drive_id", driveID.String()),
 		slog.Time("expires", expiration),
 	)
 
 	return &SocketIOEndpoint{
-		ID:              decoded.ID,
 		NotificationURL: SocketIONotificationURL(notificationURL),
 		ExpirationTime:  expiration,
 	}, nil

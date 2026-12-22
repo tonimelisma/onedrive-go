@@ -18,14 +18,6 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/synctree"
 )
 
-// maxHashRetries is the number of additional download attempts when the
-// downloaded bytes don't match the remote metadata. This is separate from
-// transport-level retries because a mismatch indicates wrong content, not a
-// transport failure. Only a deterministic server transform is accepted after
-// them (driveops); anything else fails as download_integrity and keeps the
-// local file.
-const maxHashRetries = 2
-
 // ExecuteDownload downloads a remote file via TransferManager with .partial
 // safety, hash verification with retry, and atomic rename.
 func (e *Executor) ExecuteDownload(ctx context.Context, action *syncdomain.Action) syncdomain.ActionOutcome {
@@ -71,9 +63,8 @@ func (e *Executor) ExecuteDownload(ctx context.Context, action *syncdomain.Actio
 	// rename re-checks the target the ordinary way.
 	preserved := false
 	opts := driveops.DownloadOpts{
-		MaxHashRetries: maxHashRetries,
-		Target:         syncDownloadTarget{tree: e.syncTree},
-		Progress:       e.transferBytes(action),
+		Target:   syncDownloadTarget{tree: e.syncTree},
+		Progress: e.transferBytes(action),
 		ValidateTargetBeforeRename: func() error {
 			if preserved {
 				return e.validateDownloadTargetPrecondition(ctx, action, target)

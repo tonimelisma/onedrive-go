@@ -1,8 +1,5 @@
-// Package retry provides unified retry policies and stateful backoff for the
-// onedrive-go sync engine.
-//
-// The package consolidates independent retry/backoff implementations into a
-// single set of primitives:
+// Package retry owns when the product tries again: the retry policies and the
+// backoff state every other package takes them from:
 //
 //   - [Policy] defines an immutable exponential backoff configuration (base delay,
 //     multiplier, jitter, max attempts, max delay). Named policy instances capture
@@ -14,15 +11,8 @@
 //   - [ResponseRetryAfter] is the one reader of a response's Retry-After field,
 //     shared by [RetryTransport] and the graph client.
 //
-// # Named Policies
-//
-// Named policies preserve exact behavior from their original implementations:
-//
-//   - [TransportPolicy]: HTTP transport retries (RetryTransport) — 6 attempts, 1s-60s.
-//   - [DriveDiscoveryPolicy]: Transient 403 retry during drive enumeration — 5 attempts.
-//   - [WatchLocalPolicy]: Local observer error backoff — infinite, 1s-30s, no jitter.
-//   - [WatchRemotePolicy]: Remote observer error backoff — infinite, 5s-dynamic, no jitter.
-//   - [FullRefreshPolicy]: Failed full check of OneDrive in watch mode — infinite, 1m-1h, no jitter.
+// The named policies (named.go, tabled in docs/design/retry.md) hold the
+// attempts and delays of each layer that retries.
 //
 // # Exclusions
 //

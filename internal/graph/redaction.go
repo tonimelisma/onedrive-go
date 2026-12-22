@@ -157,33 +157,16 @@ func isSensitiveURL(raw string) bool {
 		return false
 	}
 
-	if matchesAllowedHost(
-		hostname,
-		"1drv.com",
-		"livefilestore.com",
-		"microsoftpersonalcontent.com",
-		"onedrive.com",
-		"sharepoint.com",
-		"sharepoint-df.com",
-		"sharepoint.us",
-		"sharepoint-df.us",
-		"svc.ms",
-		"storage.live.com",
-	) {
-		if matchesAllowedHost(hostname, "svc.ms") && !isSocketIONotificationURL(parsed) {
-			return false
-		}
-
+	// livefilestore.com served content URLs before the hosts the client
+	// accepts today; one in an error body is still a credential.
+	if matchesAllowedHost(hostname, append(preAuthContentHosts(), "livefilestore.com")...) {
 		return true
 	}
+	if matchesAllowedHost(hostname, socketIONotificationHost) {
+		return isSocketIONotificationURL(parsed)
+	}
 
-	if matchesAllowedHost(
-		hostname,
-		"graph.microsoft.com",
-		"graph.microsoft.us",
-		"dod-graph.microsoft.us",
-		"microsoftgraph.chinacloudapi.cn",
-	) && strings.Contains(strings.ToLower(parsed.Path), "/operations/") {
+	if matchesAllowedHost(hostname, graphAPIHosts()...) && strings.Contains(strings.ToLower(parsed.Path), "/operations/") {
 		return true
 	}
 

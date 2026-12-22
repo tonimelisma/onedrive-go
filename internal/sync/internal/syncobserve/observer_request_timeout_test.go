@@ -190,7 +190,7 @@ func TestSocketIOWakeSource_ReconnectsAfterAConnectionThatTimedOut(t *testing.T)
 
 	server := newSocketIOTestServer(t, serveSocketIOUntilTheClientGoes)
 	fetcher := &syncfixture.MockSocketIOEndpointFetcher{Endpoints: []*graph.SocketIOEndpoint{{
-		ID: "endpoint-1", NotificationURL: graph.SocketIONotificationURL(server.URL + "/callback?snthgk=test"),
+		NotificationURL: graph.SocketIONotificationURL(server.URL + "/callback?snthgk=test"),
 	}}}
 	clock := syncfixture.NewManualClock(time.Date(2026, 11, 14, 9, 0, 0, 0, time.UTC))
 	events := make(chan SocketIOLifecycleEvent, 32)

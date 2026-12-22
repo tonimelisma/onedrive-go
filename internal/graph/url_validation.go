@@ -43,25 +43,33 @@ func validateGraphBaseURL(raw string) error {
 		return errors.New("graph: base URL must use https")
 	}
 
-	if !matchesAllowedHost(
-		parsed.Hostname(),
-		"graph.microsoft.com",
-		"graph.microsoft.us",
-		"dod-graph.microsoft.us",
-		"microsoftgraph.chinacloudapi.cn",
-	) {
+	if !matchesAllowedHost(parsed.Hostname(), graphAPIHosts()...) {
 		return fmt.Errorf("graph: base URL host %q is not allowed", parsed.Hostname())
 	}
 
 	return nil
 }
 
+// graphAPIHosts are the hosts of Microsoft Graph, worldwide and national
+// clouds.
+func graphAPIHosts() []string {
+	return []string{
+		"graph.microsoft.com",
+		"graph.microsoft.us",
+		"dod-graph.microsoft.us",
+		"microsoftgraph.chinacloudapi.cn",
+	}
+}
+
+// socketIONotificationHost serves the Socket.IO notification endpoints.
+const socketIONotificationHost = "svc.ms"
+
 // preAuthContentHosts are the Microsoft hosts that serve pre-authenticated
 // content traffic: upload sessions, `@microsoft.graph.downloadUrl` and the
 // `/content` redirect target all land on this family. One list, so a host
 // learned for one direction (Personal accounts on
 // `microsoftpersonalcontent.com`, found by live upload coverage) is trusted
-// for the other too.
+// for the other too, and its URLs are redacted (isSensitiveURL).
 func preAuthContentHosts() []string {
 	return []string{
 		"1drv.com",
@@ -87,30 +95,11 @@ func validateDownloadURL(parsed *url.URL) error {
 }
 
 func validateCopyMonitorURL(parsed *url.URL) error {
-	return validateTrustedPreAuthURL(
-		parsed,
-		"copy monitor",
-		"1drv.com",
-		"microsoftpersonalcontent.com",
-		"onedrive.com",
-		"sharepoint.com",
-		"sharepoint-df.com",
-		"sharepoint.us",
-		"sharepoint-df.us",
-		"storage.live.com",
-		"graph.microsoft.com",
-		"graph.microsoft.us",
-		"dod-graph.microsoft.us",
-		"microsoftgraph.chinacloudapi.cn",
-	)
+	return validateTrustedPreAuthURL(parsed, "copy monitor", append(preAuthContentHosts(), graphAPIHosts()...)...)
 }
 
 func validateSocketIONotificationURL(parsed *url.URL) error {
-	return validateTrustedPreAuthURL(
-		parsed,
-		"socket.io notification",
-		"svc.ms",
-	)
+	return validateTrustedPreAuthURL(parsed, "socket.io notification", socketIONotificationHost)
 }
 
 func validateTrustedPreAuthURL(parsed *url.URL, kind string, allowedHosts ...string) error {

@@ -59,7 +59,7 @@ func TestSocketIOWakeSource_LogsPacketsWithoutTheirContent(t *testing.T) {
 	capture, logger := synctest.NewLogCapture()
 	source := NewSocketIOWakeSourceWithOptions(&syncfixture.MockSocketIOEndpointFetcher{
 		Endpoints: []*graph.SocketIOEndpoint{{
-			ID: "endpoint-1", NotificationURL: graph.SocketIONotificationURL(server.URL + "/callback?snthgk=" + secret),
+			NotificationURL: graph.SocketIONotificationURL(server.URL + "/callback?snthgk=" + secret),
 		}},
 	}, driveid.New(synctest.TestDriveID), SocketIOWakeSourceOptions{Logger: logger})
 

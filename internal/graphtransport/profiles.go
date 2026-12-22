@@ -81,8 +81,7 @@ func InteractiveTransferClient(logger *slog.Logger, notices *retry.Notices, jitt
 // browser sign-in's code exchange (R-6.8.27). It is not Graph-facing, and it
 // is the one profile with an http.Client.Timeout: a token endpoint that
 // accepts the connection and never answers would otherwise hold the refresh,
-// and every Graph request queued behind the token source's lock, until the
-// process stopped. It has no retry wrapper; the token source's caller owns
+// and every Graph request waiting for it, until the process stopped. It has no retry wrapper; the token source's caller owns
 // what a failed refresh means.
 func AuthClient() *http.Client {
 	return &http.Client{

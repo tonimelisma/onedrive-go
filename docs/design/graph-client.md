@@ -338,8 +338,8 @@ GetItem, ListChildren and ListChildrenPages (see Paged Listings), CreateFolder, 
 
 `CreateFolder` also owns one narrow ambiguous-success recovery path. If Graph
 returns a success status for `POST .../children` but the body is empty, the
-client does not resend the create. Instead it confirms the new folder by
-re-listing the parent collection under the same bounded post-mutation
+client does not resend the create. Instead it reads the new folder back by
+name, then from its parent's listing, under the same bounded post-mutation
 visibility budget, because a replay after a success it already has would turn
 that success into a `nameAlreadyExists` conflict. (A transient failure is
 different: there the outcome is unknown, and the retrying transport resends
@@ -692,10 +692,11 @@ the link repeats returns its sites
 ## Response Body Bounds
 
 Every response body this package buffers whole is capped. Error bodies use
-`maxErrBodySize`; the create-folder success body uses `maxItemResponseSize`.
+`maxErrBodySize`; the answer to a write that returns an item uses
+`maxItemResponseSize` (`decodeItemBody`).
 
-That last one is the only success path that buffers rather than streams, and
-it does so for a reason: Graph sometimes returns an empty body on a successful
+Those are the only success paths that buffer rather than stream, and they do
+so for a reason: Graph sometimes returns an empty body on a successful
 create, which is indistinguishable from a real item to a streaming decoder, so
 the bytes are read first and an empty body triggers a follow-up read of the
 created folder. Buffering is what makes the cap necessary -- without it the
@@ -864,7 +865,7 @@ escalation next to the request ID (`TestGraphError_KeepsAgsDiagnosticHeader`,
 
 Implements: R-6.8.8
 
-Generic retry lives in `retry.RetryTransport`, an `http.RoundTripper` wrapper, not in the graph client: the client has no generic retry loops, throttle state, or transport-layer Retry-After coordination. The transport only replays methods that are safe at that generic boundary (`GET`, `HEAD`, `OPTIONS`, `TRACE`, `PUT`, `DELETE`); unsafe `POST` and `PATCH` calls return their first transient response to the graph operation that owns the mutation semantics. The one exception is an operation that marks its request `retry.WithReplaySafe`: `CreateFile` and `CreateFolder`, whose `conflictBehavior=fail` makes a replay of a committed create answer 409 without creating anything (R-6.8.21, `TestCreate_TransientFailureIsResentByARetryingTransport`). Before that, one 503 on a create failed `put` outright (e2e `TestE2E_Sync_UploadOnlyDefersRemoteOnlyChanges`). The only client-local retries are documented Graph API quirk normalizations: transient 403 on `/me/drives`, transient 404 on root-child listing, transient 404 on item-by-ID download metadata fetch before a pre-authenticated download begins, transient 404 or 502/503/504 on the immediate post-simple-upload `UpdateFileSystemInfo` PATCH, transient 404 on the create of a new file under a freshly created parent, and the documented simple-upload fallback path. All other retry, backoff, Retry-After parsing, and shared 429 coordination live below `graph` in the retry/HTTP-profile layer.
+Generic retry lives in `retry.RetryTransport`, an `http.RoundTripper` wrapper, not in the graph client: the client has no generic retry loops, throttle state, or transport-layer Retry-After coordination. The transport only replays methods that are safe at that generic boundary (`GET`, `HEAD`, `OPTIONS`, `TRACE`, `PUT`, `DELETE`); unsafe `POST` and `PATCH` calls return their first transient response to the graph operation that owns the mutation semantics. The one exception is an operation that marks its request `retry.WithReplaySafe`: `CreateFile` and `CreateFolder`, whose `conflictBehavior=fail` makes a replay of a committed create answer 409 without creating anything (R-6.8.21, `TestCreate_TransientFailureIsResentByARetryingTransport`). Before that, one 503 on a create failed `put` outright (e2e `TestE2E_Sync_UploadOnlyDefersRemoteOnlyChanges`). The only client-local retries are documented Graph API quirk normalizations: transient 403 on `/me/drives`, transient 404 on root-child listing, transient 404 on item-by-ID download metadata fetch before a pre-authenticated download begins, transient 404 or 502/503/504 on the immediate post-simple-upload `UpdateFileSystemInfo` PATCH, and transient 404 on the create of a new file under a freshly created parent. All other retry, backoff, Retry-After parsing, and shared 429 coordination live below `graph` in the retry/HTTP-profile layer.
 
 `NewClient` accepts an `*http.Client` and returns `(*Client, error)` after validating the base URL, the token source and the HTTP client; a nil HTTP client is an error, not `http.DefaultClient`, whose missing deadlines would undo the transport profiles (R-6.8.27). `MustNewClient` is reserved for static/test setup where panic-on-bad-construction is intentional. `driveops.SessionRuntime` is the normal production runtime owner for those clients, and it composes the stateless `internal/graphtransport` builders into the concrete profiles the app needs:
 
@@ -897,8 +898,7 @@ body in it (`TestClient_OperationsLeaveTheirStartDecisionAndOutcome`,
 Logging levels: per-request and per-item chatter (getting, listing, creating,
 moving, deleting, uploading and downloading items, upload-session lifecycle)
 logs at Debug; Info is kept for once-per-command milestones (sign-in, delta
-enumeration, search). Documented Graph quirks the client handles (the
-simple-upload 404 fallback, an empty create-folder success body, 416 chunk
+enumeration, search). Documented Graph quirks the client handles (an empty create-folder success body, 416 chunk
 recovery, quirk retry exhaustion, unparseable timestamps or session
 expirations) log at Debug, because their outcome is either success or a
 returned error. Errors are returned and never also logged above Debug, so the

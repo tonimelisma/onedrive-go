@@ -79,8 +79,8 @@ func (c *Client) fetchDeltaPath(
 		items = append(items, dr.Value[i].toItem(c.logger))
 	}
 
-	// Apply delta-specific normalization pipeline (package filtering,
-	// hash clearing, dedup, deletion reordering).
+	// Apply delta-specific normalization pipeline (hash clearing,
+	// dedup, deletion reordering).
 	items = normalizeDeltaItems(items, c.logger)
 
 	args = append(args,

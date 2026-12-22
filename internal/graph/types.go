@@ -147,7 +147,6 @@ type UploadSessionStatus struct {
 // SocketIOEndpoint is the Graph subscription/socketIo response used to start
 // outbound near-real-time change monitoring for a drive root.
 type SocketIOEndpoint struct {
-	ID              string
 	NotificationURL SocketIONotificationURL
 	ExpirationTime  time.Time
 }
