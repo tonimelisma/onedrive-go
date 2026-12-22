@@ -3,7 +3,6 @@ package syncplan
 import (
 	"path"
 	"sort"
-	"strings"
 
 	"github.com/tonimelisma/onedrive-go/internal/synctree"
 
@@ -194,7 +193,7 @@ func missingMountPoints(input *DeleteSafetyInput) []string {
 // underAnyFolder reports whether itemPath is one of folders or lies below one.
 func underAnyFolder(itemPath string, folders []string) bool {
 	for _, folder := range folders {
-		if itemPath == folder || strings.HasPrefix(itemPath, folder+"/") {
+		if syncdomain.PathAtOrBelow(itemPath, folder) {
 			return true
 		}
 	}
@@ -354,7 +353,7 @@ func localSideIsEmpty(rows []syncdomain.LocalStateRow) bool {
 // localRowIsNotContent reports rows that never make a local side non-empty:
 // lost+found and the client's own transfer and set-aside artifacts.
 func localRowIsNotContent(rowPath string) bool {
-	if rowPath == lostAndFoundName || strings.HasPrefix(rowPath, lostAndFoundName+"/") {
+	if syncdomain.PathAtOrBelow(rowPath, lostAndFoundName) {
 		return true
 	}
 	return synctree.IsOwnedTransferArtifactName(path.Base(rowPath))

@@ -1,8 +1,6 @@
 package syncfixture
 
-import (
-	"strings"
-)
+import "github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 
 // ModelEdit is one operation a side applied, recorded for the invariants.
 type ModelEdit struct {
@@ -23,7 +21,7 @@ func (e ModelEdit) Touches(p string) bool {
 		if affected == "" {
 			continue
 		}
-		if p == affected || strings.HasPrefix(p, affected+"/") || strings.HasPrefix(affected, p+"/") {
+		if syncdomain.PathAtOrBelow(p, affected) || syncdomain.IsAncestorPath(p, affected) {
 			return true
 		}
 	}

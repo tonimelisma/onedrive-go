@@ -407,7 +407,7 @@ func nearestMoveAbove(p string, bySource map[string][]int, deps [][]int, after i
 func heldWorkFrom(deleted *syncdomain.Action, side moveCoord, held []syncdomain.Action) (string, bool) {
 	for i := range held {
 		work := &held[i]
-		if isMoveAction(work) && moveSide(work.Type) == side && pathAtOrBelow(work.OldPath, deleted.Path) {
+		if isMoveAction(work) && moveSide(work.Type) == side && syncdomain.PathAtOrBelow(work.OldPath, deleted.Path) {
 			return work.OldPath, true
 		}
 		if createsOnSide(work, side) && carriesContentOf(work, deleted) {
@@ -416,11 +416,6 @@ func heldWorkFrom(deleted *syncdomain.Action, side moveCoord, held []syncdomain.
 	}
 
 	return "", false
-}
-
-// pathAtOrBelow reports whether p is dir or lies below it.
-func pathAtOrBelow(p, dir string) bool {
-	return p == dir || strings.HasPrefix(p, dir+"/")
 }
 
 // withoutWorkTheMoveCarries removes from deps each edge by which a move waits

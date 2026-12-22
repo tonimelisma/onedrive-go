@@ -35,8 +35,6 @@ import (
 
 // Constants for the local observer (watch mode).
 const (
-	safetyScanInterval = 5 * time.Minute
-
 	// defaultWriteCoalesceCooldown is the per-path quiescence window for
 	// write coalescing. Multiple Write events within this window are
 	// coalesced into a single hash + emit.
@@ -517,7 +515,7 @@ type LocalObserver struct {
 	// Watch-loop goroutine only.
 	watchUnavailable error
 
-	safetyScanInterval time.Duration // 0 → default (5 minutes); configurable
+	safetyScanInterval time.Duration // 0 → LocalWatchHealthySafetyScanInterval
 
 	// clock is the observer's time capability: safety-scan ticks, retry
 	// sleeps, and write-coalesce timers all read the same clock, so a test
@@ -581,7 +579,7 @@ type LocalObserverInputs struct {
 	// Batches carries local observation batches to the watch runtime (see
 	// localBatchCh). Nil drops every batch: a scan-only observer.
 	Batches chan<- LocalObservation
-	// SafetyScanInterval is the healthy safety-scan interval (0 → 5 minutes).
+	// SafetyScanInterval is the healthy safety-scan interval (0 → LocalWatchHealthySafetyScanInterval).
 	SafetyScanInterval time.Duration
 	// StartupSafetyScan runs one safety scan when Watch starts, closing the
 	// gap between the bootstrap scan and the first watch event.
@@ -961,7 +959,7 @@ func (o *LocalObserver) adaptToRootFilesystem(syncRoot string) {
 
 	// Only the default interval is shortened: a non-default interval was
 	// chosen deliberately, and it is never lengthened.
-	if o.EffectiveSafetyScanInterval() == safetyScanInterval {
+	if o.EffectiveSafetyScanInterval() == LocalWatchHealthySafetyScanInterval {
 		o.safetyScanInterval = networkSafetyScanInterval
 	}
 
@@ -974,7 +972,7 @@ func (o *LocalObserver) adaptToRootFilesystem(syncRoot string) {
 
 func (o *LocalObserver) EffectiveSafetyScanInterval() time.Duration {
 	if o.safetyScanInterval == 0 {
-		return safetyScanInterval
+		return LocalWatchHealthySafetyScanInterval
 	}
 
 	return o.safetyScanInterval

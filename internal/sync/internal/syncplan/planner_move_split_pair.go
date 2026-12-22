@@ -79,5 +79,5 @@ func worksInAPair(a *syncdomain.Action, split []string) bool {
 		return false
 	}
 
-	return slices.ContainsFunc(split, func(p string) bool { return pathAtOrBelow(syncdomain.ActionViewPath(a), p) })
+	return slices.ContainsFunc(split, func(p string) bool { return syncdomain.PathAtOrBelow(syncdomain.ActionViewPath(a), p) })
 }

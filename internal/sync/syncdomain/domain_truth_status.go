@@ -239,7 +239,7 @@ func mostSpecificObservationReadBoundary(
 			// covers its own path and everything beneath it.
 			scopePath = boundaries[i].Path
 		}
-		if !scopePathMatches(path, scopePath) {
+		if !PathInScope(path, scopePath) {
 			continue
 		}
 		if len(scopePath) > bestLen {

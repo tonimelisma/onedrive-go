@@ -5,6 +5,7 @@ import (
 	"path"
 	"path/filepath"
 
+	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 	"github.com/tonimelisma/onedrive-go/internal/synctree"
 )
 
@@ -30,7 +31,7 @@ func ProtectedRootPathReservation(observedPath string, protectedRoots []Protecte
 		if reservedPath == "" {
 			continue
 		}
-		if normalized == reservedPath || pathHasPrefix(normalized, reservedPath) {
+		if syncdomain.PathAtOrBelow(normalized, reservedPath) {
 			protectedRoot.Path = reservedPath
 			return protectedRoot, true
 		}
@@ -77,10 +78,4 @@ func ProtectedRootIdentityReservation(
 	}
 
 	return ProtectedRoot{}, false
-}
-
-func pathHasPrefix(observedPath string, parentPath string) bool {
-	return len(observedPath) > len(parentPath) &&
-		observedPath[:len(parentPath)] == parentPath &&
-		observedPath[len(parentPath)] == '/'
 }

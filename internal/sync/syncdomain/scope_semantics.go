@@ -247,12 +247,12 @@ func (d scopeDescriptor) BlocksAction(
 		if d.Access == scopeAccessRead {
 			return false
 		}
-		return scopePathMatches(path, d.SubjectValue) && localWriteScopeBlocksAction(actionType)
+		return PathInScope(path, d.SubjectValue) && localWriteScopeBlocksAction(actionType)
 	case scopeFamilyPermRemote:
 		if d.Access == scopeAccessRead {
 			return false
 		}
-		return scopePathMatches(path, d.SubjectValue) && RemoteWriteScopeBlocksAction(actionType)
+		return PathInScope(path, d.SubjectValue) && RemoteWriteScopeBlocksAction(actionType)
 	default:
 		return false
 	}

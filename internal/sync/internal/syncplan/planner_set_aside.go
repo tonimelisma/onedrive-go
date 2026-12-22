@@ -155,7 +155,7 @@ func asidePath(p string, removed []string, taken map[namekey.PathKey]bool) strin
 // removedWith reports whether dir is at or below one of the removed folders.
 func removedWith(dir string, removed []string) bool {
 	for _, folder := range removed {
-		if pathAtOrBelow(dir, folder) {
+		if syncdomain.PathAtOrBelow(dir, folder) {
 			return true
 		}
 	}

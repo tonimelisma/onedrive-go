@@ -176,7 +176,7 @@ func (e *moveEmitter) landsBelowTheMoveItHolds(holder, key string) bool {
 		return false
 	}
 	for i := range e.result.moves {
-		if move := &e.result.moves[i]; move.key == holder && move.side == moveCoordRemote && pathAtOrBelow(move.newPath, keyTarget) {
+		if move := &e.result.moves[i]; move.key == holder && move.side == moveCoordRemote && syncdomain.PathAtOrBelow(move.newPath, keyTarget) {
 			return true
 		}
 	}
@@ -438,8 +438,8 @@ func (e *moveEmitter) mergesWithANewFolderHere(n *moveNode, side moveCoord, newP
 	source := n.paths[side]
 	if side != moveCoordLocal || n.itemType != syncdomain.ItemTypeFolder || !n.present(moveCoordRemote) ||
 		e.collisionUndone[n.key] ||
-		!sameLocation(e.location(n, moveCoordRemote), e.target[n.key]) || pathAtOrBelow(newPath, source) ||
-		pathAtOrBelow(source, newPath) || !e.occupancy.localFolders[newPath] {
+		!sameLocation(e.location(n, moveCoordRemote), e.target[n.key]) || syncdomain.PathAtOrBelow(newPath, source) ||
+		syncdomain.PathAtOrBelow(source, newPath) || !e.occupancy.localFolders[newPath] {
 		return false
 	}
 	if _, isNode := e.occupantAt(side, newPath); isNode {
@@ -461,7 +461,7 @@ func (e *moveEmitter) localMoveOfThePlanTouches(paths ...string) bool {
 			continue
 		}
 		for _, p := range paths {
-			if pathAtOrBelow(p, earlier.oldPath) || pathAtOrBelow(p, earlier.newPath) {
+			if syncdomain.PathAtOrBelow(p, earlier.oldPath) || syncdomain.PathAtOrBelow(p, earlier.newPath) {
 				return true
 			}
 		}
@@ -663,13 +663,13 @@ func (e *moveEmitter) landsWhereAFolderAboveItLeaves(side moveCoord, oldPath, ne
 // pass, with the delete and the rename waiting for it.
 func (e *moveEmitter) landsInsideBeforeItMoves(n *moveNode, side moveCoord, oldPath, newPath string, earlier *composedMove) (string, bool) {
 	if side != moveCoordLocal || earlier.side != moveCoordLocal || e.nodes[earlier.key].itemType != syncdomain.ItemTypeFolder ||
-		!strings.HasPrefix(newPath, earlier.newPath+"/") || pathAtOrBelow(oldPath, earlier.oldPath) ||
-		pathAtOrBelow(earlier.oldPath, oldPath) {
+		!strings.HasPrefix(newPath, earlier.newPath+"/") || syncdomain.PathAtOrBelow(oldPath, earlier.oldPath) ||
+		syncdomain.PathAtOrBelow(earlier.oldPath, oldPath) {
 		// Inside n itself, the folder's path here now is no place n can
 		// move to: n waits for that folder to leave it first.
 		return "", false
 	}
-	if !e.childLeavesForPath(earlier.oldPath, oldPath) && !pathAtOrBelow(oldPath, earlier.newPath) {
+	if !e.childLeavesForPath(earlier.oldPath, oldPath) && !syncdomain.PathAtOrBelow(oldPath, earlier.newPath) {
 		return "", false
 	}
 	before := earlier.oldPath + strings.TrimPrefix(newPath, earlier.newPath)
@@ -697,7 +697,7 @@ func (e *moveEmitter) landsInTheFolderItMakesWayFor(
 ) (string, bool) {
 	if side != moveCoordRemote || earlier.side != moveCoordRemote || e.landings[earlier.key] != n.key ||
 		e.nodes[earlier.key].itemType != syncdomain.ItemTypeFolder || !strings.HasPrefix(newPath, earlier.newPath+"/") ||
-		pathAtOrBelow(oldPath, earlier.oldPath) || pathAtOrBelow(earlier.oldPath, oldPath) {
+		syncdomain.PathAtOrBelow(oldPath, earlier.oldPath) || syncdomain.PathAtOrBelow(earlier.oldPath, oldPath) {
 		return "", false
 	}
 	if folder := e.nodes[earlier.key]; folder.paths[moveCoordRemote] != folder.paths[moveCoordBaseline] {

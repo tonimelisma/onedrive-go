@@ -723,7 +723,7 @@ func (flow *observation) observeRemoteFullWithShortcutTopology(
 	}
 
 	// Detect orphans: baseline entries whose ItemID is not in the seen set.
-	orphans := syncstore.FindBaselineOrphans(bl, seen, flow.cfg.driveID, "")
+	orphans := syncstore.FindBaselineOrphans(bl, seen, flow.cfg.driveID)
 
 	// remote_state can also hold items that were never synced (one whose name
 	// the local filesystem cannot store is never downloaded). A missed delete

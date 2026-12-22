@@ -272,7 +272,7 @@ func (e *moveEmitter) vacatingFolder(n *moveNode, side moveCoord, newPath string
 			continue
 		}
 
-		return key, newPath == dir || strings.HasPrefix(newPath, dir+"/")
+		return key, syncdomain.PathAtOrBelow(newPath, dir)
 	}
 
 	return "", false
@@ -307,7 +307,7 @@ func (e *moveEmitter) landsPastARelocatedFolder(n *moveNode, side moveCoord, new
 		if sameLocation(e.location(e.nodes[key], side), e.target[key]) {
 			continue
 		}
-		if pathAtOrBelow(newPath, dir) {
+		if syncdomain.PathAtOrBelow(newPath, dir) {
 			return passedARelocatedFolder
 		}
 		passedARelocatedFolder = true

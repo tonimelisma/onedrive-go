@@ -96,7 +96,7 @@ func dropCreatesOntoComposedItems(
 		}
 		if atOrBelowOwnLanding(action.Path, composition.ownLandings[side]) ||
 			slices.ContainsFunc(composition.asideFolders, func(aside string) bool {
-				return pathAtOrBelow(syncdomain.ActionViewPath(action), aside)
+				return syncdomain.PathAtOrBelow(syncdomain.ActionViewPath(action), aside)
 			}) {
 			// Below a folder renamed to a conflict copy this pass, the create
 			// is planned again at its new path by the next.
@@ -233,7 +233,7 @@ func dropCreatesBelowSpelled(kept, dropped []syncdomain.Action) (stillKept, allD
 	for i := range kept {
 		_, isCreate := createSide(&kept[i])
 		if isCreate && slices.ContainsFunc(dropped, func(held syncdomain.Action) bool {
-			return pathAtOrBelow(kept[i].Path, held.Path) && kept[i].Path != held.Path
+			return syncdomain.PathAtOrBelow(kept[i].Path, held.Path) && kept[i].Path != held.Path
 		}) {
 			dropped = append(dropped, kept[i])
 			continue
@@ -381,7 +381,7 @@ func belowAnotherItemsFolder(
 			continue
 		}
 		n := nodeByKey[key]
-		if n == nil || n.itemType != syncdomain.ItemTypeFolder || pathAtOrBelow(source, n.paths[other]) {
+		if n == nil || n.itemType != syncdomain.ItemTypeFolder || syncdomain.PathAtOrBelow(source, n.paths[other]) {
 			return "", false
 		}
 

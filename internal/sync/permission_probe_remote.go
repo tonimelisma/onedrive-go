@@ -7,7 +7,6 @@ import (
 	"log/slog"
 	"path/filepath"
 	"sort"
-	"strings"
 
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
 	"github.com/tonimelisma/onedrive-go/internal/graph"
@@ -170,7 +169,7 @@ func (ph *permissionHandler) activeRemoteBoundary(ctx context.Context, failedPat
 		return "", false, err
 	}
 	for _, boundary := range boundaries {
-		if remoteBoundaryContainsPath(failedPath, boundary) {
+		if syncdomain.PathInScope(failedPath, boundary) {
 			return boundary, true, nil
 		}
 	}
@@ -250,14 +249,6 @@ func remoteParentPath(path string) string {
 	}
 
 	return parent
-}
-
-func remoteBoundaryContainsPath(path string, boundary string) bool {
-	if boundary == "" {
-		return true
-	}
-
-	return path == boundary || strings.HasPrefix(path, boundary+"/")
 }
 
 func remoteBoundaryParent(boundary string) (string, bool) {
