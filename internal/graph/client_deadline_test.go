@@ -37,7 +37,7 @@ func TestDo_AThrottleWaitPastTheDeadlineIsNotSent(t *testing.T) {
 		Logger: slog.New(slog.DiscardHandler),
 		Sleep:  noopSleep,
 	}
-	client := MustNewClient(srv.URL, &http.Client{Transport: transport}, staticToken("t"), slog.New(slog.DiscardHandler), "test-agent")
+	client := mustNewClient(srv.URL, &http.Client{Transport: transport}, staticToken("t"), slog.New(slog.DiscardHandler), "test-agent")
 
 	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
 	defer cancel()

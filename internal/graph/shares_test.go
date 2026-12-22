@@ -113,7 +113,7 @@ func TestResolveShareURL_NoLogOrErrorCarriesTheSharingLink(t *testing.T) {
 			var logged bytes.Buffer
 			logger := slog.New(slog.NewTextHandler(&logged, &slog.HandlerOptions{Level: slog.LevelDebug}))
 			transport := &retry.RetryTransport{Inner: http.DefaultTransport, Policy: testRetryPolicy(), Logger: logger, Sleep: noopSleep}
-			client := MustNewClient(normalizeTestBaseURL(srv.URL), &http.Client{Transport: transport},
+			client := mustNewClient(normalizeTestBaseURL(srv.URL), &http.Client{Transport: transport},
 				staticToken("test-token"), logger, "test-agent")
 
 			_, err := client.ResolveShareURL(t.Context(), "https://1drv.ms/f/s!secret")

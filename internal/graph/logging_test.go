@@ -236,7 +236,7 @@ func TestClient_OperationsLeaveTheirStartDecisionAndOutcome(t *testing.T) {
 			t.Parallel()
 
 			capture, logger := synctest.NewLogCapture()
-			client := MustNewClient(loggingServer(t).URL, http.DefaultClient, staticToken(loggedSecret), logger, "test-agent")
+			client := mustNewClient(loggingServer(t).URL, http.DefaultClient, staticToken(loggedSecret), logger, "test-agent")
 
 			err := tc.run(t.Context(), client)
 			if tc.fail {
@@ -258,7 +258,7 @@ func TestDispatchRequest_AFailedRoundTripIsRecordedOnce(t *testing.T) {
 
 	capture, logger := synctest.NewLogCapture()
 	httpClient := &http.Client{Transport: failingRoundTripper{err: errors.New("connection reset")}}
-	client := MustNewClient("https://graph.microsoft.com/v1.0", httpClient, staticToken(loggedSecret), logger, "test-agent")
+	client := mustNewClient("https://graph.microsoft.com/v1.0", httpClient, staticToken(loggedSecret), logger, "test-agent")
 
 	_, err := client.emptyItem(t.Context(), driveid.New("a"), "file", "e1")
 	require.Error(t, err)

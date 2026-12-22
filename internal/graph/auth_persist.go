@@ -107,7 +107,7 @@ func (s *tokenSaver) save(tok *oauth2.Token, parent string) {
 }
 
 // retry writes the pending token again, if a write of it failed. It takes
-// the file's lock, waiting no longer than ctx and signInLockWait allow, and
+// the file's lock, waiting no longer than ctx and tokenfile.LockWait allow, and
 // writes only while the file still holds the start of the unsaved chain: a
 // file that is gone was signed out, and one holding another sign-in is newer,
 // and a retry must neither bring a sign-in back nor replace a newer one. A
@@ -117,7 +117,7 @@ func (s *tokenSaver) retry(ctx context.Context) {
 		return
 	}
 
-	lockCtx, cancel := context.WithTimeout(ctx, signInLockWait)
+	lockCtx, cancel := context.WithTimeout(ctx, tokenfile.LockWait)
 	defer cancel()
 	release, err := tokenfile.AcquireLock(lockCtx, s.path)
 	if err != nil && !errors.Is(err, tokenfile.ErrLockUnsupported) {

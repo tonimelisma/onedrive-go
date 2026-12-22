@@ -440,11 +440,7 @@ func (c *Client) validatedContentRedirect(resp *http.Response) (string, error) {
 		return "", errors.New("graph: content download redirect has no usable Location")
 	}
 
-	validate := c.validators.contentRedirect
-	if validate == nil {
-		validate = validateUploadURL
-	}
-	if err := validate(parsed); err != nil {
+	if err := c.validators.contentRedirect(parsed); err != nil {
 		return "", fmt.Errorf("graph: content download redirect: %w", err)
 	}
 

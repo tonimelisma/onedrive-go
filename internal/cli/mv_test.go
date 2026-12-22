@@ -27,8 +27,8 @@ func makeTestSession(t *testing.T, handler http.Handler) *driveops.MountSession 
 	srv := httptest.NewServer(handler)
 	t.Cleanup(srv.Close)
 
-	client := graph.MustNewClient(srv.URL, srv.Client(), stubTS{},
-		slog.New(slog.DiscardHandler), "test/1.0")
+	client, err := graph.NewClient(srv.URL, srv.Client(), stubTS{}, slog.New(slog.DiscardHandler), "test/1.0")
+	require.NoError(t, err)
 
 	return driveops.NewMountSession(&driveops.Session{
 		Meta:    client,

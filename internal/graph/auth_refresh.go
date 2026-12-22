@@ -12,20 +12,14 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/tokenfile"
 )
 
-// signInLockWait bounds how long a refresh waits for another process's
-// refresh of the same sign-in file. It is longer than the longest sign-in
-// request (graphtransport.AuthClient's Timeout, 60 s), so a holder stuck in
-// its request releases the lock before a waiter gives up.
-const signInLockWait = 90 * time.Second
-
 // adoptedSignInLog is the one Info line of a refresh that found a newer
 // sign-in in the file, written by another process, and used it.
 const adoptedSignInLog = "found a newer sign-in in the file and used it"
 
-// lockWaitFor is the lock wait of a refresh ctx starts: signInLockWait, or
+// lockWaitFor is the lock wait of a refresh ctx starts: tokenfile.LockWait, or
 // what is left of ctx's deadline when that is shorter.
 func (b *tokenBridge) lockWaitFor(ctx context.Context) time.Duration {
-	wait := signInLockWait
+	wait := tokenfile.LockWait
 	if deadline, ok := ctx.Deadline(); ok {
 		wait = min(wait, deadline.Sub(b.now()))
 	}

@@ -240,7 +240,7 @@ func cutAnswer() answerTransport {
 func newAnswerClient(t *testing.T, transport answerTransport) (*Client, *bytes.Buffer) {
 	t.Helper()
 
-	client := MustNewClient("http://localhost", &http.Client{Transport: transport},
+	client := mustNewClient("http://localhost", &http.Client{Transport: transport},
 		staticToken("test-token"), slog.Default(), "test-agent")
 
 	return client, captureDebugLog(client)

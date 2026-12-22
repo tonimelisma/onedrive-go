@@ -5,7 +5,6 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -65,12 +64,6 @@ func writeTestResponsef(t *testing.T, w io.Writer, format string, args ...any) {
 
 	_, err := fmt.Fprintf(w, format, args...)
 	assert.NoError(t, err)
-}
-
-func setTestDirPermissions(t *testing.T, path string, perms os.FileMode) {
-	t.Helper()
-
-	require.NoError(t, os.Chmod(path, perms))
 }
 
 func newGraphErrorServer(t *testing.T, status int, requestID, code string, assertRequest func(*http.Request)) *httptest.Server {

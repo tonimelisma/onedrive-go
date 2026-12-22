@@ -145,7 +145,7 @@ func unansweringServerClient(t *testing.T, answerHeaders bool) *Client {
 
 	serverURL, httpClient := newUnansweringHTTP2Server(t, answerHeaders)
 
-	return MustNewClient(serverURL, httpClient, staticToken("t"), slog.New(slog.DiscardHandler), "test-agent")
+	return mustNewClient(serverURL, httpClient, staticToken("t"), slog.New(slog.DiscardHandler), "test-agent")
 }
 
 // A request on an HTTP/2 connection the health check closed before the answer

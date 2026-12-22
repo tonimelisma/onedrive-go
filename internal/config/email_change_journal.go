@@ -339,13 +339,8 @@ func (c *emailChanger) removeJournal() error {
 		return err
 	}
 
-	path := emailChangeJournalPath(c.dataDir)
-	root, name, err := fsroot.OpenPath(path)
-	if err != nil {
-		return fmt.Errorf("open the account email change journal %s: %w", path, err)
-	}
-	if removeErr := root.Remove(name); removeErr != nil && !errors.Is(removeErr, os.ErrNotExist) {
-		return fmt.Errorf("remove the account email change journal %s: %w", path, removeErr)
+	if err := removeManagedFile(emailChangeJournalPath(c.dataDir)); err != nil {
+		return fmt.Errorf("end the account email change: %w", err)
 	}
 
 	return nil

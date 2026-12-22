@@ -92,17 +92,18 @@ func RemoveLock(tokenPath string) error {
 	return nil
 }
 
-// installLockWait bounds a login's or a logout's wait for a refresh in
-// another process to finish with the sign-in file. It matches the refresh's
-// own bound (graph's signInLockWait), which outlasts one sign-in request.
-const installLockWait = 90 * time.Second
+// LockWait bounds how long a login, a logout or a refresh waits for another
+// process to finish with the sign-in file. It is longer than the longest
+// sign-in request (graphtransport.AuthClient's Timeout, 60 s), so a holder
+// stuck in its request releases the lock before a waiter gives up.
+const LockWait = 90 * time.Second
 
 // WithLock runs fn holding the lock of the sign-in file at tokenPath, for a
 // change of the file that is not a refresh: a login installing its sign-in,
 // or undoing that. It waits for the lock no longer than ctx and
-// installLockWait allow; on a filesystem that cannot lock, fn runs unlocked.
+// LockWait allow; on a filesystem that cannot lock, fn runs unlocked.
 func WithLock(ctx context.Context, tokenPath string, fn func() error) (err error) {
-	lockCtx, cancel := context.WithTimeout(ctx, installLockWait)
+	lockCtx, cancel := context.WithTimeout(ctx, LockWait)
 	defer cancel()
 
 	release, err := AcquireLock(lockCtx, tokenPath)
@@ -124,7 +125,7 @@ func WithLock(ctx context.Context, tokenPath string, fn func() error) (err error
 // undo puts back what tokenPath held, read under the same lock as the
 // install, so it is the sign-in the install replaced and not one a refresh
 // had already replaced; it removes the file when there was none. It takes the
-// lock again, waiting up to installLockWait even when ctx has ended: a login
+// lock again, waiting up to LockWait even when ctx has ended: a login
 // that was canceled still puts back the sign-in it replaced.
 func Install(ctx context.Context, pendingPath, tokenPath string) (undo func() error, err error) {
 	tok, err := Load(pendingPath)

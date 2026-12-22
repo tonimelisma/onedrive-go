@@ -13,7 +13,6 @@ import (
 const (
 	catalogDriveTestCachedAt      = "2026-03-06T10:00:00Z"
 	catalogDriveTestOwnerPersonal = "personal:alice@outlook.com"
-	catalogDriveTestOwnerEmail    = "bob@contoso.com"
 )
 
 func TestCatalogDriveFields_RoundTripPersonal(t *testing.T) {

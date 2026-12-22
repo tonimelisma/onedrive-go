@@ -29,9 +29,7 @@ func DriveTokenPath(canonicalID driveid.CanonicalID) string {
 		return ""
 	}
 
-	sanitized := tokenCID.DriveType() + "_" + tokenCID.Email()
-
-	return filepath.Join(dataDir, "token_"+sanitized+".json")
+	return filepath.Join(dataDir, tokenFilePrefix+tokenCID.DriveType()+"_"+tokenCID.Email()+tokenFileSuffix)
 }
 
 // TokenAccountCanonicalID resolves which account owns the OAuth token for a

@@ -55,17 +55,6 @@ func TestDownloadURL_EmptyComparison(t *testing.T) {
 	assert.NotEqual(t, DownloadURL(""), populated, "populated DownloadURL should not equal empty string")
 }
 
-// TestDownloadURL_StringConversion verifies that DownloadURL can be converted
-// to string for use in HTTP requests.
-func TestDownloadURL_StringConversion(t *testing.T) {
-	t.Parallel()
-
-	url := DownloadURL("https://example.com/download?token=abc")
-	s := string(url)
-
-	assert.Equal(t, "https://example.com/download?token=abc", s)
-}
-
 // TestUploadURL_LogValuer verifies that UploadURL implements slog.LogValuer
 // and redacts the actual URL when logged, preventing accidental exposure of
 // embedded authentication tokens.
@@ -78,27 +67,4 @@ func TestUploadURL_LogValuer(t *testing.T) {
 		UploadURL("https://storage.live.com/uploadSession/secret-token-here"),
 		"secret-token-here",
 	)
-}
-
-// TestUploadURL_EmptyComparison verifies that an empty UploadURL compares
-// correctly with the empty string literal.
-func TestUploadURL_EmptyComparison(t *testing.T) {
-	t.Parallel()
-
-	var empty UploadURL
-	assert.Equal(t, UploadURL(""), empty, "zero-value UploadURL should equal empty string")
-
-	populated := UploadURL("https://example.com/upload")
-	assert.NotEqual(t, UploadURL(""), populated, "populated UploadURL should not equal empty string")
-}
-
-// TestUploadURL_StringConversion verifies that UploadURL can be converted
-// to string for use in HTTP requests.
-func TestUploadURL_StringConversion(t *testing.T) {
-	t.Parallel()
-
-	url := UploadURL("https://example.com/upload?token=xyz")
-	s := string(url)
-
-	assert.Equal(t, "https://example.com/upload?token=xyz", s)
 }
