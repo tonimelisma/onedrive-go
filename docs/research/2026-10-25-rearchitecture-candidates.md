@@ -13,7 +13,7 @@ before committing to it. Nothing here is decided; each needs an ADR first.
    OneDrive and bisync issues, Microsoft Q&A and Graph documentation issues,
    Syncthing, Nextcloud, Dropbox, Unison and Mutagen bug classes, and
    filesystem-semantics catalogs. Added to those: the model-based test's seeds
-   and the live probes in [live-probes.md](live-probes.md).
+   and the live probes in [live-probes.md](../reference/live-probes.md).
 2. **Root-cause tags.** Each defect is tagged with the structural reason it
    was possible, not its symptom: "a path was used as an identity",
    "absence was inferred, not observed", "a server reply was trusted",

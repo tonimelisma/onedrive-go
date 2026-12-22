@@ -53,7 +53,6 @@ A map of every doc, one line each, saying what question it answers.
   [OneDrive glossary](reference/onedrive-glossary.md): the service's model and vocabulary.
 - [CLI output guidelines](reference/cli-output-guidelines.md): how output is worded.
 - [Sync ecosystem](reference/sync-ecosystem.md): how other clients work.
-- [Rearchitecture candidates](reference/rearchitecture-candidates.md): structural changes that would rule out whole defect classes.
 
 ### Research
 
@@ -61,6 +60,8 @@ Dated records of analyses and measurements: what was found then, not current beh
 
 - [Output by user journey](research/2026-10-23-output-by-user-journey.md) (2026-10-23): what this
   client and abraunegg/onedrive print, journey by journey.
+- [Rearchitecture candidates](research/2026-10-25-rearchitecture-candidates.md) (2026-10-25): structural
+  changes that would rule out whole defect classes, and what became of each.
 - [Mutation checks](research/2026-10-31-mutation-checks.md) (2026-10-31): whether each data-safety
   invariant's tests can see it.
 - [Graph throttling](research/2026-11-01-graph-throttling.md) (2026-11-01): limits, prior art and
