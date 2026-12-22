@@ -198,13 +198,20 @@ func validateMountRootListingParents(items []graph.Item, remoteRootItemID string
 	return nil
 }
 
+// commitObservedItems commits a batch's items. A window of changes that misses
+// a delete makes the full refresh due soon; a listing of everything finds what
+// is gone by itself.
 func (flow *engineFlow) commitObservedItems(
 	ctx context.Context,
-	observed []syncdomain.ObservedItem,
+	batch *syncobserve.RemoteObservationBatch,
 	token string,
 ) error {
-	if err := flow.deps.store.CommitObservation(ctx, observed, token, flow.cfg.driveID); err != nil {
+	missingDelete, err := flow.deps.store.CommitObservationWindow(ctx, batch.Observed, token, flow.cfg.driveID)
+	if err != nil {
 		return fmt.Errorf("sync: committing observations: %w", err)
+	}
+	if missingDelete && batch.ObservationMode == syncdomain.RemoteObservationModeDelta && !batch.MarkFullRemoteRefresh {
+		batch.FullRefreshDueSoon = true
 	}
 
 	return nil

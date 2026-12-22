@@ -92,7 +92,11 @@ func (s *SyncStore) storedPathForObservedItem(ctx context.Context, tx sqlTxRunne
 		return target, err
 	}
 
-	s.logger.Warn("OneDrive has two items that this computer would store under one name; rename one of them on OneDrive",
+	// Most often the other item is gone and its delete was not reported
+	// (windowMissesADeleteTx), or is still to be applied from this window. Two
+	// that stay are the remote_name_twin issue, which tells the user to rename
+	// one.
+	s.logger.Debug("an item on OneDrive is at the path another one is recorded at; keeping it aside",
 		slog.String("path", target),
 		slog.String("item_id", item.ItemID),
 		slog.String("other_item_id", holder),
@@ -152,6 +156,44 @@ func keepRemoteTwinsAtHolderPathTx(ctx context.Context, tx sqlTxRunner, oldPath,
 	}
 
 	return nil
+}
+
+// windowMissesADeleteTx reports whether an item of the window ended up aside
+// because another one holds its path that the window says nothing about.
+// OneDrive holds one item of a name in a folder, so that one is gone, unless
+// OneDrive tells apart two spellings this computer stores as one. It went into
+// a folder never synced here that was then deleted: the folder's tombstone
+// means nothing to this client, and delta never reports what the folder held.
+// It reads the applied window, so a holder that left with a folder above it no
+// longer holds the path.
+func windowMissesADeleteTx(ctx context.Context, tx sqlTxRunner, events []syncdomain.ObservedItem) (bool, error) {
+	if len(events) == 0 {
+		return false, nil
+	}
+	reported := make(map[string]struct{}, len(events))
+	for i := range events {
+		reported[events[i].ItemID] = struct{}{}
+	}
+	shadowRows, err := queryRemoteStatePairsTx(ctx, tx, sqlListRemoteTwinShadows)
+	if err != nil {
+		return false, fmt.Errorf("syncstore: listing remote twins: %w", err)
+	}
+	for _, row := range shadowRows {
+		holderPath := remoteTwinShadowParent(row[0])
+		itemID := strings.TrimPrefix(row[0], remoteTwinShadowPath(holderPath, ""))
+		if _, inWindow := reported[itemID]; !inWindow {
+			continue
+		}
+		holder, err := remoteStateHolderTx(ctx, tx, holderPath)
+		if err != nil {
+			return false, err
+		}
+		if _, inWindow := reported[holder]; !inWindow {
+			return true, nil
+		}
+	}
+
+	return false, nil
 }
 
 // reconcileRemoteTwinIssuesTx makes the remote_name_twin issues exactly the

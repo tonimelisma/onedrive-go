@@ -208,7 +208,7 @@ func (flow *engineFlow) observeAndCommitRemoteCurrentState(
 	}
 
 	if len(observationBatch.Observed) > 0 {
-		if err := flow.commitObservedItems(ctx, observationBatch.Observed, ""); err != nil {
+		if err := flow.commitObservedItems(ctx, &observationBatch, ""); err != nil {
 			return nil, err
 		}
 	}

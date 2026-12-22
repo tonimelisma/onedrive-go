@@ -452,38 +452,6 @@ func TestHandleRemoteObservationBatch_DoesNotReloadActiveScopesAfterObservationR
 	assert.Empty(t, runtime.Plan.Actions, "read-denied observation findings should suppress planning without reloading active scopes")
 }
 
-// Validates: R-2.17.2
-//
-// A new item at a synced item's path tells that the synced one is gone, unless
-// the window reports where it, or a folder above it, went.
-func TestDeltaWindowHidesADelete_ANewItemAtAnUnreportedItemsPath(t *testing.T) {
-	t.Parallel()
-
-	bl := syncdomain.NewBaselineSnapshot([]*syncdomain.BaselineEntry{
-		{Path: "docs", ItemID: "docs", ItemType: syncdomain.ItemTypeFolder},
-		{Path: "docs/a.txt", ItemID: "a", ParentID: "docs", ItemType: syncdomain.ItemTypeFile},
-	})
-	event := func(id, at string, deleted bool) syncdomain.RemoteItem {
-		return syncdomain.RemoteItem{ObservedItem: syncdomain.ObservedItem{ItemID: id, Path: at, IsDeleted: deleted}}
-	}
-	created := event("new", "docs/a.txt", false)
-
-	for name, tc := range map[string]struct {
-		events []syncdomain.RemoteItem
-		want   bool
-	}{
-		"the window is silent about the synced item": {events: []syncdomain.RemoteItem{created}, want: true},
-		"the synced item itself was edited":          {events: []syncdomain.RemoteItem{event("a", "docs/a.txt", false)}},
-		"the synced item moved away":                 {events: []syncdomain.RemoteItem{created, event("a", "b.txt", false)}},
-		"the synced item is reported deleted":        {events: []syncdomain.RemoteItem{event("a", "docs/a.txt", true), created}},
-		"its folder moved away with it":              {events: []syncdomain.RemoteItem{event("docs", "old", false), created}},
-		"the item at its path is a deleted one":      {events: []syncdomain.RemoteItem{event("new", "docs/a.txt", true)}},
-		"a path nothing synced holds":                {events: []syncdomain.RemoteItem{event("new", "docs/b.txt", false)}},
-	} {
-		assert.Equal(t, tc.want, deltaWindowHidesADelete(bl, tc.events), name)
-	}
-}
-
 // Validates: R-2.17.2, R-2.15.3
 //
 // A watch-mode delta that deletes a synced folder makes the full refresh due
@@ -536,6 +504,48 @@ func TestHandleRemoteObservationBatch_SyncedFolderTombstonePullsFullRefreshForwa
 				return
 			}
 			assert.Equal(t, now.Add(syncdomain.FullRemoteRefreshInterval).UnixNano(), state.NextFullRemoteRefreshAt)
+		})
+	}
+}
+
+// Validates: R-2.17.2, R-2.15.3
+//
+// A new item at the path of one OneDrive no longer has, and never reported
+// gone, waits for a full refresh, which is due soon whether or not the old item
+// was ever downloaded. A listing of everything finds what is gone by itself.
+func TestHandleRemoteObservationBatch_AnItemAtAnotherOnesPathPullsFullRefreshForward(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name        string
+		fullRefresh bool
+		want        time.Duration
+	}{
+		{name: "a window of changes", want: syncdomain.FullRefreshAfterFolderDeleteDelay},
+		{name: "a full refresh", fullRefresh: true, want: syncdomain.FullRemoteRefreshInterval},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			eng, _ := newTestEngine(t, &syncfixture.EngineMockClient{})
+			clock := syncfixture.NewManualClock(time.Date(2026, 4, 22, 9, 0, 0, 0, time.UTC))
+			installManualClockForTestEngine(eng, clock)
+			setupWatchEngine(t, eng)
+			rt := testWatchRuntime(t, eng)
+			ctx := t.Context()
+			require.NoError(t, eng.baseline.MarkFullRemoteRefresh(ctx, eng.driveID, clock.Now(), syncdomain.RemoteObservationModeDelta))
+			item := func(id string) syncdomain.ObservedItem {
+				return syncdomain.ObservedItem{DriveID: eng.driveID, ItemID: id, ParentID: "root", Path: "a.txt", ItemType: syncdomain.ItemTypeFile, Hash: id, Size: 1}
+			}
+			require.NoError(t, eng.baseline.CommitObservation(ctx, []syncdomain.ObservedItem{item("never-downloaded")}, "", eng.driveID))
+
+			batch := buildPrimaryWatchBatch(eng.logger, syncdomain.NewBaselineSnapshot(nil), []syncdomain.RemoteItem{{ObservedItem: item("new")}}, "cursor-new")
+			batch.MarkFullRemoteRefresh = tc.fullRefresh
+			require.NoError(t, rt.handleRemoteObservationBatch(ctx, &batch))
+
+			state, err := eng.baseline.ReadObservationState(ctx)
+			require.NoError(t, err)
+			assert.Equal(t, clock.Now().Add(tc.want).UnixNano(), state.NextFullRemoteRefreshAt)
 		})
 	}
 }

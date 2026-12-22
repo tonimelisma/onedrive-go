@@ -43,18 +43,23 @@ const (
 // CommitObservation atomically persists observed remote mirror state and may
 // also advance the primary observation cursor in the same transaction.
 func (s *SyncStore) CommitObservation(ctx context.Context, events []syncdomain.ObservedItem, newToken string, driveID driveid.ID) error {
-	return s.commitObservation(ctx, events, newToken, driveID)
+	_, err := s.CommitObservationWindow(ctx, events, newToken, driveID)
+
+	return err
 }
 
-func (s *SyncStore) commitObservation(
+// CommitObservationWindow is CommitObservation for a caller that schedules
+// full checks. missingDelete reports that the window has an item at the path
+// of another one it says nothing about (windowMissesADeleteTx).
+func (s *SyncStore) CommitObservationWindow(
 	ctx context.Context,
 	events []syncdomain.ObservedItem,
 	newToken string,
 	driveID driveid.ID,
-) (err error) {
+) (missingDelete bool, err error) {
 	tx, err := beginPerfTx(ctx, s.db)
 	if err != nil {
-		return fmt.Errorf("syncstore: beginning observation transaction: %w", err)
+		return false, fmt.Errorf("syncstore: beginning observation transaction: %w", err)
 	}
 	defer func() {
 		err = finalizeTxRollback(err, tx, "syncstore: rollback observation transaction")
@@ -63,7 +68,10 @@ func (s *SyncStore) commitObservation(
 	adopted, cursorMoved, commitErr := s.commitObservationTx(ctx, tx, events, newToken, driveID)
 	if commitErr != nil {
 		err = commitErr
-		return err
+		return false, err
+	}
+	if missingDelete, err = windowMissesADeleteTx(ctx, tx, events); err != nil {
+		return false, err
 	}
 	var reload baselineCachePatch
 	if windowForgetsBaseline(events) {
@@ -72,16 +80,16 @@ func (s *SyncStore) commitObservation(
 		// are part of.
 		reload, err = s.reloadPatchTx(ctx, tx)
 		if err != nil {
-			return err
+			return false, err
 		}
 	}
 	if crashErr := s.reachCrashPoint(syncdomain.CrashPointCommitObservation); crashErr != nil {
 		err = crashErr
-		return err
+		return false, err
 	}
 
 	if err = tx.Commit(); err != nil {
-		return fmt.Errorf("syncstore: committing observation transaction: %w", err)
+		return false, fmt.Errorf("syncstore: committing observation transaction: %w", err)
 	}
 	if reload.reload != nil {
 		s.applyBaselineCachePatch(reload)
@@ -96,13 +104,14 @@ func (s *SyncStore) commitObservation(
 			slog.Int("deleted", deletedItemCount(events)),
 			slog.Int("adopted_placeholders", len(adopted)),
 			slog.Bool("cursor_moved", cursorMoved),
+			slog.Bool("missing_delete", missingDelete),
 			slog.Bool("baseline_reloaded", reload.reload != nil),
 			slog.String("drive_id", driveID.String()),
 			slog.Duration("duration", syncdomain.WallSince(tx.startedAt)),
 		)
 	}
 
-	return nil
+	return missingDelete, nil
 }
 
 // deletedItemCount is how many of a window's items are reported deleted.
