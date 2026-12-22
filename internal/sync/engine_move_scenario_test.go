@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -505,6 +506,70 @@ func TestRunOnce_LocalFolderReplacedByFileWithRemoteChildEditKeepsBoth(t *testin
 	assert.Equal(t, "other\n", tree["shape/other.txt"])
 	assert.Contains(t, modelContents(tree), "now a local file\n", "the local file survives")
 	assert.Empty(t, remote.deletes)
+	requireScenarioQuietPlan(t, eng)
+}
+
+// Validates: R-2.17.4, R-2.17.10
+//
+// Here folder e was replaced with a file and a file was saved in d, while
+// OneDrive deleted e and moved d, emptied, to its path. OneDrive's folder at e
+// holds nothing new, so it read as the old e and was deleted for the file:
+// d went, and the new file in it was never uploaded (model test seed 6504771).
+func TestRunOnce_AFolderOneDriveMovedToAPathReplacedHereIsNotDeleted(t *testing.T) {
+	t.Parallel()
+
+	remote := newMoveScenarioRemote(driveid.New(syncfixture.EngineTestDriveID))
+	remote.addFolder("item-d", "root", "d")
+	remote.addFile(t, "item-a", "item-d", "a.txt", "a\n")
+	remote.addFolder("item-e", "root", "e")
+	remote.addFile(t, "item-c", "item-e", "c.txt", "c\n")
+	eng, syncRoot, _ := newRecreateScenarioEngine(t, remote)
+
+	local := scenarioLocalPath(syncRoot)
+	require.NoError(t, os.WriteFile(local("d/b.txt"), []byte("new b\n"), 0o600))
+	require.NoError(t, os.RemoveAll(local("e")))
+	require.NoError(t, os.WriteFile(local("e"), []byte("file e\n"), 0o600))
+	remote.deleteAt(t, "e/c.txt")
+	remote.deleteAt(t, "e")
+	remote.moveAt(t, "d/a.txt", "moved-a.txt")
+	remote.moveAt(t, "d", "e")
+	remote.deletes = nil
+
+	runScenarioUntilDone(t, eng)
+	assert.Empty(t, remote.deletes)
+	assert.Equal(t, "e", remote.pathOf("item-d"), "the folder stays where OneDrive moved it")
+	assert.Equal(t, remote.tree(), harnessLocalTree(t, syncRoot))
+	contents := slices.Collect(maps.Values(remote.tree()))
+	assert.Contains(t, contents, "new b\n")
+	assert.Contains(t, contents, "file e\n", "the user's file is kept as a conflict copy")
+	requireScenarioQuietPlan(t, eng)
+}
+
+// Validates: R-2.17.4, R-2.17.10
+//
+// The same with files: e.txt was replaced with a folder here, while OneDrive
+// deleted e.txt and moved d.txt, of the same content, to its path.
+func TestRunOnce_AFileOneDriveMovedToAPathReplacedHereIsNotDeleted(t *testing.T) {
+	t.Parallel()
+
+	remote := newMoveScenarioRemote(driveid.New(syncfixture.EngineTestDriveID))
+	remote.addFile(t, "item-d", "root", "d.txt", "same\n")
+	remote.addFile(t, "item-e", "root", "e.txt", "same\n")
+	eng, syncRoot, _ := newRecreateScenarioEngine(t, remote)
+
+	local := scenarioLocalPath(syncRoot)
+	require.NoError(t, os.Remove(local("e.txt")))
+	require.NoError(t, os.Mkdir(local("e.txt"), 0o700))
+	require.NoError(t, os.WriteFile(local("e.txt/in.txt"), []byte("in\n"), 0o600))
+	remote.deleteAt(t, "e.txt")
+	remote.moveAt(t, "d.txt", "e.txt")
+	remote.deletes = nil
+
+	runScenarioUntilDone(t, eng)
+	assert.Empty(t, remote.deletes)
+	assert.Equal(t, "e.txt", remote.pathOf("item-d"), "the file stays where OneDrive moved it")
+	assert.Equal(t, remote.tree(), harnessLocalTree(t, syncRoot))
+	assert.Contains(t, slices.Collect(maps.Values(remote.tree())), "in\n", "the user's folder is kept as a conflict copy")
 	requireScenarioQuietPlan(t, eng)
 }
 

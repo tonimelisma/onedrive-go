@@ -1135,6 +1135,17 @@ func TestPMState_ACreateOnOneDriveGoesIntoTheParentsItem(t *testing.T) {
 	assert.True(t, s.refused, "a parent gone from OneDrive refuses the create")
 }
 
+// Validates: R-2.17.4, R-2.17.10
+//
+// e was replaced with a file here while OneDrive deleted e and moved d there.
+// The delete of the old e on OneDrive deleted d, with what was uploaded into
+// it (TestRunOnce_AFolderOneDriveMovedToAPathReplacedHereIsNotDeleted).
+func TestPlannerModel_AFolderMovedToAPathReplacedHereIsNotDeleted(t *testing.T) {
+	t.Parallel()
+
+	runPlannerModel(t, 6504771)
+}
+
 // Validates: R-2.17.6
 //
 // A folder OneDrive made in d, while d's move here is undone, is made where d

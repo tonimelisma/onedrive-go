@@ -72,7 +72,8 @@ func isRootCreate(s syncdomain.DecisionState) bool {
 // decision table must have over the states the comparison query can
 // produce (Valid): a state is unclassified exactly when no side holds the
 // path, or it would create a drive root; no state uploads a local folder or
-// downloads a remote folder; every decision is reached by some valid state.
+// downloads a remote folder; no replacement on OneDrive deletes an item that
+// is not the synced one; every decision is reached by some valid state.
 func TestDecide_EveryValidStateHasTheTableProperties(t *testing.T) {
 	if testing.Short() {
 		t.Skip("exhaustive over 8,388,608 states; skipped in -short")
@@ -115,6 +116,8 @@ func tablePropertyBroken(s syncdomain.DecisionState, d Decision) string {
 		return "upload of a local folder"
 	case d.Reconciliation == ReconcileDownload && s.Remote == syncdomain.SideFolder:
 		return "download onto a remote folder"
+	case d.Reconciliation == ReconcileReplaceRemote && s.RemoteItemReplaced:
+		return "delete of an OneDrive item that is not the synced one"
 	default:
 		return ""
 	}
