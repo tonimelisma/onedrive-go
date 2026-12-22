@@ -33,4 +33,6 @@ jobs:
       - name: Delete branches whose pull request is closed
         env:
           GH_TOKEN: ${{ github.token }}
+        # Naming bash turns on pipefail, so a failed clean-up fails the step.
+        shell: bash
         run: script/branch-cleanup | tee -a "$GITHUB_STEP_SUMMARY"

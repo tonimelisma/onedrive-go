@@ -374,7 +374,8 @@ const ciLiveEnvironment = "    environment: live"
 // the checkout precedes and which names each value by its vault secret; the
 // job runs in the `live` environment, whose variables name the vault; every later step reads the masked values and the names the
 // script derives; and an artifact, which masking does not reach, is uploaded
-// only after a step redacts the masked spellings in it.
+// only after a step redacted the masked spellings in it, and only when that
+// step succeeded.
 func TestCIWorkflowSetsNoTestDriveInJobEnv(t *testing.T) {
 	t.Parallel()
 
@@ -410,10 +411,15 @@ func TestCIWorkflowSetsNoTestDriveInJobEnv(t *testing.T) {
 	assert.Contains(t, strings.Join(ciDriveExposures(outside), "\n"),
 		"uploads ${{ runner.temp }}/e2e-verify-summary.json, which no earlier step redacted")
 
-	elsewhere := strings.Replace(workflow, "find /tmp/e2e-debug-logs -type f", "find /tmp/other-logs -type f", 1)
+	elsewhere := strings.Replace(workflow, ciRedactScript+" /tmp/e2e-debug-logs", ciRedactScript+" /tmp/other-logs", 1)
 	require.NotEqual(t, workflow, elsewhere)
 	assert.Contains(t, strings.Join(ciDriveExposures(elsewhere), "\n"),
 		"uploads /tmp/e2e-debug-logs, which no earlier step redacted")
+
+	// The same workflow uploading the debug logs whatever the redaction did.
+	always := strings.Replace(workflow, "        if: failure() && steps.redact.outcome == 'success'\n", "        if: failure()\n", 1)
+	require.NotEqual(t, workflow, always)
+	assert.Contains(t, strings.Join(ciDriveExposures(always), "\n"), "uploads even when the redaction failed")
 
 	// The same workflow handing the masking step a drive's value, as a
 	// repository variable did, and naming another vault secret.
@@ -537,23 +543,10 @@ func ciLaterStepExposures(job string, steps [][]string, first int) []string {
 		if strings.Contains(run, "_VAULT_SECRET") && strings.Contains(run, "_TOKEN_FILE") {
 			usesDerivedNames = true
 		}
-		if strings.Contains(run, ciTestMasksFile) {
-			for _, m := range ciRedactedDirPattern.FindAllStringSubmatch(run, -1) {
-				redacted = append(redacted, strings.TrimSuffix(m[1], "/"))
-			}
+		if m := ciRedactedDirPattern.FindStringSubmatch(run); m != nil && slices.Contains(step, "        id: redact") {
+			redacted = append(redacted, strings.TrimSuffix(m[1], "/"))
 		}
-		if !slices.ContainsFunc(step, func(line string) bool { return strings.Contains(line, "actions/upload-artifact") }) {
-			continue
-		}
-		paths := ciUploadPaths(step)
-		if len(paths) == 0 {
-			problems = append(problems, fmt.Sprintf("%s: step %d uploads an artifact whose path this check cannot read", job, number))
-		}
-		for _, path := range paths {
-			if !slices.ContainsFunc(redacted, func(dir string) bool { return path == dir || strings.HasPrefix(path, dir+"/") }) {
-				problems = append(problems, fmt.Sprintf("%s: step %d uploads %s, which no earlier step redacted", job, number, path))
-			}
-		}
+		problems = append(problems, ciUploadExposures(job, step, number, redacted)...)
 	}
 	if !usesDerivedNames {
 		problems = append(problems, job+": no credential step reads the vault secret and token file names the script exports")
@@ -562,9 +555,38 @@ func ciLaterStepExposures(job string, steps [][]string, first int) []string {
 	return problems
 }
 
-// ciRedactedDirPattern finds the directory a redaction step rewrites: the one
-// its `find` walks.
-var ciRedactedDirPattern = regexp.MustCompile(`\bfind (/\S+) -type f\b`)
+// ciUploadExposures checks that step number, when it uploads an artifact,
+// uploads only from the redacted directories and only once the redaction
+// succeeded.
+func ciUploadExposures(job string, step []string, number int, redacted []string) []string {
+	if !slices.ContainsFunc(step, func(line string) bool { return strings.Contains(line, "actions/upload-artifact") }) {
+		return nil
+	}
+
+	var problems []string
+	if !slices.ContainsFunc(step, func(line string) bool {
+		return strings.HasPrefix(line, "        if: ") && strings.HasSuffix(line, "() && steps.redact.outcome == 'success'")
+	}) {
+		problems = append(problems, fmt.Sprintf("%s: step %d uploads even when the redaction failed", job, number))
+	}
+	paths := ciUploadPaths(step)
+	if len(paths) == 0 {
+		problems = append(problems, fmt.Sprintf("%s: step %d uploads an artifact whose path this check cannot read", job, number))
+	}
+	for _, path := range paths {
+		if !slices.ContainsFunc(redacted, func(dir string) bool { return path == dir || strings.HasPrefix(path, dir+"/") }) {
+			problems = append(problems, fmt.Sprintf("%s: step %d uploads %s, which no earlier step redacted", job, number, path))
+		}
+	}
+
+	return problems
+}
+
+// ciRedactScript is the script that redacts a directory before its upload.
+const ciRedactScript = "scripts/ci-redact.sh"
+
+// ciRedactedDirPattern finds the directory a redaction step rewrites.
+var ciRedactedDirPattern = regexp.MustCompile(`\bbash ` + regexp.QuoteMeta(ciRedactScript) + ` (/\S+)`)
 
 // ciUploadPaths returns the paths an upload-artifact step uploads, from a
 // single-line or a block `path:`, with a directory's trailing slash dropped.
@@ -636,6 +658,55 @@ func ciMaskingStepInputExposures(job string, step []string, secrets map[string]s
 	}
 
 	return problems
+}
+
+// Validates: R-6.10.27
+//
+// The redaction script replaces every listed spelling in every file, the
+// longest first, and fails when it cannot tell what to redact or could not
+// rewrite a file: the upload steps run only when it succeeded.
+func TestCIRedactScript_RedactsEverySpellingOrFails(t *testing.T) {
+	t.Parallel()
+
+	script := filepath.Join(repoRootFromDevtoolPackage(t), ciRedactScript)
+	redact := func(runnerTemp, dir string) (string, error) {
+		cmd := exec.CommandContext(t.Context(), "bash", script, dir) //nolint:gosec // the repository's own script under a fixed interpreter
+		cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "RUNNER_TEMP=" + runnerTemp}
+		out, err := cmd.CombinedOutput()
+		return string(out), err
+	}
+	const line = "drive personal:alice.a@example.test of alice.a@example.test\n"
+
+	runnerTemp, logs := t.TempDir(), t.TempDir()
+	nested := filepath.Join(logs, "a test", "debug.log")
+	require.NoError(t, os.MkdirAll(filepath.Dir(nested), 0o750))
+	require.NoError(t, os.WriteFile(nested, []byte(line), 0o600))
+
+	out, err := redact(runnerTemp, logs)
+	require.Error(t, err, "without the list nothing may be uploaded: %s", out)
+	assert.Contains(t, out, "no list of the spellings to redact")
+
+	require.NoError(t, os.WriteFile(filepath.Join(runnerTemp, ciTestMasksFile),
+		[]byte("alice.a@example.test\n\npersonal:alice.a@example.test\n"), 0o600))
+	out, err = redact(runnerTemp, logs)
+	require.NoError(t, err, out)
+	got, err := readFile(nested)
+	require.NoError(t, err)
+	assert.Equal(t, "drive *** of ***\n", string(got))
+
+	// A spelling the rewrite left behind: a perl that rewrites nothing.
+	require.NoError(t, os.WriteFile(nested, []byte(line), 0o600))
+	bin := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(bin, "perl"), []byte("#!/bin/sh\nexit 0\n"), 0o700)) //nolint:gosec // an executable stand-in the test runs
+	cmd := exec.CommandContext(t.Context(), "bash", script, logs)                                      //nolint:gosec // the repository's own script under a fixed interpreter
+	cmd.Env = []string{"PATH=" + bin + string(os.PathListSeparator) + os.Getenv("PATH"), "RUNNER_TEMP=" + runnerTemp}
+	left, err := cmd.CombinedOutput()
+	require.Error(t, err, string(left))
+	assert.Contains(t, string(left), "still named")
+	assert.NotContains(t, string(left), "alice", "the public log names no account")
+
+	out, err = redact(runnerTemp, filepath.Join(logs, "missing"))
+	require.NoError(t, err, "a job that wrote no logs has nothing to redact: %s", out)
 }
 
 // Validates: R-6.10.27
