@@ -27,7 +27,7 @@ type SqlFault struct {
 }
 
 // Arm makes the next statement whose SQL contains match (or the next commit,
-// for faultCommit) fail with err. One shot: the fault disarms when it fires.
+// for FaultCommit) fail with err. One shot: the fault disarms when it fires.
 func (f *SqlFault) Arm(match string, err error) {
 	f.ArmAfter(match, 0, err)
 }

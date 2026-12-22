@@ -239,7 +239,7 @@ create ended without an answer that says whether it landed
 (`graph.ErrCreateOutcomeUnknown`: no response, a 5xx, a 408, a success whose
 item could not be read). That is the window the intent covers, so it is kept
 until observation or a retry claims it, or the step after planning drops it:
-once it is past `pendingCreateIntentTTL`, and, after a pass that observed
+once it is past `PendingCreateIntentTTL`, and, after a pass that observed
 OneDrive before the local tree (a one-shot sync, a watch bootstrap), once a
 complete local scan finds no file at its path, since no create there will
 be retried. A watch replan observes the local tree only and keeps a fresh
@@ -263,7 +263,7 @@ file would be renamed aside as a conflict copy and the empty one downloaded (liv
 `uploadNewFile` checks the unknown outcome before the conflict, and reads the
 path's row before it records the attempt's own intent, so it knows whether an
 earlier attempt left one (`priorCreateIntent`: no item ID, within
-`pendingCreateIntentTTL`).
+`PendingCreateIntentTTL`).
 
 A 409 on the create is resolved, not retried as is (`resolveCreateConflict`).
 The children that hold the name come from one read of the name
@@ -339,7 +339,7 @@ that is gone is no placeholder, and the listing decides).
 The same holds for the lookup of an upload whose final fragment may have
 committed: driveops reports its failure as an unknown outcome carrying the
 lookup's error only, so a final fragment's 409 or 412 before it does not make
-`uploadTransferError` read it as stale
+`UploadTransferError` read it as stale
 (`TestUploadTransferError_AFailedOutcomeLookupIsNotAStalePrecondition`).
 
 A remote folder create resolves its 409 the same way (`adoptExistingRemoteFolder`): a
@@ -602,7 +602,7 @@ precondition with remote-write capability and does not report ordinary retry
 work for that exact old action. An overwrite upload is conditional on the
 preflight eTag the same way (R-5.6.2): its 412, a create's 409 resolved as
 stale and an invalidated upload session are stale preconditions with
-remote-write capability (`uploadTransferError`; a changed upload source stays
+remote-write capability (`UploadTransferError`; a changed upload source stays
 local-read). Their error keeps the Graph answer for the log, and the engine
 classifies a stale precondition before any status it carries, so the action is
 superseded and replanned in the same run

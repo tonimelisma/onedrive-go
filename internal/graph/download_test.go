@@ -200,7 +200,7 @@ func TestDownload_ServerError(t *testing.T) {
 	var buf bytes.Buffer
 	_, err := client.Download(t.Context(), driveid.New("d"), "item-3", &buf)
 	require.Error(t, err)
-	// 500 is retryable; doPreAuthRetry exhausts retries, returns *GraphError.
+	// 500 is retryable: the retries run out and the last answer is returned.
 	assert.ErrorIs(t, err, ErrServerError)
 }
 

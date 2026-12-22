@@ -850,8 +850,7 @@ func (tm *TransferManager) downloadToPartial(
 }
 
 // removePartialIfNotCanceled removes a .partial file unless the context was
-// canceled (preserving the partial for future resume). Extracted to deduplicate
-// the identical pattern in freshDownload and resumeDownload.
+// canceled, when the next run resumes from it.
 func (tm *TransferManager) removePartialIfNotCanceled(ctx context.Context, target TargetFS, path string) {
 	if ctx.Err() != nil {
 		tm.logPartialKept(path, context.Cause(ctx))

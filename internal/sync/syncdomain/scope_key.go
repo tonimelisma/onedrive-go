@@ -216,7 +216,6 @@ func (sk ScopeKey) Humanize() string {
 }
 
 // BlocksAction returns true if this scope key blocks the given action.
-// Replaces the scattered string-matching logic from blockedScope().
 func (sk ScopeKey) BlocksAction(
 	path string,
 	throttleTargetKey string,

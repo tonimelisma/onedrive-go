@@ -127,7 +127,7 @@ const maxCarriedAncestors = 50 * maxAncestorFetchesPerWindow
 // window incomplete and are retried on the next poll.
 const maxAncestorFetchesPerWindow = 200
 
-// NewPrimaryConverter creates an ItemConverter for primary-drive or
+// NewPrimaryConverter creates the item converter for primary-drive or
 // mount-root observation. Embedded shared-folder items are ignored here;
 // shared content syncs through explicit standalone mounts or managed child
 // mounts.

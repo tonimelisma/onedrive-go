@@ -271,7 +271,7 @@ func withoutDroppedHashJobs(jobs []hashJob, availability *scanAvailability) []ha
 // File hashing
 // ---------------------------------------------------------------------------
 
-// computeStableHash hashes a file and verifies it was not modified during the
+// computeStableHashWith hashes a file and verifies it was not modified during the
 // hash operation by comparing pre/post stat results. Returns errFileChangedDuringHash
 // if the file changed. Caller-specific handling: handleWrite skips
 // (Write events guarantee a follow-up), handleCreate and scanNewDirectory emit

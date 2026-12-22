@@ -571,7 +571,7 @@ func TestWorkerPool_FailedOutcome(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------
-// Parent resolution via baseline (no createdFolders map)
+// Parent resolution via the baseline
 // ---------------------------------------------------------------------------
 
 // Validates: R-5.1.1

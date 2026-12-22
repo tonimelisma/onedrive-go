@@ -283,11 +283,11 @@ Evidence: `TestDownloadTree_RefusesUnsafeRemoteNames`,
 `verifyTransfer` is the one decision for "did OneDrive store what we sent".
 QuickXorHash is the only comparable digest (the only one computed locally,
 and it covers the length); without it the size is the only evidence. It
-returns `Verified`, `EnrichedKnown` (Office documents and media on a drive
+returns `transferVerified`, `transferEnrichedKnown` (Office documents and media on a drive
 whose `parentReference.driveType` is `business` or `documentLibrary`, or
 whose ID starts `b!` when Graph omits the type, and only when the stored
 item is non-empty and at least as large as what was sent: enrichment adds
-metadata, it never empties a file) or `Mismatch`. A mismatch is
+metadata, it never empties a file) or `transferMismatch`. A mismatch is
 read back by ID once, because server processing can briefly show pre-commit
 facts, and then fails with `ErrUploadVerificationFailed`: an Info line and a
 success would leave the baseline recording different bytes on each side as
@@ -820,7 +820,7 @@ Design properties:
 - **Fail-open**: statfs errors are logged and the download proceeds — a transient syscall failure should not block all downloads. The first failure per `TransferManager` warns; later ones log at Debug, so a persistently failing filesystem does not warn on every download (`TestTransferManager_DiskCheckFailure_WarnsOnce`).
 - **Plain errors**: `ErrDiskFull` and `ErrFileTooLargeForSpace` wrap text in human units with the action ("100.0 MB free, min_free_space requires 1.0 GB; free up space or lower min_free_space in the config").
 - **Path accuracy**: checks `filepath.Dir(targetPath)` rather than the sync root, correctly handling cross-filesystem mounts.
-- **Error sentinels** (`errors.go`): `ErrDiskFull` and `ErrFileTooLargeForSpace` are in the `driveops` package. The sync engine matches them via `errors.Is` in `classifyResult` and `issueTypeForHTTPStatus`.
+- **Error sentinels** (`errors.go`): `ErrDiskFull` and `ErrFileTooLargeForSpace` are in the `driveops` package. The sync engine matches them via `errors.Is`.
 - **Mid-write exhaustion**: the pre-check cannot see an exhausted inode table (ENOSPC with bytes free), a user quota (EDQUOT), or space consumed by other writers during the transfer. `DownloadToFile` therefore wraps any ENOSPC/EDQUOT from its own steps in `ErrDiskFull`, naming inodes when statfs reports a non-zero inode total with none free (`TestDownloadToFile_WriteOutOfSpaceReturnsErrDiskFull`, `TestWrapLocalWriteError_NamesQuotaAndLeavesOthersAlone`).
 - **DiskAvailable** (`disk_unix.go`): exported function using `syscall.Statfs` — `f_bavail * f_bsize` (blocks available to unprivileged users). Build-tagged `darwin || linux`.
 

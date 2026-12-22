@@ -56,7 +56,7 @@ type RemoteObservationBatch struct {
 	// the last create attempt at its path ended before this time
 	// (watchCreateAttempts).
 	PollStartedAt time.Time
-	// pollOnly marks the batch of a primary watch poll that returned no items:
+	// PollOnly marks the batch of a primary watch poll that returned no items:
 	// it carries pollStartedAt and nothing to apply, neither items nor a
 	// token, so it commits nothing and replans nothing.
 	PollOnly bool

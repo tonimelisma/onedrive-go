@@ -127,7 +127,7 @@ Important properties:
   while a recent delete may still be propagating
   ([graph-api-quirks.md](../reference/graph-api-quirks.md)). Such a poll
   still hands the loop a batch that carries only the time the poll began
-  (`pollOnly`): no items and no token, so it commits nothing and replans
+  (`PollOnly`): no items and no token, so it commits nothing and replans
   nothing
 - every batch of a watch poll carries the time the poll began
   (`RemoteObservationBatch.pollStartedAt`, read from the observer's clock
@@ -534,7 +534,7 @@ not re-read.
 
 ### Hash Reuse Trusts Only Exact Local Facts
 
-`canReuseBaselineHash` (`local_hash_reuse.go`) is the one rule the full scan
+`CanReuseBaselineHash` (`local_hash_reuse.go`) is the one rule the full scan
 and the watch create path use to skip reading a file (R-2.2.2, R-2.2.4). The
 baseline hash is trusted only when size, mtime at full nanosecond precision,
 ctime and (device, inode) all equal the baseline, and both mtime and ctime are
@@ -770,17 +770,12 @@ Observation-owned local read findings use these rules:
   `perm:dir:read:<boundary>`
 - invalid or unsyncable local content -> observation issue only
 
-Single-path observation was removed. Retry and trial flows once rebuilt local
-truth for one path through an `observeSinglePathWithFilter` family, wired from
-`engine_retry_trial.go`. The linear-runtime refactor replaced that model: the
-runtime now replans from committed observation in the store and matches
+No path is observed on its own for a retry or a trial: the
+runtime replans from committed observation in the store and matches
 `retry_work` rows against the resulting action set, while staleness is caught
-at the side-effect boundary by executor live preconditions. The single-path
-family survived that change with no production caller and stayed alive only
-because its own tests referenced it, which is why `unused` never reported it.
-It is deleted; replanning from committed truth is the single owner.
+at the side-effect boundary by executor live preconditions.
 
-`Scanner.FullScan()` now also returns direct `LocalStateRow` values for every
+`Scanner.FullScan()` also returns direct `LocalStateRow` values for every
 admissible currently observed local path. `local_state` persistence therefore
 comes from current disk truth, not by replaying local change events against
 baseline.
@@ -845,7 +840,7 @@ subtree:
   only one-shot and bootstrap scans record new ones.
 - `local_unsyncable_replacement`, `local_mount_boundary` and
   `local_mount_missing` are managed issue types of the local findings batch
-  like the scanner's other findings (`localObservationManagedIssueTypes`): a
+  like the scanner's other findings (`LocalObservationManagedIssueTypes`): a
   full scan that no longer reports the path clears the durable issue and its
   read-boundary scope, so a restored file or a folder that stopped being a
   mount point syncs again. A crossed mount point that is not mounted is

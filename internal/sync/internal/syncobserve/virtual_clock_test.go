@@ -17,7 +17,7 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/synctest"
 )
 
-// Virtual-clock harness. inVirtualTime runs a test in a
+// Virtual-clock harness. InVirtualTime runs a test in a
 // testing/synctest bubble: time.Now, timers, tickers and sleeps inside it run
 // on a fake clock that jumps forward only when every goroutine in the bubble
 // is blocked. A debounce, backoff or safety-scan test can then use the real
@@ -27,7 +27,7 @@ import (
 //
 // A goroutine blocked in a syscall is not durably blocked, so the bubble
 // cannot hold a real inotify watcher; the tests below drive the observer
-// through mockFsWatcher, whose channels belong to the bubble.
+// through MockFsWatcher, whose channels belong to the bubble.
 
 // Validates: R-2.1.2
 func TestDirtyBuffer_VirtualTime_FlushesOneQuietPeriodAfterTheLastSignal(t *testing.T) {

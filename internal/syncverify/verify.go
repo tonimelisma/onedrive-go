@@ -27,7 +27,7 @@ type verifyRoot interface {
 
 type hashComputer func(ctx context.Context, absPath string) (string, error)
 
-// Verify status constants (used in VerifyResult.Status).
+// Verify status constants (used in Result.Status).
 const (
 	VerifyOK           = "ok"
 	VerifyMissing      = "missing"

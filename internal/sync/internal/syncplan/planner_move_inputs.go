@@ -33,7 +33,7 @@ type moveInputs struct {
 	identified map[string]string
 	// filesByContent locates each file of the snapshots by the key a delete
 	// of its synced content carries (contentKey): a file here by its local
-	// identity, an item on OneDrive by its ID (withholdDeletesOfUncarriedContent).
+	// identity, an item on OneDrive by its ID (deletesOfUncarriedContent).
 	filesByContent map[contentKey]string
 }
 

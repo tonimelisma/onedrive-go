@@ -22,7 +22,7 @@ const StalledRequestTimeout = 40 * time.Millisecond
 // NewStalledServer starts a loopback server that never answers: each request
 // waits until its client gives up. It returns the server and the count of
 // requests that reached it, which a request the client gave up on may join
-// late or never: count dispatches with stalledGraphClient's count instead.
+// late or never: count dispatches with StalledGraphClient's count instead.
 func NewStalledServer(t *testing.T) (*httptest.Server, *atomic.Int64) {
 	t.Helper()
 

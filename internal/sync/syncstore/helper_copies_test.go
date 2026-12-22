@@ -24,7 +24,7 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/synctest"
 )
 
-// registerFaultDriver registers the fault driver under faultDriverName, once
+// registerFaultDriver registers the fault driver under FaultDriverName, once
 // per test binary.
 func registerFaultDriver(t *testing.T) {
 	t.Helper()

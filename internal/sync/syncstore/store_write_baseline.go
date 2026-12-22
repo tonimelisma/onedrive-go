@@ -4,7 +4,7 @@
 //   - CommitMutation:          atomically apply mutation to baseline + remote_state
 //   - classifyBaselineMutation: map ActionType to one explicit baseline mutation kind
 //   - applySingleMutation:     dispatch mutation to appropriate DB helper
-//   - updateBaselineCache:     patch in-memory baseline after DB commit
+//   - applyBaselineCachePatch: patch in-memory baseline after DB commit
 //   - cachePatchForMutationTx: decide in the transaction what the cache must change
 //   - mutationToEntry:         convert BaselineMutation to BaselineEntry
 //   - commitUpsert:            INSERT/UPDATE baseline for download/upload/create

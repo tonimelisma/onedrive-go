@@ -266,9 +266,9 @@ func TestCancelPendingTimers(t *testing.T) {
 // ---------------------------------------------------------------------------
 
 // Validates: R-2.8.16
-// TestHashAndEmit_RetriesExhausted_EmitsEvent verifies that hashAndEmit emits
+// TestHashAndEmit_RetriesExhausted_EmitsEvent verifies that HashAndEmit emits
 // an event (no re-schedule) when the request's retry count has reached the cap.
-// This tests the MaxCoalesceRetries guard added to prevent infinite retry loops
+// This tests the maxCoalesceRetries guard added to prevent infinite retry loops
 // when a file is being written to continuously.
 func TestHashAndEmit_RetriesExhausted_EmitsEvent(t *testing.T) {
 	t.Parallel()
@@ -296,7 +296,7 @@ func TestHashAndEmit_RetriesExhausted_EmitsEvent(t *testing.T) {
 	batches := localBatches(obs, 5)
 	ctx := t.Context()
 
-	// Call hashAndEmit with retries at the cap. Even though the file is
+	// Call HashAndEmit with retries at the cap. Even though the file is
 	// stable (no errFileChangedDuringHash), this verifies the code path
 	// works correctly at the retry boundary.
 	obs.HashAndEmit(ctx, syncfixture.MustOpenSyncTree(t, dir), HashRequest{
@@ -313,7 +313,7 @@ func TestHashAndEmit_RetriesExhausted_EmitsEvent(t *testing.T) {
 }
 
 // Validates: R-2.2.1
-// TestHashAndEmit_BaselineMatch_NoEvent verifies that hashAndEmit does NOT emit
+// TestHashAndEmit_BaselineMatch_NoEvent verifies that HashAndEmit does NOT emit
 // an event when the file hash matches the baseline (no-op write detection).
 func TestHashAndEmit_BaselineMatch_NoEvent(t *testing.T) {
 	t.Parallel()

@@ -8,7 +8,6 @@
 // needed — single-row operations are sufficient.
 //
 // Related files:
-//   - active_scopes.go: stateless active-scope helper functions
 //   - scope_key.go:     ScopeKey, ParseScopeKey, ScopeKey.String()
 
 package syncstore

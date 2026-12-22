@@ -705,7 +705,7 @@ Cross-app comparisons must compare like with like as closely as possible.
 ## Comparison SQL Micro-Benchmarks
 
 `BenchmarkComparisonQueries` (`internal/sync/syncstore/sqlite_compare_bench_test.go`)
-timed `QueryComparisonState` plus `QueryReconciliationState`, the two queries
+timed `queryComparisonState` plus `queryReconciliationState`, the two queries
 every plan ran until 2026-11-20 (below), over synced trees of 10k and 100k items in folders of 100:
 a quiet tree, a OneDrive rename of a folder holding half the items (the
 `followed_ancestor_deletes` shape) and the same rename made locally (the

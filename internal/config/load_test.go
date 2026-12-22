@@ -771,7 +771,7 @@ paused = "not-a-bool"
 	cfg, warnings, err := loadLenientFileForTest(path, testLogger(t))
 	require.NoError(t, err)
 	require.NotNil(t, cfg)
-	// The drive should not be in cfg.Drives (mapToDrive failed).
+	// The drive should not be in cfg.Drives (its section is invalid).
 	assert.Empty(t, cfg.Drives)
 	require.NotEmpty(t, warnings)
 	assert.Contains(t, warnings[0].Message, "personal:toni@outlook.com")

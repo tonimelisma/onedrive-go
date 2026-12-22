@@ -284,9 +284,8 @@ func newDownloadDeltaMock(driveID driveid.ID, item *graph.Item, token string, co
 	}
 }
 
-// setupWatchEngine initializes an engine with DepGraph + dispatchCh + watchRuntime
-// for processBatch tests. Returns the dispatchCh for reading dispatched actions.
-// Replaces the old two-call pattern of setupWatchEngine + newTestWatchState.
+// setupWatchEngine gives eng a watch runtime, and returns the channel its
+// actions are dispatched on.
 func setupWatchEngine(t *testing.T, eng *testEngine) <-chan *syncdomain.TrackedAction {
 	t.Helper()
 

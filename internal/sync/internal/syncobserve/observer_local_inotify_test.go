@@ -18,7 +18,7 @@ import (
 )
 
 // ---------------------------------------------------------------------------
-// estimateDirCount tests
+// EstimateDirCount tests
 // ---------------------------------------------------------------------------
 
 func TestEstimateDirCount_Empty(t *testing.T) {
@@ -47,7 +47,7 @@ func TestEstimateDirCount_WithFolders(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------
-// addWatchesRecursive ENOSPC detection
+// AddWatchesRecursive ENOSPC detection
 // ---------------------------------------------------------------------------
 
 // Validates: R-2.1.2

@@ -20,7 +20,7 @@ func TestScope_429FallbackInterval(t *testing.T) {
 	clock, _ := controllableClock()
 	ss := NewScopeState(clock, discardLogger())
 
-	// 429 without Retry-After should use the defaultInitialTrialInterval fallback.
+	// 429 without Retry-After asks for no interval of its own.
 	r := *syncexec.CompletionForTest(&syncdomain.ActionCompletion{
 		Path:       "/file-a.txt",
 		HTTPStatus: 429,

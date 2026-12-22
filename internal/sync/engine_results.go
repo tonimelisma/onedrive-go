@@ -93,7 +93,7 @@ func (rt *watchRuntime) retryTimerChan() <-chan struct{} {
 // recordError increments the failed counter, the kept-for-retry counter for
 // a failure the engine retries by itself (failureKeptForRetry) and the
 // awaiting-user counter for a condition only the user can clear
-// (failureAwaitsUser), preserves the raw error for the final SyncReport, and
+// (failureAwaitsUser), preserves the raw error for the final Report, and
 // records a failure kept as retry work for the end-of-pass summary
 // (logFailureSummary).
 func (flow *engineFlow) recordError(decision *syncdomain.ResultDecision, r *syncdomain.ActionCompletion) {

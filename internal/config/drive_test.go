@@ -14,7 +14,7 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
 )
 
-// --- matchDrive ---
+// --- MatchDrive ---
 
 func TestMatchDrive_SingleDrive_AutoSelect(t *testing.T) {
 	cfg := DefaultConfig()

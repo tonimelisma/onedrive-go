@@ -16,8 +16,8 @@ import (
 )
 
 // Model-test operations beyond create, edit, delete, move, mkdir and type
-// change: the shapes that found most of the hardening program's
-// bugs. Each records the modelEdits the oracle needs; an operation that
+// change: the shapes that found most sync bugs. Each records the ModelEdit
+// values the oracle needs; an operation that
 // cannot apply to the current tree records nothing.
 
 const (

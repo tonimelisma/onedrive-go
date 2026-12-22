@@ -1004,8 +1004,7 @@ func sourceMayBeBrought(a *syncdomain.Action) bool {
 // create (createsInTheLocalSnapshot), a local delete, and a cleanup, whose path
 // is the baseline's, which a move re-paths only once it commits. Below a local
 // move's destination, a delete or a cleanup removes what holds the destination
-// now, the folder the move waits to see deleted (moveDisplaceDeleteFirst),
-// whose delete waits for them.
+// now, the folder the move waits to see deleted, whose delete waits for them.
 func worksInTheLocalSnapshot(a *syncdomain.Action) bool {
 	return a.Type == syncdomain.ActionLocalDelete || a.Type == syncdomain.ActionCleanup || createsInTheLocalSnapshot(a)
 }

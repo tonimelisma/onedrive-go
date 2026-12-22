@@ -5,7 +5,7 @@
 //   - LocalObserver struct + NewLocalObserver constructor
 //   - FsWatcher interface + fsnotifyWrapper adapter
 //   - Watch() entry point + AddWatchesRecursive
-//   - Observation sending (TrySend, TrySendLocalObservationBatch, DroppedEvents)
+//   - Observation sending (TrySend, TrySendLocalObservationBatch, droppedEvents)
 //
 // Related files:
 //   - observer_local_handlers.go:  watch event loop + fsnotify event handlers
@@ -67,7 +67,7 @@ const (
 	unstableWriteMaxBackoff     = 30 * time.Minute
 )
 
-// maxCoalesceRetries caps the number of re-schedule attempts in hashAndEmit
+// maxCoalesceRetries caps the number of re-schedule attempts in HashAndEmit
 // when errFileChangedDuringHash is returned. Prevents infinite retry if a file
 // is being written to continuously.
 const maxCoalesceRetries = 3

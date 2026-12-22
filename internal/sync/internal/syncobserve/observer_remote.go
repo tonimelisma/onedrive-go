@@ -64,7 +64,7 @@ type DeltaFetcher interface {
 // RemoteObserver transforms Graph API delta responses into []RemoteItem.
 // It handles pagination, path materialization, change classification, and
 // normalization (NFC, driveID zero-padding). Delegates item conversion to
-// an embedded ItemConverter configured for primary drive observation.
+// its itemConverter.
 type RemoteObserver struct {
 	fetcher             DeltaFetcher
 	Converter           *itemConverter

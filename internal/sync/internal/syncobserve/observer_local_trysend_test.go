@@ -13,7 +13,7 @@ import (
 )
 
 // ---------------------------------------------------------------------------
-// trySend tests
+// TrySend tests
 // ---------------------------------------------------------------------------
 
 func TestTrySend_ChannelAvailable_SendsEvent(t *testing.T) {
@@ -95,6 +95,6 @@ func TestTrySend_ContextCanceled_NoDrop(t *testing.T) {
 
 	// Context cancel takes priority over default branch in select, but
 	// Go's select is non-deterministic. The drop counter may or may not
-	// increment. The key invariant is: trySend must not block.
+	// increment. The key invariant is: TrySend must not block.
 	// Just verify it returned (no deadlock).
 }

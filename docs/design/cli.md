@@ -549,7 +549,7 @@ them.
 Console logging (R-6.6.21): with `log_format = "auto"` the console is never
 JSON. Default verbosity uses `consoleLogHandler` ("Warning: msg (k=v)"),
 `--verbose`/`--debug` use timestamped key=value, and when stderr is the
-journal (`stderrIsJournal`, `$JOURNAL_STREAM` matched against stderr's
+journal (`isWriterJournal`, `$JOURNAL_STREAM` matched against stderr's
 device:inode) each line carries a `<N>` priority prefix and no timestamp. A
 `sync --watch` on a terminal stamps its own lines with `[HH:MM:SS]`, and
 `withConsoleTimestamps` gives the human log handler the same stamp (the log

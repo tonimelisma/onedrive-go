@@ -43,7 +43,7 @@ type EngineMockClient struct {
 	CreateFolderFn    func(ctx context.Context, driveID driveid.ID, parentID, name string) (*graph.Item, error)
 	MoveItemFn        func(ctx context.Context, driveID driveid.ID, itemID, newParentID, newName string) (*graph.Item, error)
 	MoveItemIfMatchFn func(ctx context.Context, driveID driveid.ID, itemID, newParentID, newName, ifMatch string) (*graph.Item, error)
-	// moveItemOptsFn sees every move with its full options; it wins over the
+	// MoveItemOptsFn sees every move with its full options; it wins over the
 	// two narrower hooks.
 	MoveItemOptsFn func(
 		ctx context.Context, driveID driveid.ID, itemID, newParentID, newName string, opts graph.MoveOptions,
@@ -57,7 +57,7 @@ type EngineMockClient struct {
 	// Uploader
 	UploadFn       func(ctx context.Context, driveID driveid.ID, parentID, name string, content io.ReaderAt, size int64, mtime time.Time, progress graph.ProgressFunc) (*graph.Item, error)
 	UploadToItemFn func(ctx context.Context, driveID driveid.ID, itemID, ifMatch string, content io.ReaderAt, size int64, mtime time.Time, progress graph.ProgressFunc) (*graph.Item, error)
-	// uploadCreatingFn models the two-step create (empty item, then content)
+	// UploadCreatingFn models the two-step create (empty item, then content)
 	// with its hook; nil delegates to Upload and never calls the hook.
 	UploadCreatingFn func(ctx context.Context, parentID, name string, content io.ReaderAt, size int64, onCreated graph.CreatedFunc) (*graph.Item, error)
 }
@@ -485,7 +485,7 @@ type ManualClock struct {
 	// test that wants distinct jittered instants supplies a sequence.
 	jitterFn func(maxDelay time.Duration) time.Duration
 	// armed, when set, is told the instant of every timer armed, so a test
-	// can drive the clock to it (autoAdvanceTimers).
+	// can drive the clock to it (AutoAdvanceTimers).
 	armed  chan<- time.Time
 	Timers []*manualSyncTimer
 	Ticks  []*manualSyncTicker
@@ -1002,7 +1002,7 @@ func SeedsFromEnv(tb testing.TB, vars SeedVars, defaultCount int) []uint64 {
 	return seeds
 }
 
-// SeedRun is the rule of seedsFromEnv over getenv.
+// SeedRun is the rule of SeedsFromEnv over getenv.
 func SeedRun(getenv func(string) string, vars SeedVars, defaultCount int) ([]uint64, error) {
 	if raw := getenv(vars.Single); raw != "" {
 		seed, err := parseSeedVar(vars.Single, raw)

@@ -683,14 +683,14 @@ func TestE2E_Mv_Folder(t *testing.T) {
 
 // buildDeepPath creates a directory structure under localDir whose relative
 // path (from syncRoot) exceeds OneDrive's 400-character path limit. Each
-// individual component is a valid OneDrive name, so the scanner processes the
-// file normally, but filterInvalidUploads() rejects it with path_too_long.
+// individual component is a valid OneDrive name, so only the
+// length of the whole path makes sync refuse the file, with path_too_long.
 // Returns (absolute file path, relative path from syncRoot).
 func buildDeepPath(t *testing.T, syncDir, testFolder string) (string, string) {
 	t.Helper()
 
-	// 200-char directory name + 204-char filename: each passes the scanner's
-	// isValidOneDriveName (< 255), but combined with testFolder (~34 chars)
+	// 200-char directory name + 204-char filename: each is a valid
+	// OneDrive name (< 255), but combined with testFolder (~34 chars)
 	// the total relative path is ~440 chars > 400.
 	longDirName := strings.Repeat("d", 200)
 	longFileName := strings.Repeat("f", 200) + ".txt"
