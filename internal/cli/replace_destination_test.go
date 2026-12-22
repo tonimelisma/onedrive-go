@@ -152,6 +152,75 @@ func TestMvForce_ReplacesWithoutDeletingFirst(t *testing.T) {
 	require.Len(t, fake.recycle, 1)
 }
 
+// addFakeDocsWithA adds /docs holding a.txt, a file of the text "old" or a
+// folder.
+func addFakeDocsWithA(fake *fakeGraphDrive, folder bool) {
+	fake.mu.Lock()
+	defer fake.mu.Unlock()
+	docs := fake.addLocked(fakeGraphRootID, "docs", true, nil)
+	fake.addLocked(docs.ID, "a.txt", folder, []byte("old"))
+}
+
+// A folder as the destination takes the file under its own name, so a file of
+// that name in it is what the command would replace.
+//
+// Validates: R-1.8.2
+func TestMvAndCp_IntoAFolderThatHoldsTheName(t *testing.T) {
+	setTestDriveHome(t)
+
+	for _, tc := range []struct {
+		name  string
+		cmd   func() *cobra.Command
+		moves bool
+	}{
+		{name: "mv", cmd: newMvCmd, moves: true},
+		{name: "cp", cmd: newCpCmd},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cc, fake := jsonContractFileContext(t)
+			cc.seams.cpAwaitCopy = fakeCopyFinishes(fake)
+			fake.addFile("a.txt", "new")
+			addFakeDocsWithA(fake, false)
+
+			_, err := runDetachedLeaf(t, freshLeaf(t, tc.cmd()), cc, "/a.txt", "/docs")
+			require.ErrorContains(t, err, `"/docs/a.txt" already exists (file); use --force`)
+
+			_, err = runDetachedLeaf(t, freshLeaf(t, tc.cmd()), cc, "--force", "/a.txt", "/docs")
+			require.NoError(t, err)
+
+			fake.mu.Lock()
+			defer fake.mu.Unlock()
+			landed := fake.byPath("/docs/a.txt")
+			require.NotNil(t, landed)
+			assert.Equal(t, "new", string(landed.Content))
+			assert.Equal(t, tc.moves, fake.byPath("/a.txt") == nil)
+			require.Len(t, fake.recycle, 1, "the replaced file goes to the recycle bin")
+			for _, recycled := range fake.recycle {
+				assert.Equal(t, "old", string(recycled.Content))
+			}
+		})
+	}
+}
+
+// A folder is never replaced, --force or not.
+//
+// Validates: R-1.8.2
+func TestMvForce_IntoAFolderThatHoldsAFolderOfTheName(t *testing.T) {
+	setTestDriveHome(t)
+
+	cc, fake := jsonContractFileContext(t)
+	fake.addFile("a.txt", "new")
+	addFakeDocsWithA(fake, true)
+
+	_, err := runDetachedLeaf(t, freshLeaf(t, newMvCmd()), cc, "--force", "/a.txt", "/docs")
+	require.ErrorContains(t, err, `"/docs/a.txt" already exists (folder)`)
+
+	fake.mu.Lock()
+	defer fake.mu.Unlock()
+	assert.NotNil(t, fake.byPath("/a.txt"))
+	assert.Empty(t, fake.recycle)
+}
+
 // Validates: R-1.8.2
 func TestReplaceDestination_CanceledOperationStillRestores(t *testing.T) {
 	setTestDriveHome(t)

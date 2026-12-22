@@ -151,7 +151,7 @@ func runCp(cmd *cobra.Command, args []string, force bool) error {
 		hintAboutLeftoverAside(ctx, cc, session, destPath, dest)
 	}
 
-	err = replaceDestination(ctx, cc, session, destPath, dest, time.Now(), func() error {
+	err = replaceDestination(ctx, cc, session, moveTargetPath(destPath, dest), dest, time.Now(), func() error {
 		copyResult, copyErr := session.CopyItem(ctx, sourceItem.ID, dest.parentID, dest.newName)
 		if copyErr != nil {
 			return newRemoteOpError("copying", sourcePath, copyErr)

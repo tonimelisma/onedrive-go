@@ -41,7 +41,7 @@ type mvJSONOutput struct {
 type destInfo struct {
 	parentID   string
 	newName    string
-	existingID string // non-empty when force=true and dest is an existing file
+	existingID string // non-empty when force=true and an existing file holds the name
 	destIsDir  bool   // true when dest resolved to an existing folder
 	// sameItem is true when the destination resolved to the source itself: a
 	// rename that changes only letter case or Unicode form (R-1.7.5).
@@ -53,12 +53,12 @@ type destInfo struct {
 }
 
 // resolveDest resolves a destination path to a destInfo.
-// If dest exists and is a folder, the item moves into it keeping sourceName.
+// If dest exists and is a folder, the item moves into it keeping sourceName,
+// and what holds that name in the folder is what the item would replace.
 // If dest doesn't exist, the parent must exist — the item moves there with the new name.
-// If dest exists and is a file, returns an error unless force is true.
-// When force is true and dest is an existing file, existingID is set to the
-// file's ID so the caller can set it aside for the operation
-// (replaceDestination).
+// If a file holds the name, returns an error unless force is true. When force
+// is true, existingID is set to the file's ID so the caller can set it aside
+// for the operation (replaceDestination).
 func resolveDest(
 	ctx context.Context,
 	session *driveops.MountSession,
@@ -82,20 +82,10 @@ func resolveDest(
 		}
 
 		if item.IsFolder {
-			return destInfo{parentID: item.ID, newName: sourceName, destIsDir: true}, nil
+			return resolveDestInFolder(ctx, session, item.ID, destPath, sourceID, sourceName, force)
 		}
 
-		if force {
-			if item.ParentID == "" {
-				return destInfo{}, fmt.Errorf("destination %q has no parent reference; cannot overwrite", destPath)
-			}
-
-			return destInfo{
-				parentID: item.ParentID, newName: item.Name, existingID: item.ID, existingModified: item.ModifiedAt,
-			}, nil
-		}
-
-		return destInfo{}, fmt.Errorf("destination %q already exists (file); use --force to overwrite", destPath)
+		return replaceExistingFile(item, item.ParentID, destPath, force)
 	}
 
 	// Attempt 2: if not found, split into parent + name and resolve parent.
@@ -115,6 +105,48 @@ func resolveDest(
 	}
 
 	return destInfo{parentID: parentItem.ID, newName: destName}, nil
+}
+
+// resolveDestInFolder resolves a move or copy into the folder folderPath. A
+// lookup that finds nothing there leaves the name to OneDrive, whose answer is
+// the last word anyway.
+func resolveDestInFolder(
+	ctx context.Context, session *driveops.MountSession, folderID, folderPath, sourceID, sourceName string, force bool,
+) (destInfo, error) {
+	into := destInfo{parentID: folderID, newName: sourceName, destIsDir: true}
+	childPath := joinDisplayPath(folderPath, sourceName)
+	child, err := session.ResolveItem(ctx, childPath)
+	switch {
+	case errors.Is(err, graph.ErrNotFound):
+		return into, nil
+	case err != nil:
+		return destInfo{}, newRemoteOpError("resolving destination", childPath, err)
+	case child.ID == sourceID:
+		// Already there: a move that changes nothing.
+		return into, nil
+	case child.IsFolder:
+		return destInfo{}, fmt.Errorf("destination %q already exists (folder)", childPath)
+	}
+
+	dest, err := replaceExistingFile(child, folderID, childPath, force)
+	dest.destIsDir = err == nil
+
+	return dest, err
+}
+
+// replaceExistingFile is the destination that replaces existing, the file at
+// existingPath in the folder parentID, which takes force.
+func replaceExistingFile(existing *graph.Item, parentID, existingPath string, force bool) (destInfo, error) {
+	if !force {
+		return destInfo{}, fmt.Errorf("destination %q already exists (file); use --force to overwrite", existingPath)
+	}
+	if parentID == "" {
+		return destInfo{}, fmt.Errorf("destination %q has no parent reference; cannot overwrite", existingPath)
+	}
+
+	return destInfo{
+		parentID: parentID, newName: existing.Name, existingID: existing.ID, existingModified: existing.ModifiedAt,
+	}, nil
 }
 
 // movesFolderIntoItself reports whether the move would put a folder inside
@@ -225,7 +257,7 @@ func runMv(cmd *cobra.Command, args []string, force bool) error {
 		hintAboutLeftoverAside(ctx, cc, session, destPath, dest)
 	}
 
-	err = replaceDestination(ctx, cc, session, destPath, replaced, time.Now(), func() error {
+	err = replaceDestination(ctx, cc, session, moveTargetPath(destPath, dest), replaced, time.Now(), func() error {
 		var moveErr error
 		moved, moveErr = session.MoveItem(ctx, sourceItem.ID, moveParentID, moveName, sourceItem.ModifiedAt)
 		if moveErr != nil {
