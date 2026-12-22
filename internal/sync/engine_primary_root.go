@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"path"
 
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncobserve"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
@@ -60,7 +61,7 @@ func buildPrimaryWatchBatch(
 		false,
 		newRemoteObservationFindingsBatch(),
 	)
-	batch.FullRefreshDueSoon = deltaWindowDeletesSyncedFolder(bl, primaryEvents)
+	batch.FullRefreshDueSoon = deltaWindowHidesADelete(bl, primaryEvents)
 	batch.Source = syncobserve.RemoteObservationBatchPrimaryWatch
 	batch.ApplyAck = make(chan error, 1)
 
@@ -130,9 +131,64 @@ func (flow *observation) executeDriveRootObservation(
 		false,
 		newRemoteObservationFindingsBatch(),
 	)
-	batch.FullRefreshDueSoon = deltaWindowDeletesSyncedFolder(bl, events)
+	batch.FullRefreshDueSoon = deltaWindowHidesADelete(bl, events)
 	batch.ShortcutTopology = topology
 	return batch, err
+}
+
+// deltaWindowHidesADelete reports whether an incremental delta window tells
+// that OneDrive deleted a synced item without reporting it, which only a full
+// enumeration can find: the full refresh then becomes due within
+// FullRefreshAfterFolderDeleteDelay.
+func deltaWindowHidesADelete(bl syncdomain.BaselineView, events []syncdomain.RemoteItem) bool {
+	return deltaWindowDeletesSyncedFolder(bl, events) || deltaWindowTakesAnUnreportedItemsPath(bl, events)
+}
+
+// deltaWindowTakesAnUnreportedItemsPath reports whether an item of the window
+// is at the path of another synced item that the window says nothing about,
+// nor about a folder it is in. OneDrive holds one item of a name in a folder,
+// so the synced one is gone, unless OneDrive tells apart two spellings this
+// computer stores as one (store_remote_twins.go). It went into a folder never
+// synced here that was then deleted: the folder's tombstone means nothing to
+// this client, and delta never reports what the folder held.
+func deltaWindowTakesAnUnreportedItemsPath(bl syncdomain.BaselineView, events []syncdomain.RemoteItem) bool {
+	if bl == nil {
+		return false
+	}
+	reported := make(map[string]struct{}, len(events))
+	for i := range events {
+		reported[events[i].ItemID] = struct{}{}
+	}
+	for i := range events {
+		if events[i].IsDeleted || events[i].ItemID == "" {
+			continue
+		}
+		holder, ok := bl.GetByPath(events[i].Path)
+		if ok && holder.ItemID != events[i].ItemID && !itselfOrAFolderAboveIn(bl, &holder, reported) {
+			return true
+		}
+	}
+
+	return false
+}
+
+// itselfOrAFolderAboveIn reports whether the entry, or a synced folder it is
+// in, is one of the reported items.
+func itselfOrAFolderAboveIn(bl syncdomain.BaselineView, entry *syncdomain.BaselineEntry, reported map[string]struct{}) bool {
+	if _, ok := reported[entry.ItemID]; ok {
+		return true
+	}
+	for dir := path.Dir(entry.Path); dir != "."; dir = path.Dir(dir) {
+		folder, ok := bl.GetByPath(dir)
+		if !ok {
+			continue
+		}
+		if _, ok := reported[folder.ItemID]; ok {
+			return true
+		}
+	}
+
+	return false
 }
 
 // deltaWindowDeletesSyncedFolder reports whether an incremental delta window

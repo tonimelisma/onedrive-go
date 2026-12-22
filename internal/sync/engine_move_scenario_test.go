@@ -408,6 +408,42 @@ func TestRunOnce_ItemMovedIntoRemotelyDeletedFolderIsDeletedLocally(t *testing.T
 	assertSyncInvariants(t, h)
 }
 
+// Validates: R-2.17.2, R-2.15.3
+//
+// The same with a folder never synced here, made and deleted between two
+// observations, whose tombstone tells nothing. A new file then takes the path
+// of the item that went with the folder: read as a second item of that name,
+// it waited for the daily full refresh with a warning to rename one of the two
+// (model test seed 4700027).
+func TestRunOnce_NewItemAtThePathOfAnItemDeletedInAnUnsyncedFolderIsDownloaded(t *testing.T) {
+	t.Parallel()
+
+	driveID := driveid.New(syncfixture.EngineTestDriveID)
+	remote := newMoveScenarioRemote(driveID)
+	remote.addFile(t, "item-old", "root", "c.md", "old\n")
+
+	h := newSyncHarness(t, remote)
+	eng, syncRoot := h.eng, h.syncRoot
+	runScenarioPass(t, eng)
+
+	clock := syncfixture.NewManualClock(time.Now())
+	installManualClockForTestEngine(eng, clock)
+	remote.addFolder("item-bin", "root", "bin")
+	remote.move("item-old", "item-bin", "c.md")
+	remote.deleteRemotely("item-bin")
+	remote.addFile(t, "item-new", "root", "c.md", "new\n")
+	h.beginRound(t)
+	runScenarioPass(t, eng)
+	clock.Advance(syncdomain.FullRefreshAfterFolderDeleteDelay)
+	runScenarioPass(t, eng)
+	runScenarioPass(t, eng)
+
+	data, err := os.ReadFile(filepath.Join(syncRoot, "c.md")) //nolint:gosec // test reads its own temp tree
+	require.NoError(t, err)
+	assert.Equal(t, "new\n", string(data))
+	assertSyncInvariants(t, h)
+}
+
 // Validates: R-2.17.4, R-2.17.10
 //
 // OneDrive replaced a file with a populated folder while the user edited the

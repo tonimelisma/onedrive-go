@@ -75,6 +75,7 @@ the product fix and the broader tests named, not on a dedicated test.
 | LI-20261221-34 | A folder made again here with a new file in it held the move of the folder above it | fixed | product bug | 2026-12-22 | no |
 | LI-20261221-35 | The watch model's storm outlasted the watch's start | fixed | test bug | 2026-12-22 | no |
 | LI-20261221-36 | A folder moved below new folders at its own path and at the path of a folder in it never moved on OneDrive | fixed | product bug | 2026-12-22 | no |
+| LI-20261221-37 | A new file at the path of one OneDrive deleted unseen waited a day and was called a second item of its name | fixed | product bug | 2026-12-22 | no |
 | LI-20261221-30 | A file leaving a moving folder for the path of a file that follows the folder closed a cycle dropped on every pass | fixed | product bug | 2026-12-21 | no |
 | LI-20261221-40 | A folder OneDrive moved to the path of a folder replaced with a file here was deleted for the file | fixed | product bug | 2026-12-22 | no |
 | LI-20261221-19 | A file OneDrive made where a file moved away here was planned for deletion with its folder | fixed | product bug | 2026-12-21 | no |
@@ -318,6 +319,23 @@ the product fix and the broader tests named, not on a dedicated test.
 - Fix: a baseline update that carries an old path is a re-key whatever that
   path is (`TestRunOnce_ARekeyOntoItsOwnPathRecordsNoUnseenEdit`,
   `TestPublicationMutation_ARekeyRecordsNoUnseenEdit`).
+
+## LI-20261221-37: A new file at the path of one OneDrive deleted unseen waited a day and was called a second item of its name
+
+- Seen: seed 4700027 of `TestModel_WatchModeConverges` in Linux seed sweeps
+  of 2026-12-21: "sync did not converge". It fails on every replay.
+- Evidence: "OneDrive has two items that this computer would store under one
+  name" for `c.md`, while OneDrive held one. The older item was in no change
+  list after it was synced.
+- Cause: on OneDrive `c.md` moved into a folder never synced here, which was
+  then deleted, and a new `c.md` took its place, all between two reads. The
+  change list reports the deleted folder alone, which means nothing to this
+  client, so the old item stayed recorded at `c.md` until the daily full check
+  and held the new one back.
+- Fix: a new item at the path of a synced one that the same window says
+  nothing about makes the full check due within 15 minutes
+  (`deltaWindowTakesAnUnreportedItemsPath`,
+  `TestRunOnce_NewItemAtThePathOfAnItemDeletedInAnUnsyncedFolderIsDownloaded`).
 
 ## LI-20261221-36: A folder moved below new folders at its own path and at the path of a folder in it never moved on OneDrive
 

@@ -646,7 +646,7 @@ func (flow *engineFlow) commitPendingRemoteObservation(
 		if err != nil {
 			return false, fmt.Errorf("sync: pulling full remote refresh forward: %w", err)
 		}
-		flow.deps.logger.Debug("OneDrive deleted a synced folder; the next full check comes soon",
+		flow.deps.logger.Debug("OneDrive may have deleted an item without reporting it; the next full check comes soon",
 			slog.Duration("within", syncdomain.FullRefreshAfterFolderDeleteDelay),
 			slog.Bool("deadline_changed", deadlineChanged),
 		)

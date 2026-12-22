@@ -288,6 +288,7 @@ func runOnceScenarios() []func(*testing.T) {
 		TestRunOnce_InterruptedRemovalReportClearsOnceTheLeftoverIsGone,
 		TestRunOnce_UploadOnlyCreateFinishesIntoItsPlaceholderAfterItsETagMoved,
 		TestRunOnce_ItemMovedIntoRemotelyDeletedFolderIsDeletedLocally,
+		TestRunOnce_NewItemAtThePathOfAnItemDeletedInAnUnsyncedFolderIsDownloaded,
 		TestRunOnce_LocalDeleteInsideFolderRenamedOnlineIsNotUndone,
 		TestRunOnce_LeavesWorkBehindAPauseLongerThanTenMinutes,
 		TestRunOnce_LegacyFolderBaselineGainsIdentityAndMovesAsOne,
