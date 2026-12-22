@@ -182,8 +182,9 @@ func TestExecuteRemoteDelete_FolderChildChangedOnlyInETagOrSizeIsStale(t *testin
 }
 
 // Below a regular file nothing can exist, and an entry of the other kind at
-// the path is a type-change replacement: neither is the deleted item back,
-// so neither blocks its remote delete.
+// the path is a type-change replacement; a file in a folder spelled in another
+// case is at another path. None is the deleted item back, so none blocks its
+// remote delete.
 //
 // Validates: R-2.8.10
 func TestExecuteRemoteDelete_LocalAbsenceHoldsBelowAFileAndAcrossATypeChange(t *testing.T) {
@@ -206,6 +207,14 @@ func TestExecuteRemoteDelete_LocalAbsenceHoldsBelowAFileAndAcrossATypeChange(t *
 			local: func(t *testing.T, syncRoot string) {
 				t.Helper()
 				require.NoError(t, os.Mkdir(filepath.Join(syncRoot, "a.txt"), 0o700))
+			},
+		},
+		// Where the filesystem folds case, x/a.txt opens X/a.txt.
+		"folder replaced by one spelled in another case": {
+			path: "x/a.txt",
+			local: func(t *testing.T, syncRoot string) {
+				t.Helper()
+				syncfixture.WriteExecTestFile(t, syncRoot, "X/a.txt", "in the new folder\n")
 			},
 		},
 	}

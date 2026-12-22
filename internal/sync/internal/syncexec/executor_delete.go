@@ -583,8 +583,9 @@ func (e *Executor) validateRemoteDeleteLocalAbsence(action *syncdomain.Action) e
 		return nil
 	}
 	// On a case-insensitive volume, Lstat also finds a differently-cased
-	// name, which is the rename this delete belongs to.
-	if !e.exactLocalNameExists(local) {
+	// name, which is the rename this delete belongs to, and what lies in a
+	// differently-cased folder, which is not the entry the delete names.
+	if !e.exactLocalPathExists(local) {
 		return nil
 	}
 	if e.replacedHereByThePlannedItem(action, local) {
@@ -632,19 +633,26 @@ func (e *Executor) hasRegularFileAncestor(relPath string) bool {
 	return false
 }
 
-// exactLocalNameExists reports whether relPath's folder holds an entry of
-// relPath's stored form (namekey.FindStored). Two such entries, a local
-// name collision, are an entry there too.
-func (e *Executor) exactLocalNameExists(relPath string) bool {
-	entries, err := e.syncTree.ReadDir(filepath.Dir(relPath))
-	if err != nil {
-		// Unknown: keep the conservative answer that the path is occupied.
-		return true
+// exactLocalPathExists reports whether every component of relPath is an entry
+// of its stored form (namekey.FindStored) in the folder above it. Two such
+// entries, a local name collision, are an entry there too.
+func (e *Executor) exactLocalPathExists(relPath string) bool {
+	dir := "."
+	for component := range strings.SplitSeq(filepath.Clean(relPath), string(filepath.Separator)) {
+		entries, err := e.syncTree.ReadDir(dir)
+		if err != nil {
+			// Unknown: keep the conservative answer that the path is occupied.
+			return true
+		}
+		match := namekey.FindStored(entries, namekey.Stored(component),
+			func(entry *fs.DirEntry) string { return (*entry).Name() })
+		if !match.Found() && !match.Ambiguous {
+			return false
+		}
+		dir = filepath.Join(dir, component)
 	}
-	match := namekey.FindStored(entries, namekey.Stored(filepath.Base(relPath)),
-		func(entry *fs.DirEntry) string { return (*entry).Name() })
 
-	return match.Found() || match.Ambiguous
+	return true
 }
 
 // RemoteFolderDeleteListLimit bounds the live listing a folder delete makes
