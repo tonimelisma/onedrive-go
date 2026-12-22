@@ -523,7 +523,7 @@ func (r *modelRun) wipeSide() []syncfixture.ModelEdit {
 		if side == syncfixture.ModelLocalSide {
 			require.NoError(r.t, os.RemoveAll(r.localAbs(p)))
 		} else {
-			r.remote.deleteAt(r.t, p)
+			r.deleteRemotely(p)
 		}
 		edits = append(edits, syncfixture.ModelEdit{Side: side, Kind: syncfixture.ModelOpDelete, Path: p})
 	}
