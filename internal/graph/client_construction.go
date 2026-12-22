@@ -27,10 +27,6 @@ func NewClient(
 		return nil, errors.New("graph.NewClient: HTTP client must not be nil")
 	}
 
-	if logger == nil {
-		logger = slog.Default()
-	}
-
 	if userAgent == "" {
 		userAgent = UserAgent("")
 	}

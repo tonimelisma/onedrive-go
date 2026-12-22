@@ -75,16 +75,6 @@ func (m *MountSessionConfig) accountEmail() string {
 	return cmp.Or(m.AccountEmail, m.TokenOwnerCanonical.Email())
 }
 
-// log is the session's logger: the runtime's for a session it built, one that
-// discards for a Session built without a runtime.
-func (s *Session) log() *slog.Logger {
-	if s.logger == nil {
-		return slog.New(slog.DiscardHandler)
-	}
-
-	return s.logger
-}
-
 // SetAuthenticatedSuccessHooks installs the same best-effort success hook on
 // both authenticated Graph clients owned by the session. Pre-authenticated
 // transfer URLs bypass these hooks inside graph.Client.
@@ -173,10 +163,6 @@ var errTokenSourceLoadAbandoned = errors.New("loading the sign-in did not finish
 
 // NewSessionRuntime creates a SessionRuntime with default TokenSourceFn.
 func NewSessionRuntime(userAgent string, logger *slog.Logger) *SessionRuntime {
-	if logger == nil {
-		logger = slog.Default()
-	}
-
 	runtime := &SessionRuntime{
 		userAgent:       userAgent,
 		logger:          logger,
@@ -638,14 +624,14 @@ func (s *MountSession) resolveDrivePath(ctx context.Context, clean string) (*gra
 		if err == nil || !errors.Is(err, graph.ErrBadRequest) {
 			return item, err //nolint:wrapcheck // ResolveItem names the path
 		}
-		s.log().Debug("OneDrive refused the read by path, walking it by name",
+		s.logger.Debug("OneDrive refused the read by path, walking it by name",
 			slog.String("path", clean),
 			slog.Any("error", err),
 		)
 		return s.walkByName(ctx, graphDriveRootItemID, segments)
 	}
 
-	s.log().Debug("the path holds a name no read by path resolves, walking it by name",
+	s.logger.Debug("the path holds a name no read by path resolves, walking it by name",
 		slog.String("path", clean),
 		slog.String("name", segments[first]),
 	)
@@ -693,7 +679,7 @@ func (s *MountSession) WaitPathVisible(ctx context.Context, remotePath string) (
 	}
 
 	for attempt, delay := range s.visibilitySchedule() {
-		s.log().Debug("the changed path is not visible yet, waiting",
+		s.logger.Debug("the changed path is not visible yet, waiting",
 			slog.String("path", remotePath),
 			slog.Int("attempt", attempt+1),
 			slog.Duration("wait", delay),
@@ -705,7 +691,7 @@ func (s *MountSession) WaitPathVisible(ctx context.Context, remotePath string) (
 
 		item, err = s.resolveConvergingPath(ctx, remotePath)
 		if err == nil {
-			s.log().Debug("the changed path became visible",
+			s.logger.Debug("the changed path became visible",
 				slog.String("path", remotePath),
 				slog.String("item_id", item.ID),
 				slog.Duration("duration", time.Since(started)),
@@ -746,7 +732,7 @@ func (s *MountSession) resolveConvergingPath(ctx context.Context, remotePath str
 	if !errors.Is(err, graph.ErrNotFound) {
 		return nil, err
 	}
-	s.log().Debug("the read by path found nothing, looking in the parent's listing",
+	s.logger.Debug("the read by path found nothing, looking in the parent's listing",
 		slog.String("path", remotePath),
 	)
 
@@ -790,7 +776,7 @@ func (s *MountSession) ListChildrenPages(ctx context.Context, remotePath string,
 		return visit(page)
 	})
 	if err != nil && !handedOn && (errors.Is(err, graph.ErrNameNotPathAddressable) || errors.Is(err, graph.ErrBadRequest)) {
-		s.log().Debug("the folder can't be listed by path, listing it by ID",
+		s.logger.Debug("the folder can't be listed by path, listing it by ID",
 			slog.String("path", clean),
 			slog.Any("error", err),
 		)
@@ -882,7 +868,7 @@ func (s *MountSession) deleteResolvedPath(
 	lastResolution := deleteConvergenceResolutionUnknown
 
 	for attempt, delay := range s.visibilitySchedule() {
-		s.log().Debug("the delete found no item, checking the path again",
+		s.logger.Debug("the delete found no item, checking the path again",
 			slog.String("path", remotePath),
 			slog.String("item_id", currentID),
 			slog.Int("attempt", attempt+1),
@@ -897,7 +883,7 @@ func (s *MountSession) deleteResolvedPath(
 		case resolveErr != nil:
 			return fmt.Errorf("confirm delete path %q state: %w", remotePath, resolveErr)
 		case resolution == deleteConvergenceMissing:
-			s.log().Debug("the path is gone, so the delete is done", slog.String("path", remotePath))
+			s.logger.Debug("the path is gone, so the delete is done", slog.String("path", remotePath))
 			return nil
 		}
 		currentID = item.ID
@@ -915,7 +901,7 @@ func (s *MountSession) deleteResolvedPath(
 	// A final exact-path miss plus parent-list-only hit that also deletes as
 	// itemNotFound is stale positive evidence, not authoritative existence.
 	if errors.Is(err, graph.ErrNotFound) && lastResolution == deleteConvergenceParentListing {
-		s.log().Debug("only a stale listing still holds the path, so the delete is done",
+		s.logger.Debug("only a stale listing still holds the path, so the delete is done",
 			slog.String("path", remotePath),
 			slog.String("item_id", currentID),
 		)
@@ -1139,7 +1125,7 @@ func (s *MountSession) findInParentListing(ctx context.Context, parentPath, name
 	if !errors.Is(err, graph.ErrNotFound) || parentPath == "" {
 		return ChildByName{}, err
 	}
-	s.log().Debug("the parent folder was not found by path, resolving it to list it by ID",
+	s.logger.Debug("the parent folder was not found by path, resolving it to list it by ID",
 		slog.String("path", parentPath),
 	)
 
@@ -1222,7 +1208,7 @@ func (s *Session) EnsureFolder(ctx context.Context, parentID, name string) (*gra
 	case !existing.IsFolder:
 		return nil, fmt.Errorf("%q is a file on OneDrive", existing.Name)
 	}
-	s.log().Debug("the folder already exists, using it",
+	s.logger.Debug("the folder already exists, using it",
 		slog.String("name", name),
 		slog.String("existing_name", existing.Name),
 		slog.String("item_id", existing.ID),

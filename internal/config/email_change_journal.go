@@ -108,10 +108,6 @@ type emailChanger struct {
 }
 
 func newEmailChanger(moveStateDBs StateDBMover, logger *slog.Logger) *emailChanger {
-	if logger == nil {
-		logger = slog.New(slog.DiscardHandler)
-	}
-
 	return &emailChanger{dataDir: DefaultDataDir(), moveStateDBs: moveStateDBs, logger: logger}
 }
 

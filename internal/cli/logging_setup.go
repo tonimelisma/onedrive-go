@@ -53,16 +53,6 @@ func parseLogLevel(s string) (slog.Level, bool) {
 }
 
 func (cc *CLIContext) replaceCommandLogger(logger *slog.Logger, closer io.Closer) error {
-	if cc == nil {
-		if closer != nil {
-			if closeErr := closer.Close(); closeErr != nil {
-				return fmt.Errorf("close replacement command logger: %w", closeErr)
-			}
-		}
-
-		return nil
-	}
-
 	if err := cc.closeCommandLogger(); err != nil {
 		if closer != nil {
 			if closeErr := closer.Close(); closeErr != nil {
@@ -73,14 +63,12 @@ func (cc *CLIContext) replaceCommandLogger(logger *slog.Logger, closer io.Closer
 		return err
 	}
 
-	if logger != nil {
-		cc.Logger = logger
-	}
+	cc.Logger = logger
 	if cc.logSlot != nil {
 		cc.logSlot.Store(cc.Logger)
 	}
 	cc.logCloser = closer
-	if cc.PerfSession != nil && cc.Logger != nil {
+	if cc.PerfSession != nil {
 		cc.PerfSession.SetLogger(cc.Logger)
 	}
 
@@ -143,7 +131,7 @@ func (cc *CLIContext) applyFileLogLevel(level string) {
 	}
 	mapped, ok := parseLogLevel(level)
 	if !ok {
-		if cc.Logger != nil && cc.lastBadLogLevel != level {
+		if cc.lastBadLogLevel != level {
 			cc.lastBadLogLevel = level
 			cc.Logger.Warn("unknown log_level in the config; keeping the log file's current level",
 				slog.String("log_level", level),
@@ -162,9 +150,7 @@ func (cc *CLIContext) setFileLogLevel(level slog.Level) {
 		return
 	}
 	record := func() {
-		if cc.Logger != nil {
-			cc.Logger.Info("log file level changed", slog.String("from", from.String()), slog.String("to", level.String()))
-		}
+		cc.Logger.Info("log file level changed", slog.String("from", from.String()), slog.String("to", level.String()))
 	}
 	if level > from {
 		record()
@@ -278,7 +264,7 @@ func (cc *CLIContext) logCommandStarted(cmd *cobra.Command, args []string) {
 // command whose context was never built has no log to say it in.
 func logCommandFinished(cmd *cobra.Command, exitCode int, stopRequested bool, err error) {
 	cc := rootCLIContext(cmd)
-	if cc == nil || cc.Logger == nil {
+	if cc == nil {
 		return
 	}
 

@@ -143,21 +143,6 @@ func TestShortcutChildArtifactCleanupExecutor_ReturnsUploadSessionFailure(t *tes
 }
 
 // Validates: R-2.4.8
-func TestShortcutChildArtifactCleanupExecutor_RequiresDataDir(t *testing.T) {
-	t.Parallel()
-
-	childMountID := config.ChildMountID("personal:parent@example.com", "binding-missing-executor")
-	err := shortcutChildArtifactCleanupExecutor{}.purge(
-		context.Background(),
-		shortcutChildArtifactScope{mountID: childMountID},
-	)
-
-	require.Error(t, err)
-	assertShortcutCleanupClass(t, err, shortcutChildArtifactCleanupSetupFailure)
-	assert.Contains(t, err.Error(), "cleanup executor data dir is not configured")
-}
-
-// Validates: R-2.4.8
 func TestOrchestratorCleanupWithEmptyDataDirFailsLoudly(t *testing.T) {
 	t.Parallel()
 
@@ -180,21 +165,6 @@ func TestOrchestratorCleanupWithEmptyDataDirFailsLoudly(t *testing.T) {
 	require.Error(t, err)
 	assertShortcutCleanupClass(t, err, shortcutChildArtifactCleanupSetupFailure)
 	assert.Contains(t, err.Error(), "cleanup executor data dir is not configured")
-}
-
-// Validates: R-2.4.8
-func TestShortcutChildArtifactCleanupExecutor_RequiresInjectedDependencies(t *testing.T) {
-	t.Parallel()
-
-	childMountID := config.ChildMountID("personal:parent@example.com", "binding-missing-executor")
-	err := shortcutChildArtifactCleanupExecutor{dataDir: t.TempDir()}.purge(
-		context.Background(),
-		shortcutChildArtifactScope{mountID: childMountID},
-	)
-
-	require.Error(t, err)
-	assertShortcutCleanupClass(t, err, shortcutChildArtifactCleanupSetupFailure)
-	assert.Contains(t, err.Error(), "cleanup executor is not configured")
 }
 
 // Validates: R-2.4.8

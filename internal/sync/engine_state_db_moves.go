@@ -48,9 +48,6 @@ import (
 func MoveStateDBs(
 	ctx context.Context, dataDir string, moves []config.StateDBMove, begin func() error, logger *slog.Logger,
 ) (err error) {
-	if logger == nil {
-		logger = slog.New(slog.DiscardHandler)
-	}
 	release, err := lockStateDBMoves(ctx, dataDir, moves, logger)
 	if err != nil {
 		return err
@@ -334,10 +331,8 @@ func removeStateDBLeftovers(dbPath string, logger *slog.Logger) error {
 	if err := syncstore.RemoveStateDBFiles(dbPath); err != nil {
 		return err
 	}
-	if logger != nil {
-		logger.Info("removed sync state files left without their database, for an account email change",
-			slog.String("db_path", dbPath))
-	}
+	logger.Info("removed sync state files left without their database, for an account email change",
+		slog.String("db_path", dbPath))
 
 	return nil
 }

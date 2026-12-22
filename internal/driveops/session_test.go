@@ -635,6 +635,7 @@ func newTestSession(t *testing.T, handler http.Handler) *Session {
 	return &Session{
 		Meta:    client,
 		DriveID: driveid.New("abcdef0123456789"),
+		logger:  slog.New(slog.DiscardHandler),
 	}
 }
 

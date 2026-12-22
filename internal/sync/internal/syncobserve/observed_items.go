@@ -33,11 +33,9 @@ func ProjectRemoteObservations(logger *slog.Logger, items []syncdomain.RemoteIte
 
 	for i := range items {
 		if items[i].ItemID == "" {
-			if logger != nil {
-				logger.Debug("remote observation: no row for an item without an ID",
-					slog.String("path", items[i].Path),
-				)
-			}
+			logger.Debug("remote observation: no row for an item without an ID",
+				slog.String("path", items[i].Path),
+			)
 
 			continue
 		}

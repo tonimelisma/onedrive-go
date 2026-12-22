@@ -357,7 +357,7 @@ func closeEngineSyncStoreOnStartupFailure(
 		if storeOwnedByEngine != nil && *storeOwnedByEngine {
 			return
 		}
-		if closeErr := store.Close(ctx); closeErr != nil && logger != nil {
+		if closeErr := store.Close(ctx); closeErr != nil {
 			logger.Debug("could not close sync store after engine startup failure",
 				slog.Any("error", closeErr),
 			)
@@ -424,9 +424,6 @@ const putBackWindowWarning = "This sync folder's filesystem has neither hard lin
 // probe that fails decides nothing and is only logged at Debug: the
 // operations themselves still fall back as they must.
 func warnAboutPutBackWindow(syncTree *synctree.Root, logger *slog.Logger) {
-	if logger == nil {
-		return
-	}
 	support, err := syncTree.ProbeNoReplaceSupport()
 	if err != nil {
 		logger.Debug("could not probe the sync folder's no-replace rename",

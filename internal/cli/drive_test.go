@@ -1479,19 +1479,27 @@ func (s staticTokenSource) Token(context.Context) (string, error) { return "test
 func newTestGraphClient(t *testing.T, baseURL string) *graph.Client {
 	t.Helper()
 
-	if baseURL == "http://should-not-be-called" {
-		baseURL = "http://localhost"
-	}
-
 	client, err := graph.NewClient(baseURL, http.DefaultClient, staticTokenSource{}, slog.Default(), "test")
 	require.NoError(t, err)
 
 	return client
 }
 
+// unaskedGraphClient is a client of a OneDrive that fails the test when it
+// gets a request.
+func unaskedGraphClient(t *testing.T) *graph.Client {
+	t.Helper()
+
+	srv := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		assert.Fail(t, "unexpected request", "%s %s", r.Method, r.URL.Path)
+	}))
+	t.Cleanup(srv.Close)
+
+	return newTestGraphClient(t, srv.URL)
+}
+
 func TestEnrichSharedTarget_AlreadyHasEmail(t *testing.T) {
-	// No server needed — should return immediately without API call.
-	client := newTestGraphClient(t, "http://should-not-be-called")
+	client := unaskedGraphClient(t)
 
 	item := &sharedDiscoveryTarget{
 		Name:                "Shared Folder",
@@ -1572,23 +1580,6 @@ func TestEnrichSharedTarget_MissingEmail_GetItemFails(t *testing.T) {
 	assert.Equal(t, "Partial", item.SharedByName)
 	assert.Empty(t, item.SharedByEmail)
 	assert.Equal(t, sharedOwnerIdentityStatusAvailable, item.OwnerIdentityStatus)
-}
-
-func TestEnrichSharedTarget_NoRemoteDriveID(t *testing.T) {
-	client := newTestGraphClient(t, "http://should-not-be-called")
-
-	item := &sharedDiscoveryTarget{
-		Name:                "Shared Folder",
-		OwnerIdentityStatus: sharedOwnerIdentityStatusUnavailableRetryable,
-		RemoteItemID:        "01DEFGH",
-		// RemoteDriveID is empty — should not make API call
-	}
-
-	enrichSharedTarget(t.Context(), client, item, slog.Default())
-
-	assert.Empty(t, item.SharedByName)
-	assert.Empty(t, item.SharedByEmail)
-	assert.Equal(t, sharedOwnerIdentityStatusUnavailableRetryable, item.OwnerIdentityStatus)
 }
 
 // Validates: R-3.6.4

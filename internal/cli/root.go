@@ -773,7 +773,7 @@ func statusStreamFailure(cmd *cobra.Command) error {
 	}
 
 	err := cc.StatusError()
-	if err != nil && cc.Logger != nil {
+	if err != nil {
 		cc.Logger.Warn(statusStreamFailedMessage, slog.Any("error", err))
 	}
 
@@ -817,7 +817,7 @@ func commandFailureText(err error, details bool) string {
 // the log file is closed.
 func reportMainPanic(cmd *cobra.Command, statusWriter io.Writer, fallback *slog.Logger, r any) int {
 	logger := fallback
-	if cc := rootCLIContext(cmd); cc != nil && cc.Logger != nil {
+	if cc := rootCLIContext(cmd); cc != nil {
 		logger = cc.Logger
 	}
 
@@ -844,7 +844,7 @@ func newCommandPerfSession(
 		}
 	}
 
-	return perf.NewSession(ctx, logger, "command", cmd.CommandPath(), interval, nil)
+	return perf.NewSession(ctx, logger, "command", cmd.CommandPath(), interval)
 }
 
 func completeRootCommandPerf(cmd *cobra.Command, err error) {

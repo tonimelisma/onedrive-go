@@ -970,10 +970,6 @@ type PollOutageLog struct {
 }
 
 func (l *PollOutageLog) Failed(logger *slog.Logger, msg string, err error, delay time.Duration, attrs ...any) {
-	if logger == nil {
-		return
-	}
-
 	fields := append([]any{
 		slog.Any("error", err),
 		slog.String("retry_in", humanunit.Duration(delay, humanunit.Wait)),
@@ -993,9 +989,7 @@ func (l *PollOutageLog) Recovered(ctx context.Context, logger *slog.Logger, msg 
 	}
 
 	l.failing = false
-	if logger != nil {
-		logger.Log(ctx, loglevel.Notice, msg)
-	}
+	logger.Log(ctx, loglevel.Notice, msg)
 }
 
 // ---------------------------------------------------------------------------
