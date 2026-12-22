@@ -178,7 +178,7 @@ func (o *LocalObserver) FullScan(ctx context.Context, tree *synctree.Root) (Scan
 
 func (o *LocalObserver) validateFullScanRoot(tree *synctree.Root, syncRoot string) error {
 	// Guard: abort if the sync root directory does not exist. Without this,
-	// WalkDir silently succeeds with zero events (walkFn's SkipEntry returns
+	// WalkDir silently succeeds with zero events (walkFn's skipEntry returns
 	// filepath.SkipDir for the root error, so WalkDir returns nil).
 	if !SyncRootExists(syncRoot) {
 		// Debug: the returned error is reported once by the caller.

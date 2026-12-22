@@ -6,7 +6,7 @@ import (
 	"github.com/fsnotify/fsnotify"
 )
 
-// recordingFsWatcher extends mockFsWatcher to record Remove() calls.
+// recordingFsWatcher extends MockFsWatcher to record Remove() calls.
 // This allows tests to verify which paths were passed to watcher.Remove().
 type recordingFsWatcher struct {
 	MockFsWatcher

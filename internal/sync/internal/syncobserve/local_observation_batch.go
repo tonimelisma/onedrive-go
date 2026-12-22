@@ -26,7 +26,7 @@ type LocalObservation struct {
 	Findings      []syncdomain.SkippedItem
 	CrossedMounts []string
 
-	// recoveryReason is why local truth is suspect.
+	// RecoveryReason is why local truth is suspect.
 	RecoveryReason string
 }
 

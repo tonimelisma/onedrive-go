@@ -74,13 +74,13 @@ their invariants rather than merely carrying fields.
 `ScopeKey` is the clearest case: it decides `PersistsInBlockScopes()`,
 `BlocksAction()`, `CoveredPath()`, `IsGlobal()`, and its own human rendering --
 nineteen methods of policy that would otherwise be duplicated across the store,
-the planner, and the runtime. `ActionType` answers `isMember()` and `Value()`.
+the planner, and the runtime. `ActionType` answers `IsMember()` and `Value()`.
 `PermissionCapability` answers `IsLocal()`. Moving these apart from their data
 is what would produce an anemic model.
 
 `ActionType` (`enums.go`) is held by the `exhaustive` linter: every switch on
 it names every member and none carries a `//nolint:exhaustive`, so lint
-passes only once a new member is decided in each. `isMember()` is the
+passes only once a new member is decided in each. `IsMember()` is the
 membership list; `Value()` refuses a value outside it, and
 `parseActionType` refuses a stored name outside it, so no store row carries
 one, and the planner refuses a built action outside it, or a folder create
@@ -92,32 +92,24 @@ built with `OutsideTheEnum`. The linter sees only the member lists, so
 package's product files, takes every switch whose case clauses name a
 constant of `ActionType` or `FolderCreateSide`, and fails when its default
 does not end in a panic or a return that calls `OutsideTheEnum`, or when it
-has none; `String()` and `isMember()` are its named exceptions. Until
+has none; `String()` and `IsMember()` are its named exceptions. Until
 2026-11-12 most defaults answered: not admitted by any mode, not a local
 write, creates nothing, fresh, no permission capability, not blocked by a
 write scope, no display size, nothing to ledger, a remote delete side for
 anything not a local delete. Which side a delete removes content from is one
 switch, `DeleteSafetySideOf` (`domain_delete_safety.go`), for the planner's
-hold and its confirmation matching and for the store's delete ledger. A
-`Direction()` method classified action types as upload, download or delete;
-no product code read it, and it is gone with its type, as is a change event's
-source (`changeSource`), which every event carried and only one check read: a
-remote projection skipping events that were not remote, which no caller ever
-handed it. The local observer's entries are `LocalEntry` values, with only the
-fields a local entry has: the change type the remote side once set and the
-remote-only fields (item and parent IDs, drive, name, tags, the unknown-size
-mark, the re-upload mark) went with the old shared change event, which the
-remote side stopped using once it reported `RemoteItem` values.
+hold and its confirmation matching and for the store's delete ledger. The local observer's entries are `LocalEntry` values, with only the
+fields a local entry has; the remote side reports `RemoteItem` values.
 
 `IssueType` (`issue_types.go`) names every sync condition: the issue type of
 an observation issue, the condition type of a retry_work row, a scope's
 default condition, and the condition of a runtime result decision, including
 the transient ones (`request_timeout`, `transient_conflict`, ...) that no
-store keeps. A member's value is the persisted string. `isMember()` is the
+store keeps. A member's value is the persisted string. `IsMember()` is the
 membership list. Every decision made per issue type is a switch that names
 every member, its `default` answering only a value outside the enum, so the
 exhaustive linter fails until a new member is decided in each: membership
-(`isMember`), truth
+(`IsMember`), truth
 availability (`truthVerdictForIssueType`, sync-store.md), the condition family
 (`ConditionKeyForIssueType`), the retry curve (`retryDelayForCondition`), the
 permission boundary scope (`scopeKeyForPermissionEvidence`), the

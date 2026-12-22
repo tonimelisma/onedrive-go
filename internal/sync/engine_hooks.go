@@ -85,7 +85,7 @@ type engineHooks struct {
 	store   syncstore.Hooks
 	observe syncobserve.Hooks
 	// socketIOWakeSourceFactory replaces the watch-mode websocket wake
-	// source (newSocketIOWakeSource).
+	// source (remoteSource.newWakeSource).
 	socketIOWakeSourceFactory func(
 		SocketIOEndpointFetcher,
 		driveid.ID,

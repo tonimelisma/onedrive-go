@@ -8,7 +8,7 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
 )
 
-// Validates: R-6.8.4, R-6.8.12
+// Validates: R-2.10.11, R-6.8.4, R-6.8.12, R-6.8.13
 func TestAction_ThrottleTargetKey(t *testing.T) {
 	t.Parallel()
 

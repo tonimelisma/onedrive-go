@@ -561,7 +561,7 @@ func TestOAuthConfig_Defaults(t *testing.T) {
 }
 
 func TestDoLogin_SaveError(t *testing.T) {
-	// When saveToken fails (e.g., read-only directory), doLogin should return an error.
+	// A sign-in whose token cannot be saved (a read-only directory, say) fails.
 	endpoint := newMockOAuthServer(t, nil)
 	tmpDir := t.TempDir()
 

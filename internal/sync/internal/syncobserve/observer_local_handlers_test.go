@@ -300,7 +300,7 @@ func TestWatchLoop_BackoffEscalatesWithoutReset(t *testing.T) {
 // TestWatchLoop_ChmodCreateCombinedEvent verifies that a combined Chmod|Create
 // fsnotify event (which some watcher backends deliver) is handled as a
 // Create, not filtered out as a pure Chmod. The filter at
-// handleFsEvent ignores pure Chmod only; combined events must pass through.
+// HandleFsEvent ignores pure Chmod only; combined events must pass through.
 func TestWatchLoop_ChmodCreateCombinedEvent(t *testing.T) {
 	t.Parallel()
 

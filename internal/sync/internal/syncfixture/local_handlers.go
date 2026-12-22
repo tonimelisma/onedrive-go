@@ -8,7 +8,7 @@ import (
 
 // MockFsWatcher implements FsWatcher with injectable channels for testing.
 // Add() is a no-op — it silently accepts the real directory paths that
-// addWatchesRecursive passes during Watch() startup. This is intentional:
+// AddWatchesRecursive passes during Watch() startup. This is intentional:
 // the backoff/safety-scan tests only exercise watchLoop event handling,
 // not the watch-setup walk.
 type MockFsWatcher struct {

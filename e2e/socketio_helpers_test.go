@@ -46,7 +46,7 @@ func ensureDebugEvents(t *testing.T, env map[string]string) (map[string]string, 
 }
 
 // Debug-event types the e2e helpers react to; they mirror the unexported
-// engineDebugEvent* values in internal/sync.
+// EngineDebugEvent* values in internal/sync.
 const (
 	debugEventObserverStarted           = "observer_started"
 	debugEventWebsocketConnected        = "websocket_connected"

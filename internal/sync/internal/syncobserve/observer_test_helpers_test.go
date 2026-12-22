@@ -7,7 +7,7 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 )
 
-// observerTestClock is the observer-side counterpart to manualClock: one clock
+// observerTestClock is the observer-side counterpart to ManualClock: one clock
 // value supplying whatever a test needs to control, with the real clock behind
 // it for everything else. Tests set only the hooks they care about, so a test
 // that controls the safety-scan tick still gets coherent timers and sleeps

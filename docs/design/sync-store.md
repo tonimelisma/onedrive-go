@@ -160,7 +160,7 @@ and every other significant type in the tree already matched its own name
 | The store's clock, which dates delete-ledger rows, retry and trial timing and pending-create intents, is given when the store opens (`OpenEngineSyncStore`'s `now`; nil is the wall clock) and never replaced: the engine declares itself before it opens its store and passes its run clock as a method value, so the store reads the engine's clock from its first read (sync-tree binding, protected roots) and follows a test that replaces the run clock after construction. | `TestEngine_StoreAndExecutorTellTheEngineClocksTime` |
 | The store's test seams are one `Hooks` value (`store_test_seams.go`), passed to `OpenEngineSyncStore` and carried by every inspector the store opens over its connection; its zero value opens through the SQLite driver with `synchronous(FULL)`, makes every crash point a no-op and reads a status snapshot without pausing between its halves (`BetweenSnapshotReads`), and only `SkipFsync`, which tests set, turns synchronous off (R-6.10.29). | `TestHooks_ZeroValueIsProduction`, `TestHooks_SkipFsyncTurnsSynchronousOff` |
 | The store remains the sole durable owner of schema validation/open semantics and explicit reset flows. | `TestNewSyncStore_CreatesDB`, `TestNewSyncStore_AppliesSchema`, `TestNewSyncStore_CreatesCanonicalSchema`, `TestNewSyncStore_RejectsNonCanonicalSchema`, `TestRunDriveResetSyncStateWithInput_ResetsAndRecreatesStateDB` |
-| A store write that fails part-way (a statement inside the transaction, or the commit itself) leaves the database and the in-memory baseline cache agreeing, with the failed outcome in neither, and the same write succeeds once the fault is gone; a failed read is returned, never answered as an empty result. Proven through `openSyncStoreWithDriver`, the seam the tests use to open the store through a fault-injecting wrapper of the SQLite driver that fails the next statement matching a SQL fragment or the next commit. | `TestFault_CommitMutationFailureLeavesCacheAndDatabaseAgreeing`, `TestFault_ReadFailureIsReturnedNotEmpty` |
+| A store write that fails part-way (a statement inside the transaction, or the commit itself) leaves the database and the in-memory baseline cache agreeing, with the failed outcome in neither, and the same write succeeds once the fault is gone; a failed read is returned, never answered as an empty result. Proven through `Hooks.Driver`, the seam the tests use to open the store through a fault-injecting wrapper of the SQLite driver that fails the next statement matching a SQL fragment or the next commit. | `TestFault_CommitMutationFailureLeavesCacheAndDatabaseAgreeing`, `TestFault_ReadFailureIsReturnedNotEmpty` |
 | Baseline, local observation truth, remote mirror truth, observation cursor/confidence, observation issues, retry work, and block scopes survive close/reopen as one restart authority. | `TestSyncStore_ReopenPreservesDurableRecoveryTruth` |
 | Dry-run current-plan scratch stores are temporary SQLite stores seeded from committed truth, read from the database in one transaction and never from the baseline cache, and removed after preview planning. | `TestCreateScratchPlanningStore_SeedsCommittedStateAndCleansUp`, `TestCreateScratchPlanningStore_CopiesTheDatabaseNotAStaleCache` |
 | Read-only status and derived-truth queries continue to depend on store-owned raw-authority helpers rather than ad hoc writable opens; shortcut status leaves the store through sync-owned status views instead of raw shortcut-root rows. | `TestReadDriveStatusSnapshot`, `TestReadPathTruthStatus_DerivesUnavailableTruthFromDurableAuthorities`, `TestQuerySyncState_UsesReadOnlyStatusSnapshotHelper`, `TestStatusCommand_UnreadableStateStoreIsReportedAsUnavailable`, `TestBuildChildStatusDrive_RendersLifecycleState` |
@@ -412,13 +412,7 @@ observation facts, but they must not create, clear, or rewrite
 
 Observation-owned reconciliation has one scope of authority: a batch is one
 whole observation pass's findings for the issue types it manages, and it
-replaces the stored issues of exactly those types. An exact-path mode
-(`ManagedPaths`, a batch that managed only the paths it listed) existed for
-single-path observation; that consumer went when the linear runtime replaced
-per-path retry reconstruction with replanning from committed truth, and the
-mode, used by nothing but test seed helpers since, was removed on
-2026-11-11. It was a batch input, not persisted state, so removing it changed
-no stored row.
+replaces the stored issues of exactly those types.
 
 ### Mutation writes
 
@@ -461,7 +455,7 @@ rows left at old paths replanned as moves whose source had vanished and were
 superseded on every pass.
 
 The baseline cache is one object for the store's lifetime: watch holds the
-pointer `Load` returned at startup, so a full rebuild (`reloadBaselineCache`,
+pointer `Load` returned at startup, so a full rebuild (`reloadPatchTx`,
 used after a folder move or an impossible cache state) refills that object in
 place. Swapping in a new object once orphaned watch's pointer, so later commits
 never reached it and planning failed with "missing baseline entry for
@@ -607,7 +601,7 @@ as absent; an empty `condition_type` is a transient failure and reads as no
 condition. A write refuses the same values, so a row the read would refuse is
 never written. What an issue says about truth is one exhaustive switch,
 `truthVerdictForIssueType` (`domain_truth_status.go`), read through
-`observationIssueBlocksLocalTruth` and `observationIssueBlocksRemoteTruth`:
+`ObservationIssueBlocksLocalTruth` and `observationIssueBlocksRemoteTruth`:
 every member has a stated verdict on the local and the OneDrive side of its
 path, and on OneDrive's side of everything beneath it (only `remote_name_twin`
 bounds a subtree by its type; the other subtree boundaries are read scope
@@ -654,7 +648,7 @@ every way a row is written and every way it ends. The intent is what
 survives a process dying with the creating request in flight (live,
 2026-11-01: OneDrive created the empty
 item two seconds after the kill, so no hook recorded it): an empty file
-observed at the intended path within `pendingCreateIntentTTL` (72 h) is
+observed at the intended path within `PendingCreateIntentTTL` (72 h) is
 claimed as the placeholder, `claimIntendedPlaceholderTx`, and adopted like a
 recorded one; content at the path, an expired intent, or an empty file the
 baseline already holds drops the intent. The last is a zero-byte file whose
@@ -1212,7 +1206,7 @@ the cache cannot be handed to the planner
 3. creates or validates the current canonical schema
 4. returns a ready store
 
-The database is opened by its SQLite URI, `sqliteFileURI` (`store.go`),
+The database is opened by its SQLite URI, `SqliteFileURI` (`store.go`),
 built with `net/url`: the path is percent-encoded, because SQLite reads a
 `?` in a `file:` URI as the start of the query and a `#` as the start of a
 fragment. Interpolated unescaped, a data folder named `data?v=1#part` opened

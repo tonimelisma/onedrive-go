@@ -122,7 +122,7 @@ type moveNode struct {
 	replacedHere bool
 }
 
-// moveDisplacement is how an entry at a local move's destination gives way.
+// moveDisplacement is how an entry at a move's destination gives way.
 type moveDisplacement int
 
 const (
@@ -135,10 +135,9 @@ const (
 	// file took its path; that file is renamed to a conflict copy first and
 	// uploaded as a new file.
 	moveDisplaceConflictCopy
-	// moveDisplaceDeleteFirst: a synced folder OneDrive deleted, which the
-	// plan deletes here too (deletedHereByThePlan): the move waits for that
-	// delete, whose own checks keep the folder when it holds anything not as
-	// synced, and the move then lands on the freed path.
+	// moveDisplaceDeleteFirst: on OneDrive, a synced file that was deleted
+	// here and whose path the item took here (moveNode.replacedHere): the
+	// move waits for the delete of that file there.
 	moveDisplaceDeleteFirst
 	// moveDisplaceEmptyFolder: an empty folder made here, no synced item,
 	// at a synced folder's local move destination: it is deleted first, the
@@ -201,7 +200,7 @@ type composedRekey struct {
 
 // composedMerge binds a new folder made here at newPath to the synced folder
 // key, which OneDrive holds there, and deletes key's own copy here, empty at
-// localPath (mergeWithANewFolderHere).
+// localPath (mergesWithANewFolderHere).
 type composedMerge struct {
 	key       string
 	localPath string

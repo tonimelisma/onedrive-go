@@ -131,9 +131,7 @@ func TestNamedPolicies_LongRunningPolicies(t *testing.T) {
 }
 
 // Validates: R-6.8.1, R-6.8.2
-// TestTransportDelay_MatchesCalcBackoff verifies Transport.Delay produces the same
-// no-jitter base as graph/client.go calcBackoff.
-func TestTransportDelay_MatchesCalcBackoff(t *testing.T) {
+func TestDelay_DoublesFromTheBase(t *testing.T) {
 	t.Parallel()
 
 	// Without jitter, verify base delay values.
@@ -159,8 +157,7 @@ func TestTransportDelay_MatchesCalcBackoff(t *testing.T) {
 }
 
 // Validates: R-6.8.2
-// TestWatchLocalDelay_MatchesOriginal verifies WatchLocal delays.
-func TestWatchLocalDelay_MatchesOriginal(t *testing.T) {
+func TestWatchLocalPolicy_Delays(t *testing.T) {
 	t.Parallel()
 
 	expected := []time.Duration{
@@ -179,8 +176,7 @@ func TestWatchLocalDelay_MatchesOriginal(t *testing.T) {
 }
 
 // Validates: R-6.8.2
-// TestWatchRemoteDelay_MatchesOriginal verifies WatchRemote delays.
-func TestWatchRemoteDelay_MatchesOriginal(t *testing.T) {
+func TestWatchRemotePolicy_Delays(t *testing.T) {
 	t.Parallel()
 
 	expected := []time.Duration{

@@ -121,7 +121,7 @@ func (ss *ScopeState) UpdateScope(r *syncdomain.ActionCompletion) syncdomain.Sco
 //
 // It deliberately takes no action argument. Per-drive and per-path scopes
 // (throttle, local/remote permission) are not cleared here — clearing those is
-// owned by the trial admission path via admissionDecision.ClearScopeKey,
+// owned by the trial admission path via Admission.ClearScopeKey,
 // which knows which specific blocked scope a trial was admitted against. Doing
 // it in both places would give two owners for one transition.
 func (ss *ScopeState) RecordSuccess() {

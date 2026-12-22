@@ -344,9 +344,7 @@ SQL keeps what is set-valued and per-path facts: the path universe, local and
 remote move pairing, the ancestor-move sets, the descendant probes and the
 scalar flags (`sqlComparisonStateCTEs`). One query per plan
 (`sqlQueryPlannerState`) returns every input of the table for every path, and
-the planner decides each row in Go (`DecideComparisons`; the store's
-`QueryPlannerRows` decided them until the planning read moved into the store
-and the decision out of it). Until 2026-11-20 two SQL `CASE`
+the planner decides each row in Go (`DecideComparisons`). Until 2026-11-20 two SQL `CASE`
 expressions decided, and the comparison chain ran twice per plan, once for
 each; the Go table was first proven equal to them stage by stage over every
 SQL input (131,072 comparison inputs, 442,368 reconciliation inputs) and run
@@ -396,7 +394,7 @@ not hold.
 An unclassified row fails the plan (R-6.2.16). `PlanCurrentState` checks every row
 before it plans any (`validatePlannerKinds`), ahead of the unavailable-truth
 suppression that would otherwise return early for the path, and returns
-`unclassifiedPlanError` (`errUnclassifiedPlan`): the first unclassified path,
+`unclassifiedPlanError` (`ErrUnclassifiedPlan`): the first unclassified path,
 its two kinds, and how many other rows are unclassified. An unclassified row
 carries its decision state (`DecisionState.Inputs`: each side's presence and
 item type, then the 17 flags as 0 or 1), so the error says which inputs no

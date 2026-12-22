@@ -380,8 +380,8 @@ func TestEngine_StoreAndExecutorTellTheEngineClocksTime(t *testing.T) {
 //
 // The full-refresh goroutine and the remote observer's expired-delta recovery
 // rederive the protected roots while the loop goroutine reads them to build
-// observers. Run under -race: before the lock the write in
-// refreshProtectedRootsFromStore raced every reader of the field.
+// observers. Run under -race: without the lock of protectedRootSet the
+// write in its refresh races every reader.
 func TestRefreshProtectedRootsFromStore_ConcurrentReadersAreRaceFree(t *testing.T) {
 	t.Setenv("XDG_DATA_HOME", t.TempDir())
 

@@ -2885,7 +2885,7 @@ func TestExecutor_ResolveParentID_MountRoot(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------
-// StemExt helper tests
+// Conflict copy names
 // ---------------------------------------------------------------------------
 
 func TestConflictStemExt(t *testing.T) {
@@ -2972,7 +2972,6 @@ func TestExecutor_ConflictDownloadFails_LeavesConflictCopy(t *testing.T) {
 	assert.True(t, conflictFound, "preserved local content should remain in the conflict copy after download failure")
 }
 
-// Fix 10: Test executeRemoteMove API error.
 func TestExecutor_RemoteMove_Error(t *testing.T) {
 	t.Parallel()
 

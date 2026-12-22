@@ -408,7 +408,7 @@ func TestFullRemoteRefreshDelay_UsesPersistedTimestamp(t *testing.T) {
 	assert.Equal(t, time.Hour, delay)
 }
 
-// observeAndCommitRemoteFull tests (Item 6)
+// Full remote observation
 // ---------------------------------------------------------------------------
 
 // Validates: R-2.1.6, R-2.15.1

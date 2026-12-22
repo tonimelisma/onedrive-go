@@ -33,7 +33,7 @@ func PoolWorkerCount(requested int, serialize bool) int {
 	return max(requested, minWorkers)
 }
 
-// WorkerPool spawns goroutines that pull trackedActions from the dispatch
+// WorkerPool spawns goroutines that pull tracked actions from the dispatch
 // channel, execute them, persist success outcomes, and send completions back
 // to the engine.
 // Workers never call DepGraph.Complete(); the engine owns all completion

@@ -42,7 +42,7 @@ observation batches. Engine orchestration chooses when to reconcile those
 batches durably or into a scratch planning store, but callers should not
 assemble overlapping observation-managed batch shapes ad hoc. A batch's
 managed types are the conditions it replaces: the local batch manages every
-issue type a local scan reports (`localObservationManagedIssueTypes`, listed
+issue type a local scan reports (`LocalObservationManagedIssueTypes`, listed
 in `sync-observation.md` under "Unavailable Is Not Absent"), so the full scan
 that no longer reports a finding clears it, and the remote batch manages the
 two root read issue types, `remote_read_denied` and `remote_root_not_found`,
@@ -91,7 +91,7 @@ removed shared folder that cannot be read reconciles the same batch empty.
 | Dry-run one-shot sync builds a preview without executor, durable cursor commits, durable observation-findings writes, or shortcut child publication, while normal engine startup/store/close housekeeping still runs. | `TestRunOnce_DryRun_NoExecution`, `TestLoadDryRunCurrentObservation_ObservationFindingsStayScratchOnly`, `TestLoadDryRunCurrentObservation_LocalObservationFindingsStayScratchOnly`, `TestRunOnce_DryRun_MountRootDoesNotSaveScopedDeltaToken` |
 | A plan with a row outside the decision table stops that drive's pass before anything executes (R-6.2.16, `sync-planning.md` Decision Table Kinds). Every unclassified row carries its decision inputs (`syncplan.DecideComparisons`, `reconciliationRowOf`, `DecisionState.Inputs`), so one-shot `sync` returns `sync: planning actions: sync: planner state is outside the decision table: "<path>" (comparison ..., reconciliation unclassified; <input>=<value> ...)`, and a watch replan ends with `sync: watch replan build_current_plan: ` before the same text, which ends the drive's runner for the R-2.8.11 restart backoff. No reachable state is unclassified, so the tests remove one rule from the table through the test-only `decideOverride`, a `syncplan.Decider` the run hands the planner (`engineFlow.decider`; nil in production). | `TestRunOnce_UnclassifiedRowFailsThePassNamingThePath`, `TestRunSteadyStateReplan_UnclassifiedRowEndsTheReplanNamingThePath` |
 | A failure that names a scope whose detection window is not crossed yet, and whose scope is not active, is persisted as timed retry work carrying the scope as evidence (`decisionAsScopeEvidence`), never blocked under a scope that does not exist; the activating failure alone is recorded blocked first. At startup, after empty scopes are discarded, blocked rows that reference no `block_scopes` row (since generation 29 only rows under a read boundary can) are made due (`ReleaseOrphanBlockedRetryWork`), which healed stores earlier builds left with such rows (R-2.10.33; live on 2026-11-03: one 507 below the quota window left two rows blocked across a restart). | `TestRunOnce_AQuotaRefusalBelowTheWindowIsTimedRetryWorkNotABlock`, `TestRunOnce_ThreeQuotaRefusalsActivateTheScopeAndBlockTheRows`, `TestRunOnce_ABlockedRowWhoseScopeIsGoneIsReleasedAtStartup` |
-| A one-shot sync whose pass left work under a pause OneDrive asked for (a drive throttle or the service scope still blocking, `earliestPauseTrialAt`; the pass counts the refused requests as failed and holds the rest, so the held work is counted from the blocked retry rows, `countWorkBlockedUnderPause`) waits for that scope's trial when it is within `oneShotScopeWaitLimit` (ten minutes) and passes again within the four-pass bound (`oneShotScopeWait`, through the `engineHooks.wait` seam: tests on a manual clock skip the wait unless they advance their clock in it); a longer pause is logged and left to the next sync (R-2.1.7). | `TestRunOnce_WaitsOutAShortPauseBeforeTheNextPass`, `TestRunOnce_LeavesWorkBehindAPauseLongerThanTenMinutes` |
+| A one-shot sync whose pass left work under a pause OneDrive asked for (a drive throttle or the service scope still blocking, `EarliestPauseTrialAt`; the pass counts the refused requests as failed and holds the rest, so the held work is counted from the blocked retry rows, `countWorkBlockedUnderPause`) waits for that scope's trial when it is within `oneShotScopeWaitLimit` (ten minutes) and passes again within the four-pass bound (`oneShotScopeWait`, through the `engineHooks.wait` seam: tests on a manual clock skip the wait unless they advance their clock in it); a longer pause is logged and left to the next sync (R-2.1.7). | `TestRunOnce_WaitsOutAShortPauseBeforeTheNextPass`, `TestRunOnce_LeavesWorkBehindAPauseLongerThanTenMinutes` |
 | A one-shot sync whose pass gave up on an action as superseded (`applySupersededCompletion`, counted in `runResults.superseded` and reported as `Report.Superseded`) passes again within the pass bound even when nothing succeeded (`oneShotFollowUp`), since the next plan sees the fresh truth; a 412 on a folder move while a file inside changed online used to leave both for the next sync (R-2.1.7). | `TestRunOnce_ReplansASupersededMoveInTheSameRun` |
 | One page of the change list is fetched through `fetchDeltaPageWithRetry` (`retry.DeltaPagePolicy`, four attempts, 2 s doubling to 8 s on the observer's clock): a 5xx, a transport failure (a request that timed out among them, R-6.8.29) or a 429 with a Retry-After within `deltaPageRetryAfterLimit` (two minutes, waited as given) is tried again before `fetchPage` returns the error; other 4xx, an expired cursor and a longer Retry-After surface at once, and the loop stops only when its run has ended (`RunEnded`). The sync client set dispatches once by design, which is right for actions the engine retries itself but made one 504 on page 2 of 32 fail a whole one-shot run (R-2.15.5). | `TestFullDelta_RetriesAServerErrorOnAPage`, `TestFullDelta_WaitsAShortRetryAfterOnAPage`, `TestFullDelta_ALongRetryAfterOnAPageIsLeftToTheCaller`, `TestFullDelta_AClientErrorOnAPageIsNotRetried`, `TestFullDelta_GivesUpAPageAfterItsAttempts`, `TestFullDelta_RetriesATimedOutPageUpToItsPolicy` |
 | The local permission probe makes a folder that can be listed but not written (mode 0555, an ACL) the boundary of a write denial into it (`isDirWritable`), so the directory gets one scope with a timed write trial instead of each file its own retry; a per-file denial is recorded with its condition, on the durable curve, and said once (R-2.10.13, R-2.10.71). | `TestPermHandler_HandleLocalPermission_UnwritableParentIsAWriteBoundary` |
@@ -106,8 +106,8 @@ removed shared folder that cannot be read reconciles the same batch empty.
 | Post-sync housekeeping skips the transfer-artifact cleanup for a pass whose protected-root refresh failed, warns once per failure streak and resumes when the store reads again; a failing trash purge is one Warn naming the trash directory per streak, Debug on repeats, Info on recovery (R-6.6.30). | `TestPostSyncHousekeeping_SkipsTransferCleanupWhenProtectedRootsCannotBeRead`, `TestPurgeExpiredTrash_WarnsOncePerFailureStreak`, `TestPostSyncHousekeeping_SkipsProtectedShortcutRoots`, `TestPostSyncHousekeeping_SkipsConfiguredChildRoots`, `TestPostSyncHousekeeping_RespectsIncludedDirs` |
 | A store failure while clearing `retry_work` after a successful action is returned from the completion path, and a store failure reading the persisted remote block scopes is returned from the 403 probe, and fails the completion, a scope trial's included, instead of answering "no blocked boundaries" or recording the 403 as ordinary retry work. | `TestClearRetryWorkOnSuccess_StoreFailureIsReturned`, `TestClearRetryWorkOnSuccess_RemovesResolvedRetryRow`, `TestPermHandler_Handle403_BlockScopeReadFailureIsReturned`, `TestEngineFlow_ProcessActionCompletion_BoundaryReadFailureFailsTheCompletion`, `TestEngineFlow_ProcessTrialDecision_BoundaryReadFailureFailsTheCompletion` |
 | Repeated supersedes of one action are visible: Debug on each, one Warn per streak, reset on success. From the streak threshold the action is parked in retry_work with exponential backoff (30 s doubling to 1 h), so a wedge is a slow retry visible in status instead of a hot replan loop in watch mode (R-2.8.11). Only consecutive supersedes count: any other completion of the action, or a plan without it, resets the streak. | `TestRecordSupersede_WarnsOnceWhenTheSameActionKeepsGoingStale`, `TestPruneSupersedeStreaks_ForgetsActionsTheNewPlanLacks`, `TestApplySupersededCompletion_ParksTheSameActionAfterAStreak`, `TestSupersedeParkDelay_DoublesToACap`, `TestRunOnce_RandomizedBidirectionalEditsConverge` |
-| Every ready frontier leaves through one engine-owned dispatch order (`engineHooks.dispatchOrder`, nil in production), and a test can serialize the worker pool to one worker (`engineHooks.serializeWorkers`), so a test pins the execution order forward, reversed or seeded-shuffled (R-6.10.31). A second hook (`engineHooks.recordFrontier`, nil in production) is told every publication-only action the engine applies and every action a frontier dispatches, after the dispatch order and also for a frontier of one action or of publications alone; it receives copies, so it records without being able to reorder, and the model test keeps it in its transcript. Every TestRunOnce_ scenario also passes with the frontier reversed, and one model-test seed replays the same actions and trees, as twenty runs of each of the chaos seeds 1, 2, 50 and 79 do (`TestModel_ChaosSameSeedReplaysIdentically`, R-6.10.34). `ONEDRIVE_GO_DISPATCH_ORDER=forward|reverse|shuffle:<seed>` runs the package's test engines under one order. The reversed re-run and the replay are exhaustive tests: `go test -short` (the per-PR `verify quick` lane) skips them (`skipInShort`), and the full profiles and nightly CI run them. | `TestReverseDispatch_RunOnceScenariosPass`, `TestReverseDispatchTable_ListsEveryRunOnceScenario`, `TestModel_SameSeedReplaysIdentically`, `TestRecordFrontier_OneActionPassLeavesItsRecord`, `TestRecordFrontier_PublicationOnlyPassLeavesItsRecord`, `TestRecordFrontier_RecordsTheOrderTheFrontierLeavesIn` |
-| Timing-dependent watch behavior is tested on a virtual clock (`inVirtualTime`, a `testing/synctest` bubble): the real timers run and the tests state exact durations -- one quiet period after the last signal, the max wait under sustained churn, one write-coalescing hash one cooldown after the last write, the safety scan at its interval -- without real waiting. | `TestDirtyBuffer_VirtualTime_FlushesOneQuietPeriodAfterTheLastSignal`, `TestDirtyBuffer_VirtualTime_ContinuousSignalsFlushAtExactlyTheMaxWait`, `TestHandleWrite_VirtualTime_RapidWritesCoalesceIntoOneHash`, `TestWatch_VirtualTime_SafetyScanFindsAMissedFileAtItsInterval` |
+| Every ready frontier leaves through one engine-owned dispatch order (`engineHooks.dispatchOrder`, nil in production), and a test can serialize the worker pool to one worker (`engineHooks.serializeWorkers`), so a test pins the execution order forward, reversed or seeded-shuffled (R-6.10.31). A second hook (`engineHooks.recordFrontier`, nil in production) is told every publication-only action the engine applies and every action a frontier dispatches, after the dispatch order and also for a frontier of one action or of publications alone; it receives copies, so it records without being able to reorder, and the model test keeps it in its transcript. Every TestRunOnce_ scenario also passes with the frontier reversed, and one model-test seed replays the same actions and trees, as twenty runs of each of the chaos seeds 1, 2, 50 and 79 do (`TestModel_ChaosSameSeedReplaysIdentically`, R-6.10.34). `ONEDRIVE_GO_DISPATCH_ORDER=forward|reverse|shuffle:<seed>` runs the package's test engines under one order. The reversed re-run and the replay are exhaustive tests: `go test -short` (the per-PR `verify quick` lane) skips them (`SkipInShort`), and the full profiles and nightly CI run them. | `TestReverseDispatch_RunOnceScenariosPass`, `TestReverseDispatchTable_ListsEveryRunOnceScenario`, `TestModel_SameSeedReplaysIdentically`, `TestRecordFrontier_OneActionPassLeavesItsRecord`, `TestRecordFrontier_PublicationOnlyPassLeavesItsRecord`, `TestRecordFrontier_RecordsTheOrderTheFrontierLeavesIn` |
+| Timing-dependent watch behavior is tested on a virtual clock (`InVirtualTime`, a `testing/synctest` bubble): the real timers run and the tests state exact durations -- one quiet period after the last signal, the max wait under sustained churn, one write-coalescing hash one cooldown after the last write, the safety scan at its interval -- without real waiting. | `TestDirtyBuffer_VirtualTime_FlushesOneQuietPeriodAfterTheLastSignal`, `TestDirtyBuffer_VirtualTime_ContinuousSignalsFlushAtExactlyTheMaxWait`, `TestHandleWrite_VirtualTime_RapidWritesCoalesceIntoOneHash`, `TestWatch_VirtualTime_SafetyScanFindsAMissedFileAtItsInterval` |
 | One invariant assertion (`assertSyncInvariants`) checks a converged sync for the model test and key scenarios: a further pass changes nothing; the trees agree; every content either side held is still on a side, in the fake OneDrive's recycle bin or versions, or in the local trash; integrity and foreign-key checks pass; no `:park:` rows; baseline agrees with remote_state and local_state; retry_work, held deletes and pending creates are empty; no partials or upload sessions remain, and no empty file on either side outside an explicit allowance: the paths a scenario that syncs zero-byte files on purpose declares (`syncHarness.emptyFilesAllowed`) and the lost-WAL crash variant's placeholders, by item, with the hard links and renamed copies the user makes of them, by the file's identity (`syncHarness.allowCopiedPlaceholders`), so a lost claim's empty file at an ordinary name fails as one at a conflict-copy name does. | `TestStrayEmptyFiles_EveryEmptyFileNeedsAnAllowance`, `TestRunOnce_RandomizedBidirectionalEditsConverge`, `TestRunOnce_ItemMovedIntoRemotelyDeletedFolderIsDeletedLocally`, `TestRunOnce_RemoteMoveChainIntoVacatedPathConverges`, `TestRunOnce_RemoteFileReplacedByNonEmptyFolderWithLocalEditKeepsBoth` |
 | The model test's operations cover the shapes that found most sync bugs: beyond create, edit, delete, move, mkdir and type change, a remote swap, a remote delete and re-create at the same path, the same rename on both sides, divergent renames, a local move with a remote edit and the reverse, a hard link, a move then re-create, a folder rebuilt with new inodes, case-only renames (on a case-sensitive filesystem), cross-side case-variant creates, percent and plus names, and wiping a side, whose first pass must hold the deletes. The model plays the user who renames a name collision the engine reports, and advances the engine clock past retry backoff between passes. The model test, its replay, chaos and crash variants, the planner model and the reconcile matrix are the exhaustive tier: skipped under `go test -short` (the per-PR lane), run by `verify public` and nightly CI; the named TestRunOnce_ scenarios they generalize stay in the short lane. | `TestRunOnce_RandomizedBidirectionalEditsConverge` |
 | A process killed at a commit boundary recovers: crash points after OneDrive moved an item, after a local rename, after a new file's empty item exists but before its record (only the intent knows it is ours), after an upload reached OneDrive, after a download was renamed into place, after a local delete moved the file into the trash under a still-pending entry, after OneDrive deleted an item, after a replacing local move took the file at its destination into the trash and before it renamed, and before an observation window or an action outcome commits (`crash_points.go`; the `CrashAt` hook of `syncexec.Hooks` and of `syncstore.Hooks`, nil in production). A fresh engine on a snapshot taken at each point (committed database, local tree with its file identities, OneDrive as it is) converges with nothing lost, and so does one whose database lost every commit since the last checkpoint. At the replacing move's point a test of its own also holds the state the crash leaves: with the database as committed, the next plan finishes the move, deletes nothing on OneDrive and keeps the displaced file in the trash once (`TestCrashRecovery_ReplacingMoveBetweenItsTwoStepsFinishesTheMove`). At the two delete boundaries the file deleted on OneDrive is in the local trash exactly once and restores, the file deleted locally is deleted on OneDrive exactly once and neither re-uploaded nor downloaded again, and both baseline rows are gone. The model test also crashes every batch of a few seeds at a seeded point and continues on the recovered engine. The per-crash-point test runs in every lane; the seeded model variant is exhaustive and skipped under `-short`. | `TestCrashRecovery_EveryCrashPointConverges`, `TestCrashRecovery_DeleteBoundariesDeleteOnceAndKeepTheTrashEntry`, `TestModel_CrashAtSeededPointsRecovers` |
@@ -155,12 +155,10 @@ one-shot model run does (system.md, the chaos model). The transfer manager
 judges a recorded upload session's expiry on the run's clock
 (`driveops.WithClock`).
 
-These were five independently injectable function fields (`nowFn`, `afterFunc`,
-`newTicker`, `sleepFn`, `jitterFn`) plus three more on the local observer. Each
-was individually reasonable and the set was not: a test could replace `nowFn`
+Independently injectable functions would let a test replace the time
 while leaving a real ticker, and that pair describes a state production can
 never reach -- a clock that has jumped an hour while the tickers pacing the
-runtime have not moved. Assertions made under that mix prove nothing about
+runtime have not moved. Assertions made under that mix would prove nothing about
 production behavior.
 
 The clock is the sync tree's scheduler too: every goroutine its product code
@@ -178,7 +176,7 @@ One interface makes the incoherent combination unrepresentable rather than
 merely discouraged, which is the same "make illegal states unrepresentable"
 rule the rest of the codebase applies to domain types, applied to the test
 surface. Tests that need to observe rather than replace behavior wrap the clock
-(`observingClock`, `observerTestClock`) so the underlying clock still supplies
+(`ObservingClock`, `observerTestClock`) so the underlying clock still supplies
 the semantics.
 
 ## Construction
@@ -1014,7 +1012,7 @@ when each create it ran that did not succeed ended, by path
 (`watchCreateAttempts`). Every batch of the primary watch carries the time
 its poll began (`pollStartedAt`, read from the observer's clock before the
 first page is asked for), and a poll that returned no items sends a batch
-that carries only that time (`pollOnly`: no items and no token, so it
+that carries only that time (`PollOnly`: no items and no token, so it
 commits nothing and replans nothing; [sync-observation.md](sync-observation.md)).
 A mount-root engine's poll goroutine stamps its batches the same way, from
 the run's clock (`watchMountRootRemote`); a mount-root poll that saw no
@@ -2000,7 +1998,7 @@ uploaded, and `throttle:target:drive:<id>` was "released" 191 times in 15
 minutes against one announced activation. Two rules fix both halves:
 
 - **Release ramps.** A successful trial puts the scope on probation instead of
-  removing it: `releaseScopeBatch` releases the first `nextReleaseAllowance`
+  removing it: `releaseScopeBatch` releases the first `NextReleaseAllowance`
   held entries of the scope in held order (the transfer worker count, at
   least `releaseRampMinimumBatch`), the store marks exactly those rows ready
   (`ReleaseScopeWork`), and the scope stays in the ledger with that allowance
@@ -2022,7 +2020,7 @@ minutes against one announced activation. Two rules fix both halves:
   the row in that transaction). A 429 by a member re-blocks:
   `extendScopeTrial` takes the new `Retry-After`, resets the allowance, and
   the next trial starts from the first batch again. The 429 also leaves the
-  ramp a memory, `SlowStartThreshold` (`slowStartThresholdAfterThrottle`).
+  ramp a memory, `SlowStartThreshold` (`SlowStartThresholdAfterThrottle`).
   Whatever re-blocks a blocking scope keeps the later of its current
   deadline and the new one (`latestTrialDeadline`; a scope on probation
   holds only its stall-recovery re-arm, so the 429 that ends a probation
@@ -2036,7 +2034,7 @@ minutes against one announced activation. Two rules fix both halves:
   threshold is
   half the batch that drew it, at least the first batch. The next ramp
   doubles only up to that threshold and then grows by one per batch
-  (`nextReleaseAllowance`; TCP's slow start to ssthresh, then additive
+  (`NextReleaseAllowance`; TCP's slow start to ssthresh, then additive
   increase, RFC 5681 §3.1), because pure doubling overshoots the limit by up
   to 2x on every cycle and each overshoot costs a full `Retry-After` plus
   Microsoft's penalty for requests made while throttled. The threshold is
@@ -2053,7 +2051,7 @@ minutes against one announced activation. Two rules fix both halves:
   then asks the runtime for the admitted, not yet dispatched work the scope
   blocks (`admittedWorkOwner.takeAdmittedWorkBlockedBy`: the watch loop's
   outbox, or the one-shot results loop's); the flow holds it under the scope
-  and persists it blocked through the ordinary `admissionHoldScope` path.
+  and persists it blocked through the ordinary `holdActionUnderScope` path.
   Work a worker already took finishes and is classified normally. A member's
   completion carries the generation it was released under
   (`TrialScopeGeneration`): a success from before a re-block is an ordinary
@@ -2081,10 +2079,10 @@ Two follow-ups measured on the same live account after the ramp landed.
   state, keeps one `coldStartRamp` per throttle target
   (`Action.ThrottleTargetKey`, the drive Microsoft meters and a throttle
   scope blocks): an in-flight allowance that starts at
-  `coldStartInitialAllowance` (2) and doubles after each round of that many
+  `ColdStartInitialAllowance` (2) and doubles after each round of that many
   successful worker-run completions, up to the worker pool size
-  (`workerPoolSize`, the pool's floor included). `markRunning` and
-  `markFinished` keep the per-target in-flight count, so an action whose
+  (`workerPoolSize`, the pool's floor included). Handing an action to a worker and its
+  completion keep the per-target in-flight count, so an action whose
   dependents are waiting counts as one in flight and nothing more, and
   dependency order is never starved: the dispatch picker takes the first
   admissible outbox entry, not necessarily the head. A block activation
@@ -2111,7 +2109,7 @@ Two follow-ups measured on the same live account after the ramp landed.
   `TestMarkDispatched_KeepsTheOrderOfTheRest`).
 - **A released batch is spread over a window** (R-6.8.24). `releaseScopeBatch`
   gives each member an admission instant, `TrackedAction.AdmitAt`, uniformly
-  within `releaseBatchAdmissionWindow` (1 s) of the release through the
+  within `ReleaseBatchAdmissionWindow` (1 s) of the release through the
   engine clock's `Jitter`, so a batch of 32 does not reach the drive as one
   spike and tests stay deterministic on the manual clock. The trial itself,
   released by `drainDueHeldWorkNow` at the server-given `Retry-After`, has no

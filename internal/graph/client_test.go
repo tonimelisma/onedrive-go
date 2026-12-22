@@ -863,9 +863,6 @@ func TestDo_PostDoesNotUseGenericTransportRetry(t *testing.T) {
 	assert.Equal(t, int32(1), calls.Load())
 }
 
-// TestIsRetryable was deleted: isRetryable moved to retry/transport.go.
-// Coverage is provided by retry/transport_test.go.
-
 func TestDo_NetworkError_MaxRetries(t *testing.T) {
 	// Point the client at an unreachable address and verify that all retries
 	// are exhausted before returning an error.

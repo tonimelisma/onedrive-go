@@ -400,7 +400,7 @@ func TestHandleDelete_CancelsCoalesceTimer(t *testing.T) {
 func TestHandleFsEvent_DeletePassesFsPath(t *testing.T) {
 	t.Parallel()
 
-	// This test verifies the full call chain: handleFsEvent → handleDelete
+	// This test verifies the full call chain: HandleFsEvent → handleDelete
 	// passes fsEvent.Name (the original filesystem path) to watcher.Remove().
 
 	syncRoot := t.TempDir()

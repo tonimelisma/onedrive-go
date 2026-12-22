@@ -4,7 +4,7 @@ import (
 	"time"
 )
 
-// TrackedAction pairs an Action with an ID. Workers pull trackedActions from
+// TrackedAction pairs an Action with an ID. Workers pull tracked actions from
 // the dispatch channel. The ID is a sequential counter (assigned by the
 // engine) used as a unique key for the graph's internal maps.
 type TrackedAction struct {
@@ -28,7 +28,7 @@ type TrackedAction struct {
 
 	// AdmitAt is the engine-clock instant before which the dispatch loops
 	// keep this admitted action in the outbox: a member of a released ramp
-	// batch is spread over releaseBatchAdmissionWindow rather than sent in
+	// batch is spread over ReleaseBatchAdmissionWindow rather than sent in
 	// the instant of the release (R-6.8.24). Zero means now. Cleared when
 	// the action is dispatched or held.
 	AdmitAt time.Time

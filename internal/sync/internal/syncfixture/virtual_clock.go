@@ -13,7 +13,7 @@ func InVirtualTime(t *testing.T, fn func(t *testing.T)) {
 }
 
 // VirtualWait lets d of virtual time pass. Only meaningful inside
-// inVirtualTime, where it returns as soon as everything else is idle.
+// InVirtualTime, where it returns as soon as everything else is idle.
 func VirtualWait(d time.Duration) {
 	<-time.After(d)
 }

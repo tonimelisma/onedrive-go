@@ -53,7 +53,6 @@ func TestSelfCopyReturnsEarly(t *testing.T) {
 	dest := destInfo{parentID: "p1", newName: "file.txt", existingID: "item-1"}
 	assert.True(t, isSelfReference("item-1", dest))
 
-	// Verify isSelfCopy returns the right error.
 	err := checkSelfCopy("item-1", dest)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "cannot copy")

@@ -21,7 +21,7 @@ type watchObserverTestOptions struct {
 	AfterSafetyScan       func()
 	TickCh                <-chan time.Time
 	// DebugEvents is the observer's debug event sink, the one the watch
-	// runtime installs (a debugEventRecorder's record in tests).
+	// runtime installs (a DebugEventRecorder's record in tests).
 	DebugEvents func(syncdomain.EngineDebugEvent)
 }
 

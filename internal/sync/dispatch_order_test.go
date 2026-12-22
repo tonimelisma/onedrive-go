@@ -127,7 +127,7 @@ func runUnderDispatchOrder(t *testing.T, order string, fn func(*testing.T)) {
 }
 
 // applyRegisteredDispatchOrder gives a test engine the order registered for
-// its test or an ancestor, else the one dispatchOrderEnv names.
+// its test or an ancestor, else the one DispatchOrderEnv names.
 func applyRegisteredDispatchOrder(t *testing.T, eng *Engine) {
 	t.Helper()
 

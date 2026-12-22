@@ -23,7 +23,7 @@ import (
 
 // Resumable upload sessions in the scenario fake. driveops sends a file above
 // 4 MiB through a recorded session when its uploader offers one
-// (driveops.SessionUploader, ItemSessionUploader), and engineMockClient does
+// (driveops.SessionUploader, ItemSessionUploader), and EngineMockClient does
 // not: without these, scenario, chaos and model tests never ran the large-file
 // route, where the session request of a new file fails after its create.
 // Content goes up in fragments and a session keeps what it accepted, so a
@@ -67,7 +67,7 @@ func scenarioSessionExpiry() time.Time {
 
 // scenarioSessionClient is the scenario fake's client with Graph's upload
 // sessions. It is its own type because a method set cannot be optional: on
-// engineMockClient itself, every engine test with a large file would change
+// EngineMockClient itself, every engine test with a large file would change
 // route. Tests opt in with newScenarioSessionEngine.
 type scenarioSessionClient struct {
 	*syncfixture.EngineMockClient
