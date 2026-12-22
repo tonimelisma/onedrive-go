@@ -471,6 +471,7 @@ func runOnceScenarios() []func(*testing.T) {
 		TestRunOnce_ARotationThroughNestingHereWithAFileMovedInsideConverges,
 		TestRunOnce_AMoveIntoAFolderLeavingWaitsForTheRowThatFollowsIt,
 		TestRunOnce_AMoveOutOfAFolderLeavingRunsBeforeTheFolderLandingThere,
+		TestRunOnce_AHardLinkMovedIntoTheFolderReplacingItsTwinLetsTheTwinGo,
 		TestRunOnce_NewFoldersAtOnePathInTwoFoldersStayTwo,
 		TestRunOnce_AFileWhoseMoveFailsIsNotCopiedWhenAFolderTakesItsPath,
 		TestRunOnce_FoldersNestedTheOtherWayOnEachSideConverge,

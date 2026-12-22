@@ -346,3 +346,38 @@ func TestRunOnce_AnEmptyFolderGivesWayToAFolderWhoseFileWasReplacedHere(t *testi
 	}, remote.tree())
 	assertSyncInvariants(t, h)
 }
+
+// Validates: R-2.17.8
+//
+// Two names of one file here, hard links synced as two items: one name was
+// moved into a new folder that took the other's path, whose item goes. The
+// delete of the other item on OneDrive waited for an upload of its content,
+// which sits here at the moved name, while the move brings the first item,
+// with that content, there; the folder waited for the delete and the move for
+// the folder, on every pass (model test seed 4140203).
+func TestRunOnce_AHardLinkMovedIntoTheFolderReplacingItsTwinLetsTheTwinGo(t *testing.T) {
+	t.Parallel()
+
+	remote := newMoveScenarioRemote(driveid.New(syncfixture.EngineTestDriveID))
+	remote.addFolder("docs-id", "root", "docs")
+	remote.addFile(t, "item-c", "docs-id", "c.md", "same\n")
+	h := newSyncHarness(t, remote)
+	runScenarioPass(t, h.eng)
+	local := scenarioLocalPath(h.syncRoot)
+	require.NoError(t, os.Link(local("docs/c.md"), local("twin.md")))
+	syncHarnessUntilQuiet(t, h)
+	require.Equal(t, map[string]string{"docs": "/", "docs/c.md": "same\n", "twin.md": "same\n"}, remote.tree())
+
+	h.beginRound(t)
+	require.NoError(t, os.Remove(local("twin.md")))
+	require.NoError(t, os.Mkdir(local("twin.md"), 0o700))
+	syncfixture.WriteLocalFile(t, h.syncRoot, "twin.md/inside.txt", "inside\n")
+	require.NoError(t, os.Rename(local("docs/c.md"), local("twin.md/a.txt")))
+	syncHarnessUntilQuiet(t, h)
+
+	assert.Equal(t, map[string]string{"docs": "/", "twin.md": "/", "twin.md/a.txt": "same\n", "twin.md/inside.txt": "inside\n"}, remote.tree())
+	moved, ok := remote.itemAt("twin.md/a.txt")
+	require.True(t, ok)
+	assert.Equal(t, "item-c", moved.ID, "the file is moved, not uploaded again")
+	assertSyncInvariants(t, h)
+}
