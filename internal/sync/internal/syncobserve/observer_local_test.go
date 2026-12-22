@@ -1830,7 +1830,7 @@ func TestFullScan_ProtectedRootIdentityMatchSuppressesRenamedRoot(t *testing.T) 
 	syncRoot := t.TempDir()
 	original := filepath.Join(syncRoot, "Shared", "Docs")
 	renamed := filepath.Join(syncRoot, "Shared", "Renamed")
-	require.NoError(t, os.MkdirAll(original, 0o700))
+	syncfixture.WriteTestFile(t, syncRoot, "Shared/Docs/report.txt", "the shared folder's own file")
 	info, err := os.Lstat(original)
 	require.NoError(t, err)
 	identity, ok := synctree.IdentityFromFileInfo(info)
@@ -1864,6 +1864,8 @@ func TestFullScan_ProtectedRootIdentityMatchSuppressesRenamedRoot(t *testing.T) 
 
 	require.NoError(t, err)
 	assert.Empty(t, result.Events)
+	assert.Nil(t, findRow(result.Rows, "Shared/Renamed/report.txt"),
+		"the shared folder's content is not the drive's own")
 	require.Len(t, events, 1)
 	event := <-events
 	assert.Equal(t, "Shared/Renamed", event.Path)

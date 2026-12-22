@@ -728,7 +728,10 @@ Built-in local observation policy remains:
   path with cycle protection and executor no-follow delete safety; observed
   facts are the followed target's, and the executor's upload precondition
   re-reads them the same followed way (`sync-execution.md`, Symlink Boundary
-  Policy), so a file beneath a directory alias to another disk uploads
+  Policy), so with `cross_filesystems` a file beneath a directory alias to
+  another disk uploads. Without it such an alias is a mount boundary like a
+  mounted folder: the alias alone is left out, never the entries beside it
+  (`TestFullScan_AFollowedLinkToAnotherDiskHidesNothingBesideIt`)
 - never let unreadable content look deleted (R-2.4.12): any walk error other
   than a vanished entry, an unreadable directory reached through a followed
   symlink, and a followed symlink whose target is missing or unreadable all
@@ -800,8 +803,11 @@ subtree:
 - a synced item renamed to a name OneDrive refuses, a too-long path, or an
   excluded name (a dotfile under `ignore_dotfiles`, R-6.2.14):
   `local_unsyncable_replacement` at the old synced path, found by matching the
-  skipped entry's (device, inode) against baseline identities; a regular file
-  with other hard links is not evidence and is skipped;
+  skipped entry's (device, inode) against baseline identities, in the main walk
+  and beneath a followed symlink alike (`setAsideFilteredEntry`); a regular file
+  with other hard links is not evidence and is skipped, and neither is an entry
+  whose synced path still leads to the same file or folder (the skipped name is
+  then a followed symlink's second way to it);
 - an entry the walk listed but could not stat (any error but ENOENT) and a
   file whose content could not be hashed: a read boundary or a hash error,
  never an empty hash that reads as a change. The hash error is

@@ -449,13 +449,14 @@ func (o *LocalObserver) watchCreateHash(
 	ctx context.Context, tree *synctree.Root, fsPath, dbRelPath string, info os.FileInfo,
 ) string {
 	if identity, ok := synctree.IdentityFromFileInfo(info); ok && !hasOtherHardLinks(info) {
-		entry := o.watchIdentityIndex().baselineEntryWithIdentity(o.baseline, identity)
 		// An identity match is only a move when the synced path is gone.
 		// If it still exists the inode was freed and reused (the synced
 		// file was replaced and the index is stale): the new file is
 		// unrelated content and is hashed like any create.
-		if entry != nil && entry.Path != dbRelPath && entry.ItemType == syncdomain.ItemTypeFile &&
-			syncedPathGone(tree, entry.Path) {
+		for _, entry := range o.watchIdentityIndex().baselineEntriesWithIdentity(o.baseline, identity) {
+			if entry.Path == dbRelPath || entry.ItemType != syncdomain.ItemTypeFile || !syncedPathGone(tree, entry.Path) {
+				continue
+			}
 			if CanReuseBaselineHash(info, entry, o.clock.Now().UnixNano()) {
 				o.logger.Debug("watch: a synced file was moved here unchanged, keeping its hash",
 					slog.String("path", dbRelPath), slog.String("from", entry.Path))
@@ -575,9 +576,8 @@ func (o *LocalObserver) rescanIfSkippedEntryHidesSyncedItem(
 	if _, synced := o.baseline.GetByPath(dbRelPath); synced {
 		hides = true
 	} else if identity, ok := synctree.IdentityFromFileInfo(info); ok && !hasOtherHardLinks(info) {
-		if entry := o.watchIdentityIndex().baselineEntryWithIdentity(o.baseline, identity); entry != nil && entry.Path != dbRelPath {
-			hides = true
-		}
+		hides = slices.ContainsFunc(o.watchIdentityIndex().baselineEntriesWithIdentity(o.baseline, identity),
+			func(entry *syncdomain.BaselineEntry) bool { return entry.Path != dbRelPath })
 	}
 	if !hides || tree == nil {
 		return
@@ -598,7 +598,7 @@ const watchIdentityIndexMaxAge = time.Minute
 func (o *LocalObserver) watchIdentityIndex() *scanAvailability {
 	now := o.clock.Now()
 	if o.watchIdentityLookup == nil || now.Sub(o.watchIdentityBuiltAt) > watchIdentityIndexMaxAge {
-		o.watchIdentityLookup = newScanAvailability(0)
+		o.watchIdentityLookup = newScanAvailability("", 0)
 		o.watchIdentityBuiltAt = now
 	}
 	return o.watchIdentityLookup

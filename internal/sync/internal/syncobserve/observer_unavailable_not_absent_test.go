@@ -89,7 +89,7 @@ func TestIsForeignMountPoint_DoesNotCrossFilesystemsByDefault(t *testing.T) {
 		Baseline: syncfixture.EmptyBaseline(),
 		Logger:   synctest.TestLogger(t),
 	})
-	availability := newScanAvailability(10)
+	availability := newScanAvailability("", 10)
 
 	assert.False(t, obs.isForeignMountPoint(availability, "Docs", synctree.FileIdentity{Device: 10, Inode: 2}, true))
 	assert.True(t, obs.isForeignMountPoint(availability, "Docs/nas", synctree.FileIdentity{Device: 11, Inode: 3}, true),
@@ -113,7 +113,7 @@ func TestIsForeignMountPoint_CrossingRecordsTheBoundary(t *testing.T) {
 		Logger:        synctest.TestLogger(t),
 		ContentFilter: syncdomain.ContentFilterConfig{CrossFilesystems: true},
 	})
-	availability := newScanAvailability(10)
+	availability := newScanAvailability("", 10)
 
 	assert.False(t, obs.isForeignMountPoint(availability, "nas", synctree.FileIdentity{Device: 11, Inode: 3}, true))
 	assert.Equal(t, []string{"nas"}, availability.crossedMounts)
@@ -155,9 +155,7 @@ func TestFlaggedMountIsGone_MountedButEmptiedDiskIsNotABoundary(t *testing.T) {
 		ContentFilter:      syncdomain.ContentFilterConfig{CrossFilesystems: true},
 		MountBoundaryFlags: []string{"nas"},
 	})
-	availability := newScanAvailability(10)
-	availability.tree = syncfixture.MustOpenSyncTree(t, t.TempDir())
-	require.NoError(t, os.Mkdir(filepath.Join(availability.tree.Path(), "nas"), 0o750))
+	availability := newScanAvailability("", 10)
 
 	assert.False(t, obs.isForeignMountPoint(availability, "nas", synctree.FileIdentity{Device: 11, Inode: 3}, true))
 	assert.False(t, obs.flaggedMountIsGone(availability, "nas"),
