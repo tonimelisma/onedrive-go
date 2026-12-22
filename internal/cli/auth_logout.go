@@ -191,6 +191,10 @@ func logoutPurgeCommand(account string) string {
 	return "onedrive-go logout --purge --account " + account
 }
 
+// tokenAlreadyRemovedFormat is what logout says of an account without a saved
+// login.
+const tokenAlreadyRemovedFormat = "Token already removed for %s.\n"
+
 // removeLogoutToken deletes the account's saved login. It returns the
 // canonical ID the token was found by, the account itself or a drive of it,
 // or zero when there was no token to delete. A named catalog account's token
@@ -219,13 +223,17 @@ func removeLogoutToken(
 
 	tokenPath := config.DriveTokenPath(tokenCanonicalID)
 	if tokenPath != "" {
-		if err := graph.Logout(ctx, tokenPath, logger); err != nil {
-			return driveid.CanonicalID{}, fmt.Errorf("remove token file: %w", err)
+		removed, err := graph.Logout(ctx, tokenPath, logger)
+		if err != nil {
+			return driveid.CanonicalID{}, err //nolint:wrapcheck // Logout names the step.
 		}
 		if purge {
 			if err := tokenfile.RemoveLock(tokenPath); err != nil {
 				return driveid.CanonicalID{}, fmt.Errorf("remove token lock file: %w", err)
 			}
+		}
+		if !removed {
+			return tokenCanonicalID, writef(w, tokenAlreadyRemovedFormat, account)
 		}
 		return tokenCanonicalID, writef(w, "Token removed for %s.\n", account)
 	}
@@ -240,7 +248,7 @@ func removeLogoutToken(
 
 	logger.Debug("no saved login to remove", slog.String("account", account))
 
-	return driveid.CanonicalID{}, writef(w, "Token already removed for %s.\n", account)
+	return driveid.CanonicalID{}, writef(w, tokenAlreadyRemovedFormat, account)
 }
 
 // executePurgeLogout deletes the state databases of a logged-out account:

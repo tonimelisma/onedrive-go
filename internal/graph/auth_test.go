@@ -473,8 +473,9 @@ func TestLogout_RemovesFile(t *testing.T) {
 	require.NoError(t, err)
 
 	// Delete via the public Logout function.
-	err = Logout(t.Context(), path, slog.Default())
+	removed, err := Logout(t.Context(), path, slog.Default())
 	require.NoError(t, err)
+	assert.True(t, removed)
 
 	// Verify it's gone.
 	_, err = os.Stat(path)
@@ -485,8 +486,9 @@ func TestLogout_NoFile(t *testing.T) {
 	// Removing a nonexistent file should not be an error (idempotent).
 	path := filepath.Join(t.TempDir(), "nonexistent.json")
 
-	err := Logout(t.Context(), path, slog.Default())
-	assert.NoError(t, err)
+	removed, err := Logout(t.Context(), path, slog.Default())
+	require.NoError(t, err)
+	assert.False(t, removed)
 }
 
 func TestTokenBridge(t *testing.T) {

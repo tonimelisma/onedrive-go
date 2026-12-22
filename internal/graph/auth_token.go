@@ -87,24 +87,23 @@ func loadSavedToken(tokenPath string) (*oauth2.Token, error) {
 // Logout removes the saved token file at the given path, under the sign-in
 // file's lock, so a refresh in another process either finished its write
 // before or finds the file gone and writes nothing (R-6.8.30). ctx bounds the
-// wait for the lock. Returns nil if the token file does not exist (already
-// logged out).
+// wait for the lock. It reports whether there was a file to remove: none is no
+// error (already logged out).
 //
 // The caller is responsible for computing tokenPath (via config.DriveTokenPath).
 // This decouples graph/ from config/ — graph/ has no config import.
-func Logout(ctx context.Context, tokenPath string, logger *slog.Logger) error {
-	var removed bool
-	err := tokenfile.WithLock(ctx, tokenPath, func() error {
-		err := tokenfile.Delete(tokenPath)
-		if errors.Is(err, tokenfile.ErrNotFound) {
+func Logout(ctx context.Context, tokenPath string, logger *slog.Logger) (removed bool, err error) {
+	err = tokenfile.WithLock(ctx, tokenPath, func() error {
+		deleteErr := tokenfile.Delete(tokenPath)
+		if errors.Is(deleteErr, tokenfile.ErrNotFound) {
 			return nil
 		}
-		removed = err == nil
+		removed = deleteErr == nil
 
-		return err //nolint:wrapcheck // Logout wraps every failure of the locked step once, below
+		return deleteErr //nolint:wrapcheck // Logout wraps every failure of the locked step once, below
 	})
 	if err != nil {
-		return fmt.Errorf("remove token file: %w", err)
+		return false, fmt.Errorf("remove token file: %w", err)
 	}
 
 	if !removed {
@@ -112,14 +111,14 @@ func Logout(ctx context.Context, tokenPath string, logger *slog.Logger) error {
 			slog.String("path", tokenPath),
 		)
 
-		return nil
+		return false, nil
 	}
 
 	logger.Info("logout: removed token file",
 		slog.String("path", tokenPath),
 	)
 
-	return nil
+	return true, nil
 }
 
 // oauthConfig is the application's OAuth2 configuration for the Microsoft
