@@ -109,19 +109,15 @@ func printSharedText(
 		return writeln(w, "No shared items found.")
 	}
 
-	if err := printSharedItemsSection(w, items); err != nil {
-		return err
-	}
-
-	if err := printSharedDegradedSection(w, len(items) > 0, degraded); err != nil {
-		return err
-	}
-
-	if err := printSharedAuthSection(w, len(items) > 0 || len(degraded) > 0, authRequired); err != nil {
-		return err
-	}
-
-	return nil
+	return printTextSections(w,
+		textSection{items: len(items), print: func(w io.Writer) error { return printSharedItemsSection(w, items) }},
+		textSection{items: len(degraded), print: func(w io.Writer) error {
+			return printAccountDegradedText(w, "Accounts with degraded shared discovery:", degraded)
+		}},
+		textSection{items: len(authRequired), print: func(w io.Writer) error {
+			return printAccountAuthRequirementsText(w, authRequired)
+		}},
+	)
 }
 
 // filterAccountViews keeps the views of the account --account names, or
@@ -143,10 +139,6 @@ func filterAccountViews(views []accountView, account *accountTarget) []accountVi
 }
 
 func printSharedItemsSection(w io.Writer, items []sharedListItem) error {
-	if len(items) == 0 {
-		return nil
-	}
-
 	if err := writeln(w, "Shared items:"); err != nil {
 		return err
 	}
@@ -175,38 +167,6 @@ func printSharedItemsSection(w io.Writer, items []sharedListItem) error {
 	}
 
 	return nil
-}
-
-func printSharedDegradedSection(w io.Writer, needsSpacing bool, degraded []accountDegradedNotice) error {
-	if len(degraded) == 0 {
-		return nil
-	}
-
-	if err := maybeWriteBlankLine(w, needsSpacing); err != nil {
-		return err
-	}
-
-	return printAccountDegradedText(w, "Accounts with degraded shared discovery:", degraded)
-}
-
-func printSharedAuthSection(w io.Writer, needsSpacing bool, authRequired []accountAuthRequirement) error {
-	if len(authRequired) == 0 {
-		return nil
-	}
-
-	if err := maybeWriteBlankLine(w, needsSpacing); err != nil {
-		return err
-	}
-
-	return printAccountAuthRequirementsText(w, authRequired)
-}
-
-func maybeWriteBlankLine(w io.Writer, needsSpacing bool) error {
-	if !needsSpacing {
-		return nil
-	}
-
-	return writeln(w)
 }
 
 func sharedOwnerLabel(item *sharedListItem) string {

@@ -224,28 +224,6 @@ func PruneDriveAfterPurge(ctx context.Context, dataDir string, cid driveid.Canon
 	})
 }
 
-// AccountCanonicalIDByEmail resolves the durable account identity stored in
-// the catalog for an email address: zero when the catalog has no such
-// account. A decoded catalog holds only canonical IDs (checkCanonicalIDs), so
-// the error is for a catalog built in memory with one that does not parse.
-func AccountCanonicalIDByEmail(catalog *Catalog, email string) (driveid.CanonicalID, error) {
-	if catalog == nil || email == "" {
-		return driveid.CanonicalID{}, nil
-	}
-
-	account, found := catalog.AccountByEmail(email)
-	if !found {
-		return driveid.CanonicalID{}, nil
-	}
-
-	cid, hasID := account.ID()
-	if !hasID {
-		return driveid.CanonicalID{}, fmt.Errorf("catalog account of %s holds no canonical ID", email)
-	}
-
-	return cid, nil
-}
-
 // HasPersistedAccountAuthRequirement reports whether the catalog currently
 // marks the account, named by its canonical ID (see MarkAccountAuthRequired),
 // as requiring re-authentication.

@@ -37,7 +37,7 @@ func readDriveStatusSnapshot(
 		snapshot, err = syncstore.ReadDriveStatusSnapshotWithFilter(ctx, statePath, logger, filter)
 	}
 	if err != nil {
-		if logger != nil && storeVersionOf(err) == "" {
+		if storeVersionOf(err) == "" {
 			logger.Warn("cannot read the sync state for this drive; its status is unavailable",
 				slog.String("path", statePath), slog.Any("error", err))
 		}
@@ -75,21 +75,16 @@ func loadShortcutRootStatusSnapshots(
 	logger *slog.Logger,
 ) map[driveid.CanonicalID][]syncshortcut.ShortcutRootStatusView {
 	roots := make(map[driveid.CanonicalID][]syncshortcut.ShortcutRootStatusView)
-	if cfg == nil {
-		return roots
-	}
 	for cid := range cfg.Drives {
 		statePath := config.DriveStatePath(cid)
 		exists, err := managedPathExists(statePath)
 		if err != nil {
 			// Debug: the drive's own row reports the unreadable state
 			// database (readDriveStatusSnapshot warns once for it).
-			if logger != nil {
-				logger.Debug("skip shortcut root status snapshot: cannot check the state database",
-					"drive", cid.String(),
-					"error", err,
-				)
-			}
+			logger.Debug("skip shortcut root status snapshot: cannot check the state database",
+				"drive", cid.String(),
+				"error", err,
+			)
 			continue
 		}
 		if !exists {
@@ -98,12 +93,10 @@ func loadShortcutRootStatusSnapshots(
 		syncDir := config.EffectiveSyncDir(cfg, cid, cfg.Drives[cid].SyncDir, logger)
 		records, err := syncstore.ReadShortcutRootStatusSnapshot(ctx, statePath, cid.String(), syncDir, logger)
 		if err != nil {
-			if logger != nil {
-				logger.Debug("skip shortcut root status snapshot",
-					"drive", cid.String(),
-					"error", err,
-				)
-			}
+			logger.Debug("skip shortcut root status snapshot",
+				"drive", cid.String(),
+				"error", err,
+			)
 			continue
 		}
 		roots[cid] = records
@@ -117,14 +110,6 @@ func buildSyncStateInfo(
 	verbose bool,
 	examplesLimit int,
 ) syncStateInfo {
-	if snapshot == nil {
-		snapshot = &syncstore.DriveStatusSnapshot{}
-	}
-
-	if examplesLimit <= 0 {
-		examplesLimit = defaultVisiblePaths
-	}
-
 	info := syncStateInfo{
 		FileCount:     snapshot.BaselineFileCount,
 		RemoteDrift:   snapshot.RemoteDriftItems,

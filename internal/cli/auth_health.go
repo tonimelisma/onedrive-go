@@ -196,9 +196,6 @@ func mergeAuthRequirements(groups ...[]accountAuthRequirement) []accountAuthRequ
 				if existing.DisplayName == "" {
 					existing.DisplayName = group[i].DisplayName
 				}
-				if existing.DriveType == "" {
-					existing.DriveType = group[i].DriveType
-				}
 				if existing.StateDBs == 0 {
 					existing.StateDBs = group[i].StateDBs
 				}

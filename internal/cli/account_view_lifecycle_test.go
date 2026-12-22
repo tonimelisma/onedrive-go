@@ -76,7 +76,7 @@ func TestLoadAccountViewSnapshot_UsesValidatedStateInvariantErrors(t *testing.T)
 		account.DisplayName = accountViewLifecycleTestUser
 	})
 
-	_, err := loadAccountViewSnapshot(t.Context(), &CLIContext{
+	_, err := loadAccountViewSnapshot(&CLIContext{
 		Logger:       testDriveLogger(t),
 		OutputWriter: &bytes.Buffer{},
 		StatusWriter: &bytes.Buffer{},

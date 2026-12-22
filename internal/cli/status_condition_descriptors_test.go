@@ -130,34 +130,34 @@ func rootReadFailureCases() []rootReadFailureCase {
 			root:     statusStoreRootSharedFolder,
 			snapshot: rootReadIssueSnapshot(issueTypeRemoteRootNotFound, "/", ""),
 			wantType: issueTypeRemoteRootNotFound,
-			want: newStatusConditionDescriptor(
-				"Shared folder gone",
-				"This shared folder was deleted by its owner, or it is no longer shared with this account.",
-				"Remove its shortcut from your OneDrive; that ends this report.",
-			),
+			want: statusConditionDescriptor{
+				Title:  "Shared folder gone",
+				Reason: "This shared folder was deleted by its owner, or it is no longer shared with this account.",
+				Action: "Remove its shortcut from your OneDrive; that ends this report.",
+			},
 		},
 		{
 			name:     "shared folder root forbidden",
 			root:     statusStoreRootSharedFolder,
 			snapshot: rootReadIssueSnapshot(issueTypeRemoteReadDenied, "/", ""),
 			wantType: issueTypeRemoteReadDenied,
-			want: newStatusConditionDescriptor(
-				"Shared folder cannot be read",
-				"This account no longer has permission to read this shared folder.",
-				"Ask the owner for access, or remove its shortcut from your OneDrive.",
-			),
+			want: statusConditionDescriptor{
+				Title:  "Shared folder cannot be read",
+				Reason: "This account no longer has permission to read this shared folder.",
+				Action: "Ask the owner for access, or remove its shortcut from your OneDrive.",
+			},
 		},
 		{
 			name:     "drive root not found",
 			root:     statusStoreRootDrive,
 			snapshot: rootReadIssueSnapshot(issueTypeRemoteRootNotFound, "/", ""),
 			wantType: issueTypeRemoteRootNotFound,
-			want: newStatusConditionDescriptor(
-				"Synced folder not found",
-				"OneDrive answered that the folder this drive syncs was not found.",
-				"Check on the OneDrive website that the folder still exists. If it is gone, "+
+			want: statusConditionDescriptor{
+				Title:  "Synced folder not found",
+				Reason: "OneDrive answered that the folder this drive syncs was not found.",
+				Action: "Check on the OneDrive website that the folder still exists. If it is gone, " +
 					"remove the drive with 'onedrive-go drive remove --drive <drive>'.",
-			),
+			},
 		},
 		{
 			name:     "drive root forbidden",

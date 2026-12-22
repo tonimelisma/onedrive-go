@@ -114,9 +114,6 @@ func printStatusText(w io.Writer, accounts []statusAccount) error {
 }
 
 func shouldPrintStatusSummary(summary *statusSummary, accountCount int) bool {
-	if summary == nil {
-		return false
-	}
 	if accountCount > 1 || summary.TotalDrives > 1 || summary.TotalSharedFolders > 0 {
 		return true
 	}
@@ -125,10 +122,6 @@ func shouldPrintStatusSummary(summary *statusSummary, accountCount int) bool {
 }
 
 func printAccountStatus(w io.Writer, acct *statusAccount, leadingBlank bool) error {
-	if acct == nil {
-		return nil
-	}
-
 	if leadingBlank {
 		if err := writeln(w); err != nil {
 			return err
@@ -164,7 +157,7 @@ func printAccountHeading(w io.Writer, acct *statusAccount) error {
 }
 
 func printAccountSignIn(w io.Writer, acct *statusAccount) error {
-	if acct == nil || acct.SignInRequired == nil {
+	if acct.SignInRequired == nil {
 		return nil
 	}
 	if acct.SignInRequired.Reason != "" {
@@ -181,10 +174,6 @@ func printAccountSignIn(w io.Writer, acct *statusAccount) error {
 }
 
 func statusAccountLabel(acct *statusAccount) string {
-	if acct == nil {
-		return ""
-	}
-
 	if acct.DisplayName == "" {
 		return acct.Email
 	}
@@ -193,10 +182,6 @@ func statusAccountLabel(acct *statusAccount) string {
 }
 
 func printDriveStatus(w io.Writer, drive *statusDrive, depth int) error {
-	if drive == nil {
-		return nil
-	}
-
 	layout := statusDriveTextLayoutFor(depth)
 	if err := writef(w, "%s%s\n", layout.headingIndent, drive.Name); err != nil {
 		return err
@@ -343,10 +328,6 @@ func statusDriveTextLayoutFor(depth int) statusDriveTextLayout {
 }
 
 func printSyncStateText(w io.Writer, indent string, ss *syncStateInfo) error {
-	if ss == nil {
-		return nil
-	}
-
 	if ss.hasPersistentStatusData() || (ss.Perf == nil && ss.PerfUnavailableReason == "") {
 		if err := printSyncStateSummaryLines(w, indent, ss); err != nil {
 			return err

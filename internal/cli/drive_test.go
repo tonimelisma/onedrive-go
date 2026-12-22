@@ -1853,7 +1853,7 @@ func TestDriveAdd_SharedTargetFolderAddsCanonicalSharedDrive(t *testing.T) {
 		StatusWriter: &out,
 		CfgPath:      cfgPath,
 		GraphBaseURL: srv.URL,
-		SharedTarget: sharedTargetForTest("shared:user@example.com:b!drive1234567890:source-item-folder"),
+		SharedTarget: sharedTargetForTest(t, "shared:user@example.com:b!drive1234567890:source-item-folder"),
 	}
 
 	err := runDriveAddWithContext(context.Background(), cc, []string{"https://1drv.ms/f/c/example"})
@@ -1904,7 +1904,7 @@ func TestDriveAdd_SharedTargetFileRejectsDirectFileGuidance(t *testing.T) {
 		StatusWriter: &bytes.Buffer{},
 		CfgPath:      filepath.Join(t.TempDir(), "config.toml"),
 		GraphBaseURL: srv.URL,
-		SharedTarget: sharedTargetForTest("shared:user@example.com:b!drive1234567891:source-item-file"),
+		SharedTarget: sharedTargetForTest(t, "shared:user@example.com:b!drive1234567891:source-item-file"),
 	}
 
 	err := runDriveAddWithContext(context.Background(), cc, []string{"https://1drv.ms/t/c/example"})
@@ -2352,7 +2352,6 @@ func TestAnnotateConfiguredDriveAuth_AndPrintSections(t *testing.T) {
 	assert.Equal(t, authstate.StateAuthenticationRequired, configured[0].AuthState)
 	assert.Equal(t, string(authstate.ReasonMissingLogin), configured[0].AuthReason)
 	assert.Equal(t, "required", driveAuthLabel(&configured[0]))
-	assert.Equal(t, authstate.StateReady, driveAuthLabel(nil))
 
 	var buf bytes.Buffer
 	require.NoError(t, printDriveListSections(&buf, configured, available, []accountAuthRequirement{{

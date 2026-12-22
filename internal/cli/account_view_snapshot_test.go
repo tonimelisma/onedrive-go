@@ -176,7 +176,7 @@ func TestAccountViewSnapshot_Load_RejectsConfiguredDriveMissingCatalogEntry(t *t
 		account.DisplayName = "Test User"
 	})
 
-	_, err := loadAccountViewSnapshot(t.Context(), &CLIContext{
+	_, err := loadAccountViewSnapshot(&CLIContext{
 		Logger:       testDriveLogger(t),
 		OutputWriter: &bytes.Buffer{},
 		StatusWriter: &bytes.Buffer{},
@@ -195,7 +195,7 @@ func TestAccountViewSnapshot_Load_NamesTheCatalogWhenItIsRefused(t *testing.T) {
 	catalog.UpsertDrive(&config.CatalogDrive{CanonicalID: "drive-123"})
 	writeCatalogFileForTest(t, catalog)
 
-	_, err := loadAccountViewSnapshot(t.Context(), &CLIContext{
+	_, err := loadAccountViewSnapshot(&CLIContext{
 		Logger:       testDriveLogger(t),
 		OutputWriter: &bytes.Buffer{},
 		StatusWriter: &bytes.Buffer{},
@@ -217,7 +217,7 @@ func TestAccountViewSnapshot_Load_RejectsDriveOwnerMissingCatalogAccount(t *test
 		drive.OwnerAccountCanonical = "business:owner@example.com"
 	})
 
-	_, err := loadAccountViewSnapshot(t.Context(), &CLIContext{
+	_, err := loadAccountViewSnapshot(&CLIContext{
 		Logger:       testDriveLogger(t),
 		OutputWriter: &bytes.Buffer{},
 		StatusWriter: &bytes.Buffer{},
@@ -255,7 +255,7 @@ func TestAccountViewSnapshot_Load_RejectsPrimaryDriveOwnedByDifferentAccount(t *
 		drive.RemoteDriveID = snapshotTestPrimaryDriveUser
 	})
 
-	_, err := loadAccountViewSnapshot(t.Context(), &CLIContext{
+	_, err := loadAccountViewSnapshot(&CLIContext{
 		Logger:       testDriveLogger(t),
 		OutputWriter: &bytes.Buffer{},
 		StatusWriter: &bytes.Buffer{},

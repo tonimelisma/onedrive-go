@@ -19,8 +19,11 @@ import (
 
 // sharedTargetForTest is the target a selector names, reached with the
 // personal account at its email.
-func sharedTargetForTest(selector string) *sharedTarget {
-	ref := sharedref.MustParse(selector)
+func sharedTargetForTest(t *testing.T, selector string) *sharedTarget {
+	t.Helper()
+
+	ref, err := sharedref.Parse(selector)
+	require.NoError(t, err)
 
 	return &sharedTarget{Ref: ref, Account: driveid.MustCanonicalID("personal:" + ref.AccountEmail)}
 }

@@ -572,7 +572,11 @@ linters:
       multi-if: false
       multi-func: false
 
+    # A switch over an enum names every value; a map does where its literal
+    # carries //exhaustive:enforce.
     exhaustive:
+      check: [switch, map]
+      explicit-exhaustive-map: true
       default-signifies-exhaustive: false
 
     errcheck:

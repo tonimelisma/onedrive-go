@@ -49,10 +49,7 @@ func loadStatusPerfOverlay(ctx context.Context, showPerf bool, probe controlOwne
 		overlay := statusPerfOverlay{
 			enabled:       true,
 			ownerPresent:  true,
-			managedMounts: make(map[string]struct{}, len(probe.client.status.Mounts)),
-		}
-		for _, canonicalID := range probe.client.status.Mounts {
-			overlay.managedMounts[canonicalID] = struct{}{}
+			managedMounts: probe.client.mounts(),
 		}
 
 		response, perfErr := probe.client.perfStatus(ctx)
@@ -94,10 +91,6 @@ func applyStatusPerfOverlay(accounts []statusAccount, overlay statusPerfOverlay)
 }
 
 func applyStatusPerfOverlayToDrive(drive *statusDrive, overlay statusPerfOverlay) {
-	if drive == nil {
-		return
-	}
-
 	drive.SyncState = overlaySyncState(drive.InternalID, drive.SyncState, overlay)
 	finalizeStatusDriveState(drive)
 	for i := range drive.SharedFolders {

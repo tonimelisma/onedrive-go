@@ -80,11 +80,10 @@ type statusAccount struct {
 	SignInRequired *statusSignInRequired `json:"sign_in_required,omitempty"`
 	Drives         []statusDrive         `json:"drives"`
 
-	DriveType      string `json:"-"`
-	AuthState      string `json:"-"`
-	AuthReason     string `json:"-"`
-	AuthAction     string `json:"-"`
-	DegradedReason string `json:"-"`
+	DriveType  string `json:"-"`
+	AuthState  string `json:"-"`
+	AuthReason string `json:"-"`
+	AuthAction string `json:"-"`
 }
 
 type statusSignInRequired struct {
@@ -199,7 +198,7 @@ type statusOutput struct {
 
 func runStatusCommand(ctx context.Context, cc *CLIContext, showPerf bool) error {
 	logger := cc.Logger
-	snapshot, err := loadAccountViewSnapshot(ctx, cc)
+	snapshot, err := loadAccountViewSnapshot(cc)
 	if err != nil {
 		return err
 	}
@@ -262,7 +261,7 @@ func logStatusAnswer(accounts []statusAccount, logger *slog.Logger) {
 		account := &accounts[i]
 		logger.Debug("status: account",
 			"account", account.Email, "auth_state", account.AuthState, "auth_reason", account.AuthReason,
-			"degraded_reason", account.DegradedReason, "drives", len(account.Drives))
+			"drives", len(account.Drives))
 		for j := range account.Drives {
 			drive := &account.Drives[j]
 			logger.Debug("status: drive",
@@ -337,10 +336,9 @@ func filterStatusSnapshot(
 	}
 
 	return accountViewSnapshot{
-		Config:        &filtered,
-		Stored:        snapshot.Stored,
-		ShortcutRoots: filterShortcutRootSnapshots(snapshot.ShortcutRoots, filtered.Drives),
-		Accounts:      filterSnapshotAccounts(snapshot.Accounts, account, filtered.Drives),
+		Config:   &filtered,
+		Stored:   snapshot.Stored,
+		Accounts: filterSnapshotAccounts(snapshot.Accounts, account, filtered.Drives),
 	}, nil
 }
 
@@ -369,19 +367,6 @@ func filterSnapshotAccounts(
 	return filteredAccounts
 }
 
-func filterShortcutRootSnapshots(
-	roots map[driveid.CanonicalID][]syncshortcut.ShortcutRootStatusView,
-	drives map[driveid.CanonicalID]config.Drive,
-) map[driveid.CanonicalID][]syncshortcut.ShortcutRootStatusView {
-	filtered := make(map[driveid.CanonicalID][]syncshortcut.ShortcutRootStatusView)
-	for cid := range drives {
-		if records, ok := roots[cid]; ok {
-			filtered[cid] = append([]syncshortcut.ShortcutRootStatusView(nil), records...)
-		}
-	}
-	return filtered
-}
-
 // syncStateQuerier abstracts querying per-mount sync state from state DBs.
 // Enables testing without real SQLite databases on disk.
 type syncStateQuerier interface {
@@ -395,15 +380,14 @@ type syncStateQuerier interface {
 
 // liveSyncStateQuerier queries per-mount sync state from real state DBs.
 type liveSyncStateQuerier struct {
-	logger        *slog.Logger
-	verbose       bool
-	examplesLimit int
+	logger  *slog.Logger
+	verbose bool
 }
 
 func (q *liveSyncStateQuerier) QuerySyncState(
 	ctx context.Context, statePath string, root statusStoreRoot, filter syncdomain.ContentFilterConfig,
 ) *syncStateInfo {
-	return querySyncStateWithOptions(ctx, statePath, q.logger, root, filter, q.verbose, q.examplesLimit)
+	return querySyncStateWithOptions(ctx, statePath, q.logger, root, filter, q.verbose, defaultVisiblePaths)
 }
 
 type childMountStatusInput struct {

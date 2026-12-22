@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"log/slog"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/tonimelisma/onedrive-go/internal/authstate"
@@ -14,7 +13,6 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
 	"github.com/tonimelisma/onedrive-go/internal/graph"
 	"github.com/tonimelisma/onedrive-go/internal/humanunit"
-	"github.com/tonimelisma/onedrive-go/internal/panicguard"
 )
 
 // statusLiveBudget is how long status waits for OneDrive's live details,
@@ -72,9 +70,9 @@ func budgetContext(
 	return context.WithTimeoutCause(ctx, budget, cause)
 }
 
-// loadStatusLiveOverlay asks OneDrive for every account's live details at the
-// same time, under one budget for all of them, and waits for every request it
-// started: each ends with its answer or, at the latest, when the budget does.
+// loadStatusLiveOverlay asks OneDrive for the accounts' live details, at most
+// discoveryConcurrency accounts at once (runBounded), under one budget for all
+// of them, and waits for every request it started: each ends with its answer or, at the latest, when the budget does.
 // An account the budget cut short keeps what did arrive and says why the rest
 // is missing.
 func loadStatusLiveOverlay(
@@ -91,7 +89,8 @@ func loadStatusLiveOverlay(
 
 	results := make([]statusAccountLiveOverlay, len(snapshot.Accounts))
 	hasOverlay := make([]bool, len(snapshot.Accounts))
-	var wg sync.WaitGroup
+	clients := make([]*graph.Client, len(snapshot.Accounts))
+	var asked []int
 
 	for i := range snapshot.Accounts {
 		entry := &snapshot.Accounts[i]
@@ -117,28 +116,41 @@ func loadStatusLiveOverlay(
 		attachAccountAuthProof(client, recorder, entry.AccountCanonicalID, "status")
 
 		hasOverlay[i] = true
-		wg.Go(func() {
-			// A panic leaves this account without its live details, as a
-			// failed profile request does, while the other accounts are
-			// asked (R-6.3.10).
-			defer func() {
-				if r := recover(); r != nil {
-					//nolint:errcheck // The note is the account's report; the error is only logged.
-					panicguard.Recovered(logger, "while asking OneDrive for the live details of "+entry.Email, r)
-					results[i] = statusAccountLiveOverlay{Unanswered: statusLiveInternalErrorReason}
-				}
-			}()
-
-			overlay, askErr := statusConfiguredDriveOverlay(askCtx, client, snapshot, entry, logger)
-			if askErr != nil {
-				overlay.Unanswered = statusLiveUnansweredReason(ctx, askCtx, askErr)
-				logStatusLiveFailure(ctx, logger, entry.Email, overlay.Unanswered, askErr)
-			}
-			results[i] = overlay
-		})
+		clients[i] = client
+		asked = append(asked, i)
 	}
 
-	wg.Wait()
+	// A budget spent before an account's turn leaves it without its details,
+	// as one spent while waiting for its answer does.
+	askAccount := func(i int) {
+		entry := &snapshot.Accounts[i]
+		overlay, askErr := statusConfiguredDriveOverlay(askCtx, clients[i], snapshot, entry, logger)
+		if askErr != nil {
+			overlay.Unanswered = statusLiveUnansweredReason(ctx, askCtx, askErr)
+			logStatusLiveFailure(ctx, logger, entry.Email, overlay.Unanswered, askErr)
+		}
+		results[i] = overlay
+	}
+	started := make([]bool, len(snapshot.Accounts))
+	// A panic leaves the account without its live details, as a failed profile
+	// request does, while the other accounts are asked (R-6.3.10).
+	runBounded(askCtx, logger, len(asked),
+		func(n int) string {
+			return "while asking OneDrive for the live details of " + snapshot.Accounts[asked[n]].Email
+		},
+		func(n int) {
+			started[asked[n]] = true
+			askAccount(asked[n])
+		},
+		func(n int) {
+			results[asked[n]] = statusAccountLiveOverlay{Unanswered: statusLiveInternalErrorReason}
+		},
+	)
+	for _, i := range asked {
+		if !started[i] {
+			results[i].Unanswered = statusLiveUnansweredReason(ctx, askCtx, context.Cause(askCtx))
+		}
+	}
 
 	overlays := make(map[string]statusAccountLiveOverlay, len(snapshot.Accounts))
 	for i := range snapshot.Accounts {

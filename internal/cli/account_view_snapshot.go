@@ -8,8 +8,6 @@ import (
 
 	"github.com/tonimelisma/onedrive-go/internal/config"
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
-	"github.com/tonimelisma/onedrive-go/internal/errclass"
-	"github.com/tonimelisma/onedrive-go/internal/sync/syncshortcut"
 )
 
 // accountViewSnapshot is the shared validated account/auth snapshot used by
@@ -17,10 +15,9 @@ import (
 // handling, and account-view construction in one place prevents each command
 // family from rebuilding its own auth/account semantics.
 type accountViewSnapshot struct {
-	Config        *config.Config
-	Stored        *config.Catalog
-	ShortcutRoots map[driveid.CanonicalID][]syncshortcut.ShortcutRootStatusView
-	Accounts      []accountView
+	Config   *config.Config
+	Stored   *config.Catalog
+	Accounts []accountView
 }
 
 type driveListSnapshot struct {
@@ -31,7 +28,7 @@ type driveListSnapshot struct {
 	SharePointGaps        sharePointGaps
 }
 
-func loadAccountViewSnapshot(ctx context.Context, cc *CLIContext) (accountViewSnapshot, error) {
+func loadAccountViewSnapshot(cc *CLIContext) (accountViewSnapshot, error) {
 	logger := cc.Logger
 
 	validated, warnings, err := config.LoadValidatedState(cc.CfgPath, logger)
@@ -39,9 +36,7 @@ func loadAccountViewSnapshot(ctx context.Context, cc *CLIContext) (accountViewSn
 		return accountViewSnapshot{}, fmt.Errorf("loading config and catalog: %w", err)
 	}
 
-	if config.ClassifyLoadOutcome(err, warnings) == errclass.ClassActionable {
-		config.LogWarnings(cc.CfgPath, warnings, logger)
-	}
+	config.LogWarnings(cc.CfgPath, warnings, logger)
 
 	accounts, err := buildAccountViews(validated.Config, validated.Catalog, logger)
 	if err != nil {
@@ -60,10 +55,9 @@ func loadAccountViewSnapshot(ctx context.Context, cc *CLIContext) (accountViewSn
 	}
 
 	return accountViewSnapshot{
-		Config:        validated.Config,
-		Stored:        validated.Catalog,
-		ShortcutRoots: loadShortcutRootStatusSnapshots(ctx, validated.Config, logger),
-		Accounts:      accounts,
+		Config:   validated.Config,
+		Stored:   validated.Catalog,
+		Accounts: accounts,
 	}, nil
 }
 
@@ -79,7 +73,7 @@ func loadAccountViewSnapshotWithBestEffortIdentityRefresh(
 	logger := cc.Logger
 
 	// Config warnings are reported by the loadAccountViewSnapshot call below;
-	// reporting them here too printed every warning twice.
+	// reporting them here too would print every warning twice.
 	validated, _, err := config.LoadValidatedState(cc.CfgPath, logger)
 	if err != nil {
 		return accountViewSnapshot{}, fmt.Errorf("loading config and catalog: %w", err)
@@ -102,15 +96,15 @@ func loadAccountViewSnapshotWithBestEffortIdentityRefresh(
 		}
 	}
 
-	return loadAccountViewSnapshot(ctx, cc)
+	return loadAccountViewSnapshot(cc)
 }
 
 func statusAccounts(ctx context.Context, cc *CLIContext, snapshot accountViewSnapshot) []statusAccount {
-	return buildStatusAccountsFromViews(ctx, snapshot.Config, snapshot.ShortcutRoots, snapshot.Accounts, &liveSyncStateQuerier{
-		logger:        cc.Logger,
-		verbose:       cc.Flags.Verbose,
-		examplesLimit: defaultVisiblePaths,
-	})
+	return buildStatusAccountsFromViews(ctx, snapshot.Config,
+		loadShortcutRootStatusSnapshots(ctx, snapshot.Config, cc.Logger), snapshot.Accounts, &liveSyncStateQuerier{
+			logger:  cc.Logger,
+			verbose: cc.Flags.Verbose,
+		})
 }
 
 func authRequirements(
@@ -132,8 +126,7 @@ func loadDriveListSnapshot(
 
 	logger := cc.Logger
 	configured := buildConfiguredDriveEntries(ctx, viewSnapshot.Config, &liveSyncStateQuerier{
-		logger:        logger,
-		examplesLimit: defaultVisiblePaths,
+		logger: logger,
 	}, logger)
 	configuredAuth := accountViewAuthByDrive(viewSnapshot.Accounts)
 	annotateConfiguredDriveAuth(configured, configuredAuth)

@@ -37,31 +37,26 @@ func TestAccountView_SelectableForLogout(t *testing.T) {
 	tests := []struct {
 		name       string
 		entry      accountView
-		known      bool
 		selectable bool
 	}{
-		{name: "no address", entry: accountView{}},
-		{name: "usable login", entry: accountView{Email: "ready@example.com"}, known: true, selectable: true},
+		{name: "usable login", entry: accountView{Email: "ready@example.com"}, selectable: true},
 		{
 			name:  "missing login",
 			entry: accountView{Email: "missing@example.com", SavedLoginReason: authstate.ReasonMissingLogin},
-			known: true,
 		},
 		{
 			name:  "invalid login",
 			entry: accountView{Email: "invalid@example.com", SavedLoginReason: authstate.ReasonInvalidSavedLogin},
-			known: true,
 		},
 		{
-			name:  "login rejected by a sync",
-			entry: accountView{Email: "rejected@example.com", AuthRequirementReason: authstate.ReasonSyncAuthRejected},
-			known: true, selectable: true,
+			name:       "login rejected by a sync",
+			entry:      accountView{Email: "rejected@example.com", AuthRequirementReason: authstate.ReasonSyncAuthRejected},
+			selectable: true,
 		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			assert.Equal(t, tt.known, tt.entry.known())
 			assert.Equal(t, tt.selectable, tt.entry.selectableForLogout())
 		})
 	}
@@ -127,15 +122,6 @@ func TestDrivesForAccount(t *testing.T) {
 	assert.Contains(t, drives, driveid.MustCanonicalID("personal:alice@example.com"))
 	assert.Contains(t, drives, driveid.MustCanonicalID("business:alice@example.com"))
 	assert.Contains(t, drives, driveid.MustCanonicalID("sharepoint:alice@example.com:marketing:Docs"))
-}
-
-func TestPrintLoginSuccess_DoesNotPanic(t *testing.T) {
-	// Verify the print functions don't panic with various inputs.
-	var buf bytes.Buffer
-	require.NoError(t, printLoginSuccess(&buf, "personal", "user@outlook.com", "", "~/OneDrive"))
-	require.NoError(t, printLoginSuccess(&buf, "business", "alice@contoso.com", "Contoso Ltd", "~/OneDrive - Contoso"))
-	require.NoError(t, printLoginSuccess(&buf, "business", "bob@example.com", "", "~/OneDrive - Business"))
-	require.NoError(t, printLoginSuccess(&buf, "documentLibrary", "carol@example.com", "", "~/SP"))
 }
 
 // Validates: R-6.6.24

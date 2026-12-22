@@ -76,7 +76,7 @@ func seedConfiguredStatusDrives(t *testing.T, cfg *config.Config) {
 // queryLiveSyncState reads a state database through the querier status uses
 // for a configured drive, with no content filter and default verbosity.
 func queryLiveSyncState(ctx context.Context, statePath string, logger *slog.Logger) *syncStateInfo {
-	querier := &liveSyncStateQuerier{logger: logger, examplesLimit: defaultVisiblePaths}
+	querier := &liveSyncStateQuerier{logger: logger}
 
 	return querier.QuerySyncState(ctx, statePath, statusStoreRootDrive, syncdomain.ContentFilterConfig{})
 }

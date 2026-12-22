@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -23,9 +24,6 @@ import (
 // before the canonical ID is known. This solves the chicken-and-egg problem:
 // we need a token to call /me, but the token filename depends on /me results.
 const pendingTokenFile = ".token-pending.json"
-
-// graphDriveTypeDocumentLibrary is the Graph API drive type for SharePoint libraries.
-const graphDriveTypeDocumentLibrary = "documentLibrary"
 
 const (
 	httpScheme  = "http"
@@ -177,15 +175,6 @@ func discoverAccount(
 	driveType := primary.DriveType
 	logger.Info("discovered drive type", "drive_type", driveType)
 
-	// Warn on unknown drive types — don't block login, but flag it for debugging.
-	// Known types: "personal", "business", "documentLibrary" (SharePoint).
-	switch driveType {
-	case driveid.DriveTypePersonal, driveid.DriveTypeBusiness, graphDriveTypeDocumentLibrary:
-	default:
-		logger.Warn("unknown drive type from Graph API, proceeding anyway",
-			"drive_type", driveType)
-	}
-
 	primaryDriveID := primary.ID
 	logger.Info("discovered primary drive", "drive_id", primaryDriveID.String())
 
@@ -218,40 +207,23 @@ func discoverAccount(
 // printLoginSuccess prints the user-facing login output. Format differs
 // for personal vs. business accounts.
 func printLoginSuccess(w io.Writer, driveType, email, orgName, syncDir string) error {
-	switch driveType {
-	case driveid.DriveTypePersonal:
+	if driveType == driveid.DriveTypePersonal {
 		if err := writef(w, "Signed in as %s (personal account).\n", email); err != nil {
 			return err
 		}
 
 		return writeLoginNextSteps(w, syncDir)
-	case driveid.DriveTypeBusiness:
-		orgLabel := orgName
-		if orgLabel == "" {
-			orgLabel = "business account"
-		}
-
-		if err := writef(w, "Signed in as %s (%s).\n", email, orgLabel); err != nil {
-			return err
-		}
-		if err := writeLoginNextSteps(w, syncDir); err != nil {
-			return err
-		}
-		if err := writeln(w); err != nil {
-			return err
-		}
-		if err := writeln(w, "You also have access to SharePoint libraries."); err != nil {
-			return err
-		}
-
-		return writeln(w, "Run 'onedrive-go drive search <term>' to find and add them.")
-	default:
-		if err := writef(w, "Signed in as %s.\n", email); err != nil {
-			return err
-		}
-
-		return writeLoginNextSteps(w, syncDir)
 	}
+
+	if err := writef(w, "Signed in as %s (%s).\n", email, cmp.Or(orgName, "business account")); err != nil {
+		return err
+	}
+	if err := writeLoginNextSteps(w, syncDir); err != nil {
+		return err
+	}
+
+	return writef(w, "\nYou also have access to SharePoint libraries.\n"+
+		"Run 'onedrive-go drive search <term>' to find and add them.\n")
 }
 
 // writeLoginNextSteps says where files will go and how to start syncing, so

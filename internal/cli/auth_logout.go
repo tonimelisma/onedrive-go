@@ -42,8 +42,7 @@ func resolveLogoutAccountWithCatalog(
 	if err != nil {
 		return "", err
 	}
-	known := knownAccountViews(views)
-	if len(known) == 0 {
+	if len(views) == 0 {
 		return "", errors.New("no accounts configured — nothing to log out")
 	}
 
@@ -59,15 +58,15 @@ func resolveLogoutAccountWithCatalog(
 		)
 	}
 
-	if purge && len(known) == 1 {
-		return accountViewSelector(views, &known[0]), nil
+	if purge && len(views) == 1 {
+		return accountViewSelector(views, &views[0]), nil
 	}
 
 	return "", fmt.Errorf(
 		"no accounts with saved logins are available for plain logout.\n"+
 			"Retained data remains for:\n  %s\n"+
 			"Run 'onedrive-go logout --purge --account <email>' to remove retained state",
-		joinAccountViewSelectors(views, known),
+		joinAccountViewSelectors(views, views),
 	)
 }
 
@@ -149,7 +148,7 @@ func executeLogout(
 		result.Drives = append(result.Drives, cid.String())
 	}
 
-	removedToken, err := removeLogoutToken(ctx, w, stored, &target, affected, purge, logger)
+	removedToken, err := removeLogoutToken(ctx, w, &target, affected, purge, logger)
 	if err != nil {
 		return result, err
 	}
@@ -202,7 +201,6 @@ const tokenAlreadyRemovedFormat = "Token already removed for %s.\n"
 func removeLogoutToken(
 	ctx context.Context,
 	w io.Writer,
-	stored *config.Catalog,
 	target *accountTarget,
 	affected []driveid.CanonicalID,
 	purge bool,
@@ -212,13 +210,6 @@ func removeLogoutToken(
 	tokenCanonicalID := target.Account
 	if tokenCanonicalID.IsZero() {
 		tokenCanonicalID = canonicalIDForToken(account, affected)
-	}
-	if tokenCanonicalID.IsZero() {
-		storedCID, err := config.AccountCanonicalIDByEmail(stored, account)
-		if err != nil {
-			return driveid.CanonicalID{}, fmt.Errorf("finding the saved login of %s: %w", account, err)
-		}
-		tokenCanonicalID = storedCID
 	}
 
 	tokenPath := config.DriveTokenPath(tokenCanonicalID)
@@ -391,8 +382,7 @@ func drivesForAccount(cfg *config.Config, account string) []driveid.CanonicalID 
 // canonicalIDForToken picks a canonical ID to use for token path derivation.
 // SharePoint drives share the business token, so we prefer a non-sharepoint ID.
 // DriveTokenPath handles the SharePoint→business mapping internally. An
-// account that cannot form a business ID gives the zero ID on purpose: the
-// caller then finds the token through the catalog (removeLogoutToken).
+// account that cannot form a business ID gives the zero ID: it has no token.
 func canonicalIDForToken(account string, driveIDs []driveid.CanonicalID) driveid.CanonicalID {
 	for _, cid := range driveIDs {
 		if !cid.IsSharePoint() {

@@ -342,16 +342,6 @@ func (c *Catalog) SortedDriveKeys() []string {
 	return keys
 }
 
-func (c *Catalog) AccountByEmail(email string) (CatalogAccount, bool) {
-	for _, key := range c.SortedAccountKeys() {
-		account := c.Accounts[key]
-		if account.Email == email {
-			return account, true
-		}
-	}
-	return CatalogAccount{}, false
-}
-
 func (c *Catalog) DriveByCanonicalID(cid driveid.CanonicalID) (CatalogDrive, bool) {
 	if c == nil || cid.IsZero() {
 		return CatalogDrive{}, false
