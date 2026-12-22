@@ -3,6 +3,7 @@ package syncplan
 import (
 	"fmt"
 	"hash/fnv"
+	"maps"
 	"math/rand/v2"
 	"path"
 	"slices"
@@ -290,10 +291,7 @@ func planOrder(t *testing.T, plan *syncdomain.ActionPlan) []int {
 // apply carries out a plan on the model: its actions in dependency order,
 // then its held deletes, as a user confirming them would.
 func (s *pmState) apply(plan *syncdomain.ActionPlan) {
-	s.planned = make(map[string]pmSynced, len(s.baseline))
-	for key, row := range s.baseline {
-		s.planned[key] = row
-	}
+	s.rememberPlanned()
 	// A failed action's dependents are completed without running, as the
 	// engine retires them (completeSubtree), and replanned next pass.
 	failed := make([]bool, len(plan.Actions))
@@ -318,6 +316,11 @@ func (s *pmState) apply(plan *syncdomain.ActionPlan) {
 		}
 		deleteSyncedTree(s.baseline, held.Path)
 	}
+}
+
+// rememberPlanned keeps the baseline as the plan about to run saw it.
+func (s *pmState) rememberPlanned() {
+	s.planned = maps.Clone(s.baseline)
 }
 
 func (s *pmState) applyAction(a *syncdomain.Action) {
@@ -428,12 +431,16 @@ func (s *pmState) localMove(a *syncdomain.Action) {
 func (s *pmState) remoteMove(a *syncdomain.Action) {
 	at, _, found := s.remoteItem(a)
 	require.True(s.t, found, "remote move to %s: no remote item %s", a.Path, a.ItemID)
-	if _, taken := s.remote[a.Path]; taken && at != a.Path {
-		s.refusef("409: %s is taken on OneDrive", a.Path)
+	to, ok := s.remoteCreatePath(a.Path)
+	if !ok {
 		return
 	}
-	moveTree(s.remote, at, a.Path)
-	s.bumpRemote(a.Path)
+	if _, taken := s.remote[to]; taken && at != to {
+		s.refusef("409: %s is taken on OneDrive", to)
+		return
+	}
+	moveTree(s.remote, at, to)
+	s.bumpRemote(to)
 	s.moveSynced(a)
 }
 
@@ -495,10 +502,10 @@ func (s *pmState) createFolder(a *syncdomain.Action) {
 	s.putSynced(a.Path, pmSynced{id: remote.id, folder: true, inode: local.inode, etag: remote.etag})
 }
 
-// remoteCreatePath is where a create on OneDrive lands, as the executor
-// makes it (ResolveParentID): in the item the baseline has at the parent
+// remoteCreatePath is where a create or a move on OneDrive lands, as the
+// executor makes it (ResolveParentID): in the item the baseline has at the parent
 // path, by its ID, wherever OneDrive has that item now. A parent the baseline
-// lacks or OneDrive no longer has refuses the create.
+// lacks or OneDrive no longer has refuses it.
 func (s *pmState) remoteCreatePath(p string) (string, bool) {
 	dir := path.Dir(p)
 	if dir == "." {

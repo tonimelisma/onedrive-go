@@ -1024,6 +1024,7 @@ func (w *exWorld) localCaseCollisions() []string {
 // contents an upload replaced, which OneDrive keeps as versions.
 func (w *exWorld) applyPlan(plan *syncdomain.ActionPlan, refuse string) map[string]bool {
 	kept := map[string]bool{}
+	w.rememberPlanned()
 	failed := make([]bool, len(plan.Actions))
 	for _, i := range exPlanOrder(plan) {
 		a := &plan.Actions[i]
@@ -1144,6 +1145,8 @@ func (w *exWorld) applyAction(a *syncdomain.Action, kept map[string]bool) bool {
 		return true
 	}
 
+	require.FailNow(w.t, "the model does not carry out this action", actionLine(a))
+
 	return false
 }
 
@@ -1172,46 +1175,9 @@ func (w *exWorld) exDownload(a *syncdomain.Action) bool {
 	}
 	inode := uint64(w.next())
 	w.local[a.Path] = pmItem{content: src.content, inode: inode}
-	w.recordSynced(a.Path, pmSynced{id: src.id, localContent: src.content, remoteContent: src.content, inode: inode, etag: src.etag})
+	w.putSynced(a.Path, pmSynced{id: src.id, localContent: src.content, remoteContent: src.content, inode: inode, etag: src.etag})
 
 	return true
-}
-
-// moveSynced re-paths the moved item's baseline row and its subtree, as the
-// executor's commit does (commitMove): from where the baseline has the item,
-// looked up by its ID, not from the action's OldPath, which is the moving
-// side's path and differs from it where the two sides diverged.
-func (w *exWorld) moveSynced(a *syncdomain.Action) {
-	from := a.OldPath
-	if a.View != nil && a.View.Baseline != nil && a.View.Baseline.ItemID != "" {
-		for held, synced := range w.baseline {
-			if synced.id == a.View.Baseline.ItemID {
-				from = held
-			}
-		}
-	}
-	moveTree(w.baseline, from, a.Path)
-	// Rows made below a folder's local source, where it sat here before the
-	// move, follow it too while no other item has a row at that source
-	// (rowsMadeAtALocalMoveSource).
-	if row, moved := w.baseline[a.Path]; moved && row.folder && a.Type == syncdomain.ActionLocalMove &&
-		a.OldPath != from && a.OldPath != a.Path {
-		if occupant, taken := w.baseline[a.OldPath]; !taken || occupant.id == row.id {
-			moveTree(w.baseline, a.OldPath, a.Path)
-		}
-	}
-}
-
-// recordSynced records the item synced at p, as the executor's commit does:
-// the baseline keys a row by item ID, so a row the item had at another path
-// goes.
-func (w *exWorld) recordSynced(p string, row pmSynced) {
-	for held, synced := range w.baseline {
-		if held != p && synced.id == row.id {
-			delete(w.baseline, held)
-		}
-	}
-	w.baseline[p] = row
 }
 
 func (w *exWorld) localReplaceable(p string) bool {
@@ -1244,42 +1210,20 @@ func (w *exWorld) exUpload(a *syncdomain.Action, kept map[string]bool) bool {
 	at, existing, found := w.remoteItem(a)
 	id := existing.id
 	if a.ItemID == "" || !found {
-		parent, parentOK := w.remoteFolderAt(path.Dir(a.Path))
-		if !parentOK {
+		created, parentOK := w.remoteCreatePath(a.Path)
+		if !parentOK || !exFree(w.remote, false, created, "") {
 			return false
 		}
-		at = path.Join(parent, path.Base(a.Path))
-		if !exFree(w.remote, false, at, "") {
-			return false
-		}
+		at = created
 		id = "item-" + strconv.Itoa(w.next())
 	} else if existing.content != src.content {
 		kept[existing.content] = true
 	}
 	etag := w.next()
 	w.remote[at] = pmItem{id: id, content: src.content, etag: etag}
-	w.recordSynced(a.Path, pmSynced{id: id, localContent: src.content, remoteContent: src.content, inode: src.inode, etag: etag})
+	w.putSynced(a.Path, pmSynced{id: id, localContent: src.content, remoteContent: src.content, inode: src.inode, etag: etag})
 
 	return true
-}
-
-// remoteFolderAt finds the folder at dir on OneDrive, which resolves a path as
-// it compares names.
-func (w *exWorld) remoteFolderAt(dir string) (string, bool) {
-	if dir == "." || dir == "" {
-		return "", true
-	}
-	if item, ok := w.remote[dir]; ok {
-		return dir, item.folder
-	}
-	key := namekey.OfPath(dir)
-	for held, item := range w.remote {
-		if namekey.OfPath(held) == key {
-			return held, item.folder
-		}
-	}
-
-	return "", false
 }
 
 // exLocalDelete removes a file only while it holds the synced content, and a
@@ -1413,11 +1357,10 @@ func (w *exWorld) exLocalMove(a *syncdomain.Action) bool {
 
 func (w *exWorld) exRemoteMove(a *syncdomain.Action) bool {
 	at, _, found := w.remoteItem(a)
-	parent, parentOK := w.remoteFolderAt(path.Dir(a.Path))
+	to, parentOK := w.remoteCreatePath(a.Path)
 	if !found || !parentOK {
 		return false
 	}
-	to := path.Join(parent, path.Base(a.Path))
 	if strings.HasPrefix(to, at+"/") || !exFree(w.remote, false, to, at) {
 		return false
 	}
@@ -1446,11 +1389,11 @@ func (w *exWorld) exRemoteFolderCreate(a *syncdomain.Action) bool {
 	// The executor creates the folder by its parent and name and adopts a
 	// folder OneDrive already has there (createRemoteFolder): the item ID the
 	// action carries from the baseline names nothing it creates.
-	parent, parentOK := w.remoteFolderAt(path.Dir(a.Path))
+	created, parentOK := w.remoteCreatePath(a.Path)
 	if !parentOK {
 		return false
 	}
-	at, found := w.remoteEntryAt(path.Join(parent, path.Base(a.Path)))
+	at, found := w.remoteEntryAt(created)
 	remote := w.remote[at]
 	if found && !remote.folder {
 		return false
@@ -1459,7 +1402,7 @@ func (w *exWorld) exRemoteFolderCreate(a *syncdomain.Action) bool {
 		remote = pmItem{id: "item-" + strconv.Itoa(w.next()), folder: true, etag: w.next()}
 		w.remote[at] = remote
 	}
-	w.recordSynced(a.Path, pmSynced{id: remote.id, folder: true, inode: local.inode, etag: remote.etag})
+	w.putSynced(a.Path, pmSynced{id: remote.id, folder: true, inode: local.inode, etag: remote.etag})
 
 	return true
 }
@@ -1504,7 +1447,7 @@ func (w *exWorld) exLocalFolderCreate(a *syncdomain.Action) bool {
 		local = pmItem{folder: true, inode: uint64(w.next())}
 		w.local[a.Path] = local
 	}
-	w.recordSynced(a.Path, pmSynced{id: remote.id, folder: true, inode: local.inode, etag: remote.etag})
+	w.putSynced(a.Path, pmSynced{id: remote.id, folder: true, inode: local.inode, etag: remote.etag})
 
 	return true
 }
@@ -1517,12 +1460,13 @@ func (w *exWorld) exBaselineUpdate(a *syncdomain.Action) bool {
 	}
 	remote, remoteOK := w.remote[a.Path]
 	local, localOK := w.local[a.Path]
-	if !remoteOK || !localOK {
-		return false
-	}
+	// The executor reads neither side here, so a plan that records an entry
+	// a side does not have is wrong, not refused.
+	require.True(w.t, remoteOK && localOK, "%s records an entry not on both sides (OneDrive %v, here %v)",
+		actionLine(a), remoteOK, localOK)
 	// The store keys the row by item ID: a row the item had at another
-	// path goes (recordSynced).
-	w.recordSynced(a.Path, pmSynced{
+	// path goes (putSynced).
+	w.putSynced(a.Path, pmSynced{
 		id: remote.id, folder: remote.folder, localContent: local.content, remoteContent: remote.content,
 		inode: local.inode, etag: remote.etag,
 	})
