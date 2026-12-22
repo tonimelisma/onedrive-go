@@ -82,6 +82,24 @@ type controlOwnerProbe struct {
 	client *controlSocketClient
 }
 
+// controlRequestError is a request to the running sync that failed, on the
+// local control socket: commandErrorText words it as that, not as a failure to
+// reach OneDrive.
+type controlRequestError struct{ err error }
+
+func (e *controlRequestError) Error() string { return e.err.Error() }
+
+func (e *controlRequestError) Unwrap() error { return e.err }
+
+// controlRequestFailed marks err, if there is one, as a controlRequestError.
+func controlRequestFailed(err error) error {
+	if err == nil {
+		return nil
+	}
+
+	return &controlRequestError{err: err}
+}
+
 type controlDaemonError struct {
 	statusCode int
 	code       synccontrol.ErrorCode
@@ -116,8 +134,11 @@ func probeControlOwner(ctx context.Context, logger *slog.Logger) (controlOwnerPr
 		attrs = append(attrs, slog.Any("error", err))
 	}
 	logger.Debug("looked for a running sync", attrs...)
+	if probe.state == controlOwnerStatePathUnavailable {
+		return probe, err
+	}
 
-	return probe, err
+	return probe, controlRequestFailed(err)
 }
 
 // askControlOwner asks whoever holds the control socket what it is.
@@ -281,7 +302,10 @@ func (c *controlSocketClient) confirmDeletes(ctx context.Context, request syncco
 
 func (c *controlSocketClient) getJSON(ctx context.Context, path string, timeout time.Duration, target any) (err error) {
 	started := time.Now()
-	defer func() { c.logRequest(http.MethodGet, path, started, err) }()
+	defer func() {
+		c.logRequest(http.MethodGet, path, started, err)
+		err = controlRequestFailed(err)
+	}()
 
 	requestCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
@@ -309,7 +333,10 @@ func (c *controlSocketClient) postJSONInto(
 	target any,
 ) (err error) {
 	started := time.Now()
-	defer func() { c.logRequest(http.MethodPost, path, started, err) }()
+	defer func() {
+		c.logRequest(http.MethodPost, path, started, err)
+		err = controlRequestFailed(err)
+	}()
 
 	requestCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
@@ -328,9 +355,6 @@ func (c *controlSocketClient) postJSONInto(
 	return decodeControlJSONResponse(resp, target)
 }
 
-// readControlErrorResponse reads an owner's `{status, code, message}` error
-// answer, closes the body, and returns it as a controlDaemonError. An answer
-// that is not that shape is an internal_error carrying what went wrong.
 // logRequest records a request to the running sync once it was answered, or
 // was not.
 func (c *controlSocketClient) logRequest(method, path string, started time.Time, err error) {
@@ -345,6 +369,9 @@ func (c *controlSocketClient) logRequest(method, path string, started time.Time,
 	c.logger.Debug("control request done", attrs...)
 }
 
+// readControlErrorResponse reads an owner's `{status, code, message}` error
+// answer, closes the body, and returns it as a controlDaemonError. An answer
+// that is not that shape is an internal_error carrying what went wrong.
 func readControlErrorResponse(resp *http.Response) error {
 	var decoded synccontrol.MutationResponse
 	decodeErr := json.NewDecoder(resp.Body).Decode(&decoded)

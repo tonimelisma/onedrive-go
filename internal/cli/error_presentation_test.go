@@ -10,6 +10,7 @@ import (
 	"io"
 	"io/fs"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -20,6 +21,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/tonimelisma/onedrive-go/internal/graph"
+	"github.com/tonimelisma/onedrive-go/internal/synccontrol"
 )
 
 func graphNotFound() error {
@@ -341,4 +343,55 @@ func TestCommandErrorText_SignInOutcomesSayRunLoginAgain(t *testing.T) {
 	assert.Equal(t,
 		"Error: the sign-in code expired before sign-in finished. Run 'onedrive-go login' again to get a new code.",
 		commandErrorText(fmt.Errorf("authenticate account: device login: %w", graph.ErrLoginCodeExpired), true))
+}
+
+// Validates: R-6.6.26
+//
+// A read-only window answers 403 like a denied item, but it passes by
+// itself: the user is told to wait, not to check who may open the item.
+func TestCommandErrorText_AReadOnlyWindowIsNotADeniedItem(t *testing.T) {
+	t.Parallel()
+
+	text := commandErrorText(newRemoteOpError("listing", "/Docs", &graph.GraphError{
+		StatusCode: http.StatusForbidden, Code: "accessDenied", InnerCodes: []string{"serviceReadOnly"}, Err: graph.ErrForbidden,
+	}), false)
+
+	assert.Equal(t, "Error: OneDrive is temporarily read-only for this account. Try again later.", text)
+}
+
+// Validates: R-6.6.26
+//
+// The control socket is local: its failures name the running sync, never
+// OneDrive or the network.
+func TestCommandErrorText_AControlSocketFailureNamesTheRunningSync(t *testing.T) {
+	t.Parallel()
+
+	refused := &net.OpError{Op: "dial", Net: "unix", Err: os.NewSyscallError("connect", syscall.EACCES)}
+	tests := []struct {
+		name string
+		err  error
+		want string
+	}{
+		{
+			name: "no permission", err: refused,
+			want: "Error: A running sync's control socket could not be used: permission denied. " +
+				"Run the command as the user who started that sync, or stop that sync first.",
+		},
+		{
+			name: "no answer in time", err: context.DeadlineExceeded,
+			want: "Error: A running sync did not answer in time. Try again in a moment, or stop that sync first.",
+		},
+		{
+			name: "the sync's own refusal", err: &controlDaemonError{code: synccontrol.ErrorInternal, message: "capture failed"},
+			want: "Error: probe control owner: internal_error: capture failed",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			err := fmt.Errorf("probe control owner: %w", controlRequestFailed(tt.err))
+			assert.Equal(t, tt.want, commandErrorText(err, false))
+		})
+	}
 }

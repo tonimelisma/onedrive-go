@@ -17,11 +17,6 @@ const (
 	perfCaptureMaxDuration     = 60 * time.Second
 )
 
-// perfCaptureUnavailableMessage is the error for a sync owner the capture
-// cannot reach: one that did not answer the probe, or a state the probe does
-// not know.
-const perfCaptureUnavailableMessage = "live perf capture unavailable; check logs"
-
 func newPerfCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:         "perf",
@@ -82,14 +77,9 @@ func runPerfCapture(cmd *cobra.Command, _ []string) error {
 	if err != nil {
 		return fmt.Errorf("probe active sync owner: %w", err)
 	}
-	switch probe.state {
-	case controlOwnerStateNoSocket:
+	// The probe reports every other state without a client as an error.
+	if probe.state == controlOwnerStateNoSocket {
 		return errors.New("no active sync owner; check logs for historical performance summaries")
-	case controlOwnerStatePathUnavailable, controlOwnerStateProbeFailed, controlOwnerStateUnresponsive:
-		return errors.New(perfCaptureUnavailableMessage)
-	case controlOwnerStateWatchOwner, controlOwnerStateOneShotOwner:
-	default:
-		return errors.New(perfCaptureUnavailableMessage)
 	}
 
 	response, err := probe.client.capturePerf(cmd.Context(), synccontrol.PerfCaptureRequest{
