@@ -136,7 +136,7 @@ func replacedByAComposedMove(
 		return makesHereAFolderTheMoveBrings(action, moved)
 	case syncdomain.ActionLocalDelete:
 		// The folder SQLite read as another one than the item OneDrive
-		// moved away is the item (madeAgainWhereOneDriveRespelledIt).
+		// moved away is the item (madeAgainWhereOneDriveKeptIt).
 		return placed(action.ItemID)
 	case syncdomain.ActionLocalMove, syncdomain.ActionRemoteMove:
 		return false

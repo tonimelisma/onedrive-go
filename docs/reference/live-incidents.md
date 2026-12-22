@@ -72,6 +72,7 @@ the product fix and the broader tests named, not on a dedicated test.
 | LI-20261221-31 | Two folders moved into each other here and made again never moved on OneDrive | fixed | product bug | 2026-12-22 | no |
 | LI-20261221-32 | A folder making way for a new one was sent into a folder OneDrive had respelled, which had no synced row there | fixed | product bug | 2026-12-22 | no |
 | LI-20261221-33 | A file saved under the name of a folder moved away here held the folder when OneDrive's nesting won | fixed | product bug | 2026-12-22 | no |
+| LI-20261221-34 | A folder made again here with a new file in it held the move of the folder above it | fixed | product bug | 2026-12-22 | no |
 | LI-20261221-30 | A file leaving a moving folder for the path of a file that follows the folder closed a cycle dropped on every pass | fixed | product bug | 2026-12-21 | no |
 | LI-20261221-40 | A folder OneDrive moved to the path of a folder replaced with a file here was deleted for the file | fixed | product bug | 2026-12-22 | no |
 | LI-20261221-19 | A file OneDrive made where a file moved away here was planned for deletion with its folder | fixed | product bug | 2026-12-21 | no |
@@ -315,6 +316,22 @@ the product fix and the broader tests named, not on a dedicated test.
 - Fix: a baseline update that carries an old path is a re-key whatever that
   path is (`TestRunOnce_ARekeyOntoItsOwnPathRecordsNoUnseenEdit`,
   `TestPublicationMutation_ARekeyRecordsNoUnseenEdit`).
+
+## LI-20261221-34: A folder made again here with a new file in it held the move of the folder above it
+
+- Seen: seeds 3830025 and 4210213 of `TestModel_CrashAtSeededPointsRecovers`,
+  and 3830025 of `TestRunOnce_RandomizedBidirectionalEditsConverge`, in Linux
+  seed sweeps of 2026-12-21: "sync did not converge".
+- Evidence: the delete of the folder here failed on every pass with "folder
+  still contains files that are not on OneDrive".
+- Cause: here `docs/q` was made again with a new `notes.txt` in it, its old
+  one moved out, while OneDrive renamed `docs`. SQLite reads the new `q` as
+  another folder than the synced one, so the plan deleted it and made it
+  again below the new name; the delete refuses new files, whose upload waited
+  for the rename, which waited for the delete.
+- Fix: a folder made again at its path goes along when OneDrive moves the
+  folder it is in (`madeAgainWhereOneDriveKeptIt`, `carriedWithItsParent`,
+  `TestRunOnce_AFolderMadeAgainHereFollowsTheFolderOneDriveMoved`).
 
 ## LI-20261221-33: A file saved under the name of a folder moved away here held the folder when OneDrive's nesting won
 

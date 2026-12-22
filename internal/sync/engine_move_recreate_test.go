@@ -4735,6 +4735,45 @@ func TestRunOnce_AFileRenamedHereOntoAFileDeletedHereWhileOneDriveRespelledIt(t 
 	requireScenarioQuietPlan(t, eng)
 }
 
+// Validates: R-2.17.1, R-2.17.6
+//
+// Here docs/notes.txt moved out of docs/q to docs/kept.txt, and q was made
+// again with a new notes.txt in it, while OneDrive renamed docs to papers. q
+// is at its path under the folder it was in on both sides, so it follows
+// docs. Read as a q to delete and another to make at papers/q, the delete
+// was refused on every pass for the new notes.txt, whose upload waited for
+// the move of docs, which waited for the delete (model test seeds 3830025 and
+// 4210213).
+func TestRunOnce_AFolderMadeAgainHereFollowsTheFolderOneDriveMoved(t *testing.T) {
+	t.Parallel()
+
+	remote := newMoveScenarioRemote(driveid.New(syncfixture.EngineTestDriveID))
+	remote.addFolder("item-docs", "root", "docs")
+	remote.addFolder("item-q", "item-docs", "q")
+	remote.addFile(t, "item-notes", "item-q", "notes.txt", "notes\n")
+	eng, syncRoot, logs := newRecreateScenarioEngine(t, remote)
+	downloadsBefore := remote.downloads
+
+	local := scenarioLocalPath(syncRoot)
+	require.NoError(t, os.Rename(local("docs/q/notes.txt"), local("docs/kept.txt")))
+	require.NoError(t, os.Rename(local("docs/q"), local("old-q")))
+	require.NoError(t, os.Mkdir(local("docs/q"), 0o700))
+	require.NoError(t, os.Remove(local("old-q")))
+	syncfixture.WriteLocalFile(t, syncRoot, "docs/q/notes.txt", "written anew\n")
+	remote.moveAt(t, "docs", "papers")
+
+	runScenarioUntilDone(t, eng)
+	want := map[string]string{"papers": "/", "papers/q": "/", "papers/q/notes.txt": "written anew\n", "papers/kept.txt": "notes\n"}
+	assert.Equal(t, want, remote.tree(), "OneDrive")
+	assert.Equal(t, want, harnessLocalTree(t, syncRoot), "this computer")
+	assert.Equal(t, "papers/q", remote.pathOf("item-q"))
+	assert.Equal(t, "papers/kept.txt", remote.pathOf("item-notes"))
+	assert.Empty(t, remote.deletes, "nothing is deleted on OneDrive")
+	assert.Equal(t, downloadsBefore, remote.downloads)
+	assert.NotContains(t, logs.String(), "folder still contains files")
+	requireScenarioQuietPlan(t, eng)
+}
+
 // Validates: R-2.17.6, R-2.17.2
 //
 // Here archive moved into docs and a file was saved under its name, while

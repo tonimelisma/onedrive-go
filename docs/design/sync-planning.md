@@ -610,12 +610,18 @@ folder's, so the local move carries the folder the plan saw as `MovedLocal`,
 which the worker checks instead. The same holds the other way round: a folder
 made again here at its very path, whose path OneDrive respelled, itself or a
 folder above it, is renamed as OneDrive has it
-(`madeAgainWhereOneDriveRespelledIt`). Read as an `x` to delete and an `X` to
+(`madeAgainWhereOneDriveKeptIt`). Read as an `x` to delete and an `X` to
 make, that plan can't run on a disk that takes both for one name, where `x`
 holds the name `X` on every pass (model test seed 360159,
-`TestRunOnce_AFolderMadeAgainHereFollowsOneDrivesRespelling`). Moved by OneDrive
-to a path of another name, such a folder is made there, its entries move into
-it and the old one is deleted, which works on any disk. When a file's content changed too, it is not
+`TestRunOnce_AFolderMadeAgainHereFollowsOneDrivesRespelling`). Nor does a
+folder made again here part from the folder it is in: when OneDrive moved that
+folder, or one above it, it goes along (`carriedWithItsParent`). Read as a
+folder to delete and another to make at the new path, the delete was refused
+on every pass once the folder made again held a new file (model test seeds
+3830025 and 4210213,
+`TestRunOnce_AFolderMadeAgainHereFollowsTheFolderOneDriveMoved`). Moved itself
+by OneDrive to a path of another name, such a folder is made there, its entries
+move into it and the old one is deleted, which works on any disk. When a file's content changed too, it is not
 proven the item, and the plan is `ActionRemoteDelete` of `edit.txt` and
 `ActionUpload` of `EDIT.txt`. Uploads replace on name conflict, so an upload that ran first
 would overwrite the old item in place and the delete would then remove the new
