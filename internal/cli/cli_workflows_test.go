@@ -538,6 +538,26 @@ func TestRecycleBinEmpty_CountsOneFailedItemInTheSingular(t *testing.T) {
 	assert.Equal(t, "Permanently deleting 1 item...\n  Failed to delete \"old.txt\": gone wrong\n", out.String())
 }
 
+// --quiet leaves out the progress lines and keeps the items that failed.
+//
+// Validates: R-1.9.3
+func TestRecycleBinEmpty_QuietStillNamesTheItemsThatFailed(t *testing.T) {
+	setTestDriveHome(t)
+
+	var out bytes.Buffer
+	cc := newCommandContext(&out, filepath.Join(t.TempDir(), "config.toml"))
+	cc.Flags.Quiet = true
+	err := runRecycleBinEmptyWithFactory(t.Context(), cc, true, func(context.Context) (recycleBinSession, error) {
+		return &mockRecycleBinSession{
+			items:              []graph.Item{{ID: "item-1", Name: "old.txt"}},
+			permanentDeleteErr: errors.New("gone wrong"),
+		}, nil
+	})
+
+	require.Error(t, err)
+	assert.Equal(t, "  Failed to delete \"old.txt\": gone wrong\n", out.String())
+}
+
 // twinAddressAccounts seeds a personal and a work or school account at one
 // address, each with a saved login and one configured drive of its own, and
 // returns the config path and the two accounts.

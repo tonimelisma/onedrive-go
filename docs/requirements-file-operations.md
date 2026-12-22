@@ -81,8 +81,8 @@ When the user runs `cp <src> <dst>`, the system shall perform a server-side asyn
 
 ## R-1.9 Recycle Bin [verified]
 
-- R-1.9.1: When the user runs `recycle-bin list`, the system shall list items in the recycle bin. [verified]
+- R-1.9.1: When the user runs `recycle-bin list`, the system shall list the items in the recycle bin with the time each was last modified; Microsoft Graph has no field for the time of deletion. [verified]
 - R-1.9.2: When the user runs `recycle-bin restore <id>`, the system shall restore the item. [verified]
-- R-1.9.3: When the user runs `recycle-bin empty`, the system shall permanently delete all recycled items. [verified]
+- R-1.9.3: When the user runs `recycle-bin empty`, the system shall permanently delete all recycled items, and name each one it could not delete, under `--quiet` too. [verified]
 - R-1.9.4: When `--json` is passed, `recycle-bin list` and `recycle-bin restore` shall output structured JSON. [verified]
 - R-1.9.5: The recycle-bin help shall say the commands need a work, school or SharePoint drive, because Microsoft Graph offers no recycle bin API for personal accounts. [verified]

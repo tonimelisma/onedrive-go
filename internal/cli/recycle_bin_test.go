@@ -20,6 +20,10 @@ func TestPrintRecycleBinTable_Empty(t *testing.T) {
 	assert.Equal(t, "Recycle bin is empty\n", buf.String())
 }
 
+// OneDrive reports when an item was last modified, not when it was deleted, so
+// the listing does not claim the latter.
+//
+// Validates: R-1.9.1
 func TestPrintRecycleBinTable_Items(t *testing.T) {
 	t.Parallel()
 
@@ -48,7 +52,8 @@ func TestPrintRecycleBinTable_Items(t *testing.T) {
 	assert.Contains(t, output, "NAME")
 	assert.Contains(t, output, "SIZE")
 	assert.Contains(t, output, "TYPE")
-	assert.Contains(t, output, "DELETED")
+	assert.Contains(t, output, "MODIFIED")
+	assert.NotContains(t, output, "DELETED")
 	assert.Contains(t, output, "ID")
 	assert.Contains(t, output, "deleted-file.txt")
 	assert.Contains(t, output, "file")
@@ -57,6 +62,7 @@ func TestPrintRecycleBinTable_Items(t *testing.T) {
 	assert.Contains(t, output, "id-1")
 }
 
+// Validates: R-1.9.4
 func TestPrintRecycleBinJSON(t *testing.T) {
 	t.Parallel()
 
@@ -79,6 +85,8 @@ func TestPrintRecycleBinJSON(t *testing.T) {
 	assert.Contains(t, output, `"name": "file.txt"`)
 	assert.Contains(t, output, `"id": "id-1"`)
 	assert.Contains(t, output, `"type": "file"`)
+	assert.Contains(t, output, `"modified": "2024-06-15T10:30:00Z"`)
+	assert.NotContains(t, output, `"deleted"`)
 }
 
 // Validates: R-1.9
@@ -122,11 +130,11 @@ func TestRecycleBinRestoreJSONOutput(t *testing.T) {
 
 	var buf bytes.Buffer
 	err := writeJSONDocument(&buf, recycleBinJSONItem{
-		ID:      "item-restored-1",
-		Name:    "recovered-file.txt",
-		Size:    2048,
-		Type:    "file",
-		Deleted: "2024-06-15T10:30:00Z",
+		ID:       "item-restored-1",
+		Name:     "recovered-file.txt",
+		Size:     2048,
+		Type:     "file",
+		Modified: "2024-06-15T10:30:00Z",
 	})
 	require.NoError(t, err)
 
@@ -136,7 +144,7 @@ func TestRecycleBinRestoreJSONOutput(t *testing.T) {
 	assert.Equal(t, "recovered-file.txt", decoded.Name)
 	assert.Equal(t, int64(2048), decoded.Size)
 	assert.Equal(t, "file", decoded.Type)
-	assert.Equal(t, "2024-06-15T10:30:00Z", decoded.Deleted)
+	assert.Equal(t, "2024-06-15T10:30:00Z", decoded.Modified)
 }
 
 // Validates: R-1.9.4
@@ -145,11 +153,11 @@ func TestRecycleBinRestoreJSONOutput_Folder(t *testing.T) {
 
 	var buf bytes.Buffer
 	err := writeJSONDocument(&buf, recycleBinJSONItem{
-		ID:      "folder-restored-1",
-		Name:    "recovered-folder",
-		Size:    0,
-		Type:    "folder",
-		Deleted: "2024-06-14T08:00:00Z",
+		ID:       "folder-restored-1",
+		Name:     "recovered-folder",
+		Size:     0,
+		Type:     "folder",
+		Modified: "2024-06-14T08:00:00Z",
 	})
 	require.NoError(t, err)
 
