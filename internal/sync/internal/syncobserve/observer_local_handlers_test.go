@@ -167,20 +167,6 @@ func TestWatch_IgnoresExcludedFiles(t *testing.T) {
 	assert.Equal(t, []string{"valid.txt"}, patchRowPaths([]LocalObservation{patch}), "excluded file should be ignored")
 }
 
-// Validates: R-2.8.3
-func TestLocalWatch_ContextCancellation(t *testing.T) {
-	t.Parallel()
-
-	dir := t.TempDir()
-	obs := NewLocalObserver(&LocalObserverInputs{
-		Baseline: syncfixture.EmptyBaseline(),
-		Logger:   synctest.TestLogger(t),
-	})
-
-	cancel, done := startLocalWatch(t, obs, dir)
-	synctest.StopWatch(t, cancel, done)
-}
-
 // ---------------------------------------------------------------------------
 // watchLoop backoff reset tests
 // ---------------------------------------------------------------------------

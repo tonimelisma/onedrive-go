@@ -42,35 +42,22 @@ func TestSocketIOEndpoint_Success(t *testing.T) {
 	assert.Equal(t, time.Date(2026, 4, 4, 18, 30, 0, 0, time.UTC), endpoint.ExpirationTime)
 }
 
-func TestSocketIOEndpoint_InvalidNotificationURL(t *testing.T) {
+func TestSocketIOEndpoint_RefusesAnUnusableNotificationURL(t *testing.T) {
 	t.Parallel()
 
-	srv := newGraphServer(t, http.StatusOK, `{
-		"id": "opaque-subscription-id",
-		"notificationUrl": "http://not-https.example.com/socket"
-	}`, graphServerOptions{
-		contentType: "application/json",
-	})
-	t.Cleanup(srv.Close)
+	tests := []struct{ body, want string }{
+		{`{"id": "opaque-subscription-id"}`, "missing notificationUrl"},
+		{
+			`{"id": "opaque-subscription-id", "notificationUrl": "http://not-https.example.com/socket"}`,
+			"invalid socket.io notification URL",
+		},
+	}
+	for _, tt := range tests {
+		srv := newGraphServer(t, http.StatusOK, tt.body, graphServerOptions{contentType: "application/json"})
+		t.Cleanup(srv.Close)
 
-	client := newTestClient(t, srv.URL)
-	_, err := client.SocketIOEndpoint(t.Context(), driveid.New("drive-123"))
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "invalid socket.io notification URL")
-}
-
-func TestSocketIOEndpoint_MissingNotificationURL(t *testing.T) {
-	t.Parallel()
-
-	srv := newGraphServer(t, http.StatusOK, `{
-		"id": "opaque-subscription-id"
-	}`, graphServerOptions{
-		contentType: "application/json",
-	})
-	t.Cleanup(srv.Close)
-
-	client := newTestClient(t, srv.URL)
-	_, err := client.SocketIOEndpoint(t.Context(), driveid.New("drive-123"))
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "missing notificationUrl")
+		_, err := newTestClient(t, srv.URL).SocketIOEndpoint(t.Context(), driveid.New("drive-123"))
+		require.Error(t, err, tt.want)
+		assert.Contains(t, err.Error(), tt.want)
+	}
 }

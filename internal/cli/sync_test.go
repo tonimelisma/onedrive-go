@@ -718,130 +718,66 @@ sync_dir = %q
 	assert.Contains(t, err.Error(), "watch mode does not support dry-run")
 }
 
-func TestRunSyncCommand_FailsLoudlyWhenControlSocketPathCannotBeDerivedForOneShot(t *testing.T) {
-	setTestDriveHome(t)
-
-	cfgPath := filepath.Join(t.TempDir(), "config.toml")
-	syncDir := t.TempDir()
-	configBody := fmt.Sprintf(`
-["personal:test@example.com"]
-sync_dir = %q
-`, syncDir)
-	require.NoError(t, os.WriteFile(cfgPath, []byte(configBody), 0o600))
-
-	t.Setenv("XDG_DATA_HOME", filepath.Join(t.TempDir(), strings.Repeat("very-long-control-root-", 8)))
-	t.Setenv("TMPDIR", filepath.Join(t.TempDir(), strings.Repeat("very-long-runtime-root-", 8)))
-
-	cc := &CLIContext{
-		Logger:       slog.New(slog.DiscardHandler),
-		OutputWriter: io.Discard,
-		StatusWriter: io.Discard,
-		CfgPath:      cfgPath,
+func TestRunSyncCommand_FailsLoudlyWhenControlSocketPathCannotBeDerived(t *testing.T) {
+	tests := []struct {
+		name   string
+		config string
+		opts   syncCommandOptions
+	}{
+		{name: "one pass", opts: syncCommandOptions{Mode: syncdomain.SyncBidirectional}},
+		{name: "a dry run", config: "dry_run = true\n", opts: syncCommandOptions{Mode: syncdomain.SyncBidirectional}},
+		{name: "a watch", opts: syncCommandOptions{Mode: syncdomain.SyncBidirectional, Watch: true}},
 	}
-	called := false
-	cc.seams.syncRunOnce = func(
-		context.Context,
-		*config.Holder,
-		[]*config.ResolvedDrive,
-		syncdomain.SyncMode,
-		syncengine.RunOptions,
-		*slog.Logger,
-		string,
-	) multisync.RunOnceResult {
-		called = true
-		return multisync.RunOnceResult{}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			setTestDriveHome(t)
+
+			cfgPath := filepath.Join(t.TempDir(), "config.toml")
+			configBody := fmt.Sprintf("%s[\"personal:test@example.com\"]\nsync_dir = %q\n", tt.config, t.TempDir())
+			require.NoError(t, os.WriteFile(cfgPath, []byte(configBody), 0o600))
+
+			t.Setenv("XDG_DATA_HOME", filepath.Join(t.TempDir(), strings.Repeat("very-long-control-root-", 8)))
+			t.Setenv("TMPDIR", filepath.Join(t.TempDir(), strings.Repeat("very-long-runtime-root-", 8)))
+
+			cc := &CLIContext{
+				Logger:       slog.New(slog.DiscardHandler),
+				OutputWriter: io.Discard,
+				StatusWriter: io.Discard,
+				CfgPath:      cfgPath,
+			}
+			started := false
+			cc.seams.syncRunOnce = func(
+				context.Context,
+				*config.Holder,
+				[]*config.ResolvedDrive,
+				syncdomain.SyncMode,
+				syncengine.RunOptions,
+				*slog.Logger,
+				string,
+			) multisync.RunOnceResult {
+				started = true
+				return multisync.RunOnceResult{}
+			}
+			cc.seams.syncWatch = func(
+				context.Context,
+				*config.Holder,
+				[]string,
+				syncdomain.SyncMode,
+				syncengine.WatchOptions,
+				*slog.Logger,
+				io.Writer,
+				string,
+			) error {
+				started = true
+				return nil
+			}
+
+			err := runSyncCommand(t.Context(), cc, tt.opts)
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), "resolve control socket path")
+			assert.False(t, started, "nothing may start when the socket path is impossible")
+		})
 	}
-
-	err := runSyncCommand(t.Context(), cc, syncCommandOptions{Mode: syncdomain.SyncBidirectional})
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "resolve control socket path")
-	assert.False(t, called, "one-shot sync owner must stop before engine startup when the socket path is impossible")
-}
-
-func TestRunSyncCommand_DryRunFailsWhenControlSocketPathCannotBeDerived(t *testing.T) {
-	setTestDriveHome(t)
-
-	cfgPath := filepath.Join(t.TempDir(), "config.toml")
-	syncDir := t.TempDir()
-	configBody := fmt.Sprintf(`
-dry_run = true
-
-["personal:test@example.com"]
-sync_dir = %q
-`, syncDir)
-	require.NoError(t, os.WriteFile(cfgPath, []byte(configBody), 0o600))
-
-	t.Setenv("XDG_DATA_HOME", filepath.Join(t.TempDir(), strings.Repeat("very-long-control-root-", 8)))
-	t.Setenv("TMPDIR", filepath.Join(t.TempDir(), strings.Repeat("very-long-runtime-root-", 8)))
-
-	cc := &CLIContext{
-		Logger:       slog.New(slog.DiscardHandler),
-		OutputWriter: io.Discard,
-		StatusWriter: io.Discard,
-		CfgPath:      cfgPath,
-	}
-	called := false
-	cc.seams.syncRunOnce = func(
-		context.Context,
-		*config.Holder,
-		[]*config.ResolvedDrive,
-		syncdomain.SyncMode,
-		syncengine.RunOptions,
-		*slog.Logger,
-		string,
-	) multisync.RunOnceResult {
-		called = true
-		return multisync.RunOnceResult{}
-	}
-
-	err := runSyncCommand(t.Context(), cc, syncCommandOptions{Mode: syncdomain.SyncBidirectional})
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "resolve control socket path")
-	assert.False(t, called)
-}
-
-func TestRunSyncCommand_FailsLoudlyWhenControlSocketPathCannotBeDerivedForWatch(t *testing.T) {
-	setTestDriveHome(t)
-
-	cfgPath := filepath.Join(t.TempDir(), "config.toml")
-	syncDir := t.TempDir()
-	configBody := fmt.Sprintf(`
-["personal:test@example.com"]
-sync_dir = %q
-`, syncDir)
-	require.NoError(t, os.WriteFile(cfgPath, []byte(configBody), 0o600))
-
-	t.Setenv("XDG_DATA_HOME", filepath.Join(t.TempDir(), strings.Repeat("very-long-control-root-", 8)))
-	t.Setenv("TMPDIR", filepath.Join(t.TempDir(), strings.Repeat("very-long-runtime-root-", 8)))
-
-	cc := &CLIContext{
-		Logger:       slog.New(slog.DiscardHandler),
-		OutputWriter: io.Discard,
-		StatusWriter: io.Discard,
-		CfgPath:      cfgPath,
-	}
-	called := false
-	cc.seams.syncWatch = func(
-		context.Context,
-		*config.Holder,
-		[]string,
-		syncdomain.SyncMode,
-		syncengine.WatchOptions,
-		*slog.Logger,
-		io.Writer,
-		string,
-	) error {
-		called = true
-		return nil
-	}
-
-	err := runSyncCommand(t.Context(), cc, syncCommandOptions{
-		Mode:  syncdomain.SyncBidirectional,
-		Watch: true,
-	})
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "resolve control socket path")
-	assert.False(t, called, "watch sync owner must stop before daemon startup when the socket path is impossible")
 }
 
 func TestRunSyncCommand_PassesPausedInvalidDriveToRunnerAsPaused(t *testing.T) {

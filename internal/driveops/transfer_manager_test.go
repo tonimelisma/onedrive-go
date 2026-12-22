@@ -1715,59 +1715,37 @@ func TestSessionUpload_AFailedResumeKeepsASessionThatDidNotRefuse(t *testing.T) 
 // Empty-string validation tests
 // ---------------------------------------------------------------------------
 
-func TestDownloadToFile_EmptyTargetPath(t *testing.T) {
+func TestDownloadToFile_RefusesAMissingArgument(t *testing.T) {
 	t.Parallel()
 
-	tm := newTestTM(&tmMockDownloader{}, &tmMockUploader{}, nil)
+	tests := []struct{ itemID, targetPath, want string }{
+		{itemID: "item1", want: "target path must not be empty"},
+		{targetPath: "/tmp/file.txt", want: "item ID must not be empty"},
+	}
+	for _, tt := range tests {
+		tm := newTestTM(&tmMockDownloader{}, &tmMockUploader{}, nil)
 
-	_, err := tm.DownloadToFile(t.Context(), driveid.New("d1"), "item1", "", DownloadOpts{})
-	require.Error(t, err)
-
-	assert.Contains(t, err.Error(), "target path must not be empty")
+		_, err := tm.DownloadToFile(t.Context(), driveid.New("d1"), tt.itemID, tt.targetPath, DownloadOpts{})
+		require.Error(t, err, tt.want)
+		assert.Contains(t, err.Error(), tt.want)
+	}
 }
 
-func TestDownloadToFile_EmptyItemID(t *testing.T) {
+func TestUploadFile_RefusesAMissingArgument(t *testing.T) {
 	t.Parallel()
 
-	tm := newTestTM(&tmMockDownloader{}, &tmMockUploader{}, nil)
+	tests := []struct{ parentID, name, localPath, want string }{
+		{name: "file.txt", localPath: "/tmp/file.txt", want: "parent ID must not be empty"},
+		{parentID: "parent1", localPath: "/tmp/file.txt", want: "file name must not be empty"},
+		{parentID: "parent1", name: "file.txt", want: "local path must not be empty"},
+	}
+	for _, tt := range tests {
+		tm := newTestTM(&tmMockDownloader{}, &tmMockUploader{}, nil)
 
-	_, err := tm.DownloadToFile(t.Context(), driveid.New("d1"), "", "/tmp/file.txt", DownloadOpts{})
-	require.Error(t, err)
-
-	assert.Contains(t, err.Error(), "item ID must not be empty")
-}
-
-func TestUploadFile_EmptyName(t *testing.T) {
-	t.Parallel()
-
-	tm := newTestTM(&tmMockDownloader{}, &tmMockUploader{}, nil)
-
-	_, err := tm.UploadFile(t.Context(), driveid.New("d1"), "parent1", "", "/tmp/file.txt", UploadOpts{})
-	require.Error(t, err)
-
-	assert.Contains(t, err.Error(), "file name must not be empty")
-}
-
-func TestUploadFile_EmptyParentID(t *testing.T) {
-	t.Parallel()
-
-	tm := newTestTM(&tmMockDownloader{}, &tmMockUploader{}, nil)
-
-	_, err := tm.UploadFile(t.Context(), driveid.New("d1"), "", "file.txt", "/tmp/file.txt", UploadOpts{})
-	require.Error(t, err)
-
-	assert.Contains(t, err.Error(), "parent ID must not be empty")
-}
-
-func TestUploadFile_EmptyLocalPath(t *testing.T) {
-	t.Parallel()
-
-	tm := newTestTM(&tmMockDownloader{}, &tmMockUploader{}, nil)
-
-	_, err := tm.UploadFile(t.Context(), driveid.New("d1"), "parent1", "file.txt", "", UploadOpts{})
-	require.Error(t, err)
-
-	assert.Contains(t, err.Error(), "local path must not be empty")
+		_, err := tm.UploadFile(t.Context(), driveid.New("d1"), tt.parentID, tt.name, tt.localPath, UploadOpts{})
+		require.Error(t, err, tt.want)
+		assert.Contains(t, err.Error(), tt.want)
+	}
 }
 
 // ---------------------------------------------------------------------------

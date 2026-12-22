@@ -648,17 +648,18 @@ func newTestDriveRootMountSession(t *testing.T, handler http.Handler) *MountSess
 func TestMountSession_ResolveItem_Root(t *testing.T) {
 	t.Parallel()
 
-	var gotPath string
+	for _, path := range []string{"", "/"} {
+		var gotPath string
+		s := newTestDriveRootMountSession(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			gotPath = r.URL.Path
+			writeTestResponsef(t, w, `{"id":"root-id","name":"root"}`)
+		}))
 
-	s := newTestDriveRootMountSession(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		gotPath = r.URL.Path
-		writeTestResponsef(t, w, `{"id":"root-id","name":"root"}`)
-	}))
-
-	item, err := s.ResolveItem(t.Context(), "")
-	require.NoError(t, err)
-	assert.Equal(t, "root-id", item.ID)
-	assert.Equal(t, "/drives/abcdef0123456789/items/root", gotPath)
+		item, err := s.ResolveItem(t.Context(), path)
+		require.NoError(t, err, "path %q", path)
+		assert.Equal(t, "root-id", item.ID, "path %q", path)
+		assert.Equal(t, "/drives/abcdef0123456789/items/root", gotPath, "path %q", path)
+	}
 }
 
 func TestMountSession_ResolveItem_Path(t *testing.T) {
@@ -779,22 +780,6 @@ func TestMountSession_WaitPathVisible_ExhaustsNotFoundBudgetReturnsTypedError(t 
 	var visibilityErr *PathNotVisibleError
 	require.ErrorAs(t, err, &visibilityErr)
 	assert.Equal(t, "Documents/file.txt", visibilityErr.Path)
-}
-
-func TestMountSession_ResolveItem_SlashRoot(t *testing.T) {
-	t.Parallel()
-
-	var gotPath string
-
-	s := newTestDriveRootMountSession(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		gotPath = r.URL.Path
-		writeTestResponsef(t, w, `{"id":"root-id","name":"root"}`)
-	}))
-
-	item, err := s.ResolveItem(t.Context(), "/")
-	require.NoError(t, err)
-	assert.Equal(t, "root-id", item.ID)
-	assert.Equal(t, "/drives/abcdef0123456789/items/root", gotPath)
 }
 
 // Validates: R-6.7.14

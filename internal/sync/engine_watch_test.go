@@ -313,7 +313,7 @@ func TestRunWatch_UploadOnly_StartsRemoteObserver(t *testing.T) {
 }
 
 // Validates: R-2.14.3
-func TestWatchRuntime_HandleMaintenanceTick_EmitsDebugEventWithoutSQLiteProbe(t *testing.T) {
+func TestWatchRuntime_HandleMaintenanceTick_EmitsItsDebugEvent(t *testing.T) {
 	t.Parallel()
 
 	eng := newSingleOwnerEngine(t)

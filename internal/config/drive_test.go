@@ -324,50 +324,23 @@ func TestBuildResolvedDrive_DisplayName(t *testing.T) {
 	assert.Equal(t, "home", resolved.DisplayName)
 }
 
-func TestBuildResolvedDrive_DefaultSyncDir_Personal(t *testing.T) {
-	cfg := DefaultConfig()
-	drive := &Drive{} // no sync_dir
-
+// The organization's name is not known here, so a business drive's default
+// folder says "Business".
+func TestBuildResolvedDrive_SyncDir(t *testing.T) {
 	home, err := os.UserHomeDir()
 	require.NoError(t, err)
 
-	resolved := buildResolvedDrive(cfg, driveid.MustCanonicalID("personal:user@example.com"), drive, testLogger(t))
-	assert.Equal(t, filepath.Join(home, "OneDrive"), resolved.SyncDir)
-}
-
-func TestBuildResolvedDrive_DefaultSyncDir_Business(t *testing.T) {
-	cfg := DefaultConfig()
-	drive := &Drive{} // no sync_dir
-
-	home, err := os.UserHomeDir()
-	require.NoError(t, err)
-
-	resolved := buildResolvedDrive(cfg, driveid.MustCanonicalID("business:alice@contoso.com"), drive, testLogger(t))
-	// orgName is unavailable at runtime, so defaults to "Business".
-	assert.Equal(t, filepath.Join(home, "OneDrive - Business"), resolved.SyncDir)
-}
-
-func TestBuildResolvedDrive_DefaultSyncDir_SharePoint(t *testing.T) {
-	cfg := DefaultConfig()
-	drive := &Drive{} // no sync_dir
-
-	home, err := os.UserHomeDir()
-	require.NoError(t, err)
-
-	resolved := buildResolvedDrive(cfg, driveid.MustCanonicalID("sharepoint:alice@contoso.com:marketing:Documents"), drive, testLogger(t))
-	assert.Equal(t, filepath.Join(home, "SharePoint - marketing - Documents"), resolved.SyncDir)
-}
-
-func TestBuildResolvedDrive_ExplicitSyncDir_NotOverridden(t *testing.T) {
-	cfg := DefaultConfig()
-	drive := &Drive{SyncDir: "~/CustomDir"}
-
-	home, err := os.UserHomeDir()
-	require.NoError(t, err)
-
-	resolved := buildResolvedDrive(cfg, driveid.MustCanonicalID("personal:user@example.com"), drive, testLogger(t))
-	// Explicit sync_dir should NOT be overridden by the default.
-	assert.Equal(t, filepath.Join(home, "CustomDir"), resolved.SyncDir)
+	tests := []struct{ drive, configured, want string }{
+		{"personal:user@example.com", "", "OneDrive"},
+		{"business:alice@contoso.com", "", "OneDrive - Business"},
+		{"sharepoint:alice@contoso.com:marketing:Documents", "", "SharePoint - marketing - Documents"},
+		{"personal:user@example.com", "~/CustomDir", "CustomDir"},
+	}
+	for _, tt := range tests {
+		resolved := buildResolvedDrive(
+			DefaultConfig(), driveid.MustCanonicalID(tt.drive), &Drive{SyncDir: tt.configured}, testLogger(t))
+		assert.Equal(t, filepath.Join(home, tt.want), resolved.SyncDir, "%s, sync_dir %q", tt.drive, tt.configured)
+	}
 }
 
 // --- ExpandTilde ---

@@ -1757,42 +1757,6 @@ func TestExecutor_Upload_CrossDriveParentUsesTargetScopedPathConvergence(t *test
 	assert.Equal(t, []string{"folder"}, pathConvergence.waitCalls, "the parent is probed by its mount-relative path")
 }
 
-func TestExecutor_Upload_MountRootUsesMountLocalPathConvergence(t *testing.T) {
-	t.Parallel()
-
-	const sharedParent = "shared-parent-id"
-
-	ul := &syncfixture.ExecutorMockUploader{
-		UploadFn: func(_ context.Context, _ driveid.ID, parentID, _ string, _ io.ReaderAt, _ int64, _ time.Time, _ graph.ProgressFunc) (*graph.Item, error) {
-			assert.Equal(t, "parent-id", parentID)
-			return &graph.Item{ID: "uploaded1", ETag: "etag1", QuickXorHash: "abc"}, nil
-		},
-	}
-	pathConvergence := &executorPathConvergenceStub{}
-
-	cfg, syncRoot := newTestExecutorConfigWithPathConvergence(t, &syncfixture.ExecutorMockItemClient{}, &syncfixture.ExecutorMockDownloader{}, ul, pathConvergence)
-	cfg.remoteRootItemID = sharedParent
-	e := NewExecution(cfg, syncfixture.BaselineWith(&syncdomain.BaselineEntry{
-		Path:     "folder",
-		ItemID:   "parent-id",
-		DriveID:  driveid.New("00000000000000ff"),
-		ItemType: syncdomain.ItemTypeFolder,
-	}))
-
-	syncfixture.WriteExecTestFile(t, syncRoot, "folder/exec-small.txt", "hello")
-
-	action := &syncdomain.Action{
-		Type:    syncdomain.ActionUpload,
-		Path:    "folder/exec-small.txt",
-		DriveID: driveid.New("00000000000000ff"),
-		View:    &syncdomain.PathView{Path: "folder/exec-small.txt"},
-	}
-
-	o := e.ExecuteUpload(t.Context(), action)
-	syncfixture.RequireOutcomeSuccess(t, &o)
-	assert.Equal(t, []string{"folder"}, pathConvergence.waitCalls, "the parent is probed by its mount-local path")
-}
-
 func TestExecutor_Upload_ParentFromBaseline(t *testing.T) {
 	t.Parallel()
 

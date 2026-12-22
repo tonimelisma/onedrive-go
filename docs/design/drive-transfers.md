@@ -533,7 +533,7 @@ it; the CLI keeps the wall clock
 `TestSessionUpload_DroppedSessionsAreCancelled`,
 `TestUploadFile_SmallFileFinalFragmentFailureAdoptsCommittedItem`,
 `TestUploadFromSession_OnlyFinalFragmentFailureIsUncertain`,
-`TestUploadFromSession_RecoveredOffsetPastEndIsRefused`,
+`TestUploadFromSession_416RecoveryRefusesAnOffsetItCannotUse`,
 `TestUploadTransferError_InvalidatedSessionIsAStalePlan`.
 
 A session record that cannot be loaded does not stop the upload: it starts

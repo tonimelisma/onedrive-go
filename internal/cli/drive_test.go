@@ -532,43 +532,32 @@ func TestPrintDriveListJSON_NilSlicesRenderAsEmptyArrays(t *testing.T) {
 // --- driveListEntry ---
 
 func TestDriveListEntry_JSONOmitsEmpty(t *testing.T) {
-	entry := driveListEntry{
+	data, err := json.Marshal(driveListEntry{
 		CanonicalID: "personal:user@example.com",
 		State:       driveStateReady,
 		Source:      "available",
-	}
-
-	data, err := json.Marshal(entry)
+	})
 	require.NoError(t, err)
 
-	// sync_dir, site_name, library_name should be omitted.
-	assert.NotContains(t, string(data), "sync_dir")
-	assert.NotContains(t, string(data), "site_name")
-	assert.NotContains(t, string(data), "library_name")
+	for _, field := range []string{
+		"sync_dir", "site_name", "library_name", "owner_name", "owner_email", "owner_identity_status",
+	} {
+		assert.NotContains(t, string(data), field)
+	}
 }
 
 // --- HasStateDB indicator ---
 
 // Validates: R-3.3.3
-func TestPrintDriveListText_HasStateDB_ShowsMarker(t *testing.T) {
-	available := []driveListEntry{
-		{CanonicalID: "personal:user@example.com", State: "available", Source: "available", HasStateDB: true},
+func TestPrintDriveListText_MarksADriveWithSyncData(t *testing.T) {
+	for _, hasStateDB := range []bool{true, false} {
+		available := []driveListEntry{
+			{CanonicalID: "personal:user@example.com", State: "available", Source: "available", HasStateDB: hasStateDB},
+		}
+		var buf bytes.Buffer
+		require.NoError(t, printDriveListText(&buf, nil, available, nil, nil))
+		assert.Equal(t, hasStateDB, strings.Contains(buf.String(), "[has sync data]"), "output: %s", buf.String())
 	}
-	var buf bytes.Buffer
-	require.NoError(t, printDriveListText(&buf, nil, available, nil, nil))
-	output := buf.String()
-	assert.Contains(t, output, "[has sync data]")
-}
-
-// Validates: R-3.3.3
-func TestPrintDriveListText_NoStateDB_NoMarker(t *testing.T) {
-	available := []driveListEntry{
-		{CanonicalID: "personal:user@example.com", State: "available", Source: "available", HasStateDB: false},
-	}
-	var buf bytes.Buffer
-	require.NoError(t, printDriveListText(&buf, nil, available, nil, nil))
-	output := buf.String()
-	assert.NotContains(t, output, "[has sync data]")
 }
 
 // Validates: R-3.3.3
@@ -1166,19 +1155,6 @@ func TestDriveListEntry_SharedFieldsJSON(t *testing.T) {
 	assert.Contains(t, string(data), `"owner_identity_status":"available"`)
 }
 
-func TestDriveListEntry_SharedFieldsOmittedWhenEmpty(t *testing.T) {
-	entry := driveListEntry{
-		CanonicalID: "personal:user@example.com",
-		State:       "ready",
-		Source:      "configured",
-	}
-	data, err := json.Marshal(entry)
-	require.NoError(t, err)
-	assert.NotContains(t, string(data), "owner_name")
-	assert.NotContains(t, string(data), "owner_email")
-	assert.NotContains(t, string(data), "owner_identity_status")
-}
-
 func TestDriveListEntry_SharedRetryableOwnerIdentityJSON(t *testing.T) {
 	entry := driveListEntry{
 		CanonicalID:         "shared:user@example.com:driveX:itemY",
@@ -1518,43 +1494,59 @@ func TestEnrichSharedTarget_AlreadyHasEmail(t *testing.T) {
 }
 
 // Validates: R-3.6.4
-func TestEnrichSharedTarget_MissingEmail_GetItemSucceeds(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		assert.Contains(t, r.URL.Path, "/drives/")
-		w.Header().Set("Content-Type", "application/json")
-		writeTestResponse(t, w, `{
-			"id": "01DEFGH",
-			"name": "Shared Folder",
-			"createdDateTime": "2024-01-15T10:00:00Z",
-			"lastModifiedDateTime": "2024-01-15T10:00:00Z",
-			"parentReference": {"driveId": "b!abc123"},
-			"folder": {},
-			"shared": {
-				"owner": {
-					"user": {
-						"displayName": "Bob Jones",
-						"email": "bob@contoso.com"
-					}
-				}
-			}
-		}`)
-	}))
-	defer srv.Close()
-
-	client := newTestGraphClient(t, srv.URL)
-
-	item := &sharedDiscoveryTarget{
-		Name:                "Shared Folder",
-		OwnerIdentityStatus: sharedOwnerIdentityStatusUnavailableRetryable,
-		RemoteDriveID:       "b!abc123",
-		RemoteItemID:        "01DEFGH",
+func TestEnrichSharedTarget_AsksForAMissingSharer(t *testing.T) {
+	tests := []struct {
+		name      string
+		knownName string
+		status    sharedOwnerIdentityStatus
+		answer    string
+		wantEmail string
+	}{
+		{
+			name: "nothing known", status: sharedOwnerIdentityStatusUnavailableRetryable,
+			answer: `{"displayName": "Bob Jones", "email": "bob@contoso.com"}`, wantEmail: "bob@contoso.com",
+		},
+		{
+			name: "only the name known", knownName: "Bob Jones", status: sharedOwnerIdentityStatusAvailable,
+			answer: `{"displayName": "Bob Jones", "email": "bob@contoso.com"}`, wantEmail: "bob@contoso.com",
+		},
+		{
+			name: "the answer has no email", status: sharedOwnerIdentityStatusUnavailableRetryable,
+			answer: `{"displayName": "Bob Jones"}`,
+		},
 	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				assert.Contains(t, r.URL.Path, "/drives/")
+				w.Header().Set("Content-Type", "application/json")
+				writeTestResponse(t, w, `{
+					"id": "01DEFGH",
+					"name": "Shared Folder",
+					"createdDateTime": "2024-01-15T10:00:00Z",
+					"lastModifiedDateTime": "2024-01-15T10:00:00Z",
+					"parentReference": {"driveId": "b!abc123"},
+					"folder": {},
+					"shared": {"owner": {"user": `+tt.answer+`}}
+				}`)
+			}))
+			defer srv.Close()
 
-	enrichSharedTarget(t.Context(), client, item, slog.Default())
+			item := &sharedDiscoveryTarget{
+				Name:                "Shared Folder",
+				SharedByName:        tt.knownName,
+				OwnerIdentityStatus: tt.status,
+				RemoteDriveID:       "b!abc123",
+				RemoteItemID:        "01DEFGH",
+			}
 
-	assert.Equal(t, "Bob Jones", item.SharedByName)
-	assert.Equal(t, "bob@contoso.com", item.SharedByEmail)
-	assert.Equal(t, sharedOwnerIdentityStatusAvailable, item.OwnerIdentityStatus)
+			enrichSharedTarget(t.Context(), newTestGraphClient(t, srv.URL), item, slog.Default())
+
+			assert.Equal(t, "Bob Jones", item.SharedByName)
+			assert.Equal(t, tt.wantEmail, item.SharedByEmail)
+			assert.Equal(t, sharedOwnerIdentityStatusAvailable, item.OwnerIdentityStatus)
+		})
+	}
 }
 
 func TestEnrichSharedTarget_MissingEmail_GetItemFails(t *testing.T) {
@@ -1579,83 +1571,6 @@ func TestEnrichSharedTarget_MissingEmail_GetItemFails(t *testing.T) {
 	// Original fields preserved on failure.
 	assert.Equal(t, "Partial", item.SharedByName)
 	assert.Empty(t, item.SharedByEmail)
-	assert.Equal(t, sharedOwnerIdentityStatusAvailable, item.OwnerIdentityStatus)
-}
-
-// Validates: R-3.6.4
-func TestEnrichSharedTarget_GetItemReturnsNameOnly(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		writeTestResponse(t, w, `{
-			"id": "01DEFGH",
-			"name": "Shared Folder",
-			"createdDateTime": "2024-01-15T10:00:00Z",
-			"lastModifiedDateTime": "2024-01-15T10:00:00Z",
-			"parentReference": {"driveId": "b!abc123"},
-			"folder": {},
-			"shared": {
-				"owner": {
-					"user": {
-						"displayName": "Bob Jones"
-					}
-				}
-			}
-		}`)
-	}))
-	defer srv.Close()
-
-	client := newTestGraphClient(t, srv.URL)
-
-	item := &sharedDiscoveryTarget{
-		Name:                "Shared Folder",
-		OwnerIdentityStatus: sharedOwnerIdentityStatusUnavailableRetryable,
-		RemoteDriveID:       "b!abc123",
-		RemoteItemID:        "01DEFGH",
-	}
-
-	enrichSharedTarget(t.Context(), client, item, slog.Default())
-
-	assert.Equal(t, "Bob Jones", item.SharedByName)
-	assert.Empty(t, item.SharedByEmail) // only name, no email
-	assert.Equal(t, sharedOwnerIdentityStatusAvailable, item.OwnerIdentityStatus)
-}
-
-func TestEnrichSharedTarget_AvailableNameOnlyStillFetchesMissingEmail(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		writeTestResponse(t, w, `{
-			"id": "01DEFGH",
-			"name": "Shared Folder",
-			"createdDateTime": "2024-01-15T10:00:00Z",
-			"lastModifiedDateTime": "2024-01-15T10:00:00Z",
-			"parentReference": {"driveId": "b!abc123"},
-			"folder": {},
-			"shared": {
-				"owner": {
-					"user": {
-						"displayName": "Bob Jones",
-						"email": "bob@contoso.com"
-					}
-				}
-			}
-		}`)
-	}))
-	defer srv.Close()
-
-	client := newTestGraphClient(t, srv.URL)
-
-	item := &sharedDiscoveryTarget{
-		Name:                "Shared Folder",
-		SharedByName:        "Bob Jones",
-		OwnerIdentityStatus: sharedOwnerIdentityStatusAvailable,
-		RemoteDriveID:       "b!abc123",
-		RemoteItemID:        "01DEFGH",
-	}
-
-	enrichSharedTarget(t.Context(), client, item, slog.Default())
-
-	assert.Equal(t, "Bob Jones", item.SharedByName)
-	assert.Equal(t, "bob@contoso.com", item.SharedByEmail)
 	assert.Equal(t, sharedOwnerIdentityStatusAvailable, item.OwnerIdentityStatus)
 }
 

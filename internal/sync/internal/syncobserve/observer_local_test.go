@@ -541,21 +541,27 @@ func TestFullScan_SizeChangeForcesHash(t *testing.T) {
 }
 
 // Validates: R-2.4.4
-func TestFullScan_NosyncMarkerIsOrdinaryFile(t *testing.T) {
+func TestFullScan_NosyncMarkerIsAnOrdinaryItem(t *testing.T) {
 	t.Parallel()
 
-	dir := t.TempDir()
-	syncfixture.WriteTestFile(t, dir, ".nosync", "")
+	markers := map[string]func(dir string){
+		"file":   func(dir string) { syncfixture.WriteTestFile(t, dir, ".nosync", "") },
+		"folder": func(dir string) { require.NoError(t, os.Mkdir(filepath.Join(dir, ".nosync"), 0o700)) },
+	}
+	for kind, create := range markers {
+		dir := t.TempDir()
+		create(dir)
 
-	obs := NewLocalObserver(&LocalObserverInputs{
-		Baseline: syncfixture.EmptyBaseline(),
-		Logger:   synctest.TestLogger(t),
-	})
-	result, err := obs.FullScan(t.Context(), syncfixture.MustOpenSyncTree(t, dir))
+		obs := NewLocalObserver(&LocalObserverInputs{
+			Baseline: syncfixture.EmptyBaseline(),
+			Logger:   synctest.TestLogger(t),
+		})
+		result, err := obs.FullScan(t.Context(), syncfixture.MustOpenSyncTree(t, dir))
 
-	require.NoError(t, err)
-	require.Len(t, result.Changed, 1)
-	assert.Equal(t, ".nosync", result.Changed[0].Path)
+		require.NoError(t, err, kind)
+		require.Len(t, result.Changed, 1, kind)
+		assert.Equal(t, ".nosync", result.Changed[0].Path, kind)
+	}
 }
 
 func TestFullScan_EmptyDir(t *testing.T) {
@@ -1137,24 +1143,6 @@ func TestSkipEntry_Nil(t *testing.T) {
 
 	got := skipEntry(nil)
 	assert.NoError(t, got)
-}
-
-// Validates: R-2.4.4
-func TestFullScan_NosyncMarkerDirIsOrdinaryDirectory(t *testing.T) {
-	t.Parallel()
-
-	dir := t.TempDir()
-	require.NoError(t, os.Mkdir(filepath.Join(dir, ".nosync"), 0o700), "Mkdir")
-
-	obs := NewLocalObserver(&LocalObserverInputs{
-		Baseline: syncfixture.EmptyBaseline(),
-		Logger:   synctest.TestLogger(t),
-	})
-	result, err := obs.FullScan(t.Context(), syncfixture.MustOpenSyncTree(t, dir))
-
-	require.NoError(t, err)
-	require.Len(t, result.Changed, 1)
-	assert.Equal(t, ".nosync", result.Changed[0].Path)
 }
 
 // Validates: R-2.4

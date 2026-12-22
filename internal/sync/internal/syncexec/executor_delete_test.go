@@ -379,25 +379,6 @@ func TestExecuteLocalDelete_BlocksDescendantUnderSymlinkedDirectory(t *testing.T
 	require.NoError(t, linkErr)
 }
 
-func TestDeleteLocalFolder_TmpFilesOnly_Succeeds(t *testing.T) {
-	t.Parallel()
-
-	e, syncRoot := newDeleteTestExecutor(t)
-
-	dir := filepath.Join(syncRoot, "folder")
-	require.NoError(t, os.MkdirAll(dir, 0o700))
-	require.NoError(t, os.WriteFile(filepath.Join(dir, "temp.tmp"), []byte("tmp"), 0o600))
-	require.NoError(t, os.WriteFile(filepath.Join(dir, "edit.swp"), []byte("swp"), 0o600))
-
-	action := &syncdomain.Action{Type: syncdomain.ActionLocalDelete, Path: "folder", ItemID: "id1"}
-	outcome := e.DeleteLocalFolder(t.Context(), action, "folder")
-
-	syncfixture.RequireOutcomeSuccess(t, &outcome)
-
-	_, err := os.Stat(dir)
-	assert.True(t, os.IsNotExist(err))
-}
-
 // Validates: R-6.2.4
 func TestDeleteLocalFolder_UnknownFile_Fails(t *testing.T) {
 	t.Parallel()
@@ -436,23 +417,30 @@ func TestDeleteLocalFolder_MixedDisposableAndUnknown_Fails(t *testing.T) {
 	assert.NoError(t, err)
 }
 
-func TestDeleteLocalFolder_AppleDoubleFiles_Succeeds(t *testing.T) {
+func TestDeleteLocalFolder_GoesWithTheJunkInIt(t *testing.T) {
 	t.Parallel()
 
-	e, syncRoot := newDeleteTestExecutor(t)
+	tests := map[string][]string{
+		"macOS metadata":             {"._photo.jpg", ".DS_Store"},
+		"a junk folder holding junk": {"__MACOSX/._photo.jpg", "__MACOSX/.DS_Store"},
+		"temporary and editor files": {"temp.tmp", "edit.swp"},
+	}
+	for name, files := range tests {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 
-	dir := filepath.Join(syncRoot, "folder")
-	require.NoError(t, os.MkdirAll(dir, 0o700))
-	require.NoError(t, os.WriteFile(filepath.Join(dir, "._photo.jpg"), []byte{0}, 0o600))
-	require.NoError(t, os.WriteFile(filepath.Join(dir, ".DS_Store"), []byte{0}, 0o600))
+			e, syncRoot := newDeleteTestExecutor(t)
+			for _, file := range files {
+				syncfixture.WriteExecTestFile(t, syncRoot, "folder/"+file, "junk")
+			}
 
-	action := &syncdomain.Action{Type: syncdomain.ActionLocalDelete, Path: "folder", ItemID: "id1"}
-	outcome := e.DeleteLocalFolder(t.Context(), action, "folder")
+			action := &syncdomain.Action{Type: syncdomain.ActionLocalDelete, Path: "folder", ItemID: "id1"}
+			outcome := e.DeleteLocalFolder(t.Context(), action, "folder")
 
-	syncfixture.RequireOutcomeSuccess(t, &outcome)
-
-	_, err := os.Stat(dir)
-	assert.True(t, os.IsNotExist(err))
+			syncfixture.RequireOutcomeSuccess(t, &outcome)
+			assert.NoDirExists(t, filepath.Join(syncRoot, "folder"))
+		})
+	}
 }
 
 // A junk-named folder never syncs, so a non-junk file inside it is content
@@ -491,26 +479,6 @@ func TestDeleteLocalFolder_VisibleChildBlocksDelete(t *testing.T) {
 	syncfixture.RequireOutcomeFailure(t, &outcome)
 	assert.Contains(t, outcome.Error.Error(), "important.txt")
 	assert.FileExists(t, filepath.Join(dir, "important.txt"))
-}
-
-func TestDeleteLocalFolder_DisposableDirAllDisposableChildren_Succeeds(t *testing.T) {
-	t.Parallel()
-
-	e, syncRoot := newDeleteTestExecutor(t)
-
-	dir := filepath.Join(syncRoot, "folder")
-	macDir := filepath.Join(dir, "__MACOSX")
-	require.NoError(t, os.MkdirAll(macDir, 0o700))
-	require.NoError(t, os.WriteFile(filepath.Join(macDir, "._photo.jpg"), []byte{0}, 0o600))
-	require.NoError(t, os.WriteFile(filepath.Join(macDir, ".DS_Store"), []byte{0}, 0o600))
-
-	action := &syncdomain.Action{Type: syncdomain.ActionLocalDelete, Path: "folder", ItemID: "id1"}
-	outcome := e.DeleteLocalFolder(t.Context(), action, "folder")
-
-	syncfixture.RequireOutcomeSuccess(t, &outcome)
-
-	_, err := os.Stat(dir)
-	assert.True(t, os.IsNotExist(err))
 }
 
 func TestFindNonDisposable(t *testing.T) {

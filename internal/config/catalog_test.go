@@ -12,40 +12,25 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/localpath"
 )
 
-func TestLoadCatalog_RejectsMissingSchemaVersion(t *testing.T) {
-	setConfigTestHome(t)
+func TestLoadCatalog_RejectsAFileItDoesNotKnow(t *testing.T) {
+	tests := []struct{ name, content, want string }{
+		{"no version", `{"accounts":{},"drives":{}}`, "unsupported schema version 0"},
+		{"another version", `{"schema_version":2,"accounts":{},"drives":{}}`, "unsupported schema version 2"},
+		{"an unknown field", `{"schema_version":1,"accounts":{},"drives":{},"unexpected":true}`, "unknown field"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			setConfigTestHome(t)
 
-	path := CatalogPathForDataDir(DefaultDataDir())
-	require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o700))
-	require.NoError(t, os.WriteFile(path, []byte(`{"accounts":{},"drives":{}}`), 0o600))
+			path := CatalogPathForDataDir(DefaultDataDir())
+			require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o700))
+			require.NoError(t, os.WriteFile(path, []byte(tt.content), 0o600))
 
-	_, err := LoadCatalog()
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "unsupported schema version 0")
-}
-
-func TestLoadCatalog_RejectsUnsupportedSchemaVersion(t *testing.T) {
-	setConfigTestHome(t)
-
-	path := CatalogPathForDataDir(DefaultDataDir())
-	require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o700))
-	require.NoError(t, os.WriteFile(path, []byte(`{"schema_version":2,"accounts":{},"drives":{}}`), 0o600))
-
-	_, err := LoadCatalog()
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "unsupported schema version 2")
-}
-
-func TestLoadCatalog_RejectsUnknownFields(t *testing.T) {
-	setConfigTestHome(t)
-
-	path := CatalogPathForDataDir(DefaultDataDir())
-	require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o700))
-	require.NoError(t, os.WriteFile(path, []byte(`{"schema_version":1,"accounts":{},"drives":{},"unexpected":true}`), 0o600))
-
-	_, err := LoadCatalog()
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "unknown field")
+			_, err := LoadCatalog()
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), tt.want)
+		})
+	}
 }
 
 func TestSaveCatalog_WritesSchemaVersion(t *testing.T) {

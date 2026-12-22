@@ -1712,32 +1712,31 @@ func TestUploadFromSession_RecoversFrom416UsingSessionStatus(t *testing.T) {
 	assert.Equal(t, UploadURL(resumedSrv.URL+"/upload"), session.UploadURL)
 }
 
-// Validates: R-5.6.1
-func TestUploadFromSession_416RecoveryRejectsMalformedRanges(t *testing.T) {
-	content := bytes.Repeat([]byte("B"), int(ChunkedUploadChunkSize+1024))
-	sessionSrv := newUpload416RecoveryServer(t, "not-a-range")
-	defer sessionSrv.Close()
+// Validates: R-5.6.1, R-5.6.12
+func TestUploadFromSession_416RecoveryRefusesAnOffsetItCannotUse(t *testing.T) {
+	tests := []struct {
+		name, ranges string
+		size         int
+		want         string
+	}{
+		{"no progress", "0-", int(ChunkedUploadChunkSize + 1024), "did not advance"},
+		{"not a range", "not-a-range", int(ChunkedUploadChunkSize + 1024), "nextExpectedRanges"},
+		{"past the end", "99999-", 1024, "past the end"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			content := bytes.Repeat([]byte("C"), tt.size)
+			sessionSrv := newUpload416RecoveryServer(t, tt.ranges)
+			defer sessionSrv.Close()
 
-	client := newTestClient(t, "http://unused")
-	session := &UploadSession{UploadURL: UploadURL(sessionSrv.URL + "/upload")}
+			client := newTestClient(t, "http://unused")
+			session := &UploadSession{UploadURL: UploadURL(sessionSrv.URL + "/upload")}
 
-	_, err := client.UploadFromSession(t.Context(), session, bytes.NewReader(content), int64(len(content)), nil)
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "nextExpectedRanges")
-}
-
-// Validates: R-5.6.1
-func TestUploadFromSession_416RecoveryRejectsNonForwardProgress(t *testing.T) {
-	content := bytes.Repeat([]byte("C"), int(ChunkedUploadChunkSize+1024))
-	sessionSrv := newUpload416RecoveryServer(t, "0-")
-	defer sessionSrv.Close()
-
-	client := newTestClient(t, "http://unused")
-	session := &UploadSession{UploadURL: UploadURL(sessionSrv.URL + "/upload")}
-
-	_, err := client.UploadFromSession(t.Context(), session, bytes.NewReader(content), int64(len(content)), nil)
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "did not advance")
+			_, err := client.UploadFromSession(t.Context(), session, bytes.NewReader(content), int64(len(content)), nil)
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), tt.want)
+		})
+	}
 }
 
 // Validates: R-5.6.2
@@ -2042,20 +2041,6 @@ func TestResumeUpload_AnOffsetWithNothingLeftToSendIsDecided(t *testing.T) {
 			require.ErrorIs(t, err, want)
 		})
 	}
-}
-
-// Validates: R-5.6.12
-func TestUploadFromSession_RecoveredOffsetPastEndIsRefused(t *testing.T) {
-	content := bytes.Repeat([]byte("C"), 1024)
-	sessionSrv := newUpload416RecoveryServer(t, "99999-")
-	defer sessionSrv.Close()
-
-	client := newTestClient(t, "http://unused")
-	session := &UploadSession{UploadURL: UploadURL(sessionSrv.URL + "/upload")}
-
-	_, err := client.UploadFromSession(t.Context(), session, bytes.NewReader(content), int64(len(content)), nil)
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "past the end")
 }
 
 // A last fragment refused as out of range may be there already: the answer to

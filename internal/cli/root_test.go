@@ -1001,31 +1001,18 @@ func TestSingleDrive_Multiple_ReturnsError(t *testing.T) {
 
 // --- multiHandler tests ---
 
-func TestMultiHandler_Enabled_ORSemantics(t *testing.T) {
+func TestMultiHandler_IsEnabledWhereAnyHandlerIs(t *testing.T) {
 	t.Parallel()
 
-	var buf1, buf2 bytes.Buffer
-	h1 := slog.NewTextHandler(&buf1, &slog.HandlerOptions{Level: slog.LevelError})
-	h2 := slog.NewTextHandler(&buf2, &slog.HandlerOptions{Level: slog.LevelDebug})
+	for _, second := range []slog.Level{slog.LevelDebug, slog.LevelError} {
+		var out bytes.Buffer
+		mh := &multiHandler{handlers: []slog.Handler{
+			slog.NewTextHandler(&out, &slog.HandlerOptions{Level: slog.LevelError}),
+			slog.NewTextHandler(&out, &slog.HandlerOptions{Level: second}),
+		}}
 
-	mh := &multiHandler{handlers: []slog.Handler{h1, h2}}
-
-	// Debug is enabled because h2 allows it (OR semantics).
-	assert.True(t, mh.Enabled(t.Context(), slog.LevelDebug),
-		"should be enabled when any handler accepts the level")
-}
-
-func TestMultiHandler_Enabled_AllDisabled(t *testing.T) {
-	t.Parallel()
-
-	var buf1, buf2 bytes.Buffer
-	h1 := slog.NewTextHandler(&buf1, &slog.HandlerOptions{Level: slog.LevelError})
-	h2 := slog.NewTextHandler(&buf2, &slog.HandlerOptions{Level: slog.LevelError})
-
-	mh := &multiHandler{handlers: []slog.Handler{h1, h2}}
-
-	assert.False(t, mh.Enabled(t.Context(), slog.LevelDebug),
-		"should be disabled when no handler accepts the level")
+		assert.Equal(t, second == slog.LevelDebug, mh.Enabled(t.Context(), slog.LevelDebug), "second handler at %s", second)
+	}
 }
 
 func TestMultiHandler_Handle_PerHandlerFiltering(t *testing.T) {

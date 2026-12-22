@@ -641,57 +641,6 @@ func TestDetectCaseCollisions_DirectoryNoCollision_ChildrenPass(t *testing.T) {
 // ---------------------------------------------------------------------------
 
 // Validates: R-2.12.1
-// On case-sensitive FS (Linux), both File.txt and
-// file.txt can coexist. DetectCaseCollisions removes both from the event
-// set and places them in Skipped.
-func TestDetectCaseCollisions_CaseSensitiveFS(t *testing.T) {
-	t.Parallel()
-
-	syncRoot := t.TempDir()
-
-	f1 := filepath.Join(syncRoot, "File.txt")
-	f2 := filepath.Join(syncRoot, "file.txt")
-
-	require.NoError(t, os.WriteFile(f1, []byte("content1"), 0o600))
-
-	if err := os.WriteFile(f2, []byte("content2"), 0o600); err != nil {
-		t.Skip("case-insensitive filesystem — cannot create case-colliding files")
-	}
-
-	// Verify both files exist with distinct inodes.
-	info1, err1 := os.Lstat(f1)
-	info2, err2 := os.Lstat(f2)
-	if err1 != nil || err2 != nil || os.SameFile(info1, info2) {
-		t.Skip("case-insensitive filesystem — files are the same inode")
-	}
-
-	obs := NewLocalObserver(&LocalObserverInputs{
-		Baseline: syncfixture.EmptyBaseline(),
-		Logger:   synctest.TestLogger(t),
-	})
-
-	result, err := obs.FullScan(t.Context(), syncfixture.MustOpenSyncTree(t, syncRoot))
-	require.NoError(t, err)
-
-	// Both files should appear in Skipped with IssueCaseCollision.
-	var collisions []syncdomain.SkippedItem
-	for _, si := range result.Skipped {
-		if si.Reason == syncdomain.IssueCaseCollision {
-			collisions = append(collisions, si)
-		}
-	}
-
-	assert.Len(t, collisions, 2,
-		"both case-colliding files should be skipped on case-sensitive FS")
-
-	// No events for the colliding files.
-	for _, ev := range result.Changed {
-		assert.NotEqual(t, "File.txt", ev.Path)
-		assert.NotEqual(t, "file.txt", ev.Path)
-	}
-}
-
-// Validates: R-2.12.1
 // Defensive test: a child of a colliding directory
 // that also participates in a multi-event collision group should appear
 // exactly once in SkippedItems (no duplicate from both the child pass

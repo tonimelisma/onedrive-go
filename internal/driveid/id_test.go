@@ -1,7 +1,6 @@
 package driveid
 
 import (
-	"database/sql/driver"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -168,12 +167,6 @@ func TestID_RoundTrip(t *testing.T) {
 	require.NoError(t, err)
 
 	assert.True(t, original.Equal(restored), "round-trip failed: original=%q, restored=%q", original.String(), restored.String())
-}
-
-// Verify the sql.Scanner compile-time assertion works (it's checked via
-// the interface assertion in id.go, but we exercise it here to be thorough).
-func TestID_DriverValuer(t *testing.T) {
-	var _ driver.Valuer = ID{}
 }
 
 func TestNew_EmptyEqualsZeroValue(t *testing.T) {
