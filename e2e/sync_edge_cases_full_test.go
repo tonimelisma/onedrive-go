@@ -227,9 +227,9 @@ func TestE2E_Sync_IdempotentReSync(t *testing.T) {
 	assertOutputContains(t, subOut, "nested.txt")
 }
 
-// TestE2E_SyncIsolated_TransferWorkersConfig validates that the transfer_workers
-// config option is respected without assuming every concurrent upload must
-// complete in one pass through retryable transient Graph service outages.
+// TestE2E_SyncIsolated_TransferWorkersConfig uploads more files than the
+// configured transfer_workers. It does not assume that every concurrent upload
+// completes in one pass through transient Graph outages.
 func TestE2E_SyncIsolated_TransferWorkersConfig(t *testing.T) {
 	t.Parallel()
 	registerLogDump(t)

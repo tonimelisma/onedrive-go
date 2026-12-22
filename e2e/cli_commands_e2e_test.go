@@ -48,23 +48,6 @@ func TestE2E_Status_AfterSync(t *testing.T) {
 	assertOutputNotContains(t, stdout, "No active conditions.", "healthy status should not print empty issue sections")
 }
 
-// TestE2E_Status_JSON validates that status --json exposes the unified
-// account/drive schema.
-func TestE2E_Status_JSON(t *testing.T) {
-	t.Parallel()
-	registerLogDump(t)
-
-	syncDir := t.TempDir()
-	cfgPath, env := writeSyncConfig(t, syncDir)
-
-	status := readStatus(t, cfgPath, env)
-	assert.Equal(t, 1, status.Summary.TotalDrives)
-	driveStatus := requireStatusDriveByIdentity(t, status, drive)
-	require.NotNil(t, driveStatus.SyncState)
-	assert.Equal(t, 5, driveStatus.SyncState.ExamplesLimit)
-	assert.False(t, driveStatus.SyncState.Verbose)
-}
-
 // TestE2E_Status_PausedDrive validates that pausing a drive changes its
 // status to "paused" and resuming clears it. The drive here has never synced,
 // so after resume it reads "not_synced" (R-6.6.25), not "up_to_date".
@@ -94,62 +77,6 @@ func TestE2E_Status_PausedDrive(t *testing.T) {
 	status := readStatus(t, cfgPath, env)
 	driveStatus := requireStatusDrive(t, status, drive)
 	assert.Equal(t, "not_synced", driveStatus.State)
-}
-
-// TestE2E_Pause_WithDuration validates that pausing with a duration shows
-// a "paused until" message with an RFC3339 timestamp.
-func TestE2E_Pause_WithDuration(t *testing.T) {
-	t.Parallel()
-	registerLogDump(t)
-
-	syncDir := t.TempDir()
-	cfgPath, env := writeSyncConfig(t, syncDir)
-
-	// Pause for 30 seconds.
-	_, stderr := runCLIWithConfig(t, cfgPath, env, "pause", "30s")
-	assertOutputContains(t, stderr, "Paused ", "pause with duration should confirm the pause")
-	assertOutputContains(t, stderr, " until ", "pause with duration should say until when")
-
-	// Resume to clean up.
-	runCLIWithConfig(t, cfgPath, env, "resume")
-}
-
-// TestE2E_Pause_IndefiniteAndResume validates the full pause/resume lifecycle
-// for an indefinite pause.
-func TestE2E_Pause_IndefiniteAndResume(t *testing.T) {
-	t.Parallel()
-	registerLogDump(t)
-
-	syncDir := t.TempDir()
-	cfgPath, env := writeSyncConfig(t, syncDir)
-
-	// Pause indefinitely.
-	_, stderr := runCLIWithConfig(t, cfgPath, env, "pause")
-	assertOutputContains(t, stderr, "Paused ", "pause should confirm drive is paused")
-
-	// Resume.
-	_, stderr = runCLIWithConfig(t, cfgPath, env, "resume")
-	assertOutputContains(t, stderr, "resumed", "resume should confirm drive is resumed")
-
-	// Status should no longer report the drive paused. It has never synced
-	// in this test, so the healthy state is "not_synced" (R-6.6.25).
-	resumedDrive := requireStatusDrive(t, readStatus(t, cfgPath, env), drive)
-	assert.Equal(t, "not_synced", resumedDrive.State)
-}
-
-// TestE2E_Resume_NotPaused validates that resuming a non-paused drive gives
-// an appropriate message.
-func TestE2E_Resume_NotPaused(t *testing.T) {
-	t.Parallel()
-	registerLogDump(t)
-
-	syncDir := t.TempDir()
-	cfgPath, env := writeSyncConfig(t, syncDir)
-
-	// Resume on a non-paused drive.
-	_, stderr := runCLIWithConfig(t, cfgPath, env, "resume")
-	assertOutputContains(t, stderr, "is not paused",
-		"resuming a non-paused drive should say 'is not paused'")
 }
 
 // TestE2E_Resume_AllDrives validates that resuming without --drive resumes
@@ -229,30 +156,6 @@ func TestE2E_Status_JSON_IssueDetails(t *testing.T) {
 	assert.NotEmpty(t, issue.Reason)
 	assert.NotEmpty(t, issue.Action)
 	assertOutputContains(t, strings.Join(issue.Paths, "\n"), filepath.ToSlash(filepath.Join(testFolder, "CON.txt")))
-}
-
-// Validates: R-2.3.12
-// TestE2E_CLI_NoResolveCommand validates that sync exposes no out-of-band
-// command for replaying planner/executor decisions.
-func TestE2E_CLI_NoResolveCommand(t *testing.T) {
-	t.Parallel()
-	registerLogDump(t)
-
-	syncDir := t.TempDir()
-	cfgPath, env := writeSyncConfig(t, syncDir)
-
-	testFolder := fmt.Sprintf("e2e-cli-notfound-%d", time.Now().UnixNano())
-	t.Cleanup(func() { cleanupRemoteFolder(t, testFolder) })
-
-	// Create a file and sync to establish state DB.
-	localDir := filepath.Join(syncDir, testFolder)
-	require.NoError(t, os.MkdirAll(localDir, 0o700))
-	require.NoError(t, os.WriteFile(filepath.Join(localDir, "dummy.txt"), []byte("dummy"), 0o600))
-
-	runSyncThroughTransientFailures(t, cfgPath, env, "--upload-only")
-
-	output := runCLIWithConfigExpectError(t, cfgPath, env, "resolve", "local", "nonexistent-id")
-	assertOutputContains(t, output, "unknown command \"resolve\"", "sync decisions should stay inside the engine path")
 }
 
 // TestE2E_InternalBaselineVerification_AfterSync validates that the internal

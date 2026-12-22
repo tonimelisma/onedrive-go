@@ -5,8 +5,10 @@ package e2e
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -46,24 +48,6 @@ func seedSafetySyncRoot(t *testing.T, cfgPath string, env map[string]string, syn
 	return contents
 }
 
-// remoteFileNames lists the file names `ls --json` reports under remotePath.
-// A failed listing fails the test: it says nothing about what is there.
-func remoteFileNames(t *testing.T, cfgPath string, env map[string]string, remotePath string) []string {
-	t.Helper()
-
-	stdout, _ := runCLIWithConfig(t, cfgPath, env, "ls", remotePath, "--json")
-	var items []struct {
-		Name string `json:"name"`
-	}
-	require.NoError(t, json.Unmarshal([]byte(stdout), &items), "ls --json: %s", printable(stdout))
-	names := make([]string, 0, len(items))
-	for _, item := range items {
-		names = append(names, item.Name)
-	}
-
-	return names
-}
-
 // Validates: R-6.2.5, R-6.6.28
 //
 // Removing every synced file locally is held, OneDrive keeps the files, and
@@ -89,11 +73,11 @@ func TestE2E_SyncFull_DeleteHoldKeepsOneDriveUntilConfirmed(t *testing.T) {
 	assertOutputDoesNotMatch(t, syncLeftWorkPattern, stdout)
 	assertOutputContains(t, combinedOutput, heldDeletesLineText, "the deletes are held")
 	assertOutputContains(t, combinedOutput, "sync --confirm-deletes", "the summary names the command")
-	assert.ElementsMatch(t, keysOf(contents), printableNames(remoteFileNames(t, cfgPath, env, "/"+folder)),
+	assert.ElementsMatch(t, slices.Collect(maps.Keys(contents)), printableNames(remoteNames(t, cfgPath, env, "/"+folder)),
 		"nothing is deleted on OneDrive while the hold stands")
 
 	status := readStatus(t, cfgPath, env)
-	driveStatus := requireStatusDriveByIdentity(t, status, resolveDriveSelection(env, ""))
+	driveStatus := requireStatusDrive(t, status, resolveDriveSelection(env, ""))
 	require.NotNil(t, driveStatus.SyncState)
 	heldIssue := false
 	for _, issue := range driveStatus.SyncState.Issues {
@@ -112,7 +96,7 @@ func TestE2E_SyncFull_DeleteHoldKeepsOneDriveUntilConfirmed(t *testing.T) {
 	stdout, stderr, syncErr = runCLIWithConfigAllowError(t, cfgPath, env, "sync")
 	require.NoErrorf(t, syncErr, "a pass that only holds deletes exits 0: %s", printable(stdout)+printable(stderr))
 	assertOutputContains(t, stdout+stderr, heldDeletesLineText)
-	assert.Len(t, printableNames(remoteFileNames(t, cfgPath, env, "/"+folder)), safetyFileCount)
+	assert.Len(t, printableNames(remoteNames(t, cfgPath, env, "/"+folder)), safetyFileCount)
 
 	runSyncThroughTransientFailures(t, cfgPath, env, "--confirm-deletes")
 	// The folder's own delete is confirmed with its files, so the listing ends
@@ -205,7 +189,7 @@ func TestE2E_SyncFull_ReplacedSyncFolderIsRefusedUntilRebound(t *testing.T) {
 
 	refusal := runCLIWithConfigExpectError(t, cfgPath, env, "sync")
 	assertOutputContains(t, refusal, "rebind-root", "the refusal names the command")
-	assert.ElementsMatch(t, keysOf(contents), printableNames(remoteFileNames(t, cfgPath, env, "/"+folder)),
+	assert.ElementsMatch(t, slices.Collect(maps.Keys(contents)), printableNames(remoteNames(t, cfgPath, env, "/"+folder)),
 		"a refused sync deletes nothing on OneDrive")
 	assert.NoFileExists(t, filepath.Join(syncDir, folder, "f00.txt"), "and downloads nothing into the stranger")
 
@@ -218,15 +202,6 @@ func TestE2E_SyncFull_ReplacedSyncFolderIsRefusedUntilRebound(t *testing.T) {
 	require.NoErrorf(t, syncErr, "the rebound folder's held deletes are not work left: %s", printable(stdout)+printable(stderr))
 	assertOutputContains(t, stdout+stderr, heldDeletesLineText,
 		"the rebound empty folder holds the deletes it implies")
-	assert.ElementsMatch(t, keysOf(contents), printableNames(remoteFileNames(t, cfgPath, env, "/"+folder)),
+	assert.ElementsMatch(t, slices.Collect(maps.Keys(contents)), printableNames(remoteNames(t, cfgPath, env, "/"+folder)),
 		"still nothing deleted on OneDrive")
-}
-
-func keysOf(m map[string]string) []string {
-	keys := make([]string, 0, len(m))
-	for k := range m {
-		keys = append(keys, k)
-	}
-
-	return keys
 }

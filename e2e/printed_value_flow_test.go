@@ -42,7 +42,6 @@ func suiteCLIRunners() []string {
 		"runStandingBaselinePass",
 		"sharedFolderNameFixtureVisible",
 		"syncRunner.run",
-		"withShortcutWatchDaemon",
 	}
 }
 

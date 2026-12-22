@@ -82,7 +82,7 @@ func readStatusAllDrives(t *testing.T, cfgPath string, env map[string]string) st
 	return output
 }
 
-func requireStatusDriveByIdentity(
+func requireStatusDrive(
 	t *testing.T,
 	status statusJSON,
 	canonicalID string,
@@ -111,38 +111,27 @@ func findStatusDriveJSON(status statusJSON, identity string) (statusDriveJSON, b
 	if len(candidates) == 1 && !isStatusChildIdentity(identity) {
 		return candidates[0], true
 	}
-	// Children are matched by mount_ref, the stable opaque identity status JSON
-	// publishes (R-3.1.6). This replaces an "if there is exactly one shared
-	// folder it must be the right one" heuristic that broke as soon as an
-	// account had two shortcut children.
-	if isStatusChildIdentity(identity) {
-		ref := config.MountRef(identity)
-
-		var shared []statusDriveJSON
-		for i := range candidates {
-			collectStatusSharedFolders(candidates[i], &shared)
-		}
-
-		for i := range shared {
-			if shared[i].MountRef == ref {
-				return shared[i], true
-			}
+	for i := range candidates {
+		if child, ok := findStatusSharedFolderJSON(candidates[i], identity); ok {
+			return child, true
 		}
 	}
 
 	return statusDriveJSON{}, false
 }
 
+// findStatusSharedFolderJSON finds the shared folder a child identity names
+// below drive, by its mount_ref, the stable opaque identity status JSON
+// publishes (R-3.1.6).
 func findStatusSharedFolderJSON(drive statusDriveJSON, identity string) (statusDriveJSON, bool) {
 	if !isStatusChildIdentity(identity) {
-		return drive, true
+		return statusDriveJSON{}, false
 	}
-
-	ref := config.MountRef(identity)
 
 	var shared []statusDriveJSON
 	collectStatusSharedFolders(drive, &shared)
 
+	ref := config.MountRef(identity)
 	for i := range shared {
 		if shared[i].MountRef == ref {
 			return shared[i], true
@@ -184,16 +173,6 @@ const statusChildIdentityMarker = "|binding:"
 
 func isStatusChildIdentity(identity string) bool {
 	return strings.Contains(identity, statusChildIdentityMarker)
-}
-
-func requireStatusDrive(
-	t *testing.T,
-	status statusJSON,
-	canonicalID string,
-) statusDriveJSON {
-	t.Helper()
-
-	return requireStatusDriveByIdentity(t, status, canonicalID)
 }
 
 // waitForStatusPerfRequests waits up to daemonPollTimeout until
@@ -249,7 +228,7 @@ func readStatusSyncStateForDrive(
 	t.Helper()
 
 	status := readStatus(t, cfgPath, env)
-	driveStatus := requireStatusDriveByIdentity(t, status, canonicalID)
+	driveStatus := requireStatusDrive(t, status, canonicalID)
 	require.NotNil(t, driveStatus.SyncState, "expected sync_state for %s", suiteDriveRoles.Role(canonicalID))
 	return *driveStatus.SyncState
 }
@@ -264,7 +243,7 @@ func readStatusDriveState(t *testing.T, cfgPath string, env map[string]string) s
 	t.Helper()
 
 	status := readStatus(t, cfgPath, env)
-	return requireStatusDriveByIdentity(t, status, resolveDriveSelection(env, "")).State
+	return requireStatusDrive(t, status, resolveDriveSelection(env, "")).State
 }
 
 // waitForStatusDriveUnpaused waits up to daemonPollTimeout until

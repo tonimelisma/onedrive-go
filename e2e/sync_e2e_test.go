@@ -48,29 +48,7 @@ type statIDJSON struct {
 func writeSyncConfig(t *testing.T, syncDir string) (string, map[string]string) {
 	t.Helper()
 
-	// Per-test isolation: each test gets its own XDG_DATA_HOME and HOME so
-	// state DBs don't collide. Env overrides are returned (not set via
-	// t.Setenv) and passed explicitly to child processes via cmd.Env.
-	perTestData := t.TempDir()
-	perTestHome := t.TempDir()
-
-	perTestDataDir := filepath.Join(perTestData, "onedrive-go")
-	require.NoError(t, os.MkdirAll(perTestDataDir, 0o700))
-	copyTokenFile(t, testDataDir, perTestDataDir)
-
-	content := fmt.Sprintf(`["%s"]
-sync_dir = %q
-`, drive, syncDir)
-
-	cfgPath := filepath.Join(t.TempDir(), "config.toml")
-	require.NoError(t, os.WriteFile(cfgPath, []byte(content), 0o600))
-
-	env := map[string]string{
-		"XDG_DATA_HOME": perTestData,
-		"HOME":          perTestHome,
-	}
-
-	return cfgPath, env
+	return writeSyncConfigForDriveID(t, drive, syncDir)
 }
 
 // writeIsolatedSharedRootSyncConfig creates a per-test sync config that targets
@@ -100,7 +78,6 @@ func writeIsolatedSharedRootSyncConfigWithOptions(
 // canonical drive ID, owning remote drive and folder name.
 type isolatedSharedRoot struct {
 	canonicalID   string
-	ownerEmail    string
 	remoteDriveID string
 	folder        string
 }
@@ -117,18 +94,14 @@ func writeIsolatedSharedRootWriterConfig(
 ) (string, map[string]string, *isolatedSharedRoot) {
 	t.Helper()
 
-	perTestData := t.TempDir()
-	perTestHome := t.TempDir()
-
-	perTestDataDir := filepath.Join(perTestData, "onedrive-go")
-	require.NoError(t, os.MkdirAll(perTestDataDir, 0o700))
-	copyTokenFile(t, testDataDir, perTestDataDir)
+	env := isolatedClient(t, drive)
+	dataDir := filepath.Join(env["XDG_DATA_HOME"], "onedrive-go")
 
 	if root == nil {
-		root = createIsolatedSharedRoot(t, perTestDataDir)
+		root = createIsolatedSharedRoot(t, dataDir)
 	}
 
-	require.NoError(t, config.UpdateCatalogForDataDir(t.Context(), perTestDataDir, func(catalog *config.Catalog) error {
+	require.NoError(t, config.UpdateCatalogForDataDir(t.Context(), dataDir, func(catalog *config.Catalog) error {
 		catalog.UpsertDrive(&config.CatalogDrive{
 			CanonicalID:           root.canonicalID,
 			OwnerAccountCanonical: drive,
@@ -143,14 +116,9 @@ func writeIsolatedSharedRootWriterConfig(
 sync_dir = %q
 `, extraTOML, root.canonicalID, syncDir)
 
-	cfgPath := filepath.Join(t.TempDir(), "config.toml")
-	require.NoError(t, os.WriteFile(cfgPath, []byte(content), 0o600))
+	cfgPath := writeConfigFile(t, content)
 
-	env := map[string]string{
-		"XDG_DATA_HOME":     perTestData,
-		"HOME":              perTestHome,
-		"ONEDRIVE_GO_DRIVE": root.canonicalID,
-	}
+	env["ONEDRIVE_GO_DRIVE"] = root.canonicalID
 
 	waitForSharedRootListingVisible(t, cfgPath, env, root.canonicalID)
 
@@ -189,7 +157,6 @@ func createIsolatedSharedRoot(t *testing.T, dataDir string) *isolatedSharedRoot 
 
 	return &isolatedSharedRoot{
 		canonicalID:   sharedCID.String(),
-		ownerEmail:    ownerCID.Email(),
 		remoteDriveID: ownerDrive.RemoteDriveID,
 		folder:        rootFolder,
 	}
@@ -587,12 +554,30 @@ func TestE2E_Sync_DownloadOnly(t *testing.T) {
 	assert.Equal(t, content, downloaded)
 }
 
-// copyTokenFile copies the token file for the test drive from srcDir to dstDir.
-// The drive variable (from TestMain) determines the token filename.
-func copyTokenFile(t *testing.T, srcDir, dstDir string) {
+// isolatedClient gives a client its own data and home folders, signed in to
+// the accounts of driveIDs, and returns the environment its CLI child
+// processes run with.
+func isolatedClient(t *testing.T, driveIDs ...string) map[string]string {
 	t.Helper()
 
-	copyTokenFileForDrive(t, srcDir, dstDir, drive)
+	dataHome := t.TempDir()
+	dataDir := filepath.Join(dataHome, "onedrive-go")
+	require.NoError(t, os.MkdirAll(dataDir, 0o700))
+	for _, id := range driveIDs {
+		copyTokenFileForDrive(t, testDataDir, dataDir, id)
+	}
+
+	return map[string]string{"XDG_DATA_HOME": dataHome, "HOME": t.TempDir()}
+}
+
+// writeConfigFile writes content as a config file of its own.
+func writeConfigFile(t *testing.T, content string) string {
+	t.Helper()
+
+	path := filepath.Join(t.TempDir(), "config.toml")
+	require.NoError(t, os.WriteFile(path, []byte(content), 0o600))
+
+	return path
 }
 
 // ---------------------------------------------------------------------------
@@ -638,41 +623,11 @@ func pollLocalFileContent(t *testing.T, path, expected string, timeout time.Dura
 func writeSyncConfigWithOptions(t *testing.T, syncDir string, extraTOML string) (string, map[string]string) {
 	t.Helper()
 
-	perTestData := t.TempDir()
-	perTestHome := t.TempDir()
-
-	perTestDataDir := filepath.Join(perTestData, "onedrive-go")
-	require.NoError(t, os.MkdirAll(perTestDataDir, 0o700))
-	copyTokenFile(t, testDataDir, perTestDataDir)
+	env := isolatedClient(t, drive)
 
 	content := fmt.Sprintf("%s\n[%q]\nsync_dir = %q\n", extraTOML, drive, syncDir)
 
-	cfgPath := filepath.Join(t.TempDir(), "config.toml")
-	require.NoError(t, os.WriteFile(cfgPath, []byte(content), 0o600))
-
-	env := map[string]string{
-		"XDG_DATA_HOME": perTestData,
-		"HOME":          perTestHome,
-	}
-
-	return cfgPath, env
-}
-
-// writeSyncConfigNoDrive creates a config file with no drive sections.
-// Used to test status output when no drives are configured.
-func writeSyncConfigNoDrive(t *testing.T) (string, map[string]string) {
-	t.Helper()
-
-	perTestData := t.TempDir()
-	perTestHome := t.TempDir()
-
-	cfgPath := filepath.Join(t.TempDir(), "config.toml")
-	require.NoError(t, os.WriteFile(cfgPath, []byte("# no drives configured\n"), 0o600))
-
-	env := map[string]string{
-		"XDG_DATA_HOME": perTestData,
-		"HOME":          perTestHome,
-	}
+	cfgPath := writeConfigFile(t, content)
 
 	return cfgPath, env
 }
@@ -688,26 +643,12 @@ func writeMultiDriveConfig(t *testing.T, syncDir1, syncDir2 string) (string, map
 	t.Helper()
 	require.NotEmpty(t, drive2, "drive2 must be set for multi-drive tests")
 
-	perTestData := t.TempDir()
-	perTestHome := t.TempDir()
-
-	perTestDataDir := filepath.Join(perTestData, "onedrive-go")
-	require.NoError(t, os.MkdirAll(perTestDataDir, 0o700))
-
-	// Copy both token files.
-	copyTokenFile(t, testDataDir, perTestDataDir)
-	copyTokenFileForDrive(t, testDataDir, perTestDataDir, drive2)
+	env := isolatedClient(t, drive, drive2)
 
 	content := fmt.Sprintf("[%q]\nsync_dir = %q\n\n[%q]\nsync_dir = %q\n",
 		drive, syncDir1, drive2, syncDir2)
 
-	cfgPath := filepath.Join(t.TempDir(), "config.toml")
-	require.NoError(t, os.WriteFile(cfgPath, []byte(content), 0o600))
-
-	env := map[string]string{
-		"XDG_DATA_HOME": perTestData,
-		"HOME":          perTestHome,
-	}
+	cfgPath := writeConfigFile(t, content)
 
 	return cfgPath, env
 }

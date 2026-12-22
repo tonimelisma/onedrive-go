@@ -401,7 +401,7 @@ func TestE2E_Sync_CreateWhoseAnswerWasLostFinishesIntoItsOwnFile(t *testing.T) {
 	remotePath := "/" + testFolder + "/" + lostCreateFileName
 	waitForRemoteStatSize(t, opsCfgPath, nil, remotePath, int64(len(content)), pollTimeout)
 	assertRemoteContentEquals(t, opsCfgPath, remotePath, content)
-	assert.Equal(t, []string{lostCreateFileName}, printableNames(remoteFileNames(t, opsCfgPath, nil, "/"+testFolder)),
+	assert.Equal(t, []string{lostCreateFileName}, printableNames(remoteNames(t, opsCfgPath, nil, "/"+testFolder)),
 		"one file of that name on OneDrive, no second copy")
 
 	conflicts, err := filepath.Glob(filepath.Join(localDir, "*conflict*"))

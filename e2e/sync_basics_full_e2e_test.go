@@ -13,46 +13,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestE2E_Sync_DryRun(t *testing.T) {
-	registerLogDump(t)
-
-	syncDir := t.TempDir()
-	cfgPath, env := writeIsolatedSharedRootSyncConfig(t, syncDir)
-
-	testFolder := fmt.Sprintf("e2e-sync-dry-%d", time.Now().UnixNano())
-	localDir := filepath.Join(syncDir, testFolder)
-	require.NoError(t, os.MkdirAll(localDir, 0o700))
-	require.NoError(t, os.WriteFile(filepath.Join(localDir, "dryrun.txt"), []byte("dry run test\n"), 0o600))
-
-	// Single pass by design: a dry run changes nothing, so its own plan is what the test reads.
-	out, _ := runCLIWithConfig(t, cfgPath, env, "sync", "--upload-only", "--dry-run")
-	assertOutputContains(t, out, "Dry run, nothing was changed.")
-	assertOutputContains(t, out, "Would upload "+testFolder+"/dryrun.txt", "a dry run names each planned action")
-
-	output := runCLIWithConfigExpectError(t, cfgPath, env, "ls", "/"+testFolder)
-	assertOutputContains(t, output, testFolder)
-}
-
-func TestE2E_Sync_InternalBaselineVerification(t *testing.T) {
-	registerLogDump(t)
-
-	syncDir := t.TempDir()
-	cfgPath, env := writeIsolatedSharedRootSyncConfig(t, syncDir)
-
-	testFolder := fmt.Sprintf("e2e-sync-ver-%d", time.Now().UnixNano())
-	localDir := filepath.Join(syncDir, testFolder)
-	require.NoError(t, os.MkdirAll(localDir, 0o700))
-	require.NoError(t, os.WriteFile(filepath.Join(localDir, "verify-me.txt"), []byte("verify test\n"), 0o600))
-
-	runSyncThroughTransientFailures(t, cfgPath, env, "--upload-only")
-
-	report, err := verifyBaselineReport(t, cfgPath, env)
-	require.NoError(t, err)
-	require.NotNil(t, report)
-	assert.GreaterOrEqual(t, report.Verified, 1)
-	assert.Empty(t, report.Mismatches)
-}
-
 func TestE2E_Sync_Conflicts(t *testing.T) {
 	registerLogDump(t)
 
@@ -92,17 +52,7 @@ func TestE2E_Sync_DriveRemoveAndReAdd(t *testing.T) {
 
 	syncDir := t.TempDir()
 
-	perTestData := t.TempDir()
-	perTestHome := t.TempDir()
-
-	tempDataDir := filepath.Join(perTestData, "onedrive-go")
-	require.NoError(t, os.MkdirAll(tempDataDir, 0o700))
-	copyTokenFile(t, testDataDir, tempDataDir)
-
-	env := map[string]string{
-		"XDG_DATA_HOME": perTestData,
-		"HOME":          perTestHome,
-	}
+	env := isolatedClient(t, drive)
 
 	testFolder := fmt.Sprintf("e2e-sync-readd-%d", time.Now().UnixNano())
 	t.Cleanup(func() { cleanupRemoteFolder(t, testFolder) })

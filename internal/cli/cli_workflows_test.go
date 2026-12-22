@@ -82,6 +82,7 @@ func TestStatusCommand_NoAccountsWritesGuidance(t *testing.T) {
 
 	require.NoError(t, runStatusCommand(t.Context(), cc, false))
 	assert.Contains(t, out.String(), "No accounts configured")
+	assert.Contains(t, out.String(), "onedrive-go login", "the message says how to begin")
 }
 
 // Validates: R-3.3.5

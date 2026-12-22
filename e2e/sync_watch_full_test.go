@@ -5,7 +5,6 @@ package e2e
 import (
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"syscall"
 	"testing"
@@ -24,60 +23,8 @@ import (
 // daemon processes are resource-intensive.
 // ---------------------------------------------------------------------------
 
-// daemonHandle bundles the command and stderr buffer for daemon tests that
-// need to poll daemon output (e.g., waiting for pause acknowledgment).
-type daemonHandle struct {
-	Cmd        *exec.Cmd
-	Stderr     *syncBuffer
-	EventsPath string // structured debug-event stream; see ensureDebugEvents
-}
-
-// startDaemon starts the sync daemon as a background process and waits for
-// it to become ready. It registers a cleanup function that sends SIGTERM and
-// logs output. Returns the command handle for signal control.
-func startDaemon(
-	t *testing.T, cfgPath string, env map[string]string, args ...string,
-) *exec.Cmd {
-	t.Helper()
-
-	h := startDaemonWithStderr(t, cfgPath, env, args...)
-
-	return h.Cmd
-}
-
 // remoteConflictContent is the remote side of the watch-mode conflict test.
 const remoteConflictContent = "remote conflict version"
-
-// startDaemonWithStderr is like startDaemon but also returns the stderr buffer
-// for tests that need to poll daemon output.
-func startDaemonWithStderr(
-	t *testing.T, cfgPath string, env map[string]string, args ...string,
-) *daemonHandle {
-	t.Helper()
-
-	daemonArgs := []string{"--config", cfgPath, "--debug"}
-	daemonArgs = append(daemonArgs, args...)
-
-	env, eventsPath := ensureDebugEvents(t, env)
-	cmd := makeCmd(daemonArgs, env)
-
-	var stdout syncBuffer
-	stderr := &syncBuffer{}
-	cmd.Stdout = &stdout
-	cmd.Stderr = stderr
-
-	require.NoError(t, cmd.Start(), "failed to start daemon")
-
-	t.Cleanup(func() {
-		stopDaemon(t, cmd)
-
-		logCLIExecution(t, daemonArgs, stdout.String(), stderr.String())
-	})
-
-	waitForDaemonReady(t, eventsPath)
-
-	return &daemonHandle{Cmd: cmd, Stderr: stderr, EventsPath: eventsPath}
-}
 
 // TestE2E_SyncWatch_RemoteToLocal starts a download-only daemon, creates a
 // file remotely, and verifies it appears locally.

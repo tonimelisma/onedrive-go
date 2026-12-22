@@ -160,21 +160,12 @@ func TestE2E_Sync_KillMidDownloadResumesPartial(t *testing.T) {
 func writeSyncConfigForFolder(t *testing.T, syncDir, folder string) (string, map[string]string) {
 	t.Helper()
 
-	perTestData := t.TempDir()
-	perTestHome := t.TempDir()
-
-	perTestDataDir := filepath.Join(perTestData, "onedrive-go")
-	require.NoError(t, os.MkdirAll(perTestDataDir, 0o700))
-	copyTokenFile(t, testDataDir, perTestDataDir)
+	env := isolatedClient(t, drive)
 
 	content := fmt.Sprintf("[%q]\nsync_dir = %q\nincluded_dirs = [%q]\n", drive, syncDir, folder)
-	cfgPath := filepath.Join(t.TempDir(), "config.toml")
-	require.NoError(t, os.WriteFile(cfgPath, []byte(content), 0o600))
+	cfgPath := writeConfigFile(t, content)
 
-	return cfgPath, map[string]string{
-		"XDG_DATA_HOME": perTestData,
-		"HOME":          perTestHome,
-	}
+	return cfgPath, env
 }
 
 // killableSync is a sync subprocess the test may SIGKILL at a moment of its

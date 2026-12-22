@@ -148,24 +148,12 @@ func TestE2E_Orchestrator_OneDriveFails(t *testing.T) {
 
 	// Manually write config with both drives, but only copy drive1's token.
 	// drive2's missing token causes a session error in the orchestrator.
-	perTestData := t.TempDir()
-	perTestHome := t.TempDir()
-	perTestDataDir := filepath.Join(perTestData, "onedrive-go")
-	require.NoError(t, os.MkdirAll(perTestDataDir, 0o700))
-
-	// Only copy drive1's token — deliberately omit drive2's token.
-	copyTokenFile(t, testDataDir, perTestDataDir)
+	env := isolatedClient(t, drive)
 
 	content := fmt.Sprintf("[%q]\nsync_dir = %q\n\n[%q]\nsync_dir = %q\n",
 		drive, syncDir1, drive2, syncDir2)
 
-	cfgPath := filepath.Join(t.TempDir(), "config.toml")
-	require.NoError(t, os.WriteFile(cfgPath, []byte(content), 0o600))
-
-	env := map[string]string{
-		"XDG_DATA_HOME": perTestData,
-		"HOME":          perTestHome,
-	}
+	cfgPath := writeConfigFile(t, content)
 
 	testFolder := fmt.Sprintf("e2e-orch-fail-%d", time.Now().UnixNano())
 	localDir := filepath.Join(syncDir1, testFolder)
@@ -238,13 +226,11 @@ func TestE2E_Orchestrator_SelectiveDrive(t *testing.T) {
 	remotePath1 := "/" + testFolder1 + "/selected.txt"
 	waitForRemoteReadContains(t, cfgPath, env, "", "selected.txt", pollTimeout, "stat", remotePath1)
 
-	// drive2's file should NOT be uploaded (drive2 was not synced).
-	// Use --drive drive2 to check drive2's remote.
-	remotePath2 := "/" + testFolder2 + "/not-selected.txt"
-	fullArgs := []string{"--config", cfgPath, "--drive", drive2, "--debug", "stat", remotePath2}
-	cmd := makeCmd(fullArgs, env)
-	statErr := cmd.Run()
-	assert.Error(t, statErr, "drive2's file should not exist remotely (selective sync)")
+	// drive2 was not synced, so OneDrive has nothing there. The CLI has to say
+	// that itself: a request that fails for another reason proves nothing.
+	_, stderr, err := runCLIWithConfigAllowErrorForDrive(t, cfgPath, env, drive2, "stat", "/"+testFolder2+"/not-selected.txt")
+	require.Error(t, err, "drive2's file should not exist remotely (selective sync)")
+	assert.True(t, cliReportsRemoteItemMissing(stderr), "stat says the file is missing")
 }
 
 // ---------------------------------------------------------------------------
@@ -271,27 +257,7 @@ func TestE2E_Orchestrator_WatchSimultaneous(t *testing.T) {
 	})
 
 	// Start 2-drive daemon in upload-only watch mode (no --drive flag).
-	daemonArgs := []string{
-		"--config", cfgPath,
-		"--debug",
-		"sync", "--watch", "--upload-only",
-	}
-	daemonEnv, eventsPath := ensureDebugEvents(t, env)
-	cmd := makeCmd(daemonArgs, daemonEnv)
-
-	var stdout, stderr syncBuffer
-	cmd.Stdout = &stdout
-	cmd.Stderr = &stderr
-
-	require.NoError(t, cmd.Start(), "failed to start multi-drive daemon")
-
-	t.Cleanup(func() {
-		stopDaemon(t, cmd)
-
-		logCLIExecution(t, daemonArgs, stdout.String(), stderr.String())
-	})
-
-	waitForDaemonReady(t, eventsPath)
+	cmd := startDaemon(t, cfgPath, env, "sync", "--watch", "--upload-only")
 
 	// Create files in each sync dir.
 	const (
@@ -336,27 +302,7 @@ func TestE2E_Orchestrator_WatchDriveIsolation(t *testing.T) {
 	t.Cleanup(func() { cleanupRemoteFolder(t, testFolder) })
 
 	// Start 2-drive daemon.
-	daemonArgs := []string{
-		"--config", cfgPath,
-		"--debug",
-		"sync", "--watch", "--upload-only",
-	}
-	daemonEnv, eventsPath := ensureDebugEvents(t, env)
-	cmd := makeCmd(daemonArgs, daemonEnv)
-
-	var stdout, stderr syncBuffer
-	cmd.Stdout = &stdout
-	cmd.Stderr = &stderr
-
-	require.NoError(t, cmd.Start(), "failed to start daemon")
-
-	t.Cleanup(func() {
-		stopDaemon(t, cmd)
-
-		logCLIExecution(t, daemonArgs, stdout.String(), stderr.String())
-	})
-
-	waitForDaemonReady(t, eventsPath)
+	cmd := startDaemon(t, cfgPath, env, "sync", "--watch", "--upload-only")
 
 	// Create file only in drive1's sync dir.
 	const isolatedContent = "drive1 only"
@@ -390,25 +336,12 @@ func TestE2E_Orchestrator_WatchPausedDrive(t *testing.T) {
 	syncDir2 := t.TempDir()
 
 	// Create config with drive2 paused.
-	perTestData := t.TempDir()
-	perTestHome := t.TempDir()
-
-	perTestDataDir := filepath.Join(perTestData, "onedrive-go")
-	require.NoError(t, os.MkdirAll(perTestDataDir, 0o700))
-
-	copyTokenFile(t, testDataDir, perTestDataDir)
-	copyTokenFileForDrive(t, testDataDir, perTestDataDir, drive2)
+	env := isolatedClient(t, drive, drive2)
 
 	content := fmt.Sprintf("[%q]\nsync_dir = %q\n\n[%q]\nsync_dir = %q\npaused = true\n",
 		drive, syncDir1, drive2, syncDir2)
 
-	cfgPath := filepath.Join(t.TempDir(), "config.toml")
-	require.NoError(t, os.WriteFile(cfgPath, []byte(content), 0o600))
-
-	env := map[string]string{
-		"XDG_DATA_HOME": perTestData,
-		"HOME":          perTestHome,
-	}
+	cfgPath := writeConfigFile(t, content)
 
 	opsCfgPath := writeMinimalConfig(t)
 
@@ -421,27 +354,7 @@ func TestE2E_Orchestrator_WatchPausedDrive(t *testing.T) {
 	})
 
 	// Start daemon.
-	daemonArgs := []string{
-		"--config", cfgPath,
-		"--debug",
-		"sync", "--watch", "--upload-only",
-	}
-	daemonEnv, eventsPath := ensureDebugEvents(t, env)
-	cmd := makeCmd(daemonArgs, daemonEnv)
-
-	var stdout, stderr syncBuffer
-	cmd.Stdout = &stdout
-	cmd.Stderr = &stderr
-
-	require.NoError(t, cmd.Start(), "failed to start daemon")
-
-	t.Cleanup(func() {
-		stopDaemon(t, cmd)
-
-		logCLIExecution(t, daemonArgs, stdout.String(), stderr.String())
-	})
-
-	waitForDaemonReady(t, eventsPath)
+	cmd := startDaemon(t, cfgPath, env, "sync", "--watch", "--upload-only")
 
 	// Create files in both sync dirs.
 	const activeContent = "active drive"
