@@ -116,31 +116,33 @@ func (s *SyncStore) DiscardScope(ctx context.Context, scopeKey syncdomain.ScopeK
 }
 
 // PruneBlockScopesWithoutBlockedWork deletes every block scope row that no
-// blocked retry_work row references: such a scope has nothing to trial or
-// release. Ready work under the scope is left alone.
-func (s *SyncStore) PruneBlockScopesWithoutBlockedWork(ctx context.Context) error {
+// blocked retry_work row references, and returns their keys: such a scope has
+// nothing to trial or release. Ready work under the scope is left alone.
+func (s *SyncStore) PruneBlockScopesWithoutBlockedWork(ctx context.Context) ([]syncdomain.ScopeKey, error) {
 	blocks, err := s.ListBlockScopes(ctx)
 	if err != nil {
-		return fmt.Errorf("syncstore: listing block scopes for pruning: %w", err)
+		return nil, fmt.Errorf("syncstore: listing block scopes for pruning: %w", err)
 	}
 
+	var pruned []syncdomain.ScopeKey
 	for _, block := range blocks {
 		hasBlockedRetryWork, keepErr := s.ScopeHasBlockedRetryWork(ctx, block.Key)
 		if keepErr != nil {
-			return fmt.Errorf("syncstore: pruning block scope %s: %w", block.Key.String(), keepErr)
+			return pruned, fmt.Errorf("syncstore: pruning block scope %s: %w", block.Key.String(), keepErr)
 		}
-		if shouldKeepTimedBlockScope(hasBlockedRetryWork) {
+		if hasBlockedRetryWork {
 			continue
 		}
 
 		if _, err := deleteBlockScopeWithRunner(ctx, s.db, block.Key); err != nil {
-			return fmt.Errorf("syncstore: pruning block scope %s without blocked work: %w", block.Key.String(), err)
+			return pruned, fmt.Errorf("syncstore: pruning block scope %s without blocked work: %w", block.Key.String(), err)
 		}
 		s.logger.Debug("block scope deleted: no work is blocked under it",
 			slog.String("scope_key", block.Key.String()))
+		pruned = append(pruned, block.Key)
 	}
 
-	return nil
+	return pruned, nil
 }
 
 // ScopeHasBlockedRetryWork reports whether any retry_work row is blocked

@@ -11,6 +11,7 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/config"
 	"github.com/tonimelisma/onedrive-go/internal/errclass"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncexec"
+	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncsched"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncstore"
 )
@@ -141,34 +142,34 @@ func (flow *engineFlow) applyTrialCompletionDecision(
 		return nil, nil
 	}
 
-	outcome := syncstore.EvaluateScopeTrialOutcome(trialScopeKey, decision)
-	if outcome == syncstore.ScopeTrialOutcomeRearmOrDiscard {
+	outcome := syncsched.EvaluateTrialOutcome(trialScopeKey, decision)
+	if outcome == syncsched.TrialOutcomeRearmOrDiscard {
 		flow.noteProbationMemberFinished(trialScopeKey, r.TrialScopeGeneration)
 	}
 
 	switch outcome {
-	case syncstore.ScopeTrialOutcomeRelease:
+	case syncsched.TrialOutcomeRelease:
 		dispatched, err := flow.applyTrialReleaseDecision(ctx, current, r, trialScopeKey)
 		if err != nil {
 			return dispatched, flow.failAfterControlStateError(current, err)
 		}
 		return dispatched, nil
-	case syncstore.ScopeTrialOutcomeShutdown:
+	case syncsched.TrialOutcomeShutdown:
 		flow.applyCompletedSubtree(current, r.ActionID, "trial shutdown action completion")
 		return nil, nil
-	case syncstore.ScopeTrialOutcomeExtend:
+	case syncsched.TrialOutcomeExtend:
 		if err := flow.applyTrialExtendDecision(ctx, current, r, trialScopeKey); err != nil {
 			return nil, flow.failAfterControlStateError(nil, err)
 		}
 		flow.recordError(decision, r)
 		return nil, nil
-	case syncstore.ScopeTrialOutcomeRearmOrDiscard:
+	case syncsched.TrialOutcomeRearmOrDiscard:
 		if err := flow.applyTrialRearmOrDiscardDecision(ctx, current, decision, r, bl, trialScopeKey); err != nil {
 			return nil, flow.failAfterControlStateError(nil, err)
 		}
 		flow.recordError(decision, r)
 		return nil, nil
-	case syncstore.ScopeTrialOutcomeFatal:
+	case syncsched.TrialOutcomeFatal:
 		flow.applyCompletedSubtree(current, r.ActionID, "trial fatal action completion")
 		flow.applyFatalAuthEffects(ctx, r, decision.ConditionKey)
 		flow.recordError(decision, r)

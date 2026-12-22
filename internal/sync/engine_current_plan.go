@@ -653,7 +653,7 @@ func (flow *engineFlow) reconcileRuntimeState(ctx context.Context, plan *syncdom
 	}
 	flow.dropGivenUpUploadSessions(ctx, plan, prunedUploads)
 
-	if err := flow.deps.store.PruneBlockScopesWithoutBlockedWork(ctx); err != nil {
+	if _, err := flow.deps.store.PruneBlockScopesWithoutBlockedWork(ctx); err != nil {
 		return fmt.Errorf("sync: pruning block scopes without blocked work: %w", err)
 	}
 	// Observation claims the empty file of an intent whose create landed.
