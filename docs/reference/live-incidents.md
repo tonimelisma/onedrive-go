@@ -69,6 +69,7 @@ the product fix and the broader tests named, not on a dedicated test.
 | LI-20261221-27 | The model read a folder kept until the daily full check as non-convergence when OneDrive replaced the new folder holding it | fixed | test bug | 2026-12-21 | no |
 | LI-20261221-28 | A hard link moved into the folder replacing its twin held the twin's delete on OneDrive on every pass | fixed | product bug | 2026-12-21 | no |
 | LI-20261221-29 | The model looked for a case variant's local file at its own path after the engine kept its folder apart as a conflict copy | fixed | test bug | 2026-12-21 | no |
+| LI-20261221-30 | A file leaving a moving folder for the path of a file that follows the folder closed a cycle dropped on every pass | fixed | product bug | 2026-12-21 | no |
 | LI-20261221-19 | A file OneDrive made where a file moved away here was planned for deletion with its folder | fixed | product bug | 2026-12-21 | no |
 | LI-20261221-22 | A file moved inside a rotation through nesting made here closed a cycle with the rotation's moves on OneDrive | fixed | product bug | 2026-12-21 | no |
 | LI-20261221-23 | Two folders nested the other way on each side never finished moving | fixed | product bug | 2026-12-21 | no |
@@ -310,6 +311,22 @@ the product fix and the broader tests named, not on a dedicated test.
 - Fix: a baseline update that carries an old path is a re-key whatever that
   path is (`TestRunOnce_ARekeyOntoItsOwnPathRecordsNoUnseenEdit`,
   `TestPublicationMutation_ARekeyRecordsNoUnseenEdit`).
+
+## LI-20261221-30: A file leaving a moving folder for the path of a file that follows the folder closed a cycle dropped on every pass
+
+- Seen: seed 4110213 of `TestRunOnce_RandomizedBidirectionalEditsConverge` in
+  Linux seed sweeps of 2026-12-21: "sync did not converge".
+- Evidence: "planner dropped an action caught in a dependency cycle" for four
+  local moves on every pass. The state dump, rebuilt into a store, planned the
+  same on a Mac.
+- Cause: OneDrive renamed a folder `photos/photos` to `photos/remote-photos`,
+  moved `X` below it and swapped two files: the one below the renamed folder
+  moved to `photos/c.md`, and `photos/c.md` into the moved `X`. Here the file
+  left the folder first (children leave first), but it lands where
+  `photos/c.md` stands, whose move waits for the folder's.
+- Fix: such a local move waits for the next pass and moves from the folder's
+  new place (`landsWhereAnItemFollowingTheFolderStands`,
+  `TestRunOnce_AFileLeavingForThePathOfAFileFollowingItsFolderWaitsAPass`).
 
 ## LI-20261221-29: The model looked for a case variant's local file at its own path after the engine kept its folder apart as a conflict copy
 

@@ -725,13 +725,45 @@ func (e *moveEmitter) childLeavesForPath(folder, p string) bool {
 // leavesBeforeItsFolder reports whether n, leaving the folder whose move on
 // side earlier is, moves before that move: unless it lands at or below the
 // path the folder's move vacates, or leaves after the folder on OneDrive
-// (leavesAfterItsFolder).
+// (leavesAfterItsFolder), or lands here where an item stands that follows the
+// folder (landsWhereAnItemFollowingTheFolderStands).
 func (e *moveEmitter) leavesBeforeItsFolder(n *moveNode, side moveCoord, oldPath, newPath string, earlier *composedMove) bool {
 	if folder, lands := e.vacatingFolder(n, side, newPath); lands && folder == earlier.key {
 		return false
 	}
+	if e.landsWhereAnItemFollowingTheFolderStands(n, side, newPath, earlier) {
+		return false
+	}
 
 	return !leavesAfterItsFolder(n, side, oldPath, earlier)
+}
+
+// landsWhereAnItemFollowingTheFolderStands reports whether n's move here lands
+// on the path of another item whose own move lands below the folder's new
+// path. n waits for that item to leave, the item for the folder's move, and
+// the folder for n to leave first: a cycle. A local source cannot be rebased
+// through the folder's move before the next scan, so n waits for the next
+// pass and moves there from the folder's new place (from photos/q/x/f to the
+// path of photos/c, while c moves into photos/r/x/docs and q to photos/r).
+func (e *moveEmitter) landsWhereAnItemFollowingTheFolderStands(
+	n *moveNode, side moveCoord, newPath string, earlier *composedMove,
+) bool {
+	if side != moveCoordLocal {
+		return false
+	}
+	other, held := e.byPath[side][newPath]
+	if !held || other == n.key {
+		return false
+	}
+	for i := range e.result.moves {
+		// An item that lands inside the folder first, at its path here
+		// (landsInsideBeforeItMoves), leaves no cycle.
+		if move := &e.result.moves[i]; move.key == other && move.side == side {
+			return strings.HasPrefix(move.newPath, earlier.newPath+"/")
+		}
+	}
+
+	return false
 }
 
 // leavesAfterItsFolder reports whether n, a file directly in the folder whose
