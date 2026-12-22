@@ -381,11 +381,15 @@ func (s *pmState) upload(a *syncdomain.Action) {
 	at, existing, found := s.remoteItem(a)
 	id := existing.id
 	if a.ItemID == "" || !found {
-		if _, taken := s.remote[a.Path]; taken {
-			s.refusef("409: %s is taken on OneDrive", a.Path)
+		created, ok := s.remoteCreatePath(a.Path)
+		if !ok {
 			return
 		}
-		at, id = a.Path, "item-"+strconv.Itoa(s.next())
+		if _, taken := s.remote[created]; taken {
+			s.refusef("409: %s is taken on OneDrive", created)
+			return
+		}
+		at, id = created, "item-"+strconv.Itoa(s.next())
 	}
 	s.remote[at] = pmItem{id: id, content: src.content, etag: etag}
 	s.putSynced(a.Path, pmSynced{id: id, localContent: src.content, remoteContent: src.content, inode: src.inode, etag: etag})
@@ -466,16 +470,20 @@ func (s *pmState) createFolder(a *syncdomain.Action) {
 		// OneDrive moved away from where a folder was made here), and adopts
 		// only a folder there (adoptExistingRemoteFolder); a file at the
 		// name refuses the create.
-		atPath, taken := s.remote[a.Path]
+		created, ok := s.remoteCreatePath(a.Path)
+		if !ok {
+			return
+		}
+		atPath, taken := s.remote[created]
 		switch {
 		case taken && !atPath.folder:
-			s.refusef("409: %s is a file on OneDrive", a.Path)
+			s.refusef("409: %s is a file on OneDrive", created)
 			return
 		case taken:
 			remote = atPath
 		default:
 			remote = pmItem{id: "item-" + strconv.Itoa(s.next()), folder: true, etag: s.next()}
-			s.remote[a.Path] = remote
+			s.remote[created] = remote
 		}
 	} else {
 		require.True(s.t, remoteOK && remote.folder, "local folder create %s: no remote folder", a.Path)
@@ -485,6 +493,30 @@ func (s *pmState) createFolder(a *syncdomain.Action) {
 		}
 	}
 	s.putSynced(a.Path, pmSynced{id: remote.id, folder: true, inode: local.inode, etag: remote.etag})
+}
+
+// remoteCreatePath is where a create on OneDrive lands, as the executor
+// makes it (ResolveParentID): in the item the baseline has at the parent
+// path, by its ID, wherever OneDrive has that item now. A parent the baseline
+// lacks or OneDrive no longer has refuses the create.
+func (s *pmState) remoteCreatePath(p string) (string, bool) {
+	dir := path.Dir(p)
+	if dir == "." {
+		return p, true
+	}
+	parent, ok := s.baseline[dir]
+	if !ok {
+		s.refusef("parent folder %s has not been synced yet", dir)
+		return "", false
+	}
+	for at, item := range s.remote {
+		if item.id == parent.id && item.folder {
+			return path.Join(at, path.Base(p)), true
+		}
+	}
+	s.refusef("404: the parent of %s is gone from OneDrive", p)
+
+	return "", false
 }
 
 // updateBaseline records agreement: a rekey (OldPath set) moves the synced
@@ -1042,6 +1074,54 @@ func TestPlannerModel_AFileMovedIntoTheFolderThatReplacesItsOwnNeverWaits(t *tes
 	t.Parallel()
 
 	runPlannerModel(t, 3233422)
+}
+
+// Validates: R-6.10.25
+//
+// A folder OneDrive moved while this computer made one in it: the model made
+// the new folder at its literal path, under a parent OneDrive no longer had
+// there, and refused every later move into it as "destination parent is
+// missing", where the executor makes it in the parent's item
+// (TestPMState_ACreateOnOneDriveGoesIntoTheParentsItem).
+func TestPlannerModel_ACreateOnOneDriveGoesIntoTheParentsItem(t *testing.T) {
+	t.Parallel()
+
+	for _, seed := range []uint64{3753328, 3910832} {
+		t.Run(strconv.FormatUint(seed, 10), func(t *testing.T) {
+			t.Parallel()
+			runPlannerModel(t, seed)
+		})
+	}
+}
+
+// Validates: R-6.10.25
+//
+// The model creates on OneDrive as the executor does (ResolveParentID): by
+// the item the baseline has at the parent path, wherever OneDrive has that
+// item now. Here d moved on OneDrive to e/moved-d, so a folder and a file
+// made at d/... land in it; a parent gone from OneDrive refuses the create.
+func TestPMState_ACreateOnOneDriveGoesIntoTheParentsItem(t *testing.T) {
+	t.Parallel()
+
+	s := newPMState(t)
+	s.addSynced("d", true, "")
+	s.addSynced("e", true, "")
+	moveTree(s.remote, "d", "e/moved-d")
+	s.local["d/n"] = pmItem{folder: true, inode: uint64(s.next())}
+	s.local["d/f"] = pmItem{content: "new", inode: uint64(s.next())}
+
+	s.applyAction(&syncdomain.Action{Type: syncdomain.ActionFolderCreate, Path: "d/n", CreateSide: syncdomain.CreateRemote})
+	s.applyAction(&syncdomain.Action{Type: syncdomain.ActionUpload, Path: "d/f"})
+	require.False(t, s.refused)
+	assert.True(t, s.remote["e/moved-d/n"].folder, "the folder is made in d where OneDrive has it")
+	assert.Equal(t, "new", s.remote["e/moved-d/f"].content, "the file is uploaded into d where OneDrive has it")
+	assert.NotContains(t, s.remote, "d/n")
+	assert.NotContains(t, s.remote, "d/f")
+
+	delete(s.remote, "e/moved-d")
+	s.local["d/g"] = pmItem{content: "g", inode: uint64(s.next())}
+	s.applyAction(&syncdomain.Action{Type: syncdomain.ActionUpload, Path: "d/g"})
+	assert.True(t, s.refused, "a parent gone from OneDrive refuses the create")
 }
 
 // Validates: R-2.17.6
