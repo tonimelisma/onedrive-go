@@ -4,11 +4,13 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -522,4 +524,31 @@ func TestRootCmdShowsUsageForAMissingRequiredFlag(t *testing.T) {
 		assert.Equal(t, 1, strings.Count(out, tc.message), "%v: the error is printed once", tc.args)
 		assert.NotContains(t, out, "Error:", "%v: cobra does not print it a second time", tc.args)
 	}
+}
+
+// Validates: R-6.10.2
+//
+// A signal ends the running command's context, so a benchmark that is
+// stopped still removes what it created: the process was killed instead.
+func TestExecuteUntilSignal_ASignalEndsTheCommandsContext(t *testing.T) {
+	root := &cobra.Command{
+		SilenceErrors: true,
+		SilenceUsage:  true,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			if err := syscall.Kill(os.Getpid(), syscall.SIGTERM); err != nil {
+				return fmt.Errorf("signal this process: %w", err)
+			}
+			select {
+			case <-cmd.Context().Done():
+				return errors.New("stopped and cleaned up")
+			case <-time.After(10 * time.Second):
+				return errors.New("the context did not end")
+			}
+		},
+	}
+	root.SetArgs(nil)
+	var stderr bytes.Buffer
+
+	assert.Equal(t, 1, executeUntilSignal(root, &stderr))
+	assert.Equal(t, "stopped and cleaned up\n", stderr.String())
 }
