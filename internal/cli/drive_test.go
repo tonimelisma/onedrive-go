@@ -26,7 +26,6 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/driveops"
 	"github.com/tonimelisma/onedrive-go/internal/graph"
 	"github.com/tonimelisma/onedrive-go/internal/localpath"
-	"github.com/tonimelisma/onedrive-go/internal/sharedref"
 
 	"github.com/tonimelisma/onedrive-go/internal/tokenfile"
 )
@@ -1249,7 +1248,7 @@ func TestAddSharedDrive_AlreadyConfigured(t *testing.T) {
 	writeTestTokenFile(t, config.DefaultDataDir(), "token_personal_user@example.com.json")
 	runtime := driveops.NewSessionRuntime(nil, "test-agent", testDriveLogger(t))
 
-	_, err := addSharedDrive(t.Context(), cfgPath, io.Discard, cid, "Test", testDriveLogger(t), runtime)
+	_, err := addSharedDrive(t.Context(), cfgPath, io.Discard, cid, driveid.MustCanonicalID("personal:user@example.com"), "Test", testDriveLogger(t), runtime)
 	require.NoError(t, err)
 	originalData, err := localpath.ReadFile(cfgPath)
 	require.NoError(t, err)
@@ -1257,7 +1256,7 @@ func TestAddSharedDrive_AlreadyConfigured(t *testing.T) {
 	// No name is passed and no Graph client exists: the configured name is
 	// used without asking Graph.
 	var out bytes.Buffer
-	result, err := addSharedDrive(t.Context(), cfgPath, &out, cid, "", testDriveLogger(t), runtime)
+	result, err := addSharedDrive(t.Context(), cfgPath, &out, cid, driveid.MustCanonicalID("personal:user@example.com"), "", testDriveLogger(t), runtime)
 	require.NoError(t, err)
 	assert.False(t, result.Added)
 	assert.False(t, result.Completed)
@@ -1280,7 +1279,7 @@ func TestAddSharedDrive_NoToken(t *testing.T) {
 	// Empty config — no primary drive to resolve token from.
 	require.NoError(t, os.WriteFile(cfgPath, []byte(""), 0o600))
 
-	_, err := addSharedDrive(t.Context(), cfgPath, io.Discard, cid, "", testDriveLogger(t), driveops.NewSessionRuntime(nil, "test-agent", testDriveLogger(t)))
+	_, err := addSharedDrive(t.Context(), cfgPath, io.Discard, cid, driveid.MustCanonicalID("personal:nobody@example.com"), "", testDriveLogger(t), driveops.NewSessionRuntime(nil, "test-agent", testDriveLogger(t)))
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "no token file")
 }
@@ -1300,6 +1299,7 @@ func TestAddSharedDrive_CreatesSyncDir(t *testing.T) {
 		cfgPath,
 		io.Discard,
 		sharedCID,
+		ownerCID,
 		"Shared Folder",
 		testDriveLogger(t),
 		driveops.NewSessionRuntime(nil, "test-agent", testDriveLogger(t)),
@@ -1337,6 +1337,7 @@ func TestAddSharedDrive_ConfigWriteFailureLeavesNoCatalogRecord(t *testing.T) {
 		cfgPath,
 		io.Discard,
 		sharedCID,
+		ownerCID,
 		"Shared Folder",
 		testDriveLogger(t),
 		driveops.NewSessionRuntime(nil, "test-agent", testDriveLogger(t)),
@@ -1387,6 +1388,7 @@ func TestAddSharedDrive_ConfigWriteFailurePreservesPreExistingCatalogDrive(t *te
 		cfgPath,
 		io.Discard,
 		sharedCID,
+		ownerCID,
 		"New Shared Folder",
 		testDriveLogger(t),
 		driveops.NewSessionRuntime(nil, "test-agent", testDriveLogger(t)),
@@ -1727,7 +1729,7 @@ func TestSearchSharedTargets_SearchSucceeds(t *testing.T) {
 	defer srv.Close()
 
 	client := newTestGraphClient(t, srv.URL)
-	items, err := searchSharedTargets(t.Context(), client, "test@example.com", slog.Default())
+	items, err := searchSharedTargets(t.Context(), client, driveid.MustCanonicalID("personal:test@example.com"), slog.Default())
 
 	require.NoError(t, err)
 	require.Len(t, items, 1)
@@ -1762,7 +1764,7 @@ func TestSearchSharedTargets_RemoteFolderPlaceholderIsFolder(t *testing.T) {
 	defer srv.Close()
 
 	client := newTestGraphClient(t, srv.URL)
-	items, err := searchSharedTargets(t.Context(), client, "test@example.com", slog.Default())
+	items, err := searchSharedTargets(t.Context(), client, driveid.MustCanonicalID("personal:test@example.com"), slog.Default())
 
 	require.NoError(t, err)
 	require.Len(t, items, 1)
@@ -1780,7 +1782,7 @@ func TestSearchSharedTargets_SearchFails(t *testing.T) {
 	defer srv.Close()
 
 	client := newTestGraphClient(t, srv.URL)
-	items, err := searchSharedTargets(t.Context(), client, "test@example.com", slog.Default())
+	items, err := searchSharedTargets(t.Context(), client, driveid.MustCanonicalID("personal:test@example.com"), slog.Default())
 	require.Error(t, err)
 	assert.Nil(t, items)
 }
@@ -1815,7 +1817,7 @@ func TestSearchSharedTargets_SearchReturnsNoActionableResults_DoesNotFail(t *tes
 			defer srv.Close()
 
 			client := newTestGraphClient(t, srv.URL)
-			items, err := searchSharedTargets(t.Context(), client, "test@example.com", slog.Default())
+			items, err := searchSharedTargets(t.Context(), client, driveid.MustCanonicalID("personal:test@example.com"), slog.Default())
 
 			require.NoError(t, err)
 			assert.Empty(t, items)
@@ -1875,9 +1877,7 @@ func TestDriveAdd_SharedTargetFolderAddsCanonicalSharedDrive(t *testing.T) {
 		StatusWriter: &out,
 		CfgPath:      cfgPath,
 		GraphBaseURL: srv.URL,
-		SharedTarget: &sharedTarget{
-			Ref: sharedref.MustParse("shared:user@example.com:b!drive1234567890:source-item-folder"),
-		},
+		SharedTarget: sharedTargetForTest("shared:user@example.com:b!drive1234567890:source-item-folder"),
 	}
 
 	err := runDriveAddWithContext(context.Background(), cc, []string{"https://1drv.ms/f/c/example"})
@@ -1928,9 +1928,7 @@ func TestDriveAdd_SharedTargetFileRejectsDirectFileGuidance(t *testing.T) {
 		StatusWriter: &bytes.Buffer{},
 		CfgPath:      filepath.Join(t.TempDir(), "config.toml"),
 		GraphBaseURL: srv.URL,
-		SharedTarget: &sharedTarget{
-			Ref: sharedref.MustParse("shared:user@example.com:b!drive1234567891:source-item-file"),
-		},
+		SharedTarget: sharedTargetForTest("shared:user@example.com:b!drive1234567891:source-item-file"),
 	}
 
 	err := runDriveAddWithContext(context.Background(), cc, []string{"https://1drv.ms/t/c/example"})

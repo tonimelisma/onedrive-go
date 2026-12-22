@@ -276,26 +276,17 @@ func LoadHasPersistedAccountAuthRequirement(dataDir string, account driveid.Cano
 	return HasPersistedAccountAuthRequirement(catalog, account), nil
 }
 
-// AuthenticatedAccountEmails returns known catalog accounts that still have a
-// usable token file path on disk. It preserves a stable sort for CLI account
-// selection prompts.
-func AuthenticatedAccountEmails(dataDir string) ([]string, error) {
+// AuthenticatedAccounts returns the catalog's accounts that still have a
+// token file, sorted. Two accounts at one email are two accounts.
+func AuthenticatedAccounts(dataDir string) ([]driveid.CanonicalID, error) {
 	catalog, err := LoadCatalogForDataDir(dataDir)
 	if err != nil {
 		return nil, err
 	}
 
-	seen := make(map[string]struct{})
-	var emails []string
+	var accounts []driveid.CanonicalID
 	for _, key := range catalog.SortedAccountKeys() {
 		account := catalog.Accounts[key]
-		if account.Email == "" {
-			continue
-		}
-		if _, found := seen[account.Email]; found {
-			continue
-		}
-
 		accountCID, hasID := account.ID()
 		if !hasID {
 			return nil, fmt.Errorf("catalog account %q holds no canonical ID", key)
@@ -305,13 +296,10 @@ func AuthenticatedAccountEmails(dataDir string) ([]string, error) {
 		if tokenPath == "" || !catalogTokenPathExists(tokenPath) {
 			continue
 		}
-
-		seen[account.Email] = struct{}{}
-		emails = append(emails, account.Email)
+		accounts = append(accounts, accountCID)
 	}
 
-	slices.Sort(emails)
-	return emails, nil
+	return accounts, nil
 }
 
 func accountOwnsPrimaryDrive(catalog *Catalog, accountCID, driveCID driveid.CanonicalID) bool {

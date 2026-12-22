@@ -85,30 +85,26 @@ func addDriveFromSharedTarget(ctx context.Context, cc *CLIContext) (driveAddResu
 		return driveAddResult{}, fmt.Errorf("parse shared drive identity: %w", err)
 	}
 
-	return addSharedDrive(ctx, cc.CfgPath, cc.resultWriter(), cid, "", cc.Logger, cc.runtime())
+	return addSharedDrive(ctx, cc.CfgPath, cc.resultWriter(), cid, cc.SharedTarget.Account, "", cc.Logger, cc.runtime())
 }
 
 // addSharedDriveByCanonicalID adds a shared folder given as a shared
-// canonical ID, after checking it is a folder rather than a file.
+// canonical ID, as the shared target it names.
 func addSharedDriveByCanonicalID(ctx context.Context, cc *CLIContext, cid driveid.CanonicalID) (driveAddResult, error) {
-	clients, err := cc.sharedTargetClients(ctx, sharedref.Ref{
-		AccountEmail:  cid.Email(),
-		RemoteDriveID: cid.SourceDriveID(),
-		RemoteItemID:  cid.SourceItemID(),
-	})
+	account, err := sharedItemAccount(cc.Flags.Account, cid.Email())
 	if err != nil {
 		return driveAddResult{}, err
 	}
-
-	item, err := clients.Meta.GetItem(ctx, driveid.New(cid.SourceDriveID()), cid.SourceItemID())
-	if err != nil {
-		return driveAddResult{}, fmt.Errorf("loading shared item: %w", err)
+	cc.SharedTarget = &sharedTarget{
+		Ref: sharedref.Ref{
+			AccountEmail:  cid.Email(),
+			RemoteDriveID: cid.SourceDriveID(),
+			RemoteItemID:  cid.SourceItemID(),
+		},
+		Account: account,
 	}
-	if !item.IsFolder {
-		return driveAddResult{}, errors.New("shared files are direct stat/get/put targets, not drives")
-	}
 
-	return addSharedDrive(ctx, cc.CfgPath, cc.resultWriter(), cid, "", cc.Logger, cc.runtime())
+	return addDriveFromSharedTarget(ctx, cc)
 }
 
 // driveAddResult is what drive add did, and is also `drive add --json`.
@@ -212,29 +208,20 @@ func listAvailableDrives(w io.Writer) error {
 	return writeln(w, "Run 'onedrive-go drive list' to see available drives.")
 }
 
-// addSharedDrive enrolls a shared folder through config.AddDrive, under the
-// signed-in account it is shared with. If preResolvedName is non-empty, it is
-// used directly (avoids re-querying the API when the caller already has the
-// display name from search results).
+// addSharedDrive enrolls a shared folder through config.AddDrive, under
+// ownerCID, the signed-in account it is shared with. If preResolvedName is
+// non-empty, it is used directly (avoids re-querying the API when the caller
+// already has the display name from search results).
 func addSharedDrive(
 	ctx context.Context,
 	cfgPath string,
 	w io.Writer,
 	cid driveid.CanonicalID,
+	ownerCID driveid.CanonicalID,
 	preResolvedName string,
 	logger *slog.Logger,
 	runtime *driveops.SessionRuntime,
 ) (driveAddResult, error) {
-	// Shared drives don't have their own token — find the account they are
-	// shared with.
-	ownerCID, err := config.LoadAccountCanonicalIDByEmail(config.DefaultDataDir(), cid.Email())
-	if err != nil {
-		return driveAddResult{}, fmt.Errorf("loading catalog owner: %w", err)
-	}
-	if ownerCID.IsZero() {
-		return driveAddResult{}, fmt.Errorf("no token file for %s — run 'onedrive-go login' first", cid.Email())
-	}
-
 	tokenPath := config.DriveTokenPath(ownerCID)
 	if loginErr := requireSavedLogin(tokenPath, cid.Email()); loginErr != nil {
 		return driveAddResult{}, loginErr
@@ -410,7 +397,11 @@ func addSharedDriveByName(
 		return driveAddResult{}, sharedDiscoveryNoMatchesError(selector, discovery.AccountsRequiringAuth, discovery.AccountsDegraded)
 
 	case 1:
-		return addSharedDrive(ctx, cc.CfgPath, cc.resultWriter(), matches[0].cid, matches[0].displayName, logger, cc.runtime())
+		match := &matches[0]
+
+		return addSharedDrive(
+			ctx, cc.CfgPath, cc.resultWriter(), match.cid, match.target.Account, match.displayName, logger, cc.runtime(),
+		)
 
 	default:
 		if err := writef(cc.Status(), "Multiple shared folders match %q — be more specific:\n\n", selector); err != nil {
@@ -424,8 +415,8 @@ func addSharedDriveByName(
 			}
 
 			viaInfo := ""
-			if matches[i].target.AccountEmail != "" {
-				viaInfo = fmt.Sprintf(" [via %s]", matches[i].target.AccountEmail)
+			if !matches[i].target.Account.IsZero() {
+				viaInfo = fmt.Sprintf(" [via %s]", matches[i].target.Account.Email())
 			}
 
 			if err := writef(

@@ -74,6 +74,7 @@ func TestDriveAdd_SharedRerunWritesTheMissingDisplayName(t *testing.T) {
 		cfgPath,
 		&out,
 		sharedCID,
+		ownerCID,
 		driveAddTestSharedName,
 		testDriveLogger(t),
 		driveops.NewSessionRuntime(nil, "test-agent", testDriveLogger(t)),

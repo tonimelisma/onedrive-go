@@ -278,7 +278,7 @@ func TestSharedDiscovery_IgnoresCallerAccountFilter(t *testing.T) {
 	}})
 
 	require.Len(t, result.Targets, 1)
-	assert.Equal(t, "other@example.com", result.Targets[0].AccountEmail)
+	assert.Equal(t, "other@example.com", result.Targets[0].Account.Email())
 	assert.Empty(t, result.AccountsRequiringAuth)
 	assert.Empty(t, result.AccountsDegraded)
 }

@@ -23,7 +23,7 @@ type sharedDiscoveryTarget struct {
 	Selector            string
 	IsFolder            bool
 	Name                string
-	AccountEmail        string
+	Account             driveid.CanonicalID
 	SharedByName        string
 	SharedByEmail       string
 	OwnerIdentityStatus sharedOwnerIdentityStatus
@@ -97,7 +97,7 @@ func discoverSharedTargets(
 
 		accountTargets := perAccount[i].Targets
 		for j := range accountTargets {
-			key := accountTargets[j].AccountEmail + "\x00" + accountTargets[j].RemoteDriveID + "\x00" + accountTargets[j].RemoteItemID
+			key := accountTargets[j].Account.String() + "\x00" + accountTargets[j].RemoteDriveID + "\x00" + accountTargets[j].RemoteItemID
 			if _, ok := seen[key]; ok {
 				continue
 			}
@@ -176,7 +176,7 @@ func discoverSharedTargetsForAccount(
 		}
 		attachAccountAuthProof(client, newAuthProofRecorder(logger), tokenCID, "shared-discovery")
 
-		targets, err := searchSharedTargets(ctx, client, tokenCID.Email(), logger)
+		targets, err := searchSharedTargets(ctx, client, tokenCID, logger)
 		if err != nil {
 			if errors.Is(err, graph.ErrUnauthorized) {
 				logger.Debug("shared discovery rejected the saved login", "account", tokenCID.String(), "error", err)
@@ -233,7 +233,7 @@ func sharedDiscoveryTokenCandidates(entry *accountView) []driveid.CanonicalID {
 func searchSharedTargets(
 	ctx context.Context,
 	client *graph.Client,
-	accountEmail string,
+	account driveid.CanonicalID,
 	logger *slog.Logger,
 ) ([]sharedDiscoveryTarget, error) {
 	items, err := client.SearchDriveItems(ctx, "*")
@@ -253,13 +253,13 @@ func searchSharedTargets(
 
 		targets = append(targets, sharedDiscoveryTarget{
 			Selector: sharedref.Ref{
-				AccountEmail:  accountEmail,
+				AccountEmail:  account.Email(),
 				RemoteDriveID: item.RemoteDriveID,
 				RemoteItemID:  item.RemoteItemID,
 			}.String(),
 			IsFolder:            item.IsFolder || item.RemoteIsFolder,
 			Name:                item.Name,
-			AccountEmail:        accountEmail,
+			Account:             account,
 			SharedByName:        item.SharedOwnerName,
 			SharedByEmail:       item.SharedOwnerEmail,
 			OwnerIdentityStatus: sharedOwnerIdentityStatusForIdentity(item.SharedOwnerName, item.SharedOwnerEmail),
@@ -272,7 +272,7 @@ func searchSharedTargets(
 
 	if ignoredCount > 0 {
 		logger.Debug("shared discovery ignored search results without actionable remote identity",
-			"email", accountEmail,
+			"account", account.String(),
 			"ignored_count", ignoredCount,
 			"actionable_count", len(targets),
 			"search_count", len(items),
@@ -408,7 +408,7 @@ func projectSharedFolders(
 			continue
 		}
 
-		cid, err := driveid.ConstructShared(target.AccountEmail, target.RemoteDriveID, target.RemoteItemID)
+		cid, err := driveid.ConstructShared(target.Account.Email(), target.RemoteDriveID, target.RemoteItemID)
 		if err != nil {
 			continue
 		}

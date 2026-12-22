@@ -379,10 +379,9 @@ func TestSharedTargetClients_FlushTheTokenCacheAfterARename(t *testing.T) {
 		Runtime:      runtime,
 	}
 
-	clients, err := cc.sharedTargetClients(t.Context(), sharedref.Ref{
-		AccountEmail:  oldCID.Email(),
-		RemoteDriveID: "remote-drive",
-		RemoteItemID:  "remote-item",
+	clients, err := cc.sharedTargetClients(t.Context(), &sharedTarget{
+		Ref:     sharedref.Ref{AccountEmail: oldCID.Email(), RemoteDriveID: "remote-drive", RemoteItemID: "remote-item"},
+		Account: oldCID,
 	})
 	require.NoError(t, err)
 	require.NotNil(t, clients)

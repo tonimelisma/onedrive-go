@@ -13,10 +13,66 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/tonimelisma/onedrive-go/internal/config"
+	"github.com/tonimelisma/onedrive-go/internal/driveid"
+	"github.com/tonimelisma/onedrive-go/internal/sharedref"
 )
 
+// sharedTargetForTest is the target a selector names, reached with the
+// personal account at its email.
+func sharedTargetForTest(selector string) *sharedTarget {
+	ref := sharedref.MustParse(selector)
+
+	return &sharedTarget{Ref: ref, Account: driveid.MustCanonicalID("personal:" + ref.AccountEmail)}
+}
+
+// A personal and a work account can share an email. A shared item is opened
+// with the one --account names, and with neither until it is named.
+//
+// Validates: R-1.6.2, R-3.5.2
+func TestSharedTarget_TwoAccountsAtOneEmail(t *testing.T) {
+	setTestDriveHome(t)
+	personal := driveid.MustCanonicalID("personal:both@example.com")
+	business := driveid.MustCanonicalID("business:both@example.com")
+	writeTestTokenFile(t, config.DefaultDataDir(), "token_personal_both@example.com.json")
+	writeTestTokenFile(t, config.DefaultDataDir(), "token_business_both@example.com.json")
+
+	bySelector := func(account string) (*sharedTarget, error) {
+		cc := &CLIContext{Flags: CLIFlags{Account: account}, Logger: testDriveLogger(t)}
+		target, _, err := resolveSharedTargetBootstrap(t.Context(), newStatCmd(), []string{"shared:both@example.com:drv:item"}, cc)
+
+		return target, err
+	}
+	for _, account := range []driveid.CanonicalID{personal, business} {
+		target, err := bySelector(account.String())
+		require.NoError(t, err)
+		assert.Equal(t, account, target.Account)
+
+		linked, err := sharedLinkAccount(account.String())
+		require.NoError(t, err)
+		assert.Equal(t, account, linked)
+	}
+
+	_, err := bySelector("")
+	require.ErrorContains(t, err, "--account business:both@example.com")
+	_, err = bySelector("both@example.com")
+	require.ErrorContains(t, err, "--account personal:both@example.com")
+	_, err = bySelector("personal:other@example.com")
+	require.ErrorContains(t, err, "does not match shared target account")
+	_, err = sharedLinkAccount("")
+	require.ErrorContains(t, err, "use --account")
+}
+
+// Validates: R-1.6.2
+func TestSharedTarget_AnUnknownAccountAsksForASignIn(t *testing.T) {
+	setTestDriveHome(t)
+
+	_, err := sharedItemAccount("", "nobody@example.com")
+	require.ErrorContains(t, err, "no account nobody@example.com is signed in")
+}
+
 func TestResolveSharedTargetBootstrap_SelectorSkipsConfig(t *testing.T) {
-	t.Setenv("XDG_DATA_HOME", t.TempDir())
+	setTestDriveHome(t)
+	seedCatalogAccount(t, driveid.MustCanonicalID("personal:alice@example.com"), nil)
 
 	cc := &CLIContext{
 		Flags:        CLIFlags{},

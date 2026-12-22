@@ -20,7 +20,6 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
 	"github.com/tonimelisma/onedrive-go/internal/driveops"
 	"github.com/tonimelisma/onedrive-go/internal/graph"
-	"github.com/tonimelisma/onedrive-go/internal/sharedref"
 )
 
 // Validates: R-3.6.4, R-3.6.6, R-3.6.7
@@ -352,9 +351,7 @@ func TestRunStat_SharedSelector_JSON(t *testing.T) {
 		StatusWriter: &out,
 		CfgPath:      config.DefaultConfigPath(),
 		GraphBaseURL: srv.URL,
-		SharedTarget: &sharedTarget{
-			Ref: sharedref.MustParse("shared:user@example.com:b!drive1234567891:source-item-file"),
-		},
+		SharedTarget: sharedTargetForTest("shared:user@example.com:b!drive1234567891:source-item-file"),
 	}
 
 	cmd := newStatCmd()
@@ -399,9 +396,7 @@ func TestRunPut_SharedFolderTargetRejected(t *testing.T) {
 		StatusWriter: &bytes.Buffer{},
 		CfgPath:      config.DefaultConfigPath(),
 		GraphBaseURL: srv.URL,
-		SharedTarget: &sharedTarget{
-			Ref: sharedref.MustParse("shared:user@example.com:b!drive1234567890:source-item-folder"),
-		},
+		SharedTarget: sharedTargetForTest("shared:user@example.com:b!drive1234567890:source-item-folder"),
 	}
 
 	cmd := newPutCmd()
@@ -446,7 +441,7 @@ func TestRunGet_SharedFolderDownloadsItsTree(t *testing.T) {
 		StatusWriter: &bytes.Buffer{},
 		CfgPath:      config.DefaultConfigPath(),
 		GraphBaseURL: srv.URL,
-		SharedTarget: &sharedTarget{Ref: sharedref.MustParse(selector)},
+		SharedTarget: sharedTargetForTest(selector),
 	}
 	target := filepath.Join(t.TempDir(), "Shared Folder")
 
@@ -491,7 +486,7 @@ func TestRunGet_SharedFolderWithAnUnsafeNameIsRefused(t *testing.T) {
 		StatusWriter: &bytes.Buffer{},
 		CfgPath:      config.DefaultConfigPath(),
 		GraphBaseURL: srv.URL,
-		SharedTarget: &sharedTarget{Ref: sharedref.MustParse(selector)},
+		SharedTarget: sharedTargetForTest(selector),
 	}
 
 	cmd := newGetCmd()
@@ -545,7 +540,7 @@ func TestRunGet_SharedFileDownloadsIntoTheGivenFolder(t *testing.T) {
 		StatusWriter: &status,
 		CfgPath:      config.DefaultConfigPath(),
 		GraphBaseURL: srv.URL,
-		SharedTarget: &sharedTarget{Ref: sharedref.MustParse(selector)},
+		SharedTarget: sharedTargetForTest(selector),
 	}
 	dir := t.TempDir()
 
@@ -591,7 +586,7 @@ func TestRunGet_SharedFileWithAnUnsafeNameIsRefused(t *testing.T) {
 			StatusWriter: &bytes.Buffer{},
 			CfgPath:      config.DefaultConfigPath(),
 			GraphBaseURL: srv.URL,
-			SharedTarget: &sharedTarget{Ref: sharedref.MustParse(selector)},
+			SharedTarget: sharedTargetForTest(selector),
 		}
 		cmd := newGetCmd()
 		cmd.SetContext(context.WithValue(t.Context(), cliContextKey{}, cc))
@@ -636,7 +631,7 @@ func TestRunGet_ASharedFileThatFailsNamesTheSelectorOnce(t *testing.T) {
 		StatusWriter: &bytes.Buffer{},
 		CfgPath:      config.DefaultConfigPath(),
 		GraphBaseURL: srv.URL,
-		SharedTarget: &sharedTarget{Ref: sharedref.MustParse(selector)},
+		SharedTarget: sharedTargetForTest(selector),
 	}
 	cmd := newGetCmd()
 	cmd.SetContext(context.WithValue(t.Context(), cliContextKey{}, cc))
@@ -685,7 +680,7 @@ func TestRunGet_ASharedFileNotFoundSuggestsNoFolderToList(t *testing.T) {
 		StatusWriter: &bytes.Buffer{},
 		CfgPath:      config.DefaultConfigPath(),
 		GraphBaseURL: srv.URL,
-		SharedTarget: &sharedTarget{Ref: sharedref.MustParse(selector)},
+		SharedTarget: sharedTargetForTest(selector),
 	}
 	cmd := newGetCmd()
 	cmd.SetContext(context.WithValue(t.Context(), cliContextKey{}, cc))
@@ -732,7 +727,7 @@ func TestSharedPutAndFolderGet_NotFoundSuggestsNoFolderToList(t *testing.T) {
 			StatusWriter: &bytes.Buffer{},
 			CfgPath:      config.DefaultConfigPath(),
 			GraphBaseURL: graphURL,
-			SharedTarget: &sharedTarget{Ref: sharedref.MustParse(selector)},
+			SharedTarget: sharedTargetForTest(selector),
 		}
 	}
 
