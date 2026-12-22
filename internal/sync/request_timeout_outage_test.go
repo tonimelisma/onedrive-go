@@ -386,7 +386,7 @@ func TestRunOnce_AnOutageOfTimeoutsIsOneConditionNotOnePerFile(t *testing.T) {
 
 // A trial of the service scope whose request times out says the outage goes
 // on, as a trial answered by a 504 does: the scope stays, the next trial is
-// due a trial interval later (a minute: no Retry-After, ComputeTrialInterval),
+// due a trial interval later (a minute: no Retry-After, TrialInterval),
 // and the trial's work stays blocked under it for that trial.
 //
 // Validates: R-2.10.5, R-6.8.29

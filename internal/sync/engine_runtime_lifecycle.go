@@ -11,7 +11,6 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/humanunit"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncsched"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
-	"github.com/tonimelisma/onedrive-go/internal/sync/syncstore"
 )
 
 // loadActiveScopes refreshes watch runtime scope state from the persisted
@@ -45,19 +44,16 @@ func (rt *watchRuntime) loadActiveScopes(ctx context.Context) error {
 func (flow *engineFlow) normalizePersistedScopes(
 	ctx context.Context,
 ) error {
-	blocks, listScopeErr := flow.deps.store.ListBlockScopes(ctx)
-	if listScopeErr != nil {
-		return fmt.Errorf("sync: listing block scopes: %w", listScopeErr)
-	}
-
-	blockedRetries, err := flow.deps.store.ListBlockedRetryWork(ctx)
+	pruned, err := flow.deps.store.PruneBlockScopesWithoutBlockedWork(ctx)
 	if err != nil {
-		return fmt.Errorf("sync: listing blocked retry_work rows: %w", err)
+		return fmt.Errorf("sync: dropping block scopes without blocked work: %w", err)
 	}
-	for _, step := range syncstore.PlanPersistedScopeNormalization(blocks, blockedRetries) {
-		if dropErr := flow.dropStartupScopeRow(ctx, step.Key, step.Note); dropErr != nil {
-			return dropErr
-		}
+	for _, key := range pruned {
+		flow.deps.emit(syncdomain.EngineDebugEvent{
+			Type:     engineDebugEventStartupScopeNormalized,
+			ScopeKey: key,
+			Note:     "discarded scope without blocked retry work",
+		})
 	}
 
 	// The converse of the discard above: a blocked row whose scope is not
@@ -76,20 +72,6 @@ func (flow *engineFlow) normalizePersistedScopes(
 
 	flow.mustAssertInvariants(ctx, "normalize persisted scopes")
 
-	return nil
-}
-
-func (flow *engineFlow) dropStartupScopeRow(ctx context.Context, key syncdomain.ScopeKey, note string) error {
-	if err := flow.deps.store.DeleteBlockScope(ctx, key); err != nil {
-		return fmt.Errorf("sync: deleting startup scope %s: %w", key.String(), err)
-	}
-	flow.deps.emit(syncdomain.EngineDebugEvent{
-		Type:     engineDebugEventStartupScopeNormalized,
-		ScopeKey: key,
-		Note:     note,
-	})
-	flow.deps.logger.Debug("dropped a saved block scope at start",
-		slog.String("scope_key", key.String()), slog.String("reason", note))
 	return nil
 }
 
@@ -177,7 +159,7 @@ func (flow *engineFlow) extendScopeTrial(
 		return nil
 	}
 
-	newInterval := syncstore.ComputeTrialInterval(retryAfter)
+	newInterval := syncsched.TrialInterval(retryAfter)
 	nextAt := flow.deps.now().Add(newInterval)
 
 	flow.deps.logger.Debug("extending trial interval",
@@ -245,6 +227,9 @@ func (flow *engineFlow) scopeHasBlockedRetryWork(ctx context.Context, scopeKey s
 	return hasBlockedWork, nil
 }
 
+// rearmOrDiscardScope tries the scope again an interval from now while it
+// still blocks work, and drops it otherwise: a scope that blocks nothing has
+// nothing to trial or release.
 func (flow *engineFlow) rearmOrDiscardScope(ctx context.Context, scopeKey syncdomain.ScopeKey) error {
 	if scopeKey.IsZero() {
 		return nil
@@ -255,14 +240,11 @@ func (flow *engineFlow) rearmOrDiscardScope(ctx context.Context, scopeKey syncdo
 		return fmt.Errorf("rearm or discard scope %s: %w", scopeKey.String(), err)
 	}
 
-	switch syncstore.DecideTimedBlockScopeAction(hasBlockedWork) {
-	case syncstore.TimedBlockScopeKeep:
+	if hasBlockedWork {
 		return flow.rearmScopeTrial(ctx, scopeKey)
-	case syncstore.TimedBlockScopeDiscard:
-		return flow.discardScope(ctx, scopeKey)
 	}
 
-	return nil
+	return flow.discardScope(ctx, scopeKey)
 }
 
 // detectScope feeds an action completion into scope detection's sliding
@@ -291,7 +273,7 @@ type blockActivation struct {
 // prepareBlockActivation is the activation sr calls for, before anything is
 // written. It changes no state.
 func (flow *engineFlow) prepareBlockActivation(sr syncdomain.ScopeUpdateResult) (*blockActivation, error) {
-	interval := syncstore.ComputeTrialInterval(sr.RetryAfter)
+	interval := syncsched.TrialInterval(sr.RetryAfter)
 	block := flow.newBlockActivation(sr.ScopeKey, interval, flow.deps.now())
 	row, err := blockScopeRowFromActiveScope(*block)
 	if err != nil {
@@ -372,16 +354,8 @@ func (flow *engineFlow) transitionTrialScopeToPersistedBlock(
 	}
 
 	if from != to && !from.IsZero() {
-		hasBlockedWork, err := flow.scopeHasBlockedRetryWork(ctx, from)
-		if err != nil {
-			return fmt.Errorf("transition blocked scope %s -> %s: check old scope blocked work: %w", from.String(), to.String(), err)
-		}
-		if hasBlockedWork {
-			if err := flow.rearmScopeTrial(ctx, from); err != nil {
-				return fmt.Errorf("transition blocked scope %s -> %s: rearm old scope: %w", from.String(), to.String(), err)
-			}
-		} else if err := flow.discardScope(ctx, from); err != nil {
-			return fmt.Errorf("transition blocked scope %s -> %s: discard old scope: %w", from.String(), to.String(), err)
+		if err := flow.rearmOrDiscardScope(ctx, from); err != nil {
+			return fmt.Errorf("transition blocked scope %s -> %s: %w", from.String(), to.String(), err)
 		}
 	}
 

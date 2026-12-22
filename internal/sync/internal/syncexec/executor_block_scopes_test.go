@@ -12,6 +12,7 @@ import (
 
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
+	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncsched"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncstore"
 )
@@ -27,7 +28,7 @@ func TestUpsertBlockScope_SaturatedTrialSurvivesAReload(t *testing.T) {
 	// A Retry-After too long for a Duration saturates at the longest one
 	// (retry.ResponseRetryAfter), and the trial it asks for lies near 2318,
 	// past the last time Unix nanoseconds can hold.
-	trialInterval := syncstore.ComputeTrialInterval(time.Duration(math.MaxInt64))
+	trialInterval := syncsched.TrialInterval(time.Duration(math.MaxInt64))
 	key := syncdomain.SKThrottleDrive(driveid.New("0000000000000001"))
 
 	store, err := syncstore.NewSyncStore(ctx, dbPath, logger)

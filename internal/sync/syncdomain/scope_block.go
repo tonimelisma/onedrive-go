@@ -60,10 +60,9 @@ func ActiveScopeFromBlockScopeRow(row *BlockScope) ActiveScope {
 }
 
 // ScopeUpdateResult describes the outcome of UpdateScope: whether a new scope
-// block should be created. Does NOT contain the computed trial interval —
-// interval computation is centralized in scope lifecycle policy helpers to
-// prevent divergence between initial block creation and subsequent trial
-// extensions.
+// block should be created. How long the block waits for a trial is not in it:
+// that is one rule for a new block and for every later trial
+// (syncsched.TrialInterval).
 type ScopeUpdateResult struct {
 	Block         bool          // true if threshold crossed → create block
 	ScopeKey      ScopeKey      // scope key for the block

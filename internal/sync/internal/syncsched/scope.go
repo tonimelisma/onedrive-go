@@ -10,8 +10,8 @@
 //     in 30s; a 503 with Retry-After — immediate
 //   - quota:own (507) — 3 unique paths in 10s
 //
-// Trial interval computation is centralized in scope lifecycle policy helpers,
-// not in detection code.
+// How long a scope waits for a trial, and what the trial decides, is in
+// scope_trial.go, not in detection.
 //
 // The types it works with live in the sync domain: ScopeKey and ScopeKeyKind
 // in scope_key.go, BlockScope and ScopeUpdateResult in scope_block.go.
