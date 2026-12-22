@@ -241,15 +241,15 @@ func setDrivePauseSnapshot(path string, canonicalID driveid.CanonicalID, until t
 // ClearDrivePause removes a drive's pause and its end time in one locked
 // write. A drive that is not paused is left as it is.
 func ClearDrivePause(ctx context.Context, path string, canonicalID driveid.CanonicalID) error {
-	return DeleteDriveKeys(ctx, path, canonicalID, pausedKey, pausedUntilKey)
+	return deleteDriveKeys(ctx, path, canonicalID, pausedKey, pausedUntilKey)
 }
 
-// DeleteDriveKeys removes keys from a drive section in one locked write, so
+// deleteDriveKeys removes keys from a drive section in one locked write, so
 // keys that only make sense together (`paused` and `paused_until`) go
 // together and a stuck lock holder is waited for once, not once per key.
 // Idempotent: a key the section does not have is skipped. Used by `resume`
 // and by the clearing of an expired timed pause.
-func DeleteDriveKeys(ctx context.Context, path string, canonicalID driveid.CanonicalID, keys ...string) error {
+func deleteDriveKeys(ctx context.Context, path string, canonicalID driveid.CanonicalID, keys ...string) error {
 	return defaultConfigLocker().deleteDriveKeys(ctx, path, canonicalID, keys...)
 }
 

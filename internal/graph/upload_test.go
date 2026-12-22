@@ -584,11 +584,6 @@ func TestCreateUploadSessionForItem_WithoutFileSystemInfo(t *testing.T) {
 	assert.Equal(t, UploadURL("https://uploads.contoso.sharepoint.com/session/nofsi"), session.UploadURL)
 }
 
-func TestErrRangeNotSatisfiable_Classification(t *testing.T) {
-	sentinel := classifyStatus(http.StatusRequestedRangeNotSatisfiable)
-	assert.ErrorIs(t, sentinel, ErrRangeNotSatisfiable)
-}
-
 func TestQueryUploadSession_Success(t *testing.T) {
 	sessionSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		assert.Equal(t, http.MethodGet, r.Method)

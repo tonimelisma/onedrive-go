@@ -10,7 +10,6 @@ import (
 	"unicode/utf8"
 
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
-	"github.com/tonimelisma/onedrive-go/internal/driveops"
 	"github.com/tonimelisma/onedrive-go/internal/graph"
 	"github.com/tonimelisma/onedrive-go/internal/namekey"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
@@ -319,8 +318,6 @@ func mergeSparseRemoteItem(dst *graph.Item, enriched *graph.Item) {
 		dst.IsPackage = enriched.IsPackage
 		dst.IsBundle = enriched.IsBundle
 		dst.QuickXorHash = enriched.QuickXorHash
-		dst.SHA1Hash = enriched.SHA1Hash
-		dst.SHA256Hash = enriched.SHA256Hash
 		dst.Size = enriched.Size
 	}
 }
@@ -739,7 +736,7 @@ func (c *itemConverter) classifyAndConvert(
 ) *syncdomain.RemoteItem {
 	name := effectiveItemName(item, existing)
 
-	hash := driveops.SelectHash(item)
+	hash := item.QuickXorHash
 
 	ev := syncdomain.RemoteItem{ObservedItem: syncdomain.ObservedItem{
 		ItemID:    item.ID,

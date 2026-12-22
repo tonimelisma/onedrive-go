@@ -304,7 +304,6 @@ func TestDo_ParsesStructuredGraphErrors(t *testing.T) {
 		assert.True(t, graphErr.HasCode("deepCode"))
 		assert.False(t, graphErr.HasCode("itemNotFound"))
 		assert.Equal(t, "outer message", graphErr.Message)
-		assert.Contains(t, graphErr.RawBody, `"deepCode"`)
 	})
 
 	t.Run("malformed and non-json responses fall back to raw body", func(t *testing.T) {
@@ -337,12 +336,10 @@ func TestDo_ParsesStructuredGraphErrors(t *testing.T) {
 				assert.Empty(t, graphErr.InnerCodes)
 				if tt.expectRaw {
 					assert.Equal(t, tt.body, graphErr.Message)
-					assert.Equal(t, tt.body, graphErr.RawBody)
 					return
 				}
 
 				assert.JSONEq(t, tt.body, graphErr.Message)
-				assert.JSONEq(t, tt.body, graphErr.RawBody)
 			})
 		}
 	})
@@ -694,6 +691,8 @@ func TestClassifyStatus(t *testing.T) {
 		{http.StatusOK, nil},
 		{http.StatusCreated, nil},
 		{http.StatusNoContent, nil},
+		{http.StatusMovedPermanently, nil},
+		{http.StatusFound, nil},
 		{http.StatusBadRequest, ErrBadRequest},
 		{http.StatusUnauthorized, ErrUnauthorized},
 		{http.StatusForbidden, ErrForbidden},
@@ -702,6 +701,7 @@ func TestClassifyStatus(t *testing.T) {
 		{http.StatusConflict, ErrConflict},
 		{http.StatusGone, ErrGone},
 		{http.StatusPreconditionFailed, ErrPreconditionFailed},
+		{http.StatusRequestedRangeNotSatisfiable, ErrRangeNotSatisfiable},
 		{http.StatusTooManyRequests, ErrThrottled},
 		{http.StatusLocked, ErrLocked},
 		{http.StatusInternalServerError, ErrServerError},

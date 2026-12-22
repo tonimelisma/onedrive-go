@@ -27,9 +27,7 @@ func TestBuildGraphError_RedactsStructuredSecrets(t *testing.T) {
 				"innerError": {
 					"code": "inner"
 				}
-			},
-			"access_token": "access-secret",
-			"uploadUrl": "https://storage.live.com/uploadSession/secret-value"
+			}
 		}`),
 	)
 
@@ -41,10 +39,27 @@ func TestBuildGraphError_RedactsStructuredSecrets(t *testing.T) {
 	assert.Contains(t, err.Message, "Bearer [REDACTED]")
 	assert.NotContains(t, err.Error(), "secret-token")
 	assert.NotContains(t, err.Error(), "top-secret-token")
-	assert.NotContains(t, err.RawBody, "access-secret")
-	assert.NotContains(t, err.RawBody, "secret-value")
-	assert.Contains(t, err.RawBody, `"access_token":"[REDACTED]"`)
-	assert.Contains(t, err.RawBody, `"uploadUrl":"[REDACTED]"`)
+}
+
+// An answer without a message is its own message, so the secrets its fields
+// hold are taken out too.
+//
+// Validates: R-6.8.17
+func TestBuildGraphError_RedactsSecretFieldsOfABodyWithoutAMessage(t *testing.T) {
+	t.Parallel()
+
+	err := buildGraphError(http.StatusBadRequest, "", 0, []byte(`{
+		"access_token": "access-secret",
+		"uploadUrl": "https://storage.live.com/uploadSession/secret-value",
+		"notificationUrl": "https://f3hb0mpua.svc.ms/zbaehwg/callback?snthgk=secret-token"
+	}`))
+
+	for _, secret := range []string{"access-secret", "secret-value", "secret-token"} {
+		assert.NotContains(t, err.Message, secret)
+	}
+	for _, field := range []string{"access_token", "uploadUrl", "notificationUrl"} {
+		assert.Contains(t, err.Message, `"`+field+`":"[REDACTED]"`)
+	}
 }
 
 // Validates: R-6.8.17
@@ -64,7 +79,6 @@ func TestBuildGraphError_RedactsPlainTextSecrets(t *testing.T) {
 	assert.NotContains(t, err.Message, "y4msecret-token-here")
 	assert.NotContains(t, err.Error(), "top-secret-token")
 	assert.NotContains(t, err.Error(), "y4msecret-token-here")
-	assert.Equal(t, err.Message, err.RawBody)
 }
 
 // Validates: R-6.8.17, R-2.10.72

@@ -62,12 +62,14 @@ type Item struct {
 	// TypeFacetMissing marks a non-deleted item that carries none of the
 	// facets that say what it is (file, folder, root, package, bundle,
 	// remoteItem). Its kind is unknown, never "file" by default.
-	TypeFacetMissing  bool
-	MalwareDetected   bool // malware facet present: OneDrive flagged the content and will not serve it
-	MimeType          string
-	QuickXorHash      string // base64-encoded
-	SHA1Hash          string // hex (Personal accounts only)
-	SHA256Hash        string // hex (Business accounts, sometimes)
+	TypeFacetMissing bool
+	MalwareDetected  bool // malware facet present: OneDrive flagged the content and will not serve it
+	MimeType         string
+	// QuickXorHash is the content hash, base64-encoded, or "" for an item
+	// without one (some SharePoint files), whose size is then the evidence.
+	// It is the one hash read: the SHA digests OneDrive may give beside it
+	// can never equal a local QuickXorHash.
+	QuickXorHash      string
 	CreatedAt         time.Time
 	ModifiedAt        time.Time
 	DownloadURL       DownloadURL // pre-authenticated, ephemeral; redacted via LogValue

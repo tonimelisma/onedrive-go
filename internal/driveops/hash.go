@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io"
 
-	"github.com/tonimelisma/onedrive-go/internal/graph"
 	"github.com/tonimelisma/onedrive-go/internal/localpath"
 	"github.com/tonimelisma/onedrive-go/pkg/quickxorhash"
 )
@@ -17,19 +16,6 @@ import (
 // of a multi-gigabyte file stops within one chunk instead of at the end of the
 // file (R-6.3.6).
 const hashReadChunkSize = 1 << 20
-
-// SelectHash returns the item's content hash in the only algorithm the local
-// side computes: QuickXorHash, or "" for an item without one (some SharePoint
-// files). An item that carries only SHA-256 or SHA-1 digests is hashless
-// here, since those can never equal a local QuickXor digest, and its size is
-// the evidence. SHA digests stay on the item for diagnostics.
-func SelectHash(item *graph.Item) string {
-	if item == nil {
-		return ""
-	}
-
-	return item.QuickXorHash
-}
 
 // ComputeQuickXorHashContext computes the QuickXorHash of a file and returns
 // the base64-encoded digest. It streams in constant memory and returns

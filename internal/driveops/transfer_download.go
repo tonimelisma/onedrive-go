@@ -145,7 +145,7 @@ func (opts DownloadOpts) target() TargetFS {
 // negative one) and its eTag.
 func DownloadOptsForItem(item *graph.Item) DownloadOpts {
 	return DownloadOpts{
-		RemoteHash:      SelectHash(item),
+		RemoteHash:      item.QuickXorHash,
 		RemoteSize:      max(item.Size, 0),
 		RemoteSizeKnown: item.Size >= 0,
 		RemoteETag:      item.ETag,

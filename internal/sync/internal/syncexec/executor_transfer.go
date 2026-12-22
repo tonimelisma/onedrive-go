@@ -397,7 +397,7 @@ func (e *Executor) uploadOutcome(
 	parentID string,
 	result *driveops.UploadResult,
 ) syncdomain.ActionOutcome {
-	remoteHash := driveops.SelectHash(result.Item)
+	remoteHash := result.Item.QuickXorHash
 
 	outcome := syncdomain.ActionOutcome{
 		Action:          syncdomain.ActionUpload,

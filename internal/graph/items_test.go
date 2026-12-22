@@ -54,9 +54,7 @@ func TestGetItem_Success(t *testing.T) {
 			"file": {
 				"mimeType": "text/plain",
 				"hashes": {
-					"quickXorHash": "aGFzaHZhbHVl",
-					"sha1Hash": "da39a3ee5e6b4b0d3255bfef95601890afd80709",
-					"sha256Hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+					"quickXorHash": "aGFzaHZhbHVl"
 				}
 			}
 		}`)
@@ -78,8 +76,6 @@ func TestGetItem_Success(t *testing.T) {
 	assert.False(t, item.IsPackage)
 	assert.Equal(t, "text/plain", item.MimeType)
 	assert.Equal(t, "aGFzaHZhbHVl", item.QuickXorHash)
-	assert.Equal(t, "da39a3ee5e6b4b0d3255bfef95601890afd80709", item.SHA1Hash)
-	assert.Equal(t, "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855", item.SHA256Hash)
 	assert.Equal(t, 2024, item.CreatedAt.Year())
 	assert.Equal(t, 2024, item.ModifiedAt.Year())
 }
@@ -235,22 +231,13 @@ func TestGetItem_RootParentReferencePathNormalizesToEmptyParentPath(t *testing.T
 
 // Validates: R-6.7.16
 func TestGetItem_InvalidTimestamp(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(http.StatusOK)
-		writeTestResponse(t, w, `{
-			"id": "item-ts",
-			"name": "bad-time.txt",
-			"createdDateTime": "not-a-date",
-			"lastModifiedDateTime": "2024-01-01T00:00:00Z",
-			"parentReference": {"id": "p", "driveId": "d"}
-		}`)
-	}))
-	defer srv.Close()
-
-	client := newTestClient(t, srv.URL)
-	item, err := client.GetItem(t.Context(), driveid.New("d"), "item-ts")
-	require.NoError(t, err)
+	item := getTestItem(t, `{
+		"id": "item-ts",
+		"name": "bad-time.txt",
+		"createdDateTime": "not-a-date",
+		"lastModifiedDateTime": "2024-01-01T00:00:00Z",
+		"parentReference": {"id": "p", "driveId": "d"}
+	}`)
 
 	// Invalid timestamp should stay unknown instead of being fabricated.
 	assert.True(t, item.CreatedAt.IsZero(), "invalid created timestamp should stay unknown")
@@ -260,22 +247,13 @@ func TestGetItem_InvalidTimestamp(t *testing.T) {
 
 // Validates: R-6.7.16
 func TestGetItem_FutureTimestamp(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(http.StatusOK)
-		writeTestResponse(t, w, `{
-			"id": "item-future",
-			"name": "future.txt",
-			"createdDateTime": "2200-01-01T00:00:00Z",
-			"lastModifiedDateTime": "2024-01-01T00:00:00Z",
-			"parentReference": {"id": "p", "driveId": "d"}
-		}`)
-	}))
-	defer srv.Close()
-
-	client := newTestClient(t, srv.URL)
-	item, err := client.GetItem(t.Context(), driveid.New("d"), "item-future")
-	require.NoError(t, err)
+	item := getTestItem(t, `{
+		"id": "item-future",
+		"name": "future.txt",
+		"createdDateTime": "2200-01-01T00:00:00Z",
+		"lastModifiedDateTime": "2024-01-01T00:00:00Z",
+		"parentReference": {"id": "p", "driveId": "d"}
+	}`)
 
 	// Year 2200 exceeds maxValidYear — should stay unknown.
 	assert.True(t, item.CreatedAt.IsZero(), "out-of-range created timestamp should stay unknown")
@@ -283,22 +261,13 @@ func TestGetItem_FutureTimestamp(t *testing.T) {
 
 // Validates: R-6.7.16
 func TestGetItem_ZeroYearTimestampsStayUnknown(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(http.StatusOK)
-		writeTestResponse(t, w, `{
-			"id": "item-zero-year",
-			"name": "zero-year.txt",
-			"createdDateTime": "0001-01-01T00:00:00Z",
-			"lastModifiedDateTime": "0001-01-01T00:00:00Z",
-			"parentReference": {"id": "p", "driveId": "d"}
-		}`)
-	}))
-	defer srv.Close()
-
-	client := newTestClient(t, srv.URL)
-	item, err := client.GetItem(t.Context(), driveid.New("d"), "item-zero-year")
-	require.NoError(t, err)
+	item := getTestItem(t, `{
+		"id": "item-zero-year",
+		"name": "zero-year.txt",
+		"createdDateTime": "0001-01-01T00:00:00Z",
+		"lastModifiedDateTime": "0001-01-01T00:00:00Z",
+		"parentReference": {"id": "p", "driveId": "d"}
+	}`)
 
 	assert.True(t, item.CreatedAt.IsZero(), "zero-year created timestamp should stay unknown")
 	assert.True(t, item.ModifiedAt.IsZero(), "zero-year modified timestamp should stay unknown")
@@ -332,24 +301,15 @@ func TestGetItem_DeletedItem_MissingModifiedTimestampStaysUnknown(t *testing.T) 
 }
 
 func TestGetItem_PackageAndDeleted(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(http.StatusOK)
-		writeTestResponse(t, w, `{
-			"id": "item-pkg",
-			"name": "Notebook.one",
-			"createdDateTime": "2024-01-01T00:00:00Z",
-			"lastModifiedDateTime": "2024-01-01T00:00:00Z",
-			"parentReference": {"id": "p", "driveId": "d"},
-			"deleted": {"state": "deleted"},
-			"package": {"type": "oneNote"}
-		}`)
-	}))
-	defer srv.Close()
-
-	client := newTestClient(t, srv.URL)
-	item, err := client.GetItem(t.Context(), driveid.New("d"), "item-pkg")
-	require.NoError(t, err)
+	item := getTestItem(t, `{
+		"id": "item-pkg",
+		"name": "Notebook.one",
+		"createdDateTime": "2024-01-01T00:00:00Z",
+		"lastModifiedDateTime": "2024-01-01T00:00:00Z",
+		"parentReference": {"id": "p", "driveId": "d"},
+		"deleted": {"state": "deleted"},
+		"package": {"type": "oneNote"}
+	}`)
 
 	assert.True(t, item.IsDeleted)
 	assert.True(t, item.IsPackage)
@@ -380,23 +340,14 @@ func assertDeletedItemUnknownModifiedTimestamp(t *testing.T, item *Item, message
 }
 
 func TestGetItem_NilParentReference(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(http.StatusOK)
-		// Root items may not have parentReference
-		writeTestResponse(t, w, `{
-			"id": "root-item",
-			"name": "root",
-			"createdDateTime": "2024-01-01T00:00:00Z",
-			"lastModifiedDateTime": "2024-01-01T00:00:00Z",
-			"folder": {"childCount": 10}
-		}`)
-	}))
-	defer srv.Close()
-
-	client := newTestClient(t, srv.URL)
-	item, err := client.GetItem(t.Context(), driveid.New("d"), "root-item")
-	require.NoError(t, err)
+	// Root items may not have parentReference
+	item := getTestItem(t, `{
+		"id": "root-item",
+		"name": "root",
+		"createdDateTime": "2024-01-01T00:00:00Z",
+		"lastModifiedDateTime": "2024-01-01T00:00:00Z",
+		"folder": {"childCount": 10}
+	}`)
 
 	assert.True(t, item.DriveID.IsZero())
 	assert.Empty(t, item.ParentID)
@@ -404,28 +355,17 @@ func TestGetItem_NilParentReference(t *testing.T) {
 }
 
 func TestGetItem_NilFileFacet(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(http.StatusOK)
-		writeTestResponse(t, w, `{
-			"id": "folder-1",
-			"name": "Folder",
-			"createdDateTime": "2024-01-01T00:00:00Z",
-			"lastModifiedDateTime": "2024-01-01T00:00:00Z",
-			"parentReference": {"id": "p", "driveId": "d"},
-			"folder": {"childCount": 0}
-		}`)
-	}))
-	defer srv.Close()
-
-	client := newTestClient(t, srv.URL)
-	item, err := client.GetItem(t.Context(), driveid.New("d"), "folder-1")
-	require.NoError(t, err)
+	item := getTestItem(t, `{
+		"id": "folder-1",
+		"name": "Folder",
+		"createdDateTime": "2024-01-01T00:00:00Z",
+		"lastModifiedDateTime": "2024-01-01T00:00:00Z",
+		"parentReference": {"id": "p", "driveId": "d"},
+		"folder": {"childCount": 0}
+	}`)
 
 	assert.Empty(t, item.MimeType)
 	assert.Empty(t, item.QuickXorHash)
-	assert.Empty(t, item.SHA1Hash)
-	assert.Empty(t, item.SHA256Hash)
 }
 
 // --- ListChildren tests ---
@@ -1268,25 +1208,16 @@ func TestToItem_NonRootFolder(t *testing.T) {
 }
 
 func TestGetItem_RootItem(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(http.StatusOK)
-		writeTestResponse(t, w, `{
-			"id": "root-id",
-			"name": "root",
-			"size": 0,
-			"createdDateTime": "2024-01-01T00:00:00Z",
-			"lastModifiedDateTime": "2024-01-01T00:00:00Z",
-			"parentReference": {"id": "", "driveId": "d"},
-			"folder": {"childCount": 10},
-			"root": {}
-		}`)
-	}))
-	defer srv.Close()
-
-	client := newTestClient(t, srv.URL)
-	item, err := client.GetItem(t.Context(), driveid.New("d"), "root")
-	require.NoError(t, err)
+	item := getTestItem(t, `{
+		"id": "root-id",
+		"name": "root",
+		"size": 0,
+		"createdDateTime": "2024-01-01T00:00:00Z",
+		"lastModifiedDateTime": "2024-01-01T00:00:00Z",
+		"parentReference": {"id": "", "driveId": "d"},
+		"folder": {"childCount": 10},
+		"root": {}
+	}`)
 
 	assert.True(t, item.IsRoot, "root facet should be detected from API response")
 	assert.True(t, item.IsFolder)

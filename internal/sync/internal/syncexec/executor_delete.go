@@ -12,7 +12,6 @@ import (
 	"strings"
 
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
-	"github.com/tonimelisma/onedrive-go/internal/driveops"
 	"github.com/tonimelisma/onedrive-go/internal/graph"
 	"github.com/tonimelisma/onedrive-go/internal/localtrash"
 	"github.com/tonimelisma/onedrive-go/internal/namekey"
@@ -752,7 +751,7 @@ func (e *Executor) validateLiveFolderDeleteChild(action *syncdomain.Action, fold
 // content hash, eTag and size. The baseline keeps no cTag, so a content change
 // that kept the eTag and hash (none is known) is the remaining blind spot.
 func liveFileChangedSinceSync(live *graph.Item, known *syncdomain.BaselineEntry) bool {
-	if liveHash := driveops.SelectHash(live); liveHash != "" && known.RemoteHash != "" && liveHash != known.RemoteHash {
+	if liveHash := live.QuickXorHash; liveHash != "" && known.RemoteHash != "" && liveHash != known.RemoteHash {
 		return true
 	}
 	if live.ETag != "" && known.ETag != "" && live.ETag != known.ETag {
