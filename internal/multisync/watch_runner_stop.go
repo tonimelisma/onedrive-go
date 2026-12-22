@@ -170,9 +170,6 @@ func (o *Orchestrator) stopInactiveWatchRunners(
 			slog.String("reason", stopReason(ok, parentRestarting)),
 		)
 
-		if !ok {
-			o.forgetRunnerRestart(id)
-		}
 		if wr.mount.projectionKind() == MountProjectionStandalone {
 			childWork.forget(id)
 		}

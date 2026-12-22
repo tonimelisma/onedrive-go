@@ -84,6 +84,7 @@ func (o *Orchestrator) applyWatchMountSet(
 	childWork *parentChildWorkSnapshots,
 ) (int, int, []MountStartupResult, error) {
 	runnable := runnableMountMap(decisions.Mounts)
+	o.forgetUnselectedRestarts(runnable)
 	restartingParents := parentWatchRunnersNeedingStop(runners, runnable)
 	removeChildRunnablesForParents(runnable, restartingParents)
 	removeCleanupWorkForParents(decisions, restartingParents)
