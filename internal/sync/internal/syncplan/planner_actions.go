@@ -74,7 +74,7 @@ func (p *Planner) PlanCurrentState(
 
 		reconciled = append(reconciled, actions...)
 	}
-	reconciled = append(reconciled, createFoldersOneDriveMadeAtAMovedSource(comparisons, views)...)
+	reconciled = append(reconciled, createOneDrivesItemsAtAMovedSource(comparisons, views)...)
 	inputs := moveCompositionInputs(comparisons, views, remoteRows, localRows)
 	reconciled = giveWayFoldersReplacedOnOneDrive(&inputs, reconciled, comparisons, views, localRows)
 	displaceFoldersDeletedHere(&inputs, localDeletePaths(reconciled))
@@ -90,16 +90,19 @@ func (p *Planner) PlanCurrentState(
 	return plan, nil
 }
 
-// createFoldersOneDriveMadeAtAMovedSource plans here the folder OneDrive put
-// at the path a synced item left by this computer's move, while the path is
-// empty here (from the held start, OneDrive moved f into its new X2 and X2
-// onto f's path, while f had moved here into the new x). SQLite reconciles
-// the path as the source of the local move alone, which plans nothing there,
-// so the folder was never made here, and the move of f into it, OneDrive's
-// place winning, failed for want of its parent on every pass. The create
-// records OneDrive's folder at the path; a move of the item that left it
+// createOneDrivesItemsAtAMovedSource plans here what OneDrive put at the
+// path a synced item left by this computer's move, while the path is empty
+// here. SQLite reconciles the path as the source of the local move alone,
+// which plans nothing there. A folder (from the held start, OneDrive moved f
+// into its new X2 and X2 onto f's path, while f had moved here into the new
+// x) was never made here, and the move of f into it, OneDrive's place
+// winning, failed for want of its parent on every pass. A file (here e/c.txt
+// moved to a.txt and e was deleted, while OneDrive moved it away and made a
+// new e/c.txt) was never downloaded, and with nothing left under e the
+// delete of e reached OneDrive and took the new file with it. The create
+// records OneDrive's item at the path; a move of the item that left it
 // commits by item ID wherever it lands.
-func createFoldersOneDriveMadeAtAMovedSource(
+func createOneDrivesItemsAtAMovedSource(
 	comparisons []DecidedComparison, views map[string]*syncdomain.PathView,
 ) []syncdomain.Action {
 	var creates []syncdomain.Action
@@ -107,11 +110,16 @@ func createFoldersOneDriveMadeAtAMovedSource(
 		cmp := &comparisons[i]
 		view := views[cmp.Path]
 		if cmp.ComparisonKind != ComparisonLocalMoveSource || cmp.LocalType.Present() ||
-			cmp.RemoteType != syncdomain.SideFolder || !cmp.RemoteItemReplaced || view == nil || view.Remote == nil ||
+			(cmp.RemoteType != syncdomain.SideFile && cmp.RemoteType != syncdomain.SideFolder) ||
+			!cmp.RemoteItemReplaced || view == nil || view.Remote == nil ||
 			plannerSuppressesUnavailableTruth(&view.TruthStatus) {
 			continue
 		}
-		creates = append(creates, makeFolderCreate(view, syncdomain.CreateLocal))
+		if cmp.RemoteType == syncdomain.SideFolder {
+			creates = append(creates, makeFolderCreate(view, syncdomain.CreateLocal))
+			continue
+		}
+		creates = append(creates, makeAction(syncdomain.ActionDownload, view))
 	}
 
 	return creates

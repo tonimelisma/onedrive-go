@@ -4400,3 +4400,39 @@ func TestRunOnce_AFileMovedIntoTheFolderThatReplacesItsOwnEndsInOneSync(t *testi
 	assert.Equal(t, downloadsBefore, remote.downloads, "nothing is downloaded")
 	requireScenarioQuietPlan(t, eng)
 }
+
+// Validates: R-2.3.1, R-2.17.6
+//
+// Here e/c.txt is renamed to a.txt and e is deleted, while OneDrive moves the
+// file to d/moved-c.txt and makes a new e/c.txt. The file ends at OneDrive's
+// name on both sides, and the new e/c.txt is downloaded: e stays, on both
+// sides, because it holds a file this computer never saw, and nothing on
+// OneDrive is deleted. Nothing is refused on the way: the delete of e is
+// never planned, where before only its eTag check on OneDrive refused it and
+// the next pass downloaded the file.
+func TestRunOnce_AFileOneDriveMadeWhereOneMovedAwayHereIsKept(t *testing.T) {
+	t.Parallel()
+
+	remote := newMoveScenarioRemote(driveid.New(syncfixture.EngineTestDriveID))
+	remote.addFolder("item-d", "root", "d")
+	remote.addFolder("item-e", "root", "e")
+	remote.addFile(t, "item-c", "item-e", "c.txt", "c\n")
+	eng, syncRoot, _ := newRecreateScenarioEngineWithoutBirthTimes(t, remote)
+	local := scenarioLocalPath(syncRoot)
+	require.NoError(t, os.Rename(local("e/c.txt"), local("a.txt")))
+	require.NoError(t, os.Remove(local("e")))
+	remote.move("item-c", "item-d", "moved-c.txt")
+	remote.addFile(t, "item-new", "item-e", "c.txt", "made on OneDrive\n")
+
+	runs, superseded := runScenarioUntilDone(t, eng)
+	assert.Equal(t, 1, runs)
+	assert.Zero(t, superseded, "the delete of e is never planned, so nothing is refused")
+	want := map[string]string{
+		"d": "/", "d/moved-c.txt": "c\n", "e": "/", "e/c.txt": "made on OneDrive\n",
+	}
+	assert.Equal(t, want, remote.tree(), "OneDrive")
+	assert.Equal(t, want, harnessLocalTree(t, syncRoot), "this computer")
+	assert.Equal(t, "d/moved-c.txt", remote.pathOf("item-c"), "c.txt is still the item it was")
+	assert.Empty(t, remote.deletes, "nothing on OneDrive is deleted")
+	requireScenarioQuietPlan(t, eng)
+}

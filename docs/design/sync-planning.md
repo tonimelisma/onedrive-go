@@ -1202,7 +1202,7 @@ moves it; the plan made the same folder again on the next pass.
    `p/f` here only as the source of `f`'s move, so nothing made OneDrive's
    folder there, and `f`'s move into it failed for want of its parent on
    every pass; the folder is made here now
-   (`createFoldersOneDriveMadeAtAMovedSource`, above). And
+   (`createOneDrivesItemsAtAMovedSource`, above). And
    `mv x p/x, mv p x`, where `p` lands on the new `x` made here, empty since
    `f` left it: the two folders at `x` merge by path (R-2.17.13, above).
 2. A rotation through nesting split across the two sides (no runs left): `p` moved into `x` here while OneDrive moved `x` into
@@ -1655,16 +1655,20 @@ copy holds into it, so nothing waits
 `TestRunOnce_ANewFolderWithContentIsKeptAsideOfTheFolderWhoseMoveHereIsUndone`,
 `TestRunOnce_ANewFolderHereMergesWithTheFolderOneDriveMovedOntoItsPath`,
 `TestRunOnce_AFolderWhoseMoveHereIsUndoneMergesWithANewFolderAtItsPlace`).
-A folder OneDrive put at the path a synced item left by this computer's
-move, the path empty here, is made here
-(`createFoldersOneDriveMadeAtAMovedSource`): SQLite reconciles the path as
-the move's source alone, which plans nothing, and a local move into the
-folder, OneDrive's place winning, failed for want of its parent on every
-pass. Its create replaces at the path the baseline row of the item that
-left; the item's move, which waits for the create, records the item by item
-ID where it lands
+What OneDrive put at the path a synced item left by this computer's move,
+the path empty here, is made here: a folder is created, a file downloaded
+(`createOneDrivesItemsAtAMovedSource`). SQLite reconciles the path as the
+move's source alone, which plans nothing. A local move into the folder,
+OneDrive's place winning, failed for want of its parent on every pass; a
+file was never downloaded, and when the folder above it was deleted here,
+the delete of that folder was planned toward OneDrive with the new file in
+it, which only the delete's eTag check refused. The create replaces at the
+path the baseline row of the item that left; the item's move (into a folder
+made there, after its create) records the item by item ID where it lands
 (`TestPlannerPairs_AFolderOneDriveMovedOntoThePathAFileLeftHereIsMadeHere`,
-`TestRunOnce_AFolderOneDriveMovedOntoThePathAFileLeftHereIsMadeHere`).
+`TestRunOnce_AFolderOneDriveMovedOntoThePathAFileLeftHereIsMadeHere`,
+`TestRunOnce_AFileOneDriveMadeWhereOneMovedAwayHereIsKept`,
+`TestPlannerModel_AFileOneDriveMadeWhereOneMovedAwayHereIsKept`).
 
 SQLite pairs a local move only onto a path no synced item had. A synced
 file gone from its path on both sides that this computer moved onto a path
