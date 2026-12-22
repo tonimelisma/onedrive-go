@@ -42,12 +42,12 @@ type scanAvailability struct {
 	// first use, so a skipped entry can be matched to the synced item it used
 	// to be. The key leaves the birth time out so a side without one still
 	// finds its row; the match is then confirmed with SameIdentity.
-	baselineByIdentity map[deviceInode]*syncdomain.BaselineEntry
+	baselineByIdentity map[deviceInode][]*syncdomain.BaselineEntry
 	// crossedMounts lists mount points crossed under cross_filesystems;
 	// the engine records them with the snapshot (mount_boundaries).
 	crossedMounts []string
-	// tree is the scanned sync tree, for emptiness checks.
-	tree *synctree.Root
+	// root is the absolute path of the scanned sync folder.
+	root string
 	// syncedEntries holds, per stored path of a synced item, the file or
 	// folder whose row the scan keeps for it. A second entry with the same
 	// stored path is a Unicode-form twin (admitSyncedEntry).
@@ -73,16 +73,6 @@ type syncedEntry struct {
 	isBaselineInode bool
 	// twinReported is set once the path's collision is recorded.
 	twinReported bool
-}
-
-// skipError is what the walk returns for a refused entry: a folder twin is
-// not walked.
-func (e syncedEntry) skipError() error {
-	if e.isDir {
-		return filepath.SkipDir
-	}
-
-	return nil
 }
 
 // dropEntry sets aside an entry admitted earlier that turned out to be a
@@ -122,8 +112,9 @@ func (a *scanAvailability) hashJobDropped(fsPath string) bool {
 	return false
 }
 
-func newScanAvailability(rootDevice uint64) *scanAvailability {
+func newScanAvailability(root string, rootDevice uint64) *scanAvailability {
 	return &scanAvailability{
+		root:            root,
 		dirDevices:      map[string]uint64{"": rootDevice},
 		syncedEntries:   map[string]syncedEntry{},
 		droppedHashJobs: map[string]struct{}{},
@@ -147,30 +138,32 @@ type deviceInode struct {
 	inode  uint64
 }
 
-func (a *scanAvailability) baselineEntryWithIdentity(
+// baselineEntriesWithIdentity returns the synced items recorded as this file
+// or folder: more than one when a followed symlink is a second path to it.
+func (a *scanAvailability) baselineEntriesWithIdentity(
 	baseline syncdomain.BaselineView, identity synctree.FileIdentity,
-) *syncdomain.BaselineEntry {
+) []*syncdomain.BaselineEntry {
 	if a.baselineByIdentity == nil {
-		a.baselineByIdentity = make(map[deviceInode]*syncdomain.BaselineEntry)
+		a.baselineByIdentity = make(map[deviceInode][]*syncdomain.BaselineEntry)
 		if baseline != nil {
 			baseline.ForEachPath(func(_ string, entry syncdomain.BaselineEntry) {
 				if !entry.LocalHasIdentity {
 					return
 				}
-				a.baselineByIdentity[deviceInode{device: entry.LocalDevice, inode: entry.LocalInode}] = &entry
+				key := deviceInode{device: entry.LocalDevice, inode: entry.LocalInode}
+				a.baselineByIdentity[key] = append(a.baselineByIdentity[key], &entry)
 			})
 		}
 	}
-	entry := a.baselineByIdentity[deviceInode{device: identity.Device, inode: identity.Inode}]
-	if entry == nil {
-		return nil
-	}
-	if entryIdentity, _ := entry.FileIdentity(); !synctree.SameIdentity(entryIdentity, identity) {
-		// The inode number was reused by another entry.
-		return nil
+	var entries []*syncdomain.BaselineEntry
+	for _, entry := range a.baselineByIdentity[deviceInode{device: identity.Device, inode: identity.Inode}] {
+		// The inode number may have been reused by another entry.
+		if entryIdentity, _ := entry.FileIdentity(); synctree.SameIdentity(entryIdentity, identity) {
+			entries = append(entries, entry)
+		}
 	}
 
-	return entry
+	return entries
 }
 
 // recordSyncedPathReplaced keeps a synced path that now holds an entry sync
@@ -193,17 +186,15 @@ func (o *LocalObserver) recordSyncedPathReplaced(skipped *[]syncdomain.SkippedIt
 
 // recordSyncedItemMovedOutOfReach keeps a synced item that was renamed to
 // something sync skips (an invalid name, a too-long path, an excluded name)
-// unavailable at its synced path, recognized by its filesystem identity.
+// unavailable at its synced path, recognized by its filesystem identity. A
+// synced path that still leads to the same file or folder lost nothing: the
+// skipped name is then a second way to it, a followed symlink's.
 func (o *LocalObserver) recordSyncedItemMovedOutOfReach(
 	skipped *[]syncdomain.SkippedItem,
-	availability *scanAvailability,
 	dbRelPath string,
-	d fs.DirEntry,
+	readInfo func() (fs.FileInfo, error),
 ) {
-	if availability == nil || d == nil {
-		return
-	}
-	info, err := d.Info()
+	info, err := readInfo()
 	if err != nil {
 		return
 	}
@@ -213,19 +204,32 @@ func (o *LocalObserver) recordSyncedItemMovedOutOfReach(
 		// at its synced path; it is not evidence the synced name went away.
 		return
 	}
-	entry := availability.baselineEntryWithIdentity(o.baseline, identity)
-	if entry == nil || entry.Path == dbRelPath {
-		return
+	for _, entry := range o.scanAvailability.baselineEntriesWithIdentity(o.baseline, identity) {
+		if entry.Path == dbRelPath || o.leadsTo(entry.Path, identity) {
+			continue
+		}
+		*skipped = append(*skipped, syncdomain.SkippedItem{
+			Path:   entry.Path,
+			Reason: syncdomain.IssueLocalUnsyncableReplacement,
+			Detail: fmt.Sprintf("this synced %s is now %s, which sync cannot sync; the OneDrive copy is kept",
+				itemNoun(entry.ItemType), dbRelPath),
+			BlocksReadBoundary: entry.ItemType == syncdomain.ItemTypeFolder,
+		})
+		o.logSkip("a synced item was renamed to something sync skips, keeping the OneDrive copy", entry.Path,
+			slog.String("now_at", dbRelPath))
 	}
-	*skipped = append(*skipped, syncdomain.SkippedItem{
-		Path:   entry.Path,
-		Reason: syncdomain.IssueLocalUnsyncableReplacement,
-		Detail: fmt.Sprintf("this synced %s is now %s, which sync cannot sync; the OneDrive copy is kept",
-			itemNoun(entry.ItemType), dbRelPath),
-		BlocksReadBoundary: entry.ItemType == syncdomain.ItemTypeFolder,
-	})
-	o.logSkip("a synced item was renamed to something sync skips, keeping the OneDrive copy", entry.Path,
-		slog.String("now_at", dbRelPath))
+}
+
+// leadsTo reports whether relPath is, or through symlinks leads to, the file
+// or folder with this identity.
+func (o *LocalObserver) leadsTo(relPath string, identity synctree.FileIdentity) bool {
+	info, _, err := statObservedPath(filepath.Join(o.scanAvailability.root, filepath.FromSlash(relPath)))
+	if err != nil {
+		return false
+	}
+	current, ok := synctree.IdentityFromFileInfo(info)
+
+	return ok && current.Device == identity.Device && current.Inode == identity.Inode
 }
 
 // isForeignMountPoint records the folder's device and reports whether the

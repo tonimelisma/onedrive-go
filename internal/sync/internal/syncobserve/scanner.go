@@ -24,6 +24,7 @@ import (
 	"io/fs"
 	"log/slog"
 	"os"
+	"path"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -90,8 +91,7 @@ func (o *LocalObserver) FullScan(ctx context.Context, tree *synctree.Root) (Scan
 	if err != nil {
 		return ScanResult{}, err
 	}
-	o.scanAvailability = newScanAvailability(rootDevice)
-	o.scanAvailability.tree = tree
+	o.scanAvailability = newScanAvailability(syncRoot, rootDevice)
 	if flags := o.mountBoundaryFlags.Load(); flags != nil {
 		o.scanAvailability.mountBoundaryFlags = *flags
 	}
@@ -281,35 +281,46 @@ func (o *LocalObserver) makeWalkFunc(
 			o.protectedRoots,
 			o.observationRules,
 		); skipItem != nil {
-			if skipItem.Reason != "" {
-				*skipped = append(*skipped, *skipItem)
-			}
-			o.logFilteredEntry(dbRelPath, skipItem)
-			if synctree.IsDetachArtifactName(name) && d.Type().IsRegular() {
-				// A file set aside by a removal a crash interrupted: user
-				// content left under a hidden name. Report it every scan
-				// until the user deals with it; never delete it (R-6.4.9).
-				// Only a regular file is ever set aside, so a folder or a
-				// special file with such a name is the user's own: it stays
-				// excluded like every entry with that name, unreported.
-				*skipped = append(*skipped, syncdomain.SkippedItem{
-					Path:   dbRelPath,
-					Reason: syncdomain.IssueLocalInterruptedRemoval,
-					Detail: "sync set this file aside while removing it and was interrupted; " +
-						"rename it back to keep it, or delete it",
-				})
-				o.logSkip("found a file an interrupted removal set aside, leaving it", dbRelPath)
-			}
-			// A synced item renamed to this skipped name (invalid, too long,
-			// excluded) is still the synced item: keep its synced path
-			// unavailable instead of letting it read as deleted.
-			o.recordSyncedItemMovedOutOfReach(skipped, o.scanAvailability, dbRelPath, d)
+			o.setAsideFilteredEntry(skipped, dbRelPath, skipItem, d.Type().IsRegular(), d.Info)
 
 			return skipEntry(d)
 		}
 
 		return o.processEntry(fsPath, dbRelPath, d, observed, currentRows, events, jobs, skipped, scanStartNano)
 	}
+}
+
+// setAsideFilteredEntry records an entry the observation filter leaves out,
+// wherever the walk met it. A synced item renamed to the skipped name
+// (invalid, too long, excluded) is still the synced item: its synced path is
+// kept unavailable instead of reading as deleted.
+func (o *LocalObserver) setAsideFilteredEntry(
+	skipped *[]syncdomain.SkippedItem,
+	dbRelPath string,
+	skipItem *syncdomain.SkippedItem,
+	isRegular bool,
+	info func() (fs.FileInfo, error),
+) {
+	if skipItem.Reason != "" {
+		*skipped = append(*skipped, *skipItem)
+	}
+	o.logFilteredEntry(dbRelPath, skipItem)
+	if synctree.IsDetachArtifactName(path.Base(dbRelPath)) && isRegular {
+		// A file set aside by a removal a crash interrupted: user content
+		// left under a hidden name. Report it every scan until the user
+		// deals with it; never delete it (R-6.4.9). Only a regular file is
+		// ever set aside, so a folder or a special file with such a name is
+		// the user's own: it stays excluded like every entry with that name,
+		// unreported.
+		*skipped = append(*skipped, syncdomain.SkippedItem{
+			Path:   dbRelPath,
+			Reason: syncdomain.IssueLocalInterruptedRemoval,
+			Detail: "sync set this file aside while removing it and was interrupted; " +
+				"rename it back to keep it, or delete it",
+		})
+		o.logSkip("found a file an interrupted removal set aside, leaving it", dbRelPath)
+	}
+	o.recordSyncedItemMovedOutOfReach(skipped, dbRelPath, info)
 }
 
 // processEntry reads file info, marks the path as observed, and classifies
@@ -340,11 +351,7 @@ func (o *LocalObserver) processEntry(
 		return nil
 	}
 
-	if admitted, skipErr := o.admitSyncedEntry(fsPath, dbRelPath, info, currentRows, skipped); !admitted {
-		return skipErr
-	}
-
-	return o.processObservedInfo(
+	descend, err := o.processObservedInfo(
 		fsPath,
 		dbRelPath,
 		info,
@@ -356,6 +363,14 @@ func (o *LocalObserver) processEntry(
 		skipped,
 		scanStartNano,
 	)
+	if err != nil {
+		return err
+	}
+	if !descend {
+		return skipEntry(d)
+	}
+
+	return nil
 }
 
 // admitSyncedEntry reports whether the walk classifies an entry as the entry
@@ -374,19 +389,18 @@ func (o *LocalObserver) processEntry(
 // folders with one stored path, the one that is the inode the baseline
 // recorded is the synced folder and the other is the twin; when neither is,
 // nothing says which holds the synced content, so both stay walked (unknown
-// is not absent) and only the collision is reported. Symlinks, special
-// files, mounts and protected roots never reach here, and a stored path with
-// no synced item is the collision check's case. The error is filepath.SkipDir
-// when the refused entry is a folder.
+// is not absent) and only the collision is reported. A followed symlink counts
+// as what it points to. A stored path with no synced item is the collision
+// check's case.
 func (o *LocalObserver) admitSyncedEntry(
 	fsPath, dbRelPath string, info fs.FileInfo, currentRows map[string]syncdomain.LocalStateRow, skipped *[]syncdomain.SkippedItem,
-) (bool, error) {
+) bool {
 	if !info.Mode().IsRegular() && !info.IsDir() {
-		return true, nil
+		return true
 	}
 	base, found := o.baseline.GetByPath(dbRelPath)
 	if !found || (base.ItemType != syncdomain.ItemTypeFile && base.ItemType != syncdomain.ItemTypeFolder) {
-		return true, nil
+		return true
 	}
 
 	availability := o.scanAvailability
@@ -398,7 +412,7 @@ func (o *LocalObserver) admitSyncedEntry(
 	first, seen := entries[dbRelPath]
 	if !seen {
 		entries[dbRelPath] = current
-		return true, nil
+		return true
 	}
 	folderTwins := first.isDir && current.isDir && base.ItemType == syncdomain.ItemTypeFolder
 	if folderTwins {
@@ -411,21 +425,21 @@ func (o *LocalObserver) admitSyncedEntry(
 	switch {
 	case folderTwins && !first.isSynced && !current.isSynced:
 		entries[dbRelPath] = first
-		return true, nil
+		return true
 	case first.isSynced:
 		entries[dbRelPath] = first
-		return false, current.skipError()
+		return false
 	case current.isSynced:
 		availability.dropEntry(first, dbRelPath, currentRows)
 		o.forgetScannedName(dbRelPath, first.fsPath, first.isDir)
 		entries[dbRelPath] = current
-		return true, nil
+		return true
 	default:
 		availability.dropEntry(first, dbRelPath, currentRows)
 		o.forgetScannedName(dbRelPath, first.fsPath, first.isDir)
 		entries[dbRelPath] = first
 		currentRows[dbRelPath] = baselineLocalStateRow(&base)
-		return false, current.skipError()
+		return false
 	}
 }
 
@@ -502,6 +516,11 @@ func baselineLocalStateRow(base *syncdomain.BaselineEntry) syncdomain.LocalState
 	}
 }
 
+// processObservedInfo records one entry the walk met, a followed symlink as
+// what it points to, and reports whether the walk goes into it. The answer is
+// a value and not filepath.SkipDir, which for a symlink, not a folder to
+// fs.WalkDir, would leave out the rest of the folder that holds it, and
+// everything left out reads as deleted.
 func (o *LocalObserver) processObservedInfo(
 	fsPath, dbRelPath string,
 	info fs.FileInfo,
@@ -512,7 +531,11 @@ func (o *LocalObserver) processObservedInfo(
 	jobs *[]hashJob,
 	skipped *[]syncdomain.SkippedItem,
 	scanStartNano int64,
-) error {
+) (descend bool, err error) {
+	if !o.admitSyncedEntry(fsPath, dbRelPath, info, currentRows, skipped) {
+		return false, nil
+	}
+
 	if protectedRoot, ok := syncshortcut.ProtectedRootIdentityReservation(dbRelPath, info, o.protectedRoots); ok {
 		o.reportProtectedRootEvent(syncshortcut.ProtectedRootEvent{
 			Path:      dbRelPath,
@@ -537,7 +560,7 @@ func (o *LocalObserver) processObservedInfo(
 		}
 		o.logSkip("skipping protected root identity match", dbRelPath,
 			slog.String("reserved_path", protectedRoot.Path))
-		return nil
+		return false, nil
 	}
 
 	// FIFOs, sockets and devices have no content to sync, and opening a FIFO
@@ -548,7 +571,7 @@ func (o *LocalObserver) processObservedInfo(
 		o.observeSetAside(observed, dbRelPath, fsPath)
 		o.logSkip("skipping special file", dbRelPath,
 			slog.String("mode", info.Mode().Type().String()))
-		return nil
+		return false, nil
 	}
 
 	// Stage 2 observation filter: file size check (requires stat, hence here).
@@ -560,7 +583,7 @@ func (o *LocalObserver) processObservedInfo(
 			Reason: syncdomain.IssueFileTooLarge,
 			Detail: fmt.Sprintf("file is %d GB; OneDrive allows at most 250 GB", info.Size()/bytesPerGB),
 		})
-		return nil
+		return false, nil
 	}
 
 	if kind == syncdomain.ObservedKindDir {
@@ -569,13 +592,13 @@ func (o *LocalObserver) processObservedInfo(
 			*skipped = append(*skipped, MountBoundarySkippedItem(dbRelPath))
 			o.observeSetAside(observed, dbRelPath, fsPath)
 			o.logSkip("not crossing into another filesystem", dbRelPath)
-			return filepath.SkipDir
+			return false, nil
 		}
 		if o.flaggedMountIsGone(o.scanAvailability, dbRelPath) {
 			*skipped = append(*skipped, VanishedMountSkippedItem(dbRelPath))
 			o.observeSetAside(observed, dbRelPath, fsPath)
 			o.logSkip("a crossed mount point is no longer mounted", dbRelPath)
-			return filepath.SkipDir
+			return false, nil
 		}
 	}
 
@@ -599,10 +622,11 @@ func (o *LocalObserver) processObservedInfo(
 		row.Ctime = syncdomain.FileChangeTime(info)
 		currentRows[dbRelPath] = row
 	case syncdomain.ObservedKindUnknown:
-		return fmt.Errorf("walk observed entry %s: unknown observed kind", dbRelPath)
+		return false, fmt.Errorf("walk observed entry %s: unknown observed kind", dbRelPath)
 	}
 
-	return o.classifyObservedInfo(fsPath, dbRelPath, info, kind, currentRows, events, jobs, scanStartNano)
+	return kind == syncdomain.ObservedKindDir,
+		o.classifyObservedInfo(fsPath, dbRelPath, info, kind, currentRows, events, jobs, scanStartNano)
 }
 
 // classifyObservedInfo determines the change type for a single observed local

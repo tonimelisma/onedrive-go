@@ -359,10 +359,7 @@ func (o *LocalObserver) walkObservedEntry(
 		o.protectedRoots,
 		o.observationRules,
 	); skipItem != nil {
-		if skipItem.Reason != "" {
-			*skipped = append(*skipped, *skipItem)
-		}
-		o.logFilteredEntry(entryRelPath, skipItem)
+		o.setAsideFilteredEntry(skipped, entryRelPath, skipItem, entry.Type().IsRegular(), entry.Info)
 
 		return nil
 	}
@@ -374,7 +371,7 @@ func (o *LocalObserver) walkObservedEntry(
 		return nil
 	}
 
-	if err := o.processObservedInfo(
+	descend, err := o.processObservedInfo(
 		entryFsPath,
 		entryRelPath,
 		info,
@@ -385,11 +382,12 @@ func (o *LocalObserver) walkObservedEntry(
 		jobs,
 		skipped,
 		scanStartNano,
-	); err != nil {
+	)
+	if err != nil {
 		return err
 	}
 
-	if kind == syncdomain.ObservedKindDir {
+	if descend {
 		return o.walkObservedDirectory(
 			ctx,
 			entryFsPath,
@@ -678,15 +676,13 @@ func (o *LocalObserver) processSymlinkPath(
 
 	kind := observedKindFromInfo(info)
 	if skipItem := shouldObserveWithFilter(name, dbRelPath, kind, o.filterConfig, o.protectedRoots, o.observationRules); skipItem != nil {
-		if skipItem.Reason != "" {
-			*skipped = append(*skipped, *skipItem)
-		}
-		o.logFilteredEntry(dbRelPath, skipItem)
+		o.setAsideFilteredEntry(skipped, dbRelPath, skipItem, false,
+			func() (fs.FileInfo, error) { return info, nil })
 
 		return nil
 	}
 
-	if err := o.processObservedInfo(
+	descend, err := o.processObservedInfo(
 		fsPath,
 		dbRelPath,
 		info,
@@ -697,11 +693,11 @@ func (o *LocalObserver) processSymlinkPath(
 		jobs,
 		skipped,
 		scanStartNano,
-	); err != nil {
+	)
+	if err != nil {
 		return err
 	}
-
-	if kind != syncdomain.ObservedKindDir {
+	if !descend {
 		return nil
 	}
 
