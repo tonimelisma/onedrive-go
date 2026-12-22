@@ -415,7 +415,7 @@ type accountTarget struct {
 	// Account is the catalog account, zero when the catalog holds none at
 	// Email (a purge of what an account left behind).
 	Account driveid.CanonicalID
-	// SharedAddress means a second catalog account has the same email, so
+	// SharedAddress means another catalog account has the same email, so
 	// a drive or a state database under the address belongs to only one of
 	// them.
 	SharedAddress bool
@@ -437,11 +437,16 @@ func resolveAccountSelector(stored *config.Catalog, selector, action string) (ac
 				selector)
 		}
 
+		// The named account need not be in the catalog itself: one other account
+		// at the address is enough for the address not to mean this one.
+		sharedAddress := slices.ContainsFunc(catalogAccountsAtEmail(stored, cid.Email()),
+			func(account driveid.CanonicalID) bool { return !account.Equal(cid) })
+
 		return accountTarget{
 			Selector:      selector,
 			Email:         cid.Email(),
 			Account:       cid,
-			SharedAddress: len(catalogAccountsAtEmail(stored, cid.Email())) > 1,
+			SharedAddress: sharedAddress,
 		}, nil
 	}
 
