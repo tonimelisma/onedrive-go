@@ -1,12 +1,9 @@
 package cli
 
 import (
-	"bufio"
 	"context"
-	"errors"
 	"fmt"
 	"io"
-	"strings"
 
 	"github.com/spf13/cobra"
 
@@ -144,20 +141,6 @@ func confirmRebindRootIntent(
 	if yes {
 		return nil
 	}
-	if !isWriterTTY(stdinAsWriter(stdin)) {
-		return errors.New("rebind-root requires confirmation; rerun with --yes or use an interactive terminal")
-	}
-	if err := writef(output, "Type REBIND to sync with this folder: "); err != nil {
-		return err
-	}
 
-	line, err := bufio.NewReader(stdin).ReadString('\n')
-	if err != nil && !errors.Is(err, io.EOF) {
-		return fmt.Errorf("read rebind confirmation: %w", err)
-	}
-	if strings.TrimSpace(line) != "REBIND" {
-		return errors.New("rebind-root canceled: confirmation token did not match REBIND")
-	}
-
-	return nil
+	return confirmByTyping(stdin, output, "rebind-root", "REBIND", "sync with this folder")
 }

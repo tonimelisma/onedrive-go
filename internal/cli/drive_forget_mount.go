@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"bufio"
 	"context"
 	"errors"
 	"fmt"
@@ -214,20 +213,6 @@ func confirmForgetMountIntent(stdin io.Reader, output io.Writer, drive, rel stri
 	if yes {
 		return nil
 	}
-	if !isWriterTTY(stdinAsWriter(stdin)) {
-		return errors.New("forget-mount requires confirmation; rerun with --yes or use an interactive terminal")
-	}
-	if err := writef(output, "Type FORGET to forget this mount point: "); err != nil {
-		return err
-	}
 
-	line, err := bufio.NewReader(stdin).ReadString('\n')
-	if err != nil && !errors.Is(err, io.EOF) {
-		return fmt.Errorf("read forget-mount confirmation: %w", err)
-	}
-	if strings.TrimSpace(line) != "FORGET" {
-		return errors.New("forget-mount canceled: confirmation token did not match FORGET")
-	}
-
-	return nil
+	return confirmByTyping(stdin, output, "forget-mount", "FORGET", "forget this mount point")
 }

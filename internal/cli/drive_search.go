@@ -170,42 +170,20 @@ func searchAccountSharePoint(
 		return nil, nil, nil, fmt.Errorf("searching SharePoint for %s: %w", tokenCID.Email(), err)
 	}
 
-	email := tokenCID.Email()
-	var (
-		results  []driveSearchResult
-		unlisted []unlistedSite
-	)
+	libraries, unlisted, err := listSiteLibraries(ctx, client, tokenCID.Email(), sites, logger)
+	if err != nil {
+		return nil, nil, nil, err
+	}
 
-	for _, site := range sites {
-		siteDrives, driveErr := client.SiteDrives(ctx, site.ID)
-		if driveErr != nil {
-			logger.Debug("failed to list drives for site", "site", site.Name, "error", driveErr)
-			// A stop is not a site that failed: it ends the search, and the
-			// command ends with it.
-			if ctx.Err() != nil {
-				return nil, nil, nil, fmt.Errorf("listing SharePoint libraries for %s: %w", email, driveErr)
-			}
-			unlisted = append(unlisted, newUnlistedSite(email, site, driveErr))
-
-			continue
-		}
-
-		for _, d := range siteDrives {
-			cid, cidErr := driveid.ConstructSharePoint(email, site.Name, d.Name)
-			if cidErr != nil {
-				logger.Debug("skipping SharePoint drive with invalid ID",
-					"site", site.Name, "library", d.Name, "error", cidErr)
-
-				continue
-			}
-
-			results = append(results, driveSearchResult{
-				CanonicalID: cid.String(),
-				SiteName:    site.DisplayName,
-				LibraryName: d.Name,
-				WebURL:      site.WebURL,
-			})
-		}
+	results := make([]driveSearchResult, 0, len(libraries))
+	for i := range libraries {
+		library := &libraries[i]
+		results = append(results, driveSearchResult{
+			CanonicalID: library.cid.String(),
+			SiteName:    library.site.DisplayName,
+			LibraryName: library.name,
+			WebURL:      library.site.WebURL,
+		})
 	}
 
 	return results, unlisted, nil, nil

@@ -490,19 +490,58 @@ func discoverSharePointDrives(
 		return nil, sharePointGaps{FailedSiteSearches: []failedSiteSearch{{Account: email, Reason: reason}}}
 	}
 
-	var (
-		entries []driveListEntry
-		gaps    sharePointGaps
-	)
+	libraries, unlisted, err := listSiteLibraries(ctx, client, email, sites, logger)
+	if err != nil {
+		logger.Debug("SharePoint listing stopped", "account", email, "error", err)
+	}
 
+	entries := make([]driveListEntry, 0, len(libraries))
+	for i := range libraries {
+		library := &libraries[i]
+		if _, exists := cfg.Drives[library.cid]; exists {
+			continue // already configured
+		}
+
+		entries = append(entries, driveListEntry{
+			CanonicalID: library.cid.String(),
+			State:       driveStateAvailable,
+			Source:      "available",
+			SiteName:    library.site.DisplayName,
+			LibraryName: library.name,
+			parsedCID:   library.cid,
+		})
+	}
+
+	return entries, sharePointGaps{UnlistedSites: unlisted}
+}
+
+// siteLibrary is one document library of a SharePoint site, under the drive
+// ID it would have here.
+type siteLibrary struct {
+	cid  driveid.CanonicalID
+	site graph.Site
+	name string
+}
+
+// listSiteLibraries lists the document libraries of sites for the account at
+// email. A site whose libraries could not be listed is returned as unlisted,
+// and the others are still listed. Only a stop is an error: it ends the
+// listing, with what was found until then.
+func listSiteLibraries(
+	ctx context.Context,
+	client *graph.Client,
+	email string,
+	sites []graph.Site,
+	logger *slog.Logger,
+) (libraries []siteLibrary, unlisted []unlistedSite, err error) {
 	for _, site := range sites {
 		siteDrives, driveErr := client.SiteDrives(ctx, site.ID)
 		if driveErr != nil {
 			logger.Debug("failed to list drives for site", "site", site.Name, "error", driveErr)
 			if ctx.Err() != nil {
-				return entries, gaps
+				return libraries, unlisted, fmt.Errorf("listing SharePoint libraries for %s: %w", email, driveErr)
 			}
-			gaps.UnlistedSites = append(gaps.UnlistedSites, newUnlistedSite(email, site, driveErr))
+			unlisted = append(unlisted, newUnlistedSite(email, site, driveErr))
 
 			continue
 		}
@@ -515,23 +554,11 @@ func discoverSharePointDrives(
 
 				continue
 			}
-
-			if _, exists := cfg.Drives[cid]; exists {
-				continue // already configured
-			}
-
-			entries = append(entries, driveListEntry{
-				CanonicalID: cid.String(),
-				State:       driveStateAvailable,
-				Source:      "available",
-				SiteName:    site.DisplayName,
-				LibraryName: d.Name,
-				parsedCID:   cid,
-			})
+			libraries = append(libraries, siteLibrary{cid: cid, site: site, name: d.Name})
 		}
 	}
 
-	return entries, gaps
+	return libraries, unlisted, nil
 }
 
 // sharedFoldersToEntries converts validated shared folders to drive list entries.
