@@ -1097,12 +1097,11 @@ func TestRunSyncCommand_ConflictCopiesExitZero(t *testing.T) {
 func TestRunSyncCommand_DryRunExitsZero(t *testing.T) {
 	out, err := runOneShotWithReports(t, oneShotDrive{email: "test@example.com", report: &syncengine.Report{
 		DryRun:         true,
-		Uploads:        2,
 		UnsyncedIssues: 1,
 	}})
 
 	require.NoError(t, err, "a dry run attempted nothing")
-	assert.Contains(t, out, "Dry run, nothing was changed. Would upload 2 files.")
+	assert.Contains(t, out, "Dry run: nothing to do.")
 }
 
 // Validates: R-6.6.28

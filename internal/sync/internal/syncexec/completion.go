@@ -40,7 +40,7 @@ func CompletionFromTrackedAction(
 		ItemID:               ta.Action.ItemID,
 		DriveID:              driveID,
 		ActionType:           ta.Action.Type,
-		ItemType:             syncdomain.ResolveItemType(ta.Action.View),
+		ItemType:             syncdomain.DeletedItemType(&ta.Action),
 		Err:                  actionErr,
 		IsTrial:              ta.IsTrial,
 		TrialScopeKey:        ta.TrialScopeKey,

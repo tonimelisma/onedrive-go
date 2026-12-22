@@ -189,7 +189,7 @@ func (c *syncConsole) summaryJSONEvents(
 
 		r := report.Report
 		mountID := report.Identity.MountID
-		tally := c.tallyFor(mountID, r)
+		tally := c.tallyFor(mountID)
 		counts := left[mountID]
 		durationMS := r.Duration.Milliseconds()
 		event.Status = syncJSONStatusDone

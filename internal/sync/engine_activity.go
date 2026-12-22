@@ -195,7 +195,7 @@ func (e *Engine) emitPlannedActivity(plan *syncdomain.ActionPlan) {
 			Kind:    kind,
 			Path:    action.Path,
 			OldPath: action.OldPath,
-			Folder:  syncdomain.ResolveItemType(action.View) == syncdomain.ItemTypeFolder,
+			Folder:  syncdomain.DeletedItemType(action) == syncdomain.ItemTypeFolder,
 			Planned: true,
 		})
 	}

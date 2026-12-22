@@ -41,7 +41,6 @@ func TestSyncConsole_LeftWorkComesFromTheReportAlone(t *testing.T) {
 	}
 
 	c, out, _ := testSyncConsole()
-	c.ActivityHook()
 	for _, a := range leftWorkTestActivities() {
 		c.Activity(mountActivity(&a))
 	}
@@ -56,7 +55,6 @@ func TestSyncConsole_LeftWorkComesFromTheReportAlone(t *testing.T) {
 
 	c, out, _ = testSyncConsole()
 	c.json = true
-	c.ActivityHook()
 	for _, a := range leftWorkTestActivities() {
 		c.Activity(mountActivity(&a))
 	}
