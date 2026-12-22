@@ -959,8 +959,20 @@ func underMoveDestination(a, move *syncdomain.Action) bool {
 	// move's own side reads its source in the same tree as move's
 	// destination: a local move's source names this computer's tree, a
 	// remote move's OneDrive's, and the two hold different folders at the
-	// same path when the sides nested folders the other way.
-	return a.Type == move.Type && strings.HasPrefix(a.OldPath, move.Path+"/") && !movesAFile(move)
+	// same path when the sides nested folders the other way. An OneDrive
+	// source no earlier move rebased (SourceRebased) does not wait either: it
+	// is where OneDrive has the item now, in the item that holds the path and
+	// leaves it, children first, before move lands (here d moved into e, e
+	// was renamed d and a.txt left d; waiting for e's move onto d, a.txt's
+	// closed a cycle through d's move, which waits for a.txt to leave).
+	return a.Type == move.Type && strings.HasPrefix(a.OldPath, move.Path+"/") && !movesAFile(move) && sourceMayBeBrought(a)
+}
+
+// sourceMayBeBrought reports whether the move a's source can name what
+// another move brings: a local move's, or an OneDrive move's rebased through
+// an earlier move (SourceRebased).
+func sourceMayBeBrought(a *syncdomain.Action) bool {
+	return a.Type != syncdomain.ActionRemoteMove || a.SourceRebased
 }
 
 // worksInTheLocalSnapshot reports an action whose path names an entry as this

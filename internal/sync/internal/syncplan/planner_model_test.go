@@ -1185,6 +1185,19 @@ func TestPlannerModel_AFileOneDriveMadeWhereOneMovedAwayHereIsKept(t *testing.T)
 
 // Validates: R-2.17.6
 //
+// Seed 4601849: here d moved into e, e was renamed d and a.txt left d for
+// c.txt. a.txt's move on OneDrive, from d/a.txt where OneDrive has it now,
+// waited for e's move onto d as if its source were in what e brings there,
+// while d's move waited for a.txt to leave and e's for d to leave: a cycle
+// dropped on every pass.
+func TestPlannerModel_AMoveOutOfAFolderLeavingRunsBeforeTheFolderLandingThere(t *testing.T) {
+	t.Parallel()
+
+	runPlannerModel(t, 4601849)
+}
+
+// Validates: R-2.17.6
+//
 // Seed 4644119: here a.txt was renamed in d and e deleted; OneDrive moved d
 // into e, made a new d and moved b.txt into it as d/a.txt. b.txt's move here
 // lands in the old d, which kept d where it was, but the move itself waits for

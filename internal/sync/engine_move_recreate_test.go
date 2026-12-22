@@ -4592,6 +4592,42 @@ func TestRunOnce_AFileOneDriveMadeWhereOneMovedAwayHereIsKept(t *testing.T) {
 
 // Validates: R-2.17.6
 //
+// Here a.txt left d for c.txt, d moved into e and e was renamed d, while
+// OneDrive deleted b.txt and made a folder in d (planner model seed 4601849).
+// a.txt's move on OneDrive, from where OneDrive has it now, waited for e's
+// move onto d, as if its source were in what that move brings, while d's move
+// waited for a.txt to leave and e's for d to leave: the three were dropped as
+// a cycle on every pass.
+func TestRunOnce_AMoveOutOfAFolderLeavingRunsBeforeTheFolderLandingThere(t *testing.T) {
+	t.Parallel()
+
+	remote := newMoveScenarioRemote(driveid.New(syncfixture.EngineTestDriveID))
+	remote.addFolder("item-d", "root", "d")
+	remote.addFile(t, "item-a", "item-d", "a.txt", "a\n")
+	remote.addFile(t, "item-b", "root", "b.txt", "b\n")
+	remote.addFolder("item-e", "root", "e")
+	remote.addFile(t, "item-c", "item-e", "c.txt", "c\n")
+	eng, syncRoot, _ := newRecreateScenarioEngine(t, remote)
+	local := scenarioLocalPath(syncRoot)
+	require.NoError(t, os.Rename(local("d/a.txt"), local("c.txt")))
+	require.NoError(t, os.Rename(local("d"), local("e/d")))
+	require.NoError(t, os.Rename(local("e"), local("d")))
+	remote.deleteRemotely("item-b")
+	remote.addFolder("item-new-e", "item-d", "e")
+
+	runs, _ := runScenarioUntilDone(t, eng)
+	assert.Equal(t, 1, runs)
+	want := map[string]string{
+		"c.txt": "a\n", "d": "/", "d/c.txt": "c\n", "d/d": "/", "d/d/e": "/",
+	}
+	assert.Equal(t, want, remote.tree(), "OneDrive")
+	assert.Equal(t, want, harnessLocalTree(t, syncRoot), "this computer")
+	assert.Equal(t, "d/d", remote.pathOf("item-d"), "d is still the item it was")
+	requireScenarioQuietPlan(t, eng)
+}
+
+// Validates: R-2.17.6
+//
 // Here a.txt was renamed and edited in d and e deleted; OneDrive moved d into
 // e, made a new d and moved b.txt into it as d/a.txt (planner model seed
 // 4644119). b.txt's move lands in the old d here, but waits for a.txt, whose

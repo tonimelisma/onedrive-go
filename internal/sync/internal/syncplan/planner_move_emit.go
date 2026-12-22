@@ -562,6 +562,13 @@ func (e *moveEmitter) planMove(n *moveNode, side moveCoord, newPath string) (com
 	return e.placeMove(n, side, oldPath, newPath, remotePath)
 }
 
+// rebasedOnOneDrive reports whether n's OneDrive move runs from oldPath,
+// where an earlier move of the plan carries it, rather than from where
+// OneDrive holds it now.
+func rebasedOnOneDrive(n *moveNode, side moveCoord, oldPath string) bool {
+	return side == moveCoordRemote && oldPath != n.paths[side]
+}
+
 // placeMove builds n's move on side from oldPath to newPath once every
 // earlier move of the plan has placed it, or reports that it waits for a later
 // pass: for what holds its destination, or because it moves nothing. The
@@ -585,6 +592,7 @@ func (e *moveEmitter) placeMove(n *moveNode, side moveCoord, oldPath, newPath, r
 		localPath:  n.paths[moveCoordLocal],
 		remotePath: remotePath,
 		displaced:  displaced,
+		rebased:    rebasedOnOneDrive(n, side, oldPath),
 	}, true
 }
 

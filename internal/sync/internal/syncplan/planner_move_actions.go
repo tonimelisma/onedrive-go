@@ -223,6 +223,7 @@ func composedRemoteMoveActions(
 	action := makeAction(syncdomain.ActionRemoteMove, view)
 	action.OldPath = move.oldPath
 	action.Path = move.newPath
+	action.SourceRebased = move.rebased
 	action.MovedLocal = movedLocal
 	if move.localPath != move.newPath {
 		action.MovedLocalPath = move.localPath

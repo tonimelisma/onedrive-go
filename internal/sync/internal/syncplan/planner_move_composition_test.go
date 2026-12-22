@@ -2516,9 +2516,13 @@ func TestBuildDependencies_ALocalMoveFromBelowAnotherLocalMovesDestinationRunsFi
 
 	remote := []syncdomain.Action{
 		{Type: syncdomain.ActionRemoteMove, OldPath: "z", Path: "x", View: folder},
-		{Type: syncdomain.ActionRemoteMove, OldPath: "x/a.txt", Path: "b.txt", View: file},
+		{Type: syncdomain.ActionRemoteMove, OldPath: "x/a.txt", Path: "b.txt", SourceRebased: true, View: file},
 	}
 	assert.Equal(t, [][]int{nil, {0}}, buildDependencies(remote), "a rebased OneDrive source below x waits for the move onto x")
+	remote[1].SourceRebased = false
+	assert.Equal(t, [][]int{nil, nil}, buildDependencies(remote),
+		"a source where OneDrive has it now lies in what holds x, which it leaves before the move onto x")
+	remote[1].SourceRebased = true
 	remote[0].View = file
 	assert.Equal(t, [][]int{nil, nil}, buildDependencies(remote), "a file moved onto x holds nothing a source can lie below")
 }

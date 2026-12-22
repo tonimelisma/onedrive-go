@@ -186,6 +186,9 @@ type composedMove struct {
 	// remotePath is set for a local move that runs before an ancestor's local
 	// move: OneDrive holds the item at its final path, not at newPath.
 	remotePath string
+	// rebased is set for an OneDrive move whose oldPath an earlier move of
+	// the plan carries the item to (planMove).
+	rebased bool
 }
 
 // composedRekey re-keys an item's baseline row to where both sides already

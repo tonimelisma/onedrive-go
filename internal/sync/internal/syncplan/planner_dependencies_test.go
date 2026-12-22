@@ -937,6 +937,10 @@ func TestUnderMoveDestination_AMoveOnTheOtherSideIsNotBelowIt(t *testing.T) {
 	localMove := &syncdomain.Action{Type: syncdomain.ActionLocalMove, Path: "docs", OldPath: "photos/archive"}
 	assert.False(t, underMoveDestination(localMove, remoteMove), "a local move against a remote destination")
 
-	sameSide := &syncdomain.Action{Type: syncdomain.ActionRemoteMove, Path: "docs", OldPath: "photos/archive"}
-	assert.True(t, underMoveDestination(sameSide, remoteMove), "a remote move against a remote destination")
+	sameSide := &syncdomain.Action{Type: syncdomain.ActionRemoteMove, Path: "docs", OldPath: "photos/archive", SourceRebased: true}
+	assert.True(t, underMoveDestination(sameSide, remoteMove), "a rebased remote move against a remote destination")
+
+	// Not rebased, it is in what holds photos now, which leaves first.
+	stillThere := &syncdomain.Action{Type: syncdomain.ActionRemoteMove, Path: "docs", OldPath: "photos/archive"}
+	assert.False(t, underMoveDestination(stillThere, remoteMove), "a remote move whose source OneDrive has there now")
 }
