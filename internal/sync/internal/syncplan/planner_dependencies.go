@@ -45,7 +45,7 @@ func buildDependencyGraph(actions []syncdomain.Action) (deps [][]int, leftOut []
 	index := newDependencyIndex(actions)
 
 	for i := range actions {
-		deps[i] = addParentFolderDep(deps[i], i, &actions[i], index.folderCreateIdx)
+		deps[i] = addParentFolderDep(deps[i], i, &actions[i], actions, index)
 		deps[i] = addConflictCopyDep(deps[i], i, &actions[i], index.conflictCopyIdx)
 		deps[i] = addChildDeleteDeps(deps[i], i, &actions[i], index)
 		deps[i] = addSamePathReplacementDep(deps[i], i, &actions[i], index.deleteIdx)
@@ -308,7 +308,7 @@ func isSubtreeDelete(a *syncdomain.Action) bool {
 // A delete or cleanup removes an entry of the old item at that path and
 // never needs the parent created; waiting on a re-created parent closed a
 // cycle with the move that vacates it (a folder moved and re-created).
-func addParentFolderDep(deps []int, idx int, a *syncdomain.Action, folderCreateIdx map[string]int) []int {
+func addParentFolderDep(deps []int, idx int, a *syncdomain.Action, actions []syncdomain.Action, index *dependencyIndex) []int {
 	if isDeleteAction(a) {
 		return deps
 	}
@@ -319,11 +319,29 @@ func addParentFolderDep(deps []int, idx int, a *syncdomain.Action, folderCreateI
 
 	parentDir = filepath.ToSlash(parentDir)
 
-	if fcIdx, ok := folderCreateIdx[parentDir]; ok && fcIdx != idx {
+	if fcIdx, ok := index.folderCreateIdx[parentDir]; ok && fcIdx != idx && !landsInAFolderMovingAway(a, parentDir, actions, index) {
 		deps = append(deps, fcIdx)
 	}
 
 	return deps
+}
+
+// landsInAFolderMovingAway reports a create rebased to where its folder sits
+// here now (createsInTheLocalSnapshot) whose parent path a local move of the
+// plan vacates: the folder there now is that move's, and the create lands in
+// it before it leaves, not in the folder a create makes at the path once it
+// has. Here p moved into x, while OneDrive made x/p, moved x into p and made
+// p/a: a lands in p at x/p, the new folder of x waits for p to leave x/p, and
+// p's move back waits for a. Read as a child of the new folder, a waited for
+// it too, a cycle that dropped all three on every pass.
+func landsInAFolderMovingAway(a *syncdomain.Action, parentDir string, actions []syncdomain.Action, index *dependencyIndex) bool {
+	if !createsInTheLocalSnapshot(a) {
+		return false
+	}
+
+	return slices.ContainsFunc(index.movesByOldPath[parentDir], func(moveIdx int) bool {
+		return actions[moveIdx].Type == syncdomain.ActionLocalMove
+	})
 }
 
 // addConflictCopyDep makes a local create at a path wait for the conflict copy

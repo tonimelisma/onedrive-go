@@ -295,6 +295,45 @@ func runMoveThroughRecreatedFolder(t *testing.T, tc *recreatedFolderMoveCase) {
 
 // Validates: R-2.17.6
 //
+// docs moved into archive here, while OneDrive made archive/docs, moved
+// archive into docs and made docs/new.txt. OneDrive's nesting is kept
+// (R-2.17.6): docs leaves archive here, archive moves into docs, and OneDrive's
+// new folder and file are made in them. new.txt lands in docs where docs sits
+// here at first, before it leaves archive; read as a file of the new folder
+// OneDrive made at that path, it waited for that folder, the folder for docs
+// to leave, and docs's move for new.txt: a cycle dropped on every pass. One
+// sync converges with nothing moved on OneDrive and no cycle.
+func TestRunOnce_AFileOneDriveMadeInAFolderMovingBackLandsInIt(t *testing.T) {
+	t.Parallel()
+
+	remote := newMoveScenarioRemote(driveid.New(syncfixture.EngineTestDriveID))
+	remote.addFolder("item-docs", "root", "docs")
+	remote.addFile(t, "item-a", "item-docs", "a.txt", "a\n")
+	remote.addFolder("item-archive", "root", "archive")
+	eng, syncRoot, logs := newRecreateScenarioEngine(t, remote)
+
+	local := scenarioLocalPath(syncRoot)
+	require.NoError(t, os.Rename(local("docs"), local("archive/docs")))
+	remote.mkdirAt(t, "archive/docs")
+	remote.moveAt(t, "archive", "docs/archive")
+	remote.addFile(t, "item-new", "item-docs", "new.txt", "new\n")
+
+	runs, superseded := runScenarioUntilDone(t, eng)
+	assert.Equal(t, 1, runs, "one sync finishes the moves")
+	assert.Zero(t, superseded)
+	want := map[string]string{
+		"docs": "/", "docs/a.txt": "a\n", "docs/new.txt": "new\n", "docs/archive": "/", "docs/archive/docs": "/",
+	}
+	assert.Equal(t, want, remote.tree(), "OneDrive")
+	assert.Equal(t, want, harnessLocalTree(t, syncRoot), "this computer")
+	assert.Empty(t, remote.moves, "nothing is moved on OneDrive")
+	assert.Zero(t, remote.uploads)
+	assert.NotContains(t, logs.String(), "dependency cycle")
+	requireScenarioQuietPlan(t, eng)
+}
+
+// Validates: R-2.17.6
+//
 // The file b moved here into the folder p, a new folder b was made at its old
 // path, and p moved into it. On OneDrive the file still holds the path the new
 // folder needs, and the folder it goes to moves only once that folder is

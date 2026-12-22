@@ -1036,6 +1036,24 @@ func TestPlannerModel_AFileMovedIntoTheFolderThatReplacesItsOwnNeverWaits(t *tes
 	runPlannerModel(t, 3233422)
 }
 
+// Validates: R-2.17.6
+//
+// e moved here into d as d/e, while OneDrive made d/e and moved d away (into e,
+// or to moved-d) and made more in them. A create of OneDrive's that lands in e
+// where e sits here at first waited for the new folder made at that path, the
+// folder for e to leave, and e's move for the create: a cycle that left the
+// sides apart (TestPlannerPairs_ACreateInAFolderMovingBackLandsInIt).
+func TestPlannerModel_ACreateInAFolderMovingBackLandsInIt(t *testing.T) {
+	t.Parallel()
+
+	for _, seed := range []uint64{4213058, 3841471} {
+		t.Run(strconv.FormatUint(seed, 10), func(t *testing.T) {
+			t.Parallel()
+			runPlannerModel(t, seed)
+		})
+	}
+}
+
 // Validates: R-2.3.1, R-2.17.6
 //
 // e/c.txt moved here to a.txt and e was deleted, while OneDrive moved the file

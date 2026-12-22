@@ -2639,6 +2639,26 @@ func TestPlannerPairs_AFileEditedHereThatBothSidesMovedStaysOneItem(t *testing.T
 	assert.Contains(t, log, "upload x2/f", "the edit is uploaded there:\n%s", log)
 }
 
+// Validates: R-2.17.6
+//
+// Here p moves into x, while OneDrive makes x/p, moves x into p and makes
+// p/a. OneDrive's nesting is kept: p leaves x here, x moves into p, and the new
+// folder and file are made in them. a lands in p where p sits here at first;
+// read as a file of the new folder at that path, it waited for that folder,
+// the folder for p to leave, and p's move for a: a cycle dropped on every pass.
+// Every run, with each step refused once, converges.
+func TestPlannerPairs_ACreateInAFolderMovingBackLandsInIt(t *testing.T) {
+	t.Parallel()
+
+	requirePairKeepsEveryInvariant(t, &exPair{
+		start: exStartNamed(t, "synced"),
+		local: []exEdit{{kind: exMoveFolder, from: "p", to: "x/p"}},
+		remote: []exEdit{
+			{kind: exMakeFolder, to: "x/p"}, {kind: exMoveFolder, from: "x", to: "p/x"}, {kind: exCreateFile, to: "p/a"},
+		},
+	})
+}
+
 // Validates: R-2.17.6, R-2.17.11
 //
 // From the held start, OneDrive moves f into its X2, which has no place here

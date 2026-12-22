@@ -3,6 +3,7 @@ package syncplan
 import (
 	"fmt"
 	"math/rand/v2"
+	"path"
 	"slices"
 	"sort"
 	"strings"
@@ -676,7 +677,7 @@ func oracleBuildDependencies(actions []syncdomain.Action) [][]int {
 	}
 
 	for i := range actions {
-		deps[i] = addParentFolderDep(deps[i], i, &actions[i], folderCreateIdx)
+		deps[i] = oracleAddParentFolderDep(deps[i], i, &actions[i], actions, folderCreateIdx)
 		deps[i] = addConflictCopyDep(deps[i], i, &actions[i], conflictCopyIdx)
 		deps[i] = oracleAddChildDeleteDeps(deps[i], i, &actions[i], deleteIdx)
 		deps[i] = addSamePathReplacementDep(deps[i], i, &actions[i], deleteIdx)
@@ -719,6 +720,30 @@ func oracleRowTakenEdges(actions []syncdomain.Action) []softEdge {
 	}
 
 	return edges
+}
+
+// oracleAddParentFolderDep is addParentFolderDep by a scan of the plan: an
+// action waits for the folder create at its parent path, unless it is a
+// create rebased here that lands in the folder a local move of the plan takes
+// away from that path.
+func oracleAddParentFolderDep(deps []int, idx int, a *syncdomain.Action, actions []syncdomain.Action, folderCreateIdx map[string]int) []int {
+	if isDeleteAction(a) {
+		return deps
+	}
+	parent := path.Dir(a.Path)
+	fcIdx, ok := folderCreateIdx[parent]
+	if parent == "." || !ok || fcIdx == idx {
+		return deps
+	}
+	if createsInTheLocalSnapshot(a) {
+		for k := range actions {
+			if actions[k].Type == syncdomain.ActionLocalMove && actions[k].OldPath == parent {
+				return deps
+			}
+		}
+	}
+
+	return append(deps, fcIdx)
 }
 
 func oracleAddChildDeleteDeps(deps []int, idx int, a *syncdomain.Action, deleteIdx map[string]int) []int {
