@@ -807,6 +807,13 @@ through `DeleteDriveSection()`, but it does not delete `config.toml` itself.
 
 When no config file exists, `DiscoverTokens()` scans the data dir for `token_*.json` files and extracts canonical IDs from filenames. One token → auto-select. Multiple → prompt with list.
 
+Which account a drive and its state database belong to, when a personal and a
+work account share an address, is one rule in `account_owner.go`
+(`Catalog.DriveBelongsToAccount`, `Catalog.StateDBBelongsToAccount`): the owner
+on the drive's catalog record, else the account of the drive's kind, and
+neither for a shared folder without a record
+(`TestCatalog_ADriveAndItsStoreBelongToTheSameAccount`).
+
 Discovery (`discovery.go`: `DiscoverTokens`, `DiscoverStateDBsForEmail`)
 distinguishes a data directory that does not exist yet, which has nothing in
 it, from one that cannot be listed, which is reported once at Warn and

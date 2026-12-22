@@ -5,7 +5,6 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
-	"path/filepath"
 	"slices"
 	"strings"
 
@@ -157,12 +156,10 @@ func populateConfiguredAccountViews(byKey map[string]*accountView, cfg *config.C
 
 // accountStateDBs lists the state databases of the account. Stores are named
 // by drive ID, which carries the address, so when the address has one
-// account every store under it is that account's. When it has two, a store
-// goes to the account its drive belongs to: a personal store to the personal
-// account, a work or SharePoint store to the work or school account, and
-// any store whose catalog record names an owner to that owner. A shared
-// folder's store with no owner on record belongs to neither, so neither
-// counts it and neither account's purge deletes it.
+// account every store under it is that account's. When it has two, config
+// says whose each is (Catalog.StateDBBelongsToAccount). A shared folder's
+// store with no owner on record is neither's, so neither counts it and
+// neither account's purge deletes it.
 func accountStateDBs(
 	view *accountView,
 	sharedAddress bool,
@@ -179,49 +176,12 @@ func accountStateDBs(
 
 	owned := make([]string, 0, len(paths))
 	for _, path := range paths {
-		if stateDBBelongsToAccount(path, view.AccountCanonicalID, stored) {
+		if stored.StateDBBelongsToAccount(path, view.AccountCanonicalID) {
 			owned = append(owned, path)
 		}
 	}
 
 	return owned, nil
-}
-
-// stateDBBelongsToAccount reports whether the state database at path is a
-// drive of account, for an address two accounts share (accountStateDBs).
-func stateDBBelongsToAccount(path string, account driveid.CanonicalID, stored *config.Catalog) bool {
-	if config.DriveStatePath(account) == path {
-		return true
-	}
-	for key := range stored.Drives {
-		drive := stored.Drives[key]
-		cid, err := driveid.NewCanonicalID(drive.CanonicalID)
-		if err != nil || config.DriveStatePath(cid) != path {
-			continue
-		}
-		if owner, hasOwner := drive.Owner(); hasOwner {
-			return owner.Equal(account)
-		}
-
-		break
-	}
-
-	name := filepath.Base(path)
-	switch {
-	case account.IsPersonal():
-		return strings.HasPrefix(name, stateDBNamePrefix(driveid.DriveTypePersonal))
-	case account.IsBusiness():
-		return strings.HasPrefix(name, stateDBNamePrefix(driveid.DriveTypeBusiness)) ||
-			strings.HasPrefix(name, stateDBNamePrefix(driveid.DriveTypeSharePoint))
-	default:
-		return false
-	}
-}
-
-// stateDBNamePrefix is the start of the file name of every state database of
-// a drive of driveType.
-func stateDBNamePrefix(driveType string) string {
-	return "state_" + driveType + "_"
 }
 
 // accountViewByCanonicalID finds the view of the account named by account.
@@ -543,7 +503,7 @@ func (t *accountTarget) includesDrive(cid driveid.CanonicalID, stored *config.Ca
 		return false
 	}
 
-	return !t.SharedAddress || t.Account.IsZero() || driveBelongsToAccount(cid, t.Account, stored)
+	return !t.SharedAddress || t.Account.IsZero() || stored.DriveBelongsToAccount(cid, t.Account)
 }
 
 // includesView reports whether the account view is the named account's: at
@@ -555,26 +515,4 @@ func (t *accountTarget) includesView(view *accountView) bool {
 	}
 
 	return !t.SharedAddress || t.Account.IsZero() || view.AccountCanonicalID.Equal(t.Account)
-}
-
-// driveBelongsToAccount reports whether the configured drive cid belongs to
-// account: the owner its catalog record names, or else the account of its
-// kind at the address (a personal drive the personal account's, a work or
-// SharePoint drive the work or school account's); a shared folder without
-// a record belongs to neither.
-func driveBelongsToAccount(cid, account driveid.CanonicalID, stored *config.Catalog) bool {
-	if record, found := stored.DriveByCanonicalID(cid); found {
-		if owner, hasOwner := record.Owner(); hasOwner {
-			return owner.Equal(account)
-		}
-	}
-
-	switch {
-	case cid.IsPersonal():
-		return account.IsPersonal()
-	case cid.IsBusiness(), cid.IsSharePoint():
-		return account.IsBusiness()
-	default:
-		return false
-	}
 }
