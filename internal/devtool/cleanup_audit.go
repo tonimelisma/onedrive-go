@@ -110,12 +110,10 @@ func runCleanupAudit(ctx context.Context, runner commandRunner, opts cleanupAudi
 }
 
 func loadWorktreeStates(ctx context.Context, runner commandRunner, repoRoot string) ([]gitWorktreeState, error) {
-	output, err := runner.Output(ctx, repoRoot, os.Environ(), "git", "worktree", "list", "--porcelain")
+	states, err := listGitWorktrees(ctx, runner, repoRoot)
 	if err != nil {
-		return nil, fmt.Errorf("git worktree list --porcelain: %w", err)
+		return nil, err
 	}
-
-	states := parseGitWorktreePorcelain(string(output), repoRoot)
 	for i := range states {
 		if states[i].Prunable {
 			// There is no folder left to ask.
@@ -129,6 +127,16 @@ func loadWorktreeStates(ctx context.Context, runner commandRunner, repoRoot stri
 	}
 
 	return states, nil
+}
+
+// listGitWorktrees is every worktree of the repository, the main one first.
+func listGitWorktrees(ctx context.Context, runner commandRunner, repoRoot string) ([]gitWorktreeState, error) {
+	output, err := runner.Output(ctx, repoRoot, os.Environ(), "git", "worktree", "list", "--porcelain")
+	if err != nil {
+		return nil, fmt.Errorf("list worktrees: %w", err)
+	}
+
+	return parseGitWorktreePorcelain(string(output), repoRoot), nil
 }
 
 func parseGitWorktreePorcelain(output string, repoRoot string) []gitWorktreeState {

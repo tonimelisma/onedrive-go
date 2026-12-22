@@ -3,9 +3,7 @@ package devtool
 import (
 	"go/ast"
 	"go/token"
-	"path"
 	"slices"
-	"strconv"
 	"strings"
 )
 
@@ -104,18 +102,7 @@ type testWaitImports struct {
 
 func readTestWaitImports(file *ast.File) testWaitImports {
 	imports := testWaitImports{}
-	for _, spec := range file.Imports {
-		importPath, err := strconv.Unquote(spec.Path.Value)
-		if err != nil {
-			continue
-		}
-		name := path.Base(importPath)
-		if spec.Name != nil {
-			name = spec.Name.Name
-		}
-		if name == "_" || name == "." {
-			continue
-		}
+	for name, importPath := range importedPackageNames(file) {
 		switch importPath {
 		case timeImport:
 			imports.time = name
@@ -132,20 +119,19 @@ func readTestWaitImports(file *ast.File) testWaitImports {
 // literalWaitViolations holds every wait call of a test file the rule reads
 // whose bound is written with the time package's units, unless the file's
 // exception names the call.
-func literalWaitViolations(fset *token.FileSet, rel string, file *ast.File) []sourceViolation {
+func literalWaitViolations(fset *token.FileSet, rel string, file *ast.File) []checkViolation {
 	if !isTestWaitRulePath(rel) {
 		return nil
 	}
 
-	var violations []sourceViolation
+	var violations []checkViolation
 	for _, site := range literalWaitSites(file) {
 		if testWaitExcepted(rel, site.call) {
 			continue
 		}
-		violations = append(violations, sourceViolation{
-			Path: rel,
-			Line: fset.Position(site.pos).Line,
-			Message: site.call + " waits on a literal duration: name the bound (eventWait, syncfixture.EventWait) " +
+		violations = append(violations, checkViolation{
+			Location: sourceLocation(fset, rel, site.pos),
+			Detail: site.call + " waits on a literal duration: name the bound (eventWait, syncfixture.EventWait) " +
 				"or declare the file in testWaitExceptions with its reason",
 		})
 	}

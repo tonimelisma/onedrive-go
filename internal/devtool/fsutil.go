@@ -23,10 +23,6 @@ func readFile(path string) ([]byte, error) {
 	return data, nil
 }
 
-func writeFile(path string, data []byte) error {
-	return atomicWrite(path, data, ".devtool-write-*.tmp")
-}
-
 // statPath reports whether path can be stat'ed; the error wraps the cause,
 // os.ErrNotExist among them.
 func statPath(path string) error {
@@ -98,15 +94,15 @@ func removeAll(path string) error {
 	return nil
 }
 
-// atomicWrite writes data to path through a temp file in its directory,
+// writeFile writes data to path through a temp file in its directory,
 // synced and renamed into place, private to the user.
-func atomicWrite(path string, data []byte, tempPattern string) (retErr error) {
+func writeFile(path string, data []byte) (retErr error) {
 	dir := filepath.Dir(path)
-	if err := os.MkdirAll(dir, devtoolWriteDirPerm); err != nil {
-		return fmt.Errorf("mkdir %s: %w", dir, err)
+	if err := mkdirAll(dir); err != nil {
+		return err
 	}
 
-	tempFile, err := os.CreateTemp(dir, tempPattern)
+	tempFile, err := os.CreateTemp(dir, ".devtool-write-*.tmp")
 	if err != nil {
 		return fmt.Errorf("create temp file in %s: %w", dir, err)
 	}
@@ -117,7 +113,7 @@ func atomicWrite(path string, data []byte, tempPattern string) (retErr error) {
 			return
 		}
 		if removeErr := os.Remove(tempPath); removeErr != nil && !errors.Is(removeErr, os.ErrNotExist) {
-			retErr = errorsJoin(retErr, fmt.Errorf("remove temp file %s: %w", tempPath, removeErr))
+			retErr = fmt.Errorf("%w; remove temp file %s: %w", retErr, tempPath, removeErr)
 		}
 	}()
 
@@ -140,19 +136,9 @@ func atomicWrite(path string, data []byte, tempPattern string) (retErr error) {
 	return nil
 }
 
-func errorsJoin(left error, right error) error {
-	if left == nil {
-		return right
-	}
-	if right == nil {
-		return left
-	}
-	return fmt.Errorf("%w; %w", left, right)
-}
-
 func closeWithPrimaryError(file *os.File, primaryErr error) error {
 	if closeErr := file.Close(); closeErr != nil {
-		return errorsJoin(primaryErr, fmt.Errorf("close %s: %w", file.Name(), closeErr))
+		return fmt.Errorf("%w; close %s: %w", primaryErr, file.Name(), closeErr)
 	}
 
 	return primaryErr

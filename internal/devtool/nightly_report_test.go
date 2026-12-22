@@ -728,7 +728,7 @@ func TestNightlyReportNamesAJobThatDidNotRun(t *testing.T) {
 func TestNightlyRequiredJobsExistInWorkflow(t *testing.T) {
 	t.Parallel()
 
-	jobs, err := readCIWorkflowJobs(repoRootFromDevtoolPackage(t))
+	jobs, err := readCIWorkflowJobs(repoRootForTest(t))
 	require.NoError(t, err)
 	byName := map[string]ciWorkflowJob{}
 	for _, job := range jobs {
@@ -807,7 +807,7 @@ func assertNightlyReportDryRun(t *testing.T, report ciWorkflowJob) {
 		"a scheduled run always writes; a manual run follows its dry_run input")
 	assert.True(t, passed, "the report command takes DRY_RUN as its --dry-run")
 
-	workflow, err := os.ReadFile(filepath.Join(repoRootFromDevtoolPackage(t), ciWorkflowPath))
+	workflow, err := os.ReadFile(filepath.Join(repoRootForTest(t), ciWorkflowPath))
 	require.NoError(t, err)
 	input := ciDispatchInput(string(workflow), "dry_run")
 	assert.Contains(t, input, "type: boolean")
@@ -847,7 +847,7 @@ func ciDispatchInput(workflow string, name string) []string {
 func TestCIWorkflowGroupsRunsPerEventAndLiveJobsPerAccount(t *testing.T) {
 	t.Parallel()
 
-	data, err := os.ReadFile(filepath.Join(repoRootFromDevtoolPackage(t), ciWorkflowPath))
+	data, err := os.ReadFile(filepath.Join(repoRootForTest(t), ciWorkflowPath))
 	require.NoError(t, err)
 	workflow := string(data)
 	assert.Contains(t, workflow, "\nconcurrency:\n"+
@@ -878,7 +878,7 @@ func TestCIWorkflowGroupsRunsPerEventAndLiveJobsPerAccount(t *testing.T) {
 func TestREADMEBadgeShowsTheScheduledRunOfMain(t *testing.T) {
 	t.Parallel()
 
-	data, err := os.ReadFile(filepath.Join(repoRootFromDevtoolPackage(t), "README.md"))
+	data, err := os.ReadFile(filepath.Join(repoRootForTest(t), "README.md"))
 	require.NoError(t, err)
 	assert.Contains(t, string(data), "/actions/workflows/ci.yml/badge.svg?branch=main&event=schedule)")
 }

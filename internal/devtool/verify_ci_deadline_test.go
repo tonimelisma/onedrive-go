@@ -36,7 +36,7 @@ const classifiedQuirkCount = 3
 func TestCIJobTimeoutsCoverEveryGoTestDeadline(t *testing.T) {
 	t.Parallel()
 
-	workflow, err := os.ReadFile(filepath.Join(repoRootFromDevtoolPackage(t), ciWorkflowPath))
+	workflow, err := os.ReadFile(filepath.Join(repoRootForTest(t), ciWorkflowPath))
 	require.NoError(t, err)
 
 	cases := []struct {
@@ -69,7 +69,7 @@ func TestCIJobTimeoutsCoverEveryGoTestDeadline(t *testing.T) {
 func TestCILiveJobsPullRequestTimeoutsAreTheirNeed(t *testing.T) {
 	t.Parallel()
 
-	workflow, err := os.ReadFile(filepath.Join(repoRootFromDevtoolPackage(t), ciWorkflowPath))
+	workflow, err := os.ReadFile(filepath.Join(repoRootForTest(t), ciWorkflowPath))
 	require.NoError(t, err)
 
 	for job, profile := range map[string]VerifyProfile{"e2e": VerifyE2E, "integration": VerifyIntegration} {
@@ -94,7 +94,7 @@ const ciLintJobSetupAllowance = 5 * time.Minute
 func TestCILintJobTimeoutCoversTheLintersDeadline(t *testing.T) {
 	t.Parallel()
 
-	workflow, err := os.ReadFile(filepath.Join(repoRootFromDevtoolPackage(t), ciWorkflowPath))
+	workflow, err := os.ReadFile(filepath.Join(repoRootForTest(t), ciWorkflowPath))
 	require.NoError(t, err)
 
 	passes, err := resolveLintPasses(lintPasses()[0].name)

@@ -440,7 +440,7 @@ func postNightlyStatus(ctx context.Context, gh ghClient, repoRoot string, report
 // which fails the report: the run reported on is a scheduled run of main, so
 // GitHub should list at least that one.
 func newestNightlyRun(ctx context.Context, gh ghClient, repoRoot string) (int64, error) {
-	runs, err := listNightlyRuns(ctx, gh, repoRoot, nightlyRunListLimit)
+	runs, err := listNightlyRuns(ctx, gh, repoRoot)
 	if err != nil {
 		return 0, err
 	}

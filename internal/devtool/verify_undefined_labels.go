@@ -33,22 +33,12 @@ func runUndefinedLabels(
 // and in the Markdown.
 func findUndefinedLabelViolations(repoRoot string) ([]checkViolation, error) {
 	var violations []checkViolation
-	err := filepath.WalkDir(repoRoot, func(path string, d os.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		rel := repoRelative(repoRoot, path)
-		if d.IsDir() {
-			if skipRepositoryRuleDir(d.Name()) {
-				return filepath.SkipDir
-			}
-			return nil
-		}
-		if !strings.HasSuffix(d.Name(), ".go") && !strings.HasSuffix(d.Name(), ".md") {
+	err := walkRepositoryFiles(repoRoot, func(path, rel string) error {
+		if !strings.HasSuffix(filepath.Base(rel), ".go") && !strings.HasSuffix(filepath.Base(rel), ".md") {
 			return nil
 		}
 		// The rule and its test spell the labels they reject.
-		if d.Name() == "verify_undefined_labels.go" || d.Name() == "verify_undefined_labels_test.go" {
+		if filepath.Base(rel) == "verify_undefined_labels.go" || filepath.Base(rel) == "verify_undefined_labels_test.go" {
 			return nil
 		}
 		fileViolations, err := scanFileForUndefinedLabels(rel, path)

@@ -8,26 +8,16 @@ import (
 	"go/parser"
 	"go/token"
 	"io"
-	"io/fs"
-	"path/filepath"
-	"strconv"
 	"strings"
 	"unicode"
 	"unicode/utf8"
 )
 
-// sourceViolation is a test the integration tier would never run, a
+// runTestConventions refuses a test the integration tier would never run, a
 // test wait bounded by a literal duration (verify_test_waits.go), or a
 // production use of a test seam. The other test conventions (testify for
 // failures, no wall-clock sleep, no fixed-wait absence assertion) are lint
 // rules: forbidigo in .golangci.yml.
-// sourceViolation is a rule broken at one line of a source file.
-type sourceViolation struct {
-	Path    string
-	Line    int
-	Message string
-}
-
 func runTestConventions(
 	_ context.Context,
 	_ commandRunner,
@@ -35,50 +25,21 @@ func runTestConventions(
 	_ []string,
 	stdout, _ io.Writer,
 ) error {
-	if err := writeStatus(stdout, "==> test conventions\n"); err != nil {
-		return fmt.Errorf("write status: %w", err)
-	}
-
-	violations, err := findTestConventionViolations(repoRoot)
-	if err != nil {
-		return err
-	}
-	if len(violations) == 0 {
-		return nil
-	}
-
-	return fmt.Errorf("test convention check failed:\n%s", formatSourceViolations(violations))
+	return runViolationCheck(stdout, "test conventions", "test convention check failed",
+		func() ([]checkViolation, error) { return findTestConventionViolations(repoRoot) })
 }
 
-func findTestConventionViolations(repoRoot string) ([]sourceViolation, error) {
-	var violations []sourceViolation
+func findTestConventionViolations(repoRoot string) ([]checkViolation, error) {
+	var violations []checkViolation
 	fset := token.NewFileSet()
 
-	err := filepath.WalkDir(repoRoot, func(path string, entry fs.DirEntry, err error) error {
-		if err != nil {
-			return fmt.Errorf("walk %s: %w", path, err)
-		}
-
-		if entry.IsDir() {
-			if skipRepositoryRuleDir(entry.Name()) {
-				return filepath.SkipDir
-			}
-
-			return nil
-		}
-
+	err := walkRepositoryFiles(repoRoot, func(path, rel string) error {
 		if !strings.HasSuffix(path, ".go") {
 			return nil
 		}
 
-		rel, relErr := filepath.Rel(repoRoot, path)
-		if relErr != nil {
-			return fmt.Errorf("relativize %s: %w", path, relErr)
-		}
-		rel = filepath.ToSlash(rel)
-
 		isTest := strings.HasSuffix(path, "_test.go")
-		if !isTest && isTestSeamHelperPath(rel) {
+		if !isTest && isSyncTestSupportFile(rel) {
 			return nil
 		}
 		file, parseErr := parser.ParseFile(fset, path, nil, parser.SkipObjectResolution|parser.ParseComments)
@@ -89,7 +50,6 @@ func findTestConventionViolations(repoRoot string) ([]sourceViolation, error) {
 			violations = append(violations, integrationTestNameViolations(fset, rel, file)...)
 			violations = append(violations, literalWaitViolations(fset, rel, file)...)
 		} else {
-			violations = append(violations, testSeamUseViolations(fset, rel, file)...)
 			violations = append(violations, hookSettingViolations(fset, rel, file)...)
 		}
 
@@ -110,12 +70,12 @@ const testMainName = "TestMain"
 // integration tag to integrationTestPrefix. The integration tier selects its
 // tests by that prefix, so a test under any other name would never run there
 // and the tier would not say so.
-func integrationTestNameViolations(fset *token.FileSet, rel string, file *ast.File) []sourceViolation {
+func integrationTestNameViolations(fset *token.FileSet, rel string, file *ast.File) []checkViolation {
 	if !fileBuildConstraintNames(file, integrationBuildTag) {
 		return nil
 	}
 
-	var violations []sourceViolation
+	var violations []checkViolation
 	for _, decl := range file.Decls {
 		fn, ok := decl.(*ast.FuncDecl)
 		if !ok || fn.Recv != nil {
@@ -125,10 +85,9 @@ func integrationTestNameViolations(fset *token.FileSet, rel string, file *ast.Fi
 		if !isGoTestName(name) || name == testMainName || strings.HasPrefix(name, integrationTestPrefix) {
 			continue
 		}
-		violations = append(violations, sourceViolation{
-			Path: rel,
-			Line: fset.Position(fn.Pos()).Line,
-			Message: fmt.Sprintf("%s is in a file built with the %s tag but is not named %s...; "+
+		violations = append(violations, checkViolation{
+			Location: sourceLocation(fset, rel, fn.Pos()),
+			Detail: fmt.Sprintf("%s is in a file built with the %s tag but is not named %s...; "+
 				"the integration tier runs -run=^%s and would never run it",
 				name, integrationBuildTag, integrationTestPrefix, integrationTestPrefix),
 		})
@@ -137,58 +96,11 @@ func integrationTestNameViolations(fset *token.FileSet, rel string, file *ast.Fi
 	return violations
 }
 
-// testSeamSuffix ends the name of a test seam: a production function that
-// exists so the tests of another package can reach state they could not
-// reach otherwise (NewBaselineForTest). An export_test.go file cannot serve
-// them, because only its own package's tests see it.
-const testSeamSuffix = "ForTest"
-
-// testSeamHelperDirs returns the packages that hold shared test support
-// code, which may use a test seam like a test file.
-func testSeamHelperDirs() []string {
-	return []string{"internal/sync/internal/syncfixture", "internal/sync/internal/syncstoretest"}
-}
-
-// isTestSeamHelperPath reports whether rel is a file of a test-helper package.
-func isTestSeamHelperPath(rel string) bool {
-	for _, dir := range testSeamHelperDirs() {
-		if strings.HasPrefix(rel, dir+"/") {
-			return true
-		}
-	}
-
-	return false
-}
-
-// testSeamUseViolations holds every use of a test seam in a production file:
-// declaring one there is how a seam exists, calling one is production code
-// depending on a test hook. Importing a test-helper package is such a use
-// too: the helpers call seams on the importer's behalf.
-func testSeamUseViolations(fset *token.FileSet, rel string, file *ast.File) []sourceViolation {
-	declared := make(map[*ast.Ident]bool)
-	for _, decl := range file.Decls {
-		if fn, ok := decl.(*ast.FuncDecl); ok {
-			declared[fn.Name] = true
-		}
-	}
-
-	violations := testHelperImportViolations(fset, rel, file)
-	ast.Inspect(file, func(node ast.Node) bool {
-		ident, ok := node.(*ast.Ident)
-		if !ok || declared[ident] || ident.Name == testSeamSuffix || !strings.HasSuffix(ident.Name, testSeamSuffix) {
-			return true
-		}
-		violations = append(violations, sourceViolation{
-			Path: rel,
-			Line: fset.Position(ident.Pos()).Line,
-			Message: fmt.Sprintf("%s is a test seam (...%s): only test files and the sync test-helper "+
-				"packages may use it", ident.Name, testSeamSuffix),
-		})
-
-		return true
-	})
-
-	return violations
+// isSyncTestSupportFile reports whether rel is a file of a package that holds
+// the sync tests' shared support code, which may set a hook like a test file.
+func isSyncTestSupportFile(rel string) bool {
+	return strings.HasPrefix(rel, "internal/sync/internal/syncfixture/") ||
+		strings.HasPrefix(rel, "internal/sync/internal/syncstoretest/")
 }
 
 // hooksTypeSuffix ends the name of a hooks type: a package's test seams in
@@ -207,13 +119,12 @@ func hooksFieldNames() []string {
 // code may pass a hooks value through, an empty one included, and read its
 // fields; setting one is a test's job (R-6.10.29). The rule is by name, without type
 // information: a type whose name ends in Hooks, a field named hooks or Hooks.
-func hookSettingViolations(fset *token.FileSet, rel string, file *ast.File) []sourceViolation {
-	var violations []sourceViolation
+func hookSettingViolations(fset *token.FileSet, rel string, file *ast.File) []checkViolation {
+	var violations []checkViolation
 	report := func(node ast.Node, message string) {
-		violations = append(violations, sourceViolation{
-			Path:    rel,
-			Line:    fset.Position(node.Pos()).Line,
-			Message: message,
+		violations = append(violations, checkViolation{
+			Location: sourceLocation(fset, rel, node.Pos()),
+			Detail:   message,
 		})
 	}
 	ast.Inspect(file, func(node ast.Node) bool {
@@ -271,32 +182,6 @@ func hooksFieldAssigned(lhs ast.Expr) (string, bool) {
 	return "", false
 }
 
-// testHelperImportViolations holds every import of a test-helper package in a
-// production file. The helper packages themselves are not checked, so they
-// may import each other.
-func testHelperImportViolations(fset *token.FileSet, rel string, file *ast.File) []sourceViolation {
-	var violations []sourceViolation
-	for _, spec := range file.Imports {
-		path, err := strconv.Unquote(spec.Path.Value)
-		if err != nil {
-			continue
-		}
-		for _, dir := range testSeamHelperDirs() {
-			if path != repoModulePath+"/"+dir {
-				continue
-			}
-			violations = append(violations, sourceViolation{
-				Path: rel,
-				Line: fset.Position(spec.Pos()).Line,
-				Message: fmt.Sprintf("%s is a sync test-helper package: only test files and the other "+
-					"test-helper packages may import it", path),
-			})
-		}
-	}
-
-	return violations
-}
-
 // isGoTestName reports whether go test runs a function of this name as a test:
 // Test, then nothing or a character that is not a lower-case letter.
 func isGoTestName(name string) bool {
@@ -352,23 +237,4 @@ func constraintNamesTag(expr constraint.Expr, tag string, negated bool) bool {
 	default:
 		return false
 	}
-}
-
-func formatSourceViolations(violations []sourceViolation) string {
-	var builder strings.Builder
-	for i, violation := range violations {
-		if i > 0 {
-			builder.WriteByte('\n')
-		}
-
-		_, _ = fmt.Fprintf(
-			&builder,
-			"%s:%d: %s",
-			violation.Path,
-			violation.Line,
-			violation.Message,
-		)
-	}
-
-	return builder.String()
 }

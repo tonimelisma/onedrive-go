@@ -693,8 +693,7 @@ jobs:
 
   # The pull request description check (.github/pull_request_template.md's
   # sections are filled; a `fix` PR changes a test). The repository rules
-  # behind the kit's process-check (requirements, Validates tags, GOVERNS,
-  # doc links) run in `verify quick`.
+  # (requirements, Validates tags, GOVERNS, doc links) run in `verify quick`.
   process:
     runs-on: ubuntu-latest
     timeout-minutes: 5

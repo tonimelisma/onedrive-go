@@ -1,8 +1,7 @@
 #!/usr/bin/env bash
 # ci-keyvault.sh reads and writes the CI Key Vault from a GitHub Actions job,
 # keylessly: the job's OIDC token is exchanged for a Key Vault access token
-# with curl, as the shared fetch step does, with no Azure CLI and no login
-# action.
+# with curl, with no Azure CLI and no login action.
 #
 #   ci-keyvault.sh get <secret>            print the secret's value
 #   ci-keyvault.sh download <secret> <file> write the value to <file>

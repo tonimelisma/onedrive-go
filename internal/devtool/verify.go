@@ -571,7 +571,7 @@ func runOptionalVerification(
 		}
 	}
 
-	if err := runLiveVerification(ctx, runner, opts, e2eEnv, effectiveE2ELogDir, collector, stdout, stderr, plan); err != nil {
+	if err := runLiveVerification(ctx, runner, opts, e2eEnv, collector, stdout, stderr, plan); err != nil {
 		return err
 	}
 
@@ -618,7 +618,6 @@ func runLiveVerification(
 	runner commandRunner,
 	opts *VerifyOptions,
 	e2eEnv []string,
-	e2eLogDir string,
 	collector *verifySummaryCollector,
 	stdout, stderr io.Writer,
 	plan verifyPlan,
@@ -646,7 +645,7 @@ func runLiveVerification(
 		return nil
 	}
 
-	fullErr := runE2EFull(ctx, runner, opts.RepoRoot, e2eEnv, e2eLogDir, buckets, collector, stdout, stderr, opts.ClassifyLiveQuirks)
+	fullErr := runE2EFull(ctx, runner, opts.RepoRoot, e2eEnv, buckets, collector, stdout, stderr, opts.ClassifyLiveQuirks)
 
 	return errors.Join(fastErr, fullErr)
 }

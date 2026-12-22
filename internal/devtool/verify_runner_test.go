@@ -3,7 +3,6 @@ package devtool
 import (
 	"bytes"
 	"context"
-	"encoding/json"
 	"fmt"
 	"go/ast"
 	"go/parser"
@@ -723,7 +722,7 @@ func TestVerifyProfileUsageNamesExactlyTheProfiles(t *testing.T) {
 		require.NoError(t, err, "the usage line names %s, which resolves to no plan", name)
 	}
 
-	dir := filepath.Join(repoRootFromDevtoolPackage(t), "internal", "devtool")
+	dir := filepath.Join(repoRootForTest(t), "internal", "devtool")
 	entries, err := os.ReadDir(dir)
 	require.NoError(t, err)
 	declared := []string{}
@@ -1060,7 +1059,7 @@ func TestSummarizeStressSlowTestsKeysByPackage(t *testing.T) {
 		`{"Action":"pass","Package":"github.com/tonimelisma/onedrive-go/internal/sync","Test":"TestShutdown","Elapsed":1.0}`,
 	}, "\n")
 
-	slowTests := summarizeStressSlowTests(output, stressSlowTestLimit)
+	slowTests := summarizeStressSlowTests(output)
 
 	require.Len(t, slowTests, 2)
 	assert.Equal(t, StressSlowTestSummary{
@@ -1499,27 +1498,4 @@ func TestResolveVerifyPlanRejectsUnknownProfile(t *testing.T) {
 	_, err := resolveVerifyPlan("weird")
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "usage")
-}
-
-func TestWriteVerifySummaryRoundTripsJSON(t *testing.T) {
-	t.Parallel()
-
-	summaryPath := filepath.Join(t.TempDir(), "verify-summary.json")
-	expected := VerifySummary{
-		Profile:         string(VerifyPublic),
-		Status:          verifySummaryStatusPass,
-		TotalDurationMS: 1234,
-		Steps: []VerifyStepSummary{
-			{Name: "format", Status: verifySummaryStatusPass, DurationMS: 10},
-		},
-		QuirkEventCount: 2,
-	}
-
-	data, err := json.Marshal(expected)
-	require.NoError(t, err)
-	require.NoError(t, atomicWrite(summaryPath, append(data, '\n'), ".verify-summary-*.tmp"))
-
-	var actual VerifySummary
-	readVerifySummaryFile(t, summaryPath, &actual)
-	assert.Equal(t, expected, actual)
 }

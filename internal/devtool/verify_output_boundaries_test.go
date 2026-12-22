@@ -3,6 +3,7 @@ package devtool
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -54,7 +55,7 @@ func attrs(logger *slog.Logger, err error) {
 
 	reported := make([]string, 0, len(violations))
 	for _, violation := range violations {
-		reported = append(reported, violation.Path)
+		reported = append(reported, strings.TrimRight(violation.Location, ":0123456789"))
 	}
 	assert.ElementsMatch(t, outputBoundaryBoundSamples(), reported)
 }
@@ -97,7 +98,6 @@ func attrs(logger *slog.Logger, err error, storedMessage string) {
 	require.NoError(t, err)
 
 	require.Len(t, violations, 1)
-	assert.Equal(t, "internal/sync/bad.go", violations[0].Path)
-	assert.Equal(t, 9, violations[0].Line)
-	assert.Contains(t, violations[0].Message, `slog.Any("error", err)`)
+	assert.Equal(t, "internal/sync/bad.go:9", violations[0].Location)
+	assert.Contains(t, violations[0].Detail, `slog.Any("error", err)`)
 }

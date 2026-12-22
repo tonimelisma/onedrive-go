@@ -36,24 +36,12 @@ func runMutexDocs(
 func findMutexDocViolations(repoRoot string) ([]checkViolation, error) {
 	var violations []checkViolation
 
-	err := filepath.WalkDir(repoRoot, func(path string, d os.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-
-		if d.IsDir() {
-			if skipRepositoryRuleDir(d.Name()) {
-				return filepath.SkipDir
-			}
-
+	err := walkRepositoryFiles(repoRoot, func(path, rel string) error {
+		if !strings.HasSuffix(filepath.Base(rel), ".go") || strings.HasSuffix(filepath.Base(rel), "_test.go") {
 			return nil
 		}
 
-		if !strings.HasSuffix(d.Name(), ".go") || strings.HasSuffix(d.Name(), "_test.go") {
-			return nil
-		}
-
-		if isMutexRuleOwnFile(d.Name()) {
+		if isMutexRuleOwnFile(filepath.Base(rel)) {
 			return nil
 		}
 

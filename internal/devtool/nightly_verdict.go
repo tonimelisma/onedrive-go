@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"regexp"
 	"slices"
 	"sort"
@@ -439,7 +440,7 @@ func nightlyFailureKeys(reports []nightlyJobReport) map[string][]string {
 
 	failures := make(map[string][]string, len(jobsByKey))
 	for key, jobs := range jobsByKey {
-		failures[key] = sortedSetKeys(jobs)
+		failures[key] = slices.Sorted(maps.Keys(jobs))
 	}
 
 	return failures
@@ -541,16 +542,6 @@ func nightlyFailedStepKeys(job string, log string, withGoTestSteps bool) []strin
 	return keys
 }
 
-func sortedSetKeys(set map[string]bool) []string {
-	keys := make([]string, 0, len(set))
-	for key := range set {
-		keys = append(keys, key)
-	}
-	sort.Strings(keys)
-
-	return keys
-}
-
 // nightlyVerdict is what the scheduled runs say about main now.
 type nightlyVerdict struct {
 	// run is the newest completed scheduled run, its jobs included; found is
@@ -571,7 +562,7 @@ type nightlyVerdict struct {
 // run started in the last nightlyStaleAfter, are findings. The workflow is
 // read only when a run is still running.
 func loadNightlyVerdict(ctx context.Context, gh ghClient, repoRoot string, now time.Time) (nightlyVerdict, error) {
-	runs, err := listNightlyRuns(ctx, gh, repoRoot, nightlyRunListLimit)
+	runs, err := listNightlyRuns(ctx, gh, repoRoot)
 	if err != nil {
 		return nightlyVerdict{}, err
 	}
@@ -608,7 +599,7 @@ func loadNightlyVerdict(ctx context.Context, gh ghClient, repoRoot string, now t
 // through the retrying client: the one list the nightly check and the
 // nightly report read. The runs are sorted newest first by their creation,
 // whatever order GitHub lists them in.
-func listNightlyRuns(ctx context.Context, gh ghClient, repoRoot string, limit string) ([]githubRun, error) {
+func listNightlyRuns(ctx context.Context, gh ghClient, repoRoot string) ([]githubRun, error) {
 	out, err := gh.output(
 		ctx, repoRoot,
 		fmt.Sprintf("nightly run list (GET repos/{owner}/{repo}/actions/workflows/%s/runs)", nightlyWorkflowFile),
@@ -616,7 +607,7 @@ func listNightlyRuns(ctx context.Context, gh ghClient, repoRoot string, limit st
 		"--workflow", nightlyWorkflowFile,
 		"--event", ciEventSchedule,
 		"--branch", mainBranchName,
-		"--limit", limit,
+		"--limit", nightlyRunListLimit,
 		"--json", nightlyRunListFields,
 	)
 	if err != nil {

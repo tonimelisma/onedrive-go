@@ -8,10 +8,10 @@ import (
 	"go/parser"
 	"go/token"
 	"io"
-	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 )
@@ -29,18 +29,13 @@ const (
 
 // governedRoots returns the directories whose production Go files must each be
 // owned by exactly one design doc.
-func governedRoots() [3]string {
-	return [3]string{"internal", "pkg", "cmd"}
+func governedRoots() []string {
+	return []string{"internal", "pkg", "cmd"}
 }
 
 // citedTestPattern matches a backticked Go test identifier in design-doc prose,
 // which is how requirement evidence is recorded.
 var citedTestPattern = regexp.MustCompile("`((?:Test|Benchmark|Fuzz)[A-Za-z0-9_]*)`")
-
-type governsViolation struct {
-	Path    string
-	Message string
-}
 
 // governsClaim is one design doc's claim on one file, carrying the specificity
 // of the pattern that produced it.
@@ -75,23 +70,11 @@ func runSpecGoverns(
 	_ []string,
 	stdout, _ io.Writer,
 ) error {
-	if err := writeStatus(stdout, "==> spec governs\n"); err != nil {
-		return fmt.Errorf("write status: %w", err)
-	}
-
-	violations, err := findGovernsViolations(repoRoot)
-	if err != nil {
-		return err
-	}
-
-	if len(violations) == 0 {
-		return nil
-	}
-
-	return fmt.Errorf("spec governs check failed:\n%s", formatGovernsViolations(violations))
+	return runViolationCheck(stdout, "spec governs", "spec governs check failed",
+		func() ([]checkViolation, error) { return findGovernsViolations(repoRoot) })
 }
 
-func findGovernsViolations(repoRoot string) ([]governsViolation, error) {
+func findGovernsViolations(repoRoot string) ([]checkViolation, error) {
 	ownership, patternViolations, err := readGovernsOwnership(repoRoot)
 	if err != nil {
 		return nil, err
@@ -108,15 +91,15 @@ func findGovernsViolations(repoRoot string) ([]governsViolation, error) {
 		owners := resolveOwners(ownership[rel])
 		switch len(owners) {
 		case 0:
-			violations = append(violations, governsViolation{
-				Path:    rel,
-				Message: "no design doc GOVERNS this file; add it to the owning doc's GOVERNS: line",
+			violations = append(violations, checkViolation{
+				Location: rel,
+				Detail:   "no design doc GOVERNS this file; add it to the owning doc's GOVERNS: line",
 			})
 		case 1:
 		default:
-			violations = append(violations, governsViolation{
-				Path: rel,
-				Message: "governed by multiple design docs at equal pattern specificity (" +
+			violations = append(violations, checkViolation{
+				Location: rel,
+				Detail: "governed by multiple design docs at equal pattern specificity (" +
 					strings.Join(owners, ", ") + "); exactly one doc must own it",
 			})
 		}
@@ -137,11 +120,11 @@ func findGovernsViolations(repoRoot string) ([]governsViolation, error) {
 	violations = append(violations, routingViolations...)
 
 	sort.Slice(violations, func(i, j int) bool {
-		if violations[i].Path != violations[j].Path {
-			return violations[i].Path < violations[j].Path
+		if violations[i].Location != violations[j].Location {
+			return violations[i].Location < violations[j].Location
 		}
 
-		return violations[i].Message < violations[j].Message
+		return violations[i].Detail < violations[j].Detail
 	})
 
 	return violations, nil
@@ -181,7 +164,7 @@ func resolveOwners(claims []governsClaim) []string {
 // claiming it, and reports patterns that match nothing. A pattern matching
 // nothing is always a defect: either the file moved and the doc was not
 // updated, or the pattern was mistyped.
-func readGovernsOwnership(repoRoot string) (map[string][]governsClaim, []governsViolation, error) {
+func readGovernsOwnership(repoRoot string) (map[string][]governsClaim, []checkViolation, error) {
 	docs, err := filepath.Glob(filepath.Join(repoRoot, designDocsDir, "*.md"))
 	if err != nil {
 		return nil, nil, fmt.Errorf("list design docs: %w", err)
@@ -191,7 +174,7 @@ func readGovernsOwnership(repoRoot string) (map[string][]governsClaim, []governs
 
 	ownership := make(map[string][]governsClaim)
 
-	var violations []governsViolation
+	var violations []checkViolation
 
 	for _, doc := range docs {
 		docRel := repoRelative(repoRoot, doc)
@@ -208,9 +191,9 @@ func readGovernsOwnership(repoRoot string) (map[string][]governsClaim, []governs
 			}
 
 			if len(matches) == 0 {
-				violations = append(violations, governsViolation{
-					Path:    docRel,
-					Message: fmt.Sprintf("GOVERNS pattern %q matches no file", pattern),
+				violations = append(violations, checkViolation{
+					Location: docRel,
+					Detail:   fmt.Sprintf("GOVERNS pattern %q matches no file", pattern),
 				})
 
 				continue
@@ -262,42 +245,17 @@ func readGovernsPatterns(docPath string) ([]string, error) {
 // collectProductionGoFiles lists the non-test Go files that must be governed.
 func collectProductionGoFiles(repoRoot string) ([]string, error) {
 	var files []string
-
-	for _, root := range governedRoots() {
-		rootPath := filepath.Join(repoRoot, root)
-		if statErr := statPath(rootPath); errors.Is(statErr, os.ErrNotExist) {
-			// Not every repo layout has all three roots; absence is not a defect.
-			continue
+	err := walkRepositoryFiles(repoRoot, func(_, rel string) error {
+		top, _, _ := strings.Cut(rel, "/")
+		if slices.Contains(governedRoots(), top) && strings.HasSuffix(rel, ".go") && !strings.HasSuffix(rel, "_test.go") {
+			files = append(files, rel)
 		}
 
-		walkErr := filepath.WalkDir(rootPath, func(path string, entry fs.DirEntry, err error) error {
-			if err != nil {
-				return fmt.Errorf("walk %s: %w", path, err)
-			}
-
-			if entry.IsDir() {
-				if skipRepositoryRuleDir(entry.Name()) {
-					return filepath.SkipDir
-				}
-
-				return nil
-			}
-
-			name := entry.Name()
-			if !strings.HasSuffix(name, ".go") || strings.HasSuffix(name, "_test.go") {
-				return nil
-			}
-
-			files = append(files, repoRelative(repoRoot, path))
-
-			return nil
-		})
-		if walkErr != nil {
-			return nil, fmt.Errorf("walk governed root %s: %w", root, walkErr)
-		}
+		return nil
+	})
+	if err != nil {
+		return nil, fmt.Errorf("list the governed files: %w", err)
 	}
-
-	sort.Strings(files)
 
 	return files, nil
 }
@@ -305,7 +263,7 @@ func collectProductionGoFiles(repoRoot string) ([]string, error) {
 // findMissingCitedTests reports design-doc test citations with no matching test
 // function. A requirement marked verified on the strength of a test that no
 // longer exists is a false claim, not a stale comment.
-func findMissingCitedTests(repoRoot string) ([]governsViolation, error) {
+func findMissingCitedTests(repoRoot string) ([]checkViolation, error) {
 	existing, err := collectTestFunctionNames(repoRoot)
 	if err != nil {
 		return nil, err
@@ -318,7 +276,7 @@ func findMissingCitedTests(repoRoot string) ([]governsViolation, error) {
 
 	sort.Strings(docs)
 
-	var violations []governsViolation
+	var violations []checkViolation
 
 	for _, doc := range docs {
 		data, readErr := readFile(doc)
@@ -336,9 +294,9 @@ func findMissingCitedTests(repoRoot string) ([]governsViolation, error) {
 
 			seen[name] = true
 
-			violations = append(violations, governsViolation{
-				Path:    repoRelative(repoRoot, doc),
-				Message: fmt.Sprintf("cites test %s, which does not exist", name),
+			violations = append(violations, checkViolation{
+				Location: repoRelative(repoRoot, doc),
+				Detail:   fmt.Sprintf("cites test %s, which does not exist", name),
 			})
 		}
 	}
@@ -395,7 +353,7 @@ func routingTableRows(guide string) []routingTableRow {
 // agent reads to decide which design doc governs the code they are about to
 // touch, so a reference that no longer resolves sends them to the wrong place
 // — or nowhere. Only the table's rows are read (routingTableRows).
-func findDeadRoutingTablePaths(repoRoot string) ([]governsViolation, error) {
+func findDeadRoutingTablePaths(repoRoot string) ([]checkViolation, error) {
 	routingDoc := filepath.Join(repoRoot, routingTableDoc)
 
 	data, err := readFile(routingDoc)
@@ -409,7 +367,7 @@ func findDeadRoutingTablePaths(repoRoot string) ([]governsViolation, error) {
 
 	seen := make(map[string]bool)
 
-	var violations []governsViolation
+	var violations []checkViolation
 
 	for _, row := range routingTableRows(string(data)) {
 		for _, match := range routingPathPattern.FindAllStringSubmatch(row.text, -1) {
@@ -426,9 +384,9 @@ func findDeadRoutingTablePaths(repoRoot string) ([]governsViolation, error) {
 			}
 
 			if len(matches) == 0 {
-				violations = append(violations, governsViolation{
-					Path:    routingTableDoc,
-					Message: fmt.Sprintf("line %d: routing table references %q, which matches no file", row.line, reference),
+				violations = append(violations, checkViolation{
+					Location: routingTableDoc,
+					Detail:   fmt.Sprintf("line %d: routing table references %q, which matches no file", row.line, reference),
 				})
 			}
 		}
@@ -441,26 +399,14 @@ func collectTestFunctionNames(repoRoot string) (map[string]bool, error) {
 	names := make(map[string]bool)
 	fset := token.NewFileSet()
 
-	err := filepath.WalkDir(repoRoot, func(path string, entry fs.DirEntry, err error) error {
-		if err != nil {
-			return fmt.Errorf("walk %s: %w", path, err)
-		}
-
-		if entry.IsDir() {
-			if skipRepositoryRuleDir(entry.Name()) {
-				return filepath.SkipDir
-			}
-
-			return nil
-		}
-
+	err := walkRepositoryFiles(repoRoot, func(path, rel string) error {
 		if !strings.HasSuffix(path, "_test.go") {
 			return nil
 		}
 
 		file, parseErr := parser.ParseFile(fset, path, nil, parser.SkipObjectResolution)
 		if parseErr != nil {
-			return fmt.Errorf("parse %s: %w", repoRelative(repoRoot, path), parseErr)
+			return fmt.Errorf("parse %s: %w", rel, parseErr)
 		}
 
 		for _, decl := range file.Decls {
@@ -479,27 +425,4 @@ func collectTestFunctionNames(repoRoot string) (map[string]bool, error) {
 	}
 
 	return names, nil
-}
-
-func repoRelative(repoRoot string, path string) string {
-	rel, err := filepath.Rel(repoRoot, path)
-	if err != nil {
-		return filepath.ToSlash(path)
-	}
-
-	return filepath.ToSlash(rel)
-}
-
-func formatGovernsViolations(violations []governsViolation) string {
-	var builder strings.Builder
-
-	for i, violation := range violations {
-		if i > 0 {
-			builder.WriteByte('\n')
-		}
-
-		_, _ = fmt.Fprintf(&builder, "%s: %s", violation.Path, violation.Message)
-	}
-
-	return builder.String()
 }

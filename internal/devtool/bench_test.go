@@ -176,7 +176,7 @@ func TestRunBenchStartupEmptyConfigSucceeds(t *testing.T) {
 	var stdout bytes.Buffer
 
 	err := RunBench(t.Context(), BenchOptions{
-		RepoRoot: repoRootFromBenchTest(t),
+		RepoRoot: repoRootForTest(t),
 		Scenario: startupEmptyConfigScenarioID,
 		Runs:     1,
 		Warmup:   0,
@@ -233,15 +233,6 @@ func TestPrepareBenchSubject_BuildsWithThePinnedToolchain(t *testing.T) {
 	assert.Equal(t, "go1.26.7", envValue(build.env, goToolchainEnvVar))
 }
 
-func repoRootFromBenchTest(t *testing.T) string {
-	t.Helper()
-
-	cwd, err := os.Getwd()
-	require.NoError(t, err)
-
-	return filepath.Clean(filepath.Join(cwd, "..", ".."))
-}
-
 // The benchmark decodes the client's counters into a type of its own, since
 // devtool imports no product package. A counter it names otherwise reads as
 // zero in every result: the log named them all differently for a while, and
@@ -251,7 +242,7 @@ func repoRootFromBenchTest(t *testing.T) string {
 func TestBenchPerfSummary_NamesEachCounterAsTheClientDoes(t *testing.T) {
 	t.Parallel()
 
-	source, err := readFile(filepath.Join(repoRootFromBenchTest(t), "internal", "perf", "collector.go"))
+	source, err := readFile(filepath.Join(repoRootForTest(t), "internal", "perf", "collector.go"))
 	require.NoError(t, err)
 	client := string(source)
 

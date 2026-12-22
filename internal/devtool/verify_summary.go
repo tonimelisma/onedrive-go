@@ -343,11 +343,7 @@ func (c *verifySummaryCollector) writeSummary(runErr error) error {
 		return fmt.Errorf("marshal verify summary: %w", err)
 	}
 	data = append(data, '\n')
-	if err := atomicWrite(
-		c.summaryJSONPath,
-		data,
-		".verify-summary-*.tmp",
-	); err != nil {
+	if err := writeFile(c.summaryJSONPath, data); err != nil {
 		return fmt.Errorf("write verify summary json: %w", err)
 	}
 

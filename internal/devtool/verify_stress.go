@@ -345,7 +345,7 @@ func runStressCommand(
 	}
 
 	outcome := stepOutcome{failedTests: parseGoTestLog(output).failedTopLevelTests()}
-	timings := summarizeStressSlowTests(output, 0)
+	timings := summarizeStressSlowTests(output)
 	if command.memberRunBudget > 0 {
 		over, budgetErr := stressMembersOverRunBudget(command.stepName, timings, command.memberRunBudget)
 		stepErr = errors.Join(stepErr, budgetErr)
@@ -423,9 +423,8 @@ func wrapStressError(err error) error {
 }
 
 // summarizeStressSlowTests totals the completed tests of `go test -json`
-// output, subtests included, by package and test, slowest first: at most
-// limit of them when limit is above zero, and all of them otherwise.
-func summarizeStressSlowTests(output string, limit int) []StressSlowTestSummary {
+// output, subtests included, by package and test, slowest first.
+func summarizeStressSlowTests(output string) []StressSlowTestSummary {
 	totals := make(map[stressTestKey]*stressTestTiming)
 
 	for line := range strings.Lines(output) {
@@ -476,10 +475,6 @@ func summarizeStressSlowTests(output string, limit int) []StressSlowTestSummary 
 
 		return summaries[i].Test < summaries[j].Test
 	})
-
-	if limit > 0 && len(summaries) > limit {
-		summaries = summaries[:limit]
-	}
 
 	return summaries
 }

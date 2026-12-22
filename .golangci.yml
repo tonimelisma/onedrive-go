@@ -422,9 +422,6 @@ linters:
         - pattern: ^json\.(NewEncoder|Marshal|MarshalIndent)$
           pkg: ^encoding/json$
           msg: encode command output only through writeJSONDocument or writeJSONLine in internal/cli/json_output.go
-        # A method matches as <package>.<receiver type>.<method>, so this
-        # holds for a *testing.T in a struct field or passed as testing.TB,
-        # whatever the variable is called. Nothing is exempt from it.
         # A seam a package opens for tests in another package (a *_test_seams.go
         # file) is named ...ForTest. Go cannot hide it from product code, so
         # this rule does: a ForTest identifier of this module is used only by
@@ -433,6 +430,9 @@ linters:
         - pattern: ForTest$
           pkg: ^github\.com/tonimelisma/onedrive-go/
           msg: a ForTest seam is for tests only
+        # A method matches as <package>.<receiver type>.<method>, so this
+        # holds for a *testing.T in a struct field or passed as testing.TB,
+        # whatever the variable is called. Nothing is exempt from it.
         - pattern: ^testing\.(T|B|F|TB)\.(Fatal|Fatalf|Error|Errorf)$
           pkg: ^testing$
           msg: use testify assert or require instead of direct testing failures
@@ -656,12 +656,12 @@ linters:
         linters:
           - wrapcheck
         text: 'sig: func (\(\*)?github\.com/tonimelisma/onedrive-go/internal/sync(/[a-z/]+)?\.[A-Za-z_]'
-      # The filesystem boundary packages make the raw os.* calls; every other
-      # forbidigo rule holds in them.
       - path: (_test\.go|_test_seams\.go|^internal/sync/internal/(syncfixture|syncstoretest)/|^internal/synctest/)
         linters:
           - forbidigo
         text: a ForTest seam is for tests only
+      # The filesystem boundary packages make the raw os.* calls; every other
+      # forbidigo rule holds in them.
       - path: internal/(fsroot|synctree|localpath)/
         linters:
           - forbidigo

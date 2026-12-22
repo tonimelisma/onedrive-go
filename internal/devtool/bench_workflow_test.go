@@ -43,7 +43,7 @@ const (
 func TestBenchWorkflowHoldsItsContract(t *testing.T) {
 	t.Parallel()
 
-	repoRoot := repoRootFromDevtoolPackage(t)
+	repoRoot := repoRootForTest(t)
 	data, err := readFile(filepath.Join(repoRoot, benchWorkflowPath))
 	require.NoError(t, err)
 	workflow := string(data)

@@ -522,12 +522,12 @@ func returnToMain(ctx context.Context, runner commandRunner, repoRoot string, br
 // mainHeldElsewhere reports whether a worktree other than repoRoot has main
 // checked out.
 func mainHeldElsewhere(ctx context.Context, runner commandRunner, repoRoot string) (bool, error) {
-	listing, err := runner.Output(ctx, repoRoot, os.Environ(), "git", "worktree", "list", "--porcelain")
+	worktrees, err := listGitWorktrees(ctx, runner, repoRoot)
 	if err != nil {
-		return false, fmt.Errorf("list worktrees: %w", err)
+		return false, err
 	}
 	here := canonicalCleanupPath(repoRoot)
-	for _, worktree := range parseGitWorktreePorcelain(string(listing), repoRoot) {
+	for _, worktree := range worktrees {
 		if worktree.Branch == mainBranchName && canonicalCleanupPath(worktree.Path) != here {
 			return true, nil
 		}

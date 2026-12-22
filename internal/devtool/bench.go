@@ -455,9 +455,6 @@ func prepareBenchScenario(
 	subject preparedBenchSubject,
 	fixtureSlot string,
 ) (preparedBenchScenario, error) {
-	if def == nil {
-		return preparedBenchScenario{}, errors.New("scenario definition is nil")
-	}
 	if def.Prepare == nil {
 		return preparedBenchScenario{
 			run: def.Run,
@@ -930,45 +927,26 @@ func benchAbortedSample(sample benchSample, err error) benchSample {
 
 func failureExcerpt(err error, stdout, stderr []byte) string {
 	trimmedErr := strings.TrimSpace(err.Error())
-	if excerpt := truncateFailureExcerpt(stderr); excerpt != "" {
+	if excerpt := tailString(strings.TrimSpace(string(stderr)), benchFailureExcerptLimit); excerpt != "" {
 		return excerpt
 	}
-	if excerpt := truncateFailureExcerpt(stdout); excerpt != "" {
+	if excerpt := tailString(strings.TrimSpace(string(stdout)), benchFailureExcerptLimit); excerpt != "" {
 		return excerpt
 	}
 	return truncateString(trimmedErr, benchFailureExcerptLimit)
-}
-
-func truncateFailureExcerpt(data []byte) string {
-	trimmed := strings.TrimSpace(string(data))
-	if len(trimmed) <= benchFailureExcerptLimit {
-		return trimmed
-	}
-	if benchFailureExcerptLimit <= 3 {
-		return trimmed[len(trimmed)-benchFailureExcerptLimit:]
-	}
-
-	return "..." + trimmed[len(trimmed)-(benchFailureExcerptLimit-3):]
 }
 
 func truncateString(value string, limit int) string {
 	if len(value) <= limit {
 		return value
 	}
-	if limit <= 3 {
-		return value[:limit]
-	}
 
-	return value[:limit-3] + "..."
+	return value[:limit-len(benchExcerptCutMark)] + benchExcerptCutMark
 }
 
 func writeBenchResultJSON(path string, data []byte) error {
-	if err := atomicWrite(
-		path,
-		data,
-		".bench-result-*.tmp",
-	); err != nil {
-		return fmt.Errorf("atomic write benchmark result: %w", err)
+	if err := writeFile(path, data); err != nil {
+		return fmt.Errorf("write benchmark result: %w", err)
 	}
 
 	return nil
