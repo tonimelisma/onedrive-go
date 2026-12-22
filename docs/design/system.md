@@ -318,8 +318,8 @@ performance data.
   store function defers after its commit ends nothing and records nothing
   (`TestPerfTx_RecordsEachEndedTransactionOnce`,
   `TestPerfTx_RecordsAFailedCommitOnce`). Every write transaction of the sync
-  store, and its planning read (`ReadPlanningSnapshot`), begins through `beginPerfTx`, the shortcut-root replacement included
-  (`TestSyncStore_ReplaceShortcutRootsCountsAsOneTransaction`); the status
+  store, and its planning read (`ReadPlanningSnapshot`), begins through `beginPerfTx`, the shortcut-root change included
+  (`TestSyncStore_ChangeOfShortcutRootsCountsAsOneTransaction`); the status
   inspector's read-only snapshot transaction does not, because a `status` read
   is not the sync's work. `perf.WithCollector` replaces the context's
   collector rather than adding one, and every collector forwards each record to

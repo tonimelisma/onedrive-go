@@ -294,7 +294,7 @@ func (rt *watchRuntime) bootstrapSync(ctx context.Context, mode syncdomain.SyncM
 	if err != nil {
 		return err
 	}
-	if publishErr := rt.shortcuts.publishShortcutChildWorkSnapshot(ctx, runtime.ChildPublication); publishErr != nil {
+	if _, publishErr := rt.shortcuts.publishChildWork(ctx); publishErr != nil {
 		return publishErr
 	}
 	if len(runtime.Plan.Actions) == 0 {

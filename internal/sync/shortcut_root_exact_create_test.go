@@ -24,7 +24,7 @@ func caseInsensitiveShortcutEngine(t *testing.T) (*testEngine, string) {
 		withTestShortcutNamespace(inputs)
 		inputs.hooks.interposeSyncTree = synctest.CaseInsensitive
 	})
-	require.NoError(t, eng.baseline.ReplaceShortcutRoots(t.Context(), []syncshortcut.ShortcutRootRecord{{
+	require.NoError(t, eng.baseline.ReplaceShortcutRootsForTest(t.Context(), []syncshortcut.ShortcutRootRecord{{
 		NamespaceID:       syncfixture.ShortcutNamespaceTestID,
 		BindingItemID:     "binding-1",
 		RelativeLocalPath: "Shared/X2",

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"reflect"
 
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
 	"github.com/tonimelisma/onedrive-go/internal/graph"
@@ -12,22 +13,43 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncshortcut"
 )
 
-func (s *shortcutRoots) publishShortcutChildWorkSnapshot(
-	ctx context.Context,
-	publication syncshortcut.ShortcutChildWorkSnapshot,
-) error {
-	if s == nil || s.namespaceID == "" || s.sink == nil {
-		return nil
+// publishChildWork hands the orchestrator the child work the store declares
+// now, and returns it. Two goroutines publish, and the one that read first may
+// hand over last, so it reads again after each handover and repeats while the
+// store has moved on: whoever publishes last publishes what is stored. An
+// engine that is no parent of shared folders has no namespace or no sink, and
+// hands over nothing.
+func (s *shortcutRoots) publishChildWork(ctx context.Context) (syncshortcut.ShortcutChildWorkSnapshot, error) {
+	snapshot, err := s.readChildWork(ctx)
+	if err != nil {
+		return syncshortcut.ShortcutChildWorkSnapshot{}, err
 	}
-	if publication.NamespaceID == "" {
-		publication.NamespaceID = s.namespaceID
+	for s.namespaceID != "" && s.sink != nil {
+		if err := s.sink(ctx, snapshot); err != nil {
+			return syncshortcut.ShortcutChildWorkSnapshot{}, fmt.Errorf("sync: publish shortcut child work snapshot: %w", err)
+		}
+		s.logger.Debug("shared folders to sync published",
+			slog.Int("run", len(snapshot.RunCommands)), slog.Int("clean_up", len(snapshot.CleanupCommands)))
+		stored, err := s.readChildWork(ctx)
+		if err != nil {
+			return syncshortcut.ShortcutChildWorkSnapshot{}, err
+		}
+		if reflect.DeepEqual(stored, snapshot) {
+			break
+		}
+		snapshot = stored
 	}
-	if err := s.sink(ctx, publication); err != nil {
-		return fmt.Errorf("sync: publish shortcut child work snapshot: %w", err)
+
+	return snapshot, nil
+}
+
+func (s *shortcutRoots) readChildWork(ctx context.Context) (syncshortcut.ShortcutChildWorkSnapshot, error) {
+	snapshot, err := s.store.ShortcutChildWorkSnapshot(ctx, s.namespaceID, s.syncRoot, s.contentFilter)
+	if err != nil {
+		return syncshortcut.ShortcutChildWorkSnapshot{}, fmt.Errorf("sync: read shortcut child work: %w", err)
 	}
-	s.logger.Debug("shared folders to sync published",
-		slog.Int("run", len(publication.RunCommands)), slog.Int("clean_up", len(publication.CleanupCommands)))
-	return nil
+
+	return snapshot, nil
 }
 
 // ShortcutChildAckHandle is how the multisync orchestrator, on its own
@@ -69,16 +91,8 @@ func (s *shortcutRoots) acknowledgeChildFinalDrain(
 	if _, err = s.reconcileShortcutRootLocalState(ctx); err != nil {
 		return syncshortcut.ShortcutChildWorkSnapshot{}, fmt.Errorf("sync: reconcile shortcut roots after child final drain: %w", err)
 	}
-	snapshot, err := s.store.ShortcutChildWorkSnapshot(ctx, s.namespaceID, s.syncRoot, s.contentFilter)
-	if err != nil {
-		return syncshortcut.ShortcutChildWorkSnapshot{}, fmt.Errorf("sync: read shortcut child work snapshot after final drain: %w", err)
-	}
-	if s.sink != nil {
-		if err := s.sink(ctx, snapshot); err != nil {
-			return syncshortcut.ShortcutChildWorkSnapshot{}, fmt.Errorf("sync: publish shortcut child work snapshot after final drain: %w", err)
-		}
-	}
-	return snapshot, nil
+
+	return s.publishChildWork(ctx)
 }
 
 func (s *shortcutRoots) acknowledgeChildArtifactsPurged(
@@ -96,16 +110,8 @@ func (s *shortcutRoots) acknowledgeChildArtifactsPurged(
 		return syncshortcut.ShortcutChildWorkSnapshot{}, fmt.Errorf("sync: acknowledge shortcut child artifact cleanup: %w", err)
 	}
 	s.logger.Debug("a removed shared folder's saved state is cleaned up", slog.Bool("changed", forgotten))
-	snapshot, err := s.store.ShortcutChildWorkSnapshot(ctx, s.namespaceID, s.syncRoot, s.contentFilter)
-	if err != nil {
-		return syncshortcut.ShortcutChildWorkSnapshot{}, fmt.Errorf("sync: read shortcut child work snapshot after artifact cleanup: %w", err)
-	}
-	if s.sink != nil {
-		if err := s.sink(ctx, snapshot); err != nil {
-			return syncshortcut.ShortcutChildWorkSnapshot{}, fmt.Errorf("sync: publish shortcut child work snapshot after artifact cleanup: %w", err)
-		}
-	}
-	return snapshot, nil
+
+	return s.publishChildWork(ctx)
 }
 
 // confirmShortcutCompleteOmissions checks, before a complete observation is

@@ -32,7 +32,7 @@ func nfdShortcutAliasEngine(t *testing.T, mock *syncfixture.EngineMockClient, st
 	identity, err := eng.syncTree.IdentityNoFollow(filepath.Join("Shared", norm.NFD.String("Café")))
 	require.NoError(t, err)
 	stored := "Shared/" + norm.NFC.String("Café")
-	require.NoError(t, eng.baseline.ReplaceShortcutRoots(t.Context(), []syncshortcut.ShortcutRootRecord{{
+	require.NoError(t, eng.baseline.ReplaceShortcutRootsForTest(t.Context(), []syncshortcut.ShortcutRootRecord{{
 		NamespaceID:       syncfixture.ShortcutNamespaceTestID,
 		BindingItemID:     "binding-1",
 		RelativeLocalPath: stored,

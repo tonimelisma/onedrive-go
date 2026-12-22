@@ -22,7 +22,9 @@ import (
 // snapshot it publishes to the multisync orchestrator. The watch loop, a
 // one-shot pass and the orchestrator's ack handle (on its own goroutine) all
 // enter it, so it touches only the store, the protected-root set (which
-// guards itself), the sync tree and values fixed at construction.
+// guards itself), the sync tree and values fixed at construction. Each record
+// changes in the store by itself, and only from what was read
+// (recordRootChange), so neither goroutine undoes the other's change.
 type shortcutRoots struct {
 	store         *syncstore.SyncStore
 	syncTree      *synctree.Root
@@ -69,45 +71,29 @@ func (s *shortcutRoots) reconcileShortcutRootLocalState(ctx context.Context) (bo
 		return false, fmt.Errorf("sync: read local_state for shortcut root local lifecycle: %w", err)
 	}
 	changed := false
-	nextRecords := make([]syncshortcut.ShortcutRootRecord, 0, len(records))
 	var newlyBlocked []shortcutRootCleanupBlockedReport
 	for i := range records {
-		step, recordErr := s.reconcileShortcutRootLocalStateRecord(ctx, &records[i], localRows)
+		stored, blockedErr, recordErr := s.reconcileAndRecordRoot(ctx, &records[i], localRows)
 		if recordErr != nil {
 			return false, recordErr
 		}
-		nextRecords = append(nextRecords, step.records...)
-		changed = changed || step.changed
-		if step.changed {
-			s.logRootChange(&records[i], step.records)
-		}
-		if step.releaseCleanupErr == nil {
-			continue
-		}
-		// A blocked cleanup is durable state: it is persisted below, `status`
+		changed = changed || stored
+		// A blocked cleanup is durable state: it is persisted above, `status`
 		// shows it, and it is retried here every pass. It is never returned
 		// as an error, because that would fail every one-shot run and end
 		// the watch remote observer, stalling unrelated remote sync over a
 		// condition only the user can clear. It is reported once, when the
 		// record first enters the blocked state (or its reason changes);
 		// an unchanged repeat stays at Debug.
-		if !step.changed {
-			s.logger.Debug("shortcut root release cleanup still blocked",
-				slog.String("path", records[i].RelativeLocalPath),
-				slog.Any("error", step.releaseCleanupErr),
-			)
-			continue
+		if stored && blockedErr != nil {
+			newlyBlocked = append(newlyBlocked, shortcutRootCleanupBlockedReport{
+				relativeLocalPath: records[i].RelativeLocalPath,
+				err:               blockedErr,
+			})
 		}
-		newlyBlocked = append(newlyBlocked, shortcutRootCleanupBlockedReport{
-			relativeLocalPath: records[i].RelativeLocalPath,
-			err:               step.releaseCleanupErr,
-		})
 	}
 	if !changed {
 		return false, nil
-	}
-	if err := s.store.ReplaceShortcutRoots(ctx, nextRecords); err != nil {
-		return false, fmt.Errorf("sync: persist shortcut root local lifecycle: %w", err)
 	}
 	if err := s.roots.refresh(ctx); err != nil {
 		return false, fmt.Errorf("sync: refresh shortcut protected roots: %w", err)
@@ -122,6 +108,31 @@ func (s *shortcutRoots) reconcileShortcutRootLocalState(ctx context.Context) (bo
 	return true, nil
 }
 
+// reconcileAndRecordRoot reconciles one shared folder's record and stores what
+// it became. It reports whether the stored record changed, and why a removed
+// folder's local copy could not be cleaned up.
+func (s *shortcutRoots) reconcileAndRecordRoot(
+	ctx context.Context, record *syncshortcut.ShortcutRootRecord, localRows []syncdomain.LocalStateRow,
+) (stored bool, blockedErr, err error) {
+	step, err := s.reconcileShortcutRootLocalStateRecord(ctx, record, localRows)
+	if err != nil {
+		return false, nil, err
+	}
+	if !step.changed {
+		if step.releaseCleanupErr != nil {
+			s.logger.Debug("shortcut root release cleanup still blocked",
+				slog.String("path", record.RelativeLocalPath),
+				slog.Any("error", step.releaseCleanupErr),
+			)
+		}
+
+		return false, step.releaseCleanupErr, nil
+	}
+	stored, err = s.recordRootChange(ctx, record, step.records)
+
+	return stored, step.releaseCleanupErr, err
+}
+
 // shortcutRootCleanupBlockedReport is one record that entered the
 // cleanup-blocked state in this pass, reported after the state is persisted.
 type shortcutRootCleanupBlockedReport struct {
@@ -129,7 +140,29 @@ type shortcutRootCleanupBlockedReport struct {
 	err               error
 }
 
-// logRootChange records what one shared folder's record became; no record
+// recordRootChange stores what one shared folder's record became, once its
+// effects on OneDrive or here are done, and reports whether it did: a record
+// changed by the other goroutine since before was read stays as that left it,
+// and the next pass reconciles it.
+func (s *shortcutRoots) recordRootChange(
+	ctx context.Context, before *syncshortcut.ShortcutRootRecord, after []syncshortcut.ShortcutRootRecord,
+) (bool, error) {
+	stored, err := s.store.ReplaceShortcutRoot(ctx, before, after)
+	if err != nil {
+		return false, fmt.Errorf("sync: persist a shortcut root's change: %w", err)
+	}
+	if !stored {
+		s.logger.Debug("shared folder's record changed while it was reconciled; checking it again next time",
+			slog.String("binding_id", before.BindingItemID), slog.String("path", before.RelativeLocalPath))
+
+		return false, nil
+	}
+	s.logRootChange(before, after)
+
+	return true, nil
+}
+
+// logRootChange logs what one shared folder's record became; no record
 // left means it is forgotten.
 func (s *shortcutRoots) logRootChange(before *syncshortcut.ShortcutRootRecord, after []syncshortcut.ShortcutRootRecord) {
 	if len(after) == 0 {
@@ -617,28 +650,20 @@ func (s *shortcutRoots) finalizeShortcutRootReleaseByBinding(ctx context.Context
 	if err != nil {
 		return fmt.Errorf("sync: read shortcut roots before child drain release: %w", err)
 	}
-	changed := false
-	nextRecords := make([]syncshortcut.ShortcutRootRecord, 0, len(records))
 	var cleanupErr error
 	for i := range records {
 		record := syncshortcut.NormalizeShortcutRootRecord(&records[i])
 		if !ref.Matches(&record) || !syncshortcut.ShortcutRootStateAwaitsReleaseCleanup(record.State) {
-			nextRecords = append(nextRecords, record)
 			continue
 		}
 		next, recordChanged, recordErr := s.finalizeShortcutRootReleaseRecord(&record)
-		changed = changed || recordChanged
-		nextRecords = append(nextRecords, next...)
 		if recordChanged {
-			s.logRootChange(&record, next)
+			if _, err := s.recordRootChange(ctx, &record, next); err != nil {
+				return err
+			}
 		}
 		if recordErr != nil {
 			cleanupErr = recordErr
-		}
-	}
-	if changed {
-		if err := s.store.ReplaceShortcutRoots(ctx, nextRecords); err != nil {
-			return fmt.Errorf("sync: persist shortcut root release: %w", err)
 		}
 	}
 	if cleanupErr != nil {

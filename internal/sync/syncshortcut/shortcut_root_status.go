@@ -197,10 +197,6 @@ func shortcutRootLifecycleMetadataTable() map[ShortcutRootState]shortcutRootLife
 			ShortcutRootStateBlockedPath,
 			ShortcutRootStateLocalRootUnavailable,
 		},
-		shortcutRootEventAliasMutationSucceeded: {
-			ShortcutRootStateActive,
-			ShortcutRootStateRemovedFinalDrain,
-		},
 		shortcutRootEventAliasMutationFailed:  {ShortcutRootStateAliasMutationBlocked},
 		shortcutRootEventAliasRenameAmbiguous: {ShortcutRootStateRenameAmbiguous},
 		shortcutRootEventDuplicateTargetDetected: {

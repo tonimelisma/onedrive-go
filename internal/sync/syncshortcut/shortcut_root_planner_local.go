@@ -370,32 +370,6 @@ func planShortcutRootAliasMutationFailure(record *ShortcutRootRecord, err error)
 	)
 }
 
-func PlanShortcutAliasRenameSuccess(record *ShortcutRootRecord, mutation ShortcutAliasMutation) ShortcutRootRecord {
-	if record == nil {
-		return ShortcutRootRecord{}
-	}
-	next := plannedShortcutRootTransition(record,
-		shortcutRootEventAliasMutationSucceeded,
-		ShortcutRootStateActive,
-		"",
-	)
-	next.RelativeLocalPath = mutation.RelativeLocalPath
-	next.LocalAlias = mutation.LocalAlias
-	next.ProtectedPaths = protectedPathsForShortcutRoot(mutation.RelativeLocalPath, next.ProtectedPaths)
-	return next
-}
-
-func PlanShortcutAliasDeleteSuccess(record *ShortcutRootRecord) ShortcutRootRecord {
-	if record == nil {
-		return ShortcutRootRecord{}
-	}
-	return plannedShortcutRootTransition(record,
-		shortcutRootEventAliasMutationSucceeded,
-		ShortcutRootStateRemovedFinalDrain,
-		"",
-	)
-}
-
 func planShortcutRootLocalReady(record *ShortcutRootRecord, identity synctree.FileIdentity) ShortcutRootRecord {
 	if record == nil {
 		return ShortcutRootRecord{}

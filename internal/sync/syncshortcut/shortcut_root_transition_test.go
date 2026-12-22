@@ -134,8 +134,6 @@ func TestValidateShortcutRootTransitionAllowsKnownLifecycleEdges(t *testing.T) {
 		{"duplicate target blocks active", ShortcutRootStateActive, shortcutRootEventDuplicateTargetDetected, ShortcutRootStateDuplicateTarget},
 		{"duplicate target resolves to active", ShortcutRootStateDuplicateTarget, shortcutRootEventDuplicateTargetResolved, ShortcutRootStateActive},
 		{"duplicate target local root ready stays duplicate", ShortcutRootStateDuplicateTarget, shortcutRootEventLocalRootReady, ShortcutRootStateDuplicateTarget},
-		{"alias rename success restores blocked root", ShortcutRootStateAliasMutationBlocked, shortcutRootEventAliasMutationSucceeded, ShortcutRootStateActive},
-		{"alias delete success drains active root", ShortcutRootStateActive, shortcutRootEventAliasMutationSucceeded, ShortcutRootStateRemovedFinalDrain},
 	}
 	for _, tt := range cases {
 		t.Run(tt.name, func(t *testing.T) {
@@ -245,7 +243,6 @@ func allShortcutRootLifecycleEventsForTest() []shortcutRootLifecycleEvent {
 		shortcutRootEventProtectedPathConflict,
 		shortcutRootEventLocalRootReady,
 		shortcutRootEventLocalPathBlocked,
-		shortcutRootEventAliasMutationSucceeded,
 		shortcutRootEventAliasMutationFailed,
 		shortcutRootEventAliasRenameAmbiguous,
 		shortcutRootEventChildFinalDrainClean,

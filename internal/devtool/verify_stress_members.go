@@ -436,7 +436,6 @@ func stressSyncConcurrencyNonMembers() []stressNonMember {
 		{test: "TestEngine_AcknowledgeChildFinalDrainReleasesParentShortcutRoot", reason: stressNonMemberRootState},
 		{test: "TestEngine_AcknowledgeChildFinalDrainSendsANonEmptyRootBackToTheFinalDrain", reason: stressNonMemberRootState},
 		{test: "TestEngine_ReconcileRemovedFinalDrainMissingLocalAliasReleasesWithoutRemoteDelete", reason: stressNonMemberRootState},
-		{test: "TestEngine_ShortcutAliasDeleteMarksParentRootFinalDrain", reason: stressNonMemberRootState},
 		{test: "TestReleaseLocalTree_RunsOnlyWhenTheDrainLetsIt", reason: stressNonMemberReleaseRule},
 		{test: "TestWatchConditionCountTotal_SumsRawCounts", reason: stressNonMemberWatchSummary},
 		{test: "TestWatchConditionCounts_SortsAndAggregatesProjectedGroups", reason: stressNonMemberWatchSummary},

@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
+	"github.com/tonimelisma/onedrive-go/internal/sync/syncshortcut"
 )
 
 // The store's test seams: what the tests of the engine, the planner and the
@@ -146,4 +147,13 @@ func (s *SyncStore) ReplaceLocalStateForTest(
 // UpsertRetryWorkForTest writes one retry_work row as given (upsertRetryWorkTx).
 func (s *SyncStore) UpsertRetryWorkForTest(ctx context.Context, row *syncdomain.RetryWorkRow) error {
 	return upsertRetryWorkTx(ctx, s.db, row)
+}
+
+// ReplaceShortcutRootsForTest makes records the recorded shortcut roots.
+func (s *SyncStore) ReplaceShortcutRootsForTest(ctx context.Context, records []syncshortcut.ShortcutRootRecord) error {
+	_, err := s.changeShortcutRoots(ctx, func([]syncshortcut.ShortcutRootRecord) ([]syncshortcut.ShortcutRootRecord, bool) {
+		return records, true
+	})
+
+	return err
 }
