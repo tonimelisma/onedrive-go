@@ -317,9 +317,6 @@ func filterStatusSnapshot(
 	includeDrive := func(cid driveid.CanonicalID) bool {
 		return account == nil || account.includesDrive(cid, snapshot.Stored)
 	}
-	// Without --account, the accounts shown are the addresses of the drives
-	// selected.
-	selectedEmails := make(map[string]struct{})
 	if len(selectors) > 0 {
 		selectedDrives, err := config.ResolveDrives(snapshot.Config, selectors, true, logger)
 		if err != nil {
@@ -329,7 +326,6 @@ func filterStatusSnapshot(
 			cid := selectedDrives[i].CanonicalID
 			if includeDrive(cid) {
 				filtered.Drives[cid] = snapshot.Config.Drives[cid]
-				selectedEmails[cid.Email()] = struct{}{}
 			}
 		}
 	} else {
@@ -344,27 +340,29 @@ func filterStatusSnapshot(
 		Config:        &filtered,
 		Stored:        snapshot.Stored,
 		ShortcutRoots: filterShortcutRootSnapshots(snapshot.ShortcutRoots, filtered.Drives),
-		Accounts:      filterSnapshotAccounts(snapshot.Accounts, account, selectedEmails),
+		Accounts:      filterSnapshotAccounts(snapshot.Accounts, account, filtered.Drives),
 	}, nil
 }
 
 // filterSnapshotAccounts keeps the views of the named account, or, without
-// one, those at the selected drives' addresses.
+// one, those of the accounts the selected drives belong to, each with the
+// selected ones of its configured drives.
 func filterSnapshotAccounts(
 	accounts []accountView,
 	account *accountTarget,
-	selectedEmails map[string]struct{},
+	selected map[driveid.CanonicalID]config.Drive,
 ) []accountView {
 	filteredAccounts := make([]accountView, 0, len(accounts))
 	for i := range accounts {
-		var keep bool
-		if account != nil {
-			keep = account.includesView(&accounts[i])
-		} else {
-			_, keep = selectedEmails[accounts[i].Email]
+		view := accounts[i]
+		view.ConfiguredDriveIDs = nil
+		for _, cid := range accounts[i].ConfiguredDriveIDs {
+			if _, ok := selected[cid]; ok {
+				view.ConfiguredDriveIDs = append(view.ConfiguredDriveIDs, cid)
+			}
 		}
-		if keep {
-			filteredAccounts = append(filteredAccounts, accounts[i])
+		if account != nil && account.includesView(&accounts[i]) || account == nil && len(view.ConfiguredDriveIDs) > 0 {
+			filteredAccounts = append(filteredAccounts, view)
 		}
 	}
 
@@ -556,13 +554,12 @@ func possessive(name string) string {
 }
 
 func finalizeStatusDriveState(drive *statusDrive) {
-	if drive.State == driveStatePaused || drive.State == driveStateUnavailable {
+	if drive.State == driveStateUnavailable || drive.SyncState == nil {
 		return
 	}
-	if drive.SyncState == nil {
-		return
-	}
-	if markStatusDriveSyncStateProblem(drive, "") {
+	// A store that cannot be used is said of a paused drive too: resuming it
+	// would not sync it.
+	if markStatusDriveSyncStateProblem(drive, "") || drive.State == driveStatePaused {
 		return
 	}
 	if drive.SyncState.NeverSynced {
