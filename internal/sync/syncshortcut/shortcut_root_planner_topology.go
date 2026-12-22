@@ -1,6 +1,7 @@
 package syncshortcut
 
 import (
+	"cmp"
 	"fmt"
 	"slices"
 
@@ -32,12 +33,7 @@ func PlanShortcutRootTopology(
 		record := byBinding[bindingID]
 		records = append(records, NormalizeShortcutRootRecord(&record))
 	}
-	slices.SortFunc(records, func(a, b ShortcutRootRecord) int {
-		if a.RelativeLocalPath == b.RelativeLocalPath {
-			return compareString(a.BindingItemID, b.BindingItemID)
-		}
-		return compareString(a.RelativeLocalPath, b.RelativeLocalPath)
-	})
+	slices.SortFunc(records, compareShortcutRoots)
 	return shortcutRootTopologyPlan{Records: records, Changed: changed}
 }
 
@@ -286,12 +282,7 @@ func duplicateShortcutTargetDetails(records map[string]ShortcutRootRecord) map[s
 		if len(group) <= 1 {
 			continue
 		}
-		slices.SortFunc(group, func(a, b ShortcutRootRecord) int {
-			if a.RelativeLocalPath == b.RelativeLocalPath {
-				return compareString(a.BindingItemID, b.BindingItemID)
-			}
-			return compareString(a.RelativeLocalPath, b.RelativeLocalPath)
-		})
+		slices.SortFunc(group, compareShortcutRoots)
 		winner := group[0]
 		for i := 1; i < len(group); i++ {
 			duplicateBindings[group[i].BindingItemID] = fmt.Sprintf(
@@ -484,13 +475,12 @@ func shortcutRootRecordFromReplacement(namespaceID string, replacement ShortcutR
 	return NormalizeShortcutRootRecord(&record)
 }
 
-func compareString(a, b string) int {
-	switch {
-	case a < b:
-		return -1
-	case a > b:
-		return 1
-	default:
-		return 0
-	}
+// compareShortcutRoots orders records by path, then by binding.
+//
+//nolint:gocritic // slices.SortFunc hands its comparison the records by value.
+func compareShortcutRoots(a, b ShortcutRootRecord) int {
+	return cmp.Or(
+		cmp.Compare(a.RelativeLocalPath, b.RelativeLocalPath),
+		cmp.Compare(a.BindingItemID, b.BindingItemID),
+	)
 }
