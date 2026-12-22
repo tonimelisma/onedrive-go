@@ -127,7 +127,10 @@ func (e *moveEmitter) waitsForAFolderHolder(key string, side moveCoord, targetPa
 // it moves into a folder made at key's path, its move lands in key, which
 // carries it along the next pass. Only a folder key carries the first along
 // (isLoopPartner): when key is a file, the move of the first, which would
-// land in that file on OneDrive, is taken back, and both wait.
+// land in that file on OneDrive, is taken back, and both wait. An undecided
+// holder whose own target hangs off key holds nothing back, a file included:
+// it can be at its target only after key has landed, so the take-back moves it
+// aside on OneDrive first (mustLeaveBeforeItsLanding).
 func (e *moveEmitter) remoteLandingWaits(key, targetPath string) bool {
 	holder, held := e.folderHolder(moveCoordRemote, key, targetPath)
 	if !held {
@@ -137,6 +140,8 @@ func (e *moveEmitter) remoteLandingWaits(key, targetPath string) bool {
 	switch {
 	case sameLocation(e.location(h, moveCoordRemote), e.target[holder]):
 		return true
+	case e.state[holder] == moveEmitPending && !e.unresolvable[holder] && e.targetHangsOff(holder, key):
+		return false
 	case e.state[holder] == moveEmitPending:
 		if h.itemType == syncdomain.ItemTypeFile {
 			e.loopHeld[key] = holder

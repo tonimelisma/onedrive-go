@@ -293,6 +293,46 @@ func runMoveThroughRecreatedFolder(t *testing.T, tc *recreatedFolderMoveCase) {
 	requireScenarioQuietPlan(t, eng)
 }
 
+// Validates: R-2.17.6
+//
+// The file b moved here into the folder p, a new folder b was made at its old
+// path, and p moved into it. On OneDrive the file still holds the path the new
+// folder needs, and the folder it goes to moves only once that folder is
+// there: each waited for the other on every pass, while the new folder's own
+// files were refused for want of it. The file steps aside on OneDrive first.
+func TestRunOnce_AFileMovedIntoAFolderThatMovedIntoTheNewFolderAtItsPathConverges(t *testing.T) {
+	t.Parallel()
+
+	for _, tt := range []struct{ name, into, want string }{
+		{"into the folder itself", "p/c", "b/q/c"},
+		{"into a folder inside it", "p/d/c", "b/q/d/c"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			remote := newMoveScenarioRemote(driveid.New(syncfixture.EngineTestDriveID))
+			remote.addFile(t, "item-b", "root", "b", "bee\n")
+			remote.addFolder("item-p", "root", "p")
+			remote.addFolder("item-d", "item-p", "d")
+			h := newSyncHarness(t, remote)
+			runScenarioPass(t, h.eng)
+
+			local := scenarioLocalPath(h.syncRoot)
+			require.NoError(t, os.Rename(local("b"), local(tt.into)))
+			syncfixture.WriteLocalFile(t, h.syncRoot, "b/inside.txt", "in\n")
+			require.NoError(t, os.Rename(local("p"), local("b/q")))
+			runScenarioUntilDone(t, h.eng)
+
+			want := map[string]string{"b": "/", "b/inside.txt": "in\n", "b/q": "/", "b/q/d": "/", tt.want: "bee\n"}
+			assert.Equal(t, want, remote.tree(), "OneDrive")
+			assert.Equal(t, want, harnessLocalTree(t, h.syncRoot), "this computer")
+			assert.Equal(t, tt.want, remote.pathOf("item-b"), "the file is still the item it was")
+			assert.Equal(t, "b/q", remote.pathOf("item-p"), "the folder is still the item it was")
+			requireScenarioQuietPlan(t, h.eng)
+		})
+	}
+}
+
 // Validates: R-2.17.2, R-2.17.6
 //
 // A folder deleted here while OneDrive made a file in it, and renamed the

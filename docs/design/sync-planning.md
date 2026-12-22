@@ -920,7 +920,12 @@ the holder below it. A holder that cannot be parked has the move taken back
 as before (`TestComposeMoves_AFolderWhoseTargetLiesBelowAMoveIntoAFolderAtItsPathMovesAsideFirst`,
 `TestPlannerPairs_AFolderMovedIntoANewFolderAtThePathOfAFolderMovedBelowItConverges`,
 `TestRunOnce_ThreeFoldersMovedIntoEachOthersNewFoldersConverge`). Without it,
-every sync would leave all three moves for the next one. A local move whose target
+every sync would leave all three moves for the next one. The holder may be a
+file (here `b` moved into `p`, a new folder `b` made, and `p` moved into it):
+an undecided file at the path makes the move wait, except one whose target hangs
+off the moving folder, which moves aside in the same way
+(`remoteLandingWaits`,
+`TestRunOnce_AFileMovedIntoAFolderThatMovedIntoTheNewFolderAtItsPathConverges`). A local move whose target
 lies inside the destination of a local folder move of the plan, from a
 source outside the folder, lands inside the folder at its path here first,
 and the folder's move carries it, when an item leaving the folder needs the

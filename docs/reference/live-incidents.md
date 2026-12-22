@@ -62,6 +62,7 @@ the product fix and the broader tests named, not on a dedicated test.
 
 | Incident | Title | Status | Classification | Last seen | Recurring |
 | --- | --- | --- | --- | --- | --- |
+| LI-20261221-17 | A new folder at a moved file's old path never reached OneDrive when the file's new folder had moved into it | fixed | product bug | 2026-12-21 | no |
 | LI-20261221-18 | A hard link whose name changed only in case never synced when another name of the file was deleted | fixed | product bug | 2026-12-21 | no |
 | LI-20261221-15 | One failed question about a deleted item kept it here for a quarter of an hour | fixed | product bug | 2026-12-21 | no |
 | LI-20261221-14 | An edit on OneDrive was recorded as synced and never downloaded after a folder rename it refused once | fixed | product bug | 2026-12-21 | no |
@@ -177,6 +178,23 @@ the product fix and the broader tests named, not on a dedicated test.
 - Fix: a baseline update that carries an old path is a re-key whatever that
   path is (`TestRunOnce_ARekeyOntoItsOwnPathRecordsNoUnseenEdit`,
   `TestPublicationMutation_ARekeyRecordsNoUnseenEdit`).
+
+## LI-20261221-17: A new folder at a moved file's old path never reached OneDrive when the file's new folder had moved into it
+
+- Seen: seed 3240065 of the engine, crash, chaos and watch models, in a Linux
+  seed sweep of 2026-12-21: the new folder's files were not uploaded on any
+  pass, and neither move was made on OneDrive.
+- Evidence: every pass planned only the upload, with two moves held for the next
+  pass, and the upload was refused because its parent on OneDrive "is not a
+  folder": the file still had the path.
+- Cause: here the file b moved into the folder p, a new folder b was made, and p
+  moved into it. On OneDrive p can move only once the new folder is there, the
+  new folder only once the file has left its path, and the file, whose target
+  lies below p, only once p has moved. The planner moves a folder in such a loop
+  aside first, but made p's move wait for a file before it looked for the loop.
+- Fix: a file whose target hangs off the waiting move moves aside on OneDrive
+  first, as a folder does
+  (`TestRunOnce_AFileMovedIntoAFolderThatMovedIntoTheNewFolderAtItsPathConverges`).
 
 ## LI-20261221-18: A hard link whose name changed only in case never synced when another name of the file was deleted
 
