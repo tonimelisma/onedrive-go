@@ -85,6 +85,14 @@ original raw share URL. Both inputs are normalized immediately to the canonical
 config mutation happens. Shared files never become drives and are rejected by
 `drive add`.
 
+The selector names its recipient by email only, which a personal and a work
+account can share. `sharedTarget` therefore carries the account's canonical ID
+beside the selector. `sharedItemAccount` and `sharedLinkAccount`
+(`shared_target.go`) settle it once, through `resolveAccountSelector` like every
+other `--account`, when the target is read; the Graph clients, `drive add`'s
+owner record and the email-change handling use that ID and never look the
+account up by its email again.
+
 ## Display Names
 
 Every drive gets a `display_name` auto-generated at add time:

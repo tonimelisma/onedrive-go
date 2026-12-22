@@ -356,7 +356,8 @@ func (cc *CLIContext) applyEmailReconcileResult(result *config.EmailReconcileRes
 			cc.Flags.Account = rename.To.String()
 		}
 
-		if cc.SharedTarget != nil && cc.SharedTarget.Ref.AccountEmail == rename.From.Email() {
+		if cc.SharedTarget != nil && cc.SharedTarget.Account == rename.From {
+			cc.SharedTarget.Account = rename.To
 			cc.SharedTarget.Ref.AccountEmail = rename.To.Email()
 		}
 

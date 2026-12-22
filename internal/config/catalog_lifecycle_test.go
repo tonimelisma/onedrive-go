@@ -133,7 +133,7 @@ func TestPruneDriveAfterPurge_KeepsPrimaryDriveButDeletesNonPrimaryDrive(t *test
 	assert.False(t, found)
 }
 
-func TestAuthenticatedAccountEmails_UsesEachCatalogAccountCanonicalID(t *testing.T) {
+func TestAuthenticatedAccounts_AreThoseWithATokenFile(t *testing.T) {
 	setConfigTestHome(t)
 
 	firstCID := driveid.MustCanonicalID("business:duplicate@example.com")
@@ -145,7 +145,12 @@ func TestAuthenticatedAccountEmails_UsesEachCatalogAccountCanonicalID(t *testing
 	require.NoError(t, os.MkdirAll(filepath.Dir(tokenPath), 0o700))
 	require.NoError(t, os.WriteFile(tokenPath, []byte("{}"), 0o600))
 
-	emails, err := AuthenticatedAccountEmails(DefaultDataDir())
+	accounts, err := AuthenticatedAccounts(DefaultDataDir())
 	require.NoError(t, err)
-	assert.Equal(t, []string{"duplicate@example.com"}, emails)
+	assert.Equal(t, []driveid.CanonicalID{secondCID}, accounts)
+
+	require.NoError(t, os.WriteFile(DriveTokenPath(firstCID), []byte("{}"), 0o600))
+	accounts, err = AuthenticatedAccounts(DefaultDataDir())
+	require.NoError(t, err)
+	assert.Equal(t, []driveid.CanonicalID{firstCID, secondCID}, accounts, "one email, two accounts")
 }

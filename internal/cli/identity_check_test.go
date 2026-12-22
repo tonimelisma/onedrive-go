@@ -448,18 +448,19 @@ func TestSharedTarget_AFailedIdentityCheckDoesNotFailTheCommand(t *testing.T) {
 	})
 	run := newIdentityTestRun(t, srv.URL, "")
 
-	clients, err := run.cc.sharedTargetClients(t.Context(), sharedref.Ref{
-		AccountEmail:  identityTestEmail,
-		RemoteDriveID: "b!remote-drive",
-		RemoteItemID:  "remote-item",
+	account, err := sharedItemAccount("", identityTestEmail)
+	require.NoError(t, err)
+	clients, err := run.cc.sharedTargetClients(t.Context(), &sharedTarget{
+		Ref:     sharedref.Ref{AccountEmail: identityTestEmail, RemoteDriveID: "b!remote-drive", RemoteItemID: "remote-item"},
+		Account: account,
 	})
 	require.NoError(t, err, "a failed identity check does not fail a shared-item command")
 	require.NotNil(t, clients)
 
-	client, email, err := run.cc.sharedBootstrapMetaClient(t.Context(), identityTestEmail)
+	client, opened, err := run.cc.sharedBootstrapMetaClient(t.Context(), account)
 	require.NoError(t, err)
 	require.NotNil(t, client)
-	assert.Equal(t, identityTestEmail, email)
+	assert.Equal(t, account, opened)
 }
 
 // drive list waits for no identity answer longer than the check's budget,
