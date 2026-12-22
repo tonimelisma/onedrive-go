@@ -219,7 +219,7 @@ func TestBuildChildStatusDrive_InheritsParentPause(t *testing.T) {
 		t.Context(),
 		&config.Drive{SyncDir: "/tmp/sync-root", Paused: &paused},
 		&child,
-		nil,
+		&mockSyncStateQuerier{},
 	)
 
 	assert.Equal(t, driveStatePaused, mount.State)
@@ -415,7 +415,7 @@ func buildStatusLifecycleMount(
 		}
 	}
 	child := testShortcutStatusChildFromRecord(parentCID, &record)
-	return buildChildStatusDrive(t.Context(), &config.Drive{SyncDir: "/tmp/sync-root"}, &child, nil)
+	return buildChildStatusDrive(t.Context(), &config.Drive{SyncDir: "/tmp/sync-root"}, &child, &mockSyncStateQuerier{})
 }
 
 func assertStatusLifecycleMount(t *testing.T, mount *statusDrive, tc *shortcutStatusLifecycleCase) {
@@ -502,7 +502,7 @@ func TestBuildChildStatusDrive_SurfacesProtectedPaths(t *testing.T) {
 		t.Context(),
 		&config.Drive{SyncDir: "/tmp/sync-root"},
 		&child,
-		nil,
+		&mockSyncStateQuerier{},
 	)
 
 	assert.Equal(t, "/tmp/sync-root/Shortcuts/Docs", mount.ProtectedCurrentPath)
@@ -527,7 +527,7 @@ func TestBuildStatusAccountsFromViews_NestsChildMountsUnderParent(t *testing.T) 
 	}
 
 	accounts := buildStatusAccountsFromViews(t.Context(), cfg, shortcutRoots,
-		[]accountView{statusAccountView("", parentCID)}, nil)
+		[]accountView{statusAccountView("", parentCID)}, &mockSyncStateQuerier{})
 
 	require.Len(t, accounts, 1)
 	account := accounts[0]
@@ -603,7 +603,7 @@ func TestBuildChildStatusDrive_UsesMountIDWithoutSyntheticSharedCanonical(t *tes
 		t.Context(),
 		&config.Drive{SyncDir: "/tmp/sync-root"},
 		&child,
-		nil,
+		&mockSyncStateQuerier{},
 	)
 
 	assert.Equal(t, config.ChildMountID(parentCID.String(), "binding-docs"), mount.InternalID)
@@ -641,7 +641,7 @@ func TestBuildChildStatusDrive_FinalDrainGuidesAccessRestore(t *testing.T) {
 		t.Context(),
 		&config.Drive{SyncDir: "/tmp/sync-root"},
 		&child,
-		nil,
+		&mockSyncStateQuerier{},
 	)
 
 	assert.Equal(t, string(syncshortcut.ShortcutRootStateRemovedFinalDrain), mount.State)
@@ -2106,7 +2106,7 @@ func TestBuildConfiguredStatusDrive_ReportsDefaultSyncDirWhenUnset(t *testing.T)
 	cfg.Drives = map[driveid.CanonicalID]config.Drive{cid: {}}
 
 	drive := cfg.Drives[cid]
-	got := buildConfiguredStatusDrive(t.Context(), cfg, cid, &drive, &statusAccount{}, nil)
+	got := buildConfiguredStatusDrive(t.Context(), cfg, cid, &drive, &statusAccount{}, &mockSyncStateQuerier{})
 
 	assert.NotEmpty(t, got.Folder, "status must report the effective sync dir, not the raw configured value")
 	assert.Equal(t,
@@ -2124,7 +2124,7 @@ func TestBuildConfiguredStatusDrive_PrefersConfiguredSyncDir(t *testing.T) {
 	cfg.Drives = map[driveid.CanonicalID]config.Drive{cid: {SyncDir: "/explicit/path"}}
 
 	drive := cfg.Drives[cid]
-	got := buildConfiguredStatusDrive(t.Context(), cfg, cid, &drive, &statusAccount{}, nil)
+	got := buildConfiguredStatusDrive(t.Context(), cfg, cid, &drive, &statusAccount{}, &mockSyncStateQuerier{})
 
 	assert.Equal(t, "/explicit/path", got.Folder)
 }

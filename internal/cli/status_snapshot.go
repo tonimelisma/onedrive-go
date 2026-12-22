@@ -679,11 +679,9 @@ func configuredDriveState(
 		state = driveStateNotSynced
 	}
 	probe := statusDrive{State: state}
-	if syncQ != nil {
-		probe.SyncState = syncQ.QuerySyncState(
-			ctx, config.DriveStatePath(cid), statusStoreRootDrive, contentFilterConfigFor(&drive.DriveFilterConfig),
-		)
-	}
+	probe.SyncState = syncQ.QuerySyncState(
+		ctx, config.DriveStatePath(cid), statusStoreRootDrive, contentFilterConfigFor(&drive.DriveFilterConfig),
+	)
 	if checkErr != nil {
 		if probe.SyncState == nil {
 			probe.SyncState = &syncStateInfo{}
@@ -739,13 +737,11 @@ func buildChildStatusDrive(
 		autoRetry := metadata.AutoRetry
 		status.AutoRetry = &autoRetry
 	}
-	if syncQ != nil {
-		// A shortcut root's store holds only its own subtree, so its whole
-		// store is in scope, and its root is the shared folder's.
-		status.SyncState = syncQ.QuerySyncState(
-			ctx, config.MountStatePath(root.MountID), statusStoreRootSharedFolder, syncdomain.ContentFilterConfig{},
-		)
-	}
+	// A shortcut root's store holds only its own subtree, so its whole store is
+	// in scope, and its root is the shared folder's.
+	status.SyncState = syncQ.QuerySyncState(
+		ctx, config.MountStatePath(root.MountID), statusStoreRootSharedFolder, syncdomain.ContentFilterConfig{},
+	)
 	finalizeStatusDriveState(&status)
 
 	return status

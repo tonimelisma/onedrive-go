@@ -280,20 +280,17 @@ func (p *verifyPlan) setCheckFormat(checkFormat bool) error {
 }
 
 func RunVerify(ctx context.Context, runner commandRunner, opts *VerifyOptions) (runErr error) {
-	if opts != nil {
-		host := defaultTestUserHost()
-		if opts.testUserHost != nil {
-			host = *opts.testUserHost
-		}
-		_, stderr := resolveVerifyWriters(opts)
-		switched, err := withTestUser(runner, opts.AsUser, host, stderr)
-		if err != nil {
-			return fmt.Errorf("choose test user: %w", err)
-		}
-		runner = switched
+	host := defaultTestUserHost()
+	if opts.testUserHost != nil {
+		host = *opts.testUserHost
+	}
+	_, stderr := resolveVerifyWriters(opts)
+	runner, err := withTestUser(runner, opts.AsUser, host, stderr)
+	if err != nil {
+		return fmt.Errorf("choose test user: %w", err)
 	}
 
-	if opts != nil && opts.DOD {
+	if opts.DOD {
 		if err := RunVerifyDOD(ctx, runner, opts); err != nil {
 			return fmt.Errorf("run dod verify: %w", err)
 		}
@@ -314,10 +311,6 @@ func runVerifyProfile(ctx context.Context, runner commandRunner, opts *VerifyOpt
 func runVerifyProfileWithEnv(
 	ctx context.Context, runner commandRunner, opts *VerifyOptions, baseEnv []string,
 ) (runErr error) {
-	if opts == nil {
-		return errors.New("verify options are required")
-	}
-
 	profile := opts.Profile
 	if profile == "" {
 		profile = VerifyPR
