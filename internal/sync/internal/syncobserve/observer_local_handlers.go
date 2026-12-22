@@ -325,7 +325,7 @@ func (o *LocalObserver) HandleFsEvent(
 		o.handleCreate(ctx, tree, fsEvent.Name, dbRelPath, name, watcher)
 
 	case fsEvent.Has(fsnotify.Write):
-		o.handleWrite(tree, fsEvent.Name, dbRelPath)
+		o.handleWrite(fsEvent.Name, dbRelPath)
 
 	case fsEvent.Has(fsnotify.Remove) || fsEvent.Has(fsnotify.Rename):
 		// Pass the original filesystem path (fsEvent.Name) rather than

@@ -106,7 +106,7 @@ func TestRunPause_WithoutADurationReplacesATimedPause(t *testing.T) {
 	for name, later := range map[string]time.Duration{"still paused": time.Hour, "pause over": 3 * time.Hour} {
 		t.Run(name, func(t *testing.T) {
 			cfgPath := filepath.Join(t.TempDir(), "config.toml")
-			require.NoError(t, config.AppendDriveSection(t.Context(), cfgPath, cid, "~/OneDrive"))
+			require.NoError(t, config.AppendDriveSectionForTest(t.Context(), cfgPath, cid, "~/OneDrive"))
 			cc := &CLIContext{
 				Logger: slog.New(slog.DiscardHandler), OutputWriter: &bytes.Buffer{}, StatusWriter: &bytes.Buffer{}, CfgPath: cfgPath,
 			}

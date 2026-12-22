@@ -210,7 +210,7 @@ func TestSocketIOWakeSource_ConnectionClosesNormallyAndLeavesNoReader(t *testing
 	conn, _, _, err := source.connect(t.Context(), endpoint)
 	require.NoError(t, err)
 	// A refresh due at once ends the connection as an expiring endpoint does.
-	runErr := source.runConnection(t.Context(), conn, endpoint.ID, time.Now(), make(chan struct{}, 1))
+	runErr := source.runConnection(t.Context(), conn, time.Now(), make(chan struct{}, 1))
 	require.ErrorIs(t, runErr, errSocketIORefreshRequired)
 
 	select {

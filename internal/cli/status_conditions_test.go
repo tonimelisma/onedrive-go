@@ -481,7 +481,7 @@ func TestPrintAccountStatus_RendersOptionalFieldsAndLiveDrive(t *testing.T) {
 		DriveType:      "business",
 		AuthState:      authstate.StateAuthenticationRequired,
 		AuthReason:     string(authstate.ReasonInvalidSavedLogin),
-		AuthAction:     authAction(authstate.ReasonInvalidSavedLogin),
+		AuthAction:     authstate.PresentationForReason(authstate.ReasonInvalidSavedLogin).Action,
 		DisplayName:    "Alice Example",
 		OrgName:        "Contoso",
 		DegradedReason: driveCatalogUnavailableReason,
@@ -565,7 +565,7 @@ func TestPrintStatusText_RendersMultiAccountSummary(t *testing.T) {
 			DriveType:  "business",
 			AuthState:  authstate.StateAuthenticationRequired,
 			AuthReason: string(authstate.ReasonMissingLogin),
-			AuthAction: authAction(authstate.ReasonMissingLogin),
+			AuthAction: authstate.PresentationForReason(authstate.ReasonMissingLogin).Action,
 			Drives: []statusDrive{
 				{
 					InternalID: "business:needs-auth@example.com",

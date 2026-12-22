@@ -269,18 +269,17 @@ func TestWatchRuntime_AnObserverWhoseRequestTimedOutIsWarnedAndReturned(t *testi
 	rt := newWatchRuntime(eng.Engine)
 	rt.resources.activeObservers = 2
 	timedOut := stalledGraphRequestError(t, clientTimeoutKind())
-	pipeline := &watchPipeline{}
 
 	// Through the watch loop's own handler, so what is checked is what the
 	// loop does with the exit and the context it passes on, not two of the
 	// handler's parts called by hand.
-	require.NoError(t, rt.handleWatchObserverError(t.Context(), pipeline, observerExitError(observerNameRemote, timedOut)))
+	require.NoError(t, rt.handleWatchObserverError(t.Context(), observerExitError(observerNameRemote, timedOut)))
 	output := logs.String()
 	assert.Equal(t, 1, syncfixture.CountLevel(output, "WARN"), output)
 	assert.Contains(t, output, "Stopped checking OneDrive for changes")
 
 	// The other observer exits without an error of its own.
-	err := rt.handleWatchObserverError(t.Context(), pipeline, nil)
+	err := rt.handleWatchObserverError(t.Context(), nil)
 	require.ErrorIs(t, err, timedOut, "the returned error names why watching stopped")
 	require.ErrorIs(t, err, context.DeadlineExceeded)
 }

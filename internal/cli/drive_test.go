@@ -521,7 +521,7 @@ func TestPrintDriveListJSON_VerifyOutput(t *testing.T) {
 			Email:     "user@example.com",
 			DriveType: "personal",
 			Reason:    authstate.ReasonSyncAuthRejected,
-			Action:    authAction(authstate.ReasonSyncAuthRejected),
+			Action:    authstate.PresentationForReason(authstate.ReasonSyncAuthRejected).Action,
 		},
 	}
 
@@ -656,7 +656,7 @@ func TestPrintDriveSearchText_AuthRequiredWithoutResultsStillExplainsNoMatches(t
 			Email:     "blocked@example.com",
 			DriveType: driveid.DriveTypeBusiness,
 			Reason:    authstate.ReasonInvalidSavedLogin,
-			Action:    authAction(authstate.ReasonInvalidSavedLogin),
+			Action:    authstate.PresentationForReason(authstate.ReasonInvalidSavedLogin).Action,
 			StateDBs:  1,
 		},
 	}
@@ -738,7 +738,7 @@ func TestPrintDriveSearchJSON_IncludesAuthRequiredAccounts(t *testing.T) {
 			Email:     "user@contoso.com",
 			DriveType: "business",
 			Reason:    authstate.ReasonMissingLogin,
-			Action:    authAction(authstate.ReasonMissingLogin),
+			Action:    authstate.PresentationForReason(authstate.ReasonMissingLogin).Action,
 		},
 	}
 
@@ -2419,7 +2419,7 @@ func TestAnnotateConfiguredDriveAuth_AndPrintSections(t *testing.T) {
 	require.NoError(t, printDriveListSections(&buf, configured, available, []accountAuthRequirement{{
 		Email:  "blocked@example.com",
 		Reason: authstate.ReasonMissingLogin,
-		Action: authAction(authstate.ReasonMissingLogin),
+		Action: authstate.PresentationForReason(authstate.ReasonMissingLogin).Action,
 	}}, nil))
 	assert.Contains(t, buf.String(), "Configured drives:")
 	assert.Contains(t, buf.String(), "Available drives (not configured):")

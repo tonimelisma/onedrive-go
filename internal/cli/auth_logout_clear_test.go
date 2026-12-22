@@ -72,8 +72,8 @@ func TestLogout_EndsTheSignInRequirementOfTheAccountWhoseTokenItDeleted(t *testi
 			cfgPath := filepath.Join(t.TempDir(), "config.toml")
 			syncDir := filepath.Join(t.TempDir(), "sync")
 			require.NoError(t, os.MkdirAll(syncDir, 0o700))
-			require.NoError(t, config.AppendDriveSection(t.Context(), cfgPath, configured, syncDir))
-			require.NoError(t, config.SetDriveKey(t.Context(), cfgPath, configured, "sync_dir", syncDir))
+			require.NoError(t, config.AppendDriveSectionForTest(t.Context(), cfgPath, configured, syncDir))
+			require.NoError(t, config.SetDriveKeyForTest(t.Context(), cfgPath, configured, "sync_dir", syncDir))
 			for _, account := range []driveid.CanonicalID{personal, business} {
 				seedCatalogAccount(t, account, nil)
 				writeTestTokenFile(t, config.DefaultDataDir(),
@@ -108,7 +108,7 @@ func sharedAddressLogoutFixture(t *testing.T, personal, business driveid.Canonic
 	for _, account := range []driveid.CanonicalID{personal, business} {
 		syncDir := filepath.Join(t.TempDir(), account.DriveType())
 		require.NoError(t, os.MkdirAll(syncDir, 0o700))
-		require.NoError(t, config.AppendDriveSection(t.Context(), cfgPath, account, syncDir))
+		require.NoError(t, config.AppendDriveSectionForTest(t.Context(), cfgPath, account, syncDir))
 		seedCatalogAccount(t, account, nil)
 		seedCatalogDrive(t, account, func(drive *config.CatalogDrive) {
 			drive.OwnerAccountCanonical = account.String()
@@ -188,7 +188,7 @@ func TestLogout_AnUnknownAccountIDLeavesTheOtherAccountAtItsAddress(t *testing.T
 		t.Run(named.DriveType(), func(t *testing.T) {
 			setTestDriveHome(t)
 			cfgPath := filepath.Join(t.TempDir(), "config.toml")
-			require.NoError(t, config.AppendDriveSection(t.Context(), cfgPath, other, t.TempDir()))
+			require.NoError(t, config.AppendDriveSectionForTest(t.Context(), cfgPath, other, t.TempDir()))
 			seedCatalogAccount(t, other, nil)
 			seedCatalogDrive(t, other, func(drive *config.CatalogDrive) {
 				drive.OwnerAccountCanonical = other.String()

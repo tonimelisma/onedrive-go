@@ -176,7 +176,7 @@ func TestSetDriveKey_CrossProcessHolderIsNotWaitedForForever(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "config.toml")
 	cid := driveid.MustCanonicalID("personal:lock-holder@example.com")
-	require.NoError(t, AppendDriveSection(t.Context(), path, cid, "~/OneDrive"))
+	require.NoError(t, AppendDriveSectionForTest(t.Context(), path, cid, "~/OneDrive"))
 	before, err := localpath.ReadFile(path)
 	require.NoError(t, err)
 
@@ -287,7 +287,7 @@ func TestWithConfigMutationLock_AFilesystemWithoutFlockChangesUnderTheLockFile(t
 			lockPath := filepath.Join(dir, configLockFileName)
 			cid := driveid.MustCanonicalID("personal:nolock@example.com")
 			// Seeded before the fake flock: the temp filesystem can flock.
-			require.NoError(t, AppendDriveSection(t.Context(), cfgPath, cid, "~/OneDrive"))
+			require.NoError(t, AppendDriveSectionForTest(t.Context(), cfgPath, cid, "~/OneDrive"))
 
 			locker := defaultConfigLocker()
 			locker.flock = func(int, int) error { return errno }

@@ -21,7 +21,7 @@ func TestHandleObserverExit_LastObserverOutsideShutdownReturnsError(t *testing.T
 	rt := newWatchRuntime(eng.Engine)
 	rt.resources.activeObservers = 1
 
-	err := rt.handleObserverExit(&watchPipeline{}, false)
+	err := rt.handleObserverExit(false)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "stopped watching for changes")
 	assert.Equal(t, 0, rt.resources.activeObservers)
@@ -35,7 +35,7 @@ func TestHandleObserverExit_RemainingObserverKeepsWatchAlive(t *testing.T) {
 	rt := newWatchRuntime(eng.Engine)
 	rt.resources.activeObservers = 2
 
-	require.NoError(t, rt.handleObserverExit(&watchPipeline{}, false))
+	require.NoError(t, rt.handleObserverExit(false))
 	assert.Equal(t, 1, rt.resources.activeObservers)
 }
 
@@ -49,7 +49,7 @@ func TestHandleObserverExit_LastObserverDuringShutdownIsNotAnError(t *testing.T)
 	rt := newWatchRuntime(eng.Engine)
 	rt.resources.activeObservers = 1
 
-	require.NoError(t, rt.handleObserverExit(&watchPipeline{}, true))
+	require.NoError(t, rt.handleObserverExit(true))
 	assert.Equal(t, 0, rt.resources.activeObservers)
 }
 
@@ -68,7 +68,7 @@ func TestHandleObserverExit_DrainingOutsideShutdownViolatesInvariant(t *testing.
 	var err error
 
 	assert.Panics(t, func() {
-		err = rt.handleObserverExit(&watchPipeline{}, false)
+		err = rt.handleObserverExit(false)
 	})
 	require.NoError(t, err, "the invariant must panic before producing a return value")
 }

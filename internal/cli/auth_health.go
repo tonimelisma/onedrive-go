@@ -191,10 +191,6 @@ func authReasonText(reason authstate.Reason) string {
 	return authstate.PresentationForReason(reason).Reason
 }
 
-func authAction(reason authstate.Reason) string {
-	return authstate.PresentationForReason(reason).Action
-}
-
 func authRequirement(
 	email string,
 	displayName string,

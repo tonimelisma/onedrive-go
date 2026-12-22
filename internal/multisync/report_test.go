@@ -23,7 +23,6 @@ func startupTestDrive(name string) MountIdentity {
 func startupTestSharedFolder(drive *MountIdentity, binding string) MountIdentity {
 	return MountIdentity{
 		MountID:        config.ChildMountID(drive.MountID, binding),
-		ParentMountID:  drive.MountID,
 		ProjectionKind: MountProjectionChild,
 	}
 }

@@ -92,22 +92,6 @@ func upsertBlockScopeWithRunner(ctx context.Context, runner sqlTxRunner, block *
 	return nil
 }
 
-// DeleteBlockScope removes a block scope from the block_scopes table.
-// No-op if the row doesn't exist (DELETE WHERE is a natural no-op). The
-// database refuses it while a blocked retry_work row still references the
-// scope.
-func (s *SyncStore) DeleteBlockScope(ctx context.Context, key syncdomain.ScopeKey) error {
-	removed, err := deleteBlockScopeWithRunner(ctx, s.db, key)
-	if err != nil {
-		return err
-	}
-	if removed > 0 {
-		s.logger.Debug("block scope deleted", slog.String("scope_key", key.String()))
-	}
-
-	return nil
-}
-
 // deleteBlockScopeWithRunner deletes the scope's row and returns how many rows
 // that was: none when the scope had none.
 func deleteBlockScopeWithRunner(ctx context.Context, runner sqlTxRunner, key syncdomain.ScopeKey) (int64, error) {

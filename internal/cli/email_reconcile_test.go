@@ -43,7 +43,7 @@ func TestReconcileGraphUser_RefusesWhileASyncUsesTheState(t *testing.T) {
 		account.UserID = userID
 	})
 	cfgPath := filepath.Join(t.TempDir(), "config.toml")
-	require.NoError(t, config.AppendDriveSection(t.Context(), cfgPath, oldCID, t.TempDir()))
+	require.NoError(t, config.AppendDriveSectionForTest(t.Context(), cfgPath, oldCID, t.TempDir()))
 	statePath := config.DriveStatePath(oldCID)
 	require.NoError(t, os.WriteFile(statePath, []byte(purgeTestStateContent), 0o600))
 	holdDriveState(t, statePath)
@@ -80,7 +80,7 @@ func seedInterruptedEmailChange(t *testing.T, oldCID, newCID driveid.CanonicalID
 		account.UserID = emailChangeTestUserID
 	})
 	cfgPath := filepath.Join(t.TempDir(), "config.toml")
-	require.NoError(t, config.AppendDriveSection(t.Context(), cfgPath, oldCID, t.TempDir()))
+	require.NoError(t, config.AppendDriveSectionForTest(t.Context(), cfgPath, oldCID, t.TempDir()))
 	require.NoError(t, os.WriteFile(config.DriveStatePath(oldCID), []byte(purgeTestStateContent), 0o600))
 
 	killed := errors.New("killed")
@@ -250,7 +250,7 @@ func TestReconcileGraphUser_TellsARunningWatch(t *testing.T) {
 		account.UserID = emailChangeTestUserID
 	})
 	cfgPath := filepath.Join(t.TempDir(), "config.toml")
-	require.NoError(t, config.AppendDriveSection(t.Context(), cfgPath, oldCID, t.TempDir()))
+	require.NoError(t, config.AppendDriveSectionForTest(t.Context(), cfgPath, oldCID, t.TempDir()))
 	reloads := runningWatchCountingReloads(t)
 
 	var out bytes.Buffer
@@ -298,7 +298,7 @@ func TestInitializeCLIContext_ASecondConfigFileIsCaughtUpFromAFormerEmail(t *tes
 		account.FormerEmails = []string{oldCID.Email()}
 	})
 	second := filepath.Join(t.TempDir(), "second.toml")
-	require.NoError(t, config.AppendDriveSection(t.Context(), second, oldCID, t.TempDir()))
+	require.NoError(t, config.AppendDriveSectionForTest(t.Context(), second, oldCID, t.TempDir()))
 
 	var status bytes.Buffer
 	root := newRootCmdWithWriters(io.Discard, &status)
@@ -335,7 +335,7 @@ func TestSharedTargetClients_FlushTheTokenCacheAfterARename(t *testing.T) {
 	oldCID := driveid.MustCanonicalID("business:user@example.com")
 	newCID := driveid.MustCanonicalID("business:renamed@example.com")
 	configPath := filepath.Join(t.TempDir(), "config.toml")
-	require.NoError(t, config.AppendDriveSection(t.Context(), configPath, oldCID, "~/Business"))
+	require.NoError(t, config.AppendDriveSectionForTest(t.Context(), configPath, oldCID, "~/Business"))
 	seedCatalogAccount(t, oldCID, func(account *config.CatalogAccount) {
 		account.UserID = snapshotTestUserID123
 		account.PrimaryDriveID = rootTestDrive123

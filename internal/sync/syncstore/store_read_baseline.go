@@ -3,18 +3,14 @@
 // Contents:
 //   - Load:                  read baseline table into memory
 //   - scanBaselineRow:       scan single baseline row with nullable handling
-//   - CheckCacheConsistency: verify in-memory cache matches DB
 
 package syncstore
 
 import (
 	"context"
 	"database/sql"
-	"errors"
 	"fmt"
 	"log/slog"
-	"slices"
-	"strings"
 
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
@@ -142,57 +138,4 @@ func scanBaselineRow(rows *sql.Rows, contentDriveID driveid.ID) (*syncdomain.Bas
 	e.LocalHasIdentity = localHasIdentity != 0
 
 	return &e, nil
-}
-
-// ErrBaselineCacheDiverged reports a baseline cache that differs from the
-// baseline table.
-var ErrBaselineCacheDiverged = errors.New("syncstore: the baseline cache differs from the database")
-
-// maxReportedCacheDivergences bounds how many paths a divergence error names.
-const maxReportedCacheDivergences = 5
-
-// CheckCacheConsistency compares the baseline cache with the baseline table,
-// every field of every entry, and returns ErrBaselineCacheDiverged naming
-// the paths that differ. Without a cache there is nothing to compare. The
-// sync invariant suite runs it after every scenario, model round and crash
-// recovery (R-6.5.2).
-func (s *SyncStore) CheckCacheConsistency(ctx context.Context) error {
-	cache := s.cachedBaseline()
-	if cache == nil {
-		return nil
-	}
-
-	contentDriveID, err := s.contentDriveIDForRead(ctx, driveid.ID{})
-	if err != nil {
-		return fmt.Errorf("syncstore: loading content drive for consistency check: %w", err)
-	}
-	entries, err := loadBaselineEntries(ctx, s.db, contentDriveID)
-	if err != nil {
-		return fmt.Errorf("syncstore: reading the baseline for consistency check: %w", err)
-	}
-	stored := make(map[string]*syncdomain.BaselineEntry, len(entries))
-	for _, entry := range entries {
-		stored[entry.Path] = entry
-	}
-
-	var diverged []string
-	// The callback reads only the local map: ForEachPath holds the cache's
-	// read lock for its duration.
-	cache.ForEachPath(func(path string, cached syncdomain.BaselineEntry) {
-		if row, ok := stored[path]; !ok || *row != cached {
-			diverged = append(diverged, path)
-		}
-	})
-	for path := range stored {
-		if _, ok := cache.GetByPath(path); !ok {
-			diverged = append(diverged, path)
-		}
-	}
-	if len(diverged) == 0 {
-		return nil
-	}
-	slices.Sort(diverged)
-	shown := diverged[:min(len(diverged), maxReportedCacheDivergences)]
-
-	return fmt.Errorf("%w: %d paths, first %s", ErrBaselineCacheDiverged, len(diverged), strings.Join(shown, ", "))
 }

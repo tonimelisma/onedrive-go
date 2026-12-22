@@ -231,7 +231,7 @@ func buildChildMountSpecs(
 		}
 		parent := parentByID[declared.namespaceID]
 		if parent == nil {
-			skipped = append(skipped, childCommandStartupResult(declared.namespaceID, &declared.command, 0, fmt.Errorf(
+			skipped = append(skipped, childCommandStartupResult(&declared.command, 0, fmt.Errorf(
 				"shortcut %s belongs to a drive that is no longer selected for sync, so it will not sync (child %s, drive %s)",
 				childCommandLabel(&declared.command, childMountID),
 				childMountID,
@@ -323,7 +323,6 @@ func childCommandLabel(command *syncshortcut.ShortcutChildRunCommand, childMount
 }
 
 func childCommandStartupResult(
-	parentID mountID,
 	command *syncshortcut.ShortcutChildRunCommand,
 	selectionIndex int,
 	err error,
@@ -338,7 +337,6 @@ func childCommandStartupResult(
 		SelectionIndex: selectionIndex,
 		Identity: MountIdentity{
 			MountID:        childMountID,
-			ParentMountID:  parentID.String(),
 			ProjectionKind: MountProjectionChild,
 		},
 		DisplayName: displayName,
@@ -526,7 +524,6 @@ func (m *mountSpec) identity() MountIdentity {
 
 	return MountIdentity{
 		MountID:        m.id().String(),
-		ParentMountID:  m.childParentMountID().String(),
 		ProjectionKind: m.projectionKind(),
 		CanonicalID:    m.parentCanonicalID(),
 	}

@@ -25,7 +25,7 @@ import (
 // may re-emit an event for something already being processed. This is safe:
 // the watch loop turns that event into a fresh steady-state replan instead of
 // trying to mutate the currently running graph in place.
-func (o *LocalObserver) handleWrite(_ *synctree.Root, fsPath, dbRelPath string) {
+func (o *LocalObserver) handleWrite(fsPath, dbRelPath string) {
 	info, isSymlink, err := statObservedPath(fsPath)
 	if err != nil {
 		o.logger.Debug("stat failed for modified path",

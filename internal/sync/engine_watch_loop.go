@@ -258,7 +258,7 @@ func (rt *watchRuntime) runNonDrainingWatchStep(
 		rt.handleMaintenanceTick(ctx)
 		return false, nil
 	case observerErr, ok := <-recvIf(watchInputOn(phase, watchInputObserverErrs), rt.resources.observerErrs):
-		return rt.handleWatchObserverErrorSignal(ctx, p, observerErr, ok)
+		return rt.handleWatchObserverErrorSignal(ctx, observerErr, ok)
 	case <-rt.trialTimerChan():
 		return false, rt.handleWatchHeldReleaseSignal(ctx, p, true)
 	case <-rt.retryTimerChan():
@@ -393,7 +393,6 @@ func (rt *watchRuntime) handleWatchRefreshResultSignal(
 
 func (rt *watchRuntime) handleWatchObserverErrorSignal(
 	ctx context.Context,
-	p *watchPipeline,
 	observerErr error,
 	ok bool,
 ) (bool, error) {
@@ -402,7 +401,7 @@ func (rt *watchRuntime) handleWatchObserverErrorSignal(
 		return false, nil
 	}
 
-	return false, rt.handleWatchObserverError(ctx, p, observerErr)
+	return false, rt.handleWatchObserverError(ctx, observerErr)
 }
 
 func (rt *watchRuntime) handleWatchHeldReleaseSignal(
@@ -450,7 +449,7 @@ func (rt *watchRuntime) releaseHeldFrontier(
 	return rt.appendReadyFrontier(released)
 }
 
-func (rt *watchRuntime) handleObserverExit(_ *watchPipeline, shuttingDown bool) error {
+func (rt *watchRuntime) handleObserverExit(shuttingDown bool) error {
 	rt.mustAssertObserverExitPhase(shuttingDown, "handle observer exit")
 
 	rt.resources.activeObservers--
@@ -590,11 +589,7 @@ func (rt *watchRuntime) handleWatchCompletionsClosed(
 	return errors.New("sync: action completions channel closed unexpectedly")
 }
 
-func (rt *watchRuntime) handleWatchObserverError(
-	ctx context.Context,
-	p *watchPipeline,
-	observerErr error,
-) error {
+func (rt *watchRuntime) handleWatchObserverError(ctx context.Context, observerErr error) error {
 	if isFatalObserverError(observerErr) {
 		return observerErr
 	}
@@ -602,7 +597,7 @@ func (rt *watchRuntime) handleWatchObserverError(
 	rt.logObserverError(ctx, observerErr)
 	// Whether the drain began is read by the loop steps; here only the drain matters.
 	_ = rt.beginWatchDrainIfContextCanceled(ctx)
-	if err := rt.handleObserverExit(p, ctx.Err() != nil); err != nil {
+	if err := rt.handleObserverExit(ctx.Err() != nil); err != nil {
 		return err
 	}
 	if rt.resources.activeObservers == 0 {

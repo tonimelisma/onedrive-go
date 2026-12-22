@@ -74,7 +74,7 @@ func TestFault_CommitMutationFailureLeavesCacheAndDatabaseAgreeing(t *testing.T)
 		require.Equal(t, 1, fault.Fired(), "%s: the fault fired once and disarmed", tc.name)
 		fault.Hits = 0
 
-		require.NoError(t, store.CheckCacheConsistency(ctx), "%s: cache and database agree after the failed commit", tc.name)
+		require.NoError(t, store.CheckCacheConsistencyForTest(ctx), "%s: cache and database agree after the failed commit", tc.name)
 		_, cached := store.baseline.GetByPath(tc.path)
 		assert.False(t, cached, "%s: the failed outcome is not in the cache", tc.name)
 
@@ -82,7 +82,7 @@ func TestFault_CommitMutationFailureLeavesCacheAndDatabaseAgreeing(t *testing.T)
 		entry, ok := store.baseline.GetByPath(tc.path)
 		require.True(t, ok, "%s: the retried outcome lands", tc.name)
 		assert.Equal(t, "hash-"+tc.item, entry.LocalHash)
-		require.NoError(t, store.CheckCacheConsistency(ctx), tc.name)
+		require.NoError(t, store.CheckCacheConsistencyForTest(ctx), tc.name)
 	}
 }
 
@@ -115,7 +115,7 @@ func TestFault_FolderMoveCacheReloadFailureCommitsNothing(t *testing.T) {
 	require.ErrorIs(t, err, syncfixture.ErrInjectedFault)
 	require.Equal(t, 1, fault.Fired())
 
-	require.NoError(t, store.CheckCacheConsistency(ctx), "cache and database agree after the failed move")
+	require.NoError(t, store.CheckCacheConsistencyForTest(ctx), "cache and database agree after the failed move")
 	_, moved := store.cachedBaseline().GetByPath("dst/a.txt")
 	assert.False(t, moved, "the failed move is in neither the database nor the cache")
 	_, kept := store.cachedBaseline().GetByPath("src/a.txt")
@@ -124,7 +124,7 @@ func TestFault_FolderMoveCacheReloadFailureCommitsNothing(t *testing.T) {
 	require.NoError(t, store.CommitMutation(ctx, &move))
 	_, moved = store.cachedBaseline().GetByPath("dst/a.txt")
 	assert.True(t, moved, "the retried move lands in the cache")
-	require.NoError(t, store.CheckCacheConsistency(ctx))
+	require.NoError(t, store.CheckCacheConsistencyForTest(ctx))
 }
 
 // Validates: R-6.5.2

@@ -43,13 +43,12 @@ const (
 )
 
 type SocketIOLifecycleEvent struct {
-	Type       socketIOLifecycleEventType
-	DriveID    string
-	EndpointID string
-	SID        string
-	Delay      time.Duration
-	Note       string
-	Error      string
+	Type    socketIOLifecycleEventType
+	DriveID string
+	SID     string
+	Delay   time.Duration
+	Note    string
+	Error   string
 }
 
 type SocketIOWakeSourceOptions struct {
@@ -208,17 +207,11 @@ func (s *socketIOWakeSource) runIteration(
 			"socket.io endpoint fetch failed",
 			err,
 			"waiting to refetch endpoint",
-			"",
 		)
 	}
 
 	conn, refreshAt, sid, err := s.connect(ctx, endpoint)
 	if err != nil {
-		endpointID := ""
-		if endpoint != nil {
-			endpointID = endpoint.ID
-		}
-
 		return s.retryAfterError(
 			ctx,
 			bo,
@@ -226,7 +219,6 @@ func (s *socketIOWakeSource) runIteration(
 			"socket.io connect failed",
 			err,
 			"waiting to reconnect",
-			endpointID,
 		)
 	}
 
@@ -235,10 +227,9 @@ func (s *socketIOWakeSource) runIteration(
 		s.logger.Info("Instant change notifications from OneDrive are working again")
 	}
 	s.emitLifecycleEvent(SocketIOLifecycleEvent{
-		Type:       SocketIOLifecycleEventConnected,
-		EndpointID: endpoint.ID,
-		SID:        sid,
-		Note:       "socket.io connected",
+		Type: SocketIOLifecycleEventConnected,
+		SID:  sid,
+		Note: "socket.io connected",
 	})
 
 	bo.Reset()
@@ -248,7 +239,7 @@ func (s *socketIOWakeSource) runIteration(
 		slog.Time("endpoint_expires", endpoint.ExpirationTime),
 		slog.Time("refresh_at", refreshAt),
 	)
-	runErr := s.runConnection(ctx, conn, endpoint.ID, refreshAt, wakes)
+	runErr := s.runConnection(ctx, conn, refreshAt, wakes)
 	s.logger.Debug("socket.io connection ended",
 		slog.String("drive_id", s.driveID.String()),
 		slog.Duration("connected_for", s.clock.Now().Sub(connectedAt)),
@@ -273,8 +264,7 @@ func (s *socketIOWakeSource) runIteration(
 			slog.String("drive_id", s.driveID.String()),
 		)
 		s.emitLifecycleEvent(SocketIOLifecycleEvent{
-			Type:       SocketIOLifecycleEventRefreshRequested,
-			EndpointID: endpoint.ID,
+			Type: SocketIOLifecycleEventRefreshRequested,
 		})
 		return false, nil
 	}
@@ -286,7 +276,6 @@ func (s *socketIOWakeSource) runIteration(
 		"socket.io connection dropped",
 		runErr,
 		"waiting to reconnect after drop",
-		endpoint.ID,
 	)
 }
 
@@ -297,14 +286,12 @@ func (s *socketIOWakeSource) retryAfterError(
 	logMessage string,
 	cause error,
 	waitAction string,
-	endpointID string,
 ) (bool, error) {
 	delay := bo.Next()
 	s.emitLifecycleEvent(SocketIOLifecycleEvent{
-		Type:       eventType,
-		EndpointID: endpointID,
-		Delay:      delay,
-		Error:      errorString(cause),
+		Type:  eventType,
+		Delay: delay,
+		Error: errorString(cause),
 	})
 	s.logRetry(logMessage, cause, delay)
 

@@ -26,7 +26,6 @@ const (
 
 type MountIdentity struct {
 	MountID        string
-	ParentMountID  string
 	ProjectionKind MountProjectionKind
 	CanonicalID    driveid.CanonicalID
 }

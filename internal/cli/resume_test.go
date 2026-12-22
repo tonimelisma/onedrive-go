@@ -32,11 +32,11 @@ func TestClearPausedKeys_RemovesBothKeys(t *testing.T) {
 	cid := driveid.MustCanonicalID("personal:test@example.com")
 
 	// Create config with paused drive.
-	err := config.AppendDriveSection(t.Context(), cfgPath, cid, "~/OneDrive")
+	err := config.AppendDriveSectionForTest(t.Context(), cfgPath, cid, "~/OneDrive")
 	require.NoError(t, err)
 
-	require.NoError(t, config.SetDriveKey(t.Context(), cfgPath, cid, "paused", "true"))
-	require.NoError(t, config.SetDriveKey(t.Context(), cfgPath, cid, "paused_until", "2026-03-01T00:00:00Z"))
+	require.NoError(t, config.SetDriveKeyForTest(t.Context(), cfgPath, cid, "paused", "true"))
+	require.NoError(t, config.SetDriveKeyForTest(t.Context(), cfgPath, cid, "paused_until", "2026-03-01T00:00:00Z"))
 
 	// Verify keys exist before clearing.
 	data, err := localpath.ReadFile(cfgPath)
@@ -63,10 +63,10 @@ func TestClearPausedKeys_ExpiredTimedPause_ClearedByResume(t *testing.T) {
 	cid := driveid.MustCanonicalID("personal:expired@example.com")
 
 	// Create config with an expired timed pause (paused=true + past paused_until).
-	err := config.AppendDriveSection(t.Context(), cfgPath, cid, "~/OneDrive")
+	err := config.AppendDriveSectionForTest(t.Context(), cfgPath, cid, "~/OneDrive")
 	require.NoError(t, err)
-	require.NoError(t, config.SetDriveKey(t.Context(), cfgPath, cid, "paused", "true"))
-	require.NoError(t, config.SetDriveKey(t.Context(), cfgPath, cid, "paused_until", "2000-01-01T00:00:00Z"))
+	require.NoError(t, config.SetDriveKeyForTest(t.Context(), cfgPath, cid, "paused", "true"))
+	require.NoError(t, config.SetDriveKeyForTest(t.Context(), cfgPath, cid, "paused_until", "2000-01-01T00:00:00Z"))
 
 	// Verify IsPaused returns false (expired), but raw keys are present.
 	cfg, err := config.LoadOrDefault(cfgPath, slog.Default())
@@ -103,7 +103,7 @@ func TestClearPausedKeys_IdempotentWhenNoKeys(t *testing.T) {
 	cfgPath := filepath.Join(dir, "config.toml")
 	cid := driveid.MustCanonicalID("personal:test@example.com")
 
-	err := config.AppendDriveSection(t.Context(), cfgPath, cid, "~/OneDrive")
+	err := config.AppendDriveSectionForTest(t.Context(), cfgPath, cid, "~/OneDrive")
 	require.NoError(t, err)
 
 	// Clearing on an unpaused drive should succeed (keys don't exist).

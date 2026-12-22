@@ -1443,7 +1443,7 @@ func TestCommitMutation_FolderMoveOntoARowAlreadyAtTheNewPath(t *testing.T) {
 			got := map[string]string{}
 			mgr.cachedBaseline().ForEachPath(func(p string, entry syncdomain.BaselineEntry) { got[p] = entry.ItemID })
 			assert.Equal(t, want, got, "the cached baseline")
-			require.NoError(t, mgr.CheckCacheConsistency(t.Context()))
+			require.NoError(t, mgr.CheckCacheConsistencyForTest(t.Context()))
 			requireStoreLogRecord(t, capture, storeLogRecord{
 				message: "baseline row dropped: another item's row has its path once the folder moves",
 				attrs:   map[string]string{"path": tt.drops, "moved_to": "new/c.md", "kept_item_id": tt.want},
@@ -1480,7 +1480,7 @@ func TestCommitMutation_FolderMoveOntoAFolderRowAlreadyAtTheNewPath(t *testing.T
 	kept, ok := mgr.cachedBaseline().GetByPath("new/d")
 	require.True(t, ok)
 	assert.Equal(t, kept.ItemID, child.ParentID)
-	require.NoError(t, mgr.CheckCacheConsistency(t.Context()))
+	require.NoError(t, mgr.CheckCacheConsistencyForTest(t.Context()))
 }
 
 // Validates: R-2.2
@@ -1566,7 +1566,7 @@ func TestCommitMutation_UnknownActionChangesNeitherDatabaseNorCache(t *testing.T
 	entry, ok := mgr.cachedBaseline().GetByPath("cached.txt")
 	require.True(t, ok)
 	assert.Equal(t, "item-cached", entry.ItemID)
-	require.NoError(t, mgr.CheckCacheConsistency(ctx))
+	require.NoError(t, mgr.CheckCacheConsistencyForTest(ctx))
 }
 
 // Validates: R-2.2
@@ -1889,7 +1889,7 @@ func TestBaseline_ConcurrentAccess(t *testing.T) {
 
 // Validates: R-2.2, R-6.5.2
 //
-// CheckCacheConsistency compares every field of every entry: a row changed
+// CheckCacheConsistencyForTest compares every field of every entry: a row changed
 // behind the cache's back in any one column, or present on one side only,
 // is reported, naming the path.
 func TestCheckCacheConsistency_ReportsAMismatchInAnyColumn(t *testing.T) {
@@ -1919,13 +1919,13 @@ func TestCheckCacheConsistency_ReportsAMismatchInAnyColumn(t *testing.T) {
 				RemoteSize: 100, RemoteSizeKnown: true,
 				LocalMtime: 1000, RemoteMtime: 1000, ETag: "etag-1",
 			}))
-			require.NoError(t, mgr.CheckCacheConsistency(ctx))
+			require.NoError(t, mgr.CheckCacheConsistencyForTest(ctx))
 
 			_, err := mgr.db.ExecContext(ctx, tc.sql)
 			require.NoError(t, err)
 
-			err = mgr.CheckCacheConsistency(ctx)
-			require.ErrorIs(t, err, ErrBaselineCacheDiverged)
+			err = mgr.CheckCacheConsistencyForTest(ctx)
+			require.ErrorIs(t, err, errBaselineCacheDiverged)
 			require.ErrorContains(t, err, ".txt")
 		})
 	}

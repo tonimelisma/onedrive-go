@@ -174,16 +174,6 @@ func TestSyncStore_LogsRetryAndScopeChanges(t *testing.T) {
 			},
 		},
 		{
-			name: "a scope deleted",
-			setup: func(t *testing.T, store *SyncStore) {
-				t.Helper()
-				require.NoError(t, store.UpsertBlockScope(t.Context(), block))
-			},
-			act:   func(ctx context.Context, store *SyncStore) error { return store.DeleteBlockScope(ctx, scope) },
-			want:  []storeLogRecord{{message: "block scope deleted", attrs: map[string]string{"scope_key": scope.String()}}},
-			quiet: func(ctx context.Context, store *SyncStore) error { return store.DeleteBlockScope(ctx, scope) },
-		},
-		{
 			name: "work the plan no longer has", setup: blocked, act: prune, quiet: prune,
 			want: []storeLogRecord{{
 				message: "retry_work pruned: the current plan has no such work",
