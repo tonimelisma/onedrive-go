@@ -169,7 +169,7 @@ func detectMountRootOrphans(items []graph.Item, remoteDriveID driveid.ID, bl syn
 		seen[items[i].ID] = struct{}{}
 	}
 
-	return syncstore.FindBaselineOrphans(bl, seen, remoteDriveID, "")
+	return syncstore.FindBaselineOrphans(bl, seen, remoteDriveID)
 }
 
 // validateMountRootListingParents rejects a recursive listing whose items do

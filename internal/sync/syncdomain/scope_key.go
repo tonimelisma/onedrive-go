@@ -225,17 +225,6 @@ func (sk ScopeKey) BlocksAction(
 	return DescribeScopeKey(sk).BlocksAction(path, throttleTargetKey, actionType)
 }
 
-func scopePathMatches(path, boundary string) bool {
-	// "." is how a rooted-relative path spells the sync root itself. A boundary
-	// there covers everything; matching nothing would let every path under an
-	// unreadable root read as deleted.
-	if boundary == "" || boundary == "." {
-		return true
-	}
-
-	return path == boundary || strings.HasPrefix(path, boundary+"/")
-}
-
 // ScopeKeyForResult maps one action completion's server answer and target
 // drive to a ScopeKey. Returns the zero value for answers that are not scope
 // evidence. This is the single source of truth for answer -> scope key.

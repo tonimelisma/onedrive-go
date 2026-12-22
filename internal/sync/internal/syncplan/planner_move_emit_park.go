@@ -210,14 +210,14 @@ func (e *moveEmitter) moveIntoWaitingFolder(key string, side moveCoord) (compose
 	}
 	n := e.nodes[key]
 	source, folderPath := n.paths[side], e.nodes[folderKey].paths[side]
-	if pathAtOrBelow(folderPath, source) {
+	if syncdomain.PathAtOrBelow(folderPath, source) {
 		return composedMove{}, false
 	}
 	newPath := joinMovePath(folderPath, e.target[key].name)
 	for i := range e.result.moves {
 		earlier := &e.result.moves[i]
-		if earlier.side == side && (pathAtOrBelow(source, earlier.oldPath) ||
-			pathAtOrBelow(folderPath, earlier.oldPath) || pathAtOrBelow(newPath, earlier.newPath)) {
+		if earlier.side == side && (syncdomain.PathAtOrBelow(source, earlier.oldPath) ||
+			syncdomain.PathAtOrBelow(folderPath, earlier.oldPath) || syncdomain.PathAtOrBelow(newPath, earlier.newPath)) {
 			return composedMove{}, false
 		}
 	}

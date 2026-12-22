@@ -1,8 +1,6 @@
 package syncstore
 
 import (
-	"strings"
-
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 )
@@ -13,15 +11,11 @@ func FindBaselineOrphans(
 	bl syncdomain.BaselineView,
 	seen map[string]struct{},
 	driveID driveid.ID,
-	pathPrefix string,
 ) []syncdomain.RemoteItem {
 	var orphans []syncdomain.RemoteItem
 
-	bl.ForEachPath(func(path string, entry syncdomain.BaselineEntry) {
+	bl.ForEachPath(func(_ string, entry syncdomain.BaselineEntry) {
 		if entry.DriveID != driveID {
-			return
-		}
-		if pathPrefix != "" && path != pathPrefix && !strings.HasPrefix(path, pathPrefix+"/") {
 			return
 		}
 

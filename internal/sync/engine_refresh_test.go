@@ -210,7 +210,7 @@ func TestFindOrphans_DetectsDeletedItems(t *testing.T) {
 		"id-c": {},
 	}
 
-	orphans := syncstore.FindBaselineOrphans(bl, seen, driveID, "")
+	orphans := syncstore.FindBaselineOrphans(bl, seen, driveID)
 	require.Len(t, orphans, 1, "should detect 1 orphan")
 	assert.Equal(t, "b.txt", orphans[0].Path)
 	assert.Equal(t, "id-b", orphans[0].ItemID)
@@ -235,7 +235,7 @@ func TestFindOrphans_NoOrphans(t *testing.T) {
 		"id-b": {},
 	}
 
-	orphans := syncstore.FindBaselineOrphans(bl, seen, driveID, "")
+	orphans := syncstore.FindBaselineOrphans(bl, seen, driveID)
 	assert.Empty(t, orphans, "should find no orphans when all items are in seen set")
 }
 
@@ -254,31 +254,9 @@ func TestFindOrphans_IgnoresOtherDrives(t *testing.T) {
 	// Empty seen set — only driveID's items should be orphaned.
 	seen := map[string]struct{}{}
 
-	orphans := syncstore.FindBaselineOrphans(bl, seen, driveID, "")
+	orphans := syncstore.FindBaselineOrphans(bl, seen, driveID)
 	require.Len(t, orphans, 1, "should only detect orphans for the specified drive")
 	assert.Equal(t, "a.txt", orphans[0].Path)
-}
-
-func TestFindOrphans_WithPathPrefix(t *testing.T) {
-	t.Parallel()
-
-	driveID := driveid.New(syncfixture.TestDriveID)
-
-	bl := syncfixture.NewBaselineForTest([]*syncdomain.BaselineEntry{
-		{Path: "SharedFolder/a.txt", DriveID: driveID, ItemID: "id-a", ItemType: syncdomain.ItemTypeFile},
-		{Path: "SharedFolder/sub/b.txt", DriveID: driveID, ItemID: "id-b", ItemType: syncdomain.ItemTypeFile},
-		{Path: "OtherFolder/c.txt", DriveID: driveID, ItemID: "id-c", ItemType: syncdomain.ItemTypeFile},
-	})
-
-	// Only id-a is in the seen set. id-b is an orphan under SharedFolder.
-	// id-c is outside the prefix — should NOT be detected.
-	seen := map[string]struct{}{
-		"id-a": {},
-	}
-
-	orphans := syncstore.FindBaselineOrphans(bl, seen, driveID, "SharedFolder")
-	require.Len(t, orphans, 1, "should detect only orphans under the prefix")
-	assert.Equal(t, "SharedFolder/sub/b.txt", orphans[0].Path)
 }
 
 // Validates: R-2.1.6, R-2.8.4

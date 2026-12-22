@@ -62,7 +62,7 @@ func TestRemoteObservation_RowsAndChangesForEveryItemKind(t *testing.T) {
 	events := converter.ConvertItems(t.Context(), items)
 	events = append(events, syncstore.FindBaselineOrphans(baseline, map[string]struct{}{
 		"old": {}, "new": {}, "doc": {}, "gone": {}, "m": {}, "mc": {},
-	}, driveID, "")...)
+	}, driveID)...)
 	result := syncobserve.ProjectRemoteObservations(synctest.TestLogger(t), events)
 
 	assert.Equal(t, []syncdomain.ObservedItem{

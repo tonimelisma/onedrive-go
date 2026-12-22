@@ -117,7 +117,7 @@ func (f ContentFilter) inIncludedScope(path string, isDir bool) bool {
 			return isDir
 		}
 
-		if strings.HasPrefix(path, includeDir+"/") {
+		if IsAncestorPath(includeDir, path) {
 			return true
 		}
 
@@ -165,10 +165,6 @@ func NormalizeContentFilterPath(path string) string {
 	return normalized
 }
 
-func IsAncestorPath(parent, child string) bool {
-	return child != parent && strings.HasPrefix(child, parent+"/")
-}
-
 func matchesExactSubtree(path string, roots []string) bool {
 	for _, root := range roots {
 		normalizedRoot := NormalizeContentFilterPath(root)
@@ -176,7 +172,7 @@ func matchesExactSubtree(path string, roots []string) bool {
 			continue
 		}
 
-		if path == normalizedRoot || strings.HasPrefix(path, normalizedRoot+"/") {
+		if PathAtOrBelow(path, normalizedRoot) {
 			return true
 		}
 	}

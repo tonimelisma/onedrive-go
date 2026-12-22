@@ -154,7 +154,7 @@ func TestWatch_VirtualTime_SafetyScanFindsAMissedFileAtItsInterval(t *testing.T)
 		syncfixture.WriteTestFile(t, dir, "missed.txt", "no event for this one")
 
 		snapshot := <-batches
-		assert.Equal(t, safetyScanInterval, time.Since(start), "found by the first safety scan")
+		assert.Equal(t, LocalWatchHealthySafetyScanInterval, time.Since(start), "found by the first safety scan")
 		require.Equal(t, LocalSnapshot, snapshot.Kind)
 		require.NotNil(t, findRow(snapshot.Rows, "missed.txt"), "the snapshot holds the missed file: %+v", snapshot.Rows)
 
