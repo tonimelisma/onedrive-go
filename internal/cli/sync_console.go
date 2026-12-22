@@ -317,10 +317,10 @@ func (c *syncConsole) Summary(result multisync.RunOnceResult) map[string]synceng
 		return left
 	}
 
-	reportsBySelection := make(map[int][]*multisync.MountReport, len(result.Reports))
+	reportsByMount := make(map[string][]*multisync.MountReport, len(result.Reports))
 	for _, report := range result.Reports {
 		if report != nil {
-			reportsBySelection[report.SelectionIndex] = append(reportsBySelection[report.SelectionIndex], report)
+			reportsByMount[report.Identity.MountID] = append(reportsByMount[report.Identity.MountID], report)
 		}
 	}
 	multi := result.Startup.StartupResultCount() > 1
@@ -344,7 +344,7 @@ func (c *syncConsole) Summary(result multisync.RunOnceResult) map[string]synceng
 			continue
 		}
 
-		for _, report := range reportsBySelection[startup.SelectionIndex] {
+		for _, report := range reportsByMount[startup.Identity.MountID] {
 			switch {
 			case report.Err != nil:
 				if multi {

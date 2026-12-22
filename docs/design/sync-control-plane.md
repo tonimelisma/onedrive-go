@@ -390,10 +390,11 @@ Runnable mounts then produce one completed `MountReport` each,
 while startup-ineligible mounts remain startup outcomes instead of synthetic
 completed reports. The control plane never aborts the whole pass because one
 mount failed; partial failure is isolated per mount. Both startup results and
-completed reports carry a stable `SelectionIndex` matching the compiled runtime
-order plus a `MountIdentity` matching the current boundary, so standalone
-parents and their attached child mounts remain deterministic through
-orchestration, rendering, and bookkeeping. The summary counts two things
+completed reports carry the `SelectionIndex` of their drive (a shared folder has
+its drive's, so results sort drive by drive) and a `MountIdentity`, which alone
+says whose result it is: the console matches a report to its line by mount ID
+(`TestSyncConsole_ASharedFoldersResultIsPrintedOnceUnderItsOwnName`). The
+summary counts two things
 apart: `SelectedDriveCount` is the configured drives its results name, each
 once, because a drive whose shared folders could not be set up has a second
 result beside its own and a shared folder below a drive is not a drive

@@ -283,6 +283,9 @@ func sortedChildRunCommands(
 	return commands
 }
 
+// assembleRuntimeMountSet puts each drive in its selected order, followed by
+// its shared folders, and numbers them: a drive by its position, a shared
+// folder with its drive's number.
 func assembleRuntimeMountSet(
 	parents []*mountSpec,
 	childrenByParent map[mountID][]*mountSpec,
@@ -301,8 +304,7 @@ func assembleRuntimeMountSet(
 		})
 
 		for _, child := range children {
-			child.setSelectionIndex(nextIndex)
-			nextIndex++
+			child.setSelectionIndex(parent.selectionIndex())
 			finalMounts = append(finalMounts, child)
 		}
 	}
