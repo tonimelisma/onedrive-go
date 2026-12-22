@@ -283,10 +283,6 @@ func saveCatalogForDataDir(dataDir string, catalog *Catalog) error {
 // refuse (checkCanonicalIDs) so that no writer can store a catalog every
 // later command fails on; path only names the file in errors.
 func encodeCatalog(path string, catalog *Catalog) ([]byte, error) {
-	if catalog == nil {
-		catalog = DefaultCatalog()
-	}
-
 	catalog.normalize()
 	if err := catalog.checkCanonicalIDs(path); err != nil {
 		return nil, err
@@ -359,9 +355,6 @@ func (c *Catalog) AccountByCanonicalID(cid driveid.CanonicalID) (CatalogAccount,
 }
 
 func (c *Catalog) UpsertAccount(account *CatalogAccount) {
-	if account == nil {
-		return
-	}
 	c.normalize()
 	c.Accounts[account.CanonicalID] = *account
 }
@@ -375,21 +368,21 @@ func (c *Catalog) UpsertDrive(drive *CatalogDrive) {
 }
 
 func (c *Catalog) DeleteAccount(cid driveid.CanonicalID) {
-	if c == nil || cid.IsZero() {
+	if cid.IsZero() {
 		return
 	}
 	delete(c.Accounts, cid.String())
 }
 
 func (c *Catalog) DeleteDrive(cid driveid.CanonicalID) {
-	if c == nil || cid.IsZero() {
+	if cid.IsZero() {
 		return
 	}
 	delete(c.Drives, cid.String())
 }
 
 func (c *Catalog) DrivesForAccount(accountCID driveid.CanonicalID) []CatalogDrive {
-	if c == nil || accountCID.IsZero() {
+	if accountCID.IsZero() {
 		return nil
 	}
 	var out []CatalogDrive

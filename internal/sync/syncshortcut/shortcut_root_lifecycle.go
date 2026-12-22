@@ -61,7 +61,7 @@ func UniqueSortedShortcutRootCandidates(candidates []string) []string {
 }
 
 func previousProtectedProjectionCandidate(record *ShortcutRootRecord, candidates []string) (string, bool) {
-	if record == nil || len(candidates) == 0 {
+	if len(candidates) == 0 {
 		return "", false
 	}
 	protected := make(map[string]struct{}, len(record.ProtectedPaths))

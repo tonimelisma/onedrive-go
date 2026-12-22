@@ -258,9 +258,6 @@ func (s *shortcutRoots) reconcileShortcutRootLocalStateRecord(
 	record *syncshortcut.ShortcutRootRecord,
 	localRows []syncdomain.LocalStateRow,
 ) (shortcutRootLocalReconcileStep, error) {
-	if record == nil {
-		return shortcutRootLocalReconcileStep{}, nil
-	}
 	normalized := syncshortcut.NormalizeShortcutRootRecord(record)
 	// A removed shortcut the user's filters exclude has no child run to
 	// drain it; it is finished here, its folder left as it is.
@@ -293,9 +290,6 @@ func (s *shortcutRoots) reconcileShortcutRootRecord(
 	record *syncshortcut.ShortcutRootRecord,
 	localRows []syncdomain.LocalStateRow,
 ) (syncshortcut.ShortcutRootRecord, bool, bool, error) {
-	if record == nil {
-		return syncshortcut.ShortcutRootRecord{}, false, false, nil
-	}
 	normalized := syncshortcut.NormalizeShortcutRootRecord(record)
 	switch normalized.State {
 	case "",
@@ -344,9 +338,6 @@ func (s *shortcutRoots) reconcileShortcutRootRecord(
 func (s *shortcutRoots) reconcileRetiringShortcutRootLocalState(
 	record *syncshortcut.ShortcutRootRecord,
 ) (syncshortcut.ShortcutRootRecord, bool, bool, error) {
-	if record == nil {
-		return syncshortcut.ShortcutRootRecord{}, false, false, nil
-	}
 	observation := s.observeShortcutRootLocalState(record)
 	plan := syncshortcut.PlanRetiringShortcutRootLocalObservation(record, &observation)
 	return plan.Next, plan.Keep, plan.Changed, nil
@@ -475,9 +466,6 @@ func (s *shortcutRoots) materializeShortcutRoot(
 	record *syncshortcut.ShortcutRootRecord,
 	relativePath string,
 ) (syncshortcut.ShortcutRootRecord, bool, bool, error) {
-	if record == nil {
-		return syncshortcut.ShortcutRootRecord{}, false, false, nil
-	}
 	// Existing parents are addressed as spelled on disk; the folder itself,
 	// new, gets the stored name. It and any parent it needs are folders in
 	// the user's tree, like any other the sync tree creates (R-5.10.2). The
@@ -503,7 +491,7 @@ func (s *shortcutRoots) reconcileMissingMaterializedShortcutRoot(
 	relativePath string,
 	localRows []syncdomain.LocalStateRow,
 ) (syncshortcut.ShortcutRootRecord, bool, bool, error) {
-	if record == nil || record.LocalRootIdentity == nil {
+	if record.LocalRootIdentity == nil {
 		return syncshortcut.ShortcutRootRecord{}, false, false, nil
 	}
 	candidates, candidateErr := s.shortcutRootIdentityCandidates(relativePath, *record.LocalRootIdentity, localRows)
@@ -521,9 +509,6 @@ func (s *shortcutRoots) executeMissingMaterializedShortcutRootPlan(
 	record *syncshortcut.ShortcutRootRecord,
 	plan *syncshortcut.ShortcutRootLocalPlan,
 ) (syncshortcut.ShortcutRootRecord, bool, bool, error) {
-	if record == nil || plan == nil {
-		return syncshortcut.ShortcutRootRecord{}, false, false, nil
-	}
 	switch plan.Action {
 	case syncshortcut.ShortcutRootLocalMoveProjection:
 		return s.moveRemoteRenamedShortcutProjection(record, plan.FromRelativePath, plan.ToRelativePath)
@@ -579,7 +564,7 @@ func (s *shortcutRoots) shortcutRootIdentityCandidatesFromFilesystem(
 	relativePath string,
 	identity synctree.FileIdentity,
 ) ([]string, error) {
-	if s == nil || s.syncTree == nil {
+	if s.syncTree == nil {
 		return nil, nil
 	}
 	normalizedCurrent := syncshortcut.NormalizedProtectedRootPath(relativePath)
@@ -668,9 +653,6 @@ func (s *shortcutRoots) moveRemoteRenamedShortcutProjection(
 	fromRelativePath string,
 	toRelativePath string,
 ) (syncshortcut.ShortcutRootRecord, bool, bool, error) {
-	if record == nil {
-		return syncshortcut.ShortcutRootRecord{}, false, false, nil
-	}
 	moveErr := s.moveShortcutRootProjection(fromRelativePath, toRelativePath)
 	if moveErr != nil {
 		s.logger.Debug("could not move a shared folder's local folder after its shortcut",
@@ -809,9 +791,6 @@ func (s *shortcutRoots) finalizeShortcutRootReleaseByBinding(ctx context.Context
 func (s *shortcutRoots) finalizeShortcutRootReleaseRecord(
 	record *syncshortcut.ShortcutRootRecord,
 ) ([]syncshortcut.ShortcutRootRecord, bool, error) {
-	if record == nil {
-		return nil, false, nil
-	}
 	normalized := syncshortcut.NormalizeShortcutRootRecord(record)
 	if !syncshortcut.ShortcutRootStateAwaitsReleaseCleanup(normalized.State) {
 		return []syncshortcut.ShortcutRootRecord{normalized}, false, nil

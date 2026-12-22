@@ -243,7 +243,7 @@ func (c *itemConverter) enrichSparseParentRefs(ctx context.Context, items []grap
 }
 
 func (c *itemConverter) shouldEnrichSparseRemoteItem(item *graph.Item) bool {
-	if c.Items == nil || item == nil {
+	if c.Items == nil {
 		return false
 	}
 	if item.IsDeleted || item.IsRoot || item.ID == "" {
@@ -267,7 +267,7 @@ func (c *itemConverter) shouldEnrichSparseRemoteItem(item *graph.Item) bool {
 }
 
 func (c *itemConverter) shouldEnrichSparseShortcut(item *graph.Item) bool {
-	if item == nil || c.ProtectedRootBindings == nil {
+	if c.ProtectedRootBindings == nil {
 		return false
 	}
 	binding, known := c.ProtectedRootBindings[item.ID]
@@ -282,9 +282,6 @@ func (c *itemConverter) shouldEnrichSparseShortcut(item *graph.Item) bool {
 }
 
 func mergeSparseRemoteItem(dst *graph.Item, enriched *graph.Item) {
-	if dst == nil || enriched == nil {
-		return
-	}
 	if dst.Name == "" {
 		dst.Name = enriched.Name
 	}
@@ -616,9 +613,6 @@ func (c *itemConverter) hasUnmaterializableName(item *graph.Item, existing *sync
 }
 
 func (c *itemConverter) isShortcutTopologyItem(item *graph.Item) bool {
-	if item == nil {
-		return false
-	}
 	if item.RemoteDriveID != "" || item.RemoteItemID != "" || item.RemoteIsFolder {
 		return true
 	}
@@ -635,7 +629,7 @@ func (c *itemConverter) emitShortcutTopologyFact(
 	itemDriveID driveid.ID,
 	existing *syncdomain.BaselineEntry,
 ) {
-	if c.ShortcutTopology == nil || item == nil || item.ID == "" {
+	if c.ShortcutTopology == nil || item.ID == "" {
 		return
 	}
 
@@ -943,7 +937,7 @@ func (c *itemConverter) materializePathPreferringIDChain(
 }
 
 func (c *itemConverter) materializePathFromGraphParentPath(item *graph.Item, name string) string {
-	if item == nil || name == "" || c.RemoteRootItemID != "" {
+	if name == "" || c.RemoteRootItemID != "" {
 		return ""
 	}
 	if item.ParentPath == "" && !item.ParentPathKnown {

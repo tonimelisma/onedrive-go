@@ -322,7 +322,7 @@ const placeholderCleanupAttempts = 3
 // placeholder is an ordinary remote file the next pass sees, and a removal
 // that failed reports the item as not removed.
 func (c *Client) removeCreatedPlaceholder(ctx context.Context, driveID driveid.ID, created *Item, cause error) bool {
-	if created == nil || created.ID == "" {
+	if created.ID == "" {
 		return false
 	}
 	if IsFinalFragmentUncertain(cause) || errors.Is(cause, ErrUploadCompletedWithoutItem) {

@@ -161,21 +161,6 @@ func TestRetryWorkScopeReadyAndDeleteHelpers(t *testing.T) {
 }
 
 // Validates: R-2.10.33
-func TestScanRetryWorkRow_NilDestination(t *testing.T) {
-	t.Parallel()
-
-	err := scanRetryWorkRow(nilRetryWorkScanner{}, nil)
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "nil destination")
-}
-
-type nilRetryWorkScanner struct{}
-
-func (nilRetryWorkScanner) Scan(...any) error {
-	return nil
-}
-
-// Validates: R-2.10.33
 func TestRecordRetryWorkFailure_RejectsInvalidInput(t *testing.T) {
 	t.Parallel()
 
@@ -202,13 +187,6 @@ func TestRecordRetryWorkFailure_RejectsInvalidInput(t *testing.T) {
 	}()
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "invalid action type")
-
-	err = func() error {
-		_, recordErr := store.RecordRetryWorkFailure(ctx, syncfixture.TestRetryWorkFailure("needs-delay.txt", "", syncdomain.ActionUpload), nil)
-		return recordErr
-	}()
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "requires delay function")
 
 	err = func() error {
 		_, recordErr := store.RecordBlockedRetryWork(ctx, syncfixture.TestRetryWorkKey("blocked-without-scope.txt", "", syncdomain.ActionUpload), syncdomain.ScopeKey{}, nil)

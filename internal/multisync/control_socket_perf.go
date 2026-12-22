@@ -110,10 +110,6 @@ func perfCaptureOptionsFromRequest(
 	mode synccontrol.OwnerMode,
 	request *synccontrol.PerfCaptureRequest,
 ) (perf.CaptureOptions, error) {
-	if request == nil {
-		return perf.CaptureOptions{}, errors.New("missing perf capture request")
-	}
-
 	if request.DurationMS <= 0 {
 		return perf.CaptureOptions{}, errors.New("perf capture duration must be greater than zero")
 	}

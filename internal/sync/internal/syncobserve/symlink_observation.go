@@ -509,7 +509,7 @@ func (o *LocalObserver) addObservedWatch(
 	if addErr == nil {
 		counts.watched++
 		o.watchedDirs.add(cleanPath, info)
-		if session != nil && !alreadyWatched {
+		if !alreadyWatched {
 			session.record(cleanPath)
 		}
 		return nil

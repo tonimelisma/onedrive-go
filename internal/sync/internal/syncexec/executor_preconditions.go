@@ -186,8 +186,8 @@ func remoteRowMatchesPostRemoteMoveLivePrecondition(row *syncdomain.RemoteStateR
 }
 
 func remoteRowMatchesLivePrecondition(row *syncdomain.RemoteStateRow, planned *syncdomain.RemoteState, compareETag bool) bool {
-	if row == nil || planned == nil {
-		return row == nil && planned == nil
+	if row == nil {
+		return false
 	}
 	if !remoteLiveIdentityMatches(row, planned, compareETag) {
 		return false

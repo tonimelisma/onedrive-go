@@ -6,9 +6,6 @@ package syncdomain
 // (SyncStore.CommitMutation). A folder's items are still where the copy took
 // them, and move with it.
 func MutationFromActionOutcome(o *ActionOutcome) *BaselineMutation {
-	if o == nil {
-		return nil
-	}
 	if o.Action == ActionConflictCopy && (o.ItemType != ItemTypeFile || !o.LocalHasIdentity) {
 		return nil
 	}

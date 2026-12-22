@@ -79,9 +79,6 @@ func NewSyncRootIdentity(binding ResolvedSyncRoot, refusalHint string) *SyncRoot
 
 // Expected returns a copy of the identity to validate against, or nil.
 func (s *SyncRootIdentity) Expected() *synctree.RootIdentity {
-	if s == nil {
-		return nil
-	}
 	expected := s.current.Load()
 	if expected == nil {
 		return nil

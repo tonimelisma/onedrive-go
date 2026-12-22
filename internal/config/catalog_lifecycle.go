@@ -272,7 +272,7 @@ func AuthenticatedAccounts(dataDir string) ([]driveid.CanonicalID, error) {
 }
 
 func accountOwnsPrimaryDrive(catalog *Catalog, accountCID, driveCID driveid.CanonicalID) bool {
-	if catalog == nil || accountCID.IsZero() || driveCID.IsZero() {
+	if accountCID.IsZero() || driveCID.IsZero() {
 		return false
 	}
 

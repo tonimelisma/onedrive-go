@@ -635,10 +635,6 @@ func (o *RemoteObserver) emitWatchBatch(
 	batches chan<- RemoteObservationBatch,
 	batch *RemoteObservationBatch,
 ) error {
-	if batch == nil {
-		return nil
-	}
-
 	select {
 	case batches <- *batch:
 	case <-ctx.Done():

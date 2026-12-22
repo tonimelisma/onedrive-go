@@ -192,10 +192,6 @@ type realSyncTimer struct {
 }
 
 func (t *realSyncTimer) Stop() bool {
-	if t == nil || t.timer == nil {
-		return false
-	}
-
 	return t.timer.Stop()
 }
 
@@ -204,18 +200,10 @@ type realSyncTicker struct {
 }
 
 func (t *realSyncTicker) Chan() <-chan time.Time {
-	if t == nil || t.ticker == nil {
-		return nil
-	}
-
 	return t.ticker.C
 }
 
 func (t *realSyncTicker) Stop() {
-	if t == nil || t.ticker == nil {
-		return
-	}
-
 	t.ticker.Stop()
 }
 

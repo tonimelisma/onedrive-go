@@ -24,7 +24,7 @@ func (rt *watchRuntime) runSteadyStateReplan(
 	ctx context.Context,
 	p *watchPipeline,
 ) (bool, error) {
-	if p == nil || p.bl == nil {
+	if p.bl == nil {
 		return false, errors.New("sync: steady-state replan requires loaded baseline")
 	}
 

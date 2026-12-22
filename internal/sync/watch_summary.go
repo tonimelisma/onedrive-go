@@ -27,10 +27,6 @@ type watchConditionSummary struct {
 }
 
 func buildWatchConditionSummary(snapshot *syncstore.DriveStatusSnapshot) watchConditionSummary {
-	if snapshot == nil {
-		return watchConditionSummary{}
-	}
-
 	groups := syncstore.ProjectStoredConditionGroups(snapshot)
 	remoteGroups := buildWatchRemoteBlockedGroups(snapshot)
 
@@ -44,10 +40,6 @@ func buildWatchConditionSummary(snapshot *syncstore.DriveStatusSnapshot) watchCo
 }
 
 func buildWatchRemoteBlockedGroups(snapshot *syncstore.DriveStatusSnapshot) []watchRemoteBlockedGroup {
-	if snapshot == nil {
-		return nil
-	}
-
 	blockedByScope := syncstore.GroupBlockedRetryWork(snapshot.BlockedRetryWork)
 	var remoteGroups []watchRemoteBlockedGroup
 

@@ -349,7 +349,7 @@ func resolveConsoleLogLevel(flags CLIFlags) slog.Level {
 // resolveFileLogLevel is the log file's level: the config's log_level, or
 // info when it is empty or names no level (useLoggingConfig warns about it).
 func resolveFileLogLevel(cfg *config.ResolvedDrive) slog.Level {
-	if cfg != nil && cfg.LogLevel != "" {
+	if cfg.LogLevel != "" {
 		if mapped, ok := parseLogLevel(cfg.LogLevel); ok {
 			return mapped
 		}
@@ -561,7 +561,7 @@ func diskLogLimits() logfile.Limits {
 func buildLoggerDualWithStatusWriter(
 	cfg *config.ResolvedDrive, flags CLIFlags, statusWriter io.Writer,
 ) (*slog.Logger, io.Closer, error) {
-	if cfg == nil || cfg.LogFilePath() == "" {
+	if cfg.LogFilePath() == "" {
 		return buildLoggerWithStatusWriter(cfg, flags, statusWriter), nil, nil
 	}
 

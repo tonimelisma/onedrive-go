@@ -223,10 +223,6 @@ func (s *SyncStore) RecordRetryWorkFailure(
 	if _, valueErr := failure.Work.ActionType.Value(); valueErr != nil {
 		return nil, fmt.Errorf("syncstore: record retry_work failure for %s: invalid action type: %w", failure.Work.Path, valueErr)
 	}
-	if delayFn == nil {
-		return nil, fmt.Errorf("syncstore: record retry_work failure for %s: retryable work requires delay function", failure.Work.Path)
-	}
-
 	tx, err := beginPerfTx(ctx, s.db)
 	if err != nil {
 		return nil, fmt.Errorf("syncstore: beginning retry_work failure transaction for %s: %w", failure.Work.Path, err)
@@ -578,10 +574,6 @@ type retryWorkScanner interface {
 }
 
 func scanRetryWorkRow(scanner retryWorkScanner, row *syncdomain.RetryWorkRow) error {
-	if row == nil {
-		return errors.New("syncstore: scanning retry_work row: nil destination")
-	}
-
 	var scopeKey, conditionType string
 	if err := scanner.Scan(
 		&row.Path,
@@ -627,7 +619,7 @@ func scanRetryWorkRows(rows *sql.Rows) ([]syncdomain.RetryWorkRow, error) {
 }
 
 func RetryConditionTypeForRow(row *syncdomain.RetryWorkRow) syncdomain.IssueType {
-	if row == nil || row.ScopeKey.IsZero() {
+	if row.ScopeKey.IsZero() {
 		return ""
 	}
 

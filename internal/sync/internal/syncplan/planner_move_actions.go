@@ -182,7 +182,7 @@ func composedRemoteEditDownload(
 	move *composedMove, node *moveNode, entry *syncdomain.BaselineEntry, remote *syncdomain.RemoteState,
 	viewAt func(string) *syncdomain.PathView,
 ) (syncdomain.Action, bool) {
-	if node == nil || move.remotePath != "" || node.paths[moveCoordLocal] != move.oldPath {
+	if move.remotePath != "" || node.paths[moveCoordLocal] != move.oldPath {
 		return syncdomain.Action{}, false
 	}
 	local := viewAt(move.oldPath).Local

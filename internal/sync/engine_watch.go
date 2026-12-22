@@ -287,7 +287,7 @@ func (rt *watchRuntime) bootstrapSync(ctx context.Context, mode syncdomain.SyncM
 	start := rt.deps.now()
 	rt.deps.logger.Info("bootstrap sync starting", slog.String("run_id", rt.runID), slog.String("mode", mode.String()))
 
-	if pipe == nil || pipe.bl == nil {
+	if pipe.bl == nil {
 		return errors.New("sync: bootstrap requires startup baseline")
 	}
 

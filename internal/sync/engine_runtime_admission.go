@@ -159,7 +159,7 @@ func (flow *engineFlow) persistHeldScopeDecision(
 	ta *syncdomain.TrackedAction,
 	decision *syncsched.Admission,
 ) error {
-	if ta == nil || decision == nil || decision.ScopeKey.IsZero() {
+	if decision == nil || decision.ScopeKey.IsZero() {
 		return nil
 	}
 

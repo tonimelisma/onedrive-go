@@ -93,9 +93,6 @@ func shortcutRootStateKeepsProtectedPaths(state ShortcutRootState) bool {
 }
 
 func NormalizeShortcutRootRecord(record *ShortcutRootRecord) ShortcutRootRecord {
-	if record == nil {
-		return ShortcutRootRecord{State: ShortcutRootStateActive}
-	}
 	normalized := *record
 	if normalized.LocalAlias == "" && normalized.RelativeLocalPath != "" {
 		normalized.LocalAlias = path.Base(normalized.RelativeLocalPath)
@@ -138,8 +135,8 @@ func protectedPathsForShortcutRoot(relativeLocalPath string, paths []string) []s
 }
 
 func shortcutRootRecordsEqual(a, b *ShortcutRootRecord) bool {
-	if a == nil || b == nil {
-		return a == nil && b == nil
+	if b == nil {
+		return false
 	}
 	normalizedA := NormalizeShortcutRootRecord(a)
 	normalizedB := NormalizeShortcutRootRecord(b)

@@ -301,7 +301,7 @@ func (cc *CLIContext) catchUpConfigFromFormerEmails(ctx context.Context) error {
 // check then refuses, multisync); the reload replaces the runner at once.
 // The watch itself is not told: it is the running watch.
 func (cc *CLIContext) tellRunningWatchOfEmailChange(ctx context.Context, result *config.EmailReconcileResult) {
-	if result == nil || !result.Changed() || cc.isWatchCommand {
+	if !result.Changed() || cc.isWatchCommand {
 		return
 	}
 
@@ -341,7 +341,7 @@ func (cc *CLIContext) reconcileGraphUser(
 }
 
 func (cc *CLIContext) applyEmailReconcileResult(result *config.EmailReconcileResult) {
-	if result == nil || !result.Changed() {
+	if !result.Changed() {
 		return
 	}
 

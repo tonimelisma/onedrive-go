@@ -23,10 +23,6 @@ func syncPauseDriveCommand(canonicalID driveid.CanonicalID) string {
 }
 
 func formatStartupResultMessage(result *multisync.MountStartupResult) string {
-	if result == nil {
-		return ""
-	}
-
 	switch result.Status {
 	case multisync.MountStartupRunnable:
 		return ""
@@ -94,7 +90,7 @@ func formatStateStoreIncompatibleMessage(identity *multisync.MountIdentity, err 
 		label = "managed child mount"
 	}
 	statePath := ""
-	if identity != nil && identity.MountID != "" {
+	if identity.MountID != "" {
 		statePath = config.MountStatePath(identity.MountID)
 	}
 	if statePath != "" {

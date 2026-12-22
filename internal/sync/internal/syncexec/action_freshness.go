@@ -463,9 +463,6 @@ func expectedRemoteIdentityPath(action *syncdomain.Action) string {
 }
 
 func localRowMatchesPlanned(row *syncdomain.LocalStateRow, planned *syncdomain.LocalState) bool {
-	if row == nil || planned == nil {
-		return row == nil && planned == nil
-	}
 	if row.ItemType != planned.ItemType {
 		return false
 	}
@@ -488,8 +485,8 @@ func localRowMatchesPlanned(row *syncdomain.LocalStateRow, planned *syncdomain.L
 // remoteRowMatchesPlanned reports whether a remote row still shows the item
 // the plan was made for.
 func remoteRowMatchesPlanned(row *syncdomain.RemoteStateRow, planned *syncdomain.RemoteState) bool {
-	if row == nil || planned == nil {
-		return row == nil && planned == nil
+	if planned == nil {
+		return false
 	}
 	if !remoteIdentityMatchesPlanned(row, planned) {
 		return false
@@ -507,8 +504,8 @@ func remoteRowMatchesPlannedForAction(action *syncdomain.Action, row *syncdomain
 }
 
 func remoteRowMatchesPostRemoteMoveTransfer(row *syncdomain.RemoteStateRow, planned *syncdomain.RemoteState) bool {
-	if row == nil || planned == nil {
-		return row == nil && planned == nil
+	if planned == nil {
+		return false
 	}
 	if !remoteIdentityMatchesPlannedExceptETag(row, planned) {
 		return false

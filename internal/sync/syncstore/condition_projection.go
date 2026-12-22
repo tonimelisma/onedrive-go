@@ -27,10 +27,6 @@ type storedConditionGroupKey struct {
 // block scopes, blocked retry rows, and held deletes into one raw grouped
 // view.
 func ProjectStoredConditionGroups(snapshot *DriveStatusSnapshot) []StoredConditionGroup {
-	if snapshot == nil {
-		return nil
-	}
-
 	blockedByScope := GroupBlockedRetryWork(snapshot.BlockedRetryWork)
 	groupIndex := make(map[storedConditionGroupKey]int)
 	groups := make([]StoredConditionGroup, 0, len(snapshot.ObservationIssues)+len(snapshot.BlockScopes)+1)
@@ -123,10 +119,6 @@ func ProjectStoredConditionGroups(snapshot *DriveStatusSnapshot) []StoredConditi
 // the run's own failed and left-for-next-sync counts already hold it. Held
 // deletes are a deliberate hold and are not read either.
 func (s *DriveStatusSnapshot) UnsyncedIssueCount() int {
-	if s == nil {
-		return 0
-	}
-
 	count := 0
 	for i := range s.ObservationIssues {
 		issue := &s.ObservationIssues[i]
@@ -143,10 +135,6 @@ func (s *DriveStatusSnapshot) UnsyncedIssueCount() int {
 // status lists them: the user's content, which keeps a local tree that would
 // be removed (Report.LocalTreeHolds).
 func (s *DriveStatusSnapshot) InterruptedRemovalCount() int {
-	if s == nil {
-		return 0
-	}
-
 	count := 0
 	for i := range s.ObservationIssues {
 		issue := &s.ObservationIssues[i]

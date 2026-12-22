@@ -433,9 +433,6 @@ func (s *SessionStore) deleteRecordForScope(root *fsroot.Root, name, mountID, lo
 }
 
 func sessionRecordMatchesScope(rec *SessionRecord, mountID, localRoot string) bool {
-	if rec == nil {
-		return false
-	}
 	if mountID != "" && rec.MountID == mountID {
 		return true
 	}

@@ -6,10 +6,6 @@ import (
 )
 
 func printDriveSyncSections(w io.Writer, indent string, ss *syncStateInfo) error {
-	if ss == nil {
-		return nil
-	}
-
 	if len(ss.Conditions) > 0 {
 		if err := writeln(w); err != nil {
 			return err

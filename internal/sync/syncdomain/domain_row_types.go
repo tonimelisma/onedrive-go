@@ -121,8 +121,8 @@ type RetryWorkRow struct {
 // A folder rebuilt with the same files gives each a new inode, and
 // requiring the old one superseded every move of them forever.
 func LocalRowIsBaselineItem(row *LocalStateRow, baseline *BaselineEntry) bool {
-	if row == nil || baseline == nil {
-		return row == nil && baseline == nil
+	if baseline == nil {
+		return false
 	}
 	if row.ItemType != baseline.ItemType {
 		return false

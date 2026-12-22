@@ -122,9 +122,6 @@ func applyShortcutRootSamePathReplacement(
 	byBinding map[string]ShortcutRootRecord,
 	next *ShortcutRootRecord,
 ) bool {
-	if next == nil {
-		return false
-	}
 	owner, found := samePathRetiringShortcutRoot(byBinding, next.RelativeLocalPath, next.BindingItemID)
 	if !found {
 		return false
@@ -152,9 +149,6 @@ func planShortcutRootRemoteUpsertForExisting(
 	existing *ShortcutRootRecord,
 	next *ShortcutRootRecord,
 ) ShortcutRootRecord {
-	if existing == nil || next == nil {
-		return ShortcutRootRecord{}
-	}
 	normalizedNext := NormalizeShortcutRootRecord(next)
 	transitioned := plannedShortcutRootTransition(existing,
 		shortcutRootEventRemoteUpsert,
@@ -334,9 +328,6 @@ func applyDuplicateShortcutTargetDetails(
 }
 
 func shortcutRootParticipatesInDuplicateTargetCheck(record *ShortcutRootRecord) bool {
-	if record == nil {
-		return false
-	}
 	normalized := NormalizeShortcutRootRecord(record)
 	if normalized.RemoteDriveID.IsZero() || normalized.RemoteItemID == "" {
 		return false
@@ -364,9 +355,6 @@ func shortcutRootParticipatesInDuplicateTargetCheck(record *ShortcutRootRecord) 
 }
 
 func upsertShortcutRootRecord(records map[string]ShortcutRootRecord, next *ShortcutRootRecord) bool {
-	if next == nil {
-		return false
-	}
 	normalized := NormalizeShortcutRootRecord(next)
 	current, found := records[normalized.BindingItemID]
 	if found && shortcutRootRecordsEqual(&current, &normalized) {

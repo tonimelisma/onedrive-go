@@ -15,10 +15,6 @@ func (rt *watchRuntime) handleWatchLocalObservationBatch(
 	ctx context.Context,
 	batch *syncobserve.LocalObservation,
 ) error {
-	if batch == nil {
-		return nil
-	}
-
 	dirty, err := rt.applyLocalObservationBatch(ctx, batch)
 	if err != nil {
 		return err

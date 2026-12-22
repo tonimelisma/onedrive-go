@@ -88,7 +88,7 @@ func attachDriveAuthProof(session interface {
 	SetAuthenticatedSuccessHooks(func(context.Context))
 }, recorder *authProofRecorder, account driveid.CanonicalID, proofSource string,
 ) {
-	if session == nil || recorder == nil || account.IsZero() {
+	if session == nil || account.IsZero() {
 		return
 	}
 

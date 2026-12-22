@@ -73,9 +73,6 @@ func shortcutRootWithTransition(
 	to ShortcutRootState,
 	detail string,
 ) (ShortcutRootRecord, error) {
-	if record == nil {
-		return ShortcutRootRecord{}, fmt.Errorf("invalid shared folder state change: %s has no record", event)
-	}
 	next := *record
 	if err := validateShortcutRootTransition(next.State, event, to); err != nil {
 		return next, err
@@ -95,9 +92,6 @@ func plannedShortcutRootTransition(
 	next, err := shortcutRootWithTransition(record, event, to, detail)
 	if err == nil {
 		return next
-	}
-	if record == nil {
-		return ShortcutRootRecord{State: ShortcutRootStateBlockedPath, BlockedDetail: err.Error()}
 	}
 	fallback := *record
 	fallback.State = normalizeShortcutRootState(fallback.State)

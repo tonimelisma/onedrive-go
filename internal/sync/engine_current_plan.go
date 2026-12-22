@@ -530,9 +530,6 @@ func (flow *engineFlow) buildCurrentPlanStage(
 	opts RunOptions,
 	observation *currentObservation,
 ) (*builtCurrentPlan, error) {
-	if observation == nil {
-		return nil, errors.New("sync: building current plan: missing observed state")
-	}
 	if err := ctx.Err(); err != nil {
 		return nil, fmt.Errorf("sync: building current plan from observed state: %w", err)
 	}
@@ -596,9 +593,6 @@ func (flow *engineFlow) reconcileRuntimeStateStage(
 	build *builtCurrentPlan,
 	observed syncstore.PassObservation,
 ) (*runtimePlan, error) {
-	if build == nil {
-		return nil, errors.New("sync: reconciling runtime state: missing current plan build")
-	}
 	if err := flow.reconcileRuntimeState(ctx, build.Plan, observed); err != nil {
 		return nil, err
 	}
@@ -626,10 +620,6 @@ func (flow *engineFlow) reconcileRuntimeStateStage(
 // keepBuiltCurrentPlan preserves the build-stage handoff without reconciling or
 // loading durable runtime state.
 func (flow *engineFlow) keepBuiltCurrentPlan(build *builtCurrentPlan) *runtimePlan {
-	if build == nil {
-		return nil
-	}
-
 	return &runtimePlan{builtCurrentPlan: *build}
 }
 

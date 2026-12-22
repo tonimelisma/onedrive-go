@@ -144,7 +144,7 @@ const syncCommandName = "sync"
 
 // isSyncWatchCommand reports `sync --watch`.
 func isSyncWatchCommand(cmd *cobra.Command) bool {
-	if cmd == nil || cmd.Name() != syncCommandName {
+	if cmd.Name() != syncCommandName {
 		return false
 	}
 	watch, err := cmd.Flags().GetBool("watch")

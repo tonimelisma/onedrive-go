@@ -77,7 +77,7 @@ func (s *shortcutRoots) acknowledgeChildFinalDrain(
 	if ctx == nil {
 		return syncshortcut.ShortcutChildWorkSnapshot{}, errors.New("sync: shortcut child drain ack context is required")
 	}
-	if s == nil || s.store == nil || s.namespaceID == "" {
+	if s.store == nil || s.namespaceID == "" {
 		return syncshortcut.ShortcutChildWorkSnapshot{}, nil
 	}
 	marked, err := s.store.MarkShortcutChildFinalDrainReleasePending(ctx, ack)
@@ -102,7 +102,7 @@ func (s *shortcutRoots) acknowledgeChildArtifactsPurged(
 	if ctx == nil {
 		return syncshortcut.ShortcutChildWorkSnapshot{}, errors.New("sync: shortcut child artifact cleanup ack context is required")
 	}
-	if s == nil || s.store == nil || s.namespaceID == "" {
+	if s.store == nil || s.namespaceID == "" {
 		return syncshortcut.ShortcutChildWorkSnapshot{}, nil
 	}
 	forgotten, err := s.store.AcknowledgeShortcutChildArtifactsPurged(ctx, ack)
@@ -127,7 +127,7 @@ func (s *shortcutRoots) acknowledgeChildArtifactsPurged(
 //   - the lookup failed: it is marked target-unavailable, which keeps local
 //     data until a later observation settles it.
 func (s *shortcutRoots) confirmShortcutCompleteOmissions(ctx context.Context, topology *syncshortcut.ShortcutTopologyBatch) error {
-	if s == nil || topology == nil || topology.Kind != syncshortcut.ShortcutTopologyObservationComplete || s.items == nil {
+	if s == nil || topology.Kind != syncshortcut.ShortcutTopologyObservationComplete || s.items == nil {
 		return nil
 	}
 	roots, err := s.store.ListShortcutRoots(ctx)
@@ -205,9 +205,6 @@ func ApplyShortcutChildRunCommandToEngineMountConfig(
 ) error {
 	if _, err := syncshortcut.ValidateShortcutChildRunCommand(command); err != nil {
 		return err
-	}
-	if cfg == nil {
-		return errors.New("sync: child engine mount config is required")
 	}
 	cfg.SyncRoot = command.Engine.LocalRoot
 	cfg.DriveID = driveid.New(command.Engine.RemoteDriveID)

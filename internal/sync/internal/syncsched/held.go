@@ -31,10 +31,6 @@ const (
 // retry-work key, for reason, under scope (zero for none) until nextRetry
 // (zero for none). Holding a key again replaces the earlier hold.
 func (s *Scheduler) Hold(ta *syncdomain.TrackedAction, reason HeldReason, scope syncdomain.ScopeKey, nextRetry time.Time) {
-	if ta == nil {
-		return
-	}
-
 	s.Finished(ta)
 	ta.AdmitAt = time.Time{}
 	key := syncdomain.RetryWorkKeyForAction(&ta.Action)

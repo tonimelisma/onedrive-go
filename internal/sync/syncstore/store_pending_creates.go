@@ -147,7 +147,7 @@ import (
 // its item ID: a retry after a 409 must not forget the placeholder
 // it is about to upload into.
 func (s *SyncStore) RecordPendingCreateIntent(ctx context.Context, pending *syncdomain.PendingCreate) error {
-	if pending == nil || pending.Path == "" {
+	if pending.Path == "" {
 		return errors.New("syncstore: recording a pending create intent: missing path")
 	}
 

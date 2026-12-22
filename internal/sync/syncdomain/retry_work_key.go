@@ -33,9 +33,5 @@ func RetryWorkKeyForAction(action *Action) RetryWorkKey {
 }
 
 func RetryWorkKeyForCompletion(completion *ActionCompletion) RetryWorkKey {
-	if completion == nil {
-		return RetryWorkKey{}
-	}
-
 	return retryWorkKey(completion.Path, completion.OldPath, completion.ActionType)
 }
