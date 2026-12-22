@@ -1063,8 +1063,8 @@ func TestRoot_AtomicWrite_ReportsDirectorySyncFailure(t *testing.T) {
 //
 // A filesystem that cannot fsync a directory (FUSE, SMB) answers EINVAL or
 // ENOTSUP. The rename has happened and the file's own bytes were synced, so
-// the write succeeds, as localpath.AtomicWrite does; any other failure of the
-// directory sync is still reported.
+// the write succeeds, and any other failure of the directory sync is still
+// reported.
 func TestRoot_AtomicWrite_ToleratesUnsupportedDirectorySync(t *testing.T) {
 	t.Parallel()
 

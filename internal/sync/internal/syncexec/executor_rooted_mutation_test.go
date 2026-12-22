@@ -26,7 +26,7 @@ const localpathImportPath = "github.com/tonimelisma/onedrive-go/internal/localpa
 func changingFunctions() map[string][]string {
 	return map[string][]string{
 		localpathImportPath: {
-			"AtomicWrite", "Chmod", "Chtimes", "CreateTemp", "MkdirAll", "MkdirTemp",
+			"Chmod", "Chtimes", "MkdirAll", "MkdirTemp",
 			"OpenFile", "Remove", "RemoveAll", "Rename", "WriteDisposableFile",
 		},
 		"os": {

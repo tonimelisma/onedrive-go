@@ -112,7 +112,7 @@ func (r *e2eTimingRecorder) record(event e2eTimingEvent) error {
 		return fmt.Errorf("marshal timing summary: %w", err)
 	}
 	summaryData = append(summaryData, '\n')
-	if err := localpath.AtomicWrite(r.summaryPath(), summaryData, 0o644, 0o755, ".timing-summary-*.tmp"); err != nil {
+	if err := localpath.WriteDisposableFile(r.summaryPath(), summaryData, 0o644); err != nil {
 		return fmt.Errorf("write timing summary: %w", err)
 	}
 

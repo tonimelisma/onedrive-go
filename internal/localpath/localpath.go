@@ -384,22 +384,6 @@ func SyncDir(path string) error {
 	return nil
 }
 
-// CreateTemp creates a new file in dir, named from pattern as os.CreateTemp
-// names it, and returns it open for reading and writing.
-func CreateTemp(dir, pattern string) (*os.File, error) {
-	abs, err := absolutePath(dir)
-	if err != nil {
-		return nil, err
-	}
-
-	file, err := os.CreateTemp(abs, pattern)
-	if err != nil {
-		return nil, failure("creating temp file in", dir, err, osErrorPath(err))
-	}
-
-	return file, nil
-}
-
 // MkdirTemp creates a new directory in dir, named from pattern as
 // os.MkdirTemp names it, and returns its path.
 func MkdirTemp(dir, pattern string) (string, error) {
@@ -480,90 +464,4 @@ func JoinOnOneLine(first, second error) error {
 	default:
 		return fmt.Errorf("%w; %w", first, second)
 	}
-}
-
-// AtomicWrite writes data to path via a temp file created in the target
-// directory, then fsyncs, closes, renames it into place and fsyncs the
-// directory (R-6.5.4): the rename is a directory update, and without the
-// second sync a crash can lose it after every byte reached the disk. A
-// directory sync the filesystem does not support is tolerated; any other
-// failure is reported, because success would claim a durability the
-// filesystem refused.
-func AtomicWrite(path string, data []byte, filePerm, dirPerm os.FileMode, pattern string) error {
-	return atomicWrite(path, data, filePerm, dirPerm, pattern, SyncDir)
-}
-
-// atomicWrite is AtomicWrite with the directory sync injectable: an fsync has
-// no observable effect, so tests prove it happened and that its failure is
-// reported through the seam.
-func atomicWrite(
-	path string, data []byte, filePerm, dirPerm os.FileMode, pattern string, syncDir func(dir string) error,
-) (err error) {
-	abs, err := absolutePath(path)
-	if err != nil {
-		return err
-	}
-
-	targetDir := filepath.Dir(abs)
-	if mkErr := os.MkdirAll(targetDir, dirPerm); mkErr != nil {
-		return failure("creating target directory", targetDir, mkErr, targetDir)
-	}
-
-	temp, err := os.CreateTemp(targetDir, pattern)
-	if err != nil {
-		return failure("creating temp file in", targetDir, err, osErrorPath(err))
-	}
-
-	tempPath := temp.Name()
-	defer func() {
-		if err == nil {
-			return
-		}
-		if removeErr := os.Remove(tempPath); removeErr != nil && !errors.Is(removeErr, os.ErrNotExist) {
-			err = JoinOnOneLine(err, failure("removing temp file", tempPath, removeErr, tempPath))
-		}
-	}()
-
-	if chmodErr := temp.Chmod(filePerm); chmodErr != nil {
-		return closeWithContext(temp, "setting temp file permissions", chmodErr)
-	}
-
-	if _, writeErr := temp.Write(data); writeErr != nil {
-		return closeWithContext(temp, "writing temp file", writeErr)
-	}
-
-	if syncErr := temp.Sync(); syncErr != nil {
-		return closeWithContext(temp, "syncing temp file", syncErr)
-	}
-
-	if closeErr := temp.Close(); closeErr != nil {
-		return fmt.Errorf("closing temp file: %w", closeErr)
-	}
-
-	// #nosec G703 -- tempPath is created in targetDir and abs is normalized by absolutePath.
-	if renameErr := os.Rename(tempPath, abs); renameErr != nil {
-		return failure("renaming temp file into", path, renameErr, tempPath, abs)
-	}
-
-	// The rename has happened, so the new contents are visible; this makes
-	// that visibility survive a crash. The temp file is gone, so the deferred
-	// cleanup has nothing to remove, and rewriting the same bytes is safe to
-	// retry.
-	if syncErr := syncDir(targetDir); syncErr != nil && !IsDirSyncUnsupported(syncErr) {
-		return fmt.Errorf("making %s durable: %w", path, syncErr)
-	}
-
-	return nil
-}
-
-// closeWithContext closes temp after action failed with cause and returns
-// that failure, joined with the close failure, if any.
-func closeWithContext(temp *os.File, action string, cause error) error {
-	closeErr := temp.Close()
-	baseErr := fmt.Errorf("%s: %w", action, cause)
-	if closeErr != nil {
-		return JoinOnOneLine(baseErr, fmt.Errorf("closing temp file: %w", closeErr))
-	}
-
-	return baseErr
 }
