@@ -931,6 +931,13 @@ file of that new folder, `a` waited for it, the folder for `p`'s move, and the
 move for `a`, a cycle dropped on every pass
 (`TestPlannerPairs_ACreateInAFolderMovingBackLandsInIt`,
 `TestRunOnce_AFileOneDriveMadeInAFolderMovingBackLandsInIt`).
+Nor does a move that runs inside a folder before that folder's own move carries
+both on wait for a folder create at the folder's path
+(`landsInAFolderAMoveCarries`). Here `docs` moved into `photos`, a new `docs` was
+made, `photos` moved into it and a new `photos` was made: on OneDrive `docs`
+lands in the old `photos`, while the new one waits for that folder to leave
+(`TestPlannerPairs_FoldersMovedIntoEachOtherAndMadeAgainConverge`,
+`TestRunOnce_FoldersMovedIntoEachOtherAndMadeAgainHereMoveOnOneDrive`).
 The same rotation made here is replayed on OneDrive the same way, the
 entry's remote move carrying `MovedLocalPath`, where this computer holds it,
 since OneDrive too refuses a move onto a name a sibling holds

@@ -2754,3 +2754,28 @@ func TestPlannerPairs_ARotationThroughNestingHereWithAFileMovedInside(t *testing
 		},
 	})
 }
+
+// Validates: R-2.17.6
+//
+// Each side in turn moves p into x as x/p, makes a new p, moves x into it as
+// p/x and makes a new x. The other side moves p into x before x leaves; read
+// as landing in the new x, it closed a cycle with x's move and both creates.
+func TestPlannerPairs_FoldersMovedIntoEachOtherAndMadeAgainConverge(t *testing.T) {
+	t.Parallel()
+
+	edits := []exEdit{
+		{kind: exMoveFolder, from: "p", to: "x/p"},
+		{kind: exMakeFolder, to: "p"},
+		{kind: exMoveFolder, from: "x", to: "p/x"},
+		{kind: exMakeFolder, to: "x"},
+	}
+	for name, pair := range map[string]*exPair{
+		"here":        {start: exStartNamed(t, "synced"), local: edits},
+		"on OneDrive": {start: exStartNamed(t, "synced"), remote: edits},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			requirePairKeepsEveryInvariant(t, pair)
+		})
+	}
+}
