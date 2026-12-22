@@ -95,13 +95,13 @@ func loadStatusLiveOverlay(
 
 	for i := range snapshot.Accounts {
 		entry := &snapshot.Accounts[i]
-		if entry.SavedLoginReason != "" || entry.RepresentativeTokenID.IsZero() {
+		if entry.SavedLoginReason != "" {
 			logger.Debug("status: account not asked for live details: it has no usable saved login",
 				"account", entry.Email, "reason", string(entry.SavedLoginReason))
 			continue
 		}
 
-		tokenPath := config.DriveTokenPath(entry.RepresentativeTokenID)
+		tokenPath := config.DriveTokenPath(entry.AccountCanonicalID)
 		if tokenPath == "" {
 			continue
 		}
@@ -114,7 +114,7 @@ func loadStatusLiveOverlay(
 			}, true
 			continue
 		}
-		attachAccountAuthProof(client, recorder, entry.RepresentativeTokenID, "status")
+		attachAccountAuthProof(client, recorder, entry.AccountCanonicalID, "status")
 
 		hasOverlay[i] = true
 		wg.Go(func() {
@@ -143,7 +143,7 @@ func loadStatusLiveOverlay(
 	overlays := make(map[string]statusAccountLiveOverlay, len(snapshot.Accounts))
 	for i := range snapshot.Accounts {
 		if hasOverlay[i] {
-			overlays[accountViewKey(&snapshot.Accounts[i])] = results[i]
+			overlays[snapshot.Accounts[i].AccountCanonicalID.String()] = results[i]
 		}
 	}
 
@@ -222,7 +222,7 @@ func statusConfiguredDriveOverlay(
 	if err != nil {
 		if errors.Is(err, graph.ErrUnauthorized) {
 			return statusAccountLiveOverlay{
-				AuthHealth: markStatusAccountSignInRequired(ctx, entry.RepresentativeTokenID, err, logger),
+				AuthHealth: markStatusAccountSignInRequired(ctx, entry.AccountCanonicalID, err, logger),
 			}, nil
 		}
 
@@ -240,7 +240,7 @@ func statusConfiguredDriveOverlay(
 		drive, found, err := fetchConfiguredStatusDrive(ctx, client, snapshot.Stored, cid)
 		if err != nil {
 			if errors.Is(err, graph.ErrUnauthorized) {
-				overlay.AuthHealth = markStatusAccountSignInRequired(ctx, entry.RepresentativeTokenID, err, logger)
+				overlay.AuthHealth = markStatusAccountSignInRequired(ctx, entry.AccountCanonicalID, err, logger)
 				return overlay, nil
 			}
 			if ctx.Err() != nil {

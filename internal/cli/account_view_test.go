@@ -54,7 +54,7 @@ func TestBuildAccountViews_ConfiguredAccountWithUsableSavedLoginIsReady(t *testi
 	stored, err := config.LoadCatalog()
 	require.NoError(t, err)
 
-	views, err := buildAccountViews(t.Context(), cfg, stored, testDriveLogger(t))
+	views, err := buildAccountViews(cfg, stored, testDriveLogger(t))
 	require.NoError(t, err)
 	entry := requireAccountViewByEmail(t, views, "ready@example.com")
 
@@ -78,7 +78,7 @@ func TestBuildAccountViews_OrphanedProfileWithoutTokenRequiresAuthentication(t *
 	stored, err := config.LoadCatalog()
 	require.NoError(t, err)
 
-	views, err := buildAccountViews(t.Context(), config.DefaultConfig(), stored, testDriveLogger(t))
+	views, err := buildAccountViews(config.DefaultConfig(), stored, testDriveLogger(t))
 	require.NoError(t, err)
 	entry := requireAccountViewByEmail(t, views, "orphan@example.com")
 
@@ -98,7 +98,7 @@ func TestBuildAccountViews_TokenBackedCatalogAccountIsIncluded(t *testing.T) {
 	stored, err := config.LoadCatalog()
 	require.NoError(t, err)
 
-	views, err := buildAccountViews(t.Context(), config.DefaultConfig(), stored, testDriveLogger(t))
+	views, err := buildAccountViews(config.DefaultConfig(), stored, testDriveLogger(t))
 	require.NoError(t, err)
 	entry := requireAccountViewByEmail(t, views, "discovered@contoso.com")
 
@@ -117,7 +117,7 @@ func TestBuildAccountViews_StateDBWithoutCatalogIsExcluded(t *testing.T) {
 	stored, err := config.LoadCatalog()
 	require.NoError(t, err)
 
-	views, err := buildAccountViews(t.Context(), config.DefaultConfig(), stored, testDriveLogger(t))
+	views, err := buildAccountViews(config.DefaultConfig(), stored, testDriveLogger(t))
 	require.NoError(t, err)
 	assert.Empty(t, views)
 }
@@ -138,7 +138,7 @@ func TestBuildAccountViews_PersistedAuthScopeWinsOnlyWhenSavedLoginIsOtherwiseUs
 	stored, err := config.LoadCatalog()
 	require.NoError(t, err)
 
-	views, err := buildAccountViews(t.Context(), config.DefaultConfig(), stored, testDriveLogger(t))
+	views, err := buildAccountViews(config.DefaultConfig(), stored, testDriveLogger(t))
 	require.NoError(t, err)
 
 	usable := requireAccountViewByEmail(t, views, "usable@example.com")
@@ -175,7 +175,7 @@ func TestBuildAccountViews_TwoAccountsAtOneAddressHaveAViewEach(t *testing.T) {
 			stored, err := config.LoadCatalog()
 			require.NoError(t, err)
 
-			views, err := buildAccountViews(t.Context(), config.DefaultConfig(), stored, testDriveLogger(t))
+			views, err := buildAccountViews(config.DefaultConfig(), stored, testDriveLogger(t))
 			require.NoError(t, err)
 			require.Len(t, views, 2, "one view per account")
 
@@ -183,8 +183,7 @@ func TestBuildAccountViews_TwoAccountsAtOneAddressHaveAViewEach(t *testing.T) {
 				entry := views[i]
 				account := []driveid.CanonicalID{business, personal}[i]
 				assert.Equal(t, account, entry.AccountCanonicalID, "views sort by address, then canonical ID")
-				assert.Equal(t, account, entry.RepresentativeTokenID, "each view signs in as its own account")
-				assert.Equal(t, []driveid.CanonicalID{account}, entry.TokenDriveIDs)
+				assert.Equal(t, account, entry.AccountCanonicalID, "each view signs in as its own account")
 				assert.Equal(t, account.DriveType(), entry.DriveType)
 				assert.Equal(t, account.DriveType()+" user", entry.DisplayName)
 				if account == marked {
@@ -217,7 +216,7 @@ func TestStatus_TwoAccountsAtOneAddressAreTwoRowsAndTwoAuthEntries(t *testing.T)
 	}
 	stored, err := config.LoadCatalog()
 	require.NoError(t, err)
-	views, err := buildAccountViews(t.Context(), config.DefaultConfig(), stored, testDriveLogger(t))
+	views, err := buildAccountViews(config.DefaultConfig(), stored, testDriveLogger(t))
 	require.NoError(t, err)
 
 	accounts := buildStatusAccountsFromViews(t.Context(), config.DefaultConfig(), nil, views, &mockSyncStateQuerier{})

@@ -1452,7 +1452,7 @@ as absent made an unreadable data directory look like one with no login
 ("Run 'onedrive-go login'"), no state database ("Not synced yet") and nothing
 to add (`drive add`: "no token file"). The callers: status renders the drive
 unavailable; `inspectSavedLogin` reports `saved_login_unreadable`;
-`findTokenFallback`, `drive add`, `drive list` (`annotateStateDB`) and
+`drive add`, `drive list` (`annotateStateDB`) and
 `logout --purge` return the error. Token and state-database discovery in
 `config` follows the same rule for the directory listing itself: a data
 directory that does not exist yet has nothing in it, one that cannot be read is

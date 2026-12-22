@@ -2,7 +2,6 @@ package cli
 
 import (
 	"cmp"
-	"context"
 	"fmt"
 	"log/slog"
 	"slices"
@@ -13,7 +12,10 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
 )
 
+// accountView is one catalog account, as buildAccountViews projects it.
 type accountView struct {
+	// AccountCanonicalID names the account, and with it the one saved login
+	// the account has.
 	AccountCanonicalID    driveid.CanonicalID
 	Email                 string
 	DriveType             string
@@ -21,8 +23,6 @@ type accountView struct {
 	OrgName               string
 	Configured            bool
 	ConfiguredDriveIDs    []driveid.CanonicalID
-	TokenDriveIDs         []driveid.CanonicalID
-	RepresentativeTokenID driveid.CanonicalID
 	StateDBCount          int
 	SavedLoginReason      authstate.Reason
 	AuthRequirementReason authstate.Reason
@@ -39,7 +39,6 @@ type accountView struct {
 // saved-login checks below would otherwise describe a directory nobody read
 // as one with nothing in it.
 func buildAccountViews(
-	ctx context.Context,
 	cfg *config.Config,
 	stored *config.Catalog,
 	logger *slog.Logger,
@@ -65,21 +64,12 @@ func buildAccountViews(
 	result := make([]accountView, 0, len(views))
 	for _, view := range views {
 		slices.SortFunc(view.ConfiguredDriveIDs, compareCanonicalID)
-		slices.SortFunc(view.TokenDriveIDs, compareCanonicalID)
-
-		view.RepresentativeTokenID = representativeTokenID(view.TokenDriveIDs)
-		if view.DriveType == "" {
-			view.DriveType = accountViewDriveType(view)
-		}
-		if view.DisplayName == "" && view.OrgName == "" {
-			view.DisplayName, view.OrgName = accountViewNames(view, logger)
-		}
 		statePaths, err := accountStateDBs(view, accountsAtAddress[view.Email] > 1, stored, logger)
 		if err != nil {
 			return nil, err
 		}
 		view.StateDBCount = len(statePaths)
-		view.SavedLoginReason = inspectSavedLogin(ctx, view.Email, accountViewAllDriveIDs(view), logger)
+		view.SavedLoginReason = inspectSavedLogin(view.AccountCanonicalID, logger)
 		view.AuthHealth = evaluateAccountViewAuth(view.SavedLoginReason, view.AuthRequirementReason)
 
 		result = append(result, *view)
@@ -88,18 +78,8 @@ func buildAccountViews(
 	return result, nil
 }
 
-// accountViewKey is the key of an account's view: its canonical ID, or its
-// address for a catalog account that holds none.
-func accountViewKey(view *accountView) string {
-	if !view.AccountCanonicalID.IsZero() {
-		return view.AccountCanonicalID.String()
-	}
-
-	return view.Email
-}
-
 // populateStoredAccounts makes one view per catalog account, keyed by
-// accountViewKey, with the account's names, drive type, sign-in requirement
+// its canonical ID, with the account's names, drive type, sign-in requirement
 // and its own saved login.
 func populateStoredAccounts(stored *config.Catalog) map[string]*accountView {
 	byKey := make(map[string]*accountView, len(stored.Accounts))
@@ -109,18 +89,21 @@ func populateStoredAccounts(stored *config.Catalog) map[string]*accountView {
 			continue
 		}
 
-		view := &accountView{
+		// The catalog's keys are its accounts' canonical IDs, checked as it
+		// is read (config.Catalog).
+		accountCID, hasID := account.ID()
+		if !hasID {
+			continue
+		}
+
+		byKey[accountCID.String()] = &accountView{
+			AccountCanonicalID:    accountCID,
 			Email:                 account.Email,
-			DriveType:             account.DriveType,
+			DriveType:             cmp.Or(account.DriveType, accountCID.DriveType()),
 			DisplayName:           account.DisplayName,
 			OrgName:               account.OrgName,
 			AuthRequirementReason: account.AuthRequirementReason,
 		}
-		if accountCID, hasID := account.ID(); hasID {
-			view.AccountCanonicalID = accountCID
-			view.TokenDriveIDs = []driveid.CanonicalID{accountCID}
-		}
-		byKey[accountViewKey(view)] = view
 	}
 
 	return byKey
@@ -150,7 +133,7 @@ func populateConfiguredAccountViews(byKey map[string]*accountView, cfg *config.C
 		}
 
 		view.Configured = true
-		view.ConfiguredDriveIDs = appendUniqueCanonicalID(view.ConfiguredDriveIDs, cid)
+		view.ConfiguredDriveIDs = append(view.ConfiguredDriveIDs, cid)
 	}
 }
 
@@ -170,7 +153,7 @@ func accountStateDBs(
 	if err != nil {
 		return nil, fmt.Errorf("discover state databases for %s: %w", view.Email, err)
 	}
-	if !sharedAddress || view.AccountCanonicalID.IsZero() {
+	if !sharedAddress {
 		return paths, nil
 	}
 
@@ -251,109 +234,26 @@ func searchableBusinessTokenIDs(views []accountView, account *accountTarget) []d
 		if view.AuthHealth.State == authstate.StateAuthenticationRequired {
 			continue
 		}
-		if view.RepresentativeTokenID.IsZero() {
-			continue
-		}
-
-		result = append(result, view.RepresentativeTokenID)
+		result = append(result, view.AccountCanonicalID)
 	}
 
 	slices.SortFunc(result, compareCanonicalID)
 	return result
 }
 
-func accountViewTokenIDs(views []accountView) []driveid.CanonicalID {
-	var result []driveid.CanonicalID
-
+// accountIDs lists the canonical IDs of the views' accounts, sorted.
+func accountIDs(views []accountView) []driveid.CanonicalID {
+	ids := make([]driveid.CanonicalID, 0, len(views))
 	for i := range views {
-		view := &views[i]
-		if view.RepresentativeTokenID.IsZero() {
-			continue
-		}
-		result = appendUniqueCanonicalID(result, view.RepresentativeTokenID)
+		ids = append(ids, views[i].AccountCanonicalID)
 	}
 
-	slices.SortFunc(result, compareCanonicalID)
-	return result
-}
-
-func appendUniqueCanonicalID(ids []driveid.CanonicalID, cid driveid.CanonicalID) []driveid.CanonicalID {
-	for _, existing := range ids {
-		if existing == cid {
-			return ids
-		}
-	}
-
-	return append(ids, cid)
+	slices.SortFunc(ids, compareCanonicalID)
+	return ids
 }
 
 func compareCanonicalID(a, b driveid.CanonicalID) int {
 	return cmp.Compare(a.String(), b.String())
-}
-
-func representativeTokenID(ids []driveid.CanonicalID) driveid.CanonicalID {
-	return canonicalIDForToken("", ids)
-}
-
-func accountDriveType(ids []driveid.CanonicalID) string {
-	for _, cid := range ids {
-		if !cid.IsSharePoint() {
-			return cid.DriveType()
-		}
-	}
-	if len(ids) == 0 {
-		return ""
-	}
-	return ids[0].DriveType()
-}
-
-func accountViewDriveType(view *accountView) string {
-	switch {
-	case !view.AccountCanonicalID.IsZero():
-		return view.AccountCanonicalID.DriveType()
-	case len(view.ConfiguredDriveIDs) > 0:
-		return accountDriveType(view.ConfiguredDriveIDs)
-	case len(view.TokenDriveIDs) > 0:
-		return accountDriveType(view.TokenDriveIDs)
-	default:
-		return ""
-	}
-}
-
-func accountViewNames(view *accountView, logger *slog.Logger) (string, string) {
-	driveIDs := accountViewPreferredDriveIDs(view)
-	if len(driveIDs) == 0 {
-		return "", ""
-	}
-
-	displayName, orgName := readAccountMeta(view.Email, driveIDs, logger)
-	return displayName, orgName
-}
-
-func accountViewPreferredDriveIDs(view *accountView) []driveid.CanonicalID {
-	switch {
-	case len(view.ConfiguredDriveIDs) > 0:
-		return view.ConfiguredDriveIDs
-	case len(view.TokenDriveIDs) > 0:
-		return view.TokenDriveIDs
-	default:
-		return nil
-	}
-}
-
-func accountViewAllDriveIDs(view *accountView) []driveid.CanonicalID {
-	ids := make([]driveid.CanonicalID, 0, len(view.ConfiguredDriveIDs)+len(view.TokenDriveIDs)+1)
-	if !view.AccountCanonicalID.IsZero() {
-		ids = appendUniqueCanonicalID(ids, view.AccountCanonicalID)
-	}
-	for _, cid := range view.ConfiguredDriveIDs {
-		ids = appendUniqueCanonicalID(ids, cid)
-	}
-	for _, cid := range view.TokenDriveIDs {
-		ids = appendUniqueCanonicalID(ids, cid)
-	}
-
-	return ids
 }
 
 func evaluateAccountViewAuth(savedLoginReason, authRequirementReason authstate.Reason) authstate.Health {

@@ -129,63 +129,6 @@ func TestDrivesForAccount(t *testing.T) {
 	assert.Contains(t, drives, driveid.MustCanonicalID("sharepoint:alice@example.com:marketing:Docs"))
 }
 
-func TestFindTokenFallback(t *testing.T) {
-	// findTokenFallback probes the data directory for existing token files,
-	// so the test gives it an empty one of its own.
-	setTestDriveHome(t)
-
-	// With no token files on disk, should default to personal.
-	got, err := findTokenFallback("nobody@example.com", slog.Default())
-	require.NoError(t, err)
-	assert.Equal(t, driveid.MustCanonicalID("personal:nobody@example.com"), got)
-}
-
-func writeTokenFallbackFixture(t *testing.T, tokenID driveid.CanonicalID) {
-	t.Helper()
-
-	tokenPath := config.DriveTokenPath(tokenID)
-	if tokenPath == "" {
-		t.Skip("cannot determine token path on this platform")
-	}
-
-	require.NoError(t, os.MkdirAll(filepath.Dir(tokenPath), 0o700))
-	require.NoError(t, os.WriteFile(tokenPath, []byte("{}"), 0o600))
-	t.Cleanup(func() { removeTestPath(t, tokenPath) })
-}
-
-func TestFindTokenFallback_ExistingToken(t *testing.T) {
-	// The fixture writes a token file, so it must land in the test's own data
-	// directory and never in the one the shell's environment names.
-	setTestDriveHome(t)
-
-	tests := []struct {
-		name    string
-		account string
-		tokenID driveid.CanonicalID
-	}{
-		{
-			name:    "PersonalExists",
-			account: "test-fallback@example.com",
-			tokenID: driveid.MustCanonicalID("personal:test-fallback@example.com"),
-		},
-		{
-			name:    "BusinessExists",
-			account: "test-fallback-biz@example.com",
-			tokenID: driveid.MustCanonicalID("business:test-fallback-biz@example.com"),
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			writeTokenFallbackFixture(t, tt.tokenID)
-
-			got, err := findTokenFallback(tt.account, slog.Default())
-			require.NoError(t, err)
-			assert.Equal(t, tt.tokenID, got)
-		})
-	}
-}
-
 func TestPrintLoginSuccess_DoesNotPanic(t *testing.T) {
 	// Verify the print functions don't panic with various inputs.
 	var buf bytes.Buffer
@@ -496,13 +439,13 @@ func TestOpenBrowser_CommandStartFailure(t *testing.T) {
 
 // resolveLogoutAccount is logout's account choice without --account, from the
 // catalog on disk.
-func resolveLogoutAccount(ctx context.Context, cfg *config.Config, purge bool, logger *slog.Logger) (string, error) {
+func resolveLogoutAccount(cfg *config.Config, purge bool, logger *slog.Logger) (string, error) {
 	stored, err := config.LoadCatalog()
 	if err != nil {
 		return "", fmt.Errorf("loading catalog: %w", err)
 	}
 
-	return resolveLogoutAccountWithCatalog(ctx, cfg, stored, "", purge, logger)
+	return resolveLogoutAccountWithCatalog(cfg, stored, "", purge, logger)
 }
 
 // Validates: R-3.1.4
@@ -520,7 +463,7 @@ func TestResolveLogoutAccount_PurgeAutoSelectsSingleKnownAccountWithoutSavedLogi
 	cfg := config.DefaultConfig()
 	logger := slog.Default()
 
-	email, err := resolveLogoutAccount(t.Context(), cfg, true, logger)
+	email, err := resolveLogoutAccount(cfg, true, logger)
 	require.NoError(t, err)
 	assert.Equal(t, "alice@outlook.com", email)
 }
@@ -539,7 +482,7 @@ func TestResolveLogoutAccount_PlainLogoutRequiresUsableSavedLogin(t *testing.T) 
 	cfg := config.DefaultConfig()
 	logger := slog.Default()
 
-	_, err := resolveLogoutAccount(t.Context(), cfg, false, logger)
+	_, err := resolveLogoutAccount(cfg, false, logger)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "no accounts with saved logins are available for plain logout")
 	assert.Contains(t, err.Error(), "alice@outlook.com")
@@ -554,7 +497,7 @@ func TestResolveLogoutAccount_AutoSelectsSingleKnownAccountWithUsableSavedLogin(
 	cfg := config.DefaultConfig()
 	logger := slog.Default()
 
-	email, err := resolveLogoutAccount(t.Context(), cfg, false, logger)
+	email, err := resolveLogoutAccount(cfg, false, logger)
 	require.NoError(t, err)
 	assert.Equal(t, "alice@outlook.com", email)
 }
@@ -569,7 +512,7 @@ func TestResolveLogoutAccount_MultipleUsableSavedLoginsRequireAccount(t *testing
 	cfg := config.DefaultConfig()
 	logger := slog.Default()
 
-	_, err := resolveLogoutAccount(t.Context(), cfg, false, logger)
+	_, err := resolveLogoutAccount(cfg, false, logger)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "multiple accounts with saved logins")
 	assert.Contains(t, err.Error(), "alice@outlook.com")
@@ -607,7 +550,7 @@ func TestCatalogAuthRequirements_FindsOfflineAuthRequiredAccounts(t *testing.T) 
 	stored, err := config.LoadCatalog()
 	require.NoError(t, err)
 
-	views, err := buildAccountViews(t.Context(), cfg, stored, logger)
+	views, err := buildAccountViews(cfg, stored, logger)
 	require.NoError(t, err)
 	authRequired := accountViewAuthRequirements(views, func(accountView) bool {
 		return true

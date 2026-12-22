@@ -43,7 +43,7 @@ func loadAccountViewSnapshot(ctx context.Context, cc *CLIContext) (accountViewSn
 		config.LogWarnings(cc.CfgPath, warnings, logger)
 	}
 
-	accounts, err := buildAccountViews(ctx, validated.Config, validated.Catalog, logger)
+	accounts, err := buildAccountViews(validated.Config, validated.Catalog, logger)
 	if err != nil {
 		return accountViewSnapshot{}, fmt.Errorf("loading accounts: %w", err)
 	}
@@ -173,7 +173,7 @@ func loadDriveListSnapshot(
 	}
 	discoveryFailed := []func(){
 		func() {
-			for _, tokenCID := range accountViewTokenIDs(viewSnapshot.Accounts) {
+			for _, tokenCID := range accountIDs(viewSnapshot.Accounts) {
 				discoveredDegraded = append(discoveredDegraded,
 					tokenDriveCatalogDegradedNotice(viewSnapshot.Accounts, tokenCID, logger))
 			}

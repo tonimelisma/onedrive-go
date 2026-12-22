@@ -825,7 +825,7 @@ func loadDefaultAccountViews(t *testing.T) []accountView {
 
 	stored, err := config.LoadCatalog()
 	require.NoError(t, err)
-	views, err := buildAccountViews(t.Context(), config.DefaultConfig(), stored, testDriveLogger(t))
+	views, err := buildAccountViews(config.DefaultConfig(), stored, testDriveLogger(t))
 	require.NoError(t, err)
 	return views
 }

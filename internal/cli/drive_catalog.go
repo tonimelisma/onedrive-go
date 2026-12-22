@@ -118,7 +118,7 @@ func discoverAvailableDrives(
 	recorder *authProofRecorder,
 	runtime *driveops.SessionRuntime,
 ) ([]driveListEntry, []accountAuthRequirement, []accountDegradedNotice, sharePointGaps) {
-	tokens := accountViewTokenIDs(accounts)
+	tokens := accountIDs(accounts)
 	if len(tokens) == 0 {
 		return nil, nil, nil, sharePointGaps{}
 	}
@@ -265,7 +265,7 @@ func tokenDriveCatalogDegradedNotice(
 
 	return driveCatalogDegradedNotice(
 		tokenCID.Email(),
-		readAccountDisplayName(tokenCID.Email(), []driveid.CanonicalID{tokenCID}, logger),
+		accountDisplayName(tokenCID, logger),
 		tokenCID.DriveType(),
 	)
 }
@@ -330,7 +330,7 @@ func tokenAuthRequirement(
 ) accountAuthRequirement {
 	return authRequirement(
 		tokenCID.Email(),
-		readAccountDisplayName(tokenCID.Email(), []driveid.CanonicalID{tokenCID}, logger),
+		accountDisplayName(tokenCID, logger),
 		tokenCID.DriveType(),
 		stateDBCountForEmail(tokenCID.Email(), logger),
 		authstate.RequiredHealth(signInFailureReason(err)),
