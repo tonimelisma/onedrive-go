@@ -277,7 +277,7 @@ func TestUploadNewFile_ConflictNeverClaimsAFileThatIsNotItsOwnEmptyCreate(t *tes
 			local := syncfixture.WriteExecTestFile(t, syncRoot, "doc.txt", "my words\n")
 			if tc.priorIntent {
 				require.NoError(t, store.RecordPendingCreateIntent(t.Context(), &syncdomain.PendingCreate{
-					DriveID: remote.driveID, Path: "doc.txt", ParentID: syncexec.GraphRootID,
+					Path: "doc.txt", ParentID: syncexec.GraphRootID,
 				}))
 			}
 			clock = retriedAt

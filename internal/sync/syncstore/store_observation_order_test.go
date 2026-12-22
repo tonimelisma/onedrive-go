@@ -292,7 +292,7 @@ func TestCommitObservation_UnplacedChildOfAParkedFolderFollowsTheFolder(t *testi
 	// create remembers the empty placeholder's eTag.
 	_, err := mgr.db.ExecContext(t.Context(), `
 		INSERT INTO baseline (item_id, path, parent_id, item_type, remote_size) VALUES ('c', 'P/c.txt', 'p', 'file', 5);
-		INSERT INTO pending_creates (item_id, drive_id, path, parent_id, created_etag) VALUES ('c', '', 'P/c.txt', 'p', 'placeholder-etag')`)
+		INSERT INTO pending_creates (item_id, path, parent_id) VALUES ('c', 'P/c.txt', 'p')`)
 	require.NoError(t, err)
 
 	stalePlaceholder := obsFile("c", "Q/c.txt")

@@ -34,8 +34,8 @@ func (s *SyncStore) recordDeleteLedgerTx(ctx context.Context, tx sqlTxRunner, o 
 	}
 	now := s.nowFunc()
 	if _, err := tx.ExecContext(ctx,
-		`INSERT OR REPLACE INTO delete_ledger (side, path, item_id, committed_at) VALUES (?, ?, ?, ?)`,
-		string(side), o.Path, o.ItemID, syncdomain.StoredTimeNano(now),
+		`INSERT OR REPLACE INTO delete_ledger (side, path, committed_at) VALUES (?, ?, ?)`,
+		string(side), o.Path, syncdomain.StoredTimeNano(now),
 	); err != nil {
 		return fmt.Errorf("syncstore: recording delete of %s in the delete ledger: %w", o.Path, err)
 	}

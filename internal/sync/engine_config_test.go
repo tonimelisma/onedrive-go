@@ -365,7 +365,7 @@ func TestEngine_StoreAndExecutorTellTheEngineClocksTime(t *testing.T) {
 	// The store dates what it records by the engine clock: a create intent
 	// recorded now carries the manual clock's time.
 	require.NoError(t, eng.baseline.RecordPendingCreateIntent(t.Context(), &syncdomain.PendingCreate{
-		DriveID: driveid.New(syncfixture.EngineTestDriveID), Path: "clock.txt", ParentID: "root",
+		Path: "clock.txt", ParentID: "root",
 	}))
 	intent, found, err := eng.baseline.PendingCreateAt(t.Context(), "clock.txt")
 	require.NoError(t, err)

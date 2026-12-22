@@ -91,7 +91,7 @@ func TestObservationCommit_ScansNoTablePerWindow(t *testing.T) {
 		"twin shadows": {sql: sqlListRemoteTwinShadows, plan: "USING COVERING INDEX idx_remote_state_twin_shadows"},
 		"parked rows": {
 			sql: sqlFirstParkedRemoteRow, args: []any{lo, hi},
-			plan: "SEARCH remote_state USING COVERING INDEX idx_remote_state_path",
+			plan: "SEARCH remote_state USING COVERING INDEX sqlite_autoindex_remote_state_2",
 		},
 	} {
 		assert.Contains(t, queryPlan(t, store, query.sql, query.args...), query.plan, name)

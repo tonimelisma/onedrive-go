@@ -29,7 +29,7 @@ func TestRunOnce_EmptyItemACrashLeftUnrecordedIsFinishedNotConflicted(t *testing
 	remote.addFile(t, "orphan", "root", "doc.txt", "")
 	eng, syncRoot := newTestEngine(t, remote.client(t))
 	require.NoError(t, eng.baseline.RecordPendingCreateIntent(t.Context(), &syncdomain.PendingCreate{
-		DriveID: driveid.New(syncfixture.EngineTestDriveID), Path: "doc.txt", ParentID: "root",
+		Path: "doc.txt", ParentID: "root",
 	}))
 	require.NoError(t, os.WriteFile(filepath.Join(syncRoot, "doc.txt"), []byte("the user's content\n"), 0o600))
 
@@ -104,7 +104,7 @@ func TestRunOnce_EmptyItemOfAKilledCreateWhoseFileWasDeletedIsRemoved(t *testing
 	runScenarioPass(t, h.eng)
 
 	require.NoError(t, h.eng.baseline.RecordPendingCreateIntent(t.Context(), &syncdomain.PendingCreate{
-		DriveID: driveid.New(syncfixture.EngineTestDriveID), Path: "doc.txt", ParentID: "root",
+		Path: "doc.txt", ParentID: "root",
 	}))
 	remote.mu.Lock()
 	remote.addFile(t, "orphan", "root", "doc.txt", "")
@@ -138,7 +138,7 @@ func TestWatchRuntime_ReplanKeepsAFreshCreateIntentForTheBatchThatShowsItsFile(t
 	runScenarioPass(t, eng)
 	ctx := t.Context()
 	require.NoError(t, eng.baseline.RecordPendingCreateIntent(ctx, &syncdomain.PendingCreate{
-		DriveID: driveID, Path: "doc.txt", ParentID: "root",
+		Path: "doc.txt", ParentID: "root",
 	}))
 
 	setupWatchEngine(t, eng)

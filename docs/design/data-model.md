@@ -313,7 +313,7 @@ current truth and reads the table only as the set a confirmation approves.
 ## `delete_ledger`
 
 `delete_ledger` records every local or remote delete sync ran without the
-user's confirmation: `side`, `path`, `item_id` and `committed_at` (Unix
+user's confirmation: `side`, `path` and `committed_at` (Unix
 nanoseconds, the store's clock at commit). `CommitMutation` appends the row in
 the outcome's own transaction and prunes rows older than the 24-hour window
 in the same write. At plan time the engine counts the rows inside the window

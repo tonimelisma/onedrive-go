@@ -17,7 +17,7 @@ func TestSyncStore_LogsOutcomeChanges(t *testing.T) {
 	t.Parallel()
 
 	drive := driveid.New(syncfixture.TestDriveID)
-	pending := &syncdomain.PendingCreate{Path: "new.txt", ItemID: "item-1", DriveID: drive, ParentID: "root"}
+	pending := &syncdomain.PendingCreate{Path: "new.txt", ItemID: "item-1", ParentID: "root"}
 	observe := func(ctx context.Context, store *SyncStore) error {
 		return store.CommitObservation(ctx, []syncdomain.ObservedItem{
 			{DriveID: drive, ItemID: "item-1", ParentID: "root", Path: "a.txt", ItemType: syncdomain.ItemTypeFile, Size: 1},

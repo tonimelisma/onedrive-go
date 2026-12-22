@@ -15,7 +15,7 @@ const (
 	// generation (R-2.5.9). Raise it with every change to the schema or to what
 	// a column means, and record the new schema's fingerprint in
 	// schema_test.go, whose test fails otherwise.
-	currentSyncStoreGeneration = 31
+	currentSyncStoreGeneration = 32
 	sqlReadStoreGeneration     = `SELECT schema_generation FROM store_metadata LIMIT 1`
 	sqlEnsureStoreMetadataRow  = `INSERT INTO store_metadata (schema_generation)
 		SELECT ?
@@ -51,7 +51,6 @@ CREATE TABLE IF NOT EXISTS observation_state (
     cursor                      TEXT    NOT NULL DEFAULT '',
     next_full_remote_refresh_at INTEGER NOT NULL DEFAULT 0,
     local_truth_complete        INTEGER NOT NULL DEFAULT 0 CHECK(local_truth_complete IN (0, 1)),
-    local_truth_recovery_reason TEXT    NOT NULL DEFAULT '',
     sync_root_bound             INTEGER NOT NULL DEFAULT 0 CHECK(sync_root_bound IN (0, 1)),
     sync_root_device            INTEGER NOT NULL DEFAULT 0,
     sync_root_inode             INTEGER NOT NULL DEFAULT 0,
@@ -65,11 +64,7 @@ CREATE TABLE IF NOT EXISTS observation_state (
 CREATE TABLE IF NOT EXISTS pending_creates (
     path          TEXT    NOT NULL PRIMARY KEY,
     item_id       TEXT    NOT NULL DEFAULT '',
-    drive_id      TEXT    NOT NULL DEFAULT '',
     parent_id     TEXT    NOT NULL DEFAULT '',
-    created_etag  TEXT    NOT NULL DEFAULT '',
-    local_size    INTEGER NOT NULL DEFAULT 0,
-    local_hash    TEXT    NOT NULL DEFAULT '',
     intended_at   INTEGER NOT NULL DEFAULT 0
 );
 
@@ -77,8 +72,7 @@ CREATE INDEX IF NOT EXISTS idx_pending_creates_item_id ON pending_creates(item_i
 
 CREATE TABLE IF NOT EXISTS local_move_intents (
     old_path     TEXT    NOT NULL PRIMARY KEY CHECK(old_path <> ''),
-    new_path     TEXT    NOT NULL CHECK(new_path <> ''),
-    intended_at  INTEGER NOT NULL DEFAULT 0
+    new_path     TEXT    NOT NULL CHECK(new_path <> '')
 );
 
 CREATE TABLE IF NOT EXISTS mount_boundaries (
@@ -104,7 +98,6 @@ CREATE TABLE IF NOT EXISTS held_deletes (
 CREATE TABLE IF NOT EXISTS delete_ledger (
     side         TEXT    NOT NULL CHECK(side IN ('local', 'remote')),
     path         TEXT    NOT NULL,
-    item_id      TEXT    NOT NULL DEFAULT '',
     committed_at INTEGER NOT NULL,
     PRIMARY KEY (side, path, committed_at)
 );
@@ -132,7 +125,6 @@ CREATE TABLE IF NOT EXISTS remote_state (
     etag          TEXT
 );
 
-CREATE UNIQUE INDEX IF NOT EXISTS idx_remote_state_path ON remote_state(path);
 CREATE INDEX IF NOT EXISTS idx_remote_state_twin_shadows ON remote_state(path)
     WHERE instr(path, '/:twin:') > 0;
 
@@ -179,8 +171,6 @@ CREATE TABLE IF NOT EXISTS observation_issues (
 
 CREATE INDEX IF NOT EXISTS idx_observation_issues_issue_type
     ON observation_issues(issue_type);
-CREATE INDEX IF NOT EXISTS idx_observation_issues_scope_key
-    ON observation_issues(scope_key);
 
 CREATE TABLE IF NOT EXISTS block_scopes (
     scope_key            TEXT NOT NULL PRIMARY KEY CHECK(scope_key <> ''),
@@ -235,7 +225,7 @@ func canonicalSyncStoreColumns() map[string][]string {
 		},
 		"observation_state": {
 			"content_drive_id", "cursor", "next_full_remote_refresh_at",
-			"local_truth_complete", "local_truth_recovery_reason",
+			"local_truth_complete",
 			"sync_root_bound", "sync_root_device", "sync_root_inode", "sync_root_fsid",
 			"sync_root_birth_time", "sync_root_token", "sync_root_rebind", "undecided_refresh_streak",
 		},
@@ -243,10 +233,10 @@ func canonicalSyncStoreColumns() map[string][]string {
 			"drive_id", "item_id", "path", "item_type", "hash", "size", "mtime", "etag",
 		},
 		"pending_creates": {
-			"path", "item_id", "drive_id", "parent_id", "created_etag", "local_size", "local_hash", "intended_at",
+			"path", "item_id", "parent_id", "intended_at",
 		},
 		"local_move_intents": {
-			"old_path", "new_path", "intended_at",
+			"old_path", "new_path",
 		},
 		"mount_boundaries": {
 			"path",
@@ -258,7 +248,7 @@ func canonicalSyncStoreColumns() map[string][]string {
 			"path", "side", "reason", "item_type", "item_id",
 		},
 		"delete_ledger": {
-			"side", "path", "item_id", "committed_at",
+			"side", "path", "committed_at",
 		},
 		"local_hash_cache": {
 			"path", "hash", "size", "mtime", "ctime", "local_device", "local_inode", "local_birth_time",

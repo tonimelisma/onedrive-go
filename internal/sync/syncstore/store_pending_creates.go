@@ -144,7 +144,7 @@ import (
 
 // RecordPendingCreateIntent durably records that a create at pending.Path is
 // about to be requested. A row already naming the item at that path keeps
-// its item ID and eTag: a retry after a 409 must not forget the placeholder
+// its item ID: a retry after a 409 must not forget the placeholder
 // it is about to upload into.
 func (s *SyncStore) RecordPendingCreateIntent(ctx context.Context, pending *syncdomain.PendingCreate) error {
 	if pending == nil || pending.Path == "" {
@@ -152,14 +152,10 @@ func (s *SyncStore) RecordPendingCreateIntent(ctx context.Context, pending *sync
 	}
 
 	if _, err := s.db.ExecContext(ctx, `INSERT INTO pending_creates
-		(path, item_id, drive_id, parent_id, created_etag, local_size, local_hash, intended_at)
-		VALUES (?, '', ?, ?, '', ?, ?, ?)
-		ON CONFLICT(path) DO UPDATE SET
-			drive_id = excluded.drive_id, parent_id = excluded.parent_id,
-			local_size = excluded.local_size, local_hash = excluded.local_hash,
-			intended_at = excluded.intended_at`,
-		pending.Path, pending.DriveID.String(), pending.ParentID,
-		pending.LocalSize, pending.LocalHash, syncdomain.StoredTimeNano(s.nowFunc()),
+		(path, item_id, parent_id, intended_at)
+		VALUES (?, '', ?, ?)
+		ON CONFLICT(path) DO UPDATE SET parent_id = excluded.parent_id, intended_at = excluded.intended_at`,
+		pending.Path, pending.ParentID, syncdomain.StoredTimeNano(s.nowFunc()),
 	); err != nil {
 		return fmt.Errorf("syncstore: recording pending create intent at %s: %w", pending.Path, err)
 	}
@@ -175,14 +171,12 @@ func (s *SyncStore) RecordPendingCreate(ctx context.Context, pending *syncdomain
 	}
 
 	if _, err := s.db.ExecContext(ctx, `INSERT INTO pending_creates
-		(path, item_id, drive_id, parent_id, created_etag, local_size, local_hash, intended_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+		(path, item_id, parent_id, intended_at)
+		VALUES (?, ?, ?, ?)
 		ON CONFLICT(path) DO UPDATE SET
-			item_id = excluded.item_id, drive_id = excluded.drive_id, parent_id = excluded.parent_id,
-			created_etag = excluded.created_etag, local_size = excluded.local_size, local_hash = excluded.local_hash,
+			item_id = excluded.item_id, parent_id = excluded.parent_id,
 			intended_at = CASE WHEN pending_creates.intended_at <> 0 THEN pending_creates.intended_at ELSE excluded.intended_at END`,
-		pending.Path, pending.ItemID, pending.DriveID.String(), pending.ParentID,
-		pending.CreatedETag, pending.LocalSize, pending.LocalHash, syncdomain.StoredTimeNano(s.nowFunc()),
+		pending.Path, pending.ItemID, pending.ParentID, syncdomain.StoredTimeNano(s.nowFunc()),
 	); err != nil {
 		return fmt.Errorf("syncstore: recording pending create of %s (item %s): %w", pending.Path, pending.ItemID, err)
 	}
@@ -689,7 +683,7 @@ func (s *SyncStore) PendingCreateAt(ctx context.Context, path string) (pending s
 	return scanPendingCreate(s.db.QueryRowContext(ctx, sqlSelectPendingCreate+` WHERE path = ?`, path))
 }
 
-const sqlSelectPendingCreate = `SELECT item_id, drive_id, path, parent_id, created_etag, local_size, local_hash, intended_at
+const sqlSelectPendingCreate = `SELECT item_id, path, parent_id, intended_at
 	FROM pending_creates`
 
 func deletePendingCreateTx(ctx context.Context, tx sqlTxRunner, itemID string) error {
@@ -701,20 +695,14 @@ func deletePendingCreateTx(ctx context.Context, tx sqlTxRunner, itemID string) e
 }
 
 func scanPendingCreate(row *sql.Row) (syncdomain.PendingCreate, bool, error) {
-	var (
-		pending syncdomain.PendingCreate
-		driveID string
-	)
-	err := row.Scan(&pending.ItemID, &driveID, &pending.Path, &pending.ParentID,
-		&pending.CreatedETag, &pending.LocalSize, &pending.LocalHash, &pending.IntendedAt)
+	var pending syncdomain.PendingCreate
+	err := row.Scan(&pending.ItemID, &pending.Path, &pending.ParentID, &pending.IntendedAt)
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
 		return syncdomain.PendingCreate{}, false, nil
 	case err != nil:
 		return syncdomain.PendingCreate{}, false, fmt.Errorf("syncstore: reading pending create: %w", err)
 	}
-	pending.DriveID = driveid.New(driveID)
-
 	return pending, true, nil
 }
 
@@ -969,13 +957,12 @@ func claimIntendedPlaceholderTx(
 		return syncdomain.PendingCreate{}, false, nil
 	}
 	if _, err := tx.ExecContext(ctx,
-		`UPDATE pending_creates SET item_id = ?, created_etag = ? WHERE path = ? AND item_id = ''`,
-		item.ItemID, item.ETag, item.Path); err != nil {
+		`UPDATE pending_creates SET item_id = ? WHERE path = ? AND item_id = ''`,
+		item.ItemID, item.Path); err != nil {
 		return syncdomain.PendingCreate{}, false, fmt.Errorf(
 			"syncstore: claiming placeholder %s for the intent at %s: %w", item.ItemID, item.Path, err)
 	}
 	pending.ItemID = item.ItemID
-	pending.CreatedETag = item.ETag
 
 	return pending, true, nil
 }

@@ -391,10 +391,9 @@ window costs the same however much the drive already holds
 new files 30.2 and 13.9 ms).
 
 `observation_state.local_truth_complete` records whether `local_state` is a
-complete local mirror. Full local snapshot replacement marks it complete and
-clears `local_truth_recovery_reason`. Dropped local observation batches, dropped
-hash requests, watcher errors, and failed safety scans mark it incomplete with a
-reason so later stale-work checks know that local absence or presence is not
+complete local mirror. Full local snapshot replacement marks it complete. Dropped
+local observation batches, dropped hash requests, watcher errors, and failed
+safety scans mark it incomplete, and the log says which, so later stale-work checks know that local absence or presence is not
 proof until a full refresh succeeds. Worker-start and admission freshness checks
 therefore read this store-owned confidence bit before using `local_state` to
 supersede old actions.
@@ -639,7 +638,7 @@ memory of who made it, it was a create_conflict: the user's file was renamed
 to a conflict copy and the empty file downloaded. `pending_creates`
 (generation 18, keyed by path since generation 27, `store_pending_creates.go`)
 is that memory: the executor records the intent at the path before the
-request that creates the item, and item ID, path and creation eTag before the
+request that creates the item, and the item ID before the
 first content byte is sent. One rule holds for a row's whole life: it ends
 at the first moment its file can no longer receive this client's upload, and
 no remote change is ever swallowed, and no item adopted, because a row

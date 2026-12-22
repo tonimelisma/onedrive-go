@@ -489,8 +489,8 @@ func (e *Executor) uploadNewFile(
 	}
 	opts := e.uploadOpts(action, source)
 	created := false
-	opts.OnCreated = e.recordPendingCreate(ctx, action, driveID, parentID, &created)
-	if intentErr := e.recordPendingCreateIntent(ctx, action, driveID, parentID); intentErr != nil {
+	opts.OnCreated = e.recordPendingCreate(ctx, action, parentID, &created)
+	if intentErr := e.recordPendingCreateIntent(ctx, action, parentID); intentErr != nil {
 		return nil, intentErr
 	}
 	result, err := e.transferMgr.UploadFile(ctx, driveID, parentID, filepath.Base(action.Path), localPath, opts)
@@ -552,23 +552,12 @@ func (e *Executor) priorCreateIntent(ctx context.Context, action *syncdomain.Act
 	return pending.IntentIsFresh(e.nowFunc()), nil
 }
 
-// pendingCreateOf describes the create of action for the pending-create
-// records.
-func pendingCreateOf(action *syncdomain.Action, driveID driveid.ID, parentID string) *syncdomain.PendingCreate {
-	pending := &syncdomain.PendingCreate{DriveID: driveID, Path: action.Path, ParentID: parentID}
-	if action.View != nil && action.View.Local != nil {
-		pending.LocalSize = action.View.Local.Size
-		pending.LocalHash = action.View.Local.Hash
-	}
-
-	return pending
-}
-
 // recordPendingCreateIntent records that a create at action.Path is about to
 // be requested (R-5.6.15): the one record that survives a process dying with
 // the creating request in flight.
-func (e *Executor) recordPendingCreateIntent(ctx context.Context, action *syncdomain.Action, driveID driveid.ID, parentID string) error {
-	if err := e.pendingCreates.RecordPendingCreateIntent(ctx, pendingCreateOf(action, driveID, parentID)); err != nil {
+func (e *Executor) recordPendingCreateIntent(ctx context.Context, action *syncdomain.Action, parentID string) error {
+	pending := &syncdomain.PendingCreate{Path: action.Path, ParentID: parentID}
+	if err := e.pendingCreates.RecordPendingCreateIntent(ctx, pending); err != nil {
 		return fmt.Errorf("recording the intent to create %s: %w", action.Path, err)
 	}
 
@@ -588,15 +577,14 @@ func (e *Executor) recordPendingCreateIntent(ctx context.Context, action *syncdo
 // right after the create would fail the write and leave only the intent (e2e
 // TestE2E_SyncWatch_PauseResume).
 func (e *Executor) recordPendingCreate(
-	ctx context.Context, action *syncdomain.Action, driveID driveid.ID, parentID string, created *bool,
-) func(itemID, createdETag string) error {
-	return func(itemID, createdETag string) error {
+	ctx context.Context, action *syncdomain.Action, parentID string, created *bool,
+) func(itemID string) error {
+	return func(itemID string) error {
 		*created = true
 		if crashErr := e.reachCrashPoint(syncdomain.CrashPointUploadCreatedUnrecorded); crashErr != nil {
 			return crashErr
 		}
-		pending := pendingCreateOf(action, driveID, parentID)
-		pending.ItemID, pending.CreatedETag = itemID, createdETag
+		pending := &syncdomain.PendingCreate{ItemID: itemID, Path: action.Path, ParentID: parentID}
 
 		return RunDetachedStoreAccess(ctx, e.detachedStoreBound(), func(recordCtx context.Context) error {
 			return e.pendingCreates.RecordPendingCreate(recordCtx, pending)
@@ -890,8 +878,7 @@ func (e *Executor) claimLostCreate(
 	ctx context.Context, action *syncdomain.Action, driveID driveid.ID, parentID, source, localPath string,
 	child *graph.Item, conflictErr error,
 ) (result *driveops.UploadResult, keepIntent bool, err error) {
-	pending := pendingCreateOf(action, driveID, parentID)
-	pending.ItemID, pending.CreatedETag = child.ID, child.ETag
+	pending := &syncdomain.PendingCreate{ItemID: child.ID, Path: action.Path, ParentID: parentID}
 	if recordErr := e.pendingCreates.RecordPendingCreate(ctx, pending); recordErr != nil {
 		return nil, true, fmt.Errorf("claiming the empty file of the lost create of %s: %w", action.Path, recordErr)
 	}

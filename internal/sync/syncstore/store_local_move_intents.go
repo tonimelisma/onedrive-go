@@ -5,8 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-
-	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 )
 
 // LocalMoveIntent is a local file move between the two renames it can take:
@@ -26,7 +24,7 @@ func (s *SyncStore) RecordLocalMoveIntent(ctx context.Context, oldPath, newPath 
 	if oldPath == "" || newPath == "" {
 		return errors.New("syncstore: recording a local move intent: missing path")
 	}
-	if err := s.recordLocalMoveIntent(ctx, s.db, oldPath, newPath); err != nil {
+	if err := recordLocalMoveIntent(ctx, s.db, oldPath, newPath); err != nil {
 		return err
 	}
 	s.logger.Debug("local move intent recorded",
@@ -35,11 +33,11 @@ func (s *SyncStore) RecordLocalMoveIntent(ctx context.Context, oldPath, newPath 
 	return nil
 }
 
-func (s *SyncStore) recordLocalMoveIntent(ctx context.Context, runner sqlTxRunner, oldPath, newPath string) error {
-	if _, err := runner.ExecContext(ctx, `INSERT INTO local_move_intents (old_path, new_path, intended_at)
-		VALUES (?, ?, ?)
-		ON CONFLICT(old_path) DO UPDATE SET new_path = excluded.new_path, intended_at = excluded.intended_at`,
-		oldPath, newPath, syncdomain.StoredTimeNano(s.nowFunc()),
+func recordLocalMoveIntent(ctx context.Context, runner sqlTxRunner, oldPath, newPath string) error {
+	if _, err := runner.ExecContext(ctx, `INSERT INTO local_move_intents (old_path, new_path)
+		VALUES (?, ?)
+		ON CONFLICT(old_path) DO UPDATE SET new_path = excluded.new_path`,
+		oldPath, newPath,
 	); err != nil {
 		return fmt.Errorf("syncstore: recording the move of %s to %s: %w", oldPath, newPath, err)
 	}

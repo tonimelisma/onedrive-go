@@ -37,7 +37,7 @@ func adoptTestPlaceholder(t *testing.T, store *syncstore.SyncStore) syncdomain.O
 	const path = "doc.txt"
 	driveID := driveid.New(syncfixture.TestDriveID)
 	require.NoError(t, store.RecordPendingCreate(t.Context(), &syncdomain.PendingCreate{
-		ItemID: testPlaceholderID, DriveID: driveID, Path: path, ParentID: syncexec.GraphRootID, CreatedETag: placeholderCreatedETag,
+		ItemID: testPlaceholderID, Path: path, ParentID: syncexec.GraphRootID,
 	}))
 	placeholder := syncdomain.ObservedItem{
 		DriveID: driveID, ItemID: testPlaceholderID, ParentID: syncexec.GraphRootID, Path: path, ItemType: syncdomain.ItemTypeFile,
