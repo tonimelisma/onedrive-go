@@ -45,20 +45,20 @@ func TestLoadOrDefault_UnknownKey_NoSuggestion(t *testing.T) {
 // Validates: R-4.8.1
 func TestLoadOrDefault_UnknownKeyInDriveSection(t *testing.T) {
 	path := writeTestConfig(t, `
-["personal:toni@outlook.com"]
+["personal:user@outlook.com"]
 sync_dir = "~/OneDrive"
 unknown_field = "value"
 `)
 	_, err := LoadOrDefault(path, testLogger(t))
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "unknown key")
-	assert.Contains(t, err.Error(), "personal:toni@outlook.com")
+	assert.Contains(t, err.Error(), "personal:user@outlook.com")
 }
 
 // Validates: R-4.8.1
 func TestLoadOrDefault_TypoInDriveSection_Suggestion(t *testing.T) {
 	path := writeTestConfig(t, `
-["personal:toni@outlook.com"]
+["personal:user@outlook.com"]
 sync_dir = "~/OneDrive"
 dispaly_name = "home"
 `)
@@ -70,7 +70,7 @@ dispaly_name = "home"
 
 func TestLoadOrDefault_DriveSection_ValidKeysPass(t *testing.T) {
 	path := writeTestConfig(t, `
-["personal:toni@outlook.com"]
+["personal:user@outlook.com"]
 sync_dir = "~/OneDrive"
 display_name = "home"
 paused = false

@@ -189,7 +189,7 @@ func TestFindTokenFallback_ExistingToken(t *testing.T) {
 func TestPrintLoginSuccess_DoesNotPanic(t *testing.T) {
 	// Verify the print functions don't panic with various inputs.
 	var buf bytes.Buffer
-	require.NoError(t, printLoginSuccess(&buf, "personal", "toni@outlook.com", "", "~/OneDrive"))
+	require.NoError(t, printLoginSuccess(&buf, "personal", "user@outlook.com", "", "~/OneDrive"))
 	require.NoError(t, printLoginSuccess(&buf, "business", "alice@contoso.com", "Contoso Ltd", "~/OneDrive - Contoso"))
 	require.NoError(t, printLoginSuccess(&buf, "business", "bob@example.com", "", "~/OneDrive - Business"))
 	require.NoError(t, printLoginSuccess(&buf, "documentLibrary", "carol@example.com", "", "~/SP"))

@@ -474,7 +474,7 @@ func DiscoverTokens(logger *slog.Logger) ([]driveid.CanonicalID, error) {
 // Each drive gets its own state database. The ":" separator in canonical
 // IDs is replaced with "_" for filesystem safety.
 //
-//	"personal:toni@outlook.com" -> "{dataDir}/state_personal_toni@outlook.com.db"
+//	"personal:user@outlook.com" -> "{dataDir}/state_personal_user@outlook.com.db"
 //	"sharepoint:alice@contoso.com:marketing:Docs" -> "{dataDir}/state_sharepoint_alice@contoso.com_marketing_Docs.db"
 func DriveStatePath(canonicalID driveid.CanonicalID) string {
 	return DriveStatePathForDataDir(DefaultDataDir(), canonicalID)

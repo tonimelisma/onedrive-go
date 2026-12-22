@@ -18,17 +18,17 @@ import (
 
 func TestMatchDrive_SingleDrive_AutoSelect(t *testing.T) {
 	cfg := DefaultConfig()
-	cfg.Drives[driveid.MustCanonicalID("personal:toni@outlook.com")] = Drive{SyncDir: "~/OneDrive"}
+	cfg.Drives[driveid.MustCanonicalID("personal:user@outlook.com")] = Drive{SyncDir: "~/OneDrive"}
 
 	id, d, err := MatchDrive(cfg, "", testLogger(t))
 	require.NoError(t, err)
-	assert.Equal(t, driveid.MustCanonicalID("personal:toni@outlook.com"), id)
+	assert.Equal(t, driveid.MustCanonicalID("personal:user@outlook.com"), id)
 	assert.Equal(t, "~/OneDrive", d.SyncDir)
 }
 
 func TestMatchDrive_MultipleDrives_NoSelector_Error(t *testing.T) {
 	cfg := DefaultConfig()
-	cfg.Drives[driveid.MustCanonicalID("personal:toni@outlook.com")] = Drive{SyncDir: "~/OneDrive"}
+	cfg.Drives[driveid.MustCanonicalID("personal:user@outlook.com")] = Drive{SyncDir: "~/OneDrive"}
 	cfg.Drives[driveid.MustCanonicalID("business:alice@contoso.com")] = Drive{SyncDir: "~/Work"}
 
 	_, _, err := MatchDrive(cfg, "", testLogger(t))
@@ -54,7 +54,7 @@ func TestMatchDrive_NoDrives_CanonicalSelector_Error(t *testing.T) {
 
 	cfg := DefaultConfig()
 
-	_, _, err := MatchDrive(cfg, "personal:toni@outlook.com", testLogger(t))
+	_, _, err := MatchDrive(cfg, "personal:user@outlook.com", testLogger(t))
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "login")
 }
@@ -74,18 +74,18 @@ func TestMatchDrive_NoDrives_NonCanonicalSelector_Error(t *testing.T) {
 // Validates: R-3.5.1
 func TestMatchDrive_ExactCanonicalID(t *testing.T) {
 	cfg := DefaultConfig()
-	cfg.Drives[driveid.MustCanonicalID("personal:toni@outlook.com")] = Drive{SyncDir: "~/OneDrive"}
+	cfg.Drives[driveid.MustCanonicalID("personal:user@outlook.com")] = Drive{SyncDir: "~/OneDrive"}
 	cfg.Drives[driveid.MustCanonicalID("business:alice@contoso.com")] = Drive{SyncDir: "~/Work"}
 
-	id, _, err := MatchDrive(cfg, "personal:toni@outlook.com", testLogger(t))
+	id, _, err := MatchDrive(cfg, "personal:user@outlook.com", testLogger(t))
 	require.NoError(t, err)
-	assert.Equal(t, driveid.MustCanonicalID("personal:toni@outlook.com"), id)
+	assert.Equal(t, driveid.MustCanonicalID("personal:user@outlook.com"), id)
 }
 
 // Validates: R-3.5.1
 func TestMatchDrive_DisplayNameMatch(t *testing.T) {
 	cfg := DefaultConfig()
-	cfg.Drives[driveid.MustCanonicalID("personal:toni@outlook.com")] = Drive{SyncDir: "~/OneDrive", DisplayName: "home"}
+	cfg.Drives[driveid.MustCanonicalID("personal:user@outlook.com")] = Drive{SyncDir: "~/OneDrive", DisplayName: "home"}
 	cfg.Drives[driveid.MustCanonicalID("business:alice@contoso.com")] = Drive{SyncDir: "~/Work", DisplayName: "work"}
 
 	id, _, err := MatchDrive(cfg, "work", testLogger(t))
@@ -96,16 +96,16 @@ func TestMatchDrive_DisplayNameMatch(t *testing.T) {
 // Validates: R-3.5.1
 func TestMatchDrive_DisplayNameMatch_CaseInsensitive(t *testing.T) {
 	cfg := DefaultConfig()
-	cfg.Drives[driveid.MustCanonicalID("personal:toni@outlook.com")] = Drive{SyncDir: "~/OneDrive", DisplayName: "My Drive"}
+	cfg.Drives[driveid.MustCanonicalID("personal:user@outlook.com")] = Drive{SyncDir: "~/OneDrive", DisplayName: "My Drive"}
 
 	id, _, err := MatchDrive(cfg, "my drive", testLogger(t))
 	require.NoError(t, err)
-	assert.Equal(t, driveid.MustCanonicalID("personal:toni@outlook.com"), id)
+	assert.Equal(t, driveid.MustCanonicalID("personal:user@outlook.com"), id)
 
 	// Also match with ALL CAPS.
 	id2, _, err := MatchDrive(cfg, "MY DRIVE", testLogger(t))
 	require.NoError(t, err)
-	assert.Equal(t, driveid.MustCanonicalID("personal:toni@outlook.com"), id2)
+	assert.Equal(t, driveid.MustCanonicalID("personal:user@outlook.com"), id2)
 }
 
 // A display name two drives have selects neither of them: map order would
@@ -124,12 +124,12 @@ func TestMatchDrive_ADisplayNameTwoDrivesHaveSelectsNeither(t *testing.T) {
 // Validates: R-3.5.1
 func TestMatchDrive_PartialMatch(t *testing.T) {
 	cfg := DefaultConfig()
-	cfg.Drives[driveid.MustCanonicalID("personal:toni@outlook.com")] = Drive{SyncDir: "~/OneDrive"}
+	cfg.Drives[driveid.MustCanonicalID("personal:user@outlook.com")] = Drive{SyncDir: "~/OneDrive"}
 	cfg.Drives[driveid.MustCanonicalID("business:alice@contoso.com")] = Drive{SyncDir: "~/Work"}
 
-	id, _, err := MatchDrive(cfg, "toni", testLogger(t))
+	id, _, err := MatchDrive(cfg, "user", testLogger(t))
 	require.NoError(t, err)
-	assert.Equal(t, driveid.MustCanonicalID("personal:toni@outlook.com"), id)
+	assert.Equal(t, driveid.MustCanonicalID("personal:user@outlook.com"), id)
 }
 
 // Validates: R-3.5.1
@@ -145,7 +145,7 @@ func TestMatchDrive_AmbiguousPartialMatch_Error(t *testing.T) {
 
 func TestMatchDrive_NoMatch_Error(t *testing.T) {
 	cfg := DefaultConfig()
-	cfg.Drives[driveid.MustCanonicalID("personal:toni@outlook.com")] = Drive{SyncDir: "~/OneDrive"}
+	cfg.Drives[driveid.MustCanonicalID("personal:user@outlook.com")] = Drive{SyncDir: "~/OneDrive"}
 
 	_, _, err := MatchDrive(cfg, "nonexistent", testLogger(t))
 	require.Error(t, err)
@@ -159,9 +159,9 @@ func TestBuildResolvedDrive_GlobalDefaults(t *testing.T) {
 	cfg.LogLevel = logLevelDebug
 
 	drive := &Drive{SyncDir: "~/OneDrive"}
-	resolved := buildResolvedDrive(cfg, driveid.MustCanonicalID("personal:toni@outlook.com"), drive, testLogger(t))
+	resolved := buildResolvedDrive(cfg, driveid.MustCanonicalID("personal:user@outlook.com"), drive, testLogger(t))
 
-	assert.Equal(t, driveid.MustCanonicalID("personal:toni@outlook.com"), resolved.CanonicalID)
+	assert.Equal(t, driveid.MustCanonicalID("personal:user@outlook.com"), resolved.CanonicalID)
 	assert.False(t, resolved.Paused)
 	assert.Equal(t, logLevelDebug, resolved.LogLevel)
 	assert.Equal(t, cfg.PollInterval, resolved.PollInterval)
@@ -171,7 +171,7 @@ func TestBuildResolvedDrive_PausedDefault(t *testing.T) {
 	cfg := DefaultConfig()
 	drive := &Drive{SyncDir: "~/OneDrive"}
 
-	resolved := buildResolvedDrive(cfg, driveid.MustCanonicalID("personal:toni@outlook.com"), drive, testLogger(t))
+	resolved := buildResolvedDrive(cfg, driveid.MustCanonicalID("personal:user@outlook.com"), drive, testLogger(t))
 	assert.False(t, resolved.Paused, "Paused should default to false when nil")
 }
 
@@ -180,7 +180,7 @@ func TestBuildResolvedDrive_PausedExplicitTrue(t *testing.T) {
 	paused := true
 	drive := &Drive{SyncDir: "~/OneDrive", Paused: &paused}
 
-	resolved := buildResolvedDrive(cfg, driveid.MustCanonicalID("personal:toni@outlook.com"), drive, testLogger(t))
+	resolved := buildResolvedDrive(cfg, driveid.MustCanonicalID("personal:user@outlook.com"), drive, testLogger(t))
 	assert.True(t, resolved.Paused)
 }
 
@@ -191,7 +191,7 @@ func TestBuildResolvedDrive_TimedPauseExpired(t *testing.T) {
 	past := "2000-01-01T00:00:00Z"
 	drive := &Drive{SyncDir: "~/OneDrive", Paused: &paused, PausedUntil: &past}
 
-	resolved := buildResolvedDrive(cfg, driveid.MustCanonicalID("personal:toni@outlook.com"), drive, testLogger(t))
+	resolved := buildResolvedDrive(cfg, driveid.MustCanonicalID("personal:user@outlook.com"), drive, testLogger(t))
 	assert.False(t, resolved.Paused, "expired timed pause should resolve to Paused=false")
 }
 
@@ -200,7 +200,7 @@ func TestBuildResolvedDrive_PausedExplicitFalse(t *testing.T) {
 	paused := false
 	drive := &Drive{SyncDir: "~/OneDrive", Paused: &paused}
 
-	resolved := buildResolvedDrive(cfg, driveid.MustCanonicalID("personal:toni@outlook.com"), drive, testLogger(t))
+	resolved := buildResolvedDrive(cfg, driveid.MustCanonicalID("personal:user@outlook.com"), drive, testLogger(t))
 	assert.False(t, resolved.Paused)
 }
 
@@ -214,7 +214,7 @@ func TestBuildResolvedDrive_NoPerDriveOverridesBeyondDriveFields(t *testing.T) {
 		DisplayName: "home",
 	}
 
-	resolved := buildResolvedDrive(cfg, driveid.MustCanonicalID("personal:toni@outlook.com"), drive, testLogger(t))
+	resolved := buildResolvedDrive(cfg, driveid.MustCanonicalID("personal:user@outlook.com"), drive, testLogger(t))
 
 	assert.Equal(t, "debug", resolved.LogLevel)
 	assert.True(t, resolved.DryRun)
@@ -297,7 +297,7 @@ func TestBuildResolvedDrive_TildeExpanded(t *testing.T) {
 	cfg := DefaultConfig()
 	drive := &Drive{SyncDir: "~/OneDrive"}
 
-	resolved := buildResolvedDrive(cfg, driveid.MustCanonicalID("personal:toni@outlook.com"), drive, testLogger(t))
+	resolved := buildResolvedDrive(cfg, driveid.MustCanonicalID("personal:user@outlook.com"), drive, testLogger(t))
 
 	home, err := os.UserHomeDir()
 	require.NoError(t, err)
@@ -309,7 +309,7 @@ func TestBuildResolvedDrive_AbsolutePathPreserved(t *testing.T) {
 	cfg := DefaultConfig()
 	drive := &Drive{SyncDir: "/absolute/path/OneDrive"}
 
-	resolved := buildResolvedDrive(cfg, driveid.MustCanonicalID("personal:toni@outlook.com"), drive, testLogger(t))
+	resolved := buildResolvedDrive(cfg, driveid.MustCanonicalID("personal:user@outlook.com"), drive, testLogger(t))
 	assert.Equal(t, "/absolute/path/OneDrive", resolved.SyncDir)
 }
 
@@ -320,7 +320,7 @@ func TestBuildResolvedDrive_DisplayName(t *testing.T) {
 		DisplayName: "home",
 	}
 
-	resolved := buildResolvedDrive(cfg, driveid.MustCanonicalID("personal:toni@outlook.com"), drive, testLogger(t))
+	resolved := buildResolvedDrive(cfg, driveid.MustCanonicalID("personal:user@outlook.com"), drive, testLogger(t))
 	assert.Equal(t, "home", resolved.DisplayName)
 }
 
@@ -385,9 +385,9 @@ func TestExpandTilde(t *testing.T) {
 // --- DriveStatePath ---
 
 func TestDriveStatePath_Personal(t *testing.T) {
-	path := DriveStatePath(driveid.MustCanonicalID("personal:toni@outlook.com"))
+	path := DriveStatePath(driveid.MustCanonicalID("personal:user@outlook.com"))
 	assert.NotEmpty(t, path)
-	assert.Contains(t, path, "state_personal_toni@outlook.com.db")
+	assert.Contains(t, path, "state_personal_user@outlook.com.db")
 }
 
 func TestDriveStatePath_Business(t *testing.T) {
@@ -412,7 +412,7 @@ func TestDriveStatePath_ZeroID(t *testing.T) {
 func TestDriveStatePath_PlatformSpecific(t *testing.T) {
 	setConfigTestHome(t)
 
-	path := DriveStatePath(driveid.MustCanonicalID("personal:toni@outlook.com"))
+	path := DriveStatePath(driveid.MustCanonicalID("personal:user@outlook.com"))
 
 	switch runtime.GOOS {
 	case platformDarwin:
@@ -427,7 +427,7 @@ func TestDriveStatePath_PlatformSpecific(t *testing.T) {
 func TestStatePath_DefaultLocation(t *testing.T) {
 	// StatePath delegates to DriveStatePath.
 	resolved := &ResolvedDrive{
-		CanonicalID: driveid.MustCanonicalID("personal:toni@outlook.com"),
+		CanonicalID: driveid.MustCanonicalID("personal:user@outlook.com"),
 	}
 
 	path := resolved.StatePath()
@@ -451,7 +451,7 @@ func TestLoadOrDefault_FullConfigWithDrives(t *testing.T) {
 	path := writeTestConfig(t, `
 log_level = "debug"
 
-["personal:toni@outlook.com"]
+["personal:user@outlook.com"]
 sync_dir = "~/OneDrive"
 display_name = "home"
 
@@ -465,7 +465,7 @@ display_name = "work"
 	assert.Equal(t, "debug", cfg.LogLevel)
 
 	require.Len(t, cfg.Drives, 2)
-	assert.Equal(t, "home", cfg.Drives[driveid.MustCanonicalID("personal:toni@outlook.com")].DisplayName)
+	assert.Equal(t, "home", cfg.Drives[driveid.MustCanonicalID("personal:user@outlook.com")].DisplayName)
 	assert.Equal(t, "work", cfg.Drives[driveid.MustCanonicalID("business:alice@contoso.com")].DisplayName)
 }
 
@@ -473,7 +473,7 @@ func TestResolveDrive_FullIntegration(t *testing.T) {
 	path := writeTestConfig(t, `
 log_level = "debug"
 
-["personal:toni@outlook.com"]
+["personal:user@outlook.com"]
 sync_dir = "~/OneDrive"
 display_name = "home"
 
@@ -506,7 +506,7 @@ func TestResolveDrive_EnvDriveOverride(t *testing.T) {
 	t.Setenv(EnvDrive, "work")
 
 	path := writeTestConfig(t, `
-["personal:toni@outlook.com"]
+["personal:user@outlook.com"]
 sync_dir = "~/OneDrive"
 display_name = "home"
 

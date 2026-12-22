@@ -13,7 +13,7 @@ import (
 
 func TestValidateDrives_ValidDrive(t *testing.T) {
 	cfg := DefaultConfig()
-	cfg.Drives[driveid.MustCanonicalID("personal:toni@outlook.com")] = Drive{SyncDir: "~/OneDrive"}
+	cfg.Drives[driveid.MustCanonicalID("personal:user@outlook.com")] = Drive{SyncDir: "~/OneDrive"}
 
 	err := Validate(cfg)
 	assert.NoError(t, err)
@@ -21,7 +21,7 @@ func TestValidateDrives_ValidDrive(t *testing.T) {
 
 func TestValidateDrives_ValidDriveFilterConfig(t *testing.T) {
 	cfg := DefaultConfig()
-	cfg.Drives[driveid.MustCanonicalID("personal:toni@outlook.com")] = Drive{
+	cfg.Drives[driveid.MustCanonicalID("personal:user@outlook.com")] = Drive{
 		SyncDir: "~/OneDrive",
 		DriveFilterConfig: DriveFilterConfig{
 			IgnoredDirs:     []string{"node_modules", "build/cache"},
@@ -73,7 +73,7 @@ func TestValidateDrives_FilterDirsMustBeNormalizedRootRelativeExactPaths(t *test
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			cfg := DefaultConfig()
-			cfg.Drives[driveid.MustCanonicalID("personal:toni@outlook.com")] = tt.drive
+			cfg.Drives[driveid.MustCanonicalID("personal:user@outlook.com")] = tt.drive
 
 			err := Validate(cfg)
 			require.Error(t, err)
@@ -99,7 +99,7 @@ func TestValidateDrives_IgnoredPathsMustBeNormalizedRootRelativeGlobs(t *testing
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			cfg := DefaultConfig()
-			cfg.Drives[driveid.MustCanonicalID("personal:toni@outlook.com")] = Drive{
+			cfg.Drives[driveid.MustCanonicalID("personal:user@outlook.com")] = Drive{
 				DriveFilterConfig: DriveFilterConfig{IgnoredPaths: []string{tt.pattern}},
 			}
 
@@ -112,7 +112,7 @@ func TestValidateDrives_IgnoredPathsMustBeNormalizedRootRelativeGlobs(t *testing
 
 func TestValidateDrives_MultipleDrives_Valid(t *testing.T) {
 	cfg := DefaultConfig()
-	cfg.Drives[driveid.MustCanonicalID("personal:toni@outlook.com")] = Drive{SyncDir: "~/OneDrive"}
+	cfg.Drives[driveid.MustCanonicalID("personal:user@outlook.com")] = Drive{SyncDir: "~/OneDrive"}
 	cfg.Drives[driveid.MustCanonicalID("business:alice@contoso.com")] = Drive{SyncDir: "~/Work"}
 
 	err := Validate(cfg)
@@ -123,7 +123,7 @@ func TestValidateDrives_EmptySyncDir_Valid(t *testing.T) {
 	// Empty sync_dir is valid — runtime defaults computed in buildResolvedDrive().
 	// This supports minimal drive sections during initial setup.
 	cfg := DefaultConfig()
-	cfg.Drives[driveid.MustCanonicalID("personal:toni@outlook.com")] = Drive{}
+	cfg.Drives[driveid.MustCanonicalID("personal:user@outlook.com")] = Drive{}
 
 	err := Validate(cfg)
 	assert.NoError(t, err)
@@ -132,7 +132,7 @@ func TestValidateDrives_EmptySyncDir_Valid(t *testing.T) {
 // Validates: R-4.8.3
 func TestValidateDrives_DuplicateSyncDir(t *testing.T) {
 	cfg := DefaultConfig()
-	cfg.Drives[driveid.MustCanonicalID("personal:toni@outlook.com")] = Drive{SyncDir: "~/OneDrive"}
+	cfg.Drives[driveid.MustCanonicalID("personal:user@outlook.com")] = Drive{SyncDir: "~/OneDrive"}
 	cfg.Drives[driveid.MustCanonicalID("business:alice@contoso.com")] = Drive{SyncDir: "~/OneDrive"}
 
 	err := Validate(cfg)
@@ -146,7 +146,7 @@ func TestValidateDrives_DuplicateSyncDirTildeExpanded(t *testing.T) {
 	require.NoError(t, err)
 
 	cfg := DefaultConfig()
-	cfg.Drives[driveid.MustCanonicalID("personal:toni@outlook.com")] = Drive{SyncDir: "~/OneDrive"}
+	cfg.Drives[driveid.MustCanonicalID("personal:user@outlook.com")] = Drive{SyncDir: "~/OneDrive"}
 	cfg.Drives[driveid.MustCanonicalID("business:alice@contoso.com")] = Drive{SyncDir: filepath.Join(home, "OneDrive")}
 
 	err = Validate(cfg)
@@ -169,7 +169,7 @@ func TestValidateDrives_SharePointDrive_Valid(t *testing.T) {
 // Validates: R-4.8.3
 func TestValidateDrives_ChildIsSubdir_Error(t *testing.T) {
 	cfg := DefaultConfig()
-	cfg.Drives[driveid.MustCanonicalID("personal:toni@outlook.com")] = Drive{SyncDir: "~/OneDrive"}
+	cfg.Drives[driveid.MustCanonicalID("personal:user@outlook.com")] = Drive{SyncDir: "~/OneDrive"}
 	cfg.Drives[driveid.MustCanonicalID("business:alice@contoso.com")] = Drive{SyncDir: "~/OneDrive/Work"}
 
 	err := Validate(cfg)
@@ -180,7 +180,7 @@ func TestValidateDrives_ChildIsSubdir_Error(t *testing.T) {
 // Validates: R-4.8.3
 func TestValidateDrives_ParentIsSubdir_Error(t *testing.T) {
 	cfg := DefaultConfig()
-	cfg.Drives[driveid.MustCanonicalID("personal:toni@outlook.com")] = Drive{SyncDir: "~/OneDrive/Personal"}
+	cfg.Drives[driveid.MustCanonicalID("personal:user@outlook.com")] = Drive{SyncDir: "~/OneDrive/Personal"}
 	cfg.Drives[driveid.MustCanonicalID("business:alice@contoso.com")] = Drive{SyncDir: "~/OneDrive"}
 
 	err := Validate(cfg)
@@ -191,7 +191,7 @@ func TestValidateDrives_ParentIsSubdir_Error(t *testing.T) {
 func TestValidateDrives_SamePrefixDifferentDir_OK(t *testing.T) {
 	// /OneDrive vs /OneDriveBackup should NOT be flagged as overlapping.
 	cfg := DefaultConfig()
-	cfg.Drives[driveid.MustCanonicalID("personal:toni@outlook.com")] = Drive{SyncDir: "~/OneDrive"}
+	cfg.Drives[driveid.MustCanonicalID("personal:user@outlook.com")] = Drive{SyncDir: "~/OneDrive"}
 	cfg.Drives[driveid.MustCanonicalID("business:alice@contoso.com")] = Drive{SyncDir: "~/OneDriveBackup"}
 
 	err := Validate(cfg)
@@ -201,7 +201,7 @@ func TestValidateDrives_SamePrefixDifferentDir_OK(t *testing.T) {
 func TestValidateDrives_EmptySyncDirSkippedForOverlap(t *testing.T) {
 	// Empty sync_dir drives are skipped — no overlap possible.
 	cfg := DefaultConfig()
-	cfg.Drives[driveid.MustCanonicalID("personal:toni@outlook.com")] = Drive{SyncDir: "~/OneDrive"}
+	cfg.Drives[driveid.MustCanonicalID("personal:user@outlook.com")] = Drive{SyncDir: "~/OneDrive"}
 	cfg.Drives[driveid.MustCanonicalID("business:alice@contoso.com")] = Drive{}
 
 	err := Validate(cfg)
@@ -219,7 +219,7 @@ func TestValidateDrives_SymlinkedSyncDir_DetectedAsDuplicate(t *testing.T) {
 	require.NoError(t, os.Symlink(realDir, linkDir))
 
 	cfg := DefaultConfig()
-	cfg.Drives[driveid.MustCanonicalID("personal:toni@outlook.com")] = Drive{SyncDir: realDir}
+	cfg.Drives[driveid.MustCanonicalID("personal:user@outlook.com")] = Drive{SyncDir: realDir}
 	cfg.Drives[driveid.MustCanonicalID("business:alice@contoso.com")] = Drive{SyncDir: linkDir}
 
 	err := Validate(cfg)
@@ -400,7 +400,7 @@ func TestValidateResolvedForSync_DefaultSyncDirHoldingTheDataFolderIsRefused(t *
 func TestValidateDrives_NonexistentSyncDir_NoPanic(t *testing.T) {
 	// A sync_dir that doesn't exist yet should not panic — falls back to lexical comparison.
 	cfg := DefaultConfig()
-	cfg.Drives[driveid.MustCanonicalID("personal:toni@outlook.com")] = Drive{SyncDir: "/nonexistent/path/OneDrive"}
+	cfg.Drives[driveid.MustCanonicalID("personal:user@outlook.com")] = Drive{SyncDir: "/nonexistent/path/OneDrive"}
 	cfg.Drives[driveid.MustCanonicalID("business:alice@contoso.com")] = Drive{SyncDir: "/other/nonexistent/Work"}
 
 	err := Validate(cfg)
