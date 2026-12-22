@@ -54,8 +54,8 @@ func TestUnauthorizedAuthReason_DistinguishesExpiredLogin(t *testing.T) {
 	expired := fmt.Errorf("graph: obtaining token: %w: %w", graph.ErrLoginExpired, graph.ErrUnauthorized)
 	rejected := fmt.Errorf("GET /me: %w", graph.ErrUnauthorized)
 
-	assert.Equal(t, authstate.ReasonSavedLoginExpired, unauthorizedAuthReason(expired))
-	assert.Equal(t, authstate.ReasonSyncAuthRejected, unauthorizedAuthReason(rejected))
+	assert.Equal(t, authstate.ReasonSavedLoginExpired, signInFailureReason(expired))
+	assert.Equal(t, authstate.ReasonSyncAuthRejected, signInFailureReason(rejected))
 	assert.Contains(t, authErrorMessage(expired), "no longer accepts the saved login")
 }
 

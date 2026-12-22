@@ -8,6 +8,8 @@ import (
 	"testing"
 	gosynctest "testing/synctest"
 
+	"github.com/tonimelisma/onedrive-go/internal/authstate"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -127,6 +129,6 @@ func TestDiscoverAvailableDrives_APanicIsThatAccountsDegradedNotice(t *testing.T
 	require.Len(t, required, len(accounts)-1)
 	for i := range required {
 		assert.NotEqual(t, panicking.Email, required[i].Email)
-		assert.Equal(t, authReasonMissingLogin, required[i].Reason)
+		assert.Equal(t, authstate.ReasonMissingLogin, required[i].Reason)
 	}
 }

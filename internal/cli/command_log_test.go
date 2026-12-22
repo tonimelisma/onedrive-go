@@ -118,7 +118,7 @@ func TestMainWithWriters_TheErrorIsTheLastLineAtEveryVerbosity(t *testing.T) {
 			require.Equal(t, exitSignInRequired, code)
 
 			lines := strings.Split(strings.TrimSpace(stderr.String()), "\n")
-			assert.Contains(t, lines[len(lines)-1], "Run 'onedrive-go login'.")
+			assert.Contains(t, lines[len(lines)-1], "Run 'onedrive-go login' to sign in.")
 			assert.NotContains(t, lines[len(lines)-1], "level=")
 			logFileRecord(t, readLogFile(t, logPath), "command finished")
 		})

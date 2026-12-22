@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"io"
 	"strings"
+
+	"github.com/tonimelisma/onedrive-go/internal/authstate"
 )
 
 // minColumnWidth is the minimum column width for formatted text output,
@@ -143,14 +145,14 @@ func printConfiguredDrives(w io.Writer, entries []driveListEntry) error {
 
 func driveAuthLabel(entry *driveListEntry) string {
 	if entry == nil {
-		return authStateReady
+		return authstate.StateReady
 	}
 
-	if entry.AuthState == authStateAuthenticationNeeded {
+	if entry.AuthState == authstate.StateAuthenticationRequired {
 		return "required"
 	}
 
-	return authStateReady
+	return authstate.StateReady
 }
 
 func printDriveListSections(

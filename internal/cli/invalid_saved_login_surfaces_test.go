@@ -8,6 +8,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/tonimelisma/onedrive-go/internal/authstate"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -150,7 +152,7 @@ func TestRunStatusCommand_AuthRequiredOnlyJSON(t *testing.T) {
 	require.Len(t, decoded.Accounts, 1)
 	assert.Equal(t, "orphan@example.com", decoded.Accounts[0].Email)
 	require.NotNil(t, decoded.Accounts[0].SignInRequired)
-	assert.Equal(t, authAction(authReasonMissingLogin), decoded.Accounts[0].SignInRequired.Action)
+	assert.Equal(t, authAction(authstate.ReasonMissingLogin), decoded.Accounts[0].SignInRequired.Action)
 	assert.Empty(t, decoded.Accounts[0].Drives)
 }
 
@@ -250,11 +252,11 @@ func TestDriveList_JSONSurfacesConfiguredAuthRequirement(t *testing.T) {
 	require.NoError(t, json.Unmarshal(out.Bytes(), &decoded))
 	require.Len(t, decoded.Configured, 1)
 	assert.Equal(t, cid.String(), decoded.Configured[0].CanonicalID)
-	assert.Equal(t, authStateAuthenticationNeeded, decoded.Configured[0].AuthState)
+	assert.Equal(t, authstate.StateAuthenticationRequired, decoded.Configured[0].AuthState)
 	assert.Empty(t, decoded.Available)
 	require.Len(t, decoded.AccountsRequiringAuth, 1)
 	assert.Equal(t, "blocked@example.com", decoded.AccountsRequiringAuth[0].Email)
-	assert.Equal(t, authReasonInvalidSavedLogin, decoded.AccountsRequiringAuth[0].Reason)
+	assert.Equal(t, authstate.ReasonInvalidSavedLogin, decoded.AccountsRequiringAuth[0].Reason)
 	assert.Equal(t, 1, decoded.AccountsRequiringAuth[0].StateDBs)
 }
 
@@ -281,7 +283,7 @@ func TestDriveList_JSONSurfacesOrphanedMissingLogin(t *testing.T) {
 	require.Len(t, decoded.AccountsRequiringAuth, 1)
 	assert.Equal(t, cid.Email(), decoded.AccountsRequiringAuth[0].Email)
 	assert.Equal(t, driveid.DriveTypePersonal, decoded.AccountsRequiringAuth[0].DriveType)
-	assert.Equal(t, authReasonMissingLogin, decoded.AccountsRequiringAuth[0].Reason)
+	assert.Equal(t, authstate.ReasonMissingLogin, decoded.AccountsRequiringAuth[0].Reason)
 	assert.Equal(t, 1, decoded.AccountsRequiringAuth[0].StateDBs)
 }
 
@@ -323,7 +325,7 @@ func TestDriveSearch_JSONSurfacesUnconfiguredAuthRequirementForAccountFilter(t *
 	require.Len(t, decoded.AccountsRequiringAuth, 1)
 	assert.Equal(t, cid.Email(), decoded.AccountsRequiringAuth[0].Email)
 	assert.Equal(t, driveid.DriveTypeBusiness, decoded.AccountsRequiringAuth[0].DriveType)
-	assert.Equal(t, authReasonInvalidSavedLogin, decoded.AccountsRequiringAuth[0].Reason)
+	assert.Equal(t, authstate.ReasonInvalidSavedLogin, decoded.AccountsRequiringAuth[0].Reason)
 	assert.Equal(t, 1, decoded.AccountsRequiringAuth[0].StateDBs)
 }
 
@@ -372,6 +374,6 @@ func TestSharedList_JSONSurfacesUnconfiguredAuthRequirementForAccountFilter(t *t
 	require.Len(t, decoded.AccountsRequiringAuth, 1)
 	assert.Equal(t, cid.Email(), decoded.AccountsRequiringAuth[0].Email)
 	assert.Equal(t, driveid.DriveTypePersonal, decoded.AccountsRequiringAuth[0].DriveType)
-	assert.Equal(t, authReasonInvalidSavedLogin, decoded.AccountsRequiringAuth[0].Reason)
+	assert.Equal(t, authstate.ReasonInvalidSavedLogin, decoded.AccountsRequiringAuth[0].Reason)
 	assert.Equal(t, 1, decoded.AccountsRequiringAuth[0].StateDBs)
 }

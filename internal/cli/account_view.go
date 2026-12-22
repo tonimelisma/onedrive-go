@@ -27,7 +27,7 @@ type accountView struct {
 	StateDBCount          int
 	SavedLoginReason      authstate.Reason
 	AuthRequirementReason authstate.Reason
-	AuthHealth            accountAuthHealth
+	AuthHealth            authstate.Health
 }
 
 // buildAccountViews projects config and catalog into one view per catalog
@@ -237,8 +237,8 @@ func accountViewByCanonicalID(views []accountView, account driveid.CanonicalID) 
 
 // accountViewAuthByDrive is each configured drive's account sign-in health,
 // from the view of the account that owns the drive.
-func accountViewAuthByDrive(views []accountView) map[driveid.CanonicalID]accountAuthHealth {
-	result := make(map[driveid.CanonicalID]accountAuthHealth)
+func accountViewAuthByDrive(views []accountView) map[driveid.CanonicalID]authstate.Health {
+	result := make(map[driveid.CanonicalID]authstate.Health)
 	for i := range views {
 		for _, cid := range views[i].ConfiguredDriveIDs {
 			result[cid] = views[i].AuthHealth
@@ -256,7 +256,7 @@ func accountViewAuthRequirements(views []accountView, include func(accountView) 
 		if !include(*view) {
 			continue
 		}
-		if view.AuthHealth.State != authStateAuthenticationNeeded {
+		if view.AuthHealth.State != authstate.StateAuthenticationRequired {
 			continue
 		}
 
@@ -288,7 +288,7 @@ func searchableBusinessTokenIDs(views []accountView, account *accountTarget) []d
 		if view.DriveType != driveid.DriveTypeBusiness {
 			continue
 		}
-		if view.AuthHealth.State == authStateAuthenticationNeeded {
+		if view.AuthHealth.State == authstate.StateAuthenticationRequired {
 			continue
 		}
 		if view.RepresentativeTokenID.IsZero() {
@@ -396,7 +396,7 @@ func accountViewAllDriveIDs(view *accountView) []driveid.CanonicalID {
 	return ids
 }
 
-func evaluateAccountViewAuth(savedLoginReason, authRequirementReason authstate.Reason) accountAuthHealth {
+func evaluateAccountViewAuth(savedLoginReason, authRequirementReason authstate.Reason) authstate.Health {
 	if savedLoginReason != "" {
 		return authstate.RequiredHealth(savedLoginReason)
 	}

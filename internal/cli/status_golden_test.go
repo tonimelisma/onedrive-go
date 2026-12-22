@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"testing"
 
+	"github.com/tonimelisma/onedrive-go/internal/authstate"
+
 	"github.com/tonimelisma/onedrive-go/internal/config"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncshortcut"
@@ -20,7 +22,7 @@ func goldenStatusAccounts() []statusAccount {
 		{
 			Email:       "alice@example.com",
 			DriveType:   "personal",
-			AuthState:   authStateReady,
+			AuthState:   authstate.StateReady,
 			DisplayName: "Alice Example",
 			OrgName:     "Contoso",
 			Drives: []statusDrive{
@@ -82,9 +84,9 @@ func goldenStatusAccounts() []statusAccount {
 			DisplayName: "Bob Example",
 			OrgName:     "Example Corp",
 			DriveType:   "business",
-			AuthState:   authStateAuthenticationNeeded,
-			AuthReason:  string(authReasonInvalidSavedLogin),
-			AuthAction:  authAction(authReasonInvalidSavedLogin),
+			AuthState:   authstate.StateAuthenticationRequired,
+			AuthReason:  string(authstate.ReasonInvalidSavedLogin),
+			AuthAction:  authAction(authstate.ReasonInvalidSavedLogin),
 			Drives: []statusDrive{
 				{
 					InternalID: "business:bob@example.com",

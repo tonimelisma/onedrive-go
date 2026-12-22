@@ -68,10 +68,12 @@ func sharedDiscoveryDegradedNotice(email, displayName, driveType string) account
 	}
 }
 
+// mergeDegradedNotices merges the reports of one account's failure from several
+// sources into one notice, by accountMergeKey.
 func mergeDegradedNotices(groups ...[]accountDegradedNotice) []accountDegradedNotice {
 	type degradedKey struct {
-		email  string
-		reason string
+		account string
+		reason  string
 	}
 
 	merged := make(map[degradedKey]accountDegradedNotice)
@@ -82,20 +84,11 @@ func mergeDegradedNotices(groups ...[]accountDegradedNotice) []accountDegradedNo
 				continue
 			}
 
-			key := degradedKey{email: group[i].Email, reason: group[i].Reason}
+			key := degradedKey{account: accountMergeKey(group[i].Email, group[i].DriveType), reason: group[i].Reason}
 
 			if existing, ok := merged[key]; ok {
 				if existing.DisplayName == "" {
 					existing.DisplayName = group[i].DisplayName
-				}
-				if existing.DriveType == "" {
-					existing.DriveType = group[i].DriveType
-				}
-				if existing.Reason == "" {
-					existing.Reason = group[i].Reason
-				}
-				if existing.Action == "" {
-					existing.Action = group[i].Action
 				}
 				merged[key] = existing
 				continue
@@ -113,6 +106,9 @@ func mergeDegradedNotices(groups ...[]accountDegradedNotice) []accountDegradedNo
 	sort.Slice(result, func(i, j int) bool {
 		if result[i].Email != result[j].Email {
 			return result[i].Email < result[j].Email
+		}
+		if result[i].DriveType != result[j].DriveType {
+			return result[i].DriveType < result[j].DriveType
 		}
 
 		return result[i].Reason < result[j].Reason

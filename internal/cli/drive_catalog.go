@@ -100,7 +100,7 @@ func buildConfiguredDriveEntries(
 	return entries
 }
 
-func annotateConfiguredDriveAuth(entries []driveListEntry, authByDrive map[driveid.CanonicalID]accountAuthHealth) {
+func annotateConfiguredDriveAuth(entries []driveListEntry, authByDrive map[driveid.CanonicalID]authstate.Health) {
 	for i := range entries {
 		health, ok := authByDrive[entries[i].parsedCID]
 		if !ok {
@@ -197,7 +197,7 @@ func discoverDrivesForToken(
 	if err != nil {
 		logger.Debug("skipping token for drive discovery", "token", tokenCID.String(), "error", err)
 
-		return nil, []accountAuthRequirement{tokenDiscoveryAuthRequirement(tokenCID, err, logger)}, nil, sharePointGaps{}
+		return nil, []accountAuthRequirement{tokenAuthRequirement(tokenCID, err, logger)}, nil, sharePointGaps{}
 	}
 	attachAccountAuthProof(client, recorder, tokenCID, "drive-list")
 
@@ -242,7 +242,7 @@ func discoverAccessibleDrives(
 		logger.Debug("failed to list drives for token", "token", tokenCID.String(), "error", err)
 
 		if errors.Is(err, graph.ErrUnauthorized) {
-			return nil, []accountAuthRequirement{tokenAuthRequirement(tokenCID, authReasonSyncAuthRejected, logger)}, nil
+			return nil, []accountAuthRequirement{tokenAuthRequirement(tokenCID, err, logger)}, nil
 		}
 		logger.Warn("degrading drive-list live discovery after /me/drives failure",
 			degradedDiscoveryLogAttrs(tokenCID.Email(), graphMeDrivesEndpoint, err)...,
@@ -329,22 +329,11 @@ func appendPrimaryDriveFallbackEntry(
 	return appendAvailableCatalogDrive(entries, cfg, email, *primary, logger)
 }
 
-func tokenDiscoveryAuthRequirement(
-	tokenCID driveid.CanonicalID,
-	err error,
-	logger *slog.Logger,
-) accountAuthRequirement {
-	switch {
-	case errors.Is(err, graph.ErrNotLoggedIn):
-		return tokenAuthRequirement(tokenCID, authReasonMissingLogin, logger)
-	default:
-		return tokenAuthRequirement(tokenCID, authReasonInvalidSavedLogin, logger)
-	}
-}
-
+// tokenAuthRequirement is the sign-in requirement of the account whose token
+// failed with err, on loading it or on a request.
 func tokenAuthRequirement(
 	tokenCID driveid.CanonicalID,
-	reason authstate.Reason,
+	err error,
 	logger *slog.Logger,
 ) accountAuthRequirement {
 	return authRequirement(
@@ -352,11 +341,7 @@ func tokenAuthRequirement(
 		readAccountDisplayName(tokenCID.Email(), []driveid.CanonicalID{tokenCID}, logger),
 		tokenCID.DriveType(),
 		stateDBCountForEmail(tokenCID.Email(), logger),
-		accountAuthHealth{
-			State:  authStateAuthenticationNeeded,
-			Reason: reason,
-			Action: authAction(reason),
-		},
+		authstate.RequiredHealth(signInFailureReason(err)),
 	)
 }
 

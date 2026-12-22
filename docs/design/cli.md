@@ -1088,6 +1088,11 @@ condition keys remain private implementation details.
 - an account whose token file cannot be checked carries the auth reason
   `saved_login_unreadable`, whose action points at the data directory, not at
   `login`: signing in again would write to the same unreadable place
+- why a sign-in failed has one owner: `signInFailureReason` maps the error of a
+  token load or a request to a reason, and `authstate.PresentationForReason`
+  words it, for `status`, `drive list`, `drive search`, `shared`, the
+  `Issues:` section and the error a command ends with. A notice is merged by
+  account, its address and its kind, so two accounts at one address keep theirs
 - the CLI translates sync-owned stored condition groups into public `Issues:`
   sections and JSON `issues`, with user-facing titles, reasons, actions,
   scope labels, ordering, and path sampling

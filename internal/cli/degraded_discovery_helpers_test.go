@@ -6,6 +6,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/tonimelisma/onedrive-go/internal/driveid"
 )
 
 // Validates: R-3.3.1, R-6.8.16
@@ -22,7 +24,7 @@ func TestDegradedDiscoveryHelpers(t *testing.T) {
 
 	merged := mergeDegradedNotices(
 		[]accountDegradedNotice{
-			{Email: "b@example.com", Reason: driveCatalogUnavailableReason},
+			driveCatalogDegradedNotice("b@example.com", "", "business"),
 			{Email: "", Reason: driveCatalogUnavailableReason},
 		},
 		[]accountDegradedNotice{
@@ -48,7 +50,6 @@ func TestDegradedDiscoveryHelpers(t *testing.T) {
 	assert.Equal(t, "b@example.com", merged[1].Email)
 	assert.Equal(t, "Bob", merged[1].DisplayName)
 	assert.Equal(t, "business", merged[1].DriveType)
-	assert.Equal(t, degradedAction(driveCatalogUnavailableReason), merged[1].Action)
 
 	var out bytes.Buffer
 	err := printAccountDegradedText(&out, "Degraded accounts:", merged)
@@ -61,4 +62,22 @@ func TestDegradedDiscoveryHelpers(t *testing.T) {
 	out.Reset()
 	require.NoError(t, printAccountDegradedText(&out, "Ignored", nil))
 	assert.Empty(t, out.String())
+}
+
+// Validates: R-3.3.12
+//
+// A personal and a work or school account at one address are two accounts:
+// each keeps its notice.
+func TestMergeDegradedNotices_KeepsBothAccountsAtOneAddress(t *testing.T) {
+	t.Parallel()
+
+	merged := mergeDegradedNotices(
+		[]accountDegradedNotice{driveCatalogDegradedNotice("user@example.com", "", driveid.DriveTypePersonal)},
+		[]accountDegradedNotice{driveCatalogDegradedNotice("user@example.com", "", driveid.DriveTypeBusiness)},
+		[]accountDegradedNotice{driveCatalogDegradedNotice("user@example.com", "", driveid.DriveTypeSharePoint)},
+	)
+
+	require.Len(t, merged, 2)
+	assert.Equal(t, driveid.DriveTypeBusiness, merged[0].DriveType)
+	assert.Equal(t, driveid.DriveTypePersonal, merged[1].DriveType)
 }

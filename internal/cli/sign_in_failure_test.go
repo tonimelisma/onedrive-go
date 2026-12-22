@@ -69,6 +69,15 @@ func (refusingSignIn) RoundTrip(req *http.Request) (*http.Response, error) {
 	}, nil
 }
 
+// refuseSignIns answers every token refresh of cc's runtime with
+// refusingSignIn.
+func refuseSignIns(cc *CLIContext) {
+	authHTTP := &http.Client{Timeout: failingSignInDeadline, Transport: refusingSignIn{}}
+	cc.runtime().TokenSourceFn = func(tokenPath string, logger *slog.Logger) (graph.TokenSource, error) {
+		return graph.TokenSourceFromPath(tokenPath, authHTTP, logger)
+	}
+}
+
 // saveExpiredSignIn saves a sign-in for cid whose access token has expired,
 // so the first Graph request must refresh it.
 func saveExpiredSignIn(t *testing.T, cid driveid.CanonicalID) {

@@ -306,7 +306,7 @@ func executePlainLogout(ctx context.Context, w io.Writer, removedToken driveid.C
 	if err != nil {
 		return fmt.Errorf("updating catalog after logout: %w", err)
 	}
-	if err := clearAccountAuthRequirementForSource(ctx, account, config.AuthClearSourceLogout, logger); err != nil {
+	if err := clearAccountAuthRequirement(ctx, account, config.AuthClearSourceLogout, logger); err != nil {
 		return fmt.Errorf("updating catalog after logout: %w", err)
 	}
 

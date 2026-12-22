@@ -495,7 +495,7 @@ func driveState(d *config.Drive) string {
 }
 
 func setAccountSignInRequired(acct *statusAccount) {
-	if acct == nil || acct.AuthState != authStateAuthenticationNeeded {
+	if acct == nil || acct.AuthState != authstate.StateAuthenticationRequired {
 		return
 	}
 

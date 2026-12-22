@@ -30,7 +30,7 @@
               {
                 "type": "unauthorized",
                 "title": "Sign-in required",
-                "reason": "The last sync attempt for this account was rejected by OneDrive.",
+                "reason": "OneDrive rejected the saved login for this account.",
                 "action": "Run 'onedrive-go status' to re-check access, or 'onedrive-go login' to sign in again.",
                 "scope_kind": "account",
                 "scope": "your OneDrive account authorization",

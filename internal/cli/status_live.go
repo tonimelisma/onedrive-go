@@ -40,7 +40,7 @@ var errStatusLiveBudgetSpent = errors.New("status: live details budget spent")
 
 type statusAccountLiveOverlay struct {
 	DisplayName string
-	AuthHealth  accountAuthHealth
+	AuthHealth  authstate.Health
 	Storage     map[string]statusStorage
 	// Unanswered says why some of the account's live details are missing, in
 	// the user's words; empty when every answer arrived or the user stopped
@@ -109,7 +109,9 @@ func loadStatusLiveOverlay(
 		client, err := runtime.BootstrapClient(tokenPath)
 		if err != nil {
 			logger.Debug("status: loading sign-in for live overlay", "account", entry.Email, "error", err)
-			results[i], hasOverlay[i] = statusLiveAuthOverlay(err), true
+			results[i], hasOverlay[i] = statusAccountLiveOverlay{
+				AuthHealth: authstate.RequiredHealth(signInFailureReason(err)),
+			}, true
 			continue
 		}
 		attachAccountAuthProof(client, recorder, entry.RepresentativeTokenID, "status")
@@ -200,18 +202,6 @@ func printStatusLiveNotes(cc *CLIContext, accounts []statusAccount, overlays map
 	}
 }
 
-func statusLiveAuthOverlay(err error) statusAccountLiveOverlay {
-	if errors.Is(err, graph.ErrNotLoggedIn) {
-		return statusAccountLiveOverlay{
-			AuthHealth: authstate.RequiredHealth(authReasonMissingLogin),
-		}
-	}
-
-	return statusAccountLiveOverlay{
-		AuthHealth: authstate.RequiredHealth(authReasonInvalidSavedLogin),
-	}
-}
-
 // statusConfiguredDriveOverlay asks for one account's profile and its
 // configured drives' storage. A sign-in failure is an answer: the account is
 // marked as needing sign-in, and no error is returned. The error it returns
@@ -278,8 +268,8 @@ func statusConfiguredDriveOverlay(
 // markStatusAccountSignInRequired records that OneDrive rejected the saved
 // login of account, the owner of the token status asked with, and returns the
 // health status shows for it.
-func markStatusAccountSignInRequired(ctx context.Context, account driveid.CanonicalID, err error, logger *slog.Logger) accountAuthHealth {
-	reason := unauthorizedAuthReason(err)
+func markStatusAccountSignInRequired(ctx context.Context, account driveid.CanonicalID, err error, logger *slog.Logger) authstate.Health {
+	reason := signInFailureReason(err)
 	if markErr := config.MarkAccountAuthRequired(ctx, config.DefaultDataDir(), account, reason); markErr != nil {
 		logger.Warn("status: persisting account auth requirement", "account", account.String(), "error", markErr)
 	} else {
@@ -344,7 +334,7 @@ func applyStatusLiveOverlay(accounts []statusAccount, overlays map[string]status
 			accounts[i].AuthReason = string(overlay.AuthHealth.Reason)
 			accounts[i].AuthAction = overlay.AuthHealth.Action
 			accounts[i].SignInRequired = nil
-			if accounts[i].AuthState == authStateAuthenticationNeeded {
+			if accounts[i].AuthState == authstate.StateAuthenticationRequired {
 				setAccountSignInRequired(&accounts[i])
 			}
 		}
@@ -362,14 +352,4 @@ func applyStatusStorageOverlay(drives []statusDrive, storage map[string]statusSt
 		}
 		applyStatusStorageOverlay(drives[i].SharedFolders, storage)
 	}
-}
-
-// unauthorizedAuthReason distinguishes a saved login Microsoft has expired or
-// revoked from a request OneDrive rejected with a still-valid login.
-func unauthorizedAuthReason(err error) authstate.Reason {
-	if errors.Is(err, graph.ErrLoginExpired) {
-		return authReasonSavedLoginExpired
-	}
-
-	return authReasonSyncAuthRejected
 }

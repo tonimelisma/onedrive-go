@@ -66,7 +66,7 @@ func PresentationForReason(reason Reason) Presentation {
 	case ReasonSavedLoginExpired:
 		return Presentation{
 			Title:  "Authentication required",
-			Reason: "Microsoft no longer accepts the saved login (it expired after a long time unused, or was revoked).",
+			Reason: "Microsoft no longer accepts the saved login for this account (it expired or was revoked).",
 			Action: "Run 'onedrive-go login' to sign in again.",
 		}
 	case ReasonSavedLoginUnreadable:
@@ -78,14 +78,10 @@ func PresentationForReason(reason Reason) Presentation {
 	case ReasonSyncAuthRejected:
 		return Presentation{
 			Title:  "Authentication required",
-			Reason: "The last sync attempt for this account was rejected by OneDrive.",
+			Reason: "OneDrive rejected the saved login for this account.",
 			Action: "Run 'onedrive-go status' to re-check access, or 'onedrive-go login' to sign in again.",
 		}
 	default:
 		return Presentation{}
 	}
-}
-
-func UnauthorizedIssuePresentation() Presentation {
-	return PresentationForReason(ReasonSyncAuthRejected)
 }

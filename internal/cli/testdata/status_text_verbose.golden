@@ -17,7 +17,7 @@ Account: Alice Example <alice@example.com>
         /invalid:name.txt
 
       Sign-in required: 1 item
-        The last sync attempt for this account was rejected by OneDrive.
+        OneDrive rejected the saved login for this account.
         Action: Run 'onedrive-go status' to re-check access, or 'onedrive-go login' to sign in again.
         Scope: your OneDrive account authorization
 
