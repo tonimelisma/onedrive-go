@@ -65,6 +65,7 @@ the product fix and the broader tests named, not on a dedicated test.
 | LI-20261221-21 | A folder made in a folder whose move here was undone kept its baseline row where the folder had been | fixed | product bug | 2026-12-21 | no |
 | LI-20261221-20 | A file OneDrive made in a folder whose move here was undone waited for the folder it would later sit beside | fixed | product bug | 2026-12-21 | no |
 | LI-20261221-19 | A file OneDrive made where a file moved away here was planned for deletion with its folder | fixed | product bug | 2026-12-21 | no |
+| LI-20261221-22 | A file moved inside a rotation through nesting made here closed a cycle with the rotation's moves on OneDrive | fixed | product bug | 2026-12-21 | no |
 | LI-20261221-13 | A synced file whose move failed was copied when a folder took its old path | fixed | product bug | 2026-12-21 | no |
 | LI-20261221-17 | A new folder at a moved file's old path never reached OneDrive when the file's new folder had moved into it | fixed | product bug | 2026-12-21 | no |
 | LI-20261221-18 | A hard link whose name changed only in case never synced when another name of the file was deleted | fixed | product bug | 2026-12-21 | no |
@@ -148,6 +149,26 @@ the product fix and the broader tests named, not on a dedicated test.
 | LI-20260405-03 | Websocket watch tests timed websocket assertions before the steady-state subtree was ready | mitigated | test bug | 2026-04-24 | yes |
 | LI-20260405-02 | Stale root-level E2E artifacts inflated bootstrap and polluted live drives | fixed | test bug | 2026-04-05 | yes |
 | LI-20260403-01 | Live Graph metadata requests stalled before response headers | mitigated | graph quirk | 2026-04-05 | yes |
+
+## LI-20261221-22: A file moved inside a rotation through nesting made here closed a cycle with the rotation's moves on OneDrive
+
+- Seen: planner seed 11007204 of `TestPlannerModel_RandomTriplesConverge` in a
+  local run of 20,000 fresh seeds on 2026-12-21: "local and OneDrive differ"
+  after a pass that planned only an unrelated download.
+- Evidence: "planner dropped an action caught in a dependency cycle" for the
+  three OneDrive moves `x -> p/p`, `p -> x` and `x/f -> x/p/f` in the pair
+  reproduction.
+- Cause: here `x` moved into `p` as `p/p`, `p/f` into it and `p` to `x`. On
+  OneDrive `f`'s move runs after `p`'s, so its source is rebased to `x/f`, which
+  `underMoveSource` reads as below `x`'s old path, work leaving `x` before `x`
+  moves. `x`'s move waited for `f`'s, `f`'s for `p`'s, and `p`'s for `x` to leave
+  its path. The guard for such a misread (`rebasedSourceMisread`) ran only when
+  the source was rebased through the move that vacates the target's path, not
+  through an ancestor's move.
+- Fix: the guard runs for both rebases, and the file waits for the pass that
+  sees the folders moved (`TestPlannerPairs_ARotationThroughNestingHereWithAFileMovedInside`,
+  `TestRunOnce_ARotationThroughNestingHereWithAFileMovedInsideConverges`,
+  `TestPlannerModel_ARotationThroughNestingHereWithAFileMovedInside`).
 
 ## LI-20261221-21: A folder made in a folder whose move here was undone kept its baseline row where the folder had been
 

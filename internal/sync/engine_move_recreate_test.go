@@ -4480,6 +4480,43 @@ func TestRunOnce_AFileMovedIntoTheFolderThatReplacesItsOwnEndsInOneSync(t *testi
 	requireScenarioQuietPlan(t, eng)
 }
 
+// Validates: R-2.17.6
+//
+// Here archive moved into docs as docs/docs, docs's a.txt into it and docs
+// to archive: a rotation through nesting made on this computer, replayed on
+// OneDrive. a.txt's move there runs after docs's, from the path docs's move
+// carries it to, archive/a.txt, which also reads as below archive's old path,
+// work that leaves archive before archive moves: archive's move waited for
+// a.txt's, a.txt's for docs's, and docs's for archive to leave its path, a
+// cycle dropped on every pass. a.txt now waits for the pass that sees the
+// folders moved, and one sync converges with nothing downloaded or uploaded.
+func TestRunOnce_ARotationThroughNestingHereWithAFileMovedInsideConverges(t *testing.T) {
+	t.Parallel()
+
+	remote := newMoveScenarioRemote(driveid.New(syncfixture.EngineTestDriveID))
+	remote.addFolder("item-docs", "root", "docs")
+	remote.addFile(t, "item-a", "item-docs", "a.txt", "a\n")
+	remote.addFolder("item-archive", "root", "archive")
+	eng, syncRoot, logs := newRecreateScenarioEngine(t, remote)
+	downloadsBefore := remote.downloads
+
+	local := scenarioLocalPath(syncRoot)
+	require.NoError(t, os.Rename(local("archive"), local("docs/docs")))
+	require.NoError(t, os.Rename(local("docs/a.txt"), local("docs/docs/a.txt")))
+	require.NoError(t, os.Rename(local("docs"), local("archive")))
+
+	runs, superseded := runScenarioUntilDone(t, eng)
+	assert.Equal(t, 1, runs, "one sync finishes the moves")
+	assert.Zero(t, superseded)
+	want := map[string]string{"archive": "/", "archive/docs": "/", "archive/docs/a.txt": "a\n"}
+	assert.Equal(t, want, remote.tree(), "OneDrive")
+	assert.Equal(t, want, harnessLocalTree(t, syncRoot), "this computer")
+	assert.Zero(t, remote.uploads)
+	assert.Equal(t, downloadsBefore, remote.downloads)
+	assert.NotContains(t, logs.String(), "dependency cycle")
+	requireScenarioQuietPlan(t, eng)
+}
+
 // Validates: R-2.3.1, R-2.17.6
 //
 // Here e/c.txt is renamed to a.txt and e is deleted, while OneDrive moves the
