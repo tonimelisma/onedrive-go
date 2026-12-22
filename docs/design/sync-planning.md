@@ -1431,7 +1431,10 @@ had moved away, the folder was out of reach of every later move into it, as
    folder moves. Where that name in `p` is still an entry's that leaves for
    the new `x` (`p/f`), the held folder moves aside on OneDrive first
    (`landsBelowTheMoveItHolds`, `takeBackHeldLandings`), and the next pass
-   moves it to its target. The engine converged on both through parking
+   moves it to its target. So it does where OneDrive also moved or respelled
+   `p`: the executor finds `p` by its synced row, which is not at `p`'s path
+   there yet
+   (`TestRunOnce_AFolderMakesWayBesideTheFolderOneDriveRespelled`). The engine converged on both through parking
    before, as its passes differ from the model's, which dropped the cycle
    on every pass; the first now takes one move fewer
    (`TestPlannerPairs_AHeldFolderMovedIntoAFolderThatMovesIntoTheNewFolderAtItsPathConverges`,
