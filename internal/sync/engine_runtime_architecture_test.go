@@ -36,7 +36,6 @@ func TestRuntimeArchitecture_PublicationOnlyActionsNeverReachWorkerOutbox(t *tes
 				addPublicationDependencyPair(t, rt)
 				err := rt.handleWatchActionCompletion(t.Context(), &watchPipeline{bl: bl}, &syncdomain.ActionCompletion{
 					Path:       "sync.txt",
-					ItemID:     "sync-item",
 					DriveID:    rt.cfg.driveID,
 					ActionType: syncdomain.ActionDownload,
 					Success:    true,
@@ -54,7 +53,6 @@ func TestRuntimeArchitecture_PublicationOnlyActionsNeverReachWorkerOutbox(t *tes
 				setWatchPhase(rt, watchPhaseBootstrap)
 				err := rt.handleWatchActionCompletion(t.Context(), &watchPipeline{bl: bl}, &syncdomain.ActionCompletion{
 					Path:       "sync.txt",
-					ItemID:     "sync-item",
 					DriveID:    rt.cfg.driveID,
 					ActionType: syncdomain.ActionDownload,
 					Success:    true,
@@ -226,7 +224,6 @@ func TestRuntimeArchitecture_WatchPathsShareAppendReadyFrontierBoundary(t *testi
 				addPublicationDependencyPair(t, rt)
 				err := rt.handleWatchActionCompletion(t.Context(), &watchPipeline{bl: bl}, &syncdomain.ActionCompletion{
 					Path:       "sync.txt",
-					ItemID:     "sync-item",
 					DriveID:    rt.cfg.driveID,
 					ActionType: syncdomain.ActionDownload,
 					Success:    true,
@@ -243,7 +240,6 @@ func TestRuntimeArchitecture_WatchPathsShareAppendReadyFrontierBoundary(t *testi
 				setWatchPhase(rt, watchPhaseBootstrap)
 				err := rt.handleWatchActionCompletion(t.Context(), &watchPipeline{bl: bl}, &syncdomain.ActionCompletion{
 					Path:       "sync.txt",
-					ItemID:     "sync-item",
 					DriveID:    rt.cfg.driveID,
 					ActionType: syncdomain.ActionDownload,
 					Success:    true,

@@ -78,25 +78,6 @@ func NewTestStoreOn(tb testing.TB, now func() time.Time) *syncstore.SyncStore {
 	return mgr
 }
 
-// NewTestManager creates a SyncStore backed by a temp directory for use in
-// engine tests that need database access (shared storage, etc.).
-func NewTestManager(t *testing.T) *syncstore.SyncStore {
-	t.Helper()
-
-	ctx := synctest.TestContext(t)
-	dbPath := filepath.Join(t.TempDir(), "test.db")
-	require.NoError(t, os.WriteFile(dbPath, LoadTestStoreTemplate(t), 0o600), "WriteFile(%q)", dbPath)
-
-	mgr, err := syncstore.OpenSyncStoreForTest(ctx, dbPath, synctest.TestLogger(t), false, nil, TestStoreHooks(t))
-	require.NoError(t, err, "NewSyncStore(%q)", dbPath)
-
-	t.Cleanup(func() {
-		assert.NoError(t, mgr.Close(context.Background()), "Close()")
-	})
-
-	return mgr
-}
-
 func LoadTestStoreTemplate(tb testing.TB) []byte {
 	tb.Helper()
 

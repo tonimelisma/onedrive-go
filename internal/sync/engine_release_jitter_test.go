@@ -23,7 +23,7 @@ type dispatchTrace struct {
 }
 
 //nolint:gocritic // Value semantics match Listeners.DebugEvent, so the hook cannot mutate engine-owned events.
-func (tr *dispatchTrace) record(event syncdomain.DebugEvent) {
+func (tr *dispatchTrace) record(event syncdomain.EngineDebugEvent) {
 	if event.Type != engineDebugEventActionDispatched {
 		return
 	}

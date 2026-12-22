@@ -166,7 +166,7 @@ type throttleScopeTrace struct {
 }
 
 //nolint:gocritic // Value semantics match Listeners.DebugEvent, so the hook cannot mutate engine-owned events.
-func (tr *throttleScopeTrace) record(event syncdomain.DebugEvent) {
+func (tr *throttleScopeTrace) record(event syncdomain.EngineDebugEvent) {
 	if event.ScopeKey != tr.key {
 		return
 	}

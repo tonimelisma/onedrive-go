@@ -85,7 +85,7 @@ func waitForDaemonReady(t *testing.T, eventsPath string) {
 		debugEventsSummary(suiteDriveRoles, readSocketIODebugEvents(t, eventsPath)))
 }
 
-func readSocketIODebugEvents(t *testing.T, path string) []syncdomain.DebugEvent {
+func readSocketIODebugEvents(t *testing.T, path string) []syncdomain.EngineDebugEvent {
 	t.Helper()
 
 	data, err := os.ReadFile(path) //nolint:gosec // the debug-event stream in the test's own temp dir
@@ -101,13 +101,13 @@ func readSocketIODebugEvents(t *testing.T, path string) []syncdomain.DebugEvent 
 		return nil
 	}
 
-	events := make([]syncdomain.DebugEvent, 0, len(lines))
+	events := make([]syncdomain.EngineDebugEvent, 0, len(lines))
 	for _, line := range lines {
 		if strings.TrimSpace(line) == "" {
 			continue
 		}
 
-		var event syncdomain.DebugEvent
+		var event syncdomain.EngineDebugEvent
 		if err := json.Unmarshal([]byte(line), &event); err != nil {
 			continue
 		}
@@ -148,7 +148,7 @@ func waitForSocketIOConnected(t *testing.T, eventsPath string, timeout time.Dura
 		debugEventsSummary(suiteDriveRoles, readSocketIODebugEvents(t, eventsPath)))
 }
 
-func isExpectedMountRootWebsocketFallback(event *syncdomain.DebugEvent) bool {
+func isExpectedMountRootWebsocketFallback(event *syncdomain.EngineDebugEvent) bool {
 	return event.Note == "mount_root"
 }
 
@@ -240,7 +240,7 @@ func assertNoSocketIOConnected(t *testing.T, eventsPath string) {
 	assert.False(t, containsSocketIOEvent(events, debugEventWebsocketConnected))
 }
 
-func containsSocketIOEvent(events []syncdomain.DebugEvent, target string) bool {
+func containsSocketIOEvent(events []syncdomain.EngineDebugEvent, target string) bool {
 	for i := range events {
 		if string(events[i].Type) == target {
 			return true

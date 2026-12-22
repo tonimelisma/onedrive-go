@@ -18,7 +18,7 @@ import (
 type Listeners struct {
 	// DebugEvent receives the engine's debug event stream, on the goroutine
 	// that emits each event.
-	DebugEvent func(syncdomain.DebugEvent)
+	DebugEvent func(syncdomain.EngineDebugEvent)
 	// Activity receives each finished file action. It runs on the engine's
 	// completion path, so it must not block.
 	Activity func(Activity)

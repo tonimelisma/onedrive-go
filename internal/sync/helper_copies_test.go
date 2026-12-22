@@ -214,7 +214,7 @@ func newWorkerTestSetupWith(t *testing.T, configure func(*syncexec.ExecutorInput
 ) {
 	t.Helper()
 
-	mgr := syncstoretest.NewTestManager(t)
+	mgr := syncstoretest.NewTestStore(t)
 
 	syncRoot := t.TempDir()
 	syncTree, err := synctree.Open(syncRoot)

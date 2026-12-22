@@ -101,7 +101,7 @@ type OrchestratorConfig struct {
 	Logger                 *slog.Logger
 	ControlSocketPath      string
 	StartWarning           func(StartupWarning)
-	DebugEventHook         func(syncdomain.DebugEvent)
+	DebugEventHook         func(syncdomain.EngineDebugEvent)
 	// ActivityHook receives each finished user-visible file action, tagged
 	// with the mount it happened in. It must not block.
 	ActivityHook func(MountActivity)

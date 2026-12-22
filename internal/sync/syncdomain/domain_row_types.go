@@ -113,6 +113,9 @@ type RetryWorkRow struct {
 	ConditionType IssueType
 }
 
+// LocalRowIsBaselineItem reports whether the local row is the item the
+// baseline remembers at its path.
+//
 // A file with a new identity whose content is provably the synced content is
 // the synced item too: identity is a pairing hint, never a change signal.
 // A folder rebuilt with the same files gives each a new inode, and

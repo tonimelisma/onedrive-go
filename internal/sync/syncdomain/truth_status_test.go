@@ -16,8 +16,8 @@ func TestTruthAvailabilityIndex_StatusByPath_ReturnsAvailableStatusForUnblockedP
 
 	status, ok := statuses["docs/readme.txt"]
 	require.True(t, ok)
-	assert.True(t, status.Local.IsAvailable())
-	assert.True(t, status.Remote.IsAvailable())
+	assert.Empty(t, status.Local)
+	assert.Empty(t, status.Remote)
 }
 
 // Validates: R-2.1.3, R-2.10.4
@@ -35,17 +35,13 @@ func TestTruthAvailabilityIndex_StatusByPath_ReadBoundariesApplyToDescendants(t 
 
 	localStatus, ok := statuses["Private/sub/file.txt"]
 	require.True(t, ok)
-	assert.Equal(t, TruthAvailabilityBlockedObservationIssue, localStatus.Local.Availability)
-	assert.Equal(t, PathTruthSourceObservationIssue, localStatus.Local.Source)
-	assert.Equal(t, SKPermLocalRead("Private"), localStatus.Local.ScopeKey)
-	assert.True(t, localStatus.Remote.IsAvailable())
+	assert.NotEmpty(t, localStatus.Local)
+	assert.Empty(t, localStatus.Remote)
 
 	remoteStatus, ok := statuses["Shared/Docs/file.txt"]
 	require.True(t, ok)
-	assert.Equal(t, TruthAvailabilityBlockedObservationIssue, remoteStatus.Remote.Availability)
-	assert.Equal(t, PathTruthSourceObservationIssue, remoteStatus.Remote.Source)
-	assert.Equal(t, SKPermRemoteRead("Shared"), remoteStatus.Remote.ScopeKey)
-	assert.True(t, remoteStatus.Local.IsAvailable())
+	assert.NotEmpty(t, remoteStatus.Remote)
+	assert.Empty(t, remoteStatus.Local)
 }
 
 // Validates: R-2.1.3, R-2.10.4
@@ -60,16 +56,13 @@ func TestTruthAvailabilityIndex_StatusForPath_UsesObservationEvidence(t *testing
 	)
 
 	localStatus := index.StatusForPath("blocked-local.txt")
-	assert.Equal(t, TruthAvailabilityBlockedObservationIssue, localStatus.Local.Availability)
-	assert.Equal(t, PathTruthSourceObservationIssue, localStatus.Local.Source)
-	assert.Equal(t, IssueInvalidFilename, localStatus.Local.IssueType)
-	assert.True(t, localStatus.Remote.IsAvailable())
+	assert.NotEmpty(t, localStatus.Local)
+	assert.Equal(t, IssueInvalidFilename, localStatus.Local)
+	assert.Empty(t, localStatus.Remote)
 
 	remoteStatus := index.StatusForPath("Shared/Docs/file.txt")
-	assert.Equal(t, TruthAvailabilityBlockedObservationIssue, remoteStatus.Remote.Availability)
-	assert.Equal(t, PathTruthSourceObservationIssue, remoteStatus.Remote.Source)
-	assert.Equal(t, SKPermRemoteRead("Shared"), remoteStatus.Remote.ScopeKey)
-	assert.True(t, remoteStatus.Local.IsAvailable())
+	assert.NotEmpty(t, remoteStatus.Remote)
+	assert.Empty(t, remoteStatus.Local)
 }
 
 // The verdict of every issue type on the truth of the path its observation
@@ -143,13 +136,13 @@ func TestTruthAvailabilityIndex_OnlyASubtreeBoundingTypeBlocksDescendants(t *tes
 	})
 
 	twinChild := index.StatusForPath("Twins/inner/file.txt")
-	assert.Equal(t, TruthAvailabilityBlockedObservationIssue, twinChild.Remote.Availability)
-	assert.Equal(t, IssueRemoteNameTwin, twinChild.Remote.IssueType)
-	assert.True(t, twinChild.Local.IsAvailable())
+	assert.NotEmpty(t, twinChild.Remote)
+	assert.Equal(t, IssueRemoteNameTwin, twinChild.Remote)
+	assert.Empty(t, twinChild.Local)
 
 	oddChild := index.StatusForPath("Odd/file.txt")
-	assert.True(t, oddChild.Remote.IsAvailable())
-	assert.True(t, oddChild.Local.IsAvailable())
+	assert.Empty(t, oddChild.Remote)
+	assert.Empty(t, oddChild.Local)
 }
 
 // A value outside the enum (the store refuses one, so only a programming
@@ -167,8 +160,8 @@ func TestObservationIssueBlocksLocalTruth_ValueOutsideTheEnumIsUnavailable(t *te
 	status := NewTruthAvailabilityIndex([]ObservationIssueRow{
 		{Path: "docs/report.txt", IssueType: outsideTheEnum},
 	}).StatusForPath("docs/report.txt")
-	assert.Equal(t, TruthAvailabilityBlockedObservationIssue, status.Local.Availability)
-	assert.Equal(t, outsideTheEnum, status.Local.IssueType)
+	assert.NotEmpty(t, status.Local)
+	assert.Equal(t, outsideTheEnum, status.Local)
 }
 
 // The same value leaves the path's OneDrive truth unavailable too. Remote
@@ -187,12 +180,11 @@ func TestObservationIssueBlocksRemoteTruth_ValueOutsideTheEnumIsUnavailable(t *t
 		{Path: "docs/report.txt", IssueType: outsideTheEnum},
 	})
 	status := index.StatusForPath("docs/report.txt")
-	assert.Equal(t, TruthAvailabilityBlockedObservationIssue, status.Remote.Availability)
-	assert.Equal(t, PathTruthSourceObservationIssue, status.Remote.Source)
-	assert.Equal(t, outsideTheEnum, status.Remote.IssueType)
-	assert.Equal(t, TruthAvailabilityBlockedObservationIssue, status.Local.Availability)
+	assert.NotEmpty(t, status.Remote)
+	assert.Equal(t, outsideTheEnum, status.Remote)
+	assert.NotEmpty(t, status.Local)
 
 	sibling := index.StatusForPath("docs/other.txt")
-	assert.True(t, sibling.Local.IsAvailable(), "the value blocks the path it names, not its neighbors")
-	assert.True(t, sibling.Remote.IsAvailable())
+	assert.Empty(t, sibling.Local, "the value blocks the path it names, not its neighbors")
+	assert.Empty(t, sibling.Remote)
 }

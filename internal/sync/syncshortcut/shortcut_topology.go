@@ -136,7 +136,6 @@ func CloneShortcutRootIdentity(identity *ShortcutRootIdentity) *ShortcutRootIden
 type ShortcutChildCleanupCommand struct {
 	ChildMountID string
 	LocalRoot    string
-	Reason       ShortcutChildArtifactCleanupReason
 	AckRef       ShortcutChildAckRef
 }
 
@@ -245,12 +244,6 @@ func ShortcutRootIdentityToFileIdentity(identity *ShortcutRootIdentity) *synctre
 	}
 }
 
-type ShortcutChildArtifactCleanupReason string
-
-const (
-	ShortcutChildArtifactCleanupParentRemoved ShortcutChildArtifactCleanupReason = "parent_removed"
-)
-
 type ShortcutChildDrainAck struct {
 	Ref ShortcutChildAckRef
 }
@@ -281,10 +274,7 @@ func NormalizeShortcutChildWorkSnapshot(
 		return cmp.Compare(a.DisplayName, b.DisplayName)
 	})
 	slices.SortFunc(snapshot.CleanupCommands, func(a, b ShortcutChildCleanupCommand) int {
-		if byMount := cmp.Compare(a.ChildMountID, b.ChildMountID); byMount != 0 {
-			return byMount
-		}
-		return cmp.Compare(a.Reason, b.Reason)
+		return cmp.Compare(a.ChildMountID, b.ChildMountID)
 	})
 	return snapshot
 }

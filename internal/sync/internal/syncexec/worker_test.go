@@ -43,7 +43,7 @@ func newWorkerTestSetup(t *testing.T) (
 ) {
 	t.Helper()
 
-	mgr := syncstoretest.NewTestManager(t)
+	mgr := syncstoretest.NewTestStore(t)
 
 	syncRoot := t.TempDir()
 	driveID := driveid.New("0000000000000001")

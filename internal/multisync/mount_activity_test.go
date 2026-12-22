@@ -62,11 +62,11 @@ func TestMountListeners_AreTheOrchestratorsCallbacks(t *testing.T) {
 
 	var got []string
 	listeners := mountListeners(mount, &OrchestratorConfig{
-		DebugEventHook: func(e syncdomain.DebugEvent) { got = append(got, "debug "+string(e.Type)) },
+		DebugEventHook: func(e syncdomain.EngineDebugEvent) { got = append(got, "debug "+string(e.Type)) },
 		ActivityHook:   func(ma MountActivity) { got = append(got, ma.DisplayName+" activity "+ma.Activity.Path) },
 		ProgressHook:   func(mp *MountProgress) { got = append(got, mp.DisplayName+" progress "+mp.Progress.Path) },
 	})
-	listeners.DebugEvent(syncdomain.DebugEvent{Type: "ready"})
+	listeners.DebugEvent(syncdomain.EngineDebugEvent{Type: "ready"})
 	listeners.Activity(syncengine.Activity{Path: "a.txt"})
 	listeners.Progress(syncengine.Progress{Path: "b.txt"})
 

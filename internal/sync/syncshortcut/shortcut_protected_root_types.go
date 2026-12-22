@@ -15,7 +15,6 @@ import (
 // parent engine shortcut-root lifecycle instead of uploading a duplicate folder.
 type ProtectedRoot struct {
 	Path           string
-	MountID        string
 	BindingID      string
 	RemoteDriveID  driveid.ID
 	RemoteItemID   string

@@ -106,7 +106,6 @@ func TestWatchRuntime_HandleWatchActionCompletion_DrainsPublicationOnlyDependent
 		bl: bl,
 	}, &syncdomain.ActionCompletion{
 		Path:       "sync.txt",
-		ItemID:     "sync-item",
 		DriveID:    eng.driveID,
 		ActionType: syncdomain.ActionDownload,
 		Success:    true,

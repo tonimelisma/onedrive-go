@@ -172,7 +172,6 @@ func TestOrchestratorCleanupWithEmptyDataDirFailsLoudly(t *testing.T) {
 			namespaceID: "personal:parent@example.com",
 			ackRef:      testShortcutChildAckRef(t, "binding-empty-data-dir"),
 			localRoot:   filepath.Join(t.TempDir(), "Shortcut"),
-			reason:      syncshortcut.ShortcutChildArtifactCleanupParentRemoved,
 		}}},
 		map[mountID]shortcutChildAckHandle{},
 		nil,
@@ -227,7 +226,6 @@ func TestOrchestratorPurgeShortcutChildArtifactsForDecisionsUsesInjectedExecutor
 			namespaceID: "personal:parent@example.com",
 			ackRef:      testShortcutChildAckRef(t, "binding-cleanup"),
 			localRoot:   filepath.Join(t.TempDir(), "Shortcut"),
-			reason:      syncshortcut.ShortcutChildArtifactCleanupParentRemoved,
 		}},
 	}
 	ackers := map[mountID]shortcutChildAckHandle{
@@ -274,7 +272,6 @@ func TestOrchestratorPurgeShortcutChildArtifactsForDecisionsReturnsAckFailureAft
 			mountID:     childMountID,
 			namespaceID: "personal:parent@example.com",
 			ackRef:      testShortcutChildAckRef(t, "binding-ack-fail"),
-			reason:      syncshortcut.ShortcutChildArtifactCleanupParentRemoved,
 		}},
 	}
 	ackers := map[mountID]shortcutChildAckHandle{
@@ -321,7 +318,6 @@ func TestOrchestratorPurgeShortcutChildArtifactsForDecisionsRequiresLiveParentAc
 			mountID:     childMountID,
 			namespaceID: "personal:parent@example.com",
 			ackRef:      testShortcutChildAckRef(t, "binding-no-ack"),
-			reason:      syncshortcut.ShortcutChildArtifactCleanupParentRemoved,
 		}},
 	}
 
@@ -364,14 +360,12 @@ func TestOrchestratorPurgeShortcutChildArtifactsRecordsMixedCleanupDiagnostics(t
 				namespaceID: "personal:parent@example.com",
 				ackRef:      testShortcutChildAckRef(t, "binding-artifact-fail"),
 				localRoot:   filepath.Join(t.TempDir(), "ArtifactFail"),
-				reason:      syncshortcut.ShortcutChildArtifactCleanupParentRemoved,
 			},
 			{
 				mountID:     ackFailMountID,
 				namespaceID: "personal:parent@example.com",
 				ackRef:      testShortcutChildAckRef(t, "binding-ack-fail"),
 				localRoot:   filepath.Join(t.TempDir(), "AckFail"),
-				reason:      syncshortcut.ShortcutChildArtifactCleanupParentRemoved,
 			},
 		},
 	}
@@ -419,7 +413,6 @@ func TestOrchestratorPurgeShortcutChildArtifactsClearsDiagnosticsAfterSuccessful
 			namespaceID: "personal:parent@example.com",
 			ackRef:      testShortcutChildAckRef(t, "binding-retry-success"),
 			localRoot:   filepath.Join(t.TempDir(), "RetrySuccess"),
-			reason:      syncshortcut.ShortcutChildArtifactCleanupParentRemoved,
 		}},
 	}
 
@@ -465,7 +458,6 @@ func TestOrchestratorPurgeShortcutChildArtifactsClearsDiagnosticsWhenNoCleanupWo
 			namespaceID: "personal:parent@example.com",
 			ackRef:      testShortcutChildAckRef(t, "binding-no-work-remains"),
 			localRoot:   filepath.Join(t.TempDir(), "NoWorkRemains"),
-			reason:      syncshortcut.ShortcutChildArtifactCleanupParentRemoved,
 		}}},
 		nil,
 		nil,
@@ -509,7 +501,6 @@ func TestOrchestratorPurgeShortcutChildArtifactsKeepsDiagnosticsForParentScopedN
 			namespaceID: "personal:parent-a@example.com",
 			ackRef:      testShortcutChildAckRef(t, "binding-parent-a"),
 			localRoot:   filepath.Join(t.TempDir(), "ParentA"),
-			reason:      syncshortcut.ShortcutChildArtifactCleanupParentRemoved,
 		}}},
 		nil,
 		nil,

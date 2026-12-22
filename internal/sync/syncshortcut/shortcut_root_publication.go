@@ -29,7 +29,6 @@ func ShortcutChildWorkSnapshotFromRootsWithParentRoot(
 			snapshot.CleanupCommands = append(snapshot.CleanupCommands, ShortcutChildCleanupCommand{
 				ChildMountID: childMountID,
 				LocalRoot:    shortcutLocalRoot(parentSyncRoot, root.RelativeLocalPath),
-				Reason:       ShortcutChildArtifactCleanupParentRemoved,
 				AckRef:       newShortcutChildAckRef(root.BindingItemID),
 			})
 			continue

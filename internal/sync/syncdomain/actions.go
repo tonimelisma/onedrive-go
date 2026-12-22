@@ -205,7 +205,7 @@ type PlanFollowUp struct {
 	Unfinished int
 }
 
-// pending reports whether the plan leaves work for the next pass.
+// Pending reports whether the plan leaves work for the next pass.
 func (f PlanFollowUp) Pending() bool {
 	return f.Renames+f.Deferred+f.Dropped > 0
 }

@@ -121,7 +121,7 @@ func TestSyncStore_ListBlockScopes_Empty(t *testing.T) {
 }
 
 // Validates: R-2.10.8
-func TestSyncStore_ListBlockScopes_SkipsZeroScopeKeys(t *testing.T) {
+func TestBlockScopes_RefuseAnEmptyScopeKey(t *testing.T) {
 	t.Parallel()
 
 	store := newTestStore(t)

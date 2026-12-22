@@ -40,7 +40,3 @@ type EngineDebugEvent struct {
 	IdleWorkers int
 	Error       string
 }
-
-// DebugEvent is one event of the engine's debug stream, as the engine's
-// Listeners.DebugEvent receives it.
-type DebugEvent = EngineDebugEvent

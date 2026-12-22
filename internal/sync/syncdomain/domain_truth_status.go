@@ -57,52 +57,22 @@ func pathTruthStatusForPath(
 	localBoundary, hasLocalBoundary := mostSpecificObservationReadBoundary(path, localReadBoundaries)
 	remoteBoundary, hasRemoteBoundary := mostSpecificObservationReadBoundary(path, remoteReadBoundaries)
 
-	status := PathTruthStatus{
-		Local:  availablePathTruthSideStatus(),
-		Remote: availablePathTruthSideStatus(),
-	}
-
+	var status PathTruthStatus
 	switch {
 	case hasLocalBoundary:
-		status.Local = pathTruthSideStatus{
-			Availability: TruthAvailabilityBlockedObservationIssue,
-			Source:       PathTruthSourceObservationIssue,
-			IssueType:    localBoundary.IssueType,
-			ScopeKey:     localBoundary.ScopeKey,
-		}
+		status.Local = localBoundary.IssueType
 	case hasObservationIssue && ObservationIssueBlocksLocalTruth(observationIssue.IssueType):
-		status.Local = pathTruthSideStatus{
-			Availability: TruthAvailabilityBlockedObservationIssue,
-			Source:       PathTruthSourceObservationIssue,
-			IssueType:    observationIssue.IssueType,
-			ScopeKey:     observationIssue.ScopeKey,
-		}
+		status.Local = observationIssue.IssueType
 	}
 
 	switch {
 	case hasRemoteBoundary:
-		status.Remote = pathTruthSideStatus{
-			Availability: TruthAvailabilityBlockedObservationIssue,
-			Source:       PathTruthSourceObservationIssue,
-			IssueType:    remoteBoundary.IssueType,
-			ScopeKey:     remoteBoundary.ScopeKey,
-		}
+		status.Remote = remoteBoundary.IssueType
 	case hasObservationIssue && observationIssueBlocksRemoteTruth(observationIssue.IssueType):
-		status.Remote = pathTruthSideStatus{
-			Availability: TruthAvailabilityBlockedObservationIssue,
-			Source:       PathTruthSourceObservationIssue,
-			IssueType:    observationIssue.IssueType,
-			ScopeKey:     observationIssue.ScopeKey,
-		}
+		status.Remote = observationIssue.IssueType
 	}
 
 	return status
-}
-
-func availablePathTruthSideStatus() pathTruthSideStatus {
-	return pathTruthSideStatus{
-		Availability: TruthAvailabilityAvailable,
-	}
 }
 
 func observationIssueBlocksTruth(issueType IssueType) bool {

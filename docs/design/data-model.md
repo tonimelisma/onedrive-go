@@ -192,7 +192,6 @@ The target persisted scope families are:
 - `disk:local`
 - `perm:dir:write:<path>`
 - `perm:remote:write:<boundary>`
-- `account:throttled`
 
 `scope_key` remains the durable identity referenced by `retry_work`. Runtime
 and read-side code recover scope semantics from that key via

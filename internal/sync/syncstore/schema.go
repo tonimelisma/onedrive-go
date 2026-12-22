@@ -203,10 +203,6 @@ CREATE TABLE IF NOT EXISTS shortcut_roots (
 );`
 )
 
-type storeCompatibilityMetadata struct {
-	SchemaGeneration int
-}
-
 // errIncompatibleSchema marks a state DB that cannot be trusted under the
 // current canonical schema. The state is rebuildable, so incompatible stores
 // are never guessed at or partially imported: engine startup rebuilds one an
@@ -450,24 +446,16 @@ func ensureStoreCompatibilityMetadata(ctx context.Context, exec interface {
 // readable marker before the shape was checked, so the marker's absence is
 // all that is left to refuse here.
 func requireStoreGenerationMarker(ctx context.Context, db *sql.DB) error {
-	if _, err := readStoreCompatibilityMetadata(ctx, db); err != nil {
-		return err
+	var generation int
+	err := db.QueryRowContext(ctx, sqlReadStoreGeneration).Scan(&generation)
+	if errors.Is(err, sql.ErrNoRows) {
+		return fmt.Errorf("%w: sync store generation marker is missing", errIncompatibleSchema)
+	}
+	if err != nil {
+		return fmt.Errorf("syncstore: read sync store generation: %w", err)
 	}
 
 	return nil
-}
-
-func readStoreCompatibilityMetadata(ctx context.Context, db *sql.DB) (storeCompatibilityMetadata, error) {
-	metadata := storeCompatibilityMetadata{}
-	err := db.QueryRowContext(ctx, sqlReadStoreGeneration).Scan(&metadata.SchemaGeneration)
-	if err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			return storeCompatibilityMetadata{}, fmt.Errorf("%w: sync store generation marker is missing", errIncompatibleSchema)
-		}
-		return storeCompatibilityMetadata{}, fmt.Errorf("syncstore: inspect store compatibility metadata: %w", err)
-	}
-
-	return metadata, nil
 }
 
 func listUserTables(ctx context.Context, db *sql.DB) ([]string, error) {

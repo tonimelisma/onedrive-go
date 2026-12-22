@@ -36,9 +36,9 @@ shell performs I/O"); this family is that sentence made checkable.
 
 ## Why It Is Its Own Family
 
-The subsystem is 3,672 lines across thirteen files and is structurally a
+The subsystem is structurally a
 miniature of the whole sync architecture: a deterministic planner, its own
-persistence, a thirteen-state machine with a validated transition table, a
+persistence, a state machine with a validated transition table, a
 status projection, and an effectful shell. It also accounts for a large share
 of what other packages consume from `internal/sync`.
 
@@ -51,7 +51,7 @@ look structural and are not: the store would appear to depend on the engine
 
 | Behavior | Evidence |
 | --- | --- |
-| The lifecycle transition table covers every state and event pair, and rejects edges outside it. | `TestShortcutRootTransitionTableCoversStates`, `TestShortcutRootTransitionMatrixEnumeratesEveryStateAndEvent`, `TestValidateShortcutRootTransitionAllowsKnownLifecycleEdges`, `TestValidateShortcutRootTransitionRejectsIllegalLifecycleEdges` |
+| The lifecycle transition table covers every state and event pair, and rejects edges outside it. | `TestShortcutRootTransitionMatrixEnumeratesEveryStateAndEvent`, `TestValidateShortcutRootTransitionAllowsKnownLifecycleEdges`, `TestValidateShortcutRootTransitionRejectsIllegalLifecycleEdges` |
 | Parent shortcut-root state is persisted and rebuilt into parent-owned observation protection. | `TestSyncStore_applyShortcutTopologyPersistsParentShortcutRoots`, `TestNewMountEngine_LoadsPersistedShortcutProtectedRoots` |
 | A shortcut the parent's content filter excludes leaves no work behind: the child work snapshot the store builds takes the caller's filter, publishes no run command for an excluded shortcut and projects the filter below every other (R-2.4.18). Since no child runs for it, an excluded shortcut that was removed (`removed_final_drain`, or `same_path_replacement_waiting`) would wait for ever for a drain nothing acknowledges: the parent's local lifecycle skips that drain (`PlanExcludedRetiringShortcutRoot`, event `excluded_final_drain_skipped`), hands the record to the child cleanup (`removed_child_cleanup_pending`, which removes only the child's sync data) and promotes a replacement it held back; the folder at the excluded path, with whatever it holds, is left as it is. | `TestSyncStore_ShortcutChildWorkSnapshotProjectsTheParentsFilter`, `TestEngine_ShortcutTheFiltersExcludeLeavesNoFolderAndNoWork`, `TestEngine_ShortcutTheFiltersExcludeLeavesAFolderAlreadyThereAlone`, `TestEngine_ShortcutTheFiltersExcludeIsNotReadAsTheAliasDeleted`, `TestEngine_ARemovedShortcutTheFiltersExcludeDoesNotWaitForADrainForEver`, `TestPlanExcludedRetiringShortcutRootSkipsTheDrainNoChildRuns` |
 | A shared folder keeps its own local folder when shortcuts are renamed onto each other's names (R-2.4.19). A fact from OneDrive says where a folder belongs, not that it is there, so every record made from one carries the known folder's identity and the paths it may still be at (`keepShortcutRootLocalFolder`), a blocked or unavailable one included; a path no record protects would sync as the parent drive's own content. The engine reconciles the records in turn: one whose path holds a folder another record remembers waits for the next round, and what still waits when a round moved nothing on is recorded as blocked (`PlanShortcutRootPathHeldByAnother`). Swapped names are not resolved through a temporary name: they stay blocked until one shortcut is renamed. | `TestEngine_SharedFoldersRenamedOntoEachOthersNamesKeepTheirOwnFolders` |

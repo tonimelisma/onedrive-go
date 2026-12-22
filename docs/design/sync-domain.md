@@ -73,7 +73,7 @@ their invariants rather than merely carrying fields.
 
 `ScopeKey` is the clearest case: it decides `PersistsInBlockScopes()`,
 `BlocksAction()`, `CoveredPath()`, `IsGlobal()`, and its own human rendering --
-nineteen methods of policy that would otherwise be duplicated across the store,
+policy that would otherwise be duplicated across the store,
 the planner, and the runtime. `ActionType` answers `IsMember()` and `Value()`.
 `PermissionCapability` answers `IsLocal()`. Moving these apart from their data
 is what would produce an anemic model.

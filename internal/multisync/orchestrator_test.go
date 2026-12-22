@@ -744,7 +744,6 @@ func TestRunOnce_FinalDrainChildRunsBidirectionalFullReconcileAndReleasesAfterSu
 					syncshortcut.ShortcutChildCleanupCommand{
 						ChildMountID: childID,
 						LocalRoot:    childRoot,
-						Reason:       syncshortcut.ShortcutChildArtifactCleanupParentRemoved,
 						AckRef:       cleanupAckRef,
 					},
 				)
@@ -918,7 +917,6 @@ func TestRunOnce_ParentCleanupRequestPurgesShortcutChildStateArtifacts(t *testin
 					syncshortcut.ShortcutChildCleanupCommand{
 						ChildMountID: child.ChildMountID,
 						LocalRoot:    child.Engine.LocalRoot,
-						Reason:       syncshortcut.ShortcutChildArtifactCleanupParentRemoved,
 						AckRef:       cleanupAckRef,
 					},
 				))
