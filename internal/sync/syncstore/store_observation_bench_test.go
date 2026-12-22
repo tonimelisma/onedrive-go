@@ -12,17 +12,19 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 )
 
-// BenchmarkCommitObservationWindow times one observation window of 200 new
-// files, as one page of a first sync's delta commits, on remote_state tables
-// of 10,000 and 100,000 rows. A window's cost should not grow with the rows
-// already stored: a statement that scans the table per window makes a first
-// sync quadratic in the drive's size.
+// BenchmarkCommitObservationWindow times one observation window on
+// remote_state tables of 10,000 and 100,000 rows: 200 new items, as one page
+// of a first sync's delta commits, and 2, as a watch's poll commits. A
+// window's cost should not grow with the rows already stored: a statement
+// that scans the table per window makes every poll pay for the drive's size.
 //
 // Run with: go test ./internal/sync/syncstore -run '^$' -bench BenchmarkCommitObservationWindow -benchtime 20x
 func BenchmarkCommitObservationWindow(b *testing.B) {
-	const window = 200
-	for _, rows := range []int{10_000, 100_000} {
-		b.Run(fmt.Sprintf("rows=%d", rows), func(b *testing.B) {
+	for _, shape := range []struct{ rows, window int }{
+		{rows: 10_000, window: 200}, {rows: 100_000, window: 200}, {rows: 100_000, window: 2},
+	} {
+		rows, window := shape.rows, shape.window
+		b.Run(fmt.Sprintf("rows=%d/window=%d", rows, window), func(b *testing.B) {
 			store := newTestStore(b)
 			ctx := b.Context()
 			seedRemoteStateBench(b, store, rows)

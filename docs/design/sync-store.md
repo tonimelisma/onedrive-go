@@ -383,12 +383,12 @@ the prefix with its last byte raised by one, so a prefix ending in `:twin:`
 works as one ending in `/`). An observation commit also lists the shadowed
 remote twins, whose marker sits inside the path: the partial index
 `idx_remote_state_twin_shadows` (generation 31) holds those rows alone, so
-neither that list nor the check for parked rows reads the table, and a first
-sync's window costs the same however much the drive already holds
+neither that list nor the check for parked rows reads the table, and a
+window costs the same however much the drive already holds
 (`TestObservationCommit_ScansNoTablePerWindow`,
-`BenchmarkCommitObservationWindow`: a window of 200 new files on 100,000 rows
-took 31.4 ms with the scans and 12.8 ms without them, on 10,000 rows 15.3 and
-13.7 ms).
+`BenchmarkCommitObservationWindow` on 100,000 rows: a watch poll's window of
+2 items took 17.4 ms with the scans and 0.28 ms without them, a window of 200
+new files 30.2 and 13.9 ms).
 
 `observation_state.local_truth_complete` records whether `local_state` is a
 complete local mirror. Full local snapshot replacement marks it complete and

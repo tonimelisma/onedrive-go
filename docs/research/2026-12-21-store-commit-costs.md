@@ -48,15 +48,20 @@ Every `substr(path, 1, length(?)) = ?` predicate became a range on the path inde
 (`prefixBounds`). Two statements ran on every observation commit and read the whole
 `remote_state` table: the check for parked rows, and the list of shadowed remote twins, whose
 marker sits inside the path and now has a partial index (store generation 31).
-`BenchmarkCommitObservationWindow`, one window of 200 new files, three runs each:
+`BenchmarkCommitObservationWindow`, three runs each (macOS):
 
-| remote_state rows | Before | Ranges only | Ranges and twin index |
-| --- | --- | --- | --- |
-| 10,000 | 15.3 ms | 14.5 ms | 13.7 ms |
-| 100,000 | 31.4 ms | 23.6 ms | 12.8 ms |
+| Window | remote_state rows | Before | Ranges only | Ranges and twin index |
+| --- | --- | --- | --- | --- |
+| 200 new files | 10,000 | 15.3 ms | 14.5 ms | 13.7 ms |
+| 200 new files | 100,000 | 31.4 ms | 23.6 ms | 12.8 ms |
+| 2 items, a watch poll | 100,000 | 17.4 ms | not measured | 0.28 ms |
 
-A window's cost no longer grows with what the store holds, so a first sync's observation is
-linear in the drive's size.
+A window's cost no longer grows with what the store holds. The gain is in the steady state:
+a watch's poll commits a few items into a full store, and the two scans were nearly all of
+its cost. A first sync commits few, large windows, and its end-to-end numbers did not move
+(`devtool bench`, same runner, three runs each, main against the branch): at 10,000 files
+observation took 749 and 795 ms, at 100,000 files 8.70 and 8.93 s, both within the runs'
+spread, with planning and execution unchanged.
 
 ## Open
 
