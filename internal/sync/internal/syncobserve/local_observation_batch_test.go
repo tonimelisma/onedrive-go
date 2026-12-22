@@ -13,52 +13,6 @@ import (
 )
 
 // Validates: R-2.8.8
-func TestLocalObservationBatchForEvent_FileCreateUpsertsExactRow(t *testing.T) {
-	t.Parallel()
-
-	batch := localObservationBatchForEvent(&syncdomain.LocalEntry{
-		Path:             "new.txt",
-		ItemType:         syncdomain.ItemTypeFile,
-		Hash:             "hash",
-		Size:             12,
-		Mtime:            34,
-		LocalDevice:      56,
-		LocalInode:       78,
-		LocalHasIdentity: true,
-	})
-
-	assert.True(t, batch.Dirty)
-	assert.Equal(t, []syncdomain.LocalStateRow{{
-		Path:             "new.txt",
-		ItemType:         syncdomain.ItemTypeFile,
-		Hash:             "hash",
-		Size:             12,
-		Mtime:            34,
-		LocalDevice:      56,
-		LocalInode:       78,
-		LocalHasIdentity: true,
-	}}, batch.Rows)
-	assert.Empty(t, batch.DeletedPrefixes)
-}
-
-// Validates: R-2.8.8
-func TestLocalObservationBatchForEvent_FileDeleteRemovesSubtree(t *testing.T) {
-	t.Parallel()
-
-	// A removal carries no kind: whatever the path was, its rows go with
-	// every row below it, so a file and a folder are removed the same way.
-	batch := localObservationBatchForEvent(&syncdomain.LocalEntry{
-		Path:      "gone",
-		IsDeleted: true,
-	})
-
-	assert.True(t, batch.Dirty)
-	assert.Empty(t, batch.Rows)
-	assert.Equal(t, []string{"gone"}, batch.DeletedPrefixes,
-		"a removed path can still have rows below it")
-}
-
-// Validates: R-2.8.8
 func TestLocalObserver_RunSafetyScanEmitsFullLocalSnapshotBatch(t *testing.T) {
 	t.Parallel()
 

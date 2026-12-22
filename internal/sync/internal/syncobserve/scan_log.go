@@ -132,7 +132,7 @@ func (o *LocalObserver) logScanDone(ctx context.Context, result *ScanResult, obs
 	o.logger.Log(ctx, o.scanLevel(), "local observer completed full scan",
 		slog.Int("rows", len(result.Rows)),
 		slog.Int("observed", len(observed)),
-		slog.Int("new_or_changed", len(result.Events)),
+		slog.Int("new_or_changed", len(result.Changed)),
 		slog.Int("unchanged", l.unchanged),
 		slog.Int("hashed", hashed),
 		slog.Int64("hashed_same_content", l.sameContent.Load()),

@@ -48,7 +48,7 @@ func TestRacilyClean_SameSecondDetection(t *testing.T) {
 
 	// The file is UNCHANGED, but the racily-clean guard forces a hash check.
 	// Since the hash matches, no change event should be emitted.
-	assert.Nil(t, syncfixture.FindEvent(result.Events, "racily-clean.txt"),
+	assert.Nil(t, syncfixture.FindRow(result.Changed, "racily-clean.txt"),
 		"a racily-clean file with matching hash is not a change")
 }
 
@@ -83,7 +83,7 @@ func TestMtimeChangeWithoutContentChange(t *testing.T) {
 	require.NoError(t, err)
 
 	// Mtime differs but hash matches → no event should be emitted.
-	assert.Nil(t, syncfixture.FindEvent(result.Events, "touched.txt"),
+	assert.Nil(t, syncfixture.FindRow(result.Changed, "touched.txt"),
 		"an mtime change without a content change is not a change")
 }
 
@@ -114,8 +114,8 @@ func TestFullScan_NosyncMarkerDoesNotGuardSync(t *testing.T) {
 
 	result, err := obs.FullScan(t.Context(), syncfixture.MustOpenSyncTree(t, syncRoot))
 	require.NoError(t, err)
-	assert.Len(t, result.Events, 3)
-	assert.Contains(t, eventPaths(result.Events), ".nosync")
+	assert.Len(t, result.Changed, 3)
+	assert.Contains(t, eventPaths(result.Changed), ".nosync")
 }
 
 // TestOneDriveInvalidNames_Rejected validates that all OneDrive-invalid

@@ -1,6 +1,8 @@
 package syncobserve
 
 import (
+	"io/fs"
+
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 )
 
@@ -59,37 +61,20 @@ func (k localObservationKind) String() string {
 // unknownLocalObservationKind names a kind outside the constants above.
 const unknownLocalObservationKind = "unknown"
 
-// localObservationBatchForEvent is the patch for one path a watch handler
-// observed: the path's row, or, for a removed path, the removal of the path
-// and every row below it. A deleted path takes its subtree whatever it was: a
-// folder neither the baseline nor the watch set knows can still have rows
-// below it.
-func localObservationBatchForEvent(event *syncdomain.LocalEntry) LocalObservation {
-	if event == nil || event.Path == "" {
-		return LocalObservation{}
+// observedRow is the local row of an entry as info describes it, without a
+// hash. A folder's change time is left out: it changes with every entry the
+// folder gains or loses and says nothing of the folder itself.
+func observedRow(dbRelPath string, itemType syncdomain.ItemType, info fs.FileInfo) syncdomain.LocalStateRow {
+	row := syncdomain.LocalStateRow{
+		Path:     dbRelPath,
+		ItemType: itemType,
+		Size:     info.Size(),
+		Mtime:    info.ModTime().UnixNano(),
+	}
+	row.RecordIdentity(info)
+	if itemType == syncdomain.ItemTypeFile {
+		row.Ctime = syncdomain.FileChangeTime(info)
 	}
 
-	batch := LocalObservation{Dirty: true}
-	if event.IsDeleted {
-		batch.DeletedPrefixes = []string{event.Path}
-	} else {
-		batch.Rows = []syncdomain.LocalStateRow{localStateRowFromEvent(event)}
-	}
-
-	return batch
-}
-
-func localStateRowFromEvent(event *syncdomain.LocalEntry) syncdomain.LocalStateRow {
-	return syncdomain.LocalStateRow{
-		Path:             event.Path,
-		ItemType:         event.ItemType,
-		Hash:             event.Hash,
-		Size:             event.Size,
-		Mtime:            event.Mtime,
-		Ctime:            event.LocalCtime,
-		LocalDevice:      event.LocalDevice,
-		LocalInode:       event.LocalInode,
-		LocalBirthTime:   event.LocalBirthTime,
-		LocalHasIdentity: event.LocalHasIdentity,
-	}
+	return row
 }

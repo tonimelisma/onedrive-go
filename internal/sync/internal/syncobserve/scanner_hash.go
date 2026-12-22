@@ -24,16 +24,9 @@ const defaultCheckWorkers = 4
 
 // hashJob describes a file that needs hashing during FullScan phase 2.
 type hashJob struct {
-	fsPath           string
-	dbRelPath        string
-	size             int64
-	mtime            int64
-	ctime            int64
-	localDevice      uint64
-	localInode       uint64
-	localBirthTime   int64
-	localHasIdentity bool
-	isNew            bool // true for creates, false for modifies
+	fsPath string
+	row    syncdomain.LocalStateRow // the walk's row, still without its hash
+	isNew  bool                     // true for creates, false for modifies
 }
 
 // resolveCheckWorkers returns the effective check worker count.
@@ -46,13 +39,13 @@ func (o *LocalObserver) resolveCheckWorkers() int {
 }
 
 // hashPhase hashes the jobs on at most checkWorkers goroutines and returns a
-// row for every hashed file, an event for each one whose content differs from
-// the baseline, and the skipped items of files that could not be read or
+// row for every hashed file, the ones whose content differs from the
+// baseline, and the skipped items of files that could not be read or
 // whose hashing panicked: one corrupted file cannot end the scan. It fails
 // only when ctx is canceled before every job has started.
 func (o *LocalObserver) hashPhase(
 	ctx context.Context, jobs []hashJob,
-) ([]syncdomain.LocalEntry, []syncdomain.LocalStateRow, []syncdomain.SkippedItem, error) {
+) (*hashPhaseResults, error) {
 	workers := o.resolveCheckWorkers()
 	start := o.clock.Now()
 
@@ -74,16 +67,16 @@ func (o *LocalObserver) hashPhase(
 	o.logger.Debug("parallel hash phase finished",
 		slog.Int("jobs", len(jobs)),
 		slog.Int("hashed", len(results.rows)),
-		slog.Int("new_or_changed", len(results.events)),
+		slog.Int("new_or_changed", len(results.changed)),
 		slog.Int("skipped", len(results.skipped)),
 		slog.Bool("canceled", err != nil),
 		slog.Duration("elapsed", o.clock.Now().Sub(start)),
 	)
 	if err != nil {
-		return nil, nil, nil, fmt.Errorf("syncobserve: hash phase: %w", err)
+		return nil, fmt.Errorf("syncobserve: hash phase: %w", err)
 	}
 
-	return results.events, results.rows, results.skipped, nil
+	return results, nil
 }
 
 // hashPhaseResults collects what the hash workers find. mu guards the three
@@ -91,8 +84,8 @@ func (o *LocalObserver) hashPhase(
 // worker's panic boundary records the file through skip, and would wait
 // forever on a lock a panic left held.
 type hashPhaseResults struct {
-	mu      stdsync.Mutex // guards events, rows and skipped
-	events  []syncdomain.LocalEntry
+	mu      stdsync.Mutex // guards changed, rows and skipped
+	changed []syncdomain.LocalStateRow
 	rows    []syncdomain.LocalStateRow
 	skipped []syncdomain.SkippedItem
 }
@@ -103,11 +96,11 @@ func (r *hashPhaseResults) skip(item syncdomain.SkippedItem) {
 	r.skipped = append(r.skipped, item)
 }
 
-func (r *hashPhaseResults) keep(ev *syncdomain.LocalEntry, row *syncdomain.LocalStateRow) {
+func (r *hashPhaseResults) keep(row *syncdomain.LocalStateRow, changed bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if ev != nil {
-		r.events = append(r.events, *ev)
+	if changed {
+		r.changed = append(r.changed, *row)
 	}
 	r.rows = append(r.rows, *row)
 }
@@ -152,10 +145,10 @@ func (o *LocalObserver) runHashWorkers(
 			// SkippedItem so the rest of the scan completes normally.
 			defer func() {
 				if r := recover(); r != nil {
-					panicErr := panicguard.Recovered(o.logger, "while hashing "+job.dbRelPath, r,
-						slog.String("path", job.dbRelPath))
+					panicErr := panicguard.Recovered(o.logger, "while hashing "+job.row.Path, r,
+						slog.String("path", job.row.Path))
 					results.skip(syncdomain.SkippedItem{
-						Path:   job.dbRelPath,
+						Path:   job.row.Path,
 						Reason: syncdomain.IssueHashError,
 						Detail: panicErr.Error(),
 					})
@@ -178,8 +171,8 @@ func (o *LocalObserver) runHashWorkers(
 	return nil
 }
 
-// hashJobResult hashes one job's file and records its row, and its event
-// when the content is new or differs from the baseline. A file it cannot read
+// hashJobResult hashes one job's file and records its row, also as a
+// change when the content is new or differs from the baseline. A file it cannot read
 // keeps an empty hash; a read failure other than "not found" is also a
 // skipped item, so the empty hash does not read as a content change.
 func (o *LocalObserver) hashJobResult(
@@ -195,11 +188,11 @@ func (o *LocalObserver) hashJobResult(
 		// stats but cannot be opened. An unreadable file is recorded
 		// as a skipped item instead, reported once and in `status`.
 		o.scanLog.unreadable.Add(1)
-		o.logSkip("hash computation failed, emitting event with empty hash", job.dbRelPath, slog.Any("error", err))
+		o.logSkip("hash computation failed, emitting event with empty hash", job.row.Path, slog.Any("error", err))
 		switch {
 		case errors.Is(err, os.ErrPermission):
 			results.skip(syncdomain.SkippedItem{
-				Path:   job.dbRelPath,
+				Path:   job.row.Path,
 				Reason: syncdomain.IssueLocalReadDenied,
 				Detail: "file not readable (check filesystem permissions)",
 			})
@@ -210,30 +203,20 @@ func (o *LocalObserver) hashJobResult(
 			// every pass. The issue makes the path
 			// unavailable truth.
 			results.skip(syncdomain.SkippedItem{
-				Path:   job.dbRelPath,
+				Path:   job.row.Path,
 				Reason: syncdomain.IssueHashError,
 				Detail: fmt.Sprintf("could not read the file to check its content (%v)", err),
 			})
 		}
 	}
 
-	row := syncdomain.LocalStateRow{
-		Path:             job.dbRelPath,
-		ItemType:         syncdomain.ItemTypeFile,
-		Hash:             hash,
-		Size:             job.size,
-		Mtime:            job.mtime,
-		Ctime:            job.ctime,
-		LocalDevice:      job.localDevice,
-		LocalInode:       job.localInode,
-		LocalBirthTime:   job.localBirthTime,
-		LocalHasIdentity: job.localHasIdentity,
-	}
+	row := job.row
+	row.Hash = hash
 
 	// For modifies: check if hash matches baseline (no real change).
 	if !job.isNew && hash != "" {
-		if existing, found := o.baseline.GetByPath(job.dbRelPath); found && hash == existing.LocalHash {
-			results.keep(nil, &row)
+		if existing, found := o.baseline.GetByPath(job.row.Path); found && hash == existing.LocalHash {
+			results.keep(&row, false)
 			o.scanLog.sameContent.Add(1)
 			return
 		}
@@ -245,10 +228,10 @@ func (o *LocalObserver) hashJobResult(
 		if job.isNew {
 			msg = "found a new local file"
 		}
-		o.logScanChange(msg, job.dbRelPath, hash, slog.Int64("size", job.size), slog.String("hash", hash))
+		o.logScanChange(msg, job.row.Path, hash, slog.Int64("size", job.row.Size), slog.String("hash", hash))
 	}
 
-	results.keep(&syncdomain.LocalEntry{Path: job.dbRelPath, ItemType: syncdomain.ItemTypeFile}, &row)
+	results.keep(&row, true)
 }
 
 // withoutDroppedHashJobs removes the jobs of twins admitSyncedEntry set

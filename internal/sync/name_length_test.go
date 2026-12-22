@@ -31,6 +31,6 @@ func TestFullScan_LongNonASCIIPathWithinTheCharacterLimitIsObserved(t *testing.T
 	result, err := obs.FullScan(t.Context(), syncfixture.MustOpenSyncTree(t, dir))
 	require.NoError(t, err)
 
-	assert.NotNil(t, syncfixture.FindEvent(result.Events, filepath.ToSlash(rel)))
+	assert.NotNil(t, syncfixture.FindRow(result.Changed, filepath.ToSlash(rel)))
 	assert.Empty(t, result.Skipped)
 }

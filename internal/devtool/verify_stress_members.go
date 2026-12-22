@@ -397,7 +397,7 @@ func stressSyncObserveShutdownAndCancellationMembers() []string {
 		"TestFullScan_ContextCanceled",
 		"TestHandleDelete_CancelsCoalesceTimer",
 		"TestLocalWatch_ContextCancellation",
-		"TestTrySend_ContextCanceled_NoDrop",
+		"TestSendRow_ContextCanceled_NoDrop",
 	}
 }
 

@@ -5,7 +5,7 @@
 //   - LocalObserver struct + NewLocalObserver constructor
 //   - FsWatcher interface + fsnotifyWrapper adapter
 //   - Watch() entry point + AddWatchesRecursive
-//   - Observation sending (TrySend, TrySendLocalObservationBatch, droppedEvents)
+//   - Observation sending (sendRow, sendRemoved, TrySendLocalObservationBatch, droppedEvents)
 //
 // Related files:
 //   - observer_local_handlers.go:  watch event loop + fsnotify event handlers
@@ -660,20 +660,25 @@ func (o *LocalObserver) cancelPendingTimer(path string) {
 	}
 }
 
-// TrySend hands what a watch handler observed for one path to the runtime as
-// a patch, without blocking (TrySendLocalObservationBatch).
-func (o *LocalObserver) TrySend(ctx context.Context, ev *syncdomain.LocalEntry) {
-	if ev != nil {
-		o.logger.Debug("watch: observed a local change",
-			slog.String("path", ev.Path),
-			slog.String("item_type", ev.ItemType.String()),
-			slog.Bool("deleted", ev.IsDeleted),
-			slog.Int64("size", ev.Size),
-			slog.String("hash", ev.Hash),
-		)
-		batch := localObservationBatchForEvent(ev)
-		o.TrySendLocalObservationBatch(ctx, &batch)
-	}
+// sendRow hands the row a watch handler observed to the runtime as a patch,
+// without blocking (TrySendLocalObservationBatch).
+func (o *LocalObserver) sendRow(ctx context.Context, row *syncdomain.LocalStateRow) {
+	o.logger.Debug("watch: observed a local change",
+		slog.String("path", row.Path),
+		slog.String("item_type", row.ItemType.String()),
+		slog.Int64("size", row.Size),
+		slog.String("hash", row.Hash),
+	)
+	o.TrySendLocalObservationBatch(ctx, &LocalObservation{Dirty: true, Rows: []syncdomain.LocalStateRow{*row}})
+}
+
+// sendRemoved hands a removed path to the runtime as a patch, without
+// blocking (TrySendLocalObservationBatch). The path takes its subtree whatever
+// it was: a folder neither the baseline nor the watch set knows can still have
+// rows below it.
+func (o *LocalObserver) sendRemoved(ctx context.Context, p string) {
+	o.logger.Debug("watch: observed a local removal", slog.String("path", p))
+	o.TrySendLocalObservationBatch(ctx, &LocalObservation{Dirty: true, DeletedPrefixes: []string{p}})
 }
 
 // TrySendLocalObservationBatch sends batch to the runtime without blocking.

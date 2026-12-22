@@ -266,7 +266,7 @@ func (o *LocalObserver) handleWatcherError(
 }
 
 // HandleFsEvent processes a single fsnotify event and hands it to the handler
-// for its operation, which sends what it observes as a patch (TrySend).
+// for its operation, which sends what it observes as a patch (sendRow, sendRemoved).
 func (o *LocalObserver) HandleFsEvent(
 	ctx context.Context, fsEvent fsnotify.Event, watcher FsWatcher,
 	tree *synctree.Root,
@@ -397,21 +397,8 @@ func (o *LocalObserver) handleCreate(
 		return
 	}
 
-	ev := syncdomain.LocalEntry{
-		Path:  dbRelPath,
-		Size:  info.Size(),
-		Mtime: info.ModTime().UnixNano(),
-	}
-	if identity, ok := synctree.IdentityFromFileInfo(info); ok {
-		ev.LocalDevice = identity.Device
-		ev.LocalInode = identity.Inode
-		ev.LocalBirthTime = identity.BirthTime
-		ev.LocalHasIdentity = true
-	}
-	ev.LocalCtime = syncdomain.FileChangeTime(info)
-
 	if info.IsDir() {
-		o.handleDirectoryCreate(ctx, tree, fsPath, dbRelPath, info, &ev, watcher)
+		o.handleDirectoryCreate(ctx, tree, fsPath, dbRelPath, info, watcher)
 		return
 	}
 
@@ -420,10 +407,10 @@ func (o *LocalObserver) handleCreate(
 		return
 	}
 
-	ev.ItemType = syncdomain.ItemTypeFile
-	ev.Hash = o.watchCreateHash(ctx, tree, fsPath, dbRelPath, info)
+	row := observedRow(dbRelPath, syncdomain.ItemTypeFile, info)
+	row.Hash = o.watchCreateHash(ctx, tree, fsPath, dbRelPath, info)
 
-	o.TrySend(ctx, &ev)
+	o.sendRow(ctx, &row)
 }
 
 // watchCreateHash returns the content hash for a file a watch create (or a
@@ -556,7 +543,7 @@ func (o *LocalObserver) HandleDelete(
 		o.forgetWatchedDescendants(watcher, fsPath, dbRelPath)
 	}
 
-	o.TrySend(ctx, &syncdomain.LocalEntry{Path: dbRelPath, IsDeleted: true})
+	o.sendRemoved(ctx, dbRelPath)
 }
 
 // rescanIfSkippedEntryHidesSyncedItem runs a safety scan now when a created

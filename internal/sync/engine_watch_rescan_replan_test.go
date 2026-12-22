@@ -88,7 +88,7 @@ func TestWatchRuntime_SafetyScanWithoutNewTruthKeepsAdmittedPlan(t *testing.T) {
 	})
 	result, err := obs.FullScan(ctx, eng.syncTree)
 	require.NoError(t, err)
-	require.NotEmpty(t, result.Events, "against the baseline the edit is still an event")
+	require.NotEmpty(t, result.Changed, "against the baseline the edit is still an event")
 
 	obs.TrySendFullLocalSnapshot(ctx, result)
 	snapshot := syncfixture.ReceiveWithin(t, batches, "safety scan snapshot")
