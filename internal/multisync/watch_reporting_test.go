@@ -734,3 +734,52 @@ func TestRunWatch_UnsavedSignInIsLoggedOncePerDistinctFailure(t *testing.T) {
 
 	stopWatch(t, cancel, done)
 }
+
+// The final sync of a removed shared folder that leaves something behind runs
+// again after a growing wait. It ends without an error, so nothing else made
+// it wait, and it checked all of OneDrive again at once for as long as the
+// file was there.
+//
+// Validates: R-2.4.8, R-2.8.11
+func TestHandleWatchRunnerEvent_AFinalDrainThatLeavesSomethingWaitsBeforeItRunsAgain(t *testing.T) {
+	h := newBackoffHarness(t)
+	parent := h.orch.cfg.StandaloneMounts[0]
+	child := testChildRecord(t, h.id, "binding-drain", "Shortcuts/Docs")
+	child.Mode = syncshortcut.ShortcutChildRunModeFinalDrain
+	seedShortcutChildRunCommand(h.childWork, &parent, &child)
+
+	var drains atomic.Int32
+	h.orch.engineFactory = func(_ context.Context, req engineFactoryRequest) (engineRunner, error) {
+		if !req.Mount.isFinalDrainChild() {
+			return blockingWatchEngine(), nil
+		}
+		drains.Add(1)
+		return &mockEngine{report: &syncengine.Report{KeptNotUploaded: syncengine.KeptEntries{Count: 1}}}, nil
+	}
+	drainEnds := func() {
+		event := receiveWithin(t, h.events, "the final drain to end")
+		require.Equal(t, mountID(child.ChildMountID), event.mountID)
+		require.NoError(t, event.err)
+		require.NoError(t, h.orch.handleWatchRunnerEvent(t.Context(), event,
+			syncdomain.SyncBidirectional, syncengine.WatchOptions{}, h.runners, h.events, h.childWork))
+	}
+
+	h.reconcile()
+	require.Equal(t, int32(1), drains.Load())
+	drainEnds()
+	assert.Equal(t, int32(1), drains.Load(), "no immediate second drain")
+
+	h.clock.advance(runnerRestartBaseDelay)
+	h.reconcile()
+	require.Equal(t, int32(2), drains.Load(), "the drain runs again once the wait has passed")
+
+	h.clock.advance(runnerHealthyRunDuration)
+	drainEnds()
+	h.clock.advance(runnerRestartBaseDelay)
+	h.reconcile()
+	assert.Equal(t, int32(2), drains.Load(), "the wait grows however long the drain took")
+	h.clock.advance(runnerRestartBaseDelay)
+	h.reconcile()
+	assert.Equal(t, int32(3), drains.Load())
+	assert.Empty(t, h.stopWarnings(), "the folder's own notice says what holds it")
+}

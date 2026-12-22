@@ -1230,7 +1230,8 @@ internals; sync owns that projection and its copy table
 `TestShortcutRootStatusView_SeparatesReasonFromRawDetail`.
 
 For `removed_final_drain`, status must make the retry/discard choice explicit:
-the child keeps retrying while its state DB owns dirty content state; the user
+the child keeps retrying, with a growing wait of up to 5 minutes, while its
+state DB owns dirty content state; the user
 can restore access to the shared folder for normal retry, or delete its local
 folder to discard the changes that have not synced and let parent release
 cleanup purge the child state automatically.
