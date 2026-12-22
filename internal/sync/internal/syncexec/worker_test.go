@@ -1098,7 +1098,7 @@ func TestWorkerPool_StopReturnsWhileWorkerHashesBeforeUpload(t *testing.T) {
 	hashing := make(chan struct{})
 	var hashingOnce sync.Once
 	cfg.transferMgr = driveops.NewTransferManager(&syncfixture.WorkerMockDownloader{}, &syncfixture.WorkerMockUploader{}, nil, synctest.TestLogger(t),
-		driveops.WithContentHasher(func(ctx context.Context, _ string) (string, error) {
+		driveops.WithContentHasherForTest(func(ctx context.Context, _ string) (string, error) {
 			hashingOnce.Do(func() { close(hashing) })
 			<-ctx.Done()
 			return "", ctx.Err()

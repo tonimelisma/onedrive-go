@@ -96,15 +96,6 @@ func WithSessionScope(mountID, localRoot string) Option {
 	}
 }
 
-// WithContentHasher replaces the pre-upload content hasher. The sync engine's
-// tests inject a hasher that blocks until its context is canceled to prove
-// that stopping the worker pool does not wait on a whole-file read.
-func WithContentHasher(fn func(ctx context.Context, fsPath string) (string, error)) Option {
-	return func(tm *TransferManager) {
-		tm.hashFunc = fn
-	}
-}
-
 // WithClock makes now the clock the manager judges a recorded upload
 // session's expiry on. The sync engine passes its run clock.
 func WithClock(now func() time.Time) Option {

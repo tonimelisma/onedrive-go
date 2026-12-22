@@ -134,7 +134,7 @@ func TestExecutor_RenameLocal_SpellingRenameThatLeavesItsTemporaryNameIsDone(t *
 	capture, logger := synctest.NewLogCapture()
 	e.logger = logger
 	temporary := syncdomain.SpellingRenameArtifactPrefix + "docs.txt"
-	e.syncTree = e.syncTree.WithoutNoReplaceFlagAndUnremovableName(temporary)
+	e.syncTree = e.syncTree.WithoutNoReplaceFlagAndUnremovableNameForTest(temporary)
 	syncfixture.WriteExecTestFile(t, syncRoot, "Docs.txt", "content")
 
 	require.NoError(t, e.respellLocal("docs.txt"))

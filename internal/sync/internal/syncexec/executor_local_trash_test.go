@@ -204,7 +204,7 @@ func reservationLosingItsFolder(t *testing.T) *localtrash.Trash {
 	t.Helper()
 
 	lost := &os.PathError{Op: "rename", Path: filepath.Join(t.TempDir(), "entry", "entry.json"), Err: syscall.ENOENT}
-	return localtrash.Open(filepath.Join(t.TempDir(), "trash"), nil).WithRecordWriteFailing(lost)
+	return localtrash.Open(filepath.Join(t.TempDir(), "trash"), nil).WithRecordWriteFailingForTest(lost)
 }
 
 // A local delete whose trash entry cannot be reserved is a failed delete,

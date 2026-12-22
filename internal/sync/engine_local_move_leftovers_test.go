@@ -28,7 +28,7 @@ func leftoverMoveHarness(t *testing.T) (*moveScenarioRemote, *syncHarness) {
 	remote.addFile(t, "item-a", "item-docs", "a.txt", "alpha\n")
 	eng, syncRoot := newTestEngineInDirWith(t, t.Context(), remote.client(t), t.TempDir(), func(inputs *engineInputs) {
 		inputs.hooks.adaptSyncTree = func(tree *synctree.Root) *synctree.Root {
-			return tree.WithoutNoReplaceFlagAndUnremovableName("a.txt")
+			return tree.WithoutNoReplaceFlagAndUnremovableNameForTest("a.txt")
 		}
 	})
 	eng.hooks.serializeWorkers = true

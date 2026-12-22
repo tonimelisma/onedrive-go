@@ -663,7 +663,7 @@ func TestTrash_RestoreThatFailsAfterPlacingTheFileReturnsWhereItIs(t *testing.T)
 			fail: func(t *testing.T, trash *Trash, entry *Entry) {
 				t.Helper()
 				trash.moveIn = func(tree *synctree.Root, src, rel string) error {
-					return tree.WithoutNoReplaceFlagOrHardLinks().MoveInNoReplace(src, rel)
+					return tree.WithoutNoReplaceFlagOrHardLinksForTest().MoveInNoReplace(src, rel)
 				}
 				lockEntryDir(t, trash, entry)
 			},
@@ -721,7 +721,7 @@ func TestTrash_RestoreWhoseMoveLeftItsSourceRemovesTheEntry(t *testing.T) {
 
 	trash := Open(t.TempDir(), nil)
 	trash.moveIn = func(tree *synctree.Root, src, rel string) error {
-		return tree.WithoutNoReplaceFlagAndUnremovableName(itemName).MoveInNoReplace(src, rel)
+		return tree.WithoutNoReplaceFlagAndUnremovableNameForTest(itemName).MoveInNoReplace(src, rel)
 	}
 	syncRoot := t.TempDir()
 	entry := putEntry(t, trash, syncRoot, "Docs/a.txt", "content\n")

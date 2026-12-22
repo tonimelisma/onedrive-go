@@ -422,9 +422,6 @@ linters:
         - pattern: ^json\.(NewEncoder|Marshal|MarshalIndent)$
           pkg: ^encoding/json$
           msg: encode command output only through writeJSONDocument or writeJSONLine in internal/cli/json_output.go
-        - pattern: ^synctree\.Root\.(WithoutNoReplaceFlagOrHardLinks|WithoutNoReplaceFlagAndUnremovableName)$
-          pkg: ^github\.com/tonimelisma/onedrive-go/internal/synctree$
-          msg: this synctree.Root models another system and is for tests only
         # A method matches as <package>.<receiver type>.<method>, so this
         # holds for a *testing.T in a struct field or passed as testing.TB,
         # whatever the variable is called. Nothing is exempt from it.

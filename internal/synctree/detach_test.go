@@ -477,7 +477,7 @@ func TestDetachRegularFile_PutsTheFileBackWithoutHardLinks(t *testing.T) {
 			t.Parallel()
 
 			root, dir := newDetachTree(t)
-			root = root.WithoutNoReplaceFlagOrHardLinks()
+			root = root.WithoutNoReplaceFlagOrHardLinksForTest()
 			folder := filepath.Join(t.TempDir(), "entry")
 			require.NoError(t, os.Mkdir(folder, 0o700))
 			var verify VerifyFunc

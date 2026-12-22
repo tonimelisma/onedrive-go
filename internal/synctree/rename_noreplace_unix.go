@@ -126,45 +126,6 @@ func (r *Root) MoveInNoReplace(srcAbs, dstRel string) error {
 	return noReplaceResult("moving", srcAbs, dstClean, err)
 }
 
-// WithoutNoReplaceFlagOrHardLinks returns a Root over the same folder whose
-// no-replace renames find neither the system's flag nor hard links, as on a
-// filesystem that offers neither, so they take their last step: the check
-// and plain rename inside the root, the exclusive copy into it. It is
-// exported for tests in other packages, as Interpose is.
-func (r *Root) WithoutNoReplaceFlagOrHardLinks() *Root {
-	ops := r.ops
-	ops.renameExclusive = refuseNoReplaceFlag
-	ops.link = func(*os.File, string, *os.File, string) error { return unix.EPERM }
-
-	return &Root{dir: r.dir, ops: ops}
-}
-
-// WithoutNoReplaceFlagAndUnremovableName returns a Root over the same folder
-// whose no-replace renames find no system flag but find hard links, so they
-// link the entry and unlink its source, and whose unlink of an entry called
-// name, in any folder, fails with EBUSY: a rename from that name places the
-// entry and reports the source it could not remove (ErrSourceNotRemoved). It
-// is exported for tests in other packages, as Interpose is.
-func (r *Root) WithoutNoReplaceFlagAndUnremovableName(name string) *Root {
-	ops := r.ops
-	ops.renameExclusive = refuseNoReplaceFlag
-	unlink := ops.unlink
-	ops.unlink = func(dir *os.File, base string) error {
-		if base == name {
-			return unix.EBUSY
-		}
-
-		return unlink(dir, base)
-	}
-
-	return &Root{dir: r.dir, ops: ops}
-}
-
-// refuseNoReplaceFlag is renameExclusive on a system that refuses the flag.
-func refuseNoReplaceFlag(*os.File, string, *os.File, string) (bool, error) {
-	return true, unix.EINVAL
-}
-
 // parentFolderFlags open a parent folder only as a folder: O_DIRECTORY fails
 // on anything else. On Linux it already fails a FIFO swapped in for the
 // folder before the open can wait for a writer; O_NONBLOCK is there for a

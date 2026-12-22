@@ -33,7 +33,7 @@ func refuseExclusiveRename(root *Root) {
 }
 
 func refuseExclusiveRenameAndLinks(root *Root) {
-	*root = *root.WithoutNoReplaceFlagOrHardLinks()
+	*root = *root.WithoutNoReplaceFlagOrHardLinksForTest()
 }
 
 // skipWithoutHardLinks skips a test that needs a rename to link its entry and
@@ -990,7 +990,7 @@ func TestRoot_RenameWithTemporarySibling_SourceNameLeftByTheFirstStepIsNamedWhen
 	skipWhereTheTemporaryFolderFoldsCase(t)
 
 	f := newTemporarySiblingFixture(t)
-	*f.root = *f.root.WithoutNoReplaceFlagAndUnremovableName(siblingSource)
+	*f.root = *f.root.WithoutNoReplaceFlagAndUnremovableNameForTest(siblingSource)
 	f.namesAppearBeforeTheSecondStep(t, siblingDest)
 
 	err := f.root.RenameWithTemporarySibling(siblingSource, siblingDest, siblingTemp, 3)
@@ -1014,7 +1014,7 @@ func TestRoot_RenameWithTemporarySibling_PutBackThatLeavesTheTemporaryNameSaysSo
 	skipWhereTheTemporaryFolderFoldsCase(t)
 
 	f := newTemporarySiblingFixture(t)
-	*f.root = *f.root.WithoutNoReplaceFlagAndUnremovableName(siblingTemp)
+	*f.root = *f.root.WithoutNoReplaceFlagAndUnremovableNameForTest(siblingTemp)
 	f.namesAppearBeforeTheSecondStep(t, siblingDest)
 
 	err := f.root.RenameWithTemporarySibling(siblingSource, siblingDest, siblingTemp, 3)

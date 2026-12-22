@@ -177,7 +177,7 @@ func TestExecutor_LocalMove_OldNameThatCannotBeRemovedIsAMoveThatHappened(t *tes
 	e := NewExecution(cfg, syncfixture.EmptyBaseline())
 	capture, logger := synctest.NewLogCapture()
 	e.logger = logger
-	e.syncTree = e.syncTree.WithoutNoReplaceFlagAndUnremovableName("a.txt")
+	e.syncTree = e.syncTree.WithoutNoReplaceFlagAndUnremovableNameForTest("a.txt")
 	intents := &recordingMoveIntents{}
 	e.moveIntents = intents
 	syncfixture.WriteExecTestFile(t, syncRoot, "a.txt", "moving\n")

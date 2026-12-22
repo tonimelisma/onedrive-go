@@ -1,6 +1,6 @@
 # Drive Transfers
 
-GOVERNS: internal/cli/folder_transfer.go, internal/cli/get.go, internal/cli/put.go, internal/driveops/cleanup.go, internal/driveops/disk_unix.go, internal/driveops/doc.go, internal/driveops/errors.go, internal/driveops/hash.go, internal/driveops/interfaces.go, internal/driveops/kept_partials.go, internal/driveops/local_errors.go, internal/driveops/session.go, internal/driveops/session_store.go, internal/driveops/stale_partials.go, internal/driveops/transfer_download.go, internal/driveops/transfer_manager.go, internal/driveops/transfer_session.go, internal/driveops/transfer_target.go, internal/driveops/transfer_upload.go, internal/driveops/transfer_verify.go, internal/driveops/tree.go, internal/driveops/tree_download.go, internal/driveops/tree_upload.go, pkg/quickxorhash/quickxorhash.go
+GOVERNS: internal/cli/folder_transfer.go, internal/cli/get.go, internal/cli/put.go, internal/driveops/cleanup.go, internal/driveops/disk_unix.go, internal/driveops/doc.go, internal/driveops/errors.go, internal/driveops/hash.go, internal/driveops/interfaces.go, internal/driveops/kept_partials.go, internal/driveops/local_errors.go, internal/driveops/session.go, internal/driveops/session_store.go, internal/driveops/stale_partials.go, internal/driveops/transfer_download.go, internal/driveops/transfer_manager.go, internal/driveops/transfer_session.go, internal/driveops/transfer_target.go, internal/driveops/transfer_test_seams.go, internal/driveops/transfer_upload.go, internal/driveops/transfer_verify.go, internal/driveops/tree.go, internal/driveops/tree_download.go, internal/driveops/tree_upload.go, pkg/quickxorhash/quickxorhash.go
 
 Implements: R-5.1, R-5.2, R-5.3, R-5.5, R-5.5.2, R-1.2, R-1.2.5, R-1.2.7, R-1.3, R-1.3.5, R-1.3.6, R-1.4.4, R-2.8.10, R-5.6, R-5.7, R-5.8, R-5.8.2, R-5.10, R-6.7.14, R-6.8.3, R-6.2.6, R-6.4.7, R-6.2.10, R-6.10.6, R-6.7.38
 
@@ -682,7 +682,7 @@ Hashing is cancellable. `ComputeQuickXorHashContext` and
 chunks and check the context before each one, so a canceled upload or a
 shutdown stops a hash within one chunk instead of at the end of the file
 (R-6.3.6). `TransferManager.hashFunc`, the pre-upload hash every upload runs
-on a sync worker, takes the upload's context; `WithContentHasher` replaces it,
+on a sync worker, takes the upload's context; `WithContentHasherForTest` replaces it,
 which the sync engine's tests use to prove that stopping the worker pool does
 not wait on a whole-file read. The sync package's local observer and scanner
 use the Context form too, and so do syncverify's hasher seam and the
