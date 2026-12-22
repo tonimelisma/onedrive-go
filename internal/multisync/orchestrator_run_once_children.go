@@ -26,17 +26,18 @@ type oneShotChildRuns struct {
 	mode         syncdomain.SyncMode
 	opts         syncengine.RunOptions
 
-	// mu guards every field below it: cache, parents, parentAckers,
-	// parentDone, snapshots, started, startup, childReports and stuckCloses.
-	// Parent and child mount goroutines all write here as they finish. Every
-	// holder releases it with defer: a panic boundary of the pass reports
-	// through it, and would wait forever on a lock a panic left held.
+	// cache holds what each drive last published, under its own lock.
+	cache *parentChildWorkSnapshots
+
+	// mu guards every field below it: parents, parentAckers, parentDone,
+	// started, startup, childReports and stuckCloses. Parent and child mount
+	// goroutines all write here as they finish. Every holder releases it with
+	// defer: a panic boundary of the pass reports through it, and would wait
+	// forever on a lock a panic left held.
 	mu           gosync.Mutex
-	cache        *parentChildWorkSnapshots
 	parents      map[mountID]*mountSpec
 	parentAckers map[mountID]shortcutChildAckHandle
 	parentDone   map[mountID]bool
-	snapshots    map[mountID]syncshortcut.ShortcutChildWorkSnapshot
 	started      map[mountID]bool
 	startup      []MountStartupResult
 	childReports []*MountReport
@@ -55,10 +56,7 @@ func newOneShotChildRuns(
 ) *oneShotChildRuns {
 	parentByID := make(map[mountID]*mountSpec, len(parents))
 	for _, parent := range parents {
-		if parent == nil {
-			continue
-		}
-		parentByID[parent.id()] = cloneMountSpec(parent)
+		parentByID[parent.id()] = parent
 	}
 	return &oneShotChildRuns{
 		orchestrator: orchestrator,
@@ -68,15 +66,11 @@ func newOneShotChildRuns(
 		parents:      parentByID,
 		parentAckers: make(map[mountID]shortcutChildAckHandle),
 		parentDone:   make(map[mountID]bool),
-		snapshots:    make(map[mountID]syncshortcut.ShortcutChildWorkSnapshot),
 		started:      make(map[mountID]bool),
 	}
 }
 
 func (c *oneShotChildRuns) registerParents(work []indexedMountWork) {
-	if c == nil {
-		return
-	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	for _, item := range work {
@@ -90,33 +84,9 @@ func (c *oneShotChildRuns) registerParents(work []indexedMountWork) {
 	}
 }
 
-func (c *oneShotChildRuns) notifyParentSnapshot(
-	ctx context.Context,
-	parentID mountID,
-	snapshot syncshortcut.ShortcutChildWorkSnapshot,
-) error {
-	if c == nil || parentID == "" {
-		return nil
-	}
-
-	c.recordSnapshot(parentID, snapshot)
-	c.startChildrenForParent(ctx, parentID)
-	return nil
-}
-
 func (c *oneShotChildRuns) markParentDone(ctx context.Context, parentID mountID) {
-	if c == nil || parentID == "" {
-		return
-	}
 	c.recordParentDone(parentID)
 	c.startChildrenForParent(ctx, parentID)
-}
-
-// recordSnapshot keeps the latest work snapshot parentID published.
-func (c *oneShotChildRuns) recordSnapshot(parentID mountID, snapshot syncshortcut.ShortcutChildWorkSnapshot) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	c.snapshots[parentID] = snapshot
 }
 
 // recordParentDone marks parentID's own run finished.
@@ -127,10 +97,7 @@ func (c *oneShotChildRuns) recordParentDone(parentID mountID) {
 }
 
 func (c *oneShotChildRuns) startChildrenForParent(ctx context.Context, parentID mountID) {
-	if c == nil || parentID == "" {
-		return
-	}
-	if ctx != nil && ctx.Err() != nil {
+	if ctx.Err() != nil {
 		c.orchestrator.logger.Debug("not starting the drive's shortcuts: the pass was canceled",
 			slog.String("parent_mount_id", parentID.String()))
 		return
@@ -154,11 +121,11 @@ func (c *oneShotChildRuns) claimChildRun(parentID mountID) (*mountSpec, syncshor
 	if c.started[parentID] || !c.parentDone[parentID] {
 		return nil, syncshortcut.ShortcutChildWorkSnapshot{}, false
 	}
-	parent := cloneMountSpec(c.parents[parentID])
+	parent := c.parents[parentID]
 	if parent == nil {
 		return nil, syncshortcut.ShortcutChildWorkSnapshot{}, false
 	}
-	snapshot := c.snapshots[parentID]
+	snapshot := c.cache.latestFor(parentID)
 	if !shortcutChildWorkSnapshotHasWork(snapshot) {
 		return nil, syncshortcut.ShortcutChildWorkSnapshot{}, false
 	}
@@ -169,16 +136,10 @@ func (c *oneShotChildRuns) claimChildRun(parentID mountID) (*mountSpec, syncshor
 }
 
 func (c *oneShotChildRuns) wait() {
-	if c == nil {
-		return
-	}
 	c.childRunGroup.Wait()
 }
 
 func (c *oneShotChildRuns) startupResults() []MountStartupResult {
-	if c == nil {
-		return nil
-	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	results := append([]MountStartupResult(nil), c.startup...)
@@ -197,18 +158,12 @@ func (c *oneShotChildRuns) appendStuck(err error) {
 
 // stuck joins the errors of every shortcut engine that did not close.
 func (c *oneShotChildRuns) stuck() error {
-	if c == nil {
-		return nil
-	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return errors.Join(c.stuckCloses...)
 }
 
 func (c *oneShotChildRuns) reports() []*MountReport {
-	if c == nil {
-		return nil
-	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	reports := append([]*MountReport(nil), c.childReports...)
@@ -234,7 +189,7 @@ func (c *oneShotChildRuns) runChildrenForParent(
 	// fails; an engine it did not get to close is left to the process exit.
 	defer func() {
 		if r := recover(); r != nil {
-			c.appendReports(parentMountReport(parent, panicguard.Recovered(c.orchestrator.logger,
+			c.appendReports(mountReport(parent, nil, panicguard.Recovered(c.orchestrator.logger,
 				"while syncing the shortcuts of "+parent.label(), r)))
 		}
 	}()
@@ -249,13 +204,7 @@ func (c *oneShotChildRuns) runChildrenForParent(
 			slog.String("parent_mount_id", parentID.String()),
 			slog.Any("error", err),
 		)
-		c.appendStartup(MountStartupResult{
-			SelectionIndex: parent.selectionIndex(),
-			Identity:       parent.identity(),
-			DisplayName:    parent.displayName(),
-			Status:         MountStartupFatal,
-			Err:            fmt.Errorf("set up shared-folder shortcuts: %w", err),
-		})
+		c.appendStartup(mountStartupResultForMount(parent, fmt.Errorf("set up shared-folder shortcuts: %w", err)))
 		return
 	}
 
@@ -266,7 +215,6 @@ func (c *oneShotChildRuns) runChildrenForParent(
 		childMounts,
 		decisions.Skipped,
 		c.opts,
-		nil,
 		nil,
 	)
 	c.appendStartup(childStartup.Results...)
@@ -285,12 +233,12 @@ func (c *oneShotChildRuns) runChildrenForParent(
 	if purgeErr := c.orchestrator.purgeShortcutChildArtifactsForDecisions(
 		ctx,
 		decisions,
-		cloneParentAckHandles(parentAckers),
+		parentAckers,
 		c.cache,
 	); purgeErr != nil {
 		// The report is the user-facing channel for this failure; logging it
 		// at WARN as well would print it twice.
-		c.appendReports(parentMountReport(parent, fmt.Errorf("clean up removed shortcuts: %w", purgeErr)))
+		c.appendReports(mountReport(parent, nil, fmt.Errorf("clean up removed shortcuts: %w", purgeErr)))
 	}
 	if finalized, finalizeErr := c.orchestrator.finalizeSuccessfulFinalDrainMounts(
 		ctx,
@@ -299,19 +247,13 @@ func (c *oneShotChildRuns) runChildrenForParent(
 		parentAckers,
 		c.cache,
 	); finalizeErr != nil {
-		c.appendReports(parentMountReport(parent, fmt.Errorf("finish removing shortcuts: %w", finalizeErr)))
+		c.appendReports(mountReport(parent, nil, fmt.Errorf("finish removing shortcuts: %w", finalizeErr)))
 	} else if finalized {
 		c.orchestrator.logger.Info("Finished removing shortcuts",
 			slog.String("drive", parent.label()),
 			slog.String("parent_mount_id", parentID.String()),
 		)
 	}
-}
-
-// parentMountReport is a report against parent for work of its shortcuts
-// that failed outside any one shortcut's run.
-func parentMountReport(parent *mountSpec, err error) *MountReport {
-	return mountReport(parent, nil, err)
 }
 
 func (c *oneShotChildRuns) parentAckersFor(parentID mountID) map[mountID]shortcutChildAckHandle {
@@ -325,7 +267,7 @@ func (c *oneShotChildRuns) parentAckersFor(parentID mountID) map[mountID]shortcu
 }
 
 func (c *oneShotChildRuns) appendStartup(results ...MountStartupResult) {
-	if c == nil || len(results) == 0 {
+	if len(results) == 0 {
 		return
 	}
 	c.mu.Lock()
@@ -334,7 +276,7 @@ func (c *oneShotChildRuns) appendStartup(results ...MountStartupResult) {
 }
 
 func (c *oneShotChildRuns) appendReports(reports ...*MountReport) {
-	if c == nil || len(reports) == 0 {
+	if len(reports) == 0 {
 		return
 	}
 	c.mu.Lock()

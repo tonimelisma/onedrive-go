@@ -505,7 +505,7 @@ func TestRunIndexedMountWork_APanicWhileStartingShortcutsIsThatDrivesReport(t *t
 	orch := NewOrchestrator(cfg)
 	mounts, work := oneDriveWork(t, cfg, logger)
 	coordinator := newOneShotChildRuns(orch, syncdomain.SyncBidirectional, syncengine.RunOptions{}, mounts)
-	coordinator.snapshots[mounts[0].id()] = processSnapshot(parent.CanonicalID.String(), child)
+	coordinator.cache.receive(mounts[0].id(), processSnapshot(parent.CanonicalID.String(), child))
 	// Marking the shortcuts started is the locked step; with no map to mark
 	// them in it panics while it holds the lock.
 	coordinator.started = nil

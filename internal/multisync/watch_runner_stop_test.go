@@ -165,11 +165,11 @@ func TestApplyWatchMountSetForParent_NormalToFinalDrainRestartsChild(t *testing.
 
 	parentMounts, err := buildStandaloneMountSpecs(cfg.StandaloneMounts)
 	require.NoError(t, err)
-	oldDecisions, err := buildRuntimeWorkForParents(parentMounts, testParentSnapshots(&parent, normal), cfg.DataDir, nil)
+	oldDecisions, err := buildRuntimeWorkForParents(parentMounts, testParentSnapshots(&parent, normal), cfg.DataDir)
 	require.NoError(t, err)
 	nextParentMounts, err := buildStandaloneMountSpecs(cfg.StandaloneMounts)
 	require.NoError(t, err)
-	nextDecisions, err := buildRuntimeWorkForParents(nextParentMounts, testParentSnapshots(&parent, draining), cfg.DataDir, nil)
+	nextDecisions, err := buildRuntimeWorkForParents(nextParentMounts, testParentSnapshots(&parent, draining), cfg.DataDir)
 	require.NoError(t, err)
 
 	var normalMount *mountSpec
@@ -351,7 +351,7 @@ func newStuckStopFixture(t *testing.T, paused bool) *stuckStopFixture {
 
 	child := testChildRecord(t, mountID(parent.CanonicalID.String()), "binding-stuck-paths", "Shortcuts/StuckPaths")
 	seedShortcutChildRunCommand(f.childWork, &parent, &child)
-	decisions, err := f.orch.buildRuntimeWorkSet(t.Context(), cfg.StandaloneMounts, nil, f.childWork)
+	decisions, err := f.orch.buildRuntimeWorkSet(cfg.StandaloneMounts, nil, f.childWork)
 	require.NoError(t, err)
 	for _, mount := range decisions.Mounts {
 		switch mount.projectionKind() {
@@ -383,7 +383,7 @@ func (f *stuckStopFixture) applySet(ctx context.Context, runners map[mountID]*wa
 
 // applyConfiguredSet applies the set the configured drives produce now.
 func (f *stuckStopFixture) applyConfiguredSet(ctx context.Context, runners map[mountID]*watchRunner) error {
-	decisions, err := f.orch.buildRuntimeWorkSet(ctx, f.orch.cfg.StandaloneMounts, nil, f.childWork)
+	decisions, err := f.orch.buildRuntimeWorkSet(f.orch.cfg.StandaloneMounts, nil, f.childWork)
 	if err != nil {
 		return err
 	}

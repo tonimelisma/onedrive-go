@@ -259,9 +259,6 @@ func (o *Orchestrator) purgeAndAcknowledgeShortcutChildArtifacts(
 
 // debugArtifactCleanup records a step of one removed shortcut's cleanup.
 func (o *Orchestrator) debugArtifactCleanup(message string, cleanup shortcutChildArtifactCleanup, attrs ...any) {
-	if o.logger == nil {
-		return
-	}
 	o.logger.Debug(message, append([]any{
 		slog.String("mount_id", cleanup.mountID),
 		slog.String("parent_mount_id", cleanup.namespaceID),

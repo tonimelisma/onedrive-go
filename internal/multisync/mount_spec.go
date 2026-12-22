@@ -4,8 +4,7 @@ import (
 	"cmp"
 	"errors"
 	"fmt"
-	"log/slog"
-	"sort"
+	"slices"
 
 	"github.com/tonimelisma/onedrive-go/internal/config"
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
@@ -95,7 +94,8 @@ type parentMountRuntime struct {
 }
 
 type runtimeWorkSet struct {
-	Mounts          []*mountSpec
+	Mounts []*mountSpec
+	// Skipped are the drives whose settings could not start them.
 	Skipped         []MountStartupResult
 	CleanupChildren []shortcutChildArtifactCleanup
 	// CleanupScopeAllParents means an empty CleanupChildren set proves no
@@ -132,174 +132,47 @@ func buildStandaloneMountSpecs(configs []StandaloneMountConfig) ([]*mountSpec, e
 	return mounts, nil
 }
 
+// buildRuntimeWorkForParents is each drive in its selected order, followed by
+// its shared folders in the order of their IDs, with the clean-ups the drives
+// asked for.
 func buildRuntimeWorkForParents(
 	parents []*mountSpec,
 	snapshots map[mountID]syncshortcut.ShortcutChildWorkSnapshot,
 	dataDir string,
-	logger *slog.Logger,
 ) (*runtimeWorkSet, error) {
-	parentByID := indexStandaloneMounts(parents)
-	childrenByParent, skipped, err := buildChildMountSpecs(parentByID, snapshots, dataDir)
-	if err != nil {
-		return nil, err
+	mounts := make([]*mountSpec, 0, len(parents))
+	for _, parent := range parents {
+		mounts = append(mounts, parent)
+		children, err := buildChildMountSpecs(parent, snapshots[parent.id()].RunCommands, dataDir)
+		if err != nil {
+			return nil, err
+		}
+		mounts = append(mounts, children...)
 	}
-	finalMounts := assembleRuntimeMountSet(
-		parents,
-		childrenByParent,
-		logger,
-	)
 
 	cleanupChildren, err := shortcutChildArtifactCleanups(snapshots)
 	if err != nil {
 		return nil, err
 	}
 
-	return &runtimeWorkSet{
-		Mounts:          finalMounts,
-		Skipped:         skipped,
-		CleanupChildren: cleanupChildren,
-	}, nil
+	return &runtimeWorkSet{Mounts: mounts, CleanupChildren: cleanupChildren}, nil
 }
 
-func indexStandaloneMounts(parents []*mountSpec) map[mountID]*mountSpec {
-	parentByID := make(map[mountID]*mountSpec, len(parents))
-	for i := range parents {
-		parentByID[parents[i].id()] = parents[i]
-	}
-
-	return parentByID
-}
-
+// buildChildMountSpecs is the mounts of the shared folders parent asks to run.
 func buildChildMountSpecs(
-	parentByID map[mountID]*mountSpec,
-	snapshots map[mountID]syncshortcut.ShortcutChildWorkSnapshot,
-	dataDir string,
-) (map[mountID][]*mountSpec, []MountStartupResult, error) {
-	childrenByParent := make(map[mountID][]*mountSpec)
-	skipped := make([]MountStartupResult, 0)
-	commands := sortedChildRunCommands(snapshots)
+	parent *mountSpec, commands []syncshortcut.ShortcutChildRunCommand, dataDir string,
+) ([]*mountSpec, error) {
+	children := make([]*mountSpec, 0, len(commands))
 	for i := range commands {
-		declared := commands[i]
-		childMountID, err := validateChildRunCommand(&declared.command)
+		child, err := buildChildMountFromCommand(parent, &commands[i], dataDir)
 		if err != nil {
-			return nil, nil, err
+			return nil, err
 		}
-		parent := parentByID[declared.namespaceID]
-		if parent == nil {
-			skipped = append(skipped, childCommandStartupResult(&declared.command, 0, fmt.Errorf(
-				"shortcut %s belongs to a drive that is no longer selected for sync, so it will not sync (child %s, drive %s)",
-				childCommandLabel(&declared.command, childMountID),
-				childMountID,
-				declared.namespaceID,
-			)))
-			continue
-		}
-
-		childMount, err := buildChildMountFromCommand(parent, &declared.command, dataDir)
-		if err != nil {
-			return nil, nil, err
-		}
-		childrenByParent[parent.id()] = append(childrenByParent[parent.id()], childMount)
+		children = append(children, child)
 	}
+	slices.SortFunc(children, func(a, b *mountSpec) int { return cmp.Compare(a.id(), b.id()) })
 
-	return childrenByParent, skipped, nil
-}
-
-type parentChildRunCommand struct {
-	namespaceID mountID
-	command     syncshortcut.ShortcutChildRunCommand
-}
-
-func sortedChildRunCommands(
-	snapshots map[mountID]syncshortcut.ShortcutChildWorkSnapshot,
-) []parentChildRunCommand {
-	if len(snapshots) == 0 {
-		return nil
-	}
-	commands := make([]parentChildRunCommand, 0)
-	for parentID, snapshot := range snapshots {
-		namespaceID := parentID
-		if snapshot.NamespaceID != "" {
-			namespaceID = mountID(snapshot.NamespaceID)
-		}
-		for i := range snapshot.RunCommands {
-			commands = append(commands, parentChildRunCommand{
-				namespaceID: namespaceID,
-				command:     snapshot.RunCommands[i],
-			})
-		}
-	}
-	sort.SliceStable(commands, func(i, j int) bool {
-		if commands[i].namespaceID == commands[j].namespaceID {
-			return commands[i].command.ChildMountID < commands[j].command.ChildMountID
-		}
-		return commands[i].namespaceID < commands[j].namespaceID
-	})
-	return commands
-}
-
-// assembleRuntimeMountSet puts each drive in its selected order, followed by
-// its shared folders, and numbers them: a drive by its position, a shared
-// folder with its drive's number.
-func assembleRuntimeMountSet(
-	parents []*mountSpec,
-	childrenByParent map[mountID][]*mountSpec,
-	logger *slog.Logger,
-) []*mountSpec {
-	finalMounts := make([]*mountSpec, 0, len(parents))
-	nextIndex := 0
-	for _, parent := range parents {
-		parent.setSelectionIndex(nextIndex)
-		nextIndex++
-		finalMounts = append(finalMounts, parent)
-
-		children := childrenByParent[parent.id()]
-		sort.Slice(children, func(i, j int) bool {
-			return children[i].id() < children[j].id()
-		})
-
-		for _, child := range children {
-			child.setSelectionIndex(parent.selectionIndex())
-			finalMounts = append(finalMounts, child)
-		}
-	}
-
-	if logger != nil {
-		logger.Debug("assembled runtime mount set", "mounts", len(finalMounts))
-	}
-	return finalMounts
-}
-
-// childCommandLabel names a shortcut for messages: its display name when the
-// parent supplied one, else its child mount ID.
-func childCommandLabel(command *syncshortcut.ShortcutChildRunCommand, childMountID string) string {
-	if command != nil && command.DisplayName != "" {
-		return fmt.Sprintf("%q", command.DisplayName)
-	}
-	return childMountID
-}
-
-func childCommandStartupResult(
-	command *syncshortcut.ShortcutChildRunCommand,
-	selectionIndex int,
-	err error,
-) MountStartupResult {
-	childMountID := ""
-	displayName := ""
-	if command != nil {
-		childMountID = command.ChildMountID
-		displayName = command.DisplayName
-	}
-	return MountStartupResult{
-		SelectionIndex: selectionIndex,
-		Identity: MountIdentity{
-			MountID:        childMountID,
-			ProjectionKind: MountProjectionChild,
-		},
-		DisplayName: displayName,
-		Status:      MountStartupFatal,
-		Err:         err,
-	}
+	return children, nil
 }
 
 func buildStandaloneMountSpec(cfg *StandaloneMountConfig) (*mountSpec, error) {
@@ -357,6 +230,7 @@ func buildChildMountFromCommand(
 	return &mountSpec{child: &childMountRuntime{
 		common: mountRuntimeCommon{
 			mountID:                mountID(childMountID),
+			selectionIndex:         parent.selectionIndex(),
 			displayName:            command.DisplayName,
 			syncRoot:               command.Engine.LocalRoot,
 			statePath:              statePath,
@@ -426,8 +300,6 @@ func (m *mountSpec) projectionKind() MountProjectionKind {
 }
 
 func (m *mountSpec) selectionIndex() int { return m.common().selectionIndex }
-
-func (m *mountSpec) setSelectionIndex(index int) { m.common().selectionIndex = index }
 
 func (m *mountSpec) displayName() string { return m.common().displayName }
 
@@ -509,23 +381,10 @@ func (m *mountSpec) shortcutChildRunCommand() *syncshortcut.ShortcutChildRunComm
 	return &syncshortcut.ShortcutChildRunCommand{
 		ChildMountID: m.id().String(),
 		DisplayName:  m.displayName(),
-		Engine:       cloneShortcutChildEngineSpec(&m.child.engine),
+		Engine:       m.child.engine,
 		Mode:         m.child.mode,
 		AckRef:       m.child.ackRef,
 	}
-}
-
-func cloneShortcutChildEngineSpec(spec *syncshortcut.ShortcutChildEngineSpec) syncshortcut.ShortcutChildEngineSpec {
-	if spec == nil {
-		return syncshortcut.ShortcutChildEngineSpec{}
-	}
-	cloned := *spec
-	if spec.LocalRootIdentity != nil {
-		identity := *spec.LocalRootIdentity
-		cloned.LocalRootIdentity = &identity
-	}
-	cloned.ContentFilter = syncdomain.CloneContentFilterConfig(spec.ContentFilter)
-	return cloned
 }
 
 // label names the mount for people: its display name (the drive name, or the

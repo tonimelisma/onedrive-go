@@ -232,22 +232,22 @@ func (o *Orchestrator) startWatchRuntime(
 	}
 	*control = server
 
-	decisions, err := o.buildStandaloneRuntimeWorkSet(ctx, o.cfg.StandaloneMounts, o.cfg.InitialStartupResults)
+	drives, err := buildStandaloneMountSpecs(o.cfg.StandaloneMounts)
 	if err != nil {
 		return nil, err
 	}
-	o.setControlMountIDs(mountIDsForSpecs(decisions.Mounts))
+	o.setControlMountIDs(mountIDsForSpecs(drives))
 
 	o.logger.Info("Watching drives for changes",
-		slog.Int("drives", len(decisions.Mounts)),
+		slog.Int("drives", len(drives)),
 		slog.String("mode", mode.String()),
 	)
 
 	startResults := o.startInitialWatchRunners(
 		ctx,
 		mode,
-		decisions.Mounts,
-		decisions.Skipped,
+		drives,
+		o.cfg.InitialStartupResults,
 		opts,
 		runnerEvents,
 		childWork,
@@ -287,12 +287,7 @@ func (o *Orchestrator) startInitialWatchRunners(
 			o.logger.Info("Skipping paused drive",
 				slog.String("drive", mount.label()),
 			)
-			startResults = append(startResults, MountStartupResult{
-				SelectionIndex: mount.selectionIndex(),
-				Identity:       mount.identity(),
-				DisplayName:    mount.displayName(),
-				Status:         MountStartupPaused,
-			})
+			startResults = append(startResults, pausedMountStartupResult(mount))
 
 			continue
 		}
@@ -310,12 +305,7 @@ func (o *Orchestrator) startInitialWatchRunners(
 			continue
 		}
 
-		startResults = append(startResults, MountStartupResult{
-			SelectionIndex: mount.selectionIndex(),
-			Identity:       mount.identity(),
-			DisplayName:    mount.displayName(),
-			Status:         MountStartupRunnable,
-		})
+		startResults = append(startResults, mountStartupResultForMount(mount, nil))
 		runners[mount.id()] = wr
 	}
 	o.setControlMountIDs(sortedRunnerMountIDs(runners))
