@@ -387,6 +387,14 @@ func TestControlSocketServer_PermissionsStaleCleanupAndRuntimeDirRemoval(t *test
 	assert.NoDirExists(t, runtimeDir)
 }
 
+// testUnnamedMount is a drive whose config sets no display_name, so a reload
+// finds it under the name it already has.
+func testUnnamedMount(t *testing.T, cidStr string) StandaloneMountConfig {
+	t.Helper()
+
+	return testStandaloneMount(t, cidStr, config.DefaultDisplayName(driveid.MustCanonicalID(cidStr)))
+}
+
 func testStandaloneMount(t *testing.T, cidStr, displayName string) StandaloneMountConfig {
 	t.Helper()
 
@@ -3285,8 +3293,8 @@ func TestOrchestrator_Reload_AddDrive(t *testing.T) {
 
 // Validates: R-2.4.1, R-2.4.2
 func TestOrchestrator_Reload_ContentFilterChangeRestartsOnlyAffectedMount(t *testing.T) {
-	rd1 := testStandaloneMount(t, "personal:filter-reload-a@example.com", "FilterA")
-	rd2 := testStandaloneMount(t, "personal:filter-reload-b@example.com", "FilterB")
+	rd1 := testUnnamedMount(t, "personal:filter-reload-a@example.com")
+	rd2 := testUnnamedMount(t, "personal:filter-reload-b@example.com")
 	setupXDGIsolation(t, rd1.CanonicalID, rd2.CanonicalID)
 
 	cfgPath := writeTestConfig(t, rd1.CanonicalID, rd2.CanonicalID)
@@ -3548,7 +3556,7 @@ func TestOrchestrator_Reload_EmitsMountLocalCompilationFailures(t *testing.T) {
 
 // Validates: R-2.4
 func TestOrchestrator_Reload_TimedPauseExpiry(t *testing.T) {
-	rd := testStandaloneMount(t, "personal:timedpause@example.com", "TimedPause")
+	rd := testUnnamedMount(t, "personal:timedpause@example.com")
 
 	// XDG isolation — defensive, so reload mount compilation can find metadata
 	// if needed.
