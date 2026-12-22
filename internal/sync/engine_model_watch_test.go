@@ -132,6 +132,45 @@ func TestModel_WatchModeConverges(t *testing.T) {
 	}
 }
 
+// Validates: R-6.10.25
+//
+// A storm ends when it is due while the watch is still starting: its
+// bootstrap answers the storm's faults on the wall clock, and gets its first
+// page only once the storm is over.
+func TestBatchStorm_EndsWhileTheWatchIsStillStarting(t *testing.T) {
+	t.Parallel()
+
+	chaos := newChaosGraph(1)
+	chaos.startStep(true)
+	weather := &batchStorm{chaos: chaos, on: true, ends: time.Now().Add(20 * time.Millisecond)}
+	started := make(chan struct{})
+	stop := make(chan struct{})
+	defer close(stop)
+	go func() {
+		tick := time.NewTicker(time.Millisecond)
+		defer tick.Stop()
+		for {
+			select {
+			case <-stop:
+				return
+			case <-tick.C:
+			}
+			chaos.mu.Lock()
+			storm := chaos.storm
+			chaos.mu.Unlock()
+			if !storm {
+				close(started)
+				return
+			}
+		}
+	}()
+
+	how, err := weather.awaitStart(started, nil, 5*time.Second)
+	require.NoError(t, err)
+	assert.Equal(t, watchStarted, how, "the watch starts once the storm has ended")
+	assert.False(t, weather.on)
+}
+
 // watchModelOptions are the options of every watch model run.
 func watchModelOptions() modelOptions {
 	batches := modelWatchBatches
@@ -231,7 +270,8 @@ func (r *modelRun) watchBatch(label string, storm time.Duration) []syncfixture.M
 
 // batchStorm is one batch's storm: on from the batch's start until ends,
 // when the first check that finds it due ends it (passing) and every call
-// after is calm. It is read and ended on the test goroutine alone.
+// after is calm. It is read and ended on the test goroutine alone, also while
+// the watch is still starting (awaitStart).
 type batchStorm struct {
 	chaos *chaosGraph
 	on    bool
@@ -239,9 +279,7 @@ type batchStorm struct {
 }
 
 // passing reports whether the storm is still on, ending it first when it is
-// due. The check is the one place a storm ends: a storm whose time ran out
-// before anyone looked (a bootstrap that waited out its delta retries on the
-// wall clock outlasts any storm of the plan) still ends.
+// due. The check is the one place a storm ends.
 func (s *batchStorm) passing() bool {
 	if s.on && !time.Now().Before(s.ends) {
 		s.chaos.startStep(false)
@@ -249,6 +287,45 @@ func (s *batchStorm) passing() bool {
 	}
 
 	return s.on
+}
+
+// watchStart is how the wait for a watch's start ended.
+type watchStart int
+
+const (
+	watchStarted watchStart = iota
+	watchReturned
+	watchNeverStarted
+)
+
+// awaitStart waits, for at most within, until the watch's local observer
+// starts or the watch returns, whose error it hands back, and ends the storm
+// when it is due. The bootstrap lists OneDrive before the local observer
+// starts and waits out each fault of a page on the wall clock, so a storm
+// left on until the watch had started went on faulting every page of a storm
+// planned for milliseconds, longer than the wait itself (watch seed 3850025).
+func (s *batchStorm) awaitStart(started <-chan struct{}, done <-chan error, within time.Duration) (watchStart, error) {
+	timeout := time.NewTimer(within)
+	defer timeout.Stop()
+	var due <-chan time.Time
+	if s.on {
+		ends := time.NewTimer(time.Until(s.ends))
+		defer ends.Stop()
+		due = ends.C
+	}
+	for {
+		select {
+		case <-started:
+			return watchStarted, nil
+		case err := <-done:
+			return watchReturned, err
+		case <-due:
+			s.passing()
+			due = nil
+		case <-timeout.C:
+			return watchNeverStarted, nil
+		}
+	}
 }
 
 // startWatch starts the batch's watch and waits for its local observer. A
@@ -264,16 +341,17 @@ func (r *modelRun) startWatch(
 		inStorm := weather.on
 		cancel, done := runWatchInBackground(r.t, r.eng, syncdomain.SyncBidirectional,
 			WatchOptions{PollInterval: modelWatchPollInterval, Debounce: modelWatchDebounce})
-		select {
-		case <-localStarted:
+		how, err := weather.awaitStart(localStarted, done, syncfixture.EventWait)
+		switch how {
+		case watchStarted:
 			return cancel, done
-		case err := <-done:
+		case watchReturned:
 			cancel()
 			require.Error(r.t, err, "%s: the watch returned before its local observer started; %s", label, r.failureContext())
 			require.True(r.t, inStorm, "%s: a calm watch returned before its local observer started: %v; %s", label, err, r.failureContext())
 			r.logf("%s: the storm ended the watch's bootstrap (%v); restarting it", label, err)
 			weather.passing()
-		case <-time.After(syncfixture.EventWait):
+		case watchNeverStarted:
 			require.FailNow(r.t, "timed out waiting for "+label+": the watch's local observer to start")
 		}
 	}

@@ -73,6 +73,7 @@ the product fix and the broader tests named, not on a dedicated test.
 | LI-20261221-32 | A folder making way for a new one was sent into a folder OneDrive had respelled, which had no synced row there | fixed | product bug | 2026-12-22 | no |
 | LI-20261221-33 | A file saved under the name of a folder moved away here held the folder when OneDrive's nesting won | fixed | product bug | 2026-12-22 | no |
 | LI-20261221-34 | A folder made again here with a new file in it held the move of the folder above it | fixed | product bug | 2026-12-22 | no |
+| LI-20261221-35 | The watch model's storm outlasted the watch's start | fixed | test bug | 2026-12-22 | no |
 | LI-20261221-30 | A file leaving a moving folder for the path of a file that follows the folder closed a cycle dropped on every pass | fixed | product bug | 2026-12-21 | no |
 | LI-20261221-40 | A folder OneDrive moved to the path of a folder replaced with a file here was deleted for the file | fixed | product bug | 2026-12-22 | no |
 | LI-20261221-19 | A file OneDrive made where a file moved away here was planned for deletion with its folder | fixed | product bug | 2026-12-21 | no |
@@ -316,6 +317,21 @@ the product fix and the broader tests named, not on a dedicated test.
 - Fix: a baseline update that carries an old path is a re-key whatever that
   path is (`TestRunOnce_ARekeyOntoItsOwnPathRecordsNoUnseenEdit`,
   `TestPublicationMutation_ARekeyRecordsNoUnseenEdit`).
+
+## LI-20261221-35: The watch model's storm outlasted the watch's start
+
+- Seen: seed 3850025 of `TestModel_WatchModeConverges` in Linux seed sweeps and
+  replays of 2026-12-21: "timed out waiting for batch 4: the watch's local
+  observer to start". It fails on every replay.
+- Evidence: the log shows only delta page retries for the whole minute, with
+  waits of 23, 4, 10, 4, 8 and 30 seconds.
+- Cause: the product did as designed. The model ends a storm, planned for at
+  most 400 ms, when it checks it, and it did not check while it waited for
+  the watch to start. The storm went on faulting each page of the
+  bootstrap's listing, whose retries wait on the wall clock.
+- Fix: the wait for the start ends the storm when it is due
+  (`batchStorm.awaitStart`,
+  `TestBatchStorm_EndsWhileTheWatchIsStillStarting`).
 
 ## LI-20261221-34: A folder made again here with a new file in it held the move of the folder above it
 
