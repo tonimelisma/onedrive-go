@@ -5,7 +5,6 @@ package synctree
 import (
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
 	"time"
@@ -428,17 +427,8 @@ func (r *Root) copyExclusiveAt(fromDir *os.File, from string, toDir *os.File, to
 		}
 	}()
 
-	if _, err = io.Copy(out, in); err != nil {
-		return FileIdentity{}, fmt.Errorf("copying %s: %w", from, err)
-	}
-	if err = out.Chmod(info.Mode().Perm()); err != nil {
-		return FileIdentity{}, fmt.Errorf("setting the mode of %s: %w", to, err)
-	}
-	if err = setTimesAt(toDir, to, info.ModTime()); err != nil {
-		return FileIdentity{}, fmt.Errorf("setting times on %s: %w", to, err)
-	}
-	if err = out.Sync(); err != nil {
-		return FileIdentity{}, fmt.Errorf("syncing %s: %w", to, err)
+	if err = fillCopy(out, in, toDir, to, info); err != nil {
+		return FileIdentity{}, fmt.Errorf("copying %s to %s: %w", from, to, err)
 	}
 	if err = out.Close(); err != nil {
 		return FileIdentity{}, fmt.Errorf("closing %s: %w", to, err)

@@ -98,13 +98,8 @@ func (e *Executor) ExecuteLocalDelete(ctx context.Context, action *syncdomain.Ac
 		return e.failedOutcome(action, syncdomain.ActionLocalDelete, normalizeSyncTreePathError(err))
 	}
 
-	absPath, err := e.syncTree.Abs(local)
-	if err != nil {
-		return e.failedOutcome(action, syncdomain.ActionLocalDelete, normalizeSyncTreePathError(err))
-	}
-
 	if info.IsDir() {
-		return e.DeleteLocalFolder(ctx, action, absPath)
+		return e.DeleteLocalFolder(ctx, action, local)
 	}
 
 	return e.DeleteLocalFile(ctx, action, local)
@@ -128,12 +123,7 @@ func (e *Executor) DeleteLocalSymlink(action *syncdomain.Action, relPath string)
 // planner-facing blocker check: the final rooted RemoveEmptyDirNoFollow call
 // rechecks emptiness, and the underlying rmdir fails closed if a child appears
 // after that recheck.
-func (e *Executor) DeleteLocalFolder(ctx context.Context, action *syncdomain.Action, absPath string) syncdomain.ActionOutcome {
-	relPath, err := e.syncTree.Rel(absPath)
-	if err != nil {
-		return e.failedOutcome(action, syncdomain.ActionLocalDelete, normalizeSyncTreePathError(err))
-	}
-
+func (e *Executor) DeleteLocalFolder(ctx context.Context, action *syncdomain.Action, relPath string) syncdomain.ActionOutcome {
 	preconditionErr := e.validateLocalDeleteFolderPrecondition(ctx, action, relPath)
 	if preconditionErr != nil {
 		return e.failedOutcomeWithFailure(

@@ -85,20 +85,14 @@ func findSpellingRenameLeftovers(
 
 	var leftovers []spellingRenameLeftover
 	var rootDevice uint64
-	walkErr := tree.WalkDir(func(fsPath string, d fs.DirEntry, entryErr error) error {
+	walkErr := tree.WalkDir(func(rel string, d fs.DirEntry, entryErr error) error {
 		if ctx.Err() != nil {
 			// A run that is stopping moves nothing.
 			return filepath.SkipAll
 		}
 		if entryErr != nil {
 			logger.Debug("could not check a folder for entries left by an interrupted rename",
-				slog.String("path", fsPath), slog.Any("error", entryErr))
-			return nil
-		}
-		rel, err := tree.Rel(fsPath)
-		if err != nil {
-			logger.Debug("could not check a path for an entry left by an interrupted rename",
-				slog.String("path", fsPath), slog.Any("error", err))
+				slog.String("path", rel), slog.Any("error", entryErr))
 			return nil
 		}
 		if rel == "." {

@@ -182,7 +182,7 @@ func TestIdentityShim_ReportsTheRuledIdentityEverywhere(t *testing.T) {
 	walked := 0
 	require.NoError(t, tree.WalkDir(func(path string, d fs.DirEntry, walkErr error) error {
 		require.NoError(t, walkErr)
-		if path == filepath.Join(dir, "dir", "new.txt") {
+		if path == filepath.Join("dir", "new.txt") {
 			info, infoErr := d.Info()
 			require.NoError(t, infoErr)
 			want(t, info, "WalkDir")

@@ -95,9 +95,7 @@ func TestRoot_WalkDirUsesAbsolutePaths(t *testing.T) {
 		return nil
 	})
 	require.NoError(t, err)
-	assert.Contains(t, walked, dir)
-	assert.Contains(t, walked, filepath.Join(dir, "nested"))
-	assert.Contains(t, walked, filepath.Join(dir, "nested", "file.txt"))
+	assert.Equal(t, []string{".", "nested", filepath.Join("nested", "file.txt")}, walked)
 }
 
 // Validates: R-2.10, R-6.2
