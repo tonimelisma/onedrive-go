@@ -158,6 +158,8 @@ push-to-`main` CI run of a commit succeeds, `.github/workflows/release.yml`:
 5. attests the binaries' build provenance, creates the tag with the job's
    `GITHUB_TOKEN`, publishes the release with generated notes, and verifies
    the published assets the way a consumer does.
+   When GitHub refuses the tag of a commit `main` has moved past, the newer
+   commit's release contains it and this one ends without publishing.
 
 One release runs at a time (concurrency group `release`). A new minor or major
 series is a pull request that edits `VERSION`. A manual run of the workflow,
