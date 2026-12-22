@@ -12,7 +12,6 @@ import (
 	"path/filepath"
 	"runtime"
 	"sort"
-	"strconv"
 	"strings"
 	"time"
 )
@@ -138,13 +137,11 @@ type benchRun struct {
 }
 
 type benchResultSetup struct {
-	FixtureID           string `json:"fixture_id,omitempty"`
-	FixtureVersion      int    `json:"fixture_version,omitempty"`
-	FixtureSlot         string `json:"fixture_slot,omitempty"`
-	RemoteScopePath     string `json:"remote_scope_path,omitempty"`
-	IncludedDir         string `json:"included_dir,omitempty"`
-	FixtureControllerID string `json:"fixture_controller_id,omitempty"`
-	PoolStatusBeforeRun string `json:"pool_status_before_run,omitempty"`
+	FixtureID       string `json:"fixture_id,omitempty"`
+	FixtureVersion  int    `json:"fixture_version,omitempty"`
+	FixtureSlot     string `json:"fixture_slot,omitempty"`
+	RemoteScopePath string `json:"remote_scope_path,omitempty"`
+	IncludedDir     string `json:"included_dir,omitempty"`
 }
 
 type benchSample struct {
@@ -736,7 +733,7 @@ func runStartupEmptyConfigSample(
 		return benchInvalidSample(sample, validationErr)
 	}
 
-	perfSummary, perfErr := readPerformanceSummary(logPath, process.Stderr)
+	perfSummary, perfErr := readPerformanceSummary(logPath)
 	if perfErr != nil {
 		return benchInvalidSample(sample, perfErr)
 	}
@@ -788,25 +785,15 @@ func validateStartupEmptyConfigOutput(stdout []byte) error {
 	return nil
 }
 
-func readPerformanceSummary(logPath string, stderr []byte) (*benchPerfSummary, error) {
-	if data, err := readFile(logPath); err == nil {
-		if snapshot, parseErr := readPerformanceSummaryFromJSONLog(data); parseErr == nil {
-			return snapshot, nil
-		}
+// readPerformanceSummary reads the measured command's counters from the
+// "performance summary" record of its log file, whose fields are named as the
+// counters' JSON document names them.
+func readPerformanceSummary(logPath string) (*benchPerfSummary, error) {
+	data, err := readFile(logPath)
+	if err != nil {
+		return nil, fmt.Errorf("read perf summary: %w", err)
 	}
 
-	if snapshot, err := readPerformanceSummaryFromTextLog(stderr); err == nil {
-		return snapshot, nil
-	}
-
-	if _, err := readFile(logPath); err != nil {
-		return nil, fmt.Errorf("read perf summary: log file unavailable and stderr summary not found: %w", err)
-	}
-
-	return nil, errors.New("read perf summary: no performance summary found in log file or stderr")
-}
-
-func readPerformanceSummaryFromJSONLog(data []byte) (*benchPerfSummary, error) {
 	scanner := bufio.NewScanner(bytes.NewReader(data))
 	for scanner.Scan() {
 		line := bytes.TrimSpace(scanner.Bytes())
@@ -827,123 +814,7 @@ func readPerformanceSummaryFromJSONLog(data []byte) (*benchPerfSummary, error) {
 		return nil, fmt.Errorf("scan perf log: %w", err)
 	}
 
-	return nil, errors.New("performance summary not found in JSON log")
-}
-
-func readPerformanceSummaryFromTextLog(data []byte) (*benchPerfSummary, error) {
-	scanner := bufio.NewScanner(bytes.NewReader(data))
-	for scanner.Scan() {
-		line := strings.TrimSpace(scanner.Text())
-		if line == "" || !strings.Contains(line, `msg="performance summary"`) {
-			continue
-		}
-
-		snapshot := benchPerfSummary{}
-		if value, ok := extractLogfmtValue(line, "duration_ms"); ok {
-			if duration, err := parseInt64Value(value); err == nil {
-				snapshot.DurationMS = duration
-			}
-		}
-		if value, ok := extractLogfmtValue(line, "result"); ok {
-			snapshot.Result = value
-		}
-		populateSnapshotInt(line, "command_items", func(v int64) { snapshot.CommandItems = int(v) })
-		populateSnapshotInt(line, "command_bytes", func(v int64) { snapshot.CommandBytes = v })
-		populateSnapshotInt(line, "http_requests", func(v int64) { snapshot.HTTPRequestCount = int(v) })
-		populateSnapshotInt(line, "http_successes", func(v int64) { snapshot.HTTPSuccessCount = int(v) })
-		populateSnapshotInt(line, "http_client_errors", func(v int64) { snapshot.HTTPClientErrorCount = int(v) })
-		populateSnapshotInt(line, "http_server_errors", func(v int64) { snapshot.HTTPServerErrorCount = int(v) })
-		populateSnapshotInt(line, "http_transport_errors", func(v int64) { snapshot.HTTPTransportErrors = int(v) })
-		populateSnapshotInt(line, "http_retries", func(v int64) { snapshot.HTTPRetryCount = int(v) })
-		populateSnapshotInt(line, "http_time_ms", func(v int64) { snapshot.HTTPRequestTimeMS = v })
-		populateSnapshotInt(line, "http_retry_backoff_ms", func(v int64) { snapshot.HTTPRetryBackoffMS = v })
-		populateSnapshotInt(line, "db_transactions", func(v int64) { snapshot.DBTransactionCount = int(v) })
-		populateSnapshotInt(line, "db_transaction_time_ms", func(v int64) { snapshot.DBTransactionTimeMS = v })
-		populateSnapshotInt(line, "downloads", func(v int64) { snapshot.DownloadCount = int(v) })
-		populateSnapshotInt(line, "download_bytes", func(v int64) { snapshot.DownloadBytes = v })
-		populateSnapshotInt(line, "uploads", func(v int64) { snapshot.UploadCount = int(v) })
-		populateSnapshotInt(line, "upload_bytes", func(v int64) { snapshot.UploadBytes = v })
-		populateSnapshotInt(line, "transfer_time_ms", func(v int64) { snapshot.TransferTimeMS = v })
-		populateSnapshotInt(line, "observe_runs", func(v int64) { snapshot.ObserveRunCount = int(v) })
-		populateSnapshotInt(line, "observed_paths", func(v int64) { snapshot.ObservedPathCount = int(v) })
-		populateSnapshotInt(line, "observe_time_ms", func(v int64) { snapshot.ObserveTimeMS = v })
-		populateSnapshotInt(line, "plan_runs", func(v int64) { snapshot.PlanRunCount = int(v) })
-		populateSnapshotInt(line, "actionable_actions", func(v int64) { snapshot.ActionableActionCount = int(v) })
-		populateSnapshotInt(line, "plan_time_ms", func(v int64) { snapshot.PlanTimeMS = v })
-		populateSnapshotInt(line, "execute_runs", func(v int64) { snapshot.ExecuteRunCount = int(v) })
-		populateSnapshotInt(line, "execute_actions", func(v int64) { snapshot.ExecuteActionCount = int(v) })
-		populateSnapshotInt(line, "execute_succeeded", func(v int64) { snapshot.ExecuteSucceededCount = int(v) })
-		populateSnapshotInt(line, "execute_failed", func(v int64) { snapshot.ExecuteFailedCount = int(v) })
-		populateSnapshotInt(line, "execute_time_ms", func(v int64) { snapshot.ExecuteTimeMS = v })
-		populateSnapshotInt(line, "refresh_runs", func(v int64) { snapshot.RefreshRunCount = int(v) })
-		populateSnapshotInt(line, "refresh_events", func(v int64) { snapshot.RefreshEventCount = int(v) })
-		populateSnapshotInt(line, "refresh_time_ms", func(v int64) { snapshot.RefreshTimeMS = v })
-		populateSnapshotInt(line, "watch_batches", func(v int64) { snapshot.WatchBatchCount = int(v) })
-		populateSnapshotInt(line, "watch_paths", func(v int64) { snapshot.WatchPathCount = int(v) })
-
-		return &snapshot, nil
-	}
-	if err := scanner.Err(); err != nil {
-		return nil, fmt.Errorf("scan perf stderr: %w", err)
-	}
-
-	return nil, errors.New("performance summary not found in stderr")
-}
-
-func extractLogfmtValue(line, key string) (string, bool) {
-	marker := key + "="
-	index := strings.Index(line, marker)
-	if index == -1 {
-		return "", false
-	}
-
-	start := index + len(marker)
-	if start >= len(line) {
-		return "", false
-	}
-
-	if line[start] == '"' {
-		end := start + 1
-		for end < len(line) {
-			if line[end] == '"' && line[end-1] != '\\' {
-				return strings.ReplaceAll(line[start+1:end], `\"`, `"`), true
-			}
-			end++
-		}
-
-		return "", false
-	}
-
-	end := strings.IndexByte(line[start:], ' ')
-	if end == -1 {
-		return line[start:], true
-	}
-
-	return line[start : start+end], true
-}
-
-func populateSnapshotInt(line, key string, set func(int64)) {
-	value, ok := extractLogfmtValue(line, key)
-	if !ok {
-		return
-	}
-
-	parsed, err := parseInt64Value(value)
-	if err != nil {
-		return
-	}
-
-	set(parsed)
-}
-
-func parseInt64Value(value string) (int64, error) {
-	trimmed := strings.TrimSpace(value)
-	parsed, err := strconv.ParseInt(trimmed, 10, 64)
-	if err != nil {
-		return 0, fmt.Errorf("parse int64 %q: %w", trimmed, err)
-	}
-
-	return parsed, nil
+	return nil, errors.New("read perf summary: the log file holds none")
 }
 
 func collectBenchEnvironment() benchEnvironment {

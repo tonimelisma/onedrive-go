@@ -16,9 +16,8 @@ import (
 )
 
 const (
-	benchBidirectionalFixtureControllerID = "onedrive-go-fixture-controller"
-	benchBidirectionalDeltaPollTimeout    = 3 * time.Minute
-	benchDefaultFixtureSlotCount          = 6
+	benchBidirectionalDeltaPollTimeout = 3 * time.Minute
+	benchDefaultFixtureSlotCount       = 6
 )
 
 type benchBidirectionalFixtureManifest struct {
@@ -154,13 +153,11 @@ func lookupSyncBidirectionalCatchup100MScenario() (benchScenarioDefinition, erro
 					return state.cleanup(ctx, req.Subject)
 				},
 				setup: &benchResultSetup{
-					FixtureID:           fixture.Manifest.FixtureID,
-					FixtureVersion:      fixture.Manifest.Version,
-					FixtureSlot:         fixtureSlot,
-					RemoteScopePath:     fixture.RemoteScopePath,
-					IncludedDir:         fixture.ScopeRootRelativePath,
-					FixtureControllerID: benchBidirectionalFixtureControllerID,
-					PoolStatusBeforeRun: benchFixturePreparedThisRun,
+					FixtureID:       fixture.Manifest.FixtureID,
+					FixtureVersion:  fixture.Manifest.Version,
+					FixtureSlot:     fixtureSlot,
+					RemoteScopePath: fixture.RemoteScopePath,
+					IncludedDir:     fixture.ScopeRootRelativePath,
 				},
 			}, nil
 		},
@@ -539,7 +536,7 @@ func (s *benchBidirectionalScenarioState) measureBidirectionalCatchup(
 		return classifyBenchProcessFailure(ctx, measuredSample, process, measureErr)
 	}
 
-	perfSummary, perfErr := readPerformanceSummary(runtime.logPath, process.Stderr)
+	perfSummary, perfErr := readPerformanceSummary(runtime.logPath)
 	if perfErr != nil {
 		return benchInvalidSample(measuredSample, perfErr)
 	}

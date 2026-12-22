@@ -489,10 +489,13 @@ which says what it left, before the tail of its error output
 (`classifyBenchProcessFailure`,
 `TestClassifyBenchProcessFailure_ASyncThatLeftWorkFailsWithItsSummary`).
 
-For this first scenario, explanation metrics come from the command's existing
-performance summary log line captured on stderr. The subject also
-writes its default logs into the data folder the scenario isolates; the runner
-does not read them.
+For this first scenario, explanation metrics come from the performance summary
+the command writes to its log file, which the scenario's config places in its
+isolated runtime folder (`readPerformanceSummary`). The log names each counter
+as the counters' JSON document does (`perf.SnapshotAttrs` takes the names from
+`Snapshot`'s JSON tags), and the runner's own copy of the type is held to those
+names by `TestBenchPerfSummary_NamesEachCounterAsTheClientDoes`: a counter
+under another name read as zero in every result.
 
 The engine scale scenarios (`internal/devtool/bench_scale.go`) each measure one
 phase of the sync engine at 10,000 or 100,000 files of about 25 bytes, 100 to a
@@ -590,8 +593,7 @@ would otherwise download 100 MiB on every pull request. A run that cannot
 prepare the fixture still writes its result bundle: every sample is
 `fixture_failed` with the reason. The fixture slot (`--fixture-slot`, `slot-00`
 to `slot-05`, default `slot-00`) only names the work path under the folder; with
-a fresh golden per run, no slot pool is kept (`pool_status_before_run` is
-`prepared-this-run`). The sample runtimes copy the drive's token and the
+a fresh golden per run, no slot pool is kept. The sample runtimes copy the drive's token and the
 inventory catalog (`catalog.json`) from `.testdata/`, as the live suites do.
 The result bundle records the fixture ID, fixture version, selected slot,
 remote scope path, included directory, and per-sample baseline/mutation/delta

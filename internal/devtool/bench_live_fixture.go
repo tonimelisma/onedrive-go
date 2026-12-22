@@ -29,10 +29,6 @@ const (
 	// benchLocalGoldenDirName is the local copy of the golden fixture the
 	// preparation uploads, inside its runtime root.
 	benchLocalGoldenDirName = "golden"
-
-	// benchFixturePreparedThisRun is the pool status of a run whose golden
-	// fixture it uploaded itself: no slot outlives the run.
-	benchFixturePreparedThisRun = "prepared-this-run"
 )
 
 // validateBenchRemoteFixturePaths refuses a fixture whose golden or work
