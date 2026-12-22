@@ -177,8 +177,14 @@ func planShortcutRootRemoteUpsertForExisting(
 // belongs, not that it is there yet, and a folder no record protects would
 // sync as the parent drive's own. The old paths go only from an active record
 // OneDrive still names as it is recorded: nothing waits to be moved for it.
+//
+// A removed shared folder whose local copy is released comes back without its
+// folder's identity. Sync, not the user, takes that folder away, so its absence
+// must not read as the user's delete of the shortcut that was just restored.
 func keepShortcutRootLocalFolder(existing, next *ShortcutRootRecord) {
-	next.LocalRootIdentity = existing.LocalRootIdentity
+	if !ShortcutRootStateAwaitsReleaseCleanup(existing.State) {
+		next.LocalRootIdentity = existing.LocalRootIdentity
+	}
 	if existing.State == ShortcutRootStateActive && existing.RelativeLocalPath == next.RelativeLocalPath {
 		return
 	}
