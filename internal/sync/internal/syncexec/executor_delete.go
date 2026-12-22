@@ -666,7 +666,8 @@ const RemoteFolderDeleteListLimit = 10000
 // skips the folder's eTag (it churns with every descendant change). A child
 // created on OneDrive after observation, or hidden by delta lag, was deleted
 // with no notice. Every live descendant must be a synced item whose content
-// is unchanged; anything else supersedes the delete so the next pass, which
+// is unchanged and whose synced place is below the folder (one moved in since is
+// kept with it, not deleted along); anything else supersedes the delete so the next pass, which
 // observes it, plans from the truth. The If-Match on the folder eTag read
 // before this listing still turns a child added after it into a 412.
 func (e *Executor) validateRemoteFolderDeleteChildren(ctx context.Context, driveID driveid.ID, action *syncdomain.Action) error {
@@ -674,6 +675,12 @@ func (e *Executor) validateRemoteFolderDeleteChildren(ctx context.Context, drive
 		return nil
 	}
 
+	folderPath := action.Path
+	if e.baseline != nil {
+		if folder, synced := e.baseline.GetByID(action.ItemID); synced {
+			folderPath = folder.Path
+		}
+	}
 	pending := []string{action.ItemID}
 	seen := 0
 	for len(pending) > 0 {
@@ -687,16 +694,16 @@ func (e *Executor) validateRemoteFolderDeleteChildren(ctx context.Context, drive
 			}
 			return fmt.Errorf("listing %s before deleting it on OneDrive: %w", action.Path, err)
 		}
+		seen += len(children)
+		if seen > RemoteFolderDeleteListLimit {
+			// Not stale: replanning would list the same folder again on
+			// every pass. A durable issue asks the user instead.
+			return fmt.Errorf("%w: %s holds more than %d items", ErrRemoteFolderTooLargeToVerify,
+				action.Path, RemoteFolderDeleteListLimit)
+		}
 		for i := range children {
-			seen++
-			if seen > RemoteFolderDeleteListLimit {
-				// Not stale: replanning would list the same folder again on
-				// every pass. A durable issue asks the user instead.
-				return fmt.Errorf("%w: %s holds more than %d items", ErrRemoteFolderTooLargeToVerify,
-					action.Path, RemoteFolderDeleteListLimit)
-			}
 			child := &children[i]
-			if err := e.validateLiveFolderDeleteChild(action, child); err != nil {
+			if err := e.validateLiveFolderDeleteChild(action, folderPath, child); err != nil {
 				return err
 			}
 			if child.IsFolder {
@@ -713,7 +720,9 @@ func (e *Executor) validateRemoteFolderDeleteChildren(ctx context.Context, drive
 	return nil
 }
 
-func (e *Executor) validateLiveFolderDeleteChild(action *syncdomain.Action, child *graph.Item) error {
+// validateLiveFolderDeleteChild refuses a live descendant the delete was not
+// planned for; folderPath is the synced path of the deleted folder.
+func (e *Executor) validateLiveFolderDeleteChild(action *syncdomain.Action, folderPath string, child *graph.Item) error {
 	var (
 		known  syncdomain.BaselineEntry
 		synced bool
@@ -723,6 +732,9 @@ func (e *Executor) validateLiveFolderDeleteChild(action *syncdomain.Action, chil
 	}
 	if !synced {
 		return stalePreconditionError("remote delete folder %s holds %q, which sync has not seen", action.Path, child.Name)
+	}
+	if !strings.HasPrefix(known.Path, folderPath+"/") {
+		return stalePreconditionError("remote delete folder %s holds %s, moved there on OneDrive since it was synced", action.Path, known.Path)
 	}
 	if child.IsFolder || known.ItemType != syncdomain.ItemTypeFile {
 		// Folder eTags churn with every descendant change; the descendants

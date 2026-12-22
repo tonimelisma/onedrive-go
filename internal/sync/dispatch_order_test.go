@@ -295,6 +295,7 @@ func runOnceScenarios() []func(*testing.T) {
 		TestRunOnce_LocalFileReplacedByFolderConverges,
 		TestRunOnce_LocalFolderDeleteDeletesRemoteFolder,
 		TestRunOnce_LocalFolderDeleteKeepsRemoteChildAddedAfterObservation,
+		TestRunOnce_LocalFolderDeleteKeepsASyncedItemMovedIntoTheFolderOnOneDrive,
 		TestRunOnce_LocalFolderMoveBecomesOneRemoteMoveWithoutResurrectingSource,
 		TestRunOnce_LocalFolderMoveSurvivesFolderETagChurn,
 		TestRunOnce_ThrottledBacklogRampsInsteadOfFlooding,

@@ -612,7 +612,10 @@ A folder delete on OneDrive is recursive, so after the preflight it lists the
 folder's live descendants (`validateRemoteFolderDeleteChildren`). The plan's
 child deletes have already run, so every remaining descendant must be a
 baseline item whose remote hash, eTag and size are unchanged (the baseline
-keeps no cTag); a descendant sync never saw (a child created online after
+keeps no cTag) and whose synced path is below the folder's: a synced item moved
+in since the plan read OneDrive supersedes the delete, because nobody deleted
+it (`TestRunOnce_LocalFolderDeleteKeepsASyncedItemMovedIntoTheFolderOnOneDrive`).
+A descendant sync never saw (a child created online after
 observation, or hidden by delta lag) or one changed online supersedes the
 delete, and the next pass observes it and plans from the truth. A
 folder holding more than 10,000 items is not listed further: the delete fails

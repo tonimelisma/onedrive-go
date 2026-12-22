@@ -64,6 +64,54 @@ func TestRunOnce_LocalFolderDeleteKeepsRemoteChildAddedAfterObservation(t *testi
 	assert.Equal(t, "added online\n", string(data), "the next pass brings the new child down")
 }
 
+// A synced item moved on OneDrive into a folder deleted here, after the pass
+// read OneDrive, is not deleted along with the folder: nobody deleted it.
+//
+// Validates: R-2.8.10
+func TestRunOnce_LocalFolderDeleteKeepsASyncedItemMovedIntoTheFolderOnOneDrive(t *testing.T) {
+	t.Parallel()
+
+	for _, moved := range []struct{ name, itemID, file string }{
+		{name: "a file", itemID: "item-keep", file: "keep.txt"},
+		{name: "a folder", itemID: "item-album", file: "Album/photo.jpg"},
+	} {
+		t.Run(moved.name, func(t *testing.T) {
+			t.Parallel()
+
+			remote := newMoveScenarioRemote(driveid.New(syncfixture.EngineTestDriveID))
+			remote.addFolder("item-album", "root", "Album")
+			remote.addFile(t, "item-photo", "item-album", "photo.jpg", "keep\n")
+			client := remote.client(t)
+			baseGetItem := client.GetItemFn
+			armed := false
+			client.GetItemFn = func(ctx context.Context, driveID driveid.ID, itemID string) (*graph.Item, error) {
+				// The move comes right before the folder delete's preflight.
+				if itemID == syncedFolderItemID && armed {
+					armed = false
+					remote.mu.Lock()
+					remote.moveLocked(moved.itemID, syncedFolderItemID, remote.items[moved.itemID].Name)
+					remote.mu.Unlock()
+				}
+				return baseGetItem(ctx, driveID, itemID)
+			}
+			eng, syncRoot := syncedFolderScenario(t, client, remote)
+			armed = true
+
+			_, err := eng.RunOnce(t.Context(), syncdomain.SyncBidirectional, RunOptions{})
+			require.NoError(t, err)
+			require.False(t, armed)
+			assert.NotContains(t, remote.deletes, syncedFolderItemID)
+
+			runScenarioPass(t, eng)
+			assert.Equal(t, "keep\n", remote.tree()["X/"+moved.file], "on OneDrive")
+			data, err := os.ReadFile(filepath.Join(syncRoot, "X", filepath.FromSlash(moved.file))) //nolint:gosec // test reads its own temp tree
+			require.NoError(t, err)
+			assert.Equal(t, "keep\n", string(data), "and here")
+			requireScenarioQuietPlan(t, eng)
+		})
+	}
+}
+
 // Validates: R-2.17.2
 func TestRunOnce_RemoteFolderDeleteWithIgnoredLocalFileConverges(t *testing.T) {
 	t.Parallel()
@@ -184,8 +232,8 @@ func syncedFolderScenario(t *testing.T, client *syncfixture.EngineMockClient, re
 
 // overListedFolderClient is remote's client with X answering its listing
 // with more live children than the cap allows, and a count of those
-// listings. Each child is a synced, unchanged item, so nothing but their
-// number stops the delete; the cap is counted before any child is looked at.
+// listings. The cap is counted before any child is looked at, so which item
+// they are does not matter.
 func overListedFolderClient(t *testing.T, remote *moveScenarioRemote) (*syncfixture.EngineMockClient, *int) {
 	t.Helper()
 
