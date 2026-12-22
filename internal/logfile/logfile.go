@@ -19,9 +19,6 @@ const (
 	dirPerm  = 0o700
 	filePerm = 0o600
 
-	// logExt is the suffix a rotated log keeps.
-	logExt = ".log"
-
 	// retentionDay is the unit of log_retention_days: 24 hours back from now,
 	// not a calendar day.
 	retentionDay = 24 * time.Hour
@@ -134,22 +131,14 @@ func removeExpiredEntries(root *fsroot.Root, logName string, entries []os.DirEnt
 }
 
 // ownedLogName reports whether candidate is the configured log file or one of
-// its rotations. A rotation carries the configured name as a prefix followed
-// by a separator, so "onedrive.log" owns "onedrive.log.1" and
-// "onedrive-2026-01-01.log" but never a neighboring "backup.log".
+// its rotations, named as File.rotation names them: "onedrive.log" owns
+// "onedrive.log.1", but neither "onedrive-notes.log" nor "onedrive.log.bak",
+// which something else wrote.
 func ownedLogName(logName, candidate string) bool {
 	if candidate == logName {
 		return true
 	}
+	number, prefixed := strings.CutPrefix(candidate, logName+".")
 
-	if strings.HasPrefix(candidate, logName+".") {
-		return true
-	}
-
-	base := strings.TrimSuffix(logName, logExt)
-	if base == logName {
-		return false
-	}
-
-	return strings.HasPrefix(candidate, base+"-") && strings.HasSuffix(candidate, logExt)
+	return prefixed && number != "" && strings.Trim(number, "0123456789") == ""
 }

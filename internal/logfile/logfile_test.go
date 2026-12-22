@@ -103,9 +103,10 @@ func TestOpen_CleansOwnOldLogsOnly(t *testing.T) {
 
 	ownCurrent := write("current.log")
 	ownRotation := write("current.log.1")
-	ownDated := write("current-2026-01-01.log")
-	foreign := write("backup.log")
-	foreignPrefixed := write("current-other-app.txt")
+	foreign := []string{
+		write("backup.log"), write("current-other-app.txt"), write("current-notes.log"), write("current-2026-01-01.log"),
+		write("current.log.bak"), write("current.log."), write("current.log.1.gz"),
+	}
 
 	logPath := filepath.Join(dir, "current.log")
 	require.NoError(t, RemoveExpired(logPath, 7))
@@ -118,12 +119,10 @@ func TestOpen_CleansOwnOldLogsOnly(t *testing.T) {
 	require.NoError(t, err)
 	assert.Zero(t, info.Size(), "the stale current log is cleared by retention")
 
-	for _, path := range []string{ownRotation, ownDated} {
-		_, statErr := os.Stat(path)
-		assert.True(t, os.IsNotExist(statErr), "own rotation %s should be deleted", path)
-	}
+	_, statErr := os.Stat(ownRotation)
+	assert.True(t, os.IsNotExist(statErr), "own rotation %s should be deleted", ownRotation)
 
-	for _, path := range []string{foreign, foreignPrefixed} {
+	for _, path := range foreign {
 		_, statErr := os.Stat(path)
 		assert.NoError(t, statErr, "%s belongs to something else and must survive", path)
 	}
