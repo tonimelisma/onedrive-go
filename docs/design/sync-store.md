@@ -881,7 +881,8 @@ observation issue for every such P; the issue blocks remote truth for P and
 its subtree, so neither twin syncs and a baselined holder keeps its baseline
 (no local delete is derived). When the holder is deleted or moves away, the
 lowest-ID twin is promoted to P with its subtree; a twin renamed to a distinct
-name simply moves there (R-2.12.6,
+name simply moves there. A delete a live read proved (`ForgetRemoteItem`) does
+the same as one OneDrive reported (R-2.12.6,
 `TestCommitObservation_RemoteTwinsInOneBatchDoNotFailTheCommit`,
 `TestCommitObservation_RemoteTwinRecoversWhenOneIsDeletedOrRenamed`,
 `TestRunOnce_RemoteTwinsAreHeldAndTheDriveKeepsSyncing`). Insert and update

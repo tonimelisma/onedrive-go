@@ -110,6 +110,22 @@ func TestCommitObservation_RemoteTwinRecoversWhenOneIsDeletedOrRenamed(t *testin
 		assert.Empty(t, twinIssuePaths(t, mgr))
 	})
 
+	t.Run("holder found gone by a live read", func(t *testing.T) {
+		t.Parallel()
+		mgr := twins(t)
+		require.NoError(t, mgr.ForgetRemoteItem(t.Context(), "a"))
+		assert.Equal(t, syncfixture.RemoteTwinPath, readRemoteStateRow(t, mgr.db, "b").Path)
+		assert.Empty(t, twinIssuePaths(t, mgr))
+	})
+
+	t.Run("twin found gone by a live read", func(t *testing.T) {
+		t.Parallel()
+		mgr := twins(t)
+		require.NoError(t, mgr.ForgetRemoteItem(t.Context(), "b"))
+		assert.Equal(t, syncfixture.RemoteTwinPath, readRemoteStateRow(t, mgr.db, "a").Path)
+		assert.Empty(t, twinIssuePaths(t, mgr))
+	})
+
 	t.Run("twin deleted", func(t *testing.T) {
 		t.Parallel()
 		mgr := twins(t)
