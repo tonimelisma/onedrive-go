@@ -221,22 +221,6 @@ func (o *LocalObserver) hashJobResult(
 	results.keep(&row, true)
 }
 
-// withoutDroppedHashJobs removes the jobs of twins admitSyncedEntry set
-// aside: a file twin's own job and every job below a folder twin.
-func withoutDroppedHashJobs(jobs []hashJob, availability *scanAvailability) []hashJob {
-	if len(availability.droppedHashJobs) == 0 && len(availability.droppedTrees) == 0 {
-		return jobs
-	}
-	kept := jobs[:0]
-	for i := range jobs {
-		if !availability.hashJobDropped(jobs[i].fsPath) {
-			kept = append(kept, jobs[i])
-		}
-	}
-
-	return kept
-}
-
 // ---------------------------------------------------------------------------
 // File hashing
 // ---------------------------------------------------------------------------

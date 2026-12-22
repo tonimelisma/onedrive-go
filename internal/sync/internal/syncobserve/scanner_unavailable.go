@@ -7,7 +7,6 @@ import (
 	"log/slog"
 	"path"
 	"path/filepath"
-	"strings"
 	"syscall"
 
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
@@ -29,97 +28,6 @@ import (
 //     not cross by default (R-6.2.15). The boundary is a read boundary, so
 //     whatever the baseline holds beneath it stays unavailable, and an
 //     unmounted disk leaves an empty folder that never held synced content.
-//
-// The scan is single-threaded through the walk, so the per-scan state below
-// is owned by FullScan for its duration.
-
-// scanAvailability is the per-scan state the unavailability checks need.
-type scanAvailability struct {
-	// dirDevices maps a scanned folder's relative path ("" for the root) to
-	// its device, so a child folder on a different device is a mount point.
-	dirDevices map[string]uint64
-	// baselineByIdentity indexes baseline rows by (device, inode), built on
-	// first use, so a skipped entry can be matched to the synced item it used
-	// to be. The key leaves the birth time out so a side without one still
-	// finds its row; the match is then confirmed with SameIdentity.
-	baselineByIdentity map[deviceInode][]*syncdomain.BaselineEntry
-	// crossedMounts lists mount points crossed under cross_filesystems;
-	// the engine records them with the snapshot (mount_boundaries).
-	crossedMounts []string
-	// root is the absolute path of the scanned sync folder.
-	root string
-	// syncedEntries holds, per stored path of a synced item, the file or
-	// folder whose row the scan keeps for it. A second entry with the same
-	// stored path is a Unicode-form twin (admitSyncedEntry).
-	syncedEntries map[string]syncedEntry
-	// mountBoundaryFlags are the folders recorded as crossed mount points
-	// when the scan started.
-	mountBoundaryFlags map[string]struct{}
-	// droppedHashJobs and droppedTrees are the on-disk paths of twins, and
-	// of folder twins' subtrees, whose hash jobs the walk queued before the
-	// synced item's own entry claimed the row.
-	droppedHashJobs map[string]struct{}
-	droppedTrees    []string
-}
-
-// syncedEntry is the entry a scan keeps for a synced item's stored path.
-type syncedEntry struct {
-	fsPath string
-	isDir  bool
-	// isSynced reports that the entry can be the synced item (isSyncedEntry).
-	isSynced bool
-	// isBaselineInode reports that the entry is the inode the baseline
-	// recorded: what tells a synced folder from a folder twin.
-	isBaselineInode bool
-	// twinReported is set once the path's collision is recorded.
-	twinReported bool
-}
-
-// dropEntry sets aside an entry admitted earlier that turned out to be a
-// twin: its hash jobs, and for a folder the rows its walk found below it and
-// the synced entries it claimed there, so the synced folder's own content,
-// walked next at the same stored paths, is not taken for a twin of it.
-func (a *scanAvailability) dropEntry(entry syncedEntry, dbRelPath string, currentRows map[string]syncdomain.LocalStateRow) {
-	a.droppedHashJobs[entry.fsPath] = struct{}{}
-	if !entry.isDir {
-		return
-	}
-	a.droppedTrees = append(a.droppedTrees, entry.fsPath+string(filepath.Separator))
-	below := dbRelPath + "/"
-	for rowPath := range currentRows {
-		if strings.HasPrefix(rowPath, below) {
-			delete(currentRows, rowPath)
-		}
-	}
-	for entryPath := range a.syncedEntries {
-		if strings.HasPrefix(entryPath, below) {
-			delete(a.syncedEntries, entryPath)
-		}
-	}
-}
-
-// hashJobDropped reports whether the job for fsPath belongs to a twin.
-func (a *scanAvailability) hashJobDropped(fsPath string) bool {
-	if _, dropped := a.droppedHashJobs[fsPath]; dropped {
-		return true
-	}
-	for _, tree := range a.droppedTrees {
-		if strings.HasPrefix(fsPath, tree) {
-			return true
-		}
-	}
-
-	return false
-}
-
-func newScanAvailability(root string, rootDevice uint64) *scanAvailability {
-	return &scanAvailability{
-		root:            root,
-		dirDevices:      map[string]uint64{"": rootDevice},
-		syncedEntries:   map[string]syncedEntry{},
-		droppedHashJobs: map[string]struct{}{},
-	}
-}
 
 // rootDeviceForScan is the device of the sync folder itself. Without it no
 // mount boundary below the root can be recognized, so a failure stops the
@@ -132,49 +40,15 @@ func rootDeviceForScan(tree *synctree.Root) (uint64, error) {
 	return identity.Device, nil
 }
 
-// deviceInode is the lookup key of an identity index; see baselineByIdentity.
-type deviceInode struct {
-	device uint64
-	inode  uint64
-}
-
-// baselineEntriesWithIdentity returns the synced items recorded as this file
-// or folder: more than one when a followed symlink is a second path to it.
-func (a *scanAvailability) baselineEntriesWithIdentity(
-	baseline syncdomain.BaselineView, identity synctree.FileIdentity,
-) []*syncdomain.BaselineEntry {
-	if a.baselineByIdentity == nil {
-		a.baselineByIdentity = make(map[deviceInode][]*syncdomain.BaselineEntry)
-		if baseline != nil {
-			baseline.ForEachPath(func(_ string, entry syncdomain.BaselineEntry) {
-				if !entry.LocalHasIdentity {
-					return
-				}
-				key := deviceInode{device: entry.LocalDevice, inode: entry.LocalInode}
-				a.baselineByIdentity[key] = append(a.baselineByIdentity[key], &entry)
-			})
-		}
-	}
-	var entries []*syncdomain.BaselineEntry
-	for _, entry := range a.baselineByIdentity[deviceInode{device: identity.Device, inode: identity.Inode}] {
-		// The inode number may have been reused by another entry.
-		if entryIdentity, _ := entry.FileIdentity(); synctree.SameIdentity(entryIdentity, identity) {
-			entries = append(entries, entry)
-		}
-	}
-
-	return entries
-}
-
 // recordSyncedPathReplaced keeps a synced path that now holds an entry sync
 // skips (a symlink it does not follow, a special file) unavailable instead
 // of deleted.
-func (o *LocalObserver) recordSyncedPathReplaced(skipped *[]syncdomain.SkippedItem, dbRelPath string, what string) {
+func (o *LocalObserver) recordSyncedPathReplaced(scan *fullScan, dbRelPath, what string) {
 	entry, ok := o.baseline.GetByPath(dbRelPath)
 	if !ok {
 		return
 	}
-	*skipped = append(*skipped, syncdomain.SkippedItem{
+	scan.skipped = append(scan.skipped, syncdomain.SkippedItem{
 		Path:   dbRelPath,
 		Reason: syncdomain.IssueLocalUnsyncableReplacement,
 		Detail: fmt.Sprintf("this synced %s was replaced by %s, which sync does not sync; the OneDrive copy is kept",
@@ -190,7 +64,7 @@ func (o *LocalObserver) recordSyncedPathReplaced(skipped *[]syncdomain.SkippedIt
 // synced path that still leads to the same file or folder lost nothing: the
 // skipped name is then a second way to it, a followed symlink's.
 func (o *LocalObserver) recordSyncedItemMovedOutOfReach(
-	skipped *[]syncdomain.SkippedItem,
+	scan *fullScan,
 	dbRelPath string,
 	readInfo func() (fs.FileInfo, error),
 ) {
@@ -204,11 +78,11 @@ func (o *LocalObserver) recordSyncedItemMovedOutOfReach(
 		// at its synced path; it is not evidence the synced name went away.
 		return
 	}
-	for _, entry := range o.scanAvailability.baselineEntriesWithIdentity(o.baseline, identity) {
-		if entry.Path == dbRelPath || o.leadsTo(entry.Path, identity) {
+	for _, entry := range scan.synced.withIdentity(o.baseline, identity) {
+		if entry.Path == dbRelPath || leadsTo(scan.root, entry.Path, identity) {
 			continue
 		}
-		*skipped = append(*skipped, syncdomain.SkippedItem{
+		scan.skipped = append(scan.skipped, syncdomain.SkippedItem{
 			Path:   entry.Path,
 			Reason: syncdomain.IssueLocalUnsyncableReplacement,
 			Detail: fmt.Sprintf("this synced %s is now %s, which sync cannot sync; the OneDrive copy is kept",
@@ -222,8 +96,8 @@ func (o *LocalObserver) recordSyncedItemMovedOutOfReach(
 
 // leadsTo reports whether relPath is, or through symlinks leads to, the file
 // or folder with this identity.
-func (o *LocalObserver) leadsTo(relPath string, identity synctree.FileIdentity) bool {
-	info, _, err := statObservedPath(filepath.Join(o.scanAvailability.root, filepath.FromSlash(relPath)))
+func leadsTo(root, relPath string, identity synctree.FileIdentity) bool {
+	info, _, err := statObservedPath(filepath.Join(root, filepath.FromSlash(relPath)))
 	if err != nil {
 		return false
 	}
@@ -240,21 +114,21 @@ func (o *LocalObserver) leadsTo(relPath string, identity synctree.FileIdentity) 
 // result, so a later scan can tell its unmounted, empty folder from deleted
 // content.
 func (o *LocalObserver) isForeignMountPoint(
-	availability *scanAvailability,
+	scan *fullScan,
 	dbRelPath string,
 	identity synctree.FileIdentity,
 	hasIdentity bool,
 ) bool {
-	if availability == nil || !hasIdentity {
+	if !hasIdentity {
 		return false
 	}
-	parentDevice, known := availability.dirDevices[parentRelPath(dbRelPath)]
-	availability.dirDevices[dbRelPath] = identity.Device
+	parentDevice, known := scan.dirDevices[parentRelPath(dbRelPath)]
+	scan.dirDevices[dbRelPath] = identity.Device
 	if !known || parentDevice == 0 || identity.Device == parentDevice {
 		return false
 	}
 	if o.filterConfig.CrossFilesystems {
-		availability.crossedMounts = append(availability.crossedMounts, dbRelPath)
+		scan.crossedMounts = append(scan.crossedMounts, dbRelPath)
 		o.logSkip("crossing into another filesystem", dbRelPath)
 		return false
 	}
@@ -268,15 +142,12 @@ func (o *LocalObserver) isForeignMountPoint(
 // deleted. A flagged folder still on its own device is the mounted
 // disk, and emptying it is an ordinary delete the hold judges. Call after
 // isForeignMountPoint recorded the folder's device.
-func (o *LocalObserver) flaggedMountIsGone(availability *scanAvailability, dbRelPath string) bool {
-	if availability == nil {
+func (s *fullScan) flaggedMountIsGone(dbRelPath string) bool {
+	if _, flagged := s.mountBoundaryFlags[dbRelPath]; !flagged {
 		return false
 	}
-	if _, flagged := availability.mountBoundaryFlags[dbRelPath]; !flagged {
-		return false
-	}
-	device := availability.dirDevices[dbRelPath]
-	parentDevice, known := availability.dirDevices[parentRelPath(dbRelPath)]
+	device := s.dirDevices[dbRelPath]
+	parentDevice, known := s.dirDevices[parentRelPath(dbRelPath)]
 	return known && parentDevice != 0 && device == parentDevice
 }
 
