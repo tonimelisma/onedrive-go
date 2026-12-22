@@ -237,8 +237,8 @@ func formatDetailedPerfHTTP(snapshot *perf.Snapshot) string {
 	return fmt.Sprintf(
 		"%d req, %s, %s",
 		snapshot.HTTPRequestCount,
-		countOf(snapshot.HTTPRetryCount, "retry"),
-		countOf(snapshot.HTTPTransportErrors, "transport error"),
+		humanunit.Count(snapshot.HTTPRetryCount, "retry"),
+		humanunit.Count(snapshot.HTTPTransportErrors, "transport error"),
 	)
 }
 

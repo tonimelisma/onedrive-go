@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"fmt"
 
+	"github.com/tonimelisma/onedrive-go/internal/humanunit"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncexec"
 )
 
@@ -123,12 +124,12 @@ func (h *LocalTreeHolds) Reasons() []string {
 		reasons = append(reasons, fmt.Sprintf("%d still not synced", h.Left.StillOpen))
 	}
 	if h.HeldLocalDeletes > 0 {
-		reasons = append(reasons, fmt.Sprintf("%d local %s held for confirmation",
-			h.HeldLocalDeletes, countNoun(h.HeldLocalDeletes, "delete", "deletes")))
+		reasons = append(reasons, fmt.Sprintf("%s held for confirmation",
+			humanunit.Count(h.HeldLocalDeletes, "local delete")))
 	}
 	if h.SetAsideFiles > 0 {
-		reasons = append(reasons, fmt.Sprintf("%d %s set aside by an interrupted removal",
-			h.SetAsideFiles, countNoun(h.SetAsideFiles, "file", "files")))
+		reasons = append(reasons, fmt.Sprintf("%s set aside by an interrupted removal",
+			humanunit.Count(h.SetAsideFiles, "file")))
 	}
 
 	return append(reasons, h.keptReasons()...)
@@ -179,9 +180,9 @@ func newKeptEntries(paths []string) KeptEntries {
 // notUploadedReason is the sentence for changes kept because the removed
 // shared folder can no longer be read to upload them.
 func notUploadedReason(count int, examples []string) string {
-	return fmt.Sprintf("%d %s could not be uploaded because the shared folder can no longer be reached (%s); "+
+	return fmt.Sprintf("%s could not be uploaded because the shared folder can no longer be reached (%s); "+
 		"copy what you need elsewhere, then delete them to finish",
-		count, countNoun(count, "change", "changes"), syncexec.NamedWithMore(count, examples))
+		humanunit.Count(count, "change"), syncexec.NamedWithMore(count, examples))
 }
 
 // notWritableReason is the sentence for synced folders the release could not
@@ -192,27 +193,27 @@ func notWritableReason(count int, examples []string) string {
 		named[i] = cmp.Or(example, "the shared folder itself")
 	}
 
-	return fmt.Sprintf("%d %s cannot be written to (%s); make %s writable to finish",
-		count, countNoun(count, "folder", "folders"), syncexec.NamedWithMore(count, named), countNoun(count, "it", "them"))
+	return fmt.Sprintf("%s cannot be written to (%s); make %s writable to finish",
+		humanunit.Count(count, "folder"), syncexec.NamedWithMore(count, named), itOrThem(count))
 }
 
 // notRemovedReason is the sentence for synced entries the release's local
 // delete could not move to the trash or delete.
 func notRemovedReason(count int, examples []string) string {
-	pronoun := countNoun(count, "it", "them")
+	pronoun := itOrThem(count)
 
-	return fmt.Sprintf("%d synced %s could not be moved to the trash or deleted (%s); "+
+	return fmt.Sprintf("%s could not be moved to the trash or deleted (%s); "+
 		"remove %s by hand or fix what keeps %s, then sync again",
-		count, countNoun(count, "item", "items"), syncexec.NamedWithMore(count, examples), pronoun, pronoun)
+		humanunit.Count(count, "synced item"), syncexec.NamedWithMore(count, examples), pronoun, pronoun)
 }
 
-// countNoun is singular for a count of one and plural otherwise.
-func countNoun(n int, singular, plural string) string {
-	if n == 1 {
-		return singular
+// itOrThem is the pronoun for count things.
+func itOrThem(count int) string {
+	if count == 1 {
+		return "it"
 	}
 
-	return plural
+	return "them"
 }
 
 // LocalTreeHolds answers whether the local tree this run synced is gone or

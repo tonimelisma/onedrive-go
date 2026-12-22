@@ -1,5 +1,5 @@
-// Package humanunit renders durations and sizes in the human units the
-// output guidelines ask for ("6 s", "2 min 10 s", "300.0 MB"), the one place
+// Package humanunit renders durations, sizes and counts in the human units the
+// output guidelines ask for ("6 s", "2 min 10 s", "300.0 MB", "2 files"), the one place
 // the product formats them for a person to read. It imports nothing from
 // this repository. Machine output (--json fields) keeps its numbers and does
 // not come here.

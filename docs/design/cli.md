@@ -931,11 +931,11 @@ M folders (size)`; a count of one reads `1 file` and `1 folder`. A folder
 `put` prints no line per file and no per-file byte progress, since four
 files upload at once (`folder_transfer.go`,
 `TestRunGet_FolderReportsEveryFileAsTextAndJSON`,
-`TestRunPut_FolderReportsEveryFileAsTextAndJSON`, `TestCountOf_OneIsSingular`).
+`TestRunPut_FolderReportsEveryFileAsTextAndJSON`, `TestCount_OneIsSingular`).
 Every count the CLI prints, on stdout, stderr or in the systemd `STATUS=`
-line, is worded by `countOf` (`format.go`), singular for one; a string with a
+line, is worded by `humanunit.Count`, singular for one; a string with a
 number verb straight before a plural noun fails
-`TestCLIStrings_EveryCountIsWordedByCountOf`.
+`TestCLIStrings_EveryCountIsWordedByCount`.
 
 ### Progress Display
 

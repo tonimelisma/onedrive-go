@@ -11,6 +11,7 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/config"
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
 	"github.com/tonimelisma/onedrive-go/internal/driveops"
+	"github.com/tonimelisma/onedrive-go/internal/humanunit"
 	"github.com/tonimelisma/onedrive-go/internal/sharedref"
 )
 
@@ -441,7 +442,7 @@ func addSharedDriveByName(
 		}
 
 		// Two or more match here, so the verb stays plural.
-		return driveAddResult{}, fmt.Errorf("%s match %q; nothing was added", countOf(len(matches), "shared folder"), selector)
+		return driveAddResult{}, fmt.Errorf("%s match %q; nothing was added", humanunit.Count(len(matches), "shared folder"), selector)
 	}
 }
 

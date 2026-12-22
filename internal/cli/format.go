@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/tonimelisma/onedrive-go/internal/graph"
+	"github.com/tonimelisma/onedrive-go/internal/humanunit"
 )
 
 const unknownTimeLabel = "unknown"
@@ -259,30 +260,9 @@ func bulkTransferError(cc *CLIContext, noun string, failures []string) error {
 	return fmt.Errorf("%s failed to %s", countItems(len(failures)), noun)
 }
 
-// countOf words every count the CLI prints: n of noun, singular for one and
-// plural otherwise ("1 file", "0 files", "2 retries"). The plural adds s, or
-// turns a final y after a consonant into ies.
-func countOf[N ~int | ~int64](n N, noun string) string {
-	if n == 1 {
-		return "1 " + noun
-	}
-
-	return fmt.Sprintf("%d %s", n, pluralNoun(noun))
-}
-
-// pluralNoun is the plural of a regular noun, the only kind countOf words.
-func pluralNoun(noun string) string {
-	stem, endsInY := strings.CutSuffix(noun, "y")
-	if endsInY && stem != "" && !strings.ContainsRune("aeiou", rune(stem[len(stem)-1])) {
-		return stem + "ies"
-	}
-
-	return noun + "s"
-}
-
 // countItems renders "1 item" or "N items".
 func countItems(n int) string {
-	return countOf(n, "item")
+	return humanunit.Count(n, "item")
 }
 
 // formatAPITimeForHumans renders a formatAPITime string the way formatTime

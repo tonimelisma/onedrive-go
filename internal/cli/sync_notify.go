@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/tonimelisma/onedrive-go/internal/config"
+	"github.com/tonimelisma/onedrive-go/internal/humanunit"
 	"github.com/tonimelisma/onedrive-go/internal/multisync"
 	"github.com/tonimelisma/onedrive-go/internal/panicguard"
 	"github.com/tonimelisma/onedrive-go/internal/sdnotify"
@@ -221,7 +222,7 @@ func (s *syncNotifier) watchingStatus(event multisync.WatchLifecycleEvent) strin
 	case len(roots) == 0:
 		status = "Watching no drives"
 	case len(roots) > watchStatusMaxRoots:
-		status = "Watching " + countOf(len(roots), "drive")
+		status = "Watching " + humanunit.Count(len(roots), "drive")
 	default:
 		shown := make([]string, 0, len(roots))
 		for _, root := range roots {
@@ -244,10 +245,10 @@ func (s *syncNotifier) watchingStatus(event multisync.WatchLifecycleEvent) strin
 		status += "; sign-in required for " + strings.Join(signIn, ", ")
 	}
 	if otherSkipped > 0 {
-		status += "; " + countOf(otherSkipped, "drive") + " could not start"
+		status += "; " + humanunit.Count(otherSkipped, "drive") + " could not start"
 	}
 	if paused := len(event.Paused); paused > 0 {
-		status += "; " + countOf(paused, "drive") + " paused"
+		status += "; " + humanunit.Count(paused, "drive") + " paused"
 	}
 
 	return status

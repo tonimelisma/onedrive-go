@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/tonimelisma/onedrive-go/internal/authstate"
+	"github.com/tonimelisma/onedrive-go/internal/humanunit"
 
 	synccontrol "github.com/tonimelisma/onedrive-go/internal/synccontrol"
 )
@@ -414,12 +415,12 @@ func printSummaryText(w io.Writer, s *statusSummary) error {
 		if s.AccountsRequiringAuth == 1 {
 			needSignIn = " needs sign-in"
 		}
-		parts = append(parts, countOf(s.AccountsRequiringAuth, "account")+needSignIn)
+		parts = append(parts, humanunit.Count(s.AccountsRequiringAuth, "account")+needSignIn)
 	}
 
-	prefix := countOf(s.TotalDrives, "drive")
+	prefix := humanunit.Count(s.TotalDrives, "drive")
 	if s.TotalSharedFolders > 0 {
-		prefix += ", " + countOf(s.TotalSharedFolders, "shared folder")
+		prefix += ", " + humanunit.Count(s.TotalSharedFolders, "shared folder")
 	}
 	if len(parts) == 0 {
 		return writef(w, "Status: %s\n", prefix)

@@ -14,6 +14,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/tonimelisma/onedrive-go/internal/config"
+	"github.com/tonimelisma/onedrive-go/internal/humanunit"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncstore"
 	"github.com/tonimelisma/onedrive-go/internal/synctree"
@@ -131,7 +132,7 @@ func runDriveForgetMountWithInput(ctx context.Context, cc *CLIContext, stdin io.
 	}
 
 	return writef(cc.Output(), "The next sync for %s reads %s as an ordinary folder and compares its %s with OneDrive.\n",
-		cid.String(), rel, countOf(present, "file"))
+		cid.String(), rel, humanunit.Count(present, "file"))
 }
 
 // mountPointRelPath is the folder folderArg names, as the store records it:
@@ -207,7 +208,7 @@ func plainFolderFileCount(tree *synctree.Root, syncDir, rel string) (int, error)
 func confirmForgetMountIntent(stdin io.Reader, output io.Writer, drive, rel string, present int, yes bool) error {
 	if err := writef(output, "%s of %s is recorded as the mount point of another disk, and holds %s on the sync "+
 		"folder's own disk now. After this, sync compares them with OneDrive as ordinary files; nothing is deleted.\n",
-		rel, drive, countOf(present, "file")); err != nil {
+		rel, drive, humanunit.Count(present, "file")); err != nil {
 		return err
 	}
 	if yes {

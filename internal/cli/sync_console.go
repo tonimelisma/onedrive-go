@@ -510,7 +510,7 @@ func (t *activityTally) parts() []string {
 		if n == 0 {
 			return
 		}
-		text := verb + " " + countOf(n, noun)
+		text := verb + " " + humanunit.Count(n, noun)
 		if b := t.bytes[kind]; b > 0 {
 			text += " (" + humanunit.Size(b) + ")"
 		}
@@ -523,10 +523,10 @@ func (t *activityTally) parts() []string {
 		files := t.counts[kind] - folders
 		var items []string
 		if files > 0 {
-			items = append(items, countOf(files, "file"))
+			items = append(items, humanunit.Count(files, "file"))
 		}
 		if folders > 0 {
-			items = append(items, countOf(folders, "folder"))
+			items = append(items, humanunit.Count(folders, "folder"))
 		}
 		if len(items) > 0 {
 			parts = append(parts, "deleted "+strings.Join(items, " and ")+suffix)
@@ -571,10 +571,10 @@ func heldDeletesSummary(r *syncengine.Report) string {
 
 	var parts []string
 	if r.HeldRemoteDeletes > 0 {
-		parts = append(parts, countOf(r.HeldRemoteDeletes, "delete")+" on OneDrive")
+		parts = append(parts, humanunit.Count(r.HeldRemoteDeletes, "delete")+" on OneDrive")
 	}
 	if r.HeldLocalDeletes > 0 {
-		parts = append(parts, countOf(r.HeldLocalDeletes, "delete")+" on this computer")
+		parts = append(parts, humanunit.Count(r.HeldLocalDeletes, "delete")+" on this computer")
 	}
 
 	return fmt.Sprintf("Held %s for confirmation: more was deleted than looks intended. "+
@@ -592,7 +592,7 @@ func heldBackSummary(r *syncengine.Report) string {
 	var parts []string
 	add := func(n int, noun, suffix string) {
 		if n > 0 {
-			parts = append(parts, countOf(n, noun)+suffix)
+			parts = append(parts, humanunit.Count(n, noun)+suffix)
 		}
 	}
 	add(d.Uploads, "upload", "")

@@ -32,7 +32,7 @@ func (r *folderTransferReport) add(event driveops.TreeEvent) {
 		if r.cc.Flags.JSON {
 			r.keepFile(&event)
 		}
-		r.cc.Progressf("%s %s", r.verb, countOf(r.filesDone, "file"))
+		r.cc.Progressf("%s %s", r.verb, humanunit.Count(r.filesDone, "file"))
 	case driveops.TreeFileFailed, driveops.TreeFolderFailed:
 		r.failures = append(r.failures, failureLine(&event))
 	case driveops.TreeFolderCreated:
@@ -63,7 +63,7 @@ func (r *folderTransferReport) finish(
 		failed = bulkTransferError(nil, r.noun, r.failures)
 	} else {
 		r.cc.Statusf("%s %s, %s (%s)\n", r.verb,
-			countOf(summary.Files, "file"), countOf(summary.Folders, "folder"), humanunit.Size(summary.Bytes))
+			humanunit.Count(summary.Files, "file"), humanunit.Count(summary.Folders, "folder"), humanunit.Size(summary.Bytes))
 		failed = bulkTransferError(r.cc, r.noun, r.failures)
 	}
 

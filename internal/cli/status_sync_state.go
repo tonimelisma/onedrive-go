@@ -8,6 +8,7 @@ import (
 
 	"github.com/tonimelisma/onedrive-go/internal/config"
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
+	"github.com/tonimelisma/onedrive-go/internal/humanunit"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncshortcut"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncstore"
@@ -153,7 +154,7 @@ func retryingPaths(rows []syncdomain.RetryWorkRow, verbose bool, limit int) []st
 		if rows[i].OldPath != "" && rows[i].OldPath != rows[i].Path {
 			path = rows[i].OldPath + " -> " + rows[i].Path
 		}
-		paths = append(paths, fmt.Sprintf("%s (%s, %s)", path, rows[i].ActionType.String(), countOf(rows[i].AttemptCount, "attempt")))
+		paths = append(paths, fmt.Sprintf("%s (%s, %s)", path, rows[i].ActionType.String(), humanunit.Count(rows[i].AttemptCount, "attempt")))
 	}
 
 	return paths
