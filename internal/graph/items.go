@@ -246,7 +246,7 @@ func (d *driveItemResponse) toItem(logger *slog.Logger) Item {
 	}
 
 	// Normalize DriveID via driveid.New — lowercase + zero-pad for short IDs.
-	// Graph API returns inconsistent casing across endpoints (see docs/tier1-research/).
+	// Graph API returns inconsistent casing across endpoints (graph-api-quirks.md).
 	//
 	// Both DriveID and ParentDriveID come from parentReference.driveId — the
 	// Graph API only provides one drive identifier per item. For same-drive

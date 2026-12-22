@@ -7,7 +7,7 @@ import (
 
 // ConflictStemExt splits a filename into stem and extension, handling the
 // dotfile edge case where filepath.Ext returns the entire name for files
-// like ".bashrc" (LEARNINGS §2).
+// like ".bashrc".
 //
 // For files with multiple extensions (e.g., "archive.tar.gz"), only the last
 // extension is separated: stem="archive.tar", ext=".gz". This matches

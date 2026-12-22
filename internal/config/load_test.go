@@ -17,8 +17,6 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
 )
 
-// testLogger returns a debug-level logger that writes to t.Log, ensuring all
-// config debug output appears in test output for CI visibility.
 // loadLenientFileForTest is the lenient load of a config file that must
 // exist: the path LoadOrDefaultLenient takes once the file is there.
 func loadLenientFileForTest(path string, logger *slog.Logger) (*Config, []ConfigWarning, error) {
@@ -26,6 +24,8 @@ func loadLenientFileForTest(path string, logger *slog.Logger) (*Config, []Config
 	return cfg, warnings, markInvalidConfig(err)
 }
 
+// testLogger returns a debug-level logger that writes to t.Log, ensuring all
+// config debug output appears in test output for CI visibility.
 func testLogger(t *testing.T) *slog.Logger {
 	t.Helper()
 

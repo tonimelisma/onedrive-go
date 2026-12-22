@@ -20,7 +20,7 @@ type retryWork struct {
 	rows map[syncdomain.RetryWorkKey]syncdomain.RetryWorkRow
 	// installed is set once a plan has installed the cache; before that the
 	// cache holds only what this run wrote, so it is not compared with the
-	// store (assertRetryCacheMatchesStore).
+	// store (matchesStore).
 	installed bool
 }
 

@@ -231,7 +231,7 @@ func TestUpload_ZeroByteCreateNoMtime(t *testing.T) {
 		"no PATCH when mtime is zero")
 }
 
-// TestUploadChunk_ReaderAtEnablesRetrySafe validates that UploadChunk uses
+// TestUploadChunk_ReaderAtEnablesRetrySafe validates that uploadChunk uses
 // io.ReaderAt to create fresh SectionReaders per retry attempt, preventing
 // races with previous attempt's transport writeLoop goroutine.
 func TestUploadChunk_ReaderAtEnablesRetrySafe(t *testing.T) {

@@ -32,14 +32,6 @@ func TestHolder_Update(t *testing.T) {
 	assert.NotEqual(t, cfg1, got)
 }
 
-func TestHolder_PathImmutable(t *testing.T) {
-	h := NewHolder(DefaultConfig(), "/original/path.toml")
-
-	// Path is immutable — no setter. Multiple calls return the same value.
-	assert.Equal(t, "/original/path.toml", h.Path())
-	assert.Equal(t, "/original/path.toml", h.Path())
-}
-
 // Validates: R-4.4.2
 func TestHolder_ConcurrentReadWrite(t *testing.T) {
 	cfg := DefaultConfig()

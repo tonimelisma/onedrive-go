@@ -15,10 +15,6 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/synctest"
 )
 
-// ---------------------------------------------------------------------------
-// §7: Observer Edge Cases
-// ---------------------------------------------------------------------------
-
 // TestRacilyClean_SameSecondDetection validates that files modified in
 // the same second as the scan start are not trusted by the mtime+size
 // fast path. The racily-clean guard forces a hash check.

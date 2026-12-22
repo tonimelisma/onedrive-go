@@ -158,7 +158,7 @@ func newIdentityTestRun(t *testing.T, graphURL string, dueAt string) *identityTe
 	return run
 }
 
-// dueAt is the account's recorded next identity check.
+// identityCheckDueAt is the account's recorded next identity check.
 func identityCheckDueAt(t *testing.T, cid driveid.CanonicalID) string {
 	t.Helper()
 

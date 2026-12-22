@@ -482,8 +482,8 @@ const remoteDeletePropagationTimeout = 2 * time.Minute
 
 // syncConvergeTimeout bounds a requireSyncEventuallyConverges loop whose passes
 // wait for OneDrive to show a change: delta carrying a put or a delete the
-// test made, which can trail the request by 60 to 120 seconds (ci_issues.md
-// §17), or a listing showing what the passes uploaded. The minute beyond the
+// test made, which can trail the request by 60 to 120 seconds
+// (graph-api-quirks.md, "Delta Endpoint Consistency Lag"), or a listing showing what the passes uploaded. The minute beyond the
 // longest lag keeps a pass that lands on that edge from failing the wait.
 const syncConvergeTimeout = 3 * time.Minute
 

@@ -42,7 +42,7 @@ func TestE2E_Sync_EmptyDirectory(t *testing.T) {
 
 	// Advance the delta token past the creation by running a no-op sync.
 	// The subsequent deletion must occur AFTER the saved delta token for
-	// incremental delta to report it (ci_issues.md §17).
+	// incremental delta to report it.
 	runSyncThroughTransientFailures(t, cfgPath, env, "--download-only")
 
 	// Delete folder remotely.
@@ -51,7 +51,7 @@ func TestE2E_Sync_EmptyDirectory(t *testing.T) {
 	// Wait for deletion to propagate via REST.
 	waitForRemoteDeleteDisappearance(t, cfgPath, env, "", "emptyFolder", "ls", "/"+testFolder)
 
-	// Delta endpoint may lag behind REST item endpoints (ci_issues.md §17).
+	// Delta endpoint may lag behind REST item endpoints.
 	// Re-run sync until delta catches up and the deletion propagates locally.
 	// Incremental delta (with saved token) is required because a fresh delta
 	// only lists existing items, so the deletion would be invisible.
@@ -112,7 +112,7 @@ func TestE2E_Sync_NestedDeletion(t *testing.T) {
 	// Verify deep file exists remotely.
 	waitForRemoteReadContains(t, cfgPath, env, "", "deep.txt", pollTimeout, "ls", "/"+testFolder+"/a/b/c")
 
-	// Advance delta token past the creation (ci_issues.md §17).
+	// Advance delta token past the creation.
 	runSyncThroughTransientFailures(t, cfgPath, env, "--download-only")
 
 	// Delete entire tree remotely.
@@ -121,7 +121,7 @@ func TestE2E_Sync_NestedDeletion(t *testing.T) {
 	// Wait for deletion to propagate via REST.
 	waitForRemoteDeleteDisappearance(t, cfgPath, env, "", "a", "ls", "/"+testFolder)
 
-	// Delta endpoint may lag behind REST (ci_issues.md §17). Re-sync until
+	// Delta endpoint may lag behind REST. Re-sync until
 	// delta catches up and the tree deletion propagates locally.
 	// With cascade expansion (sync-planning.md §Folder Delete Cascade),
 	// once delta reports the parent folder deletion, all children are

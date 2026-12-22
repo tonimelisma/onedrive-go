@@ -239,7 +239,7 @@ func mediaTypeOrUnknown(contentType string) string {
 // downloadFromURL streams content from a pre-authenticated URL directly to the writer.
 // The URL is validated against the content host allow-list first and, being
 // pre-authenticated by the Graph API, is sent without an Authorization header.
-// The URL itself is never logged because it contains embedded auth tokens (architecture.md section 9.2).
+// The URL itself is never logged because it contains embedded auth tokens.
 // Only the HTTP request/response cycle is retried; streaming (io.Copy) happens after
 // doPreAuth returns, so partial-stream failures are handled by the caller.
 // With offset > 0 only a 206 whose Content-Range starts at offset and spans

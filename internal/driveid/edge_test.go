@@ -54,7 +54,7 @@ func TestNew_TruncatedDriveIDZeroPadding(t *testing.T) {
 // Validates: R-6.7.2
 // TestNew_CaseNormalization validates that drive IDs are lowercased
 // regardless of input casing. Graph API returns inconsistent casing
-// across endpoints (documented in tier1-research).
+// across endpoints (graph-api-quirks.md).
 func TestNew_CaseNormalization(t *testing.T) {
 	tests := []struct {
 		name string

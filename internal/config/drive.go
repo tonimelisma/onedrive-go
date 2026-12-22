@@ -13,8 +13,6 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
 )
 
-// NOTE: DriveTokenPath is defined in token_resolution.go (not here).
-
 // ResolvedDrive contains drive fields plus effective config sections after
 // merging global defaults with per-drive overrides and CLI/env flags. This
 // is the final product consumed by the CLI and sync engine.

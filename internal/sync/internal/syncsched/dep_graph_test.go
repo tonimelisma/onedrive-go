@@ -165,7 +165,7 @@ func TestDepGraph_Complete_UnknownID_NoPanic(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------
-// SkipCompletedDeps — dependency not in actions map
+// A dependency not in actions map
 // ---------------------------------------------------------------------------
 
 // Validates: R-2.10.5

@@ -13,12 +13,12 @@ import (
 	"strings"
 )
 
-// sourceViolation is an "error" log attribute flattened to text in
+const slogImportPath = "log/slog"
+
+// runOutputBoundaries refuses an "error" log attribute flattened to text in
 // product code. The other output boundaries (package-level slog, os.Stdout
 // and os.Stderr, log.Print) are lint rules: forbidigo in .golangci.yml, with
 // an exclusion for the files outputBoundaryFileAllowed allows here too.
-const slogImportPath = "log/slog"
-
 func runOutputBoundaries(
 	_ context.Context,
 	_ commandRunner,

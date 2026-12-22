@@ -268,14 +268,13 @@ func (c *Client) MoveItemIfMatch(
 }
 
 // updateFileSystemInfoRequest is the JSON body for PATCH requests that set
-// fileSystemInfo timestamps. Reuses the fileSystemInfo type from upload.go.
+// fileSystemInfo timestamps.
 type updateFileSystemInfoRequest struct {
 	FileSystemInfo *fileSystemInfo `json:"fileSystemInfo"`
 }
 
-// UpdateFileSystemInfo sets the lastModifiedDateTime on a remote item via PATCH.
-// Used after simple upload (which cannot include metadata in the PUT body) to
-// preserve local mtime on the server. Returns the patched item.
+// UpdateFileSystemInfo sets the lastModifiedDateTime on a remote item via PATCH
+// and returns the patched item.
 func (c *Client) UpdateFileSystemInfo(
 	ctx context.Context, driveID driveid.ID, itemID string, mtime time.Time,
 ) (*Item, error) {

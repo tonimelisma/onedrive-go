@@ -349,7 +349,7 @@ func TestE2E_Sync_EditDeleteConflict(t *testing.T) {
 	runSyncThroughTransientFailures(t, cfgPath, env, "--upload-only")
 
 	// Advance delta token past the upload so the subsequent deletion is
-	// visible via incremental delta (ci_issues.md §17).
+	// visible via incremental delta.
 	runSyncThroughTransientFailures(t, cfgPath, env, "--download-only")
 
 	// Step 3: Modify local.
@@ -418,7 +418,7 @@ func TestE2E_Sync_DeletePropagation(t *testing.T) {
 	runSyncThroughTransientFailures(t, cfgPath, env, "--upload-only")
 
 	// Advance delta token past the upload so subsequent deletions are
-	// visible via incremental delta (ci_issues.md §17).
+	// visible via incremental delta.
 	runSyncThroughTransientFailures(t, cfgPath, env, "--download-only")
 
 	// Verify all files exist remotely (poll for eventual consistency).
@@ -454,7 +454,7 @@ func TestE2E_Sync_DeletePropagation(t *testing.T) {
 	waitForRemoteDeleteDisappearance(t, cfgPath, env, "", "sub", "ls", "/"+testFolder)
 
 	// Step 4: Bidirectional sync — retry until delta catches up with ALL
-	// remote deletions (ci_issues.md §17). The retry loop uses normal sync so
+	// remote deletions. The retry loop uses normal sync so
 	// delete safety is exercised through the engine boundary.
 	// Check both del-remote.txt and sub/ since folder deletions may propagate
 	// later than file deletions. Planner-visible pruning makes descendants
@@ -1111,7 +1111,7 @@ func TestE2E_Sync_ConvergentEdit(t *testing.T) {
 	runSyncThroughTransientFailures(t, cfgPath, env, "--upload-only")
 
 	// Advance delta token past the upload so the subsequent bidirectional
-	// sync uses incremental delta, not full enumeration (ci_issues.md §17).
+	// sync uses incremental delta, not full enumeration.
 	runSyncThroughTransientFailures(t, cfgPath, env, "--download-only")
 
 	// Step 2: Modify both sides to the same content.

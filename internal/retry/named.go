@@ -69,7 +69,7 @@ func TransportPolicy() Policy {
 }
 
 // DriveDiscoveryPolicy is the transient-403 retry policy for drive
-// enumeration (graph/drives.go). 5 attempts, same backoff curve as Transport.
+// enumeration. 5 attempts, same backoff curve as Transport.
 func DriveDiscoveryPolicy() Policy {
 	return Policy{
 		MaxAttempts: driveDiscoveryAttempts,

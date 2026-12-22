@@ -126,9 +126,8 @@ func nightlyQueuedJob(name string) map[string]any {
 	}
 }
 
-// nightlyRunList is `gh run list` of scheduled runs in the order given: each
-// run is an id, a status, a conclusion, how long before nightlyTestNow it was
-// created and, when its latest attempt started later, how long before
+// nightlyListedRun is one scheduled run of a stand-in `gh run list`: its id,
+// status and conclusion, how long before nightlyTestNow it was created and, when its latest attempt started later, how long before
 // nightlyTestNow that attempt started.
 type nightlyListedRun struct {
 	id         int64
