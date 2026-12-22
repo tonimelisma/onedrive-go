@@ -45,6 +45,10 @@ func (e *moveEmitter) folderHolder(side moveCoord, key, targetPath string) (stri
 // the local moves of the plan; on this computer the snapshot path, as writes
 // here are rebased to where their folders sit here now
 // (rebaseLocalWritesToLocalFolderPositions).
+//
+// An item below key on side goes along when key moves, so key itself holds its
+// path, when the walk up comes to key's own: here x moved below a new x/photos
+// while OneDrive's x has a photos of its own.
 func (e *moveEmitter) landingFolderHolder(side moveCoord, key, targetPath string) (holder, folder string, held bool) {
 	parent := e.target[key].parent
 	if !strings.HasPrefix(parent, unsyncedParentPrefix) {
@@ -54,17 +58,19 @@ func (e *moveEmitter) landingFolderHolder(side moveCoord, key, targetPath string
 	dir := path.Dir(targetPath)
 	for range strings.Count(made, "/") + 1 {
 		at := e.snapshotPath(side, dir)
-		if occupant, isNode := e.occupantAt(side, at); isNode {
-			folder = dir
+		if occupant, isNode := e.occupantAt(side, at); isNode && (!held || occupant == key) {
+			holder, folder, held = occupant, dir, e.isMoveParticipant(e.nodes[occupant])
 			if side == moveCoordLocal {
 				folder = at
 			}
-			return occupant, folder, e.isMoveParticipant(e.nodes[occupant])
+			if !held || !strings.HasPrefix(e.nodes[occupant].paths[side], e.nodes[key].paths[side]+"/") {
+				return holder, folder, held
+			}
 		}
 		dir = path.Dir(dir)
 	}
 
-	return "", "", false
+	return holder, folder, held
 }
 
 // localFolderHolder reports the item that holds, on this computer, the path of

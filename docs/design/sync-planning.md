@@ -749,7 +749,10 @@ that path and be refused
 moved into a new folder made at its own path on the other side holds that
 path itself, so it moves aside first: to a free `<name>.swap-N` beside its
 source, as a swap's parked item does, deferred; the next pass makes the
-folder at the path it left and moves the item into it. Waiting for itself, a
+folder at the path it left and moves the item into it. So does a folder moved
+below several new folders, one at its own path and one at the path of a folder
+it holds, which goes along with it (`landingFolderHolder`,
+`TestRunOnce_AFolderMovedBelowNewFoldersAtItsOwnAndItsChildsPathMovesOnOneDrive`). Waiting for itself, a
 file stayed on every pass, and a folder's move and the create of the folder
 it lands in waited for each other, a cycle dropped on every pass. When a
 folder above the item moves on that side in the same plan, the item waits a

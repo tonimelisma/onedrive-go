@@ -74,6 +74,7 @@ the product fix and the broader tests named, not on a dedicated test.
 | LI-20261221-33 | A file saved under the name of a folder moved away here held the folder when OneDrive's nesting won | fixed | product bug | 2026-12-22 | no |
 | LI-20261221-34 | A folder made again here with a new file in it held the move of the folder above it | fixed | product bug | 2026-12-22 | no |
 | LI-20261221-35 | The watch model's storm outlasted the watch's start | fixed | test bug | 2026-12-22 | no |
+| LI-20261221-36 | A folder moved below new folders at its own path and at the path of a folder in it never moved on OneDrive | fixed | product bug | 2026-12-22 | no |
 | LI-20261221-30 | A file leaving a moving folder for the path of a file that follows the folder closed a cycle dropped on every pass | fixed | product bug | 2026-12-21 | no |
 | LI-20261221-40 | A folder OneDrive moved to the path of a folder replaced with a file here was deleted for the file | fixed | product bug | 2026-12-22 | no |
 | LI-20261221-19 | A file OneDrive made where a file moved away here was planned for deletion with its folder | fixed | product bug | 2026-12-21 | no |
@@ -317,6 +318,22 @@ the product fix and the broader tests named, not on a dedicated test.
 - Fix: a baseline update that carries an old path is a re-key whatever that
   path is (`TestRunOnce_ARekeyOntoItsOwnPathRecordsNoUnseenEdit`,
   `TestPublicationMutation_ARekeyRecordsNoUnseenEdit`).
+
+## LI-20261221-36: A folder moved below new folders at its own path and at the path of a folder in it never moved on OneDrive
+
+- Seen: seed 3540037 of `TestRunOnce_RandomizedBidirectionalEditsConverge` and
+  `TestModel_ChaosGraphConverges` in Linux seed sweeps of 2026-12-21: "sync did
+  not converge".
+- Evidence: "move waits for the next pass" for `x` and for everything moved
+  beside it, the same on every pass.
+- Cause: here `x`, which holds a folder `photos`, moved into a new `x/photos`.
+  A folder moved below a new folder at its own path moves aside first, but the
+  planner asked only who holds the deepest new folder's path on OneDrive: the
+  `photos` in `x`, which stays in `x`. So `x` waited for `photos` to leave, and
+  `photos` goes only with `x`.
+- Fix: an item below the moving folder holds no path of its own; the search
+  goes on up to the folder itself, which moves aside (`landingFolderHolder`,
+  `TestRunOnce_AFolderMovedBelowNewFoldersAtItsOwnAndItsChildsPathMovesOnOneDrive`).
 
 ## LI-20261221-35: The watch model's storm outlasted the watch's start
 
