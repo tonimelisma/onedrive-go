@@ -725,63 +725,63 @@ func TestDeleteDriveSection_FileNotFound(t *testing.T) {
 	assert.Contains(t, err.Error(), "reading config file")
 }
 
-// --- DefaultSyncDir tests ---
+// --- chooseDefaultSyncDir tests ---
 
 func TestDefaultSyncDir_Personal_NoCollision(t *testing.T) {
-	result := DefaultSyncDir(driveid.MustCanonicalID("personal:user@example.com"), "", "", nil)
+	result := chooseDefaultSyncDir(driveid.MustCanonicalID("personal:user@example.com"), "", "", nil)
 	assert.Equal(t, "~/OneDrive", result)
 }
 
 func TestDefaultSyncDir_Personal_WithCollision_DisplayName(t *testing.T) {
 	existing := []string{"~/OneDrive"}
-	result := DefaultSyncDir(driveid.MustCanonicalID("personal:user@example.com"), "", "Alice Smith", existing)
+	result := chooseDefaultSyncDir(driveid.MustCanonicalID("personal:user@example.com"), "", "Alice Smith", existing)
 	assert.Equal(t, "~/OneDrive - Alice Smith", result)
 }
 
 func TestDefaultSyncDir_Personal_WithCollision_NoDisplayName(t *testing.T) {
 	// Without display name, falls back to email.
 	existing := []string{"~/OneDrive"}
-	result := DefaultSyncDir(driveid.MustCanonicalID("personal:user@example.com"), "", "", existing)
+	result := chooseDefaultSyncDir(driveid.MustCanonicalID("personal:user@example.com"), "", "", existing)
 	assert.Equal(t, "~/OneDrive - user@example.com", result)
 }
 
 func TestDefaultSyncDir_Personal_WithCollision_DisplayNameAlsoCollides(t *testing.T) {
 	// Both base and displayName collide — falls back to email.
 	existing := []string{"~/OneDrive", "~/OneDrive - Alice Smith"}
-	result := DefaultSyncDir(driveid.MustCanonicalID("personal:user@example.com"), "", "Alice Smith", existing)
+	result := chooseDefaultSyncDir(driveid.MustCanonicalID("personal:user@example.com"), "", "Alice Smith", existing)
 	assert.Equal(t, "~/OneDrive - user@example.com", result)
 }
 
 func TestDefaultSyncDir_Business(t *testing.T) {
-	result := DefaultSyncDir(driveid.MustCanonicalID("business:alice@contoso.com"), "Contoso", "", nil)
+	result := chooseDefaultSyncDir(driveid.MustCanonicalID("business:alice@contoso.com"), "Contoso", "", nil)
 	assert.Equal(t, "~/OneDrive - Contoso", result)
 }
 
 func TestDefaultSyncDir_Business_NoOrgName(t *testing.T) {
-	result := DefaultSyncDir(driveid.MustCanonicalID("business:alice@contoso.com"), "", "", nil)
+	result := chooseDefaultSyncDir(driveid.MustCanonicalID("business:alice@contoso.com"), "", "", nil)
 	assert.Equal(t, "~/OneDrive - Business", result)
 }
 
 func TestDefaultSyncDir_Business_SameOrg_Collision(t *testing.T) {
 	existing := []string{"~/OneDrive - Contoso"}
-	result := DefaultSyncDir(driveid.MustCanonicalID("business:bob@contoso.com"), "Contoso", "Bob Smith", existing)
+	result := chooseDefaultSyncDir(driveid.MustCanonicalID("business:bob@contoso.com"), "Contoso", "Bob Smith", existing)
 	assert.Equal(t, "~/OneDrive - Contoso - Bob Smith", result)
 }
 
 func TestDefaultSyncDir_SharePoint(t *testing.T) {
-	result := DefaultSyncDir(driveid.MustCanonicalID("sharepoint:alice@contoso.com:marketing:Documents"), "", "", nil)
+	result := chooseDefaultSyncDir(driveid.MustCanonicalID("sharepoint:alice@contoso.com:marketing:Documents"), "", "", nil)
 	assert.Equal(t, "~/SharePoint - marketing - Documents", result)
 }
 
 func TestDefaultSyncDir_SharePoint_MinimalID(t *testing.T) {
 	// SharePoint canonical ID with only email (no site/library) falls back to ~/SharePoint.
-	result := DefaultSyncDir(driveid.MustCanonicalID("sharepoint:alice@contoso.com"), "", "", nil)
+	result := chooseDefaultSyncDir(driveid.MustCanonicalID("sharepoint:alice@contoso.com"), "", "", nil)
 	assert.Equal(t, "~/SharePoint", result)
 }
 
 func TestDefaultSyncDir_SharePoint_Collision(t *testing.T) {
 	existing := []string{"~/SharePoint - marketing - Documents"}
-	result := DefaultSyncDir(
+	result := chooseDefaultSyncDir(
 		driveid.MustCanonicalID("sharepoint:bob@contoso.com:marketing:Documents"),
 		"", "Bob Smith", existing,
 	)

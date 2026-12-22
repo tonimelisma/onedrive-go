@@ -177,6 +177,28 @@ func testShortcutStatusChildFromRecord(
 	}
 }
 
+// A shared folder's row names its folder also when the drive that holds it
+// leaves sync_dir to the default.
+//
+// Validates: R-2.10.1
+func TestLoadShortcutRootStatusSnapshots_NamesTheFolderUnderTheDefaultSyncDir(t *testing.T) {
+	setTestDriveHome(t)
+	cid := driveid.MustCanonicalID("personal:user@example.com")
+	store, err := syncstore.NewSyncStore(t.Context(), config.DriveStatePath(cid), testDriveLogger(t))
+	require.NoError(t, err)
+	record := testShortcutStatusRecord(cid, syncshortcut.ShortcutRootStateActive)
+	require.NoError(t, store.ReplaceShortcutRootsForTest(t.Context(), []syncshortcut.ShortcutRootRecord{record}))
+	require.NoError(t, store.Close(t.Context()))
+
+	cfg := config.DefaultConfig()
+	cfg.Drives[cid] = config.Drive{}
+	views := loadShortcutRootStatusSnapshots(t.Context(), cfg, testDriveLogger(t))[cid]
+
+	require.Len(t, views, 1)
+	assert.Equal(t, filepath.Join(config.EffectiveSyncDir(cfg, cid, "", testDriveLogger(t)), "Shortcuts", "Docs"),
+		views[0].DisplayLocalRoot)
+}
+
 func TestDriveState_Ready(t *testing.T) {
 	d := &config.Drive{}
 	assert.Equal(t, driveStateReady, driveState(d))

@@ -301,23 +301,10 @@ func RemoteRootDeltaCapableForTokenOwner(ownerCID driveid.CanonicalID) bool {
 	}
 }
 
-// CollectOtherSyncDirs collects sync_dir values from all drives in the config
-// except the specified one. For drives without explicit sync_dir, computes
-// the base name (without collision cascade) so all potential collisions are detected.
-// Pass a zero CanonicalID to include all drives (no exclusion). An unreadable
-// catalog only costs those base names their organization name.
-func CollectOtherSyncDirs(cfg *Config, excludeID driveid.CanonicalID, logger *slog.Logger) []string {
-	catalog, err := LoadCatalog()
-	if err != nil {
-		logger.Debug("could not load catalog accounts for sync dirs", "error", err)
-		catalog = nil
-	}
-
-	return otherSyncDirs(cfg, catalog, excludeID)
-}
-
-// otherSyncDirs is CollectOtherSyncDirs over a catalog already in hand (nil
-// for none).
+// otherSyncDirs are the folders of every configured drive but excludeID (the
+// zero ID excludes none). A drive without sync_dir counts with the base name
+// of its default, before any collision suffix, so every collision is seen.
+// catalog gives the accounts' names; nil only costs the base names those.
 func otherSyncDirs(cfg *Config, catalog *Catalog, excludeID driveid.CanonicalID) []string {
 	var dirs []string
 
@@ -378,14 +365,14 @@ func EffectiveSyncDir(
 }
 
 // defaultSyncDir is the folder a drive whose section sets no sync_dir syncs
-// into, tilde expanded: DefaultSyncDir from the account's names and the other
+// into, tilde expanded: chooseDefaultSyncDir from the account's names and the other
 // drives' folders, over a catalog already in hand (nil for none).
 // EffectiveSyncDir reads the catalog for it; LoadValidatedState passes the one
 // it has validated.
 func defaultSyncDir(cfg *Config, catalog *Catalog, canonicalID driveid.CanonicalID) string {
 	orgName, displayName := syncDirNames(cfg, catalog, canonicalID)
 
-	return ExpandTilde(DefaultSyncDir(canonicalID, orgName, displayName, otherSyncDirs(cfg, catalog, canonicalID)))
+	return ExpandTilde(chooseDefaultSyncDir(canonicalID, orgName, displayName, otherSyncDirs(cfg, catalog, canonicalID)))
 }
 
 // syncDirNames are the names a drive's default folder is computed from, the

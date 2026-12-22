@@ -471,7 +471,7 @@ func followSectionDisplayName(lines []parsedLine, headerIdx int, from, to drivei
 	return true
 }
 
-// DefaultSyncDir computes a default sync directory for a drive. Uses a two-level
+// chooseDefaultSyncDir computes a default sync directory for a drive. Uses a two-level
 // scheme: base name first, disambiguated with display name then email on collision.
 // All callers must pass existingDirs (tilde-expanded or unexpanded) for accurate
 // collision detection.
@@ -482,7 +482,7 @@ func followSectionDisplayName(lines []parsedLine, headerIdx int, from, to drivei
 //	(~/OneDrive - Business if no org name)
 //
 // SharePoint: ~/SharePoint - {site} - {library} → + {displayName} → + {email}
-func DefaultSyncDir(cid driveid.CanonicalID, orgName, displayName string, existingDirs []string) string {
+func chooseDefaultSyncDir(cid driveid.CanonicalID, orgName, displayName string, existingDirs []string) string {
 	base := baseSyncDir(cid, orgName, displayName)
 	if base == "" {
 		return ""

@@ -231,7 +231,7 @@ token install and output. Under the config lock and then the catalog lock (one
 lock when both files live in one directory, compared with `os.SameFile` after
 both directories exist), the transaction reads `config.toml` and `catalog.json`
 once and decides everything from that snapshot: the drive's display name, its
-`sync_dir` (`DefaultSyncDir` over the other drives' directories and the account
+`sync_dir` (`chooseDefaultSyncDir` over the other drives' directories and the account
 names in the catalog as this enrollment will leave it), the catalog record
 (`registerOwnedDrive`, `registerSharedDrive`, or for login `recordLogin`, which
 also writes the account), and the config text. The account record a login
@@ -317,7 +317,7 @@ Dry-run changes only the sync execution/commit semantics after setup.
 
 | Key | Type | Default / effective default | Valid range / shape | Command class | Notes |
 | --- | --- | --- | --- | --- | --- |
-| `sync_dir` | `string` | computed by `DefaultSyncDir()` when omitted | absolute or `~/...`; if present, must be a directory | `sync` | Login and `drive add` materialize the configured path. Sync does not create a missing path; engine startup reports that as a per-mount failure. File-operation commands require only the section, not this field. |
+| `sync_dir` | `string` | computed by `chooseDefaultSyncDir()` when omitted | absolute or `~/...`; if present, must be a directory | `sync` | Login and `drive add` materialize the configured path. Sync does not create a missing path; engine startup reports that as a per-mount failure. File-operation commands require only the section, not this field. |
 | `paused` | `bool?` | unset / inherited as not paused | boolean when present | `sync`, `pause`, `resume`, `status`, `drive list` | `Drive.IsPaused()` is the single source of truth. |
 | `paused_until` | `string?` | empty | RFC3339 timestamp when present | `sync`, `pause`, `resume`, `status`, `drive list` | Timed pause expiry owned by config resolution. |
 | `display_name` | `string` | derived by `DefaultDisplayName()` when omitted | string | `display`, selector matching | Human-facing label for status and drive selection. |
@@ -407,7 +407,7 @@ the fallback poll cadence even when websocket is enabled.
 
 `ClearExpiredPauses(ctx, cfgPath, cfg, now, logger)` is config-level housekeeping: removes stale `paused`/`paused_until` keys from config for drives whose timed pause has expired. Updates both in-memory config and on-disk file. Called by the control-plane reload path before resolving drives, with the watch's context. Both keys of a drive go in one locked write (`DeleteDriveKeys`, which `resume` uses too), so a stuck holder delays a reload by one bounded wait per expired drive, not two; the wait ends early when the watch stops; when it fails, including with `ErrConfigLocked`, the pause still ends in memory, a Warn names the file that still lists it, and the next reload tries the delete again.
 
-Default sync directories are computed deterministically from the canonical ID + cached metadata using a two-level collision scheme: base name → + display_name → + email. `DefaultSyncDir()` is the single entry point. The names it is given come from one place, `syncDirNames`, for a drive's own default (`defaultSyncDir`) and for the other drives' collision list (`otherSyncDirs`) alike: the account's org and display names from the catalog, and for a shared drive, which has no account record of its own, its section's `display_name` (what `drive add` writes), so a shared drive with a `display_name` and no `sync_dir` is `~/OneDrive-Shared/<display_name>` both for itself and for the others (`TestDefaultSyncDir_ASharedDriveIsOneFolderForItselfAndForTheOthers`). The refusal of a configured drive missing from the catalog names the config file the load was given, which `--config` can make any file (`TestLoadValidatedState_TheMissingDriveRefusalNamesTheConfigGiven`).
+Default sync directories are computed deterministically from the canonical ID + cached metadata using a two-level collision scheme: base name → + display_name → + email. `chooseDefaultSyncDir()` is the single entry point. The names it is given come from one place, `syncDirNames`, for a drive's own default (`defaultSyncDir`) and for the other drives' collision list (`otherSyncDirs`) alike: the account's org and display names from the catalog, and for a shared drive, which has no account record of its own, its section's `display_name` (what `drive add` writes), so a shared drive with a `display_name` and no `sync_dir` is `~/OneDrive-Shared/<display_name>` both for itself and for the others (`TestDefaultSyncDir_ASharedDriveIsOneFolderForItselfAndForTheOthers`). The refusal of a configured drive missing from the catalog names the config file the load was given, which `--config` can make any file (`TestLoadValidatedState_TheMissingDriveRefusalNamesTheConfigGiven`).
 
 ## Token Resolution
 

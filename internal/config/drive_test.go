@@ -604,25 +604,34 @@ func TestMatchDrive_NoDrives_NoSelector_NoTokens_SuggestsLogin(t *testing.T) {
 	assert.Contains(t, err.Error(), "login")
 }
 
-// --- collectOtherSyncDirs ---
+// --- otherSyncDirs ---
 
-func TestCollectOtherSyncDirs_Empty(t *testing.T) {
+// readOtherSyncDirs is otherSyncDirs with the names of the stored catalog.
+func readOtherSyncDirs(t *testing.T, cfg *Config, excludeID driveid.CanonicalID) []string {
+	t.Helper()
+	catalog, err := LoadCatalog()
+	require.NoError(t, err)
+
+	return otherSyncDirs(cfg, catalog, excludeID)
+}
+
+func TestOtherSyncDirs_Empty(t *testing.T) {
 	cfg := DefaultConfig()
-	dirs := CollectOtherSyncDirs(cfg, driveid.MustCanonicalID("personal:a@b.com"), testLogger(t))
+	dirs := readOtherSyncDirs(t, cfg, driveid.MustCanonicalID("personal:a@b.com"))
 	assert.Empty(t, dirs)
 }
 
-func TestCollectOtherSyncDirs_ExcludesSelf(t *testing.T) {
+func TestOtherSyncDirs_ExcludesSelf(t *testing.T) {
 	cfg := DefaultConfig()
 	selfID := driveid.MustCanonicalID("personal:self@example.com")
 	cfg.Drives[selfID] = Drive{SyncDir: "~/OneDrive"}
 	cfg.Drives[driveid.MustCanonicalID("business:other@contoso.com")] = Drive{SyncDir: "~/Work"}
 
-	dirs := CollectOtherSyncDirs(cfg, selfID, testLogger(t))
+	dirs := readOtherSyncDirs(t, cfg, selfID)
 	assert.Equal(t, []string{"~/Work"}, dirs)
 }
 
-func TestCollectOtherSyncDirs_ComputesBaseForEmptySyncDir(t *testing.T) {
+func TestOtherSyncDirs_ComputesBaseForEmptySyncDir(t *testing.T) {
 	setTestDataDir(t) // isolated HOME
 
 	cfg := DefaultConfig()
@@ -630,12 +639,12 @@ func TestCollectOtherSyncDirs_ComputesBaseForEmptySyncDir(t *testing.T) {
 	cfg.Drives[selfID] = Drive{SyncDir: "~/OneDrive"}
 	cfg.Drives[driveid.MustCanonicalID("business:alice@contoso.com")] = Drive{} // no sync_dir
 
-	dirs := CollectOtherSyncDirs(cfg, selfID, testLogger(t))
+	dirs := readOtherSyncDirs(t, cfg, selfID)
 	// Without a catalog account entry, business defaults to "~/OneDrive - Business" via baseSyncDir.
 	assert.Contains(t, dirs, "~/OneDrive - Business")
 }
 
-func TestCollectOtherSyncDirs_WithCatalogAccount(t *testing.T) {
+func TestOtherSyncDirs_WithCatalogAccount(t *testing.T) {
 	dataDir := setTestDataDir(t)
 
 	bizCID := driveid.MustCanonicalID("business:alice@contoso.com")
@@ -652,7 +661,7 @@ func TestCollectOtherSyncDirs_WithCatalogAccount(t *testing.T) {
 	cfg.Drives[selfID] = Drive{SyncDir: "~/OneDrive"}
 	cfg.Drives[bizCID] = Drive{} // no sync_dir
 
-	dirs := CollectOtherSyncDirs(cfg, selfID, testLogger(t))
+	dirs := readOtherSyncDirs(t, cfg, selfID)
 	// With org_name from the catalog account, business resolves to "~/OneDrive - Contoso Ltd".
 	assert.Contains(t, dirs, "~/OneDrive - Contoso Ltd")
 }
@@ -672,21 +681,21 @@ func TestDefaultSyncDir_ASharedDriveIsOneFolderForItselfAndForTheOthers(t *testi
 	cfg.Drives[sharedCID] = Drive{DisplayName: "Team Plans"}
 
 	own := EffectiveSyncDir(cfg, sharedCID, "", testLogger(t))
-	others := CollectOtherSyncDirs(cfg, personalCID, testLogger(t))
+	others := readOtherSyncDirs(t, cfg, personalCID)
 
 	require.Len(t, others, 1)
 	assert.Equal(t, ExpandTilde("~/OneDrive-Shared/Team Plans"), own)
 	assert.Equal(t, own, ExpandTilde(others[0]))
 }
 
-func TestCollectOtherSyncDirs_SkipsEmptyBaseName(t *testing.T) {
+func TestOtherSyncDirs_SkipsEmptyBaseName(t *testing.T) {
 	setTestDataDir(t)
 
 	cfg := DefaultConfig()
 	selfID := driveid.MustCanonicalID("personal:self@example.com")
 	cfg.Drives[selfID] = Drive{SyncDir: "~/OneDrive"}
 
-	dirs := CollectOtherSyncDirs(cfg, selfID, testLogger(t))
+	dirs := readOtherSyncDirs(t, cfg, selfID)
 	assert.Empty(t, dirs)
 }
 
@@ -730,7 +739,7 @@ func TestResolveAccountNames_NoFallback(t *testing.T) {
 	assert.Empty(t, displayName, "display_name should be empty without a catalog account entry")
 }
 
-func TestCollectOtherSyncDirs_NoFallback(t *testing.T) {
+func TestOtherSyncDirs_NoFallback(t *testing.T) {
 	dataDir := setTestDataDir(t)
 	cid := driveid.MustCanonicalID("business:noprofile@example.com")
 
@@ -742,7 +751,7 @@ func TestCollectOtherSyncDirs_NoFallback(t *testing.T) {
 	cfg.Drives[selfID] = Drive{SyncDir: "~/OneDrive"}
 	cfg.Drives[cid] = Drive{} // no sync_dir, no catalog account entry
 
-	dirs := CollectOtherSyncDirs(cfg, selfID, testLogger(t))
+	dirs := readOtherSyncDirs(t, cfg, selfID)
 	// Without a catalog account entry, business defaults to "~/OneDrive - Business" via baseSyncDir.
 	assert.Contains(t, dirs, "~/OneDrive - Business")
 }
