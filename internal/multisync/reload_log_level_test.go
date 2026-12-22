@@ -7,8 +7,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/tonimelisma/onedrive-go/internal/config"
 	syncengine "github.com/tonimelisma/onedrive-go/internal/sync"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 )
@@ -57,4 +59,29 @@ func TestOrchestrator_Reload_AppliesTheConfigLogLevel(t *testing.T) {
 	}, eventWait, 10*time.Millisecond, "the reload did not hand the new log_level over")
 
 	stopWatch(t, cancel, done)
+}
+
+// Validates: R-2.8.1
+//
+// A reload that is rejected leaves the log level alone too, also when the
+// config reads well and only its drives cannot be run.
+func TestOrchestrator_Reload_ARejectedConfigLeavesTheLogLevelAlone(t *testing.T) {
+	rd := testStandaloneMount(t, "personal:rejected@example.com", "Rejected")
+	cfg := testOrchestratorConfigWithPath(t, writeTestConfig(t, rd.CanonicalID), rd)
+	before := cfg.Holder.Config()
+	var applied []string
+	cfg.ApplyLogLevel = func(level string) { applied = append(applied, level) }
+	cfg.ReloadStandaloneMounts = func(*config.Config) (StandaloneMountSelection, error) {
+		return StandaloneMountSelection{Mounts: []StandaloneMountConfig{{}}}, nil
+	}
+	orch := NewOrchestrator(cfg)
+
+	err := orch.reload(t.Context(), syncdomain.SyncBidirectional, syncengine.WatchOptions{},
+		map[mountID]*watchRunner{}, make(chan watchRunnerEvent, 1), newParentChildWorkSnapshots())
+
+	require.Error(t, err)
+	assert.Empty(t, applied)
+	assert.Same(t, before, orch.cfg.Holder.Config())
+	require.Len(t, orch.cfg.StandaloneMounts, 1)
+	assert.Equal(t, rd.CanonicalID, orch.cfg.StandaloneMounts[0].CanonicalID)
 }

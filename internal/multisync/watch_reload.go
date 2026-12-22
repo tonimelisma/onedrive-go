@@ -30,7 +30,7 @@ func (o *Orchestrator) reload(
 	startedAt := o.clockNow()
 	o.emitWatchLifecycle(WatchLifecycleEvent{Phase: WatchReloading}, nil, nil)
 
-	newCfg, newSelection, err := o.loadReloadSelection(ctx)
+	newCfg, newSelection, newMounts, err := o.prepareReload(ctx, childWork)
 	if err != nil {
 		o.logger.Warn("Couldn't reload the config; keeping the previous settings",
 			slog.Any("error", err),
@@ -40,29 +40,13 @@ func (o *Orchestrator) reload(
 		return err
 	}
 
-	oldCfg := o.cfg.Holder.Config()
-	oldMounts := o.cfg.StandaloneMounts
-	oldStartup := o.cfg.InitialStartupResults
-	o.logReloadSelection(oldCfg, newCfg, oldMounts, newSelection)
+	o.logReloadSelection(o.cfg.Holder.Config(), newCfg, o.cfg.StandaloneMounts, newSelection)
 	o.cfg.Holder.Update(newCfg)
 	o.cfg.StandaloneMounts = newSelection.Mounts
 	o.cfg.InitialStartupResults = newSelection.StartupResults
 	o.cfg.Runtime.FlushTokenCache()
 	if o.cfg.ApplyLogLevel != nil {
 		o.cfg.ApplyLogLevel(newCfg.LogLevel)
-	}
-
-	newMounts, err := o.buildRuntimeWorkSet(ctx, newSelection.Mounts, newSelection.StartupResults, childWork)
-	if err != nil {
-		o.cfg.Holder.Update(oldCfg)
-		o.cfg.StandaloneMounts = oldMounts
-		o.cfg.InitialStartupResults = oldStartup
-		o.cfg.Runtime.FlushTokenCache()
-		o.logger.Warn("Couldn't reload the config; keeping the previous settings",
-			slog.Any("error", err),
-		)
-		o.emitWatchLifecycle(WatchLifecycleEvent{Phase: WatchReloaded, Reload: ReloadKeptPreviousSettings, Err: err}, nil, nil)
-		return err
 	}
 	// The user asked for the config to be applied now, so drives waiting out
 	// a restart backoff get their next attempt immediately.
@@ -126,23 +110,31 @@ func (o *Orchestrator) logReloadSelection(
 	o.logger.Debug("applying the reloaded config", attrs...)
 }
 
-// loadReloadSelection reads the config file, clears expired timed pauses in
-// it, and compiles the drive selection it describes.
-func (o *Orchestrator) loadReloadSelection(ctx context.Context) (*config.Config, StandaloneMountSelection, error) {
+// prepareReload reads the config file, clears expired timed pauses in it, and
+// compiles the drive selection it describes and the mounts to run for it. It
+// does everything of a reload that can fail before the running sync changes,
+// so a rejected config leaves nothing of itself behind.
+func (o *Orchestrator) prepareReload(
+	ctx context.Context, childWork *parentChildWorkSnapshots,
+) (*config.Config, StandaloneMountSelection, *runtimeWorkSet, error) {
 	newCfg, err := config.LoadOrDefault(o.cfg.Holder.Path(), o.logger)
 	if err != nil {
-		return nil, StandaloneMountSelection{}, fmt.Errorf("loading config for reload: %w", err)
+		return nil, StandaloneMountSelection{}, nil, fmt.Errorf("loading config for reload: %w", err)
 	}
 
 	config.ClearExpiredPauses(ctx, o.cfg.Holder.Path(), newCfg, o.clockNow(), o.logger)
 
 	if o.cfg.ReloadStandaloneMounts == nil {
-		return nil, StandaloneMountSelection{}, errors.New("standalone mount reload compiler is required")
+		return nil, StandaloneMountSelection{}, nil, errors.New("standalone mount reload compiler is required")
 	}
-	newSelection, err := o.cfg.ReloadStandaloneMounts(newCfg)
+	selection, err := o.cfg.ReloadStandaloneMounts(newCfg)
 	if err != nil {
-		return nil, StandaloneMountSelection{}, fmt.Errorf("compiling standalone mounts after reload: %w", err)
+		return nil, StandaloneMountSelection{}, nil, fmt.Errorf("compiling standalone mounts after reload: %w", err)
+	}
+	mounts, err := o.buildRuntimeWorkSet(ctx, selection.Mounts, selection.StartupResults, childWork)
+	if err != nil {
+		return nil, StandaloneMountSelection{}, nil, fmt.Errorf("building the mounts to run after reload: %w", err)
 	}
 
-	return newCfg, newSelection, nil
+	return newCfg, selection, mounts, nil
 }
