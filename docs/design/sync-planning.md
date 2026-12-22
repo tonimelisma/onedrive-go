@@ -1191,7 +1191,14 @@ of shape 12 were that (from the held start, `rm p` on either side while
 OneDrive moved `p/f` into `X2`); they converge now. The check also counts a duplicate now (shape 12). And a remote folder
 create, here or on OneDrive, wrote its row at its path beside the row its
 item had elsewhere, where the store's upsert keys the row by item ID and
-moves it; the plan made the same folder again on the next pass.
+moves it; the plan made the same folder again on the next pass. The planner
+model creates on OneDrive as the executor does (`ResolveParentID`): an upload
+of a new file or a folder made there lands in the item the baseline has at
+the parent path, wherever OneDrive holds it now, and a parent gone from
+OneDrive refuses it. Made at its literal path instead, under a parent OneDrive
+had moved away, the folder was out of reach of every later move into it, as
+"destination parent is missing" (planner seeds 3753328 and 3910832,
+`TestPMState_ACreateOnOneDriveGoesIntoTheParentsItem`).
 
 1. A rotation through nesting made on OneDrive (no runs left).
    One entry moves into a folder, which then takes the entry's old path
