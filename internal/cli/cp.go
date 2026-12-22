@@ -147,11 +147,12 @@ func runCp(cmd *cobra.Command, args []string, force bool) error {
 	// With --force, an existing destination is set aside, not deleted, until
 	// the copy has completed.
 	var resourceID string
+	displayDest := moveTargetPath(destPath, dest)
 	if force {
 		hintAboutLeftoverAside(ctx, cc, session, destPath, dest)
 	}
 
-	err = replaceDestination(ctx, cc, session, moveTargetPath(destPath, dest), dest, time.Now(), func() error {
+	err = replaceDestination(ctx, cc, session, displayDest, dest, time.Now(), func() error {
 		copyResult, copyErr := session.CopyItem(ctx, sourceItem.ID, dest.parentID, dest.newName)
 		if copyErr != nil {
 			return newRemoteOpError("copying", sourcePath, copyErr)
@@ -166,21 +167,17 @@ func runCp(cmd *cobra.Command, args []string, force bool) error {
 
 	applySourceMtime(ctx, cc, session, sourceItem, resourceID)
 
-	displayDest := destPath
-	if dest.destIsDir {
-		displayDest = joinDisplayPath(destPath, dest.newName)
-	}
 	cc.Logger.Debug("cp complete", "source", sourcePath, "dest", displayDest, "item_id", resourceID)
 
 	if cc.Flags.JSON {
 		return writeJSONDocument(cc.Output(), cpJSONOutput{
-			Source:      sourcePath,
+			Source:      printedRemotePath(sourcePath),
 			Destination: displayDest,
 			ID:          resourceID,
 		})
 	}
 
-	cc.Statusf("Copied %s → %s\n", sourcePath, displayDest)
+	cc.Statusf("Copied %s → %s\n", printedRemotePath(sourcePath), displayDest)
 
 	return nil
 }

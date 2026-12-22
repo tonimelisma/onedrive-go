@@ -182,18 +182,6 @@ func TestIsNoOpMove(t *testing.T) {
 	}
 }
 
-func TestNoOpMoveProducesOutput(t *testing.T) {
-	// When a move is a no-op, the command should still produce status output.
-	t.Parallel()
-
-	var buf bytes.Buffer
-	cc := &CLIContext{Logger: slog.New(slog.DiscardHandler), StatusWriter: &buf}
-
-	// Simulate a no-op move output.
-	require.NoError(t, emitMoveResult(cc, "file.txt", "file.txt", "item-1"))
-	assert.Contains(t, buf.String(), "file.txt")
-}
-
 func TestMvJSONOutput_Serialization(t *testing.T) {
 	out := mvJSONOutput{
 		Source:      "/docs/report.pdf",

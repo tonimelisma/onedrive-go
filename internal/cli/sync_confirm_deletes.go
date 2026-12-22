@@ -139,7 +139,7 @@ func writeHeldSets(cc *CLIContext, sets []drivesHeldSet) error {
 				}
 				break
 			}
-			if err := writef(cc.Output(), "  %s (%s)\n", set.held[j].Path, heldDeleteSideText(set.held[j].Side)); err != nil {
+			if err := writef(cc.Output(), "  %s (%s)\n", printableName(set.held[j].Path), heldDeleteSideText(set.held[j].Side)); err != nil {
 				return err
 			}
 		}

@@ -171,13 +171,13 @@ func isNoOpMove(dest destInfo, sourceParentID, sourceName string) bool {
 func emitMoveResult(cc *CLIContext, sourcePath, displayDest, itemID string) error {
 	if cc.Flags.JSON {
 		return writeJSONDocument(cc.Output(), mvJSONOutput{
-			Source:      sourcePath,
+			Source:      printedRemotePath(sourcePath),
 			Destination: displayDest,
 			ID:          itemID,
 		})
 	}
 
-	cc.Statusf("Moved %s → %s\n", sourcePath, displayDest)
+	cc.Statusf("Moved %s → %s\n", printedRemotePath(sourcePath), displayDest)
 
 	return nil
 }
@@ -227,7 +227,7 @@ func runMv(cmd *cobra.Command, args []string, force bool) error {
 	if isNoOpMove(dest, sourceItem.ParentID, sourceItem.Name) {
 		logger.Debug("mv: no-op, source and dest are the same")
 
-		return emitMoveResult(cc, sourcePath, destPath, sourceItem.ID)
+		return emitMoveResult(cc, sourcePath, moveTargetPath(destPath, dest), sourceItem.ID)
 	}
 
 	// Determine what changed — MoveItem requires at least one of parentID or newName.
@@ -252,12 +252,13 @@ func runMv(cmd *cobra.Command, args []string, force bool) error {
 		replaced.existingID = ""
 	}
 
+	displayDest := moveTargetPath(destPath, dest)
 	var moved *graph.Item
 	if force {
 		hintAboutLeftoverAside(ctx, cc, session, destPath, dest)
 	}
 
-	err = replaceDestination(ctx, cc, session, moveTargetPath(destPath, dest), replaced, time.Now(), func() error {
+	err = replaceDestination(ctx, cc, session, displayDest, replaced, time.Now(), func() error {
 		var moveErr error
 		moved, moveErr = session.MoveItem(ctx, sourceItem.ID, moveParentID, moveName, sourceItem.ModifiedAt)
 		if moveErr != nil {
@@ -267,12 +268,6 @@ func runMv(cmd *cobra.Command, args []string, force bool) error {
 	})
 	if err != nil {
 		return err
-	}
-
-	// Build display destination from info we already have — no extra API call.
-	displayDest := destPath
-	if dest.destIsDir {
-		displayDest = joinDisplayPath(destPath, moved.Name)
 	}
 
 	if _, err := session.WaitPathVisible(ctx, displayDest); err != nil {
@@ -290,7 +285,7 @@ func moveTargetPath(destPath string, dest destInfo) string {
 		return joinDisplayPath(destPath, dest.newName)
 	}
 
-	return "/" + driveops.CleanRemotePath(destPath)
+	return printedRemotePath(destPath)
 }
 
 // isWithinRemotePath reports whether target is root or inside it, comparing
@@ -303,6 +298,13 @@ func isWithinRemotePath(target, root string) bool {
 	}
 
 	return namekey.OfPath(driveops.CleanRemotePath(target)).HasPrefix(namekey.OfPath(r))
+}
+
+// printedRemotePath is the one form in which the file commands print a remote
+// path, as text and under --json: cleaned, with one leading slash, whatever
+// form it was typed in.
+func printedRemotePath(remotePath string) string {
+	return "/" + driveops.CleanRemotePath(remotePath)
 }
 
 // joinDisplayPath names child inside the remote folder dir with the leading

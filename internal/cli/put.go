@@ -35,14 +35,6 @@ type putJSONOutput struct {
 	Size int64  `json:"size"`
 }
 
-// putPrintedPath is the one form in which put prints a remote path, in its
-// text line and under --json, for a single file and for each file of a
-// folder: the cleaned path with one leading slash, whatever form it was typed
-// in.
-func putPrintedPath(remotePath string) string {
-	return "/" + driveops.CleanRemotePath(remotePath)
-}
-
 type uploadParentResolver interface {
 	WaitPathVisible(ctx context.Context, remotePath string) (*graph.Item, error)
 }
@@ -124,13 +116,13 @@ func runPut(cmd *cobra.Command, args []string) error {
 
 	if cc.Flags.JSON {
 		return writeJSONDocument(cc.Output(), putJSONOutput{
-			Path: putPrintedPath(remotePath),
+			Path: printedRemotePath(remotePath),
 			ID:   visibleItem.ID,
 			Size: fi.Size(),
 		})
 	}
 
-	cc.Statusf("Uploaded %s (%s)\n", putPrintedPath(remotePath), humanunit.Size(fi.Size()))
+	cc.Statusf("Uploaded %s (%s)\n", printedRemotePath(remotePath), humanunit.Size(fi.Size()))
 
 	return nil
 }
@@ -187,7 +179,7 @@ func uploadFolder(
 	remoteRoot := driveops.CleanRemotePath(remotePath)
 	var doc folderTransferJSONOutput[putJSONOutput]
 	report := &folderTransferReport{cc: cc, verb: "Uploaded", noun: "upload", keepFile: func(file *driveops.TreeEvent) {
-		doc.Files = append(doc.Files, putJSONOutput{Path: putPrintedPath(remoteRoot + "/" + file.RelPath), ID: file.ItemID, Size: file.Size})
+		doc.Files = append(doc.Files, putJSONOutput{Path: printedRemotePath(remoteRoot + "/" + file.RelPath), ID: file.ItemID, Size: file.Size})
 	}}
 	summary, err := driveops.UploadTree(ctx, driveops.TreeUpload{
 		Folders: session,

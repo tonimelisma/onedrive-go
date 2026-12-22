@@ -84,6 +84,39 @@ func TestCpForce_SuccessReplacesAndKeepsSourceMtime(t *testing.T) {
 	}
 }
 
+// mv, cp and rm print a path in one form however it was typed: where the item
+// ended up, from the drive's root. A move of a file into the folder it is in
+// already changes nothing, and names the file, not the folder.
+//
+// Validates: R-1.4.3, R-1.7.1, R-1.8.1
+func TestFileCommands_PrintPathsInOneForm(t *testing.T) {
+	setTestDriveHome(t)
+
+	for _, tt := range []struct {
+		name string
+		cmd  func() *cobra.Command
+		args []string
+		want string
+	}{
+		{"mv", newMvCmd, []string{"b.txt", "c.txt"}, `"source": "/b.txt", "destination": "/c.txt"`},
+		{"mv into a folder", newMvCmd, []string{"b.txt", "docs/"}, `"source": "/b.txt", "destination": "/docs/b.txt"`},
+		{"mv where it is", newMvCmd, []string{"docs/a.txt", "docs"}, `"source": "/docs/a.txt", "destination": "/docs/a.txt"`},
+		{"cp", newCpCmd, []string{"b.txt", "c.txt"}, `"source": "/b.txt", "destination": "/c.txt"`},
+		{"rm", newRmCmd, []string{"b.txt"}, `"deleted": "/b.txt"`},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			cc, fake := jsonContractFileContext(t)
+			fake.addFile("b.txt", "b")
+			addFakeDocsWithA(fake, false)
+			cc.seams.cpAwaitCopy = fakeCopyFinishes(fake)
+
+			out, err := runDetachedLeaf(t, freshLeaf(t, tt.cmd()), cc, tt.args...)
+			require.NoError(t, err)
+			assert.Contains(t, strings.Join(strings.Fields(out), " "), tt.want)
+		})
+	}
+}
+
 // Validates: R-1.7.4
 func TestMv_RenameKeepsTheModificationTime(t *testing.T) {
 	setTestDriveHome(t)
