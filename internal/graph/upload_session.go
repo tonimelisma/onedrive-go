@@ -256,12 +256,9 @@ func (c *Client) ResumeUpload(
 		return nil, fmt.Errorf("graph: querying session for resume: %w", err)
 	}
 
-	if len(status.NextExpectedRanges) == 0 {
-		return nil, ErrUploadSessionComplete
-	}
-	resumeOffset, err := parseNextExpectedRangeStart(status.NextExpectedRanges)
+	resumeOffset, err := nextUploadOffset(status, totalSize)
 	if err != nil {
-		return nil, fmt.Errorf("graph: parsing resume offset from session status: %w: %w", ErrUploadSessionUnusable, err)
+		return nil, fmt.Errorf("graph: reading the resume offset from the session status: %w", err)
 	}
 
 	c.logger.Debug("resuming upload from offset",
@@ -285,6 +282,29 @@ func isSessionGone(err error) bool {
 	var graphErr *GraphError
 
 	return errors.As(err, &graphErr) && graphErr.StatusCode == http.StatusNotFound
+}
+
+// nextUploadOffset is the offset the session's status asks for next, of a
+// file of totalSize bytes. ErrUploadSessionComplete says that it asks for
+// none, or for the byte after the last one: everything is there.
+// ErrUploadSessionUnusable says that it names no byte of this file.
+func nextUploadOffset(status *UploadSessionStatus, totalSize int64) (int64, error) {
+	if len(status.NextExpectedRanges) == 0 {
+		return 0, ErrUploadSessionComplete
+	}
+	offset, err := parseNextExpectedRangeStart(status.NextExpectedRanges)
+	if err != nil {
+		return 0, fmt.Errorf("parsing nextExpectedRanges: %w: %w", ErrUploadSessionUnusable, err)
+	}
+	if offset == totalSize {
+		return 0, ErrUploadSessionComplete
+	}
+	if offset > totalSize {
+		return 0, fmt.Errorf("%w: nextExpectedRanges %d is past the end of the %d-byte file",
+			ErrUploadSessionUnusable, offset, totalSize)
+	}
+
+	return offset, nil
 }
 
 func parseNextExpectedRangeStart(ranges []string) (int64, error) {
