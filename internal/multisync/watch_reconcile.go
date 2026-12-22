@@ -135,9 +135,6 @@ func (o *Orchestrator) reconcileWatchRunnersForParent(
 	runnerEvents chan<- watchRunnerEvent,
 	childWork *parentChildWorkSnapshots,
 ) error {
-	if parentID == "" {
-		return o.reconcileWatchRunners(ctx, mode, opts, runners, runnerEvents, childWork)
-	}
 	parents, err := buildStandaloneMountSpecs(o.cfg.StandaloneMounts)
 	if err != nil {
 		o.warnParentReconcileFailure(parentID, err)
@@ -145,7 +142,7 @@ func (o *Orchestrator) reconcileWatchRunnersForParent(
 	}
 	var parent *mountSpec
 	for i := range parents {
-		if parents[i] != nil && parents[i].id() == parentID {
+		if parents[i].id() == parentID {
 			parent = parents[i]
 			break
 		}

@@ -207,9 +207,6 @@ func (o *Orchestrator) logWatchRunnerReturn(mount *mountSpec, generation uint64,
 // ignore anyway; blocking on a full channel instead would hold the
 // runner's done open while the loop waits for it.
 func sendWatchRunnerEvent(runnerCtx context.Context, runnerEvents chan<- watchRunnerEvent, event watchRunnerEvent) {
-	if runnerEvents == nil {
-		return
-	}
 	select {
 	case runnerEvents <- event:
 	case <-runnerCtx.Done():
@@ -378,11 +375,8 @@ func parentSnapshotEventIsCurrent(
 	runners map[mountID]*watchRunner,
 	childWork *parentChildWorkSnapshots,
 ) bool {
-	if event.mountID == "" || childWork == nil {
-		return false
-	}
 	wr := runners[event.mountID]
-	if wr == nil || wr.mount == nil || wr.mount.projectionKind() != MountProjectionStandalone {
+	if wr == nil || wr.mount.projectionKind() != MountProjectionStandalone {
 		return false
 	}
 	if wr.generation != event.generation {
@@ -412,7 +406,7 @@ func (o *Orchestrator) handleFinalDrainWatchRunnerEvent(
 	// Another shared folder's final drain ends in its own event: here it has
 	// no report, which reads as a failed one.
 	drained := slices.DeleteFunc(decisions.Mounts, func(mount *mountSpec) bool {
-		return mount == nil || mount.id() != event.mountID
+		return mount.id() != event.mountID
 	})
 	finalized, err := o.finalizeSuccessfulFinalDrainMounts(
 		ctx,
@@ -440,7 +434,7 @@ func (o *Orchestrator) handleFinalDrainWatchRunnerEvent(
 func watchParentAckers(runners map[mountID]*watchRunner) map[mountID]shortcutChildAckHandle {
 	ackers := make(map[mountID]shortcutChildAckHandle)
 	for id, runner := range runners {
-		if runner == nil || runner.mount == nil || runner.mount.projectionKind() != MountProjectionStandalone {
+		if runner.mount.projectionKind() != MountProjectionStandalone {
 			continue
 		}
 		if shortcutChildAckHandleIsZero(runner.parentAck) {

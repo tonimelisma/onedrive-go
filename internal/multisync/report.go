@@ -32,9 +32,6 @@ type MountIdentity struct {
 }
 
 func (id *MountIdentity) Label() string {
-	if id == nil {
-		return ""
-	}
 	if id.MountID != "" {
 		return id.MountID
 	}
@@ -46,10 +43,6 @@ func (id *MountIdentity) Label() string {
 }
 
 func (id *MountIdentity) IsStandalone() bool {
-	if id == nil {
-		return false
-	}
-
 	return id.ProjectionKind == MountProjectionStandalone && !id.CanonicalID.IsZero()
 }
 
@@ -174,7 +167,8 @@ type RunOnceResult struct {
 }
 
 // MountReport summarizes the result of a single mount's sync run.
-// Err and Report are mutually exclusive: when Err is set, Report is nil.
+// Report is nil when the run ended without one; a run that failed after its
+// sync finished has both.
 type MountReport struct {
 	SelectionIndex int
 	Identity       MountIdentity
@@ -188,7 +182,7 @@ type WatchStartupError struct {
 }
 
 func (e *WatchStartupError) Error() string {
-	if e == nil || e.Summary.StartupResultCount() == 0 {
+	if e.Summary.StartupResultCount() == 0 {
 		return "no drives could start syncing; run 'onedrive-go status' for details"
 	}
 	failures := e.Summary.SkippedResults()

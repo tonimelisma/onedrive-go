@@ -1,7 +1,6 @@
 package multisync
 
 import (
-	"errors"
 	"fmt"
 
 	"github.com/tonimelisma/onedrive-go/internal/localtrash"
@@ -16,10 +15,6 @@ import (
 // reservations are rebuilt by parent engines from their own sync stores, not
 // synthesized by multisync.
 func engineMountConfigForMount(mount *mountSpec, dataDir string) (*syncengine.EngineMountConfig, error) {
-	if mount == nil {
-		return nil, errors.New("mount is required")
-	}
-
 	cfg := &syncengine.EngineMountConfig{
 		MountID:                mount.id().String(),
 		DBPath:                 mount.statePath(),

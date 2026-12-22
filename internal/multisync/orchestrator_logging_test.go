@@ -272,7 +272,7 @@ func TestShortcutArtifactCleanup_LogsReasonAndOutcome(t *testing.T) {
 					ackRef:      testShortcutChildAckRef(t, "binding-"+tc.name),
 					localRoot:   filepath.Join(t.TempDir(), "Shortcut"),
 				}},
-			}, map[mountID]shortcutChildAckHandle{parent: mockShortcutChildAckHandle{ackCleanupFn: acknowledge}}, nil)
+			}, map[mountID]shortcutChildAckHandle{parent: mockShortcutChildAckHandle{ackCleanupFn: acknowledge}}, newParentChildWorkSnapshots())
 			require.ErrorIs(t, err, tc.removeErr)
 
 			tc.want.level = slog.LevelDebug

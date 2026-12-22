@@ -78,7 +78,7 @@ func TestWatchConfigReloadTriggers_FileEditsAndSIGHUP(t *testing.T) {
 	require.NoError(t, os.WriteFile(path, []byte("# v1\n"), 0o600))
 
 	ticks := make(chan time.Time)
-	triggers, stop := watchConfigReloadTriggers(t.Context(), configReloadWatch{path: path, ticks: ticks})
+	triggers, stop := watchConfigReloadTriggers(t.Context(), configReloadWatch{path: path, ticks: ticks, logger: synctest.TestLogger(t)})
 	defer stop()
 
 	requireNoTrigger(t, triggers, ticks)
@@ -115,6 +115,7 @@ func TestWatchConfigReloadTriggers_PollsOnItsIntervalWithoutInjectedTicks(t *tes
 	firstRead := make(chan struct{})
 	signalFirstRead := gosync.OnceFunc(func() { close(firstRead) })
 	triggers, stop := watchConfigReloadTriggers(t.Context(), configReloadWatch{
+		logger:   synctest.TestLogger(t),
 		path:     path,
 		interval: time.Millisecond,
 		readStamp: func(p string) configFileStamp {

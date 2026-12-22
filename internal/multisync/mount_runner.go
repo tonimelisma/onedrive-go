@@ -54,12 +54,8 @@ func (dr *MountRunner) run(ctx context.Context, fn func(context.Context) (*synce
 	return result
 }
 
-// debug records a step of this mount's run under its mount ID. A runner without
-// a logger records nothing.
+// debug records a step of this mount's run under its mount ID.
 func (dr *MountRunner) debug(message string, attrs ...any) {
-	if dr.logger == nil {
-		return
-	}
 	dr.logger.Debug(message, append([]any{slog.String("mount_id", dr.identity.Label())}, attrs...)...)
 }
 

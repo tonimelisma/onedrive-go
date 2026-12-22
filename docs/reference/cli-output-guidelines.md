@@ -13,8 +13,8 @@ POSIX Utility Syntax Guidelines and GNU Coding Standards (arguments, `--help`,
 `systemd.exec(5)` (`$JOURNAL_STREAM`),
 [12-factor logs](https://12factor.net/logs), and the XDG Base Directory spec.
 
-See [output-journeys-vs-abraunegg.md](output-journeys-vs-abraunegg.md) for how
-the current output measures against these rules, journey by journey.
+[Output by user journey](../research/2026-10-23-output-by-user-journey.md)
+measured the output of October 2026 against these rules, journey by journey.
 
 ## 1. Every journey must answer three questions
 

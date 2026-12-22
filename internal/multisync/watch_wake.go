@@ -86,13 +86,7 @@ const (
 // is when the wake last fired; a pause that outlived that reload is due
 // pauseExpiryRetry after it.
 func (o *Orchestrator) nextPauseExpiryDelay(lastFired time.Time) (time.Duration, bool) {
-	if o.cfg == nil || o.cfg.Holder == nil {
-		return 0, false
-	}
 	cfg := o.cfg.Holder.Config()
-	if cfg == nil {
-		return 0, false
-	}
 	var next time.Time
 	found := false
 	for cid := range cfg.Drives {

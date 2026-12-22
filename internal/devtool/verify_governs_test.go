@@ -304,16 +304,3 @@ func countRoutingTableRows(t *testing.T, guide string) int {
 
 	return rows
 }
-
-// Validates: R-6.10.5
-//
-// A repo without a routing table is not a defect for this check.
-func TestSpecGoverns_MissingRoutingTableIsNotAViolation(t *testing.T) {
-	t.Parallel()
-
-	f := newGovernsFixture(t)
-	f.writeGo(t, "internal/thing/thing.go", "package thing\n")
-	f.writeDoc(t, "thing.md", "# Thing\n\nGOVERNS: internal/thing/*.go\n")
-
-	require.NoError(t, f.run(t))
-}

@@ -474,9 +474,7 @@ func acknowledgeSuccessfulFinalDrains(
 ) ([]shortcutChildArtifactCleanup, error) {
 	mountByID := make(map[string]*mountSpec, len(mounts))
 	for _, mount := range mounts {
-		if mount != nil {
-			mountByID[mount.id().String()] = mount
-		}
+		mountByID[mount.id().String()] = mount
 	}
 	cleanups := make([]shortcutChildArtifactCleanup, 0, len(successful))
 	for _, result := range successful {

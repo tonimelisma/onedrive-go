@@ -346,19 +346,12 @@ func (o *Orchestrator) closeControlSocket(ctx context.Context, control *controlS
 
 // configPath is the config file a running watch reloads from.
 func (o *Orchestrator) configPath() string {
-	if o.cfg == nil || o.cfg.Holder == nil {
-		return ""
-	}
-
 	return o.cfg.Holder.Path()
 }
 
 func mountIDsForSpecs(mounts []*mountSpec) []string {
 	ids := make([]string, 0, len(mounts))
 	for i := range mounts {
-		if mounts[i] == nil {
-			continue
-		}
 		ids = append(ids, mounts[i].id().String())
 	}
 

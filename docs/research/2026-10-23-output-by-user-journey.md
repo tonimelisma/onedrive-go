@@ -1,7 +1,7 @@
 # Output by User Journey: onedrive-go vs abraunegg/onedrive
 
 Audit of what each client actually prints for each user journey, measured
-against [cli-output-guidelines.md](cli-output-guidelines.md).
+against [cli-output-guidelines.md](../reference/cli-output-guidelines.md).
 
 - **onedrive-go**: the code at #765 (pre-rewrite SHA), captured 2026-10-23 on a Linux host against a personal
   test account with 19 files (~300 MB), in an isolated

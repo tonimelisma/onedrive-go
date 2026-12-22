@@ -44,8 +44,7 @@ A map of every doc, one line each, saying what question it answers.
 - [Developer onboarding](reference/developer-onboarding.md): where the code is and how to
   work on it.
 - [Cloud development](reference/cloud-development.md): the cloud session environment.
-- [Graph API quirks](reference/graph-api-quirks.md) and
-  [Graph API surface](reference/graph-api-surface.md): what Graph really does, and what we use.
+- [Graph API quirks](reference/graph-api-quirks.md): what Graph really does.
 - [Live incidents](reference/live-incidents.md),
   [live recurring families](reference/live-recurring-families.md) and
   [live probes](reference/live-probes.md): live CI failures, their diagnosis, and direct Graph probes.
@@ -53,15 +52,15 @@ A map of every doc, one line each, saying what question it answers.
   [OneDrive filtering](reference/onedrive-filtering.md) and
   [OneDrive glossary](reference/onedrive-glossary.md): the service's model and vocabulary.
 - [CLI output guidelines](reference/cli-output-guidelines.md): how output is worded.
-- [Sync ecosystem](reference/sync-ecosystem.md) and
-  [output by user journey vs abraunegg/onedrive](reference/output-journeys-vs-abraunegg.md):
-  research on other clients.
+- [Sync ecosystem](reference/sync-ecosystem.md): how other clients work.
 - [Rearchitecture candidates](reference/rearchitecture-candidates.md): structural changes that would rule out whole defect classes.
 
 ### Research
 
 Dated records of analyses and measurements: what was found then, not current behavior.
 
+- [Output by user journey](research/2026-10-23-output-by-user-journey.md) (2026-10-23): what this
+  client and abraunegg/onedrive print, journey by journey.
 - [Mutation checks](research/2026-10-31-mutation-checks.md) (2026-10-31): whether each data-safety
   invariant's tests can see it.
 - [Graph throttling](research/2026-11-01-graph-throttling.md) (2026-11-01): limits, prior art and

@@ -593,32 +593,6 @@ func occupyControlSocket(t *testing.T, path string) (release func()) {
 	}
 }
 
-// Validates: R-2.1.5
-func TestRunOnce_DryRunBindsControlSocketBeforeEngineStartup(t *testing.T) {
-	rd := testStandaloneMount(t, "personal:dry-run-socket@example.com", "Dry Run")
-	cfg := testOrchestratorConfig(t, rd)
-	cfg.Runtime.TokenSourceFn = stubTokenSourceFn
-	cfg.ControlSocketPath = filepath.Join(synctest.ShortSocketDir(t), "control.sock")
-
-	releaseSocket := occupyControlSocket(t, cfg.ControlSocketPath)
-
-	orch := NewOrchestrator(cfg)
-	orch.engineFactory = func(context.Context, engineFactoryRequest) (engineRunner, error) {
-		require.Fail(t, "engine factory should not run when control socket is already owned")
-		return nil, assert.AnError
-	}
-
-	result := orch.RunOnce(t.Context(), syncdomain.SyncBidirectional, syncengine.RunOptions{DryRun: true})
-
-	require.Len(t, result.Startup.Results, 1)
-	var inUse *ControlSocketInUseError
-	require.ErrorAs(t, result.Startup.Results[0].Err, &inUse)
-	assert.Equal(t, MountStartupFatal, result.Startup.Results[0].Status)
-	assert.Empty(t, result.Reports)
-
-	releaseSocket()
-}
-
 // Validates: R-2.4
 func TestRunOnce_TwoMounts_OneFailsOneSucceeds(t *testing.T) {
 	rd1 := testStandaloneMount(t, "personal:fail@example.com", "Failing")
@@ -2614,31 +2588,38 @@ func TestRunOnce_ControlSocketBlocksWatchOwner(t *testing.T) {
 	require.NoError(t, result.Reports[0].Err)
 }
 
-// Validates: R-2.9.1
+// Validates: R-2.9.1, R-2.1.5
+//
+// A pass that finds the control socket taken builds no engine, a dry run
+// included.
 func TestRunOnce_BindsControlSocketBeforeEngineStartup(t *testing.T) {
-	rd := testStandaloneMount(t, "personal:owner-lock-first@example.com", "OwnerLockFirst")
-	setupXDGIsolation(t, rd.CanonicalID)
+	for name, opts := range map[string]syncengine.RunOptions{"a pass": {}, "a dry run": {DryRun: true}} {
+		t.Run(name, func(t *testing.T) {
+			rd := testStandaloneMount(t, "personal:owner-lock-first@example.com", "OwnerLockFirst")
+			setupXDGIsolation(t, rd.CanonicalID)
 
-	socketPath := filepath.Join(synctest.ShortSocketDir(t), "control.sock")
-	releaseSocket := occupyControlSocket(t, socketPath)
+			cfg := testOrchestratorConfig(t, rd)
+			cfg.ControlSocketPath = filepath.Join(synctest.ShortSocketDir(t), "control.sock")
+			cfg.Runtime.TokenSourceFn = stubTokenSourceFn
+			releaseSocket := occupyControlSocket(t, cfg.ControlSocketPath)
 
-	cfg := testOrchestratorConfig(t, rd)
-	cfg.ControlSocketPath = socketPath
-	cfg.Runtime.TokenSourceFn = stubTokenSourceFn
-	orch := NewOrchestrator(cfg)
-	orch.engineFactory = func(context.Context, engineFactoryRequest) (engineRunner, error) {
-		require.Fail(t, "engine factory should not run when control socket is already owned")
-		return nil, assert.AnError
+			orch := NewOrchestrator(cfg)
+			orch.engineFactory = func(context.Context, engineFactoryRequest) (engineRunner, error) {
+				assert.Fail(t, "engine factory should not run when control socket is already owned")
+				return nil, assert.AnError
+			}
+
+			result := orch.RunOnce(t.Context(), syncdomain.SyncBidirectional, opts)
+
+			require.Len(t, result.Startup.Results, 1)
+			var inUse *ControlSocketInUseError
+			require.ErrorAs(t, result.Startup.Results[0].Err, &inUse)
+			assert.Equal(t, MountStartupFatal, result.Startup.Results[0].Status)
+			assert.Empty(t, result.Reports)
+
+			releaseSocket()
+		})
 	}
-
-	result := orch.RunOnce(t.Context(), syncdomain.SyncBidirectional, syncengine.RunOptions{})
-
-	require.Len(t, result.Startup.Results, 1)
-	var inUse *ControlSocketInUseError
-	require.ErrorAs(t, result.Startup.Results[0].Err, &inUse)
-	assert.Equal(t, MountStartupFatal, result.Startup.Results[0].Status)
-
-	releaseSocket()
 }
 
 // Validates: R-2.9.1
