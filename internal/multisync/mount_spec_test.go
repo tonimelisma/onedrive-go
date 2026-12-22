@@ -448,3 +448,24 @@ func (m *mountSpec) expectedChildRootIdentity() *syncshortcut.ShortcutRootIdenti
 	}
 	return m.child.engine.LocalRootIdentity
 }
+
+// The shared folders of the second drive have the second drive's position,
+// in a set compiled for that drive alone as in the set of every drive.
+//
+// Validates: R-2.4.8
+func TestBuildRuntimeWorkForParentSnapshot_ASharedFolderHasItsDrivesPosition(t *testing.T) {
+	first := testStandaloneMount(t, "personal:first@example.com", "First")
+	second := testStandaloneMount(t, "personal:second@example.com", "Second")
+	orch := NewOrchestrator(testOrchestratorConfig(t, first, second))
+	parents, err := buildStandaloneMountSpecs([]StandaloneMountConfig{first, second})
+	require.NoError(t, err)
+	assembleRuntimeMountSet(parents, nil, nil)
+	child := testChildRecord(t, parents[1].id(), "binding-docs", "Shortcuts/Docs")
+
+	work, err := orch.buildRuntimeWorkForParentSnapshot(parents[1], processSnapshot(parents[1].id().String(), child))
+
+	require.NoError(t, err)
+	require.Len(t, work.Mounts, 2)
+	assert.Equal(t, 1, work.Mounts[0].selectionIndex())
+	assert.Equal(t, 1, work.Mounts[1].selectionIndex())
+}

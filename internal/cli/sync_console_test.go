@@ -527,14 +527,43 @@ func TestSyncConsole_MultiDriveNamesEachDrive(t *testing.T) {
 		Startup: multisync.StartupSelectionSummary{Results: []multisync.MountStartupResult{
 			{SelectionIndex: 0, DisplayName: "Work", Status: multisync.MountStartupFatal, Err: errors.New("boom")},
 			{SelectionIndex: 1, DisplayName: "Home", Status: multisync.MountStartupPaused},
-			{SelectionIndex: 2, DisplayName: "Family", Status: multisync.MountStartupRunnable},
+			{SelectionIndex: 2, Identity: multisync.MountIdentity{MountID: "family"}, DisplayName: "Family", Status: multisync.MountStartupRunnable},
 		}},
-		Reports: []*multisync.MountReport{{SelectionIndex: 2, Report: &syncengine.Report{}}},
+		Reports: []*multisync.MountReport{{SelectionIndex: 2, Identity: multisync.MountIdentity{MountID: "family"}, Report: &syncengine.Report{}}},
 	})
 
 	assert.Equal(t, "Work: Error: boom\n", errOut.String())
 	assert.Contains(t, out.String(), "Home: Skipped (paused).")
 	assert.Contains(t, out.String(), "Family: Up to date")
+}
+
+// A shared folder has its own lines: its result does not repeat under another
+// drive that has the same position in the selection.
+//
+// Validates: R-6.6.22
+func TestSyncConsole_ASharedFoldersResultIsPrintedOnceUnderItsOwnName(t *testing.T) {
+	t.Parallel()
+
+	personal := multisync.MountIdentity{MountID: "personal"}
+	work := multisync.MountIdentity{MountID: "work"}
+	shared := multisync.MountIdentity{MountID: "shared", ProjectionKind: multisync.MountProjectionChild}
+	c, out, _ := testSyncConsole()
+	c.Summary(multisync.RunOnceResult{
+		Startup: multisync.StartupSelectionSummary{Results: []multisync.MountStartupResult{
+			{SelectionIndex: 0, Identity: personal, DisplayName: "Personal", Status: multisync.MountStartupRunnable},
+			{SelectionIndex: 1, Identity: work, DisplayName: "Work", Status: multisync.MountStartupRunnable},
+			{SelectionIndex: 1, Identity: shared, DisplayName: "Team", Status: multisync.MountStartupRunnable},
+		}},
+		Reports: []*multisync.MountReport{
+			{SelectionIndex: 0, Identity: personal, Report: &syncengine.Report{}},
+			{SelectionIndex: 1, Identity: work, Report: &syncengine.Report{}},
+			{SelectionIndex: 1, Identity: shared, Report: &syncengine.Report{}},
+		},
+	})
+
+	for _, name := range []string{"Personal", "Work", "Team"} {
+		assert.Equal(t, 1, strings.Count(out.String(), name+": Up to date"), "%s in %q", name, out.String())
+	}
 }
 
 // Validates: R-6.6.20

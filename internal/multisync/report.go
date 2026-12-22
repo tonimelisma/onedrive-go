@@ -56,6 +56,9 @@ func (id *MountIdentity) IsStandalone() bool {
 // pass or watch runner actually runs. It keeps expected startup policy separate
 // from completed sync reports.
 type MountStartupResult struct {
+	// SelectionIndex is the drive's position in the selection; a shared
+	// folder has its drive's, so it orders results and names none
+	// (Identity.MountID does).
 	SelectionIndex int
 	Identity       MountIdentity
 	DisplayName    string

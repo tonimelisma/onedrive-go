@@ -74,7 +74,14 @@ func (o *Orchestrator) buildRuntimeWorkForParentSnapshot(
 	parentSnapshots := map[mountID]syncshortcut.ShortcutChildWorkSnapshot{
 		parentCopy.id(): syncshortcut.NormalizeShortcutChildWorkSnapshot(parentCopy.id().String(), snapshot),
 	}
-	return o.buildRuntimeWorkFromParentSnapshots([]*mountSpec{parentCopy}, parentSnapshots)
+	decisions, err := o.buildRuntimeWorkFromParentSnapshots([]*mountSpec{parentCopy}, parentSnapshots)
+	if err != nil {
+		return nil, err
+	}
+	// Compiled alone, the drive is number 0.
+	offsetRuntimeWorkSelectionIndexes(decisions, parent.selectionIndex())
+
+	return decisions, nil
 }
 
 func nextStartupSelectionIndex(results []MountStartupResult) int {
