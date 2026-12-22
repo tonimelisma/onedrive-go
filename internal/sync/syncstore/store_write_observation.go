@@ -254,6 +254,10 @@ func parentsFirst(window []*syncdomain.ObservedItem) []*syncdomain.ObservedItem 
 // transaction that parked it.
 const remoteParkMarker = ":park:"
 
+// sqlFirstParkedRemoteRow finds a row whose path starts with remoteParkMarker
+// (prefixBounds). Every observation commit runs it, so it seeks the path index.
+const sqlFirstParkedRemoteRow = `SELECT path FROM remote_state WHERE path >= ? AND path < ? LIMIT 1`
+
 func remoteParkPath(itemID string) string {
 	return remoteParkMarker + itemID
 }
@@ -384,10 +388,8 @@ func restoredParkPathTx(ctx context.Context, tx sqlTxRunner, p parkedRemoteRow, 
 // item has, and the item would read as gone from its real path.
 func requireNoParkedRemoteRowsTx(ctx context.Context, tx sqlTxRunner) error {
 	var parkedPath string
-	err := tx.QueryRowContext(ctx,
-		`SELECT path FROM remote_state WHERE substr(path, 1, length(?)) = ? COLLATE BINARY LIMIT 1`,
-		remoteParkMarker, remoteParkMarker,
-	).Scan(&parkedPath)
+	lo, hi := prefixBounds(remoteParkMarker)
+	err := tx.QueryRowContext(ctx, sqlFirstParkedRemoteRow, lo, hi).Scan(&parkedPath)
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
 		return nil
@@ -527,10 +529,8 @@ func forgetBaselineForReuploadTx(ctx context.Context, tx sqlTxRunner, item *sync
 	if itemType != syncdomain.ItemTypeFolder.String() {
 		return nil
 	}
-	prefix := basePath + "/"
-	if _, err := tx.ExecContext(ctx,
-		`DELETE FROM baseline WHERE substr(path, 1, length(?)) = ? COLLATE BINARY`, prefix, prefix,
-	); err != nil {
+	lo, hi := prefixBounds(basePath + "/")
+	if _, err := tx.ExecContext(ctx, `DELETE FROM baseline WHERE path >= ? AND path < ?`, lo, hi); err != nil {
 		return fmt.Errorf("syncstore: forgetting baseline below %s to re-upload: %w", basePath, err)
 	}
 
@@ -663,12 +663,11 @@ func (s *SyncStore) ForgetRemoteItem(ctx context.Context, itemID string) (err er
 // remote twins shadowed at the folder's own path: they are its siblings and
 // one of them takes the freed path (promoteRemoteTwinTx).
 func deleteRemoteStateSubtreeTx(ctx context.Context, tx sqlTxRunner, folderPath string) error {
-	descendantPrefix := folderPath + "/"
-	twinPrefix := folderPath + "/" + remoteTwinShadowMarker
+	lo, hi := prefixBounds(folderPath + "/")
+	twinLo, twinHi := prefixBounds(folderPath + "/" + remoteTwinShadowMarker)
 	if _, err := tx.ExecContext(ctx,
-		`DELETE FROM remote_state WHERE substr(path, 1, length(?)) = ? COLLATE BINARY
-			AND substr(path, 1, length(?)) != ? COLLATE BINARY`,
-		descendantPrefix, descendantPrefix, twinPrefix, twinPrefix,
+		`DELETE FROM remote_state WHERE path >= ? AND path < ? AND NOT (path >= ? AND path < ?)`,
+		lo, hi, twinLo, twinHi,
 	); err != nil {
 		return fmt.Errorf("syncstore: deleting remote_state below deleted folder %s: %w", folderPath, err)
 	}

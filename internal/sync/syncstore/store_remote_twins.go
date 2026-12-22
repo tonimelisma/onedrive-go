@@ -25,7 +25,8 @@ import (
 // shadow path below it, P + "/:twin:" + itemID, a segment no real stored name
 // can contain (':' is forbidden in OneDrive names, and local names with ':'
 // are rejected before upload), and so is its subtree. NUL would be the
-// obvious marker, but SQLite's length() and substr() stop at a NUL in TEXT. A remote_name_twin issue at P blocks
+// obvious marker, but SQLite's length() and substr(), which a subtree
+// re-path uses, stop at a NUL in TEXT. A remote_name_twin issue at P blocks
 // remote truth for P and everything below it (domain_truth_status.go), so neither
 // twin syncs, nothing under them is planned, and a baselined holder keeps its
 // baseline. When the holder is deleted or moves away, the lowest-ID twin is
@@ -35,6 +36,12 @@ import (
 
 // remoteTwinShadowMarker starts the stored segment of a shadowed twin.
 const remoteTwinShadowMarker = ":twin:"
+
+// sqlListRemoteTwinShadows lists the shadowed twins. Its condition is the
+// one of the partial index idx_remote_state_twin_shadows, literal included,
+// so SQLite reads the index: every observation commit runs it, and a scan of
+// remote_state made each window cost more the more the drive held.
+const sqlListRemoteTwinShadows = `SELECT path, '' FROM remote_state WHERE instr(path, '/` + remoteTwinShadowMarker + `') > 0`
 
 func remoteTwinShadowPath(holderPath, itemID string) string {
 	return holderPath + "/" + remoteTwinShadowMarker + itemID
@@ -104,10 +111,9 @@ func promoteRemoteTwinTx(ctx context.Context, tx sqlTxRunner, freedPath string) 
 		return err
 	}
 
-	prefix := freedPath + "/" + remoteTwinShadowMarker
+	lo, hi := prefixBounds(freedPath + "/" + remoteTwinShadowMarker)
 	rows, err := queryRemoteStatePairsTx(ctx, tx,
-		`SELECT item_id, path FROM remote_state WHERE substr(path, 1, length(?)) = ? COLLATE BINARY`,
-		prefix, prefix)
+		`SELECT item_id, path FROM remote_state WHERE path >= ? AND path < ?`, lo, hi)
 	if err != nil {
 		return fmt.Errorf("syncstore: listing remote twins below %s: %w", freedPath, err)
 	}
@@ -137,10 +143,11 @@ func promoteRemoteTwinTx(ctx context.Context, tx sqlTxRunner, freedPath string) 
 func keepRemoteTwinsAtHolderPathTx(ctx context.Context, tx sqlTxRunner, oldPath, newPath string) error {
 	from := newPath + "/" + remoteTwinShadowMarker
 	to := oldPath + "/" + remoteTwinShadowMarker
+	lo, hi := prefixBounds(from)
 	if _, err := tx.ExecContext(ctx,
 		`UPDATE remote_state SET path = ? || substr(path, length(?) + 1)
-		WHERE substr(path, 1, length(?)) = ? COLLATE BINARY`,
-		to, from, from, from); err != nil {
+		WHERE path >= ? AND path < ?`,
+		to, from, lo, hi); err != nil {
 		return fmt.Errorf("syncstore: keeping remote twins at %s: %w", oldPath, err)
 	}
 
@@ -150,8 +157,7 @@ func keepRemoteTwinsAtHolderPathTx(ctx context.Context, tx sqlTxRunner, oldPath,
 // reconcileRemoteTwinIssuesTx makes the remote_name_twin issues exactly the
 // holder paths that currently have shadowed twins.
 func (s *SyncStore) reconcileRemoteTwinIssuesTx(ctx context.Context, tx sqlTxRunner) error {
-	shadowRows, err := queryRemoteStatePairsTx(ctx, tx,
-		`SELECT path, '' FROM remote_state WHERE instr(path, ?) > 0`, "/"+remoteTwinShadowMarker)
+	shadowRows, err := queryRemoteStatePairsTx(ctx, tx, sqlListRemoteTwinShadows)
 	if err != nil {
 		return fmt.Errorf("syncstore: listing remote twins: %w", err)
 	}

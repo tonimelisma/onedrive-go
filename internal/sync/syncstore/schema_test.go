@@ -213,6 +213,7 @@ func TestApplySchema_CurrentGenerationWithAnotherShapeIsNotAGenerationMismatch(t
 func schemaFingerprintByGeneration() map[int]string {
 	return map[int]string{
 		30: "b4fc9a85d8878b55dc94b2548af3941ef962d87e37e7e6708502974a6c8dbfa9",
+		31: "76a0b8f4d00627f153cf0492a42f5232451d5c9c882a9004f9c71b337d2ecbaf",
 	}
 }
 
