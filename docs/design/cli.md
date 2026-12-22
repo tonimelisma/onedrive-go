@@ -146,7 +146,8 @@ tried again after a quarter of the limit.
 
 `log_file` can be any path the user chooses, so the directory it lands in may be
 shared -- a home logs directory, or a system one. Retention therefore deletes only the configured log file and its
-rotations, matched by name.
+rotations, the name followed by `.` and a number
+(`TestOpen_CleansOwnOldLogsOnly`).
 
 Deleting every `*.log` in that directory would remove files this program never
 created and knows nothing about. That is not retention; doing it quietly, on a
