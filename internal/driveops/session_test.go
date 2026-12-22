@@ -161,8 +161,7 @@ func TestSessionRuntime_NotLoggedIn(t *testing.T) {
 	}
 
 	_, err = p.InteractiveSession(mount)
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "login")
+	require.ErrorIs(t, err, graph.ErrNotLoggedIn)
 }
 
 func TestSessionRuntime_ZeroDriveID(t *testing.T) {
@@ -182,8 +181,9 @@ func TestSessionRuntime_ZeroDriveID(t *testing.T) {
 	}
 
 	_, err = p.InteractiveSession(mount)
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "doesn't know which OneDrive to use for test@example.com")
+	var unknown *UnknownDriveError
+	require.ErrorAs(t, err, &unknown)
+	assert.Equal(t, "test@example.com", unknown.AccountEmail)
 }
 
 // --- Token caching ---

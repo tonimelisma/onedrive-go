@@ -10,6 +10,7 @@ import (
 
 	"github.com/tonimelisma/onedrive-go/internal/config"
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
+	"github.com/tonimelisma/onedrive-go/internal/driveops"
 	"github.com/tonimelisma/onedrive-go/internal/graph"
 	"github.com/tonimelisma/onedrive-go/internal/multisync"
 	"github.com/tonimelisma/onedrive-go/internal/panicguard"
@@ -140,7 +141,14 @@ func TestFormatWatchStartupError_ExitStatusFollowsSharedCause(t *testing.T) {
 
 	assert.Equal(t, "Drive 0 could not start syncing: session: graph: not logged in",
 		startupErr(signIn).Error(), "the multisync summary text is unchanged")
-	assert.Equal(t, "session: graph: not logged in", formatWatchStartupError(startupErr(signIn)).Error())
+	assert.Equal(t, "session: graph: not logged in; run 'onedrive-go login' first", formatWatchStartupError(startupErr(signIn)).Error())
+
+	unknown := fmt.Errorf("session: %w", &driveops.UnknownDriveError{AccountEmail: "user@example.com"})
+	assert.Equal(t, "session: no OneDrive drive ID is recorded for user@example.com; "+
+		"run 'onedrive-go login --account user@example.com' to set it up again",
+		formatWatchStartupError(startupErr(unknown)).Error())
+	assert.Equal(t, "Error: onedrive-go doesn't know which OneDrive to use for user@example.com. "+
+		"Run 'onedrive-go login --account user@example.com' to set it up again.", commandErrorText(unknown, false))
 }
 
 // A panic the error carries survives the startup error's presentation: a
