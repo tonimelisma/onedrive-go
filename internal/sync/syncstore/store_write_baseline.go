@@ -587,15 +587,51 @@ func commitMove(
 			return nil, repathErr
 		}
 	}
-	if previousPath == "" || previousPath == o.Path {
-		return nil, nil
+	var dropped []droppedBaselineRow
+	if previousPath != "" && previousPath != o.Path {
+		movedRows, dropErr := dropPathClashesTx(ctx, tx, previousPath, o.Path)
+		if dropErr != nil {
+			return nil, dropErr
+		}
+		dropped = movedRows
+		if repathErr := repathSubtreeTx(ctx, tx, "baseline", previousPath, o.Path); repathErr != nil {
+			return nil, repathErr
+		}
 	}
-	dropped, err := dropPathClashesTx(ctx, tx, previousPath, o.Path)
+
+	madeAtSource, err := rowsMadeAtALocalMoveSource(ctx, tx, o, previousPath)
+	if err != nil || !madeAtSource {
+		return dropped, err
+	}
+	movedRows, err := dropPathClashesTx(ctx, tx, o.OldPath, o.Path)
 	if err != nil {
 		return nil, err
 	}
 
-	return dropped, repathSubtreeTx(ctx, tx, "baseline", previousPath, o.Path)
+	return append(dropped, movedRows...), repathSubtreeTx(ctx, tx, "baseline", o.OldPath, o.Path)
+}
+
+// rowsMadeAtALocalMoveSource reports whether a folder's local move must also
+// carry the baseline rows below its source on this computer, o.OldPath, when
+// that is not where its own row was. Such rows were committed by work this
+// plan did in the folder where it sat here before the move (a create made at
+// the folder's local path while OneDrive's nesting moves it back): they are in
+// the folder, and stay at a path nothing has once it moves. Left there, they
+// put the folder's new children below another folder in the baseline. The
+// rows follow only when no other item has a row at o.OldPath itself, so the
+// rows below it can be no other folder's.
+func rowsMadeAtALocalMoveSource(
+	ctx context.Context, tx sqlTxRunner, o *syncdomain.BaselineMutation, previousPath string,
+) (bool, error) {
+	if o.Action != syncdomain.ActionLocalMove || o.OldPath == previousPath {
+		return false, nil
+	}
+	occupant, err := baselineOccupantAtTx(ctx, tx, o.OldPath)
+	if err != nil {
+		return false, err
+	}
+
+	return occupant == "" || occupant == o.ItemID, nil
 }
 
 // droppedBaselineRow is a baseline row a folder's move left without a path:

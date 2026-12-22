@@ -62,6 +62,7 @@ the product fix and the broader tests named, not on a dedicated test.
 
 | Incident | Title | Status | Classification | Last seen | Recurring |
 | --- | --- | --- | --- | --- | --- |
+| LI-20261221-21 | A folder made in a folder whose move here was undone kept its baseline row where the folder had been | fixed | product bug | 2026-12-21 | no |
 | LI-20261221-20 | A file OneDrive made in a folder whose move here was undone waited for the folder it would later sit beside | fixed | product bug | 2026-12-21 | no |
 | LI-20261221-19 | A file OneDrive made where a file moved away here was planned for deletion with its folder | fixed | product bug | 2026-12-21 | no |
 | LI-20261221-13 | A synced file whose move failed was copied when a folder took its old path | fixed | product bug | 2026-12-21 | no |
@@ -147,6 +148,29 @@ the product fix and the broader tests named, not on a dedicated test.
 | LI-20260405-03 | Websocket watch tests timed websocket assertions before the steady-state subtree was ready | mitigated | test bug | 2026-04-24 | yes |
 | LI-20260405-02 | Stale root-level E2E artifacts inflated bootstrap and polluted live drives | fixed | test bug | 2026-04-05 | yes |
 | LI-20260403-01 | Live Graph metadata requests stalled before response headers | mitigated | graph quirk | 2026-04-05 | yes |
+
+## LI-20261221-21: A folder made in a folder whose move here was undone kept its baseline row where the folder had been
+
+- Seen: planner seeds 4250291 and 3713008 of `TestPlannerModel_RandomTriplesConverge`
+  in Linux seed sweeps of 2026-12-21: "local and OneDrive differ" after a
+  pass that planned nothing, OneDrive's move of a folder waiting every pass.
+- Evidence: the model's baseline after the first pass held the new folder's
+  row at `e/d/a.txt` while `d` was back at `d` here, so OneDrive's move of `e`
+  into `d/a.txt/d` read as a move of `e` into its own subtree.
+- Cause: here `d` moved into `e` (and the file at `d/a.txt` moved out), while
+  OneDrive replaced `d/a.txt` with a folder and moved `e` into it. OneDrive's
+  nesting is kept, so `d` moves back, and the new folder is made in `d` where
+  it sits here at first, `e/d/a.txt`, and committed there. `commitMove`
+  re-pathed only the rows below the folder's previous baseline path, `d`,
+  where its row already was.
+- Fix: a local move also carries the rows below its source here when no other
+  item has a row there (`rowsMadeAtALocalMoveSource`;
+  `TestCommitMutation_LocalMoveCarriesRowsMadeBelowItsSource`,
+  `TestRunOnce_AFolderMadeInAFolderMovingBackFollowsIt`,
+  `TestPlannerPairs_AFolderMadeInAFolderMovingBackFollowsIt`,
+  `TestPlannerModel_AFolderMadeInAFolderMovingBackFollowsIt`). The planner
+  model and the pair harness, which keep the baseline as the store commits
+  it, follow the same rule.
 
 ## LI-20261221-20: A file OneDrive made in a folder whose move here was undone waited for the folder it would later sit beside
 

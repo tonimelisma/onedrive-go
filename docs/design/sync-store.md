@@ -173,7 +173,7 @@ and every other significant type in the tree already matched its own name
 | A successful upload, download, folder create or move without a remote item ID is refused, because `item_id` is the baseline's primary key (R-2.5.7). | `TestCommitMutation_EmptyItemIDFails` |
 | A content change a verified local delete proved clears that baseline row's stored change time and nothing else, in the database and in the cache, so the next scan reads the file instead of trusting the row (`ForgetBaselineLocalCtime`, R-2.2.4, R-6.2.4). | `TestSyncStore_ForgetBaselineLocalCtime_ClearsOnlyTheChangeTime` |
 | A conflict copy of a synced file ends its baseline row, in the database and in the cache, only when the row recorded that file by its identity (R-2.3.5). | `TestCommitMutation_AConflictCopyEndsTheRowOfTheFileItWas` |
-| A folder move re-paths its subtree's baseline rows in the move transaction and in the cache. | `TestCommitMutation_FolderMoveRepathsSubtree`, `TestRunOnce_LocalFolderMoveSurvivesFolderETagChurn` |
+| A folder move re-paths its subtree's baseline rows in the move transaction and in the cache, a local move also the rows made below its source here. | `TestCommitMutation_FolderMoveRepathsSubtree`, `TestCommitMutation_LocalMoveCarriesRowsMadeBelowItsSource`, `TestRunOnce_LocalFolderMoveSurvivesFolderETagChurn` |
 | A folder move whose rows meet another item's rows at their new paths keeps, at each such path, the row of the item OneDrive holds there, else the one recorded there, and drops the other. | `TestCommitMutation_FolderMoveOntoARowAlreadyAtTheNewPath`, `TestCommitMutation_FolderMoveOntoAFolderRowAlreadyAtTheNewPath`, `TestModel_KeptSeedsConverge` |
 | Local filesystem identity is persisted as generic truth for files and directories in `local_state` and `baseline`, allowing local move detection without shortcut-specific sibling scans; a full scan backfills identity onto baseline rows that predate it when the item is provably unchanged. | `TestReplaceLocalState_PersistsFilesystemIdentity`, `TestReplaceLocalState_BackfillsBaselineIdentityForUnchangedItems`, `TestRunOnce_LegacyFolderBaselineGainsIdentityAndMovesAsOne`, `TestCommitMutation_PersistsLocalFilesystemIdentity`, `TestQueryReconciliationState_LocalFolderMoveUsesFilesystemIdentity` |
 | A full local snapshot is applied as a diff: only changed, added and removed `local_state` rows are written, the call reports whether anything changed, and an already-complete local-truth marker is not rewritten, so an idle watch safety scan writes no rows; restoring complete truth after a suspect marker counts as a change. | `TestReplaceLocalState_UnchangedSnapshotWritesNoRows`, `TestReplaceLocalState_WritesOnlyTheDifference`, `TestReplaceLocalState_RestoringCompleteTruthReportsChange` |
@@ -426,7 +426,16 @@ not. Move outcomes publish only observed or proven local facts (R-2.17.3).
 A folder move commits its whole subtree: `commitMove` re-paths every baseline
 row below the old folder path in the same transaction (and, for a
 local-origin move that just moved the remote subtree, the `remote_state` rows
-too), then rebuilds the baseline cache. A row that follows its folder can meet
+too), then rebuilds the baseline cache. A local move also carries the rows
+below its source on this computer when that is not where the folder's own row
+was (`rowsMadeAtALocalMoveSource`): a folder moved here whose move is undone
+for OneDrive's nesting has its row at the path it returns to, and what the
+plan made in it first was committed where it sat here. Left there, such a row
+put a folder OneDrive made below the folder OneDrive then moved into it, and
+that move waited on every pass (planner seeds 4250291 and 3713008,
+`TestCommitMutation_LocalMoveCarriesRowsMadeBelowItsSource`,
+`TestRunOnce_AFolderMadeInAFolderMovingBackFollowsIt`). Rows below a source
+another item has a row at are that item's, and stay. A row that follows its folder can meet
 another item's row at its new path: the folder reached the path on both sides
 before its own row did, and an item OneDrive made there meanwhile was already
 synced. `path` is unique, so one of the two rows goes, in the same transaction

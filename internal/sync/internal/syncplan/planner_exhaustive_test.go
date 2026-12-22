@@ -1191,6 +1191,15 @@ func (w *exWorld) moveSynced(a *syncdomain.Action) {
 		}
 	}
 	moveTree(w.baseline, from, a.Path)
+	// Rows made below a folder's local source, where it sat here before the
+	// move, follow it too while no other item has a row at that source
+	// (rowsMadeAtALocalMoveSource).
+	if row, moved := w.baseline[a.Path]; moved && row.folder && a.Type == syncdomain.ActionLocalMove &&
+		a.OldPath != from && a.OldPath != a.Path {
+		if occupant, taken := w.baseline[a.OldPath]; !taken || occupant.id == row.id {
+			moveTree(w.baseline, a.OldPath, a.Path)
+		}
+	}
 }
 
 // recordSynced records the item synced at p, as the executor's commit does:
@@ -2637,6 +2646,26 @@ func TestPlannerPairs_AFileEditedHereThatBothSidesMovedStaysOneItem(t *testing.T
 	assert.NotContains(t, log, "download", "OneDrive's version is not downloaded beside the edit:\n%s", log)
 	assert.Contains(t, log, "local_move x2/f <- x/f", "the edit moves where OneDrive put f:\n%s", log)
 	assert.Contains(t, log, "upload x2/f", "the edit is uploaded there:\n%s", log)
+}
+
+// Validates: R-2.17.6
+//
+// Here f moves out of p and p into x, while OneDrive replaces f with a folder
+// and moves x into it. OneDrive's nesting is kept: p leaves x here, and the new
+// folder is made in p where p sits here at first, x/p/f. Its baseline row
+// follows p out of x; left at x/p/f, it put the folder below x in the
+// baseline, and x's move into it waited on every pass. Every run, with each
+// step refused once, converges.
+func TestPlannerPairs_AFolderMadeInAFolderMovingBackFollowsIt(t *testing.T) {
+	t.Parallel()
+
+	requirePairKeepsEveryInvariant(t, &exPair{
+		start: exStartNamed(t, "synced"),
+		local: []exEdit{{kind: exMoveFile, from: "p/f", to: "q"}, {kind: exMoveFolder, from: "p", to: "x/p"}},
+		remote: []exEdit{
+			{kind: exDeleteFile, from: "p/f"}, {kind: exMakeFolder, to: "p/f"}, {kind: exMoveFolder, from: "x", to: "p/f/x"},
+		},
+	})
 }
 
 // Validates: R-2.17.6

@@ -295,6 +295,46 @@ func runMoveThroughRecreatedFolder(t *testing.T, tc *recreatedFolderMoveCase) {
 
 // Validates: R-2.17.6
 //
+// Here notes.txt moved out of docs and docs into archive, while OneDrive
+// replaced notes.txt with a folder of that name and moved archive into it.
+// OneDrive's nesting is kept (R-2.17.6): docs leaves archive here, and the new
+// folder is made in docs where docs sits here at first, archive/docs/notes.txt.
+// Its baseline row follows docs out of archive. Left at
+// archive/docs/notes.txt, it put the folder below archive in the baseline, so
+// archive's move into it read as a move into archive's own subtree and waited
+// on every pass. The moves finish with nothing moved on OneDrive.
+func TestRunOnce_AFolderMadeInAFolderMovingBackFollowsIt(t *testing.T) {
+	t.Parallel()
+
+	remote := newMoveScenarioRemote(driveid.New(syncfixture.EngineTestDriveID))
+	remote.addFolder("item-docs", "root", "docs")
+	remote.addFile(t, "item-notes", "item-docs", "notes.txt", "notes\n")
+	remote.addFolder("item-archive", "root", "archive")
+	remote.addFile(t, "item-n", "item-archive", "n.txt", "n\n")
+	eng, syncRoot, logs := newRecreateScenarioEngine(t, remote)
+
+	local := scenarioLocalPath(syncRoot)
+	require.NoError(t, os.Rename(local("docs/notes.txt"), local("notes.txt")))
+	require.NoError(t, os.Rename(local("docs"), local("archive/docs")))
+	remote.deleteAt(t, "docs/notes.txt")
+	remote.mkdirAt(t, "docs/notes.txt")
+	remote.moveAt(t, "archive", "docs/notes.txt/archive")
+
+	runs, superseded := runScenarioUntilDone(t, eng)
+	assert.Equal(t, 1, runs, "one sync finishes the moves")
+	assert.Zero(t, superseded)
+	want := map[string]string{
+		"docs": "/", "docs/notes.txt": "/", "docs/notes.txt/archive": "/", "docs/notes.txt/archive/n.txt": "n\n",
+		"notes.txt": "notes\n",
+	}
+	assert.Equal(t, want, remote.tree(), "OneDrive")
+	assert.Equal(t, want, harnessLocalTree(t, syncRoot), "this computer")
+	assert.NotContains(t, logs.String(), "dependency cycle")
+	requireScenarioQuietPlan(t, eng)
+}
+
+// Validates: R-2.17.6
+//
 // docs moved into archive here, while OneDrive made archive/docs, moved
 // archive into docs and made docs/new.txt. OneDrive's nesting is kept
 // (R-2.17.6): docs leaves archive here, archive moves into docs, and OneDrive's

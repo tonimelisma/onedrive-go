@@ -543,6 +543,14 @@ func (s *pmState) moveSynced(a *syncdomain.Action) {
 	if row.folder && from != a.Path {
 		s.repathSyncedSubtree(from, a.Path)
 	}
+	// Rows made below the folder's local source, where it sat here before
+	// the move, follow it too while no other item has a row at that source
+	// (rowsMadeAtALocalMoveSource).
+	if row.folder && a.Type == syncdomain.ActionLocalMove && a.OldPath != from && a.OldPath != a.Path {
+		if occupant, taken := s.baseline[a.OldPath]; !taken || occupant.id == row.id {
+			s.repathSyncedSubtree(a.OldPath, a.Path)
+		}
+	}
 }
 
 // plannedSynced is the row the plan saw for item id.
@@ -1034,6 +1042,24 @@ func TestPlannerModel_AFileMovedIntoTheFolderThatReplacesItsOwnNeverWaits(t *tes
 	t.Parallel()
 
 	runPlannerModel(t, 3233422)
+}
+
+// Validates: R-2.17.6
+//
+// A folder OneDrive made in d, while d's move here is undone, is made where d
+// sits here at first, and its baseline row follows d back
+// (TestPlannerPairs_AFolderMadeInAFolderMovingBackFollowsIt). Left behind, the
+// row put the folder below the folder OneDrive then moved into it, and that
+// move waited on every pass.
+func TestPlannerModel_AFolderMadeInAFolderMovingBackFollowsIt(t *testing.T) {
+	t.Parallel()
+
+	for _, seed := range []uint64{4250291, 3713008} {
+		t.Run(strconv.FormatUint(seed, 10), func(t *testing.T) {
+			t.Parallel()
+			runPlannerModel(t, seed)
+		})
+	}
 }
 
 // Validates: R-2.17.6
