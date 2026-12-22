@@ -76,11 +76,11 @@ func TestSharedDiscovery_IgnoresNonActionableHits(t *testing.T) {
 	}
 
 	result := discoverSharedTargets(t.Context(), cc, cc.runtime(), []accountView{{
-		Email:                 "user@example.com",
-		DisplayName:           "User Example",
-		DriveType:             driveid.DriveTypePersonal,
-		RepresentativeTokenID: driveid.MustCanonicalID("personal:user@example.com"),
-		AuthHealth:            authstate.Health{State: authstate.StateReady},
+		Email:              "user@example.com",
+		DisplayName:        "User Example",
+		DriveType:          driveid.DriveTypePersonal,
+		AccountCanonicalID: driveid.MustCanonicalID("personal:user@example.com"),
+		AuthHealth:         authstate.Health{State: authstate.StateReady},
 	}})
 
 	require.Len(t, result.Targets, 1)
@@ -192,11 +192,11 @@ func TestSharedDiscovery_SearchUnauthorizedReturnsAuthRequired(t *testing.T) {
 
 	refuseSignIns(cc)
 	result := discoverSharedTargets(t.Context(), cc, cc.runtime(), []accountView{{
-		Email:                 "user@example.com",
-		DisplayName:           "User Example",
-		DriveType:             driveid.DriveTypePersonal,
-		RepresentativeTokenID: driveid.MustCanonicalID("personal:user@example.com"),
-		AuthHealth:            authstate.Health{State: authstate.StateReady},
+		Email:              "user@example.com",
+		DisplayName:        "User Example",
+		DriveType:          driveid.DriveTypePersonal,
+		AccountCanonicalID: driveid.MustCanonicalID("personal:user@example.com"),
+		AuthHealth:         authstate.Health{State: authstate.StateReady},
 	}})
 
 	assert.Empty(t, result.Targets)
@@ -207,7 +207,7 @@ func TestSharedDiscovery_SearchUnauthorizedReturnsAuthRequired(t *testing.T) {
 }
 
 // Validates: R-3.6.5, R-3.6.7
-func TestSharedDiscovery_NoRepresentativeTokenReturnsDegraded(t *testing.T) {
+func TestSharedDiscovery_NoTokenPathReturnsDegraded(t *testing.T) {
 	cc := &CLIContext{
 		Logger:       testDriveLogger(t),
 		OutputWriter: &bytes.Buffer{},
@@ -269,69 +269,15 @@ func TestSharedDiscovery_IgnoresCallerAccountFilter(t *testing.T) {
 	}
 
 	result := discoverSharedTargets(t.Context(), cc, cc.runtime(), []accountView{{
-		Email:                 "other@example.com",
-		DisplayName:           "Other Example",
-		DriveType:             driveid.DriveTypePersonal,
-		TokenDriveIDs:         []driveid.CanonicalID{driveid.MustCanonicalID("personal:other@example.com")},
-		RepresentativeTokenID: driveid.MustCanonicalID("personal:other@example.com"),
-		AuthHealth:            authstate.Health{State: authstate.StateReady},
+		Email:              "other@example.com",
+		DisplayName:        "Other Example",
+		DriveType:          driveid.DriveTypePersonal,
+		AccountCanonicalID: driveid.MustCanonicalID("personal:other@example.com"),
+		AuthHealth:         authstate.Health{State: authstate.StateReady},
 	}})
 
 	require.Len(t, result.Targets, 1)
 	assert.Equal(t, "other@example.com", result.Targets[0].Account.Email())
-	assert.Empty(t, result.AccountsRequiringAuth)
-	assert.Empty(t, result.AccountsDegraded)
-}
-
-// Validates: R-3.6.5, R-3.6.6, R-3.6.7
-func TestSharedDiscovery_FallsBackAcrossAccountTokens(t *testing.T) {
-	setTestDriveHome(t)
-	writeTestTokenFile(t, config.DefaultDataDir(), "token_personal_user@example.com.json")
-
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch r.URL.Path {
-		case testDriveSearchAllPath:
-			writeTestResponse(t, w, `{
-				"value": [{
-					"id":"local-kept",
-					"name":"Kept Folder",
-					"folder":{"childCount":1},
-					"remoteItem":{"id":"remote-folder-1","parentReference":{"driveId":"b!remote123"}}
-				}]
-			}`)
-		case testSharedDiscoveryRemoteFolderPath:
-			writeTestResponse(t, w, `{
-				"id":"remote-folder-1",
-				"name":"Kept Folder",
-				"folder":{"childCount":1},
-				"parentReference":{"driveId":"00000b!remote123"},
-				"shared":{"owner":{"user":{"email":"alice@example.com","displayName":"Alice"}}}
-			}`)
-		default:
-			assert.Failf(t, "unexpected path", "path=%s", r.URL.Path)
-		}
-	}))
-	defer srv.Close()
-
-	cc := &CLIContext{
-		Logger:       testDriveLogger(t),
-		OutputWriter: &bytes.Buffer{},
-		StatusWriter: &bytes.Buffer{},
-		CfgPath:      filepath.Join(t.TempDir(), "config.toml"),
-		GraphBaseURL: srv.URL,
-	}
-
-	result := discoverSharedTargets(t.Context(), cc, cc.runtime(), []accountView{{
-		Email:                 "user@example.com",
-		DisplayName:           "User Example",
-		DriveType:             driveid.DriveTypeBusiness,
-		TokenDriveIDs:         []driveid.CanonicalID{driveid.MustCanonicalID("business:user@example.com"), driveid.MustCanonicalID("personal:user@example.com")},
-		RepresentativeTokenID: driveid.MustCanonicalID("business:user@example.com"),
-		AuthHealth:            authstate.Health{State: authstate.StateReady},
-	}})
-
-	require.Len(t, result.Targets, 1)
-	assert.Equal(t, "shared:user@example.com:00000b!remote123:remote-folder-1", result.Targets[0].Selector)
 	assert.Empty(t, result.AccountsRequiringAuth)
 	assert.Empty(t, result.AccountsDegraded)
 }

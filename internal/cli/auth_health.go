@@ -94,37 +94,13 @@ func attachDriveAuthProof(session interface {
 	session.SetAuthenticatedSuccessHooks(recorder.Hook(account, proofSource))
 }
 
-func inspectSavedLogin(
-	_ context.Context,
-	account string,
-	driveIDs []driveid.CanonicalID,
-	logger *slog.Logger,
-) authstate.Reason {
-	tokenID := canonicalIDForToken(account, driveIDs)
-	if tokenID.IsZero() {
-		accountCID, err := config.LoadAccountCanonicalIDByEmail(config.DefaultDataDir(), account)
-		if err != nil {
-			logger.Debug("could not look the account up in the catalog; trying its token files",
-				"account", account, "error", err)
-		} else {
-			tokenID = accountCID
-		}
-		if tokenID.IsZero() {
-			fallbackID, err := findTokenFallback(account, logger)
-			if err != nil {
-				logger.Warn("cannot check whether this account has a saved login",
-					"account", account, "error", err)
-
-				return authstate.ReasonSavedLoginUnreadable
-			}
-			tokenID = fallbackID
-		}
-	}
-
-	tokenPath := config.DriveTokenPath(tokenID)
+// inspectSavedLogin says what is wrong with the saved login of account, ""
+// when its file can be used.
+func inspectSavedLogin(account driveid.CanonicalID, logger *slog.Logger) authstate.Reason {
+	tokenPath := config.DriveTokenPath(account)
 	answer := func(reason authstate.Reason, err error) authstate.Reason {
 		logger.Debug("saved login checked",
-			"account", account, "path", tokenPath, "reason", string(reason), "error", err)
+			"account", account.String(), "path", tokenPath, "reason", string(reason), "error", err)
 
 		return reason
 	}
@@ -136,7 +112,7 @@ func inspectSavedLogin(
 		// Not "missing login": a sign-in would write to the same unreadable
 		// place, so the user is told to look at the directory instead.
 		logger.Warn("cannot check whether this account has a saved login",
-			"account", account, "path", tokenPath, "error", err)
+			"account", account.String(), "path", tokenPath, "error", err)
 
 		return authstate.ReasonSavedLoginUnreadable
 	}

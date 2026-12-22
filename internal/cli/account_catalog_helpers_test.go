@@ -19,9 +19,6 @@ func TestCanonicalIDHelpers(t *testing.T) {
 	assert.Negative(t, compareCanonicalID(business, personal))
 	assert.Zero(t, compareCanonicalID(personal, personal))
 
-	ids := appendUniqueCanonicalID(nil, personal)
-	ids = appendUniqueCanonicalID(ids, personal)
-	ids = appendUniqueCanonicalID(ids, business)
-	assert.Equal(t, []driveid.CanonicalID{personal, business}, ids)
-	assert.Equal(t, personal, representativeTokenID([]driveid.CanonicalID{personal, business}))
+	views := []accountView{{AccountCanonicalID: personal}, {AccountCanonicalID: business}}
+	assert.Equal(t, []driveid.CanonicalID{business, personal}, accountIDs(views))
 }

@@ -27,9 +27,9 @@ func discoveryTestAccounts(count int) []accountView {
 	for i := range count {
 		email := fmt.Sprintf("user%02d@example.com", i)
 		accounts = append(accounts, accountView{
-			Email:                 email,
-			DriveType:             driveid.DriveTypePersonal,
-			RepresentativeTokenID: driveid.MustCanonicalID(driveid.DriveTypePersonal + ":" + email),
+			Email:              email,
+			DriveType:          driveid.DriveTypePersonal,
+			AccountCanonicalID: driveid.MustCanonicalID(driveid.DriveTypePersonal + ":" + email),
 		})
 	}
 

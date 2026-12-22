@@ -24,7 +24,6 @@ import (
 // saved login is already gone. The selector is the account's email, or its
 // canonical ID when a second account shares that email.
 func resolveLogoutAccountWithCatalog(
-	ctx context.Context,
 	cfg *config.Config,
 	stored *config.Catalog,
 	accountFlag string,
@@ -39,7 +38,7 @@ func resolveLogoutAccountWithCatalog(
 		return accountFlag, nil
 	}
 
-	views, err := buildAccountViews(ctx, cfg, stored, logger)
+	views, err := buildAccountViews(cfg, stored, logger)
 	if err != nil {
 		return "", err
 	}

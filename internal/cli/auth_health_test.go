@@ -334,6 +334,6 @@ func TestInspectSavedLogin_DoesNotLogATokenLoad(t *testing.T) {
 	var logs bytes.Buffer
 	logger := slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
 
-	assert.Empty(t, inspectSavedLogin(t.Context(), cid.Email(), []driveid.CanonicalID{cid}, logger))
+	assert.Empty(t, inspectSavedLogin(cid, logger))
 	assert.NotContains(t, logs.String(), "loaded saved token")
 }

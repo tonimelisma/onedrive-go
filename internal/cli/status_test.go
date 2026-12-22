@@ -51,7 +51,7 @@ func statusAccountsThroughViews(t *testing.T, cfg *config.Config) []statusAccoun
 
 	stored, err := config.LoadCatalog()
 	require.NoError(t, err)
-	views, err := buildAccountViews(t.Context(), cfg, stored, slog.New(slog.DiscardHandler))
+	views, err := buildAccountViews(cfg, stored, slog.New(slog.DiscardHandler))
 	require.NoError(t, err)
 
 	return buildStatusAccountsFromViews(t.Context(), cfg, nil, views, &mockSyncStateQuerier{})
@@ -824,46 +824,10 @@ func TestBuildStatusAccountsFromViews_SharePointGrouping(t *testing.T) {
 	assert.Len(t, acct.Drives, 3)
 }
 
-func TestReadAccountMeta_UsesProfileFieldOrder(t *testing.T) {
+func TestInspectSavedLogin_NoTokenFileIsAMissingLogin(t *testing.T) {
 	t.Setenv("XDG_DATA_HOME", t.TempDir())
 
-	cid := driveid.MustCanonicalID("personal:alice@example.com")
-	seedCatalogAccount(t, cid, func(account *config.CatalogAccount) {
-		account.DisplayName = authTestDisplayNameAlice
-		account.OrgName = workflowTestOrgContoso
-		account.UserID = authTestUserID1
-		account.PrimaryDriveID = workflowTestDriveID
-	})
-
-	displayName, orgName := readAccountMeta("alice@example.com", []driveid.CanonicalID{cid}, slog.New(slog.DiscardHandler))
-	assert.Equal(t, "Alice", displayName)
-	assert.Equal(t, "Contoso", orgName)
-}
-
-func TestReadAccountMeta_FallsBackToTokenProbe(t *testing.T) {
-	t.Setenv("XDG_DATA_HOME", t.TempDir())
-
-	cid := driveid.MustCanonicalID("personal:alice@example.com")
-	seedCatalogAccount(t, cid, func(account *config.CatalogAccount) {
-		account.DisplayName = authTestDisplayNameAlice
-		account.OrgName = workflowTestOrgContoso
-		account.UserID = authTestUserID1
-		account.PrimaryDriveID = workflowTestDriveID
-	})
-
-	tokenPath := config.DriveTokenPath(cid)
-	require.NoError(t, os.MkdirAll(filepath.Dir(tokenPath), 0o700))
-	require.NoError(t, os.WriteFile(tokenPath, []byte("{}"), 0o600))
-
-	displayName, orgName := readAccountMeta("alice@example.com", nil, slog.New(slog.DiscardHandler))
-	assert.Equal(t, "Alice", displayName)
-	assert.Equal(t, "Contoso", orgName)
-}
-
-func TestInspectSavedLogin_MissingTokenUsesFallback(t *testing.T) {
-	t.Setenv("XDG_DATA_HOME", t.TempDir())
-
-	state := inspectSavedLogin(t.Context(), "missing@example.com", nil, slog.New(slog.DiscardHandler))
+	state := inspectSavedLogin(driveid.MustCanonicalID("personal:missing@example.com"), slog.New(slog.DiscardHandler))
 	assert.Equal(t, authstate.ReasonMissingLogin, state)
 }
 
@@ -880,7 +844,7 @@ func TestInspectSavedLogin_ValidToken(t *testing.T) {
 		Expiry:       time.Now().Add(time.Hour),
 	}))
 
-	state := inspectSavedLogin(t.Context(), "alice@example.com", []driveid.CanonicalID{cid}, slog.New(slog.DiscardHandler))
+	state := inspectSavedLogin(cid, slog.New(slog.DiscardHandler))
 	assert.Empty(t, state)
 }
 
@@ -892,7 +856,7 @@ func TestInspectSavedLogin_InvalidTokenFileReturnsInvalidSavedLogin(t *testing.T
 	require.NoError(t, os.MkdirAll(filepath.Dir(tokenPath), 0o700))
 	require.NoError(t, os.WriteFile(tokenPath, []byte("{invalid-json"), 0o600))
 
-	state := inspectSavedLogin(t.Context(), "alice@example.com", []driveid.CanonicalID{cid}, slog.New(slog.DiscardHandler))
+	state := inspectSavedLogin(cid, slog.New(slog.DiscardHandler))
 	assert.Equal(t, authstate.ReasonInvalidSavedLogin, state)
 }
 
@@ -2055,7 +2019,7 @@ func TestInspectSavedLogin_UnreadableTokenIsNotMissingLogin(t *testing.T) {
 	var logBuf bytes.Buffer
 	logger := slog.New(slog.NewTextHandler(&logBuf, &slog.HandlerOptions{Level: slog.LevelDebug}))
 
-	state := inspectSavedLogin(t.Context(), "alice@example.com", []driveid.CanonicalID{cid}, logger)
+	state := inspectSavedLogin(cid, logger)
 	assert.Equal(t, authstate.ReasonSavedLoginUnreadable, state)
 	assert.Contains(t, logBuf.String(), "level=WARN")
 

@@ -142,92 +142,35 @@ func discoverSharedTargetsForAccount(
 	entry *accountView,
 ) ([]sharedDiscoveryTarget, []accountAuthRequirement, []accountDegradedNotice) {
 	logger := cc.Logger
-	tokenCandidates := sharedDiscoveryTokenCandidates(entry)
-	if len(tokenCandidates) == 0 {
-		logger.Debug("shared discovery missing account tokens",
-			"email", entry.Email,
-		)
-
-		return nil, nil, []accountDegradedNotice{
-			sharedDiscoveryDegradedNotice(entry.Email, entry.DisplayName, entry.DriveType),
-		}
-	}
-
-	var authRequired []accountAuthRequirement
-
-	for i := range tokenCandidates {
-		tokenCID := tokenCandidates[i]
-		tokenPath := config.DriveTokenPath(tokenCID)
-		if tokenPath == "" {
-			logger.Debug("shared discovery missing token path",
-				"account", tokenCID.String(),
-			)
-			continue
-		}
-
-		client, err := runtime.BootstrapClient(tokenPath)
-		if err != nil {
-			logger.Debug("shared discovery token load failed",
-				"account", tokenCID.String(),
-				"error", err,
-			)
-			authRequired = append(authRequired, tokenAuthRequirement(tokenCID, err, logger))
-			continue
-		}
-		attachAccountAuthProof(client, newAuthProofRecorder(logger), tokenCID, "shared-discovery")
-
-		targets, err := searchSharedTargets(ctx, client, tokenCID, logger)
-		if err != nil {
-			if errors.Is(err, graph.ErrUnauthorized) {
-				logger.Debug("shared discovery rejected the saved login", "account", tokenCID.String(), "error", err)
-				authRequired = append(authRequired, tokenAuthRequirement(tokenCID, err, logger))
-				continue
-			}
-
-			logger.Warn("degrading shared discovery after search failure",
-				"account", tokenCID.String(),
-				"error", err,
-			)
-			continue
-		}
-
-		return targets, nil, nil
-	}
-
-	if len(authRequired) > 0 {
-		return nil, mergeAuthRequirements(authRequired), nil
-	}
-
-	// No sign-in answered the search: the account's shared items are unknown.
-	return nil, nil, []accountDegradedNotice{
+	account := entry.AccountCanonicalID
+	unknown := []accountDegradedNotice{
 		sharedDiscoveryDegradedNotice(entry.Email, entry.DisplayName, entry.DriveType),
 	}
-}
 
-func sharedDiscoveryTokenCandidates(entry *accountView) []driveid.CanonicalID {
-	if entry == nil {
-		return nil
+	tokenPath := config.DriveTokenPath(account)
+	if tokenPath == "" {
+		logger.Debug("shared discovery missing token path", "account", account.String())
+		return nil, nil, unknown
 	}
 
-	candidates := make([]driveid.CanonicalID, 0, len(entry.TokenDriveIDs)+1)
-	appendCandidate := func(cid driveid.CanonicalID) {
-		if cid.IsZero() {
-			return
-		}
-		for i := range candidates {
-			if candidates[i] == cid {
-				return
-			}
-		}
-		candidates = append(candidates, cid)
+	client, err := runtime.BootstrapClient(tokenPath)
+	if err != nil {
+		logger.Debug("shared discovery token load failed", "account", account.String(), "error", err)
+		return nil, []accountAuthRequirement{tokenAuthRequirement(account, err, logger)}, nil
+	}
+	attachAccountAuthProof(client, newAuthProofRecorder(logger), account, "shared-discovery")
+
+	targets, err := searchSharedTargets(ctx, client, account, logger)
+	if errors.Is(err, graph.ErrUnauthorized) {
+		logger.Debug("shared discovery rejected the saved login", "account", account.String(), "error", err)
+		return nil, []accountAuthRequirement{tokenAuthRequirement(account, err, logger)}, nil
+	}
+	if err != nil {
+		logger.Warn("degrading shared discovery after search failure", "account", account.String(), "error", err)
+		return nil, nil, unknown
 	}
 
-	appendCandidate(entry.RepresentativeTokenID)
-	for i := range entry.TokenDriveIDs {
-		appendCandidate(entry.TokenDriveIDs[i])
-	}
-
-	return candidates
+	return targets, nil, nil
 }
 
 func searchSharedTargets(

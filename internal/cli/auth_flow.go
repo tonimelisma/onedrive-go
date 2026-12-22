@@ -233,7 +233,6 @@ func runLogoutWithContext(ctx context.Context, cc *CLIContext, purge bool) error
 		}
 
 		account, autoErr := resolveLogoutAccountWithCatalog(
-			ctx,
 			validated.Config,
 			validated.Catalog,
 			cc.Flags.Account,
@@ -250,7 +249,6 @@ func runLogoutWithContext(ctx context.Context, cc *CLIContext, purge bool) error
 
 	cfg, catalog := loadLogoutRecoveryState(cc.CfgPath, logger, err)
 	account, autoErr := resolveLogoutAccountWithCatalog(
-		ctx,
 		cfg,
 		catalog,
 		cc.Flags.Account,

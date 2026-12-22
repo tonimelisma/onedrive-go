@@ -70,7 +70,7 @@ const (
 // address. A personal and a work or school account at one address are two
 // rows.
 type statusAccount struct {
-	// AccountKey names the account the row is for (accountViewKey). JSON
+	// AccountKey names the account the row is for (its canonical ID). JSON
 	// must not show it (R-3.1.6: it is the canonical ID); the live overlay
 	// finds the row's answer by it.
 	AccountKey     string                `json:"-"`
@@ -427,7 +427,7 @@ func buildStatusAccountsFromViews(
 		driveIDs := append([]driveid.CanonicalID(nil), view.ConfiguredDriveIDs...)
 		sort.Slice(driveIDs, func(i, j int) bool { return driveIDs[i].String() < driveIDs[j].String() })
 		acct := statusAccount{
-			AccountKey:  accountViewKey(&view),
+			AccountKey:  view.AccountCanonicalID.String(),
 			Email:       view.Email,
 			DriveType:   view.DriveType,
 			AuthState:   view.AuthHealth.State,
@@ -461,26 +461,10 @@ func buildStatusAccountsFromViews(
 	return accounts
 }
 
-// readAccountMeta reads display name and org name from catalog account fields.
-func readAccountMeta(account string, driveIDs []driveid.CanonicalID, logger *slog.Logger) (displayName, orgName string) {
-	tokenID := canonicalIDForToken(account, driveIDs)
-	if tokenID.IsZero() {
-		fallbackID, err := findTokenFallback(account, logger)
-		if err != nil {
-			// Names are decoration: the account's auth row reports the
-			// unreadable token (inspectSavedLogin), so this only falls
-			// back to the catalog's default naming.
-			logger.Debug("account names: cannot check for a token file", "account", account, "error", err)
-		}
-		tokenID = fallbackID
-	}
-
-	orgName, displayName = config.ResolveAccountNames(tokenID, logger)
-	return displayName, orgName
-}
-
-func readAccountDisplayName(account string, driveIDs []driveid.CanonicalID, logger *slog.Logger) string {
-	displayName, _ := readAccountMeta(account, driveIDs, logger)
+// accountDisplayName is the display name on account's catalog record, "" when
+// it holds none.
+func accountDisplayName(account driveid.CanonicalID, logger *slog.Logger) string {
+	_, displayName := config.ResolveAccountNames(account, logger)
 	return displayName
 }
 

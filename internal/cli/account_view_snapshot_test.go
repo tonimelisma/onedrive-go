@@ -160,7 +160,7 @@ func TestAccountViewSnapshot_LoadWithBestEffortIdentityRefresh_ProbeFailureKeeps
 	entry, found := accountViewByEmail(snapshot.Accounts, "offline@example.com")
 	require.True(t, found)
 	assert.Equal(t, "Offline User", entry.DisplayName)
-	assert.Equal(t, cid, entry.RepresentativeTokenID)
+	assert.Equal(t, cid, entry.AccountCanonicalID)
 	assert.GreaterOrEqual(t, meCalls.Load(), int32(1))
 }
 

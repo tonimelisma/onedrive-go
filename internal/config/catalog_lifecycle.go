@@ -246,15 +246,6 @@ func AccountCanonicalIDByEmail(catalog *Catalog, email string) (driveid.Canonica
 	return cid, nil
 }
 
-func LoadAccountCanonicalIDByEmail(dataDir, email string) (driveid.CanonicalID, error) {
-	catalog, err := LoadCatalogForDataDir(dataDir)
-	if err != nil {
-		return driveid.CanonicalID{}, err
-	}
-
-	return AccountCanonicalIDByEmail(catalog, email)
-}
-
 // HasPersistedAccountAuthRequirement reports whether the catalog currently
 // marks the account, named by its canonical ID (see MarkAccountAuthRequired),
 // as requiring re-authentication.
