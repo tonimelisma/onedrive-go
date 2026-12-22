@@ -3,6 +3,7 @@ package tokenfile
 import (
 	"bufio"
 	"context"
+	"fmt"
 	"io"
 	"io/fs"
 	"os"
@@ -85,6 +86,43 @@ func TestInstall_UndoAfterTheLoginEndedWaitsForTheLock(t *testing.T) {
 	restored, err := Load(path)
 	require.NoError(t, err)
 	assert.Equal(t, previous.RefreshToken, restored.RefreshToken)
+}
+
+// An install that fails after it wrote the new sign-in returns no undo, so it
+// puts the replaced one back itself.
+//
+// Validates: R-6.8.30
+func TestInstall_AFailureAfterTheNewSignInIsWrittenPutsTheOldOneBack(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root ignores directory write permissions")
+	}
+	for _, hadPrevious := range []bool{true, false} {
+		t.Run(fmt.Sprintf("previous sign-in %t", hadPrevious), func(t *testing.T) {
+			dir := t.TempDir()
+			path := filepath.Join(dir, "token_personal_x@example.com.json")
+			if hadPrevious {
+				require.NoError(t, Save(path, &oauth2.Token{AccessToken: "previous-access", RefreshToken: "previous-refresh"}))
+			}
+			// The pending sign-in can be read and not deleted.
+			pendingDir := filepath.Join(dir, "pending")
+			pending := filepath.Join(pendingDir, "pending.json")
+			require.NoError(t, Save(pending, &oauth2.Token{AccessToken: "new-access", RefreshToken: "new-refresh"}))
+			require.NoError(t, os.Chmod(pendingDir, 0o500))                      //nolint:gosec // a folder without write permission is the point
+			t.Cleanup(func() { assert.NoError(t, os.Chmod(pendingDir, 0o700)) }) //nolint:gosec // a folder needs its execute bit
+
+			undo, err := Install(t.Context(), pending, path)
+
+			require.ErrorIs(t, err, fs.ErrPermission)
+			assert.Nil(t, undo)
+			got, loadErr := Load(path)
+			if !hadPrevious {
+				require.ErrorIs(t, loadErr, ErrNotFound)
+				return
+			}
+			require.NoError(t, loadErr)
+			assert.Equal(t, "previous-refresh", got.RefreshToken)
+		})
+	}
 }
 
 // lockHolderEnv makes the test binary, started by

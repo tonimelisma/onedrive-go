@@ -180,8 +180,9 @@ func tomlString(s string) string {
 }
 
 // parseKeyValue splits a line into key, value, and inline comment.
-// Handles both "key = value" and "key=value" forms. Returns false if
-// the line is not a valid key-value pair.
+// Handles both "key = value" and "key=value" forms, and a quoted key, which
+// TOML takes for the same key as the bare one. Returns false if the line is
+// not a valid key-value pair.
 func parseKeyValue(trimmed string) (key, value, inlineComment string, ok bool) {
 	eqIdx := strings.Index(trimmed, "=")
 	if eqIdx < 1 {
@@ -189,6 +190,14 @@ func parseKeyValue(trimmed string) (key, value, inlineComment string, ok bool) {
 	}
 
 	key = strings.TrimSpace(trimmed[:eqIdx])
+
+	if quoted := strings.HasPrefix(key, `"`) || strings.HasPrefix(key, "'"); quoted {
+		name, rest, valid := cutHeaderName(key)
+		if !valid || rest != "" {
+			return "", "", "", false
+		}
+		key = name
+	}
 
 	// Keys must be bare or quoted identifiers — reject lines where the
 	// "key" part contains spaces (likely a comment or something else).

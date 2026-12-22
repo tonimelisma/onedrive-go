@@ -51,30 +51,16 @@ func (c *Client) CreateFolder(ctx context.Context, driveID driveid.ID, parentID,
 	}
 	defer resp.Body.Close() //nolint:errcheck // response body is read-only; its close reports nothing a caller can act on
 
-	// Reads one byte past the cap so an oversized body is reported rather than
-	// silently truncated into a confusing JSON syntax error.
-	body, err := io.ReadAll(io.LimitReader(resp.Body, maxItemResponseSize+1))
+	item, hasItem, err := c.decodeItemBody(resp.Body, "create folder")
 	if err != nil {
-		return nil, fmt.Errorf("graph: reading create folder response: %w", err)
+		return nil, err
 	}
-
-	if len(body) > maxItemResponseSize {
-		return nil, fmt.Errorf("graph: create folder response exceeds %d bytes", maxItemResponseSize)
+	if !hasItem {
+		return c.readBackCreatedFolder(ctx, driveID, parentID, name)
 	}
+	c.logItem("created folder", item)
 
-	if len(bytes.TrimSpace(body)) == 0 {
-		return c.readCreatedFolderAfterEmptySuccessBody(ctx, driveID, parentID, name)
-	}
-
-	var dir driveItemResponse
-	if err := json.Unmarshal(body, &dir); err != nil {
-		return nil, fmt.Errorf("graph: decoding create folder response: %w", err)
-	}
-
-	item := dir.toItem(c.logger)
-	c.logItem("created folder", &item)
-
-	return &item, nil
+	return item, nil
 }
 
 // logItem records the outcome of a request that answered item.
@@ -91,13 +77,13 @@ func (c *Client) logItem(outcome string, item *Item) {
 	)
 }
 
-func (c *Client) readCreatedFolderAfterEmptySuccessBody(
+func (c *Client) readBackCreatedFolder(
 	ctx context.Context,
 	driveID driveid.ID,
 	parentID string,
 	name string,
 ) (*Item, error) {
-	c.logger.Debug("create folder returned empty success body, reading the folder back by its name",
+	c.logger.Debug("create folder returned no folder, reading the folder back by its name",
 		slog.String("drive_id", driveID.String()),
 		slog.String("parent_id", parentID),
 		slog.String("name", name),
@@ -118,7 +104,7 @@ func (c *Client) readCreatedFolderAfterEmptySuccessBody(
 		}
 
 		backoff := c.policies.createFolderReadback.Delay(attempt, c.retryJitter)
-		c.logger.Debug("waiting to confirm created folder after empty success body",
+		c.logger.Debug("waiting to confirm the created folder",
 			slog.String("drive_id", driveID.String()),
 			slog.String("parent_id", parentID),
 			slog.String("name", name),

@@ -133,7 +133,8 @@ func TestInitializeCLIContext_FinishesAnInterruptedEmailChangeBeforeTheCommandRe
 
 // An email change remaps this invocation's exact old IDs to the new ones,
 // whether the drive was named by --drive or by ONEDRIVE_GO_DRIVE, and says
-// once that the email changed; a selector that is not an old ID stays.
+// once that the email changed; a selector that is not an old ID stays. The
+// account is matched as every command matches an email, in any case.
 //
 // Validates: R-3.7.2, R-3.7.3
 func TestApplyEmailReconcileResult_RemapsEveryExactSelectorOfTheInvocation(t *testing.T) {
@@ -145,7 +146,7 @@ func TestApplyEmailReconcileResult_RemapsEveryExactSelectorOfTheInvocation(t *te
 	cc := &CLIContext{
 		Logger:       slog.New(slog.DiscardHandler),
 		StatusWriter: &status,
-		Flags:        CLIFlags{Account: oldCID.Email(), Drive: []string{oldCID.String(), "Work"}},
+		Flags:        CLIFlags{Account: "User@Example.com", Drive: []string{oldCID.String(), "Work"}},
 		Env:          config.EnvOverrides{Drive: oldCID.String()},
 	}
 	result := config.EmailReconcileResult{
