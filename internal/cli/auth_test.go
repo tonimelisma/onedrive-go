@@ -15,6 +15,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/tonimelisma/onedrive-go/internal/authstate"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"golang.org/x/oauth2"
@@ -42,17 +44,17 @@ func TestAccountView_SelectableForLogout(t *testing.T) {
 		{name: "usable login", entry: accountView{Email: "ready@example.com"}, known: true, selectable: true},
 		{
 			name:  "missing login",
-			entry: accountView{Email: "missing@example.com", SavedLoginReason: authReasonMissingLogin},
+			entry: accountView{Email: "missing@example.com", SavedLoginReason: authstate.ReasonMissingLogin},
 			known: true,
 		},
 		{
 			name:  "invalid login",
-			entry: accountView{Email: "invalid@example.com", SavedLoginReason: authReasonInvalidSavedLogin},
+			entry: accountView{Email: "invalid@example.com", SavedLoginReason: authstate.ReasonInvalidSavedLogin},
 			known: true,
 		},
 		{
 			name:  "login rejected by a sync",
-			entry: accountView{Email: "rejected@example.com", AuthRequirementReason: authReasonSyncAuthRejected},
+			entry: accountView{Email: "rejected@example.com", AuthRequirementReason: authstate.ReasonSyncAuthRejected},
 			known: true, selectable: true,
 		},
 	}
@@ -584,7 +586,7 @@ func TestCatalogAuthRequirements_FindsOfflineAuthRequiredAccounts(t *testing.T) 
 	assert.Equal(t, "personal", authRequired[0].DriveType)
 	assert.Equal(t, "Alice Smith", authRequired[0].DisplayName)
 	assert.Equal(t, 1, authRequired[0].StateDBs)
-	assert.Equal(t, authReasonMissingLogin, authRequired[0].Reason)
+	assert.Equal(t, authstate.ReasonMissingLogin, authRequired[0].Reason)
 }
 
 // Validates: R-3.1.4

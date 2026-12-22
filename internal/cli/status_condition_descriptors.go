@@ -216,7 +216,7 @@ func describeStatusCondition(key syncdomain.ConditionKey) statusConditionDescrip
 				"confirms exactly that set. Otherwise restore the missing files.",
 		)
 	case syncdomain.ConditionAuthenticationRequired:
-		presentation := authstate.UnauthorizedIssuePresentation()
+		presentation := authstate.PresentationForReason(authstate.ReasonSyncAuthRejected)
 		return newStatusConditionDescriptor(
 			"Sign-in required",
 			presentation.Reason,

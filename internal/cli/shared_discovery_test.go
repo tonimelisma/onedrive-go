@@ -10,6 +10,8 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/tonimelisma/onedrive-go/internal/authstate"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -78,7 +80,7 @@ func TestSharedDiscovery_IgnoresNonActionableHits(t *testing.T) {
 		DisplayName:           "User Example",
 		DriveType:             driveid.DriveTypePersonal,
 		RepresentativeTokenID: driveid.MustCanonicalID("personal:user@example.com"),
-		AuthHealth:            accountAuthHealth{State: authStateReady},
+		AuthHealth:            authstate.Health{State: authstate.StateReady},
 	}})
 
 	require.Len(t, result.Targets, 1)
@@ -188,18 +190,19 @@ func TestSharedDiscovery_SearchUnauthorizedReturnsAuthRequired(t *testing.T) {
 		GraphBaseURL: srv.URL,
 	}
 
+	refuseSignIns(cc)
 	result := discoverSharedTargets(t.Context(), cc, cc.runtime(), []accountView{{
 		Email:                 "user@example.com",
 		DisplayName:           "User Example",
 		DriveType:             driveid.DriveTypePersonal,
 		RepresentativeTokenID: driveid.MustCanonicalID("personal:user@example.com"),
-		AuthHealth:            accountAuthHealth{State: authStateReady},
+		AuthHealth:            authstate.Health{State: authstate.StateReady},
 	}})
 
 	assert.Empty(t, result.Targets)
 	require.Len(t, result.AccountsRequiringAuth, 1)
 	assert.Equal(t, "user@example.com", result.AccountsRequiringAuth[0].Email)
-	assert.Equal(t, authReasonSyncAuthRejected, result.AccountsRequiringAuth[0].Reason)
+	assert.Equal(t, authstate.ReasonSavedLoginExpired, result.AccountsRequiringAuth[0].Reason)
 	assert.Empty(t, result.AccountsDegraded)
 }
 
@@ -216,7 +219,7 @@ func TestSharedDiscovery_NoRepresentativeTokenReturnsDegraded(t *testing.T) {
 		Email:       "user@example.com",
 		DisplayName: "User Example",
 		DriveType:   driveid.DriveTypePersonal,
-		AuthHealth:  accountAuthHealth{State: authStateReady},
+		AuthHealth:  authstate.Health{State: authstate.StateReady},
 	}})
 
 	assert.Empty(t, result.Targets)
@@ -271,7 +274,7 @@ func TestSharedDiscovery_IgnoresCallerAccountFilter(t *testing.T) {
 		DriveType:             driveid.DriveTypePersonal,
 		TokenDriveIDs:         []driveid.CanonicalID{driveid.MustCanonicalID("personal:other@example.com")},
 		RepresentativeTokenID: driveid.MustCanonicalID("personal:other@example.com"),
-		AuthHealth:            accountAuthHealth{State: authStateReady},
+		AuthHealth:            authstate.Health{State: authstate.StateReady},
 	}})
 
 	require.Len(t, result.Targets, 1)
@@ -324,7 +327,7 @@ func TestSharedDiscovery_FallsBackAcrossAccountTokens(t *testing.T) {
 		DriveType:             driveid.DriveTypeBusiness,
 		TokenDriveIDs:         []driveid.CanonicalID{driveid.MustCanonicalID("business:user@example.com"), driveid.MustCanonicalID("personal:user@example.com")},
 		RepresentativeTokenID: driveid.MustCanonicalID("business:user@example.com"),
-		AuthHealth:            accountAuthHealth{State: authStateReady},
+		AuthHealth:            authstate.Health{State: authstate.StateReady},
 	}})
 
 	require.Len(t, result.Targets, 1)
@@ -365,6 +368,7 @@ func TestSharedList_JSONIncludesAuthRequiredWhenSearchUnauthorized(t *testing.T)
 		GraphBaseURL: srv.URL,
 	}
 
+	refuseSignIns(cc)
 	require.NoError(t, runSharedList(context.Background(), cc))
 
 	var parsed sharedListJSONOutput
@@ -372,6 +376,6 @@ func TestSharedList_JSONIncludesAuthRequiredWhenSearchUnauthorized(t *testing.T)
 	assert.Empty(t, parsed.Items)
 	require.Len(t, parsed.AccountsRequiringAuth, 1)
 	assert.Equal(t, "user@example.com", parsed.AccountsRequiringAuth[0].Email)
-	assert.Equal(t, authReasonSyncAuthRejected, parsed.AccountsRequiringAuth[0].Reason)
+	assert.Equal(t, authstate.ReasonSavedLoginExpired, parsed.AccountsRequiringAuth[0].Reason)
 	assert.Empty(t, parsed.AccountsDegraded)
 }

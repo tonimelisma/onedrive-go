@@ -9,6 +9,8 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/tonimelisma/onedrive-go/internal/authstate"
+
 	"github.com/tonimelisma/onedrive-go/internal/config"
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
 	"github.com/tonimelisma/onedrive-go/internal/driveops"
@@ -61,7 +63,7 @@ func discoverSharedTargets(
 		func(i int) string { return "while searching the items shared with " + accounts[i].Email },
 		func(i int) {
 			entry := &accounts[i]
-			if entry.AuthHealth.State == authStateAuthenticationNeeded {
+			if entry.AuthHealth.State == authstate.StateAuthenticationRequired {
 				perAccount[i].AccountsRequiringAuth = []accountAuthRequirement{authRequirement(
 					entry.Email,
 					entry.DisplayName,
@@ -169,7 +171,7 @@ func discoverSharedTargetsForAccount(
 				"account", tokenCID.String(),
 				"error", err,
 			)
-			authRequired = append(authRequired, tokenDiscoveryAuthRequirement(tokenCID, err, logger))
+			authRequired = append(authRequired, tokenAuthRequirement(tokenCID, err, logger))
 			continue
 		}
 		attachAccountAuthProof(client, newAuthProofRecorder(logger), tokenCID, "shared-discovery")
@@ -178,7 +180,7 @@ func discoverSharedTargetsForAccount(
 		if err != nil {
 			if errors.Is(err, graph.ErrUnauthorized) {
 				logger.Debug("shared discovery rejected the saved login", "account", tokenCID.String(), "error", err)
-				authRequired = append(authRequired, tokenAuthRequirement(tokenCID, authReasonSyncAuthRejected, logger))
+				authRequired = append(authRequired, tokenAuthRequirement(tokenCID, err, logger))
 				continue
 			}
 

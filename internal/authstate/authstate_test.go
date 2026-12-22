@@ -30,7 +30,7 @@ func TestPresentationForReason(t *testing.T) {
 		{
 			name:       "sync auth rejected",
 			reason:     ReasonSyncAuthRejected,
-			wantReason: "The last sync attempt for this account was rejected by OneDrive.",
+			wantReason: "OneDrive rejected the saved login for this account.",
 			wantAction: "Run 'onedrive-go status' to re-check access, or 'onedrive-go login' to sign in again.",
 		},
 	}
@@ -57,5 +57,4 @@ func TestHealthHelpers(t *testing.T) {
 		Action: "Run 'onedrive-go login' to sign in.",
 	}, RequiredHealth(ReasonInvalidSavedLogin))
 	assert.Equal(t, Health{}, RequiredHealth(Reason("unknown")))
-	assert.Equal(t, PresentationForReason(ReasonSyncAuthRejected), UnauthorizedIssuePresentation())
 }

@@ -153,7 +153,7 @@ func searchAccountSharePoint(
 	if err != nil {
 		logger.Debug("skipping token for search", "token", tokenCID.String(), "error", err)
 
-		return nil, nil, []accountAuthRequirement{tokenDiscoveryAuthRequirement(tokenCID, err, logger)}, nil
+		return nil, nil, []accountAuthRequirement{tokenAuthRequirement(tokenCID, err, logger)}, nil
 	}
 	attachAccountAuthProof(client, recorder, tokenCID, "drive-search")
 
@@ -161,7 +161,7 @@ func searchAccountSharePoint(
 	if err != nil {
 		if errors.Is(err, graph.ErrUnauthorized) {
 			logger.Debug("SharePoint search rejected the saved login", "account", tokenCID.Email(), "error", err)
-			return nil, nil, []accountAuthRequirement{tokenAuthRequirement(tokenCID, authReasonSyncAuthRejected, logger)}, nil
+			return nil, nil, []accountAuthRequirement{tokenAuthRequirement(tokenCID, err, logger)}, nil
 		}
 
 		// A failed search is not an empty result: report it so the command

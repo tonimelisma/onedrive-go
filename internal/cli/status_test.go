@@ -13,6 +13,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/tonimelisma/onedrive-go/internal/authstate"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"golang.org/x/oauth2"
@@ -664,7 +666,7 @@ func TestBuildStatusAccountsFromViews_SingleAccount(t *testing.T) {
 	acct := accounts[0]
 	assert.Equal(t, "alice@example.com", acct.Email)
 	assert.Equal(t, "personal", acct.DriveType)
-	assert.Equal(t, authStateReady, acct.AuthState)
+	assert.Equal(t, authstate.StateReady, acct.AuthState)
 	assert.Equal(t, "Alice", acct.DisplayName)
 
 	require.Len(t, acct.Drives, 1)
@@ -721,12 +723,12 @@ func TestBuildStatusAccountsFromViews_AuthenticationRequiredStates(t *testing.T)
 	}{
 		{
 			name:       "missing token",
-			wantReason: string(authReasonMissingLogin),
+			wantReason: string(authstate.ReasonMissingLogin),
 		},
 		{
 			name:       "invalid saved login",
 			tokenFile:  []byte("{invalid-json"),
-			wantReason: string(authReasonInvalidSavedLogin),
+			wantReason: string(authstate.ReasonInvalidSavedLogin),
 		},
 	}
 
@@ -748,7 +750,7 @@ func TestBuildStatusAccountsFromViews_AuthenticationRequiredStates(t *testing.T)
 			accounts := statusAccountsThroughViews(t, cfg)
 
 			require.Len(t, accounts, 1)
-			assert.Equal(t, authStateAuthenticationNeeded, accounts[0].AuthState)
+			assert.Equal(t, authstate.StateAuthenticationRequired, accounts[0].AuthState)
 			assert.Equal(t, tc.wantReason, accounts[0].AuthReason)
 			assert.Equal(t, driveStateNotSynced, accounts[0].Drives[0].State)
 		})
@@ -840,7 +842,7 @@ func TestInspectSavedLogin_MissingTokenUsesFallback(t *testing.T) {
 	t.Setenv("XDG_DATA_HOME", t.TempDir())
 
 	state := inspectSavedLogin(t.Context(), "missing@example.com", nil, slog.New(slog.DiscardHandler))
-	assert.Equal(t, authReasonMissingLogin, state)
+	assert.Equal(t, authstate.ReasonMissingLogin, state)
 }
 
 func TestInspectSavedLogin_ValidToken(t *testing.T) {
@@ -869,7 +871,7 @@ func TestInspectSavedLogin_InvalidTokenFileReturnsInvalidSavedLogin(t *testing.T
 	require.NoError(t, os.WriteFile(tokenPath, []byte("{invalid-json"), 0o600))
 
 	state := inspectSavedLogin(t.Context(), "alice@example.com", []driveid.CanonicalID{cid}, slog.New(slog.DiscardHandler))
-	assert.Equal(t, authReasonInvalidSavedLogin, state)
+	assert.Equal(t, authstate.ReasonInvalidSavedLogin, state)
 }
 
 func TestBuildStatusAccountsFromViews_PersonalDriveUsesAccountFacingName(t *testing.T) {
@@ -906,8 +908,8 @@ func TestBuildStatusAccountsFromViews_PausedOverridesNoToken(t *testing.T) {
 
 	require.Len(t, accounts, 1)
 	assert.Equal(t, driveStatePaused, accounts[0].Drives[0].State)
-	assert.Equal(t, authStateAuthenticationNeeded, accounts[0].AuthState)
-	assert.Equal(t, string(authReasonMissingLogin), accounts[0].AuthReason)
+	assert.Equal(t, authstate.StateAuthenticationRequired, accounts[0].AuthState)
+	assert.Equal(t, string(authstate.ReasonMissingLogin), accounts[0].AuthReason)
 }
 
 func TestBuildStatusAccountsFromViews_EmptyConfig(t *testing.T) {
@@ -1283,7 +1285,7 @@ func TestPrintStatusJSON_KeepsSameSummaryGroupsSeparatedByScope(t *testing.T) {
 		{
 			Email:     "alice@example.com",
 			DriveType: "business",
-			AuthState: authStateReady,
+			AuthState: authstate.StateReady,
 			Drives: []statusDrive{
 				{
 					InternalID: "business:alice@example.com",
@@ -1370,14 +1372,14 @@ func TestComputeSummary_Mixed(t *testing.T) {
 
 	accounts := []statusAccount{
 		{
-			AuthState: authStateReady,
+			AuthState: authstate.StateReady,
 			Drives: []statusDrive{
 				{State: driveStateReady, SyncState: &syncStateInfo{ConditionCount: 3}},
 				{State: driveStatePaused},
 			},
 		},
 		{
-			AuthState: authStateAuthenticationNeeded,
+			AuthState: authstate.StateAuthenticationRequired,
 			Drives: []statusDrive{
 				{State: driveStateReady},
 				{State: driveStateReady, SyncState: &syncStateInfo{ConditionCount: 1}},
@@ -1399,7 +1401,7 @@ func TestComputeSummary_IncludesNestedChildMounts(t *testing.T) {
 
 	accounts := []statusAccount{
 		{
-			AuthState: authStateReady,
+			AuthState: authstate.StateReady,
 			Drives: []statusDrive{{
 				State: driveStateReady,
 				SharedFolders: []statusDrive{
@@ -1445,7 +1447,7 @@ func TestPrintStatusJSON_WithAccounts(t *testing.T) {
 		{
 			Email:     "alice@example.com",
 			DriveType: "personal",
-			AuthState: authStateReady,
+			AuthState: authstate.StateReady,
 			Drives: []statusDrive{
 				{
 					InternalID: "personal:alice@example.com",
@@ -1479,7 +1481,7 @@ func TestPrintStatusJSON_WithConditions(t *testing.T) {
 		{
 			Email:     "alice@example.com",
 			DriveType: "personal",
-			AuthState: authStateReady,
+			AuthState: authstate.StateReady,
 			Drives: []statusDrive{
 				{
 					InternalID: "personal:alice@example.com",
@@ -1543,7 +1545,7 @@ func TestPrintStatusText_WithDisplayNameAndOrg(t *testing.T) {
 			DisplayName: "Alice Smith",
 			DriveType:   "business",
 			OrgName:     "Contoso",
-			AuthState:   authStateReady,
+			AuthState:   authstate.StateReady,
 			Drives: []statusDrive{
 				{
 					InternalID: "business:alice@contoso.com",
@@ -1571,7 +1573,7 @@ func TestPrintStatusText_HealthySingleDriveIsUserFacing(t *testing.T) {
 		{
 			Email:       "user@example.com",
 			DisplayName: "Test User",
-			AuthState:   authStateReady,
+			AuthState:   authstate.StateReady,
 			Drives: []statusDrive{
 				{
 					Kind:   statusDriveKindPersonalOneDrive,
@@ -1611,9 +1613,9 @@ func TestPrintStatusText_WithAuthRequiredReasonAndAction(t *testing.T) {
 		{
 			Email:      "alice@example.com",
 			DriveType:  "personal",
-			AuthState:  authStateAuthenticationNeeded,
-			AuthReason: string(authReasonSyncAuthRejected),
-			AuthAction: authAction(authReasonSyncAuthRejected),
+			AuthState:  authstate.StateAuthenticationRequired,
+			AuthReason: string(authstate.ReasonSyncAuthRejected),
+			AuthAction: authAction(authstate.ReasonSyncAuthRejected),
 			Drives: []statusDrive{
 				{
 					InternalID: "personal:alice@example.com",
@@ -1629,7 +1631,7 @@ func TestPrintStatusText_WithAuthRequiredReasonAndAction(t *testing.T) {
 
 	output := buf.String()
 	assert.Contains(t, output, "Sign-in required:")
-	assert.Contains(t, output, "The last sync attempt for this account was rejected by OneDrive.")
+	assert.Contains(t, output, "OneDrive rejected the saved login for this account.")
 	assert.Contains(t, output, "status")
 }
 
@@ -1640,7 +1642,7 @@ func TestPrintStatusText_SyncStateNever(t *testing.T) {
 		{
 			Email:     "bob@example.com",
 			DriveType: "personal",
-			AuthState: authStateReady,
+			AuthState: authstate.StateReady,
 			Drives: []statusDrive{
 				{
 					InternalID: "personal:bob@example.com",
@@ -1667,7 +1669,7 @@ func TestPrintStatusText_EmptySyncDir(t *testing.T) {
 		{
 			Email:     "bob@example.com",
 			DriveType: "personal",
-			AuthState: authStateReady,
+			AuthState: authstate.StateReady,
 			Drives: []statusDrive{
 				{
 					InternalID: "personal:bob@example.com",
@@ -2032,12 +2034,12 @@ func TestInspectSavedLogin_UnreadableTokenIsNotMissingLogin(t *testing.T) {
 	logger := slog.New(slog.NewTextHandler(&logBuf, &slog.HandlerOptions{Level: slog.LevelDebug}))
 
 	state := inspectSavedLogin(t.Context(), "alice@example.com", []driveid.CanonicalID{cid}, logger)
-	assert.Equal(t, authReasonSavedLoginUnreadable, state)
+	assert.Equal(t, authstate.ReasonSavedLoginUnreadable, state)
 	assert.Contains(t, logBuf.String(), "level=WARN")
 
 	health := evaluateAccountViewAuth(state, "")
-	assert.Equal(t, authStateAuthenticationNeeded, health.State)
-	assert.NotEqual(t, authAction(authReasonMissingLogin), health.Action)
+	assert.Equal(t, authstate.StateAuthenticationRequired, health.State)
+	assert.NotEqual(t, authAction(authstate.ReasonMissingLogin), health.Action)
 	assert.Contains(t, health.Action, "data directory")
 }
 

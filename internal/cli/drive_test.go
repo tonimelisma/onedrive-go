@@ -15,6 +15,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/tonimelisma/onedrive-go/internal/authstate"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"golang.org/x/oauth2"
@@ -392,6 +394,27 @@ func TestDiscoverAccessibleDrives_DegradesWithoutPrimaryDrive(t *testing.T) {
 	assert.Equal(t, "user@example.com", degraded[0].Email)
 }
 
+// Validates: R-3.6.7
+//
+// A login Microsoft expired is reported as expired, as status reports it.
+func TestDiscoverAccessibleDrives_AnExpiredLoginIsReportedAsExpired(t *testing.T) {
+	t.Parallel()
+
+	_, authRequired, _ := discoverAccessibleDrives(
+		t.Context(),
+		fakeAccessibleDriveClient{
+			drivesErr: fmt.Errorf("refreshing access token: %w: %w", graph.ErrLoginExpired, graph.ErrUnauthorized),
+		},
+		config.DefaultConfig(),
+		nil,
+		driveid.MustCanonicalID("personal:user@example.com"),
+		testDriveLogger(t),
+	)
+
+	require.Len(t, authRequired, 1)
+	assert.Equal(t, authstate.ReasonSavedLoginExpired, authRequired[0].Reason)
+}
+
 func TestDiscoverAccessibleDrives_UnauthorizedReturnsAuthRequired(t *testing.T) {
 	entries, authRequired, degraded := discoverAccessibleDrives(
 		t.Context(),
@@ -407,7 +430,7 @@ func TestDiscoverAccessibleDrives_UnauthorizedReturnsAuthRequired(t *testing.T) 
 	assert.Empty(t, degraded)
 	require.Len(t, authRequired, 1)
 	assert.Equal(t, "user@contoso.com", authRequired[0].Email)
-	assert.Equal(t, authReasonSyncAuthRejected, authRequired[0].Reason)
+	assert.Equal(t, authstate.ReasonSyncAuthRejected, authRequired[0].Reason)
 }
 
 // Validates: R-3.5.1
@@ -485,8 +508,8 @@ func TestPrintDriveListJSON_VerifyOutput(t *testing.T) {
 		{
 			Email:     "user@example.com",
 			DriveType: "personal",
-			Reason:    authReasonSyncAuthRejected,
-			Action:    authAction(authReasonSyncAuthRejected),
+			Reason:    authstate.ReasonSyncAuthRejected,
+			Action:    authAction(authstate.ReasonSyncAuthRejected),
 		},
 	}
 
@@ -502,7 +525,7 @@ func TestPrintDriveListJSON_VerifyOutput(t *testing.T) {
 	assert.Equal(t, "configured", output.Configured[0].Source)
 	assert.Equal(t, "business:user@contoso.com", output.Available[0].CanonicalID)
 	assert.Equal(t, "available", output.Available[0].Source)
-	assert.Equal(t, authReasonSyncAuthRejected, output.AccountsRequiringAuth[0].Reason)
+	assert.Equal(t, authstate.ReasonSyncAuthRejected, output.AccountsRequiringAuth[0].Reason)
 }
 
 // accounts_requiring_auth is always there, [] when every account is signed
@@ -620,8 +643,8 @@ func TestPrintDriveSearchText_AuthRequiredWithoutResultsStillExplainsNoMatches(t
 		{
 			Email:     "blocked@example.com",
 			DriveType: driveid.DriveTypeBusiness,
-			Reason:    authReasonInvalidSavedLogin,
-			Action:    authAction(authReasonInvalidSavedLogin),
+			Reason:    authstate.ReasonInvalidSavedLogin,
+			Action:    authAction(authstate.ReasonInvalidSavedLogin),
 			StateDBs:  1,
 		},
 	}
@@ -702,8 +725,8 @@ func TestPrintDriveSearchJSON_IncludesAuthRequiredAccounts(t *testing.T) {
 		{
 			Email:     "user@contoso.com",
 			DriveType: "business",
-			Reason:    authReasonMissingLogin,
-			Action:    authAction(authReasonMissingLogin),
+			Reason:    authstate.ReasonMissingLogin,
+			Action:    authAction(authstate.ReasonMissingLogin),
 		},
 	}
 
@@ -714,7 +737,7 @@ func TestPrintDriveSearchJSON_IncludesAuthRequiredAccounts(t *testing.T) {
 	require.NoError(t, json.Unmarshal(buf.Bytes(), &decoded))
 	require.Len(t, decoded.Results, 1)
 	require.Len(t, decoded.AccountsRequiringAuth, 1)
-	assert.Equal(t, authReasonMissingLogin, decoded.AccountsRequiringAuth[0].Reason)
+	assert.Equal(t, authstate.ReasonMissingLogin, decoded.AccountsRequiringAuth[0].Reason)
 }
 
 // A search that found nothing and needed no sign-in prints both lists, each
@@ -2061,13 +2084,14 @@ func TestDriveList_JSONIncludesSharedDiscoveryAuthRequiredAccount(t *testing.T) 
 		GraphBaseURL: srv.URL,
 	}
 
+	refuseSignIns(cc)
 	require.NoError(t, runDriveListWithContext(t.Context(), cc, false))
 
 	var decoded driveListJSONOutput
 	require.NoError(t, json.Unmarshal(out.Bytes(), &decoded))
 	require.Len(t, decoded.AccountsRequiringAuth, 1)
 	assert.Equal(t, "user@example.com", decoded.AccountsRequiringAuth[0].Email)
-	assert.Equal(t, authReasonSyncAuthRejected, decoded.AccountsRequiringAuth[0].Reason)
+	assert.Equal(t, authstate.ReasonSavedLoginExpired, decoded.AccountsRequiringAuth[0].Reason)
 	assert.Empty(t, decoded.AccountsDegraded)
 }
 
@@ -2201,7 +2225,7 @@ func TestDriveAdd_SharedNameNoMatchesIncludesBlockedAccounts(t *testing.T) {
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "Authentication required:")
 	assert.Contains(t, err.Error(), "User Example (user@example.com)")
-	assert.Contains(t, err.Error(), authReasonText(authReasonMissingLogin))
+	assert.Contains(t, err.Error(), authReasonText(authstate.ReasonMissingLogin))
 	assert.Contains(t, err.Error(), `no shared folders matching "marketing" found`)
 }
 
@@ -2344,23 +2368,23 @@ func TestAnnotateConfiguredDriveAuth_AndPrintSections(t *testing.T) {
 		{CanonicalID: readyCID.String(), parsedCID: readyCID, State: "available", Source: "available"},
 	}
 
-	annotateConfiguredDriveAuth(configured, map[driveid.CanonicalID]accountAuthHealth{
+	annotateConfiguredDriveAuth(configured, map[driveid.CanonicalID]authstate.Health{
 		blockedCID: {
-			State:  authStateAuthenticationNeeded,
-			Reason: authReasonMissingLogin,
+			State:  authstate.StateAuthenticationRequired,
+			Reason: authstate.ReasonMissingLogin,
 		},
 	})
 
-	assert.Equal(t, authStateAuthenticationNeeded, configured[0].AuthState)
-	assert.Equal(t, string(authReasonMissingLogin), configured[0].AuthReason)
+	assert.Equal(t, authstate.StateAuthenticationRequired, configured[0].AuthState)
+	assert.Equal(t, string(authstate.ReasonMissingLogin), configured[0].AuthReason)
 	assert.Equal(t, "required", driveAuthLabel(&configured[0]))
-	assert.Equal(t, authStateReady, driveAuthLabel(nil))
+	assert.Equal(t, authstate.StateReady, driveAuthLabel(nil))
 
 	var buf bytes.Buffer
 	require.NoError(t, printDriveListSections(&buf, configured, available, []accountAuthRequirement{{
 		Email:  "blocked@example.com",
-		Reason: authReasonMissingLogin,
-		Action: authAction(authReasonMissingLogin),
+		Reason: authstate.ReasonMissingLogin,
+		Action: authAction(authstate.ReasonMissingLogin),
 	}}, nil))
 	assert.Contains(t, buf.String(), "Configured drives:")
 	assert.Contains(t, buf.String(), "Available drives (not configured):")

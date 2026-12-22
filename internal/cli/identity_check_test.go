@@ -259,6 +259,7 @@ func TestSession_ASignInFailureFromTheIdentityCheckStillFailsTheCommand(t *testi
 		writeTestResponse(t, w, `{"error":{"code":"InvalidAuthenticationToken","message":"expired"}}`)
 	})
 	run := newIdentityTestRun(t, srv.URL, "")
+	refuseSignIns(run.cc)
 
 	session, err := run.cc.Session(t.Context())
 	require.ErrorIs(t, err, graph.ErrUnauthorized)

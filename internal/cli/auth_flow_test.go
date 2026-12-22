@@ -200,11 +200,11 @@ func TestLogin_EndsTheSignInRequirementOfTheAccountItSignedIn(t *testing.T) {
 			}
 			seedCatalogAccount(t, other, nil)
 			writeAccessTokenFile(t, other, "other-token")
-			require.NoError(t, config.MarkAccountAuthRequired(t.Context(), config.DefaultDataDir(), tc.marked, authReasonSyncAuthRejected))
+			require.NoError(t, config.MarkAccountAuthRequired(t.Context(), config.DefaultDataDir(), tc.marked, authstate.ReasonSyncAuthRejected))
 
 			require.NoError(t, f.runLogin(t))
 
-			want := map[driveid.CanonicalID]authstate.Reason{tc.marked: authReasonSyncAuthRejected, tc.signedIn: ""}
+			want := map[driveid.CanonicalID]authstate.Reason{tc.marked: authstate.ReasonSyncAuthRejected, tc.signedIn: ""}
 			assert.Empty(t, signInRequirementOf(t, tc.signedIn), "the login ended its account's requirement")
 			assert.Equal(t, want[other], signInRequirementOf(t, other), "the other account keeps its own state")
 

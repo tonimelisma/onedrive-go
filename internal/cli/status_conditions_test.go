@@ -19,7 +19,7 @@ import (
 func TestDescribeStatusCondition_CoversFamiliesAndFallback(t *testing.T) {
 	t.Parallel()
 
-	authPresentation := authstate.UnauthorizedIssuePresentation()
+	authPresentation := authstate.PresentationForReason(authstate.ReasonSyncAuthRejected)
 	cases := append(descriptorAuthAndRemoteCases(authPresentation), descriptorFilesystemCases()...)
 	cases = append(cases, descriptorLocalRuntimeCases()...)
 	cases = append(cases, descriptorFallbackCase())
@@ -391,7 +391,7 @@ func TestPrintAccountStatus_NilAndLeadingBlank(t *testing.T) {
 	require.NoError(t, printAccountStatus(&buf, &statusAccount{
 		Email:     "blank@example.com",
 		DriveType: "personal",
-		AuthState: authStateReady,
+		AuthState: authstate.StateReady,
 	}, true))
 	assert.Equal(t, "\nAccount: blank@example.com\n", buf.String())
 }
@@ -479,9 +479,9 @@ func TestPrintAccountStatus_RendersOptionalFieldsAndLiveDrive(t *testing.T) {
 	err := printAccountStatus(&buf, asBuiltStatusAccount(&statusAccount{
 		Email:          "alice@example.com",
 		DriveType:      "business",
-		AuthState:      authStateAuthenticationNeeded,
-		AuthReason:     string(authReasonInvalidSavedLogin),
-		AuthAction:     authAction(authReasonInvalidSavedLogin),
+		AuthState:      authstate.StateAuthenticationRequired,
+		AuthReason:     string(authstate.ReasonInvalidSavedLogin),
+		AuthAction:     authAction(authstate.ReasonInvalidSavedLogin),
 		DisplayName:    "Alice Example",
 		OrgName:        "Contoso",
 		DegradedReason: driveCatalogUnavailableReason,
@@ -543,7 +543,7 @@ func TestPrintStatusText_RendersMultiAccountSummary(t *testing.T) {
 		{
 			Email:     "ready@example.com",
 			DriveType: "personal",
-			AuthState: authStateReady,
+			AuthState: authstate.StateReady,
 			Drives: []statusDrive{
 				{
 					InternalID: "personal:ready@example.com",
@@ -563,9 +563,9 @@ func TestPrintStatusText_RendersMultiAccountSummary(t *testing.T) {
 		{
 			Email:      "needs-auth@example.com",
 			DriveType:  "business",
-			AuthState:  authStateAuthenticationNeeded,
-			AuthReason: string(authReasonMissingLogin),
-			AuthAction: authAction(authReasonMissingLogin),
+			AuthState:  authstate.StateAuthenticationRequired,
+			AuthReason: string(authstate.ReasonMissingLogin),
+			AuthAction: authAction(authstate.ReasonMissingLogin),
 			Drives: []statusDrive{
 				{
 					InternalID: "business:needs-auth@example.com",

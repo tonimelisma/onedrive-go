@@ -15,18 +15,6 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/graph"
 )
 
-const (
-	authStateReady                 = authstate.StateReady
-	authStateAuthenticationNeeded  = authstate.StateAuthenticationRequired
-	authReasonMissingLogin         = authstate.ReasonMissingLogin
-	authReasonInvalidSavedLogin    = authstate.ReasonInvalidSavedLogin
-	authReasonSavedLoginUnreadable = authstate.ReasonSavedLoginUnreadable
-	authReasonSyncAuthRejected     = authstate.ReasonSyncAuthRejected
-	authReasonSavedLoginExpired    = authstate.ReasonSavedLoginExpired
-)
-
-type accountAuthHealth = authstate.Health
-
 type accountAuthRequirement struct {
 	Email       string           `json:"email"`
 	DisplayName string           `json:"display_name,omitempty"`
@@ -73,24 +61,12 @@ func (r *authProofRecorder) recordSuccess(ctx context.Context, account driveid.C
 	r.cleared[account] = true
 	r.mu.Unlock()
 
-	clearedCount, err := clearAccountAuthRequirementWithCount(ctx, account, config.AuthClearSourceCLIProof, r.logger)
-	if err != nil {
-		// Auth-scope normalization is best-effort maintenance. Successful direct
-		// API commands must not surface stale auth proof cleanup failures to end
-		// users.
-		r.logger.Debug("clearing stale auth scopes after successful graph proof",
+	if err := clearAccountAuthRequirement(ctx, account, config.AuthClearSourceCLIProof, r.logger); err != nil {
+		// Best-effort upkeep: the command itself succeeded.
+		r.logger.Debug("could not clear a sign-in requirement a request disproved",
 			"account", account.String(),
 			"proof_source", proofSource,
 			"error", err,
-		)
-		return
-	}
-
-	if clearedCount > 0 {
-		r.logger.Info("cleared stale auth scopes after successful graph proof",
-			"account", account.String(),
-			"proof_source", proofSource,
-			"state_dbs", clearedCount,
 		)
 	}
 }
@@ -139,7 +115,7 @@ func inspectSavedLogin(
 				logger.Warn("cannot check whether this account has a saved login",
 					"account", account, "error", err)
 
-				return authReasonSavedLoginUnreadable
+				return authstate.ReasonSavedLoginUnreadable
 			}
 			tokenID = fallbackID
 		}
@@ -153,7 +129,7 @@ func inspectSavedLogin(
 		return reason
 	}
 	if tokenPath == "" {
-		return answer(authReasonMissingLogin, nil)
+		return answer(authstate.ReasonMissingLogin, nil)
 	}
 	exists, err := managedPathExists(tokenPath)
 	if err != nil {
@@ -162,10 +138,10 @@ func inspectSavedLogin(
 		logger.Warn("cannot check whether this account has a saved login",
 			"account", account, "path", tokenPath, "error", err)
 
-		return authReasonSavedLoginUnreadable
+		return authstate.ReasonSavedLoginUnreadable
 	}
 	if !exists {
-		return answer(authReasonMissingLogin, nil)
+		return answer(authstate.ReasonMissingLogin, nil)
 	}
 
 	// Only check the file: the command loads the token for real later, and
@@ -175,53 +151,40 @@ func inspectSavedLogin(
 		return answer("", nil)
 	}
 
-	if errors.Is(err, graph.ErrNotLoggedIn) {
-		return answer(authReasonMissingLogin, err)
-	}
-
-	return answer(authReasonInvalidSavedLogin, err)
+	return answer(signInFailureReason(err), err)
 }
 
-func clearAccountAuthRequirementForSource(
+// clearAccountAuthRequirement ends the sign-in requirement of account, named
+// by canonical ID, if one stands. It reads the catalog first so a proof that
+// finds nothing to end writes nothing.
+func clearAccountAuthRequirement(
 	ctx context.Context,
 	account driveid.CanonicalID,
 	source config.AuthClearSource,
 	logger *slog.Logger,
 ) error {
-	_, err := clearAccountAuthRequirementWithCount(ctx, account, source, logger)
-	return err
-}
-
-// clearAccountAuthRequirementWithCount ends the sign-in requirement of
-// account, named by canonical ID, and reports whether one stood. It reads the
-// catalog first so a proof that finds nothing to end writes nothing.
-func clearAccountAuthRequirementWithCount(
-	ctx context.Context,
-	account driveid.CanonicalID,
-	source config.AuthClearSource,
-	logger *slog.Logger,
-) (int, error) {
 	if account.IsZero() {
-		return 0, nil
+		return nil
 	}
 
 	required, err := config.LoadHasPersistedAccountAuthRequirement(config.DefaultDataDir(), account)
 	if err != nil {
-		return 0, fmt.Errorf("loading catalog: %w", err)
+		return fmt.Errorf("loading catalog: %w", err)
 	}
 	if !required {
-		return 0, nil
+		return nil
 	}
 
 	if err := config.ClearAccountAuthRequirement(ctx, config.DefaultDataDir(), account); err != nil {
-		return 0, fmt.Errorf("clearing auth requirement: %w", err)
+		return fmt.Errorf("clearing auth requirement: %w", err)
 	}
 
-	logger.Info("cleared catalog auth requirement",
+	logger.Info("cleared the account's sign-in requirement",
 		"account", account.String(),
 		"source", source,
 	)
-	return 1, nil
+
+	return nil
 }
 
 func authReasonText(reason authstate.Reason) string {
@@ -237,7 +200,7 @@ func authRequirement(
 	displayName string,
 	driveType string,
 	stateDBs int,
-	health accountAuthHealth,
+	health authstate.Health,
 ) accountAuthRequirement {
 	return accountAuthRequirement{
 		Email:       email,
@@ -261,7 +224,7 @@ func mergeAuthRequirements(groups ...[]accountAuthRequirement) []accountAuthRequ
 				continue
 			}
 
-			key := authRequirementKey(&group[i])
+			key := accountMergeKey(group[i].Email, group[i].DriveType)
 			if existing, ok := merged[key]; ok {
 				if existing.DisplayName == "" {
 					existing.DisplayName = group[i].DisplayName
@@ -296,15 +259,15 @@ func mergeAuthRequirements(groups ...[]accountAuthRequirement) []accountAuthRequ
 	return result
 }
 
-// authRequirementKey names the account an auth requirement is for. A work
-// or school account's SharePoint report is the work or school account's.
-func authRequirementKey(item *accountAuthRequirement) string {
-	driveType := item.DriveType
+// accountMergeKey names the account a report is for: a personal and a work or
+// school account at one address are two accounts, and a work or school
+// account's SharePoint report is that account's.
+func accountMergeKey(email, driveType string) string {
 	if driveType == driveid.DriveTypeSharePoint {
 		driveType = driveid.DriveTypeBusiness
 	}
 
-	return item.Email + "|" + driveType
+	return email + "|" + driveType
 }
 
 func sortAccountAuthRequirements(items []accountAuthRequirement) {
@@ -355,6 +318,23 @@ func printAccountAuthRequirementsText(w io.Writer, items []accountAuthRequiremen
 	return nil
 }
 
+// signInFailureReason names why a token load or a request failed on the
+// saved login: there is none, Microsoft expired or revoked it, OneDrive
+// rejected a request made with it, or, for every other error, the login could
+// not be used.
+func signInFailureReason(err error) authstate.Reason {
+	switch {
+	case errors.Is(err, graph.ErrNotLoggedIn):
+		return authstate.ReasonMissingLogin
+	case errors.Is(err, graph.ErrLoginExpired):
+		return authstate.ReasonSavedLoginExpired
+	case errors.Is(err, graph.ErrUnauthorized):
+		return authstate.ReasonSyncAuthRejected
+	default:
+		return authstate.ReasonInvalidSavedLogin
+	}
+}
+
 func authErrorMessage(err error) string {
 	switch {
 	case errors.Is(err, graph.ErrLoginCodeExpired):
@@ -370,13 +350,10 @@ func authErrorMessage(err error) string {
 	case errors.Is(err, graph.ErrLoginConsumerNotEnabled):
 		return "Error: this app registration accepts only work or school accounts, not personal Microsoft accounts. " +
 			"Sign in with a work or school account, or use an app registration that allows personal accounts."
-	case errors.Is(err, graph.ErrLoginExpired):
-		return "Authentication required: Microsoft no longer accepts the saved login for this account " +
-			"(it expired or was revoked). Run 'onedrive-go login' to sign in again."
-	case errors.Is(err, graph.ErrNotLoggedIn):
-		return "Authentication required: no saved login was found for this account. Run 'onedrive-go login'."
-	case errors.Is(err, graph.ErrUnauthorized):
-		return "Authentication required: OneDrive rejected the saved login for this account. Run 'onedrive-go login'."
+	case errors.Is(err, graph.ErrNotLoggedIn), errors.Is(err, graph.ErrUnauthorized):
+		presentation := authstate.PresentationForReason(signInFailureReason(err))
+
+		return presentation.Title + ": " + presentation.Reason + " " + presentation.Action
 	default:
 		return ""
 	}

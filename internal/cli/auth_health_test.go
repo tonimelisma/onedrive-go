@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"testing"
 
@@ -68,15 +69,17 @@ func TestClearAccountAuthScopes_ClearsPersistedAuthScope(t *testing.T) {
 			seedAuthScope(t, proved)
 			seedAuthScope(t, other)
 
-			cleared, err := clearAccountAuthRequirementWithCount(t.Context(), proved, config.AuthClearSourceCLIProof, testDriveLogger(t))
-			require.NoError(t, err)
-			assert.Equal(t, 1, cleared)
+			require.NoError(t, clearAccountAuthRequirement(t.Context(), proved, config.AuthClearSourceCLIProof, testDriveLogger(t)))
 			assert.False(t, hasPersistedAccountAuthRequirement(t, proved))
 			assert.True(t, hasPersistedAccountAuthRequirement(t, other), "the other account at the address still needs its sign-in")
 
-			cleared, err = clearAccountAuthRequirementWithCount(t.Context(), proved, config.AuthClearSourceCLIProof, testDriveLogger(t))
+			catalogPath := config.CatalogPathForDataDir(config.DefaultDataDir())
+			before, err := os.Stat(catalogPath)
 			require.NoError(t, err)
-			assert.Zero(t, cleared, "a second proof finds nothing to end")
+			require.NoError(t, clearAccountAuthRequirement(t.Context(), proved, config.AuthClearSourceCLIProof, testDriveLogger(t)))
+			after, err := os.Stat(catalogPath)
+			require.NoError(t, err)
+			assert.True(t, os.SameFile(before, after), "a second proof finds nothing to end and rewrites nothing")
 		})
 	}
 }
@@ -169,7 +172,7 @@ func TestStatusCommand_JSONSurfacesSyncAuthRejectedOffline(t *testing.T) {
 	require.NoError(t, json.Unmarshal(out.Bytes(), &decoded))
 	require.Len(t, decoded.Accounts, 1)
 	require.NotNil(t, decoded.Accounts[0].SignInRequired)
-	assert.Contains(t, decoded.Accounts[0].SignInRequired.Reason, "rejected by OneDrive")
+	assert.Contains(t, decoded.Accounts[0].SignInRequired.Reason, "OneDrive rejected the saved login")
 	assert.Equal(t, 1, decoded.Summary.AccountsRequiringAuth)
 }
 
@@ -226,7 +229,7 @@ func TestAuthErrorMessage_AADOutcomesArePlain(t *testing.T) {
 	// still-valid login".
 	for _, outcome := range []error{graph.ErrLoginInteractionRequired, graph.ErrLoginAppNotAllowed, graph.ErrLoginConsumerNotEnabled} {
 		refreshErr := fmt.Errorf("refreshing access token: %w: %w: %w", outcome, graph.ErrLoginExpired, graph.ErrUnauthorized)
-		assert.Equal(t, authReasonSavedLoginExpired, unauthorizedAuthReason(refreshErr), outcome.Error())
+		assert.Equal(t, authstate.ReasonSavedLoginExpired, signInFailureReason(refreshErr), outcome.Error())
 	}
 }
 
@@ -251,19 +254,19 @@ func TestMergeAuthRequirements_PrefersExistingFieldsAndSorts(t *testing.T) {
 
 	merged := mergeAuthRequirements(
 		[]accountAuthRequirement{
-			authRequirement("b@example.com", "", "business", 0, accountAuthHealth{
-				Reason: authReasonMissingLogin,
-				Action: authAction(authReasonMissingLogin),
+			authRequirement("b@example.com", "", "business", 0, authstate.Health{
+				Reason: authstate.ReasonMissingLogin,
+				Action: authAction(authstate.ReasonMissingLogin),
 			}),
-			authRequirement("a@example.com", "Alpha", "personal", 1, accountAuthHealth{
-				Reason: authReasonSyncAuthRejected,
-				Action: authAction(authReasonSyncAuthRejected),
+			authRequirement("a@example.com", "Alpha", "personal", 1, authstate.Health{
+				Reason: authstate.ReasonSyncAuthRejected,
+				Action: authAction(authstate.ReasonSyncAuthRejected),
 			}),
 		},
 		[]accountAuthRequirement{
-			authRequirement("b@example.com", "Bravo", "business", 2, accountAuthHealth{
-				Reason: authReasonInvalidSavedLogin,
-				Action: authAction(authReasonInvalidSavedLogin),
+			authRequirement("b@example.com", "Bravo", "business", 2, authstate.Health{
+				Reason: authstate.ReasonInvalidSavedLogin,
+				Action: authAction(authstate.ReasonInvalidSavedLogin),
 			}),
 			{},
 		},
@@ -275,8 +278,8 @@ func TestMergeAuthRequirements_PrefersExistingFieldsAndSorts(t *testing.T) {
 	assert.Equal(t, "Bravo", merged[1].DisplayName)
 	assert.Equal(t, "business", merged[1].DriveType)
 	assert.Equal(t, 2, merged[1].StateDBs)
-	assert.Equal(t, authReasonMissingLogin, merged[1].Reason)
-	assert.Equal(t, authAction(authReasonMissingLogin), merged[1].Action)
+	assert.Equal(t, authstate.ReasonMissingLogin, merged[1].Reason)
+	assert.Equal(t, authAction(authstate.ReasonMissingLogin), merged[1].Action)
 }
 
 // Two accounts at one address are two requirements: they merge by address
@@ -288,15 +291,15 @@ func TestMergeAuthRequirements_KeepsTwoAccountsAtOneAddressApart(t *testing.T) {
 
 	merged := mergeAuthRequirements(
 		[]accountAuthRequirement{
-			authRequirement("b@example.com", "", "personal", 0, accountAuthHealth{
-				Reason: authReasonMissingLogin,
-				Action: authAction(authReasonMissingLogin),
+			authRequirement("b@example.com", "", "personal", 0, authstate.Health{
+				Reason: authstate.ReasonMissingLogin,
+				Action: authAction(authstate.ReasonMissingLogin),
 			}),
 		},
 		[]accountAuthRequirement{
-			authRequirement("b@example.com", "Bravo", "business", 1, accountAuthHealth{
-				Reason: authReasonInvalidSavedLogin,
-				Action: authAction(authReasonInvalidSavedLogin),
+			authRequirement("b@example.com", "Bravo", "business", 1, authstate.Health{
+				Reason: authstate.ReasonInvalidSavedLogin,
+				Action: authAction(authstate.ReasonInvalidSavedLogin),
 			}),
 		},
 	)
@@ -308,14 +311,14 @@ func TestMergeAuthRequirements_KeepsTwoAccountsAtOneAddressApart(t *testing.T) {
 func TestAuthReasonTextAndAction_ReturnExpectedStrings(t *testing.T) {
 	t.Parallel()
 
-	assert.Equal(t, "No saved login was found for this account.", authReasonText(authReasonMissingLogin))
-	assert.Equal(t, "The saved login for this account is invalid or unreadable.", authReasonText(authReasonInvalidSavedLogin))
-	assert.Equal(t, "The last sync attempt for this account was rejected by OneDrive.", authReasonText(authReasonSyncAuthRejected))
+	assert.Equal(t, "No saved login was found for this account.", authReasonText(authstate.ReasonMissingLogin))
+	assert.Equal(t, "The saved login for this account is invalid or unreadable.", authReasonText(authstate.ReasonInvalidSavedLogin))
+	assert.Equal(t, "OneDrive rejected the saved login for this account.", authReasonText(authstate.ReasonSyncAuthRejected))
 	assert.Empty(t, authReasonText("unknown"))
 
-	assert.Equal(t, "Run 'onedrive-go login' to sign in.", authAction(authReasonMissingLogin))
-	assert.Equal(t, "Run 'onedrive-go login' to sign in.", authAction(authReasonInvalidSavedLogin))
-	assert.Equal(t, "Run 'onedrive-go status' to re-check access, or 'onedrive-go login' to sign in again.", authAction(authReasonSyncAuthRejected))
+	assert.Equal(t, "Run 'onedrive-go login' to sign in.", authAction(authstate.ReasonMissingLogin))
+	assert.Equal(t, "Run 'onedrive-go login' to sign in.", authAction(authstate.ReasonInvalidSavedLogin))
+	assert.Equal(t, "Run 'onedrive-go status' to re-check access, or 'onedrive-go login' to sign in again.", authAction(authstate.ReasonSyncAuthRejected))
 	assert.Empty(t, authAction("unknown"))
 }
 
