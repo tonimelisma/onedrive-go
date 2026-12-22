@@ -263,7 +263,8 @@ more specific pattern wins.
 3. **Test first** (red, green, refactor), then implement with the instrumentation flywheel.
 4. **Verify in CI, once.** Locally run only the tests you wrote or touched (red, then green) and
    the seconds-long checks: `go run ./cmd/devtool verify --dod --stage pre-pr` runs format, lint
-   of the changed packages, the repository rules and the changed packages' short tests. Never
+   of the changed packages, the repository rules and the short tests of the packages the change
+   touches (the repository's own for a workflow, script or doc). Never
    run the full suite (`verify quick`, `verify public`) locally as a pre-push gate: push, open
    the PR and let CI run it; do the docs while it runs. Reproduce a CI failure locally with only
    the failing test. A failed go test step keeps its full output under `.verify-logs/` and names

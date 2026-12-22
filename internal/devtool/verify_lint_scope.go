@@ -74,35 +74,21 @@ func changedLintPackages(ctx context.Context, runner commandRunner, repoRoot str
 }
 
 // changedGoDirs returns the directories, slash-separated and relative to the
-// repository, that hold a Go file changed against the merge base with
-// origin/main (committed, staged, unstaged or untracked) and still exist;
-// whole is true when a file of lintScopeFullFiles changed, and the
-// directories are then not read.
+// repository, that hold a Go file changed against origin/main (changedFiles)
+// and still hold one; whole is true when a file of lintScopeFullFiles changed.
 func changedGoDirs(ctx context.Context, runner commandRunner, repoRoot string, env []string) (map[string]bool, bool, error) {
-	base, err := runner.Output(ctx, repoRoot, env, "git", "merge-base", originMainRef, "HEAD")
+	files, err := changedFiles(ctx, runner, repoRoot, env)
 	if err != nil {
-		return nil, false, fmt.Errorf("merge base: %w", err)
-	}
-	tracked, err := runner.Output(ctx, repoRoot, env, "git", "diff", "--name-only", strings.TrimSpace(string(base)))
-	if err != nil {
-		return nil, false, fmt.Errorf("changed files: %w", err)
-	}
-	untracked, err := runner.Output(ctx, repoRoot, env, "git", "ls-files", "--others", "--exclude-standard")
-	if err != nil {
-		return nil, false, fmt.Errorf("untracked files: %w", err)
+		return nil, false, err
 	}
 
 	changedDirs := map[string]bool{}
 	whole := false
-	for _, file := range strings.Fields(string(tracked) + "\n" + string(untracked)) {
+	for _, file := range files {
 		if slices.Contains(lintScopeFullFiles(), file) {
 			whole = true
 		}
-		if !strings.HasSuffix(file, ".go") {
-			continue
-		}
-		dir := path.Dir(file)
-		if info, statErr := os.Stat(filepath.Join(repoRoot, filepath.FromSlash(dir))); statErr == nil && info.IsDir() {
+		if dir := path.Dir(file); strings.HasSuffix(file, ".go") && holdsGoFile(repoRoot, dir) {
 			changedDirs[dir] = true
 		}
 	}
@@ -110,26 +96,77 @@ func changedGoDirs(ctx context.Context, runner commandRunner, repoRoot string, e
 	return changedDirs, whole, nil
 }
 
-// changedTestPackages is the pr profile's test scope: the packages with a Go
-// file changed against origin/main, as ./dir arguments in name order, and
-// nothing else. A session runs the tests it wrote or touched; the whole short
-// tier, every package, runs once, in CI's verify quick shards.
+// changedFiles returns the files, slash-separated and relative to the
+// repository, changed against the merge base with origin/main: committed,
+// staged, unstaged, untracked or deleted.
+func changedFiles(ctx context.Context, runner commandRunner, repoRoot string, env []string) ([]string, error) {
+	base, err := runner.Output(ctx, repoRoot, env, "git", "merge-base", originMainRef, "HEAD")
+	if err != nil {
+		return nil, fmt.Errorf("merge base: %w", err)
+	}
+	tracked, err := runner.Output(ctx, repoRoot, env, "git", "diff", "--name-only", strings.TrimSpace(string(base)))
+	if err != nil {
+		return nil, fmt.Errorf("changed files: %w", err)
+	}
+	untracked, err := runner.Output(ctx, repoRoot, env, "git", "ls-files", "--others", "--exclude-standard")
+	if err != nil {
+		return nil, fmt.Errorf("untracked files: %w", err)
+	}
+
+	return strings.Fields(string(tracked) + "\n" + string(untracked)), nil
+}
+
+// holdsGoFile reports whether dir, relative to the repository, holds a Go
+// file. A folder whose last one was deleted is no package, and naming it to go
+// test or the linter is an error.
+func holdsGoFile(repoRoot, dir string) bool {
+	entries, err := os.ReadDir(filepath.Join(repoRoot, filepath.FromSlash(dir)))
+	if err != nil {
+		return false
+	}
+
+	return slices.ContainsFunc(entries, func(entry os.DirEntry) bool {
+		return !entry.IsDir() && strings.HasSuffix(entry.Name(), ".go")
+	})
+}
+
+// repositoryTestPackages are the packages whose tests read the repository's
+// own files: the workflows, the scripts, the lint configuration and the docs.
+func repositoryTestPackages() []string {
+	return []string{"./internal/devtool", "./testutil"}
+}
+
+// changedTestPackages is the pr profile's test scope: the packages whose tests
+// read what changed against origin/main, as ./dir arguments in name order, and
+// nothing else. That is the package whose folder holds the file, itself or
+// above it (a fixture in testdata, a schema), and for a file no package holds
+// but the repository's root, the tests of the repository. A session runs the
+// tests it wrote or touched; the whole short tier, every package, runs once,
+// in CI's verify quick shards.
 func changedTestPackages(ctx context.Context, runner commandRunner, repoRoot string, env []string) ([]string, error) {
-	changedDirs, _, err := changedGoDirs(ctx, runner, repoRoot, env)
+	files, err := changedFiles(ctx, runner, repoRoot, env)
 	if err != nil {
 		return nil, fmt.Errorf("find the packages changed against %s: %w", originMainRef, err)
 	}
-	packages := make([]string, 0, len(changedDirs))
-	for dir := range changedDirs {
-		if dir == "." {
-			packages = append(packages, ".")
-			continue
+
+	var packages []string
+	for _, file := range files {
+		dir := path.Dir(file)
+		for dir != "." && !holdsGoFile(repoRoot, dir) {
+			dir = path.Dir(dir)
 		}
-		packages = append(packages, "./"+dir)
+		switch {
+		case dir != ".":
+			packages = append(packages, "./"+dir)
+		case path.Dir(file) == "." && strings.HasSuffix(file, ".go"):
+			packages = append(packages, ".")
+		default:
+			packages = append(packages, repositoryTestPackages()...)
+		}
 	}
 	slices.Sort(packages)
 
-	return packages, nil
+	return slices.Compact(packages), nil
 }
 
 // lintPackagesFromList returns the changed directories and the packages of

@@ -260,37 +260,71 @@ func TestRunVerifyWithNoProfileRunsThePRProfile(t *testing.T) {
 
 // Validates: R-6.10.22
 //
-// A change with no Go package in it runs no test at all, and passes: the
-// local check covers what the change touched, and CI runs every test.
-func TestRunVerifyPRRunsNoTestWhenNoPackageChanged(t *testing.T) {
+// The tests of a change are those that read what it touched: the package
+// whose folder holds the file, the tests of the repository itself for a file
+// no package holds, and never a folder without Go files. No change runs none.
+func TestRunVerifyPRTestsFollowTheChange(t *testing.T) {
 	t.Parallel()
 
-	repoRoot := t.TempDir()
-	runner := changedPackagesRunner(t, repoRoot, "README.md\n")
-	stdout := &bytes.Buffer{}
+	repository := []string{"./internal/devtool", "./testutil"}
+	for _, tc := range []struct {
+		name    string
+		changed string
+		want    []string
+	}{
+		{name: "nothing", changed: "", want: nil},
+		{name: "docs", changed: "README.md\ndocs/design/system.md\n", want: repository},
+		{name: "a workflow", changed: ".github/workflows/ci.yml\n", want: repository},
+		{name: "a script", changed: "script/ci-tested-tree\n", want: repository},
+		{name: "the lint config", changed: ".golangci.yml\n", want: repository},
+		{name: "a fixture", changed: "internal/a/testdata/golden.txt\n", want: []string{"./internal/a"}},
+		{name: "the last Go file of a folder deleted", changed: "internal/a/gone/gone.go\n", want: []string{"./internal/a"}},
+		{name: "the main package", changed: "main.go\n", want: []string{"."}},
+		{name: "both", changed: "docs/lessons.md\ninternal/b/b.go\n", want: append([]string{"./internal/b"}, repository...)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 
-	err := RunVerify(context.Background(), runner, &VerifyOptions{
-		RepoRoot:         repoRoot,
-		Profile:          VerifyPR,
-		ShortUnitTimeout: testShortUnitTimeout,
-		Stdout:           stdout,
-		Stderr:           &bytes.Buffer{},
-	})
-	require.NoError(t, err)
+			repoRoot := t.TempDir()
+			runner := changedPackagesRunner(t, repoRoot, tc.changed)
+			stdout := &bytes.Buffer{}
+			require.NoError(t, RunVerify(context.Background(), runner, &VerifyOptions{
+				RepoRoot:         repoRoot,
+				Profile:          VerifyPR,
+				ShortUnitTimeout: testShortUnitTimeout,
+				Stdout:           stdout,
+				Stderr:           &bytes.Buffer{},
+			}))
 
-	assert.Equal(t, []string{"gofumpt -w .", "goimports -local github.com/tonimelisma/onedrive-go"},
-		recordedCommandSequence(runner))
-	assert.Contains(t, stdout.String(), "no Go package changed against "+originMainRef)
+			var tested []string
+			for _, command := range runner.runCommands {
+				if command.name == goCommandName && command.args[0] == "test" {
+					tested = append(tested, command.args[3:]...)
+				}
+				assert.NotContains(t, command.args, "./internal/a/gone", "a folder without Go files is no package")
+			}
+			assert.ElementsMatch(t, tc.want, tested)
+			if tc.want == nil {
+				assert.Contains(t, stdout.String(), "nothing changed against "+originMainRef)
+			}
+		})
+	}
 }
 
 // changedPackagesRunner is a fake runner whose git reports changed as the
-// files changed against origin/main, on a tree of three packages: a, b
-// importing a, and c importing neither.
+// files changed against origin/main, on a tree of the main package, the two
+// packages that test the repository itself, and three more: a, which holds a
+// folder without Go files, b importing a, and c importing neither.
 func changedPackagesRunner(t *testing.T, repoRoot string, changed string) *fakeRunner {
 	t.Helper()
 
-	for _, dir := range []string{"a", "b", "c"} {
-		require.NoError(t, os.MkdirAll(filepath.Join(repoRoot, "internal", dir), 0o750))
+	require.NoError(t, os.MkdirAll(filepath.Join(repoRoot, "internal", "a", "gone"), 0o750))
+	for _, file := range []string{
+		"main.go", "internal/a/a_test.go", "internal/b/b_test.go", "internal/c/c_test.go", "internal/devtool/devtool_test.go", "testutil/testutil_test.go",
+	} {
+		name := filepath.Join(repoRoot, filepath.FromSlash(file))
+		require.NoError(t, os.MkdirAll(filepath.Dir(name), 0o750))
+		require.NoError(t, os.WriteFile(name, []byte("package x\n"), 0o600))
 	}
 	listed := strings.Join([]string{
 		filepath.Join(repoRoot, "internal", "a") + "\texample/internal/a\tfmt ",
