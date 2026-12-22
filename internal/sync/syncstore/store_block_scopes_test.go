@@ -110,23 +110,6 @@ func TestSyncStore_UpsertBlockScope_RejectsReadBoundaryScopes(t *testing.T) {
 }
 
 // Validates: R-2.10.8
-func TestSyncStore_DeleteBlockScope(t *testing.T) {
-	t.Parallel()
-
-	store := newTestStore(t)
-	ctx := context.Background()
-
-	block := syncfixture.TestBlockScope(syncdomain.SKService(), 10*time.Second, time.Now().Add(10*time.Second).UTC())
-
-	require.NoError(t, store.UpsertBlockScope(ctx, block))
-	require.NoError(t, store.DeleteBlockScope(ctx, syncdomain.SKService()))
-
-	blocks, err := store.ListBlockScopes(ctx)
-	require.NoError(t, err)
-	assert.Empty(t, blocks)
-}
-
-// Validates: R-2.10.8
 func TestSyncStore_ListBlockScopes_Empty(t *testing.T) {
 	t.Parallel()
 

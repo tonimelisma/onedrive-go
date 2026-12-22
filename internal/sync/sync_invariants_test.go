@@ -225,7 +225,7 @@ func assertStoreIntegrity(t *testing.T, eng *testEngine) bool {
 	ok := assert.Equal(t, "ok", integrity, "invariant: PRAGMA integrity_check")
 
 	ok = assertForeignKeysClean(t, db) && ok
-	ok = assert.NoError(t, eng.baseline.CheckCacheConsistency(ctx), "invariant: the baseline cache equals the database") && ok
+	ok = assert.NoError(t, eng.baseline.CheckCacheConsistencyForTest(ctx), "invariant: the baseline cache equals the database") && ok
 
 	for _, query := range []struct{ what, sql string }{
 		{"rows parked at :park: paths", `SELECT

@@ -13,7 +13,7 @@ import (
 
 // Validates: R-6.3.4
 //
-// CheckCacheConsistency exists to audit a live in-memory cache against the
+// CheckCacheConsistencyForTest exists to audit a live in-memory cache against the
 // database, so it runs while the engine is mutating that cache. The baseline's
 // maps are mutex-guarded; ranging them directly races the very mutations the
 // check is meant to audit. Run under -race, this fails when the check reads
@@ -51,8 +51,8 @@ func TestCheckCacheConsistency_IsSafeAgainstConcurrentMutation(t *testing.T) {
 	for range rounds {
 		// The writer changes the cache behind the database's back, so a
 		// reported divergence is expected; the race detector is the check.
-		if checkErr := store.CheckCacheConsistency(ctx); checkErr != nil {
-			require.ErrorIs(t, checkErr, ErrBaselineCacheDiverged)
+		if checkErr := store.CheckCacheConsistencyForTest(ctx); checkErr != nil {
+			require.ErrorIs(t, checkErr, errBaselineCacheDiverged)
 		}
 	}
 

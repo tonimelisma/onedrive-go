@@ -98,7 +98,6 @@ func (s *socketIOWakeSource) completeHandshake(ctx context.Context, conn *websoc
 func (s *socketIOWakeSource) runConnection(
 	ctx context.Context,
 	conn *socketIOConn,
-	endpointID string,
 	refreshAt time.Time,
 	wakes chan<- struct{},
 ) error {
@@ -149,16 +148,14 @@ func (s *socketIOWakeSource) runConnection(
 				s.logger.Debug("socket.io notification wakes the remote check",
 					slog.String("drive_id", s.driveID.String()))
 				s.emitLifecycleEvent(SocketIOLifecycleEvent{
-					Type:       SocketIOLifecycleEventNotificationWake,
-					EndpointID: endpointID,
+					Type: SocketIOLifecycleEventNotificationWake,
 				})
 			}
 			if action.wakeCoalesced {
 				s.logger.Debug("socket.io notification joins a wake already waiting",
 					slog.String("drive_id", s.driveID.String()))
 				s.emitLifecycleEvent(SocketIOLifecycleEvent{
-					Type:       SocketIOLifecycleEventWakeCoalesced,
-					EndpointID: endpointID,
+					Type: SocketIOLifecycleEventWakeCoalesced,
 				})
 			}
 		}

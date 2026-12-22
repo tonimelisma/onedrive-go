@@ -187,7 +187,8 @@ func TestBlockScopeRows_CannotGoWhileBlockedWorkReferencesThem(t *testing.T) {
 	_, err = store.RecordBlockedRetryWork(ctx, second, syncdomain.SKService(), nil)
 	require.NoError(t, err)
 
-	require.Error(t, store.DeleteBlockScope(ctx, syncdomain.SKService()),
+	_, err = deleteBlockScopeWithRunner(ctx, store.db, syncdomain.SKService())
+	require.Error(t, err,
 		"a scope row its blocked work references cannot be deleted")
 
 	// The upsert updates the referenced row in place.

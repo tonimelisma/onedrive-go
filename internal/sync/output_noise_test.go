@@ -348,12 +348,12 @@ func TestWatchRuntime_ObserverExit_ReturnedOnceWithCause(t *testing.T) {
 
 	cause := errors.New("inotify: too many open files")
 	rt.logObserverError(t.Context(), observerExitError(observerNameLocal, cause))
-	require.NoError(t, rt.handleObserverExit(&watchPipeline{}, false))
+	require.NoError(t, rt.handleObserverExit(false))
 	output := logs.String()
 	assert.Equal(t, 1, syncfixture.CountLevel(output, "WARN"))
 	assert.Contains(t, output, "Stopped watching local files for changes")
 
-	err := rt.handleObserverExit(&watchPipeline{}, false)
+	err := rt.handleObserverExit(false)
 	require.ErrorIs(t, err, cause, "the returned error names why watching stopped")
 	assert.Zero(t, syncfixture.CountLevel(logs.String(), "ERROR"), "the returned error is the only report")
 }

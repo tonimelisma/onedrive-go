@@ -8,7 +8,6 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/tonimelisma/onedrive-go/internal/driveid"
 	"github.com/tonimelisma/onedrive-go/internal/filelock"
 	"github.com/tonimelisma/onedrive-go/internal/fsroot"
 	"github.com/tonimelisma/onedrive-go/internal/localpath"
@@ -177,17 +176,6 @@ func (l configLocker) acquire(ctx context.Context, fd int, dir string) error {
 			return fmt.Errorf("lock %s: %w", dir, sleepErr)
 		}
 	}
-}
-
-func (l configLocker) setDriveKey(
-	ctx context.Context,
-	path string,
-	canonicalID driveid.CanonicalID,
-	key, value string,
-) error {
-	return l.withMutationLock(ctx, path, false, func() error {
-		return setDriveKeySnapshot(path, canonicalID, key, value)
-	})
 }
 
 // updateCatalog is the catalog's read-modify-write: load, update, save, all

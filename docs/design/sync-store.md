@@ -1186,8 +1186,8 @@ fail, so an error from `CommitMutation`, `CommitObservation` or
 `CommitLocalSnapshot` always means nothing was committed
 (`TestFault_FolderMoveCacheReloadFailureCommitsNothing`,
 `TestCommitMutation_UnknownActionChangesNeitherDatabaseNorCache`).
-`CheckCacheConsistency` compares every field of every entry with the table and
-returns `ErrBaselineCacheDiverged` naming the paths; the sync invariant suite
+`CheckCacheConsistencyForTest` compares every field of every entry with the table and
+returns `errBaselineCacheDiverged` naming the paths; the sync invariant suite
 runs it after every scenario, model round and crash recovery
 (`TestCheckCacheConsistency_ReportsAMismatchInAnyColumn`).
 

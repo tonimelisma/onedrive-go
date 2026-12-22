@@ -237,7 +237,7 @@ func TestScheduleWriteHash_ContinuousWritesHashWithinMaxWait(t *testing.T) {
 	const writeInterval = 400 * time.Millisecond
 	var elapsed time.Duration
 	for elapsed <= 2*maxWriteCoalesceWait && len(obs.HashRequests) == 0 {
-		obs.handleWrite(nil, fsPath, "busy.log")
+		obs.handleWrite(fsPath, "busy.log")
 		clock.Advance(writeInterval)
 		elapsed += writeInterval
 	}
@@ -262,11 +262,11 @@ func TestWatch_ContinuouslyWrittenFileBacksOff(t *testing.T) {
 	// not one quiet period earlier.
 	writeAndHashAfter := func(delay time.Duration) {
 		t.Helper()
-		obs.handleWrite(tree, fsPath, "app.db")
+		obs.handleWrite(fsPath, "app.db")
 		if delay > defaultWriteCoalesceCooldown {
 			clock.Advance(delay - defaultWriteCoalesceCooldown)
 			require.Empty(t, obs.HashRequests, "hashed before the %s backoff passed", delay)
-			obs.handleWrite(tree, fsPath, "app.db") // writes during backoff do not restart it
+			obs.handleWrite(fsPath, "app.db") // writes during backoff do not restart it
 			clock.Advance(defaultWriteCoalesceCooldown)
 		} else {
 			clock.Advance(delay)
@@ -324,7 +324,7 @@ func TestHashAndEmit_StillChangingAtRetryCapStaysPendingWithoutEmptyHash(t *test
 	tree := syncfixture.MustOpenSyncTree(t, dir)
 	batches := localBatches(obs, 8)
 
-	obs.handleWrite(tree, fsPath, "growing.log")
+	obs.handleWrite(fsPath, "growing.log")
 	for range maxCoalesceRetries + 1 {
 		clock.Advance(defaultWriteCoalesceCooldown)
 		require.Len(t, obs.HashRequests, 1)

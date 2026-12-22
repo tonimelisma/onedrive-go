@@ -103,7 +103,7 @@ func TestRunWatch_LogsRunnersRequestsAndReloads(t *testing.T) {
 	getControlStatus(t, cfg.ControlSocketPath)
 	status, _ := postControlConfirmDeletes(t, cfg.ControlSocketPath, `{"drive":"`+drive+`","count":3,"token":"`+token+`"}`)
 	require.Equal(t, http.StatusConflict, status)
-	require.NoError(t, config.SetDriveKey(t.Context(), cfgPath, rd.CanonicalID, "paused", "true"))
+	require.NoError(t, config.SetDriveKeyForTest(t.Context(), cfgPath, rd.CanonicalID, "paused", "true"))
 	postControlReload(t, cfg.ControlSocketPath)
 	stopWatch(t, cancel, done)
 

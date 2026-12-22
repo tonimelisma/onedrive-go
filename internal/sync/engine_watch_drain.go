@@ -170,7 +170,7 @@ func (rt *watchRuntime) handleDrainingObserverError(
 	}
 
 	rt.logObserverError(ctx, obsErr)
-	if err := rt.handleObserverExit(p, true); err != nil {
+	if err := rt.handleObserverExit(true); err != nil {
 		return false, err
 	}
 	if rt.resources.activeObservers == 0 {

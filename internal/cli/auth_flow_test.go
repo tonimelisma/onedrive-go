@@ -87,7 +87,7 @@ func newLoginFixtureFor(t *testing.T, account driveid.CanonicalID, withPreviousT
 	fixture.tokenPath = config.DriveTokenPath(fixture.cid)
 
 	other := driveid.MustCanonicalID("business:other@contoso.com")
-	require.NoError(t, config.AppendDriveSection(t.Context(), fixture.cfgPath, other, filepath.Join(t.TempDir(), "Other")))
+	require.NoError(t, config.AppendDriveSectionForTest(t.Context(), fixture.cfgPath, other, filepath.Join(t.TempDir(), "Other")))
 	seedCatalogAccount(t, fixture.cid, func(account *config.CatalogAccount) {
 		account.UserID = loginTestUserID
 		account.DisplayName = loginTestDisplayName

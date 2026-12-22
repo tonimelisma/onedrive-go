@@ -66,7 +66,7 @@ func newEnrollFixture(t *testing.T, withFiles bool) enrollFixture {
 
 	if withFiles {
 		other := driveid.MustCanonicalID(enrollTestOtherDrive)
-		require.NoError(t, AppendDriveSection(t.Context(), f.configPath, other, filepath.Join(root, "Other")))
+		require.NoError(t, AppendDriveSectionForTest(t.Context(), f.configPath, other, filepath.Join(root, "Other")))
 		require.NoError(t, UpdateCatalogForDataDir(t.Context(), f.dataDir, func(catalog *Catalog) error {
 			for _, raw := range []string{enrollTestOwnedDrive, enrollTestSharedOwner, enrollTestLoginAccount} {
 				cid := driveid.MustCanonicalID(raw)
@@ -659,7 +659,7 @@ func TestAddDrive_ChoosesTheSyncDirFromTheLockedSnapshot(t *testing.T) {
 			drive: enrollTestLoginAccount,
 			seed: func(t *testing.T, f enrollFixture) {
 				t.Helper()
-				require.NoError(t, AppendDriveSection(t.Context(), f.configPath, driveid.MustCanonicalID(enrollTestSharedOwner), "~/OneDrive"))
+				require.NoError(t, AppendDriveSectionForTest(t.Context(), f.configPath, driveid.MustCanonicalID(enrollTestSharedOwner), "~/OneDrive"))
 			},
 			wantDir: "~/OneDrive - login@example.com",
 		},
@@ -688,7 +688,7 @@ func TestAddDrive_RefusesAConfigThatWouldNotLoad(t *testing.T) {
 	f := newEnrollFixture(t, true)
 	// A drive the user pointed inside the folder a personal drive defaults to.
 	other := driveid.MustCanonicalID("personal:inside@example.com")
-	require.NoError(t, AppendDriveSection(t.Context(), f.configPath, other, "~/OneDrive/Inside"))
+	require.NoError(t, AppendDriveSectionForTest(t.Context(), f.configPath, other, "~/OneDrive/Inside"))
 	configBefore := readFileState(t, f.configPath)
 	catalogBefore := readFileState(t, f.catalogPath)
 

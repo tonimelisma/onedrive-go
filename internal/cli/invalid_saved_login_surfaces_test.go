@@ -22,7 +22,7 @@ func setupConfiguredInvalidSavedLogin(t *testing.T) (string, driveid.CanonicalID
 
 	cfgPath := filepath.Join(t.TempDir(), "config.toml")
 	cid := driveid.MustCanonicalID("business:blocked@example.com")
-	require.NoError(t, config.AppendDriveSection(t.Context(), cfgPath, cid, "~/OneDrive - Contoso"))
+	require.NoError(t, config.AppendDriveSectionForTest(t.Context(), cfgPath, cid, "~/OneDrive - Contoso"))
 	seedCatalogAccount(t, cid, func(account *config.CatalogAccount) {
 		account.DisplayName = "Blocked User"
 	})
@@ -76,7 +76,7 @@ func TestLogoutCommand_PreservesOfflineState(t *testing.T) {
 
 	cfgPath := filepath.Join(t.TempDir(), "config.toml")
 	cid := driveid.MustCanonicalID("business:alice@contoso.com")
-	require.NoError(t, config.AppendDriveSection(t.Context(), cfgPath, cid, "~/OneDrive - Contoso"))
+	require.NoError(t, config.AppendDriveSectionForTest(t.Context(), cfgPath, cid, "~/OneDrive - Contoso"))
 	seedCatalogAccount(t, cid, func(account *config.CatalogAccount) {
 		account.DisplayName = "Alice Smith"
 		account.OrgName = "Contoso"
@@ -90,7 +90,7 @@ func TestLogoutCommand_PreservesOfflineState(t *testing.T) {
 
 	syncDir := filepath.Join(t.TempDir(), "sync")
 	require.NoError(t, os.MkdirAll(syncDir, 0o700))
-	require.NoError(t, config.SetDriveKey(t.Context(), cfgPath, cid, "sync_dir", syncDir))
+	require.NoError(t, config.SetDriveKeyForTest(t.Context(), cfgPath, cid, "sync_dir", syncDir))
 
 	var out bytes.Buffer
 	cc := newCommandContext(&out, cfgPath)
@@ -152,7 +152,7 @@ func TestRunStatusCommand_AuthRequiredOnlyJSON(t *testing.T) {
 	require.Len(t, decoded.Accounts, 1)
 	assert.Equal(t, "orphan@example.com", decoded.Accounts[0].Email)
 	require.NotNil(t, decoded.Accounts[0].SignInRequired)
-	assert.Equal(t, authAction(authstate.ReasonMissingLogin), decoded.Accounts[0].SignInRequired.Action)
+	assert.Equal(t, authstate.PresentationForReason(authstate.ReasonMissingLogin).Action, decoded.Accounts[0].SignInRequired.Action)
 	assert.Empty(t, decoded.Accounts[0].Drives)
 }
 
@@ -182,7 +182,7 @@ func TestRunStatusCommand_InvalidDriveSelectorReturnsMatchError(t *testing.T) {
 
 	cfgPath := filepath.Join(t.TempDir(), "config.toml")
 	cid := driveid.MustCanonicalID("personal:ready@example.com")
-	require.NoError(t, config.AppendDriveSection(t.Context(), cfgPath, cid, "~/OneDrive"))
+	require.NoError(t, config.AppendDriveSectionForTest(t.Context(), cfgPath, cid, "~/OneDrive"))
 	seedCatalogAccount(t, cid, func(account *config.CatalogAccount) {
 		account.DisplayName = "Ready User"
 	})

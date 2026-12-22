@@ -424,8 +424,8 @@ func TestRunSyncDaemonWithFactory_CallsOrchestrator(t *testing.T) {
 	cfgPath := filepath.Join(t.TempDir(), "config.toml")
 	cid := driveid.MustCanonicalID("personal:watch@example.com")
 	syncDir := t.TempDir()
-	require.NoError(t, config.AppendDriveSection(t.Context(), cfgPath, cid, syncDir))
-	require.NoError(t, config.SetDriveKey(t.Context(), cfgPath, cid, "sync_dir", syncDir))
+	require.NoError(t, config.AppendDriveSectionForTest(t.Context(), cfgPath, cid, syncDir))
+	require.NoError(t, config.SetDriveKeyForTest(t.Context(), cfgPath, cid, "sync_dir", syncDir))
 	holder := loadSyncTestHolder(t, cfgPath)
 
 	orch := &testSyncDaemonOrchestrator{}
@@ -469,8 +469,8 @@ func TestRunSyncDaemonWithFactory_PassesMissingSyncDirToOrchestrator(t *testing.
 	cfgPath := filepath.Join(t.TempDir(), "config.toml")
 	cid := driveid.MustCanonicalID("personal:watch@example.com")
 	syncDir := filepath.Join(t.TempDir(), "missing", "watch-sync-root")
-	require.NoError(t, config.AppendDriveSection(t.Context(), cfgPath, cid, syncDir))
-	require.NoError(t, config.SetDriveKey(t.Context(), cfgPath, cid, "sync_dir", syncDir))
+	require.NoError(t, config.AppendDriveSectionForTest(t.Context(), cfgPath, cid, syncDir))
+	require.NoError(t, config.SetDriveKeyForTest(t.Context(), cfgPath, cid, "sync_dir", syncDir))
 	holder := loadSyncTestHolder(t, cfgPath)
 
 	called := false
@@ -506,8 +506,8 @@ func TestRunSyncDaemonWithFactory_FormatsResetGuidanceWhenNoMountStarts(t *testi
 	cfgPath := filepath.Join(t.TempDir(), "config.toml")
 	cid := driveid.MustCanonicalID("personal:watch@example.com")
 	syncDir := t.TempDir()
-	require.NoError(t, config.AppendDriveSection(t.Context(), cfgPath, cid, syncDir))
-	require.NoError(t, config.SetDriveKey(t.Context(), cfgPath, cid, "sync_dir", syncDir))
+	require.NoError(t, config.AppendDriveSectionForTest(t.Context(), cfgPath, cid, syncDir))
+	require.NoError(t, config.SetDriveKeyForTest(t.Context(), cfgPath, cid, "sync_dir", syncDir))
 	holder := loadSyncTestHolder(t, cfgPath)
 
 	err := runSyncDaemonWithFactory(
@@ -547,8 +547,8 @@ func TestRunSyncDaemonWithFactory_WarnsWhenSomeDrivesAreSkipped(t *testing.T) {
 	cfgPath := filepath.Join(t.TempDir(), "config.toml")
 	cid := driveid.MustCanonicalID("personal:watch@example.com")
 	syncDir := t.TempDir()
-	require.NoError(t, config.AppendDriveSection(t.Context(), cfgPath, cid, syncDir))
-	require.NoError(t, config.SetDriveKey(t.Context(), cfgPath, cid, "sync_dir", syncDir))
+	require.NoError(t, config.AppendDriveSectionForTest(t.Context(), cfgPath, cid, syncDir))
+	require.NoError(t, config.SetDriveKeyForTest(t.Context(), cfgPath, cid, "sync_dir", syncDir))
 	holder := loadSyncTestHolder(t, cfgPath)
 
 	status := &bytes.Buffer{}
@@ -598,8 +598,8 @@ func TestRunSyncDaemonWithFactory_StopErrorReachesTheLogFileAndTheTerminalOnce(t
 	cfgPath := filepath.Join(t.TempDir(), "config.toml")
 	cid := driveid.MustCanonicalID("personal:watch-stop@example.com")
 	syncDir := t.TempDir()
-	require.NoError(t, config.AppendDriveSection(t.Context(), cfgPath, cid, syncDir))
-	require.NoError(t, config.SetDriveKey(t.Context(), cfgPath, cid, "sync_dir", syncDir))
+	require.NoError(t, config.AppendDriveSectionForTest(t.Context(), cfgPath, cid, syncDir))
+	require.NoError(t, config.SetDriveKeyForTest(t.Context(), cfgPath, cid, "sync_dir", syncDir))
 	holder := loadSyncTestHolder(t, cfgPath)
 	logger, console, logPath := dualLoggerForTest(t, CLIFlags{})
 
@@ -639,7 +639,7 @@ func TestRunSync_ProbeAndEngineShareOneSessionRuntime(t *testing.T) {
 
 	cfgPath := filepath.Join(t.TempDir(), "config.toml")
 	cid := driveid.MustCanonicalID("personal:one-runtime@example.com")
-	require.NoError(t, config.AppendDriveSection(t.Context(), cfgPath, cid, t.TempDir()))
+	require.NoError(t, config.AppendDriveSectionForTest(t.Context(), cfgPath, cid, t.TempDir()))
 
 	cc := &CLIContext{
 		Logger:       slog.New(slog.DiscardHandler),

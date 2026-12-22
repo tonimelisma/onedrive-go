@@ -1637,7 +1637,7 @@ func TestPrintStatusText_WithAuthRequiredReasonAndAction(t *testing.T) {
 			DriveType:  "personal",
 			AuthState:  authstate.StateAuthenticationRequired,
 			AuthReason: string(authstate.ReasonSyncAuthRejected),
-			AuthAction: authAction(authstate.ReasonSyncAuthRejected),
+			AuthAction: authstate.PresentationForReason(authstate.ReasonSyncAuthRejected).Action,
 			Drives: []statusDrive{
 				{
 					InternalID: "personal:alice@example.com",
@@ -1915,7 +1915,7 @@ func seedDamagedStatusDrive(t *testing.T) (driveid.CanonicalID, string) {
 
 	cfgPath := filepath.Join(t.TempDir(), "config.toml")
 	cid := driveid.MustCanonicalID("personal:damaged@example.com")
-	require.NoError(t, config.AppendDriveSection(t.Context(), cfgPath, cid, "~/OneDrive"))
+	require.NoError(t, config.AppendDriveSectionForTest(t.Context(), cfgPath, cid, "~/OneDrive"))
 	seedCatalogAccount(t, cid, func(account *config.CatalogAccount) {
 		account.DisplayName = "Damaged User"
 	})
@@ -2061,7 +2061,7 @@ func TestInspectSavedLogin_UnreadableTokenIsNotMissingLogin(t *testing.T) {
 
 	health := evaluateAccountViewAuth(state, "")
 	assert.Equal(t, authstate.StateAuthenticationRequired, health.State)
-	assert.NotEqual(t, authAction(authstate.ReasonMissingLogin), health.Action)
+	assert.NotEqual(t, authstate.PresentationForReason(authstate.ReasonMissingLogin).Action, health.Action)
 	assert.Contains(t, health.Action, "data directory")
 }
 

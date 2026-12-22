@@ -86,7 +86,7 @@ func goldenStatusAccounts() []statusAccount {
 			DriveType:   "business",
 			AuthState:   authstate.StateAuthenticationRequired,
 			AuthReason:  string(authstate.ReasonInvalidSavedLogin),
-			AuthAction:  authAction(authstate.ReasonInvalidSavedLogin),
+			AuthAction:  authstate.PresentationForReason(authstate.ReasonInvalidSavedLogin).Action,
 			Drives: []statusDrive{
 				{
 					InternalID: "business:bob@example.com",

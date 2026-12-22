@@ -14,7 +14,7 @@
 //
 // Related files:
 //   - store.go:             SyncStore type definition and lifecycle
-//   - store_read_baseline.go: Load, row scanning and CheckCacheConsistency
+//   - store_read_baseline.go: Load, row scanning and CheckCacheConsistencyForTest
 //   - store_publication_mutation.go: PublicationMutationFromAction
 //   - store_write_remote_state.go: updateRemoteStateOnOutcome, in the same transaction
 //   - store_write_observation.go: CommitObservation advances the observation cursor
