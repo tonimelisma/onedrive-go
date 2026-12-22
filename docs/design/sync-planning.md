@@ -1706,9 +1706,11 @@ folder to leave its destination. No local move of the plan may carry the
 copy or the destination, the parent of the path must be the item's target
 parent here, and a copy holding anything is left to the move. Where the new
 folder holds something too, and this computer's move of the item was undone in
-a cycle, the new folder is renamed to a conflict copy and the item lands
-(`newFolderAtAnUndonePlace`); it never leaves the path otherwise, and every
-folder of the cycle waited for it on every pass (planner model seed 354355).
+a cycle, the new folder is renamed to a conflict copy and the item lands, and
+so does a file made here at its place (`newEntryAtAnUndonePlace`,
+`TestRunOnce_AFolderMovedBackOntoANewFileKeepsTheFileAsAConflictCopy`); either
+never leaves the path otherwise, and every folder of the cycle waited for it on
+every pass (planner model seed 354355, model test seed 4800014).
 Outside a cycle SQLite binds the item to the new folder and moves what the
 copy holds into it, so nothing waits
 (`TestComposeMoves_AFolderLandingOnANewFolderHereMergesWithItOnlyWhenItsCopyIsEmpty`,

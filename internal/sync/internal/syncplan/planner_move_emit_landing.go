@@ -449,7 +449,7 @@ func (e *moveEmitter) localEntryGivesWay(n *moveNode, occupant string, isNode bo
 		return moveDisplaceConflictCopy
 	case e.emptyNewFolderGivesWay(n, isNode, p):
 		return moveDisplaceEmptyFolder
-	case e.newFolderAtAnUndonePlace(n, isNode, p):
+	case e.newEntryAtAnUndonePlace(n, isNode, p):
 		return moveDisplaceConflictCopy
 	default:
 		return moveDisplaceNever
@@ -468,19 +468,20 @@ func (e *moveEmitter) emptyNewFolderGivesWay(n *moveNode, isNode bool, p string)
 		!e.holdsAnythingHere(p)
 }
 
-// newFolderAtAnUndonePlace reports a synced folder n going back to its place p
+// newEntryAtAnUndonePlace reports a synced folder n going back to its place p
 // here, its move here undone because it closed a cycle with OneDrive's
-// (cycleUndone), where the entry is a folder made here that is no synced item
-// and holds something, as n's own copy does (an empty one of the two is
-// settled by mergesWithANewFolderHere and emptyNewFolderGivesWay). The new
-// folder is renamed to a conflict copy, kept with everything in it, so n
-// lands. It never leaves the path otherwise, and the folders of the cycle
+// (cycleUndone), where the entry is no synced item: a file made here, or a
+// folder made here that holds something, as n's own copy does (an empty one
+// of the two is settled by mergesWithANewFolderHere and
+// emptyNewFolderGivesWay). The new entry is renamed to a conflict copy, kept
+// with everything in it, so n lands. It never leaves the path otherwise, and the folders of the cycle
 // waited for it on every pass (here p moved into x and a new p made with a
 // folder in it, while OneDrive moved x into p). A folder OneDrive moves onto
 // a new folder here outside a cycle never comes here: SQLite binds the item
 // to the new folder and moves what the old one holds into it.
-func (e *moveEmitter) newFolderAtAnUndonePlace(n *moveNode, isNode bool, p string) bool {
-	return n.itemType == syncdomain.ItemTypeFolder && !isNode && e.cycleUndone[n.key] && e.occupancy.localFolders[p]
+func (e *moveEmitter) newEntryAtAnUndonePlace(n *moveNode, isNode bool, p string) bool {
+	return n.itemType == syncdomain.ItemTypeFolder && !isNode && e.cycleUndone[n.key] &&
+		(e.occupancy.localFolders[p] || e.occupancy.localFiles[p])
 }
 
 // localDisplacementAt is how the local entry at p gives way to a move onto
