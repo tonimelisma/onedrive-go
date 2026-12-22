@@ -393,28 +393,52 @@ func (e *moveEmitter) destinationFree(n *moveNode, side moveCoord, newPath strin
 	if isNode && occupant == n.key {
 		return true, moveDisplaceNever
 	}
-	for i := range e.result.moves {
-		earlier := &e.result.moves[i]
-		if earlier.side == side && namekey.OfPath(e.nodes[earlier.key].paths[side]) == namekey.OfPath(snapshotPath) {
-			return true, moveDisplaceNever
-		}
+	if e.vacatedByAnEarlierMove(side, snapshotPath) {
+		return true, moveDisplaceNever
 	}
 	if side == moveCoordLocal && snapshotPath == newPath {
-		if displace := e.localDisplacementAt(occupant, isNode, snapshotPath); displace != moveDisplaceNever {
+		if displace := e.localEntryGivesWay(n, occupant, isNode, snapshotPath); displace != moveDisplaceNever {
 			return true, displace
 		}
-		if e.newFolderMeetsAFile(n, isNode, snapshotPath) {
-			return true, moveDisplaceConflictCopy
-		}
-		if e.emptyNewFolderGivesWay(n, isNode, snapshotPath) {
-			return true, moveDisplaceEmptyFolder
-		}
-		if e.newFolderAtAnUndonePlace(n, isNode, snapshotPath) {
-			return true, moveDisplaceConflictCopy
-		}
+	}
+	if side == moveCoordRemote && isNode && snapshotPath == newPath && e.nodes[occupant].replacedHere {
+		// A file deleted here that the item replaced here: it is deleted on
+		// OneDrive first (composedRemoteMoveActions).
+		return true, moveDisplaceDeleteFirst
 	}
 
 	return false, moveDisplaceNever
+}
+
+// vacatedByAnEarlierMove reports whether a move on side earlier in this plan
+// leaves p, compared as OneDrive compares names.
+func (e *moveEmitter) vacatedByAnEarlierMove(side moveCoord, p string) bool {
+	for i := range e.result.moves {
+		earlier := &e.result.moves[i]
+		if earlier.side == side && namekey.OfPath(e.nodes[earlier.key].paths[side]) == namekey.OfPath(p) {
+			return true
+		}
+	}
+
+	return false
+}
+
+// localEntryGivesWay is how the entry at p here gives way to n's local move
+// onto it, or moveDisplaceNever when it does not.
+func (e *moveEmitter) localEntryGivesWay(n *moveNode, occupant string, isNode bool, p string) moveDisplacement {
+	if displace := e.localDisplacementAt(occupant, isNode, p); displace != moveDisplaceNever {
+		return displace
+	}
+	switch {
+	case e.newFolderMeetsAFile(n, isNode, p):
+		return moveDisplaceConflictCopy
+	case e.emptyNewFolderGivesWay(n, isNode, p):
+		return moveDisplaceEmptyFolder
+	case e.newFolderAtAnUndonePlace(n, isNode, p):
+		return moveDisplaceConflictCopy
+	default:
+		return moveDisplaceNever
+	}
 }
 
 // emptyNewFolderGivesWay reports a synced folder n moving onto p here, where

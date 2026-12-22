@@ -240,3 +240,57 @@ func TestExecuteRemoteDelete_LocalAbsenceHoldsBelowAFileAndAcrossATypeChange(t *
 		})
 	}
 }
+
+// Validates: R-2.8.10, R-2.17.6
+//
+// A file deleted here whose path now holds another synced item is deleted on
+// OneDrive while that item, by the identity planned, holds the path: it is no
+// reappearance. Any other entry there is the file coming back, which keeps it.
+func TestExecuteRemoteDelete_AFileReplacedHereRunsOnlyWhileThePlannedItemHoldsThePath(t *testing.T) {
+	t.Parallel()
+
+	driveID := driveid.New(synctest.TestDriveID)
+	var deleted []string
+	items := &syncfixture.ExecutorMockItemClient{
+		GetItemFn: func(_ context.Context, _ driveid.ID, itemID string) (*graph.Item, error) {
+			return &graph.Item{ID: itemID, Name: "a.txt", ParentID: "root", DriveID: driveID, ETag: "etag-a", QuickXorHash: "hash-a"}, nil
+		},
+		DeleteItemIfMatchFn: func(_ context.Context, _ driveid.ID, itemID, _ string) error {
+			deleted = append(deleted, itemID)
+			return nil
+		},
+	}
+	cfg, syncRoot := newTestExecutorConfig(t, items, &syncfixture.ExecutorMockDownloader{}, &syncfixture.ExecutorMockUploader{})
+	syncfixture.WriteExecTestFile(t, syncRoot, "a.txt", "the item moved here\n")
+	tree := syncfixture.MustOpenSyncTree(t, syncRoot)
+	moved, err := tree.IdentityNoFollow("a.txt")
+	require.NoError(t, err)
+
+	action := &syncdomain.Action{
+		Type: syncdomain.ActionRemoteDelete, Path: "a.txt", ItemID: "item-a", DriveID: driveID, DeletesReplacedHere: true,
+		View: &syncdomain.PathView{
+			Path:   "a.txt",
+			Remote: &syncdomain.RemoteState{DriveID: driveID, ItemID: "item-a", ItemType: syncdomain.ItemTypeFile, ETag: "etag-a", Hash: "hash-a"},
+			Local: &syncdomain.LocalState{
+				ItemType: syncdomain.ItemTypeFile, LocalDevice: moved.Device, LocalInode: moved.Inode,
+				LocalBirthTime: moved.BirthTime, LocalHasIdentity: true,
+			},
+		},
+	}
+
+	// Another entry took the path since planning: the file is back.
+	require.NoError(t, os.Remove(filepath.Join(syncRoot, "a.txt")))
+	syncfixture.WriteExecTestFile(t, syncRoot, "other.txt", "keeps the inode in use\n")
+	syncfixture.WriteExecTestFile(t, syncRoot, "a.txt", "back again\n")
+	outcome := NewExecution(cfg, syncfixture.EmptyBaseline()).ExecuteRemoteDelete(t.Context(), action)
+	syncfixture.RequireOutcomeFailure(t, &outcome)
+	require.ErrorIs(t, outcome.Error, syncdomain.ErrActionPreconditionChanged)
+	assert.Empty(t, deleted, "an entry that is not the planned item is the file coming back")
+
+	again, err := tree.IdentityNoFollow("a.txt")
+	require.NoError(t, err)
+	action.View.Local.LocalDevice, action.View.Local.LocalInode, action.View.Local.LocalBirthTime = again.Device, again.Inode, again.BirthTime
+	outcome = NewExecution(cfg, syncfixture.EmptyBaseline()).ExecuteRemoteDelete(t.Context(), action)
+	syncfixture.RequireOutcomeSuccess(t, &outcome)
+	assert.Equal(t, []string{"item-a"}, deleted, "the planned item holds the path, so the replaced file goes")
+}

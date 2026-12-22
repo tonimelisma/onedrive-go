@@ -587,8 +587,27 @@ func (e *Executor) validateRemoteDeleteLocalAbsence(action *syncdomain.Action) e
 	if !e.exactLocalNameExists(local) {
 		return nil
 	}
+	if e.replacedHereByThePlannedItem(action, local) {
+		return nil
+	}
 
 	return stalePreconditionError("remote delete source %s exists locally again", action.Path)
+}
+
+// replacedHereByThePlannedItem reports a delete of a file replaced here
+// (DeletesReplacedHere) whose path holds the entry the plan found there: the
+// other synced item, by its planned identity, not the deleted file again.
+func (e *Executor) replacedHereByThePlannedItem(action *syncdomain.Action, local string) bool {
+	if !action.DeletesReplacedHere || action.View == nil || action.View.Local == nil {
+		return false
+	}
+	planned, known := action.View.Local.FileIdentity()
+	if !known {
+		return false
+	}
+	identity, err := e.syncTree.IdentityNoFollow(local)
+
+	return err == nil && synctree.SameIdentity(identity, planned)
 }
 
 // hasRegularFileAncestor reports whether a parent component of relPath is a

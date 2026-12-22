@@ -472,6 +472,7 @@ func runOnceScenarios() []func(*testing.T) {
 		TestRunOnce_NewFoldersAtOnePathInTwoFoldersStayTwo,
 		TestRunOnce_AFileWhoseMoveFailsIsNotCopiedWhenAFolderTakesItsPath,
 		TestRunOnce_FoldersNestedTheOtherWayOnEachSideConverge,
+		TestRunOnce_AFileRenamedHereOntoAFileDeletedHereWhileOneDriveRespelledIt,
 		TestRunOnce_AFolderMovedOnBothSidesOntoAnEntryOneDriveDeletedEndsOnce,
 		TestRunOnce_ARotationThroughNestingSplitAcrossTheSidesConverges,
 		TestRunOnce_AFileEditedHereThatBothSidesMovedStaysOneItem,

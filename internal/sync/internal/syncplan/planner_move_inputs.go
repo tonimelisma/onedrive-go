@@ -82,10 +82,28 @@ func moveCompositionInputs(
 		}
 		nodes = append(nodes, node)
 	}
+	markReplacedHere(nodes, identified, views)
 
 	return moveInputs{
 		nodes: nodes, occupancy: occupancy, frozen: frozen, recreated: recreated, identified: identified,
 		filesByContent: filesByContent(remoteRows, localRows),
+	}
+}
+
+// markReplacedHere marks each synced file deleted here whose baseline path
+// another synced item was found at here (identified), while OneDrive still
+// holds the file there unchanged: rm z then mv f z here. SQLite reads z as
+// the file edited, which the move of f leaves out, so nothing deleted z on
+// OneDrive and f's move there waited for it on every pass.
+func markReplacedHere(nodes []moveNode, identified map[string]string, views map[string]*syncdomain.PathView) {
+	for i := range nodes {
+		n := &nodes[i]
+		at := n.paths[moveCoordBaseline]
+		holder := identified[at]
+		view := views[at]
+		n.replacedHere = n.itemType == syncdomain.ItemTypeFile && n.paths[moveCoordLocal] == "" &&
+			n.paths[moveCoordRemote] == at && holder != "" && holder != n.key && view != nil && view.Remote != nil &&
+			view.Remote.ItemID == n.key && !syncdomain.RemoteContentDiffersFromBaseline(view.Remote, view.Baseline)
 	}
 }
 

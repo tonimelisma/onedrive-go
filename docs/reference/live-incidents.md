@@ -67,6 +67,7 @@ the product fix and the broader tests named, not on a dedicated test.
 | LI-20261221-19 | A file OneDrive made where a file moved away here was planned for deletion with its folder | fixed | product bug | 2026-12-21 | no |
 | LI-20261221-22 | A file moved inside a rotation through nesting made here closed a cycle with the rotation's moves on OneDrive | fixed | product bug | 2026-12-21 | no |
 | LI-20261221-23 | Two folders nested the other way on each side never finished moving | fixed | product bug | 2026-12-21 | no |
+| LI-20261221-24 | A file renamed here onto a deleted file's name never moved when OneDrive changed only the case of its name | fixed | product bug | 2026-12-21 | no |
 | LI-20261221-13 | A synced file whose move failed was copied when a folder took its old path | fixed | product bug | 2026-12-21 | no |
 | LI-20261221-17 | A new folder at a moved file's old path never reached OneDrive when the file's new folder had moved into it | fixed | product bug | 2026-12-21 | no |
 | LI-20261221-18 | A hard link whose name changed only in case never synced when another name of the file was deleted | fixed | product bug | 2026-12-21 | no |
@@ -150,6 +151,27 @@ the product fix and the broader tests named, not on a dedicated test.
 | LI-20260405-03 | Websocket watch tests timed websocket assertions before the steady-state subtree was ready | mitigated | test bug | 2026-04-24 | yes |
 | LI-20260405-02 | Stale root-level E2E artifacts inflated bootstrap and polluted live drives | fixed | test bug | 2026-04-05 | yes |
 | LI-20260403-01 | Live Graph metadata requests stalled before response headers | mitigated | graph quirk | 2026-04-05 | yes |
+
+## LI-20261221-24: A file renamed here onto a deleted file's name never moved when OneDrive changed only the case of its name
+
+- Seen: crash model seed 4300014 in a Linux seed sweep of 2026-12-21 (issue
+  1116): the sides still differed when the test ended, with "move waits for
+  the next pass" for the same file on every pass. It reproduces on any disk.
+- Evidence: here a.txt was deleted and c.md renamed onto it, while OneDrive
+  renamed c.md to C.md. A move here wins over a case-only rename on OneDrive,
+  so c.md was to move onto a.txt there, where a.txt still stood. SQLite read
+  a.txt here as the old file edited, and that upload was left out as the
+  move's own work, so nothing deleted a.txt on OneDrive.
+- Cause: a synced file deleted here whose path another synced item took had
+  no work at all, and the move onto its OneDrive path waited for it forever.
+  The remote delete's absence check would also have refused to run while an
+  entry stood at the path.
+- Fix: such a file is deleted on OneDrive before the move, when OneDrive holds
+  it unchanged (`markReplacedHere`, `DeletesReplacedHere`); the delete runs only
+  while the entry here has the moved item's planned identity
+  (`TestPlannerPairs_AFileMovedHereOntoAFileDeletedHereWhileOneDriveRespelledIt`,
+  `TestRunOnce_AFileRenamedHereOntoAFileDeletedHereWhileOneDriveRespelledIt`,
+  `TestExecuteRemoteDelete_AFileReplacedHereRunsOnlyWhileThePlannedItemHoldsThePath`).
 
 ## LI-20261221-23: Two folders nested the other way on each side never finished moving
 

@@ -228,6 +228,17 @@ func composedRemoteMoveActions(
 		action.MovedLocalPath = move.localPath
 	}
 	actions := []syncdomain.Action{action}
+	if move.displaced == moveDisplaceDeleteFirst {
+		// The file at the destination on OneDrive was deleted here, where
+		// this item took its path (replacedHere); the move waits for its
+		// delete (moveOrderDependency).
+		at := viewAt(move.newPath)
+		replaced := makeAction(syncdomain.ActionRemoteDelete, &syncdomain.PathView{
+			Path: move.newPath, Local: at.Local, Remote: at.Remote, Baseline: at.Baseline, TruthStatus: at.TruthStatus,
+		})
+		replaced.DeletesReplacedHere = true
+		actions = []syncdomain.Action{replaced, action}
+	}
 	if move.localPath != move.newPath {
 		return actions
 	}
