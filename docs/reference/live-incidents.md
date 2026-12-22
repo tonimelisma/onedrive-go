@@ -70,6 +70,7 @@ the product fix and the broader tests named, not on a dedicated test.
 | LI-20261221-28 | A hard link moved into the folder replacing its twin held the twin's delete on OneDrive on every pass | fixed | product bug | 2026-12-21 | no |
 | LI-20261221-29 | The model looked for a case variant's local file at its own path after the engine kept its folder apart as a conflict copy | fixed | test bug | 2026-12-21 | no |
 | LI-20261221-31 | Two folders moved into each other here and made again never moved on OneDrive | fixed | product bug | 2026-12-22 | no |
+| LI-20261221-32 | A folder making way for a new one was sent into a folder OneDrive had respelled, which had no synced row there | fixed | product bug | 2026-12-22 | no |
 | LI-20261221-30 | A file leaving a moving folder for the path of a file that follows the folder closed a cycle dropped on every pass | fixed | product bug | 2026-12-21 | no |
 | LI-20261221-19 | A file OneDrive made where a file moved away here was planned for deletion with its folder | fixed | product bug | 2026-12-21 | no |
 | LI-20261221-22 | A file moved inside a rotation through nesting made here closed a cycle with the rotation's moves on OneDrive | fixed | product bug | 2026-12-21 | no |
@@ -312,6 +313,22 @@ the product fix and the broader tests named, not on a dedicated test.
 - Fix: a baseline update that carries an old path is a re-key whatever that
   path is (`TestRunOnce_ARekeyOntoItsOwnPathRecordsNoUnseenEdit`,
   `TestPublicationMutation_ARekeyRecordsNoUnseenEdit`).
+
+## LI-20261221-32: A folder making way for a new one was sent into a folder OneDrive had respelled, which had no synced row there
+
+- Seen: seed 4730074 of all four model tests in Linux seed sweeps of
+  2026-12-21: "sync did not converge".
+- Evidence: the move failed on every pass with "parent folder x/Photos has not
+  been synced yet".
+- Cause: here `docs` moved into `x/photos`, a new `docs` was made and `photos`
+  moved into it, while OneDrive respelled `photos` as `Photos`. `docs` makes
+  way for the new `docs` by landing in `photos` where OneDrive has it,
+  `x/Photos`. The executor finds the folder a move lands in by its synced
+  path, still `x/photos`, as its own move had yet to run.
+- Fix: where OneDrive holds the folder at another path than its synced one,
+  the item moves aside first and lands on a later pass
+  (`landsInTheFolderItMakesWayFor`,
+  `TestRunOnce_AFolderMakesWayBesideTheFolderOneDriveRespelled`).
 
 ## LI-20261221-31: Two folders moved into each other here and made again never moved on OneDrive
 

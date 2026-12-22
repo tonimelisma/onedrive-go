@@ -696,6 +696,13 @@ func (e *moveEmitter) landsInTheFolderItMakesWayFor(
 		pathAtOrBelow(oldPath, earlier.oldPath) || pathAtOrBelow(earlier.oldPath, oldPath) {
 		return "", false
 	}
+	if folder := e.nodes[earlier.key]; folder.paths[moveCoordRemote] != folder.paths[moveCoordBaseline] {
+		// The executor finds the folder a move lands in by its synced row
+		// (ResolveParentID), which is not at the path OneDrive has the
+		// folder at now: photos, respelled Photos there and moved here. n
+		// moves aside first instead (takeBackHeldLandings).
+		return "", false
+	}
 	before := earlier.oldPath + strings.TrimPrefix(newPath, earlier.newPath)
 	if n.paths[moveCoordLocal] != newPath || path.Dir(before) != earlier.oldPath ||
 		e.occupiedFolded(moveCoordRemote, e.occupancy.remote, before) {

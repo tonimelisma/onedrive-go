@@ -4737,6 +4737,44 @@ func TestRunOnce_AFileRenamedHereOntoAFileDeletedHereWhileOneDriveRespelledIt(t 
 
 // Validates: R-2.17.1, R-2.17.6
 //
+// Here docs moves into x/photos, a new docs is made and photos moves into it,
+// while OneDrive respells photos as Photos. docs makes way for the new docs by
+// landing in photos where OneDrive has it, x/Photos, but the synced row that
+// names the folder is still at x/photos: the move was refused on every pass,
+// "parent folder x/Photos has not been synced yet", and the new docs and
+// photos waited for it (model test seed 4730074).
+func TestRunOnce_AFolderMakesWayBesideTheFolderOneDriveRespelled(t *testing.T) {
+	t.Parallel()
+
+	remote := newMoveScenarioRemote(driveid.New(syncfixture.EngineTestDriveID))
+	remote.addFolder("item-docs", "root", "docs")
+	remote.addFile(t, "item-a", "item-docs", "a.txt", "a\n")
+	remote.addFolder("item-x", "root", "x")
+	remote.addFolder("item-photos", "item-x", "photos")
+	eng, syncRoot, logs := newRecreateScenarioEngine(t, remote)
+	downloadsBefore := remote.downloads
+
+	local := scenarioLocalPath(syncRoot)
+	require.NoError(t, os.Rename(local("docs"), local("x/photos/docs")))
+	require.NoError(t, os.Mkdir(local("docs"), 0o700))
+	require.NoError(t, os.Rename(local("x/photos"), local("docs/photos")))
+	remote.moveAt(t, "x/photos", "x/Photos")
+
+	_, superseded := runScenarioUntilDone(t, eng)
+	assert.Zero(t, superseded)
+	want := map[string]string{"docs": "/", "docs/photos": "/", "docs/photos/docs": "/", "docs/photos/docs/a.txt": "a\n", "x": "/"}
+	assert.Equal(t, want, remote.tree(), "OneDrive")
+	assert.Equal(t, want, harnessLocalTree(t, syncRoot), "this computer")
+	assert.Equal(t, "docs/photos", remote.pathOf("item-photos"))
+	assert.Equal(t, "docs/photos/docs", remote.pathOf("item-docs"))
+	assert.Zero(t, remote.uploads)
+	assert.Equal(t, downloadsBefore, remote.downloads)
+	assert.NotContains(t, logs.String(), "has not been synced yet")
+	requireScenarioQuietPlan(t, eng)
+}
+
+// Validates: R-2.17.1, R-2.17.6
+//
 // Here docs moves into photos as photos/docs, a new docs is made and photos
 // moves into it as docs/x, and a new photos is made. On OneDrive docs moves
 // into photos before photos leaves, as it did here. Its parent was found by
