@@ -616,9 +616,33 @@ func (r *Root) discardOwnCopy(out *destination, copyID FileIdentity) error {
 	return nil
 }
 
+// fillCopy writes file's content, permissions and modification time to tmp,
+// the entry tmpName of folder, and syncs it.
+func fillCopy(tmp, file, folder *os.File, tmpName string) error {
+	if _, err := io.Copy(tmp, file); err != nil {
+		return fmt.Errorf("copying file: %w", err)
+	}
+	source, err := file.Stat()
+	if err != nil {
+		return fmt.Errorf("reading the file's mode and time: %w", err)
+	}
+	if err := tmp.Chmod(source.Mode().Perm()); err != nil {
+		return fmt.Errorf("setting copy permissions: %w", err)
+	}
+	if err := setTimesAt(folder, tmpName, source.ModTime()); err != nil {
+		return fmt.Errorf("setting copy times: %w", err)
+	}
+	if err := tmp.Sync(); err != nil {
+		return fmt.Errorf("syncing copy: %w", err)
+	}
+
+	return nil
+}
+
 // copyThroughDescriptor writes the content of the verified descriptor to out
 // atomically and durably, all on out's folder descriptor: a temporary sibling
-// created exclusively, fsync, a rename that never replaces an entry at out's
+// created exclusively and readable by its owner only until the bytes are in it,
+// the file's own mode and modification time, fsync, a rename that never replaces an entry at out's
 // name (renameExclusiveOrChecked), and an fsync of the folder, because the
 // rename is a directory update that is not durable until the directory is. A
 // directory sync the filesystem does not support (FUSE, SMB) is tolerated;
@@ -642,14 +666,8 @@ func (r *Root) copyThroughDescriptor(file *os.File, out *destination) (copyID Fi
 			err = discardPartialCopy(tmp, out.folder, tmpName, err, r.ops.unlink)
 		}
 	}()
-	if _, err = io.Copy(tmp, file); err != nil {
-		return FileIdentity{}, fmt.Errorf("copying file: %w", err)
-	}
-	if err = tmp.Chmod(detachCopyFilePerm); err != nil {
-		return FileIdentity{}, fmt.Errorf("setting copy permissions: %w", err)
-	}
-	if err = tmp.Sync(); err != nil {
-		return FileIdentity{}, fmt.Errorf("syncing copy: %w", err)
+	if fillErr := fillCopy(tmp, file, out.folder, tmpName); fillErr != nil {
+		return FileIdentity{}, fillErr
 	}
 	info, err := tmp.Stat()
 	if err != nil {
