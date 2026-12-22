@@ -8,6 +8,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
 	"github.com/tonimelisma/onedrive-go/internal/namekey"
@@ -70,27 +71,9 @@ func (s *shortcutRoots) reconcileShortcutRootLocalState(ctx context.Context) (bo
 	if err != nil {
 		return false, fmt.Errorf("sync: read local_state for shortcut root local lifecycle: %w", err)
 	}
-	changed := false
-	var newlyBlocked []shortcutRootCleanupBlockedReport
-	for i := range records {
-		stored, blockedErr, recordErr := s.reconcileAndRecordRoot(ctx, &records[i], localRows)
-		if recordErr != nil {
-			return false, recordErr
-		}
-		changed = changed || stored
-		// A blocked cleanup is durable state: it is persisted above, `status`
-		// shows it, and it is retried here every pass. It is never returned
-		// as an error, because that would fail every one-shot run and end
-		// the watch remote observer, stalling unrelated remote sync over a
-		// condition only the user can clear. It is reported once, when the
-		// record first enters the blocked state (or its reason changes);
-		// an unchanged repeat stays at Debug.
-		if stored && blockedErr != nil {
-			newlyBlocked = append(newlyBlocked, shortcutRootCleanupBlockedReport{
-				relativeLocalPath: records[i].RelativeLocalPath,
-				err:               blockedErr,
-			})
-		}
+	changed, newlyBlocked, err := s.reconcileRootsInTurn(ctx, records, localRows)
+	if err != nil {
+		return false, err
 	}
 	if !changed {
 		return false, nil
@@ -106,6 +89,84 @@ func (s *shortcutRoots) reconcileShortcutRootLocalState(ctx context.Context) (bo
 		)
 	}
 	return true, nil
+}
+
+// reconcileRootsInTurn reconciles every shared folder's record. One whose path
+// is taken by another shared folder's local folder waits its turn: the other
+// may be about to follow its own shortcut elsewhere. What still waits when a
+// round moved nothing on (two folders that swapped names) is recorded as
+// blocked.
+func (s *shortcutRoots) reconcileRootsInTurn(
+	ctx context.Context, records []syncshortcut.ShortcutRootRecord, localRows []syncdomain.LocalStateRow,
+) (changed bool, newlyBlocked []shortcutRootCleanupBlockedReport, err error) {
+	for pending := records; len(pending) > 0; {
+		var waiting []syncshortcut.ShortcutRootRecord
+		for i := range pending {
+			if s.pathHeldByAnotherRoot(&pending[i], records) {
+				waiting = append(waiting, pending[i])
+
+				continue
+			}
+			stored, blockedErr, recordErr := s.reconcileAndRecordRoot(ctx, &pending[i], localRows)
+			if recordErr != nil {
+				return false, nil, recordErr
+			}
+			changed = changed || stored
+			// A blocked cleanup is durable state: it is persisted above, `status`
+			// shows it, and it is retried here every pass. It is never returned
+			// as an error, because that would fail every one-shot run and end
+			// the watch remote observer, stalling unrelated remote sync over a
+			// condition only the user can clear. It is reported once, when the
+			// record first enters the blocked state (or its reason changes);
+			// an unchanged repeat stays at Debug.
+			if stored && blockedErr != nil {
+				newlyBlocked = append(newlyBlocked, shortcutRootCleanupBlockedReport{
+					relativeLocalPath: pending[i].RelativeLocalPath,
+					err:               blockedErr,
+				})
+			}
+		}
+		if len(waiting) < len(pending) {
+			pending = waiting
+
+			continue
+		}
+		for i := range waiting {
+			plan := syncshortcut.PlanShortcutRootPathHeldByAnother(&waiting[i])
+			if !plan.Changed {
+				continue
+			}
+			stored, recordErr := s.recordRootChange(ctx, &waiting[i], []syncshortcut.ShortcutRootRecord{plan.Next})
+			if recordErr != nil {
+				return false, nil, recordErr
+			}
+			changed = changed || stored
+		}
+
+		break
+	}
+
+	return changed, newlyBlocked, nil
+}
+
+// pathHeldByAnotherRoot reports whether the folder at record's path is the
+// local folder another record remembers as its own.
+func (s *shortcutRoots) pathHeldByAnotherRoot(
+	record *syncshortcut.ShortcutRootRecord, records []syncshortcut.ShortcutRootRecord,
+) bool {
+	if syncshortcut.ShortcutRootCompleteOmissionKeepsState(record.State) ||
+		syncshortcut.ShortcutRootExcludedByContentFilter(s.contentFilter, record.RelativeLocalPath) {
+		return false
+	}
+	atPath := s.observeShortcutRootLocalState(record).Identity
+	if atPath == nil || (record.LocalRootIdentity != nil && synctree.SameIdentity(*atPath, *record.LocalRootIdentity)) {
+		return false
+	}
+
+	return slices.ContainsFunc(records, func(other syncshortcut.ShortcutRootRecord) bool {
+		return other.BindingItemID != record.BindingItemID && other.LocalRootIdentity != nil &&
+			synctree.SameIdentity(*atPath, *other.LocalRootIdentity)
+	})
 }
 
 // reconcileAndRecordRoot reconciles one shared folder's record and stores what
