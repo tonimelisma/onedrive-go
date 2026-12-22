@@ -253,6 +253,9 @@ func remoteFailureText(err error) string {
 		return pathAnswersDisagreeText(err, op)
 	case errors.Is(err, graph.ErrNotFound):
 		return subject + " was not found on OneDrive." + parentHint
+	// Before ErrForbidden: a read-only window answers 403 too.
+	case errors.Is(err, graph.ErrProviderReadOnly):
+		return "OneDrive is temporarily read-only for this account. Try again later."
 	case errors.Is(err, graph.ErrForbidden):
 		return "OneDrive denied access to " + subject + ". Check that this account can open it."
 	case errors.Is(err, graph.ErrConflict) && movesOrCopies:
@@ -263,8 +266,6 @@ func remoteFailureText(err error) string {
 		return subject + " is locked on OneDrive, usually because it is open in another app. Try again later."
 	case errors.Is(err, graph.ErrThrottled):
 		return "OneDrive is limiting requests right now. Wait a few minutes, then run the command again."
-	case errors.Is(err, graph.ErrProviderReadOnly):
-		return "OneDrive is temporarily read-only for this account. Try again later."
 	case graph.IsNotSupported(err):
 		// 501 is OneDrive refusing the request, not an outage: retrying
 		// "in a few minutes" cannot help, so pass on what it said.
@@ -349,6 +350,11 @@ func commandErrorText(err error, details bool) string {
 		return "Error: " + output.Error()
 	}
 
+	var control *controlRequestError
+	if errors.As(err, &control) {
+		return withErrorDetails("Error: "+controlFailureText(err), err, details)
+	}
+
 	plain := networkErrorReason(err)
 	if plain != "" {
 		plain += ". Check your network connection, then run the command again."
@@ -367,10 +373,31 @@ func commandErrorText(err error, details bool) string {
 		return "Error: " + err.Error()
 	}
 
-	text := "Error: " + plain
+	return withErrorDetails("Error: "+plain, err, details)
+}
+
+// withErrorDetails adds the full chain to text for --verbose/--debug.
+func withErrorDetails(text string, err error, details bool) string {
 	if details {
 		text += "\nDetails: " + err.Error()
 	}
 
 	return text
+}
+
+// controlFailureText words a failed request to the running sync. The sync's
+// own refusal and a request the user canceled are passed on as they are.
+func controlFailureText(err error) string {
+	var refused *controlDaemonError
+	switch {
+	case controlOwnerDidNotAnswer(err):
+		return "A running sync did not answer in time. Try again in a moment, or stop that sync first."
+	case errors.As(err, &refused), errors.Is(err, context.Canceled):
+		return err.Error()
+	case errors.Is(err, fs.ErrPermission):
+		return "A running sync's control socket could not be used: permission denied. " +
+			"Run the command as the user who started that sync, or stop that sync first."
+	default:
+		return "The running sync did not answer (" + innermostErrorText(err) + "). Check that it is still running, then run the command again."
+	}
 }

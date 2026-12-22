@@ -182,7 +182,7 @@ func TestBenchCLIErrorLinesFollowTheCLIsSource(t *testing.T) {
 	require.NoError(t, err)
 	assert.Contains(t, string(source), `"`+cliServerProblemMessage+`"`)
 	assert.Contains(t, string(source), `"`+cliRemoteItemMissingSuffix+`"`)
-	assert.Contains(t, string(source), `"Error: " + plain`)
+	assert.Contains(t, string(source), `"Error: "+plain`)
 }
 
 // Validates: R-6.10.14

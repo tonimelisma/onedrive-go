@@ -537,7 +537,10 @@ Errors print once (R-6.6.22). For a single drive the console prints nothing
 for its error and `main` prints the returned error through
 `commandErrorText`: sign-in problems become the auth message, unreachable
 network becomes one plain line naming the cause, the full chain is added with
-`--verbose`/`--debug`. Messages composed for display wrap their cause in
+`--verbose`/`--debug`. A failed request on the control socket is a
+`controlRequestError` and is worded as the running sync's
+(`controlFailureText`), before the network wording, which any `net.OpError`
+would match. Messages composed for display wrap their cause in
 `presentedError` so classification still sees it; flattening them with `%s`
 would hide `ErrNotLoggedIn` and double the output. With several drives,
 each drive's error is printed under its name and the command error only counts
