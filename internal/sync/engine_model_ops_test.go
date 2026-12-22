@@ -402,19 +402,44 @@ func (r *modelRun) caseVariantCreate(label string) []syncfixture.ModelEdit {
 	r.logf("case variants: local create %s, remote create %s", name, variant)
 
 	r.afterFirstPass = func() []syncfixture.ModelEdit {
-		data, err := os.ReadFile(r.localAbs(name))
-		require.NoError(r.t, err, "%s: the local case variant %s must survive the collision; %s", label, name, r.failureContext())
-		assert.Equal(r.t, localContent, string(data), "%s: the local case variant %s was overwritten; %s", label, name, r.failureContext())
-		resolved := r.freeResolvedName(name)
-		require.NoError(r.t, os.Rename(r.localAbs(name), r.localAbs(resolved)))
-		r.logf("user renames the local case variant %s -> %s", name, resolved)
-		return []syncfixture.ModelEdit{{Side: syncfixture.ModelLocalSide, Kind: syncfixture.ModelOpMove, Path: name, To: resolved}}
+		at := r.findCaseVariant(name, localContent)
+		data, err := os.ReadFile(r.localAbs(at))
+		require.NoError(r.t, err, "%s: the local case variant %s must survive the collision; %s", label, at, r.failureContext())
+		assert.Equal(r.t, localContent, string(data), "%s: the local case variant %s was overwritten; %s", label, at, r.failureContext())
+		resolved := r.freeResolvedName(at)
+		require.NoError(r.t, os.Rename(r.localAbs(at), r.localAbs(resolved)))
+		r.logf("user renames the local case variant %s -> %s", at, resolved)
+		return []syncfixture.ModelEdit{{Side: syncfixture.ModelLocalSide, Kind: syncfixture.ModelOpMove, Path: at, To: resolved}}
 	}
 
 	return []syncfixture.ModelEdit{
 		{Side: syncfixture.ModelLocalSide, Kind: syncfixture.ModelOpCreateFile, Path: name, Content: localContent},
 		{Side: syncfixture.ModelRemoteSide, Kind: syncfixture.ModelOpCreateFile, Path: variant, Content: remoteContent},
 	}
+}
+
+// findCaseVariant is where the user finds the local case variant made at
+// name after the first pass: at name, or, when the pass moved the folder that
+// holds it (an item the two sides held under different parents is put where
+// OneDrive has it), the one file of that name holding the content it was made
+// with, which no other edit of the run writes. Found nowhere, it is name,
+// and reading it fails the run.
+func (r *modelRun) findCaseVariant(name, content string) string {
+	local := r.localTree()
+	if local[name] == content {
+		return name
+	}
+	var found []string
+	for p, c := range local {
+		if path.Base(p) == path.Base(name) && c == content {
+			found = append(found, p)
+		}
+	}
+	if len(found) != 1 {
+		return name
+	}
+
+	return found[0]
 }
 
 // freeResolvedName is a name for the user's rename of a colliding local
