@@ -1313,6 +1313,68 @@ func TestCommitMutation_FolderMoveRepathsSubtree(t *testing.T) {
 	}
 }
 
+// A folder that moved here and moves back has its row at the path it moves
+// back to, while what the plan made in it before the move was committed
+// below where it sat here, its source on this computer. Those rows follow the
+// folder; rows below a source another item has a row at are that item's and
+// stay.
+//
+// Validates: R-2.17.6
+func TestCommitMutation_LocalMoveCarriesRowsMadeBelowItsSource(t *testing.T) {
+	t.Parallel()
+
+	driveID := driveid.New("d")
+	for _, tc := range []struct {
+		name     string
+		occupied bool
+	}{{name: "rows made in the folder follow it"}, {name: "another item's rows stay", occupied: true}} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			ctx := t.Context()
+			mgr := newTestStore(t)
+			seeds := []syncdomain.BaselineMutation{
+				{Action: syncdomain.ActionFolderCreate, Success: true, Path: "archive", DriveID: driveID, ItemID: "archive", ItemType: syncdomain.ItemTypeFolder},
+				{Action: syncdomain.ActionFolderCreate, Success: true, Path: "docs", DriveID: driveID, ItemID: "docs", ItemType: syncdomain.ItemTypeFolder},
+				{Action: syncdomain.ActionFolderCreate, Success: true, Path: "archive/docs/new", DriveID: driveID, ItemID: "new", ItemType: syncdomain.ItemTypeFolder},
+			}
+			if tc.occupied {
+				seeds = append(seeds, syncdomain.BaselineMutation{
+					Action: syncdomain.ActionFolderCreate, Success: true, Path: "archive/docs", DriveID: driveID, ItemID: "other", ItemType: syncdomain.ItemTypeFolder,
+				})
+			}
+			for i := range seeds {
+				require.NoError(t, mgr.CommitMutation(ctx, &seeds[i]))
+			}
+
+			move := syncdomain.BaselineMutation{
+				Action: syncdomain.ActionLocalMove, Success: true, Path: "docs", OldPath: "archive/docs",
+				DriveID: driveID, ItemID: "docs", ItemType: syncdomain.ItemTypeFolder,
+			}
+			require.NoError(t, mgr.CommitMutation(ctx, &move))
+
+			want := "docs/new"
+			if tc.occupied {
+				want = "archive/docs/new"
+			}
+			for _, cached := range []bool{true, false} {
+				var bl syncdomain.BaselineView = mgr.cachedBaseline()
+				if !cached {
+					var err error
+					bl, err = mgr.Load(ctx)
+					require.NoError(t, err)
+				}
+				entry, ok := bl.GetByPath(want)
+				require.True(t, ok, "missing %s (cached=%v)", want, cached)
+				assert.Equal(t, "new", entry.ItemID)
+				docs, ok := bl.GetByPath("docs")
+				require.True(t, ok, "missing docs (cached=%v)", cached)
+				assert.Equal(t, "docs", docs.ItemID)
+			}
+		})
+	}
+}
+
 // A synced folder re-keyed to its new path carries the rows below it onto a
 // path that may already have a row: an item OneDrive made there, synced
 // before the folder's own row moved. The two rows cannot both have the path,
