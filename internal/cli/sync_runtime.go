@@ -82,11 +82,6 @@ func standaloneMountConfigFromResolvedDrive(
 		return multisync.StandaloneMountConfig{}, fmt.Errorf("invalid min_free_space %q for %s: %w", rd.MinFreeSpace, rd.CanonicalID, err)
 	}
 
-	accountEmail := tokenOwnerCanonical.Email()
-	if accountEmail == "" {
-		accountEmail = rd.CanonicalID.Email()
-	}
-
 	return multisync.StandaloneMountConfig{
 		SelectionIndex:         selectionIndex,
 		CanonicalID:            rd.CanonicalID,
@@ -96,7 +91,7 @@ func standaloneMountConfigFromResolvedDrive(
 		RemoteDriveID:          rd.DriveID,
 		RemoteRootItemID:       rd.RemoteRootItemID,
 		TokenOwnerCanonical:    tokenOwnerCanonical,
-		AccountEmail:           accountEmail,
+		AccountEmail:           tokenOwnerCanonical.Email(),
 		Paused:                 rd.Paused,
 		EnableWebsocket:        rd.Websocket,
 		RemoteRootDeltaCapable: rd.RemoteRootDeltaCapable,

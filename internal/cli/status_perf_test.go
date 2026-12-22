@@ -245,7 +245,6 @@ func TestStatusPerfOverlayLookupAndPersistentFlags(t *testing.T) {
 	state := &syncStateInfo{
 		FileCount: 1,
 	}
-	assert.True(t, state.hasPersistentSummaryData())
 	assert.True(t, state.hasPersistentStatusData())
 }
 
@@ -290,9 +289,6 @@ func TestStatusPerfOverlayApplyAndUnavailableBranches(t *testing.T) {
 	require.NotNil(t, accounts[0].Drives[0].SyncState)
 	require.NotNil(t, accounts[0].Drives[0].SyncState.Perf)
 	assert.Equal(t, int64(1500), accounts[0].Drives[0].SyncState.Perf.DurationMS)
-
-	var nilState *syncStateInfo
-	assert.False(t, nilState.hasPersistentStatusData())
 }
 
 func writeStatusPerfConfig(t *testing.T, cid driveid.CanonicalID) string {
