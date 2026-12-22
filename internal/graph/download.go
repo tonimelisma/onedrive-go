@@ -50,62 +50,11 @@ func (v DownloadVersion) matches(item *Item) bool {
 	return v.ETag != "" && item.ETag == v.ETag
 }
 
-// Download streams the content of a drive item to the given writer.
-// It first fetches the item metadata to obtain the pre-authenticated download URL,
-// then streams the content directly from that URL (bypassing the Graph API).
-// Returns the number of bytes written.
+// Download streams the content of a drive item to the given writer, from its
+// pre-authenticated download URL or, without a working one, through /content
+// (downloadFrom). Returns the number of bytes written.
 func (c *Client) Download(ctx context.Context, driveID driveid.ID, itemID string, w io.Writer) (int64, error) {
-	c.logger.Debug("downloading item",
-		slog.String("drive_id", driveID.String()),
-		slog.String("item_id", itemID),
-	)
-
-	item, err := c.downloadItemMetadata(ctx, driveID, itemID)
-	if err != nil {
-		return 0, fmt.Errorf("graph: getting item for download: %w", err)
-	}
-	if item.MalwareDetected {
-		return 0, ErrMalwareDetected
-	}
-
-	if item.DownloadURL == "" {
-		if !hasDownloadableContent(item) {
-			c.logMissingDownloadURL(driveID, itemID, item)
-			return 0, ErrNoDownloadURL
-		}
-		return c.downloadViaContentEndpoint(ctx, driveID, item, w, 0)
-	}
-
-	n, err := c.downloadFromURL(ctx, item, w)
-	if err != nil {
-		if !isPreAuthDownloadUnauthorized(err) {
-			return 0, err
-		}
-
-		item, err = c.refreshDownloadItemAfterPreAuthUnauthorized(ctx, driveID, itemID)
-		if err != nil {
-			return 0, err
-		}
-		if item.DownloadURL == "" {
-			if !hasDownloadableContent(item) {
-				c.logMissingDownloadURL(driveID, itemID, item)
-				return 0, ErrNoDownloadURL
-			}
-			return c.downloadViaContentEndpoint(ctx, driveID, item, w, 0)
-		}
-
-		n, err = c.downloadFromURL(ctx, item, w)
-		if isPreAuthDownloadUnauthorized(err) {
-			// A fresh tempauth URL refused again: the tempauth scheme itself
-			// is unavailable (it retires on 2027-04-01), so use /content.
-			return c.downloadViaContentEndpoint(ctx, driveID, item, w, 0)
-		}
-		if err != nil {
-			return 0, err
-		}
-	}
-
-	return n, nil
+	return c.downloadFrom(ctx, driveID, itemID, w, 0, func(*Item) error { return nil })
 }
 
 // DownloadRange streams the content of a drive item starting from a byte offset.
@@ -117,58 +66,80 @@ func (c *Client) Download(ctx context.Context, driveID driveid.ID, itemID string
 func (c *Client) DownloadRange(
 	ctx context.Context, driveID driveid.ID, itemID string, w io.Writer, offset int64, version DownloadVersion,
 ) (int64, error) {
-	c.logger.Debug("downloading item with range",
+	return c.downloadFrom(ctx, driveID, itemID, w, offset, func(item *Item) error {
+		if !version.matches(item) {
+			return fmt.Errorf("%w: the item changed since the partial download started", ErrRangeResumeRejected)
+		}
+
+		return nil
+	})
+}
+
+// downloadFrom streams an item's content from offset on. It reads the item for
+// its download URL; a URL the content host refuses is refetched once. An item
+// without a URL, or whose fresh URL is refused again (the tempauth scheme
+// itself is then unavailable; it retires on 2027-04-01), comes through
+// /content. Each read of the item must pass accept before its content is
+// asked for.
+func (c *Client) downloadFrom(
+	ctx context.Context, driveID driveid.ID, itemID string, w io.Writer, offset int64, accept func(*Item) error,
+) (int64, error) {
+	c.logger.Debug("downloading item",
 		slog.String("drive_id", driveID.String()),
 		slog.String("item_id", itemID),
 		slog.Int64("offset", offset),
 	)
 
+	item, err := c.readItemForDownload(ctx, driveID, itemID, accept)
+	if err != nil {
+		return 0, err
+	}
+	if item.DownloadURL != "" {
+		n, urlErr := c.downloadFromURL(ctx, item, w, offset)
+		if !errors.Is(urlErr, ErrPreAuthURLRejected) {
+			return n, urlErr
+		}
+
+		c.logger.Debug("refreshing pre-authenticated download URL after unauthorized response",
+			slog.String("drive_id", driveID.String()),
+			slog.String("item_id", itemID),
+		)
+		item, err = c.readItemForDownload(ctx, driveID, itemID, accept)
+		if err != nil {
+			return 0, err
+		}
+	}
+	if item.DownloadURL != "" {
+		n, urlErr := c.downloadFromURL(ctx, item, w, offset)
+		if !errors.Is(urlErr, ErrPreAuthURLRejected) {
+			return n, urlErr
+		}
+	}
+
+	return c.downloadViaContentEndpoint(ctx, driveID, item, w, offset)
+}
+
+// readItemForDownload reads the item whose content is wanted and refuses one
+// that has none, that Microsoft marked as malware, or that accept turns down.
+func (c *Client) readItemForDownload(
+	ctx context.Context, driveID driveid.ID, itemID string, accept func(*Item) error,
+) (*Item, error) {
 	item, err := c.downloadItemMetadata(ctx, driveID, itemID)
 	if err != nil {
-		return 0, fmt.Errorf("graph: getting item for range download: %w", err)
+		return nil, fmt.Errorf("graph: getting item for download: %w", err)
 	}
 	if item.MalwareDetected {
-		return 0, ErrMalwareDetected
+		return nil, ErrMalwareDetected
 	}
-
 	if item.DownloadURL == "" && !hasDownloadableContent(item) {
 		c.logMissingDownloadURL(driveID, itemID, item)
-		return 0, ErrNoDownloadURL
+		return nil, ErrNoDownloadURL
+	}
+	if err := accept(item); err != nil {
+		return nil, err
 	}
 
-	if !version.matches(item) {
-		return 0, fmt.Errorf("%w: the item changed since the partial download started", ErrRangeResumeRejected)
-	}
-
-	if item.DownloadURL == "" {
-		return c.downloadViaContentEndpoint(ctx, driveID, item, w, offset)
-	}
-
-	n, err := c.downloadFromURLWithRange(ctx, item, w, offset)
-	if err != nil {
-		if !isPreAuthDownloadUnauthorized(err) {
-			return 0, err
-		}
-
-		item, err = c.refreshDownloadItemAfterPreAuthUnauthorized(ctx, driveID, itemID)
-		if err != nil {
-			return 0, err
-		}
-		if item.DownloadURL == "" {
-			c.logMissingDownloadURL(driveID, itemID, item)
-			return 0, ErrNoDownloadURL
-		}
-		if !version.matches(item) {
-			return 0, fmt.Errorf("%w: the item changed since the partial download started", ErrRangeResumeRejected)
-		}
-
-		n, err = c.downloadFromURLWithRange(ctx, item, w, offset)
-		if err != nil {
-			return 0, err
-		}
-	}
-
-	return n, nil
+	return item, nil
 }
 
 func (c *Client) downloadItemMetadata(ctx context.Context, driveID driveid.ID, itemID string) (*Item, error) {
@@ -181,24 +152,6 @@ func (c *Client) downloadItemMetadata(ctx context.Context, driveID driveid.ID, i
 	})
 }
 
-func (c *Client) refreshDownloadItemAfterPreAuthUnauthorized(
-	ctx context.Context,
-	driveID driveid.ID,
-	itemID string,
-) (*Item, error) {
-	c.logger.Debug("refreshing pre-authenticated download URL after unauthorized response",
-		slog.String("drive_id", driveID.String()),
-		slog.String("item_id", itemID),
-	)
-
-	item, err := c.downloadItemMetadata(ctx, driveID, itemID)
-	if err != nil {
-		return nil, fmt.Errorf("graph: refreshing item after unauthorized download URL: %w", err)
-	}
-
-	return item, nil
-}
-
 func (c *Client) logMissingDownloadURL(driveID driveid.ID, itemID string, item *Item) {
 	// Debug only: this is expected for folders, OneNote packages, and
 	// zero-byte files. ErrNoDownloadURL is returned, so the caller owns
@@ -209,58 +162,6 @@ func (c *Client) logMissingDownloadURL(driveID driveid.ID, itemID string, item *
 		slog.Bool("is_folder", item != nil && item.IsFolder),
 		slog.Bool("is_package", item != nil && item.IsPackage),
 	)
-}
-
-func isPreAuthDownloadUnauthorized(err error) bool {
-	return errors.Is(err, ErrPreAuthURLRejected)
-}
-
-// downloadFromURLWithRange streams content from a pre-authenticated URL with
-// a Range header. The URL is validated against the content host allow-list
-// first and, being pre-authenticated, is sent without an Authorization
-// header. Only a 206 whose Content-Range starts at offset and spans the
-// item's size is appended.
-func (c *Client) downloadFromURLWithRange(
-	ctx context.Context, item *Item, w io.Writer, offset int64,
-) (int64, error) {
-	target, err := c.validatedDownloadURL(item.DownloadURL)
-	if err != nil {
-		return 0, err
-	}
-
-	ctx, watchdog := c.watchTransfer(ctx)
-	defer watchdog.stop()
-
-	resp, err := c.doPreAuth(ctx, "range download", func() (*http.Request, error) {
-		req, reqErr := http.NewRequestWithContext(ctx, http.MethodGet, target, http.NoBody)
-		if reqErr != nil {
-			return nil, fmt.Errorf("graph: creating range download request: %w", reqErr)
-		}
-
-		req.Header.Set("User-Agent", c.userAgent)
-		req.Header.Set("Range", fmt.Sprintf("bytes=%d-", offset))
-
-		return req, nil
-	})
-	if err != nil {
-		return 0, watchdog.explain(ctx, err)
-	}
-	defer resp.Body.Close() //nolint:errcheck // response body is read-only; its close reports nothing a caller can act on
-
-	if rangeErr := validateContentRange(resp, offset, item.Size); rangeErr != nil {
-		return 0, rangeErr
-	}
-
-	if bodyErr := checkDownloadBodyType(resp, item, offset); bodyErr != nil {
-		return 0, bodyErr
-	}
-
-	n, copyErr := c.streamContent(w, resp, watchdog, item, offset, routeDownloadURL)
-	if copyErr != nil {
-		return n, watchdog.explain(ctx, fmt.Errorf("graph: streaming range download content: %w", copyErr))
-	}
-
-	return n, nil
 }
 
 // validateContentRange is the one check for every resumed download route
@@ -340,10 +241,10 @@ func mediaTypeOrUnknown(contentType string) string {
 // pre-authenticated by the Graph API, is sent without an Authorization header.
 // The URL itself is never logged because it contains embedded auth tokens (architecture.md section 9.2).
 // Only the HTTP request/response cycle is retried; streaming (io.Copy) happens after
-// doPreAuthRetry returns, so partial-stream failures are handled by the caller.
-func (c *Client) downloadFromURL(ctx context.Context, item *Item, w io.Writer) (int64, error) {
-	const offset = 0
-
+// doPreAuth returns, so partial-stream failures are handled by the caller.
+// With offset > 0 only a 206 whose Content-Range starts at offset and spans
+// the item's size is written (validateContentRange).
+func (c *Client) downloadFromURL(ctx context.Context, item *Item, w io.Writer, offset int64) (int64, error) {
 	target, err := c.validatedDownloadURL(item.DownloadURL)
 	if err != nil {
 		return 0, err
@@ -359,6 +260,9 @@ func (c *Client) downloadFromURL(ctx context.Context, item *Item, w io.Writer) (
 		}
 
 		req.Header.Set("User-Agent", c.userAgent)
+		if offset > 0 {
+			req.Header.Set("Range", fmt.Sprintf("bytes=%d-", offset))
+		}
 
 		return req, nil
 	})
@@ -366,6 +270,10 @@ func (c *Client) downloadFromURL(ctx context.Context, item *Item, w io.Writer) (
 		return 0, watchdog.explain(ctx, err)
 	}
 	defer resp.Body.Close() //nolint:errcheck // response body is read-only; its close reports nothing a caller can act on
+
+	if rangeErr := validateContentRange(resp, offset, item.Size); rangeErr != nil {
+		return 0, rangeErr
+	}
 
 	if bodyErr := checkDownloadBodyType(resp, item, offset); bodyErr != nil {
 		return 0, bodyErr

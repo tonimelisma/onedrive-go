@@ -840,7 +840,11 @@ same `validateContentRange` check as the tempauth route: 206 with a
 `Content-Range` starting at the offset and spanning the item, on whichever
 leg serves the bytes; anything else is `ErrRangeResumeRejected`, never a full
 body appended at the offset. The version binding is checked before either
-route is used (`TestDownload_ContentEndpointNeverSendsBearerToRedirectHost`,
+route is used. `Download` and `DownloadRange` are one flow (`downloadFrom`)
+that differs only in the offset and that check, so a resumed download falls
+back where a whole one does
+(`TestDownload_ARefusedURLFallsBackToTheContentEndpoint`,
+`TestDownload_ContentEndpointNeverSendsBearerToRedirectHost`,
 `TestDownload_ContentEndpoint401ForcesRefresh`,
 `TestDownloadRange_ContentEndpointResumes`,
 `TestDownloadRange_ContentEndpointRefusesAFullBodyAtAnOffset`,
