@@ -93,9 +93,7 @@ func (r *hashCacheRecorder) add(ctx context.Context, entry syncdomain.LocalHashC
 	}
 }
 
-// flush writes what is left. It takes the scan's own context, not the hash
-// group's, so the last batch of a scan that finished is kept even though
-// the group's context is done by then.
+// flush writes what is left when the hash phase ends.
 func (r *hashCacheRecorder) flush(ctx context.Context) {
 	if r.cache == nil {
 		return

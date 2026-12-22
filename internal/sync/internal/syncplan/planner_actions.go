@@ -19,10 +19,9 @@ import (
 // dropped, the path would silently stop syncing.
 var errFolderTransferPlanned = errors.New("syncplan: folder planned as a content transfer")
 
-// PlanCurrentState builds the current actionable set from SQLite-owned
-// comparison and reconciliation rows plus the current durable snapshots. SQLite
-// owns structural diff authority; Go maps those rows to runtime actions and
-// applies action-level normalization for execution semantics. A row the
+// PlanCurrentState builds the current actionable set from the rows Decide
+// took its decisions for plus the current durable snapshots: it maps each
+// decision to actions and applies the rules that look at the actions together. A row the
 // decision table did not classify fails the whole plan before any row is
 // planned (validatePlannerKinds), and a built action outside the action enums
 // fails it before any rule reads one (planBuiltActions).
@@ -36,7 +35,7 @@ func (p *Planner) PlanCurrentState(
 	mount PlannerMountContext,
 	mode syncdomain.SyncMode,
 ) (*syncdomain.ActionPlan, error) {
-	p.logger.Debug("planning current actionable set from sqlite reconciliation",
+	p.logger.Debug("planning current actionable set from the decided rows",
 		slog.Int("comparison_rows", len(comparisons)),
 		slog.Int("reconciliation_rows", len(reconciliations)),
 		slog.Int("baseline_entries", baseline.Len()),
@@ -112,7 +111,7 @@ func createOneDrivesItemsAtAMovedSource(
 		if cmp.ComparisonKind != ComparisonLocalMoveSource || cmp.LocalType.Present() ||
 			(cmp.RemoteType != syncdomain.SideFile && cmp.RemoteType != syncdomain.SideFolder) ||
 			!cmp.RemoteItemReplaced || view == nil || view.Remote == nil ||
-			plannerSuppressesUnavailableTruth(&view.TruthStatus) {
+			view.TruthStatus.SuppressesStructuralActions() {
 			continue
 		}
 		if cmp.RemoteType == syncdomain.SideFolder {
@@ -613,7 +612,7 @@ func buildSQLitePathViews(
 	return views, comparisonByPath, nil
 }
 
-//nolint:gocyclo // One switch maps SQL reconciliation kinds to concrete action constructors.
+//nolint:gocyclo // One switch maps reconciliation kinds to concrete action constructors.
 func buildActionsForReconciliation(
 	rec *ReconciliationRow,
 	cmp *DecidedComparison,
@@ -627,7 +626,7 @@ func buildActionsForReconciliation(
 	if view == nil {
 		return nil, fmt.Errorf("syncplan: missing path view for reconciliation path %q", rec.Path)
 	}
-	if plannerSuppressesUnavailableTruth(&view.TruthStatus) {
+	if view.TruthStatus.SuppressesStructuralActions() {
 		return nil, nil
 	}
 

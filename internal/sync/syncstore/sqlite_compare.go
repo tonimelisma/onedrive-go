@@ -41,10 +41,8 @@ const (
 )
 
 const (
-	// sqlLocalAndRemoteMoveCTEs is the shared head of the comparison and
-	// reconciliation queries: the path universe plus local and remote move
-	// pairing. Both queries must classify moves identically, so the pairing
-	// rules live here once.
+	// sqlLocalAndRemoteMoveCTEs is the head of sqlQueryPlannerState: the path
+	// universe plus local and remote move pairing.
 	//
 	// Local move pairing: a baseline row and an unbaselined local_state row
 	// pair on filesystem identity (sqlSameLocalEntry*: device, inode and,

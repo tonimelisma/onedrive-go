@@ -564,8 +564,8 @@ func (o *LocalObserver) processObservedInfo(
 	}
 
 	// FIFOs, sockets and devices have no content to sync, and opening a FIFO
-	// to hash it would block until a writer appears. Marking the path
-	// observed keeps deletion detection from treating it as removed.
+	// to hash it would block until a writer appears. A synced file that one
+	// replaced must not read as deleted here (recordSyncedPathReplaced).
 	if isSpecialFile(info) {
 		o.recordSyncedPathReplaced(skipped, dbRelPath, "a FIFO, socket or device file")
 		o.observeSetAside(observed, dbRelPath, fsPath)
@@ -854,16 +854,6 @@ func skipEntry(d fs.DirEntry) error {
 	}
 
 	return nil
-}
-
-// BuildLocalStateRows converts an observation scan into the rows local_state
-// persists. It belongs to observation rather than the store: observation is
-// what produces the snapshot, and putting the conversion in the store made the
-// store's file family depend on an observation type.
-func BuildLocalStateRows(result ScanResult) []syncdomain.LocalStateRow {
-	rows := make([]syncdomain.LocalStateRow, len(result.Rows))
-	copy(rows, result.Rows)
-	return rows
 }
 
 // errSyncRootMissing is returned when the sync root directory does not exist

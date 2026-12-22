@@ -10,9 +10,10 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/synctree"
 )
 
-// moveCompositionInputs adapts the SQLite comparison rows to composition
-// nodes. Positions come only from SQLite's pairing, so composition never
-// moves an item SQLite did not prove is the same item:
+// moveInputs are the comparison rows as move composition reads them
+// (moveCompositionInputs builds them). Positions come only from the store's
+// pairing (sqlQueryPlannerState), so composition never moves an item that
+// was not proved to be the same item:
 //   - local: the unique identity-paired destination of a local move, or the
 //     baseline path while it still holds an entry of the same type;
 //   - remote: the item's remote path when it is the baseline path, the paired
@@ -37,6 +38,7 @@ type moveInputs struct {
 	filesByContent map[contentKey]string
 }
 
+// moveCompositionInputs adapts the comparison rows to composition nodes.
 func moveCompositionInputs(
 	comparisons []DecidedComparison,
 	views map[string]*syncdomain.PathView,
@@ -471,7 +473,7 @@ func indexMoveSnapshot(
 
 func moveNodeTouchesUnavailableTruth(node *moveNode, views map[string]*syncdomain.PathView) bool {
 	for coord := range moveCoordCount {
-		if p := node.paths[coord]; p != "" && views[p] != nil && plannerSuppressesUnavailableTruth(&views[p].TruthStatus) {
+		if p := node.paths[coord]; p != "" && views[p] != nil && views[p].TruthStatus.SuppressesStructuralActions() {
 			return true
 		}
 	}

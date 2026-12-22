@@ -298,7 +298,7 @@ func (flow *engineFlow) refreshAndCommitLocalCurrentState(
 		return syncobserve.ScanResult{}, err
 	}
 	committed, err := flow.commitLocalScan(
-		ctx, syncobserve.BuildLocalStateRows(localResult), localResult.Skipped, localResult.CrossedMounts,
+		ctx, localResult.Rows, localResult.Skipped, localResult.CrossedMounts,
 	)
 	if err != nil {
 		return syncobserve.ScanResult{}, localCurrentRefreshFailure(localCurrentRefreshStepSnapshotCommit, err)
@@ -445,7 +445,7 @@ func (flow *engineFlow) loadDryRunCurrentObservation(
 	flow.logSkippedObservationFindings(localResult.Skipped, flow.knownObservationIssues(ctx))
 	localFindings := localObservationFindingsBatchFromSkippedItems(flow.cfg.driveID, localResult.Skipped)
 	if _, commitErr := scratchStore.CommitLocalSnapshot(ctx, &syncstore.LocalSnapshotCommit{
-		Rows:          syncobserve.BuildLocalStateRows(localResult),
+		Rows:          localResult.Rows,
 		Findings:      &localFindings,
 		CrossedMounts: localResult.CrossedMounts,
 	}); commitErr != nil {

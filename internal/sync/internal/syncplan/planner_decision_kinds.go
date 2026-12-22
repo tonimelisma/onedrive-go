@@ -90,7 +90,7 @@ func (k ComparisonKind) String() string {
 // names (local_delete, upload, ...), but those are a persisted wire format
 // (retry_work.action_type) and coincide by choice, not by definition.
 //
-// The zero value is ReconcileUnclassified, the CASE's ELSE; ReconcileNoop is
+// The zero value is ReconcileUnclassified, for a row no rule matched; ReconcileNoop is
 // the explicit "nothing to do" that the decision table states for a path.
 // ReconcileReplaceLocal stays last (allReconciliationKinds).
 type ReconciliationKind uint8

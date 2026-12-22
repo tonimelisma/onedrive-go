@@ -299,7 +299,7 @@ func recreatedSourceCreates(
 		source := inputs.recreated[key]
 		node := nodeByKey[key]
 		sourceView := viewAt(source)
-		if node == nil || sourceView.Local == nil || plannerSuppressesUnavailableTruth(&sourceView.TruthStatus) {
+		if node == nil || sourceView.Local == nil || sourceView.TruthStatus.SuppressesStructuralActions() {
 			continue
 		}
 		if _, synced := inputs.identified[source]; synced {

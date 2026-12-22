@@ -485,8 +485,8 @@ func localRowMatchesPlanned(row *syncdomain.LocalStateRow, planned *syncdomain.L
 	return row.Size == planned.Size && row.Mtime == planned.Mtime
 }
 
-// LocalRowIsBaselineItem reports whether a local row is still the synced item:
-// the same type and, when both sides know it, the same filesystem identity.
+// remoteRowMatchesPlanned reports whether a remote row still shows the item
+// the plan was made for.
 func remoteRowMatchesPlanned(row *syncdomain.RemoteStateRow, planned *syncdomain.RemoteState) bool {
 	if row == nil || planned == nil {
 		return row == nil && planned == nil

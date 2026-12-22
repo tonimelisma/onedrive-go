@@ -1,6 +1,6 @@
 # Sync Planning
 
-GOVERNS: internal/sync/internal/syncplan/planner.go, internal/sync/internal/syncplan/planner_log.go, internal/sync/internal/syncplan/planner_decision_table.go, internal/sync/internal/syncplan/planner_decision_kinds.go, internal/sync/internal/syncplan/planner_decide.go, internal/sync/internal/syncplan/planner_dependencies.go, internal/sync/internal/syncplan/planner_actions.go, internal/sync/internal/syncplan/planner_kinds.go, internal/sync/internal/syncplan/planner_move_compose.go, internal/sync/internal/syncplan/planner_move_emit.go, internal/sync/internal/syncplan/planner_move_emit_park.go, internal/sync/internal/syncplan/planner_move_emit_landing.go, internal/sync/internal/syncplan/planner_move_inputs.go, internal/sync/internal/syncplan/planner_move_actions.go, internal/sync/internal/syncplan/planner_move_create_filter.go, internal/sync/internal/syncplan/planner_move_split_pair.go, internal/sync/internal/syncplan/planner_move_withhold.go, internal/sync/internal/syncplan/planner_move_reconcile_drop.go, internal/sync/internal/syncplan/planner_content_holds.go, internal/sync/internal/syncplan/planner_set_aside.go, internal/sync/internal/syncplan/planner_delete_safety.go, internal/sync/internal/syncplan/planner_truth_overlay.go, internal/sync/internal/syncplan/planner_test_seams.go, internal/sync/internal/syncplan/doc.go
+GOVERNS: internal/sync/internal/syncplan/planner.go, internal/sync/internal/syncplan/planner_log.go, internal/sync/internal/syncplan/planner_decision_table.go, internal/sync/internal/syncplan/planner_decision_kinds.go, internal/sync/internal/syncplan/planner_decide.go, internal/sync/internal/syncplan/planner_dependencies.go, internal/sync/internal/syncplan/planner_actions.go, internal/sync/internal/syncplan/planner_kinds.go, internal/sync/internal/syncplan/planner_move_compose.go, internal/sync/internal/syncplan/planner_move_emit.go, internal/sync/internal/syncplan/planner_move_emit_park.go, internal/sync/internal/syncplan/planner_move_emit_landing.go, internal/sync/internal/syncplan/planner_move_inputs.go, internal/sync/internal/syncplan/planner_move_actions.go, internal/sync/internal/syncplan/planner_move_create_filter.go, internal/sync/internal/syncplan/planner_move_split_pair.go, internal/sync/internal/syncplan/planner_move_withhold.go, internal/sync/internal/syncplan/planner_move_reconcile_drop.go, internal/sync/internal/syncplan/planner_content_holds.go, internal/sync/internal/syncplan/planner_set_aside.go, internal/sync/internal/syncplan/planner_delete_safety.go, internal/sync/internal/syncplan/planner_test_seams.go, internal/sync/internal/syncplan/doc.go
 
 Implements: R-2.1.3, R-2.17.11, R-2.17.12, R-2.17.13, R-2.1.7, R-6.2.11, R-2.1.4, R-2.2, R-2.3.1, R-2.14.2, R-6.2.1, R-6.2.5, R-6.2.16, R-6.4.2
 
@@ -284,11 +284,9 @@ concrete edit/delete upload.
 
 `sqlComparisonStateCTEs` in `sqlite_compare.go` is the one definition of the
 per-path facts (`local_changed`, `remote_changed`, `current_equal`,
-`metadata_drift`, ...) and of the comparison kind. The comparison and
-reconciliation queries both select from it, on the live tables and on the
-planner-visible scratch tables, so a fact cannot mean two things in two queries
-(the comparison query once classified `unchanged` by size and mtime where the
-reconciliation query used hashes).
+`metadata_drift`, ...). `sqlQueryPlannerState` selects from it, on the live
+tables or on the planner-visible scratch tables, and `Decide` takes the
+decision for each row it returns.
 
 A comparison row (`syncdomain.ComparisonRow`) carries each side's type
 (`BaselineType`, `LocalType`, `RemoteType`, `SideAbsent` where the side holds
@@ -1994,8 +1992,8 @@ set where the planner leaves ready work:
   dependency cycle (`isolateDependencyCycles`).
 
 `Renames` is a deliberate superset: not every move leaves content work behind.
-Deciding which do would repeat in Go the reconciliation SQLite performs on the
-next pass, and a quiet follow-up pass costs one delta request and one local
+Which do is known only once the move is committed and the paths are compared
+again, and a quiet follow-up pass costs one delta request and one local
 scan only after a pass that moved something. Every other "next pass" in the
 planner is one of these three; work held back by the sync mode or the
 delete-safety hold is not follow-up, because another pass would hold it again.
@@ -2016,15 +2014,15 @@ Some engines are rooted below the remote drive root. The planner therefore
 receives engine-owned mount context:
 
 - `DriveID`
-- `RemoteRootItemID`
+- `ReleasesLocalTree`: the plan is the last one of a removed shared folder,
+  so it creates nothing new locally
 
 Ordinary sync actions are bound directly to that mounted subtree. When
 `makeAction(...)` leaves `Action.DriveID` empty for brand-new local work, the
 planner fills it from the mount context before runtime admission. Ordinary
 actions do not carry separate target-drive or target-root override fields.
 
-Cross-drive move decomposition still happens in planning. By the time work
-reaches execution, ordinary actions are mount-local concrete work.
+Every action stays within the one drive of its mount.
 
 ## Delete-Safety Hold
 

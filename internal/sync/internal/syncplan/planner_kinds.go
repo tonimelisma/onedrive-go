@@ -93,7 +93,7 @@ func validatePlannerKinds(comparisons []DecidedComparison, reconciliations []Rec
 	for i := range comparisons {
 		if comparisons[i].ComparisonKind == ComparisonUnclassified {
 			// No reconciliation rule matches an unclassified comparison
-			// (the SQL tests for named kinds only), so its reconciliation
+			// (the rules test for named kinds only), so its reconciliation
 			// is unclassified too.
 			return &unclassifiedPlanError{
 				Path:           comparisons[i].Path,
