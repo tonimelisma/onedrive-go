@@ -66,15 +66,11 @@ func loadOrDefaultLenientWithIO(path string, logger *slog.Logger, io configIO) (
 // one decode pipeline instead of open-coding the same responsibilities in every
 // exported function.
 type configLoader struct {
-	io      configIO
-	decoder driveSectionDecoder
+	io configIO
 }
 
 func newConfigLoader(io configIO) configLoader {
-	return configLoader{
-		io:      io,
-		decoder: newDriveSectionDecoder(),
-	}
+	return configLoader{io: io}
 }
 
 func (l configLoader) load(path string, logger *slog.Logger) (*Config, error) {
@@ -107,7 +103,7 @@ func (l configLoader) parseStrict(path string, data []byte) (*Config, error) {
 		return nil, err
 	}
 
-	if err := l.decoder.decodeStrict(data, cfg); err != nil {
+	if err := errors.Join(decodeDriveSections(data, cfg)...); err != nil {
 		return nil, fmt.Errorf("parsing config file %s: %w", path, err)
 	}
 
@@ -147,7 +143,7 @@ func (l configLoader) loadLenient(path string, logger *slog.Logger) (*Config, []
 		return nil, nil, err
 	}
 
-	warnings := l.decoder.decodeLenient(data, cfg)
+	warnings := appendWarnings(nil, decodeDriveSections(data, cfg))
 	warnings = appendWarnings(warnings, collectUnknownGlobalKeyErrors(&md))
 
 	warnings = appendWarnings(warnings, collectValidationErrors(cfg))

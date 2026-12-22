@@ -275,7 +275,7 @@ against those facts instead of hard-failing before any purge happens.
 `config` stays one package, but the responsibilities are separated internally so each layer has one job:
 
 - `load.go`: public config-loading entrypoints and the `configLoader` coordinator
-- `decoder.go`: second-pass drive-section decoding for strict and lenient loads
+- `decoder.go`: the drive sections, read once for strict and lenient loads
 - `failure_class.go`: shared-domain classification for config load outcomes
 - `resolver.go`: config-path selection plus single-selection and multi-selection resolution
 - `validator.go`: whole-config validation orchestration
@@ -765,7 +765,7 @@ Two loading paths: strict (`LoadOrDefault`) for data commands, lenient (`LoadOrD
 
 Internal refactoring supports both paths cleanly: `collectUnknownGlobalKeyErrors`, `collectDriveUnknownKeyErrors`, and `collectValidationErrors` return `[]error` slices. The strict wrappers (`checkUnknownKeys`, `Validate`) join them into a single error. The lenient path converts them to warnings.
 
-Strict and lenient loading also share one loader/decoder pipeline: `configLoader` owns managed-file reads and base TOML decode, while `driveSectionDecoder` owns the second pass that extracts and validates drive tables. That keeps strict and lenient behavior aligned instead of maintaining two separate decode implementations. The second pass decodes each drive table from the original document's `toml.Primitive` (`MetaData.PrimitiveDecode`) instead of re-encoding the table into a scratch buffer, so a type error reports the line in `config.toml` where the bad value is (R-4.1.5). Lenient-load warnings go through `LogWarnings(path, …)`, which puts the config path and the problem in the message itself.
+Strict and lenient loading also share one pipeline: `configLoader` owns managed-file reads and base TOML decode, and `decodeDriveSections` reads the drive tables and returns everything wrong with them in the order of their names. The strict load fails with that list, the lenient one shows it as warnings and keeps the drives it can read, so both name the same problems in the same order on every run (`TestLoad_NamesEveryDriveSectionProblemInOrder`). Each drive table is decoded from the document's `toml.Primitive` (`MetaData.PrimitiveDecode`), so a type error reports the line in `config.toml` where the bad value is (R-4.1.5). Lenient-load warnings go through `LogWarnings(path, …)`, which puts the config path and the problem in the message itself.
 
 `ClassifyLoadOutcome(err, warnings)` is the single config-owned translation
 step into the shared failure model: fatal read/parse errors map to `fatal`,

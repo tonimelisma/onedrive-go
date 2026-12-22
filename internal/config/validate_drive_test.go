@@ -408,7 +408,7 @@ func TestValidateDrives_NonexistentSyncDir_NoPanic(t *testing.T) {
 }
 
 func TestValidateDrives_InvalidCanonicalID_RejectedAtParseTime(t *testing.T) {
-	// Invalid canonical IDs are rejected at parse time (driveSectionDecoder),
+	// Invalid canonical IDs are rejected at parse time (decodeDriveSections),
 	// not at validation time. This test verifies that the TOML load path catches them.
 	// The key must contain ":" to be recognized as a drive section.
 	path := writeTestConfig(t, `
