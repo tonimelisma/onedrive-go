@@ -353,7 +353,7 @@ func (e *Engine) runOneShotLivePass(
 	if err != nil {
 		return oneShotPass{}, err
 	}
-	if publishErr := runner.shortcuts.publishShortcutChildWorkSnapshot(ctx, runtime.ChildPublication); publishErr != nil {
+	if _, publishErr := runner.shortcuts.publishChildWork(ctx); publishErr != nil {
 		return oneShotPass{}, publishErr
 	}
 

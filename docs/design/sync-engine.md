@@ -439,7 +439,17 @@ fields when a run starts, so a test that sets a field before the run sees it
 in the run. The multisync orchestrator's ack handle takes a fresh
 `shortcutRoots` per acknowledgement, on its own goroutine; that is why the
 type touches only the store, the protected-root set (which guards itself), the
-sync tree and values fixed at construction. The state that outlives a run
+sync tree and values fixed at construction. The loop and the acknowledgements
+change `shortcut_roots` at the same time, so every change of it is planned
+inside the transaction that writes it (`syncstore.changeShortcutRoots`), and a
+reconciliation, whose requests to OneDrive and work on disk cannot sit in a
+transaction, stores each root's outcome by itself and only over the record it
+started from (`ReplaceShortcutRoot`); a root the other goroutine changed
+meanwhile is reconciled in the next pass
+(`TestEngine_AShortcutRecordedDuringAReconciliationIsKept`). Both also publish
+the child work, each repeating while the store has moved on, so the last one
+handed over is the stored one
+(`TestEngine_TheLastPublishedChildWorkIsTheStoredOne`). The state that outlives a run
 stays on the engine and is shared by pointer: the protected-root set, the
 housekeeper's streaks and the once-per-streak folder-delta fallback report.
 
@@ -1314,7 +1324,9 @@ crashed materialize's) is adopted
 Shortcut placeholder rename/delete mutations are parent-engine operations by
 binding item ID. The parent engine observes the need for local alias
 rename/delete from its protected-root scan/watch path, applies the Graph
-mutation itself, persists the retry/block state in `shortcut_roots`, and then
+mutation itself, records the outcome in `shortcut_roots` (a stop in between
+repeats the mutation, which is harmless:
+`TestEngine_AnAliasDeleteThatWasNotRecordedIsFinishedNextTime`), and then
 publishes the resulting child work commands. Multisync must not rediscover parent
 remote state, call parent-drive alias mutation APIs, or decide parent alias
 lifecycle.

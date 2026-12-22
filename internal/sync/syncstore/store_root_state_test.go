@@ -54,7 +54,7 @@ func TestSyncStore_EmptyCompleteShortcutTopologyMarksRemovedFinalDrain(t *testin
 	t.Parallel()
 
 	store := newTestStore(t)
-	require.NoError(t, store.ReplaceShortcutRoots(t.Context(), []syncshortcut.ShortcutRootRecord{{
+	require.NoError(t, store.ReplaceShortcutRootsForTest(t.Context(), []syncshortcut.ShortcutRootRecord{{
 		NamespaceID:       syncfixture.ShortcutNamespaceTestID,
 		BindingItemID:     "binding-1",
 		RelativeLocalPath: "Shared/Docs",
@@ -85,7 +85,7 @@ func TestSyncStore_SamePathReplacementWaitsBehindRetiringRoot(t *testing.T) {
 	t.Parallel()
 
 	store := newTestStore(t)
-	require.NoError(t, store.ReplaceShortcutRoots(t.Context(), []syncshortcut.ShortcutRootRecord{{
+	require.NoError(t, store.ReplaceShortcutRootsForTest(t.Context(), []syncshortcut.ShortcutRootRecord{{
 		NamespaceID:       syncfixture.ShortcutNamespaceTestID,
 		BindingItemID:     "old-binding",
 		RelativeLocalPath: "Shared/Docs",
@@ -132,7 +132,7 @@ func TestSyncStore_SamePathUpsertDoesNotDowngradeActiveProtectedOwner(t *testing
 	t.Parallel()
 
 	store := newTestStore(t)
-	require.NoError(t, store.ReplaceShortcutRoots(t.Context(), []syncshortcut.ShortcutRootRecord{{
+	require.NoError(t, store.ReplaceShortcutRootsForTest(t.Context(), []syncshortcut.ShortcutRootRecord{{
 		NamespaceID:       syncfixture.ShortcutNamespaceTestID,
 		BindingItemID:     "old-binding",
 		RelativeLocalPath: "Shared/New",
@@ -227,7 +227,7 @@ func TestSyncStore_RemoteShortcutRenameKeepsPreviousPathProtected(t *testing.T) 
 	t.Parallel()
 
 	store := newTestStore(t)
-	require.NoError(t, store.ReplaceShortcutRoots(t.Context(), []syncshortcut.ShortcutRootRecord{{
+	require.NoError(t, store.ReplaceShortcutRootsForTest(t.Context(), []syncshortcut.ShortcutRootRecord{{
 		NamespaceID:       syncfixture.ShortcutNamespaceTestID,
 		BindingItemID:     "binding-1",
 		RelativeLocalPath: "Shared/Old",
@@ -268,7 +268,7 @@ func TestSyncStore_markShortcutChildFinalDrainReleasePendingIsDurable(t *testing
 	t.Parallel()
 
 	store := newTestStore(t)
-	require.NoError(t, store.ReplaceShortcutRoots(t.Context(), []syncshortcut.ShortcutRootRecord{{
+	require.NoError(t, store.ReplaceShortcutRootsForTest(t.Context(), []syncshortcut.ShortcutRootRecord{{
 		NamespaceID:       syncfixture.ShortcutNamespaceTestID,
 		BindingItemID:     "binding-1",
 		RelativeLocalPath: "Shared/Docs",
@@ -298,7 +298,7 @@ func TestSyncStore_acknowledgeShortcutChildArtifactsPurgedRemovesCleanupPendingR
 	t.Parallel()
 
 	store := newTestStore(t)
-	require.NoError(t, store.ReplaceShortcutRoots(t.Context(), []syncshortcut.ShortcutRootRecord{{
+	require.NoError(t, store.ReplaceShortcutRootsForTest(t.Context(), []syncshortcut.ShortcutRootRecord{{
 		NamespaceID:       syncfixture.ShortcutNamespaceTestID,
 		BindingItemID:     "binding-1",
 		RelativeLocalPath: "Shared/Docs",
@@ -325,7 +325,7 @@ func TestSyncStore_RemoteUpsertRestoresCleanupPendingRoot(t *testing.T) {
 	t.Parallel()
 
 	store := newTestStore(t)
-	require.NoError(t, store.ReplaceShortcutRoots(t.Context(), []syncshortcut.ShortcutRootRecord{{
+	require.NoError(t, store.ReplaceShortcutRootsForTest(t.Context(), []syncshortcut.ShortcutRootRecord{{
 		NamespaceID:       syncfixture.ShortcutNamespaceTestID,
 		BindingItemID:     "binding-1",
 		RelativeLocalPath: "Shared/Docs",
@@ -372,7 +372,7 @@ func TestSyncStore_ShortcutChildWorkSnapshotProjectsTheParentsFilter(t *testing.
 	t.Parallel()
 
 	store := newTestStore(t)
-	require.NoError(t, store.ReplaceShortcutRoots(t.Context(), []syncshortcut.ShortcutRootRecord{{
+	require.NoError(t, store.ReplaceShortcutRootsForTest(t.Context(), []syncshortcut.ShortcutRootRecord{{
 		NamespaceID:       syncfixture.ShortcutNamespaceTestID,
 		BindingItemID:     "binding-1",
 		RelativeLocalPath: "Shared/Docs",
@@ -399,14 +399,14 @@ func TestSyncStore_ShortcutChildWorkSnapshotProjectsTheParentsFilter(t *testing.
 }
 
 // Validates: R-6.6.15
-func TestSyncStore_ReplaceShortcutRootsCountsAsOneTransaction(t *testing.T) {
+func TestSyncStore_ChangeOfShortcutRootsCountsAsOneTransaction(t *testing.T) {
 	t.Parallel()
 
 	store := newTestStore(t)
 	collector := perf.NewCollector(nil)
 	ctx := perf.WithCollector(t.Context(), collector)
 
-	require.NoError(t, store.ReplaceShortcutRoots(ctx, []syncshortcut.ShortcutRootRecord{{
+	require.NoError(t, store.ReplaceShortcutRootsForTest(ctx, []syncshortcut.ShortcutRootRecord{{
 		NamespaceID:       syncfixture.ShortcutNamespaceTestID,
 		BindingItemID:     "binding-perf",
 		RelativeLocalPath: "Shared/Perf",
@@ -419,5 +419,5 @@ func TestSyncStore_ReplaceShortcutRootsCountsAsOneTransaction(t *testing.T) {
 	}}))
 
 	assert.Equal(t, 1, collector.Snapshot().DBTransactionCount,
-		"the replacement is one store transaction in status --perf")
+		"the change is one store transaction in status --perf")
 }

@@ -357,19 +357,12 @@ func (rt *watchRuntime) handleWatchProtectedRootEventSignal(
 	if err != nil {
 		return false, err
 	}
-	if !changed || rt.shortcuts.sink == nil {
+	if !changed {
 		return false, nil
 	}
-	roots, err := rt.deps.store.ListShortcutRoots(ctx)
-	if err != nil {
-		return false, fmt.Errorf("sync: read shortcut roots after protected root event: %w", err)
-	}
-	return false, rt.shortcuts.sink(ctx, syncshortcut.ShortcutChildWorkSnapshotFromRootsWithParentRoot(
-		rt.cfg.shortcutNamespaceID,
-		rt.cfg.syncRoot,
-		rt.cfg.contentFilter,
-		roots,
-	))
+	_, err = rt.shortcuts.publishChildWork(ctx)
+
+	return false, err
 }
 
 func (rt *watchRuntime) handleWatchRemoteBatchSignal(

@@ -21,18 +21,11 @@ func (s *SyncStore) ApplyShortcutTopology(ctx context.Context, batch syncshortcu
 	if s == nil || !batch.ShouldApply() {
 		return false, nil
 	}
-	current, err := s.ListShortcutRoots(ctx)
-	if err != nil {
-		return false, err
-	}
-	plan := syncshortcut.PlanShortcutRootTopology(current, batch)
-	if !plan.Changed {
-		return false, nil
-	}
-	if err := s.ReplaceShortcutRoots(ctx, plan.Records); err != nil {
-		return false, err
-	}
-	return true, nil
+	return s.changeShortcutRoots(ctx, func(current []syncshortcut.ShortcutRootRecord) ([]syncshortcut.ShortcutRootRecord, bool) {
+		plan := syncshortcut.PlanShortcutRootTopology(current, batch)
+
+		return plan.Records, plan.Changed
+	})
 }
 
 // ShortcutRootBindingsAt returns the binding item IDs of the shortcut roots
@@ -67,14 +60,7 @@ func RenameShortcutRootNamespaceAt(ctx context.Context, dbPath string, from stri
 	if err != nil {
 		return false, err
 	}
-	changed := false
-	for i := range records {
-		if records[i].NamespaceID == from {
-			records[i].NamespaceID = to
-			changed = true
-		}
-	}
-	if !changed {
+	if !slices.ContainsFunc(records, func(record syncshortcut.ShortcutRootRecord) bool { return record.NamespaceID == from }) {
 		return false, nil
 	}
 
@@ -82,12 +68,23 @@ func RenameShortcutRootNamespaceAt(ctx context.Context, dbPath string, from stri
 	if err != nil {
 		return false, fmt.Errorf("open sync state %s: %w", dbPath, err)
 	}
-	replaceErr := store.ReplaceShortcutRoots(ctx, records)
+	changed, changeErr := store.changeShortcutRoots(ctx,
+		func(current []syncshortcut.ShortcutRootRecord) ([]syncshortcut.ShortcutRootRecord, bool) {
+			renamed := false
+			for i := range current {
+				if current[i].NamespaceID == from {
+					current[i].NamespaceID = to
+					renamed = true
+				}
+			}
+
+			return current, renamed
+		})
 	if closeErr := store.Close(ctx); closeErr != nil {
-		replaceErr = errors.Join(replaceErr, fmt.Errorf("close sync state %s: %w", dbPath, closeErr))
+		changeErr = errors.Join(changeErr, fmt.Errorf("close sync state %s: %w", dbPath, closeErr))
 	}
 
-	return replaceErr == nil, replaceErr
+	return changed && changeErr == nil, changeErr
 }
 
 // shortcutRootsAt reads the shortcut roots of the store at dbPath through
@@ -115,18 +112,11 @@ func (s *SyncStore) MarkShortcutChildFinalDrainReleasePending(
 	if s == nil || ack.Ref.IsZero() {
 		return false, nil
 	}
-	current, err := s.ListShortcutRoots(ctx)
-	if err != nil {
-		return false, err
-	}
-	plan := syncshortcut.PlanShortcutRootDrainReleasePending(current, ack)
-	if !plan.Changed {
-		return false, nil
-	}
-	if err := s.ReplaceShortcutRoots(ctx, plan.Records); err != nil {
-		return false, err
-	}
-	return true, nil
+	return s.changeShortcutRoots(ctx, func(current []syncshortcut.ShortcutRootRecord) ([]syncshortcut.ShortcutRootRecord, bool) {
+		plan := syncshortcut.PlanShortcutRootDrainReleasePending(current, ack)
+
+		return plan.Records, plan.Changed
+	})
 }
 
 func (s *SyncStore) AcknowledgeShortcutChildArtifactsPurged(
@@ -136,18 +126,25 @@ func (s *SyncStore) AcknowledgeShortcutChildArtifactsPurged(
 	if s == nil || ack.Ref.IsZero() {
 		return false, nil
 	}
-	current, err := s.ListShortcutRoots(ctx)
-	if err != nil {
-		return false, err
-	}
-	plan := syncshortcut.PlanShortcutRootArtifactCleanupAck(current, ack)
-	if !plan.Changed {
-		return false, nil
-	}
-	if err := s.ReplaceShortcutRoots(ctx, plan.Records); err != nil {
-		return false, err
-	}
-	return true, nil
+	return s.changeShortcutRoots(ctx, func(current []syncshortcut.ShortcutRootRecord) ([]syncshortcut.ShortcutRootRecord, bool) {
+		plan := syncshortcut.PlanShortcutRootArtifactCleanupAck(current, ack)
+
+		return plan.Records, plan.Changed
+	})
+}
+
+// ReplaceShortcutRoot puts after, none, one or more records, in the place of
+// the record before, and reports whether it did. A stored record that is no
+// longer before was changed by someone else since it was read: it stays, and
+// the caller's next pass works from it.
+func (s *SyncStore) ReplaceShortcutRoot(
+	ctx context.Context,
+	before *syncshortcut.ShortcutRootRecord,
+	after []syncshortcut.ShortcutRootRecord,
+) (bool, error) {
+	return s.changeShortcutRoots(ctx, func(current []syncshortcut.ShortcutRootRecord) ([]syncshortcut.ShortcutRootRecord, bool) {
+		return syncshortcut.PlanShortcutRootReplacement(current, before, after)
+	})
 }
 
 // ShortcutChildWorkSnapshot is the child work the stored shortcut roots
@@ -179,9 +176,15 @@ func (s *SyncStore) ListShortcutRoots(ctx context.Context) ([]syncshortcut.Short
 	return queryShortcutRootRecords(ctx, s.db, "syncstore: querying shortcut_roots", "syncstore: iterating shortcut_roots")
 }
 
+// shortcutRootQuerier is what reads the table: the store's connection, or the
+// transaction that changes it.
+type shortcutRootQuerier interface {
+	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
+}
+
 func queryShortcutRootRecords(
 	ctx context.Context,
-	db *sql.DB,
+	db shortcutRootQuerier,
 	queryContext string,
 	iterContext string,
 ) ([]syncshortcut.ShortcutRootRecord, error) {
@@ -214,20 +217,57 @@ func queryShortcutRootRecords(
 	return records, nil
 }
 
-// ReplaceShortcutRoots atomically replaces the parent shortcut-root table. It
+// changeShortcutRoots is the one way the recorded shortcut roots change: it
+// reads them, lets plan answer the records to keep and whether they differ,
+// and writes those, all in one transaction. The watch's loop and the
+// orchestrator's acknowledgements change the records from two goroutines; with
+// the read outside the transaction, the later write would undo the earlier.
+// plan must not use the store, whose one connection the transaction holds. It
 // begins through beginPerfTx like every other write of the sync's store, so
-// the replacement counts in status --perf.
-func (s *SyncStore) ReplaceShortcutRoots(ctx context.Context, records []syncshortcut.ShortcutRootRecord) (err error) {
+// the change counts in status --perf.
+func (s *SyncStore) changeShortcutRoots(
+	ctx context.Context,
+	plan func(current []syncshortcut.ShortcutRootRecord) (next []syncshortcut.ShortcutRootRecord, changed bool),
+) (changed bool, err error) {
 	tx, err := beginPerfTx(ctx, s.db)
 	if err != nil {
-		return fmt.Errorf("syncstore: beginning shortcut_roots replacement: %w", err)
+		return false, fmt.Errorf("syncstore: beginning shortcut_roots change: %w", err)
 	}
 	defer func() {
-		err = finalizeTxRollback(err, tx, "syncstore: rollback shortcut_roots replacement")
+		err = finalizeTxRollback(err, tx, "syncstore: rollback shortcut_roots change")
 	}()
 
-	cleared, err := tx.ExecContext(ctx, `DELETE FROM shortcut_roots`)
+	current, err := queryShortcutRootRecords(ctx, tx, "syncstore: querying shortcut_roots", "syncstore: iterating shortcut_roots")
 	if err != nil {
+		return false, err
+	}
+	previous := len(current)
+	records, changed := plan(current)
+	if !changed {
+		return false, nil
+	}
+	if writeErr := writeShortcutRootsTx(ctx, tx, records); writeErr != nil {
+		return false, writeErr
+	}
+	if err = tx.Commit(); err != nil {
+		return false, fmt.Errorf("syncstore: committing shortcut_roots change: %w", err)
+	}
+	states := make(map[string]int)
+	for i := range records {
+		states[string(syncshortcut.NormalizeShortcutRootRecord(&records[i]).State)]++
+	}
+	s.logger.Debug("shortcut roots changed",
+		slog.Int("previous", previous),
+		slog.Int("roots", len(records)),
+		slog.Any("states", states),
+	)
+
+	return true, nil
+}
+
+// writeShortcutRootsTx makes records the whole table.
+func writeShortcutRootsTx(ctx context.Context, tx sqlTxRunner, records []syncshortcut.ShortcutRootRecord) error {
+	if _, err := tx.ExecContext(ctx, `DELETE FROM shortcut_roots`); err != nil {
 		return fmt.Errorf("syncstore: clearing shortcut_roots: %w", err)
 	}
 	stmt, err := tx.PrepareContext(ctx, `
@@ -241,7 +281,7 @@ func (s *SyncStore) ReplaceShortcutRoots(ctx context.Context, records []syncshor
 			waiting_remote_is_folder
 		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
 	if err != nil {
-		return fmt.Errorf("syncstore: preparing shortcut_roots upsert: %w", err)
+		return fmt.Errorf("syncstore: preparing shortcut_roots insert: %w", err)
 	}
 	defer stmt.Close() //nolint:errcheck // statement handle release; the write itself is checked at Exec
 
@@ -281,19 +321,6 @@ func (s *SyncStore) ReplaceShortcutRoots(ctx context.Context, records []syncshor
 			return fmt.Errorf("syncstore: inserting shortcut root %s: %w", record.BindingItemID, err)
 		}
 	}
-	if err = tx.Commit(); err != nil {
-		return fmt.Errorf("syncstore: committing shortcut_roots replacement: %w", err)
-	}
-	states := make(map[string]int)
-	for i := range records {
-		states[string(syncshortcut.NormalizeShortcutRootRecord(&records[i]).State)]++
-	}
-	s.logger.Debug("shortcut roots replaced",
-		slog.Int64("previous", changedRows(cleared)),
-		slog.Int("roots", len(records)),
-		slog.Any("states", states),
-	)
-
 	return nil
 }
 

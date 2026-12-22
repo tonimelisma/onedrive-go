@@ -35,6 +35,22 @@ func PlanShortcutRootDrainReleasePending(
 	return shortcutRootDrainAckPlan{Records: records, Changed: changed}
 }
 
+// PlanShortcutRootReplacement puts after in the place of the record before. It
+// changes nothing when current holds no record equal to before: another change
+// came between the read of before and this one.
+func PlanShortcutRootReplacement(
+	current []ShortcutRootRecord,
+	before *ShortcutRootRecord,
+	after []ShortcutRootRecord,
+) ([]ShortcutRootRecord, bool) {
+	i := slices.IndexFunc(current, func(record ShortcutRootRecord) bool { return shortcutRootRecordsEqual(&record, before) })
+	if i < 0 {
+		return current, false
+	}
+
+	return slices.Replace(slices.Clone(current), i, i+1, after...), true
+}
+
 func PlanShortcutRootArtifactCleanupAck(
 	current []ShortcutRootRecord,
 	ack ShortcutChildArtifactCleanupAck,

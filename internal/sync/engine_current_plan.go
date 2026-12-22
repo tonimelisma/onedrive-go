@@ -114,7 +114,6 @@ type currentObservation struct {
 	snapshot                 *syncdomain.PlanningSnapshot
 	observedPaths            int
 	pendingRemoteObservation *syncobserve.RemoteObservationBatch
-	childPublication         syncshortcut.ShortcutChildWorkSnapshot
 }
 
 type localCurrentRefreshStep string
@@ -162,14 +161,12 @@ type builtCurrentPlan struct {
 	Plan                     *syncdomain.ActionPlan
 	Report                   *Report
 	PendingRemoteObservation *syncobserve.RemoteObservationBatch
-	ChildPublication         syncshortcut.ShortcutChildWorkSnapshot
 }
 
 type runtimePlan struct {
 	Plan                     *syncdomain.ActionPlan
 	Report                   *Report
 	PendingRemoteObservation *syncobserve.RemoteObservationBatch
-	ChildPublication         syncshortcut.ShortcutChildWorkSnapshot
 	RetryRows                []syncdomain.RetryWorkRow
 	BlockScopes              []*syncdomain.BlockScope
 }
@@ -273,19 +270,9 @@ func (flow *engineFlow) applyShortcutObservationBatch(ctx context.Context, batch
 	if refreshErr := flow.roots.refresh(ctx); refreshErr != nil {
 		return fmt.Errorf("sync: refresh shortcut protected roots: %w", refreshErr)
 	}
-	parentRoots, err := flow.deps.store.ListShortcutRoots(ctx)
-	if err != nil {
-		return fmt.Errorf("sync: read parent shortcut root state: %w", err)
-	}
-	if flow.shortcuts.sink == nil {
-		return nil
-	}
-	return flow.shortcuts.sink(ctx, syncshortcut.ShortcutChildWorkSnapshotFromRootsWithParentRoot(
-		topology.NamespaceID,
-		flow.cfg.syncRoot,
-		flow.cfg.contentFilter,
-		parentRoots,
-	))
+	_, err = flow.shortcuts.publishChildWork(ctx)
+
+	return err
 }
 
 func (flow *engineFlow) observeLocalCurrentState(
@@ -484,36 +471,12 @@ func (flow *engineFlow) loadCommittedCurrentObservation(
 	if err != nil {
 		return nil, fmt.Errorf(errReadingPlanningState, err)
 	}
-	childPublication, err := flow.currentShortcutChildPublication(ctx)
-	if err != nil {
-		return nil, fmt.Errorf(errReadingPlanningState, err)
-	}
 
 	return &currentObservation{
 		snapshot:                 snapshot,
 		observedPaths:            len(snapshot.Local) + len(snapshot.Remote),
 		pendingRemoteObservation: pendingRemoteObservation,
-		childPublication:         childPublication,
 	}, nil
-}
-
-func (flow *engineFlow) currentShortcutChildPublication(
-	ctx context.Context,
-) (syncshortcut.ShortcutChildWorkSnapshot, error) {
-	if flow == nil || flow.deps.store == nil ||
-		flow.cfg.shortcutNamespaceID == "" {
-		return syncshortcut.ShortcutChildWorkSnapshot{}, nil
-	}
-	roots, err := flow.deps.store.ListShortcutRoots(ctx)
-	if err != nil {
-		return syncshortcut.ShortcutChildWorkSnapshot{}, fmt.Errorf("sync: read current shortcut child publication: %w", err)
-	}
-	return syncshortcut.ShortcutChildWorkSnapshotFromRootsWithParentRoot(
-		flow.cfg.shortcutNamespaceID,
-		flow.cfg.syncRoot,
-		flow.cfg.contentFilter,
-		roots,
-	), nil
 }
 
 // readPlanningSnapshot reads the current truth a plan is built from in one
@@ -624,7 +587,6 @@ func (flow *engineFlow) buildCurrentPlanStage(
 		Plan:                     plan,
 		Report:                   report,
 		PendingRemoteObservation: observation.pendingRemoteObservation,
-		ChildPublication:         observation.childPublication,
 	}, nil
 }
 
@@ -659,7 +621,6 @@ func (flow *engineFlow) reconcileRuntimeStateStage(
 		Plan:                     build.Plan,
 		Report:                   build.Report,
 		PendingRemoteObservation: build.PendingRemoteObservation,
-		ChildPublication:         build.ChildPublication,
 		RetryRows:                retryRows,
 		BlockScopes:              blockScopes,
 	}, nil
@@ -676,7 +637,6 @@ func (flow *engineFlow) keepBuiltCurrentPlan(build *builtCurrentPlan) *runtimePl
 		Plan:                     build.Plan,
 		Report:                   build.Report,
 		PendingRemoteObservation: build.PendingRemoteObservation,
-		ChildPublication:         build.ChildPublication,
 	}
 }
 

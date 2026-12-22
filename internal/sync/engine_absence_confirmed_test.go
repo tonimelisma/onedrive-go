@@ -192,7 +192,7 @@ func TestApplyShortcutRootCompleteOmission_ConfirmedLiveBindingStaysActive(t *te
 					return tc.live(itemID)
 				},
 			})
-			require.NoError(t, eng.baseline.ReplaceShortcutRoots(t.Context(), []syncshortcut.ShortcutRootRecord{{
+			require.NoError(t, eng.baseline.ReplaceShortcutRootsForTest(t.Context(), []syncshortcut.ShortcutRootRecord{{
 				NamespaceID:       syncfixture.ShortcutNamespaceTestID,
 				BindingItemID:     "binding-1",
 				RelativeLocalPath: "Shared/Docs",

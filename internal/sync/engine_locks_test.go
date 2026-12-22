@@ -429,7 +429,7 @@ func TestMoveStateDBs_MovesTheShortcutChildrensStoresWithTheirDrive(t *testing.T
 			}
 			store, err := syncstore.NewSyncStore(t.Context(), parentAt, syncfixture.TestLogger(t))
 			require.NoError(t, err)
-			require.NoError(t, store.ReplaceShortcutRoots(t.Context(), []syncshortcut.ShortcutRootRecord{{
+			require.NoError(t, store.ReplaceShortcutRootsForTest(t.Context(), []syncshortcut.ShortcutRootRecord{{
 				NamespaceID: oldID.String(), BindingItemID: "binding-1", RelativeLocalPath: "Shared",
 				LocalAlias: "Shared", RemoteDriveID: driveid.New("remote-drive"), RemoteItemID: "remote-item",
 				RemoteIsFolder: true, State: syncshortcut.ShortcutRootStateActive, ProtectedPaths: []string{"Shared"},
@@ -479,7 +479,7 @@ func seedEmailChangeDriveWithShortcut(t *testing.T) emailChangeDriveWithShortcut
 	}
 	store, err := syncstore.NewSyncStore(t.Context(), move.From, syncfixture.TestLogger(t))
 	require.NoError(t, err)
-	require.NoError(t, store.ReplaceShortcutRoots(t.Context(), []syncshortcut.ShortcutRootRecord{{
+	require.NoError(t, store.ReplaceShortcutRootsForTest(t.Context(), []syncshortcut.ShortcutRootRecord{{
 		NamespaceID: oldID.String(), BindingItemID: "binding-1", RelativeLocalPath: "Shared",
 		LocalAlias: "Shared", RemoteDriveID: driveid.New("remote-drive"), RemoteItemID: "remote-item",
 		RemoteIsFolder: true, State: syncshortcut.ShortcutRootStateActive, ProtectedPaths: []string{"Shared"},

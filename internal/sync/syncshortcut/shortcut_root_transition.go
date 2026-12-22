@@ -13,7 +13,6 @@ const (
 	shortcutRootEventProtectedPathConflict      shortcutRootLifecycleEvent = "protected_path_conflict"
 	shortcutRootEventLocalRootReady             shortcutRootLifecycleEvent = "local_root_ready"
 	shortcutRootEventLocalPathBlocked           shortcutRootLifecycleEvent = "local_path_blocked"
-	shortcutRootEventAliasMutationSucceeded     shortcutRootLifecycleEvent = "alias_mutation_succeeded"
 	shortcutRootEventAliasMutationFailed        shortcutRootLifecycleEvent = "alias_mutation_failed"
 	shortcutRootEventAliasRenameAmbiguous       shortcutRootLifecycleEvent = "alias_rename_ambiguous"
 	shortcutRootEventChildFinalDrainClean       shortcutRootLifecycleEvent = "child_final_drain_clean"
