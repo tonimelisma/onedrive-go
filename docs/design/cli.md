@@ -715,7 +715,10 @@ executor's `childrenHoldingName`, the listing fallback of
 Command-line
 mistakes become `usageError` through cobra's flag-error hook, a wrapper on
 every command's `Args` validator, and a flag-group check that runs before
-`initializeCLIContext`; `main` prints them with a `--help` pointer and exits 2.
+`initializeCLIContext`. A command that declares no `Args` rule takes none, set
+where the wrapper is, so an argument is never accepted and ignored; a group
+given a subcommand it does not have is reported by `unknownSubcommandError`.
+`main` prints them with a `--help` pointer and exits 2.
 Only a stop the user requested (the shutdown context is done) is silent and
 exits 130; `context.DeadlineExceeded` from anything else is an error. Under
 the journal, `writeCommandError` prefixes each line with `<3>` (R-6.6.27).

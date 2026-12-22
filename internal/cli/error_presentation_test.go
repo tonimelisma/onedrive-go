@@ -14,9 +14,11 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"slices"
 	"syscall"
 	"testing"
 
+	"github.com/spf13/cobra"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -171,6 +173,51 @@ func TestMainWithWriters_UsageErrorsExitTwo(t *testing.T) {
 		assert.Equal(t, exitUsage, exitCode, "%v", args)
 		assert.Contains(t, stderr.String(), "--help' for usage.", "%v", args)
 		assert.Empty(t, stdout.String(), "%v", args)
+	}
+}
+
+// Every command states how many arguments it takes, and one that takes none
+// refuses them: ignored, `resume <drive>` would resume every drive and
+// `recycle-bin empty <id>` would empty the whole bin.
+// Validates: R-6.6.27
+func TestCommandTree_NoCommandIgnoresAnArgument(t *testing.T) {
+	t.Setenv("XDG_DATA_HOME", t.TempDir())
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+
+	surplus := []string{"surplus-1", "surplus-2", "surplus-3"}
+	var walk func(cmd *cobra.Command, path []string)
+	walk = func(cmd *cobra.Command, path []string) {
+		for _, child := range cmd.Commands() {
+			// cobra's own; `help` answers an unknown topic itself.
+			if child.Name() == "help" || child.Name() == "completion" {
+				continue
+			}
+
+			childPath := append(slices.Clone(path), child.Name())
+			var stdout, stderr bytes.Buffer
+			exitCode := mainWithWriters(append(slices.Clone(childPath), surplus...), &stdout, &stderr)
+
+			assert.Equal(t, exitUsage, exitCode, "%v", childPath)
+			assert.Contains(t, stderr.String(), "--help' for usage.", "%v", childPath)
+			assert.Empty(t, stdout.String(), "%v", childPath)
+			walk(child, childPath)
+		}
+	}
+	walk(newRootCmdWithWriters(io.Discard, io.Discard), nil)
+}
+
+// Validates: R-6.6.27
+func TestMainWithWriters_AGroupPrintsItsHelp(t *testing.T) {
+	t.Setenv("XDG_DATA_HOME", t.TempDir())
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+
+	for _, args := range [][]string{{"drive"}, {"drive", "--help"}, {"help", "drive"}, {"drive", "bogus", "--help"}} {
+		var stdout, stderr bytes.Buffer
+		exitCode := mainWithWriters(args, &stdout, &stderr)
+
+		assert.Equal(t, 0, exitCode, "%v", args)
+		assert.Contains(t, stdout.String(), "Available Commands:", "%v", args)
+		assert.Empty(t, stderr.String(), "%v", args)
 	}
 }
 

@@ -550,6 +550,9 @@ func newRootCmdWithWriters(outputWriter, statusWriter io.Writer) *cobra.Command 
 		},
 	}
 
+	// cobra writes the help text itself, to the command's own output stream.
+	cmd.SetOut(outputWriter)
+
 	bindRootFlags(cmd, &bindings)
 
 	addRootSubcommands(cmd)
@@ -656,15 +659,48 @@ func asUsageError(executed *cobra.Command, err error) error {
 	return err
 }
 
+// unknownSubcommandError is the usage error of a command group that was run
+// with a subcommand it does not have, and nil for everything else, --help
+// included.
+func unknownSubcommandError(cmd *cobra.Command) error {
+	if cmd == nil || cmd.Runnable() || cmd.Flags().NArg() == 0 {
+		return nil
+	}
+
+	if help := cmd.Flags().Lookup("help"); help != nil && help.Changed {
+		return nil
+	}
+
+	return &usageError{
+		commandPath: cmd.CommandPath(),
+		err:         fmt.Errorf("unknown command %q for %q", cmd.Flags().Arg(0), cmd.CommandPath()),
+	}
+}
+
 // markUsageErrors makes flag-parsing and argument-count failures of every
-// command a usageError.
+// command a usageError. A command that declares no argument rule takes none:
+// cobra would accept and ignore them, and `resume <drive>` would resume every
+// drive. A group (`drive`, `trash`) runs nothing, so cobra answers a
+// subcommand it does not have with the group's help and success; its help is
+// held back here and unknownSubcommandError reports the mistake.
 func markUsageErrors(root *cobra.Command) {
 	root.SetFlagErrorFunc(func(cmd *cobra.Command, err error) error {
 		return &usageError{commandPath: cmd.CommandPath(), err: err}
 	})
 
+	printHelp := root.HelpFunc()
+	root.SetHelpFunc(func(cmd *cobra.Command, args []string) {
+		if unknownSubcommandError(cmd) == nil {
+			printHelp(cmd, args)
+		}
+	})
+
 	var walk func(cmd *cobra.Command)
 	walk = func(cmd *cobra.Command) {
+		if cmd.Args == nil && cmd.Runnable() {
+			cmd.Args = cobra.NoArgs
+		}
+
 		if validate := cmd.Args; validate != nil {
 			cmd.Args = func(c *cobra.Command, args []string) error {
 				if err := validate(c, args); err != nil {
@@ -729,6 +765,9 @@ func mainWithWriters(args []string, outputWriter, statusWriter io.Writer) (exitC
 
 	executed, err := cmd.ExecuteContextC(ctx)
 	clearProgress()
+	if err == nil {
+		err = unknownSubcommandError(executed)
+	}
 	err = asUsageError(executed, err)
 	err = withCommandPanic(cmd.Context(), err)
 	err = withTokenSaveFailure(rootCLIContext(cmd).tokenSaveFailure(), err)
