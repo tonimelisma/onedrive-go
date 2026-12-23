@@ -463,6 +463,7 @@ func runOnceScenarios() []func(*testing.T) {
 		TestRunOnce_AFileWhoseMoveWaitsKeepsItsSyncedRowAndIsNeverCopied,
 		TestRunOnce_ANewFolderHereMergesWithTheFolderOneDriveMovedOntoItsPath,
 		TestRunOnce_WhatOneDriveAddedToAMergedFolderLandsInTheNewFolderHere,
+		TestRunOnce_ANewFileBelowAFolderRenamedOnOneDriveLandsUnderItsNewName,
 		TestRunOnce_AHeldFolderMovedIntoAFolderThatMovesIntoTheNewFolderAtItsPathConverges,
 		TestRunOnce_AFolderOneDriveMovedOntoThePathAFileLeftHereIsMadeHere,
 		TestRunOnce_AFolderWhoseMoveHereIsUndoneMergesWithANewFolderAtItsPlace,

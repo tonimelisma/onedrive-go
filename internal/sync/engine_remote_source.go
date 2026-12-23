@@ -81,8 +81,9 @@ func (s *remoteSource) observer(ctx context.Context, in *syncobserve.RemoteObser
 }
 
 // pathLookup resolves an item ID to the path the engine's remote_state row
-// stores, for deleted items the baseline does not hold (R-2.4.17). A lookup
-// failure reads as unknown; the delete is then skipped as before.
+// stores, for deleted items the baseline does not hold (R-2.4.17) and for a
+// parent folder the window does not carry. A lookup failure reads as unknown:
+// the delete is skipped, the parent stands where it was last synced.
 func (s *remoteSource) pathLookup(ctx context.Context) func(itemID string) (string, bool) {
 	return func(itemID string) (string, bool) {
 		if s == nil || s.store == nil {
@@ -90,7 +91,7 @@ func (s *remoteSource) pathLookup(ctx context.Context) func(itemID string) (stri
 		}
 		row, found, err := s.store.GetRemoteStateByID(ctx, s.driveID, itemID)
 		if err != nil {
-			s.logger.Debug("remote_state lookup for a deleted item failed",
+			s.logger.Debug("remote_state lookup by item failed",
 				slog.String("item_id", itemID),
 				slog.Any("error", err),
 			)
@@ -133,7 +134,7 @@ func (s *remoteSource) preferredMountRootObservationMode() syncdomain.RemoteObse
 func (s *remoteSource) mountRootItems(
 	ctx context.Context, items []graph.Item, bl syncdomain.BaselineView, complete bool, kind syncdomain.ResyncKind,
 ) ([]syncdomain.RemoteItem, bool) {
-	events := convertMountRootItems(ctx, items, s.remoteRootItemID, s.driveID, bl, s.logger, s.items)
+	events := convertMountRootItems(ctx, items, s.remoteRootItemID, s.driveID, bl, s.logger, s.items, s.pathLookup(ctx))
 	if !complete {
 		return events, false
 	}

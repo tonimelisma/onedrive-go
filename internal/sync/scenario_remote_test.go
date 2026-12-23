@@ -71,6 +71,8 @@ type moveScenarioRemote struct {
 	changedAt  map[string]int
 	tombstones map[string]deletedScenarioItem
 
+	// ancestorsUnreported keeps the folders above a change out of delta.
+	ancestorsUnreported bool
 	// deltaRand, when set, shuffles every delta page (shuffleDelta).
 	deltaRand *rand.Rand
 	// fullDeltaAt records when each full enumeration (delta without a
@@ -161,6 +163,7 @@ func (r *moveScenarioRemote) touch(id string) {
 
 // bumpAncestorETags models OneDrive changing every ancestor folder's eTag when
 // something beneath it changes.
+// With ancestorsUnreported delta does not name them, only what changed itself.
 func (r *moveScenarioRemote) bumpAncestorETags(parentID string) {
 	for id := parentID; id != "" && id != syncdomain.StrRoot; {
 		item, ok := r.items[id]
@@ -168,7 +171,9 @@ func (r *moveScenarioRemote) bumpAncestorETags(parentID string) {
 			return
 		}
 		item.ETag = r.nextETag()
-		r.touch(id)
+		if !r.ancestorsUnreported {
+			r.touch(id)
+		}
 		id = item.ParentID
 	}
 }
