@@ -167,7 +167,8 @@ func hasSQLiteHeader(dbPath string) (_ bool, err error) {
 }
 
 // RebindSyncRoot forgets the sync-folder fingerprint recorded in one drive's
-// state DB, keeping everything else. The next engine start binds the folder it
+// state DB, and which folders in it are its shared folders' (R-2.4.22),
+// keeping everything else. The next engine start binds the folder it
 // finds at the sync path. It is the explicit answer to a refused start after
 // the user moved, restored, or re-pointed the sync folder on purpose; the
 // delete-safety hold still guards whatever that folder turns out to lack. The
@@ -189,6 +190,9 @@ func RebindSyncRoot(ctx context.Context, dbPath string, logger *slog.Logger) (er
 		}
 	}()
 
+	if err := store.ForgetShortcutRootFolders(ctx); err != nil {
+		return fmt.Errorf("forget the shared folders' local folders: %w", err)
+	}
 	if err := store.ClearSyncRootIdentity(ctx); err != nil {
 		return fmt.Errorf("clear sync folder identity: %w", err)
 	}

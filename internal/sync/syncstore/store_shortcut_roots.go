@@ -147,6 +147,23 @@ func (s *SyncStore) ReplaceShortcutRoot(
 	})
 }
 
+// ForgetShortcutRootFolders forgets which local folder is each shared
+// folder's, keeping everything else: the next pass takes the folder it finds
+// at the path.
+func (s *SyncStore) ForgetShortcutRootFolders(ctx context.Context) error {
+	_, err := s.changeShortcutRoots(ctx, func(current []syncshortcut.ShortcutRootRecord) ([]syncshortcut.ShortcutRootRecord, bool) {
+		changed := false
+		for i := range current {
+			changed = changed || current[i].LocalRootIdentity != nil
+			current[i].LocalRootIdentity = nil
+		}
+
+		return current, changed
+	})
+
+	return err
+}
+
 // ShortcutChildWorkSnapshot is the child work the stored shortcut roots
 // declare, projected through the parent's content filter: a shortcut the
 // filter excludes has no run command, and a child's filter hides what the
