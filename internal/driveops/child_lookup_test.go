@@ -122,7 +122,7 @@ func TestLookupUploadTarget_ReadsTheNameAndListsOnlyWhenTheReadCannotSettleIt(t 
 			}
 			client := newTestSession(t, http.HandlerFunc(fake.serve)).Meta
 
-			item, err := newTestTM(&tmSimpleDownloader{}, client, nil).lookupUploadTarget(t.Context(),
+			item, err := newTestTM(&tmMockDownloader{}, client, nil).lookupUploadTarget(t.Context(),
 				uploadTarget{driveID: driveid.New("abcdef0123456789"), parentID: lookupParent, name: tc.name})
 			require.NoError(t, err)
 			assert.Equal(t, "file-id", item.ID)
@@ -299,7 +299,7 @@ func TestLookupUploadTarget_PrefersExactSpelling(t *testing.T) {
 			}
 			client := newTestSession(t, http.HandlerFunc(fake.serve)).Meta
 
-			item, err := newTestTM(&tmSimpleDownloader{}, client, nil).lookupUploadTarget(t.Context(),
+			item, err := newTestTM(&tmMockDownloader{}, client, nil).lookupUploadTarget(t.Context(),
 				uploadTarget{driveID: driveid.New("abcdef0123456789"), parentID: lookupParent, name: "a.txt"})
 			if tc.wantID == "" {
 				require.ErrorIs(t, err, graph.ErrNotFound)
@@ -336,7 +336,7 @@ func TestLookupUploadTarget_AFolderOfTheNameIsNotTheUpload(t *testing.T) {
 			}
 			client := newTestSession(t, http.HandlerFunc(fake.serve)).Meta
 
-			item, err := newTestTM(&tmSimpleDownloader{}, client, nil).lookupUploadTarget(t.Context(),
+			item, err := newTestTM(&tmMockDownloader{}, client, nil).lookupUploadTarget(t.Context(),
 				uploadTarget{driveID: driveid.New("abcdef0123456789"), parentID: lookupParent, name: "a.txt"})
 			require.ErrorIs(t, err, graph.ErrNotFound)
 			assert.Nil(t, item)

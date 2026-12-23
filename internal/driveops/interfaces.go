@@ -9,94 +9,81 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/graph"
 )
 
-// The Graph client must keep satisfying the transfer seams: they are
-// type-asserted at runtime, so a signature drift would otherwise silently
-// fall back to another route instead of failing to compile.
 var (
-	_ Uploader            = (*graph.Client)(nil)
-	_ ItemUploader        = (*graph.Client)(nil)
-	_ SessionUploader     = (*graph.Client)(nil)
-	_ ItemSessionUploader = (*graph.Client)(nil)
-	_ CreatingUploader    = (*graph.Client)(nil)
-	_ PlaceholderRemover  = (*graph.Client)(nil)
-	_ RangeDownloader     = (*graph.Client)(nil)
-	_ SessionCanceler     = (*graph.Client)(nil)
-	_ ItemReader          = (*graph.Client)(nil)
+	_ Downloader = (*graph.Client)(nil)
+	_ Uploader   = (*graph.Client)(nil)
 )
 
-// Downloader streams a remote file by item ID.
+// Downloader streams a remote file by item ID, whole or from a byte offset.
+// A range is bound to the remote version the partial file holds.
 type Downloader interface {
 	Download(ctx context.Context, driveID driveid.ID, itemID string, w io.Writer) (int64, error)
-}
-
-// Uploader uploads a local file, encapsulating the simple-vs-chunked decision
-// and upload session lifecycle. content must be an io.ReaderAt for retry safety.
-type Uploader interface {
-	Upload(
-		ctx context.Context, driveID driveid.ID, parentID, name string,
-		content io.ReaderAt, size int64, mtime time.Time, progress graph.ProgressFunc,
-	) (*graph.Item, error)
-}
-
-// CreatingUploader creates a new file and uploads its content, calling
-// onCreated after the empty item exists and before any content is sent.
-// Satisfied by *graph.Client; type-asserted like the other optional seams.
-type CreatingUploader interface {
-	UploadCreating(
-		ctx context.Context, driveID driveid.ID, parentID, name string,
-		content io.ReaderAt, size int64, mtime time.Time, progress graph.ProgressFunc, onCreated graph.CreatedFunc,
-	) (*graph.Item, error)
-}
-
-// PlaceholderRemover removes the empty item a failed create left: it reads
-// the item and deletes it only while it is still empty, conditional on the
-// eTag just read, and reads again when that eTag moved in between (a bounded
-// number of times). removed is true when the item is gone. Satisfied by
-// *graph.Client.
-type PlaceholderRemover interface {
-	RemoveEmptyItem(ctx context.Context, driveID driveid.ID, itemID string) (removed bool, err error)
-}
-
-// ItemUploader overwrites an existing item by item ID. A non-empty ifMatch
-// makes the overwrite conditional on that eTag (412 otherwise).
-type ItemUploader interface {
-	UploadToItem(
-		ctx context.Context, driveID driveid.ID, itemID, ifMatch string,
-		content io.ReaderAt, size int64, mtime time.Time, progress graph.ProgressFunc,
-	) (*graph.Item, error)
-}
-
-// SessionUploader provides session-based upload methods for resumable transfers.
-// Satisfied by *graph.Client. Type-asserted at runtime to avoid breaking the
-// Uploader interface. When available alongside a SessionStore, the executor
-// uses session-based uploads for large files and persists session state for
-// cross-crash resume.
-type SessionUploader interface {
-	CreateUploadSession(
-		ctx context.Context, driveID driveid.ID, parentID, name string,
-		size int64, mtime time.Time,
-	) (*graph.UploadSession, error)
-	sessionTransport
-}
-
-// ItemSessionUploader provides session-based overwrite methods for existing
-// items identified by item ID.
-type ItemSessionUploader interface {
-	CreateUploadSessionForItem(
-		ctx context.Context, driveID driveid.ID, itemID, ifMatch string,
-		size int64, mtime time.Time,
-	) (*graph.UploadSession, error)
-	sessionTransport
-}
-
-// RangeDownloader downloads a file starting from a byte offset, bound to the
-// remote version the partial holds. Satisfied by *graph.Client. Type-asserted
-// at runtime, so a Downloader that cannot resume still satisfies Downloader.
-type RangeDownloader interface {
 	DownloadRange(
 		ctx context.Context, driveID driveid.ID, itemID string,
 		w io.Writer, offset int64, version graph.DownloadVersion,
 	) (int64, error)
+}
+
+// Uploader is what a transfer needs of the Graph client to send a file, go
+// on with an interrupted one and settle one whose outcome it does not know.
+// content must be an io.ReaderAt for retry safety.
+type Uploader interface {
+	// Upload creates or replaces the file name in a folder, deciding itself
+	// between one request and an upload session.
+	Upload(
+		ctx context.Context, driveID driveid.ID, parentID, name string,
+		content io.ReaderAt, size int64, mtime time.Time, progress graph.ProgressFunc,
+	) (*graph.Item, error)
+	// UploadCreating creates a new file and uploads its content, calling
+	// onCreated after the empty item exists and before any content is sent.
+	UploadCreating(
+		ctx context.Context, driveID driveid.ID, parentID, name string,
+		content io.ReaderAt, size int64, mtime time.Time, progress graph.ProgressFunc, onCreated graph.CreatedFunc,
+	) (*graph.Item, error)
+	// UploadToItem overwrites an existing item by item ID. A non-empty
+	// ifMatch makes the overwrite conditional on that eTag (412 otherwise).
+	UploadToItem(
+		ctx context.Context, driveID driveid.ID, itemID, ifMatch string,
+		content io.ReaderAt, size int64, mtime time.Time, progress graph.ProgressFunc,
+	) (*graph.Item, error)
+	// RemoveEmptyItem removes the empty item a failed create left: it reads
+	// the item and deletes it only while it is still empty, conditional on
+	// the eTag just read, and reads again when that eTag moved in between (a
+	// bounded number of times). removed is true when the item is gone.
+	RemoveEmptyItem(ctx context.Context, driveID driveid.ID, itemID string) (removed bool, err error)
+
+	uploadSessions
+	itemReader
+}
+
+// uploadSessions opens the upload sessions the transfer manager records, so
+// that a large file goes on after a crash, sends content through them and
+// cancels them.
+type uploadSessions interface {
+	CreateUploadSession(
+		ctx context.Context, driveID driveid.ID, parentID, name string,
+		size int64, mtime time.Time,
+	) (*graph.UploadSession, error)
+	CreateUploadSessionForItem(
+		ctx context.Context, driveID driveid.ID, itemID, ifMatch string,
+		size int64, mtime time.Time,
+	) (*graph.UploadSession, error)
+	UploadFromSession(
+		ctx context.Context, session *graph.UploadSession,
+		content io.ReaderAt, totalSize int64, progress graph.ProgressFunc,
+	) (*graph.Item, error)
+	ResumeUpload(
+		ctx context.Context, session *graph.UploadSession,
+		content io.ReaderAt, totalSize int64, progress graph.ProgressFunc,
+	) (*graph.Item, error)
+	CancelUploadSession(ctx context.Context, session *graph.UploadSession) error
+}
+
+// itemReader reads remote items back after a transfer: by ID, or by name in
+// a folder.
+type itemReader interface {
+	GetItem(ctx context.Context, driveID driveid.ID, itemID string) (*graph.Item, error)
+	ChildLookup
 }
 
 // PathConvergence owns post-success path settling for one mounted drive/root

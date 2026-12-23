@@ -1704,7 +1704,7 @@ Fix: `graph.Client.RemoveEmptyItem` reads the item and deletes it while still
 empty, conditional on the eTag just read, and after a 412 reads again: three
 attempts in all, within 10 s on a detached context. It never deletes an item
 that reads back with content or without an eTag, and a 404 counts as removed.
-The Graph client's own cleanup and the transfer manager's (`PlaceholderRemover`)
+The Graph client's own cleanup and the transfer manager's
 both go through it. `TestE2E_SyncWatch_PauseResume` now waits for the remote
 content (`waitForRemoteFileContent`), not the name, before it stops the
 daemon, so it no longer provokes the cleanup; the integration test

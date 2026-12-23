@@ -90,7 +90,7 @@ func TestClassifyLocalError_Table(t *testing.T) {
 func TestDownloadToFile_WriteOutOfSpaceReturnsErrDiskFull(t *testing.T) {
 	t.Parallel()
 
-	dl := &tmSimpleDownloader{
+	dl := &tmMockDownloader{
 		downloadFn: func(context.Context, driveid.ID, string, io.Writer) (int64, error) {
 			// What io.Copy returns when the partial file's write hits a full disk.
 			return 0, &os.PathError{Op: "write", Path: "x.partial", Err: syscall.ENOSPC}

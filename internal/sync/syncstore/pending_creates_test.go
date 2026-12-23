@@ -9,7 +9,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
-	"github.com/tonimelisma/onedrive-go/internal/driveops"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 )
@@ -583,8 +582,6 @@ func TestPendingCreateIntent_ClearedWhenNothingWasCreatedAndKeepsAKnownItem(t *t
 	require.NoError(t, err)
 	assert.True(t, found, "clearing an intent never drops a recorded item")
 }
-
-var _ driveops.ItemReader = (*syncfixture.CreatingTestUploader)(nil)
 
 // Validates: R-5.6.15
 //

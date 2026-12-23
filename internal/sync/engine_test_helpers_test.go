@@ -17,7 +17,6 @@ import (
 
 	"github.com/tonimelisma/onedrive-go/internal/config"
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
-	"github.com/tonimelisma/onedrive-go/internal/driveops"
 	"github.com/tonimelisma/onedrive-go/internal/graph"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncstoretest"
@@ -58,18 +57,11 @@ var (
 	_ DeltaFetcher            = (*syncfixture.EngineMockClient)(nil)
 	_ SocketIOEndpointFetcher = (*syncfixture.EngineMockClient)(nil)
 	_ ItemClient              = (*syncfixture.EngineMockClient)(nil)
-	_ driveops.Downloader     = (*syncfixture.EngineMockClient)(nil)
-	_ driveops.Uploader       = (*syncfixture.EngineMockClient)(nil)
-	_ driveops.ItemUploader   = (*syncfixture.EngineMockClient)(nil)
 	_ FolderDeltaFetcher      = (*syncfixture.EngineMockClient)(nil)
 	_ RecursiveLister         = (*syncfixture.EngineMockClient)(nil)
 	_ PermissionChecker       = (*syncfixture.EngineMockClient)(nil)
 	_ DriveVerifier           = (*syncfixture.EngineMockClient)(nil)
 )
-
-// The transfer manager type-asserts the capability, so losing it would fail
-// only the lookups that need it, at run time.
-var _ driveops.ItemReader = (*syncfixture.EngineMockClient)(nil)
 
 const (
 	engineTestEmail = "sync-user@example.com"

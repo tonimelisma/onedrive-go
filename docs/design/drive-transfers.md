@@ -300,8 +300,8 @@ converged, forever. An upload completion without an item
 (`graph.ErrUploadCompletedWithoutItem`) is looked up by ID, or for a create
 by its name in the parent (`FindExistingChild`: one read of the name, the
 parent's listing only when the read cannot settle it; a folder holding the
-name is not the file), through the optional `ItemReader`
-capability, and a persisted session whose upload completed that way is
+name is not the file), through the uploader,
+and a persisted session whose upload completed that way is
 deleted. A lookup that fails leaves the outcome unknown
 (`uploadOutcomeUnknownError`, the lookup's failure in its chain), and after a
 create the failure still names the created item (`graph.CreatedItemError`):
@@ -572,7 +572,7 @@ the file size, and `item.fileSize` is not sent (unprobed on Personal).
 ### New files and their placeholder
 
 A create's content step knows its item: `UploadOpts.OnCreated` runs after the
-empty item exists and before any content (via `CreatingUploader`, or the
+empty item exists and before any content (via `UploadCreating`, or the
 create's persisted session, whose `SessionRecord` keeps `ItemID` and
 `CreatedETag`), and every failure after the create is a
 `graph.CreatedItemError`, so the outcome is looked up by that ID, never by a
@@ -594,7 +594,7 @@ as its own placeholder (R-5.2.4,
 2026-11-02 found this: a 2 GiB create killed at 1.2 GiB was sent again from
 byte 0 after the restart, with the create's record left beside the new one.
 The transfer manager never deletes a placeholder itself. It hands the item's
-ID to `PlaceholderRemover.RemoveEmptyItem`, the Graph client's bounded
+ID to `Uploader.RemoveEmptyItem`, the Graph client's bounded
 read-back and conditional delete ([graph-client.md](graph-client.md),
 R-5.6.14), on a context detached from the upload's and bounded by
 `placeholderRemovalTimeout` (10 s); a dropped session is canceled under
@@ -662,7 +662,7 @@ rename stay under one root capability. On resume, local file hash is recomputed
 
 ## Transfer Interfaces
 
-Two required interfaces (`Downloader`, `Uploader`) and optional ones type-asserted at runtime (`RangeDownloader` on the downloader; `ItemUploader`, `SessionUploader`, `ItemSessionUploader`, `CreatingUploader`, `PlaceholderRemover`, `ItemReader` and `SessionCanceler` on the uploader). This allows the graph client to support resume without requiring all implementations to.
+Two interfaces say what a transfer needs of the Graph client: `Downloader` (whole file or a range) and `Uploader` (create, overwrite, upload sessions, reading an item back, removing an empty one). A fake implements the whole contract, so no route is skipped because a method is missing.
 
 The tree engines take their collaborators as narrow interfaces instead: `ChildLister` (a folder's children by item ID; `*graph.Client`), `FileDownloader` (one file to a local path; `*TransferManager`) and `FolderEnsurer` (a remote folder made sure of; `*Session`), plus the caller's `PutFile` function. Each is what the engine calls and nothing more, which is also what lets the engine's tests run a tree of 10,000 files without writing one.
 

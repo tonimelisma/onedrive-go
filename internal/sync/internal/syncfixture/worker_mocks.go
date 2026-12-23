@@ -25,6 +25,8 @@ func (m *WorkerMockDownloader) Download(ctx context.Context, driveID driveid.ID,
 }
 
 type WorkerMockUploader struct {
+	noUploadSessions
+	noItemReads
 	UploadFn func(ctx context.Context, driveID driveid.ID, parentID, name string, content io.ReaderAt, size int64, mtime time.Time, progress graph.ProgressFunc) (*graph.Item, error)
 }
 

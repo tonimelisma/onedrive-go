@@ -18,8 +18,7 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/graph"
 )
 
-// tmCreatingUploader adds UploadCreating and RemoveEmptyItem to
-// tmMockUploader, recording what a create did and which items the transfer
+// tmCreatingUploader is a tmMockUploader that creates files, recording what a create did and which items the transfer
 // manager asked to have removed while empty.
 type tmCreatingUploader struct {
 	tmMockUploader
@@ -65,8 +64,6 @@ func (m *tmCreatingUploader) RemoveEmptyItem(_ context.Context, _ driveid.ID, it
 	return true, nil
 }
 
-var _ PlaceholderRemover = (*tmCreatingUploader)(nil)
-
 func writeCreateTestFile(t *testing.T, data []byte) string {
 	t.Helper()
 	p := filepath.Join(t.TempDir(), "new.txt")
@@ -83,7 +80,7 @@ func TestUploadFile_RecordsTheCreatedItemBeforeAnyContent(t *testing.T) {
 		created:       &graph.Item{ID: "new-item", ETag: `"c,1"`},
 		contentResult: &graph.Item{ID: "new-item", Size: int64(len(data)), QuickXorHash: tmHashBytes(data)},
 	}
-	tm := newTestTM(&tmSimpleDownloader{}, ul, nil)
+	tm := newTestTM(&tmMockDownloader{}, ul, nil)
 
 	_, err := tm.UploadFile(t.Context(), driveid.New("d1"), "parent", "new.txt", writeCreateTestFile(t, data), UploadOpts{
 		OnCreated: func(itemID, createdETag string) error {
@@ -115,7 +112,7 @@ func TestUploadFile_UncertainFinalFragmentThatDidNotLandRemovesThePlaceholder(t 
 			},
 		},
 	}
-	tm := newTestTM(&tmSimpleDownloader{}, ul, nil)
+	tm := newTestTM(&tmMockDownloader{}, ul, nil)
 
 	_, err := tm.UploadFile(t.Context(), driveid.New("d1"), "parent", "new.txt", writeCreateTestFile(t, data), UploadOpts{
 		OnCreated: func(string, string) error { return nil },
@@ -163,7 +160,7 @@ func TestUploadFile_UncertainFinalFragmentRemovesThePlaceholderByItsCurrentETag(
 					},
 				},
 			}
-			tm := newTestTM(&tmSimpleDownloader{}, ul, nil)
+			tm := newTestTM(&tmMockDownloader{}, ul, nil)
 
 			_, err := tm.UploadFile(t.Context(), driveid.New("d1"), "parent", "new.txt",
 				writeCreateTestFile(t, []byte("content")), UploadOpts{OnCreated: func(string, string) error { return nil }})
@@ -195,7 +192,7 @@ func TestUploadFile_FailedPlaceholderRemovalKeepsTheUploadsOwnError(t *testing.T
 			},
 		},
 	}
-	tm := newTestTM(&tmSimpleDownloader{}, ul, nil)
+	tm := newTestTM(&tmMockDownloader{}, ul, nil)
 
 	_, err := tm.UploadFile(t.Context(), driveid.New("d1"), "parent", "new.txt", writeCreateTestFile(t, []byte("content")),
 		UploadOpts{OnCreated: func(string, string) error { return nil }})
@@ -231,7 +228,7 @@ func TestSessionUpload_FailedCreatedHookRemovesTheEmptyItem(t *testing.T) {
 			return nil, errors.New("the removal reads the item itself, the transfer manager does not")
 		},
 	}}
-	tm := newTestTM(&tmSimpleDownloader{}, ul, store)
+	tm := newTestTM(&tmMockDownloader{}, ul, store)
 
 	_, err := tm.UploadFile(t.Context(), driveid.New("d1"), "parent", filepath.Base(localPath), localPath, UploadOpts{
 		OnCreated: func(string, string) error { return errRecord },
@@ -269,7 +266,7 @@ func TestSessionUpload_RetryOfAnInterruptedCreateReusesItsItem(t *testing.T) {
 			return &graph.Item{ID: "placeholder", Size: int64(len(data)), QuickXorHash: hash}, nil
 		},
 	}}
-	tm := newTestTM(&tmSimpleDownloader{}, ul, store)
+	tm := newTestTM(&tmMockDownloader{}, ul, store)
 
 	item, err := tm.UploadFile(t.Context(), driveid.New("d1"), "parent", filepath.Base(localPath), localPath, UploadOpts{})
 	require.NoError(t, err)
@@ -302,7 +299,7 @@ func TestSessionUpload_FailedSessionRecordsTheItemTheCreateMade(t *testing.T) {
 			return nil, errors.New("there is no session to send content through")
 		},
 	}}
-	tm := newTestTM(&tmSimpleDownloader{}, ul, store)
+	tm := newTestTM(&tmMockDownloader{}, ul, store)
 
 	var recorded []string
 	_, err := tm.UploadFile(t.Context(), driveid.New("d1"), "parent", filepath.Base(localPath), localPath, UploadOpts{
@@ -358,7 +355,7 @@ func TestRecordItemOfFailedSession_SkipsARemovedItem(t *testing.T) {
 					}
 				},
 			}}
-			tm := newTestTM(&tmSimpleDownloader{}, ul, NewSessionStore(dir, slog.Default()))
+			tm := newTestTM(&tmMockDownloader{}, ul, NewSessionStore(dir, slog.Default()))
 
 			var recorded []string
 			_, err := tm.UploadFile(t.Context(), driveid.New("d1"), "parent", filepath.Base(localPath), localPath, UploadOpts{
@@ -425,7 +422,7 @@ func sessionUploadWhoseRecordFails(t *testing.T, removeResults []error) error {
 			return &graph.UploadSession{UploadURL: "https://upload.example.com/new", ItemID: "new-item", CreatedETag: `"c,1"`}, nil
 		},
 	}}
-	tm := newTestTM(&tmSimpleDownloader{}, ul, NewSessionStore(dir, slog.Default()))
+	tm := newTestTM(&tmMockDownloader{}, ul, NewSessionStore(dir, slog.Default()))
 
 	_, err := tm.UploadFile(t.Context(), driveid.New("d1"), "parent", filepath.Base(localPath), localPath, UploadOpts{
 		OnCreated: func(string, string) error { return errRecord },
@@ -453,7 +450,7 @@ func uploadWhoseFinalFragmentDidNotLand(t *testing.T, removeResults []error) err
 			},
 		},
 	}
-	tm := newTestTM(&tmSimpleDownloader{}, ul, nil)
+	tm := newTestTM(&tmMockDownloader{}, ul, nil)
 
 	_, err := tm.UploadFile(t.Context(), driveid.New("d1"), "parent", "new.txt", writeCreateTestFile(t, []byte("content")),
 		UploadOpts{OnCreated: func(string, string) error { return nil }})
@@ -488,7 +485,7 @@ func TestSettleUploadedItem_LookupFailureKeepsTheCreateMark(t *testing.T) {
 			contentErr:     completed,
 			tmMockUploader: tmMockUploader{getItemFn: lookup},
 		}
-		_, err := newTestTM(&tmSimpleDownloader{}, ul, nil).UploadFile(t.Context(), driveid.New("d1"), "parent", "new.txt",
+		_, err := newTestTM(&tmMockDownloader{}, ul, nil).UploadFile(t.Context(), driveid.New("d1"), "parent", "new.txt",
 			writeCreateTestFile(t, []byte("content")), UploadOpts{OnCreated: func(string, string) error { return nil }})
 
 		created := requireOneCreatedItemError(t, err)
@@ -510,7 +507,7 @@ func TestSettleUploadedItem_LookupFailureKeepsTheCreateMark(t *testing.T) {
 				return nil, nil
 			},
 		}
-		_, err := newTestTM(&tmSimpleDownloader{}, ul, nil).UploadFile(t.Context(), driveid.New("d1"), "parent", "new.txt",
+		_, err := newTestTM(&tmMockDownloader{}, ul, nil).UploadFile(t.Context(), driveid.New("d1"), "parent", "new.txt",
 			writeCreateTestFile(t, []byte("content")), UploadOpts{})
 
 		var created *graph.CreatedItemError

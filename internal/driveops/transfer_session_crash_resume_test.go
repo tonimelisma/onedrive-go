@@ -52,7 +52,7 @@ func TestUploadFileToItem_ResumesTheSessionACrashedCreateLeft(t *testing.T) {
 			return tmUploadedItem(t, "item-1", content, size), nil
 		},
 	}}
-	tm := newTestTM(&tmSimpleDownloader{}, ul, store)
+	tm := newTestTM(&tmMockDownloader{}, ul, store)
 
 	result, err := tm.UploadFileToItem(t.Context(), driveid.New("d1"), "item-1", localPath, UploadOpts{IfMatch: `"live"`})
 	require.NoError(t, err)
@@ -91,7 +91,7 @@ func TestUploadFileToItem_LeavesAnotherItemsCreateRecordAlone(t *testing.T) {
 			return &graph.Item{ID: "item-1", Size: int64(len(data)), QuickXorHash: hash}, nil
 		},
 	}}
-	tm := newTestTM(&tmSimpleDownloader{}, ul, store)
+	tm := newTestTM(&tmMockDownloader{}, ul, store)
 
 	_, err := tm.UploadFileToItem(t.Context(), driveid.New("d1"), "item-1", localPath, UploadOpts{IfMatch: `"live"`})
 	require.NoError(t, err)
@@ -129,7 +129,7 @@ func TestUploadFileToItem_DropsACreateRecordForOtherContent(t *testing.T) {
 			return &graph.Item{ID: "item-1", Size: int64(len(data)), QuickXorHash: hash}, nil
 		},
 	}}
-	tm := newTestTM(&tmSimpleDownloader{}, ul, store)
+	tm := newTestTM(&tmMockDownloader{}, ul, store)
 
 	_, err := tm.UploadFileToItem(t.Context(), driveid.New("d1"), "item-1", localPath, UploadOpts{IfMatch: `"live"`})
 	require.NoError(t, err)
