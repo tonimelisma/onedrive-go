@@ -24,7 +24,7 @@ func TestFullScan_RootReadDirEIOReturnsError(t *testing.T) {
 	})
 
 	scan := newFullScan(syncRoot, 10)
-	walkFn := obs.makeWalkFunc(t.Context(), scan, map[string]struct{}{})
+	walkFn := obs.makeWalkFunc(t.Context(), scan)
 
 	err := walkFn(".", nil, &fs.PathError{Op: "readdirent", Path: syncRoot, Err: errors.New("input/output error")})
 	require.ErrorIs(t, err, syncdomain.ErrMountRootUnavailable, "an unreadable sync folder stops the scan")
