@@ -56,12 +56,13 @@ type itemConverter struct {
 	ProtectedRootBindings map[string]syncshortcut.ProtectedRoot
 
 	// RemotePathByID returns the path this client's own remote snapshot
-	// (remote_state) stores for an item ID, for a deleted item the baseline
-	// does not hold: one observed but never synced, such as an item outside
-	// the configured scope. Without it a nameless tombstone for such an item
-	// could not be placed, its row stayed, and a later item of the same name
-	// was stored as a false remote twin (live, 2026-11-04; R-2.4.17). Nil
-	// when the converter has no store behind it.
+	// (remote_state) stores for an item ID. It places a deleted item the
+	// baseline does not hold: one observed but never synced, such as an item
+	// outside the configured scope. Without it a nameless tombstone for such
+	// an item could not be placed, its row stayed, and a later item of the
+	// same name was stored as a false remote twin (live, 2026-11-04;
+	// R-2.4.17). It also places a parent folder the window does not carry
+	// (storedFolderPath). Nil when the converter has no store behind it.
 	RemotePathByID func(itemID string) (string, bool)
 
 	// RemoteRootItemID is the mounted remote root item for mount-root observation.
@@ -87,6 +88,12 @@ type itemConverter struct {
 
 	// window counts what became of the window's items, for its log records.
 	window windowLog
+
+	// windowFolders are the window's folders that had a stored path before
+	// it, for folderMovedInWindow, and windowFoldersOf the size of the
+	// inflight map they were read from: a window only ever gains items.
+	windowFolders   []storedFolder
+	windowFoldersOf int
 
 	// sparseEnrichFailed holds, by item ID, the error of each GetItem
 	// enrichment that failed in this window: for an item that arrived
@@ -170,6 +177,7 @@ func (c *itemConverter) resetIncompleteObservation() {
 	if c != nil {
 		c.incompleteObservation = false
 		c.unreachableParents = nil
+		c.windowFolders, c.windowFoldersOf = nil, 0
 		c.ancestorFetches = 0
 		c.window = windowLog{}
 		c.sparseEnrichFailed = nil
@@ -1001,12 +1009,21 @@ func (c *itemConverter) materializePathFromParts(
 			break
 		}
 
-		// Baseline entry found: prepend this item's full stored path.
-		if entry, ok := c.Baseline.GetByID(parentID); ok && entry.Path != "" {
-			slices.Reverse(segments)
-			resolvedPath := entry.Path + "/" + strings.Join(segments, "/")
+		// The window does not carry the parent, so it stands where the last
+		// window left it, below any folder above it that this window moved:
+		// OneDrive reports a moved folder and none of what it holds.
+		if stored, ok := c.storedFolderPath(parentID); ok {
+			if above, rest, moved := c.folderInWindowAbove(stored, inflight); moved {
+				below := strings.Split(rest, "/")
+				slices.Reverse(below)
+				segments = append(segments, below...)
+				parentID = above
 
-			return resolvedPath
+				continue
+			}
+			slices.Reverse(segments)
+
+			return stored + "/" + strings.Join(segments, "/")
 		}
 
 		// Parent not found -- orphaned item.
@@ -1044,6 +1061,55 @@ func (c *itemConverter) materializePathFromParts(
 	relPath := strings.Join(segments, "/")
 
 	return relPath
+}
+
+// storedFolder is a folder of the window with the path stored for it before.
+type storedFolder struct {
+	id   string
+	path string
+}
+
+// storedFolderPath is where OneDrive last had a synced folder: the remote
+// snapshot's path, which a rename seen but not yet carried out here has
+// already changed, or the synced path when the snapshot has none to give.
+func (c *itemConverter) storedFolderPath(itemID string) (string, bool) {
+	entry, ok := c.Baseline.GetByID(itemID)
+	if !ok || entry.Path == "" {
+		return "", false
+	}
+	if c.RemotePathByID != nil {
+		// ':' is in no OneDrive name: such a path is a twin's shadow.
+		if stored, found := c.RemotePathByID(itemID); found && stored != "" && !strings.Contains(stored, ":") {
+			return stored, true
+		}
+	}
+
+	return entry.Path, true
+}
+
+// folderInWindowAbove finds the nearest folder above the stored path that
+// this window carries, and the rest of the path below that folder.
+func (c *itemConverter) folderInWindowAbove(stored string, inflight map[string]inflightParent) (id, rest string, found bool) {
+	if c.windowFoldersOf != len(inflight) {
+		c.windowFolders = c.windowFolders[:0]
+		for itemID := range inflight {
+			if inflight[itemID].IsRoot || itemID == c.RemoteRootItemID {
+				continue
+			}
+			if at, ok := c.storedFolderPath(itemID); ok {
+				c.windowFolders = append(c.windowFolders, storedFolder{id: itemID, path: at})
+			}
+		}
+		c.windowFoldersOf = len(inflight)
+	}
+	nearest := ""
+	for _, folder := range c.windowFolders {
+		if len(folder.path) > len(nearest) && strings.HasPrefix(stored, folder.path+"/") {
+			id, nearest = folder.id, folder.path
+		}
+	}
+
+	return id, strings.TrimPrefix(stored, nearest+"/"), id != ""
 }
 
 func (c *itemConverter) shouldSkipVaultItem(

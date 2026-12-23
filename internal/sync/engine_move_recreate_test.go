@@ -5085,3 +5085,59 @@ func TestRunOnce_ADeleteWaitsForAFileANameClashHoldsInTheFolder(t *testing.T) {
 	assert.FileExists(t, local("C/in.txt"))
 	assert.Empty(t, remote.deletes)
 }
+
+// A folder above the new file's own was renamed on OneDrive, and OneDrive
+// reports only the renamed folder and the new file: the file belongs below the
+// folder's new name, whether the rename came in the same change list or in an
+// earlier one that this computer has not carried out yet. Placed by where its
+// folder was last synced, the file never appeared here.
+//
+// Validates: R-2.4.20
+func TestRunOnce_ANewFileBelowAFolderRenamedOnOneDriveLandsUnderItsNewName(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name string
+		// seenBefore is a sync between the rename and the new file that sees
+		// the rename and leaves it for later.
+		seenBefore bool
+		at         string
+		want       map[string]string
+	}{
+		{
+			name: "renamed in the same change list", at: "new/sub/b.txt",
+			want: map[string]string{"new": "/", "new/sub": "/", "new/sub/a.txt": "a\n", "new/sub/b.txt": "b\n"},
+		},
+		{
+			name: "renamed in an earlier change list", seenBefore: true, at: "new/sub/b.txt",
+			want: map[string]string{"new": "/", "new/sub": "/", "new/sub/a.txt": "a\n", "new/sub/b.txt": "b\n"},
+		},
+		{
+			name: "directly in the folder renamed earlier", seenBefore: true, at: "new/b.txt",
+			want: map[string]string{"new": "/", "new/b.txt": "b\n", "new/sub": "/", "new/sub/a.txt": "a\n"},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			remote := newMoveScenarioRemote(driveid.New(syncfixture.EngineTestDriveID))
+			remote.ancestorsUnreported = true
+			remote.addFolder("item-old", "root", "old")
+			remote.addFolder("item-sub", "item-old", "sub")
+			remote.addFile(t, "item-a", "item-sub", "a.txt", "a\n")
+			eng, syncRoot, _ := newRecreateScenarioEngine(t, remote)
+			remote.moveAt(t, "old", "new")
+			if tc.seenBefore {
+				_, err := eng.RunOnce(t.Context(), syncdomain.SyncUploadOnly, RunOptions{})
+				require.NoError(t, err)
+			}
+			remote.putFileAt(t, tc.at, "b\n")
+
+			_, superseded := runScenarioUntilDone(t, eng)
+			assert.Zero(t, superseded)
+			assert.Equal(t, tc.want, remote.tree(), "OneDrive")
+			assert.Equal(t, tc.want, harnessLocalTree(t, syncRoot), "this computer")
+			requireScenarioQuietPlan(t, eng)
+		})
+	}
+}

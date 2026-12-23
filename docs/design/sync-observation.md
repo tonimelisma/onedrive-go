@@ -2,7 +2,7 @@
 
 GOVERNS: internal/sync/syncstore/baseline_orphans.go, internal/sync/internal/syncobserve/buffer.go, internal/sync/internal/syncobserve/listing_turn.go, internal/sync/internal/syncobserve/item_converter_log.go, internal/sync/internal/syncobserve/scan_log.go, internal/sync/internal/syncobserve/inotify_linux.go, internal/sync/internal/syncobserve/inotify_other.go, internal/sync/internal/syncobserve/item_converter.go, internal/sync/internal/syncobserve/local_hash_reuse.go, internal/sync/internal/syncobserve/local_observation_batch.go, internal/sync/internal/syncobserve/observation_remote_batch.go, internal/sync/internal/syncobserve/observation_root_identity.go, internal/sync/internal/syncobserve/observed_items.go, internal/sync/internal/syncobserve/observer_local.go, internal/sync/internal/syncobserve/dir_names.go, internal/sync/internal/syncobserve/observer_local_handlers.go, internal/sync/internal/syncobserve/observer_local_new_dir.go, internal/sync/internal/syncobserve/observer_local_write_hash.go, internal/sync/internal/syncobserve/observer_remote.go, internal/sync/internal/syncobserve/scanner.go, internal/sync/internal/syncobserve/scanner_collisions.go, internal/sync/internal/syncobserve/scanner_hash.go, internal/sync/internal/syncobserve/scanner_names.go, internal/sync/internal/syncobserve/scanner_unavailable.go, internal/sync/internal/syncobserve/scanner_hash_cache.go, internal/sync/internal/syncobserve/socketio.go, internal/sync/internal/syncobserve/socketio_conn.go, internal/sync/internal/syncobserve/socketio_protocol.go, internal/sync/internal/syncobserve/symlink_observation.go, internal/sync/internal/syncobserve/observer_local_watch_timing.go, internal/sync/internal/syncobserve/observer_test_seams.go, internal/sync/internal/syncobserve/doc.go
 
-Implements: R-2.1.2, R-2.2.4, R-2.15.2, R-2.15.4, R-2.4.11, R-2.4.12, R-2.4.16, R-2.8.8, R-2.8.22, R-2.8.13, R-2.8.14, R-2.8.21, R-2.8.15, R-2.8.16, R-2.8.18, R-2.8.19, R-2.8.20, R-2.11, R-2.12, R-2.13.1, R-2.13.2, R-6.6.17, R-6.7.1, R-6.7.3, R-6.7.5, R-6.7.19, R-6.7.20, R-6.7.21, R-6.7.24, R-6.7.28, R-6.7.29, R-6.2.12, R-6.2.13, R-6.2.14, R-6.2.15, R-2.2.8
+Implements: R-2.1.2, R-2.2.4, R-2.15.2, R-2.15.4, R-2.4.11, R-2.4.12, R-2.4.16, R-2.4.20, R-2.8.8, R-2.8.22, R-2.8.13, R-2.8.14, R-2.8.21, R-2.8.15, R-2.8.16, R-2.8.18, R-2.8.19, R-2.8.20, R-2.11, R-2.12, R-2.13.1, R-2.13.2, R-6.6.17, R-6.7.1, R-6.7.3, R-6.7.5, R-6.7.19, R-6.7.20, R-6.7.21, R-6.7.24, R-6.7.28, R-6.7.29, R-6.2.12, R-6.2.13, R-6.2.14, R-6.2.15, R-2.2.8
 
 ## Overview
 
@@ -357,6 +357,18 @@ Sparse parent recovery is intentionally layered:
   client used to decode that path, which turned a folder literally named
   `a%20b` into `a b`
   (`TestFullDelta_ParentIDChainWinsOverParentReferencePath`)
+- a synced parent the window does not carry stands where OneDrive last had
+  it: at the path its `remote_state` row stores (`itemConverter.storedFolderPath`),
+  below the nearest folder above it that is in the window, by that folder's
+  new place (`folderInWindowAbove`; R-2.4.20). OneDrive reports a renamed
+  folder and none of what it holds, and the baseline still has the old path
+  until the rename is carried out here, so a new file two levels below the
+  renamed folder, or one added after a rename seen but not yet done, was
+  stored under the old path: it never arrived and the sync never finished
+  (`TestRunOnce_ANewFileBelowAFolderRenamedOnOneDriveLandsUnderItsNewName`,
+  `TestMountRootItems_ANewFileLandsWhereItsParentFolderLastWasOnOneDrive`).
+  No live probe has shown whether OneDrive always reports the folders above a
+  change too; nothing here depends on it
 - if the parent chain still leaves both the window and the baseline (an
   incremental window carries a change inside a folder this client never put
   in its baseline, such as a suppressed OneNote package or Personal Vault

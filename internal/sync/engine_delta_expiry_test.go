@@ -188,3 +188,30 @@ func TestRunOnce_SavedTokenOneDriveKeepsRefusingIsReenumerated(t *testing.T) {
 	*refuse = false
 	requireScenarioQuietPlan(t, eng)
 }
+
+// A shared folder's change list places a new file by the same rule as the
+// drive's (R-2.4.20): below the name its parent folder last had on OneDrive,
+// which the baseline does not hold yet.
+//
+// Validates: R-2.4.20
+func TestMountRootItems_ANewFileLandsWhereItsParentFolderLastWasOnOneDrive(t *testing.T) {
+	t.Parallel()
+
+	eng, _ := newTestEngine(t, &syncfixture.EngineMockClient{})
+	eng.remoteRootItemID = "mount-root"
+	commit := func(items ...syncdomain.ObservedItem) {
+		t.Helper()
+		require.NoError(t, eng.baseline.CommitObservation(t.Context(), items, "", eng.driveID))
+	}
+	commit(syncdomain.ObservedItem{DriveID: eng.driveID, ItemID: "sub", ParentID: "mount-root", Path: "new", ItemType: syncdomain.ItemTypeFolder})
+	bl := syncfixture.BaselineWith(&syncdomain.BaselineEntry{
+		Path: "old", DriveID: eng.driveID, ItemID: "sub", ParentID: "mount-root", ItemType: syncdomain.ItemTypeFolder,
+	})
+
+	events, _ := eng.remoteSource(&eng.hooks).mountRootItems(t.Context(), []graph.Item{
+		{ID: "b", Name: "b.txt", ParentID: "sub", DriveID: eng.driveID},
+	}, bl, false, syncdomain.ResyncKindApplyDifferences)
+
+	require.Len(t, events, 1)
+	assert.Equal(t, "new/b.txt", events[0].Path)
+}
