@@ -27,15 +27,8 @@ func (c *parentChildWorkSnapshots) receive(
 	snapshot syncshortcut.ShortcutChildWorkSnapshot,
 ) (syncshortcut.ShortcutChildWorkSnapshot, bool) {
 	snapshot = syncshortcut.NormalizeShortcutChildWorkSnapshot(parentID.String(), snapshot)
-	if c == nil || parentID == "" {
-		return snapshot, false
-	}
-
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if c.snapshots == nil {
-		c.snapshots = make(map[mountID]syncshortcut.ShortcutChildWorkSnapshot)
-	}
 	current, found := c.snapshots[parentID]
 	if found && syncshortcut.ShortcutChildWorkSnapshotsEqual(current, snapshot) {
 		return snapshot, false
@@ -45,9 +38,6 @@ func (c *parentChildWorkSnapshots) receive(
 }
 
 func (c *parentChildWorkSnapshots) latestFor(parentID mountID) syncshortcut.ShortcutChildWorkSnapshot {
-	if c == nil || parentID == "" {
-		return syncshortcut.NormalizeShortcutChildWorkSnapshot(parentID.String(), syncshortcut.ShortcutChildWorkSnapshot{})
-	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	snapshot := c.snapshots[parentID]
@@ -60,9 +50,6 @@ func shortcutChildWorkSnapshotHasWork(snapshot syncshortcut.ShortcutChildWorkSna
 }
 
 func (c *parentChildWorkSnapshots) forget(parentID mountID) {
-	if c == nil || parentID == "" {
-		return
-	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	delete(c.snapshots, parentID)
@@ -71,7 +58,7 @@ func (c *parentChildWorkSnapshots) forget(parentID mountID) {
 func (c *parentChildWorkSnapshots) forParents(parents []*mountSpec) map[mountID]syncshortcut.ShortcutChildWorkSnapshot {
 	snapshots := make(map[mountID]syncshortcut.ShortcutChildWorkSnapshot)
 	for _, parent := range parents {
-		if parent == nil || parent.projectionKind() != MountProjectionStandalone {
+		if parent.projectionKind() != MountProjectionStandalone {
 			continue
 		}
 		snapshots[parent.id()] = c.latestFor(parent.id())

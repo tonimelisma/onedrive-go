@@ -111,7 +111,7 @@ func filterMountSpecsByProjection(
 ) []*mountSpec {
 	filtered := make([]*mountSpec, 0, len(mounts))
 	for _, mount := range mounts {
-		if mount == nil || mount.projectionKind() != kind {
+		if mount.projectionKind() != kind {
 			continue
 		}
 		filtered = append(filtered, mount)
@@ -176,7 +176,7 @@ func buildChildMountSpecs(
 }
 
 func buildStandaloneMountSpec(cfg *StandaloneMountConfig) (*mountSpec, error) {
-	if cfg == nil || cfg.CanonicalID.IsZero() {
+	if cfg.CanonicalID.IsZero() {
 		return nil, errors.New("standalone mount canonical ID is required")
 	}
 	if cfg.StatePath == "" {
@@ -213,9 +213,6 @@ func buildChildMountFromCommand(
 	command *syncshortcut.ShortcutChildRunCommand,
 	dataDir string,
 ) (*mountSpec, error) {
-	if parent == nil || command == nil {
-		return nil, errors.New("parent-declared child run command is incomplete")
-	}
 	childMountID, err := validateChildRunCommand(command)
 	if err != nil {
 		return nil, err
@@ -262,10 +259,6 @@ func validateChildRunCommand(command *syncshortcut.ShortcutChildRunCommand) (str
 }
 
 func (m *mountSpec) identity() MountIdentity {
-	if m == nil {
-		return MountIdentity{}
-	}
-
 	return MountIdentity{
 		MountID:        m.id().String(),
 		ProjectionKind: m.projectionKind(),
@@ -277,9 +270,9 @@ func (m *mountSpec) identity() MountIdentity {
 // mount that is neither.
 func (m *mountSpec) common() *mountRuntimeCommon {
 	switch {
-	case m != nil && m.parent != nil:
+	case m.parent != nil:
 		return &m.parent.common
-	case m != nil && m.child != nil:
+	case m.child != nil:
 		return &m.child.common
 	default:
 		return &mountRuntimeCommon{}
@@ -290,9 +283,9 @@ func (m *mountSpec) id() mountID { return m.common().mountID }
 
 func (m *mountSpec) projectionKind() MountProjectionKind {
 	switch {
-	case m != nil && m.parent != nil:
+	case m.parent != nil:
 		return MountProjectionStandalone
-	case m != nil && m.child != nil:
+	case m.child != nil:
 		return MountProjectionChild
 	default:
 		return ""
@@ -332,50 +325,50 @@ func (m *mountSpec) contentFilter() syncdomain.ContentFilterConfig {
 }
 
 func (m *mountSpec) parentCanonicalID() driveid.CanonicalID {
-	if m == nil || m.parent == nil {
+	if m.parent == nil {
 		return driveid.CanonicalID{}
 	}
 	return m.parent.canonicalID
 }
 
 func (m *mountSpec) parentDriveType() string {
-	if m == nil || m.parent == nil {
+	if m.parent == nil {
 		return ""
 	}
 	return m.parent.driveType
 }
 
 func (m *mountSpec) rejectSharePointRootForms() bool {
-	return m != nil && m.parent != nil && m.parent.rejectSharePointRootForms
+	return m.parent != nil && m.parent.rejectSharePointRootForms
 }
 
 func (m *mountSpec) shortcutChildWorkSink() syncshortcut.ShortcutChildWorkSink {
-	if m == nil || m.parent == nil {
+	if m.parent == nil {
 		return nil
 	}
 	return m.parent.childWorkSink
 }
 
 func (m *mountSpec) childParentMountID() mountID {
-	if m == nil || m.child == nil {
+	if m.child == nil {
 		return ""
 	}
 	return m.child.parentMountID
 }
 
 func (m *mountSpec) isFinalDrainChild() bool {
-	return m != nil && m.child != nil && m.child.mode == syncshortcut.ShortcutChildRunModeFinalDrain
+	return m.child != nil && m.child.mode == syncshortcut.ShortcutChildRunModeFinalDrain
 }
 
 func (m *mountSpec) shortcutChildAckRef() syncshortcut.ShortcutChildAckRef {
-	if m == nil || m.child == nil {
+	if m.child == nil {
 		return syncshortcut.ShortcutChildAckRef{}
 	}
 	return m.child.ackRef
 }
 
 func (m *mountSpec) shortcutChildRunCommand() *syncshortcut.ShortcutChildRunCommand {
-	if m == nil || m.child == nil {
+	if m.child == nil {
 		return nil
 	}
 	return &syncshortcut.ShortcutChildRunCommand{

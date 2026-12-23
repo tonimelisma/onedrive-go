@@ -94,10 +94,6 @@ const (
 // that starts, is paused, or (after a full pass) no longer appears among the
 // failures is forgotten, so a later failure is announced again.
 func (o *Orchestrator) emitStartWarning(results []MountStartupResult, scope startAnnounceScope) {
-	if o.cfg == nil {
-		return
-	}
-
 	reports := o.watchReports()
 	seen := make(map[string]struct{}, len(results))
 	fresh := make([]MountStartupResult, 0, len(results))
@@ -202,7 +198,7 @@ const unsavedSignInMessage = "Couldn't save a refreshed sign-in; still syncing, 
 // (WatchSignInSaveChanged), and the watch syncs on; the sources retry the
 // write at their next token use.
 func (o *Orchestrator) reportUnsavedSignIns() {
-	if o.cfg == nil || o.cfg.Runtime == nil {
+	if o.cfg.Runtime == nil {
 		return
 	}
 

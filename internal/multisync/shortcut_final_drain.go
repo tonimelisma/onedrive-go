@@ -31,7 +31,7 @@ func classifyShortcutChildDrainResults(
 ) []shortcutChildDrainResult {
 	results := make([]shortcutChildDrainResult, 0)
 	for _, mount := range mounts {
-		if mount == nil || !mount.isFinalDrainChild() {
+		if !mount.isFinalDrainChild() {
 			continue
 		}
 		mountID := mount.id().String()
@@ -48,7 +48,7 @@ func classifyShortcutChildDrainResults(
 
 func mountReportForID(reports []*MountReport, mountID string) *MountReport {
 	for _, report := range reports {
-		if report != nil && report.Identity.MountID == mountID {
+		if report.Identity.MountID == mountID {
 			return report
 		}
 	}

@@ -9,10 +9,6 @@ import (
 // can go on as next's. The display name is part of it: a runner reports under
 // the name it started with.
 func mountSpecsEquivalentForWatchRestart(current *mountSpec, next *mountSpec) bool {
-	if current == nil || next == nil {
-		return current == next
-	}
-
 	return current.displayName() == next.displayName() &&
 		mountSpecIdentityEquivalent(current, next) &&
 		mountSpecRemoteEquivalent(current, next) &&
@@ -49,8 +45,8 @@ func mountSpecRuntimeEquivalent(current *mountSpec, next *mountSpec) bool {
 // republished with the same engine spec and only its mode changed to a final
 // drain, and a normal runner kept in its place never ran the drain.
 func childEngineSpecsEquivalent(current *mountSpec, next *mountSpec) bool {
-	if current == nil || next == nil || current.child == nil || next.child == nil {
-		return (current == nil || current.child == nil) && (next == nil || next.child == nil)
+	if current.child == nil || next.child == nil {
+		return current.child == next.child
 	}
 	return current.child.mode == next.child.mode &&
 		syncshortcut.ShortcutChildEngineSpecsEqual(&current.child.engine, &next.child.engine)

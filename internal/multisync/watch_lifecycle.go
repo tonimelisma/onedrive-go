@@ -78,7 +78,7 @@ func (o *Orchestrator) emitWatchLifecycle(
 	runners map[mountID]*watchRunner,
 	startResults []MountStartupResult,
 ) {
-	if o.cfg == nil || o.cfg.WatchLifecycle == nil {
+	if o.cfg.WatchLifecycle == nil {
 		return
 	}
 

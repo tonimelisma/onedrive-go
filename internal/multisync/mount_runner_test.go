@@ -19,6 +19,7 @@ func TestMountRunner_Run_Success(t *testing.T) {
 	cid := testCanonicalID(t, "personal:test@example.com")
 	dr := &MountRunner{
 		identity:    testStandaloneMountIdentity(cid),
+		logger:      synctest.TestLogger(t),
 		displayName: "Test Drive",
 	}
 
@@ -45,6 +46,7 @@ func TestMountRunner_Run_Error(t *testing.T) {
 	cid := testCanonicalID(t, "personal:test@example.com")
 	dr := &MountRunner{
 		identity:    testStandaloneMountIdentity(cid),
+		logger:      synctest.TestLogger(t),
 		displayName: "Failing Drive",
 	}
 
@@ -65,6 +67,7 @@ func TestMountRunner_Run_Panic(t *testing.T) {
 	cid := testCanonicalID(t, "personal:panic@example.com")
 	dr := &MountRunner{
 		identity:    testStandaloneMountIdentity(cid),
+		logger:      synctest.TestLogger(t),
 		displayName: "Panic Drive",
 	}
 
@@ -86,6 +89,7 @@ func TestMountRunner_Run_PanicWithError(t *testing.T) {
 	cid := testCanonicalID(t, "personal:panic-err@example.com")
 	dr := &MountRunner{
 		identity:    testStandaloneMountIdentity(cid),
+		logger:      synctest.TestLogger(t),
 		displayName: "Panic Error Drive",
 	}
 
@@ -132,6 +136,7 @@ func TestMountRunner_Run_ContextCanceled(t *testing.T) {
 	cid := testCanonicalID(t, "personal:cancel@example.com")
 	dr := &MountRunner{
 		identity:    testStandaloneMountIdentity(cid),
+		logger:      synctest.TestLogger(t),
 		displayName: "Cancel Drive",
 	}
 

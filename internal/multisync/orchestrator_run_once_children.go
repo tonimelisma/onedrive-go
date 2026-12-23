@@ -74,7 +74,7 @@ func (c *oneShotChildRuns) registerParents(work []indexedMountWork) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	for _, item := range work {
-		if item.work.mount == nil || item.work.mount.projectionKind() != MountProjectionStandalone {
+		if item.work.mount.projectionKind() != MountProjectionStandalone {
 			continue
 		}
 		parentID := item.work.mount.id()
@@ -168,9 +168,6 @@ func (c *oneShotChildRuns) reports() []*MountReport {
 	defer c.mu.Unlock()
 	reports := append([]*MountReport(nil), c.childReports...)
 	sort.SliceStable(reports, func(i, j int) bool {
-		if reports[i] == nil || reports[j] == nil {
-			return reports[j] != nil
-		}
 		return reports[i].SelectionIndex < reports[j].SelectionIndex
 	})
 	return reports

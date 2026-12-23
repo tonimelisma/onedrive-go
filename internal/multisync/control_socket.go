@@ -329,10 +329,9 @@ func assertControlSocketDirSafe(dir string) error {
 }
 
 // listenControlSocket binds the socket. The caller holds the owner lock, so
-// a socket file already at path cannot belong to a live owner of this
-// version: it is a leftover from a sync that exited without cleaning up, and
-// removing it is safe. The dial check stays as a guard against an owner that
-// predates the lock.
+// a socket file already at path is a leftover from a sync that exited without
+// cleaning up, and removing it is safe. The dial check guards against an owner
+// whose lock file was deleted while it ran.
 func listenControlSocket(ctx context.Context, path string) (net.Listener, error) {
 	var listenConfig net.ListenConfig
 	listener, err := listenConfig.Listen(ctx, "unix", path)
@@ -361,7 +360,9 @@ func controlSocketLive(ctx context.Context, path string) bool {
 	if err != nil {
 		return false
 	}
-	return conn.Close() == nil
+	// Something answered: a failed close of this side changes nothing.
+	_ = conn.Close() //nolint:errcheck // the answer is the result
+	return true
 }
 
 func (s *controlSocketServer) Close(ctx context.Context) error {
@@ -807,7 +808,7 @@ func (o *Orchestrator) handleControlCommand(
 // whose runner is stuck, is refused.
 func confirmTargetResponse(runners map[mountID]*watchRunner, id mountID) controlResponse {
 	runner, ok := runners[id]
-	if !ok || runner == nil || runner.engine == nil || runner.stuckErr != nil {
+	if !ok || runner.engine == nil || runner.stuckErr != nil {
 		return controlResponse{
 			StatusCode: http.StatusNotFound,
 			Code:       synccontrol.ErrorUnknownDrive,

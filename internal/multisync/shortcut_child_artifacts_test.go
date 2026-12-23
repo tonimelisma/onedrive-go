@@ -238,7 +238,7 @@ func TestOrchestratorPurgeShortcutChildArtifactsForDecisionsUsesInjectedExecutor
 		},
 	}
 
-	err := orch.purgeShortcutChildArtifactsForDecisions(context.Background(), decisions, ackers, nil)
+	err := orch.purgeShortcutChildArtifactsForDecisions(context.Background(), decisions, ackers, newParentChildWorkSnapshots())
 
 	require.NoError(t, err)
 	assert.Len(t, removed, 4)
@@ -282,7 +282,7 @@ func TestOrchestratorPurgeShortcutChildArtifactsForDecisionsReturnsAckFailureAft
 		},
 	}
 
-	err := orch.purgeShortcutChildArtifactsForDecisions(context.Background(), decisions, ackers, nil)
+	err := orch.purgeShortcutChildArtifactsForDecisions(context.Background(), decisions, ackers, newParentChildWorkSnapshots())
 
 	require.Error(t, err)
 	assertShortcutCleanupClass(t, err, shortcutChildArtifactCleanupParentAckFailure)
@@ -321,7 +321,7 @@ func TestOrchestratorPurgeShortcutChildArtifactsForDecisionsRequiresLiveParentAc
 		}},
 	}
 
-	err := orch.purgeShortcutChildArtifactsForDecisions(context.Background(), decisions, nil, nil)
+	err := orch.purgeShortcutChildArtifactsForDecisions(context.Background(), decisions, nil, newParentChildWorkSnapshots())
 
 	require.Error(t, err)
 	assertShortcutCleanupClass(t, err, shortcutChildArtifactCleanupParentAckFailure)
@@ -377,7 +377,7 @@ func TestOrchestratorPurgeShortcutChildArtifactsRecordsMixedCleanupDiagnostics(t
 		},
 	}
 
-	err := orch.purgeShortcutChildArtifactsForDecisions(context.Background(), decisions, ackers, nil)
+	err := orch.purgeShortcutChildArtifactsForDecisions(context.Background(), decisions, ackers, newParentChildWorkSnapshots())
 
 	require.Error(t, err)
 	diagnostics := orch.shortcutCleanupDiagnosticSnapshot()
@@ -416,7 +416,7 @@ func TestOrchestratorPurgeShortcutChildArtifactsClearsDiagnosticsAfterSuccessful
 		}},
 	}
 
-	err := orch.purgeShortcutChildArtifactsForDecisions(context.Background(), decisions, nil, nil)
+	err := orch.purgeShortcutChildArtifactsForDecisions(context.Background(), decisions, nil, newParentChildWorkSnapshots())
 	require.Error(t, err)
 	require.NotEmpty(t, orch.shortcutCleanupDiagnosticSnapshot())
 
@@ -427,7 +427,7 @@ func TestOrchestratorPurgeShortcutChildArtifactsClearsDiagnosticsAfterSuccessful
 			},
 		},
 	}
-	err = orch.purgeShortcutChildArtifactsForDecisions(context.Background(), decisions, ackers, nil)
+	err = orch.purgeShortcutChildArtifactsForDecisions(context.Background(), decisions, ackers, newParentChildWorkSnapshots())
 
 	require.NoError(t, err)
 	assert.Empty(t, orch.shortcutCleanupDiagnosticSnapshot())

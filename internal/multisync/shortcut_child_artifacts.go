@@ -204,9 +204,6 @@ func (o *Orchestrator) purgeShortcutChildArtifactsForDecisions(
 	parentAckers map[mountID]shortcutChildAckHandle,
 	childWork *parentChildWorkSnapshots,
 ) error {
-	if decisions == nil {
-		return nil
-	}
 	if len(decisions.CleanupChildren) == 0 {
 		if decisions.CleanupScopeAllParents {
 			o.clearShortcutCleanupDiagnostics(shortcutChildArtifactCleanupSourcePublished)

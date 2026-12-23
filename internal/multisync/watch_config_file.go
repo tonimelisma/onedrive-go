@@ -128,9 +128,6 @@ func watchConfigReloadTriggers(ctx context.Context, watch configReloadWatch) (<-
 // logConfigFilePresence records that the config file went away, which reloads
 // nothing, or came back.
 func (w configReloadWatch) logConfigFilePresence(present bool) {
-	if w.logger == nil {
-		return
-	}
 	message := "the config file is gone; keeping the running settings until it is back"
 	if present {
 		message = "the config file is back"

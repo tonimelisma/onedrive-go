@@ -45,9 +45,6 @@ var ErrSyncStuck = errors.New("a drive's sync did not stop when told to")
 // run's stop: each one means the drive's sync state may not have been
 // written cleanly, which is worth one warning.
 func (o *Orchestrator) closeEngine(ctx context.Context, mount *mountSpec, engine engineRunner) {
-	if engine == nil {
-		return
-	}
 	closeErr := engine.Close(ctx)
 	if closeErr == nil {
 		return
@@ -70,10 +67,6 @@ func (o *Orchestrator) closeEngine(ctx context.Context, mount *mountSpec, engine
 // goroutine; a close that panicked is logged once with its stack and returned
 // (panicguard.ErrPanic).
 func (o *Orchestrator) closeEngineWithin(ctx context.Context, mount *mountSpec, engine engineRunner) error {
-	if engine == nil {
-		return nil
-	}
-
 	closed := make(chan struct{})
 	// panicErr is written by the closer before closed is closed, and read
 	// only after that.
