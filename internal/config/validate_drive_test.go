@@ -387,7 +387,7 @@ func TestValidateResolvedForSync_DefaultSyncDirHoldingTheDataFolderIsRefused(t *
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
 	path := writeTestConfig(t, "[\""+managedFolderTestDrive+"\"]\n")
 
-	resolved, _, err := ResolveDrive(EnvOverrides{ConfigPath: path}, CLIOverrides{}, testLogger(t))
+	resolved, err := ResolveDrive(EnvOverrides{ConfigPath: path}, CLIOverrides{}, testLogger(t))
 	require.NoError(t, err)
 	require.Equal(t, filepath.Join(home, "OneDrive"), resolved.SyncDir)
 

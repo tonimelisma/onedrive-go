@@ -14,11 +14,9 @@ import (
 
 // ResolveDrive loads configuration and applies the four-layer override chain:
 // defaults -> config file -> environment variables -> CLI flags.
-// It returns the fully resolved drive configuration and the raw parsed config
-// (needed by driveops.SessionRuntime for shared drive token resolution).
-func ResolveDrive(env EnvOverrides, cli CLIOverrides, logger *slog.Logger) (*ResolvedDrive, *Config, error) {
-	resolved, cfg, err := newDriveResolver(logger).resolveDrive(env, cli)
-	return resolved, cfg, markInvalidConfig(err)
+func ResolveDrive(env EnvOverrides, cli CLIOverrides, logger *slog.Logger) (*ResolvedDrive, error) {
+	resolved, err := newDriveResolver(logger).resolveDrive(env, cli)
+	return resolved, markInvalidConfig(err)
 }
 
 // ResolveDrives resolves multiple drives from the config, applying global
@@ -47,12 +45,12 @@ func newDriveResolver(logger *slog.Logger) driveResolver {
 	return driveResolver{logger: logger}
 }
 
-func (r driveResolver) resolveDrive(env EnvOverrides, cli CLIOverrides) (*ResolvedDrive, *Config, error) {
+func (r driveResolver) resolveDrive(env EnvOverrides, cli CLIOverrides) (*ResolvedDrive, error) {
 	cfgPath := r.resolveConfigPath(env, cli)
 
 	cfg, err := LoadOrDefault(cfgPath, r.logger)
 	if err != nil {
-		return nil, nil, fmt.Errorf("loading config: %w", err)
+		return nil, fmt.Errorf("loading config: %w", err)
 	}
 
 	selector := env.Drive
@@ -68,7 +66,7 @@ func (r driveResolver) resolveDrive(env EnvOverrides, cli CLIOverrides) (*Resolv
 
 	canonicalID, drive, err := MatchDrive(cfg, selector, r.logger)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 
 	resolved := buildResolvedDrive(cfg, canonicalID, &drive, r.logger)
@@ -79,10 +77,10 @@ func (r driveResolver) resolveDrive(env EnvOverrides, cli CLIOverrides) (*Resolv
 	}
 
 	if err := ValidateResolved(resolved); err != nil {
-		return nil, nil, fmt.Errorf("config validation: %w", err)
+		return nil, fmt.Errorf("config validation: %w", err)
 	}
 
-	return resolved, cfg, nil
+	return resolved, nil
 }
 
 func (r driveResolver) resolveDrives(cfg *Config, selectors []string, includePaused bool) ([]*ResolvedDrive, error) {

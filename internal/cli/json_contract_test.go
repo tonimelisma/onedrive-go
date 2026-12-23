@@ -297,7 +297,7 @@ func jsonContractFileContext(t *testing.T) (*CLIContext, *fakeGraphDrive) {
 	require.NoError(t, os.MkdirAll(filepath.Dir(statePath), 0o700))
 
 	logger := slog.New(slog.DiscardHandler)
-	runtime := driveops.NewSessionRuntime(nil, "test-agent", logger)
+	runtime := driveops.NewSessionRuntime("test-agent", logger)
 	runtime.GraphBaseURL = srv.URL
 	runtime.TokenSourceFn = func(string, *slog.Logger) (graph.TokenSource, error) {
 		return staticTokenSource{}, nil

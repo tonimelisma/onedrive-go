@@ -157,7 +157,7 @@ func TestCliContextFrom_WithCLIContext(t *testing.T) {
 
 func TestCLIContextSession_WrapsProviderError(t *testing.T) {
 	logger := slog.New(slog.DiscardHandler)
-	provider := driveops.NewSessionRuntime(nil, "test-agent", logger)
+	provider := driveops.NewSessionRuntime("test-agent", logger)
 	provider.TokenSourceFn = func(string, *slog.Logger) (graph.TokenSource, error) {
 		return nil, graph.ErrNotLoggedIn
 	}
@@ -180,7 +180,7 @@ func TestCLIContextSession_WrapsProviderError(t *testing.T) {
 
 func TestCLIContextSession_Success(t *testing.T) {
 	logger := slog.New(slog.DiscardHandler)
-	provider := driveops.NewSessionRuntime(nil, "test-agent", logger)
+	provider := driveops.NewSessionRuntime("test-agent", logger)
 	provider.TokenSourceFn = func(string, *slog.Logger) (graph.TokenSource, error) {
 		return staticTokenSource{}, nil
 	}
@@ -204,7 +204,7 @@ func TestCLIContextSession_ConfiguredRootItemReachesInteractiveSession(t *testin
 	setTestDriveHome(t)
 
 	logger := slog.New(slog.DiscardHandler)
-	provider := driveops.NewSessionRuntime(nil, "test-agent", logger)
+	provider := driveops.NewSessionRuntime("test-agent", logger)
 	provider.TokenSourceFn = func(string, *slog.Logger) (graph.TokenSource, error) {
 		return staticTokenSource{}, nil
 	}
@@ -264,7 +264,7 @@ func TestCLIContextSession_ProbeAndSessionShareOneTokenSource(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	provider := driveops.NewSessionRuntime(nil, "test-agent", slog.New(slog.DiscardHandler))
+	provider := driveops.NewSessionRuntime("test-agent", slog.New(slog.DiscardHandler))
 
 	var tokenPaths []string
 	provider.TokenSourceFn = func(path string, _ *slog.Logger) (graph.TokenSource, error) {
@@ -314,9 +314,6 @@ func TestCLIContextSession_ReconcilesEmailChangeAndReloadsDrive(t *testing.T) {
 	})
 	writeTestTokenFile(t, config.DefaultDataDir(), "token_business_user@example.com.json")
 
-	rawCfg, err := config.LoadOrDefault(configPath, slog.New(slog.DiscardHandler))
-	require.NoError(t, err)
-
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		assert.Equal(t, "/me", r.URL.Path)
 		w.Header().Set("Content-Type", "application/json")
@@ -329,7 +326,7 @@ func TestCLIContextSession_ReconcilesEmailChangeAndReloadsDrive(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	provider := driveops.NewSessionRuntime(config.NewHolder(rawCfg, configPath), "test-agent", slog.New(slog.DiscardHandler))
+	provider := driveops.NewSessionRuntime("test-agent", slog.New(slog.DiscardHandler))
 	provider.GraphBaseURL = srv.URL
 
 	var tokenPaths []string
@@ -455,7 +452,7 @@ func TestCloseRootCommandLogger_ClosesActiveLoggerAfterCommandError(t *testing.T
 
 func TestNewGraphClientWithHTTP_ReturnsConstructionError(t *testing.T) {
 	logger := slog.New(slog.DiscardHandler)
-	httpClient := driveops.NewSessionRuntime(nil, "test-agent", logger).BootstrapMeta(filepath.Join(t.TempDir(), "pending.json"))
+	httpClient := driveops.NewSessionRuntime("test-agent", logger).BootstrapMeta(filepath.Join(t.TempDir(), "pending.json"))
 	client, err := newGraphClientWithHTTP("", httpClient, nil, logger)
 	require.Error(t, err)
 	assert.Nil(t, client)
@@ -640,10 +637,9 @@ sync_dir = "` + tmpDir + `/OneDrive"
 	cmd := newRootCmdWithWriters(nil, nil)
 	cmd.SetContext(t.Context())
 
-	resolved, rawCfg, err := loadAndResolve(cmd, flags, config.EnvOverrides{}, logger)
+	resolved, err := loadAndResolve(cmd, flags, config.EnvOverrides{}, logger)
 	require.NoError(t, err)
 	assert.NotNil(t, resolved)
-	assert.NotNil(t, rawCfg)
 	assert.Equal(t, "personal:test@example.com", resolved.CanonicalID.String())
 }
 
@@ -686,12 +682,11 @@ func TestMustCLIContext_Returns(t *testing.T) {
 	assert.Equal(t, "/must-test", cc.Cfg.SyncDir)
 }
 
-// A data command's setup builds one session runtime, over its resolved
-// config, so the command holds one token source per sign-in file; a command
-// that resolves no config builds none until it needs one.
+// A command has one session runtime, built when it first needs one, so it
+// holds one token source per sign-in file.
 //
 // Validates: R-6.8.27
-func TestPersistentPreRunE_ADataCommandBuildsOneSessionRuntime(t *testing.T) {
+func TestPersistentPreRunE_ACommandHasOneSessionRuntime(t *testing.T) {
 	setTestDriveHome(t)
 	cfgPath := filepath.Join(t.TempDir(), "config.toml")
 	cid := driveid.MustCanonicalID("personal:one-runtime@example.com")
@@ -708,8 +703,10 @@ func TestPersistentPreRunE_ADataCommandBuildsOneSessionRuntime(t *testing.T) {
 	cc := cliContextFrom(ls.Context())
 	require.NotNil(t, cc)
 	require.NotNil(t, cc.Cfg, "ls resolves its drive")
-	require.Len(t, cc.runtimes, 1, "one runtime for the command")
-	assert.Same(t, cc.runtimes[0], cc.Runtime)
+	assert.Empty(t, cc.runtimes, "built when the command first needs it")
+	first := cc.runtime()
+	assert.Same(t, first, cc.runtime())
+	assert.Len(t, cc.runtimes, 1, "one runtime for the command")
 
 	status, _, err := cmd.Find([]string{"status"})
 	require.NoError(t, err)
@@ -755,7 +752,7 @@ func TestLoadAndResolve_InvalidTOML(t *testing.T) {
 	cmd := newRootCmdWithWriters(nil, nil)
 	cmd.SetContext(t.Context())
 
-	_, _, err = loadAndResolve(cmd, flags, config.EnvOverrides{}, logger)
+	_, err = loadAndResolve(cmd, flags, config.EnvOverrides{}, logger)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "loading config")
 }
@@ -780,7 +777,7 @@ sync_dir = "` + tmpDir + `/two"
 	cmd := newRootCmdWithWriters(nil, nil)
 	cmd.SetContext(t.Context())
 
-	_, _, err = loadAndResolve(cmd, flags, config.EnvOverrides{}, logger)
+	_, err = loadAndResolve(cmd, flags, config.EnvOverrides{}, logger)
 	require.Error(t, err)
 	// MatchDrive errors are returned unwrapped — they're user-facing messages.
 	assert.Contains(t, err.Error(), "several drives are configured")
@@ -801,7 +798,7 @@ func TestLoadAndResolve_NoDoubleWrapping(t *testing.T) {
 	cmd := newRootCmdWithWriters(nil, nil)
 	cmd.SetContext(t.Context())
 
-	_, _, err = loadAndResolve(cmd, flags, config.EnvOverrides{}, logger)
+	_, err = loadAndResolve(cmd, flags, config.EnvOverrides{}, logger)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "loading config")
 	assert.NotContains(t, err.Error(), "loading config: loading config",

@@ -124,7 +124,7 @@ func disagreeingDriveContext(t *testing.T, fake *disagreeingDrive) *CLIContext {
 	require.NoError(t, os.MkdirAll(filepath.Dir(config.DriveStatePath(cid)), 0o700))
 
 	logger := slog.New(slog.DiscardHandler)
-	runtime := driveops.NewSessionRuntime(nil, "test-agent", logger)
+	runtime := driveops.NewSessionRuntime("test-agent", logger)
 	runtime.GraphBaseURL = srv.URL
 	runtime.VisibilityWaitSchedule = []time.Duration{0}
 	runtime.TokenSourceFn = func(string, *slog.Logger) (graph.TokenSource, error) {

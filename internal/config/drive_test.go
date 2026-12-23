@@ -481,7 +481,7 @@ display_name = "home"
 sync_dir = "~/OneDrive-Work"
 display_name = "work"
 `)
-	resolved, _, err := ResolveDrive(
+	resolved, err := ResolveDrive(
 		EnvOverrides{ConfigPath: path},
 		CLIOverrides{Drive: "work"},
 		testLogger(t),
@@ -490,7 +490,7 @@ display_name = "work"
 	assert.Equal(t, "work", resolved.DisplayName)
 	assert.Equal(t, "debug", resolved.LogLevel)
 
-	resolved, _, err = ResolveDrive(
+	resolved, err = ResolveDrive(
 		EnvOverrides{ConfigPath: path},
 		CLIOverrides{Drive: "home"},
 		testLogger(t),
@@ -515,7 +515,7 @@ sync_dir = "~/Work"
 display_name = "work"
 `)
 	overrides := ReadEnvOverrides(testLogger(t))
-	resolved, _, err := ResolveDrive(
+	resolved, err := ResolveDrive(
 		EnvOverrides{ConfigPath: path, Drive: overrides.Drive},
 		CLIOverrides{},
 		testLogger(t),

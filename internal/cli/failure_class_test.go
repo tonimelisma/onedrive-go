@@ -189,11 +189,11 @@ func TestCLIContext_TokenSaveFailureIsTheCommandsError(t *testing.T) {
 
 	cc := &CLIContext{Logger: slog.New(slog.DiscardHandler)}
 	source := &unsavedSignInSource{err: testTokenSaveError()}
-	first := cc.newSessionRuntime(nil, cc.Logger)
+	first := cc.newSessionRuntime(cc.Logger)
 	first.TokenSourceFn = func(string, *slog.Logger) (graph.TokenSource, error) { return source, nil }
 	// The runtime a data command builds once its config resolves holds a
 	// source for the same file: the failure is reported once.
-	second := cc.newSessionRuntime(nil, cc.Logger)
+	second := cc.newSessionRuntime(cc.Logger)
 	second.TokenSourceFn = first.TokenSourceFn
 	for _, runtime := range []*driveops.SessionRuntime{first, second} {
 		_, err := runtime.BootstrapClient("/tokens/sign-in.json")

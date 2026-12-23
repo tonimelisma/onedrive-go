@@ -151,7 +151,7 @@ func newStatusLiveRun(t *testing.T, graphURL string, budget *statusLiveTestBudge
 	}
 
 	logger := slog.New(slog.DiscardHandler)
-	runtime := driveops.NewSessionRuntime(nil, "test-agent", logger)
+	runtime := driveops.NewSessionRuntime("test-agent", logger)
 	runtime.GraphBaseURL = graphURL
 	runtime.TokenSourceFn = func(tokenPath string, _ *slog.Logger) (graph.TokenSource, error) {
 		return accountTokenSource{token: filepath.Base(tokenPath)}, nil

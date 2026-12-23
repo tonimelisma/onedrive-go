@@ -306,7 +306,7 @@ func TestResolveDrive_SingleDrive_AutoSelect(t *testing.T) {
 ["personal:user@outlook.com"]
 sync_dir = "~/OneDrive"
 `)
-	resolved, rawCfg, err := ResolveDrive(
+	resolved, err := ResolveDrive(
 		EnvOverrides{ConfigPath: path},
 		CLIOverrides{},
 		testLogger(t),
@@ -314,8 +314,6 @@ sync_dir = "~/OneDrive"
 	require.NoError(t, err)
 	assert.Equal(t, driveid.MustCanonicalID("personal:user@outlook.com"), resolved.CanonicalID)
 	assert.Contains(t, resolved.SyncDir, "OneDrive")
-	assert.NotNil(t, rawCfg, "raw config should be returned alongside resolved drive")
-	assert.Len(t, rawCfg.Drives, 1)
 }
 
 // Validates: R-4.8.5, R-4.9.2, R-4.9.3
@@ -325,13 +323,12 @@ func TestResolveDrive_EmptyDriveSection_UsesResolvedSyncDirDefault(t *testing.T)
 	path := writeTestConfig(t, `
 ["personal:user@outlook.com"]
 `)
-	resolved, rawCfg, err := ResolveDrive(
+	resolved, err := ResolveDrive(
 		EnvOverrides{ConfigPath: path},
 		CLIOverrides{},
 		testLogger(t),
 	)
 	require.NoError(t, err)
-	require.NotNil(t, rawCfg)
 	assert.Equal(t, driveid.MustCanonicalID("personal:user@outlook.com"), resolved.CanonicalID)
 	assert.Equal(t, filepath.Join(home, "OneDrive"), resolved.SyncDir)
 	require.NoError(t, os.MkdirAll(resolved.SyncDir, 0o700))
@@ -343,7 +340,7 @@ func TestResolveDrive_NoDrives_Error(t *testing.T) {
 	setConfigTestHome(t)
 
 	path := writeTestConfig(t, `log_level = "debug"`)
-	_, _, err := ResolveDrive(
+	_, err := ResolveDrive(
 		EnvOverrides{ConfigPath: path},
 		CLIOverrides{},
 		testLogger(t),
@@ -360,7 +357,7 @@ sync_dir = "~/OneDrive"
 ["business:alice@contoso.com"]
 sync_dir = "~/Work"
 `)
-	_, _, err := ResolveDrive(
+	_, err := ResolveDrive(
 		EnvOverrides{ConfigPath: path},
 		CLIOverrides{},
 		testLogger(t),
@@ -379,7 +376,7 @@ display_name = "home"
 sync_dir = "~/Work"
 display_name = "work"
 `)
-	resolved, _, err := ResolveDrive(
+	resolved, err := ResolveDrive(
 		EnvOverrides{ConfigPath: path},
 		CLIOverrides{Drive: "work"},
 		testLogger(t),
@@ -398,7 +395,7 @@ display_name = "home"
 sync_dir = "~/Work"
 display_name = "work"
 `)
-	resolved, _, err := ResolveDrive(
+	resolved, err := ResolveDrive(
 		EnvOverrides{ConfigPath: path, Drive: "home"},
 		CLIOverrides{},
 		testLogger(t),
@@ -418,7 +415,7 @@ display_name = "home"
 sync_dir = "~/Work"
 display_name = "work"
 `)
-	resolved, _, err := ResolveDrive(
+	resolved, err := ResolveDrive(
 		EnvOverrides{ConfigPath: path, Drive: "home"},
 		CLIOverrides{Drive: "work"},
 		testLogger(t),
@@ -433,7 +430,7 @@ func TestResolveDrive_CLIConfigPathOverridesEnv(t *testing.T) {
 ["personal:user@outlook.com"]
 sync_dir = "~/OneDrive"
 `)
-	resolved, _, err := ResolveDrive(
+	resolved, err := ResolveDrive(
 		EnvOverrides{ConfigPath: "/wrong/path"},
 		CLIOverrides{ConfigPath: path},
 		testLogger(t),
@@ -448,7 +445,7 @@ func TestResolveDrive_CLIDryRunOverride(t *testing.T) {
 sync_dir = "~/OneDrive"
 `)
 	dryRun := true
-	resolved, _, err := ResolveDrive(
+	resolved, err := ResolveDrive(
 		EnvOverrides{ConfigPath: path},
 		CLIOverrides{DryRun: &dryRun},
 		testLogger(t),
@@ -459,7 +456,7 @@ sync_dir = "~/OneDrive"
 
 func TestResolveDrive_InvalidConfigFile(t *testing.T) {
 	path := writeTestConfig(t, `[invalid toml`)
-	_, _, err := ResolveDrive(
+	_, err := ResolveDrive(
 		EnvOverrides{ConfigPath: path},
 		CLIOverrides{},
 		testLogger(t),
@@ -471,7 +468,7 @@ func TestResolveDrive_NoConfigFile(t *testing.T) {
 	// Override HOME so token discovery finds nothing on disk.
 	setConfigTestHome(t)
 
-	_, _, err := ResolveDrive(
+	_, err := ResolveDrive(
 		EnvOverrides{ConfigPath: "/nonexistent/config.toml"},
 		CLIOverrides{},
 		testLogger(t),
@@ -496,7 +493,7 @@ ignore_dotfiles = true
 ignore_junk_files = true
 follow_symlinks = true
 `)
-	resolved, _, err := ResolveDrive(
+	resolved, err := ResolveDrive(
 		EnvOverrides{ConfigPath: path},
 		CLIOverrides{},
 		testLogger(t),
@@ -523,7 +520,7 @@ poll_interval = "10m"
 ["personal:user@outlook.com"]
 sync_dir = "~/OneDrive"
 `)
-	resolved, _, err := ResolveDrive(
+	resolved, err := ResolveDrive(
 		EnvOverrides{ConfigPath: path},
 		CLIOverrides{},
 		testLogger(t),

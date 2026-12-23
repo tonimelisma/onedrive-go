@@ -96,7 +96,7 @@ func testOrchestratorConfigWithPath(t *testing.T, cfgPath string, mounts ...Stan
 	}
 
 	holder := config.NewHolder(config.DefaultConfig(), cfgPath)
-	provider := driveops.NewSessionRuntime(holder, "test/1.0", slog.Default())
+	provider := driveops.NewSessionRuntime("test/1.0", slog.Default())
 
 	return &OrchestratorConfig{
 		Holder:                 holder,

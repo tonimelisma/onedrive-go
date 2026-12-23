@@ -35,7 +35,7 @@ included_dirs = ["Documents"]
 `)
 
 	capture, logger := synctest.NewLogCapture()
-	_, _, err := ResolveDrive(EnvOverrides{ConfigPath: path}, CLIOverrides{}, logger)
+	_, err := ResolveDrive(EnvOverrides{ConfigPath: path}, CLIOverrides{}, logger)
 	require.NoError(t, err)
 
 	settings := capturedAttrs(capture, "drive settings resolved")
@@ -55,7 +55,7 @@ included_dirs = ["Documents"]
 		{env: EnvOverrides{ConfigPath: path}, cli: CLIOverrides{Drive: link}},
 	} {
 		capture, logger = synctest.NewLogCapture()
-		_, _, err = ResolveDrive(tc.env, tc.cli, logger)
+		_, err = ResolveDrive(tc.env, tc.cli, logger)
 		require.Error(t, err)
 		selected := capturedAttrs(capture, "drive selector resolved")
 		require.Len(t, selected, 1)

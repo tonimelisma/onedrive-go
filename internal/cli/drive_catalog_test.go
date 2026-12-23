@@ -39,7 +39,7 @@ func discoveryTestAccounts(count int) []accountView {
 // discoveryTestRuntime is a runtime whose every sign-in load is loadToken, so
 // a discovery under test sends no request.
 func discoveryTestRuntime(loadToken func(tokenPath string) (graph.TokenSource, error)) *driveops.SessionRuntime {
-	runtime := driveops.NewSessionRuntime(nil, "test/1.0", slog.New(slog.DiscardHandler))
+	runtime := driveops.NewSessionRuntime("test/1.0", slog.New(slog.DiscardHandler))
 	runtime.TokenSourceFn = func(tokenPath string, _ *slog.Logger) (graph.TokenSource, error) {
 		return loadToken(tokenPath)
 	}

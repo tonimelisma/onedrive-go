@@ -127,9 +127,7 @@ func newIdentityTestRun(t *testing.T, graphURL string, dueAt string) *identityTe
 	})
 	writeAccessTokenFile(t, cid, "token-identity")
 
-	rawCfg, err := config.LoadOrDefault(configPath, slog.New(slog.DiscardHandler))
-	require.NoError(t, err)
-	runtime := driveops.NewSessionRuntime(config.NewHolder(rawCfg, configPath), "test-agent", slog.New(slog.DiscardHandler))
+	runtime := driveops.NewSessionRuntime("test-agent", slog.New(slog.DiscardHandler))
 	runtime.GraphBaseURL = graphURL
 
 	run := &identityTestRun{

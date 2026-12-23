@@ -3,9 +3,8 @@ package config
 import "sync"
 
 // Holder provides thread-safe access to a mutable *Config and an immutable
-// config file path. Both SessionRuntime and the multi-drive control plane
-// read through a shared Holder, so control-socket reload updates config in
-// exactly one place.
+// config file path, for the multi-drive control plane, whose control-socket
+// reload replaces the config while others read it.
 type Holder struct {
 	mu   sync.RWMutex // guards cfg
 	cfg  *Config

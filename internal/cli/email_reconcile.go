@@ -410,7 +410,7 @@ func (cc *CLIContext) reloadResolvedDriveFromFlags() error {
 		return err
 	}
 
-	resolved, rawCfg, err := config.ResolveDrive(
+	resolved, err := config.ResolveDrive(
 		cc.Env,
 		config.CLIOverrides{
 			ConfigPath: cc.Flags.ConfigPath,
@@ -423,9 +423,6 @@ func (cc *CLIContext) reloadResolvedDriveFromFlags() error {
 	}
 
 	cc.Cfg = resolved
-	if cc.Runtime != nil {
-		cc.Runtime.UpdateConfig(rawCfg)
-	}
 
 	return nil
 }
