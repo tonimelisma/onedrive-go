@@ -1,8 +1,14 @@
 package sync
 
 import (
+	"io/fs"
+	"path/filepath"
+	"strings"
 	stdsync "sync"
 	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
 	"github.com/tonimelisma/onedrive-go/internal/synctest"
@@ -30,6 +36,40 @@ func runOnCaseInsensitiveVolume(t *testing.T, fn func(*testing.T)) {
 	registeredScenarioVolumes.Store(t.Name(), true)
 	t.Cleanup(func() { registeredScenarioVolumes.Delete(t.Name()) })
 	fn(t)
+}
+
+// requireNamesAVolumeCanHold fails a scenario that left two names in one
+// folder that its emulated volume takes for one: the test wrote them itself,
+// past the emulation, and on a real such volume the write fails.
+func requireNamesAVolumeCanHold(t *testing.T, syncRoot string) {
+	t.Helper()
+
+	if registeredScenarioVolume(t) == nil {
+		return
+	}
+	t.Cleanup(func() {
+		held := make(map[string]string)
+		require.NoError(t, filepath.WalkDir(syncRoot, func(name string, _ fs.DirEntry, err error) error {
+			key := filepath.Join(filepath.Dir(name), strings.ToLower(filepath.Base(name)))
+			if other, taken := held[key]; taken {
+				assert.Fail(t, "a case-insensitive volume cannot hold both names", "%s and %s: call skipUnlessNamesCoexist", other, name)
+			}
+			held[key] = name
+
+			return err
+		}))
+	})
+}
+
+// skipUnlessNamesCoexist skips a scenario that needs a and b as two entries of
+// one folder, on the host's volume or the emulated one.
+func skipUnlessNamesCoexist(t *testing.T, a, b string) {
+	t.Helper()
+
+	if registeredScenarioVolume(t) != nil {
+		t.Skipf("skipping: a case-insensitive volume cannot hold %q and %q as separate files", a, b)
+	}
+	syncfixture.SkipUnlessNamesCoexist(t, a, b)
 }
 
 // registeredScenarioVolume is the filesystem emulation registered for t or an
