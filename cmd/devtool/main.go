@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/signal"
+	"syscall"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -23,7 +25,18 @@ type nightlyFunc func(context.Context, devtool.NightlyOptions) error
 type worktreePruneFunc func(context.Context, devtool.WorktreePruneOptions) error
 
 func main() {
-	os.Exit(execute(context.Background(), newRootCmd(), os.Stderr))
+	os.Exit(executeUntilSignal(newRootCmd(), os.Stderr))
+}
+
+// executeUntilSignal runs root under a context that the first SIGINT or
+// SIGTERM ends, so a benchmark removes what it put on OneDrive and in the
+// temporary folder. A second signal ends the process at once.
+func executeUntilSignal(root *cobra.Command, stderr io.Writer) int {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	context.AfterFunc(ctx, stop)
+
+	return execute(ctx, root, stderr)
 }
 
 // execute runs root and returns the process's exit code. It prints the error

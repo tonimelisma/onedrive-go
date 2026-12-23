@@ -20,6 +20,25 @@ type commandRunner interface {
 
 type ExecRunner struct{}
 
+// commandStopGrace is how long a command may take to stop once it was asked
+// to, before it is killed. It also ends the wait for output that a process it
+// left behind still holds open.
+const commandStopGrace = 10 * time.Second
+
+// devtoolCommand is the one way devtool starts a program. When ctx ends the
+// program is interrupted, as Ctrl-C does it, so a sync a benchmark measures
+// stops cleanly and `go test` stops its tests.
+func devtoolCommand(ctx context.Context, cwd string, env []string, name string, args []string) *exec.Cmd {
+	//nolint:gosec // command names and args come from fixed devtool subcommands, not shell input.
+	cmd := exec.CommandContext(ctx, name, args...)
+	cmd.Dir = cwd
+	cmd.Env = env
+	cmd.Cancel = func() error { return cmd.Process.Signal(os.Interrupt) }
+	cmd.WaitDelay = commandStopGrace
+
+	return cmd
+}
+
 func (ExecRunner) Run(
 	ctx context.Context,
 	cwd string,
@@ -28,10 +47,7 @@ func (ExecRunner) Run(
 	name string,
 	args ...string,
 ) error {
-	//nolint:gosec // command names and args come from fixed devtool subcommands, not shell input.
-	cmd := exec.CommandContext(ctx, name, args...)
-	cmd.Dir = cwd
-	cmd.Env = env
+	cmd := devtoolCommand(ctx, cwd, env, name, args)
 	cmd.Stdout = stdout
 	cmd.Stderr = stderr
 
@@ -49,10 +65,7 @@ func (ExecRunner) Output(
 	name string,
 	args ...string,
 ) ([]byte, error) {
-	//nolint:gosec // command names and args come from fixed devtool subcommands, not shell input.
-	cmd := exec.CommandContext(ctx, name, args...)
-	cmd.Dir = cwd
-	cmd.Env = env
+	cmd := devtoolCommand(ctx, cwd, env, name, args)
 
 	var stderr bytes.Buffer
 
@@ -77,10 +90,7 @@ func (ExecRunner) CombinedOutput(
 	name string,
 	args ...string,
 ) ([]byte, error) {
-	//nolint:gosec // command names and args come from fixed devtool subcommands, not shell input.
-	cmd := exec.CommandContext(ctx, name, args...)
-	cmd.Dir = cwd
-	cmd.Env = env
+	cmd := devtoolCommand(ctx, cwd, env, name, args)
 
 	out, err := cmd.CombinedOutput()
 	if err != nil {
@@ -97,10 +107,7 @@ func runMeasuredCommand(
 	env []string,
 	args ...string,
 ) (benchMeasuredProcess, error) {
-	//nolint:gosec // benchmark subjects and args are repo-owned fixed command definitions.
-	cmd := exec.CommandContext(ctx, name, args...)
-	cmd.Dir = cwd
-	cmd.Env = env
+	cmd := devtoolCommand(ctx, cwd, env, name, args)
 
 	var stdout bytes.Buffer
 	var stderr bytes.Buffer

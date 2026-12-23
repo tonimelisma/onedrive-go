@@ -585,7 +585,9 @@ materializes the fixture locally, uploads it with `put` as the golden fixture
 work slots' parent folder, and waits until the golden is visible. At the end of
 the run, its cleanup deletes the folder again on a context of its own
 (`benchRemoteCleanupTimeout`), so an interrupted run still removes what it
-created. A run killed before its cleanup (a job timeout) leaves the folder
+created: the first SIGINT or SIGTERM ends the command's context
+(`executeUntilSignal`), and a program the runner started is interrupted and has
+`commandStopGrace` to stop. A run killed before its cleanup (a job timeout) leaves the folder
 behind, and the next e2e run's preflight scrub deletes it: the folder's name
 starts with `onedrive-go-e2e`, the prefix the live suites own. No golden
 outlives a run because the fast e2e lane's whole-drive `sync --download-only`
