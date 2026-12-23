@@ -63,8 +63,8 @@ const btrfsSubvolumeRootInode = 256
 // device number of the same disk can change between boots; otherwise by
 // device number. A false mismatch is safe (the
 // engine refuses to sync until the user rebinds), a false match is not, so
-// nothing here is looser than the old (device, inode) rule except the one
-// reshuffle case fsid exists to cover.
+// this is as strict as comparing (device, inode) except where fsid vouches
+// for a renumbered disk.
 //
 // a is the recorded (expected) identity and b the live one; the order
 // matters. When a carries a token, b

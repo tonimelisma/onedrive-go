@@ -125,20 +125,15 @@ func (h *osRootHandle) Close() error {
 // absolute path carries no containment, so accepting one here would let a
 // future call site reintroduce the escape this boundary exists to prevent.
 //
-// lstatAbs is the deliberate exception for the root itself. It answers
-// questions about the sync root directory, which by definition sits outside
-// any root handle, and must never be used for paths beneath the root. A
-// place outside the root (the trash entry a file is taken or copied out to,
+// A place outside the root (the trash entry a file is taken or copied out to,
 // the folder a restored file comes from) reaches the hooks as its folder's
 // descriptor plus a base name too, the folder opened once and checked to lie
 // outside the root by what it is.
 type rootOps struct {
-	openRoot  func(dir string) (rootHandle, error)
-	remove    func(root rootHandle, name string) error
-	rmdir     func(root rootHandle, name string) error
-	removeAll func(root rootHandle, name string) error
-	rename    func(root rootHandle, oldname, newname string) error
-	chtimes   func(root rootHandle, name string, atime time.Time, mtime time.Time) error
+	openRoot func(dir string) (rootHandle, error)
+	remove   func(root rootHandle, name string) error
+	rmdir    func(root rootHandle, name string) error
+	rename   func(root rootHandle, oldname, newname string) error
 	// renameExclusive, link, unlink and renameAt are the descriptor calls of
 	// a no-replace rename and its fallbacks (rename_noreplace_unix.go), and
 	// of a detach's set-aside and move out, a preserve's link, and the
@@ -156,7 +151,6 @@ type rootOps struct {
 	// it: the identity check a no-replace rename's fallback makes before it
 	// unlinks the source; a seam so tests can make that check fail.
 	lstatEntry func(dir *os.File, name string) (unix.Stat_t, error)
-	lstatAbs   func(path string) (os.FileInfo, error)
 	// getRootMark and setRootMark read and write the sync folder's bind
 	// token (root_identity_unix.go); a seam so tests can model filesystems
 	// without extended attributes.
@@ -189,21 +183,14 @@ func defaultRootOps() rootOps {
 		// RemoveEmptyDirNoFollow documents. It is a separate hook from remove
 		// so failure-injection tests can target that exact syscall.
 		rmdir: removeEmptyDirRooted,
-		removeAll: func(root rootHandle, name string) error {
-			return root.RemoveAll(name)
-		},
 		rename: func(root rootHandle, oldname, newname string) error {
 			return root.Rename(oldname, newname)
-		},
-		chtimes: func(root rootHandle, name string, atime time.Time, mtime time.Time) error {
-			return root.Chtimes(name, atime, mtime)
 		},
 		renameExclusive: renameExclusiveDescriptors,
 		link:            linkDescriptors,
 		unlink:          unlinkDescriptor,
 		renameAt:        renameat,
 		lstatEntry:      lstatEntryAt,
-		lstatAbs:        os.Lstat,
 		getRootMark:     getRootMarkXattr,
 		setRootMark:     setRootMarkXattr,
 		syncDirFile:     (*os.File).Sync,
@@ -928,7 +915,7 @@ func (r *Root) RemoveEmptyDirNoFollow(rel string) error {
 // delete, one entry at a time.
 func (r *Root) RemoveAll(rel string) error {
 	return r.mutateWithRoot(rel, "removing tree %s", func(root rootHandle, clean string) error {
-		return r.ops.removeAll(root, clean)
+		return root.RemoveAll(clean)
 	})
 }
 
@@ -1092,7 +1079,7 @@ func (r *Root) renameToTemporarySibling(srcRel, parent, tempStem string, attempt
 // osRootHandle.Chtimes note for the upstream Unix symlink-swap caveat.
 func (r *Root) Chtimes(rel string, atime time.Time, mtime time.Time) error {
 	return r.mutateWithRoot(rel, "setting times on %s", func(root rootHandle, clean string) error {
-		return r.ops.chtimes(root, clean, atime, mtime)
+		return root.Chtimes(clean, atime, mtime)
 	})
 }
 
@@ -1189,7 +1176,7 @@ func (r *Root) normalizeRootNotExist(original error) error {
 	if !localpath.IsMissingName(original) {
 		return original
 	}
-	if _, statErr := r.ops.lstatAbs(r.dir); localpath.IsMissingName(statErr) {
+	if _, statErr := os.Lstat(r.dir); localpath.IsMissingName(statErr) {
 		return os.ErrNotExist
 	}
 
@@ -1198,7 +1185,7 @@ func (r *Root) normalizeRootNotExist(original error) error {
 
 func (r *Root) validateRootDirectoryNoFollow() error {
 	// The lstat is itself the second answer normalizeRootNotExist asks for.
-	info, err := r.ops.lstatAbs(r.dir)
+	info, err := os.Lstat(r.dir)
 	if localpath.IsMissingName(err) {
 		return fmt.Errorf("checking sync folder %s: %w", r.dir, os.ErrNotExist)
 	}

@@ -1,6 +1,5 @@
 //go:build unix
 
-// Package driveops handles OneDrive transfer and local filesystem operations.
 package driveops
 
 import (

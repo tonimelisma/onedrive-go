@@ -98,11 +98,6 @@ func (wp *WorkerPool) ExecuteActionForTest(ctx context.Context, ta *syncdomain.T
 	wp.safeExecuteAction(ctx, ta)
 }
 
-// DispatchActionForTest runs one action's executor call (dispatchAction).
-func (wp *WorkerPool) DispatchActionForTest(ctx context.Context, exec *Executor, ta *syncdomain.TrackedAction) syncdomain.ActionOutcome {
-	return wp.dispatchAction(ctx, exec, ta)
-}
-
 // CompletionForTest is the one way a test builds a completion by hand: it
 // fills in, on c, what the worker reads from the error when it builds a
 // completion (CompletionFromTrackedAction), so a hand-built completion carries

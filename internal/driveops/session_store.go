@@ -48,7 +48,7 @@ const StaleSessionAge = 7 * 24 * time.Hour
 
 // currentSessionVersion is the record version Save writes and the only one
 // Load reads.
-const currentSessionVersion = 2
+const currentSessionVersion = 3
 
 // SessionRecord is the on-disk JSON format for a persisted upload session.
 type SessionRecord struct {
@@ -59,7 +59,6 @@ type SessionRecord struct {
 	LocalRoot  string    `json:"local_root,omitempty"`
 	SessionURL string    `json:"session_url"`
 	FileHash   string    `json:"file_hash"`
-	FileSize   int64     `json:"file_size"`
 	CreatedAt  time.Time `json:"created_at"`
 	// ExpiresAt is the session's expirationDateTime. A session that is gone
 	// before it expired was invalidated, not expired (L-02). Zero when

@@ -526,10 +526,10 @@ func TestMoveStateDBs_MovesTrashFoldersAndUploadSessionsWithTheirStores(t *testi
 			}
 			sessions := driveops.NewSessionStore(drive.dataDir, syncfixture.TestLogger(t))
 			require.NoError(t, sessions.Save("remote-drive", "/drive.bin", &driveops.SessionRecord{
-				MountID: drive.oldID.String(), SessionURL: "https://example.com/a", FileHash: "a", FileSize: 1,
+				MountID: drive.oldID.String(), SessionURL: "https://example.com/a", FileHash: "a",
 			}))
 			require.NoError(t, sessions.Save("remote-drive", "/child.bin", &driveops.SessionRecord{
-				MountID: drive.childFrom.FromMountID, SessionURL: "https://example.com/b", FileHash: "b", FileSize: 1,
+				MountID: drive.childFrom.FromMountID, SessionURL: "https://example.com/b", FileHash: "b",
 			}))
 			begin := recordNothing
 			if resumed {

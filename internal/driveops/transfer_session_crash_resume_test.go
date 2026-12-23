@@ -15,13 +15,12 @@ import (
 
 // crashedCreateRecord saves the session record a create leaves when the
 // process dies mid-upload: keyed by the local path, naming the item it made.
-func crashedCreateRecord(t *testing.T, store *SessionStore, driveStr, localPath, hash string, size int, itemID string) {
+func crashedCreateRecord(t *testing.T, store *SessionStore, driveStr, localPath, hash, itemID string) {
 	t.Helper()
 
 	require.NoError(t, store.Save(driveStr, localPath, &SessionRecord{
 		SessionURL:  "https://upload.example.com/crashed-create",
 		FileHash:    hash,
-		FileSize:    int64(size),
 		ItemID:      itemID,
 		CreatedETag: `"created"`,
 	}))
@@ -39,9 +38,9 @@ func TestUploadFileToItem_ResumesTheSessionACrashedCreateLeft(t *testing.T) {
 
 	dir := t.TempDir()
 	store := NewSessionStore(dir, slog.Default())
-	localPath, data, hash := sessionTestFile(t, dir)
+	localPath, _, hash := sessionTestFile(t, dir)
 	driveStr := driveid.New("d1").String()
-	crashedCreateRecord(t, store, driveStr, localPath, hash, len(data), "item-1")
+	crashedCreateRecord(t, store, driveStr, localPath, hash, "item-1")
 
 	resumed := false
 	ul := &tmItemSessionUploader{tmMockUploader: tmMockUploader{
@@ -79,7 +78,7 @@ func TestUploadFileToItem_LeavesAnotherItemsCreateRecordAlone(t *testing.T) {
 	store := NewSessionStore(dir, slog.Default())
 	localPath, data, hash := sessionTestFile(t, dir)
 	driveStr := driveid.New("d1").String()
-	crashedCreateRecord(t, store, driveStr, localPath, hash, len(data), "item-other")
+	crashedCreateRecord(t, store, driveStr, localPath, hash, "item-other")
 
 	resumed := false
 	ul := &tmItemSessionUploader{tmMockUploader: tmMockUploader{
@@ -118,7 +117,7 @@ func TestUploadFileToItem_DropsACreateRecordForOtherContent(t *testing.T) {
 	store := NewSessionStore(dir, slog.Default())
 	localPath, data, hash := sessionTestFile(t, dir)
 	driveStr := driveid.New("d1").String()
-	crashedCreateRecord(t, store, driveStr, localPath, "other-content-hash", len(data), "item-1")
+	crashedCreateRecord(t, store, driveStr, localPath, "other-content-hash", "item-1")
 
 	ul := &tmItemSessionUploader{tmMockUploader: tmMockUploader{
 		resumeUploadFn: func(_ context.Context, _ *graph.UploadSession, _ io.ReaderAt, _ int64, _ graph.ProgressFunc) (*graph.Item, error) {

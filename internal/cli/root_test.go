@@ -231,7 +231,6 @@ func TestCLIContextSession_ConfiguredRootItemReachesInteractiveSession(t *testin
 	require.NotNil(t, session)
 	assert.Equal(t, driveid.New("remote-drive"), session.DriveID)
 	assert.Equal(t, "root-item", session.RemoteRootItemID)
-	assert.Equal(t, "user@example.com", session.AccountEmailValue)
 }
 
 // Validates: R-6.8.27

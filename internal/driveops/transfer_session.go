@@ -301,7 +301,6 @@ func (tm *TransferManager) persistedSessionUploadOnce(ctx context.Context, up *p
 		LocalRoot:   tm.sessionLocalRoot,
 		SessionURL:  string(session.UploadURL),
 		FileHash:    up.localHash,
-		FileSize:    up.size,
 		ExpiresAt:   session.ExpirationTime,
 		ItemID:      session.ItemID,
 		CreatedETag: session.CreatedETag,

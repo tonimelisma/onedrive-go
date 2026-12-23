@@ -248,7 +248,7 @@ func TestSessionUpload_RetryOfAnInterruptedCreateReusesItsItem(t *testing.T) {
 	// A previous run created the item and recorded the session, then died;
 	// the session is gone now.
 	require.NoError(t, store.Save(driveid.New("d1").String(), localPath, &SessionRecord{
-		SessionURL: "https://upload.example.com/old", FileHash: hash, FileSize: int64(len(data)),
+		SessionURL: "https://upload.example.com/old", FileHash: hash,
 		ExpiresAt: time.Now().Add(-time.Hour), ItemID: "placeholder", CreatedETag: `"p,1"`,
 	}))
 

@@ -16,7 +16,7 @@
 //
 // # Exclusions
 //
-// The hash retry in driveops/transfer_download.go (MaxHashRetries, 2 by
+// The hash retry in driveops/transfer_download.go (maxHashRetries, 2 by
 // default, no backoff) is intentionally excluded — it's a simple 10-line loop
 // with no backoff, and wrapping it in Policy would add complexity for no benefit.
 package retry

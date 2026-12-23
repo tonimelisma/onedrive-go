@@ -510,29 +510,6 @@ func closeRoot(root *os.Root) error {
 	return nil
 }
 
-// heldFileInRoot is heldFileIn read through a descriptor of the entry
-// folder; entryDir only names the paths it reports.
-func heldFileInRoot(entry *os.Root, entryDir string) *heldFile {
-	itemPath := filepath.Join(entryDir, itemName)
-	if _, err := entry.Lstat(itemName); err == nil || !errors.Is(err, os.ErrNotExist) {
-		return &heldFile{path: itemPath}
-	}
-	dir, err := entry.Open(".")
-	if err != nil {
-		return &heldFile{path: itemPath}
-	}
-	dirEntries, readErr := dir.ReadDir(-1)
-	if closeErr := dir.Close(); readErr != nil || closeErr != nil {
-		return &heldFile{path: itemPath}
-	}
-	for _, dirEntry := range dirEntries {
-		if dirEntry.Name() != entryFileName && dirEntry.Type().IsRegular() {
-			return &heldFile{path: filepath.Join(entryDir, dirEntry.Name()), incomplete: true}
-		}
-	}
-	return nil
-}
-
 // heldFile is the file an entry directory holds.
 type heldFile struct {
 	path string
@@ -548,15 +525,31 @@ type heldFile struct {
 // is gone included: an entry whose contents cannot be checked is reported as
 // holding its item, so it is never purged as empty.
 func heldFileIn(entryDir string) *heldFile {
-	itemPath := filepath.Join(entryDir, itemName)
-	if _, err := localpath.Lstat(itemPath); err == nil || !errors.Is(err, os.ErrNotExist) {
-		return &heldFile{path: itemPath}
-	}
-	dirEntries, err := localpath.ReadDir(entryDir)
+	entry, err := os.OpenRoot(entryDir)
 	switch {
 	case errors.Is(err, os.ErrNotExist):
 		return nil
 	case err != nil:
+		return &heldFile{path: filepath.Join(entryDir, itemName)}
+	}
+	defer entry.Close() //nolint:errcheck // the folder was only read
+
+	return heldFileInRoot(entry, entryDir)
+}
+
+// heldFileInRoot is heldFileIn through a descriptor of the entry
+// folder; entryDir only names the paths it reports.
+func heldFileInRoot(entry *os.Root, entryDir string) *heldFile {
+	itemPath := filepath.Join(entryDir, itemName)
+	if _, err := entry.Lstat(itemName); err == nil || !errors.Is(err, os.ErrNotExist) {
+		return &heldFile{path: itemPath}
+	}
+	dir, err := entry.Open(".")
+	if err != nil {
+		return &heldFile{path: itemPath}
+	}
+	dirEntries, readErr := dir.ReadDir(-1)
+	if closeErr := dir.Close(); readErr != nil || closeErr != nil {
 		return &heldFile{path: itemPath}
 	}
 	for _, dirEntry := range dirEntries {

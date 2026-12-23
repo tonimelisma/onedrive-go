@@ -26,13 +26,9 @@ import (
 	"github.com/tonimelisma/onedrive-go/pkg/quickxorhash"
 )
 
-// defaultMaxHashRetries is the default number of additional download attempts
-// when the content hash doesn't match the remote hash.
-const defaultMaxHashRetries = 2
-
-// maxSaneRetries caps MaxHashRetries to prevent integer overflow in the
-// `range maxRetries + 1` loop. Any value above this is almost certainly a bug.
-const maxSaneRetries = 100
+// maxHashRetries is how many more times a file is downloaded when its content
+// hash doesn't match the remote hash.
+const maxHashRetries = 2
 
 // A partial file may hold personal data before the rename publishes it, so
 // it stays owner-only while it is written; finalizePartial gives it its
@@ -44,20 +40,6 @@ const (
 )
 
 const heicMetadataMismatchMessage = "known OneDrive/iOS metadata mismatch, accepting download"
-
-// resolveMaxRetries returns the effective max hash retries, applying the
-// default and overflow-safe upper bound.
-func resolveMaxRetries(configured int) int {
-	if configured <= 0 {
-		return defaultMaxHashRetries
-	}
-
-	if configured > maxSaneRetries {
-		return maxSaneRetries
-	}
-
-	return configured
-}
 
 // isHEICServedSmaller reports the shape of the documented OneDrive/iOS HEIC
 // quirk: the API metadata describes the original upload, but OneDrive serves
@@ -120,7 +102,6 @@ type DownloadOpts struct {
 	// RemoteETag identifies the remote version for a hashless item, so an
 	// interrupted download resumes only against the same version.
 	RemoteETag                 string
-	MaxHashRetries             int // 0 = use default (2 retries, meaning 3 total download attempts)
 	ValidateTargetBeforeRename func() error
 	// Target is the filesystem the download writes through, resolving the
 	// target path. nil means LocalTarget: absolute local paths, missing
@@ -452,12 +433,9 @@ func (tm *TransferManager) finalizePartial(target TargetFS, partialPath, targetP
 func (tm *TransferManager) downloadToVerifiedPartial(
 	ctx context.Context, driveID driveid.ID, itemID, partialPath, targetPath string, resumable bool, opts DownloadOpts,
 ) (*DownloadResult, error) {
-	// Go 1.22 range-over-int: `range N` iterates 0..N-1, so `range maxRetries+1`
-	// gives exactly maxRetries+1 iterations (1 initial + maxRetries retries).
-	maxRetries := resolveMaxRetries(opts.MaxHashRetries)
-	mismatches := make([]downloadAttempt, 0, maxRetries+1)
+	mismatches := make([]downloadAttempt, 0, maxHashRetries+1)
 
-	for attempt := range maxRetries + 1 {
+	for attempt := range maxHashRetries + 1 {
 		localHash, size, err := tm.downloadToPartial(ctx, driveID, itemID, partialPath, opts, resumable, attempt == 0)
 		if err != nil {
 			if !errors.Is(err, graph.ErrUnexpectedDownloadBody) {
@@ -520,7 +498,7 @@ func (tm *TransferManager) downloadToVerifiedPartial(
 			slog.Int64("remote_size", opts.RemoteSize),
 		)
 
-		if attempt == maxRetries && acceptsServerTransform(opts, mismatches) {
+		if attempt == maxHashRetries && acceptsServerTransform(opts, mismatches) {
 			// Same bytes every time at the reported size: this is what
 			// OneDrive serves for the version (an AIP-protected or
 			// server-rewritten file). The baseline records the remote

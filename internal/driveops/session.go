@@ -23,10 +23,9 @@ import (
 // scoping is owned by MountSession so sync engine construction does not infer
 // runtime root identity from generic authenticated clients.
 type Session struct {
-	Meta              *graph.Client // metadata ops (transport-level stall detection)
-	Transfer          *graph.Client // uploads/downloads (no client-level timeout)
-	DriveID           driveid.ID
-	AccountEmailValue string
+	Meta     *graph.Client // metadata ops (transport-level stall detection)
+	Transfer *graph.Client // uploads/downloads (no client-level timeout)
+	DriveID  driveid.ID
 
 	logger                 *slog.Logger
 	visibilityWaitSchedule []time.Duration
@@ -269,7 +268,6 @@ func (r *SessionRuntime) session(
 		Meta:                   meta,
 		Transfer:               transfer,
 		DriveID:                mount.DriveID,
-		AccountEmailValue:      mount.accountEmail(),
 		logger:                 r.logger,
 		visibilityWaitSchedule: slices.Clone(r.VisibilityWaitSchedule),
 	}, nil

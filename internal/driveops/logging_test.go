@@ -175,14 +175,14 @@ func TestUploadFileToItem_LeavesItsSessionDecisionAndOutcome(t *testing.T) {
 			dir := t.TempDir()
 			capture, logger := synctest.NewLogCapture()
 			store := NewSessionStore(dir, logger)
-			localPath, data, hash := sessionTestFile(t, dir)
+			localPath, _, hash := sessionTestFile(t, dir)
 			if tc.savedHash != "" {
 				saved := tc.savedHash
 				if saved == "same" {
 					saved = hash
 				}
 				require.NoError(t, store.Save(driveid.New("d1").String(), existingItemSessionKey(localPath, "item-1"),
-					&SessionRecord{SessionURL: loggedSessionURL, FileHash: saved, FileSize: int64(len(data))}))
+					&SessionRecord{SessionURL: loggedSessionURL, FileHash: saved}))
 			}
 
 			ul := &tmItemSessionUploader{tmMockUploader: tmMockUploader{

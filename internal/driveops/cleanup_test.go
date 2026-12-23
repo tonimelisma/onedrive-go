@@ -30,7 +30,6 @@ func TestCleanTransferArtifacts_BothPaths(t *testing.T) {
 	err := store.Save("drive-1", "/old.txt", &SessionRecord{
 		SessionURL: "https://example.com/upload/old",
 		FileHash:   "h",
-		FileSize:   1,
 		CreatedAt:  time.Now().Add(-10 * 24 * time.Hour), // 10 days old
 	})
 	require.NoError(t, err)

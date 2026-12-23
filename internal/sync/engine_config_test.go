@@ -52,10 +52,9 @@ func testEngineMountConfig(syncDir string) *EngineMountConfig {
 
 func testEngineSession() *driveops.Session {
 	return &driveops.Session{
-		Meta:              &graph.Client{},
-		Transfer:          &graph.Client{},
-		DriveID:           driveid.New("session-drive-id"),
-		AccountEmailValue: "session@example.com",
+		Meta:     &graph.Client{},
+		Transfer: &graph.Client{},
+		DriveID:  driveid.New("session-drive-id"),
 	}
 }
 
@@ -268,7 +267,6 @@ func TestNewMountEngine_UsesMountConfigNotSessionResolvedFields(t *testing.T) {
 	assert.False(t, eng.enableWebsocket)
 	assert.False(t, eng.localRules.RejectSharePointRootForms)
 	assert.NotEqual(t, session.DriveID, eng.driveID)
-	assert.NotEqual(t, session.AccountEmailValue, eng.permHandler.accountEmail)
 
 	mountSession, ok := eng.execCfg.PathConvergenceForTest().(*driveops.MountSession)
 	require.True(t, ok)
