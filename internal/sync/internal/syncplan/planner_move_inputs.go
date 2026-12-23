@@ -746,8 +746,14 @@ func unpairedRemoteMoveOf(
 // remoteToLocalFolderPrefixes maps each composed folder's remote path to where
 // the same folder sits locally now, deepest first. Remote-origin local writes
 // carry remote paths; rebased through this map they address the local tree as
-// it is, and moves wait for writes under their source (buildDependencies).
-func remoteToLocalFolderPrefixes(nodes []moveNode) []graphFolderMoveBoundary {
+// it is, and moves wait for writes under their source (buildDependencies). A
+// merged folder is the one made here at its place on OneDrive: its old copy is
+// deleted by the same plan, so nothing is written there.
+func remoteToLocalFolderPrefixes(nodes []moveNode, merges []composedMerge) []graphFolderMoveBoundary {
+	mergedInto := make(map[string]string, len(merges))
+	for i := range merges {
+		mergedInto[merges[i].key] = merges[i].newPath
+	}
 	var prefixes []graphFolderMoveBoundary
 	for i := range nodes {
 		n := &nodes[i]
@@ -757,9 +763,13 @@ func remoteToLocalFolderPrefixes(nodes []moveNode) []graphFolderMoveBoundary {
 		if n.paths[moveCoordLocal] == n.paths[moveCoordRemote] {
 			continue
 		}
+		here, merged := mergedInto[n.key]
+		if !merged {
+			here = n.paths[moveCoordLocal]
+		}
 		prefixes = append(prefixes, graphFolderMoveBoundary{
 			oldPrefix: n.paths[moveCoordRemote] + "/",
-			newPrefix: n.paths[moveCoordLocal] + "/",
+			newPrefix: here + "/",
 		})
 	}
 	sort.Slice(prefixes, func(i, j int) bool {
