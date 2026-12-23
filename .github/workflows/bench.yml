@@ -147,24 +147,12 @@ jobs:
       # paths, never the drive, but a failed sample's excerpt quotes the
       # CLI's output.
       - name: Redact the test drive and accounts in the benchmark result
+        id: redact
         if: always()
-        run: |
-          set -euo pipefail
-          export MASKS="${RUNNER_TEMP}/onedrive-test-masks"
-          if [ ! -s "${MASKS}" ] || [ ! -d /tmp/bench-results ]; then
-            exit 0
-          fi
-          find /tmp/bench-results -type f -exec perl -pi -e '
-            BEGIN {
-              open(my $list, "<", $ENV{MASKS}) or die "read $ENV{MASKS}: $!";
-              my @spellings = grep { length } map { chomp; $_ } <$list>;
-              $pattern = join "|", map { quotemeta } sort { length($b) <=> length($a) } @spellings;
-            }
-            s/$pattern/***/g if length $pattern;
-          ' {} +
+        run: bash scripts/ci-redact.sh /tmp/bench-results
 
       - name: Upload the benchmark result
-        if: always()
+        if: always() && steps.redact.outcome == 'success'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: bench-result

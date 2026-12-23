@@ -639,24 +639,12 @@ jobs:
       # listed is replaced by *** in the debug log directory before it is
       # uploaded. Every artifact this job uploads comes from that directory.
       - name: Redact the test drives and accounts in the E2E artifacts
+        id: redact
         if: always()
-        run: |
-          set -euo pipefail
-          export MASKS="${RUNNER_TEMP}/onedrive-test-masks"
-          if [ ! -s "${MASKS}" ] || [ ! -d /tmp/e2e-debug-logs ]; then
-            exit 0
-          fi
-          find /tmp/e2e-debug-logs -type f -exec perl -pi -e '
-            BEGIN {
-              open(my $list, "<", $ENV{MASKS}) or die "read $ENV{MASKS}: $!";
-              my @spellings = grep { length } map { chomp; $_ } <$list>;
-              $pattern = join "|", map { quotemeta } sort { length($b) <=> length($a) } @spellings;
-            }
-            s/$pattern/***/g if length $pattern;
-          ' {} +
+        run: bash scripts/ci-redact.sh /tmp/e2e-debug-logs
 
       - name: Upload E2E summaries
-        if: always()
+        if: always() && steps.redact.outcome == 'success'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: e2e-summaries
@@ -668,7 +656,7 @@ jobs:
           retention-days: 7
 
       - name: Upload E2E debug logs
-        if: failure()
+        if: failure() && steps.redact.outcome == 'success'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: e2e-debug-logs

@@ -48,9 +48,11 @@ HOME="$TESTDATA/home" \
 
 # Flatten: move files from subdirs to .testdata/ root.
 # cp (not mv) so existing tokens from prior runs are preserved.
-cp "$DATA_SUBDIR"/token_*.json "$TESTDATA/" 2>/dev/null || true
-cp "$DATA_SUBDIR"/catalog.json "$TESTDATA/" 2>/dev/null || true
-cp "$CONFIG_SUBDIR/config.toml" "$TESTDATA/config.toml" 2>/dev/null || true
+# The login wrote all three, so one that is missing or cannot be copied stops
+# the script here, before the folder that holds the new sign-in is removed.
+cp "$DATA_SUBDIR"/token_*.json "$TESTDATA/"
+cp "$DATA_SUBDIR/catalog.json" "$TESTDATA/"
+cp "$CONFIG_SUBDIR/config.toml" "$TESTDATA/config.toml"
 
 # Clean up subdirs. go run keeps its module and build caches under the
 # redirected HOME unless the environment says otherwise; chmod first because
