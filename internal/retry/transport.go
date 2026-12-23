@@ -300,6 +300,7 @@ func (rt *RetryTransport) handleResponse(
 	if !isRetryable(resp.StatusCode) {
 		return true, resp, nil
 	}
+	rt.recordThrottle(resp)
 	if !rt.resendable(req, slog.Int("status", resp.StatusCode)) {
 		return true, resp, nil
 	}
@@ -473,26 +474,36 @@ func (rt *RetryTransport) waitForThrottle(req *http.Request, sleepFn SleepFunc) 
 // For 429 (throttled), the Retry-After header takes precedence over computed
 // backoff — ignoring it risks extended throttling by the Graph API.
 func (rt *RetryTransport) retryBackoff(resp *http.Response, attempt int) time.Duration {
-	now := time.Now()
-	if ra := ResponseRetryAfter(resp, now); ra > 0 {
-		// 429: set the throttle deadline so later matching requests wait.
-		if resp.StatusCode == http.StatusTooManyRequests {
-			deadline := now.Add(ra)
-			if rt.ThrottleGate != nil {
-				rt.ThrottleGate.SetDeadline(deadline)
-			} else {
-				rt.throttleMu.Lock()
-				if deadline.After(rt.throttledUntil) {
-					rt.throttledUntil = deadline
-				}
-				rt.throttleMu.Unlock()
-			}
-		}
-
+	if ra := ResponseRetryAfter(resp, time.Now()); ra > 0 {
 		return ra
 	}
 
 	return rt.Policy.Delay(attempt, rt.Jitter)
+}
+
+// recordThrottle sets the throttle deadline a 429 names, so that later
+// requests wait for it, whether or not this one is sent again.
+func (rt *RetryTransport) recordThrottle(resp *http.Response) {
+	if resp.StatusCode != http.StatusTooManyRequests {
+		return
+	}
+	now := time.Now()
+	wait := ResponseRetryAfter(resp, now)
+	if wait <= 0 {
+		return
+	}
+
+	deadline := now.Add(wait)
+	if rt.ThrottleGate != nil {
+		rt.ThrottleGate.SetDeadline(deadline)
+		return
+	}
+
+	rt.throttleMu.Lock()
+	defer rt.throttleMu.Unlock()
+	if deadline.After(rt.throttledUntil) {
+		rt.throttledUntil = deadline
+	}
 }
 
 // RequestLogTarget is the name a log record gives req: the target

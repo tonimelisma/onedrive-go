@@ -646,6 +646,51 @@ func TestRetryTransport_429SetsThrottleDeadline(t *testing.T) {
 	assert.WithinDuration(t, throttledAt.Add(retryAfterWait), throttled.Until, time.Second)
 }
 
+// The answer that is not retried sets the deadline too: a change that must not
+// be sent twice, and the last attempt a request has. The next request would
+// only be throttled again.
+//
+// Validates: R-6.8.6, R-6.8.8
+func TestRetryTransport_AFinal429SetsTheThrottleDeadlineToo(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name        string
+		method      string
+		maxAttempts int
+	}{
+		{name: "a change that is not resent", method: http.MethodPatch, maxAttempts: 6},
+		{name: "the last attempt", method: http.MethodGet, maxAttempts: 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			policy := testPolicy()
+			policy.MaxAttempts = tc.maxAttempts
+			var waits []time.Duration
+			rt := &retry.RetryTransport{
+				Inner: throttledOnce("10"), Policy: policy, Logger: slog.Default(),
+				Sleep: func(_ context.Context, d time.Duration) error {
+					waits = append(waits, d)
+					return nil
+				},
+			}
+			req, err := http.NewRequestWithContext(t.Context(), tc.method, "http://example.com/test", http.NoBody)
+			require.NoError(t, err)
+			resp, err := rt.RoundTrip(req)
+			require.NoError(t, err)
+			closeTestResponse(t, resp)
+			require.Equal(t, http.StatusTooManyRequests, resp.StatusCode)
+			require.Empty(t, waits)
+
+			roundTripOK(t, rt)
+
+			require.Len(t, waits, 1, "the next request waits before it is sent")
+			assert.InDelta(t, 10*time.Second, waits[0], float64(time.Second))
+		})
+	}
+}
+
 // Validates: R-6.8.8
 func TestRetryTransport_RetryAfterHeader_503(t *testing.T) {
 	t.Parallel()
