@@ -7,7 +7,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
-	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncobserve"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 )
 
@@ -338,76 +337,6 @@ func TestReplaceLocalState_MarksLocalTruthComplete(t *testing.T) {
 	state = readObservationStateForTest(t, store, ctx)
 	assert.True(t, state.LocalTruthComplete)
 	assert.Empty(t, state.LocalTruthRecoveryReason)
-}
-
-// Validates: R-2.1.3
-func TestBuildLocalStateRows_UsesDirectSnapshotRows(t *testing.T) {
-	t.Parallel()
-
-	rows := syncobserve.BuildLocalStateRows(syncobserve.ScanResult{
-		Rows: []syncdomain.LocalStateRow{
-			{
-				Path:     "folder",
-				ItemType: syncdomain.ItemTypeFolder,
-				Mtime:    606,
-			},
-			{
-				Path:     "fresh.txt",
-				ItemType: syncdomain.ItemTypeFile,
-				Hash:     "hash-fresh",
-				Size:     40,
-				Mtime:    505,
-			},
-			{
-				Path:     "kept.txt",
-				ItemType: syncdomain.ItemTypeFile,
-				Hash:     "hash-kept",
-				Size:     10,
-				Mtime:    101,
-			},
-			{
-				Path:     "new-name.txt",
-				ItemType: syncdomain.ItemTypeFile,
-				Hash:     "hash-moved",
-				Size:     30,
-				Mtime:    404,
-			},
-		},
-	})
-
-	require.Len(t, rows, 4)
-	assert.Equal(t, expectedLocalStateRows(), rows)
-}
-
-func expectedLocalStateRows() []syncdomain.LocalStateRow {
-	return []syncdomain.LocalStateRow{
-		{
-			Path:     "folder",
-			ItemType: syncdomain.ItemTypeFolder,
-			Mtime:    606,
-		},
-		{
-			Path:     "fresh.txt",
-			ItemType: syncdomain.ItemTypeFile,
-			Hash:     "hash-fresh",
-			Size:     40,
-			Mtime:    505,
-		},
-		{
-			Path:     "kept.txt",
-			ItemType: syncdomain.ItemTypeFile,
-			Hash:     "hash-kept",
-			Size:     10,
-			Mtime:    101,
-		},
-		{
-			Path:     "new-name.txt",
-			ItemType: syncdomain.ItemTypeFile,
-			Hash:     "hash-moved",
-			Size:     30,
-			Mtime:    404,
-		},
-	}
 }
 
 // Validates: R-2.8.8

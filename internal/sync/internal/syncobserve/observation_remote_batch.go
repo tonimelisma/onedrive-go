@@ -9,9 +9,7 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncshortcut"
 )
 
-// RemoteObservationBatch is the value remote observation hands the watch loop
-// to apply. It lives with observation rather than the engine because
-// observation produces it; the loop is only its consumer.
+// RemoteObservationBatchSource says which observation produced a batch.
 type RemoteObservationBatchSource string
 
 const (
@@ -20,6 +18,9 @@ const (
 	RemoteObservationBatchFullRefresh  RemoteObservationBatchSource = "full_refresh"
 )
 
+// RemoteObservationBatch is the value remote observation hands the watch loop
+// to apply. It lives with observation rather than the engine because
+// observation produces it; the loop is only its consumer.
 type RemoteObservationBatch struct {
 	Source                RemoteObservationBatchSource
 	ObservationMode       syncdomain.RemoteObservationMode

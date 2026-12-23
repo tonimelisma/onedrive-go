@@ -330,11 +330,6 @@ func (o *LocalObserver) walkObservedEntry(
 	entryFsPath := filepath.Join(parentFsPath, entry.Name())
 
 	if entry.Type()&fs.ModeSymlink != 0 {
-		if !syncdomain.NewContentFilter(o.filterConfig).ShouldFollowSymlinks() {
-			o.logSkip("skipping symlink", entryRelPath)
-			return nil
-		}
-
 		return o.processSymlinkPath(
 			ctx,
 			entryFsPath,
@@ -664,11 +659,6 @@ func (o *LocalObserver) processSymlinkPath(
 		} else {
 			recordUnreadableObservedBoundary(skipped, dbRelPath, err, unreadableDirectoryDetail)
 		}
-		return nil
-	}
-
-	if shouldSkipObservedSymlink(isSymlink, o.filterConfig) {
-		o.logSkip("skipping symlink", dbRelPath)
 		return nil
 	}
 

@@ -190,11 +190,7 @@ func (b *DirtyBuffer) debounceLoop(ctx context.Context, debounce time.Duration, 
 			b.finalDrain(out)
 			return
 
-		case _, ok := <-b.notify:
-			if !ok {
-				return
-			}
-
+		case <-b.notify:
 			quiet.restart(debounce)
 			// The deadline starts with the first signal of a batch and is
 			// not restarted by later ones.

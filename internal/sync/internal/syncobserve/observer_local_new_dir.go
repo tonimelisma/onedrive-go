@@ -58,8 +58,8 @@ func (o *LocalObserver) handleDirectoryCreate(
 	o.TrySend(ctx, ev)
 
 	// Scan directory contents for files created before the watch was
-	// registered. Duplicates from fsnotify are harmless — the buffer's
-	// per-path deduplication handles them.
+	// registered. An entry fsnotify reports as well is harmless: both set
+	// the same row.
 	o.scanNewDirectory(ctx, tree, fsPath, dbRelPath, watcher)
 }
 

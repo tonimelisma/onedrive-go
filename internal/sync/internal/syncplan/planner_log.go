@@ -42,7 +42,7 @@ func (p *Planner) logSuppressed(reconciliations []ReconciliationRow, views map[s
 	for i := range reconciliations {
 		rec := &reconciliations[i]
 		view := views[rec.Path]
-		if rec.ReconciliationKind == ReconcileNoop || view == nil || !plannerSuppressesUnavailableTruth(&view.TruthStatus) {
+		if rec.ReconciliationKind == ReconcileNoop || view == nil || !view.TruthStatus.SuppressesStructuralActions() {
 			continue
 		}
 		suppressed++

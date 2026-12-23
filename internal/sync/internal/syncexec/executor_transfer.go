@@ -388,7 +388,7 @@ func isRemoteTruthMovedOn(err error) bool {
 // failure is about. A stale precondition OneDrive's answer proved is a
 // remote-write precondition, as a remote delete's or move's post-preflight
 // 412 is; one the source check proved (the file changed while it was read)
-// is a local-read one. Both were counted as local-read before.
+// is a local-read one.
 func uploadTransferFailureCapability(err error) syncdomain.PermissionCapability {
 	switch {
 	case errors.Is(err, syncdomain.ErrActionPreconditionChanged) && isRemoteTruthMovedOn(err):

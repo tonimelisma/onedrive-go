@@ -82,9 +82,8 @@ type HashRequest struct {
 
 // localWatchState is the single mutable owner for one LocalObserver watch
 // session. The surrounding LocalObserver keeps immutable dependencies and
-// long-lived configuration; timer queues, scope generations, watch
-// registrations, and collision caches stay grouped here so watch-mode state
-// does not sprawl across unrelated fields.
+// long-lived configuration; the timers and the
+// watch registrations stay grouped here.
 type localWatchState struct {
 	// Write coalescing fields. Single watch-loop owner.
 	PendingTimers map[string]syncdomain.SyncTimer // per-path timers; watchLoop-only (no mutex needed)
@@ -464,9 +463,6 @@ type LocalObserver struct {
 	// scanLog holds the running full scan's counts and what earlier scans of
 	// this observer already logged (scan_log.go).
 	scanLog scanLog
-	// watchIdentityLookup caches the identity index the watch handlers use
-	// to recognize a synced item renamed to a skipped name; rebuilt every
-	// watchIdentityIndexMaxAge. Touched only by the goroutine running Watch.
 	// mountBoundaryFlags are the folders recorded as crossed mount points:
 	// set by the engine before a scan, and by the watch runtime after each
 	// snapshot it commits (ReplaceMountBoundaryFlags). A scan reads the set once,
@@ -726,7 +722,7 @@ func (o *LocalObserver) TrySendLocalTruthSuspect(ctx context.Context, reason str
 func (o *LocalObserver) TrySendFullLocalSnapshot(ctx context.Context, result ScanResult) {
 	o.TrySendLocalObservationBatch(ctx, &LocalObservation{
 		Kind:          LocalSnapshot,
-		Rows:          BuildLocalStateRows(result),
+		Rows:          result.Rows,
 		Findings:      result.Skipped,
 		CrossedMounts: result.CrossedMounts,
 	})
@@ -979,11 +975,8 @@ func (o *LocalObserver) EffectiveSafetyScanInterval() time.Duration {
 }
 
 // cancelPendingTimers stops and clears all pending write coalesce timers.
-// Called on watchLoop exit to prevent timer callbacks sending to a closed channel.
-//
-// Deleting map entries during range iteration is safe in Go — the spec
-// guarantees that entries added during iteration may or may not be visited,
-// and deletion of unvisited entries is well-defined. See go.dev/ref/spec#For_range.
+// Called on watchLoop exit, after which nothing reads the hash requests a
+// timer would send.
 func (o *LocalObserver) cancelPendingTimers() {
 	for path, timer := range o.PendingTimers {
 		timer.Stop()
