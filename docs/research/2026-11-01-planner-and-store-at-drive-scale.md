@@ -11,7 +11,7 @@ development host. The incident, Graph and naming findings of those analyses are 
 - [live-incidents.md](../reference/live-incidents.md): the 0-byte placeholder incident;
 - [graph-api-quirks.md](../reference/graph-api-quirks.md): the upload session's eTag move, name collation and path limits;
 - [sync-planning.md](../design/sync-planning.md): the fail-closed decision table;
-- [rearchitecture-candidates.md](../reference/rearchitecture-candidates.md): the rejected identity-keyed planner.
+- [2026-10-25-rearchitecture-candidates.md](2026-10-25-rearchitecture-candidates.md): the rejected identity-keyed planner.
 
 The work these numbers point to is tracked in [#1063](https://github.com/tonimelisma/onedrive-go/issues/1063) (publication),
 [#1064](https://github.com/tonimelisma/onedrive-go/issues/1064) (prepared statements),

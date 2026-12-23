@@ -2,7 +2,7 @@
 
 - Status: accepted
 - Date: 2026-11-28
-- Recorded from: [sync-planning.md](../design/sync-planning.md); [rearchitecture-candidates.md](../reference/rearchitecture-candidates.md)
+- Recorded from: [sync-planning.md](../design/sync-planning.md); [2026-10-25-rearchitecture-candidates.md](../research/2026-10-25-rearchitecture-candidates.md)
 
 ## Context and problem
 
