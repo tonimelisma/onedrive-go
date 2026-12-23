@@ -44,6 +44,11 @@ type TransferManager struct {
 	// Injected via WithDiskCheck to allow testing without real statfs calls.
 	diskAvailableFunc func(string) (uint64, error)
 
+	// inodesExhausted says whether the filesystem that holds a folder has no
+	// free inodes, which tells a full disk's two causes apart. A field so
+	// tests need no such disk.
+	inodesExhausted func(dir string) bool
+
 	// diskCheckFailureWarned is set once the first failed disk-space check
 	// has been warned about, so a persistent statfs failure does not warn on
 	// every download. Atomic because concurrent workers share one manager.
@@ -115,13 +120,14 @@ func NewTransferManager(
 	dl Downloader, ul Uploader, store *SessionStore, logger *slog.Logger, opts ...Option,
 ) *TransferManager {
 	tm := &TransferManager{
-		downloads:    dl,
-		uploads:      ul,
-		sessionStore: store,
-		logger:       logger,
-		hashFunc:     ComputeQuickXorHashContext,
-		syncFile:     (*os.File).Sync,
-		now:          time.Now,
+		downloads:       dl,
+		uploads:         ul,
+		sessionStore:    store,
+		logger:          logger,
+		hashFunc:        ComputeQuickXorHashContext,
+		syncFile:        (*os.File).Sync,
+		now:             time.Now,
+		inodesExhausted: inodesExhausted,
 	}
 
 	for _, opt := range opts {

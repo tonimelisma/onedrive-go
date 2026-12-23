@@ -255,7 +255,11 @@ func (tm *TransferManager) DownloadToFile(
 ) (*DownloadResult, error) {
 	result, err := tm.downloadToFile(ctx, driveID, itemID, targetPath, opts)
 	if err != nil {
-		return nil, wrapLocalWriteError(filepath.Dir(targetPath), err)
+		return nil, wrapLocalWriteError(err, func() bool {
+			// Sync names the target from its folder, not from the process's.
+			absTarget, absErr := opts.target().Abs(targetPath)
+			return absErr == nil && tm.inodesExhausted(filepath.Dir(absTarget))
+		})
 	}
 
 	return result, nil

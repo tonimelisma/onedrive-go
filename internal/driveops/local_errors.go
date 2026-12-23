@@ -3,7 +3,6 @@ package driveops
 import (
 	"errors"
 	"fmt"
-	"os"
 	"syscall"
 
 	"github.com/tonimelisma/onedrive-go/internal/graph"
@@ -83,9 +82,9 @@ func ClassifyLocalError(err error) LocalErrorKind {
 // ErrDiskFull (and users reading the message) see a full disk rather than a
 // raw "no space left on device". An exhausted inode table also returns
 // ENOSPC while bytes remain free, which the min_free_space pre-check cannot
-// see; statfs tells the two apart. dir is the directory the write targeted.
+// see; noInodes tells the two apart, and is asked only then.
 // Other errors are returned unchanged.
-func wrapLocalWriteError(dir string, err error) error {
+func wrapLocalWriteError(err error, noInodes func() bool) error {
 	if err == nil || errors.Is(err, ErrDiskFull) {
 		return err
 	}
@@ -94,7 +93,7 @@ func wrapLocalWriteError(dir string, err error) error {
 	case errors.Is(err, syscall.EDQUOT):
 		return fmt.Errorf("%w: your disk quota on this computer is used up: %w", ErrDiskFull, err)
 	case errors.Is(err, syscall.ENOSPC):
-		if inodesExhausted(dir) {
+		if noInodes() {
 			return fmt.Errorf("%w: the filesystem has no free inodes (too many files) although bytes are free: %w",
 				ErrDiskFull, err)
 		}
@@ -109,10 +108,6 @@ func wrapLocalWriteError(dir string, err error) error {
 // zero total, which is not exhaustion. A statfs failure reports false: the
 // caller still says the disk is full, just without naming inodes.
 func inodesExhausted(dir string) bool {
-	if dir == "" {
-		dir = string(os.PathSeparator)
-	}
-
 	free, total, err := inodeCounts(dir)
 	return err == nil && total > 0 && free == 0
 }
