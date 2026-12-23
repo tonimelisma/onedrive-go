@@ -640,7 +640,11 @@ first content byte is sent. One rule holds for a row's whole life: it ends
 at the first moment its file can no longer receive this client's upload, and
 no remote change is ever swallowed, and no item adopted, because a row
 exists. The comment block at the top of `store_pending_creates.go` lists
-every way a row is written and every way it ends. The intent is what
+every way a row is written and every way it ends. A removed shared folder's
+store is the one that is deleted with rows left in it: `ReadUnfinishedCreates`
+names the empty files they stand for first, and leaves out a file that was
+empty here too, whose empty file on OneDrive may be the whole file
+(`TestReadUnfinishedCreates`). The intent is what
 survives a process dying with the creating request in flight (live,
 2026-11-01: OneDrive created the empty
 item two seconds after the kill, so no hook recorded it): an empty file

@@ -133,7 +133,9 @@ func CloneShortcutRootIdentity(identity *ShortcutRootIdentity) *ShortcutRootIden
 type ShortcutChildCleanupCommand struct {
 	ChildMountID string
 	LocalRoot    string
-	AckRef       ShortcutChildAckRef
+	// RemoteDriveID is the drive that holds the shared folder.
+	RemoteDriveID string
+	AckRef        ShortcutChildAckRef
 }
 
 // ShortcutChildAckHandle is the live-parent acknowledgement capability that

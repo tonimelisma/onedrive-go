@@ -1,7 +1,9 @@
 package multisync
 
 import (
+	"cmp"
 	"context"
+	"fmt"
 	"log/slog"
 	"net"
 	gosync "sync"
@@ -211,7 +213,6 @@ func NewOrchestrator(cfg *OrchestratorConfig) *Orchestrator {
 		logger:          cfg.Logger,
 		perfRuntime:     perf.NewRuntime(cfg.PerfParent),
 		controlTimeouts: defaultControlTimeouts(),
-		artifactCleanup: newShortcutChildArtifactCleanupExecutor(cfg.Logger, cfg.DataDir),
 		reconcileTicks: func(interval time.Duration) (<-chan time.Time, func()) {
 			if interval <= 0 {
 				return nil, func() {}
@@ -224,11 +225,30 @@ func NewOrchestrator(cfg *OrchestratorConfig) *Orchestrator {
 		restartTimer:   newOneShotTimer,
 		retireTimer:    newOneShotTimer,
 	}
+	o.artifactCleanup = newShortcutChildArtifactCleanupExecutor(cfg.Logger, cfg.DataDir, o.connectSharedFolder)
 	// The heartbeat reads the orchestrator's clock at each use, so a test
 	// that sets o.now before RunWatch drives it too.
 	o.heartbeat = newLoopHeartbeat(func() time.Time { return o.clockNow() })
 
 	return o
+}
+
+// connectSharedFolder signs in, with the account of the drive parentID, to the
+// drive remoteDriveID that holds a folder shared with it.
+func (o *Orchestrator) connectSharedFolder(parentID mountID, remoteDriveID driveid.ID) (*driveops.Session, error) {
+	for i := range o.cfg.StandaloneMounts {
+		mount := &o.cfg.StandaloneMounts[i]
+		if mountID(mount.CanonicalID.String()) == parentID {
+			//nolint:wrapcheck // the caller says what it connects for
+			return o.cfg.Runtime.SyncSession(&driveops.MountSessionConfig{
+				TokenOwnerCanonical: mount.TokenOwnerCanonical,
+				DriveID:             remoteDriveID,
+				AccountEmail:        cmp.Or(mount.AccountEmail, mount.TokenOwnerCanonical.Email()),
+			})
+		}
+	}
+
+	return nil, fmt.Errorf("drive %s is not set up", parentID)
 }
 
 func newIntervalTicker(interval time.Duration) (<-chan time.Time, func()) {

@@ -24,6 +24,8 @@ type shortcutChildArtifactCleanup struct {
 	namespaceID string
 	ackRef      syncshortcut.ShortcutChildAckRef
 	localRoot   string
+	// remoteDriveID is the drive that holds the shared folder.
+	remoteDriveID driveid.ID
 }
 
 type shortcutChildArtifactCleanupSource string
@@ -39,6 +41,7 @@ const (
 	shortcutChildArtifactCleanupSetupFailure         shortcutChildArtifactCleanupFailureClass = "setup"
 	shortcutChildArtifactCleanupStateArtifactFailure shortcutChildArtifactCleanupFailureClass = "state_artifact"
 	shortcutChildArtifactCleanupUploadSessionFailure shortcutChildArtifactCleanupFailureClass = "upload_session"
+	shortcutChildArtifactCleanupRemoteFileFailure    shortcutChildArtifactCleanupFailureClass = "remote_file"
 	shortcutChildArtifactCleanupParentAckFailure     shortcutChildArtifactCleanupFailureClass = "parent_ack"
 )
 
@@ -123,6 +126,10 @@ func classifiedShortcutChildCleanupError(
 type shortcutChildArtifactScope struct {
 	mountID   string
 	localRoot string
+	// parentID and remoteDriveID are the drive the shared folder was synced
+	// in, whose account it is reached with, and the drive that holds it.
+	parentID      mountID
+	remoteDriveID driveid.ID
 }
 
 type shortcutChildArtifactCleanupExecutor struct {
@@ -130,13 +137,19 @@ type shortcutChildArtifactCleanupExecutor struct {
 	logger               *slog.Logger
 	remove               func(string) error
 	deleteUploadSessions func(string, string) error
+	// connect signs in to the drive that holds the shared folder.
+	connect func(parentID mountID, remoteDriveID driveid.ID) (*driveops.Session, error)
 }
 
-func newShortcutChildArtifactCleanupExecutor(logger *slog.Logger, dataDir string) shortcutChildArtifactCleanupExecutor {
+func newShortcutChildArtifactCleanupExecutor(
+	logger *slog.Logger, dataDir string,
+	connect func(parentID mountID, remoteDriveID driveid.ID) (*driveops.Session, error),
+) shortcutChildArtifactCleanupExecutor {
 	return shortcutChildArtifactCleanupExecutor{
 		dataDir: dataDir,
 		logger:  logger,
 		remove:  localpath.Remove,
+		connect: connect,
 		deleteUploadSessions: func(childMountID string, localRoot string) error {
 			sessionStore := driveops.NewSessionStore(dataDir, logger)
 			deleted, err := sessionStore.DeleteForScope(childMountID, localRoot)
@@ -178,10 +191,11 @@ func shortcutChildArtifactCleanups(
 				return nil, fmt.Errorf("parent cleanup request for child mount %s is missing child local root", childMountID)
 			}
 			cleanups = append(cleanups, shortcutChildArtifactCleanup{
-				mountID:     childMountID,
-				namespaceID: namespaceID,
-				ackRef:      request.AckRef,
-				localRoot:   request.LocalRoot,
+				mountID:       childMountID,
+				namespaceID:   namespaceID,
+				ackRef:        request.AckRef,
+				localRoot:     request.LocalRoot,
+				remoteDriveID: driveid.New(request.RemoteDriveID),
 			})
 		}
 	}
@@ -222,7 +236,10 @@ func (o *Orchestrator) purgeAndAcknowledgeShortcutChildArtifacts(
 	var errs []error
 	purged := make([]shortcutChildArtifactCleanup, 0, len(cleanups))
 	for _, cleanup := range cleanups {
-		scope := shortcutChildArtifactScope{mountID: cleanup.mountID, localRoot: cleanup.localRoot}
+		scope := shortcutChildArtifactScope{
+			mountID: cleanup.mountID, localRoot: cleanup.localRoot,
+			parentID: mountID(cleanup.namespaceID), remoteDriveID: cleanup.remoteDriveID,
+		}
 		o.debugArtifactCleanup("cleaning up a removed shortcut", cleanup,
 			slog.String("source", string(source)))
 		if err := o.artifactCleanup.purge(ctx, scope); err != nil {
@@ -398,8 +415,14 @@ func (e shortcutChildArtifactCleanupExecutor) handOverShortcutChildTrash(childMo
 // trash (handOverShortcutChildTrash). A hand-over that fails stops the purge
 // before anything else of the child is removed and fails it as a remaining
 // state artifact, so the parent publishes the cleanup again: the purge never
-// deletes a trash entry and never leaves a trash that no command reaches. A
-// child mount has no catalog record: the catalog holds only canonical drive
+// deletes a trash entry and never leaves a trash that no command reaches.
+//
+// Before the state goes, the empty files its unfinished uploads left with the
+// people who share the folder are removed (syncengine.RemoveUnfinishedCreates):
+// nothing else says whose they are. A failure there keeps the state for the
+// next attempt, too.
+//
+// A child mount has no catalog record: the catalog holds only canonical drive
 // IDs, which a child mount ID is not.
 //
 // purge holds the child's store lock for the whole cleanup
@@ -456,6 +479,16 @@ func (e shortcutChildArtifactCleanupExecutor) purge(
 			shortcutChildArtifactCleanupStateArtifactFailure,
 			"keep its trash",
 			handOverErr,
+		)
+	}
+
+	if createErr := syncengine.RemoveUnfinishedCreates(ctx, statePath, func() (*driveops.Session, error) {
+		return e.connect(scope.parentID, scope.remoteDriveID)
+	}, e.logger); createErr != nil {
+		return classifiedShortcutChildCleanupError(
+			shortcutChildArtifactCleanupRemoteFileFailure,
+			"clean up its unfinished uploads",
+			createErr,
 		)
 	}
 

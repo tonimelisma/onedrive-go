@@ -700,7 +700,7 @@ func (e *Executor) resolveCreateConflict(
 	}
 
 	name := filepath.Base(action.Path)
-	children, listErr := e.childrenHoldingName(ctx, driveID, parentID, name)
+	children, listErr := childrenHoldingName(ctx, e.items, driveID, parentID, name)
 	if listErr != nil {
 		return nil, priorIntent, fmt.Errorf("resolving the refused create of %s: %w", action.Path, listErr)
 	}
@@ -747,8 +747,10 @@ func (e *Executor) logRefusedCreate(
 // that only shares the stored form (namekey.Twin) is in neither answer, and
 // was never the wanted item. A large folder thus costs one request per
 // refused create instead of every page. Any other failed read is the error.
-func (e *Executor) childrenHoldingName(ctx context.Context, driveID driveid.ID, parentID, name string) ([]graph.Item, error) {
-	item, err := e.items.GetChildByName(ctx, driveID, parentID, name)
+func childrenHoldingName(
+	ctx context.Context, items childReader, driveID driveid.ID, parentID, name string,
+) ([]graph.Item, error) {
+	item, err := items.GetChildByName(ctx, driveID, parentID, name)
 	switch {
 	case err == nil:
 		return []graph.Item{*item}, nil
@@ -757,7 +759,7 @@ func (e *Executor) childrenHoldingName(ctx context.Context, driveID driveid.ID, 
 	}
 
 	seek := graph.NewNameSeek(name)
-	if err := e.items.ListChildrenPages(ctx, driveID, parentID, seek.Visit); err != nil {
+	if err := items.ListChildrenPages(ctx, driveID, parentID, seek.Visit); err != nil {
 		return nil, fmt.Errorf("listing its folder: %w", err)
 	}
 

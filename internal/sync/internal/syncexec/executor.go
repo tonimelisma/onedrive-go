@@ -21,16 +21,20 @@ import (
 // Distinct from StrRoot in types.go which serializes the ItemTypeRoot enum.
 const GraphRootID = "root"
 
+// childReader looks one name up in a folder: the one read first, the listing
+// a page at a time only when the read cannot settle it, so a lookup does not
+// cost every page of a large folder.
+type childReader interface {
+	GetChildByName(ctx context.Context, driveID driveid.ID, parentID, name string) (*graph.Item, error)
+	ListChildrenPages(ctx context.Context, driveID driveid.ID, parentID string, visit graph.ChildrenPageFunc) error
+}
+
 // ItemClient is the Graph item calls the executor makes: the reads that
 // resolve a parent's child and the conditional writes an action performs.
 type ItemClient interface {
 	GetItem(ctx context.Context, driveID driveid.ID, itemID string) (*graph.Item, error)
 	ListChildren(ctx context.Context, driveID driveid.ID, parentID string) ([]graph.Item, error)
-	// GetChildByName and ListChildrenPages look one name up in a folder: the
-	// one read first, the listing a page at a time only when the read cannot
-	// settle it, so a lookup does not cost every page of a large folder.
-	GetChildByName(ctx context.Context, driveID driveid.ID, parentID, name string) (*graph.Item, error)
-	ListChildrenPages(ctx context.Context, driveID driveid.ID, parentID string, visit graph.ChildrenPageFunc) error
+	childReader
 	CreateFolder(ctx context.Context, driveID driveid.ID, parentID, name string) (*graph.Item, error)
 	MoveItemIfMatch(
 		ctx context.Context, driveID driveid.ID, itemID, newParentID, newName string, opts graph.MoveOptions,
@@ -439,7 +443,7 @@ func (e *Executor) resolvedParentIDForOutcome(action *syncdomain.Action, item *g
 func (e *Executor) adoptExistingRemoteFolder(
 	ctx context.Context, driveID driveid.ID, parentID, name string, conflictErr error,
 ) (*graph.Item, error) {
-	children, err := e.childrenHoldingName(ctx, driveID, parentID, name)
+	children, err := childrenHoldingName(ctx, e.items, driveID, parentID, name)
 	if err != nil {
 		return nil, fmt.Errorf("resolving the refused create of folder %s: %w", name, err)
 	}

@@ -78,7 +78,10 @@ import (
 //     it), where this engine plans nothing;
 //   - in watch mode, an intent whose file is gone once a remote poll that
 //     began after the last create attempt at its path ended has been applied
-//     (DropGoneCreateIntentsAt, watchCreateAttempts).
+//     (DropGoneCreateIntentsAt, watchCreateAttempts);
+//   - the end of its store: when a removed shared folder's store is deleted,
+//     the empty files its rows stand for are removed first
+//     (ReadUnfinishedCreates).
 //
 // The item ID and its emptiness identify the placeholder, not its creation
 // eTag: opening and then canceling an upload session on the empty item moves
@@ -681,6 +684,61 @@ func localStateIsEmptyAtTx(ctx context.Context, tx sqlTxRunner, path string) (bo
 // there is none.
 func (s *SyncStore) PendingCreateAt(ctx context.Context, path string) (pending syncdomain.PendingCreate, found bool, err error) {
 	return scanPendingCreate(s.db.QueryRowContext(ctx, sqlSelectPendingCreate+` WHERE path = ?`, path))
+}
+
+// sqlListUnfinishedCreates are the creates whose file here is not an empty
+// one and whose item on OneDrive may still hold nothing: an item the baseline
+// does not hold with content (a pass that saw the empty item recorded it as
+// synced empty content), or an intent at a path the baseline does not hold
+// (it is no leftover of an empty file that was synced there).
+const sqlListUnfinishedCreates = `SELECT p.path, p.item_id, p.parent_id, p.intended_at
+	FROM pending_creates p
+	WHERE NOT EXISTS (SELECT 1 FROM local_state l
+		WHERE l.path = p.path AND l.item_type = 'file' AND COALESCE(l.size, 0) = 0)
+	AND NOT EXISTS (SELECT 1 FROM baseline b
+		WHERE CASE WHEN p.item_id = '' THEN b.path = p.path
+			ELSE b.item_id = p.item_id AND b.remote_size IS NOT 0 END)
+	ORDER BY p.path`
+
+// ReadUnfinishedCreates returns the creates the store at dbPath records whose
+// file on OneDrive can still be the empty item the create made and never
+// filled, read without opening the store for writing. A create whose file
+// here was empty as last scanned is left out: its empty file on OneDrive may
+// be the whole file. One whose file is gone here is not: the next pass would
+// have deleted it on OneDrive. A store that does not exist has none.
+func ReadUnfinishedCreates(
+	ctx context.Context, dbPath string, logger *slog.Logger,
+) ([]syncdomain.PendingCreate, error) {
+	exists, err := StateDBFamilyExists(dbPath)
+	if err != nil || !exists {
+		return nil, err
+	}
+
+	return readWithInspector(ctx, dbPath, logger, func(i *storeInspector) ([]syncdomain.PendingCreate, error) {
+		return listUnfinishedCreates(ctx, i.db)
+	})
+}
+
+func listUnfinishedCreates(ctx context.Context, db *sql.DB) ([]syncdomain.PendingCreate, error) {
+	rows, err := db.QueryContext(ctx, sqlListUnfinishedCreates)
+	if err != nil {
+		return nil, fmt.Errorf("syncstore: listing unfinished creates: %w", err)
+	}
+	defer rows.Close() //nolint:errcheck // read-only cursor; iteration errors are reported by rows.Err
+
+	var creates []syncdomain.PendingCreate
+	for rows.Next() {
+		var create syncdomain.PendingCreate
+		if err := rows.Scan(&create.Path, &create.ItemID, &create.ParentID, &create.IntendedAt); err != nil {
+			return nil, fmt.Errorf("syncstore: reading an unfinished create: %w", err)
+		}
+		creates = append(creates, create)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("syncstore: listing unfinished creates: %w", err)
+	}
+
+	return creates, nil
 }
 
 const sqlSelectPendingCreate = `SELECT item_id, path, parent_id, intended_at
