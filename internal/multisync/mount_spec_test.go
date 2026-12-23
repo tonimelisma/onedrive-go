@@ -203,6 +203,34 @@ func TestEngineMountConfigForMount_UsesMountOwnedFields(t *testing.T) {
 	assert.Equal(t, int64(3*1024*1024), cfg.MinFreeSpace)
 }
 
+// A shared folder of a personal account lives on a personal drive, so it takes
+// the names that drive takes: yarn.lock in one was held back as an invalid
+// name, while the same file beside the folder synced.
+//
+// Validates: R-2.11.2
+func TestEngineMountConfigForMount_ASharedFolderHasItsAccountsNameRules(t *testing.T) {
+	t.Setenv("XDG_DATA_HOME", t.TempDir())
+	for _, tc := range []struct {
+		drive    string
+		personal bool
+	}{
+		{drive: "personal:owner@example.com", personal: true},
+		{drive: "business:owner@example.com", personal: false},
+	} {
+		parent := testStandaloneMount(t, tc.drive, "Parent")
+		work, err := buildRuntimeWork([]StandaloneMountConfig{parent},
+			testParentSnapshots(&parent, testPublishedShortcutChild(t)), t.TempDir())
+		require.NoError(t, err)
+		require.Len(t, work.Mounts, 2)
+
+		for _, mount := range work.Mounts {
+			cfg, cfgErr := engineMountConfigForMount(mount, t.TempDir())
+			require.NoError(t, cfgErr)
+			assert.Equal(t, tc.personal, cfg.LocalRules.PersonalNameRules, "%s in %s", mount.projectionKind(), tc.drive)
+		}
+	}
+}
+
 // Validates: R-2.8.1, R-6.4.12
 func TestBuildRuntimeWork_AddsChildProjectionAfterParent(t *testing.T) {
 	t.Setenv("XDG_DATA_HOME", t.TempDir())

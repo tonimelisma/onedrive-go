@@ -91,7 +91,6 @@ type parentMountRuntime struct {
 	canonicalID               driveid.CanonicalID
 	driveType                 string
 	rejectSharePointRootForms bool
-	personalNameRules         bool
 	childWorkSink             syncshortcut.ShortcutChildWorkSink
 }
 
@@ -333,7 +332,6 @@ func buildStandaloneMountSpec(cfg *StandaloneMountConfig) (*mountSpec, error) {
 		canonicalID:               cfg.CanonicalID,
 		driveType:                 cfg.CanonicalID.DriveType(),
 		rejectSharePointRootForms: cfg.CanonicalID.IsSharePoint(),
-		personalNameRules:         cfg.CanonicalID.IsPersonal(),
 	}}, nil
 }
 
@@ -477,10 +475,6 @@ func (m *mountSpec) parentDriveType() string {
 
 func (m *mountSpec) rejectSharePointRootForms() bool {
 	return m != nil && m.parent != nil && m.parent.rejectSharePointRootForms
-}
-
-func (m *mountSpec) personalNameRules() bool {
-	return m != nil && m.parent != nil && m.parent.personalNameRules
 }
 
 func (m *mountSpec) shortcutChildWorkSink() syncshortcut.ShortcutChildWorkSink {

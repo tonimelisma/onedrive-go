@@ -35,7 +35,9 @@ func engineMountConfigForMount(mount *mountSpec, dataDir string) (*syncengine.En
 		EnableWebsocket:        mount.enableWebsocket(),
 		LocalRules: syncdomain.LocalObservationRules{
 			RejectSharePointRootForms: mount.rejectSharePointRootForms(),
-			PersonalNameRules:         mount.personalNameRules(),
+			// Whose sign-in the mount uses decides: a personal account's
+			// shared folders are on personal drives too.
+			PersonalNameRules: mount.tokenOwnerCanonical().IsPersonal(),
 		},
 		ShortcutNamespaceID:   mount.id().String(),
 		ShortcutChildWorkSink: mount.shortcutChildWorkSink(),
