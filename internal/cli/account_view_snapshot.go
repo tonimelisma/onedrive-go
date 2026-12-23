@@ -173,16 +173,15 @@ func loadDriveListSnapshot(
 	}
 	discoveryFailed := []func(){
 		func() {
-			for _, tokenCID := range accountIDs(viewSnapshot.Accounts) {
+			for i := range viewSnapshot.Accounts {
 				discoveredDegraded = append(discoveredDegraded,
-					tokenDriveCatalogDegradedNotice(viewSnapshot.Accounts, tokenCID, logger))
+					degradedNotice(&viewSnapshot.Accounts[i], driveCatalogUnavailableReason))
 			}
 		},
 		func() {
 			for i := range viewSnapshot.Accounts {
-				entry := &viewSnapshot.Accounts[i]
 				sharedDiscovery.AccountsDegraded = append(sharedDiscovery.AccountsDegraded,
-					sharedDiscoveryDegradedNotice(entry.Email, entry.DisplayName, entry.DriveType))
+					degradedNotice(&viewSnapshot.Accounts[i], sharedDiscoveryUnavailableReason))
 			}
 		},
 	}

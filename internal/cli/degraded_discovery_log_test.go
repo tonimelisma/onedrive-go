@@ -46,8 +46,7 @@ func TestDiscoverAccessibleDrives_LogsQuirkRetryEvidenceWhenDriveDiscoveryDegrad
 			},
 		},
 		config.DefaultConfig(),
-		nil,
-		driveid.MustCanonicalID("personal:user@example.com"),
+		testAccountView("personal:user@example.com"),
 		logger,
 	)
 
@@ -103,8 +102,7 @@ func TestDriveCatalogDegradationLogging_UsesSameStructuredEvidenceAcrossCallers(
 			},
 		},
 		config.DefaultConfig(),
-		nil,
-		driveid.MustCanonicalID("personal:user@example.com"),
+		testAccountView("personal:user@example.com"),
 		driveListLogger,
 	)
 	require.Len(t, entries, 1)

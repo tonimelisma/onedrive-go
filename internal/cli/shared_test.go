@@ -278,7 +278,7 @@ func TestPrintSharedText_ExplainsRetryableOwnerIdentityGapAndShowsDegradedSectio
 		ModifiedAt:          "2024-01-01T00:00:00Z",
 		OwnerIdentityStatus: sharedOwnerIdentityStatusUnavailableRetryable,
 	}}, nil, []accountDegradedNotice{
-		sharedDiscoveryDegradedNotice("user@example.com", "User", driveid.DriveTypePersonal),
+		degradedNotice(&accountView{Email: "user@example.com", DisplayName: "User", DriveType: driveid.DriveTypePersonal}, sharedDiscoveryUnavailableReason),
 	})
 	require.NoError(t, err)
 

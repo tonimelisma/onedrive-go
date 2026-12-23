@@ -254,17 +254,17 @@ func TestMergeAuthRequirements_PrefersExistingFieldsAndSorts(t *testing.T) {
 
 	merged := mergeAuthRequirements(
 		[]accountAuthRequirement{
-			authRequirement("b@example.com", "", "business", 0, authstate.Health{
+			authRequirement(&accountView{Email: "b@example.com", DriveType: "business"}, authstate.Health{
 				Reason: authstate.ReasonMissingLogin,
 				Action: authstate.PresentationForReason(authstate.ReasonMissingLogin).Action,
 			}),
-			authRequirement("a@example.com", "Alpha", "personal", 1, authstate.Health{
+			authRequirement(&accountView{Email: "a@example.com", DisplayName: "Alpha", DriveType: "personal", StateDBCount: 1}, authstate.Health{
 				Reason: authstate.ReasonSyncAuthRejected,
 				Action: authstate.PresentationForReason(authstate.ReasonSyncAuthRejected).Action,
 			}),
 		},
 		[]accountAuthRequirement{
-			authRequirement("b@example.com", "Bravo", "business", 2, authstate.Health{
+			authRequirement(&accountView{Email: "b@example.com", DisplayName: "Bravo", DriveType: "business", StateDBCount: 2}, authstate.Health{
 				Reason: authstate.ReasonInvalidSavedLogin,
 				Action: authstate.PresentationForReason(authstate.ReasonInvalidSavedLogin).Action,
 			}),
@@ -291,13 +291,13 @@ func TestMergeAuthRequirements_KeepsTwoAccountsAtOneAddressApart(t *testing.T) {
 
 	merged := mergeAuthRequirements(
 		[]accountAuthRequirement{
-			authRequirement("b@example.com", "", "personal", 0, authstate.Health{
+			authRequirement(&accountView{Email: "b@example.com", DriveType: "personal"}, authstate.Health{
 				Reason: authstate.ReasonMissingLogin,
 				Action: authstate.PresentationForReason(authstate.ReasonMissingLogin).Action,
 			}),
 		},
 		[]accountAuthRequirement{
-			authRequirement("b@example.com", "Bravo", "business", 1, authstate.Health{
+			authRequirement(&accountView{Email: "b@example.com", DisplayName: "Bravo", DriveType: "business", StateDBCount: 1}, authstate.Health{
 				Reason: authstate.ReasonInvalidSavedLogin,
 				Action: authstate.PresentationForReason(authstate.ReasonInvalidSavedLogin).Action,
 			}),

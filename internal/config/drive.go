@@ -415,27 +415,9 @@ func syncDirNames(cfg *Config, catalog *Catalog, cid driveid.CanonicalID) (orgNa
 	return accountNames(catalog, cid)
 }
 
-// ResolveAccountNames returns org_name and display_name for a drive's parent
-// account using the catalog account record. Returns empty strings if the
-// account record is unavailable.
-func ResolveAccountNames(cid driveid.CanonicalID, logger *slog.Logger) (orgName, displayName string) {
-	if accountCIDForDrive(cid).IsZero() {
-		return "", ""
-	}
-
-	catalog, err := LoadCatalog()
-	if err != nil {
-		logger.Debug("could not load catalog account for names",
-			"canonical_id", cid.String(), "error", err)
-
-		return "", ""
-	}
-
-	return accountNames(catalog, cid)
-}
-
-// accountNames is ResolveAccountNames over a catalog already in hand (nil for
-// none).
+// accountNames returns the organization's and the account holder's name on the
+// catalog record of a drive's account, "" for what it does not hold. catalog
+// is nil for none.
 func accountNames(catalog *Catalog, cid driveid.CanonicalID) (orgName, displayName string) {
 	account, found := catalog.AccountByCanonicalID(accountCIDForDrive(cid))
 	if !found {

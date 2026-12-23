@@ -333,7 +333,7 @@ func TestBuildConfiguredDriveEntries_ExplicitDisplayName(t *testing.T) {
 func TestPrintDriveListText_IncludesDegradedSection(t *testing.T) {
 	var buf bytes.Buffer
 	require.NoError(t, printDriveListText(&buf, nil, nil, nil, []accountDegradedNotice{
-		driveCatalogDegradedNotice("user@example.com", "Test User", driveid.DriveTypePersonal),
+		degradedNotice(&accountView{Email: "user@example.com", DisplayName: "Test User", DriveType: driveid.DriveTypePersonal}, driveCatalogUnavailableReason),
 	}))
 
 	output := buf.String()
@@ -357,6 +357,13 @@ func (f fakeAccessibleDriveClient) PrimaryDrive(context.Context) (*graph.Drive, 
 	return f.primary, f.primaryErr
 }
 
+// testAccountView is the view of the account canonicalID names.
+func testAccountView(canonicalID string) *accountView {
+	cid := driveid.MustCanonicalID(canonicalID)
+
+	return &accountView{AccountCanonicalID: cid, Email: cid.Email(), DriveType: cid.DriveType()}
+}
+
 func TestDiscoverAccessibleDrives_DegradesToPrimaryDrive(t *testing.T) {
 	cfg := config.DefaultConfig()
 	entries, authRequired, degraded := discoverAccessibleDrives(
@@ -370,8 +377,7 @@ func TestDiscoverAccessibleDrives_DegradesToPrimaryDrive(t *testing.T) {
 			},
 		},
 		cfg,
-		nil,
-		driveid.MustCanonicalID("personal:user@example.com"),
+		testAccountView("personal:user@example.com"),
 		testDriveLogger(t),
 	)
 	require.Empty(t, authRequired)
@@ -395,8 +401,7 @@ func TestDiscoverAccessibleDrives_DegradesWithoutPrimaryDrive(t *testing.T) {
 			primaryErr: graph.ErrForbidden,
 		},
 		config.DefaultConfig(),
-		nil,
-		driveid.MustCanonicalID("personal:user@example.com"),
+		testAccountView("personal:user@example.com"),
 		testDriveLogger(t),
 	)
 	require.Empty(t, authRequired)
@@ -418,8 +423,7 @@ func TestDiscoverAccessibleDrives_AnExpiredLoginIsReportedAsExpired(t *testing.T
 			drivesErr: fmt.Errorf("refreshing access token: %w: %w", graph.ErrLoginExpired, graph.ErrUnauthorized),
 		},
 		config.DefaultConfig(),
-		nil,
-		driveid.MustCanonicalID("personal:user@example.com"),
+		testAccountView("personal:user@example.com"),
 		testDriveLogger(t),
 	)
 
@@ -434,8 +438,7 @@ func TestDiscoverAccessibleDrives_UnauthorizedReturnsAuthRequired(t *testing.T) 
 			drivesErr: graph.ErrUnauthorized,
 		},
 		config.DefaultConfig(),
-		nil,
-		driveid.MustCanonicalID("business:user@contoso.com"),
+		testAccountView("business:user@contoso.com"),
 		testDriveLogger(t),
 	)
 	assert.Empty(t, entries)
@@ -766,17 +769,17 @@ func TestPrintDriveSearchJSON_EmptySlice(t *testing.T) {
 	assert.Equal(t, "[]", string(output["accounts_requiring_auth"]))
 }
 
-// --- searchableBusinessTokenIDs ---
+// --- searchableBusinessAccounts ---
 
-func TestSearchableBusinessTokenIDs_NoTokens(t *testing.T) {
+func TestSearchableBusinessAccounts_NoTokens(t *testing.T) {
 	setTestDriveHome(t)
 	views := loadDefaultAccountViews(t)
-	tokens := searchableBusinessTokenIDs(views, nil)
-	assert.Empty(t, tokens)
+	accounts := searchableBusinessAccounts(views, nil)
+	assert.Empty(t, accounts)
 }
 
 // Validates: R-3.3.9
-func TestSearchableBusinessTokenIDs_HasBusinessToken(t *testing.T) {
+func TestSearchableBusinessAccounts_HasBusinessToken(t *testing.T) {
 	setTestDriveHome(t)
 	dataDir := config.DefaultDataDir()
 	require.NoError(t, os.MkdirAll(dataDir, 0o700))
@@ -786,29 +789,29 @@ func TestSearchableBusinessTokenIDs_HasBusinessToken(t *testing.T) {
 	writeTestTokenFile(t, dataDir, "token_personal_user@example.com.json")
 
 	views := loadDefaultAccountViews(t)
-	tokens := searchableBusinessTokenIDs(views, nil)
-	require.Len(t, tokens, 1)
-	assert.Equal(t, "business:alice@contoso.com", tokens[0].String())
+	accounts := searchableBusinessAccounts(views, nil)
+	require.Len(t, accounts, 1)
+	assert.Equal(t, "business:alice@contoso.com", accounts[0].AccountCanonicalID.String())
 }
 
 // Validates: R-3.3.9
-func TestSearchableBusinessTokenIDs_FilterSelectsOne(t *testing.T) {
+func TestSearchableBusinessAccounts_FilterSelectsOne(t *testing.T) {
 	setTestDriveHome(t)
 	dataDir := config.DefaultDataDir()
 	require.NoError(t, os.MkdirAll(dataDir, 0o700))
 
-	// Two business tokens for different accounts.
+	// Two business accounts for different accounts.
 	writeTestTokenFile(t, dataDir, "token_business_alice@contoso.com.json")
 	writeTestTokenFile(t, dataDir, "token_business_bob@fabrikam.com.json")
 
 	views := loadDefaultAccountViews(t)
-	tokens := searchableBusinessTokenIDs(views, &accountTarget{Selector: "alice@contoso.com", Email: "alice@contoso.com"})
-	require.Len(t, tokens, 1)
-	assert.Equal(t, "business:alice@contoso.com", tokens[0].String())
+	accounts := searchableBusinessAccounts(views, &accountTarget{Selector: "alice@contoso.com", Email: "alice@contoso.com"})
+	require.Len(t, accounts, 1)
+	assert.Equal(t, "business:alice@contoso.com", accounts[0].AccountCanonicalID.String())
 }
 
 // Validates: R-3.3.9
-func TestSearchableBusinessTokenIDs_SkipsPersonal(t *testing.T) {
+func TestSearchableBusinessAccounts_SkipsPersonal(t *testing.T) {
 	setTestDriveHome(t)
 	dataDir := config.DefaultDataDir()
 	require.NoError(t, os.MkdirAll(dataDir, 0o700))
@@ -816,8 +819,8 @@ func TestSearchableBusinessTokenIDs_SkipsPersonal(t *testing.T) {
 	writeTestTokenFile(t, dataDir, "token_personal_user@example.com.json")
 
 	views := loadDefaultAccountViews(t)
-	tokens := searchableBusinessTokenIDs(views, nil)
-	assert.Empty(t, tokens)
+	accounts := searchableBusinessAccounts(views, nil)
+	assert.Empty(t, accounts)
 }
 
 func loadDefaultAccountViews(t *testing.T) []accountView {

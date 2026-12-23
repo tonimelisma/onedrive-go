@@ -743,15 +743,6 @@ func TestBuildResolvedDrive_NoCatalogDrive_DriveIDStaysZero(t *testing.T) {
 	assert.True(t, resolved.DriveID.IsZero(), "DriveID should be zero when no metadata exists")
 }
 
-func TestResolveAccountNames_NoFallback(t *testing.T) {
-	setTestDataDir(t)
-	cid := driveid.MustCanonicalID("business:noprofile@example.com")
-
-	orgName, displayName := ResolveAccountNames(cid, testLogger(t))
-	assert.Empty(t, orgName, "org_name should be empty without a catalog account entry")
-	assert.Empty(t, displayName, "display_name should be empty without a catalog account entry")
-}
-
 func TestOtherSyncDirs_NoFallback(t *testing.T) {
 	dataDir := setTestDataDir(t)
 	cid := driveid.MustCanonicalID("business:noprofile@example.com")

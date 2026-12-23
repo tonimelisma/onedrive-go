@@ -30,14 +30,14 @@ func runDriveSearchWithContext(ctx context.Context, cc *CLIContext, query string
 	}
 	account := target.orNone(selected)
 
-	businessTokens := searchableBusinessTokenIDs(snapshot.Accounts, account)
+	businessAccounts := searchableBusinessAccounts(snapshot.Accounts, account)
 	businessAuthRequired := authRequirements(snapshot, func(entry accountView) bool {
 		if account != nil && !account.includesView(&entry) {
 			return false
 		}
 		return entry.DriveType == driveid.DriveTypeBusiness
 	})
-	if len(businessTokens) == 0 && len(businessAuthRequired) == 0 {
+	if len(businessAccounts) == 0 && len(businessAuthRequired) == 0 {
 		if cc.Flags.Account != "" {
 			return fmt.Errorf("no business account found for %s — run 'onedrive-go login' first", cc.Flags.Account)
 		}
@@ -51,10 +51,10 @@ func runDriveSearchWithContext(ctx context.Context, cc *CLIContext, query string
 		discoveredAuthRequired []accountAuthRequirement
 		searchErrs             []error
 	)
-	for _, tokenCID := range businessTokens {
+	for _, businessAccount := range businessAccounts {
 		accountResults, accountUnlisted, accountAuthRequired, searchErr := searchAccountSharePoint(
 			ctx,
-			tokenCID,
+			businessAccount,
 			query,
 			logger,
 			recorder,
@@ -68,7 +68,7 @@ func runDriveSearchWithContext(ctx context.Context, cc *CLIContext, query string
 		if searchErr != nil {
 			searchErrs = append(searchErrs, searchErr)
 			gaps.FailedSiteSearches = append(gaps.FailedSiteSearches,
-				failedSiteSearch{Account: tokenCID.Email(), Reason: sharePointGapReason(searchErr)})
+				failedSiteSearch{Account: businessAccount.Email, Reason: sharePointGapReason(searchErr)})
 		}
 		results = append(results, accountResults...)
 		gaps.UnlistedSites = append(gaps.UnlistedSites, accountUnlisted...)
@@ -79,7 +79,7 @@ func runDriveSearchWithContext(ctx context.Context, cc *CLIContext, query string
 	// site another account could not list, so no gap goes unsaid. Beside
 	// another account's results a failed search is named like an unlisted site.
 	if len(results) == 0 && len(searchErrs) > 0 {
-		if len(businessTokens) > 1 {
+		if len(businessAccounts) > 1 {
 			sortSharePointGaps(&gaps)
 			printSharePointSourceNotes(cc, gaps)
 		}
@@ -88,7 +88,7 @@ func runDriveSearchWithContext(ctx context.Context, cc *CLIContext, query string
 	authRequired := mergeAuthRequirements(businessAuthRequired, discoveredAuthRequired)
 	sortSharePointGaps(&gaps)
 	logger.Debug("SharePoint search finished",
-		"accounts", len(businessTokens),
+		"accounts", len(businessAccounts),
 		"results", len(results),
 		"accounts_requiring_auth", len(authRequired),
 		"sites_unlisted", len(gaps.UnlistedSites),
@@ -138,12 +138,13 @@ const sharePointSearchLimit = 50
 // unlisted, for the command to name; a stop is returned as an error.
 func searchAccountSharePoint(
 	ctx context.Context,
-	tokenCID driveid.CanonicalID,
+	account *accountView,
 	query string,
 	logger *slog.Logger,
 	recorder *authProofRecorder,
 	runtime *driveops.SessionRuntime,
 ) ([]driveSearchResult, []unlistedSite, []accountAuthRequirement, error) {
+	tokenCID := account.AccountCanonicalID
 	tokenPath := config.DriveTokenPath(tokenCID)
 	if tokenPath == "" {
 		return nil, nil, nil, nil
@@ -153,7 +154,7 @@ func searchAccountSharePoint(
 	if err != nil {
 		logger.Debug("skipping token for search", "token", tokenCID.String(), "error", err)
 
-		return nil, nil, []accountAuthRequirement{tokenAuthRequirement(tokenCID, err, logger)}, nil
+		return nil, nil, []accountAuthRequirement{tokenAuthRequirement(account, err)}, nil
 	}
 	attachAccountAuthProof(client, recorder, tokenCID, "drive-search")
 
@@ -161,7 +162,7 @@ func searchAccountSharePoint(
 	if err != nil {
 		if errors.Is(err, graph.ErrUnauthorized) {
 			logger.Debug("SharePoint search rejected the saved login", "account", tokenCID.Email(), "error", err)
-			return nil, nil, []accountAuthRequirement{tokenAuthRequirement(tokenCID, err, logger)}, nil
+			return nil, nil, []accountAuthRequirement{tokenAuthRequirement(account, err)}, nil
 		}
 
 		// A failed search is not an empty result: report it so the command

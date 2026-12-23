@@ -64,13 +64,7 @@ func discoverSharedTargets(
 		func(i int) {
 			entry := &accounts[i]
 			if entry.AuthHealth.State == authstate.StateAuthenticationRequired {
-				perAccount[i].AccountsRequiringAuth = []accountAuthRequirement{authRequirement(
-					entry.Email,
-					entry.DisplayName,
-					entry.DriveType,
-					entry.StateDBCount,
-					entry.AuthHealth,
-				)}
+				perAccount[i].AccountsRequiringAuth = []accountAuthRequirement{authRequirement(entry, entry.AuthHealth)}
 				return
 			}
 
@@ -86,7 +80,7 @@ func discoverSharedTargets(
 		func(i int) {
 			entry := &accounts[i]
 			perAccount[i] = sharedDiscoveryResult{AccountsDegraded: []accountDegradedNotice{
-				sharedDiscoveryDegradedNotice(entry.Email, entry.DisplayName, entry.DriveType),
+				degradedNotice(entry, sharedDiscoveryUnavailableReason),
 			}}
 		},
 	)
@@ -144,7 +138,7 @@ func discoverSharedTargetsForAccount(
 	logger := cc.Logger
 	account := entry.AccountCanonicalID
 	unknown := []accountDegradedNotice{
-		sharedDiscoveryDegradedNotice(entry.Email, entry.DisplayName, entry.DriveType),
+		degradedNotice(entry, sharedDiscoveryUnavailableReason),
 	}
 
 	tokenPath := config.DriveTokenPath(account)
@@ -156,14 +150,14 @@ func discoverSharedTargetsForAccount(
 	client, err := runtime.BootstrapClient(tokenPath)
 	if err != nil {
 		logger.Debug("shared discovery token load failed", "account", account.String(), "error", err)
-		return nil, []accountAuthRequirement{tokenAuthRequirement(account, err, logger)}, nil
+		return nil, []accountAuthRequirement{tokenAuthRequirement(entry, err)}, nil
 	}
 	attachAccountAuthProof(client, newAuthProofRecorder(logger), account, "shared-discovery")
 
 	targets, err := searchSharedTargets(ctx, client, account, logger)
 	if errors.Is(err, graph.ErrUnauthorized) {
 		logger.Debug("shared discovery rejected the saved login", "account", account.String(), "error", err)
-		return nil, []accountAuthRequirement{tokenAuthRequirement(account, err, logger)}, nil
+		return nil, []accountAuthRequirement{tokenAuthRequirement(entry, err)}, nil
 	}
 	if err != nil {
 		logger.Warn("degrading shared discovery after search failure", "account", account.String(), "error", err)

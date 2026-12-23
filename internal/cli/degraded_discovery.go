@@ -48,23 +48,13 @@ func degradedAction(reason string) string {
 	}
 }
 
-func driveCatalogDegradedNotice(email, displayName, driveType string) accountDegradedNotice {
+func degradedNotice(account *accountView, reason string) accountDegradedNotice {
 	return accountDegradedNotice{
-		Email:       email,
-		DisplayName: displayName,
-		DriveType:   driveType,
-		Reason:      driveCatalogUnavailableReason,
-		Action:      degradedAction(driveCatalogUnavailableReason),
-	}
-}
-
-func sharedDiscoveryDegradedNotice(email, displayName, driveType string) accountDegradedNotice {
-	return accountDegradedNotice{
-		Email:       email,
-		DisplayName: displayName,
-		DriveType:   driveType,
-		Reason:      sharedDiscoveryUnavailableReason,
-		Action:      degradedAction(sharedDiscoveryUnavailableReason),
+		Email:       account.Email,
+		DisplayName: account.DisplayName,
+		DriveType:   account.DriveType,
+		Reason:      reason,
+		Action:      degradedAction(reason),
 	}
 }
 

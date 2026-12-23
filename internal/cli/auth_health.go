@@ -168,20 +168,14 @@ func authReasonText(reason authstate.Reason) string {
 	return authstate.PresentationForReason(reason).Reason
 }
 
-func authRequirement(
-	email string,
-	displayName string,
-	driveType string,
-	stateDBs int,
-	health authstate.Health,
-) accountAuthRequirement {
+func authRequirement(account *accountView, health authstate.Health) accountAuthRequirement {
 	return accountAuthRequirement{
-		Email:       email,
-		DisplayName: displayName,
-		DriveType:   driveType,
+		Email:       account.Email,
+		DisplayName: account.DisplayName,
+		DriveType:   account.DriveType,
 		Reason:      health.Reason,
 		Action:      health.Action,
-		StateDBs:    stateDBs,
+		StateDBs:    account.StateDBCount,
 	}
 }
 

@@ -24,7 +24,7 @@ func TestDegradedDiscoveryHelpers(t *testing.T) {
 
 	merged := mergeDegradedNotices(
 		[]accountDegradedNotice{
-			driveCatalogDegradedNotice("b@example.com", "", "business"),
+			degradedNotice(&accountView{Email: "b@example.com", DriveType: "business"}, driveCatalogUnavailableReason),
 			{Email: "", Reason: driveCatalogUnavailableReason},
 		},
 		[]accountDegradedNotice{
@@ -72,9 +72,9 @@ func TestMergeDegradedNotices_KeepsBothAccountsAtOneAddress(t *testing.T) {
 	t.Parallel()
 
 	merged := mergeDegradedNotices(
-		[]accountDegradedNotice{driveCatalogDegradedNotice("user@example.com", "", driveid.DriveTypePersonal)},
-		[]accountDegradedNotice{driveCatalogDegradedNotice("user@example.com", "", driveid.DriveTypeBusiness)},
-		[]accountDegradedNotice{driveCatalogDegradedNotice("user@example.com", "", driveid.DriveTypeSharePoint)},
+		[]accountDegradedNotice{degradedNotice(&accountView{Email: "user@example.com", DriveType: driveid.DriveTypePersonal}, driveCatalogUnavailableReason)},
+		[]accountDegradedNotice{degradedNotice(&accountView{Email: "user@example.com", DriveType: driveid.DriveTypeBusiness}, driveCatalogUnavailableReason)},
+		[]accountDegradedNotice{degradedNotice(&accountView{Email: "user@example.com", DriveType: driveid.DriveTypeSharePoint}, driveCatalogUnavailableReason)},
 	)
 
 	require.Len(t, merged, 2)

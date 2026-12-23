@@ -118,8 +118,7 @@ func discoverAvailableDrives(
 	recorder *authProofRecorder,
 	runtime *driveops.SessionRuntime,
 ) ([]driveListEntry, []accountAuthRequirement, []accountDegradedNotice, sharePointGaps) {
-	tokens := accountIDs(accounts)
-	if len(tokens) == 0 {
+	if len(accounts) == 0 {
 		return nil, nil, nil, sharePointGaps{}
 	}
 
@@ -148,15 +147,15 @@ func discoverAvailableDrives(
 		gaps.FailedSiteSearches = append(gaps.FailedSiteSearches, tokenGaps.FailedSiteSearches...)
 	}
 
-	runBounded(ctx, logger, len(tokens),
-		func(i int) string { return "while listing the drives of " + tokens[i].Email() },
+	runBounded(ctx, logger, len(accounts),
+		func(i int) string { return "while listing the drives of " + accounts[i].Email },
 		func(i int) {
-			record(discoverDrivesForToken(ctx, tokens[i], cfg, accounts, spSiteLimit, logger, recorder, runtime))
+			record(discoverDrivesForAccount(ctx, &accounts[i], cfg, spSiteLimit, logger, recorder, runtime))
 		},
 		// A panic is this account's failure to load, reported the way a
 		// failed /me/drives is, while the other accounts load.
 		func(i int) {
-			record(nil, nil, []accountDegradedNotice{tokenDriveCatalogDegradedNotice(accounts, tokens[i], logger)}, sharePointGaps{})
+			record(nil, nil, []accountDegradedNotice{degradedNotice(&accounts[i], driveCatalogUnavailableReason)}, sharePointGaps{})
 		},
 	)
 
@@ -169,17 +168,18 @@ func discoverAvailableDrives(
 	return entries, mergeAuthRequirements(authRequired), mergeDegradedNotices(degraded), gaps
 }
 
-// discoverDrivesForToken discovers all available drives for a single token.
-func discoverDrivesForToken(
+// discoverDrivesForAccount discovers all available drives of one signed-in
+// account.
+func discoverDrivesForAccount(
 	ctx context.Context,
-	tokenCID driveid.CanonicalID,
+	account *accountView,
 	cfg *config.Config,
-	accounts []accountView,
 	spSiteLimit int,
 	logger *slog.Logger,
 	recorder *authProofRecorder,
 	runtime *driveops.SessionRuntime,
 ) ([]driveListEntry, []accountAuthRequirement, []accountDegradedNotice, sharePointGaps) {
+	tokenCID := account.AccountCanonicalID
 	tokenPath := config.DriveTokenPath(tokenCID)
 	if tokenPath == "" {
 		return nil, nil, nil, sharePointGaps{}
@@ -189,7 +189,7 @@ func discoverDrivesForToken(
 	if err != nil {
 		logger.Debug("skipping token for drive discovery", "token", tokenCID.String(), "error", err)
 
-		return nil, []accountAuthRequirement{tokenAuthRequirement(tokenCID, err, logger)}, nil, sharePointGaps{}
+		return nil, []accountAuthRequirement{tokenAuthRequirement(account, err)}, nil, sharePointGaps{}
 	}
 	attachAccountAuthProof(client, recorder, tokenCID, "drive-list")
 
@@ -197,8 +197,7 @@ func discoverDrivesForToken(
 		ctx,
 		client,
 		cfg,
-		accounts,
-		tokenCID,
+		account,
 		logger,
 	)
 	if len(authRequired) > 0 {
@@ -225,24 +224,23 @@ func discoverAccessibleDrives(
 	ctx context.Context,
 	client accessibleDriveCatalogClient,
 	cfg *config.Config,
-	accounts []accountView,
-	tokenCID driveid.CanonicalID,
+	account *accountView,
 	logger *slog.Logger,
 ) ([]driveListEntry, []accountAuthRequirement, []accountDegradedNotice) {
+	tokenCID := account.AccountCanonicalID
 	drives, err := client.Drives(ctx)
 	if err != nil {
 		logger.Debug("failed to list drives for token", "token", tokenCID.String(), "error", err)
 
 		if errors.Is(err, graph.ErrUnauthorized) {
-			return nil, []accountAuthRequirement{tokenAuthRequirement(tokenCID, err, logger)}, nil
+			return nil, []accountAuthRequirement{tokenAuthRequirement(account, err)}, nil
 		}
 		logger.Warn("degrading drive-list live discovery after /me/drives failure",
 			degradedDiscoveryLogAttrs(tokenCID.Email(), graphMeDrivesEndpoint, err)...,
 		)
 
-		notice := tokenDriveCatalogDegradedNotice(accounts, tokenCID, logger)
 		entries := appendPrimaryDriveFallbackEntry(ctx, nil, client, cfg, tokenCID.Email(), logger)
-		return entries, nil, []accountDegradedNotice{notice}
+		return entries, nil, []accountDegradedNotice{degradedNotice(account, driveCatalogUnavailableReason)}
 	}
 
 	var entries []driveListEntry
@@ -251,23 +249,6 @@ func discoverAccessibleDrives(
 	}
 
 	return entries, nil, nil
-}
-
-func tokenDriveCatalogDegradedNotice(
-	accounts []accountView,
-	tokenCID driveid.CanonicalID,
-	logger *slog.Logger,
-) accountDegradedNotice {
-	entry, found := accountViewByCanonicalID(accounts, tokenCID)
-	if found {
-		return driveCatalogDegradedNotice(entry.Email, entry.DisplayName, entry.DriveType)
-	}
-
-	return driveCatalogDegradedNotice(
-		tokenCID.Email(),
-		accountDisplayName(tokenCID, logger),
-		tokenCID.DriveType(),
-	)
 }
 
 // appendAvailableCatalogDrive appends drive to entries unless config already
@@ -321,20 +302,10 @@ func appendPrimaryDriveFallbackEntry(
 	return appendAvailableCatalogDrive(entries, cfg, email, *primary, logger)
 }
 
-// tokenAuthRequirement is the sign-in requirement of the account whose token
+// tokenAuthRequirement is the sign-in requirement of an account whose token
 // failed with err, on loading it or on a request.
-func tokenAuthRequirement(
-	tokenCID driveid.CanonicalID,
-	err error,
-	logger *slog.Logger,
-) accountAuthRequirement {
-	return authRequirement(
-		tokenCID.Email(),
-		accountDisplayName(tokenCID, logger),
-		tokenCID.DriveType(),
-		stateDBCountForEmail(tokenCID.Email(), logger),
-		authstate.RequiredHealth(signInFailureReason(err)),
-	)
+func tokenAuthRequirement(account *accountView, err error) accountAuthRequirement {
+	return authRequirement(account, authstate.RequiredHealth(signInFailureReason(err)))
 }
 
 // unlistedSite is a SharePoint site whose document libraries could not be
@@ -635,21 +606,6 @@ func annotateStateDB(entries []driveListEntry) error {
 	}
 
 	return nil
-}
-
-// stateDBCountForEmail is the advisory "N state databases" count in a sign-in
-// notice. The discovery itself warns when the data directory cannot be read,
-// and the account snapshot built before this notice already failed on that
-// same directory, so a failure here is logged at Debug and counted as none
-// rather than failing the notice.
-func stateDBCountForEmail(email string, logger *slog.Logger) int {
-	paths, err := config.DiscoverStateDBsForEmail(email, logger)
-	if err != nil {
-		logger.Debug("state database count unavailable for sign-in notice", "account", email, "error", err)
-		return 0
-	}
-
-	return len(paths)
 }
 
 // resolveExactDriveSelector resolves --drive for commands that delete state

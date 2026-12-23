@@ -3,6 +3,8 @@ package cli
 import (
 	"fmt"
 	"log/slog"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -93,6 +95,28 @@ func TestDiscoverAvailableDrives_ReadsAtMostTheDiscoveryBoundOfAccountsAtOnce(t 
 			assert.Equal(t, accounts[i].Email, required[i].Email)
 		}
 	})
+}
+
+// A sign-in notice counts the sync databases of its own account. It counted
+// every one at the address, another account's too, and so told the user of a
+// personal account that its login was needed for a work account's drives.
+//
+// Validates: R-3.3.2
+func TestDiscoverAvailableDrives_ASignInNoticeCountsItsOwnAccountsDatabases(t *testing.T) {
+	setTestDriveHome(t)
+	other := config.DriveStatePath(driveid.MustCanonicalID("business:user0@example.com"))
+	require.NoError(t, os.MkdirAll(filepath.Dir(other), 0o700))
+	require.NoError(t, os.WriteFile(other, nil, 0o600))
+	logger := slog.New(slog.DiscardHandler)
+	runtime := discoveryTestRuntime(func(string) (graph.TokenSource, error) { return nil, graph.ErrNotLoggedIn })
+
+	account := *testAccountView("personal:user0@example.com")
+	available, required, _, _ := discoverAvailableDrives(t.Context(), config.DefaultConfig(), []accountView{account},
+		sharePointSiteLimit, logger, newAuthProofRecorder(logger), runtime)
+
+	require.Len(t, required, 1)
+	assert.Zero(t, required[0].StateDBs)
+	assert.Empty(t, available)
 }
 
 // A panic while one account's drives are listed is that account's degraded
