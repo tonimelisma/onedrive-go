@@ -321,7 +321,6 @@ Dry-run changes only the sync execution/commit semantics after setup.
 | `paused` | `bool?` | unset / inherited as not paused | boolean when present | `sync`, `pause`, `resume`, `status`, `drive list` | `Drive.IsPaused()` is the single source of truth. |
 | `paused_until` | `string?` | empty | RFC3339 timestamp when present | `sync`, `pause`, `resume`, `status`, `drive list` | Timed pause expiry owned by config resolution. |
 | `display_name` | `string` | derived by `DefaultDisplayName()` when omitted | string | `display`, selector matching | Human-facing label for status and drive selection. |
-| `owner` | `string` | empty | string | `display` | Shared-drive owner label. |
 | `ignored_dirs` | `[]string` | empty | normalized root-relative directory paths; no absolute paths, `..`, root, or globs | `sync` | Excludes exact directory subtrees from local and remote sync visibility. |
 | `included_dirs` | `[]string` | empty | normalized root-relative directory paths; no absolute paths, `..`, root, or globs | `sync` | Empty means whole drive. Non-empty narrows sync to listed directories, descendants, and required ancestor containers. |
 | `ignored_paths` | `[]string` | empty | normalized root-relative slash globs; no absolute paths, `..`, or root pattern | `sync` | Excludes matching files or directories from local and remote sync visibility; a directory match excludes its subtree. |

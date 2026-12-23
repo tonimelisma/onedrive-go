@@ -119,7 +119,7 @@ sync_dir = "~/Team"
 
 ["shared:user@example.com:drv123:item456"]
 sync_dir = "~/Shared"
-owner = "Alice's Shared"
+display_name = "Alice's Shared"
 
 ["personal:user@example.com"]
 sync_dir = "~/Personal"

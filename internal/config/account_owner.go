@@ -2,6 +2,7 @@ package config
 
 import (
 	"path/filepath"
+	"strings"
 
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
 )
@@ -56,7 +57,7 @@ func (c *Catalog) StateDBBelongsToAccount(path string, account driveid.Canonical
 		}
 	}
 
-	return kindBelongsToAccount(managedFileDriveType(filepath.Base(path), stateDBPrefix, stateDBSuffix), account)
+	return kindBelongsToAccount(stateDBDriveType(filepath.Base(path)), account)
 }
 
 // kindBelongsToAccount gives a drive to the account of its kind at its
@@ -71,4 +72,17 @@ func kindBelongsToAccount(driveType string, account driveid.CanonicalID) bool {
 	default:
 		return false
 	}
+}
+
+// stateDBDriveType is the drive type the file name of a state database
+// carries, or "" for a name that is not one.
+func stateDBDriveType(name string) string {
+	inner, hasPrefix := strings.CutPrefix(name, stateDBPrefix)
+	inner, hasSuffix := strings.CutSuffix(inner, stateDBSuffix)
+	driveType, _, named := strings.Cut(inner, "_")
+	if !hasPrefix || !hasSuffix || !named {
+		return ""
+	}
+
+	return driveType
 }

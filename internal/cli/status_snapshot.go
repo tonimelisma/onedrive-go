@@ -511,9 +511,6 @@ func statusConfiguredDriveName(cid driveid.CanonicalID, drive *config.Drive, acc
 		}
 		return config.DefaultDisplayName(cid)
 	case cid.IsShared():
-		if drive != nil && drive.Owner != "" {
-			return drive.Owner
-		}
 		if drive != nil && drive.DisplayName != "" {
 			return drive.DisplayName
 		}

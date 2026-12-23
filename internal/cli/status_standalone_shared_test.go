@@ -29,7 +29,7 @@ func TestBuildConfiguredStatusDrive_StandaloneSharedFolderIsItsOwnDrive(t *testi
 	t.Parallel()
 
 	cid := sharedFolderCID(t)
-	drive := &config.Drive{SyncDir: "/tmp/shared-root", Owner: "Alice Smith"}
+	drive := &config.Drive{SyncDir: "/tmp/shared-root", DisplayName: "Alice Smith's Docs"}
 
 	status := buildConfiguredStatusDrive(t.Context(), &config.Config{}, cid, drive, nil, nil)
 
@@ -44,17 +44,17 @@ func TestBuildConfiguredStatusDrive_StandaloneSharedFolderIsItsOwnDrive(t *testi
 // Validates: R-2.3.9
 //
 // The canonical ID of a shared folder encodes the source drive and item, which
-// means nothing to the person reading a failure. The configured owner is the
-// identity they recognize.
+// means nothing to the person reading a failure. The display name
+// `drive add` made of the sharer and the folder is what they recognize.
 func TestBuildConfiguredStatusDrive_StandaloneSharedFolderShowsUserFacingIdentity(t *testing.T) {
 	t.Parallel()
 
 	cid := sharedFolderCID(t)
-	drive := &config.Drive{SyncDir: "/tmp/shared-root", Owner: "Alice Smith"}
+	drive := &config.Drive{SyncDir: "/tmp/shared-root", DisplayName: "Alice Smith's Docs"}
 
 	status := buildConfiguredStatusDrive(t.Context(), &config.Config{}, cid, drive, nil, nil)
 
-	assert.Equal(t, "Alice Smith", status.Name)
+	assert.Equal(t, "Alice Smith's Docs", status.Name)
 	assert.NotContains(t, status.Name, "srcdrive",
 		"the source drive id is an internal identifier and must not surface as the name")
 	assert.NotContains(t, status.Name, "srcitem")
@@ -62,9 +62,9 @@ func TestBuildConfiguredStatusDrive_StandaloneSharedFolderShowsUserFacingIdentit
 
 // Validates: R-2.3.9
 //
-// With no configured owner the fallback still has to be readable rather than
+// With no display name the fallback still has to be readable rather than
 // the raw canonical ID.
-func TestBuildConfiguredStatusDrive_SharedFolderWithoutOwnerFallsBackToReadableName(t *testing.T) {
+func TestBuildConfiguredStatusDrive_SharedFolderWithoutANameFallsBackToReadableName(t *testing.T) {
 	t.Parallel()
 
 	cid := sharedFolderCID(t)

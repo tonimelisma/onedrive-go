@@ -74,7 +74,6 @@ func TestLoadOrDefault_DriveSection_ValidKeysPass(t *testing.T) {
 sync_dir = "~/OneDrive"
 display_name = "home"
 paused = false
-owner = "Alice Smith"
 ignored_dirs = ["build"]
 included_dirs = ["Documents"]
 ignored_paths = ["*.tmp"]

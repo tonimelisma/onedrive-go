@@ -112,7 +112,6 @@ is bytes. **Durations** use Go syntax: `"90s"`, `"5m"`, `"1h30m"`.
 | `follow_symlinks` | boolean | `false` | By default symbolic links in the sync folder are skipped. When true, the content a link points to is synced at the link's path, with protection against loops. |
 | `cross_filesystems` | boolean | `false` | By default a folder inside the sync folder that is the mount point of another disk or filesystem is not entered; `status` reports it as a local read boundary and nothing under it is synced or deleted on either side. When true, such folders are synced, and onedrive-go remembers them so that a disk that is later not mounted reads as unavailable rather than as every file in it deleted. |
 | `display_name` | string | derived from the drive | The name `status` and `drive list` show, and that `--drive` can match. |
-| `owner` | string | empty | For shared folders, the owner shown in `status`. Written by `drive add`. |
 | `paused` | boolean | not paused | Written by `pause` and `resume`. |
 | `paused_until` | timestamp | empty | Written by `pause <duration>`; the drive resumes on its own after this time. |
 

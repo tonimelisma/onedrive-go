@@ -20,8 +20,8 @@ const (
 // (type:email:sourceDriveID:sourceItemID) use 4 parts.
 const canonicalIDMaxParts = 4
 
-// IsValidDriveType reports whether the given string is a valid drive type prefix.
-func IsValidDriveType(t string) bool {
+// isValidDriveType reports whether the given string is a valid drive type prefix.
+func isValidDriveType(t string) bool {
 	switch t {
 	case DriveTypePersonal, DriveTypeBusiness, DriveTypeSharePoint, DriveTypeShared:
 		return true
@@ -85,7 +85,7 @@ func NewCanonicalID(raw string) (CanonicalID, error) {
 	}
 
 	driveType := parts[0]
-	if !IsValidDriveType(driveType) {
+	if !isValidDriveType(driveType) {
 		return CanonicalID{}, fmt.Errorf(
 			"driveid: canonical ID %q has unknown type %q (valid: %s)", raw, driveType, validTypeList())
 	}

@@ -487,25 +487,17 @@ func collectStateRenames(
 			continue
 		}
 
-		name := filepath.Base(path)
-		switch managedFileDriveType(name, stateDBPrefix, stateDBSuffix) {
-		case driveid.DriveTypePersonal:
-			if ownedOldAccountOfType(ownedOldAccounts, driveid.DriveTypePersonal, oldEmail) {
-				addStateDBRename(plan, path, rewriteManagedEmailPath(path, oldEmail, currentEmail))
-			}
-		case driveid.DriveTypeBusiness, driveid.DriveTypeSharePoint:
-			if ownedOldAccountOfType(ownedOldAccounts, driveid.DriveTypeBusiness, oldEmail) {
-				addStateDBRename(plan, path, rewriteManagedEmailPath(path, oldEmail, currentEmail))
-			}
-		case driveid.DriveTypeShared:
-			targeted, assigned := sharedStateOwnedByRenamedAccount(catalog, path, oldEmail, ownedOldAccounts)
+		kind := stateDBDriveType(filepath.Base(path))
+		targeted := ownsOldAccountOfKind(ownedOldAccounts, kind, oldEmail)
+		if kind == driveid.DriveTypeShared {
+			var assigned bool
+			targeted, assigned = sharedStateOwnedByRenamedAccount(catalog, path, oldEmail, ownedOldAccounts)
 			if !assigned {
 				plan.keptStateDBs = append(plan.keptStateDBs, path)
-				continue
 			}
-			if targeted {
-				addStateDBRename(plan, path, rewriteManagedEmailPath(path, oldEmail, currentEmail))
-			}
+		}
+		if targeted {
+			addStateDBRename(plan, path, rewriteManagedEmailPath(path, oldEmail, currentEmail))
 		}
 	}
 
@@ -577,34 +569,16 @@ func renameCatalogAccount(catalog *Catalog, rename *CanonicalIDRename) error {
 	return nil
 }
 
-func ownedOldAccountOfType(
-	ownedOldAccounts map[string]driveid.CanonicalID,
-	driveType string,
-	email string,
-) bool {
+// ownsOldAccountOfKind reports whether a drive of driveType under email
+// belongs to one of the accounts that changed their address.
+func ownsOldAccountOfKind(ownedOldAccounts map[string]driveid.CanonicalID, driveType, email string) bool {
 	for _, cid := range ownedOldAccounts {
-		if cid.DriveType() == driveType && cid.Email() == email {
+		if cid.Email() == email && kindBelongsToAccount(driveType, cid) {
 			return true
 		}
 	}
 
 	return false
-}
-
-func managedFileDriveType(name, prefix, suffix string) string {
-	if !strings.HasPrefix(name, prefix) || !strings.HasSuffix(name, suffix) {
-		return ""
-	}
-
-	inner := strings.TrimPrefix(name, prefix)
-	inner = strings.TrimSuffix(inner, suffix)
-
-	parts := strings.SplitN(inner, "_", 2)
-	if len(parts) != 2 {
-		return ""
-	}
-
-	return parts[0]
 }
 
 func pathRenameExists(renames []managedPathRename, source string) bool {
@@ -835,25 +809,14 @@ func formerEmailSectionRenames(
 }
 
 // formerEmailOwner is the account a drive section under a former email
-// belongs to, among the accounts that had that email: the personal account
-// for a personal drive, the work or school account for a work, school or
-// SharePoint drive, and the one account that had it for a shared folder.
+// belongs to, among the accounts that had that email: the account of its kind
+// (kindBelongsToAccount), and for a shared folder the one account that had it.
 func formerEmailOwner(section driveid.CanonicalID, owners []driveid.CanonicalID) (driveid.CanonicalID, bool) {
-	wantType := ""
-	switch section.DriveType() {
-	case driveid.DriveTypePersonal:
-		wantType = driveid.DriveTypePersonal
-	case driveid.DriveTypeBusiness, driveid.DriveTypeSharePoint:
-		wantType = driveid.DriveTypeBusiness
-	case driveid.DriveTypeShared:
-		if len(owners) == 1 {
-			return owners[0], true
-		}
-
-		return driveid.CanonicalID{}, false
+	if section.IsShared() && len(owners) == 1 {
+		return owners[0], true
 	}
 	for _, owner := range owners {
-		if owner.DriveType() == wantType {
+		if kindBelongsToAccount(section.DriveType(), owner) {
 			return owner, true
 		}
 	}

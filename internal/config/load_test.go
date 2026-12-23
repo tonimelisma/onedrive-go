@@ -258,7 +258,6 @@ func TestLoadOrDefault_DriveWithAllFields(t *testing.T) {
 sync_dir = "~/OneDrive"
 display_name = "home"
 paused = true
-owner = "Alice Smith"
 ignored_dirs = ["node_modules", "build/cache"]
 included_dirs = ["Projects"]
 ignored_paths = ["*.log", "tmp/*"]
@@ -274,7 +273,6 @@ follow_symlinks = true
 	assert.Equal(t, "home", d.DisplayName)
 	require.NotNil(t, d.Paused)
 	assert.True(t, *d.Paused)
-	assert.Equal(t, "Alice Smith", d.Owner)
 	assert.Equal(t, []string{"node_modules", "build/cache"}, d.IgnoredDirs)
 	assert.Equal(t, []string{"Projects"}, d.IncludedDirs)
 	assert.Equal(t, []string{"*.log", "tmp/*"}, d.IgnoredPaths)

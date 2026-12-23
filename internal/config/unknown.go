@@ -57,7 +57,6 @@ func newDriveKeyKinds() map[string]driveKeyKind {
 		pausedKey:           driveKeyBool,
 		pausedUntilKey:      driveKeyString,
 		displayNameKey:      driveKeyString,
-		"owner":             driveKeyString,
 		"ignored_dirs":      driveKeyStringList,
 		"included_dirs":     driveKeyStringList,
 		"ignored_paths":     driveKeyStringList,
