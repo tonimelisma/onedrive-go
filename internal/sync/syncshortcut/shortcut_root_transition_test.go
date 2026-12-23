@@ -21,6 +21,7 @@ func TestShortcutRootTransitionTableCoversStates(t *testing.T) {
 		ShortcutRootStateTargetUnavailable,
 		ShortcutRootStateLocalRootUnavailable,
 		ShortcutRootStateBlockedPath,
+		ShortcutRootStateOwnFolderLeaving,
 		ShortcutRootStateRenameAmbiguous,
 		ShortcutRootStateAliasMutationBlocked,
 		ShortcutRootStateRemovedFinalDrain,
@@ -50,6 +51,7 @@ func TestShortcutRootStatusMetadataCoversNonActiveStates(t *testing.T) {
 		{ShortcutRootStateTargetUnavailable, shortcutRootIssueTargetUnavailable, shortcutRootRecoveryRestoreTargetOrRemoveAlias, true},
 		{ShortcutRootStateLocalRootUnavailable, shortcutRootIssueLocalRootUnavailable, shortcutRootRecoveryRestoreLocalRootOrDiscard, true},
 		{ShortcutRootStateBlockedPath, shortcutRootIssueBlockedPath, shortcutRootRecoveryClearBlockedPath, true},
+		{ShortcutRootStateOwnFolderLeaving, shortcutRootIssueOwnFolderLeaving, shortcutRootRecoveryWaitForRetry, false},
 		{ShortcutRootStateRenameAmbiguous, shortcutRootIssueRenameAmbiguous, shortcutRootRecoveryDisambiguateAliasRename, true},
 		{ShortcutRootStateAliasMutationBlocked, shortcutRootIssueAliasMutationBlocked, shortcutRootRecoveryFixAliasMutation, true},
 		{ShortcutRootStateRemovedFinalDrain, shortcutRootIssueRemovedFinalDrain, shortcutRootRecoveryRestoreTargetOrDiscard, true},
@@ -96,6 +98,7 @@ func TestShortcutRootLifecycleMetadataDrivesRunnerProtectionAndCleanup(t *testin
 		{ShortcutRootStateSamePathReplacementWaiting, true, ShortcutChildRunModeFinalDrain, false},
 		{ShortcutRootStateRemovedChildCleanupPending, false, "", true},
 		{ShortcutRootStateDuplicateTarget, true, "", false},
+		{ShortcutRootStateOwnFolderLeaving, false, "", false},
 	}
 	for _, tt := range cases {
 		t.Run(string(tt.state), func(t *testing.T) {
@@ -131,6 +134,8 @@ func TestValidateShortcutRootTransitionAllowsKnownLifecycleEdges(t *testing.T) {
 		{"a root that is not empty drains again", ShortcutRootStateRemovedReleasePending, shortcutRootEventProjectionNotEmpty, ShortcutRootStateRemovedFinalDrain},
 		{"a blocked root that is not empty drains again", ShortcutRootStateRemovedCleanupBlocked, shortcutRootEventProjectionNotEmpty, ShortcutRootStateRemovedFinalDrain},
 		{"a root that is not empty waits again", ShortcutRootStateRemovedReleasePending, shortcutRootEventProjectionNotEmpty, ShortcutRootStateSamePathReplacementWaiting},
+		{"the drive's own folder is in the way", ShortcutRootStateActive, shortcutRootEventOwnFolderFound, ShortcutRootStateOwnFolderLeaving},
+		{"the drive's own folder went", ShortcutRootStateOwnFolderLeaving, shortcutRootEventLocalRootReady, ShortcutRootStateActive},
 		{"duplicate target blocks active", ShortcutRootStateActive, shortcutRootEventDuplicateTargetDetected, ShortcutRootStateDuplicateTarget},
 		{"duplicate target resolves to active", ShortcutRootStateDuplicateTarget, shortcutRootEventDuplicateTargetResolved, ShortcutRootStateActive},
 		{"duplicate target local root ready stays duplicate", ShortcutRootStateDuplicateTarget, shortcutRootEventLocalRootReady, ShortcutRootStateDuplicateTarget},
@@ -222,6 +227,7 @@ func allShortcutRootStatesForTest() []ShortcutRootState {
 		ShortcutRootStateTargetUnavailable,
 		ShortcutRootStateLocalRootUnavailable,
 		ShortcutRootStateBlockedPath,
+		ShortcutRootStateOwnFolderLeaving,
 		ShortcutRootStateRenameAmbiguous,
 		ShortcutRootStateAliasMutationBlocked,
 		ShortcutRootStateRemovedFinalDrain,

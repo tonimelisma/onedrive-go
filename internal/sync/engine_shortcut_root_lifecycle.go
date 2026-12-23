@@ -36,6 +36,7 @@ type shortcutRoots struct {
 	namespaceID   string
 	sink          syncshortcut.ShortcutChildWorkSink
 	contentFilter syncdomain.ContentFilterConfig
+	holdsUnsynced func(bl syncdomain.BaselineView, stored, onDisk string) (bool, error)
 	logger        *slog.Logger
 }
 
@@ -52,6 +53,7 @@ func (e *Engine) shortcutRoots() *shortcutRoots {
 		namespaceID:   e.shortcutNamespaceID,
 		sink:          e.shortcutChildWorkSink,
 		contentFilter: e.contentFilter,
+		holdsUnsynced: e.holdsUnsynced,
 		logger:        e.logger,
 	}
 }
@@ -301,6 +303,7 @@ func (s *shortcutRoots) reconcileShortcutRootRecord(
 		syncshortcut.ShortcutRootStateTargetUnavailable,
 		syncshortcut.ShortcutRootStateLocalRootUnavailable,
 		syncshortcut.ShortcutRootStateBlockedPath,
+		syncshortcut.ShortcutRootStateOwnFolderLeaving,
 		syncshortcut.ShortcutRootStateRenameAmbiguous,
 		syncshortcut.ShortcutRootStateAliasMutationBlocked,
 		syncshortcut.ShortcutRootStateDuplicateTarget:
@@ -319,6 +322,9 @@ func (s *shortcutRoots) reconcileShortcutRootRecord(
 		return normalized, true, false, nil
 	}
 	observation := s.observeShortcutRootLocalState(&normalized)
+	if normalized.LocalRootIdentity == nil && observation.Identity != nil {
+		observation.Occupant, observation.IdentityErr = s.occupantAt(ctx, observation.RelativePath, *observation.Identity)
+	}
 	plan := syncshortcut.PlanShortcutRootLocalObservation(&normalized, &observation)
 	switch plan.Action {
 	case syncshortcut.ShortcutRootLocalKeepRecord:
@@ -388,6 +394,81 @@ func (s *shortcutRoots) observeShortcutRootLocalState(record *syncshortcut.Short
 	}
 	observation.Identity = &identity
 	return observation
+}
+
+// occupantAt says what the folder at a shared folder's path is, when none is
+// recorded as the shared one's.
+func (s *shortcutRoots) occupantAt(
+	ctx context.Context, relativePath string, found synctree.FileIdentity,
+) (syncshortcut.ShortcutRootOccupant, error) {
+	// The store knows its sync folder once it has scanned it, after the shared
+	// folders were reconciled: not on the first sync, nor on the one after the
+	// store was rebuilt or bound to a moved sync folder.
+	state, err := s.store.ReadObservationState(ctx)
+	if err != nil {
+		return syncshortcut.ShortcutRootOccupantOther, fmt.Errorf("sync: read observation state for a shared folder's path: %w", err)
+	}
+	if state.SyncRootIdentity == nil {
+		return syncshortcut.ShortcutRootOccupantTakeable, nil
+	}
+	synced, err := s.store.Load(ctx)
+	if err != nil {
+		return syncshortcut.ShortcutRootOccupantOther, fmt.Errorf("sync: read synced items for a shared folder's path: %w", err)
+	}
+	onDisk := s.shortcutRootOnDisk(relativePath)
+	stored := filepath.ToSlash(relativePath)
+	if entry, ok := synced.GetByPath(stored); ok {
+		if own, known := entry.FileIdentity(); known && synctree.SameIdentity(own, found) {
+			return s.ownFolderOccupies(ctx, synced, &entry, stored, onDisk)
+		}
+	}
+	// Against no synced item at all, everything counts that a delete would keep.
+	inUse, err := s.holdsUnsynced(syncdomain.NewBaselineSnapshot(nil), stored, onDisk)
+	if err != nil {
+		return syncshortcut.ShortcutRootOccupantOther, err
+	}
+	if inUse || syncedElsewhere(synced, found) {
+		return syncshortcut.ShortcutRootOccupantOther, nil
+	}
+
+	return syncshortcut.ShortcutRootOccupantTakeable, nil
+}
+
+// syncedElsewhere reports whether found is a folder the drive synced at another
+// path: one of its own the user moved here.
+func syncedElsewhere(synced syncdomain.BaselineView, found synctree.FileIdentity) bool {
+	var is bool
+	synced.ForEachPath(func(_ string, entry syncdomain.BaselineEntry) {
+		own, known := entry.FileIdentity()
+		is = is || known && synctree.SameIdentity(own, found)
+	})
+
+	return is
+}
+
+// ownFolderOccupies says whether the drive's own folder at a shared folder's
+// path is on its way out: OneDrive has it elsewhere, or deleted it with all it
+// holds here. One that holds something unsynced stays, under a name OneDrive
+// gives the shortcut, until the user renames it.
+func (s *shortcutRoots) ownFolderOccupies(
+	ctx context.Context, synced syncdomain.BaselineView, entry *syncdomain.BaselineEntry, stored, onDisk string,
+) (syncshortcut.ShortcutRootOccupant, error) {
+	_, online, err := s.store.GetRemoteStateByID(ctx, driveid.ID{}, entry.ItemID)
+	if err != nil {
+		return syncshortcut.ShortcutRootOccupantOther, fmt.Errorf("sync: read the folder at a shared folder's path on OneDrive: %w", err)
+	}
+	if online {
+		return syncshortcut.ShortcutRootOccupantLeaving, nil
+	}
+	stays, err := s.holdsUnsynced(synced, stored, onDisk)
+	if err != nil {
+		return syncshortcut.ShortcutRootOccupantOther, err
+	}
+	if stays {
+		return syncshortcut.ShortcutRootOccupantOther, nil
+	}
+
+	return syncshortcut.ShortcutRootOccupantLeaving, nil
 }
 
 func (s *shortcutRoots) materializeShortcutRoot(

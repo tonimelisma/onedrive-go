@@ -204,6 +204,8 @@ Shortcut lifecycle state is producer-owned:
 | Duplicate automatic shortcut to same target in one parent | parent root `duplicate_target` | duplicate root does not publish a child work command | conflicting child paths |
 | Parent cannot safely move or inspect a renamed shortcut alias root | parent root `blocked_path` or `removed_cleanup_blocked` | no child work command while parent retries or waits for user action | current and reserved paths |
 | Child local root is a file, final symlink, or unsafe path | parent root `blocked_path` | no child work command | child path |
+| A new shortcut's path holds a folder in use that is not the shared folder's | parent root `blocked_path` | no child work command until the user moves or renames it | child path |
+| A new shortcut's path holds the parent drive's own folder, renamed or deleted on OneDrive | parent root `own_folder_leaving` | no child work command until the parent's own plan moved or removed it | none |
 | Child local root is unavailable while the parent still owns the alias lifecycle | parent root `local_root_unavailable` | no child work command until parent retry or user recovery | child path |
 | Previously materialized child local root is renamed to one same-parent identity match | parent root remains protected while parent alias rename is applied | same child state DB restarts at new path | current path plus same-parent identity protected-root |
 | Previously materialized child local root is missing with no same-parent identity match | parent deletes only the shortcut alias, then emits a final-drain child work command | child final-drains if runnable, then releases | child path until finalized |

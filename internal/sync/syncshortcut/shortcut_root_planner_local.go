@@ -29,6 +29,23 @@ const (
 	ShortcutRootMissingAliasRenameAmbiguous shortcutRootLocalAction = ShortcutRootLocalKeepRecord
 )
 
+// ShortcutRootOccupant is what a folder found at a shared folder's path is,
+// when no folder is recorded as the shared one's.
+type ShortcutRootOccupant int
+
+const (
+	// ShortcutRootOccupantTakeable is an empty folder, as a create that crashed
+	// before it was recorded leaves it, or any folder while the drive has never
+	// synced this sync folder: a rebuilt store finds the shared folder's files.
+	ShortcutRootOccupantTakeable ShortcutRootOccupant = iota
+	// ShortcutRootOccupantLeaving is the drive's own folder at the place it was
+	// synced at. The shortcut has its name on OneDrive, so it is not there
+	// any more, and the drive's own sync takes it away here.
+	ShortcutRootOccupantLeaving
+	// ShortcutRootOccupantOther is any other folder.
+	ShortcutRootOccupantOther
+)
+
 type ShortcutRootLocalObservation struct {
 	RelativePath   string
 	RelativePathOK bool
@@ -37,6 +54,7 @@ type ShortcutRootLocalObservation struct {
 	PathErr        error
 	Identity       *synctree.FileIdentity
 	IdentityErr    error
+	Occupant       ShortcutRootOccupant
 	Candidates     []string
 	CandidateErr   error
 }
@@ -129,7 +147,7 @@ func PlanShortcutRootLocalObservation(
 			}
 		}
 		if observation.Identity != nil {
-			next := planShortcutRootFolderFound(&normalized, *observation.Identity)
+			next := planShortcutRootFolderFound(&normalized, *observation.Identity, observation.Occupant)
 			return ShortcutRootLocalPlan{
 				Action:  ShortcutRootLocalKeepRecord,
 				Next:    next,
@@ -388,16 +406,27 @@ func planShortcutRootAliasMutationFailure(record *ShortcutRootRecord, err error)
 }
 
 // planShortcutRootFolderFound is the record once a folder was found at its
-// path. A record that knows its own folder takes no other for it: what another
-// one lacks would be deleted for everyone the folder is shared with, and what
-// it holds uploaded to them (R-2.4.22). It waits, its folder's identity kept.
-func planShortcutRootFolderFound(record *ShortcutRootRecord, found synctree.FileIdentity) ShortcutRootRecord {
-	if record.LocalRootIdentity != nil && !synctree.SameIdentity(*record.LocalRootIdentity, found) {
+// path. A shared folder takes no folder that may be another one for its own:
+// what that one lacks would be deleted for everyone the folder is shared with,
+// and what it holds uploaded to them (R-2.4.22). It waits.
+func planShortcutRootFolderFound(
+	record *ShortcutRootRecord, found synctree.FileIdentity, occupant ShortcutRootOccupant,
+) ShortcutRootRecord {
+	switch {
+	case record.LocalRootIdentity != nil && synctree.SameIdentity(*record.LocalRootIdentity, found):
+		return planShortcutRootLocalReady(record, found)
+	case record.LocalRootIdentity != nil:
 		return planShortcutRootBlocked(record,
 			"another folder is where the shared folder's local folder was; move it away to go on")
+	case occupant == ShortcutRootOccupantLeaving:
+		return plannedShortcutRootTransition(record,
+			shortcutRootEventOwnFolderFound, ShortcutRootStateOwnFolderLeaving, "")
+	case occupant == ShortcutRootOccupantOther:
+		return planShortcutRootBlocked(record,
+			"a folder of yours is at the shared folder's local path; move or rename it to go on")
+	default:
+		return planShortcutRootLocalReady(record, found)
 	}
-
-	return planShortcutRootLocalReady(record, found)
 }
 
 func planShortcutRootLocalReady(record *ShortcutRootRecord, identity synctree.FileIdentity) ShortcutRootRecord {
@@ -407,6 +436,7 @@ func planShortcutRootLocalReady(record *ShortcutRootRecord, identity synctree.Fi
 	next := *record
 	next.LocalRootIdentity = &identity
 	if next.State == ShortcutRootStateBlockedPath ||
+		next.State == ShortcutRootStateOwnFolderLeaving ||
 		next.State == ShortcutRootStateRenameAmbiguous ||
 		next.State == ShortcutRootStateAliasMutationBlocked {
 		next = plannedShortcutRootTransition(&next,

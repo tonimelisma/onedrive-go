@@ -1,0 +1,136 @@
+package sync
+
+import (
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/tonimelisma/onedrive-go/internal/driveid"
+	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
+	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
+	"github.com/tonimelisma/onedrive-go/internal/sync/syncshortcut"
+	"github.com/tonimelisma/onedrive-go/internal/sync/syncstore"
+)
+
+const ownFolderItemID = "own-docs"
+
+// Validates: R-2.4.23
+//
+// A shared folder added under the name of a folder the user has here never
+// takes that folder for its own: everything in it would be uploaded to the
+// people the folder is shared with. The drive's own folder that OneDrive
+// renamed or deleted is left to the drive's sync, which moves or removes it;
+// any other folder with something in it stays until the user moves it.
+func TestEngine_ANewSharedFolderNeverTakesAFolderInUse(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		name      string
+		synced    string // where the drive synced the folder at the path; "" is nowhere
+		online    string // where OneDrive has it now; "" is nowhere
+		file      string // an unsynced file in it
+		neverRan  bool   // this store has not synced the sync folder yet
+		wantState syncshortcut.ShortcutRootState
+	}{
+		{name: "renamed online", synced: "docs", online: "docs-old", file: "new.txt", wantState: syncshortcut.ShortcutRootStateOwnFolderLeaving},
+		{name: "deleted online", synced: "docs", wantState: syncshortcut.ShortcutRootStateOwnFolderLeaving},
+		{name: "deleted online with a new file here", synced: "docs", file: "new.txt", wantState: syncshortcut.ShortcutRootStateBlockedPath},
+		{name: "an empty folder of the drive moved here", synced: "pics", online: "pics", wantState: syncshortcut.ShortcutRootStateBlockedPath},
+		{name: "a folder that never synced", file: "secret.txt", wantState: syncshortcut.ShortcutRootStateBlockedPath},
+		{name: "an empty folder", wantState: syncshortcut.ShortcutRootStateActive},
+		{name: "a rebuilt store", file: "friends.txt", neverRan: true, wantState: syncshortcut.ShortcutRootStateActive},
+	}
+	for _, tt := range cases {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			eng, syncRoot := newTestEngineInDirWith(t, t.Context(), &syncfixture.EngineMockClient{}, t.TempDir(), withTestShortcutNamespace)
+			dir := filepath.Join(syncRoot, "docs")
+			require.NoError(t, os.Mkdir(dir, 0o700))
+			if tt.synced != "" {
+				ownSyncedFolder(t, eng, "docs", tt.synced, tt.online)
+			}
+			if !tt.neverRan {
+				bindSyncFolder(t, eng)
+			}
+			if tt.file != "" {
+				require.NoError(t, os.WriteFile(filepath.Join(dir, tt.file), []byte("mine\n"), 0o600))
+			}
+			addSharedFolder(t, eng, "docs")
+
+			_, err := eng.shortcutRoots().reconcileShortcutRootLocalState(t.Context())
+			require.NoError(t, err)
+
+			root := onlyShortcutRoot(t, eng)
+			assert.Equal(t, tt.wantState, root.State)
+			taken := tt.wantState == syncshortcut.ShortcutRootStateActive
+			assert.Equal(t, taken, root.LocalRootIdentity != nil, "the folder is taken for the shared one")
+			work, err := eng.baseline.ShortcutChildWorkSnapshot(t.Context(), syncfixture.ShortcutNamespaceTestID, syncRoot, eng.contentFilter)
+			require.NoError(t, err)
+			assert.Equal(t, taken, len(work.RunCommands) > 0, "the shared folder syncs")
+			if tt.file != "" {
+				assert.FileExists(t, filepath.Join(dir, tt.file))
+			}
+		})
+	}
+}
+
+// ownSyncedFolder records the folder now at name as the drive's own, synced at
+// synced; OneDrive has it at online since, or nowhere when that is "".
+func ownSyncedFolder(t *testing.T, eng *testEngine, name, synced, online string) {
+	t.Helper()
+
+	identity, err := eng.syncTree.IdentityNoFollow(name)
+	require.NoError(t, err)
+	seedBaseline(t, eng.baseline, t.Context(), []syncdomain.ActionOutcome{{
+		Action:                syncdomain.ActionFolderCreate,
+		Success:               true,
+		Path:                  synced,
+		DriveID:               eng.driveID,
+		ItemID:                ownFolderItemID,
+		ParentID:              "root",
+		ItemType:              syncdomain.ItemTypeFolder,
+		LocalDevice:           identity.Device,
+		LocalInode:            identity.Inode,
+		LocalBirthTime:        identity.BirthTime,
+		LocalHasIdentity:      true,
+		LocalIdentityObserved: true,
+	}}, "")
+	item := syncdomain.ObservedItem{
+		DriveID: eng.driveID, ItemID: ownFolderItemID, ParentID: "root", Path: online, ItemType: syncdomain.ItemTypeFolder,
+	}
+	if online == "" {
+		item.Path, item.IsDeleted = synced, true
+	}
+	require.NoError(t, eng.baseline.CommitObservation(t.Context(), []syncdomain.ObservedItem{item}, "", eng.driveID))
+}
+
+// bindSyncFolder records the sync folder as scanned, as every sync does.
+func bindSyncFolder(t *testing.T, eng *testEngine) {
+	t.Helper()
+
+	identity, err := eng.syncTree.RootIdentity()
+	require.NoError(t, err)
+	_, err = eng.baseline.CommitLocalSnapshot(t.Context(), &syncstore.LocalSnapshotCommit{Bind: &identity})
+	require.NoError(t, err)
+}
+
+// addSharedFolder records a shared folder new at name, with no local folder yet.
+func addSharedFolder(t *testing.T, eng *testEngine, name string) {
+	t.Helper()
+
+	require.NoError(t, eng.baseline.ReplaceShortcutRootsForTest(t.Context(), []syncshortcut.ShortcutRootRecord{{
+		NamespaceID:       syncfixture.ShortcutNamespaceTestID,
+		BindingItemID:     "binding-1",
+		RelativeLocalPath: name,
+		LocalAlias:        name,
+		RemoteDriveID:     driveid.New("drive-1"),
+		RemoteItemID:      "target-1",
+		RemoteIsFolder:    true,
+		State:             syncshortcut.ShortcutRootStateActive,
+		ProtectedPaths:    []string{name},
+	}}))
+}
