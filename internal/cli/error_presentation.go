@@ -78,7 +78,8 @@ func (e *usageError) Error() string { return e.err.Error() }
 func (e *usageError) Unwrap() error { return e.err }
 
 // networkErrorReason recognizes "could not reach the server" failures and
-// names the concrete cause, or returns "" for anything else.
+// names the concrete cause, or returns "" for anything else, a running
+// sync's control socket included: that is on this computer.
 func networkErrorReason(err error) string {
 	service := failedService(err)
 
@@ -89,6 +90,9 @@ func networkErrorReason(err error) string {
 
 	var opErr *net.OpError
 	if errors.As(err, &opErr) {
+		if opErr.Net == "unix" {
+			return ""
+		}
 		cause := innermostErrorText(opErr)
 		if opErr.Op == "proxyconnect" || strings.Contains(err.Error(), "proxyconnect") {
 			return "can't reach " + service + " through the configured proxy (" + cause + ")"

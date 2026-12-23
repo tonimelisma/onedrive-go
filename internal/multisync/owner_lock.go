@@ -4,7 +4,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	gosync "sync"
 
 	"github.com/tonimelisma/onedrive-go/internal/filelock"
 	"github.com/tonimelisma/onedrive-go/internal/localpath"
@@ -29,9 +28,8 @@ const maxOwnerLockAttempts = 8
 // any stale-socket removal makes that removal safe.
 type ownerLock struct {
 	path string
-	// mu guards file: Close runs from both the context-cancel goroutine and
-	// the owner's explicit shutdown.
-	mu   gosync.Mutex
+	// file is nil once released. Only the goroutine that runs the sync
+	// releases the lock, as it leaves (closeControlSocket).
 	file *os.File
 }
 
@@ -95,13 +93,7 @@ func lockFileStillAtPath(file *os.File, path string) (bool, error) {
 // inheriting this one, and the inode check in acquireOwnerLock rejects any
 // contender that opened this file before the unlink.
 func (l *ownerLock) release() error {
-	if l == nil {
-		return nil
-	}
-
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	if l.file == nil {
+	if l == nil || l.file == nil {
 		return nil
 	}
 
