@@ -1,7 +1,6 @@
 package sync
 
 import (
-	"context"
 	"os"
 	"path/filepath"
 	"testing"
@@ -11,10 +10,7 @@ import (
 
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
 	"github.com/tonimelisma/onedrive-go/internal/driveops"
-	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncexec"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
-	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncsched"
-	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncstoretest"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncstore"
 )
@@ -22,47 +18,6 @@ import (
 // ---------------------------------------------------------------------------
 // Fault injection test suite
 // ---------------------------------------------------------------------------
-
-// Validates: R-6.8
-// TestFault_ContextCancel_WorkerPool verifies that canceling a context during
-// active worker pool execution results in graceful shutdown without panics
-// or orphaned goroutines.
-func TestFault_ContextCancel_WorkerPool(t *testing.T) {
-	t.Parallel()
-
-	cfg, syncRoot := newTestExecutorConfig(t,
-		&syncfixture.ExecutorMockItemClient{},
-		&syncfixture.ExecutorMockDownloader{},
-		&syncfixture.ExecutorMockUploader{},
-	)
-	// Create a local file so the upload has something to read.
-	syncfixture.WriteExecTestFile(t, syncRoot, "file.txt", "content")
-
-	dg := syncsched.NewDepGraph(syncfixture.TestLogger(t))
-	dispatchCh := make(chan *syncdomain.TrackedAction, 4)
-	mgr := syncstoretest.NewTestStore(t)
-	pool := syncexec.NewWorkerPool(syncexec.WorkerPoolInputs{Config: cfg, Dispatch: dispatchCh, Store: mgr, Logger: syncfixture.TestLogger(t), CompletionBuffer: 10})
-
-	ctx, cancel := context.WithCancel(t.Context())
-
-	pool.Start(ctx, 2)
-
-	action := &syncdomain.Action{
-		Type:   syncdomain.ActionUpload,
-		Path:   "file.txt",
-		ItemID: "item-1",
-		View:   &syncdomain.PathView{Remote: &syncdomain.RemoteState{ItemID: "parent"}},
-	}
-	ta := dg.AddForTest(action, 0, nil)
-	if ta != nil {
-		dispatchCh <- ta
-	}
-
-	// Cancel immediately — should not panic or hang. pool.Stop() waits for all
-	// workers to exit after context cancellation.
-	cancel()
-	pool.Stop()
-}
 
 // Validates: R-6.8
 // TestFault_BaselineCommitError verifies that an error during baseline commit

@@ -364,46 +364,8 @@ sync_dir = "~/Work"
 	assert.Contains(t, err.Error(), "several drives are configured")
 }
 
-func TestResolveDrive_CLIDriveSelector(t *testing.T) {
-	path := writeTestConfig(t, `
-["personal:user@outlook.com"]
-sync_dir = "~/OneDrive"
-display_name = "home"
-
-["business:alice@contoso.com"]
-sync_dir = "~/Work"
-display_name = "work"
-`)
-	resolved, err := ResolveDrive(
-		EnvOverrides{ConfigPath: path},
-		CLIOverrides{Drive: "work"},
-		testLogger(t),
-	)
-	require.NoError(t, err)
-	assert.Equal(t, driveid.MustCanonicalID("business:alice@contoso.com"), resolved.CanonicalID)
-}
-
-func TestResolveDrive_EnvDriveSelector(t *testing.T) {
-	path := writeTestConfig(t, `
-["personal:user@outlook.com"]
-sync_dir = "~/OneDrive"
-display_name = "home"
-
-["business:alice@contoso.com"]
-sync_dir = "~/Work"
-display_name = "work"
-`)
-	resolved, err := ResolveDrive(
-		EnvOverrides{ConfigPath: path, Drive: "home"},
-		CLIOverrides{},
-		testLogger(t),
-	)
-	require.NoError(t, err)
-	assert.Equal(t, driveid.MustCanonicalID("personal:user@outlook.com"), resolved.CanonicalID)
-}
-
 // Validates: R-4.3
-func TestResolveDrive_CLIDriveOverridesEnv(t *testing.T) {
+func TestResolveDrive_TheFlagSelectsBeforeTheEnvironment(t *testing.T) {
 	path := writeTestConfig(t, `
 ["personal:user@outlook.com"]
 sync_dir = "~/OneDrive"
@@ -413,13 +375,23 @@ display_name = "home"
 sync_dir = "~/Work"
 display_name = "work"
 `)
-	resolved, err := ResolveDrive(
-		EnvOverrides{ConfigPath: path, Drive: "home"},
-		CLIOverrides{Drive: "work"},
-		testLogger(t),
-	)
-	require.NoError(t, err)
-	assert.Equal(t, driveid.MustCanonicalID("business:alice@contoso.com"), resolved.CanonicalID)
+	tests := []struct {
+		name      string
+		env, flag string
+		want      string
+	}{
+		{name: "flag only", flag: "work", want: "business:alice@contoso.com"},
+		{name: "environment only", env: "home", want: "personal:user@outlook.com"},
+		{name: "both", env: "home", flag: "work", want: "business:alice@contoso.com"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			resolved, err := ResolveDrive(
+				EnvOverrides{ConfigPath: path, Drive: tt.env}, CLIOverrides{Drive: tt.flag}, testLogger(t))
+			require.NoError(t, err)
+			assert.Equal(t, driveid.MustCanonicalID(tt.want), resolved.CanonicalID)
+		})
+	}
 }
 
 // Validates: R-4.3

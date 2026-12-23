@@ -173,34 +173,6 @@ func TestRetryTransport_429RetryAfter(t *testing.T) {
 }
 
 // Validates: R-6.8.8
-func TestRetryTransport_400NoRetry(t *testing.T) {
-	t.Parallel()
-
-	var attempts atomic.Int32
-	inner := roundTripFunc(func(_ *http.Request) (*http.Response, error) {
-		attempts.Add(1)
-
-		return makeResponse(400, nil), nil
-	})
-
-	rt := &retry.RetryTransport{
-		Inner:  inner,
-		Policy: testPolicy(),
-		Logger: slog.Default(),
-		Sleep:  noopSleep,
-	}
-
-	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, "http://example.com/test", http.NoBody)
-	require.NoError(t, err)
-
-	resp, err := rt.RoundTrip(req)
-	require.NoError(t, err)
-	assert.Equal(t, 400, resp.StatusCode, "non-retryable status should be returned as-is")
-	assert.Equal(t, int32(1), attempts.Load(), "should not retry 400")
-	require.NoError(t, resp.Body.Close())
-}
-
-// Validates: R-6.8.8
 func TestRetryTransport_UnsafeMethodsDoNotRetryGenericTransientStatus(t *testing.T) {
 	t.Parallel()
 
@@ -730,31 +702,31 @@ func TestRetryTransport_RetryAfterHeader_503(t *testing.T) {
 }
 
 // Validates: R-6.8.8
-func TestRetryTransport_NoRetryOn401(t *testing.T) {
+func TestRetryTransport_NoRetryOnAnAnswerARetryCannotChange(t *testing.T) {
 	t.Parallel()
 
-	var attempts atomic.Int32
-	inner := roundTripFunc(func(_ *http.Request) (*http.Response, error) {
-		attempts.Add(1)
+	for _, status := range []int{http.StatusBadRequest, http.StatusUnauthorized} {
+		var attempts atomic.Int32
+		rt := &retry.RetryTransport{
+			Inner: roundTripFunc(func(_ *http.Request) (*http.Response, error) {
+				attempts.Add(1)
 
-		return makeResponse(401, nil), nil
-	})
+				return makeResponse(status, nil), nil
+			}),
+			Policy: testPolicy(),
+			Logger: slog.Default(),
+			Sleep:  noopSleep,
+		}
 
-	rt := &retry.RetryTransport{
-		Inner:  inner,
-		Policy: testPolicy(),
-		Logger: slog.Default(),
-		Sleep:  noopSleep,
+		req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, "http://example.com/test", http.NoBody)
+		require.NoError(t, err)
+
+		resp, err := rt.RoundTrip(req)
+		require.NoError(t, err)
+		assert.Equal(t, status, resp.StatusCode, "the answer is handed back as it is")
+		assert.Equal(t, int32(1), attempts.Load(), "%d must not be retried", status)
+		require.NoError(t, resp.Body.Close())
 	}
-
-	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, "http://example.com/test", http.NoBody)
-	require.NoError(t, err)
-
-	resp, err := rt.RoundTrip(req)
-	require.NoError(t, err)
-	assert.Equal(t, 401, resp.StatusCode)
-	assert.Equal(t, int32(1), attempts.Load(), "401 should not be retried at transport level")
-	require.NoError(t, resp.Body.Close())
 }
 
 // Validates: R-6.8.8

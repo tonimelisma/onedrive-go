@@ -274,30 +274,19 @@ func TestGetItem_ZeroYearTimestampsStayUnknown(t *testing.T) {
 }
 
 // Validates: R-6.7.16, R-6.7.26
-func TestGetItem_DeletedItem_NullModifiedTimestampStaysUnknown(t *testing.T) {
-	item := getTestItem(t, `{
-		"id": "item-deleted-null-modified",
-		"name": "gone.txt",
-		"createdDateTime": "2024-01-01T00:00:00Z",
-		"lastModifiedDateTime": null,
-		"parentReference": {"id": "p", "driveId": "d"},
-		"deleted": {"state": "deleted"}
-	}`)
+func TestGetItem_DeletedItem_ModifiedTimestampStaysUnknown(t *testing.T) {
+	for _, field := range []string{"", `"lastModifiedDateTime": null,`} {
+		item := getTestItem(t, `{
+			"id": "item-deleted",
+			"name": "gone.txt",
+			"createdDateTime": "2024-01-01T00:00:00Z",
+			`+field+`
+			"parentReference": {"id": "p", "driveId": "d"},
+			"deleted": {"state": "deleted"}
+		}`)
 
-	assertDeletedItemUnknownModifiedTimestamp(t, item, "null deleted modified timestamp should stay unknown")
-}
-
-// Validates: R-6.7.16
-func TestGetItem_DeletedItem_MissingModifiedTimestampStaysUnknown(t *testing.T) {
-	item := getTestItem(t, `{
-		"id": "item-deleted-missing-modified",
-		"name": "gone-too.txt",
-		"createdDateTime": "2024-01-01T00:00:00Z",
-		"parentReference": {"id": "p", "driveId": "d"},
-		"deleted": {"state": "deleted"}
-	}`)
-
-	assertDeletedItemUnknownModifiedTimestamp(t, item, "missing deleted modified timestamp should stay unknown")
+		assertDeletedItemUnknownModifiedTimestamp(t, item, "a deleted item's time must stay unknown with: "+field)
+	}
 }
 
 func TestGetItem_PackageAndDeleted(t *testing.T) {

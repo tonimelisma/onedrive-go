@@ -110,13 +110,35 @@ func TestValidateDrives_IgnoredPathsMustBeNormalizedRootRelativeGlobs(t *testing
 	}
 }
 
-func TestValidateDrives_MultipleDrives_Valid(t *testing.T) {
-	cfg := DefaultConfig()
-	cfg.Drives[driveid.MustCanonicalID("personal:user@outlook.com")] = Drive{SyncDir: "~/OneDrive"}
-	cfg.Drives[driveid.MustCanonicalID("business:alice@contoso.com")] = Drive{SyncDir: "~/Work"}
+// Validates: R-4.8.3
+func TestValidateDrives_SyncDirsMustNotOverlap(t *testing.T) {
+	tests := []struct {
+		name          string
+		first, second string
+		wantErr       string
+	}{
+		{name: "apart", first: "~/OneDrive", second: "~/Work"},
+		{name: "one name starts with the other", first: "~/OneDrive", second: "~/OneDriveBackup"},
+		{name: "neither exists yet", first: "/nonexistent/path/OneDrive", second: "/other/nonexistent/Work"},
+		{name: "second inside first", first: "~/OneDrive", second: "~/OneDrive/Work", wantErr: "overlap"},
+		{name: "first inside second", first: "~/OneDrive/Personal", second: "~/OneDrive", wantErr: "overlap"},
+		{name: "the same folder", first: "~/OneDrive", second: "~/OneDrive", wantErr: "same sync_dir"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			cfg := DefaultConfig()
+			cfg.Drives[driveid.MustCanonicalID("personal:user@outlook.com")] = Drive{SyncDir: tt.first}
+			cfg.Drives[driveid.MustCanonicalID("business:alice@contoso.com")] = Drive{SyncDir: tt.second}
 
-	err := Validate(cfg)
-	assert.NoError(t, err)
+			err := Validate(cfg)
+			if tt.wantErr == "" {
+				assert.NoError(t, err)
+				return
+			}
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), tt.wantErr)
+		})
+	}
 }
 
 func TestValidateDrives_EmptySyncDir_Valid(t *testing.T) {
@@ -127,17 +149,6 @@ func TestValidateDrives_EmptySyncDir_Valid(t *testing.T) {
 
 	err := Validate(cfg)
 	assert.NoError(t, err)
-}
-
-// Validates: R-4.8.3
-func TestValidateDrives_DuplicateSyncDir(t *testing.T) {
-	cfg := DefaultConfig()
-	cfg.Drives[driveid.MustCanonicalID("personal:user@outlook.com")] = Drive{SyncDir: "~/OneDrive"}
-	cfg.Drives[driveid.MustCanonicalID("business:alice@contoso.com")] = Drive{SyncDir: "~/OneDrive"}
-
-	err := Validate(cfg)
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "same sync_dir")
 }
 
 // Validates: R-4.8.3
@@ -165,38 +176,6 @@ func TestValidateDrives_SharePointDrive_Valid(t *testing.T) {
 }
 
 // --- Sync dir overlap tests ---
-
-// Validates: R-4.8.3
-func TestValidateDrives_ChildIsSubdir_Error(t *testing.T) {
-	cfg := DefaultConfig()
-	cfg.Drives[driveid.MustCanonicalID("personal:user@outlook.com")] = Drive{SyncDir: "~/OneDrive"}
-	cfg.Drives[driveid.MustCanonicalID("business:alice@contoso.com")] = Drive{SyncDir: "~/OneDrive/Work"}
-
-	err := Validate(cfg)
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "overlap")
-}
-
-// Validates: R-4.8.3
-func TestValidateDrives_ParentIsSubdir_Error(t *testing.T) {
-	cfg := DefaultConfig()
-	cfg.Drives[driveid.MustCanonicalID("personal:user@outlook.com")] = Drive{SyncDir: "~/OneDrive/Personal"}
-	cfg.Drives[driveid.MustCanonicalID("business:alice@contoso.com")] = Drive{SyncDir: "~/OneDrive"}
-
-	err := Validate(cfg)
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "overlap")
-}
-
-func TestValidateDrives_SamePrefixDifferentDir_OK(t *testing.T) {
-	// /OneDrive vs /OneDriveBackup should NOT be flagged as overlapping.
-	cfg := DefaultConfig()
-	cfg.Drives[driveid.MustCanonicalID("personal:user@outlook.com")] = Drive{SyncDir: "~/OneDrive"}
-	cfg.Drives[driveid.MustCanonicalID("business:alice@contoso.com")] = Drive{SyncDir: "~/OneDriveBackup"}
-
-	err := Validate(cfg)
-	assert.NoError(t, err)
-}
 
 func TestValidateDrives_EmptySyncDirSkippedForOverlap(t *testing.T) {
 	// Empty sync_dir drives are skipped — no overlap possible.
@@ -395,16 +374,6 @@ func TestValidateResolvedForSync_DefaultSyncDirHoldingTheDataFolderIsRefused(t *
 	require.ErrorIs(t, err, ErrInvalidConfig)
 	require.ErrorContains(t, err, `drive "`+managedFolderTestDrive+`" sync_dir `+
 		canonicalSyncDirPath(resolved.SyncDir)+refusalSyncDirHolds+canonicalSyncDirPath(DefaultDataDir()))
-}
-
-func TestValidateDrives_NonexistentSyncDir_NoPanic(t *testing.T) {
-	// A sync_dir that doesn't exist yet should not panic — falls back to lexical comparison.
-	cfg := DefaultConfig()
-	cfg.Drives[driveid.MustCanonicalID("personal:user@outlook.com")] = Drive{SyncDir: "/nonexistent/path/OneDrive"}
-	cfg.Drives[driveid.MustCanonicalID("business:alice@contoso.com")] = Drive{SyncDir: "/other/nonexistent/Work"}
-
-	err := Validate(cfg)
-	assert.NoError(t, err)
 }
 
 func TestValidateDrives_InvalidCanonicalID_RejectedAtParseTime(t *testing.T) {

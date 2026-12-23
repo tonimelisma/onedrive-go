@@ -272,26 +272,24 @@ func TestNewMountEngine_UsesMountConfigNotSessionResolvedFields(t *testing.T) {
 	assert.Equal(t, mountCfg.RemoteRootItemID, mountSession.RemoteRootItemID)
 }
 
-func TestNewMountEngine_RequiresSyncRoot(t *testing.T) {
+func TestNewMountEngine_RequiresItsPaths(t *testing.T) {
 	t.Setenv("XDG_DATA_HOME", t.TempDir())
 
-	mountCfg := testEngineMountConfig(t.TempDir())
-	mountCfg.SyncRoot = ""
+	tests := []struct {
+		clear func(*EngineMountConfig)
+		want  string
+	}{
+		{func(cfg *EngineMountConfig) { cfg.SyncRoot = "" }, "sync root is required"},
+		{func(cfg *EngineMountConfig) { cfg.DBPath = "" }, "state DB path is required"},
+	}
+	for _, tt := range tests {
+		mountCfg := testEngineMountConfig(t.TempDir())
+		tt.clear(mountCfg)
 
-	_, err := NewMountEngine(t.Context(), testEngineSession(), mountCfg, syncfixture.TestLogger(t), nil)
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "sync root is required")
-}
-
-func TestNewMountEngine_RequiresDBPath(t *testing.T) {
-	t.Setenv("XDG_DATA_HOME", t.TempDir())
-
-	mountCfg := testEngineMountConfig(t.TempDir())
-	mountCfg.DBPath = ""
-
-	_, err := NewMountEngine(t.Context(), testEngineSession(), mountCfg, syncfixture.TestLogger(t), nil)
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "state DB path is required")
+		_, err := NewMountEngine(t.Context(), testEngineSession(), mountCfg, syncfixture.TestLogger(t), nil)
+		require.Error(t, err, tt.want)
+		assert.Contains(t, err.Error(), tt.want)
+	}
 }
 
 func TestNewMountEngine_RequiresDriveID(t *testing.T) {

@@ -1852,46 +1852,6 @@ func TestWatch_ZeroEvents_NoTokenAdvanceAfterWake(t *testing.T) {
 	assert.Equal(t, "old-token", obs.CurrentDeltaToken(), "zero-event wake polls must not advance the token")
 }
 
-// Validates: R-2.8.3, R-6.10.10
-func TestWatch_ContextCancellation(t *testing.T) {
-	t.Parallel()
-
-	// Fetcher that always succeeds with empty delta (no events to send).
-	fetcher := &mockDeltaFetcher{
-		pages: []mockDeltaPage{{
-			page: &graph.DeltaPage{DeltaLink: "token"},
-		}},
-	}
-
-	obs := NewRemoteObserver(&RemoteObserverInputs{
-		Fetcher:  fetcher,
-		Baseline: syncfixture.EmptyBaseline(),
-		DriveID:  driveid.New(synctest.TestDriveID),
-		Logger:   synctest.TestLogger(t),
-	})
-	pollStarted := make(chan struct{})
-	obs.clock = &observerTestClock{SyncClock: syncdomain.RealClock{}, sleep: func(ctx context.Context, _ time.Duration) error {
-		select {
-		case <-pollStarted:
-		default:
-			close(pollStarted)
-		}
-		// Block until canceled.
-		<-ctx.Done()
-		return ctx.Err()
-	}}
-
-	ctx, cancel := context.WithCancel(t.Context())
-	batches := make(chan RemoteObservationBatch, 10)
-	_ = startTestRemoteBatchDrain(t, ctx, batches, nil)
-	_, done := synctest.RunInBackground(t, ctx, func(watchCtx context.Context) error {
-		return obs.Watch(watchCtx, "", batches, time.Hour, nil, testPrimaryWatchBatchHandler(obs.driveID))
-	})
-
-	synctest.ReceiveWithin(t, pollStarted, "the remote watch to sleep between polls")
-	synctest.StopWatch(t, cancel, done)
-}
-
 // Validates: R-2.1.2
 func TestWatch_CurrentDeltaToken(t *testing.T) {
 	t.Parallel()

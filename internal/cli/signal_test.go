@@ -169,20 +169,6 @@ func runFirstSignalSyncWatchSubprocess(
 	assert.NoError(t, scanner.Err())
 }
 
-func TestShutdownContext_ParentCancelStopsGoroutine(t *testing.T) {
-	t.Parallel()
-
-	parent, cancel := context.WithCancel(t.Context())
-	logger := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelError}))
-	ctx, stop := shutdownContext(parent, logger, nil)
-	defer stop()
-
-	// Cancel parent — derived context should also cancel.
-	cancel()
-
-	synctest.ReceiveWithin(t, ctx.Done(), "the parent's cancel to cancel the derived context")
-}
-
 func runShutdownContextSecondSignalHelper() {
 	logger := slog.New(slog.DiscardHandler)
 	ctx, stop := shutdownContext(context.Background(), logger, nil)

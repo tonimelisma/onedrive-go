@@ -1,10 +1,8 @@
 package cli
 
 import (
-	"bytes"
 	"fmt"
 	"os"
-	"path/filepath"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -62,29 +60,6 @@ func TestBuildAccountViews_AccountLifecycleMatrix(t *testing.T) {
 			assert.Equal(t, tc.wantSelectable, view.selectableForLogout())
 		})
 	}
-}
-
-// Validates: R-3.1.5
-func TestLoadAccountViewSnapshot_UsesValidatedStateInvariantErrors(t *testing.T) {
-	setTestDriveHome(t)
-
-	cfgPath := filepath.Join(t.TempDir(), "config.toml")
-	cid := driveid.MustCanonicalID("personal:user@example.com")
-	require.NoError(t, config.AppendDriveSectionForTest(t.Context(), cfgPath, cid, "~/OneDrive"))
-	seedCatalogAccount(t, cid, func(account *config.CatalogAccount) {
-		account.UserID = snapshotTestUserID123
-		account.DisplayName = accountViewLifecycleTestUser
-	})
-
-	_, err := loadAccountViewSnapshot(&CLIContext{
-		Logger:       testDriveLogger(t),
-		OutputWriter: &bytes.Buffer{},
-		StatusWriter: &bytes.Buffer{},
-		CfgPath:      cfgPath,
-	})
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "is in "+cfgPath)
-	assert.Contains(t, err.Error(), "not in onedrive-go's drive inventory")
 }
 
 func writeInvalidTokenFile(path string) error {

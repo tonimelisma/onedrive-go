@@ -154,7 +154,7 @@ func stressSyncWatchRuntimeMembers() []string {
 		"TestWatchRuntime_DroppedObservationRescanFailureWarnsOnce",
 		"TestWatchRuntime_EveryRecordOfAStopSharesItsOneBound",
 		"TestWatchRuntime_FallbackScanRecordsAndClearsFindings",
-		"TestWatchRuntime_HandleMaintenanceTick_EmitsDebugEventWithoutSQLiteProbe",
+		"TestWatchRuntime_HandleMaintenanceTick_EmitsItsDebugEvent",
 		"TestWatchRuntime_HandleProtectedRootEventOwnsLocalAliasRename",
 		"TestWatchRuntime_HandleWatchActionCompletion_DrainsPublicationOnlyDependents",
 		"TestWatchRuntime_HandleWatchActionCompletion_DrainsPublicationOnlyDependentsDuringBootstrap",
@@ -231,7 +231,6 @@ func stressSyncObserveWatchMembers() []string {
 		"TestWatch_BackoffWithAWakeChannelWaitsOnTheRunClock",
 		"TestWatch_BatchHandlerError_ReturnsError",
 		"TestWatch_CommitsObservations",
-		"TestWatch_ContextCancellation",
 		"TestWatch_ContinuouslyWrittenFileBacksOff",
 		"TestWatch_CurrentDeltaToken",
 		"TestWatch_DeleteDirectoryRemovesWatch",
@@ -351,7 +350,6 @@ func stressSyncShutdownAndCancellationMembers() []string {
 		"TestEngineFlow_ProcessNormalDecision_ShutdownReturnsWithoutPersistence",
 		"TestEngineFlow_ProcessTrialDecision_ShutdownCompletesWithoutTerminating",
 		"TestEngineFlow_SuppressedShutdownCompletionError_QuietForCancellationAndRepeatFatal",
-		"TestFault_ContextCancel_WorkerPool",
 		"TestHandleObserverExit_DrainingOutsideShutdownViolatesInvariant",
 		"TestHandleObserverExit_LastObserverDuringShutdownIsNotAnError",
 		"TestHandleObserverExit_LastObserverOutsideShutdownReturnsError",
@@ -392,7 +390,6 @@ func stressSyncObserveShutdownAndCancellationMembers() []string {
 		"TestFullScan_CancelStopsTheHashWorkers",
 		"TestFullScan_ContextCanceled",
 		"TestHandleDelete_CancelsCoalesceTimer",
-		"TestLocalWatch_ContextCancellation",
 		"TestSendRow_ContextCanceled_NoDrop",
 	}
 }
