@@ -26,8 +26,8 @@ func TestPlanCurrentState_UnclassifiedRowFailsEvenWhereTruthIsUnavailable(t *tes
 				{ComparisonRow: syncdomain.ComparisonRow{Path: "docs/b.txt", LocalType: syncdomain.SideFile}, ComparisonKind: ComparisonLocalOnlyCreate},
 			},
 			[]ReconciliationRow{
-				{Path: "docs/a.txt", ItemType: syncdomain.ItemTypeFile, ComparisonKind: ComparisonLocalOnlyCreate, ReconciliationKind: kind},
-				{Path: "docs/b.txt", ItemType: syncdomain.ItemTypeFile, ComparisonKind: ComparisonLocalOnlyCreate, ReconciliationKind: kind},
+				{Path: "docs/a.txt", ComparisonKind: ComparisonLocalOnlyCreate, ReconciliationKind: kind},
+				{Path: "docs/b.txt", ComparisonKind: ComparisonLocalOnlyCreate, ReconciliationKind: kind},
 			},
 			[]syncdomain.LocalStateRow{
 				{Path: "docs/a.txt", ItemType: syncdomain.ItemTypeFile, Hash: "local-a"},
@@ -93,7 +93,6 @@ func TestPlanCurrentState_FolderTransferFailsThePlan(t *testing.T) {
 		[]DecidedComparison{{ComparisonRow: syncdomain.ComparisonRow{Path: "local-dir", LocalType: syncdomain.SideFolder}, ComparisonKind: ComparisonLocalOnlyCreate}},
 		[]ReconciliationRow{{
 			Path:               "local-dir",
-			ItemType:           syncdomain.ItemTypeFolder,
 			ComparisonKind:     ComparisonLocalOnlyCreate,
 			ReconciliationKind: ReconcileUpload,
 		}},

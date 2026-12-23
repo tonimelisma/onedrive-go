@@ -171,36 +171,6 @@ func TestUpsertScope_ReplaceAndRemove(t *testing.T) {
 	assert.False(t, HasScope(removed, syncdomain.SKService()))
 }
 
-// Validates: R-2.10.5
-func TestDueTrials(t *testing.T) {
-	t.Parallel()
-
-	now := time.Now().UTC()
-	blocks := []syncdomain.ActiveScope{
-		{Key: syncdomain.SKThrottleDrive(driveid.New("d")), NextTrialAt: now.Add(-time.Second)},
-		{Key: syncdomain.SKService(), NextTrialAt: now.Add(2 * time.Minute)},
-		{Key: syncdomain.SKQuotaOwn()},
-	}
-
-	due := dueTrials(blocks, now)
-	assert.Equal(t, []syncdomain.ScopeKey{syncdomain.SKThrottleDrive(driveid.New("d"))}, due)
-}
-
-// Validates: R-2.10
-func TestScopeKeys(t *testing.T) {
-	t.Parallel()
-
-	blocks := []syncdomain.ActiveScope{
-		{Key: syncdomain.SKService()},
-		{Key: syncdomain.SKThrottleDrive(driveid.New("d"))},
-	}
-
-	assert.Equal(t,
-		[]syncdomain.ScopeKey{syncdomain.SKService(), syncdomain.SKThrottleDrive(driveid.New("d"))},
-		scopeKeys(blocks),
-	)
-}
-
 // Validates: R-2.10.43
 func TestFindBlockingScope_DiskLocal_DownloadsOnly(t *testing.T) {
 	t.Parallel()
@@ -229,30 +199,4 @@ func TestFindBlockingScope_DiskLocal_DownloadsOnly(t *testing.T) {
 			}
 		})
 	}
-}
-
-// dueTrials returns the active scope keys whose trial is due at now. Scopes
-// with zero NextTrialAt are excluded.
-func dueTrials(blocks []syncdomain.ActiveScope, now time.Time) []syncdomain.ScopeKey {
-	var due []syncdomain.ScopeKey
-
-	for i := range blocks {
-		if blocks[i].NextTrialAt.IsZero() {
-			continue
-		}
-		if !now.Before(blocks[i].NextTrialAt) {
-			due = append(due, blocks[i].Key)
-		}
-	}
-
-	return due
-}
-
-// scopeKeys returns the active scope keys in slice order.
-func scopeKeys(blocks []syncdomain.ActiveScope) []syncdomain.ScopeKey {
-	keys := make([]syncdomain.ScopeKey, len(blocks))
-	for i := range blocks {
-		keys[i] = blocks[i].Key
-	}
-	return keys
 }

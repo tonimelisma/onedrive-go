@@ -55,11 +55,6 @@ type itemConverter struct {
 	ShortcutTopology      *syncshortcut.ShortcutTopologyBatch
 	ProtectedRootBindings map[string]syncshortcut.ProtectedRoot
 
-	// PathPrefix is prepended to materialized paths. Empty for the primary
-	// drive; set for mount-root observation that maps a remote subtree into a
-	// local subpath.
-	PathPrefix string
-
 	// RemotePathByID returns the path this client's own remote snapshot
 	// (remote_state) stores for an item ID, for a deleted item the baseline
 	// does not hold: one observed but never synced, such as an item outside
@@ -73,10 +68,6 @@ type itemConverter struct {
 	// Items with this ID are the root itself and should be skipped because the
 	// sync root owns that directory already. Empty for full-drive observation.
 	RemoteRootItemID string
-
-	// EnableVaultFilter enables Personal Vault exclusion. Only
-	// applicable to the primary drive.
-	EnableVaultFilter bool
 
 	// incompleteObservation, unreachableParents and ancestorFetches are
 	// per-window state, reset by resetIncompleteObservation at the start of
@@ -137,11 +128,10 @@ func NewPrimaryConverter(
 	items ItemReader,
 ) *itemConverter {
 	return &itemConverter{
-		Baseline:          baseline,
-		DriveID:           driveID,
-		Logger:            logger,
-		Items:             items,
-		EnableVaultFilter: true,
+		Baseline: baseline,
+		DriveID:  driveID,
+		Logger:   logger,
+		Items:    items,
 	}
 }
 
@@ -197,7 +187,7 @@ func (c *itemConverter) observationIncomplete() bool {
 }
 
 func (c *itemConverter) enrichSparseParentRefs(ctx context.Context, items []graph.Item) {
-	if c == nil || c.Items == nil || len(items) == 0 {
+	if c.Items == nil || len(items) == 0 {
 		return
 	}
 
@@ -245,7 +235,7 @@ func (c *itemConverter) enrichSparseParentRefs(ctx context.Context, items []grap
 }
 
 func (c *itemConverter) shouldEnrichSparseRemoteItem(item *graph.Item) bool {
-	if c == nil || c.Items == nil || item == nil {
+	if c.Items == nil || item == nil {
 		return false
 	}
 	if item.IsDeleted || item.IsRoot || item.ID == "" {
@@ -269,7 +259,7 @@ func (c *itemConverter) shouldEnrichSparseRemoteItem(item *graph.Item) bool {
 }
 
 func (c *itemConverter) shouldEnrichSparseShortcut(item *graph.Item) bool {
-	if c == nil || item == nil || c.ProtectedRootBindings == nil {
+	if item == nil || c.ProtectedRootBindings == nil {
 		return false
 	}
 	binding, known := c.ProtectedRootBindings[item.ID]
@@ -343,7 +333,7 @@ func (c *itemConverter) resolveMissingAncestors(
 	items []graph.Item,
 	inflight map[string]inflightParent,
 ) {
-	if c == nil || c.Items == nil || len(items) == 0 {
+	if c.Items == nil || len(items) == 0 {
 		return
 	}
 
@@ -637,7 +627,7 @@ func (c *itemConverter) emitShortcutTopologyFact(
 	itemDriveID driveid.ID,
 	existing *syncdomain.BaselineEntry,
 ) {
-	if c == nil || c.ShortcutTopology == nil || item == nil || item.ID == "" {
+	if c.ShortcutTopology == nil || item == nil || item.ID == "" {
 		return
 	}
 
@@ -882,7 +872,7 @@ func (c *itemConverter) materializePathWithBaselineFallback(
 }
 
 // materializePath builds the full relative path by walking the parent chain.
-// Checks inflight first, then baseline. Applies PathPrefix after resolution.
+// Checks inflight first, then baseline.
 func (c *itemConverter) materializePath(
 	item *graph.Item, inflight map[string]inflightParent, itemDriveID driveid.ID,
 ) string {
@@ -945,14 +935,14 @@ func (c *itemConverter) materializePathPreferringIDChain(
 }
 
 func (c *itemConverter) materializePathFromGraphParentPath(item *graph.Item, name string) string {
-	if c == nil || item == nil || name == "" || c.RemoteRootItemID != "" {
+	if item == nil || name == "" || c.RemoteRootItemID != "" {
 		return ""
 	}
 	if item.ParentPath == "" && !item.ParentPathKnown {
 		return ""
 	}
 	if item.ParentPath == "" {
-		return c.applyPrefix(name)
+		return name
 	}
 	// The path is verbatim (L-32), so each segment is a raw name: one that
 	// cannot be a local path segment ("..", "") must not reach path.Join.
@@ -962,7 +952,7 @@ func (c *itemConverter) materializePathFromGraphParentPath(item *graph.Item, nam
 		}
 	}
 
-	return c.applyPrefix(path.Join(item.ParentPath, name))
+	return path.Join(item.ParentPath, name)
 }
 
 func (c *itemConverter) materializePathFromParts(
@@ -1016,7 +1006,7 @@ func (c *itemConverter) materializePathFromParts(
 			slices.Reverse(segments)
 			resolvedPath := entry.Path + "/" + strings.Join(segments, "/")
 
-			return c.applyPrefix(resolvedPath)
+			return resolvedPath
 		}
 
 		// Parent not found -- orphaned item.
@@ -1053,26 +1043,12 @@ func (c *itemConverter) materializePathFromParts(
 	slices.Reverse(segments)
 	relPath := strings.Join(segments, "/")
 
-	return c.applyPrefix(relPath)
-}
-
-// applyPrefix prepends the mount local root prefix to a relative path.
-// Returns the path unchanged when no prefix is configured.
-func (c *itemConverter) applyPrefix(relPath string) string {
-	if c.PathPrefix == "" {
-		return relPath
-	}
-
-	return path.Join(c.PathPrefix, relPath)
+	return relPath
 }
 
 func (c *itemConverter) shouldSkipVaultItem(
 	item *graph.Item, inflight map[string]inflightParent,
 ) bool {
-	if !c.EnableVaultFilter {
-		return false
-	}
-
 	isVault := item.SpecialFolderName == specialFolderVault
 	if !isVault && !c.isDescendantOfVault(item, inflight) {
 		return false
@@ -1146,14 +1122,8 @@ func (c *itemConverter) isDescendantOfPackage(
 // resolveItemDriveID returns the normalized driveID for an item, falling
 // back to the converter's driveID when the item's DriveID is empty.
 func (c *itemConverter) resolveItemDriveID(item *graph.Item) driveid.ID {
-	return resolveItemDriveIDWithFallback(item, c.DriveID)
-}
-
-// resolveItemDriveIDWithFallback returns the item's DriveID when non-zero,
-// otherwise returns the fallback.
-func resolveItemDriveIDWithFallback(item *graph.Item, fallback driveid.ID) driveid.ID {
 	if item.DriveID.IsZero() {
-		return fallback
+		return c.DriveID
 	}
 
 	return item.DriveID

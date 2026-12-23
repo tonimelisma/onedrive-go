@@ -270,7 +270,7 @@ func (rt *observation) pollMountRoot(
 
 	// When the poll began, before its first page was asked for: once the
 	// batch is applied, the watch loop judges create intents by it, as it
-	// does the primary watch's (RemoteObservationBatch.pollStartedAt). A
+	// does the primary watch's (RemoteObservationBatch.PollStartedAt). A
 	// poll that saw no events still hands over a batch: its findings
 	// manage the read-denied issue type, to clear it, so
 	// shouldSkipMountRootWatchBatch does not skip it, and a create

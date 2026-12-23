@@ -1042,7 +1042,6 @@ func planForUnavailableLocalMoveSource(t *testing.T) *syncdomain.ActionPlan {
 			Path:               "docs/source.txt",
 			ComparisonKind:     ComparisonLocalMoveSource,
 			ReconciliationKind: ReconcileLocalMove,
-			LocalMoveTarget:    "docs/dest.txt",
 		}},
 		[]syncdomain.LocalStateRow{{
 			Path:     "docs/source.txt",
@@ -1084,7 +1083,6 @@ func planForUnavailableRemoteMoveDestination(t *testing.T) *syncdomain.ActionPla
 			Path:               "Shared/dest.txt",
 			ComparisonKind:     ComparisonRemoteMoveDest,
 			ReconciliationKind: ReconcileRemoteMove,
-			RemoteMoveSource:   "Shared/source.txt",
 		}},
 		[]syncdomain.LocalStateRow{{
 			Path:     "Shared/dest.txt",

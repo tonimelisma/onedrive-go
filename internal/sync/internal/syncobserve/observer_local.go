@@ -448,7 +448,7 @@ type LocalObserver struct {
 	// before a new file is hashed, fed as the hash phase goes. Nil (a dry
 	// run, or a test) means every new file is hashed and nothing is kept.
 	hashCache        syncdomain.LocalHashCache
-	checkWorkers     int // parallel hash goroutine limit for FullScan (0 → defaultCheckWorkers)
+	checkWorkers     int // parallel hash goroutine limit for FullScan (at least one)
 	filterConfig     syncdomain.ContentFilterConfig
 	protectedRoots   []syncshortcut.ProtectedRoot
 	observationRules syncdomain.LocalObservationRules
@@ -1053,3 +1053,17 @@ func (o *LocalObserver) AddWatchesRecursive(ctx context.Context, watcher FsWatch
 // inotify watch or instance limit, the open-file limit, kernel memory, or the
 // kqueue descriptor budget. The engine falls back to periodic full scans.
 var errLocalWatchUnavailable = errors.New("local change watching unavailable")
+
+// newWatcher builds the filesystem watcher Watch reads events from.
+func (o *LocalObserver) newWatcher() (FsWatcher, error) {
+	if o.hooks.WatcherFactory != nil {
+		return o.hooks.WatcherFactory()
+	}
+
+	w, err := fsnotify.NewWatcher()
+	if err != nil {
+		return nil, fmt.Errorf("create fsnotify watcher: %w", err)
+	}
+
+	return &fsnotifyWrapper{w: w}, nil
+}

@@ -34,8 +34,7 @@ func planNewRemoteFiles(
 			ComparisonKind: ComparisonRemoteOnlyCreate,
 		}
 		reconciliations[i] = ReconciliationRow{
-			Path: name, ItemType: syncdomain.ItemTypeFile,
-			ComparisonKind: ComparisonRemoteOnlyCreate, ReconciliationKind: ReconcileDownload,
+			Path: name, ComparisonKind: ComparisonRemoteOnlyCreate, ReconciliationKind: ReconcileDownload,
 		}
 		remote[i] = syncdomain.RemoteStateRow{DriveID: driveID, ItemID: "item-" + name, Path: name, ItemType: syncdomain.ItemTypeFile}
 	}

@@ -34,7 +34,7 @@ type RemoteObservationBatch struct {
 	// (deltaWindowDeletesSyncedFolder) or an item at another one's path
 	// (commitObservedItems).
 	FullRefreshDueSoon bool
-	// orphansUndecided marks a full refresh that kept an orphan it could not
+	// OrphansUndecided marks a full refresh that kept an orphan it could not
 	// confirm: the next one is due on the undecided-refresh backoff
 	// (SyncStore.RecordFullRefreshOrphans).
 	OrphansUndecided    bool
@@ -45,11 +45,11 @@ type RemoteObservationBatch struct {
 	// arms its next try.
 	RefreshFailed bool
 	ApplyAck      chan error
-	// fatalErr carries a panic recovered in the full-refresh goroutine. The
+	// FatalErr carries a panic recovered in the full-refresh goroutine. The
 	// loop returns it instead of applying the batch, so the mount fails the
 	// way an observer panic fails it (recoverObserverPanic).
 	FatalErr error
-	// pollStartedAt is when the watch poll that produced the batch began,
+	// PollStartedAt is when the watch poll that produced the batch began,
 	// before its first page was asked for: the primary watch's on the
 	// observer's clock, a mount-root engine's on the run's; zero for a batch
 	// no such poll produced (a full refresh). Once the batch is applied, the

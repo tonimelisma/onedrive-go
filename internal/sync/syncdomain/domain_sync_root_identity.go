@@ -130,7 +130,7 @@ func (s *SyncRootIdentity) Validate(tree *synctree.Root) error {
 // against, plus whether the store still has to record it.
 type ResolvedSyncRoot struct {
 	Expected *synctree.RootIdentity
-	// bindPending is true for a primary engine whose store has no recorded
+	// BindPending is true for a primary engine whose store has no recorded
 	// fingerprint yet. The fingerprint taken at startup is enforced in memory
 	// immediately, and persisted with the first committed local snapshot so a
 	// dry run never writes it.

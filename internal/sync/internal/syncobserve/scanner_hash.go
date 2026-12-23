@@ -18,24 +18,11 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 )
 
-// defaultCheckWorkers is the default parallel hash goroutine limit when
-// checkWorkers is zero (not configured).
-const defaultCheckWorkers = 4
-
 // hashJob describes a file that needs hashing during FullScan phase 2.
 type hashJob struct {
 	fsPath string
 	row    syncdomain.LocalStateRow // the walk's row, still without its hash
 	isNew  bool                     // true for creates, false for modifies
-}
-
-// resolveCheckWorkers returns the effective check worker count.
-func (o *LocalObserver) resolveCheckWorkers() int {
-	if o.checkWorkers > 0 {
-		return o.checkWorkers
-	}
-
-	return defaultCheckWorkers
 }
 
 // hashPhase hashes the jobs on at most checkWorkers goroutines and returns a
@@ -46,7 +33,7 @@ func (o *LocalObserver) resolveCheckWorkers() int {
 func (o *LocalObserver) hashPhase(
 	ctx context.Context, jobs []hashJob,
 ) (*hashPhaseResults, error) {
-	workers := o.resolveCheckWorkers()
+	workers := max(1, o.checkWorkers)
 	start := o.clock.Now()
 
 	o.logger.Debug("starting parallel hash phase",

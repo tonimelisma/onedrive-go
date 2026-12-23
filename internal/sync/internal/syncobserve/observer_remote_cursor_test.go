@@ -292,7 +292,7 @@ func TestWatch_TransientErrorRetriesAndKeepsToken(t *testing.T) {
 	_ = startTestRemoteBatchDrain(t, ctx, batches, nil)
 
 	require.NoError(t, syncfixture.RunWithin(t, ctx, "the third sleep to end the watch", func(watchCtx context.Context) error {
-		return obs.Watch(watchCtx, "kept-token", batches, time.Hour, nil, nil)
+		return obs.Watch(watchCtx, "kept-token", batches, time.Hour, nil, testPrimaryWatchBatchHandler(obs.driveID))
 	}))
 
 	assert.Equal(t, []string{"kept-token", "kept-token", "kept-token"}, fetcher.Seen())
@@ -329,7 +329,7 @@ func TestWatch_SustainedServerErrorsOnTheCursorResetIt(t *testing.T) {
 	_ = startTestRemoteBatchDrain(t, ctx, batches, nil)
 
 	require.NoError(t, syncfixture.RunWithin(t, ctx, "the cursor reset's re-enumeration to end the watch", func(watchCtx context.Context) error {
-		return obs.Watch(watchCtx, "stuck-token", batches, time.Minute, nil, nil)
+		return obs.Watch(watchCtx, "stuck-token", batches, time.Minute, nil, testPrimaryWatchBatchHandler(obs.driveID))
 	}))
 
 	select {
@@ -380,7 +380,7 @@ func TestWatch_RepeatedlyFailingRecoveryBacksOff(t *testing.T) {
 	_ = startTestRemoteBatchDrain(t, ctx, batches, nil)
 
 	require.NoError(t, syncfixture.RunWithin(t, ctx, "the last recovery attempt to end the watch", func(watchCtx context.Context) error {
-		return obs.Watch(watchCtx, "expired", batches, time.Minute, nil, nil)
+		return obs.Watch(watchCtx, "expired", batches, time.Minute, nil, testPrimaryWatchBatchHandler(obs.driveID))
 	}))
 
 	require.Len(t, recoveredAt, attempts)

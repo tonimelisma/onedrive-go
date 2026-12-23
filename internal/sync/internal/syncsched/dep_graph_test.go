@@ -21,7 +21,7 @@ func TestDepGraph_Add_NoDeps(t *testing.T) {
 
 	dg := NewDepGraph(synctest.TestLogger(t))
 
-	ta := dg.Add(&syncdomain.Action{
+	ta := dg.AddForTest(&syncdomain.Action{
 		Type: syncdomain.ActionFolderCreate, Path: "dir",
 		DriveID: driveid.New("d"), ItemID: "i1",
 	}, 1, nil)
@@ -41,14 +41,14 @@ func TestDepGraph_Add_WithDeps(t *testing.T) {
 	dg := NewDepGraph(synctest.TestLogger(t))
 
 	// Action 1: no deps — should be returned as ready.
-	ta1 := dg.Add(&syncdomain.Action{
+	ta1 := dg.AddForTest(&syncdomain.Action{
 		Type: syncdomain.ActionFolderCreate, Path: "parent",
 		DriveID: driveid.New("d"), ItemID: "i1",
 	}, 1, nil)
 	require.NotNil(t, ta1, "action 1 with no deps should be immediately ready")
 
 	// Action 2: depends on action 1 — should NOT be returned (waiting).
-	ta2 := dg.Add(&syncdomain.Action{
+	ta2 := dg.AddForTest(&syncdomain.Action{
 		Type: syncdomain.ActionDownload, Path: "parent/child.txt",
 		DriveID: driveid.New("d"), ItemID: "i2",
 	}, 2, []int64{1})
@@ -66,19 +66,19 @@ func TestDepGraph_Complete_ReturnsDependents(t *testing.T) {
 	dg := NewDepGraph(synctest.TestLogger(t))
 
 	// Action 1: no deps.
-	dg.Add(&syncdomain.Action{
+	dg.AddForTest(&syncdomain.Action{
 		Type: syncdomain.ActionFolderCreate, Path: "parent",
 		DriveID: driveid.New("d"), ItemID: "i1",
 	}, 1, nil)
 
 	// Action 2: depends on action 1.
-	dg.Add(&syncdomain.Action{
+	dg.AddForTest(&syncdomain.Action{
 		Type: syncdomain.ActionDownload, Path: "parent/child.txt",
 		DriveID: driveid.New("d"), ItemID: "i2",
 	}, 2, []int64{1})
 
 	// Action 3: also depends on action 1.
-	dg.Add(&syncdomain.Action{
+	dg.AddForTest(&syncdomain.Action{
 		Type: syncdomain.ActionDownload, Path: "parent/other.txt",
 		DriveID: driveid.New("d"), ItemID: "i3",
 	}, 3, []int64{1})
@@ -106,7 +106,7 @@ func TestDepGraph_Complete_DeletesFromActions(t *testing.T) {
 
 	dg := NewDepGraph(synctest.TestLogger(t))
 
-	dg.Add(&syncdomain.Action{
+	dg.AddForTest(&syncdomain.Action{
 		Type: syncdomain.ActionFolderCreate, Path: "dir",
 		DriveID: driveid.New("d"), ItemID: "i1",
 	}, 1, nil)
@@ -121,7 +121,7 @@ func TestDepGraph_Complete_DeletesFromActions(t *testing.T) {
 
 	// A new action depending on the completed ID should treat it as
 	// satisfied (dep not found in actions → skip → depsLeft stays 0).
-	ta := dg.Add(&syncdomain.Action{
+	ta := dg.AddForTest(&syncdomain.Action{
 		Type: syncdomain.ActionDownload, Path: "dir/file.txt",
 		DriveID: driveid.New("d"), ItemID: "i2",
 	}, 2, []int64{1})
@@ -141,7 +141,7 @@ func TestDepGraph_Complete_UnknownID(t *testing.T) {
 	dg := NewDepGraph(synctest.TestLogger(t))
 
 	// Add one real action.
-	dg.Add(&syncdomain.Action{
+	dg.AddForTest(&syncdomain.Action{
 		Type: syncdomain.ActionFolderCreate, Path: "real",
 		DriveID: driveid.New("d"), ItemID: "i1",
 	}, 1, nil)
@@ -150,18 +150,6 @@ func TestDepGraph_Complete_UnknownID(t *testing.T) {
 	ready, ok := dg.Complete(999)
 	assert.False(t, ok, "Complete with unknown ID should return false")
 	assert.Nil(t, ready, "Complete with unknown ID should return nil ready list")
-}
-
-// Validates: R-2.10.5
-func TestDepGraph_Complete_UnknownID_NoPanic(t *testing.T) {
-	t.Parallel()
-
-	dg := NewDepGraph(synctest.TestLogger(t))
-
-	// Should not panic on unknown ID with zero tracked actions.
-	ready, ok := dg.Complete(999)
-	assert.False(t, ok)
-	assert.Nil(t, ready)
 }
 
 // ---------------------------------------------------------------------------
@@ -176,7 +164,7 @@ func TestDepGraph_SkipCompletedDeps(t *testing.T) {
 
 	// Action 2 depends on action 1, but action 1 is not in the graph
 	// (simulating it was already completed before graph was populated).
-	ta := dg.Add(&syncdomain.Action{
+	ta := dg.AddForTest(&syncdomain.Action{
 		Type: syncdomain.ActionDownload, Path: "orphan.txt",
 		DriveID: driveid.New("d"), ItemID: "i2",
 	}, 2, []int64{1})
@@ -198,14 +186,14 @@ func TestDepGraph_InFlightCount(t *testing.T) {
 
 	assert.Equal(t, 0, dg.InFlightCount())
 
-	dg.Add(&syncdomain.Action{
+	dg.AddForTest(&syncdomain.Action{
 		Type: syncdomain.ActionDownload, Path: "a.txt",
 		DriveID: driveid.New("d"), ItemID: "i1",
 	}, 1, nil)
 
 	assert.Equal(t, 1, dg.InFlightCount())
 
-	dg.Add(&syncdomain.Action{
+	dg.AddForTest(&syncdomain.Action{
 		Type: syncdomain.ActionDownload, Path: "b.txt",
 		DriveID: driveid.New("d"), ItemID: "i2",
 	}, 2, nil)
@@ -217,34 +205,4 @@ func TestDepGraph_InFlightCount(t *testing.T) {
 
 	dg.Complete(2)
 	assert.Equal(t, 0, dg.InFlightCount(), "should be zero when all completed")
-}
-
-// ---------------------------------------------------------------------------
-// Regression: completed dependencies must stay satisfied for later actions.
-// ---------------------------------------------------------------------------
-
-// Validates: R-2.10.5
-func TestDepGraph_D10_CompletedDepSatisfiedForNewAction(t *testing.T) {
-	t.Parallel()
-
-	dg := NewDepGraph(synctest.TestLogger(t))
-
-	// Add and complete action 1.
-	dg.Add(&syncdomain.Action{
-		Type: syncdomain.ActionFolderCreate, Path: "dir",
-		DriveID: driveid.New("d"), ItemID: "i1",
-	}, 1, nil)
-	dg.Complete(1)
-
-	// Now add action 2 depending on action 1.
-	// Since action 1 was completed AND deleted from actions, the dep
-	// lookup should find nothing and treat it as satisfied.
-	ta := dg.Add(&syncdomain.Action{
-		Type: syncdomain.ActionDownload, Path: "dir/file.txt",
-		DriveID: driveid.New("d"), ItemID: "i2",
-	}, 2, []int64{1})
-
-	require.NotNil(t, ta,
-		"new action depending on completed ID must be immediately ready")
-	assert.Equal(t, int64(2), ta.ID)
 }

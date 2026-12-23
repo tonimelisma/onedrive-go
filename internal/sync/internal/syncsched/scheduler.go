@@ -27,7 +27,6 @@ type Scheduler struct {
 	nextActionID int64
 	queued       map[int64]struct{}
 	running      map[int64]struct{}
-	runningCount int
 
 	// The slow start of the current plan (R-6.8.25, cold_start.go): one
 	// ramp per throttle target, the worker pool size they double toward
@@ -74,7 +73,6 @@ func New(now func() time.Time, logger *slog.Logger, ownerCheck func()) *Schedule
 func (s *Scheduler) resetPlanState() {
 	s.queued = make(map[int64]struct{})
 	s.running = make(map[int64]struct{})
-	s.runningCount = 0
 	s.held = make(map[syncdomain.RetryWorkKey]*Held)
 	s.heldByScope = make(map[syncdomain.ScopeKey][]syncdomain.RetryWorkKey)
 	s.nextHeldOrder = 0
@@ -150,10 +148,6 @@ func (s *Scheduler) WireDeps(id int64, depIDs []int64) *syncdomain.TrackedAction
 
 // Tracked is the graph's action with id, if the graph holds it.
 func (s *Scheduler) Tracked(id int64) (*syncdomain.TrackedAction, bool) {
-	if s.graph == nil {
-		return nil, false
-	}
-
 	return s.graph.Get(id)
 }
 
@@ -173,19 +167,11 @@ func (s *Scheduler) TrackedForCompletion(r *syncdomain.ActionCompletion) *syncdo
 // Complete resolves action id in the graph and returns the dependents it
 // made ready; ok is false for an id the graph does not hold.
 func (s *Scheduler) Complete(id int64) ([]*syncdomain.TrackedAction, bool) {
-	if s.graph == nil {
-		return nil, false
-	}
-
 	return s.graph.Complete(id)
 }
 
 // InFlight is how many of the graph's actions are not yet resolved.
 func (s *Scheduler) InFlight() int {
-	if s.graph == nil {
-		return 0
-	}
-
 	return s.graph.InFlightCount()
 }
 
@@ -208,7 +194,6 @@ func (s *Scheduler) Running(ta *syncdomain.TrackedAction) {
 		return
 	}
 	s.running[ta.ID] = struct{}{}
-	s.runningCount++
 	if target := ColdStartTarget(ta); target != "" && s.coldStartCeiling > 0 {
 		s.coldStartRampFor(target).inFlight++
 	}
@@ -225,9 +210,6 @@ func (s *Scheduler) Finished(ta *syncdomain.TrackedAction) bool {
 	_, wasRunning := s.running[ta.ID]
 	if wasRunning {
 		delete(s.running, ta.ID)
-		if s.runningCount > 0 {
-			s.runningCount--
-		}
 		if ramp, ok := s.coldStart[ColdStartTarget(ta)]; ok && ramp.inFlight > 0 {
 			ramp.inFlight--
 		}
@@ -239,11 +221,11 @@ func (s *Scheduler) Finished(ta *syncdomain.TrackedAction) bool {
 
 // RunningCount is how many actions are with a worker.
 func (s *Scheduler) RunningCount() int {
-	return s.runningCount
+	return len(s.running)
 }
 
 // WorkersBusy reports whether every worker has an action. It is false until a
 // plan is installed, which is when the pool's size is known.
 func (s *Scheduler) WorkersBusy() bool {
-	return s.coldStartCeiling > 0 && s.runningCount >= s.coldStartCeiling
+	return s.coldStartCeiling > 0 && len(s.running) >= s.coldStartCeiling
 }

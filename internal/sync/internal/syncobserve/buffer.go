@@ -25,26 +25,14 @@ type realDebounceTimer struct {
 }
 
 func (t *realDebounceTimer) Chan() <-chan time.Time {
-	if t == nil || t.timer == nil {
-		return nil
-	}
-
 	return t.timer.C
 }
 
 func (t *realDebounceTimer) Stop() bool {
-	if t == nil || t.timer == nil {
-		return false
-	}
-
 	return t.timer.Stop()
 }
 
 func (t *realDebounceTimer) Reset(delay time.Duration) bool {
-	if t == nil || t.timer == nil {
-		return false
-	}
-
 	return t.timer.Reset(delay)
 }
 

@@ -1587,7 +1587,7 @@ func TestWatch_PollsAtInterval(t *testing.T) {
 	batches := make(chan RemoteObservationBatch, 10)
 	events := startTestRemoteBatchDrain(t, ctx, batches, nil)
 	_, done := syncfixture.RunInBackground(t, ctx, func(watchCtx context.Context) error {
-		return obs.Watch(watchCtx, "", batches, time.Millisecond, nil, nil)
+		return obs.Watch(watchCtx, "", batches, time.Millisecond, nil, testPrimaryWatchBatchHandler(obs.driveID))
 	})
 
 	syncfixture.ReceiveWithin(t, events, "the first poll's event")
@@ -1632,7 +1632,7 @@ func TestWatch_WakeSignalTriggersImmediatePoll(t *testing.T) {
 	batches := make(chan RemoteObservationBatch, 10)
 	events := startTestRemoteBatchDrain(t, ctx, batches, nil)
 	_, done := syncfixture.RunInBackground(t, ctx, func(watchCtx context.Context) error {
-		return obs.Watch(watchCtx, "", batches, time.Hour, wakeCh, nil)
+		return obs.Watch(watchCtx, "", batches, time.Hour, wakeCh, testPrimaryWatchBatchHandler(obs.driveID))
 	})
 
 	syncfixture.ReceiveWithin(t, events, "the first poll's event")
@@ -1757,7 +1757,7 @@ func TestWatch_BackoffWithAWakeChannelWaitsOnTheRunClock(t *testing.T) {
 	events := startTestRemoteBatchDrain(t, ctx, batches, nil)
 	wakeCh := make(chan struct{}, 1)
 	_, done := syncfixture.RunInBackground(t, ctx, func(watchCtx context.Context) error {
-		return obs.Watch(watchCtx, "", batches, time.Minute, wakeCh, nil)
+		return obs.Watch(watchCtx, "", batches, time.Minute, wakeCh, testPrimaryWatchBatchHandler(obs.driveID))
 	})
 
 	syncfixture.ReceiveWithin(t, events, "the event of the poll that succeeded")
@@ -1791,7 +1791,7 @@ func TestWatch_BackoffOnError(t *testing.T) {
 	batches := make(chan RemoteObservationBatch, 10)
 	events := startTestRemoteBatchDrain(t, ctx, batches, nil)
 	_, done := syncfixture.RunInBackground(t, ctx, func(watchCtx context.Context) error {
-		return obs.Watch(watchCtx, "", batches, time.Minute, nil, nil)
+		return obs.Watch(watchCtx, "", batches, time.Minute, nil, testPrimaryWatchBatchHandler(obs.driveID))
 	})
 
 	syncfixture.ReceiveWithin(t, events, "the event of the poll that succeeded")
@@ -1852,48 +1852,6 @@ func TestWatch_ZeroEvents_NoTokenAdvanceAfterWake(t *testing.T) {
 	assert.Equal(t, "old-token", obs.CurrentDeltaToken(), "zero-event wake polls must not advance the token")
 }
 
-// Validates: R-2.15.3, R-6.7.5
-func TestWatch_DeltaExpiredResets(t *testing.T) {
-	t.Parallel()
-
-	fetcher := &sequentialFetcher{
-		pages: []mockDeltaPage{
-			// First call: delta expired.
-			{err: graph.ErrGone},
-			// Second call (after reset): success with full data.
-			{page: &graph.DeltaPage{
-				Items: []graph.Item{
-					{ID: "root", IsRoot: true, DriveID: driveid.New(synctest.TestDriveID)},
-					{ID: "f1", Name: "resync.txt", ParentID: "root", DriveID: driveid.New(synctest.TestDriveID)},
-				},
-				DeltaLink: "new-full-token",
-			}},
-		},
-	}
-
-	obs := NewRemoteObserver(&RemoteObserverInputs{
-		Fetcher:  fetcher,
-		Baseline: syncfixture.EmptyBaseline(),
-		DriveID:  driveid.New(synctest.TestDriveID),
-		Logger:   synctest.TestLogger(t),
-	})
-	obs.clock = &observerTestClock{SyncClock: syncdomain.RealClock{}, sleep: noopSleep}
-
-	ctx, cancel := context.WithCancel(t.Context())
-	batches := make(chan RemoteObservationBatch, 10)
-	events := startTestRemoteBatchDrain(t, ctx, batches, nil)
-	_, done := syncfixture.RunInBackground(t, ctx, func(watchCtx context.Context) error {
-		return obs.Watch(watchCtx, "old-expired-token", batches, time.Millisecond, nil, nil)
-	})
-
-	syncfixture.ReceiveWithin(t, events, "the resync event")
-	syncfixture.StopWatch(t, cancel, done)
-
-	// After delta expired, token should have been reset to "" for resync,
-	// then updated to the new token from the successful full resync.
-	assert.Equal(t, "new-full-token", obs.CurrentDeltaToken())
-}
-
 // Validates: R-2.8.3, R-6.10.10
 func TestWatch_ContextCancellation(t *testing.T) {
 	t.Parallel()
@@ -1927,7 +1885,7 @@ func TestWatch_ContextCancellation(t *testing.T) {
 	batches := make(chan RemoteObservationBatch, 10)
 	_ = startTestRemoteBatchDrain(t, ctx, batches, nil)
 	_, done := syncfixture.RunInBackground(t, ctx, func(watchCtx context.Context) error {
-		return obs.Watch(watchCtx, "", batches, time.Hour, nil, nil)
+		return obs.Watch(watchCtx, "", batches, time.Hour, nil, testPrimaryWatchBatchHandler(obs.driveID))
 	})
 
 	syncfixture.ReceiveWithin(t, pollStarted, "the remote watch to sleep between polls")
@@ -1988,7 +1946,7 @@ func TestWatch_CurrentDeltaToken(t *testing.T) {
 	}}
 
 	err := syncfixture.RunWithin(t, ctx, "the second poll's sleep to end the watch", func(watchCtx context.Context) error {
-		return obs.Watch(watchCtx, "initial-token", batches, time.Millisecond, nil, nil)
+		return obs.Watch(watchCtx, "initial-token", batches, time.Millisecond, nil, testPrimaryWatchBatchHandler(obs.driveID))
 	})
 	require.NoError(t, err, "Watch returned error")
 
@@ -2024,9 +1982,10 @@ func TestWatch_IntervalClamping(t *testing.T) {
 	}}
 
 	batches := make(chan RemoteObservationBatch, 10)
+	startTestRemoteBatchDrain(t, t.Context(), batches, nil)
 	// Pass zero interval — should be clamped to MinPollInterval (30s).
 	err := syncfixture.RunWithin(t, t.Context(), "the first sleep's error to end the watch", func(ctx context.Context) error {
-		return obs.Watch(ctx, "", batches, 0, nil, nil)
+		return obs.Watch(ctx, "", batches, 0, nil, testPrimaryWatchBatchHandler(obs.driveID))
 	})
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "stop after first sleep")
