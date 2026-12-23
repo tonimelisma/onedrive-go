@@ -402,12 +402,9 @@ func autoConsoleHandler(w io.Writer, opts *slog.HandlerOptions) slog.Handler {
 // withLevelNames returns opts with NOTICE printed by name instead of slog's
 // "INFO+2". The caller's options are not modified.
 func withLevelNames(opts *slog.HandlerOptions) *slog.HandlerOptions {
-	named := slog.HandlerOptions{ReplaceAttr: loglevel.ReplaceLevelName}
-	if opts != nil {
-		named = *opts
-		if named.ReplaceAttr == nil {
-			named.ReplaceAttr = loglevel.ReplaceLevelName
-		}
+	named := *opts
+	if named.ReplaceAttr == nil {
+		named.ReplaceAttr = loglevel.ReplaceLevelName
 	}
 
 	return &named

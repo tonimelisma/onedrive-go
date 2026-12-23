@@ -169,10 +169,8 @@ func selectBenchLiveMutations(
 
 	selected := make([]benchLiveMutationEntry, 0, selector.Limit)
 	for index, file := range files {
-		if exclude != nil {
-			if _, blocked := exclude[file.RelativePath]; blocked {
-				continue
-			}
+		if _, blocked := exclude[file.RelativePath]; blocked {
+			continue
 		}
 		if index%selector.Modulus != selector.Remainder {
 			continue
@@ -674,9 +672,6 @@ func truncateBenchLiveFile(path string, size int64) (err error) {
 }
 
 func verifyBenchLiveFixture(scopeRoot string, fixture *benchLiveFixturePlan) error {
-	if fixture == nil {
-		return errors.New("fixture plan is nil")
-	}
 	expectedFiles := make(map[string]benchLiveFileEntry, len(fixture.Files))
 	for _, entry := range fixture.Files {
 		expectedFiles[entry.RelativePath] = entry

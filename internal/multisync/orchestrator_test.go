@@ -444,7 +444,7 @@ func seedShortcutChildStateArtifactsForTest(
 		FileHash:   "queued",
 	}))
 	require.NoError(t, sessionStore.Save(child.Engine.RemoteDriveID, "/root-only-upload.bin", &driveops.SessionRecord{
-		MountID:    "legacy-missing-child-mount-tag",
+		MountID:    "another-mount-of-the-same-folder",
 		LocalRoot:  filepath.Join(childRoot, "nested"),
 		SessionURL: "https://example.com/upload-root-only",
 		FileHash:   "queued-root-only",

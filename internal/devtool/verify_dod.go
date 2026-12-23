@@ -173,9 +173,6 @@ func (j githubJob) started() bool {
 }
 
 func RunVerifyDOD(ctx context.Context, runner commandRunner, opts *VerifyOptions) error {
-	if opts == nil {
-		return errors.New("dod verify options are required")
-	}
 	stdout, stderr := resolveVerifyWriters(opts)
 	stage := opts.DODStage
 	if stage == "" {

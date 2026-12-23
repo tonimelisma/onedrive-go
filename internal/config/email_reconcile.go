@@ -62,20 +62,12 @@ type EmailReconcileResult struct {
 
 // Changed reports whether any persisted artifact was rewritten.
 func (r *EmailReconcileResult) Changed() bool {
-	if r == nil {
-		return false
-	}
-
 	return len(r.AccountRenames) > 0 || len(r.DriveRenames) > 0
 }
 
 // RemapCanonicalID returns the renamed canonical ID for the current run when
 // the exact old ID was rewritten.
 func (r *EmailReconcileResult) RemapCanonicalID(cid driveid.CanonicalID) (driveid.CanonicalID, bool) {
-	if r == nil {
-		return driveid.CanonicalID{}, false
-	}
-
 	for i := range r.DriveRenames {
 		if r.DriveRenames[i].From.Equal(cid) {
 			return r.DriveRenames[i].To, true

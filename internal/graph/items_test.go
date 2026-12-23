@@ -1462,12 +1462,6 @@ func TestItemExactRootRelativePath(t *testing.T) {
 			wantPath: "notes.txt",
 			wantOK:   true,
 		},
-		{
-			name:     "nil item is not exact",
-			item:     nil,
-			wantPath: "",
-			wantOK:   false,
-		},
 	}
 
 	for _, tt := range tests {

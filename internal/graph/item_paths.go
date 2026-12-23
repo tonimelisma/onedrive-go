@@ -5,7 +5,7 @@ import "strings"
 // itemExactRootRelativePath returns the fully reconstructed root-relative path
 // when Graph provided enough information to know the parent path exactly.
 func itemExactRootRelativePath(item *Item) (string, bool) {
-	if item == nil || (item.ParentPath == "" && !item.ParentPathKnown) {
+	if item.ParentPath == "" && !item.ParentPathKnown {
 		return "", false
 	}
 	if item.ParentPath == "" {

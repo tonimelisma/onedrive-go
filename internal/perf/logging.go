@@ -161,10 +161,6 @@ func resultForError(err error) string {
 // Whoever reads the log and the document (`devtool bench` reads both) needs
 // one set of names.
 func SnapshotAttrs(snapshot *Snapshot) []slog.Attr {
-	if snapshot == nil {
-		return nil
-	}
-
 	fields := reflect.ValueOf(*snapshot)
 	attrs := make([]slog.Attr, 0, fields.NumField())
 	for i := range fields.NumField() {

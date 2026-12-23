@@ -301,7 +301,7 @@ func fetchConfiguredStatusDrive(
 		if err != nil {
 			return nil, false, fmt.Errorf("fetch primary drive: %w", err)
 		}
-		return drive, drive != nil, nil
+		return drive, true, nil
 	}
 	if stored == nil {
 		return nil, false, nil
@@ -316,7 +316,7 @@ func fetchConfiguredStatusDrive(
 	if err != nil {
 		return nil, false, fmt.Errorf("fetch configured drive: %w", err)
 	}
-	return drive, drive != nil, nil
+	return drive, true, nil
 }
 
 func statusStorageFromGraphDrive(drive graph.Drive) statusStorage {
