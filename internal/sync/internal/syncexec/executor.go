@@ -467,20 +467,9 @@ func (e *Executor) createRemoteFolder(ctx context.Context, action *syncdomain.Ac
 		return e.failedOutcomeWithFailure(action, syncdomain.ActionFolderCreate, err, action.Path, syncdomain.PermissionCapabilityUnknown)
 	}
 
-	if waitErr := e.waitRemoteParentVisible(ctx, action); waitErr != nil {
-		return e.failedOutcomeWithFailure(action, syncdomain.ActionFolderCreate, waitErr, action.Path, syncdomain.PermissionCapabilityUnknown)
-	}
-
 	driveID := e.resolveDriveID(action)
-	parentPreconditionErr := e.validateRemoteParentPrecondition(ctx, driveID, parentID, action, "folder create")
-	if parentPreconditionErr != nil {
-		return e.failedOutcomeWithFailure(
-			action,
-			syncdomain.ActionFolderCreate,
-			parentPreconditionErr,
-			action.Path,
-			syncdomain.PermissionCapabilityRemoteRead,
-		)
+	if capability, parentErr := e.readyRemoteParent(ctx, driveID, parentID, action, "folder create"); parentErr != nil {
+		return e.failedOutcomeWithFailure(action, syncdomain.ActionFolderCreate, parentErr, action.Path, capability)
 	}
 	name := filepath.Base(action.Path)
 

@@ -270,6 +270,27 @@ func (e *Executor) validateRemoteParentPrecondition(
 	return nil
 }
 
+// readyRemoteParent waits until the folder a create goes into is visible on
+// OneDrive and checks that it is still a folder there. The wait comes first,
+// so a parent just created is not taken for one that is gone; the check's
+// answer comes before the wait's, so a parent that is gone is reported as
+// that and not as a wait that ran out. The capability is the one a failure
+// speaks about.
+func (e *Executor) readyRemoteParent(
+	ctx context.Context,
+	driveID driveid.ID,
+	parentID string,
+	action *syncdomain.Action,
+	op string,
+) (syncdomain.PermissionCapability, error) {
+	waitErr := e.waitRemoteParentVisible(ctx, action)
+	if err := e.validateRemoteParentPrecondition(ctx, driveID, parentID, action, op); err != nil {
+		return syncdomain.PermissionCapabilityRemoteRead, err
+	}
+
+	return syncdomain.PermissionCapabilityUnknown, waitErr
+}
+
 // remoteCreateParentGone turns a create's own not-found answer into the
 // parent-gone fact the live parent read would have returned: the create
 // addresses the parent by ID, so a 404 that is not about an item the create
