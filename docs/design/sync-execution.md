@@ -1210,7 +1210,9 @@ shared-folder runtime topology before work reaches the executor.
 record content at the alias path. The executor treats that alias as a
 **read boundary, not a write boundary** (R-2.4.6).
 
-Every mutating local action asserts `validateNoSymlinkBoundary` before acting.
+Every mutating local action asserts `validateNoSymlinkBoundary` before acting
+(in `validateLocalWritePath`, which also refuses a write into a shared folder's
+local folder, R-2.4.21, as a stale plan: sync-shortcut.md).
 The check walks the target path one component at a time and refuses the action
 if any ancestor is a symbolic link, reporting
 `won't <verb> <path>: <ancestor> is a symbolic link, and sync never writes

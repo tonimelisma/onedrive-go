@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"log/slog"
 	"path/filepath"
 	"time"
@@ -69,6 +70,9 @@ type ExecutorConfig struct {
 	nowFunc         func() time.Time
 	pathConvergence driveops.PathConvergence
 
+	// isSharedFolder is ExecutorInputs.IsSharedFolder; nil for none.
+	isSharedFolder func(relPath string, info fs.FileInfo) bool
+
 	// trash keeps what local deletes remove and what downloads replace
 	// (R-6.4.9).
 	trash *localtrash.Trash
@@ -128,8 +132,12 @@ type ExecutorInputs struct {
 	// (R-2.12.9).
 	MoveIntents LocalMoveIntentStore
 	// Now is the executor's clock, the engine's run clock in production.
-	Now   func() time.Time
-	Hooks Hooks
+	Now func() time.Time
+	// IsSharedFolder, when set, reports whether the directory found at a
+	// stored path is the local folder of a shared folder, which another
+	// engine syncs (R-2.4.21). Workers call it concurrently.
+	IsSharedFolder func(relPath string, info fs.FileInfo) bool
+	Hooks          Hooks
 	// Progress, when set, is told every upload's and download's start, bytes
 	// and end, from the worker that runs it. It must be quick and safe for
 	// concurrent use.
@@ -159,6 +167,7 @@ func NewExecutorConfig(in *ExecutorInputs) (*ExecutorConfig, error) {
 		pendingCreates:   in.PendingCreates,
 		moveIntents:      in.MoveIntents,
 		nowFunc:          in.Now,
+		isSharedFolder:   in.IsSharedFolder,
 		hooks:            in.Hooks,
 		progress:         in.Progress,
 		parentChecks:     newRemoteParentChecks(),
@@ -347,7 +356,7 @@ func (e *Executor) createLocalFolder(action *syncdomain.Action) syncdomain.Actio
 	// creating the stored spelling of an NFD-named parent would make a
 	// second, NFC-named parent beside it.
 	folder := e.syncTree.SpellingOfParent(action.Path)
-	if err := e.validateNoSymlinkBoundary(folder, "create folder"); err != nil {
+	if err := e.validateLocalWritePath(folder, "create folder"); err != nil {
 		return e.failedOutcomeWithFailure(
 			action,
 			syncdomain.ActionFolderCreate,

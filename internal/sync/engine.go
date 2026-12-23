@@ -280,6 +280,7 @@ func newEngineExecutorConfig(
 		MoveIntents:      store,
 		Now:              engine.nowFunc,
 		Progress:         engine.emitTransferProgress,
+		IsSharedFolder:   engine.protectedRoots.holdsDirectory,
 		Hooks:            cfg.hooks.exec,
 	})
 	if err != nil {

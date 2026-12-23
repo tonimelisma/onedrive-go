@@ -164,6 +164,7 @@ func parentTestName(name string) string {
 //nolint:funlen // one scenario per line
 func runOnceScenarios() []func(*testing.T) {
 	return []func(*testing.T){
+		TestRunOnce_ADrivesOwnFilesNeverLandInARenamedSharedFolder,
 		TestRunOnce_AMoveHereWinsOverACaseOnlyRenameOnOneDrive,
 		TestRunOnce_AConflictCopyIsNoRenameWhenTheDownloadAfterItFails,
 		TestRunOnce_AFolderDeletedBelowAMovedFolderStaysWhileTheOtherSideUsesIt,
