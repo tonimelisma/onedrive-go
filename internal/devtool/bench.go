@@ -925,6 +925,9 @@ func benchAbortedSample(sample benchSample, err error) benchSample {
 	return sample
 }
 
+// failureExcerpt is what a failed sample's record says of the failure: the end
+// of the command's own output, or else the error, of which a long one keeps
+// its start, the step that failed, and its end, the reason.
 func failureExcerpt(err error, stdout, stderr []byte) string {
 	trimmedErr := strings.TrimSpace(err.Error())
 	if excerpt := tailString(strings.TrimSpace(string(stderr)), benchFailureExcerptLimit); excerpt != "" {
@@ -933,7 +936,12 @@ func failureExcerpt(err error, stdout, stderr []byte) string {
 	if excerpt := tailString(strings.TrimSpace(string(stdout)), benchFailureExcerptLimit); excerpt != "" {
 		return excerpt
 	}
-	return truncateString(trimmedErr, benchFailureExcerptLimit)
+	if len(trimmedErr) <= benchFailureExcerptLimit {
+		return trimmedErr
+	}
+
+	return truncateString(trimmedErr, benchFailureExcerptLimit/2) +
+		strings.TrimPrefix(tailString(trimmedErr, benchFailureExcerptLimit/2), benchExcerptCutMark)
 }
 
 func truncateString(value string, limit int) string {

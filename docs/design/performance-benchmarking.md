@@ -480,7 +480,8 @@ Per-sample proof metrics are stored in integer microseconds and bytes:
 - system CPU time
 - peak RSS
 - stdout/stderr byte counts
-- failure excerpt only when the sample failed
+- failure excerpt only when the sample failed: the end of the command's output,
+  or a long error's start and end, the step that failed and the reason
 
 A timed one-shot `sync` that exits non-zero fails its sample, including one
 that finished but left work (it exits 1, R-6.6.28): such a run is not a
