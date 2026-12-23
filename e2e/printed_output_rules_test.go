@@ -89,7 +89,7 @@ const debugEventsSummaryLimit = 10
 // debugEventsSummary is what a failure prints of a debug-event stream: how
 // many events it holds, then one line for each of the last
 // debugEventsSummaryLimit (debugEventSummary).
-func debugEventsSummary(roles testutil.DriveRoles, events []syncdomain.DebugEvent) string {
+func debugEventsSummary(roles testutil.DriveRoles, events []syncdomain.EngineDebugEvent) string {
 	if len(events) == 0 {
 		return "no events"
 	}
@@ -108,7 +108,7 @@ func debugEventsSummary(roles testutil.DriveRoles, events []syncdomain.DebugEven
 // path masked by roles, where a throttle target's drive in the note is named
 // by role or masked (drive:<id>), then its error masked and bounded. The
 // event's DriveID and ScopeKey fields are not printed: they name the drive.
-func debugEventSummary(roles testutil.DriveRoles, event *syncdomain.DebugEvent) string {
+func debugEventSummary(roles testutil.DriveRoles, event *syncdomain.EngineDebugEvent) string {
 	line := string(event.Type)
 	for _, field := range []struct{ name, value string }{
 		{name: "observer", value: event.Observer},
@@ -340,14 +340,14 @@ func TestDebugEventsSummaryNamesTypesNotDrives(t *testing.T) {
 
 	roles := testutil.NewSuiteRoles([]string{printedFirstDrive},
 		[]testutil.IdentityRole{{Value: printedFirstGraphDrive, Role: "drive-1-id"}})
-	events := make([]syncdomain.DebugEvent, 0, debugEventsSummaryLimit+3)
+	events := make([]syncdomain.EngineDebugEvent, 0, debugEventsSummaryLimit+3)
 	for range debugEventsSummaryLimit + 1 {
-		events = append(events, syncdomain.DebugEvent{Type: "observer_started", Observer: "remote", DriveID: printedFirstGraphDrive})
+		events = append(events, syncdomain.EngineDebugEvent{Type: "observer_started", Observer: "remote", DriveID: printedFirstGraphDrive})
 	}
-	events = append(events, syncdomain.DebugEvent{
+	events = append(events, syncdomain.EngineDebugEvent{
 		At: time.Unix(0, 0), Type: "websocket_connect_failed", Observer: "remote", DriveID: "0e1f2a3b4c5d6978",
 		Note: "mount_root", Path: "e2e-folder", Error: "GET https://graph.microsoft.com/v1.0/drives/0e1f2a3b4c5d6978/items/root: 503",
-	}, syncdomain.DebugEvent{Type: "cold_start_allowance_raised", DriveID: "0e1f2a3b4c5d6978", Note: "drive:0e1f2a3b4c5d6978"})
+	}, syncdomain.EngineDebugEvent{Type: "cold_start_allowance_raised", DriveID: "0e1f2a3b4c5d6978", Note: "drive:0e1f2a3b4c5d6978"})
 
 	summary := debugEventsSummary(roles, events)
 

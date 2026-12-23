@@ -56,7 +56,6 @@ func TestWatchRuntime_HandleWatchActionCompletion_DrainsPublicationOnlyDependent
 	p := &watchPipeline{bl: bl}
 	err = rt.handleWatchActionCompletion(ctx, p, &syncdomain.ActionCompletion{
 		Path:       "sync.txt",
-		ItemID:     "sync-item",
 		DriveID:    driveID,
 		ActionType: syncdomain.ActionDownload,
 		Success:    true,

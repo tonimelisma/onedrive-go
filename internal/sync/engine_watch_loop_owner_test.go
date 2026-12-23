@@ -426,7 +426,6 @@ func TestWatchRuntime_PendingReplanRetiresDependentsReleasedByRunningAction(t *t
 
 	err = rt.handleWatchActionCompletion(t.Context(), &watchPipeline{bl: bl}, &syncdomain.ActionCompletion{
 		Path:       "parent.txt",
-		ItemID:     "parent-item",
 		DriveID:    eng.driveID,
 		ActionType: syncdomain.ActionDownload,
 		Success:    true,

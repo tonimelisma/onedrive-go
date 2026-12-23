@@ -37,7 +37,6 @@ func CompletionFromTrackedAction(
 	r := syncdomain.ActionCompletion{
 		Path:                 ta.Action.Path,
 		OldPath:              ta.Action.OldPath,
-		ItemID:               ta.Action.ItemID,
 		DriveID:              driveID,
 		ActionType:           ta.Action.Type,
 		ItemType:             syncdomain.DeletedItemType(&ta.Action),

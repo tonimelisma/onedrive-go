@@ -167,7 +167,6 @@ func TestShortcutChildWorkSnapshotEqualityIsSyncOwned(t *testing.T) {
 		CleanupCommands: []ShortcutChildCleanupCommand{{
 			ChildMountID: "personal:owner@example.com|binding:cleanup-b",
 			LocalRoot:    filepath.Join("parent", "B"),
-			Reason:       ShortcutChildArtifactCleanupParentRemoved,
 			AckRef:       NewShortcutChildAckRefForTest("cleanup-b"),
 		}},
 	})
@@ -191,7 +190,6 @@ func TestShortcutChildWorkSnapshotEqualityIsSyncOwned(t *testing.T) {
 		CleanupCommands: []ShortcutChildCleanupCommand{{
 			ChildMountID: "personal:owner@example.com|binding:cleanup-b",
 			LocalRoot:    filepath.Join("parent", "B"),
-			Reason:       ShortcutChildArtifactCleanupParentRemoved,
 			AckRef:       NewShortcutChildAckRefForTest("cleanup-b"),
 		}},
 	})

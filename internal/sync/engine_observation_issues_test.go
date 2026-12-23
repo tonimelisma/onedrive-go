@@ -52,10 +52,10 @@ func TestSyncStore_ReconcileObservationFindings_InterruptedRemovalLastsAsLongAsT
 	}
 	reconcileScan := func(skipped ...syncdomain.SkippedItem) bool {
 		batch := localObservationFindingsBatchFromSkippedItems(driveid.New(syncfixture.TestDriveID), skipped)
-		changed, err := store.ReconcileObservationFindingsReportingChange(ctx, &batch)
+		committed, err := store.CommitLocalSnapshot(ctx, &syncstore.LocalSnapshotCommit{Findings: &batch})
 		require.NoError(t, err)
 
-		return changed
+		return committed.FindingsChanged
 	}
 
 	assert.True(t, reconcileScan(leftover), "the first scan that finds the leftover records it")

@@ -224,8 +224,8 @@ commands to `internal/multisync`:
   bidirectional full-reconcile mode
 - cleanup requests tell multisync to purge child-owned artifacts after child
   sync is clean and the parent has released its protected alias path; each
-  request carries an opaque acknowledgement reference, child mount ID, local
-  root, and cleanup reason, and multisync rejects incomplete requests instead
+  request carries an opaque acknowledgement reference, child mount ID and local
+  root, and multisync rejects incomplete requests instead
   of deriving scope from parent namespace data
 - work snapshots contain only execution data and cleanup commands, so
   cleanup is an explicit parent-published executor request rather than inferred

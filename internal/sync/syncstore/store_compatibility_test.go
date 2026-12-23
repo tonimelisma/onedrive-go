@@ -45,9 +45,9 @@ func TestOpenEngineSyncStore_RebuildThatCannotDeleteKeepsTheOlderStore(t *testin
 
 	store, err = OpenEngineSyncStore(t.Context(), dbPath, synctest.TestLogger(t), nil, Hooks{})
 	require.NoError(t, err, "the next start rebuilds the store")
-	metadata, err := readStoreCompatibilityMetadata(t.Context(), store.db)
-	require.NoError(t, err)
-	assert.Equal(t, currentSyncStoreGeneration, metadata.SchemaGeneration)
+	var generation int
+	require.NoError(t, store.db.QueryRowContext(t.Context(), sqlReadStoreGeneration).Scan(&generation))
+	assert.Equal(t, currentSyncStoreGeneration, generation)
 	require.NoError(t, store.Close(t.Context()))
 }
 

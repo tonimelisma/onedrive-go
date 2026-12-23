@@ -96,22 +96,6 @@ func TestSyncStore_Close_CheckpointsWAL(t *testing.T) {
 }
 
 // Validates: R-2.2
-func TestNewSyncStore_AppliesSchema(t *testing.T) {
-	t.Parallel()
-
-	mgr := newTestStore(t)
-	ctx := t.Context()
-
-	var count int
-
-	err := mgr.db.QueryRowContext(ctx,
-		"SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name IN ('baseline', 'remote_state', 'observation_issues', 'block_scopes')",
-	).Scan(&count)
-	require.NoError(t, err)
-	assert.Equal(t, 4, count, "canonical schema should create all core tables")
-}
-
-// Validates: R-2.2
 func TestCheckpoint_DoesNotPruneRemoteMirrorRows(t *testing.T) {
 	t.Parallel()
 
@@ -410,7 +394,7 @@ func TestSyncStore_ForgetBaselineLocalCtime_ClearsOnlyTheChangeTime(t *testing.T
 	assert.Equal(t, want, stored, "the store holds the same row")
 }
 
-// Validates: R-6.5.2
+// Validates: R-2.2, R-6.5.2
 func TestCommit_Download(t *testing.T) {
 	t.Parallel()
 
@@ -448,7 +432,7 @@ func TestCommit_Download(t *testing.T) {
 	assert.Equal(t, "abc123", entry.LocalHash)
 }
 
-// Validates: R-6.5.2
+// Validates: R-2.2, R-6.5.2
 func TestCommit_Upload(t *testing.T) {
 	t.Parallel()
 
@@ -483,6 +467,7 @@ func TestCommit_Upload(t *testing.T) {
 	require.True(t, ok, "baseline entry not found")
 	assert.Equal(t, "hash-local", entry.LocalHash)
 	assert.Equal(t, "hash-remote", entry.RemoteHash)
+	assert.Equal(t, "item2", entry.ItemID)
 }
 
 // Validates: R-2.2
@@ -517,6 +502,7 @@ func TestCommit_FolderCreate(t *testing.T) {
 	assert.False(t, entry.LocalSizeKnown)
 	assert.Zero(t, entry.RemoteSize)
 	assert.False(t, entry.RemoteSizeKnown)
+	assert.Equal(t, "folder1", entry.ItemID)
 }
 
 // Validates: R-2.2
@@ -650,9 +636,10 @@ func TestCommit_Move(t *testing.T) {
 	entry, ok := mgr.cachedBaseline().GetByPath("new/path.txt")
 	require.True(t, ok, "new path not found after move")
 	assert.Equal(t, "i", entry.ItemID)
+	assert.Equal(t, "p2", entry.ParentID)
 }
 
-// Validates: R-6.5.2
+// Validates: R-2.2, R-6.5.2
 func TestCommit_SkipsFailedOutcomes(t *testing.T) {
 	t.Parallel()
 
@@ -920,74 +907,6 @@ func TestSchemaBootstrap_Idempotent(t *testing.T) {
 // CommitMutation tests
 // ---------------------------------------------------------------------------
 
-// Validates: R-2.2
-func TestCommitMutation_Download(t *testing.T) {
-	t.Parallel()
-
-	mgr := newTestStore(t)
-	ctx := t.Context()
-
-	fixedTime := time.Date(2026, 2, 20, 10, 0, 0, 0, time.UTC)
-	mgr.nowFunc = func() time.Time { return fixedTime }
-
-	outcome := syncdomain.BaselineMutation{
-		Action:          syncdomain.ActionDownload,
-		Success:         true,
-		Path:            "co-download.txt",
-		DriveID:         driveid.New("d"),
-		ItemID:          "i1",
-		ParentID:        "p1",
-		ItemType:        syncdomain.ItemTypeFile,
-		LocalHash:       "lh",
-		RemoteHash:      "rh",
-		LocalSize:       512,
-		LocalSizeKnown:  true,
-		RemoteSize:      512,
-		RemoteSizeKnown: true,
-		LocalMtime:      fixedTime.UnixNano(),
-		RemoteMtime:     fixedTime.UnixNano(),
-		ETag:            "etag1",
-	}
-
-	require.NoError(t, mgr.CommitMutation(ctx, &outcome))
-
-	entry, ok := mgr.cachedBaseline().GetByPath("co-download.txt")
-	require.True(t, ok, "baseline entry not found")
-	assert.Equal(t, "i1", entry.ItemID)
-	assert.Equal(t, "lh", entry.LocalHash)
-}
-
-// Validates: R-2.2
-func TestCommitMutation_Upload(t *testing.T) {
-	t.Parallel()
-
-	mgr := newTestStore(t)
-	ctx := t.Context()
-
-	mgr.nowFunc = func() time.Time { return time.Date(2026, 2, 20, 10, 0, 0, 0, time.UTC) }
-
-	outcome := syncdomain.BaselineMutation{
-		Action:          syncdomain.ActionUpload,
-		Success:         true,
-		Path:            "co-upload.txt",
-		DriveID:         driveid.New("d"),
-		ItemID:          "i2",
-		ItemType:        syncdomain.ItemTypeFile,
-		LocalHash:       "h",
-		RemoteHash:      "h",
-		LocalSize:       256,
-		LocalSizeKnown:  true,
-		RemoteSize:      256,
-		RemoteSizeKnown: true,
-	}
-
-	require.NoError(t, mgr.CommitMutation(ctx, &outcome))
-
-	entry, ok := mgr.cachedBaseline().GetByPath("co-upload.txt")
-	require.True(t, ok, "baseline entry not found")
-	assert.Equal(t, "i2", entry.ItemID)
-}
-
 // Validates: R-2.5.7
 func TestCommitMutation_EmptyItemIDFails(t *testing.T) {
 	t.Parallel()
@@ -1131,33 +1050,6 @@ func TestNewSyncStore_RejectsUnversionedExistingStateDB(t *testing.T) {
 	`)
 }
 
-// Validates: R-2.2
-func TestCommitMutation_Delete(t *testing.T) {
-	t.Parallel()
-
-	mgr := newTestStore(t)
-	ctx := t.Context()
-
-	mgr.nowFunc = func() time.Time { return time.Date(2026, 2, 20, 10, 0, 0, 0, time.UTC) }
-
-	// Seed an entry first.
-	seed := syncdomain.BaselineMutation{
-		Action: syncdomain.ActionDownload, Success: true,
-		Path: "co-delete.txt", DriveID: driveid.New("d"), ItemID: "i",
-		ItemType: syncdomain.ItemTypeFile, LocalHash: "h", RemoteHash: "h",
-		LocalSize: 10, LocalSizeKnown: true,
-		RemoteSize: 10, RemoteSizeKnown: true,
-	}
-
-	require.NoError(t, mgr.CommitMutation(ctx, &seed))
-
-	del := syncdomain.BaselineMutation{Action: syncdomain.ActionLocalDelete, Success: true, Path: "co-delete.txt"}
-	require.NoError(t, mgr.CommitMutation(ctx, &del))
-
-	_, ok := mgr.cachedBaseline().GetByPath("co-delete.txt")
-	assert.False(t, ok, "entry still exists after delete")
-}
-
 // Validates: R-2.17.13
 //
 // The delete of an empty folder made here, which a synced folder's move takes
@@ -1229,44 +1121,6 @@ func TestCommitMutation_AConflictCopyEndsTheRowOfTheFileItWas(t *testing.T) {
 			assert.Equal(t, tt.stays, rows == 1, "the stored row")
 		})
 	}
-}
-
-// Validates: R-2.2
-func TestCommitMutation_Move(t *testing.T) {
-	t.Parallel()
-
-	mgr := newTestStore(t)
-	ctx := t.Context()
-
-	mgr.nowFunc = func() time.Time { return time.Date(2026, 2, 20, 10, 0, 0, 0, time.UTC) }
-
-	// Seed original entry.
-	seed := syncdomain.BaselineMutation{
-		Action: syncdomain.ActionDownload, Success: true,
-		Path: "old/move.txt", DriveID: driveid.New("d"), ItemID: "i", ParentID: "p1",
-		ItemType: syncdomain.ItemTypeFile, LocalHash: "h", RemoteHash: "h",
-		LocalSize: 10, LocalSizeKnown: true,
-		RemoteSize: 10, RemoteSizeKnown: true,
-	}
-
-	require.NoError(t, mgr.CommitMutation(ctx, &seed))
-
-	move := syncdomain.BaselineMutation{
-		Action: syncdomain.ActionLocalMove, Success: true,
-		Path: "new/move.txt", OldPath: "old/move.txt",
-		DriveID: driveid.New("d"), ItemID: "i", ParentID: "p2",
-		ItemType: syncdomain.ItemTypeFile, LocalHash: "h", RemoteHash: "h",
-		LocalSize: 10, LocalSizeKnown: true,
-		RemoteSize: 10, RemoteSizeKnown: true,
-	}
-	require.NoError(t, mgr.CommitMutation(ctx, &move))
-
-	_, ok := mgr.cachedBaseline().GetByPath("old/move.txt")
-	assert.False(t, ok, "old path still exists after move")
-
-	entry, ok := mgr.cachedBaseline().GetByPath("new/move.txt")
-	require.True(t, ok, "new path not found after move")
-	assert.Equal(t, "p2", entry.ParentID)
 }
 
 // Validates: R-2.17.2
@@ -1485,27 +1339,6 @@ func TestCommitMutation_FolderMoveOntoAFolderRowAlreadyAtTheNewPath(t *testing.T
 }
 
 // Validates: R-2.2
-func TestCommitMutation_SkipsFailedOutcome(t *testing.T) {
-	t.Parallel()
-
-	mgr := newTestStore(t)
-	ctx := t.Context()
-
-	outcome := syncdomain.BaselineMutation{
-		Action:  syncdomain.ActionDownload,
-		Success: false,
-		Path:    "should-not-exist.txt",
-	}
-
-	require.NoError(t, mgr.CommitMutation(ctx, &outcome))
-
-	if mgr.cachedBaseline() != nil {
-		_, ok := mgr.cachedBaseline().GetByPath("should-not-exist.txt")
-		assert.False(t, ok, "failed outcome should not create baseline entry")
-	}
-}
-
-// Validates: R-2.2
 func TestCommitMutation_UnknownAction_ReturnsErrorAndSkipsDBWrite(t *testing.T) {
 	t.Parallel()
 
@@ -1568,33 +1401,6 @@ func TestCommitMutation_UnknownActionChangesNeitherDatabaseNorCache(t *testing.T
 	require.True(t, ok)
 	assert.Equal(t, "item-cached", entry.ItemID)
 	require.NoError(t, mgr.CheckCacheConsistencyForTest(ctx))
-}
-
-// Validates: R-2.2
-func TestCommitMutation_FolderCreate(t *testing.T) {
-	t.Parallel()
-
-	mgr := newTestStore(t)
-	ctx := t.Context()
-
-	mgr.nowFunc = func() time.Time { return time.Date(2026, 2, 20, 10, 0, 0, 0, time.UTC) }
-
-	outcome := syncdomain.BaselineMutation{
-		Action:   syncdomain.ActionFolderCreate,
-		Success:  true,
-		Path:     "Documents/Reports",
-		DriveID:  driveid.New("d"),
-		ItemID:   "folder-id",
-		ParentID: "root",
-		ItemType: syncdomain.ItemTypeFolder,
-	}
-
-	require.NoError(t, mgr.CommitMutation(ctx, &outcome))
-
-	entry, ok := mgr.cachedBaseline().GetByPath("Documents/Reports")
-	require.True(t, ok, "folder entry not found")
-	assert.Equal(t, syncdomain.ItemTypeFolder, entry.ItemType)
-	assert.Equal(t, "folder-id", entry.ItemID)
 }
 
 // Validates: R-2.2

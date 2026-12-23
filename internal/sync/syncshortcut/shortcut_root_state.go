@@ -70,7 +70,6 @@ func ProtectedRootsForShortcutRoots(records []ShortcutRootRecord, namespaceID st
 		for _, protectedPath := range paths {
 			protectedRoot := ProtectedRoot{
 				Path:           protectedPath,
-				MountID:        record.BindingItemID,
 				BindingID:      record.BindingItemID,
 				RemoteDriveID:  record.RemoteDriveID,
 				RemoteItemID:   record.RemoteItemID,

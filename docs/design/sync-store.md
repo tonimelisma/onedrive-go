@@ -100,10 +100,7 @@ each one's subtree by the primary-key range `path >= p || '/' AND path < p ||
 `TestReplacePlannerVisibleStateTx_PruneUsesAPathRangePerMissingFolder`,
 `BenchmarkReplacePlannerVisibleState`).
 
-`engine_shortcut_alias_mutation.go` is no longer claimed here. It declares `*Engine`
-methods that perform Graph mutations and persist the resulting shortcut-root
-state, which is engine orchestration, not store truth. It was the only reason
-this family appeared to depend on `Engine` at all. Shortcut status display metadata is sync-owned but derived from
+Shortcut status display metadata is sync-owned but derived from
 `ShortcutRootState`; the store persists the state rows, not presentation copy.
 Read-only shortcut status helpers return `ShortcutRootStatusView`, a sync-owned
 projection that gives the CLI display-ready fields without exposing raw
@@ -159,7 +156,7 @@ and every other significant type in the tree already matched its own name
 | --- | --- |
 | The store's clock, which dates delete-ledger rows, retry and trial timing and pending-create intents, is given when the store opens (`OpenEngineSyncStore`'s `now`; nil is the wall clock) and never replaced: the engine declares itself before it opens its store and passes its run clock as a method value, so the store reads the engine's clock from its first read (sync-tree binding, protected roots) and follows a test that replaces the run clock after construction. | `TestEngine_StoreAndExecutorTellTheEngineClocksTime` |
 | The store's test seams are one `Hooks` value (`store_test_seams.go`), passed to `OpenEngineSyncStore` and carried by every inspector the store opens over its connection; its zero value opens through the SQLite driver with `synchronous(FULL)`, makes every crash point a no-op and reads a status snapshot without pausing between its halves (`BetweenSnapshotReads`), and only `SkipFsync`, which tests set, turns synchronous off (R-6.10.29). | `TestHooks_ZeroValueIsProduction`, `TestHooks_SkipFsyncTurnsSynchronousOff` |
-| The store remains the sole durable owner of schema validation/open semantics and explicit reset flows. | `TestNewSyncStore_CreatesDB`, `TestNewSyncStore_AppliesSchema`, `TestNewSyncStore_CreatesCanonicalSchema`, `TestNewSyncStore_RejectsNonCanonicalSchema`, `TestRunDriveResetSyncStateWithInput_ResetsAndRecreatesStateDB` |
+| The store remains the sole durable owner of schema validation/open semantics and explicit reset flows. | `TestNewSyncStore_CreatesDB`, `TestNewSyncStore_CreatesCanonicalSchema`, `TestNewSyncStore_RejectsNonCanonicalSchema`, `TestRunDriveResetSyncStateWithInput_ResetsAndRecreatesStateDB` |
 | A store write that fails part-way (a statement inside the transaction, or the commit itself) leaves the database and the in-memory baseline cache agreeing, with the failed outcome in neither, and the same write succeeds once the fault is gone; a failed read is returned, never answered as an empty result. Proven through `Hooks.Driver`, the seam the tests use to open the store through a fault-injecting wrapper of the SQLite driver that fails the next statement matching a SQL fragment or the next commit. | `TestFault_CommitMutationFailureLeavesCacheAndDatabaseAgreeing`, `TestFault_ReadFailureIsReturnedNotEmpty` |
 | Baseline, local observation truth, remote mirror truth, observation cursor/confidence, observation issues, retry work, and block scopes survive close/reopen as one restart authority. | `TestSyncStore_ReopenPreservesDurableRecoveryTruth` |
 | Dry-run current-plan scratch stores are temporary SQLite stores seeded from committed truth, read from the database in one transaction and never from the baseline cache, and removed after preview planning. They carry every fact the plan is read from, unknown sizes and the old names of interrupted local moves included. | `TestCreateScratchPlanningStore_SeedsCommittedStateAndCleansUp`, `TestCreateScratchPlanningStore_CopiesTheDatabaseNotAStaleCache`, `TestCreateScratchPlanningStore_PlansFromWhatTheLiveRunPlansFrom` |
@@ -1060,7 +1057,7 @@ run, for the exit status and for a removed shared folder's final drain
 (sync-engine.md, A One-Shot Sync Reports What It Left, R-6.6.28,
 `TestDriveStatusSnapshot_UnsyncedIssueCountIsWhatStatusListsLessDeliberateHolds`).
 
-`ReconcileObservationFindingsReportingChange` reports whether a findings batch
+A snapshot commit reports whether its findings batch
 left a different persisted issue set (a finding appeared, cleared, or changed
 type or scope); the watch loop replans on that report and not on the
 re-report every full scan makes of a persistent finding (R-2.8.21,

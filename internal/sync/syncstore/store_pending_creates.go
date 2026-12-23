@@ -428,7 +428,7 @@ func createIntentFileGoneTx(
 
 	return func(path string) (bool, error) {
 		status := availability.StatusForPath(path)
-		if !scanned(path) || !status.Local.IsAvailable() || !status.Remote.IsAvailable() {
+		if !scanned(path) || status.Local != "" || status.Remote != "" {
 			return false, nil
 		}
 

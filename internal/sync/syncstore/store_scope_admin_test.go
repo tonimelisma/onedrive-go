@@ -198,10 +198,9 @@ func TestReadPathTruthStatus_DerivesUnavailableTruthFromDurableAuthorities(t *te
 	require.NoError(t, err)
 	require.Len(t, statuses, 2)
 
-	assert.Equal(t, syncdomain.TruthAvailabilityBlockedObservationIssue, statuses["bad:name.txt"].Local.Availability)
-	assert.Equal(t, syncdomain.IssueInvalidFilename, statuses["bad:name.txt"].Local.IssueType)
-	assert.Equal(t, syncdomain.TruthAvailabilityAvailable, statuses["Private/sub/file.txt"].Local.Availability)
-	assert.True(t, statuses["Private/sub/file.txt"].Local.ScopeKey.IsZero())
+	assert.NotEmpty(t, statuses["bad:name.txt"].Local)
+	assert.Equal(t, syncdomain.IssueInvalidFilename, statuses["bad:name.txt"].Local)
+	assert.Empty(t, statuses["Private/sub/file.txt"].Local)
 }
 
 // Validates: R-2.1.3, R-2.10.4
@@ -227,10 +226,8 @@ func TestReadPathTruthStatus_DerivesReadBoundaryDescendantsFromObservationIssues
 	require.NoError(t, err)
 	require.Len(t, statuses, 1)
 
-	assert.Equal(t, syncdomain.TruthAvailabilityBlockedObservationIssue, statuses["Private/sub/file.txt"].Local.Availability)
-	assert.Equal(t, syncdomain.PathTruthSourceObservationIssue, statuses["Private/sub/file.txt"].Local.Source)
-	assert.Equal(t, syncdomain.IssueLocalReadDenied, statuses["Private/sub/file.txt"].Local.IssueType)
-	assert.Equal(t, scopeKey, statuses["Private/sub/file.txt"].Local.ScopeKey)
+	assert.NotEmpty(t, statuses["Private/sub/file.txt"].Local)
+	assert.Equal(t, syncdomain.IssueLocalReadDenied, statuses["Private/sub/file.txt"].Local)
 }
 
 func TestFinalizeInspectorRead_PreservesSuccessfulReadOnCloseError(t *testing.T) {

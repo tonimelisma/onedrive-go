@@ -20,7 +20,7 @@ func TestNewDebugEventFileHook_WritesNDJSON(t *testing.T) {
 	hook, closeFn, err := NewDebugEventFileHook(path, syncfixture.TestLogger(t))
 	require.NoError(t, err)
 
-	hook(syncdomain.DebugEvent{
+	hook(syncdomain.EngineDebugEvent{
 		Type:    engineDebugEventWebsocketConnected,
 		DriveID: "drive-123",
 		Note:    "sid=sid-1",
@@ -30,7 +30,7 @@ func TestNewDebugEventFileHook_WritesNDJSON(t *testing.T) {
 	//nolint:gosec // Test reads the temp file it just wrote.
 	data, err := os.ReadFile(path)
 	require.NoError(t, err)
-	var event syncdomain.DebugEvent
+	var event syncdomain.EngineDebugEvent
 	require.NoError(t, json.Unmarshal(data, &event))
 	assert.Equal(t, engineDebugEventWebsocketConnected, event.Type)
 	assert.Equal(t, "drive-123", event.DriveID)

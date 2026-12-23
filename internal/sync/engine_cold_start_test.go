@@ -164,7 +164,7 @@ func newColdStartTrace() *coldStartTrace {
 }
 
 //nolint:gocritic // Value semantics match Listeners.DebugEvent, so the hook cannot mutate engine-owned events.
-func (tr *coldStartTrace) record(event syncdomain.DebugEvent) {
+func (tr *coldStartTrace) record(event syncdomain.EngineDebugEvent) {
 	var line string
 	if event.Type == engineDebugEventColdStartAllowanceRaised {
 		line = fmt.Sprintf("raised(%d)", event.Count)

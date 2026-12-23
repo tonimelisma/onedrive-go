@@ -90,44 +90,13 @@ type LocalState struct {
 	LocalHasIdentity bool
 }
 
-// truthAvailability records whether one side of current path truth is safe for
-// the planner to interpret structurally.
-type truthAvailability string
-
-const (
-	TruthAvailabilityAvailable               truthAvailability = "available"
-	TruthAvailabilityBlockedObservationIssue truthAvailability = "blocked_observation_issue"
-)
-
-// pathTruthSource captures which durable authority proved that one side of
-// truth is currently unavailable to the planner.
-type pathTruthSource string
-
-const (
-	PathTruthSourceObservationIssue pathTruthSource = "observation_issue"
-)
-
-// pathTruthSideStatus is the raw current-truth availability status for one
-// side of a path. The zero value is intentionally healthy so callers can use
-// it as a derived read-side value without manual initialization.
-type pathTruthSideStatus struct {
-	Availability truthAvailability
-	Source       pathTruthSource
-	IssueType    IssueType
-	ScopeKey     ScopeKey
-}
-
-func (s pathTruthSideStatus) IsAvailable() bool {
-	return s.Availability == "" || s.Availability == TruthAvailabilityAvailable
-}
-
-// PathTruthStatus carries the raw current-truth availability status for both
-// the local and remote side of one path. Planner attaches it after SQLite
-// computes structural diff so structural absence stays distinct from
-// unavailable truth, but the type itself is not planner-owned policy.
+// PathTruthStatus says which side of a path cannot be known now: Local and
+// Remote are the observation issue that hides the side, empty when its truth
+// is known. The planner attaches it after SQLite computes the structural
+// diff, so a missing entry stays distinct from an unknown one.
 type PathTruthStatus struct {
-	Local  pathTruthSideStatus
-	Remote pathTruthSideStatus
+	Local  IssueType
+	Remote IssueType
 }
 
 func (s *PathTruthStatus) SuppressesStructuralActions() bool {
@@ -135,7 +104,7 @@ func (s *PathTruthStatus) SuppressesStructuralActions() bool {
 		return false
 	}
 
-	return !s.Local.IsAvailable() || !s.Remote.IsAvailable()
+	return s.Local != "" || s.Remote != ""
 }
 
 // PathView is a unified three-way view of a single path built from the

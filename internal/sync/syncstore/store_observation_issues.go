@@ -14,33 +14,20 @@ import (
 const sqlSelectObservationIssueCols = `path, issue_type, scope_key`
 
 // ReconcileObservationFindings makes the stored issues of the batch's managed
-// types match the batch, in one transaction (see
-// ReconcileObservationFindingsReportingChange).
+// types match the batch, in a transaction of its own. A batch that reports an
+// issue of a type it does not manage is refused before anything is written
+// (buildObservationReconcilePlan).
 func (s *SyncStore) ReconcileObservationFindings(
 	ctx context.Context,
 	batch *syncdomain.ObservationFindingsBatch,
-) error {
-	_, err := s.ReconcileObservationFindingsReportingChange(ctx, batch)
-	return err
-}
-
-// ReconcileObservationFindingsReportingChange reconciles the batch and reports
-// whether the persisted issue set is different afterwards, so a watch replan
-// is scheduled for a finding that appeared or cleared and not for the
-// re-report every full scan makes of a persistent one (R-2.8.21). A batch
-// that reports an issue of a type it does not manage is refused before
-// anything is written (buildObservationReconcilePlan).
-func (s *SyncStore) ReconcileObservationFindingsReportingChange(
-	ctx context.Context,
-	batch *syncdomain.ObservationFindingsBatch,
-) (changed bool, err error) {
+) (err error) {
 	if batch == nil {
-		return false, nil
+		return nil
 	}
 
 	tx, err := beginPerfTx(ctx, s.db)
 	if err != nil {
-		return false, fmt.Errorf("syncstore: begin observation findings reconcile: %w", err)
+		return fmt.Errorf("syncstore: begin observation findings reconcile: %w", err)
 	}
 	defer func() {
 		err = finalizeTxRollback(err, tx, "syncstore: rollback observation findings reconcile")
@@ -48,11 +35,11 @@ func (s *SyncStore) ReconcileObservationFindingsReportingChange(
 
 	plan, err := s.reconcileObservationFindingsTx(ctx, tx, batch)
 	if err != nil {
-		return false, err
+		return err
 	}
 
 	if err = tx.Commit(); err != nil {
-		return false, fmt.Errorf("syncstore: commit observation findings reconcile: %w", err)
+		return fmt.Errorf("syncstore: commit observation findings reconcile: %w", err)
 	}
 
 	if plan.changesIssues {
@@ -62,7 +49,7 @@ func (s *SyncStore) ReconcileObservationFindingsReportingChange(
 		)
 	}
 
-	return plan.changesIssues, nil
+	return nil
 }
 
 // reconcileObservationFindingsTx reconciles the batch inside tx and returns

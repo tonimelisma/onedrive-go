@@ -271,7 +271,6 @@ func TestShortcutArtifactCleanup_LogsReasonAndOutcome(t *testing.T) {
 					namespaceID: parent,
 					ackRef:      testShortcutChildAckRef(t, "binding-"+tc.name),
 					localRoot:   filepath.Join(t.TempDir(), "Shortcut"),
-					reason:      syncshortcut.ShortcutChildArtifactCleanupParentRemoved,
 				}},
 			}, map[mountID]shortcutChildAckHandle{parent: mockShortcutChildAckHandle{ackCleanupFn: acknowledge}}, nil)
 			require.ErrorIs(t, err, tc.removeErr)
@@ -282,7 +281,6 @@ func TestShortcutArtifactCleanup_LogsReasonAndOutcome(t *testing.T) {
 				{level: slog.LevelDebug, message: "cleaning up a removed shortcut", attrs: map[string]string{
 					"mount_id": child, "parent_mount_id": parent,
 					"source": string(shortcutChildArtifactCleanupSourcePublished),
-					"reason": string(syncshortcut.ShortcutChildArtifactCleanupParentRemoved),
 				}},
 				tc.want,
 			})

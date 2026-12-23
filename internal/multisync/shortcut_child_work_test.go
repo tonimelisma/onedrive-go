@@ -222,7 +222,6 @@ func TestReceiveParentChildWorkSnapshot_UsesParentCleanupRequests(t *testing.T) 
 		syncshortcut.ShortcutChildCleanupCommand{
 			ChildMountID: config.ChildMountID(parent.id().String(), "binding-old"),
 			LocalRoot:    filepath.Join(parent.syncRoot(), "Shortcuts", "Old"),
-			Reason:       syncshortcut.ShortcutChildArtifactCleanupParentRemoved,
 			AckRef:       testShortcutChildAckRef(t, "binding-old"),
 		},
 	))
@@ -248,7 +247,6 @@ func TestReceiveParentChildWorkSnapshot_UsesParentCleanupRequests(t *testing.T) 
 		syncshortcut.ShortcutChildCleanupCommand{
 			ChildMountID: config.ChildMountID(parent.id().String(), "binding-old"),
 			LocalRoot:    filepath.Join(parent.syncRoot(), "Shortcuts", "Old"),
-			Reason:       syncshortcut.ShortcutChildArtifactCleanupParentRemoved,
 			AckRef:       testShortcutChildAckRef(t, "binding-old"),
 		},
 	))
@@ -272,7 +270,6 @@ func TestParentCleanupRequestUsesExplicitArtifactScope(t *testing.T) {
 				syncshortcut.ShortcutChildCleanupCommand{
 					ChildMountID: requestedMountID,
 					LocalRoot:    requestedRoot,
-					Reason:       syncshortcut.ShortcutChildArtifactCleanupParentRemoved,
 					AckRef:       testShortcutChildAckRef(t, "binding-cleanup"),
 				},
 			),
@@ -302,7 +299,6 @@ func TestParentCleanupRequestRequiresExplicitArtifactScope(t *testing.T) {
 			name: "child mount ID",
 			request: syncshortcut.ShortcutChildCleanupCommand{
 				LocalRoot: filepath.Join(t.TempDir(), "child"),
-				Reason:    syncshortcut.ShortcutChildArtifactCleanupParentRemoved,
 				AckRef:    testShortcutChildAckRef(t, "binding-cleanup"),
 			},
 			want: "missing child mount ID",
@@ -311,26 +307,15 @@ func TestParentCleanupRequestRequiresExplicitArtifactScope(t *testing.T) {
 			name: "local root",
 			request: syncshortcut.ShortcutChildCleanupCommand{
 				ChildMountID: config.ChildMountID(parent.id().String(), "binding-cleanup"),
-				Reason:       syncshortcut.ShortcutChildArtifactCleanupParentRemoved,
 				AckRef:       testShortcutChildAckRef(t, "binding-cleanup"),
 			},
 			want: "missing child local root",
-		},
-		{
-			name: "reason",
-			request: syncshortcut.ShortcutChildCleanupCommand{
-				ChildMountID: config.ChildMountID(parent.id().String(), "binding-cleanup"),
-				LocalRoot:    filepath.Join(t.TempDir(), "child"),
-				AckRef:       testShortcutChildAckRef(t, "binding-cleanup"),
-			},
-			want: "missing cleanup reason",
 		},
 		{
 			name: "ack ref",
 			request: syncshortcut.ShortcutChildCleanupCommand{
 				ChildMountID: config.ChildMountID(parent.id().String(), "binding-cleanup"),
 				LocalRoot:    filepath.Join(t.TempDir(), "child"),
-				Reason:       syncshortcut.ShortcutChildArtifactCleanupParentRemoved,
 			},
 			want: "missing acknowledgement reference",
 		},

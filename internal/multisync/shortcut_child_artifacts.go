@@ -24,7 +24,6 @@ type shortcutChildArtifactCleanup struct {
 	namespaceID string
 	ackRef      syncshortcut.ShortcutChildAckRef
 	localRoot   string
-	reason      syncshortcut.ShortcutChildArtifactCleanupReason
 }
 
 type shortcutChildArtifactCleanupSource string
@@ -187,10 +186,6 @@ func shortcutChildArtifactCleanups(
 			if request.AckRef.IsZero() {
 				return nil, fmt.Errorf("parent cleanup request from %s is missing acknowledgement reference", namespaceID)
 			}
-			reason := request.Reason
-			if reason == "" {
-				return nil, fmt.Errorf("parent cleanup request for child mount %s is missing cleanup reason", request.ChildMountID)
-			}
 			childMountID := request.ChildMountID
 			if childMountID == "" {
 				return nil, errors.New("parent cleanup request is missing child mount ID")
@@ -203,14 +198,10 @@ func shortcutChildArtifactCleanups(
 				namespaceID: namespaceID,
 				ackRef:      request.AckRef,
 				localRoot:   request.LocalRoot,
-				reason:      reason,
 			})
 		}
 	}
 	sort.Slice(cleanups, func(i, j int) bool {
-		if cleanups[i].mountID == cleanups[j].mountID {
-			return cleanups[i].reason < cleanups[j].reason
-		}
 		return cleanups[i].mountID < cleanups[j].mountID
 	})
 	return cleanups, nil
@@ -252,7 +243,7 @@ func (o *Orchestrator) purgeAndAcknowledgeShortcutChildArtifacts(
 	for _, cleanup := range cleanups {
 		scope := shortcutChildArtifactScope{mountID: cleanup.mountID, localRoot: cleanup.localRoot}
 		o.debugArtifactCleanup("cleaning up a removed shortcut", cleanup,
-			slog.String("source", string(source)), slog.String("reason", string(cleanup.reason)))
+			slog.String("source", string(source)))
 		if err := o.childArtifactCleanupExecutor().purge(ctx, scope); err != nil {
 			o.debugArtifactCleanup("a removed shortcut was not cleaned up; the next pass tries again", cleanup,
 				slog.Any("error", err))

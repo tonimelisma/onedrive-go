@@ -114,7 +114,7 @@ func TestNewMountEngine_ReportsToTheListenersOfItsConfig(t *testing.T) {
 	var got []string
 	mountCfg := testEngineMountConfig(syncDir)
 	mountCfg.Listeners = Listeners{
-		DebugEvent: func(e syncdomain.DebugEvent) { got = append(got, "debug "+string(e.Type)) },
+		DebugEvent: func(e syncdomain.EngineDebugEvent) { got = append(got, "debug "+string(e.Type)) },
 		Activity:   func(a Activity) { got = append(got, "activity "+a.Path) },
 		Progress:   func(p Progress) { got = append(got, "progress "+p.Path) },
 	}

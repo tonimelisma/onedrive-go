@@ -52,8 +52,8 @@ func (p *Planner) logSuppressed(reconciliations []ReconciliationRow, views map[s
 		p.logger.Debug("no action planned while a side of the path cannot be read",
 			slog.String("path", rec.Path),
 			slog.String("reconciliation", rec.ReconciliationKind.String()),
-			slog.String("local_issue", string(view.TruthStatus.Local.IssueType)),
-			slog.String("remote_issue", string(view.TruthStatus.Remote.IssueType)),
+			slog.String("local_issue", string(view.TruthStatus.Local)),
+			slog.String("remote_issue", string(view.TruthStatus.Remote)),
 		)
 	}
 	p.logRest("no action planned while a side of the path cannot be read", suppressed, leftOutLogLimit)

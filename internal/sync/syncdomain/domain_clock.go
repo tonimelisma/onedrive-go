@@ -109,7 +109,7 @@ type TimerPanics struct {
 	err    error
 }
 
-// bind makes cancel the bound run's.
+// Bind makes cancel the bound run's.
 func (p *TimerPanics) Bind(cancel context.CancelFunc) {
 	if p == nil {
 		return
@@ -119,7 +119,7 @@ func (p *TimerPanics) Bind(cancel context.CancelFunc) {
 	p.cancel, p.err = cancel, nil
 }
 
-// unbind ends the bound run's binding and returns the panic that ended it, if
+// Unbind ends the bound run's binding and returns the panic that ended it, if
 // one did.
 func (p *TimerPanics) Unbind() error {
 	if p == nil {

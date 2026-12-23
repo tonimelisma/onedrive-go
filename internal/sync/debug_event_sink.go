@@ -42,7 +42,7 @@ func newDebugEventFileSink(path string, logger *slog.Logger) (*debugEventFileSin
 }
 
 //nolint:gocritic // Value semantics are intentional here so hooks observe immutable snapshots.
-func (s *debugEventFileSink) Hook(event syncdomain.DebugEvent) {
+func (s *debugEventFileSink) Hook(event syncdomain.EngineDebugEvent) {
 	if s == nil {
 		return
 	}
@@ -71,7 +71,7 @@ func (s *debugEventFileSink) Close() error {
 
 // NewDebugEventFileHook opens an NDJSON debug-event sink and returns a hook
 // suitable for Listeners.DebugEvent plus its closer.
-func NewDebugEventFileHook(path string, logger *slog.Logger) (func(syncdomain.DebugEvent), func() error, error) {
+func NewDebugEventFileHook(path string, logger *slog.Logger) (func(syncdomain.EngineDebugEvent), func() error, error) {
 	sink, err := newDebugEventFileSink(path, logger)
 	if err != nil {
 		return nil, nil, err

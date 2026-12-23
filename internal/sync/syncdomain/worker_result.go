@@ -20,7 +20,6 @@ import (
 type ActionCompletion struct {
 	Path       string
 	OldPath    string
-	ItemID     string
 	DriveID    driveid.ID
 	ActionType ActionType
 	// ItemType is the kind of item the action touched, as its planned view

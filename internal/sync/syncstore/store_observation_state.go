@@ -122,31 +122,14 @@ func (s *SyncStore) CommitObservationCursor(
 	ctx context.Context,
 	driveID driveid.ID,
 	cursor string,
-) (err error) {
-	tx, err := beginPerfTx(ctx, s.db)
-	if err != nil {
-		return fmt.Errorf("syncstore: beginning observation cursor transaction: %w", err)
-	}
-	defer func() {
-		err = finalizeTxRollback(err, tx, "syncstore: rollback observation cursor transaction")
-	}()
-
-	state, err := readObservationStateFromTx(ctx, tx)
+) error {
+	previousCursor := ""
+	err := s.updateDriveObservationState(ctx, driveID, "observation cursor", func(state *syncdomain.ObservationState) {
+		previousCursor = state.Cursor
+		state.Cursor = cursor
+	})
 	if err != nil {
 		return err
-	}
-	if ensureErr := s.ensureContentDriveIDTx(ctx, tx, driveID, state); ensureErr != nil {
-		return ensureErr
-	}
-
-	previousCursor := state.Cursor
-	state.Cursor = cursor
-	if writeErr := s.writeObservationStateTx(ctx, tx, state); writeErr != nil {
-		return writeErr
-	}
-
-	if err = tx.Commit(); err != nil {
-		return fmt.Errorf("syncstore: committing observation cursor transaction: %w", err)
 	}
 	// The cursor is a delta link, which can carry a token: never its value.
 	if previousCursor != cursor {
@@ -166,12 +149,7 @@ func (s *SyncStore) MarkFullRemoteRefresh(
 	mode syncdomain.RemoteObservationMode,
 ) error {
 	var nextRefresh int64
-	err := s.markObservationRefresh(
-		ctx,
-		driveID,
-		"syncstore: beginning full remote refresh transaction",
-		"syncstore: rollback full remote refresh transaction",
-		"syncstore: committing full remote refresh transaction",
+	err := s.updateDriveObservationState(ctx, driveID, "full remote refresh",
 		func(state *syncdomain.ObservationState) {
 			applyRemoteRefreshSchedule(state, at, mode)
 			nextRefresh = state.NextFullRemoteRefreshAt
@@ -204,12 +182,7 @@ func (s *SyncStore) RecordFullRefreshOrphans(
 	changed := false
 	var streakBefore, streak int
 	var nextRefresh int64
-	err := s.markObservationRefresh(
-		ctx,
-		driveID,
-		"syncstore: beginning undecided-orphan refresh transaction",
-		"syncstore: rollback undecided-orphan refresh transaction",
-		"syncstore: committing undecided-orphan refresh transaction",
+	err := s.updateDriveObservationState(ctx, driveID, "undecided-orphan refresh",
 		func(state *syncdomain.ObservationState) {
 			streakBefore = state.UndecidedRefreshStreak
 			if !undecided {
@@ -269,12 +242,7 @@ func (s *SyncStore) ClampFullRemoteRefreshDeadline(
 
 	deadline := syncdomain.StoredTimeNano(notAfter)
 	changed := false
-	err := s.markObservationRefresh(
-		ctx,
-		driveID,
-		"syncstore: beginning full remote refresh clamp transaction",
-		"syncstore: rollback full remote refresh clamp transaction",
-		"syncstore: committing full remote refresh clamp transaction",
+	err := s.updateDriveObservationState(ctx, driveID, "full remote refresh clamp",
 		func(state *syncdomain.ObservationState) {
 			if !syncdomain.StoredTimeIsSet(state.NextFullRemoteRefreshAt) || state.NextFullRemoteRefreshAt > deadline {
 				state.NextFullRemoteRefreshAt = deadline
@@ -290,42 +258,6 @@ func (s *SyncStore) ClampFullRemoteRefreshDeadline(
 	}
 
 	return changed, err
-}
-
-func (s *SyncStore) markObservationRefresh(
-	ctx context.Context,
-	driveID driveid.ID,
-	beginMessage string,
-	rollbackMessage string,
-	commitMessage string,
-	update func(*syncdomain.ObservationState),
-) (err error) {
-	tx, err := beginPerfTx(ctx, s.db)
-	if err != nil {
-		return fmt.Errorf("%s: %w", beginMessage, err)
-	}
-	defer func() {
-		err = finalizeTxRollback(err, tx, rollbackMessage)
-	}()
-
-	state, err := readObservationStateFromTx(ctx, tx)
-	if err != nil {
-		return err
-	}
-	if ensureErr := s.ensureContentDriveIDTx(ctx, tx, driveID, state); ensureErr != nil {
-		return ensureErr
-	}
-
-	update(state)
-	if writeErr := s.writeObservationStateTx(ctx, tx, state); writeErr != nil {
-		return writeErr
-	}
-
-	if commitErr := tx.Commit(); commitErr != nil {
-		return fmt.Errorf("%s: %w", commitMessage, commitErr)
-	}
-
-	return nil
 }
 
 func (s *SyncStore) contentDriveID() driveid.ID {
@@ -555,29 +487,45 @@ func (s *SyncStore) MarkLocalTruthSuspect(ctx context.Context, reason string) er
 	return nil
 }
 
+// updateObservationState changes the observation state in one transaction.
 func (s *SyncStore) updateObservationState(
 	ctx context.Context,
+	update func(*syncdomain.ObservationState),
+) error {
+	return s.updateDriveObservationState(ctx, driveid.ID{}, "observation state", update)
+}
+
+// updateDriveObservationState is updateObservationState for a caller that
+// knows the content drive: a store that belongs to another drive refuses the
+// change, and one that names none yet records it. what names the change in
+// an error.
+func (s *SyncStore) updateDriveObservationState(
+	ctx context.Context,
+	driveID driveid.ID,
+	what string,
 	update func(*syncdomain.ObservationState),
 ) (err error) {
 	tx, err := beginPerfTx(ctx, s.db)
 	if err != nil {
-		return fmt.Errorf("syncstore: begin observation-state update tx: %w", err)
+		return fmt.Errorf("syncstore: begin %s update: %w", what, err)
 	}
 	defer func() {
-		err = finalizeTxRollback(err, tx, "syncstore: rollback observation-state update tx")
+		err = finalizeTxRollback(err, tx, "syncstore: rollback "+what+" update")
 	}()
 
 	state, err := readObservationStateFromTx(ctx, tx)
 	if err != nil {
 		return err
 	}
+	if ensureErr := s.ensureContentDriveIDTx(ctx, tx, driveID, state); ensureErr != nil {
+		return ensureErr
+	}
 	update(state)
 	if writeErr := s.writeObservationStateTx(ctx, tx, state); writeErr != nil {
 		return writeErr
 	}
-
 	if err = tx.Commit(); err != nil {
-		return fmt.Errorf("syncstore: commit observation-state update tx: %w", err)
+		return fmt.Errorf("syncstore: commit %s update: %w", what, err)
 	}
 
 	return nil

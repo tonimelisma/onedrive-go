@@ -1627,14 +1627,14 @@ func TestShouldObserve_ProtectedRootsSkipPath(t *testing.T) {
 			name:           "skip protected root path",
 			fileName:       "Docs",
 			path:           "Shared/Docs",
-			protectedRoots: []syncshortcut.ProtectedRoot{{Path: "Shared/Docs", MountID: "child"}},
+			protectedRoots: []syncshortcut.ProtectedRoot{{Path: "Shared/Docs"}},
 			wantNil:        false,
 		},
 		{
 			name:           "skip protected root subtree",
 			fileName:       "file.txt",
 			path:           "Shared/Docs/file.txt",
-			protectedRoots: []syncshortcut.ProtectedRoot{{Path: "Shared/Docs", MountID: "child"}},
+			protectedRoots: []syncshortcut.ProtectedRoot{{Path: "Shared/Docs"}},
 			wantNil:        false,
 		},
 	})
@@ -1666,7 +1666,6 @@ func TestFullScan_ProtectedRootIdentityMatchSuppressesRenamedRoot(t *testing.T) 
 		ContentFilter: syncdomain.ContentFilterConfig{},
 		ProtectedRoots: []syncshortcut.ProtectedRoot{{
 			Path:        "Shared/Docs",
-			MountID:     "child",
 			BindingID:   "binding",
 			Device:      identity.Device,
 			Inode:       identity.Inode,
