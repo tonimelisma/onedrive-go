@@ -40,42 +40,54 @@ func ProtectedRootPathReservation(observedPath string, protectedRoots []Protecte
 	return ProtectedRoot{}, false
 }
 
+// ProtectedRootIdentityReservation is the protected root whose own directory
+// info is, found at observedPath instead of at a path reserved for it: a
+// shared folder's local folder the user renamed.
 func ProtectedRootIdentityReservation(
 	observedPath string,
 	info fs.FileInfo,
 	protectedRoots []ProtectedRoot,
 ) (ProtectedRoot, bool) {
-	if info == nil || !info.IsDir() {
-		return ProtectedRoot{}, false
-	}
-	identity, ok := synctree.IdentityFromFileInfo(info)
-	if !ok {
-		return ProtectedRoot{}, false
-	}
-
 	normalized := NormalizedProtectedRootPath(observedPath)
-	if normalized == "" {
-		return ProtectedRoot{}, false
-	}
-	parent := path.Dir(normalized)
-	for _, protectedRoot := range protectedRoots {
-		if !protectedRoot.HasIdentity ||
-			!synctree.SameIdentity(
-				protectedRoot.FileIdentity(),
-				identity,
-			) {
-			continue
+	for _, protectedRoot := range protectedRootsOfDirectory(normalized, info, protectedRoots) {
+		if protectedRoot.Path != normalized {
+			return protectedRoot, true
 		}
-		reservedPath := NormalizedProtectedRootPath(protectedRoot.Path)
-		if reservedPath == "" || reservedPath == normalized {
-			continue
-		}
-		if path.Dir(reservedPath) != parent {
-			continue
-		}
-		protectedRoot.Path = reservedPath
-		return protectedRoot, true
 	}
 
 	return ProtectedRoot{}, false
+}
+
+// IsProtectedRootDirectory reports whether info, found at observedPath, is a
+// protected root's own directory, at a path reserved for it or renamed.
+func IsProtectedRootDirectory(observedPath string, info fs.FileInfo, protectedRoots []ProtectedRoot) bool {
+	return len(protectedRootsOfDirectory(NormalizedProtectedRootPath(observedPath), info, protectedRoots)) > 0
+}
+
+// protectedRootsOfDirectory is the protected roots, their paths normalized,
+// whose own directory info is and whose reserved path is beside normalized.
+// In another folder the directory has left its shortcut and belongs to none.
+func protectedRootsOfDirectory(normalized string, info fs.FileInfo, protectedRoots []ProtectedRoot) []ProtectedRoot {
+	if normalized == "" || info == nil || !info.IsDir() {
+		return nil
+	}
+	identity, ok := synctree.IdentityFromFileInfo(info)
+	if !ok {
+		return nil
+	}
+
+	var found []ProtectedRoot
+	parent := path.Dir(normalized)
+	for _, protectedRoot := range protectedRoots {
+		if !protectedRoot.HasIdentity || !synctree.SameIdentity(protectedRoot.FileIdentity(), identity) {
+			continue
+		}
+		protectedRoot.Path = NormalizedProtectedRootPath(protectedRoot.Path)
+		if protectedRoot.Path == "" || path.Dir(protectedRoot.Path) != parent {
+			continue
+		}
+		found = append(found, protectedRoot)
+	}
+
+	return found
 }

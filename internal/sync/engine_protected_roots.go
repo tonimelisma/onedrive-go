@@ -2,6 +2,7 @@ package sync
 
 import (
 	"context"
+	"io/fs"
 	stdsync "sync"
 
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncshortcut"
@@ -65,4 +66,14 @@ func (s *protectedRootSet) current() []syncshortcut.ProtectedRoot {
 	}
 
 	return append([]syncshortcut.ProtectedRoot(nil), s.roots...)
+}
+
+// holdsDirectory reports whether info, found at relPath, is the local folder
+// of a shared folder: the executor's question before each local write
+// (R-2.4.21).
+func (s *protectedRootSet) holdsDirectory(relPath string, info fs.FileInfo) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	return syncshortcut.IsProtectedRootDirectory(relPath, info, s.roots)
 }

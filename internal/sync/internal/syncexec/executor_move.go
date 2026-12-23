@@ -38,7 +38,7 @@ func (e *Executor) ExecuteLocalMove(ctx context.Context, action *syncdomain.Acti
 	// parent directories outside the sync root, and a replacing move takes
 	// the file at the destination out of the folder.
 	for _, endpoint := range []string{source, dest} {
-		if err := e.validateNoSymlinkBoundary(endpoint, "move"); err != nil {
+		if err := e.validateLocalWritePath(endpoint, "move"); err != nil {
 			return e.failedOutcomeWithFailure(
 				action,
 				syncdomain.ActionLocalMove,

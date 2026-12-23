@@ -79,6 +79,10 @@ func (e *Executor) ExecuteLocalDelete(ctx context.Context, action *syncdomain.Ac
 		return e.DeleteLocalSymlink(action, boundary)
 	}
 
+	if err := e.validateOutsideSharedFolders(local, "delete"); err != nil {
+		return e.failedOutcome(action, syncdomain.ActionLocalDelete, err)
+	}
+
 	info, err := e.syncTree.Stat(local)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {

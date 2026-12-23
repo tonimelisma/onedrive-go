@@ -24,7 +24,7 @@ func (e *Executor) ExecuteConflictCopy(_ context.Context, action *syncdomain.Act
 	// named from the stored name inside the parents' spellings on disk
 	// (R-2.13.2).
 	source := e.syncTree.Spelling(action.Path)
-	if err := e.validateNoSymlinkBoundary(source, "conflict-copy"); err != nil {
+	if err := e.validateLocalWritePath(source, "conflict-copy"); err != nil {
 		return e.failedOutcomeWithFailure(
 			action,
 			syncdomain.ActionConflictCopy,

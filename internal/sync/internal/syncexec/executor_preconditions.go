@@ -1044,6 +1044,46 @@ func (e *Executor) validateNoSymlinkBoundary(relPath string, verb string) error 
 	return fmt.Errorf("won't %s %s: %s is a symbolic link, and sync never writes through one", verb, relPath, boundary)
 }
 
+// validateLocalWritePath refuses a local write that would go through a
+// symbolic link or into a shared folder's local folder.
+func (e *Executor) validateLocalWritePath(relPath string, verb string) error {
+	if err := e.validateNoSymlinkBoundary(relPath, verb); err != nil {
+		return err
+	}
+
+	return e.validateOutsideSharedFolders(relPath, verb)
+}
+
+// validateOutsideSharedFolders refuses a local mutation at or below the local
+// folder of a shared folder. The plan never names one where its shortcut says
+// it is, but the user can rename it to a name an item of this drive has on
+// OneDrive, before the plan or after it: what is written there then is
+// uploaded to everyone the folder is shared with (R-2.4.21). The directory is
+// known by its identity, not by its name. Refused, the path is planned again
+// once the folder and its shortcut have one name.
+func (e *Executor) validateOutsideSharedFolders(relPath string, verb string) error {
+	if e.isSharedFolder == nil {
+		return nil
+	}
+
+	current := ""
+	for _, part := range strings.Split(slashpath.Clean(filepath.ToSlash(relPath)), "/") {
+		current = slashpath.Join(current, part)
+		info, err := e.syncTree.Lstat(current)
+		if errors.Is(err, os.ErrNotExist) {
+			return nil
+		}
+		if err != nil {
+			return normalizeSyncTreePathError(err)
+		}
+		if e.isSharedFolder(namekey.Stored(current), info) {
+			return stalePreconditionError("won't %s %s: %s is a shared folder's local folder now", verb, relPath, current)
+		}
+	}
+
+	return nil
+}
+
 // ErrDatabaseInUse means a download would replace a SQLite database that an
 // application has open: its write-ahead log or rollback journal is non-empty.
 // Renaming new bytes over the main file while the sidecar holds uncommitted

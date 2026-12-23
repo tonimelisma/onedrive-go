@@ -26,7 +26,7 @@ func (e *Executor) ExecuteDownload(ctx context.Context, action *syncdomain.Actio
 	// The download itself runs through the rooted sync tree, which refuses
 	// any escape; this check additionally refuses writing through a
 	// symlinked folder that stays inside the root.
-	if err := e.validateNoSymlinkBoundary(target, "download"); err != nil {
+	if err := e.validateLocalWritePath(target, "download"); err != nil {
 		return e.failedOutcomeWithFailure(
 			action,
 			syncdomain.ActionDownload,
