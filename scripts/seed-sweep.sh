@@ -73,10 +73,13 @@ search() {
 
   local failing="results/${side}-${shard}.txt"
   { grep -oE 'seed-replay: .*' "${log}" || true; } | sort -u > "${failing}"
-  echo "failing seeds: $(wc -l < "${failing}")"
+  echo "failing seeds: $(count "${failing}")"
   cat "${failing}"
   gzip -c "${log}" > "results/${side}-${shard}.log.gz"
 }
+
+# count prints the lines of a file as a bare number: macOS's wc pads it.
+count() { echo "$(($(wc -l < "$1")))"; }
 
 compare() {
   local named=${1:-}
@@ -84,7 +87,7 @@ compare() {
   cat results/main-*.txt | sort -u > main.txt
   comm -23 branch.txt main.txt > new.txt
   {
-    echo "Failing seeds: $(wc -l < branch.txt) on the branch, $(wc -l < main.txt) on main."
+    echo "Failing seeds: $(count branch.txt) on the branch, $(count main.txt) on main."
     echo
     echo "Only on the branch:"; echo '```'; cat new.txt; echo '```'
     echo "Only on main:"; echo '```'; comm -13 branch.txt main.txt; echo '```'
@@ -97,7 +100,7 @@ compare() {
     fail "a named seed still fails"
   fi
   if [ -s branch.txt ]; then
-    echo "::warning::$(wc -l < branch.txt) seeds fail on both sides; this sweep does not say that every seed passes"
+    echo "::warning::$(count branch.txt) seeds fail on both sides; this sweep does not say that every seed passes"
   fi
 }
 

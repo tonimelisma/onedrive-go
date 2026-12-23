@@ -3655,6 +3655,7 @@ func newRecreateScenarioEngine(t *testing.T, remote *moveScenarioRemote) (*testE
 		inputs.Logger = logger
 		inputs.hooks.interposeSyncTree = registeredScenarioVolume(t)
 	})
+	requireNamesAVolumeCanHold(t, syncRoot)
 	runScenarioPass(t, eng)
 
 	return eng, syncRoot, logs
@@ -3679,6 +3680,7 @@ func newRecreateScenarioEngineWithoutBirthTimes(
 		inputs.Logger = logger
 		inputs.hooks.interposeSyncTree = interpose
 	})
+	requireNamesAVolumeCanHold(t, syncRoot)
 	runScenarioPass(t, eng)
 
 	return eng, syncRoot, logs
@@ -5055,6 +5057,7 @@ func TestRunOnce_FoldersMovedIntoEachOtherAndMadeAgainHereMoveOnOneDrive(t *test
 // every pass for the in.txt that d holds (model test seed 5850149).
 func TestRunOnce_ADeleteWaitsForAFileANameClashHoldsInTheFolder(t *testing.T) {
 	t.Parallel()
+	skipUnlessNamesCoexist(t, "C", "c")
 
 	remote := newMoveScenarioRemote(driveid.New(syncfixture.EngineTestDriveID))
 	remote.addFolder("item-c", "root", "c")

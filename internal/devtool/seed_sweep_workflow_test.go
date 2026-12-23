@@ -58,6 +58,13 @@ func runSeedSweepScript(t *testing.T, dir, output string, status int, args ...st
 	//nolint:gosec // The stand-in must be executable.
 	require.NoError(t, os.WriteFile(filepath.Join(bin, "go"), []byte(stub), 0o700))
 
+	// macOS's wc pads its count with spaces.
+	wc, err := exec.LookPath("wc")
+	require.NoError(t, err)
+	stub = fmt.Sprintf("#!/bin/sh\nprintf '%%8d\\n' \"$(%q \"$@\")\"\n", wc)
+	//nolint:gosec // The stand-in must be executable.
+	require.NoError(t, os.WriteFile(filepath.Join(bin, "wc"), []byte(stub), 0o700))
+
 	script := filepath.Join(repoRootFromDevtoolPackage(t), seedSweepScript)
 	cmd := exec.CommandContext(t.Context(), "bash", append([]string{script}, args...)...) //nolint:gosec // the repository's own script under a fixed interpreter
 	cmd.Dir = dir

@@ -62,6 +62,24 @@ the product fix and the broader tests named, not on a dedicated test.
 | `TestE2E_RecycleBinEmpty` | 2026-11, renamed for its bucket family | renamed to `TestE2E_RecycleBin_Empty` |
 | `TestLocalObservationBatchForEvent_DirectoryDeleteRemovesPrefix` | 2026-11, a removal no longer carries a kind | merged into `TestSendRemoved_RemovesTheSubtree` |
 
+## LI-20261223-01: Two tests seen green only on Linux failed the macOS nightly
+
+- Status: fixed; test bug; last seen 2026-12-23
+- Seen: `verify-full (macos-latest)` of run 51313546790 on `611e1b6f`, both on
+  macOS alone.
+- Evidence: `TestRunOnce_ADeleteWaitsForAFileANameClashHoldsInTheFolder` (and
+  the two re-runs of it) stopped at `open .../sync/c: is a directory`, and
+  `TestSeedSweepCompareAnswersWhatWasAsked/one_fails_on_both` read
+  `::warning::       1 seeds fail on both sides`.
+- Cause: the first test saves a file c beside a folder C, which a
+  case-insensitive volume cannot hold. The Linux run on the emulated volume
+  could not tell, as the test writes past the emulation. In the second,
+  `scripts/seed-sweep.sh` printed `wc -l` as it came, and macOS's wc pads it.
+- Fix: a scenario that leaves two names an emulated volume takes for one now
+  fails there (`requireNamesAVolumeCanHold`), and one that needs both is
+  skipped where they cannot be (`skipUnlessNamesCoexist`). The script strips
+  the padding, and its tests run with a wc that pads.
+
 ## LI-20261221-24: A file renamed here onto a deleted file's name never moved when OneDrive changed only the case of its name
 
 - Status: fixed; product bug; last seen 2026-12-21
