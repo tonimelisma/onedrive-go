@@ -24,7 +24,7 @@ func normalizeDeltaItems(items []Item, logger *slog.Logger) []Item {
 	return items
 }
 
-// clearDeletedHashes clears all hash fields on deleted items. The Graph API
+// clearDeletedHashes clears the content hash of deleted items. The Graph API
 // sometimes returns stale or bogus hashes on deleted items in delta responses,
 // which can cause spurious hash mismatches during sync processing.
 func clearDeletedHashes(items []Item, logger *slog.Logger) []Item {
@@ -33,15 +33,13 @@ func clearDeletedHashes(items []Item, logger *slog.Logger) []Item {
 			continue
 		}
 
-		if items[i].QuickXorHash != "" || items[i].SHA1Hash != "" || items[i].SHA256Hash != "" {
+		if items[i].QuickXorHash != "" {
 			logger.Debug("clearing bogus hashes on deleted item",
 				slog.String("item_id", items[i].ID),
 				slog.String("name", items[i].Name),
 			)
 
 			items[i].QuickXorHash = ""
-			items[i].SHA1Hash = ""
-			items[i].SHA256Hash = ""
 		}
 	}
 

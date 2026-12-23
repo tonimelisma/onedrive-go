@@ -13,7 +13,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/tonimelisma/onedrive-go/internal/graph"
 	"github.com/tonimelisma/onedrive-go/pkg/quickxorhash"
 )
 
@@ -67,16 +66,6 @@ func TestComputeQuickXorHash_NonexistentFile(t *testing.T) {
 
 	_, err := ComputeQuickXorHashContext(t.Context(), "/nonexistent/path/file.txt")
 	require.Error(t, err)
-}
-
-// Validates: R-5.5.1
-func TestSelectHash_ReturnsOnlyQuickXor(t *testing.T) {
-	t.Parallel()
-
-	assert.Equal(t, "qx", SelectHash(&graph.Item{QuickXorHash: "qx", SHA256Hash: "s256", SHA1Hash: "s1"}))
-	assert.Empty(t, SelectHash(&graph.Item{SHA256Hash: "s256"}), "SHA-256 is not comparable with local QuickXor")
-	assert.Empty(t, SelectHash(&graph.Item{SHA1Hash: "s1"}), "SHA-1 is not comparable with local QuickXor")
-	assert.Empty(t, SelectHash(nil))
 }
 
 // endlessReader yields data forever and reports its first Read, so a test can

@@ -175,7 +175,7 @@ type GraphError struct {
 	StatusCode int
 	RequestID  string
 	// Code and InnerCodes are the answer's error code chain, outermost first.
-	// They come from the server like Message and RawBody, and like them are
+	// They come from the server like Message, and like it are
 	// sanitized when the error is built.
 	Code       string
 	InnerCodes []string
@@ -183,7 +183,6 @@ type GraphError struct {
 	// answer has none: a body without a Graph error object, or an error
 	// object without a message.
 	Message string
-	RawBody string
 	Err     error // sentinel, for errors.Is()
 	// RetryAfter is the server-mandated wait duration from the Retry-After
 	// header on 429/503 responses, read by retry.ResponseRetryAfter (seconds

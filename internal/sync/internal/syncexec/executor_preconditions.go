@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
-	"github.com/tonimelisma/onedrive-go/internal/driveops"
 	"github.com/tonimelisma/onedrive-go/internal/graph"
 	"github.com/tonimelisma/onedrive-go/internal/localpath"
 	"github.com/tonimelisma/onedrive-go/internal/localtrash"
@@ -341,7 +340,7 @@ func remoteStateRowFromGraphItem(item *graph.Item) *syncdomain.RemoteStateRow {
 		ItemID:    item.ID,
 		Path:      path,
 		ItemType:  resolvedType,
-		Hash:      driveops.SelectHash(item),
+		Hash:      item.QuickXorHash,
 		Size:      size,
 		SizeKnown: sizeKnown,
 		// Compared with the planned remote time, which the item converter

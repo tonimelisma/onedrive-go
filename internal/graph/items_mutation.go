@@ -326,9 +326,6 @@ func (c *Client) UpdateFileSystemInfo(
 // row's path.
 var ErrUploadCompletedWithoutItem = errors.New("graph: upload completed without returning the item")
 
-// errMutationReturnedNoItem is the readback-less form of the same condition.
-var errMutationReturnedNoItem = errors.New("graph: mutation succeeded without returning the item")
-
 // decodeItemBody reads a success-path driveItem body. hasItem is false when
 // the body is empty, is not a driveItem, or carries no id; err is only a read
 // failure or an oversized body.
@@ -396,10 +393,6 @@ func (c *Client) decodeMutatedItem(
 		return item, nil
 	}
 
-	if readback == nil {
-		return nil, fmt.Errorf("%s: %w", desc, errMutationReturnedNoItem)
-	}
-
 	item, err = readback(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("graph: reading back item after %s: %w", desc, err)
@@ -423,7 +416,7 @@ func (c *Client) PermanentDeleteItem(ctx context.Context, driveID driveid.ID, it
 		return err
 	}
 
-	return c.deleteAndDrain(ctx, http.MethodPost, route)
+	return c.deleteAndDrain(ctx, http.MethodPost, route, nil)
 }
 
 // DeleteItem deletes a drive item. Returns nil on success (HTTP 204).
@@ -446,15 +439,11 @@ func (c *Client) DeleteItemIfMatch(ctx context.Context, driveID driveid.ID, item
 		return err
 	}
 
-	return c.deleteAndDrainWithHeaders(ctx, http.MethodDelete, route, ifMatchHeaders(ifMatch))
+	return c.deleteAndDrain(ctx, http.MethodDelete, route, ifMatchHeaders(ifMatch))
 }
 
 // deleteAndDrain sends a request and drains the response body to reuse the connection.
-func (c *Client) deleteAndDrain(ctx context.Context, method, path string) error {
-	return c.deleteAndDrainWithHeaders(ctx, method, path, nil)
-}
-
-func (c *Client) deleteAndDrainWithHeaders(ctx context.Context, method, path string, headers http.Header) error {
+func (c *Client) deleteAndDrain(ctx context.Context, method, path string, headers http.Header) error {
 	resp, err := c.doRequest(ctx, method, path, nil, headers)
 	if err != nil {
 		return err

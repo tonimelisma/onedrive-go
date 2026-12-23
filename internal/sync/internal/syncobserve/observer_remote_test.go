@@ -13,7 +13,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
-	"github.com/tonimelisma/onedrive-go/internal/driveops"
 	"github.com/tonimelisma/onedrive-go/internal/graph"
 	"github.com/tonimelisma/onedrive-go/internal/retry"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
@@ -788,7 +787,7 @@ func TestFullDelta_NFCNormalization(t *testing.T) {
 }
 
 // Validates: R-2.2.1
-func TestFullDelta_HashSelection(t *testing.T) {
+func TestFullDelta_CarriesTheContentHash(t *testing.T) {
 	t.Parallel()
 
 	fetcher := &mockDeltaFetcher{
@@ -796,18 +795,11 @@ func TestFullDelta_HashSelection(t *testing.T) {
 			page: &graph.DeltaPage{
 				Items: []graph.Item{
 					{ID: "root", IsRoot: true, DriveID: driveid.New(synctest.TestDriveID)},
-					// QuickXorHash preferred.
 					{
 						ID: "f1", Name: "a.txt", ParentID: "root", DriveID: driveid.New(synctest.TestDriveID),
-						QuickXorHash: "qxh", SHA256Hash: "sha",
+						QuickXorHash: "qxh",
 					},
-					// SHA256 fallback.
-					{
-						ID: "f2", Name: "b.txt", ParentID: "root", DriveID: driveid.New(synctest.TestDriveID),
-						SHA256Hash: "sha-only",
-					},
-					// Neither.
-					{ID: "f3", Name: "c.txt", ParentID: "root", DriveID: driveid.New(synctest.TestDriveID)},
+					{ID: "f2", Name: "b.txt", ParentID: "root", DriveID: driveid.New(synctest.TestDriveID)},
 				},
 				DeltaLink: "delta-link",
 			},
@@ -823,11 +815,9 @@ func TestFullDelta_HashSelection(t *testing.T) {
 	events, _, err := obs.FullDelta(t.Context(), "")
 	require.NoError(t, err, "FullDelta")
 
-	require.Len(t, events, 3)
-	assert.Equal(t, "qxh", events[0].Hash, "QuickXorHash preferred")
-	// SHA digests cannot be compared with local QuickXor: hashless.
-	assert.Empty(t, events[1].Hash, "no SHA256 fallback")
-	assert.Empty(t, events[2].Hash)
+	require.Len(t, events, 2)
+	assert.Equal(t, "qxh", events[0].Hash)
+	assert.Empty(t, events[1].Hash)
 }
 
 // Validates: R-6.7.16, R-6.7.26
@@ -992,30 +982,6 @@ func TestClassifyItemType(t *testing.T) {
 			t.Parallel()
 
 			got := classifyItemType(&tt.item)
-			assert.Equal(t, tt.want, got)
-		})
-	}
-}
-
-// Validates: R-2.2.1
-func TestSelectHash(t *testing.T) {
-	t.Parallel()
-
-	tests := []struct {
-		name string
-		item graph.Item
-		want string
-	}{
-		{"QuickXor present", graph.Item{QuickXorHash: "qxh", SHA256Hash: "sha"}, "qxh"},
-		{"SHA256 only", graph.Item{SHA256Hash: "sha"}, ""},
-		{"neither", graph.Item{}, ""},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			got := driveops.SelectHash(&tt.item)
 			assert.Equal(t, tt.want, got)
 		})
 	}
@@ -2120,49 +2086,6 @@ func TestFullDelta_RenameInPlace(t *testing.T) {
 	assert.Equal(t, "docs/new-name.txt", renameEvent.Path)
 	assert.Equal(t, "docs/old-name.txt", renameEvent.OldPath)
 	assert.Equal(t, "new-name.txt", path.Base(renameEvent.Path))
-}
-
-// Validates: R-2.2.1
-// TestSelectHash_FallbackChain verifies the hash priority: QuickXorHash >
-// SHA256Hash > SHA1Hash > empty.
-func TestSelectHash_FallbackChain(t *testing.T) {
-	t.Parallel()
-
-	tests := []struct {
-		name string
-		item graph.Item
-		want string
-	}{
-		{
-			name: "QuickXorHash preferred",
-			item: graph.Item{QuickXorHash: "qxor", SHA256Hash: "sha256", SHA1Hash: "sha1"},
-			want: "qxor",
-		},
-		{
-			name: "SHA256Hash is not comparable",
-			item: graph.Item{SHA256Hash: "sha256", SHA1Hash: "sha1"},
-			want: "",
-		},
-		{
-			name: "SHA1Hash is not comparable",
-			item: graph.Item{SHA1Hash: "sha1"},
-			want: "",
-		},
-		{
-			name: "no hash returns empty",
-			item: graph.Item{},
-			want: "",
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			got := driveops.SelectHash(&tt.item)
-			assert.Equal(t, tt.want, got)
-		})
-	}
 }
 
 // A change list read to its end counts as one completed poll, the count the

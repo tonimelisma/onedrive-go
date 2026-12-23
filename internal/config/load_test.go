@@ -439,21 +439,6 @@ sync_dir = "~/OneDrive"
 	assert.Equal(t, driveid.MustCanonicalID("personal:user@outlook.com"), resolved.CanonicalID)
 }
 
-func TestResolveDrive_CLIDryRunOverride(t *testing.T) {
-	path := writeTestConfig(t, `
-["personal:user@outlook.com"]
-sync_dir = "~/OneDrive"
-`)
-	dryRun := true
-	resolved, err := ResolveDrive(
-		EnvOverrides{ConfigPath: path},
-		CLIOverrides{DryRun: &dryRun},
-		testLogger(t),
-	)
-	require.NoError(t, err)
-	assert.True(t, resolved.DryRun)
-}
-
 func TestResolveDrive_InvalidConfigFile(t *testing.T) {
 	path := writeTestConfig(t, `[invalid toml`)
 	_, err := ResolveDrive(

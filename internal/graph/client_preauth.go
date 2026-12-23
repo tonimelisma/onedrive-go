@@ -372,7 +372,6 @@ func buildGraphError(statusCode int, requestID string, retryAfter time.Duration,
 		Code:       sanitizeGraphErrorText(code),
 		InnerCodes: sanitizeGraphErrorTexts(innerCodes),
 		Message:    sanitizeGraphErrorText(message),
-		RawBody:    sanitizeGraphErrorText(string(rawBody)),
 		Err:        classifyStatus(statusCode),
 		RetryAfter: retryAfter,
 	}

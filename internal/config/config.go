@@ -157,11 +157,8 @@ func (d *Drive) PauseExpiry() (until time.Time, ok bool) {
 }
 
 // CLIOverrides holds values from CLI flags that override config file and
-// environment settings. Pointer fields distinguish "not specified" (nil)
-// from "explicitly set to zero value" — this matters because --dry-run=false
-// is different from not passing --dry-run at all.
+// environment settings.
 type CLIOverrides struct {
 	ConfigPath string // --config flag (empty = use default)
 	Drive      string // --drive flag (drive selection)
-	DryRun     *bool  // --dry-run flag
 }

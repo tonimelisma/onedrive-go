@@ -827,7 +827,6 @@ func TestSharePointGapReason_SaysTheKindOfFailureInItsOwnWords(t *testing.T) {
 			Code:       "madeUpCode",
 			InnerCodes: innerCodes,
 			Message:    siteListingTestPageText,
-			RawBody:    siteListingTestPageText,
 			Err:        sentinel,
 		})
 	}

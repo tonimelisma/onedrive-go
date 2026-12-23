@@ -30,8 +30,7 @@ build-provenance attestation. Go only; the repository's own tooling is `cmd/devt
 - Files that matter are written atomically: a temp file in the target directory, `fsync`, then
   rename ([ADR 0003](docs/adr/0003-atomic-file-writes.md),
   [sync-execution.md](docs/design/sync-execution.md)).
-- File identity is content, not timestamps: QuickXorHash and SHA-256 are the truth, a timestamp
-  is only a fast-path hint ([ADR 0004](docs/adr/0004-content-hash-file-identity.md),
+- File identity is content, not timestamps: QuickXorHash is the truth, a timestamp is only a fast-path hint ([ADR 0004](docs/adr/0004-content-hash-file-identity.md),
   [drive-transfers.md](docs/design/drive-transfers.md)).
 - The state database is a cache of decisions, never the source of truth: a missing store, or one
   an older version wrote, is rebuilt from the remote and the local tree without the user's help,

@@ -462,7 +462,7 @@ comparison_flags AS (
 			-- side makes matching sizes meaningless: two different files of the
 			-- same length would compare equal. Both halves are reachable --
 			-- the scanner stores an empty hash when hashing fails, and
-			-- driveops.SelectHash returns "" when Graph supplies no hash at all
+			-- an item OneDrive gives no QuickXorHash is stored with none
 			-- -- and the result would be a baseline update
 			-- recording an agreement that never existed.
 			WHEN COALESCE(l.hash, '') = '' OR COALESCE(r.hash, '') = '' THEN 0

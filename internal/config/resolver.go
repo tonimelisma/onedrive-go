@@ -71,11 +71,6 @@ func (r driveResolver) resolveDrive(env EnvOverrides, cli CLIOverrides) (*Resolv
 
 	resolved := buildResolvedDrive(cfg, canonicalID, &drive, r.logger)
 
-	if cli.DryRun != nil {
-		resolved.DryRun = *cli.DryRun
-		r.logger.Debug("CLI override applied", "dry_run", resolved.DryRun)
-	}
-
 	if err := ValidateResolved(resolved); err != nil {
 		return nil, fmt.Errorf("config validation: %w", err)
 	}

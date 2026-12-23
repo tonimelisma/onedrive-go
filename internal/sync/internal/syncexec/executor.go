@@ -505,7 +505,7 @@ func (e *Executor) createRemoteFolder(ctx context.Context, action *syncdomain.Ac
 		ItemID:     item.ID,
 		ParentID:   parentID,
 		ItemType:   syncdomain.ItemTypeFolder,
-		RemoteHash: driveops.SelectHash(item),
+		RemoteHash: item.QuickXorHash,
 		ETag:       item.ETag,
 	}
 	// The folder already exists locally; its observed identity is what lets a

@@ -58,8 +58,6 @@ func TestClearDeletedHashes(t *testing.T) {
 			Name:         "old.txt",
 			IsDeleted:    true,
 			QuickXorHash: "aGFzaA==",
-			SHA1Hash:     "abc123",
-			SHA256Hash:   "def456",
 			ModifiedAt:   now,
 		},
 		{
@@ -67,8 +65,6 @@ func TestClearDeletedHashes(t *testing.T) {
 			Name:         "current.txt",
 			IsDeleted:    false,
 			QuickXorHash: "bGl2ZQ==",
-			SHA1Hash:     "789xyz",
-			SHA256Hash:   "ghi012",
 			ModifiedAt:   now,
 		},
 	}
@@ -76,12 +72,8 @@ func TestClearDeletedHashes(t *testing.T) {
 	result := clearDeletedHashes(items, testNoopLogger())
 
 	assert.Empty(t, result[0].QuickXorHash)
-	assert.Empty(t, result[0].SHA1Hash)
-	assert.Empty(t, result[0].SHA256Hash)
 
 	assert.Equal(t, "bGl2ZQ==", result[1].QuickXorHash)
-	assert.Equal(t, "789xyz", result[1].SHA1Hash)
-	assert.Equal(t, "ghi012", result[1].SHA256Hash)
 }
 
 func TestClearDeletedHashes_DeletedWithNoHashes(t *testing.T) {
@@ -92,22 +84,22 @@ func TestClearDeletedHashes_DeletedWithNoHashes(t *testing.T) {
 	result := clearDeletedHashes(items, testNoopLogger())
 
 	assert.Empty(t, result[0].QuickXorHash)
-	assert.Empty(t, result[0].SHA1Hash)
-	assert.Empty(t, result[0].SHA256Hash)
 }
 
 // Validates: R-6.7.10
 func TestDeduplicateItems(t *testing.T) {
 	items := []Item{
 		{ID: "item-1", Name: "v1"},
-		{ID: "item-1", Name: "v2"},
-		{ID: "item-1", Name: "v3"},
 		{ID: "item-2", Name: "other"},
+		{ID: "item-1", Name: "v2"},
+		{ID: "item-3", Name: "third"},
+		{ID: "item-1", Name: "v3"},
 	}
 
 	assertNormalizedItems(t, items, []Item{
-		{ID: "item-1", Name: "v3"},
 		{ID: "item-2", Name: "other"},
+		{ID: "item-3", Name: "third"},
+		{ID: "item-1", Name: "v3"},
 	}, deduplicateItems)
 }
 

@@ -19,8 +19,8 @@ import (
 //
 // Both halves are documented behavior of this codebase, not hypotheticals:
 // the scanner persists an empty hash when hashing fails ("hash computation
-// failed, emitting event with empty hash"), and driveops.SelectHash returns ""
-// when Graph supplies no quickXor/sha256/sha1.
+// failed, emitting event with empty hash"), and an item OneDrive gives no
+// QuickXorHash is stored with none.
 func seedHashlessDivergence(t *testing.T, store *syncstore.SyncStore, localHash, remoteHash string, remoteSize int64) {
 	t.Helper()
 

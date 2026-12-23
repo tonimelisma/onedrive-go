@@ -338,7 +338,7 @@ func TestAddDrive_RerunCompletesEachPartialState(t *testing.T) {
 			leave: func(t *testing.T, f enrollFixture, req *AddDriveRequest) {
 				t.Helper()
 				enrollThenForget(t, req, nil)
-				require.NoError(t, DeleteDriveKeys(t.Context(), f.configPath, req.Drive, displayNameKey))
+				require.NoError(t, deleteDriveKeys(t.Context(), f.configPath, req.Drive, displayNameKey))
 			},
 			wantCompleted: true,
 		},
@@ -348,7 +348,7 @@ func TestAddDrive_RerunCompletesEachPartialState(t *testing.T) {
 			leave: func(t *testing.T, f enrollFixture, req *AddDriveRequest) {
 				t.Helper()
 				enrollThenForget(t, req, nil)
-				require.NoError(t, DeleteDriveKeys(t.Context(), f.configPath, req.Drive, syncDirKey))
+				require.NoError(t, deleteDriveKeys(t.Context(), f.configPath, req.Drive, syncDirKey))
 			},
 			wantCompleted: true,
 		},
@@ -462,8 +462,8 @@ func TestAddDrive_SharedSectionIsOneWrite(t *testing.T) {
 			leave: func(t *testing.T, f enrollFixture, req *AddDriveRequest) {
 				t.Helper()
 				enrollThenForget(t, req, nil)
-				require.NoError(t, DeleteDriveKeys(t.Context(), f.configPath, req.Drive, syncDirKey))
-				require.NoError(t, DeleteDriveKeys(t.Context(), f.configPath, req.Drive, displayNameKey))
+				require.NoError(t, deleteDriveKeys(t.Context(), f.configPath, req.Drive, syncDirKey))
+				require.NoError(t, deleteDriveKeys(t.Context(), f.configPath, req.Drive, displayNameKey))
 			},
 		},
 	}

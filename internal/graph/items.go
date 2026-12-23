@@ -162,8 +162,6 @@ type fileFacet struct {
 
 type hashFacet struct {
 	QuickXorHash string `json:"quickXorHash"`
-	SHA1Hash     string `json:"sha1Hash"`
-	SHA256Hash   string `json:"sha256Hash"`
 }
 
 // folderFacet says by its presence that the item is a folder.
@@ -268,8 +266,6 @@ func (d *driveItemResponse) toItem(logger *slog.Logger) Item {
 
 		if d.File.Hashes != nil {
 			item.QuickXorHash = d.File.Hashes.QuickXorHash
-			item.SHA1Hash = d.File.Hashes.SHA1Hash
-			item.SHA256Hash = d.File.Hashes.SHA256Hash
 		}
 	}
 

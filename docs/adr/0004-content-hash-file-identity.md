@@ -16,7 +16,7 @@ Timestamps change without content changing (`touch`, copies, restores) and stay 
 
 ## Considered options
 
-### Content hash (QuickXorHash, SHA-256 where OneDrive gives it) as truth, mtime as fast-path hint
+### Content hash (QuickXorHash) as truth, mtime as fast-path hint
 
 - Good: correct; a metadata-only change transfers nothing
 - Bad: hashing cost on a miss; the fast path needs a strict guard (size, mtime, ctime, filesystem identity)
@@ -30,7 +30,7 @@ Timestamps change without content changing (`touch`, copies, restores) and stay 
 
 ## Decision
 
-QuickXorHash and SHA-256 are the truth for file identity. A timestamp is only a fast-path hint that lets a scan skip hashing when size, full-precision mtime, ctime and filesystem identity all match the baseline.
+QuickXorHash is the truth for file identity. A timestamp is only a fast-path hint that lets a scan skip hashing when size, full-precision mtime, ctime and filesystem identity all match the baseline.
 
 ## Consequences
 

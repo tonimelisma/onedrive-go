@@ -693,7 +693,7 @@ under the action's context. Evidence:
 `TestComputeQuickXorHashContext_ChunkedReadMatchesSinglePass`,
 `TestTransferManager_UploadFile_CanceledContextStopsAtTheHash`,
 `TestWorkerPool_StopReturnsWhileWorkerHashesBeforeUpload`,
-`TestExecutor_LocalMove_DestinationHashStopsWhenTheContextEnds`. `SelectHash` returns only an item's QuickXorHash: SHA-256 and SHA-1 can never equal a local QuickXor digest, so the old fallback made such items fail every verification and never compare equal. An item with SHA digests only is hashless, and its size is the evidence (`TestSelectHash_ReturnsOnlyQuickXor`).
+`TestExecutor_LocalMove_DestinationHashStopsWhenTheContextEnds`. The client reads only an item's QuickXorHash: SHA-256 and SHA-1 can never equal a local QuickXor digest. An item with SHA digests only is hashless, and its size is the evidence.
 
 ## Download Verification
 
