@@ -13,7 +13,7 @@ import (
 func TestProjectStoredConditionGroups_MergesDurableAuthorities(t *testing.T) {
 	t.Parallel()
 
-	groups := ProjectStoredConditionGroups(&DriveStatusSnapshot{
+	groups := ProjectStoredConditionGroups(&DriveConditions{
 		ObservationIssues: []syncdomain.ObservationIssueRow{
 			{Path: "/bad:name.txt", IssueType: syncdomain.IssueInvalidFilename},
 		},
@@ -56,7 +56,7 @@ func TestProjectStoredConditionGroups_MergesDurableAuthorities(t *testing.T) {
 func TestDriveStatusSnapshot_UnsyncedIssueCountIsWhatStatusListsLessDeliberateHolds(t *testing.T) {
 	t.Parallel()
 
-	snapshot := &DriveStatusSnapshot{
+	snapshot := &DriveStatusSnapshot{DriveConditions: DriveConditions{
 		RetryingItems: 1,
 		RetryingWork:  []syncdomain.RetryWorkRow{{Path: "a.txt", ActionType: syncdomain.ActionUpload, AttemptCount: 3}},
 		ActionableRetryWork: []syncdomain.RetryWorkRow{
@@ -70,14 +70,14 @@ func TestDriveStatusSnapshot_UnsyncedIssueCountIsWhatStatusListsLessDeliberateHo
 		BlockScopes:      []*syncdomain.BlockScope{{Key: syncdomain.SKPermRemoteWrite("Shared/Docs")}},
 		BlockedRetryWork: []syncdomain.RetryWorkRow{{Path: "Shared/Docs/a.txt", ScopeKey: syncdomain.SKPermRemoteWrite("Shared/Docs"), Blocked: true}},
 		HeldDeletes:      []HeldDeleteRow{{Path: "gone-1.txt", Side: string(syncdomain.DeleteSafetySideRemote)}},
-	}
+	}}
 
 	assert.Equal(t, 2, snapshot.UnsyncedIssueCount())
 	assert.Zero(t, (&DriveStatusSnapshot{}).UnsyncedIssueCount(), "an empty store holds no issue")
 
 	// Every counted issue is one status lists in a condition group.
 	listed := 0
-	for _, group := range ProjectStoredConditionGroups(&DriveStatusSnapshot{ObservationIssues: snapshot.ObservationIssues}) {
+	for _, group := range ProjectStoredConditionGroups(&DriveConditions{ObservationIssues: snapshot.ObservationIssues}) {
 		if syncdomain.IssueTypeLeavesFileUnsynced(group.ConditionType) {
 			listed += group.Count
 		}
@@ -89,7 +89,7 @@ func TestDriveStatusSnapshot_UnsyncedIssueCountIsWhatStatusListsLessDeliberateHo
 func TestProjectStoredConditionGroups_DoesNotDoubleCountObservationBackedScope(t *testing.T) {
 	t.Parallel()
 
-	groups := ProjectStoredConditionGroups(&DriveStatusSnapshot{
+	groups := ProjectStoredConditionGroups(&DriveConditions{
 		ObservationIssues: []syncdomain.ObservationIssueRow{{
 			Path:      "Shared/Docs/file.txt",
 			IssueType: syncdomain.IssueRemoteWriteDenied,

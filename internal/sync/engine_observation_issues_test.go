@@ -21,7 +21,7 @@ func interruptedRemovalStatusPaths(t *testing.T, store *syncstore.SyncStore) []s
 
 	snapshot, err := store.ReadDriveStatusSnapshot(t.Context())
 	require.NoError(t, err)
-	groups := syncstore.ProjectStoredConditionGroups(&snapshot)
+	groups := syncstore.ProjectStoredConditionGroups(&snapshot.DriveConditions)
 	for i := range groups {
 		if groups[i].ConditionKey == syncdomain.ConditionLocalInterrupted {
 			return groups[i].Paths

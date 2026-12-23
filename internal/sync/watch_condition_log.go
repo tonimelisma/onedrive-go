@@ -17,7 +17,7 @@ import (
 // tick. A failing read of the conditions is logged like a failing housekeeping
 // step instead: a warning per failure streak, repeats at Debug.
 func (rt *watchRuntime) logWatchSummary(ctx context.Context) {
-	snapshot, err := rt.deps.store.ReadDriveStatusSnapshot(ctx)
+	conditions, err := rt.deps.store.ReadDriveConditions(ctx)
 	if err != nil {
 		// The next tick reads again. A failure warns once per failure streak
 		// and logs its repeats at Debug (R-6.6.30).
@@ -34,7 +34,7 @@ func (rt *watchRuntime) logWatchSummary(ctx context.Context) {
 		rt.loop.summaryReadFailing = false
 		rt.deps.logger.Info("reading the sync conditions for the watch summary works again")
 	}
-	summary := buildWatchConditionSummary(&snapshot)
+	summary := buildWatchConditionSummary(&conditions)
 	rt.logRemoteBlockedChanges(summary.RemoteBlocked)
 
 	totalConditions := summary.ConditionTotal

@@ -75,7 +75,7 @@ func TestRunOnce_AnUploadWhoseLocalReadWasLeftBehindIsAConditionStatusReads(t *t
 	snapshot, err := eng.baseline.ReadDriveStatusSnapshot(t.Context())
 	require.NoError(t, err)
 	assert.Zero(t, snapshot.RetryingItems, "not counted as anonymous retrying work")
-	groups := syncstore.ProjectStoredConditionGroups(&snapshot)
+	groups := syncstore.ProjectStoredConditionGroups(&snapshot.DriveConditions)
 	require.Len(t, groups, 1)
 	assert.Equal(t, syncdomain.ConditionLocalCallAbandoned, groups[0].ConditionKey)
 	assert.Equal(t, []string{"hung.bin"}, groups[0].Paths)
@@ -91,5 +91,5 @@ func TestRunOnce_AnUploadWhoseLocalReadWasLeftBehindIsAConditionStatusReads(t *t
 	assert.Empty(t, rows, "the upload that succeeded clears the record")
 	snapshot, err = eng.baseline.ReadDriveStatusSnapshot(t.Context())
 	require.NoError(t, err)
-	assert.Empty(t, syncstore.ProjectStoredConditionGroups(&snapshot))
+	assert.Empty(t, syncstore.ProjectStoredConditionGroups(&snapshot.DriveConditions))
 }

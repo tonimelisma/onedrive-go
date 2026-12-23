@@ -436,6 +436,7 @@ func stressSyncConcurrencyNonMembers() []stressNonMember {
 		{test: "TestWatchConditionSummaryFingerprint_IsTheSetOfConditionKinds", reason: stressNonMemberWatchSummary},
 		{test: "TestWatchConditionSummary_AFailedReadIsLoggedOnce", reason: stressNonMemberWatchSummary},
 		{test: "TestWatchConditionSummary_DebugLineOnlyWhenTheBreakdownChanges", reason: stressNonMemberWatchSummary},
+		{test: "TestWatchConditionSummary_ReadsNoneOfTheDrivesItems", reason: stressNonMemberWatchSummary},
 		{test: "TestWatchConditionSummary_StatesBreakdownAndHintOnce", reason: stressNonMemberWatchSummary},
 		{test: "TestWatchConditionSummary_WarnsOnlyForNewActionableKinds", reason: stressNonMemberWatchSummary},
 		{test: "TestWatchPhase_NothingLeavesDrainingExceptDrained", reason: stressNonMemberPhaseTable},

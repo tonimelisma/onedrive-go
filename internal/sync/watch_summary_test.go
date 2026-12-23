@@ -41,7 +41,7 @@ func TestWatchConditionCounts_SortsAndAggregatesProjectedGroups(t *testing.T) {
 func TestBuildWatchConditionSummary_AggregatesRawAuthorities(t *testing.T) {
 	t.Parallel()
 
-	summary := buildWatchConditionSummary(&syncstore.DriveStatusSnapshot{
+	summary := buildWatchConditionSummary(&syncstore.DriveConditions{
 		RetryingItems: 4,
 		ObservationIssues: []syncdomain.ObservationIssueRow{
 			{IssueType: syncdomain.IssueInvalidFilename},
@@ -84,7 +84,7 @@ func TestBuildWatchConditionSummary_AggregatesRawAuthorities(t *testing.T) {
 func TestBuildWatchConditionSummary_RemoteBlockedGroupsOnlyTrackActiveScopes(t *testing.T) {
 	t.Parallel()
 
-	summary := buildWatchConditionSummary(&syncstore.DriveStatusSnapshot{
+	summary := buildWatchConditionSummary(&syncstore.DriveConditions{
 		ObservationIssues: []syncdomain.ObservationIssueRow{{
 			Path:      "Shared/Docs/file.txt",
 			IssueType: syncdomain.IssueRemoteWriteDenied,

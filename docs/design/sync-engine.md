@@ -1215,6 +1215,13 @@ runtime-state changes. Live scope/runtime state changes must arrive through the
 engine's own control paths; there is no generic external DB reconciliation
 loop.
 
+The summary tick runs every 10 seconds, so it reads the conditions alone
+(`SyncStore.ReadDriveConditions`: issues, block scopes, retry work and held
+deletes, as many rows as the drive has problems) and never the counts of a
+status snapshot, which each go through every item of the drive
+(`TestWatchConditionSummary_ReadsNoneOfTheDrivesItems`). A one-shot run reads
+what it left the same way.
+
 Watch summary grouping is engine-owned. `watch_summary.go` builds only raw
 watch-condition aggregates: condition-key counts, total condition count,
 retrying count, and raw remote-write-block groups keyed by `ScopeKey`. Those

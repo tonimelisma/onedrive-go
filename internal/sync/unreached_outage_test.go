@@ -145,7 +145,7 @@ func TestRunOnce_RefusedConnectionsOpenOneOutageScopeAndNoFileIssue(t *testing.T
 
 	snapshot, err := eng.baseline.ReadDriveStatusSnapshot(t.Context())
 	require.NoError(t, err)
-	groups := syncstore.ProjectStoredConditionGroups(&snapshot)
+	groups := syncstore.ProjectStoredConditionGroups(&snapshot.DriveConditions)
 	require.Len(t, groups, 1, "the issues name the outage once: %+v", groups)
 	assert.Equal(t, syncdomain.ConditionServiceOutage, groups[0].ConditionKey)
 }

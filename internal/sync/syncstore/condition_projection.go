@@ -26,13 +26,13 @@ type storedConditionGroupKey struct {
 // ProjectStoredConditionGroups collapses durable observation issues,
 // block scopes, blocked retry rows, and held deletes into one raw grouped
 // view.
-func ProjectStoredConditionGroups(snapshot *DriveStatusSnapshot) []StoredConditionGroup {
-	blockedByScope := GroupBlockedRetryWork(snapshot.BlockedRetryWork)
+func ProjectStoredConditionGroups(conditions *DriveConditions) []StoredConditionGroup {
+	blockedByScope := GroupBlockedRetryWork(conditions.BlockedRetryWork)
 	groupIndex := make(map[storedConditionGroupKey]int)
-	groups := make([]StoredConditionGroup, 0, len(snapshot.ObservationIssues)+len(snapshot.BlockScopes)+1)
+	groups := make([]StoredConditionGroup, 0, len(conditions.ObservationIssues)+len(conditions.BlockScopes)+1)
 
-	for i := range snapshot.ObservationIssues {
-		issue := snapshot.ObservationIssues[i]
+	for i := range conditions.ObservationIssues {
+		issue := conditions.ObservationIssues[i]
 		group := ensureStoredConditionGroup(
 			&groups,
 			groupIndex,
@@ -49,10 +49,10 @@ func ProjectStoredConditionGroups(snapshot *DriveStatusSnapshot) []StoredConditi
 		}
 	}
 
-	projectActionableRetryWork(&groups, groupIndex, snapshot.ActionableRetryWork)
+	projectActionableRetryWork(&groups, groupIndex, conditions.ActionableRetryWork)
 
-	for i := range snapshot.BlockScopes {
-		block := snapshot.BlockScopes[i]
+	for i := range conditions.BlockScopes {
+		block := conditions.BlockScopes[i]
 		if block == nil {
 			continue
 		}
@@ -90,8 +90,8 @@ func ProjectStoredConditionGroups(snapshot *DriveStatusSnapshot) []StoredConditi
 		}
 	}
 
-	for i := range snapshot.HeldDeletes {
-		held := snapshot.HeldDeletes[i]
+	for i := range conditions.HeldDeletes {
+		held := conditions.HeldDeletes[i]
 		scopeKey := syncdomain.SKDeleteSafety(syncdomain.DeleteSafetySide(held.Side))
 		group := ensureStoredConditionGroup(
 			&groups,
@@ -111,17 +111,17 @@ func ProjectStoredConditionGroups(snapshot *DriveStatusSnapshot) []StoredConditi
 	return groups
 }
 
-// UnsyncedIssueCount is how many observation issues in the snapshot keep a
+// UnsyncedIssueCount is how many observation issues keep a
 // file unsynced: an issue counts when status lists it (storedConditionListed,
 // the filter ProjectStoredConditionGroups applies) and its type leaves a file
 // unsynced (IssueTypeLeavesFileUnsynced). Retry work is not read: every
 // retry row a live pass leaves belongs to an action of that pass's plan, so
 // the run's own failed and left-for-next-sync counts already hold it. Held
 // deletes are a deliberate hold and are not read either.
-func (s *DriveStatusSnapshot) UnsyncedIssueCount() int {
+func (c *DriveConditions) UnsyncedIssueCount() int {
 	count := 0
-	for i := range s.ObservationIssues {
-		issue := &s.ObservationIssues[i]
+	for i := range c.ObservationIssues {
+		issue := &c.ObservationIssues[i]
 		if storedConditionListed(issue.IssueType, issue.ScopeKey) && syncdomain.IssueTypeLeavesFileUnsynced(issue.IssueType) {
 			count++
 		}
@@ -130,14 +130,14 @@ func (s *DriveStatusSnapshot) UnsyncedIssueCount() int {
 	return count
 }
 
-// InterruptedRemovalCount is how many files in the snapshot sync set aside
+// InterruptedRemovalCount is how many files sync set aside
 // while removing them and never moved out (local_interrupted_removal), as
 // status lists them: the user's content, which keeps a local tree that would
 // be removed (Report.LocalTreeHolds).
-func (s *DriveStatusSnapshot) InterruptedRemovalCount() int {
+func (c *DriveConditions) InterruptedRemovalCount() int {
 	count := 0
-	for i := range s.ObservationIssues {
-		issue := &s.ObservationIssues[i]
+	for i := range c.ObservationIssues {
+		issue := &c.ObservationIssues[i]
 		if issue.IssueType == syncdomain.IssueLocalInterruptedRemoval && storedConditionListed(issue.IssueType, issue.ScopeKey) {
 			count++
 		}

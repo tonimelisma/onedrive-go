@@ -193,12 +193,12 @@ func (e *Engine) reportWhatTheRunLeft(ctx context.Context, total *Report, last o
 // release of a removed shared folder that cannot be read reads them again
 // once the folder's own read failure is gone (forgetSharedFolderReadFailure).
 func (e *Engine) readIssuesTheRunLeft(ctx context.Context, report *Report) error {
-	snapshot, err := e.baseline.ReadDriveStatusSnapshot(ctx)
+	conditions, err := e.baseline.ReadDriveConditions(ctx)
 	if err != nil {
 		return fmt.Errorf("sync: reading the issues the run left: %w", err)
 	}
-	report.UnsyncedIssues = snapshot.UnsyncedIssueCount()
-	report.InterruptedRemovals = snapshot.InterruptedRemovalCount()
+	report.UnsyncedIssues = conditions.UnsyncedIssueCount()
+	report.InterruptedRemovals = conditions.InterruptedRemovalCount()
 	e.logger.Debug("read what the sync run left",
 		slog.Int("left_for_next_sync", report.LeftForNextSync),
 		slog.Int("unsynced_issues", report.UnsyncedIssues),

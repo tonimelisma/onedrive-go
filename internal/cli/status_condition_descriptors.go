@@ -61,7 +61,7 @@ func buildStatusConditionJSON(
 	verbose bool,
 	examplesLimit int,
 ) []statusConditionJSON {
-	groups := syncstore.ProjectStoredConditionGroups(snapshot)
+	groups := syncstore.ProjectStoredConditionGroups(&snapshot.DriveConditions)
 	if len(groups) == 0 {
 		return nil
 	}

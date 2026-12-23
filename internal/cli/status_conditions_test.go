@@ -42,38 +42,40 @@ func TestBuildSyncStateInfo_DefaultsSamplingAndSorting(t *testing.T) {
 	snapshot := &syncstore.DriveStatusSnapshot{
 		BaselineFileCount: 11,
 		RemoteDriftItems:  2,
-		RetryingItems:     3,
-		ObservationIssues: []syncdomain.ObservationIssueRow{
-			{
-				Path:      "/z.txt",
-				IssueType: syncdomain.IssueInvalidFilename,
+		DriveConditions: syncstore.DriveConditions{
+			RetryingItems: 3,
+			ObservationIssues: []syncdomain.ObservationIssueRow{
+				{
+					Path:      "/z.txt",
+					IssueType: syncdomain.IssueInvalidFilename,
+				},
+				{
+					Path:      "/y.txt",
+					IssueType: syncdomain.IssueInvalidFilename,
+				},
 			},
-			{
-				Path:      "/y.txt",
-				IssueType: syncdomain.IssueInvalidFilename,
+			BlockScopes: []*syncdomain.BlockScope{
+				{
+					Key:           syncdomain.SKPermRemoteWrite("Shared/A"),
+					TrialInterval: time.Minute,
+					NextTrialAt:   time.Unix(0, 0).UTC().Add(time.Minute),
+				},
+				{
+					Key:           syncdomain.SKPermRemoteWrite("Shared/B"),
+					TrialInterval: time.Minute,
+					NextTrialAt:   time.Unix(0, 0).UTC().Add(time.Minute),
+				},
 			},
-		},
-		BlockScopes: []*syncdomain.BlockScope{
-			{
-				Key:           syncdomain.SKPermRemoteWrite("Shared/A"),
-				TrialInterval: time.Minute,
-				NextTrialAt:   time.Unix(0, 0).UTC().Add(time.Minute),
+			BlockedRetryWork: []syncdomain.RetryWorkRow{
+				{Path: "Shared/A/d.txt", ScopeKey: syncdomain.SKPermRemoteWrite("Shared/A"), Blocked: true},
+				{Path: "Shared/A/c.txt", ScopeKey: syncdomain.SKPermRemoteWrite("Shared/A"), Blocked: true},
+				{Path: "Shared/A/b.txt", ScopeKey: syncdomain.SKPermRemoteWrite("Shared/A"), Blocked: true},
+				{Path: "Shared/A/a.txt", ScopeKey: syncdomain.SKPermRemoteWrite("Shared/A"), Blocked: true},
+				{Path: "Shared/B/d.txt", ScopeKey: syncdomain.SKPermRemoteWrite("Shared/B"), Blocked: true},
+				{Path: "Shared/B/c.txt", ScopeKey: syncdomain.SKPermRemoteWrite("Shared/B"), Blocked: true},
+				{Path: "Shared/B/b.txt", ScopeKey: syncdomain.SKPermRemoteWrite("Shared/B"), Blocked: true},
+				{Path: "Shared/B/a.txt", ScopeKey: syncdomain.SKPermRemoteWrite("Shared/B"), Blocked: true},
 			},
-			{
-				Key:           syncdomain.SKPermRemoteWrite("Shared/B"),
-				TrialInterval: time.Minute,
-				NextTrialAt:   time.Unix(0, 0).UTC().Add(time.Minute),
-			},
-		},
-		BlockedRetryWork: []syncdomain.RetryWorkRow{
-			{Path: "Shared/A/d.txt", ScopeKey: syncdomain.SKPermRemoteWrite("Shared/A"), Blocked: true},
-			{Path: "Shared/A/c.txt", ScopeKey: syncdomain.SKPermRemoteWrite("Shared/A"), Blocked: true},
-			{Path: "Shared/A/b.txt", ScopeKey: syncdomain.SKPermRemoteWrite("Shared/A"), Blocked: true},
-			{Path: "Shared/A/a.txt", ScopeKey: syncdomain.SKPermRemoteWrite("Shared/A"), Blocked: true},
-			{Path: "Shared/B/d.txt", ScopeKey: syncdomain.SKPermRemoteWrite("Shared/B"), Blocked: true},
-			{Path: "Shared/B/c.txt", ScopeKey: syncdomain.SKPermRemoteWrite("Shared/B"), Blocked: true},
-			{Path: "Shared/B/b.txt", ScopeKey: syncdomain.SKPermRemoteWrite("Shared/B"), Blocked: true},
-			{Path: "Shared/B/a.txt", ScopeKey: syncdomain.SKPermRemoteWrite("Shared/B"), Blocked: true},
 		},
 	}
 
@@ -108,12 +110,12 @@ func TestBuildSyncStateInfo_NamesWhatARemovedSharedFolderKept(t *testing.T) {
 	t.Parallel()
 
 	kept := syncdomain.IssueType("removed_folder_kept")
-	info := buildSyncStateInfo(&syncstore.DriveStatusSnapshot{
+	info := buildSyncStateInfo(&syncstore.DriveStatusSnapshot{DriveConditions: syncstore.DriveConditions{
 		ObservationIssues: []syncdomain.ObservationIssueRow{
 			{Path: "Docs/link", IssueType: kept},
 			{Path: "Docs/pipe", IssueType: kept},
 		},
-	}, statusStoreRootSharedFolder, false, defaultVisiblePaths)
+	}}, statusStoreRootSharedFolder, false, defaultVisiblePaths)
 
 	require.Len(t, info.Conditions, 1)
 	condition := info.Conditions[0]
@@ -131,7 +133,7 @@ func TestBuildSyncStateInfo_NamesWhatARemovedSharedFolderKept(t *testing.T) {
 func TestBuildStatusConditionJSON_UsesCliOwnedPresentationBoundary(t *testing.T) {
 	t.Parallel()
 
-	groups := buildStatusConditionJSON(&syncstore.DriveStatusSnapshot{
+	groups := buildStatusConditionJSON(&syncstore.DriveStatusSnapshot{DriveConditions: syncstore.DriveConditions{
 		ObservationIssues: []syncdomain.ObservationIssueRow{
 			{Path: "/bad:name.txt", IssueType: syncdomain.IssueInvalidFilename},
 		},
@@ -147,7 +149,7 @@ func TestBuildStatusConditionJSON_UsesCliOwnedPresentationBoundary(t *testing.T)
 			{Path: "Shared/Docs/b.txt", ScopeKey: syncdomain.SKPermRemoteWrite("Shared/Docs"), Blocked: true},
 			{Path: "Shared/Docs/c.txt", ScopeKey: syncdomain.SKPermRemoteWrite("Shared/Docs"), Blocked: true},
 		},
-	}, statusStoreRootDrive, false, 2)
+	}}, statusStoreRootDrive, false, 2)
 
 	require.Len(t, groups, 2)
 	assert.Equal(t, "Shared folder writes blocked", groups[0].Title)
@@ -246,7 +248,7 @@ func TestSortStatusConditions_OrdersByCountThenConditionKeyThenScope(t *testing.
 func TestProjectStoredConditionGroups_MergesScopeFamiliesAndDedupesPaths(t *testing.T) {
 	t.Parallel()
 
-	snapshot := &syncstore.DriveStatusSnapshot{
+	snapshot := &syncstore.DriveStatusSnapshot{DriveConditions: syncstore.DriveConditions{
 		ObservationIssues: []syncdomain.ObservationIssueRow{
 			{Path: "/bad:name.txt", IssueType: syncdomain.IssueInvalidFilename},
 		},
@@ -263,9 +265,9 @@ func TestProjectStoredConditionGroups_MergesScopeFamiliesAndDedupesPaths(t *test
 			{Path: "Shared/Docs/a.txt", ScopeKey: syncdomain.SKPermRemoteWrite("Shared/Docs"), Blocked: true},
 			{Path: "Shared/Docs/c.txt", ScopeKey: syncdomain.SKPermRemoteWrite("Shared/Docs"), Blocked: true},
 		},
-	}
+	}}
 
-	groups := syncstore.ProjectStoredConditionGroups(snapshot)
+	groups := syncstore.ProjectStoredConditionGroups(&snapshot.DriveConditions)
 	require.Len(t, groups, 2)
 
 	assert.Equal(t, syncdomain.ConditionRemoteWriteDenied, groups[0].ConditionKey)
@@ -749,14 +751,14 @@ func TestRetryingPaths_OneAttemptIsSingular(t *testing.T) {
 func TestBuildSyncStateInfo_ListsRetryingWork(t *testing.T) {
 	t.Parallel()
 
-	snapshot := &syncstore.DriveStatusSnapshot{
+	snapshot := &syncstore.DriveStatusSnapshot{DriveConditions: syncstore.DriveConditions{
 		RetryingItems: 3,
 		RetryingWork: []syncdomain.RetryWorkRow{
 			{Path: "docs/a.txt", ActionType: syncdomain.ActionUpload, AttemptCount: 9},
 			{Path: "docs/new.txt", OldPath: "docs/old.txt", ActionType: syncdomain.ActionRemoteMove, AttemptCount: 4},
 			{Path: "docs/c.txt", ActionType: syncdomain.ActionDownload, AttemptCount: 3},
 		},
-	}
+	}}
 
 	info := buildSyncStateInfo(snapshot, statusStoreRootDrive, false, 2)
 	assert.Equal(t, []string{
