@@ -136,7 +136,7 @@ func (r *e2eQuirkRecorder) writeSummaryLocked() error {
 		return fmt.Errorf("marshal quirk summary: %w", err)
 	}
 	summaryData = append(summaryData, '\n')
-	if err := localpath.AtomicWrite(r.summaryPath(), summaryData, 0o644, 0o755, ".quirk-summary-*.tmp"); err != nil {
+	if err := localpath.WriteDisposableFile(r.summaryPath(), summaryData, 0o644); err != nil {
 		return fmt.Errorf("write quirk summary: %w", err)
 	}
 

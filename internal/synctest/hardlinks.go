@@ -2,12 +2,16 @@ package synctest
 
 import (
 	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/stretchr/testify/require"
 
 	"github.com/tonimelisma/onedrive-go/internal/localpath"
 )
+
+// hardLinkProbePerm is the mode of the probe file.
+const hardLinkProbePerm = 0o600
 
 // SkipWithoutHardLinks skips the calling test on a temporary filesystem
 // without hard links. A test that needs a no-replace rename to link its entry
@@ -16,7 +20,7 @@ import (
 func SkipWithoutHardLinks(t *testing.T) {
 	t.Helper()
 
-	probe, err := localpath.CreateTemp(t.TempDir(), "hard-link-probe-*")
+	probe, err := localpath.OpenFile(filepath.Join(t.TempDir(), "hard-link-probe"), os.O_CREATE|os.O_WRONLY, hardLinkProbePerm)
 	require.NoError(t, err)
 	require.NoError(t, probe.Close())
 	err = os.Link(probe.Name(), probe.Name()+"-link")

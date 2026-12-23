@@ -43,6 +43,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/tonimelisma/onedrive-go/internal/fsroot"
 	"github.com/tonimelisma/onedrive-go/internal/localpath"
 	"github.com/tonimelisma/onedrive-go/internal/synctree"
 )
@@ -188,7 +189,12 @@ type Trash struct {
 // writeRecordAtomically writes the record at path through a synced temporary
 // sibling, creating the entry's folder if it is missing.
 func writeRecordAtomically(path string, data []byte) error {
-	return localpath.AtomicWrite(path, data, entryFilePerm, entryDirPerm, entryTempGlob) //nolint:wrapcheck // writeEntry names the record
+	root, name, err := fsroot.OpenPath(path)
+	if err != nil {
+		return err //nolint:wrapcheck // writeEntry names the record
+	}
+
+	return root.AtomicWrite(name, data, entryFilePerm, entryDirPerm, entryTempGlob) //nolint:wrapcheck // writeEntry names the record
 }
 
 // WithRecordWriteFailing returns a Trash over the same directory whose entry

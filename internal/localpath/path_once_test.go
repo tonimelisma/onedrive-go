@@ -109,10 +109,6 @@ func pathOnceCases() []pathOnceCase {
 		},
 		{name: "SyncDir", call: onMissing(SyncDir), paths: missingPath, reason: noSuchFile},
 		{
-			name: "CreateTemp", paths: missingPath, reason: noSuchFile,
-			call: onMissing(func(p string) error { return errOf(CreateTemp(p, "temp-*")) }),
-		},
-		{
 			name: "MkdirTemp", paths: missingPath, reason: noSuchFile,
 			call: onMissing(func(p string) error { return errOf(MkdirTemp(p, "temp-*")) }),
 		},
