@@ -600,20 +600,16 @@ func (r *Root) discardOwnCopy(out *destination, copyID FileIdentity) error {
 	return nil
 }
 
-// fillCopy writes file's content, permissions and modification time to tmp,
-// the entry tmpName of folder, and syncs it.
-func fillCopy(tmp, file, folder *os.File, tmpName string) error {
+// fillCopy writes file's content to tmp, the entry tmpName of folder, gives it
+// the permissions and modification time of info, file's own, and syncs it.
+func fillCopy(tmp, file, folder *os.File, tmpName string, info os.FileInfo) error {
 	if _, err := io.Copy(tmp, file); err != nil {
 		return fmt.Errorf("copying file: %w", err)
 	}
-	source, err := file.Stat()
-	if err != nil {
-		return fmt.Errorf("reading the file's mode and time: %w", err)
-	}
-	if err := tmp.Chmod(source.Mode().Perm()); err != nil {
+	if err := tmp.Chmod(info.Mode().Perm()); err != nil {
 		return fmt.Errorf("setting copy permissions: %w", err)
 	}
-	if err := setTimesAt(folder, tmpName, source.ModTime()); err != nil {
+	if err := setTimesAt(folder, tmpName, info.ModTime()); err != nil {
 		return fmt.Errorf("setting copy times: %w", err)
 	}
 	if err := tmp.Sync(); err != nil {
@@ -637,6 +633,10 @@ func (r *Root) copyThroughDescriptor(file *os.File, out *destination) (copyID Fi
 	if _, err = file.Seek(0, io.SeekStart); err != nil {
 		return FileIdentity{}, fmt.Errorf("rewinding file to copy it: %w", err)
 	}
+	source, err := file.Stat()
+	if err != nil {
+		return FileIdentity{}, fmt.Errorf("reading the file's mode and time: %w", err)
+	}
 	tmpName, err := randomName(detachCopyPrefix, "")
 	if err != nil {
 		return FileIdentity{}, err
@@ -650,7 +650,7 @@ func (r *Root) copyThroughDescriptor(file *os.File, out *destination) (copyID Fi
 			err = discardPartialCopy(tmp, out.folder, tmpName, err, r.ops.unlink)
 		}
 	}()
-	if fillErr := fillCopy(tmp, file, out.folder, tmpName); fillErr != nil {
+	if fillErr := fillCopy(tmp, file, out.folder, tmpName, source); fillErr != nil {
 		return FileIdentity{}, fillErr
 	}
 	info, err := tmp.Stat()

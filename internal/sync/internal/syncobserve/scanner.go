@@ -116,7 +116,7 @@ func (o *LocalObserver) FullScan(ctx context.Context, tree *synctree.Root) (Scan
 
 	walkFn := o.makeWalkFunc(
 		ctx,
-		tree,
+		syncRoot,
 		observed,
 		currentRows,
 		&changed,
@@ -202,14 +202,12 @@ func (o *LocalObserver) validateFullScanRoot(tree *synctree.Root, syncRoot strin
 // Files that need hashing are appended to jobs for phase 2. User-actionable
 // rejections are appended to skipped for engine recording.
 func (o *LocalObserver) makeWalkFunc(
-	ctx context.Context, tree *synctree.Root, observed map[string]bool, currentRows map[string]syncdomain.LocalStateRow,
+	ctx context.Context, syncRoot string, observed map[string]bool, currentRows map[string]syncdomain.LocalStateRow,
 	changed *[]syncdomain.LocalStateRow, jobs *[]hashJob, skipped *[]syncdomain.SkippedItem,
 	skippedEntries *atomic.Int64, scanStartNano int64, dirStack map[string]struct{},
 ) fs.WalkDirFunc {
-	syncRoot := tree.Path()
-
-	return func(fsPath string, d fs.DirEntry, walkErr error) error {
-		if walkErr != nil && fsPath == syncRoot {
+	return func(relPath string, d fs.DirEntry, walkErr error) error {
+		if walkErr != nil && relPath == "." {
 			// The sync folder itself could not be read (EIO on a dying disk,
 			// a stale network mount). A read boundary would be recorded at
 			// ".", which no path lies under, so every synced file would look
@@ -219,13 +217,11 @@ func (o *LocalObserver) makeWalkFunc(
 		if walkErr != nil {
 			// Debug: a persistent unreadable folder would warn on every
 			// scan; the skipped item below is the single user-facing report.
-			o.logSkip("walk error", fsPath, slog.Any("error", walkErr))
+			o.logSkip("walk error", relPath, slog.Any("error", walkErr))
 			// Any unreadable entry other than one that vanished mid-walk is a
 			// read boundary: an I/O error must not make content look deleted
 			// any more than a permission error does.
-			if relPath, err := tree.Rel(fsPath); err == nil {
-				recordUnreadableObservedBoundary(skipped, syncdomain.StoredPathOf(relPath), walkErr, unreadableDirectoryDetail)
-			}
+			recordUnreadableObservedBoundary(skipped, syncdomain.StoredPathOf(relPath), walkErr, unreadableDirectoryDetail)
 			skippedEntries.Add(1)
 			return skipEntry(d)
 		}
@@ -235,15 +231,11 @@ func (o *LocalObserver) makeWalkFunc(
 		}
 
 		// Skip the sync root directory itself.
-		if fsPath == syncRoot {
+		if relPath == "." {
 			return nil
 		}
 
-		relPath, err := tree.Rel(fsPath)
-		if err != nil {
-			return fmt.Errorf("syncobserve: computing relative path for %s: %w", fsPath, err)
-		}
-
+		fsPath := filepath.Join(syncRoot, relPath)
 		// Normalize: forward slashes for cross-platform consistency + NFC Unicode.
 		dbRelPath := syncdomain.StoredPathOf(relPath)
 		name := namekey.Stored(d.Name())

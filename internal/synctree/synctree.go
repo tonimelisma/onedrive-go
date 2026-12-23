@@ -310,12 +310,13 @@ func cleanRelative(path string) (string, error) {
 	return clean, nil
 }
 
-func (r *Root) relativeFromAbs(path string) (string, error) {
-	if path == "" {
+// Rel returns the rooted relative path for abs. It rejects paths outside the root.
+func (r *Root) Rel(abs string) (string, error) {
+	if abs == "" {
 		return "", errors.New("path is empty")
 	}
 
-	clean := filepath.Clean(path)
+	clean := filepath.Clean(abs)
 	if !filepath.IsAbs(clean) {
 		abs, err := filepath.Abs(clean)
 		if err != nil {
@@ -344,11 +345,6 @@ func (r *Root) Abs(rel string) (string, error) {
 	}
 
 	return filepath.Join(r.dir, clean), nil
-}
-
-// Rel returns the rooted relative path for abs. It rejects paths outside the root.
-func (r *Root) Rel(abs string) (string, error) {
-	return r.relativeFromAbs(abs)
 }
 
 func (r *Root) openWithRoot(
@@ -1105,7 +1101,8 @@ func (r *Root) SyncDir(rel string) error {
 	return nil
 }
 
-// WalkDir walks the sync tree and calls fn with absolute paths rooted under r.
+// WalkDir walks the sync tree and calls fn with each entry's path relative to
+// the root, "." for the root itself.
 func (r *Root) WalkDir(fn fs.WalkDirFunc) error {
 	root, err := r.ops.openRoot(r.dir)
 	if err != nil {
@@ -1113,14 +1110,7 @@ func (r *Root) WalkDir(fn fs.WalkDirFunc) error {
 	}
 	defer root.Close() //nolint:errcheck // rooted handle release; mutation errors are reported by the operation itself
 
-	if err := fs.WalkDir(root.FS(), ".", func(rel string, d fs.DirEntry, walkErr error) error {
-		absPath := r.dir
-		if rel != "." {
-			absPath = filepath.Join(r.dir, filepath.FromSlash(rel))
-		}
-
-		return fn(absPath, d, walkErr)
-	}); err != nil {
+	if err := fs.WalkDir(root.FS(), ".", fn); err != nil {
 		return fmt.Errorf("walking sync folder %s: %w", r.dir, err)
 	}
 

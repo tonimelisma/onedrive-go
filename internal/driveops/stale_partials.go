@@ -36,13 +36,13 @@ func CleanStalePartials(
 	skipDirs := normalizePartialCleanupSkipDirs(opts.SkipDirs)
 	includedDirs := normalizePartialCleanupDirList(opts.IncludedDirs)
 
-	err := tree.WalkDir(func(path string, d fs.DirEntry, walkErr error) error {
+	err := tree.WalkDir(func(relPath string, d fs.DirEntry, walkErr error) error {
 		if walkErr != nil {
 			// Debug only: the local scanner owns reporting unreadable paths,
 			// and this housekeeping walk runs at the end of a sync run, so a
 			// Warn here repeated the same condition on every run.
 			logger.Debug("couldn't check path for leftover download files",
-				slog.String("path", path),
+				slog.String("path", relPath),
 				slog.Any("error", walkErr),
 			)
 
@@ -50,27 +50,17 @@ func CleanStalePartials(
 		}
 
 		if d.IsDir() {
-			if shouldSkipPartialCleanupDir(tree, path, skipDirs, includedDirs, logger) {
+			if shouldSkipPartialCleanupDir(relPath, skipDirs, includedDirs) {
 				return filepath.SkipDir
 			}
 
 			return nil
 		}
 
-		name := filepath.Base(path)
-		if !synctree.IsOwnedTransferArtifactName(name) {
+		if !synctree.IsOwnedTransferArtifactName(d.Name()) {
 			return nil
 		}
 
-		relPath, relErr := tree.Rel(path)
-		if relErr != nil {
-			logger.Debug("failed to relativize partial file for cleanup",
-				slog.String("path", path),
-				slog.Any("error", relErr),
-			)
-
-			return nil
-		}
 		if !partialCleanupPathInIncludedScope(relPath, false, includedDirs) {
 			return nil
 		}
@@ -143,23 +133,7 @@ func normalizePartialCleanupDirList(dirs []string) []string {
 	return normalized
 }
 
-func shouldSkipPartialCleanupDir(
-	tree *synctree.Root,
-	dirPath string,
-	skipDirs map[string]struct{},
-	includedDirs []string,
-	logger *slog.Logger,
-) bool {
-	relPath, err := tree.Rel(dirPath)
-	if err != nil {
-		logger.Debug("failed to relativize directory for partial cleanup",
-			slog.String("path", dirPath),
-			slog.Any("error", err),
-		)
-
-		return false
-	}
-
+func shouldSkipPartialCleanupDir(relPath string, skipDirs map[string]struct{}, includedDirs []string) bool {
 	relPath = path.Clean(filepath.ToSlash(relPath))
 	if relPath == "." || relPath == "" {
 		return false
