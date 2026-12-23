@@ -20,8 +20,7 @@ func TestCommitObservation_OwnPlaceholderIsAdoptedAsEmptySyncedContent(t *testin
 	mgr := newTestStore(t)
 	driveID := driveid.New(syncfixture.TestDriveID)
 	require.NoError(t, mgr.RecordPendingCreate(t.Context(), &syncdomain.PendingCreate{
-		ItemID: "placeholder", DriveID: driveID, Path: "doc.txt", ParentID: "root", CreatedETag: `"p,1"`,
-		LocalSize: 7, LocalHash: "local-hash",
+		ItemID: "placeholder", Path: "doc.txt", ParentID: "root",
 	}))
 
 	require.NoError(t, mgr.CommitObservation(t.Context(), []syncdomain.ObservedItem{{
@@ -59,8 +58,7 @@ func TestCommitObservation_PlaceholderReplacesTheBaselineOfAnItemOneDriveDeleted
 		(item_id, path, parent_id, item_type, etag) VALUES ('folder', 'doc', 'root', 'folder', '"f,1"')`)
 	require.NoError(t, err)
 	require.NoError(t, mgr.RecordPendingCreate(t.Context(), &syncdomain.PendingCreate{
-		ItemID: "placeholder", DriveID: driveID, Path: "doc", ParentID: "root", CreatedETag: `"p,1"`,
-		LocalSize: 7, LocalHash: "local-hash",
+		ItemID: "placeholder", Path: "doc", ParentID: "root",
 	}))
 
 	require.NoError(t, mgr.CommitObservation(t.Context(), []syncdomain.ObservedItem{
@@ -100,7 +98,7 @@ func TestCommitObservation_PlaceholderReplacesTheBaselineOfAnItemMovedAway(t *te
 		VALUES ('moved', 'doc.txt', 'root', 'file', 'h', 'h', 3, 3, '"m,1"')`)
 	require.NoError(t, err)
 	require.NoError(t, mgr.RecordPendingCreate(t.Context(), &syncdomain.PendingCreate{
-		ItemID: "placeholder", DriveID: driveID, Path: "doc.txt", ParentID: "root", CreatedETag: `"p,1"`,
+		ItemID: "placeholder", Path: "doc.txt", ParentID: "root",
 	}))
 
 	require.NoError(t, mgr.CommitObservation(t.Context(), []syncdomain.ObservedItem{
@@ -139,7 +137,7 @@ func TestCommitObservation_PlaceholderDoesNotDisplaceALiveBaselineItem(t *testin
 		VALUES ('live', 'doc', 'root', 'file', 'h', 'h', 3, 3, '"l,1"')`)
 	require.NoError(t, err)
 	require.NoError(t, mgr.RecordPendingCreate(t.Context(), &syncdomain.PendingCreate{
-		ItemID: "placeholder", DriveID: driveID, Path: "doc", ParentID: "root", CreatedETag: `"p,1"`,
+		ItemID: "placeholder", Path: "doc", ParentID: "root",
 	}))
 
 	require.NoError(t, mgr.CommitObservation(t.Context(), []syncdomain.ObservedItem{{
@@ -161,7 +159,7 @@ func TestCommitObservation_PlaceholderStateSeenAfterTheCommitIsNotARemoteChange(
 	mgr := newTestStore(t)
 	driveID := driveid.New(syncfixture.TestDriveID)
 	require.NoError(t, mgr.RecordPendingCreate(t.Context(), &syncdomain.PendingCreate{
-		ItemID: "item", DriveID: driveID, Path: "doc.txt", CreatedETag: `"p,1"`,
+		ItemID: "item", Path: "doc.txt",
 	}))
 	// The upload committed: baseline and remote_state hold the content.
 	_, err := mgr.db.ExecContext(t.Context(), `INSERT INTO baseline
@@ -172,7 +170,7 @@ func TestCommitObservation_PlaceholderStateSeenAfterTheCommitIsNotARemoteChange(
 		DriveID: driveID, ItemID: "item", Path: "doc.txt", ItemType: syncdomain.ItemTypeFile, Hash: "h", Size: 7, ETag: `"p,2"`,
 	}}, "t1", driveID))
 	require.NoError(t, mgr.RecordPendingCreate(t.Context(), &syncdomain.PendingCreate{
-		ItemID: "item", DriveID: driveID, Path: "doc.txt", CreatedETag: `"p,1"`,
+		ItemID: "item", Path: "doc.txt",
 	}))
 
 	// A delta page captured mid-upload, applied after the commit.
@@ -193,7 +191,7 @@ func TestCommitObservation_PendingCreateIsDroppedOnceTheItemChanges(t *testing.T
 	mgr := newTestStore(t)
 	driveID := driveid.New(syncfixture.TestDriveID)
 	require.NoError(t, mgr.RecordPendingCreate(t.Context(), &syncdomain.PendingCreate{
-		ItemID: "item", DriveID: driveID, Path: "doc.txt", CreatedETag: `"p,1"`,
+		ItemID: "item", Path: "doc.txt",
 	}))
 	require.NoError(t, mgr.CommitObservation(t.Context(), []syncdomain.ObservedItem{{
 		DriveID: driveID, ItemID: "item", Path: "doc.txt", ItemType: syncdomain.ItemTypeFile, Hash: "h", Size: 7, ETag: `"p,2"`,
@@ -217,8 +215,7 @@ func TestCommitObservation_PlaceholderWhoseETagMovedWithoutContentIsStillAdopted
 	mgr := newTestStore(t)
 	driveID := driveid.New(syncfixture.TestDriveID)
 	require.NoError(t, mgr.RecordPendingCreate(t.Context(), &syncdomain.PendingCreate{
-		ItemID: "placeholder", DriveID: driveID, Path: "doc.txt", ParentID: "root", CreatedETag: `"p,1"`,
-		LocalSize: 7, LocalHash: "local-hash",
+		ItemID: "placeholder", Path: "doc.txt", ParentID: "root",
 	}))
 
 	require.NoError(t, mgr.CommitObservation(t.Context(), []syncdomain.ObservedItem{{
@@ -244,7 +241,7 @@ func TestCommitObservation_IntentClaimsTheEmptyFileACrashLeftUnrecorded(t *testi
 	mgr := newTestStore(t)
 	driveID := driveid.New(syncfixture.TestDriveID)
 	require.NoError(t, mgr.RecordPendingCreateIntent(t.Context(), &syncdomain.PendingCreate{
-		DriveID: driveID, Path: "doc.txt", ParentID: "root", LocalSize: 7, LocalHash: "local-hash",
+		Path: "doc.txt", ParentID: "root",
 	}))
 
 	require.NoError(t, mgr.CommitObservation(t.Context(), []syncdomain.ObservedItem{{
@@ -260,7 +257,6 @@ func TestCommitObservation_IntentClaimsTheEmptyFileACrashLeftUnrecorded(t *testi
 	require.NoError(t, err)
 	require.True(t, found)
 	assert.Equal(t, "orphan", pending.ItemID, "the record now names the item")
-	assert.Equal(t, `"o,1"`, pending.CreatedETag)
 }
 
 // Validates: R-5.6.15
@@ -294,7 +290,7 @@ func TestCommitObservation_AFolderDeletedAtThePathKeepsTheIntent(t *testing.T) {
 
 			mgr := newTestStore(t)
 			require.NoError(t, mgr.RecordPendingCreateIntent(t.Context(), &syncdomain.PendingCreate{
-				DriveID: driveID, Path: "x", ParentID: "root", LocalSize: 7, LocalHash: "local-hash",
+				Path: "x", ParentID: "root",
 			}))
 			require.NoError(t, mgr.CommitObservation(t.Context(), items, "t1", driveID))
 
@@ -333,7 +329,7 @@ func TestCommitObservation_AFileDeletedAtThePathKeepsTheIntent(t *testing.T) {
 				require.NoError(t, mgr.CommitObservation(t.Context(), []syncdomain.ObservedItem{oldFile}, "t1", driveID))
 			}
 			require.NoError(t, mgr.RecordPendingCreateIntent(t.Context(), &syncdomain.PendingCreate{
-				DriveID: driveID, Path: "x", ParentID: "root", LocalSize: 7, LocalHash: "local-hash",
+				Path: "x", ParentID: "root",
 			}))
 			require.NoError(t, mgr.CommitObservation(t.Context(), []syncdomain.ObservedItem{gone}, "t2", driveID))
 
@@ -356,7 +352,7 @@ func TestCommitObservation_IntentDoesNotClaimContentOrOutliveItsTTL(t *testing.T
 	driveID := driveid.New(syncfixture.TestDriveID)
 
 	withContent := newTestStore(t)
-	require.NoError(t, withContent.RecordPendingCreateIntent(t.Context(), &syncdomain.PendingCreate{DriveID: driveID, Path: "doc.txt", ParentID: "root"}))
+	require.NoError(t, withContent.RecordPendingCreateIntent(t.Context(), &syncdomain.PendingCreate{Path: "doc.txt", ParentID: "root"}))
 	require.NoError(t, withContent.CommitObservation(t.Context(), []syncdomain.ObservedItem{{
 		DriveID: driveID, ItemID: "theirs", ParentID: "root", Path: "doc.txt", ItemType: syncdomain.ItemTypeFile,
 		Hash: "their-hash", Size: 9, ETag: `"t,1"`,
@@ -370,7 +366,7 @@ func TestCommitObservation_IntentDoesNotClaimContentOrOutliveItsTTL(t *testing.T
 	expired := newTestStore(t)
 	base := time.Date(2026, 11, 1, 23, 0, 0, 0, time.UTC)
 	expired.nowFunc = func() time.Time { return base }
-	require.NoError(t, expired.RecordPendingCreateIntent(t.Context(), &syncdomain.PendingCreate{DriveID: driveID, Path: "doc.txt", ParentID: "root"}))
+	require.NoError(t, expired.RecordPendingCreateIntent(t.Context(), &syncdomain.PendingCreate{Path: "doc.txt", ParentID: "root"}))
 	expired.nowFunc = func() time.Time { return base.Add(syncdomain.PendingCreateIntentTTL + time.Minute) }
 	require.NoError(t, expired.CommitObservation(t.Context(), []syncdomain.ObservedItem{{
 		DriveID: driveID, ItemID: "late", ParentID: "root", Path: "doc.txt", ItemType: syncdomain.ItemTypeFile,
@@ -398,7 +394,7 @@ func TestCommitObservation_IntentDoesNotClaimAFileTheBaselineHolds(t *testing.T)
 
 	mgr := newTestStore(t)
 	driveID := driveid.New(syncfixture.TestDriveID)
-	require.NoError(t, mgr.RecordPendingCreateIntent(t.Context(), &syncdomain.PendingCreate{DriveID: driveID, Path: "empty.txt", ParentID: "root"}))
+	require.NoError(t, mgr.RecordPendingCreateIntent(t.Context(), &syncdomain.PendingCreate{Path: "empty.txt", ParentID: "root"}))
 	_, err := mgr.db.ExecContext(t.Context(), `INSERT INTO baseline
 		(item_id, path, parent_id, item_type, local_hash, remote_hash, local_size, remote_size, etag)
 		VALUES ('created', 'empty.txt', 'root', 'file', ?, ?, 0, 0, '"c,1"')`, syncfixture.EmptyQuickXor, syncfixture.EmptyQuickXor)
@@ -511,10 +507,10 @@ func runCreateIntentPruneCase(t *testing.T, tc *createIntentPruneCase) {
 	ctx := t.Context()
 	driveID := driveid.New(syncfixture.TestDriveID)
 	store.nowFunc = func() time.Time { return intendedAt }
-	pending := &syncdomain.PendingCreate{DriveID: driveID, Path: tc.path, ParentID: "root"}
+	pending := &syncdomain.PendingCreate{Path: tc.path, ParentID: "root"}
 	require.NoError(t, store.RecordPendingCreateIntent(ctx, pending))
 	if tc.namesItem {
-		pending.ItemID, pending.CreatedETag = "placeholder", `"p,1"`
+		pending.ItemID = "placeholder"
 		require.NoError(t, store.RecordPendingCreate(ctx, pending))
 	}
 	scanned := []syncdomain.LocalStateRow{{Path: "keep.txt", ItemType: syncdomain.ItemTypeFile, Hash: "keep-hash", Size: 5}}
@@ -562,17 +558,16 @@ func TestPendingCreateIntent_ClearedWhenNothingWasCreatedAndKeepsAKnownItem(t *t
 	t.Parallel()
 
 	mgr := newTestStore(t)
-	driveID := driveid.New(syncfixture.TestDriveID)
-	require.NoError(t, mgr.RecordPendingCreateIntent(t.Context(), &syncdomain.PendingCreate{DriveID: driveID, Path: "a.txt", ParentID: "root"}))
+	require.NoError(t, mgr.RecordPendingCreateIntent(t.Context(), &syncdomain.PendingCreate{Path: "a.txt", ParentID: "root"}))
 	require.NoError(t, mgr.ClearPendingCreateIntent(t.Context(), "a.txt"))
 	_, found, err := mgr.PendingCreateAt(t.Context(), "a.txt")
 	require.NoError(t, err)
 	assert.False(t, found)
 
 	require.NoError(t, mgr.RecordPendingCreate(t.Context(), &syncdomain.PendingCreate{
-		ItemID: "placeholder", DriveID: driveID, Path: "b.txt", ParentID: "root", CreatedETag: `"p,1"`,
+		ItemID: "placeholder", Path: "b.txt", ParentID: "root",
 	}))
-	require.NoError(t, mgr.RecordPendingCreateIntent(t.Context(), &syncdomain.PendingCreate{DriveID: driveID, Path: "b.txt", ParentID: "root"}))
+	require.NoError(t, mgr.RecordPendingCreateIntent(t.Context(), &syncdomain.PendingCreate{Path: "b.txt", ParentID: "root"}))
 	pending, found, err := mgr.PendingCreateAt(t.Context(), "b.txt")
 	require.NoError(t, err)
 	require.True(t, found)
@@ -598,8 +593,7 @@ func TestCommitObservation_AdoptedHashlessPlaceholderWithMovedETagIsNotAConflict
 	mgr := newTestStore(t)
 	driveID := driveid.New(syncfixture.TestDriveID)
 	require.NoError(t, mgr.RecordPendingCreate(t.Context(), &syncdomain.PendingCreate{
-		ItemID: "placeholder", DriveID: driveID, Path: "doc.txt", ParentID: "root", CreatedETag: `"p,1"`,
-		LocalSize: 7, LocalHash: "local-hash",
+		ItemID: "placeholder", Path: "doc.txt", ParentID: "root",
 	}))
 	createdAt := time.Date(2026, 11, 10, 18, 0, 48, 0, time.UTC)
 	placeholder := syncdomain.ObservedItem{
@@ -646,7 +640,7 @@ func TestCommitObservation_AdoptedPlaceholderOfUnknownSizeIsNotFollowed(t *testi
 	mgr := newTestStore(t)
 	driveID := driveid.New(syncfixture.TestDriveID)
 	require.NoError(t, mgr.RecordPendingCreate(t.Context(), &syncdomain.PendingCreate{
-		ItemID: "placeholder", DriveID: driveID, Path: "doc.txt", ParentID: "root", CreatedETag: `"p,1"`,
+		ItemID: "placeholder", Path: "doc.txt", ParentID: "root",
 	}))
 	placeholder := syncdomain.ObservedItem{
 		DriveID: driveID, ItemID: "placeholder", ParentID: "root", Path: "doc.txt", ItemType: syncdomain.ItemTypeFile,
@@ -674,17 +668,15 @@ func TestPendingCreate_AnIntentRecordedBefore1970KeepsItsTimeAndStaysFresh(t *te
 
 	mgr := newTestStore(t)
 	ctx := t.Context()
-	driveID := driveid.New(syncfixture.TestDriveID)
 	intended := time.Date(1969, 7, 20, 20, 17, 0, 0, time.UTC)
 	mgr.nowFunc = func() time.Time { return intended }
 	require.NoError(t, mgr.RecordPendingCreateIntent(ctx, &syncdomain.PendingCreate{
-		DriveID: driveID, Path: "moon.txt", ParentID: "root", LocalSize: 3, LocalHash: "local-hash",
+		Path: "moon.txt", ParentID: "root",
 	}))
 
 	mgr.nowFunc = func() time.Time { return intended.Add(time.Hour) }
 	require.NoError(t, mgr.RecordPendingCreate(ctx, &syncdomain.PendingCreate{
-		ItemID: "placeholder", DriveID: driveID, Path: "moon.txt", ParentID: "root", CreatedETag: `"p,1"`,
-		LocalSize: 3, LocalHash: "local-hash",
+		ItemID: "placeholder", Path: "moon.txt", ParentID: "root",
 	}))
 
 	pending, found, err := mgr.PendingCreateAt(ctx, "moon.txt")

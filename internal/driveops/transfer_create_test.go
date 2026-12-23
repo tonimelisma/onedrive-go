@@ -83,13 +83,13 @@ func TestUploadFile_RecordsTheCreatedItemBeforeAnyContent(t *testing.T) {
 	tm := newTestTM(&tmMockDownloader{}, ul, nil)
 
 	_, err := tm.UploadFile(t.Context(), driveid.New("d1"), "parent", "new.txt", writeCreateTestFile(t, data), UploadOpts{
-		OnCreated: func(itemID, createdETag string) error {
-			ul.events = append(ul.events, "recorded "+itemID+" "+createdETag)
+		OnCreated: func(itemID string) error {
+			ul.events = append(ul.events, "recorded "+itemID)
 			return nil
 		},
 	})
 	require.NoError(t, err)
-	assert.Equal(t, []string{"create", `recorded new-item "c,1"`, "content"}, ul.events)
+	assert.Equal(t, []string{"create", "recorded new-item", "content"}, ul.events)
 }
 
 // Validates: R-5.6.15
@@ -115,7 +115,7 @@ func TestUploadFile_UncertainFinalFragmentThatDidNotLandRemovesThePlaceholder(t 
 	tm := newTestTM(&tmMockDownloader{}, ul, nil)
 
 	_, err := tm.UploadFile(t.Context(), driveid.New("d1"), "parent", "new.txt", writeCreateTestFile(t, data), UploadOpts{
-		OnCreated: func(string, string) error { return nil },
+		OnCreated: func(string) error { return nil },
 	})
 	require.Error(t, err)
 	assert.Equal(t, []string{"new-item"}, lookedUp)
@@ -163,7 +163,7 @@ func TestUploadFile_UncertainFinalFragmentRemovesThePlaceholderByItsCurrentETag(
 			tm := newTestTM(&tmMockDownloader{}, ul, nil)
 
 			_, err := tm.UploadFile(t.Context(), driveid.New("d1"), "parent", "new.txt",
-				writeCreateTestFile(t, []byte("content")), UploadOpts{OnCreated: func(string, string) error { return nil }})
+				writeCreateTestFile(t, []byte("content")), UploadOpts{OnCreated: func(string) error { return nil }})
 			require.Error(t, err)
 			assert.Equal(t, tc.removed, ul.removedEmpty)
 		})
@@ -195,7 +195,7 @@ func TestUploadFile_FailedPlaceholderRemovalKeepsTheUploadsOwnError(t *testing.T
 	tm := newTestTM(&tmMockDownloader{}, ul, nil)
 
 	_, err := tm.UploadFile(t.Context(), driveid.New("d1"), "parent", "new.txt", writeCreateTestFile(t, []byte("content")),
-		UploadOpts{OnCreated: func(string, string) error { return nil }})
+		UploadOpts{OnCreated: func(string) error { return nil }})
 
 	require.ErrorIs(t, err, contentLost, "the upload's own failure")
 	require.NotErrorIs(t, err, graph.ErrPreconditionFailed, "never the cleanup's")
@@ -231,7 +231,7 @@ func TestSessionUpload_FailedCreatedHookRemovesTheEmptyItem(t *testing.T) {
 	tm := newTestTM(&tmMockDownloader{}, ul, store)
 
 	_, err := tm.UploadFile(t.Context(), driveid.New("d1"), "parent", filepath.Base(localPath), localPath, UploadOpts{
-		OnCreated: func(string, string) error { return errRecord },
+		OnCreated: func(string) error { return errRecord },
 	})
 	require.ErrorIs(t, err, errRecord)
 	assert.Equal(t, []string{"new-item"}, ul.removedEmpty)
@@ -303,13 +303,13 @@ func TestSessionUpload_FailedSessionRecordsTheItemTheCreateMade(t *testing.T) {
 
 	var recorded []string
 	_, err := tm.UploadFile(t.Context(), driveid.New("d1"), "parent", filepath.Base(localPath), localPath, UploadOpts{
-		OnCreated: func(itemID, createdETag string) error {
-			recorded = append(recorded, itemID+" "+createdETag)
+		OnCreated: func(itemID string) error {
+			recorded = append(recorded, itemID)
 			return nil
 		},
 	})
 	require.ErrorIs(t, err, context.Canceled)
-	assert.Equal(t, []string{`new-item "c,1"`}, recorded)
+	assert.Equal(t, []string{"new-item"}, recorded)
 	assert.Empty(t, ul.removedEmpty, "Graph already tried to remove the item; the transfer manager does not ask again")
 }
 
@@ -341,7 +341,7 @@ func TestRecordItemOfFailedSession_SkipsARemovedItem(t *testing.T) {
 		recorded []string
 	}{
 		{name: "removed", removed: true},
-		{name: "left in place", recorded: []string{`new-item "c,1"`}},
+		{name: "left in place", recorded: []string{"new-item"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -359,8 +359,8 @@ func TestRecordItemOfFailedSession_SkipsARemovedItem(t *testing.T) {
 
 			var recorded []string
 			_, err := tm.UploadFile(t.Context(), driveid.New("d1"), "parent", filepath.Base(localPath), localPath, UploadOpts{
-				OnCreated: func(itemID, createdETag string) error {
-					recorded = append(recorded, itemID+" "+createdETag)
+				OnCreated: func(itemID string) error {
+					recorded = append(recorded, itemID)
 					return nil
 				},
 			})
@@ -425,7 +425,7 @@ func sessionUploadWhoseRecordFails(t *testing.T, removeResults []error) error {
 	tm := newTestTM(&tmMockDownloader{}, ul, NewSessionStore(dir, slog.Default()))
 
 	_, err := tm.UploadFile(t.Context(), driveid.New("d1"), "parent", filepath.Base(localPath), localPath, UploadOpts{
-		OnCreated: func(string, string) error { return errRecord },
+		OnCreated: func(string) error { return errRecord },
 	})
 	require.ErrorIs(t, err, errRecord)
 	assert.Equal(t, []string{"new-item"}, ul.removedEmpty)
@@ -453,7 +453,7 @@ func uploadWhoseFinalFragmentDidNotLand(t *testing.T, removeResults []error) err
 	tm := newTestTM(&tmMockDownloader{}, ul, nil)
 
 	_, err := tm.UploadFile(t.Context(), driveid.New("d1"), "parent", "new.txt", writeCreateTestFile(t, []byte("content")),
-		UploadOpts{OnCreated: func(string, string) error { return nil }})
+		UploadOpts{OnCreated: func(string) error { return nil }})
 	require.ErrorIs(t, err, contentLost, "the upload's own failure")
 	assert.Equal(t, []string{"new-item"}, ul.removedEmpty)
 
@@ -486,7 +486,7 @@ func TestSettleUploadedItem_LookupFailureKeepsTheCreateMark(t *testing.T) {
 			tmMockUploader: tmMockUploader{getItemFn: lookup},
 		}
 		_, err := newTestTM(&tmMockDownloader{}, ul, nil).UploadFile(t.Context(), driveid.New("d1"), "parent", "new.txt",
-			writeCreateTestFile(t, []byte("content")), UploadOpts{OnCreated: func(string, string) error { return nil }})
+			writeCreateTestFile(t, []byte("content")), UploadOpts{OnCreated: func(string) error { return nil }})
 
 		created := requireOneCreatedItemError(t, err)
 		assert.Equal(t, "new-item", created.Item.ID)

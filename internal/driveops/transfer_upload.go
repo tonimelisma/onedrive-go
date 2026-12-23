@@ -37,7 +37,7 @@ type UploadOpts struct {
 	// before its content is sent, with that item's ID and eTag. Sync records
 	// the pending create durably there (R-5.6.15); an error aborts the upload
 	// and removes the empty item.
-	OnCreated                func(itemID, createdETag string) error
+	OnCreated                func(itemID string) error
 	HashMismatchError        func(localPath, expectedHash, actualHash string) error
 	ValidateSourceBeforeRead func() error
 }
@@ -151,7 +151,7 @@ func (tm *TransferManager) uploadGraphItem(
 	size int64,
 	mtime time.Time,
 	progress graph.ProgressFunc,
-	onCreated func(itemID, createdETag string) error,
+	onCreated func(itemID string) error,
 	sent uploadedContent,
 ) (*graph.Item, error) {
 	if size > persistedSessionMinSize && tm.sessionStore != nil {
@@ -178,7 +178,7 @@ func (tm *TransferManager) uploadGraphItem(
 	)
 	if onCreated != nil {
 		item, err := tm.uploads.UploadCreating(ctx, driveID, parentID, name, content, size, mtime, progress,
-			func(created *graph.Item) error { return onCreated(created.ID, created.ETag) })
+			func(created *graph.Item) error { return onCreated(created.ID) })
 
 		return tm.uploadedItemOrError(localPath, item, err)
 	}

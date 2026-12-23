@@ -327,7 +327,6 @@ func TestReplaceLocalState_MarksLocalTruthComplete(t *testing.T) {
 	require.NoError(t, store.MarkLocalTruthSuspect(ctx, syncdomain.LocalTruthRecoveryDroppedEvents))
 	state := readObservationStateForTest(t, store, ctx)
 	assert.False(t, state.LocalTruthComplete)
-	assert.Equal(t, syncdomain.LocalTruthRecoveryDroppedEvents, state.LocalTruthRecoveryReason)
 
 	require.NoError(t, store.ReplaceLocalStateForTest(ctx, []syncdomain.LocalStateRow{{
 		Path:     "fresh.txt",
@@ -336,7 +335,6 @@ func TestReplaceLocalState_MarksLocalTruthComplete(t *testing.T) {
 
 	state = readObservationStateForTest(t, store, ctx)
 	assert.True(t, state.LocalTruthComplete)
-	assert.Empty(t, state.LocalTruthRecoveryReason)
 }
 
 // Validates: R-2.8.8

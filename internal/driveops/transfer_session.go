@@ -34,7 +34,7 @@ type persistedUpload struct {
 	create    func() (*graph.UploadSession, error)
 	// onCreated records a create's new item before content is sent; nil for
 	// overwrites (see UploadOpts.OnCreated).
-	onCreated func(itemID, createdETag string) error
+	onCreated func(itemID string) error
 	// createForCreated opens a session on an item an earlier attempt of
 	// this create already made; nil for overwrites.
 	createForCreated func(itemID, createdETag string) (*graph.UploadSession, error)
@@ -235,7 +235,7 @@ func (tm *TransferManager) openSessionForUpload(ctx context.Context, up *persist
 	up.target.itemID = session.ItemID
 	up.createdItem = &graph.Item{ID: session.ItemID, ETag: session.CreatedETag}
 	if up.onCreated != nil {
-		if hookErr := up.onCreated(session.ItemID, session.CreatedETag); hookErr != nil {
+		if hookErr := up.onCreated(session.ItemID); hookErr != nil {
 			tm.dropSession(ctx, driveStr, up.key, session.UploadURL)
 			removed := tm.removePlaceholder(ctx, up.target.driveID, session.ItemID)
 			return nil, &graph.CreatedItemError{
@@ -269,7 +269,7 @@ func (tm *TransferManager) recordItemOfFailedSession(up *persistedUpload, err er
 		return
 	}
 
-	if hookErr := up.onCreated(createdErr.Item.ID, createdErr.Item.ETag); hookErr != nil {
+	if hookErr := up.onCreated(createdErr.Item.ID); hookErr != nil {
 		tm.logger.Debug("couldn't record the file a failed upload session created",
 			slog.String("path", up.localPath),
 			slog.String("item_id", createdErr.Item.ID),

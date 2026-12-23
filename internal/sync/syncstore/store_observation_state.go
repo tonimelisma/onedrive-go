@@ -19,7 +19,6 @@ const (
 				cursor,
 				next_full_remote_refresh_at,
 				local_truth_complete,
-				local_truth_recovery_reason,
 				sync_root_bound,
 				sync_root_device,
 				sync_root_inode,
@@ -31,8 +30,8 @@ const (
 			FROM observation_state
 			LIMIT 1`
 	sqlEnsureObservationStateRow = `INSERT INTO observation_state
-		(content_drive_id, cursor, next_full_remote_refresh_at, local_truth_complete, local_truth_recovery_reason)
-		SELECT '', '', 0, 0, ''
+		(content_drive_id, cursor, next_full_remote_refresh_at, local_truth_complete)
+		SELECT '', '', 0, 0
 		WHERE NOT EXISTS (SELECT 1 FROM observation_state)`
 )
 
@@ -372,7 +371,6 @@ func readObservationStateFromTx(
 		&state.Cursor,
 		&state.NextFullRemoteRefreshAt,
 		&localComplete,
-		&state.LocalTruthRecoveryReason,
 		&rootBound,
 		&rootDevice,
 		&rootInode,
@@ -453,15 +451,14 @@ func writeObservationStateToTx(
 
 	if _, err := tx.ExecContext(ctx,
 		`INSERT INTO observation_state
-			(content_drive_id, cursor, next_full_remote_refresh_at, local_truth_complete, local_truth_recovery_reason,
+			(content_drive_id, cursor, next_full_remote_refresh_at, local_truth_complete,
 			 sync_root_bound, sync_root_device, sync_root_inode, sync_root_fsid, sync_root_birth_time,
 			 sync_root_token, sync_root_rebind, undecided_refresh_streak)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		state.ContentDriveID.String(),
 		state.Cursor,
 		state.NextFullRemoteRefreshAt,
 		boolInt(state.LocalTruthComplete),
-		state.LocalTruthRecoveryReason,
 		boolInt(state.SyncRootIdentity != nil),
 		int64(rootIdentity.Device),
 		int64(rootIdentity.Inode),
@@ -549,7 +546,6 @@ func (s *SyncStore) MarkLocalTruthSuspect(ctx context.Context, reason string) er
 	if err := s.updateObservationState(ctx, func(state *syncdomain.ObservationState) {
 		wasComplete = state.LocalTruthComplete
 		state.LocalTruthComplete = false
-		state.LocalTruthRecoveryReason = reason
 	}); err != nil {
 		return err
 	}

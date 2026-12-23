@@ -186,7 +186,7 @@ func (s *SyncStore) applyScratchPlanningSeed(ctx context.Context, seed scratchPl
 	}
 
 	for _, intent := range seed.moveIntents {
-		if err := s.recordLocalMoveIntent(ctx, tx, intent.OldPath, intent.NewPath); err != nil {
+		if err := recordLocalMoveIntent(ctx, tx, intent.OldPath, intent.NewPath); err != nil {
 			return err
 		}
 	}

@@ -396,16 +396,14 @@ func markLocalTruthCompleteTx(ctx context.Context, tx sqlTxRunner) (bool, error)
 	if err != nil {
 		return false, err
 	}
-	if state.LocalTruthComplete && state.LocalTruthRecoveryReason == "" {
+	if state.LocalTruthComplete {
 		// Already complete: rewriting the row would be one more write per
 		// safety scan with nothing to record.
 		return false, nil
 	}
-	wasComplete := state.LocalTruthComplete
 	state.LocalTruthComplete = true
-	state.LocalTruthRecoveryReason = ""
 
-	return !wasComplete, writeObservationStateToTx(ctx, tx, state)
+	return true, writeObservationStateToTx(ctx, tx, state)
 }
 
 func listLocalStateRows(ctx context.Context, runner sqlTxRunner) ([]syncdomain.LocalStateRow, error) {

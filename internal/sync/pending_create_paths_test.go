@@ -38,13 +38,11 @@ func TestPrunePendingCreates_DropsTheRecordOfAnItemAtAPathTheScanDoesNotVisit(t 
 
 	store := syncstoretest.NewTestStore(t)
 	ctx := t.Context()
-	driveID := driveid.New(syncfixture.TestDriveID)
 	require.NoError(t, store.RecordPendingCreate(ctx, &syncdomain.PendingCreate{
-		ItemID: testPlaceholderID, DriveID: driveID, Path: "hidden.txt", ParentID: syncexec.GraphRootID,
-		CreatedETag: placeholderCreatedETag,
+		ItemID: testPlaceholderID, Path: "hidden.txt", ParentID: syncexec.GraphRootID,
 	}))
 	require.NoError(t, store.RecordPendingCreateIntent(ctx, &syncdomain.PendingCreate{
-		DriveID: driveID, Path: "hidden-intent.txt", ParentID: syncexec.GraphRootID,
+		Path: "hidden-intent.txt", ParentID: syncexec.GraphRootID,
 	}))
 	require.NoError(t, store.ReplaceLocalStateForTest(ctx, nil))
 	scanned := func(path string) bool { return path != "hidden.txt" && path != "hidden-intent.txt" }
@@ -109,7 +107,7 @@ func TestCommitObservation_AdoptedPlaceholderRenamedOntoARecordedPathLeavesNoRec
 	driveID := driveid.New(syncfixture.TestDriveID)
 	placeholder := adoptTestPlaceholder(t, store)
 	require.NoError(t, store.RecordPendingCreateIntent(t.Context(), &syncdomain.PendingCreate{
-		DriveID: driveID, Path: renamedPath, ParentID: syncexec.GraphRootID,
+		Path: renamedPath, ParentID: syncexec.GraphRootID,
 	}))
 
 	renamed := placeholder
@@ -144,7 +142,7 @@ func TestCommitObservation_APlaceholderTakingAFreedPathEndsTheRecordOfTheItemTha
 	require.True(t, followed, "the record followed the renamed item")
 
 	require.NoError(t, store.RecordPendingCreate(t.Context(), &syncdomain.PendingCreate{
-		ItemID: "new-placeholder", DriveID: driveID, Path: "doc.txt", ParentID: syncexec.GraphRootID, CreatedETag: `"n,1"`,
+		ItemID: "new-placeholder", Path: "doc.txt", ParentID: syncexec.GraphRootID,
 	}))
 	require.NoError(t, store.CommitObservation(t.Context(), []syncdomain.ObservedItem{{
 		DriveID: driveID, ItemID: "new-placeholder", ParentID: syncexec.GraphRootID, Path: "doc.txt", ItemType: syncdomain.ItemTypeFile,
@@ -215,7 +213,7 @@ func TestCommitMutation_MoveOutcomeTakesTheRecordOfItsItemAlong(t *testing.T) {
 		store := syncstoretest.NewTestStore(t)
 		adoptTestPlaceholder(t, store)
 		require.NoError(t, store.RecordPendingCreate(t.Context(), &syncdomain.PendingCreate{
-			ItemID: displacedID, DriveID: driveID, Path: renamedPath, ParentID: syncexec.GraphRootID, CreatedETag: displacedETag,
+			ItemID: displacedID, Path: renamedPath, ParentID: syncexec.GraphRootID,
 		}))
 		require.NoError(t, store.CommitObservation(t.Context(), []syncdomain.ObservedItem{{
 			DriveID: driveID, ItemID: displacedID, ParentID: syncexec.GraphRootID, Path: renamedPath, ItemType: syncdomain.ItemTypeFile,
@@ -273,11 +271,10 @@ func newStoreWithDocsFolderMovedToPapers(t *testing.T, intentPath string) *syncs
 		VALUES ('folder-docs', 'docs', 'root', 'folder', '"f,1"')`)
 	require.NoError(t, err)
 	require.NoError(t, store.RecordPendingCreate(t.Context(), &syncdomain.PendingCreate{
-		ItemID: testPlaceholderID, DriveID: driveID, Path: "docs/doc.txt", ParentID: "folder-docs",
-		CreatedETag: placeholderCreatedETag,
+		ItemID: testPlaceholderID, Path: "docs/doc.txt", ParentID: "folder-docs",
 	}))
 	require.NoError(t, store.RecordPendingCreateIntent(t.Context(), &syncdomain.PendingCreate{
-		DriveID: driveID, Path: intentPath, ParentID: "folder-docs",
+		Path: intentPath, ParentID: "folder-docs",
 	}))
 	require.NoError(t, store.CommitMutation(t.Context(), &syncdomain.BaselineMutation{
 		Action: syncdomain.ActionRemoteMove, Success: true, Path: "papers", OldPath: "docs", DriveID: driveID,

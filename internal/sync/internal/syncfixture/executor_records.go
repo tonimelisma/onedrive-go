@@ -36,7 +36,7 @@ func NewMemoryExecutorRecords(now func() time.Time) *MemoryExecutorRecords {
 }
 
 // RecordPendingCreateIntent records that a create at pending.Path is about
-// to be requested; a record already naming an item keeps its item and eTag.
+// to be requested; a record already naming an item keeps its item.
 func (r *MemoryExecutorRecords) RecordPendingCreateIntent(ctx context.Context, pending *syncdomain.PendingCreate) error {
 	if err := ctx.Err(); err != nil {
 		return fmt.Errorf("recording a pending create intent: %w", err)
@@ -48,8 +48,7 @@ func (r *MemoryExecutorRecords) RecordPendingCreateIntent(ctx context.Context, p
 	defer r.mu.Unlock()
 	row := r.pending[pending.Path]
 	row.Path = pending.Path
-	row.DriveID, row.ParentID = pending.DriveID, pending.ParentID
-	row.LocalSize, row.LocalHash = pending.LocalSize, pending.LocalHash
+	row.ParentID = pending.ParentID
 	row.IntendedAt = syncdomain.StoredTimeNano(r.now())
 	r.pending[pending.Path] = row
 

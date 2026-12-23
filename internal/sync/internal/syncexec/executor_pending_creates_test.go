@@ -69,7 +69,6 @@ func TestUploadNewFile_CreatedItemIsRecordedWhenTheActionIsCanceled(t *testing.T
 	require.NoError(t, err)
 	require.True(t, found)
 	assert.Equal(t, "new-item", pending.ItemID, "the item is recorded, not only the intent")
-	assert.Equal(t, `"c,1"`, pending.CreatedETag)
 }
 
 // Validates: R-5.6.15, R-6.6.21

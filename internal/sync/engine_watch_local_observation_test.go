@@ -149,7 +149,6 @@ func TestWatchRuntime_LocalObservationBatchFullSnapshotReplacesLocalTruth(t *tes
 
 	state := syncstoretest.ReadObservationStateForTest(t, eng.baseline, t.Context())
 	assert.True(t, state.LocalTruthComplete)
-	assert.Empty(t, state.LocalTruthRecoveryReason)
 	require.NotNil(t, rt.resources.dirtyBuf.FlushImmediate())
 	assert.Equal(t, 1, eng.collector().Snapshot().LocalObservationFullSnapshotReplacementCount)
 }
@@ -177,7 +176,6 @@ func TestWatchRuntime_LocalObservationBatchMarksLocalTruthSuspect(t *testing.T) 
 
 	state := syncstoretest.ReadObservationStateForTest(t, eng.baseline, t.Context())
 	assert.False(t, state.LocalTruthComplete)
-	assert.Equal(t, syncdomain.LocalTruthRecoveryDroppedEvents, state.LocalTruthRecoveryReason)
 	require.NotNil(t, rt.resources.dirtyBuf.FlushImmediate())
 	assert.Equal(t, 1, eng.collector().Snapshot().LocalObservationSuspectDroppedEventsCount)
 }
@@ -208,7 +206,6 @@ func TestWatchRuntime_MaintenanceMarksLocalTruthSuspectAfterDroppedObservation(t
 
 	state := syncstoretest.ReadObservationStateForTest(t, eng.baseline, t.Context())
 	assert.False(t, state.LocalTruthComplete)
-	assert.Equal(t, syncdomain.LocalTruthRecoveryDroppedEvents, state.LocalTruthRecoveryReason)
 	assert.Zero(t, rt.resources.localObs.DroppedEventsForTest())
 	assert.Zero(t, rt.resources.localObs.DroppedRetriesForTest())
 	require.NotNil(t, rt.resources.dirtyBuf.FlushImmediate())

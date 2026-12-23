@@ -1,10 +1,6 @@
 package syncdomain
 
-import (
-	"time"
-
-	"github.com/tonimelisma/onedrive-go/internal/driveid"
-)
+import "time"
 
 // PendingCreateIntentTTL is how long an intent without an item ID can claim
 // an empty file observed at its path. Past it the intent is pruned.
@@ -13,14 +9,10 @@ const PendingCreateIntentTTL = 72 * time.Hour
 // PendingCreate is one recorded, not yet confirmed create. ItemID is empty
 // while only the intent is recorded.
 type PendingCreate struct {
-	ItemID      string
-	DriveID     driveid.ID
-	Path        string
-	ParentID    string
-	CreatedETag string
-	LocalSize   int64
-	LocalHash   string
-	IntendedAt  int64 // when the create was decided, as StoredTimeNano encodes it
+	ItemID     string
+	Path       string
+	ParentID   string
+	IntendedAt int64 // when the create was decided, as StoredTimeNano encodes it
 }
 
 // IntentIsFresh reports whether the intent was recorded within

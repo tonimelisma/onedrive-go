@@ -401,7 +401,7 @@ func syncStateDump(t *testing.T, eng *testEngine) string {
 		{"baseline", `SELECT path, item_id, item_type, COALESCE(local_hash, '') || ' / ' || COALESCE(remote_hash, ''), local_inode FROM baseline ORDER BY path`},
 		{"remote_state", `SELECT path, item_id, item_type, COALESCE(hash, ''), 0 FROM remote_state ORDER BY path`},
 		{"local_state", `SELECT path, '', item_type, COALESCE(hash, ''), local_inode FROM local_state ORDER BY path`},
-		{"pending_creates", `SELECT path, item_id, created_etag, local_hash, local_size FROM pending_creates ORDER BY path`},
+		{"pending_creates", `SELECT path, item_id, parent_id FROM pending_creates ORDER BY path`},
 	} {
 		out.WriteString("\n  " + q.name + ":")
 		out.WriteString(syncStateRows(t, eng, q.sql))
