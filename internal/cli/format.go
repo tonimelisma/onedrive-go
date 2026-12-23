@@ -302,3 +302,32 @@ func (cc *CLIContext) ProgressDone() {
 		cc.recordStatusError(screen.show(nil))
 	}
 }
+
+// textSection is one part of a listing: how many items it holds and what
+// prints them.
+type textSection struct {
+	items int
+	print func(w io.Writer) error
+}
+
+// printTextSections prints the sections that hold something, with an empty
+// line between them.
+func printTextSections(w io.Writer, sections ...textSection) error {
+	printed := false
+	for _, section := range sections {
+		if section.items == 0 {
+			continue
+		}
+		if printed {
+			if err := writeln(w); err != nil {
+				return err
+			}
+		}
+		if err := section.print(w); err != nil {
+			return err
+		}
+		printed = true
+	}
+
+	return nil
+}

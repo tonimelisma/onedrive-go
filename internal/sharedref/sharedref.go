@@ -73,17 +73,6 @@ func Parse(raw string) (Ref, error) {
 	}, nil
 }
 
-// MustParse panics on invalid shared item selectors. Use only in tests and
-// static initialization.
-func MustParse(raw string) Ref {
-	ref, err := Parse(raw)
-	if err != nil {
-		panic(err)
-	}
-
-	return ref
-}
-
 // String formats the canonical shared item selector.
 func (r Ref) String() string {
 	if r.AccountEmail == "" || r.RemoteDriveID == "" || r.RemoteItemID == "" {

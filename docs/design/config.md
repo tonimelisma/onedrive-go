@@ -276,7 +276,7 @@ against those facts instead of hard-failing before any purge happens.
 
 - `load.go`: public config-loading entrypoints and the `configLoader` coordinator
 - `decoder.go`: the drive sections, read once for strict and lenient loads
-- `failure_class.go`: shared-domain classification for config load outcomes
+- `failure_class.go`: `ErrInvalidConfig`, the mark of a failure only the configuration can fix
 - `resolver.go`: config-path selection plus single-selection and multi-selection resolution
 - `validator.go`: whole-config validation orchestration
 - `resolved_validator.go`: post-override resolved-drive validation against the local filesystem
@@ -765,11 +765,6 @@ Two loading paths: strict (`LoadOrDefault`) for data commands, lenient (`LoadOrD
 Internal refactoring supports both paths cleanly: `collectUnknownGlobalKeyErrors`, `collectDriveUnknownKeyErrors`, and `collectValidationErrors` return `[]error` slices. The strict wrappers (`checkUnknownKeys`, `Validate`) join them into a single error. The lenient path converts them to warnings.
 
 Strict and lenient loading also share one pipeline: `configLoader` owns managed-file reads and base TOML decode, and `decodeDriveSections` reads the drive tables and returns everything wrong with them in the order of their names. The strict load fails with that list, the lenient one shows it as warnings and keeps the drives it can read, so both name the same problems in the same order on every run (`TestLoad_NamesEveryDriveSectionProblemInOrder`). Each drive table is decoded from the document's `toml.Primitive` (`MetaData.PrimitiveDecode`), so a type error reports the line in `config.toml` where the bad value is (R-4.1.5). Lenient-load warnings go through `LogWarnings(path, …)`, which puts the config path and the problem in the message itself.
-
-`ClassifyLoadOutcome(err, warnings)` is the single config-owned translation
-step into the shared failure model: fatal read/parse errors map to `fatal`,
-successful loads with warnings map to `actionable`, and clean loads map to
-`success`.
 
 Every failure returned by the exported read, parse, validate and resolve
 entrypoints (`LoadOrDefault`, `LoadOrDefaultLenient`,

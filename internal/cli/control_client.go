@@ -241,6 +241,16 @@ func (c *controlSocketClient) ownerMode() synccontrol.OwnerMode {
 	return c.status.OwnerMode
 }
 
+// mounts is the set of mounts the running sync has, by mount ID.
+func (c *controlSocketClient) mounts() map[string]struct{} {
+	mounts := make(map[string]struct{}, len(c.status.Mounts))
+	for _, mountID := range c.status.Mounts {
+		mounts[mountID] = struct{}{}
+	}
+
+	return mounts
+}
+
 func (c *controlSocketClient) perfStatus(ctx context.Context) (synccontrol.PerfStatusResponse, error) {
 	var response synccontrol.PerfStatusResponse
 	if err := c.getJSON(ctx, synccontrol.PathPerfStatus, controlClientTimeout, &response); err != nil {

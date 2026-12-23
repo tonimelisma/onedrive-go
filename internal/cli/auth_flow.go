@@ -11,7 +11,6 @@ import (
 
 	"github.com/tonimelisma/onedrive-go/internal/config"
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
-	"github.com/tonimelisma/onedrive-go/internal/errclass"
 	"github.com/tonimelisma/onedrive-go/internal/graph"
 	"github.com/tonimelisma/onedrive-go/internal/graphtransport"
 	"github.com/tonimelisma/onedrive-go/internal/humanunit"
@@ -226,53 +225,13 @@ func withPendingTokenRemoved(err error, path string, logger *slog.Logger) error 
 func runLogoutWithContext(ctx context.Context, cc *CLIContext, purge bool) error {
 	logger := cc.Logger
 
-	validated, warnings, err := config.LoadValidatedState(cc.CfgPath, logger)
-	if err == nil {
-		if config.ClassifyLoadOutcome(err, warnings) == errclass.ClassActionable {
-			config.LogWarnings(cc.CfgPath, warnings, logger)
-		}
-
-		account, autoErr := resolveLogoutAccountWithCatalog(
-			validated.Config,
-			validated.Catalog,
-			cc.Flags.Account,
-			purge,
-			logger,
-		)
-		if autoErr != nil {
-			return autoErr
-		}
-
-		logger.Info("logout started", "account", account, "purge", purge)
-		return logoutAndReport(ctx, cc, validated.Config, validated.Catalog, account, purge)
+	cfg, catalog := loadLogoutState(cc.CfgPath, logger)
+	account, err := resolveLogoutAccountWithCatalog(cfg, catalog, cc.Flags.Account, purge, logger)
+	if err != nil {
+		return err
 	}
 
-	cfg, catalog := loadLogoutRecoveryState(cc.CfgPath, logger, err)
-	account, autoErr := resolveLogoutAccountWithCatalog(
-		cfg,
-		catalog,
-		cc.Flags.Account,
-		purge,
-		logger,
-	)
-	if autoErr != nil {
-		return autoErr
-	}
-
-	logger.Info("logout started with degraded state recovery", "account", account, "purge", purge)
-	return logoutAndReport(ctx, cc, cfg, catalog, account, purge)
-}
-
-// logoutAndReport runs the logout and prints its result: prose by default,
-// one JSON document under --json.
-func logoutAndReport(
-	ctx context.Context,
-	cc *CLIContext,
-	cfg *config.Config,
-	catalog *config.Catalog,
-	account string,
-	purge bool,
-) error {
+	logger.Info("logout started", "account", account, "purge", purge)
 	result, err := executeLogout(ctx, cc, cfg, catalog, account, purge)
 	if err != nil {
 		return err
@@ -291,25 +250,23 @@ func logoutAndReport(
 	return nil
 }
 
-// loadLogoutRecoveryState loads the config and the catalog for a logout whose
-// validated load failed (validatedErr), each as best it can. The config's
-// warnings are those of its own lenient load, logged once: the failed
-// validated load read the same file, and its warnings are the same ones.
-func loadLogoutRecoveryState(
-	cfgPath string,
-	logger *slog.Logger,
-	validatedErr error,
-) (*config.Config, *config.Catalog) {
-	if validatedErr != nil {
-		logger.Warn("validated logout state unavailable, falling back to best-effort recovery",
-			"error", validatedErr,
-		)
+// loadLogoutState loads the config and the catalog for a logout, which must
+// work whatever state they are in: when the two do not load together, each is
+// loaded as best it can. The config's warnings are logged once: the failed
+// load read the same file, and its warnings are the same ones.
+func loadLogoutState(cfgPath string, logger *slog.Logger) (*config.Config, *config.Catalog) {
+	validated, warnings, err := config.LoadValidatedState(cfgPath, logger)
+	if err == nil {
+		config.LogWarnings(cfgPath, warnings, logger)
+
+		return validated.Config, validated.Catalog
 	}
+	logger.Warn("validated logout state unavailable, falling back to best-effort recovery",
+		"error", err,
+	)
 
 	cfg, fallbackWarnings, cfgErr := config.LoadOrDefaultLenient(cfgPath, logger)
-	if len(fallbackWarnings) > 0 {
-		config.LogWarnings(cfgPath, fallbackWarnings, logger)
-	}
+	config.LogWarnings(cfgPath, fallbackWarnings, logger)
 	if cfgErr != nil {
 		logger.Warn("logout recovery could not load config, using defaults",
 			"error", cfgErr,

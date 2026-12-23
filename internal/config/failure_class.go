@@ -1,24 +1,6 @@
 package config
 
-import (
-	"errors"
-
-	"github.com/tonimelisma/onedrive-go/internal/errclass"
-)
-
-// ClassifyLoadOutcome converts config load results into the repository's
-// shared failure model. Fatal parse/read errors stop the caller. Warnings are
-// actionable but do not prevent informational commands from continuing.
-func ClassifyLoadOutcome(err error, warnings []ConfigWarning) errclass.Class {
-	switch {
-	case err != nil:
-		return errclass.ClassFatal
-	case len(warnings) > 0:
-		return errclass.ClassActionable
-	default:
-		return errclass.ClassSuccess
-	}
-}
+import "errors"
 
 // ErrInvalidConfig marks a failure that only a change to the configuration
 // can fix: the file could not be read or parsed, a value failed validation,

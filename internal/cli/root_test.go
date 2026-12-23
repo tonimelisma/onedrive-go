@@ -25,6 +25,7 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/driveops"
 	"github.com/tonimelisma/onedrive-go/internal/graph"
 	"github.com/tonimelisma/onedrive-go/internal/localpath"
+	"github.com/tonimelisma/onedrive-go/internal/loglevel"
 )
 
 type countingCloser struct {
@@ -41,97 +42,40 @@ func (c *countingCloser) Close() error {
 
 // --- buildLoggerWithStatusWriter tests ---
 
-func TestBuildLoggerWithStatusWriter_Default(t *testing.T) {
-	flags := CLIFlags{}
-
-	// nil config = bootstrap mode (pre-config).
-	logger := buildLoggerWithStatusWriter(nil, flags, nil)
-
-	// Default level is Warn.
-	assert.True(t, logger.Handler().Enabled(t.Context(), slog.LevelWarn))
-	assert.False(t, logger.Handler().Enabled(t.Context(), slog.LevelInfo))
-}
-
-func TestBuildLoggerWithStatusWriter_Verbose(t *testing.T) {
-	flags := CLIFlags{Verbose: true}
-
-	logger := buildLoggerWithStatusWriter(nil, flags, nil)
-
-	// --verbose sets Info.
-	assert.True(t, logger.Handler().Enabled(t.Context(), slog.LevelInfo))
-	assert.False(t, logger.Handler().Enabled(t.Context(), slog.LevelDebug))
-}
-
-func TestBuildLoggerWithStatusWriter_Debug(t *testing.T) {
-	flags := CLIFlags{Debug: true}
-
-	logger := buildLoggerWithStatusWriter(nil, flags, nil)
-
-	assert.True(t, logger.Handler().Enabled(t.Context(), slog.LevelDebug))
-}
-
+// The flags alone set the console's level; the config's log_level is the log
+// file's.
+//
 // Validates: R-4.7.1, R-6.6.2
-func TestBuildLoggerWithStatusWriter_ConfigDebugDoesNotAffectConsole(t *testing.T) {
-	cfg := &config.ResolvedDrive{
-		LoggingConfig: config.LoggingConfig{LogLevel: "debug"},
+func TestBuildLoggerWithStatusWriter_Level(t *testing.T) {
+	t.Parallel()
+
+	for name, tc := range map[string]struct {
+		flags    CLIFlags
+		logLevel string
+		want     slog.Level
+	}{
+		"default":                   {want: loglevel.Notice},
+		"verbose":                   {flags: CLIFlags{Verbose: true}, want: slog.LevelInfo},
+		"debug":                     {flags: CLIFlags{Debug: true}, want: slog.LevelDebug},
+		"quiet":                     {flags: CLIFlags{Quiet: true}, want: slog.LevelError},
+		"config debug":              {logLevel: "debug", want: loglevel.Notice},
+		"config info":               {logLevel: "info", want: loglevel.Notice},
+		"config error, but verbose": {flags: CLIFlags{Verbose: true}, logLevel: "error", want: slog.LevelInfo},
+		"config error, but debug":   {flags: CLIFlags{Debug: true}, logLevel: "error", want: slog.LevelDebug},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var cfg *config.ResolvedDrive
+			if tc.logLevel != "" {
+				cfg = &config.ResolvedDrive{LoggingConfig: config.LoggingConfig{LogLevel: tc.logLevel}}
+			}
+			handler := buildLoggerWithStatusWriter(cfg, tc.flags, nil).Handler()
+
+			assert.True(t, handler.Enabled(t.Context(), tc.want))
+			assert.False(t, handler.Enabled(t.Context(), tc.want-1))
+		})
 	}
-	flags := CLIFlags{}
-
-	logger := buildLoggerWithStatusWriter(cfg, flags, nil)
-
-	assert.True(t, logger.Handler().Enabled(t.Context(), slog.LevelWarn))
-	assert.False(t, logger.Handler().Enabled(t.Context(), slog.LevelInfo))
-	assert.False(t, logger.Handler().Enabled(t.Context(), slog.LevelDebug))
-}
-
-func TestBuildLoggerWithStatusWriter_VerboseOverrides(t *testing.T) {
-	// Config says error, but --verbose should override to Info.
-	cfg := &config.ResolvedDrive{
-		LoggingConfig: config.LoggingConfig{LogLevel: "error"},
-	}
-	flags := CLIFlags{Verbose: true}
-
-	logger := buildLoggerWithStatusWriter(cfg, flags, nil)
-
-	// --verbose enables Info level, but not Debug.
-	assert.True(t, logger.Handler().Enabled(t.Context(), slog.LevelInfo))
-	assert.False(t, logger.Handler().Enabled(t.Context(), slog.LevelDebug))
-}
-
-func TestBuildLoggerWithStatusWriter_QuietOverrides(t *testing.T) {
-	// --quiet sets Error level.
-	flags := CLIFlags{Quiet: true}
-
-	logger := buildLoggerWithStatusWriter(nil, flags, nil)
-
-	// Error is enabled, but warn should not be.
-	assert.True(t, logger.Handler().Enabled(t.Context(), slog.LevelError))
-	assert.False(t, logger.Handler().Enabled(t.Context(), slog.LevelWarn))
-}
-
-func TestBuildLoggerWithStatusWriter_DebugOverrides(t *testing.T) {
-	// Config says error, but --debug should override to Debug.
-	cfg := &config.ResolvedDrive{
-		LoggingConfig: config.LoggingConfig{LogLevel: "error"},
-	}
-	flags := CLIFlags{Debug: true}
-
-	logger := buildLoggerWithStatusWriter(cfg, flags, nil)
-
-	assert.True(t, logger.Handler().Enabled(t.Context(), slog.LevelDebug))
-}
-
-func TestBuildLoggerWithStatusWriter_ConfigInfoDoesNotAffectConsole(t *testing.T) {
-	cfg := &config.ResolvedDrive{
-		LoggingConfig: config.LoggingConfig{LogLevel: "info"},
-	}
-	flags := CLIFlags{}
-
-	logger := buildLoggerWithStatusWriter(cfg, flags, nil)
-
-	assert.True(t, logger.Handler().Enabled(t.Context(), slog.LevelWarn))
-	assert.False(t, logger.Handler().Enabled(t.Context(), slog.LevelInfo))
-	assert.False(t, logger.Handler().Enabled(t.Context(), slog.LevelDebug))
 }
 
 // --- cliContextFrom tests ---
@@ -1028,51 +972,6 @@ func TestUseLoggingConfig_WarnsAboutALogFileItCannotOpen(t *testing.T) {
 	require.Len(t, lines, 1, "an unknown log_level of a log file that did not open is not reported: %s", status.String())
 	assert.True(t, strings.HasPrefix(lines[0], fmt.Sprintf("Warning: cannot open log file %q: ", logPath)), lines[0])
 	assert.Nil(t, cc.logCloser, "the console logs alone")
-}
-
-// TestBuildLoggerWithStatusWriter_RawConfigLogLevelDoesNotAffectConsole verifies that the sync
-// command's raw config logging shim keeps terminal verbosity flag-owned.
-func TestBuildLoggerWithStatusWriter_RawConfigLogLevelDoesNotAffectConsole(t *testing.T) {
-	t.Parallel()
-
-	tests := []struct {
-		name     string
-		logLevel string
-	}{
-		{
-			name:     "info level",
-			logLevel: "info",
-		},
-		{
-			name:     "debug level",
-			logLevel: "debug",
-		},
-		{
-			name:     "warn level",
-			logLevel: "warn",
-		},
-		{
-			name:     "empty level falls back to warn",
-			logLevel: "",
-		},
-	}
-
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-
-			// Mimic the sync command pattern: only LoggingConfig is populated,
-			// all other ResolvedDrive fields are zero values.
-			rd := &config.ResolvedDrive{
-				LoggingConfig: config.LoggingConfig{LogLevel: tc.logLevel},
-			}
-			logger := buildLoggerWithStatusWriter(rd, CLIFlags{}, nil)
-
-			assert.True(t, logger.Handler().Enabled(t.Context(), slog.LevelWarn))
-			assert.False(t, logger.Handler().Enabled(t.Context(), slog.LevelInfo))
-			assert.False(t, logger.Handler().Enabled(t.Context(), slog.LevelDebug))
-		})
-	}
 }
 
 // --- SingleDrive tests ---

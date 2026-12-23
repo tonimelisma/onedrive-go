@@ -161,21 +161,6 @@ func TestBuildStatusConditionJSON_UsesCliOwnedPresentationBoundary(t *testing.T)
 	assert.Equal(t, []string{"/bad:name.txt"}, groups[1].Paths)
 }
 
-func TestBuildSyncStateInfo_NilSnapshotUsesDefaults(t *testing.T) {
-	t.Parallel()
-
-	info := buildSyncStateInfo(nil, statusStoreRootDrive, true, 0)
-	assert.Zero(t, info.FileCount)
-	assert.Zero(t, info.ConditionCount)
-	assert.Equal(t, defaultVisiblePaths, info.ExamplesLimit)
-	assert.True(t, info.Verbose)
-	assert.Nil(t, info.Conditions)
-
-	var buf bytes.Buffer
-	require.NoError(t, printSyncStateText(&buf, "    ", &info))
-	assert.Empty(t, buf.String())
-}
-
 func TestStatusScopeKindFromScopeKey_CoversKinds(t *testing.T) {
 	t.Parallel()
 
@@ -381,13 +366,10 @@ func TestPrintIssuePaths_NoEllipsisAndNoPaths(t *testing.T) {
 	assert.Equal(t, "\n      a\n      b\n", buf.String())
 }
 
-func TestPrintAccountStatus_NilAndLeadingBlank(t *testing.T) {
+func TestPrintAccountStatus_LeadingBlank(t *testing.T) {
 	t.Parallel()
 
 	var buf bytes.Buffer
-	require.NoError(t, printAccountStatus(&buf, nil, true))
-	assert.Empty(t, buf.String())
-
 	require.NoError(t, printAccountStatus(&buf, &statusAccount{
 		Email:     "blank@example.com",
 		DriveType: "personal",
@@ -464,27 +446,18 @@ func TestPrintSyncStateText_PerfOnlyOutput(t *testing.T) {
 	)
 }
 
-func TestPrintSyncStateText_NilIsNoOp(t *testing.T) {
-	t.Parallel()
-
-	var buf bytes.Buffer
-	require.NoError(t, printSyncStateText(&buf, "    ", nil))
-	assert.Empty(t, buf.String())
-}
-
 func TestPrintAccountStatus_RendersOptionalFieldsAndLiveDrive(t *testing.T) {
 	t.Parallel()
 
 	var buf bytes.Buffer
 	err := printAccountStatus(&buf, asBuiltStatusAccount(&statusAccount{
-		Email:          "alice@example.com",
-		DriveType:      "business",
-		AuthState:      authstate.StateAuthenticationRequired,
-		AuthReason:     string(authstate.ReasonInvalidSavedLogin),
-		AuthAction:     authstate.PresentationForReason(authstate.ReasonInvalidSavedLogin).Action,
-		DisplayName:    "Alice Example",
-		OrgName:        "Contoso",
-		DegradedReason: driveCatalogUnavailableReason,
+		Email:       "alice@example.com",
+		DriveType:   "business",
+		AuthState:   authstate.StateAuthenticationRequired,
+		AuthReason:  string(authstate.ReasonInvalidSavedLogin),
+		AuthAction:  authstate.PresentationForReason(authstate.ReasonInvalidSavedLogin).Action,
+		DisplayName: "Alice Example",
+		OrgName:     "Contoso",
 		Drives: []statusDrive{
 			{
 				InternalID: "business:alice@example.com",

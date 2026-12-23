@@ -144,10 +144,6 @@ func printConfiguredDrives(w io.Writer, entries []driveListEntry) error {
 }
 
 func driveAuthLabel(entry *driveListEntry) string {
-	if entry == nil {
-		return authstate.StateReady
-	}
-
 	if entry.AuthState == authstate.StateAuthenticationRequired {
 		return "required"
 	}
@@ -161,84 +157,16 @@ func printDriveListSections(
 	authRequired []accountAuthRequirement,
 	degraded []accountDegradedNotice,
 ) error {
-	if err := printConfiguredSection(w, configured); err != nil {
-		return err
-	}
-
-	if err := printAvailableSection(w, configured, available); err != nil {
-		return err
-	}
-
-	hasPriorSection := len(configured) > 0 || len(available) > 0
-	if err := printAuthRequiredSection(w, hasPriorSection, authRequired); err != nil {
-		return err
-	}
-	if len(authRequired) > 0 {
-		hasPriorSection = true
-	}
-
-	return printDegradedSection(w, hasPriorSection, degraded)
-}
-
-func printConfiguredSection(w io.Writer, configured []driveListEntry) error {
-	if len(configured) == 0 {
-		return nil
-	}
-
-	return printConfiguredDrives(w, configured)
-}
-
-func printAvailableSection(
-	w io.Writer,
-	configured, available []driveListEntry,
-) error {
-	if len(available) == 0 {
-		return nil
-	}
-
-	if len(configured) > 0 {
-		if err := writeln(w); err != nil {
-			return err
-		}
-	}
-
-	return printAvailableDrives(w, available)
-}
-
-func printAuthRequiredSection(
-	w io.Writer,
-	hasPriorSection bool,
-	authRequired []accountAuthRequirement,
-) error {
-	if len(authRequired) == 0 {
-		return nil
-	}
-
-	if hasPriorSection {
-		if err := writeln(w); err != nil {
-			return err
-		}
-	}
-
-	return printAccountAuthRequirementsText(w, authRequired)
-}
-
-func printDegradedSection(
-	w io.Writer,
-	hasPriorSection bool,
-	degraded []accountDegradedNotice,
-) error {
-	if len(degraded) == 0 {
-		return nil
-	}
-
-	if hasPriorSection {
-		if err := writeln(w); err != nil {
-			return err
-		}
-	}
-
-	return printAccountDegradedText(w, "Accounts with degraded live discovery:", degraded)
+	return printTextSections(w,
+		textSection{items: len(configured), print: func(w io.Writer) error { return printConfiguredDrives(w, configured) }},
+		textSection{items: len(available), print: func(w io.Writer) error { return printAvailableDrives(w, available) }},
+		textSection{items: len(authRequired), print: func(w io.Writer) error {
+			return printAccountAuthRequirementsText(w, authRequired)
+		}},
+		textSection{items: len(degraded), print: func(w io.Writer) error {
+			return printAccountDegradedText(w, "Accounts with degraded live discovery:", degraded)
+		}},
+	)
 }
 
 func printAvailableDrives(w io.Writer, entries []driveListEntry) error {
@@ -275,9 +203,6 @@ func printAvailableDrives(w io.Writer, entries []driveListEntry) error {
 }
 
 func driveListSharedOwnerLabel(entry *driveListEntry) string {
-	if entry == nil {
-		return ""
-	}
 	if entry.OwnerEmail != "" {
 		return "shared by " + entry.OwnerEmail
 	}

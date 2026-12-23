@@ -29,14 +29,10 @@ type statusRuntimeOverlay struct {
 func loadStatusRuntimeOverlay(ctx context.Context, probe controlOwnerProbe, probeErr error) statusRuntimeOverlay {
 	switch probe.state {
 	case controlOwnerStateWatchOwner, controlOwnerStateOneShotOwner:
-		overlay := statusRuntimeOverlay{
+		return statusRuntimeOverlay{
 			ownerMode:    probe.client.ownerMode(),
-			activeMounts: make(map[string]struct{}, len(probe.client.status.Mounts)),
+			activeMounts: probe.client.mounts(),
 		}
-		for _, mountID := range probe.client.status.Mounts {
-			overlay.activeMounts[mountID] = struct{}{}
-		}
-		return overlay
 	case controlOwnerStateUnresponsive, controlOwnerStateProbeFailed:
 		if ctx.Err() != nil {
 			// The user stopped status, so the request ended with the
@@ -71,10 +67,6 @@ func applyStatusRuntimeOverlay(accounts []statusAccount, overlay statusRuntimeOv
 }
 
 func applyStatusRuntimeOverlayToDrive(drive *statusDrive, overlay statusRuntimeOverlay) {
-	if drive == nil {
-		return
-	}
-
 	drive.RuntimeOwner = string(overlay.ownerMode)
 	if _, ok := overlay.activeMounts[drive.InternalID]; ok {
 		drive.RuntimeState = statusRuntimeStateActive

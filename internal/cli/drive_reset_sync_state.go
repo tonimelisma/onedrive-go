@@ -145,9 +145,8 @@ type driveResetSyncStateJSONOutput struct {
 const resetSyncStateAction = "reset sync state"
 
 // driveSyncDir is the folder a configured drive syncs into, the way its
-// engine resolves it. A "~/..." path is expanded: unexpanded it named no
-// folder, and the rebind's file count read 0 for a full one (live,
-// 2026-11-04).
+// engine resolves it. A "~/..." path is expanded: unexpanded it
+// names no folder, and the rebind would count no files in a full one.
 func driveSyncDir(cfg *config.Config, cid driveid.CanonicalID, logger *slog.Logger) string {
 	drive := cfg.Drives[cid]
 	return config.ExpandTilde(config.EffectiveSyncDir(cfg, cid, drive.SyncDir, logger))

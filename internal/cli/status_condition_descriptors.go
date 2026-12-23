@@ -43,10 +43,6 @@ func buildStatusConditionJSON(
 	verbose bool,
 	examplesLimit int,
 ) []statusConditionJSON {
-	if snapshot == nil {
-		return nil
-	}
-
 	groups := syncstore.ProjectStoredConditionGroups(snapshot)
 	if len(groups) == 0 {
 		return nil
@@ -135,430 +131,247 @@ func describeStoredStatusCondition(
 	atSharedFolderRoot := root == statusStoreRootSharedFolder &&
 		group.ScopeKey.Kind == syncdomain.ScopePermRemoteRead && group.ScopeKey.Param == ""
 	if atSharedFolderRoot && group.ConditionKey == syncdomain.ConditionRemoteRootNotFound {
-		return newStatusConditionDescriptor(
-			"Shared folder gone",
-			"This shared folder was deleted by its owner, or it is no longer shared with this account.",
-			"Remove its shortcut from your OneDrive; that ends this report.",
-		)
+		return statusConditionDescriptor{
+			Title:  "Shared folder gone",
+			Reason: "This shared folder was deleted by its owner, or it is no longer shared with this account.",
+			Action: "Remove its shortcut from your OneDrive; that ends this report.",
+		}
 	}
 	if atSharedFolderRoot && group.ConditionKey == syncdomain.ConditionRemoteReadDenied {
-		return newStatusConditionDescriptor(
-			"Shared folder cannot be read",
-			"This account no longer has permission to read this shared folder.",
-			"Ask the owner for access, or remove its shortcut from your OneDrive.",
-		)
+		return statusConditionDescriptor{
+			Title:  "Shared folder cannot be read",
+			Reason: "This account no longer has permission to read this shared folder.",
+			Action: "Ask the owner for access, or remove its shortcut from your OneDrive.",
+		}
 	}
 
 	return describeStatusCondition(group.ConditionKey)
 }
 
-//nolint:funlen // one case per condition key, held together by the exhaustive switch
+// describeStatusCondition is the text of a condition of key.
 func describeStatusCondition(key syncdomain.ConditionKey) statusConditionDescriptor {
-	switch key {
-	case syncdomain.ConditionLocalUnsyncable:
-		return newStatusConditionDescriptor(
-			"Synced item can no longer sync",
-			"A synced file or folder was renamed or replaced into something sync cannot use (a name OneDrive "+
+	texts := statusConditionTexts()
+	if text, ok := texts[key]; ok {
+		return text
+	}
+
+	return texts[syncdomain.ConditionUnexpectedCondition]
+}
+
+// statusConditionTexts holds the title, reason and next step of every
+// condition key; lint refuses a key without an entry.
+//
+//nolint:funlen // one entry per condition key
+func statusConditionTexts() map[syncdomain.ConditionKey]statusConditionDescriptor {
+	signIn := authstate.PresentationForReason(authstate.ReasonSyncAuthRejected)
+
+	//exhaustive:enforce
+	return map[syncdomain.ConditionKey]statusConditionDescriptor{
+		syncdomain.ConditionLocalUnsyncable: {
+			Title: "Synced item can no longer sync",
+			Reason: "A synced file or folder was renamed or replaced into something sync cannot use (a name OneDrive " +
 				"does not allow, an ignored location, a symbolic link or a special file). Its OneDrive copy is kept.",
-			"Rename or move it back. If you meant to remove it, delete it on OneDrive.",
-		)
-	case syncdomain.ConditionRemoteFolderUnverified:
-		return newStatusConditionDescriptor(
-			"Folder too large to delete safely",
-			"You deleted this folder here, but on OneDrive it holds more items than sync checks before a "+
+			Action: "Rename or move it back. If you meant to remove it, delete it on OneDrive.",
+		},
+		syncdomain.ConditionRemoteFolderUnverified: {
+			Title: "Folder too large to delete safely",
+			Reason: "You deleted this folder here, but on OneDrive it holds more items than sync checks before a " +
 				"recursive delete, so sync has not deleted it there.",
-			"Delete the folder on the OneDrive website, or restore it here.",
-		)
-	case syncdomain.ConditionLocalInterrupted:
-		return newStatusConditionDescriptor(
-			"Interrupted removal",
-			"Sync set this file aside while removing it, and the run stopped before it finished. "+
+			Action: "Delete the folder on the OneDrive website, or restore it here.",
+		},
+		syncdomain.ConditionLocalInterrupted: {
+			Title: "Interrupted removal",
+			Reason: "Sync set this file aside while removing it, and the run stopped before it finished. " +
 				"The file is your content; sync never deletes it on its own.",
-			"Check the file. Rename it back if you want to keep it, or delete it.",
-		)
-	case syncdomain.ConditionRemovedFolderKept:
-		return newStatusConditionDescriptor(
-			"Kept in a removed shared folder",
-			"This shared folder was removed from your OneDrive. Sync kept these items, and with them the folder: "+
-				"they are not on OneDrive because sync does not sync them (a symbolic link, a special file, "+
-				"something your filters exclude) or the folder can no longer be reached to upload them; or they "+
-				"are folders that cannot be written to, so nothing in them could be removed; or they are synced "+
+			Action: "Check the file. Rename it back if you want to keep it, or delete it.",
+		},
+		syncdomain.ConditionRemovedFolderKept: {
+			Title: "Kept in a removed shared folder",
+			Reason: "This shared folder was removed from your OneDrive. Sync kept these items, and with them the folder: " +
+				"they are not on OneDrive because sync does not sync them (a symbolic link, a special file, " +
+				"something your filters exclude) or the folder can no longer be reached to upload them; or they " +
+				"are folders that cannot be written to, so nothing in them could be removed; or they are synced " +
 				"items that could not be moved to the trash or deleted.",
-			"Move them somewhere else or delete them, or fix what keeps them (make a folder writable, free the "+
+			Action: "Move them somewhere else or delete them, or fix what keeps them (make a folder writable, free the " +
 				"trash); the next sync then removes the folder.",
-		)
-	case syncdomain.ConditionLocalMountBoundary:
-		return newStatusConditionDescriptor(
-			"Another filesystem inside the sync folder",
-			"This folder is a mount point for another disk or filesystem. Sync does not cross into it, so a "+
+		},
+		syncdomain.ConditionLocalMountBoundary: {
+			Title: "Another filesystem inside the sync folder",
+			Reason: "This folder is a mount point for another disk or filesystem. Sync does not cross into it, so a " +
 				"disk that is not mounted can never look like deleted files.",
-			"Move the mount outside the sync folder, or set cross_filesystems = true to sync it.",
-		)
-	case syncdomain.ConditionLocalMountMissing:
-		return newStatusConditionDescriptor(
-			"Disk not mounted",
-			"This folder was the mount point of another disk or filesystem, and that disk is not mounted now. "+
+			Action: "Move the mount outside the sync folder, or set cross_filesystems = true to sync it.",
+		},
+		syncdomain.ConditionLocalMountMissing: {
+			Title: "Disk not mounted",
+			Reason: "This folder was the mount point of another disk or filesystem, and that disk is not mounted now. " +
 				"Its synced content is kept, and nothing is deleted on OneDrive.",
-			"Mount the disk again; that clears it and loses nothing. 'onedrive-go drive rebind-root' does not "+
-				"clear it: a rebind keeps every disk listed here. If the disk is gone for good, copy what you need "+
-				"from this folder on OneDrive first, then remove the empty folder: sync holds the deletes of its "+
-				"content on OneDrive until you run 'onedrive-go sync --confirm-deletes'. If the folder now holds the "+
-				"disk's content as a plain folder (a restore), 'onedrive-go drive forget-mount <path>' lets sync "+
+			Action: "Mount the disk again; that clears it and loses nothing. 'onedrive-go drive rebind-root' does not " +
+				"clear it: a rebind keeps every disk listed here. If the disk is gone for good, copy what you need " +
+				"from this folder on OneDrive first, then remove the empty folder: sync holds the deletes of its " +
+				"content on OneDrive until you run 'onedrive-go sync --confirm-deletes'. If the folder now holds the " +
+				"disk's content as a plain folder (a restore), 'onedrive-go drive forget-mount <path>' lets sync " +
 				"compare it with OneDrive instead; nothing is deleted.",
-		)
-	case syncdomain.ConditionDeletesHeld:
-		return newStatusConditionDescriptor(
-			"Deletes held for confirmation",
-			"More was deleted than looks intended (a whole side is empty, more than 30% of synced files and at least "+
+		},
+		syncdomain.ConditionDeletesHeld: {
+			Title: "Deletes held for confirmation",
+			Reason: "More was deleted than looks intended (a whole side is empty, more than 30% of synced files and at least " +
 				"50, or the folder of a disk sync crossed into is gone), so sync held these deletes. Everything else keeps syncing.",
-			"Check the sync folder and OneDrive. If the deletes are intended, run 'onedrive-go sync --confirm-deletes'; "+
-				"while 'sync --watch' runs, it keeps running, and that command shows the held set and the command that "+
+			Action: "Check the sync folder and OneDrive. If the deletes are intended, run 'onedrive-go sync --confirm-deletes'; " +
+				"while 'sync --watch' runs, it keeps running, and that command shows the held set and the command that " +
 				"confirms exactly that set. Otherwise restore the missing files.",
-		)
-	case syncdomain.ConditionAuthenticationRequired:
-		presentation := authstate.PresentationForReason(authstate.ReasonSyncAuthRejected)
-		return newStatusConditionDescriptor(
-			"Sign-in required",
-			presentation.Reason,
-			presentation.Action,
-		)
-	case syncdomain.ConditionQuotaExceeded,
-		syncdomain.ConditionServiceOutage,
-		syncdomain.ConditionRateLimited,
-		syncdomain.ConditionRemoteWriteDenied,
-		syncdomain.ConditionRemoteReadDenied,
-		syncdomain.ConditionRemoteRootNotFound:
-		return describeRemoteStatusCondition(key)
-	case syncdomain.ConditionLocalReadDenied,
-		syncdomain.ConditionLocalWriteDenied,
-		syncdomain.ConditionInvalidFilename,
-		syncdomain.ConditionPathTooLong,
-		syncdomain.ConditionFileTooLarge,
-		syncdomain.ConditionCaseCollision,
-		syncdomain.ConditionRemoteNameTwin:
-		return describeFilesystemStatusCondition(key)
-	case syncdomain.ConditionDiskFull,
-		syncdomain.ConditionHashError,
-		syncdomain.ConditionFileTooLargeForSpace,
-		syncdomain.ConditionLocalNameTooLong,
-		syncdomain.ConditionLocalReadOnly,
-		syncdomain.ConditionLocalFileTooLarge,
-		syncdomain.ConditionLocalBusy,
-		syncdomain.ConditionLocalCrossDevice,
-		syncdomain.ConditionUnsupportedOperation,
-		syncdomain.ConditionMalwareDetected,
-		syncdomain.ConditionLocalDatabaseOpen:
-		return describeLocalRuntimeStatusCondition(key)
-	case syncdomain.ConditionUploadVerification,
-		syncdomain.ConditionDownloadIntegrity,
-		syncdomain.ConditionLocalCallAbandoned:
-		return describeTransferStatusCondition(key)
-	case syncdomain.ConditionUnexpectedCondition:
-		return unexpectedStatusConditionDescriptor()
-	default:
-		return unexpectedStatusConditionDescriptor()
-	}
-}
-
-func newStatusConditionDescriptor(title, reason, action string) statusConditionDescriptor {
-	return statusConditionDescriptor{
-		Title:  title,
-		Reason: reason,
-		Action: action,
-	}
-}
-
-func unexpectedStatusConditionDescriptor() statusConditionDescriptor {
-	return newStatusConditionDescriptor(
-		"Sync issue",
-		"An unexpected sync issue needs attention.",
-		"Check logs for details or rerun status after the next sync pass.",
-	)
-}
-
-func describeRemoteStatusCondition(key syncdomain.ConditionKey) statusConditionDescriptor {
-	switch key {
-	case syncdomain.ConditionQuotaExceeded:
-		return newStatusConditionDescriptor(
-			"Storage full",
-			"The OneDrive storage quota for this sync scope is full.",
-			"Free up space in the owning drive, or ask the shared-folder owner to do so.",
-		)
-	case syncdomain.ConditionServiceOutage:
-		return newStatusConditionDescriptor(
-			"Service outage",
-			"OneDrive service is temporarily unavailable.",
-			"Wait for the service to recover (automatic retry in progress).",
-		)
-	case syncdomain.ConditionRateLimited:
-		return newStatusConditionDescriptor(
-			"Rate limited",
-			"OneDrive asked this remote location to slow down.",
-			"Wait for the retry window to expire (automatic retry in progress).",
-		)
-	case syncdomain.ConditionRemoteWriteDenied:
-		return newStatusConditionDescriptor(
-			"Shared folder writes blocked",
-			"This shared folder is read-only for your current write attempts. Downloads continue normally.",
-			"Remove or ignore local write changes here, or ask the owner for edit permissions if the write was intended.",
-		)
-	case syncdomain.ConditionRemoteReadDenied:
-		return newStatusConditionDescriptor(
-			"Remote read blocked",
-			"This remote content can no longer be downloaded with your current permissions.",
-			"Restore access to the shared item, or remove the blocked content from this sync scope.",
-		)
-	case syncdomain.ConditionRemoteRootNotFound:
+		},
+		syncdomain.ConditionAuthenticationRequired: {
+			Title:  "Sign-in required",
+			Reason: signIn.Reason,
+			Action: signIn.Action,
+		},
+		syncdomain.ConditionQuotaExceeded: {
+			Title:  "Storage full",
+			Reason: "The OneDrive storage quota for this sync scope is full.",
+			Action: "Free up space in the owning drive, or ask the shared-folder owner to do so.",
+		},
+		syncdomain.ConditionServiceOutage: {
+			Title:  "Service outage",
+			Reason: "OneDrive service is temporarily unavailable.",
+			Action: "Wait for the service to recover (automatic retry in progress).",
+		},
+		syncdomain.ConditionRateLimited: {
+			Title:  "Rate limited",
+			Reason: "OneDrive asked this remote location to slow down.",
+			Action: "Wait for the retry window to expire (automatic retry in progress).",
+		},
+		syncdomain.ConditionRemoteWriteDenied: {
+			Title:  "Shared folder writes blocked",
+			Reason: "This shared folder is read-only for your current write attempts. Downloads continue normally.",
+			Action: "Remove or ignore local write changes here, or ask the owner for edit permissions if the write was intended.",
+		},
+		syncdomain.ConditionRemoteReadDenied: {
+			Title:  "Remote read blocked",
+			Reason: "This remote content can no longer be downloaded with your current permissions.",
+			Action: "Restore access to the shared item, or remove the blocked content from this sync scope.",
+		},
 		// Only a root observation records it, and a shared folder's root is
 		// told by describeStoredStatusCondition, so this is a drive's own root.
-		return newStatusConditionDescriptor(
-			"Synced folder not found",
-			"OneDrive answered that the folder this drive syncs was not found.",
-			"Check on the OneDrive website that the folder still exists. If it is gone, "+
+		syncdomain.ConditionRemoteRootNotFound: {
+			Title:  "Synced folder not found",
+			Reason: "OneDrive answered that the folder this drive syncs was not found.",
+			Action: "Check on the OneDrive website that the folder still exists. If it is gone, " +
 				"remove the drive with 'onedrive-go drive remove --drive <drive>'.",
-		)
-	case syncdomain.ConditionAuthenticationRequired,
-		syncdomain.ConditionLocalReadDenied,
-		syncdomain.ConditionLocalWriteDenied,
-		syncdomain.ConditionInvalidFilename,
-		syncdomain.ConditionPathTooLong,
-		syncdomain.ConditionFileTooLarge,
-		syncdomain.ConditionCaseCollision,
-		syncdomain.ConditionRemoteNameTwin,
-		syncdomain.ConditionDiskFull,
-		syncdomain.ConditionHashError,
-		syncdomain.ConditionFileTooLargeForSpace,
-		syncdomain.ConditionLocalNameTooLong,
-		syncdomain.ConditionLocalReadOnly,
-		syncdomain.ConditionLocalFileTooLarge,
-		syncdomain.ConditionLocalBusy,
-		syncdomain.ConditionLocalCallAbandoned,
-		syncdomain.ConditionLocalCrossDevice,
-		syncdomain.ConditionUnsupportedOperation,
-		syncdomain.ConditionMalwareDetected,
-		syncdomain.ConditionLocalDatabaseOpen,
-		syncdomain.ConditionUploadVerification,
-		syncdomain.ConditionDownloadIntegrity,
-		syncdomain.ConditionDeletesHeld,
-		syncdomain.ConditionLocalUnsyncable,
-		syncdomain.ConditionLocalMountBoundary,
-		syncdomain.ConditionLocalMountMissing,
-		syncdomain.ConditionLocalInterrupted,
-		syncdomain.ConditionRemovedFolderKept,
-		syncdomain.ConditionRemoteFolderUnverified,
-		syncdomain.ConditionUnexpectedCondition:
-		return unexpectedStatusConditionDescriptor()
-	default:
-		return unexpectedStatusConditionDescriptor()
-	}
-}
-
-func describeFilesystemStatusCondition(key syncdomain.ConditionKey) statusConditionDescriptor {
-	switch key {
-	case syncdomain.ConditionLocalReadDenied:
-		return newStatusConditionDescriptor(
-			"Local read blocked",
-			"The local file or directory can't be read.",
-			"Restore read access (for example with chmod) so it can be uploaded.",
-		)
-	case syncdomain.ConditionLocalWriteDenied:
-		return newStatusConditionDescriptor(
-			"Local write blocked",
-			"The local destination path can no longer be created, renamed, or updated.",
-			"Restore local write access so downloads and local filesystem updates can complete.",
-		)
-	case syncdomain.ConditionInvalidFilename:
-		return newStatusConditionDescriptor(
-			"Invalid filename",
-			"OneDrive does not allow these names: they contain a forbidden character, are reserved, or end in a space or period.",
-			"Rename the files so OneDrive accepts their names.",
-		)
-	case syncdomain.ConditionPathTooLong:
-		return newStatusConditionDescriptor(
-			"Path too long",
-			"The full path is longer than OneDrive allows: 400 characters, and in practice a few dozen fewer.",
-			"Shorten the path by renaming files or folders.",
-		)
-	case syncdomain.ConditionFileTooLarge:
-		return newStatusConditionDescriptor(
-			"File too large",
-			"The file exceeds the maximum upload size.",
-			"Reduce the file size or move it out of the sync dir.",
-		)
-	case syncdomain.ConditionCaseCollision:
-		return newStatusConditionDescriptor(
-			"Case collision",
-			"Two files have names OneDrive treats as the same (they differ only in letter case, in how accents are composed, or in emoji).",
-			"Rename one of the conflicting files.",
-		)
-	case syncdomain.ConditionRemoteNameTwin:
-		return newStatusConditionDescriptor(
-			"Two OneDrive items, one name here",
-			"OneDrive has two items that this computer would store under one name "+
+		},
+		syncdomain.ConditionLocalReadDenied: {
+			Title:  "Local read blocked",
+			Reason: "The local file or directory can't be read.",
+			Action: "Restore read access (for example with chmod) so it can be uploaded.",
+		},
+		syncdomain.ConditionLocalWriteDenied: {
+			Title:  "Local write blocked",
+			Reason: "The local destination path can no longer be created, renamed, or updated.",
+			Action: "Restore local write access so downloads and local filesystem updates can complete.",
+		},
+		syncdomain.ConditionInvalidFilename: {
+			Title:  "Invalid filename",
+			Reason: "OneDrive does not allow these names: they contain a forbidden character, are reserved, or end in a space or period.",
+			Action: "Rename the files so OneDrive accepts their names.",
+		},
+		syncdomain.ConditionPathTooLong: {
+			Title:  "Path too long",
+			Reason: "The full path is longer than OneDrive allows: 400 characters, and in practice a few dozen fewer.",
+			Action: "Shorten the path by renaming files or folders.",
+		},
+		syncdomain.ConditionFileTooLarge: {
+			Title:  "File too large",
+			Reason: "The file exceeds the maximum upload size.",
+			Action: "Reduce the file size or move it out of the sync dir.",
+		},
+		syncdomain.ConditionCaseCollision: {
+			Title:  "Case collision",
+			Reason: "Two files have names OneDrive treats as the same (they differ only in letter case, in how accents are composed, or in emoji).",
+			Action: "Rename one of the conflicting files.",
+		},
+		syncdomain.ConditionRemoteNameTwin: {
+			Title: "Two OneDrive items, one name here",
+			Reason: "OneDrive has two items that this computer would store under one name " +
 				"(they differ only in how their characters are composed). Neither syncs.",
-			"Rename one of them on OneDrive.",
-		)
-	case syncdomain.ConditionAuthenticationRequired,
-		syncdomain.ConditionQuotaExceeded,
-		syncdomain.ConditionServiceOutage,
-		syncdomain.ConditionRateLimited,
-		syncdomain.ConditionRemoteWriteDenied,
-		syncdomain.ConditionRemoteReadDenied,
-		syncdomain.ConditionRemoteRootNotFound,
-		syncdomain.ConditionDiskFull,
-		syncdomain.ConditionHashError,
-		syncdomain.ConditionFileTooLargeForSpace,
-		syncdomain.ConditionLocalNameTooLong,
-		syncdomain.ConditionLocalReadOnly,
-		syncdomain.ConditionLocalFileTooLarge,
-		syncdomain.ConditionLocalBusy,
-		syncdomain.ConditionLocalCallAbandoned,
-		syncdomain.ConditionLocalCrossDevice,
-		syncdomain.ConditionUnsupportedOperation,
-		syncdomain.ConditionMalwareDetected,
-		syncdomain.ConditionLocalDatabaseOpen,
-		syncdomain.ConditionUploadVerification,
-		syncdomain.ConditionDownloadIntegrity,
-		syncdomain.ConditionDeletesHeld,
-		syncdomain.ConditionLocalUnsyncable,
-		syncdomain.ConditionLocalMountBoundary,
-		syncdomain.ConditionLocalMountMissing,
-		syncdomain.ConditionLocalInterrupted,
-		syncdomain.ConditionRemovedFolderKept,
-		syncdomain.ConditionRemoteFolderUnverified,
-		syncdomain.ConditionUnexpectedCondition:
-		return unexpectedStatusConditionDescriptor()
-	default:
-		return unexpectedStatusConditionDescriptor()
-	}
-}
-
-func describeLocalRuntimeStatusCondition(key syncdomain.ConditionKey) statusConditionDescriptor {
-	switch key {
-	case syncdomain.ConditionDiskFull:
-		return newStatusConditionDescriptor(
-			"Disk full",
-			"The local disk is full, out of inodes or quota, or below the min_free_space reserve (1 GB unless configured).",
-			"Free up local disk space (or delete files if inodes ran out), or lower min_free_space in the config file.",
-		)
-	case syncdomain.ConditionLocalReadOnly:
-		return newStatusConditionDescriptor(
-			"Local folder read-only",
-			"The local filesystem holding this folder is mounted read-only, so downloads and local changes cannot be written.",
-			"Remount the filesystem read-write; syncing resumes automatically.",
-		)
-	case syncdomain.ConditionLocalFileTooLarge:
-		return newStatusConditionDescriptor(
-			"File too large for this filesystem",
-			"The file is larger than the local filesystem can store (for example 4 GB on FAT32).",
-			"Move the sync folder to a filesystem that supports large files, or exclude the file.",
-		)
-	case syncdomain.ConditionLocalBusy:
-		return newStatusConditionDescriptor(
-			"Local file busy",
-			"The local file is in use, its network handle went stale, or a read of it timed out.",
-			"Wait for the program using it to finish (automatic retry in progress).",
-		)
-	case syncdomain.ConditionUnsupportedOperation:
-		return newStatusConditionDescriptor(
-			"Not supported by OneDrive",
-			"OneDrive refuses this operation here (for example creating a folder inside some shared folders).",
-			"Make the change on the OneDrive website, or move the item somewhere OneDrive supports it.",
-		)
-	case syncdomain.ConditionLocalDatabaseOpen:
-		return newStatusConditionDescriptor(
-			"Database open locally",
-			"A newer copy is on OneDrive, but the local database is open in an application, and replacing it now would corrupt it.",
-			"Close the application using the database; the download is retried automatically.",
-		)
-	case syncdomain.ConditionMalwareDetected:
-		return newStatusConditionDescriptor(
-			"Blocked as malware",
-			"OneDrive's scan flagged this file as malware and will not let it be downloaded.",
-			"Check the file on the OneDrive website; delete it there if it is unwanted.",
-		)
-	case syncdomain.ConditionLocalCrossDevice:
-		return newStatusConditionDescriptor(
-			"Move across a mount point",
-			"A move inside the sync folder would cross into a different filesystem, which a rename cannot do.",
-			"Move the item yourself, or keep a single filesystem under the sync folder.",
-		)
-	case syncdomain.ConditionHashError:
-		return newStatusConditionDescriptor(
-			"Hash error",
-			"File hashing failed unexpectedly.",
-			"Check file integrity and retry.",
-		)
-	case syncdomain.ConditionFileTooLargeForSpace:
-		return newStatusConditionDescriptor(
-			"File too large for available space",
-			"The file is larger than available local disk space.",
-			"Free up local disk space to fit this file.",
-		)
-	case syncdomain.ConditionLocalNameTooLong:
-		return newStatusConditionDescriptor(
-			"Name too long for this computer",
-			"OneDrive allows longer names than this computer's filesystem, which stores at most 255 bytes "+
+			Action: "Rename one of them on OneDrive.",
+		},
+		syncdomain.ConditionDiskFull: {
+			Title:  "Disk full",
+			Reason: "The local disk is full, out of inodes or quota, or below the min_free_space reserve (1 GB unless configured).",
+			Action: "Free up local disk space (or delete files if inodes ran out), or lower min_free_space in the config file.",
+		},
+		syncdomain.ConditionLocalReadOnly: {
+			Title:  "Local folder read-only",
+			Reason: "The local filesystem holding this folder is mounted read-only, so downloads and local changes cannot be written.",
+			Action: "Remount the filesystem read-write; syncing resumes automatically.",
+		},
+		syncdomain.ConditionLocalFileTooLarge: {
+			Title:  "File too large for this filesystem",
+			Reason: "The file is larger than the local filesystem can store (for example 4 GB on FAT32).",
+			Action: "Move the sync folder to a filesystem that supports large files, or exclude the file.",
+		},
+		syncdomain.ConditionLocalBusy: {
+			Title:  "Local file busy",
+			Reason: "The local file is in use, its network handle went stale, or a read of it timed out.",
+			Action: "Wait for the program using it to finish (automatic retry in progress).",
+		},
+		syncdomain.ConditionUnsupportedOperation: {
+			Title:  "Not supported by OneDrive",
+			Reason: "OneDrive refuses this operation here (for example creating a folder inside some shared folders).",
+			Action: "Make the change on the OneDrive website, or move the item somewhere OneDrive supports it.",
+		},
+		syncdomain.ConditionLocalDatabaseOpen: {
+			Title:  "Database open locally",
+			Reason: "A newer copy is on OneDrive, but the local database is open in an application, and replacing it now would corrupt it.",
+			Action: "Close the application using the database; the download is retried automatically.",
+		},
+		syncdomain.ConditionMalwareDetected: {
+			Title:  "Blocked as malware",
+			Reason: "OneDrive's scan flagged this file as malware and will not let it be downloaded.",
+			Action: "Check the file on the OneDrive website; delete it there if it is unwanted.",
+		},
+		syncdomain.ConditionLocalCrossDevice: {
+			Title:  "Move across a mount point",
+			Reason: "A move inside the sync folder would cross into a different filesystem, which a rename cannot do.",
+			Action: "Move the item yourself, or keep a single filesystem under the sync folder.",
+		},
+		syncdomain.ConditionHashError: {
+			Title:  "Hash error",
+			Reason: "File hashing failed unexpectedly.",
+			Action: "Check file integrity and retry.",
+		},
+		syncdomain.ConditionFileTooLargeForSpace: {
+			Title:  "File too large for available space",
+			Reason: "The file is larger than available local disk space.",
+			Action: "Free up local disk space to fit this file.",
+		},
+		syncdomain.ConditionLocalNameTooLong: {
+			Title: "Name too long for this computer",
+			Reason: "OneDrive allows longer names than this computer's filesystem, which stores at most 255 bytes " +
 				"per name (fewer characters for accented or non-Latin names).",
-			"Rename the item on OneDrive to a shorter name.",
-		)
-	case syncdomain.ConditionAuthenticationRequired,
-		syncdomain.ConditionQuotaExceeded,
-		syncdomain.ConditionServiceOutage,
-		syncdomain.ConditionRateLimited,
-		syncdomain.ConditionRemoteWriteDenied,
-		syncdomain.ConditionRemoteReadDenied,
-		syncdomain.ConditionRemoteRootNotFound,
-		syncdomain.ConditionLocalReadDenied,
-		syncdomain.ConditionLocalWriteDenied,
-		syncdomain.ConditionInvalidFilename,
-		syncdomain.ConditionPathTooLong,
-		syncdomain.ConditionFileTooLarge,
-		syncdomain.ConditionCaseCollision,
-		syncdomain.ConditionRemoteNameTwin,
-		syncdomain.ConditionUploadVerification,
-		syncdomain.ConditionDownloadIntegrity,
-		syncdomain.ConditionLocalCallAbandoned,
-		syncdomain.ConditionDeletesHeld,
-		syncdomain.ConditionLocalUnsyncable,
-		syncdomain.ConditionLocalMountBoundary,
-		syncdomain.ConditionLocalMountMissing,
-		syncdomain.ConditionLocalInterrupted,
-		syncdomain.ConditionRemovedFolderKept,
-		syncdomain.ConditionRemoteFolderUnverified,
-		syncdomain.ConditionUnexpectedCondition:
-		return unexpectedStatusConditionDescriptor()
-	default:
-		return unexpectedStatusConditionDescriptor()
-	}
-}
-
-// describeTransferStatusCondition names the conditions of a transfer itself:
-// OneDrive stored or served different content than its own facts describe,
-// or the transfer's read or write of the local file hung and was left behind.
-func describeTransferStatusCondition(key syncdomain.ConditionKey) statusConditionDescriptor {
-	switch key { //nolint:exhaustive // only the transfer keys route here
-	case syncdomain.ConditionLocalCallAbandoned:
-		return newStatusConditionDescriptor(
-			"Local file stopped responding",
-			"Reading the file for an upload, or writing it for a download, hung for 2 minutes "+
+			Action: "Rename the item on OneDrive to a shorter name.",
+		},
+		syncdomain.ConditionLocalCallAbandoned: {
+			Title: "Local file stopped responding",
+			Reason: "Reading the file for an upload, or writing it for a download, hung for 2 minutes " +
 				"(a network mount or FUSE folder that stopped answering); the transfer gave up on that call and left it behind.",
-			"Check the disk, mount or network share that holds the sync folder (automatic retry in progress).",
-		)
-	case syncdomain.ConditionDownloadIntegrity:
-		return newStatusConditionDescriptor(
-			"Download doesn't match OneDrive",
-			"OneDrive served bytes that disagree with its own size or checksum, or an error page instead of the file.",
-			"Nothing is lost: the local file is kept and the download is retried. If it keeps failing, check the file on the OneDrive website.",
-		)
-	case syncdomain.ConditionUploadVerification:
-		return newStatusConditionDescriptor(
-			"Upload not stored as sent",
-			"OneDrive answered the upload with a different size or checksum than the file that was sent.",
-			"Nothing is lost: the local file is kept and the upload is retried. If it keeps failing, upload the file again with put.",
-		)
-	default:
-		return unexpectedStatusConditionDescriptor()
+			Action: "Check the disk, mount or network share that holds the sync folder (automatic retry in progress).",
+		},
+		syncdomain.ConditionDownloadIntegrity: {
+			Title:  "Download doesn't match OneDrive",
+			Reason: "OneDrive served bytes that disagree with its own size or checksum, or an error page instead of the file.",
+			Action: "Nothing is lost: the local file is kept and the download is retried. " +
+				"If it keeps failing, check the file on the OneDrive website.",
+		},
+		syncdomain.ConditionUploadVerification: {
+			Title:  "Upload not stored as sent",
+			Reason: "OneDrive answered the upload with a different size or checksum than the file that was sent.",
+			Action: "Nothing is lost: the local file is kept and the upload is retried. If it keeps failing, upload the file again with put.",
+		},
+		syncdomain.ConditionUnexpectedCondition: {
+			Title:  "Sync issue",
+			Reason: "An unexpected sync issue needs attention.",
+			Action: "Check logs for details or rerun status after the next sync pass.",
+		},
 	}
 }
 

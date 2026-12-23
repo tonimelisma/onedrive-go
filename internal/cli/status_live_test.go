@@ -369,6 +369,36 @@ func TestStatus_AsksAccountsAtTheSameTime(t *testing.T) {
 	assert.Empty(t, run.stderr.String())
 }
 
+// At most discoveryConcurrency accounts are asked at once, and an account the
+// budget left no turn for says so, as one that waited in vain does.
+//
+// Validates: R-6.8.28
+func TestStatus_AnAccountTheBudgetLeftNoTurnForSaysSo(t *testing.T) {
+	budget := newStatusLiveTestBudget()
+	var asked atomic.Int32
+	srv := newStatusGraphServer(t, func(_ http.ResponseWriter, r *http.Request, release <-chan struct{}) {
+		if asked.Add(1) == discoveryConcurrency {
+			budget.spend()
+		}
+		select {
+		case <-r.Context().Done():
+		case <-release:
+		}
+	})
+	emails := make([]string, discoveryConcurrency+1)
+	for i := range emails {
+		emails[i] = fmt.Sprintf("account%d@example.com", i)
+	}
+
+	run := newStatusLiveRun(t, srv.URL, budget, emails...)
+
+	require.NoError(t, run.status(t, t.Context()))
+	assert.Equal(t, int32(discoveryConcurrency), asked.Load(), "accounts asked at once")
+	for _, email := range emails {
+		assert.Contains(t, run.stderr.String(), statusLiveTestNotePrefix+email+": "+statusLiveTestUnanswered)
+	}
+}
+
 // The budget covers every live request of the overlay, the storage lookups
 // after /me included: the name that arrived shows, the storage that did not
 // is left out, and the note says why. The budget ends while the storage
