@@ -452,7 +452,7 @@ func heldFolderRebases(actions []syncdomain.Action, inputs *moveInputs, composit
 		}
 	}
 
-	return remoteToLocalFolderPrefixes(nodes)
+	return remoteToLocalFolderPrefixes(nodes, composition.merges)
 }
 
 // rebasedThroughHeldFolder reports the held folder a create here was rebased

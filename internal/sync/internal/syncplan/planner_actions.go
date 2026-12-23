@@ -168,7 +168,7 @@ func (p *Planner) planBuiltActions(
 	allActions = append(allActions, composed...)
 
 	normalizedActions, trimmedActions, needlessCopies, trimmedInMode := normalizeCurrentPlanActions(
-		allActions, remoteToLocalFolderPrefixes(inputs.nodes), mode)
+		allActions, remoteToLocalFolderPrefixes(inputs.nodes, composition.merges), mode)
 	trimmed := len(trimmedActions)
 	p.logLeftOut("it is inside a folder or file whose two versions are kept apart first", trimmedActions)
 	p.logLeftOut("its folder sits elsewhere here, where nothing is in the way", needlessCopies)

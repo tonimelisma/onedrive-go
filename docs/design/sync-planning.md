@@ -1720,7 +1720,10 @@ merge instead of the move, which binds the item's baseline row to the path
 with the new folder's identity and deletes the empty copy here
 (`composedMergeActions`), the baseline update SQLite planned for the item
 left to it, and the executor's delete refusing the copy if it gained an
-entry since the scan. Without it, the move here would wait for good for the new
+entry since the scan. What OneDrive put into the item is written into the new
+folder (`remoteToLocalFolderPrefixes`), never into the copy the plan deletes
+(`TestRunOnce_WhatOneDriveAddedToAMergedFolderLandsInTheNewFolderHere`).
+Without the merge, the move here would wait for good for the new
 folder to leave its destination. No local move of the plan may carry the
 copy or the destination, the parent of the path must be the item's target
 parent here, and a copy holding anything is left to the move. Where the new

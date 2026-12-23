@@ -1975,6 +1975,67 @@ func TestRunOnce_ANewFolderHereMergesWithTheFolderOneDriveMovedOntoItsPath(t *te
 	requireScenarioQuietPlan(t, eng)
 }
 
+// Validates: R-2.17.13
+//
+// Here e is deleted and an empty e made in its place, while OneDrive renames
+// e to e2, moves the empty d onto e and puts something new into it. The new e here takes
+// d's item, so what OneDrive added lands in the new e. Sent to the old copy
+// of d, which the same plan deletes, it kept d from going: d came back on
+// both sides, and with a new folder the sync failed on "folder still
+// contains files that are not on OneDrive".
+func TestRunOnce_WhatOneDriveAddedToAMergedFolderLandsInTheNewFolderHere(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name  string
+		added func(t *testing.T, remote *moveScenarioRemote)
+		want  map[string]string
+	}{
+		{
+			name: "a file",
+			added: func(t *testing.T, remote *moveScenarioRemote) {
+				t.Helper()
+				remote.putFileAt(t, "e/b", "b\n")
+			},
+			want: map[string]string{"e": "/", "e/b": "b\n", "e2": "/", "z": "z\n"},
+		},
+		{
+			name: "a folder with a file",
+			added: func(t *testing.T, remote *moveScenarioRemote) {
+				t.Helper()
+				remote.mkdirAt(t, "e/s")
+				remote.putFileAt(t, "e/s/b", "b\n")
+			},
+			want: map[string]string{"e": "/", "e/s": "/", "e/s/b": "b\n", "e2": "/", "z": "z\n"},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			remote := newMoveScenarioRemote(driveid.New(syncfixture.EngineTestDriveID))
+			remote.addFolder("item-d", "root", "d")
+			remote.addFolder("item-e", "root", "e")
+			remote.addFile(t, "item-z", "root", "z", "z\n")
+			eng, syncRoot, _ := newRecreateScenarioEngine(t, remote)
+			local := scenarioLocalPath(syncRoot)
+			require.NoError(t, os.Remove(local("e")))
+			require.NoError(t, os.Mkdir(local("e"), 0o700))
+			remote.moveAt(t, "e", "e2")
+			remote.moveAt(t, "d", "e")
+			tc.added(t, remote)
+
+			runs, superseded := runScenarioUntilDone(t, eng)
+			assert.Equal(t, 1, runs, "one sync finishes it")
+			assert.Zero(t, superseded)
+			assert.Equal(t, tc.want, remote.tree(), "OneDrive")
+			assert.Equal(t, tc.want, harnessLocalTree(t, syncRoot), "this computer")
+			assert.Equal(t, "e", remote.pathOf("item-d"), "the folder is still the item OneDrive moved")
+			assert.Empty(t, remote.folderCreates, "nothing is made on OneDrive")
+			requireScenarioQuietPlan(t, eng)
+		})
+	}
+}
+
 // Validates: R-2.17.10, R-2.17.6
 //
 // Here x is renamed x2, a new x is made and f is moved into it, while X2,
