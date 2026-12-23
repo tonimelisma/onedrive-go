@@ -12,6 +12,7 @@ const (
 	shortcutRootIssueTargetUnavailable          shortcutRootIssueClass = "target_unavailable"
 	shortcutRootIssueLocalRootUnavailable       shortcutRootIssueClass = "local_root_unavailable"
 	shortcutRootIssueBlockedPath                shortcutRootIssueClass = "blocked_path"
+	shortcutRootIssueOwnFolderLeaving           shortcutRootIssueClass = "own_folder_leaving"
 	shortcutRootIssueRenameAmbiguous            shortcutRootIssueClass = "rename_ambiguous"
 	shortcutRootIssueAliasMutationBlocked       shortcutRootIssueClass = "alias_mutation_blocked"
 	shortcutRootIssueRemovedFinalDrain          shortcutRootIssueClass = "removed_final_drain"
@@ -197,6 +198,7 @@ func shortcutRootLifecycleMetadataTable() map[ShortcutRootState]shortcutRootLife
 			ShortcutRootStateBlockedPath,
 			ShortcutRootStateLocalRootUnavailable,
 		},
+		shortcutRootEventOwnFolderFound:       {ShortcutRootStateOwnFolderLeaving},
 		shortcutRootEventAliasMutationFailed:  {ShortcutRootStateAliasMutationBlocked},
 		shortcutRootEventAliasRenameAmbiguous: {ShortcutRootStateRenameAmbiguous},
 		shortcutRootEventDuplicateTargetDetected: {
@@ -255,6 +257,20 @@ func shortcutRootLifecycleMetadataTable() map[ShortcutRootState]shortcutRootLife
 			},
 			protectsPath: true,
 			transitions:  shortcutRootTransitions(baseRecovery, nil),
+		},
+		// The path is not kept from the drive's own sync, which is what takes
+		// the folder away.
+		ShortcutRootStateOwnFolderLeaving: {
+			status: shortcutRootStatusMetadata{
+				DisplayState:  string(ShortcutRootStateOwnFolderLeaving),
+				StatusLabel:   "Waiting",
+				StateReason:   string(ShortcutRootStateOwnFolderLeaving),
+				IssueClass:    shortcutRootIssueOwnFolderLeaving,
+				Issue:         "Your own folder at this path was moved or deleted on OneDrive; this shared folder syncs once that is done here.",
+				RecoveryClass: shortcutRootRecoveryWaitForRetry,
+				AutoRetry:     true,
+			},
+			transitions: shortcutRootTransitions(baseRecovery, nil),
 		},
 		ShortcutRootStateRenameAmbiguous: {
 			status: shortcutRootStatusMetadata{
@@ -420,6 +436,7 @@ func shortcutRootLifecycleMetadataTable() map[ShortcutRootState]shortcutRootLife
 				shortcutRootEventProtectedPathConflict:   {ShortcutRootStateBlockedPath},
 				shortcutRootEventLocalRootReady:          {ShortcutRootStateDuplicateTarget},
 				shortcutRootEventLocalPathBlocked:        {ShortcutRootStateBlockedPath},
+				shortcutRootEventOwnFolderFound:          {ShortcutRootStateOwnFolderLeaving},
 				shortcutRootEventAliasMutationFailed:     {ShortcutRootStateAliasMutationBlocked},
 				shortcutRootEventAliasRenameAmbiguous:    {ShortcutRootStateRenameAmbiguous},
 			},

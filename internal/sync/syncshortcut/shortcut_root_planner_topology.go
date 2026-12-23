@@ -244,6 +244,7 @@ func ShortcutRootCompleteOmissionKeepsState(state ShortcutRootState) bool {
 		ShortcutRootStateTargetUnavailable,
 		ShortcutRootStateLocalRootUnavailable,
 		ShortcutRootStateBlockedPath,
+		ShortcutRootStateOwnFolderLeaving,
 		ShortcutRootStateRenameAmbiguous,
 		ShortcutRootStateAliasMutationBlocked,
 		ShortcutRootStateDuplicateTarget:
@@ -357,6 +358,7 @@ func shortcutRootParticipatesInDuplicateTargetCheck(record *ShortcutRootRecord) 
 		ShortcutRootStateTargetUnavailable,
 		ShortcutRootStateLocalRootUnavailable,
 		ShortcutRootStateBlockedPath,
+		ShortcutRootStateOwnFolderLeaving,
 		ShortcutRootStateRenameAmbiguous,
 		ShortcutRootStateAliasMutationBlocked,
 		ShortcutRootStateRemovedFinalDrain,

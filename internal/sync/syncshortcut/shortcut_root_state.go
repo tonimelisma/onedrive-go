@@ -25,6 +25,7 @@ const (
 	ShortcutRootStateRemovedChildCleanupPending ShortcutRootState = "removed_child_cleanup_pending"
 	ShortcutRootStateSamePathReplacementWaiting ShortcutRootState = "same_path_replacement_waiting"
 	ShortcutRootStateDuplicateTarget            ShortcutRootState = "duplicate_target"
+	ShortcutRootStateOwnFolderLeaving           ShortcutRootState = "own_folder_leaving"
 )
 
 // ShortcutRootRecord is the persisted parent namespace truth for one shortcut
