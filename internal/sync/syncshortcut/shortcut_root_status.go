@@ -329,6 +329,7 @@ func shortcutRootLifecycleMetadataTable() map[ShortcutRootState]shortcutRootLife
 			},
 			protectsPath: true,
 			transitions: map[shortcutRootLifecycleEvent][]ShortcutRootState{
+				shortcutRootEventRemoteUpsert:               {ShortcutRootStateActive},
 				shortcutRootEventProjectionCleanupFailed:    {ShortcutRootStateRemovedCleanupBlocked},
 				shortcutRootEventProjectionCleanupSucceeded: {ShortcutRootStateRemovedChildCleanupPending},
 				shortcutRootEventProjectionNotEmpty:         shortcutRootFinalDrainStates(),

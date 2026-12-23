@@ -406,6 +406,49 @@ func TestPlanShortcutProjectionMoveResultKeepsSideEffectsOutOfDecision(t *testin
 	assert.Equal(t, uint64(9), moved.Next.LocalRootIdentity.Device)
 }
 
+// A removed shared folder restored on OneDrive while its local copy is being
+// taken away is active again, whether or not its local folder is already gone.
+// The missing folder is made again and never read as the user's delete, which
+// would delete the restored shortcut on OneDrive.
+//
+// Validates: R-2.4.8
+func TestPlanShortcutRootTopology_ARestoredFolderIsActiveWhileItsReleaseIsPending(t *testing.T) {
+	t.Parallel()
+
+	for _, state := range []ShortcutRootState{ShortcutRootStateRemovedReleasePending, ShortcutRootStateRemovedCleanupBlocked} {
+		t.Run(string(state), func(t *testing.T) {
+			t.Parallel()
+
+			plan := PlanShortcutRootTopology([]ShortcutRootRecord{{
+				NamespaceID:       "parent",
+				BindingItemID:     "binding-1",
+				RelativeLocalPath: "Shared/Docs",
+				LocalAlias:        "Docs",
+				RemoteDriveID:     driveid.New("drive-1"),
+				RemoteItemID:      "target-1",
+				RemoteIsFolder:    true,
+				LocalRootIdentity: &synctree.FileIdentity{Device: 1, Inode: 2},
+				State:             state,
+			}}, ShortcutTopologyBatch{
+				NamespaceID: "parent",
+				Kind:        ShortcutTopologyObservationIncremental,
+				Upserts: []ShortcutBindingUpsert{{
+					BindingItemID: "binding-1", RelativeLocalPath: "Shared/Docs", LocalAlias: "Docs",
+					RemoteDriveID: "drive-1", RemoteItemID: "target-1", RemoteIsFolder: true,
+				}},
+			})
+
+			require.Len(t, plan.Records, 1)
+			assert.Equal(t, ShortcutRootStateActive, plan.Records[0].State)
+			assert.Empty(t, plan.Records[0].BlockedDetail)
+			local := PlanShortcutRootLocalObservation(&plan.Records[0], &ShortcutRootLocalObservation{
+				RelativePath: "Shared/Docs", RelativePathOK: true,
+			})
+			assert.Equal(t, ShortcutRootLocalMaterializeRoot, local.Action)
+		})
+	}
+}
+
 // Validates: R-2.4.8, R-2.4.10
 func TestPlannedShortcutRootTransitionPreservesStateOnIllegalEdge(t *testing.T) {
 	t.Parallel()
