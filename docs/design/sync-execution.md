@@ -946,7 +946,9 @@ failed, and the file is at its name with its content
 `TestDetachRegularFile_ANameTakenAtTheDestinationIsNotReplaced`). A
 cross-filesystem move copies through the verified descriptor and re-checks
 the stamp after the copy, discarding a copy a concurrent write may have torn
-(`TestDetachRegularFile_CopiesAcrossFilesystems`). That copy is made durable
+(`TestDetachRegularFile_CopiesAcrossFilesystems`). The copy has the file's
+permissions and modification time, so a file put back by hand is the one it was
+(`TestDetachRegularFile_ACopyKeepsTheFilesModeAndTime`). That copy is made durable
 before the set-aside original is unlinked: the temporary `.copy-*` sibling is
 created exclusively, fsynced, renamed to `item`, and the entry directory is
 fsynced too (`copyThroughDescriptor`, through the `rootOps.syncDirFile` seam),

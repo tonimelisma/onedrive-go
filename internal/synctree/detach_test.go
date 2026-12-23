@@ -878,3 +878,33 @@ func TestIsDetachArtifactName(t *testing.T) {
 	assert.False(t, IsDetachArtifactName(".onedrive-go.abc.partial"), "a download partial is a different artifact")
 	assert.False(t, IsDetachArtifactName("notes.detach"))
 }
+
+// A file taken or copied out to another filesystem keeps its permissions and
+// its modification time, as one that is renamed or linked out does: put back
+// by hand, it is the file it was.
+//
+// Validates: R-6.4.8, R-6.4.9
+func TestDetachRegularFile_ACopyKeepsTheFilesModeAndTime(t *testing.T) {
+	t.Parallel()
+
+	for _, operation := range []string{opDetach, opPreserve} {
+		t.Run(operation, func(t *testing.T) {
+			t.Parallel()
+
+			root, dir := newDetachTree(t)
+			acrossFilesystems(root)
+			source := filepath.Join(dir, "docs", "a.txt")
+			modified := time.Date(2019, 5, 4, 3, 2, 1, 123456000, time.UTC)
+			require.NoError(t, os.Chmod(source, 0o754)) //nolint:gosec // a mode of its own, which the copy must keep
+			require.NoError(t, os.Chtimes(source, modified, modified))
+			dest := filepath.Join(t.TempDir(), "item")
+
+			require.NoError(t, detachOrPreserve(root, operation, nil, dest))
+
+			kept, err := os.Lstat(dest)
+			require.NoError(t, err)
+			assert.Equal(t, os.FileMode(0o754), kept.Mode().Perm())
+			assert.True(t, modified.Equal(kept.ModTime()), "modified %s", kept.ModTime())
+		})
+	}
+}
