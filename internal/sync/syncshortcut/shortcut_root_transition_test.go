@@ -203,12 +203,12 @@ func TestPlanMissingMaterializedShortcutRootChoosesAliasEffect(t *testing.T) {
 	}
 
 	deletePlan := planMissingMaterializedShortcutRoot(&record, "Shared/Docs", nil)
-	assert.Equal(t, ShortcutRootLocalDropRecord, deletePlan.Action)
+	assert.Equal(t, ShortcutRootLocalDeleteAlias, deletePlan.Action)
 	assert.Equal(t, ShortcutAliasMutationDelete, deletePlan.Mutation.Kind)
 	assert.Equal(t, "binding-1", deletePlan.Mutation.BindingItemID)
 
 	renamePlan := planMissingMaterializedShortcutRoot(&record, "Shared/Docs", []string{"Shared/Renamed"})
-	assert.Equal(t, ShortcutRootLocalMutateAlias, renamePlan.Action)
+	assert.Equal(t, ShortcutRootLocalRenameAlias, renamePlan.Action)
 	assert.Equal(t, ShortcutAliasMutationRename, renamePlan.Mutation.Kind)
 	assert.Equal(t, "Shared/Renamed", renamePlan.Mutation.RelativeLocalPath)
 	assert.Equal(t, "Renamed", renamePlan.Mutation.LocalAlias)
@@ -255,6 +255,7 @@ func allShortcutRootLifecycleEventsForTest() []shortcutRootLifecycleEvent {
 		shortcutRootEventProjectionNotEmpty,
 		shortcutRootEventDuplicateTargetDetected,
 		shortcutRootEventDuplicateTargetResolved,
+		shortcutRootEventLocalCopyDeleted,
 	}
 }
 
@@ -295,7 +296,6 @@ func TestPlanMissingMaterializedShortcutRootCandidatesOwnsCandidateFailure(t *te
 	plan := PlanMissingMaterializedShortcutRootObservation(&record, &observation)
 
 	assert.Equal(t, ShortcutRootLocalKeepRecord, plan.Action)
-	assert.True(t, plan.Keep)
 	assert.True(t, plan.Changed)
 	assert.Equal(t, ShortcutRootStateLocalRootUnavailable, plan.Next.State)
 	assert.Contains(t, plan.Next.BlockedDetail, "read alias parent denied")
@@ -319,8 +319,7 @@ func TestPlanMissingAliasMutationResultsKeepSideEffectsOutOfDecision(t *testing.
 	assert.Contains(t, deleteFailed.Next.BlockedDetail, "delete denied")
 
 	deleteSucceeded := PlanMissingAliasDeleteResult(&record, nil)
-	assert.Equal(t, ShortcutRootLocalDropRecord, deleteSucceeded.Action)
-	assert.False(t, deleteSucceeded.Keep)
+	assert.Equal(t, ShortcutRootStateRemovedChildCleanupPending, deleteSucceeded.Next.State)
 	assert.True(t, deleteSucceeded.Changed)
 
 	renameFailed := PlanMissingAliasRenameResult(&record, "Shared/Renamed", ShortcutRootLocalResult{
@@ -359,7 +358,6 @@ func TestPlanShortcutRootMaterializeResultKeepsSideEffectsOutOfDecision(t *testi
 		Err: synctree.ErrUnsafePath,
 	})
 	assert.Equal(t, ShortcutRootStateBlockedPath, createFailed.Next.State)
-	assert.True(t, createFailed.Keep)
 
 	identityFailed := PlanShortcutRootMaterializeResult(&unavailableRecord, ShortcutRootLocalResult{
 		IdentityErr: errors.New("permission denied"),
@@ -683,4 +681,50 @@ func shortcutChildRunModeForRoot(state ShortcutRootState) ShortcutChildRunMode {
 		return ""
 	}
 	return metadata.runMode
+}
+
+// The user deletes the local copy of a removed shared folder instead of
+// letting its last changes sync, while another of the same name waits. The
+// old one is still cleaned up, and the new one takes the path.
+//
+// Validates: R-2.4.8
+func TestPlanRetiringShortcutRoot_ADeletedLocalCopyIsCleanedUpAndItsReplacementStarts(t *testing.T) {
+	t.Parallel()
+
+	record := ShortcutRootRecord{
+		NamespaceID: "personal:owner@example.com", BindingItemID: "old", RelativeLocalPath: "Docs", LocalAlias: "Docs",
+		State: ShortcutRootStateSamePathReplacementWaiting, ProtectedPaths: []string{"Docs"},
+		Waiting: &ShortcutRootReplacement{BindingItemID: "new", RelativeLocalPath: "Docs", LocalAlias: "Docs"},
+	}
+
+	records, changed := PlanRetiringShortcutRoot(&record, &ShortcutRootLocalObservation{RelativePath: "Docs", RelativePathOK: true})
+
+	assert.True(t, changed)
+	require.Len(t, records, 2)
+	assert.Equal(t, "old", records[0].BindingItemID)
+	assert.Equal(t, ShortcutRootStateRemovedChildCleanupPending, records[0].State)
+	assert.Nil(t, records[0].Waiting)
+	assert.Equal(t, "new", records[1].BindingItemID)
+	assert.Equal(t, ShortcutRootStateActive, records[1].State)
+}
+
+// OneDrive's change list reports the shortcut this client deleted. The shared
+// folder already waits for its cleanup, and stays as it is.
+//
+// Validates: R-2.4.8
+func TestPlanShortcutRootTopology_TheEchoOfADeleteChangesNoRemovedSharedFolder(t *testing.T) {
+	t.Parallel()
+
+	for _, state := range allShortcutRootStatesForTest() {
+		if !ShortcutRootCompleteOmissionKeepsState(state) {
+			continue
+		}
+		record := NormalizeShortcutRootRecord(&ShortcutRootRecord{
+			NamespaceID: "personal:owner@example.com", BindingItemID: "gone", RelativeLocalPath: "Docs", State: state,
+		})
+		byBinding := map[string]ShortcutRootRecord{"gone": record}
+
+		assert.False(t, applyShortcutRootRemoteDeletes(byBinding, []ShortcutBindingDelete{{BindingItemID: "gone"}}), "%s", state)
+		assert.Equal(t, record, byBinding["gone"], "%s", state)
+	}
 }

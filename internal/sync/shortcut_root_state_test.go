@@ -258,7 +258,7 @@ func TestEngine_ReconcileRemovedFinalDrainMissingLocalAliasReleasesWithoutRemote
 	assert.True(t, changed)
 	roots, err := eng.baseline.ListShortcutRoots(t.Context())
 	require.NoError(t, err)
-	assert.Empty(t, roots)
+	assertSharedFolderAwaitsCleanup(t, eng, roots)
 }
 
 // Validates: R-2.4.8
@@ -338,7 +338,7 @@ func TestEngine_ReconcileMissingLocalAliasDeleteReleasesParentShortcutRoot(t *te
 	assert.Equal(t, "binding-1", deleted.itemID)
 	roots, err := eng.baseline.ListShortcutRoots(t.Context())
 	require.NoError(t, err)
-	assert.Empty(t, roots)
+	assertSharedFolderAwaitsCleanup(t, eng, roots)
 }
 
 // Validates: R-2.4.8
@@ -383,7 +383,7 @@ func TestEngine_ReconcileMissingAliasIgnoresMissingHistoricalProtectedPathBefore
 	assert.Equal(t, "binding-1", deleted.itemID)
 	roots, err := eng.baseline.ListShortcutRoots(t.Context())
 	require.NoError(t, err)
-	assert.Empty(t, roots)
+	assertSharedFolderAwaitsCleanup(t, eng, roots)
 }
 
 // Validates: R-2.4.8
@@ -1041,4 +1041,27 @@ func TestEngine_ShortcutTheFiltersExcludeIsNotReadAsTheAliasDeleted(t *testing.T
 			assert.Equal(t, syncshortcut.ShortcutRootStateActive, roots[0].State)
 		})
 	}
+}
+
+// assertSharedFolderAwaitsCleanup asserts that the one shared folder left in
+// roots is gone here but for its sync data, which is published for cleanup and
+// forgotten once that is done; its path is free.
+func assertSharedFolderAwaitsCleanup(t *testing.T, eng *testEngine, roots []syncshortcut.ShortcutRootRecord) {
+	t.Helper()
+
+	require.Len(t, roots, 1, "its sync data still has to be cleaned up")
+	assert.Equal(t, syncshortcut.ShortcutRootStateRemovedChildCleanupPending, roots[0].State)
+	assert.Empty(t, roots[0].ProtectedPaths)
+	assert.Nil(t, roots[0].LocalRootIdentity)
+	work, err := eng.shortcutRoots().publishChildWork(t.Context())
+	require.NoError(t, err)
+	assert.Empty(t, work.RunCommands)
+	require.Len(t, work.CleanupCommands, 1)
+
+	_, err = eng.ShortcutChildAckHandle().AcknowledgeChildArtifactsPurged(t.Context(),
+		syncshortcut.ShortcutChildArtifactCleanupAck{Ref: work.CleanupCommands[0].AckRef})
+	require.NoError(t, err)
+	left, err := eng.baseline.ListShortcutRoots(t.Context())
+	require.NoError(t, err)
+	assert.Empty(t, left)
 }

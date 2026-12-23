@@ -44,7 +44,9 @@ func applyShortcutRootRemoteDeletes(
 	changed := false
 	for i := range deletes {
 		record, ok := byBinding[deletes[i].BindingItemID]
-		if !ok {
+		// One already on its way out is told again: by a change list read twice,
+		// or as the echo of this client's own delete.
+		if !ok || ShortcutRootCompleteOmissionKeepsState(record.State) {
 			continue
 		}
 		next := plannedShortcutRootTransition(&record,

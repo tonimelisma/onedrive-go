@@ -76,12 +76,15 @@ func TestEngine_AShortcutRecordedDuringAReconciliationIsKept(t *testing.T) {
 	assert.True(t, changed)
 	roots, err := eng.baseline.ListShortcutRoots(t.Context())
 	require.NoError(t, err)
-	require.Len(t, roots, 1, "the deleted shortcut is forgotten and the new one is not")
-	assert.Equal(t, "new", roots[0].BindingItemID)
+	require.Len(t, roots, 2)
+	assert.Equal(t, "gone", roots[0].BindingItemID)
+	assert.Equal(t, syncshortcut.ShortcutRootStateRemovedChildCleanupPending, roots[0].State)
+	assert.Equal(t, "new", roots[1].BindingItemID)
+	assert.Equal(t, syncshortcut.ShortcutRootStateActive, roots[1].State)
 }
 
 // A stop between the delete on OneDrive and its record leaves the record as it
-// was; the next pass asks again, is told the shortcut is gone, and forgets it.
+// was; the next pass asks again, is told the shortcut is gone, and cleans up.
 //
 // Validates: R-2.4.8
 func TestEngine_AnAliasDeleteThatWasNotRecordedIsFinishedNextTime(t *testing.T) {
@@ -105,7 +108,7 @@ func TestEngine_AnAliasDeleteThatWasNotRecordedIsFinishedNextTime(t *testing.T) 
 	assert.True(t, changed)
 	roots, err := eng.baseline.ListShortcutRoots(t.Context())
 	require.NoError(t, err)
-	assert.Empty(t, roots)
+	assertSharedFolderAwaitsCleanup(t, eng, roots)
 }
 
 // Two goroutines publish the child work. The one that read it first may hand

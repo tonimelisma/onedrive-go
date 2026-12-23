@@ -12,18 +12,21 @@ func planShortcutRootCleanupBlocked(record *ShortcutRootRecord, err error) Short
 	)
 }
 
-func planShortcutRootChildCleanupPending(record *ShortcutRootRecord) ShortcutRootRecord {
-	normalized := NormalizeShortcutRootRecord(record)
-	normalized = plannedShortcutRootTransition(&normalized,
-		shortcutRootEventProjectionCleanupSucceeded,
-		ShortcutRootStateRemovedChildCleanupPending,
-		"",
-	)
-	normalized.BlockedDetail = ""
-	normalized.ProtectedPaths = nil
-	normalized.LocalRootIdentity = nil
-	normalized.Waiting = nil
-	return normalized
+// planShortcutRootGone is the next records of a shared folder that event
+// leaves without a local folder of its own: its sync data waits for its
+// cleanup, its path is free, and a same-path replacement it held back takes
+// its place.
+func planShortcutRootGone(record *ShortcutRootRecord, event shortcutRootLifecycleEvent) []ShortcutRootRecord {
+	next := plannedShortcutRootTransition(record, event, ShortcutRootStateRemovedChildCleanupPending, "")
+	next.ProtectedPaths = nil
+	next.LocalRootIdentity = nil
+	next.Waiting = nil
+	records := []ShortcutRootRecord{next}
+	if record.Waiting != nil {
+		records = append(records, shortcutRootRecordFromReplacement(record.NamespaceID, *record.Waiting))
+	}
+
+	return records
 }
 
 // PlanExcludedRetiringShortcutRoot is the next records of a removed shortcut
@@ -40,22 +43,8 @@ func PlanExcludedRetiringShortcutRoot(record *ShortcutRootRecord) ([]ShortcutRoo
 	if !shortcutRootStateAwaitsFinalDrainAck(normalized.State) || normalized.State == ShortcutRootStateRemovedCleanupBlocked {
 		return []ShortcutRootRecord{normalized}, false
 	}
-	waiting := normalized.Waiting
-	next := plannedShortcutRootTransition(&normalized,
-		shortcutRootEventExcludedFinalDrainSkipped,
-		ShortcutRootStateRemovedChildCleanupPending,
-		"",
-	)
-	next.BlockedDetail = ""
-	next.ProtectedPaths = nil
-	next.LocalRootIdentity = nil
-	next.Waiting = nil
-	records := []ShortcutRootRecord{next}
-	if waiting != nil {
-		records = append(records, shortcutRootRecordFromReplacement(normalized.NamespaceID, *waiting))
-	}
 
-	return records, true
+	return planShortcutRootGone(&normalized, shortcutRootEventExcludedFinalDrainSkipped), true
 }
 
 // planShortcutRootFinalDrainAgain sends a released alias root that still holds
@@ -106,13 +95,8 @@ func PlanShortcutRootReleaseCleanup(
 			Changed: !shortcutRootRecordsEqual(&normalized, &next),
 		}
 	}
-	cleanupPending := planShortcutRootChildCleanupPending(&normalized)
-	nextRecords := []ShortcutRootRecord{cleanupPending}
-	if normalized.Waiting != nil {
-		nextRecords = append(nextRecords, shortcutRootRecordFromReplacement(normalized.NamespaceID, *normalized.Waiting))
-	}
 	return shortcutRootReleaseCleanupPlan{
-		Records: nextRecords,
+		Records: planShortcutRootGone(&normalized, shortcutRootEventProjectionCleanupSucceeded),
 		Changed: true,
 	}
 }
