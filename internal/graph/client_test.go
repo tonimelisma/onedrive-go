@@ -737,12 +737,11 @@ func TestClassifyStatus(t *testing.T) {
 }
 
 func TestNewClient_Defaults(t *testing.T) {
-	// A nil logger and an empty user agent get defaults, not a panic.
+	// An empty user agent gets the default one.
 	httpClient := &http.Client{}
-	c, err := NewClient("http://localhost", httpClient, staticToken("tok"), nil, "")
+	c, err := NewClient("http://localhost", httpClient, staticToken("tok"), slog.New(slog.DiscardHandler), "")
 	require.NoError(t, err)
 	assert.Same(t, httpClient, c.httpClient)
-	assert.NotNil(t, c.logger)
 	assert.Equal(t, UserAgent(""), c.userAgent)
 }
 

@@ -70,7 +70,7 @@ func InteractiveTransferClient(logger *slog.Logger, notices *retry.Notices, jitt
 			Inner:   perf.RoundTripper{Inner: transferTransport()},
 			Policy:  retry.TransportPolicy(),
 			Jitter:  jitter,
-			Logger:  normalizeLogger(logger),
+			Logger:  logger,
 			Notices: notices,
 		},
 	}
@@ -113,19 +113,11 @@ func retryingMetadataClient(
 			Inner:        perf.RoundTripper{Inner: metadataTransport()},
 			Policy:       retry.TransportPolicy(),
 			Jitter:       jitter,
-			Logger:       normalizeLogger(logger),
+			Logger:       logger,
 			ThrottleGate: gate,
 			Notices:      notices,
 		},
 	}
-}
-
-func normalizeLogger(logger *slog.Logger) *slog.Logger {
-	if logger == nil {
-		return slog.Default()
-	}
-
-	return logger
 }
 
 func metadataTransport() *http.Transport {

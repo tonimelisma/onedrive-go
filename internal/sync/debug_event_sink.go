@@ -26,10 +26,6 @@ func newDebugEventFileSink(path string, logger *slog.Logger) (*debugEventFileSin
 	if path == "" {
 		return nil, errors.New("debug event path is empty")
 	}
-	if logger == nil {
-		logger = slog.Default()
-	}
-
 	file, err := localpath.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, debugEventFilePerm)
 	if err != nil {
 		return nil, fmt.Errorf("open debug event file: %w", err)

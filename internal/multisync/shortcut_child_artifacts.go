@@ -143,20 +143,13 @@ func newShortcutChildArtifactCleanupExecutor(logger *slog.Logger, dataDir string
 			if err != nil {
 				return fmt.Errorf("delete upload sessions: %w", err)
 			}
-			if deleted > 0 && logger != nil {
+			if deleted > 0 {
 				logger.Debug("discarded a removed shortcut's unfinished uploads",
 					slog.String("mount_id", childMountID), slog.Int("deleted", deleted))
 			}
 			return nil
 		},
 	}
-}
-
-func (o *Orchestrator) childArtifactCleanupExecutor() shortcutChildArtifactCleanupExecutor {
-	if o.artifactCleanup.remove == nil {
-		return shortcutChildArtifactCleanupExecutor{}
-	}
-	return o.artifactCleanup
 }
 
 func shortcutChildArtifactCleanups(
@@ -232,7 +225,7 @@ func (o *Orchestrator) purgeAndAcknowledgeShortcutChildArtifacts(
 		scope := shortcutChildArtifactScope{mountID: cleanup.mountID, localRoot: cleanup.localRoot}
 		o.debugArtifactCleanup("cleaning up a removed shortcut", cleanup,
 			slog.String("source", string(source)))
-		if err := o.childArtifactCleanupExecutor().purge(ctx, scope); err != nil {
+		if err := o.artifactCleanup.purge(ctx, scope); err != nil {
 			o.debugArtifactCleanup("a removed shortcut was not cleaned up; the next pass tries again", cleanup,
 				slog.Any("error", err))
 			errs = append(errs, fmt.Errorf("removed shortcut %s: %w", cleanup.localRoot, err))
@@ -392,7 +385,7 @@ func (e shortcutChildArtifactCleanupExecutor) handOverShortcutChildTrash(childMo
 	if err != nil {
 		return fmt.Errorf("hand its trash over to the drive's trash: %w", err)
 	}
-	if moved > 0 && e.logger != nil {
+	if moved > 0 {
 		e.logger.Info("handed a shortcut child's trash over to its drive's trash",
 			slog.String("mount_id", childMountID), slog.Int("entries", moved))
 	}
@@ -435,8 +428,8 @@ func (e shortcutChildArtifactCleanupExecutor) purge(
 	if !config.IsChildMountID(childMountID) {
 		return nil
 	}
-	if configErr := e.requireConfigured(); configErr != nil {
-		return configErr
+	if dirErr := e.requireDataDir(); dirErr != nil {
+		return dirErr
 	}
 
 	statePath := config.MountStatePathForDataDir(e.dataDir, childMountID)
@@ -487,27 +480,18 @@ func (e shortcutChildArtifactCleanupExecutor) purge(
 		return cleanupErr
 	}
 
-	if e.logger != nil {
-		e.logger.Info("purged shortcut child state artifacts",
-			slog.String("mount_id", childMountID),
-		)
-	}
+	e.logger.Info("purged shortcut child state artifacts",
+		slog.String("mount_id", childMountID),
+	)
 	return nil
 }
 
-func (e shortcutChildArtifactCleanupExecutor) requireConfigured() error {
+func (e shortcutChildArtifactCleanupExecutor) requireDataDir() error {
 	if strings.TrimSpace(e.dataDir) == "" {
 		return classifiedShortcutChildCleanupError(
 			shortcutChildArtifactCleanupSetupFailure,
 			"configure cleanup executor",
 			errors.New("cleanup executor data dir is not configured"),
-		)
-	}
-	if e.remove == nil || e.deleteUploadSessions == nil {
-		return classifiedShortcutChildCleanupError(
-			shortcutChildArtifactCleanupSetupFailure,
-			"configure cleanup executor",
-			errors.New("cleanup executor is not configured"),
 		)
 	}
 	return nil

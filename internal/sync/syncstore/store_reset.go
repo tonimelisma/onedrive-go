@@ -16,11 +16,9 @@ import (
 // fresh canonical store in place. The caller holds the store's offline-change
 // lock (LockDriveForOfflineChange).
 func ResetStateDB(ctx context.Context, dbPath string, logger *slog.Logger) error {
-	if logger != nil {
-		logger.Info("resetting sync state DB",
-			slog.String("db_path", dbPath),
-		)
-	}
+	logger.Info("resetting sync state DB",
+		slog.String("db_path", dbPath),
+	)
 
 	if err := RemoveStateDBFiles(dbPath); err != nil {
 		return err
@@ -174,11 +172,9 @@ func hasSQLiteHeader(dbPath string) (_ bool, err error) {
 // delete-safety hold still guards whatever that folder turns out to lack. The
 // caller holds the store's offline-change lock (LockDriveForOfflineChange).
 func RebindSyncRoot(ctx context.Context, dbPath string, logger *slog.Logger) (err error) {
-	if logger != nil {
-		logger.Info("clearing recorded sync folder identity",
-			slog.String("db_path", dbPath),
-		)
-	}
+	logger.Info("clearing recorded sync folder identity",
+		slog.String("db_path", dbPath),
+	)
 
 	store, err := NewSyncStore(ctx, dbPath, logger)
 	if err != nil {
@@ -210,12 +206,10 @@ func RebindSyncRoot(ctx context.Context, dbPath string, logger *slog.Logger) (er
 // folder holds content on the sync folder's disk: forgetting the record of an
 // empty folder would make a disk that is not mounted read as deletes.
 func ForgetMountBoundary(ctx context.Context, dbPath string, path string, logger *slog.Logger) (_ bool, err error) {
-	if logger != nil {
-		logger.Info("forgetting recorded mount point",
-			slog.String("db_path", dbPath),
-			slog.String("path", path),
-		)
-	}
+	logger.Info("forgetting recorded mount point",
+		slog.String("db_path", dbPath),
+		slog.String("path", path),
+	)
 
 	store, err := NewSyncStore(ctx, dbPath, logger)
 	if err != nil {

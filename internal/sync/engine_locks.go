@@ -121,10 +121,8 @@ func acquireEngineLocks(cfg *engineInputs) (engineLocks, error) {
 		return engineLocks{}, errors.Join(refuseErr, locks.release())
 	}
 
-	if cfg.Logger != nil {
-		cfg.Logger.Debug("locked the sync folder and its state",
-			slog.String("sync_root", cfg.SyncRoot), slog.String("db_path", cfg.DBPath))
-	}
+	cfg.Logger.Debug("locked the sync folder and its state",
+		slog.String("sync_root", cfg.SyncRoot), slog.String("db_path", cfg.DBPath))
 
 	return locks, nil
 }
@@ -248,14 +246,12 @@ func lockDataDirFile(
 		closeErr := file.Close()
 		return nil, errors.Join(fmt.Errorf("%w: %s", target.inUse, target.name), closeErr)
 	case filelock.IsUnsupported(lockErr):
-		if logger != nil {
-			logger.Warn("onedrive-go cannot lock its data folder, so it cannot stop a second sync from using this "+
-				target.noun+" at the same time; make sure only one sync runs here",
-				slog.String("path", target.name),
-				slog.String("lock", path),
-				slog.Any("error", lockErr),
-			)
-		}
+		logger.Warn("onedrive-go cannot lock its data folder, so it cannot stop a second sync from using this "+
+			target.noun+" at the same time; make sure only one sync runs here",
+			slog.String("path", target.name),
+			slog.String("lock", path),
+			slog.Any("error", lockErr),
+		)
 		return &dataDirLock{file: file}, nil
 	default:
 		closeErr := file.Close()
@@ -363,10 +359,6 @@ const macOSCloudStorageDir = "Library/CloudStorage"
 // warnAboutForeignSyncClients warns once per engine start when the sync root
 // looks managed by another sync client.
 func warnAboutForeignSyncClients(root string, logger *slog.Logger) {
-	if logger == nil {
-		return
-	}
-
 	var found []string
 	for _, marker := range foreignSyncClientMarkers() {
 		if _, err := localpath.Lstat(filepath.Join(root, marker)); err == nil {
@@ -395,7 +387,7 @@ func releaseEngineLocksOnStartupFailure(logger *slog.Logger, locks engineLocks, 
 	if *ownedByEngine {
 		return
 	}
-	if err := locks.release(); err != nil && logger != nil {
+	if err := locks.release(); err != nil {
 		logger.Debug("release engine locks after startup failure", slog.Any("error", err))
 	}
 }

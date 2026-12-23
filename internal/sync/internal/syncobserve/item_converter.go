@@ -213,13 +213,11 @@ func (c *itemConverter) enrichSparseParentRefs(ctx context.Context, items []grap
 		itemDriveID := c.resolveItemDriveID(item)
 		enriched, err := c.Items.GetItem(ctx, itemDriveID, item.ID)
 		if err != nil {
-			if c.Logger != nil {
-				c.Logger.Debug("sparse remote item parent enrich failed",
-					slog.String("item_id", item.ID),
-					slog.String("drive_id", itemDriveID.String()),
-					slog.Any("error", err),
-				)
-			}
+			c.Logger.Debug("sparse remote item parent enrich failed",
+				slog.String("item_id", item.ID),
+				slog.String("drive_id", itemDriveID.String()),
+				slog.Any("error", err),
+			)
 			if c.sparseEnrichFailed == nil {
 				c.sparseEnrichFailed = make(map[string]error)
 			}
@@ -413,12 +411,10 @@ func (c *itemConverter) readAncestor(ctx context.Context, parentID string, paren
 		return nil, false
 	}
 	c.carryAncestor(ancestor)
-	if c.Logger != nil {
-		c.Logger.Debug("read a missing parent folder by its ID",
-			slog.String("item_id", ancestor.ID),
-			slog.String("name", ancestor.Name),
-			slog.String("parent_id", ancestor.ParentID))
-	}
+	c.Logger.Debug("read a missing parent folder by its ID",
+		slog.String("item_id", ancestor.ID),
+		slog.String("name", ancestor.Name),
+		slog.String("parent_id", ancestor.ParentID))
 
 	return ancestor, true
 }
@@ -447,10 +443,6 @@ func (c *itemConverter) recordAncestorFetchFailure(parentID string, parentDriveI
 			c.unreachableParents = make(map[string]struct{})
 		}
 		c.unreachableParents[parentID] = struct{}{}
-	}
-
-	if c.Logger == nil {
-		return
 	}
 
 	errText := "empty item"

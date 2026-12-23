@@ -197,12 +197,10 @@ func startControlSocketServer(ctx context.Context, cfg *controlServerConfig) (*c
 			reportControlServeEnd(logger, path, cfg.fatal, serveErr)
 		}
 	}()
-	if logger != nil {
-		logger.Debug("control channel listening; this process owns the sync",
-			slog.String("path", path),
-			slog.Bool("replaced_leftover_socket", leftoverErr == nil),
-		)
-	}
+	logger.Debug("control channel listening; this process owns the sync",
+		slog.String("path", path),
+		slog.Bool("replaced_leftover_socket", leftoverErr == nil),
+	)
 
 	return control, nil
 }
@@ -216,7 +214,7 @@ func startControlSocketServer(ctx context.Context, cfg *controlServerConfig) (*c
 //
 // net/http recovers a handler's panic per connection and reports it, with
 // its stack, through ErrorLog; without one it would write to the standard
-// log package, past slog and the log file. A nil logger keeps that default.
+// log package, past slog and the log file.
 func newControlHTTPServer(handler http.Handler, timeouts controlTimeouts, logger *slog.Logger) *http.Server {
 	server := &http.Server{
 		Handler:           handler,
@@ -226,9 +224,7 @@ func newControlHTTPServer(handler http.Handler, timeouts controlTimeouts, logger
 		IdleTimeout:       timeouts.idle,
 		MaxHeaderBytes:    maxControlHeaderBytes,
 	}
-	if logger != nil {
-		server.ErrorLog = slog.NewLogLogger(logger.Handler(), slog.LevelError)
-	}
+	server.ErrorLog = slog.NewLogLogger(logger.Handler(), slog.LevelError)
 
 	return server
 }
@@ -391,18 +387,16 @@ func (s *controlSocketServer) Close(ctx context.Context) error {
 		err = errors.Join(err, lockErr)
 	}
 
-	if dirErr := removeEmptyRuntimeSocketDir(s.path); dirErr != nil && s.logger != nil {
+	if dirErr := removeEmptyRuntimeSocketDir(s.path); dirErr != nil {
 		s.logger.Debug("remove empty control socket runtime directory",
 			slog.String("path", filepath.Dir(s.path)),
 			slog.Any("error", dirErr),
 		)
 	}
-	if s.logger != nil {
-		s.logger.Debug("control channel closed; this process no longer owns the sync",
-			slog.String("path", s.path),
-			slog.Bool("clean", err == nil),
-		)
-	}
+	s.logger.Debug("control channel closed; this process no longer owns the sync",
+		slog.String("path", s.path),
+		slog.Bool("clean", err == nil),
+	)
 
 	return err
 }

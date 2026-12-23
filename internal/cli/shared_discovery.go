@@ -320,10 +320,6 @@ func enrichSharedTarget(
 		return
 	}
 
-	if target.RemoteDriveID == "" || target.RemoteItemID == "" {
-		return
-	}
-
 	enriched, err := client.GetItem(ctx, driveid.New(target.RemoteDriveID), target.RemoteItemID)
 	if err != nil {
 		logger.Debug("could not enrich shared item identity",

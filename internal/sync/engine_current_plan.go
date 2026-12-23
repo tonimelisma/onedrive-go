@@ -755,7 +755,7 @@ func retryWorkKeysForActions(actions []syncdomain.Action) []syncdomain.RetryWork
 // condition (status, the watch condition summary, the one-shot summary line)
 // is the user-facing report.
 func logDeleteSafetyHold(logger *slog.Logger, held []syncdomain.HeldDelete) {
-	if logger == nil || len(held) == 0 {
+	if len(held) == 0 {
 		return
 	}
 	local, remote := countHeldDeletesBySide(held)

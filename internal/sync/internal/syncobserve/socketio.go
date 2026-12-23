@@ -107,10 +107,6 @@ func NewSocketIOWakeSourceWithOptions(
 	opts SocketIOWakeSourceOptions,
 ) *socketIOWakeSource {
 	logger := opts.Logger
-	if logger == nil {
-		logger = slog.Default()
-	}
-
 	dialFunc := opts.DialFunc
 	if dialFunc == nil {
 		dialFunc = websocket.Dial

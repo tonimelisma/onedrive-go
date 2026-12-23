@@ -74,9 +74,6 @@ func NewMountEngine(
 	if session == nil {
 		return nil, errors.New("sync: session is required")
 	}
-	if logger == nil {
-		logger = slog.Default()
-	}
 	if mountCfg == nil {
 		return nil, errors.New("sync: mount config is required")
 	}

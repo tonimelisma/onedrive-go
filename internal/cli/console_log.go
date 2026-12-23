@@ -211,9 +211,6 @@ func (h *consoleLogHandler) withTimestamps(now func() time.Time) slog.Handler {
 // withConsoleTimestamps stamps the human console lines of logger's handler,
 // leaving every other handler (the log file, journal output) as it is.
 func withConsoleTimestamps(logger *slog.Logger, now func() time.Time) *slog.Logger {
-	if logger == nil || now == nil {
-		return logger
-	}
 	stamper, ok := logger.Handler().(consoleTimestamper)
 	if !ok {
 		return logger

@@ -98,6 +98,7 @@ func TestPruneSupersedeStreaks_ForgetsActionsTheNewPlanLacks(t *testing.T) {
 	t.Parallel()
 
 	flow := &engineFlow{supersedeStreaks: make(map[string]int)}
+	flow.deps.logger = syncfixture.TestLogger(t)
 	kept := &syncdomain.ActionCompletion{ActionType: syncdomain.ActionUpload, Path: "kept.txt"}
 	dropped := &syncdomain.ActionCompletion{ActionType: syncdomain.ActionRemoteMove, OldPath: "a", Path: "b"}
 	flow.recordSupersede(kept)

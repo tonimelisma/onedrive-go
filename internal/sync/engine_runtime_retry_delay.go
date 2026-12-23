@@ -195,9 +195,6 @@ func (flow *engineFlow) recordSupersede(r *syncdomain.ActionCompletion) int {
 		reason = r.Err.Error()
 	}
 	logger := flow.deps.logger
-	if logger == nil {
-		return streak
-	}
 	logger.Debug("action superseded; replanning",
 		slog.String("action", r.ActionType.String()),
 		slog.String("path", r.Path),

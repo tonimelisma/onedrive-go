@@ -44,14 +44,9 @@ func NewSession(
 	kind string,
 	name string,
 	interval time.Duration,
-	parent *Collector,
 ) (*Session, context.Context) {
-	if logger == nil {
-		logger = slog.Default()
-	}
-
 	ctx, cancel := context.WithCancelCause(ctx)
-	collector := NewCollector(parent)
+	collector := NewCollector(nil)
 	session := &Session{
 		name:      name,
 		kind:      kind,
@@ -70,19 +65,10 @@ func NewSession(
 	return session, WithCollector(ctx, collector)
 }
 
-// Collector is the session's collector, nil for a nil session.
-func (s *Session) Collector() *Collector {
-	if s == nil {
-		return nil
-	}
-
-	return s.collector
-}
-
 // SetLogger makes logger the one the updates and the summary go to, once the
-// command's own logger exists. A nil logger is ignored.
+// command's own logger exists.
 func (s *Session) SetLogger(logger *slog.Logger) {
-	if s == nil || logger == nil {
+	if s == nil {
 		return
 	}
 
@@ -151,10 +137,6 @@ func (s *Session) log(message string) {
 func (s *Session) currentLogger() *slog.Logger {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-
-	if s.logger == nil {
-		return slog.Default()
-	}
 
 	return s.logger
 }

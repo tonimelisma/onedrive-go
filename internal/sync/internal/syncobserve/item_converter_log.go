@@ -57,7 +57,7 @@ func (c *itemConverter) logClassified(ev *syncdomain.RemoteItem, existing *syncd
 
 // logWindow closes a window with items in it.
 func (c *itemConverter) logWindow(msg string, items int) {
-	if c == nil || c.Logger == nil || items == 0 {
+	if c == nil || items == 0 {
 		return
 	}
 	w := &c.window
