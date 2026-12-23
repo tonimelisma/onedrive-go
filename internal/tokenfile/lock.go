@@ -139,6 +139,20 @@ func Install(ctx context.Context, pendingPath, tokenPath string) (undo func() er
 
 	var previous []byte
 	hadPrevious := false
+	putBack := func() error {
+		if !hadPrevious {
+			if delErr := Delete(tokenPath); delErr != nil && !errors.Is(delErr, ErrNotFound) {
+				return delErr
+			}
+
+			return nil
+		}
+		if writeErr := root.AtomicWrite(name, previous, FilePerms, DirPerms, ".token-*.tmp"); writeErr != nil {
+			return fmt.Errorf("tokenfile: restoring %s: %w", tokenPath, writeErr)
+		}
+
+		return nil
+	}
 	err = WithLock(ctx, tokenPath, func() error {
 		data, readErr := root.ReadFile(name)
 		switch {
@@ -151,7 +165,9 @@ func Install(ctx context.Context, pendingPath, tokenPath string) (undo func() er
 			return saveErr
 		}
 		if delErr := Delete(pendingPath); delErr != nil && !errors.Is(delErr, ErrNotFound) {
-			return delErr
+			// The caller gets no undo with an error: put the replaced
+			// sign-in back here.
+			return errors.Join(delErr, putBack())
 		}
 
 		return nil
@@ -161,19 +177,6 @@ func Install(ctx context.Context, pendingPath, tokenPath string) (undo func() er
 	}
 
 	return func() error {
-		return WithLock(context.WithoutCancel(ctx), tokenPath, func() error {
-			if !hadPrevious {
-				if delErr := Delete(tokenPath); delErr != nil && !errors.Is(delErr, ErrNotFound) {
-					return delErr
-				}
-
-				return nil
-			}
-			if writeErr := root.AtomicWrite(name, previous, FilePerms, DirPerms, ".token-*.tmp"); writeErr != nil {
-				return fmt.Errorf("tokenfile: restoring %s: %w", tokenPath, writeErr)
-			}
-
-			return nil
-		})
+		return WithLock(context.WithoutCancel(ctx), tokenPath, putBack)
 	}, nil
 }

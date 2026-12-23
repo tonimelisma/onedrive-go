@@ -782,6 +782,30 @@ func TestCreateFolder_EmptySuccessBodyReadsBackCreatedFolder(t *testing.T) {
 	assert.True(t, item.IsFolder)
 }
 
+// An answer that names no folder is read back like an empty one: a folder
+// without an ID was returned as created.
+//
+// Validates: R-6.7.33
+func TestCreateFolder_AnAnswerWithoutAnIDIsReadBack(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if r.Method == http.MethodPost {
+			w.WriteHeader(http.StatusCreated)
+			writeTestResponse(t, w, `{"name":"New Folder","folder":{}}`)
+			return
+		}
+		writeTestResponse(t, w, `{"id":"new-folder-id","name":"New Folder","parentReference":{"id":"parent","driveId":"d"},"folder":{}}`)
+	}))
+	defer srv.Close()
+	client := newTestClient(t, srv.URL)
+	client.policies.createFolderReadback = testRetryPolicy()
+
+	item, err := client.CreateFolder(t.Context(), driveid.New("d"), "parent", "New Folder")
+
+	require.NoError(t, err)
+	assert.Equal(t, "new-folder-id", item.ID)
+}
+
 func TestCreateFolder_EmptySuccessBodyReadbackFailure(t *testing.T) {
 	var listCalls atomic.Int32
 

@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/BurntSushi/toml"
 	"github.com/stretchr/testify/assert"
@@ -654,6 +655,27 @@ func TestDeleteDriveKeys_PausedUntilRoundTrip(t *testing.T) {
 	d = cfg.Drives[cid]
 	assert.Nil(t, d.Paused)
 	assert.Nil(t, d.PausedUntil)
+}
+
+// A quoted key is the same TOML key as the bare one. Taken for another, it
+// got a second line beside it, and the config no longer loaded.
+//
+// Validates: R-4.2.2
+func TestSetDrivePause_AQuotedKeyIsReplacedNotRepeated(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.toml")
+	cid := driveid.MustCanonicalID("personal:user@outlook.com")
+	require.NoError(t, os.WriteFile(path, []byte(
+		"[\"personal:user@outlook.com\"]\nsync_dir = \"~/OneDrive\"\n\"paused\" = false\n'paused_until' = \"2026-03-01T00:00:00Z\"\n"), 0o600))
+
+	require.NoError(t, SetDrivePause(t.Context(), path, cid, time.Time{}))
+
+	d := loadWrittenConfig(t, path).Drives[cid]
+	require.NotNil(t, d.Paused)
+	assert.True(t, *d.Paused)
+	assert.Nil(t, d.PausedUntil)
+
+	require.NoError(t, ClearDrivePause(t.Context(), path, cid))
+	assert.Nil(t, loadWrittenConfig(t, path).Drives[cid].Paused)
 }
 
 // --- DeleteDriveSection tests ---

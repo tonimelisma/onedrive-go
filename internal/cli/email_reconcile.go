@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/tonimelisma/onedrive-go/internal/config"
@@ -349,10 +350,10 @@ func (cc *CLIContext) applyEmailReconcileResult(result *config.EmailReconcileRes
 
 	for i := range result.AccountRenames {
 		rename := result.AccountRenames[i]
-		switch cc.Flags.Account {
-		case rename.From.Email():
+		switch {
+		case strings.EqualFold(cc.Flags.Account, rename.From.Email()):
 			cc.Flags.Account = rename.To.Email()
-		case rename.From.String():
+		case strings.EqualFold(cc.Flags.Account, rename.From.String()):
 			cc.Flags.Account = rename.To.String()
 		}
 
