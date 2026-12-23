@@ -38,7 +38,7 @@ Every transfer path must report progress to the stall detector.
 
 ## Confirmation
 
-Tests tagged `Validates: R-6.8.20`, `TestDownloadToFile_StalledTransferKeepsPartialForResume`.
+Tests tagged `Validates: R-6.8.20`, `TestDownloadToFile_AnInterruptedFirstAttemptKeepsItsPartial`.
 
 ## Retirement proof
 

@@ -38,7 +38,7 @@ Temp files always live next to their target, never in `/tmp`, so the rename stay
 
 ## Confirmation
 
-Tests tagged `Validates: R-6.2.3`, `R-5.2.2` and `R-6.8.20`, including `TestDownloadToFile_StalledTransferKeepsPartialForResume`; [sync-execution.md](../design/sync-execution.md) and [drive-transfers.md](../design/drive-transfers.md).
+Tests tagged `Validates: R-6.2.3`, `R-5.2.2` and `R-6.8.20`, including `TestDownloadToFile_AnInterruptedFirstAttemptKeepsItsPartial`; [sync-execution.md](../design/sync-execution.md) and [drive-transfers.md](../design/drive-transfers.md).
 
 ## Retirement proof
 

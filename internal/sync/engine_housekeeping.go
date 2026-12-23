@@ -2,6 +2,7 @@ package sync
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"time"
 
@@ -10,6 +11,7 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/localtrash"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncshortcut"
+	"github.com/tonimelisma/onedrive-go/internal/sync/syncstore"
 	"github.com/tonimelisma/onedrive-go/internal/synctree"
 )
 
@@ -21,6 +23,8 @@ import (
 // fields.
 type housekeeper struct {
 	syncTree      *synctree.Root
+	transfers     *driveops.TransferManager // the downloads whose partials a watch drops; nil keeps none
+	store         *syncstore.SyncStore      // the downloads still due; nil has none
 	sessionStore  *driveops.SessionStore
 	trash         *localtrash.Trash // nil purges nothing
 	contentFilter syncdomain.ContentFilterConfig
@@ -49,15 +53,21 @@ type housekeeper struct {
 // RunOnce returns.
 //
 // The transfer-artifact cleanup walks everything but the protected roots, and
-// removes every owned partial it finds with no age check. It therefore runs
-// only when the protected-root list was refreshed for this pass: a stale list
-// could let the parent delete a child mount's in-flight partials.
-func (h *housekeeper) afterSync(ctx context.Context) {
+// removes the owned partials it finds but those of downloads still due; with
+// releasing, before a removed shared folder's tree is released, it removes
+// every one. It runs only when the protected-root list was refreshed for this
+// pass: a stale list could let the parent delete a child mount's in-flight
+// partials.
+func (h *housekeeper) afterSync(ctx context.Context, releasing bool) {
 	start := h.now()
 	h.logger.Debug("housekeeping starting")
 	refreshed := h.refreshRoots(ctx)
 	if refreshed {
-		h.cleanTransferArtifacts()
+		resumes, err := h.partialsStillDue(ctx)
+		if releasing {
+			resumes, err = nil, nil
+		}
+		h.cleanTransferArtifacts(resumes, err)
 	}
 	h.purgeExpiredTrash(true)
 	h.logger.Debug("housekeeping complete",
@@ -65,6 +75,44 @@ func (h *housekeeper) afterSync(ctx context.Context) {
 		slog.Bool("checked_trash", h.trash != nil),
 		slog.Duration("duration", h.now().Sub(start)),
 	)
+}
+
+// afterReplan removes the partials a running watch keeps for downloads the
+// plan just built no longer holds: the file changed hands, moved or went on
+// OneDrive since the attempt that left the partial. It walks the tree only
+// when there is one, since a folder that moved took its partials along. No
+// action runs while the watch replans, so no download holds a partial.
+func (h *housekeeper) afterReplan(ctx context.Context) {
+	if h.transfers == nil || !h.transfers.KeepsPartialsBeyond(nil) {
+		return
+	}
+	resumes, err := h.partialsStillDue(ctx)
+	if err != nil || !h.transfers.KeepsPartialsBeyond(resumes) || !h.refreshRoots(ctx) {
+		return
+	}
+	h.cleanTransferArtifacts(resumes, nil)
+	h.transfers.ForgetPartialsBeyond(resumes)
+}
+
+// partialsStillDue returns which partials belong to a download that failed
+// and is recorded to be tried again. With the record unreadable every partial
+// counts as one, so none is lost, and the error says so.
+func (h *housekeeper) partialsStillDue(ctx context.Context) (func(partialPath string) bool, error) {
+	if h.store == nil {
+		return driveops.ResumesDownloadsOf(nil), nil
+	}
+	rows, err := h.store.ListRetryWork(ctx)
+	if err != nil {
+		return func(string) bool { return true }, fmt.Errorf("read the downloads still due: %w", err)
+	}
+	var targets []string
+	for i := range rows {
+		if rows[i].ActionType == syncdomain.ActionDownload {
+			targets = append(targets, rows[i].Path)
+		}
+	}
+
+	return driveops.ResumesDownloadsOf(targets), nil
 }
 
 // streakReport names one repeated step's failure streak and the three lines
@@ -158,12 +206,13 @@ func (h *housekeeper) refreshRoots(ctx context.Context) bool {
 // next time. What it did remove is said whenever there was something. It
 // reads the protected roots through their set's lock: a parent's final-drain
 // acknowledgement can rederive them from the orchestrator's goroutine while
-// this runs.
-func (h *housekeeper) cleanTransferArtifacts() {
+// this runs. The partials resumes names stay; dueErr is why that is every one.
+func (h *housekeeper) cleanTransferArtifacts(resumes func(partialPath string) bool, dueErr error) {
 	result := driveops.CleanTransferArtifacts(h.syncTree, h.sessionStore, h.logger,
 		driveops.TransferArtifactCleanupOptions{
 			SkipDirs:     transferArtifactCleanupSkipDirs(h.contentFilter, h.roots.current()),
 			IncludedDirs: h.contentFilter.IncludedDirs,
+			Resumes:      resumes,
 		},
 	)
 
@@ -172,7 +221,7 @@ func (h *housekeeper) cleanTransferArtifacts() {
 		warn:      "Could not remove every leftover download file; the rest stay until this is fixed",
 		repeat:    "could not remove every leftover download file (still failing)",
 		recovered: "leftover download files can be removed again",
-	}, result.PartialsErr)
+	}, localpath.JoinOnOneLine(result.PartialsErr, dueErr))
 	if result.PartialsRemoved > 0 {
 		h.logger.Info("cleaned stale partial files", slog.Int("count", result.PartialsRemoved))
 	}

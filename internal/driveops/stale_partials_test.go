@@ -3,6 +3,7 @@ package driveops
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -221,4 +222,55 @@ func TestCleanStalePartials_NonexistentDir(t *testing.T) {
 		TransferArtifactCleanupOptions{},
 	)
 	assert.Error(t, err)
+}
+
+// A partial outlives the cleanup after a sync while its download is still
+// due: removing it made every interrupted download start again from its first
+// byte. Nothing wants it once the file changed, moved or went on OneDrive.
+//
+// Validates: R-5.2.2, R-5.2.4
+func TestCleanStalePartials_KeepsWhatTheNextAttemptResumes(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name     string
+		base     string
+		opts     DownloadOpts
+		due      []string
+		wantKept bool
+	}{
+		{name: "of a download still due", base: "a.bin", opts: DownloadOpts{RemoteHash: "h"}, due: []string{"docs/a.bin"}, wantKept: true},
+		{
+			name: "of a file with a long name", base: strings.Repeat("a", 250),
+			opts: DownloadOpts{RemoteETag: "v1"}, due: []string{"docs/" + strings.Repeat("a", 250)}, wantKept: true,
+		},
+		{
+			name: "of a name spelled decomposed on disk", base: "e\u0301.bin", opts: DownloadOpts{RemoteHash: "h"},
+			due: []string{"docs/\u00e9.bin"}, wantKept: true,
+		},
+		{name: "of no version", base: "a.bin", due: []string{"docs/a.bin"}},
+		{name: "of a file due in another folder", base: "a.bin", opts: DownloadOpts{RemoteHash: "h"}, due: []string{"a.bin", "docs/b.bin"}},
+		{name: "of a download no longer due", base: "a.bin", opts: DownloadOpts{RemoteHash: "h"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			dir := t.TempDir()
+			require.NoError(t, os.Mkdir(filepath.Join(dir, "docs"), 0o700))
+			partial := DownloadPartialPath(filepath.Join(dir, "docs", tc.base), tc.opts)
+			require.NoError(t, os.WriteFile(partial, []byte("half"), 0o600))
+
+			removed, err := CleanStalePartials(mustOpenSyncTree(t, dir), testLogger(t),
+				TransferArtifactCleanupOptions{Resumes: ResumesDownloadsOf(tc.due)})
+
+			require.NoError(t, err)
+			if tc.wantKept {
+				assert.Zero(t, removed)
+				assert.FileExists(t, partial)
+			} else {
+				assert.Equal(t, 1, removed)
+				assert.NoFileExists(t, partial)
+			}
+		})
+	}
 }

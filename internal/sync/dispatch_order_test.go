@@ -293,6 +293,7 @@ func runOnceScenarios() []func(*testing.T) {
 		TestRunOnce_LeavesWorkBehindAPauseLongerThanTenMinutes,
 		TestRunOnce_LegacyFolderBaselineGainsIdentityAndMovesAsOne,
 		TestRunOnce_LocalFileReplacedByFolderConverges,
+		TestRunOnce_AnInterruptedDownloadKeepsItsPartialForTheNextRun,
 		TestRunOnce_LocalFolderDeleteDeletesRemoteFolder,
 		TestRunOnce_LocalFolderDeleteKeepsRemoteChildAddedAfterObservation,
 		TestRunOnce_LocalFolderDeleteKeepsASyncedItemMovedIntoTheFolderOnOneDrive,

@@ -2,6 +2,8 @@ package sync
 
 import (
 	"context"
+	"fmt"
+	"io"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -61,7 +63,7 @@ func TestPostSyncHousekeeping_SkipsConfiguredChildRoots(t *testing.T) {
 	require.NoError(t, os.WriteFile(filepath.Join(childRoot, testOwnedPartialName("child.txt")), []byte("child"), 0o600))
 
 	newTestHousekeeper(t, syncRoot, syncdomain.ContentFilterConfig{IgnoredDirs: []string{"Shortcuts/Docs"}}, nil,
-		syncfixture.TestLogger(t)).afterSync(t.Context())
+		syncfixture.TestLogger(t)).afterSync(t.Context(), false)
 
 	assert.NoFileExists(t, filepath.Join(syncRoot, testOwnedPartialName("root.txt")))
 	assert.FileExists(t, filepath.Join(childRoot, testOwnedPartialName("child.txt")))
@@ -89,7 +91,7 @@ func TestPostSyncHousekeeping_SkipsProtectedShortcutRoots(t *testing.T) {
 		State:             syncshortcut.ShortcutRootStateActive,
 		ProtectedPaths:    []string{"Shared Project"},
 	}}))
-	newTestHousekeeper(t, syncRoot, syncdomain.ContentFilterConfig{}, store, syncfixture.TestLogger(t)).afterSync(t.Context())
+	newTestHousekeeper(t, syncRoot, syncdomain.ContentFilterConfig{}, store, syncfixture.TestLogger(t)).afterSync(t.Context(), false)
 
 	assert.NoFileExists(t, filepath.Join(syncRoot, testOwnedPartialName("root.txt")))
 	assert.FileExists(t, filepath.Join(childRoot, testOwnedPartialName("shortcut-sentinel.txt")))
@@ -150,7 +152,7 @@ func TestPostSyncHousekeeping_ReadsProtectedRootsUnderTheLock(t *testing.T) {
 	for range rounds {
 		seedRemovedSharedFolders(t, eng.Engine, syncRoot)
 		eng.upkeep.rootRefreshFailing = true
-		eng.upkeep.afterSync(t.Context())
+		eng.upkeep.afterSync(t.Context(), false)
 		require.NoError(t, syncfixture.ReceiveWithin[error](t, acked,
 			"the final-drain acknowledgement, which starts when housekeeping logs its refresh recovery line"))
 		assert.Empty(t, eng.protectedRoots.current(),
@@ -231,7 +233,7 @@ func TestPostSyncHousekeeping_RespectsIncludedDirs(t *testing.T) {
 	require.NoError(t, os.WriteFile(filepath.Join(syncRoot, "root.partial"), []byte("root"), 0o600))
 
 	newTestHousekeeper(t, syncRoot, syncdomain.ContentFilterConfig{IncludedDirs: []string{"Projects"}}, nil,
-		syncfixture.TestLogger(t)).afterSync(t.Context())
+		syncfixture.TestLogger(t)).afterSync(t.Context(), false)
 
 	assert.NoFileExists(t, filepath.Join(includedRoot, testOwnedPartialName("owned.txt")))
 	assert.FileExists(t, filepath.Join(excludedRoot, "user.partial"))
@@ -255,7 +257,7 @@ func TestPostSyncHousekeeping_KeepsOtherProgramsPartialsWithJunkFilterOn(t *test
 	require.NoError(t, os.WriteFile(upperCase, []byte("in progress"), 0o600))
 
 	newTestHousekeeper(t, syncRoot, syncdomain.ContentFilterConfig{IgnoreJunkFiles: true}, nil,
-		syncfixture.TestLogger(t)).afterSync(t.Context())
+		syncfixture.TestLogger(t)).afterSync(t.Context(), false)
 
 	assert.NoFileExists(t, owned)
 	assert.FileExists(t, browserDownload)
@@ -360,8 +362,8 @@ func countLogLines(logs, needle string) int {
 
 // Validates: R-2.4.10, R-6.6.30
 //
-// The transfer-artifact cleanup removes every owned partial outside the
-// protected roots with no age check. When the protected-root list cannot be
+// The transfer-artifact cleanup removes the partials nothing resumes, whatever
+// their age, outside the protected roots. When the protected-root list cannot be
 // refreshed it used to walk with the stale list at Debug, so a parent could
 // delete a child mount's in-flight partials. The cleanup is now skipped for
 // that pass, warned once per failure streak, and resumes when the store reads
@@ -383,26 +385,26 @@ func TestPostSyncHousekeeping_SkipsTransferCleanupWhenProtectedRootsCannotBeRead
 
 	const warnLine = "Could not refresh the shared-folder list; skipping"
 
-	h.afterSync(t.Context())
+	h.afterSync(t.Context(), false)
 	assert.FileExists(t, rootPartial, "no cleanup walk with a protected-root list that could not be refreshed")
 	assert.FileExists(t, childPartial)
 	assert.Equal(t, 1, countLogLines(logBuf.String(), warnLine))
 	assert.Contains(t, logBuf.String(), "level=WARN")
 
-	h.afterSync(t.Context())
+	h.afterSync(t.Context(), false)
 	assert.FileExists(t, rootPartial)
 	assert.Equal(t, 1, countLogLines(logBuf.String(), warnLine), "a repeat in the same streak is Debug")
 	assert.Equal(t, 1, countLogLines(logBuf.String(), "failed again"))
 
 	// Recovery: the store reads again, cleanup resumes and the streak ends.
 	h.roots.store = syncstoretest.NewTestStore(t)
-	h.afterSync(t.Context())
+	h.afterSync(t.Context(), false)
 	assert.NoFileExists(t, rootPartial, "cleanup runs once the protected roots are current")
 	assert.Contains(t, logBuf.String(), "transfer cleanup resumes")
 
 	// A new streak is reported once more.
 	h.roots.store = broken
-	h.afterSync(t.Context())
+	h.afterSync(t.Context(), false)
 	assert.Equal(t, 2, countLogLines(logBuf.String(), warnLine))
 }
 
@@ -426,11 +428,11 @@ func TestPostSyncHousekeeping_CanceledContextIsQuiet(t *testing.T) {
 
 	shuttingDown, cancel := context.WithCancel(t.Context())
 	cancel()
-	h.afterSync(shuttingDown)
+	h.afterSync(shuttingDown, false)
 	assert.NotContains(t, logBuf.String(), "level=WARN", "a clean shutdown warns about nothing")
 	assert.FileExists(t, rootPartial, "no cleanup walk with a protected-root list that was not read")
 
-	h.afterSync(t.Context())
+	h.afterSync(t.Context(), false)
 	assert.NoFileExists(t, rootPartial, "the next pass cleans up")
 	assert.NotContains(t, logBuf.String(), "transfer cleanup resumes", "a shutdown is no failure streak to recover from")
 }
@@ -510,8 +512,8 @@ func TestPostSyncHousekeeping_WarnsOncePerStreakWhenLeftoversCannotBeRemoved(t *
 			}
 			makeReadOnlyForTest(t, dir)
 
-			h.afterSync(t.Context())
-			h.afterSync(t.Context())
+			h.afterSync(t.Context(), false)
+			h.afterSync(t.Context(), false)
 			require.Equal(t, 1, countLogLines(logs.String(), tc.warn), "one Warn per streak: %s", logs.String())
 			assert.Contains(t, logLineWith(logs.String(), tc.warn), "level=WARN")
 			assert.Contains(t, logLineWith(logs.String(), tc.warn), "permission denied")
@@ -522,8 +524,8 @@ func TestPostSyncHousekeeping_WarnsOncePerStreakWhenLeftoversCannotBeRemoved(t *
 			// Recovery: the folder is writable again, the leftover goes and
 			// the streak ends. A clean pass after that says nothing more.
 			syncfixture.SetTestDirPermissions(t, dir, 0o700)
-			h.afterSync(t.Context())
-			h.afterSync(t.Context())
+			h.afterSync(t.Context(), false)
+			h.afterSync(t.Context(), false)
 			assert.Zero(t, leftovers())
 			require.Equal(t, 1, countLogLines(logs.String(), tc.recovered), logs.String())
 			assert.Contains(t, logLineWith(logs.String(), tc.recovered), "level=INFO")
@@ -532,7 +534,7 @@ func TestPostSyncHousekeeping_WarnsOncePerStreakWhenLeftoversCannotBeRemoved(t *
 			// A new streak is reported once more.
 			leaveLeftover()
 			syncfixture.SetTestDirPermissions(t, dir, 0o500)
-			h.afterSync(t.Context())
+			h.afterSync(t.Context(), false)
 			assert.Equal(t, 2, countLogLines(logs.String(), tc.warn), "a new streak is reported once more")
 		})
 	}
@@ -621,4 +623,75 @@ func TestPurgeExpiredTrash_ExpiresTheEntriesOfTheDrivesShortcutChildren(t *testi
 	require.NoError(t, err)
 	require.Len(t, entries, 1, "only the expired entry of the child's trash is removed")
 	assert.Equal(t, fresh.ID, entries[0].ID)
+}
+
+// downloadThatBreaksHalfway is a download the connection drops.
+func downloadThatBreaksHalfway(_ context.Context, _ driveid.ID, _ string, w io.Writer) (int64, error) {
+	n, err := io.WriteString(w, "first half")
+	if err != nil {
+		return int64(n), fmt.Errorf("write partial: %w", err)
+	}
+
+	return int64(n), fmt.Errorf("reading the body: %w", io.ErrUnexpectedEOF)
+}
+
+// A download the connection dropped goes on in the next run: the cleanup that
+// ends a one-shot sync leaves its partial.
+//
+// Validates: R-5.2.4
+func TestRunOnce_AnInterruptedDownloadKeepsItsPartialForTheNextRun(t *testing.T) {
+	t.Parallel()
+
+	remote := newMoveScenarioRemote(driveid.New(syncfixture.EngineTestDriveID))
+	remote.addFile(t, "item-film", "root", "film.mp4", "first half, second half")
+	client := remote.client(t)
+	client.DownloadFn = downloadThatBreaksHalfway
+	eng, syncRoot := newTestEngine(t, client)
+
+	report, err := eng.RunOnce(t.Context(), syncdomain.SyncBidirectional, RunOptions{})
+
+	require.NoError(t, err)
+	require.Equal(t, 1, report.Failed)
+	partials, err := filepath.Glob(filepath.Join(syncRoot, testOwnedPartialName("film.mp4~v*")))
+	require.NoError(t, err)
+	require.Len(t, partials, 1)
+	got, err := os.ReadFile(partials[0])
+	require.NoError(t, err)
+	assert.Equal(t, "first half", string(got))
+}
+
+// A running watch keeps an interrupted download's partial while the download
+// is due, and removes it with the first plan that no longer holds it, also
+// from under the folder's new name when OneDrive moved it meanwhile.
+//
+// Validates: R-5.2.2, R-5.2.4
+func TestHousekeeping_AWatchDropsThePartialOfADownloadNoLongerDue(t *testing.T) {
+	t.Parallel()
+
+	remote := newMoveScenarioRemote(driveid.New(syncfixture.EngineTestDriveID))
+	remote.addFolder("item-docs", "root", "docs")
+	remote.addFile(t, "item-film", "item-docs", "film.mp4", "first half, second half")
+	client := remote.client(t)
+	client.DownloadFn = downloadThatBreaksHalfway
+	eng, syncRoot := newTestEngine(t, client)
+	_, err := eng.RunOnce(t.Context(), syncdomain.SyncBidirectional, RunOptions{})
+	require.NoError(t, err)
+	partialsIn := func(folder string) []string {
+		partials, globErr := filepath.Glob(filepath.Join(syncRoot, folder, testOwnedPartialName("film.mp4~v*")))
+		require.NoError(t, globErr)
+
+		return partials
+	}
+
+	eng.upkeep.afterReplan(t.Context())
+	require.Len(t, partialsIn("docs"), 1, "the download is still due")
+
+	_, found, err := eng.baseline.ResolveRetryWork(t.Context(),
+		syncfixture.TestRetryWorkKey("docs/film.mp4", "", syncdomain.ActionDownload))
+	require.NoError(t, err)
+	require.True(t, found)
+	require.NoError(t, os.Rename(filepath.Join(syncRoot, "docs"), filepath.Join(syncRoot, "papers")))
+	eng.upkeep.afterReplan(t.Context())
+
+	assert.Empty(t, partialsIn("papers"))
 }

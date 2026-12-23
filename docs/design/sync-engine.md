@@ -784,9 +784,10 @@ separate Info with the count, failure or not:
   `*.partial` is junk to sync under `ignore_junk_files` but never the
   cleanup's to delete
   (`TestPostSyncHousekeeping_KeepsOtherProgramsPartialsWithJunkFilterOn`)
-- the artifact cleanup removes every owned partial outside the protected
-  roots with no age check, so it runs only when
-  the protected-root refresh succeeded for this pass. A refresh failure
+- the artifact cleanup keeps the partials of downloads still due
+  (drive-transfers.md, Cleanup) and removes every other owned one outside the
+  protected roots, whatever its age; before a removed shared folder's tree is
+  released it removes them all. It runs only when the protected-root refresh succeeded for this pass. A refresh failure
   skips the cleanup for the pass instead of walking with a stale list, which
   could delete a child mount's in-flight partials
   (`housekeeper.rootRefreshFailing`)

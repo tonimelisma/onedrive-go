@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"sync/atomic"
+	"time"
 
 	"github.com/tonimelisma/onedrive-go/internal/authstate"
 	"github.com/tonimelisma/onedrive-go/internal/config"
@@ -214,6 +215,7 @@ func newEngine(ctx context.Context, cfg *engineInputs) (*Engine, error) {
 	}
 	e.upkeep = &housekeeper{
 		syncTree:      syncTree,
+		store:         bm,
 		sessionStore:  sessionStore,
 		trash:         trash,
 		contentFilter: cfg.ContentFilter,
@@ -227,11 +229,8 @@ func newEngine(ctx context.Context, cfg *engineInputs) (*Engine, error) {
 	}
 
 	e.permHandler = newEnginePermissionHandler(e, cfg, syncTree)
-	transfers := driveops.NewTransferManager(cfg.Downloads, cfg.Uploads, sessionStore, cfg.Logger,
-		driveops.WithDiskCheck(cfg.MinFreeSpace, driveops.DiskAvailable),
-		driveops.WithSessionScope(cfg.MountID, cfg.SyncRoot),
-		driveops.WithClock(e.nowFunc),
-	)
+	transfers := newEngineTransfers(cfg, sessionStore, e.nowFunc)
+	e.upkeep.transfers = transfers
 	execCfg, execErr := newEngineExecutorConfig(cfg, syncTree, transfers, trash, rootIdentity, bm, e)
 	if execErr != nil {
 		return nil, execErr
@@ -241,6 +240,15 @@ func newEngine(ctx context.Context, cfg *engineInputs) (*Engine, error) {
 
 	storeOwnedByEngine = true
 	return e, nil
+}
+
+// newEngineTransfers builds the engine's transfer manager, on its run clock.
+func newEngineTransfers(cfg *engineInputs, sessionStore *driveops.SessionStore, now func() time.Time) *driveops.TransferManager {
+	return driveops.NewTransferManager(cfg.Downloads, cfg.Uploads, sessionStore, cfg.Logger,
+		driveops.WithDiskCheck(cfg.MinFreeSpace, driveops.DiskAvailable),
+		driveops.WithSessionScope(cfg.MountID, cfg.SyncRoot),
+		driveops.WithClock(now),
+	)
 }
 
 // newEngineExecutorConfig builds the engine's executor configuration: the

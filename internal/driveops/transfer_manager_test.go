@@ -306,7 +306,7 @@ func TestTransferManager_FreshDownload_CtxCancel_PreservesPartial(t *testing.T) 
 	tm := newTestTM(dl, &tmMockUploader{}, nil)
 	targetPath := filepath.Join(t.TempDir(), "file.txt")
 
-	opts := DownloadOpts{}
+	opts := DownloadOpts{RemoteETag: "v1"}
 	_, err := tm.DownloadToFile(ctx, driveid.New("d1"), "item1", targetPath, opts)
 	require.Error(t, err)
 
@@ -2864,27 +2864,95 @@ func (m *tmItemSessionUploader) UploadToItem(
 	return nil, errors.New("UploadToItem not mocked")
 }
 
-// Validates: R-6.8.20
-func TestDownloadToFile_StalledTransferKeepsPartialForResume(t *testing.T) {
+// Validates: R-5.2.2, R-6.8.20
+func TestDownloadToFile_AnInterruptedFirstAttemptKeepsItsPartial(t *testing.T) {
 	t.Parallel()
 
+	for _, tc := range []struct {
+		name  string
+		cause error
+	}{
+		{name: "a stall", cause: graph.ErrTransferStalled},
+		{name: "a dropped connection", cause: io.ErrUnexpectedEOF},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			dl := &tmSimpleDownloader{downloadFn: func(_ context.Context, _ driveid.ID, _ string, w io.Writer) (int64, error) {
+				n, err := w.Write([]byte("first half"))
+				if err != nil {
+					return int64(n), err
+				}
+
+				return int64(n), fmt.Errorf("download: %w", tc.cause)
+			}}
+
+			targetPath := filepath.Join(t.TempDir(), "big.bin")
+			opts := DownloadOpts{RemoteETag: "v1", RemoteSize: 100}
+			_, err := newTestTM(dl, &tmMockUploader{}, nil).DownloadToFile(t.Context(), driveid.New("d1"), "item1", targetPath, opts)
+			require.ErrorIs(t, err, tc.cause)
+
+			got, readErr := localpath.ReadFile(DownloadPartialPath(targetPath, opts))
+			require.NoError(t, readErr, "the retry resumes from the bytes that arrived")
+			assert.Equal(t, "first half", string(got))
+		})
+	}
+}
+
+// A file that changes on OneDrive after its download was interrupted leaves
+// no partial of the old version once the new one arrived.
+//
+// Validates: R-5.2.2
+func TestDownloadToFile_AnotherVersionReplacesTheInterruptedOnesPartial(t *testing.T) {
+	t.Parallel()
+
+	interrupted := true
 	dl := &tmSimpleDownloader{downloadFn: func(_ context.Context, _ driveid.ID, _ string, w io.Writer) (int64, error) {
-		n, err := w.Write([]byte("first half"))
-		if err != nil {
-			return int64(n), err
+		n, err := io.WriteString(w, "content")
+		if err == nil && interrupted {
+			err = io.ErrUnexpectedEOF
 		}
 
-		return int64(n), fmt.Errorf("download: %w", graph.ErrTransferStalled)
+		return int64(n), err
 	}}
+	tm := newTestTM(dl, &tmMockUploader{}, nil)
+	dir := t.TempDir()
+	targetPath := filepath.Join(dir, "a.txt")
+	_, err := tm.DownloadToFile(t.Context(), driveid.New("d1"), "item1", targetPath, DownloadOpts{RemoteETag: "v1"})
+	require.ErrorIs(t, err, io.ErrUnexpectedEOF)
+	require.FileExists(t, DownloadPartialPath(targetPath, DownloadOpts{RemoteETag: "v1"}))
 
-	targetPath := filepath.Join(t.TempDir(), "big.bin")
-	opts := DownloadOpts{RemoteETag: "v1", RemoteSize: 100}
-	_, err := newTestTM(dl, &tmMockUploader{}, nil).DownloadToFile(t.Context(), driveid.New("d1"), "item1", targetPath, opts)
-	require.ErrorIs(t, err, graph.ErrTransferStalled)
+	interrupted = false
+	_, err = tm.DownloadToFile(t.Context(), driveid.New("d1"), "item1", targetPath, DownloadOpts{RemoteETag: "v2"})
 
-	got, readErr := localpath.ReadFile(DownloadPartialPath(targetPath, opts))
-	require.NoError(t, readErr, "the retry resumes from the bytes that arrived")
-	assert.Equal(t, "first half", string(got))
+	require.NoError(t, err)
+	entries, err := os.ReadDir(dir)
+	require.NoError(t, err)
+	require.Len(t, entries, 1)
+	assert.Equal(t, "a.txt", entries[0].Name())
+}
+
+// refusingDisk is a partial on a disk with no room left.
+type refusingDisk struct{}
+
+func (refusingDisk) Write([]byte) (int, error) { return 0, syscall.ENOSPC }
+
+// A partial the disk had no room for gives its space back.
+//
+// Validates: R-5.2.2
+func TestSettleFailedPartial_ADiskThatRefusedAWriteGetsItsSpaceBack(t *testing.T) {
+	t.Parallel()
+
+	tm := newTestTM(&tmSimpleDownloader{}, &tmMockUploader{}, nil)
+	partial := filepath.Join(t.TempDir(), "big.bin.partial")
+	require.NoError(t, os.WriteFile(partial, []byte("half"), 0o600))
+	sink := tm.newPartialSink(DownloadOpts{}, nil, partial, refusingDisk{}, int64(len("half")))
+	_, err := sink.Write([]byte("more"))
+	require.ErrorIs(t, err, syscall.ENOSPC)
+
+	tm.settleFailedPartial(sink, true, err)
+
+	assert.NoFileExists(t, partial)
 }
 
 // Validates: R-6.8.20, R-5.2.2

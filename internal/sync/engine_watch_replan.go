@@ -55,6 +55,7 @@ func (rt *watchRuntime) runSteadyStateReplan(
 		return false, rt.finishSteadyStateReplanStep(ctx, "build_current_plan", err)
 	}
 	rt.emitRuntimeDebugEvent(engineDebugEventPlanningFinished, "", 0, planStart)
+	rt.upkeep.afterReplan(ctx)
 
 	installStart := rt.deps.now()
 	rt.noteInstalledPlan(runtime.Plan)
