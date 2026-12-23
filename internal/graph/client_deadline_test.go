@@ -2,6 +2,7 @@ package graph
 
 import (
 	"context"
+	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -62,4 +63,34 @@ func TestDo_AThrottleWaitPastTheDeadlineIsNotSent(t *testing.T) {
 	assert.Nil(t, item)
 
 	assert.Equal(t, int32(1), requests.Load(), "OneDrive was asked nothing after the 429")
+}
+
+// Validates: R-6.8.8
+//
+// A create whose first attempt left and lost its answer, and whose retry the
+// throttle deadline of another request held back, may have created the file:
+// it is the throttle's answer, but not a request that was never sent.
+func TestDo_AThrottledRetryOfASentRequestWasSent(t *testing.T) {
+	gate := &retry.ThrottleGate{}
+	transport := &retry.RetryTransport{
+		Inner:  failingRoundTripper{err: io.ErrUnexpectedEOF},
+		Policy: testRetryPolicy(),
+		Logger: slog.New(slog.DiscardHandler),
+		// Another request is told to wait an hour while this one backs off.
+		Sleep: func(context.Context, time.Duration) error {
+			gate.SetDeadline(time.Now().Add(time.Hour))
+			return nil
+		},
+		ThrottleGate: gate,
+	}
+	client := mustNewClient("http://127.0.0.1", &http.Client{Transport: transport}, staticToken("t"),
+		slog.New(slog.DiscardHandler), "test-agent")
+	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+	defer cancel()
+
+	_, err := client.CreateFile(ctx, driveid.New("d"), "parent", "a.txt")
+
+	require.ErrorIs(t, err, ErrThrottled)
+	require.NotErrorIs(t, err, errRequestNotSent)
+	require.ErrorIs(t, err, ErrCreateOutcomeUnknown, "the first attempt may have created the file")
 }

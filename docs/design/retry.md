@@ -66,8 +66,6 @@ rely on transport-level retry loops for action execution.
 
 `MaxAttempts` counts every attempt, the first included, for every consumer:
 `RetryTransport`, the graph quirk retries, and the driveops visibility waits.
-(`RetryTransport` used to treat it as a retry count and made `MaxAttempts+1`
-attempts; `TransportPolicy()` now says 6 to keep the same six attempts.)
 
 `ReconcilePolicy()` is the single retry curve for durable transient work in the
 sync engine. The engine computes `next_retry_at` from that policy and persists
@@ -127,6 +125,15 @@ Features:
   of being throttled again
   (`TestRetryTransport_AFinal429SetsTheThrottleDeadlineToo`)
 - retryable status codes: 408, 429, 500, 502, 503, 504, 509
+- every send waits for that deadline, a retry's too, and for one set while it
+  waits: a request sent during a throttle counts against the limit and makes it
+  last longer
+  (`TestRetryTransport_ARetryWaitsForTheDeadlineAnotherRequestSet`)
+- a 429 that names its wait uses up no attempt until the request has waited
+  30 minutes that way (`throttlePatience`). It refuses the client's pace, not
+  the request: the workers of a folder upload all wake when the wait ends, and
+  one that lost six such races used to give up on its file
+  (`TestRetryTransport_WaitingAsA429SaysUsesUpNoAttempt`)
 - no wait past the request's deadline (R-6.8.8): every wait the transport
   would start, a `Retry-After`, the backoff ladder or the throttle deadline,
   goes through one rule, `waitFits`, which compares the wait's end with the
@@ -135,9 +142,11 @@ Features:
   429 or 5xx response with its body unread, or the network error), at once
   and with no long-wait or outage notice. A 429 still sets the throttle
   deadline for later requests. A throttle wait that does not fit has no
-  answer of its own, so the request is returned unsent as a
+  answer of its own, so the request is not sent and gets a
   `*ThrottledError` carrying the throttle deadline; the graph client marks it
-  not sent and `ErrThrottled`. Waiting would only have turned each of these
+  `ErrThrottled`, and not sent unless an earlier attempt of it did leave
+  (`SentBefore`): that one may have done its work
+  (`TestDo_AThrottledRetryOfASentRequestWasSent`). Waiting would only have turned each of these
   into the deadline's error, later; callers now classify the real answer. A
   context without a deadline waits as before
   (`TestRetryTransport_AWaitPastTheDeadlineReturnsTheAnswerAtOnce`,
