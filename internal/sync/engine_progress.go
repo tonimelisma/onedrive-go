@@ -24,6 +24,9 @@ const (
 	ProgressTransferStarted
 	ProgressTransferMoved
 	ProgressTransferEnded
+	// ProgressEnded says the run is over, however it ended: it is at no step
+	// anymore.
+	ProgressEnded
 )
 
 // Progress is one live event of a running sync, for showing what it is doing

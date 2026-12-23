@@ -94,6 +94,22 @@ func TestSyncProgress_AOneShotRunOnATerminal(t *testing.T) {
 	assert.Contains(t, f.drawAfter(0), "1 of 2 files, 75%  30.0 MB of 40.0 MB")
 }
 
+// A drive whose run ended, or whose plan has nothing to transfer, is at no
+// step, so its line goes while the others' stay.
+//
+// Validates: R-6.6.39
+func TestSyncProgress_AStepEndsWithThePlanOrTheRun(t *testing.T) {
+	t.Parallel()
+
+	for _, end := range []syncengine.ProgressKind{syncengine.ProgressPlanned, syncengine.ProgressEnded} {
+		f := newProgressFixture(true, true)
+		f.report(syncengine.Progress{Kind: syncengine.ProgressPlanning})
+		assert.Equal(t, "Working out what to do... (3 s)", f.drawAfter(3*time.Second))
+		f.report(syncengine.Progress{Kind: end})
+		assert.Empty(t, f.drawAfter(0))
+	}
+}
+
 // A failed attempt gives its bytes back, and its retry counts once.
 //
 // Validates: R-6.6.39

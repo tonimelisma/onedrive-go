@@ -615,6 +615,8 @@ func (flow *engineFlow) reconcileRuntimeStateStage(
 		slog.Int("block_scopes", len(blockScopes)),
 		slog.Int("held_deletes", len(build.Plan.HeldDeletes)),
 	)
+	// Said here, not where the plan starts: one with no actions never does.
+	flow.deps.progress(plannedProgress(build.Plan))
 
 	return &runtimePlan{
 		Plan:                     build.Plan,

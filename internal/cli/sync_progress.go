@@ -73,7 +73,7 @@ type mountProgress struct {
 	id   string
 	name string
 	// step is what the drive does before its first transfer, zero once it
-	// has a plan.
+	// has a plan or its run is over.
 	step      syncengine.ProgressKind
 	stepSince time.Time
 	announced bool
@@ -132,6 +132,8 @@ func (p *syncProgress) take(mp *multisync.MountProgress) string {
 			m.announced = true
 			return plannedTransfersLine(event)
 		}
+	case syncengine.ProgressEnded:
+		m.step = 0
 	case syncengine.ProgressTransferStarted:
 		p.seq++
 		m.running[key] = &runningTransfer{transferKey: key, seq: p.seq, total: event.Total}

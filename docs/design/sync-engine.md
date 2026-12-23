@@ -2243,7 +2243,11 @@ only (R-6.6.39); what a run did stays with the activity listener and the report.
 The loop reports the steps before the first transfer (`ProgressCheckingRemote`,
 `ProgressCheckingLocal`, `ProgressPlanning`) for a one-shot pass and a watch's
 first one, not for the watch's later passes, which are frequent and short, and
-`ProgressPlanned` with what each new plan transfers. The transfer workers report
+`ProgressPlanned` with what each new plan transfers, once the plan is ready: a
+plan with nothing to do ends the planning step too. `ProgressEnded` says a run is
+over, however it ended, so a drive that failed is not shown at a step while the
+others go on (`TestRunWatch_ProgressEndsPlanningWhenThereIsNothingToDo`,
+`TestRunOnce_ProgressEndsWithTheRun`). The transfer workers report
 each upload's and download's start, bytes and end, which the executor hands the
 engine (`syncexec.TransferProgress`, `sync-execution.md`). The hook runs for
 every buffer moved, on several goroutines at once
