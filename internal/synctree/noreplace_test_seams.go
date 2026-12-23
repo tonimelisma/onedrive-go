@@ -1,0 +1,48 @@
+//go:build unix
+
+package synctree
+
+import (
+	"os"
+
+	"golang.org/x/sys/unix"
+)
+
+// Sync trees that model another system, for the tests of the packages above.
+
+// WithoutNoReplaceFlagOrHardLinksForTest returns a Root over the same
+// folder whose no-replace renames find neither the system's flag nor hard links, as on a
+// filesystem that offers neither, so they take their last step: the check
+// and plain rename inside the root, the exclusive copy into it.
+func (r *Root) WithoutNoReplaceFlagOrHardLinksForTest() *Root {
+	ops := r.ops
+	ops.renameExclusive = refuseNoReplaceFlag
+	ops.link = func(*os.File, string, *os.File, string) error { return unix.EPERM }
+
+	return &Root{dir: r.dir, ops: ops}
+}
+
+// WithoutNoReplaceFlagAndUnremovableNameForTest returns a Root over the
+// same folder whose no-replace renames find no system flag but find hard links, so they
+// link the entry and unlink its source, and whose unlink of an entry called
+// name, in any folder, fails with EBUSY: a rename from that name places the
+// entry and reports the source it could not remove (ErrSourceNotRemoved).
+func (r *Root) WithoutNoReplaceFlagAndUnremovableNameForTest(name string) *Root {
+	ops := r.ops
+	ops.renameExclusive = refuseNoReplaceFlag
+	unlink := ops.unlink
+	ops.unlink = func(dir *os.File, base string) error {
+		if base == name {
+			return unix.EBUSY
+		}
+
+		return unlink(dir, base)
+	}
+
+	return &Root{dir: r.dir, ops: ops}
+}
+
+// refuseNoReplaceFlag is renameExclusive on a system that refuses the flag.
+func refuseNoReplaceFlag(*os.File, string, *os.File, string) (bool, error) {
+	return true, unix.EINVAL
+}

@@ -179,7 +179,7 @@ type Trash struct {
 	// (synctree.Root.Interpose).
 	openTree func(dir string) (*synctree.Root, error)
 	// writeRecord writes an entry's record atomically; a seam so tests in
-	// other packages can make a reservation fail (WithRecordWriteFailing).
+	// other packages can make a reservation fail (WithRecordWriteFailingForTest).
 	writeRecord func(path string, data []byte) error
 	// renameEntry moves one entry directory to another trash (HandOverTo);
 	// a seam so tests can stop a hand-over part way.
@@ -195,18 +195,6 @@ func writeRecordAtomically(path string, data []byte) error {
 	}
 
 	return root.AtomicWrite(name, data, entryFilePerm, entryDirPerm, entryTempGlob) //nolint:wrapcheck // writeEntry names the record
-}
-
-// WithRecordWriteFailing returns a Trash over the same directory whose entry
-// records cannot be written: each write fails with err. A reservation then
-// fails as one does whose entry folder is removed while its record is being
-// written, when err matches os.ErrNotExist. It is exported for tests in other
-// packages, as synctree.Root.Interpose is.
-func (t *Trash) WithRecordWriteFailing(err error) *Trash {
-	failing := *t
-	failing.writeRecord = func(string, []byte) error { return err }
-
-	return &failing
 }
 
 // IsRestoreArtifactName reports whether name is a temporary copy a restore

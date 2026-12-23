@@ -264,7 +264,7 @@ func TestRestoreSpellingRenameLeftovers_RemovesATemporaryNameTheFileWasPutBackBe
 	logger, logs := syncfixture.NewCapturedLogger()
 	tree := syncfixture.MustOpenSyncTree(t, root)
 
-	restoreSpellingRenameLeftovers(t.Context(), tree.WithoutNoReplaceFlagAndUnremovableName(spellingLeftoverName("A.txt")),
+	restoreSpellingRenameLeftovers(t.Context(), tree.WithoutNoReplaceFlagAndUnremovableNameForTest(spellingLeftoverName("A.txt")),
 		syncdomain.ContentFilterConfig{}, nil, logger)
 
 	require.FileExists(t, plain, "the put-back placed the file")

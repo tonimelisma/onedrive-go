@@ -100,7 +100,7 @@ type engineHooks struct {
 	// volume, injected errno.
 	interposeSyncTree func(synctree.Handle) synctree.Handle
 	// adaptSyncTree replaces the sync tree with one of its test variants
-	// (synctree.Root.WithoutNoReplaceFlagAndUnremovableName), after
+	// (synctree.Root.WithoutNoReplaceFlagAndUnremovableNameForTest), after
 	// interposeSyncTree: a system that refuses the no-replace flag and a name
 	// that cannot be unlinked.
 	adaptSyncTree func(*synctree.Root) *synctree.Root

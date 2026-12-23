@@ -38,7 +38,7 @@ func TestEngine_WarnsOnceAtStartWhenAPutBackCanReplaceASave(t *testing.T) {
 	capture, logger := synctest.NewLogCapture()
 	eng, syncRoot := newTestEngineInDirWith(t, t.Context(), &syncfixture.EngineMockClient{}, t.TempDir(), func(inputs *engineInputs) {
 		inputs.Logger = logger
-		inputs.hooks.adaptSyncTree = (*synctree.Root).WithoutNoReplaceFlagOrHardLinks
+		inputs.hooks.adaptSyncTree = (*synctree.Root).WithoutNoReplaceFlagOrHardLinksForTest
 	})
 	require.NotNil(t, eng)
 
@@ -75,7 +75,7 @@ func TestEngine_AShortcutChildLeavesThePutBackProbeToItsParent(t *testing.T) {
 	capture, logger := synctest.NewLogCapture()
 	eng, syncRoot := newTestEngineInDirWith(t, t.Context(), &syncfixture.EngineMockClient{}, t.TempDir(), func(inputs *engineInputs) {
 		inputs.Logger = logger
-		inputs.hooks.adaptSyncTree = (*synctree.Root).WithoutNoReplaceFlagOrHardLinks
+		inputs.hooks.adaptSyncTree = (*synctree.Root).WithoutNoReplaceFlagOrHardLinksForTest
 		tree, err := synctree.Open(inputs.SyncRoot)
 		require.NoError(t, err)
 		identity, err := tree.IdentityNoFollow(".")

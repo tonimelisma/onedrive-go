@@ -44,7 +44,7 @@ func TestRoot_ProbeNoReplaceSupport_FindsNeitherWhereTheSystemOffersNeither(t *t
 	tree, err := synctree.Open(dir)
 	require.NoError(t, err)
 
-	support, err := tree.WithoutNoReplaceFlagOrHardLinks().ProbeNoReplaceSupport()
+	support, err := tree.WithoutNoReplaceFlagOrHardLinksForTest().ProbeNoReplaceSupport()
 
 	require.NoError(t, err)
 	assert.Equal(t, synctree.NoReplaceSupport{}, support)

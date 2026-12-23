@@ -209,7 +209,7 @@ func TestExecutor_ConflictCopy_WithoutTheFlagOrLinksRenamesTheEntryItself(t *tes
 		t.Parallel()
 
 		e, syncRoot := newConflictCopyExecutor(t)
-		e.syncTree = e.syncTree.WithoutNoReplaceFlagOrHardLinks()
+		e.syncTree = e.syncTree.WithoutNoReplaceFlagOrHardLinksForTest()
 		syncfixture.WriteExecTestFile(t, syncRoot, filepath.Join("photos", "a.jpg"), "a")
 
 		o := e.ExecuteConflictCopy(t.Context(), conflictCopyAction("photos"))
@@ -223,7 +223,7 @@ func TestExecutor_ConflictCopy_WithoutTheFlagOrLinksRenamesTheEntryItself(t *tes
 		t.Parallel()
 
 		e, syncRoot := newConflictCopyExecutor(t)
-		e.syncTree = e.syncTree.WithoutNoReplaceFlagOrHardLinks()
+		e.syncTree = e.syncTree.WithoutNoReplaceFlagOrHardLinksForTest()
 		syncfixture.WriteExecTestFile(t, syncRoot, "a.txt", "local edit")
 		before, err := os.Lstat(filepath.Join(syncRoot, "a.txt"))
 		require.NoError(t, err)
@@ -250,7 +250,7 @@ func TestExecutor_ConflictCopy_OriginalNameThatCannotBeRemovedIsASavedCopy(t *te
 	e, syncRoot := newConflictCopyExecutor(t)
 	capture, logger := synctest.NewLogCapture()
 	e.logger = logger
-	e.syncTree = e.syncTree.WithoutNoReplaceFlagAndUnremovableName("a.txt")
+	e.syncTree = e.syncTree.WithoutNoReplaceFlagAndUnremovableNameForTest("a.txt")
 	syncfixture.WriteExecTestFile(t, syncRoot, "a.txt", "local edit")
 
 	o := e.ExecuteConflictCopy(t.Context(), conflictCopyAction("a.txt"))
