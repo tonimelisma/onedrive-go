@@ -58,11 +58,6 @@ func (s NoReplaceSupport) PutBackCanReplace() bool {
 // (localpath.IsLinkUnsupported), or no flag, is the answer; any other
 // failure is the error.
 func (r *Root) ProbeNoReplaceSupport() (support NoReplaceSupport, err error) {
-	if r.memory != nil {
-		// The in-memory volume's rename refuses to replace by itself.
-		return NoReplaceSupport{Flag: true}, nil
-	}
-
 	var names [probeNameCount]string
 	for i := range names {
 		if names[i], err = randomName(detachTempPrefix, probeArtifactSuffix); err != nil {
