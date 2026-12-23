@@ -88,6 +88,8 @@ type pmState struct {
 	// time follows its inode, which the model never reuses, so a rename
 	// keeps it and a new entry gets its own (R-2.17.1).
 	birthTimes bool
+	// lastFirst runs the last ready action of a plan first (planOrder).
+	lastFirst bool
 }
 
 func newPMState(t *testing.T) *pmState {
@@ -257,32 +259,32 @@ func actionLine(a *syncdomain.Action) string {
 	return line
 }
 
-// planOrder is the plan's actions in an order that respects its
-// dependencies, as the dependency graph would dispatch them.
-func planOrder(t *testing.T, plan *syncdomain.ActionPlan) []int {
+// planOrder is an order the engine can run the plan's actions in: baseline
+// updates and cleanups as soon as they are ready, as the engine applies them
+// before it hands out other work, and of the others that are ready the first of
+// the plan, or the last with lastFirst, as workers finish in any order.
+func planOrder(t *testing.T, plan *syncdomain.ActionPlan, lastFirst bool) []int {
 	t.Helper()
 
 	done := make([]bool, len(plan.Actions))
 	order := make([]int, 0, len(plan.Actions))
 	for len(order) < len(plan.Actions) {
-		progressed := false
+		next := -1
 		for i := range plan.Actions {
-			if done[i] {
+			if done[i] || i < len(plan.Deps) && slices.ContainsFunc(plan.Deps[i], func(dep int) bool { return !done[dep] }) {
 				continue
 			}
-			ready := true
-			if i < len(plan.Deps) {
-				for _, dep := range plan.Deps[i] {
-					ready = ready && done[dep]
-				}
+			if kind := plan.Actions[i].Type; kind == syncdomain.ActionBaselineUpdate || kind == syncdomain.ActionCleanup {
+				next = i
+				break
 			}
-			if ready {
-				done[i] = true
-				order = append(order, i)
-				progressed = true
+			if next < 0 || lastFirst {
+				next = i
 			}
 		}
-		require.True(t, progressed, "the plan's dependencies form a cycle")
+		require.GreaterOrEqual(t, next, 0, "the plan's dependencies form a cycle")
+		done[next] = true
+		order = append(order, next)
 	}
 
 	return order
@@ -295,7 +297,7 @@ func (s *pmState) apply(plan *syncdomain.ActionPlan) {
 	// A failed action's dependents are completed without running, as the
 	// engine retires them (completeSubtree), and replanned next pass.
 	failed := make([]bool, len(plan.Actions))
-	for _, i := range planOrder(s.t, plan) {
+	for _, i := range planOrder(s.t, plan, s.lastFirst) {
 		a := &plan.Actions[i]
 		s.logf("  %s", actionLine(a))
 		if i < len(plan.Deps) && slices.ContainsFunc(plan.Deps[i], func(dep int) bool { return failed[dep] }) {
@@ -864,7 +866,8 @@ func TestPlannerModel_RandomTriplesConverge(t *testing.T) {
 		t.Run("seed="+strconv.FormatUint(seed, 10), func(t *testing.T) {
 			t.Parallel()
 			syncfixture.LogSeedReplayOnFailure(t, syncfixture.PlannerModelSeedEnv, seed)
-			runPlannerModel(t, seed)
+			// Half the seeds run the last ready action first.
+			runPlannerModelInOrder(t, seed, seed%4 >= 2)
 		})
 	}
 }
@@ -1018,10 +1021,19 @@ func TestPlannerModel_NewFoldersAtOnePathInTwoFoldersAreNotPaired(t *testing.T) 
 // `seed-replay:` line a failing seed logs (logSeedReplayOnFailure) is the one
 // command that reruns it, so the context carries no second one.
 func (r *pmRun) failureContext() string {
-	return fmt.Sprintf("seed %d (birth times %t):\n  %s", r.seed, r.birthTimes, strings.Join(r.log, "\n  "))
+	return fmt.Sprintf("seed %d (birth times %t, last ready action first %t):\n  %s",
+		r.seed, r.birthTimes, r.lastFirst, strings.Join(r.log, "\n  "))
 }
 
 func runPlannerModel(t *testing.T, seed uint64) {
+	t.Helper()
+
+	runPlannerModelInOrder(t, seed, false)
+}
+
+// runPlannerModelInOrder is runPlannerModel, with the order of the actions
+// that are ready together (planOrder).
+func runPlannerModelInOrder(t *testing.T, seed uint64, lastFirst bool) {
 	t.Helper()
 
 	r := &pmRun{
@@ -1033,6 +1045,7 @@ func runPlannerModel(t *testing.T, seed uint64) {
 	// moved and edited here is the item (R-2.17.1); even seeds on one that
 	// records none, where it is new content.
 	r.birthTimes = seed%2 == 1
+	r.lastFirst = lastFirst
 	t.Cleanup(func() {
 		if t.Failed() {
 			t.Logf("planner model %s", r.failureContext())
@@ -1151,6 +1164,28 @@ func TestPlannerModel_AFolderMovedToAPathReplacedHereIsNotDeleted(t *testing.T) 
 	t.Parallel()
 
 	runPlannerModel(t, 6504771)
+}
+
+// Validates: R-2.3.1, R-2.17.10
+//
+// Another action of a plan can take away the baseline row of the folder on
+// OneDrive an item goes into, before the item gets there or in either order. In
+// seed 6504771 the folder made at e takes d's row while a file saved in d is on
+// its way into it. In 9001889 and 9101673 a file or a folder goes where a
+// folder sits here that has no row, or loses it to a cleanup, and in 41011966
+// and 42009307 into a folder moved here into one OneDrive moved, whose own move
+// waits. The item is left for the next pass, and the passes converge.
+func TestPlannerModel_AnItemWhoseFolderLostItsRowGoesInOnALaterPass(t *testing.T) {
+	t.Parallel()
+
+	for _, seed := range []uint64{6504771, 9001889, 9101673, 41011966, 42009307} {
+		for _, lastFirst := range []bool{false, true} {
+			t.Run(fmt.Sprintf("seed=%d last first=%t", seed, lastFirst), func(t *testing.T) {
+				t.Parallel()
+				runPlannerModelInOrder(t, seed, lastFirst)
+			})
+		}
+	}
 }
 
 // Validates: R-2.17.6

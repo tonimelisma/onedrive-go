@@ -190,7 +190,7 @@ func TestKeptSeedsRunInTheShortTier(t *testing.T) {
 	t.Parallel()
 
 	files := parseSyncTestFiles(t)
-	runsAModel := []string{"runModelScenario", "runModelScenarioWith", "runPlannerModel"}
+	runsAModel := []string{"runModelScenario", "runModelScenarioWith", "runPlannerModel", "runPlannerModelInOrder"}
 	skipped := []string{}
 	for _, file := range files {
 		for _, decl := range file.Decls {

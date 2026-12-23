@@ -62,6 +62,27 @@ the product fix and the broader tests named, not on a dedicated test.
 | `TestE2E_RecycleBinEmpty` | 2026-11, renamed for its bucket family | renamed to `TestE2E_RecycleBin_Empty` |
 | `TestLocalObservationBatchForEvent_DirectoryDeleteRemovesPrefix` | 2026-11, a removal no longer carries a kind | merged into `TestSendRemoved_RemovesTheSubtree` |
 
+## LI-20261223-02: An upload into a folder whose record the same plan moved was reported as failed
+
+- Status: fixed; product bug, no data lost; last seen 2026-12-23
+- Seen: `verify-unit (1/3)` of run 51408017758, on a pull request that changed
+  tests only.
+- Evidence: `TestRunOnce_AFolderOneDriveMovedToAPathReplacedHereIsNotDeleted`
+  stopped at `errors: [parent folder d has not been synced yet]`. Under load
+  it failed in about one run of six, on every commit since the test was added.
+- Cause: OneDrive moved folder d to e, where the user had put a file, and the
+  user saved a file in d. One plan made folder e here, which gives d's
+  baseline row the path e, and uploaded the file into d, whose OneDrive folder
+  the executor finds by that row. Nothing ordered the two, so an upload that
+  came second failed; the next pass uploaded the file.
+- Why no test saw it: the planner model takes the refusal for an out-of-date
+  plan that the next pass replaces, which is right, but the executor reported
+  it as a failure, and no test compared the two.
+- Resolution / mitigation: a parent folder without a baseline row supersedes
+  the action (`ResolveParentID`), so the same run plans it again. The model
+  also runs plans with the last ready action first.
+- Promoted docs: [sync-execution.md](../design/sync-execution.md)
+
 ## LI-20261223-01: Two tests seen green only on Linux failed the macOS nightly
 
 - Status: fixed; test bug; last seen 2026-12-23
