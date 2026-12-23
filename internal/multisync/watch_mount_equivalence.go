@@ -7,15 +7,16 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncshortcut"
 )
 
+// mountSpecsEquivalentForWatchRestart reports whether the runner of current
+// can go on as next's. The display name is part of it: a runner reports under
+// the name it started with.
 func mountSpecsEquivalentForWatchRestart(current *mountSpec, next *mountSpec) bool {
 	if current == nil || next == nil {
 		return current == next
 	}
-	return mountSpecCoreEquivalent(current, next)
-}
 
-func mountSpecCoreEquivalent(current *mountSpec, next *mountSpec) bool {
-	return mountSpecIdentityEquivalent(current, next) &&
+	return current.displayName() == next.displayName() &&
+		mountSpecIdentityEquivalent(current, next) &&
 		mountSpecRemoteEquivalent(current, next) &&
 		mountSpecRuntimeEquivalent(current, next) &&
 		mountSpecTuningEquivalent(current, next)

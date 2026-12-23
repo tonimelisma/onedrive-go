@@ -94,19 +94,29 @@ func TestBuildStandaloneMountSpecs_PreservesOrderAndReportingFields(t *testing.T
 }
 
 // Validates: R-2.8.5
-func TestMountSpecsEquivalentForWatchRestart_ChangesOnContentFilter(t *testing.T) {
+func TestMountSpecsEquivalentForWatchRestart_AChangedSettingIsNotEquivalent(t *testing.T) {
 	t.Parallel()
 
-	current := testStandaloneMount(t, "personal:filter-reload@example.com", "Filtered")
-	next := current
-	next.ContentFilter = syncdomain.ContentFilterConfig{IgnoredDirs: []string{"node_modules"}}
+	syncRoot := t.TempDir()
+	spec := func(change func(*StandaloneMountConfig)) *mountSpec {
+		cfg := testStandaloneMount(t, "personal:filter-reload@example.com", "Filtered")
+		cfg.SyncRoot = syncRoot
+		if change != nil {
+			change(&cfg)
+		}
+		mounts, err := buildStandaloneMountSpecs([]StandaloneMountConfig{cfg})
+		require.NoError(t, err)
 
-	currentMounts, err := buildStandaloneMountSpecs([]StandaloneMountConfig{current})
-	require.NoError(t, err)
-	nextMounts, err := buildStandaloneMountSpecs([]StandaloneMountConfig{next})
-	require.NoError(t, err)
+		return mounts[0]
+	}
 
-	assert.False(t, mountSpecsEquivalentForWatchRestart(currentMounts[0], nextMounts[0]))
+	assert.True(t, mountSpecsEquivalentForWatchRestart(spec(nil), spec(nil)))
+	assert.False(t, mountSpecsEquivalentForWatchRestart(spec(nil), spec(func(cfg *StandaloneMountConfig) {
+		cfg.ContentFilter = syncdomain.ContentFilterConfig{IgnoredDirs: []string{"node_modules"}}
+	})), "the content filter")
+	assert.False(t, mountSpecsEquivalentForWatchRestart(spec(nil), spec(func(cfg *StandaloneMountConfig) {
+		cfg.DisplayName = "Renamed"
+	})), "the name its lines carry")
 }
 
 // Validates: R-2.8.1
