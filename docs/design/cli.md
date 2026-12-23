@@ -968,6 +968,7 @@ measured over ten seconds. Under `--quiet` and `--json` there is no
 `syncProgress` and the engines report nothing. No TUI library is used: the area
 needs two control sequences (`TestSyncProgress_AOneShotRunOnATerminal`,
 `TestSyncProgress_AWatchOnATerminal`,
+`TestSyncProgress_AStepEndsWithThePlanOrTheRun`,
 `TestSyncProgress_WithoutATerminalOneLineAMinute`,
 `TestSyncProgress_LinesFitAnyTerminal`,
 `TestSyncProgress_StopTakesTheAreaOff`).

@@ -114,6 +114,7 @@ func stressSyncRunWatchMembers() []string {
 		"TestRunWatch_MountRootKeepsPollingOnly",
 		"TestRunWatch_ObserverThatIgnoresItsContextIsNamedAfterTheBound",
 		"TestRunWatch_ProcessBatch_EmptyPlan",
+		"TestRunWatch_ProgressEndsPlanningWhenThereIsNothingToDo",
 		"TestRunWatch_RecordsTheCancelOfItsRun",
 		"TestRunWatch_ReturnsOnlyAfterObserversHaveExited",
 		"TestRunWatch_ShutdownAfterCommittedRefreshDoesNotDropAppliedBatch",

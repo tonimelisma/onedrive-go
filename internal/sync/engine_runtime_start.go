@@ -24,7 +24,6 @@ func (flow *engineFlow) startRuntimeStage(
 
 	flow.initializeRuntimeState(runtime)
 	flow.sched.NewGraph()
-	flow.deps.progress(plannedProgress(plan))
 	flow.pruneSupersedeStreaks(plan)
 
 	if len(plan.Actions) == 0 {

@@ -57,6 +57,7 @@ func (e *Engine) RunWatch(ctx context.Context, mode syncdomain.SyncMode, opts Wa
 	start := e.nowFunc()
 	defer func() {
 		err = end(err)
+		e.emitProgress(Progress{Kind: ProgressEnded})
 		// The caller reports the error; this record says the watch is over.
 		e.logger.Debug("watch run ended",
 			slog.Bool("clean", err == nil),

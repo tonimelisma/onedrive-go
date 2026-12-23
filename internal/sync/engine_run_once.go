@@ -50,6 +50,7 @@ func (e *Engine) RunOnce(ctx context.Context, mode syncdomain.SyncMode, opts Run
 	start := e.nowFunc()
 	defer func() {
 		err = end(err)
+		e.emitProgress(Progress{Kind: ProgressEnded})
 		// The caller reports the error; this record says the run is over.
 		e.logger.Debug("sync run ended",
 			slog.Bool("completed", err == nil),
