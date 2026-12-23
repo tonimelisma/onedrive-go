@@ -225,16 +225,8 @@ func (s *shortcutRoots) recordRootChange(
 	return true, nil
 }
 
-// logRootChange logs what one shared folder's record became; no record
-// left means it is forgotten.
+// logRootChange logs what one shared folder's record became.
 func (s *shortcutRoots) logRootChange(before *syncshortcut.ShortcutRootRecord, after []syncshortcut.ShortcutRootRecord) {
-	if len(after) == 0 {
-		s.logger.Debug("shared folder forgotten",
-			slog.String("binding_id", before.BindingItemID),
-			slog.String("path", before.RelativeLocalPath),
-			slog.String("from", string(before.State)),
-		)
-	}
 	for i := range after {
 		s.logger.Debug("shared folder state changed",
 			slog.String("binding_id", after[i].BindingItemID),
@@ -274,22 +266,24 @@ func (s *shortcutRoots) reconcileShortcutRootLocalStateRecord(
 			releaseCleanupErr: err,
 		}, nil
 	}
-	next, keep, changed, err := s.reconcileShortcutRootRecord(ctx, record, localRows)
+	if normalized.State == syncshortcut.ShortcutRootStateRemovedFinalDrain ||
+		normalized.State == syncshortcut.ShortcutRootStateSamePathReplacementWaiting {
+		observation := s.observeShortcutRootLocalState(&normalized)
+		next, changed := syncshortcut.PlanRetiringShortcutRoot(&normalized, &observation)
+		return shortcutRootLocalReconcileStep{records: next, changed: changed}, nil
+	}
+	next, changed, err := s.reconcileShortcutRootRecord(ctx, record, localRows)
 	if err != nil {
 		return shortcutRootLocalReconcileStep{}, err
 	}
-	step := shortcutRootLocalReconcileStep{changed: changed}
-	if keep {
-		step.records = append(step.records, next)
-	}
-	return step, nil
+	return shortcutRootLocalReconcileStep{records: []syncshortcut.ShortcutRootRecord{next}, changed: changed}, nil
 }
 
 func (s *shortcutRoots) reconcileShortcutRootRecord(
 	ctx context.Context,
 	record *syncshortcut.ShortcutRootRecord,
 	localRows []syncdomain.LocalStateRow,
-) (syncshortcut.ShortcutRootRecord, bool, bool, error) {
+) (syncshortcut.ShortcutRootRecord, bool, error) {
 	normalized := syncshortcut.NormalizeShortcutRootRecord(record)
 	switch normalized.State {
 	case "",
@@ -302,18 +296,17 @@ func (s *shortcutRoots) reconcileShortcutRootRecord(
 		syncshortcut.ShortcutRootStateAliasMutationBlocked,
 		syncshortcut.ShortcutRootStateDuplicateTarget:
 	case syncshortcut.ShortcutRootStateRemovedFinalDrain,
-		syncshortcut.ShortcutRootStateSamePathReplacementWaiting:
-		return s.reconcileRetiringShortcutRootLocalState(&normalized)
-	case syncshortcut.ShortcutRootStateRemovedReleasePending,
+		syncshortcut.ShortcutRootStateSamePathReplacementWaiting,
+		syncshortcut.ShortcutRootStateRemovedReleasePending,
 		syncshortcut.ShortcutRootStateRemovedCleanupBlocked,
 		syncshortcut.ShortcutRootStateRemovedChildCleanupPending:
-		return normalized, true, false, nil
+		return normalized, false, nil
 	}
 	// A shortcut the user's filters exclude is not touched: no folder is
 	// made for it, a folder already there is left alone, and its alias is
 	// never renamed or deleted on OneDrive from what the local side shows.
 	if syncshortcut.ShortcutRootExcludedByContentFilter(s.contentFilter, normalized.RelativeLocalPath) {
-		return normalized, true, false, nil
+		return normalized, false, nil
 	}
 	observation := s.observeShortcutRootLocalState(&normalized)
 	if normalized.LocalRootIdentity == nil && observation.Identity != nil {
@@ -322,25 +315,17 @@ func (s *shortcutRoots) reconcileShortcutRootRecord(
 	plan := syncshortcut.PlanShortcutRootLocalObservation(&normalized, &observation)
 	switch plan.Action {
 	case syncshortcut.ShortcutRootLocalKeepRecord:
-		return plan.Next, plan.Keep, plan.Changed, nil
+		return plan.Next, plan.Changed, nil
 	case syncshortcut.ShortcutRootLocalMaterializeRoot:
 		return s.materializeShortcutRoot(&normalized, observation.RelativePath)
-	case syncshortcut.ShortcutRootLocalDropRecord,
-		syncshortcut.ShortcutRootLocalMutateAlias,
+	case syncshortcut.ShortcutRootLocalDeleteAlias,
+		syncshortcut.ShortcutRootLocalRenameAlias,
 		syncshortcut.ShortcutRootLocalMoveProjection:
-		return plan.Next, plan.Keep, plan.Changed, nil
+		return plan.Next, plan.Changed, nil
 	case syncshortcut.ShortcutRootLocalNoop:
 	}
 	relativePath := observation.RelativePath
 	return s.reconcileMissingMaterializedShortcutRoot(ctx, &normalized, relativePath, localRows)
-}
-
-func (s *shortcutRoots) reconcileRetiringShortcutRootLocalState(
-	record *syncshortcut.ShortcutRootRecord,
-) (syncshortcut.ShortcutRootRecord, bool, bool, error) {
-	observation := s.observeShortcutRootLocalState(record)
-	plan := syncshortcut.PlanRetiringShortcutRootLocalObservation(record, &observation)
-	return plan.Next, plan.Keep, plan.Changed, nil
 }
 
 func (s *shortcutRoots) observeShortcutRootLocalState(record *syncshortcut.ShortcutRootRecord) syncshortcut.ShortcutRootLocalObservation {
@@ -465,7 +450,7 @@ func (s *shortcutRoots) ownFolderOccupies(
 func (s *shortcutRoots) materializeShortcutRoot(
 	record *syncshortcut.ShortcutRootRecord,
 	relativePath string,
-) (syncshortcut.ShortcutRootRecord, bool, bool, error) {
+) (syncshortcut.ShortcutRootRecord, bool, error) {
 	// Existing parents are addressed as spelled on disk; the folder itself,
 	// new, gets the stored name. It and any parent it needs are folders in
 	// the user's tree, like any other the sync tree creates (R-5.10.2). The
@@ -476,13 +461,13 @@ func (s *shortcutRoots) materializeShortcutRoot(
 		s.logger.Debug("could not make a shared folder's local folder",
 			slog.String("path", relativePath), slog.Any("error", createErr))
 		plan := syncshortcut.PlanShortcutRootMaterializeResult(record, syncshortcut.ShortcutRootLocalResult{Err: createErr})
-		return plan.Next, plan.Keep, plan.Changed, nil
+		return plan.Next, plan.Changed, nil
 	}
 	identity, identityErr := s.syncTree.IdentityNoFollow(onDisk)
 	plan := syncshortcut.PlanShortcutRootMaterializeResult(record, syncshortcut.ShortcutRootLocalResult{
 		Identity: &identity, IdentityErr: identityErr,
 	})
-	return plan.Next, plan.Keep, plan.Changed, nil
+	return plan.Next, plan.Changed, nil
 }
 
 func (s *shortcutRoots) reconcileMissingMaterializedShortcutRoot(
@@ -490,10 +475,7 @@ func (s *shortcutRoots) reconcileMissingMaterializedShortcutRoot(
 	record *syncshortcut.ShortcutRootRecord,
 	relativePath string,
 	localRows []syncdomain.LocalStateRow,
-) (syncshortcut.ShortcutRootRecord, bool, bool, error) {
-	if record.LocalRootIdentity == nil {
-		return syncshortcut.ShortcutRootRecord{}, false, false, nil
-	}
+) (syncshortcut.ShortcutRootRecord, bool, error) {
 	candidates, candidateErr := s.shortcutRootIdentityCandidates(relativePath, *record.LocalRootIdentity, localRows)
 	observation := syncshortcut.ShortcutRootLocalObservation{
 		RelativePath: relativePath,
@@ -508,16 +490,16 @@ func (s *shortcutRoots) executeMissingMaterializedShortcutRootPlan(
 	ctx context.Context,
 	record *syncshortcut.ShortcutRootRecord,
 	plan *syncshortcut.ShortcutRootLocalPlan,
-) (syncshortcut.ShortcutRootRecord, bool, bool, error) {
+) (syncshortcut.ShortcutRootRecord, bool, error) {
 	switch plan.Action {
 	case syncshortcut.ShortcutRootLocalMoveProjection:
 		return s.moveRemoteRenamedShortcutProjection(record, plan.FromRelativePath, plan.ToRelativePath)
-	case syncshortcut.ShortcutRootLocalDropRecord:
+	case syncshortcut.ShortcutRootLocalDeleteAlias:
 		mutationErr := s.applyShortcutAliasMutation(ctx, plan.Mutation)
 		s.logAliasMutationFailure(record, mutationErr)
 		resultPlan := syncshortcut.PlanMissingAliasDeleteResult(record, mutationErr)
-		return resultPlan.Next, resultPlan.Keep, resultPlan.Changed, nil
-	case syncshortcut.ShortcutRootLocalMutateAlias:
+		return resultPlan.Next, resultPlan.Changed, nil
+	case syncshortcut.ShortcutRootLocalRenameAlias:
 		result := syncshortcut.ShortcutRootLocalResult{
 			Err: s.applyShortcutAliasMutation(ctx, plan.Mutation),
 		}
@@ -528,13 +510,13 @@ func (s *shortcutRoots) executeMissingMaterializedShortcutRootPlan(
 		}
 		s.logAliasMutationFailure(record, result.Err)
 		resultPlan := syncshortcut.PlanMissingAliasRenameResult(record, plan.CandidatePath, result)
-		return resultPlan.Next, resultPlan.Keep, resultPlan.Changed, nil
+		return resultPlan.Next, resultPlan.Changed, nil
 	case syncshortcut.ShortcutRootLocalKeepRecord:
-		return plan.Next, plan.Keep, plan.Changed, nil
+		return plan.Next, plan.Changed, nil
 	case syncshortcut.ShortcutRootLocalNoop, syncshortcut.ShortcutRootLocalMaterializeRoot:
-		return *record, true, false, nil
+		return *record, false, nil
 	default:
-		return *record, true, false, nil
+		return *record, false, nil
 	}
 }
 
@@ -652,13 +634,13 @@ func (s *shortcutRoots) moveRemoteRenamedShortcutProjection(
 	record *syncshortcut.ShortcutRootRecord,
 	fromRelativePath string,
 	toRelativePath string,
-) (syncshortcut.ShortcutRootRecord, bool, bool, error) {
+) (syncshortcut.ShortcutRootRecord, bool, error) {
 	moveErr := s.moveShortcutRootProjection(fromRelativePath, toRelativePath)
 	if moveErr != nil {
 		s.logger.Debug("could not move a shared folder's local folder after its shortcut",
 			slog.String("old_path", fromRelativePath), slog.String("path", toRelativePath), slog.Any("error", moveErr))
 		plan := syncshortcut.PlanShortcutProjectionMoveResult(record, syncshortcut.ShortcutRootLocalResult{Err: moveErr})
-		return plan.Next, plan.Keep, plan.Changed, nil
+		return plan.Next, plan.Changed, nil
 	}
 	s.logger.Debug("moved a shared folder's local folder after its shortcut",
 		slog.String("old_path", fromRelativePath), slog.String("path", toRelativePath))
@@ -666,7 +648,7 @@ func (s *shortcutRoots) moveRemoteRenamedShortcutProjection(
 	plan := syncshortcut.PlanShortcutProjectionMoveResult(record, syncshortcut.ShortcutRootLocalResult{
 		Identity: &identity, IdentityErr: identityErr,
 	})
-	return plan.Next, plan.Keep, plan.Changed, nil
+	return plan.Next, plan.Changed, nil
 }
 
 func (s *shortcutRoots) moveShortcutRootProjection(fromRelativePath string, toRelativePath string) error {

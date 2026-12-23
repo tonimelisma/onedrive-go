@@ -208,7 +208,7 @@ Shortcut lifecycle state is producer-owned:
 | A new shortcut's path holds the parent drive's own folder, renamed or deleted on OneDrive | parent root `own_folder_leaving` | no child work command until the parent's own plan moved or removed it | none |
 | Child local root is unavailable while the parent still owns the alias lifecycle | parent root `local_root_unavailable` | no child work command until parent retry or user recovery | child path |
 | Previously materialized child local root is renamed to one same-parent identity match | parent root remains protected while parent alias rename is applied | same child state DB restarts at new path | current path plus same-parent identity protected-root |
-| Previously materialized child local root is missing with no same-parent identity match | parent deletes only the shortcut alias, then emits a final-drain child work command | child final-drains if runnable, then releases | child path until finalized |
+| Previously materialized child local root is missing with no same-parent identity match | parent deletes only the shortcut alias, then parent root `removed_child_cleanup_pending` | no child runner, as its folder is gone; multisync purges child-owned artifacts and acknowledges completion | none |
 | Previously materialized child local root has multiple same-parent identity matches | parent root `rename_ambiguous` | no child work command until user resolves ambiguity | current and candidate paths |
 | Local alias rename/delete cannot mutate the placeholder | parent root `alias_mutation_blocked` | no child work command while parent retries | current and candidate paths |
 
@@ -324,9 +324,16 @@ reconciliation must not clear another parent's active cleanup failure.
 
 Local alias deletion is explicit and local-only. If the user deletes the local
 shortcut alias while the parent root is active, the parent deletes only the
-shortcut placeholder and emits a final-drain child work command. This does not delete
+shortcut placeholder. This does not delete
 the shared-folder target and does not mutate configured standalone shared-drive
-catalog records.
+catalog records. With its folder gone there is nothing for the child to drain:
+the root becomes `removed_child_cleanup_pending` (`local_copy_deleted`), so the
+child's trash is handed over and its state purged as after any other removal. A
+root that was waiting for its final drain when the user deleted its folder goes
+the same way, and a replacement that waited behind it starts
+(`TestPlanRetiringShortcutRoot_ADeletedLocalCopyIsCleanedUpAndItsReplacementStarts`).
+The change list then reports the delete back, which changes no root on its way
+out (`TestPlanShortcutRootTopology_TheEchoOfADeleteChangesNoRemovedSharedFolder`).
 
 Local shortcut alias deletion and same-parent local shortcut alias rename are
 not target-content delete or target-content rename operations. Parent engines
@@ -335,7 +342,7 @@ own the local observation and shortcut placeholder mutation by
 path with the same stored identity, the parent alias rename is applied and the
 same child mount ID restarts at the new path. If the alias disappears with no
 same-parent identity candidate, the parent deletes only the shortcut alias and
-emits a final-drain child work command. During all blocked or retiring states, parent
+publishes the child's cleanup. During all blocked or retiring states, parent
 observation suppresses protected roots so they are not uploaded into the parent
 drive. Cross-parent behavior is unsupported by design: parent engines are
 isolated by account/namespace authority and never compare shortcut roots across

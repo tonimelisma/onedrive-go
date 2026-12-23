@@ -30,6 +30,9 @@ const (
 	// shortcutRootEventOwnFolderFound: the drive's own folder is still at the
 	// path, which OneDrive has moved or deleted.
 	shortcutRootEventOwnFolderFound shortcutRootLifecycleEvent = "own_folder_found"
+	// shortcutRootEventLocalCopyDeleted: the user deleted the local folder, and
+	// the shortcut is gone from OneDrive.
+	shortcutRootEventLocalCopyDeleted shortcutRootLifecycleEvent = "local_copy_deleted"
 )
 
 func shortcutRootTransitionTable() map[ShortcutRootState]map[shortcutRootLifecycleEvent][]ShortcutRootState {

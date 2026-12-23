@@ -198,6 +198,7 @@ func shortcutRootLifecycleMetadataTable() map[ShortcutRootState]shortcutRootLife
 		shortcutRootEventOwnFolderFound:       {ShortcutRootStateOwnFolderLeaving},
 		shortcutRootEventAliasMutationFailed:  {ShortcutRootStateAliasMutationBlocked},
 		shortcutRootEventAliasRenameAmbiguous: {ShortcutRootStateRenameAmbiguous},
+		shortcutRootEventLocalCopyDeleted:     {ShortcutRootStateRemovedChildCleanupPending},
 		shortcutRootEventDuplicateTargetDetected: {
 			ShortcutRootStateDuplicateTarget,
 		},
@@ -326,6 +327,7 @@ func shortcutRootLifecycleMetadataTable() map[ShortcutRootState]shortcutRootLife
 				shortcutRootEventChildFinalDrainClean:      {ShortcutRootStateRemovedReleasePending},
 				shortcutRootEventProjectionCleanupFailed:   {ShortcutRootStateRemovedCleanupBlocked},
 				shortcutRootEventExcludedFinalDrainSkipped: {ShortcutRootStateRemovedChildCleanupPending},
+				shortcutRootEventLocalCopyDeleted:          {ShortcutRootStateRemovedChildCleanupPending},
 			},
 		},
 		ShortcutRootStateRemovedReleasePending: {
@@ -403,6 +405,7 @@ func shortcutRootLifecycleMetadataTable() map[ShortcutRootState]shortcutRootLife
 				shortcutRootEventChildFinalDrainClean:      {ShortcutRootStateRemovedReleasePending},
 				shortcutRootEventProjectionCleanupFailed:   {ShortcutRootStateRemovedCleanupBlocked},
 				shortcutRootEventExcludedFinalDrainSkipped: {ShortcutRootStateRemovedChildCleanupPending},
+				shortcutRootEventLocalCopyDeleted:          {ShortcutRootStateRemovedChildCleanupPending},
 			},
 		},
 		ShortcutRootStateDuplicateTarget: {
@@ -431,6 +434,7 @@ func shortcutRootLifecycleMetadataTable() map[ShortcutRootState]shortcutRootLife
 				shortcutRootEventOwnFolderFound:          {ShortcutRootStateOwnFolderLeaving},
 				shortcutRootEventAliasMutationFailed:     {ShortcutRootStateAliasMutationBlocked},
 				shortcutRootEventAliasRenameAmbiguous:    {ShortcutRootStateRenameAmbiguous},
+				shortcutRootEventLocalCopyDeleted:        {ShortcutRootStateRemovedChildCleanupPending},
 			},
 		},
 	}
