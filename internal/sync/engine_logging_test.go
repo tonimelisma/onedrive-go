@@ -18,24 +18,15 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/synctest"
 )
 
-// recordsAbout are the captured records with message, in order; path narrows
-// them to one item's, and "" takes every one.
-func recordsAbout(capture *synctest.LogCapture, message, path string) []synctest.CapturedRecord {
-	var found []synctest.CapturedRecord
-	for _, record := range capture.Records() {
-		if record.Message == message && (path == "" || record.Attrs["path"] == path) {
-			found = append(found, record)
-		}
-	}
-
-	return found
-}
-
-// requireOneRecord is the one captured record with message about path.
+// requireOneRecord is the one captured record with message, about path when
+// one is given.
 func requireOneRecord(t *testing.T, capture *synctest.LogCapture, message, path string) synctest.CapturedRecord {
 	t.Helper()
 
-	found := recordsAbout(capture, message, path)
+	found := capture.With(message)
+	if path != "" {
+		found = capture.About(message, path)
+	}
 	require.Len(t, found, 1, "%q about %q", message, path)
 
 	return found[0]
@@ -100,11 +91,11 @@ func TestEngineLog_SaysWhatAFailedActionBecame(t *testing.T) {
 	_, err := eng.RunOnce(t.Context(), syncdomain.SyncBidirectional, RunOptions{})
 	require.NoError(t, err)
 
-	completed := recordsAbout(capture, "action completed", "remote.txt")
+	completed := capture.About("action completed", "remote.txt")
 	require.NotEmpty(t, completed)
 	assert.Equal(t, "false", completed[0].Attrs["success"])
 	assert.Contains(t, completed[0].Attrs["error"], io.ErrUnexpectedEOF.Error())
-	retries := recordsAbout(capture, "retry_work recorded", "remote.txt")
+	retries := capture.About("retry_work recorded", "remote.txt")
 	require.NotEmpty(t, retries)
 	assert.Equal(t, completed[0].Attrs["action_id"], retries[0].Attrs["action_id"])
 	assert.NotEmpty(t, retries[0].Attrs["next_retry_at"])
@@ -157,7 +148,7 @@ func TestEngineLog_NamesEachHeldDeleteAtDebug(t *testing.T) {
 	}
 	require.Equal(t, 70, runScenarioPass(t, eng).HeldRemoteDeletes)
 
-	held := recordsAbout(capture, "delete held for confirmation", "")
+	held := capture.With("delete held for confirmation")
 	require.Len(t, held, 70)
 	for _, record := range held {
 		assert.Equal(t, slog.LevelDebug, record.Level)
@@ -185,7 +176,7 @@ func TestEngineLog_FollowsTheWatchLifecycle(t *testing.T) {
 	require.NoError(t, <-done)
 
 	var phases []string
-	for _, record := range recordsAbout(capture, "watch phase changed", "") {
+	for _, record := range capture.With("watch phase changed") {
 		phases = append(phases, record.Attrs["from"]+" "+record.Attrs["to"])
 	}
 	assert.Equal(t, []string{"starting ready", "ready running", "running draining", "draining stopped"}, phases)
@@ -233,7 +224,7 @@ func TestEngineLog_SaysWhyASharedFolderIsBlocked(t *testing.T) {
 	_, err := eng.shortcutRoots().reconcileShortcutRootLocalState(t.Context())
 	require.NoError(t, err)
 
-	changed := recordsAbout(capture, "shared folder state changed", "")
+	changed := capture.With("shared folder state changed")
 	require.Len(t, changed, 1)
 	assert.Equal(t, string(syncshortcut.ShortcutRootStateBlockedPath), changed[0].Attrs["to"])
 	assert.NotEmpty(t, changed[0].Attrs["detail"])

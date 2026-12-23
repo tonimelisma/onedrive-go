@@ -59,7 +59,7 @@ func (c *throttleWindowClient) admit() error {
 		c.penalized++
 		c.throttled++
 		c.penaltyUntil = c.penaltyUntil.Add(c.window)
-		return c.throttledError(c.penaltyUntil.Sub(now))
+		return throttledFor(c.penaltyUntil.Sub(now))
 	}
 	if c.windowStart.IsZero() || !now.Before(c.windowStart.Add(c.window)) {
 		c.windowStart = now
@@ -76,10 +76,11 @@ func (c *throttleWindowClient) admit() error {
 		retryAfter = time.Millisecond
 	}
 
-	return c.throttledError(retryAfter)
+	return throttledFor(retryAfter)
 }
 
-func (c *throttleWindowClient) throttledError(retryAfter time.Duration) error {
+// throttledFor is OneDrive's 429 with a Retry-After.
+func throttledFor(retryAfter time.Duration) error {
 	return &graph.GraphError{
 		StatusCode: http.StatusTooManyRequests,
 		Code:       "activityLimitReached",

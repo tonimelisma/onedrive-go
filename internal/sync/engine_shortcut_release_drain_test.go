@@ -51,26 +51,12 @@ func newCountedRelease(t *testing.T, remote *moveScenarioRemote) *countedRelease
 
 // passes is how many sync passes the engine has started.
 func (c *countedRelease) passes() int {
-	n := 0
-	for _, record := range c.capture.Records() {
-		if record.Message == "sync pass starting" {
-			n++
-		}
-	}
-
-	return n
+	return len(c.capture.With("sync pass starting"))
 }
 
 // leftOut is the Debug lines saying how many new items a plan left out.
 func (c *countedRelease) leftOut() []synctest.CapturedRecord {
-	var out []synctest.CapturedRecord
-	for _, record := range c.capture.Records() {
-		if record.Message == leftOutMessage {
-			out = append(out, record)
-		}
-	}
-
-	return out
+	return c.capture.With(leftOutMessage)
 }
 
 // Validates: R-2.4.8

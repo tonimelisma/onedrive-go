@@ -87,7 +87,7 @@ func actionLogClients() (*syncfixture.ExecutorMockItemClient, *syncfixture.Execu
 // runLoggedAction runs action as a worker does and returns what it logged.
 func runLoggedAction(
 	t *testing.T, ctx context.Context, store *actionLogStore, action *syncdomain.Action, prepare func(root string),
-) []synctest.CapturedRecord {
+) *synctest.LogCapture {
 	t.Helper()
 
 	capture, logger := synctest.NewLogCapture()
@@ -109,26 +109,14 @@ func runLoggedAction(
 	pool.ExecuteActionForTest(ctx, &syncdomain.TrackedAction{ID: 7, Action: *action})
 	<-pool.Completions()
 
-	return capture.Records()
-}
-
-// recordsNamed are the records whose message is message.
-func recordsNamed(records []synctest.CapturedRecord, message string) []synctest.CapturedRecord {
-	var out []synctest.CapturedRecord
-	for _, record := range records {
-		if record.Message == message {
-			out = append(out, record)
-		}
-	}
-
-	return out
+	return capture
 }
 
 // requireOneRecord returns the only record whose message is message.
-func requireOneRecord(t *testing.T, records []synctest.CapturedRecord, message string) synctest.CapturedRecord {
+func requireOneRecord(t *testing.T, capture *synctest.LogCapture, message string) synctest.CapturedRecord {
 	t.Helper()
 
-	found := recordsNamed(records, message)
+	found := capture.With(message)
 	require.Len(t, found, 1, "records named %q", message)
 
 	return found[0]
@@ -282,10 +270,10 @@ func TestWorkerLogsStartAndOutcomeOfEveryActionType(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			records := runLoggedAction(t, t.Context(), &actionLogStore{}, &tt.action, tt.prepare)
+			capture := runLoggedAction(t, t.Context(), &actionLogStore{}, &tt.action, tt.prepare)
 
-			started := requireOneRecord(t, records, "action started")
-			ended := requireOneRecord(t, records, "action finished")
+			started := requireOneRecord(t, capture, "action started")
+			ended := requireOneRecord(t, capture, "action finished")
 			for _, record := range []synctest.CapturedRecord{started, ended} {
 				assert.Equal(t, slog.LevelDebug, record.Level)
 				assert.Equal(t, "7", record.Attrs["action_id"])
@@ -301,7 +289,7 @@ func TestWorkerLogsStartAndOutcomeOfEveryActionType(t *testing.T) {
 			assert.Equal(t, "succeeded", ended.Attrs["outcome"])
 			assert.Contains(t, ended.Attrs, "duration")
 			assert.NotContains(t, ended.Attrs, "error")
-			requireOneRecord(t, records, tt.did)
+			requireOneRecord(t, capture, tt.did)
 		})
 	}
 }
@@ -349,16 +337,16 @@ func TestWorkerLogsHowAnUnfinishedActionEnded(t *testing.T) {
 			if tt.stopped {
 				cancel()
 			}
-			records := runLoggedAction(t, ctx, tt.store, &tt.action, nil)
+			capture := runLoggedAction(t, ctx, tt.store, &tt.action, nil)
 
-			ended := requireOneRecord(t, records, "action finished")
+			ended := requireOneRecord(t, capture, "action finished")
 			assert.Equal(t, tt.outcome, ended.Attrs["outcome"])
 			assert.Equal(t, tt.stage, ended.Attrs["stage"])
 			assert.Contains(t, ended.Attrs["error"], tt.err)
 			if tt.stage == "" {
 				// The executor's own record carries the error, once.
 				assert.NotContains(t, ended.Attrs, "error")
-				assert.Contains(t, requireOneRecord(t, records, "action failed").Attrs, "error")
+				assert.Contains(t, requireOneRecord(t, capture, "action failed").Attrs, "error")
 			}
 		})
 	}

@@ -19,19 +19,6 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/synctest"
 )
 
-// recordsNamed returns the captured records with message, for path when one
-// is given.
-func recordsNamed(capture *synctest.LogCapture, message, path string) []synctest.CapturedRecord {
-	var found []synctest.CapturedRecord
-	for _, record := range capture.Records() {
-		if record.Message == message && (path == "" || record.Attrs["path"] == path) {
-			found = append(found, record)
-		}
-	}
-
-	return found
-}
-
 func assertRecord(t *testing.T, record synctest.CapturedRecord, want map[string]string) {
 	t.Helper()
 	for key, value := range want {
@@ -99,13 +86,13 @@ func TestFullScan_LogsWhatItDecidedAndCountsTheRest(t *testing.T) {
 		},
 	}
 	for _, item := range perItem {
-		found := recordsNamed(capture, item.message, item.path)
+		found := capture.About(item.message, item.path)
 		if assert.Len(t, found, 1, "%s: %s", item.message, item.path) {
 			assert.Equal(t, slog.LevelDebug, found[0].Level)
 			assertRecord(t, found[0], item.attrs)
 		}
 	}
-	done := recordsNamed(capture, "local observer completed full scan", "")
+	done := capture.With("local observer completed full scan")
 	require.Len(t, done, 1)
 	assert.Equal(t, slog.LevelInfo, done[0].Level, "a scan of its own reports at Info")
 	assertRecord(t, done[0], map[string]string{
@@ -121,9 +108,9 @@ func TestFullScan_LogsWhatItDecidedAndCountsTheRest(t *testing.T) {
 	_, err = obs.FullScan(t.Context(), tree)
 	require.NoError(t, err)
 	for _, item := range perItem {
-		assert.Len(t, recordsNamed(capture, item.message, item.path), 1, "repeated: %s %s", item.message, item.path)
+		assert.Len(t, capture.About(item.message, item.path), 1, "repeated: %s %s", item.message, item.path)
 	}
-	done = recordsNamed(capture, "local observer completed full scan", "")
+	done = capture.With("local observer completed full scan")
 	require.Len(t, done, 2)
 	assertRecord(t, done[1], map[string]string{"skip_notices": "3", "skip_notices_logged": "0", "change_notices_logged": "0"})
 }
@@ -171,13 +158,13 @@ func TestSafetyScan_ReportsAtInfoOnlyWhenItFindsSomethingNew(t *testing.T) {
 		}
 		require.True(t, obs.runSafetyScan(t.Context(), tree), step.name)
 
-		done := recordsNamed(capture, "safety scan complete", "")
+		done := capture.With("safety scan complete")
 		require.Len(t, done, i+1, step.name)
 		assert.Equal(t, step.level, done[i].Level, step.name)
 		assert.Equal(t, step.found, done[i].Attrs["newly_found"], step.name)
 	}
 	assert.Len(t, capture.AtLeast(slog.LevelInfo), 3, "one Info record for each scan that found something")
-	assert.Len(t, recordsNamed(capture, "a synced item was not found on disk", "same.txt"), 1)
+	assert.Len(t, capture.About("a synced item was not found on disk", "same.txt"), 1)
 }
 
 // Validates: R-6.6.42
@@ -231,7 +218,7 @@ func TestWatchHandlers_LogWhatBecameOfEachEvent(t *testing.T) {
 
 			obs.HandleFsEvent(t.Context(), fsnotify.Event{Name: filepath.Join(tree.Path(), tt.path), Op: tt.event}, nil, tree)
 
-			found := recordsNamed(capture, tt.message, tt.path)
+			found := capture.About(tt.message, tt.path)
 			require.Len(t, found, 1)
 			assertRecord(t, found[0], tt.attrs)
 		})
@@ -274,17 +261,17 @@ func TestFullDelta_LogsChangesAndCountsUnchangedItems(t *testing.T) {
 		"gone.txt":  {"item_id": "gone", "deleted": "true"},
 		"new.txt":   {"item_id": "new", "synced_before": "false", "size": "7", "hash": "h3"},
 	} {
-		found := recordsNamed(capture, change, path)
+		found := capture.About(change, path)
 		if assert.Len(t, found, 1, path) {
 			assertRecord(t, found[0], attrs)
 		}
 	}
-	assert.Empty(t, recordsNamed(capture, change, "same.txt"), "an unchanged item is only counted")
+	assert.Empty(t, capture.About(change, "same.txt"), "an unchanged item is only counted")
 
-	sorted := recordsNamed(capture, "sorted the items of the change list", "")
+	sorted := capture.With("sorted the items of the change list")
 	require.Len(t, sorted, 1)
 	assertRecord(t, sorted[0], map[string]string{"items": "4", "changed": "2", "deleted": "1", "unchanged": "1", "skipped": "0"})
-	done := recordsNamed(capture, "remote observer completed delta enumeration", "")
+	done := capture.With("remote observer completed delta enumeration")
 	require.Len(t, done, 1)
 	assert.Equal(t, slog.LevelInfo, done[0].Level)
 	assert.NotEmpty(t, done[0].Attrs["elapsed"])

@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strings"
 	"sync"
 )
@@ -75,6 +76,16 @@ func (c *LogCapture) AtLeast(level slog.Level) []CapturedRecord {
 	}
 
 	return out
+}
+
+// With are the records with message, in order.
+func (c *LogCapture) With(message string) []CapturedRecord {
+	return slices.DeleteFunc(c.Records(), func(record CapturedRecord) bool { return record.Message != message })
+}
+
+// About are the records with message whose "path" is path, in order.
+func (c *LogCapture) About(message, path string) []CapturedRecord {
+	return slices.DeleteFunc(c.With(message), func(record CapturedRecord) bool { return record.Attrs["path"] != path })
 }
 
 // Contains reports whether a record's message contains text.
