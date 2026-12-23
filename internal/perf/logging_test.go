@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -54,7 +55,7 @@ func TestSession_EmitsPeriodicUpdateAndSummary(t *testing.T) {
 	assert.Equal(t, "performance summary", summary["msg"])
 	assert.Equal(t, "success", summary["result"])
 	assert.EqualValues(t, 3, summary["command_items"])
-	assert.EqualValues(t, 1, summary["http_requests"])
+	assert.EqualValues(t, 1, summary["http_request_count"])
 }
 
 // A panic in the periodic update ends the command: the context NewSession
@@ -226,6 +227,34 @@ func TestRuntimeCapture_DefaultManifestOmitsDriveSnapshots(t *testing.T) {
 	assert.Nil(t, manifest.DriveSnapshots)
 }
 
+// The manifest's counters cover the captured time, as its profiles do: they
+// were read before the capture began.
+//
+// Validates: R-6.6.16
+func TestRuntimeCapture_ManifestCountsWhatHappenedDuringTheCapture(t *testing.T) {
+	runtime := NewRuntime(nil)
+	outputDir := filepath.Join(t.TempDir(), "bundle")
+	type captured struct {
+		result CaptureResult
+		err    error
+	}
+	done := make(chan captured, 1)
+	go func() {
+		result, err := runtime.Capture(t.Context(), CaptureOptions{Duration: 500 * time.Millisecond, OutputDir: outputDir, OwnerMode: "watch"})
+		done <- captured{result: result, err: err}
+	}()
+	require.Eventually(t, func() bool {
+		_, err := os.Stat(filepath.Join(outputDir, "cpu.pprof"))
+		return err == nil
+	}, 10*time.Second, time.Millisecond)
+
+	runtime.Collector().RecordHTTPRequest(200, time.Millisecond, nil)
+
+	got := <-done
+	require.NoError(t, got.err)
+	assert.Equal(t, 1, readCaptureManifest(t, got.result.ManifestPath).Aggregate.HTTPRequestCount)
+}
+
 // Validates: R-6.6.16
 func TestRuntimeCapture_FullDetailManifestIncludesDriveSnapshots(t *testing.T) {
 	runtime := NewRuntime(nil)
@@ -267,8 +296,8 @@ func TestSnapshotAttrs_UsesActionableActionField(t *testing.T) {
 	}
 
 	assert.Equal(t, int64(512), attrMap["command_bytes"])
-	assert.Equal(t, int64(1), attrMap["plan_runs"])
-	assert.Equal(t, int64(4), attrMap["actionable_actions"])
+	assert.Equal(t, int64(1), attrMap["plan_run_count"])
+	assert.Equal(t, int64(4), attrMap["actionable_action_count"])
 	assert.Equal(t, int64(25), attrMap["plan_time_ms"])
 }
 
@@ -299,18 +328,17 @@ func TestSnapshotAttrs_IncludesStaleWorkAndObservationCounters(t *testing.T) {
 		attrMap[attrs[i].Key] = attrs[i].Value.Any()
 	}
 
-	assert.Equal(t, int64(1), attrMap["superseded_engine_admission"])
-	assert.Equal(t, int64(2), attrMap["superseded_worker_start_local_truth"])
-	assert.Equal(t, int64(3), attrMap["superseded_worker_start_remote_truth"])
-	assert.Equal(t, int64(4), attrMap["superseded_live_local_precondition"])
-	assert.Equal(t, int64(5), attrMap["superseded_live_remote_precondition"])
-	assert.Equal(t, int64(6), attrMap["superseded_pending_replan_retirement"])
-	assert.Equal(t, int64(7), attrMap["local_obs_scoped_commits"])
-	assert.Equal(t, int64(8), attrMap["local_obs_scoped_upserts"])
-	assert.NotContains(t, attrMap, "local_obs_exact_deletes")
-	assert.Equal(t, int64(10), attrMap["local_obs_prefix_deletes"])
-	assert.Equal(t, int64(11), attrMap["local_obs_full_snapshot_replacements"])
-	assert.Equal(t, int64(12), attrMap["local_obs_suspect_dropped_events"])
+	assert.Equal(t, int64(1), attrMap["superseded_engine_admission_count"])
+	assert.Equal(t, int64(2), attrMap["superseded_worker_start_local_truth_count"])
+	assert.Equal(t, int64(3), attrMap["superseded_worker_start_remote_truth_count"])
+	assert.Equal(t, int64(4), attrMap["superseded_live_local_precondition_count"])
+	assert.Equal(t, int64(5), attrMap["superseded_live_remote_precondition_count"])
+	assert.Equal(t, int64(6), attrMap["superseded_pending_replan_retirement_count"])
+	assert.Equal(t, int64(7), attrMap["local_observation_scoped_commit_count"])
+	assert.Equal(t, int64(8), attrMap["local_observation_scoped_upsert_count"])
+	assert.Equal(t, int64(10), attrMap["local_observation_prefix_delete_count"])
+	assert.Equal(t, int64(11), attrMap["local_observation_full_snapshot_replacement_count"])
+	assert.Equal(t, int64(12), attrMap["local_observation_suspect_dropped_events_count"])
 	assert.Equal(t, int64(13), attrMap["replan_idle_waiting_drain_ms"])
 	assert.Equal(t, int64(14), attrMap["replan_idle_local_refresh_ms"])
 	assert.Equal(t, int64(15), attrMap["replan_idle_planning_ms"])

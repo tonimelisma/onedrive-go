@@ -21,7 +21,7 @@ const (
 	// return, measured from its cancel. What a canceled engine still waits
 	// for is its detached store writes (the commit of work that finished as
 	// the cancel landed, its retry-work clear, the findings it had observed),
-	// each bounded by syncengine.OutcomeCommitTimeout and normally done in
+	// each bounded by syncdomain.OutcomeCommitTimeout and normally done in
 	// milliseconds. The bound covers one such write running to its limit
 	// plus the slack; a store slow enough to need two is wedged, and ending
 	// the watch is then the right outcome. A bound at or below one write's

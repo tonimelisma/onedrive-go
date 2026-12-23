@@ -57,8 +57,7 @@ type captureManifest struct {
 func captureBundle(
 	ctx context.Context,
 	opts CaptureOptions,
-	aggregate *Snapshot,
-	driveSnapshots map[string]Snapshot,
+	counters *Runtime,
 ) (CaptureResult, error) {
 	outputDir, err := prepareCaptureDir(opts.OutputDir)
 	if err != nil {
@@ -84,16 +83,17 @@ func captureBundle(
 		return CaptureResult{}, captureErr
 	}
 
+	// The counters are read when the profiles end, so they hold what the
+	// profiles show.
 	completedAt := time.Now()
+	driveSnapshots := counters.SnapshotByMount()
 	manifest := captureManifest{
 		OwnerMode:         opts.OwnerMode,
 		StartedAt:         startedAt,
 		CompletedAt:       completedAt,
 		DurationMS:        durationMS(completedAt.Sub(startedAt)),
 		ManagedDriveCount: len(driveSnapshots),
-	}
-	if aggregate != nil {
-		manifest.Aggregate = *aggregate
+		Aggregate:         counters.AggregateSnapshot(),
 	}
 	if opts.FullDetail {
 		manifest.DriveSnapshots = driveSnapshots

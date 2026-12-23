@@ -97,6 +97,5 @@ func (r *Runtime) Capture(ctx context.Context, opts CaptureOptions) (CaptureResu
 		r.captureMu.Unlock()
 	}()
 
-	aggregate := r.AggregateSnapshot()
-	return captureBundle(ctx, opts, &aggregate, r.SnapshotByMount())
+	return captureBundle(ctx, opts, r)
 }

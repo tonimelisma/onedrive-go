@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"reflect"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -238,4 +240,43 @@ func repoRootFromBenchTest(t *testing.T) string {
 	require.NoError(t, err)
 
 	return filepath.Clean(filepath.Join(cwd, "..", ".."))
+}
+
+// The benchmark decodes the client's counters into a type of its own, since
+// devtool imports no product package. A counter it names otherwise reads as
+// zero in every result: the log named them all differently for a while, and
+// nothing failed.
+//
+// Validates: R-6.10.2
+func TestBenchPerfSummary_NamesEachCounterAsTheClientDoes(t *testing.T) {
+	t.Parallel()
+
+	source, err := readFile(filepath.Join(repoRootFromBenchTest(t), "internal", "perf", "collector.go"))
+	require.NoError(t, err)
+	client := string(source)
+
+	summary := reflect.TypeFor[benchPerfSummary]()
+	for i := range summary.NumField() {
+		field := summary.Field(i)
+		assert.Regexp(t, `\b`+field.Name+`\s+\w+\s+`+regexp.QuoteMeta("`json:\""+field.Tag.Get("json")+"\"`"), client, field.Name)
+	}
+}
+
+// Validates: R-6.10.2
+func TestReadPerformanceSummary_ReadsTheRecordAmongOthers(t *testing.T) {
+	t.Parallel()
+
+	logPath := filepath.Join(t.TempDir(), "bench.log")
+	require.NoError(t, os.WriteFile(logPath, []byte(
+		`{"msg":"sync started"}`+"\nnot a record\n"+
+			`{"msg":"performance summary","duration_ms":7,"result":"success","http_request_count":3,"download_bytes":25}`+"\n"), 0o600))
+
+	summary, err := readPerformanceSummary(logPath)
+
+	require.NoError(t, err)
+	assert.Equal(t, &benchPerfSummary{DurationMS: 7, Result: "success", HTTPRequestCount: 3, DownloadBytes: 25}, summary)
+
+	require.NoError(t, os.WriteFile(logPath, []byte(`{"msg":"sync started"}`+"\n"), 0o600))
+	_, err = readPerformanceSummary(logPath)
+	assert.ErrorContains(t, err, "the log file holds none")
 }
