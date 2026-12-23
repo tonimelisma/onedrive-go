@@ -936,36 +936,51 @@ paused_until = "`+expired+`"
 	}
 }
 
-// TestDriveSectionDecoder_StrictAndLenient_IdenticalOutput verifies that valid
-// configs produce the same cfg.Drives from both the strict and lenient paths.
-// This is a regression guard for the one driveSectionDecoder.decode both use.
-func TestDriveSectionDecoder_StrictAndLenient_IdenticalOutput(t *testing.T) {
-	data := []byte(`
-["personal:user@outlook.com"]
-sync_dir = "~/OneDrive"
-display_name = "home"
+// Both loads name every problem of the drive sections, in the order of the
+// sections, and the lenient one keeps the drives it can read. In the order of
+// a Go map, two runs of one command would list one file's problems differently.
+//
+// Validates: R-4.8.1
+func TestLoad_NamesEveryDriveSectionProblemInOrder(t *testing.T) {
+	path := writeTestConfig(t, `
+["personal:a@example.com"]
+sync_dirr = "~/A"
+ownr = "A"
 
-["business:alice@contoso.com"]
-sync_dir = "~/Work"
-owner = "Alice Smith"
+["personal:b@example.com"]
+sync_dir = 7
+
+["what:c@example.com"]
+sync_dir = "~/C"
+
+["personal:d@example.com"]
+sync_dir = "~/D"
 `)
-
-	strictCfg := DefaultConfig()
-	err := newDriveSectionDecoder().decodeStrict(data, strictCfg)
-	require.NoError(t, err)
-
-	lenientCfg := DefaultConfig()
-	warnings := newDriveSectionDecoder().decodeLenient(data, lenientCfg)
-	assert.Empty(t, warnings, "valid config should produce no warnings in lenient mode")
-
-	// Both should produce identical drive maps.
-	require.Len(t, lenientCfg.Drives, len(strictCfg.Drives))
-
-	for cid, strictDrive := range strictCfg.Drives {
-		lenientDrive, exists := lenientCfg.Drives[cid]
-		require.True(t, exists, "lenient should have drive %s", cid.String())
-		assert.Equal(t, strictDrive, lenientDrive, "drives should match for %s", cid.String())
+	want := []string{
+		`unknown key "ownr" in drive ["personal:a@example.com"]`,
+		`unknown key "sync_dirr" in drive ["personal:a@example.com"]`,
+		`drive section ["personal:b@example.com"]: decoding drive data`,
+		`drive section ["what:c@example.com"]: invalid canonical ID`,
 	}
+
+	_, err := LoadOrDefault(path, testLogger(t))
+	require.Error(t, err)
+	at := -1
+	for _, problem := range want {
+		next := strings.Index(err.Error(), problem)
+		assert.Greater(t, next, at, "%s in %s", problem, err)
+		at = next
+	}
+
+	cfg, warnings, err := LoadOrDefaultLenient(path, testLogger(t))
+	require.NoError(t, err)
+	require.GreaterOrEqual(t, len(warnings), len(want))
+	for i, problem := range want {
+		assert.Contains(t, warnings[i].Message, problem)
+	}
+	assert.Contains(t, cfg.Drives, driveid.MustCanonicalID("personal:a@example.com"))
+	assert.Contains(t, cfg.Drives, driveid.MustCanonicalID("personal:d@example.com"))
+	assert.Len(t, cfg.Drives, 2)
 }
 
 // Validates: R-2.4.14

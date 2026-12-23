@@ -131,15 +131,14 @@ func buildGlobalKeyError(keyStr string) error {
 }
 
 // collectDriveUnknownKeyErrors returns individual errors for each unknown key
-// in a drive section. Used by driveSectionDecoder.decode for both strict and
-// lenient parsing modes.
+// in a drive section, in the order of their names.
 func collectDriveUnknownKeyErrors(driveMap map[string]any, canonicalID string) []error {
 	var errs []error
 
 	known := newDriveKeyKinds()
 	knownList := newKnownDriveKeysList()
 
-	for key := range driveMap {
+	for _, key := range slices.Sorted(maps.Keys(driveMap)) {
 		if _, isKnown := known[key]; isKnown {
 			continue
 		}
