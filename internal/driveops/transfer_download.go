@@ -141,13 +141,13 @@ func (opts DownloadOpts) target() TargetFS {
 }
 
 // DownloadOptsForItem is the verification and version binding a download of
-// item needs: its QuickXorHash, its size (always known for a Graph file
-// item) and its eTag.
+// item needs: its QuickXorHash, its size (unknown when Graph reports a
+// negative one) and its eTag.
 func DownloadOptsForItem(item *graph.Item) DownloadOpts {
 	return DownloadOpts{
 		RemoteHash:      SelectHash(item),
-		RemoteSize:      item.Size,
-		RemoteSizeKnown: true,
+		RemoteSize:      max(item.Size, 0),
+		RemoteSizeKnown: item.Size >= 0,
 		RemoteETag:      item.ETag,
 	}
 }
@@ -899,7 +899,7 @@ func (tm *TransferManager) freshDownload(
 		// neither is closed, removed or kept here.
 		return "", 0, fmt.Errorf("receiving the file: %w", sink.failure(err))
 	}
-	if errors.Is(err, graph.ErrNoDownloadURL) && opts.RemoteSize == 0 {
+	if errors.Is(err, graph.ErrNoDownloadURL) && opts.remoteSizeKnown() && opts.RemoteSize == 0 {
 		// Business omits the download URL of some empty files. An empty
 		// file has nothing to fetch, so the truncated partial is the file
 		// (RCL-053); without this every such item failed forever.
@@ -981,7 +981,7 @@ func (tm *TransferManager) resumeDownloadFromFile(
 
 	totalSize := existingSize + n
 
-	localHash, err := hashTargetFile(opts.target(), partialPath)
+	localHash, err := hashTargetFile(ctx, opts.target(), partialPath)
 	if err != nil {
 		tm.removePartialIfNotCanceled(ctx, opts.target(), partialPath)
 

@@ -1417,6 +1417,44 @@ func TestExecutor_Upload_SimpleSuccess(t *testing.T) {
 	assert.Equal(t, "root", o.ParentID)
 }
 
+// The negative size OneDrive reports for some items is unknown: recorded as a
+// size, it made the file look edited there as soon as the real one arrived,
+// and a delete compared the file with it.
+//
+// Validates: R-2.4.16
+func TestExecutor_ASizeOneDriveDoesNotReportIsRecordedAsUnknown(t *testing.T) {
+	t.Parallel()
+
+	ul := &syncfixture.ExecutorMockUploader{
+		RawResponse: true,
+		UploadFn: func(context.Context, driveid.ID, string, string, io.ReaderAt, int64, time.Time, graph.ProgressFunc) (*graph.Item, error) {
+			return &graph.Item{ID: "uploaded1", ETag: "etag1", QuickXorHash: syncfixture.HashContentQuickXor(t, "hello"), Size: -1}, nil
+		},
+	}
+	cfg, syncRoot := newTestExecutorConfig(t, &syncfixture.ExecutorMockItemClient{}, &syncfixture.ExecutorMockDownloader{}, ul)
+	e := NewExecution(cfg, syncfixture.EmptyBaseline())
+	syncfixture.WriteExecTestFile(t, syncRoot, "odd.bin", "hello")
+
+	uploaded := e.ExecuteUpload(t.Context(), &syncdomain.Action{
+		Type: syncdomain.ActionUpload, Path: "odd.bin", DriveID: driveid.New(synctest.TestDriveID),
+		View: &syncdomain.PathView{Path: "odd.bin"},
+	})
+	syncfixture.RequireOutcomeSuccess(t, &uploaded)
+	assert.False(t, uploaded.RemoteSizeKnown, "upload")
+	assert.Zero(t, uploaded.RemoteSize, "upload")
+
+	unknown := &syncdomain.RemoteState{ItemID: "uploaded1", ItemType: syncdomain.ItemTypeFile, Hash: "abc"}
+	moved := e.moveOutcome(&syncdomain.Action{
+		Type: syncdomain.ActionLocalMove, Path: "new.bin", OldPath: "odd.bin", ItemID: "uploaded1",
+		DriveID: driveid.New(synctest.TestDriveID), View: &syncdomain.PathView{Path: "new.bin", Remote: unknown},
+	})
+	assert.False(t, moved.RemoteSizeKnown, "move")
+
+	synced := &syncdomain.BaselineEntry{ItemID: "uploaded1", RemoteHash: "abc", RemoteSize: 5, RemoteSizeKnown: true}
+	assert.False(t, liveFileChangedSinceSync(&graph.Item{ID: "uploaded1", QuickXorHash: "abc", Size: -1}, synced), "delete")
+	assert.True(t, liveFileChangedSinceSync(&graph.Item{ID: "uploaded1", QuickXorHash: "abc", Size: 6}, synced), "delete")
+}
+
 func TestExecutor_Upload_APIError(t *testing.T) {
 	t.Parallel()
 

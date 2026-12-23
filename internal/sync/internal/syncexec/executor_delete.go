@@ -758,7 +758,8 @@ func liveFileChangedSinceSync(live *graph.Item, known *syncdomain.BaselineEntry)
 	if live.ETag != "" && known.ETag != "" && live.ETag != known.ETag {
 		return true
 	}
-	return known.RemoteSizeKnown && live.Size != known.RemoteSize
+
+	return known.RemoteSizeKnown && live.Size >= 0 && live.Size != known.RemoteSize
 }
 
 // ErrRemoteFolderTooLargeToVerify reports a folder delete whose live content
