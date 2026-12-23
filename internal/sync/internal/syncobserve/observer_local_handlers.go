@@ -440,7 +440,7 @@ func (o *LocalObserver) watchCreateHash(
 		// If it still exists the inode was freed and reused (the synced
 		// file was replaced and the index is stale): the new file is
 		// unrelated content and is hashed like any create.
-		for _, entry := range o.watchIdentityIndex().baselineEntriesWithIdentity(o.baseline, identity) {
+		for _, entry := range o.watchIdentityIndex().withIdentity(o.baseline, identity) {
 			if entry.Path == dbRelPath || entry.ItemType != syncdomain.ItemTypeFile || !syncedPathGone(tree, entry.Path) {
 				continue
 			}
@@ -563,7 +563,7 @@ func (o *LocalObserver) rescanIfSkippedEntryHidesSyncedItem(
 	if _, synced := o.baseline.GetByPath(dbRelPath); synced {
 		hides = true
 	} else if identity, ok := synctree.IdentityFromFileInfo(info); ok && !hasOtherHardLinks(info) {
-		hides = slices.ContainsFunc(o.watchIdentityIndex().baselineEntriesWithIdentity(o.baseline, identity),
+		hides = slices.ContainsFunc(o.watchIdentityIndex().withIdentity(o.baseline, identity),
 			func(entry *syncdomain.BaselineEntry) bool { return entry.Path != dbRelPath })
 	}
 	if !hides || tree == nil {
@@ -582,10 +582,10 @@ func (o *LocalObserver) rescanIfSkippedEntryHidesSyncedItem(
 // reach is caught by the next safety scan instead.
 const watchIdentityIndexMaxAge = time.Minute
 
-func (o *LocalObserver) watchIdentityIndex() *scanAvailability {
+func (o *LocalObserver) watchIdentityIndex() *identityIndex {
 	now := o.clock.Now()
 	if o.watchIdentityLookup == nil || now.Sub(o.watchIdentityBuiltAt) > watchIdentityIndexMaxAge {
-		o.watchIdentityLookup = newScanAvailability("", 0)
+		o.watchIdentityLookup = &identityIndex{}
 		o.watchIdentityBuiltAt = now
 	}
 	return o.watchIdentityLookup

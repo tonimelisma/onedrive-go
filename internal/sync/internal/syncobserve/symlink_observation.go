@@ -184,16 +184,7 @@ func (o *LocalObserver) nextObservedDirStack(
 }
 
 func (o *LocalObserver) walkFollowedDirectory(
-	ctx context.Context,
-	fsPath string,
-	dbRelPath string,
-	observed map[string]bool,
-	currentRows map[string]syncdomain.LocalStateRow,
-	changed *[]syncdomain.LocalStateRow,
-	jobs *[]hashJob,
-	skipped *[]syncdomain.SkippedItem,
-	scanStartNano int64,
-	dirStack map[string]struct{},
+	ctx context.Context, fsPath, dbRelPath string, scan *fullScan, dirStack map[string]struct{},
 ) error {
 	nextStack, skipChildren, err := o.nextObservedDirStack(
 		dirStack,
@@ -203,7 +194,7 @@ func (o *LocalObserver) walkFollowedDirectory(
 	)
 	if err != nil {
 		o.logSkip("skipping symlinked directory with unresolved target", dbRelPath, slog.Any("error", err))
-		recordUnreadableObservedBoundary(skipped, dbRelPath, err, unreadableSymlinkTargetDetail)
+		recordUnreadableObservedBoundary(&scan.skipped, dbRelPath, err, unreadableSymlinkTargetDetail)
 		return nil
 	}
 
@@ -211,32 +202,11 @@ func (o *LocalObserver) walkFollowedDirectory(
 		return nil
 	}
 
-	return o.walkObservedEntries(
-		ctx,
-		fsPath,
-		dbRelPath,
-		observed,
-		currentRows,
-		changed,
-		jobs,
-		skipped,
-		scanStartNano,
-		nextStack,
-		"while following symlinked directory",
-	)
+	return o.walkObservedEntries(ctx, fsPath, dbRelPath, scan, nextStack, "while following symlinked directory")
 }
 
 func (o *LocalObserver) walkObservedDirectory(
-	ctx context.Context,
-	fsPath string,
-	dbRelPath string,
-	observed map[string]bool,
-	currentRows map[string]syncdomain.LocalStateRow,
-	changed *[]syncdomain.LocalStateRow,
-	jobs *[]hashJob,
-	skipped *[]syncdomain.SkippedItem,
-	scanStartNano int64,
-	dirStack map[string]struct{},
+	ctx context.Context, fsPath, dbRelPath string, scan *fullScan, dirStack map[string]struct{},
 ) error {
 	nextStack, _, err := o.nextObservedDirStack(
 		dirStack,
@@ -246,42 +216,25 @@ func (o *LocalObserver) walkObservedDirectory(
 	)
 	if err != nil {
 		o.logSkip("resolve observed directory failed", dbRelPath, slog.Any("error", err))
-		recordUnreadableObservedBoundary(skipped, dbRelPath, err, unreadableDirectoryDetail)
+		recordUnreadableObservedBoundary(&scan.skipped, dbRelPath, err, unreadableDirectoryDetail)
 		return nil
 	}
 
-	return o.walkObservedEntries(
-		ctx,
-		fsPath,
-		dbRelPath,
-		observed,
-		currentRows,
-		changed,
-		jobs,
-		skipped,
-		scanStartNano,
-		nextStack,
-		"during observed walk",
-	)
+	return o.walkObservedEntries(ctx, fsPath, dbRelPath, scan, nextStack, "during observed walk")
 }
 
 func (o *LocalObserver) walkObservedEntries(
 	ctx context.Context,
 	fsPath string,
 	dbRelPath string,
-	observed map[string]bool,
-	currentRows map[string]syncdomain.LocalStateRow,
-	changed *[]syncdomain.LocalStateRow,
-	jobs *[]hashJob,
-	skipped *[]syncdomain.SkippedItem,
-	scanStartNano int64,
+	scan *fullScan,
 	dirStack map[string]struct{},
 	stage string,
 ) error {
 	entries, err := localpath.ReadDir(fsPath)
 	if err != nil {
 		o.logSkip("read dir failed "+stage, dbRelPath, slog.Any("error", err))
-		recordUnreadableObservedBoundary(skipped, dbRelPath, err, unreadableDirectoryDetail)
+		recordUnreadableObservedBoundary(&scan.skipped, dbRelPath, err, unreadableDirectoryDetail)
 		return nil
 	}
 
@@ -290,20 +243,7 @@ func (o *LocalObserver) walkObservedEntries(
 			return fmt.Errorf("walk observed entries %s: %w", dbRelPath, ctx.Err())
 		}
 
-		if err := o.walkObservedEntry(
-			ctx,
-			fsPath,
-			dbRelPath,
-			entry,
-			observed,
-			currentRows,
-			changed,
-			jobs,
-			skipped,
-			scanStartNano,
-			dirStack,
-			stage,
-		); err != nil {
+		if err := o.walkObservedEntry(ctx, fsPath, dbRelPath, entry, scan, dirStack, stage); err != nil {
 			return err
 		}
 	}
@@ -316,12 +256,7 @@ func (o *LocalObserver) walkObservedEntry(
 	parentFsPath string,
 	parentRelPath string,
 	entry os.DirEntry,
-	observed map[string]bool,
-	currentRows map[string]syncdomain.LocalStateRow,
-	changed *[]syncdomain.LocalStateRow,
-	jobs *[]hashJob,
-	skipped *[]syncdomain.SkippedItem,
-	scanStartNano int64,
+	scan *fullScan,
 	dirStack map[string]struct{},
 	stage string,
 ) error {
@@ -330,19 +265,7 @@ func (o *LocalObserver) walkObservedEntry(
 	entryFsPath := filepath.Join(parentFsPath, entry.Name())
 
 	if entry.Type()&fs.ModeSymlink != 0 {
-		return o.processSymlinkPath(
-			ctx,
-			entryFsPath,
-			entryRelPath,
-			entryName,
-			observed,
-			currentRows,
-			changed,
-			jobs,
-			skipped,
-			scanStartNano,
-			dirStack,
-		)
+		return o.processSymlinkPath(ctx, entryFsPath, entryRelPath, entryName, scan, dirStack)
 	}
 
 	kind := dirEntryKind(entry)
@@ -354,7 +277,7 @@ func (o *LocalObserver) walkObservedEntry(
 		o.protectedRoots,
 		o.observationRules,
 	); skipItem != nil {
-		o.setAsideFilteredEntry(skipped, entryRelPath, skipItem, entry.Type().IsRegular(), entry.Info)
+		o.setAsideFilteredEntry(scan, entryRelPath, skipItem, entry.Type().IsRegular(), entry.Info)
 
 		return nil
 	}
@@ -362,39 +285,17 @@ func (o *LocalObserver) walkObservedEntry(
 	info, err := entry.Info()
 	if err != nil {
 		o.logSkip("stat failed "+stage, entryRelPath, slog.Any("error", err))
-		recordUnreadableObservedBoundary(skipped, entryRelPath, err, unreadableDirectoryDetail)
+		recordUnreadableObservedBoundary(&scan.skipped, entryRelPath, err, unreadableDirectoryDetail)
 		return nil
 	}
 
-	descend, err := o.processObservedInfo(
-		entryFsPath,
-		entryRelPath,
-		info,
-		kind,
-		observed,
-		currentRows,
-		changed,
-		jobs,
-		skipped,
-		scanStartNano,
-	)
+	descend, err := o.processObservedInfo(entryFsPath, entryRelPath, info, kind, scan)
 	if err != nil {
 		return err
 	}
 
 	if descend {
-		return o.walkObservedDirectory(
-			ctx,
-			entryFsPath,
-			entryRelPath,
-			observed,
-			currentRows,
-			changed,
-			jobs,
-			skipped,
-			scanStartNano,
-			dirStack,
-		)
+		return o.walkObservedDirectory(ctx, entryFsPath, entryRelPath, scan, dirStack)
 	}
 
 	return nil
@@ -643,21 +544,16 @@ func (o *LocalObserver) processSymlinkPath(
 	fsPath string,
 	dbRelPath string,
 	name string,
-	observed map[string]bool,
-	currentRows map[string]syncdomain.LocalStateRow,
-	changed *[]syncdomain.LocalStateRow,
-	jobs *[]hashJob,
-	skipped *[]syncdomain.SkippedItem,
-	scanStartNano int64,
+	scan *fullScan,
 	dirStack map[string]struct{},
 ) error {
 	info, isSymlink, err := statObservedPath(fsPath)
 	if err != nil {
 		o.logSkip("skipping symlink with unreadable target", dbRelPath, slog.Any("error", err))
 		if isSymlink {
-			recordUnreadableObservedBoundary(skipped, dbRelPath, err, unreadableSymlinkTargetDetail)
+			recordUnreadableObservedBoundary(&scan.skipped, dbRelPath, err, unreadableSymlinkTargetDetail)
 		} else {
-			recordUnreadableObservedBoundary(skipped, dbRelPath, err, unreadableDirectoryDetail)
+			recordUnreadableObservedBoundary(&scan.skipped, dbRelPath, err, unreadableDirectoryDetail)
 		}
 		return nil
 	}
@@ -666,24 +562,13 @@ func (o *LocalObserver) processSymlinkPath(
 
 	kind := observedKindFromInfo(info)
 	if skipItem := shouldObserveWithFilter(name, dbRelPath, kind, o.filterConfig, o.protectedRoots, o.observationRules); skipItem != nil {
-		o.setAsideFilteredEntry(skipped, dbRelPath, skipItem, false,
+		o.setAsideFilteredEntry(scan, dbRelPath, skipItem, false,
 			func() (fs.FileInfo, error) { return info, nil })
 
 		return nil
 	}
 
-	descend, err := o.processObservedInfo(
-		fsPath,
-		dbRelPath,
-		info,
-		kind,
-		observed,
-		currentRows,
-		changed,
-		jobs,
-		skipped,
-		scanStartNano,
-	)
+	descend, err := o.processObservedInfo(fsPath, dbRelPath, info, kind, scan)
 	if err != nil {
 		return err
 	}
@@ -691,18 +576,7 @@ func (o *LocalObserver) processSymlinkPath(
 		return nil
 	}
 
-	if err := o.walkFollowedDirectory(
-		ctx,
-		fsPath,
-		dbRelPath,
-		observed,
-		currentRows,
-		changed,
-		jobs,
-		skipped,
-		scanStartNano,
-		dirStack,
-	); err != nil {
+	if err := o.walkFollowedDirectory(ctx, fsPath, dbRelPath, scan, dirStack); err != nil {
 		return fmt.Errorf("walk followed symlinked directory %s: %w", dbRelPath, err)
 	}
 

@@ -37,20 +37,15 @@ func TestFullScan_EntryLstatEIOIsReadBoundaryNotDelete(t *testing.T) {
 		Baseline: syncfixture.EmptyBaseline(),
 		Logger:   synctest.TestLogger(t),
 	})
-	var (
-		events  []syncdomain.LocalStateRow
-		jobs    []hashJob
-		skipped []syncdomain.SkippedItem
-	)
+	scan := newFullScan("/sync", 10)
 
-	err := obs.processEntry("/sync/a.txt", "a.txt", failingInfoDirEntry{name: "a.txt"},
-		map[string]bool{}, map[string]syncdomain.LocalStateRow{}, &events, &jobs, &skipped, 0)
+	err := obs.processEntry("/sync/a.txt", "a.txt", failingInfoDirEntry{name: "a.txt"}, scan)
 
 	require.NoError(t, err)
-	require.Len(t, skipped, 1)
-	assert.Equal(t, "a.txt", skipped[0].Path)
-	assert.Equal(t, syncdomain.IssueLocalReadDenied, skipped[0].Reason)
-	assert.True(t, skipped[0].BlocksReadBoundary, "an unreadable entry is unknown, not absent")
+	require.Len(t, scan.skipped, 1)
+	assert.Equal(t, "a.txt", scan.skipped[0].Path)
+	assert.Equal(t, syncdomain.IssueLocalReadDenied, scan.skipped[0].Reason)
+	assert.True(t, scan.skipped[0].BlocksReadBoundary, "an unreadable entry is unknown, not absent")
 }
 
 // Validates: R-6.2.13
@@ -89,14 +84,14 @@ func TestIsForeignMountPoint_DoesNotCrossFilesystemsByDefault(t *testing.T) {
 		Baseline: syncfixture.EmptyBaseline(),
 		Logger:   synctest.TestLogger(t),
 	})
-	availability := newScanAvailability("", 10)
+	scan := newFullScan("", 10)
 
-	assert.False(t, obs.isForeignMountPoint(availability, "Docs", synctree.FileIdentity{Device: 10, Inode: 2}, true))
-	assert.True(t, obs.isForeignMountPoint(availability, "Docs/nas", synctree.FileIdentity{Device: 11, Inode: 3}, true),
+	assert.False(t, obs.isForeignMountPoint(scan, "Docs", synctree.FileIdentity{Device: 10, Inode: 2}, true))
+	assert.True(t, obs.isForeignMountPoint(scan, "Docs/nas", synctree.FileIdentity{Device: 11, Inode: 3}, true),
 		"a folder on another device is a mount point sync does not cross")
 
 	obs.filterConfig = syncdomain.ContentFilterConfig{CrossFilesystems: true}
-	assert.False(t, obs.isForeignMountPoint(availability, "Docs/usb", synctree.FileIdentity{Device: 12, Inode: 4}, true),
+	assert.False(t, obs.isForeignMountPoint(scan, "Docs/usb", synctree.FileIdentity{Device: 12, Inode: 4}, true),
 		"cross_filesystems opts in")
 
 	item := MountBoundarySkippedItem("Docs/nas")
@@ -113,16 +108,16 @@ func TestIsForeignMountPoint_CrossingRecordsTheBoundary(t *testing.T) {
 		Logger:        synctest.TestLogger(t),
 		ContentFilter: syncdomain.ContentFilterConfig{CrossFilesystems: true},
 	})
-	availability := newScanAvailability("", 10)
+	scan := newFullScan("", 10)
 
-	assert.False(t, obs.isForeignMountPoint(availability, "nas", synctree.FileIdentity{Device: 11, Inode: 3}, true))
-	assert.Equal(t, []string{"nas"}, availability.crossedMounts)
+	assert.False(t, obs.isForeignMountPoint(scan, "nas", synctree.FileIdentity{Device: 11, Inode: 3}, true))
+	assert.Equal(t, []string{"nas"}, scan.crossedMounts)
 
-	// A scan copies the recorded flags into its availability when it starts.
+	// A scan takes the recorded flags when it starts.
 	obs.ReplaceMountBoundaryFlags([]string{"usb"})
-	availability.mountBoundaryFlags = *obs.mountBoundaryFlags.Load()
-	assert.False(t, obs.isForeignMountPoint(availability, "usb", synctree.FileIdentity{Device: 10, Inode: 4}, true))
-	assert.True(t, obs.flaggedMountIsGone(availability, "usb"), "a flagged mount point back on its parent's device is not mounted")
+	scan.mountBoundaryFlags = *obs.mountBoundaryFlags.Load()
+	assert.False(t, obs.isForeignMountPoint(scan, "usb", synctree.FileIdentity{Device: 10, Inode: 4}, true))
+	assert.True(t, scan.flaggedMountIsGone("usb"), "a flagged mount point back on its parent's device is not mounted")
 }
 
 // Validates: R-6.2.13
@@ -155,9 +150,10 @@ func TestFlaggedMountIsGone_MountedButEmptiedDiskIsNotABoundary(t *testing.T) {
 		ContentFilter:      syncdomain.ContentFilterConfig{CrossFilesystems: true},
 		MountBoundaryFlags: []string{"nas"},
 	})
-	availability := newScanAvailability("", 10)
+	scan := newFullScan("", 10)
+	scan.mountBoundaryFlags = *obs.mountBoundaryFlags.Load()
 
-	assert.False(t, obs.isForeignMountPoint(availability, "nas", synctree.FileIdentity{Device: 11, Inode: 3}, true))
-	assert.False(t, obs.flaggedMountIsGone(availability, "nas"),
+	assert.False(t, obs.isForeignMountPoint(scan, "nas", synctree.FileIdentity{Device: 11, Inode: 3}, true))
+	assert.False(t, scan.flaggedMountIsGone("nas"),
 		"the disk is mounted (its own device); its emptied content is deleted like any other")
 }

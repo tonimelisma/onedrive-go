@@ -453,13 +453,6 @@ type LocalObserver struct {
 	protectedRoots   []syncshortcut.ProtectedRoot
 	observationRules syncdomain.LocalObservationRules
 	expectedRoot     *syncdomain.SyncRootIdentity
-	// scanAvailability is FullScan's per-scan state for recording synced
-	// paths that are unavailable rather than absent (scanner_unavailable.go).
-	// Set and cleared by FullScan; nil outside a scan.
-	scanAvailability *scanAvailability
-	// scanNames collects the on-disk names a full scan accepts, for its
-	// collision phase; nil outside a FullScan.
-	scanNames ScanNames
 	// scanLog holds the running full scan's counts and what earlier scans of
 	// this observer already logged (scan_log.go).
 	scanLog scanLog
@@ -468,7 +461,7 @@ type LocalObserver struct {
 	// snapshot it commits (ReplaceMountBoundaryFlags). A scan reads the set once,
 	// at its start; the set is replaced whole, never changed in place.
 	mountBoundaryFlags   atomic.Pointer[map[string]struct{}]
-	watchIdentityLookup  *scanAvailability
+	watchIdentityLookup  *identityIndex
 	watchIdentityBuiltAt time.Time
 	protectedRootEvents  syncshortcut.ProtectedRootEventSink
 	// hooks are the observer's test seams; the zero value is production.
