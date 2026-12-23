@@ -331,7 +331,7 @@ func insertPlannerVisibleRemoteRowsTx(ctx context.Context, tx sqlTxRunner, rows 
 				row.Path,
 				row.ItemType,
 				nullString(row.Hash),
-				nullKnownInt64(row.Size, true),
+				nullKnownInt64(row.Size, row.SizeKnown),
 				nullOptionalInt64(row.Mtime),
 				nullString(row.ETag),
 			)

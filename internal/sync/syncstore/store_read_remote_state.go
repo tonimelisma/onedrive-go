@@ -58,35 +58,12 @@ func queryRemoteStateRowsWithRunner(
 	var result []syncdomain.RemoteStateRow
 
 	for rows.Next() {
-		var (
-			rawDriveID string
-			row        syncdomain.RemoteStateRow
-			hash       sql.NullString
-			size       sql.NullInt64
-			mtime      sql.NullInt64
-			etag       sql.NullString
-		)
-
-		if err := rows.Scan(
-			&rawDriveID, &row.ItemID, &row.Path, &row.ItemType,
-			&hash, &size, &mtime, &etag,
-		); err != nil {
+		row, err := scanRemoteStateRowWithQuerier(contentDriveID, rows.Scan)
+		if err != nil {
 			return nil, fmt.Errorf("syncstore: scanning remote_state row: %w", err)
 		}
 
-		row.DriveID = remoteStateDriveID(rawDriveID, contentDriveID)
-		row.Hash = hash.String
-		row.ETag = etag.String
-
-		if size.Valid {
-			row.Size = size.Int64
-			row.SizeKnown = true
-		}
-		if mtime.Valid {
-			row.Mtime = mtime.Int64
-		}
-
-		result = append(result, row)
+		result = append(result, *row)
 	}
 
 	if err := rows.Err(); err != nil {

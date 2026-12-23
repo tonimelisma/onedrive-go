@@ -40,6 +40,45 @@ const (
 	sqlBirthTimeProvesSameLocalEntryL = `(l.local_birth_time <> 0 AND b.local_birth_time <> 0)`
 )
 
+// Whether one side's file at a path the baseline knows has other content than
+// the baseline records: the planner's local_changed and remote_changed, and
+// the drift `status` counts (store_inspect.go), so `status` never waits for a
+// change the planner does not see.
+const (
+	// sqlLocalContentChanged compares l (local_state) with b (baseline).
+	sqlLocalContentChanged = `CASE
+		WHEN COALESCE(b.local_has_identity, 0) = 1 AND COALESCE(l.local_has_identity, 0) = 1
+			AND NOT ` + sqlSameLocalEntryL + ` THEN
+			CASE
+				WHEN COALESCE(b.local_hash, '') <> '' AND COALESCE(l.hash, '') <> ''
+					AND b.local_hash = l.hash
+					AND COALESCE(b.local_size, 0) = COALESCE(l.size, 0) THEN 0
+				ELSE 1
+			END
+		WHEN COALESCE(b.local_hash, '') <> '' OR COALESCE(l.hash, '') <> '' THEN
+			CASE WHEN COALESCE(b.local_hash, '') <> COALESCE(l.hash, '') THEN 1 ELSE 0 END
+		WHEN COALESCE(b.local_size, 0) <> COALESCE(l.size, 0) THEN 1
+		WHEN COALESCE(b.local_mtime, 0) <> COALESCE(l.mtime, 0) THEN 1
+		ELSE 0
+	END`
+	// sqlRemoteSizeChanged and sqlRemoteContentChanged compare r
+	// (remote_state) with b (baseline). A size OneDrive did not report is
+	// unknown, not zero, and no evidence of an edit (R-2.4.16). Neither is a
+	// hash known on one side only: OneDrive omits it for some items
+	// (zero-byte files on Business, some Office-for-web saves). Size and
+	// eTag decide then, so a lost hash is unknown rather than changed.
+	sqlRemoteSizeChanged    = `(b.remote_size IS NOT NULL AND r.size IS NOT NULL AND b.remote_size <> r.size)`
+	sqlRemoteContentChanged = `CASE
+		WHEN COALESCE(b.remote_hash, '') <> '' AND COALESCE(r.hash, '') <> '' THEN
+			CASE WHEN b.remote_hash <> r.hash THEN 1 ELSE 0 END
+		WHEN ` + sqlRemoteSizeChanged + ` THEN 1
+		WHEN COALESCE(b.remote_hash, '') = '' AND COALESCE(r.hash, '') = ''
+			AND COALESCE(b.remote_mtime, 0) <> COALESCE(r.mtime, 0) THEN 1
+		WHEN COALESCE(b.etag, '') <> COALESCE(r.etag, '') THEN 1
+		ELSE 0
+	END`
+)
+
 const (
 	// sqlLocalAndRemoteMoveCTEs is the head of sqlQueryPlannerState: the path
 	// universe plus local and remote move pairing.
@@ -333,36 +372,13 @@ comparison_flags AS (
 			WHEN b.path IS NULL OR l.path IS NULL THEN 0
 			WHEN COALESCE(b.item_type, '') <> COALESCE(l.item_type, '') THEN 1
 			WHEN COALESCE(b.item_type, '') = 'folder' THEN 0
-			WHEN COALESCE(b.local_has_identity, 0) = 1 AND COALESCE(l.local_has_identity, 0) = 1
-				AND NOT ` + sqlSameLocalEntryL + ` THEN
-				CASE
-					WHEN COALESCE(b.local_hash, '') <> '' AND COALESCE(l.hash, '') <> ''
-						AND b.local_hash = l.hash
-						AND COALESCE(b.local_size, 0) = COALESCE(l.size, 0) THEN 0
-					ELSE 1
-				END
-			WHEN COALESCE(b.local_hash, '') <> '' OR COALESCE(l.hash, '') <> '' THEN
-				CASE WHEN COALESCE(b.local_hash, '') <> COALESCE(l.hash, '') THEN 1 ELSE 0 END
-			WHEN COALESCE(b.local_size, 0) <> COALESCE(l.size, 0) THEN 1
-			WHEN COALESCE(b.local_mtime, 0) <> COALESCE(l.mtime, 0) THEN 1
-			ELSE 0
+			ELSE ` + sqlLocalContentChanged + `
 		END AS local_changed,
-		-- Remote content is compared by hash only when both sides carry one.
-		-- OneDrive omits the hash for some items (zero-byte files on
-		-- Business, some Office-for-web saves), and a hash that is known on
-		-- one side only is no evidence of an edit: size and eTag
-		-- decide, so a lost hash is unknown rather than changed.
 		CASE
 			WHEN b.path IS NULL OR r.path IS NULL THEN 0
 			WHEN COALESCE(b.item_type, '') <> COALESCE(r.item_type, '') THEN 1
 			WHEN COALESCE(b.item_type, '') = 'folder' THEN 0
-			WHEN COALESCE(b.remote_hash, '') <> '' AND COALESCE(r.hash, '') <> '' THEN
-				CASE WHEN b.remote_hash <> r.hash THEN 1 ELSE 0 END
-			WHEN COALESCE(b.remote_size, 0) <> COALESCE(r.size, 0) THEN 1
-			WHEN COALESCE(b.remote_hash, '') = '' AND COALESCE(r.hash, '') = ''
-				AND COALESCE(b.remote_mtime, 0) <> COALESCE(r.mtime, 0) THEN 1
-			WHEN COALESCE(b.etag, '') <> COALESCE(r.etag, '') THEN 1
-			ELSE 0
+			ELSE ` + sqlRemoteContentChanged + `
 		END AS remote_changed,
 		-- The item at the remote path is not the item the baseline recorded
 		-- there: deleted and re-created online, or restored under a new ID.
@@ -491,7 +507,8 @@ comparison_flags AS (
 				OR COALESCE(b.local_ctime, 0) <> COALESCE(l.ctime, 0)
 				OR COALESCE(b.local_size, 0) <> COALESCE(l.size, 0)
 				OR COALESCE(b.remote_mtime, 0) <> COALESCE(r.mtime, 0)
-				OR COALESCE(b.remote_size, 0) <> COALESCE(r.size, 0)
+				OR ` + sqlRemoteSizeChanged + `
+				OR (b.remote_size IS NULL AND r.size IS NOT NULL)
 				OR COALESCE(b.etag, '') <> COALESCE(r.etag, '') THEN 1
 			ELSE 0
 		END AS metadata_drift
