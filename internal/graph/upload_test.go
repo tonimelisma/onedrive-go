@@ -78,122 +78,37 @@ func newUpload416RecoveryServer(t *testing.T, nextExpectedRange string) *httptes
 	}))
 }
 
-func TestSimpleUploadToItem_ContentType(t *testing.T) {
+// Emptying a file is one conditional PUT without a body, and like every
+// request with the sign-in it is sent once more when its token is refused.
+//
+// Validates: R-5.6.2, R-6.8.14
+func TestUploadToItem_AnEmptyOverwriteRefreshesARefusedToken(t *testing.T) {
+	t.Parallel()
+
+	var puts atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		assert.Equal(t, "application/octet-stream", r.Header.Get("Content-Type"))
-		assert.Equal(t, "Bearer test-token", r.Header.Get("Authorization"))
-		assert.Equal(t, "test-agent", r.Header.Get("User-Agent"))
-
-		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(http.StatusCreated)
-		writeTestResponse(t, w, `{
-			"id": "ct-item",
-			"name": "binary.dat",
-			"size": 4,
-			"createdDateTime": "2024-01-01T00:00:00Z",
-			"lastModifiedDateTime": "2024-01-01T00:00:00Z",
-			"parentReference": {"id": "p", "driveId": "d"},
-			"file": {"mimeType": "application/octet-stream"}
-		}`)
-	}))
-	defer srv.Close()
-
-	client := newTestClient(t, srv.URL)
-	_, err := client.SimpleUploadToItem(
-		t.Context(), driveid.New("d"), "item-1", "",
-		strings.NewReader("data"), 4,
-	)
-	require.NoError(t, err)
-}
-
-// Validates: R-5.6.9
-func TestSimpleUploadToItem_Success(t *testing.T) {
-	content := "overwrite file content"
-
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		puts.Add(1)
 		assert.Equal(t, http.MethodPut, r.Method)
 		assert.Equal(t, "/drives/000000000000000d/items/item-123/content", r.URL.Path)
-		assert.Empty(t, r.URL.RawQuery)
-
-		body, err := io.ReadAll(r.Body)
-		if !assert.NoError(t, err) {
+		assert.Equal(t, "application/octet-stream", r.Header.Get("Content-Type"))
+		assert.Equal(t, `"etag-1"`, r.Header.Get("If-Match"))
+		assert.Zero(t, r.ContentLength)
+		assert.Empty(t, r.TransferEncoding)
+		if r.Header.Get("Authorization") != "Bearer fresh" {
+			w.WriteHeader(http.StatusUnauthorized)
 			return
 		}
-		assert.Equal(t, content, string(body))
-
 		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(http.StatusOK)
-		writeTestResponsef(t, w, `{
-			"id": "item-123",
-			"name": "upload.txt",
-			"size": %d,
-			"createdDateTime": "2024-06-01T12:00:00Z",
-			"lastModifiedDateTime": "2024-06-01T12:00:00Z",
-			"parentReference": {"id": "parent", "driveId": "d"},
-			"file": {"mimeType": "text/plain"}
-		}`, len(content))
+		writeTestResponse(t, w, `{"id":"item-123","name":"upload.txt","size":0,"file":{}}`)
 	}))
 	defer srv.Close()
+	client := MustNewClient(srv.URL, http.DefaultClient, &forcingToken{current: "revoked", next: "fresh"}, slog.Default(), "test-agent")
 
-	client := newTestClient(t, srv.URL)
-	item, err := client.SimpleUploadToItem(
-		t.Context(), driveid.New("d"), "item-123", "",
-		strings.NewReader(content), int64(len(content)),
-	)
+	item, err := client.UploadToItem(t.Context(), driveid.New("d"), "item-123", `"etag-1"`, strings.NewReader(""), 0, time.Time{}, nil)
+
 	require.NoError(t, err)
-
 	assert.Equal(t, "item-123", item.ID)
-	assert.Equal(t, int64(len(content)), item.Size)
-}
-
-func TestSimpleUploadToItem_Error(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("request-id", "req-upload-err")
-		w.WriteHeader(http.StatusForbidden)
-		writeTestResponse(t, w, `{"error":{"code":"accessDenied"}}`)
-	}))
-	defer srv.Close()
-
-	client := newTestClient(t, srv.URL)
-	_, err := client.SimpleUploadToItem(
-		t.Context(), driveid.New("d"), "item-1", "",
-		strings.NewReader("data"), 4,
-	)
-	require.Error(t, err)
-	assert.ErrorIs(t, err, ErrForbidden)
-}
-
-// Validates: R-6.8.27
-//
-// A raw upload whose token could not be had, or whose context had already
-// ended, never left the client.
-func TestSimpleUploadToItem_TokenError(t *testing.T) {
-	client := MustNewClient("http://localhost", http.DefaultClient, failingToken{}, slog.Default(), "test-agent")
-
-	_, err := client.SimpleUploadToItem(
-		t.Context(), driveid.New("d"), "item-1", "",
-		strings.NewReader("data"), 4,
-	)
-	require.ErrorIs(t, err, errRequestNotSent)
-	assert.Contains(t, err.Error(), "token")
-
-	ended, cancel := context.WithCancel(t.Context())
-	cancel()
-	_, err = MustNewClient("http://localhost", http.DefaultClient, staticToken("t"), slog.Default(), "test-agent").
-		SimpleUploadToItem(ended, driveid.New("d"), "item-1", "", strings.NewReader("data"), 4)
-	require.ErrorIs(t, err, errRequestNotSent)
-	require.ErrorIs(t, err, context.Canceled)
-}
-
-func TestSimpleUploadToItem_NetworkError(t *testing.T) {
-	client := MustNewClient("http://127.0.0.1:1", http.DefaultClient, staticToken("tok"), slog.Default(), "test-agent")
-
-	_, err := client.SimpleUploadToItem(
-		t.Context(), driveid.New("d"), "item-1", "",
-		strings.NewReader("data"), 4,
-	)
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "raw upload request failed")
+	assert.Equal(t, int32(2), puts.Load())
 }
 
 // Validates: R-5.6.9
@@ -2043,64 +1958,6 @@ func TestResumeUpload_StatusWithoutUploadURLResumesOnSessionURL(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "resumed-item", item.ID)
 	assert.Equal(t, "/upload/session", putPath, "the remaining chunk goes to the original session URL")
-}
-
-// Validates: R-6.8.19, R-5.3.1
-func TestSimpleUpload_RetryAfter503ResendsFullBody(t *testing.T) {
-	content := "content that must survive a retry"
-	// Production passes a SectionReader over the open file, a type
-	// http.NewRequest cannot replay by itself (unlike *strings.Reader).
-	source := func() *io.SectionReader {
-		return io.NewSectionReader(strings.NewReader(content), 0, int64(len(content)))
-	}
-
-	tests := []struct {
-		name   string
-		upload func(*Client) (*Item, error)
-	}{
-		{name: "OverwriteByID", upload: func(c *Client) (*Item, error) {
-			return c.SimpleUploadToItem(t.Context(), driveid.New("d"), "item-1", "", source(), int64(len(content)))
-		}},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			var attempts atomic.Int32
-			var bodies []string
-			var lengths []int64
-			var chunked []bool
-
-			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				body, err := io.ReadAll(r.Body)
-				if !assert.NoError(t, err) {
-					return
-				}
-				bodies = append(bodies, string(body))
-				lengths = append(lengths, r.ContentLength)
-				chunked = append(chunked, len(r.TransferEncoding) > 0)
-
-				if attempts.Add(1) == 1 {
-					w.WriteHeader(http.StatusServiceUnavailable)
-					return
-				}
-
-				w.Header().Set("Content-Type", "application/json")
-				w.WriteHeader(http.StatusCreated)
-				writeTestResponsef(t, w, `{"id":"item-1","name":"a.txt","size":%d,"file":{}}`, len(content))
-			}))
-			defer srv.Close()
-
-			item, err := tt.upload(newTestClient(t, srv.URL))
-			require.NoError(t, err)
-			assert.Equal(t, "item-1", item.ID)
-
-			// The retried PUT carries every byte again: before the fix it
-			// carried none, which replaced the online file with an empty one.
-			assert.Equal(t, []string{content, content}, bodies)
-			assert.Equal(t, []int64{int64(len(content)), int64(len(content))}, lengths)
-			assert.Equal(t, []bool{false, false}, chunked)
-		})
-	}
 }
 
 // Validates: R-6.7.33

@@ -48,7 +48,7 @@ OneDrive enforces naming rules that differ from POSIX. The following are rejecte
 
 - Maximum file size for upload, download, and sync: 250 GB
 - Microsoft Graph simple upload (`PUT /content`) supports files up to 250 MB
-- This client intentionally uses simple upload only up to 4 MiB and routes larger files through upload sessions
+- This client uses simple upload only to overwrite a file with zero bytes; every other upload goes through an upload session
 - Upload session (resumable): supported up to 250 GB
 - Zero-byte files must use simple upload (upload sessions require at least one non-empty chunk)
 

@@ -596,7 +596,7 @@ func TestTransfersCanceledMidFlightLogNothingAboveDebug(t *testing.T) {
 	uploadCtx, cancelUpload := context.WithCancel(t.Context())
 	cancelUpload()
 
-	_, err = client.SimpleUploadToItem(uploadCtx, driveid.New("d1"), "item-1", "", strings.NewReader("data"), 4)
+	_, err = client.emptyItem(uploadCtx, driveid.New("d1"), "item-1", "")
 	require.Error(t, err)
 	require.ErrorIs(t, err, context.Canceled)
 

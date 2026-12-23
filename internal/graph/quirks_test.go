@@ -200,37 +200,6 @@ func TestPreAuthURL_NoAuthorizationHeader(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------
-// §1: Simple upload content type
-// ---------------------------------------------------------------------------
-
-// TestSimpleUpload_OctetStreamContentType validates that SimpleUpload sends
-// application/octet-stream, not application/json.
-func TestSimpleUpload_OctetStreamContentType(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		assert.Equal(t, "application/octet-stream", r.Header.Get("Content-Type"),
-			"simple upload must use octet-stream")
-		assert.NotEmpty(t, r.Header.Get("Authorization"),
-			"simple upload is authenticated")
-
-		w.WriteHeader(http.StatusCreated)
-		assert.NoError(t, json.NewEncoder(w).Encode(driveItemResponse{
-			ID:   "item-1",
-			Name: "test.txt",
-			File: &fileFacet{Hashes: &hashFacet{QuickXorHash: "abc"}},
-		}))
-	}))
-	defer srv.Close()
-
-	client := newTestClient(t, srv.URL)
-	content := bytes.NewReader([]byte("hello"))
-	item, err := client.SimpleUploadToItem(
-		t.Context(), driveid.New("drive1"), "item-1", "", content, 5,
-	)
-	require.NoError(t, err)
-	assert.Equal(t, "item-1", item.ID)
-}
-
-// ---------------------------------------------------------------------------
 // §1: Upload chunk response shapes (handleChunkResponse)
 // ---------------------------------------------------------------------------
 
