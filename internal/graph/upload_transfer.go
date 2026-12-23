@@ -444,6 +444,12 @@ func (c *Client) uploadChunksFrom(
 			if errors.Is(err, ErrRangeNotSatisfiable) {
 				recoveredOffset, recoverErr := c.recoverUploadChunkOffset(ctx, session, offset, totalSize)
 				if recoverErr != nil {
+					// A refused range can mean the bytes are already there:
+					// the answer to the first send was lost.
+					if offset+chunkSize == totalSize || errors.Is(recoverErr, ErrUploadSessionComplete) {
+						return nil, &FinalFragmentError{Err: recoverErr}
+					}
+
 					return nil, recoverErr
 				}
 
@@ -498,24 +504,29 @@ func (c *Client) recoverUploadChunkOffset(
 		return 0, fmt.Errorf("graph: querying session status after 416 at offset %d: %w", currentOffset, err)
 	}
 
+	if len(status.NextExpectedRanges) == 0 {
+		return 0, fmt.Errorf("graph: querying session status after 416 at offset %d: %w", currentOffset, ErrUploadSessionComplete)
+	}
+
 	recoveredOffset, err := parseNextExpectedRangeStart(status.NextExpectedRanges)
 	if err != nil {
-		return 0, fmt.Errorf("graph: parsing nextExpectedRanges after 416 at offset %d: %w", currentOffset, err)
+		return 0, fmt.Errorf("graph: parsing nextExpectedRanges after 416 at offset %d: %w: %w", currentOffset, ErrUploadSessionUnusable, err)
+	}
+
+	if recoveredOffset == totalSize {
+		return 0, fmt.Errorf("graph: querying session status after 416 at offset %d: %w", currentOffset, ErrUploadSessionComplete)
 	}
 
 	// A recovered offset past the end ended the loop with "no final item"
 	// and a confusing error (RCL-044).
 	if recoveredOffset > totalSize {
-		return 0, fmt.Errorf(
-			"graph: upload session nextExpectedRanges %d is past the end of the %d-byte file", recoveredOffset, totalSize)
+		return 0, fmt.Errorf("%w: nextExpectedRanges %d is past the end of the %d-byte file",
+			ErrUploadSessionUnusable, recoveredOffset, totalSize)
 	}
 
 	if recoveredOffset <= currentOffset {
-		return 0, fmt.Errorf(
-			"graph: upload session nextExpectedRanges did not advance after 416: current=%d next=%d",
-			currentOffset,
-			recoveredOffset,
-		)
+		return 0, fmt.Errorf("%w: nextExpectedRanges did not advance after 416: current=%d next=%d",
+			ErrUploadSessionUnusable, currentOffset, recoveredOffset)
 	}
 
 	session.UploadURL = status.UploadURL

@@ -422,10 +422,14 @@ func (tm *TransferManager) resumePersistedSession(
 		// A fragment answered 404 mid-upload: invalidated (L-02).
 		tm.deleteSession(driveStr, up.key)
 		return nil, true, fmt.Errorf("resuming the upload: %w", ErrUploadSessionInvalidated)
+	case !graph.UploadSessionRefused(resumeErr):
+		// The connection, a stall or the server ended the attempt, not the
+		// session: it still holds every byte that arrived. The next attempt
+		// resumes it again; a session that never finishes expires.
+		return nil, true, fmt.Errorf("resuming the upload: %w", resumeErr)
 	default:
-		// Any other resume failure drops the session (canceled on the
-		// server) and the next attempt starts fresh, preventing an endless
-		// resume loop.
+		// The session refuses to go on, and would refuse again: drop it
+		// (canceled on the server), so that the next attempt starts fresh.
 		tm.dropSession(ctx, driveStr, up.key, session.UploadURL)
 		return nil, true, fmt.Errorf("resuming the upload: %w", resumeErr)
 	}

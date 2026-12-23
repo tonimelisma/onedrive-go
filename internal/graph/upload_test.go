@@ -2181,6 +2181,42 @@ func TestUploadFromSession_RecoveredOffsetPastEndIsRefused(t *testing.T) {
 	assert.Contains(t, err.Error(), "past the end")
 }
 
+// A last fragment refused as out of range may be there already: the answer to
+// its first send was lost. The caller has to look the item up, whatever the
+// session's status says or if it is gone.
+//
+// Validates: R-5.6.12
+func TestUploadFromSession_ARefusedLastFragmentIsUncertain(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		status int
+		ranges string
+		want   error
+	}{
+		{name: "nothing left to send", status: http.StatusOK, ranges: `[]`, want: ErrUploadSessionComplete},
+		{name: "goes on at the end", status: http.StatusOK, ranges: `["1024-"]`, want: ErrUploadSessionComplete},
+		{name: "the session is gone", status: http.StatusNotFound, ranges: `[]`, want: ErrNotFound},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.Method == http.MethodPut {
+					w.WriteHeader(http.StatusRequestedRangeNotSatisfiable)
+					return
+				}
+				w.WriteHeader(tc.status)
+				writeTestResponsef(t, w, `{"expirationDateTime": "2030-12-31T23:59:59Z", "nextExpectedRanges": %s}`, tc.ranges)
+			}))
+			defer srv.Close()
+
+			_, err := newTestClient(t, "http://unused").UploadFromSession(t.Context(),
+				&UploadSession{UploadURL: UploadURL(srv.URL + "/upload")}, bytes.NewReader(make([]byte, 1024)), 1024, nil)
+
+			require.ErrorIs(t, err, tc.want)
+			assert.True(t, IsFinalFragmentUncertain(err))
+		})
+	}
+}
+
 // Validates: R-5.6.12
 func TestUploadFromSession_OnlyFinalFragmentFailureIsUncertain(t *testing.T) {
 	content := bytes.Repeat([]byte("F"), int(ChunkedUploadChunkSize+1024))

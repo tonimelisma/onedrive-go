@@ -481,9 +481,15 @@ the next run in both directions still wants them. A replan runs only while no
 action runs, so no record of an upload in flight is dropped. Before
 2026-11-23 such a record stayed until `CleanStale` removed it after 7 days,
 and its server session was never canceled. A record for other content is canceled on
-the server before it is dropped, and so is one whose resume fails for any
-reason but shutdown (R-5.6.13); records carry the session's
-`ExpiresAt`. A failed final fragment (`graph.FinalFragmentError`), a resume
+the server before it is dropped, and so is one whose session refuses to be
+resumed (`graph.UploadSessionRefused`; R-5.6.13). A resume that a dropped
+connection, a stall, throttling, a server error or a shutdown ended keeps the
+record, and the next attempt goes on in the same session
+(`TestSessionUpload_AFailedResumeKeepsASessionThatDidNotRefuse`). Records
+carry the session's
+`ExpiresAt`. A failed final fragment (`graph.FinalFragmentError`; one refused
+as out of range too, since the answer to its first send may have been lost,
+`TestUploadFromSession_ARefusedLastFragmentIsUncertain`), a resume
 whose session is gone, or a resume whose session status lists no range left
 to upload (`graph.ErrUploadSessionComplete`: every byte arrived and the item
 is committed or committing) looks the item up first and adopts it only when
