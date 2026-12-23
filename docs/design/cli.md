@@ -486,13 +486,12 @@ The console prints:
   (`activitySaysConditionStarts`)
 - one summary line per drive in human units, plus a "Held back by
   --download-only" line for work a one-way mode skipped (R-6.6.19). The line
-  is built from the activity feed's tally (`activityTally`): once
-  `ActivityHook` has wired the feed (`syncConsole.hooked`; the one-shot flow
-  and the watch runtime both hand the orchestrator `console.ActivityHook()`,
-  never the `Activity` method itself), a mount without
-  activity summarizes as nothing done rather than from the planner's counts
+  is built from the activity feed's tally (`activityTally`) alone, for a dry
+  run too: a mount the feed told nothing of summarizes as nothing done, never
+  from the planner's counts
   (`TestSyncConsole_SummaryDoesNotPromiseARetryOfWorkTheRunFinished`,
-  `TestSyncConsole_SummaryWithAWiredFeedAndNoActivityDoesNotUsePlannerCounts`).
+  `TestSyncConsole_SummaryWithNoActivityDoesNotUsePlannerCounts`,
+  `TestSyncConsole_ADryRunCountsTheActionsItListed`).
   The tally is display only. What the drive left (R-6.6.28) is the report's
   `Report.LeftWork` (`internal/sync`), the one source of the text line, the
   JSON `summary` line and the exit status: three counts of the run's last
@@ -514,11 +513,9 @@ The console prints:
   date". A dry run leaves nothing. `syncConsole.Summary` returns each mount's counts, the
   ones it printed, to `runOnceResultError`. A delete is worded by what it
   removed, files and folders apart ("deleted 3 files and 1 folder locally",
-  "Would delete 1 folder on OneDrive"): the engine marks an activity whose
-  planned view is a folder (`Activity.Folder`, from
-  `syncdomain.ResolveItemType`, which `ActionCompletion.ItemType` carries to
-  the completion), and a plan's folder deletes are counted apart for a dry
-  run (`Report.LocalFolderDeletes`, `Report.RemoteFolderDeletes`). A folder
+  "Would delete 1 folder on OneDrive"): the engine marks an activity of a
+  folder, planned or done (`Activity.Folder`, from
+  `syncdomain.DeletedItemType`, the side the delete removes). A folder
   with files is one activity per file and one for the folder, since the
   planner deletes children before their parent. A deleted folder's own line
   ends with `/`, and under `--json` its `activity` line carries

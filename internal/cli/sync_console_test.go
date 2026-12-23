@@ -178,10 +178,6 @@ func TestSyncConsole_SummaryUpToDateAndDryRun(t *testing.T) {
 	assert.Equal(t, syncengine.LeftWork{StillOpen: 2}, left["m1"])
 
 	out.Reset()
-	c.Summary(singleMountResult(&syncengine.Report{DryRun: true, Downloads: 19, FolderCreates: 2}))
-	assert.Equal(t, "Dry run, nothing was changed. Would download 19 files, create 2 folders.\n", out.String())
-
-	out.Reset()
 	left = c.Summary(singleMountResult(&syncengine.Report{DryRun: true, UnsyncedIssues: 1}))
 	assert.Equal(t, "Dry run: nothing to do.\n", out.String())
 	assert.False(t, left["m1"].Any(), "a dry run attempted nothing, so it left nothing")
@@ -197,7 +193,6 @@ func TestSyncConsole_StillOpenAddsTheIssuesToTheRunsOwnCounts(t *testing.T) {
 	t.Parallel()
 
 	c, out, _ := testSyncConsole()
-	c.ActivityHook()
 	for _, path := range []string{"a.txt", "b.txt"} {
 		c.Activity(mountActivity(&syncengine.Activity{Kind: syncengine.ActivityUpload, Path: path, WillRetry: true}))
 	}
@@ -220,7 +215,6 @@ func TestSyncConsole_StillOpenAddsTheIssuesToTheRunsOwnCounts(t *testing.T) {
 
 	// One upload a throttle took back and no issue: one file, no still-open part.
 	c, out, _ = testSyncConsole()
-	c.ActivityHook()
 	result = singleMountResult(&syncengine.Report{Duration: time.Second, Uploads: 1, LeftForNextSync: 1})
 	left = c.Summary(result)
 	assert.Equal(t, syncengine.LeftWork{WillRetry: 1}, left["m1"])
@@ -252,7 +246,6 @@ func TestSyncConsole_AConditionTheUserMustClearIsSaidOnceInStatusWords(t *testin
 	words := describeStatusCondition(syncdomain.ConditionPathTooLong)
 
 	c, out, errOut := testSyncConsole()
-	c.ActivityHook()
 	c.Activity(mountActivity(&refused))
 	c.Activity(mountActivity(&refused))
 	left := c.Summary(singleMountResult(report))
@@ -265,7 +258,6 @@ func TestSyncConsole_AConditionTheUserMustClearIsSaidOnceInStatusWords(t *testin
 
 	c, out, errOut = testSyncConsole()
 	c.json = true
-	c.ActivityHook()
 	c.Activity(mountActivity(&refused))
 	c.Activity(mountActivity(&refused))
 	c.Summary(singleMountResult(report))
@@ -406,6 +398,7 @@ func TestSyncConsole_SummaryCountsWorkAThrottleLeftForTheNextSync(t *testing.T) 
 	t.Parallel()
 
 	c, out, _ := testSyncConsole()
+	c.Activity(mountActivity(&syncengine.Activity{Kind: syncengine.ActivityRemoteDelete, Path: "a.txt", Success: true}))
 	c.Summary(singleMountResult(&syncengine.Report{
 		Mode:            syncdomain.SyncBidirectional,
 		Duration:        16 * time.Minute,
@@ -418,7 +411,7 @@ func TestSyncConsole_SummaryCountsWorkAThrottleLeftForTheNextSync(t *testing.T) 
 
 	// The one failure the engine does not retry by itself is reported as
 	// failed; the 442 the scope took back are counted as retried.
-	assert.Contains(t, out.String(), "deleted 5557 files on OneDrive; 1 failed; 442 will be retried on the next sync.")
+	assert.Contains(t, out.String(), "deleted 1 file on OneDrive; 1 failed; 442 will be retried on the next sync.")
 
 	// The JSON summary counts the same work: will_retry includes what the
 	// throttle took back, and the drive's status is "incomplete" (R-6.6.33).
@@ -765,7 +758,6 @@ func TestSyncConsole_SummaryDoesNotPromiseARetryOfWorkTheRunFinished(t *testing.
 	t.Parallel()
 
 	c, out, _ := testSyncConsole()
-	c.ActivityHook()
 	c.Activity(mountActivity(&syncengine.Activity{Kind: syncengine.ActivityUpload, Path: "beta/rl-1.txt", WillRetry: true}))
 	c.Activity(mountActivity(&syncengine.Activity{Kind: syncengine.ActivityUpload, Path: "beta/rl-1.txt", Size: 22, SizeKnown: true, Success: true}))
 	left := c.Summary(singleMountResult(&syncengine.Report{
@@ -782,16 +774,15 @@ func TestSyncConsole_SummaryDoesNotPromiseARetryOfWorkTheRunFinished(t *testing.
 	assert.False(t, left["m1"].Any(), "a retry the run finished does not fail the run (R-6.6.28)")
 }
 
-// With the activity feed wired, a pass whose only planned action was held as
-// retry work did nothing, and its summary says so instead of falling back to
-// the planner's counts ("uploaded 1 file").
+// A pass whose only planned action was held as
+// retry work did nothing, and its summary says so instead of taking the
+// planner's counts ("uploaded 1 file").
 //
 // Validates: R-6.6.19
-func TestSyncConsole_SummaryWithAWiredFeedAndNoActivityDoesNotUsePlannerCounts(t *testing.T) {
+func TestSyncConsole_SummaryWithNoActivityDoesNotUsePlannerCounts(t *testing.T) {
 	t.Parallel()
 
 	c, out, _ := testSyncConsole()
-	c.ActivityHook()
 	c.Summary(singleMountResult(&syncengine.Report{
 		Mode:            syncdomain.SyncBidirectional,
 		Duration:        1900 * time.Millisecond,
@@ -1029,38 +1020,60 @@ func TestSyncConsole_SummaryCountsDeletedFoldersAsFolders(t *testing.T) {
 			t.Parallel()
 
 			c, out, _ := testSyncConsole()
-			c.ActivityHook()
-			report := &syncengine.Report{Duration: time.Second}
 			for i, d := range tt.deletes {
 				c.Activity(mountActivity(&syncengine.Activity{
 					Kind: d.kind, Path: fmt.Sprintf("item%d", i), Folder: d.folder, Success: true,
 				}))
-				report.Succeeded++
-				switch {
-				case d.kind == local && d.folder:
-					report.LocalDeletes++
-					report.LocalFolderDeletes++
-				case d.kind == local:
-					report.LocalDeletes++
-				case d.folder:
-					report.RemoteDeletes++
-					report.RemoteFolderDeletes++
-				default:
-					report.RemoteDeletes++
-				}
 			}
 			out.Reset()
-
-			c.Summary(singleMountResult(report))
+			c.Summary(singleMountResult(&syncengine.Report{Duration: time.Second}))
 			assert.Equal(t, "Done in 1.0 s: "+tt.want+".\n", out.String())
 
 			dry, dryOut, _ := testSyncConsole()
-			dryReport := *report
-			dryReport.DryRun = true
-			dry.Summary(singleMountResult(&dryReport))
+			for i, d := range tt.deletes {
+				dry.Activity(mountActivity(&syncengine.Activity{
+					Kind: d.kind, Path: fmt.Sprintf("item%d", i), Folder: d.folder, Planned: true,
+				}))
+			}
+			dryOut.Reset()
+			dry.Summary(singleMountResult(&syncengine.Report{DryRun: true}))
 			assert.Equal(t, "Dry run, nothing was changed. "+tt.dryRun+"\n", dryOut.String())
 		})
 	}
+}
+
+// A dry run's summary counts what the run listed: a move on OneDrive is
+// counted as one there, in words and under --json, not as a local move.
+//
+// Validates: R-6.6.19, R-6.6.33
+func TestSyncConsole_ADryRunCountsTheActionsItListed(t *testing.T) {
+	t.Parallel()
+
+	planned := []syncengine.Activity{
+		{Kind: syncengine.ActivityRemoteMove, OldPath: "a.txt", Path: "b.txt", Planned: true},
+		{Kind: syncengine.ActivityDownload, Path: "c.txt", Planned: true},
+		{Kind: syncengine.ActivityFolderCreate, Path: "new", Folder: true, Planned: true},
+	}
+	result := singleMountResult(&syncengine.Report{DryRun: true, Moves: 1, Downloads: 1, FolderCreates: 1})
+
+	c, out, _ := testSyncConsole()
+	for i := range planned {
+		c.Activity(mountActivity(&planned[i]))
+	}
+	out.Reset()
+	c.Summary(result)
+	assert.Equal(t, "Dry run, nothing was changed. Would download 1 file, move 1 item on OneDrive, create 1 folder.\n", out.String())
+
+	c, out, _ = testSyncConsole()
+	c.json = true
+	for i := range planned {
+		c.Activity(mountActivity(&planned[i]))
+	}
+	out.Reset()
+	c.Summary(result)
+	var summary syncJSONEvent
+	require.NoError(t, json.Unmarshal(out.Bytes(), &summary))
+	assert.Equal(t, map[string]int{"move_remote": 1, "download": 1, "create_folder": 1}, summary.Counts)
 }
 
 // A deleted folder's own line marks it as a folder with a trailing slash,
@@ -1088,11 +1101,10 @@ func TestSyncConsole_JSONSummaryCountsDeletedFoldersApart(t *testing.T) {
 
 	c, out, _ := testSyncConsole()
 	c.json = true
-	c.ActivityHook()
 	c.Activity(mountActivity(&syncengine.Activity{Kind: syncengine.ActivityLocalDelete, Path: "a.txt", Success: true}))
 	c.Activity(mountActivity(&syncengine.Activity{Kind: syncengine.ActivityLocalDelete, Path: "old", Folder: true, Success: true}))
 	c.Summary(singleMountResult(&syncengine.Report{
-		Duration: time.Second, LocalDeletes: 2, LocalFolderDeletes: 1, Succeeded: 2,
+		Duration: time.Second, LocalDeletes: 2, Succeeded: 2,
 	}))
 
 	lines := strings.Split(strings.TrimSpace(out.String()), "\n")

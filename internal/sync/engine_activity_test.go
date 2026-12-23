@@ -118,20 +118,24 @@ func TestActivity_AFolderDeleteIsMarkedAsAFolder(t *testing.T) {
 		{Type: syncdomain.ActionLocalDelete, Path: "old", View: folderView},
 		{Type: syncdomain.ActionLocalDelete, Path: "old/a.txt", View: fileView},
 		{Type: syncdomain.ActionRemoteDelete, Path: "gone", View: folderView},
+		// OneDrive has a file where the folder deleted here was.
+		{Type: syncdomain.ActionLocalDelete, Path: "replaced", View: &syncdomain.PathView{
+			Local:  &syncdomain.LocalState{ItemType: syncdomain.ItemTypeFolder},
+			Remote: &syncdomain.RemoteState{ItemType: syncdomain.ItemTypeFile},
+		}},
 	}
 
-	completion := syncexec.CompletionFromTrackedAction(&syncdomain.TrackedAction{Action: actions[0]}, nil, nil)
-	assert.Equal(t, syncdomain.ItemTypeFolder, completion.ItemType)
-	eng.emitActivity(&completion, &syncdomain.ResultDecision{Class: errclass.ClassSuccess}, false)
+	for _, i := range []int{0, 3} {
+		completion := syncexec.CompletionFromTrackedAction(&syncdomain.TrackedAction{Action: actions[i]}, nil, nil)
+		eng.emitActivity(&completion, &syncdomain.ResultDecision{Class: errclass.ClassSuccess}, false)
+	}
 	eng.emitPlannedActivity(&syncdomain.ActionPlan{Actions: actions})
 
-	require.Len(t, got, 4)
+	require.Len(t, got, 6)
 	assert.True(t, got[0].Folder, "the done delete of a folder")
-	assert.True(t, got[1].Folder, "the planned delete of a folder")
-	assert.False(t, got[2].Folder, "the planned delete of a file")
-	assert.True(t, got[3].Folder, "the planned delete of a folder on OneDrive")
-
-	local, remote := countFolderDeletes(actions)
-	assert.Equal(t, 1, local)
-	assert.Equal(t, 1, remote)
+	assert.True(t, got[1].Folder, "the done delete of a folder OneDrive has a file for")
+	assert.True(t, got[2].Folder, "the planned delete of a folder")
+	assert.False(t, got[3].Folder, "the planned delete of a file")
+	assert.True(t, got[4].Folder, "the planned delete of a folder on OneDrive")
+	assert.True(t, got[5].Folder, "the planned delete of a folder OneDrive has a file for")
 }

@@ -35,12 +35,8 @@ type syncConsole struct {
 	stamp bool
 	// journal marks stderr lines with the journald error priority.
 	journal bool
-	// hooked is set once ActivityHook handed the feed to the orchestrator:
-	// from then on a mount with no tally had no activity, and its summary
-	// must not fall back to the planner's counts.
-	hooked bool
-	now    func() time.Time
-	home   string
+	now     func() time.Time
+	home    string
 	// progress is the live part of the console: nil under --quiet and --json.
 	progress *syncProgress
 
@@ -257,8 +253,6 @@ func (c *syncConsole) ActivityHook() func(multisync.MountActivity) {
 	if c == nil {
 		return nil
 	}
-	c.hooked = true
-
 	return c.Activity
 }
 
@@ -356,7 +350,7 @@ func (c *syncConsole) Summary(result multisync.RunOnceResult) map[string]synceng
 				}
 			case report.Report != nil:
 				mountID := report.Identity.MountID
-				c.printOut(prefix, c.reportSummary(c.tallyFor(mountID, report.Report), report.Report, left[mountID]))
+				c.printOut(prefix, c.reportSummary(c.tallyFor(mountID), report.Report, left[mountID]))
 				if held := heldBackSummary(report.Report); held != "" {
 					c.printOut(prefix, held)
 				}
@@ -423,35 +417,18 @@ func (c *syncConsole) record(mountID string, a *syncengine.Activity) {
 	}
 }
 
-func (c *syncConsole) tallyFor(mountID string, r *syncengine.Report) *activityTally {
+// tallyFor is what the activity feed told of the mount: what a run did, or
+// what a dry run would do. A mount it told nothing of did nothing, whatever
+// its plan held: a planned upload kept as retry work is not "uploaded 1 file".
+func (c *syncConsole) tallyFor(mountID string) *activityTally {
 	c.mu.Lock()
-	tally := c.tallies[mountID]
-	c.mu.Unlock()
+	defer c.mu.Unlock()
 
-	if tally != nil && !r.DryRun {
+	if tally := c.tallies[mountID]; tally != nil {
 		return tally
 	}
-	if c.hooked && !r.DryRun {
-		// The feed was wired and reported nothing: nothing happened. The
-		// planner's counts would say "uploaded 1 file" for a pass whose only
-		// planned action was held as retry work.
-		return newActivityTally()
-	}
 
-	// Dry runs, and callers without an activity feed, summarize from the
-	// planner's counts instead.
-	tally = newActivityTally()
-	tally.counts[syncengine.ActivityDownload] = r.Downloads
-	tally.counts[syncengine.ActivityUpload] = r.Uploads
-	tally.counts[syncengine.ActivityLocalDelete] = r.LocalDeletes
-	tally.counts[syncengine.ActivityRemoteDelete] = r.RemoteDeletes
-	tally.folders[syncengine.ActivityLocalDelete] = r.LocalFolderDeletes
-	tally.folders[syncengine.ActivityRemoteDelete] = r.RemoteFolderDeletes
-	tally.counts[syncengine.ActivityLocalMove] = r.Moves
-	tally.counts[syncengine.ActivityFolderCreate] = r.FolderCreates
-	tally.counts[syncengine.ActivityConflictCopy] = r.ConflictCopies
-
-	return tally
+	return newActivityTally()
 }
 
 // leftWorkByMount is what each mount whose run produced a report left
