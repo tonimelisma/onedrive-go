@@ -194,11 +194,11 @@ func TestWatchHandlers_LogWhatBecameOfEachEvent(t *testing.T) {
 	}{
 		{
 			name: "created file", file: "a.txt", event: fsnotify.Create, path: "a.txt",
-			message: "watch: observed a local change", attrs: map[string]string{"deleted": "false", "hash": "h1", "size": "1"},
+			message: "watch: observed a local change", attrs: map[string]string{"hash": "h1", "size": "1"},
 		},
 		{
 			name: "deleted file", event: fsnotify.Remove, path: "gone.txt",
-			message: "watch: observed a local change", attrs: map[string]string{"deleted": "true"},
+			message: "watch: observed a local removal",
 		},
 		{
 			name: "written file", file: "a.txt", event: fsnotify.Write, path: "a.txt",

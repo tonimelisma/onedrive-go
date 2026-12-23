@@ -179,7 +179,7 @@ func TestFullScan_NewFiles(t *testing.T) {
 	result, err := obs.FullScan(t.Context(), syncfixture.MustOpenSyncTree(t, dir))
 	require.NoError(t, err, "FullScan")
 
-	require.Len(t, result.Events, 2)
+	require.Len(t, result.Changed, 2)
 	require.Len(t, result.Rows, 2)
 
 	ev := findRow(result.Rows, "hello.txt")
@@ -205,8 +205,8 @@ func TestFullScan_NewFolder(t *testing.T) {
 	result, err := obs.FullScan(t.Context(), syncfixture.MustOpenSyncTree(t, dir))
 	require.NoError(t, err, "FullScan")
 
-	require.Len(t, result.Events, 1)
-	assert.Equal(t, "photos", result.Events[0].Path)
+	require.Len(t, result.Changed, 1)
+	assert.Equal(t, "photos", result.Changed[0].Path)
 
 	require.Len(t, result.Rows, 1)
 	ev := result.Rows[0]
@@ -231,8 +231,8 @@ func TestFullScan_ModifiedFile(t *testing.T) {
 	result, err := obs.FullScan(t.Context(), syncfixture.MustOpenSyncTree(t, dir))
 	require.NoError(t, err, "FullScan")
 
-	require.Len(t, result.Events, 1)
-	assert.Equal(t, "doc.txt", result.Events[0].Path)
+	require.Len(t, result.Changed, 1)
+	assert.Equal(t, "doc.txt", result.Changed[0].Path)
 
 	ev := findRow(result.Rows, "doc.txt")
 	require.NotNil(t, ev)
@@ -256,7 +256,7 @@ func TestFullScan_UnchangedFile(t *testing.T) {
 	result, err := obs.FullScan(t.Context(), syncfixture.MustOpenSyncTree(t, dir))
 	require.NoError(t, err, "FullScan")
 
-	assert.Empty(t, result.Events, "file unchanged")
+	assert.Empty(t, result.Changed, "file unchanged")
 }
 
 // Validates: R-2.1.1
@@ -288,7 +288,7 @@ func TestFullScan_DeletedSyncedFileHasNoRow(t *testing.T) {
 	require.NoError(t, err, "FullScan")
 
 	assert.Nil(t, findRow(result.Rows, "gone.txt"), "a synced file that is gone has no row")
-	assert.Nil(t, syncfixture.FindEvent(result.Events, "gone.txt"), "and is not an entry of the scan's change list")
+	assert.Nil(t, syncfixture.FindRow(result.Changed, "gone.txt"), "and is not an entry of the scan's change list")
 	assert.NotNil(t, findRow(result.Rows, "kept.txt"), "a synced file still on disk keeps its row")
 }
 
@@ -308,7 +308,7 @@ func TestFullScan_DeletedFolder(t *testing.T) {
 	require.NoError(t, err, "FullScan")
 
 	assert.Empty(t, result.Rows, "a synced folder that is gone has no row")
-	assert.Empty(t, result.Events)
+	assert.Empty(t, result.Changed)
 }
 
 // Validates: R-2.2.3, R-2.2.1
@@ -330,7 +330,7 @@ func TestFullScan_MtimeChangeNoContentChange(t *testing.T) {
 	result, err := obs.FullScan(t.Context(), syncfixture.MustOpenSyncTree(t, dir))
 	require.NoError(t, err, "FullScan")
 
-	assert.Empty(t, result.Events, "mtime change only, hash matches")
+	assert.Empty(t, result.Changed, "mtime change only, hash matches")
 }
 
 // Validates: R-2.2.1
@@ -360,7 +360,7 @@ func TestFullScan_MtimeSizeFastPath(t *testing.T) {
 	result, err := obs.FullScan(t.Context(), syncfixture.MustOpenSyncTree(t, dir))
 	require.NoError(t, err, "FullScan")
 
-	assert.Empty(t, result.Events, "fast path should skip unchanged file")
+	assert.Empty(t, result.Changed, "fast path should skip unchanged file")
 }
 
 // Validates: R-2.2.4, R-6.7.15
@@ -394,7 +394,7 @@ func TestFullScan_SubsecondMtimeDifferenceForcesRehash(t *testing.T) {
 	require.NoError(t, err, "FullScan")
 
 	assert.Equal(t, int32(1), hashCalls.Load(), "a sub-second mtime difference must re-read the file")
-	assert.Empty(t, result.Events, "re-read content equal to the baseline is not a change")
+	assert.Empty(t, result.Changed, "re-read content equal to the baseline is not a change")
 }
 
 // Validates: R-2.2.4
@@ -427,7 +427,7 @@ func TestFullScan_ContentChangedWithRestoredMtimeIsDetected(t *testing.T) {
 	result, err := obs.FullScan(t.Context(), syncfixture.MustOpenSyncTree(t, dir))
 	require.NoError(t, err, "FullScan")
 
-	require.Len(t, result.Events, 1, "an in-place edit with a restored mtime is a change")
+	require.Len(t, result.Changed, 1, "an in-place edit with a restored mtime is a change")
 	require.NotNil(t, findRow(result.Rows, "doc.txt"))
 	assert.Equal(t, hashContent(t, edited), findRow(result.Rows, "doc.txt").Hash)
 }
@@ -470,7 +470,7 @@ func TestFullScan_IdentityChangeForcesRehash(t *testing.T) {
 	result, err := obs.FullScan(t.Context(), syncfixture.MustOpenSyncTree(t, dir))
 	require.NoError(t, err, "FullScan")
 
-	require.Len(t, result.Events, 1, "a new inode at the path must be re-read")
+	require.Len(t, result.Changed, 1, "a new inode at the path must be re-read")
 	require.Len(t, result.Rows, 1)
 	assert.Equal(t, hashContent(t, replaced), result.Rows[0].Hash)
 }
@@ -499,7 +499,7 @@ func TestFullScan_UnchangedFileWithMatchingIdentityAndCtimeSkipsHash(t *testing.
 
 	result, err := obs.FullScan(t.Context(), syncfixture.MustOpenSyncTree(t, dir))
 	require.NoError(t, err, "FullScan")
-	assert.Empty(t, result.Events)
+	assert.Empty(t, result.Changed)
 	assert.Empty(t, result.Skipped)
 	require.Len(t, result.Rows, 1)
 	assert.Equal(t, entry.LocalCtime, result.Rows[0].Ctime, "the snapshot row carries ctime")
@@ -557,7 +557,7 @@ func TestFullScan_RacilyCleanForcesHash(t *testing.T) {
 	require.NoError(t, err, "FullScan")
 
 	// Racily-clean guard should force hash and detect the mismatch.
-	require.Len(t, result.Events, 1, "racily clean should force hash")
+	require.Len(t, result.Changed, 1, "racily clean should force hash")
 
 	require.Len(t, result.Rows, 1)
 	assert.Equal(t, hashContent(t, actualContent), result.Rows[0].Hash)
@@ -590,7 +590,7 @@ func TestFullScan_RacilyCleanUnchangedFileStillProducesSnapshotRow(t *testing.T)
 	result, err := obs.FullScan(t.Context(), syncfixture.MustOpenSyncTree(t, dir))
 	require.NoError(t, err, "FullScan")
 
-	assert.Empty(t, result.Events, "an unchanged racily clean file is not a change")
+	assert.Empty(t, result.Changed, "an unchanged racily clean file is not a change")
 	require.Len(t, result.Rows, 1, "unchanged racily clean file must still remain in the local snapshot")
 	assert.Equal(t, "stable.txt", result.Rows[0].Path)
 	assert.Equal(t, hash, result.Rows[0].Hash)
@@ -623,7 +623,7 @@ func TestFullScan_SizeChangeForcesHash(t *testing.T) {
 	result, err := obs.FullScan(t.Context(), syncfixture.MustOpenSyncTree(t, dir))
 	require.NoError(t, err, "FullScan")
 
-	require.Len(t, result.Events, 1, "size change should force hash")
+	require.Len(t, result.Changed, 1, "size change should force hash")
 	require.Len(t, result.Rows, 1)
 	assert.Equal(t, hashContent(t, content), result.Rows[0].Hash)
 	assert.Equal(t, int64(len(content)), result.Rows[0].Size)
@@ -643,8 +643,8 @@ func TestFullScan_NosyncMarkerIsOrdinaryFile(t *testing.T) {
 	result, err := obs.FullScan(t.Context(), syncfixture.MustOpenSyncTree(t, dir))
 
 	require.NoError(t, err)
-	require.Len(t, result.Events, 1)
-	assert.Equal(t, ".nosync", result.Events[0].Path)
+	require.Len(t, result.Changed, 1)
+	assert.Equal(t, ".nosync", result.Changed[0].Path)
 }
 
 func TestFullScan_EmptyDir(t *testing.T) {
@@ -659,7 +659,7 @@ func TestFullScan_EmptyDir(t *testing.T) {
 	result, err := obs.FullScan(t.Context(), syncfixture.MustOpenSyncTree(t, dir))
 	require.NoError(t, err, "FullScan")
 
-	assert.Empty(t, result.Events)
+	assert.Empty(t, result.Changed)
 }
 
 // Validates: R-2.4.6
@@ -678,9 +678,9 @@ func TestFullScan_SymlinkSkippedByDefault(t *testing.T) {
 	result, err := obs.FullScan(t.Context(), syncfixture.MustOpenSyncTree(t, dir))
 	require.NoError(t, err, "FullScan")
 
-	require.Len(t, result.Events, 1, "default symlink policy should skip symlinks")
-	assert.NotNil(t, syncfixture.FindEvent(result.Events, "real.txt"))
-	assert.Nil(t, syncfixture.FindEvent(result.Events, "link.txt"))
+	require.Len(t, result.Changed, 1, "default symlink policy should skip symlinks")
+	assert.NotNil(t, syncfixture.FindRow(result.Changed, "real.txt"))
+	assert.Nil(t, syncfixture.FindRow(result.Changed, "link.txt"))
 }
 
 // Validates: R-2.4.6
@@ -700,9 +700,9 @@ func TestFullScan_FollowSymlinksOptIn(t *testing.T) {
 	result, err := obs.FullScan(t.Context(), syncfixture.MustOpenSyncTree(t, dir))
 	require.NoError(t, err, "FullScan")
 
-	require.Len(t, result.Events, 2)
+	require.Len(t, result.Changed, 2)
 
-	require.NotNil(t, syncfixture.FindEvent(result.Events, "link.txt"))
+	require.NotNil(t, syncfixture.FindRow(result.Changed, "link.txt"))
 	linkRow := findRow(result.Rows, "link.txt")
 	require.NotNil(t, linkRow)
 	assert.Equal(t, syncdomain.ItemTypeFile, linkRow.ItemType)
@@ -726,10 +726,10 @@ func TestFullScan_FollowSymlinkDirectoryOptIn(t *testing.T) {
 	result, err := obs.FullScan(t.Context(), syncfixture.MustOpenSyncTree(t, dir))
 	require.NoError(t, err, "FullScan")
 
-	assert.NotNil(t, syncfixture.FindEvent(result.Events, "real"))
-	assert.NotNil(t, syncfixture.FindEvent(result.Events, "real/nested.txt"))
-	assert.NotNil(t, syncfixture.FindEvent(result.Events, "alias"))
-	assert.NotNil(t, syncfixture.FindEvent(result.Events, "alias/nested.txt"))
+	assert.NotNil(t, syncfixture.FindRow(result.Changed, "real"))
+	assert.NotNil(t, syncfixture.FindRow(result.Changed, "real/nested.txt"))
+	assert.NotNil(t, syncfixture.FindRow(result.Changed, "alias"))
+	assert.NotNil(t, syncfixture.FindRow(result.Changed, "alias/nested.txt"))
 }
 
 // Validates: R-2.4.6
@@ -752,9 +752,9 @@ func TestFullScan_SymlinkDirectoryCycleStopsAtAliasBoundary(t *testing.T) {
 	result, err := obs.FullScan(ctx, syncfixture.MustOpenSyncTree(t, dir))
 	require.NoError(t, err, "FullScan")
 
-	assert.NotNil(t, syncfixture.FindEvent(result.Events, "real.txt"))
-	assert.NotNil(t, syncfixture.FindEvent(result.Events, "loop"))
-	assert.Nil(t, syncfixture.FindEvent(result.Events, "loop/real.txt"))
+	assert.NotNil(t, syncfixture.FindRow(result.Changed, "real.txt"))
+	assert.NotNil(t, syncfixture.FindRow(result.Changed, "loop"))
+	assert.Nil(t, syncfixture.FindRow(result.Changed, "loop/real.txt"))
 }
 
 // Validates: R-2.4.12
@@ -852,8 +852,8 @@ func TestFullScan_InvalidName(t *testing.T) {
 	require.NoError(t, err, "FullScan")
 
 	// OneDrive-invalid names should be skipped; only valid.txt produces an event.
-	require.Len(t, result.Events, 1)
-	assert.Equal(t, "valid.txt", result.Events[0].Path)
+	require.Len(t, result.Changed, 1)
+	assert.Equal(t, "valid.txt", result.Changed[0].Path)
 
 	require.Len(t, result.Skipped, 2, "invalid OneDrive names should be reported in Skipped")
 
@@ -888,9 +888,9 @@ func TestFullScan_SharePointRootFormsProducesSkippedItem(t *testing.T) {
 	result, err := obs.FullScan(t.Context(), syncfixture.MustOpenSyncTree(t, dir))
 	require.NoError(t, err, "FullScan")
 
-	assert.NotNil(t, syncfixture.FindEvent(result.Events, "valid.txt"))
-	assert.NotNil(t, syncfixture.FindEvent(result.Events, "docs/forms"))
-	assert.Nil(t, syncfixture.FindEvent(result.Events, "forms"))
+	assert.NotNil(t, syncfixture.FindRow(result.Changed, "valid.txt"))
+	assert.NotNil(t, syncfixture.FindRow(result.Changed, "docs/forms"))
+	assert.Nil(t, syncfixture.FindRow(result.Changed, "forms"))
 
 	require.Len(t, result.Skipped, 1, "SharePoint root-level forms should be reported as actionable")
 	assert.Equal(t, "forms", result.Skipped[0].Path)
@@ -917,8 +917,8 @@ func TestFullScan_JunkIgnoredWhenConfigured(t *testing.T) {
 	require.NoError(t, err, "FullScan")
 
 	// Only legit.txt should produce an event.
-	require.Len(t, result.Events, 1)
-	assert.Equal(t, "legit.txt", result.Events[0].Path)
+	require.Len(t, result.Changed, 1)
+	assert.Equal(t, "legit.txt", result.Changed[0].Path)
 
 	// Ignored junk items are internal, not user-actionable — Skipped should be empty.
 	assert.Empty(t, result.Skipped, "ignored junk items should not appear in Skipped")
@@ -942,7 +942,7 @@ func TestFullScan_IncludedDirsPruneOutOfScopeSubtreesAndIssues(t *testing.T) {
 	result, err := obs.FullScan(t.Context(), syncfixture.MustOpenSyncTree(t, dir))
 	require.NoError(t, err, "FullScan")
 
-	paths := eventPaths(result.Events)
+	paths := eventPaths(result.Changed)
 	assert.Contains(t, paths, "Projects")
 	assert.Contains(t, paths, "Projects/App")
 	assert.Contains(t, paths, "Projects/App/ok.txt")
@@ -995,8 +995,8 @@ func TestFullScan_NFCNormalization(t *testing.T) {
 	result, err := obs.FullScan(t.Context(), syncfixture.MustOpenSyncTree(t, dir))
 	require.NoError(t, err, "FullScan")
 
-	require.Len(t, result.Events, 1)
-	assert.Equal(t, nfcName, result.Events[0].Path, "NFC-normalized")
+	require.Len(t, result.Changed, 1)
+	assert.Equal(t, nfcName, result.Changed[0].Path, "NFC-normalized")
 	require.Len(t, result.Rows, 1)
 	assert.Equal(t, nfcName, result.Rows[0].Path, "NFC-normalized")
 }
@@ -1017,18 +1017,18 @@ func TestFullScan_NestedDirs(t *testing.T) {
 	require.NoError(t, err, "FullScan")
 
 	// Expect: folder "a", folder "a/b", file "a/b/deep.txt", file "top.txt".
-	require.Len(t, result.Events, 4)
+	require.Len(t, result.Changed, 4)
 
-	deepEv := syncfixture.FindEvent(result.Events, "a/b/deep.txt")
+	deepEv := syncfixture.FindRow(result.Changed, "a/b/deep.txt")
 	require.NotNil(t, deepEv, "a/b/deep.txt event not found")
 	assert.Equal(t, syncdomain.ItemTypeFile, deepEv.ItemType)
 
 	// Verify folder events exist with correct paths.
-	aEv := syncfixture.FindEvent(result.Events, "a")
+	aEv := syncfixture.FindRow(result.Changed, "a")
 	require.NotNil(t, aEv, "folder 'a' event not found")
 	assert.Equal(t, syncdomain.ItemTypeFolder, aEv.ItemType)
 
-	abEv := syncfixture.FindEvent(result.Events, "a/b")
+	abEv := syncfixture.FindRow(result.Changed, "a/b")
 	require.NotNil(t, abEv, "folder 'a/b' event not found")
 }
 
@@ -1046,7 +1046,7 @@ func TestFullScan_EmptyFile(t *testing.T) {
 	result, err := obs.FullScan(t.Context(), syncfixture.MustOpenSyncTree(t, dir))
 	require.NoError(t, err, "FullScan")
 
-	require.Len(t, result.Events, 1)
+	require.Len(t, result.Changed, 1)
 
 	require.Len(t, result.Rows, 1)
 	ev := result.Rows[0]
@@ -1093,9 +1093,9 @@ func TestFullScan_MixedChanges(t *testing.T) {
 	require.NoError(t, err, "FullScan")
 
 	// The new and the modified file are changes; the unchanged one is not.
-	assert.NotNil(t, syncfixture.FindEvent(result.Events, "new.txt"), "new.txt is a change")
-	assert.NotNil(t, syncfixture.FindEvent(result.Events, "modified.txt"), "modified.txt is a change")
-	assert.Nil(t, syncfixture.FindEvent(result.Events, "unchanged.txt"), "unchanged.txt is no change")
+	assert.NotNil(t, syncfixture.FindRow(result.Changed, "new.txt"), "new.txt is a change")
+	assert.NotNil(t, syncfixture.FindRow(result.Changed, "modified.txt"), "modified.txt is a change")
+	assert.Nil(t, syncfixture.FindRow(result.Changed, "unchanged.txt"), "unchanged.txt is no change")
 
 	// Rows: every file on disk with its content; the deleted one has none.
 	require.Len(t, result.Rows, 3)
@@ -1272,8 +1272,8 @@ func TestFullScan_NosyncMarkerDirIsOrdinaryDirectory(t *testing.T) {
 	result, err := obs.FullScan(t.Context(), syncfixture.MustOpenSyncTree(t, dir))
 
 	require.NoError(t, err)
-	require.Len(t, result.Events, 1)
-	assert.Equal(t, ".nosync", result.Events[0].Path)
+	require.Len(t, result.Changed, 1)
+	assert.Equal(t, ".nosync", result.Changed[0].Path)
 }
 
 // Validates: R-2.4
@@ -1295,8 +1295,8 @@ func TestFullScan_ExcludedDirSkipsSubtree(t *testing.T) {
 	require.NoError(t, err, "FullScan")
 
 	// Only visible.txt should appear; __MACOSX and its contents are skipped.
-	require.Len(t, result.Events, 1)
-	assert.Equal(t, "visible.txt", result.Events[0].Path)
+	require.Len(t, result.Changed, 1)
+	assert.Equal(t, "visible.txt", result.Changed[0].Path)
 }
 
 // Validates: R-2.11.4
@@ -1339,8 +1339,8 @@ func TestFullScan_InvalidNameDirSkipsSubtree(t *testing.T) {
 	require.NoError(t, err, "FullScan")
 
 	// Only good.txt should appear; bad. dir and its contents are skipped.
-	assert.Nil(t, syncfixture.FindEvent(result.Events, "bad./child.txt"), "child inside invalid-name dir should not produce an event")
-	assert.NotNil(t, syncfixture.FindEvent(result.Events, "good.txt"), "good.txt event not found")
+	assert.Nil(t, syncfixture.FindRow(result.Changed, "bad./child.txt"), "child inside invalid-name dir should not produce an event")
+	assert.NotNil(t, syncfixture.FindRow(result.Changed, "good.txt"), "good.txt event not found")
 }
 
 // Validates: R-2.4.12
@@ -1373,7 +1373,7 @@ func TestFullScan_PermissionDenied(t *testing.T) {
 	require.NoError(t, err)
 
 	// Should see events for readable dir + file, but not unreadable contents.
-	paths := eventPaths(result.Events)
+	paths := eventPaths(result.Changed)
 	assert.True(t, containsPath(paths, "readable/file.txt"), "expected event for readable/file.txt")
 	assert.False(t, containsPath(paths, "unreadable/hidden.txt"), "should not have event for unreadable/hidden.txt")
 	require.Len(t, result.Skipped, 1)
@@ -1382,8 +1382,8 @@ func TestFullScan_PermissionDenied(t *testing.T) {
 	assert.True(t, result.Skipped[0].BlocksReadBoundary)
 }
 
-// eventPaths extracts paths from a slice of LocalEntry values.
-func eventPaths(events []syncdomain.LocalEntry) []string {
+// eventPaths extracts paths from a slice of LocalStateRow values.
+func eventPaths(events []syncdomain.LocalStateRow) []string {
 	paths := make([]string, len(events))
 	for i := range events {
 		paths[i] = events[i].Path
@@ -1496,7 +1496,7 @@ func TestFullScan_HashFailureStillEmitsCreate(t *testing.T) {
 	result, err := obs.FullScan(t.Context(), syncfixture.MustOpenSyncTree(t, dir))
 	require.NoError(t, err)
 
-	require.NotNil(t, syncfixture.FindEvent(result.Events, "unreadable.txt"), "unreadable file should still be a change")
+	require.NotNil(t, syncfixture.FindRow(result.Changed, "unreadable.txt"), "unreadable file should still be a change")
 	ev := findRow(result.Rows, "unreadable.txt")
 	require.NotNil(t, ev, "unreadable file should still produce a row")
 	require.Empty(t, ev.Hash, "hash should be empty when computation fails")
@@ -1533,7 +1533,7 @@ func TestFullScan_HashFailureModifyStillEmitsEvent(t *testing.T) {
 	result, err := obs.FullScan(t.Context(), syncfixture.MustOpenSyncTree(t, dir))
 	require.NoError(t, err)
 
-	require.NotNil(t, syncfixture.FindEvent(result.Events, "unreadable.txt"), "unreadable modified file should still be a change")
+	require.NotNil(t, syncfixture.FindRow(result.Changed, "unreadable.txt"), "unreadable modified file should still be a change")
 	ev := findRow(result.Rows, "unreadable.txt")
 	require.NotNil(t, ev, "unreadable modified file should still produce a row")
 	require.Empty(t, ev.Hash, "hash should be empty when computation fails")
@@ -1626,10 +1626,10 @@ func TestFullScan_PathTooLong(t *testing.T) {
 	require.NoError(t, err, "FullScan")
 
 	// normal.txt should be in Events.
-	assert.NotNil(t, syncfixture.FindEvent(result.Events, "normal.txt"), "normal.txt event not found")
+	assert.NotNil(t, syncfixture.FindRow(result.Changed, "normal.txt"), "normal.txt event not found")
 
 	// The too-long path should NOT appear in Events.
-	for _, ev := range result.Events {
+	for _, ev := range result.Changed {
 		assert.Less(t, len(ev.Path), maxOneDrivePathLength+1, "event with too-long path should not be in Events: %s", ev.Path)
 	}
 
@@ -1863,7 +1863,7 @@ func TestFullScan_ProtectedRootIdentityMatchSuppressesRenamedRoot(t *testing.T) 
 	result, err := obs.FullScan(t.Context(), syncfixture.MustOpenSyncTree(t, syncRoot))
 
 	require.NoError(t, err)
-	assert.Empty(t, result.Events)
+	assert.Empty(t, result.Changed)
 	assert.Nil(t, findRow(result.Rows, "Shared/Renamed/report.txt"),
 		"the shared folder's content is not the drive's own")
 	require.Len(t, events, 1)
@@ -2005,7 +2005,7 @@ func TestHashPhase_PanicRecovery(t *testing.T) {
 			require.NoError(t, err, "FullScan should not fail due to panic in hash worker")
 
 			// Non-panicking files should still produce events.
-			assert.Len(t, result.Events, tt.wantEvents,
+			assert.Len(t, result.Changed, tt.wantEvents,
 				"non-panicking files should still produce events")
 
 			// The panicking file should appear in Skipped.
@@ -2052,13 +2052,13 @@ func TestFullScan_HashPanicDoesNotAbort(t *testing.T) {
 	require.NoError(t, err, "FullScan must not return error on hash panic")
 
 	// good.txt should produce an event.
-	goodEv := syncfixture.FindEvent(result.Events, "good.txt")
+	goodEv := syncfixture.FindRow(result.Changed, "good.txt")
 	require.NotNil(t, goodEv, "good.txt should still produce an event")
 	require.NotNil(t, findRow(result.Rows, "good.txt"))
 	assert.Equal(t, hashContent(t, "good content"), findRow(result.Rows, "good.txt").Hash)
 
 	// bad.txt should NOT produce an event.
-	badEv := syncfixture.FindEvent(result.Events, badFileName)
+	badEv := syncfixture.FindRow(result.Changed, badFileName)
 	assert.Nil(t, badEv, "panicking file should not produce an event")
 
 	// bad.txt should be in Skipped.
@@ -2115,8 +2115,8 @@ func TestFullScan_SkipsFIFOAndSocketWithoutBlocking(t *testing.T) {
 	result, err := obs.FullScan(ctx, syncfixture.MustOpenSyncTree(t, dir))
 	require.NoError(t, err, "FullScan")
 
-	require.Len(t, result.Events, 1, "only the regular file is observed: %+v", result.Events)
-	assert.Equal(t, "real.txt", result.Events[0].Path)
+	require.Len(t, result.Changed, 1, "only the regular file is observed: %+v", result.Changed)
+	assert.Equal(t, "real.txt", result.Changed[0].Path)
 	assert.Empty(t, result.Skipped, "special files are skipped silently, like symlinks")
 	for _, row := range result.Rows {
 		assert.Equal(t, "real.txt", row.Path)

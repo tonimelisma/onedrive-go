@@ -315,23 +315,11 @@ func (o *LocalObserver) HashAndEmit(ctx context.Context, tree *synctree.Root, re
 		}
 	}
 
-	ev := syncdomain.LocalEntry{
-		Path:     req.DbRelPath,
-		ItemType: syncdomain.ItemTypeFile,
-		Size:     info.Size(),
-		Hash:     hash,
-		Mtime:    info.ModTime().UnixNano(),
-	}
-	if identity, ok := synctree.IdentityFromFileInfo(info); ok {
-		ev.LocalDevice = identity.Device
-		ev.LocalInode = identity.Inode
-		ev.LocalBirthTime = identity.BirthTime
-		ev.LocalHasIdentity = true
-	}
-	ev.LocalCtime = syncdomain.FileChangeTime(info)
+	row := observedRow(req.DbRelPath, syncdomain.ItemTypeFile, info)
+	row.Hash = hash
 
 	o.recordWriteEmit(req.DbRelPath, hash)
-	o.TrySend(ctx, &ev)
+	o.sendRow(ctx, &row)
 }
 
 func (o *LocalObserver) prepareDeferredHashRequest(req HashRequest) HashRequest {

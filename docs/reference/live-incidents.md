@@ -60,7 +60,7 @@ the product fix and the broader tests named, not on a dedicated test.
 | `TestE2E_RapidFileChurn` | 2026-11, renamed for its bucket family | renamed to `TestE2E_Edge_RapidFileChurn` |
 | `TestE2E_RecycleBinRoundtrip` | 2026-11, renamed for its bucket family | renamed to `TestE2E_RecycleBin_Roundtrip` |
 | `TestE2E_RecycleBinEmpty` | 2026-11, renamed for its bucket family | renamed to `TestE2E_RecycleBin_Empty` |
-| `TestLocalObservationBatchForEvent_DirectoryDeleteRemovesPrefix` | 2026-11, a removal no longer carries a kind | merged into `TestLocalObservationBatchForEvent_FileDeleteRemovesSubtree` |
+| `TestLocalObservationBatchForEvent_DirectoryDeleteRemovesPrefix` | 2026-11, a removal no longer carries a kind | merged into `TestSendRemoved_RemovesTheSubtree` |
 
 ## LI-20261221-24: A file renamed here onto a deleted file's name never moved when OneDrive changed only the case of its name
 

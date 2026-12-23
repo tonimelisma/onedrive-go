@@ -25,7 +25,7 @@ import (
 // event's entry, and every baseline entry the scan observed (all of them when
 // observed is nil). A second event at one stored path is that name's other
 // Unicode form, spelled decomposed on disk.
-func namesOnDisk(events []syncdomain.LocalEntry, baseline syncdomain.BaselineView, observed map[string]bool) ScanNames {
+func namesOnDisk(events []syncdomain.LocalStateRow, baseline syncdomain.BaselineView, observed map[string]bool) ScanNames {
 	names := make(ScanNames)
 	seen := make(map[string]bool, len(events))
 	for i := range events {
@@ -51,7 +51,7 @@ func namesOnDisk(events []syncdomain.LocalEntry, baseline syncdomain.BaselineVie
 func TestDetectCaseCollisions_TwoWay(t *testing.T) {
 	t.Parallel()
 
-	events := []syncdomain.LocalEntry{
+	events := []syncdomain.LocalStateRow{
 		{Path: "dir/File.txt"},
 		{Path: "dir/file.txt"},
 	}
@@ -70,7 +70,7 @@ func TestDetectCaseCollisions_TwoWay(t *testing.T) {
 func TestDetectCaseCollisions_ThreeWay(t *testing.T) {
 	t.Parallel()
 
-	events := []syncdomain.LocalEntry{
+	events := []syncdomain.LocalStateRow{
 		{Path: "File.txt"},
 		{Path: "file.txt"},
 		{Path: "FILE.txt"},
@@ -85,7 +85,7 @@ func TestDetectCaseCollisions_ThreeWay(t *testing.T) {
 func TestDetectCaseCollisions_DifferentDirs(t *testing.T) {
 	t.Parallel()
 
-	events := []syncdomain.LocalEntry{
+	events := []syncdomain.LocalStateRow{
 		{Path: "dir1/File.txt"},
 		{Path: "dir2/file.txt"},
 	}
@@ -108,7 +108,7 @@ func TestDetectCaseCollisions_Empty(t *testing.T) {
 func TestDetectCaseCollisions_NoCollisions(t *testing.T) {
 	t.Parallel()
 
-	events := []syncdomain.LocalEntry{
+	events := []syncdomain.LocalStateRow{
 		{Path: "a.txt"},
 		{Path: "b.txt"},
 		{Path: "c.txt"},
@@ -125,7 +125,7 @@ func TestDetectCaseCollisions_NoCollisions(t *testing.T) {
 func TestDetectCaseCollisions_DetailContainsCollidingName(t *testing.T) {
 	t.Parallel()
 
-	events := []syncdomain.LocalEntry{
+	events := []syncdomain.LocalStateRow{
 		{Path: "docs/Report.md"},
 		{Path: "docs/report.md"},
 	}
@@ -188,8 +188,8 @@ func TestFullScan_CaseCollision_InSkippedNotEvents(t *testing.T) {
 	}
 	assert.Len(t, collisionPaths, 2, "both case-colliding files should be skipped")
 
-	// No LocalEntry should reference either colliding path.
-	for _, ev := range result.Events {
+	// No LocalStateRow should reference either colliding path.
+	for _, ev := range result.Changed {
 		assert.NotEqual(t, "File.txt", ev.Path, "collider should not appear in events")
 		assert.NotEqual(t, "file.txt", ev.Path, "collider should not appear in events")
 	}
@@ -269,7 +269,7 @@ func TestFullScan_CaseCollision_SyncedItemReplacedBySymlinkStillHoldsItsName(t *
 		}
 	}
 	assert.True(t, collided, "foo.txt collides with the synced Foo.txt the symlink replaced")
-	for _, ev := range result.Events {
+	for _, ev := range result.Changed {
 		assert.NotEqual(t, "foo.txt", ev.Path, "the collider must not reach the plan")
 	}
 }
@@ -389,7 +389,7 @@ func TestDetectCaseCollisions_CaseInsensitiveFS(t *testing.T) {
 	}
 
 	// The file should appear normally in events.
-	assert.Len(t, result.Events, 1, "single file should produce one event")
+	assert.Len(t, result.Changed, 1, "single file should produce one event")
 }
 
 // ---------------------------------------------------------------------------
@@ -406,7 +406,7 @@ func TestDetectCaseCollisions_BaselineCrossCheck(t *testing.T) {
 		{Path: "File.txt", DriveID: driveid.New("d"), ItemID: "id1"},
 	})
 
-	events := []syncdomain.LocalEntry{
+	events := []syncdomain.LocalStateRow{
 		{Path: "file.txt"},
 	}
 
@@ -424,7 +424,7 @@ func TestDetectCaseCollisions_FullCaseFoldingCollides(t *testing.T) {
 
 	// Manual test: STRASSE.txt uploaded over straße.txt because ToLower
 	// does not fold ß to ss, while OneDrive treats them as one name.
-	events := []syncdomain.LocalEntry{
+	events := []syncdomain.LocalStateRow{
 		{Path: "stra\u00dfe.txt"},
 		{Path: "STRASSE.txt"},
 	}
@@ -443,7 +443,7 @@ func TestDetectCaseCollisions_EmojiOnlyDifferenceCollidesAndNamesBothFiles(t *te
 	baseline := syncdomain.NewBaselineSnapshot([]*syncdomain.BaselineEntry{
 		{Path: "a\U0001F600.txt", DriveID: driveid.New("d"), ItemID: "id1"},
 	})
-	events := []syncdomain.LocalEntry{{Path: "a.txt"}}
+	events := []syncdomain.LocalStateRow{{Path: "a.txt"}}
 
 	clean, collisions := DetectCaseCollisions(events, namesOnDisk(events, baseline, nil))
 	assert.Empty(t, clean)
@@ -463,7 +463,7 @@ func TestDetectCaseCollisions_EmojiOnlyDifferenceCollidesAndNamesBothFiles(t *te
 func TestDetectCaseCollisions_KelvinSignAndMicroSignAreDistinctNames(t *testing.T) {
 	t.Parallel()
 
-	events := []syncdomain.LocalEntry{
+	events := []syncdomain.LocalStateRow{
 		{Path: "\u00b5.txt"},
 		{Path: "\u039c.txt"},
 	}
@@ -471,7 +471,7 @@ func TestDetectCaseCollisions_KelvinSignAndMicroSignAreDistinctNames(t *testing.
 	assert.Len(t, clean, 2)
 	assert.Empty(t, collisions)
 
-	kelvin := []syncdomain.LocalEntry{{Path: "K.txt"}, {Path: "K.txt"}}
+	kelvin := []syncdomain.LocalStateRow{{Path: "K.txt"}, {Path: "K.txt"}}
 	names := make(ScanNames)
 	names.Add("K.txt", "\u212a.txt")
 	names.Add("K.txt", "K.txt")
@@ -491,7 +491,7 @@ func TestDetectCaseCollisions_CaseOnlyRenameIsNotACollision(t *testing.T) {
 	baseline := syncdomain.NewBaselineSnapshot([]*syncdomain.BaselineEntry{
 		{Path: "File.txt", DriveID: driveid.New("d"), ItemID: "id1"},
 	})
-	events := []syncdomain.LocalEntry{
+	events := []syncdomain.LocalStateRow{
 		{Path: "file.txt"},
 	}
 
@@ -513,7 +513,7 @@ func TestDetectCaseCollisions_BaselineExactMatch_NoCollision(t *testing.T) {
 		{Path: "File.txt", DriveID: driveid.New("d"), ItemID: "id1"},
 	})
 
-	events := []syncdomain.LocalEntry{
+	events := []syncdomain.LocalStateRow{
 		{Path: "File.txt"},
 	}
 
@@ -533,7 +533,7 @@ func TestDetectCaseCollisions_BaselineAndEventCollision(t *testing.T) {
 		{Path: "FILE.txt", DriveID: driveid.New("d"), ItemID: "id1"},
 	})
 
-	events := []syncdomain.LocalEntry{
+	events := []syncdomain.LocalStateRow{
 		{Path: "File.txt"},
 		{Path: "file.txt"},
 	}
@@ -552,7 +552,7 @@ func TestDetectCaseCollisions_BaselineInSubdir(t *testing.T) {
 		{Path: "docs/Report.md", DriveID: driveid.New("d"), ItemID: "id1"},
 	})
 
-	events := []syncdomain.LocalEntry{
+	events := []syncdomain.LocalStateRow{
 		{Path: "docs/report.md"},
 	}
 
@@ -567,7 +567,7 @@ func TestDetectCaseCollisions_NilBaseline_NoChange(t *testing.T) {
 	t.Parallel()
 
 	// nil baseline (backwards compat) — should behave exactly like before.
-	events := []syncdomain.LocalEntry{
+	events := []syncdomain.LocalStateRow{
 		{Path: "unique.txt"},
 	}
 
@@ -586,7 +586,7 @@ func TestDetectCaseCollisions_DirectoryChildrenSuppressed(t *testing.T) {
 
 	// "Docs/" (folder) collides with "docs" (file). Children of "Docs/" must
 	// also be suppressed — they can't be uploaded to a folder that won't exist.
-	events := []syncdomain.LocalEntry{
+	events := []syncdomain.LocalStateRow{
 		{Path: "Docs", ItemType: syncdomain.ItemTypeFolder},
 		{Path: "docs", ItemType: syncdomain.ItemTypeFile},
 		{Path: "Docs/readme.txt", ItemType: syncdomain.ItemTypeFile},
@@ -609,7 +609,7 @@ func TestDetectCaseCollisions_DirectoryNestedChildrenSuppressed(t *testing.T) {
 	t.Parallel()
 
 	// Nested children under a colliding directory should also be suppressed.
-	events := []syncdomain.LocalEntry{
+	events := []syncdomain.LocalStateRow{
 		{Path: "Docs", ItemType: syncdomain.ItemTypeFolder},
 		{Path: "docs", ItemType: syncdomain.ItemTypeFile},
 		{Path: "Docs/sub", ItemType: syncdomain.ItemTypeFolder},
@@ -626,7 +626,7 @@ func TestDetectCaseCollisions_DirectoryNoCollision_ChildrenPass(t *testing.T) {
 	t.Parallel()
 
 	// No collision on the directory — children pass through normally.
-	events := []syncdomain.LocalEntry{
+	events := []syncdomain.LocalStateRow{
 		{Path: "Docs", ItemType: syncdomain.ItemTypeFolder},
 		{Path: "Docs/readme.txt", ItemType: syncdomain.ItemTypeFile},
 	}
@@ -685,7 +685,7 @@ func TestDetectCaseCollisions_CaseSensitiveFS(t *testing.T) {
 		"both case-colliding files should be skipped on case-sensitive FS")
 
 	// No events for the colliding files.
-	for _, ev := range result.Events {
+	for _, ev := range result.Changed {
 		assert.NotEqual(t, "File.txt", ev.Path)
 		assert.NotEqual(t, "file.txt", ev.Path)
 	}
@@ -699,7 +699,7 @@ func TestDetectCaseCollisions_CaseSensitiveFS(t *testing.T) {
 func TestDetectCaseCollisions_ChildInMultiGroup_NoDuplicate(t *testing.T) {
 	t.Parallel()
 
-	events := []syncdomain.LocalEntry{
+	events := []syncdomain.LocalStateRow{
 		{Path: "Docs", ItemType: syncdomain.ItemTypeFolder},
 		{Path: "docs", ItemType: syncdomain.ItemTypeFile},
 		// These are children of "Docs/" AND collide with each other.
@@ -740,7 +740,7 @@ func TestDetectCaseCollisions_UnicodeFormTwinsReportOnceWithClearReason(t *testi
 	t.Parallel()
 
 	// "café" composed and decomposed both normalize to the same NFC path.
-	events := []syncdomain.LocalEntry{
+	events := []syncdomain.LocalStateRow{
 		{Path: "dir/café.txt"},
 		{Path: "dir/café.txt"},
 	}

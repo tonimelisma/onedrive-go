@@ -240,8 +240,8 @@ func TestFullScan_UnicodeFormFolderTwinOfSyncedFolderIsACollision(t *testing.T) 
 		syncfixture.NfcCafe:               scanRowSizes(&result)[syncfixture.NfcCafe],
 		syncfixture.NfcCafe + "/kept.txt": int64(len("kept\n")),
 	}, scanRowSizes(&result), "the synced folder keeps its rows; nothing below the twin gets one")
-	for i := range result.Events {
-		assert.NotEqual(t, syncfixture.NfcCafe+"/new.txt", result.Events[i].Path, "the twin's file never uploads")
+	for i := range result.Changed {
+		assert.NotEqual(t, syncfixture.NfcCafe+"/new.txt", result.Changed[i].Path, "the twin's file never uploads")
 	}
 	require.Len(t, result.Skipped, 1)
 	assert.Equal(t, syncfixture.NfcCafe, result.Skipped[0].Path)
@@ -285,6 +285,6 @@ func TestFullScan_NewUnicodeFormFolderTwinsAreACollision(t *testing.T) {
 		FullScan(t.Context(), syncfixture.MustOpenSyncTree(t, syncRoot))
 	require.NoError(t, err)
 
-	assert.Empty(t, result.Events, "neither folder nor its content uploads")
+	assert.Empty(t, result.Changed, "neither folder nor its content uploads")
 	assert.Contains(t, collisionPaths(&result), syncfixture.NfcCafe)
 }

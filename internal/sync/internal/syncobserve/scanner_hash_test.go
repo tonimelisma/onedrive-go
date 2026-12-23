@@ -74,7 +74,7 @@ func TestFullScan_HashWorkersStartThroughTheObserverClock(t *testing.T) {
 	result, err := obs.FullScan(t.Context(), syncfixture.MustOpenSyncTree(t, dir))
 	require.NoError(t, err)
 	assert.Len(t, result.Rows, fileCount)
-	assert.Len(t, result.Events, fileCount)
+	assert.Len(t, result.Changed, fileCount)
 	assert.Equal(t, int64(fileCount), clock.goCalls.Load(), "every hash worker starts through the clock")
 	assert.LessOrEqual(t, maxInFlight.Load(), int64(workers), "no more workers hash at once than the limit")
 }

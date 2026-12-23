@@ -38,7 +38,7 @@ func TestFullScan_EntryLstatEIOIsReadBoundaryNotDelete(t *testing.T) {
 		Logger:   synctest.TestLogger(t),
 	})
 	var (
-		events  []syncdomain.LocalEntry
+		events  []syncdomain.LocalStateRow
 		jobs    []hashJob
 		skipped []syncdomain.SkippedItem
 	)

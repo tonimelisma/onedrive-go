@@ -22,11 +22,11 @@ func WriteTestFile(t *testing.T, dir, relPath, content string) string {
 	return fullPath
 }
 
-// FindEvent returns the first LocalEntry with the given path, or nil.
-func FindEvent(events []syncdomain.LocalEntry, path string) *syncdomain.LocalEntry {
-	for i := range events {
-		if events[i].Path == path {
-			return &events[i]
+// FindRow returns the first row with the given path, or nil.
+func FindRow(rows []syncdomain.LocalStateRow, path string) *syncdomain.LocalStateRow {
+	for i := range rows {
+		if rows[i].Path == path {
+			return &rows[i]
 		}
 	}
 

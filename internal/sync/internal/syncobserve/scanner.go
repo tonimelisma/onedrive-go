@@ -44,7 +44,9 @@ import (
 // user-actionable rejections (invalid names, path too long, file too large)
 // that the engine should record.
 type ScanResult struct {
-	Events  []syncdomain.LocalEntry
+	// Changed are the rows that are new or differ from the baseline, those of
+	// colliding names left out.
+	Changed []syncdomain.LocalStateRow
 	Rows    []syncdomain.LocalStateRow
 	Skipped []syncdomain.SkippedItem
 	// CrossedMounts are mount points this scan crossed under
@@ -97,8 +99,8 @@ func (o *LocalObserver) FullScan(ctx context.Context, tree *synctree.Root) (Scan
 	}
 	defer func() { o.scanAvailability = nil }()
 
-	// Phase 1: Walk — collect observed paths, folder events, hash jobs, and skipped items.
-	var events []syncdomain.LocalEntry
+	// Phase 1: Walk — collect observed paths, new folders, hash jobs, and skipped items.
+	var changed []syncdomain.LocalStateRow
 	var jobs []hashJob
 	var skipped []syncdomain.SkippedItem
 	var skippedEntries atomic.Int64
@@ -117,7 +119,7 @@ func (o *LocalObserver) FullScan(ctx context.Context, tree *synctree.Root) (Scan
 		tree,
 		observed,
 		currentRows,
-		&events,
+		&changed,
 		&jobs,
 		&skipped,
 		&skippedEntries,
@@ -144,29 +146,29 @@ func (o *LocalObserver) FullScan(ctx context.Context, tree *synctree.Root) (Scan
 	// recovered and converted to SkippedItems (defensive coding).
 	jobs = withoutDroppedHashJobs(jobs, o.scanAvailability)
 	if len(jobs) > 0 {
-		hashEvents, hashRows, hashSkipped, err := o.hashPhase(ctx, jobs)
+		hashed, err := o.hashPhase(ctx, jobs)
 		if err != nil {
 			return ScanResult{}, err
 		}
 
-		events = append(events, hashEvents...)
-		for i := range hashRows {
-			currentRows[hashRows[i].Path] = hashRows[i]
+		changed = append(changed, hashed.changed...)
+		for i := range hashed.rows {
+			currentRows[hashed.rows[i].Path] = hashed.rows[i]
 		}
-		skipped = append(skipped, hashSkipped...)
+		skipped = append(skipped, hashed.skipped...)
 	}
 
-	// Phase 3: Case collision detection, after hashing (events finalized),
+	// Phase 3: Case collision detection, after hashing (changed is complete),
 	// against every name the walk found on disk.
-	// Colliding entries are dropped from events and recorded as findings;
+	// Colliding entries are dropped from changed and recorded as findings;
 	// their rows stay, so a collider never reads as a local delete (R-2.12.1).
 	var caseSkipped []syncdomain.SkippedItem
-	events, caseSkipped = DetectCaseCollisions(events, names)
+	changed, caseSkipped = DetectCaseCollisions(changed, names)
 	skipped = append(skipped, caseSkipped...)
 	o.logNameCollisions(caseSkipped)
 
 	result := ScanResult{
-		Events:        events,
+		Changed:       changed,
 		Rows:          sortedLocalStateRows(currentRows),
 		Skipped:       skipped,
 		CrossedMounts: append([]string(nil), o.scanAvailability.crossedMounts...),
@@ -178,7 +180,7 @@ func (o *LocalObserver) FullScan(ctx context.Context, tree *synctree.Root) (Scan
 
 func (o *LocalObserver) validateFullScanRoot(tree *synctree.Root, syncRoot string) error {
 	// Guard: abort if the sync root directory does not exist. Without this,
-	// WalkDir silently succeeds with zero events (walkFn's skipEntry returns
+	// WalkDir silently succeeds with no rows (walkFn's skipEntry returns
 	// filepath.SkipDir for the root error, so WalkDir returns nil).
 	if !SyncRootExists(syncRoot) {
 		// Debug: the returned error is reported once by the caller.
@@ -196,12 +198,12 @@ func (o *LocalObserver) validateFullScanRoot(tree *synctree.Root, syncRoot strin
 }
 
 // makeWalkFunc returns a WalkDirFunc that classifies filesystem entries
-// against the baseline. Folder events are appended to events directly.
+// against the baseline. New folders are appended to changed directly.
 // Files that need hashing are appended to jobs for phase 2. User-actionable
 // rejections are appended to skipped for engine recording.
 func (o *LocalObserver) makeWalkFunc(
 	ctx context.Context, tree *synctree.Root, observed map[string]bool, currentRows map[string]syncdomain.LocalStateRow,
-	events *[]syncdomain.LocalEntry, jobs *[]hashJob, skipped *[]syncdomain.SkippedItem,
+	changed *[]syncdomain.LocalStateRow, jobs *[]hashJob, skipped *[]syncdomain.SkippedItem,
 	skippedEntries *atomic.Int64, scanStartNano int64, dirStack map[string]struct{},
 ) fs.WalkDirFunc {
 	syncRoot := tree.Path()
@@ -262,7 +264,7 @@ func (o *LocalObserver) makeWalkFunc(
 				name,
 				observed,
 				currentRows,
-				events,
+				changed,
 				jobs,
 				skipped,
 				scanStartNano,
@@ -286,7 +288,7 @@ func (o *LocalObserver) makeWalkFunc(
 			return skipEntry(d)
 		}
 
-		return o.processEntry(fsPath, dbRelPath, d, observed, currentRows, events, jobs, skipped, scanStartNano)
+		return o.processEntry(fsPath, dbRelPath, d, observed, currentRows, changed, jobs, skipped, scanStartNano)
 	}
 }
 
@@ -324,13 +326,13 @@ func (o *LocalObserver) setAsideFilteredEntry(
 }
 
 // processEntry reads file info, marks the path as observed, and classifies
-// the local change against the baseline. Folder events are appended to
-// events directly; files that need hashing are appended to jobs for phase 2.
+// the local change against the baseline. New folders are appended to
+// changed directly; files that need hashing are appended to jobs for phase 2.
 // Stage 2 observation filter: file size > 250GB is checked here (after stat).
 func (o *LocalObserver) processEntry(
 	fsPath, dbRelPath string, d fs.DirEntry, observed map[string]bool,
 	currentRows map[string]syncdomain.LocalStateRow,
-	events *[]syncdomain.LocalEntry, jobs *[]hashJob, skipped *[]syncdomain.SkippedItem, scanStartNano int64,
+	changed *[]syncdomain.LocalStateRow, jobs *[]hashJob, skipped *[]syncdomain.SkippedItem, scanStartNano int64,
 ) error {
 	info, err := d.Info()
 	if err != nil {
@@ -358,7 +360,7 @@ func (o *LocalObserver) processEntry(
 		dirEntryKind(d),
 		observed,
 		currentRows,
-		events,
+		changed,
 		jobs,
 		skipped,
 		scanStartNano,
@@ -527,7 +529,7 @@ func (o *LocalObserver) processObservedInfo(
 	kind syncdomain.ObservedKind,
 	observed map[string]bool,
 	currentRows map[string]syncdomain.LocalStateRow,
-	events *[]syncdomain.LocalEntry,
+	changed *[]syncdomain.LocalStateRow,
 	jobs *[]hashJob,
 	skipped *[]syncdomain.SkippedItem,
 	scanStartNano int64,
@@ -606,39 +608,29 @@ func (o *LocalObserver) processObservedInfo(
 	if o.scanNames != nil {
 		o.scanNames.Add(dbRelPath, filepath.Base(fsPath))
 	}
-	row := syncdomain.LocalStateRow{
-		Path:  dbRelPath,
-		Mtime: info.ModTime().UnixNano(),
-	}
-	row.RecordIdentity(info)
 	switch kind {
 	case syncdomain.ObservedKindDir:
-		row.ItemType = syncdomain.ItemTypeFolder
-		row.Size = info.Size()
-		currentRows[dbRelPath] = row
+		currentRows[dbRelPath] = observedRow(dbRelPath, syncdomain.ItemTypeFolder, info)
 	case syncdomain.ObservedKindFile:
-		row.ItemType = syncdomain.ItemTypeFile
-		row.Size = info.Size()
-		row.Ctime = syncdomain.FileChangeTime(info)
-		currentRows[dbRelPath] = row
+		currentRows[dbRelPath] = observedRow(dbRelPath, syncdomain.ItemTypeFile, info)
 	case syncdomain.ObservedKindUnknown:
 		return false, fmt.Errorf("walk observed entry %s: unknown observed kind", dbRelPath)
 	}
 
 	return kind == syncdomain.ObservedKindDir,
-		o.classifyObservedInfo(fsPath, dbRelPath, info, kind, currentRows, events, jobs, scanStartNano)
+		o.classifyObservedInfo(fsPath, dbRelPath, info, kind, currentRows, changed, jobs, scanStartNano)
 }
 
 // classifyObservedInfo determines the change type for a single observed local
-// entry by comparing it against the baseline. Folder events go directly to
-// events; files that need hashing are appended to jobs for the parallel hash
+// entry by comparing it against the baseline. New folders go directly to
+// changed; files that need hashing are appended to jobs for the parallel hash
 // phase.
 func (o *LocalObserver) classifyObservedInfo(
 	fsPath, dbRelPath string,
 	info fs.FileInfo,
 	kind syncdomain.ObservedKind,
 	currentRows map[string]syncdomain.LocalStateRow,
-	events *[]syncdomain.LocalEntry,
+	changed *[]syncdomain.LocalStateRow,
 	jobs *[]hashJob,
 	scanStartNano int64,
 ) error {
@@ -649,51 +641,30 @@ func (o *LocalObserver) classifyObservedInfo(
 
 	// No baseline entry — this is a new item.
 	if existing == nil {
-		observedRow := currentRows[dbRelPath]
+		row := currentRows[dbRelPath]
 		if kind == syncdomain.ObservedKindDir {
-			// A new folder goes directly to events (no hashing needed).
-			*events = append(*events, syncdomain.LocalEntry{Path: dbRelPath, ItemType: syncdomain.ItemTypeFolder})
+			// A new folder is known as it is (no hashing needed).
+			*changed = append(*changed, row)
 			o.logScanChange("found a new local folder", dbRelPath, "")
-		} else if hash, ok := o.cachedHashForNewFile(dbRelPath, info, &observedRow, scanStartNano); ok {
+		} else if hash, ok := o.cachedHashForNewFile(dbRelPath, info, &row, scanStartNano); ok {
 			// A scan before this one hashed the file and recorded it; the
 			// file has not changed since by every fact the fast path checks.
-			*events = append(*events, syncdomain.LocalEntry{Path: dbRelPath, ItemType: syncdomain.ItemTypeFile})
+			row.Hash = hash
+			currentRows[dbRelPath] = row
+			*changed = append(*changed, row)
 			o.scanLog.cachedHashes++
 			o.logScanChange("found a new local file", dbRelPath, hash,
-				slog.Int64("size", info.Size()), slog.String("hash", hash), slog.Bool("hash_from_earlier_scan", true))
-			currentRows[dbRelPath] = syncdomain.LocalStateRow{
-				Path:             dbRelPath,
-				ItemType:         syncdomain.ItemTypeFile,
-				Hash:             hash,
-				Size:             info.Size(),
-				Mtime:            info.ModTime().UnixNano(),
-				Ctime:            observedRow.Ctime,
-				LocalDevice:      observedRow.LocalDevice,
-				LocalInode:       observedRow.LocalInode,
-				LocalBirthTime:   observedRow.LocalBirthTime,
-				LocalHasIdentity: observedRow.LocalHasIdentity,
-			}
+				slog.Int64("size", row.Size), slog.String("hash", hash), slog.Bool("hash_from_earlier_scan", true))
 		} else {
 			// New file — needs hashing in phase 2.
-			*jobs = append(*jobs, hashJob{
-				fsPath:           fsPath,
-				dbRelPath:        dbRelPath,
-				size:             info.Size(),
-				mtime:            info.ModTime().UnixNano(),
-				ctime:            observedRow.Ctime,
-				localDevice:      observedRow.LocalDevice,
-				localInode:       observedRow.LocalInode,
-				localBirthTime:   observedRow.LocalBirthTime,
-				localHasIdentity: observedRow.LocalHasIdentity,
-				isNew:            true,
-			})
+			*jobs = append(*jobs, hashJob{fsPath: fsPath, row: row, isNew: true})
 		}
 
 		return nil
 	}
 
 	// Existing folder — OS-level mtime changes (e.g. adding a file) are noise;
-	// the contained files generate their own events.
+	// the contained files are found by themselves.
 	if kind == syncdomain.ObservedKindDir {
 		return nil
 	}
@@ -713,45 +684,22 @@ func (o *LocalObserver) detectFileContentChange(
 	currentRows map[string]syncdomain.LocalStateRow,
 	jobs *[]hashJob, scanStartNano int64,
 ) error {
-	currentMtime := info.ModTime().UnixNano()
-	currentSize := info.Size()
-	observedRow := currentRows[dbRelPath]
+	row := currentRows[dbRelPath]
 
 	if CanReuseBaselineHash(info, base, scanStartNano) {
 		o.scanLog.unchanged++
-		currentRows[dbRelPath] = syncdomain.LocalStateRow{
-			Path:             dbRelPath,
-			ItemType:         syncdomain.ItemTypeFile,
-			Hash:             base.LocalHash,
-			Size:             currentSize,
-			Mtime:            currentMtime,
-			Ctime:            observedRow.Ctime,
-			LocalDevice:      observedRow.LocalDevice,
-			LocalInode:       observedRow.LocalInode,
-			LocalBirthTime:   observedRow.LocalBirthTime,
-			LocalHasIdentity: observedRow.LocalHasIdentity,
-		}
+		row.Hash = base.LocalHash
+		currentRows[dbRelPath] = row
 
 		return nil
 	}
 
-	if base.LocalSizeKnown && currentSize == base.LocalSize && currentMtime == base.LocalMtime {
+	if base.LocalSizeKnown && row.Size == base.LocalSize && row.Mtime == base.LocalMtime {
 		o.logSkip("size and mtime match but ctime, identity or the racily-clean window force a hash check", dbRelPath)
 	}
 
 	// Slow path: metadata differs (or racily clean) — queue for hash phase.
-	*jobs = append(*jobs, hashJob{
-		fsPath:           fsPath,
-		dbRelPath:        dbRelPath,
-		size:             currentSize,
-		mtime:            currentMtime,
-		ctime:            observedRow.Ctime,
-		localDevice:      observedRow.LocalDevice,
-		localInode:       observedRow.LocalInode,
-		localBirthTime:   observedRow.LocalBirthTime,
-		localHasIdentity: observedRow.LocalHasIdentity,
-		isNew:            false,
-	})
+	*jobs = append(*jobs, hashJob{fsPath: fsPath, row: row})
 
 	return nil
 }

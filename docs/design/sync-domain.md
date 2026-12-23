@@ -98,8 +98,8 @@ write, creates nothing, fresh, no permission capability, not blocked by a
 write scope, no display size, nothing to ledger, a remote delete side for
 anything not a local delete. Which side a delete removes content from is one
 switch, `DeleteSafetySideOf` (`domain_delete_safety.go`), for the planner's
-hold and its confirmation matching and for the store's delete ledger. The local observer's entries are `LocalEntry` values, with only the
-fields a local entry has; the remote side reports `RemoteItem` values.
+hold and its confirmation matching and for the store's delete ledger. The local observer reports the rows it stores,
+`LocalStateRow` values; the remote side reports `RemoteItem` values.
 
 `IssueType` (`issue_types.go`) names every sync condition: the issue type of
 an observation issue, the condition type of a retry_work row, a scope's

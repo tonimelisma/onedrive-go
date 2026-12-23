@@ -72,8 +72,8 @@ func (r *hashCacheRecorder) addJob(ctx context.Context, job *hashJob, hash strin
 		return
 	}
 	r.add(ctx, syncdomain.LocalHashCacheEntry{
-		Path: job.dbRelPath, Hash: hash, Size: job.size, Mtime: job.mtime, Ctime: job.ctime,
-		Device: job.localDevice, Inode: job.localInode, BirthTime: job.localBirthTime,
+		Path: job.row.Path, Hash: hash, Size: job.row.Size, Mtime: job.row.Mtime, Ctime: job.row.Ctime,
+		Device: job.row.LocalDevice, Inode: job.row.LocalInode, BirthTime: job.row.LocalBirthTime,
 	})
 }
 

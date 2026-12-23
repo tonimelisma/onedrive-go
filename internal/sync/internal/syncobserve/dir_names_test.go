@@ -76,7 +76,7 @@ func TestFullScan_StoredFormTwinsWithTwoKeysAreACollision(t *testing.T) {
 	require.NoError(t, err)
 
 	assert.Equal(t, []string{"K.txt"}, collisionPaths(&result))
-	assert.Empty(t, result.Events, "neither twin uploads")
+	assert.Empty(t, result.Changed, "neither twin uploads")
 }
 
 // Validates: R-2.12.3
@@ -106,9 +106,9 @@ func TestLocalCollisions_ScanJudgesTheNamesOnDisk(t *testing.T) {
 	require.NoError(t, err)
 
 	assert.ElementsMatch(t, []string{"Report.txt", "report.txt", "STRASSE.md", "straße.md"}, collisionPaths(&result))
-	events := make([]string, 0, len(result.Events))
-	for i := range result.Events {
-		events = append(events, result.Events[i].Path)
+	events := make([]string, 0, len(result.Changed))
+	for i := range result.Changed {
+		events = append(events, result.Changed[i].Path)
 	}
 	assert.ElementsMatch(t, []string{"notes.txt", "solo.md"}, events)
 }
@@ -184,7 +184,7 @@ func TestFullScan_ModifiedSyncedSiblingOfNewColliderBlocksBoth(t *testing.T) {
 	require.NoError(t, err)
 
 	assert.ElementsMatch(t, []string{"Report.txt", "report.txt"}, collisionPaths(&result))
-	assert.Empty(t, result.Events, "neither collider is uploaded")
+	assert.Empty(t, result.Changed, "neither collider is uploaded")
 }
 
 // Validates: R-2.12.2

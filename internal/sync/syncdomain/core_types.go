@@ -17,29 +17,6 @@ type SkippedItem struct {
 	BlocksReadBoundary bool      // true when observation proved an unreadable subtree boundary
 }
 
-// LocalEntry is one entry the local observer saw: a scan's change list
-// entry (Path and ItemType), a watch handler's row facts (ItemType, Size,
-// Hash, Mtime, filesystem identity when available), or a removal (Path and
-// IsDeleted). It is not durable sync truth and is never stored; it reaches
-// the runtime only through the local observer's own paths (scan results,
-// LocalObservation). OneDrive's side reports RemoteItem values instead, so
-// the type carries no remote-only field.
-type LocalEntry struct {
-	Path     string // NFC-normalized, relative to sync root
-	ItemType ItemType
-	Size     int64
-	// Hash is a QuickXorHash (base64), the hash OneDrive's side is compared
-	// in. Empty for folders.
-	Hash             string
-	Mtime            int64 // Unix nanoseconds
-	LocalCtime       int64 // local inode change time, files only; zero means unknown
-	LocalDevice      uint64
-	LocalInode       uint64
-	LocalBirthTime   int64 // entry birth time (Unix nanoseconds); zero means unknown
-	LocalHasIdentity bool
-	IsDeleted        bool
-}
-
 // BaselineEntry represents the confirmed synced state of a single path.
 // This is the ONLY durable per-item state in the system.
 type BaselineEntry struct {

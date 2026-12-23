@@ -21,10 +21,9 @@ import (
 // what it already holds.
 func (o *LocalObserver) handleDirectoryCreate(
 	ctx context.Context, tree *synctree.Root,
-	fsPath, dbRelPath string, info os.FileInfo,
-	ev *syncdomain.LocalEntry, watcher FsWatcher,
+	fsPath, dbRelPath string, info os.FileInfo, watcher FsWatcher,
 ) {
-	ev.ItemType = syncdomain.ItemTypeFolder
+	row := observedRow(dbRelPath, syncdomain.ItemTypeFolder, info)
 
 	// A Create for a directory already registered with the same
 	// identity is a duplicate (fsnotify's event racing the new-directory
@@ -33,7 +32,7 @@ func (o *LocalObserver) handleDirectoryCreate(
 	// re-hashed.
 	if o.isRegisteredSameDirectory(fsPath, info) {
 		o.logger.Debug("watch: folder is already watched, not scanning it again", slog.String("path", dbRelPath))
-		o.TrySend(ctx, ev)
+		o.sendRow(ctx, &row)
 		return
 	}
 
@@ -55,7 +54,7 @@ func (o *LocalObserver) handleDirectoryCreate(
 	// When it is the destination half of a folder rename, its identity
 	// pairs the move; emitting it only after hashing a large tree left
 	// the replan seeing just the delete half.
-	o.TrySend(ctx, ev)
+	o.sendRow(ctx, &row)
 
 	// Scan directory contents for files created before the watch was
 	// registered. An entry fsnotify reports as well is harmless: both set
@@ -128,22 +127,10 @@ func (o *LocalObserver) scanNewDirectoryEntry(
 		return
 	}
 
-	fileEv := syncdomain.LocalEntry{
-		Path:     entryRelPath,
-		ItemType: syncdomain.ItemTypeFile,
-		Size:     info.Size(),
-		Hash:     o.watchCreateHash(ctx, tree, entryFsPath, entryRelPath, info),
-		Mtime:    info.ModTime().UnixNano(),
-	}
-	if identity, ok := synctree.IdentityFromFileInfo(info); ok {
-		fileEv.LocalDevice = identity.Device
-		fileEv.LocalInode = identity.Inode
-		fileEv.LocalBirthTime = identity.BirthTime
-		fileEv.LocalHasIdentity = true
-	}
-	fileEv.LocalCtime = syncdomain.FileChangeTime(info)
+	row := observedRow(entryRelPath, syncdomain.ItemTypeFile, info)
+	row.Hash = o.watchCreateHash(ctx, tree, entryFsPath, entryRelPath, info)
 
-	o.TrySend(ctx, &fileEv)
+	o.sendRow(ctx, &row)
 }
 
 func (o *LocalObserver) scanNewDirectoryEntryInfo(
@@ -208,21 +195,11 @@ func (o *LocalObserver) scanNewDirectoryChildDir(
 		o.watchedDirs.add(entryFsPath, info)
 	}
 
-	dirEv := syncdomain.LocalEntry{
-		Path:     entryRelPath,
-		ItemType: syncdomain.ItemTypeFolder,
-	}
+	row := syncdomain.LocalStateRow{Path: entryRelPath, ItemType: syncdomain.ItemTypeFolder}
 	if statErr == nil {
-		dirEv.Size = info.Size()
-		dirEv.Mtime = info.ModTime().UnixNano()
-		if identity, ok := synctree.IdentityFromFileInfo(info); ok {
-			dirEv.LocalDevice = identity.Device
-			dirEv.LocalInode = identity.Inode
-			dirEv.LocalBirthTime = identity.BirthTime
-			dirEv.LocalHasIdentity = true
-		}
+		row = observedRow(entryRelPath, syncdomain.ItemTypeFolder, info)
 	}
 
-	o.TrySend(ctx, &dirEv)
+	o.sendRow(ctx, &row)
 	o.scanNewDirectory(ctx, tree, entryFsPath, entryRelPath, watcher)
 }

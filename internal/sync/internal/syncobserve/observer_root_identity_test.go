@@ -26,7 +26,7 @@ func TestFullScan_RootReadDirEIOReturnsError(t *testing.T) {
 	})
 
 	var (
-		events  []syncdomain.LocalEntry
+		events  []syncdomain.LocalStateRow
 		jobs    []hashJob
 		skipped []syncdomain.SkippedItem
 	)
