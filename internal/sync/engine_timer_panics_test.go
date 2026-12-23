@@ -4,8 +4,6 @@ import (
 	"context"
 	"fmt"
 	"go/ast"
-	"go/parser"
-	"go/token"
 	"io"
 	"log/slog"
 	"path/filepath"
@@ -249,22 +247,9 @@ func TestRealClock_ATimerPanicWithNoRunBoundIsOnlyLogged(t *testing.T) {
 func TestEngineBuildsOneRealClockAndEveryObserverRunsOnIt(t *testing.T) {
 	t.Parallel()
 
-	var paths []string
-	for _, dir := range syncTreePackageDirs() {
-		found, err := filepath.Glob(filepath.Join(dir, "*.go"))
-		require.NoError(t, err)
-		paths = append(paths, found...)
-	}
-
-	fset := token.NewFileSet()
 	var literals, clocks, constructorCalls []string
-	for _, path := range paths {
-		if strings.HasSuffix(path, "_test.go") {
-			continue
-		}
-		file, err := parser.ParseFile(fset, path, nil, parser.SkipObjectResolution)
-		require.NoError(t, err)
-		for _, decl := range file.Decls {
+	for _, source := range synctest.ProductSources(t, syncTreePackageDirs()...) {
+		for _, decl := range source.File.Decls {
 			owner := "package scope"
 			if fn, ok := decl.(*ast.FuncDecl); ok {
 				owner = fn.Name.Name

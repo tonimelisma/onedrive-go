@@ -5,13 +5,13 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
-	"io/fs"
-	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
+
+	"github.com/tonimelisma/onedrive-go/internal/synctest"
 )
 
 // A stored time is written by one of two encodings and read back by name.
@@ -98,44 +98,24 @@ func declaredTotals(declared map[string]map[string]int) map[string]int {
 func countProductCalls(t *testing.T, match func(*ast.CallExpr) bool, dirs ...string) map[string]int {
 	t.Helper()
 
-	root := filepath.Join("..", "..", "..")
 	counts := map[string]int{}
-	for _, dir := range dirs {
-		err := filepath.WalkDir(filepath.Join(root, dir), func(path string, entry fs.DirEntry, walkErr error) error {
-			if walkErr != nil {
-				return walkErr
-			}
-			name := entry.Name()
-			if entry.IsDir() {
-				if name == "testdata" || name == "syncfixture" || name == "syncstoretest" {
-					return filepath.SkipDir
-				}
-
-				return nil
-			}
-			if !strings.HasSuffix(name, ".go") || strings.HasSuffix(name, "_test.go") {
-				return nil
-			}
-			rel, relErr := filepath.Rel(root, path)
-			if relErr != nil {
-				return fmt.Errorf("relative path of %s: %w", path, relErr)
-			}
-			fset := token.NewFileSet()
-			file, parseErr := parser.ParseFile(fset, path, nil, parser.SkipObjectResolution)
-			if parseErr != nil {
-				return fmt.Errorf("parse %s: %w", path, parseErr)
-			}
-			ast.Inspect(file, func(node ast.Node) bool {
-				if call, ok := node.(*ast.CallExpr); ok && match(call) {
-					counts[filepath.ToSlash(rel)]++
-				}
-				return true
-			})
-
+	synctest.WalkModuleProductFiles(t, func(path, rel string) error {
+		if !slices.ContainsFunc(dirs, func(dir string) bool { return strings.HasPrefix(rel, dir+"/") }) {
 			return nil
+		}
+		file, parseErr := parser.ParseFile(token.NewFileSet(), path, nil, parser.SkipObjectResolution)
+		if parseErr != nil {
+			return fmt.Errorf("parse %s: %w", path, parseErr)
+		}
+		ast.Inspect(file, func(node ast.Node) bool {
+			if call, ok := node.(*ast.CallExpr); ok && match(call) {
+				counts[rel]++
+			}
+			return true
 		})
-		require.NoError(t, err)
-	}
+
+		return nil
+	})
 
 	return counts
 }

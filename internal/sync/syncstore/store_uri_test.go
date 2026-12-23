@@ -118,7 +118,7 @@ func TestSQLiteDSNs_AreBuiltOnlyByTheTwoBuilders(t *testing.T) {
 	t.Parallel()
 
 	var violations []string
-	files := syncfixture.WalkModuleGoFiles(t, func(path, _ string) error {
+	files := synctest.WalkModuleGoFiles(t, func(path, _ string) error {
 		violations = append(violations, sqliteDSNViolations(t, path)...)
 		return nil
 	})

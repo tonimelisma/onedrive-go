@@ -1,7 +1,10 @@
-package syncfixture
+package synctest
 
 import (
 	"fmt"
+	"go/ast"
+	"go/parser"
+	"go/token"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -10,6 +13,40 @@ import (
 
 	"github.com/stretchr/testify/require"
 )
+
+// SourceFile is one Go file of the product, parsed for a test that holds the
+// source to a rule.
+type SourceFile struct {
+	Path string
+	Fset *token.FileSet
+	File *ast.File
+}
+
+// ProductSources parses the product's Go files in the folders dirs, in name
+// order, without their test files and subfolders. A folder without one fails
+// the test: a rule checked over no file would pass whatever the code does.
+func ProductSources(t *testing.T, dirs ...string) []SourceFile {
+	t.Helper()
+
+	fset := token.NewFileSet()
+	var sources []SourceFile
+	for _, dir := range dirs {
+		paths, err := filepath.Glob(filepath.Join(dir, "*.go"))
+		require.NoError(t, err)
+		before := len(sources)
+		for _, path := range paths {
+			if strings.HasSuffix(path, "_test.go") {
+				continue
+			}
+			file, parseErr := parser.ParseFile(fset, path, nil, parser.SkipObjectResolution)
+			require.NoError(t, parseErr)
+			sources = append(sources, SourceFile{Path: path, Fset: fset, File: file})
+		}
+		require.Greater(t, len(sources), before, "no product file in %s", dir)
+	}
+
+	return sources
+}
 
 // WalkModuleGoFiles calls visit with every Go file of the module, test files
 // included (its path, and its slash-separated path relative to the module
@@ -47,14 +84,15 @@ func WalkModuleGoFiles(t *testing.T, visit func(path, rel string) error) int {
 }
 
 // WalkModuleProductFiles is WalkModuleGoFiles without the test code: it
-// calls visit with every non-test Go file of the module outside the sync
-// tree's two test-helper packages, and returns how many it visited.
+// calls visit with every non-test Go file of the module outside the test-helper
+// packages, and returns how many it visited.
 func WalkModuleProductFiles(t *testing.T, visit func(path, rel string) error) int {
 	t.Helper()
 
 	files := 0
 	WalkModuleGoFiles(t, func(path, rel string) error {
-		if strings.HasSuffix(path, "_test.go") || strings.HasPrefix(rel, "internal/sync/internal/syncfixture/") ||
+		if strings.HasSuffix(path, "_test.go") || strings.HasPrefix(rel, "internal/synctest/") ||
+			strings.HasPrefix(rel, "internal/sync/internal/syncfixture/") ||
 			strings.HasPrefix(rel, "internal/sync/internal/syncstoretest/") {
 			return nil
 		}

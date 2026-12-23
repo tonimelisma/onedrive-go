@@ -1,13 +1,8 @@
 package sync
 
 import (
-	"bytes"
 	"go/ast"
-	"go/parser"
-	"go/token"
-	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -16,6 +11,8 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
+
+	"github.com/tonimelisma/onedrive-go/internal/synctest"
 )
 
 // Validates: R-2.1.2, R-2.10.4
@@ -67,33 +64,13 @@ func localScanIssueTypesInSource(t *testing.T) map[syncdomain.IssueType][]string
 	t.Helper()
 
 	constants := syncfixture.IssueTypeConstantsByName(t)
-	var files []string
-	for _, dir := range syncTreePackageDirs() {
-		found, err := filepath.Glob(filepath.Join(dir, "*.go"))
-		require.NoError(t, err)
-		files = append(files, found...)
-	}
-
+	sources := synctest.ProductSources(t, syncTreePackageDirs()...)
 	builderPackages := make(map[string]bool)
 	namedByFile := make(map[string]map[syncdomain.IssueType]struct{})
-	fset := token.NewFileSet()
-	for _, file := range files {
-		if strings.HasSuffix(file, "_test.go") {
-			continue
-		}
-		src, readErr := os.ReadFile(file) //nolint:gosec // the test reads the sync tree's source
-		require.NoError(t, readErr)
-		if !bytes.Contains(src, []byte("Issue")) {
-			// Only a file that names an issue type can contribute one;
-			// skipping the rest keeps the parse to the files that can.
-			continue
-		}
-		parsed, parseErr := parser.ParseFile(fset, file, src, parser.SkipObjectResolution)
-		require.NoError(t, parseErr)
-
+	for _, source := range sources {
 		buildsSkippedItem := false
 		named := make(map[syncdomain.IssueType]struct{})
-		ast.Inspect(parsed, func(node ast.Node) bool {
+		ast.Inspect(source.File, func(node ast.Node) bool {
 			switch n := node.(type) {
 			case *ast.CompositeLit:
 				buildsSkippedItem = buildsSkippedItem || namesSkippedItemType(n.Type)
@@ -106,18 +83,18 @@ func localScanIssueTypesInSource(t *testing.T) map[syncdomain.IssueType][]string
 			return true
 		})
 		if buildsSkippedItem {
-			builderPackages[filepath.Dir(file)] = true
+			builderPackages[filepath.Dir(source.Path)] = true
 		}
-		namedByFile[file] = named
+		namedByFile[source.Path] = named
 	}
 
 	reported := make(map[syncdomain.IssueType][]string)
-	for _, file := range files {
-		if !builderPackages[filepath.Dir(file)] {
+	for _, source := range sources {
+		if !builderPackages[filepath.Dir(source.Path)] {
 			continue
 		}
-		for issueType := range namedByFile[file] {
-			reported[issueType] = append(reported[issueType], file)
+		for issueType := range namedByFile[source.Path] {
+			reported[issueType] = append(reported[issueType], source.Path)
 		}
 	}
 

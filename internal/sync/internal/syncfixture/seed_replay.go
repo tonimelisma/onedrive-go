@@ -9,6 +9,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/tonimelisma/onedrive-go/internal/synctest"
 )
 
 // FakeSeedReplayTB is a seed's subtest as LogSeedReplayOnFailure sees it.
@@ -134,6 +136,6 @@ func AssertIsThisPackage(t *testing.T, pkg string) {
 
 	here, err := filepath.Abs(".")
 	require.NoError(t, err)
-	assert.Equal(t, here, filepath.Join(ModuleRoot(t), filepath.FromSlash(strings.TrimPrefix(pkg, "./"))),
+	assert.Equal(t, here, filepath.Join(synctest.ModuleRoot(t), filepath.FromSlash(strings.TrimPrefix(pkg, "./"))),
 		"the replay runs this package")
 }

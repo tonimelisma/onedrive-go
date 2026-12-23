@@ -13,7 +13,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
+	"github.com/tonimelisma/onedrive-go/internal/synctest"
 )
 
 // treeRemovalCall is one call of a tree-removing sync-tree method in product
@@ -37,7 +37,7 @@ func TestProductCode_RemovesATreeOnlyByTheVerifiedLocalDelete(t *testing.T) {
 	t.Parallel()
 
 	var removals []treeRemovalCall
-	files := syncfixture.WalkModuleProductFiles(t, func(path, rel string) error {
+	files := synctest.WalkModuleProductFiles(t, func(path, rel string) error {
 		found, err := treeRemovalCallsIn(path, rel)
 		removals = append(removals, found...)
 		return err
@@ -55,10 +55,10 @@ func TestProductCode_RemovesATreeOnlyByTheVerifiedLocalDelete(t *testing.T) {
 
 // treeRemovalCallsIn lists the calls in one product file of a tree-removing
 // method of the sync tree: RemoveTreeNoFollow anywhere, and RemoveAll on a
-// sync tree (a receiver named syncTree). The synctree package declares them
-// and the synctest package shims them; neither calls them on a sync folder.
+// sync tree (a receiver named syncTree). The synctree package, which declares
+// them, does not call them on a sync folder.
 func treeRemovalCallsIn(path, rel string) ([]treeRemovalCall, error) {
-	if strings.HasPrefix(rel, "internal/synctree/") || strings.HasPrefix(rel, "internal/synctest/") {
+	if strings.HasPrefix(rel, "internal/synctree/") {
 		return nil, nil
 	}
 	fset := token.NewFileSet()

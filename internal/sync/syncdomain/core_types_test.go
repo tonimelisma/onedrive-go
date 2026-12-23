@@ -5,13 +5,13 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
-	"path/filepath"
 	"slices"
-	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/tonimelisma/onedrive-go/internal/synctest"
 )
 
 // A size OneDrive did not report proves no change of the content: read as
@@ -145,21 +145,12 @@ func TestActionTypeSwitches_EveryDefaultRefuses(t *testing.T) {
 	t.Parallel()
 
 	members := enumConstantTypes(t, "enums.go", "ActionType", "FolderCreateSide")
-	files, err := filepath.Glob("*.go")
-	require.NoError(t, err)
-
 	exceptions := enumSwitchExceptions()
 	excepted := map[string]bool{}
 	switches := 0
 	var violations []string
-	fset := token.NewFileSet()
-	for _, file := range files {
-		if strings.HasSuffix(file, "_test.go") {
-			continue
-		}
-		parsed, parseErr := parser.ParseFile(fset, file, nil, parser.SkipObjectResolution)
-		require.NoError(t, parseErr)
-		for _, decl := range parsed.Decls {
+	for _, source := range synctest.ProductSources(t, ".") {
+		for _, decl := range source.File.Decls {
 			fn, ok := decl.(*ast.FuncDecl)
 			if !ok || fn.Body == nil {
 				continue
@@ -176,7 +167,7 @@ func TestActionTypeSwitches_EveryDefaultRefuses(t *testing.T) {
 					return true
 				}
 				if problem := defaultRefusalProblem(sw); problem != "" {
-					violations = append(violations, fmt.Sprintf("%s at %s: %s", name, fset.Position(sw.Pos()), problem))
+					violations = append(violations, fmt.Sprintf("%s at %s: %s", name, source.Fset.Position(sw.Pos()), problem))
 				}
 				return true
 			})

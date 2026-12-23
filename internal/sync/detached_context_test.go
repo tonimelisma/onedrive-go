@@ -10,6 +10,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/tonimelisma/onedrive-go/internal/synctest"
 )
 
 // detachedContextPackages are the packages whose shutdown paths the watch
@@ -138,28 +140,15 @@ func isContextCall(call *ast.CallExpr, name string) bool {
 func TestDetachedContexts_AlwaysCarryADeadline(t *testing.T) {
 	t.Parallel()
 
-	scanned := 0
-	for _, dir := range detachedContextPackages() {
-		paths, err := filepath.Glob(filepath.Join(dir, "*.go"))
-		require.NoError(t, err)
-		for _, path := range paths {
-			if strings.HasSuffix(path, "_test.go") {
+	for _, source := range synctest.ProductSources(t, detachedContextPackages()...) {
+		for _, pos := range unboundedDetachedContexts(source.File) {
+			if stopArmedDetaches()[source.Path+":"+enclosingFunction(source.File, pos)] {
 				continue
 			}
-			fset := token.NewFileSet()
-			file, parseErr := parser.ParseFile(fset, path, nil, parser.SkipObjectResolution)
-			require.NoError(t, parseErr)
-			scanned++
-			for _, pos := range unboundedDetachedContexts(file) {
-				if stopArmedDetaches()[filepath.Clean(path)+":"+enclosingFunction(file, pos)] {
-					continue
-				}
-				assert.Failf(t, "detached context without a deadline",
-					"%s: wrap context.WithoutCancel in context.WithTimeout or context.WithDeadline", fset.Position(pos))
-			}
+			assert.Failf(t, "detached context without a deadline",
+				"%s: wrap context.WithoutCancel in context.WithTimeout or context.WithDeadline", source.Fset.Position(pos))
 		}
 	}
-	assert.Positive(t, scanned, "the scan found the production files")
 }
 
 // stopArmedDetaches names, by file and function, the detaches whose deadline
@@ -267,22 +256,12 @@ func TestDetachedContexts_TheSyncTreeDetachesOnlyThroughTheOneHelper(t *testing.
 
 	allowed := detachSiteAllowed()
 	seen := make(map[string]bool, len(allowed))
-	for _, dir := range syncTreePackageDirs() {
-		paths, err := filepath.Glob(filepath.Join(dir, "*.go"))
-		require.NoError(t, err)
-		for _, path := range paths {
-			if strings.HasSuffix(path, "_test.go") {
-				continue
-			}
-			fset := token.NewFileSet()
-			file, parseErr := parser.ParseFile(fset, path, nil, parser.SkipObjectResolution)
-			require.NoError(t, parseErr)
-			for _, function := range handMadeDetaches(file) {
-				site := filepath.Clean(path) + ":" + function
-				seen[site] = true
-				assert.True(t, allowed[site],
-					"%s detaches by hand: run the store wait through syncexec.RunDetachedStoreAccess or, after the run's context ended, the stop's deadline (runStoppedStoreAccess)", site)
-			}
+	for _, source := range synctest.ProductSources(t, syncTreePackageDirs()...) {
+		for _, function := range handMadeDetaches(source.File) {
+			site := source.Path + ":" + function
+			seen[site] = true
+			assert.True(t, allowed[site],
+				"%s detaches by hand: run the store wait through syncexec.RunDetachedStoreAccess or, after the run's context ended, the stop's deadline (runStoppedStoreAccess)", site)
 		}
 	}
 	for site := range allowed {

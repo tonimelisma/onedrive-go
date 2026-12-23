@@ -2,14 +2,12 @@ package sync
 
 import (
 	"go/ast"
-	"go/parser"
-	"go/token"
 	"path/filepath"
-	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
+
+	"github.com/tonimelisma/onedrive-go/internal/synctest"
 )
 
 // Validates: R-6.3.10
@@ -23,24 +21,14 @@ import (
 func TestSyncTree_StartsGoroutinesOnlyThroughTheClock(t *testing.T) {
 	t.Parallel()
 
-	fset := token.NewFileSet()
 	var statements []string
-	for _, dir := range syncTreePackageDirs() {
-		paths, err := filepath.Glob(filepath.Join(dir, "*.go"))
-		require.NoError(t, err)
-		for _, path := range paths {
-			if strings.HasSuffix(path, "_test.go") {
-				continue
+	for _, source := range synctest.ProductSources(t, syncTreePackageDirs()...) {
+		ast.Inspect(source.File, func(node ast.Node) bool {
+			if _, ok := node.(*ast.GoStmt); ok {
+				statements = append(statements, filepath.ToSlash(source.Path))
 			}
-			file, err := parser.ParseFile(fset, path, nil, parser.SkipObjectResolution)
-			require.NoError(t, err)
-			ast.Inspect(file, func(node ast.Node) bool {
-				if stmt, ok := node.(*ast.GoStmt); ok {
-					statements = append(statements, filepath.ToSlash(fset.Position(stmt.Pos()).Filename))
-				}
-				return true
-			})
-		}
+			return true
+		})
 	}
 
 	assert.Equal(t, []string{"syncdomain/domain_clock.go"}, statements,

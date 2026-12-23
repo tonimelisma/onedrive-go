@@ -5,14 +5,14 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
-	"path/filepath"
-	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
+
+	"github.com/tonimelisma/onedrive-go/internal/synctest"
 )
 
 // sourceSite is one function of one product file: the file as the scan finds
@@ -167,28 +167,15 @@ func TestContextErrorChecks_OnlyNamedReadersReadTheShape(t *testing.T) {
 	t.Parallel()
 
 	seen := make(map[sourceSite]bool)
-	scanned := 0
-	for _, dir := range detachedContextPackages() {
-		paths, err := filepath.Glob(filepath.Join(dir, "*.go"))
-		require.NoError(t, err)
-		for _, path := range paths {
-			if strings.HasSuffix(path, "_test.go") {
-				continue
-			}
-			fset := token.NewFileSet()
-			file, parseErr := parser.ParseFile(fset, path, nil, parser.SkipObjectResolution)
-			require.NoError(t, parseErr)
-			scanned++
-			violations, sites := shapeReadViolations(fset, path, file)
-			for _, violation := range violations {
-				assert.Fail(t, "the shape of an error read outside a named site", violation)
-			}
-			for _, site := range sites {
-				seen[site] = true
-			}
+	for _, source := range synctest.ProductSources(t, detachedContextPackages()...) {
+		violations, sites := shapeReadViolations(source.Fset, source.Path, source.File)
+		for _, violation := range violations {
+			assert.Fail(t, "the shape of an error read outside a named site", violation)
+		}
+		for _, site := range sites {
+			seen[site] = true
 		}
 	}
-	assert.Positive(t, scanned, "the scan found the production files")
 	for _, listed := range []map[sourceSite]string{contextErrorReaders(), cancellationEchoCallers()} {
 		for site := range listed {
 			assert.True(t, seen[site], "%s %s is named but reads no error's shape", site.file, site.function)

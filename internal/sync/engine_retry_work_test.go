@@ -2,12 +2,6 @@ package sync
 
 import (
 	"go/ast"
-	"go/parser"
-	"go/token"
-	"io/fs"
-	"os"
-	"path/filepath"
-	"strings"
 	"testing"
 	"time"
 
@@ -17,6 +11,8 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncsched"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
+
+	"github.com/tonimelisma/onedrive-go/internal/synctest"
 )
 
 // installRetryCacheFromStore installs the run's retry cache from the store,
@@ -162,29 +158,22 @@ func retryWorkMutators() []string {
 func TestRetryWork_IsTheOnlyEngineWriterOfRetryWork(t *testing.T) {
 	t.Parallel()
 
-	files, err := filepath.Glob("*.go")
-	require.NoError(t, err)
-	fset := token.NewFileSet()
 	mutators := retryWorkMutators()
-	for _, name := range files {
-		if strings.HasSuffix(name, "_test.go") || strings.HasPrefix(name, "store") || name == "engine_retry_work.go" {
+	for _, source := range synctest.ProductSources(t, ".") {
+		if source.Path == "engine_retry_work.go" {
 			continue
 		}
-		source, readErr := fs.ReadFile(os.DirFS("."), name)
-		require.NoError(t, readErr)
-		file, parseErr := parser.ParseFile(fset, name, source, 0)
-		require.NoError(t, parseErr)
-		ast.Inspect(file, func(node ast.Node) bool {
+		ast.Inspect(source.File, func(node ast.Node) bool {
 			selector, ok := node.(*ast.SelectorExpr)
 			if !ok {
 				return true
 			}
 			for _, mutator := range mutators {
-				assert.NotEqual(t, mutator, selector.Sel.Name, "%s calls %s", fset.Position(selector.Pos()), mutator)
+				assert.NotEqual(t, mutator, selector.Sel.Name, "%s calls %s", source.Fset.Position(selector.Pos()), mutator)
 			}
 			if inner, isSelector := selector.X.(*ast.SelectorExpr); isSelector &&
 				inner.Sel.Name == "retryWork" && selector.Sel.Name == "rows" {
-				assert.Fail(t, "the retry cache is touched outside engine_retry_work.go", "%s", fset.Position(selector.Pos()))
+				assert.Fail(t, "the retry cache is touched outside engine_retry_work.go", "%s", source.Fset.Position(selector.Pos()))
 			}
 			return true
 		})
