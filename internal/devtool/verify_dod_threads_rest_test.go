@@ -86,7 +86,7 @@ func TestFetchPullRequestReviewThreadsReadsThemOverRESTWhenGraphQLIsRefused(t *t
 	t.Parallel()
 
 	runner := newRestThreadsRunner()
-	threads, err := fetchPullRequestReviewThreads(context.Background(), newGHClient(runner, nil), testCleanupRepoRoot,
+	threads, err := fetchPullRequestReviewThreads(context.Background(), newGHClient(runner, nil), testDodRepoRoot,
 		githubRepo{Owner: "octo", Name: "widgets"}, 683)
 	require.NoError(t, err)
 	require.Len(t, threads, 2)
@@ -114,7 +114,7 @@ func TestFetchPullRequestReviewThreadsKeepsAGraphQLFailureThatIsNotARefusal(t *t
 
 	runner := newRestThreadsRunner()
 	runner.graphqlErr = ghFailure("HTTP 404: Not Found (https://api.github.com/graphql)")
-	_, err := fetchPullRequestReviewThreads(context.Background(), newGHClient(runner, nil), testCleanupRepoRoot,
+	_, err := fetchPullRequestReviewThreads(context.Background(), newGHClient(runner, nil), testDodRepoRoot,
 		githubRepo{Owner: "octo", Name: "widgets"}, 683)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "HTTP 404")
@@ -131,7 +131,7 @@ func TestFetchPullRequestReviewThreadsReportsBothFailuresWhenRESTFailsToo(t *tes
 
 	runner := newRestThreadsRunner()
 	runner.restErr["api "+githubRepoPath+"/pulls/683/ccr/"] = ghFailure("HTTP 404: Not Found (https://api.github.com/repos/o/r/pulls/683/ccr/review_threads)")
-	_, err := fetchPullRequestReviewThreads(context.Background(), newGHClient(runner, nil), testCleanupRepoRoot,
+	_, err := fetchPullRequestReviewThreads(context.Background(), newGHClient(runner, nil), testDodRepoRoot,
 		githubRepo{Owner: "octo", Name: "widgets"}, 683)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "GraphQL is not available")
@@ -150,19 +150,19 @@ func TestRestThreadIsRepliedToCheckedAndResolvedOverREST(t *testing.T) {
 	gh := newGHClient(runner, nil)
 	ctx := context.Background()
 
-	resolved, err := reviewThreadIsResolved(ctx, gh, testCleanupRepoRoot, "rest:683/11")
+	resolved, err := reviewThreadIsResolved(ctx, gh, testDodRepoRoot, "rest:683/11")
 	require.NoError(t, err)
 	assert.False(t, resolved)
-	resolved, err = reviewThreadIsResolved(ctx, gh, testCleanupRepoRoot, "rest:683/21")
+	resolved, err = reviewThreadIsResolved(ctx, gh, testDodRepoRoot, "rest:683/21")
 	require.NoError(t, err)
 	assert.True(t, resolved)
-	_, err = reviewThreadIsResolved(ctx, gh, testCleanupRepoRoot, "rest:683/99")
+	_, err = reviewThreadIsResolved(ctx, gh, testDodRepoRoot, "rest:683/99")
 	require.ErrorContains(t, err, "thread not found")
 
-	url, err := postReviewThreadReply(ctx, gh, testCleanupRepoRoot, "rest:683/11", "Fixed in #990.")
+	url, err := postReviewThreadReply(ctx, gh, testDodRepoRoot, "rest:683/11", "Fixed in #990.")
 	require.NoError(t, err)
 	assert.Equal(t, "https://github.test/c/13", url)
-	require.NoError(t, resolveReviewThread(ctx, gh, testCleanupRepoRoot, "rest:683/11"))
+	require.NoError(t, resolveReviewThread(ctx, gh, testDodRepoRoot, "rest:683/11"))
 
 	calls := runner.calls()
 	assert.Contains(t, calls, "api -X POST "+githubRepoPath+"/pulls/683/comments/11/replies -f body=Fixed in #990.")

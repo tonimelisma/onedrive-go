@@ -7,7 +7,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 )
 
@@ -21,17 +20,15 @@ type cleanupClassification string
 
 const (
 	cleanupSafeRemove   cleanupClassification = "safe_remove"
+	cleanupGone         cleanupClassification = "gone"
 	cleanupKeepAttached cleanupClassification = "keep_attached"
 	cleanupKeepDirty    cleanupClassification = "keep_dirty"
+	cleanupKeepLocked   cleanupClassification = "keep_locked"
 	cleanupKeepUnmerged cleanupClassification = "keep_unmerged"
 	cleanupKeepMain     cleanupClassification = "keep_main"
 )
 
 const (
-	// cleanupMainBranchRef is what "merged" is judged against: origin/main,
-	// which the audit fetches first. A local main is never moved in a cloud
-	// session, so it would call work merged since then unmerged.
-	cleanupMainBranchRef          = "refs/remotes/" + originMainRef
 	cleanupDirtyWorktreeDetail    = "attached worktree has local modifications"
 	cleanupRootMainWorktreeDetail = "root main worktree"
 	cleanupMainBranchDetail       = "main branch"
@@ -120,6 +117,10 @@ func loadWorktreeStates(ctx context.Context, runner commandRunner, repoRoot stri
 
 	states := parseGitWorktreePorcelain(string(output), repoRoot)
 	for i := range states {
+		if states[i].Prunable {
+			// There is no folder left to ask.
+			continue
+		}
 		dirty, dirtyErr := worktreeDirty(ctx, runner, states[i].Path)
 		if dirtyErr != nil {
 			return nil, fmt.Errorf("git status --porcelain %s: %w", states[i].Path, dirtyErr)
@@ -244,6 +245,11 @@ func canonicalCleanupPath(path string) string {
 	return filepath.Clean(path)
 }
 
+// classifyCleanupAudit judges each worktree and branch by the rule that
+// `worktree prune-merged` removes by (worktreeJudge.workInOriginMain): this
+// repository squash-merges, so a merged branch's own commits never reach
+// main. The audit fetches origin/main first and judges against that: a local
+// main is never moved in a cloud session.
 func classifyCleanupAudit(
 	ctx context.Context,
 	runner commandRunner,
@@ -257,134 +263,103 @@ func classifyCleanupAudit(
 		LocalBranches:  make([]cleanupAuditEntry, 0, len(localBranches)),
 		RemoteBranches: make([]cleanupAuditEntry, 0, len(remoteBranches)),
 	}
+	judge, err := newWorktreeJudge(ctx, runner, repoRoot)
+	if err != nil {
+		return cleanupAuditReport{}, err
+	}
 
 	for _, worktree := range worktrees {
-		reachable, err := refReachableFromMain(ctx, runner, repoRoot, worktreeRef(worktree))
-		if err != nil {
-			return cleanupAuditReport{}, err
+		entry, auditErr := judge.auditWorktree(ctx, worktree)
+		if auditErr != nil {
+			return cleanupAuditReport{}, auditErr
 		}
-		report.Worktrees = append(report.Worktrees, classifyWorktreeEntry(worktree, reachable))
+		report.Worktrees = append(report.Worktrees, entry)
 	}
 
 	for _, branch := range localBranches {
-		reachable, err := refReachableFromMain(ctx, runner, repoRoot, branch.Ref)
-		if err != nil {
-			return cleanupAuditReport{}, err
+		entry, auditErr := judge.auditLocalBranch(ctx, branch)
+		if auditErr != nil {
+			return cleanupAuditReport{}, auditErr
 		}
-		report.LocalBranches = append(report.LocalBranches, classifyLocalBranchEntry(branch, reachable))
+		report.LocalBranches = append(report.LocalBranches, entry)
 	}
 
 	for _, branch := range remoteBranches {
-		reachable, err := refReachableFromMain(ctx, runner, repoRoot, branch.Ref)
-		if err != nil {
-			return cleanupAuditReport{}, err
+		entry := cleanupAuditEntry{
+			Name: branch.Name, Classification: cleanupKeepMain, Detail: cleanupOriginMainBranchDetail,
 		}
-		report.RemoteBranches = append(report.RemoteBranches, classifyRemoteBranchEntry(branch, reachable))
+		if branch.Name != originMainRef {
+			if entry.Classification, entry.Detail, err = judge.auditMerged(ctx, branch.Ref); err != nil {
+				return cleanupAuditReport{}, err
+			}
+		}
+		report.RemoteBranches = append(report.RemoteBranches, entry)
 	}
 
 	return report, nil
 }
 
-func worktreeRef(worktree gitWorktreeState) string {
-	if worktree.Branch != "" {
-		return "refs/heads/" + worktree.Branch
-	}
-
-	return worktree.Head
-}
-
-func refReachableFromMain(ctx context.Context, runner commandRunner, repoRoot, ref string) (bool, error) {
-	output, err := runner.Output(
-		ctx,
-		repoRoot,
-		os.Environ(),
-		"git",
-		"rev-list",
-		"--count",
-		ref,
-		"--not",
-		cleanupMainBranchRef,
-	)
-	if err != nil {
-		return false, fmt.Errorf("git rev-list --count %s --not %s: %w", ref, cleanupMainBranchRef, err)
-	}
-
-	count, err := strconv.Atoi(strings.TrimSpace(string(output)))
-	if err != nil {
-		return false, fmt.Errorf("parse rev-list count for %s: %w", ref, err)
-	}
-
-	return count == 0, nil
-}
-
-func classifyWorktreeEntry(worktree gitWorktreeState, reachableFromMain bool) cleanupAuditEntry {
-	entry := cleanupAuditEntry{
-		Path:   worktree.Path,
-		Branch: worktree.Branch,
-	}
+func (j worktreeJudge) auditWorktree(ctx context.Context, worktree gitWorktreeState) (cleanupAuditEntry, error) {
+	entry := cleanupAuditEntry{Path: worktree.Path, Branch: worktree.Branch}
 
 	switch {
 	case worktree.MainRef:
-		entry.Classification = cleanupKeepMain
-		entry.Detail = cleanupRootMainWorktreeDetail
+		entry.Classification, entry.Detail = cleanupKeepMain, cleanupRootMainWorktreeDetail
+		return entry, nil
+	case worktree.Prunable:
+		entry.Classification, entry.Detail = cleanupGone, worktreeGoneReason
+		return entry, nil
 	case worktree.Dirty:
-		entry.Classification = cleanupKeepDirty
-		entry.Detail = cleanupDirtyWorktreeDetail
-	case reachableFromMain:
-		entry.Classification = cleanupSafeRemove
-		entry.Detail = "worktree head is reachable from main and clean"
-	default:
-		entry.Classification = cleanupKeepUnmerged
-		entry.Detail = "worktree head has commits not reachable from main"
+		entry.Classification, entry.Detail = cleanupKeepDirty, cleanupDirtyWorktreeDetail
+		return entry, nil
+	case worktree.Locked:
+		if held, reason := j.lockHeld(worktree.LockReason); held {
+			entry.Classification, entry.Detail = cleanupKeepLocked, reason
+			return entry, nil
+		}
 	}
 
-	return entry
+	ref := worktree.Head
+	if worktree.Branch != "" {
+		ref = "refs/heads/" + worktree.Branch
+	}
+	var err error
+	entry.Classification, entry.Detail, err = j.auditMerged(ctx, ref)
+
+	return entry, err
 }
 
-func classifyLocalBranchEntry(branch gitBranchState, reachableFromMain bool) cleanupAuditEntry {
-	entry := cleanupAuditEntry{
-		Name: branch.Name,
-	}
+func (j worktreeJudge) auditLocalBranch(ctx context.Context, branch gitBranchState) (cleanupAuditEntry, error) {
+	entry := cleanupAuditEntry{Name: branch.Name}
 
 	switch {
 	case branch.Name == mainBranchName:
-		entry.Classification = cleanupKeepMain
-		entry.Detail = cleanupMainBranchDetail
+		entry.Classification, entry.Detail = cleanupKeepMain, cleanupMainBranchDetail
+		return entry, nil
 	case branch.Dirty:
-		entry.Classification = cleanupKeepDirty
-		entry.Detail = cleanupDirtyWorktreeDetail
+		entry.Classification, entry.Detail = cleanupKeepDirty, cleanupDirtyWorktreeDetail
+		return entry, nil
 	case branch.Attached:
-		entry.Classification = cleanupKeepAttached
-		entry.Detail = "branch is attached to a worktree"
-	case reachableFromMain:
-		entry.Classification = cleanupSafeRemove
-		entry.Detail = "branch tip is reachable from main"
-	default:
-		entry.Classification = cleanupKeepUnmerged
-		entry.Detail = "branch has commits not reachable from main"
+		entry.Classification, entry.Detail = cleanupKeepAttached, "branch is attached to a worktree"
+		return entry, nil
 	}
 
-	return entry
+	var err error
+	entry.Classification, entry.Detail, err = j.auditMerged(ctx, branch.Ref)
+
+	return entry, err
 }
 
-func classifyRemoteBranchEntry(branch gitBranchState, reachableFromMain bool) cleanupAuditEntry {
-	entry := cleanupAuditEntry{
-		Name: branch.Name,
+func (j worktreeJudge) auditMerged(ctx context.Context, ref string) (cleanupClassification, string, error) {
+	merged, reason, err := j.workInOriginMain(ctx, ref)
+	if err != nil {
+		return "", "", err
+	}
+	if merged {
+		return cleanupSafeRemove, reason, nil
 	}
 
-	switch {
-	case branch.Name == originMainRef:
-		entry.Classification = cleanupKeepMain
-		entry.Detail = cleanupOriginMainBranchDetail
-	case reachableFromMain:
-		entry.Classification = cleanupSafeRemove
-		entry.Detail = "remote branch tip is reachable from main"
-	default:
-		entry.Classification = cleanupKeepUnmerged
-		entry.Detail = "remote branch has commits not reachable from main"
-	}
-
-	return entry
+	return cleanupKeepUnmerged, reason, nil
 }
 
 func writeCleanupAuditText(w io.Writer, report cleanupAuditReport) error {
