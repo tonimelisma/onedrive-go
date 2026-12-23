@@ -63,7 +63,7 @@ func (o *Orchestrator) startNextWatchRunner(
 	childWork *parentChildWorkSnapshots,
 ) (*watchRunner, error) {
 	generation := o.nextWatchRunnerGeneration()
-	o.attachParentChildWorkSink(mount, generation, childWork, runnerEvents, nil)
+	o.attachParentChildWorkSink(mount, generation, childWork, runnerEvents)
 	o.logger.Debug("starting watch runner",
 		slog.String("mount_id", mount.id().String()),
 		slog.Uint64("generation", generation),
@@ -405,7 +405,7 @@ func (o *Orchestrator) handleFinalDrainWatchRunnerEvent(
 	event watchRunnerEvent,
 	childWork *parentChildWorkSnapshots,
 ) error {
-	decisions, err := o.buildRuntimeWorkSet(ctx, o.cfg.StandaloneMounts, o.cfg.InitialStartupResults, childWork)
+	decisions, err := o.buildRuntimeWorkSet(o.cfg.StandaloneMounts, o.cfg.InitialStartupResults, childWork)
 	if err != nil {
 		return err
 	}

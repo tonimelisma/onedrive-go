@@ -23,7 +23,7 @@ func (o *Orchestrator) reconcileWatchRunners(
 	runnerEvents chan<- watchRunnerEvent,
 	childWork *parentChildWorkSnapshots,
 ) error {
-	decisions, err := o.buildRuntimeWorkSet(ctx, o.cfg.StandaloneMounts, o.cfg.InitialStartupResults, childWork)
+	decisions, err := o.buildRuntimeWorkSet(o.cfg.StandaloneMounts, o.cfg.InitialStartupResults, childWork)
 	if err != nil {
 		o.warnOnChange(reconcileWarningKey(""),
 			"Couldn't update shared-folder shortcuts; the shortcuts already syncing keep syncing", err)
@@ -163,10 +163,7 @@ func (o *Orchestrator) reconcileWatchRunnersForParent(
 		)
 		return nil
 	}
-	publications := map[mountID]syncshortcut.ShortcutChildWorkSnapshot{
-		parentID: syncshortcut.NormalizeShortcutChildWorkSnapshot(parentID.String(), snapshot),
-	}
-	decisions, err := o.buildRuntimeWorkFromParentSnapshots([]*mountSpec{parent}, publications)
+	decisions, err := o.buildRuntimeWorkForParentSnapshot(parent, snapshot)
 	if err != nil {
 		o.warnParentReconcileFailure(parentID, err)
 		return nil
@@ -293,12 +290,7 @@ func (o *Orchestrator) startReloadWatchRunners(
 			continue
 		}
 
-		startResults = append(startResults, MountStartupResult{
-			SelectionIndex: mount.selectionIndex(),
-			Identity:       mount.identity(),
-			DisplayName:    mount.displayName(),
-			Status:         MountStartupRunnable,
-		})
+		startResults = append(startResults, mountStartupResultForMount(mount, nil))
 		runners[id] = wr
 		started++
 	}

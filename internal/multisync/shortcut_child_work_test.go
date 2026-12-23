@@ -1,6 +1,7 @@
 package multisync
 
 import (
+	"log/slog"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -122,7 +123,7 @@ func TestReceiveParentChildWorkSnapshot_StoresSnapshotInMemory(t *testing.T) {
 	t.Parallel()
 
 	parent := testParentMountSpec()
-	orch := NewOrchestrator(&OrchestratorConfig{})
+	orch := NewOrchestrator(&OrchestratorConfig{Logger: slog.New(slog.DiscardHandler)})
 	cache := newParentChildWorkSnapshots()
 
 	publication, changed := orch.receiveParentChildWorkSnapshotFromParent(cache, parent, processSnapshot(
@@ -143,7 +144,7 @@ func TestReceiveParentChildWorkSnapshot_EquivalentSnapshotIsStable(t *testing.T)
 	t.Parallel()
 
 	parent := testParentMountSpec()
-	orch := NewOrchestrator(&OrchestratorConfig{})
+	orch := NewOrchestrator(&OrchestratorConfig{Logger: slog.New(slog.DiscardHandler)})
 	cache := newParentChildWorkSnapshots()
 	first := processSnapshot(
 		parent.id().String(),
@@ -165,7 +166,7 @@ func TestReceiveParentChildWorkSnapshot_EmptySnapshotClearsCachedChildren(t *tes
 	t.Parallel()
 
 	parent := testParentMountSpec()
-	orch := NewOrchestrator(&OrchestratorConfig{})
+	orch := NewOrchestrator(&OrchestratorConfig{Logger: slog.New(slog.DiscardHandler)})
 	cache := newParentChildWorkSnapshots()
 	cache.receive(parent.id(), processSnapshot(
 		parent.id().String(),
@@ -185,7 +186,7 @@ func TestParentChildWorkSnapshotCache_ClonesSnapshot(t *testing.T) {
 	t.Parallel()
 
 	parent := testParentMountSpec()
-	orch := NewOrchestrator(&OrchestratorConfig{})
+	orch := NewOrchestrator(&OrchestratorConfig{Logger: slog.New(slog.DiscardHandler)})
 	cache := newParentChildWorkSnapshots()
 	identity := &syncshortcut.ShortcutRootIdentity{Device: 1, Inode: 2}
 	child := testChildRecord(t, parent.id(), "binding-1", "Shortcuts/Docs")
@@ -234,7 +235,6 @@ func TestReceiveParentChildWorkSnapshot_UsesParentCleanupRequests(t *testing.T) 
 		[]*mountSpec{parent},
 		cache.forParents([]*mountSpec{parent}),
 		t.TempDir(),
-		nil,
 	)
 	require.NoError(t, err)
 	require.Len(t, decisions.Mounts, 1)
@@ -275,7 +275,6 @@ func TestParentCleanupRequestUsesExplicitArtifactScope(t *testing.T) {
 			),
 		},
 		t.TempDir(),
-		nil,
 	)
 
 	require.NoError(t, err)
@@ -328,7 +327,6 @@ func TestParentCleanupRequestRequiresExplicitArtifactScope(t *testing.T) {
 					parent.id(): cleanupRequestSnapshot(parent.id().String(), tt.request),
 				},
 				t.TempDir(),
-				nil,
 			)
 
 			require.Error(t, err)
@@ -342,7 +340,7 @@ func TestParentSamePathReplacementPublishesOnlyOldFinalDrainChild(t *testing.T) 
 	t.Parallel()
 
 	parent := testParentMountSpec()
-	orch := NewOrchestrator(&OrchestratorConfig{})
+	orch := NewOrchestrator(&OrchestratorConfig{Logger: slog.New(slog.DiscardHandler)})
 	cache := newParentChildWorkSnapshots()
 	publication, changed := orch.receiveParentChildWorkSnapshotFromParent(cache, parent, processSnapshot(
 		parent.id().String(),
@@ -369,7 +367,6 @@ func TestBuildRuntimeWorkFromParentChildWorkSnapshot_DoesNotClassifyDuplicateAut
 		[]*mountSpec{parent},
 		cache.forParents([]*mountSpec{parent}),
 		t.TempDir(),
-		nil,
 	)
 	require.NoError(t, err)
 	assert.Len(t, decisions.Mounts, 3)
@@ -399,7 +396,6 @@ func TestBuildRuntimeWorkFromParentChildWorkSnapshot_StandaloneContentRootRunsBe
 		[]*mountSpec{parent, standalone},
 		cache.forParents([]*mountSpec{parent, standalone}),
 		t.TempDir(),
-		nil,
 	)
 	require.NoError(t, err)
 	assert.Len(t, decisions.Mounts, 3)

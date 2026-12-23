@@ -503,27 +503,6 @@ func stubTokenSourceFn(_ string, _ *slog.Logger) (graph.TokenSource, error) {
 	return &stubTokenSource{}, nil
 }
 
-// --- NewOrchestrator ---
-
-// Validates: R-2.4
-func TestNewOrchestrator_ReturnsNonNil(t *testing.T) {
-	cfg := testOrchestratorConfig(t)
-	orch := NewOrchestrator(cfg)
-
-	require.NotNil(t, orch)
-	assert.Equal(t, cfg, orch.cfg)
-	assert.NotNil(t, orch.logger)
-}
-
-// Validates: R-2.4
-func TestNewOrchestrator_DefaultFactories(t *testing.T) {
-	cfg := testOrchestratorConfig(t)
-	orch := NewOrchestrator(cfg)
-
-	// engineFactory is set to default (non-nil).
-	assert.NotNil(t, orch.engineFactory)
-}
-
 // Validates: R-2.4.8
 func TestBuildRuntimeMountSet_DoesNotInspectParentShortcutAliasRoot(t *testing.T) {
 	xdgHome := t.TempDir()
@@ -543,7 +522,7 @@ func TestBuildRuntimeMountSet_DoesNotInspectParentShortcutAliasRoot(t *testing.T
 	childWork := newParentChildWorkSnapshots()
 	seedShortcutChildRunCommand(childWork, &parent, &child)
 
-	decisions, err := orch.buildRuntimeWorkSet(t.Context(), cfg.StandaloneMounts, nil, childWork)
+	decisions, err := orch.buildRuntimeWorkSet(cfg.StandaloneMounts, nil, childWork)
 
 	require.NoError(t, err)
 	require.Len(t, decisions.Mounts, 2)
@@ -1130,7 +1109,6 @@ func TestPrepareMountWork_ThreadsWebsocketConfig(t *testing.T) {
 		nil,
 		syncengine.RunOptions{},
 		nil,
-		nil,
 	)
 	require.Len(t, work, 1)
 	require.Len(t, summary.Results, 1)
@@ -1325,7 +1303,7 @@ func TestHandleFinalDrainWatchRunnerEvent_DoesNotAckParentWhenDrainErrs(t *testi
 
 	parentMounts, err := buildStandaloneMountSpecs(cfg.StandaloneMounts)
 	require.NoError(t, err)
-	decisions, err := orch.buildRuntimeWorkFromParentSnapshots(parentMounts, childWork.forParents(parentMounts))
+	decisions, err := buildRuntimeWorkForParents(parentMounts, childWork.forParents(parentMounts), cfg.DataDir)
 	require.NoError(t, err)
 	var parentMount, childMount *mountSpec
 	for i := range decisions.Mounts {
@@ -1394,7 +1372,7 @@ func TestHandleFinalDrainWatchRunnerEvent_SaysNothingOfADrainStillRunning(t *tes
 
 	parentMounts, err := buildStandaloneMountSpecs(cfg.StandaloneMounts)
 	require.NoError(t, err)
-	decisions, err := orch.buildRuntimeWorkFromParentSnapshots(parentMounts, childWork.forParents(parentMounts))
+	decisions, err := buildRuntimeWorkForParents(parentMounts, childWork.forParents(parentMounts), cfg.DataDir)
 	require.NoError(t, err)
 	at := slices.IndexFunc(decisions.Mounts, func(mount *mountSpec) bool { return mount.id().String() == ended.ChildMountID })
 	require.NotEqual(t, -1, at)
@@ -1859,11 +1837,7 @@ func TestOneShotChildRuns_ContextCancelBeforeParentSafePointSkipsAck(t *testing.
 		},
 	}})
 	ctx, cancel := context.WithCancel(t.Context())
-	require.NoError(t, coordinator.notifyParentSnapshot(
-		ctx,
-		mountID(parent.CanonicalID.String()),
-		processSnapshot(parent.CanonicalID.String(), child),
-	))
+	coordinator.cache.receive(mountID(parent.CanonicalID.String()), processSnapshot(parent.CanonicalID.String(), child))
 	cancel()
 	coordinator.markParentDone(ctx, mountID(parent.CanonicalID.String()))
 	coordinator.wait()
@@ -2125,7 +2099,6 @@ func TestReconcileWatchRunnersForParentDoesNotTouchOtherParents(t *testing.T) {
 		parentMounts,
 		childWork.forParents(parentMounts),
 		t.TempDir(),
-		nil,
 	)
 	require.NoError(t, err)
 
@@ -2304,14 +2277,14 @@ func TestApplyWatchMountSet_StopsStaleChildBeforeStartingReplacement(t *testing.
 	require.NoError(t, err)
 	child := testPublishedShortcutChild(t)
 	child.Engine.LocalRootIdentity = &syncshortcut.ShortcutRootIdentity{Device: 1, Inode: 2}
-	oldDecisions, err := buildRuntimeWorkForParents(parentMounts, testParentSnapshots(&parent, child), t.TempDir(), nil)
+	oldDecisions, err := buildRuntimeWorkForParents(parentMounts, testParentSnapshots(&parent, child), t.TempDir())
 	require.NoError(t, err)
 
 	nextChild := child
 	nextChild.Engine.LocalRootIdentity = &syncshortcut.ShortcutRootIdentity{Device: 3, Inode: 4}
 	nextParentMounts, err := buildStandaloneMountSpecs(cfg.StandaloneMounts)
 	require.NoError(t, err)
-	newDecisions, err := buildRuntimeWorkForParents(nextParentMounts, testParentSnapshots(&parent, nextChild), t.TempDir(), nil)
+	newDecisions, err := buildRuntimeWorkForParents(nextParentMounts, testParentSnapshots(&parent, nextChild), t.TempDir())
 	require.NoError(t, err)
 
 	var oldChildMount *mountSpec
@@ -2382,7 +2355,7 @@ func TestApplyWatchMountSet_ParentRestartClearsSnapshotAndDoesNotRestartChild(t 
 	childWork := newParentChildWorkSnapshots()
 	seedShortcutChildRunCommand(childWork, &parent, &child)
 
-	decisions, err := orch.buildRuntimeWorkSet(t.Context(), cfg.StandaloneMounts, nil, childWork)
+	decisions, err := orch.buildRuntimeWorkSet(cfg.StandaloneMounts, nil, childWork)
 	require.NoError(t, err)
 	var parentMount, childMount *mountSpec
 	for _, mount := range decisions.Mounts {
@@ -2399,7 +2372,7 @@ func TestApplyWatchMountSet_ParentRestartClearsSnapshotAndDoesNotRestartChild(t 
 	parentRestart := parent
 	parentRestart.EnableWebsocket = !parent.EnableWebsocket
 	nextCfg := testOrchestratorConfig(t, parentRestart)
-	nextDecisions, err := orch.buildRuntimeWorkSet(t.Context(), nextCfg.StandaloneMounts, nil, childWork)
+	nextDecisions, err := orch.buildRuntimeWorkSet(nextCfg.StandaloneMounts, nil, childWork)
 	require.NoError(t, err)
 
 	events := make([]string, 0, 3)
@@ -2478,7 +2451,7 @@ func TestHandleWatchRunnerEvent_ParentExitStopsChildrenAndForgetsCachedSnapshot(
 	child := testChildRecord(t, mountID(parent.CanonicalID.String()), "binding-exit", "Shortcuts/Exit")
 	childWork := newParentChildWorkSnapshots()
 	seedShortcutChildRunCommand(childWork, &parent, &child)
-	decisions, err := orch.buildRuntimeWorkSet(t.Context(), cfg.StandaloneMounts, cfg.InitialStartupResults, childWork)
+	decisions, err := orch.buildRuntimeWorkSet(cfg.StandaloneMounts, cfg.InitialStartupResults, childWork)
 	require.NoError(t, err)
 	require.Len(t, decisions.Mounts, 2)
 

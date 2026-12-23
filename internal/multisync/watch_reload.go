@@ -131,7 +131,7 @@ func (o *Orchestrator) prepareReload(
 	if err != nil {
 		return nil, StandaloneMountSelection{}, nil, fmt.Errorf("compiling standalone mounts after reload: %w", err)
 	}
-	mounts, err := o.buildRuntimeWorkSet(ctx, selection.Mounts, selection.StartupResults, childWork)
+	mounts, err := o.buildRuntimeWorkSet(selection.Mounts, selection.StartupResults, childWork)
 	if err != nil {
 		return nil, StandaloneMountSelection{}, nil, fmt.Errorf("building the mounts to run after reload: %w", err)
 	}

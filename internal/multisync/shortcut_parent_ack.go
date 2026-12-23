@@ -21,13 +21,3 @@ type shortcutChildAckHandle interface {
 func shortcutChildAckHandleIsZero(handle shortcutChildAckHandle) bool {
 	return handle == nil || handle.IsZero()
 }
-
-func cloneParentAckHandles(
-	ackersByParent map[mountID]shortcutChildAckHandle,
-) map[mountID]shortcutChildAckHandle {
-	ackers := make(map[mountID]shortcutChildAckHandle, len(ackersByParent))
-	for id, acker := range ackersByParent {
-		ackers[id] = acker
-	}
-	return ackers
-}

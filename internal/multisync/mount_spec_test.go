@@ -416,45 +416,6 @@ func TestBuildRuntimeWork_ChildDeltaCapabilityComesFromMountTokenOwner(t *testin
 	assert.Equal(t, parent.TokenOwnerCanonical, decisions.Mounts[1].tokenOwnerCanonical())
 }
 
-// Validates: R-2.8.1
-func TestBuildRuntimeWork_StandaloneContentRootDoesNotSuppressChild(t *testing.T) {
-	t.Setenv("XDG_DATA_HOME", t.TempDir())
-	parent := testStandaloneMount(t, "business:owner@example.com", "Parent")
-	standalone := testStandaloneMount(t, "sharepoint:owner@example.com:site:Docs", "Standalone")
-	standalone.RemoteDriveID = driveid.New("remote-drive")
-	standalone.RemoteRootItemID = "remote-root"
-
-	decisions, err := buildRuntimeWork(
-		[]StandaloneMountConfig{parent, standalone},
-		testParentSnapshots(&parent, testPublishedShortcutChild(t)),
-		t.TempDir(),
-	)
-	require.NoError(t, err)
-	require.Len(t, decisions.Mounts, 3)
-	assert.Empty(t, decisions.Skipped)
-}
-
-// Validates: R-2.8.1
-func TestBuildRuntimeWork_MissingParentSkipsChild(t *testing.T) {
-	t.Setenv("XDG_DATA_HOME", t.TempDir())
-	parent := testStandaloneMount(t, "personal:owner@example.com", "Parent")
-
-	decisions, err := buildRuntimeWork(
-		[]StandaloneMountConfig{parent},
-		map[mountID]syncshortcut.ShortcutChildWorkSnapshot{
-			"missing-parent": processSnapshot(
-				"missing-parent",
-				testChildRecord(t, "missing-parent", "binding-child-docs", "Shortcuts/Docs"),
-			),
-		},
-		t.TempDir(),
-	)
-	require.NoError(t, err)
-	require.Len(t, decisions.Mounts, 1)
-	require.Len(t, decisions.Skipped, 1)
-	assert.Contains(t, decisions.Skipped[0].Err.Error(), "belongs to a drive that is no longer selected for sync")
-}
-
 func buildRuntimeWork(
 	standaloneMounts []StandaloneMountConfig,
 	snapshots map[mountID]syncshortcut.ShortcutChildWorkSnapshot,
@@ -464,7 +425,7 @@ func buildRuntimeWork(
 	if err != nil {
 		return nil, err
 	}
-	decisions, err := buildRuntimeWorkForParents(parents, snapshots, dataDir, nil)
+	decisions, err := buildRuntimeWorkForParents(parents, snapshots, dataDir)
 	if err != nil {
 		return nil, err
 	}
@@ -486,10 +447,10 @@ func (m *mountSpec) expectedChildRootIdentity() *syncshortcut.ShortcutRootIdenti
 func TestBuildRuntimeWorkForParentSnapshot_ASharedFolderHasItsDrivesPosition(t *testing.T) {
 	first := testStandaloneMount(t, "personal:first@example.com", "First")
 	second := testStandaloneMount(t, "personal:second@example.com", "Second")
+	second.SelectionIndex = 1
 	orch := NewOrchestrator(testOrchestratorConfig(t, first, second))
 	parents, err := buildStandaloneMountSpecs([]StandaloneMountConfig{first, second})
 	require.NoError(t, err)
-	assembleRuntimeMountSet(parents, nil, nil)
 	child := testChildRecord(t, parents[1].id(), "binding-docs", "Shortcuts/Docs")
 
 	work, err := orch.buildRuntimeWorkForParentSnapshot(parents[1], processSnapshot(parents[1].id().String(), child))

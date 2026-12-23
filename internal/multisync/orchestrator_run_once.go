@@ -82,7 +82,6 @@ func (o *Orchestrator) RunOnce(
 		o.cfg.InitialStartupResults,
 		opts,
 		childCoordinator.cache,
-		childCoordinator.notifyParentSnapshot,
 	)
 	childCoordinator.registerParents(parentWork)
 
@@ -207,7 +206,6 @@ func (o *Orchestrator) prepareRunOnceWork(
 	initialStartup []MountStartupResult,
 	opts syncengine.RunOptions,
 	childWork *parentChildWorkSnapshots,
-	notify parentChildWorkNotify,
 ) ([]indexedMountWork, StartupSelectionSummary, []*MountReport) {
 	work := make([]indexedMountWork, 0, len(mounts))
 	reports := make([]*MountReport, 0, len(mounts))
@@ -220,16 +218,11 @@ func (o *Orchestrator) prepareRunOnceWork(
 				slog.String("drive", mount.label()),
 				slog.String("mount_id", mount.id().String()),
 			)
-			startResults = append(startResults, MountStartupResult{
-				SelectionIndex: mount.selectionIndex(),
-				Identity:       mount.identity(),
-				DisplayName:    mount.displayName(),
-				Status:         MountStartupPaused,
-			})
+			startResults = append(startResults, pausedMountStartupResult(mount))
 			continue
 		}
 
-		o.attachParentChildWorkSink(mount, 0, childWork, nil, notify)
+		o.attachParentChildWorkSink(mount, 0, childWork, nil)
 
 		session, err := o.cfg.Runtime.SyncSession(mount.syncSessionConfig())
 		if err != nil {
@@ -245,12 +238,7 @@ func (o *Orchestrator) prepareRunOnceWork(
 			startResults = append(startResults, mountStartupResultForMount(mount, engineErr))
 			continue
 		}
-		startResults = append(startResults, MountStartupResult{
-			SelectionIndex: mount.selectionIndex(),
-			Identity:       mount.identity(),
-			DisplayName:    mount.displayName(),
-			Status:         MountStartupRunnable,
-		})
+		startResults = append(startResults, mountStartupResultForMount(mount, nil))
 		work = append(work, indexedMountWork{index: len(reports), work: w})
 		reports = append(reports, nil)
 	}
@@ -267,6 +255,16 @@ func (o *Orchestrator) logRunOnceStartFailure(mount *mountSpec, err error) {
 	)
 }
 
+// pausedMountStartupResult is the start result of a paused mount.
+func pausedMountStartupResult(mount *mountSpec) MountStartupResult {
+	result := mountStartupResultForMount(mount, nil)
+	result.Status = MountStartupPaused
+
+	return result
+}
+
+// mountStartupResultForMount is the start result of a mount that started, or
+// with err, did not.
 func mountStartupResultForMount(mount *mountSpec, err error) MountStartupResult {
 	return MountStartupResult{
 		SelectionIndex: mount.selectionIndex(),
@@ -386,17 +384,13 @@ func (o *Orchestrator) finalizeSuccessfulFinalDrainMounts(
 		ctx,
 		shortcutChildArtifactCleanupSourceFinalDrain,
 		cleanups,
-		cloneParentAckHandles(parentAckers),
+		parentAckers,
 		childWork,
 	); err != nil {
 		return false, err
 	}
-	if o.logger != nil {
-		for _, result := range successful {
-			o.logger.Info("parent acknowledged drained shortcut child",
-				"mount_id", result.MountID,
-			)
-		}
+	for _, result := range successful {
+		o.logger.Info("parent acknowledged drained shortcut child", "mount_id", result.MountID)
 	}
 	return true, nil
 }
@@ -407,9 +401,6 @@ func (o *Orchestrator) finalizeSuccessfulFinalDrainMounts(
 // final drain on every child pass, and the condition is already visible in
 // `status`, so each repeat goes to Debug.
 func (o *Orchestrator) reportKeptFinalDrains(results []shortcutChildDrainResult, mounts []*mountSpec) {
-	if o.logger == nil {
-		return
-	}
 	labels := make(map[string]string, len(mounts))
 	for _, mount := range mounts {
 		if mount != nil {
