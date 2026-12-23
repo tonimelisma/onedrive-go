@@ -2899,7 +2899,7 @@ func TestExecutor_ResolveParentID_Baseline(t *testing.T) {
 
 			id, err := e.ResolveParentID(tt.relPath)
 			if tt.expectErr {
-				require.Error(t, err)
+				require.ErrorIs(t, err, syncdomain.ErrActionPreconditionChanged, "the plan is out of date: the next pass plans it again")
 
 				return
 			}

@@ -557,7 +557,10 @@ func normalizeSyncTreePathError(err error) error {
 
 // ResolveParentID determines the remote parent ID for a given relative path.
 // Checks baseline (which includes items committed by earlier DAG actions),
-// then falls back to "root" for top-level items.
+// then falls back to "root" for top-level items. A parent without a baseline
+// row means that the plan is out of date: another action of it gave the row
+// another path or removed it (OneDrive moved the folder), so the action is
+// superseded and the next pass plans it where the folder is by then.
 func (e *Executor) ResolveParentID(relPath string) (string, error) {
 	parentDir := filepath.Dir(relPath)
 
@@ -578,7 +581,7 @@ func (e *Executor) ResolveParentID(relPath string) (string, error) {
 		return entry.ItemID, nil
 	}
 
-	return "", fmt.Errorf("parent folder %s has not been synced yet", parentDir)
+	return "", stalePreconditionError("parent folder %s has not been synced yet", parentDir)
 }
 
 // resolveDriveID returns the action's DriveID when present. Brand-new local

@@ -283,7 +283,7 @@ func TestPlannerPlanCurrentState_ACreateFollowsAFolderMoveCarriedOnByAnother(t *
 	uploadIndex := slices.IndexFunc(plan.Actions, func(a syncdomain.Action) bool { return a.Type == syncdomain.ActionUpload })
 	require.NotEqual(t, -1, uploadIndex)
 	assert.Equal(t, "e/e/b.txt", plan.Actions[uploadIndex].Path)
-	order := planOrder(t, plan)
+	order := planOrder(t, plan, false)
 	for i := range plan.Actions {
 		if plan.Actions[i].Type == syncdomain.ActionLocalMove {
 			assert.Less(t, slices.Index(order, i), slices.Index(order, uploadIndex),

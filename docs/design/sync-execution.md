@@ -812,7 +812,8 @@ parent recovery is:
 - use the live Graph item returned by the mutation when it already carries
   `ParentID`
 - otherwise resolve the parent from the action path against current baseline
-  state (`ResolveParentID`)
+  state (`ResolveParentID`); a folder without a row lost it to another action
+  of the plan, a stale precondition, so the path is planned again
 - finally fall back to the baseline view already attached to the action when a
   durable parent is known there
 
