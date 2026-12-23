@@ -2025,6 +2025,31 @@ func TestMutationResponsesWithoutItem(t *testing.T) {
 }
 
 // Validates: R-5.6.12
+//
+// A resume reads the session's next offset as a 416 recovery does: the byte
+// after the last one means everything is there, and one further on is no
+// offset of this file. Both had ended in "received no final item", which the
+// caller retries with the same session for ever.
+func TestResumeUpload_AnOffsetWithNothingLeftToSendIsDecided(t *testing.T) {
+	content := bytes.Repeat([]byte("C"), 1024)
+	for offset, want := range map[string]error{
+		"1024-":  ErrUploadSessionComplete,
+		"99999-": ErrUploadSessionUnusable,
+	} {
+		t.Run(offset, func(t *testing.T) {
+			sessionSrv := newUpload416RecoveryServer(t, offset)
+			defer sessionSrv.Close()
+
+			client := newTestClient(t, "http://unused")
+			session := &UploadSession{UploadURL: UploadURL(sessionSrv.URL + "/upload")}
+
+			_, err := client.ResumeUpload(t.Context(), session, bytes.NewReader(content), int64(len(content)), nil)
+			require.ErrorIs(t, err, want)
+		})
+	}
+}
+
+// Validates: R-5.6.12
 func TestUploadFromSession_RecoveredOffsetPastEndIsRefused(t *testing.T) {
 	content := bytes.Repeat([]byte("C"), 1024)
 	sessionSrv := newUpload416RecoveryServer(t, "99999-")
