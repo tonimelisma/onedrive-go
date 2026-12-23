@@ -28,6 +28,9 @@ const unixSocketPathSoftLimit = 100
 const (
 	controlSocketName        = "control.sock"
 	runtimeControlSocketName = "sock"
+	// runtimeSocketDirPrefix starts the name of the directory in the system's
+	// temporary one that holds such a socket.
+	runtimeSocketDirPrefix = "odgo-"
 )
 
 // xdgRoot is the value of the XDG Base Directory variable name when it is an
@@ -167,7 +170,7 @@ func ControlSocketPathForDataDir(dir string) (string, error) {
 	}
 
 	sum := sha256.Sum256([]byte(dir))
-	fallback := filepath.Join(os.TempDir(), "odgo-"+hex.EncodeToString(sum[:])[:16], runtimeControlSocketName)
+	fallback := filepath.Join(os.TempDir(), runtimeSocketDirPrefix+hex.EncodeToString(sum[:])[:16], runtimeControlSocketName)
 	if len(fallback) <= unixSocketPathSoftLimit {
 		return fallback, nil
 	}
@@ -178,6 +181,13 @@ func ControlSocketPathForDataDir(dir string) (string, error) {
 		unixSocketPathSoftLimit,
 		fallback,
 	)
+}
+
+// IsRuntimeSocketDir reports whether dir is a directory
+// ControlSocketPathForDataDir names for a socket whose data directory's path
+// is too long.
+func IsRuntimeSocketDir(dir string) bool {
+	return filepath.Dir(dir) == filepath.Clean(os.TempDir()) && strings.HasPrefix(filepath.Base(dir), runtimeSocketDirPrefix)
 }
 
 // DefaultConfigPath returns the full path to the default config file.

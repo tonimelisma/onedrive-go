@@ -84,7 +84,7 @@ func TestNewMountEngine_PropagatesOrdinaryMountConfig(t *testing.T) {
 	mountCfg.EnableWebsocket = false
 	mountCfg.LocalRules = syncdomain.LocalObservationRules{}
 
-	eng, err := NewMountEngine(t.Context(), testEngineSession(), mountCfg, logger, nil, false)
+	eng, err := NewMountEngine(t.Context(), testEngineSession(), mountCfg, logger, nil)
 	require.NoError(t, err)
 	t.Cleanup(func() {
 		assert.NoError(t, eng.Close(t.Context()))
@@ -99,7 +99,6 @@ func TestNewMountEngine_PropagatesOrdinaryMountConfig(t *testing.T) {
 	assert.Equal(t, mountCfg.AccountCanonicalID, eng.accountCanonicalID)
 	assert.Equal(t, mountCfg.TransferWorkers, eng.transferWorkers)
 	assert.Equal(t, mountCfg.CheckWorkers, eng.checkWorkers)
-	assert.Nil(t, eng.driveVerifier)
 }
 
 // Validates: R-6.6.18, R-6.6.39
@@ -119,7 +118,7 @@ func TestNewMountEngine_ReportsToTheListenersOfItsConfig(t *testing.T) {
 		Progress:   func(p Progress) { got = append(got, "progress "+p.Path) },
 	}
 
-	eng, err := NewMountEngine(t.Context(), testEngineSession(), mountCfg, syncfixture.TestLogger(t), nil, false)
+	eng, err := NewMountEngine(t.Context(), testEngineSession(), mountCfg, syncfixture.TestLogger(t), nil)
 	require.NoError(t, err)
 	t.Cleanup(func() {
 		assert.NoError(t, eng.Close(t.Context()))
@@ -161,7 +160,7 @@ func TestNewMountEngine_LoadsPersistedShortcutProtectedRoots(t *testing.T) {
 	}}))
 	require.NoError(t, store.Close(t.Context()))
 
-	eng, err := NewMountEngine(t.Context(), testEngineSession(), mountCfg, logger, nil, false)
+	eng, err := NewMountEngine(t.Context(), testEngineSession(), mountCfg, logger, nil)
 	require.NoError(t, err)
 	t.Cleanup(func() {
 		assert.NoError(t, eng.Close(t.Context()))
@@ -199,7 +198,7 @@ func TestNewMountEngine_DoesNotProtectCleanupPendingShortcutRoot(t *testing.T) {
 	}}))
 	require.NoError(t, store.Close(t.Context()))
 
-	eng, err := NewMountEngine(t.Context(), testEngineSession(), mountCfg, logger, nil, false)
+	eng, err := NewMountEngine(t.Context(), testEngineSession(), mountCfg, logger, nil)
 	require.NoError(t, err)
 	t.Cleanup(func() {
 		assert.NoError(t, eng.Close(t.Context()))
@@ -217,7 +216,7 @@ func TestNewMountEngine_PropagatesRootedMountConfig(t *testing.T) {
 
 	mountCfg := testEngineMountConfig(syncDir)
 
-	eng, err := NewMountEngine(t.Context(), testEngineSession(), mountCfg, logger, nil, true)
+	eng, err := NewMountEngine(t.Context(), testEngineSession(), mountCfg, logger, nil)
 	require.NoError(t, err)
 	t.Cleanup(func() {
 		assert.NoError(t, eng.Close(t.Context()))
@@ -255,7 +254,7 @@ func TestNewMountEngine_UsesMountConfigNotSessionResolvedFields(t *testing.T) {
 	mountCfg.EnableWebsocket = false
 	mountCfg.LocalRules = syncdomain.LocalObservationRules{}
 
-	eng, err := NewMountEngine(t.Context(), session, mountCfg, logger, nil, false)
+	eng, err := NewMountEngine(t.Context(), session, mountCfg, logger, nil)
 	require.NoError(t, err)
 	t.Cleanup(func() {
 		assert.NoError(t, eng.Close(t.Context()))
@@ -279,7 +278,7 @@ func TestNewMountEngine_RequiresSyncRoot(t *testing.T) {
 	mountCfg := testEngineMountConfig(t.TempDir())
 	mountCfg.SyncRoot = ""
 
-	_, err := NewMountEngine(t.Context(), testEngineSession(), mountCfg, syncfixture.TestLogger(t), nil, false)
+	_, err := NewMountEngine(t.Context(), testEngineSession(), mountCfg, syncfixture.TestLogger(t), nil)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "sync root is required")
 }
@@ -290,7 +289,7 @@ func TestNewMountEngine_RequiresDBPath(t *testing.T) {
 	mountCfg := testEngineMountConfig(t.TempDir())
 	mountCfg.DBPath = ""
 
-	_, err := NewMountEngine(t.Context(), testEngineSession(), mountCfg, syncfixture.TestLogger(t), nil, false)
+	_, err := NewMountEngine(t.Context(), testEngineSession(), mountCfg, syncfixture.TestLogger(t), nil)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "state DB path is required")
 }
@@ -301,7 +300,7 @@ func TestNewMountEngine_RequiresDriveID(t *testing.T) {
 	mountCfg := testEngineMountConfig(t.TempDir())
 	mountCfg.DriveID = driveid.ID{}
 
-	_, err := NewMountEngine(t.Context(), testEngineSession(), mountCfg, syncfixture.TestLogger(t), nil, false)
+	_, err := NewMountEngine(t.Context(), testEngineSession(), mountCfg, syncfixture.TestLogger(t), nil)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "drive ID is required")
 }
@@ -405,7 +404,7 @@ func TestRefreshProtectedRootsFromStore_ConcurrentReadersAreRaceFree(t *testing.
 	}}))
 	require.NoError(t, store.Close(t.Context()))
 
-	eng, err := NewMountEngine(t.Context(), testEngineSession(), mountCfg, logger, nil, false)
+	eng, err := NewMountEngine(t.Context(), testEngineSession(), mountCfg, logger, nil)
 	require.NoError(t, err)
 	t.Cleanup(func() {
 		assert.NoError(t, eng.Close(t.Context()))

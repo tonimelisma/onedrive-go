@@ -385,10 +385,6 @@ func sortedRunnerMountIDs(runners map[mountID]*watchRunner) []string {
 }
 
 func (o *Orchestrator) setControlMountIDs(ids []string) {
-	if o == nil {
-		return
-	}
-
 	o.statusMu.Lock()
 	// Never nil: a sync that holds no drive (every one paused) says so.
 	o.controlMounts = append([]string{}, ids...)
@@ -398,10 +394,6 @@ func (o *Orchestrator) setControlMountIDs(ids []string) {
 // controlMountIDs is what setControlMountIDs last recorded: nil before the
 // sync has decided which drives it runs, empty when it runs none.
 func (o *Orchestrator) controlMountIDs() []string {
-	if o == nil {
-		return nil
-	}
-
 	o.statusMu.RLock()
 	defer o.statusMu.RUnlock()
 

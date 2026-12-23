@@ -667,8 +667,8 @@ var errOwnerLockFree = errors.New("the owner lock was free")
 // ownerLockHeldElsewhere returns nil when someone else holds the owner lock
 // at lockPath. Otherwise it returns errOwnerLockFree, having taken the lock
 // and given it back at once, or the error that stopped the attempt.
-func ownerLockHeldElsewhere(lockPath, socketPath string) error {
-	lock, err := acquireOwnerLock(lockPath, socketPath)
+func ownerLockHeldElsewhere(lockPath string) error {
+	lock, err := acquireOwnerLock(lockPath)
 	if err == nil {
 		return errors.Join(errOwnerLockFree, lock.release())
 	}
@@ -691,7 +691,7 @@ type drainingDrive struct {
 // factory that gives each mount its own. Each drive's engine close hands the
 // owner lock's state over on closing, which the drives share. closing is
 // unbuffered, so the drain stays in a close until the test has read it.
-func newDrainingDrives(lockPath, socketPath string, ids ...mountID) (map[mountID]*drainingDrive, <-chan error, engineFactoryFunc) {
+func newDrainingDrives(lockPath string, ids ...mountID) (map[mountID]*drainingDrive, <-chan error, engineFactoryFunc) {
 	drives := make(map[mountID]*drainingDrive, len(ids))
 	for _, id := range ids {
 		drives[id] = &drainingDrive{started: make(chan struct{}), release: make(chan struct{})}
@@ -708,7 +708,7 @@ func newDrainingDrives(lockPath, socketPath string, ids ...mountID) (map[mountID
 			},
 			closeFn: func(ctx context.Context) error {
 				select {
-				case closing <- ownerLockHeldElsewhere(lockPath, socketPath):
+				case closing <- ownerLockHeldElsewhere(lockPath):
 				case <-ctx.Done():
 				}
 				return nil
@@ -758,8 +758,7 @@ func TestRunWatch_OwnerLockHeldUntilRunnersDrain(t *testing.T) {
 	lockPath := cfg.ControlSocketPath + controlLockSuffix
 	orch := NewOrchestrator(cfg)
 	orch.retireTimer = unfiredTimer
-	drives, closing, factory := newDrainingDrives(lockPath, cfg.ControlSocketPath,
-		mountID(first.CanonicalID.String()), mountID(second.CanonicalID.String()))
+	drives, closing, factory := newDrainingDrives(lockPath, mountID(first.CanonicalID.String()), mountID(second.CanonicalID.String()))
 	orch.engineFactory = factory
 	waiting := make(chan struct{})
 	orch.drainWaiting = gosync.OnceFunc(func() { close(waiting) })
@@ -780,7 +779,7 @@ func TestRunWatch_OwnerLockHeldUntilRunnersDrain(t *testing.T) {
 
 	cancel()
 	receiveBeforeReturn(t, waiting, done, "the drain waited for its drives")
-	require.NoError(t, ownerLockHeldElsewhere(lockPath, cfg.ControlSocketPath), "as the drain began waiting for the drives")
+	require.NoError(t, ownerLockHeldElsewhere(lockPath), "as the drain began waiting for the drives")
 	assert.FileExists(t, cfg.ControlSocketPath)
 
 	releaseDrives()

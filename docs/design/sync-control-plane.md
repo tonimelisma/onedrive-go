@@ -777,9 +777,8 @@ there. `synccontrol.PerfCaptureRequest` resolves a relative path against the
 sending process's working directory when it is encoded, which is where the
 user typed it.
 
-When the socket is already owned, `ControlSocketInUseError` keeps the path on
-the struct for diagnostics but its message only says another sync is running
-and how to proceed. One-shot reports it as a single process-level startup
+When the socket is already owned, the message of `ControlSocketInUseError` says
+another sync is running and how to proceed. One-shot reports it as a single process-level startup
 result rather than one copy per selected drive.
 
 ### Reload

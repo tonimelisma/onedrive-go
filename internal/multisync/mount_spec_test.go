@@ -141,15 +141,14 @@ func TestBuildStandaloneMountSpecs_PreservesRootedMountFields(t *testing.T) {
 }
 
 // Validates: R-2.8.1
-func TestParentMountSpecLoweringDoesNotCarryChildRuntimeState(t *testing.T) {
+func TestBuildStandaloneMountSpec_CarriesNoChildState(t *testing.T) {
 	t.Parallel()
 
 	parent := testStandaloneMount(t, "personal:owner@example.com", "Parent")
 
-	spec, err := newParentMountSpec(&parent)
+	mount, err := buildStandaloneMountSpec(&parent)
 	require.NoError(t, err)
 
-	mount := spec.runtimeMountSpec()
 	assert.Equal(t, MountProjectionStandalone, mount.projectionKind())
 	assert.Nil(t, mount.child)
 	assert.Empty(t, mount.childParentMountID())
@@ -255,7 +254,7 @@ func TestBuildRuntimeWork_AddsChildProjectionAfterParent(t *testing.T) {
 }
 
 // Validates: R-2.8.1
-func TestChildMountSpecLoweringCarriesChildRuntimeStateOnlyAtRunnerBoundary(t *testing.T) {
+func TestBuildChildMountFromCommand_CarriesTheChildsState(t *testing.T) {
 	t.Setenv("XDG_DATA_HOME", t.TempDir())
 
 	parentCfg := testStandaloneMount(t, "personal:owner@example.com", "Parent")
@@ -270,15 +269,8 @@ func TestChildMountSpecLoweringCarriesChildRuntimeStateOnlyAtRunnerBoundary(t *t
 	child.Engine.LocalRootIdentity = &syncshortcut.ShortcutRootIdentity{Device: 7, Inode: 8}
 	child.Mode = syncshortcut.ShortcutChildRunModeFinalDrain
 
-	spec := newChildMountSpec(
-		parentMount,
-		&child,
-		child.ChildMountID,
-		child.DisplayName,
-		config.MountStatePathForDataDir(t.TempDir(), child.ChildMountID),
-		parentMount.tokenOwnerCanonical(),
-	)
-	mount := spec.runtimeMountSpec()
+	mount, err := buildChildMountFromCommand(parentMount, &child, t.TempDir())
+	require.NoError(t, err)
 
 	assert.Equal(t, MountProjectionChild, mount.projectionKind())
 	assert.True(t, mount.parentCanonicalID().IsZero())
