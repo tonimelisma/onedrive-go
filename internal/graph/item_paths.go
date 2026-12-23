@@ -20,10 +20,6 @@ func itemExactRootRelativePath(item *Item) (string, bool) {
 // only trust the leaf name, so callers must not treat this as exact unless
 // itemExactRootRelativePath returned ok=true.
 func itemBestEffortRootRelativePath(item *Item) string {
-	if item == nil {
-		return ""
-	}
-
 	if exactPath, ok := itemExactRootRelativePath(item); ok {
 		return exactPath
 	}

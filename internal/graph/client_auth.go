@@ -129,7 +129,7 @@ func (c *Client) doRequestVia(
 // invalid_token challenge that does not say the token expired. It is only
 // trusted after a forced refresh proved the credential good.
 func isTransientAuthRejection(graphErr *GraphError, wwwAuthenticate string) bool {
-	if graphErr == nil || graphErr.StatusCode != http.StatusUnauthorized {
+	if graphErr.StatusCode != http.StatusUnauthorized {
 		return false
 	}
 

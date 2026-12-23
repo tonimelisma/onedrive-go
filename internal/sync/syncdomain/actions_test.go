@@ -20,11 +20,6 @@ func TestAction_ThrottleTargetKey(t *testing.T) {
 		want   string
 	}{
 		{
-			name:   "nil action",
-			action: nil,
-			want:   "",
-		},
-		{
 			name: "uses action drive id",
 			action: &Action{
 				DriveID: driveID,

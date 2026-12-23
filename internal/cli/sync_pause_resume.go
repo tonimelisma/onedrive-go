@@ -273,7 +273,7 @@ func resumeOneDrive(
 // configuredDriveLabel names a drive the way a person configured it: its display name
 // when it has one, otherwise its canonical ID.
 func configuredDriveLabel(cid driveid.CanonicalID, drive *config.Drive) string {
-	if drive != nil && drive.DisplayName != "" {
+	if drive.DisplayName != "" {
 		return drive.DisplayName
 	}
 

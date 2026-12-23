@@ -109,7 +109,7 @@ func (s *SyncStore) MarkShortcutChildFinalDrainReleasePending(
 	ctx context.Context,
 	ack syncshortcut.ShortcutChildDrainAck,
 ) (bool, error) {
-	if s == nil || ack.Ref.IsZero() {
+	if ack.Ref.IsZero() {
 		return false, nil
 	}
 	return s.changeShortcutRoots(ctx, func(current []syncshortcut.ShortcutRootRecord) ([]syncshortcut.ShortcutRootRecord, bool) {
@@ -123,7 +123,7 @@ func (s *SyncStore) AcknowledgeShortcutChildArtifactsPurged(
 	ctx context.Context,
 	ack syncshortcut.ShortcutChildArtifactCleanupAck,
 ) (bool, error) {
-	if s == nil || ack.Ref.IsZero() {
+	if ack.Ref.IsZero() {
 		return false, nil
 	}
 	return s.changeShortcutRoots(ctx, func(current []syncshortcut.ShortcutRootRecord) ([]syncshortcut.ShortcutRootRecord, bool) {

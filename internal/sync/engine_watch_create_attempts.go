@@ -59,9 +59,6 @@ func (a *watchCreateAttempts) dispatched(ta *syncdomain.TrackedAction) {
 // cleared it), so its path is forgotten; one that did not keeps its intent
 // for a poll that begins after now.
 func (a *watchCreateAttempts) completed(c *syncdomain.ActionCompletion, now time.Time) {
-	if c == nil {
-		return
-	}
 	path, ok := a.inFlight[c.ActionID]
 	if !ok {
 		return

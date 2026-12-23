@@ -21,10 +21,6 @@ func (s *SyncStore) ReconcileObservationFindings(
 	ctx context.Context,
 	batch *syncdomain.ObservationFindingsBatch,
 ) (err error) {
-	if batch == nil {
-		return nil
-	}
-
 	tx, err := beginPerfTx(ctx, s.db)
 	if err != nil {
 		return fmt.Errorf("syncstore: begin observation findings reconcile: %w", err)
@@ -232,10 +228,6 @@ func scanObservationIssueRow(
 	row *syncdomain.ObservationIssueRow,
 	contentDriveID driveid.ID,
 ) error {
-	if row == nil {
-		return errors.New("syncstore: scanning observation issue row: nil destination")
-	}
-
 	var issueType, scopeKey string
 	if err := scanner.Scan(
 		&row.Path,

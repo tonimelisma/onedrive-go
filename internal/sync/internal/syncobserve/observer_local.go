@@ -996,7 +996,7 @@ func isFatalWatchSetupError(ctx context.Context, err error) bool {
 }
 
 func (o *LocalObserver) rollbackAddedWatches(watcher FsWatcher, session *watchAddSession) {
-	if session == nil || len(session.added) == 0 {
+	if len(session.added) == 0 {
 		return
 	}
 

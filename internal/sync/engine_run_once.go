@@ -430,10 +430,6 @@ func (r *oneShotRunner) executePreparedPlan(
 	runtime *runtimePlan,
 	bl syncdomain.BaselineView,
 ) error {
-	if runtime == nil {
-		return nil
-	}
-
 	plan := runtime.Plan
 	report := runtime.Report
 	if len(plan.Actions) == 0 {

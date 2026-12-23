@@ -58,7 +58,7 @@ func buildObservationReconcilePlan(
 // good. The error names the issue's type and path, so the batch constructor
 // at fault is found from the message.
 func requireManagedIssueTypes(batch *syncdomain.ObservationFindingsBatch) error {
-	if batch == nil || len(batch.Issues) == 0 {
+	if len(batch.Issues) == 0 {
 		return nil
 	}
 
@@ -97,7 +97,7 @@ func observationIssueUpsertsChangeRows(upserts []syncdomain.ObservationIssue, cu
 }
 
 func observationIssueUpserts(batch *syncdomain.ObservationFindingsBatch) []syncdomain.ObservationIssue {
-	if batch == nil || len(batch.Issues) == 0 {
+	if len(batch.Issues) == 0 {
 		return nil
 	}
 
@@ -139,7 +139,7 @@ func currentManagedObservationIssues(
 	batch *syncdomain.ObservationFindingsBatch,
 	currentIssues []syncdomain.ObservationIssueRow,
 ) map[managedObservationIssueKey]syncdomain.ObservationIssueRow {
-	if batch == nil || len(batch.ManagedIssueTypes) == 0 || len(currentIssues) == 0 {
+	if len(batch.ManagedIssueTypes) == 0 || len(currentIssues) == 0 {
 		return nil
 	}
 
@@ -167,7 +167,7 @@ func currentManagedObservationIssues(
 func desiredManagedObservationIssues(
 	batch *syncdomain.ObservationFindingsBatch,
 ) map[managedObservationIssueKey]syncdomain.ObservationIssue {
-	if batch == nil || len(batch.Issues) == 0 {
+	if len(batch.Issues) == 0 {
 		return nil
 	}
 
@@ -187,7 +187,7 @@ func desiredManagedObservationIssues(
 }
 
 func managedObservationTypeSet(batch *syncdomain.ObservationFindingsBatch) map[syncdomain.IssueType]struct{} {
-	if batch == nil || len(batch.ManagedIssueTypes) == 0 {
+	if len(batch.ManagedIssueTypes) == 0 {
 		return nil
 	}
 

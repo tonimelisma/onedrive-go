@@ -316,9 +316,6 @@ func enrichSharedTarget(
 	target *sharedDiscoveryTarget,
 	logger *slog.Logger,
 ) {
-	if target == nil {
-		return
-	}
 	if target.SharedByName != "" && target.SharedByEmail != "" {
 		return
 	}
@@ -450,7 +447,7 @@ func firstAvailableSharedDisplayName(existingNames map[string]bool, candidates .
 			continue
 		}
 
-		if existingNames == nil || !existingNames[candidate] {
+		if !existingNames[candidate] {
 			return candidate
 		}
 	}

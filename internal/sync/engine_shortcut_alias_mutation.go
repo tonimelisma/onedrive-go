@@ -16,10 +16,7 @@ import (
 // Repeating it after a stop in between is harmless: the name is already the
 // new one, or the shortcut is already gone. Multisync is never a caller.
 func (s *shortcutRoots) applyShortcutAliasMutation(ctx context.Context, mutation syncshortcut.ShortcutAliasMutation) error {
-	if ctx == nil {
-		return errors.New("sync: shortcut alias mutation context is required")
-	}
-	if s == nil || s.items == nil {
+	if s.items == nil {
 		return errors.New("sync: shortcut alias mutation requires parent item client")
 	}
 	if mutation.BindingItemID == "" {

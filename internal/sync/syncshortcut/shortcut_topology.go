@@ -115,9 +115,6 @@ func ValidateShortcutChildRunCommand(command *ShortcutChildRunCommand) (string, 
 }
 
 func ShortcutChildEngineSpecsEqual(a *ShortcutChildEngineSpec, b *ShortcutChildEngineSpec) bool {
-	if a == nil || b == nil {
-		return a == nil && b == nil
-	}
 	return a.LocalRoot == b.LocalRoot &&
 		a.RemoteDriveID == b.RemoteDriveID &&
 		a.RemoteItemID == b.RemoteItemID &&
@@ -314,9 +311,6 @@ func cloneShortcutChildRunCommands(commands []ShortcutChildRunCommand) []Shortcu
 }
 
 func shortcutChildRunCommandEqual(a *ShortcutChildRunCommand, b *ShortcutChildRunCommand) bool {
-	if a == nil || b == nil {
-		return a == nil && b == nil
-	}
 	if shortcutChildRunCommandComparableFor(a) != shortcutChildRunCommandComparableFor(b) {
 		return false
 	}
@@ -335,9 +329,6 @@ type shortcutChildRunCommandComparable struct {
 }
 
 func shortcutChildRunCommandComparableFor(command *ShortcutChildRunCommand) shortcutChildRunCommandComparable {
-	if command == nil {
-		return shortcutChildRunCommandComparable{}
-	}
 	return shortcutChildRunCommandComparable{
 		ChildMountID:  command.ChildMountID,
 		DisplayName:   command.DisplayName,

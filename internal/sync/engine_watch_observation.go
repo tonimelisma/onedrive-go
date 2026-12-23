@@ -158,10 +158,6 @@ func (flow *engineFlow) applyObservationFindingsBatch(
 	failureMessage string,
 	reconcileNote string,
 ) error {
-	if batch == nil {
-		return nil
-	}
-
 	flow.deps.emit(syncdomain.EngineDebugEvent{
 		Type: engineDebugEventObservationFindingsReconcileStarted,
 		Note: reconcileNote,

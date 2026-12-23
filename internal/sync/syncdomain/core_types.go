@@ -100,10 +100,6 @@ type PathTruthStatus struct {
 }
 
 func (s *PathTruthStatus) SuppressesStructuralActions() bool {
-	if s == nil {
-		return false
-	}
-
 	return s.Local != "" || s.Remote != ""
 }
 

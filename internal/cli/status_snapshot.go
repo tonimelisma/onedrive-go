@@ -455,7 +455,7 @@ func driveState(d *config.Drive) string {
 }
 
 func setAccountSignInRequired(acct *statusAccount) {
-	if acct == nil || acct.AuthState != authStateRequired {
+	if acct.AuthState != authStateRequired {
 		return
 	}
 
@@ -485,22 +485,22 @@ func statusConfiguredDriveName(cid driveid.CanonicalID, drive *config.Drive, acc
 	case cid.IsPersonal():
 		return possessive(accountDisplayNameForDrive(acct, cid.Email())) + " personal OneDrive"
 	case cid.IsBusiness():
-		if acct != nil && acct.OrgName != "" {
+		if acct.OrgName != "" {
 			return "OneDrive - " + acct.OrgName
 		}
 		return possessive(accountDisplayNameForDrive(acct, cid.Email())) + " work OneDrive"
 	case cid.IsSharePoint():
-		if drive != nil && drive.DisplayName != "" {
+		if drive.DisplayName != "" {
 			return drive.DisplayName
 		}
 		return config.DefaultDisplayName(cid)
 	case cid.IsShared():
-		if drive != nil && drive.DisplayName != "" {
+		if drive.DisplayName != "" {
 			return drive.DisplayName
 		}
 		return statusDriveNameSharedFolder
 	default:
-		if drive != nil && drive.DisplayName != "" {
+		if drive.DisplayName != "" {
 			return drive.DisplayName
 		}
 		return config.DefaultDisplayName(cid)
@@ -508,7 +508,7 @@ func statusConfiguredDriveName(cid driveid.CanonicalID, drive *config.Drive, acc
 }
 
 func accountDisplayNameForDrive(acct *statusAccount, fallback string) string {
-	if acct != nil && acct.DisplayName != "" {
+	if acct.DisplayName != "" {
 		return acct.DisplayName
 	}
 	if fallback != "" {
@@ -614,10 +614,6 @@ func groupChildMountsByParent(
 	shortcutRoots map[driveid.CanonicalID][]syncshortcut.ShortcutRootStatusView,
 ) map[driveid.CanonicalID][]childMountStatusInput {
 	grouped := make(map[driveid.CanonicalID][]childMountStatusInput)
-	if shortcutRoots == nil {
-		return grouped
-	}
-
 	for parentID, roots := range shortcutRoots {
 		for i := range roots {
 			grouped[parentID] = append(grouped[parentID], childMountStatusInput{
@@ -648,10 +644,6 @@ func buildConfiguredStatusDrive(
 	acct *statusAccount,
 	syncQ syncStateQuerier,
 ) statusDrive {
-	if drive == nil {
-		return statusDrive{}
-	}
-
 	state, syncState := configuredDriveState(ctx, cid, drive, syncQ)
 	status := statusDrive{
 		InternalID: cid.String(),
@@ -711,9 +703,6 @@ func buildChildStatusDrive(
 	child *childMountStatusInput,
 	syncQ syncStateQuerier,
 ) statusDrive {
-	if child == nil {
-		return statusDrive{}
-	}
 	root := child.Root
 	metadata := root.Metadata
 	state := driveState(parentDrive)

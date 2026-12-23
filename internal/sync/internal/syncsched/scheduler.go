@@ -177,9 +177,6 @@ func (s *Scheduler) InFlight() int {
 
 // Queued records that ta was admitted and waits for a worker.
 func (s *Scheduler) Queued(ta *syncdomain.TrackedAction) {
-	if ta == nil {
-		return
-	}
 	s.queued[ta.ID] = struct{}{}
 }
 

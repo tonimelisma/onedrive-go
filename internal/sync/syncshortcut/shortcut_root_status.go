@@ -77,9 +77,6 @@ func shortcutRootStatusViewFromRecord(
 	namespaceID string,
 	parentSyncRoot string,
 ) ShortcutRootStatusView {
-	if record == nil {
-		return ShortcutRootStatusView{}
-	}
 	normalized := NormalizeShortcutRootRecord(record)
 	if namespaceID == "" {
 		namespaceID = normalized.NamespaceID

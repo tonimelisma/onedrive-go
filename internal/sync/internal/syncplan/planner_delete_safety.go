@@ -73,7 +73,7 @@ type DeleteSafetyInput struct {
 // on one, from plan, rebuilding dependencies when anything was held. It is
 // deterministic and performs no I/O.
 func ApplyDeleteSafetyHold(plan *syncdomain.ActionPlan, input *DeleteSafetyInput) error {
-	if plan == nil || input == nil || len(plan.Actions) == 0 {
+	if len(plan.Actions) == 0 {
 		return nil
 	}
 

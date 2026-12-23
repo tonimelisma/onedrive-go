@@ -27,7 +27,7 @@ func appendSkippedObservationFinding(
 	driveID driveid.ID,
 	item *syncdomain.SkippedItem,
 ) {
-	if batch == nil || item == nil || item.Reason == "" || item.Path == "" {
+	if item.Reason == "" || item.Path == "" {
 		return
 	}
 

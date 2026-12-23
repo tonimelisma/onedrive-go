@@ -62,9 +62,6 @@ func admitPersisted(
 	decision *Admission,
 	rowFor func(syncdomain.RetryWorkKey) (syncdomain.RetryWorkRow, bool),
 ) {
-	if rowFor == nil {
-		return
-	}
 	row, ok := rowFor(decision.RetryWorkKey)
 	if !ok || (!decision.ClearScopeKey.IsZero() && row.ScopeKey == decision.ClearScopeKey) {
 		return

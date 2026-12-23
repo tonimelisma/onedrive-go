@@ -13,7 +13,7 @@ func (flow *engineFlow) startRuntimeStage(
 	runtime *runtimePlan,
 	bl syncdomain.BaselineView,
 ) ([]*syncdomain.TrackedAction, bool, error) {
-	if runtime == nil || runtime.Plan == nil {
+	if runtime.Plan == nil {
 		return nil, false, nil
 	}
 

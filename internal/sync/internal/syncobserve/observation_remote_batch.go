@@ -64,7 +64,7 @@ type RemoteObservationBatch struct {
 }
 
 func (batch *RemoteObservationBatch) WaitApplied(ctx context.Context) error {
-	if batch == nil || batch.ApplyAck == nil {
+	if batch.ApplyAck == nil {
 		return nil
 	}
 
@@ -77,7 +77,7 @@ func (batch *RemoteObservationBatch) WaitApplied(ctx context.Context) error {
 }
 
 func (batch *RemoteObservationBatch) FinishApplied(err error) {
-	if batch == nil || batch.ApplyAck == nil {
+	if batch.ApplyAck == nil {
 		return
 	}
 
@@ -88,10 +88,6 @@ func (batch *RemoteObservationBatch) FinishApplied(err error) {
 }
 
 func (batch *RemoteObservationBatch) HasObservationFindings() bool {
-	if batch == nil {
-		return false
-	}
-
 	return len(batch.Findings.Issues) > 0 ||
 		len(batch.Findings.ManagedIssueTypes) > 0
 }

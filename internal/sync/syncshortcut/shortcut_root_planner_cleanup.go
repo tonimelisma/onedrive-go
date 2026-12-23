@@ -1,9 +1,6 @@
 package syncshortcut
 
 func planShortcutRootCleanupBlocked(record *ShortcutRootRecord, err error) ShortcutRootRecord {
-	if record == nil {
-		return ShortcutRootRecord{}
-	}
 	detail := ""
 	if err != nil {
 		detail = err.Error()
@@ -16,9 +13,6 @@ func planShortcutRootCleanupBlocked(record *ShortcutRootRecord, err error) Short
 }
 
 func planShortcutRootChildCleanupPending(record *ShortcutRootRecord) ShortcutRootRecord {
-	if record == nil {
-		return ShortcutRootRecord{}
-	}
 	normalized := NormalizeShortcutRootRecord(record)
 	normalized = plannedShortcutRootTransition(&normalized,
 		shortcutRootEventProjectionCleanupSucceeded,
@@ -42,9 +36,6 @@ func planShortcutRootChildCleanupPending(record *ShortcutRootRecord) ShortcutRoo
 // remove the folder). A same-path replacement it held back takes its place.
 // A record in any other state comes back as it is.
 func PlanExcludedRetiringShortcutRoot(record *ShortcutRootRecord) ([]ShortcutRootRecord, bool) {
-	if record == nil {
-		return nil, false
-	}
 	normalized := NormalizeShortcutRootRecord(record)
 	if !shortcutRootStateAwaitsFinalDrainAck(normalized.State) || normalized.State == ShortcutRootStateRemovedCleanupBlocked {
 		return []ShortcutRootRecord{normalized}, false
@@ -72,9 +63,6 @@ func PlanExcludedRetiringShortcutRoot(record *ShortcutRootRecord) ([]ShortcutRoo
 // again and releases or reports what is there. A record a same-path
 // replacement waits behind goes back to waiting.
 func planShortcutRootFinalDrainAgain(record *ShortcutRootRecord) ShortcutRootRecord {
-	if record == nil {
-		return ShortcutRootRecord{}
-	}
 	target := ShortcutRootStateRemovedFinalDrain
 	if record.Waiting != nil {
 		target = ShortcutRootStateSamePathReplacementWaiting
@@ -97,9 +85,6 @@ func PlanShortcutRootReleaseCleanup(
 	record *ShortcutRootRecord,
 	result ShortcutRootReleaseResult,
 ) shortcutRootReleaseCleanupPlan {
-	if record == nil {
-		return shortcutRootReleaseCleanupPlan{}
-	}
 	normalized := NormalizeShortcutRootRecord(record)
 	if !ShortcutRootStateAwaitsReleaseCleanup(normalized.State) {
 		return shortcutRootReleaseCleanupPlan{

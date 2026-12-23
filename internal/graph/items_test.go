@@ -1511,11 +1511,6 @@ func TestItemBestEffortRootRelativePath(t *testing.T) {
 			},
 			wantPath: "notes.txt",
 		},
-		{
-			name:     "nil item",
-			item:     nil,
-			wantPath: "",
-		},
 	}
 
 	for _, tt := range tests {

@@ -522,10 +522,6 @@ func comparisonPaths(rows []DecidedComparison) []string {
 }
 
 func logActionPlanSummary(logger *slog.Logger, message string, plan *syncdomain.ActionPlan) {
-	if plan == nil {
-		return
-	}
-
 	counts := CountByType(plan.Actions)
 	logger.Info(message,
 		slog.Int("total_actions", len(plan.Actions)),
@@ -615,7 +611,7 @@ func buildActionsForReconciliation(
 	cmp *DecidedComparison,
 	views map[string]*syncdomain.PathView,
 ) ([]syncdomain.Action, error) {
-	if rec == nil || cmp == nil {
+	if cmp == nil {
 		return nil, errors.New("syncplan: reconciliation row requires comparison context")
 	}
 
@@ -926,10 +922,6 @@ func foldersNeededByAdmittedActions(actions []syncdomain.Action, mode syncdomain
 }
 
 func LocalStateFromSnapshotRow(row *syncdomain.LocalStateRow) *syncdomain.LocalState {
-	if row == nil {
-		return nil
-	}
-
 	return &syncdomain.LocalState{
 		ItemType:         row.ItemType,
 		Size:             row.Size,
@@ -944,10 +936,6 @@ func LocalStateFromSnapshotRow(row *syncdomain.LocalStateRow) *syncdomain.LocalS
 }
 
 func remoteStateFromSnapshotRow(row *syncdomain.RemoteStateRow) *syncdomain.RemoteState {
-	if row == nil {
-		return nil
-	}
-
 	return &syncdomain.RemoteState{
 		ItemID:    row.ItemID,
 		DriveID:   row.DriveID,

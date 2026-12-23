@@ -368,10 +368,6 @@ func printSyncStateSummaryLines(w io.Writer, indent string, ss *syncStateInfo) e
 }
 
 func printSummaryText(w io.Writer, s *statusSummary) error {
-	if s == nil {
-		return nil
-	}
-
 	// The drives in each state: a state reads the same for one drive and many.
 	var parts []string
 	for _, state := range []struct {
@@ -430,9 +426,6 @@ func statusDriveStateLabel(state string) string {
 }
 
 func formatStatusStorage(storage *statusStorage) string {
-	if storage == nil {
-		return ""
-	}
 	if storage.Total != "" {
 		return fmt.Sprintf("%s of %s used", storage.Used, storage.Total)
 	}

@@ -28,10 +28,6 @@ func (c DeferredCounts) Total() int {
 // cannot reach here (the plan refuses one first), so it panics rather than
 // vanish uncounted.
 func (c *DeferredCounts) AddAction(action *Action) {
-	if c == nil || action == nil {
-		return
-	}
-
 	switch action.Type {
 	case ActionFolderCreate:
 		c.FolderCreates++
@@ -145,9 +141,6 @@ type Action struct {
 // action drive, regardless of whether the sync drive is rooted at drive root
 // or below a mount root.
 func (a *Action) ThrottleTargetKey() string {
-	if a == nil {
-		return ""
-	}
 	if a.DriveID.IsZero() {
 		return ""
 	}

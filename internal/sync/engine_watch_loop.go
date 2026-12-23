@@ -339,9 +339,6 @@ func (rt *watchRuntime) handleWatchProtectedRootEventSignal(
 		rt.resources.protectedRootEvents = nil
 		return false, nil
 	}
-	if event == nil {
-		return false, nil
-	}
 	rt.deps.logger.Debug("a shared folder's local folder changed; checking the shared folders again",
 		slog.String("path", event.Path),
 		slog.String("binding_id", event.BindingID),

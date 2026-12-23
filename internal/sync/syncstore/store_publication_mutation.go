@@ -5,7 +5,6 @@
 package syncstore
 
 import (
-	"errors"
 	"fmt"
 
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
@@ -13,9 +12,6 @@ import (
 )
 
 func publicationDriveIDForAction(action *syncdomain.Action, defaultDriveID driveid.ID) driveid.ID {
-	if action == nil {
-		return defaultDriveID
-	}
 	if !action.DriveID.IsZero() {
 		return action.DriveID
 	}
@@ -41,7 +37,7 @@ func publicationDriveIDForAction(action *syncdomain.Action, defaultDriveID drive
 // (hashes and sizes) is filled only from a baseline of the publication's own
 // item type: what a file held is no fact about the folder that replaced it.
 func fillMutationFromBaselineDefaults(mutation *syncdomain.BaselineMutation, baseline *syncdomain.BaselineEntry, remoteObserved bool) {
-	if mutation == nil || baseline == nil {
+	if baseline == nil {
 		return
 	}
 
@@ -92,9 +88,6 @@ func fillMutationContentFromBaseline(mutation *syncdomain.BaselineMutation, base
 }
 
 func PublicationMutationFromAction(action *syncdomain.Action, defaultDriveID driveid.ID) (*syncdomain.BaselineMutation, error) {
-	if action == nil {
-		return nil, errors.New("syncstore: building publication mutation: nil action")
-	}
 	if !action.Type.IsMember() || !syncdomain.IsPublicationOnlyActionType(action.Type) {
 		return nil, fmt.Errorf("syncstore: building publication mutation: %s is not publication-only", action.Type.String())
 	}

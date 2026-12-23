@@ -85,13 +85,6 @@ func TestDriveStatusSnapshot_UnsyncedIssueCountIsWhatStatusListsLessDeliberateHo
 	assert.Equal(t, listed, snapshot.UnsyncedIssueCount())
 }
 
-// Validates: R-2.10.47
-func TestProjectStoredConditionGroups_NilSnapshotReturnsNil(t *testing.T) {
-	t.Parallel()
-
-	assert.Nil(t, ProjectStoredConditionGroups(nil))
-}
-
 // Validates: R-2.10.45, R-2.10.47
 func TestProjectStoredConditionGroups_DoesNotDoubleCountObservationBackedScope(t *testing.T) {
 	t.Parallel()
