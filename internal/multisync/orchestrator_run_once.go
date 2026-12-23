@@ -351,27 +351,28 @@ func (o *Orchestrator) closeRunOnceEngines(
 	return errors.Join(stuck...)
 }
 
+// finalizeSuccessfulFinalDrainMounts finishes the removals among mounts whose
+// final drain ended clean and reports the local copies the others keep, and
+// says whether it finished any. A final drain among mounts without a report
+// has failed, so mounts are those the reports are about.
 func (o *Orchestrator) finalizeSuccessfulFinalDrainMounts(
 	ctx context.Context,
-	decisions *runtimeWorkSet,
+	mounts []*mountSpec,
 	reports []*MountReport,
 	parentAckers map[mountID]shortcutChildAckHandle,
 	childWork *parentChildWorkSnapshots,
 ) (bool, error) {
-	if decisions == nil {
-		return false, nil
-	}
-	results := classifyShortcutChildDrainResults(decisions.Mounts, reports)
+	results := classifyShortcutChildDrainResults(mounts, reports)
 	if len(results) == 0 {
 		return false, nil
 	}
-	o.reportKeptFinalDrains(results, decisions.Mounts)
+	o.reportKeptFinalDrains(results, mounts)
 	successful := cleanShortcutChildDrainResults(results)
 	if len(successful) == 0 {
 		return false, nil
 	}
 
-	cleanups, err := acknowledgeSuccessfulFinalDrains(ctx, successful, decisions.Mounts, parentAckers)
+	cleanups, err := acknowledgeSuccessfulFinalDrains(ctx, successful, mounts, parentAckers)
 	if err != nil {
 		return false, err
 	}

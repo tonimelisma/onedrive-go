@@ -294,7 +294,7 @@ func (c *oneShotChildRuns) runChildrenForParent(
 	}
 	if finalized, finalizeErr := c.orchestrator.finalizeSuccessfulFinalDrainMounts(
 		ctx,
-		decisions,
+		decisions.Mounts,
 		childReports,
 		parentAckers,
 		c.cache,

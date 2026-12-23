@@ -106,7 +106,7 @@ func TestFinalizeFinalDrains_AFinishedFolderDoesNotHideAKeptOne(t *testing.T) {
 	capture, logger := synctest.NewLogCapture()
 	cfg := testOrchestratorConfig(t, parent)
 	cfg.Logger = logger
-	_, err = NewOrchestrator(cfg).finalizeSuccessfulFinalDrainMounts(t.Context(), decisions, reports, nil, nil)
+	_, err = NewOrchestrator(cfg).finalizeSuccessfulFinalDrainMounts(t.Context(), decisions.Mounts, reports, nil, nil)
 	require.ErrorContains(t, err, "can't be released yet")
 
 	notices := keptDrainNotices(capture)
