@@ -317,7 +317,7 @@ func assertStatusListsRefusalUnderItsCondition(t *testing.T, eng *testEngine) {
 	require.Len(t, snapshot.ActionableRetryWork, 1, "status reads the row as a condition")
 	assert.Equal(t, syncdomain.IssuePathTooLong, snapshot.ActionableRetryWork[0].ConditionType)
 	assert.Zero(t, snapshot.RetryingItems, "not counted as retrying")
-	groups := syncstore.ProjectStoredConditionGroups(&snapshot)
+	groups := syncstore.ProjectStoredConditionGroups(&snapshot.DriveConditions)
 	require.Len(t, groups, 1)
 	assert.Equal(t, syncdomain.ConditionPathTooLong, groups[0].ConditionKey)
 	assert.Equal(t, []string{"deep"}, groups[0].Paths)

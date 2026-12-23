@@ -24,13 +24,13 @@ const (
 // rootReadIssueSnapshot is a store holding one remote read issue of the given
 // type at path, under the read scope of boundary ("" for the root).
 func rootReadIssueSnapshot(issueType, path, boundary string) *syncstore.DriveStatusSnapshot {
-	return &syncstore.DriveStatusSnapshot{
+	return &syncstore.DriveStatusSnapshot{DriveConditions: syncstore.DriveConditions{
 		ObservationIssues: []syncdomain.ObservationIssueRow{{
 			Path:      path,
 			IssueType: syncdomain.IssueType(issueType),
 			ScopeKey:  syncdomain.ScopeKey{Kind: syncdomain.ScopePermRemoteRead, Param: boundary},
 		}},
-	}
+	}}
 }
 
 // Validates: R-2.10.4
@@ -85,13 +85,13 @@ func TestBuildSyncStateInfo_RootReadFailureSaysWhatTheRootIs(t *testing.T) {
 func TestBuildSyncStateInfo_AMountPointNotMountedSaysWhatClearsIt(t *testing.T) {
 	t.Parallel()
 
-	snapshot := &syncstore.DriveStatusSnapshot{
+	snapshot := &syncstore.DriveStatusSnapshot{DriveConditions: syncstore.DriveConditions{
 		ObservationIssues: []syncdomain.ObservationIssueRow{{
 			Path:      "nas",
 			IssueType: syncdomain.IssueType("local_mount_missing"),
 			ScopeKey:  syncdomain.ScopeKey{Kind: syncdomain.ScopePermDirRead, Param: "nas"},
 		}},
-	}
+	}}
 	info := buildSyncStateInfo(snapshot, statusStoreRootDrive, false, defaultVisiblePaths)
 	require.Len(t, info.Conditions, 1)
 

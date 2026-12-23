@@ -80,11 +80,24 @@ SELECT COUNT(*) FROM (
 // product-facing status command. The store owns the read-only database access,
 // but the CLI owns grouping and presentation policy.
 type DriveStatusSnapshot struct {
+	DriveConditions
 	BaselineFileCount int
 	RemoteDriftItems  int
 	LocalDriftItems   int
-	RetryingItems     int
-	RetryingWork      []syncdomain.RetryWorkRow
+	// NeverSynced is a store that has not completed a sync: no delta cursor
+	// committed and an empty baseline, as right after `drive
+	// reset-sync-state`. Zero drift in such a store means nothing is known,
+	// not that everything is up to date (R-6.6.25).
+	NeverSynced bool
+}
+
+// DriveConditions is what keeps a drive's items from syncing. Its rows are as
+// many as the drive's problems, so reading them costs nothing on a healthy
+// drive of any size, while the counts beside them in DriveStatusSnapshot each
+// go through every item.
+type DriveConditions struct {
+	RetryingItems int
+	RetryingWork  []syncdomain.RetryWorkRow
 	// ActionableRetryWork is the work a condition only the user can clear
 	// refused at execution (R-2.10.71); status lists it under that condition
 	// next to the scanner's own findings.
@@ -95,11 +108,6 @@ type DriveStatusSnapshot struct {
 	// HeldDeletes are the deletes the delete-safety hold keeps until the
 	// user runs `sync --confirm-deletes`.
 	HeldDeletes []HeldDeleteRow
-	// NeverSynced is a store that has not completed a sync: no delta cursor
-	// committed and an empty baseline, as right after `drive
-	// reset-sync-state`. Zero drift in such a store means nothing is known,
-	// not that everything is up to date (R-6.6.25).
-	NeverSynced bool
 }
 
 // ReadDriveStatusSnapshot opens a read-only inspector for one per-mount status
@@ -167,6 +175,16 @@ func (s *SyncStore) ReadDriveStatusSnapshot(ctx context.Context) (DriveStatusSna
 	inspector := s.inspector()
 
 	return inspector.ReadDriveStatusSnapshot(ctx)
+}
+
+// ReadDriveConditions reads what keeps the drive's items from syncing, without
+// the counts of a status snapshot.
+func (s *SyncStore) ReadDriveConditions(ctx context.Context) (DriveConditions, error) {
+	if s == nil {
+		return DriveConditions{}, errors.New("read drive conditions: nil store")
+	}
+
+	return s.inspector().readDriveConditions(ctx)
 }
 
 // readWithInspector runs read over a read-only inspector of the store at
@@ -317,29 +335,52 @@ func (i *storeInspector) ReadDriveStatusSnapshot(ctx context.Context) (DriveStat
 func (i *storeInspector) ReadDriveStatusSnapshotWithFilter(
 	ctx context.Context, filter syncdomain.ContentFilterConfig,
 ) (snapshot DriveStatusSnapshot, err error) {
-	tx, err := i.db.BeginTx(ctx, nil)
-	if err != nil {
-		return DriveStatusSnapshot{}, fmt.Errorf("read drive status: begin read transaction: %w", err)
-	}
-	defer func() {
-		err = finalizeTxRollback(err, tx, "read drive status: end read transaction")
-	}()
+	err = i.readAtOneMoment(ctx, func(tx sqlTxRunner) error {
+		var readErr error
+		if snapshot, readErr = readDriveStatusCounts(ctx, tx, filter); readErr != nil {
+			return readErr
+		}
+		snapshot.DriveConditions, readErr = i.readDriveConditionsTx(ctx, tx)
 
-	if snapshot, err = readDriveStatusCounts(ctx, tx, filter); err != nil {
+		return readErr
+	})
+	if err != nil {
 		return DriveStatusSnapshot{}, err
-	}
-	if i.hooks.BetweenSnapshotReads != nil {
-		i.hooks.BetweenSnapshotReads()
-	}
-	if conditionsErr := readDriveStatusConditions(ctx, tx, &snapshot); conditionsErr != nil {
-		return DriveStatusSnapshot{}, conditionsErr
 	}
 
 	return snapshot, nil
 }
 
-// readDriveStatusCounts reads the first half of a status snapshot: the
-// baseline and drift counts and the observation issues.
+// readDriveConditions reads the conditions alone, as one moment of the store.
+func (i *storeInspector) readDriveConditions(ctx context.Context) (conditions DriveConditions, err error) {
+	err = i.readAtOneMoment(ctx, func(tx sqlTxRunner) error {
+		var readErr error
+		conditions, readErr = i.readDriveConditionsTx(ctx, tx)
+
+		return readErr
+	})
+	if err != nil {
+		return DriveConditions{}, err
+	}
+
+	return conditions, nil
+}
+
+// readAtOneMoment runs read in one read transaction.
+func (i *storeInspector) readAtOneMoment(ctx context.Context, read func(sqlTxRunner) error) (err error) {
+	tx, err := i.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("read drive status: begin read transaction: %w", err)
+	}
+	defer func() {
+		err = finalizeTxRollback(err, tx, "read drive status: end read transaction")
+	}()
+
+	return read(tx)
+}
+
+// readDriveStatusCounts reads the baseline and drift counts of a status
+// snapshot, each a pass over every item of the drive.
 func readDriveStatusCounts(ctx context.Context, runner sqlTxRunner, filter syncdomain.ContentFilterConfig) (DriveStatusSnapshot, error) {
 	snapshot := DriveStatusSnapshot{}
 
@@ -365,42 +406,44 @@ func readDriveStatusCounts(ctx context.Context, runner sqlTxRunner, filter syncd
 	if err != nil {
 		return DriveStatusSnapshot{}, fmt.Errorf("read drive status local drift count: %w", err)
 	}
-	snapshot.ObservationIssues, err = queryObservationIssueRowsWithRunner(ctx, runner)
-	if err != nil {
-		return DriveStatusSnapshot{}, fmt.Errorf("read drive status observation issues: %w", err)
-	}
 
 	return snapshot, nil
 }
 
-// readDriveStatusConditions reads the second half of a status snapshot: block
-// scopes, retry work and held deletes.
-func readDriveStatusConditions(ctx context.Context, runner sqlTxRunner, snapshot *DriveStatusSnapshot) error {
-	var err error
-	snapshot.BlockScopes, err = queryBlockScopeRowsWithRunner(ctx, runner)
+// readDriveConditionsTx reads the observation issues, block scopes, retry work
+// and held deletes in the caller's transaction.
+func (i *storeInspector) readDriveConditionsTx(ctx context.Context, runner sqlTxRunner) (conditions DriveConditions, err error) {
+	conditions.ObservationIssues, err = queryObservationIssueRowsWithRunner(ctx, runner)
 	if err != nil {
-		return fmt.Errorf("read drive status block scopes: %w", err)
+		return DriveConditions{}, fmt.Errorf("read drive status observation issues: %w", err)
 	}
-	snapshot.BlockedRetryWork, err = queryBlockedRetryWorkRowsWithRunner(ctx, runner)
-	if err != nil {
-		return fmt.Errorf("read drive status blocked retry_work: %w", err)
+	if i.hooks.BetweenSnapshotReads != nil {
+		i.hooks.BetweenSnapshotReads()
 	}
-	snapshot.HeldDeletes, err = QueryHeldDeleteRowsWithRunner(ctx, runner)
+	conditions.BlockScopes, err = queryBlockScopeRowsWithRunner(ctx, runner)
 	if err != nil {
-		return fmt.Errorf("read drive status held deletes: %w", err)
+		return DriveConditions{}, fmt.Errorf("read drive status block scopes: %w", err)
 	}
-	snapshot.RetryingWork, err = queryRetryingRetryWorkRowsWithRunner(ctx, runner)
+	conditions.BlockedRetryWork, err = queryBlockedRetryWorkRowsWithRunner(ctx, runner)
 	if err != nil {
-		return fmt.Errorf("read drive status retrying retry_work: %w", err)
+		return DriveConditions{}, fmt.Errorf("read drive status blocked retry_work: %w", err)
+	}
+	conditions.HeldDeletes, err = QueryHeldDeleteRowsWithRunner(ctx, runner)
+	if err != nil {
+		return DriveConditions{}, fmt.Errorf("read drive status held deletes: %w", err)
+	}
+	conditions.RetryingWork, err = queryRetryingRetryWorkRowsWithRunner(ctx, runner)
+	if err != nil {
+		return DriveConditions{}, fmt.Errorf("read drive status retrying retry_work: %w", err)
 	}
 	// The count is the rows just listed, which status names.
-	snapshot.RetryingItems = len(snapshot.RetryingWork)
-	snapshot.ActionableRetryWork, err = queryActionableRetryWorkRowsWithRunner(ctx, runner)
+	conditions.RetryingItems = len(conditions.RetryingWork)
+	conditions.ActionableRetryWork, err = queryActionableRetryWorkRowsWithRunner(ctx, runner)
 	if err != nil {
-		return fmt.Errorf("read drive status actionable retry_work: %w", err)
+		return DriveConditions{}, fmt.Errorf("read drive status actionable retry_work: %w", err)
 	}
 
-	return nil
+	return conditions, nil
 }
 
 func (i *storeInspector) ReadShortcutRootStatusSnapshot(

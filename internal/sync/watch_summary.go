@@ -26,9 +26,9 @@ type watchConditionSummary struct {
 	RemoteBlocked  []watchRemoteBlockedGroup
 }
 
-func buildWatchConditionSummary(snapshot *syncstore.DriveStatusSnapshot) watchConditionSummary {
-	groups := syncstore.ProjectStoredConditionGroups(snapshot)
-	remoteGroups := buildWatchRemoteBlockedGroups(snapshot)
+func buildWatchConditionSummary(conditions *syncstore.DriveConditions) watchConditionSummary {
+	groups := syncstore.ProjectStoredConditionGroups(conditions)
+	remoteGroups := buildWatchRemoteBlockedGroups(conditions)
 
 	summaryCounts := watchConditionCounts(groups)
 
@@ -39,12 +39,12 @@ func buildWatchConditionSummary(snapshot *syncstore.DriveStatusSnapshot) watchCo
 	}
 }
 
-func buildWatchRemoteBlockedGroups(snapshot *syncstore.DriveStatusSnapshot) []watchRemoteBlockedGroup {
-	blockedByScope := syncstore.GroupBlockedRetryWork(snapshot.BlockedRetryWork)
+func buildWatchRemoteBlockedGroups(conditions *syncstore.DriveConditions) []watchRemoteBlockedGroup {
+	blockedByScope := syncstore.GroupBlockedRetryWork(conditions.BlockedRetryWork)
 	var remoteGroups []watchRemoteBlockedGroup
 
-	for i := range snapshot.BlockScopes {
-		block := snapshot.BlockScopes[i]
+	for i := range conditions.BlockScopes {
+		block := conditions.BlockScopes[i]
 		if block == nil || !block.Key.IsPermRemoteWrite() {
 			continue
 		}

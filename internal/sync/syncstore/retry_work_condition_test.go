@@ -71,7 +71,7 @@ func TestRecordRetryWorkFailure_KeepsTheConditionItWasRefusedFor(t *testing.T) {
 func TestProjectStoredConditionGroups_ActionableRetryWorkJoinsItsCondition(t *testing.T) {
 	t.Parallel()
 
-	snapshot := &DriveStatusSnapshot{
+	snapshot := &DriveStatusSnapshot{DriveConditions: DriveConditions{
 		ObservationIssues: []syncdomain.ObservationIssueRow{
 			{Path: "faults/seven-levels", IssueType: syncdomain.IssuePathTooLong},
 		},
@@ -79,9 +79,9 @@ func TestProjectStoredConditionGroups_ActionableRetryWorkJoinsItsCondition(t *te
 			{Path: "faults/six-levels", ActionType: syncdomain.ActionFolderCreate, ConditionType: syncdomain.IssuePathTooLong, AttemptCount: 21},
 			{Path: "perm/ro/into-ro.bin", ActionType: syncdomain.ActionDownload, ConditionType: syncdomain.IssueLocalWriteDenied, AttemptCount: 1},
 		},
-	}
+	}}
 
-	groups := ProjectStoredConditionGroups(snapshot)
+	groups := ProjectStoredConditionGroups(&snapshot.DriveConditions)
 	byKey := make(map[syncdomain.ConditionKey]StoredConditionGroup, len(groups))
 	for _, group := range groups {
 		byKey[group.ConditionKey] = group

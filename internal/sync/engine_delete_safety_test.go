@@ -83,7 +83,7 @@ func TestPlanner_MassRemoteDeleteIsHeldForConfirmation(t *testing.T) {
 
 	snapshot, err := eng.baseline.ReadDriveStatusSnapshot(t.Context())
 	require.NoError(t, err)
-	groups := syncstore.ProjectStoredConditionGroups(&snapshot)
+	groups := syncstore.ProjectStoredConditionGroups(&snapshot.DriveConditions)
 	require.Len(t, groups, 1)
 	assert.Equal(t, syncdomain.ConditionDeletesHeld, groups[0].ConditionKey)
 	assert.Equal(t, 60, groups[0].Count)

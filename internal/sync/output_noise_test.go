@@ -221,6 +221,35 @@ func TestWatchConditionSummary_DebugLineOnlyWhenTheBreakdownChanges(t *testing.T
 	assert.Equal(t, 1, syncfixture.CountLevel(output, "WARN"), "a count change is not a new kind of condition")
 }
 
+// The watch looks for conditions every 10 s, so it reads the conditions alone:
+// a pass over the drive's items would keep a processor busy for as long as a
+// large drive is watched. Without the tables of those items it reads as well.
+//
+// Validates: R-6.6.30
+func TestWatchConditionSummary_ReadsNoneOfTheDrivesItems(t *testing.T) {
+	t.Parallel()
+
+	logger, logs := syncfixture.NewCapturedLogger()
+	eng, _ := newTestEngineWithLogger(t, &syncfixture.EngineMockClient{}, logger)
+	setupWatchEngine(t, eng)
+	rt := testWatchRuntime(t, eng)
+	syncstoretest.SeedObservationIssueRowForTest(t, rt.deps.store, &syncdomain.ObservationIssue{
+		Path:      "docs/CON",
+		DriveID:   driveid.New(syncfixture.EngineTestDriveID),
+		IssueType: syncdomain.IssueInvalidFilename,
+	})
+	db := syncstoretest.RawDB(t, eng.baseline)
+	for _, table := range []string{"baseline", "remote_state", "local_state"} {
+		_, err := db.ExecContext(t.Context(), "DROP TABLE "+table)
+		require.NoError(t, err)
+	}
+
+	rt.logWatchSummary(t.Context())
+
+	assert.NotContains(t, logs.String(), "could not read the sync conditions")
+	assert.Contains(t, logs.String(), "Some files are not syncing: 1 file with names OneDrive does not allow")
+}
+
 // A failed read of the conditions is a housekeeping step that keeps failing:
 // it warns once per failure streak, logs its repeats at Debug, and notes its
 // recovery once at Info.

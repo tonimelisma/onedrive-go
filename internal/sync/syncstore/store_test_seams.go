@@ -36,9 +36,9 @@ type Hooks struct {
 	// store hands its database to no importer; syncstoretest keeps what this
 	// tells it for the test that opened the store (syncstoretest.RawDB).
 	OnOpen func(store *SyncStore, db *sql.DB)
-	// BetweenSnapshotReads runs between the two halves of a status snapshot
-	// read (readDriveStatusCounts, readDriveStatusConditions): a test writes
-	// the store there to prove the snapshot is one moment.
+	// BetweenSnapshotReads runs after a status snapshot's observation issues
+	// are read and before its retry work is (readDriveConditionsTx): a test
+	// writes the store there to prove the snapshot is one moment.
 	BetweenSnapshotReads func()
 	// SkipFsync opens the store with synchronous=OFF: a commit is written
 	// to the database and its write-ahead log but SQLite does not wait for
