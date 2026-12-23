@@ -374,7 +374,7 @@ func (e *moveEmitter) newFolderHoldingItsSource(n *moveNode, side moveCoord, new
 		return "", false
 	}
 	at := e.snapshotPath(side, newPath)
-	if at != newPath || !e.occupancy.local[at] || e.occupancy.localFiles[at] || !strings.HasPrefix(n.paths[side], at+"/") {
+	if at != newPath || !e.occupancy.local[at] || e.occupancy.localFiles[at] || !syncdomain.IsAncestorPath(at, n.paths[side]) {
 		return "", false
 	}
 	if _, isNode := e.occupantAt(side, at); isNode {
@@ -474,7 +474,7 @@ func (e *moveEmitter) localMoveOfThePlanTouches(paths ...string) bool {
 // folder.
 func (e *moveEmitter) holdsAnythingHere(folder string) bool {
 	for held := range e.occupancy.local {
-		if strings.HasPrefix(held, folder+"/") {
+		if syncdomain.IsAncestorPath(folder, held) {
 			return true
 		}
 	}
@@ -513,10 +513,10 @@ func (e *moveEmitter) planMove(n *moveNode, side moveCoord, newPath string) (com
 			newPath, remotePath = before, carriedRemotePath
 			continue
 		}
-		if earlier.side != side || !strings.HasPrefix(oldPath, earlier.oldPath+"/") {
+		if earlier.side != side || !syncdomain.IsAncestorPath(earlier.oldPath, oldPath) {
 			continue
 		}
-		if !strings.HasPrefix(newPath, earlier.newPath+"/") {
+		if !syncdomain.IsAncestorPath(earlier.newPath, newPath) {
 			if e.leavesBeforeItsFolder(n, side, oldPath, newPath, earlier) {
 				// The earlier move waits for this one (children leave first).
 				continue
@@ -638,7 +638,7 @@ func (e *moveEmitter) landsWhereAFolderAboveItLeaves(side moveCoord, oldPath, ne
 	}
 	for i := range e.result.moves {
 		earlier := &e.result.moves[i]
-		if earlier.side == side && earlier.oldPath == newPath && strings.HasPrefix(oldPath, earlier.oldPath+"/") {
+		if earlier.side == side && earlier.oldPath == newPath && syncdomain.IsAncestorPath(earlier.oldPath, oldPath) {
 			return true
 		}
 	}
@@ -663,7 +663,7 @@ func (e *moveEmitter) landsWhereAFolderAboveItLeaves(side moveCoord, oldPath, ne
 // pass, with the delete and the rename waiting for it.
 func (e *moveEmitter) landsInsideBeforeItMoves(n *moveNode, side moveCoord, oldPath, newPath string, earlier *composedMove) (string, bool) {
 	if side != moveCoordLocal || earlier.side != moveCoordLocal || e.nodes[earlier.key].itemType != syncdomain.ItemTypeFolder ||
-		!strings.HasPrefix(newPath, earlier.newPath+"/") || syncdomain.PathAtOrBelow(oldPath, earlier.oldPath) ||
+		!syncdomain.IsAncestorPath(earlier.newPath, newPath) || syncdomain.PathAtOrBelow(oldPath, earlier.oldPath) ||
 		syncdomain.PathAtOrBelow(earlier.oldPath, oldPath) {
 		// Inside n itself, the folder's path here now is no place n can
 		// move to: n waits for that folder to leave it first.
@@ -696,7 +696,7 @@ func (e *moveEmitter) landsInTheFolderItMakesWayFor(
 	n *moveNode, side moveCoord, oldPath, newPath string, earlier *composedMove,
 ) (string, bool) {
 	if side != moveCoordRemote || earlier.side != moveCoordRemote || e.landings[earlier.key] != n.key ||
-		e.nodes[earlier.key].itemType != syncdomain.ItemTypeFolder || !strings.HasPrefix(newPath, earlier.newPath+"/") ||
+		e.nodes[earlier.key].itemType != syncdomain.ItemTypeFolder || !syncdomain.IsAncestorPath(earlier.newPath, newPath) ||
 		syncdomain.PathAtOrBelow(oldPath, earlier.oldPath) || syncdomain.PathAtOrBelow(earlier.oldPath, oldPath) {
 		return "", false
 	}
@@ -725,7 +725,7 @@ func (e *moveEmitter) landsInTheFolderItMakesWayFor(
 func (e *moveEmitter) childLeavesForPath(folder, p string) bool {
 	for _, key := range e.keys {
 		m := e.nodes[key]
-		if m.present(moveCoordLocal) && strings.HasPrefix(m.paths[moveCoordLocal], folder+"/") && e.targetPath(key) == p {
+		if m.present(moveCoordLocal) && syncdomain.IsAncestorPath(folder, m.paths[moveCoordLocal]) && e.targetPath(key) == p {
 			return true
 		}
 	}
@@ -770,7 +770,7 @@ func (e *moveEmitter) landsWhereAnItemFollowingTheFolderStands(
 		// An item that lands inside the folder first, at its path here
 		// (landsInsideBeforeItMoves), leaves no cycle.
 		if move := &e.result.moves[i]; move.key == other && move.side == side {
-			return strings.HasPrefix(move.newPath, earlier.newPath+"/")
+			return syncdomain.IsAncestorPath(earlier.newPath, move.newPath)
 		}
 	}
 

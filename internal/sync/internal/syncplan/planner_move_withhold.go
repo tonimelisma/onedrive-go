@@ -106,11 +106,9 @@ func withholdDeletesInsideFolderMoveCycles(
 		return actions, nil
 	}
 	for i := range roots {
-		if logger != nil {
-			logger.Debug("folder delete waits for the move of the folder above it",
-				slog.String("action", actions[i].Type.String()),
-				slog.String("path", actions[i].Path))
-		}
+		logger.Debug("folder delete waits for the move of the folder above it",
+			slog.String("action", actions[i].Type.String()),
+			slog.String("path", actions[i].Path))
 	}
 	dropped := withDependents(roots, withoutWorkTheMoveCarries(actions, deps))
 	kept = make([]syncdomain.Action, 0, len(actions)-len(dropped))
@@ -156,7 +154,7 @@ func closesAFolderMoveCycle(actions []syncdomain.Action, deps [][]int, onCycle m
 	for a := range onCycle {
 		folderMove := &actions[a]
 		if !isMoveAction(folderMove) || moveSide(folderMove.Type) != side ||
-			!strings.HasPrefix(deleted.Path, folderMove.OldPath+"/") {
+			!syncdomain.IsAncestorPath(folderMove.OldPath, deleted.Path) {
 			continue
 		}
 		if _, waits := slices.BinarySearch(deps[a], d); !waits {
@@ -164,7 +162,7 @@ func closesAFolderMoveCycle(actions []syncdomain.Action, deps [][]int, onCycle m
 		}
 		for _, m := range deps[d] {
 			out := &actions[m]
-			if isMoveAction(out) && moveSide(out.Type) == side && strings.HasPrefix(out.OldPath, deleted.Path+"/") &&
+			if isMoveAction(out) && moveSide(out.Type) == side && syncdomain.IsAncestorPath(deleted.Path, out.OldPath) &&
 				waitsFor(deps, m, a) {
 				return true
 			}
@@ -195,12 +193,10 @@ func deletesOfHeldWork(
 			continue
 		}
 		roots[i] = true
-		if logger != nil {
-			logger.Debug("delete waits for work held for the next pass",
-				slog.String("action", action.Type.String()),
-				slog.String("path", action.Path),
-				slog.String("held_path", heldPath))
-		}
+		logger.Debug("delete waits for work held for the next pass",
+			slog.String("action", action.Type.String()),
+			slog.String("path", action.Path),
+			slog.String("held_path", heldPath))
 	}
 
 	return roots
@@ -237,13 +233,11 @@ func deletesOfFoldersInUseWhereCarried(
 			continue
 		}
 		roots[i] = true
-		if logger != nil {
-			logger.Debug("folder delete waits for the move of the folder above it",
-				slog.String("action", deleted.Type.String()),
-				slog.String("path", deleted.Path),
-				slog.String("carried_to", carriedTo),
-				slog.String("used_by", used))
-		}
+		logger.Debug("folder delete waits for the move of the folder above it",
+			slog.String("action", deleted.Type.String()),
+			slog.String("path", deleted.Path),
+			slog.String("carried_to", carriedTo),
+			slog.String("used_by", used))
 	}
 }
 
@@ -255,10 +249,10 @@ func workBelow(actions []syncdomain.Action, folder string, side moveCoord, mode 
 		if isDeleteAction(work) || !actionAllowedInMode(work, mode) {
 			continue
 		}
-		if strings.HasPrefix(work.Path, folder+"/") {
+		if syncdomain.IsAncestorPath(folder, work.Path) {
 			return work.Path, true
 		}
-		if isMoveAction(work) && moveSide(work.Type) == side && strings.HasPrefix(work.OldPath, folder+"/") {
+		if isMoveAction(work) && moveSide(work.Type) == side && syncdomain.IsAncestorPath(folder, work.OldPath) {
 			return work.OldPath, true
 		}
 	}
@@ -314,12 +308,10 @@ func deletesAheadOfTheirContent(
 			continue
 		}
 		roots[edge.waiter] = true
-		if logger != nil {
-			logger.Debug("delete waits for work held for the next pass",
-				slog.String("action", deleted.Type.String()),
-				slog.String("path", deleted.Path),
-				slog.String("held_path", create.Path))
-		}
+		logger.Debug("delete waits for work held for the next pass",
+			slog.String("action", deleted.Type.String()),
+			slog.String("path", deleted.Path),
+			slog.String("held_path", create.Path))
 	}
 }
 

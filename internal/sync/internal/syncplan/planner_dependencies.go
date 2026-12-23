@@ -504,7 +504,7 @@ func vacatesCaseVariantOf(other, a *syncdomain.Action) bool {
 	if vacated == a.Path || vacated == a.OldPath || !namekey.EqualPath(vacated, a.Path) {
 		return false
 	}
-	if a.Type == syncdomain.ActionRemoteMove && strings.HasPrefix(a.OldPath, vacated+"/") {
+	if a.Type == syncdomain.ActionRemoteMove && syncdomain.IsAncestorPath(vacated, a.OldPath) {
 		// The folder delete already waits for this move out of it.
 		return false
 	}
@@ -779,7 +779,7 @@ func recreatesMoveSource(create, move *syncdomain.Action) bool {
 // below the folder created at the path move vacates, whose creation
 // sourceRecreated reports (recreatesMoveSource).
 func movesIntoRecreatedSource(other, move *syncdomain.Action, sourceRecreated bool) bool {
-	return sourceRecreated && isMoveAction(other) && strings.HasPrefix(other.Path, move.OldPath+"/")
+	return sourceRecreated && isMoveAction(other) && syncdomain.IsAncestorPath(move.OldPath, other.Path)
 }
 
 // moveDepCandidates lists every action that can satisfy moveOrderDependency
@@ -916,7 +916,7 @@ func runsInTheLocalSnapshot(a *syncdomain.Action) bool {
 // folder's destination (a rotation through nesting made on one side: p
 // moved into x, x moved to p).
 func landsInTheFolderMoveCarries(a, move *syncdomain.Action) bool {
-	if a.Type != move.Type || !strings.HasPrefix(a.Path, move.OldPath+"/") {
+	if a.Type != move.Type || !syncdomain.IsAncestorPath(move.OldPath, a.Path) {
 		return false
 	}
 	var otherSide string
@@ -961,14 +961,14 @@ func underMoveDestination(a, move *syncdomain.Action) bool {
 		return false
 	}
 	bothLocal := a.Type == syncdomain.ActionLocalMove && move.Type == syncdomain.ActionLocalMove
-	if bothLocal && strings.HasPrefix(a.OldPath, move.Path+"/") {
+	if bothLocal && syncdomain.IsAncestorPath(move.Path, a.OldPath) {
 		// It moves inside what holds the destination now, wherever it
 		// lands there: a rename of docs/sub to docs/sub2 before docs moves
 		// to archive, while photos moves onto docs. Ordered after photos's
 		// move, it waited for it, photos's for docs's, and docs's for it.
 		return false
 	}
-	if strings.HasPrefix(a.Path, move.Path+"/") {
+	if syncdomain.IsAncestorPath(move.Path, a.Path) {
 		return true
 	}
 	if bothLocal {
@@ -989,7 +989,7 @@ func underMoveDestination(a, move *syncdomain.Action) bool {
 	// leaves it, children first, before move lands (here d moved into e, e
 	// was renamed d and a.txt left d; waiting for e's move onto d, a.txt's
 	// closed a cycle through d's move, which waits for a.txt to leave).
-	return a.Type == move.Type && strings.HasPrefix(a.OldPath, move.Path+"/") && !movesAFile(move) && sourceMayBeBrought(a)
+	return a.Type == move.Type && syncdomain.IsAncestorPath(move.Path, a.OldPath) && !movesAFile(move) && sourceMayBeBrought(a)
 }
 
 // sourceMayBeBrought reports whether the move a's source can name what
@@ -1036,7 +1036,7 @@ func movesAFile(move *syncdomain.Action) bool {
 // folder that takes the path, and waits for the move (createsAtVacatedSource).
 func underMoveSource(a, move *syncdomain.Action) bool {
 	if move.OldPath == "" || !movedItemIsFolder(move) ||
-		!strings.HasPrefix(movedSourcePath(a, move), move.OldPath+"/") {
+		!syncdomain.IsAncestorPath(move.OldPath, movedSourcePath(a, move)) {
 		return false
 	}
 	switch move.Type {
@@ -1071,7 +1071,7 @@ func createsAtVacatedSource(a, move *syncdomain.Action) bool {
 	if move.OldPath == "" {
 		return false
 	}
-	if a.Path != move.OldPath && (movedItemIsFolder(move) || !strings.HasPrefix(a.Path, move.OldPath+"/")) {
+	if a.Path != move.OldPath && (movedItemIsFolder(move) || !syncdomain.IsAncestorPath(move.OldPath, a.Path)) {
 		return false
 	}
 	switch move.Type {

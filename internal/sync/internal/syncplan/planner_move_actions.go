@@ -4,7 +4,6 @@ import (
 	"maps"
 	"slices"
 	"sort"
-	"strings"
 
 	"github.com/tonimelisma/onedrive-go/internal/namekey"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
@@ -472,7 +471,7 @@ func folderMadeAgainHere(n *moveNode, cmp *DecidedComparison) bool {
 func holdsOnlySyncedHere(folder string, localRows []syncdomain.LocalStateRow, views map[string]*syncdomain.PathView) bool {
 	for i := range localRows {
 		row := &localRows[i]
-		if !strings.HasPrefix(row.Path, folder+"/") {
+		if !syncdomain.IsAncestorPath(folder, row.Path) {
 			continue
 		}
 		view := views[row.Path]

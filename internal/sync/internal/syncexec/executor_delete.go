@@ -736,7 +736,7 @@ func (e *Executor) validateLiveFolderDeleteChild(action *syncdomain.Action, fold
 	if !synced {
 		return stalePreconditionError("remote delete folder %s holds %q, which sync has not seen", action.Path, child.Name)
 	}
-	if !strings.HasPrefix(known.Path, folderPath+"/") {
+	if !syncdomain.IsAncestorPath(folderPath, known.Path) {
 		return stalePreconditionError("remote delete folder %s holds %s, moved there on OneDrive since it was synced", action.Path, known.Path)
 	}
 	if child.IsFolder || known.ItemType != syncdomain.ItemTypeFile {

@@ -30,10 +30,8 @@ func dropPairsAMoveSplits(logger *slog.Logger, actions []syncdomain.Action) (kep
 			continue
 		}
 		split = append(split, p)
-		if logger != nil {
-			logger.Debug("two new items at one path are in two folders and wait for the move of one",
-				slog.String("path", p), slog.String("here_goes_to", here), slog.String("onedrive_goes_to", there))
-		}
+		logger.Debug("two new items at one path are in two folders and wait for the move of one",
+			slog.String("path", p), slog.String("here_goes_to", here), slog.String("onedrive_goes_to", there))
 	}
 	if len(split) == 0 {
 		return actions, nil
@@ -64,7 +62,7 @@ func carriedBy(actions []syncdomain.Action, moveType syncdomain.ActionType, p st
 	source, target := "", ""
 	for i := range actions {
 		a := &actions[i]
-		if a.Type == moveType && a.OldPath != "" && strings.HasPrefix(p, a.OldPath+"/") && len(a.OldPath) > len(source) {
+		if a.Type == moveType && a.OldPath != "" && syncdomain.IsAncestorPath(a.OldPath, p) && len(a.OldPath) > len(source) {
 			source, target = a.OldPath, a.Path
 		}
 	}
