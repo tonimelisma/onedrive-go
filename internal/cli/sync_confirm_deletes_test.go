@@ -109,6 +109,23 @@ func TestConfirmDeletesToRunningWatch_ShowsTheHeldSetAndConfirmsNothing(t *testi
 	assert.Contains(t, out.String(), "  onedrive-go sync --confirm-deletes --held-set "+set.String()+"\n")
 }
 
+// A held path is someone else's to name in a shared folder: its control
+// characters are printed as escapes, as sync prints them.
+//
+// Validates: R-6.6.41
+func TestWriteHeldSets_AControlCharacterInANameIsPrintedAsItsEscape(t *testing.T) {
+	t.Parallel()
+
+	var out bytes.Buffer
+	cc := &CLIContext{OutputWriter: &out}
+	held := []syncdomain.HeldDelete{{Path: "Docs/a\n\x1b[2Jb.txt", Side: syncdomain.DeleteSafetySideRemote}}
+	require.NoError(t, writeHeldSets(cc, []drivesHeldSet{{
+		drive: &config.ResolvedDrive{CanonicalID: driveid.MustCanonicalID("personal:confirm@example.com")}, held: held,
+	}}))
+
+	assert.Contains(t, out.String(), `  Docs/a\n\x1b[2Jb.txt (delete on OneDrive)`+"\n")
+}
+
 // The named set reaches the running watch with the drive it belongs to; the
 // watch's answer says the next pass applies it.
 //

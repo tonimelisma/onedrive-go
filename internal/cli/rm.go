@@ -93,7 +93,7 @@ func runRm(cmd *cobra.Command, args []string) error {
 	}
 
 	if cc.Flags.JSON {
-		return writeJSONDocument(cc.Output(), rmJSONOutput{Deleted: remotePath})
+		return writeJSONDocument(cc.Output(), rmJSONOutput{Deleted: printedRemotePath(remotePath)})
 	}
 
 	writeRmStatus(cc, remotePath, deleteMode)
@@ -174,10 +174,11 @@ func executeRmDelete(
 }
 
 func writeRmStatus(cc *CLIContext, remotePath string, deleteMode rmDeleteMode) {
+	printed := printedRemotePath(remotePath)
 	switch deleteMode {
 	case rmDeletePermanent:
-		cc.Statusf("Permanently deleted %s\n", remotePath)
+		cc.Statusf("Permanently deleted %s\n", printed)
 	case rmDeleteRecycleBin:
-		cc.Statusf("Deleted %s (moved to recycle bin)\n", remotePath)
+		cc.Statusf("Deleted %s (moved to recycle bin)\n", printed)
 	}
 }
