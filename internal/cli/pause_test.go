@@ -48,6 +48,7 @@ func TestParseDuration_DaySuffix(t *testing.T) {
 		{"1d", 24 * time.Hour},
 		{"7d", 7 * 24 * time.Hour},
 		{"1d12h", 36 * time.Hour},
+		{"106751d", 106751 * 24 * time.Hour},
 	}
 
 	for _, tt := range tests {
@@ -72,6 +73,16 @@ func TestParseDuration_Invalid(t *testing.T) {
 		{"-1h"},
 		{"0m"},
 		{"0d"},
+		{"d"},
+		{"-1d"},
+		{"1d-1h"},
+		{"1h1d"},
+		// Longer than a duration can hold: the days wrapped around to a pause
+		// of another length, or of none.
+		{"106752d"},
+		{"213504d"},
+		{"106751d24h"},
+		{"99999999999999999999d"},
 	}
 
 	for _, tt := range tests {
@@ -82,6 +93,15 @@ func TestParseDuration_Invalid(t *testing.T) {
 			assert.Error(t, err)
 		})
 	}
+}
+
+// Validates: R-2.6.1
+func TestPauseEndText_NamesAnotherYear(t *testing.T) {
+	t.Parallel()
+
+	now := time.Date(2026, time.December, 22, 12, 0, 0, 0, time.UTC)
+	assert.Equal(t, "Tue Dec 22 14:00", pauseEndText(now.Add(2*time.Hour), now))
+	assert.Equal(t, "Wed Dec 22 2027 12:00", pauseEndText(now.AddDate(1, 0, 0), now))
 }
 
 // Validates: R-2.6
