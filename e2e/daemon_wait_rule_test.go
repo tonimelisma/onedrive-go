@@ -142,7 +142,7 @@ func TestE2EDaemonTestsUseNoNameOnlyWait(t *testing.T) {
 		}
 	}
 
-	for _, starter := range []string{"startDaemon", "startFastDaemon", "withShortcutWatchDaemon"} {
+	for _, starter := range []string{"startDaemon", "startDaemonWithStderr", "startKillableSync"} {
 		assert.Truef(t, src.startsProcess(starter),
 			"the scan no longer sees %s start a process: it must follow helper calls down to cmd.Start", starter)
 	}

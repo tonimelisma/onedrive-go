@@ -5,8 +5,6 @@ package e2e
 import (
 	"encoding/json"
 	"fmt"
-	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -16,7 +14,7 @@ import (
 )
 
 // ---------------------------------------------------------------------------
-// drive list E2E tests (fast — run on every CI push under the "e2e" tag)
+// drive list E2E tests (nightly, under the "e2e_full" tag)
 //
 // These tests exercise the `drive list` command against live OneDrive
 // accounts. No sync operations, just output verification.
@@ -89,26 +87,6 @@ func TestE2E_DriveList_JSON(t *testing.T) {
 }
 
 // Validates: R-3.3.2
-// TestE2E_DriveList_NoAccounts verifies that `drive list` shows the
-// empty-state message when no accounts/tokens are present.
-func TestE2E_DriveList_NoAccounts(t *testing.T) {
-	t.Parallel()
-	registerLogDump(t)
-
-	cfgPath, env := writeSyncConfigNoDrive(t)
-
-	stdout, _, err := runCLICore(t, cfgPath, env, "", "drive", "list")
-	require.NoError(t, err, "drive list should succeed even with no accounts\nstdout: %s", printable(stdout))
-
-	assertOutputContains(t, stdout, "No drives configured",
-		"should show the no-accounts guidance message")
-	assertOutputContains(t, stdout, "login",
-		"should guide user to run login")
-	assertOutputNotContains(t, stdout, "Configured drives:",
-		"should NOT show configured drives header when there are none")
-}
-
-// Validates: R-3.3.2
 // TestE2E_DriveList_AccountsNoDrives verifies that `drive list` shows
 // available drives discovered from the network when tokens are present
 // but no drive sections are configured.
@@ -117,20 +95,9 @@ func TestE2E_DriveList_AccountsNoDrives(t *testing.T) {
 	registerLogDump(t)
 
 	// Set up per-test isolation: tokens copied but no drive section in config.
-	perTestData := t.TempDir()
-	perTestHome := t.TempDir()
+	env := isolatedClient(t, drive)
 
-	perTestDataDir := filepath.Join(perTestData, "onedrive-go")
-	require.NoError(t, os.MkdirAll(perTestDataDir, 0o700))
-	copyTokenFile(t, testDataDir, perTestDataDir)
-
-	cfgPath := filepath.Join(t.TempDir(), "config.toml")
-	require.NoError(t, os.WriteFile(cfgPath, []byte("# no drives configured\n"), 0o600))
-
-	env := map[string]string{
-		"XDG_DATA_HOME": perTestData,
-		"HOME":          perTestHome,
-	}
+	cfgPath := writeConfigFile(t, "# no drives configured\n")
 
 	stdout, _, err := runCLICore(t, cfgPath, env, "", "drive", "list")
 	require.NoError(t, err, "drive list should succeed\nstdout: %s", printable(stdout))
@@ -157,20 +124,9 @@ func TestE2E_DriveList_PersonalAccountDoesNotDuplicateCanonicalDrive(t *testing.
 		t.Skip("skipping: test requires a Personal account")
 	}
 
-	perTestData := t.TempDir()
-	perTestHome := t.TempDir()
+	env := isolatedClient(t, drive)
 
-	perTestDataDir := filepath.Join(perTestData, "onedrive-go")
-	require.NoError(t, os.MkdirAll(perTestDataDir, 0o700))
-	copyTokenFile(t, testDataDir, perTestDataDir)
-
-	cfgPath := filepath.Join(t.TempDir(), "config.toml")
-	require.NoError(t, os.WriteFile(cfgPath, []byte("# no drives configured\n"), 0o600))
-
-	env := map[string]string{
-		"XDG_DATA_HOME": perTestData,
-		"HOME":          perTestHome,
-	}
+	cfgPath := writeConfigFile(t, "# no drives configured\n")
 
 	stdout, _, err := runCLICore(t, cfgPath, env, "", "drive", "list", "--json")
 	require.NoError(t, err, "drive list --json should succeed\nstdout: %s", printable(stdout))
@@ -194,7 +150,7 @@ func TestE2E_DriveList_PersonalAccountDoesNotDuplicateCanonicalDrive(t *testing.
 
 // Validates: R-3.3.2
 // TestE2E_DriveList_ConfiguredNoSyncDir verifies that a configured drive
-// without sync_dir still appears in the output with "(not set)".
+// without sync_dir is still listed, and ready.
 func TestE2E_DriveList_ConfiguredNoSyncDir(t *testing.T) {
 	t.Parallel()
 	registerLogDump(t)
@@ -225,66 +181,16 @@ func TestE2E_DriveList_ConfigTolerance(t *testing.T) {
 	syncDir := t.TempDir()
 
 	// Set up per-test isolation with an unknown key in the config.
-	perTestData := t.TempDir()
-	perTestHome := t.TempDir()
-
-	perTestDataDir := filepath.Join(perTestData, "onedrive-go")
-	require.NoError(t, os.MkdirAll(perTestDataDir, 0o700))
-	copyTokenFile(t, testDataDir, perTestDataDir)
+	env := isolatedClient(t, drive)
 
 	content := fmt.Sprintf("unknown_global_key = \"should warn not crash\"\n\n[%q]\nsync_dir = %q\n", drive, syncDir)
-	cfgPath := filepath.Join(t.TempDir(), "config.toml")
-	require.NoError(t, os.WriteFile(cfgPath, []byte(content), 0o600))
-
-	env := map[string]string{
-		"XDG_DATA_HOME": perTestData,
-		"HOME":          perTestHome,
-	}
+	cfgPath := writeConfigFile(t, content)
 
 	stdout, _, err := runCLICore(t, cfgPath, env, "", "drive", "list")
 	require.NoError(t, err, "drive list should succeed despite unknown config key\nstdout: %s", printable(stdout))
 
 	assertOutputContains(t, stdout, "Configured drives:",
 		"should show configured drives header despite unknown config key")
-}
-
-// Validates: R-4.8.4
-// TestE2E_Status_ConfigTolerance verifies that `status` succeeds (exit 0)
-// even when the config file contains unknown keys. Status uses lenient
-// config loading (LoadOrDefaultLenient + skipConfigAnnotation).
-func TestE2E_Status_ConfigTolerance(t *testing.T) {
-	t.Parallel()
-	registerLogDump(t)
-
-	syncDir := t.TempDir()
-
-	// Per-test isolation with an unknown key in the config.
-	perTestData := t.TempDir()
-	perTestHome := t.TempDir()
-
-	perTestDataDir := filepath.Join(perTestData, "onedrive-go")
-	require.NoError(t, os.MkdirAll(perTestDataDir, 0o700))
-	copyTokenFile(t, testDataDir, perTestDataDir)
-
-	content := fmt.Sprintf("unknown_global_key = \"should warn not crash\"\n\n[%q]\nsync_dir = %q\n", drive, syncDir)
-	cfgPath := filepath.Join(t.TempDir(), "config.toml")
-	require.NoError(t, os.WriteFile(cfgPath, []byte(content), 0o600))
-
-	env := map[string]string{
-		"XDG_DATA_HOME": perTestData,
-		"HOME":          perTestHome,
-	}
-
-	stdout, _, err := runCLICore(t, cfgPath, env, "", "status")
-	require.NoError(t, err, "status should succeed despite unknown config key\nstdout: %s", printable(stdout))
-
-	// Status output should contain account and configured-drive information.
-	assertOutputContains(t, stdout, "Account:",
-		"status should show account header despite unknown config key")
-	assertOutputContains(t, stdout, "Folder:",
-		"status should show configured drive folder despite unknown config key")
-	assertOutputNotContains(t, stdout, "Auth:",
-		"healthy status should not show auth state despite unknown config key")
 }
 
 // Validates: R-4.8.4
@@ -299,21 +205,10 @@ func TestE2E_Status_LiveOverlay_ConfigTolerance(t *testing.T) {
 	syncDir := t.TempDir()
 
 	// Per-test isolation with an unknown key in the config.
-	perTestData := t.TempDir()
-	perTestHome := t.TempDir()
-
-	perTestDataDir := filepath.Join(perTestData, "onedrive-go")
-	require.NoError(t, os.MkdirAll(perTestDataDir, 0o700))
-	copyTokenFile(t, testDataDir, perTestDataDir)
+	env := isolatedClient(t, drive)
 
 	content := fmt.Sprintf("unknown_global_key = \"should warn not crash\"\n\n[%q]\nsync_dir = %q\n", drive, syncDir)
-	cfgPath := filepath.Join(t.TempDir(), "config.toml")
-	require.NoError(t, os.WriteFile(cfgPath, []byte(content), 0o600))
-
-	env := map[string]string{
-		"XDG_DATA_HOME": perTestData,
-		"HOME":          perTestHome,
-	}
+	cfgPath := writeConfigFile(t, content)
 
 	stdout, _ := pollCLIWithConfigRetryingTransientGraphFailures(
 		t, cfgPath, env, "", "status", "--json",

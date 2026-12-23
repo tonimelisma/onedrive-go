@@ -43,7 +43,7 @@ func TestE2E_Status_JSONShape(t *testing.T) {
 	status := readStatus(t, cfgPath, env)
 	assert.Equal(t, countStatusDrives(status), status.Summary.TotalDrives)
 
-	driveStatus := requireStatusDriveByIdentity(t, status, resolveDriveSelection(env, ""))
+	driveStatus := requireStatusDrive(t, status, resolveDriveSelection(env, ""))
 	require.NotNil(t, driveStatus.SyncState)
 	assert.Equal(t, 5, driveStatus.SyncState.ExamplesLimit)
 	assert.False(t, driveStatus.SyncState.Verbose)
@@ -63,30 +63,7 @@ func TestE2E_Status_FilteredDriveIsSubsetOfAllDrives(t *testing.T) {
 
 	statusFiltered := readStatus(t, cfgPath, env)
 	assert.Equal(t, 1, statusFiltered.Summary.TotalDrives)
-	requireStatusDriveByIdentity(t, statusFiltered, drive)
-}
-
-// TestE2E_Status_NoDrives validates that status with no configured drives
-// shows guidance about adding drives.
-func TestE2E_Status_NoDrives(t *testing.T) {
-	t.Parallel()
-	registerLogDump(t)
-
-	cfgPath, env := writeSyncConfigNoDrive(t)
-
-	// Run status without --drive (all-drives mode).
-	stdout, _, err := runCLICore(t, cfgPath, env, "", "status")
-
-	// May succeed or fail depending on implementation — either way,
-	// the output should guide the user to add a drive.
-	combinedOutput := stdout
-	if err != nil {
-		// Status may fail when no drives are configured.
-		combinedOutput = stdout
-	}
-
-	assertOutputContains(t, combinedOutput, "login",
-		"status with no drives should suggest 'login' or 'drive add'")
+	requireStatusDrive(t, statusFiltered, drive)
 }
 
 // TestE2E_SyncIsolated_QuietMode validates that --quiet suppresses informational

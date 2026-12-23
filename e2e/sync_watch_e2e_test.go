@@ -9,40 +9,12 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"sync"
 	"syscall"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/require"
 )
-
-// syncBuffer is a thread-safe bytes.Buffer for capturing subprocess output.
-// os/exec writes to cmd.Stdout/Stderr from a goroutine; reading the buffer
-// (e.g., in waitForDaemonReady) from the test goroutine is a data race
-// without synchronization.
-type syncBuffer struct {
-	mu  sync.Mutex
-	buf []byte
-}
-
-// Write implements io.Writer for use as cmd.Stdout/Stderr.
-func (sb *syncBuffer) Write(p []byte) (int, error) {
-	sb.mu.Lock()
-	defer sb.mu.Unlock()
-
-	sb.buf = append(sb.buf, p...)
-
-	return len(p), nil
-}
-
-// String returns the accumulated output.
-func (sb *syncBuffer) String() string {
-	sb.mu.Lock()
-	defer sb.mu.Unlock()
-
-	return string(sb.buf)
-}
 
 // ---------------------------------------------------------------------------
 // Daemon mode E2E tests (slow — run only with -tags=e2e,e2e_full)
@@ -62,30 +34,9 @@ func TestE2E_SyncWatch_BasicRoundTrip(t *testing.T) {
 	t.Cleanup(func() { cleanupRemoteFolder(t, testFolder) })
 
 	// Start daemon as a background process.
-	daemonArgs := []string{
-		"--config", cfgPath,
-		"--drive", drive,
-		"--debug",
-		"sync", "--watch", "--upload-only",
-	}
-	daemonEnv, eventsPath := ensureDebugEvents(t, env)
-	cmd := makeCmd(daemonArgs, daemonEnv)
-
-	var stdout, stderr syncBuffer
-	cmd.Stdout = &stdout
-	cmd.Stderr = &stderr
-
-	require.NoError(t, cmd.Start(), "failed to start daemon")
-
-	// Always kill the daemon on test exit.
-	t.Cleanup(func() {
-		stopDaemon(t, cmd)
-
-		logCLIExecution(t, daemonArgs, stdout.String(), stderr.String())
-	})
-
-	// Wait for daemon to initialize (watch setup complete).
-	waitForDaemonReady(t, eventsPath)
+	daemon := startDaemonWithStderr(t, cfgPath, env, "--drive", drive, "sync", "--watch", "--upload-only")
+	cmd := daemon.Cmd
+	stderr := daemon.Stderr
 
 	// Create a local file inside the sync dir.
 	const watchContent = "created during watch mode\n"
@@ -125,27 +76,7 @@ func TestE2E_SyncWatch_OwnerSocketBlocksCompetingOwners(t *testing.T) {
 	syncDir := t.TempDir()
 	cfgPath, env := writeSyncConfig(t, syncDir)
 
-	daemonArgs := []string{
-		"--config", cfgPath,
-		"--drive", drive,
-		"--debug",
-		"sync", "--watch",
-	}
-	daemonEnv, eventsPath := ensureDebugEvents(t, env)
-	cmd := makeCmd(daemonArgs, daemonEnv)
-
-	var daemonStdout, daemonStderr syncBuffer
-	cmd.Stdout = &daemonStdout
-	cmd.Stderr = &daemonStderr
-
-	require.NoError(t, cmd.Start(), "failed to start daemon")
-	t.Cleanup(func() {
-		stopDaemon(t, cmd)
-
-		logCLIExecution(t, daemonArgs, daemonStdout.String(), daemonStderr.String())
-	})
-
-	waitForDaemonReady(t, eventsPath)
+	startDaemon(t, cfgPath, env, "--drive", drive, "sync", "--watch")
 
 	assertCompetingOwnerFails := func(name string, args ...string) {
 		t.Helper()
@@ -200,29 +131,7 @@ func TestE2E_SyncWatch_PauseResume(t *testing.T) {
 	t.Cleanup(func() { cleanupRemoteFolder(t, testFolder) })
 
 	// Start daemon.
-	daemonArgs := []string{
-		"--config", cfgPath,
-		"--drive", drive,
-		"--debug",
-		"sync", "--watch", "--upload-only",
-	}
-	daemonEnv, eventsPath := ensureDebugEvents(t, env)
-	cmd := makeCmd(daemonArgs, daemonEnv)
-
-	var stdout, stderr syncBuffer
-	cmd.Stdout = &stdout
-	cmd.Stderr = &stderr
-
-	require.NoError(t, cmd.Start(), "failed to start daemon")
-
-	t.Cleanup(func() {
-		stopDaemon(t, cmd)
-
-		logCLIExecution(t, daemonArgs, stdout.String(), stderr.String())
-	})
-
-	// Wait for daemon to initialize.
-	waitForDaemonReady(t, eventsPath)
+	cmd := startDaemon(t, cfgPath, env, "--drive", drive, "sync", "--watch", "--upload-only")
 
 	// Pause notifies the daemon through the control socket. Reloading again
 	// ourselves is idempotent and its synchronous answer proves the daemon
@@ -272,24 +181,12 @@ func TestE2E_SyncWatch_ControlSocketReload(t *testing.T) {
 
 	// Set up per-test isolation with BOTH token files pre-copied.
 	// The daemon needs drive2's token to be present after the reload.
-	perTestData := t.TempDir()
-	perTestHome := t.TempDir()
-
-	perTestDataDir := filepath.Join(perTestData, "onedrive-go")
-	require.NoError(t, os.MkdirAll(perTestDataDir, 0o700))
-
-	copyTokenFile(t, testDataDir, perTestDataDir)
-	copyTokenFileForDrive(t, testDataDir, perTestDataDir, drive2)
+	env := isolatedClient(t, drive, drive2)
 
 	// Write initial config with only drive1.
 	cfgPath := filepath.Join(t.TempDir(), "config.toml")
 	initialCfg := fmt.Sprintf("[%q]\nsync_dir = %q\n", drive, syncDir1)
 	require.NoError(t, os.WriteFile(cfgPath, []byte(initialCfg), 0o600))
-
-	env := map[string]string{
-		"XDG_DATA_HOME": perTestData,
-		"HOME":          perTestHome,
-	}
 
 	opsCfgPath := writeMinimalConfig(t)
 
@@ -302,28 +199,7 @@ func TestE2E_SyncWatch_ControlSocketReload(t *testing.T) {
 	})
 
 	// Start daemon without --drive (all-drives mode). Initially only drive1.
-	daemonArgs := []string{
-		"--config", cfgPath,
-		"--debug",
-		"sync", "--watch", "--upload-only",
-	}
-	daemonEnv, eventsPath := ensureDebugEvents(t, env)
-	cmd := makeCmd(daemonArgs, daemonEnv)
-
-	var stdout, stderr syncBuffer
-	cmd.Stdout = &stdout
-	cmd.Stderr = &stderr
-
-	require.NoError(t, cmd.Start(), "failed to start daemon")
-
-	t.Cleanup(func() {
-		stopDaemon(t, cmd)
-
-		logCLIExecution(t, daemonArgs, stdout.String(), stderr.String())
-	})
-
-	// Wait for daemon to initialize (drive1 watch setup).
-	waitForDaemonReady(t, eventsPath)
+	cmd := startDaemon(t, cfgPath, env, "sync", "--watch", "--upload-only")
 
 	// Create a file in drive1's sync dir to verify it works.
 	const beforeReloadContent = "before reload\n"

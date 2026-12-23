@@ -269,8 +269,7 @@ func TestE2E_Shortcut_WatchLocalUploadSyncsToSharedTarget(t *testing.T) {
 		runCLIBestEffort(t, opsCfgPath, opsEnv, fixture.SharedItem.Selector, "rm", remotePath)
 	})
 
-	eventsPath := withShortcutWatchDaemon(t, cfgPath, env, fixture.ParentDrive, "--upload-only")
-	waitForDaemonReady(t, eventsPath)
+	startDaemon(t, cfgPath, env, "--drive", fixture.ParentDrive, "sync", "--watch", "--upload-only")
 
 	const uploadContent = "watch local shortcut upload\n"
 	localPath := filepath.Join(syncDir, fixture.ShortcutName, remoteName)
@@ -302,8 +301,7 @@ func TestE2E_Shortcut_WatchRemoteWakeUpdatesChildRoot(t *testing.T) {
 		runCLIBestEffort(t, opsCfgPath, opsEnv, fixture.SharedItem.Selector, "rm", remotePath)
 	})
 
-	eventsPath := withShortcutWatchDaemon(t, cfgPath, env, fixture.ParentDrive, "--download-only")
-	waitForDaemonReady(t, eventsPath)
+	startDaemon(t, cfgPath, env, "--drive", fixture.ParentDrive, "sync", "--watch", "--download-only")
 
 	runCLIWithConfigForDrive(t, opsCfgPath, opsEnv, fixture.SharedItem.Selector, "put", contentFile, remotePath)
 
@@ -321,38 +319,6 @@ func writeShortcutSharedDriveConfig(t *testing.T, fixture *resolvedShortcutFixtu
 	runCLIWithoutDrive(t, cfgPath, env, "drive", "add", fixture.SharedItem.Selector)
 
 	return cfgPath, env
-}
-
-func withShortcutWatchDaemon(
-	t *testing.T,
-	cfgPath string,
-	env map[string]string,
-	driveID string,
-	modeArg string,
-) string {
-	t.Helper()
-
-	daemonArgs := []string{
-		"--config", cfgPath,
-		"--drive", driveID,
-		"--debug",
-		"sync", "--watch", modeArg,
-	}
-	env, eventsPath := ensureDebugEvents(t, env)
-	cmd := makeCmd(daemonArgs, env)
-
-	var stdout, stderr syncBuffer
-	cmd.Stdout = &stdout
-	cmd.Stderr = &stderr
-
-	require.NoError(t, cmd.Start(), "failed to start shortcut watch daemon")
-	t.Cleanup(func() {
-		stopDaemon(t, cmd)
-
-		logCLIExecution(t, daemonArgs, stdout.String(), stderr.String())
-	})
-
-	return eventsPath
 }
 
 func requireShortcutChildAtPath(

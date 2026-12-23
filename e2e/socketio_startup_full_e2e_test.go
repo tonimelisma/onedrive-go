@@ -18,7 +18,7 @@ func TestE2E_SyncWatch_WebsocketStartupSmoke(t *testing.T) {
 	cfgPath, env := writeSyncConfigWithOptions(t, syncDir, "poll_interval = \"5m\"\nwebsocket = true\n")
 	env, eventsPath := withSocketIODebugEvents(t, env)
 
-	h := startFastDaemon(t, cfgPath, env,
+	h := startDaemon(t, cfgPath, env,
 		"--drive", drive, "sync", "--download-only", "--watch")
 
 	waitForObserverStarted(t, eventsPath, "remote", 3*time.Minute)

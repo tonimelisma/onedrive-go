@@ -609,7 +609,7 @@ func TestRunOnce_AFileOneDriveMovedToAPathReplacedHereIsNotDeleted(t *testing.T)
 	requireScenarioQuietPlan(t, eng)
 }
 
-// Validates: R-2.3.1, R-2.17.10
+// Validates: R-2.3.1, R-2.3.12, R-2.17.10
 //
 // A create/create conflict between a local folder and a remote file:
 // the conflict copy of a directory is reserved as a directory, so the rename

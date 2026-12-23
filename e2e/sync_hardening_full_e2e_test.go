@@ -48,6 +48,8 @@ func remoteItemID(t *testing.T, cfgPath string, env map[string]string, remotePat
 	return stat.ID
 }
 
+// remoteNames lists the names `ls --json` reports under remotePath. A failed
+// listing fails the test: it says nothing about what is there.
 func remoteNames(t *testing.T, cfgPath string, env map[string]string, remotePath string) []string {
 	t.Helper()
 

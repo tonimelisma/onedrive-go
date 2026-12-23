@@ -385,8 +385,7 @@ func writeMinimalConfig(t *testing.T) string {
 	t.Helper()
 
 	content := fmt.Sprintf("[%q]\n", drive)
-	cfgPath := filepath.Join(t.TempDir(), "config.toml")
-	require.NoError(t, os.WriteFile(cfgPath, []byte(content), 0o600))
+	cfgPath := writeConfigFile(t, content)
 
 	return cfgPath
 }

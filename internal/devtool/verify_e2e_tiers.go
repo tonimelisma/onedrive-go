@@ -267,7 +267,6 @@ func e2eTestFamily(name string) (string, error) {
 // family is in none. A new family is an edit of this table.
 func fullE2EFamilyBuckets() map[string]verifyStepName {
 	return map[string]verifyStepName{
-		"CLI":                          fullE2EParallelMiscBucketName,
 		"Cp":                           fullE2EParallelMiscBucketName,
 		"DriveList":                    fullE2EParallelMiscBucketName,
 		"Edge":                         fullE2EParallelMiscBucketName,
@@ -275,7 +274,6 @@ func fullE2EFamilyBuckets() map[string]verifyStepName {
 		"InternalBaselineVerification": fullE2EParallelMiscBucketName,
 		"Logout":                       fullE2EParallelMiscBucketName,
 		"Mv":                           fullE2EParallelMiscBucketName,
-		"Pause":                        fullE2EParallelMiscBucketName,
 		"RecycleBin":                   fullE2EParallelMiscBucketName,
 		"Resume":                       fullE2EParallelMiscBucketName,
 		"SharedRead":                   fullE2EParallelMiscBucketName,

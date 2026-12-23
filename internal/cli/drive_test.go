@@ -244,6 +244,7 @@ func TestPrintDriveListText_EmptyBothSections(t *testing.T) {
 	var buf bytes.Buffer
 	require.NoError(t, printDriveListText(&buf, nil, nil, nil, nil))
 	assert.Contains(t, buf.String(), "No drives configured")
+	assert.Contains(t, buf.String(), "onedrive-go login", "the message says how to begin")
 }
 
 // Validates: R-3.3.2
