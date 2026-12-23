@@ -216,7 +216,8 @@ func TestRefresh_MissingFileIsSignInRequiredAndFileStaysAbsent(t *testing.T) {
 	ts.saver.mu.Unlock()
 	ts.saver.failing.Store(true)
 
-	require.NoError(t, Logout(t.Context(), path, slog.New(slog.DiscardHandler)))
+	_, logoutErr := Logout(t.Context(), path, slog.New(slog.DiscardHandler))
+	require.NoError(t, logoutErr)
 
 	_, err := ts.Token(t.Context())
 	require.ErrorIs(t, err, ErrNotLoggedIn)

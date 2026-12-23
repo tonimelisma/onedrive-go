@@ -174,6 +174,28 @@ func TestLogout_ACanonicalIDSelectorRemovesOnlyThatAccount(t *testing.T) {
 	}
 }
 
+// Logout says that it removed a saved login only when there was one. An
+// account whose login file is gone still loses its drives' settings.
+//
+// Validates: R-3.1.3
+func TestLogout_SaysWhenThereWasNoSavedLoginToRemove(t *testing.T) {
+	personal := driveid.MustCanonicalID("personal:two-accounts@example.com")
+	business := driveid.MustCanonicalID("business:two-accounts@example.com")
+	cfgPath := sharedAddressLogoutFixture(t, personal, business)
+	require.NoError(t, os.Remove(config.DriveTokenPath(personal)))
+
+	var out bytes.Buffer
+	cc := newCommandContext(&out, cfgPath)
+	cc.Flags.Account = personal.String()
+	require.NoError(t, runLogoutWithContext(t.Context(), cc, false))
+
+	assert.Contains(t, out.String(), "Token already removed for "+personal.Email())
+	assert.NotContains(t, out.String(), "Token removed for")
+	cfg, err := config.LoadOrDefault(cfgPath, slog.New(slog.DiscardHandler))
+	require.NoError(t, err)
+	assert.NotContains(t, cfg.Drives, personal)
+}
+
 // An account the catalog does not hold is still not the other account at its
 // address: logout with its ID, --purge included, leaves the other account's
 // token, drive section and sync database alone.
