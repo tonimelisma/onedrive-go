@@ -3,6 +3,7 @@ package devtool
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"go/parser"
 	"go/token"
 	"os"
@@ -82,10 +83,9 @@ func TestRunTestConventionsRefusesALiteralWaitBound(t *testing.T) {
 	violations, err := findTestConventionViolations(repoRoot)
 	require.NoError(t, err)
 
-	got := map[int]string{}
+	got := map[string]string{}
 	for _, violation := range violations {
-		assert.Equal(t, "internal/sync/waits_test.go", violation.Path, "only the sync test file is read")
-		got[violation.Line] = violation.Message
+		got[violation.Location] = violation.Detail
 	}
 	want := map[int]string{
 		19: "time.After",
@@ -96,7 +96,7 @@ func TestRunTestConventionsRefusesALiteralWaitBound(t *testing.T) {
 	}
 	require.Len(t, got, len(want), "%v", got)
 	for line, call := range want {
-		assert.Contains(t, got[line], call+" waits on a literal duration", "line %d", line)
+		assert.Contains(t, got[fmt.Sprintf("internal/sync/waits_test.go:%d", line)], call+" waits on a literal duration", "line %d", line)
 	}
 
 	err = runTestConventions(context.Background(), &fakeRunner{}, repoRoot, nil, &bytes.Buffer{}, &bytes.Buffer{})

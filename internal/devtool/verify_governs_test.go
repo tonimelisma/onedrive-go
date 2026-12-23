@@ -273,7 +273,7 @@ func TestSpecGoverns_ChecksOnlyTheRoutingTableRows(t *testing.T) {
 func TestSpecGoverns_ReadsTheRealGuidesRoutingTable(t *testing.T) {
 	t.Parallel()
 
-	guide, err := readFile(filepath.Join(repoRootFromDevtoolPackage(t), routingTableDoc))
+	guide, err := readFile(filepath.Join(repoRootForTest(t), routingTableDoc))
 	require.NoError(t, err)
 
 	rows := routingTableRows(string(guide))

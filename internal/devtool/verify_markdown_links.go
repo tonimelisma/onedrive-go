@@ -50,17 +50,8 @@ type markdownLine struct {
 func findMarkdownLinkViolations(repoRoot string) ([]checkViolation, error) {
 	files := map[string][]markdownLine{}
 	var order []string
-	err := filepath.WalkDir(repoRoot, func(path string, d os.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		if d.IsDir() {
-			if skipRepositoryRuleDir(d.Name()) {
-				return filepath.SkipDir
-			}
-			return nil
-		}
-		if !strings.HasSuffix(d.Name(), ".md") {
+	err := walkRepositoryFiles(repoRoot, func(path, rel string) error {
+		if !strings.HasSuffix(filepath.Base(rel), ".md") {
 			return nil
 		}
 		content, err := os.ReadFile(path) //nolint:gosec // repo-relative verifier input

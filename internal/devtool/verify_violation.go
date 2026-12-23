@@ -2,6 +2,7 @@ package devtool
 
 import (
 	"fmt"
+	"go/token"
 	"io"
 	"strings"
 )
@@ -11,6 +12,11 @@ import (
 type checkViolation struct {
 	Location string
 	Detail   string
+}
+
+// sourceLocation is a finding's place in a Go file, as path:line.
+func sourceLocation(fset *token.FileSet, rel string, pos token.Pos) string {
+	return fmt.Sprintf("%s:%d", rel, fset.Position(pos).Line)
 }
 
 // runViolationCheck is the shape every repo-invariant check shares: announce

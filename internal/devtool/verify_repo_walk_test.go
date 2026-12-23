@@ -94,14 +94,14 @@ func TestRepositoryRuleWalksSkipTheSameFolders(t *testing.T) {
 	require.NoError(t, err)
 	require.NotEmpty(t, boundary)
 	for _, violation := range boundary {
-		assert.True(t, inRead(violation.Path), "output boundaries read %s", violation.Path)
+		assert.True(t, inRead(violation.Location), "output boundaries read %s", violation.Location)
 	}
 
 	conventions, err := findTestConventionViolations(root)
 	require.NoError(t, err)
 	require.NotEmpty(t, conventions)
 	for _, violation := range conventions {
-		assert.True(t, inRead(violation.Path), "test conventions read %s", violation.Path)
+		assert.True(t, inRead(violation.Location), "test conventions read %s", violation.Location)
 	}
 
 	labels, err := findUndefinedLabelViolations(root)

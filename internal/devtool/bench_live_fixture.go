@@ -56,7 +56,7 @@ func (s *benchBidirectionalScenarioState) prepareRemoteFixture(ctx context.Conte
 		return fmt.Errorf("prepare the remote fixture: %w", err)
 	}
 	s.setupRuntime = &runtime
-	live := runtime.asLiveRuntime()
+	live := runtime.benchLiveCommandRuntime
 
 	if resetErr := resetBenchRemoteScope(ctx, subject, live, benchRemoteRoot); resetErr != nil {
 		return fmt.Errorf("prepare the remote fixture: %w", resetErr)
@@ -104,7 +104,7 @@ func (s *benchBidirectionalScenarioState) cleanup(ctx context.Context, subject p
 	if s.setupRuntime != nil {
 		cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), benchRemoteCleanupTimeout)
 		defer cancel()
-		if err := resetBenchRemoteScope(cleanupCtx, subject, s.setupRuntime.asLiveRuntime(), benchRemoteRoot); err != nil {
+		if err := resetBenchRemoteScope(cleanupCtx, subject, s.setupRuntime.benchLiveCommandRuntime, benchRemoteRoot); err != nil {
 			remoteErr = fmt.Errorf("remove the benchmark's remote folder: %w", err)
 		}
 	}

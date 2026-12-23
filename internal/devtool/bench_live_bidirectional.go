@@ -82,12 +82,9 @@ type benchBidirectionalScenarioState struct {
 }
 
 type benchBidirectionalRuntime struct {
-	rootDir         string
+	benchLiveCommandRuntime
 	syncDir         string
-	configPath      string
 	logPath         string
-	driveID         string
-	env             []string
 	remoteScopePath string
 }
 
@@ -563,7 +560,7 @@ func (s *benchBidirectionalScenarioState) resetRemoteSlotForBaseline(
 		return fmt.Errorf("remote fixture slot %s has no golden fixture path", s.fixtureSlot)
 	}
 
-	liveRuntime := runtime.asLiveRuntime()
+	liveRuntime := runtime.benchLiveCommandRuntime
 	if err := waitForBenchRemoteScopeVisible(ctx, subject, liveRuntime, goldenRemoteScopePath); err != nil {
 		return fmt.Errorf("golden remote fixture %s is not visible: %w", goldenRemoteScopePath, err)
 	}
@@ -595,7 +592,7 @@ func (s *benchBidirectionalScenarioState) ensureRemoteSlotReadyForBaseline(
 	subject preparedBenchSubject,
 	runtime *benchBidirectionalRuntime,
 ) error {
-	if err := waitForBenchRemoteScopeVisible(ctx, subject, runtime.asLiveRuntime(), runtime.remoteScopePath); err != nil {
+	if err := waitForBenchRemoteScopeVisible(ctx, subject, runtime.benchLiveCommandRuntime, runtime.remoteScopePath); err != nil {
 		return fmt.Errorf("remote fixture slot %s is not visible: %w", s.fixtureSlot, err)
 	}
 
@@ -701,27 +698,13 @@ func createBenchBidirectionalRuntime(
 	)
 
 	return benchBidirectionalRuntime{
-		rootDir:         runtimeRoot,
+		benchLiveCommandRuntime: benchLiveCommandRuntime{
+			rootDir: runtimeRoot, configPath: configPath, driveID: driveID, env: env,
+		},
 		syncDir:         syncDir,
-		configPath:      configPath,
 		logPath:         logPath,
-		driveID:         driveID,
-		env:             env,
 		remoteScopePath: remoteScopePath,
 	}, nil
-}
-
-func (r *benchBidirectionalRuntime) commandSpec(args ...string) benchCommandSpec {
-	return r.asLiveRuntime().commandSpec(args...)
-}
-
-func (r *benchBidirectionalRuntime) asLiveRuntime() benchLiveCommandRuntime {
-	return benchLiveCommandRuntime{
-		rootDir:    r.rootDir,
-		configPath: r.configPath,
-		driveID:    r.driveID,
-		env:        r.env,
-	}
 }
 
 func applyBenchLocalMutations(scopeRoot string, mutations benchBidirectionalSideMutations) error {

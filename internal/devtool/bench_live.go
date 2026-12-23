@@ -278,7 +278,7 @@ func tailString(value string, limit int) string {
 	return benchExcerptCutMark + value[len(value)-(limit-len(benchExcerptCutMark)):]
 }
 
-// benchExcerptCutMark marks an excerpt cut at its start.
+// benchExcerptCutMark marks where an excerpt was cut.
 const benchExcerptCutMark = "..."
 
 // validateBenchAllowlist refuses a live benchmark drive the test-account

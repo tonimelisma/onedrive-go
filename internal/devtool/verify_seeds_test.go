@@ -274,7 +274,7 @@ func testsHandingTheWriterTheirT(files []*ast.File) []string {
 func syncTreeSources(t *testing.T) []string {
 	t.Helper()
 
-	root := filepath.Join(repoRootFromDevtoolPackage(t), "internal", "sync")
+	root := filepath.Join(repoRootForTest(t), "internal", "sync")
 	fixtures := filepath.Join(root, "internal", "syncfixture")
 	var paths []string
 	err := filepath.WalkDir(root, func(path string, entry fs.DirEntry, walkErr error) error {
@@ -312,7 +312,7 @@ func parseSyncTestFiles(t *testing.T) []*ast.File {
 func parsePackageTestFiles(t *testing.T, pkg string) []*ast.File {
 	t.Helper()
 
-	paths, err := filepath.Glob(filepath.Join(repoRootFromDevtoolPackage(t), filepath.FromSlash(pkg), "*_test.go"))
+	paths, err := filepath.Glob(filepath.Join(repoRootForTest(t), filepath.FromSlash(pkg), "*_test.go"))
 	require.NoError(t, err)
 
 	return parseGoFiles(t, paths)

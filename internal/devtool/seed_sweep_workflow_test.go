@@ -19,7 +19,7 @@ func TestSeedSweepWorkflowComparesTheBranchWithMain(t *testing.T) {
 	t.Parallel()
 
 	const path = workflowDir + "/seed-sweep.yml"
-	data, err := readFile(filepath.Join(repoRootFromDevtoolPackage(t), path))
+	data, err := readFile(filepath.Join(repoRootForTest(t), path))
 	require.NoError(t, err)
 	workflow := string(data)
 
@@ -34,7 +34,7 @@ func TestSeedSweepWorkflowComparesTheBranchWithMain(t *testing.T) {
 	assert.Contains(t, workflow, `run: bash scripts/seed-sweep.sh search "${SIDE}" "${SHARD}" "${START}" "${NAMED}"`)
 	assert.Contains(t, workflow, `run: bash scripts/seed-sweep.sh compare "${NAMED}"`)
 
-	data, err = readFile(filepath.Join(repoRootFromDevtoolPackage(t), seedSweepScript))
+	data, err = readFile(filepath.Join(repoRootForTest(t), seedSweepScript))
 	require.NoError(t, err)
 	script := string(data)
 	for _, family := range seededFamilies() {
@@ -65,7 +65,7 @@ func runSeedSweepScript(t *testing.T, dir, output string, status int, args ...st
 	//nolint:gosec // The stand-in must be executable.
 	require.NoError(t, os.WriteFile(filepath.Join(bin, "wc"), []byte(stub), 0o700))
 
-	script := filepath.Join(repoRootFromDevtoolPackage(t), seedSweepScript)
+	script := filepath.Join(repoRootForTest(t), seedSweepScript)
 	cmd := exec.CommandContext(t.Context(), "bash", append([]string{script}, args...)...) //nolint:gosec // the repository's own script under a fixed interpreter
 	cmd.Dir = dir
 	cmd.Env = append(os.Environ(), "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"), "GITHUB_STEP_SUMMARY=")

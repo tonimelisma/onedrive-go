@@ -81,18 +81,6 @@ type LiveTestConfig struct {
 	DefaultedFixtureVariables []string
 }
 
-// LoadDotEnvFile reads KEY=VALUE pairs from a .env file at the given path
-// into the process environment, through localpath, by liveenv's rule: the
-// one .env reader of the live suites and the live benchmark. A missing file
-// is not an error, and a variable already set wins over the file.
-func LoadDotEnvFile(envPath string) error {
-	if err := liveenv.LoadDotEnvFile(openLocalFile, envPath); err != nil {
-		return fmt.Errorf("loading %s: %w", filepath.Base(envPath), err)
-	}
-
-	return nil
-}
-
 // openLocalFile is liveenv's file capability over localpath.
 func openLocalFile(path string) (io.ReadCloser, error) {
 	f, err := localpath.Open(path)
@@ -103,16 +91,10 @@ func openLocalFile(path string) (io.ReadCloser, error) {
 	return f, nil
 }
 
-// LoadDotEnv is LoadDotEnvFile for a test harness: it exits the process when
-// the file cannot be read.
-func LoadDotEnv(envPath string) {
-	exitOnTestEnvError(LoadDotEnvFile(envPath))
-}
-
-// LoadTestEnvFiles loads the live-test environment files in repo precedence
+// loadTestEnvFiles loads the live-test environment files in repo precedence
 // order. Exported process env wins over both files. Root .env overrides
 // durable fixture defaults from .testdata/fixtures.env.
-func LoadTestEnvFiles(moduleRoot string) error {
+func loadTestEnvFiles(moduleRoot string) error {
 	if err := liveenv.LoadEnvFiles(openLocalFile, moduleRoot); err != nil {
 		return fmt.Errorf("load test env files: %w", err)
 	}
@@ -120,26 +102,11 @@ func LoadTestEnvFiles(moduleRoot string) error {
 	return nil
 }
 
-// LoadTestEnv is LoadTestEnvFiles for a test harness: it exits the process
-// when a file cannot be read.
-func LoadTestEnv(moduleRoot string) {
-	exitOnTestEnvError(LoadTestEnvFiles(moduleRoot))
-}
-
-// exitOnTestEnvError ends a test harness that cannot load its environment.
-func exitOnTestEnvError(err error) {
-	if err == nil {
-		return
-	}
-	fmt.Fprintf(os.Stderr, "FATAL: load test environment: %s\n", pathlessError(err))
-	os.Exit(1)
-}
-
 // LoadLiveTestConfig loads the live-test env files and returns a typed view of
 // the resulting configuration. Optional shared-folder fixtures are validated as
 // real shared selectors up front so E2E code does not re-parse raw env vars.
 func LoadLiveTestConfig(moduleRoot string) (LiveTestConfig, error) {
-	if err := LoadTestEnvFiles(moduleRoot); err != nil {
+	if err := loadTestEnvFiles(moduleRoot); err != nil {
 		return LiveTestConfig{}, fmt.Errorf("load live test config: %w", err)
 	}
 

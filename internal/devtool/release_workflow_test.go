@@ -68,7 +68,7 @@ func (r *releaseRepo) commit(message string, series string) string {
 func (r *releaseRepo) version(commit string) (map[string]string, string) {
 	r.t.Helper()
 
-	script := filepath.Join(repoRootFromDevtoolPackage(r.t), releaseVersionScript)
+	script := filepath.Join(repoRootForTest(r.t), releaseVersionScript)
 	cmd := exec.CommandContext(r.t.Context(), "bash", script, "refs/heads/main", commit) //nolint:gosec // the repository's own script under a fixed interpreter
 	cmd.Dir = r.dir
 	var stdout, stderr strings.Builder
@@ -232,7 +232,7 @@ case "$2" in
 esac
 `
 			require.NoError(t, os.WriteFile(filepath.Join(bin, "gh"), []byte(stub), 0o700)) //nolint:gosec // a test stub in the test's own temp dir
-			script := filepath.Join(repoRootFromDevtoolPackage(t), releaseTagScript)
+			script := filepath.Join(repoRootForTest(t), releaseTagScript)
 			cmd := exec.CommandContext(t.Context(), "bash", script, "owner/repo", "v0.1.18", "older") //nolint:gosec // the repository's own script under a fixed interpreter
 			cmd.Env = append(os.Environ(), "PATH="+bin+":"+os.Getenv("PATH"), "REFUSAL="+tc.refusal, "TIP="+tc.tip)
 			var stdout, stderr strings.Builder
@@ -275,7 +275,7 @@ grep -q '^paused = true$' "$XDG_CONFIG_HOME/onedrive-go/config.toml" || exit 65
 func runReleaseSmoke(t *testing.T, binary, version string) (string, error) {
 	t.Helper()
 
-	script := filepath.Join(repoRootFromDevtoolPackage(t), releaseSmokeScript)
+	script := filepath.Join(repoRootForTest(t), releaseSmokeScript)
 	cmd := exec.CommandContext(t.Context(), "bash", script, binary, version) //nolint:gosec // the repository's own script under a fixed interpreter
 	cmd.Env = append(os.Environ(), "RELEASE_SMOKE_SECONDS=1")
 	out, err := cmd.CombinedOutput()
@@ -314,7 +314,7 @@ func TestReleaseSmokeScript_HoldsTheVersionAndTheRunningWatch(t *testing.T) {
 func TestReleaseWorkflow_OnlyMainReleasesAndNothingRunsOnTags(t *testing.T) {
 	t.Parallel()
 
-	repoRoot := repoRootFromDevtoolPackage(t)
+	repoRoot := repoRootForTest(t)
 	files, err := workflowFiles(repoRoot)
 	require.NoError(t, err)
 	require.Contains(t, files, releaseWorkflowFile)

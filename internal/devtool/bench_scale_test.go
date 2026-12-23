@@ -15,7 +15,7 @@ import (
 // the printed line: a small tree goes through the real binary.
 func TestBenchScaleScenario_MeasuresThroughTheEnginesTest(t *testing.T) {
 	scenario := benchScaleScenario{phase: benchScalePhaseQuiet, files: 200}
-	prepared, err := scenario.prepare(t.Context(), benchScenarioPrepareRequest{RepoRoot: repoRootFromBenchTest(t)})
+	prepared, err := scenario.prepare(t.Context(), benchScenarioPrepareRequest{RepoRoot: repoRootForTest(t)})
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, prepared.cleanup()) })
 

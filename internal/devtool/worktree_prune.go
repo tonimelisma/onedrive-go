@@ -105,11 +105,10 @@ func PruneMergedWorktrees(ctx context.Context, runner commandRunner, opts Worktr
 		return fmt.Errorf("worktree prune-merged: fetch origin %s: %w", mainBranchName, err)
 	}
 
-	listing, err := runner.Output(ctx, opts.RepoRoot, os.Environ(), "git", "worktree", "list", "--porcelain")
+	worktrees, err := listGitWorktrees(ctx, runner, opts.RepoRoot)
 	if err != nil {
-		return fmt.Errorf("worktree prune-merged: list worktrees: %w", err)
+		return fmt.Errorf("worktree prune-merged: %w", err)
 	}
-	worktrees := parseGitWorktreePorcelain(string(listing), opts.RepoRoot)
 	if len(worktrees) == 0 {
 		return errors.New("worktree prune-merged: git listed no worktrees")
 	}

@@ -311,20 +311,8 @@ func criterionText(lines []string) string {
 func collectValidatesRefs(repoRoot string) ([]requirementRef, error) {
 	var refs []requirementRef
 
-	err := filepath.WalkDir(repoRoot, func(path string, d os.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-
-		if d.IsDir() {
-			if skipRepositoryRuleDir(d.Name()) {
-				return filepath.SkipDir
-			}
-
-			return nil
-		}
-
-		if !strings.HasSuffix(d.Name(), ".go") || isRequirementRuleOwnFile(d.Name()) {
+	err := walkRepositoryFiles(repoRoot, func(path, rel string) error {
+		if !strings.HasSuffix(filepath.Base(rel), ".go") || isRequirementRuleOwnFile(filepath.Base(rel)) {
 			return nil
 		}
 

@@ -232,7 +232,7 @@ func TestCIWorkflowJobNeedsReadsEveryForm(t *testing.T) {
 func TestCIRaceJobRunsOnEveryPushInsideTheAggregate(t *testing.T) {
 	t.Parallel()
 
-	jobs, err := readCIWorkflowJobs(repoRootFromDevtoolPackage(t))
+	jobs, err := readCIWorkflowJobs(repoRootForTest(t))
 	require.NoError(t, err)
 	byName := map[string]ciWorkflowJob{}
 	for _, job := range jobs {
@@ -292,7 +292,7 @@ func TestCIRaceJobRunsOnEveryPushInsideTheAggregate(t *testing.T) {
 func TestCISeedsJobRunsOnTheScheduleAndOnDispatchOnly(t *testing.T) {
 	t.Parallel()
 
-	jobs, err := readCIWorkflowJobs(repoRootFromDevtoolPackage(t))
+	jobs, err := readCIWorkflowJobs(repoRootForTest(t))
 	require.NoError(t, err)
 	index := slices.IndexFunc(jobs, func(job ciWorkflowJob) bool { return job.name == nightlySeedsJob })
 	require.GreaterOrEqual(t, index, 0, "ci.yml has no %s job", nightlySeedsJob)
@@ -379,7 +379,7 @@ const ciLiveEnvironment = "    environment: live"
 func TestCIWorkflowSetsNoTestDriveInJobEnv(t *testing.T) {
 	t.Parallel()
 
-	data, err := os.ReadFile(filepath.Join(repoRootFromDevtoolPackage(t), ciWorkflowPath))
+	data, err := os.ReadFile(filepath.Join(repoRootForTest(t), ciWorkflowPath))
 	require.NoError(t, err)
 	workflow := string(data)
 	assert.Empty(t, ciDriveExposures(workflow))
@@ -668,7 +668,7 @@ func ciMaskingStepInputExposures(job string, step []string, secrets map[string]s
 func TestCIRedactScript_RedactsEverySpellingOrFails(t *testing.T) {
 	t.Parallel()
 
-	script := filepath.Join(repoRootFromDevtoolPackage(t), ciRedactScript)
+	script := filepath.Join(repoRootForTest(t), ciRedactScript)
 	redact := func(runnerTemp, dir string) (string, error) {
 		cmd := exec.CommandContext(t.Context(), "bash", script, dir) //nolint:gosec // the repository's own script under a fixed interpreter
 		cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "RUNNER_TEMP=" + runnerTemp}
@@ -756,7 +756,7 @@ func TestCIMaskScript_MasksEverySpellingAndExportsTheNames(t *testing.T) {
 
 	list, err := readFile(filepath.Join(dir, ciTestMasksFile))
 	require.NoError(t, err)
-	assert.ElementsMatch(t, sortedSetKeys(masked), strings.Split(strings.TrimSpace(string(list)), "\n"))
+	assert.ElementsMatch(t, slices.Sorted(maps.Keys(masked)), strings.Split(strings.TrimSpace(string(list)), "\n"))
 
 	assert.ElementsMatch(t, []string{
 		"ONEDRIVE_TEST_DRIVE=" + first,
@@ -881,7 +881,7 @@ func ciMaskScriptCommand(t *testing.T, runnerTemp, githubEnv string, vault, vars
 	require.NoError(t, os.MkdirAll(secrets, 0o750))
 	require.NoError(t, os.WriteFile(filepath.Join(bin, "curl"), []byte(ciFakeCurl), 0o700)) //nolint:gosec // an executable stand-in the test runs
 
-	script := filepath.Join(repoRootFromDevtoolPackage(t), ciMaskScript)
+	script := filepath.Join(repoRootForTest(t), ciMaskScript)
 	env := []string{
 		"PATH=" + bin + string(os.PathListSeparator) + os.Getenv("PATH"),
 		"RUNNER_TEMP=" + runnerTemp, "GITHUB_ENV=" + githubEnv,
@@ -1033,7 +1033,7 @@ func TestCIKeyVaultScript_DownloadsAndUploadsSecrets(t *testing.T) {
 	const token = "token one\twith a tab\n"
 	require.NoError(t, os.WriteFile(filepath.Join(vault, "cache"), []byte(token), 0o600))
 
-	script := filepath.Join(repoRootFromDevtoolPackage(t), "scripts", "ci-keyvault.sh")
+	script := filepath.Join(repoRootForTest(t), "scripts", "ci-keyvault.sh")
 	run := func(args ...string) (string, error) {
 		cmd := exec.CommandContext(t.Context(), "bash", append([]string{script}, args...)...) //nolint:gosec // the repository's own script under a fixed interpreter
 		cmd.Env = []string{
@@ -1081,7 +1081,7 @@ func TestCIKeyVaultScript_DownloadsAndUploadsSecrets(t *testing.T) {
 func TestCISlowJobsSkipATreeAnEarlierRunPassed(t *testing.T) {
 	t.Parallel()
 
-	jobs, err := readCIWorkflowJobs(repoRootFromDevtoolPackage(t))
+	jobs, err := readCIWorkflowJobs(repoRootForTest(t))
 	require.NoError(t, err)
 	byName := map[string]ciWorkflowJob{}
 	for _, job := range jobs {

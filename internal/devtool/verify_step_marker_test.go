@@ -189,7 +189,7 @@ func uniqueStepNames(names []verifyStepName) map[verifyStepName]bool {
 func declaredVerifyStepNames(t *testing.T) []verifyStepName {
 	t.Helper()
 
-	dir := filepath.Join(repoRootFromDevtoolPackage(t), "internal", "devtool")
+	dir := filepath.Join(repoRootForTest(t), "internal", "devtool")
 	entries, err := os.ReadDir(dir)
 	require.NoError(t, err)
 	fset := token.NewFileSet()

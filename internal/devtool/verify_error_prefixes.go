@@ -5,7 +5,6 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
-	"io/fs"
 	"path/filepath"
 	"regexp"
 	"strconv"
@@ -20,16 +19,16 @@ var errorPrefixPattern = regexp.MustCompile(`^([a-z][a-z0-9]*): `)
 // the repository's packages: an error leads with its own package's name or
 // with none, so a failure never reads as another package's (CLAUDE.md: error
 // prefixes name the current package). Tests may quote any text.
-func findErrorPrefixViolations(repoRoot string) ([]sourceViolation, error) {
+func findErrorPrefixViolations(repoRoot string) ([]checkViolation, error) {
 	packages, err := repositoryPackageNames(repoRoot)
 	if err != nil {
 		return nil, err
 	}
 
-	var violations []sourceViolation
+	var violations []checkViolation
 	fset := token.NewFileSet()
-	walkErr := walkRepositoryGoFiles(repoRoot, func(path, rel string) error {
-		if strings.HasSuffix(rel, "_test.go") {
+	walkErr := walkRepositoryFiles(repoRoot, func(path, rel string) error {
+		if !strings.HasSuffix(rel, ".go") || strings.HasSuffix(rel, "_test.go") {
 			return nil
 		}
 		file, parseErr := parser.ParseFile(fset, path, nil, parser.SkipObjectResolution)
@@ -55,10 +54,9 @@ func findErrorPrefixViolations(repoRoot string) ([]sourceViolation, error) {
 			if len(m) < 2 || m[1] == own || !packages[m[1]] {
 				return true
 			}
-			violations = append(violations, sourceViolation{
-				Path: rel,
-				Line: fset.Position(call.Pos()).Line,
-				Message: fmt.Sprintf("error message leads with %q, another package's name; lead with %q or with no package name",
+			violations = append(violations, checkViolation{
+				Location: sourceLocation(fset, rel, call.Pos()),
+				Detail: fmt.Sprintf("error message leads with %q, another package's name; lead with %q or with no package name",
 					m[1]+":", own+":"),
 			})
 
@@ -103,9 +101,9 @@ func isErrorConstructor(imports map[string]string, call *ast.CallExpr) bool {
 func repositoryPackageNames(repoRoot string) (map[string]bool, error) {
 	names := map[string]bool{}
 	seen := map[string]bool{}
-	err := walkRepositoryGoFiles(repoRoot, func(path, rel string) error {
+	err := walkRepositoryFiles(repoRoot, func(path, rel string) error {
 		dir := filepath.Dir(rel)
-		if seen[dir] || strings.HasSuffix(rel, "_test.go") {
+		if seen[dir] || !strings.HasSuffix(rel, ".go") || strings.HasSuffix(rel, "_test.go") {
 			return nil
 		}
 		seen[dir] = true
@@ -122,35 +120,4 @@ func repositoryPackageNames(repoRoot string) (map[string]bool, error) {
 	}
 
 	return names, nil
-}
-
-// walkRepositoryGoFiles calls visit for each Go file the repository rules
-// read, with its path and its slash-separated path relative to repoRoot.
-func walkRepositoryGoFiles(repoRoot string, visit func(path, rel string) error) error {
-	err := filepath.WalkDir(repoRoot, func(path string, entry fs.DirEntry, err error) error {
-		if err != nil {
-			return fmt.Errorf("walk %s: %w", path, err)
-		}
-		if entry.IsDir() {
-			if path != repoRoot && skipRepositoryRuleDir(entry.Name()) {
-				return filepath.SkipDir
-			}
-
-			return nil
-		}
-		if !strings.HasSuffix(path, ".go") {
-			return nil
-		}
-		rel, relErr := filepath.Rel(repoRoot, path)
-		if relErr != nil {
-			return fmt.Errorf("relativize %s: %w", path, relErr)
-		}
-
-		return visit(path, filepath.ToSlash(rel))
-	})
-	if err != nil {
-		return fmt.Errorf("walk %s: %w", repoRoot, err)
-	}
-
-	return nil
 }

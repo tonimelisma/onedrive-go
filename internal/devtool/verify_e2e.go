@@ -596,25 +596,17 @@ func runE2EFull(
 	runner commandRunner,
 	repoRoot string,
 	env []string,
-	logDir string,
 	buckets []fullE2EBucketSpec,
 	collector *verifySummaryCollector,
 	stdout, stderr io.Writer,
 	classifyLiveQuirks bool,
 ) error {
-	if logDir == "" {
-		logDir = filepath.Join(os.TempDir(), "e2e-debug-logs")
-	}
-
-	fullEnv := append([]string{}, env...)
-	fullEnv = append(fullEnv, "E2E_LOG_DIR="+logDir)
-
-	if err := runE2EPreflightFull(ctx, runner, repoRoot, fullEnv, collector, stdout, stderr); err != nil {
+	if err := runE2EPreflightFull(ctx, runner, repoRoot, env, collector, stdout, stderr); err != nil {
 		collector.recordBucketsNotRun(buckets, "full fixture preflight failed")
 		return err
 	}
 
-	bucketEnv := append([]string{}, fullEnv...)
+	bucketEnv := append([]string{}, env...)
 	bucketEnv = append(bucketEnv, e2eSkipSuiteScrubEnvVar+"=1")
 
 	// Every bucket runs whatever an earlier one returned: a failure in one

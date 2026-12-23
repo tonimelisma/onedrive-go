@@ -28,8 +28,9 @@ func TestResetRemoteSlotForBaselineCopiesGoldenEverySample(t *testing.T) {
 		fixtureSlot: "slot-00",
 	}
 	runtime := &benchBidirectionalRuntime{
-		configPath:      "config.toml",
-		driveID:         "personal:user@example.com",
+		benchLiveCommandRuntime: benchLiveCommandRuntime{
+			configPath: "config.toml", driveID: "personal:user@example.com",
+		},
 		remoteScopePath: "/onedrive-go-e2e-bench/work/test/slot-00",
 	}
 

@@ -143,7 +143,7 @@ func TestRunVerifyLintRunsTheNamedLintPass(t *testing.T) {
 func TestCILintJobRunsEveryLintPass(t *testing.T) {
 	t.Parallel()
 
-	jobs, err := readCIWorkflowJobs(repoRootFromDevtoolPackage(t))
+	jobs, err := readCIWorkflowJobs(repoRootForTest(t))
 	require.NoError(t, err)
 	var lintJob *ciWorkflowJob
 	for i := range jobs {

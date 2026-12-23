@@ -222,7 +222,7 @@ func TestE2ETestFamilyIsTheNameUpToTheNextUnderscore(t *testing.T) {
 func TestFullE2EExecutionManifestCoversTaggedTestsExactlyOnce(t *testing.T) {
 	t.Parallel()
 
-	repoRoot := repoRootFromDevtoolPackage(t)
+	repoRoot := repoRootForTest(t)
 	tests, err := discoverE2ETests(repoRoot, e2eTierFull)
 	require.NoError(t, err)
 	require.NotEmpty(t, tests)
@@ -277,7 +277,7 @@ func TestFullE2EBucketsRefuseATestNoFamilyPlaces(t *testing.T) {
 func TestFullE2EFamilyTableNamesOnlyFamiliesTheSuiteUses(t *testing.T) {
 	t.Parallel()
 
-	repoRoot := repoRootFromDevtoolPackage(t)
+	repoRoot := repoRootForTest(t)
 	tests, err := discoverE2ETests(repoRoot, e2eTierFull)
 	require.NoError(t, err)
 	used := map[string]bool{}
@@ -458,7 +458,7 @@ func TestDiscoverFullE2EBucketsRefusesAFuzzTargetOrAnExample(t *testing.T) {
 func TestFastE2ELiveTestsAreTheAllowList(t *testing.T) {
 	t.Parallel()
 
-	tests, err := discoverE2ETests(repoRootFromDevtoolPackage(t), e2eTierFast)
+	tests, err := discoverE2ETests(repoRootForTest(t), e2eTierFast)
 	require.NoError(t, err)
 	require.NoError(t, fastE2ELiveTestsMatchTheAllowList(tests))
 }

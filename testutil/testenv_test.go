@@ -13,21 +13,6 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/localpath"
 )
 
-func TestLoadDotEnv(t *testing.T) {
-	dir := t.TempDir()
-	envPath := filepath.Join(dir, ".env")
-
-	require.NoError(t, os.WriteFile(envPath, []byte("FROM_FILE=loaded\n"), 0o600))
-
-	LoadDotEnv(envPath)
-
-	assert.Equal(t, "loaded", os.Getenv("FROM_FILE"))
-}
-
-func TestLoadDotEnv_MissingFile(t *testing.T) {
-	LoadDotEnv(filepath.Join(t.TempDir(), ".missing"))
-}
-
 func TestLoadTestEnv(t *testing.T) {
 	moduleRoot := t.TempDir()
 	fixturesDir := filepath.Join(moduleRoot, ".testdata")
@@ -35,7 +20,7 @@ func TestLoadTestEnv(t *testing.T) {
 	require.NoError(t, os.WriteFile(filepath.Join(moduleRoot, ".env"), []byte("FROM_ENV=env\n"), 0o600))
 	require.NoError(t, os.WriteFile(filepath.Join(fixturesDir, "fixtures.env"), []byte("FROM_FIXTURE=fixture\n"), 0o600))
 
-	LoadTestEnv(moduleRoot)
+	require.NoError(t, loadTestEnvFiles(moduleRoot))
 
 	assert.Equal(t, "env", os.Getenv("FROM_ENV"))
 	assert.Equal(t, "fixture", os.Getenv("FROM_FIXTURE"))
@@ -50,7 +35,7 @@ func TestLoadTestEnv_Precedence(t *testing.T) {
 	t.Setenv("PRIORITY", "exported")
 	t.Setenv("EXPORTED_ONLY", "exported-only")
 
-	LoadTestEnv(moduleRoot)
+	require.NoError(t, loadTestEnvFiles(moduleRoot))
 
 	assert.Equal(t, "exported", os.Getenv("PRIORITY"))
 	assert.Equal(t, "env-only", os.Getenv("ENV_ONLY"))
@@ -62,7 +47,7 @@ func TestLoadTestEnv_MissingFixturesFile(t *testing.T) {
 	moduleRoot := t.TempDir()
 	require.NoError(t, os.WriteFile(filepath.Join(moduleRoot, ".env"), []byte("FROM_ENV=env\n"), 0o600))
 
-	LoadTestEnv(moduleRoot)
+	require.NoError(t, loadTestEnvFiles(moduleRoot))
 
 	assert.Equal(t, "env", os.Getenv("FROM_ENV"))
 }
@@ -245,20 +230,19 @@ func TestTestEnvDeclaresNoFixtureNameDefault(t *testing.T) {
 
 // Validates: R-6.10.27
 //
-// A .env file that cannot be read is an error the loader returns; a missing
-// one is not. Only the harness wrappers exit.
-func TestLoadDotEnvFile_ReturnsErrors(t *testing.T) {
-	require.NoError(t, LoadDotEnvFile(filepath.Join(t.TempDir(), ".missing")))
+// An environment file that cannot be read is an error the loader returns; a
+// missing one is not.
+func TestLoadTestEnvFiles_ReturnsErrors(t *testing.T) {
+	require.NoError(t, loadTestEnvFiles(t.TempDir()))
 
-	unreadable := filepath.Join(t.TempDir(), "dir-not-file")
-	require.NoError(t, os.MkdirAll(unreadable, 0o700))
-	err := LoadDotEnvFile(unreadable)
-	require.ErrorContains(t, err, unreadable)
+	unreadable := t.TempDir()
+	require.NoError(t, os.MkdirAll(filepath.Join(unreadable, ".env"), 0o700))
+	require.ErrorContains(t, loadTestEnvFiles(unreadable), unreadable)
 
 	t.Setenv("ONEDRIVE_TEST_ENV_FILE_KEY", "")
-	envPath := filepath.Join(t.TempDir(), ".env")
-	require.NoError(t, os.WriteFile(envPath, []byte("=no key\nONEDRIVE_TEST_ENV_FILE_KEY='set'\n"), 0o600))
-	require.NoError(t, LoadDotEnvFile(envPath))
+	moduleRoot := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(moduleRoot, ".env"), []byte("=no key\nONEDRIVE_TEST_ENV_FILE_KEY='set'\n"), 0o600))
+	require.NoError(t, loadTestEnvFiles(moduleRoot))
 	assert.Equal(t, "set", os.Getenv("ONEDRIVE_TEST_ENV_FILE_KEY"))
 }
 

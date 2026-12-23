@@ -7,8 +7,7 @@ import (
 	"go/parser"
 	"go/token"
 	"io"
-	"io/fs"
-	"path/filepath"
+	"path"
 	"strconv"
 	"strings"
 )
@@ -26,52 +25,29 @@ func runOutputBoundaries(
 	_ []string,
 	stdout, _ io.Writer,
 ) error {
-	if err := writeStatus(stdout, "==> output boundaries\n"); err != nil {
-		return fmt.Errorf("write status: %w", err)
-	}
-
-	violations, err := findOutputBoundaryViolations(repoRoot)
-	if err != nil {
-		return err
-	}
-	prefixViolations, err := findErrorPrefixViolations(repoRoot)
-	if err != nil {
-		return err
-	}
-	violations = append(violations, prefixViolations...)
-	if len(violations) == 0 {
-		return nil
-	}
-
-	return fmt.Errorf("output boundary check failed:\n%s", formatSourceViolations(violations))
-}
-
-func findOutputBoundaryViolations(repoRoot string) ([]sourceViolation, error) {
-	var violations []sourceViolation
-	fset := token.NewFileSet()
-
-	err := filepath.WalkDir(repoRoot, func(path string, entry fs.DirEntry, err error) error {
-		if err != nil {
-			return fmt.Errorf("walk %s: %w", path, err)
-		}
-
-		if entry.IsDir() {
-			if skipRepositoryRuleDir(entry.Name()) {
-				return filepath.SkipDir
+	return runViolationCheck(stdout, "output boundaries", "output boundary check failed",
+		func() ([]checkViolation, error) {
+			violations, err := findOutputBoundaryViolations(repoRoot)
+			if err != nil {
+				return nil, err
+			}
+			prefixes, err := findErrorPrefixViolations(repoRoot)
+			if err != nil {
+				return nil, err
 			}
 
-			return nil
-		}
+			return append(violations, prefixes...), nil
+		})
+}
 
+func findOutputBoundaryViolations(repoRoot string) ([]checkViolation, error) {
+	var violations []checkViolation
+	fset := token.NewFileSet()
+
+	err := walkRepositoryFiles(repoRoot, func(path, rel string) error {
 		if !strings.HasSuffix(path, ".go") {
 			return nil
 		}
-
-		rel, relErr := filepath.Rel(repoRoot, path)
-		if relErr != nil {
-			return fmt.Errorf("relativize %s: %w", path, relErr)
-		}
-		rel = filepath.ToSlash(rel)
 
 		if outputBoundaryFileAllowed(rel) {
 			return nil
@@ -85,10 +61,9 @@ func findOutputBoundaryViolations(repoRoot string) ([]sourceViolation, error) {
 		imports := importedPackageNames(file)
 		ast.Inspect(file, func(node ast.Node) bool {
 			if call, isCall := node.(*ast.CallExpr); isCall && isFlattenedErrorAttr(imports, call) {
-				violations = append(violations, sourceViolation{
-					Path:    rel,
-					Line:    fset.Position(call.Pos()).Line,
-					Message: flattenedErrorAttrMessage,
+				violations = append(violations, checkViolation{
+					Location: sourceLocation(fset, rel, call.Pos()),
+					Detail:   flattenedErrorAttrMessage,
 				})
 			}
 
@@ -119,6 +94,8 @@ func outputBoundaryFileAllowed(rel string) bool {
 	return rel == "internal/cli/root.go" || rel == "internal/cli/format.go"
 }
 
+// importedPackageNames is the import path behind each package name file uses:
+// an alias where one is given, and nothing for a blank or dot import.
 func importedPackageNames(file *ast.File) map[string]string {
 	imports := make(map[string]string, len(file.Imports))
 	for _, spec := range file.Imports {
@@ -127,7 +104,7 @@ func importedPackageNames(file *ast.File) map[string]string {
 			continue
 		}
 
-		name := filepath.Base(importPath)
+		name := path.Base(importPath)
 		if spec.Name != nil {
 			name = spec.Name.Name
 		}

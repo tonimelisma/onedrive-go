@@ -32,7 +32,7 @@ import (
 func TestStressRepeatedStepsDeclareEveryTestTheirRuleNames(t *testing.T) {
 	t.Parallel()
 
-	root := repoRootFromDevtoolPackage(t)
+	root := repoRootForTest(t)
 	steps := stressRepeatedSteps()
 	require.Len(t, steps, 2, "multisync, then the sync tree")
 	assert.Nil(t, steps[0].selection, "the multisync step runs every test of its package")

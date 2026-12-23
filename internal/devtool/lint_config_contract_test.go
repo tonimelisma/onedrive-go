@@ -30,6 +30,7 @@ const (
 	stdStreamLintMessage   = "write through the CLI-owned output and status writers"
 	logPrintLintMessage    = "use the CLI-owned logger"
 	fixedWaitLintMessage   = "prove an absence by waiting for the signal that the input was handled, never by a fixed wait"
+	testSeamLintMessage    = "a ForTest seam is for tests only"
 	globalRandLintMessage  = "draw from a random source the caller passes (retry.JitterSource), not the global math/rand source"
 )
 
@@ -125,6 +126,50 @@ func TestGolangciConfig_ForbidigoRefusesFixedWaitAbsenceAssertions(t *testing.T)
 
 	assert.Empty(t, lintExclusionsAdmitting(t, config, "forbidigo", forbidigoIssueText("assert.Never", fixedWaitLintMessage)),
 		"no exclusion exempts any file from the fixed-wait rule")
+}
+
+// Validates: R-6.10.17
+//
+// A test seam (a function whose name ends in ForTest) stands in product code
+// for the tests of another package. forbidigo refuses every use of one but
+// its own declaration, in a test, a *_test_seams.go file and a test-support
+// package excepted, and depguard refuses the import of a test-support
+// package, whose helpers call seams on the importer's behalf.
+func TestGolangciConfig_TestSeamsAndTestSupportServeTestsOnly(t *testing.T) {
+	t.Parallel()
+
+	config := golangciConfig(t)
+	assertLintReadsEveryFile(t, config, "forbidigo")
+	rule := forbidigoRule(t, config, testSeamLintMessage)
+	assert.Equal(t, "ForTest$", rule["pattern"])
+	assert.Equal(t, `^github\.com/tonimelisma/onedrive-go/`, rule["pkg"])
+	for path, exempt := range map[string]bool{
+		"internal/sync/engine_test.go":                       true,
+		"internal/sync/syncstore/store_test_seams.go":        true,
+		"internal/sync/internal/syncfixture/test_helpers.go": true,
+		"internal/sync/internal/syncstoretest/store.go":      true,
+		"internal/synctest/watcher.go":                       true,
+		"internal/sync/syncstore/store.go":                   false,
+		"internal/cli/sync.go":                               false,
+	} {
+		assert.Equal(t, exempt, forbidigoIssueExempt(t, config, path, "syncstore.NewStoreForTest", testSeamLintMessage), path)
+	}
+
+	assertLintReadsEveryFile(t, config, "depguard")
+	support := yamlValue(t, config, "linters", "settings", "depguard", "rules", "test-support-only-in-tests")
+	denied := []any{}
+	for _, entry := range yamlList(t, support, "deny") {
+		denied = append(denied, yamlValue(t, entry, "pkg"))
+	}
+	assert.ElementsMatch(t, []any{
+		repoModulePath + "/internal/sync/internal/syncfixture$",
+		repoModulePath + "/internal/sync/internal/syncstoretest$",
+		repoModulePath + "/internal/synctest$",
+		repoModulePath + "/internal/syncverify$",
+	}, denied)
+	files := yamlList(t, support, "files")
+	assert.Contains(t, files, "**/*.go")
+	assert.Contains(t, files, "!$test")
 }
 
 // Validates: R-6.10.35
@@ -360,7 +405,7 @@ func TestGolangciConfig_DepguardFilePatternsMatchAbsolutePaths(t *testing.T) {
 func TestGolangciConfig_DepguardPackagePatternsNameExistingPackages(t *testing.T) {
 	t.Parallel()
 
-	root := repoRootFromDevtoolPackage(t)
+	root := repoRootForTest(t)
 	checked := 0
 
 	for _, pattern := range depguardFilePatterns(golangciConfigLines(t)) {
@@ -412,7 +457,7 @@ func TestGolangciConfig_EverySyncTreePackageHasItsImportRule(t *testing.T) {
 		"internal/sync/internal/syncstoretest": {"syncdomain", "syncshortcut", "syncstore", "internal/syncfixture"},
 	}
 
-	root := repoRootFromDevtoolPackage(t)
+	root := repoRootForTest(t)
 	var dirs []string
 	err := filepath.WalkDir(filepath.Join(root, "internal", "sync"), func(path string, entry fs.DirEntry, walkErr error) error {
 		if walkErr != nil {
@@ -853,19 +898,10 @@ func yamlScalar(text string) string {
 func golangciConfigLines(t *testing.T) []string {
 	t.Helper()
 
-	root := repoRootFromDevtoolPackage(t)
+	root := repoRootForTest(t)
 	//nolint:gosec // reads a fixed repo-relative config path.
 	raw, err := os.ReadFile(filepath.Join(root, ".golangci.yml"))
 	require.NoError(t, err)
 
 	return strings.Split(string(raw), "\n")
-}
-
-func repoRootFromDevtoolPackage(t *testing.T) string {
-	t.Helper()
-
-	wd, err := os.Getwd()
-	require.NoError(t, err)
-
-	return filepath.Dir(filepath.Dir(wd))
 }

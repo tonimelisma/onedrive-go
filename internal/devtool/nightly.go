@@ -7,8 +7,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
-	"sort"
+	"slices"
 	"strings"
 	"time"
 )
@@ -277,7 +278,7 @@ func checkNightly(
 	}
 
 	results := make([]nightlyKeyResult, 0, len(failures))
-	for _, key := range sortedFailureKeys(failures) {
+	for _, key := range slices.Sorted(maps.Keys(failures)) {
 		result, resolveErr := resolveNightlyKey(ctx, runner, gh, repoRoot, key, failures[key], owner, run, now)
 		if resolveErr != nil {
 			return resolveErr
@@ -338,15 +339,6 @@ func unclaimedNightlyFailures(results []nightlyKeyResult) error {
 	}
 
 	return nil
-}
-
-func sortedFailureKeys(failures map[string][]string) []string {
-	keys := make([]string, 0, len(failures))
-	for key := range failures {
-		keys = append(keys, key)
-	}
-	sort.Strings(keys)
-	return keys
 }
 
 func formatNightlyCheck(
@@ -623,7 +615,7 @@ func pruneNightlyClaims(
 			return nil, nil, fmt.Errorf("close duplicate nightly claim issue #%d: %w", issue, closeErr)
 		}
 	}
-	for _, name := range sortedClaimKeys(claims) {
+	for _, name := range slices.Sorted(maps.Keys(claims)) {
 		current := claims[name]
 		if current.isStale() {
 			stale = append(stale, current.displayKey())
@@ -660,15 +652,6 @@ func pruneNightlyClaims(
 	return stale, kept, nil
 }
 
-func sortedClaimKeys(claims map[string]nightlyClaimEntry) []string {
-	keys := make([]string, 0, len(claims))
-	for key := range claims {
-		keys = append(keys, key)
-	}
-	sort.Strings(keys)
-	return keys
-}
-
 // releaseNightlyClaim gives up the claim owner holds on key. A stale claim
 // belongs to no current increment, so any branch may release it; it is named
 // by its key or by its issue, issue-<number>, as the check prints it.
@@ -689,7 +672,7 @@ func releaseNightlyClaim(
 	}
 	current, exists := claims[nightlyClaimName(key)]
 	if !exists {
-		for _, name := range sortedClaimKeys(claims) {
+		for _, name := range slices.Sorted(maps.Keys(claims)) {
 			if stale := claims[name]; stale.isStale() && stale.displayKey() == key {
 				current, exists = stale, true
 			}
@@ -715,7 +698,7 @@ func heldNightlyClaims(ctx context.Context, gh ghClient, repoRoot string, owner 
 		return nil, err
 	}
 	held := map[string]nightlyClaimEntry{}
-	for _, name := range sortedClaimKeys(claims) {
+	for _, name := range slices.Sorted(maps.Keys(claims)) {
 		current := claims[name]
 		if !current.isStale() && current.Claim.State == nightlyStateClaimed && current.Claim.Owner == owner {
 			held[current.Claim.Key] = current
@@ -735,7 +718,7 @@ func renewNightlyClaims(ctx context.Context, gh ghClient, repoRoot string, owner
 	}
 	renewed := []string{}
 	var lost []error
-	for _, key := range sortedClaimKeys(held) {
+	for _, key := range slices.Sorted(maps.Keys(held)) {
 		current := held[key]
 		next := current.Claim
 		next.At = now.UTC().Format(time.RFC3339)
@@ -769,7 +752,7 @@ func requireNightlyClaimsInPR(ctx context.Context, gh ghClient, repoRoot string,
 	}
 	missing := []string{}
 	seedKeys := []string{}
-	for _, key := range sortedClaimKeys(held) {
+	for _, key := range slices.Sorted(maps.Keys(held)) {
 		if !nightlyBodyNamesKey(pr.Body, key) {
 			missing = append(missing, key)
 		}
@@ -849,7 +832,7 @@ func markNightlyClaimsFixed(
 	if err != nil {
 		return err
 	}
-	for _, key := range sortedClaimKeys(held) {
+	for _, key := range slices.Sorted(maps.Keys(held)) {
 		current := held[key]
 		next := current.Claim
 		next.State = nightlyStateFixed
