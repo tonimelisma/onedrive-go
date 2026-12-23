@@ -56,8 +56,8 @@ const (
 // copyStatusOutcome reports whether a monitor status ends the poll, and the
 // error when it ended in failure. Every status other than the documented
 // in-progress ones ("failed", "deletePending", "deleteFailed", or one
-// Microsoft adds later) is terminal: polling it until the five-minute timeout only
-// delayed the failure (RCL-081).
+// Microsoft adds later) is terminal: polling it until the five-minute timeout would
+// only delay the failure.
 func copyStatusOutcome(status string) (bool, error) {
 	switch status {
 	case copyStatusCompleted:
@@ -70,8 +70,8 @@ func copyStatusOutcome(status string) (bool, error) {
 }
 
 // applySourceMtime gives the copy its source's modification time. A
-// server-side copy is stamped with the copy time, so a later sync saw every
-// copied file as changed (RCL-028). The copy itself already succeeded, so a
+// server-side copy is stamped with the copy time, so a later sync would see
+// every copied file as changed. The copy itself already succeeded, so a
 // failure here is a warning, not a failed command.
 func applySourceMtime(
 	ctx context.Context, cc *CLIContext, session *driveops.MountSession, source *graph.Item, copyID string,

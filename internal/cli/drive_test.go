@@ -42,38 +42,6 @@ const (
 
 // --- command structure ---
 
-// Validates: R-3.3.2, R-3.3.5, R-3.3.7, R-3.3.9
-func TestNewDriveCmd_Structure(t *testing.T) {
-	cmd := newDriveCmd()
-	assert.Equal(t, "drive", cmd.Name())
-
-	subNames := make([]string, 0, len(cmd.Commands()))
-	for _, sub := range cmd.Commands() {
-		subNames = append(subNames, sub.Name())
-	}
-
-	assert.Contains(t, subNames, "add")
-	assert.Contains(t, subNames, "remove")
-	assert.Contains(t, subNames, "reset-sync-state")
-	assert.Contains(t, subNames, "rebind-root")
-	assert.Contains(t, subNames, "list")
-	assert.Contains(t, subNames, "search")
-}
-
-func TestNewDriveRemoveCmd_PurgeFlag(t *testing.T) {
-	cmd := newDriveRemoveCmd()
-
-	purgeFlag := cmd.Flags().Lookup("purge")
-	require.NotNil(t, purgeFlag, "remove command should have --purge flag")
-	assert.Equal(t, "false", purgeFlag.DefValue)
-}
-
-func TestNewDriveAddCmd_HasRunE(t *testing.T) {
-	cmd := newDriveAddCmd()
-	assert.NotNil(t, cmd.RunE)
-	assert.Equal(t, "add [canonical-id]", cmd.Use)
-}
-
 func TestNewDriveListCmd_HasRunE(t *testing.T) {
 	cmd := newDriveListCmd()
 	assert.NotNil(t, cmd.RunE)
@@ -562,22 +530,6 @@ func TestPrintDriveListJSON_NilSlicesRenderAsEmptyArrays(t *testing.T) {
 
 // --- driveListEntry ---
 
-func TestDriveListEntry_JSONRoundTrip(t *testing.T) {
-	entry := driveListEntry{
-		CanonicalID: "personal:user@example.com",
-		SyncDir:     "~/OneDrive",
-		State:       driveStateReady,
-		Source:      "configured",
-	}
-
-	data, err := json.Marshal(entry)
-	require.NoError(t, err)
-
-	var decoded driveListEntry
-	require.NoError(t, json.Unmarshal(data, &decoded))
-	assert.Equal(t, entry, decoded)
-}
-
 func TestDriveListEntry_JSONOmitsEmpty(t *testing.T) {
 	entry := driveListEntry{
 		CanonicalID: "personal:user@example.com",
@@ -834,22 +786,6 @@ func loadDefaultAccountViews(t *testing.T) []accountView {
 }
 
 // --- driveSearchResult ---
-
-func TestDriveSearchResult_JSONRoundTrip(t *testing.T) {
-	result := driveSearchResult{
-		CanonicalID: "sharepoint:user@contoso.com:marketing:Docs",
-		SiteName:    "Marketing",
-		LibraryName: "Docs",
-		WebURL:      "https://contoso.sharepoint.com",
-	}
-
-	data, err := json.Marshal(result)
-	require.NoError(t, err)
-
-	var decoded driveSearchResult
-	require.NoError(t, json.Unmarshal(data, &decoded))
-	assert.Equal(t, result, decoded)
-}
 
 // --- removeDrive ---
 

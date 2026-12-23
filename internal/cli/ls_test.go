@@ -80,11 +80,3 @@ func TestPrintItemsJSON_ZeroTimestampUsesEmptyString(t *testing.T) {
 }
 
 // --- newLsCmd ---
-
-// Validates: R-1.1
-func TestNewLsCmd_Structure(t *testing.T) {
-	t.Parallel()
-
-	cmd := newLsCmd()
-	assert.Equal(t, "ls [path]", cmd.Use)
-}

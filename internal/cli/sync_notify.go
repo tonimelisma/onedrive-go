@@ -67,12 +67,7 @@ type syncNotifier struct {
 type loopAliveFunc func() (ok bool, step string, silent time.Duration)
 
 func newSyncNotifier(notifier *sdnotify.Notifier, logger *slog.Logger, console *syncConsole) *syncNotifier {
-	displayPath := func(p string) string { return p }
-	if console != nil {
-		displayPath = console.displayPath
-	}
-
-	return &syncNotifier{notifier: notifier, logger: logger, displayPath: displayPath}
+	return &syncNotifier{notifier: notifier, logger: logger, displayPath: console.displayPath}
 }
 
 // lifecycle is the multisync.OrchestratorConfig.WatchLifecycle hook.

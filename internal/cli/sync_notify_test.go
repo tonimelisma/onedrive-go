@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"log/slog"
 	"net"
 	"os"
@@ -132,12 +131,12 @@ func TestRunSyncDaemon_NotifiesSystemdOfLifecycle(t *testing.T) {
 	}}
 
 	done := runInBackground(t, t.Context(), func(ctx context.Context) error {
-		return runSyncDaemonWithFactory(ctx, holder, nil, syncdomain.SyncBidirectional,
-			syncengine.WatchOptions{}, slog.New(slog.DiscardHandler), io.Discard, "/tmp/control.sock",
-			nil, notifier, func(cfg *multisync.OrchestratorConfig) syncDaemonOrchestrator {
-				orch.cfg = cfg
-				return orch
-			})
+		run := testSyncDaemonRun(t, holder, func(cfg *multisync.OrchestratorConfig) syncDaemonOrchestrator {
+			orch.cfg = cfg
+			return orch
+		})
+		run.notifier = notifier
+		return runSyncDaemon(ctx, run)
 	})
 	// The fake watch ignores its context and ends when release closes; a
 	// test that fails first closes it here. Registered after the run's own
@@ -181,12 +180,12 @@ func TestRunSyncDaemon_SignInFailureSetsStatusAndExitCode(t *testing.T) {
 		}}},
 	}}
 
-	err := runSyncDaemonWithFactory(t.Context(), holder, nil, syncdomain.SyncBidirectional,
-		syncengine.WatchOptions{}, slog.New(slog.DiscardHandler), io.Discard, "/tmp/control.sock",
-		nil, notifier, func(cfg *multisync.OrchestratorConfig) syncDaemonOrchestrator {
-			orch.cfg = cfg
-			return orch
-		})
+	run := testSyncDaemonRun(t, holder, func(cfg *multisync.OrchestratorConfig) syncDaemonOrchestrator {
+		orch.cfg = cfg
+		return orch
+	})
+	run.notifier = notifier
+	err := runSyncDaemon(t.Context(), run)
 
 	require.Error(t, err)
 	assert.Equal(t, exitSignInRequired, commandExitCode(err, false))
@@ -203,12 +202,12 @@ func TestRunSyncDaemon_LoopPanicSetsTheFailedStatusAndExitsOne(t *testing.T) {
 	notifier := socket.notifier(map[string]string{})
 
 	orch := &lifecycleOrchestrator{err: panicguard.Recovered(slog.New(slog.DiscardHandler), "in the watch loop", "boom")}
-	err := runSyncDaemonWithFactory(t.Context(), holder, nil, syncdomain.SyncBidirectional,
-		syncengine.WatchOptions{}, slog.New(slog.DiscardHandler), io.Discard, "/tmp/control.sock",
-		nil, notifier, func(cfg *multisync.OrchestratorConfig) syncDaemonOrchestrator {
-			orch.cfg = cfg
-			return orch
-		})
+	run := testSyncDaemonRun(t, holder, func(cfg *multisync.OrchestratorConfig) syncDaemonOrchestrator {
+		orch.cfg = cfg
+		return orch
+	})
+	run.notifier = notifier
+	err := runSyncDaemon(t.Context(), run)
 
 	require.ErrorIs(t, err, panicguard.ErrPanic)
 	assert.Equal(t, exitFailure, commandExitCode(err, false))
@@ -244,11 +243,12 @@ func runWatchWithPanickingKeepalive(t *testing.T, orch syncDaemonOrchestrator) e
 	logger := slog.New(synctest.PanicOnMessage{Message: "systemd watchdog keepalive failed", Next: slog.DiscardHandler})
 
 	return runWithin(t, t.Context(), "the keepalive's panic to end the watch", func(ctx context.Context) error {
-		return runSyncDaemonWithFactory(ctx, holder, nil, syncdomain.SyncBidirectional,
-			syncengine.WatchOptions{}, logger, io.Discard, "/tmp/control.sock",
-			nil, notifier, func(*multisync.OrchestratorConfig) syncDaemonOrchestrator {
-				return orch
-			})
+		run := testSyncDaemonRun(t, holder, func(*multisync.OrchestratorConfig) syncDaemonOrchestrator {
+			return orch
+		})
+		run.logger = logger
+		run.notifier = notifier
+		return runSyncDaemon(ctx, run)
 	})
 }
 
@@ -335,9 +335,9 @@ func TestRunSyncDaemon_NoDrivesIsAConfigFailure(t *testing.T) {
 	socket := newFakeNotifySocket(t)
 	notifier := socket.notifier(map[string]string{})
 
-	err := runSyncDaemonWithFactory(t.Context(), config.NewHolder(&config.Config{}, ""), nil,
-		syncdomain.SyncBidirectional, syncengine.WatchOptions{}, slog.New(slog.DiscardHandler), io.Discard,
-		"/tmp/control.sock", nil, notifier, nil)
+	run := testSyncDaemonRun(t, config.NewHolder(&config.Config{}, ""), nil)
+	run.notifier = notifier
+	err := runSyncDaemon(t.Context(), run)
 
 	require.Error(t, err)
 	assert.Equal(t, exitConfigInvalid, commandExitCode(err, false))
@@ -428,7 +428,7 @@ func TestSyncNotifierWatchingStatus(t *testing.T) {
 // Validates: R-6.6.32, R-6.3.9
 func TestSyncNotifier_ReloadStatusFollowsTheStatedOutcome(t *testing.T) {
 	socket := newFakeNotifySocket(t)
-	s := newSyncNotifier(socket.notifier(map[string]string{}), slog.New(slog.DiscardHandler), nil)
+	s := newSyncNotifier(socket.notifier(map[string]string{}), slog.New(slog.DiscardHandler), &syncConsole{})
 	s.readyStatus = "Watching /old"
 
 	s.lifecycle(multisync.WatchLifecycleEvent{
@@ -454,7 +454,7 @@ func TestSyncNotifier_ReloadStatusFollowsTheStatedOutcome(t *testing.T) {
 // the status is the watch's own again.
 func TestSyncNotifier_StatusNamesAnUnsavedSignInWhileItIsSet(t *testing.T) {
 	socket := newFakeNotifySocket(t)
-	s := newSyncNotifier(socket.notifier(map[string]string{}), slog.New(slog.DiscardHandler), nil)
+	s := newSyncNotifier(socket.notifier(map[string]string{}), slog.New(slog.DiscardHandler), &syncConsole{})
 
 	s.lifecycle(multisync.WatchLifecycleEvent{Phase: multisync.WatchReady, SyncRoots: []string{"/sync"}})
 	assert.Equal(t, "READY=1\nSTATUS=Watching /sync", socket.next())
@@ -517,7 +517,7 @@ func TestSyncNotifier_KeepaliveOnlyWhileTheLoopMakesProgress(t *testing.T) {
 
 	socket := newFakeNotifySocket(t)
 	capture, logger := synctest.NewLogCapture()
-	s := newSyncNotifier(socket.notifier(map[string]string{}), logger, nil)
+	s := newSyncNotifier(socket.notifier(map[string]string{}), logger, &syncConsole{})
 
 	ticks := make(chan time.Time)
 	ctx, cancel := context.WithCancel(t.Context())

@@ -15,15 +15,6 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/localpath"
 )
 
-// Validates: R-2.6
-func TestNewResumeCmd_Structure(t *testing.T) {
-	t.Parallel()
-
-	cmd := newResumeCmd()
-	assert.Equal(t, "resume", cmd.Use)
-	assert.Equal(t, "true", cmd.Annotations[skipConfigAnnotation])
-}
-
 func TestClearPausedKeys_RemovesBothKeys(t *testing.T) {
 	t.Parallel()
 

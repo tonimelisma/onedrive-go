@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"log/slog"
 	"time"
 
@@ -134,73 +133,43 @@ func defaultSyncDaemonOrchestratorFactory(cfg *multisync.OrchestratorConfig) syn
 	return multisync.NewOrchestrator(cfg)
 }
 
-// runSyncDaemon starts multi-mount watch mode via the Orchestrator. The Unix
-// control socket prevents duplicate sync owners and handles reload/status/user
-// intent RPCs.
-func runSyncDaemon(
-	ctx context.Context,
-	holder *config.Holder,
-	selectors []string,
-	mode syncdomain.SyncMode,
-	opts syncengine.WatchOptions,
-	logger *slog.Logger,
-	statusWriter io.Writer,
-	controlSocketPath string,
-	console *syncConsole,
-	notifier *sdnotify.Notifier,
-) error {
-	return runSyncDaemonWithFactory(
-		ctx,
-		holder,
-		selectors,
-		mode,
-		opts,
-		logger,
-		statusWriter,
-		controlSocketPath,
-		console,
-		notifier,
-		defaultSyncDaemonOrchestratorFactory,
-	)
+// syncDaemonRun is one watch: what it syncs, how it reports, and what makes
+// its orchestrator.
+type syncDaemonRun struct {
+	cc                *CLIContext
+	holder            *config.Holder
+	selectors         []string
+	mode              syncdomain.SyncMode
+	opts              syncengine.WatchOptions
+	logger            *slog.Logger
+	controlSocketPath string
+	console           *syncConsole
+	// notifier is systemd's notify socket, nil without one.
+	notifier        *sdnotify.Notifier
+	newOrchestrator syncDaemonOrchestratorFactory
 }
 
 // watchStartWarning writes the warning of a drive that did not start. One
 // stderr refuses is recorded like a refused status line, for main to read
 // once the watch has stopped.
-func watchStartWarning(cc *CLIContext, statusWriter io.Writer, logger *slog.Logger) func(multisync.StartupWarning) {
+func watchStartWarning(cc *CLIContext) func(multisync.StartupWarning) {
 	return func(warning multisync.StartupWarning) {
-		err := writeWatchStartWarnings(statusWriter, warning)
-		switch {
-		case err == nil:
-		case cc != nil:
+		if err := writeWatchStartWarnings(cc.Status(), warning); err != nil {
 			cc.recordStatusError(fmt.Errorf("write warning: %w", err))
-		default:
-			logger.Warn(startWarningUnwrittenMessage, slog.Any("error", err))
 		}
 	}
 }
 
-func runSyncDaemonWithFactory(
-	ctx context.Context,
-	holder *config.Holder,
-	selectors []string,
-	mode syncdomain.SyncMode,
-	opts syncengine.WatchOptions,
-	logger *slog.Logger,
-	statusWriter io.Writer,
-	controlSocketPath string,
-	console *syncConsole,
-	notifier *sdnotify.Notifier,
-	orchestratorFactory syncDaemonOrchestratorFactory,
-) (err error) {
-	if orchestratorFactory == nil {
-		orchestratorFactory = defaultSyncDaemonOrchestratorFactory
-	}
+// runSyncDaemon starts multi-mount watch mode via the Orchestrator. The Unix
+// control socket prevents duplicate sync owners and handles reload/status/user
+// intent RPCs.
+func runSyncDaemon(ctx context.Context, run *syncDaemonRun) (err error) {
+	cc, holder, logger, console := run.cc, run.holder, run.logger, run.console
 
 	// Under a Type=notify unit (R-6.6.32): readiness, reload and stop
 	// transitions come from the watch loop; a failed run leaves its reason
 	// as the final STATUS=.
-	serviceNotifier := newSyncNotifier(notifier, logger, console)
+	serviceNotifier := newSyncNotifier(run.notifier, logger, console)
 	defer func() { serviceNotifier.failed(err) }()
 	// A helper goroutine of the watch that panics (the keepalive here, or one
 	// of the command's: the signal handler, the performance logger) cancels
@@ -211,7 +180,7 @@ func runSyncDaemonWithFactory(
 	stopWatchdog := startSyncWatchdog(ctx, serviceNotifier, failWatch)
 	defer stopWatchdog()
 	// Include paused drives — Orchestrator handles pause/resume internally.
-	drives, err := config.ResolveDrives(holder.Config(), selectors, true, logger)
+	drives, err := config.ResolveDrives(holder.Config(), run.selectors, true, logger)
 	if err != nil {
 		return fmt.Errorf("resolve drives: %w", err)
 	}
@@ -222,7 +191,6 @@ func runSyncDaemonWithFactory(
 	standaloneSelection := standaloneMountSelectionFromResolvedDrives(drives)
 	logStandaloneSelection(&standaloneSelection, logger)
 
-	cc := cliContextFrom(ctx)
 	runtime := cc.syncSessionRuntime(logger)
 
 	debugEventHook, closeDebugEvents, err := openSyncDebugEventHookFromEnv(logger)
@@ -242,21 +210,21 @@ func runSyncDaemonWithFactory(
 		}()
 	}
 
-	activity := startActivityLog(holder, logger, standaloneSelection.Mounts, mode, true, false)
+	activity := startActivityLog(holder, logger, standaloneSelection.Mounts, run.mode, true, false)
 	defer func() { activity.End(ctx, err) }()
 
-	orch := orchestratorFactory(&multisync.OrchestratorConfig{
+	orch := run.newOrchestrator(&multisync.OrchestratorConfig{
 		Holder:                 holder,
 		StandaloneMounts:       standaloneSelection.Mounts,
 		InitialStartupResults:  standaloneSelection.StartupResults,
-		ReloadStandaloneMounts: reloadStandaloneMountsFunc(selectors, logger),
+		ReloadStandaloneMounts: reloadStandaloneMountsFunc(run.selectors, logger),
 		Runtime:                runtime,
 		DataDir:                config.DefaultDataDir(),
 		Logger:                 logger,
-		ControlSocketPath:      controlSocketPath,
-		StartWarning:           watchStartWarning(cc, statusWriter, logger),
+		ControlSocketPath:      run.controlSocketPath,
+		StartWarning:           watchStartWarning(cc),
 		DebugEventHook:         debugEventHook,
-		ActivityHook:           activity.Hook(console.ActivityHook()),
+		ActivityHook:           activity.Hook(console.Activity),
 		ProgressHook:           console.ProgressHook(),
 		WatchLifecycle:         activity.Lifecycle(serviceNotifier.lifecycle),
 		PerfParent:             perf.FromContext(ctx),
@@ -271,14 +239,14 @@ func runSyncDaemonWithFactory(
 		serviceNotifier.loopAlive.Store(&alive)
 	}
 
-	console.Watching(standaloneSelection.Mounts, mode)
+	console.Watching(standaloneSelection.Mounts, run.mode)
 
 	// A keepalive's panic is the cause of this function's own context, which
 	// main cannot see: it replaces the stop it caused and joins any failure
 	// the watch ended with on its way out.
 	stopProgress := console.StartProgress(ctx, logger)
 	defer stopProgress()
-	watchErr := withCommandPanic(ctx, orch.RunWatch(ctx, mode, opts))
+	watchErr := withCommandPanic(ctx, orch.RunWatch(ctx, run.mode, run.opts))
 	stopProgress()
 	if watchErr != nil {
 		// The terminal gets the message through main; the log file gets it

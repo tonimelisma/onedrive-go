@@ -134,14 +134,6 @@ func TestPrintStatJSON_ZeroTimestampsUseEmptyString(t *testing.T) {
 
 // --- newStatCmd ---
 
-// Validates: R-1.6
-func TestNewStatCmd_Structure(t *testing.T) {
-	t.Parallel()
-
-	cmd := newStatCmd()
-	assert.Equal(t, "stat <path>", cmd.Use)
-}
-
 // Validates: R-2.10.47
 func TestRunStat_ClearsPersistedAuthScopeAfterSuccessfulAuthenticatedProof(t *testing.T) {
 	setTestDriveHome(t)

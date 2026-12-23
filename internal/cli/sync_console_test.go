@@ -818,8 +818,7 @@ func TestSyncConsole_ATextLineStdoutRefusesIsSaidOnceAndIsTheOutputError(t *test
 		commandErrorText(c.OutputError(), false), "main names the stdout, not the disk the sync writes to")
 }
 
-// A console whose stdout took every line has no output error, and a nil
-// console has none either.
+// A console whose stdout took every line has no output error.
 //
 // Validates: R-6.6.37
 func TestSyncConsole_NoOutputErrorWhenStdoutTookEveryLine(t *testing.T) {
@@ -829,8 +828,6 @@ func TestSyncConsole_NoOutputErrorWhenStdoutTookEveryLine(t *testing.T) {
 	c.Activity(mountActivity(&syncengine.Activity{Kind: syncengine.ActivityUpload, Path: "a.txt", Success: true}))
 
 	require.NoError(t, c.OutputError())
-	var nilConsole *syncConsole
-	require.NoError(t, nilConsole.OutputError())
 }
 
 // A stderr line the console cannot write, a failed file action and the held
@@ -932,7 +929,7 @@ func TestRunSyncCommand_StdoutOnDevFullFailsTheRun(t *testing.T) {
 // write, as a one-shot run does, and keeps watching until it is stopped.
 //
 // Validates: R-6.6.37
-func TestRunSyncDaemonWithFactory_AStdoutThatRefusesALineFailsAWatchThatStopsCleanly(t *testing.T) {
+func TestRunSyncDaemon_AStdoutThatRefusesALineFailsAWatchThatStopsCleanly(t *testing.T) {
 	setTestDriveHome(t)
 
 	cfgPath := filepath.Join(t.TempDir(), "config.toml")
@@ -944,19 +941,9 @@ func TestRunSyncDaemonWithFactory_AStdoutThatRefusesALineFailsAWatchThatStopsCle
 	c.out = &flakyWriter{failures: 1, err: errors.New("input/output error")}
 	orch := &testSyncDaemonOrchestrator{}
 
-	err := runSyncDaemonWithFactory(
-		t.Context(),
-		holder,
-		nil,
-		syncdomain.SyncBidirectional,
-		syncengine.WatchOptions{},
-		slog.New(slog.DiscardHandler),
-		io.Discard,
-		"/tmp/control.sock",
-		c,
-		nil,
-		func(*multisync.OrchestratorConfig) syncDaemonOrchestrator { return orch },
-	)
+	run := testSyncDaemonRun(t, holder, func(*multisync.OrchestratorConfig) syncDaemonOrchestrator { return orch })
+	run.console = c
+	err := runSyncDaemon(t.Context(), run)
 
 	assert.True(t, orch.called, "the watch ran past the refused line")
 	var outputErr *syncOutputError

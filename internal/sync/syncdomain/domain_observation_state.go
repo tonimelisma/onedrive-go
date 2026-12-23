@@ -2,6 +2,7 @@ package syncdomain
 
 import (
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
+	"github.com/tonimelisma/onedrive-go/internal/perf"
 	"github.com/tonimelisma/onedrive-go/internal/synctree"
 )
 
@@ -26,7 +27,7 @@ type ObservationState struct {
 }
 
 const (
-	LocalTruthRecoveryDroppedEvents  = "dropped_local_events"
-	LocalTruthRecoveryWatcherError   = "watcher_error"
-	LocalTruthRecoveryFullScanFailed = "full_local_scan_failed"
+	LocalTruthRecoveryDroppedEvents  = perf.LocalTruthRecoveryDroppedEvents
+	LocalTruthRecoveryWatcherError   = perf.LocalTruthRecoveryWatcherError
+	LocalTruthRecoveryFullScanFailed = perf.LocalTruthRecoveryFullScanFailed
 )

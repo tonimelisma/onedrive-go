@@ -260,7 +260,7 @@ func TestControlClient_LogsTheOwnerAndEachRequest(t *testing.T) {
 func TestSyncNotifier_LogsWhatItTellsSystemd(t *testing.T) {
 	socket := newFakeNotifySocket(t)
 	capture, logger := synctest.NewLogCapture()
-	s := newSyncNotifier(socket.notifier(map[string]string{}), logger, nil)
+	s := newSyncNotifier(socket.notifier(map[string]string{}), logger, &syncConsole{})
 
 	s.lifecycle(multisync.WatchLifecycleEvent{Phase: multisync.WatchStopping})
 	socket.next()
@@ -269,7 +269,7 @@ func TestSyncNotifier_LogsWhatItTellsSystemd(t *testing.T) {
 	})
 
 	silent, logger := synctest.NewLogCapture()
-	newSyncNotifier(nil, logger, nil).lifecycle(multisync.WatchLifecycleEvent{Phase: multisync.WatchStopping})
+	newSyncNotifier(nil, logger, &syncConsole{}).lifecycle(multisync.WatchLifecycleEvent{Phase: multisync.WatchStopping})
 	assert.Empty(t, silent.Records(), "nothing is told, so nothing is claimed")
 }
 

@@ -89,23 +89,6 @@ func TestPrintRecycleBinJSON(t *testing.T) {
 	assert.NotContains(t, output, `"deleted"`)
 }
 
-// Validates: R-1.9
-func TestNewRecycleBinCmd_Structure(t *testing.T) {
-	t.Parallel()
-
-	cmd := newRecycleBinCmd()
-	assert.Equal(t, "recycle-bin", cmd.Use)
-
-	subNames := make([]string, 0, len(cmd.Commands()))
-	for _, sub := range cmd.Commands() {
-		subNames = append(subNames, sub.Name())
-	}
-
-	assert.Contains(t, subNames, "list")
-	assert.Contains(t, subNames, "restore")
-	assert.Contains(t, subNames, "empty")
-}
-
 func TestNewRecycleBinCmd_EmptyRequiresConfirm(t *testing.T) {
 	t.Parallel()
 

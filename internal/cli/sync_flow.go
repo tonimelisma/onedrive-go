@@ -168,7 +168,7 @@ func runAnnouncedSyncOnce(
 		DryRun:         dryRun,
 		FullReconcile:  opts.FullReconcile,
 		ConfirmDeletes: opts.ConfirmDeletes,
-	}, logger, controlSocketPath, activity.Hook(console.ActivityHook()), console.ProgressHook())
+	}, logger, controlSocketPath, activity.Hook(console.Activity), console.ProgressHook())
 	stopProgress()
 
 	// The summary returns what each drive left unsynced, the numbers its
@@ -196,18 +196,18 @@ func runSyncWatch(
 	statusWriter io.Writer,
 	controlSocketPath string,
 ) error {
-	if cc != nil && cc.seams.syncWatch != nil {
+	if cc.seams.syncWatch != nil {
 		return cc.seams.syncWatch(ctx, holder, selectors, mode, opts, logger, statusWriter, controlSocketPath)
 	}
 	console := newSyncConsole(cc, true)
-	if console != nil && console.stamp {
+	if console.stamp {
 		// Warnings in a long-running watch say when they happened, like the
 		// watch's own lines.
 		logger = withConsoleTimestamps(logger, console.now)
 	}
 
 	getenv := os.Getenv
-	if cc != nil && cc.seams.notifyGetenv != nil {
+	if cc.seams.notifyGetenv != nil {
 		getenv = cc.seams.notifyGetenv
 	}
 	notifier := openSyncNotifier(getenv, logger)
@@ -217,23 +217,15 @@ func runSyncWatch(
 		}
 	}()
 
-	if cc != nil && cc.seams.syncDaemonOrchestrator != nil {
-		return runSyncDaemonWithFactory(
-			ctx,
-			holder,
-			selectors,
-			mode,
-			opts,
-			logger,
-			statusWriter,
-			controlSocketPath,
-			console,
-			notifier,
-			cc.seams.syncDaemonOrchestrator,
-		)
+	newOrchestrator := defaultSyncDaemonOrchestratorFactory
+	if cc.seams.syncDaemonOrchestrator != nil {
+		newOrchestrator = cc.seams.syncDaemonOrchestrator
 	}
 
-	return runSyncDaemon(ctx, holder, selectors, mode, opts, logger, statusWriter, controlSocketPath, console, notifier)
+	return runSyncDaemon(ctx, &syncDaemonRun{
+		cc: cc, holder: holder, selectors: selectors, mode: mode, opts: opts, logger: logger,
+		controlSocketPath: controlSocketPath, console: console, notifier: notifier, newOrchestrator: newOrchestrator,
+	})
 }
 
 func runSyncOnce(
@@ -248,7 +240,7 @@ func runSyncOnce(
 	activity func(multisync.MountActivity),
 	progress func(*multisync.MountProgress),
 ) multisync.RunOnceResult {
-	if cc != nil && cc.seams.syncRunOnce != nil {
+	if cc.seams.syncRunOnce != nil {
 		return cc.seams.syncRunOnce(ctx, holder, drives, mode, opts, logger, controlSocketPath)
 	}
 
@@ -257,17 +249,16 @@ func runSyncOnce(
 	logStandaloneSelection(&standaloneSelection, logger)
 
 	orch := multisync.NewOrchestrator(&multisync.OrchestratorConfig{
-		Holder:                 holder,
-		StandaloneMounts:       standaloneSelection.Mounts,
-		InitialStartupResults:  standaloneSelection.StartupResults,
-		ReloadStandaloneMounts: reloadStandaloneMountsFunc(nil, logger),
-		Runtime:                runtime,
-		DataDir:                config.DefaultDataDir(),
-		Logger:                 logger,
-		ControlSocketPath:      controlSocketPath,
-		ActivityHook:           activity,
-		ProgressHook:           progress,
-		PerfParent:             perf.FromContext(ctx),
+		Holder:                holder,
+		StandaloneMounts:      standaloneSelection.Mounts,
+		InitialStartupResults: standaloneSelection.StartupResults,
+		Runtime:               runtime,
+		DataDir:               config.DefaultDataDir(),
+		Logger:                logger,
+		ControlSocketPath:     controlSocketPath,
+		ActivityHook:          activity,
+		ProgressHook:          progress,
+		PerfParent:            perf.FromContext(ctx),
 	})
 
 	return orch.RunOnce(ctx, mode, opts)
@@ -275,13 +266,9 @@ func runSyncOnce(
 
 // syncSessionRuntime is the one session runtime of a sync command: the
 // command's own (CLIContext.Runtime) once there is one, else a new one
-// logging through logger, which becomes the command's. A nil cc (a test of
-// the daemon without a command context) gets a runtime nobody keeps. Call it
-// from the command goroutine.
+// logging through logger, which becomes the command's. Call it from the
+// command goroutine.
 func (cc *CLIContext) syncSessionRuntime(logger *slog.Logger) *driveops.SessionRuntime {
-	if cc == nil {
-		return cc.newSessionRuntime(logger)
-	}
 	if cc.Runtime == nil {
 		cc.Runtime = cc.newSessionRuntime(logger)
 	}
