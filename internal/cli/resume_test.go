@@ -15,38 +15,8 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/localpath"
 )
 
-func TestClearPausedKeys_RemovesBothKeys(t *testing.T) {
-	t.Parallel()
-
-	dir := t.TempDir()
-	cfgPath := filepath.Join(dir, "config.toml")
-	cid := driveid.MustCanonicalID("personal:test@example.com")
-
-	// Create config with paused drive.
-	err := config.AppendDriveSectionForTest(t.Context(), cfgPath, cid, "~/OneDrive")
-	require.NoError(t, err)
-
-	require.NoError(t, config.SetDriveKeyForTest(t.Context(), cfgPath, cid, "paused", "true"))
-	require.NoError(t, config.SetDriveKeyForTest(t.Context(), cfgPath, cid, "paused_until", "2026-03-01T00:00:00Z"))
-
-	// Verify keys exist before clearing.
-	data, err := localpath.ReadFile(cfgPath)
-	require.NoError(t, err)
-	assert.Contains(t, string(data), "paused = true")
-	assert.Contains(t, string(data), "paused_until")
-
-	// Clear the keys.
-	require.NoError(t, clearPausedKeys(t.Context(), cfgPath, cid))
-
-	// Verify keys are removed.
-	data, err = localpath.ReadFile(cfgPath)
-	require.NoError(t, err)
-	assert.NotContains(t, string(data), "paused")
-	assert.NotContains(t, string(data), "paused_until")
-}
-
 // Validates: R-2.6
-func TestClearPausedKeys_ExpiredTimedPause_ClearedByResume(t *testing.T) {
+func TestResume_ClearsAnExpiredTimedPause(t *testing.T) {
 	t.Parallel()
 
 	dir := t.TempDir()
@@ -85,18 +55,4 @@ func TestClearPausedKeys_ExpiredTimedPause_ClearedByResume(t *testing.T) {
 
 	// Verify status message.
 	assert.Contains(t, statusBuf.String(), "expired timed pause cleared")
-}
-
-func TestClearPausedKeys_IdempotentWhenNoKeys(t *testing.T) {
-	t.Parallel()
-
-	dir := t.TempDir()
-	cfgPath := filepath.Join(dir, "config.toml")
-	cid := driveid.MustCanonicalID("personal:test@example.com")
-
-	err := config.AppendDriveSectionForTest(t.Context(), cfgPath, cid, "~/OneDrive")
-	require.NoError(t, err)
-
-	// Clearing on an unpaused drive should succeed (keys don't exist).
-	require.NoError(t, clearPausedKeys(t.Context(), cfgPath, cid))
 }

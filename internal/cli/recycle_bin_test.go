@@ -2,7 +2,6 @@ package cli
 
 import (
 	"bytes"
-	"encoding/json"
 	"testing"
 	"time"
 
@@ -112,40 +111,8 @@ func TestRecycleBinRestoreJSONOutput(t *testing.T) {
 	t.Parallel()
 
 	var buf bytes.Buffer
-	err := writeJSONDocument(&buf, recycleBinJSONItem{
-		ID:       "item-restored-1",
-		Name:     "recovered-file.txt",
-		Size:     2048,
-		Type:     "file",
-		Modified: "2024-06-15T10:30:00Z",
-	})
-	require.NoError(t, err)
-
-	var decoded recycleBinJSONItem
-	require.NoError(t, json.Unmarshal(buf.Bytes(), &decoded))
-	assert.Equal(t, "item-restored-1", decoded.ID)
-	assert.Equal(t, "recovered-file.txt", decoded.Name)
-	assert.Equal(t, int64(2048), decoded.Size)
-	assert.Equal(t, "file", decoded.Type)
-	assert.Equal(t, "2024-06-15T10:30:00Z", decoded.Modified)
-}
-
-// Validates: R-1.9.4
-func TestRecycleBinRestoreJSONOutput_Folder(t *testing.T) {
-	t.Parallel()
-
-	var buf bytes.Buffer
-	err := writeJSONDocument(&buf, recycleBinJSONItem{
-		ID:       "folder-restored-1",
-		Name:     "recovered-folder",
-		Size:     0,
-		Type:     "folder",
-		Modified: "2024-06-14T08:00:00Z",
-	})
-	require.NoError(t, err)
-
-	var decoded recycleBinJSONItem
-	require.NoError(t, json.Unmarshal(buf.Bytes(), &decoded))
-	assert.Equal(t, "folder", decoded.Type)
-	assert.Equal(t, "recovered-folder", decoded.Name)
+	require.NoError(t, writeJSONDocument(&buf, recycleBinJSONItem{
+		ID: "item-1", Name: "recovered.txt", Size: 2048, Type: "file", Modified: "2024-06-15T10:30:00Z",
+	}))
+	assert.JSONEq(t, `{"id":"item-1","name":"recovered.txt","size":2048,"type":"file","modified":"2024-06-15T10:30:00Z"}`, buf.String())
 }

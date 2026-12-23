@@ -22,7 +22,7 @@ func goldenStatusAccounts() []statusAccount {
 		{
 			Email:       "alice@example.com",
 			DriveType:   "personal",
-			AuthState:   authstate.StateReady,
+			AuthState:   authStateReady,
 			DisplayName: "Alice Example",
 			OrgName:     "Contoso",
 			Drives: []statusDrive{
@@ -84,9 +84,9 @@ func goldenStatusAccounts() []statusAccount {
 			DisplayName: "Bob Example",
 			OrgName:     "Example Corp",
 			DriveType:   "business",
-			AuthState:   authstate.StateAuthenticationRequired,
+			AuthState:   authStateRequired,
 			AuthReason:  string(authstate.ReasonInvalidSavedLogin),
-			AuthAction:  authstate.PresentationForReason(authstate.ReasonInvalidSavedLogin).Action,
+			AuthAction:  authReasonTextFor(authstate.ReasonInvalidSavedLogin).Action,
 			Drives: []statusDrive{
 				{
 					InternalID: "business:bob@example.com",

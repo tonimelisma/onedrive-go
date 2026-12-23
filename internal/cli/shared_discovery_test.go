@@ -81,7 +81,7 @@ func TestSharedDiscovery_IgnoresNonActionableHits(t *testing.T) {
 		DisplayName:        "User Example",
 		DriveType:          driveid.DriveTypePersonal,
 		AccountCanonicalID: driveid.MustCanonicalID("personal:user@example.com"),
-		AuthHealth:         authstate.Health{State: authstate.StateReady},
+		AuthHealth:         authHealth{State: authStateReady},
 	}})
 
 	require.Len(t, result.Targets, 1)
@@ -197,7 +197,7 @@ func TestSharedDiscovery_SearchUnauthorizedReturnsAuthRequired(t *testing.T) {
 		DisplayName:        "User Example",
 		DriveType:          driveid.DriveTypePersonal,
 		AccountCanonicalID: driveid.MustCanonicalID("personal:user@example.com"),
-		AuthHealth:         authstate.Health{State: authstate.StateReady},
+		AuthHealth:         authHealth{State: authStateReady},
 	}})
 
 	assert.Empty(t, result.Targets)
@@ -220,7 +220,7 @@ func TestSharedDiscovery_NoTokenPathReturnsDegraded(t *testing.T) {
 		Email:       "user@example.com",
 		DisplayName: "User Example",
 		DriveType:   driveid.DriveTypePersonal,
-		AuthHealth:  authstate.Health{State: authstate.StateReady},
+		AuthHealth:  authHealth{State: authStateReady},
 	}})
 
 	assert.Empty(t, result.Targets)
@@ -274,7 +274,7 @@ func TestSharedDiscovery_IgnoresCallerAccountFilter(t *testing.T) {
 		DisplayName:        "Other Example",
 		DriveType:          driveid.DriveTypePersonal,
 		AccountCanonicalID: driveid.MustCanonicalID("personal:other@example.com"),
-		AuthHealth:         authstate.Health{State: authstate.StateReady},
+		AuthHealth:         authHealth{State: authStateReady},
 	}})
 
 	require.Len(t, result.Targets, 1)

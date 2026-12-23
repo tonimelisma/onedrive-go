@@ -10,7 +10,6 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/tonimelisma/onedrive-go/internal/authstate"
 	"github.com/tonimelisma/onedrive-go/internal/config"
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
 	"github.com/tonimelisma/onedrive-go/internal/driveops"
@@ -92,7 +91,7 @@ func buildConfiguredDriveEntries(
 	return entries
 }
 
-func annotateConfiguredDriveAuth(entries []driveListEntry, authByDrive map[driveid.CanonicalID]authstate.Health) {
+func annotateConfiguredDriveAuth(entries []driveListEntry, authByDrive map[driveid.CanonicalID]authHealth) {
 	for i := range entries {
 		health, ok := authByDrive[entries[i].parsedCID]
 		if !ok {
@@ -305,7 +304,7 @@ func appendPrimaryDriveFallbackEntry(
 // tokenAuthRequirement is the sign-in requirement of an account whose token
 // failed with err, on loading it or on a request.
 func tokenAuthRequirement(account *accountView, err error) accountAuthRequirement {
-	return authRequirement(account, authstate.RequiredHealth(signInFailureReason(err)))
+	return authRequirement(account, requiredAuthHealth(signInFailureReason(err)))
 }
 
 // unlistedSite is a SharePoint site whose document libraries could not be

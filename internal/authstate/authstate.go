@@ -1,12 +1,8 @@
-// Package authstate owns the shared user-facing auth-health vocabulary used by
-// CLI auth surfaces and the unauthorized sync issue presentation.
+// Package authstate names the reasons an account needs a new sign-in, as the
+// catalog records them and status prints them.
 package authstate
 
-const (
-	StateReady                  = "ready"
-	StateAuthenticationRequired = "authentication_required"
-)
-
+// Reason is why an account needs a sign-in.
 type Reason string
 
 const (
@@ -19,69 +15,3 @@ const (
 	// because signing in again would write to the same unreadable place.
 	ReasonSavedLoginUnreadable Reason = "saved_login_unreadable"
 )
-
-type Presentation struct {
-	Title  string
-	Reason string
-	Action string
-}
-
-type Health struct {
-	State  string
-	Reason Reason
-	Action string
-}
-
-func ReadyHealth() Health {
-	return Health{State: StateReady}
-}
-
-func RequiredHealth(reason Reason) Health {
-	presentation := PresentationForReason(reason)
-	if presentation.Title == "" {
-		return Health{}
-	}
-
-	return Health{
-		State:  StateAuthenticationRequired,
-		Reason: reason,
-		Action: presentation.Action,
-	}
-}
-
-func PresentationForReason(reason Reason) Presentation {
-	switch reason {
-	case ReasonMissingLogin:
-		return Presentation{
-			Title:  "Authentication required",
-			Reason: "No saved login was found for this account.",
-			Action: "Run 'onedrive-go login' to sign in.",
-		}
-	case ReasonInvalidSavedLogin:
-		return Presentation{
-			Title:  "Authentication required",
-			Reason: "The saved login for this account is invalid or unreadable.",
-			Action: "Run 'onedrive-go login' to sign in.",
-		}
-	case ReasonSavedLoginExpired:
-		return Presentation{
-			Title:  "Authentication required",
-			Reason: "Microsoft no longer accepts the saved login for this account (it expired or was revoked).",
-			Action: "Run 'onedrive-go login' to sign in again.",
-		}
-	case ReasonSavedLoginUnreadable:
-		return Presentation{
-			Title:  "Saved login cannot be read",
-			Reason: "The saved login for this account could not be read from the data directory.",
-			Action: "Check that the data directory is readable, then run 'onedrive-go status' again.",
-		}
-	case ReasonSyncAuthRejected:
-		return Presentation{
-			Title:  "Authentication required",
-			Reason: "OneDrive rejected the saved login for this account.",
-			Action: "Run 'onedrive-go status' to re-check access, or 'onedrive-go login' to sign in again.",
-		}
-	default:
-		return Presentation{}
-	}
-}

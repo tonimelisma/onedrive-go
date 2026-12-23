@@ -322,7 +322,7 @@ able to scan this table and place every top-level code area.
 
 | Package | Owns | Read when |
 | --- | --- | --- |
-| `internal/authstate` | Shared auth-health vocabulary and user-facing auth copy | You are working on auth status, `status`, or unauthorized sync presentation |
+| `internal/authstate` | The reasons an account needs a new sign-in | You add or change such a reason |
 | `internal/cli` | Cobra command tree, CLI bootstrap, output formatting, command-family workflows, and final user-facing condition rendering | You are changing any user-facing command or command wiring |
 
 | `internal/config` | TOML config loading, validation, path resolution, drive sections, and account reconciliation helpers | You are changing config semantics or lookup rules |
@@ -384,7 +384,7 @@ organized by file families.
 | `drive.go`, `drive_add.go`, `drive_catalog.go`, `drive_cleanup.go`, `drive_list.go`, `drive_list_render.go`, `drive_remove.go`, `drive_search.go` | Drive add/list/search/remove, catalog projection, and drive selection flows |
 | `get.go`, `get_shared.go`, `put.go`, `put_shared.go`, `folder_transfer.go`, `ls.go`, `rm.go`, `mkdir.go`, `mv.go`, `cp.go`, `stat.go`, `purge.go` | User-facing file commands including shared-item get/put; `folder_transfer.go` renders a folder get or put from the events of `driveops.DownloadTree`/`UploadTree` |
 | `shared.go`, `shared_discovery.go`, `shared_target.go` | Shared item discovery, selection, and shared-target bootstrap |
-| `sync.go`, `sync_flow.go`, `sync_runtime.go`, `sync_render.go`, `sync_cli_format.go`, `sync_debug_events.go`, `sync_pause_resume.go`, `control_client.go` | Sync command wiring, daemon/control-socket interaction, and sync lifecycle |
+| `sync.go`, `sync_flow.go`, `sync_runtime.go`, `sync_render.go`, `sync_debug_events.go`, `sync_pause_resume.go`, `control_client.go` | Sync command wiring, daemon/control-socket interaction, and sync lifecycle |
 | `status.go`, `status_snapshot.go`, `status_sync_state.go`, `status_condition_descriptors.go`, `status_render.go`, `status_render_sections.go`, `status_perf.go` | Read-only status snapshot assembly and final condition rendering |
 | `recycle_bin.go`, `recycle_bin_flow.go`, `perf.go`, `pause.go`, `resume.go` | Recycle-bin, perf, and pause/resume surfaces |
 | `degraded_discovery.go` | CLI-owned degraded discovery behavior and presentation |

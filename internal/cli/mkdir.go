@@ -60,7 +60,7 @@ func runMkdir(cmd *cobra.Command, args []string) error {
 	logger.Debug("mkdir: creating the folder", "path", remotePath, "error", resolveErr)
 
 	segments := strings.Split(remotePath, "/")
-	parentID := mkdirStartParentID(session)
+	parentID := session.RootItemID()
 
 	created := ""
 	for _, seg := range segments {
@@ -87,12 +87,4 @@ func runMkdir(cmd *cobra.Command, args []string) error {
 	cc.Statusf("Created /%s\n", remotePath)
 
 	return nil
-}
-
-func mkdirStartParentID(session *driveops.MountSession) string {
-	if session == nil || session.RemoteRootItemID == "" {
-		return "root"
-	}
-
-	return session.RemoteRootItemID
 }

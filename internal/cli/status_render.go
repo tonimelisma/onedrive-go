@@ -5,7 +5,6 @@ import (
 	"io"
 	"strings"
 
-	"github.com/tonimelisma/onedrive-go/internal/authstate"
 	"github.com/tonimelisma/onedrive-go/internal/humanunit"
 
 	synccontrol "github.com/tonimelisma/onedrive-go/internal/synccontrol"
@@ -18,7 +17,7 @@ func computeSummary(accounts []statusAccount) statusSummary {
 
 	for i := range accounts {
 		acct := &accounts[i]
-		if acct.AuthState == authstate.StateAuthenticationRequired {
+		if acct.AuthState == authStateRequired {
 			s.AccountsRequiringAuth++
 		}
 
