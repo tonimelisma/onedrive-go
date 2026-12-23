@@ -3,6 +3,7 @@ package devtool
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -154,6 +155,26 @@ func TestBenchSampleFailureClassificationHelpers(t *testing.T) {
 
 	aborted := benchAbortedSample(base, assert.AnError)
 	assert.Equal(t, BenchSampleAborted, aborted.Status)
+}
+
+// Validates: R-6.10.14
+//
+// A fixture upload that fails wraps the end of put's output in its own error.
+// Cut at the end again, the record lost why the one file failed (bench run
+// 51452759910).
+func TestFailureExcerptKeepsTheStepAndTheReasonOfALongError(t *testing.T) {
+	t.Parallel()
+
+	const (
+		step   = "prepare the remote fixture: upload the golden fixture"
+		reason = "Failed: documents/a.txt: uploading: why it failed"
+	)
+	waits := strings.Repeat("Warning: waiting before retrying\n", benchFailureExcerptLimit)
+	excerpt := failureExcerpt(errors.New(step+": "+waits+reason), nil, nil)
+
+	assert.True(t, strings.HasPrefix(excerpt, step), excerpt)
+	assert.True(t, strings.HasSuffix(excerpt, reason), excerpt)
+	assert.LessOrEqual(t, len(excerpt), benchFailureExcerptLimit)
 }
 
 // Validates: R-6.10.14
