@@ -361,9 +361,6 @@ func (l *localIO) tryAbandon(call *localCall) (adopted, full bool) {
 	return true, false
 }
 
-// end ends the transfer's use of the goroutine: an idle one exits, one
-// that is answering a last call exits after it, and an abandoned one is
-// the record's.
 // hasAbandoned reports whether the transfer left one of its calls behind.
 func (l *localIO) hasAbandoned() bool {
 	l.mu.Lock()
@@ -372,6 +369,9 @@ func (l *localIO) hasAbandoned() bool {
 	return l.abandoned
 }
 
+// end ends the transfer's use of the goroutine: an idle one exits, one
+// that is answering a last call exits after it, and an abandoned one is
+// the record's.
 func (l *localIO) end() {
 	l.mu.Lock()
 	defer l.mu.Unlock()

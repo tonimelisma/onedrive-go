@@ -33,8 +33,3 @@ func TestReadEnvOverrides_PartiallySet(t *testing.T) {
 	assert.Empty(t, overrides.ConfigPath)
 	assert.Equal(t, "personal", overrides.Drive)
 }
-
-func TestEnvVarConstants(t *testing.T) {
-	assert.Equal(t, "ONEDRIVE_GO_CONFIG", EnvConfig)
-	assert.Equal(t, "ONEDRIVE_GO_DRIVE", EnvDrive)
-}

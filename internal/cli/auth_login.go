@@ -216,7 +216,7 @@ func discoverAccount(
 }
 
 // printLoginSuccess prints the user-facing login output. Format differs
-// for personal vs. business accounts per accounts.md section 9.
+// for personal vs. business accounts.
 func printLoginSuccess(w io.Writer, driveType, email, orgName, syncDir string) error {
 	switch driveType {
 	case driveid.DriveTypePersonal:

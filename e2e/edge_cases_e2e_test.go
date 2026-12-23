@@ -14,7 +14,7 @@ import (
 )
 
 // ---------------------------------------------------------------------------
-// §10: E2E Edge Case Tests (require live OneDrive account)
+// E2E Edge Case Tests (require live OneDrive account)
 //
 // These tests validate real API behaviors that cannot be unit-tested.
 // Tagged e2e,e2e_full — runs in nightly/manual CI only (60-min package timeout).

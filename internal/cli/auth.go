@@ -52,7 +52,7 @@ Otherwise, use --account to specify which account to log out.`,
 	return cmd
 }
 
-// runLogin implements the discovery-based login flow per accounts.md section 9:
+// runLogin implements the discovery-based login flow:
 // device code auth -> /me -> /me/drive -> optional work/school organization ->
 // construct canonical ID -> config.
 func runLogin(cmd *cobra.Command, _ []string) error {

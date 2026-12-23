@@ -437,7 +437,6 @@ func seedSubtestBody(fn *ast.FuncDecl) *ast.BlockStmt {
 	return body
 }
 
-// isIdent reports whether expr is the identifier name.
 // isReplayWriter reports a call of the replay writer: the fixture package's
 // LogSeedReplayOnFailure, qualified or not.
 func isReplayWriter(fun ast.Expr) bool {
@@ -448,6 +447,7 @@ func isReplayWriter(fun ast.Expr) bool {
 	return isIdent(fun, "LogSeedReplayOnFailure")
 }
 
+// isIdent reports whether expr is the identifier name.
 func isIdent(expr ast.Expr, name string) bool {
 	ident, ok := expr.(*ast.Ident)
 

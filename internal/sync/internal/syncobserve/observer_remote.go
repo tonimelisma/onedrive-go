@@ -620,7 +620,7 @@ func (o *RemoteObserver) handleWatchPollError(
 // handleZeroEventPoll skips token advancement and observation commit when
 // the window carried no items. The old token replays the same empty window at
 // zero cost, but avoids advancing past deletions still propagating through
-// the Graph change log (ci_issues.md §20). The poll still hands over when it
+// the Graph change log (graph-api-quirks.md). The poll still hands over when it
 // began, in a batch that carries nothing else: no items and no token, so it
 // commits nothing and replans nothing, while a create intent whose file is
 // gone can be dropped once a poll that began after its attempt ended has

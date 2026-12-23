@@ -21,7 +21,7 @@ import (
 )
 
 // Token lifetimes the tests' endpoint issues, in seconds. Microsoft varies
-// access-token lifetimes between about 60 and 90 minutes; expiredAtOnce is
+// access-token lifetimes between about 60 and 90 minutes; expiredAtOnceSeconds is
 // inside oauth2's 10 s early-expiry margin, so the token needs a refresh at
 // its next use.
 const (
