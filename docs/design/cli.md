@@ -240,8 +240,7 @@ during `login` exits 1: rerunning `login` is the fix.
 
 A refreshed sign-in that could not be written to its file is an error once the
 command's work is done (R-6.8.26): `mainWithWriters` asks every session runtime
-the command built (`CLIContext.newSessionRuntime`, which the root command, a
-data command's resolved config and both `sync` flows go through) for its
+the command built (`CLIContext.newSessionRuntime`, which every command goes through) for its
 token sources' save failures, and `withTokenSaveFailure` makes them the
 command's error, "couldn't save the refreshed sign-in to <file>; the next run
 may ask you to sign in again: <cause>", exit 1, or joins them to a failure the

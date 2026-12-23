@@ -34,7 +34,6 @@ func TestSocketIOEndpoint_Success(t *testing.T) {
 	require.NoError(t, err)
 
 	require.NotNil(t, endpoint)
-	assert.Equal(t, "opaque-subscription-id", endpoint.ID)
 	assert.Equal(
 		t,
 		SocketIONotificationURL("https://f3hb0mpua.svc.ms/zbaehwg/callback?snthgk=secret-token"),

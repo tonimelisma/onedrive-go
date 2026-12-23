@@ -9,7 +9,7 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/graph"
 )
 
-// The Graph client must keep satisfying the upload seams: they are
+// The Graph client must keep satisfying the transfer seams: they are
 // type-asserted at runtime, so a signature drift would otherwise silently
 // fall back to another route instead of failing to compile.
 var (
@@ -19,6 +19,9 @@ var (
 	_ ItemSessionUploader = (*graph.Client)(nil)
 	_ CreatingUploader    = (*graph.Client)(nil)
 	_ PlaceholderRemover  = (*graph.Client)(nil)
+	_ RangeDownloader     = (*graph.Client)(nil)
+	_ SessionCanceler     = (*graph.Client)(nil)
+	_ ItemReader          = (*graph.Client)(nil)
 )
 
 // Downloader streams a remote file by item ID.

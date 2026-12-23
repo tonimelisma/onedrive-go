@@ -23,8 +23,8 @@ import (
 //
 // Like SessionStore.CleanStale it goes on past a partial it cannot remove and
 // returns every such failure, joined with a failed walk, beside the count it
-// did remove. Reporting a failure is the caller's, which says one line for the
-// lot: a line per file here was a Warn for every stuck file after every run.
+// did remove. Reporting them is the caller's, in one line for the lot, not one
+// for every stuck file after every run.
 func CleanStalePartials(
 	tree *synctree.Root,
 	logger *slog.Logger,

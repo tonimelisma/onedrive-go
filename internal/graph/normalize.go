@@ -11,10 +11,10 @@ import (
 // 2. Deduplicate items that appear multiple times (keep last occurrence)
 // 3. Reorder so deletions at a parent are processed before creations
 //
-// Item names are opaque and pass through verbatim. An earlier stage
-// URL-decoded every name; a live probe on Personal (create, GET, /children
-// and /delta) returned `a%20b.txt`, `test%46.txt` and `x%2Fy.txt` literally,
-// so decoding renamed user files and invented subfolders.
+// Item names are opaque and pass through verbatim, never URL-decoded: a live
+// probe on Personal (create, GET, /children and /delta) returned `a%20b.txt`,
+// `test%46.txt` and `x%2Fy.txt` literally, so decoding one would rename the
+// user's file or invent a subfolder.
 // parentReference.path is not encoded either (L-32; see items.go).
 func normalizeDeltaItems(items []Item, logger *slog.Logger) []Item {
 	items = clearDeletedHashes(items, logger)

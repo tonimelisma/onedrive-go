@@ -23,7 +23,7 @@ const listChildrenPageSize = 200
 // a 1901 file the client itself uploaded must read back with its date, not
 // as unknown.
 const (
-	minValidYear = 1900
+	minValidYear = earliestFileSystemYear
 	maxValidYear = 2100
 )
 

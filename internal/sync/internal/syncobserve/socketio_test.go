@@ -139,7 +139,6 @@ func TestSocketIOWakeSource_NotificationTriggersWake(t *testing.T) {
 
 	fetcher := &syncfixture.MockSocketIOEndpointFetcher{
 		Endpoints: []*graph.SocketIOEndpoint{{
-			ID:              "endpoint-1",
 			NotificationURL: graph.SocketIONotificationURL(server.URL + "/callback?snthgk=secret-token"),
 		}},
 	}
@@ -200,7 +199,6 @@ func TestSocketIOWakeSource_ConnectionClosesNormallyAndLeavesNoReader(t *testing
 	})
 
 	endpoint := &graph.SocketIOEndpoint{
-		ID:              "endpoint-close",
 		NotificationURL: graph.SocketIONotificationURL(server.URL + "/callback?snthgk=secret-token"),
 	}
 	source := NewSocketIOWakeSourceWithOptions(&syncfixture.MockSocketIOEndpointFetcher{}, driveid.New(synctest.TestDriveID), SocketIOWakeSourceOptions{
@@ -263,8 +261,8 @@ func TestSocketIOWakeSource_ReconnectsAfterDisconnect(t *testing.T) {
 
 	fetcher := &syncfixture.MockSocketIOEndpointFetcher{
 		Endpoints: []*graph.SocketIOEndpoint{
-			{ID: "endpoint-1", NotificationURL: graph.SocketIONotificationURL(firstServer.URL + "/callback?snthgk=first")},
-			{ID: "endpoint-2", NotificationURL: graph.SocketIONotificationURL(secondServer.URL + "/callback?snthgk=second")},
+			{NotificationURL: graph.SocketIONotificationURL(firstServer.URL + "/callback?snthgk=first")},
+			{NotificationURL: graph.SocketIONotificationURL(secondServer.URL + "/callback?snthgk=second")},
 		},
 	}
 
@@ -320,12 +318,10 @@ func TestSocketIOWakeSource_RefreshesEndpointBeforeExpiry(t *testing.T) {
 	fetcher := &syncfixture.MockSocketIOEndpointFetcher{
 		Endpoints: []*graph.SocketIOEndpoint{
 			{
-				ID:              "endpoint-1",
 				NotificationURL: graph.SocketIONotificationURL(firstServer.URL + "/callback?snthgk=first"),
 				ExpirationTime:  start.Add(firstEndpointTTL),
 			},
 			{
-				ID:              "endpoint-2",
 				NotificationURL: graph.SocketIONotificationURL(secondServer.URL + "/callback?snthgk=second"),
 				ExpirationTime:  start.Add(longLivedEndpoint),
 			},
@@ -399,7 +395,6 @@ func TestSocketIOWakeSource_ConnectFailureEmitsLifecycleEvent(t *testing.T) {
 
 	fetcher := &syncfixture.MockSocketIOEndpointFetcher{
 		Endpoints: []*graph.SocketIOEndpoint{{
-			ID:              "endpoint-1",
 			NotificationURL: graph.SocketIONotificationURL("https://example.test/callback"),
 		}},
 	}
@@ -456,7 +451,6 @@ func TestSocketIOWakeSource_PingPongHandling(t *testing.T) {
 
 	fetcher := &syncfixture.MockSocketIOEndpointFetcher{
 		Endpoints: []*graph.SocketIOEndpoint{{
-			ID:              "endpoint-1",
 			NotificationURL: graph.SocketIONotificationURL(server.URL + "/callback"),
 		}},
 	}
@@ -530,7 +524,6 @@ func TestSocketIOWakeSource_DialFailureNeverLogsTheNotificationURL(t *testing.T)
 	const secret = "SECRETTOKEN"
 	fetcher := &syncfixture.MockSocketIOEndpointFetcher{
 		Endpoints: []*graph.SocketIOEndpoint{{
-			ID:              "endpoint-1",
 			NotificationURL: graph.SocketIONotificationURL("https://x.svc.ms/callback?snthgk=" + secret),
 		}},
 	}

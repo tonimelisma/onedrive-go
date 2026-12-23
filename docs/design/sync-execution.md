@@ -984,7 +984,7 @@ The file does not vanish: it moves into the drive's local trash
 the drive's state DB (`DirForStatePath`). Each entry is recorded as pending before anything is
 moved and as committed after, so a crash in between leaves a pending entry
 that `trash list` shows and `trash restore` puts back; an entry holding a file
-but no readable record is listed as an orphan with the file's location. An
+but no readable record, or one without a state, is listed as an orphan with the file's location. An
 entry directory holds a file when it has `item` or, failing that, any regular
 file other than `entry.json` (`heldFileIn`), and an entry directory that is
 gone holds nothing, so abandoning a reservation whose folder was removed
