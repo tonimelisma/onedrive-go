@@ -49,12 +49,16 @@ type syncConsole struct {
 	// console built without a command context: the refusal is then dropped.
 	recordStatusError func(error)
 
-	// mu guards multi, tallies, outputErr and reportedConditions, which
+	// mu guards multi, firstName, tallies, outputErr and reportedConditions, which
 	// engine completion goroutines update concurrently, and serializes
 	// writes so lines from several mounts never interleave.
-	mu      sync.Mutex
-	multi   bool
-	tallies map[string]*activityTally
+	mu    sync.Mutex
+	multi bool
+	// firstName is the first drive a line named. A second one makes the
+	// lines name their drive from then on: a running watch can take on a
+	// drive that was not there when it started.
+	firstName string
+	tallies   map[string]*activityTally
 	// outputErr is the first write stdout refused, text or --json. It is
 	// said once on stderr when it happens and is the command's error when
 	// the run ends with no other (OutputError).
@@ -688,7 +692,14 @@ func (c *syncConsole) mountPrefix(displayName string) string {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
-	if c.multi && displayName != "" {
+	if displayName == "" {
+		return ""
+	}
+	if c.firstName == "" {
+		c.firstName = displayName
+	}
+	c.multi = c.multi || displayName != c.firstName
+	if c.multi {
 		return displayName + ": "
 	}
 

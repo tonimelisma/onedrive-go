@@ -30,10 +30,6 @@ func computeSummary(accounts []statusAccount) statusSummary {
 }
 
 func addDriveToSummary(s *statusSummary, drive *statusDrive, sharedFolder bool) {
-	if s == nil || drive == nil {
-		return
-	}
-
 	if sharedFolder {
 		s.TotalSharedFolders++
 	} else {
@@ -49,6 +45,8 @@ func addDriveToSummary(s *statusSummary, drive *statusDrive, sharedFolder bool) 
 		s.Pending++
 	case driveStatePaused:
 		s.Paused++
+	case driveStateNotSynced:
+		s.NotSynced++
 	case driveStateIssues:
 		s.Issues++
 	case driveStateUnavailable:
@@ -403,6 +401,7 @@ func printSummaryText(w io.Writer, s *statusSummary) error {
 		{count: s.Syncing, label: "syncing"},
 		{count: s.Pending, label: "pending"},
 		{count: s.Paused, label: "paused"},
+		{count: s.NotSynced, label: "not synced yet"},
 		{count: s.Issues, label: "with issues"},
 		{count: s.Unavailable, label: "unavailable"},
 	} {

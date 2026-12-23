@@ -225,6 +225,27 @@ func TestBuildChildStatusDrive_InheritsParentPause(t *testing.T) {
 	assert.Equal(t, driveStatePaused, mount.State)
 }
 
+// A shared folder that has no sync state yet has not synced, as a drive
+// without one; one that cannot be reached keeps saying so.
+//
+// Validates: R-6.6.25
+func TestBuildChildStatusDrive_WithoutSyncStateIsNotSyncedYet(t *testing.T) {
+	setTestDriveHome(t)
+
+	parentCID := driveid.MustCanonicalID("personal:alice@example.com")
+	state := func(root syncshortcut.ShortcutRootState) string {
+		child := testShortcutStatusChild(parentCID, root)
+		drive := buildChildStatusDrive(t.Context(), &config.Drive{SyncDir: "/tmp/sync-root"}, &child,
+			&liveSyncStateQuerier{logger: slog.New(slog.DiscardHandler)})
+
+		return drive.State
+	}
+
+	assert.Equal(t, driveStateNotSynced, state(syncshortcut.ShortcutRootStateActive))
+	assert.Equal(t, string(syncshortcut.ShortcutRootStateTargetUnavailable),
+		state(syncshortcut.ShortcutRootStateTargetUnavailable))
+}
+
 type shortcutStatusLifecycleCase struct {
 	name               string
 	state              syncshortcut.ShortcutRootState
@@ -1402,6 +1423,23 @@ func TestComputeSummary_IncludesNestedChildMounts(t *testing.T) {
 	assert.Equal(t, 1, s.Ready)
 	assert.Equal(t, 1, s.Paused)
 	assert.Equal(t, 2, s.TotalConditions)
+}
+
+// Every state a drive can have is counted: a drive that never synced was in
+// the total and in no state.
+//
+// Validates: R-6.6.25
+func TestComputeSummary_CountsADriveThatNeverSynced(t *testing.T) {
+	t.Parallel()
+
+	summary := newStatusOutput(asBuiltStatusAccounts([]statusAccount{{
+		AuthState: authstate.StateReady,
+		Drives:    []statusDrive{{State: driveStateReady}, {State: driveStateNotSynced}},
+	}})).Summary
+	var out bytes.Buffer
+	require.NoError(t, printSummaryText(&out, &summary))
+
+	assert.Equal(t, "Status: 2 drives: 1 up to date, 1 not synced yet\n", out.String())
 }
 
 func TestComputeSummary_Empty(t *testing.T) {

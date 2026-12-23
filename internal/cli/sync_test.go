@@ -416,7 +416,7 @@ paused = true
 
 	err := runSync(cmd, nil)
 	require.Error(t, err)
-	assert.Contains(t, err.Error(), "all selected mounts are paused")
+	assert.Contains(t, err.Error(), "every selected drive is paused")
 }
 
 // Validates: R-6.6.4

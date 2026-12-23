@@ -2999,6 +2999,24 @@ func TestOrchestrator_ControlSocket_StatusAndStop(t *testing.T) {
 	require.NoError(t, receiveWithin(t, done, "RunWatch to return after the stop request"))
 }
 
+// A watch that runs no drive, every one being paused, holds none: it named
+// all of them, so status showed each as "Paused, watching for changes".
+//
+// Validates: R-6.6.25
+func TestOrchestrator_ControlStatus_AWatchWithEveryDrivePausedHoldsNone(t *testing.T) {
+	t.Parallel()
+
+	mount := testStandaloneMount(t, "personal:paused@example.com", "Paused")
+	orch := NewOrchestrator(testOrchestratorConfigWithPath(t, "", mount))
+
+	assert.Equal(t, []string{mount.CanonicalID.String()}, orch.controlStatus(synccontrol.OwnerModeWatch).Mounts,
+		"while it starts, a drive it may run counts as held")
+
+	orch.setControlMountIDs(nil)
+
+	assert.Empty(t, orch.controlStatus(synccontrol.OwnerModeWatch).Mounts)
+}
+
 // postControlConfirmDeletes sends one confirmDeletes request with body and
 // returns the owner's status code and answer.
 func postControlConfirmDeletes(t *testing.T, socketPath string, body string) (int, synccontrol.MutationResponse) {
