@@ -184,7 +184,7 @@ func plannedTransfersLine(plan *syncengine.Progress) string {
 	var parts []string
 	add := func(verb string, files int, bytes int64) {
 		if files > 0 {
-			parts = append(parts, fmt.Sprintf("%s %s (%s)", verb, countOf(files, "file"), humanunit.Size(bytes)))
+			parts = append(parts, fmt.Sprintf("%s %s (%s)", verb, humanunit.Count(files, "file"), humanunit.Size(bytes)))
 		}
 	}
 	add("upload", plan.Uploads, plan.UploadBytes)
@@ -389,7 +389,7 @@ func (p *syncProgress) totalLine(now time.Time, running []*runningTransfer) stri
 			done += t.done
 			left += max(0, t.total-t.done)
 		}
-		line = fmt.Sprintf("Transferring %s, %d done, %s", countOf(len(running), "file"), p.burstFiles, humanunit.Size(done))
+		line = fmt.Sprintf("Transferring %s, %d done, %s", humanunit.Count(len(running), "file"), p.burstFiles, humanunit.Size(done))
 	} else {
 		var files, filesDone int
 		var bytes, done int64
@@ -410,7 +410,7 @@ func (p *syncProgress) totalLine(now time.Time, running []*runningTransfer) stri
 		// what is done.
 		files, bytes = max(files, filesDone+len(running)), max(bytes, done)
 		left = bytes - done
-		line = fmt.Sprintf("%d of %s, %s", filesDone, countOf(files, "file"), strings.TrimLeft(bytesOfTotal(done, bytes), " "))
+		line = fmt.Sprintf("%d of %s, %s", filesDone, humanunit.Count(files, "file"), strings.TrimLeft(bytesOfTotal(done, bytes), " "))
 	}
 
 	if speed >= 1 {

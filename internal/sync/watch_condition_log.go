@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"strings"
 
+	"github.com/tonimelisma/onedrive-go/internal/humanunit"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 )
 
@@ -212,9 +213,7 @@ func conditionLabel(key syncdomain.ConditionKey, count int) string {
 	if key == syncdomain.ConditionLocalMountBoundary || key == syncdomain.ConditionLocalMountMissing {
 		noun = conditionNounFolder
 	}
-	if count != 1 {
-		noun += "s"
-	}
+	noun = humanunit.Noun(count, noun)
 	if label, ok := conditionLabelText(key); ok {
 		return noun + " " + label
 	}

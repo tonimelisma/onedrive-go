@@ -361,5 +361,5 @@ func runTrashEmpty(_ context.Context, cc *CLIContext, confirm bool) error {
 		return writeJSONDocument(cc.Output(), trashEmptyJSONOutput{Drive: trash.drive, Removed: removed})
 	}
 
-	return writef(cc.Output(), "Permanently deleted %s from the local trash.\n", countOf(removed, "file"))
+	return writef(cc.Output(), "Permanently deleted %s from the local trash.\n", humanunit.Count(removed, "file"))
 }

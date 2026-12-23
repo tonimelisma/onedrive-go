@@ -25,7 +25,7 @@ var numberVerbAndWords = regexp.MustCompile(`%[-+# 0-9.*]*(?:\[[0-9]+\])?[dv] ([
 // that begins after it ("%d on this computer").
 var notCountNoun = regexp.MustCompile(`^(?:always|as|does|has|is|its|plus|this|was)$`)
 
-// pluralAfterNumberVerb returns the first count in s worded without countOf:
+// pluralAfterNumberVerb returns the first count in s worded without humanunit.Count:
 // a number verb followed by a plural noun (a word of two or more letters that
 // ends in s, and is not one notCountNoun matches), alone ("%d files") or
 // after one modifier word ("%d shared folders"). That shape reads "1 files"
@@ -48,16 +48,16 @@ func pluralAfterNumberVerb(s string) string {
 	return ""
 }
 
-// The count-wording rule: every count the CLI prints is worded by countOf,
+// The count-wording rule: every count the CLI prints is worded by humanunit.Count,
 // singular for one, so no line reads "1 files". The check reads every
 // string literal of the package's non-test Go files and fails on one that
 // puts a plural noun, alone or after one modifier word, straight after a
-// number verb, the form that bypasses countOf. It cannot see a noun handed
+// number verb, the form that bypasses humanunit.Count. It cannot see a noun handed
 // over as an argument ("%d %s") or a number handed over as a string
-// ("%s files"); such a site words its count with countOf itself.
+// ("%s files"); such a site words its count with humanunit.Count itself.
 //
 // Validates: R-6.6.19, R-6.6.29
-func TestCLIStrings_EveryCountIsWordedByCountOf(t *testing.T) {
+func TestCLIStrings_EveryCountIsWordedByCount(t *testing.T) {
 	t.Parallel()
 
 	paths, err := filepath.Glob("*.go")
@@ -88,16 +88,16 @@ func TestCLIStrings_EveryCountIsWordedByCountOf(t *testing.T) {
 	}
 
 	assert.Empty(t, found, "a count printed as a number verb and a plural noun reads \"1 files\" for one: "+
-		"word it with countOf(n, \"file\") instead")
+		"word it with humanunit.Count(n, \"file\") instead")
 }
 
 // The check refuses a plural noun after a number verb, alone or after one
-// modifier word, and lets through countOf's own format (a number before a
+// modifier word, and lets through humanunit.Count's own format (a number before a
 // noun it is handed), a number before a word that does not end in s, and a
 // number that is the subject of a verb ("%d is the limit").
 //
 // Validates: R-6.6.19, R-6.6.29
-func TestPluralAfterNumberVerb_FindsTheShapeThatBypassesCountOf(t *testing.T) {
+func TestPluralAfterNumberVerb_FindsTheShapeThatBypassesCount(t *testing.T) {
 	t.Parallel()
 
 	for _, refused := range []string{

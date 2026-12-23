@@ -4,6 +4,7 @@ import (
 	"fmt"
 
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
+	"github.com/tonimelisma/onedrive-go/internal/humanunit"
 	syncengine "github.com/tonimelisma/onedrive-go/internal/sync"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncstore"
 )
@@ -228,8 +229,8 @@ func countDrivesAndSharedFolders(results []MountStartupResult) string {
 		drives[key] = struct{}{}
 	}
 
-	drivePart := formatMountCount(len(drives), "drive", "drives")
-	folderPart := formatMountCount(len(sharedFolders), "shared folder", "shared folders")
+	drivePart := humanunit.Count(len(drives), "drive")
+	folderPart := humanunit.Count(len(sharedFolders), "shared folder")
 	switch {
 	case len(sharedFolders) == 0:
 		return drivePart
@@ -238,16 +239,6 @@ func countDrivesAndSharedFolders(results []MountStartupResult) string {
 	default:
 		return drivePart + " and " + folderPart
 	}
-}
-
-// formatMountCount is count followed by the singular noun for one and the
-// plural otherwise.
-func formatMountCount(count int, singular, plural string) string {
-	if count == 1 {
-		return "1 " + singular
-	}
-
-	return fmt.Sprintf("%d %s", count, plural)
 }
 
 // MountActivity is one finished file action together with the mount it ran

@@ -7,6 +7,7 @@ import (
 	"log/slog"
 
 	"github.com/tonimelisma/onedrive-go/internal/config"
+	"github.com/tonimelisma/onedrive-go/internal/humanunit"
 	syncengine "github.com/tonimelisma/onedrive-go/internal/sync"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncstore"
@@ -109,7 +110,7 @@ func confirmDeletesToRunningWatch(
 		slog.String("drive", target.drive.CanonicalID.String()), slog.Int("count", named.Count))
 
 	return writef(cc.Output(), "The running 'sync --watch' applies the %s of %s in its next pass.\n",
-		countOf(named.Count, "confirmed delete"), target.drive.CanonicalID)
+		humanunit.Count(named.Count, "confirmed delete"), target.drive.CanonicalID)
 }
 
 // heldSetNamed is the drive whose held set confirmation names.
@@ -127,7 +128,8 @@ func heldSetNamed(sets []drivesHeldSet, confirmation syncdomain.HeldDeleteConfir
 func writeHeldSets(cc *CLIContext, sets []drivesHeldSet) error {
 	for i := range sets {
 		set := &sets[i]
-		if err := writef(cc.Output(), "%s holds %s for confirmation:\n", set.drive.CanonicalID, countOf(len(set.held), "delete")); err != nil {
+		held := humanunit.Count(len(set.held), "delete")
+		if err := writef(cc.Output(), "%s holds %s for confirmation:\n", set.drive.CanonicalID, held); err != nil {
 			return err
 		}
 		for j := range set.held {

@@ -13,6 +13,7 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/config"
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
 	"github.com/tonimelisma/onedrive-go/internal/graph"
+	"github.com/tonimelisma/onedrive-go/internal/humanunit"
 )
 
 type accountAuthRequirement struct {
@@ -269,7 +270,7 @@ func printAccountAuthRequirementsText(w io.Writer, items []accountAuthRequiremen
 
 		stateDBLabel := "no state databases"
 		if acct.StateDBs > 0 {
-			stateDBLabel = countOf(acct.StateDBs, "state database")
+			stateDBLabel = humanunit.Count(acct.StateDBs, "state database")
 		}
 
 		if err := writef(w, "  %s — %s, %s\n", nameLabel, acct.DriveType, stateDBLabel); err != nil {

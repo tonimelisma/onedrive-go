@@ -66,7 +66,7 @@ internal/
   logfile/                    Log file creation, rotation and retention
   loglevel/                   The log levels added to log/slog (leaf)
   filelock/                   Advisory file locks: try, release, wait under a context, "cannot lock here" (leaf, stdlib-only)
-  humanunit/                  Durations and sizes in human units, the one formatter of both for people (leaf, stdlib-only)
+  humanunit/                  Durations, sizes and counts in human units, the one formatter of them for people (leaf, stdlib-only)
   multisync/                  Multi-mount sync control plane and watch reload
   namekey/                    OneDrive's name-equivalence key (leaf, x/text only)
   panicguard/                 A recovered panic as one log record with its stack and one error (leaf, stdlib-only)
@@ -105,7 +105,7 @@ root pkg → internal/cli/ → internal/graphtransport/ → internal/retry/
 - `multisync` owns multi-mount lifecycle; `sync` owns the single mounted
   content-root runtime.
 - `authstate`, `driveid`, `errclass`, `filelock`, `humanunit`, `localpath`, `loglevel`, `namekey`, `panicguard`, `sdnotify` and `sharedref` are leaf packages (no internal imports), every package that is one today, held to it by the `leaf-internal` depguard rule. Three packages have one or two internal dependencies and are held to them by a rule of their own: `tokenfile` imports only `fsroot` and `filelock`, `retry` only `perf` and `humanunit`, and `fsroot` only `localpath` (for `IsDirSyncUnsupported`).
-- `humanunit` is the one place a duration or a size is worded for a person:
+- `humanunit` is the one place a duration, a size or a count is worded for a person:
   `Duration(d, Wait)` for a wait, a delay or a limit (whole seconds, never
   below "1 s") and `Duration(d, Measured)` for a measured time (tenths below
   a minute), each rounded before it is split, minutes and seconds from a

@@ -115,7 +115,7 @@ func printStatText(w io.Writer, item *graph.Item, opts statPrintOptions) error {
 	if err := writef(w, "Type:     %s\n", itemType(item)); err != nil {
 		return err
 	}
-	if err := writef(w, "Size:     %s (%s)\n", humanunit.Size(item.Size), countOf(item.Size, "byte")); err != nil {
+	if err := writef(w, "Size:     %s (%s)\n", humanunit.Size(item.Size), humanunit.Count(item.Size, "byte")); err != nil {
 		return err
 	}
 	if err := writef(w, "Modified: %s\n", formatExactTime(item.ModifiedAt)); err != nil {

@@ -8,6 +8,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/tonimelisma/onedrive-go/internal/config"
+	"github.com/tonimelisma/onedrive-go/internal/humanunit"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncstore"
 )
@@ -130,12 +131,12 @@ func confirmRebindRootIntent(
 	present int,
 	yes bool,
 ) error {
-	remembered := countOf(synced, "file")
+	remembered := humanunit.Count(synced, "file")
 	if synced == unknownFileCount {
 		remembered = "an unknown number of files"
 	}
 	if err := writef(output, "Sync state for %s remembers %s; %s holds %s now.\n",
-		drive, remembered, syncDir, countOf(present, "file")); err != nil {
+		drive, remembered, syncDir, humanunit.Count(present, "file")); err != nil {
 		return err
 	}
 	if yes {
