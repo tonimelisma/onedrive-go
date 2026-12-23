@@ -15,6 +15,7 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncobserve"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncshortcut"
+	"github.com/tonimelisma/onedrive-go/internal/synctest"
 )
 
 const watchGoroutinesBootstrapToken = "bootstrap-token"
@@ -56,7 +57,7 @@ func TestStartObservers_LocalSetupFailureStartsNoObserver(t *testing.T) {
 		}
 	})
 
-	err := syncfixture.RunWithin(t, t.Context(), "the watch to fail on the local set-up", func(ctx context.Context) error {
+	err := synctest.RunWithin(t, t.Context(), "the watch to fail on the local set-up", func(ctx context.Context) error {
 		return eng.RunWatch(ctx, syncdomain.SyncBidirectional, quietWatchOptions())
 	})
 	require.ErrorIs(t, err, syncfixture.ErrInjectedFault)
@@ -94,7 +95,7 @@ func TestRunWatch_ReturnsOnlyAfterObserversHaveExited(t *testing.T) {
 	stopWaiting := installAfterFuncCreatedSignal(eng, watchGoroutineStopTimeout)
 
 	_, done := runWatchInBackground(t, eng, syncdomain.SyncBidirectional, quietWatchOptions())
-	syncfixture.ReceiveWithin(t, stopWaiting, "the watch's stop to wait for its goroutines")
+	synctest.ReceiveWithin(t, stopWaiting, "the watch's stop to wait for its goroutines")
 
 	select {
 	case <-done:
@@ -102,7 +103,7 @@ func TestRunWatch_ReturnsOnlyAfterObserversHaveExited(t *testing.T) {
 	default:
 	}
 	close(release)
-	err := syncfixture.ReceiveWithin(t, done, "the watch to return after its remote observer")
+	err := synctest.ReceiveWithin(t, done, "the watch to return after its remote observer")
 	require.ErrorContains(t, err, "local watcher exploded")
 	assert.True(t, observerReturned.Load(), "the remote observer returned before the watch did")
 }
@@ -132,15 +133,15 @@ func TestRunWatch_ObserverThatIgnoresItsContextIsNamedAfterTheBound(t *testing.T
 	t.Cleanup(func() { close(release) })
 
 	cancel, done := runWatchInBackground(t, eng, syncdomain.SyncBidirectional, quietWatchOptions())
-	syncfixture.ReceiveWithin(t, polling, "the remote observer's first poll")
+	synctest.ReceiveWithin(t, polling, "the remote observer's first poll")
 	cancel()
-	syncfixture.ReceiveWithin(t, stopWaiting, "the watch's stop to wait for its goroutines")
+	synctest.ReceiveWithin(t, stopWaiting, "the watch's stop to wait for its goroutines")
 	recorder.WaitForEvent(t, func(event syncdomain.EngineDebugEvent) bool {
 		return event.Type == engineDebugEventObserverExited && event.Observer == engineDebugObserverLocal
 	}, "the local observer, which honors its context, to exit")
 	clock.Advance(watchGoroutineStopTimeout)
 
-	require.NoError(t, syncfixture.ReceiveWithin(t, done, "the watch to return once the bound has passed"))
+	require.NoError(t, synctest.ReceiveWithin(t, done, "the watch to return once the bound has passed"))
 	output := logs.String()
 	assert.Contains(t, output, "Watch goroutines did not stop in time")
 	assert.Contains(t, output, `still_running="[`+string(watchGoroutineRemoteObserver)+`]"`,
@@ -170,7 +171,7 @@ func TestAckHandle_ConcurrentWithFullRefresh_IsRaceFree(t *testing.T) {
 	})
 	require.NoError(t, ackErr)
 
-	result := syncfixture.ReceiveWithin(t, rt.resources.refreshResults, "the full remote refresh's result")
+	result := synctest.ReceiveWithin(t, rt.resources.refreshResults, "the full remote refresh's result")
 	require.NoError(t, result.FatalErr)
 }
 

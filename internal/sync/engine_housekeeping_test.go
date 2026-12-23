@@ -153,7 +153,7 @@ func TestPostSyncHousekeeping_ReadsProtectedRootsUnderTheLock(t *testing.T) {
 		seedRemovedSharedFolders(t, eng.Engine, syncRoot)
 		eng.upkeep.rootRefreshFailing = true
 		eng.upkeep.afterSync(t.Context(), false)
-		require.NoError(t, syncfixture.ReceiveWithin[error](t, acked,
+		require.NoError(t, synctest.ReceiveWithin[error](t, acked,
 			"the final-drain acknowledgement, which starts when housekeeping logs its refresh recovery line"))
 		assert.Empty(t, eng.protectedRoots.current(),
 			"the acknowledgement rewrote the list housekeeping had just refreshed")

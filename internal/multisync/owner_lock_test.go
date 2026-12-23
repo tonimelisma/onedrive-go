@@ -10,25 +10,16 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/tonimelisma/onedrive-go/internal/synctest"
 )
-
-// shortSocketDir keeps the socket path under the Unix socket length limit.
-func shortSocketDir(t *testing.T) string {
-	t.Helper()
-
-	dir, err := os.MkdirTemp("", "odgo-lk")
-	require.NoError(t, err)
-	t.Cleanup(func() { assert.NoError(t, os.RemoveAll(dir)) })
-
-	return dir
-}
 
 // Validates: R-2.9.4
 func TestStartControlSocketServer_RacingOwnersYieldExactlyOne(t *testing.T) {
 	t.Parallel()
 
 	for range 20 {
-		dir := shortSocketDir(t)
+		dir := synctest.ShortSocketDir(t)
 		socketPath := filepath.Join(dir, "control.sock")
 		// A leftover socket file from a sync that crashed: both contenders
 		// fail to dial it, which is when the old code let each remove the
@@ -42,7 +33,7 @@ func TestStartControlSocketServer_RacingOwnersYieldExactlyOne(t *testing.T) {
 		start := make(chan struct{})
 		for i := range contenders {
 			serverCfg := testControlServerConfig(t, socketPath, http.NewServeMux())
-			_, started[i] = runInBackground(t, t.Context(), func(ctx context.Context) error {
+			_, started[i] = synctest.RunInBackground(t, t.Context(), func(ctx context.Context) error {
 				<-start
 				servers[i], errs[i] = startControlSocketServer(ctx, serverCfg)
 				return nil
@@ -50,7 +41,7 @@ func TestStartControlSocketServer_RacingOwnersYieldExactlyOne(t *testing.T) {
 		}
 		close(start)
 		for i := range contenders {
-			require.NoError(t, receiveWithin(t, started[i], "a contender's control server start to return"))
+			require.NoError(t, synctest.ReceiveWithin(t, started[i], "a contender's control server start to return"))
 		}
 
 		winners := 0
@@ -81,7 +72,7 @@ func TestStartControlSocketServer_RacingOwnersYieldExactlyOne(t *testing.T) {
 func TestStartControlSocketServer_LockReleasedOnCloseAndOnlyThen(t *testing.T) {
 	t.Parallel()
 
-	socketPath := filepath.Join(shortSocketDir(t), "control.sock")
+	socketPath := filepath.Join(synctest.ShortSocketDir(t), "control.sock")
 	first, err := startControlSocketServer(t.Context(), testControlServerConfig(t, socketPath, http.NewServeMux()))
 	require.NoError(t, err)
 

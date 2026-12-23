@@ -29,7 +29,6 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
 	"github.com/tonimelisma/onedrive-go/internal/driveops"
 	"github.com/tonimelisma/onedrive-go/internal/graph"
-	"github.com/tonimelisma/onedrive-go/internal/localpath"
 	syncengine "github.com/tonimelisma/onedrive-go/internal/sync"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncshortcut"
@@ -271,7 +270,7 @@ func getControlStatus(t *testing.T, socketPath string) synccontrol.StatusRespons
 		}
 
 		return true
-	}, eventWait, 10*time.Millisecond, "control socket status did not succeed")
+	}, synctest.EventWait, 10*time.Millisecond, "control socket status did not succeed")
 
 	return decoded
 }
@@ -300,7 +299,7 @@ func postControlJSON(t *testing.T, socketPath string, path string, body []byte) 
 		}
 
 		return resp.StatusCode == http.StatusOK
-	}, eventWait, 10*time.Millisecond, "control socket request did not succeed")
+	}, synctest.EventWait, 10*time.Millisecond, "control socket request did not succeed")
 
 	return decoded
 }
@@ -329,7 +328,7 @@ func postControlReloadAnyStatus(t *testing.T, socketPath string) (int, synccontr
 		defer resp.Body.Close()
 		statusCode = resp.StatusCode
 		return json.NewDecoder(resp.Body).Decode(&decoded) == nil
-	}, eventWait, 10*time.Millisecond, "control socket request was not answered")
+	}, synctest.EventWait, 10*time.Millisecond, "control socket request was not answered")
 
 	return statusCode, decoded
 }
@@ -343,19 +342,6 @@ func controlTestClient(socketPath string) *http.Client {
 	}
 
 	return &http.Client{Transport: transport}
-}
-
-func shortControlSocketPath(t *testing.T) string {
-	t.Helper()
-
-	path := filepath.Join(os.TempDir(), fmt.Sprintf("onedrive-go-%d.sock", time.Now().UnixNano()))
-	t.Cleanup(func() {
-		if err := localpath.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
-			t.Logf("remove test control socket: %v", err)
-		}
-	})
-
-	return path
 }
 
 // Validates: R-2.9.1
@@ -572,7 +558,7 @@ func TestRunOnce_OneMount_Success(t *testing.T) {
 
 // occupyControlSocket listens on path as another sync that owns the control
 // socket does, accepting and dropping every connection. The returned release
-// closes the listener and requires the accept loop to end within eventWait
+// closes the listener and requires the accept loop to end within EventWait
 // without an error of its own; a cleanup closes it for a test that fails
 // first.
 func occupyControlSocket(t *testing.T, path string) (release func()) {
@@ -582,7 +568,7 @@ func occupyControlSocket(t *testing.T, path string) (release func()) {
 	listener, err := listenConfig.Listen(t.Context(), "unix", path)
 	require.NoError(t, err)
 
-	_, accepting := runInBackground(t, t.Context(), func(context.Context) error {
+	_, accepting := synctest.RunInBackground(t, t.Context(), func(context.Context) error {
 		for {
 			conn, acceptErr := listener.Accept()
 			if errors.Is(acceptErr, net.ErrClosed) {
@@ -596,14 +582,14 @@ func occupyControlSocket(t *testing.T, path string) (release func()) {
 			}
 		}
 	})
-	// Registered after runInBackground's cleanup, so it runs first and ends
+	// Registered after RunInBackground's cleanup, so it runs first and ends
 	// the accept loop that cleanup waits for.
 	closeListener := sync.OnceValue(listener.Close)
 	t.Cleanup(func() { assert.NoError(t, closeListener()) })
 
 	return func() {
 		require.NoError(t, closeListener())
-		require.NoError(t, receiveWithin(t, accepting, "the accept loop to end once its listener closed"))
+		require.NoError(t, synctest.ReceiveWithin(t, accepting, "the accept loop to end once its listener closed"))
 	}
 }
 
@@ -612,7 +598,7 @@ func TestRunOnce_DryRunBindsControlSocketBeforeEngineStartup(t *testing.T) {
 	rd := testStandaloneMount(t, "personal:dry-run-socket@example.com", "Dry Run")
 	cfg := testOrchestratorConfig(t, rd)
 	cfg.Runtime.TokenSourceFn = stubTokenSourceFn
-	cfg.ControlSocketPath = shortControlSocketPath(t)
+	cfg.ControlSocketPath = filepath.Join(synctest.ShortSocketDir(t), "control.sock")
 
 	releaseSocket := occupyControlSocket(t, cfg.ControlSocketPath)
 
@@ -1162,10 +1148,10 @@ func TestStartWatchRunner_ThreadsWebsocketConfig(t *testing.T) {
 	assert.Equal(t, rd.RemoteRootItemID, captured.Mount.remoteRootItemID())
 	assert.Equal(t, rd.CanonicalID.Email(), captured.Mount.accountEmail())
 
-	receiveWithin(t, started, "the watch runner to start")
+	synctest.ReceiveWithin(t, started, "the watch runner to start")
 
 	wr.cancel()
-	receiveWithin(t, wr.done, "the canceled watch runner to return")
+	synctest.ReceiveWithin(t, wr.done, "the canceled watch runner to return")
 	require.NoError(t, wr.engine.Close(t.Context()))
 }
 
@@ -1275,15 +1261,15 @@ func TestStartWatchRunner_FinalDrainRunsOnceBidirectionalFullReconcile(t *testin
 		require.NoError(t, wr.engine.Close(t.Context()))
 	}()
 
-	call := receiveWithin(t, captured, "the final-drain runner to run")
+	call := synctest.ReceiveWithin(t, captured, "the final-drain runner to run")
 	assert.Equal(t, syncdomain.SyncBidirectional, call.mode)
 	assert.True(t, call.opts.FullReconcile)
 	assert.True(t, call.opts.ReleaseLocalTree)
-	event := receiveWithin(t, runnerEvents, "the final-drain runner to report completion")
+	event := synctest.ReceiveWithin(t, runnerEvents, "the final-drain runner to report completion")
 	assert.Equal(t, mountID(childID), event.mountID)
 	require.NoError(t, event.err)
 	require.NotNil(t, event.report)
-	receiveWithin(t, wr.done, "the final-drain runner to return after reporting completion")
+	synctest.ReceiveWithin(t, wr.done, "the final-drain runner to return after reporting completion")
 }
 
 // Validates: R-2.4.8
@@ -1594,11 +1580,11 @@ func TestRunOnce_StartsParentChildrenWithoutWaitingForOtherParents(t *testing.T)
 
 	result, finished := runOnceInBackground(t, orch)
 
-	receiveWithin(t, parentBStarted, "parent B to start")
-	receiveWithin(t, childStarted, "parent A's child to start while parent B still runs")
+	synctest.ReceiveWithin(t, parentBStarted, "parent B to start")
+	synctest.ReceiveWithin(t, childStarted, "parent A's child to start while parent B still runs")
 	close(releaseParentB)
 
-	require.NoError(t, receiveWithin(t, finished, "RunOnce to finish"))
+	require.NoError(t, synctest.ReceiveWithin(t, finished, "RunOnce to finish"))
 	require.Len(t, result.Reports, 3)
 	assert.Empty(t, result.Startup.SkippedResults())
 }
@@ -1659,9 +1645,9 @@ func TestRunOnce_StartsParentChildrenAfterPublishingParentSafePoint(t *testing.T
 	default:
 	}
 	close(releaseParent)
-	receiveWithin(t, childStarted, "the child to start after the parent's safe point")
+	synctest.ReceiveWithin(t, childStarted, "the child to start after the parent's safe point")
 
-	require.NoError(t, receiveWithin(t, finished, "RunOnce to finish"))
+	require.NoError(t, synctest.ReceiveWithin(t, finished, "RunOnce to finish"))
 	require.Len(t, result.Reports, 2)
 }
 
@@ -1786,9 +1772,9 @@ func TestRunOnce_DelaysFinalDrainAckUntilPublishingParentSafePoint(t *testing.T)
 	default:
 	}
 	close(releaseParent)
-	receiveWithin(t, childCompleted, "the final-drain child to start after the parent's safe point")
-	receiveWithin(t, acked, "the final-drain ack after the parent's safe point")
-	require.NoError(t, receiveWithin(t, finished, "RunOnce to finish"))
+	synctest.ReceiveWithin(t, childCompleted, "the final-drain child to start after the parent's safe point")
+	synctest.ReceiveWithin(t, acked, "the final-drain ack after the parent's safe point")
+	require.NoError(t, synctest.ReceiveWithin(t, finished, "RunOnce to finish"))
 	require.Len(t, result.Reports, 2)
 }
 
@@ -1914,9 +1900,9 @@ func TestRunWatch_PublishesParentChildWorkSnapshotBeforeStartingChildren(t *test
 
 	cancel, done := runWatchInBackground(t, orch)
 
-	receiveWithin(t, childStarted, "RunWatch to start the bootstrapped child")
+	synctest.ReceiveWithin(t, childStarted, "RunWatch to start the bootstrapped child")
 
-	stopWatch(t, cancel, done)
+	synctest.StopWatch(t, cancel, done)
 }
 
 // Validates: R-2.4
@@ -1938,11 +1924,11 @@ func TestRunWatch_ReconcilesChildRunnersFromLiveParentSnapshot(t *testing.T) {
 	releaseParent := sync.OnceFunc(func() { close(harness.parentRelease) })
 	t.Cleanup(releaseParent)
 
-	receiveWithin(t, harness.parentStarted, "the parent to start")
-	receiveWithin(t, harness.secondStarted, "the second child to start from the live parent snapshot")
+	synctest.ReceiveWithin(t, harness.parentStarted, "the parent to start")
+	synctest.ReceiveWithin(t, harness.secondStarted, "the second child to start from the live parent snapshot")
 	assert.Equal(t, int32(1), harness.parentRunCount.Load())
 	releaseParent()
-	stopWatch(t, cancel, done)
+	synctest.StopWatch(t, cancel, done)
 }
 
 type liveParentSnapshotWatchHarness struct {
@@ -2339,7 +2325,7 @@ func TestApplyWatchMountSet_StopsStaleChildBeforeStartingReplacement(t *testing.
 
 	cancel()
 	for id, runner := range runners {
-		receiveWithin(t, runner.done, "the watch runner of mount "+id.String()+" to return after its context was canceled")
+		synctest.ReceiveWithin(t, runner.done, "the watch runner of mount "+id.String()+" to return after its context was canceled")
 	}
 }
 
@@ -2433,7 +2419,7 @@ func TestApplyWatchMountSet_ParentRestartClearsSnapshotAndDoesNotRestartChild(t 
 	cancel()
 	for id, runner := range runners {
 		runner.cancel()
-		receiveWithin(t, runner.done, "the canceled watch runner of mount "+id.String()+" to return")
+		synctest.ReceiveWithin(t, runner.done, "the canceled watch runner of mount "+id.String()+" to return")
 	}
 }
 
@@ -2530,7 +2516,7 @@ func TestHandleWatchRunnerEvent_ParentExitStopsChildrenAndForgetsCachedSnapshot(
 	cancel()
 	for id, runner := range runners {
 		runner.cancel()
-		receiveWithin(t, runner.done, "the canceled watch runner of mount "+id.String()+" to return")
+		synctest.ReceiveWithin(t, runner.done, "the canceled watch runner of mount "+id.String()+" to return")
 		assert.NoError(t, runner.engine.Close(context.Background()))
 	}
 }
@@ -2590,7 +2576,7 @@ func TestRunOnce_ControlSocketBlocksWatchOwner(t *testing.T) {
 	rd := testStandaloneMount(t, "personal:owner-lock@example.com", "OwnerLock")
 	cfgPath := writeTestConfig(t, rd.CanonicalID)
 	cfg := testOrchestratorConfigWithPath(t, cfgPath, rd)
-	cfg.ControlSocketPath = shortControlSocketPath(t)
+	cfg.ControlSocketPath = filepath.Join(synctest.ShortSocketDir(t), "control.sock")
 	cfg.Runtime.TokenSourceFn = stubTokenSourceFn
 
 	started := make(chan struct{})
@@ -2613,17 +2599,17 @@ func TestRunOnce_ControlSocketBlocksWatchOwner(t *testing.T) {
 
 	result, finished := runOnceInBackground(t, orch)
 
-	receiveWithin(t, started, "RunOnce to start")
+	synctest.ReceiveWithin(t, started, "RunOnce to start")
 	status := getControlStatus(t, cfg.ControlSocketPath)
 	assert.Equal(t, synccontrol.OwnerModeOneShot, status.OwnerMode)
 
-	watchErr := runWithin(t, t.Context(), "RunWatch to refuse the socket the one-shot pass owns", runWatchOf(orch))
+	watchErr := synctest.RunWithin(t, t.Context(), "RunWatch to refuse the socket the one-shot pass owns", runWatchOf(orch))
 	require.Error(t, watchErr)
 	var inUse *ControlSocketInUseError
 	require.ErrorAs(t, watchErr, &inUse)
 
 	close(release)
-	require.NoError(t, receiveWithin(t, finished, "RunOnce to finish"))
+	require.NoError(t, synctest.ReceiveWithin(t, finished, "RunOnce to finish"))
 	require.Len(t, result.Reports, 1)
 	require.NoError(t, result.Reports[0].Err)
 }
@@ -2633,7 +2619,7 @@ func TestRunOnce_BindsControlSocketBeforeEngineStartup(t *testing.T) {
 	rd := testStandaloneMount(t, "personal:owner-lock-first@example.com", "OwnerLockFirst")
 	setupXDGIsolation(t, rd.CanonicalID)
 
-	socketPath := shortControlSocketPath(t)
+	socketPath := filepath.Join(synctest.ShortSocketDir(t), "control.sock")
 	releaseSocket := occupyControlSocket(t, socketPath)
 
 	cfg := testOrchestratorConfig(t, rd)
@@ -2660,7 +2646,7 @@ func TestRunWatch_BindsControlSocketBeforeEngineStartup(t *testing.T) {
 	rd := testStandaloneMount(t, "personal:watch-owner-lock-first@example.com", "WatchOwnerLockFirst")
 	setupXDGIsolation(t, rd.CanonicalID)
 
-	socketPath := shortControlSocketPath(t)
+	socketPath := filepath.Join(synctest.ShortSocketDir(t), "control.sock")
 	releaseSocket := occupyControlSocket(t, socketPath)
 
 	cfg := testOrchestratorConfig(t, rd)
@@ -2672,7 +2658,7 @@ func TestRunWatch_BindsControlSocketBeforeEngineStartup(t *testing.T) {
 		return nil, assert.AnError
 	}
 
-	err := runWithin(t, t.Context(), "RunWatch to refuse the socket another owner holds", runWatchOf(orch))
+	err := synctest.RunWithin(t, t.Context(), "RunWatch to refuse the socket another owner holds", runWatchOf(orch))
 
 	var inUse *ControlSocketInUseError
 	require.ErrorAs(t, err, &inUse)
@@ -2802,9 +2788,9 @@ func TestOrchestrator_RunWatch_SingleMount(t *testing.T) {
 	cancel, done := runWatchInBackground(t, orch)
 
 	// Wait for watch to start, then shut down.
-	receiveWithin(t, watchStarted, "RunWatch to start the drive")
+	synctest.ReceiveWithin(t, watchStarted, "RunWatch to start the drive")
 
-	stopWatch(t, cancel, done)
+	synctest.StopWatch(t, cancel, done)
 }
 
 // Validates: R-2.4
@@ -2834,9 +2820,9 @@ func TestOrchestrator_RunWatch_MultiMount(t *testing.T) {
 	// Wait until both mounts have started.
 	require.Eventually(t, func() bool {
 		return started.Load() >= 2
-	}, eventWait, 10*time.Millisecond, "both drives start")
+	}, synctest.EventWait, 10*time.Millisecond, "both drives start")
 
-	stopWatch(t, cancel, done)
+	synctest.StopWatch(t, cancel, done)
 }
 
 func TestOrchestrator_RunWatch_SkipsIncompatibleStoreMountWhenAnotherMountStarts(t *testing.T) {
@@ -2869,15 +2855,15 @@ func TestOrchestrator_RunWatch_SkipsIncompatibleStoreMountWhenAnotherMountStarts
 
 	cancel, done := runWatchInBackground(t, orch)
 
-	receiveWithin(t, watchStarted, "RunWatch to start the healthy drive")
+	synctest.ReceiveWithin(t, watchStarted, "RunWatch to start the healthy drive")
 
-	warning := receiveWithin(t, warnings, "RunWatch's startup warning")
+	warning := synctest.ReceiveWithin(t, warnings, "RunWatch's startup warning")
 	results := warning.Summary.SkippedResults()
 	require.Len(t, results, 1)
 	assert.Equal(t, testStandaloneMountIdentity(rd2.CanonicalID), results[0].Identity)
 	assert.Equal(t, MountStartupIncompatibleStore, results[0].Status)
 
-	stopWatch(t, cancel, done)
+	synctest.StopWatch(t, cancel, done)
 }
 
 func TestOrchestrator_RunWatch_ReturnsStartupFailureWhenNoMountStarts(t *testing.T) {
@@ -2891,7 +2877,7 @@ func TestOrchestrator_RunWatch_ReturnsStartupFailureWhenNoMountStarts(t *testing
 		return nil, &syncstore.StateStoreIncompatibleError{Reason: syncstore.StateStoreIncompatibleReasonIncompatibleSchema}
 	}
 
-	err := runWithin(t, t.Context(), "RunWatch to refuse a start in which no drive started", runWatchOf(orch))
+	err := synctest.RunWithin(t, t.Context(), "RunWatch to refuse a start in which no drive started", runWatchOf(orch))
 	require.Error(t, err)
 
 	var startupErr *WatchStartupError
@@ -2915,7 +2901,7 @@ func TestOrchestrator_RunWatch_IdlesWhenAllMountsPausedUntilOneIsResumed(t *test
 	setupXDGIsolation(t, rd.CanonicalID)
 	cfgPath := writeTestConfig(t, rd.CanonicalID)
 	cfg := testOrchestratorConfigWithPath(t, cfgPath, rd)
-	cfg.ControlSocketPath = shortControlSocketPath(t)
+	cfg.ControlSocketPath = filepath.Join(synctest.ShortSocketDir(t), "control.sock")
 	cfg.Runtime.TokenSourceFn = stubTokenSourceFn
 	lifecycle := make(chan WatchLifecycleEvent, 16)
 	cfg.WatchLifecycle = func(event WatchLifecycleEvent) { lifecycle <- event }
@@ -2935,7 +2921,7 @@ func TestOrchestrator_RunWatch_IdlesWhenAllMountsPausedUntilOneIsResumed(t *test
 
 	cancel, done := runWatchInBackground(t, orch)
 
-	event := receiveWithin(t, lifecycle, "RunWatch to report ready")
+	event := synctest.ReceiveWithin(t, lifecycle, "RunWatch to report ready")
 	assert.Equal(t, WatchReady, event.Phase, "an all-paused watch is ready, not failed")
 	assert.Empty(t, event.SyncRoots)
 	assert.Empty(t, event.Skipped)
@@ -2948,10 +2934,10 @@ func TestOrchestrator_RunWatch_IdlesWhenAllMountsPausedUntilOneIsResumed(t *test
 	postControlReload(t, cfg.ControlSocketPath)
 	require.Eventually(t, func() bool {
 		return started.Load() >= 1
-	}, eventWait, 10*time.Millisecond, "the resumed drive starts syncing")
+	}, synctest.EventWait, 10*time.Millisecond, "the resumed drive starts syncing")
 
 	cancel()
-	require.NoError(t, receiveWithin(t, done, "RunWatch to stop"), "a watch stopped while idle exits cleanly")
+	require.NoError(t, synctest.ReceiveWithin(t, done, "RunWatch to stop"), "a watch stopped while idle exits cleanly")
 }
 
 // Validates: R-2.9.1
@@ -2959,7 +2945,7 @@ func TestOrchestrator_RunWatch_ClosesControlSocketWhenStartupValidationFails(t *
 	rd := testStandaloneMount(t, "personal:reset-close@example.com", "ResetClose")
 	cfgPath := writeTestConfig(t, rd.CanonicalID)
 	cfg := testOrchestratorConfigWithPath(t, cfgPath, rd)
-	cfg.ControlSocketPath = shortControlSocketPath(t)
+	cfg.ControlSocketPath = filepath.Join(synctest.ShortSocketDir(t), "control.sock")
 	cfg.Runtime.TokenSourceFn = stubTokenSourceFn
 
 	orch := NewOrchestrator(cfg)
@@ -2967,7 +2953,7 @@ func TestOrchestrator_RunWatch_ClosesControlSocketWhenStartupValidationFails(t *
 		return nil, &syncstore.StateStoreIncompatibleError{Reason: syncstore.StateStoreIncompatibleReasonIncompatibleSchema}
 	}
 
-	err := runWithin(t, t.Context(), "RunWatch to refuse a start that failed validation", runWatchOf(orch))
+	err := synctest.RunWithin(t, t.Context(), "RunWatch to refuse a start that failed validation", runWatchOf(orch))
 	require.Error(t, err)
 	assert.NoFileExists(t, cfg.ControlSocketPath)
 }
@@ -2977,7 +2963,7 @@ func TestOrchestrator_ControlSocket_StatusAndStop(t *testing.T) {
 	rd := testStandaloneMount(t, "personal:control@example.com", "Control")
 	cfgPath := writeTestConfig(t, rd.CanonicalID)
 	cfg := testOrchestratorConfigWithPath(t, cfgPath, rd)
-	cfg.ControlSocketPath = shortControlSocketPath(t)
+	cfg.ControlSocketPath = filepath.Join(synctest.ShortSocketDir(t), "control.sock")
 	cfg.Runtime.TokenSourceFn = stubTokenSourceFn
 
 	orch := NewOrchestrator(cfg)
@@ -2995,7 +2981,7 @@ func TestOrchestrator_ControlSocket_StatusAndStop(t *testing.T) {
 
 	_, done := runWatchInBackground(t, orch)
 
-	receiveWithin(t, watchStarted, "RunWatch to start the drive")
+	synctest.ReceiveWithin(t, watchStarted, "RunWatch to start the drive")
 
 	client := controlTestClient(cfg.ControlSocketPath)
 	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, synccontrol.HTTPBaseURL+synccontrol.PathStatus, http.NoBody)
@@ -3014,7 +3000,7 @@ func TestOrchestrator_ControlSocket_StatusAndStop(t *testing.T) {
 	stop := postControlJSON(t, cfg.ControlSocketPath, synccontrol.PathStop, nil)
 	assert.Equal(t, synccontrol.StatusStopping, stop.Status)
 
-	require.NoError(t, receiveWithin(t, done, "RunWatch to return after the stop request"))
+	require.NoError(t, synctest.ReceiveWithin(t, done, "RunWatch to return after the stop request"))
 }
 
 // A watch that runs no drive, every one being paused, holds none: it named
@@ -3067,7 +3053,7 @@ func TestOrchestrator_ControlSocket_ConfirmDeletesReachesTheDrivesEngine(t *test
 	rd := testStandaloneMount(t, "personal:confirm@example.com", "Confirm")
 	cfgPath := writeTestConfig(t, rd.CanonicalID)
 	cfg := testOrchestratorConfigWithPath(t, cfgPath, rd)
-	cfg.ControlSocketPath = shortControlSocketPath(t)
+	cfg.ControlSocketPath = filepath.Join(synctest.ShortSocketDir(t), "control.sock")
 	cfg.Runtime.TokenSourceFn = stubTokenSourceFn
 
 	orch := NewOrchestrator(cfg)
@@ -3096,7 +3082,7 @@ func TestOrchestrator_ControlSocket_ConfirmDeletesReachesTheDrivesEngine(t *test
 	}
 
 	_, done := runWatchInBackground(t, orch)
-	receiveWithin(t, watchStarted, "RunWatch to start the drive")
+	synctest.ReceiveWithin(t, watchStarted, "RunWatch to start the drive")
 
 	drive := rd.CanonicalID.String()
 	status, answer := postControlConfirmDeletes(t, cfg.ControlSocketPath,
@@ -3126,7 +3112,7 @@ func TestOrchestrator_ControlSocket_ConfirmDeletesReachesTheDrivesEngine(t *test
 
 	stop := postControlJSON(t, cfg.ControlSocketPath, synccontrol.PathStop, nil)
 	assert.Equal(t, synccontrol.StatusStopping, stop.Status)
-	require.NoError(t, receiveWithin(t, done, "RunWatch to return after the stop request"))
+	require.NoError(t, synctest.ReceiveWithin(t, done, "RunWatch to return after the stop request"))
 }
 
 // Validates: R-2.9.7
@@ -3138,7 +3124,7 @@ func TestRunWatch_ControlServerExitEndsTheWatch(t *testing.T) {
 	rd := testStandaloneMount(t, "personal:control-exit@example.com", "ControlExit")
 	cfgPath := writeTestConfig(t, rd.CanonicalID)
 	cfg := testOrchestratorConfigWithPath(t, cfgPath, rd)
-	cfg.ControlSocketPath = shortControlSocketPath(t)
+	cfg.ControlSocketPath = filepath.Join(synctest.ShortSocketDir(t), "control.sock")
 	cfg.Runtime.TokenSourceFn = stubTokenSourceFn
 
 	orch := NewOrchestrator(cfg)
@@ -3164,12 +3150,12 @@ func TestRunWatch_ControlServerExitEndsTheWatch(t *testing.T) {
 
 	_, done := runWatchInBackground(t, orch)
 
-	receiveWithin(t, watchStarted, "RunWatch to start the drive")
+	synctest.ReceiveWithin(t, watchStarted, "RunWatch to start the drive")
 
 	// Closing the listener under the server is an end nobody asked for.
-	require.NoError(t, receiveWithin(t, listeners, "the control socket's listener").Close())
+	require.NoError(t, synctest.ReceiveWithin(t, listeners, "the control socket's listener").Close())
 
-	err := receiveWithin(t, done, "RunWatch to end without its control channel")
+	err := synctest.ReceiveWithin(t, done, "RunWatch to end without its control channel")
 	require.ErrorIs(t, err, net.ErrClosed)
 	require.ErrorContains(t, err, "control channel stopped")
 	assert.NoFileExists(t, cfg.ControlSocketPath)
@@ -3179,12 +3165,12 @@ func TestRunWatch_ControlServerExitEndsTheWatch(t *testing.T) {
 func TestOrchestrator_OneShotControlSocket_StatusAndRejectsNonStatus(t *testing.T) {
 	rd := testStandaloneMount(t, "personal:oneshot@example.com", "OneShot")
 	cfg := testOrchestratorConfig(t, rd)
-	cfg.ControlSocketPath = shortControlSocketPath(t)
+	cfg.ControlSocketPath = filepath.Join(synctest.ShortSocketDir(t), "control.sock")
 	orch := NewOrchestrator(cfg)
 
 	control, err := orch.startControlServer(t.Context(), synccontrol.OwnerModeOneShot, nil, nil)
 	require.NoError(t, err)
-	t.Cleanup(func() { closeWithin(t, "the one-shot control server", control.Close) })
+	t.Cleanup(func() { synctest.CloseWithin(t, "the one-shot control server", control.Close) })
 
 	status := getControlStatus(t, cfg.ControlSocketPath)
 	assert.Equal(t, synccontrol.OwnerModeOneShot, status.OwnerMode)
@@ -3222,7 +3208,7 @@ func TestOrchestrator_Reload_AddDrive(t *testing.T) {
 
 	cfgPath := writeTestConfig(t, rd1.CanonicalID)
 	cfg := testOrchestratorConfigWithPath(t, cfgPath, rd1)
-	cfg.ControlSocketPath = shortControlSocketPath(t)
+	cfg.ControlSocketPath = filepath.Join(synctest.ShortSocketDir(t), "control.sock")
 	cfg.Runtime.TokenSourceFn = stubTokenSourceFn
 
 	orch := NewOrchestrator(cfg)
@@ -3244,7 +3230,7 @@ func TestOrchestrator_Reload_AddDrive(t *testing.T) {
 	// Wait for first mount to start.
 	require.Eventually(t, func() bool {
 		return started.Load() >= 1
-	}, eventWait, 10*time.Millisecond, "the first drive starts")
+	}, synctest.EventWait, 10*time.Millisecond, "the first drive starts")
 
 	// Add a second mount to the config and request a control-socket reload.
 	writeTestConfigMulti(t, cfgPath, rd1.CanonicalID, rd1.SyncRoot, rd2CID, t.TempDir())
@@ -3253,9 +3239,9 @@ func TestOrchestrator_Reload_AddDrive(t *testing.T) {
 	// Wait for the second mount to start.
 	require.Eventually(t, func() bool {
 		return started.Load() >= 2
-	}, eventWait, 10*time.Millisecond, "the added drive starts")
+	}, synctest.EventWait, 10*time.Millisecond, "the added drive starts")
 
-	stopWatch(t, cancel, done)
+	synctest.StopWatch(t, cancel, done)
 }
 
 // Validates: R-2.4.1, R-2.4.2
@@ -3266,7 +3252,7 @@ func TestOrchestrator_Reload_ContentFilterChangeRestartsOnlyAffectedMount(t *tes
 
 	cfgPath := writeTestConfig(t, rd1.CanonicalID, rd2.CanonicalID)
 	cfg := testOrchestratorConfigWithPath(t, cfgPath, rd1, rd2)
-	cfg.ControlSocketPath = shortControlSocketPath(t)
+	cfg.ControlSocketPath = filepath.Join(synctest.ShortSocketDir(t), "control.sock")
 	cfg.Runtime.TokenSourceFn = stubTokenSourceFn
 	orch := NewOrchestrator(cfg)
 
@@ -3304,7 +3290,7 @@ func TestOrchestrator_Reload_ContentFilterChangeRestartsOnlyAffectedMount(t *tes
 		mu.Lock()
 		defer mu.Unlock()
 		return started[rd1ID] == 1 && started[rd2ID] == 1
-	}, eventWait, 10*time.Millisecond, "both drives start")
+	}, synctest.EventWait, 10*time.Millisecond, "both drives start")
 
 	insertDriveConfigLine(t, cfgPath, rd1.CanonicalID, `ignored_dirs = ["hidden"]`)
 	postControlReload(t, cfg.ControlSocketPath)
@@ -3320,9 +3306,9 @@ func TestOrchestrator_Reload_ContentFilterChangeRestartsOnlyAffectedMount(t *tes
 		mu.Lock()
 		defer mu.Unlock()
 		return started[rd1ID] == 2 && stopped[rd1ID] == 1
-	}, eventWait, 10*time.Millisecond, "the changed drive restarts once")
+	}, synctest.EventWait, 10*time.Millisecond, "the changed drive restarts once")
 
-	stopWatch(t, cancel, done)
+	synctest.StopWatch(t, cancel, done)
 }
 
 // Validates: R-2.4
@@ -3331,7 +3317,7 @@ func TestOrchestrator_Reload_RemoveMount(t *testing.T) {
 	rd2 := testStandaloneMount(t, "personal:remove@example.com", "Remove")
 	cfgPath := writeTestConfig(t, rd1.CanonicalID, rd2.CanonicalID)
 	cfg := testOrchestratorConfigWithPath(t, cfgPath, rd1, rd2)
-	cfg.ControlSocketPath = shortControlSocketPath(t)
+	cfg.ControlSocketPath = filepath.Join(synctest.ShortSocketDir(t), "control.sock")
 	cfg.Runtime.TokenSourceFn = stubTokenSourceFn
 
 	orch := NewOrchestrator(cfg)
@@ -3355,7 +3341,7 @@ func TestOrchestrator_Reload_RemoveMount(t *testing.T) {
 	// Wait for both mounts to start.
 	require.Eventually(t, func() bool {
 		return started.Load() >= 2
-	}, eventWait, 10*time.Millisecond, "both drives start")
+	}, synctest.EventWait, 10*time.Millisecond, "both drives start")
 
 	// Remove rd2 from config and request a control-socket reload.
 	writeTestConfigSingle(t, cfgPath, rd1.CanonicalID, rd1.SyncRoot)
@@ -3364,9 +3350,9 @@ func TestOrchestrator_Reload_RemoveMount(t *testing.T) {
 	// Wait for one runner to stop (the removed mount).
 	require.Eventually(t, func() bool {
 		return stopped.Load() >= 1
-	}, eventWait, 10*time.Millisecond, "the removed drive's runner stops")
+	}, synctest.EventWait, 10*time.Millisecond, "the removed drive's runner stops")
 
-	stopWatch(t, cancel, done)
+	synctest.StopWatch(t, cancel, done)
 }
 
 // Validates: R-2.4
@@ -3374,7 +3360,7 @@ func TestOrchestrator_Reload_PausedMount(t *testing.T) {
 	rd := testStandaloneMount(t, "personal:pausetest@example.com", "PauseTest")
 	cfgPath := writeTestConfig(t, rd.CanonicalID)
 	cfg := testOrchestratorConfigWithPath(t, cfgPath, rd)
-	cfg.ControlSocketPath = shortControlSocketPath(t)
+	cfg.ControlSocketPath = filepath.Join(synctest.ShortSocketDir(t), "control.sock")
 	cfg.Runtime.TokenSourceFn = stubTokenSourceFn
 
 	orch := NewOrchestrator(cfg)
@@ -3398,7 +3384,7 @@ func TestOrchestrator_Reload_PausedMount(t *testing.T) {
 	// Wait for mount to start.
 	require.Eventually(t, func() bool {
 		return started.Load() >= 1
-	}, eventWait, 10*time.Millisecond, "the drive starts")
+	}, synctest.EventWait, 10*time.Millisecond, "the drive starts")
 
 	// Pause the mount and request a control-socket reload.
 	require.NoError(t, config.SetDriveKeyForTest(t.Context(), cfgPath, rd.CanonicalID, "paused", "true"))
@@ -3407,9 +3393,9 @@ func TestOrchestrator_Reload_PausedMount(t *testing.T) {
 	// The mount runner should stop.
 	require.Eventually(t, func() bool {
 		return stopped.Load() >= 1
-	}, eventWait, 10*time.Millisecond, "the paused drive's runner stops")
+	}, synctest.EventWait, 10*time.Millisecond, "the paused drive's runner stops")
 
-	stopWatch(t, cancel, done)
+	synctest.StopWatch(t, cancel, done)
 }
 
 // Validates: R-2.4, R-2.9.3
@@ -3417,7 +3403,7 @@ func TestOrchestrator_Reload_InvalidConfig(t *testing.T) {
 	rd := testStandaloneMount(t, "personal:invalidcfg@example.com", "InvalidCfg")
 	cfgPath := writeTestConfig(t, rd.CanonicalID)
 	cfg := testOrchestratorConfigWithPath(t, cfgPath, rd)
-	cfg.ControlSocketPath = shortControlSocketPath(t)
+	cfg.ControlSocketPath = filepath.Join(synctest.ShortSocketDir(t), "control.sock")
 	cfg.Runtime.TokenSourceFn = stubTokenSourceFn
 
 	orch := NewOrchestrator(cfg)
@@ -3440,7 +3426,7 @@ func TestOrchestrator_Reload_InvalidConfig(t *testing.T) {
 	// Wait for mount to start.
 	require.Eventually(t, func() bool {
 		return started.Load() >= 1
-	}, eventWait, 10*time.Millisecond, "the drive starts")
+	}, synctest.EventWait, 10*time.Millisecond, "the drive starts")
 
 	// Write invalid TOML and request a control-socket reload; old state should
 	// remain, and the requester must be told the reload did not apply instead
@@ -3458,7 +3444,7 @@ func TestOrchestrator_Reload_InvalidConfig(t *testing.T) {
 	assert.Equal(t, int32(1), made.Load(), "mount should still be running after invalid config reload")
 	assert.Equal(t, int32(1), started.Load(), "mount should still be running after invalid config reload")
 
-	stopWatch(t, cancel, done)
+	synctest.StopWatch(t, cancel, done)
 }
 
 // Validates: R-2.4
@@ -3466,7 +3452,7 @@ func TestOrchestrator_Reload_EmitsMountLocalCompilationFailures(t *testing.T) {
 	rd := testStandaloneMount(t, "personal:reload-healthy@example.com", "ReloadHealthy")
 	cfgPath := writeTestConfig(t, rd.CanonicalID)
 	cfg := testOrchestratorConfigWithPath(t, cfgPath, rd)
-	cfg.ControlSocketPath = shortControlSocketPath(t)
+	cfg.ControlSocketPath = filepath.Join(synctest.ShortSocketDir(t), "control.sock")
 	cfg.Runtime.TokenSourceFn = stubTokenSourceFn
 	currentMount := cfg.StandaloneMounts[0]
 	reloadErr := errors.New("compile standalone mount config: token owner")
@@ -3504,11 +3490,11 @@ func TestOrchestrator_Reload_EmitsMountLocalCompilationFailures(t *testing.T) {
 
 	require.Eventually(t, func() bool {
 		return started.Load() >= 1
-	}, eventWait, 10*time.Millisecond, "the drive starts")
+	}, synctest.EventWait, 10*time.Millisecond, "the drive starts")
 
 	postControlReload(t, cfg.ControlSocketPath)
 
-	warning := receiveWithin(t, warnings, "the reload's warning")
+	warning := synctest.ReceiveWithin(t, warnings, "the reload's warning")
 	results := warning.Summary.SkippedResults()
 	require.Len(t, results, 1)
 	assert.Equal(t, MountStartupFatal, results[0].Status)
@@ -3518,7 +3504,7 @@ func TestOrchestrator_Reload_EmitsMountLocalCompilationFailures(t *testing.T) {
 	// and the healthy mount did not change, so it kept its one engine.
 	assert.Equal(t, int32(1), made.Load(), "the healthy mount should not restart")
 
-	stopWatch(t, cancel, done)
+	synctest.StopWatch(t, cancel, done)
 }
 
 // Validates: R-2.4
@@ -3531,7 +3517,7 @@ func TestOrchestrator_Reload_TimedPauseExpiry(t *testing.T) {
 
 	cfgPath := writeTestConfig(t, rd.CanonicalID)
 	cfg := testOrchestratorConfigWithPath(t, cfgPath, rd)
-	cfg.ControlSocketPath = shortControlSocketPath(t)
+	cfg.ControlSocketPath = filepath.Join(synctest.ShortSocketDir(t), "control.sock")
 	cfg.Runtime.TokenSourceFn = stubTokenSourceFn
 
 	orch := NewOrchestrator(cfg)
@@ -3555,7 +3541,7 @@ func TestOrchestrator_Reload_TimedPauseExpiry(t *testing.T) {
 	// Wait for mount to start.
 	require.Eventually(t, func() bool {
 		return started.Load() >= 1
-	}, eventWait, 10*time.Millisecond, "the drive starts")
+	}, synctest.EventWait, 10*time.Millisecond, "the drive starts")
 
 	// Set an already-expired timed pause and request a control-socket reload.
 	require.NoError(t, config.SetDriveKeyForTest(t.Context(), cfgPath, rd.CanonicalID, "paused", "true"))
@@ -3569,7 +3555,7 @@ func TestOrchestrator_Reload_TimedPauseExpiry(t *testing.T) {
 		}
 		d := reloadedCfg.Drives[rd.CanonicalID]
 		return d.Paused == nil && d.PausedUntil == nil
-	}, eventWait, 10*time.Millisecond, "the reload clears the expired pause from the config")
+	}, synctest.EventWait, 10*time.Millisecond, "the reload clears the expired pause from the config")
 
 	assert.Equal(t, int32(0), stopped.Load(), "mount should NOT be stopped — expired pause is cleared, mount stays running")
 	assert.Equal(t, int32(1), started.Load(), "mount should NOT be restarted — the mount was already running")
@@ -3581,7 +3567,7 @@ func TestOrchestrator_Reload_TimedPauseExpiry(t *testing.T) {
 	assert.Nil(t, d.Paused, "paused should be cleared after timed pause expires")
 	assert.Nil(t, d.PausedUntil, "paused_until should be cleared after timed pause expires")
 
-	stopWatch(t, cancel, done)
+	synctest.StopWatch(t, cancel, done)
 }
 
 // Validates: R-2.4
@@ -3589,7 +3575,7 @@ func TestOrchestrator_RunWatch_ZeroMounts(t *testing.T) {
 	cfg := testOrchestratorConfig(t)
 	orch := NewOrchestrator(cfg)
 
-	err := runWithin(t, t.Context(), "RunWatch to refuse a start with no drives", runWatchOf(orch))
+	err := synctest.RunWithin(t, t.Context(), "RunWatch to refuse a start with no drives", runWatchOf(orch))
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "no drives selected for sync")
 }

@@ -174,7 +174,7 @@ func TestShutdownContext_ASignalReachesTheCommandsLog(t *testing.T) {
 	defer stop()
 
 	require.NoError(t, syscall.Kill(os.Getpid(), syscall.SIGINT), "failed to send SIGINT")
-	receiveWithin(t, ctx.Done(), "the first SIGINT to cancel the context")
+	synctest.ReceiveWithin(t, ctx.Done(), "the first SIGINT to cancel the context")
 
 	attrs := requireLogRecord(t, capture, "signal received; stopping")
 	assert.Equal(t, "interrupt", attrs["signal"])

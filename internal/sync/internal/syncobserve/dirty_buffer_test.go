@@ -9,7 +9,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
 	"github.com/tonimelisma/onedrive-go/internal/synctest"
 )
 
@@ -96,7 +95,7 @@ func TestDirtyBuffer_FlushDebounced_UsesLastObservationWindow(t *testing.T) {
 	buf.MarkDirty()
 	select {
 	case <-timer.resetCh:
-	case <-time.After(syncfixture.EventWait):
+	case <-time.After(synctest.EventWait):
 		require.Fail(t, "timed out waiting for debounce reset")
 	}
 	resetCount := timer.resetCountSnapshot()
@@ -122,7 +121,7 @@ func TestDirtyBuffer_FlushDebounced_CoalescesMultipleDirtySignalsIntoOneBatch(t 
 
 	select {
 	case <-timer.resetCh:
-	case <-time.After(syncfixture.EventWait):
+	case <-time.After(synctest.EventWait):
 		require.Fail(t, "timed out waiting for debounce reset")
 	}
 
@@ -142,7 +141,7 @@ func fireDirtyDebounceUntilBatch(t *testing.T, timer *fakeDirtyDebounceTimer, ou
 	t.Helper()
 
 	timer.Fire()
-	timeout := time.After(syncfixture.EventWait)
+	timeout := time.After(synctest.EventWait)
 	for {
 		select {
 		case batch, ok := <-out:
@@ -178,7 +177,7 @@ func TestDirtyBuffer_FlushDebounced_ContinuousSignalsFlushAtMaxWait(t *testing.T
 		t.Helper()
 		select {
 		case <-timer.resetCh:
-		case <-time.After(syncfixture.EventWait):
+		case <-time.After(synctest.EventWait):
 			require.Fail(t, "timed out waiting for "+what)
 		}
 	}
@@ -201,7 +200,7 @@ func TestDirtyBuffer_FlushDebounced_ContinuousSignalsFlushAtMaxWait(t *testing.T
 	deadline.Fire()
 	select {
 	case <-out:
-	case <-time.After(syncfixture.EventWait):
+	case <-time.After(synctest.EventWait):
 		require.Fail(t, "continuous observations must still flush at the max wait")
 	}
 }
@@ -237,7 +236,7 @@ func TestDirtyBuffer_DebounceLoopPanicClosesTheBatchChannel(t *testing.T) {
 	select {
 	case _, ok := <-out:
 		assert.False(t, ok, "the batch channel closes, which fails the mount")
-	case <-time.After(syncfixture.EventWait):
+	case <-time.After(synctest.EventWait):
 		require.Fail(t, "the debounce loop neither panicked out nor closed its channel")
 	}
 }

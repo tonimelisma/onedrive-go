@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -13,12 +14,13 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncstore"
 	synccontrol "github.com/tonimelisma/onedrive-go/internal/synccontrol"
+	"github.com/tonimelisma/onedrive-go/internal/synctest"
 )
 
 func nextLifecycleEvent(t *testing.T, events <-chan WatchLifecycleEvent) WatchLifecycleEvent {
 	t.Helper()
 
-	return receiveWithin(t, events, "the next watch lifecycle event")
+	return synctest.ReceiveWithin(t, events, "the next watch lifecycle event")
 }
 
 // Validates: R-6.6.32
@@ -29,7 +31,7 @@ func TestRunWatch_ReportsLifecycleTransitions(t *testing.T) {
 	cfgPath := writeTestConfig(t, rd.CanonicalID)
 	cfg := testOrchestratorConfigWithPath(t, cfgPath, rd)
 	syncRoot := cfg.StandaloneMounts[0].SyncRoot
-	cfg.ControlSocketPath = shortControlSocketPath(t)
+	cfg.ControlSocketPath = filepath.Join(synctest.ShortSocketDir(t), "control.sock")
 	cfg.Runtime.TokenSourceFn = stubTokenSourceFn
 
 	events := make(chan WatchLifecycleEvent, 16)
@@ -77,7 +79,7 @@ func TestRunWatch_ReportsLifecycleTransitions(t *testing.T) {
 	cancel()
 	assert.Equal(t, WatchStopping, nextLifecycleEvent(t, events).Phase)
 
-	require.NoError(t, receiveWithin(t, done, "RunWatch to return after cancellation"))
+	require.NoError(t, synctest.ReceiveWithin(t, done, "RunWatch to return after cancellation"))
 }
 
 // Validates: R-6.6.32
@@ -86,12 +88,12 @@ func TestRunWatch_StartupFailureIsNotReady(t *testing.T) {
 	// drive is paused starts and idles as ready (R-3.4.2,
 	// TestOrchestrator_RunWatch_IdlesWhenAllMountsPausedUntilOneIsResumed),
 	// so a paused drive cannot stand in for one that never becomes ready.
-	// runWithin turns a watch that idles instead of failing into a test
+	// RunWithin turns a watch that idles instead of failing into a test
 	// failure rather than a hang.
 	rd := testStandaloneMount(t, "personal:neverready@example.com", "NeverReady")
 	cfgPath := writeTestConfig(t, rd.CanonicalID)
 	cfg := testOrchestratorConfigWithPath(t, cfgPath, rd)
-	cfg.ControlSocketPath = shortControlSocketPath(t)
+	cfg.ControlSocketPath = filepath.Join(synctest.ShortSocketDir(t), "control.sock")
 	cfg.Runtime.TokenSourceFn = stubTokenSourceFn
 
 	var phases []WatchLifecyclePhase
@@ -102,7 +104,7 @@ func TestRunWatch_StartupFailureIsNotReady(t *testing.T) {
 		return nil, &syncstore.StateStoreIncompatibleError{Reason: syncstore.StateStoreIncompatibleReasonIncompatibleSchema}
 	}
 
-	err := runWithin(t, t.Context(), "a watch whose only drive failed to start to return, not idle", runWatchOf(orch))
+	err := synctest.RunWithin(t, t.Context(), "a watch whose only drive failed to start to return, not idle", runWatchOf(orch))
 	require.Error(t, err)
 	var startupErr *WatchStartupError
 	require.ErrorAs(t, err, &startupErr)

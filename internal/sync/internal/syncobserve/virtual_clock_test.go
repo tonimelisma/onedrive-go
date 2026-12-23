@@ -131,7 +131,7 @@ func TestHandleWrite_VirtualTime_RapidWritesCoalesceIntoOneHash(t *testing.T) {
 		syncfixture.VirtualWait(time.Hour)
 		requireNoLocalPatch(t, batches, "an hour after the coalesced writes")
 
-		syncfixture.StopWatch(t, cancel, done)
+		synctest.StopWatch(t, cancel, done)
 	})
 }
 
@@ -158,6 +158,6 @@ func TestWatch_VirtualTime_SafetyScanFindsAMissedFileAtItsInterval(t *testing.T)
 		require.Equal(t, LocalSnapshot, snapshot.Kind)
 		require.NotNil(t, findRow(snapshot.Rows, "missed.txt"), "the snapshot holds the missed file: %+v", snapshot.Rows)
 
-		syncfixture.StopWatch(t, cancel, done)
+		synctest.StopWatch(t, cancel, done)
 	})
 }

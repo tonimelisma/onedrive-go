@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/tonimelisma/onedrive-go/internal/authstate"
+	"github.com/tonimelisma/onedrive-go/internal/synctest"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -375,7 +376,7 @@ func TestOpenBrowser_StartsValidatedCommand(t *testing.T) {
 	require.Eventually(t, func() bool {
 		data, readErr := localpath.ReadFile(outputPath)
 		return readErr == nil && string(data) == authURL
-	}, eventWait, 25*time.Millisecond, "the browser command did not receive the URL")
+	}, synctest.EventWait, 25*time.Millisecond, "the browser command did not receive the URL")
 }
 
 // The launcher can start and then fail, with no display for one, which the

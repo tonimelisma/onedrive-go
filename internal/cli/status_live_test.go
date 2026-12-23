@@ -98,7 +98,7 @@ func (b *statusLiveTestBudget) context(ctx context.Context) (context.Context, co
 		askCtx, stopDeadline = context.WithTimeoutCause(askCtx, b.deadline, errStatusLiveBudgetSpent)
 	}
 	// The command calls this seam off the test's goroutine, so the goroutine
-	// is not runInBackground's: the returned cancel, which the command
+	// is not RunInBackground's: the returned cancel, which the command
 	// defers, ends it.
 	go func() {
 		select {
@@ -171,12 +171,12 @@ func newStatusLiveRun(t *testing.T, graphURL string, budget *statusLiveTestBudge
 }
 
 // status runs the status command and fails the test if it does not return
-// within statusLiveTestGuard. runInBackground's cleanup cancels a run that has
+// within statusLiveTestGuard. RunInBackground's cleanup cancels a run that has
 // not returned and waits for it, so a failing run does not outlive the test.
 func (r *statusLiveRun) status(t *testing.T, ctx context.Context) error {
 	t.Helper()
 
-	done := runInBackground(t, ctx, func(runCtx context.Context) error {
+	_, done := synctest.RunInBackground(t, ctx, func(runCtx context.Context) error {
 		return runStatusCommand(runCtx, r.cc, false)
 	})
 

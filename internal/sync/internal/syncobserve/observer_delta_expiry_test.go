@@ -13,6 +13,7 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/graph"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
+	"github.com/tonimelisma/onedrive-go/internal/synctest"
 )
 
 // tokenRecordingFetcher answers the first delta call with gone and every
@@ -80,20 +81,20 @@ func TestWatch_DeltaExpiredRecoversThroughTheFullRefresh(t *testing.T) {
 		applied <- batch
 		return nil
 	})
-	_, done := syncfixture.RunInBackground(t, ctx, func(watchCtx context.Context) error {
+	_, done := synctest.RunInBackground(t, ctx, func(watchCtx context.Context) error {
 		return obs.Watch(watchCtx, "expired-token", batches, time.Hour, nil, testPrimaryWatchBatchHandler(obs.driveID))
 	})
 
-	assert.Equal(t, syncdomain.ResyncKindUploadDifferences, syncfixture.ReceiveWithin(t, recovered, "the delta-expired recovery to run"),
+	assert.Equal(t, syncdomain.ResyncKindUploadDifferences, synctest.ReceiveWithin(t, recovered, "the delta-expired recovery to run"),
 		"the resync flavor reaches the full refresh")
-	emitted := syncfixture.ReceiveWithin(t, events, "the full refresh's change")
+	emitted := synctest.ReceiveWithin(t, events, "the full refresh's change")
 	assert.Equal(t, "gone.txt", emitted.Path)
-	handed := syncfixture.ReceiveWithin(t, applied, "the full refresh's batch")
+	handed := synctest.ReceiveWithin(t, applied, "the full refresh's batch")
 	require.Len(t, handed.Observed, 1)
 	assert.True(t, handed.Observed[0].ReuploadLocal, "the full refresh's batch, orphans included, is what watch emits")
 	require.Eventually(t, func() bool { return obs.CurrentDeltaToken() == "token-after-full-refresh" },
-		syncfixture.EventWait, time.Millisecond)
-	syncfixture.StopWatch(t, cancel, done)
+		synctest.EventWait, time.Millisecond)
+	synctest.StopWatch(t, cancel, done)
 
 	assert.Equal(t, []string{"expired-token"}, fetcher.seen(),
 		"watch never re-enumerates on its own, without orphan detection")

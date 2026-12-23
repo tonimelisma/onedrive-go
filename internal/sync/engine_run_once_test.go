@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncplan"
+	"github.com/tonimelisma/onedrive-go/internal/synctest"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -1224,7 +1225,7 @@ func TestRunOnce_EmptyPlan_NoPanic(t *testing.T) {
 	select {
 	case <-done:
 		// Good — completed.
-	case <-time.After(syncfixture.EventWait):
+	case <-time.After(synctest.EventWait):
 		require.Fail(t, "RunOnce deadlocked on empty action plan")
 	}
 

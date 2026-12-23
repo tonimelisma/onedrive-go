@@ -69,7 +69,7 @@ func TestSocketIOWakeSource_LogsPacketsWithoutTheirContent(t *testing.T) {
 		cancel()
 		return context.Canceled
 	}}
-	require.NoError(t, syncfixture.RunWithin(t, ctx, "the wake source to stop after the disconnect", func(runCtx context.Context) error {
+	require.NoError(t, synctest.RunWithin(t, ctx, "the wake source to stop after the disconnect", func(runCtx context.Context) error {
 		return source.Run(runCtx, make(chan struct{}, 1))
 	}))
 

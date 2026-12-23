@@ -22,6 +22,7 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncstoretest"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
+	"github.com/tonimelisma/onedrive-go/internal/synctest"
 )
 
 // Validates: R-6.6.28
@@ -92,7 +93,7 @@ func throttledUploadTestEngine(
 			}
 			select {
 			case <-bothIn:
-			case <-time.After(syncfixture.EventWait):
+			case <-time.After(synctest.EventWait):
 			}
 			return nil, lastPassTestThrottle(30 * time.Second)
 		}

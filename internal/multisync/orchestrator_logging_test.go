@@ -78,7 +78,7 @@ func TestRunWatch_LogsRunnersRequestsAndReloads(t *testing.T) {
 	rd := testStandaloneMount(t, "personal:logged-watch@example.com", "Logged")
 	cfgPath := writeTestConfig(t, rd.CanonicalID)
 	cfg := testOrchestratorConfigWithPath(t, cfgPath, rd)
-	cfg.ControlSocketPath = shortControlSocketPath(t)
+	cfg.ControlSocketPath = filepath.Join(synctest.ShortSocketDir(t), "control.sock")
 	cfg.Runtime.TokenSourceFn = stubTokenSourceFn
 	capture, logger := synctest.NewLogCapture()
 	cfg.Logger = logger
@@ -99,13 +99,13 @@ func TestRunWatch_LogsRunnersRequestsAndReloads(t *testing.T) {
 	drive := rd.CanonicalID.String()
 
 	cancel, done := runWatchInBackground(t, orch)
-	receiveWithin(t, started, "the drive to start")
+	synctest.ReceiveWithin(t, started, "the drive to start")
 	getControlStatus(t, cfg.ControlSocketPath)
 	status, _ := postControlConfirmDeletes(t, cfg.ControlSocketPath, `{"drive":"`+drive+`","count":3,"token":"`+token+`"}`)
 	require.Equal(t, http.StatusConflict, status)
 	require.NoError(t, config.SetDriveKeyForTest(t.Context(), cfgPath, rd.CanonicalID, "paused", "true"))
 	postControlReload(t, cfg.ControlSocketPath)
-	stopWatch(t, cancel, done)
+	synctest.StopWatch(t, cancel, done)
 
 	assertLogged(t, capture, []logWant{
 		{level: slog.LevelDebug, message: "control channel listening; this process owns the sync", attrs: map[string]string{
@@ -294,7 +294,7 @@ func TestShortcutArtifactCleanup_LogsReasonAndOutcome(t *testing.T) {
 // Validates: R-6.6.42
 func TestPerfCapture_LogsTheRequestAndItsAnswer(t *testing.T) {
 	capture, logger := synctest.NewLogCapture()
-	orch := NewOrchestrator(&OrchestratorConfig{Logger: logger, ControlSocketPath: shortControlSocketPath(t)})
+	orch := NewOrchestrator(&OrchestratorConfig{Logger: logger, ControlSocketPath: filepath.Join(synctest.ShortSocketDir(t), "control.sock")})
 	orch.perfRuntime = nil
 	control, err := orch.startControlServer(t.Context(), synccontrol.OwnerModeWatch, make(chan controlCommand), nil)
 	require.NoError(t, err)
@@ -306,7 +306,7 @@ func TestPerfCapture_LogsTheRequestAndItsAnswer(t *testing.T) {
 	resp, err := controlTestClient(orch.cfg.ControlSocketPath).Do(req)
 	require.NoError(t, err)
 	require.NoError(t, resp.Body.Close())
-	closeWithin(t, "the control server", control.Close)
+	synctest.CloseWithin(t, "the control server", control.Close)
 
 	assertLogged(t, capture, []logWant{
 		{level: slog.LevelDebug, message: "perf capture started", attrs: map[string]string{"duration": "1s", "trace": "false"}},

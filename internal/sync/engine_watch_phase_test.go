@@ -12,6 +12,7 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncobserve"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncshortcut"
+	"github.com/tonimelisma/onedrive-go/internal/synctest"
 )
 
 // setWatchPhase puts a test runtime in a named phase without walking the
@@ -124,7 +125,7 @@ func TestWatchLoop_ServicesOnlyThePhasesEnabledInputs(t *testing.T) {
 					(!tc.reads["observerErrs"] || len(errs) == 0) &&
 					(!tc.reads["log"] || len(logC) == 0)
 			}
-			require.Eventually(t, enabledRead, syncfixture.EventWait, time.Millisecond)
+			require.Eventually(t, enabledRead, synctest.EventWait, time.Millisecond)
 			cancel()
 			<-stepped
 

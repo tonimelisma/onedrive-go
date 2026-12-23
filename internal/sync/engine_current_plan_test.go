@@ -21,6 +21,7 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncstoretest"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncstore"
+	"github.com/tonimelisma/onedrive-go/internal/synctest"
 	"github.com/tonimelisma/onedrive-go/internal/synctree"
 )
 
@@ -359,7 +360,7 @@ func TestBootstrapSync_FailsClosedWhenRemoteObservationReconcileFails(t *testing
 		})
 	})
 
-	err = syncfixture.RunWithin(t, ctx, "bootstrap to fail on the closed store", func(runCtx context.Context) error {
+	err = synctest.RunWithin(t, ctx, "bootstrap to fail on the closed store", func(runCtx context.Context) error {
 		return rt.bootstrapSync(runCtx, syncdomain.SyncDownloadOnly, &watchPipeline{
 			bl:          bl,
 			completions: make(chan syncdomain.ActionCompletion),

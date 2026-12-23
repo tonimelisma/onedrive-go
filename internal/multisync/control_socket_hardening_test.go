@@ -142,7 +142,7 @@ func newControlTestOrchestrator(t *testing.T) *Orchestrator {
 
 	return NewOrchestrator(&OrchestratorConfig{
 		Logger:            synctest.TestLogger(t),
-		ControlSocketPath: shortControlSocketPath(t),
+		ControlSocketPath: filepath.Join(synctest.ShortSocketDir(t), "control.sock"),
 	})
 }
 
@@ -153,7 +153,7 @@ func startWatchControlServer(t *testing.T, orch *Orchestrator, commands chan<- c
 
 	control, err := orch.startControlServer(t.Context(), synccontrol.OwnerModeWatch, commands, nil)
 	require.NoError(t, err)
-	t.Cleanup(func() { closeWithin(t, "the watch control server", control.Close) })
+	t.Cleanup(func() { synctest.CloseWithin(t, "the watch control server", control.Close) })
 }
 
 // takeOneCommand plays a loop that takes one command and is still working on
@@ -162,7 +162,7 @@ func takeOneCommand(t *testing.T, commands <-chan controlCommand) <-chan control
 	t.Helper()
 
 	taken := make(chan controlCommand, 1)
-	runInBackground(t, t.Context(), func(ctx context.Context) error {
+	synctest.RunInBackground(t, t.Context(), func(ctx context.Context) error {
 		select {
 		case cmd := <-commands:
 			taken <- cmd
@@ -179,7 +179,7 @@ func takeOneCommand(t *testing.T, commands <-chan controlCommand) <-chan control
 func sendControlRequest(t *testing.T, socketPath, method, path string) (int, synccontrol.MutationResponse) {
 	t.Helper()
 
-	ctx, cancel := context.WithTimeout(t.Context(), eventWait)
+	ctx, cancel := context.WithTimeout(t.Context(), synctest.EventWait)
 	defer cancel()
 
 	req, err := http.NewRequestWithContext(ctx, method, synccontrol.HTTPBaseURL+path, http.NoBody)
@@ -187,7 +187,7 @@ func sendControlRequest(t *testing.T, socketPath, method, path string) (int, syn
 
 	// #nosec G704 -- fixed Unix-domain test socket client.
 	resp, err := controlTestClient(socketPath).Do(req)
-	require.NoError(t, err, "the owner must answer within eventWait")
+	require.NoError(t, err, "the owner must answer within synctest.EventWait")
 	defer resp.Body.Close()
 
 	var decoded synccontrol.MutationResponse
@@ -200,10 +200,10 @@ func sendControlRequest(t *testing.T, socketPath, method, path string) (int, syn
 func TestControlSocketServer_SetsReadIdleAndHeaderLimits(t *testing.T) {
 	t.Parallel()
 
-	socketPath := shortControlSocketPath(t)
+	socketPath := filepath.Join(synctest.ShortSocketDir(t), "control.sock")
 	control, err := startControlSocketServer(t.Context(), testControlServerConfig(t, socketPath, http.NewServeMux()))
 	require.NoError(t, err)
-	t.Cleanup(func() { closeWithin(t, "the control server", control.Close) })
+	t.Cleanup(func() { synctest.CloseWithin(t, "the control server", control.Close) })
 
 	assert.Equal(t, controlHeaderTimeout, control.server.ReadHeaderTimeout)
 	assert.Equal(t, controlReadTimeout, control.server.ReadTimeout)
@@ -213,7 +213,7 @@ func TestControlSocketServer_SetsReadIdleAndHeaderLimits(t *testing.T) {
 
 	// The limit is real: a header block several times the limit is refused
 	// before any handler runs.
-	ctx, cancel := context.WithTimeout(t.Context(), eventWait)
+	ctx, cancel := context.WithTimeout(t.Context(), synctest.EventWait)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, synccontrol.HTTPBaseURL+synccontrol.PathStatus, http.NoBody)
 	require.NoError(t, err)
@@ -237,7 +237,7 @@ func TestControlSocket_SlowBodyIsCutOff(t *testing.T) {
 	orch.controlTimeouts.read = shortControlWait
 	control, err := orch.startControlServer(t.Context(), synccontrol.OwnerModeOneShot, nil, nil)
 	require.NoError(t, err)
-	t.Cleanup(func() { closeWithin(t, "the one-shot control server", control.Close) })
+	t.Cleanup(func() { synctest.CloseWithin(t, "the one-shot control server", control.Close) })
 
 	var dialer net.Dialer
 	conn, err := dialer.DialContext(t.Context(), "unix", orch.cfg.ControlSocketPath)
@@ -249,7 +249,7 @@ func TestControlSocket_SlowBodyIsCutOff(t *testing.T) {
 		`{"duration_ms":`)
 	require.NoError(t, err)
 
-	require.NoError(t, conn.SetReadDeadline(time.Now().Add(eventWait)))
+	require.NoError(t, conn.SetReadDeadline(time.Now().Add(synctest.EventWait)))
 	_, err = io.Copy(io.Discard, conn)
 	require.NoError(t, err, "the owner must close the connection, not wait for the rest of the body")
 }
@@ -303,7 +303,7 @@ func TestHandleControlRequest_SlowReloadAnswersInProgress(t *testing.T) {
 	assert.Equal(t, synccontrol.StatusReloadInProgress, response.Status)
 	assert.Empty(t, response.Code)
 
-	cmd := receiveWithin(t, taken, "the loop to take the reload the owner answered for")
+	cmd := synctest.ReceiveWithin(t, taken, "the loop to take the reload the owner answered for")
 	assert.Equal(t, controlCommandReload, cmd.kind, "the loop took the reload before the owner answered")
 }
 
@@ -340,16 +340,16 @@ func TestStartControlSocketServer_UnexpectedServeEndIsFatal(t *testing.T) {
 	t.Parallel()
 
 	fatal := make(chan error, 1)
-	serverCfg := testControlServerConfig(t, shortControlSocketPath(t), http.NewServeMux())
+	serverCfg := testControlServerConfig(t, filepath.Join(synctest.ShortSocketDir(t), "control.sock"), http.NewServeMux())
 	serverCfg.fatal = fatal
 	control, err := startControlSocketServer(t.Context(), serverCfg)
 	require.NoError(t, err)
-	t.Cleanup(func() { closeWithin(t, "the control server", control.Close) })
+	t.Cleanup(func() { synctest.CloseWithin(t, "the control server", control.Close) })
 
 	// Closing the listener under Serve is an end nobody asked for.
 	require.NoError(t, control.listener.Close())
 
-	serveErr := receiveWithin(t, fatal, "the end of Serve on the fatal channel")
+	serveErr := synctest.ReceiveWithin(t, fatal, "the end of Serve on the fatal channel")
 	require.ErrorIs(t, serveErr, net.ErrClosed)
 	require.ErrorContains(t, serveErr, "control channel stopped")
 }

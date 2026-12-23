@@ -10,6 +10,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/tonimelisma/onedrive-go/internal/synctest"
 )
 
 // configPollsToSettle is how many polls must read a new version before it
@@ -27,7 +29,7 @@ func endConfigPolls(t *testing.T, ticks chan<- time.Time, polls int) {
 	for range polls + 1 {
 		select {
 		case ticks <- time.Time{}:
-		case <-time.After(eventWait):
+		case <-time.After(synctest.EventWait):
 			require.FailNow(t, "the config watcher stopped taking ticks")
 		}
 	}
@@ -38,7 +40,7 @@ func endConfigPolls(t *testing.T, ticks chan<- time.Time, polls int) {
 func requireTrigger(t *testing.T, triggers <-chan string, ticks chan<- time.Time, want string) {
 	t.Helper()
 
-	deadline := time.After(eventWait)
+	deadline := time.After(synctest.EventWait)
 	for {
 		select {
 		case got := <-triggers:
@@ -123,10 +125,10 @@ func TestWatchConfigReloadTriggers_PollsOnItsIntervalWithoutInjectedTicks(t *tes
 	})
 	defer stop()
 
-	receiveWithin(t, firstRead, "the config watcher to read the version it starts from")
+	synctest.ReceiveWithin(t, firstRead, "the config watcher to read the version it starts from")
 	require.NoError(t, os.WriteFile(path, []byte("# v2, longer\n"), 0o600))
 
-	assert.Equal(t, "config file changed", receiveWithin(t, triggers, "a reload trigger for the changed config file"))
+	assert.Equal(t, "config file changed", synctest.ReceiveWithin(t, triggers, "a reload trigger for the changed config file"))
 }
 
 // Regression: a poll landing between an in-place write's truncate and its

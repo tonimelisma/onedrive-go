@@ -1940,7 +1940,7 @@ func TestBaselineCache_GetByPathCopyIsSafeAgainstConcurrentPut(t *testing.T) {
 			assert.Equal(t, "Docs/Report.txt", v.Path)
 		}
 	}
-	syncfixture.ReceiveWithin(t, done, "the concurrent writer to finish")
+	synctest.ReceiveWithin(t, done, "the concurrent writer to finish")
 
 	entry, ok := baseline.GetByPath("Docs/Report.txt")
 	require.True(t, ok)

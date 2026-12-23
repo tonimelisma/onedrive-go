@@ -151,10 +151,10 @@ func runPoolWithDrain(t *testing.T, ctx context.Context, pool *WorkerPool, dgh *
 		close(done)
 	}()
 
-	syncfixture.ReceiveWithin(t, dgh.CompleteCh(), "every action to complete")
+	synctest.ReceiveWithin(t, dgh.CompleteCh(), "every action to complete")
 	cancel()
 	pool.Stop()
-	syncfixture.ReceiveWithin(t, done, "the completions drain to finish")
+	synctest.ReceiveWithin(t, done, "the completions drain to finish")
 	return results
 }
 
@@ -177,7 +177,7 @@ func requireCompletionsChannelClosed(t *testing.T, pool *WorkerPool, reason stri
 	select {
 	case _, ok := <-pool.Completions():
 		assert.False(t, ok, reason)
-	case <-time.After(syncfixture.EventWait):
+	case <-time.After(synctest.EventWait):
 		require.Fail(t, reason)
 	}
 }
@@ -224,7 +224,7 @@ func TestWorkerPool_StopIsIdempotentAfterCompletionsClose(t *testing.T) {
 	select {
 	case _, ok := <-pool.Completions():
 		assert.False(t, ok, "completions channel should close after dispatch channel close")
-	case <-time.After(syncfixture.EventWait):
+	case <-time.After(synctest.EventWait):
 		require.Fail(t, "completions channel did not close after dispatch channel close")
 	}
 
@@ -459,7 +459,7 @@ func TestWorkerPool_StopCancelsWork(t *testing.T) {
 
 	select {
 	case <-started:
-	case <-time.After(syncfixture.EventWait):
+	case <-time.After(synctest.EventWait):
 		require.Fail(t, "timeout waiting for worker download start")
 	}
 
@@ -473,7 +473,7 @@ func TestWorkerPool_StopCancelsWork(t *testing.T) {
 	select {
 	case <-done:
 		// Success.
-	case <-time.After(syncfixture.EventWait):
+	case <-time.After(synctest.EventWait):
 		require.Fail(t, "Stop() did not return within timeout")
 	}
 }
@@ -733,7 +733,7 @@ func TestWorker_NeverCallsComplete(t *testing.T) {
 	select {
 	case r := <-pool.Completions():
 		result = r
-	case <-time.After(syncfixture.EventWait):
+	case <-time.After(synctest.EventWait):
 		require.Fail(t, "timeout waiting for action completion")
 	}
 
@@ -757,7 +757,7 @@ func TestWorker_NeverCallsComplete(t *testing.T) {
 	select {
 	case <-dgh.CompleteCh():
 		// Expected: settle signal fires after engine calls Complete.
-	case <-time.After(syncfixture.EventWait):
+	case <-time.After(synctest.EventWait):
 		require.Fail(t, "helper settle signal did not fire after Complete")
 	}
 
@@ -795,7 +795,7 @@ func TestActionCompletion_PopulatesFromAction(t *testing.T) {
 	select {
 	case r := <-pool.Completions():
 		result = r
-	case <-time.After(syncfixture.EventWait):
+	case <-time.After(synctest.EventWait):
 		require.Fail(t, "timeout waiting for action completion")
 	}
 
@@ -855,7 +855,7 @@ func TestActionCompletion_HTTPStatusAndRetryAfter(t *testing.T) {
 	select {
 	case r := <-pool.Completions():
 		result = r
-	case <-time.After(syncfixture.EventWait):
+	case <-time.After(synctest.EventWait):
 		require.Fail(t, "timeout waiting for action completion")
 	}
 
@@ -965,9 +965,9 @@ func TestEngineOwnsCounters(t *testing.T) {
 		close(done)
 	}()
 
-	syncfixture.ReceiveWithin(t, dgh.CompleteCh(), "both actions to complete")
+	synctest.ReceiveWithin(t, dgh.CompleteCh(), "both actions to complete")
 	pool.Stop()
-	syncfixture.ReceiveWithin(t, done, "the completions drain to finish")
+	synctest.ReceiveWithin(t, done, "the completions drain to finish")
 
 	assert.Equal(t, int32(1), succeeded.Load(), "engine should count 1 success")
 	assert.Equal(t, int32(1), failed.Load(), "engine should count 1 failure")
@@ -1122,7 +1122,7 @@ func TestWorkerPool_StopReturnsWhileWorkerHashesBeforeUpload(t *testing.T) {
 
 	select {
 	case <-hashing:
-	case <-time.After(syncfixture.EventWait):
+	case <-time.After(synctest.EventWait):
 		require.Fail(t, "the worker never reached the pre-upload hash")
 	}
 
@@ -1134,7 +1134,7 @@ func TestWorkerPool_StopReturnsWhileWorkerHashesBeforeUpload(t *testing.T) {
 
 	select {
 	case <-stopped:
-	case <-time.After(syncfixture.EventWait):
+	case <-time.After(synctest.EventWait):
 		require.Fail(t, "Stop must not wait on a hash that honors the pool context")
 	}
 }

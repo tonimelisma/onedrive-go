@@ -86,10 +86,10 @@ func TestWatch_NetworkRootShortensSafetyScanInterval(t *testing.T) {
 
 	cancel, done := startMockWatch(t, obs, watcher, dir)
 
-	require.Eventually(t, func() bool { return manualTickerIntervals(clock) != nil }, syncfixture.EventWait, time.Millisecond)
+	require.Eventually(t, func() bool { return manualTickerIntervals(clock) != nil }, synctest.EventWait, time.Millisecond)
 	assert.Equal(t, []time.Duration{networkSafetyScanInterval}, manualTickerIntervals(clock),
 		"changes made on other machines reach only the rescan, so it runs more often")
-	syncfixture.StopWatch(t, cancel, done)
+	synctest.StopWatch(t, cancel, done)
 }
 
 // Validates: R-2.8.19

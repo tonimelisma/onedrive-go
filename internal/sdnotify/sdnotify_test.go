@@ -3,7 +3,6 @@ package sdnotify
 import (
 	"fmt"
 	"net"
-	"os"
 	"path/filepath"
 	"runtime"
 	"strconv"
@@ -12,6 +11,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/tonimelisma/onedrive-go/internal/synctest"
 )
 
 // fakeManager is a stand-in for systemd's notify socket.
@@ -48,7 +49,7 @@ func envOf(values map[string]string) func(string) string {
 func openFake(t *testing.T, env map[string]string) (*Notifier, *fakeManager) {
 	t.Helper()
 
-	address := shortSocketPath(t, "notify.sock")
+	address := filepath.Join(synctest.ShortSocketDir(t), "notify.sock")
 	manager := newFakeManager(t, address)
 	env[EnvNotifySocket] = address
 
@@ -176,7 +177,7 @@ func TestOpen_WatchdogInterval(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			address := shortSocketPath(t, "n.sock")
+			address := filepath.Join(synctest.ShortSocketDir(t), "n.sock")
 			newFakeManager(t, address)
 			tt.env[EnvNotifySocket] = address
 
@@ -196,23 +197,11 @@ func TestOpen_WatchdogInterval(t *testing.T) {
 func TestNotifier_SendAfterCloseFails(t *testing.T) {
 	t.Parallel()
 
-	address := shortSocketPath(t, "n.sock")
+	address := filepath.Join(synctest.ShortSocketDir(t), "n.sock")
 	newFakeManager(t, address)
 	notifier, err := Open(envOf(map[string]string{EnvNotifySocket: address}), 1)
 	require.NoError(t, err)
 	require.NoError(t, notifier.Close())
 
 	assert.Error(t, notifier.Ready(""))
-}
-
-// shortSocketPath returns a socket path under /tmp. macOS limits a Unix socket
-// path to 104 bytes, and its per-test TMPDIR under /var/folders is too long.
-func shortSocketPath(t *testing.T, name string) string {
-	t.Helper()
-
-	dir, err := os.MkdirTemp("/tmp", "odg-sd")
-	require.NoError(t, err)
-	t.Cleanup(func() { assert.NoError(t, os.RemoveAll(dir)) })
-
-	return filepath.Join(dir, name)
 }

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"path/filepath"
 	"strings"
 	gosync "sync"
 	"testing"
@@ -17,6 +18,7 @@ import (
 	syncengine "github.com/tonimelisma/onedrive-go/internal/sync"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 	"github.com/tonimelisma/onedrive-go/internal/synccontrol"
+	"github.com/tonimelisma/onedrive-go/internal/synctest"
 )
 
 func TestLoopHeartbeat_DeclaredStepExtendsTheLimit(t *testing.T) {
@@ -79,7 +81,7 @@ func TestRunWatch_BeatsOnEveryIterationAndWhileIdle(t *testing.T) {
 	}
 
 	cancel, done := runWatchInBackground(t, orch)
-	defer stopWatch(t, cancel, done)
+	defer synctest.StopWatch(t, cancel, done)
 
 	// The loop is idle; each tick it takes is a beat at the top of the next
 	// iteration, so a clock advanced past the silence limit between ticks
@@ -88,7 +90,7 @@ func TestRunWatch_BeatsOnEveryIterationAndWhileIdle(t *testing.T) {
 		clock.advance(loopSilenceLimit + time.Second)
 		select {
 		case beats <- clock.now():
-		case <-time.After(eventWait):
+		case <-time.After(synctest.EventWait):
 			require.FailNow(t, "the watch loop did not take its heartbeat tick")
 		}
 		// The send hands the tick over; the next send can happen only
@@ -97,13 +99,13 @@ func TestRunWatch_BeatsOnEveryIterationAndWhileIdle(t *testing.T) {
 	}
 	select {
 	case beats <- clock.now():
-	case <-time.After(eventWait):
+	case <-time.After(synctest.EventWait):
 		require.FailNow(t, "the watch loop did not take its heartbeat tick")
 	}
 	require.Eventually(t, func() bool {
 		ok, step, _ := orch.LoopAlive()
 		return ok && step == ""
-	}, eventWait, 10*time.Millisecond)
+	}, synctest.EventWait, 10*time.Millisecond)
 	assert.Equal(t, loopHeartbeatInterval, interval)
 
 	clock.advance(loopSilenceLimit + time.Second)
@@ -235,7 +237,7 @@ func heartbeatWatch(t *testing.T, logger *slog.Logger, runWatch func(ctx context
 	cfgPath := writeTestConfig(t, rd.CanonicalID)
 	cfg := testOrchestratorConfigWithPath(t, cfgPath, rd)
 	cfg.Runtime.TokenSourceFn = stubTokenSourceFn
-	cfg.ControlSocketPath = shortControlSocketPath(t)
+	cfg.ControlSocketPath = filepath.Join(synctest.ShortSocketDir(t), "control.sock")
 	cfg.Logger = logger
 	orch := NewOrchestrator(cfg)
 	clock := newTestClock()
@@ -256,7 +258,7 @@ func heartbeatWatch(t *testing.T, logger *slog.Logger, runWatch func(ctx context
 func waitUntilDrivesRun(t *testing.T, started <-chan struct{}) {
 	t.Helper()
 
-	receiveWithin(t, started, "the drive to start watching")
+	synctest.ReceiveWithin(t, started, "the drive to start watching")
 }
 
 // Validates: R-6.6.36
@@ -285,13 +287,13 @@ func TestRunWatch_ABlockingCaseIsADeclaredStep(t *testing.T) {
 		waitUntilDrivesRun(t, started)
 		answered := make(chan int, 1)
 		go func() { answered <- postReloadWithoutAssertions(t.Context(), cfg.ControlSocketPath) }()
-		receiveWithin(t, compiling, "the reload to compile the config")
+		synctest.ReceiveWithin(t, compiling, "the reload to compile the config")
 
 		requireDeclaredStepWhileBlocked(t, orch, clock, reloadStep)
 
 		close(release)
-		assert.Equal(t, http.StatusOK, receiveWithin(t, answered, "the reload's answer"))
-		stopWatch(t, cancel, done)
+		assert.Equal(t, http.StatusOK, synctest.ReceiveWithin(t, answered, "the reload's answer"))
+		synctest.StopWatch(t, cancel, done)
 	})
 
 	t.Run("a pass over the drive set", func(t *testing.T) {
@@ -308,12 +310,12 @@ func TestRunWatch_ABlockingCaseIsADeclaredStep(t *testing.T) {
 		cancel, done := runWatchInBackground(t, orch)
 		waitUntilDrivesRun(t, started)
 		ticks <- clock.now()
-		receiveWithin(t, blocked.reached, "the pass to log its outcome")
+		synctest.ReceiveWithin(t, blocked.reached, "the pass to log its outcome")
 
 		requireDeclaredStepWhileBlocked(t, orch, clock, "updating the drive set")
 
 		close(blocked.release)
-		stopWatch(t, cancel, done)
+		synctest.StopWatch(t, cancel, done)
 	})
 
 	t.Run("a drive's event", func(t *testing.T) {
@@ -326,12 +328,12 @@ func TestRunWatch_ABlockingCaseIsADeclaredStep(t *testing.T) {
 		orch.restartTimer = func(time.Duration) (<-chan time.Time, func()) { return nil, func() {} }
 
 		cancel, done := runWatchInBackground(t, orch)
-		receiveWithin(t, blocked.reached, "the loop to report the drive's exit")
+		synctest.ReceiveWithin(t, blocked.reached, "the loop to report the drive's exit")
 
 		requireDeclaredStepWhileBlocked(t, orch, clock, "handling a drive's event")
 
 		close(blocked.release)
-		stopWatch(t, cancel, done)
+		synctest.StopWatch(t, cancel, done)
 	})
 }
 

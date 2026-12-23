@@ -34,9 +34,9 @@ func TestRecoverObserverPanic_DeliversPanicAsObserverError(t *testing.T) {
 		panic("observer exploded")
 	}()
 
-	syncfixture.ReceiveWithin(t, done, "the panicking goroutine to finish")
+	synctest.ReceiveWithin(t, done, "the panicking goroutine to finish")
 
-	err := syncfixture.ReceiveWithin(t, errs, "the panic's error")
+	err := synctest.ReceiveWithin(t, errs, "the panic's error")
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "observer exploded")
 	assert.Contains(t, err.Error(), "local")
@@ -54,7 +54,7 @@ func TestRecoverObserverPanic_CleanExitReportsNothing(t *testing.T) {
 		defer recoverObserverPanic(synctest.TestLogger(t), "remote", errs)
 	}()
 
-	syncfixture.ReceiveWithin(t, done, "the observer goroutine to finish")
+	synctest.ReceiveWithin(t, done, "the observer goroutine to finish")
 
 	assert.Empty(t, errs, "a clean observer exit must not synthesize an error")
 }
@@ -78,7 +78,7 @@ func TestRecoverObserverPanic_FullChannelDoesNotBlock(t *testing.T) {
 		panic("observer exploded")
 	}()
 
-	syncfixture.ReceiveWithin(t, done, "the panicking goroutine to finish despite the full channel")
+	synctest.ReceiveWithin(t, done, "the panicking goroutine to finish despite the full channel")
 }
 
 // Validates: R-6.3.8
@@ -96,7 +96,7 @@ func TestRunWatch_LocalObserverPanicFailsMountInsteadOfCrashing(t *testing.T) {
 
 	_, done := runWatchInBackground(t, eng, syncdomain.SyncUploadOnly, quietWatchOptions())
 
-	err := syncfixture.ReceiveWithin(t, done, "watch mode to report the observer panic")
+	err := synctest.ReceiveWithin(t, done, "watch mode to report the observer panic")
 	require.Error(t, err, "a panicking observer must fail watch mode")
 	assert.Contains(t, err.Error(), "watcher factory exploded")
 }
@@ -135,7 +135,7 @@ func TestRunFullRemoteRefreshAsync_PanicFailsMountInsteadOfCrashing(t *testing.T
 		require.Error(t, applyErr, "a panicking refresh must fail the mount")
 		assert.Contains(t, applyErr.Error(), "delta exploded")
 		assert.Contains(t, applyErr.Error(), "full remote refresh")
-	case <-time.After(syncfixture.EventWait):
+	case <-time.After(synctest.EventWait):
 		require.Fail(t, "the refresh panic was not delivered to the loop")
 	}
 
@@ -163,9 +163,9 @@ func TestRunWatch_SocketIOWakeSourcePanicKeepsWatchRunning(t *testing.T) {
 
 	cancel, done := runWatchInBackground(t, eng, syncdomain.SyncDownloadOnly, quietWatchOptions())
 
-	syncfixture.ReceiveWithin(t, entered, "the wake source to start")
+	synctest.ReceiveWithin(t, entered, "the wake source to start")
 
 	cancel()
-	require.NoError(t, syncfixture.ReceiveWithin(t, done, "watch mode to stop after the wake source panic"),
+	require.NoError(t, synctest.ReceiveWithin(t, done, "watch mode to stop after the wake source panic"),
 		"watch keeps running without its wake source and stops cleanly")
 }

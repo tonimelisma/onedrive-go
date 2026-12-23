@@ -83,7 +83,7 @@ func assertOwnerCheckFires(t *testing.T, install func(func()), access func()) {
 		defer close(accessed)
 		access()
 	}()
-	syncfixture.ReceiveWithin(t, accessed, "the second goroutine's call")
+	synctest.ReceiveWithin(t, accessed, "the second goroutine's call")
 	assert.Len(t, violations, 1, "the second goroutine's call is caught")
 }
 
@@ -158,12 +158,12 @@ func TestWatchRuntime_TimerCallbacksTouchOnlyChannels(t *testing.T) {
 		defer close(fired)
 		clock.Advance(syncdomain.FullRemoteRefreshInterval + time.Minute)
 	}()
-	syncfixture.ReceiveWithin(t, fired, "the second goroutine to fire the timers")
+	synctest.ReceiveWithin(t, fired, "the second goroutine to fire the timers")
 
-	syncfixture.ReceiveWithin(t, rt.timers.trialCh, "the trial timer's signal")
-	syncfixture.ReceiveWithin(t, rt.timers.retryTimerCh, "the retry timer's signal")
-	syncfixture.ReceiveWithin(t, rt.timers.admitCh, "the admit timer's signal")
-	syncfixture.ReceiveWithin(t, rt.resources.refreshCh, "the full refresh timer's signal")
+	synctest.ReceiveWithin(t, rt.timers.trialCh, "the trial timer's signal")
+	synctest.ReceiveWithin(t, rt.timers.retryTimerCh, "the retry timer's signal")
+	synctest.ReceiveWithin(t, rt.timers.admitCh, "the admit timer's signal")
+	synctest.ReceiveWithin(t, rt.resources.refreshCh, "the full refresh timer's signal")
 }
 
 // runOwnership counts, for an engine whose runs carry an owner check, the
@@ -279,6 +279,6 @@ func TestRunWatch_UsesRunStateOnlyFromItsGoroutine(t *testing.T) {
 	recorder.WaitForEvent(t, func(event syncdomain.EngineDebugEvent) bool {
 		return event.Type == engineDebugEventBootstrapQuiesced
 	}, "bootstrap quiesced")
-	syncfixture.StopWatch(t, cancel, done)
+	synctest.StopWatch(t, cancel, done)
 	ownership.assertRunOwned(t, "(*DepGraph)", "(*Scheduler)", "(*watchTimerState)")
 }

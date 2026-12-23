@@ -15,7 +15,7 @@ import (
 // lint cannot say is where a wait's bound comes from: in the packages whose
 // tests wait on the sync engine's events, this check refuses a duration
 // written with the time package's units as the wait argument of the calls
-// that bound a wait. A test names its bound (eventWait, syncfixture.EventWait)
+// that bound a wait. A test names its bound (synctest.EventWait)
 // instead, so one constant moves every wait of a package together and a slow
 // host is never fixed one literal at a time.
 
@@ -131,7 +131,7 @@ func literalWaitViolations(fset *token.FileSet, rel string, file *ast.File) []ch
 		}
 		violations = append(violations, checkViolation{
 			Location: sourceLocation(fset, rel, site.pos),
-			Detail: site.call + " waits on a literal duration: name the bound (eventWait, syncfixture.EventWait) " +
+			Detail: site.call + " waits on a literal duration: name the bound (synctest.EventWait) " +
 				"or declare the file in testWaitExceptions with its reason",
 		})
 	}

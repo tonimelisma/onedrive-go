@@ -521,7 +521,7 @@ func wedgedCommitCompletion(t *testing.T) syncdomain.ActionCompletion {
 	require.NotNil(t, conn, "the create ran and took the connection")
 	require.NoError(t, conn.Close())
 
-	return syncfixture.ReceiveWithin(t, pool.Completions(), "the completion of the action whose commit failed")
+	return synctest.ReceiveWithin(t, pool.Completions(), "the completion of the action whose commit failed")
 }
 
 // lastJoinedCause follows err as the sync console does to print a failure's

@@ -33,7 +33,7 @@ func TestWatch_DetectsFileCreate(t *testing.T) {
 	syncfixture.WriteTestFile(t, dir, "new-file.txt", "hello watch")
 
 	row := waitForLocalRow(t, batches, "new-file.txt")
-	syncfixture.StopWatch(t, cancel, done)
+	synctest.StopWatch(t, cancel, done)
 
 	assert.Equal(t, syncdomain.ItemTypeFile, row.ItemType)
 }
@@ -61,7 +61,7 @@ func TestWatch_NewDirectoryWatched(t *testing.T) {
 	syncfixture.WriteTestFile(t, dir, "subdir/inner.txt", "nested")
 
 	row := waitForLocalRow(t, batches, "subdir/inner.txt")
-	syncfixture.StopWatch(t, cancel, done)
+	synctest.StopWatch(t, cancel, done)
 
 	assert.Equal(t, syncdomain.ItemTypeFile, row.ItemType)
 }
@@ -95,7 +95,7 @@ func TestWatch_NewDirectoryPreExistingFiles(t *testing.T) {
 	// The file's row arrives without a separate fsnotify event because
 	// scanNewDirectory picks it up during directory creation handling.
 	row := waitForLocalRow(t, batches, "pre-populated/already-here.txt")
-	syncfixture.StopWatch(t, cancel, done)
+	synctest.StopWatch(t, cancel, done)
 
 	assert.Equal(t, syncdomain.ItemTypeFile, row.ItemType)
 }
@@ -134,7 +134,7 @@ func TestWatch_NewDirectoryNestedRecursion(t *testing.T) {
 		"level1/level2/level3": true,
 	}
 
-	timeout := time.After(syncfixture.EventWait)
+	timeout := time.After(synctest.EventWait)
 
 	for !foundFile || len(foundDirs) < len(wantDirs) {
 		select {
@@ -154,7 +154,7 @@ func TestWatch_NewDirectoryNestedRecursion(t *testing.T) {
 		}
 	}
 
-	syncfixture.StopWatch(t, cancel, done)
+	synctest.StopWatch(t, cancel, done)
 
 	assert.True(t, foundFile, "deep file not detected")
 
@@ -200,7 +200,7 @@ func TestWatch_HashFailureStillEmitsCreate(t *testing.T) {
 	})
 
 	row := waitForLocalRow(t, batches, "unreadable.txt")
-	syncfixture.StopWatch(t, cancel, done)
+	synctest.StopWatch(t, cancel, done)
 
 	require.Empty(t, row.Hash, "hash should be empty when computation fails")
 }

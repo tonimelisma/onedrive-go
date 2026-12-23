@@ -23,6 +23,7 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncstoretest"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncstore"
+	"github.com/tonimelisma/onedrive-go/internal/synctest"
 )
 
 // The tests here follow a pending-create record to its end: every way a row
@@ -1101,10 +1102,10 @@ func TestWatch_MountRootPollDropsTheFreshIntentOfAGoneFile(t *testing.T) {
 			polledAt := w.clock.Now()
 
 			batches := make(chan syncobserve.RemoteObservationBatch)
-			cancel, done := syncfixture.RunInBackground(t, t.Context(), func(ctx context.Context) error {
+			cancel, done := synctest.RunInBackground(t, t.Context(), func(ctx context.Context) error {
 				return w.rt.watchMountRootRemote(ctx, w.bl, batches, syncdomain.MinPollInterval)
 			})
-			batch := syncfixture.ReceiveWithin(t, batches, "the mount-root poll's batch")
+			batch := synctest.ReceiveWithin(t, batches, "the mount-root poll's batch")
 
 			assert.Equal(t, syncobserve.RemoteObservationBatchMountRoot, batch.Source)
 			assert.Equal(t, polledAt, batch.PollStartedAt, "stamped when the poll began")
@@ -1114,7 +1115,7 @@ func TestWatch_MountRootPollDropsTheFreshIntentOfAGoneFile(t *testing.T) {
 			end()
 			require.ErrorIs(t, w.rt.listing.Take(ended), context.Canceled, "no full check lists the folder before the batch is saved")
 			require.NoError(t, w.rt.handleRemoteObservationBatch(t.Context(), &batch))
-			syncfixture.StopWatch(t, cancel, done)
+			synctest.StopWatch(t, cancel, done)
 
 			_, found, err := w.eng.baseline.PendingCreateAt(t.Context(), "doc.txt")
 			require.NoError(t, err)

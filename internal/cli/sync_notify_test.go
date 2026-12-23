@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"log/slog"
 	"net"
-	"os"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -39,7 +38,7 @@ type fakeNotifySocket struct {
 func newFakeNotifySocket(t *testing.T) *fakeNotifySocket {
 	t.Helper()
 
-	address := shortSocketPath(t, "notify.sock")
+	address := filepath.Join(synctest.ShortSocketDir(t), "notify.sock")
 	conn, err := net.ListenUnixgram("unixgram", &net.UnixAddr{Name: address, Net: "unixgram"})
 	require.NoError(t, err)
 	t.Cleanup(func() { assert.NoError(t, conn.Close()) })
@@ -50,7 +49,7 @@ func newFakeNotifySocket(t *testing.T) *fakeNotifySocket {
 func (f *fakeNotifySocket) next() string {
 	f.t.Helper()
 
-	require.NoError(f.t, f.conn.SetReadDeadline(time.Now().Add(eventWait)))
+	require.NoError(f.t, f.conn.SetReadDeadline(time.Now().Add(synctest.EventWait)))
 	buf := make([]byte, 4096)
 	n, err := f.conn.Read(buf)
 	require.NoError(f.t, err, "no notify message arrived")
@@ -130,7 +129,7 @@ func TestRunSyncDaemon_NotifiesSystemdOfLifecycle(t *testing.T) {
 		{Phase: multisync.WatchStopping},
 	}}
 
-	done := runInBackground(t, t.Context(), func(ctx context.Context) error {
+	_, done := synctest.RunInBackground(t, t.Context(), func(ctx context.Context) error {
 		run := testSyncDaemonRun(t, holder, func(cfg *multisync.OrchestratorConfig) syncDaemonOrchestrator {
 			orch.cfg = cfg
 			return orch
@@ -162,7 +161,7 @@ func TestRunSyncDaemon_NotifiesSystemdOfLifecycle(t *testing.T) {
 	}
 	endWatch()
 
-	require.NoError(t, receiveWithin(t, done, "the sync daemon to return after the watch ended"))
+	require.NoError(t, synctest.ReceiveWithin(t, done, "the sync daemon to return after the watch ended"))
 }
 
 // Validates: R-6.6.32, R-6.6.31
@@ -232,7 +231,7 @@ func runWatchWithPanickingKeepalive(t *testing.T, orch syncDaemonOrchestrator) e
 	t.Helper()
 
 	holder, _ := writeNotifyTestConfig(t)
-	address := shortSocketPath(t, "notify.sock")
+	address := filepath.Join(synctest.ShortSocketDir(t), "notify.sock")
 	receiver, err := net.ListenUnixgram("unixgram", &net.UnixAddr{Name: address, Net: "unixgram"})
 	require.NoError(t, err)
 	env := map[string]string{sdnotify.EnvNotifySocket: address, sdnotify.EnvWatchdogUSec: "2000"}
@@ -242,7 +241,7 @@ func runWatchWithPanickingKeepalive(t *testing.T, orch syncDaemonOrchestrator) e
 	require.NoError(t, receiver.Close())
 	logger := slog.New(synctest.PanicOnMessage{Message: "systemd watchdog keepalive failed", Next: slog.DiscardHandler})
 
-	return runWithin(t, t.Context(), "the keepalive's panic to end the watch", func(ctx context.Context) error {
+	return synctest.RunWithin(t, t.Context(), "the keepalive's panic to end the watch", func(ctx context.Context) error {
 		run := testSyncDaemonRun(t, holder, func(*multisync.OrchestratorConfig) syncDaemonOrchestrator {
 			return orch
 		})
@@ -494,18 +493,6 @@ func TestOpenSyncNotifier_BadSocketWarnsAndContinues(t *testing.T) {
 	assert.Nil(t, openSyncNotifier(func(string) string { return "" }, logger))
 }
 
-// shortSocketPath returns a socket path under /tmp. macOS limits a Unix socket
-// path to 104 bytes, and its per-test TMPDIR under /var/folders is too long.
-func shortSocketPath(t *testing.T, name string) string {
-	t.Helper()
-
-	dir, err := os.MkdirTemp("/tmp", "odg-sd")
-	require.NoError(t, err)
-	t.Cleanup(func() { assert.NoError(t, os.RemoveAll(dir)) })
-
-	return filepath.Join(dir, name)
-}
-
 // Validates: R-6.6.36
 //
 // The keepalive vouches for the watch loop: a tick while the loop's heartbeat
@@ -530,7 +517,7 @@ func TestSyncNotifier_KeepaliveOnlyWhileTheLoopMakesProgress(t *testing.T) {
 	tick := func() {
 		select {
 		case ticks <- time.Now():
-		case <-time.After(eventWait):
+		case <-time.After(synctest.EventWait):
 			require.FailNow(t, "the keepalive loop did not take its tick")
 		}
 	}
@@ -567,7 +554,7 @@ func TestSyncNotifier_KeepaliveOnlyWhileTheLoopMakesProgress(t *testing.T) {
 	cancel()
 	select {
 	case <-done:
-	case <-time.After(eventWait):
+	case <-time.After(synctest.EventWait):
 		require.FailNow(t, "the keepalive loop did not stop")
 	}
 	require.NoError(t, socket.conn.SetReadDeadline(time.Now()))

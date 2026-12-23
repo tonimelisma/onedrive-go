@@ -3,6 +3,7 @@ package multisync
 import (
 	"context"
 	"os"
+	"path/filepath"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -13,6 +14,7 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/config"
 	syncengine "github.com/tonimelisma/onedrive-go/internal/sync"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
+	"github.com/tonimelisma/onedrive-go/internal/synctest"
 )
 
 // Validates: R-2.8.1
@@ -25,7 +27,7 @@ func TestOrchestrator_Reload_AppliesTheConfigLogLevel(t *testing.T) {
 	rd := testStandaloneMount(t, "personal:loglevel@example.com", "LogLevel")
 	cfgPath := writeTestConfig(t, rd.CanonicalID)
 	cfg := testOrchestratorConfigWithPath(t, cfgPath, rd)
-	cfg.ControlSocketPath = shortControlSocketPath(t)
+	cfg.ControlSocketPath = filepath.Join(synctest.ShortSocketDir(t), "control.sock")
 	cfg.Runtime.TokenSourceFn = stubTokenSourceFn
 	var applied atomic.Value
 	cfg.ApplyLogLevel = func(level string) { applied.Store(level) }
@@ -43,7 +45,7 @@ func TestOrchestrator_Reload_AppliesTheConfigLogLevel(t *testing.T) {
 	}
 
 	cancel, done := runWatchInBackground(t, orch)
-	require.Eventually(t, func() bool { return started.Load() >= 1 }, eventWait, 10*time.Millisecond, "the drive starts")
+	require.Eventually(t, func() bool { return started.Load() >= 1 }, synctest.EventWait, 10*time.Millisecond, "the drive starts")
 
 	// #nosec G304 -- cfgPath is a test-owned config path from writeTestConfig.
 	data, err := os.ReadFile(cfgPath)
@@ -56,9 +58,9 @@ func TestOrchestrator_Reload_AppliesTheConfigLogLevel(t *testing.T) {
 		level, ok := applied.Load().(string)
 
 		return ok && level == "debug"
-	}, eventWait, 10*time.Millisecond, "the reload did not hand the new log_level over")
+	}, synctest.EventWait, 10*time.Millisecond, "the reload did not hand the new log_level over")
 
-	stopWatch(t, cancel, done)
+	synctest.StopWatch(t, cancel, done)
 }
 
 // Validates: R-2.8.1
