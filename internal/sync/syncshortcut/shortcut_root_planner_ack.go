@@ -26,12 +26,7 @@ func PlanShortcutRootDrainReleasePending(
 		records = append(records, next)
 		changed = changed || !shortcutRootRecordsEqual(&record, &next)
 	}
-	slices.SortFunc(records, func(a, b ShortcutRootRecord) int {
-		if a.RelativeLocalPath == b.RelativeLocalPath {
-			return compareString(a.BindingItemID, b.BindingItemID)
-		}
-		return compareString(a.RelativeLocalPath, b.RelativeLocalPath)
-	})
+	slices.SortFunc(records, compareShortcutRoots)
 	return shortcutRootDrainAckPlan{Records: records, Changed: changed}
 }
 

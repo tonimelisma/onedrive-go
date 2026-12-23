@@ -328,7 +328,6 @@ func shortcutRootLifecycleMetadataTable() map[ShortcutRootState]shortcutRootLife
 				shortcutRootEventSamePathReplacement:       {ShortcutRootStateSamePathReplacementWaiting},
 				shortcutRootEventChildFinalDrainClean:      {ShortcutRootStateRemovedReleasePending},
 				shortcutRootEventProjectionCleanupFailed:   {ShortcutRootStateRemovedCleanupBlocked},
-				shortcutRootEventWaitingReplacementPromote: {ShortcutRootStateActive},
 				shortcutRootEventExcludedFinalDrainSkipped: {ShortcutRootStateRemovedChildCleanupPending},
 			},
 		},
@@ -349,7 +348,6 @@ func shortcutRootLifecycleMetadataTable() map[ShortcutRootState]shortcutRootLife
 				shortcutRootEventProjectionCleanupFailed:    {ShortcutRootStateRemovedCleanupBlocked},
 				shortcutRootEventProjectionCleanupSucceeded: {ShortcutRootStateRemovedChildCleanupPending},
 				shortcutRootEventProjectionNotEmpty:         shortcutRootFinalDrainStates(),
-				shortcutRootEventWaitingReplacementPromote:  {ShortcutRootStateActive},
 			},
 		},
 		ShortcutRootStateRemovedCleanupBlocked: {
@@ -372,7 +370,6 @@ func shortcutRootLifecycleMetadataTable() map[ShortcutRootState]shortcutRootLife
 				shortcutRootEventProjectionCleanupFailed:    {ShortcutRootStateRemovedCleanupBlocked},
 				shortcutRootEventProjectionCleanupSucceeded: {ShortcutRootStateRemovedChildCleanupPending},
 				shortcutRootEventProjectionNotEmpty:         shortcutRootFinalDrainStates(),
-				shortcutRootEventWaitingReplacementPromote:  {ShortcutRootStateActive},
 			},
 		},
 		ShortcutRootStateRemovedChildCleanupPending: {
@@ -387,8 +384,7 @@ func shortcutRootLifecycleMetadataTable() map[ShortcutRootState]shortcutRootLife
 			},
 			publishesCleanup: true,
 			transitions: map[shortcutRootLifecycleEvent][]ShortcutRootState{
-				shortcutRootEventRemoteUpsert:         {ShortcutRootStateActive},
-				shortcutRootEventChildArtifactsPurged: {},
+				shortcutRootEventRemoteUpsert: {ShortcutRootStateActive},
 			},
 		},
 		ShortcutRootStateSamePathReplacementWaiting: {
@@ -409,7 +405,6 @@ func shortcutRootLifecycleMetadataTable() map[ShortcutRootState]shortcutRootLife
 				shortcutRootEventSamePathReplacement:       {ShortcutRootStateSamePathReplacementWaiting},
 				shortcutRootEventChildFinalDrainClean:      {ShortcutRootStateRemovedReleasePending},
 				shortcutRootEventProjectionCleanupFailed:   {ShortcutRootStateRemovedCleanupBlocked},
-				shortcutRootEventWaitingReplacementPromote: {ShortcutRootStateActive},
 				shortcutRootEventExcludedFinalDrainSkipped: {ShortcutRootStateRemovedChildCleanupPending},
 			},
 		},

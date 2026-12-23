@@ -20,11 +20,9 @@ const (
 	shortcutRootEventProjectionCleanupSucceeded shortcutRootLifecycleEvent = "projection_cleanup_succeeded"
 	// shortcutRootEventProjectionNotEmpty: the released alias root still
 	// holds something, so the child's final drain runs again.
-	shortcutRootEventProjectionNotEmpty        shortcutRootLifecycleEvent = "projection_not_empty"
-	shortcutRootEventWaitingReplacementPromote shortcutRootLifecycleEvent = "waiting_replacement_promote"
-	shortcutRootEventChildArtifactsPurged      shortcutRootLifecycleEvent = "child_artifacts_purged"
-	shortcutRootEventDuplicateTargetDetected   shortcutRootLifecycleEvent = "duplicate_target_detected"
-	shortcutRootEventDuplicateTargetResolved   shortcutRootLifecycleEvent = "duplicate_target_resolved"
+	shortcutRootEventProjectionNotEmpty      shortcutRootLifecycleEvent = "projection_not_empty"
+	shortcutRootEventDuplicateTargetDetected shortcutRootLifecycleEvent = "duplicate_target_detected"
+	shortcutRootEventDuplicateTargetResolved shortcutRootLifecycleEvent = "duplicate_target_resolved"
 	// shortcutRootEventExcludedFinalDrainSkipped: a removed shortcut whose
 	// path the user's filters exclude has no child run to drain it, so its
 	// final drain is skipped and only its sync data is cleaned up.

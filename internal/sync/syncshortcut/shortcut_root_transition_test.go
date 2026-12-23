@@ -126,11 +126,9 @@ func TestValidateShortcutRootTransitionAllowsKnownLifecycleEdges(t *testing.T) {
 		{"remote delete drains active", ShortcutRootStateActive, shortcutRootEventRemoteDelete, ShortcutRootStateRemovedFinalDrain},
 		{"complete omission drains unavailable", ShortcutRootStateTargetUnavailable, shortcutRootEventCompleteOmission, ShortcutRootStateRemovedFinalDrain},
 		{"same path replacement waits behind retiring", ShortcutRootStateRemovedFinalDrain, shortcutRootEventSamePathReplacement, ShortcutRootStateSamePathReplacementWaiting},
-		{"final drain promotes waiting replacement", ShortcutRootStateSamePathReplacementWaiting, shortcutRootEventWaitingReplacementPromote, ShortcutRootStateActive},
 		{"local ambiguity blocks active", ShortcutRootStateActive, shortcutRootEventAliasRenameAmbiguous, ShortcutRootStateRenameAmbiguous},
 		{"cleanup failure stays protected", ShortcutRootStateRemovedFinalDrain, shortcutRootEventProjectionCleanupFailed, ShortcutRootStateRemovedCleanupBlocked},
 		{"clean drain enters release pending", ShortcutRootStateRemovedFinalDrain, shortcutRootEventChildFinalDrainClean, ShortcutRootStateRemovedReleasePending},
-		{"release pending cleanup can promote waiting replacement", ShortcutRootStateRemovedReleasePending, shortcutRootEventWaitingReplacementPromote, ShortcutRootStateActive},
 		{"a root that is not empty drains again", ShortcutRootStateRemovedReleasePending, shortcutRootEventProjectionNotEmpty, ShortcutRootStateRemovedFinalDrain},
 		{"a blocked root that is not empty drains again", ShortcutRootStateRemovedCleanupBlocked, shortcutRootEventProjectionNotEmpty, ShortcutRootStateRemovedFinalDrain},
 		{"a root that is not empty waits again", ShortcutRootStateRemovedReleasePending, shortcutRootEventProjectionNotEmpty, ShortcutRootStateSamePathReplacementWaiting},
@@ -205,18 +203,18 @@ func TestPlanMissingMaterializedShortcutRootChoosesAliasEffect(t *testing.T) {
 	}
 
 	deletePlan := planMissingMaterializedShortcutRoot(&record, "Shared/Docs", nil)
-	assert.Equal(t, ShortcutRootMissingAliasDelete, deletePlan.Action)
+	assert.Equal(t, ShortcutRootLocalDropRecord, deletePlan.Action)
 	assert.Equal(t, ShortcutAliasMutationDelete, deletePlan.Mutation.Kind)
 	assert.Equal(t, "binding-1", deletePlan.Mutation.BindingItemID)
 
 	renamePlan := planMissingMaterializedShortcutRoot(&record, "Shared/Docs", []string{"Shared/Renamed"})
-	assert.Equal(t, ShortcutRootMissingAliasRename, renamePlan.Action)
+	assert.Equal(t, ShortcutRootLocalMutateAlias, renamePlan.Action)
 	assert.Equal(t, ShortcutAliasMutationRename, renamePlan.Mutation.Kind)
 	assert.Equal(t, "Shared/Renamed", renamePlan.Mutation.RelativeLocalPath)
 	assert.Equal(t, "Renamed", renamePlan.Mutation.LocalAlias)
 
 	ambiguousPlan := planMissingMaterializedShortcutRoot(&record, "Shared/Docs", []string{"Shared/A", "Shared/B"})
-	assert.Equal(t, ShortcutRootMissingAliasRenameAmbiguous, ambiguousPlan.Action)
+	assert.Equal(t, ShortcutRootLocalKeepRecord, ambiguousPlan.Action)
 	assert.Equal(t, ShortcutRootStateRenameAmbiguous, ambiguousPlan.Next.State)
 	assert.ElementsMatch(t, []string{"Shared/Docs", "Shared/A", "Shared/B"}, ambiguousPlan.Next.ProtectedPaths)
 }
@@ -255,8 +253,6 @@ func allShortcutRootLifecycleEventsForTest() []shortcutRootLifecycleEvent {
 		shortcutRootEventProjectionCleanupFailed,
 		shortcutRootEventProjectionCleanupSucceeded,
 		shortcutRootEventProjectionNotEmpty,
-		shortcutRootEventWaitingReplacementPromote,
-		shortcutRootEventChildArtifactsPurged,
 		shortcutRootEventDuplicateTargetDetected,
 		shortcutRootEventDuplicateTargetResolved,
 	}
@@ -276,7 +272,7 @@ func TestPlanMissingMaterializedShortcutRootPrefersHistoricalProjectionMove(t *t
 
 	plan := planMissingMaterializedShortcutRoot(&record, "Shared/Docs", []string{"Shared/Old"})
 
-	assert.Equal(t, ShortcutRootMissingAliasMoveProjection, plan.Action)
+	assert.Equal(t, ShortcutRootLocalMoveProjection, plan.Action)
 	assert.Equal(t, "Shared/Old", plan.FromRelativePath)
 	assert.Equal(t, "Shared/Docs", plan.ToRelativePath)
 }
@@ -317,30 +313,28 @@ func TestPlanMissingAliasMutationResultsKeepSideEffectsOutOfDecision(t *testing.
 		ProtectedPaths:    []string{"Shared/Docs"},
 	}
 
-	deleteFailed := PlanMissingAliasDeleteResult(&record, ShortcutRootAliasMutationResult{
-		MutationErr: errors.New("delete denied"),
-	})
+	deleteFailed := PlanMissingAliasDeleteResult(&record, errors.New("delete denied"))
 	assert.Equal(t, ShortcutRootLocalKeepRecord, deleteFailed.Action)
 	assert.Equal(t, ShortcutRootStateAliasMutationBlocked, deleteFailed.Next.State)
 	assert.Contains(t, deleteFailed.Next.BlockedDetail, "delete denied")
 
-	deleteSucceeded := PlanMissingAliasDeleteResult(&record, ShortcutRootAliasMutationResult{})
+	deleteSucceeded := PlanMissingAliasDeleteResult(&record, nil)
 	assert.Equal(t, ShortcutRootLocalDropRecord, deleteSucceeded.Action)
 	assert.False(t, deleteSucceeded.Keep)
 	assert.True(t, deleteSucceeded.Changed)
 
-	renameFailed := PlanMissingAliasRenameResult(&record, "Shared/Renamed", ShortcutRootAliasMutationResult{
-		MutationErr: errors.New("rename denied"),
+	renameFailed := PlanMissingAliasRenameResult(&record, "Shared/Renamed", ShortcutRootLocalResult{
+		Err: errors.New("rename denied"),
 	})
 	assert.Equal(t, ShortcutRootStateAliasMutationBlocked, renameFailed.Next.State)
 	assert.Contains(t, renameFailed.Next.ProtectedPaths, "Shared/Renamed")
 
-	renameIdentityFailed := PlanMissingAliasRenameResult(&record, "Shared/Renamed", ShortcutRootAliasMutationResult{
+	renameIdentityFailed := PlanMissingAliasRenameResult(&record, "Shared/Renamed", ShortcutRootLocalResult{
 		IdentityErr: errors.New("identity denied"),
 	})
 	assert.Equal(t, ShortcutRootStateLocalRootUnavailable, renameIdentityFailed.Next.State)
 
-	renameSucceeded := PlanMissingAliasRenameResult(&record, "Shared/Renamed", ShortcutRootAliasMutationResult{
+	renameSucceeded := PlanMissingAliasRenameResult(&record, "Shared/Renamed", ShortcutRootLocalResult{
 		Identity: &synctree.FileIdentity{Device: 11, Inode: 12},
 	})
 	assert.Equal(t, ShortcutRootStateActive, renameSucceeded.Next.State)
@@ -361,19 +355,19 @@ func TestPlanShortcutRootMaterializeResultKeepsSideEffectsOutOfDecision(t *testi
 	unavailableRecord := activeRecord
 	unavailableRecord.State = ShortcutRootStateLocalRootUnavailable
 
-	createFailed := PlanShortcutRootMaterializeResult(&activeRecord, ShortcutRootMaterializeResult{
-		CreateErr: synctree.ErrUnsafePath,
+	createFailed := PlanShortcutRootMaterializeResult(&activeRecord, ShortcutRootLocalResult{
+		Err: synctree.ErrUnsafePath,
 	})
 	assert.Equal(t, ShortcutRootStateBlockedPath, createFailed.Next.State)
 	assert.True(t, createFailed.Keep)
 
-	identityFailed := PlanShortcutRootMaterializeResult(&unavailableRecord, ShortcutRootMaterializeResult{
+	identityFailed := PlanShortcutRootMaterializeResult(&unavailableRecord, ShortcutRootLocalResult{
 		IdentityErr: errors.New("permission denied"),
 	})
 	assert.Equal(t, ShortcutRootStateLocalRootUnavailable, identityFailed.Next.State)
 	assert.Contains(t, identityFailed.Next.BlockedDetail, "permission denied")
 
-	created := PlanShortcutRootMaterializeResult(&unavailableRecord, ShortcutRootMaterializeResult{
+	created := PlanShortcutRootMaterializeResult(&unavailableRecord, ShortcutRootLocalResult{
 		Identity: &synctree.FileIdentity{Device: 7, Inode: 8},
 	})
 	assert.Equal(t, ShortcutRootStateActive, created.Next.State)
@@ -393,18 +387,18 @@ func TestPlanShortcutProjectionMoveResultKeepsSideEffectsOutOfDecision(t *testin
 	unavailableRecord := activeRecord
 	unavailableRecord.State = ShortcutRootStateLocalRootUnavailable
 
-	moveFailed := PlanShortcutProjectionMoveResult(&activeRecord, ShortcutRootProjectionMoveResult{
-		MoveErr: errors.New("target exists"),
+	moveFailed := PlanShortcutProjectionMoveResult(&activeRecord, ShortcutRootLocalResult{
+		Err: errors.New("target exists"),
 	})
 	assert.Equal(t, ShortcutRootStateBlockedPath, moveFailed.Next.State)
 	assert.Contains(t, moveFailed.Next.BlockedDetail, "target exists")
 
-	identityFailed := PlanShortcutProjectionMoveResult(&unavailableRecord, ShortcutRootProjectionMoveResult{
+	identityFailed := PlanShortcutProjectionMoveResult(&unavailableRecord, ShortcutRootLocalResult{
 		IdentityErr: errors.New("identity unavailable"),
 	})
 	assert.Equal(t, ShortcutRootStateLocalRootUnavailable, identityFailed.Next.State)
 
-	moved := PlanShortcutProjectionMoveResult(&unavailableRecord, ShortcutRootProjectionMoveResult{
+	moved := PlanShortcutProjectionMoveResult(&unavailableRecord, ShortcutRootLocalResult{
 		Identity: &synctree.FileIdentity{Device: 9, Inode: 10},
 	})
 	assert.Equal(t, ShortcutRootStateActive, moved.Next.State)

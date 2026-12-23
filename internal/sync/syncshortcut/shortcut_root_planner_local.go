@@ -2,7 +2,6 @@ package syncshortcut
 
 import (
 	"errors"
-	"os"
 	"path"
 	"syscall"
 
@@ -21,12 +20,6 @@ const (
 	ShortcutRootLocalMaterializeRoot shortcutRootLocalAction = "materializeRoot"
 	ShortcutRootLocalMutateAlias     shortcutRootLocalAction = "mutateAlias"
 	ShortcutRootLocalMoveProjection  shortcutRootLocalAction = "moveProjection"
-
-	ShortcutRootMissingAliasNoop            shortcutRootLocalAction = ShortcutRootLocalNoop
-	ShortcutRootMissingAliasDelete          shortcutRootLocalAction = ShortcutRootLocalDropRecord
-	ShortcutRootMissingAliasRename          shortcutRootLocalAction = ShortcutRootLocalMutateAlias
-	ShortcutRootMissingAliasMoveProjection  shortcutRootLocalAction = ShortcutRootLocalMoveProjection
-	ShortcutRootMissingAliasRenameAmbiguous shortcutRootLocalAction = ShortcutRootLocalKeepRecord
 )
 
 // ShortcutRootOccupant is what a folder found at a shared folder's path is,
@@ -70,104 +63,88 @@ type ShortcutRootLocalPlan struct {
 	Changed          bool
 }
 
-type shortcutRootLocalObservationPlan struct {
-	Next    ShortcutRootRecord
-	Keep    bool
-	Changed bool
-}
-
-type ShortcutRootMaterializeResult struct {
+// ShortcutRootLocalResult is what an effect on a shared folder's local folder
+// or on its shortcut came to: Err when the effect itself failed, otherwise the
+// identity of the folder it left.
+type ShortcutRootLocalResult struct {
+	Err         error
 	Identity    *synctree.FileIdentity
-	CreateErr   error
 	IdentityErr error
 }
 
-type ShortcutRootProjectionMoveResult struct {
-	Identity    *synctree.FileIdentity
-	MoveErr     error
-	IdentityErr error
+// keepShortcutRoot is the plan that keeps the root and makes next its record.
+//
+//nolint:gocritic // next is the record the caller has just built, handed over.
+func keepShortcutRoot(before *ShortcutRootRecord, next ShortcutRootRecord) ShortcutRootLocalPlan {
+	return ShortcutRootLocalPlan{
+		Action:  ShortcutRootLocalKeepRecord,
+		Next:    next,
+		Keep:    true,
+		Changed: !shortcutRootRecordsEqual(before, &next),
+	}
 }
 
-type ShortcutRootAliasMutationResult struct {
-	MutationErr error
-	Identity    *synctree.FileIdentity
-	IdentityErr error
+// planUnusableShortcutRootPath is the plan for a local path that cannot be
+// looked at; ok is false when it can.
+func planUnusableShortcutRootPath(
+	record *ShortcutRootRecord, observation *ShortcutRootLocalObservation,
+) (plan ShortcutRootLocalPlan, ok bool) {
+	switch {
+	case !observation.RelativePathOK:
+		return keepShortcutRoot(record,
+			planShortcutRootBlocked(record, "the shared folder's local path leaves the sync folder")), true
+	case observation.SymlinkErr != nil:
+		return keepShortcutRoot(record, planShortcutRootPathError(record, observation.SymlinkErr)), true
+	case observation.PathErr != nil:
+		return keepShortcutRoot(record, planShortcutRootPathError(record, observation.PathErr)), true
+	default:
+		return ShortcutRootLocalPlan{}, false
+	}
+}
+
+// planShortcutRootResult is the plan after an effect that worked: ready makes
+// the record of the folder it left, which waits as unavailable while that
+// folder cannot be identified.
+func planShortcutRootResult(
+	record *ShortcutRootRecord, result ShortcutRootLocalResult,
+	ready func(record *ShortcutRootRecord, identity synctree.FileIdentity) ShortcutRootRecord,
+) ShortcutRootLocalPlan {
+	switch {
+	case result.IdentityErr != nil:
+		return keepShortcutRoot(record, planShortcutRootUnavailable(record, result.IdentityErr.Error()))
+	case result.Identity == nil:
+		return keepShortcutRoot(record,
+			planShortcutRootUnavailable(record, "the shared folder's local folder could not be identified"))
+	default:
+		return keepShortcutRoot(record, ready(record, *result.Identity))
+	}
 }
 
 func PlanShortcutRootLocalObservation(
 	record *ShortcutRootRecord,
 	observation *ShortcutRootLocalObservation,
 ) ShortcutRootLocalPlan {
-	if record == nil {
-		return ShortcutRootLocalPlan{}
-	}
 	normalized := NormalizeShortcutRootRecord(record)
-	if observation == nil {
-		return ShortcutRootLocalPlan{Action: ShortcutRootLocalKeepRecord, Next: normalized, Keep: true}
-	}
-	if !observation.RelativePathOK {
-		return ShortcutRootLocalPlan{
-			Action:  ShortcutRootLocalKeepRecord,
-			Next:    planShortcutRootBlocked(&normalized, "the shared folder's local path leaves the sync folder"),
-			Keep:    true,
-			Changed: true,
-		}
-	}
-	if observation.SymlinkErr != nil {
-		return ShortcutRootLocalPlan{
-			Action:  ShortcutRootLocalKeepRecord,
-			Next:    planShortcutRootPathError(&normalized, observation.SymlinkErr),
-			Keep:    true,
-			Changed: true,
-		}
-	}
-	if observation.PathErr != nil {
-		return ShortcutRootLocalPlan{
-			Action:  ShortcutRootLocalKeepRecord,
-			Next:    planShortcutRootPathError(&normalized, observation.PathErr),
-			Keep:    true,
-			Changed: true,
-		}
+	if plan, unusable := planUnusableShortcutRootPath(&normalized, observation); unusable {
+		return plan
 	}
 	if observation.PathState.Exists {
-		if !observation.PathState.IsDir {
-			return ShortcutRootLocalPlan{
-				Action:  ShortcutRootLocalKeepRecord,
-				Next:    planShortcutRootBlocked(&normalized, "the shared folder's local path is not a directory"),
-				Keep:    true,
-				Changed: true,
-			}
-		}
-		if observation.IdentityErr != nil {
-			return ShortcutRootLocalPlan{
-				Action:  ShortcutRootLocalKeepRecord,
-				Next:    planShortcutRootUnavailable(&normalized, observation.IdentityErr.Error()),
-				Keep:    true,
-				Changed: true,
-			}
-		}
-		if observation.Identity != nil {
-			next := planShortcutRootFolderFound(&normalized, *observation.Identity, observation.Occupant)
-			return ShortcutRootLocalPlan{
-				Action:  ShortcutRootLocalKeepRecord,
-				Next:    next,
-				Keep:    true,
-				Changed: !shortcutRootRecordsEqual(&normalized, &next),
-			}
+		switch {
+		case !observation.PathState.IsDir:
+			return keepShortcutRoot(&normalized,
+				planShortcutRootBlocked(&normalized, "the shared folder's local path is not a directory"))
+		case observation.IdentityErr != nil:
+			return keepShortcutRoot(&normalized, planShortcutRootUnavailable(&normalized, observation.IdentityErr.Error()))
+		case observation.Identity != nil:
+			return keepShortcutRoot(&normalized, planShortcutRootFolderFound(&normalized, *observation.Identity, observation.Occupant))
 		}
 	}
+	action := ShortcutRootLocalNoop
 	if normalized.LocalRootIdentity == nil {
-		return ShortcutRootLocalPlan{
-			Action: ShortcutRootLocalMaterializeRoot,
-			Next:   normalized,
-			Keep:   true,
-		}
+		action = ShortcutRootLocalMaterializeRoot
 	}
-	return ShortcutRootLocalPlan{
-		Action: ShortcutRootLocalNoop,
-		Next:   normalized,
-		Keep:   true,
-	}
+
+	return ShortcutRootLocalPlan{Action: action, Next: normalized, Keep: true}
 }
 
 // PlanShortcutRootPathHeldByAnother is the record of a shared folder whose
@@ -191,187 +168,66 @@ func PlanRetiringShortcutRootLocalObservation(
 	record *ShortcutRootRecord,
 	observation *ShortcutRootLocalObservation,
 ) ShortcutRootLocalPlan {
-	if record == nil {
-		return ShortcutRootLocalPlan{}
-	}
 	normalized := NormalizeShortcutRootRecord(record)
-	if observation == nil {
-		return ShortcutRootLocalPlan{Action: ShortcutRootLocalKeepRecord, Next: normalized, Keep: true}
-	}
-	if !observation.RelativePathOK {
-		return ShortcutRootLocalPlan{
-			Action:  ShortcutRootLocalKeepRecord,
-			Next:    planShortcutRootBlocked(&normalized, "the shared folder's local path leaves the sync folder"),
-			Keep:    true,
-			Changed: true,
-		}
-	}
-	if observation.SymlinkErr != nil {
-		return ShortcutRootLocalPlan{
-			Action:  ShortcutRootLocalKeepRecord,
-			Next:    planShortcutRootPathError(&normalized, observation.SymlinkErr),
-			Keep:    true,
-			Changed: true,
-		}
-	}
-	if observation.PathErr != nil {
-		return ShortcutRootLocalPlan{
-			Action:  ShortcutRootLocalKeepRecord,
-			Next:    planShortcutRootPathError(&normalized, observation.PathErr),
-			Keep:    true,
-			Changed: true,
-		}
+	if plan, unusable := planUnusableShortcutRootPath(&normalized, observation); unusable {
+		return plan
 	}
 	if observation.PathState.Exists {
 		if !observation.PathState.IsDir {
-			return ShortcutRootLocalPlan{
-				Action:  ShortcutRootLocalKeepRecord,
-				Next:    planShortcutRootCleanupBlocked(&normalized, errors.New("the shared folder's local path is not a directory")),
-				Keep:    true,
-				Changed: true,
-			}
+			return keepShortcutRoot(&normalized, planShortcutRootCleanupBlocked(&normalized,
+				errors.New("the shared folder's local path is not a directory")))
 		}
-		return ShortcutRootLocalPlan{
-			Action: ShortcutRootLocalKeepRecord,
-			Next:   normalized,
-			Keep:   true,
-		}
+
+		return keepShortcutRoot(&normalized, normalized)
 	}
-	next, keep := planRetiringShortcutRootMissing(&normalized)
-	action := ShortcutRootLocalDropRecord
-	if keep {
-		action = ShortcutRootLocalKeepRecord
+	if normalized.State == ShortcutRootStateSamePathReplacementWaiting && normalized.Waiting != nil {
+		return keepShortcutRoot(&normalized, shortcutRootRecordFromReplacement(normalized.NamespaceID, *normalized.Waiting))
 	}
-	return ShortcutRootLocalPlan{
-		Action:  action,
-		Next:    next,
-		Keep:    keep,
-		Changed: true,
-	}
+
+	return ShortcutRootLocalPlan{Action: ShortcutRootLocalDropRecord, Changed: true}
 }
 
 func PlanMissingMaterializedShortcutRootObservation(
 	record *ShortcutRootRecord,
 	observation *ShortcutRootLocalObservation,
 ) ShortcutRootLocalPlan {
-	if record == nil {
-		return ShortcutRootLocalPlan{}
-	}
-	if observation == nil {
-		return ShortcutRootLocalPlan{Action: ShortcutRootLocalKeepRecord, Next: NormalizeShortcutRootRecord(record), Keep: true}
-	}
 	if observation.CandidateErr != nil {
 		normalized := NormalizeShortcutRootRecord(record)
-		next := planShortcutRootUnavailable(record, observation.CandidateErr.Error())
-		return ShortcutRootLocalPlan{
-			Action:  ShortcutRootLocalKeepRecord,
-			Next:    next,
-			Keep:    true,
-			Changed: !shortcutRootRecordsEqual(&normalized, &next),
-		}
+
+		return keepShortcutRoot(&normalized, planShortcutRootUnavailable(&normalized, observation.CandidateErr.Error()))
 	}
+
 	return planMissingMaterializedShortcutRoot(record, observation.RelativePath, observation.Candidates)
 }
 
 func planShortcutRootPathError(record *ShortcutRootRecord, err error) ShortcutRootRecord {
-	if record == nil {
-		return ShortcutRootRecord{}
-	}
 	if errors.Is(err, synctree.ErrUnsafePath) ||
 		errors.Is(err, syscall.ENOTDIR) ||
 		errors.Is(err, synctree.ErrTargetExists) {
 		return planShortcutRootBlocked(record, err.Error())
 	}
-	if errors.Is(err, os.ErrNotExist) {
-		return planShortcutRootUnavailable(record, err.Error())
-	}
 	return planShortcutRootUnavailable(record, err.Error())
 }
 
-func PlanShortcutRootMaterializeResult(
-	record *ShortcutRootRecord,
-	result ShortcutRootMaterializeResult,
-) shortcutRootLocalObservationPlan {
-	if record == nil {
-		return shortcutRootLocalObservationPlan{}
-	}
+func PlanShortcutRootMaterializeResult(record *ShortcutRootRecord, result ShortcutRootLocalResult) ShortcutRootLocalPlan {
 	normalized := NormalizeShortcutRootRecord(record)
-	if result.CreateErr != nil {
-		next := planShortcutRootPathError(&normalized, result.CreateErr)
-		return shortcutRootLocalObservationPlan{
-			Next:    next,
-			Keep:    true,
-			Changed: !shortcutRootRecordsEqual(&normalized, &next),
-		}
+	if result.Err != nil {
+		return keepShortcutRoot(&normalized, planShortcutRootPathError(&normalized, result.Err))
 	}
-	if result.IdentityErr != nil {
-		next := planShortcutRootUnavailable(&normalized, result.IdentityErr.Error())
-		return shortcutRootLocalObservationPlan{
-			Next:    next,
-			Keep:    true,
-			Changed: !shortcutRootRecordsEqual(&normalized, &next),
-		}
-	}
-	if result.Identity == nil {
-		next := planShortcutRootUnavailable(&normalized, "the shared folder's local folder could not be identified")
-		return shortcutRootLocalObservationPlan{
-			Next:    next,
-			Keep:    true,
-			Changed: !shortcutRootRecordsEqual(&normalized, &next),
-		}
-	}
-	next := planShortcutRootMaterialized(&normalized, *result.Identity)
-	return shortcutRootLocalObservationPlan{
-		Next:    next,
-		Keep:    true,
-		Changed: !shortcutRootRecordsEqual(&normalized, &next),
-	}
+
+	return planShortcutRootResult(&normalized, result, planShortcutRootMaterialized)
 }
 
-func PlanShortcutProjectionMoveResult(
-	record *ShortcutRootRecord,
-	result ShortcutRootProjectionMoveResult,
-) shortcutRootLocalObservationPlan {
-	if record == nil {
-		return shortcutRootLocalObservationPlan{}
-	}
+func PlanShortcutProjectionMoveResult(record *ShortcutRootRecord, result ShortcutRootLocalResult) ShortcutRootLocalPlan {
 	normalized := NormalizeShortcutRootRecord(record)
-	if result.MoveErr != nil {
-		next := planShortcutRootBlocked(&normalized, result.MoveErr.Error())
-		return shortcutRootLocalObservationPlan{
-			Next:    next,
-			Keep:    true,
-			Changed: !shortcutRootRecordsEqual(&normalized, &next),
-		}
+	if result.Err != nil {
+		return keepShortcutRoot(&normalized, planShortcutRootBlocked(&normalized, result.Err.Error()))
 	}
-	if result.IdentityErr != nil {
-		next := planShortcutRootUnavailable(&normalized, result.IdentityErr.Error())
-		return shortcutRootLocalObservationPlan{
-			Next:    next,
-			Keep:    true,
-			Changed: !shortcutRootRecordsEqual(&normalized, &next),
-		}
-	}
-	if result.Identity == nil {
-		next := planShortcutRootUnavailable(&normalized, "the shared folder's local folder could not be identified")
-		return shortcutRootLocalObservationPlan{
-			Next:    next,
-			Keep:    true,
-			Changed: !shortcutRootRecordsEqual(&normalized, &next),
-		}
-	}
-	next := planShortcutProjectionMoveSuccess(&normalized, *result.Identity)
-	return shortcutRootLocalObservationPlan{
-		Next:    next,
-		Keep:    true,
-		Changed: !shortcutRootRecordsEqual(&normalized, &next),
-	}
+
+	return planShortcutRootResult(&normalized, result, planShortcutProjectionMoveSuccess)
 }
 
 func planShortcutRootBlocked(record *ShortcutRootRecord, detail string) ShortcutRootRecord {
-	if record == nil {
-		return ShortcutRootRecord{}
-	}
 	return plannedShortcutRootTransition(record,
 		shortcutRootEventLocalPathBlocked,
 		ShortcutRootStateBlockedPath,
@@ -380,9 +236,6 @@ func planShortcutRootBlocked(record *ShortcutRootRecord, detail string) Shortcut
 }
 
 func planShortcutRootUnavailable(record *ShortcutRootRecord, detail string) ShortcutRootRecord {
-	if record == nil {
-		return ShortcutRootRecord{}
-	}
 	return plannedShortcutRootTransition(record,
 		shortcutRootEventLocalPathBlocked,
 		ShortcutRootStateLocalRootUnavailable,
@@ -391,17 +244,10 @@ func planShortcutRootUnavailable(record *ShortcutRootRecord, detail string) Shor
 }
 
 func planShortcutRootAliasMutationFailure(record *ShortcutRootRecord, err error) ShortcutRootRecord {
-	if record == nil {
-		return ShortcutRootRecord{}
-	}
-	detail := ""
-	if err != nil {
-		detail = err.Error()
-	}
 	return plannedShortcutRootTransition(record,
 		shortcutRootEventAliasMutationFailed,
 		ShortcutRootStateAliasMutationBlocked,
-		detail,
+		err.Error(),
 	)
 }
 
@@ -430,9 +276,6 @@ func planShortcutRootFolderFound(
 }
 
 func planShortcutRootLocalReady(record *ShortcutRootRecord, identity synctree.FileIdentity) ShortcutRootRecord {
-	if record == nil {
-		return ShortcutRootRecord{}
-	}
 	next := *record
 	next.LocalRootIdentity = &identity
 	if next.State == ShortcutRootStateBlockedPath ||
@@ -449,9 +292,6 @@ func planShortcutRootLocalReady(record *ShortcutRootRecord, identity synctree.Fi
 }
 
 func planShortcutRootMaterialized(record *ShortcutRootRecord, identity synctree.FileIdentity) ShortcutRootRecord {
-	if record == nil {
-		return ShortcutRootRecord{}
-	}
 	next := *record
 	next = plannedShortcutRootTransition(&next,
 		shortcutRootEventLocalRootReady,
@@ -463,28 +303,15 @@ func planShortcutRootMaterialized(record *ShortcutRootRecord, identity synctree.
 	return next
 }
 
-func planRetiringShortcutRootMissing(record *ShortcutRootRecord) (ShortcutRootRecord, bool) {
-	if record == nil {
-		return ShortcutRootRecord{}, false
-	}
-	if record.State == ShortcutRootStateSamePathReplacementWaiting && record.Waiting != nil {
-		return shortcutRootRecordFromReplacement(record.NamespaceID, *record.Waiting), true
-	}
-	return ShortcutRootRecord{}, false
-}
-
 func planMissingMaterializedShortcutRoot(
 	record *ShortcutRootRecord,
 	relativePath string,
 	candidates []string,
 ) ShortcutRootLocalPlan {
-	if record == nil {
-		return ShortcutRootLocalPlan{}
-	}
 	normalized := NormalizeShortcutRootRecord(record)
 	if previousPath, ok := previousProtectedProjectionCandidate(&normalized, candidates); ok {
 		return ShortcutRootLocalPlan{
-			Action:           ShortcutRootMissingAliasMoveProjection,
+			Action:           ShortcutRootLocalMoveProjection,
 			FromRelativePath: previousPath,
 			ToRelativePath:   relativePath,
 			Keep:             true,
@@ -493,7 +320,7 @@ func planMissingMaterializedShortcutRoot(
 	switch len(candidates) {
 	case 0:
 		return ShortcutRootLocalPlan{
-			Action: ShortcutRootMissingAliasDelete,
+			Action: ShortcutRootLocalDropRecord,
 			Mutation: ShortcutAliasMutation{
 				Kind:          ShortcutAliasMutationDelete,
 				BindingItemID: normalized.BindingItemID,
@@ -502,7 +329,7 @@ func planMissingMaterializedShortcutRoot(
 	case 1:
 		alias := path.Base(candidates[0])
 		return ShortcutRootLocalPlan{
-			Action:        ShortcutRootMissingAliasRename,
+			Action:        ShortcutRootLocalMutateAlias,
 			CandidatePath: candidates[0],
 			Mutation: ShortcutAliasMutation{
 				Kind:              ShortcutAliasMutationRename,
@@ -520,7 +347,7 @@ func planMissingMaterializedShortcutRoot(
 		)
 		next.ProtectedPaths = appendUniqueProtectedRootPaths(next.ProtectedPaths, candidates...)
 		return ShortcutRootLocalPlan{
-			Action:  ShortcutRootMissingAliasRenameAmbiguous,
+			Action:  ShortcutRootLocalKeepRecord,
 			Next:    next,
 			Keep:    true,
 			Changed: true,
@@ -528,83 +355,30 @@ func planMissingMaterializedShortcutRoot(
 	}
 }
 
-func planMissingAliasMutationFailure(
-	record *ShortcutRootRecord,
-	candidatePath string,
-	err error,
-) ShortcutRootRecord {
-	next := planShortcutRootAliasMutationFailure(record, err)
-	if candidatePath != "" {
-		next.ProtectedPaths = appendUniqueProtectedRootPaths(next.ProtectedPaths, candidatePath)
+func PlanMissingAliasDeleteResult(record *ShortcutRootRecord, mutationErr error) ShortcutRootLocalPlan {
+	if mutationErr != nil {
+		return keepShortcutRoot(record, planShortcutRootAliasMutationFailure(record, mutationErr))
 	}
-	return next
-}
 
-func PlanMissingAliasDeleteResult(
-	record *ShortcutRootRecord,
-	result ShortcutRootAliasMutationResult,
-) ShortcutRootLocalPlan {
-	if record == nil {
-		return ShortcutRootLocalPlan{}
-	}
-	if result.MutationErr != nil {
-		next := planMissingAliasMutationFailure(record, "", result.MutationErr)
-		return ShortcutRootLocalPlan{
-			Action:  ShortcutRootLocalKeepRecord,
-			Next:    next,
-			Keep:    true,
-			Changed: !shortcutRootRecordsEqual(record, &next),
-		}
-	}
-	return ShortcutRootLocalPlan{
-		Action:  ShortcutRootLocalDropRecord,
-		Keep:    false,
-		Changed: true,
-	}
+	return ShortcutRootLocalPlan{Action: ShortcutRootLocalDropRecord, Changed: true}
 }
 
 func PlanMissingAliasRenameResult(
 	record *ShortcutRootRecord,
 	candidatePath string,
-	result ShortcutRootAliasMutationResult,
+	result ShortcutRootLocalResult,
 ) ShortcutRootLocalPlan {
-	if record == nil {
-		return ShortcutRootLocalPlan{}
+	if result.Err != nil {
+		next := planShortcutRootAliasMutationFailure(record, result.Err)
+		next.ProtectedPaths = appendUniqueProtectedRootPaths(next.ProtectedPaths, candidatePath)
+
+		return keepShortcutRoot(record, next)
 	}
-	if result.MutationErr != nil {
-		next := planMissingAliasMutationFailure(record, candidatePath, result.MutationErr)
-		return ShortcutRootLocalPlan{
-			Action:  ShortcutRootLocalKeepRecord,
-			Next:    next,
-			Keep:    true,
-			Changed: !shortcutRootRecordsEqual(record, &next),
-		}
-	}
-	if result.IdentityErr != nil {
-		next := planShortcutRootUnavailable(record, result.IdentityErr.Error())
-		return ShortcutRootLocalPlan{
-			Action:  ShortcutRootLocalKeepRecord,
-			Next:    next,
-			Keep:    true,
-			Changed: !shortcutRootRecordsEqual(record, &next),
-		}
-	}
-	if result.Identity == nil {
-		next := planShortcutRootUnavailable(record, "the shared folder's local folder could not be identified")
-		return ShortcutRootLocalPlan{
-			Action:  ShortcutRootLocalKeepRecord,
-			Next:    next,
-			Keep:    true,
-			Changed: !shortcutRootRecordsEqual(record, &next),
-		}
-	}
-	next := planMissingAliasRenameSuccess(record, candidatePath, *result.Identity)
-	return ShortcutRootLocalPlan{
-		Action:  ShortcutRootLocalKeepRecord,
-		Next:    next,
-		Keep:    true,
-		Changed: !shortcutRootRecordsEqual(record, &next),
-	}
+
+	return planShortcutRootResult(record, result,
+		func(record *ShortcutRootRecord, identity synctree.FileIdentity) ShortcutRootRecord {
+			return planMissingAliasRenameSuccess(record, candidatePath, identity)
+		})
 }
 
 func planMissingAliasRenameSuccess(
@@ -612,9 +386,6 @@ func planMissingAliasRenameSuccess(
 	candidatePath string,
 	identity synctree.FileIdentity,
 ) ShortcutRootRecord {
-	if record == nil {
-		return ShortcutRootRecord{}
-	}
 	next := *record
 	next.RelativeLocalPath = candidatePath
 	next.LocalAlias = path.Base(candidatePath)
@@ -632,9 +403,6 @@ func planShortcutProjectionMoveSuccess(
 	record *ShortcutRootRecord,
 	identity synctree.FileIdentity,
 ) ShortcutRootRecord {
-	if record == nil {
-		return ShortcutRootRecord{}
-	}
 	next := *record
 	next = plannedShortcutRootTransition(&next,
 		shortcutRootEventLocalRootReady,
