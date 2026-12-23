@@ -344,13 +344,7 @@ func runVerifyProfileWithEnv(
 		newStepLogs(resolveVerifyLogDir(opts.VerifyLogDir, opts.RepoRoot), profile, shard), stdout, stderr,
 	)
 	defer func() {
-		if finalizeErr := collector.finalize(runErr); finalizeErr != nil {
-			if runErr == nil {
-				runErr = finalizeErr
-			} else {
-				runErr = errors.Join(runErr, finalizeErr)
-			}
-		}
+		runErr = errors.Join(runErr, collector.finalize(runErr))
 	}()
 	coverageThreshold, err := resolveCoverageThreshold(plan, opts.RepoRoot, opts.CoverageThreshold)
 	if err != nil {
@@ -362,9 +356,7 @@ func runVerifyProfileWithEnv(
 		return err
 	}
 	defer func() {
-		if cleanupErr := cleanup(); cleanupErr != nil && runErr == nil {
-			runErr = cleanupErr
-		}
+		runErr = errors.Join(runErr, cleanup())
 	}()
 
 	if err := runPublicVerification(

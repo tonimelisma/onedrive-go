@@ -74,6 +74,10 @@ type DODReviewThread struct {
 	HowFixed       string                   `json:"how_fixed,omitempty"`
 	Evidence       []string                 `json:"evidence,omitempty"`
 	Reason         string                   `json:"reason,omitempty"`
+	// ReplyURL is the reply posted to the thread, empty until one is. A run
+	// whose resolve failed after it leaves a thread to resolve, not to answer
+	// again.
+	ReplyURL string `json:"reply_url,omitempty"`
 }
 
 type DODReviewComment struct {
@@ -618,6 +622,7 @@ func mergeDODManifest(
 			thread.HowFixed = prior.HowFixed
 			thread.Evidence = append([]string(nil), prior.Evidence...)
 			thread.Reason = prior.Reason
+			thread.ReplyURL = prior.ReplyURL
 		}
 		threads = append(threads, thread)
 	}

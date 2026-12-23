@@ -302,6 +302,45 @@ func TestReplyToManifestThreads_SkipsThreadsAlreadyResolvedOnGitHub(t *testing.T
 	assert.False(t, changed)
 }
 
+// A thread whose reply was posted and whose resolving failed is resolved by the
+// next run and not answered a second time.
+//
+// Validates: R-6.10.16
+func TestReplyToManifestThreads_AReplyIsPostedOnceWhenResolvingFails(t *testing.T) {
+	t.Parallel()
+
+	replies := 0
+	resolveErr := assert.AnError
+	runner := &fakeRunner{
+		outputFunc: func(_ string, _ []string, _ string, args ...string) ([]byte, error) {
+			command := strings.Join(args, " ")
+			switch {
+			case strings.Contains(command, "addPullRequestReviewThreadReply"):
+				replies++
+				return []byte(`{"data":{"addPullRequestReviewThreadReply":{"comment":{"url":"https://github.test/c/1"}}}}`), nil
+			case strings.Contains(command, "resolveReviewThread"):
+				return []byte(`{}`), resolveErr
+			default:
+				return []byte(`{"data":{"node":{"isResolved":false}}}`), nil
+			}
+		},
+	}
+	threads := []DODReviewThread{{ThreadID: "thread-open", Classification: DODCommentFixed, WhatChanged: "w", HowFixed: "h"}}
+
+	_, changed, err := replyToManifestThreads(t.Context(), newGHClient(runner, nil), "/repo", threads, 790, "abc123", io.Discard)
+	require.ErrorIs(t, err, assert.AnError)
+	assert.True(t, changed, "the posted reply is worth recording")
+
+	// The next run reads the manifest the first one wrote.
+	threads = mergeDODManifest(DODCommentManifest{Threads: threads}, githubRepo{}, 1,
+		[]DODReviewThread{{ThreadID: "thread-open"}}).Threads
+	resolveErr = nil
+	summary, _, err := replyToManifestThreads(t.Context(), newGHClient(runner, nil), "/repo", threads, 790, "abc123", io.Discard)
+	require.NoError(t, err)
+	assert.Equal(t, 1, replies)
+	assert.Equal(t, 1, summary.CommentedAndResolved)
+}
+
 // Validates: R-6.10.16
 func TestDODPreMergeStatusSummariesIncludeResolutionEvidenceCounts(t *testing.T) {
 	t.Parallel()

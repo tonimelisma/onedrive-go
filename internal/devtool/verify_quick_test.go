@@ -337,7 +337,7 @@ func changedPackagesRunner(t *testing.T, repoRoot string, changed string) *fakeR
 		case name == nightlyTestGit && args[0] == nightlyTestMergeBase:
 			return []byte("base\n"), nil
 		case name == nightlyTestGit && args[0] == "diff":
-			return []byte(changed), nil
+			return []byte(strings.ReplaceAll(changed, "\n", "\x00")), nil // -z ends each name with a NUL
 		case name == goCommandName && args[0] == "list":
 			return []byte(listed), nil
 		default:

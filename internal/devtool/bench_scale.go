@@ -157,8 +157,8 @@ type benchScalePhaseResult struct {
 // process's.
 func (r *benchScaleRun) sample(
 	ctx context.Context, _ preparedBenchSubject, phase benchSamplePhase, iteration int,
-) benchSample {
-	sample := benchSample{Iteration: iteration, Phase: phase, Status: BenchSampleSuccess}
+) (sample benchSample) {
+	sample = benchSample{Iteration: iteration, Phase: phase, Status: BenchSampleSuccess}
 	dir := r.syncedDir
 	if r.scenario.phase == benchScalePhaseFirst {
 		fresh, err := mkdirTemp(r.workRoot, "sample-*")

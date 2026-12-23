@@ -632,6 +632,27 @@ func TestVerifySummaryCollectorFinalizeReadsQuirkSummary(t *testing.T) {
 	assert.Equal(t, 2, summary.QuirkEventCount)
 }
 
+// A quirk file that cannot be read fails the run, and the run's summary is
+// still printed and written.
+//
+// Validates: R-6.10.26
+func TestVerifySummaryCollectorFinalize_AnUnreadableQuirkFileKeepsTheSummary(t *testing.T) {
+	t.Parallel()
+
+	logDir := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(logDir, e2eQuirkSummaryFileName), []byte("{"), 0o600))
+	stdout := &bytes.Buffer{}
+	summaryPath := filepath.Join(t.TempDir(), "verify-summary.json")
+	collector := newVerifySummaryCollector(VerifyE2E, stdout, &bytes.Buffer{}, summaryPath, logDir)
+
+	require.ErrorContains(t, collector.finalize(nil), "decode quirk summary")
+
+	assert.Contains(t, stdout.String(), "verify summary")
+	var summary VerifySummary
+	readVerifySummaryFile(t, summaryPath, &summary)
+	assert.Equal(t, verifySummaryStatusFail, summary.Status)
+}
+
 // Validates: R-6.10.26, R-6.10.36
 func TestRunVerifyWritesSummaryJSONOnFailure(t *testing.T) {
 	t.Parallel()
