@@ -129,7 +129,7 @@ func PlanShortcutRootLocalObservation(
 			}
 		}
 		if observation.Identity != nil {
-			next := planShortcutRootLocalReady(&normalized, *observation.Identity)
+			next := planShortcutRootFolderFound(&normalized, *observation.Identity)
 			return ShortcutRootLocalPlan{
 				Action:  ShortcutRootLocalKeepRecord,
 				Next:    next,
@@ -385,6 +385,19 @@ func planShortcutRootAliasMutationFailure(record *ShortcutRootRecord, err error)
 		ShortcutRootStateAliasMutationBlocked,
 		detail,
 	)
+}
+
+// planShortcutRootFolderFound is the record once a folder was found at its
+// path. A record that knows its own folder takes no other for it: what another
+// one lacks would be deleted for everyone the folder is shared with, and what
+// it holds uploaded to them (R-2.4.22). It waits, its folder's identity kept.
+func planShortcutRootFolderFound(record *ShortcutRootRecord, found synctree.FileIdentity) ShortcutRootRecord {
+	if record.LocalRootIdentity != nil && !synctree.SameIdentity(*record.LocalRootIdentity, found) {
+		return planShortcutRootBlocked(record,
+			"another folder is where the shared folder's local folder was; move it away to go on")
+	}
+
+	return planShortcutRootLocalReady(record, found)
 }
 
 func planShortcutRootLocalReady(record *ShortcutRootRecord, identity synctree.FileIdentity) ShortcutRootRecord {
