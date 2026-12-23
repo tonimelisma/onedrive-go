@@ -312,7 +312,13 @@ parent drive's trash (`handOverShortcutChildTrash`, R-6.4.12,
 `docs/design/sync-execution.md`): a hand-over that fails keeps the child's
 trash and everything else of the child and fails the cleanup as
 `state_artifact`, so it is published again and no trash entry is ever
-deleted or left unreachable. It then purges the child-owned DB, SQLite sidecars and
+deleted or left unreachable. Next it removes the empty files that the child's
+unfinished uploads left with the people who share the folder
+(`syncengine.RemoveUnfinishedCreates`, R-2.4.24), signed in as the parent
+drive's account to the drive that holds the shared folder: only the child's
+`pending_creates` say whose those files are, and no later pass of the child
+finishes them. A failure there (`remote_file`) keeps the state and is tried
+again; a file this account can no longer reach is no failure. It then purges the child-owned DB, SQLite sidecars and
 upload sessions, then acknowledges artifact cleanup to the same
 live parent engine. The parent deletes the cleanup-pending row only after that
 acknowledgement, so cleanup retry is durable and parent-owned. Cleanup

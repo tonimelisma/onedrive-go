@@ -1,7 +1,11 @@
 package syncstore
 
 import (
+	"cmp"
+	"context"
 	"fmt"
+	"log/slog"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -685,4 +689,72 @@ func TestPendingCreate_AnIntentRecordedBefore1970KeepsItsTimeAndStaysFresh(t *te
 	assert.Equal(t, syncdomain.StoredTimeNano(intended), pending.IntendedAt, "the second record keeps the first intent's time")
 	assert.True(t, pending.IntentIsFresh(intended.Add(2*time.Hour)), "inside its lifetime the intent is fresh")
 	assert.False(t, pending.IntentIsFresh(intended.Add(syncdomain.PendingCreateIntentTTL+time.Second)))
+}
+
+// Which creates of a store about to be deleted can have left an empty file on
+// OneDrive that is nobody's whole file.
+//
+// Validates: R-2.4.24
+func TestReadUnfinishedCreates(t *testing.T) {
+	t.Parallel()
+
+	dbPath := filepath.Join(t.TempDir(), "state.db")
+	mgr, err := NewSyncStore(t.Context(), dbPath, slog.New(slog.DiscardHandler))
+	require.NoError(t, err)
+	t.Cleanup(func() { assert.NoError(t, mgr.Close(context.Background())) })
+	ctx := t.Context()
+	for _, row := range []struct {
+		path, itemID string
+		localSize    int64 // -1: not here
+		remoteSize   int64 // of the synced item at path; -1: none
+	}{
+		{"recorded.txt", "recorded", 5, -1},
+		{"asked.txt", "", 5, -1},
+		{"adopted.txt", "adopted", 5, 0}, // a later pass saw the empty file and took it for ours
+		{"finished.txt", "finished", 5, 5},
+		{"empty-here.txt", "empty-here", 0, -1},
+		{"empty-asked.txt", "", 0, -1},
+		{"gone-here.txt", "gone-here", -1, -1}, // deleted here before a pass finished it
+		{"synced-empty.txt", "", 5, 0},         // an intent that outlived its empty file's create
+	} {
+		create := &syncdomain.PendingCreate{Path: row.path, ItemID: row.itemID, ParentID: "folder"}
+		if row.itemID == "" {
+			require.NoError(t, mgr.RecordPendingCreateIntent(ctx, create))
+		} else {
+			require.NoError(t, mgr.RecordPendingCreate(ctx, create))
+		}
+		if row.localSize >= 0 {
+			_, err = mgr.db.ExecContext(ctx, `INSERT INTO local_state (path, item_type, size) VALUES (?, 'file', ?)`,
+				row.path, row.localSize)
+			require.NoError(t, err)
+		}
+		if row.remoteSize >= 0 {
+			_, err = mgr.db.ExecContext(ctx, `INSERT INTO baseline (item_id, path, item_type, remote_size) VALUES (?, ?, 'file', ?)`,
+				cmp.Or(row.itemID, "id-"+row.path), row.path, row.remoteSize)
+			require.NoError(t, err)
+		}
+	}
+
+	creates, err := ReadUnfinishedCreates(ctx, dbPath, slog.New(slog.DiscardHandler))
+	require.NoError(t, err)
+
+	got := make(map[string]string)
+	for i := range creates {
+		got[creates[i].Path] = creates[i].ItemID
+		assert.Equal(t, "folder", creates[i].ParentID)
+		assert.True(t, creates[i].IntentIsFresh(time.Now()))
+	}
+	assert.Equal(t, map[string]string{"recorded.txt": "recorded", "asked.txt": "", "adopted.txt": "adopted", "gone-here.txt": "gone-here"}, got)
+}
+
+// Validates: R-2.4.24
+func TestReadUnfinishedCreates_AStoreThatDoesNotExistHasNone(t *testing.T) {
+	t.Parallel()
+
+	path := filepath.Join(t.TempDir(), "state.db")
+	creates, err := ReadUnfinishedCreates(t.Context(), path, slog.New(slog.DiscardHandler))
+
+	require.NoError(t, err)
+	assert.Empty(t, creates)
+	assert.NoFileExists(t, path)
 }

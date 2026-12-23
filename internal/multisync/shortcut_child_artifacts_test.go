@@ -42,7 +42,7 @@ func TestPurgeShortcutChildArtifacts_IgnoresExplicitMountID(t *testing.T) {
 		return nil
 	}))
 
-	executor := newShortcutChildArtifactCleanupExecutor(slog.New(slog.DiscardHandler), config.DefaultDataDir())
+	executor := newShortcutChildArtifactCleanupExecutor(slog.New(slog.DiscardHandler), config.DefaultDataDir(), nil)
 	err := executor.purge(context.Background(), shortcutChildArtifactScope{mountID: mountID})
 
 	require.NoError(t, err)
