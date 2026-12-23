@@ -1483,7 +1483,10 @@ func newTestGraphClient(t *testing.T, baseURL string) *graph.Client {
 		baseURL = "http://localhost"
 	}
 
-	return graph.MustNewClient(baseURL, http.DefaultClient, staticTokenSource{}, slog.Default(), "test")
+	client, err := graph.NewClient(baseURL, http.DefaultClient, staticTokenSource{}, slog.Default(), "test")
+	require.NoError(t, err)
+
+	return client
 }
 
 func TestEnrichSharedTarget_AlreadyHasEmail(t *testing.T) {

@@ -772,7 +772,7 @@ func countingCreateServer(t *testing.T, status int, code string) (*httptest.Serv
 // been created, so the failure must not keep a create intent alive.
 func TestCreateFile_TokenFailureIsNotOutcomeUnknown(t *testing.T) {
 	srv, requests := countingCreateServer(t, http.StatusCreated, "")
-	client := MustNewClient(srv.URL, http.DefaultClient, failingToken{}, slog.Default(), "test-agent")
+	client := mustNewClient(srv.URL, http.DefaultClient, failingToken{}, slog.Default(), "test-agent")
 
 	item, err := client.CreateFile(t.Context(), driveid.New("d"), "parent", "a.txt")
 	require.ErrorContains(t, err, "token error")
@@ -852,7 +852,7 @@ func TestCreateFile_UnsentRetryIsNotOutcomeUnknown(t *testing.T) {
 			client: func(t *testing.T, url string, _ context.CancelFunc) *Client {
 				t.Helper()
 
-				return MustNewClient(url, http.DefaultClient, &refreshFailingToken{}, slog.Default(), "test-agent")
+				return mustNewClient(url, http.DefaultClient, &refreshFailingToken{}, slog.Default(), "test-agent")
 			},
 		},
 		{
@@ -861,7 +861,7 @@ func TestCreateFile_UnsentRetryIsNotOutcomeUnknown(t *testing.T) {
 			client: func(t *testing.T, url string, cancel context.CancelFunc) *Client {
 				t.Helper()
 
-				return MustNewClient(url, &http.Client{Transport: cancelAfterAnswer{cancel: cancel}},
+				return mustNewClient(url, &http.Client{Transport: cancelAfterAnswer{cancel: cancel}},
 					staticToken("test-token"), slog.Default(), "test-agent")
 			},
 			also: context.Canceled,

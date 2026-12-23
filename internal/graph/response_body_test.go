@@ -191,7 +191,7 @@ func TestGetItem_AStalledBodyFailsWithinTheStallWindowOverHTTP2(t *testing.T) {
 	t.Parallel()
 
 	srv := newStalledHTTP2BodyServer(t, http.StatusOK)
-	client := MustNewClient(srv.URL, srv.Client(), staticToken("t"), slog.New(slog.DiscardHandler), "test-agent")
+	client := mustNewClient(srv.URL, srv.Client(), staticToken("t"), slog.New(slog.DiscardHandler), "test-agent")
 	client.stallTimeout = testStallTimeout
 	ctx, cancel := context.WithTimeout(t.Context(), stalledBodySafetyNet)
 	defer cancel()
@@ -305,7 +305,7 @@ func TestGetItem_TheBodyOfARedirectIsClosedOnceAndNeverRead(t *testing.T) {
 
 	redirectBody := &countedBody{}
 	transport := &http.Client{Transport: redirectingTransport{redirectBody: redirectBody}}
-	client := MustNewClient("http://localhost", transport, staticToken("t"), slog.New(slog.DiscardHandler), "test-agent")
+	client := mustNewClient("http://localhost", transport, staticToken("t"), slog.New(slog.DiscardHandler), "test-agent")
 
 	got, err := client.GetItem(t.Context(), driveid.New("d"), "redirecting-item")
 

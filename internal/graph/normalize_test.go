@@ -151,27 +151,6 @@ func TestReorderDeletions_DifferentParents(t *testing.T) {
 	assert.Equal(t, "delete-1", result[1].ID)
 }
 
-func TestReorderDeletions_MultipleParents(t *testing.T) {
-	items := []Item{
-		{ID: "create-a1", Name: "new-a.txt", ParentID: "parent-a", IsDeleted: false},
-		{ID: "delete-a1", Name: "old-a.txt", ParentID: "parent-a", IsDeleted: true},
-		{ID: "create-b1", Name: "new-b.txt", ParentID: "parent-b", IsDeleted: false},
-		{ID: "delete-b1", Name: "old-b.txt", ParentID: "parent-b", IsDeleted: true},
-	}
-
-	result := reorderDeletions(items, testNoopLogger())
-
-	assert.Len(t, result, 4)
-
-	parentAItems := filterByParent(result, "parent-a")
-	assert.True(t, parentAItems[0].IsDeleted)
-	assert.False(t, parentAItems[1].IsDeleted)
-
-	parentBItems := filterByParent(result, "parent-b")
-	assert.True(t, parentBItems[0].IsDeleted)
-	assert.False(t, parentBItems[1].IsDeleted)
-}
-
 func TestReorderDeletions_Empty(t *testing.T) {
 	result := reorderDeletions([]Item{}, testNoopLogger())
 	assert.Empty(t, result)
@@ -216,17 +195,4 @@ func TestNormalizeDeltaItems_FullPipeline(t *testing.T) {
 			assert.Equal(t, "new%20file.txt", item.Name)
 		}
 	}
-}
-
-// filterByParent is a test helper that returns items matching the given parentID.
-func filterByParent(items []Item, parentID string) []Item {
-	var result []Item
-
-	for i := range items {
-		if items[i].ParentID == parentID {
-			result = append(result, items[i])
-		}
-	}
-
-	return result
 }

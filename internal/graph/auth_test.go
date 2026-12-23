@@ -3,10 +3,8 @@ package graph
 import (
 	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"io/fs"
 	"log/slog"
 	"net"
 	"net/http"
@@ -22,7 +20,6 @@ import (
 	"github.com/stretchr/testify/require"
 	"golang.org/x/oauth2"
 
-	"github.com/tonimelisma/onedrive-go/internal/localpath"
 	"github.com/tonimelisma/onedrive-go/internal/tokenfile"
 )
 
@@ -300,125 +297,6 @@ func TestDoLogin_ExchangeSuccess(t *testing.T) {
 	assert.Equal(t, "ABCD-1234", displayed.UserCode)
 }
 
-// Validates: R-3.1
-func TestSaveLoadToken_RoundTrip(t *testing.T) {
-	tmpDir := t.TempDir()
-	path := filepath.Join(tmpDir, "tokens", "roundtrip.json")
-
-	expiry := time.Now().Add(time.Hour).Truncate(time.Second)
-	original := &oauth2.Token{
-		AccessToken:  "access-abc",
-		TokenType:    "Bearer",
-		RefreshToken: "refresh-xyz",
-		Expiry:       expiry,
-	}
-
-	err := tokenfile.Save(path, original)
-	require.NoError(t, err)
-
-	loaded, err := tokenfile.Load(path)
-	require.NoError(t, err)
-	require.NotNil(t, loaded)
-
-	assert.Equal(t, original.AccessToken, loaded.AccessToken)
-	assert.Equal(t, original.TokenType, loaded.TokenType)
-	assert.Equal(t, original.RefreshToken, loaded.RefreshToken)
-	// JSON time encoding may lose sub-second precision; compare truncated.
-	assert.True(t, original.Expiry.Equal(loaded.Expiry.Truncate(time.Second)),
-		"expiry mismatch: want %v, got %v", original.Expiry, loaded.Expiry)
-}
-
-// Validates: R-3.1
-func TestLoadToken_BareTokenRejected(t *testing.T) {
-	tmpDir := t.TempDir()
-	path := filepath.Join(tmpDir, "old-format.json")
-
-	// Bare oauth2.Token without the {"token": ...} wrapper — rejected.
-	oldTokenData := map[string]string{
-		"access_" + "token":  "old-token",
-		"refresh_" + "token": "old-refresh",
-		"token_" + "type":    "Bearer",
-	}
-
-	oldToken, err := json.MarshalIndent(oldTokenData, "", "  ")
-	require.NoError(t, err)
-	require.NoError(t, os.WriteFile(path, oldToken, tokenfile.FilePerms))
-
-	_, err = tokenfile.Load(path)
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "decoding")
-}
-
-func TestSaveToken_Permissions(t *testing.T) {
-	tmpDir := t.TempDir()
-	path := filepath.Join(tmpDir, "tokens", "perms.json")
-
-	tok := &oauth2.Token{AccessToken: "secret"}
-	err := tokenfile.Save(path, tok)
-	require.NoError(t, err)
-
-	info, err := os.Stat(path)
-	require.NoError(t, err)
-	assert.Equal(t, fs.FileMode(tokenfile.FilePerms), info.Mode().Perm())
-}
-
-func TestSaveToken_AtomicWrite(t *testing.T) {
-	tmpDir := t.TempDir()
-	path := filepath.Join(tmpDir, "tokens", "atomic.json")
-
-	// Write initial token.
-	tok1 := &oauth2.Token{AccessToken: "first", RefreshToken: "r1"}
-	require.NoError(t, tokenfile.Save(path, tok1))
-
-	// Overwrite with second token.
-	tok2 := &oauth2.Token{AccessToken: "second", RefreshToken: "r2"}
-	require.NoError(t, tokenfile.Save(path, tok2))
-
-	// Verify the final file has the second token (not corrupted).
-	loaded, err := tokenfile.Load(path)
-	require.NoError(t, err)
-	assert.Equal(t, "second", loaded.AccessToken)
-	assert.Equal(t, "r2", loaded.RefreshToken)
-
-	// No temp files should remain.
-	entries, err := os.ReadDir(filepath.Dir(path))
-	require.NoError(t, err)
-
-	for _, e := range entries {
-		assert.NotContains(t, e.Name(), ".token-")
-	}
-}
-
-func TestSaveToken_CreatesDirectory(t *testing.T) {
-	tmpDir := t.TempDir()
-	path := filepath.Join(tmpDir, "deep", "nested", "token.json")
-
-	tok := &oauth2.Token{AccessToken: "nested"}
-	err := tokenfile.Save(path, tok)
-	require.NoError(t, err)
-
-	loaded, err := tokenfile.Load(path)
-	require.NoError(t, err)
-	assert.Equal(t, "nested", loaded.AccessToken)
-}
-
-func TestLoadToken_NoFile(t *testing.T) {
-	tok, err := tokenfile.Load(filepath.Join(t.TempDir(), "nonexistent.json"))
-	require.ErrorIs(t, err, tokenfile.ErrNotFound)
-	assert.Nil(t, tok)
-}
-
-func TestLoadToken_InvalidJSON(t *testing.T) {
-	tmpDir := t.TempDir()
-	path := filepath.Join(tmpDir, "bad.json")
-
-	require.NoError(t, os.WriteFile(path, []byte("not json"), tokenfile.FilePerms))
-
-	_, err := tokenfile.Load(path)
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "tokenfile: decoding")
-}
-
 func TestTokenSourceFromPath_NoFile(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "nonexistent.json")
 
@@ -599,80 +477,6 @@ func TestDoLogin_DeviceAuthError(t *testing.T) {
 	_, err := doLogin(t.Context(), tokenPath, testAuthClient(), cfg, noopDisplay, slog.Default())
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "device auth request failed")
-}
-
-func TestSaveToken_CreateTempError(t *testing.T) {
-	if os.Getuid() == 0 {
-		t.Skip("root bypasses permission checks")
-	}
-
-	tmpDir := t.TempDir()
-	tokDir := filepath.Join(tmpDir, "tokens")
-	require.NoError(t, os.MkdirAll(tokDir, tokenfile.DirPerms))
-
-	// Make directory read-only so CreateTemp fails.
-	setTestDirPermissions(t, tokDir, 0o555)
-	t.Cleanup(func() {
-		setTestDirPermissions(t, tokDir, tokenfile.DirPerms)
-	})
-
-	path := filepath.Join(tokDir, "token.json")
-	tok := &oauth2.Token{AccessToken: "fail"}
-
-	err := tokenfile.Save(path, tok)
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "creating temp file")
-}
-
-func TestLoadToken_ReadError(t *testing.T) {
-	// Reading a directory as a file produces a non-ENOENT error.
-	dir := t.TempDir()
-
-	_, err := tokenfile.Load(dir)
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "tokenfile: reading")
-}
-
-func TestSaveToken_MkdirAllError(t *testing.T) {
-	tmpDir := t.TempDir()
-
-	// Create a file where the directory should be, blocking MkdirAll.
-	blocker := filepath.Join(tmpDir, "blocked")
-	require.NoError(t, os.WriteFile(blocker, []byte("x"), tokenfile.FilePerms))
-
-	path := filepath.Join(blocker, "sub", "token.json")
-	tok := &oauth2.Token{AccessToken: "fail"}
-
-	err := tokenfile.Save(path, tok)
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "creating root directory")
-}
-
-func TestSaveToken_JSONFormat(t *testing.T) {
-	tmpDir := t.TempDir()
-	path := filepath.Join(tmpDir, "format.json")
-
-	tok := &oauth2.Token{
-		AccessToken:  "at",
-		TokenType:    "Bearer",
-		RefreshToken: "rt",
-	}
-
-	require.NoError(t, tokenfile.Save(path, tok))
-
-	data, err := localpath.ReadFile(path)
-	require.NoError(t, err)
-
-	// Verify it's valid JSON with the new wrapper format.
-	var parsed map[string]interface{}
-	require.NoError(t, json.Unmarshal(data, &parsed))
-
-	// Token is now nested under "token" key.
-	tokenMap, ok := parsed["token"].(map[string]interface{})
-	require.True(t, ok, "expected 'token' key in JSON")
-	assert.Equal(t, "at", tokenMap["access_token"])
-	assert.Equal(t, "Bearer", tokenMap["token_type"])
-	assert.Equal(t, "rt", tokenMap["refresh_token"])
 }
 
 func TestLogin_Success(t *testing.T) {

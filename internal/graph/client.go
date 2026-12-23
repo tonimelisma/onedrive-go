@@ -133,12 +133,15 @@ type Client struct {
 
 	// stallTimeout bounds how long a body may make no progress: a transfer
 	// body (the stall watchdog) and every other response body
-	// (dispatchRequestWith). Zero means defaultStallTimeout. Tests shorten it.
+	// (dispatchRequestWith): defaultStallTimeout, which tests shorten.
 	stallTimeout time.Duration
 
-	// abandonedLocal is the record this client's transfers hand a stuck
-	// local file call to (abandonedLocalRecord); NewClient makes it, and
-	// tests give a client their own so the counts are theirs.
+	// abandonedLocal is the record this client's transfers hand stuck local
+	// file calls to, bounded by maxAbandonedLocalCalls: a process holds at
+	// most that many per client (one per account). When it has no room, a
+	// transfer waits for its stuck call. A goroutine still in the record when
+	// the process exits ends with it; the exit closes its file. Tests give a
+	// client their own so the counts are theirs.
 	abandonedLocal *abandonedLocalCalls
 
 	// clampWarned is set once a modification time before 1900 has been

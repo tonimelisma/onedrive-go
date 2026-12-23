@@ -190,6 +190,49 @@ func TestSave_RoundTrip(t *testing.T) {
 }
 
 // Validates: R-3.1
+//
+// Saving over a sign-in replaces it whole and leaves no temporary file.
+func TestSave_ReplacesTheFileAndLeavesNoTempFile(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "token.json")
+	require.NoError(t, Save(path, &oauth2.Token{AccessToken: "first", RefreshToken: "r1"}))
+
+	require.NoError(t, Save(path, &oauth2.Token{AccessToken: "second", RefreshToken: "r2"}))
+
+	tok, err := Load(path)
+	require.NoError(t, err)
+	assert.Equal(t, "second", tok.AccessToken)
+	assert.Equal(t, "r2", tok.RefreshToken)
+	entries, err := os.ReadDir(dir)
+	require.NoError(t, err)
+	assert.Len(t, entries, 1)
+}
+
+// Validates: R-3.1
+func TestSave_ReadOnlyDirectory(t *testing.T) {
+	if os.Getuid() == 0 {
+		t.Skip("root bypasses permission checks")
+	}
+	dir := t.TempDir()
+	require.NoError(t, os.Chmod(dir, 0o500)) //nolint:gosec // a directory needs its execute bit
+	t.Cleanup(func() { assert.NoError(t, os.Chmod(dir, DirPerms)) })
+
+	err := Save(filepath.Join(dir, "token.json"), testToken())
+
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "creating temp file")
+}
+
+// Validates: R-3.1
+func TestLoad_ADirectoryIsAReadError(t *testing.T) {
+	_, err := Load(t.TempDir())
+
+	require.Error(t, err)
+	require.NotErrorIs(t, err, ErrNotFound)
+	assert.Contains(t, err.Error(), "tokenfile: reading")
+}
+
+// Validates: R-3.1
 func TestSave_NilToken(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "token.json")

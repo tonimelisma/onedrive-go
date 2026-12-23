@@ -50,9 +50,8 @@ func NewClient(
 		maxDeltaPages:        defaultMaxDeltaPages,
 		maxListPages:         defaultMaxListPages,
 		maxRecursionDepth:    defaultMaxRecursionDepth,
-		// The client owns the goroutines its transfers abandon on a stuck
-		// local file call, bounded per client (abandonedLocalRecord).
-		abandonedLocal: newAbandonedLocalCalls(maxAbandonedLocalCalls),
+		stallTimeout:         defaultStallTimeout,
+		abandonedLocal:       newAbandonedLocalCalls(maxAbandonedLocalCalls),
 		policies: retryPolicies{
 			driveDiscovery:       retry.DriveDiscoveryPolicy(),
 			rootChildren:         retry.RootChildrenPolicy(),
@@ -107,20 +106,6 @@ func newURLValidators(baseURL string) urlValidators {
 		downloadURL:     loopbackTolerant(validators.downloadURL),
 		contentRedirect: loopbackTolerant(validators.contentRedirect),
 	}
-}
-
-// MustNewClient is for test/setup call sites that intentionally want a panic
-// on invalid static construction parameters.
-func MustNewClient(
-	baseURL string, httpClient *http.Client, token TokenSource,
-	logger *slog.Logger, userAgent string, opts ...ClientOption,
-) *Client {
-	client, err := NewClient(baseURL, httpClient, token, logger, userAgent, opts...)
-	if err != nil {
-		panic(err)
-	}
-
-	return client
 }
 
 func newDeltaPreferHeader() http.Header {

@@ -75,15 +75,3 @@ func TestReorderDeletions_LeavesOtherParentsOrderUntouched(t *testing.T) {
 	assert.Equal(t, []string{"q2", "q1", "r1", "r2"}, reorderTestItemIDs(got),
 		"R keeps its original order; only Q partitions")
 }
-
-// Validates: R-6.7.28
-func TestReorderDeletions_AdjacentPairStillWorks(t *testing.T) {
-	t.Parallel()
-
-	items := []Item{
-		{ID: "create", ParentID: "P"},
-		{ID: "delete", ParentID: "P", IsDeleted: true},
-	}
-
-	assert.Equal(t, []string{"delete", "create"}, reorderTestItemIDs(reorderDeletions(items, testNoopLogger())))
-}

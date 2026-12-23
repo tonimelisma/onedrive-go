@@ -39,16 +39,6 @@ var ErrLocalSideStalled = errors.New("graph: the local file stopped moving")
 // pause is not answering.
 const defaultStallTimeout = 2 * time.Minute
 
-// stallWindow is the client's stall window: stallTimeout, or
-// defaultStallTimeout when that is unset.
-func (c *Client) stallWindow() time.Duration {
-	if c.stallTimeout > 0 {
-		return c.stallTimeout
-	}
-
-	return defaultStallTimeout
-}
-
 // stallWatchdog cancels a transfer's request context when its body stops
 // moving. It runs only around body I/O: while a request body is being
 // written (from the first read until it is drained) and while a response
@@ -97,11 +87,11 @@ type stallWatchdog struct {
 // stall timeout. The watchdog starts disarmed; the caller must call stop.
 // Retry and throttle waits inside the transport disarm it.
 func (c *Client) watchTransfer(ctx context.Context) (context.Context, *stallWatchdog) {
-	timeout := c.stallWindow()
+	timeout := c.stallTimeout
 
 	stallCtx, cancel := context.WithCancelCause(ctx)
 	watchdog := &stallWatchdog{timeout: timeout, cancel: cancel, logger: c.logger, stallSignal: make(chan struct{})}
-	watchdog.local = newLocalIO(watchdog.stallSignal, c.abandonedLocalRecord(), c.logger)
+	watchdog.local = newLocalIO(watchdog.stallSignal, c.abandonedLocal, c.logger)
 	watchdog.timer = time.AfterFunc(timeout, watchdog.stalled)
 	watchdog.timer.Stop()
 

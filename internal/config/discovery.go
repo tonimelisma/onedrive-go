@@ -13,9 +13,11 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
 )
 
-// cidFileSuffix is the extension of the token files whose names
-// discoverCIDFiles reads canonical IDs from ("token_{type}_{email}.json").
-const cidFileSuffix = ".json"
+// A token file is named token_{type}_{email}.json for the account it signs in.
+const (
+	tokenFilePrefix = "token_"
+	tokenFileSuffix = ".json"
+)
 
 // discoverCIDFiles scans dir for token files matching
 // "token_{type}_{email}.json" and returns the canonical IDs extracted from
@@ -43,15 +45,15 @@ func discoverCIDFilesWithIO(dir string, logger *slog.Logger, io configIO) ([]dri
 		}
 
 		name := e.Name()
-		if !strings.HasPrefix(name, "token_") || !strings.HasSuffix(name, cidFileSuffix) {
+		if !strings.HasPrefix(name, tokenFilePrefix) || !strings.HasSuffix(name, tokenFileSuffix) {
 			continue
 		}
 
 		// Strip prefix and suffix, then split on first "_" to recover
 		// {type} and {email}. Emails may contain underscores, so only the
 		// first underscore separates type from email.
-		inner := strings.TrimPrefix(name, "token_")
-		inner = strings.TrimSuffix(inner, cidFileSuffix)
+		inner := strings.TrimPrefix(name, tokenFilePrefix)
+		inner = strings.TrimSuffix(inner, tokenFileSuffix)
 
 		parts := strings.SplitN(inner, "_", 2)
 		if len(parts) < 2 || parts[0] == "" || parts[1] == "" {

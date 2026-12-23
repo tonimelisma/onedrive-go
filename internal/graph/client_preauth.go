@@ -249,7 +249,7 @@ func (c *Client) dispatchRequestWith(client *http.Client, req *http.Request) (*h
 	)
 
 	if resp.Body != nil {
-		resp.Body = newResponseBody(resp.Body, c.stallWindow(), c.logger)
+		resp.Body = newResponseBody(resp.Body, c.stallTimeout, c.logger)
 	}
 
 	return resp, nil
@@ -308,12 +308,7 @@ func (c *Client) closingRedirects(client *http.Client) *http.Client {
 }
 
 func (c *Client) validatedUploadURL(raw UploadURL) (string, error) {
-	validate := c.validators.uploadURL
-	if validate == nil {
-		validate = validateUploadURL
-	}
-
-	parsedURL, err := parseAndValidatePreAuthURL(string(raw), "upload", validate)
+	parsedURL, err := parseAndValidatePreAuthURL(string(raw), "upload", c.validators.uploadURL)
 	if err != nil {
 		return "", fmt.Errorf("graph: validating upload URL: %w", err)
 	}
@@ -326,12 +321,7 @@ func (c *Client) validatedUploadURL(raw UploadURL) (string, error) {
 // string is what the download routes dispatch; the error never carries the
 // URL.
 func (c *Client) validatedDownloadURL(raw DownloadURL) (string, error) {
-	validate := c.validators.downloadURL
-	if validate == nil {
-		validate = validateDownloadURL
-	}
-
-	parsedURL, err := parseAndValidatePreAuthURL(string(raw), "download", validate)
+	parsedURL, err := parseAndValidatePreAuthURL(string(raw), "download", c.validators.downloadURL)
 	if err != nil {
 		return "", fmt.Errorf("graph: validating download URL: %w", err)
 	}
@@ -340,12 +330,7 @@ func (c *Client) validatedDownloadURL(raw DownloadURL) (string, error) {
 }
 
 func (c *Client) validatedCopyMonitorURL(raw string) (string, error) {
-	validate := c.validators.copyMonitor
-	if validate == nil {
-		validate = validateCopyMonitorURL
-	}
-
-	parsedURL, err := parseAndValidatePreAuthURL(raw, "copy monitor", validate)
+	parsedURL, err := parseAndValidatePreAuthURL(raw, "copy monitor", c.validators.copyMonitor)
 	if err != nil {
 		return "", fmt.Errorf("graph: validating copy monitor URL: %w", err)
 	}

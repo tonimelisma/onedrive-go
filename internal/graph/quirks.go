@@ -109,17 +109,13 @@ func (c *Client) quirkRetryExhausted(quirk string, attempts []QuirkRetryAttempt,
 }
 
 func buildQuirkRetryAttempt(attempt int, graphErr *GraphError) QuirkRetryAttempt {
-	record := QuirkRetryAttempt{Attempt: attempt}
-	if graphErr == nil {
-		return record
+	return QuirkRetryAttempt{
+		Attempt:       attempt,
+		StatusCode:    graphErr.StatusCode,
+		GraphCode:     graphErr.MostSpecificCode(),
+		RequestID:     graphErr.RequestID,
+		AgsDiagnostic: graphErr.AgsDiagnostic,
 	}
-
-	record.StatusCode = graphErr.StatusCode
-	record.GraphCode = graphErr.MostSpecificCode()
-	record.RequestID = graphErr.RequestID
-	record.AgsDiagnostic = graphErr.AgsDiagnostic
-
-	return record
 }
 
 func isTransientDrivesDiscoveryError(err error) (*GraphError, bool) {

@@ -121,7 +121,7 @@ func TestDownload_HeaderPhaseStallIsATimeoutNotAShutdown(t *testing.T) {
 	// The wait for headers belongs to the transport's ResponseHeaderTimeout,
 	// as in production; the stall watchdog only watches body I/O.
 	httpClient := &http.Client{Transport: &http.Transport{ResponseHeaderTimeout: testStallTimeout}}
-	client := MustNewClient(normalizeTestBaseURL(graphSrv.URL), httpClient, staticToken("t"), slog.Default(), "test-agent")
+	client := mustNewClient(normalizeTestBaseURL(graphSrv.URL), httpClient, staticToken("t"), slog.Default(), "test-agent")
 
 	_, err := client.Download(t.Context(), driveid.New("d"), "i", &bytes.Buffer{})
 	require.Error(t, err)
@@ -163,7 +163,7 @@ func TestUploadChunk_RetryAfterLongerThanStallTimeoutIsNotAStall(t *testing.T) {
 	httpClient := &http.Client{Transport: &retry.RetryTransport{
 		Inner: http.DefaultTransport, Policy: testRetryPolicy(), Logger: slog.Default(), Sleep: sleepLongerThanStall,
 	}}
-	client := MustNewClient(normalizeTestBaseURL(srv.URL), httpClient, staticToken("t"), slog.Default(), "test-agent")
+	client := mustNewClient(normalizeTestBaseURL(srv.URL), httpClient, staticToken("t"), slog.Default(), "test-agent")
 	client.stallTimeout = stallTimeout
 
 	chunk := bytes.Repeat([]byte("u"), ChunkedUploadChunkSize)
@@ -203,7 +203,8 @@ func armedLocalBody(watchdog *stallWatchdog, r io.Reader) io.Reader {
 func newTestStallWatchdog(t *testing.T) *stallWatchdog {
 	t.Helper()
 
-	client := &Client{stallTimeout: time.Hour}
+	client := newBareTestClient()
+	client.stallTimeout = time.Hour
 	_, watchdog := client.watchTransfer(t.Context())
 	t.Cleanup(watchdog.stop)
 
@@ -249,7 +250,8 @@ func TestStallWatchdog_AWaitThatStartsDuringAReadLeavesTheTimerStopped(t *testin
 // newRoundStallWatchdog is newTestStallWatchdog for a test that makes
 // thousands: the caller stops each one itself instead of queuing a cleanup.
 func newRoundStallWatchdog() *stallWatchdog {
-	client := &Client{stallTimeout: time.Hour}
+	client := newBareTestClient()
+	client.stallTimeout = time.Hour
 	_, watchdog := client.watchTransfer(context.Background())
 
 	return watchdog

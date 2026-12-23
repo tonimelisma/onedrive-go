@@ -1352,7 +1352,7 @@ func TestUpdateFileSystemInfo_ZeroMtimeSendsNoRequest(t *testing.T) {
 	defer srv.Close()
 
 	var logs strings.Builder
-	client := MustNewClient(srv.URL, http.DefaultClient, staticToken("test-token"),
+	client := mustNewClient(srv.URL, http.DefaultClient, staticToken("test-token"),
 		slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug})), "test-agent")
 
 	item, err := client.UpdateFileSystemInfo(t.Context(), driveid.New("d"), "item-1", time.Time{})
@@ -2303,7 +2303,7 @@ func TestPollCopyStatus_RetryLogNeverNamesTheMonitorURL(t *testing.T) {
 	httpClient := &http.Client{Transport: &retry.RetryTransport{
 		Inner: http.DefaultTransport, Policy: testRetryPolicy(), Logger: logger, Sleep: noopSleep,
 	}}
-	client := MustNewClient(srv.URL, httpClient, staticToken("test-token"), logger, "test-agent")
+	client := mustNewClient(srv.URL, httpClient, staticToken("test-token"), logger, "test-agent")
 
 	status, err := client.PollCopyStatus(t.Context(), srv.URL+"/monitor/"+credential)
 	require.NoError(t, err)

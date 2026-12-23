@@ -84,12 +84,6 @@ type abandonedLocalCalls struct {
 	calls map[*localIO]abandonedLocalCall
 }
 
-// noAbandonedLocalCalls is the record of a client that has none: it has no
-// room, so it never takes a call. It is never written, so sharing it is safe.
-//
-//nolint:gochecknoglobals // an immutable empty record, never written: see above
-var noAbandonedLocalCalls = newAbandonedLocalCalls(0)
-
 func newAbandonedLocalCalls(limit int) *abandonedLocalCalls {
 	return &abandonedLocalCalls{limit: limit, now: time.Now, calls: make(map[*localIO]abandonedLocalCall)}
 }
@@ -119,21 +113,6 @@ func (r *abandonedLocalCalls) release(owner *localIO) abandonedLocalCall {
 	delete(r.calls, owner)
 
 	return call
-}
-
-// abandonedLocalRecord is the record this client's transfers hand stuck
-// calls to. The client owns it: NewClient makes one bounded by
-// maxAbandonedLocalCalls, so a process holds at most that many per client
-// (one per account). A client built without NewClient has none, and one with
-// no room abandons nothing: its transfers wait for a stuck call as before.
-// A goroutine still in the record when the process exits ends with it; the
-// exit closes its file.
-func (c *Client) abandonedLocalRecord() *abandonedLocalCalls {
-	if c.abandonedLocal != nil {
-		return c.abandonedLocal
-	}
-
-	return noAbandonedLocalCalls
 }
 
 // localIO runs one transfer's local file calls (an upload's reads, a
@@ -199,10 +178,6 @@ type localResult struct {
 }
 
 func newLocalIO(stalled <-chan struct{}, record *abandonedLocalCalls, logger *slog.Logger) *localIO {
-	if logger == nil {
-		logger = slog.Default()
-	}
-
 	return &localIO{
 		stalled:  stalled,
 		record:   record,

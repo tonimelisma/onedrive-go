@@ -260,7 +260,7 @@ func TestForceRefresh_AdoptsNewerTokenFromDisk(t *testing.T) {
 // than its bound and fails saying another process is refreshing, never
 // "sign-in required"; the bound outlasts one sign-in request.
 func TestRefresh_LockWaitIsBounded(t *testing.T) {
-	assert.Greater(t, signInLockWait, graphtransport.AuthClient().Timeout,
+	assert.Greater(t, tokenfile.LockWait, graphtransport.AuthClient().Timeout,
 		"a holder stuck in its request releases before a waiter gives up")
 
 	endpoint := newRotatingSignIn(t, savedRefreshToken)
@@ -279,20 +279,20 @@ func TestRefresh_LockWaitIsBounded(t *testing.T) {
 
 // Validates: R-6.8.30
 //
-// The lock wait of a refresh is signInLockWait, or what is left of the
+// The lock wait of a refresh is tokenfile.LockWait, or what is left of the
 // starting caller's deadline when that is shorter.
 func TestRefresh_LockWaitEndsWithTheCallersDeadline(t *testing.T) {
 	ts := sourceOn(t, writeExpiredSignIn(t), newRotatingSignIn(t, savedRefreshToken).srv)
 	now := time.Date(2026, 11, 19, 12, 0, 0, 0, time.UTC)
 	ts.now = func() time.Time { return now }
 
-	assert.Equal(t, signInLockWait, ts.lockWaitFor(t.Context()))
+	assert.Equal(t, tokenfile.LockWait, ts.lockWaitFor(t.Context()))
 	short, cancel := context.WithDeadline(t.Context(), now.Add(5*time.Second))
 	defer cancel()
 	assert.Equal(t, 5*time.Second, ts.lockWaitFor(short))
 	long, cancelLong := context.WithDeadline(t.Context(), now.Add(time.Hour))
 	defer cancelLong()
-	assert.Equal(t, signInLockWait, ts.lockWaitFor(long))
+	assert.Equal(t, tokenfile.LockWait, ts.lockWaitFor(long))
 }
 
 // failingUntilCleared is a sign-in file write that refuses while refusing is
