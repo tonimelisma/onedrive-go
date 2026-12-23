@@ -15,47 +15,28 @@ const (
 	retryResolutionSourceActionSuperseded = "action_superseded"
 )
 
-// releaseDueHeldTrialsNow releases due held scope trials that are already
-// present in the runtime. It never rebuilds plan structure or revalidates
-// durable rows.
-func (rt *watchRuntime) releaseDueHeldTrialsNow(
+// releaseDueHeldWork releases the held work that is due and already in the
+// runtime: scope trials when the trial timer fired, retries when the retry
+// timer did. It never rebuilds plan structure or revalidates durable rows.
+func (rt *watchRuntime) releaseDueHeldWork(
 	ctx context.Context,
 	bl syncdomain.BaselineView,
+	trial bool,
 ) ([]*syncdomain.TrackedAction, error) {
-	rt.mustAssertHeldReleaseAllowed("releaseDueHeldTrialsNow", "release due held trials")
-	rt.deps.emit(syncdomain.EngineDebugEvent{Type: engineDebugEventTrialHeldReleaseStarted})
+	started, completed := engineDebugEventRetryHeldReleaseStarted, engineDebugEventRetryHeldReleaseCompleted
+	if trial {
+		started, completed = engineDebugEventTrialHeldReleaseStarted, engineDebugEventTrialHeldReleaseCompleted
+	}
+	rt.mustAssertHeldReleaseAllowed("releaseDueHeldWork", "release due held work")
+	rt.deps.emit(syncdomain.EngineDebugEvent{Type: started})
 
 	dispatch, err := rt.reduceReadyFrontierStage(ctx, bl, nil)
 	if err != nil {
 		return dispatch, err
 	}
 	rt.armHeldTimers()
-	rt.deps.emit(syncdomain.EngineDebugEvent{
-		Type:  engineDebugEventTrialHeldReleaseCompleted,
-		Count: len(dispatch),
-	})
-	return dispatch, nil
-}
+	rt.deps.emit(syncdomain.EngineDebugEvent{Type: completed, Count: len(dispatch)})
 
-// releaseDueHeldRetriesNow releases due held retry entries that are already
-// present in the runtime. It never rebuilds plan structure or revalidates
-// durable rows.
-func (rt *watchRuntime) releaseDueHeldRetriesNow(
-	ctx context.Context,
-	bl syncdomain.BaselineView,
-) ([]*syncdomain.TrackedAction, error) {
-	rt.mustAssertHeldReleaseAllowed("releaseDueHeldRetriesNow", "release due held retries")
-	rt.deps.emit(syncdomain.EngineDebugEvent{Type: engineDebugEventRetryHeldReleaseStarted})
-
-	dispatch, err := rt.reduceReadyFrontierStage(ctx, bl, nil)
-	if err != nil {
-		return dispatch, err
-	}
-	rt.armHeldTimers()
-	rt.deps.emit(syncdomain.EngineDebugEvent{
-		Type:  engineDebugEventRetryHeldReleaseCompleted,
-		Count: len(dispatch),
-	})
 	return dispatch, nil
 }
 

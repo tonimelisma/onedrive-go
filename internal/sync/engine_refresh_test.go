@@ -390,7 +390,7 @@ func TestShouldRunFullRemoteRefresh_WithinCadence(t *testing.T) {
 }
 
 // Validates: R-2.8.4
-func TestFullRemoteRefreshDelay_UsesPersistedTimestamp(t *testing.T) {
+func TestUntilFullRefresh_UsesTheSavedDeadline(t *testing.T) {
 	t.Parallel()
 
 	e, _ := newTestEngine(t, &syncfixture.EngineMockClient{})
@@ -403,9 +403,11 @@ func TestFullRemoteRefreshDelay_UsesPersistedTimestamp(t *testing.T) {
 		syncdomain.RemoteObservationModeDelta,
 	))
 
-	delay, err := observationOf(e.Engine).fullRemoteRefreshDelay(t.Context())
+	state, err := e.baseline.ReadObservationState(t.Context())
 	require.NoError(t, err)
-	assert.Equal(t, time.Hour, delay)
+	assert.Equal(t, time.Hour, untilFullRefresh(state, clock.Now()))
+	assert.Zero(t, untilFullRefresh(state, clock.Now().Add(2*time.Hour)), "a passed deadline is due now")
+	assert.Zero(t, untilFullRefresh(&syncdomain.ObservationState{}, clock.Now()), "none saved is due now")
 }
 
 // Full remote observation

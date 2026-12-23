@@ -240,34 +240,6 @@ func TestOneShotEngineLoop_SupersededCompletionRetiresDependentsWithoutSuccessOr
 }
 
 // Validates: R-2.10.5
-func TestEngineFlow_CompleteQueuedDispatchAsShutdown_CompletesQueuedSubtree(t *testing.T) {
-	t.Parallel()
-
-	eng := newSingleOwnerEngine(t)
-	runner := newOneShotRunner(eng.Engine)
-	runner.sched.NewGraph()
-	runner.dispatchCh = make(chan *syncdomain.TrackedAction, 1)
-
-	root := runner.sched.AddForTest(&syncdomain.Action{
-		Type: syncdomain.ActionUpload,
-		Path: "root.txt",
-	}, 1, nil)
-	require.NotNil(t, root)
-
-	child := runner.sched.AddForTest(&syncdomain.Action{
-		Type: syncdomain.ActionUpload,
-		Path: "child.txt",
-		View: &syncdomain.PathView{Path: "child.txt"},
-	}, 2, []int64{1})
-	assert.Nil(t, child)
-
-	runner.dispatchCh <- root
-	runner.completeQueuedDispatchAsShutdown()
-
-	assert.Equal(t, 0, runner.sched.InFlight())
-}
-
-// Validates: R-2.10.5
 func TestEngineFlow_CompleteOutboxAsShutdown_CompletesTrackedActions(t *testing.T) {
 	t.Parallel()
 

@@ -40,7 +40,7 @@ func (flow *engineFlow) applyTrialExtendDecision(
 	trialScopeKey syncdomain.ScopeKey,
 ) error {
 	flow.sched.Finished(current)
-	if err := flow.rehomeBlockedRetryWork(ctx, r, trialScopeKey); err != nil {
+	if err := flow.persistBlockedRetryWork(ctx, syncdomain.RetryWorkKeyForCompletion(r), trialScopeKey); err != nil {
 		return err
 	}
 	if err := flow.holdActionUnderScope(ctx, current, r, trialScopeKey); err != nil {

@@ -779,10 +779,10 @@ func TestExecutePlan_ActionsDepsLengthMismatch(t *testing.T) {
 	report := &Report{}
 
 	// Should return cleanly without panic.
-	require.NoError(t, newOneShotRunner(eng.Engine).executePreparedPlan(t.Context(), &runtimePlan{
+	require.NoError(t, newOneShotRunner(eng.Engine).executePreparedPlan(t.Context(), &runtimePlan{builtCurrentPlan: builtCurrentPlan{
 		Plan:   plan,
 		Report: report,
-	}, nil))
+	}}, nil))
 
 	// Invariant violation should surface in the report.
 	assert.Equal(t, len(plan.Actions), report.Failed)

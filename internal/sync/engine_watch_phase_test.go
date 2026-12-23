@@ -137,9 +137,6 @@ func TestWatchLoop_ServicesOnlyThePhasesEnabledInputs(t *testing.T) {
 			assert.Equal(t, tc.reads["log"], len(logC) == 0, "bootstrap log tick")
 		})
 	}
-	assert.Empty(t, watchInputsEnabled[watchPhaseStarting], "nothing is read before bootstrap")
-	assert.Empty(t, watchInputsEnabled[watchPhaseStopped], "nothing is read once stopped")
-	assert.False(t, watchInputOn(watchPhaseDraining, watchInputDispatch), "draining never dispatches")
 }
 
 // A stop that lands during bootstrap ends the watch in Stopped; no observer

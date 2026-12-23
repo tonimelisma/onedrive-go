@@ -124,8 +124,8 @@ func (flow *engineFlow) logSkippedObservationFindings(
 
 // aggregateSkippedText words a group of skipped files: "11 files: <detail>"
 // when every file shares one detail, otherwise the condition's label ("11
-// files with names OneDrive does not allow"). One file's detail once spoke for
-// eleven different invalid names as "the name starts with a space".
+// files with names OneDrive does not allow"): one file's detail does not speak
+// for the others.
 func aggregateSkippedText(reason syncdomain.IssueType, items []syncdomain.SkippedItem) string {
 	shared := skippedItemReasonText(&items[0])
 	for i := 1; i < len(items); i++ {

@@ -27,8 +27,9 @@ func TestRunWatch_HousekeepingRunsBeforeTheFirstRefreshTimerIsArmed(t *testing.T
 	partial := filepath.Join(syncRoot, testOwnedPartialName("left.txt"))
 	require.NoError(t, os.WriteFile(partial, []byte("left"), 0o600))
 
-	refreshDelay, err := observationOf(eng.Engine).fullRemoteRefreshDelay(t.Context())
+	state, err := eng.baseline.ReadObservationState(t.Context())
 	require.NoError(t, err)
+	refreshDelay := untilFullRefresh(state, rt.deps.now())
 	var armedWithPartial []bool
 	rt.deps.clock = &syncfixture.ObservingClock{
 		SyncClock: rt.deps.clock,

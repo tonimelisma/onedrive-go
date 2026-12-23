@@ -49,9 +49,9 @@ func TestRecordSupersede_WarnsOnceWhenTheSameActionKeepsGoingStale(t *testing.T)
 func TestSupersedeParkDelay_DoublesToACap(t *testing.T) {
 	t.Parallel()
 
-	assert.Equal(t, supersedeParkBaseDelay, supersedeParkDelay(0))
-	assert.Equal(t, 2*supersedeParkBaseDelay, supersedeParkDelay(1))
-	assert.Equal(t, supersedeParkMaxDelay, supersedeParkDelay(40))
+	assert.Equal(t, durableRecheckDelay, durableRecheckRetryDelay(0))
+	assert.Equal(t, 2*durableRecheckDelay, durableRecheckRetryDelay(1))
+	assert.Equal(t, durableRecheckMaxDelay, durableRecheckRetryDelay(40))
 }
 
 // Validates: R-2.8.9, R-2.8.11

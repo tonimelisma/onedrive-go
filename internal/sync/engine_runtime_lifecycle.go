@@ -16,9 +16,7 @@ import (
 // block_scopes table. The store remains the restart/recovery record; watch
 // mode keeps only the current working set in memory.
 //
-// This is watch-only by construction: one-shot initializes its scope working
-// set from the current plan instead. It sits on watchRuntime rather than
-// taking a nullable one, which is what the old nil guard was standing in for.
+// Watch only: one-shot initializes its scope working set from the current plan.
 func (rt *watchRuntime) loadActiveScopes(ctx context.Context) error {
 	flow := rt.engineFlow
 
@@ -57,14 +55,13 @@ func (flow *engineFlow) normalizePersistedScopes(
 
 	// The converse of the discard above: a blocked row whose scope is not
 	// persisted has nothing that will ever trial or release it (R-2.10.33).
-	// Earlier builds wrote such rows for a 507 below the quota window; a
-	// store that still holds them gets the work back as due retry work.
+	// It gets the work back as due retry work.
 	released, err := flow.retryWork.releaseOrphans(ctx, flow.deps.store, flow.deps.now())
 	if err != nil {
 		return fmt.Errorf("sync: releasing blocked retry_work without a scope: %w", err)
 	}
 	if released > 0 {
-		flow.deps.logger.Info("Released work that was blocked under a pause that no longer exists; it is retried now",
+		flow.deps.logger.Info("Work was held back for a reason that is no longer recorded; trying it again now",
 			slog.Int("items", released),
 		)
 	}
@@ -243,15 +240,6 @@ func (flow *engineFlow) rearmOrDiscardScope(ctx context.Context, scopeKey syncdo
 	return flow.discardScope(ctx, scopeKey)
 }
 
-// detectScope feeds an action completion into scope detection's sliding
-// windows and reports whether it calls for a block scope. The caller
-// persists the completion's work blocked under that scope, together with the
-// scope row, before activating it (persistFailureWithScopeEffects). A completion with no status is fed
-// too: a request OneDrive never answered is outage evidence.
-func (flow *engineFlow) detectScope(r *syncdomain.ActionCompletion) syncdomain.ScopeUpdateResult {
-	return flow.sched.ObserveFailure(r)
-}
-
 // blockActivation is a block scope a failure activates, prepared before the
 // failure's work is recorded blocked under it: the store writes the scope row
 // and the blocked row in one transaction (RecordBlockedRetryWork), so a crash
@@ -310,23 +298,30 @@ func (flow *engineFlow) recordActivatingBlockedRetryWork(
 // admitted work it blocks is taken back, and its trial is armed.
 func (flow *engineFlow) applyBlockActivation(ctx context.Context, activation *blockActivation) error {
 	key := activation.update.ScopeKey
-	flow.sched.PutScope(activation.block)
-	flow.deps.emit(syncdomain.EngineDebugEvent{
-		Type:     engineDebugEventScopeActivated,
-		ScopeKey: key,
-	})
-	flow.mustAssertInvariants(ctx, "activate scope")
-
-	flow.handOverColdStart(key)
-	if err := flow.retireAdmittedWorkBlockedBy(ctx, key); err != nil {
+	if err := flow.putActivatedScope(ctx, activation); err != nil {
 		return err
 	}
+	flow.mustAssertInvariants(ctx, "activate scope")
 
 	flow.logBlockScopeActivated(key, activation.update.ConditionType, activation.interval, activation.wasActive)
 
 	flow.signals.armTrialTimer()
 
 	return nil
+}
+
+// putActivatedScope puts a scope in the ledger and takes back the admitted
+// work it blocks.
+func (flow *engineFlow) putActivatedScope(ctx context.Context, activation *blockActivation) error {
+	key := activation.update.ScopeKey
+	flow.sched.PutScope(activation.block)
+	flow.deps.emit(syncdomain.EngineDebugEvent{
+		Type:     engineDebugEventScopeActivated,
+		ScopeKey: key,
+	})
+	flow.handOverColdStart(key)
+
+	return flow.retireAdmittedWorkBlockedBy(ctx, key)
 }
 
 // transitionTrialScopeToPersistedBlock moves a failed trial from its scope to
@@ -339,13 +334,7 @@ func (flow *engineFlow) transitionTrialScopeToPersistedBlock(
 	activation *blockActivation,
 ) error {
 	to := activation.update.ScopeKey
-	flow.sched.PutScope(activation.block)
-	flow.deps.emit(syncdomain.EngineDebugEvent{
-		Type:     engineDebugEventScopeActivated,
-		ScopeKey: to,
-	})
-	flow.handOverColdStart(to)
-	if err := flow.retireAdmittedWorkBlockedBy(ctx, to); err != nil {
+	if err := flow.putActivatedScope(ctx, activation); err != nil {
 		return fmt.Errorf("transition blocked scope %s -> %s: %w", from.String(), to.String(), err)
 	}
 
@@ -578,14 +567,6 @@ func (flow *engineFlow) holdActionUnderScope(
 	flow.sched.Hold(current, syncsched.HeldScope, scopeKey, time.Time{})
 	flow.signals.armHeldTimers()
 	return nil
-}
-
-func (flow *engineFlow) rehomeBlockedRetryWork(
-	ctx context.Context,
-	r *syncdomain.ActionCompletion,
-	scopeKey syncdomain.ScopeKey,
-) error {
-	return flow.persistBlockedRetryWork(ctx, syncdomain.RetryWorkKeyForCompletion(r), scopeKey)
 }
 
 func (flow *engineFlow) drainDueHeldWorkNow(

@@ -198,13 +198,13 @@ func TestExecutePreparedPlan_AMismatchedPlanFailsEveryActionLoudly(t *testing.T)
 	logger := slog.New(slog.NewTextHandler(&logBuf, &slog.HandlerOptions{Level: slog.LevelError}))
 	eng, _ := newTestEngineWithLogger(t, &syncfixture.EngineMockClient{}, logger)
 	report := &Report{}
-	runtime := &runtimePlan{
+	runtime := &runtimePlan{builtCurrentPlan: builtCurrentPlan{
 		Plan: &syncdomain.ActionPlan{
 			Actions: []syncdomain.Action{{Type: syncdomain.ActionUpload, Path: "a.txt"}, {Type: syncdomain.ActionUpload, Path: "b.txt"}},
 			Deps:    [][]int{nil},
 		},
 		Report: report,
-	}
+	}}
 
 	require.NoError(t, newOneShotRunner(eng.Engine).executePreparedPlan(t.Context(), runtime, syncdomain.NewBaselineSnapshot(nil)))
 	assert.Equal(t, len(runtime.Plan.Actions), report.Failed)
@@ -297,10 +297,10 @@ func TestPassWithoutActions_KeepsThePlansFollowUp(t *testing.T) {
 
 	eng, _ := newTestEngine(t, &syncfixture.EngineMockClient{})
 	followUp := syncdomain.PlanFollowUp{Dropped: 2, Unfinished: 2}
-	pass := eng.passWithoutActions(eng.nowFunc(), syncdomain.SyncBidirectional, RunOptions{}, &runtimePlan{
+	pass := eng.passWithoutActions(eng.nowFunc(), syncdomain.SyncBidirectional, RunOptions{}, &runtimePlan{builtCurrentPlan: builtCurrentPlan{
 		Plan:   &syncdomain.ActionPlan{FollowUp: followUp},
 		Report: &Report{},
-	})
+	}})
 
 	assert.Equal(t, followUp, pass.followUp)
 	assert.False(t, oneShotFollowUpWanted(t.Context(), pass), "a pass without progress runs no follow-up")
@@ -331,10 +331,10 @@ func TestPassWithoutActions_ActionsDroppedAsACycleAreLeftForTheNextSync(t *testi
 	require.NoError(t, err)
 	require.Empty(t, plan.Actions, "both moves are dropped")
 
-	pass := eng.passWithoutActions(eng.nowFunc(), syncdomain.SyncBidirectional, RunOptions{}, &runtimePlan{
+	pass := eng.passWithoutActions(eng.nowFunc(), syncdomain.SyncBidirectional, RunOptions{}, &runtimePlan{builtCurrentPlan: builtCurrentPlan{
 		Plan:   plan,
 		Report: &Report{},
-	})
+	}})
 	require.NoError(t, eng.reportWhatTheRunLeft(t.Context(), pass.report, pass, false))
 
 	assert.Equal(t, LeftWork{WillRetry: len(cycle)}, pass.report.LeftWork())

@@ -282,7 +282,7 @@ func (rt *watchRuntime) handleWatchDispatch(next int) {
 	postReplanDispatch := rt.loop.postReplanOutbox
 	rt.loop.postReplanOutbox = false
 	rt.loop.createAttempts.dispatched(rt.outboxEntry(next))
-	rt.loop.outbox = rt.markDispatched(rt.loop.outbox, next)
+	rt.outbox = rt.markDispatched(rt.outbox, next)
 	if postReplanDispatch {
 		rt.emitRuntimeDebugEvent(engineDebugEventFirstPostReplanDispatch, "", 0, time.Time{})
 	}
@@ -416,15 +416,14 @@ func (rt *watchRuntime) handleWatchHeldReleaseSignal(
 	return rt.handleWatchHeldRelease(ctx, p, trial)
 }
 
-func (rt *watchRuntime) appendReadyFrontier(ready []*syncdomain.TrackedAction) error {
+func (rt *watchRuntime) appendReadyFrontier(ready []*syncdomain.TrackedAction) {
 	if rt.hasPendingReplan() {
 		rt.retireReadyFrontierForPendingReplan(ready)
-		return nil
+		return
 	}
 	nextOutbox := append(rt.currentOutbox(), ready...)
 	rt.replaceOutbox(nextOutbox)
 	rt.deps.emit(syncdomain.EngineDebugEvent{Type: engineDebugEventReadyFrontierAppended})
-	return nil
 }
 
 func (rt *watchRuntime) releaseHeldFrontier(
@@ -432,21 +431,15 @@ func (rt *watchRuntime) releaseHeldFrontier(
 	p *watchPipeline,
 	trial bool,
 ) error {
-	var (
-		released []*syncdomain.TrackedAction
-		err      error
-	)
-	if trial {
-		released, err = rt.releaseDueHeldTrialsNow(ctx, p.bl)
-	} else {
-		released, err = rt.releaseDueHeldRetriesNow(ctx, p.bl)
-	}
+	released, err := rt.releaseDueHeldWork(ctx, p.bl, trial)
 	if err != nil {
 		rt.completeOutboxAsShutdown(released)
 		return err
 	}
 
-	return rt.appendReadyFrontier(released)
+	rt.appendReadyFrontier(released)
+
+	return nil
 }
 
 func (rt *watchRuntime) handleObserverExit(shuttingDown bool) error {
@@ -566,9 +559,7 @@ func (rt *watchRuntime) handleWatchActionCompletion(
 		rt.completeOutboxAsShutdown(ready)
 		return err
 	}
-	if err := rt.appendReadyFrontier(ready); err != nil {
-		return err
-	}
+	rt.appendReadyFrontier(ready)
 	rt.scheduleFollowUpIfSettled()
 
 	return nil

@@ -780,14 +780,10 @@ func (s *shortcutRoots) shortcutRootOnDisk(storedPath string) string {
 	return s.syncTree.Spelling(filepath.FromSlash(storedPath))
 }
 
-func (s *shortcutRoots) releaseShortcutRootProjectionAfterDrain(ctx context.Context, ack syncshortcut.ShortcutChildDrainAck) error {
-	if s == nil || s.store == nil || ack.Ref.IsZero() {
+func (s *shortcutRoots) finalizeShortcutRootReleaseByBinding(ctx context.Context, ref syncshortcut.ShortcutChildAckRef) error {
+	if ref.IsZero() {
 		return nil
 	}
-	return s.finalizeShortcutRootReleaseByBinding(ctx, ack.Ref)
-}
-
-func (s *shortcutRoots) finalizeShortcutRootReleaseByBinding(ctx context.Context, ref syncshortcut.ShortcutChildAckRef) error {
 	records, err := s.store.ListShortcutRoots(ctx)
 	if err != nil {
 		return fmt.Errorf("sync: read shortcut roots before child drain release: %w", err)

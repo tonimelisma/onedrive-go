@@ -218,7 +218,7 @@ func persistBlockedRetryViaTrialRehome(scopeKey syncdomain.ScopeKey) func(*testi
 	return func(t *testing.T, eng *testEngine, flow *engineFlow, rt *watchRuntime) {
 		t.Helper()
 		seedBlockScopeRowForTest(t, eng, scopeKey)
-		require.NoError(t, flow.rehomeBlockedRetryWork(t.Context(), syncexec.CompletionForTest(&syncdomain.ActionCompletion{
+		require.NoError(t, flow.persistBlockedRetryWork(t.Context(), syncdomain.RetryWorkKeyForCompletion(&syncdomain.ActionCompletion{
 			Path:       "Shared/Docs/file.txt",
 			OldPath:    "Shared/Docs/old.txt",
 			ActionType: syncdomain.ActionUpload,
@@ -239,7 +239,7 @@ func persistBlockedRetryViaPermissionEvidence(scopeKey syncdomain.ScopeKey) func
 			BoundaryPath: "Shared/Docs",
 			TriggerPath:  "Shared/Docs/file.txt",
 			IssueType:    syncdomain.IssueRemoteWriteDenied,
-		}, true)
+		})
 		require.NoError(t, err)
 	}
 }

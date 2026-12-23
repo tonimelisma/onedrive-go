@@ -206,9 +206,7 @@ func TestRuntimeArchitecture_ShutdownDrainSealsAdmissionOnCompletionError(t *tes
 	assert.True(t, rt.isDraining())
 	assert.Empty(t, rt.currentOutbox(), "shutdown drain must stay sealed after suppressed completion bookkeeping errors")
 	// The phase table, not nil-ed channels, turns the intake off.
-	for _, in := range []watchInput{watchInputReplanReady, watchInputObservations} {
-		assert.False(t, watchInputOn(rt.phase(), in))
-	}
+	assert.False(t, watchInputOn(rt.phase(), watchInputObservations))
 }
 
 // Validates: R-2.10.33

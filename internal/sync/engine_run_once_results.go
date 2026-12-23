@@ -265,20 +265,8 @@ func (r *oneShotRunner) handleOneShotCompletion(
 		r.completeOutboxAsShutdown(r.outbox)
 		r.outbox = nil
 	}
-	r.completeQueuedDispatchAsShutdown()
 
 	return completionErr
-}
-
-func (r *oneShotRunner) completeQueuedDispatchAsShutdown() {
-	for {
-		select {
-		case ta := <-r.dispatchCh:
-			r.completeTrackedActionAsShutdown(ta)
-		default:
-			return
-		}
-	}
 }
 
 // resultsLoopCtxDone is the end of the pass's context for a select of the

@@ -83,9 +83,7 @@ func (rt *watchRuntime) kickRetryHeldReleaseNow() {
 	}
 }
 
-// retryTimerChan returns the retry timer notification channel. Returns a nil
-// channel when retryTimerCh is not initialized (one-shot mode), which blocks
-// forever in a select — effectively disabling the case.
+// retryTimerChan returns the persistent retry notification channel.
 func (rt *watchRuntime) retryTimerChan() <-chan struct{} {
 	return rt.timers.retryTimerCh
 }
@@ -287,7 +285,6 @@ func (rt *watchRuntime) armTrialTimer() {
 
 // trialTimerChan returns the persistent trial notification channel.
 // time.AfterFunc sends to this channel when a trial timer fires.
-// The channel is always non-nil after NewEngine.
 func (rt *watchRuntime) trialTimerChan() <-chan struct{} {
 	return rt.timers.trialCh
 }

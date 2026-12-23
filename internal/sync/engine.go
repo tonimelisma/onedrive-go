@@ -628,13 +628,3 @@ func (e *Engine) normalizePersistedAccountAuthRequirement(
 
 	return nil
 }
-
-// RunOnce executes a single sync pass:
-//  1. Load baseline
-//  2. Observe remote truth
-//  3. Observe local truth
-//  4. Derive SQL comparison and reconciliation from current snapshots
-//  5. Build the current actionable set in Go
-//  6. Return early if dry-run
-//  7. Build the dependency graph, start worker pool
-//  8. Wait for completion, commit delta token

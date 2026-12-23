@@ -35,7 +35,7 @@ func TestExecutePreparedPlan_APassThatEndsAtItsFirstDispatchLeavesItsWork(t *tes
 
 	eng, _ := newTestEngine(t, &syncfixture.EngineMockClient{})
 	report := &Report{}
-	runtime := &runtimePlan{
+	runtime := &runtimePlan{builtCurrentPlan: builtCurrentPlan{
 		Plan: &syncdomain.ActionPlan{
 			Actions: []syncdomain.Action{
 				{Type: syncdomain.ActionUpload, Path: "a.txt", View: &syncdomain.PathView{Path: "a.txt"}},
@@ -44,7 +44,7 @@ func TestExecutePreparedPlan_APassThatEndsAtItsFirstDispatchLeavesItsWork(t *tes
 			Deps: [][]int{nil, nil},
 		},
 		Report: report,
-	}
+	}}
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 

@@ -21,5 +21,4 @@ type permissionEvidence struct {
 	TriggerPath  string
 	BoundaryPath string
 	IssueType    syncdomain.IssueType
-	LastError    string
 }

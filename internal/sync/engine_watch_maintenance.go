@@ -58,22 +58,14 @@ func (rt *watchRuntime) recoverDroppedLocalObservation(ctx context.Context) {
 	)
 }
 
-func (flow *observation) fullRemoteRefreshDelay(ctx context.Context) (time.Duration, error) {
-	state, err := flow.deps.store.ReadObservationState(ctx)
-	if err != nil {
-		return 0, fmt.Errorf("sync: reading observation state for remote refresh cadence: %w", err)
-	}
+// untilFullRefresh is how long from now the saved deadline of the next full
+// check is away: zero once it has passed, or when none is saved.
+func untilFullRefresh(state *syncdomain.ObservationState, now time.Time) time.Duration {
 	if !syncdomain.StoredTimeIsSet(state.NextFullRemoteRefreshAt) {
-		return 0, nil
+		return 0
 	}
 
-	dueAt := time.Unix(0, state.NextFullRemoteRefreshAt)
-	delay := dueAt.Sub(flow.deps.now())
-	if delay < 0 {
-		return 0, nil
-	}
-
-	return delay, nil
+	return max(0, time.Unix(0, state.NextFullRemoteRefreshAt).Sub(now))
 }
 
 func (flow *observation) shouldRunFullRemoteRefresh(ctx context.Context, requested bool) (bool, error) {
@@ -96,7 +88,7 @@ func (flow *observation) shouldRunFullRemoteRefresh(ctx context.Context, request
 	}
 
 	dueAt := time.Unix(0, state.NextFullRemoteRefreshAt)
-	if flow.deps.now().Before(dueAt) {
+	if untilFullRefresh(state, flow.deps.now()) > 0 {
 		flow.logFullRemoteRefreshDecision(false, "not due", slog.Time("due_at", dueAt))
 		return false, nil
 	}
@@ -113,15 +105,12 @@ func (flow *observation) logFullRemoteRefreshDecision(full bool, reason string, 
 // armFullRefreshTimer arms the next full check of OneDrive at the saved
 // deadline.
 func (rt *watchRuntime) armFullRefreshTimer(ctx context.Context) error {
-	delay, err := rt.fullRemoteRefreshDelay(ctx)
-	if err != nil {
-		return err
-	}
 	state, err := rt.deps.store.ReadObservationState(ctx)
 	if err != nil {
 		return fmt.Errorf("sync: reading observation state for remote refresh timer: %w", err)
 	}
 
+	delay := untilFullRefresh(state, rt.deps.now())
 	rt.armFullRefreshIn(delay)
 	rt.deps.logger.Debug("full remote refresh armed",
 		slog.Duration("delay", delay),

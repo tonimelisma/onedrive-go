@@ -174,7 +174,7 @@ func TestEngineFlow_ThrottledMemberDuringProbation_ReblocksRetiresTheOutboxAndRe
 	generation := batch[0].TrialScopeGeneration
 
 	// The loop appends the batch to its outbox and a worker takes the head.
-	require.NoError(t, rt.appendReadyFrontier(batch))
+	rt.appendReadyFrontier(batch)
 	rt.handleWatchDispatch(0)
 	require.Len(t, rt.currentOutbox(), 3)
 

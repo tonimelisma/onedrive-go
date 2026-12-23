@@ -27,7 +27,7 @@ func TestReleaseDueHeldRetriesNow_ReleasesHeldRetryEntriesOnly(t *testing.T) {
 
 	rt.sched.Hold(ta, syncsched.HeldRetry, syncdomain.ScopeKey{}, eng.nowFunc().Add(-time.Second))
 
-	outbox, err := rt.releaseDueHeldRetriesNow(t.Context(), nil)
+	outbox, err := rt.releaseDueHeldWork(t.Context(), nil, false)
 	require.NoError(t, err)
 	require.Len(t, outbox, 1)
 	assert.Equal(t, "retry.txt", outbox[0].Action.Path)
@@ -50,7 +50,7 @@ func TestReleaseDueHeldRetriesNow_DoesNotConsultDurableRetryRowsWithoutHeldRunti
 		NextRetryAt:  now.Add(-time.Second).UnixNano(),
 	}))
 
-	outbox, err := rt.releaseDueHeldRetriesNow(t.Context(), nil)
+	outbox, err := rt.releaseDueHeldWork(t.Context(), nil, false)
 	require.NoError(t, err)
 	assert.Empty(t, outbox)
 
@@ -89,7 +89,7 @@ func TestReleaseDueHeldTrialsNow_ReleasesFirstHeldScopeCandidateAsTrial(t *testi
 	rt.sched.Hold(first, syncsched.HeldScope, scopeKey, time.Time{})
 	rt.sched.Hold(second, syncsched.HeldScope, scopeKey, time.Time{})
 
-	outbox, err := rt.releaseDueHeldTrialsNow(t.Context(), nil)
+	outbox, err := rt.releaseDueHeldWork(t.Context(), nil, true)
 	require.NoError(t, err)
 	require.Len(t, outbox, 1)
 	assert.Equal(t, "first.txt", outbox[0].Action.Path)
@@ -114,7 +114,7 @@ func TestReleaseDueHeldTrialsNow_SkipsScopesWithoutHeldDependencyReadyCandidates
 		TrialInterval: 10 * time.Second,
 	})
 
-	outbox, err := rt.releaseDueHeldTrialsNow(t.Context(), nil)
+	outbox, err := rt.releaseDueHeldWork(t.Context(), nil, true)
 	require.NoError(t, err)
 	assert.Empty(t, outbox)
 	assert.True(t, isTestBlockScopeed(eng, scopeKey))
@@ -136,7 +136,7 @@ func TestReleaseDueHeldTrialsNow_DoesNotConsultDurableBlockedRetryRowsWithoutHel
 	_, err := eng.baseline.RecordBlockedRetryWork(t.Context(), syncfixture.TestRetryWorkKey("blocked.txt", "", syncdomain.ActionUpload), scopeKey, nil)
 	require.NoError(t, err)
 
-	outbox, err := rt.releaseDueHeldTrialsNow(t.Context(), nil)
+	outbox, err := rt.releaseDueHeldWork(t.Context(), nil, true)
 	require.NoError(t, err)
 	assert.Empty(t, outbox)
 	assert.True(t, isTestBlockScopeed(eng, scopeKey))

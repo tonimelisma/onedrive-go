@@ -33,8 +33,6 @@ type EngineMockClient struct {
 
 	// DeltaFetcher
 	DeltaFn                 func(ctx context.Context, driveID driveid.ID, token string) (*graph.DeltaPage, error)
-	socketIOEndpointFn      func(ctx context.Context, driveID driveid.ID) (*graph.SocketIOEndpoint, error)
-	driveFn                 func(ctx context.Context, driveID driveid.ID) (*graph.Drive, error)
 	FolderDeltaFn           func(ctx context.Context, driveID driveid.ID, folderID, token string) ([]graph.Item, string, error)
 	ListChildrenRecursiveFn func(ctx context.Context, driveID driveid.ID, folderID string) ([]graph.Item, error)
 	ListItemPermissionsFn   func(ctx context.Context, driveID driveid.ID, itemID string) ([]graph.Permission, error)
@@ -72,19 +70,11 @@ func (m *EngineMockClient) Delta(ctx context.Context, driveID driveid.ID, token 
 	return &graph.DeltaPage{DeltaLink: "delta-token-1"}, nil
 }
 
-func (m *EngineMockClient) Drive(ctx context.Context, driveID driveid.ID) (*graph.Drive, error) {
-	if m.driveFn != nil {
-		return m.driveFn(ctx, driveID)
-	}
-
+func (m *EngineMockClient) Drive(_ context.Context, driveID driveid.ID) (*graph.Drive, error) {
 	return &graph.Drive{ID: driveID}, nil
 }
 
-func (m *EngineMockClient) SocketIOEndpoint(ctx context.Context, driveID driveid.ID) (*graph.SocketIOEndpoint, error) {
-	if m.socketIOEndpointFn != nil {
-		return m.socketIOEndpointFn(ctx, driveID)
-	}
-
+func (m *EngineMockClient) SocketIOEndpoint(context.Context, driveid.ID) (*graph.SocketIOEndpoint, error) {
 	return &graph.SocketIOEndpoint{}, nil
 }
 
