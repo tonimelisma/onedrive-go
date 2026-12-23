@@ -15,19 +15,6 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/localpath"
 )
 
-// Validates: R-4.7.3
-func TestOpen_CreatesFile(t *testing.T) {
-	t.Parallel()
-
-	path := filepath.Join(t.TempDir(), "test.log")
-	f, err := Open(path, Limits{})
-	require.NoError(t, err)
-	defer f.Close()
-
-	_, statErr := os.Stat(path)
-	assert.NoError(t, statErr, "log file should exist")
-}
-
 // Validates: R-6.8.23
 func TestOpen_CreatesParentDirs(t *testing.T) {
 	t.Parallel()
@@ -128,50 +115,28 @@ func TestOpen_CleansOwnOldLogsOnly(t *testing.T) {
 	}
 }
 
-func TestOpen_RetentionLeavesNonExpiredFiles(t *testing.T) {
+// Validates: R-4.7.3
+//
+// A rotation younger than the retention stays, and a retention of 0 keeps
+// every log, however old.
+func TestRemoveExpired_KeepsWhatHasNotExpired(t *testing.T) {
 	t.Parallel()
 
-	tests := []struct {
-		name        string
-		retention   int
-		fixtureName string
-		fixtureData []byte
-		wantMessage string
-	}{
-		{
-			name:        "ZeroRetentionSkipsCleanup",
-			retention:   0,
-			fixtureName: "old.log",
-			fixtureData: []byte("old"),
-			wantMessage: "old log file should remain when retention is 0",
-		},
-		{
-			name:        "RetentionIgnoresNonLogFiles",
-			retention:   1,
-			fixtureName: "data.txt",
-			fixtureData: []byte("data"),
-			wantMessage: "non-.log files should not be deleted",
-		},
-	}
+	dir := t.TempDir()
+	logPath := filepath.Join(dir, "current.log")
+	expired := writeExpiredLog(t, dir, "current.log.2")
 
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
+	require.NoError(t, RemoveExpired(logPath, 0))
+	assert.FileExists(t, expired, "a retention of 0 removes nothing")
 
-			dir := t.TempDir()
-			fixturePath := filepath.Join(dir, tt.fixtureName)
-			require.NoError(t, os.WriteFile(fixturePath, tt.fixtureData, 0o600))
+	recent := filepath.Join(dir, "current.log.1")
+	require.NoError(t, os.WriteFile(recent, []byte("x"), 0o600))
+	sixDaysAgo := time.Now().Add(-6 * retentionDay)
+	require.NoError(t, os.Chtimes(recent, sixDaysAgo, sixDaysAgo))
 
-			oldTime := time.Now().Add(-100 * 24 * time.Hour)
-			require.NoError(t, os.Chtimes(fixturePath, oldTime, oldTime))
-
-			logPath := filepath.Join(dir, "current.log")
-			require.NoError(t, RemoveExpired(logPath, tt.retention))
-
-			_, statErr := os.Stat(fixturePath)
-			assert.NoError(t, statErr, tt.wantMessage)
-		})
-	}
+	require.NoError(t, RemoveExpired(logPath, 7))
+	assert.FileExists(t, recent, "a rotation within the retention stays")
+	assert.NoFileExists(t, expired)
 }
 
 // Validates: R-4.7.3

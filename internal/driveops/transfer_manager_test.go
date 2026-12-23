@@ -1711,10 +1711,6 @@ func TestSessionUpload_AFailedResumeKeepsASessionThatDidNotRefuse(t *testing.T) 
 	}
 }
 
-// ---------------------------------------------------------------------------
-// Empty-string validation tests
-// ---------------------------------------------------------------------------
-
 func TestDownloadToFile_RefusesAMissingArgument(t *testing.T) {
 	t.Parallel()
 
@@ -1747,10 +1743,6 @@ func TestUploadFile_RefusesAMissingArgument(t *testing.T) {
 		assert.Contains(t, err.Error(), tt.want)
 	}
 }
-
-// ---------------------------------------------------------------------------
-// File permission tests
-// ---------------------------------------------------------------------------
 
 func TestRemovePartialIfNotCanceled(t *testing.T) {
 	t.Parallel()
@@ -1791,10 +1783,6 @@ func TestRemovePartialIfNotCanceled(t *testing.T) {
 		tm.removePartialIfNotCanceled(t.Context(), LocalTarget(), "/nonexistent/path.partial")
 	})
 }
-
-// ---------------------------------------------------------------------------
-// Rename failure preserves .partial for future resume
-// ---------------------------------------------------------------------------
 
 func TestDownloadToFile_RenameFailure_PreservesPartial(t *testing.T) {
 	t.Parallel()
@@ -1923,10 +1911,6 @@ func TestUploadFile_SourcePreconditionRunsDuringSessionRead(t *testing.T) {
 	assert.GreaterOrEqual(t, validateCalls, 3)
 }
 
-// ---------------------------------------------------------------------------
-// Session save failure still completes upload
-// ---------------------------------------------------------------------------
-
 func TestSessionUpload_SaveFailure_StillCompletes(t *testing.T) {
 	t.Parallel()
 
@@ -1966,10 +1950,6 @@ func TestSessionUpload_SaveFailure_StillCompletes(t *testing.T) {
 
 	assert.Equal(t, "save-fail-ok", result.Item.ID)
 }
-
-// ---------------------------------------------------------------------------
-// UploadFile stat failure wraps error correctly
-// ---------------------------------------------------------------------------
 
 func TestUploadFile_StatFailure_WrapsError(t *testing.T) {
 	t.Parallel()
@@ -2062,10 +2042,6 @@ func TestDownloadToFile_EmptyRemoteHash_HashVerifiedFalse(t *testing.T) {
 
 	assert.Equal(t, content, got, "file content mismatch")
 }
-
-// ---------------------------------------------------------------------------
-// Disk space pre-check tests (R-2.10.43, R-2.10.44, R-6.2.6, R-6.4.7)
-// ---------------------------------------------------------------------------
 
 // Validates: R-2.10.43, R-2.10.44, R-6.2.6, R-6.4.7
 func TestTransferManager_DiskSpaceCheck(t *testing.T) {
