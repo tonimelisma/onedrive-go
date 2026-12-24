@@ -94,7 +94,7 @@ import (
 // The sites of the live suite a hand fix masks and the rule cannot see are
 // accepted, for these reasons. Structs a suite function decodes and returns:
 // the status issues readStatusSyncState returns, the control socket's
-// mounts, a status drive's issues and the shortcut root waits' poll state;
+// mounts and a status drive's issues;
 // and a method's result, liveConfig.CandidateDriveIDs(). The messages a suite
 // function builds from its parameters and returns (outputMismatch,
 // printableIssues, redactedSummary, sharedRootListingDescription, the status

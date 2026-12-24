@@ -26,17 +26,8 @@ func TestE2E_FixturePreflight_Full(t *testing.T) {
 			liveConfig.Fixtures.StandaloneSharedFolderName, fixtures[0].FolderItem.Name)
 	}
 
-	writableShortcut := requireShortcutFixtureWithCatalog(t, shortcutFixtureWritable)
-	readOnlyShortcut := requireShortcutFixtureWithCatalog(t, shortcutFixtureReadOnly)
-	assertSameIdentity(t, "the writable shortcut's name", liveConfig.Fixtures.WritableShortcutName, writableShortcut.ShortcutName)
-	assertSameIdentity(t, "the read-only shortcut's name", liveConfig.Fixtures.ReadOnlyShortcutName, readOnlyShortcut.ShortcutName)
-
-	shortcutFixtures := []*resolvedShortcutFixture{writableShortcut, readOnlyShortcut}
-	for _, fixture := range shortcutFixtures {
-		cfgPath, env := writeSyncConfigForDriveID(t, fixture.ParentDrive, t.TempDir())
-		requireSharedListContainsShortcutFixture(t, cfgPath, env, fixture)
-		requireRootPlaceholderContainsShortcutFixture(t, cfgPath, env, fixture)
-	}
+	resolveShortcutTarget(t, shortcutFixtureWritable)
+	resolveShortcutTarget(t, shortcutFixtureReadOnly)
 
 	rawLink := liveConfig.Fixtures.SharedFolderLink
 	if rawLink == "" {

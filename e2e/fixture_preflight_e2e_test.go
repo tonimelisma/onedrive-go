@@ -17,8 +17,10 @@ func TestE2E_FixturePreflight_Fast(t *testing.T) {
 	assertSharedFileFixtureConsistent(t, &fixture)
 	assert.NotEmpty(t, fixture.RecipientDriveID)
 
-	writableShortcut := requireShortcutFixtureWithCatalog(t, shortcutFixtureWritable)
-	readOnlyShortcut := requireShortcutFixtureWithCatalog(t, shortcutFixtureReadOnly)
+	// The shortcuts themselves are the shortcut tests' to have: a missing one
+	// fails those, not the whole lane.
+	writableShortcut := resolveShortcutTarget(t, shortcutFixtureWritable)
+	readOnlyShortcut := resolveShortcutTarget(t, shortcutFixtureReadOnly)
 
 	assertSameIdentity(t, "the writable shortcut's shared item account",
 		writableShortcut.ParentEmail, writableShortcut.SharedItem.AccountEmail)
