@@ -16,8 +16,8 @@ import (
 )
 
 // observeCreatedDirectory registers and emits a created directory, then scans
-// what it already holds. It reports whether an entry it skipped there hides a
-// synced item. A folder that leads back to one it is in, of those in above, is
+// what it already holds. It reports whether it skipped an entry there that
+// a full scan must record. A folder that leads back to one it is in, of those in above, is
 // a row like any other, with no watch and nothing in it.
 func (o *LocalObserver) observeCreatedDirectory(
 	ctx context.Context, tree *synctree.Root,
@@ -91,16 +91,16 @@ func (o *LocalObserver) scanNewDirectory(
 
 	o.logger.Debug("watch: scanning a new folder",
 		slog.String("path", dirRelPath), slog.Int("entries", len(entries)))
-	hidesSynced := false
+	needsScan := false
 	for _, entry := range entries {
 		if ctx.Err() != nil {
 			break
 		}
 		entryRelPath := joinObservedPath(dirRelPath, namekey.Stored(entry.Name()))
 		if o.observeCreated(ctx, tree, filepath.Join(dirPath, entry.Name()), entryRelPath, watcher, chain) {
-			hidesSynced = true
+			needsScan = true
 		}
 	}
 
-	return hidesSynced
+	return needsScan
 }

@@ -289,6 +289,10 @@ func (o *LocalObserver) addObservedDirWatches(
 		}
 	}
 
+	if dbRelPath != "." && !o.judgeWatchedMount(fsPath, dbRelPath, info).isEntered() {
+		counts.excluded++
+		return nil
+	}
 	chain, enter, err := o.enterFolder(above, fsPath, dbRelPath)
 	if err != nil {
 		o.logger.Debug("failed to resolve watched directory",
