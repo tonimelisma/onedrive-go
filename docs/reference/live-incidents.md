@@ -62,6 +62,21 @@ the product fix and the broader tests named, not on a dedicated test.
 | `TestE2E_RecycleBinEmpty` | 2026-11, renamed for its bucket family | renamed to `TestE2E_RecycleBin_Empty` |
 | `TestLocalObservationBatchForEvent_DirectoryDeleteRemovesPrefix` | 2026-11, a removal no longer carries a kind | merged into `TestSendRemoved_RemovesTheSubtree` |
 
+## LI-20261224-01: The live tests looked for a drive in status by an address its ID no longer holds
+
+- Status: fixed; test bug, no product fault; last seen 2026-12-24
+- Seen: a manual run of the full live suite, run 51548296346. Eight
+  tests of `status`, a delete hold, a timed pause and a shortcut failed with
+  `missing status drive`, and a wait for request counts timed out.
+- Cause: the lookup took the account's address out of the canonical ID and
+  looked for an account of that address. A canonical ID names the account by
+  its permanent ID since #1354, so no account matched. The fast lane reads no
+  drive this way on a pull request, so #1354 merged green.
+- Fix: a drive and a shared folder are found by `mount_ref`, the one identity
+  `status --json` publishes (R-3.1.6).
+- Regression: `TestFindStatusDriveJSON_FindsADriveByItsPublishedReferenceAlone`,
+  which needs no account and so runs on every pull request.
+
 ## LI-20261223-03: A folder upload gave up on a few files while OneDrive was limiting requests
 
 - Status: fixed; product bug, no data lost; last seen 2026-12-23

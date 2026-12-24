@@ -117,7 +117,7 @@ func TestE2E_Shortcut_RenameReusesChildMountState(t *testing.T) {
 
 	status := readStatusAllDrives(t, cfgPath, env)
 	parent := requireStatusDrive(t, status, fixture.ParentDrive)
-	child, ok := findStatusSharedFolderJSON(parent, secondRecord.MountID)
+	child, ok := findMountJSON(parent.SharedFolders, secondRecord.MountID)
 	require.True(t, ok)
 	assert.Contains(t, child.Folder, newName)
 }
@@ -159,7 +159,7 @@ func TestE2E_Shortcut_MoveReusesChildMountState(t *testing.T) {
 
 	status := readStatusAllDrives(t, cfgPath, env)
 	parent := requireStatusDrive(t, status, fixture.ParentDrive)
-	child, ok := findStatusSharedFolderJSON(parent, secondRecord.MountID)
+	child, ok := findMountJSON(parent.SharedFolders, secondRecord.MountID)
 	require.True(t, ok)
 	assertOutputContains(t, child.Folder, filepath.FromSlash(movedRelativePath))
 }

@@ -5,12 +5,9 @@ package e2e
 import (
 	"encoding/json"
 	"fmt"
-	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
-
-	"github.com/tonimelisma/onedrive-go/internal/config"
 )
 
 // printableIssues prints status issues for a failure message through
@@ -85,94 +82,17 @@ func readStatusAllDrives(t *testing.T, cfgPath string, env map[string]string) st
 func requireStatusDrive(
 	t *testing.T,
 	status statusJSON,
-	canonicalID string,
+	mountID string,
 ) statusDriveJSON {
 	t.Helper()
 
-	drive, ok := findStatusDriveJSON(status, canonicalID)
+	drive, ok := findStatusDriveJSON(status, mountID)
 	if ok {
 		return drive
 	}
 
-	require.FailNowf(t, "missing status drive", "drive=%s", suiteDriveRoles.Role(canonicalID))
+	require.FailNowf(t, "missing status drive", "drive=%s", suiteDriveRoles.Role(mountID))
 	return statusDriveJSON{}
-}
-
-func findStatusDriveJSON(status statusJSON, identity string) (statusDriveJSON, bool) {
-	var candidates []statusDriveJSON
-	email := statusIdentityEmail(identity)
-	for i := range status.Accounts {
-		if email != "" && status.Accounts[i].Email != email {
-			continue
-		}
-		candidates = append(candidates, status.Accounts[i].Drives...)
-	}
-
-	if len(candidates) == 1 && !isStatusChildIdentity(identity) {
-		return candidates[0], true
-	}
-	for i := range candidates {
-		if child, ok := findStatusSharedFolderJSON(candidates[i], identity); ok {
-			return child, true
-		}
-	}
-
-	return statusDriveJSON{}, false
-}
-
-// findStatusSharedFolderJSON finds the shared folder a child identity names
-// below drive, by its mount_ref, the stable opaque identity status JSON
-// publishes (R-3.1.6).
-func findStatusSharedFolderJSON(drive statusDriveJSON, identity string) (statusDriveJSON, bool) {
-	if !isStatusChildIdentity(identity) {
-		return statusDriveJSON{}, false
-	}
-
-	var shared []statusDriveJSON
-	collectStatusSharedFolders(drive, &shared)
-
-	ref := config.MountRef(identity)
-	for i := range shared {
-		if shared[i].MountRef == ref {
-			return shared[i], true
-		}
-	}
-
-	return statusDriveJSON{}, false
-}
-
-func collectStatusSharedFolders(drive statusDriveJSON, out *[]statusDriveJSON) {
-	for i := range drive.SharedFolders {
-		*out = append(*out, drive.SharedFolders[i])
-		collectStatusSharedFolders(drive.SharedFolders[i], out)
-	}
-}
-
-func statusIdentityEmail(identity string) string {
-	// A child identity is "<parent canonical>|binding:<remote item id>". Split
-	// on ":" without trimming that suffix first and the email comes back as
-	// "user@example.com|binding", which matches no account, leaving the
-	// candidate set empty before any lookup runs.
-	base := identity
-	if index := strings.Index(base, statusChildIdentityMarker); index >= 0 {
-		base = base[:index]
-	}
-
-	parts := strings.Split(base, ":")
-	switch {
-	case len(parts) >= 2 && (parts[0] == "personal" || parts[0] == "business" || parts[0] == "shared"):
-		return parts[1]
-	default:
-		return ""
-	}
-}
-
-// statusChildIdentityMarker separates a parent canonical ID from the shortcut
-// binding that makes a child mount identity.
-const statusChildIdentityMarker = "|binding:"
-
-func isStatusChildIdentity(identity string) bool {
-	return strings.Contains(identity, statusChildIdentityMarker)
 }
 
 // waitForStatusPerfRequests waits up to daemonPollTimeout until
