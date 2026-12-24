@@ -119,7 +119,7 @@ func (d *decider) join(there, here *row) []*row {
 	there.Sides[Here] = here.Sides[Here]
 	there.Sides[Here].Version = there.Sides[OneDrive].Version
 	// What this computer had is the start, so OneDrive's spelling stands.
-	there.Agreed = &Agreement{Place: here.Sides[Here].Place, Version: there.Sides[OneDrive].Version}
+	there.Agreed = nil // until both sides spell its name alike, nothing is agreed
 	there.frozen = there.frozen || here.frozen
 	d.littered[Here][there.Key] = d.littered[Here][there.Key] || d.littered[Here][here.Key]
 	d.note(there.Key, "one item: made on both sides")

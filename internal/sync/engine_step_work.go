@@ -451,9 +451,13 @@ func (s *stepWork) nameClashes() (clashes []*syncexec.StepWork) {
 		if left.Side != syncdecide.Here {
 			continue
 		}
-		if there := &x.Sides[syncdecide.OneDrive]; there.Presence == syncdecide.Has {
+		there := &x.Sides[syncdecide.OneDrive]
+		if there.Presence == syncdecide.Has {
 			taken[nameOf(there.On())] = there.On().Name
-		} else if left.Reason == syncdecide.OtherWay && there.Presence == syncdecide.None && x.Sides[syncdecide.Here].Presence == syncdecide.Has {
+		}
+		// Made here and never in step with OneDrive: one that was is renamed.
+		if left.Reason == syncdecide.OtherWay && x.Sides[syncdecide.Here].Presence == syncdecide.Has &&
+			there.Presence != syncdecide.Gone && x.Agreed == nil {
 			renamed = append(renamed, x)
 		}
 	}
