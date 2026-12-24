@@ -36,6 +36,8 @@ type itemDrive struct {
 	parts int
 	// keeps says that a folder deleted here stays.
 	keeps bool
+	// unlisted are what direct reads tell of folders no window reported, nil for one that is gone.
+	unlisted map[string]*syncdecide.Entry
 }
 
 // itemTestStart is when the stores of these tests begin: before every tick.
@@ -129,25 +131,33 @@ func besidesFolderTimes(changed []*syncdecide.Item, whole, part *syncdecide.Know
 	return append([]*syncdecide.Item(nil), kept...)
 }
 
-// syncOnce looks, decides from the part and from everything, and carries the
-// decision out. It returns how many steps ran.
-func (d *itemDrive) syncOnce(o *LookOptions) int {
+// answeredLook is a look with every direct read answered that it asks for. The
+// part asks what the whole does.
+func (d *itemDrive) answeredLook(o *LookOptions) (part, whole syncdecide.Known, partLook, wholeLook *syncdecide.Look) {
 	d.t.Helper()
-	ctx := d.t.Context()
 	o.Answers = map[syncdecide.Read]*syncdecide.Entry{}
-	var part, whole syncdecide.Known
-	var partLook, wholeLook *syncdecide.Look
 	for {
 		part, whole, partLook, wholeLook = d.look(o)
 		_, reads, err := syncdecide.Recognize(part, partLook)
 		require.NoError(d.t, err)
+		_, wholeReads, err := syncdecide.Recognize(whole, wholeLook)
+		require.NoError(d.t, err)
+		require.Equal(d.t, wholeReads, reads, "the part asks something else than the whole")
 		if len(reads) == 0 {
-			break
+			return part, whole, partLook, wholeLook
 		}
 		for _, read := range reads {
 			o.Answers[read] = d.answer(read)
 		}
 	}
+}
+
+// syncOnce looks, decides from the part and from everything, and carries the
+// decision out. It returns how many steps ran.
+func (d *itemDrive) syncOnce(o *LookOptions) int {
+	d.t.Helper()
+	ctx := d.t.Context()
+	part, whole, partLook, wholeLook := d.answeredLook(o)
 	policy := &syncdecide.Policy{Now: time.Unix(0, d.now), Approved: map[syncdecide.ItemSide]bool{}}
 	decide := func(known syncdecide.Known, look *syncdecide.Look) *syncdecide.Decision {
 		d.t.Helper()
@@ -168,6 +178,9 @@ func (d *itemDrive) syncOnce(o *LookOptions) int {
 	require.Equal(d.t, len(whole.Items), len(part.Items)+part.Settled)
 	if part.Settled > 0 {
 		d.parts++
+	}
+	if d.unlisted != nil {
+		require.NoError(d.t, d.SaveAnswers(ctx, driveid.New(itemTestDrive), o.Answers))
 	}
 	require.NoError(d.t, d.SaveDecision(ctx, decision))
 
@@ -191,11 +204,21 @@ func (d *itemDrive) syncOnce(o *LookOptions) int {
 			d.requireSameItem(work, step)
 		}
 	}
-	for _, left := range work.Left() {
-		require.NotContains(d.t, []syncdecide.Reason{syncdecide.Waits, syncdecide.Running}, left.Reason)
-	}
+	d.requireDone(work.Left())
 
 	return ran
+}
+
+// requireDone fails when something is left that nothing holds back. The delete
+// of a folder waits for what in it could not be placed.
+func (d *itemDrive) requireDone(left []syncdecide.Left) {
+	d.t.Helper()
+
+	raced := d.unlisted != nil && slices.ContainsFunc(left, func(l syncdecide.Left) bool { return l.Reason == syncdecide.NotSeen })
+	for _, l := range left {
+		require.NotEqual(d.t, syncdecide.Running, l.Reason)
+		require.True(d.t, l.Reason != syncdecide.Waits || raced, "%+v waits for nothing", l)
+	}
 }
 
 // requireSameItem fails unless the store has the step's item as the work does.
@@ -232,6 +255,11 @@ func (d *itemDrive) item(key syncdecide.Key) (item syncdecide.Item) {
 
 func (d *itemDrive) answer(read syncdecide.Read) (found *syncdecide.Entry) {
 	d.t.Helper()
+	if folder, unlisted := d.unlisted[read.Ref]; unlisted {
+		delete(d.unlisted, read.Ref) // the store has it from here on
+
+		return folder
+	}
 	d.inTx(func(tx sqlTxRunner) error {
 		entries, err := collectRows(d.t.Context(), tx, `SELECT `+sqlRemoteTreeColumns+` FROM remote_tree r
 			WHERE r.item_id = ? OR ? = '' AND r.parent_id = ? AND r.name = ?`, []any{read.Ref, read.Ref, read.Parent, read.Name}, scanRemoteEntry)
@@ -437,6 +465,78 @@ func TestStoreItems_APartOfTheDriveDecidesAsTheWholeDoes(t *testing.T) {
 		parts += d.parts
 	}
 	assert.Greater(t, parts, 100, "too few looks left anything out")
+}
+
+// strayThere puts an item, new or known, into a folder no window reported: one
+// that is somewhere in the drive, or is gone again with what is in it.
+func (d *itemDrive) strayThere() {
+	d.t.Helper()
+	ctx, rows := d.t.Context(), d.rowsThere()
+	d.made++
+	lost := fmt.Sprintf("lost-%d", d.made)
+	up := ""
+	stray := syncdecide.Entry{
+		Ref: fmt.Sprintf("id%d", d.made), Name: "stray", Type: syncdomain.ItemTypeFile,
+		Facts: syncdecide.Facts{ID: fmt.Sprintf("id%d", d.made), Hash: fmt.Sprintf("h%d", d.made), Size: 1, ETag: "new"},
+	}
+	var moved string // no folder goes into itself
+	if len(rows) > 0 && d.rng.IntN(3) > 0 {
+		row := pick(d.rng, rows)
+		moved = row.Path
+		stray = syncdecide.Entry{Ref: row.ItemID, Name: "stray", Type: row.ItemType, Facts: syncdecide.Facts{
+			ID: row.ItemID, Hash: row.Hash, Size: row.Size, SizeUnknown: !row.SizeKnown, ModTime: row.Mtime, ETag: "moved",
+		}}
+	}
+	for i := range rows {
+		if rows[i].ItemType == syncdomain.ItemTypeFolder && (moved == "" || !syncdomain.PathInScope(rows[i].Path, moved)) && d.rng.IntN(2) == 0 {
+			up = rows[i].ItemID
+		}
+	}
+	d.unlisted[lost] = nil
+	if d.rng.IntN(3) > 0 {
+		d.unlisted[lost] = &syncdecide.Entry{
+			Ref: lost, Parent: up, Name: lost, Type: syncdomain.ItemTypeFolder, Facts: syncdecide.Facts{ID: lost, ETag: "read", SizeUnknown: true},
+		}
+	}
+	d.inTx(func(tx sqlTxRunner) error {
+		return upsertRemoteTreeTx(ctx, tx, itemTestDrive, lost, stray.Name, stray.Type, &stray.Facts)
+	})
+}
+
+// Validates: R-2.4.20, R-2.15.4, R-2.17.1
+//
+// An item whose folder no window reported is loaded like any other change,
+// with what is in it: the part of the drive the store reads then asks what
+// all of it asks, and decides the same.
+func TestStoreItems_APartWithAnUnknownFolderDecidesAsTheWholeDoes(t *testing.T) {
+	t.Parallel()
+	parts, strays := 0, 0
+	for seed := range uint64(60) {
+		d := newItemDrive(t, seed)
+		d.unlisted = map[string]*syncdecide.Entry{}
+		for range 8 {
+			for range 1 + d.rng.IntN(4) {
+				if d.rng.IntN(3) == 0 {
+					d.strayThere()
+					strays++
+				} else {
+					d.change()
+				}
+			}
+			// A folder found gone takes what was in it off the next look only.
+			for passes, idle := 0, 0; idle < 2; passes++ {
+				require.Less(t, passes, 10, "seed %d does not settle", seed)
+				idle++
+				if d.syncOnce(&LookOptions{Began: d.tick()}) > 0 {
+					idle = 0
+				}
+			}
+			d.requireSame()
+		}
+		parts += d.parts
+	}
+	assert.Greater(t, parts, 100, "too few looks left anything out")
+	assert.Greater(t, strays, 100)
 }
 
 func fileThere(id, parentID, path string) syncdomain.ObservedItem {

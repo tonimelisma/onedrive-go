@@ -321,16 +321,22 @@ func (s *SyncStore) SaveAnswers(ctx context.Context, driveID driveid.ID, answers
 	}
 	defer func() { err = finalizeTxRollback(err, tx, "syncstore: rollback direct reads") }()
 	placed := make([]string, 0, len(answers))
-	for read, e := range answers {
-		switch {
-		case e == nil && read.Ref == "": // nothing has the name that was asked for
-		case e == nil:
-			_, err = tx.ExecContext(ctx, sqlDeleteRemoteSubtree, read.Ref)
-		default:
-			placed = append(placed, e.Ref)
-			err = upsertRemoteTreeTx(ctx, tx, driveID.String(), e.Parent, e.Name, e.Type, &e.Facts)
+	for _, e := range answers {
+		if e == nil {
+			continue
 		}
+		placed = append(placed, e.Ref)
+		err = upsertRemoteTreeTx(ctx, tx, driveID.String(), e.Parent, e.Name, e.Type, &e.Facts)
 		if err != nil {
+			return err
+		}
+	}
+	// What was read in a folder that a later read found gone went with it.
+	for read, e := range answers {
+		if e != nil || read.Ref == "" { // nothing has the name that was asked for
+			continue
+		}
+		if _, err = tx.ExecContext(ctx, sqlDeleteRemoteSubtree, read.Ref); err != nil {
 			return fmt.Errorf("syncstore: recording a direct read: %w", err)
 		}
 	}
