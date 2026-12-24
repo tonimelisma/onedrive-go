@@ -38,13 +38,12 @@ func TestByItem_RunOnceScenariosPass(t *testing.T) {
 
 	otherwise := scenariosOtherwiseByItem()
 	for _, scenario := range runOnceScenarios() {
-		name := testFuncName(scenario)
-		if why := otherwise[name]; why != "" {
-			delete(otherwise, name)
+		if why := otherwise[scenario.Name]; why != "" {
+			delete(otherwise, scenario.Name)
 
 			continue
 		}
-		t.Run(name, scenario)
+		t.Run(scenario.Name, scenario.F)
 	}
 	require.Empty(t, otherwise, "a listed scenario is one of the scenarios")
 }
