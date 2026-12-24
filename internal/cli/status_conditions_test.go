@@ -123,7 +123,7 @@ func TestBuildSyncStateInfo_NamesWhatARemovedSharedFolderKept(t *testing.T) {
 	assert.Equal(t, "Kept in a removed shared folder", condition.Title)
 	assert.Contains(t, condition.Reason, "This shared folder was removed from your OneDrive")
 	assert.Contains(t, condition.Reason, "folders that cannot be written to", "it names every kind the release keeps")
-	assert.Contains(t, condition.Reason, "could not be moved to the trash or deleted")
+	assert.Contains(t, condition.Reason, "could not be deleted")
 	assert.Equal(t, 2, condition.Count)
 	assert.Equal(t, []string{"Docs/link", "Docs/pipe"}, condition.Paths)
 	assert.Contains(t, condition.Action, "the next sync then removes the folder")

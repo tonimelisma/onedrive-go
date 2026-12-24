@@ -13,7 +13,6 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
 	"github.com/tonimelisma/onedrive-go/internal/driveops"
 	"github.com/tonimelisma/onedrive-go/internal/graph"
-	"github.com/tonimelisma/onedrive-go/internal/localtrash"
 	"github.com/tonimelisma/onedrive-go/internal/perf"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncexec"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncobserve"
@@ -63,8 +62,8 @@ type Engine struct {
 	// protectedRoots are the shortcut child roots below this mount, which
 	// observation and housekeeping leave alone; the set guards itself.
 	protectedRoots *protectedRootSet
-	// upkeep runs the cleanup after a sync pass and the watch's hourly trash
-	// purge, and keeps their failure streaks.
+	// upkeep runs the cleanup after a sync pass and keeps its failure
+	// streaks.
 	upkeep *housekeeper
 
 	// accountCanonicalID names the catalog record of the account the engine
@@ -199,12 +198,6 @@ func newEngine(ctx context.Context, cfg *engineInputs) (*Engine, error) {
 	e.syncRootIdentity = rootIdentity
 	e.protectedRoots = newProtectedRootSet(bm, cfg.ShortcutNamespaceID)
 
-	trashDir := cfg.TrashDir
-	if trashDir == "" {
-		trashDir = localtrash.DirForStatePath(cfg.DBPath)
-	}
-	trash := localtrash.Open(trashDir, nil)
-
 	// The session store is built here and the TransferManager below, on the
 	// engine's run clock; the TM is immutable after creation (no post-hoc
 	// field mutation). Disk space checking is configured via WithDiskCheck so
@@ -217,7 +210,6 @@ func newEngine(ctx context.Context, cfg *engineInputs) (*Engine, error) {
 		syncTree:      syncTree,
 		store:         bm,
 		sessionStore:  sessionStore,
-		trash:         trash,
 		contentFilter: cfg.ContentFilter,
 		roots:         e.protectedRoots,
 		logger:        cfg.Logger,
@@ -231,12 +223,12 @@ func newEngine(ctx context.Context, cfg *engineInputs) (*Engine, error) {
 	e.permHandler = newEnginePermissionHandler(e, cfg, syncTree)
 	transfers := newEngineTransfers(cfg, sessionStore, e.nowFunc)
 	e.upkeep.transfers = transfers
-	execCfg, execErr := newEngineExecutorConfig(cfg, syncTree, transfers, trash, rootIdentity, bm, e)
+	execCfg, execErr := newEngineExecutorConfig(cfg, syncTree, transfers, rootIdentity, bm, e)
 	if execErr != nil {
 		return nil, execErr
 	}
 	e.execCfg = execCfg
-	logEngineOpened(e, trashDir)
+	logEngineOpened(e)
 
 	storeOwnedByEngine = true
 	return e, nil
@@ -253,14 +245,12 @@ func newEngineTransfers(cfg *engineInputs, sessionStore *driveops.SessionStore, 
 
 // newEngineExecutorConfig builds the engine's executor configuration: the
 // mount's clients and remote root, the sync tree and its folder identity
-// that remote deletes re-check, the transfer manager, the local
-// trash (R-6.4.9), the store as the pending-create record (R-5.6.15), and
+// that remote deletes re-check, the transfer manager, the store as the pending-create record (R-5.6.15), and
 // engine's run clock and progress feed.
 func newEngineExecutorConfig(
 	cfg *engineInputs,
 	syncTree *synctree.Root,
 	transfers *driveops.TransferManager,
-	trash *localtrash.Trash,
 	rootIdentity *syncdomain.SyncRootIdentity,
 	store *syncstore.SyncStore,
 	engine *Engine,
@@ -275,7 +265,6 @@ func newEngineExecutorConfig(
 		ContentFilter:    cfg.ContentFilter,
 		SyncRootIdentity: rootIdentity,
 		PathConvergence:  cfg.PathConvergence,
-		Trash:            trash,
 		PendingCreates:   store,
 		MoveIntents:      store,
 		Now:              engine.nowFunc,
@@ -337,11 +326,10 @@ func logEngineOpening(cfg *engineInputs) {
 	)
 }
 
-func logEngineOpened(e *Engine, trashDir string) {
+func logEngineOpened(e *Engine) {
 	e.logger.Debug("sync engine opened",
 		slog.String("drive_id", e.driveID.String()),
 		slog.String("sync_root", e.syncRoot),
-		slog.String("trash_dir", trashDir),
 		slog.Bool("upload_sessions_saved", e.upkeep.sessionStore != nil),
 		slog.Int("protected_roots", len(e.protectedRoots.current())),
 	)

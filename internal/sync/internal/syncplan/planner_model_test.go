@@ -403,8 +403,7 @@ func (s *pmState) upload(a *syncdomain.Action) {
 // localMove renames the local entry as ExecuteLocalMove does: the source
 // must still be there and the destination's parent a folder, and a taken
 // destination is refused (a stale precondition, replanned next pass) unless
-// the move replaces it and it is still the file the plan saw, which goes to
-// the trash.
+// the move replaces it and it is still the file the plan saw.
 func (s *pmState) localMove(a *syncdomain.Action) {
 	if _, ok := s.local[a.OldPath]; !ok {
 		s.refusef("stale: local move source %s is missing", a.OldPath)

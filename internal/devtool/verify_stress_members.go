@@ -300,7 +300,7 @@ func stressSyncOneShotAndWorkerPoolMembers() []string {
 		"TestRunOnce_FinalDrainMovesASyncedFileIntoANewFolderAndReleasesBoth",
 		"TestRunOnce_FinalDrainOfAnUnreadableSharedFolderIsHeldOnlyByWhatItKept",
 		"TestRunOnce_FinalDrainOfAnUnreadableSharedFolderThatKeepsNothingFinishes",
-		"TestRunOnce_FinalDrainReleasesASyncedTreeToTheTrash",
+		"TestRunOnce_FinalDrainReleasesASyncedTree",
 		"TestRunOnce_FinalDrainRemovesALeftoverDownloadPartialFirst",
 		"TestRunOnce_FinalDrainRemovesBundledJunkUnderTheConfiguredRule",
 		"TestWorkerPool_ACommitThatOutlastsItsBoundIsAStoreFailure",

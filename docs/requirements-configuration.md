@@ -64,7 +64,7 @@ The system shall resolve settings with a four-layer override chain: defaults →
 - R-4.8.3: The system shall prevent overlapping or duplicate sync directories
   across drives, and a drive's sync directory, configured or default, and a
   folder the client manages for itself (its data directory, which holds the
-  sync state, the sign-ins and the trash, and its configuration directory)
+  sync state and the sign-ins, and its configuration directory)
   that are the same folder or contain one another, with a message that names
   both paths, says which holds which and says what to change. [verified]
 - R-4.8.4: Informational commands (`drive list`, `status`, `shared`) shall

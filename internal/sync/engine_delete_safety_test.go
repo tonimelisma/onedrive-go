@@ -11,7 +11,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
-	"github.com/tonimelisma/onedrive-go/internal/localtrash"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncstoretest"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
@@ -196,16 +195,19 @@ func TestPlanner_EmptiedLocalSideHoldsEvenFewDeletes(t *testing.T) {
 	assert.Empty(t, remote.folderCreates)
 }
 
-func listEngineTrash(t *testing.T, eng *testEngine) []localtrash.Entry {
+// assertNoLocalCopy checks that no file in the folder a test engine works in,
+// its sync folder, data folder and store, holds content: what sync deletes or
+// replaces here is kept by OneDrive, not by a second copy on this computer.
+func assertNoLocalCopy(t *testing.T, syncRoot, content string) {
 	t.Helper()
 
-	entries, err := eng.upkeep.trash.List()
-	require.NoError(t, err)
-	return entries
+	for path, held := range readTreeContents(t, filepath.Dir(syncRoot), false) {
+		assert.NotEqual(t, content, held, "%s is a local copy", path)
+	}
 }
 
 // Validates: R-6.4.9
-func TestRunOnce_RemoteDeleteMovesLocalFileToTrash(t *testing.T) {
+func TestRunOnce_RemoteDeleteLeavesNoCopyBehind(t *testing.T) {
 	t.Parallel()
 
 	remote := seedDeleteSafetyRemote(t, 2)
@@ -216,16 +218,13 @@ func TestRunOnce_RemoteDeleteMovesLocalFileToTrash(t *testing.T) {
 	runScenarioPass(t, eng)
 
 	assert.NoFileExists(t, deleteSafetyFilePath(syncRoot, 0))
-	entries := listEngineTrash(t, eng)
-	require.Len(t, entries, 1)
-	assert.Equal(t, "Photos/f000.txt", entries[0].Path)
-	assert.Equal(t, localtrash.ReasonDeleted, entries[0].Reason)
-	assert.Equal(t, eng.syncTree.Path(), entries[0].SyncRoot)
+	assert.Contains(t, remote.retainedContents(), "file 0\n", "the way back is OneDrive's recycle bin")
+	assertNoLocalCopy(t, syncRoot, "file 0\n")
 	requireScenarioQuietPlan(t, eng)
 }
 
 // Validates: R-6.4.9
-func TestRunOnce_DownloadOverwriteKeepsPreviousVersionInTrash(t *testing.T) {
+func TestRunOnce_DownloadOverwriteLeavesNoCopyBehind(t *testing.T) {
 	t.Parallel()
 
 	remote := seedDeleteSafetyRemote(t, 2)
@@ -238,13 +237,8 @@ func TestRunOnce_DownloadOverwriteKeepsPreviousVersionInTrash(t *testing.T) {
 	data, err := os.ReadFile(filepath.Join(syncRoot, "keep.txt")) //nolint:gosec // test reads its own temp tree
 	require.NoError(t, err)
 	assert.Equal(t, "edited on OneDrive\n", string(data))
-	entries := listEngineTrash(t, eng)
-	require.Len(t, entries, 1)
-	assert.Equal(t, "keep.txt", entries[0].Path)
-	assert.Equal(t, localtrash.ReasonReplaced, entries[0].Reason)
-	old, err := os.ReadFile(filepath.Join(eng.upkeep.trash.Dir(), entries[0].ID, "item"))
-	require.NoError(t, err)
-	assert.Equal(t, "keep\n", string(old), "the replaced version is recoverable")
+	assert.Contains(t, remote.retainedContents(), "keep\n", "the way back is OneDrive's version history")
+	assertNoLocalCopy(t, syncRoot, "keep\n")
 }
 
 // Validates: R-6.2.5, R-6.4.2

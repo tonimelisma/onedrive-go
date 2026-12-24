@@ -3,8 +3,8 @@
 package e2e
 
 import (
-	"encoding/json"
 	"fmt"
+	"io/fs"
 	"maps"
 	"os"
 	"path/filepath"
@@ -17,7 +17,7 @@ import (
 )
 
 // The user-facing safety mechanisms against the live service: the delete
-// hold and its confirmation, the local trash, and the sync-folder identity
+// hold and its confirmation, and the sync-folder identity
 // refusal with `drive rebind-root`. Each runs in an isolated shared root so
 // the baseline holds only the test's own files.
 
@@ -112,15 +112,15 @@ func TestE2E_SyncFull_DeleteHoldKeepsOneDriveUntilConfirmed(t *testing.T) {
 
 // Validates: R-6.4.9
 //
-// A file deleted on OneDrive leaves this computer through the local trash,
-// where `trash list` shows it and `trash restore` puts it back byte for byte.
-func TestE2E_SyncFull_RemoteDeleteGoesToLocalTrashAndRestores(t *testing.T) {
+// A file deleted on OneDrive is deleted here, and no copy of it is kept in the
+// client's data folder: OneDrive's recycle bin holds it.
+func TestE2E_SyncFull_RemoteDeleteLeavesNoLocalCopy(t *testing.T) {
 	t.Parallel()
 	registerLogDump(t)
 
 	syncDir := t.TempDir()
 	cfgPath, env := writeIsolatedSharedRootSyncConfig(t, syncDir)
-	folder := fmt.Sprintf("e2e-safety-trash-%d", time.Now().UnixNano())
+	folder := fmt.Sprintf("e2e-safety-delete-%d", time.Now().UnixNano())
 	contents := seedSafetySyncRoot(t, cfgPath, env, syncDir, folder, 2)
 
 	victim := "f00.txt"
@@ -141,29 +141,13 @@ func TestE2E_SyncFull_RemoteDeleteGoesToLocalTrashAndRestores(t *testing.T) {
 	)
 	assert.FileExists(t, filepath.Join(syncDir, folder, "f01.txt"), "the other file stays")
 
-	stdout, _ := runCLIWithConfig(t, cfgPath, env, "trash", "list", "--json")
-	var listing struct {
-		Entries []struct {
-			ID     string `json:"id"`
-			Path   string `json:"path"`
-			Reason string `json:"reason"`
-		} `json:"entries"`
-	}
-	require.NoError(t, json.Unmarshal([]byte(stdout), &listing), "trash list --json: %s", printable(stdout))
-	trashedCount := len(listing.Entries)
-	require.Equalf(t, 1, trashedCount, "exactly the deleted file is in the trash: %s", printable(stdout))
-	entry := listing.Entries[0]
-	assertOutputEqual(t, folder+"/"+victim, entry.Path)
-	assertOutputEqual(t, "deleted", entry.Reason)
-
-	runCLIWithConfig(t, cfgPath, env, "trash", "restore", entry.ID)
-	require.FileExists(t, localVictim, "the file is back where sync removed it")
-	assert.Equal(t, contents[victim], string(mustReadFile(t, localVictim)), "byte for byte")
-
-	stdout, _ = runCLIWithConfig(t, cfgPath, env, "trash", "list", "--json")
-	require.NoError(t, json.Unmarshal([]byte(stdout), &listing))
-	remainingCount := len(listing.Entries)
-	assert.Zerof(t, remainingCount, "the restored entry has left the trash: %s", printable(stdout))
+	require.NoError(t, filepath.WalkDir(env["XDG_DATA_HOME"], func(path string, d fs.DirEntry, err error) error {
+		if err != nil || !d.Type().IsRegular() {
+			return err
+		}
+		assertOutputNotContains(t, string(mustReadFile(t, path)), contents[victim], "no copy of the deleted file is kept here")
+		return nil
+	}))
 }
 
 // Validates: R-6.2.12, R-6.6.28

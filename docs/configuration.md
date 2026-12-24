@@ -130,7 +130,7 @@ drives can never share or nest sync folders: overlapping `sync_dir` values are
 a configuration error. A drive's sync folder, set by `sync_dir` or the default
 above, and a folder onedrive-go keeps for itself can also never be the same
 folder or contain one another. Those are its data folder, which holds your
-sign-ins, the sync state and the trash (`$XDG_DATA_HOME/onedrive-go`, else
+sign-ins and the sync state (`$XDG_DATA_HOME/onedrive-go`, else
 `~/.local/share/onedrive-go`), and its configuration folder
 (`$XDG_CONFIG_HOME/onedrive-go`, else `~/.config/onedrive-go`); on macOS,
 without the XDG variables, both are one folder, `~/Library/Application

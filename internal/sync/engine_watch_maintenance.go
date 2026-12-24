@@ -14,7 +14,6 @@ import (
 // handleMaintenanceTick processes a periodic watch summary/maintenance tick.
 func (rt *watchRuntime) handleMaintenanceTick(ctx context.Context) {
 	rt.recoverDroppedLocalObservation(ctx)
-	rt.upkeep.purgeExpiredTrash(false)
 	rt.logWatchSummary(ctx)
 	rt.deps.emit(syncdomain.EngineDebugEvent{Type: engineDebugEventMaintenanceTickHandled})
 }

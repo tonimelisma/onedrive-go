@@ -12,7 +12,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/tonimelisma/onedrive-go/internal/localpath"
-	"github.com/tonimelisma/onedrive-go/internal/localtrash"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 	"github.com/tonimelisma/onedrive-go/internal/synctest"
@@ -117,10 +116,10 @@ func TestExecutor_LocalMove_DestinationTakenAfterTheCheckIsKept(t *testing.T) {
 // Validates: R-6.4.8, R-2.17.9
 //
 // A move that replaces its destination (OneDrive moved an item over a file
-// it deleted) takes the verified file out into the trash first and then
+// it deleted) deletes the verified file first and then
 // renames without replacing: a file that takes the freed name between the
-// two steps is kept, the moved entry stays at its source, the move ends as a
-// stale precondition, and the displaced file stays in the trash, once. The
+// two steps is kept, the moved entry stays at its source, and the move ends as a
+// stale precondition. The
 // crash-point hook between the two steps is where the file appears.
 func TestExecutor_LocalMove_ReplacingMoveKeepsAFileThatTakesTheFreedName(t *testing.T) {
 	t.Parallel()
@@ -130,10 +129,8 @@ func TestExecutor_LocalMove_ReplacingMoveKeepsAFileThatTakesTheFreedName(t *test
 			t.Parallel()
 
 			cfg, syncRoot := newTestExecutorConfig(t, &syncfixture.ExecutorMockItemClient{}, &syncfixture.ExecutorMockDownloader{}, &syncfixture.ExecutorMockUploader{})
-			trash := localtrash.Open(filepath.Join(t.TempDir(), "trash"), nil)
-			cfg.trash = trash
 			cfg.hooks.CrashAt = func(point string) error {
-				if point == syncdomain.CrashPointLocalMoveDestinationTrashed {
+				if point == syncdomain.CrashPointLocalMoveDestinationRemoved {
 					syncfixture.WriteExecTestFile(t, syncRoot, entry.dst, "saved meanwhile\n")
 				}
 				return nil
@@ -156,7 +153,6 @@ func TestExecutor_LocalMove_ReplacingMoveKeepsAFileThatTakesTheFreedName(t *test
 			require.ErrorIs(t, o.Error, synctree.ErrTargetExists)
 			requireExecFileContent(t, syncRoot, entry.dst, "saved meanwhile\n")
 			entry.requireAtSource(t, syncRoot)
-			syncfixture.RequireTrashHoldsOnce(t, trash, entry.dst, "bravo\n")
 		})
 	}
 }

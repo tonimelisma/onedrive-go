@@ -115,7 +115,7 @@ func TestRunOnce_FolderMovedIntoItsOwnFormerChildConverges(t *testing.T) {
 // with inner.txt in it, and the next pass moves inner.txt and then deletes
 // sub. One sync finishes it on either side: both hold the tree made, inner.txt
 // is still the item it was, nothing is uploaded again, and no content is lost
-// to OneDrive's recycle bin or this computer's trash.
+// to OneDrive's recycle bin.
 func TestRunOnce_FileMovedOutOfASubfolderIntoTheRemadeFolderWithTheSubfolderRemovedConverges(t *testing.T) {
 	t.Parallel()
 
@@ -149,7 +149,6 @@ func TestRunOnce_FileMovedOutOfASubfolderIntoTheRemadeFolderWithTheSubfolderRemo
 			assert.Equal(t, "docs/inner.txt", remote.pathOf("item-inner"), "inner.txt is still the item it was")
 			assert.Zero(t, remote.uploads, "nothing is uploaded again")
 			assert.NotContains(t, remote.retainedContents(), "inner\n", "inner.txt is not in OneDrive's recycle bin")
-			assert.NotContains(t, harnessTrashContents(t, eng), "inner\n", "inner.txt is not in the trash here")
 			assert.NotContains(t, logs.String(), "dependency cycle")
 			requireScenarioQuietPlan(t, eng)
 		})
@@ -1191,7 +1190,6 @@ func runFileMovedOutOfAFolderMadeHere(t *testing.T, tc *folderMadeHereCase) {
 	assert.Equal(t, []string{"new"}, remote.folderCreates, "the folder made here is made on OneDrive")
 	assert.Empty(t, remote.deletes)
 	assert.Empty(t, remote.retainedContents(), "nothing goes to OneDrive's recycle bin")
-	assert.Empty(t, harnessTrashContents(t, eng), "nothing goes to the local trash")
 	assert.Zero(t, remote.uploads)
 	assert.Equal(t, downloadsBefore, remote.downloads, "a.txt is moved on this computer, not downloaded again")
 	assert.NotContains(t, logs.String(), "dependency cycle")
@@ -3726,12 +3724,12 @@ const savedAtTheFreedName = "saved meanwhile\n"
 
 // Validates: R-2.17.9, R-6.5.2
 //
-// OneDrive moved a.txt onto b.txt, replacing b. The local replacing move took
-// the old b.txt into the trash, and before it renamed a.txt there another
+// OneDrive moved a.txt onto b.txt, replacing b. The local replacing move
+// deleted the old b.txt, and before it renamed a.txt there another
 // program saved a file at b.txt: the rename refuses the taken name, the move
 // is superseded, and the run says it left work. The next pass keeps the saved
 // file as a conflict copy and finishes the move, instead of downloading the
-// moved item beside its old copy; the old b.txt stays in the trash once. The
+// moved item beside its old copy. The
 // pass after it uploads the conflict copy as a new file and nothing else:
 // OneDrive never holds a.txt again, nothing is deleted there, and the moved
 // item's content is unchanged.
@@ -3752,7 +3750,7 @@ func TestRunOnce_ReplacingMoveFindingANewFileAtTheFreedNameStillMoves(t *testing
 	// failed write as its error rather than failing the test from there.
 	var saved atomic.Bool
 	h.eng.armExecCrash(func(point string) error {
-		if point != syncdomain.CrashPointLocalMoveDestinationTrashed || saved.Swap(true) {
+		if point != syncdomain.CrashPointLocalMoveDestinationRemoved || saved.Swap(true) {
 			return nil
 		}
 
@@ -3767,7 +3765,6 @@ func TestRunOnce_ReplacingMoveFindingANewFileAtTheFreedNameStillMoves(t *testing
 	assert.True(t, first.LeftWork().Any(), "the run says it left the move: %+v", first.LeftWork())
 	assert.Equal(t, map[string]string{"a.txt": "alpha\n", "b.txt": savedAtTheFreedName, "keep.txt": "keep\n"},
 		harnessLocalTree(t, h.syncRoot))
-	syncfixture.RequireTrashHoldsOnce(t, h.eng.upkeep.trash, "b.txt", "bravo\n")
 
 	h.eng.armExecCrash(func(string) error { return nil })
 	second := runScenarioPass(t, h.eng)
@@ -3782,7 +3779,6 @@ func TestRunOnce_ReplacingMoveFindingANewFileAtTheFreedNameStillMoves(t *testing
 	assert.Equal(t, "alpha\n", local["b.txt"])
 	assert.Equal(t, moved, syncfixture.EntryIdentity(t, filepath.Join(h.syncRoot, "b.txt")), "b.txt is the moved file itself")
 	assert.Contains(t, slices.Collect(maps.Values(local)), savedAtTheFreedName, "the saved file's content is kept: %v", local)
-	syncfixture.RequireTrashHoldsOnce(t, h.eng.upkeep.trash, "b.txt", "bravo\n")
 
 	h.eng.hooks.oneShotPassLimit = 0
 	third := runScenarioPass(t, h.eng)

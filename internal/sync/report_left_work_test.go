@@ -138,7 +138,7 @@ func TestLocalTreeHolds_ReasonsNameEveryPartInOrder(t *testing.T) {
 		"4 changes could not be uploaded because the shared folder can no longer be reached " +
 			"(a.txt, b.txt, c.txt and 1 more); copy what you need elsewhere, then delete them to finish",
 		"2 folders cannot be written to (the shared folder itself, Docs); make them writable to finish",
-		"1 synced item could not be moved to the trash or deleted (Docs/locked.txt); " +
+		"1 synced item could not be deleted (Docs/locked.txt); " +
 			"remove it by hand or fix what keeps it, then sync again",
 	}, holds.Reasons())
 	assert.Empty(t, (&LocalTreeHolds{}).Reasons(), "nothing holds the zero value")

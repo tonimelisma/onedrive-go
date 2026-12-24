@@ -14,7 +14,6 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
 	"github.com/tonimelisma/onedrive-go/internal/graph"
 	"github.com/tonimelisma/onedrive-go/internal/localpath"
-	"github.com/tonimelisma/onedrive-go/internal/localtrash"
 	"github.com/tonimelisma/onedrive-go/internal/namekey"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 	"github.com/tonimelisma/onedrive-go/internal/synctree"
@@ -486,6 +485,9 @@ func expectedUploadHash(action *syncdomain.Action) string {
 
 // validateDownloadTargetPrecondition requires target, the rooted path the
 // download writes (downloadTargetSpelling), to still hold what the plan saw.
+// It runs before the download and again right before the finished file is
+// renamed over the target; a save that lands between that check and the rename
+// is the one the rename can still replace.
 func (e *Executor) validateDownloadTargetPrecondition(ctx context.Context, action *syncdomain.Action, target string) error {
 	info, err := e.syncTree.Lstat(target)
 	if err != nil {
@@ -570,21 +572,21 @@ func (e *Executor) validateExistingDownloadTarget(
 	if err := validateExistingTargetMetadata(action, info, planned, downloadTargetNoun); err != nil {
 		return err
 	}
-	if expected := expectedDownloadTargetHash(action, planned); expected != "" {
-		absPath, absErr := e.syncTree.Abs(target)
-		if absErr != nil {
-			return normalizeSyncTreePathError(absErr)
-		}
-		currentHash, hashErr := e.hashFile(ctx, absPath)
-		if hashErr != nil {
-			return fmt.Errorf("hashing download target %s: %w", action.Path, hashErr)
-		}
-		if currentHash != expected {
-			return stalePreconditionError("download target %s changed hash", action.Path)
-		}
+	if !info.Mode().IsRegular() {
+		return stalePreconditionError("%s %s changed type", downloadTargetNoun, action.Path)
 	}
 
-	return nil
+	err := e.syncTree.VerifyRegularFile(target, e.existingTargetVerifier(ctx, action, planned, downloadTargetNoun))
+	switch {
+	case err == nil:
+		return nil
+	case errors.Is(err, syncdomain.ErrActionPreconditionChanged):
+		return err //nolint:wrapcheck // the verifier's own refusal, which names the file
+	case errors.Is(err, synctree.ErrDetachRaced), errors.Is(err, os.ErrNotExist):
+		return stalePreconditionError("%s %s changed while it was checked", downloadTargetNoun, action.Path)
+	default:
+		return fmt.Errorf("checking %s %s: %w", downloadTargetNoun, action.Path, normalizeSyncTreePathError(err))
+	}
 }
 
 // expectedDownloadTargetHash is the content a download may replace: the
@@ -595,14 +597,11 @@ func expectedDownloadTargetHash(action *syncdomain.Action, planned *syncdomain.L
 	if planned != nil && planned.Hash != "" {
 		return planned.Hash
 	}
-	if action.View == nil || action.View.Baseline == nil {
-		return ""
-	}
-	if action.View.Baseline.ItemType != syncdomain.ItemTypeFile {
+	if action.View == nil || action.View.Baseline == nil || action.View.Baseline.ItemType != syncdomain.ItemTypeFile {
 		return ""
 	}
 
-	return action.View.Baseline.LocalHash
+	return syncedContentHash(action.View.Baseline)
 }
 
 // validateExistingTargetMetadata is the cheap half of the overwrite check:
@@ -642,31 +641,11 @@ func plannedCtimeChanged(planned *syncdomain.LocalState, info os.FileInfo) bool 
 	return current != 0 && current != planned.LocalCtime
 }
 
-// validateDownloadTargetBeforeReplace runs just before a finished download is
-// renamed over its target. An existing target is verified through the
-// descriptor of the inode that is then preserved in the trash, so the version
-// kept is exactly the version checked (R-6.4.9); the rename that
-// follows can no longer lose the content it replaces.
-func (e *Executor) validateDownloadTargetBeforeReplace(ctx context.Context, action *syncdomain.Action, target string) error {
-	info, err := e.syncTree.Lstat(target)
-	if err != nil || !info.Mode().IsRegular() || actionClearsLocalBeforeDownload(action) {
-		return e.validateDownloadTargetPrecondition(ctx, action, target)
-	}
-	if dbErr := e.refuseLiveDatabaseTarget(target); dbErr != nil {
-		return dbErr
-	}
-	planned := plannedLocalState(action)
-	if planned == nil {
-		return stalePreconditionError("download target %s appeared", action.Path)
-	}
-
-	return e.preserveReplacedDownloadTarget(action, target, e.existingTargetVerifier(ctx, action, planned, downloadTargetNoun))
-}
-
 // existingTargetVerifier checks, through the open descriptor, that the file a
 // download or a replacing local move is about to replace is still the
-// version the plan saw; its hash stops when ctx ends. noun names the file in
-// the refusal.
+// version the plan saw; its hash stops when ctx ends. A file whose content the
+// plan cannot prove was synced is refused, since nothing keeps what is
+// replaced. noun names the file in the refusal.
 func (e *Executor) existingTargetVerifier(
 	ctx context.Context, action *syncdomain.Action, planned *syncdomain.LocalState, noun string,
 ) synctree.VerifyFunc {
@@ -676,7 +655,7 @@ func (e *Executor) existingTargetVerifier(
 		}
 		expected := expectedDownloadTargetHash(action, planned)
 		if expected == "" {
-			return nil
+			return stalePreconditionError("%s %s cannot be verified: no synced hash", noun, action.Path)
 		}
 		currentHash, hashErr := e.hashOpenFile(ctx, f)
 		if hashErr != nil {
@@ -687,32 +666,6 @@ func (e *Executor) existingTargetVerifier(
 		}
 		return nil
 	}
-}
-
-// preserveReplacedDownloadTarget keeps the verified version of the file at
-// target (rooted, spelled as on disk) in the trash before a download renames
-// over it; the file stays at target until then.
-func (e *Executor) preserveReplacedDownloadTarget(action *syncdomain.Action, target string, verify synctree.VerifyFunc) error {
-	placement, err := e.trash.Reserve(e.syncTree.Path(), target, localtrash.ReasonReplaced)
-	if err != nil {
-		// Named as text, as a local delete names it: a reservation whose
-		// entry folder went missing is the trash failing, never the target
-		// already gone.
-		return fmt.Errorf("keeping the replaced version of %s: reserving a trash entry: %s", action.Path, err.Error())
-	}
-	if err := e.syncTree.PreserveRegularFile(target, verify, placement.ItemPath); err != nil {
-		if abandonErr := placement.Abandon(); abandonErr != nil {
-			e.logger.Debug("could not remove unused trash entry",
-				slog.String("path", action.Path), slog.Any("error", abandonErr))
-		}
-		if errors.Is(err, synctree.ErrDetachRaced) {
-			return stalePreconditionError("download target %s changed while it was checked", action.Path)
-		}
-		return fmt.Errorf("keeping the replaced version of %s: %w", action.Path, err)
-	}
-	e.commitTrashPlacement(target, localtrash.ReasonReplaced, placement)
-
-	return nil
 }
 
 // validateLocalMovePrecondition checks a local move between source and dest,
@@ -840,15 +793,13 @@ func (e *Executor) clearLocalMoveDestination(ctx context.Context, action *syncdo
 }
 
 // clearReplacedLocalMoveTarget makes way for a move that replaces the file at
-// its destination by taking the file out of the sync folder the way a
-// local delete does: only while it is still exactly the version the plan saw
-// (a regular file with its observed hash, metadata and ctime), verified
-// through the descriptor of the inode that leaves, into the trash. The hash stops when ctx ends. The file
-// is moved once, or copied through its verified descriptor when the trash is
-// on another filesystem; the move's rename then finds the name free and
-// replaces nothing. A file that takes the name between the two is kept, the
-// rename refuses, and the move is superseded with the displaced file in the
-// trash. A file that left the name on its own leaves nothing to make way for.
+// its destination by deleting it the way a local delete does: only while it is
+// still exactly the version the plan saw (a regular file with its observed
+// hash, metadata and ctime), verified through the descriptor of the inode that
+// is deleted. The hash stops when ctx ends. The move's rename then finds the
+// name free and replaces nothing. A file that takes the name between the two
+// is kept: the rename refuses and the move is superseded. A file that left the
+// name on its own leaves nothing to make way for.
 func (e *Executor) clearReplacedLocalMoveTarget(ctx context.Context, action *syncdomain.Action, dest string, destInfo os.FileInfo) error {
 	planned := plannedLocalState(action)
 	if !destInfo.Mode().IsRegular() || planned == nil || planned.Hash == "" {
@@ -858,8 +809,8 @@ func (e *Executor) clearReplacedLocalMoveTarget(ctx context.Context, action *syn
 		return err
 	}
 
-	err := e.takeOutVerifiedLocalFile(dest, e.existingTargetVerifier(ctx, action, planned, localMoveDestinationNoun),
-		localtrash.ReasonReplaced, syncdomain.CrashPointLocalMoveDestinationTrashed)
+	err := e.removeVerifiedLocalFile(dest, e.existingTargetVerifier(ctx, action, planned, localMoveDestinationNoun),
+		syncdomain.CrashPointLocalMoveDestinationRemoved)
 	switch {
 	case err == nil, errors.Is(err, os.ErrNotExist):
 		return nil

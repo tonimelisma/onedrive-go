@@ -23,15 +23,15 @@ import (
 type folderKind string
 
 const (
-	// userTreeFolder is a folder in a user's tree: below the sync folder, in
-	// a get target tree, or a restored file's missing parent. It asks for
+	// userTreeFolder is a folder in a user's tree: below the sync folder, or in
+	// a get target tree. It asks for
 	// 0777 and the kernel applies the umask, as for a new file.
 	userTreeFolder folderKind = "a folder in a user's tree"
 	// syncRootFolder is the sync folder the client creates on its own
 	// initiative. It is private, 0700.
 	syncRootFolder folderKind = "the sync folder"
 	// managedStateFolder holds the client's own state: config, sign-ins,
-	// sync state, locks, logs, trash, upload sessions, the control socket,
+	// sync state, locks, logs, upload sessions, the control socket,
 	// performance captures.
 	managedStateFolder folderKind = "managed state"
 )
@@ -46,12 +46,10 @@ func classifiedFolderModes() map[string]folderKind {
 		"internal/cli.syncRootDirPerms":            syncRootFolder,
 		"internal/config.configDirPermissions":     managedStateFolder,
 		"internal/driveops.sessionDirPerms":        managedStateFolder,
-		"internal/localtrash.entryDirPerm":         managedStateFolder,
 		"internal/logfile.dirPerm":                 managedStateFolder,
 		"internal/multisync.controlSocketDirPerm":  managedStateFolder,
 		"internal/perf.captureDirPerm":             managedStateFolder,
 		"internal/sync.engineLocksDirPerm":         managedStateFolder,
-		"internal/sync.trashFolderPerm":            managedStateFolder,
 		"internal/sync/syncstore.syncStoreDirPerm": managedStateFolder,
 		"internal/tokenfile.DirPerms":              managedStateFolder,
 	}

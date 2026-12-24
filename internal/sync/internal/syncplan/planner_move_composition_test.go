@@ -281,7 +281,7 @@ func TestComposeMoves_OccupiedDestinationDefers(t *testing.T) {
 // it, one row per kind of entry. Only a file OneDrive no longer has gives
 // way. Its own copy is replaced when it is provably the synced version and
 // kept as a conflict copy when it was edited; a new file that took the path
-// (the synced copy left it: a replacing move took it into the trash and
+// (the synced copy left it: a replacing move deleted it and
 // another program saved a file there before the rename) is kept as a
 // conflict copy too, so the move still lands, and so is a new file at the
 // path of a synced copy moved elsewhere here, whatever OneDrive holds: it is

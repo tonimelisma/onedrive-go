@@ -1657,8 +1657,8 @@ move) would be planned as a download at the destination, leaving
 the source behind to be uploaded again as a duplicate. The destination's
 baseline item gives way (`moveDisplacement`) when it no longer exists
 online: a file whose local copy is provably the synced version is replaced by
-the local move (`Action.ReplaceLocalTarget`; the executor re-verifies it through
-the descriptor it keeps in the trash, R-6.4.9), an edited one is renamed to a
+the local move (`Action.ReplaceLocalTarget`; the executor re-verifies the
+file it deletes, R-6.4.9), an edited one is renamed to a
 conflict copy first and uploaded later as a new file, a folder OneDrive
 deleted that the plan deletes here too gives way to that delete, which the
 move waits for (`moveDisplaceDeleteFirst`, `displaceFoldersDeletedHere`;
@@ -1786,8 +1786,8 @@ renamed item's old path are dropped (`replacedByAComposedMove`,
 A download of an item the plan moves on OneDrive is dropped too: the move
 puts OneDrive's copy where this one is. A file at the destination that
 is not the baseline item at all (the node has no local position: another
-program saved a new file at the name after a replacing move took the old one
-into the trash and before its rename, so the rename refused and the move was
+program saved a new file at the name after a replacing move deleted the old one
+and before its rename, so the rename refused and the move was
 superseded) is the user's new content: it is renamed to a conflict copy first
 in the same way and the move is still composed (`localDisplacementAt` reads
 the displacement from the deleted item whose baseline path the file holds),

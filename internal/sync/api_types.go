@@ -99,8 +99,8 @@ type (
 		// folder can no longer be read, KeptNotWritable the synced folders it
 		// removed nothing from because they cannot be written to (their
 		// permissions, or a read-only filesystem), and KeptNotRemoved the
-		// synced entries its local delete could not move to the trash or
-		// delete (a trash that takes nothing, an immutable file). Each keeps
+		// synced entries its local delete could not
+		// delete (an immutable file). Each keeps
 		// the tree (LocalTreeHolds), and KeptNotUploaded is also work the run
 		// left (LeftWork).
 		KeptNotOnOneDrive KeptEntries
@@ -127,11 +127,8 @@ type (
 
 // engineInputs is everything newEngine needs to build one mount's engine.
 type engineInputs struct {
-	MountID string
-	DBPath  string
-	// TrashDir is the mount's trash directory; empty means the drive's own,
-	// next to DBPath (EngineMountConfig.TrashDir).
-	TrashDir                 string
+	MountID                  string
+	DBPath                   string
 	SyncRoot                 string
 	DataDir                  string
 	DriveID                  driveid.ID

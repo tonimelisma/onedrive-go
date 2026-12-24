@@ -8,7 +8,6 @@ import (
 
 	"github.com/tonimelisma/onedrive-go/internal/driveops"
 	"github.com/tonimelisma/onedrive-go/internal/localpath"
-	"github.com/tonimelisma/onedrive-go/internal/localtrash"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncshortcut"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncstore"
@@ -16,36 +15,26 @@ import (
 )
 
 // housekeeper runs the engine's non-critical cleanup: leftover download
-// files, expired upload session files and expired trash entries, after each
-// sync pass, and the watch's hourly trash purge. It owns when the trash was
-// last purged and the failure streak of each step. Only the goroutine
-// running the engine's RunOnce or RunWatch calls it, so its state is plain
-// fields.
+// files and expired upload session files, after each sync pass. It owns the
+// failure streak of each step. Only the goroutine running the engine's
+// RunOnce or RunWatch calls it, so its state is plain fields.
 type housekeeper struct {
 	syncTree      *synctree.Root
 	transfers     *driveops.TransferManager // the downloads whose partials a watch drops; nil keeps none
 	store         *syncstore.SyncStore      // the downloads still due; nil has none
 	sessionStore  *driveops.SessionStore
-	trash         *localtrash.Trash // nil purges nothing
 	contentFilter syncdomain.ContentFilterConfig
 	roots         *protectedRootSet
 	logger        *slog.Logger
 	now           func() time.Time
 
-	// trashPurgedAt is when the trash was last purged; the watch's
-	// maintenance purges at most once per trashPurgeInterval. It holds no
-	// monotonic reading, so the interval is measured in wall time.
-	trashPurgedAt time.Time
-
 	// These keep each step's failure to one Warn per failure streak
 	// (R-6.6.30): a protected-root refresh, a leftover download file
-	// cleanup, an expired upload session cleanup and a trash purge that
-	// keeps failing. Each clears when its step succeeds again, so the next
+	// cleanup and an expired upload session cleanup that keeps failing. Each clears when its step succeeds again, so the next
 	// streak is reported once more.
 	rootRefreshFailing    ownedStreak
 	partialCleanupFailing ownedStreak
 	sessionCleanupFailing ownedStreak
-	trashPurgeFailing     ownedStreak
 }
 
 // afterSync runs the cleanup after a sync pass. It runs synchronously on the
@@ -69,10 +58,8 @@ func (h *housekeeper) afterSync(ctx context.Context, releasing bool) {
 		}
 		h.cleanTransferArtifacts(resumes, err)
 	}
-	h.purgeExpiredTrash(true)
 	h.logger.Debug("housekeeping complete",
 		slog.Bool("checked_transfer_leftovers", refreshed),
-		slog.Bool("checked_trash", h.trash != nil),
 		slog.Duration("duration", h.now().Sub(start)),
 	)
 }
@@ -143,9 +130,8 @@ func (f *ownedStreak) Swap(failing bool) bool {
 }
 
 // reportStreakOutcome keeps the failure of a step that repeats to one Warn
-// per streak (R-6.6.30). A step can run many times in one engine's life (the
-// watch purges its trash every hour, and every final drain of a removed
-// shared folder releases its tree), and a condition that stays would
+// per streak (R-6.6.30). A step can run many times in one engine's life (every
+// final drain of a removed shared folder releases its tree), and a condition that stays would
 // otherwise warn each time: the first failure warns, repeats are Debug, and
 // the first success after a streak says so at Info and ends it, so the next
 // streak warns once more. attrs go on every line.
@@ -235,57 +221,6 @@ func (h *housekeeper) cleanTransferArtifacts(resumes func(partialPath string) bo
 	if result.SessionsRemoved > 0 {
 		h.logger.Info("cleaned stale upload sessions", slog.Int("count", result.SessionsRemoved))
 	}
-}
-
-// trashPurgeInterval bounds how often a long-running watch session scans the
-// trash for expired entries.
-const trashPurgeInterval = time.Hour
-
-// purgeExpiredTrash removes trash entries older than the retention period,
-// from the engine's own trash and from the trash of every shortcut child of
-// its drive (localtrash.Trash.Children), which a child that no longer runs
-// leaves to its parent. It is best effort: a failure leaves entries for the
-// next attempt. A purge
-// that keeps failing is reported once per streak at Warn, naming the trash
-// directory, because the trash then grows without bound and nothing else
-// says so; repeats are Debug and recovery ends the streak (R-6.6.30).
-func (h *housekeeper) purgeExpiredTrash(force bool) {
-	if h.trash == nil {
-		return
-	}
-	now := h.now()
-	if !force && !h.trashPurgedAt.IsZero() && now.Sub(h.trashPurgedAt) < trashPurgeInterval {
-		return
-	}
-	h.trashPurgedAt = now.Round(0)
-
-	removed, err := purgeTrashAndChildren(h.trash)
-	reportStreakOutcome(h.logger, streakReport{
-		failing:   &h.trashPurgeFailing,
-		warn:      "Could not remove expired files from the sync trash; it will keep growing until this is fixed",
-		repeat:    "could not purge expired trash entries (still failing)",
-		recovered: "expired files can be removed from the sync trash again",
-	}, err, slog.String("trash", h.trash.Dir()))
-	if removed > 0 {
-		h.logger.Info("removed expired files from the sync trash",
-			slog.Int("removed", removed), slog.String("trash", h.trash.Dir()))
-	}
-}
-
-// purgeTrashAndChildren purges trash and the trash of each of its drive's
-// shortcut children, going on past a failure, and returns how many entries
-// it removed in all with every failure.
-func purgeTrashAndChildren(trash *localtrash.Trash) (int, error) {
-	removed, err := trash.Purge()
-	children, childrenErr := trash.Children()
-	err = localpath.JoinOnOneLine(err, childrenErr)
-	for _, child := range children {
-		childRemoved, childErr := child.Purge()
-		removed += childRemoved
-		err = localpath.JoinOnOneLine(err, childErr)
-	}
-
-	return removed, err
 }
 
 func transferArtifactCleanupSkipDirs(filter syncdomain.ContentFilterConfig, protectedRoots []syncshortcut.ProtectedRoot) []string {

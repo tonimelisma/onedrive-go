@@ -129,7 +129,7 @@ const (
 	// moveDisplaceNever: the entry is a live synced item; the move waits.
 	moveDisplaceNever moveDisplacement = iota
 	// moveDisplaceReplace: the item is gone online and its local copy is the
-	// synced version, verified again (and kept in the trash) when replaced.
+	// synced version, verified again when replaced.
 	moveDisplaceReplace
 	// moveDisplaceConflictCopy: gone online but edited locally, or a new
 	// file took its path; that file is renamed to a conflict copy first and

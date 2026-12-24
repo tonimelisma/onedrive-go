@@ -1,14 +1,12 @@
 package synctree
 
 import (
-	"errors"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"syscall"
 	"testing"
-	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -19,8 +17,7 @@ import (
 
 // noReplaceMode is one system a no-replace rename can meet: one with the
 // no-replace flag, one that refuses the flag but has hard links (link then
-// unlink), and one that has neither (inside the root a check and then a plain
-// rename, from outside it an exclusive copy).
+// unlink), and one that has neither (a check and then a plain rename).
 type noReplaceMode struct {
 	name      string
 	configure func(root *Root)
@@ -131,7 +128,7 @@ func requireFileContent(t *testing.T, path, want string) {
 //
 // A no-replace rename never replaces what is at its destination: a file and
 // an empty folder there are each refused with ErrTargetExists, the error the
-// conflict copy and the trash restore branch on, and both names are left as
+// conflict copy branches on, and both names are left as
 // they were. It holds for a file and a folder, on a system with the flag, on
 // one with only hard links, and on one with neither; a free destination then
 // takes the move.
@@ -228,117 +225,6 @@ func TestRoot_RenameNoReplace_MovesTheEntryItselfOnEverySystem(t *testing.T) {
 	}
 }
 
-// Validates: R-6.4.9
-//
-// A move into the sync folder on a system with neither the no-replace flag
-// nor hard links copies, and only a regular file can be copied: a folder
-// fails with the rename's own errno, also matching localpath.ErrNotRegularFile,
-// and stays where it was.
-func TestRoot_MoveInNoReplace_CopiesOnlyARegularFile(t *testing.T) {
-	t.Parallel()
-
-	root, dir := openTestRoot(t)
-	refuseExclusiveRenameAndLinks(root)
-	src := filepath.Join(t.TempDir(), "photos")
-	require.NoError(t, os.Mkdir(src, 0o700))
-	require.NoError(t, os.WriteFile(filepath.Join(src, "a.jpg"), []byte("a"), 0o600))
-
-	err := root.MoveInNoReplace(src, "photos")
-	require.ErrorIs(t, err, localpath.ErrNotRegularFile)
-	require.ErrorIs(t, err, syscall.EINVAL, "the rename's own errno is reported")
-	requireFileContent(t, filepath.Join(src, "a.jpg"), "a")
-	assert.NoDirExists(t, filepath.Join(dir, "photos"))
-}
-
-// subSecondNanos is the sub-second part of subSecondModTime, which a copy
-// whose times were cut to the microsecond would not keep.
-const subSecondNanos = 123456789
-
-func subSecondModTime() time.Time {
-	return time.Date(2025, 5, 6, 7, 8, 9, subSecondNanos, time.UTC)
-}
-
-// keptModTime is what the filesystem holding dir keeps of mtime: a control
-// file there is given it with os.Chtimes, which sets nanoseconds.
-func keptModTime(t *testing.T, dir string, mtime time.Time) time.Time {
-	t.Helper()
-
-	control := filepath.Join(dir, "control")
-	require.NoError(t, os.WriteFile(control, nil, 0o600))
-	require.NoError(t, os.Chtimes(control, mtime, mtime))
-	info, err := os.Stat(control)
-	require.NoError(t, err)
-	require.NoError(t, os.Remove(control))
-
-	return info.ModTime()
-}
-
-// Validates: R-6.4.9
-//
-// A move into the sync folder on a system without hard links copies, and the
-// exclusive copy keeps the file's mode and its modification time to the
-// precision the filesystem keeps.
-func TestRoot_MoveInNoReplace_CopyKeepsModeAndTime(t *testing.T) {
-	t.Parallel()
-
-	root, dir := openTestRoot(t)
-	refuseExclusiveRenameAndLinks(root)
-	src := filepath.Join(t.TempDir(), "src.txt")
-	require.NoError(t, os.WriteFile(src, []byte("from trash"), 0o600))
-	require.NoError(t, os.Chmod(src, 0o640)) //nolint:gosec // a mode the copy must keep
-	modTime := subSecondModTime()
-	require.NoError(t, os.Chtimes(src, modTime, modTime))
-	want := keptModTime(t, dir, modTime)
-
-	require.NoError(t, root.MoveInNoReplace(src, "dst.txt"))
-	assert.NoFileExists(t, src)
-	requireFileContent(t, filepath.Join(dir, "dst.txt"), "from trash")
-	info, err := os.Stat(filepath.Join(dir, "dst.txt"))
-	require.NoError(t, err)
-	assert.Equal(t, os.FileMode(0o640), info.Mode().Perm())
-	assert.Equal(t, want.UnixNano(), info.ModTime().UnixNano(), "the copy keeps the modification time")
-}
-
-// Validates: R-6.4.9
-//
-// The exclusive copy removes the source only once the folder holding the copy
-// is synced: a power cut before the folder's entry is durable must not leave
-// neither name. A folder sync that fails removes the copy and keeps the
-// source; one the filesystem does not support is no failure.
-func TestRoot_MoveInNoReplace_CopyKeepsTheSourceUntilTheFolderIsSynced(t *testing.T) {
-	t.Parallel()
-
-	t.Run("sync fails", func(t *testing.T) {
-		t.Parallel()
-
-		root, dir := openTestRoot(t)
-		refuseExclusiveRenameAndLinks(root)
-		root.ops.syncDirFile = func(*os.File) error { return syscall.EIO }
-		src := filepath.Join(t.TempDir(), "src.txt")
-		require.NoError(t, os.WriteFile(src, []byte("moving"), 0o600))
-
-		err := root.MoveInNoReplace(src, "dst.txt")
-		require.ErrorIs(t, err, syscall.EIO)
-		require.NotErrorIs(t, err, ErrSourceNotRemoved)
-		requireFileContent(t, src, "moving")
-		assert.NoFileExists(t, filepath.Join(dir, "dst.txt"), "the copy whose name is not durable is removed")
-	})
-
-	t.Run("sync unsupported", func(t *testing.T) {
-		t.Parallel()
-
-		root, dir := openTestRoot(t)
-		refuseExclusiveRenameAndLinks(root)
-		root.ops.syncDirFile = func(*os.File) error { return syscall.EINVAL }
-		src := filepath.Join(t.TempDir(), "src.txt")
-		require.NoError(t, os.WriteFile(src, []byte("moving"), 0o600))
-
-		require.NoError(t, root.MoveInNoReplace(src, "dst.txt"))
-		assert.NoFileExists(t, src)
-		requireFileContent(t, filepath.Join(dir, "dst.txt"), "moving")
-	})
-}
-
 // Validates: R-6.4.8, R-6.4.9
 //
 // On a system with neither the no-replace flag nor hard links, the plain
@@ -427,83 +313,29 @@ func sourceNameChanges() []sourceNameChange {
 // then unlinked from its source, a source name that no longer holds the
 // linked entry is not unlinked: a program that saved over it by renaming a
 // new file onto it keeps its save, and a source already gone needs nothing.
-// Either is the move done, as if the change had come a moment later, for a
-// rename inside the root and for a move into it alike.
+// Either is the move done, as if the change had come a moment later,
 func TestRoot_NoReplace_ASourceNameChangedAfterTheLinkIsNotUnlinked(t *testing.T) {
 	t.Parallel()
 	skipWithoutHardLinks(t)
-
-	moves := []struct {
-		name         string
-		sourceFolder func(t *testing.T, rootDir string) string
-		move         func(root *Root, srcPath string) error
-	}{
-		{
-			name:         "inside the root",
-			sourceFolder: func(_ *testing.T, rootDir string) string { return rootDir },
-			move:         func(root *Root, _ string) error { return root.RenameNoReplace("src.txt", "dst.txt") },
-		},
-		{
-			name: "into the root",
-			sourceFolder: func(t *testing.T, _ string) string {
-				t.Helper()
-				return t.TempDir()
-			},
-			move: func(root *Root, srcPath string) error { return root.MoveInNoReplace(srcPath, "dst.txt") },
-		},
-	}
-	for _, change := range sourceNameChanges() {
-		for _, move := range moves {
-			t.Run(change.name+", "+move.name, func(t *testing.T) {
-				t.Parallel()
-
-				root, dir := openTestRoot(t)
-				refuseExclusiveRename(root)
-				srcPath := filepath.Join(move.sourceFolder(t, dir), "src.txt")
-				require.NoError(t, os.WriteFile(srcPath, []byte("original"), 0o600))
-				link := root.ops.link
-				root.ops.link = func(fromDir *os.File, from string, toDir *os.File, to string) error {
-					err := link(fromDir, from, toDir, to)
-					if err == nil {
-						change.change(t, srcPath)
-					}
-					return err
-				}
-
-				require.NoError(t, move.move(root, srcPath))
-				requireFileContent(t, filepath.Join(dir, "dst.txt"), "original")
-				change.check(t, srcPath)
-			})
-		}
-	}
-}
-
-// Validates: R-6.4.8, R-6.4.9
-//
-// On a system with neither the flag nor hard links, the exclusive copy into
-// the root removes its source only while the source name still holds the
-// file it copied: a program that saved over the source by renaming a new
-// file onto it after the copy keeps its save, and a source already gone
-// needs nothing. Either is the move done.
-func TestRoot_MoveInNoReplace_ASourceNameChangedAfterTheCopyIsNotUnlinked(t *testing.T) {
-	t.Parallel()
 
 	for _, change := range sourceNameChanges() {
 		t.Run(change.name, func(t *testing.T) {
 			t.Parallel()
 
 			root, dir := openTestRoot(t)
-			refuseExclusiveRenameAndLinks(root)
-			srcPath := filepath.Join(t.TempDir(), "src.txt")
+			refuseExclusiveRename(root)
+			srcPath := filepath.Join(dir, "src.txt")
 			require.NoError(t, os.WriteFile(srcPath, []byte("original"), 0o600))
-			syncDirFile := root.ops.syncDirFile
-			root.ops.syncDirFile = func(dir *os.File) error {
-				err := syncDirFile(dir)
-				change.change(t, srcPath)
+			link := root.ops.link
+			root.ops.link = func(fromDir *os.File, from string, toDir *os.File, to string) error {
+				err := link(fromDir, from, toDir, to)
+				if err == nil {
+					change.change(t, srcPath)
+				}
 				return err
 			}
 
-			require.NoError(t, root.MoveInNoReplace(srcPath, "dst.txt"))
+			require.NoError(t, root.RenameNoReplace("src.txt", "dst.txt"))
 			requireFileContent(t, filepath.Join(dir, "dst.txt"), "original")
 			change.check(t, srcPath)
 		})
@@ -514,34 +346,25 @@ func TestRoot_MoveInNoReplace_ASourceNameChangedAfterTheCopyIsNotUnlinked(t *tes
 //
 // A fallback that placed the entry unlinks the source only once a stat of
 // each name shows the source still holds that entry. When a stat fails for
-// another reason than absence (of the destination or of the source after a
-// link, of the source after an exclusive copy), the source is kept, and the
+// another reason than absence (of the destination or of the source), the source is kept, and the
 // move reports it left (ErrSourceNotRemoved) with the stat's reason.
 func TestRoot_NoReplace_ASourceThatCannotBeCheckedIsNotUnlinked(t *testing.T) {
 	t.Parallel()
+	skipWithoutHardLinks(t)
 
 	checks := []struct {
-		name        string
-		configure   func(root *Root)
-		failing     string
-		fromOutside bool
+		name    string
+		failing string
 	}{
-		{name: "a link whose destination cannot be checked", configure: refuseExclusiveRename, failing: "dst.txt"},
-		{name: "a link whose source cannot be checked", configure: refuseExclusiveRename, failing: "src.txt"},
-		{
-			name: "an exclusive copy whose source cannot be checked", configure: refuseExclusiveRenameAndLinks,
-			failing: "src.txt", fromOutside: true,
-		},
+		{name: "a link whose destination cannot be checked", failing: "dst.txt"},
+		{name: "a link whose source cannot be checked", failing: "src.txt"},
 	}
 	for _, check := range checks {
 		t.Run(check.name, func(t *testing.T) {
 			t.Parallel()
-			if !check.fromOutside {
-				skipWithoutHardLinks(t)
-			}
 
 			root, dir := openTestRoot(t)
-			check.configure(root)
+			refuseExclusiveRename(root)
 			lstatEntry := root.ops.lstatEntry
 			root.ops.lstatEntry = func(folder *os.File, name string) (unix.Stat_t, error) {
 				if name == check.failing {
@@ -550,157 +373,13 @@ func TestRoot_NoReplace_ASourceThatCannotBeCheckedIsNotUnlinked(t *testing.T) {
 				return lstatEntry(folder, name)
 			}
 			srcPath := filepath.Join(dir, "src.txt")
-			move := func() error { return root.RenameNoReplace("src.txt", "dst.txt") }
-			if check.fromOutside {
-				srcPath = filepath.Join(t.TempDir(), "src.txt")
-				move = func() error { return root.MoveInNoReplace(srcPath, "dst.txt") }
-			}
 			require.NoError(t, os.WriteFile(srcPath, []byte("moving"), 0o600))
 
-			err := move()
+			err := root.RenameNoReplace("src.txt", "dst.txt")
 			require.ErrorIs(t, err, ErrSourceNotRemoved)
 			require.ErrorIs(t, err, syscall.EIO)
 			requireFileContent(t, srcPath, "moving")
 			requireFileContent(t, filepath.Join(dir, "dst.txt"), "moving")
-		})
-	}
-}
-
-// Validates: R-6.4.9
-//
-// A copy that failed leaves no partial file behind, or says it could not
-// remove it: a leftover makes the next attempt find the destination taken.
-// A partial copy already closed, or already gone, is no further failure.
-func TestDiscardPartialCopy_ReportsAPartialCopyItCannotRemove(t *testing.T) {
-	t.Parallel()
-
-	errCopy := errors.New("injected copy failure")
-	dir := t.TempDir()
-	parent, err := os.Open(dir) //nolint:gosec // test opens its own temp dir
-	require.NoError(t, err)
-	defer closeDirectory(parent)
-
-	stuck, err := os.Create(filepath.Join(dir, "stuck")) //nolint:gosec // test creates a file in its own temp dir
-	require.NoError(t, err)
-	err = discardPartialCopy(stuck, parent, "stuck", errCopy, func(*os.File, string) error { return syscall.EBUSY })
-	require.ErrorIs(t, err, errCopy)
-	require.ErrorIs(t, err, syscall.EBUSY)
-	assert.Contains(t, err.Error(), "removing partial copy stuck")
-
-	removed, err := os.Create(filepath.Join(dir, "removed")) //nolint:gosec // test creates a file in its own temp dir
-	require.NoError(t, err)
-	require.NoError(t, removed.Close())
-	err = discardPartialCopy(removed, parent, "removed", errCopy, unlinkDescriptor)
-	require.ErrorIs(t, err, errCopy)
-	assert.Equal(t, errCopy.Error(), err.Error(), "a closed, removable partial copy adds nothing")
-	assert.NoFileExists(t, filepath.Join(dir, "removed"))
-}
-
-// Validates: R-6.4.8, R-6.4.9
-//
-// A file moves into the sync folder from outside it under the same
-// no-replace rule, on every system, the exclusive copy of one without hard
-// links included: a file and an empty folder at the destination are refused.
-// A source inside the sync folder is refused: inside it, both names go
-// through the root (RenameNoReplace).
-func TestRoot_MoveInNoReplace_NeverReplacesAndTakesOnlyOutsideSources(t *testing.T) {
-	t.Parallel()
-
-	for _, mode := range noReplaceModes() {
-		t.Run(mode.name, func(t *testing.T) {
-			t.Parallel()
-
-			root, dir := openTestRoot(t)
-			mode.configure(root)
-			src := filepath.Join(t.TempDir(), "item")
-			require.NoError(t, os.WriteFile(src, []byte("from trash"), 0o600))
-			require.NoError(t, os.WriteFile(filepath.Join(dir, "taken.txt"), []byte("current"), 0o600))
-			require.NoError(t, os.Mkdir(filepath.Join(dir, "folder"), 0o700))
-
-			require.ErrorIs(t, root.MoveInNoReplace(src, "taken.txt"), ErrTargetExists)
-			requireFileContent(t, filepath.Join(dir, "taken.txt"), "current")
-			require.ErrorIs(t, root.MoveInNoReplace(src, "folder"), ErrTargetExists)
-			assert.Empty(t, entryNames(t, filepath.Join(dir, "folder")), "nothing was moved onto the folder")
-			requireFileContent(t, src, "from trash")
-
-			require.NoError(t, root.MoveInNoReplace(src, filepath.Join("folder", "restored.txt")))
-			assert.NoFileExists(t, src)
-			requireFileContent(t, filepath.Join(dir, "folder", "restored.txt"), "from trash")
-
-			require.ErrorIs(t, root.MoveInNoReplace(filepath.Join(dir, "taken.txt"), "moved.txt"), ErrUnsafePath)
-			require.ErrorIs(t, root.MoveInNoReplace("relative.txt", "moved.txt"), ErrUnsafePath)
-			require.ErrorIs(t, root.RenameNoReplace("taken.txt", "."), ErrUnsafePath)
-			requireFileContent(t, filepath.Join(dir, "taken.txt"), "current")
-		})
-	}
-}
-
-// Validates: R-6.4.8
-//
-// Whether the file to move in lies outside the sync folder is decided by the
-// folder its path resolves to, not by the path's text: a trash path that
-// reaches the sync folder through a symbolic link, to the folder itself or to
-// a folder below it, names a file of the tree. Moving it "in" would move it
-// to another name of the tree, so it is refused and both names stay.
-func TestRoot_MoveInNoReplace_RefusesASourceThatResolvesIntoTheSyncFolder(t *testing.T) {
-	t.Parallel()
-
-	for _, target := range []string{".", "docs"} {
-		t.Run("a link to "+target, func(t *testing.T) {
-			t.Parallel()
-
-			root, dir := openTestRoot(t)
-			require.NoError(t, os.Mkdir(filepath.Join(dir, "docs"), 0o700))
-			inTree := filepath.Join(dir, target, "a.txt")
-			require.NoError(t, os.WriteFile(inTree, []byte("in the tree"), 0o600))
-			outside := t.TempDir()
-			require.NoError(t, os.Symlink(filepath.Join(dir, target), filepath.Join(outside, "trash")))
-
-			err := root.MoveInNoReplace(filepath.Join(outside, "trash", "a.txt"), "moved.txt")
-
-			require.ErrorIs(t, err, ErrUnsafePath)
-			requireFileContent(t, inTree, "in the tree")
-			assert.NoFileExists(t, filepath.Join(dir, "moved.txt"))
-		})
-	}
-}
-
-// Validates: R-6.4.8, R-6.4.9
-//
-// A move into the sync folder from another filesystem fails with an error
-// matching syscall.EXDEV, whether the no-replace rename or the link of its
-// fallback says so, and leaves both names as they were: the restore branches
-// on EXDEV to copy instead.
-func TestRoot_MoveInNoReplace_AcrossFilesystemsLeavesBothNames(t *testing.T) {
-	t.Parallel()
-
-	tests := []struct {
-		name      string
-		configure func(root *Root)
-	}{
-		{name: "the rename says so", configure: func(root *Root) {
-			root.ops.renameExclusive = func(*os.File, string, *os.File, string) (bool, error) {
-				return false, syscall.EXDEV
-			}
-		}},
-		{name: "flag refused, the link says so", configure: func(root *Root) {
-			refuseExclusiveRename(root)
-			root.ops.link = func(*os.File, string, *os.File, string) error { return syscall.EXDEV }
-		}},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			root, dir := openTestRoot(t)
-			tt.configure(root)
-			src := filepath.Join(t.TempDir(), "item")
-			require.NoError(t, os.WriteFile(src, []byte("from trash"), 0o600))
-
-			err := root.MoveInNoReplace(src, "restored.txt")
-			require.ErrorIs(t, err, syscall.EXDEV)
-			requireFileContent(t, src, "from trash")
-			assert.NoFileExists(t, filepath.Join(dir, "restored.txt"))
 		})
 	}
 }
@@ -725,15 +404,11 @@ func TestRoot_NoReplace_ADestinationThatIsASymlinkIsNeverFollowed(t *testing.T) 
 			dst := filepath.Join(dir, "dst")
 			require.NoError(t, os.Symlink(outsideFile, dst))
 			require.NoError(t, os.WriteFile(filepath.Join(dir, "src.txt"), []byte("moving"), 0o600))
-			trashed := filepath.Join(t.TempDir(), "item")
-			require.NoError(t, os.WriteFile(trashed, []byte("from trash"), 0o600))
 
 			require.ErrorIs(t, root.RenameNoReplace("src.txt", "dst"), ErrTargetExists)
-			require.ErrorIs(t, root.MoveInNoReplace(trashed, "dst"), ErrTargetExists)
 
 			requireFileContent(t, outsideFile, "OUTSIDE")
 			requireFileContent(t, filepath.Join(dir, "src.txt"), "moving")
-			requireFileContent(t, trashed, "from trash")
 			info, err := os.Lstat(dst)
 			require.NoError(t, err)
 			assert.NotZero(t, info.Mode()&os.ModeSymlink, "the link is left as it was")
@@ -752,15 +427,11 @@ func TestRoot_NoReplace_AFIFOInPlaceOfAParentFolderFailsWithoutBlocking(t *testi
 	root, dir := openTestRoot(t)
 	require.NoError(t, syscall.Mkfifo(filepath.Join(dir, "fifo"), 0o600))
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "src.txt"), []byte("moving"), 0o600))
-	trashed := filepath.Join(t.TempDir(), "item")
-	require.NoError(t, os.WriteFile(trashed, []byte("from trash"), 0o600))
 	beneath := filepath.Join("fifo", "x")
 
 	require.ErrorIs(t, root.RenameNoReplace(beneath, "moved.txt"), ErrUnsafePath)
 	require.ErrorIs(t, root.RenameNoReplace("src.txt", beneath), ErrUnsafePath)
-	require.ErrorIs(t, root.MoveInNoReplace(trashed, beneath), ErrUnsafePath)
 	requireFileContent(t, filepath.Join(dir, "src.txt"), "moving")
-	requireFileContent(t, trashed, "from trash")
 }
 
 // Validates: R-6.4.8

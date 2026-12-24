@@ -88,7 +88,6 @@ measurements and analyses behind these rules are dated records in [research/](in
 
 - A changed but unsynced large file is hashed on every full scan.
 - The engine model is not fully deterministic.
-- The local trash has no size cap or location setting.
 - Behavior tested only locally, not live.
 - Slow tests nobody has profiled.
 - The R-6.1.1 memory target is not met: a quiet sync of 100,000 files peaks at 536 to 579 MB on

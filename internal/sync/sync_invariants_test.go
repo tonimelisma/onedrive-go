@@ -26,8 +26,8 @@ import (
 //
 //   - convergence: the local tree equals the OneDrive tree;
 //   - no loss: every file content either side held when the round began is
-//     still somewhere -- on either side, in OneDrive's recycle bin or version
-//     history, or in the local trash;
+//     still somewhere -- on either side, or in OneDrive's recycle bin or
+//     version history;
 //   - idempotence: one more pass changes nothing (it runs first, so the
 //     checks below also see the observation that follows the last
 //     mutation: local_state is observed truth, refreshed by a scan);
@@ -203,12 +203,9 @@ func assertNothingLost(t *testing.T, h *syncHarness, local map[string]string) bo
 	for _, content := range h.remote.retainedContents() {
 		kept[content] = true
 	}
-	for _, content := range harnessTrashContents(t, h.eng) {
-		kept[content] = true
-	}
 	ok := true
 	for _, content := range h.held {
-		ok = assert.True(t, kept[content], "invariant: no loss; %q is on neither side, in no recycle bin, version or trash", content) && ok
+		ok = assert.True(t, kept[content], "invariant: no loss; %q is on neither side, in no recycle bin or version", content) && ok
 	}
 
 	return ok
@@ -316,21 +313,6 @@ func harnessLocalTree(t *testing.T, syncRoot string) map[string]string {
 	t.Helper()
 
 	return readTreeContents(t, syncRoot, true)
-}
-
-// harnessTrashContents is every file content in the engine's local trash.
-func harnessTrashContents(t *testing.T, eng *testEngine) []string {
-	t.Helper()
-
-	if eng.upkeep.trash == nil {
-		return nil
-	}
-	var contents []string
-	for _, content := range readTreeContents(t, eng.upkeep.trash.Dir(), false) {
-		contents = append(contents, content)
-	}
-
-	return contents
 }
 
 func readTreeContents(t *testing.T, root string, withFolders bool) map[string]string {

@@ -17,7 +17,6 @@ import (
 
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
 	"github.com/tonimelisma/onedrive-go/internal/driveops"
-	"github.com/tonimelisma/onedrive-go/internal/localtrash"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncstoretest"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
@@ -538,91 +537,6 @@ func TestPostSyncHousekeeping_WarnsOncePerStreakWhenLeftoversCannotBeRemoved(t *
 			assert.Equal(t, 2, countLogLines(logs.String(), tc.warn), "a new streak is reported once more")
 		})
 	}
-}
-
-// Validates: R-6.6.30
-//
-// A trash purge that keeps failing must not stay Debug-only, hourly, forever,
-// while the trash grows without bound. It is one Warn per failure streak,
-// naming the trash directory, Debug on repeats, and the streak ends when a
-// purge succeeds.
-func TestPurgeExpiredTrash_WarnsOncePerFailureStreak(t *testing.T) {
-	t.Parallel()
-
-	trashPath := filepath.Join(t.TempDir(), "trash")
-	breakTrash := func() {
-		require.NoError(t, os.RemoveAll(trashPath))
-		require.NoError(t, os.WriteFile(trashPath, []byte("a file where the trash directory should be"), 0o600))
-	}
-	repairTrash := func() {
-		require.NoError(t, os.RemoveAll(trashPath))
-		require.NoError(t, os.MkdirAll(trashPath, 0o700))
-	}
-	breakTrash()
-
-	logBuf, logger := syncfixture.NewDebugLogBuffer()
-	h := &housekeeper{
-		trash:  localtrash.Open(trashPath, nil),
-		logger: logger,
-		now:    syncfixture.NewManualClock(time.Date(2026, 1, 15, 12, 0, 0, 0, time.UTC)).Now,
-	}
-
-	const warnLine = "Could not remove expired files from the sync trash"
-
-	h.purgeExpiredTrash(true)
-	h.purgeExpiredTrash(true)
-	assert.Equal(t, 1, countLogLines(logBuf.String(), warnLine), "one Warn per streak")
-	assert.Contains(t, logBuf.String(), "level=WARN")
-	assert.Contains(t, logBuf.String(), trashPath, "the Warn names the trash directory")
-	assert.Equal(t, 1, countLogLines(logBuf.String(), "still failing"))
-
-	repairTrash()
-	h.purgeExpiredTrash(true)
-	assert.Contains(t, logBuf.String(), "expired files can be removed from the sync trash again")
-	assert.Equal(t, 1, countLogLines(logBuf.String(), warnLine))
-
-	breakTrash()
-	h.purgeExpiredTrash(true)
-	assert.Equal(t, 2, countLogLines(logBuf.String(), warnLine), "a new streak is reported once more")
-}
-
-// A shortcut child that no longer runs leaves its trash to its parent drive:
-// the parent's purge expires the child trash's committed entries after the
-// retention like its own, and keeps the child's fresh ones.
-//
-// Validates: R-6.4.9, R-6.4.12
-func TestPurgeExpiredTrash_ExpiresTheEntriesOfTheDrivesShortcutChildren(t *testing.T) {
-	t.Parallel()
-
-	dataDir := t.TempDir()
-	parentDir := localtrash.DirForStatePath(filepath.Join(dataDir, "state_personal_user@example.com.db"))
-	childDir := localtrash.ChildDir(parentDir, filepath.Join(dataDir, "state_mount_child.db"))
-	now := time.Date(2026, 1, 15, 12, 0, 0, 0, time.UTC)
-	syncRoot := t.TempDir()
-	putTrashed := func(trash *localtrash.Trash, rel string) localtrash.Entry {
-		placement, err := trash.Reserve(syncRoot, rel, localtrash.ReasonReleased)
-		require.NoError(t, err)
-		require.NoError(t, os.WriteFile(placement.ItemPath, []byte(rel), 0o600))
-		entry, err := placement.Commit()
-		require.NoError(t, err)
-		return entry
-	}
-	expiredAt := func() time.Time { return now.Add(-localtrash.Retention - time.Hour) }
-	putTrashed(localtrash.Open(childDir, expiredAt), "expired.txt")
-	fresh := putTrashed(localtrash.Open(childDir, func() time.Time { return now }), "fresh.txt")
-
-	_, logger := syncfixture.NewDebugLogBuffer()
-	h := &housekeeper{
-		trash:  localtrash.Open(parentDir, func() time.Time { return now }),
-		logger: logger,
-		now:    func() time.Time { return now },
-	}
-	h.purgeExpiredTrash(true)
-
-	entries, err := localtrash.Open(childDir, nil).List()
-	require.NoError(t, err)
-	require.Len(t, entries, 1, "only the expired entry of the child's trash is removed")
-	assert.Equal(t, fresh.ID, entries[0].ID)
 }
 
 // downloadThatBreaksHalfway is a download the connection drops.

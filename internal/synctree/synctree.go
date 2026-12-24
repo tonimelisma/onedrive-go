@@ -124,11 +124,6 @@ func (h *osRootHandle) Close() error {
 // through the root plus a base name, rather than an absolute path: an
 // absolute path carries no containment, so accepting one here would let a
 // future call site reintroduce the escape this boundary exists to prevent.
-//
-// A place outside the root (the trash entry a file is taken or copied out to,
-// the folder a restored file comes from) reaches the hooks as its folder's
-// descriptor plus a base name too, the folder opened once and checked to lie
-// outside the root by what it is.
 type rootOps struct {
 	openRoot func(dir string) (rootHandle, error)
 	remove   func(root rootHandle, name string) error
@@ -136,10 +131,10 @@ type rootOps struct {
 	rename   func(root rootHandle, oldname, newname string) error
 	// renameExclusive, link, unlink and renameAt are the descriptor calls of
 	// a no-replace rename and its fallbacks (rename_noreplace_unix.go), and
-	// of a detach's set-aside and move out, a preserve's link, and the
-	// put-back of a set-aside file (detach_unix.go); seams so tests can model
+	// of a verified removal's set-aside, unlink and put-back
+	// (detach_unix.go); seams so tests can model
 	// a system without the no-replace flag, a filesystem without hard links,
-	// a move or link across filesystems, a write that lands right after a
+	// a write that lands right after a
 	// rename, a source that cannot be removed, or a destination taken
 	// between the check and the plain rename. renameExclusive reports refused
 	// when the flag is not offered.
@@ -156,12 +151,6 @@ type rootOps struct {
 	// without extended attributes.
 	getRootMark func(dir *os.File) (string, error)
 	setRootMark func(dir *os.File, token string) error
-	// syncDirFile flushes a folder already open: the destination folder of
-	// MoveInNoReplace's exclusive copy (rename_noreplace_unix.go), and the
-	// folder outside the root a detached file is copied into
-	// (detach_unix.go); a seam because an fsync has no observable effect to
-	// test.
-	syncDirFile func(dir *os.File) error
 }
 
 func defaultRootOps() rootOps {
@@ -193,7 +182,6 @@ func defaultRootOps() rootOps {
 		lstatEntry:      lstatEntryAt,
 		getRootMark:     getRootMarkXattr,
 		setRootMark:     setRootMarkXattr,
-		syncDirFile:     (*os.File).Sync,
 	}
 }
 

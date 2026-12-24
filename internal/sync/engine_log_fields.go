@@ -83,9 +83,6 @@ func plannedActionReasonFields(action *syncdomain.Action) []any {
 	if action.DeleteConfirmed {
 		fields = append(fields, slog.Bool("delete_confirmed", true))
 	}
-	if action.ReleasesSharedFolder {
-		fields = append(fields, slog.Bool("releases_shared_folder", true))
-	}
 	view := action.View
 	if view == nil {
 		return fields

@@ -186,7 +186,7 @@ func loggedTransfersAndDeletes(t *testing.T) []loggedAction {
 			prepare: localFile(t, "synced"),
 			started: map[string]string{"action": "local_delete", "planned_sides": "baseline"},
 			ended:   map[string]string{"item_id": "item1"},
-			did:     "kept local file in the trash",
+			did:     "deleted local file",
 		},
 		{
 			name: "remote delete",

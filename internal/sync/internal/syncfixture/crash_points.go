@@ -44,11 +44,11 @@ func AllCrashPoints() []string {
 		syncdomain.CrashPointUploadCreatedUnrecorded,
 		syncdomain.CrashPointUploadRemoteDone,
 		syncdomain.CrashPointDownloadRenamed,
-		syncdomain.CrashPointLocalDeleteTrashed,
+		syncdomain.CrashPointLocalDeleteDone,
 		syncdomain.CrashPointRemoteDeleteDone,
 		syncdomain.CrashPointCommitObservation,
 		syncdomain.CrashPointCommitOutcome,
-		syncdomain.CrashPointLocalMoveDestinationTrashed,
+		syncdomain.CrashPointLocalMoveDestinationRemoved,
 	}
 }
 

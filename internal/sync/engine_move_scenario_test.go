@@ -1195,7 +1195,7 @@ func TestRunOnce_RemoteDeleteOfALocallyRecreatedEmptyFolderIsApplied(t *testing.
 // OneDrive deleted folder X while the user restored X locally from a copy:
 // the same bytes, new inodes and new mtimes. Identity is a pairing hint,
 // never a change signal, so nothing under X changed locally and
-// OneDrive's delete is accepted: the restored copies go to the local trash.
+// OneDrive's delete is accepted: the restored copies are deleted.
 // The planner and the executor must agree on that. The planner read the
 // files as unchanged but the re-created folder as a new entry, re-created it
 // online and left it empty; with the folder read as unchanged too, the
@@ -1219,7 +1219,6 @@ func TestRunOnce_RemoteFolderDeleteAcceptsAContentIdenticalLocalRestore(t *testi
 
 	assert.NoDirExists(t, filepath.Join(h.syncRoot, "X"), "OneDrive's delete is accepted")
 	assert.NotContains(t, remote.tree(), "X", "the folder is not re-created online")
-	assert.Contains(t, harnessTrashContents(t, h.eng), "A\n", "the restored copy is kept in the local trash")
 	assertSyncInvariants(t, h)
 }
 

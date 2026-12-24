@@ -523,7 +523,6 @@ func addRootSubcommands(cmd *cobra.Command) {
 		newPauseCmd(), newResumeCmd(),
 		newMvCmd(), newCpCmd(),
 		newRecycleBinCmd(),
-		newTrashCmd(),
 	)
 }
 
@@ -632,7 +631,7 @@ func unknownSubcommandError(cmd *cobra.Command) error {
 // markUsageErrors makes flag-parsing and argument-count failures of every
 // command a usageError. A command that declares no argument rule takes none:
 // cobra would accept and ignore them, and `resume <drive>` would resume every
-// drive. A group (`drive`, `trash`) runs nothing, so cobra answers a
+// drive. A group (`drive`) runs nothing, so cobra answers a
 // subcommand it does not have with the group's help and success; its help is
 // held back here and unknownSubcommandError reports the mistake.
 func markUsageErrors(root *cobra.Command) {
