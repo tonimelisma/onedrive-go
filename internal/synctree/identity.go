@@ -1,10 +1,13 @@
 package synctree
 
 import (
+	"errors"
 	"fmt"
 	"io/fs"
 	"os"
 	"syscall"
+
+	"github.com/tonimelisma/onedrive-go/internal/localpath"
 )
 
 // FileIdentity is a platform filesystem identity for a directory entry under a
@@ -117,4 +120,50 @@ func (r *Root) IdentityNoFollow(rel string) (FileIdentity, error) {
 	}
 
 	return identity, nil
+}
+
+// ErrRootReplaced reports that the folder at the sync folder's path is not the
+// one the tree is bound to (Root.BoundTo).
+var ErrRootReplaced = errors.New("another folder is at the sync folder's path")
+
+// BoundTo returns a Root over the same path that works only in the folder
+// identity names: an operation that finds another folder at the path changes
+// and reads nothing and fails with ErrRootReplaced. The folder is checked on
+// the descriptor the operation then goes through, so no rename of the path can
+// come between the two.
+func (r *Root) BoundTo(identity FileIdentity) *Root {
+	ops := r.ops
+	open := ops.openRoot
+	ops.openRoot = func(dir string) (rootHandle, error) {
+		handle, err := open(dir)
+		if err != nil {
+			return nil, err
+		}
+		if err := requireRootIdentity(handle, identity); err != nil {
+			return nil, localpath.JoinOnOneLine(err, handle.Close())
+		}
+
+		return handle, nil
+	}
+
+	return &Root{dir: r.dir, ops: ops}
+}
+
+func requireRootIdentity(handle rootHandle, identity FileIdentity) error {
+	dir, err := handle.Open(".")
+	if err != nil {
+		return fmt.Errorf("opening the sync folder to identify it: %w", err)
+	}
+	defer dir.Close() //nolint:errcheck // read-only descriptor; nothing to flush
+
+	info, err := dir.Stat()
+	if err != nil {
+		return fmt.Errorf("identifying the sync folder: %w", err)
+	}
+	found, ok := IdentityFromFileInfo(withDescriptorBirthTime(info, dir))
+	if !ok || !SameIdentity(identity, found) {
+		return ErrRootReplaced
+	}
+
+	return nil
 }
