@@ -167,6 +167,7 @@ func runOnceScenarios() []func(*testing.T) {
 		TestRunOnce_ADrivesOwnFilesNeverLandInARenamedSharedFolder,
 		TestRunOnce_AMoveHereWinsOverACaseOnlyRenameOnOneDrive,
 		TestRunOnce_AConflictCopyIsNoRenameWhenTheDownloadAfterItFails,
+		TestRunOnce_ADeleteBelowAFolderMovedOnBothSidesIsNotUndone,
 		TestRunOnce_AFolderDeletedBelowAMovedFolderStaysWhileTheOtherSideUsesIt,
 		TestRunOnce_AFileSwappedIntoADeletedFolderDoesNotStopTheDrive,
 		TestRunOnce_OneNewNameOfAHardLinkedFileIsTheRenameOfOneItem,
