@@ -1,6 +1,9 @@
 package sync
 
 import (
+	"context"
+	"errors"
+	"io"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -388,4 +391,63 @@ func TestRunOnce_UploadOnlyFolderCreateOntoADifferentlySpelledRemoteNameIsADurab
 	require.NoError(t, err)
 	assert.Len(t, remote.folderCreates, creates, "held with backoff, not retried as is on the next pass")
 	assert.Zero(t, report.Failed+report.Succeeded, "nothing ran while the collision stands: %+v", report)
+}
+
+// Validates: R-2.4.20, R-2.4.23
+//
+// OneDrive is asked whether an upload whose answer was lost made its file. That
+// it did not says nothing about any other item: a file made anew online at the
+// name of a synced one, in a sync that OneDrive did not answer about the old
+// file, still comes, though the change list names it only once.
+func TestRunOnce_ALostCreateThatMadeNothingLeavesAFileMadeOnlineMeanwhile(t *testing.T) {
+	t.Parallel()
+
+	remote := newMoveScenarioRemote(driveid.New(syncfixture.EngineTestDriveID))
+	remote.addFile(t, "item-old", "root", "theirs.txt", "old\n")
+	client := remote.client(t)
+	var loseCreates, loseReads atomic.Bool
+	uploadCreating, getItem := client.UploadCreatingFn, client.GetItemFn
+	client.UploadCreatingFn = func(
+		ctx context.Context, parentID, name string, content io.ReaderAt, size int64, onCreated graph.CreatedFunc,
+	) (*graph.Item, error) {
+		if loseCreates.Load() {
+			return nil, scenarioCreateAnswerLost(name)
+		}
+
+		return uploadCreating(ctx, parentID, name, content, size, onCreated)
+	}
+	client.GetItemFn = func(ctx context.Context, driveID driveid.ID, itemID string) (*graph.Item, error) {
+		if loseReads.Load() && itemID == "item-old" {
+			return nil, errors.New(scenarioConnectionReset)
+		}
+
+		return getItem(ctx, driveID, itemID)
+	}
+	clock := syncfixture.NewManualClock(time.Date(2026, 4, 29, 9, 0, 0, 0, time.UTC))
+	eng, syncRoot := newTestEngineInDirWith(t, t.Context(), client, t.TempDir(), func(inputs *engineInputs) { inputs.hooks.clock = clock })
+	installManualClockForTestEngine(eng, clock)
+	pass := func() {
+		t.Helper()
+		clock.Advance(time.Minute)
+		_, err := eng.RunOnce(t.Context(), syncdomain.SyncBidirectional, RunOptions{})
+		require.NoError(t, err)
+	}
+	pass()
+	syncfixture.WriteLocalFile(t, syncRoot, "mine.txt", "mine\n")
+	loseCreates.Store(true)
+	pass()
+	loseCreates.Store(false)
+
+	remote.deleteAt(t, "theirs.txt")
+	remote.addFile(t, "item-anew", "root", "theirs.txt", "made anew\n")
+	loseReads.Store(true)
+	pass()
+	loseReads.Store(false)
+	pass()
+	pass()
+
+	want := map[string]string{"mine.txt": "mine\n", "theirs.txt": "made anew\n"}
+	assert.Equal(t, want, remote.tree())
+	assert.Equal(t, want, harnessLocalTree(t, syncRoot))
+	assert.Equal(t, 1, remote.fullDeltaCount(), "no full listing was needed")
 }
