@@ -13,6 +13,7 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncstoretest"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
+	"github.com/tonimelisma/onedrive-go/internal/sync/syncstore"
 	"github.com/tonimelisma/onedrive-go/internal/synctest"
 	"github.com/tonimelisma/onedrive-go/internal/synctree"
 )
@@ -74,6 +75,48 @@ func TestSteps_WhatMovedIntoAFolderThatCannotBeReadIsNotDeleted(t *testing.T) {
 			assert.Len(t, remote.tree(), len(before), "nothing is uploaded twice")
 		})
 	}
+}
+
+// Validates: R-2.4.12, R-2.10.4
+//
+// One folder that cannot be read keeps the deletes here back, and status can
+// say how many. What is in that folder is not missing.
+func TestSteps_AnUnreadableFolderSaysHowManyDeletesWait(t *testing.T) {
+	t.Parallel()
+	if os.Geteuid() == 0 {
+		t.Skip("needs a user permissions apply to")
+	}
+	remote := sightRemote(t)
+	eng, root := newTestEngine(t, remote.client(t))
+	runScenarioPass(t, eng)
+	waiting := func(because bool) int {
+		snapshot, err := eng.store.ReadDriveStatusSnapshot(t.Context())
+		require.NoError(t, err)
+		groups := syncstore.ProjectStoredConditionGroups(&snapshot.DriveConditions)
+		assert.Equal(t, because, len(groups) == 1 && groups[0].Hides)
+
+		return snapshot.WaitingDeletes
+	}
+	assert.Zero(t, waiting(false))
+	docs := filepath.Join(root, "docs")
+	require.NoError(t, os.Chmod(docs, 0o000))
+	t.Cleanup(func() { assert.NoError(t, os.Chmod(docs, 0o700)) }) //nolint:gosec // a folder
+	run := func() {
+		_, err := eng.RunOnce(t.Context(), syncdomain.SyncBidirectional, RunOptions{})
+		require.NoError(t, err)
+	}
+	run()
+	assert.Zero(t, waiting(true), "nothing is missing")
+	require.NoError(t, os.Remove(filepath.Join(root, "a.txt")))
+	require.NoError(t, os.RemoveAll(filepath.Join(root, "m")))
+	run()
+	run()
+	assert.Equal(t, 3, waiting(true), "a.txt, m and m/b.txt")
+	assert.Empty(t, remote.deletes)
+	require.NoError(t, os.Chmod(docs, 0o700)) //nolint:gosec // a folder
+	runScenarioPass(t, eng)
+	assert.Zero(t, waiting(false))
+	assert.ElementsMatch(t, []string{"item-a", "item-m", "item-mb"}, remote.deletes)
 }
 
 // Validates: R-2.4.12

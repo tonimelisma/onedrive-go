@@ -24,6 +24,9 @@ type statusConditionJSON struct {
 	Scope         string   `json:"scope,omitempty"`
 	Count         int      `json:"count"`
 	Paths         []string `json:"paths,omitempty"`
+	// WaitingDeletes is how many items are missing here and kept on OneDrive
+	// because they may have been moved to where sync cannot see.
+	WaitingDeletes int `json:"waiting_deletes,omitempty"`
 }
 
 const (
@@ -81,6 +84,9 @@ func buildStatusConditionJSON(
 			Count:         group.Count,
 			Paths:         sampleStrings(group.Paths, verbose, examplesLimit),
 		})
+		if group.Hides { // the deletes wait for every such group
+			output[i].WaitingDeletes = snapshot.WaitingDeletes
+		}
 	}
 
 	sortStatusConditions(output)

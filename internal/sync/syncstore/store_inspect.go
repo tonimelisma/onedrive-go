@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"time"
 
+	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncdecide"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncshortcut"
 )
@@ -125,6 +126,10 @@ type DriveStatusSnapshot struct {
 	// reset-sync-state`. Zero drift in such a store means nothing is known,
 	// not that everything is up to date (R-6.6.25).
 	NeverSynced bool
+	// WaitingDeletes is how many items are missing here and kept on OneDrive
+	// because they may have been moved to where sync could not see
+	// (syncdecide.Held.Hidden).
+	WaitingDeletes int
 }
 
 // DriveConditions is what keeps a drive's items from syncing. Its rows are as
@@ -394,6 +399,9 @@ func (i *storeInspector) readAtOneMoment(ctx context.Context, read func(sqlTxRun
 	return read(tx)
 }
 
+// sqlCountWaitingDeletes counts the items DriveStatusSnapshot.WaitingDeletes speaks of.
+const sqlCountWaitingDeletes = `SELECT COUNT(*) FROM items WHERE agreed = 1 AND l_presence = ? AND l_hidden = 1 AND r_presence = ?`
+
 // sqlCountSyncedFiles counts the files the synced state records as synced.
 const sqlCountSyncedFiles = `SELECT COUNT(*) FROM synced WHERE item_type = 'file'`
 
@@ -423,6 +431,10 @@ func readDriveStatusCounts(ctx context.Context, runner sqlTxRunner, filter syncd
 	snapshot.LocalDriftItems, err = readCount(ctx, runner, sqlCountLocalDriftItems)
 	if err != nil {
 		return DriveStatusSnapshot{}, fmt.Errorf("read drive status local drift count: %w", err)
+	}
+	snapshot.WaitingDeletes, err = readCount(ctx, runner, sqlCountWaitingDeletes, syncdecide.Has, syncdecide.Has)
+	if err != nil {
+		return DriveStatusSnapshot{}, fmt.Errorf("read drive status waiting deletes: %w", err)
 	}
 
 	return snapshot, nil
@@ -476,9 +488,9 @@ func (i *storeInspector) ReadShortcutRootStatusSnapshot(
 	return syncshortcut.ShortcutRootStatusViewsFromRecords(records, namespaceID, parentSyncRoot), nil
 }
 
-func readCount(ctx context.Context, runner sqlTxRunner, query string) (int, error) {
+func readCount(ctx context.Context, runner sqlTxRunner, query string, args ...any) (int, error) {
 	var count int
-	if err := runner.QueryRowContext(ctx, query).Scan(&count); err != nil {
+	if err := runner.QueryRowContext(ctx, query, args...).Scan(&count); err != nil {
 		return 0, fmt.Errorf("scan count query: %w", err)
 	}
 

@@ -90,7 +90,9 @@ out.
    before. A look that could not see into a folder is no evidence that something
    is not in it, however long the folder has been unreadable and whoever made
    the item. So one unreadable folder keeps every delete here back until it can
-   be read or leaves the synced tree; `status` names the folder
+   be read or leaves the synced tree; `status` names the folder and says how many
+   items wait (`DriveStatusSnapshot.WaitingDeletes`,
+   `TestSteps_AnUnreadableFolderSaysHowManyDeletesWait`)
    (`TestRecognize_WhatWentOutOfSightIsNotGone`,
    `TestSteps_WhatMovedIntoAFolderLongUnreadableIsNotDeleted`). What the scan
    did see and sync does not take, as a name OneDrive refuses, a file that is

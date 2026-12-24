@@ -44,6 +44,7 @@ func TestProjectStoredConditionGroups_MergesDurableAuthorities(t *testing.T) {
 		ConditionType: syncdomain.IssueInvalidFilename,
 		Count:         1,
 		Paths:         []string{"/bad:name.txt"},
+		Hides:         true,
 	}, groups[1])
 }
 

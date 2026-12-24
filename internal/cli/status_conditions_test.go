@@ -320,6 +320,44 @@ func TestPrintIssueSection_RendersScopePathsAndNext(t *testing.T) {
 	)
 }
 
+// Validates: R-2.10.4
+func TestPrintIssueSection_SaysHowManyDeletesWait(t *testing.T) {
+	t.Parallel()
+
+	var buf bytes.Buffer
+	require.NoError(t, printIssueSection(&buf, "", []statusConditionJSON{
+		{Title: "Local read blocked", Count: 1, Paths: []string{"docs"}, WaitingDeletes: 2},
+	}))
+	assert.Equal(t, ""+
+		"Local read blocked: 1 item\n"+
+		"  Missing here and kept on OneDrive until this is fixed: 2 items that may have been moved there\n"+
+		"\n"+
+		"  docs\n",
+		buf.String(),
+	)
+}
+
+// Validates: R-2.10.4
+func TestBuildStatusConditionJSON_OnlyWhatHidesSomethingHasWaitingDeletes(t *testing.T) {
+	t.Parallel()
+
+	waiting := map[string]int{}
+	for _, condition := range buildStatusConditionJSON(&syncstore.DriveStatusSnapshot{
+		WaitingDeletes: 2,
+		DriveConditions: syncstore.DriveConditions{
+			ObservationIssues: []syncdomain.ObservationIssueRow{
+				{Path: "docs", IssueType: syncdomain.IssueLocalReadDenied, ScopeKey: syncdomain.SKPermLocalRead("docs")},
+			},
+			HeldDeletes: []syncstore.HeldDeleteRow{{Path: "a", Side: "remote", ItemType: syncdomain.ItemTypeFile, Item: 1}},
+		},
+	}, statusStoreRootDrive, false, defaultVisiblePaths) {
+		waiting[condition.ConditionType] = condition.WaitingDeletes
+	}
+	assert.Equal(t, map[string]int{
+		string(syncdomain.IssueLocalReadDenied): 2, string(syncdomain.IssueDeletesHeld): 0,
+	}, waiting)
+}
+
 func TestPrintDriveSyncSections_WritesHeadingAndConditions(t *testing.T) {
 	t.Parallel()
 

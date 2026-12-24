@@ -92,7 +92,9 @@ reworded. A folder OneDrive refused to read at the top of what a drive or a
 shared folder syncs is `remote_root_not_found` when OneDrive answered "not
 found" and `remote_read_denied` when it answered "forbidden". `paths` is
 sampled like the text output (`examples_limit` gives the sample size); add
-`--verbose` for every path. The shape is the same with or without `--drive`.
+`--verbose` for every path. An issue that hides what is here, such as a folder
+sync cannot read, has `waiting_deletes` when items are missing elsewhere: how
+many of them sync keeps on OneDrive because they may have been moved there. The shape is the same with or without `--drive`.
 
 ### `sync --json` event lines
 
