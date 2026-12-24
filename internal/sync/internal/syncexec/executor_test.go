@@ -2774,12 +2774,12 @@ func TestConflictCopyPath_LongNameStaysWithinLocalLimit(t *testing.T) {
 	ts := time.Date(2026, 1, 15, 12, 30, 45, 0, time.UTC)
 	name := strings.Repeat("w", 246) + ".txt" // 250 bytes
 	result := filepath.Base(conflictCopyPath("/sync/root/"+name, ts))
-	assert.LessOrEqual(t, len(result), maxLocalNameBytes)
+	assert.LessOrEqual(t, len(result), syncdomain.MaxLocalNameBytes)
 	assert.True(t, strings.HasSuffix(result, ".conflict-20260115-123045.txt"), result)
 
 	multibyte := strings.Repeat("日", 80) + ".md" // 243 bytes
 	result = filepath.Base(conflictCopyPath("/sync/root/"+multibyte, ts))
-	assert.LessOrEqual(t, len(result), maxLocalNameBytes)
+	assert.LessOrEqual(t, len(result), syncdomain.MaxLocalNameBytes)
 	assert.True(t, utf8.ValidString(result))
 }
 

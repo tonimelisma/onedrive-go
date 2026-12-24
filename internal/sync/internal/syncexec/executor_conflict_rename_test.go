@@ -280,7 +280,7 @@ func TestExecutor_ConflictCopy_EveryNameTakenSaysHowManyAndWhichSecond(t *testin
 	o := e.ExecuteConflictCopy(t.Context(), conflictCopyAction("a.txt"))
 	syncfixture.RequireOutcomeFailure(t, &o)
 	require.ErrorContains(t, o.Error, fmt.Sprintf("all %d names", conflictCopyAttempts))
-	require.ErrorContains(t, o.Error, conflictCopyClock().Format(conflictCopyStampLayout))
+	require.ErrorContains(t, o.Error, conflictCopyClock().Format(syncdomain.ConflictStampLayout))
 	requireExecFileContent(t, syncRoot, "a.txt", "local edit")
 	assert.Len(t, conflictCopyNames(t, syncRoot), conflictCopyAttempts)
 }

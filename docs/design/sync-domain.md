@@ -48,8 +48,8 @@ decision over every member of `IssueType` or `ConditionKey`
 enum and its completeness test; the two retry-work key derivations
 (`RetryWorkKeyForAction`, `RetryWorkKeyForCompletion`) must agree, so they
 share one helper here; values the tests of several families build
-(`MutationFromActionOutcome`) or the e2e suite reads (`ConflictStemExt`) stay
-where every one can import them; and the names of what a Graph failure means
+(`MutationFromActionOutcome`) or the e2e suite reads (`ConflictStemExt`) and the names both planners' ways
+give a conflict copy (`ConflictName`) stay where every one can import them; and the names of what a Graph failure means
 (`ServerAnswer`) are read by the engine, the scheduler and the completion
 record. Reading that meaning off an error is not the vocabulary's: the
 executor, the package that talks to Graph, reads it once when it builds a
