@@ -220,6 +220,7 @@ func TestPhase0_RunWatch_BootstrapQuiescesWithFutureHeldRetryWork(t *testing.T) 
 	syncfixture.WriteLocalFile(t, syncRoot, "retry-later.txt", "retry me later")
 	now := eng.nowFunc()
 	require.NoError(t, eng.baseline.UpsertRetryWorkForTest(t.Context(), &syncdomain.RetryWorkRow{
+		Item:         numberedItem(t, 1),
 		Path:         "retry-later.txt",
 		ActionType:   syncdomain.ActionUpload,
 		AttemptCount: 1,

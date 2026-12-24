@@ -98,6 +98,7 @@ type LocalStateRow struct {
 
 // RetryWorkRow represents a row from the retry_work table.
 type RetryWorkRow struct {
+	Item         int64 // the item of the work in a store by item, 0 otherwise
 	Path         string
 	OldPath      string
 	ActionType   ActionType
@@ -187,5 +188,5 @@ func localFileIdentity(device, inode uint64, birthTime int64, known bool) (synct
 
 // WorkKey derives the domain identity of the work this persisted row records.
 func (row RetryWorkRow) WorkKey() RetryWorkKey {
-	return retryWorkKey(row.Path, row.OldPath, row.ActionType)
+	return retryWorkKey(row.Item, row.Path, row.OldPath, row.ActionType)
 }

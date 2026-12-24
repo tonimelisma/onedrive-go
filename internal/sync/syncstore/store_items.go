@@ -62,6 +62,47 @@ CREATE TABLE remote_tree (
 );
 CREATE INDEX idx_remote_tree_place ON remote_tree(parent_id, name);
 
+-- Folders kept here though OneDrive's side is gone, for what sync ignores in them.
+DROP TABLE kept_local_folders;
+CREATE TABLE kept_local_folders (item INTEGER PRIMARY KEY);
+
+-- The deletes the last plan held, with what the user is shown of each and confirms.
+DROP TABLE held_deletes;
+CREATE TABLE held_deletes (
+    item      INTEGER NOT NULL CHECK(item > 0),
+    side      TEXT    NOT NULL CHECK(side IN ('local', 'remote')),
+    path      TEXT    NOT NULL,
+    reason    TEXT    NOT NULL DEFAULT '',
+    item_type TEXT    NOT NULL DEFAULT 'file',
+    item_id   TEXT    NOT NULL DEFAULT '',
+    PRIMARY KEY (item, side)
+);
+
+-- path and old_path are where the work was at its last attempt or plan. Work
+-- that names no item, which no plan by item has, is told apart by them.
+DROP TABLE retry_work;
+CREATE TABLE retry_work (
+    item              INTEGER NOT NULL DEFAULT 0,
+    action_type       TEXT    NOT NULL,
+    path              TEXT    NOT NULL CHECK(path <> ''),
+    old_path          TEXT    NOT NULL DEFAULT '',
+    scope_key         TEXT    NOT NULL DEFAULT '',
+    blocked           INTEGER NOT NULL DEFAULT 0 CHECK(blocked IN (0, 1)),
+    attempt_count     INTEGER NOT NULL CHECK(attempt_count > 0),
+    next_retry_at     INTEGER NOT NULL DEFAULT 0,
+    condition_type    TEXT    NOT NULL DEFAULT '',
+    blocked_scope_key TEXT    REFERENCES block_scopes(scope_key),
+    CHECK(blocked = 0 OR scope_key <> ''),
+    CHECK((blocked = 1) = (next_retry_at = 0)),
+    CHECK(blocked_scope_key IS NULL OR (blocked = 1 AND blocked_scope_key = scope_key))
+);
+CREATE UNIQUE INDEX idx_retry_work_item ON retry_work(item, action_type) WHERE item <> 0;
+CREATE UNIQUE INDEX idx_retry_work_place ON retry_work(path, old_path, action_type) WHERE item = 0;
+CREATE INDEX idx_retry_work_scope_key ON retry_work(scope_key);
+CREATE INDEX idx_retry_work_blocked_scope_key ON retry_work(blocked_scope_key);
+CREATE INDEX idx_retry_work_blocked ON retry_work(blocked);
+CREATE INDEX idx_retry_work_retrying ON retry_work(attempt_count) WHERE blocked = 0 AND attempt_count >= 3;
+
 CREATE VIEW baseline AS
     WITH RECURSIVE placed(key, path) AS (
         SELECT 0, ''

@@ -781,14 +781,14 @@ func (flow *engineFlow) planCurrentActions(
 
 func retryWorkKeysForActions(actions []syncdomain.Action) []syncdomain.RetryWorkKey {
 	keys := make([]syncdomain.RetryWorkKey, 0, len(actions))
-	seen := make(map[syncdomain.RetryWorkKey]struct{}, len(actions))
+	seen := make(map[syncdomain.RetryWorkID]struct{}, len(actions))
 
 	for i := range actions {
 		key := syncdomain.RetryWorkKeyForAction(&actions[i])
-		if _, ok := seen[key]; ok {
+		if _, ok := seen[key.ID()]; ok {
 			continue
 		}
-		seen[key] = struct{}{}
+		seen[key.ID()] = struct{}{}
 		keys = append(keys, key)
 	}
 

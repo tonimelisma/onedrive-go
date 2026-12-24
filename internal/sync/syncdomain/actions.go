@@ -72,6 +72,7 @@ func IsPublicationOnlyActionType(actionType ActionType) bool {
 // Action is an instruction for the executor, produced by the planner.
 type Action struct {
 	Type                      ActionType
+	Item                      int64 // the item it is about in a plan by item, 0 otherwise
 	DriveID                   driveid.ID
 	ItemID                    string
 	Path                      string           // canonical path (destination for moves)

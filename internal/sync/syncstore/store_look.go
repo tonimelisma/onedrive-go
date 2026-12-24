@@ -494,14 +494,22 @@ func (l *lookReader) addUnseen(side syncdecide.Side, refs map[string]string, alo
 // keepFolders shows, in each folder that stayed for what sync ignores in it,
 // one thing sync leaves alone. The scan does not list what it ignores.
 func (l *lookReader) keepFolders(ctx context.Context) error {
-	kept, err := collectRows(ctx, l.tx, `SELECT path FROM kept_local_folders`, nil,
-		scanOne[string])
+	kept, err := collectRows(ctx, l.tx, `SELECT item FROM kept_local_folders`, nil, scanOne[syncdecide.Key])
 	if err != nil {
 		return err
 	}
 	here := &l.look[syncdecide.Here]
-	for _, path := range kept {
-		if slices.ContainsFunc(here.Entries, func(e syncdecide.Entry) bool { return e.Ref == path }) {
+	for _, key := range kept {
+		x := l.byKey[key]
+		if x == nil || x.Sides[syncdecide.Here].Presence != syncdecide.Has {
+			continue
+		}
+		folder := &x.Sides[syncdecide.Here].Facts
+		at := slices.IndexFunc(here.Entries, func(e syncdecide.Entry) bool {
+			return e.Type == syncdomain.ItemTypeFolder && e.Facts.HasIdentity && e.Facts.Identity == folder.Identity
+		})
+		if at >= 0 {
+			path := here.Entries[at].Ref
 			here.Entries = append(here.Entries, syncdecide.Entry{
 				Ref: "ignored:" + path, Parent: path, Name: "ignored:", Type: syncdomain.ItemTypeFile, LeftAlone: true,
 			})

@@ -357,3 +357,15 @@ func plannedActions(t *testing.T, runtime *runtimePlan) []syncdomain.Action {
 
 	return actions
 }
+
+// numberedItem is the key a store by item gives the nth item it takes in, and
+// 0 in a store that has no items.
+func numberedItem(t *testing.T, n int64) int64 {
+	t.Helper()
+
+	if byItemInTests(t) {
+		return n
+	}
+
+	return 0
+}

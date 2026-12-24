@@ -131,7 +131,7 @@ func TestEngineFlow_ResolveWithoutStoreRow_ClearsTheCachedRow(t *testing.T) {
 	ta := rt.sched.AddForTest(&syncdomain.Action{Type: syncdomain.ActionUpload, Path: "gone.txt", DriveID: eng.driveID}, 1, nil)
 	require.NotNil(t, ta)
 	work := syncdomain.RetryWorkKeyForAction(&ta.Action)
-	rt.retryWork.rows[work] = *syncfixture.TestDelayedRetryWorkRow(work.Path, "", syncdomain.ActionUpload, 1, syncdomain.StoredTimeNano(eng.nowFunc().Add(time.Minute)))
+	rt.retryWork.rows[work.ID()] = *syncfixture.TestDelayedRetryWorkRow(work.Path, "", syncdomain.ActionUpload, 1, syncdomain.StoredTimeNano(eng.nowFunc().Add(time.Minute)))
 	rt.sched.Hold(ta, syncsched.HeldRetry, syncdomain.ScopeKey{}, eng.nowFunc().Add(time.Minute))
 
 	require.NoError(t, rt.resolveRetryWorkAndLogResolution(ctx, work, retryResolutionSourceActionSuperseded))

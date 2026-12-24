@@ -201,23 +201,22 @@ func (s *SyncStore) commitStepTx(ctx context.Context, tx sqlTxRunner, c *StepCom
 }
 
 // keepFolderTx records a folder that could not go. The item stays, gone from
-// OneDrive alone, and the folder is remembered as holding something ignored.
+// OneDrive alone, and the folder is remembered as holding something ignored. A
+// folder without an identity cannot be told from a new one, so it is not.
 func keepFolderTx(ctx context.Context, tx sqlTxRunner, item *syncdecide.Item) error {
 	held := &item.Sides[syncdecide.Here]
 	held.Begun = nil
-	path, _, err := sidePathTx(ctx, tx, syncdecide.Here, held.On())
-	if err != nil {
-		return err
-	}
 	if err := saveItemTx(ctx, tx, item); err != nil {
 		return err
 	}
-	identity := &held.Facts.Identity
+	if !held.Facts.HasIdentity {
+		return nil
+	}
+	if _, err := tx.ExecContext(ctx, `INSERT OR REPLACE INTO kept_local_folders (item) VALUES (?)`, item.Key); err != nil {
+		return fmt.Errorf("syncstore: remembering folder %d, which stayed here: %w", item.Key, err)
+	}
 
-	return recordKeptLocalFolderTx(ctx, tx, &syncdomain.BaselineMutation{
-		Path: path, LocalHasIdentity: held.Facts.HasIdentity,
-		LocalDevice: identity.Device, LocalInode: identity.Inode, LocalBirthTime: identity.BirthTime,
-	})
+	return nil
 }
 
 func recordTreeStepTx(ctx context.Context, tx sqlTxRunner, c *StepCommit) error {

@@ -136,7 +136,7 @@ func TestFault_ReadFailureIsReturnedNotEmpty(t *testing.T) {
 
 	store, fault := newFaultStore(t)
 	ctx := t.Context()
-	require.NoError(t, store.ReplaceHeldDeletes(ctx, []syncdomain.HeldDelete{{Path: "x.txt", Side: syncdomain.DeleteSafetySideRemote, Reason: syncdomain.DeleteSafetyReasonTooMany, ItemType: syncdomain.ItemTypeFile}}))
+	require.NoError(t, store.ReplaceHeldDeletes(ctx, []syncdomain.HeldDelete{{Path: "x.txt", Side: syncdomain.DeleteSafetySideRemote, Reason: syncdomain.DeleteSafetyReasonTooMany, ItemType: syncdomain.ItemTypeFile, Item: 1}}))
 
 	fault.Arm("FROM held_deletes", syncfixture.ErrInjectedFault)
 	held, err := store.ListHeldDeletes(ctx)
@@ -161,7 +161,8 @@ func TestFault_RetryWorkPruneThatFailsMidwayDeletesNothing(t *testing.T) {
 		require.NoError(t, store.UpsertRetryWorkForTest(ctx, syncfixture.TestDelayedRetryWorkRow(path, "", syncdomain.ActionUpload, 1, 1)))
 	}
 
-	fault.ArmAfter(sqlDeleteRetryWorkByPathType, 1, syncfixture.ErrInjectedFault)
+	where, _ := whereRetryWork(syncfixture.TestRetryWorkKey("a.txt", "", syncdomain.ActionUpload))
+	fault.ArmAfter(`DELETE FROM retry_work`+where, 1, syncfixture.ErrInjectedFault)
 	_, err := store.PruneRetryWorkToCurrentActions(ctx, nil)
 	require.ErrorIs(t, err, syncfixture.ErrInjectedFault)
 	require.Equal(t, 1, fault.Fired(), "the second delete failed")

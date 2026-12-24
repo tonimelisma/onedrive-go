@@ -18,6 +18,7 @@ import (
 // read from. Tests build theirs through syncexec.CompletionForTest, which
 // reads them the same way.
 type ActionCompletion struct {
+	Item       int64 // Action.Item
 	Path       string
 	OldPath    string
 	DriveID    driveid.ID

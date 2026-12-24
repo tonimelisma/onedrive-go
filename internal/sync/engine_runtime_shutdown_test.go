@@ -449,7 +449,7 @@ func TestEngineFlow_AStoppingRunAsksOneDriveNothingForATrial(t *testing.T) {
 	setTestBlockScope(t, eng, &syncdomain.BlockScope{Key: scopeKey, NextTrialAt: eng.nowFunc()})
 	blocked := &syncdomain.RetryWorkRow{Path: trialPath, ActionType: syncdomain.ActionUpload, ScopeKey: scopeKey, Blocked: true, AttemptCount: 1}
 	require.NoError(t, eng.baseline.UpsertRetryWorkForTest(t.Context(), blocked))
-	flow.retryWork.rows[blocked.WorkKey()] = *blocked
+	flow.retryWork.rows[blocked.WorkKey().ID()] = *blocked
 	flow.sched.AddForTest(&syncdomain.Action{Type: syncdomain.ActionUpload, Path: trialPath, View: &syncdomain.PathView{Path: trialPath}}, 1, nil)
 	refused := *syncexec.CompletionForTest(&syncdomain.ActionCompletion{
 		ActionID: 1, Path: trialPath, ActionType: syncdomain.ActionUpload, RunEnded: true,
@@ -531,7 +531,7 @@ func TestEngineFlow_AStoppingRunProbesNoLocalFolderForATrial(t *testing.T) {
 	setTestBlockScope(t, eng, &syncdomain.BlockScope{Key: scopeKey, NextTrialAt: eng.nowFunc()})
 	blocked := &syncdomain.RetryWorkRow{Path: trialPath, ActionType: syncdomain.ActionDownload, ScopeKey: scopeKey, Blocked: true, AttemptCount: 1}
 	require.NoError(t, eng.baseline.UpsertRetryWorkForTest(t.Context(), blocked))
-	flow.retryWork.rows[blocked.WorkKey()] = *blocked
+	flow.retryWork.rows[blocked.WorkKey().ID()] = *blocked
 	flow.sched.AddForTest(&syncdomain.Action{Type: syncdomain.ActionDownload, Path: trialPath, View: &syncdomain.PathView{Path: trialPath}}, 1, nil)
 	refused := *syncexec.CompletionForTest(&syncdomain.ActionCompletion{
 		ActionID: 1, Path: trialPath, ActionType: syncdomain.ActionDownload, RunEnded: true,

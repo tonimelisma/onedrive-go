@@ -17,6 +17,7 @@ type HeldDeleteRow struct {
 	Reason   string
 	ItemType syncdomain.ItemType
 	ItemID   string
+	Item     int64 // the item held, for the engine of a store by item
 }
 
 // ReplaceHeldDeletes records the current plan's held deletes, replacing the
@@ -38,10 +39,14 @@ func (s *SyncStore) ReplaceHeldDeletes(ctx context.Context, held []syncdomain.He
 		return fmt.Errorf("syncstore: clearing held deletes: %w", err)
 	}
 	for i := range held {
-		if _, err = tx.ExecContext(ctx,
-			`INSERT OR REPLACE INTO held_deletes (path, side, reason, item_type, item_id) VALUES (?, ?, ?, ?, ?)`,
+		insert, args := `INSERT OR REPLACE INTO held_deletes (path, side, reason, item_type, item_id) VALUES (?, ?, ?, ?, ?)`, []any{
 			held[i].Path, string(held[i].Side), string(held[i].Reason), held[i].ItemType.String(), held[i].ItemID,
-		); err != nil {
+		}
+		if s.ByItem() {
+			insert = `INSERT INTO held_deletes (path, side, reason, item_type, item_id, item) VALUES (?, ?, ?, ?, ?, ?)`
+			args = append(args, held[i].Item)
+		}
+		if _, err = tx.ExecContext(ctx, insert, args...); err != nil {
 			return fmt.Errorf("syncstore: recording held delete %s: %w", held[i].Path, err)
 		}
 	}
@@ -58,9 +63,15 @@ func (s *SyncStore) ReplaceHeldDeletes(ctx context.Context, held []syncdomain.He
 	return nil
 }
 
+// QueryHeldDeleteRowsWithRunner reads the held set as status shows it, which
+// does without the items of a store by item.
 func QueryHeldDeleteRowsWithRunner(ctx context.Context, runner sqlTxRunner) ([]HeldDeleteRow, error) {
+	return queryHeldDeleteRows(ctx, runner, false)
+}
+
+func queryHeldDeleteRows(ctx context.Context, runner sqlTxRunner, byItem bool) ([]HeldDeleteRow, error) {
 	rows, err := runner.QueryContext(ctx,
-		`SELECT path, side, reason, item_type, item_id FROM held_deletes ORDER BY side, path`)
+		`SELECT path, side, reason, item_type, item_id, `+itemColumn(byItem)+` FROM held_deletes ORDER BY side, path`)
 	if err != nil {
 		return nil, fmt.Errorf("query held deletes: %w", err)
 	}
@@ -72,7 +83,7 @@ func QueryHeldDeleteRowsWithRunner(ctx context.Context, runner sqlTxRunner) ([]H
 			row      HeldDeleteRow
 			itemType string
 		)
-		if err := rows.Scan(&row.Path, &row.Side, &row.Reason, &itemType, &row.ItemID); err != nil {
+		if err := rows.Scan(&row.Path, &row.Side, &row.Reason, &itemType, &row.ItemID, &row.Item); err != nil {
 			return nil, fmt.Errorf("scan held delete: %w", err)
 		}
 		parsed, parseErr := syncdomain.ParseItemType(itemType)
@@ -92,7 +103,7 @@ func QueryHeldDeleteRowsWithRunner(ctx context.Context, runner sqlTxRunner) ([]H
 // ListHeldDeletes returns the recorded held set, the deletes a
 // `sync --confirm-deletes` pass may release.
 func (s *SyncStore) ListHeldDeletes(ctx context.Context) ([]syncdomain.HeldDelete, error) {
-	rows, err := QueryHeldDeleteRowsWithRunner(ctx, s.db)
+	rows, err := queryHeldDeleteRows(ctx, s.db, s.ByItem())
 	if err != nil {
 		return nil, err
 	}
@@ -112,6 +123,7 @@ func HeldDeletesFromRows(rows []HeldDeleteRow) []syncdomain.HeldDelete {
 			Reason:   syncdomain.DeleteSafetyReason(rows[i].Reason),
 			ItemType: rows[i].ItemType,
 			ItemID:   rows[i].ItemID,
+			Item:     rows[i].Item,
 		})
 	}
 	return held

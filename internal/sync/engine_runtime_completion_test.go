@@ -300,7 +300,7 @@ func TestEngineFlow_ProcessNormalDecision_SupersededRetiresSubtreeWithoutRetryOr
 		NextRetryAt:  eng.nowFunc().UnixNano(),
 	}
 	require.NoError(t, eng.baseline.UpsertRetryWorkForTest(t.Context(), &row))
-	flow.retryWork.rows[row.WorkKey()] = row
+	flow.retryWork.rows[row.WorkKey().ID()] = row
 
 	current := rt.sched.AddForTest(&syncdomain.Action{
 		Type:    syncdomain.ActionUpload,
@@ -662,7 +662,7 @@ func TestEngineFlow_ProcessTrialDecision_UnmatchedPermissionEvidenceFallsBackToR
 		AttemptCount: 1,
 	}
 	require.NoError(t, eng.baseline.UpsertRetryWorkForTest(t.Context(), blockedRow))
-	flow.retryWork.rows[blockedRow.WorkKey()] = *blockedRow
+	flow.retryWork.rows[blockedRow.WorkKey().ID()] = *blockedRow
 
 	current := rt.sched.AddForTest(&syncdomain.Action{
 		Type:    syncdomain.ActionUpload,
@@ -925,7 +925,7 @@ func TestEngineFlow_ProcessTrialDecision_SupersededClearsExactRetryAndDiscardsEm
 		AttemptCount: 1,
 	}
 	require.NoError(t, eng.baseline.UpsertRetryWorkForTest(t.Context(), &row))
-	flow.retryWork.rows[row.WorkKey()] = row
+	flow.retryWork.rows[row.WorkKey().ID()] = row
 
 	current := rt.sched.AddForTest(&syncdomain.Action{
 		Type:    syncdomain.ActionUpload,

@@ -1280,6 +1280,16 @@ reset guidance (R-2.5.5). An empty database gets all of it in one transaction.
   one device the items do not name, and misses the one they do, changes the
   number on the items: the sync folder itself has been proven the same
   (`TestByItem_ANewDeviceNumberDeletesNothing`).
+- **What is remembered about an item** is keyed by it, so that it goes where the
+  item goes. `retry_work` has one row for an item and a kind of action
+  (`RetryWorkKey.ID`): a file whose folder gets another name keeps its attempts
+  and its backoff (`TestByItem_ARetryFollowsItsItem`). Its paths say where the
+  work was last, for `status`, and the prune against a plan gives back those
+  that changed, so that an upload session opened for the old path ends.
+  `held_deletes` has the item with what the user was shown and confirms.
+  `kept_local_folders` has the items that OneDrive no longer has and that stayed
+  here for what sync ignores in them (R-2.17.2); a row goes once that is no
+  longer so.
 - **A step** (`store_step.go`). `NoteStep` writes a step down before it runs;
   `CommitStep` records in one transaction what it left, on the item and in
   `remote_tree` or `local_state`, with the delete ledger. Notes and records

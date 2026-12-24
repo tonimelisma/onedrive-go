@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncdecide"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 	"github.com/tonimelisma/onedrive-go/internal/synctree"
 )
@@ -204,7 +205,12 @@ func replaceLocalTruthTx(
 	if change.upserted, change.deleted, err = replaceLocalStateTx(ctx, tx, rows); err != nil {
 		return err
 	}
-	if change.keptFoldersForgotten, err = pruneKeptLocalFoldersTx(ctx, tx); err != nil {
+	if byItem {
+		change.keptFoldersForgotten, err = pruneKeptFolderItemsTx(ctx, tx)
+	} else {
+		change.keptFoldersForgotten, err = pruneKeptLocalFoldersTx(ctx, tx)
+	}
+	if err != nil {
 		return err
 	}
 	if change.cachedHashesDropped, err = pruneLocalHashCacheTx(ctx, tx); err != nil {
@@ -599,6 +605,18 @@ func queryPathsTx(ctx context.Context, runner sqlTxRunner, query, what string) (
 		return nil, fmt.Errorf("syncstore: listing %s: %w", what, err)
 	}
 	return paths, nil
+}
+
+// pruneKeptFolderItemsTx forgets the kept folders (keepFolderTx) that OneDrive
+// has again or that went here too, and returns how many.
+func pruneKeptFolderItemsTx(ctx context.Context, tx sqlTxRunner) (int64, error) {
+	result, err := tx.ExecContext(ctx, `DELETE FROM kept_local_folders WHERE item NOT IN (
+		SELECT key FROM items WHERE l_presence = ? AND r_presence = ?)`, syncdecide.Has, syncdecide.Gone)
+	if err != nil {
+		return 0, fmt.Errorf("syncstore: pruning the folders kept here: %w", err)
+	}
+
+	return changedRows(result), nil
 }
 
 // pruneKeptLocalFoldersTx forgets kept folders (recordKeptLocalFolderTx) that

@@ -96,6 +96,7 @@ func TestRunOnce_ReportCountsUnresolvedWork(t *testing.T) {
 	syncfixture.WriteLocalFile(t, syncRoot, "CON", "a name OneDrive reserves")
 	syncfixture.WriteLocalFile(t, syncRoot, "waiting.txt", "failed three times before")
 	require.NoError(t, eng.baseline.UpsertRetryWorkForTest(t.Context(), &syncdomain.RetryWorkRow{
+		Item:         numberedItem(t, 2), // after the folder
 		Path:         "waiting.txt",
 		ActionType:   syncdomain.ActionUpload,
 		AttemptCount: syncfixture.UnresolvedTestRetryingAttempts,

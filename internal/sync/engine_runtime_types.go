@@ -191,7 +191,7 @@ func newEngineFlow(in *flowInputs) *engineFlow {
 		inspect:   noWatchInspector{},
 		runID:     in.runID,
 		sched:     syncsched.New(in.deps.now, in.deps.logger, in.ownerCheck),
-		retryWork: retryWork{rows: make(map[syncdomain.RetryWorkKey]syncdomain.RetryWorkRow)},
+		retryWork: retryWork{rows: make(map[syncdomain.RetryWorkID]syncdomain.RetryWorkRow)},
 
 		supersedeStreaks: make(map[string]int),
 	}

@@ -65,6 +65,8 @@ type HeldDelete struct {
 	// ItemID binds a confirmation to the item that was held, so the same
 	// path holding a different item later is not covered by it.
 	ItemID string
+	// Item is the item held in a store by item, 0 otherwise.
+	Item int64
 }
 
 // DeleteSafetySideOf reports whether an action type deletes a synced item, and

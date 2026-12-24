@@ -830,3 +830,62 @@ func TestStoreByItem_DirectReadsAreRecordedForWhatTheyNamed(t *testing.T) {
 	require.Len(t, issues, 1)
 	require.Equal(t, syncdomain.IssueRemoteNameTwin, issues[0].IssueType)
 }
+
+// The schema by item under its generation: an unlike one needs the next, so
+// that a store of another build is rebuilt and not refused (R-2.5.9).
+//
+// Validates: R-2.5.6, R-2.5.9
+func TestStoreByItem_EverySchemaChangeRaisesTheGeneration(t *testing.T) {
+	t.Parallel()
+
+	assert.Equal(t, 35, itemStoreGeneration)
+	assert.Equal(t, "80d10e74c03d981e192eb64528f27edc238e96143c566e2930affb53aa9975f3", schemaFingerprint(canonicalSchemaSQL+itemSchemaSQL))
+}
+
+// Validates: R-2.10.33, R-5.6.13
+//
+// The retry of an item goes where the item goes. The prune gives back the key
+// as it was, so that an upload session opened for the old path ends.
+func TestStoreByItem_ARetryRowFollowsItsItem(t *testing.T) {
+	t.Parallel()
+
+	d, ctx := newItemDrive(t, 1), t.Context()
+	key := func(item int64, path string) syncdomain.RetryWorkKey {
+		return syncdomain.RetryWorkKey{Item: item, Path: path, ActionType: syncdomain.ActionUpload}
+	}
+	fail := func(work syncdomain.RetryWorkKey) *syncdomain.RetryWorkRow {
+		row, err := d.RecordRetryWorkFailure(ctx, &syncdomain.RetryWorkFailure{Work: work}, func(int) time.Duration { return time.Minute })
+		require.NoError(t, err)
+
+		return row
+	}
+	fail(key(1, "a"))
+	fail(key(2, "b"))
+	fail(key(3, "c"))
+	pruned, err := d.PruneRetryWorkToCurrentActions(ctx, []syncdomain.RetryWorkKey{key(1, "b"), key(3, "c")})
+	require.NoError(t, err)
+	assert.ElementsMatch(t, []syncdomain.RetryWorkKey{key(1, "a"), key(2, "b")}, pruned)
+
+	assert.Equal(t, 2, fail(key(1, "e")).AttemptCount, "wherever it is")
+	rows, err := d.ListRetryWork(ctx)
+	require.NoError(t, err)
+	require.Len(t, rows, 2)
+	assert.Equal(t, key(3, "c"), rows[0].WorkKey())
+	assert.Equal(t, key(1, "e"), rows[1].WorkKey())
+}
+
+// Validates: R-6.2.17
+func TestStoreByItem_AHeldDeleteNamesItsItem(t *testing.T) {
+	t.Parallel()
+
+	d, ctx := newItemDrive(t, 1), t.Context()
+	held := []syncdomain.HeldDelete{{
+		Item: 7, Path: "f", Side: syncdomain.DeleteSafetySideRemote, Reason: syncdomain.DeleteSafetyReasonTooMany, ItemType: syncdomain.ItemTypeFile,
+	}}
+	require.NoError(t, d.ReplaceHeldDeletes(ctx, held))
+	got, err := d.ListHeldDeletes(ctx)
+	require.NoError(t, err)
+	assert.Equal(t, held, got)
+	held[0].Item = 0
+	require.Error(t, d.ReplaceHeldDeletes(ctx, held), "a delete of no item cannot be confirmed")
+}

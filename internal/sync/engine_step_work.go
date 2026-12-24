@@ -337,17 +337,15 @@ func (flow *engineFlow) itemPolicy(
 	policy.RecentDeletes[syncdecide.Here] = recent[syncdomain.DeleteSafetySideLocal]
 	policy.RecentDeletes[syncdecide.OneDrive] = recent[syncdomain.DeleteSafetySideRemote]
 
-	items := make(map[syncdecide.Key]*syncdecide.Item, len(look.known.Items))
-	byID := make(map[string]syncdecide.Key, len(look.known.Items))
-	for i := range look.known.Items {
-		x := &look.known.Items[i]
-		items[x.Key] = x
-		byID[x.Sides[syncdecide.OneDrive].Facts.ID] = x.Key
-	}
 	for i := range approved {
-		if key, known := byID[approved[i].ItemID]; known && approved[i].ItemID != "" {
-			policy.Approved[syncdecide.ItemSide{Item: key, Side: decideSide(approved[i].Side)}] = true
-		}
+		policy.Approved[syncdecide.ItemSide{Item: syncdecide.Key(approved[i].Item), Side: decideSide(approved[i].Side)}] = true
+	}
+	if len(boundaries) == 0 {
+		return policy, approved, nil
+	}
+	items := make(map[syncdecide.Key]*syncdecide.Item, len(look.known.Items))
+	for i := range look.known.Items {
+		items[look.known.Items[i].Key] = &look.known.Items[i]
 	}
 	for _, boundary := range boundaries {
 		for key, x := range items {
@@ -657,7 +655,7 @@ func stepAction(s *stepWork, step *syncdecide.Step, flow *engineFlow) syncdomain
 	herePath := sidePath(s, syncdecide.Here, here.On())
 	therePath := sidePath(s, syncdecide.OneDrive, there.On())
 	view := &syncdomain.PathView{}
-	action := syncdomain.Action{DriveID: flow.cfg.driveID, ItemID: there.Facts.ID, View: view}
+	action := syncdomain.Action{Item: int64(step.Item), DriveID: flow.cfg.driveID, ItemID: there.Facts.ID, View: view}
 	local := func() *syncdomain.LocalState { return localStateOf(step.Type, &here.Facts) }
 	remote := func() *syncdomain.RemoteState {
 		return &syncdomain.RemoteState{
@@ -810,7 +808,7 @@ func (flow *engineFlow) forecastPlan(
 		}
 		f.plan.HeldDeletes = append(f.plan.HeldDeletes, syncdomain.HeldDelete{
 			Path: sidePath(s, held.Side, x.Sides[held.Side].On()), Side: side, Reason: held.Reason, ItemType: x.Type,
-			ItemID: x.Sides[syncdecide.OneDrive].Facts.ID,
+			ItemID: x.Sides[syncdecide.OneDrive].Facts.ID, Item: int64(x.Key),
 		})
 	}
 	if err := s.forecast(func(step *syncdecide.Step, action *syncdomain.Action) {
@@ -837,13 +835,13 @@ func (flow *engineFlow) rememberedActions(ctx context.Context, opts RunOptions) 
 	if err != nil {
 		return nil, fmt.Errorf("sync: listing retry_work for the plan: %w", err)
 	}
-	retried := make(map[syncdomain.RetryWorkKey]bool, len(rows))
+	retried := make(map[syncdomain.RetryWorkID]bool, len(rows))
 	for i := range rows {
-		retried[rows[i].WorkKey()] = true
+		retried[rows[i].WorkKey().ID()] = true
 	}
 
 	return func(action *syncdomain.Action) bool {
-		if retried[syncdomain.RetryWorkKeyForAction(action)] {
+		if retried[syncdomain.RetryWorkKeyForAction(action).ID()] {
 			return true
 		}
 		if len(flow.supersedeStreaks) == 0 {

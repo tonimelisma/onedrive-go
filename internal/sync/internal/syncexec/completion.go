@@ -35,6 +35,7 @@ func CompletionFromTrackedAction(
 	}
 
 	r := syncdomain.ActionCompletion{
+		Item:                 ta.Action.Item,
 		Path:                 ta.Action.Path,
 		OldPath:              ta.Action.OldPath,
 		DriveID:              driveID,

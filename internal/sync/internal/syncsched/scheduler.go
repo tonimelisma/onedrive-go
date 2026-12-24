@@ -38,7 +38,7 @@ type Scheduler struct {
 
 	// Held work (held.go): the actions held for a retry deadline or a
 	// blocked scope, by retry-work key and by scope, in held order.
-	held          map[syncdomain.RetryWorkKey]*Held
+	held          map[syncdomain.RetryWorkID]*Held
 	heldByScope   map[syncdomain.ScopeKey][]syncdomain.RetryWorkKey
 	nextHeldOrder uint64
 	// heldLogged counts the holds and releases of the current plan that got
@@ -73,7 +73,7 @@ func New(now func() time.Time, logger *slog.Logger, ownerCheck func()) *Schedule
 func (s *Scheduler) resetPlanState() {
 	s.queued = make(map[int64]struct{})
 	s.running = make(map[int64]struct{})
-	s.held = make(map[syncdomain.RetryWorkKey]*Held)
+	s.held = make(map[syncdomain.RetryWorkID]*Held)
 	s.heldByScope = make(map[syncdomain.ScopeKey][]syncdomain.RetryWorkKey)
 	s.nextHeldOrder = 0
 	s.heldLogged = 0

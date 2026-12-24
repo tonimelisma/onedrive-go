@@ -71,7 +71,7 @@ func TestApplySupersededCompletion_ParksTheSameActionAfterAStreak(t *testing.T) 
 		signals:          signals,
 		sched:            syncsched.New(time.Now, logger, func() {}),
 	}
-	flow.retryWork.rows = map[syncdomain.RetryWorkKey]syncdomain.RetryWorkRow{}
+	flow.retryWork.rows = map[syncdomain.RetryWorkID]syncdomain.RetryWorkRow{}
 	stale := &syncdomain.ActionCompletion{ActionType: syncdomain.ActionRemoteMove, OldPath: "movesrc", Path: "movedst", ErrMsg: "remote item changed"}
 
 	for range supersedeParkThreshold - 1 {
