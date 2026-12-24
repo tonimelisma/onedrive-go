@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+
 	"github.com/tonimelisma/onedrive-go/internal/synctest"
 )
 
@@ -26,6 +27,8 @@ func testsOfThePathStore() []pathStoreTests {
 		{
 			why: "the comparison of the three sides by path is a query; by item Recognize and Decide make it",
 			tests: []string{
+				"TestQueryComparisonRows_UnknownSideTypeFailsTheScanNamingThePath",
+				"TestSQLSameLocalEntry_EveryAliasFollowsThePattern",
 				"TestQueryComparisonState_SideTypesCarryPresenceAndItemType",
 				"TestQueryReconciliationState_BaselineAbsentFromBothRemovesBaseline",
 				"TestQueryReconciliationState_BirthTimeAtTheSamePath",
@@ -59,6 +62,7 @@ func testsOfThePathStore() []pathStoreTests {
 		{
 			why: "the planner is given the sides with what a folder gone from one hides left out; by item the look reads the sides as they are",
 			tests: []string{
+				"TestReplacePlannerVisibleStateTx_PruneUsesAPathRangePerMissingFolder",
 				"TestReadPlanningSnapshot_ReadsEveryFactInOneTransaction",
 				"TestReadPlanningSnapshot_ReturnsThePlannerVisibleCurrentTruth",
 				"TestReplacePlannerVisibleStateTx_HidesALocalMovesOldNameOnlyWithoutABaselineRow",
@@ -80,6 +84,11 @@ func testsOfThePathStore() []pathStoreTests {
 		{
 			why: "a create is a row of pending_creates by path; by item it is a note on the item (NoteStep)",
 			tests: []string{
+				"TestCommitObservation_AFileDeletedAtThePathKeepsTheIntent",
+				"TestPendingCreateIntent_ClearedWhenNothingWasCreatedAndKeepsAKnownItem",
+				"TestPendingCreate_AnIntentRecordedBefore1970KeepsItsTimeAndStaysFresh",
+				"TestPruneAbandonedCreateIntents_DropsWhatNoCreateWillClaim",
+				"TestReadUnfinishedCreates_LeavesOutAnItemOnlyFoundAtThePath",
 				"TestCommitObservation_AFolderDeletedAtThePathKeepsTheIntent",
 				"TestCommitObservation_AdoptedHashlessPlaceholderWithMovedETagIsNotAConflict",
 				"TestCommitObservation_AdoptedPlaceholderOfUnknownSizeIsNotFollowed",
@@ -108,6 +117,10 @@ func testsOfThePathStore() []pathStoreTests {
 		{
 			why: "an outcome is written by path (CommitMutation); by item a step is recorded on its item (CommitStep), and a folder that moves is one row",
 			tests: []string{
+				"TestActionTypeRefusals_ATypeOutsideTheEnumIsAnError",
+				"TestCommitMutation_UnknownAction_ReturnsErrorAndSkipsDBWrite",
+				"TestCommit_SkipsFailedOutcomes",
+				"TestSQLUpsertBaseline_WritesEveryBaselineColumn",
 				"TestCommitMutation_AConflictCopyEndsTheRowOfTheFileItWas",
 				"TestCommitMutation_DeleteOfAnUnsyncedEntryRecordsNothing",
 				"TestCommitMutation_FolderMoveOntoAFolderRowAlreadyAtTheNewPath",
@@ -132,6 +145,7 @@ func testsOfThePathStore() []pathStoreTests {
 				"TestUpsertBaselineRowTx_RoundTripsEveryColumn",
 			},
 			now: []string{
+				"sync.TestByItem_ADecisionThatCannotBeMadeEndsTheRun",
 				"syncstore.TestStoreByItem_AnItemReadsBackAsItWasSaved",
 				"syncstore.TestStoreByItem_AFailedCommitLeavesTheCacheAndTheDatabaseAgreeing",
 				"syncstore.TestStoreByItem_APartOfTheDriveDecidesAsTheWholeDoes",

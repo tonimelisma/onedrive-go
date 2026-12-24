@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
+	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncdecide"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 )
@@ -206,7 +207,11 @@ func TestCreateScratchPlanningStore_PlansFromWhatTheLiveRunPlansFrom(t *testing.
 	require.NoError(t, store.CommitObservation(ctx, []syncdomain.ObservedItem{{
 		DriveID: driveID, ItemID: "remote-1", Path: "unsized.txt", ItemType: syncdomain.ItemTypeFile, Hash: "h", SizeUnknown: true,
 	}}, "", driveID))
-	require.NoError(t, store.RecordLocalMoveIntent(ctx, "old-name.txt", "new-name.txt"))
+	if store.ByItem() {
+		seedBegunMoveHere(t, store)
+	} else {
+		require.NoError(t, store.RecordLocalMoveIntent(ctx, "old-name.txt", "new-name.txt"))
+	}
 
 	scratch, cleanup, err := store.CreateScratchPlanningStore(ctx)
 	require.NoError(t, err)
@@ -219,6 +224,11 @@ func TestCreateScratchPlanningStore_PlansFromWhatTheLiveRunPlansFrom(t *testing.
 			{Path: "unsized.txt", ItemType: syncdomain.ItemTypeFile, Hash: "other", Size: 0},
 		}))
 	}
+	if store.ByItem() {
+		requireScratchLooksAsTheStoreDoes(t, store, scratch)
+
+		return
+	}
 	live, err := store.ReadPlanningSnapshot(ctx, driveID, syncdomain.ContentFilterConfig{})
 	require.NoError(t, err)
 	dry, err := scratch.ReadPlanningSnapshot(ctx, driveID, syncdomain.ContentFilterConfig{})
@@ -227,9 +237,43 @@ func TestCreateScratchPlanningStore_PlansFromWhatTheLiveRunPlansFrom(t *testing.
 	assert.Equal(t, live.Local, dry.Local)
 	assert.Equal(t, live.Remote, dry.Remote)
 	assert.Equal(t, live.Comparisons, dry.Comparisons)
-
 	require.Len(t, live.Comparisons, 1, "the old name is not planned")
 	assert.False(t, live.Comparisons[0].CurrentEqual, "an unknown size does not make an empty file equal")
 	require.Len(t, live.Remote, 1)
 	assert.False(t, live.Remote[0].SizeKnown)
+}
+
+// seedBegunMoveHere is a synced file whose move here from old-name.txt to
+// new-name.txt was begun and not recorded as done.
+func seedBegunMoveHere(t *testing.T, store *SyncStore) {
+	t.Helper()
+
+	held := syncdecide.Held{
+		Presence: syncdecide.Has, Place: syncdecide.Place{Name: "old-name.txt"}, Version: 1,
+		Facts: syncdecide.Facts{ID: "moved", Hash: "h", Size: 3},
+	}
+	item := syncdecide.Item{Key: 1, Type: syncdomain.ItemTypeFile, Agreed: &syncdecide.Agreement{Place: held.Place, Version: 1}}
+	item.Sides = [2]syncdecide.Held{held, held}
+	require.NoError(t, store.SaveDecision(t.Context(), &syncdecide.Decision{Items: []syncdecide.Item{item}}))
+	require.NoError(t, store.NoteStep(t.Context(), &syncdecide.Step{
+		Kind: syncdecide.Move, Item: 1, Type: item.Type, Side: syncdecide.Here,
+		Before: held, To: syncdecide.Place{Name: "new-name.txt"}, Version: 1,
+	}, &held.Facts, 1))
+}
+
+func requireScratchLooksAsTheStoreDoes(t *testing.T, store, scratch *SyncStore) {
+	t.Helper()
+
+	options := &LookOptions{Began: 2}
+	known, look, err := store.ReadLook(t.Context(), options)
+	require.NoError(t, err)
+	dryKnown, dryLook, err := scratch.ReadLook(t.Context(), options)
+	require.NoError(t, err)
+
+	assert.Equal(t, known, dryKnown)
+	assert.Equal(t, look, dryLook)
+	require.Len(t, dryKnown.Items, 1)
+	assert.NotNil(t, dryKnown.Items[0].Sides[syncdecide.Here].Begun, "the move that was begun is known")
+	require.Len(t, dryLook[syncdecide.OneDrive].Entries, 1)
+	assert.True(t, dryLook[syncdecide.OneDrive].Entries[0].Facts.SizeUnknown)
 }

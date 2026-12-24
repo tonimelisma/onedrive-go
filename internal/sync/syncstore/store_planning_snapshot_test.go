@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"net/url"
-	"os"
 	"path/filepath"
 	"testing"
 
@@ -124,12 +123,12 @@ func TestReadPlanningSnapshot_ReadsEveryFactInOneTransaction(t *testing.T) {
 // opens, so a writer on another connection (another process inspecting or
 // confirming deletes) stalled it for the busy timeout and then failed it. It
 // now reads while another connection holds the write lock.
-func TestReadPlanningSnapshot_ReadsWhileAnotherConnectionHoldsTheWriteLock(t *testing.T) {
+func TestPlanningRead_ReadsWhileAnotherConnectionHoldsTheWriteLock(t *testing.T) {
 	t.Parallel()
 
 	dbPath := filepath.Join(t.TempDir(), "test.db")
-	require.NoError(t, os.WriteFile(dbPath, loadTestStoreTemplate(t), 0o600))
-	store, err := OpenSyncStoreForTest(t.Context(), dbPath, synctest.TestLogger(t), false, nil, Hooks{})
+	byItem := storeByItemInTests(t.Name())
+	store, err := OpenSyncStoreForTest(t.Context(), dbPath, synctest.TestLogger(t), true, nil, Hooks{Items: byItem})
 	require.NoError(t, err)
 	t.Cleanup(func() { assert.NoError(t, store.Close(context.Background())) })
 
@@ -148,6 +147,10 @@ func TestReadPlanningSnapshot_ReadsWhileAnotherConnectionHoldsTheWriteLock(t *te
 
 	ctx, cancel := context.WithTimeout(t.Context(), storeBusyTimeout/2)
 	defer cancel()
-	_, err = store.ReadPlanningSnapshot(ctx, driveid.New(syncfixture.EngineTestDriveID), syncdomain.ContentFilterConfig{})
+	if byItem {
+		_, _, err = store.ReadLook(ctx, &LookOptions{Began: 1})
+	} else {
+		_, err = store.ReadPlanningSnapshot(ctx, driveid.New(syncfixture.EngineTestDriveID), syncdomain.ContentFilterConfig{})
+	}
 	require.NoError(t, err, "the planning read waits on no writer")
 }

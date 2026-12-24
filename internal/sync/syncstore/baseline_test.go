@@ -14,6 +14,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
+	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncdecide"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 	"github.com/tonimelisma/onedrive-go/internal/synctest"
@@ -888,14 +889,21 @@ func TestSchemaBootstrap_Idempotent(t *testing.T) {
 // ---------------------------------------------------------------------------
 
 // Validates: R-2.5.7
-func TestCommitMutation_EmptyItemIDFails(t *testing.T) {
+func TestSyncStore_RefusesAnOutcomeWithoutAnItemID(t *testing.T) {
 	t.Parallel()
 
-	for _, action := range []syncdomain.ActionType{syncdomain.ActionUpload, syncdomain.ActionDownload, syncdomain.ActionFolderCreate, syncdomain.ActionRemoteMove} {
+	for _, action := range []syncdomain.ActionType{
+		syncdomain.ActionUpload, syncdomain.ActionDownload, syncdomain.ActionFolderCreate, syncdomain.ActionRemoteMove,
+	} {
 		t.Run(action.String(), func(t *testing.T) {
 			t.Parallel()
 
 			mgr := newTestStore(t)
+			if mgr.ByItem() {
+				requireStepWithoutIDRefused(t, mgr, action)
+
+				return
+			}
 			outcome := syncdomain.BaselineMutation{
 				Action:   action,
 				Success:  true,
@@ -904,16 +912,39 @@ func TestCommitMutation_EmptyItemIDFails(t *testing.T) {
 				DriveID:  driveid.New("d"),
 				ItemType: syncdomain.ItemTypeFile,
 			}
-
 			// An empty item_id is the baseline's primary key: the next such
 			// outcome would rewrite this row's path.
 			err := mgr.CommitMutation(t.Context(), &outcome)
 			require.ErrorIs(t, err, errMutationWithoutItemID)
-
 			_, found := mgr.cachedBaseline().GetByPath("no-id.txt")
 			assert.False(t, found)
 		})
 	}
+}
+
+// requireStepWithoutIDRefused records a step that made or moved something on
+// OneDrive without saying which item it is. It would be the row "" of what
+// OneDrive holds, which is the synced folder, and the next one would rewrite it.
+func requireStepWithoutIDRefused(t *testing.T, store *SyncStore, action syncdomain.ActionType) {
+	t.Helper()
+
+	step := &syncdecide.Step{
+		Kind: syncdecide.Make, Item: 1, Type: syncdomain.ItemTypeFile, Side: syncdecide.OneDrive,
+		To: syncdecide.Place{Name: "no-id.txt"}, Version: 1,
+	}
+	item := syncdecide.Item{Key: 1, Type: step.Type}
+	switch action { //nolint:exhaustive // the others make nothing
+	case syncdomain.ActionFolderCreate:
+		step.Type, item.Type = syncdomain.ItemTypeFolder, syncdomain.ItemTypeFolder
+	case syncdomain.ActionRemoteMove:
+		step.Kind = syncdecide.Move
+		step.Before = syncdecide.Held{Presence: syncdecide.Has, Place: syncdecide.Place{Name: "old.txt"}, Version: 1}
+		item.Sides[syncdecide.OneDrive] = step.Before
+	}
+	require.NoError(t, store.SaveDecision(t.Context(), &syncdecide.Decision{Items: []syncdecide.Item{item}}))
+	require.Error(t, store.CommitStep(t.Context(), &StepCommit{
+		Step: step, DriveID: driveid.New("d"), Result: &syncdecide.Result{Version: 1, At: 1},
+	}))
 }
 
 // Validates: R-6.7.17
