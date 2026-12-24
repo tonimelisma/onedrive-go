@@ -17,7 +17,7 @@ import (
 )
 
 // hashContent computes the QuickXorHash of a string, returning the
-// base64-encoded digest. Matches the output of ComputeQuickXorHash for
+// base64-encoded digest. Matches the output of ComputeQuickXorHashContext for
 // the same content written to a file.
 func hashContent(t *testing.T, content string) string {
 	t.Helper()
@@ -39,7 +39,7 @@ func TestComputeQuickXorHash(t *testing.T) {
 	require.NoError(t, os.WriteFile(path, []byte(content), 0o600))
 
 	hash, err := ComputeQuickXorHashContext(t.Context(), path)
-	require.NoError(t, err, "ComputeQuickXorHash")
+	require.NoError(t, err, "ComputeQuickXorHashContext")
 
 	want := hashContent(t, content)
 	assert.Equal(t, want, hash)
@@ -54,7 +54,7 @@ func TestComputeQuickXorHash_EmptyFile(t *testing.T) {
 	require.NoError(t, os.WriteFile(path, []byte(""), 0o600))
 
 	hash, err := ComputeQuickXorHashContext(t.Context(), path)
-	require.NoError(t, err, "ComputeQuickXorHash")
+	require.NoError(t, err, "ComputeQuickXorHashContext")
 
 	want := hashContent(t, "")
 	assert.Equal(t, want, hash)

@@ -2910,8 +2910,8 @@ func TestClassifyItem_RegularFileNoRemoteDriveID(t *testing.T) {
 	ev := obs.Converter.ClassifyItem(item, inflight)
 	require.NotNil(t, ev, "regular file should produce an event")
 
-	assert.False(t, ev.IsDeleted, "regular file without RemoteDriveID should be ChangeCreate")
-	assert.Empty(t, ev.OldPath, "regular file without RemoteDriveID should be ChangeCreate")
+	assert.False(t, ev.IsDeleted, "a regular file without RemoteDriveID is no delete")
+	assert.Empty(t, ev.OldPath, "a regular file without RemoteDriveID is no move")
 }
 
 // Validates: R-2.4.3

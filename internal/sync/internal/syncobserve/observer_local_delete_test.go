@@ -250,14 +250,14 @@ func (a *addTrackingWatcher) Events() <-chan fsnotify.Event { return a.events }
 func (a *addTrackingWatcher) Errors() <-chan error          { return a.errs }
 
 // ---------------------------------------------------------------------------
-// handleDelete NFC fix tests
+// HandleDelete NFC fix tests
 // ---------------------------------------------------------------------------
 
 // Validates: R-6.7.20
 func TestHandleDelete_UsesOriginalFsPath(t *testing.T) {
 	t.Parallel()
 
-	// On macOS HFS+, fsnotify delivers NFD paths. handleDelete must pass the
+	// On macOS HFS+, fsnotify delivers NFD paths. HandleDelete must pass the
 	// original filesystem path (from fsEvent.Name) to watcher.Remove(), not a
 	// reconstructed NFC path. Otherwise watcher.Remove() silently fails and
 	// the watch leaks.
@@ -379,7 +379,7 @@ func TestHandleDelete_SendsTheRemovalOfThePath(t *testing.T) {
 }
 
 // Validates: R-2.8.16
-// TestHandleDelete_CancelsCoalesceTimer verifies that handleDelete cancels
+// TestHandleDelete_CancelsCoalesceTimer verifies that HandleDelete cancels
 // any pending write coalesce timer for the deleted path.
 //
 //stress:repeat
@@ -399,14 +399,14 @@ func TestHandleDelete_CancelsCoalesceTimer(t *testing.T) {
 
 	obs.HandleDelete(t.Context(), watcher, syncfixture.MustOpenSyncTree(t, "/sync"), "/sync/file.txt", "file.txt", "file.txt")
 
-	assert.Empty(t, obs.PendingTimers, "handleDelete should cancel pending timer")
+	assert.Empty(t, obs.PendingTimers, "HandleDelete should cancel pending timer")
 }
 
 // Validates: R-6.7.20
 func TestHandleFsEvent_DeletePassesFsPath(t *testing.T) {
 	t.Parallel()
 
-	// This test verifies the full call chain: HandleFsEvent → handleDelete
+	// This test verifies the full call chain: HandleFsEvent → HandleDelete
 	// passes fsEvent.Name (the original filesystem path) to watcher.Remove().
 
 	syncRoot := t.TempDir()

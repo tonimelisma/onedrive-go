@@ -229,7 +229,7 @@ both directories exist), the transaction reads `config.toml` and `catalog.json`
 once and decides everything from that snapshot: the drive's display name, its
 `sync_dir` (`chooseDefaultSyncDir` over the other drives' directories and the account
 names in the catalog as this enrollment will leave it), the catalog record
-(`registerOwnedDrive`, `registerSharedDrive`, or for login `recordLogin`, which
+(`registerDrive`, or for login `recordLogin`, which
 also writes the account), and the config text. The account record a login
 writes holds no auth requirement: the sign-in it records works, so a
 requirement that stood ends in this catalog write, never in a second step

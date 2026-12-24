@@ -23,7 +23,7 @@ func FuzzDriveItemUnmarshal(f *testing.F) {
 	f.Add([]byte(`{"id":"a","name":"f.txt","file":{"hashes":null}}`))
 	// A zero-byte file with hash.
 	f.Add([]byte(`{"id":"b","name":"empty.txt","size":0,"file":{"hashes":{"quickXorHash":"AAAAAAAAAAAAAAAAAAAAAAAAAAA="}}}`))
-	// The package facet (OneNote).
+	// The package facet, a OneNote notebook.
 	f.Add([]byte(`{"id":"c","name":"notebook","package":{},"folder":{"childCount":2}}`))
 	// Large size field.
 	f.Add([]byte(`{"id":"d","name":"big.zip","size":10737418240,"file":{"hashes":{"quickXorHash":"xyz="}}}`))

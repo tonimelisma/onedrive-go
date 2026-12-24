@@ -43,7 +43,7 @@ const copyPollInterval = 1 * time.Second
 // copyTimeout is the maximum time to wait for an async copy to complete.
 const copyTimeout = 5 * time.Minute
 
-// Copy monitor statuses (asyncJobStatus). Only completed and the
+// Copy monitor statuses, of Graph's asyncJobStatus resource. Only completed and the
 // in-progress ones are named; everything else ends the poll as a failure.
 const (
 	copyStatusCompleted  = "completed"

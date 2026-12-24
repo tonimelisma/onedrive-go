@@ -70,7 +70,7 @@ func writeTestFile(t *testing.T, dir, relPath, content string) {
 }
 
 // hashContent computes the QuickXorHash of a string, returning the
-// base64-encoded digest. Matches the output of driveops.ComputeQuickXorHash
+// base64-encoded digest. Matches the output of driveops.ComputeQuickXorHashContext
 // for the same content written to a file.
 func hashContent(t *testing.T, content string) string {
 	t.Helper()

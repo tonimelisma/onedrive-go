@@ -1524,7 +1524,7 @@ func TestTransferManager_SessionUpload_Resume(t *testing.T) {
 
 	// Pre-compute hash to match the session record.
 	fileHash, hashErr := ComputeQuickXorHashContext(t.Context(), localPath)
-	require.NoError(t, hashErr, "ComputeQuickXorHash")
+	require.NoError(t, hashErr, "ComputeQuickXorHashContext")
 
 	// Pre-save a session record.
 	driveStr := driveid.New("d1").String()
@@ -1570,7 +1570,7 @@ func TestTransferManager_SessionUpload_ExpiredFallback(t *testing.T) {
 	require.NoError(t, os.WriteFile(localPath, largeData, 0o600))
 
 	fileHash, hashErr := ComputeQuickXorHashContext(t.Context(), localPath)
-	require.NoError(t, hashErr, "ComputeQuickXorHash")
+	require.NoError(t, hashErr, "ComputeQuickXorHashContext")
 
 	driveStr := driveid.New("d1").String()
 	saveErr := store.Save(driveStr, localPath, &SessionRecord{

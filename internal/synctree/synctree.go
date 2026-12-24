@@ -1148,8 +1148,8 @@ func (r *Root) normalizeNotExist(root rootHandle, clean string, original error) 
 }
 
 // normalizeRootNotExist is normalizeNotExist for the sync folder itself,
-// which no rooted handle contains: the second answer is an lstat of its path
-// (lstatAbs), the one name this package resolves by path.
+// which no rooted handle contains: the second answer is an lstat of its path,
+// the one name this package resolves by path.
 func (r *Root) normalizeRootNotExist(original error) error {
 	if !localpath.IsMissingName(original) {
 		return original

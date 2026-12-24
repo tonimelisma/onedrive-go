@@ -42,7 +42,7 @@ import (
 //
 // A failing seed logs its operations and, last, a `seed-replay:` line: the
 // command that reruns it, ONEDRIVE_GO_MODEL_SEED=<seed> go test ... (see
-// logSeedReplayOnFailure). Widen the search with
+// LogSeedReplayOnFailure). Widen the search with
 // ONEDRIVE_GO_MODEL_SEEDS=<count>, starting at
 // ONEDRIVE_GO_MODEL_SEED_START=<seed> (default 1); the crash run reads the
 // same variables. A plain run takes the first modelDefaultSeeds; the nightly
@@ -473,7 +473,7 @@ func (r *modelRun) logf(format string, args ...any) {
 }
 
 // failureContext names the seed and the operations of the run. The
-// `seed-replay:` line a failing seed logs (logSeedReplayOnFailure) is the one
+// `seed-replay:` line a failing seed logs (LogSeedReplayOnFailure) is the one
 // command that reruns it, so the context carries no second one.
 func (r *modelRun) failureContext() string {
 	r.logMu.Lock()

@@ -117,7 +117,7 @@ func startLocalWatch(t *testing.T, obs *LocalObserver, dir string) (context.Canc
 }
 
 // hashContent computes the QuickXorHash of a string, returning the
-// base64-encoded digest. Matches the output of driveops.ComputeQuickXorHash
+// base64-encoded digest. Matches the output of driveops.ComputeQuickXorHashContext
 // for the same content written to a file.
 func hashContent(t *testing.T, content string) string {
 	t.Helper()
@@ -1280,7 +1280,7 @@ func containsPath(paths []string, target string) bool {
 
 // Validates: R-2.4.12
 // TestFullScan_HashFailureStillEmitsCreate verifies that FullScan emits a
-// ChangeCreate event with empty hash when hash computation fails.
+// row with an empty hash when hash computation fails.
 func TestFullScan_HashFailureStillEmitsCreate(t *testing.T) {
 	if os.Getuid() == 0 {
 		t.Skip("test requires non-root user (root can read all files)")
@@ -1455,7 +1455,7 @@ func TestFullScan_PathTooLong(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------
-// ShouldObserve unit tests
+// shouldObserveWithFilter unit tests
 // ---------------------------------------------------------------------------
 
 type shouldObserveCase struct {
@@ -1487,11 +1487,11 @@ func runShouldObserveCases(t *testing.T, tests []shouldObserveCase) {
 			)
 
 			if tt.wantNil {
-				assert.Nil(t, skip, "ShouldObserve(%q, %q) should return nil", tt.fileName, tt.path)
+				assert.Nil(t, skip, "shouldObserveWithFilter(%q, %q) should return nil", tt.fileName, tt.path)
 				return
 			}
 
-			require.NotNil(t, skip, "ShouldObserve(%q, %q) should return non-nil", tt.fileName, tt.path)
+			require.NotNil(t, skip, "shouldObserveWithFilter(%q, %q) should return non-nil", tt.fileName, tt.path)
 			assert.Equal(t, tt.wantReason, skip.Reason)
 
 			if tt.wantReason != "" {

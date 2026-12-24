@@ -177,7 +177,7 @@ func TestSeededFamiliesLogTheirReplayLineWithTheirVariable(t *testing.T) {
 	}
 	slices.Sort(families)
 	assert.Equal(t, families, testsHandingTheWriterTheirT(files),
-		"the tests that call logSeedReplayOnFailure with their own t are the families of the table")
+		"the tests that call LogSeedReplayOnFailure with their own t are the families of the table")
 }
 
 // Validates: R-6.10.22, R-6.10.25

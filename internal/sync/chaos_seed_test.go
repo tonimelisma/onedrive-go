@@ -29,7 +29,7 @@ import (
 // replays the whole run (TestModel_ChaosSameSeedReplaysIdentically); the
 // real filesystem's inode numbers and timestamps stay outside the seed. A
 // failing chaos run logs the `seed-replay:` line that reruns its seed
-// (logSeedReplayOnFailure).
+// (LogSeedReplayOnFailure).
 
 const (
 	// chaosOrderSeed is the interleaving test's seed. Its storm step splits

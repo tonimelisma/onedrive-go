@@ -17,7 +17,7 @@ type IssueType string
 
 // Issue type constants for sync conditions. Scanner-detectable issues
 // (invalid_filename, path_too_long, file_too_large) are caught at
-// observation time by ShouldObserve / processEntry. Runtime issues
+// observation time by the local observer (syncobserve/admission.go). Runtime issues
 // are detected during execution by the engine. Every decision made per issue
 // type is a switch that names every member, its default answering only a
 // value outside the enum: membership (IsMember), truth
