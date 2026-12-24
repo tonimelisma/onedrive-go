@@ -6,7 +6,6 @@ import (
 	"errors"
 	"path/filepath"
 	"slices"
-	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -43,7 +42,7 @@ func runE2EFullForTest(t *testing.T, runner *fakeRunner, classify bool) (VerifyS
 	t.Helper()
 
 	summaryPath := filepath.Join(t.TempDir(), "verify-summary.json")
-	stdout := &bytes.Buffer{}
+	stdout, stderr := &bytes.Buffer{}, &bytes.Buffer{}
 	err := RunVerify(context.Background(), runner, &VerifyOptions{
 		RepoRoot:           newFakeE2ERepo(t),
 		Profile:            VerifyE2EFull,
@@ -51,11 +50,13 @@ func runE2EFullForTest(t *testing.T, runner *fakeRunner, classify bool) (VerifyS
 		SummaryJSONPath:    summaryPath,
 		ClassifyLiveQuirks: classify,
 		Stdout:             stdout,
-		Stderr:             &bytes.Buffer{},
+		Stderr:             stderr,
 	})
 
 	var summary VerifySummary
 	readVerifySummaryFile(t, summaryPath, &summary)
+	assert.Equal(t, err != nil, len(stepFailuresInLog(stderr.String())) > 0,
+		"a failed step leaves a record, and a failure its classified rerun passed leaves none")
 
 	return summary, stdout.String(), err
 }
@@ -368,25 +369,6 @@ func runClassifiedRerunForTest(t *testing.T, output string, goTestErr error) (*v
 	})
 
 	return collector, stdout.String(), err
-}
-
-// Validates: R-6.10.23
-//
-// The nightly's log reader takes a pass for a classified rerun's only inside
-// the window the rerun's marker line opens, so the marker must come before
-// the rerun's go test prints anything: the failure the rerun answers is then
-// not keyed.
-func TestRerunClassifiedQuirkPrintsItsMarkerBeforeItsGoTest(t *testing.T) {
-	t.Parallel()
-
-	rerun := "=== RUN   " + rerunTestName + "\n--- PASS: " + rerunTestName + " (1.00s)\nPASS\nok  \t" + testE2EPackage + "\t1.100s\n"
-	_, printed, err := runClassifiedRerunForTest(t, rerun, nil)
-	require.NoError(t, err)
-
-	assert.True(t, strings.HasPrefix(printed, classifiedRerunMarkerPrefix+rerunTestIncident+"\n"+rerun),
-		"the marker line comes first, then the rerun's output: %q", printed)
-	failure := jsonFailLines(rerunTestName)
-	assert.Empty(t, parseGoTestLog(failure+printed).failedTopLevelTestsByPackage(), "the rerun's pass answers the failure")
 }
 
 // Validates: R-6.10.26

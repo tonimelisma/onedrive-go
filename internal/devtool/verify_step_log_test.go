@@ -49,7 +49,7 @@ func runFailingRaceProfile(t *testing.T, repoRoot string, logDir string) (string
 //
 // A failed go test step keeps everything it printed, stdout and stderr, in
 // <repo>/.verify-logs/<profile>-<step>.log, and names the file on the line
-// after its marker, in the text summary and in the summary JSON.
+// after its failure record, in the text summary and in the summary JSON.
 func TestRunVerifyKeepsTheFullOutputOfAFailedGoTestStep(t *testing.T) {
 	t.Parallel()
 
@@ -63,8 +63,9 @@ func TestRunVerifyKeepsTheFullOutputOfAFailedGoTestStep(t *testing.T) {
 	assert.Contains(t, string(data), failingRaceStderr)
 
 	assert.Contains(t, stderr.String(),
-		failedStepMarker(string(VerifyRace), raceStepName)+verifyStepLogPrefix+logPath+"\n",
-		"the log's line follows the marker line, which stays as it was")
+		`{"profile":"race","step":"`+string(raceStepName)+`","tests":["internal/sync.TestPlannerExhaustive"]}`+"\n"+
+			verifyStepLogPrefix+logPath+"\n",
+		"the log's line follows the record, which names no path")
 	assert.Contains(t, stdout.String(), "  log: "+logPath+"\n")
 
 	var summary VerifySummary
@@ -72,6 +73,7 @@ func TestRunVerifyKeepsTheFullOutputOfAFailedGoTestStep(t *testing.T) {
 	step := requireVerifySummaryStep(t, summary, raceStepName)
 	assert.Equal(t, verifySummaryStatusFail, step.Status)
 	assert.Equal(t, logPath, step.LogPath)
+	assert.Equal(t, []string{"TestPlannerExhaustive"}, step.FailedTests)
 }
 
 // Validates: R-6.10.36

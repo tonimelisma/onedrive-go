@@ -24,27 +24,22 @@ import (
 // digits joined by hyphens.
 var verifyStepNameForm = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*$`)
 
-// markerLines are the lines of output that start with the failed-step
-// marker's prefix, in order.
-func markerLines(output string) []string {
-	lines := []string{}
-	for line := range strings.Lines(output) {
-		if strings.HasPrefix(line, verifyStepFailedPrefix) {
-			lines = append(lines, strings.TrimSuffix(line, "\n"))
-		}
+// recordedSteps are the steps of the failure records output holds, in order.
+func recordedSteps(output string) []verifyStepName {
+	steps := []verifyStepName{}
+	failures := stepFailuresInLog(output)
+	for i := range failures {
+		steps = append(steps, failures[i].Step)
 	}
 
-	return lines
+	return steps
 }
 
 // Validates: R-6.10.23, R-6.10.26
 //
-// A failed step names itself in one line on standard error, after what the
-// step printed there: the prefix, the profile and the step's name, and nothing
-// else. The steps that passed before it print no marker. The prefix is spelled
-// out here, not taken from its constant, because the nightly reader reads it
-// in logs an older devtool wrote.
-func TestRunVerifyPrintsOneMarkerLineForAFailedStepAndNoneForAPassingOne(t *testing.T) {
+// A failed step prints one record on standard error, after what the step
+// printed there. The steps that passed before it print none.
+func TestRunVerifyPrintsOneRecordForAFailedStepAndNoneForAPassingOne(t *testing.T) {
 	t.Parallel()
 
 	repoRoot := t.TempDir()
@@ -69,16 +64,18 @@ func TestRunVerifyPrintsOneMarkerLineForAFailedStepAndNoneForAPassingOne(t *test
 	})
 	require.ErrorContains(t, err, "build")
 
-	assert.Equal(t, "the build's own error output\nverify step failed: quick build\n", stderr.String(),
-		"one marker, after the step's output; the format and rule steps that passed print none")
+	assert.Equal(t, "the build's own error output\n"+
+		`verify step failed: {"profile":"quick","step":"build","unnamed":true}`+"\n", stderr.String(),
+		"one record, after the step's output; the format and rule steps that passed print none")
 }
 
 // Validates: R-6.10.23, R-6.10.26
 //
 // The public profile runs every step whatever an earlier one returned, so
-// each failed step prints its own marker, in the order the steps ran, a failed
-// go test step too. A step recorded as not run prints none.
-func TestRunVerifyPublicPrintsAMarkerForEveryFailedStepInOrder(t *testing.T) {
+// each failed step prints its own record, in the order the steps ran, a failed
+// go test step too, with the tests, hung tests and seeds its output names. A
+// step recorded as not run prints none.
+func TestRunVerifyPublicPrintsARecordForEveryFailedStepInOrder(t *testing.T) {
 	t.Parallel()
 
 	repoRoot := t.TempDir()
@@ -88,7 +85,16 @@ func TestRunVerifyPublicPrintsAMarkerForEveryFailedStepInOrder(t *testing.T) {
 	unitTestKey := goCommandKey([]string{
 		"test", "-race", "-timeout=" + unitTimeout.String(), "-coverpkg=./...", "-coverprofile=" + coverFile, "./...",
 	})
-	runner := &fakeRunner{runErrByKey: map[string]error{lintCommandKey(): assert.AnError, unitTestKey: assert.AnError}}
+	runner := &fakeRunner{
+		runErrByKey: map[string]error{lintCommandKey(): assert.AnError, unitTestKey: assert.AnError},
+		runStdoutFunc: func(args []string) string {
+			if goCommandKey(args) == unitTestKey {
+				return seedDeadlineLog(testOtherCrashReplay) + nightlyTestPlannerFailure
+			}
+
+			return passingGoTestOutput(args)
+		},
+	}
 	stderr := &bytes.Buffer{}
 
 	err := RunVerify(context.Background(), runner, &VerifyOptions{
@@ -101,10 +107,22 @@ func TestRunVerifyPublicPrintsAMarkerForEveryFailedStepInOrder(t *testing.T) {
 	})
 	require.Error(t, err)
 
-	assert.Equal(t, []string{
-		verifyStepFailedPrefix + "public lint",
-		verifyStepFailedPrefix + "public unit-tests",
-	}, markerLines(stderr.String()))
+	seedKey := "internal/sync." + testCrashFamily + "/" + seedsModelSeedEnv + "="
+	assert.Equal(t, []verifyStepFailure{
+		{Profile: string(VerifyPublic), Step: lintStepName, Unnamed: true},
+		{
+			Profile: string(VerifyPublic),
+			Step:    unitTestsStepName,
+			Tests:   []string{seedKey + "318012", seedKey + testTimedOutSeed, "internal/sync.TestPlanner"},
+			Seeds: []verifySeedFailure{
+				{Replay: testOtherCrashReplay},
+				{
+					Replay:          seedsModelSeedEnv + "=" + testTimedOutSeed + " go test -run '^" + testCrashFamily + "$' ./internal/sync",
+					FromSubtestName: true,
+				},
+			},
+		},
+	}, stepFailuresInLog(stderr.String()))
 }
 
 // Validates: R-6.10.23
@@ -113,7 +131,7 @@ func TestRunVerifyPublicPrintsAMarkerForEveryFailedStepInOrder(t *testing.T) {
 // lower-case words joined by hyphens, and verifyStepNames lists exactly the
 // declared ones. Every step and bucket every profile runs is named from the
 // set, every name of the set is a step or bucket some profile runs, and no
-// profile names two of its steps alike, so a failed step's marker and its
+// profile names two of its steps alike, so a failed step's record and its
 // nightly key always say which step it was, and the reader accepts no name
 // that no step prints.
 func TestVerifyProfilesNameEveryStepOnceFromTheClosedSet(t *testing.T) {

@@ -43,18 +43,6 @@ const (
 	goTestTimeoutPanicPrefix = "panic: test timed out after "
 	goTestRunningTestsHeader = "running tests:"
 
-	// devtoolStatusPrefix starts the status line devtool prints before a
-	// command it runs. Other lines devtool prints carry no prefix, the
-	// warning after a passing classified rerun and the notice of a skipped
-	// auth preflight among them. classifiedRerunMarkerPrefix starts the line
-	// rerunClassifiedQuirk prints before the go test of a classified
-	// live-quirk rerun, whose window runs from the marker to the next line
-	// that starts with devtoolStatusPrefix, or to the end of the log: a go
-	// test devtool starts after a rerun must print a status line first, or
-	// its results would count as the rerun's.
-	devtoolStatusPrefix         = "==> "
-	classifiedRerunMarkerPrefix = devtoolStatusPrefix + "rerun known live quirk "
-
 	// logByteOrderMark starts a GitHub Actions job log.
 	logByteOrderMark = "\ufeff"
 	// rawGoTestScope is the scope of raw output: unlike a -json event, a raw
@@ -80,10 +68,7 @@ type goTestJSONEvent struct {
 // line that merely holds a brace among them, such as a test's own JSON in a
 // failure message.
 func decodeGoTestLogLine(line string) (string, goTestJSONEvent, bool) {
-	text := strings.TrimRight(strings.TrimPrefix(line, logByteOrderMark), "\r\n")
-	if stamp, rest, ok := strings.Cut(text, " "); ok && isActionsTimestamp(stamp) {
-		text = rest
-	}
+	text := trimJobLogLine(line)
 	if !strings.HasPrefix(text, "{") {
 		return text, goTestJSONEvent{}, false
 	}
@@ -94,6 +79,17 @@ func decodeGoTestLogLine(line string) (string, goTestJSONEvent, bool) {
 	}
 
 	return text, event, true
+}
+
+// trimJobLogLine is a line without its end and without what a GitHub Actions
+// job log puts before it: the log's byte-order mark and the line's timestamp.
+func trimJobLogLine(line string) string {
+	text := strings.TrimRight(strings.TrimPrefix(line, logByteOrderMark), "\r\n")
+	if stamp, rest, ok := strings.Cut(text, " "); ok && isActionsTimestamp(stamp) {
+		return rest
+	}
+
+	return text
 }
 
 // isActionsTimestamp reports whether a field is the UTC timestamp GitHub
@@ -119,37 +115,16 @@ type goTestFailure struct {
 	// test that ran longest, or a subtest of it, killed at the binary's
 	// deadline rather than failed by its own verdict.
 	timedOut bool
-	// attempt counts the go tests of its package that the log closed before
-	// the one that reported it: zero for the first go test of the package in
-	// the log.
-	attempt int
-}
-
-// goTestRun is one go test of a package in a log: the normalized package and
-// the attempt it is.
-type goTestRun struct {
-	pkg     string
-	attempt int
-}
-
-// goTestInRun is a test, or the package itself when test is empty, in one go
-// test of the package: a settled failure, or a classified rerun's pass.
-type goTestInRun struct {
-	run  goTestRun
-	test string
 }
 
 // goTestLog is what one go test log says about its failures. It is the one
-// reader of go test output in devtool: the nightly check, `verify
+// reader of go test output in devtool: a failed step's record, `verify
 // failed-test`, the failed-test lists of the verify summary and the live
 // quirk classifiers all read through it, so raw and -json output, CI
 // timestamps and timeouts are understood the same way everywhere.
 type goTestLog struct {
 	// failures lists every failure in the order the log settles it.
 	failures []goTestFailure
-	// rerunPasses holds every top-level test a classified rerun passed, with
-	// its normalized package and the go test of the package that passed it.
-	rerunPasses map[goTestInRun]bool
 	// seedByPackage is the -shuffle seed each package printed, by normalized
 	// package.
 	seedByPackage map[string]string
@@ -161,21 +136,15 @@ type goTestLog struct {
 // decoration CI adds.
 func parseGoTestLog(log string) goTestLog {
 	scan := goTestLogScan{
-		log:        goTestLog{seedByPackage: map[string]string{}, rerunPasses: map[goTestInRun]bool{}},
-		settled:    map[goTestInRun]bool{},
-		failedRuns: map[goTestRun]bool{},
-		results:    map[string]int{},
-		listing:    map[string]timeoutListing{},
-		running:    map[string][]runningTest{},
+		log:     goTestLog{seedByPackage: map[string]string{}},
+		settled: map[string]map[string]bool{},
+		listing: map[string]timeoutListing{},
+		running: map[string][]runningTest{},
 	}
 	for line := range strings.Lines(log) {
 		text, event, isEvent := decodeGoTestLogLine(line)
 		if isEvent {
 			scan.observeEvent(event)
-			continue
-		}
-		if strings.HasPrefix(text, devtoolStatusPrefix) {
-			scan.inClassifiedRerun = strings.HasPrefix(text, classifiedRerunMarkerPrefix)
 			continue
 		}
 		scan.observeText(rawGoTestScope, text)
@@ -211,13 +180,7 @@ func (l goTestLog) failedTopLevelTests() []string {
 
 // failedTopLevelTestsByPackage names each failed top-level test with the
 // package that ran it, normalized and empty when the log never said, each
-// pair once and in log order: two packages can hold tests of one name. A
-// failure that a classified live-quirk rerun passed in the next go test of
-// its package, the go test that follows the rerun's marker line, is left
-// out. A failure in that rerun, in any go test after it or in an earlier go
-// test of the package than the one it reran is not, and a pass in any other
-// go test answers no failure: neither a later go test of the package nor
-// another iteration of -count inside the failing one.
+// pair once and in log order: two packages can hold tests of one name.
 func (l goTestLog) failedTopLevelTestsByPackage() []goTestFailure {
 	tests := []goTestFailure{}
 	seen := map[string]bool{}
@@ -228,11 +191,8 @@ func (l goTestLog) failedTopLevelTestsByPackage() []goTestFailure {
 		if !isTest || seen[pair] {
 			continue
 		}
-		if l.rerunPasses[goTestInRun{run: goTestRun{pkg: pkg, attempt: failure.attempt + 1}, test: name}] {
-			continue
-		}
 		seen[pair] = true
-		tests = append(tests, goTestFailure{pkg: pkg, test: name, timedOut: failure.timedOut, attempt: failure.attempt})
+		tests = append(tests, goTestFailure{pkg: pkg, test: name, timedOut: failure.timedOut})
 	}
 
 	return tests
@@ -314,23 +274,12 @@ type goTestLogScan struct {
 	// package, and a failure line printed by a package that then passed (a
 	// test's own fixture text) is no failure.
 	pending []pendingGoTestFailure
-	// settled holds every settled failure, so a test reported twice in one go
-	// test (a -json fail event and its --- FAIL output line, or two
-	// iterations of -count) counts once, and a failure in a later go test of
-	// its package is a failure of its own.
-	settled map[goTestInRun]bool
-	// failedRuns holds the go tests of a package with a settled failure.
-	failedRuns map[goTestRun]bool
-	// results counts the results each normalized package reported: a
-	// package's attempt is the number of its results before it.
-	results map[string]int
-	// pendingPasses holds the top-level tests a raw `--- PASS:` line named,
-	// waiting for the result line that names their package.
-	pendingPasses []pendingGoTestPass
-	// inClassifiedRerun is set from the marker line of a classified rerun to
-	// the next line that starts with devtoolStatusPrefix, or the end of the
-	// log.
-	inClassifiedRerun bool
+	// settled holds, by normalized package, the settled failures of its go
+	// test still open, so a test reported twice in one go test (a -json fail
+	// event and its --- FAIL output line, or two iterations of -count) counts
+	// once. The package's result ends its go test and drops its entry: a
+	// failure in a later go test of the package is a failure of its own.
+	settled map[string]map[string]bool
 	// pendingRawSeed is a raw seed line not yet followed by its package's
 	// result line.
 	pendingRawSeed string
@@ -353,14 +302,6 @@ type pendingGoTestFailure struct {
 	failure goTestFailure
 }
 
-// pendingGoTestPass is a passed top-level test waiting for the result of the
-// package that printed it; inRerun marks a pass a classified rerun printed.
-type pendingGoTestPass struct {
-	scope   string
-	test    string
-	inRerun bool
-}
-
 func (s *goTestLogScan) observeEvent(event goTestJSONEvent) {
 	switch event.Action {
 	case goTestActionOutput:
@@ -376,9 +317,7 @@ func (s *goTestLogScan) observeEvent(event goTestJSONEvent) {
 	case goTestActionPass:
 		if event.Test == "" {
 			s.packagePassed(event.Package, event.Package)
-			return
 		}
-		s.recordPass(event.Package, event.Test, s.inClassifiedRerun)
 	}
 }
 
@@ -404,10 +343,6 @@ func (s *goTestLogScan) observeText(scope string, text string) {
 				scope:   scope,
 				failure: goTestFailure{pkg: scope, test: fields[0]},
 			})
-		}
-	case strings.HasPrefix(trimmed, rawGoTestPassPrefix):
-		if fields := strings.Fields(strings.TrimPrefix(trimmed, rawGoTestPassPrefix)); len(fields) > 0 {
-			s.pendingPasses = append(s.pendingPasses, pendingGoTestPass{scope: scope, test: fields[0], inRerun: s.inClassifiedRerun})
 		}
 	case scope != rawGoTestScope:
 		// go test -json prints a package's result line as output and then
@@ -525,7 +460,6 @@ func readRunningTest(trimmed string) (runningTest, bool) {
 func (s *goTestLogScan) packageFailed(scope string, pkg string) {
 	s.flushTimeoutListing(scope)
 	s.claimRawSeed(scope, pkg)
-	s.claimPasses(scope, pkg)
 	kept := s.pending[:0]
 	for _, p := range s.pending {
 		if p.scope != scope {
@@ -537,10 +471,10 @@ func (s *goTestLogScan) packageFailed(scope string, pkg string) {
 	}
 	s.pending = kept
 	normalized := normalizeFailedGoTestPackage(pkg)
-	if !s.failedRuns[goTestRun{pkg: normalized, attempt: s.results[normalized]}] {
+	if len(s.settled[normalized]) == 0 {
 		s.settle(goTestFailure{pkg: pkg})
 	}
-	s.results[normalized]++
+	delete(s.settled, normalized)
 }
 
 // packagePassed drops the failure lines scope printed: a package that passed
@@ -548,7 +482,6 @@ func (s *goTestLogScan) packageFailed(scope string, pkg string) {
 func (s *goTestLogScan) packagePassed(scope string, pkg string) {
 	s.flushTimeoutListing(scope)
 	s.claimRawSeed(scope, pkg)
-	s.claimPasses(scope, pkg)
 	kept := s.pending[:0]
 	for _, p := range s.pending {
 		if p.scope != scope {
@@ -556,48 +489,20 @@ func (s *goTestLogScan) packagePassed(scope string, pkg string) {
 		}
 	}
 	s.pending = kept
-	s.results[normalizeFailedGoTestPackage(pkg)]++
-}
-
-// claimPasses records the passes scope printed as passes of pkg's current
-// attempt.
-func (s *goTestLogScan) claimPasses(scope string, pkg string) {
-	kept := s.pendingPasses[:0]
-	for _, p := range s.pendingPasses {
-		if p.scope != scope {
-			kept = append(kept, p)
-			continue
-		}
-		s.recordPass(pkg, p.test, p.inRerun)
-	}
-	s.pendingPasses = kept
-}
-
-// recordPass records that a classified rerun passed a top-level test of pkg
-// in the package's current attempt. A pass outside a classified rerun
-// answers no failure, and a subtest's pass says nothing about its parent.
-func (s *goTestLogScan) recordPass(pkg string, test string, inRerun bool) {
-	if !inRerun || strings.Contains(test, "/") {
-		return
-	}
-	normalized := normalizeFailedGoTestPackage(pkg)
-	s.log.rerunPasses[goTestInRun{run: goTestRun{pkg: normalized, attempt: s.results[normalized]}, test: test}] = true
+	delete(s.settled, normalizeFailedGoTestPackage(pkg))
 }
 
 // settle records a failure of its package's current go test, once per go
 // test.
 func (s *goTestLogScan) settle(failure goTestFailure) {
 	pkg := normalizeFailedGoTestPackage(failure.pkg)
-	run := goTestRun{pkg: pkg, attempt: s.results[pkg]}
-	key := goTestInRun{run: run, test: failure.test}
-	if s.settled[key] {
+	if s.settled[pkg][failure.test] {
 		return
 	}
-	s.settled[key] = true
-	if pkg != "" {
-		s.failedRuns[run] = true
+	if s.settled[pkg] == nil {
+		s.settled[pkg] = map[string]bool{}
 	}
-	failure.attempt = run.attempt
+	s.settled[pkg][failure.test] = true
 	s.log.failures = append(s.log.failures, failure)
 }
 

@@ -5,123 +5,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"path"
-	"slices"
 	"strings"
 	"time"
 )
-
-// verifyStepFailedPrefix starts the one line a failed step prints on stderr
-// after its own output: the prefix, the profile, one space and the step's
-// name, as in `verify step failed: public lint`. The line holds nothing
-// else, no path, command line, output of the step or duration, because the
-// nightly reader keys a failed job by the steps these lines name
-// (nightlyFailedStepKeys) and the public issue carries the keys. The printer
-// and the reader share the prefix and the form (failedStepMarker,
-// readFailedStepMarker).
-const verifyStepFailedPrefix = "verify step failed: "
-
-// failedStepMarker is the line a failed step of profile prints.
-func failedStepMarker(profile string, step verifyStepName) string {
-	return verifyStepFailedPrefix + profile + " " + string(step) + "\n"
-}
-
-// readFailedStepMarker reads one line of text as a failed step's marker and
-// returns the step it names: the prefix at the start of the line, a verify
-// profile, one space and a step of the closed set, and nothing else. Any other
-// line is none, an indented one or a test's output that quotes a marker among
-// them, so what a reader takes from a log is a name of the set and never text
-// the log's other lines put there.
-func readFailedStepMarker(line string) (verifyStepName, bool) {
-	rest, isMarker := strings.CutPrefix(line, verifyStepFailedPrefix)
-	if !isMarker {
-		return "", false
-	}
-	profile, step, hasStep := strings.Cut(rest, " ")
-	if !hasStep {
-		return "", false
-	}
-	if _, err := resolveVerifyPlan(VerifyProfile(profile)); err != nil {
-		return "", false
-	}
-	if !slices.Contains(verifyStepNames(), verifyStepName(step)) {
-		return "", false
-	}
-
-	return verifyStepName(step), true
-}
-
-// overBudgetMarkerPrefix starts the one line a stress step prints on stderr
-// for each member whose slowest run was over the budget of one run: the
-// prefix, the member's package relative to the module (`./internal/sync`),
-// one space and its top-level test, as in `verify member over budget:
-// ./internal/multisync TestWatchSoak`. The nightly reader keys the member by
-// it whatever else failed (nightlyOverBudgetKeys), and the public issue
-// carries the key, so the line holds nothing else. The printer and the reader
-// share the prefix and the form (overBudgetMarker, readOverBudgetMarker).
-const overBudgetMarkerPrefix = "verify member over budget: "
-
-// overBudgetMarker is the line a stress step prints for a member of pkg, as
-// normalizeFailedGoTestPackage gives it, whose top-level test is test.
-func overBudgetMarker(pkg string, test string) string {
-	return overBudgetMarkerPrefix + pkg + " " + test + "\n"
-}
-
-// readOverBudgetMarker reads one line of text as a budget line and returns
-// the member it names: the prefix at the start of the line, a package of the
-// module (`.` or `./` and a path of letters, digits, `_`, `-`, `.` and `/`),
-// one space and a top-level test name (Test and letters, digits and `_`),
-// and nothing else. Any other line is none, an indented one or a test's
-// output that quotes a budget line among them.
-func readOverBudgetMarker(line string) (goTestFailure, bool) {
-	rest, isMarker := strings.CutPrefix(line, overBudgetMarkerPrefix)
-	if !isMarker {
-		return goTestFailure{}, false
-	}
-	pkg, test, hasTest := strings.Cut(rest, " ")
-	if !hasTest || !isModulePackageName(pkg) || !isTopLevelTestName(test) {
-		return goTestFailure{}, false
-	}
-
-	return goTestFailure{pkg: pkg, test: test}, true
-}
-
-// isModulePackageName reports whether pkg is a package of the module as
-// normalizeFailedGoTestPackage writes it: `.`, or `./` and a clean path.
-func isModulePackageName(pkg string) bool {
-	if pkg == "." {
-		return true
-	}
-	rel, isRelative := strings.CutPrefix(pkg, "./")
-	if !isRelative || rel == "" || path.Clean(rel) != rel || strings.HasPrefix(rel, "..") {
-		return false
-	}
-	for _, r := range rel {
-		if !isNameRune(r) && r != '-' && r != '.' && r != '/' {
-			return false
-		}
-	}
-
-	return true
-}
-
-// isTopLevelTestName reports whether name is a Test function's name.
-func isTopLevelTestName(name string) bool {
-	if !strings.HasPrefix(name, "Test") {
-		return false
-	}
-	for _, r := range name {
-		if !isNameRune(r) {
-			return false
-		}
-	}
-
-	return true
-}
-
-func isNameRune(r rune) bool {
-	return r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '_'
-}
 
 func newVerifySummaryCollector(
 	profile VerifyProfile, stdout, stderr io.Writer, summaryJSONPath string, e2eLogDir string,
@@ -140,7 +26,7 @@ func newVerifySummaryCollector(
 
 // keepStepLogs makes the collector keep the output of every go test step in
 // logs, and returns the writers the profile hands its steps in place of
-// stdout and stderr. The collector's own lines, the marker lines and the
+// stdout and stderr. The collector's own lines, the failure records and the
 // summary, go to the unteed writers it was built with.
 func (c *verifySummaryCollector) keepStepLogs(logs *stepLogs, stdout, stderr io.Writer) (io.Writer, io.Writer) {
 	c.stepLogs = logs
@@ -151,21 +37,25 @@ func (c *verifySummaryCollector) keepStepLogs(logs *stepLogs, stdout, stderr io.
 // stepOutcome is what a step reports beside its error.
 type stepOutcome struct {
 	slowTests []StressSlowTestSummary
-	// failedTests names the step's failed top-level tests; it is recorded
-	// only when the step fails.
-	failedTests []string
+	// overBudget are the stress members whose slowest run was over the
+	// budget of one run.
+	overBudget []stressTestKey
 	// skipped means the step's tests skipped, so it verified nothing.
 	skipped bool
-	// logPath is the file that kept the output of a failed go test step.
-	logPath string
+	// failedTests names a failed step's failed top-level tests and logPath is
+	// the file that kept its output; the collector fills both in from what a
+	// go test step printed.
+	failedTests []string
+	logPath     string
 }
 
 // run is the one runner of every step a profile runs, a bucket of the full
 // live suite included: it runs fn and times it, and when fn fails it prints
-// the step's marker line on stderr, after everything the step printed. A step
-// that passes or skips prints none. A step that runs go test also writes what
-// it prints to its log file (stepLogs), which a failed step keeps and names
-// on the line after its marker. runStepWithOutcome and runBucket record what
+// the step's failure record on stderr, after everything the step printed
+// (verifyStepFailure). A step that passes or skips prints none. A step that
+// runs go test also writes what it prints to its log file (stepLogs), which a
+// failed step keeps, names on the line after its record, and has its failed
+// tests read from. runStepWithOutcome and runBucket record what
 // it returns in the summary.
 func (c *verifySummaryCollector) run(name verifyStepName, fn func() (stepOutcome, error)) (stepOutcome, int64, error) {
 	startedAt := time.Now()
@@ -174,8 +64,21 @@ func (c *verifySummaryCollector) run(name verifyStepName, fn func() (stepOutcome
 	if err == nil {
 		return outcome, elapsedMS, nil
 	}
-	if writeErr := writeStatus(c.stderr, failedStepMarker(c.summary.Profile, name)); writeErr != nil {
-		err = errors.Join(err, fmt.Errorf("write failed step marker: %w", writeErr))
+	output := ""
+	if logPath != "" {
+		data, readErr := readFile(logPath)
+		if readErr != nil {
+			err = errors.Join(err, fmt.Errorf("read step log: %w", readErr))
+		}
+		output = string(data)
+	}
+	outcome.failedTests = parseGoTestLog(output).failedTopLevelTests()
+	record, recordErr := newVerifyStepFailure(c.summary.Profile, name, output, outcome.overBudget).line()
+	if recordErr == nil {
+		recordErr = writeStatus(c.stderr, record)
+	}
+	if recordErr != nil {
+		err = errors.Join(err, fmt.Errorf("write failed step record: %w", recordErr))
 	}
 	if logPath != "" {
 		outcome.logPath = logPath
@@ -252,12 +155,10 @@ func (c *verifySummaryCollector) recordStepNotRun(name verifyStepName, reason st
 }
 
 // runBucket runs one full-suite bucket through run and records it in the
-// summary's buckets; fn returns the bucket's failed top-level tests with its
-// error.
-func (c *verifySummaryCollector) runBucket(bucket fullE2EBucketSpec, fn func() ([]string, error)) error {
+// summary's buckets.
+func (c *verifySummaryCollector) runBucket(bucket fullE2EBucketSpec, fn func() error) error {
 	outcome, elapsedMS, err := c.run(bucket.Name, func() (stepOutcome, error) {
-		failedTests, runErr := fn()
-		return stepOutcome{failedTests: failedTests}, runErr
+		return stepOutcome{}, fn()
 	})
 
 	summary := newE2EBucketSummary(bucket)
