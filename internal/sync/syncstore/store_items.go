@@ -131,6 +131,25 @@ func itemColumns() string {
 // itemColumnCount is how many columns itemColumns names.
 const itemColumnCount = 6 + 2*20
 
+// acceptItemSchema refuses a store that is not one by item of this version.
+func acceptItemSchema(ctx context.Context, db *sql.DB, tables []string) error {
+	if !slices.Contains(tables, "store_metadata") {
+		return fmt.Errorf("%w: sync store generation marker is missing", errIncompatibleSchema)
+	}
+	if err := requireStoreGenerationMarker(ctx, db); err != nil {
+		return err
+	}
+	var stored int
+	if err := db.QueryRowContext(ctx, sqlReadStoreGeneration).Scan(&stored); err != nil {
+		return fmt.Errorf("syncstore: read sync store generation: %w", err)
+	}
+	if stored != itemStoreGeneration {
+		return &storeGenerationError{stored: stored, current: itemStoreGeneration}
+	}
+
+	return nil
+}
+
 // applyItemSchema makes the schema by item in an empty database, and accepts
 // a database that has it. now is when the store starts to remember.
 func applyItemSchema(ctx context.Context, db *sql.DB, now time.Time) (err error) {
@@ -139,21 +158,7 @@ func applyItemSchema(ctx context.Context, db *sql.DB, now time.Time) (err error)
 		return fmt.Errorf("syncstore: inspect schema tables: %w", err)
 	}
 	if len(tables) > 0 {
-		if !slices.Contains(tables, "store_metadata") {
-			return fmt.Errorf("%w: sync store generation marker is missing", errIncompatibleSchema)
-		}
-		if err = requireStoreGenerationMarker(ctx, db); err != nil {
-			return err
-		}
-		var stored int
-		if err = db.QueryRowContext(ctx, sqlReadStoreGeneration).Scan(&stored); err != nil {
-			return fmt.Errorf("syncstore: read sync store generation: %w", err)
-		}
-		if stored != itemStoreGeneration {
-			return &storeGenerationError{stored: stored, current: itemStoreGeneration}
-		}
-
-		return nil
+		return acceptItemSchema(ctx, db, tables)
 	}
 	if err = createCanonicalSchema(ctx, db); err != nil {
 		return fmt.Errorf("syncstore: create the schema by item: %w", err)

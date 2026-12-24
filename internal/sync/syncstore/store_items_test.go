@@ -98,6 +98,35 @@ func (d *itemDrive) look(o *LookOptions) (part, whole syncdecide.Known, partLook
 	return part, l.known, partLook, &l.look
 }
 
+// besidesFolderTimes are the items changed without the folders whose time or
+// tag alone did: a part leaves such a folder out, because it says only that
+// something in the folder changed.
+func besidesFolderTimes(changed []syncdecide.Item, whole, part *syncdecide.Known) []syncdecide.Item {
+	was := map[syncdecide.Key]*syncdecide.Item{}
+	for i := range whole.Items {
+		was[whole.Items[i].Key] = &whole.Items[i]
+	}
+	inPart := map[syncdecide.Key]bool{}
+	for i := range part.Items {
+		inPart[part.Items[i].Key] = true
+	}
+	kept := slices.DeleteFunc(slices.Clone(changed), func(x syncdecide.Item) bool {
+		before := was[x.Key]
+		if before == nil || inPart[x.Key] || x.Type != syncdomain.ItemTypeFolder {
+			return false
+		}
+		for side := range x.Sides {
+			facts, old := &x.Sides[side].Facts, &before.Sides[side].Facts
+			facts.ETag, facts.Size, facts.SizeUnknown = old.ETag, old.Size, old.SizeUnknown
+			facts.ModTime, facts.ChangeTime = old.ModTime, old.ChangeTime
+		}
+
+		return reflect.DeepEqual(&x, before)
+	})
+
+	return append([]syncdecide.Item(nil), kept...)
+}
+
 // syncOnce looks, decides from the part and from everything, and carries the
 // decision out. It returns how many steps ran.
 func (d *itemDrive) syncOnce(o *LookOptions) int {
@@ -132,30 +161,7 @@ func (d *itemDrive) syncOnce(o *LookOptions) int {
 		policy.Approved[syncdecide.ItemSide{Item: held.Item, Side: held.Side}] = true
 	}
 	all, decision := decide(whole, wholeLook), decide(part, partLook)
-	// A part leaves out a folder whose time or tag alone changed, which says
-	// only that something in it did.
-	was := map[syncdecide.Key]*syncdecide.Item{}
-	for i := range whole.Items {
-		was[whole.Items[i].Key] = &whole.Items[i]
-	}
-	inPart := map[syncdecide.Key]bool{}
-	for i := range part.Items {
-		inPart[part.Items[i].Key] = true
-	}
-	changed := slices.DeleteFunc(slices.Clone(all.Items), func(x syncdecide.Item) bool {
-		before := was[x.Key]
-		if before == nil || inPart[x.Key] || x.Type != syncdomain.ItemTypeFolder {
-			return false
-		}
-		for side := range x.Sides {
-			facts, old := &x.Sides[side].Facts, &before.Sides[side].Facts
-			facts.ETag, facts.Size, facts.SizeUnknown = old.ETag, old.Size, old.SizeUnknown
-			facts.ModTime, facts.ChangeTime = old.ModTime, old.ChangeTime
-		}
-
-		return reflect.DeepEqual(&x, before)
-	})
-	require.Equal(d.t, append([]syncdecide.Item(nil), changed...), decision.Items)
+	require.Equal(d.t, besidesFolderTimes(all.Items, &whole, &part), decision.Items)
 	require.Equal(d.t, all.Removed, decision.Removed)
 	require.Equal(d.t, len(whole.Items), len(part.Items)+part.Settled)
 	if part.Settled > 0 {
