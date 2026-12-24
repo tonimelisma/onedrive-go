@@ -17,10 +17,11 @@ import (
 
 // observeCreatedDirectory registers and emits a created directory, then scans
 // what it already holds. It reports whether an entry it skipped there hides a
-// synced item.
+// synced item. A folder that leads back to one it is in, of those in above, is
+// a row like any other, with no watch and nothing in it.
 func (o *LocalObserver) observeCreatedDirectory(
 	ctx context.Context, tree *synctree.Root,
-	fsPath, dbRelPath string, info os.FileInfo, watcher FsWatcher,
+	fsPath, dbRelPath string, info os.FileInfo, watcher FsWatcher, above folderChain,
 ) bool {
 	row := observedRow(dbRelPath, syncdomain.ItemTypeFolder, info)
 
@@ -44,6 +45,17 @@ func (o *LocalObserver) observeCreatedDirectory(
 	// scan below re-adds whatever the new directory holds.
 	o.forgetWatchedDescendants(watcher, fsPath, dbRelPath)
 
+	chain, enter, err := o.enterFolder(above, fsPath, dbRelPath)
+	if err != nil {
+		o.logger.Debug("not going into a new folder that cannot be resolved",
+			slog.String("path", dbRelPath), slog.Any("error", err))
+	}
+	if !enter {
+		o.sendRow(ctx, &row)
+
+		return false
+	}
+
 	if addErr := watcher.Add(fsPath); addErr != nil {
 		o.reportWatchAddFailure("failed to add watch on new directory", dbRelPath, addErr)
 	} else {
@@ -59,7 +71,7 @@ func (o *LocalObserver) observeCreatedDirectory(
 	// Scan directory contents for files created before the watch was
 	// registered. An entry fsnotify reports as well is harmless: both set
 	// the same row.
-	return o.scanNewDirectory(ctx, tree, fsPath, dbRelPath, watcher)
+	return o.scanNewDirectory(ctx, tree, fsPath, dbRelPath, watcher, chain)
 }
 
 // scanNewDirectory observes every entry a newly-created directory already
@@ -67,7 +79,7 @@ func (o *LocalObserver) observeCreatedDirectory(
 // the directory's creation and the fsnotify watch registration.
 func (o *LocalObserver) scanNewDirectory(
 	ctx context.Context, tree *synctree.Root, dirPath, dirRelPath string,
-	watcher FsWatcher,
+	watcher FsWatcher, chain folderChain,
 ) bool {
 	entries, err := localpath.ReadDir(dirPath)
 	if err != nil {
@@ -85,7 +97,7 @@ func (o *LocalObserver) scanNewDirectory(
 			break
 		}
 		entryRelPath := joinObservedPath(dirRelPath, namekey.Stored(entry.Name()))
-		if o.observeCreated(ctx, tree, filepath.Join(dirPath, entry.Name()), entryRelPath, watcher) {
+		if o.observeCreated(ctx, tree, filepath.Join(dirPath, entry.Name()), entryRelPath, watcher, chain) {
 			hidesSynced = true
 		}
 	}

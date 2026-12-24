@@ -173,8 +173,6 @@ func (o *LocalObserver) validateFullScanRoot(tree *synctree.Root, syncRoot strin
 func (o *LocalObserver) makeWalkFunc(
 	ctx context.Context, scan *fullScan,
 ) fs.WalkDirFunc {
-	resolvedRoot := resolvedScanRoot(scan.root, o.logger)
-
 	return func(relPath string, d fs.DirEntry, walkErr error) error {
 		if walkErr != nil && relPath == "." {
 			// The sync folder itself could not be read (EIO on a dying disk,
@@ -210,7 +208,7 @@ func (o *LocalObserver) makeWalkFunc(
 
 		isSymlink := d.Type()&fs.ModeSymlink != 0
 		if isSymlink && o.followsSymlinks() {
-			return o.processSymlinkPath(ctx, fsPath, dbRelPath, scan, dirStackAbove(resolvedRoot, relPath))
+			return o.walkFollowedLink(ctx, fsPath, dbRelPath, scan)
 		}
 
 		// The rules that need no stat come first.
@@ -230,6 +228,22 @@ func (o *LocalObserver) makeWalkFunc(
 
 		return o.processEntry(fsPath, dbRelPath, d, scan)
 	}
+}
+
+// walkFollowedLink records a link the main walk met, and what the folder it
+// leads to holds.
+func (o *LocalObserver) walkFollowedLink(ctx context.Context, fsPath, dbRelPath string, scan *fullScan) error {
+	descend, err := o.processSymlinkPath(fsPath, dbRelPath, scan)
+	if err != nil || !descend {
+		return err
+	}
+	above, err := o.chainAbove(scan.root, fsPath)
+	if err != nil {
+		o.recordUnresolvedLink(scan, dbRelPath, err)
+		return nil
+	}
+
+	return o.walkFollowedDirectory(ctx, fsPath, dbRelPath, scan, above)
 }
 
 // setAsideFilteredEntry records an entry the observation filter leaves out,

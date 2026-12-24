@@ -162,6 +162,10 @@ func (o *LocalObserver) rewatchUnwatchedDirectories(tree *synctree.Root, rows []
 			continue
 		}
 
+		if !o.mayWatchFolder(tree.Path(), fsPath, rel) {
+			continue
+		}
+
 		if addErr := o.activeWatcher.Add(fsPath); addErr != nil {
 			o.reportWatchAddFailure("failed to re-add watch after full scan", rel, addErr)
 			if _, isLimit := classifyWatchAddError(addErr); isLimit {
@@ -176,6 +180,25 @@ func (o *LocalObserver) rewatchUnwatchedDirectories(tree *synctree.Root, rows []
 		o.watchedDirs.add(fsPath, info)
 		added++
 	}
+}
+
+// mayWatchFolder reports whether a folder a full scan found is one the scan
+// went into. A folder that leads back to one it is in has a row and no watch.
+func (o *LocalObserver) mayWatchFolder(root, fsPath, dbRelPath string) bool {
+	if fsPath == root {
+		return true
+	}
+	above, err := o.chainAbove(root, fsPath)
+	enter := false
+	if err == nil {
+		_, enter, err = o.enterFolder(above, fsPath, dbRelPath)
+	}
+	if err != nil {
+		o.logger.Debug("not watching a folder that cannot be resolved",
+			slog.String("path", dbRelPath), slog.Any("error", err))
+	}
+
+	return enter
 }
 
 // runDueRecoveryScan runs the recovery scan a fired timer asked for, unless
@@ -354,7 +377,18 @@ func (o *LocalObserver) logIgnoredEvent(msg string, fsEvent fsnotify.Event, dbRe
 func (o *LocalObserver) handleCreate(
 	ctx context.Context, tree *synctree.Root, fsPath, dbRelPath string, watcher FsWatcher,
 ) {
-	if !o.observeCreated(ctx, tree, fsPath, dbRelPath, watcher) || tree == nil {
+	var above folderChain
+	if tree != nil {
+		var err error
+		if above, err = o.chainAbove(tree.Path(), fsPath); err != nil {
+			// The folder it was in is gone, or the entry could not be read either.
+			o.logger.Debug("the folders above a new entry cannot be resolved",
+				slog.String("path", dbRelPath), slog.Any("error", err))
+
+			return
+		}
+	}
+	if !o.observeCreated(ctx, tree, fsPath, dbRelPath, watcher, above) || tree == nil {
 		return
 	}
 
@@ -365,9 +399,9 @@ func (o *LocalObserver) handleCreate(
 
 // observeCreated sends the row of the entry at fsPath, and of everything
 // below a folder, whose watch it adds. It reports whether an entry it skipped
-// hides a synced item.
+// hides a synced item. above holds the folders the entry is in.
 func (o *LocalObserver) observeCreated(
-	ctx context.Context, tree *synctree.Root, fsPath, dbRelPath string, watcher FsWatcher,
+	ctx context.Context, tree *synctree.Root, fsPath, dbRelPath string, watcher FsWatcher, above folderChain,
 ) bool {
 	info, admitted := o.admitWatched(fsPath, dbRelPath)
 	o.reportLeftOut(dbRelPath, &admitted, info)
@@ -381,7 +415,7 @@ func (o *LocalObserver) observeCreated(
 	}
 
 	if info.IsDir() {
-		return o.observeCreatedDirectory(ctx, tree, fsPath, dbRelPath, info, watcher)
+		return o.observeCreatedDirectory(ctx, tree, fsPath, dbRelPath, info, watcher, above)
 	}
 
 	row := observedRow(dbRelPath, syncdomain.ItemTypeFile, info)
