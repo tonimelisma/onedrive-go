@@ -318,47 +318,47 @@ func (d *decider) isOpen(x *row) bool {
 }
 
 // folders are the folders the item names.
-func (x *row) folders() []Key {
-	var keys []Key
-	if x.want.Place.Name != "" {
-		keys = append(keys, x.want.Place.Parent)
-	}
-	if x.Agreed != nil {
-		keys = append(keys, x.Agreed.Place.Parent)
-	}
-	for side := range x.Sides {
-		held := &x.Sides[side]
-		if held.Place.Name != "" {
-			keys = append(keys, held.Place.Parent)
-		}
-		if held.Begun != nil {
-			keys = append(keys, held.Begun.To.Parent)
+func (x *row) folders() (keys []Key) {
+	for _, place := range append(x.places(), &x.want.Place) {
+		if place.Name != "" {
+			keys = append(keys, place.Parent)
 		}
 	}
 
 	return keys
 }
 
-// refolder puts one folder in the place of another wherever a side or the
-// agreement has the item in it.
-func (x *row) refolder(from, to Key) {
-	in := func(p *Place) {
-		if p.Parent == from {
-			p.Parent = to
-		}
-	}
+// places are where the agreement, each side and each begun step have the item.
+func (x *row) places() []*Place {
+	var places []*Place
 	if x.Agreed != nil {
-		agreed := *x.Agreed
-		in(&agreed.Place)
-		x.Agreed = &agreed
+		places = append(places, &x.Agreed.Place)
 	}
 	for side := range x.Sides {
 		held := &x.Sides[side]
-		in(&held.Place)
+		places = append(places, &held.Place)
 		if held.Begun != nil {
-			begun := *held.Begun
-			in(&begun.To)
-			held.Begun = &begun
+			places = append(places, &held.Begun.To)
+		}
+	}
+
+	return places
+}
+
+// refolder puts one folder in the place of another wherever a side or the
+// agreement has the item in it. What is remembered stays as it was.
+func (x *row) refolder(from, to Key) {
+	if x.Agreed != nil {
+		x.Agreed = new(*x.Agreed)
+	}
+	for side := range x.Sides {
+		if begun := x.Sides[side].Begun; begun != nil {
+			x.Sides[side].Begun = new(*begun)
+		}
+	}
+	for _, place := range x.places() {
+		if place.Parent == from {
+			place.Parent = to
 		}
 	}
 }

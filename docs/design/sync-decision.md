@@ -66,7 +66,8 @@ out.
 2. **OneDrive's items by ID.** Local ones by file identity, the most likely
    pair first: at the name it had, where sync was moving it, elsewhere. Elsewhere
    the identity must be proven (R-2.17.1): a birth time both know, or else equal
-   size and hash, or size and time where a hash is missing. Before that, a file
+   size and hash, or size and time where a hash is missing, or the place itself,
+   where it is the one OneDrive has the item at (R-2.17.7). Before that, a file
    where OneDrive has one, with that content, is that one, whoever wrote it.
    Then by name. On a disk without file identities, one missing file and one new
    file with its content are one item. An identity at two names stays with the name it had

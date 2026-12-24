@@ -132,9 +132,11 @@ func (x *row) likeness(n *node) likeness {
 // provenBy reports whether an entry elsewhere with the item's file identity
 // is the item. A folder is. For a file the birth time proves it when both
 // know one; an inode number alone may have been used again, so the content
-// has to be the same too, or, unhashed, the size and the time.
+// has to be the same too, or, unhashed, the size and the time. At the place
+// where OneDrive has the item no other file is to be expected.
 func (x *row) provenBy(n *node) bool {
-	if !x.isFile() {
+	place, _ := n.place()
+	if there := &x.Sides[OneDrive]; !x.isFile() || there.Presence == Has && samePlace(there.Place, place) {
 		return true
 	}
 	held := &x.Sides[Here]
