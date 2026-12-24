@@ -1,0 +1,436 @@
+package syncdecide
+
+import (
+	"cmp"
+	"maps"
+	"slices"
+
+	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
+)
+
+// Reason says why something a decision wants is not done.
+type Reason string
+
+// The reasons. Waits is for another item, which Left names; the rest end on
+// their own or by the user.
+const (
+	Waits       Reason = "waits for another item"
+	Running     Reason = "is being done"
+	HeldBack    Reason = "its delete waits for a confirmation"
+	Vanished    Reason = "everything on that side is gone, which waits for a confirmation"
+	NotSeen     Reason = "it, or a folder around it, could not be seen"
+	NameTaken   Reason = "something sync leaves alone has the name"
+	HoldsOthers Reason = "the folder holds something sync leaves alone"
+	OtherWay    Reason = "this run does not change that side"
+	Refused     Reason = "the step was refused"
+)
+
+// Left is one thing a decision wants that is not done.
+type Left struct {
+	ItemSide
+
+	Reason Reason
+	// On is the item waited for, when Reason is Waits.
+	On ItemSide
+}
+
+// Work hands out the steps of a decision that are safe now. Every item and
+// side that is not as decided has one step, which either can run or waits for
+// one other item and side. Work has one owner; it does no locking.
+type Work struct {
+	*Seen
+
+	mode syncdomain.SyncMode
+	// at are the items by where they stand, in the folders what is in one.
+	at [sides]map[slot]*row
+	in [sides]map[Key]map[Key]bool
+	// unwritten are the living files by content that a side has yet to get.
+	unwritten [sides]map[string][]*row
+	open      map[ItemSide]state
+	waiters   map[ItemSide][]ItemSide
+	running   int
+	// ready are the steps that could run when they were last looked at.
+	ready   []ItemSide
+	refused map[ItemSide]StepKind
+}
+
+// state is what became of one open item and side.
+type state struct {
+	step   *Step
+	reason Reason // empty when the step can run
+	on     ItemSide
+	// forName says that it waits for the name the other item stands at.
+	forName bool
+}
+
+// OpenWork starts carrying out a decision. mode names the side a one-way run
+// does not change.
+func OpenWork(d *Decision, mode syncdomain.SyncMode) *Work {
+	w := &Work{
+		Seen: d.seen, mode: mode, open: map[ItemSide]state{}, waiters: map[ItemSide][]ItemSide{},
+		refused: map[ItemSide]StepKind{},
+	}
+	if !slices.ContainsFunc(w.rows, func(x *row) bool { return !x.isDone(Here) || !x.isDone(OneDrive) }) {
+		return w
+	}
+	w.index()
+	for _, x := range w.rows {
+		w.weigh(ItemSide{Item: x.Key, Side: Here})
+		w.weigh(ItemSide{Item: x.Key, Side: OneDrive})
+	}
+
+	return w
+}
+
+// isDone reports whether the side is as decided.
+func (x *row) isDone(side Side) bool {
+	held := &x.Sides[side]
+	if !x.lives {
+		return held.Presence != Has
+	}
+	if x.held {
+		return held.Presence == Gone
+	}
+
+	return x.isPlaced(side) && (!x.isFile() || held.Version == x.want.Version)
+}
+
+// isPlaced reports whether the side has the item where it belongs, and there
+// alone.
+func (x *row) isPlaced(side Side) bool {
+	held := &x.Sides[side]
+
+	return held.Presence == Has && held.Aside == "" && samePlace(held.Place, x.want.Place) && (side != Here || !x.half)
+}
+
+func (w *Work) index() {
+	for side := range w.at {
+		w.at[side], w.in[side] = map[slot]*row{}, map[Key]map[Key]bool{}
+		w.unwritten[side] = map[string][]*row{}
+	}
+	for _, x := range w.rows {
+		for _, side := range []Side{Here, OneDrive} {
+			w.stand(x, side)
+			if source := &x.Sides[side.Other()].Facts; x.lives && x.isFile() && source.Hash != "" && !x.isWritten(side) {
+				w.unwritten[side][source.Hash] = append(w.unwritten[side][source.Hash], x)
+			}
+		}
+	}
+}
+
+func (x *row) isWritten(side Side) bool {
+	return x.Sides[side].Presence == Has && x.Sides[side].Version == x.want.Version
+}
+
+func (w *Work) stand(x *row, side Side) {
+	if x.Sides[side].Presence != Has {
+		return
+	}
+	for _, place := range x.standsAt(side) {
+		w.at[side][slotOf(place)] = x
+		if w.in[side][place.Parent] == nil {
+			w.in[side][place.Parent] = map[Key]bool{}
+		}
+		w.in[side][place.Parent][x.Key] = true
+	}
+}
+
+func (w *Work) leave(x *row, side Side) {
+	for _, place := range x.standsAt(side) {
+		if w.at[side][slotOf(place)] == x {
+			delete(w.at[side], slotOf(place))
+		}
+		delete(w.in[side][place.Parent], x.Key)
+	}
+}
+
+// standsAt is where the side has x: at two names after a half-done move.
+func (x *row) standsAt(side Side) []Place {
+	held := &x.Sides[side]
+	if side == Here && x.half {
+		return []Place{held.Begun.To, held.on()}
+	}
+
+	return []Place{held.on()}
+}
+
+// Ready returns the steps that can run and marks them as running; Done takes
+// the result of each. When every item left waits for another and nothing runs,
+// one of a ring of waiting items is put aside.
+func (w *Work) Ready() []Step {
+	steps := w.take()
+	if len(steps) == 0 && w.running == 0 {
+		w.breakRings()
+		steps = w.take()
+	}
+
+	return steps
+}
+
+func (w *Work) take() []Step {
+	slices.SortFunc(w.ready, compareItemSide)
+	var steps []Step
+	for _, at := range w.ready {
+		if s := w.open[at]; s.step != nil && s.reason == "" { // it may have changed since
+			s.reason = Running
+			w.open[at] = s
+			w.running++
+			steps = append(steps, *s.step)
+		}
+	}
+	w.ready = nil
+
+	return steps
+}
+
+func compareItemSide(a, b ItemSide) int {
+	return cmp.Or(cmp.Compare(a.Item, b.Item), cmp.Compare(a.Side, b.Side))
+}
+
+// Begin writes a step down as begun, or again with more known of what it
+// makes, and returns the item's facts to save.
+func (w *Work) Begin(step *Step, known Facts, at int64) Item {
+	x := w.by[step.Item]
+	x.Sides[step.Side].Begun = &Begun{Kind: step.Kind, To: step.To, Version: step.Version, Facts: known, At: at}
+
+	return x.Item
+}
+
+// Done records how a step ended and returns the item's facts to save. Only
+// what waited for the step is looked at again; Ready has what it freed. A nil
+// result is a step that was refused: a note of it stays, and the next look
+// settles what it may have done.
+func (w *Work) Done(step *Step, result *Result) Item {
+	at := ItemSide{Item: step.Item, Side: step.Side}
+	x := w.by[step.Item]
+	w.running--
+	if result == nil {
+		w.refused[at] = step.Kind
+	} else {
+		w.leave(x, at.Side)
+		x.Item = x.after(step, result)
+		x.half = x.half && step.Side != Here
+		w.stand(x, at.Side)
+	}
+	freed := slices.Concat(w.waiters[at], []ItemSide{at, {Item: at.Item, Side: at.Side.Other()}})
+	delete(w.waiters, at)
+	for _, other := range freed {
+		if w.open[other].reason != Running || other == at {
+			w.weigh(other)
+		}
+	}
+
+	return x.Item
+}
+
+// Left is everything that is not as decided and why, in a fixed order. When
+// it is empty the sync is finished.
+func (w *Work) Left() []Left {
+	left := make([]Left, 0, len(w.open))
+	for _, at := range w.sorted() {
+		s := w.open[at]
+		left = append(left, Left{ItemSide: at, Reason: cmp.Or(s.reason, Running), On: s.on})
+	}
+
+	return left
+}
+
+func (w *Work) sorted() []ItemSide { return slices.SortedFunc(maps.Keys(w.open), compareItemSide) }
+
+// weigh works out the step of an item and side and what it waits for.
+func (w *Work) weigh(at ItemSide) {
+	x := w.by[at.Item]
+	if x == nil || x.isDone(at.Side) {
+		delete(w.open, at)
+
+		return
+	}
+	s := w.next(x, at.Side)
+	w.open[at] = s
+	if s.reason == Waits {
+		w.waiters[s.on] = append(w.waiters[s.on], at)
+	}
+	if s.reason == "" {
+		w.ready = append(w.ready, at)
+	}
+}
+
+func waitFor(x *row, side Side) state {
+	return state{reason: Waits, on: ItemSide{Item: x.Key, Side: side}}
+}
+
+func (w *Work) next(x *row, side Side) state {
+	at := ItemSide{Item: x.Key, Side: side}
+	var s state
+	switch {
+	case x.held:
+		return state{reason: HeldBack}
+	case !x.lives:
+		s = w.nextDelete(x, side)
+	case x.isPlaced(side):
+		s = w.step(x, side, Write)
+	default:
+		s = w.nextPlace(x, side)
+	}
+	if s.reason != "" {
+		return s
+	}
+	switch {
+	case w.forbids(side):
+		return state{reason: OtherWay}
+	case w.vanished[side]:
+		return state{reason: Vanished}
+	case w.isFrozen(x, side):
+		return state{reason: NotSeen}
+	case w.refused[at] == s.step.Kind:
+		return state{reason: Refused}
+	}
+
+	return s
+}
+
+// nextDelete deletes a folder after everything in it, and a file after every
+// file with the same content that the side has yet to get (R-2.17.11).
+func (w *Work) nextDelete(x *row, side Side) state {
+	if inside := w.in[side][x.Key]; len(inside) > 0 {
+		return waitFor(w.by[slices.Max(slices.Collect(maps.Keys(inside)))], side)
+	}
+	if w.littered[side][x.Key] {
+		return state{reason: HoldsOthers}
+	}
+	if hash := x.Sides[side].Facts.Hash; x.isFile() && hash != "" {
+		for _, other := range w.unwritten[side][hash] {
+			if !other.isWritten(side) {
+				return waitFor(other, side)
+			}
+		}
+	}
+
+	return w.step(x, side, Delete)
+}
+
+// nextPlace makes x on the side or moves it to its place: once its folder is
+// there, the name is free, and, for a make, the other side holds it at its
+// final place.
+func (w *Work) nextPlace(x *row, side Side) state {
+	held, source := &x.Sides[side], &x.Sides[side.Other()]
+	parent := w.by[x.want.Place.Parent]
+	if parent != nil && parent.Sides[side].Presence != Has {
+		return waitFor(parent, side)
+	}
+	if held.Presence == Has {
+		if between := w.folderBetween(x, side); between != nil {
+			return waitFor(between, side)
+		}
+	}
+	at := slotOf(x.want.Place)
+	if occupant := w.at[side][at]; occupant != nil && occupant != x {
+		return state{reason: Waits, on: ItemSide{Item: occupant.Key, Side: side}, forName: true}
+	}
+	if w.taken[side][at] {
+		return state{reason: NameTaken}
+	}
+	if held.Presence == Has {
+		return w.step(x, side, Move)
+	}
+	if source.Presence == Has && (source.Aside != "" || !samePlace(source.Place, x.want.Place)) {
+		return waitFor(x, side.Other())
+	}
+
+	return w.step(x, side, Make)
+}
+
+// folderBetween is the folder that has to leave x before x can move into its
+// own former child, or nil.
+func (w *Work) folderBetween(x *row, side Side) *row {
+	var first *row
+	for up := w.by[x.want.Place.Parent]; up != nil; up = w.by[up.Sides[side].Place.Parent] {
+		if up == x {
+			return first
+		}
+		if first == nil && !samePlace(up.Sides[side].Place, up.want.Place) {
+			first = up
+		}
+	}
+
+	return nil
+}
+
+func (w *Work) step(x *row, side Side, kind StepKind) state {
+	step := &Step{
+		Kind: kind, Item: x.Key, Type: x.Type, Side: side,
+		Before: x.Sides[side], Source: x.Sides[side.Other()], To: x.want.Place, Version: x.want.Version,
+	}
+	if kind == Delete {
+		step.To = x.Sides[side].on()
+	}
+
+	return state{step: step}
+}
+
+// forbids reports whether a one-way run leaves the side unchanged.
+func (w *Work) forbids(side Side) bool {
+	return w.mode == syncdomain.SyncUploadOnly && side == Here || w.mode == syncdomain.SyncDownloadOnly && side == OneDrive
+}
+
+// isFrozen reports whether x, the folder it is in or the one it belongs in
+// could not be seen.
+func (w *Work) isFrozen(x *row, side Side) bool {
+	folder := func(up *row, of func(*row) Place) bool {
+		for ; up != nil && !up.frozen; up = w.by[of(up).Parent] {
+		}
+
+		return up != nil
+	}
+
+	return folder(x, func(up *row) Place { return up.want.Place }) ||
+		x.Sides[side].Presence == Has && folder(x, func(up *row) Place { return up.Sides[side].Place })
+}
+
+// breakRings finds the rings of items that each wait for the next and puts
+// one item of each aside: one that stands at a name the ring wants. A chain
+// that ends in something that cannot move is no ring and just waits.
+func (w *Work) breakRings() {
+	done := map[ItemSide]bool{}
+	for _, start := range w.sorted() {
+		var path []ItemSide
+		for at := start; !done[at] && w.open[at].reason == Waits; at = w.open[at].on {
+			if from := slices.Index(path, at); from >= 0 {
+				w.putAside(path[from:])
+
+				break
+			}
+			path = append(path, at)
+		}
+		for _, at := range path {
+			done[at] = true
+		}
+	}
+}
+
+// putAside opens the step that sets one item of the ring aside.
+func (w *Work) putAside(ring []ItemSide) {
+	var able []ItemSide
+	for _, at := range ring {
+		s := w.open[at]
+		x := w.by[s.on.Item]
+		if s.forName && !w.forbids(s.on.Side) && !w.isFrozen(x, s.on.Side) && w.refused[s.on] != SetAside {
+			able = append(able, s.on)
+		}
+	}
+	if len(able) == 0 {
+		return
+	}
+	at := slices.MinFunc(able, compareItemSide)
+	x := w.by[at.Item]
+	held := &x.Sides[at.Side]
+	s := w.step(x, at.Side, SetAside)
+	for n := 1; ; n++ {
+		s.step.To = Place{Parent: held.Place.Parent, Name: asideName(held.Place.Name, n)}
+		if spot := slotOf(s.step.To); w.at[at.Side][spot] == nil && !w.taken[at.Side][spot] {
+			break
+		}
+	}
+	w.open[at] = s
+	w.ready = append(w.ready, at)
+}

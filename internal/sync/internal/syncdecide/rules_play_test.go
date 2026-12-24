@@ -1,0 +1,626 @@
+package syncdecide
+
+import (
+	"maps"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/stretchr/testify/require"
+
+	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
+)
+
+// ruleCase is a history for one rule that the 14 cases and the past bugs do
+// not already hold to it.
+type ruleCase struct {
+	name, start string
+	world       func(w *fakeWorld)
+	steps       []string
+	want, same  string
+	// different are pairs that must not be one OneDrive item.
+	different string
+}
+
+func noIdentities(w *fakeWorld) { w.noIdentity = true }
+func noBirths(w *fakeWorld)     { w.noBirthTimes = true }
+
+//nolint:funlen // one case per entry
+func ruleCases() []ruleCase {
+	return []ruleCase{
+		{
+			name: "recognize: without identities the only file with its content is the moved one", start: "a b",
+			world: noIdentities, steps: []string{"here: mv a c"}, want: "c=a b", same: "a>c",
+		},
+		{
+			name: "recognize: of equal files none is taken for another", start: "a=x b=x",
+			world: noIdentities, steps: []string{"here: mv a c; mv b d"}, want: "c=x d=x", different: "a>c b>d a>d b>c",
+		},
+		{
+			name: "recognize: a reused file number with other content is another file", start: "a",
+			world: noBirths, steps: []string{"here: rm a; reuse b a =z"}, want: "b=z", different: "a>b",
+		},
+		{
+			name: "recognize: without birth times the same number and content is the file", start: "a",
+			world: noBirths, steps: []string{"here: mv a b"}, want: "b=a", same: "a>b",
+		},
+		{
+			name: "recognize: another OneDrive item at the name is another file", start: "a",
+			steps: []string{"here: mv a b", "onedrive: rm a; put a =new"}, want: "a=new b=a", different: "a>a a>b",
+		},
+		{
+			name: "recognize: of two names the file keeps its own", start: "a",
+			steps: []string{"here: ln a b; ln a c"}, want: "a b=a c=a", same: "a>a", different: "a>b a>c",
+		},
+		{
+			name: "place: a respelling on OneDrive does not undo a move here", start: "a b",
+			steps: []string{"here: mv a c", "onedrive: mv a A"}, want: "c=a b", same: "a>c",
+		},
+		{
+			name: "place: nor once the version here became a file of its own", start: "a b",
+			steps: []string{"here: mv a t; mv b a; mv t b; put b =L", "onedrive: mv a A; put A =R"},
+			want:  "a=b b=R b.conflict-*=L", same: "a>b b>a",
+		},
+		{
+			name: "content: the same edit on both sides is one", start: "a",
+			steps: []string{"here: put a =N", "onedrive: put a =N"}, want: "a=N", same: "a>a",
+		},
+		{
+			name: "content: the same edit on both sides is one, also where one moved it", start: "a",
+			steps: []string{"here: put a =N", "onedrive: mv a b; put b =N"}, want: "b=N", same: "a>b",
+		},
+		{
+			name: "delete: a respelling does not keep an item", start: "a b",
+			steps: []string{"here: mv a A", "onedrive: rm a"}, want: "b",
+		},
+		{
+			name: "delete: what was edited in a folder deleted there comes back without the rest", start: "d/a d/b d/e/c",
+			steps: []string{"here: put d/a =L", "onedrive: rm d"}, want: "d/a=L",
+		},
+		{
+			name: "delete: a file its folder's delete had not seen edited, in a folder moved here", start: "d/a d/b",
+			steps: []string{"here: mv d e; rm e/b", "onedrive: rm d"}, want: "e/a=d/a",
+		},
+		{
+			name: "folders: of three in each other one goes back to OneDrive's place", start: "p/f q/g r/h",
+			steps: []string{"here: mv p q/p; mv r q/p/r", "onedrive: mv q r/q"}, want: "r/h r/q/g=q/g r/q/p/f=p/f", same: "r>r q>r/q p>r/q/p",
+		},
+		{
+			name: "folders: into each other through a folder made here", start: "p/f q/g",
+			steps: []string{"here: mkdir q/n; mv p q/n/p", "onedrive: mv q p/q"}, want: "p/f p/q/g=q/g p/q/n/", same: "p>p q>p/q",
+		},
+		{
+			name: "names: the same new folder on both sides is one, with all that is in it", start: "",
+			steps: []string{"here: mkdir d; put d/a =L", "onedrive: mkdir d; put d/b =R"}, want: "d/a=L d/b=R",
+		},
+		{
+			name: "names: equal new files are one, others are two", start: "",
+			steps: []string{"here: put a =same; put b =L", "onedrive: put a =same; put b =R"}, want: "a=same b=R b.conflict-*=L",
+		},
+		{
+			name: "names: an empty new folder gives way, to either side", start: "d/f e/g",
+			steps: []string{"here: mv d x; mkdir y", "onedrive: mkdir x; mv e y"}, want: "x/f=d/f y/g=e/g", same: "d>x e>y",
+		},
+		{
+			name: "steps: a folder moves into its own former child", start: "p/c/f",
+			steps: []string{"here: mv p/c c; mv p c/p"}, want: "c/f=p/c/f c/p/", same: "p>c/p p/c>c",
+		},
+		{
+			name: "steps: a file is deleted only after the equal one is there", start: "a=x",
+			world: noIdentities, steps: []string{"here: mv a b; put b =y; put c =x"}, want: "b=y c=x",
+		},
+		{
+			name: "a new folder at a moved folder's old name", start: "p/f x/",
+			steps: []string{"onedrive: mv p x/p; mkdir p; put p/g =R"}, want: "p/g=R x/p/f=p/f", same: "p>x/p",
+		},
+		{
+			name: "a new folder at a moved folder's old name, a file made in the old one", start: "p/f x/",
+			steps: []string{"here: put p/h =L; put p/g =M", "onedrive: mv p x/p; mkdir p; put p/g =R"},
+			want:  "p/g=R x/p/f=p/f x/p/h=L x/p/g=M", same: "p>x/p",
+		},
+		{
+			name: "a shared folder keeps the new folder it was moved to", start: "docs/old/in/ docs/b Team/",
+			steps: []string{
+				"here: share Team", "onedrive: share Team", "sync",
+				"here: mv docs/b docs/old/in/a; mkdir docs/new; mkdir docs/new/in; mv Team docs/new/in/Team",
+				"onedrive: mv docs/old docs/new",
+			},
+			want: "docs/new/in/a=docs/b docs/new.conflict-*/in/Team/", same: "docs/old>docs/new Team>docs/new.conflict-*/in/Team",
+		},
+		{
+			name: "a shared folder in a folder renamed here", start: "pics/p pics/Team/",
+			steps: []string{"here: share pics/Team", "onedrive: share pics/Team", "sync", "here: mv pics photos"},
+			want:  "photos/p=pics/p photos/Team/", same: "pics>photos pics/Team>photos/Team",
+		},
+		{
+			name: "a folder shared in a folder renamed here meanwhile", start: "pics/p",
+			steps: []string{"here: mv pics photos", "onedrive: mkdir pics/Team; share pics/Team"},
+			want:  "photos/p=pics/p photos/Team/", same: "pics>photos",
+		},
+		{
+			name: "a folder shared in one that comes back to its place", start: "docs/a pics/p",
+			steps: []string{"here: mv pics docs/pics", "onedrive: mv docs pics/docs; mkdir pics/Team; share pics/Team"},
+			want:  "pics/p pics/Team/ pics/docs/a=docs/a", same: "pics>pics docs>pics/docs",
+		},
+		{
+			name: "steps: a ring of three", start: "a b c",
+			steps: []string{"onedrive: mv a t; mv b a; mv c b; mv t c"}, want: "a=b b=c c=a", same: "a>c b>a c>b",
+		},
+	}
+}
+
+// Validates: R-2.2.6, R-2.3.1, R-2.17.1, R-2.17.6, R-2.17.7, R-2.17.8, R-2.17.11
+func TestDecide_Rules(t *testing.T) {
+	t.Parallel()
+
+	for _, c := range ruleCases() {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+
+			for seed := range int64(caseSeeds) {
+				w := newFakeWorld(seed)
+				if c.world != nil {
+					c.world(w)
+				}
+				p := newPlayOn(t, w, c.start)
+				p.sync.stable = true
+				for _, step := range c.steps {
+					p.step(step)
+				}
+				p.settle()
+				p.requireEnd(c.want, c.same)
+				for pair := range strings.FieldsSeq(c.different) {
+					from, to, _ := strings.Cut(pair, ">")
+					require.NotEqual(t, p.ids[from], p.itemAt(to), pair)
+				}
+			}
+		})
+	}
+}
+
+// reasons are why things are left undone, by the path the item has on the side
+// that shows it.
+func (p *play) reasons() []Reason {
+	var reasons []Reason
+	for _, l := range p.sync.work.Left() {
+		reasons = append(reasons, l.Reason)
+	}
+
+	return reasons
+}
+
+// Validates: R-2.4.17
+//
+// A folder that cannot be read says nothing about what is in it: nothing in
+// it is deleted, and nothing is done to it, until it is read again.
+func TestRecognize_UnreadIsNotGone(t *testing.T) {
+	t.Parallel()
+
+	for _, c := range []struct{ name, step, want string }{
+		{"left as it is", "", "d/a d/e/b x"},
+		{"edited there", "onedrive: put d/a =R", "d/a=R d/e/b x"},
+		{"moved there", "onedrive: mv d y", "y/a=d/a y/e/b=d/e/b x"},
+		{"new in it there", "onedrive: put d/n =R; put d/e/n =S", "d/a d/n=R d/e/b d/e/n=S x"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+
+			p := newPlay(t, 1, "d/a d/e/b x")
+			disk := p.w.sides[Here]
+			disk.dark[disk.find("d").id] = true
+			if c.step != "" {
+				p.step(c.step)
+			}
+			here, there := disk.tree(), p.w.sides[OneDrive].tree()
+			require.Zero(t, p.syncOnce(), "nothing is tried")
+			for _, reason := range p.reasons() {
+				require.Contains(t, []Reason{NotSeen, Waits}, reason)
+			}
+			require.Equal(t, here, disk.tree())
+			require.Equal(t, there, p.w.sides[OneDrive].tree())
+			clear(disk.dark)
+			p.settle()
+			p.requireEnd(c.want, "d/a>"+strings.Fields(c.want)[0][:strings.Index(c.want, "/")]+"/a")
+		})
+	}
+}
+
+// Validates: R-2.12.2
+//
+// What sync leaves alone is not gone, keeps its name and keeps its folder.
+func TestRecognize_LeftAlone(t *testing.T) {
+	t.Parallel()
+
+	leave := func(p *play, side Side, entry string) {
+		p.w.sides[side].alone[p.w.sides[side].find(entry).id] = true
+	}
+
+	t.Run("it is not gone", func(t *testing.T) {
+		t.Parallel()
+
+		p := newPlay(t, 1, "a b")
+		leave(p, Here, "a")
+		require.Zero(t, p.syncOnce())
+		p.step("onedrive: rm a")
+		p.settle()
+		require.Equal(t, readTree("a b"), p.w.sides[Here].tree())
+		require.Equal(t, readTree("b"), p.w.sides[OneDrive].tree())
+	})
+	t.Run("nor is what is in it", func(t *testing.T) {
+		t.Parallel()
+
+		p := newPlay(t, 1, "d/a b")
+		leave(p, Here, "d")
+		require.Zero(t, p.syncOnce())
+		require.Equal(t, readTree("d/a b"), p.w.sides[OneDrive].tree())
+		for _, x := range p.sync.store {
+			require.Equal(t, Has, x.Sides[Here].Presence, "what was known of it stands")
+		}
+	})
+	t.Run("it keeps its name", func(t *testing.T) {
+		t.Parallel()
+
+		p := newPlay(t, 1, "")
+		p.step("here: put n =mine")
+		leave(p, Here, "n")
+		p.step("onedrive: put n =R")
+		require.Zero(t, p.syncOnce())
+		require.Equal(t, []Reason{NameTaken}, p.reasons())
+	})
+	t.Run("it keeps a conflict name", func(t *testing.T) {
+		t.Parallel()
+
+		const name = "a" + conflictMark + "20260102-030405"
+		p := newPlay(t, 1, "a")
+		p.step("here: put " + name + " =mine; put a =L")
+		leave(p, Here, name)
+		p.step("onedrive: put a =R")
+		p.settle()
+		require.Equal(t, readTree("a=R "+name+"=mine "+name+"-2=L"), p.w.sides[Here].tree())
+		require.Equal(t, readTree("a=R "+name+"-2=L"), p.w.sides[OneDrive].tree())
+	})
+	t.Run("it keeps its folder", func(t *testing.T) {
+		t.Parallel()
+
+		p := newPlay(t, 1, "d/a")
+		p.step("here: put d/t =mine")
+		leave(p, Here, "d/t")
+		p.step("onedrive: rm d")
+		p.settle()
+		require.Equal(t, []Reason{HoldsOthers}, p.reasons())
+		require.Equal(t, readTree("d/t=mine"), p.w.sides[Here].tree())
+	})
+	t.Run("on both sides it is no item, and one again later", func(t *testing.T) {
+		t.Parallel()
+
+		p := newPlay(t, 1, "a")
+		leave(p, Here, "a")
+		leave(p, OneDrive, "a")
+		p.settle()
+		require.Empty(t, p.sync.store)
+		clear(p.w.sides[Here].alone)
+		clear(p.w.sides[OneDrive].alone)
+		p.settle()
+		p.requireEnd("a", "a>a")
+	})
+}
+
+// cutListing is what OneDrive has now without what drop says.
+func (p *play) cutListing(drop func(e *Entry) bool) *Listing {
+	l := p.w.sides[OneDrive].list()
+	l.Entries = slices.DeleteFunc(l.Entries, func(e Entry) bool { return drop(&e) })
+
+	return &l
+}
+
+// Validates: R-2.4.20
+//
+// What a listing cannot prove is read directly before it counts.
+func TestRecognize_DirectReads(t *testing.T) {
+	t.Parallel()
+
+	t.Run("an item it lacks", func(t *testing.T) {
+		t.Parallel()
+
+		p := newPlay(t, 1, "a b")
+		p.sync.serve = p.cutListing(func(e *Entry) bool { return e.Name == "a" })
+		require.Zero(t, p.syncOnce())
+		require.Equal(t, []Read{{Ref: p.ids["a"]}}, p.sync.reads)
+		p.requireEnd("a b", "a>a")
+	})
+	t.Run("the top alone of a deleted folder", func(t *testing.T) {
+		t.Parallel()
+
+		p := newPlay(t, 1, "d/a d/e/b x")
+		p.step("onedrive: rm d")
+		require.NoError(t, p.sync.decide())
+		require.Equal(t, []Read{{Ref: p.ids["d"]}}, p.sync.reads)
+		p.settle()
+		p.requireEnd("x", "")
+	})
+	t.Run("what sync wrote after it began", func(t *testing.T) {
+		t.Parallel()
+
+		p := newPlay(t, 1, "a")
+		old := p.w.sides[OneDrive].list()
+		p.step("here: put a =L")
+		p.syncOnce()
+		p.sync.serve = &old
+		require.Zero(t, p.syncOnce())
+		require.Equal(t, []Read{{Ref: p.ids["a"]}}, p.sync.reads)
+		p.requireEnd("a=L", "a>a")
+	})
+	t.Run("what sync was making when it died", func(t *testing.T) {
+		t.Parallel()
+
+		p := newPlay(t, 1, "")
+		p.step("here: put a =L")
+		old := p.w.sides[OneDrive].list()
+		p.dieAfter(func(s *Step) bool { return s.Kind == Make })
+		p.sync.serve = &old
+		require.NoError(t, p.sync.decide())
+		require.Len(t, p.sync.reads, 1)
+		p.rememberItems()
+		p.settle()
+		p.requireEnd("a=L", "a>a")
+	})
+	t.Run("the folder of an entry", func(t *testing.T) {
+		t.Parallel()
+
+		p := newPlay(t, 1, "")
+		p.step("onedrive: mkdir d; put d/a =R")
+		p.sync.serve = p.cutListing(func(e *Entry) bool { return e.Name == "d" })
+		p.syncOnce()
+		p.requireEnd("d/a=R", "")
+	})
+}
+
+// Validates: R-2.12.9
+//
+// What a dying sync left half done is finished, not taken for the user's.
+func TestRecognize_BegunSteps(t *testing.T) {
+	t.Parallel()
+
+	for _, c := range []struct {
+		name, start, before string
+		dies                func(s *Step) bool
+		after, want, same   string
+	}{
+		{
+			name: "a make, the file edited here since", start: "", before: "here: put a =L",
+			dies: func(s *Step) bool { return s.Kind == Make }, after: "here: put a =M", want: "a=M",
+		},
+		{
+			name: "a make, the file deleted here since", start: "", before: "here: put a =L",
+			dies: func(s *Step) bool { return s.Kind == Make }, after: "here: rm a", want: "",
+		},
+		{
+			name: "a make, its empty file edited there since", start: "", before: "here: put a =L",
+			dies: func(s *Step) bool { return s.Kind == Make }, after: "onedrive: put a =R", want: "a=R a.conflict-*=L",
+		},
+		{
+			name: "a write there, then edited there", start: "a", before: "here: put a =L",
+			dies: func(s *Step) bool { return s.Kind == Write }, after: "onedrive: put a =R", want: "a=R a.conflict-*=L", same: "a>a",
+		},
+		{
+			name: "a write here, then edited here", start: "a", before: "onedrive: put a =R",
+			dies: func(s *Step) bool { return s.Kind == Write }, after: "here: put a =L", want: "a=L", same: "a>a",
+		},
+		{
+			name: "a delete there, then a new file of the name", start: "a b", before: "here: rm a",
+			dies: func(s *Step) bool { return s.Kind == Delete }, after: "here: put a =N", want: "a=N b",
+		},
+		{
+			name: "a delete here, then the file made again there", start: "a b", before: "onedrive: rm a",
+			dies: func(s *Step) bool { return s.Kind == Delete }, after: "onedrive: put a =N", want: "a=N b",
+		},
+		{
+			name: "a delete there, then the same file put back here", start: "a b", before: "here: rm a",
+			dies: func(s *Step) bool { return s.Kind == Delete }, after: "here: put a =a", want: "a b",
+		},
+		{
+			name: "a make in a folder, which is deleted here and moved there", start: "d/k", before: "here: put d/a =L",
+			dies: func(s *Step) bool { return s.Kind == Make }, after: "here: rm d\nonedrive: mv d e", want: "e/k=d/k", same: "d>e",
+		},
+		{
+			name: "a swap, the store lost too", start: "a b", before: "onedrive: mv a t; mv b a; mv t b",
+			dies: func(s *Step) bool { return s.Kind == SetAside }, after: "lose the store",
+			want: "a=b b=a a.conflict-*=a b.conflict-*=b", same: "a>b b>a",
+		},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+
+			for seed := range int64(caseSeeds) {
+				p := newPlay(t, seed, c.start)
+				p.step(c.before)
+				p.dieAfter(c.dies)
+				if c.after == "lose the store" {
+					p.loseStore(nil)
+				} else {
+					for step := range strings.SplitSeq(c.after, "\n") {
+						p.step(step)
+					}
+				}
+				p.settle()
+				p.requireEnd(c.want, c.same)
+			}
+		})
+	}
+}
+
+// Validates: R-6.2.5, R-6.4.2
+//
+// A side that shows nothing has vanished: nothing is deleted on the other and
+// nothing made on it, and what the other deletes meanwhile is remembered.
+func TestDecide_AVanishedSide(t *testing.T) {
+	t.Parallel()
+
+	for _, disk := range []string{"", "mkdir lost+found"} {
+		p := newPlay(t, 1, "a b c")
+		p.sync.confirm = false
+		p.step("here: rm a; rm b; rm c")
+		if disk != "" {
+			p.step("here: " + disk)
+		}
+		p.syncOnce()
+		require.Len(t, p.sync.decision.Held, 3)
+		p.step("onedrive: put n =new")
+		require.Zero(t, p.syncOnce())
+		require.Contains(t, p.reasons(), Vanished)
+		require.Contains(t, p.reasons(), HeldBack)
+		p.sync.confirm = true
+		p.settle()
+		require.Equal(t, readTree("n=new "+strings.ReplaceAll(disk, "mkdir lost+found", "lost+found/")), p.w.sides[OneDrive].tree())
+	}
+
+	p := newPlay(t, 1, "a b")
+	p.sync.confirm, p.sync.gone = false, true
+	require.Zero(t, p.syncOnce())
+	p.step("onedrive: rm a")
+	require.Zero(t, p.syncOnce())
+	p.sync.gone = false
+	p.settle()
+	p.requireEnd("b", "b>b")
+}
+
+// Validates: R-2.6.1
+//
+// A run in one direction changes nothing on the side it reads from, also to
+// free a name, and leaves nothing another run cannot finish.
+func TestWork_OneWay(t *testing.T) {
+	t.Parallel()
+
+	for mode, from := range map[syncdomain.SyncMode]Side{syncdomain.SyncUploadOnly: Here, syncdomain.SyncDownloadOnly: OneDrive} {
+		p := newPlay(t, 1, "a b c d/e")
+		p.sync.mode = mode
+		p.step("here: mv a t; mv b a; mv t b; put c =L")
+		p.step("onedrive: put c =R; mv a t; mv b x; put d/n =new; rm d/e")
+		before := maps.Clone(p.w.sides[from].tree())
+		p.settle()
+		require.Equal(t, before, p.w.sides[from].tree(), mode)
+		require.Contains(t, p.reasons(), OtherWay)
+		if mode == syncdomain.SyncUploadOnly { // the conflict is left as it was found
+			require.Len(t, shown(p.w.sides[OneDrive].tree()), len(p.w.sides[OneDrive].tree()))
+			require.NotContains(t, shown(p.w.sides[OneDrive].tree()), "c.conflict-*")
+		}
+		p.sync.mode = syncdomain.SyncBidirectional
+		p.settle()
+		require.Equal(t, p.w.sides[Here].tree(), p.w.sides[OneDrive].tree())
+	}
+}
+
+// A swap made on the side a run does not read stays as it is.
+func TestWork_ARingOnTheOtherSideWaits(t *testing.T) {
+	t.Parallel()
+
+	for mode, by := range map[syncdomain.SyncMode]string{syncdomain.SyncUploadOnly: "onedrive", syncdomain.SyncDownloadOnly: "here"} {
+		p := newPlay(t, 1, "a b")
+		p.sync.mode = mode
+		p.step(by + ": mv a t; mv b a; mv t b")
+		require.Zero(t, p.syncOnce(), mode)
+		require.Len(t, p.reasons(), 2)
+	}
+}
+
+// Validates: R-2.17.11
+//
+// While a file with the same content is still to be made on a side, the old
+// one there is not deleted.
+func TestWork_ADeleteWaitsForEqualContent(t *testing.T) {
+	t.Parallel()
+
+	for seed := range int64(caseSeeds) {
+		w := newFakeWorld(seed)
+		w.noIdentity = true
+		p := newPlayOn(t, w, "a=x")
+		p.step("here: rm a; put b =x; put c =x")
+		var kinds []StepKind
+		p.sync.onStep = func(s *Step) { kinds = append(kinds, s.Kind) }
+		p.settle()
+		require.Equal(t, Delete, kinds[len(kinds)-1], "%v", kinds)
+		p.requireEnd("b=x c=x", "")
+	}
+}
+
+// A file moved into a folder in a run that uploads nothing, and deleted there
+// with it, is deleted: OneDrive's move of the folder is not the file's.
+func TestDecide_WhatLeftAFolderDoesNotFollowIt(t *testing.T) {
+	t.Parallel()
+
+	p := newPlay(t, 1, "d/k x")
+	p.sync.mode = syncdomain.SyncDownloadOnly
+	p.step("here: mv x d/x")
+	p.syncOnce()
+	p.step("here: rm d")
+	p.step("onedrive: mv d e")
+	p.sync.mode = syncdomain.SyncBidirectional
+	p.settle()
+	p.requireEnd("e/k=d/k", "d>e")
+}
+
+// Validates: R-2.12.9
+//
+// The second name a cut move left is taken away, also when another item wants
+// it.
+func TestWork_AHalfDoneMoveIsFinished(t *testing.T) {
+	t.Parallel()
+
+	for _, c := range []struct{ name, then, want, same string }{
+		{"as begun", "", "b=a c", "a>b"},
+		{"back again", "onedrive: mv b a", "a c", "a>a"},
+		{"deleted since", "onedrive: rm b", "c", ""},
+		{"another takes the name", "onedrive: mv b a; mv c b", "a b=c", "a>a c>b"},
+		{"swapped since", "onedrive: mv b t; mv c b; mv t c", "b=c c=a", "a>c c>b"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+
+			for seed := range int64(caseSeeds) {
+				p := newPlay(t, seed, "a c")
+				p.step("onedrive: mv a b")
+				require.NoError(t, p.sync.decide())
+				step := p.sync.work.Ready()[0]
+				item := p.sync.work.Begin(&step, step.Before.Facts, p.w.clock)
+				p.sync.store[step.Item] = item
+				p.step("here: ln a b")
+				if c.then != "" {
+					p.step(c.then)
+				}
+				p.settle()
+				p.requireEnd(c.want, c.same)
+			}
+		})
+	}
+}
+
+// A temporary name that something has is not taken.
+func TestWork_ATemporaryNameIsFree(t *testing.T) {
+	t.Parallel()
+
+	p := newPlay(t, 1, "a b")
+	disk := p.w.sides[Here]
+	p.step("here: put .swap-1-a =mine; put .swap-1-b =mine")
+	disk.alone[disk.find(".swap-1-a").id], disk.alone[disk.find(".swap-1-b").id] = true, true
+	p.step("onedrive: mv a t; mv b a; mv t b")
+	p.settle()
+	require.Equal(t, readTree("a=b b=a .swap-1-a=mine .swap-1-b=mine"), disk.tree())
+}
+
+// A refused step is not tried again in the same pass, and what it may have
+// done is not forgotten.
+func TestWork_ARefusedStep(t *testing.T) {
+	t.Parallel()
+
+	p := newPlay(t, 1, "a")
+	p.step("here: put a =L")
+	p.sync.refuses = func(*Step) bool { return true }
+	require.Equal(t, 1, p.syncOnce())
+	require.Equal(t, []Reason{Refused}, p.reasons())
+	for key := range p.sync.store {
+		require.NotNil(t, p.sync.store[key].Sides[OneDrive].Begun)
+	}
+	p.sync.refuses = func(*Step) bool { return false }
+	p.settle()
+	p.requireEnd("a=L", "a>a")
+}

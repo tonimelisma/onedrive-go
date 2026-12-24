@@ -33,6 +33,8 @@ and dependency rules.
   (`syncexec`), and scheduling (`syncsched`: which planned actions are ready, held or waiting for a
   retry, and how many run at once)
   ([sync-engine.md](design/sync-engine.md); [ADR 0015](adr/0015-sync-split-by-authority.md)).
+  A decision by item (`syncdecide`, [sync-decision.md](design/sync-decision.md)) is built and tested
+  beside the planner; the engine does not run it.
 - **Root-bound filesystem capabilities** (`internal/synctree`, `internal/fsroot`,
   `internal/localpath`): every write the client makes goes through a capability bound to its root
   ([system.md](design/system.md); [ADR 0010](adr/0010-functional-core-imperative-shell.md)).

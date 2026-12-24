@@ -207,6 +207,18 @@ linters:
               desc: the planner imports the vocabulary alone, never the store, the observers or the executor
             - pkg: github.com/tonimelisma/onedrive-go/internal/sync/
               desc: the planner imports the vocabulary alone, never the store, the observers or the executor
+        sync-decide-only-domain:
+          list-mode: lax
+          files:
+            - "**/internal/sync/internal/syncdecide/*.go"
+            - "!$test"
+          allow:
+            - github.com/tonimelisma/onedrive-go/internal/sync/syncdomain$
+          deny:
+            - pkg: github.com/tonimelisma/onedrive-go/internal/sync$
+              desc: the decision imports the vocabulary alone, never the store, the observers or the executor
+            - pkg: github.com/tonimelisma/onedrive-go/internal/sync/
+              desc: the decision imports the vocabulary alone, never the store, the observers or the executor
         sync-observe-only-domain-and-shortcut:
           list-mode: lax
           files:

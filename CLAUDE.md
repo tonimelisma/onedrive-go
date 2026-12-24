@@ -217,6 +217,7 @@ go run ./cmd/devtool verify --dod --stage start | pre-merge --pr <N> | post-merg
 | `internal/sync/internal/syncobserve/` | `docs/design/sync-observation.md` | `docs/reference/onedrive-sync-behavior.md` |
 | `internal/sync/syncdomain/` | `docs/design/sync-domain.md` | `docs/design/sync-planning.md`, `docs/design/sync-store.md` |
 | `internal/sync/internal/syncplan/` | `docs/design/sync-planning.md` | `docs/reference/onedrive-sync-behavior.md` |
+| `internal/sync/internal/syncdecide/` | `docs/design/sync-decision.md` | `docs/design/sync-domain.md` |
 | `internal/sync/internal/syncexec/` | `docs/design/sync-execution.md` | |
 | `internal/sync/` (the files directly in it: the engine), `internal/cli/sync_flow.go`, `internal/cli/sync_runtime.go` | `docs/design/sync-engine.md` | |
 | `internal/sync/syncshortcut/`, `internal/sync/syncstore/store_shortcut_roots.go`, `internal/sync/syncstore/store_shortcut_root_status_read.go` | `docs/design/sync-shortcut.md` | `docs/design/sync-engine.md`, `docs/design/sync-store.md` |

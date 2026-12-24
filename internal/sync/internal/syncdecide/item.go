@@ -1,0 +1,238 @@
+package syncdecide
+
+import (
+	"github.com/tonimelisma/onedrive-go/internal/namekey"
+	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
+	"github.com/tonimelisma/onedrive-go/internal/synctree"
+)
+
+// Key is an item's own number.
+type Key int64
+
+// Root is the synced folder itself. It is no item.
+const Root Key = 0
+
+// Side is one of the two places a drive is kept in.
+type Side int
+
+// The two sides.
+const (
+	Here Side = iota
+	OneDrive
+)
+
+const sides = 2
+
+// Other is the side s is not.
+func (s Side) Other() Side { return 1 - s }
+
+func (s Side) String() string {
+	if s == Here {
+		return "here"
+	}
+
+	return "OneDrive"
+}
+
+// Presence says whether a side holds an item.
+type Presence int
+
+// A side that is None has not held the item since anybody decided about it;
+// one that is Gone held it and lost it, which is a delete.
+const (
+	None Presence = iota
+	Has
+	Gone
+)
+
+// Version numbers the contents of one file: a side whose content changed gets
+// the next number, and copying content copies its number. NoContent is the
+// version of an item sync has made and not filled yet.
+type Version int64
+
+// NoContent is the version of a file whose content has not arrived.
+const NoContent Version = 0
+
+// Place is where an item is: the folder it is in and its name there.
+type Place struct {
+	Parent Key
+	Name   string
+}
+
+// Facts are what recognizes an item and its content on one side.
+type Facts struct {
+	ID          string // OneDrive's item ID
+	ETag        string
+	Hash        string
+	Size        int64
+	SizeUnknown bool
+	ModTime     int64
+	ChangeTime  int64 // the inode change time here, zero when unknown
+	Identity    synctree.FileIdentity
+	HasIdentity bool
+}
+
+// Begun is a step written down before it ran, until its result is recorded.
+// Its Facts are what is known of the result in advance: the content's hash and
+// size, the identity of the file that will be renamed into place here, and
+// the ID of an item OneDrive has made.
+type Begun struct {
+	Kind    StepKind
+	To      Place
+	Version Version
+	Facts   Facts
+	At      int64
+}
+
+// Held is what one side last held of an item.
+type Held struct {
+	Presence Presence
+	// Place is where the side has the item, had it when it is gone, or was
+	// told to have it when its file there became another item's.
+	Place   Place
+	Version Version
+	// Aside is the temporary name the item stands under, or empty. Place is
+	// where it counts as being all the same.
+	Aside string
+	Facts Facts
+	Begun *Begun
+	// Wrote is when sync last changed the item on this side. A listing that
+	// began before then is no evidence about it.
+	Wrote int64
+}
+
+// Agreement is what both sides last had in common.
+type Agreement struct {
+	Place   Place
+	Version Version
+}
+
+// Item is one file or folder and what is remembered of it. Agreed and Begun
+// are replaced, never written through: copies of an Item share them.
+type Item struct {
+	Key  Key
+	Type syncdomain.ItemType
+	// ContentOwner names the shared folder whose own engine syncs what is in
+	// this one, or is empty. Nothing in it is an item here.
+	ContentOwner string
+	// Agreed is nil until both sides have held the item.
+	Agreed *Agreement
+	// SeenOnce says that a single look found the item on both sides, not made
+	// there by sync. An old listing can show what is long gone, so nothing is
+	// deleted for being gone from one side until a second look had it on both.
+	SeenOnce bool
+	Sides    [sides]Held
+}
+
+func (i *Item) isFile() bool { return i.Type == syncdomain.ItemTypeFile }
+
+// agreed is what both sides last had in common, empty when they never did.
+func (i *Item) agreed() Agreement {
+	if i.Agreed == nil {
+		return Agreement{}
+	}
+
+	return *i.Agreed
+}
+
+// nextVersion is a number no content of the item has.
+func (i *Item) nextVersion() Version {
+	next := i.agreed().Version
+	for s := range i.Sides {
+		next = max(next, i.Sides[s].Version)
+		if b := i.Sides[s].Begun; b != nil {
+			next = max(next, b.Version)
+		}
+	}
+
+	return next + 1
+}
+
+// agree records what both sides have in common now.
+func (i *Item) agree() {
+	here, there := &i.Sides[Here], &i.Sides[OneDrive]
+	if here.Presence != Has || there.Presence != Has {
+		return
+	}
+	next := i.agreed()
+	if samePlace(here.Place, there.Place) {
+		next.Place = there.Place
+	} else if i.Agreed == nil {
+		return
+	}
+	if here.Version == there.Version {
+		next.Version = there.Version
+	}
+	i.setAgreed(next)
+}
+
+func (i *Item) setAgreed(next Agreement) {
+	if i.Agreed == nil || *i.Agreed != next {
+		i.Agreed = &next
+	}
+}
+
+// change says how a side's place differs from the agreed one.
+type change int
+
+const (
+	stayed change = iota
+	respelled
+	moved
+)
+
+func (i *Item) moved(side Side) change {
+	held := &i.Sides[side]
+	switch {
+	case held.Presence == None:
+		return stayed
+	case i.Agreed == nil:
+		return moved
+	case samePlace(held.Place, i.Agreed.Place):
+		return stayed
+	case slotOf(held.Place) == slotOf(i.Agreed.Place):
+		return respelled
+	default:
+		return moved
+	}
+}
+
+func (i *Item) anyHas() bool {
+	return i.Sides[Here].Presence == Has || i.Sides[OneDrive].Presence == Has
+}
+
+// samePlace reports whether a and b are one place under one spelling. Two
+// Unicode forms of one name are one spelling (R-2.13.1).
+func samePlace(a, b Place) bool {
+	return a.Parent == b.Parent && (a.Name == b.Name || namekey.Stored(a.Name) == namekey.Stored(b.Name))
+}
+
+// slot is a place as far as two items can not both be there: names OneDrive
+// takes for one, and names this computer stores as one, are one slot.
+type slot struct {
+	parent Key
+	name   namekey.Key
+}
+
+func slotOf(p Place) slot { return slot{parent: p.Parent, name: namekey.Of(namekey.Stored(p.Name))} }
+
+// on is where the item stands on the side, its temporary name included.
+func (h *Held) on() Place {
+	if h.Aside != "" {
+		return Place{Parent: h.Place.Parent, Name: h.Aside}
+	}
+
+	return h.Place
+}
+
+// stood is where the side last had the item, or was being given it.
+func (h *Held) stood() (Place, bool) {
+	if h.Presence != None {
+		return h.on(), true
+	}
+	if h.Begun != nil {
+		return h.Begun.To, true
+	}
+
+	return Place{}, false
+}

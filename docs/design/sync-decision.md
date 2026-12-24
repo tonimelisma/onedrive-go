@@ -1,0 +1,189 @@
+# Sync Decision
+
+GOVERNS: internal/sync/internal/syncdecide/doc.go, internal/sync/internal/syncdecide/item.go, internal/sync/internal/syncdecide/step.go, internal/sync/internal/syncdecide/path.go, internal/sync/internal/syncdecide/recognize.go, internal/sync/internal/syncdecide/recognize_here.go, internal/sync/internal/syncdecide/believe.go, internal/sync/internal/syncdecide/decide.go, internal/sync/internal/syncdecide/clash.go, internal/sync/internal/syncdecide/hold.go, internal/sync/internal/syncdecide/check.go, internal/sync/internal/syncdecide/work.go
+
+Implements: R-2.17.1, R-2.17.2, R-2.17.3, R-2.17.8, R-2.17.11, R-2.12.9, R-2.3.1, R-6.2.5
+
+## Overview
+
+`syncdecide` decides where every synced item belongs and which step may run
+next. **The engine does not use it.** The planner
+([sync-planning.md](sync-planning.md)) is what syncs. This package is complete
+and tested against a model of a disk and of OneDrive, without a store or an
+engine.
+
+An item has a number of its own (`Key`), never a path. Three functions run in
+turn:
+
+1. `Recognize` matches one reading of both sides (`Look`) with the items that
+   are remembered (`Known`).
+2. `Decide` works out where each item belongs, with which content, and whether
+   it lives.
+3. `OpenWork` hands out the steps that are safe now, and takes their results.
+
+The package does no I/O, reads no clock and logs nothing. Of the sync tree it
+imports the vocabulary alone.
+
+### Files
+
+| File | Owns |
+|---|---|
+| `item.go`, `step.go` | the types, the agreement, what a step leaves |
+| `recognize.go`, `recognize_here.go` | which item an entry is; proof of identity on the local disk |
+| `believe.go` | when OneDrive's listing is no evidence and needs a direct read |
+| `decide.go`, `clash.go` | place, content, deletes, folders; two items at one name |
+| `hold.go` | deletes that wait for the user |
+| `check.go` | the last check, and the check that enough was passed |
+| `work.go` | steps, what each waits for, rings |
+| `path.go` | temporary and conflict names |
+
+## What Is Remembered
+
+Per item: its type; `ContentOwner`, when another engine syncs what is in it;
+`Agreed`, the place and content version both sides last had in common; and per
+side whether it has the item, never had it (`None`) or had it and lost it
+(`Gone`), with place, version, recognizing facts, a temporary name and a step
+that was begun.
+
+A version is a number. An edit gives the side a new one and copying content
+copies the number, so a file OneDrive alters on upload is not an edit
+([ADR 0005](../adr/0005-per-side-hash-baselines.md)). Version 0 is a file
+OneDrive has made and not filled yet.
+
+`SeenOnce` marks an item that a single look found on both sides without sync
+having made it there. A new store can meet an old listing that still shows a
+deleted file. Nothing is deleted for missing on one side until a second look
+had the item on both (`TestDecide_ARebuiltStoreThatReadAnOldListingDeletesNothing`).
+
+The decision itself is never remembered. It is worked out from these facts on
+every look, and the model checks that it stays the same while it is carried
+out.
+
+## Rules
+
+### Recognize
+
+1. **Begun steps first.** If the side shows what the step was making, sync made
+   it. Anything else there is the user's.
+2. **OneDrive's items by ID.** Local ones by file identity, the most likely
+   pair first: at the name it had, where sync was moving it, where OneDrive has
+   it, elsewhere. From the third on, the identity must be proven (R-2.17.1): a birth time both know, or else equal
+   size and hash, or size and time where a hash is missing. Then by name. On a
+   disk without file identities, one missing file and one new file with its
+   content are one item. An identity at two names stays with the name it had
+   (R-2.17.8).
+3. **Not seen is not gone.** Where a side could not be read, or has something
+   sync leaves alone, it keeps its old facts. No step touches the item or what
+   is in it, and it still has its name. The other side is recorded as seen. An
+   item left alone on both sides is forgotten and nothing is deleted.
+4. **An old answer does not count.** What a listing lacks, or what sync wrote
+   after the listing began, is read directly first. Of a deleted folder only
+   the top is read.
+5. **A temporary name is never a place.** It contains the item's own name, so it
+   is understood without the store as well.
+
+### Decide
+
+1. **Place.** The side that moved the item. If both did, OneDrive's, unless
+   OneDrive only changed the spelling.
+2. **Content.** The side that edited it. Two equal edits are one. Otherwise
+   OneDrive's version stays the item, and the local one becomes an item of its
+   own at the same place, which rule 6 gives a conflict name.
+3. **Delete.** An item one side deleted goes, unless the other side edited or
+   moved it unseen by the delete
+   ([ADR 0002](../adr/0002-never-lose-user-data.md)). With a folder that stays so
+   stays what the delete took with it. A new spelling is not a move.
+4. **Folders** live while something in them lives. A folder that is kept only
+   for that does not bring the rest back.
+5. **Folders inside each other.** One of them goes back to where OneDrive has
+   it.
+6. **Two items at one name.** Known only on OneDrive and only here, and both
+   folders or equal files: one item. A folder one side made and put nothing in
+   gives way to another folder. Otherwise the one that has the name on OneDrive
+   keeps it and the other gets a conflict name (R-2.3.1).
+7. **Hold.** Deletes wait for the user when a side shows nothing at all, when
+   there are too many (R-6.2.5), or when a mount point is missing. Meanwhile no
+   folder gives way, and nothing is made on the side that shows nothing.
+8. **Check.** Every folder something belongs in lives and is known, none is in
+   itself, no two items share a name, and some side holds each wanted content.
+   Otherwise `ErrBroken`: nothing is saved and no step runs.
+
+### Carry out
+
+Every item and side that is not as decided has one step: make, move, set aside,
+write or delete. It waits for one other item and side:
+
+1. a move or a make for its folder, and a folder that moves into its own child
+   for that child to leave;
+2. for whoever has its name;
+3. a make for the other side to have the item at its final place;
+4. a file's delete for every file with the same content that is still to be made
+   or written there (R-2.17.11);
+5. a folder's delete for everything in it.
+
+When nothing runs and a ring of items wait for each other, one that has a name
+another wants is set aside under a temporary name. Whatever cannot run says why
+(`Work.Left`); an empty `Left` is a finished sync. A finished step makes the
+work look again only at what waited for it.
+
+A make, a write and a delete are written down before they run
+(`StepKind.NeedsNote`), because the next look could not tell their result from
+the user's work. A plain move needs no note: both sides agree after it. A local
+move done as a link and an unlink needs one, for the time the file has two
+names.
+
+A one-way run runs no step on the side it does not change. An upload-only run
+therefore leaves a conflict as it found it: the copy cannot be renamed here, and
+a make waits for that.
+
+## A Part of the Drive
+
+`Known` and `Look` may be a part of the drive, so that a quiet drive need not be
+in memory (R-6.1.1). An item is *settled* when both sides hold it as agreed, it
+is not `SeenOnce`, and nothing about it is begun or still to be read. Settled
+items may be left out if they are counted (`Settled`, `SettledIn`), except:
+
+- the folders above anything that is passed;
+- everything in a folder that an unsettled item is in, leaves or enters;
+- everything below a folder that is not settled.
+
+`Recognize` and `Decide` refuse a part that is too small with `ErrPart`, before
+anything is saved. What is left out without being counted cannot be noticed and
+reads as gone, so the counts are part of the contract. Every decision in the
+model is also made from such a part and must be the same
+(`TestDecide_APartOfTheDriveNeedsItsSurroundings`).
+
+## Deleted Content That Comes Back
+
+Sync brings back, or keeps twice, something the user removed on one side only
+when:
+
+- the other side had moved it, unseen by the delete (ADR 0002);
+- sync had moved it on one side and had not got to the other;
+- sync died before it recorded what it had done;
+- it was changed in, or moved into, a folder that could not be read;
+- the store was lost before the change was carried over;
+- a new store first met an old listing;
+- it was moved on a disk that tells no file identities;
+- one look alone had it on both sides.
+
+The random model fails on any that has none of these causes. After a lost store,
+or a create on OneDrive whose answer never arrived, an empty file can stay
+behind.
+
+## Tests
+
+- `TestDecide_WrittenCases` and `TestDecide_Rules`: exact trees and OneDrive
+  items, a case or more per rule. `TestRecognize_BegunSteps`,
+  `TestRecognize_LeftAlone`, `TestRecognize_DirectReads` and
+  `TestCheck_RefusesABrokenDecision` cover what a tree alone does not show.
+- `TestHistories_EndAsPromisedOrByAListedChoice`: every past planner bug
+  (`syncfixture.SyncHistories`), in several step orders. Each ends as its fix
+  promised, or by a choice listed in the test with its exact end.
+- `TestModel_RandomHistories`: a fake disk and a fake OneDrive that know items
+  by ID, with crashes, changes in mid-sync, unreadable folders, old listings,
+  refusals, hard links, reused file numbers, missing birth times and identities,
+  Unicode names, steps in parallel and creates in two parts.
+  `ONEDRIVE_GO_DECIDE_SEEDS="<from> <count>"` plays other seeds and `ONEDRIVE_GO_DECIDE_MIX` one
+  mix.
+- `BenchmarkRecognizeAndDecide`: a whole drive of 100,000 items.
