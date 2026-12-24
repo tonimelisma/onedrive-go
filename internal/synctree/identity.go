@@ -76,7 +76,7 @@ func statFieldToUint64[T ~int16 | ~uint16 | ~int32 | ~uint32 | ~int64 | ~uint64]
 // same device and inode, and the same birth time whenever both sides know
 // one. A side without a birth time (a filesystem that records none) falls
 // back to (device, inode), which cannot tell inode reuse from a rename. The
-// SQL comparison queries apply the same rule (the sqlSameLocalEntry* constants in
+// status query applies the same rule (sqlSameLocalEntryL in
 // internal/sync/syncstore).
 func SameIdentity(a FileIdentity, b FileIdentity) bool {
 	return a.Device == b.Device && a.Inode == b.Inode &&
@@ -88,9 +88,7 @@ func SameIdentity(a FileIdentity, b FileIdentity) bool {
 // A reused inode number is born again, so equal known birth times rule it
 // out, and such a file is the same item even when its content changed. A
 // side without a birth time cannot tell reuse from a rename, and the caller
-// needs other proof (for a file, its content; R-2.17.1). The SQL comparison
-// queries apply the same rule (sqlBirthTimeProvesSameLocalEntryL beside
-// sqlSameLocalEntryL in internal/sync/syncstore).
+// needs other proof (for a file, its content; R-2.17.1).
 func IdentityProvesSameEntry(a FileIdentity, b FileIdentity) bool {
 	return a.BirthTime != 0 && b.BirthTime != 0 && SameIdentity(a, b)
 }

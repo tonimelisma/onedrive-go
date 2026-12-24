@@ -2,13 +2,9 @@
 //
 // Contents:
 //   - CommitObservation:        atomically persist remote mirror state + advance observation cursor
-//   - applyObservationWindowTx: apply one window order-independently (park, delete, place)
-//   - processObservedItem:      handle single observed item within transaction
-//   - remoteStateRowByIDTx:     read one remote_state row by item ID
-//   - insertRemoteState:        insert new remote_state row
-//   - updateRemoteStateFromObs: update existing remote_state from observation
 //
 // Related files:
+//   - store_remote_tree.go: what a window changes of what OneDrive holds
 //   - store.go:            SyncStore type definition and lifecycle
 //   - store_observation_state.go: observation state helpers
 

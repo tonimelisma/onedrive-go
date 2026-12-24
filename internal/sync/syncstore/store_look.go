@@ -76,7 +76,7 @@ const (
 			SELECT ? UNION SELECT s.key FROM gone JOIN settled s ON s.parent = gone.key
 		)
 		DELETE FROM settled WHERE key IN (SELECT key FROM gone)`
-	// sqlTakeSurroundings adds what is in the folders of around, then every
+	// sqlTakeSiblings and sqlTakeParents add what is in the folders of around, then every
 	// folder above what is in around.
 	sqlTakeSiblings = `INSERT OR IGNORE INTO around SELECT key FROM settled WHERE parent IN (SELECT key FROM around)`
 	sqlTakeParents  = `INSERT OR IGNORE INTO around

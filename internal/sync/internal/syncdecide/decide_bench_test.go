@@ -14,9 +14,8 @@ import (
 
 const benchFilesPerFolder = 100
 
-// BenchmarkRecognizeAndDecide decides on a whole drive of 100,000 items, in
-// the shapes of syncstore's BenchmarkComparisonQueries: nothing changed, and
-// a folder of half the items renamed on one side or the other.
+// BenchmarkRecognizeAndDecide decides on a whole drive of 100,000 items:
+// nothing changed, and a folder of half the items renamed on one side or the other.
 //
 // go test ./internal/sync/internal/syncdecide -run '^$' -bench BenchmarkRecognizeAndDecide
 func BenchmarkRecognizeAndDecide(b *testing.B) {

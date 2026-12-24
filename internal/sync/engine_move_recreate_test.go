@@ -93,7 +93,7 @@ func TestRunOnce_FolderMovedIntoItsOwnFormerChildConverges(t *testing.T) {
 			assert.Equal(t, "docs/sub", remote.pathOf("item-sub"), "sub is still the folder it was")
 			assert.Equal(t, uploads, remote.uploads, "nothing is uploaded again")
 			assert.Equal(t, downloads, remote.downloads, "nothing is downloaded again")
-			assert.NotContains(t, logs.String(), "dependency cycle")
+			assert.Empty(t, logs.String(), "no sync logs an error")
 			requireScenarioQuietPlan(t, eng)
 		})
 	}
@@ -139,7 +139,7 @@ func TestRunOnce_FileMovedOutOfASubfolderIntoTheRemadeFolderWithTheSubfolderRemo
 			assert.Equal(t, "docs/inner.txt", remote.pathOf("item-inner"), "inner.txt is still the item it was")
 			assert.Zero(t, remote.uploads, "nothing is uploaded again")
 			assert.NotContains(t, remote.retainedContents(), "inner\n", "inner.txt is not in OneDrive's recycle bin")
-			assert.NotContains(t, logs.String(), "dependency cycle")
+			assert.Empty(t, logs.String(), "no sync logs an error")
 			requireScenarioQuietPlan(t, eng)
 		})
 	}
@@ -153,7 +153,7 @@ func TestRunOnce_FileMovedOutOfASubfolderIntoTheRemadeFolderWithTheSubfolderRemo
 // sync after each step or one sync for both. One sync finishes the moves: both
 // sides end with the tree the user left, each move is made once on the other
 // side rather than sent again, no action is planned from a source the folder's
-// move took away, and no plan drops an action as a dependency cycle.
+// move took away, and no sync logs an error.
 func TestRunOnce_MoveIntoAFolderRecreatedAtAMovedFoldersPathConverges(t *testing.T) {
 	t.Parallel()
 
@@ -278,7 +278,7 @@ func runMoveThroughRecreatedFolder(t *testing.T, tc *recreatedFolderMoveCase) {
 	assert.Equal(t, wantGraphMoves, remote.moves, "each move made here is one move on OneDrive")
 	assert.Zero(t, remote.uploads)
 	assert.Equal(t, downloadsBefore, remote.downloads, "the entry is moved on this computer, not downloaded again")
-	assert.NotContains(t, logs.String(), "dependency cycle")
+	assert.Empty(t, logs.String(), "no sync logs an error")
 	requireScenarioQuietPlan(t, eng)
 }
 
@@ -315,7 +315,7 @@ func TestRunOnce_AFolderMadeInAFolderMovingBackFollowsIt(t *testing.T) {
 	}
 	assert.Equal(t, want, remote.tree(), "OneDrive")
 	assert.Equal(t, want, harnessLocalTree(t, syncRoot), "this computer")
-	assert.NotContains(t, logs.String(), "dependency cycle")
+	assert.Empty(t, logs.String(), "no sync logs an error")
 	requireScenarioQuietPlan(t, eng)
 }
 
@@ -351,7 +351,7 @@ func TestRunOnce_AFileOneDriveMadeInAFolderMovingBackLandsInIt(t *testing.T) {
 	assert.Equal(t, want, harnessLocalTree(t, syncRoot), "this computer")
 	assert.Empty(t, remote.moves, "nothing is moved on OneDrive")
 	assert.Zero(t, remote.uploads)
-	assert.NotContains(t, logs.String(), "dependency cycle")
+	assert.Empty(t, logs.String(), "no sync logs an error")
 	requireScenarioQuietPlan(t, eng)
 }
 
@@ -432,9 +432,9 @@ func TestRunOnce_ANewFileInAFolderDeletedHereArrivesWhenOneDriveRenamesTheFolder
 // Validates: R-2.17.6, R-2.17.1
 //
 // On OneDrive, docs is moved to archive and its subfolder sub is then moved to
-// docs, the path its parent left, before one sync. One sync finishes both
-// moves on this computer: both sides end with the same tree, nothing is
-// downloaded again, and no plan drops an action as a dependency cycle.
+// docs, the path its parent left, before one sync. One sync finishes both moves
+// on this computer: both sides end with the same tree, nothing is downloaded
+// again, and no sync logs an error.
 func TestRunOnce_SubfolderMovedOnOneDriveToThePathItsMovedParentLeftConverges(t *testing.T) {
 	t.Parallel()
 
@@ -458,7 +458,7 @@ func TestRunOnce_SubfolderMovedOnOneDriveToThePathItsMovedParentLeftConverges(t 
 	assert.Empty(t, remote.moves, "nothing is moved back on OneDrive")
 	assert.Zero(t, remote.uploads)
 	assert.Equal(t, downloadsBefore, remote.downloads, "the folders are moved on this computer, not downloaded again")
-	assert.NotContains(t, logs.String(), "dependency cycle")
+	assert.Empty(t, logs.String(), "no sync logs an error")
 	requireScenarioQuietPlan(t, eng)
 }
 
@@ -528,7 +528,7 @@ func runNestingRotationMadeOnOneDrive(t *testing.T, tc *nestingRotationCase) {
 	assert.Empty(t, remote.moves, "nothing is moved back on OneDrive")
 	assert.Zero(t, remote.uploads)
 	assert.Equal(t, downloadsBefore, remote.downloads, "the entries are moved on this computer, not downloaded again")
-	assert.NotContains(t, logs.String(), "dependency cycle")
+	assert.Empty(t, logs.String(), "no sync logs an error")
 	requireScenarioQuietPlan(t, eng)
 }
 
@@ -567,7 +567,7 @@ func TestRunOnce_ARotationThroughNestingSplitAcrossTheSidesKeepsOneDrivesNesting
 	assert.Empty(t, remote.moves, "nothing is moved on OneDrive")
 	assert.Zero(t, remote.uploads)
 	assert.Equal(t, downloadsBefore, remote.downloads, "the entries are moved on this computer, not downloaded again")
-	assert.NotContains(t, logs.String(), "dependency cycle")
+	assert.Empty(t, logs.String(), "no sync logs an error")
 	requireScenarioQuietPlan(t, eng)
 }
 
@@ -605,7 +605,7 @@ func TestRunOnce_AParkedFileLeavesItsFolderBeforeTheFolderMovesOnOneDrive(t *tes
 	assert.Empty(t, remote.moves, "nothing is moved on OneDrive")
 	assert.Zero(t, remote.uploads)
 	assert.Equal(t, downloadsBefore, remote.downloads, "the files are moved here, not downloaded again")
-	assert.NotContains(t, logs.String(), "dependency cycle")
+	assert.Empty(t, logs.String(), "no sync logs an error")
 	requireScenarioQuietPlan(t, eng)
 }
 
@@ -683,7 +683,7 @@ func TestRunOnce_AFileMovedOnOneDriveOntoAFolderItDeletedReplacesTheFolderHere(t
 	assert.Equal(t, "archive", remote.pathOf("item-notes"), "notes.txt is the item OneDrive moved")
 	assert.Zero(t, remote.uploads, "nothing is uploaded again")
 	assert.Equal(t, downloadsBefore, remote.downloads, "notes.txt is moved here, not downloaded")
-	assert.NotContains(t, logs.String(), "dependency cycle")
+	assert.Empty(t, logs.String(), "no sync logs an error")
 	requireScenarioQuietPlan(t, eng)
 }
 
@@ -716,7 +716,7 @@ func TestRunOnce_AFolderMovedOnOneDriveOntoAFolderItDeletedReplacesTheFolderHere
 	assert.Equal(t, "archive", remote.pathOf("item-notes"), "archive is the folder OneDrive moved")
 	assert.Zero(t, remote.uploads, "nothing is uploaded again")
 	assert.Equal(t, downloadsBefore, remote.downloads, "notes is moved here, not downloaded")
-	assert.NotContains(t, logs.String(), "dependency cycle")
+	assert.Empty(t, logs.String(), "no sync logs an error")
 	requireScenarioQuietPlan(t, eng)
 }
 
@@ -753,7 +753,7 @@ func TestRunOnce_AFileOfAFolderRenamedHereMovedOnOneDriveOntoAFolderItDeletedEnd
 	assert.Equal(t, "docs2", remote.pathOf("item-docs"), "docs is renamed on OneDrive")
 	assert.Zero(t, remote.uploads, "nothing is uploaded again")
 	assert.Equal(t, downloadsBefore, remote.downloads, "a.txt is moved here, not downloaded")
-	assert.NotContains(t, logs.String(), "dependency cycle")
+	assert.Empty(t, logs.String(), "no sync logs an error")
 	requireScenarioQuietPlan(t, eng)
 }
 
@@ -789,7 +789,7 @@ func TestRunOnce_AFileOneDriveMovedOntoAPathItsFolderLeftWhileTheFolderMergedHer
 	assert.Equal(t, "archive", remote.pathOf("item-a"), "a.txt is the item OneDrive moved")
 	assert.Zero(t, remote.uploads, "nothing is uploaded again")
 	assert.Equal(t, downloadsBefore, remote.downloads, "a.txt is moved here, not downloaded")
-	assert.NotContains(t, logs.String(), "dependency cycle")
+	assert.Empty(t, logs.String(), "no sync logs an error")
 	requireScenarioQuietPlan(t, eng)
 }
 
@@ -830,7 +830,7 @@ func TestRunOnce_AFolderRotatedThroughNestingHereIsRotatedOnOneDrive(t *testing.
 	assert.Zero(t, remote.uploads, "nothing is uploaded again")
 	assert.Equal(t, downloadsBefore, remote.downloads, "a.txt is moved here, not downloaded")
 	assert.Empty(t, remote.deletes, "nothing is deleted")
-	assert.NotContains(t, logs.String(), "dependency cycle")
+	assert.Empty(t, logs.String(), "no sync logs an error")
 	requireScenarioQuietPlan(t, eng)
 }
 
@@ -864,7 +864,7 @@ func TestRunOnce_AFileMovedHereOntoAFolderDeletedHereAndRenamedOnOneDriveEndsOnc
 	assert.Equal(t, "final.txt", remote.pathOf("item-notes"), "final.txt is the item OneDrive renamed")
 	assert.Zero(t, remote.uploads, "nothing is uploaded again")
 	assert.Equal(t, downloadsBefore, remote.downloads, "notes.txt is moved here, not downloaded")
-	assert.NotContains(t, logs.String(), "dependency cycle")
+	assert.Empty(t, logs.String(), "no sync logs an error")
 	requireScenarioQuietPlan(t, eng)
 }
 
@@ -914,7 +914,7 @@ func TestRunOnce_AFolderWrittenIntoHereThatOneDriveReplacedByAMovedFileIsKeptAsA
 	assert.Contains(t, slices.Collect(maps.Values(tree)), "new\n", "the new file is kept")
 	assert.Equal(t, "archive", remote.pathOf("item-notes"), "notes.txt is the item OneDrive moved")
 	assert.Equal(t, downloadsBefore, remote.downloads, "notes.txt is moved here, not downloaded")
-	assert.NotContains(t, logs.String(), "dependency cycle")
+	assert.Empty(t, logs.String(), "no sync logs an error")
 	requireScenarioQuietPlan(t, eng)
 }
 
@@ -960,7 +960,7 @@ func TestRunOnce_ThreeFoldersMovedIntoEachOthersNewFoldersConverge(t *testing.T)
 	}
 	assert.Zero(t, remote.uploads)
 	assert.Equal(t, downloadsBefore, remote.downloads, "the folders are moved on OneDrive, not downloaded again")
-	assert.NotContains(t, logs.String(), "dependency cycle")
+	assert.Empty(t, logs.String(), "no sync logs an error")
 	requireScenarioQuietPlan(t, eng)
 }
 
@@ -1001,7 +1001,7 @@ func TestRunOnce_AFolderMovedIntoDifferentNewFoldersAtItsOwnPathOnEachSideConver
 	assert.Empty(t, remote.moves, "nothing is moved on OneDrive")
 	assert.Zero(t, remote.uploads)
 	assert.Equal(t, downloadsBefore, remote.downloads, "f is moved on this computer, not downloaded again")
-	assert.NotContains(t, logs.String(), "dependency cycle")
+	assert.Empty(t, logs.String(), "no sync logs an error")
 	requireScenarioQuietPlan(t, eng)
 }
 
@@ -1041,7 +1041,7 @@ func TestRunOnce_AFileMadeHereUnderTheNameOneDriveGaveAMovedFileIsKeptAsAConflic
 	assert.Equal(t, map[string]int{"notes\n": 1, "new\n": 1}, contents, "each content once: the new file is kept, the moved one not copied")
 	assert.Equal(t, 1, remote.uploads, "only the new file is uploaded")
 	assert.Equal(t, downloadsBefore, remote.downloads, "the moved file is moved here, not downloaded again")
-	assert.NotContains(t, logs.String(), "dependency cycle")
+	assert.Empty(t, logs.String(), "no sync logs an error")
 	requireScenarioQuietPlan(t, eng)
 }
 
@@ -1120,7 +1120,7 @@ func runFileMovedOutOfAFolderMadeHere(t *testing.T, tc *folderMadeHereCase) {
 	assert.Empty(t, remote.retainedContents(), "nothing goes to OneDrive's recycle bin")
 	assert.Zero(t, remote.uploads)
 	assert.Equal(t, downloadsBefore, remote.downloads, "a.txt is moved on this computer, not downloaded again")
-	assert.NotContains(t, logs.String(), "dependency cycle")
+	assert.Empty(t, logs.String(), "no sync logs an error")
 	requireScenarioQuietPlan(t, eng)
 }
 
@@ -1476,7 +1476,7 @@ func TestRunOnce_AFileMadeOnOneDriveInAFolderWhoseMoveWaitsIsDownloadedOnceItMov
 	assert.ElementsMatch(t, []string{"item-x->x2", "item-f->f"}, remote.moves)
 	inTheWay.assertDeletesAre(t)
 	assert.Zero(t, remote.uploads)
-	assert.NotContains(t, logs.String(), "dependency cycle")
+	assert.Empty(t, logs.String(), "no sync logs an error")
 	requireScenarioQuietPlan(t, eng)
 }
 
@@ -1516,7 +1516,7 @@ func TestRunOnce_AFileMovedOnOneDriveIntoAFolderWhoseMoveWaitsIsMovedHereOnce(t 
 	assert.Equal(t, "x/P/pf.txt", remote.pathOf("item-z"), "z.txt is the item OneDrive moved")
 	assert.Equal(t, 1, remote.uploads, "only pf.txt, deleted there and kept here, is uploaded")
 	inTheWay.assertDeletesAre(t)
-	assert.NotContains(t, logs.String(), "dependency cycle")
+	assert.Empty(t, logs.String(), "no sync logs an error")
 	requireScenarioQuietPlan(t, eng)
 }
 
@@ -1797,7 +1797,7 @@ func TestRunOnce_AFileWhoseMoveWaitsKeepsItsSyncedRowAndIsNeverCopied(t *testing
 			assert.Zero(t, remote.uploads, "nothing is uploaded again")
 			assert.ElementsMatch(t, deletes, remote.deletes)
 			assert.Equal(t, slices.Contains(slices.Collect(maps.Keys(want)), "x2"), remote.pathOf("item-x") == "x2", "x is still the item it was")
-			assert.NotContains(t, logs.String(), "dependency cycle")
+			assert.Empty(t, logs.String(), "no sync logs an error")
 			requireScenarioQuietPlan(t, eng)
 		})
 	}
@@ -1836,7 +1836,7 @@ func TestRunOnce_ANewFolderHereMergesWithTheFolderOneDriveMovedOntoItsPath(t *te
 	assert.Zero(t, remote.uploads, "nothing is uploaded")
 	assert.Equal(t, []string{"x2"}, remote.folderCreates, "only the kept x2 is made on OneDrive")
 	assert.Empty(t, remote.moves, "nothing is moved on OneDrive")
-	assert.NotContains(t, logs.String(), "dependency cycle")
+	assert.Empty(t, logs.String(), "no sync logs an error")
 	requireScenarioQuietPlan(t, eng)
 }
 
@@ -1937,7 +1937,7 @@ func TestRunOnce_AFileOneDriveMadeInAFolderWhoseMoveWaitsIsDownloadedWithoutACon
 	assert.Equal(t, want, remote.tree(), "OneDrive")
 	assert.Equal(t, want, harnessLocalTree(t, syncRoot), "this computer")
 	assert.Equal(t, "x2/g", remote.pathOf("item-g"), "OneDrive's g is still the item it was")
-	assert.NotContains(t, logs.String(), "dependency cycle")
+	assert.Empty(t, logs.String(), "no sync logs an error")
 	requireScenarioQuietPlan(t, eng)
 }
 
@@ -1969,7 +1969,7 @@ func runHeldMoveOutOfADeletedFolder(t *testing.T, tc *heldMoveOutOfADeletedFolde
 	assert.Equal(t, "x/f", remote.pathOf("item-f"), "f is still the item it was")
 	assert.Empty(t, remote.retainedContents(), "nothing reaches the recycle bin")
 	assert.Zero(t, remote.uploads)
-	assert.NotContains(t, logs.String(), "dependency cycle")
+	assert.Empty(t, logs.String(), "no sync logs an error")
 	requireScenarioQuietPlan(t, eng)
 }
 
@@ -2003,7 +2003,7 @@ func TestRunOnce_AFolderDeletedOnOneDriveStaysHereWhileAMoveOutOfItWaits(t *test
 	assert.Empty(t, remote.deletes)
 	assert.Empty(t, remote.folderCreates)
 	assert.Zero(t, remote.uploads)
-	assert.NotContains(t, logs.String(), "dependency cycle")
+	assert.Empty(t, logs.String(), "no sync logs an error")
 	requireScenarioQuietPlan(t, eng)
 }
 
@@ -2053,7 +2053,7 @@ func TestRunOnce_AFolderRenamedHereIsRenamedOnOneDriveWhileAMoveOutOfAFolderDele
 	assert.Empty(t, remote.recycled)
 
 	assert.Equal(t, 2, remote.uploads, "a1.txt and new.txt, once each")
-	assert.NotContains(t, logs.String(), "dependency cycle")
+	assert.Empty(t, logs.String(), "no sync logs an error")
 	requireScenarioQuietPlan(t, eng)
 }
 
@@ -2093,7 +2093,7 @@ func TestRunOnce_AFolderRenamedOnOneDriveIsRenamedHereWhileAMoveOutOfAFolderDele
 	assert.Empty(t, remote.deletes)
 	assert.Empty(t, remote.folderCreates)
 	assert.Zero(t, remote.uploads)
-	assert.NotContains(t, logs.String(), "dependency cycle")
+	assert.Empty(t, logs.String(), "no sync logs an error")
 	requireScenarioQuietPlan(t, eng)
 }
 
@@ -2138,7 +2138,7 @@ func TestRunOnce_AFolderDeletedHereStaysOnOneDriveWhileAMoveOutOfItWaitsBelowAKe
 	assert.Empty(t, remote.recycled, "nothing reaches the recycle bin")
 	assert.Equal(t, []string{"k\n"}, remote.retainedContents(), "K's old version stays in its history")
 	assert.Zero(t, remote.uploads)
-	assert.NotContains(t, logs.String(), "dependency cycle")
+	assert.Empty(t, logs.String(), "no sync logs an error")
 	requireScenarioQuietPlan(t, eng)
 }
 
@@ -2175,7 +2175,7 @@ func TestRunOnce_AFileRenamedHereOntoAPathAWaitingMoveLeavesStaysOnOneDriveUntil
 			assert.Zero(t, remote.uploads, "nothing is uploaded again")
 			inTheWay.assertDeletesAre(t, tc.deletes...)
 
-			assert.NotContains(t, logs.String(), "dependency cycle")
+			assert.Empty(t, logs.String(), "no sync logs an error")
 			requireScenarioQuietPlan(t, eng)
 		})
 	}
@@ -2229,7 +2229,7 @@ func TestRunOnce_AFileRenamedHereOntoAPathAWaitingMoveLeavesStaysOnOneDriveWhile
 			assert.Equal(t, want, remote.tree(), "OneDrive")
 			assert.Equal(t, want, harnessLocalTree(t, syncRoot), "this computer")
 			assert.Equal(t, "x/f", remote.pathOf("item-f"), "f is still the item it was")
-			assert.NotContains(t, logs.String(), "dependency cycle")
+			assert.Empty(t, logs.String(), "no sync logs an error")
 			requireScenarioQuietPlan(t, eng)
 		})
 	}
@@ -2268,7 +2268,7 @@ func TestRunOnce_AFileRenamedHereOntoADeletedFileInAFolderMovedOnOneDriveStaysTh
 			assert.Equal(t, want, remote.tree(), "OneDrive")
 			assert.Equal(t, want, harnessLocalTree(t, syncRoot), "this computer")
 			assert.Equal(t, movedTo, remote.pathOf("item-P"), "P is still the item it was")
-			assert.NotContains(t, logs.String(), "dependency cycle")
+			assert.Empty(t, logs.String(), "no sync logs an error")
 			requireScenarioQuietPlan(t, eng)
 		})
 	}
@@ -2333,7 +2333,7 @@ func TestRunOnce_AnItemMovedIntoANewFolderAtItsOwnPathMovesAsideFirst(t *testing
 			assert.Equal(t, tc.into, remote.pathOf(tc.item), "the item is still the item it was")
 			assert.Equal(t, uploads, remote.uploads, "nothing is uploaded again")
 			assert.Equal(t, downloads, remote.downloads, "nothing is downloaded again")
-			assert.NotContains(t, logs.String(), "dependency cycle")
+			assert.Empty(t, logs.String(), "no sync logs an error")
 			requireScenarioQuietPlan(t, eng)
 		})
 	}
@@ -2366,7 +2366,7 @@ func TestRunOnce_AFolderMovedIntoTheFolderThatTakesItsPathConvergesWithAnEditInI
 	assert.Equal(t, want, remote.tree(), "OneDrive")
 	assert.Equal(t, want, harnessLocalTree(t, syncRoot), "this computer")
 	assert.Equal(t, "P/P", remote.pathOf("item-P"), "the old P is still the folder it was")
-	assert.NotContains(t, logs.String(), "dependency cycle")
+	assert.Empty(t, logs.String(), "no sync logs an error")
 	requireScenarioQuietPlan(t, eng)
 }
 
@@ -2572,7 +2572,7 @@ func runNothingMadeInTheOldF(t *testing.T, tc *ownLandingCase, refused bool) {
 		assert.True(t, os.SameFile(oldF, movedF), "the old f here is still the folder it was")
 		assert.Equal(t, downloads, remote.downloads, "c.txt is not downloaded again")
 	}
-	assert.NotContains(t, logs.String(), "dependency cycle")
+	assert.Empty(t, logs.String(), "no sync logs an error")
 	requireScenarioQuietPlan(t, eng)
 }
 
@@ -2666,7 +2666,7 @@ func TestRunOnce_AFileMovedUpOntoItsRenamedFoldersPathStaysOnOneDriveUntilItsUpl
 			assert.Equal(t, "Q", remote.pathOf("item-P"), "Q is still the folder it was")
 			assert.Empty(t, remote.deletes)
 			assert.Equal(t, "P", remote.pathOf("item-f"), "f is moved, still the item it was")
-			assert.NotContains(t, logs.String(), "dependency cycle")
+			assert.Empty(t, logs.String(), "no sync logs an error")
 			requireScenarioQuietPlan(t, eng)
 		})
 	}
@@ -2732,7 +2732,7 @@ func TestRunOnce_AFileMovedUpOntoItsDeletedFoldersPathStaysOnOneDriveUntilItsUpl
 
 			assert.Equal(t, "P", remote.pathOf("item-f"), "f is moved back, still the item it was")
 
-			assert.NotContains(t, logs.String(), "dependency cycle")
+			assert.Empty(t, logs.String(), "no sync logs an error")
 			requireScenarioQuietPlan(t, eng)
 		})
 	}
@@ -2801,7 +2801,7 @@ func TestRunOnce_AFileEditedInASubfolderMovedWithItsRenamedFolderIsUploadedOnce(
 				assert.Equal(t, tc.at+"/f", remote.pathOf("item-f"), "the edit is uploaded to the item")
 
 				assert.Equal(t, 1, remote.uploads, "the edit is uploaded once")
-				assert.NotContains(t, logs.String(), "dependency cycle")
+				assert.Empty(t, logs.String(), "no sync logs an error")
 				requireScenarioQuietPlan(t, eng)
 			})
 		}
@@ -2847,7 +2847,7 @@ func TestRunOnce_NamesTradedHereInAnotherCaseAreMovedOnOneDrive(t *testing.T) {
 	assert.Equal(t, "A.txt", remote.pathOf("item-b"), "b.txt is still the item it was")
 	assert.Zero(t, remote.uploads, "nothing is uploaded")
 	assert.Empty(t, remote.deletes, "nothing is deleted")
-	assert.NotContains(t, logs.String(), "dependency cycle")
+	assert.Empty(t, logs.String(), "no sync logs an error")
 	requireScenarioQuietPlan(t, eng)
 }
 
@@ -2967,11 +2967,10 @@ type sentOnce struct {
 	creates []string
 }
 
-// assertOneSyncSends syncs until a run leaves no work and asserts that one
-// sync did it with no action superseded, both sides holding sent.want, exactly
-// sent.deletes, sent.moves and sent.creates sent to OneDrive, nothing
-// uploaded, no plan dropping an action as a dependency cycle, and a quiet next
-// plan.
+// assertOneSyncSends syncs until a run leaves no work and asserts that one sync
+// did it with no action superseded, both sides holding sent.want, exactly
+// sent.deletes, sent.moves and sent.creates sent to OneDrive, nothing uploaded,
+// no error logged, and a quiet next plan.
 func assertOneSyncSends(
 	t *testing.T, eng *testEngine, remote *moveScenarioRemote, syncRoot string, logs *syncfixture.SyncLockedBuffer,
 	sent *sentOnce,
@@ -2987,7 +2986,7 @@ func assertOneSyncSends(
 	assert.ElementsMatch(t, sent.moves, remote.moves, "each move made here is one move on OneDrive")
 	assert.Equal(t, sent.creates, remote.folderCreates)
 	assert.Zero(t, remote.uploads)
-	assert.NotContains(t, logs.String(), "dependency cycle")
+	assert.Empty(t, logs.String(), "no sync logs an error")
 	requireScenarioQuietPlan(t, eng)
 }
 
@@ -3053,7 +3052,7 @@ func assertMovedPastTheFolderInTheWay(
 	assert.ElementsMatch(t, hold.creates, remote.folderCreates, "the new folders are made on OneDrive")
 	hold.inTheWay.assertDeletesAre(t)
 	assert.Zero(t, remote.uploads)
-	assert.NotContains(t, logs.String(), "dependency cycle")
+	assert.Empty(t, logs.String(), "no sync logs an error")
 	requireScenarioQuietPlan(t, eng)
 }
 
@@ -3213,19 +3212,15 @@ type movedBackCase struct {
 
 // Validates: R-2.17.6, R-2.17.1
 //
-// x is moved to x2 and a new x is made, or folder g is moved onto x, f is
-// moved into x, a new f is made, and x/f/b.txt is moved into the new f, under
-// a new name or under the one it had, on this computer or on OneDrive, before
-// one sync. One sync finishes it: both sides end with the tree the user left,
-// b.txt where the user put it and still the item it was, nothing is uploaded
-// or downloaded again, and no plan drops an action as a dependency cycle.
-// Made here, no action is superseded, and the Graph calls are the moves of
-// x, f and b.txt and the two new folders; a g moved onto x reaches OneDrive
-// as the new x holding g.txt, and g is deleted there. The cases made here
-// hold the wait of b.txt
-// (TestComposeMoves_FileMovedBackOutOfAFolderMovedIntoAnotherFoldersPathWaits);
-// the cases made on OneDrive hold that the steps converge, with or without
-// it.
+// x is moved to x2 and a new x is made, or folder g is moved onto x, f is moved
+// into x, a new f is made, and x/f/b.txt is moved into the new f, under a new
+// name or under the one it had, on this computer or on OneDrive, before one
+// sync. One sync finishes it: both sides end with the tree the user left, b.txt
+// where the user put it and still the item it was, nothing is uploaded or
+// downloaded again, and no sync logs an error. Made here, no action is
+// superseded, and the Graph calls are the moves of x, f and b.txt and the two
+// new folders; a g moved onto x reaches OneDrive as the new x holding g.txt,
+// and g is deleted there.
 func TestRunOnce_FileMovedBackOutOfAFolderMovedIntoAnotherFoldersPathConverges(t *testing.T) {
 	t.Parallel()
 
@@ -3304,7 +3299,7 @@ func runFileMovedBackOutOfAMovedFolder(t *testing.T, tc *movedBackCase) {
 	assert.Equal(t, tc.back, remote.pathOf("item-b"), "b.txt is still the item it was")
 	assert.Zero(t, remote.uploads)
 	assert.Equal(t, downloadsBefore, remote.downloads, "b.txt is moved, not downloaded again")
-	assert.NotContains(t, logs.String(), "dependency cycle")
+	assert.Empty(t, logs.String(), "no sync logs an error")
 	requireScenarioQuietPlan(t, eng)
 	if tc.onOneDrive {
 		assert.Empty(t, remote.moves, "nothing is moved on OneDrive")
@@ -3342,11 +3337,11 @@ func newSubfolderScenarioRemote(t *testing.T) *moveScenarioRemote {
 	return remote
 }
 
-// assertOneSyncLeavesTree syncs until a run leaves no work and asserts that
-// one sync did it, that OneDrive and this computer both hold exactly want,
-// that nothing was uploaded or deleted on OneDrive, that no plan dropped an
-// action as a dependency cycle, and that the next plan is empty. It returns
-// the actions the sync superseded.
+// assertOneSyncLeavesTree syncs until a run leaves no work and asserts that one
+// sync did it, that OneDrive and this computer both hold exactly want, that
+// nothing was uploaded or deleted on OneDrive, that no
+// sync logged an error, and that the next plan is empty. It returns the
+// actions the sync superseded.
 func assertOneSyncLeavesTree(
 	t *testing.T, eng *testEngine, remote *moveScenarioRemote, syncRoot string, logs *syncfixture.SyncLockedBuffer,
 	want map[string]string,
@@ -3359,7 +3354,7 @@ func assertOneSyncLeavesTree(
 	assert.Equal(t, want, harnessLocalTree(t, syncRoot), "this computer")
 	assert.Zero(t, remote.uploads, "nothing is uploaded again")
 	assert.Empty(t, remote.deletes, "nothing is deleted on OneDrive")
-	assert.NotContains(t, logs.String(), "dependency cycle")
+	assert.Empty(t, logs.String(), "no sync logs an error")
 	requireScenarioQuietPlan(t, eng)
 
 	return superseded
@@ -3576,7 +3571,7 @@ func TestRunOnce_AHeldFolderMovedIntoAFolderThatMovesIntoTheNewFolderAtItsPathCo
 			assert.ElementsMatch(t, wantMoves, remote.moves, "the old x moves aside only while its name in P is taken")
 			assert.Zero(t, remote.uploads, "nothing is uploaded")
 			assert.Empty(t, remote.deletes, "nothing is deleted on OneDrive")
-			assert.NotContains(t, logs.String(), "dependency cycle")
+			assert.Empty(t, logs.String(), "no sync logs an error")
 			requireScenarioQuietPlan(t, eng)
 		})
 	}
@@ -3608,7 +3603,7 @@ func TestRunOnce_AFolderOneDriveMovedOntoThePathAFileLeftHereIsMadeHere(t *testi
 	assert.Equal(t, "P/f", remote.pathOf(folder.ID), "the folder OneDrive moved is still that item")
 	assert.Equal(t, "P/f/f", remote.pathOf("item-f"), "f is still the item it was")
 	assert.Zero(t, remote.uploads, "nothing is uploaded")
-	assert.NotContains(t, logs.String(), "dependency cycle")
+	assert.Empty(t, logs.String(), "no sync logs an error")
 	requireScenarioQuietPlan(t, eng)
 }
 
@@ -3663,7 +3658,7 @@ func runRotationScenario(t *testing.T, sc *rotationScenario) {
 	assert.Zero(t, remote.uploads, "nothing is uploaded")
 	assert.Empty(t, remote.folderCreates, "nothing is made on OneDrive")
 	assert.Empty(t, remote.deletes, "nothing is deleted on OneDrive")
-	assert.NotContains(t, logs.String(), "dependency cycle")
+	assert.Empty(t, logs.String(), "no sync logs an error")
 	requireScenarioQuietPlan(t, eng)
 }
 
@@ -3742,7 +3737,7 @@ func TestRunOnce_ANewFolderWithContentIsKeptAsideOfTheFolderWhoseMoveHereIsUndon
 		assert.Equal(t, at, remote.pathOf(item), "%s is still the item it was", item)
 	}
 	assert.Empty(t, remote.deletes, "nothing is deleted on OneDrive")
-	assert.NotContains(t, logs.String(), "dependency cycle")
+	assert.Empty(t, logs.String(), "no sync logs an error")
 	requireScenarioQuietPlan(t, eng)
 }
 
@@ -3777,7 +3772,7 @@ func TestRunOnce_AFolderMadeAgainHereWithContentIsKeptWhenOneDriveMovesAnotherOn
 	kept := conflictCopyOf(t, tree, "P")
 	assert.Equal(t, map[string]string{"P": "/", "P/keep": "keep\n", kept: "/", kept + "/new": "new\n"}, tree)
 	assert.Equal(t, "P", remote.pathOf("item-x"), "x is still the item it was")
-	assert.NotContains(t, logs.String(), "dependency cycle")
+	assert.Empty(t, logs.String(), "no sync logs an error")
 	requireScenarioQuietPlan(t, eng)
 }
 
@@ -3826,7 +3821,7 @@ func TestRunOnce_FoldersOneDriveTurnedInsideOutWithANewFileInsideEndInOneSync(t 
 	assert.Equal(t, want, harnessLocalTree(t, syncRoot), "this computer")
 	assert.Zero(t, remote.uploads, "nothing is uploaded")
 	assert.Equal(t, downloadsBefore+1, remote.downloads, "only the new file is downloaded")
-	assert.NotContains(t, logs.String(), "dependency cycle")
+	assert.Empty(t, logs.String(), "no sync logs an error")
 	requireScenarioQuietPlan(t, eng)
 }
 
@@ -3979,7 +3974,7 @@ func TestRunOnce_AFolderMovedOnBothSidesOntoAnEntryOneDriveDeletedEndsOnce(t *te
 			assert.Equal(t, tc.deleted, remote.pathOf("item-x"), "x is still the item it was")
 			assert.Zero(t, remote.uploads, "nothing is uploaded")
 			assert.Empty(t, remote.folderCreates, "nothing is made on OneDrive")
-			assert.NotContains(t, logs.String(), "dependency cycle")
+			assert.Empty(t, logs.String(), "no sync logs an error")
 			requireScenarioQuietPlan(t, eng)
 		})
 	}
@@ -4055,7 +4050,7 @@ func TestRunOnce_AFileEditedHereThatBothSidesMovedStaysOneItem(t *testing.T) {
 	assert.Equal(t, "x2/f", remote.pathOf("item-f"), "the edit is uploaded as the same item")
 	assert.Equal(t, 1, remote.uploads, "the edit is uploaded once")
 	inTheWay.assertDeletesAre(t)
-	assert.NotContains(t, logs.String(), "dependency cycle")
+	assert.Empty(t, logs.String(), "no sync logs an error")
 	requireScenarioQuietPlan(t, eng)
 }
 
@@ -4098,7 +4093,7 @@ func TestRunOnce_AFileMovedAndEditedHereThatOneDriveMovedAlikeStaysOneItem(t *te
 			assert.Equal(t, "g", remote.pathOf("item-f"), "the edit is uploaded as the same item")
 			assert.Equal(t, 1, remote.uploads, "the edit is uploaded once")
 			assert.Empty(t, remote.deletes, "nothing is deleted on OneDrive")
-			assert.NotContains(t, logs.String(), "dependency cycle")
+			assert.Empty(t, logs.String(), "no sync logs an error")
 			requireScenarioQuietPlan(t, eng)
 		})
 	}
@@ -4308,7 +4303,7 @@ func TestRunOnce_FoldersNestedTheOtherWayOnEachSideConverge(t *testing.T) {
 	assert.Equal(t, want, harnessLocalTree(t, syncRoot), "this computer")
 	assert.Zero(t, remote.uploads)
 	assert.Equal(t, downloadsBefore, remote.downloads)
-	assert.NotContains(t, logs.String(), "dependency cycle")
+	assert.Empty(t, logs.String(), "no sync logs an error")
 	requireScenarioQuietPlan(t, eng)
 }
 
@@ -4340,7 +4335,7 @@ func TestRunOnce_ARotationThroughNestingHereWithAFileMovedInsideConverges(t *tes
 	assert.Equal(t, want, harnessLocalTree(t, syncRoot), "this computer")
 	assert.Zero(t, remote.uploads)
 	assert.Equal(t, downloadsBefore, remote.downloads)
-	assert.NotContains(t, logs.String(), "dependency cycle")
+	assert.Empty(t, logs.String(), "no sync logs an error")
 	requireScenarioQuietPlan(t, eng)
 }
 
@@ -4545,7 +4540,7 @@ func TestRunOnce_AFileWhosePathTakesTheFolderItMovedIntoMovesAsideFirst(t *testi
 			assert.Equal(t, tc.at, remote.pathOf("item-a"), "a.txt is still the item it was")
 			assert.Empty(t, remote.deletes)
 			assert.Equal(t, downloadsBefore+1, remote.downloads, "only the new file is downloaded")
-			assert.NotContains(t, logs.String(), "dependency cycle")
+			assert.Empty(t, logs.String(), "no sync logs an error")
 			requireScenarioQuietPlan(t, eng)
 		})
 	}
@@ -4592,7 +4587,7 @@ func TestRunOnce_AFolderMovedBelowNewFoldersAtItsOwnAndItsChildsPathMovesOnOneDr
 	assert.Empty(t, remote.deletes)
 	assert.Zero(t, remote.uploads)
 	assert.Equal(t, downloadsBefore, remote.downloads)
-	assert.NotContains(t, logs.String(), "dependency cycle")
+	assert.Empty(t, logs.String(), "no sync logs an error")
 	requireScenarioQuietPlan(t, eng)
 }
 
@@ -4669,7 +4664,7 @@ func TestRunOnce_AFolderMovedBackOntoANewFileKeepsTheFileAsAConflictCopy(t *test
 	assert.Equal(t, want, tree, "every file once, at OneDrive's place")
 	assert.Equal(t, "archive", remote.pathOf("item-archive"))
 	assert.Empty(t, remote.deletes, "nothing is deleted on OneDrive")
-	assert.NotContains(t, logs.String(), "dependency cycle")
+	assert.Empty(t, logs.String(), "no sync logs an error")
 	requireScenarioQuietPlan(t, eng)
 }
 
@@ -4738,7 +4733,7 @@ func TestRunOnce_FoldersMovedIntoEachOtherAndMadeAgainHereMoveOnOneDrive(t *test
 	assert.Equal(t, "docs/x/docs", remote.pathOf("item-docs"))
 	assert.Zero(t, remote.uploads)
 	assert.Equal(t, downloadsBefore, remote.downloads)
-	assert.NotContains(t, logs.String(), "dependency cycle")
+	assert.Empty(t, logs.String(), "no sync logs an error")
 	requireScenarioQuietPlan(t, eng)
 }
 

@@ -646,7 +646,7 @@ func (e *Executor) forgetRemovedPlaceholder(ctx context.Context, action *syncdom
 //   - Our own placeholder from an interrupted earlier attempt (a pending
 //     create at this path whose item is still empty): upload the content
 //     into it by ID, conditional on the eTag just read (not the creation
-//     eTag, which a canceled upload session moves; store_pending_creates.go).
+//     eTag, which a canceled upload session moves).
 //     Read as stale, the same create would be replanned every pass.
 //   - The empty file of an earlier attempt whose create ended without an
 //     answer (priorIntent: this path had an intent without an item ID, within

@@ -22,8 +22,7 @@ type (
 		ConfirmDeletes bool
 		// ReleaseLocalTree makes the run a removed shared folder's final
 		// drain: its passes create nothing new locally (a remote item with
-		// no baseline row and no local entry is not downloaded,
-		// leaveOutNewLocalItems), and once they leave the local tree free,
+		// no baseline row and no local entry is not downloaded), and once they leave the local tree free,
 		// the run takes the tree out of the sync folder by the local delete
 		// rule and reports what stays (engine_shortcut_release.go, R-2.4.8).
 		ReleaseLocalTree bool
