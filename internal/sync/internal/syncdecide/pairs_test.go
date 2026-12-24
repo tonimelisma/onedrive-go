@@ -112,7 +112,6 @@ func playPair(m *mix, seed int64, changes [sides]*pairChange) (end *ending) {
 	}()
 	end = &ending{rules: r.sync.rules}
 	r.sync.confirm = true
-	r.sync.stable = false // what sync comes to counts here, not the way there
 	there := r.w.sides[OneDrive]
 	for _, entry := range pairStart() {
 		folder, name := path.Split(path.Clean(entry))
