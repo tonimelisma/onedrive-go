@@ -121,9 +121,11 @@ func TestHandleRemoteObservationBatch_FilteredPrimaryWatchDoesNotMarkDirty(t *te
 	rt.resources.dirtyBuf = syncobserve.NewDirtyBufferForTest(eng.logger)
 	ctx := t.Context()
 
-	batch := buildPrimaryWatchBatch(eng.logger, nil, []syncdomain.RemoteItem{
-		testRemoteCreateItem("hidden/remote.txt", "item-hidden", eng.driveID.String()),
-	}, "cursor-hidden")
+	folder := testRemoteCreateItem("hidden", "item-folder", eng.driveID.String())
+	folder.ItemType, folder.Hash = syncdomain.ItemTypeFolder, ""
+	file := testRemoteCreateItem("hidden/remote.txt", "item-hidden", eng.driveID.String())
+	file.ParentID = folder.ItemID
+	batch := buildPrimaryWatchBatch(eng.logger, nil, []syncdomain.RemoteItem{folder, file}, "cursor-hidden")
 	err := rt.handleRemoteObservationBatch(ctx, &batch)
 	require.NoError(t, err)
 
@@ -424,15 +426,7 @@ func TestHandleRemoteObservationBatch_DoesNotReloadActiveScopesAfterObservationR
 	rt := testWatchRuntime(t, eng)
 	ctx := t.Context()
 
-	require.NoError(t, eng.baseline.CommitMutation(ctx, &syncdomain.BaselineMutation{
-		Action:   syncdomain.ActionDownload,
-		Success:  true,
-		Path:     "blocked.txt",
-		DriveID:  eng.driveID,
-		ItemID:   "blocked-item",
-		ParentID: "root",
-		ItemType: syncdomain.ItemTypeFile,
-	}))
+	syncstoretest.SeedSynced(t, eng.baseline, syncstoretest.SyncedFile("blocked.txt", "blocked-item", "", 0))
 
 	serviceScope := &syncdomain.ActiveScope{
 		Key:           syncdomain.SKService(),

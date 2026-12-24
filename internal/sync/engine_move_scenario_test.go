@@ -16,9 +16,11 @@ import (
 
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
 	"github.com/tonimelisma/onedrive-go/internal/graph"
+	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncdecide"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncstoretest"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
+	"github.com/tonimelisma/onedrive-go/internal/synctree"
 )
 
 // requireScenarioBaselineMoved asserts a folder move re-pathed the subtree's
@@ -120,12 +122,11 @@ func TestRunOnce_LegacyFolderBaselineGainsIdentityAndMovesAsOne(t *testing.T) {
 
 	// Simulate a state database written before folder baselines recorded
 	// their filesystem identity.
-	ctx := t.Context()
-	_, err := syncstoretest.RawDB(t, eng.baseline).ExecContext(ctx, `
-		UPDATE baseline SET local_device = 0, local_inode = 0, local_has_identity = 0
-		WHERE item_type = 'folder'`)
-	require.NoError(t, err)
-	require.NoError(t, eng.baseline.ReloadBaselineCacheForTest(ctx))
+	syncstoretest.ChangeRemembered(t, eng.baseline, func(_ string, itemType syncdomain.ItemType, f *syncdecide.Facts) bool {
+		f.Identity, f.HasIdentity = synctree.FileIdentity{}, false
+
+		return itemType == syncdomain.ItemTypeFolder
+	})
 
 	// The next full scan backfills identity without changing anything.
 	report := runScenarioPass(t, eng)
@@ -1318,10 +1319,7 @@ func TestRunOnce_RemoteFolderDeleteAfterDeviceRenumberingIsApplied(t *testing.T)
 	runScenarioPass(t, h.eng)
 
 	// The state recorded the old device number; the scan sees the new one.
-	_, err := syncstoretest.RawDB(t, h.eng.baseline).ExecContext(t.Context(),
-		`UPDATE baseline SET local_device = local_device + 1 WHERE local_has_identity = 1`)
-	require.NoError(t, err)
-	require.NoError(t, h.eng.baseline.ReloadBaselineCacheForTest(t.Context()))
+	renumberRememberedDevice(t, h.eng, 1)
 
 	h.beginRound(t)
 	remote.deleteAt(t, "d")

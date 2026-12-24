@@ -34,6 +34,7 @@ func TestWatchRuntime_SafetyScanWithoutNewTruthKeepsAdmittedPlan(t *testing.T) {
 
 	driveID := driveid.New(syncfixture.EngineTestDriveID)
 	mock := &syncfixture.EngineMockClient{
+		GetItemFn: itemsAreGone,
 		DeltaFn: func(_ context.Context, _ driveid.ID, _ string) (*graph.DeltaPage, error) {
 			return syncfixture.DeltaPageWithItems([]graph.Item{
 				{ID: "root", IsRoot: true, DriveID: driveID},

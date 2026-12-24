@@ -13,7 +13,6 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/graph"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncshortcut"
-	"github.com/tonimelisma/onedrive-go/internal/sync/syncstore"
 )
 
 // Validates: R-2.4.22
@@ -80,8 +79,7 @@ func TestEngine_ARebindRecognizesTheSharedFoldersOfAMovedSyncFolder(t *testing.T
 	require.NoError(t, os.Rename(filepath.Join(syncRoot, "Team"), filepath.Join(t.TempDir(), "old")))
 	require.NoError(t, os.Mkdir(filepath.Join(syncRoot, "Team"), 0o700))
 
-	require.NoError(t, syncstore.RebindSyncRoot(
-		t.Context(), filepath.Join(filepath.Dir(syncRoot), "test.db"), syncfixture.TestLogger(t)))
+	rebindSyncRoot(t, filepath.Join(filepath.Dir(syncRoot), "test.db"))
 	_, err := eng.shortcutRoots().reconcileShortcutRootLocalState(t.Context())
 	require.NoError(t, err)
 

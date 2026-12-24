@@ -19,6 +19,7 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/config"
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
 	"github.com/tonimelisma/onedrive-go/internal/graph"
+	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncdecide"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncstoretest"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
@@ -190,11 +191,12 @@ func newTestEngineOnFS(
 const byItemEnv = "ONEDRIVE_GO_TEST_BY_ITEM"
 
 // byItemInTests reports whether the test runs on the decision by item: the
-// tests named TestByItem_, with all they start, do.
+// tests named TestByItem_, with all they start, do. A test of a part of the
+// planner does not (plannerOnlyTests).
 func byItemInTests(tb testing.TB) bool {
 	tb.Helper()
 
-	return os.Getenv(byItemEnv) != "" || strings.HasPrefix(tb.Name(), "TestByItem_")
+	return (os.Getenv(byItemEnv) != "" || strings.HasPrefix(tb.Name(), "TestByItem_")) && !plannerOnly(tb.Name())
 }
 
 func carryOutByItem(inputs *engineInputs) {
@@ -499,18 +501,24 @@ func getTestBlockScope(eng *testEngine, key syncdomain.ScopeKey) (syncdomain.Blo
 	return syncdomain.BlockScope{}, false
 }
 
-// seedBaseline commits outcomes and an optional delta token to the baseline,
-// using per-outcome CommitMutation inputs (the old batch Commit was removed).
+// seedBaseline records what outcomes say as synced (syncstoretest.SeedSynced),
+// with an optional delta token.
 func seedBaseline(t *testing.T, mgr *syncstore.SyncStore, ctx context.Context, outcomes []syncdomain.ActionOutcome, deltaToken string) {
 	t.Helper()
 
 	for i := range outcomes {
-		if mgr.ByItem() {
-			require.NoError(t, mgr.SeedItemForTest(ctx, syncdomain.MutationFromActionOutcome(&outcomes[i])), "seed item %d", i)
-
-			continue
-		}
-		require.NoError(t, mgr.CommitMutation(ctx, syncdomain.MutationFromActionOutcome(&outcomes[i])), "seed CommitMutation[%d]", i)
+		o := &outcomes[i]
+		syncstoretest.SeedSynced(t, mgr, syncstoretest.Synced{ //nolint:contextcheck // it seeds in the test's own context
+			Path: o.Path, Type: o.ItemType,
+			Here: syncdecide.Facts{
+				Hash: o.LocalHash, Size: o.LocalSize, SizeUnknown: !o.LocalSizeKnown, ModTime: o.LocalMtime, ChangeTime: o.LocalCtime,
+				HasIdentity: o.LocalHasIdentity,
+				Identity:    synctree.FileIdentity{Device: o.LocalDevice, Inode: o.LocalInode, BirthTime: o.LocalBirthTime},
+			},
+			OneDrive: syncdecide.Facts{
+				ID: o.ItemID, ETag: o.ETag, Hash: o.RemoteHash, Size: o.RemoteSize, SizeUnknown: !o.RemoteSizeKnown, ModTime: o.RemoteMtime,
+			},
+		})
 	}
 
 	if deltaToken != "" {

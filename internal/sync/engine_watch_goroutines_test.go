@@ -50,7 +50,7 @@ func TestStartObservers_LocalSetupFailureStartsNoObserver(t *testing.T) {
 		<-ctx.Done()
 		return ctx.Err()
 	})
-	eng, fault := newTestEngineOnFaultStore(t, mock, nil)
+	eng, fault := newTestEngineOnFaultStore(t, mock)
 	recorder := attachDebugEventRecorderWithHook(eng, func(event syncdomain.EngineDebugEvent) {
 		if event.Type == engineDebugEventBootstrapQuiesced {
 			fault.Arm("FROM mount_boundaries ORDER BY path", syncfixture.ErrInjectedFault)

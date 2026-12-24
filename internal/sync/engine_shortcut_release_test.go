@@ -21,6 +21,7 @@ import (
 
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
 	"github.com/tonimelisma/onedrive-go/internal/graph"
+	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncdecide"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncstoretest"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
@@ -69,13 +70,9 @@ func newReleaseScenario(t *testing.T, configure func(*engineInputs)) (*moveScena
 func rewriteBaselineLocalHash(t *testing.T, eng *testEngine, storedPath string) {
 	t.Helper()
 
-	result, err := syncstoretest.RawDB(t, eng.baseline).ExecContext(t.Context(),
-		`UPDATE baseline SET local_hash = ? WHERE path = ?`, syncfixture.TestQuickXor("not what the file holds\n"), storedPath)
-	require.NoError(t, err)
-	rows, err := result.RowsAffected()
-	require.NoError(t, err)
-	require.Equal(t, int64(1), rows)
-	require.NoError(t, eng.baseline.ReloadBaselineCacheForTest(t.Context()))
+	syncstoretest.ChangeRememberedAt(t, eng.baseline, storedPath, func(f *syncdecide.Facts) {
+		f.Hash = syncfixture.TestQuickXor("not what the file holds\n")
+	})
 }
 
 // changeContentUnseen rewrites a synced file to content of the same size and
@@ -95,13 +92,7 @@ func changeContentUnseen(t *testing.T, eng *testEngine, syncRoot, storedPath, co
 	require.NoError(t, err)
 	ctime, ok := synctree.ChangeTimeFromFileInfo(after)
 	require.True(t, ok)
-	result, err := syncstoretest.RawDB(t, eng.baseline).ExecContext(t.Context(),
-		`UPDATE baseline SET local_ctime = ? WHERE path = ?`, ctime, storedPath)
-	require.NoError(t, err)
-	rows, err := result.RowsAffected()
-	require.NoError(t, err)
-	require.Equal(t, int64(1), rows)
-	require.NoError(t, eng.baseline.ReloadBaselineCacheForTest(t.Context()))
+	syncstoretest.ChangeRememberedAt(t, eng.baseline, storedPath, func(f *syncdecide.Facts) { f.ChangeTime = ctime })
 }
 
 // settleReleaseScenario moves the engine's clock well past the synced files'

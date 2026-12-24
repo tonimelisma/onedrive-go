@@ -121,6 +121,7 @@ func TestStartRuntimeStage_AnEmptyPlanForgetsTheStreaks(t *testing.T) {
 	flow := &engineFlow{
 		observation:      observation{deps: runtimeDeps{store: syncstoretest.NewTestStore(t), logger: logger}},
 		supersedeStreaks: make(map[string]int),
+		signals:          &recordingSignals{},
 		sched:            syncsched.New(time.Now, logger, func() {}),
 	}
 	stale := &syncdomain.ActionCompletion{ActionType: syncdomain.ActionUpload, Path: "busy.txt"}

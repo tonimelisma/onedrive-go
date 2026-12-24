@@ -189,7 +189,7 @@ func assertPublishesTheReplacingFileInOnePass(t *testing.T, eng *testEngine, rem
 	t.Helper()
 
 	report := runScenarioPass(t, eng)
-	assert.Equal(t, 1, report.BaselineUpdates, "the replacing file is published once")
+	assert.Equal(t, byPlanner(t, 1, 0), report.BaselineUpdates, "the replacing file is published once")
 	assert.Zero(t, report.Uploads+report.Downloads+report.LocalDeletes+report.RemoteDeletes+
 		report.FolderCreates+report.Moves+report.ConflictCopies, "nothing transfers: %+v", report)
 

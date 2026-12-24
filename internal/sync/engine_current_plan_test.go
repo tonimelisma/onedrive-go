@@ -16,6 +16,7 @@ import (
 
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
 	"github.com/tonimelisma/onedrive-go/internal/graph"
+	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncdecide"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncplan"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncstoretest"
@@ -78,24 +79,14 @@ func TestReadPlanningSnapshot_FiltersCurrentStateBeforeComparison(t *testing.T) 
 	refreshTestFlowInputs(eng)
 	ctx := t.Context()
 
-	_, err := syncstoretest.RawDB(t, eng.baseline).ExecContext(ctx, `
-		INSERT INTO baseline (item_id, path, item_type)
-		VALUES ('item-hidden', 'hidden/file.txt', 'file')`)
-	require.NoError(t, err)
-	require.NoError(t, eng.baseline.ReplaceLocalStateForTest(ctx, []syncdomain.LocalStateRow{{
-		Path:     "hidden/file.txt",
-		ItemType: syncdomain.ItemTypeFile,
-		Hash:     "local-hidden",
-		Size:     10,
-	}}))
-	require.NoError(t, eng.baseline.CommitObservation(ctx, []syncdomain.ObservedItem{{
-		DriveID:  driveID,
-		ItemID:   "item-hidden",
-		Path:     "hidden/file.txt",
-		ItemType: syncdomain.ItemTypeFile,
-		Hash:     "remote-hidden",
-		Size:     10,
-	}}, "", driveID))
+	syncstoretest.SeedSynced(t, eng.baseline,
+		syncstoretest.SyncedFolder("hidden", "item-folder"), syncstoretest.SyncedFile("hidden/file.txt", "item-hidden", "hash", 10))
+	syncstoretest.SeedHere(t, eng.baseline,
+		syncdomain.LocalStateRow{Path: "hidden", ItemType: syncdomain.ItemTypeFolder},
+		syncdomain.LocalStateRow{Path: "hidden/file.txt", ItemType: syncdomain.ItemTypeFile, Hash: "local-hidden", Size: 10})
+	syncstoretest.SeedOneDrive(t, eng.baseline,
+		syncdomain.ObservedItem{ItemID: "item-folder", Path: "hidden", ItemType: syncdomain.ItemTypeFolder},
+		syncdomain.ObservedItem{ItemID: "item-hidden", Path: "hidden/file.txt", ItemType: syncdomain.ItemTypeFile, Hash: "remote-hidden", Size: 10})
 	require.NoError(t, eng.baseline.ReconcileObservationFindings(ctx, &syncdomain.ObservationFindingsBatch{
 		Issues: []syncdomain.ObservationIssue{{
 			Path:      "hidden/bad:name.txt",
@@ -105,20 +96,20 @@ func TestReadPlanningSnapshot_FiltersCurrentStateBeforeComparison(t *testing.T) 
 		ManagedIssueTypes: []syncdomain.IssueType{syncdomain.IssueInvalidFilename},
 	}))
 
-	snapshot, err := eng.flow.readPlanningSnapshot(ctx, eng.baseline, driveID)
+	observation, err := eng.flow.readCurrentObservation(ctx, eng.baseline, nil)
 	require.NoError(t, err)
-
-	assert.Empty(t, snapshot.Local)
-	assert.Empty(t, snapshot.Remote)
-	assert.Empty(t, snapshot.ObservationIssues)
-	comparisons, reconciliations := syncplan.DecideComparisons(snapshot.Comparisons, syncplan.Decide)
-	assert.Equal(t, "both_missing", comparisonKindsByPath(comparisons)["hidden/file.txt"])
-	assert.Equal(t, "baseline_remove", reconciliationKindsByPath(reconciliations)["hidden/file.txt"])
+	// By item what a filter hides is known, and left alone.
+	assert.Equal(t, seenPaths{leftAlone: byPlanner(t, nil, []string{"hidden", "hidden/file.txt"})}, seenByObservation(observation))
+	if !byItemInTests(t) {
+		comparisons, reconciliations := syncplan.DecideComparisons(observation.snapshot.Comparisons, syncplan.Decide)
+		assert.Equal(t, "both_missing", comparisonKindsByPath(comparisons)["hidden/file.txt"])
+		assert.Equal(t, "baseline_remove", reconciliationKindsByPath(reconciliations)["hidden/file.txt"])
+	}
 
 	rawRemote, err := eng.baseline.ListRemoteState(ctx)
 	require.NoError(t, err)
-	require.Len(t, rawRemote, 1)
-	assert.Equal(t, "hidden/file.txt", rawRemote[0].Path)
+	require.Len(t, rawRemote, 2)
+	assert.True(t, remoteRowsContainPath(rawRemote, "hidden/file.txt"))
 }
 
 // Validates: R-2.4.1, R-2.4.2
@@ -150,14 +141,9 @@ func TestFilterLifecycle_LocalSnapshotRefreshAndRemoteRawReprojection(t *testing
 		Hash:     "stale",
 		Size:     5,
 	}}))
-	require.NoError(t, eng.baseline.CommitObservation(ctx, []syncdomain.ObservedItem{{
-		DriveID:  driveID,
-		ItemID:   "item-hidden-remote",
-		Path:     "hidden/remote.txt",
-		ItemType: syncdomain.ItemTypeFile,
-		Hash:     "hash-hidden-remote",
-		Size:     20,
-	}}, "", driveID))
+	syncstoretest.SeedOneDrive(t, eng.baseline,
+		syncdomain.ObservedItem{ItemID: "item-hidden", Path: "hidden", ItemType: syncdomain.ItemTypeFolder},
+		syncdomain.ObservedItem{ItemID: "item-hidden-remote", Path: "hidden/remote.txt", ItemType: syncdomain.ItemTypeFile, Hash: "hash-hidden-remote", Size: 20})
 	require.NoError(t, eng.baseline.CommitObservationCursor(ctx, driveID, "cursor-current"))
 	require.NoError(t, eng.baseline.MarkFullRemoteRefresh(ctx, driveID, clock.Now(), syncdomain.RemoteObservationModeDelta))
 
@@ -174,9 +160,9 @@ func TestFilterLifecycle_LocalSnapshotRefreshAndRemoteRawReprojection(t *testing
 	observation, err := eng.flow.loadCommittedCurrentObservation(ctx, pending)
 	require.NoError(t, err)
 
-	assert.True(t, localRowsContainPath(observation.snapshot.Local, "visible/local.txt"))
-	assert.False(t, localRowsContainPath(observation.snapshot.Local, "hidden/local.txt"))
-	assert.False(t, remoteRowsContainPath(observation.snapshot.Remote, "hidden/remote.txt"))
+	seen := seenByObservation(observation)
+	assert.Equal(t, []string{"visible", "visible/local.txt"}, seen.here)
+	assert.Empty(t, seen.oneDrive)
 
 	rawLocalRows, err := eng.baseline.ListLocalState(ctx)
 	require.NoError(t, err)
@@ -194,8 +180,9 @@ func TestFilterLifecycle_LocalSnapshotRefreshAndRemoteRawReprojection(t *testing
 	observation, err = eng.flow.loadCommittedCurrentObservation(ctx, pending)
 	require.NoError(t, err)
 
-	assert.True(t, localRowsContainPath(observation.snapshot.Local, "hidden/local.txt"))
-	assert.True(t, remoteRowsContainPath(observation.snapshot.Remote, "hidden/remote.txt"))
+	seen = seenByObservation(observation)
+	assert.Contains(t, seen.here, "hidden/local.txt")
+	assert.Contains(t, seen.oneDrive, "hidden/remote.txt")
 	assert.Zero(t, emptyTokenDeltaCalls.Load(), "filter changes should reuse cursor-based remote observation")
 }
 
@@ -612,11 +599,9 @@ func TestObserveLocal_MeasuresTheRacilyCleanWindowOnTheRunsClock(t *testing.T) {
 	ctime, ok := synctree.ChangeTimeFromFileInfo(info)
 	require.True(t, ok)
 	recorded := syncfixture.TestQuickXor("the content the baseline records\n")
-	_, err = syncstoretest.RawDB(t, eng.baseline).ExecContext(t.Context(),
-		`UPDATE baseline SET local_hash = ?, local_mtime = ?, local_ctime = ? WHERE path = ?`,
-		recorded, info.ModTime().UnixNano(), ctime, releaseFileTop)
-	require.NoError(t, err)
-	require.NoError(t, eng.baseline.ReloadBaselineCacheForTest(t.Context()))
+	syncstoretest.ChangeRememberedAt(t, eng.baseline, releaseFileTop, func(f *syncdecide.Facts) {
+		f.Hash, f.ModTime, f.ChangeTime = recorded, info.ModTime().UnixNano(), ctime
+	})
 	installManualClockForTestEngine(eng, syncfixture.NewManualClock(ahead.Add(time.Hour)))
 	bl, err := eng.baseline.Load(t.Context())
 	require.NoError(t, err)

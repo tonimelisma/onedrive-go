@@ -299,11 +299,12 @@ linters:
             - github.com/tonimelisma/onedrive-go/internal/sync/syncshortcut$
             - github.com/tonimelisma/onedrive-go/internal/sync/syncstore$
             - github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture$
+            - github.com/tonimelisma/onedrive-go/internal/sync/internal/syncdecide$
           deny:
             - pkg: github.com/tonimelisma/onedrive-go/internal/sync$
-              desc: the test-store helpers import the vocabulary, the store and the fixtures
+              desc: the test-store helpers import the vocabulary, the store with what it keeps, and the fixtures
             - pkg: github.com/tonimelisma/onedrive-go/internal/sync/
-              desc: the test-store helpers import the vocabulary, the store and the fixtures
+              desc: the test-store helpers import the vocabulary, the store with what it keeps, and the fixtures
         multisync-no-graph:
           files:
             - "**/internal/multisync/*.go"

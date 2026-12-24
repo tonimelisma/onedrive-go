@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -377,8 +378,10 @@ func TestRunOnce_AConflictCopyAtThePassBoundIsLeftWork(t *testing.T) {
 	report, err := eng.RunOnce(t.Context(), syncdomain.SyncBidirectional, RunOptions{})
 	require.NoError(t, err)
 	require.Equal(t, 1, report.ConflictCopies, "%+v", report)
-	assert.Positive(t, report.LeftWork().WillRetry, "the copy is the next sync's: %+v", report)
-	assert.True(t, report.LocalTreeHolds().Any())
+	uploaded := slices.Contains(modelContents(remote.tree()), "edited here\n")
+	assert.Equal(t, byPlanner(t, false, true), uploaded, "by item the pass that makes the copy uploads it")
+	assert.Equal(t, !uploaded, report.LeftWork().WillRetry > 0, "a copy not uploaded is the next sync's: %+v", report)
+	assert.Equal(t, !uploaded, report.LocalTreeHolds().Any())
 }
 
 // Validates: R-2.4.8, R-6.4.9

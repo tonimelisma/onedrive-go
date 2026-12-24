@@ -270,6 +270,48 @@ func (s *SyncStore) seedPlace(ctx context.Context, path string) (key syncdecide.
 	return key, place, nil
 }
 
+// ChangeLocalFactsForTest changes what the store remembers of synced items as
+// they were here: change is given each one's path, type and facts, and says
+// whether it changed them. It returns how many it changed.
+func (s *SyncStore) ChangeLocalFactsForTest(
+	ctx context.Context, change func(path string, itemType syncdomain.ItemType, f *syncdecide.Facts) bool,
+) (changed int, err error) {
+	bl, err := s.Load(ctx)
+	if err != nil {
+		return 0, err
+	}
+	update := `UPDATE baseline SET local_hash = ?, local_size = ?, local_mtime = ?, local_ctime = ?, local_device = ?,
+		local_inode = ?, local_birth_time = ?, local_has_identity = ? WHERE item_id = ?`
+	if s.ByItem() {
+		update = `UPDATE items SET l_hash = ?, l_size = ?, l_mtime = ?, l_ctime = ?, l_device = ?,
+			l_inode = ?, l_birth = ?, l_has_identity = ? WHERE r_id = ? AND agreed = 1`
+	}
+	var entries []syncdomain.BaselineEntry
+	bl.ForEachPath(func(_ string, e syncdomain.BaselineEntry) { entries = append(entries, e) })
+	for i := range entries {
+		e := &entries[i]
+		f := syncdecide.Facts{
+			Hash: e.LocalHash, Size: e.LocalSize, ModTime: e.LocalMtime, ChangeTime: e.LocalCtime, HasIdentity: e.LocalHasIdentity,
+			Identity: synctree.FileIdentity{Device: e.LocalDevice, Inode: e.LocalInode, BirthTime: e.LocalBirthTime},
+		}
+		if !change(e.Path, e.ItemType, &f) {
+			continue
+		}
+		if _, err := s.db.ExecContext(ctx, update, f.Hash, f.Size, f.ModTime, f.ChangeTime, int64(f.Identity.Device),
+			int64(f.Identity.Inode), f.Identity.BirthTime, f.HasIdentity, e.ItemID); err != nil {
+			return changed, fmt.Errorf("changing what is remembered of %s: %w", e.Path, err)
+		}
+		changed++
+	}
+	if s.ByItem() {
+		s.forgetCachedBaseline()
+
+		return changed, nil
+	}
+
+	return changed, s.ReloadBaselineCacheForTest(ctx)
+}
+
 // SeedCreateForTest leaves the note of a create on OneDrive of a file that was
 // here, for a store by item.
 func (s *SyncStore) SeedCreateForTest(ctx context.Context, pending *syncdomain.PendingCreate) error {
@@ -289,16 +331,17 @@ func (s *SyncStore) SeedCreateForTest(ctx context.Context, pending *syncdomain.P
 }
 
 // CreateNotedForTest is the ID OneDrive gave a file or folder named name that
-// a step noted it was making there, for a store by item.
-func (s *SyncStore) CreateNotedForTest(ctx context.Context, name string) (itemID string, noted bool, err error) {
-	err = s.db.QueryRowContext(ctx, `SELECT COALESCE(r_begun ->> '$.Facts.ID', '') FROM items
-		WHERE r_begun IS NOT NULL AND r_begun ->> '$.To.Name' = ? AND r_presence = 0`, name).Scan(&itemID)
+// a step noted it was making there, with the time of the note, for a store by
+// item.
+func (s *SyncStore) CreateNotedForTest(ctx context.Context, name string) (itemID string, at int64, noted bool, err error) {
+	err = s.db.QueryRowContext(ctx, `SELECT COALESCE(r_begun ->> '$.Facts.ID', ''), r_begun ->> '$.At' FROM items
+		WHERE r_begun IS NOT NULL AND r_begun ->> '$.To.Name' = ? AND r_presence = 0`, name).Scan(&itemID, &at)
 	if errors.Is(err, sql.ErrNoRows) {
-		return "", false, nil
+		return "", 0, false, nil
 	}
 	if err != nil {
-		return "", false, fmt.Errorf("reading the note of a create: %w", err)
+		return "", 0, false, fmt.Errorf("reading the note of a create: %w", err)
 	}
 
-	return itemID, true, nil
+	return itemID, at, true, nil
 }

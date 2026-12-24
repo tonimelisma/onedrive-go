@@ -230,7 +230,8 @@ func TestRunOnce_FollowUpWorkTheRunEndsOnIsLeftForTheNextSync(t *testing.T) {
 		limit    int
 		wantLeft bool
 	}{
-		{name: "stopped at the pass bound", limit: 1, wantLeft: true},
+		// One pass by item finishes the swap.
+		{name: "stopped at the pass bound", limit: 1, wantLeft: byPlanner(t, true, false)},
 		{name: "finished in its own passes", wantLeft: false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

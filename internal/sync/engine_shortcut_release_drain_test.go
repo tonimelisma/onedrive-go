@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
+	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncdecide"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncstoretest"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
@@ -368,13 +369,7 @@ func TestReleaseLocalTree_ARowWithoutAModificationTimeWaitsForTheNextDrain(t *te
 	t.Parallel()
 
 	remote, eng, syncRoot := newReleaseScenario(t, nil)
-	result, err := syncstoretest.RawDB(t, eng.baseline).ExecContext(t.Context(),
-		`UPDATE baseline SET local_mtime = 0 WHERE path = ?`, releaseFileTop)
-	require.NoError(t, err)
-	rows, err := result.RowsAffected()
-	require.NoError(t, err)
-	require.Equal(t, int64(1), rows)
-	require.NoError(t, eng.baseline.ReloadBaselineCacheForTest(t.Context()))
+	syncstoretest.ChangeRememberedAt(t, eng.baseline, releaseFileTop, func(f *syncdecide.Facts) { f.ModTime = 0 })
 
 	report := &Report{Mode: syncdomain.SyncBidirectional}
 	require.NoError(t, eng.releaseLocalTree(t.Context(), report))
@@ -385,7 +380,7 @@ func TestReleaseLocalTree_ARowWithoutAModificationTimeWaitsForTheNextDrain(t *te
 
 	next := runReleaseDrain(t, eng)
 
-	assert.Positive(t, next.BaselineUpdates, "the scan records the time")
+	assert.Equal(t, byPlanner(t, 1, 0), next.BaselineUpdates, "the scan records the time")
 	assert.False(t, next.LocalTreeHolds().Any(), "%+v", next.LocalTreeHolds())
 	assert.Empty(t, releaseRootEntries(t, syncRoot))
 	assert.Empty(t, remote.deletes)
@@ -400,18 +395,15 @@ func TestReleaseLocalTree_ARowWithoutAModificationTimeWaitsForTheNextDrain(t *te
 func TestReleaseLocalTree_ARestoreThatFailsStillPutsBackTheRestOfTheBatch(t *testing.T) {
 	t.Parallel()
 
-	remote, eng, syncRoot := newReleaseScenario(t, nil)
+	remote := newReleaseRemote(t)
+	eng, fault := newTestEngineOnFaultStore(t, remote.client(t))
+	syncRoot := eng.syncRoot
+	runScenarioPass(t, eng)
 	rewriteBaselineLocalHash(t, eng, releaseFileA)
+	// Forgetting the five rows deletes them; the first row written after that
+	// restores the refused Docs/a.txt (Docs/sub/b.txt left before it).
 	errRestore := errors.New("restore refused")
-	var commits atomic.Int32
-	eng.armStoreCrash(func(point string) error {
-		// The five rows are forgotten first; the next commit restores the
-		// refused Docs/a.txt (Docs/sub/b.txt left before it).
-		if point == syncdomain.CrashPointCommitOutcome && commits.Add(1) == releaseSyncedRows+1 {
-			return errRestore
-		}
-		return nil
-	})
+	fault.Arm(byPlanner(t, "INSERT INTO baseline", "INTO items"), errRestore)
 
 	report := &Report{Mode: syncdomain.SyncBidirectional}
 	err := eng.releaseLocalTree(t.Context(), report)

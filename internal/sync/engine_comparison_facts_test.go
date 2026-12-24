@@ -9,12 +9,26 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
+	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncdecide"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncstoretest"
+	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 )
 
 // renumberedDeviceOffset fabricates a device number no test host uses.
 const renumberedDeviceOffset = 1 << 40
+
+// renumberRememberedDevice makes what eng remembers name the disk by another
+// number than it has now, as after a restart that numbers the disks anew.
+func renumberRememberedDevice(t *testing.T, eng *testEngine, by uint64) {
+	t.Helper()
+
+	syncstoretest.ChangeRemembered(t, eng.baseline, func(_ string, _ syncdomain.ItemType, f *syncdecide.Facts) bool {
+		f.Identity.Device += by
+
+		return f.HasIdentity
+	})
+}
 
 // Validates: R-2.2.6
 //
@@ -34,24 +48,17 @@ func TestRunOnce_RenumberedDeviceTransfersNothing(t *testing.T) {
 	eng, _ := newTestEngine(t, remote.client(t))
 	runScenarioPass(t, eng)
 
-	ctx := t.Context()
-	var observedDevice int64
-	require.NoError(t, syncstoretest.RawDB(t, eng.baseline).QueryRowContext(ctx,
-		`SELECT local_device FROM baseline WHERE path = 'b.txt'`).Scan(&observedDevice))
-	_, err := syncstoretest.RawDB(t, eng.baseline).ExecContext(ctx,
-		`UPDATE baseline SET local_device = ? WHERE local_has_identity = 1`, observedDevice+renumberedDeviceOffset)
-	require.NoError(t, err)
-	require.NoError(t, eng.baseline.ReloadBaselineCacheForTest(ctx))
+	observedDevice := releaseBaselineRow(t, eng, "b.txt").LocalDevice
+	renumberRememberedDevice(t, eng, renumberedDeviceOffset)
 
 	report := runScenarioPass(t, eng)
 	assert.Zero(t, report.Uploads+report.Downloads+report.FolderCreates+report.LocalDeletes+report.RemoteDeletes,
 		"a new device number is not a content change")
 	assert.Zero(t, remote.uploads)
 
-	var stale int
-	require.NoError(t, syncstoretest.RawDB(t, eng.baseline).QueryRowContext(ctx,
-		`SELECT COUNT(*) FROM baseline WHERE local_has_identity = 1 AND local_device <> ?`, observedDevice).Scan(&stale))
-	assert.Zero(t, stale, "the baseline must learn the observed identity")
+	for _, path := range []string{"docs", "docs/a.txt", "b.txt"} {
+		assert.Equal(t, observedDevice, releaseBaselineRow(t, eng, path).LocalDevice, "sync learns the new identity of %s", path)
+	}
 	requireScenarioQuietPlan(t, eng)
 }
 

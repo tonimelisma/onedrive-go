@@ -15,8 +15,10 @@ import (
 
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
 	"github.com/tonimelisma/onedrive-go/internal/graph"
+	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncdecide"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncobserve"
+	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncstoretest"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncstore"
 )
@@ -225,7 +227,7 @@ func aStoreFaultLosesNothing(t *testing.T, statement string, skip int) bool {
 	for _, file := range []string{"edited-here", "edited-online", "gone-here", "gone-online", "moved-here", "moved-online"} {
 		remote.addFile(t, "item-"+file, "item-a", file, file+"\n")
 	}
-	eng, fault := newTestEngineOnFaultStore(t, remote.client(t), nil)
+	eng, fault := newTestEngineOnFaultStore(t, remote.client(t))
 	syncRoot := eng.syncRoot
 	runScenarioPass(t, eng)
 
@@ -289,6 +291,61 @@ func TestByItem_ADeleteInAFolderThisSideLostNamesItsOwnPath(t *testing.T) {
 	assert.Equal(t, remote.tree(), harnessLocalTree(t, syncRoot))
 }
 
+// Validates: R-2.17.2
+//
+// A decision is made from the store as it is when it looks, not from the
+// copy of the synced items a run loaded before.
+func TestByItem_ADecisionReadsTheStoreNotTheRunsCache(t *testing.T) {
+	t.Parallel()
+
+	eng, _ := newTestEngine(t, &syncfixture.EngineMockClient{GetItemFn: itemsAreGone})
+	flow := testEngineFlow(t, eng)
+	_, err := eng.baseline.Load(t.Context())
+	require.NoError(t, err)
+	syncstoretest.SeedSynced(t, eng.baseline, syncstoretest.SyncedFolder("fm2", "item-fm2"))
+
+	look, err := flow.readItemLook(t.Context(), eng.baseline)
+	require.NoError(t, err)
+
+	require.Len(t, look.known.Items, 1)
+	assert.Equal(t, "fm2", look.known.Items[0].Agreed.Place.Name)
+}
+
+// Validates: R-6.2.16, R-2.8.11
+//
+// What sync remembers of a file names a folder it knows nothing of, so no
+// decision can be made. The run, and the replan of a watch, end with the error
+// that says so before any step: nothing is uploaded, downloaded or deleted.
+func TestByItem_ADecisionThatCannotBeMadeEndsTheRun(t *testing.T) {
+	t.Parallel()
+
+	remote := newMoveScenarioRemote(driveid.New(syncfixture.EngineTestDriveID))
+	remote.addFile(t, "item-a", "root", "a.txt", "a\n")
+	remote.addFile(t, "item-b", "root", "b.txt", "b\n")
+	h := newSyncHarness(t, remote)
+	runScenarioPass(t, h.eng)
+	_, err := syncstoretest.RawDB(t, h.eng.baseline).ExecContext(t.Context(),
+		`UPDATE items SET agreed_parent = 999, l_parent = 999, r_parent = 999 WHERE agreed_name = 'a.txt'`)
+	require.NoError(t, err)
+	syncfixture.WriteLocalFile(t, h.syncRoot, "new.txt", "new here\n")
+	remote.deleteAt(t, "b.txt")
+	online, here := remote.tree(), harnessLocalTree(t, h.syncRoot)
+
+	_, err = h.eng.RunOnce(t.Context(), syncdomain.SyncBidirectional, RunOptions{})
+	require.ErrorIs(t, err, syncdecide.ErrPart)
+
+	setupWatchEngine(t, h.eng)
+	bl, err := h.eng.baseline.Load(t.Context())
+	require.NoError(t, err)
+	rt := testWatchRuntime(t, h.eng)
+	applied, err := rt.runSteadyStateReplan(t.Context(), &watchPipeline{bl: bl, mode: syncdomain.SyncBidirectional})
+	require.ErrorIs(t, err, syncdecide.ErrPart)
+	assert.False(t, applied)
+	assert.Empty(t, rt.currentOutbox())
+	assert.Equal(t, online, remote.tree())
+	assert.Equal(t, here, harnessLocalTree(t, h.syncRoot))
+}
+
 // pendingCreateAt is what sync remembers of a create on OneDrive at path that
 // it did not see end.
 func pendingCreateAt(
@@ -297,7 +354,7 @@ func pendingCreateAt(
 	if !store.ByItem() {
 		return store.PendingCreateAt(ctx, path)
 	}
-	pending.ItemID, found, err = store.CreateNotedForTest(ctx, slashpath.Base(path))
+	pending.ItemID, pending.IntendedAt, found, err = store.CreateNotedForTest(ctx, slashpath.Base(path))
 
 	return pending, found, err
 }
