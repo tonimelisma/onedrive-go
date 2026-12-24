@@ -83,10 +83,10 @@ func staysIn(x *row, folder Key) bool {
 
 func belongsIn(x *row, folder Key) bool { return x.lives && x.want.Place.Parent == folder }
 
-// inUse reports whether something is, or belongs, in the folder, or sync
-// leaves something in it alone.
+// inUse reports whether something is, or belongs, in the folder, was left out
+// of it as settled, or is left alone in it.
 func (d *decider) inUse(folder Key, in func(x *row, folder Key) bool) bool {
-	return d.littered[Here][folder] || d.littered[OneDrive][folder] ||
+	return d.littered[Here][folder] || d.littered[OneDrive][folder] || d.known.SettledIn[folder] > 0 ||
 		slices.ContainsFunc(d.naming(folder), func(x *row) bool { return in(x, folder) })
 }
 

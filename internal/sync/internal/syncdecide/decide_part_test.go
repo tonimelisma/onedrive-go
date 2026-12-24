@@ -157,3 +157,21 @@ func TestDecide_WhatIsNowhereNeedsNoSurroundings(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, []Key{1}, d.Removed)
 }
+
+// Validates: R-6.2.5
+//
+// Only a folder that nothing was left out of can be empty.
+func TestDecide_AFolderIsInUseWhenItsInsideWasLeftOut(t *testing.T) {
+	t.Parallel()
+
+	const folder, empty = 1, 2 // in benchDrive's order
+	known, look := benchDrive(1)
+	known.Settled, known.SettledIn = 1, map[Key]int{folder: 1}
+	seen, _, err := Recognize(known, look)
+	require.NoError(t, err)
+	d := &decider{Seen: seen}
+	for _, in := range []func(*row, Key) bool{belongsIn, staysIn} {
+		require.True(t, d.inUse(folder, in))
+		require.False(t, d.inUse(empty, in))
+	}
+}

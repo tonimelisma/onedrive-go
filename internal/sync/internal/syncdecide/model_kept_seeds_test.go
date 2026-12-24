@@ -29,3 +29,13 @@ func TestModel_Seed5000331_AFileMovedIntoAnUnreadableFolderIsNotDeleted(t *testi
 
 	playSeed(t, "everything", 5000331)
 }
+
+// Validates: R-2.17.13
+//
+// Two folders want one name, and what is in one of them is settled and left out
+// of the part of the drive to decide on.
+func TestModel_Seed7001183_AFolderWithSettledThingsInItDoesNotGiveWay(t *testing.T) {
+	t.Parallel()
+
+	playSeed(t, "no birth times", 7001183)
+}

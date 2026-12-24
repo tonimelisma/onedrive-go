@@ -231,9 +231,11 @@ items may be left out if they are counted (`Settled`, `SettledIn`), except:
 - everything below a folder that is not settled.
 
 `Recognize` and `Decide` refuse a part that is too small with `ErrPart`, before
-anything is saved. What is left out without being counted cannot be noticed and
-reads as gone, so the counts are part of the contract. Every decision in the
-model is also made from such a part and must be the same
+anything is saved. A folder that something was left out of is not empty and
+does not give way (`TestDecide_AFolderIsInUseWhenItsInsideWasLeftOut`). What is
+left out without being counted cannot be noticed and reads as gone, so the
+counts are part of the contract. Every decision in the model is also made from
+such a part and must be the same
 (`TestDecide_APartOfTheDriveNeedsItsSurroundings`).
 
 ## Deleted Content That Comes Back
