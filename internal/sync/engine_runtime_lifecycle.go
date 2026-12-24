@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
-	"strings"
 	"time"
 
 	"github.com/tonimelisma/onedrive-go/internal/humanunit"
@@ -393,76 +392,7 @@ func blockScopeActivationLine(
 ) (line string, clearsAutomatically bool) {
 	family, hasFamily := syncdomain.ConditionKeyForIssueType(conditionType)
 
-	return blockScopeActivationWording(key, conditionType, retryIn), hasFamily && syncdomain.ConditionClearsAutomatically(family)
-}
-
-// blockScopeActivationWording words the activation line of a condition's
-// block scope. It decides every IssueType by name (the exhaustive linter
-// holds the switch to that), so a new condition is worded on purpose. The
-// conditions with no wording of their own, like a value outside the enum,
-// are named in words after the scope.
-func blockScopeActivationWording(key syncdomain.ScopeKey, conditionType syncdomain.IssueType, retryIn string) string {
-	switch conditionType {
-	case syncdomain.IssueRateLimited:
-		return "OneDrive is limiting requests; pausing affected transfers and retrying in " + retryIn
-	case syncdomain.IssueServiceOutage:
-		return "OneDrive is temporarily unavailable; pausing transfers and retrying in " + retryIn
-	case syncdomain.IssueQuotaExceeded:
-		return "OneDrive storage is full; uploads are paused until space is freed (checking again in " + retryIn + ")"
-	case syncdomain.IssueDiskFull:
-		// The same scope covers the min_free_space reserve and a real
-		// ENOSPC/EDQUOT write (inodes included); the per-file error names
-		// which one, so this line names both limits.
-		return "The local disk is full or below the min_free_space reserve; downloads are paused " +
-			"until there is room (checking again in " + retryIn + ")"
-	case syncdomain.IssueLocalReadOnly:
-		return "The local filesystem holding " + key.Humanize() + " is read-only; local changes there are " +
-			"paused until it is writable again (checking again in " + retryIn + ")"
-	case syncdomain.IssueInvalidFilename,
-		syncdomain.IssuePathTooLong,
-		syncdomain.IssueFileTooLarge,
-		syncdomain.IssueHashError,
-		syncdomain.IssueUnauthorized,
-		syncdomain.IssueRemoteWriteDenied,
-		syncdomain.IssueRemoteReadDenied,
-		syncdomain.IssueRemoteRootNotFound,
-		syncdomain.IssueLocalReadDenied,
-		syncdomain.IssueLocalWriteDenied,
-		syncdomain.IssueCaseCollision,
-		syncdomain.IssueRemoteNameTwin,
-		syncdomain.IssueFileTooLargeForSpace,
-		syncdomain.IssueLocalNameTooLong,
-		syncdomain.IssueDeletesHeld,
-		syncdomain.IssueLocalUnsyncableReplacement,
-		syncdomain.IssueLocalMountBoundary,
-		syncdomain.IssueLocalMountMissing,
-		syncdomain.IssueLocalInterruptedRemoval,
-		syncdomain.IssueRemovedFolderKept,
-		syncdomain.IssueLocalFileTooLarge,
-		syncdomain.IssueLocalBusy,
-		syncdomain.IssueLocalCallAbandoned,
-		syncdomain.IssueLocalCrossDevice,
-		syncdomain.IssueUnsupportedOperation,
-		syncdomain.IssueMalwareDetected,
-		syncdomain.IssueLocalDatabaseOpen,
-		syncdomain.IssueUploadVerification,
-		syncdomain.IssueDownloadIntegrity,
-		syncdomain.IssueRequestTimeout,
-		syncdomain.IssueTransientConflict,
-		syncdomain.IssueTransientNotFound,
-		syncdomain.IssueResourceLocked,
-		syncdomain.IssueTransferURLRejected:
-		return pausedScopeLine(key, conditionType, retryIn)
-	default:
-		return pausedScopeLine(key, conditionType, retryIn)
-	}
-}
-
-// pausedScopeLine is the activation line of a block scope whose condition
-// has no wording of its own: the scope, and the condition in words.
-func pausedScopeLine(key syncdomain.ScopeKey, conditionType syncdomain.IssueType, retryIn string) string {
-	return "Paused syncing " + key.Humanize() + " (" + strings.ReplaceAll(string(conditionType), "_", " ") +
-		"); checking again in " + retryIn
+	return syncdomain.BlockScopeLine(key, conditionType, retryIn), hasFamily && syncdomain.ConditionClearsAutomatically(family)
 }
 
 // discardScope atomically removes the block scope and deletes the retry work

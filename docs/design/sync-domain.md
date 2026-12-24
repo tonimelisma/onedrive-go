@@ -98,14 +98,14 @@ an observation issue, the condition type of a retry_work row, a scope's
 default condition, and the condition of a runtime result decision, including
 the transient ones (`request_timeout`, `transient_conflict`, ...) that no
 store keeps. A member's value is the persisted string. `IsMember()` is the
-membership list. Every decision made per issue type is a switch that names
-every member, its `default` answering only a value outside the enum, so the
-exhaustive linter fails until a new member is decided in each: membership
-(`IsMember`), truth
-availability (`truthVerdictForIssueType`, sync-store.md), the condition family
-(`ConditionKeyForIssueType`), the retry curve (`retryDelayForCondition`), the
-permission boundary scope (`scopeKeyForPermissionEvidence`), the
-block-scope activation wording (`blockScopeActivationWording`), whether an
+membership. Everything decided by the type alone is one row of one table,
+`issueFactsOf`, the only switch that names every member, so the exhaustive
+linter fails until a new member has a row. A row says: the truth availability
+(sync-store.md), the condition family (`ConditionKeyForIssueType`), whether
+a retry is refused again until something else changes
+(`ConditionWaitsForChange`, which sets the retry curve), the permission
+boundary scope (`PermissionBoundaryScope`), the words a block scope starts
+with (`BlockScopeLine`), whether an
 observation issue leaves a file unsynced, which fails a one-shot sync
 (`IssueTypeLeavesFileUnsynced`, R-6.6.28: every member does except
 `deletes_held`, a deliberate hold, `local_interrupted_removal`, a report
@@ -121,23 +121,21 @@ report and not from its row (`LeftWork.NotUploaded`, sync-engine.md);
 at the root read scope is the read failure of a whole tree
 (`IssueTypeIsRootReadFailure`, only `remote_read_denied` and
 `remote_root_not_found`;
-`TestIssueTypeIsRootReadFailure_EveryMemberIsDecided`). None of them
-carries a `//nolint:exhaustive`, so no member can fall through to a default.
-Each switch has a test that reads the members
-from `issue_types.go` and states every member's verdict, and each states a
-verdict for a value outside the enum, which only a programming error can
-make: unavailable truth on both sides of its path,
-`ConditionUnexpectedCondition` (under any scope, rather than the scope's own
-condition), the durable curve, no boundary scope, the generic line, a file
-left unsynced.
+`TestIssueTypeIsRootReadFailure_EveryMemberIsDecided`). A field left out of a
+row says no, so each decision has a test that reads the members from
+`issue_types.go` and states every member's verdict. A value outside the enum,
+which only a programming error can make, has a row too: unavailable truth on
+both sides of its path, `ConditionUnexpectedCondition` (under any scope,
+rather than the scope's own condition), the durable curve, no boundary scope,
+the generic line, a file left unsynced.
 
-`ConditionKey` is held the same way. Whether a condition clears without the
-user (`ConditionClearsAutomatically`, here: throttling and an outage) is one
-switch over every key; the block-scope line takes its level from it through
+Whether a condition clears without the
+user (`ConditionClearsAutomatically`, here: throttling and an outage) is
+decided by its `ConditionKey`; the block-scope line takes its level from it through
 the issue type's family, and the watch condition summary reads it to stay
 below a warning, so the two cannot disagree. A key outside the set is not
 known to clear by itself. Each key's console label is a switch over every key
-too (`conditionLabelText`, sync-engine.md). Their tests read the keys from
+(`conditionLabelText`, sync-engine.md). Their tests read the keys from
 `condition_keys.go` (`stringConstantsOfType`).
 
 An action's item type has one rule (`Action.ItemType`), which

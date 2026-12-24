@@ -39,74 +39,19 @@ func retryDelayForDecision(decision *syncdomain.ResultDecision, jitter retry.Jit
 	return retryDelayForCondition(decision.ConditionType, jitter)
 }
 
-// retryDelayForCondition is the backoff curve for retry work of a condition,
-// decided for every IssueType by name (the exhaustive linter holds the switch
-// to that), so a new condition is put on a curve on purpose. A transient
-// failure follows the reconcile curve, which starts at one second. One
-// condition does not clear by itself and waits from durableRecheckDelay,
-// doubling to an hour, whatever class records it: a name collision
-// clears when the user renames one of the two names or the other one goes
-// away online. On the one-second curve it was "held" only while the next pass
-// began within a second of the failure, so a slower pass (over a second under
-// -race) or a watch replan retried the refused create again and again; a
-// rename plans new work that this row does not hold.
-//
-// Every other member clears by itself (a timeout, a conflict, a busy file),
-// is held under its block scope until the scope's trial passes (throttling,
-// an outage, a full drive or disk), is recorded as ClassActionable, which
-// retryDelayForDecision already puts on the durable curve, or never becomes
-// retry work (a sign-in failure, which stops the run, and the members only
-// observation reports). A failure with no condition is transient. A value
-// outside the enum is not known to clear by itself, so it waits on the
-// durable curve: a hot retry loop is the failure this curve exists to
-// prevent.
+// retryDelayForCondition is the backoff curve for retry work of a condition.
+// A transient failure follows the reconcile curve, which starts at one
+// second. A condition that waits for a change elsewhere starts at
+// durableRecheckDelay and doubles to an hour, whatever class records it: on
+// the one-second curve it was "held" only while the next pass began within a
+// second of the failure, so a slower pass (over a second under -race) or a
+// watch replan retried the refused create again and again.
 func retryDelayForCondition(condition syncdomain.IssueType, jitter retry.JitterSource) func(int) time.Duration {
-	switch condition {
-	case syncdomain.IssueCaseCollision:
-		return durableRecheckRetryDelay
-	case syncdomain.IssueInvalidFilename,
-		syncdomain.IssuePathTooLong,
-		syncdomain.IssueFileTooLarge,
-		syncdomain.IssueHashError,
-		syncdomain.IssueUnauthorized,
-		syncdomain.IssueRemoteWriteDenied,
-		syncdomain.IssueRemoteReadDenied,
-		syncdomain.IssueRemoteRootNotFound,
-		syncdomain.IssueQuotaExceeded,
-		syncdomain.IssueRateLimited,
-		syncdomain.IssueLocalReadDenied,
-		syncdomain.IssueLocalWriteDenied,
-		syncdomain.IssueRemoteNameTwin,
-		syncdomain.IssueDiskFull,
-		syncdomain.IssueServiceOutage,
-		syncdomain.IssueFileTooLargeForSpace,
-		syncdomain.IssueLocalNameTooLong,
-		syncdomain.IssueLocalReadOnly,
-		syncdomain.IssueDeletesHeld,
-		syncdomain.IssueLocalUnsyncableReplacement,
-		syncdomain.IssueLocalMountBoundary,
-		syncdomain.IssueLocalMountMissing,
-		syncdomain.IssueLocalInterruptedRemoval,
-		syncdomain.IssueRemovedFolderKept,
-		syncdomain.IssueLocalFileTooLarge,
-		syncdomain.IssueLocalBusy,
-		syncdomain.IssueLocalCallAbandoned,
-		syncdomain.IssueLocalCrossDevice,
-		syncdomain.IssueUnsupportedOperation,
-		syncdomain.IssueMalwareDetected,
-		syncdomain.IssueLocalDatabaseOpen,
-		syncdomain.IssueUploadVerification,
-		syncdomain.IssueDownloadIntegrity,
-		syncdomain.IssueRequestTimeout,
-		syncdomain.IssueTransientConflict,
-		syncdomain.IssueTransientNotFound,
-		syncdomain.IssueResourceLocked,
-		syncdomain.IssueTransferURLRejected,
-		"":
-		return reconcileRetryDelay(jitter)
-	default:
+	if syncdomain.ConditionWaitsForChange(condition) {
 		return durableRecheckRetryDelay
 	}
+
+	return reconcileRetryDelay(jitter)
 }
 
 // reconcileRetryDelay is the reconcile curve with its jitter drawn from

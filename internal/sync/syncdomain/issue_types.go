@@ -3,7 +3,10 @@
 
 package syncdomain
 
-import "fmt"
+import (
+	"fmt"
+	"strings"
+)
 
 // IssueType names one sync condition: the issue_type of an observation issue,
 // the condition_type of a retry_work row, a scope's default condition, and the
@@ -19,14 +22,9 @@ type IssueType string
 // (invalid_filename, path_too_long, file_too_large) are caught at
 // observation time by the local observer (syncobserve/admission.go). Runtime issues
 // are detected during execution by the engine. Every decision made per issue
-// type is a switch that names every member, its default answering only a
-// value outside the enum: membership (IsMember), truth
-// (truthVerdictForIssueType), condition family (ConditionKeyForIssueType),
-// retry curve, permission boundary scope, block-scope wording, the
-// one-shot exit status (IssueTypeLeavesFileUnsynced) and the read failure of
-// a whole tree (IssueTypeIsRootReadFailure). A new
-// member does not pass the exhaustive linter until each of them decides it,
-// and each has a test that reads the members from this file.
+// type is in its row of issueFactsOf. A new member does not pass the exhaustive
+// linter until it has a row, and each decision has a test that reads the
+// members from this file.
 const (
 	// Scanner-detectable (observation-time).
 	IssueInvalidFilename IssueType = "invalid_filename"
@@ -48,8 +46,7 @@ const (
 	// root or a shared folder's) when OneDrive answered its read with "not
 	// found"; a "forbidden" answer is IssueRemoteReadDenied
 	// (rootReadFailureIssueType). Both sit at "/" under the root read scope,
-	// so they block the same truth and every per-type switch except the
-	// condition family decides them alike; each has its own condition
+	// so their rows differ in the condition family alone; each has its own condition
 	// family, because what the user is told, and can do, differs.
 	IssueRemoteRootNotFound IssueType = "remote_root_not_found"
 	IssueQuotaExceeded      IssueType = "quota_exceeded"
@@ -81,8 +78,7 @@ const (
 	// now. Its synced content is unavailable truth, never deleted, until the
 	// disk is back or the user removes the folder; `drive rebind-root` keeps
 	// the mount point (R-6.2.15).
-	// Every per-type decision treats it as IssueLocalMountBoundary; only what
-	// the user is told differs.
+	// Unlike at an IssueLocalMountBoundary, what is there cannot be seen.
 	IssueLocalMountMissing IssueType = "local_mount_missing"
 	// IssueLocalInterruptedRemoval marks a file sync set aside while removing
 	// it and never moved out, because a run was interrupted. It is the
@@ -120,55 +116,169 @@ const (
 	IssueTransferURLRejected IssueType = "transfer_url_rejected"
 )
 
-// IsMember reports whether t is one of the constants above. The exhaustive
-// linter holds the switch to every member, so this is the list the store
-// boundary trusts. The empty value is not a member: it means "no condition"
-// where a field may hold none, and each store says whether it may.
-func (t IssueType) IsMember() bool {
-	switch t {
-	case IssueInvalidFilename,
-		IssuePathTooLong,
-		IssueFileTooLarge,
-		IssueHashError,
-		IssueUnauthorized,
-		IssueRemoteWriteDenied,
-		IssueRemoteReadDenied,
-		IssueRemoteRootNotFound,
-		IssueQuotaExceeded,
-		IssueRateLimited,
-		IssueLocalReadDenied,
-		IssueLocalWriteDenied,
-		IssueCaseCollision,
-		IssueRemoteNameTwin,
-		IssueDiskFull,
-		IssueServiceOutage,
-		IssueFileTooLargeForSpace,
-		IssueLocalNameTooLong,
-		IssueLocalReadOnly,
-		IssueDeletesHeld,
-		IssueLocalUnsyncableReplacement,
-		IssueLocalMountBoundary,
-		IssueLocalMountMissing,
-		IssueLocalInterruptedRemoval,
-		IssueRemovedFolderKept,
-		IssueLocalFileTooLarge,
-		IssueLocalBusy,
-		IssueLocalCallAbandoned,
-		IssueLocalCrossDevice,
-		IssueUnsupportedOperation,
-		IssueMalwareDetected,
-		IssueLocalDatabaseOpen,
-		IssueUploadVerification,
-		IssueDownloadIntegrity,
-		IssueRequestTimeout,
-		IssueTransientConflict,
-		IssueTransientNotFound,
-		IssueResourceLocked,
-		IssueTransferURLRejected:
-		return true
+// issueFacts is everything sync decides by the type of an issue alone. A
+// field left out says no, or nothing.
+type issueFacts struct {
+	// family is the condition the user is told of. A transient runtime member
+	// has none: no store keeps it, and its result is grouped by its class.
+	family ConditionKey
+	truth  observationIssueTruthVerdict
+	// keepsNothingBack: an observation issue of the type is work a one-shot
+	// sync leaves undone, unless this is set (IssueTypeLeavesFileUnsynced).
+	keepsNothingBack bool
+	// rootUnreadable: at the root read scope, the issue is OneDrive's refusal
+	// to read the root an engine syncs (IssueTypeIsRootReadFailure).
+	rootUnreadable bool
+	// waitsForChange: a retry before something else changed is refused again
+	// (ConditionWaitsForChange).
+	waitsForChange bool
+	// boundary is the scope a permission probe's evidence of the type names
+	// for the folder it found (PermissionBoundaryScope).
+	boundary func(folder string) ScopeKey
+	// paused says that a block scope of the type starts, where it has words of
+	// its own (BlockScopeLine): {where} and {retryIn} stand for the scope and
+	// the wait.
+	paused string
+}
+
+// issueFactsOf is the row of an issue type: the one place that names every
+// member. known is false for a value outside the enum. The stores refuse one,
+// so only a programming error makes it, and its row is the careful one: its
+// path is unavailable on both sides, since unknown is not absent, it is the
+// unexpected condition, and it is not retried in a hot loop. The empty value
+// means "no condition" where a field may hold none; it is not a member.
+//
+// An issue that blocks no truth says nothing about what is at its path:
+// local_interrupted_removal sits at an internal name the content filter hides
+// on both sides, so no synced path can read as deleted through it;
+// removed_folder_kept names what a removed shared folder's release left in
+// place, whose truth is whatever the next scan finds; every other one is a
+// runtime condition that retry_work or a block scope carries and observation
+// never stores. A subtree is bounded by a read scope key on the issue
+// (truthReadBoundaryIssues), except under a remote twin, which has none.
+//
+//nolint:gocyclo,funlen // one row per member: the table of the enum
+func issueFactsOf(issueType IssueType) (facts issueFacts, known bool) {
+	// The scan found the path but cannot represent it.
+	unsyncableHere := observationIssueTruthVerdict{blocksLocal: true}
+	// The scan could not read the path.
+	unreadHere := observationIssueTruthVerdict{blocksLocal: true, unreadHere: true}
+	unreadOnOneDrive := observationIssueTruthVerdict{blocksRemote: true}
+
+	switch issueType {
+	case IssueInvalidFilename:
+		return issueFacts{family: ConditionInvalidFilename, truth: unsyncableHere}, true
+	case IssuePathTooLong:
+		return issueFacts{family: ConditionPathTooLong, truth: unsyncableHere}, true
+	case IssueFileTooLarge:
+		return issueFacts{family: ConditionFileTooLarge, truth: unsyncableHere}, true
+	case IssueCaseCollision:
+		// It clears when the user renames one of the two names or the other one
+		// goes away online.
+		return issueFacts{family: ConditionCaseCollision, truth: unsyncableHere, waitsForChange: true}, true
+	case IssueLocalUnsyncableReplacement:
+		return issueFacts{family: ConditionLocalUnsyncable, truth: unsyncableHere}, true
+	case IssueLocalMountBoundary:
+		return issueFacts{family: ConditionLocalMountBoundary, truth: unsyncableHere}, true
+	case IssueLocalMountMissing:
+		return issueFacts{family: ConditionLocalMountMissing, truth: unreadHere}, true
+	case IssueHashError:
+		return issueFacts{family: ConditionHashError, truth: unreadHere}, true
+	case IssueLocalReadDenied:
+		return issueFacts{family: ConditionLocalReadDenied, truth: unreadHere, boundary: SKPermLocalRead}, true
+	case IssueRemoteReadDenied:
+		// Observation finds this boundary; no permission probe names it.
+		return issueFacts{family: ConditionRemoteReadDenied, truth: unreadOnOneDrive, rootUnreadable: true}, true
+	case IssueRemoteRootNotFound:
+		return issueFacts{family: ConditionRemoteRootNotFound, truth: unreadOnOneDrive, rootUnreadable: true}, true
+	case IssueRemoteNameTwin:
+		// OneDrive keeps two items under the path, and what is below it twice.
+		return issueFacts{
+			family: ConditionRemoteNameTwin,
+			truth:  observationIssueTruthVerdict{blocksRemote: true, boundsRemoteSubtree: true},
+		}, true
+	case IssueDeletesHeld:
+		return issueFacts{family: ConditionDeletesHeld, keepsNothingBack: true}, true
+	case IssueLocalInterruptedRemoval:
+		return issueFacts{family: ConditionLocalInterrupted, keepsNothingBack: true}, true
+	case IssueRemovedFolderKept:
+		return issueFacts{family: ConditionRemovedFolderKept, keepsNothingBack: true}, true
+	case IssueRemoteWriteDenied:
+		return issueFacts{family: ConditionRemoteWriteDenied, boundary: SKPermRemoteWrite}, true
+	case IssueLocalWriteDenied:
+		return issueFacts{family: ConditionLocalWriteDenied, boundary: SKPermLocalWrite}, true
+	case IssueLocalReadOnly:
+		return issueFacts{
+			family: ConditionLocalReadOnly, boundary: SKLocalReadOnly,
+			paused: "The local filesystem holding {where} is read-only; local changes there are " +
+				"paused until it is writable again (checking again in {retryIn})",
+		}, true
+	case IssueRateLimited:
+		return issueFacts{
+			family: ConditionRateLimited,
+			paused: "OneDrive is limiting requests; pausing affected transfers and retrying in {retryIn}",
+		}, true
+	case IssueServiceOutage:
+		return issueFacts{
+			family: ConditionServiceOutage,
+			paused: "OneDrive is temporarily unavailable; pausing transfers and retrying in {retryIn}",
+		}, true
+	case IssueQuotaExceeded:
+		return issueFacts{
+			family: ConditionQuotaExceeded,
+			paused: "OneDrive storage is full; uploads are paused until space is freed (checking again in {retryIn})",
+		}, true
+	case IssueDiskFull:
+		// The same scope covers the min_free_space reserve and a real
+		// ENOSPC/EDQUOT write (inodes included); the per-file error names
+		// which one, so this line names both limits.
+		return issueFacts{
+			family: ConditionDiskFull,
+			paused: "The local disk is full or below the min_free_space reserve; downloads are paused " +
+				"until there is room (checking again in {retryIn})",
+		}, true
+	case IssueUnauthorized:
+		return issueFacts{family: ConditionAuthenticationRequired}, true
+	case IssueFileTooLargeForSpace:
+		return issueFacts{family: ConditionFileTooLargeForSpace}, true
+	case IssueLocalNameTooLong:
+		return issueFacts{family: ConditionLocalNameTooLong}, true
+	case IssueLocalFileTooLarge:
+		return issueFacts{family: ConditionLocalFileTooLarge}, true
+	case IssueLocalBusy:
+		return issueFacts{family: ConditionLocalBusy}, true
+	case IssueLocalCallAbandoned:
+		return issueFacts{family: ConditionLocalCallAbandoned}, true
+	case IssueLocalCrossDevice:
+		return issueFacts{family: ConditionLocalCrossDevice}, true
+	case IssueUnsupportedOperation:
+		return issueFacts{family: ConditionUnsupportedOperation}, true
+	case IssueMalwareDetected:
+		return issueFacts{family: ConditionMalwareDetected}, true
+	case IssueLocalDatabaseOpen:
+		return issueFacts{family: ConditionLocalDatabaseOpen}, true
+	case IssueUploadVerification:
+		return issueFacts{family: ConditionUploadVerification}, true
+	case IssueDownloadIntegrity:
+		return issueFacts{family: ConditionDownloadIntegrity}, true
+	case IssueRequestTimeout, IssueTransientConflict, IssueTransientNotFound, IssueResourceLocked, IssueTransferURLRejected:
+		return issueFacts{}, true
 	default:
-		return false
+		return issueFacts{
+			family:         ConditionUnexpectedCondition,
+			truth:          observationIssueTruthVerdict{blocksLocal: true, unreadHere: true, blocksRemote: true},
+			waitsForChange: true,
+		}, false
 	}
+}
+
+// IsMember reports whether t is one of the constants above, the list the
+// store boundary trusts. The empty value is not a member: it means "no
+// condition" where a field may hold none, and each store says whether it may.
+func (t IssueType) IsMember() bool {
+	_, known := issueFactsOf(t)
+
+	return known
 }
 
 // IssueTypeLeavesFileUnsynced reports whether an observation issue of this
@@ -189,51 +299,9 @@ func (t IssueType) IsMember() bool {
 // A value outside the enum, which the stores refuse, is not known to be done,
 // so it counts.
 func IssueTypeLeavesFileUnsynced(issueType IssueType) bool {
-	switch issueType {
-	case IssueDeletesHeld,
-		IssueLocalInterruptedRemoval,
-		IssueRemovedFolderKept:
-		return false
-	case IssueInvalidFilename,
-		IssuePathTooLong,
-		IssueFileTooLarge,
-		IssueHashError,
-		IssueUnauthorized,
-		IssueRemoteWriteDenied,
-		IssueRemoteReadDenied,
-		IssueRemoteRootNotFound,
-		IssueQuotaExceeded,
-		IssueRateLimited,
-		IssueLocalReadDenied,
-		IssueLocalWriteDenied,
-		IssueCaseCollision,
-		IssueRemoteNameTwin,
-		IssueDiskFull,
-		IssueServiceOutage,
-		IssueFileTooLargeForSpace,
-		IssueLocalNameTooLong,
-		IssueLocalReadOnly,
-		IssueLocalUnsyncableReplacement,
-		IssueLocalMountBoundary,
-		IssueLocalMountMissing,
-		IssueLocalFileTooLarge,
-		IssueLocalBusy,
-		IssueLocalCallAbandoned,
-		IssueLocalCrossDevice,
-		IssueUnsupportedOperation,
-		IssueMalwareDetected,
-		IssueLocalDatabaseOpen,
-		IssueUploadVerification,
-		IssueDownloadIntegrity,
-		IssueRequestTimeout,
-		IssueTransientConflict,
-		IssueTransientNotFound,
-		IssueResourceLocked,
-		IssueTransferURLRejected:
-		return true
-	default:
-		return true
-	}
+	facts, _ := issueFactsOf(issueType)
+
+	return !facts.keepsNothingBack
 }
 
 // IssueTypeIsRootReadFailure reports whether an issue of this type, held at
@@ -241,51 +309,46 @@ func IssueTypeLeavesFileUnsynced(issueType IssueType) bool {
 // syncs (rootReadFailureIssueType): "forbidden" or "not found", which makes
 // the whole tree unreadable. A value outside the enum is not.
 func IssueTypeIsRootReadFailure(issueType IssueType) bool {
-	switch issueType {
-	case IssueRemoteReadDenied,
-		IssueRemoteRootNotFound:
-		return true
-	case IssueInvalidFilename,
-		IssuePathTooLong,
-		IssueFileTooLarge,
-		IssueHashError,
-		IssueUnauthorized,
-		IssueRemoteWriteDenied,
-		IssueQuotaExceeded,
-		IssueRateLimited,
-		IssueLocalReadDenied,
-		IssueLocalWriteDenied,
-		IssueCaseCollision,
-		IssueRemoteNameTwin,
-		IssueDiskFull,
-		IssueServiceOutage,
-		IssueFileTooLargeForSpace,
-		IssueLocalNameTooLong,
-		IssueLocalReadOnly,
-		IssueDeletesHeld,
-		IssueLocalUnsyncableReplacement,
-		IssueLocalMountBoundary,
-		IssueLocalMountMissing,
-		IssueLocalInterruptedRemoval,
-		IssueRemovedFolderKept,
-		IssueLocalFileTooLarge,
-		IssueLocalBusy,
-		IssueLocalCallAbandoned,
-		IssueLocalCrossDevice,
-		IssueUnsupportedOperation,
-		IssueMalwareDetected,
-		IssueLocalDatabaseOpen,
-		IssueUploadVerification,
-		IssueDownloadIntegrity,
-		IssueRequestTimeout,
-		IssueTransientConflict,
-		IssueTransientNotFound,
-		IssueResourceLocked,
-		IssueTransferURLRejected:
-		return false
-	default:
-		return false
+	facts, _ := issueFactsOf(issueType)
+
+	return facts.rootUnreadable
+}
+
+// ConditionWaitsForChange reports whether work refused with this condition is
+// refused again until something else changes, so that trying it sooner is no
+// use: a name collision. Every other member clears by itself (a timeout, a
+// conflict, a busy file), is held under its block scope until the scope's
+// trial passes, or never becomes retry work. Work with no condition failed in
+// passing; a value outside the enum is not known to clear.
+func ConditionWaitsForChange(condition IssueType) bool {
+	facts, _ := issueFactsOf(condition)
+
+	return facts.waitsForChange && condition != ""
+}
+
+// PermissionBoundaryScope is the block scope of a permission denial found at
+// folder. It is zero where the type is not a denial a permission probe finds:
+// the store refuses blocked work without a scope, so such evidence fails
+// loudly instead of being parked nowhere.
+func PermissionBoundaryScope(issueType IssueType, folder string) ScopeKey {
+	facts, _ := issueFactsOf(issueType)
+	if facts.boundary == nil {
+		return ScopeKey{}
 	}
+
+	return facts.boundary(folder)
+}
+
+// BlockScopeLine says to the user that a block scope of a condition starts. A
+// condition without words of its own is named after the scope.
+func BlockScopeLine(key ScopeKey, condition IssueType, retryIn string) string {
+	facts, _ := issueFactsOf(condition)
+	line := facts.paused
+	if line == "" {
+		line = "Paused syncing {where} (" + strings.ReplaceAll(string(condition), "_", " ") + "); checking again in {retryIn}"
+	}
+
+	return strings.NewReplacer("{where}", key.Humanize(), "{retryIn}", retryIn).Replace(line)
 }
 
 // ParseIssueType reads an issue type a store holds. Only a member parses.

@@ -125,7 +125,7 @@ func TestConditionKeyForIssueType_RepresentativeMappings(t *testing.T) {
 
 // The condition family of every issue type. The table must name every
 // declared member, so a new member gets a family (or none) chosen on purpose
-// here as well as in the exhaustive switch. A member with no family is a
+// here as well as in its row. A member with no family is a
 // transient runtime condition no store keeps: its result is grouped by its
 // class. A value outside the enum is the unexpected condition, never "no
 // family", which used to let it fall through to whatever a caller tried next.

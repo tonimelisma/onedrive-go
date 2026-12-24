@@ -154,7 +154,7 @@ func (flow *engineFlow) applyTrialPermissionEvidence(
 		return flow.recordPermissionDenied(ctx, work, evidence, errMsg)
 	}
 
-	scopeKey := scopeKeyForPermissionEvidence(evidence)
+	scopeKey := syncdomain.PermissionBoundaryScope(evidence.IssueType, evidence.BoundaryPath)
 	if scopeKey.IsZero() {
 		scopeKey = trialScopeKey
 	}
@@ -183,7 +183,7 @@ func (flow *engineFlow) recordPermissionDenied(
 		}
 		return row, nil
 	case permissionEvidenceBoundaryDenied:
-		scopeKey := scopeKeyForPermissionEvidence(evidence)
+		scopeKey := syncdomain.PermissionBoundaryScope(evidence.IssueType, evidence.BoundaryPath)
 		row, err := flow.recordPermissionBoundaryDenied(ctx, work, scopeKey)
 		if err != nil {
 			return nil, err
@@ -194,66 +194,6 @@ func (flow *engineFlow) recordPermissionDenied(
 		return nil, fmt.Errorf("record permission failure for %s: the probe found no new denial", work.Path)
 	default:
 		panic(fmt.Sprintf("unknown permission evidence kind %d", evidence.Kind))
-	}
-}
-
-// scopeKeyForPermissionEvidence is the boundary scope a permission probe's
-// evidence names, decided for every IssueType by name (the exhaustive linter
-// holds the switch to that), so a new permission condition gets its scope on
-// purpose. The zero scope means "no boundary scope": a remote read denial is a
-// boundary observation finds rather than probe evidence, and every other
-// member, like a value outside the enum, is not a permission condition. The
-// store refuses blocked work without a scope, so boundary evidence of such a
-// type fails loudly instead of being parked nowhere, and a scope trial falls
-// back to its own scope (applyTrialPermissionEvidence).
-func scopeKeyForPermissionEvidence(evidence permissionEvidence) syncdomain.ScopeKey {
-	switch evidence.IssueType {
-	case syncdomain.IssueLocalReadDenied:
-		return syncdomain.SKPermLocalRead(evidence.BoundaryPath)
-	case syncdomain.IssueLocalWriteDenied:
-		return syncdomain.SKPermLocalWrite(evidence.BoundaryPath)
-	case syncdomain.IssueLocalReadOnly:
-		return syncdomain.SKLocalReadOnly(evidence.BoundaryPath)
-	case syncdomain.IssueRemoteWriteDenied:
-		return syncdomain.SKPermRemoteWrite(evidence.BoundaryPath)
-	case syncdomain.IssueRemoteReadDenied,
-		syncdomain.IssueRemoteRootNotFound,
-		syncdomain.IssueInvalidFilename,
-		syncdomain.IssuePathTooLong,
-		syncdomain.IssueFileTooLarge,
-		syncdomain.IssueHashError,
-		syncdomain.IssueUnauthorized,
-		syncdomain.IssueQuotaExceeded,
-		syncdomain.IssueRateLimited,
-		syncdomain.IssueCaseCollision,
-		syncdomain.IssueRemoteNameTwin,
-		syncdomain.IssueDiskFull,
-		syncdomain.IssueServiceOutage,
-		syncdomain.IssueFileTooLargeForSpace,
-		syncdomain.IssueLocalNameTooLong,
-		syncdomain.IssueDeletesHeld,
-		syncdomain.IssueLocalUnsyncableReplacement,
-		syncdomain.IssueLocalMountBoundary,
-		syncdomain.IssueLocalMountMissing,
-		syncdomain.IssueLocalInterruptedRemoval,
-		syncdomain.IssueRemovedFolderKept,
-		syncdomain.IssueLocalFileTooLarge,
-		syncdomain.IssueLocalBusy,
-		syncdomain.IssueLocalCallAbandoned,
-		syncdomain.IssueLocalCrossDevice,
-		syncdomain.IssueUnsupportedOperation,
-		syncdomain.IssueMalwareDetected,
-		syncdomain.IssueLocalDatabaseOpen,
-		syncdomain.IssueUploadVerification,
-		syncdomain.IssueDownloadIntegrity,
-		syncdomain.IssueRequestTimeout,
-		syncdomain.IssueTransientConflict,
-		syncdomain.IssueTransientNotFound,
-		syncdomain.IssueResourceLocked,
-		syncdomain.IssueTransferURLRejected:
-		return syncdomain.ScopeKey{}
-	default:
-		return syncdomain.ScopeKey{}
 	}
 }
 

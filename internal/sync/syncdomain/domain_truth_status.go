@@ -80,74 +80,11 @@ type observationIssueTruthVerdict struct {
 	boundsRemoteSubtree bool
 }
 
-// truthVerdictForIssueType decides every truth verdict of an issue type in
-// one switch that names every IssueType (the exhaustive linter holds it to
-// that), so a new member is decided on both sides at once instead of falling
-// through an equality test that did not name it.
-//
-// The last member group blocks nothing: local_interrupted_removal sits at an
-// internal name the content filter hides from planning on both sides, so no
-// synced path can read as deleted through it; removed_folder_kept names what a
-// removed shared folder's release left in place, whose truth is whatever the
-// next scan finds (the release records it after the run's last plan, and every
-// full local scan clears it); every other member there is a runtime condition
-// that retry_work or a block scope carries and observation never stores.
-//
-// A value outside the enum cannot come from the store, which refuses an
-// unknown stored issue type (ParseIssueType). Should one appear anyway, its
-// path is unavailable on both sides: unknown is not absent. It bounds
-// no subtree by its type, because nothing says what it would cover; the
-// subtree boundaries are read scope keys and remote twins.
+// truthVerdictForIssueType is the truth verdict of an issue type (issueFactsOf).
 func truthVerdictForIssueType(issueType IssueType) observationIssueTruthVerdict {
-	switch issueType {
-	case IssueInvalidFilename,
-		IssuePathTooLong,
-		IssueFileTooLarge,
-		IssueCaseCollision,
-		IssueLocalUnsyncableReplacement,
-		IssueLocalMountBoundary:
-		// The scan found the path but cannot represent it.
-		return observationIssueTruthVerdict{blocksLocal: true}
-	case IssueHashError, IssueLocalReadDenied, IssueLocalMountMissing:
-		return observationIssueTruthVerdict{blocksLocal: true, unreadHere: true}
-	case IssueRemoteReadDenied, IssueRemoteRootNotFound:
-		// A folder's subtree is bounded by the issue's read scope key.
-		return observationIssueTruthVerdict{blocksRemote: true}
-	case IssueRemoteNameTwin:
-		// OneDrive keeps two items under the path; the twin has no scope key,
-		// so its type is what bounds the subtree it holds twice.
-		return observationIssueTruthVerdict{blocksRemote: true, boundsRemoteSubtree: true}
-	case IssueLocalInterruptedRemoval,
-		IssueRemovedFolderKept,
-		IssueUnauthorized,
-		IssueRemoteWriteDenied,
-		IssueQuotaExceeded,
-		IssueRateLimited,
-		IssueLocalWriteDenied,
-		IssueDiskFull,
-		IssueServiceOutage,
-		IssueFileTooLargeForSpace,
-		IssueLocalNameTooLong,
-		IssueLocalReadOnly,
-		IssueDeletesHeld,
-		IssueLocalFileTooLarge,
-		IssueLocalBusy,
-		IssueLocalCallAbandoned,
-		IssueLocalCrossDevice,
-		IssueUnsupportedOperation,
-		IssueMalwareDetected,
-		IssueLocalDatabaseOpen,
-		IssueUploadVerification,
-		IssueDownloadIntegrity,
-		IssueRequestTimeout,
-		IssueTransientConflict,
-		IssueTransientNotFound,
-		IssueResourceLocked,
-		IssueTransferURLRejected:
-		return observationIssueTruthVerdict{}
-	default:
-		return observationIssueTruthVerdict{blocksLocal: true, unreadHere: true, blocksRemote: true}
-	}
+	facts, _ := issueFactsOf(issueType)
+
+	return facts.truth
 }
 
 // ObservationIssueBlocksLocalTruth reports whether an observation issue at a

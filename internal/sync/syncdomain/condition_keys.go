@@ -56,51 +56,10 @@ func ConditionKeyForStoredCondition(conditionType IssueType, scopeKey ScopeKey) 
 // ConditionClearsAutomatically reports whether a condition of this family
 // clears without the user: OneDrive limiting requests or being unavailable,
 // which sync waits out. Such a condition is said at Info and never makes the
-// watch condition summary a warning. The switch names every ConditionKey (the
-// exhaustive linter holds it to that), so a new family is decided on purpose;
-// a key outside the set is not known to clear by itself, so it is reported as
-// something the user may need to act on.
+// watch condition summary a warning. A key outside the set is not known to
+// clear by itself, so it is reported as something the user may need to act on.
 func ConditionClearsAutomatically(key ConditionKey) bool {
-	switch key {
-	case ConditionRateLimited, ConditionServiceOutage:
-		return true
-	case ConditionAuthenticationRequired,
-		ConditionQuotaExceeded,
-		ConditionRemoteWriteDenied,
-		ConditionRemoteReadDenied,
-		ConditionRemoteRootNotFound,
-		ConditionLocalReadDenied,
-		ConditionLocalWriteDenied,
-		ConditionInvalidFilename,
-		ConditionPathTooLong,
-		ConditionFileTooLarge,
-		ConditionCaseCollision,
-		ConditionRemoteNameTwin,
-		ConditionDiskFull,
-		ConditionHashError,
-		ConditionFileTooLargeForSpace,
-		ConditionLocalNameTooLong,
-		ConditionLocalReadOnly,
-		ConditionDeletesHeld,
-		ConditionLocalUnsyncable,
-		ConditionLocalMountBoundary,
-		ConditionLocalMountMissing,
-		ConditionLocalInterrupted,
-		ConditionRemovedFolderKept,
-		ConditionLocalFileTooLarge,
-		ConditionLocalBusy,
-		ConditionLocalCallAbandoned,
-		ConditionLocalCrossDevice,
-		ConditionUnsupportedOperation,
-		ConditionMalwareDetected,
-		ConditionLocalDatabaseOpen,
-		ConditionUploadVerification,
-		ConditionDownloadIntegrity,
-		ConditionUnexpectedCondition:
-		return false
-	default:
-		return false
-	}
+	return key == ConditionRateLimited || key == ConditionServiceOutage
 }
 
 // ConditionKeyLess reports whether left should sort before right in stable
@@ -192,96 +151,17 @@ func conditionKeyRank(key ConditionKey) int {
 	return len(ordered)
 }
 
-// ConditionKeyForIssueType is the condition family an issue type belongs to,
-// in one switch that names every IssueType (the exhaustive linter holds it to
-// that), so a new member gets a family, or none, on purpose. ok is false only
-// where no family is named: for the transient runtime members, which no store
-// keeps and whose results the engine's conditionKeyForRuntimeResult groups by their class,
-// and for the empty value, which means "no condition". A value outside the
-// enum, which the stores refuse and so only a programming error makes, is
-// ConditionUnexpectedCondition, so no caller files it under whatever it tries
-// next, a scope's condition included.
-//
-//nolint:gocyclo,funlen // one case per member: the family table of the enum
+// ConditionKeyForIssueType is the condition family an issue type belongs to.
+// ok is false only where none is named: for the transient runtime members,
+// whose results the engine's conditionKeyForRuntimeResult groups by their
+// class, and for the empty value, which means "no condition". A value outside
+// the enum is ConditionUnexpectedCondition, so no caller files it under
+// whatever it tries next, a scope's condition included.
 func ConditionKeyForIssueType(issueType IssueType) (ConditionKey, bool) {
-	switch issueType {
-	case IssueInvalidFilename:
-		return ConditionInvalidFilename, true
-	case IssuePathTooLong:
-		return ConditionPathTooLong, true
-	case IssueFileTooLarge:
-		return ConditionFileTooLarge, true
-	case IssueHashError:
-		// The stored name is narrower than its use (issue_types.go).
-		return ConditionHashError, true
-	case IssueUnauthorized:
-		return ConditionAuthenticationRequired, true
-	case IssueRemoteWriteDenied:
-		return ConditionRemoteWriteDenied, true
-	case IssueRemoteReadDenied:
-		return ConditionRemoteReadDenied, true
-	case IssueRemoteRootNotFound:
-		return ConditionRemoteRootNotFound, true
-	case IssueQuotaExceeded:
-		return ConditionQuotaExceeded, true
-	case IssueRateLimited:
-		return ConditionRateLimited, true
-	case IssueLocalReadDenied:
-		return ConditionLocalReadDenied, true
-	case IssueLocalWriteDenied:
-		return ConditionLocalWriteDenied, true
-	case IssueCaseCollision:
-		return ConditionCaseCollision, true
-	case IssueRemoteNameTwin:
-		return ConditionRemoteNameTwin, true
-	case IssueDiskFull:
-		return ConditionDiskFull, true
-	case IssueServiceOutage:
-		return ConditionServiceOutage, true
-	case IssueFileTooLargeForSpace:
-		return ConditionFileTooLargeForSpace, true
-	case IssueLocalNameTooLong:
-		return ConditionLocalNameTooLong, true
-	case IssueLocalReadOnly:
-		return ConditionLocalReadOnly, true
-	case IssueDeletesHeld:
-		return ConditionDeletesHeld, true
-	case IssueLocalUnsyncableReplacement:
-		return ConditionLocalUnsyncable, true
-	case IssueLocalMountBoundary:
-		return ConditionLocalMountBoundary, true
-	case IssueLocalMountMissing:
-		return ConditionLocalMountMissing, true
-	case IssueLocalInterruptedRemoval:
-		return ConditionLocalInterrupted, true
-	case IssueRemovedFolderKept:
-		return ConditionRemovedFolderKept, true
-	case IssueLocalFileTooLarge:
-		return ConditionLocalFileTooLarge, true
-	case IssueLocalBusy:
-		return ConditionLocalBusy, true
-	case IssueLocalCallAbandoned:
-		return ConditionLocalCallAbandoned, true
-	case IssueLocalCrossDevice:
-		return ConditionLocalCrossDevice, true
-	case IssueUnsupportedOperation:
-		return ConditionUnsupportedOperation, true
-	case IssueMalwareDetected:
-		return ConditionMalwareDetected, true
-	case IssueLocalDatabaseOpen:
-		return ConditionLocalDatabaseOpen, true
-	case IssueUploadVerification:
-		return ConditionUploadVerification, true
-	case IssueDownloadIntegrity:
-		return ConditionDownloadIntegrity, true
-	case IssueRequestTimeout,
-		IssueTransientConflict,
-		IssueTransientNotFound,
-		IssueResourceLocked,
-		IssueTransferURLRejected,
-		"":
+	if issueType == "" {
 		return "", false
-	default:
-		return ConditionUnexpectedCondition, true
 	}
+	facts, _ := issueFactsOf(issueType)
+
+	return facts.family, facts.family != ""
 }

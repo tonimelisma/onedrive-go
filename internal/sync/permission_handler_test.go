@@ -217,7 +217,7 @@ func TestPermHandler_HandleLocalPermission_ReadOnlyMountIsOneBoundary(t *testing
 	assert.Equal(t, permissionEvidenceBoundaryDenied, evidence.Kind)
 	assert.Equal(t, "media", evidence.BoundaryPath)
 	assert.Equal(t, syncdomain.IssueLocalReadOnly, evidence.IssueType)
-	assert.Equal(t, syncdomain.SKLocalReadOnly("media"), scopeKeyForPermissionEvidence(evidence))
+	assert.Equal(t, syncdomain.SKLocalReadOnly("media"), syncdomain.PermissionBoundaryScope(evidence.IssueType, evidence.BoundaryPath))
 }
 
 // Validates: R-2.10.61
@@ -236,7 +236,7 @@ func TestPermHandler_HandleLocalPermission_ReadOnlySyncRootBlocksWholeTree(t *te
 
 	assert.Equal(t, permissionEvidenceBoundaryDenied, evidence.Kind)
 	assert.Empty(t, evidence.BoundaryPath, "the walk stops at the sync root")
-	scope := scopeKeyForPermissionEvidence(evidence)
+	scope := syncdomain.PermissionBoundaryScope(evidence.IssueType, evidence.BoundaryPath)
 	assert.True(t, scope.BlocksAction("docs/a.txt", "", syncdomain.ActionDownload))
 	assert.True(t, scope.BlocksAction("other/b.txt", "", syncdomain.ActionLocalDelete))
 	assert.False(t, scope.BlocksAction("docs/a.txt", "", syncdomain.ActionUpload), "uploads only read and keep running")
@@ -251,16 +251,12 @@ func TestPermHandler_HandleLocalPermission_ReadOnlySyncRootBlocksWholeTree(t *te
 // without a scope, so boundary evidence of such a type fails loudly, and a
 // trial falls back to its own scope.
 // Validates: R-2.10.13, R-2.14.1
-func TestScopeKeyForPermissionEvidence_EveryMemberIsDecided(t *testing.T) {
+func TestPermissionBoundaryScope_EveryMemberIsDecided(t *testing.T) {
 	t.Parallel()
 
 	const boundary = "Shared/Docs"
 	scopeFor := func(issueType syncdomain.IssueType) syncdomain.ScopeKey {
-		return scopeKeyForPermissionEvidence(permissionEvidence{
-			Kind:         permissionEvidenceBoundaryDenied,
-			BoundaryPath: boundary,
-			IssueType:    issueType,
-		})
+		return syncdomain.PermissionBoundaryScope(issueType, boundary)
 	}
 
 	syncfixture.RequireEveryIssueTypeDecided(t, syncfixture.IssueTypeVerdicts(t,
