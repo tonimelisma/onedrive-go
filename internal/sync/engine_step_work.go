@@ -273,11 +273,11 @@ func (flow *engineFlow) buildPlanByItem(
 		plan.FollowUp.Dropped, plan.FollowUp.Unfinished = 1, 1
 	}
 	logDeleteSafetyHold(flow.deps.logger, plan.HeldDeletes)
+	duration := flow.deps.since(start)
 	for _, note := range decision.Notes {
 		flow.deps.logger.Debug("a rule decided about an item",
 			slog.String("run_id", flow.runID), slog.Int64("item", int64(note.Item)), slog.String("rule", note.Rule))
 	}
-	duration := flow.deps.since(start)
 	flow.deps.perf.RecordPlan(len(plan.Actions), duration)
 	flow.deps.logger.Debug("plan built",
 		slog.String("by", "item"),
@@ -663,7 +663,7 @@ func (s *stepWork) nameFolders(work *syncexec.StepWork) {
 	name(work.Action.Path, step.To.Parent)
 }
 
-// stepAction is the operation that carries a step out.
+// stepAction is the operation that carries a step out that checkStep passed.
 func stepAction(s *stepWork, step *syncdecide.Step, flow *engineFlow) syncdomain.Action {
 	here, there := &s.Item(step.Item).Sides[syncdecide.Here], &s.Item(step.Item).Sides[syncdecide.OneDrive]
 	herePath := sidePath(s, syncdecide.Here, here.On())
@@ -794,13 +794,17 @@ func (flow *engineFlow) forecastPlan(
 			ItemID: x.Sides[syncdecide.OneDrive].Facts.ID,
 		})
 	}
-	plan.Actions = append(plan.Actions, s.forecast(func(step *syncdecide.Step) bool {
+	actions, err := s.forecast(func(step *syncdecide.Step) bool {
 		if step.Kind == syncdecide.Move && step.Side == syncdecide.Here && step.Source.Presence != syncdecide.Has {
 			conflictCopies++
 		}
 
 		return true
-	})...)
+	})
+	if err != nil {
+		return nil, 0, nil, err
+	}
+	plan.Actions = append(plan.Actions, actions...)
 	plan.Deps = make([][]int, len(plan.Actions))
 
 	return plan, conflictCopies, leftOut, nil
@@ -808,9 +812,13 @@ func (flow *engineFlow) forecastPlan(
 
 // forecast carries the decision out as if every step went well, and returns
 // the operations of the steps that match.
-func (s *stepWork) forecast(match func(*syncdecide.Step) bool) (actions []syncdomain.Action) {
+// An error stops the pass before any step runs.
+func (s *stepWork) forecast(match func(*syncdecide.Step) bool) (actions []syncdomain.Action, err error) {
 	for steps := s.ready(); len(steps) > 0; steps = s.ready() {
 		for i := range steps {
+			if err := s.checkStep(&steps[i]); err != nil {
+				return nil, err
+			}
 			work := &syncexec.StepWork{Step: steps[i]}
 			s.address(work)
 			if match(&work.Step) {
@@ -820,7 +828,44 @@ func (s *stepWork) forecast(match func(*syncdecide.Step) bool) (actions []syncdo
 		}
 	}
 
-	return actions
+	return actions, nil
+}
+
+// errUnknownStep says that sync has no operation for a step. It is a bug.
+var errUnknownStep = errors.New("sync: no operation carries this step out")
+
+// checkStep refuses a step that stepAction would carry out as something else:
+// one of a kind, a side or an item type it does not name, and a folder that
+// would be transferred as the content of a file.
+func (s *stepWork) checkStep(step *syncdecide.Step) error {
+	folder := step.Type == syncdomain.ItemTypeFolder
+	known := folder || step.Type == syncdomain.ItemTypeFile
+	switch step.Kind {
+	case syncdecide.Write:
+		known = known && !folder
+	case syncdecide.Make, syncdecide.Move, syncdecide.SetAside, syncdecide.Delete:
+	default:
+		known = false
+	}
+	if known && (step.Side == syncdecide.Here || step.Side == syncdecide.OneDrive) {
+		return nil
+	}
+
+	return fmt.Errorf("%w: %q: kind %q, side %d, item type %s", errUnknownStep, s.pathOf(step.Item), step.Kind, step.Side, step.Type)
+}
+
+// pathOf names an item for the user: where it is here, or else on OneDrive.
+func (s *stepWork) pathOf(key syncdecide.Key) string {
+	x := s.Item(key)
+	if x == nil {
+		return ""
+	}
+	side := syncdecide.Here
+	if x.Sides[side].Presence == syncdecide.None {
+		side = syncdecide.OneDrive
+	}
+
+	return sidePath(s, side, x.Sides[side].On())
 }
 
 // forecastDeferred counts what a one-way run leaves: the steps a run in both
@@ -841,7 +886,11 @@ func (flow *engineFlow) forecastDeferred(
 		return deferred, err
 	}
 	s := newStepWork(syncdecide.OpenWork(decision, syncdomain.SyncBidirectional), flow, nil)
-	counts := countActions(s.forecast(func(step *syncdecide.Step) bool { return step.Side == left }))
+	actions, err := s.forecast(func(step *syncdecide.Step) bool { return step.Side == left })
+	if err != nil {
+		return deferred, err
+	}
+	counts := countActions(actions)
 	deferred = syncdomain.DeferredCounts{
 		FolderCreates: counts[syncdomain.ActionFolderCreate],
 		Moves:         counts[syncdomain.ActionLocalMove] + counts[syncdomain.ActionRemoteMove],

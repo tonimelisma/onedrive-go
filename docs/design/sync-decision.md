@@ -177,6 +177,12 @@ a make waits for that. When OneDrive has the name in another spelling, which no
 later run in that direction changes, the engine reports the create as failed
 with both names (`stepWork.nameClashes`, R-5.6.14).
 
+The engine carries a decision out twice: first as a forecast in which every step
+goes well, for the report and the dry run, and only then for real. The forecast
+refuses a step no operation stands for, such as one of an unknown kind or a
+folder with content to write, and stops the pass before anything runs
+(`checkStep`, R-6.2.16).
+
 ## A Part of the Drive
 
 `Known` and `Look` may be a part of the drive, so that a quiet drive need not be
