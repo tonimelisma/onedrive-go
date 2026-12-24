@@ -218,7 +218,7 @@ type StressSlowTestSummary struct {
 type verifySummaryCollector struct {
 	summary VerifySummary
 	stdout  io.Writer
-	// stderr takes the marker line of every step that fails.
+	// stderr takes the failure record of every step that fails.
 	stderr          io.Writer
 	summaryJSONPath string
 	e2eLogDir       string
@@ -951,14 +951,14 @@ func resolveShortUnitTestTimeout(explicit time.Duration, cores int) time.Duratio
 // bucket of the full live suite included: lower-case words joined by
 // hyphens, a constant declared beside its step, never built from a path, a
 // package list, a count or a command line. The summary records a step under
-// it, a failed step's marker line names it, and the nightly reader keys a
+// it, a failed step's record names it, and the nightly reader keys a
 // failed job by it, so a step's name is part of a nightly key.
 type verifyStepName string
 
 // verifyStepNames is the closed set of step names: every constant of type
 // verifyStepName, each once. TestVerifyProfilesNameEveryStepOnceFromTheClosedSet
 // holds it to the constants the package declares and, both ways, to the
-// steps the profiles run; the nightly reader takes a marker line only for a
+// steps the profiles run; the nightly reader takes a record only for a
 // name in it.
 func verifyStepNames() []verifyStepName {
 	return []verifyStepName{
@@ -997,12 +997,11 @@ func verifyStepNames() []verifyStepName {
 	}
 }
 
-// runsGoTest reports whether the step runs go test, whose failed tests name
-// the step's failure in its log. A step that runs no go test (the format,
-// lint and rule checks, the builds, the tagged vet, the coverage gate, the
-// compile of the full live suite and the discovery of its tests) fails in a
-// way no test names, so the nightly reader keys its marker whenever a log
-// holds it. The switch names every step of the set, so a new step must say
+// runsGoTest reports whether the step runs go test, whose output is kept in a
+// log of its own and names the step's failed tests. A step that runs no go
+// test (the format, lint and rule checks, the builds, the tagged vet, the
+// coverage gate, the compile of the full live suite and the discovery of its
+// tests) fails in a way no test names. The switch names every step of the set, so a new step must say
 // which it is (TestVerifyStepNamesSayWhetherTheyRunGoTest); a name outside
 // the set runs none.
 func (name verifyStepName) runsGoTest() bool {

@@ -29,7 +29,7 @@ func nightlyTestSeedKeys() (string, string) {
 // seedFailureLog is the raw log of a job in which each replay's seed failed,
 // behind the timestamps CI adds, with extra in the failing tests' own output.
 // Each package's tests end with that package's FAIL line, as go test prints
-// them.
+// them, and the log with the seeds step's record.
 func seedFailureLog(t *testing.T, extra string, commands ...string) string {
 	t.Helper()
 
@@ -51,7 +51,7 @@ func seedFailureLog(t *testing.T, extra string, commands ...string) string {
 		b.WriteString("2026-11-14T10:41:01Z FAIL\t" + repoModulePath + strings.TrimPrefix(replay.pkg, ".") + "\t9.100s\n")
 	}
 
-	return b.String()
+	return failedStepLog(t, VerifySeeds, seedsStepName, b.String())
 }
 
 // seedNightlyRemote is a scheduled run, its report job still running, whose
@@ -227,9 +227,9 @@ func TestNightlyReportSeedIssueTextHoldsOnlyTheSeedAndTheRunURL(t *testing.T) {
 	const marker = "fixture-folder-7f3a"
 	remote := newClaimRemote(t, "")
 	remote.jobs = nightlyRunView(t, map[string]string{nightlySeedsJob: checkConclusionFailure}, nightlyReportJobEntry())
-	remote.jobLogs[nightlyTestSeedsLog] = seedFailureLog(t, "upload /"+marker+"/a.txt failed", testEngineReplay) +
-		"2026-11-14T10:41:02Z " + seedReplayPrefix + "ONEDRIVE_GO_MODEL_SEED=1 go test -run '^TestRunOnce_RandomizedBidirectionalEditsConverge$' ./" +
-		marker + "/x " + marker + "\n"
+	remote.jobLogs[nightlyTestSeedsLog] = seedFailureLog(t, "upload /"+marker+"/a.txt failed\n"+
+		"2026-11-14T10:41:02Z "+seedReplayPrefix+"ONEDRIVE_GO_MODEL_SEED=1 go test -run '^TestRunOnce_RandomizedBidirectionalEditsConverge$' ./"+
+		marker+"/x "+marker, testEngineReplay)
 	runNightlyReport(t, remote, false)
 
 	engine, _ := nightlyTestSeedKeys()
@@ -261,8 +261,7 @@ func TestNightlyFailureKeysKeyAFailingSeedByItsReplay(t *testing.T) {
 	const other = "TestSeedRun_AppliesOneRuleToEveryFamily"
 	remote := newClaimRemote(t, checkConclusionFailure)
 	remote.jobs = nightlyRunView(t, map[string]string{nightlySeedsJob: checkConclusionFailure})
-	remote.jobLogs[nightlyTestSeedsLog] = strings.Replace(seedFailureLog(t, "", testEngineReplay),
-		"FAIL\t", "--- FAIL: "+other+" (0.00s)\nFAIL\t", 1)
+	remote.jobLogs[nightlyTestSeedsLog] = seedFailureLog(t, "\n--- FAIL: "+other+" (0.00s)", testEngineReplay)
 
 	engine, _ := nightlyTestSeedKeys()
 	assert.Equal(t, map[string][]string{
@@ -495,7 +494,7 @@ func TestNightlyReportOpensAnIssueForASeedThatPrintedNoReplayLine(t *testing.T) 
 
 	remote := newClaimRemote(t, "")
 	remote.jobs = nightlyRunView(t, map[string]string{nightlySeedsJob: checkConclusionFailure}, nightlyReportJobEntry())
-	remote.jobLogs[nightlyTestSeedsLog] = seedDeadlineLog("")
+	remote.jobLogs[nightlyTestSeedsLog] = failedStepLog(t, VerifySeeds, seedsStepName, seedDeadlineLog(""))
 	runNightlyReport(t, remote, false)
 
 	issues := seedIssuesOf(remote)

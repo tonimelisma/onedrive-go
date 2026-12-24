@@ -534,7 +534,7 @@ func TestRunVerifyE2EFullStopsBeforeItsFirstLiveCallOnATestNoBucketTakes(t *test
 		assert.Equal(t, verifySummaryStatusNotRun, summary.E2EFullBuckets[i].Status)
 		assert.Contains(t, summary.E2EFullBuckets[i].Error, "discovery")
 	}
-	assert.Contains(t, stderr, failedStepMarker(string(VerifyE2EFull), fullE2EDiscoveryStepName))
+	assert.Equal(t, []verifyStepName{fullE2EDiscoveryStepName}, recordedSteps(stderr))
 }
 
 // Validates: R-6.10.28

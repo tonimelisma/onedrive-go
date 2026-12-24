@@ -39,9 +39,9 @@ const (
 
 	// A failed test's key is its package as go test names it, relative to the
 	// module, a dot and its top-level name; a failing model seed's adds `/`,
-	// its variable, `=` and the seed (seedReplay.key); a failure of a job that
-	// no failed test names is keyed by each failed step the job's log names
-	// (nightlyStepKey), or by the job when the log names none. A test's name
+	// its variable, `=` and the seed (seedReplay.key); a failure of a step that
+	// no failed test names is keyed by the step (nightlyStepKey), and one of a
+	// job that no step recorded by the job. A test's name
 	// and a seed's assignment hold no dot, so the last dot of a test or seed
 	// key ends its package, and a step or job key holds none.
 	nightlyJobKeyPrefix  = "job-"
@@ -141,28 +141,15 @@ type nightlyJobReport struct {
 	// id is the job's id, zero for a required job the run does not list.
 	id     int64
 	result nightlyJobResult
-	// tests are the keys of the failed tests its log names, a failing seed
-	// keyed by its replay line in place of its test.
-	tests []string
-	// hung are the keys, of those, of the tests a go test deadline ended:
-	// the test the timeout panic shows ran longest, never every test it
-	// lists as running.
-	hung []string
-	// overBudget are the test keys of the stress members whose slowest run
-	// was over the budget of one run, read from the budget lines the step
-	// printed (readOverBudgetMarker), each once and in log order.
+	// tests, hung, overBudget and seeds are those of the failure records its
+	// steps printed (verifyStepFailure), each once and in log order.
+	tests      []string
+	hung       []string
 	overBudget []string
-	// seeds are the replay lines of the failing seeds its log names.
-	seeds []seedReplay
-	// steps are the keys of the failed steps its log's marker lines name,
-	// each once and in log order: every step that runs no go test, and a go
-	// test step only when a failure of the job is one no failed test names
-	// (failsWithoutTest).
+	seeds      []seedReplay
+	// steps are the keys of the failed steps whose records name a failure no
+	// test names, each once and in log order.
 	steps []string
-	// packageFailed records that its log names a package that failed without
-	// naming a test: a build or setup failure, a TestMain exit, a package
-	// timeout with no test running.
-	packageFailed bool
 	// logReadFailure says, in the report's own words, why its log could not
 	// be read: the HTTP status GitHub answered, or the class of the failure.
 	// It is empty when the log was read or never asked for, and never holds
@@ -179,12 +166,34 @@ func (r *nightlyJobReport) workflowJob() string {
 	return ciCheckJob(r.name)
 }
 
-// failsWithoutTest reports whether a failure of the job is one no failed test
-// names: its log names no failed test, or names a package that failed without
-// naming one. Such a failure is keyed by the job's failed steps, or by the
-// job when its log names no failed step.
-func (r *nightlyJobReport) failsWithoutTest() bool {
-	return (len(r.tests) == 0 && len(r.overBudget) == 0) || r.packageFailed
+// needsJobKey reports whether something failed the job that no record of its
+// steps names: it left no record, since it failed outside devtool or died
+// first, or it was ended from outside after the records it left, so the step
+// that ran then left none.
+func (r *nightlyJobReport) needsJobKey() bool {
+	return len(r.tests) == 0 && len(r.overBudget) == 0 && len(r.steps) == 0 ||
+		r.result == nightlyJobTimedOut || r.result == nightlyJobCanceled
+}
+
+// addStepFailures adds what the job's step failure records name.
+func (r *nightlyJobReport) addStepFailures(failures []verifyStepFailure) {
+	add := func(to *[]string, keys ...string) {
+		for _, key := range keys {
+			if !slices.Contains(*to, key) {
+				*to = append(*to, key)
+			}
+		}
+	}
+	for i := range failures {
+		failure := &failures[i]
+		add(&r.tests, failure.Tests...)
+		add(&r.hung, failure.Hung...)
+		add(&r.overBudget, failure.OverBudget...)
+		if failure.Unnamed {
+			add(&r.steps, nightlyStepKey(r.name, failure.Step))
+		}
+		r.seeds = append(r.seeds, failure.seedReplays()...)
+	}
 }
 
 // hasLog reports whether the job ran far enough to leave a log that can name
@@ -247,17 +256,13 @@ func nightlyAggregateRepeats(reports []nightlyJobReport, i int) bool {
 }
 
 // attributeNightlyFailures reads the log of every job that failed the night
-// and has one, and records the failed tests it names, whether a package
-// failed without naming one, and the failed steps its marker lines name:
-// each step that runs no go test, and each go test step too when a failure
-// of the job is one no failed test names. A failed test whose
-// seeds the log names in replay lines is recorded as those seeds, each keyed
-// by its replay, instead of as the test. The aggregate job's log is not read
-// while a job it waits for failed. A log that cannot be read, after the
-// client's retries, is recorded as such and the next job's log is read: a
-// job's verdict never depends on its log; why the read failed is kept with
-// the job, so the report says it (nightlyLogReadFailure). Only a canceled
-// context ends the reads.
+// and has one, and records what the failure records in it name
+// (verifyStepFailure), the one thing taken from a log. The aggregate job's log
+// is not read while a job it waits for failed. A log that cannot be read,
+// after the client's retries, is recorded as such and the next job's log is
+// read: a job's verdict never depends on its log; why the read failed is kept
+// with the job, so the report says it (nightlyLogReadFailure). Only a
+// canceled context ends the reads.
 func attributeNightlyFailures(ctx context.Context, gh ghClient, repoRoot string, reports []nightlyJobReport) error {
 	for i := range reports {
 		if !reports[i].hasLog() || nightlyAggregateRepeats(reports, i) {
@@ -272,11 +277,7 @@ func attributeNightlyFailures(ctx context.Context, gh ghClient, repoRoot string,
 			reports[i].logReadDetail = nightlyLogReadDetail(err)
 			continue
 		}
-		parsed := parseGoTestLog(string(log))
-		reports[i].tests, reports[i].hung, reports[i].seeds = nightlyFailureNames(parsed, seedReplaysFromLog(string(log)))
-		reports[i].overBudget = nightlyOverBudgetKeys(string(log))
-		reports[i].packageFailed = parsed.failedPackageWithoutTest()
-		reports[i].steps = nightlyFailedStepKeys(reports[i].name, string(log), reports[i].failsWithoutTest())
+		reports[i].addStepFailures(stepFailuresInLog(string(log)))
 	}
 
 	return nil
@@ -309,66 +310,6 @@ func readNightlyJobLog(ctx context.Context, gh ghClient, repoRoot string, jobNam
 	}
 
 	return gh.output(ctx, repoRoot, call, append(args, githubAllowEscapesFlag)...)
-}
-
-// nightlyFailureNames keys a log's failed top-level tests: a test whose
-// failing seeds the log names, in replay lines or in the names of failing
-// subtests that printed none, by the key of each seed, once; any other test
-// by its test key. A seeded family's failing subtest whose name holds no seed
-// keeps its test's key beside the seeds, so the failure stays claimable. The
-// second list holds the keys, of the first, of a test a go test deadline
-// ended, so the issue can say which failures hung.
-func nightlyFailureNames(log goTestLog, replays []seedReplay) ([]string, []string, []seedReplay) {
-	keys := []string{}
-	hung := []string{}
-	seeds := []seedReplay{}
-	seen := map[string]bool{}
-	add := func(key string, timedOut bool) {
-		keys = append(keys, key)
-		if timedOut {
-			hung = append(hung, key)
-		}
-	}
-	for _, failure := range log.failedTopLevelTestsByPackage() {
-		failing, complete := failingSeedsOf(failure, log.failures, replays)
-		for _, seed := range failing {
-			if key := seed.key(); !seen[key] {
-				seen[key] = true
-				add(key, failure.timedOut)
-				seeds = append(seeds, seed)
-			}
-		}
-		if len(failing) == 0 || !complete {
-			add(nightlyFailedTestKey(failure), failure.timedOut)
-		}
-	}
-
-	return keys, hung, seeds
-}
-
-// nightlyOverBudgetKeys keys the stress members a job's log names over the
-// budget of one run, each once and in log order, by the member's test key.
-// A line is read the way a step marker is, after the byte-order mark and the
-// timestamp CI adds, and never from a -json event.
-func nightlyOverBudgetKeys(log string) []string {
-	keys := []string{}
-	seen := map[string]bool{}
-	for line := range strings.Lines(log) {
-		text, _, isEvent := decodeGoTestLogLine(line)
-		if isEvent {
-			continue
-		}
-		member, isMarker := readOverBudgetMarker(text)
-		if !isMarker {
-			continue
-		}
-		if key := nightlyFailedTestKey(member); !seen[key] {
-			seen[key] = true
-			keys = append(keys, key)
-		}
-	}
-
-	return keys
 }
 
 // githubStatusPattern finds the HTTP status in gh's error text: `HTTP 404:
@@ -406,11 +347,10 @@ func nightlyLogReadDetail(err error) string {
 }
 
 // nightlyFailureKeys names what failed in a run, each key with the ci.yml
-// jobs it failed in: every failed test, every failed step that runs no go
-// test, and, for a job whose log names no test or names a package that
-// failed without naming one, every failed go test step its log names too,
-// or the job itself when it names no failed step. A job that did not run
-// yields no key, and the aggregate none while a job it waits for failed.
+// jobs it failed in: every failed test, every stress member over its budget,
+// every failed step whose failure no test names, and the job itself when
+// something failed it that no record names (needsJobKey). A job that did not
+// run yields no key, and the aggregate none while a job it waits for failed.
 func nightlyFailureKeys(reports []nightlyJobReport) map[string][]string {
 	jobsByKey := map[string]map[string]bool{}
 	add := func(key string, job string) {
@@ -424,7 +364,7 @@ func nightlyFailureKeys(reports []nightlyJobReport) map[string][]string {
 		if !report.result.failsTheNight() || report.result == nightlyJobNotRun || nightlyAggregateRepeats(reports, i) {
 			continue
 		}
-		if report.failsWithoutTest() && len(report.steps) == 0 {
+		if report.needsJobKey() {
 			add(nightlyJobKeyPrefix+sanitizeNightlyKey(report.name), report.workflowJob())
 		}
 		for _, step := range report.steps {
@@ -511,35 +451,6 @@ func sanitizeNightlyKey(name string) string {
 // is its own claim name (TestNightlyCheckClaimsAFailedStepUnderItsOwnKey).
 func nightlyStepKey(job string, step verifyStepName) string {
 	return nightlyStepKeyPrefix + sanitizeNightlyKey(job) + "-" + sanitizeNightlyKey(string(step))
-}
-
-// nightlyFailedStepKeys keys the failed steps the marker lines of a job's log
-// name, each once and in log order: every step that runs no go test, whose
-// failure no failed test can name, and a go test step only withGoTestSteps,
-// when a failure of the job is one no failed test names. Nothing depends on
-// where a marker lands among the tests' lines, which reach the log on
-// another pipe. A line is read the way go test lines are,
-// after the byte-order mark and the timestamp CI adds, and a -json event is
-// never a marker, since a step prints its marker outside go test's output.
-func nightlyFailedStepKeys(job string, log string, withGoTestSteps bool) []string {
-	keys := []string{}
-	seen := map[string]bool{}
-	for line := range strings.Lines(log) {
-		text, _, isEvent := decodeGoTestLogLine(line)
-		if isEvent {
-			continue
-		}
-		step, isMarker := readFailedStepMarker(text)
-		if !isMarker || (step.runsGoTest() && !withGoTestSteps) {
-			continue
-		}
-		if key := nightlyStepKey(job, step); !seen[key] {
-			seen[key] = true
-			keys = append(keys, key)
-		}
-	}
-
-	return keys
 }
 
 // nightlyVerdict is what the scheduled runs say about main now.

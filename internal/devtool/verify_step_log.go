@@ -15,9 +15,9 @@ const (
 	defaultVerifyLogDirName = ".verify-logs"
 
 	// verifyStepLogPrefix starts the line a failed go test step prints on
-	// stderr after its marker line: the prefix and the path of the file that
-	// kept the step's output. It is a line of its own because the marker line
-	// holds nothing but the profile and the step (failedStepMarker).
+	// stderr after its failure record: the prefix and the path of the file
+	// that kept the step's output. It is a line of its own because the record
+	// is public and holds no path (verifyStepFailure).
 	verifyStepLogPrefix = "verify step log: "
 
 	verifyStepLogFilePerm = 0o600
@@ -166,7 +166,7 @@ func (l *stepLogs) finish(path string, stepErr error) (bool, error) {
 	return false, nil
 }
 
-// stepLogLine is the line a failed go test step prints after its marker line.
+// stepLogLine is the line a failed go test step prints after its failure record.
 func stepLogLine(path string) string {
 	return verifyStepLogPrefix + path + "\n"
 }

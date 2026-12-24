@@ -161,11 +161,11 @@ func TestRunVerifyStressFailsAStepWhoseMemberRunsOverItsBudget(t *testing.T) {
 	})
 
 	require.ErrorIs(t, err, assert.AnError, "the failed go test stays reported")
-	assert.Equal(t, []string{
-		overBudgetMarker("./internal/multisync", "TestInventedRunner_Stalls"),
-		overBudgetMarker("./internal/sync", "TestInventedMember_Fans"),
-		overBudgetMarker("./internal/sync", "TestInventedMember_Spins"),
-	}, linesWithPrefix(stderr.String(), overBudgetMarkerPrefix), "one budget line per member over its budget, for the nightly reader")
+	failures := stepFailuresInLog(stderr.String())
+	require.Len(t, failures, 2)
+	assert.Equal(t, []string{"internal/multisync.TestInventedRunner_Stalls"}, failures[0].OverBudget)
+	assert.False(t, failures[0].Unnamed, "the member over its budget names the failure")
+	assert.Equal(t, []string{"internal/sync.TestInventedMember_Fans", "internal/sync.TestInventedMember_Spins"}, failures[1].OverBudget)
 	var budgetLines []string
 	for line := range strings.Lines(err.Error()) {
 		if strings.Contains(line, "budget") {
@@ -244,19 +244,6 @@ func TestRunVerifyStressLogsTextAndNamesTheFailedTests(t *testing.T) {
 	step := requireVerifySummaryStep(t, summary, stressSyncConcurrencyRaceStepName)
 	assert.Equal(t, verifySummaryStatusFail, step.Status)
 	assert.Equal(t, []string{"TestInventedMember_Breaks"}, step.FailedTests)
-}
-
-// linesWithPrefix keeps the lines of text that start with prefix, each with
-// its newline.
-func linesWithPrefix(text string, prefix string) []string {
-	kept := []string{}
-	for line := range strings.Lines(text) {
-		if strings.HasPrefix(line, prefix) {
-			kept = append(kept, line)
-		}
-	}
-
-	return kept
 }
 
 // nonMembers are the package's non-members, none when it declares no list.

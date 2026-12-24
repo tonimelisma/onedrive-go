@@ -210,17 +210,16 @@ func runSeedsVerification(
 		start = nightlySeedStart(now())
 	}
 
-	return collector.runStepWithOutcome(seedsStepName, func() (stepOutcome, error) {
+	return collector.runStep(seedsStepName, func() error {
 		status := fmt.Sprintf("==> model seeds start=%d watch=%d engine and crash=%d planner=%d chaos=%d\n"+
 			"==> go test -count=1 -timeout=%s -run %s %s\n",
 			start, seedsWatchCount, seedsEngineCount, seedsPlannerCount, seedsChaosCount, seedsTimeout, seedsRunPattern(), syncTestTree)
 		if err := writeStatus(stdout, status); err != nil {
-			return stepOutcome{}, fmt.Errorf("write status: %w", err)
+			return fmt.Errorf("write status: %w", err)
 		}
 
 		output, err := runGoTestMatching(ctx, runner, repoRoot, seedsEnv(env, start), stdout, stderr, string(seedsStepName),
 			"test", "-count=1", "-timeout="+seedsTimeout, "-run", seedsRunPattern(), syncTestTree)
-		outcome := stepOutcome{failedTests: parseGoTestLog(output).failedTopLevelTests()}
 		if replays := failingSeedReplays(output); len(replays) > 0 {
 			lines := make([]string, 0, len(replays))
 			for _, replay := range replays {
@@ -228,10 +227,10 @@ func runSeedsVerification(
 			}
 			if writeErr := writeStatus(stdout, "==> failing seeds, each with the command that replays it:\n"+
 				strings.Join(lines, "\n")+"\n"); writeErr != nil {
-				return outcome, errors.Join(fmt.Errorf("write status: %w", writeErr), err)
+				return errors.Join(fmt.Errorf("write status: %w", writeErr), err)
 			}
 		}
 
-		return outcome, err
+		return err
 	})
 }

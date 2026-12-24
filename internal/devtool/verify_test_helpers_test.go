@@ -243,12 +243,14 @@ func goCommandKey(args []string) string {
 	return "go " + strings.Join(args, " ")
 }
 
-// rawFailLines is the plain go test output of the named tests failing.
+// rawFailLines is the plain go test output of the named live tests failing,
+// ending with the package's result line.
 func rawFailLines(tests ...string) string {
 	var builder strings.Builder
 	for _, test := range tests {
 		builder.WriteString("--- FAIL: " + test + " (1.00s)\n")
 	}
+	builder.WriteString("FAIL\nFAIL\t" + testE2EPackage + "\t1.100s\n")
 
 	return builder.String()
 }

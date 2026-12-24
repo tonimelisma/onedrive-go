@@ -316,16 +316,12 @@ func runFastE2ESuite(
 	stdout, stderr io.Writer,
 	classifyLiveQuirks bool,
 ) error {
-	return collector.runStepWithOutcome(fastE2EStepName, func() (stepOutcome, error) {
-		var output string
-		var err error
+	return collector.runStep(fastE2EStepName, func() error {
 		if classifyLiveQuirks {
-			output, err = runFastE2ESuiteWithClassification(ctx, runner, repoRoot, env, collector, stdout, stderr)
-		} else {
-			output, err = runFastE2ESuiteOnce(ctx, runner, repoRoot, env, stdout, stderr)
+			return runFastE2ESuiteWithClassification(ctx, runner, repoRoot, env, collector, stdout, stderr)
 		}
 
-		return stepOutcome{failedTests: parseGoTestLog(output).failedTopLevelTests()}, err
+		return runFastE2ESuiteOnce(ctx, runner, repoRoot, env, stdout, stderr)
 	})
 }
 
@@ -335,12 +331,14 @@ func runFastE2ESuiteOnce(
 	repoRoot string,
 	env []string,
 	stdout, stderr io.Writer,
-) (string, error) {
+) error {
 	if err := writeStatus(stdout, "==> go test -tags=e2e\n"); err != nil {
-		return "", fmt.Errorf("write status: %w", err)
+		return fmt.Errorf("write status: %w", err)
 	}
 
-	return runGoTestMatching(ctx, runner, repoRoot, env, stdout, stderr, "fast e2e", fastE2EArgs()...)
+	_, err := runGoTestMatching(ctx, runner, repoRoot, env, stdout, stderr, "fast e2e", fastE2EArgs()...)
+
+	return err
 }
 
 func runFastE2ESuiteWithClassification(
@@ -350,22 +348,21 @@ func runFastE2ESuiteWithClassification(
 	env []string,
 	collector *verifySummaryCollector,
 	stdout, stderr io.Writer,
-) (string, error) {
+) error {
 	if err := writeStatus(stdout, "==> go test -json -tags=e2e\n"); err != nil {
-		return "", fmt.Errorf("write status: %w", err)
+		return fmt.Errorf("write status: %w", err)
 	}
 
 	output, err := runGoTestMatching(ctx, runner, repoRoot, env, stdout, stderr, "fast e2e", fastE2EJSONArgs()...)
 	if err == nil {
-		return output, nil
+		return nil
 	}
 
 	rerunArgs, incidentID, ok := classifyFastE2EQuirk(parseGoTestLog(output).classifiableFailures())
 	if !ok {
-		return output, err
+		return err
 	}
 
-	// The first attempt's output names what failed; the rerun covers one test.
 	_, err = rerunClassifiedQuirk(ctx, runner, repoRoot, env, collector, stdout, stderr, classifiedQuirkRerun{
 		incidentID: incidentID,
 		phase:      fastE2EStepName,
@@ -374,7 +371,7 @@ func runFastE2ESuiteWithClassification(
 		firstErr:   err,
 	})
 
-	return output, err
+	return err
 }
 
 // classifiedQuirkRerun is one rerun of a documented live-provider quirk.
@@ -402,7 +399,7 @@ func rerunClassifiedQuirk(
 	stdout, stderr io.Writer,
 	rerun classifiedQuirkRerun,
 ) (string, error) {
-	if err := writeStatus(stdout, classifiedRerunMarkerPrefix+rerun.incidentID+"\n"); err != nil {
+	if err := writeStatus(stdout, "==> rerun known live quirk "+rerun.incidentID+"\n"); err != nil {
 		return "", fmt.Errorf("write status: %w", err)
 	}
 
@@ -450,13 +447,9 @@ func runE2EPreflightAuth(
 
 		args := authE2EPreflightArgs()
 		output, err := runGoTestMatching(ctx, runner, repoRoot, env, stdout, stderr, "fast e2e auth preflight", args...)
-		log := parseGoTestLog(output)
-		failedTests := log.failedTopLevelTests()
-		if err != nil && classifyLiveQuirks && isAuthPreflightQuirk(log) {
+		if err != nil && classifyLiveQuirks && isAuthPreflightQuirk(parseGoTestLog(output)) {
 			// The rerun's output decides from here on: it is the attempt whose
-			// result counts, a per-drive subtest's skip included. A rerun that
-			// skipped the preflight test itself fails, and its output names no
-			// failed test: the step then names the one the first attempt failed.
+			// result counts, a per-drive subtest's skip included.
 			output, err = rerunClassifiedQuirk(ctx, runner, repoRoot, env, collector, stdout, stderr, classifiedQuirkRerun{
 				incidentID: authPreflightIncidentID,
 				phase:      authPreflightStepName,
@@ -464,12 +457,9 @@ func runE2EPreflightAuth(
 				args:       args,
 				firstErr:   err,
 			})
-			if rerunFailed := parseGoTestLog(output).failedTopLevelTests(); len(rerunFailed) > 0 {
-				failedTests = rerunFailed
-			}
 		}
 		if err != nil {
-			return stepOutcome{failedTests: failedTests}, fmt.Errorf("%w: %w", errE2EPreflight, err)
+			return stepOutcome{}, fmt.Errorf("%w: %w", errE2EPreflight, err)
 		}
 		if !authPreflightSkipped(output) {
 			return stepOutcome{}, nil
@@ -575,17 +565,16 @@ func runE2EPreflight(
 	stdout, stderr io.Writer,
 	spec e2ePreflightSpec,
 ) error {
-	return collector.runStepWithOutcome(spec.stepName, func() (stepOutcome, error) {
+	return collector.runStep(spec.stepName, func() error {
 		if err := writeStatus(stdout, spec.status); err != nil {
-			return stepOutcome{}, fmt.Errorf("write status: %w", err)
+			return fmt.Errorf("write status: %w", err)
 		}
 
-		output, err := runGoTestMatching(ctx, runner, repoRoot, env, stdout, stderr, spec.description, spec.args...)
-		if err != nil {
-			return stepOutcome{failedTests: parseGoTestLog(output).failedTopLevelTests()}, fmt.Errorf("%w: %w", errE2EPreflight, err)
+		if _, err := runGoTestMatching(ctx, runner, repoRoot, env, stdout, stderr, spec.description, spec.args...); err != nil {
+			return fmt.Errorf("%w: %w", errE2EPreflight, err)
 		}
 
-		return stepOutcome{}, nil
+		return nil
 	})
 }
 
@@ -621,7 +610,7 @@ func runE2EFull(
 			continue
 		}
 
-		if err := collector.runBucket(bucket, func() ([]string, error) {
+		if err := collector.runBucket(bucket, func() error {
 			if classifyLiveQuirks && bucketSupportsClassifiedRerun(bucket) {
 				return runFullE2EBucketWithClassification(ctx, runner, repoRoot, bucketEnv, collector, bucket, stdout, stderr)
 			}
@@ -711,14 +700,14 @@ func runFullE2EBucket(
 	env []string,
 	bucket fullE2EBucketSpec,
 	stdout, stderr io.Writer,
-) ([]string, error) {
+) error {
 	if err := writeStatus(stdout, fmt.Sprintf("==> go test -tags='e2e e2e_full' %s\n", bucket.Name)); err != nil {
-		return nil, fmt.Errorf("write status: %w", err)
+		return fmt.Errorf("write status: %w", err)
 	}
 
-	output, err := runGoTestMatching(ctx, runner, repoRoot, env, stdout, stderr, "full e2e", fullE2EBucketCommandArgs(bucket)...)
+	_, err := runGoTestMatching(ctx, runner, repoRoot, env, stdout, stderr, "full e2e", fullE2EBucketCommandArgs(bucket)...)
 
-	return parseGoTestLog(output).failedTopLevelTests(), err
+	return err
 }
 
 func runFullE2EBucketWithClassification(
@@ -729,23 +718,21 @@ func runFullE2EBucketWithClassification(
 	collector *verifySummaryCollector,
 	bucket fullE2EBucketSpec,
 	stdout, stderr io.Writer,
-) ([]string, error) {
+) error {
 	if err := writeStatus(stdout, fmt.Sprintf("==> go test -json -tags='e2e e2e_full' %s\n", bucket.Name)); err != nil {
-		return nil, fmt.Errorf("write status: %w", err)
+		return fmt.Errorf("write status: %w", err)
 	}
 
 	// Streamed, not captured until exit: this is the nightly's watch bucket,
 	// and a job killed during it would otherwise leave no test output at all.
 	output, err := runGoTestMatching(ctx, runner, repoRoot, env, stdout, stderr, "full e2e", fullE2EBucketJSONCommandArgs(bucket)...)
 	if err == nil {
-		return nil, nil
+		return nil
 	}
 
-	log := parseGoTestLog(output)
-	failedTests := log.failedTopLevelTests()
-	rerunArgs, incidentID, trigger, ok := classifyFullE2EQuirk(bucket, log.classifiableFailures())
+	rerunArgs, incidentID, trigger, ok := classifyFullE2EQuirk(bucket, parseGoTestLog(output).classifiableFailures())
 	if !ok {
-		return failedTests, err
+		return err
 	}
 
 	_, err = rerunClassifiedQuirk(ctx, runner, repoRoot, env, collector, stdout, stderr, classifiedQuirkRerun{
@@ -756,7 +743,7 @@ func runFullE2EBucketWithClassification(
 		firstErr:   err,
 	})
 
-	return failedTests, err
+	return err
 }
 
 // fullFixturePreflightStepName names the full live suite's fixture preflight.
