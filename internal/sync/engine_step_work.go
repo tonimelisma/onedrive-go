@@ -274,10 +274,6 @@ func (flow *engineFlow) buildPlanByItem(
 	}
 	logDeleteSafetyHold(flow.deps.logger, plan.HeldDeletes)
 	duration := flow.deps.since(start)
-	for _, note := range decision.Notes {
-		flow.deps.logger.Debug("a rule decided about an item",
-			slog.String("run_id", flow.runID), slog.Int64("item", int64(note.Item)), slog.String("rule", note.Rule))
-	}
 	flow.deps.perf.RecordPlan(len(plan.Actions), duration)
 	flow.deps.logger.Debug("plan built",
 		slog.String("by", "item"),
@@ -783,6 +779,7 @@ func (flow *engineFlow) forecastPlan(
 			plan.Actions = append(plan.Actions, clash.Action)
 		}
 	}
+	s.logRules(decision.Notes)
 	for _, held := range decision.Held {
 		x := s.Item(held.Item)
 		side := syncdomain.DeleteSafetySideRemote
@@ -805,6 +802,7 @@ func (flow *engineFlow) forecastPlan(
 		return nil, 0, nil, err
 	}
 	plan.Actions = append(plan.Actions, actions...)
+	s.logLeft(mode)
 	plan.Deps = make([][]int, len(plan.Actions))
 
 	return plan, conflictCopies, leftOut, nil
@@ -829,6 +827,43 @@ func (s *stepWork) forecast(match func(*syncdecide.Step) bool) (actions []syncdo
 	}
 
 	return actions, nil
+}
+
+// itemLogLimit is how many items one record is written for each: what one run
+// leaves as it is, the next one leaves again.
+const itemLogLimit = 100
+
+func (s *stepWork) logRules(notes []syncdecide.Note) {
+	const record = "a rule decided about an item"
+	for _, note := range notes[:min(len(notes), itemLogLimit)] {
+		s.flow.deps.logger.Debug(record, slog.String("run_id", s.flow.runID),
+			slog.Int64("item", int64(note.Item)), slog.String("path", s.pathOf(note.Item)), slog.String("rule", note.Rule))
+	}
+	s.logRest(record, len(notes))
+}
+
+// logLeft says of every item that stays as it is though every step went well,
+// which side of it, why, and which item it waits for.
+func (s *stepWork) logLeft(mode syncdomain.SyncMode) {
+	const record = "an item is left as it is"
+	all := s.Left()
+	for _, left := range all[:min(len(all), itemLogLimit)] {
+		side := "local"
+		if left.Side == syncdecide.OneDrive {
+			side = "remote"
+		}
+		s.flow.deps.logger.Debug(record, slog.String("run_id", s.flow.runID), slog.String("mode", mode.String()),
+			slog.Int64("item", int64(left.Item)), slog.String("path", s.pathOf(left.Item)),
+			slog.String("side", side), slog.String("because", string(left.Reason)), slog.String("waits_for", s.pathOf(left.On.Item)))
+	}
+	s.logRest(record, len(all))
+}
+
+func (s *stepWork) logRest(record string, total int) {
+	if total > itemLogLimit {
+		s.flow.deps.logger.Debug("more of these are not logged one by one", slog.String("run_id", s.flow.runID),
+			slog.String("record", record), slog.Int("total", total), slog.Int("logged", itemLogLimit))
+	}
 }
 
 // errUnknownStep says that sync has no operation for a step. It is a bug.

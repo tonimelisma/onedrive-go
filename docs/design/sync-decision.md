@@ -181,7 +181,10 @@ The engine carries a decision out twice: first as a forecast in which every step
 goes well, for the report and the dry run, and only then for real. The forecast
 refuses a step no operation stands for, such as one of an unknown kind or a
 folder with content to write, and stops the pass before anything runs
-(`checkStep`, R-6.2.16).
+(`checkStep`, R-6.2.16). What the forecast leaves (`Work.Left`) is what stays as
+it is however well the run goes: each is logged at Debug with its path, the side,
+the reason and what it waits for, up to 100 a run and then their number
+(R-6.6.42).
 
 ## A Part of the Drive
 
