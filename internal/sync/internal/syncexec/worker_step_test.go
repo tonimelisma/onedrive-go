@@ -1,0 +1,205 @@
+package syncexec
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/tonimelisma/onedrive-go/internal/driveid"
+	"github.com/tonimelisma/onedrive-go/internal/driveops"
+	"github.com/tonimelisma/onedrive-go/internal/graph"
+	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncdecide"
+	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
+	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
+	"github.com/tonimelisma/onedrive-go/internal/synctest"
+)
+
+// stepLog is the store's part in running steps: it keeps what was written
+// down, and refuses a context that has ended as a store does.
+type stepLog struct {
+	mu       sync.Mutex
+	noted    []string
+	recorded map[string]*syncdecide.Result
+}
+
+func (l *stepLog) NoteStep(ctx context.Context, step *syncdecide.Step, _ *syncdecide.Facts, _ int64) error {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.noted = append(l.noted, step.To.Name)
+
+	return refusedBy(ctx)
+}
+
+func (l *stepLog) ForgetStep(ctx context.Context, _ *syncdecide.Step) error { return refusedBy(ctx) }
+
+func (l *stepLog) RecordStep(ctx context.Context, work *StepWork) error {
+	if err := refusedBy(ctx); err != nil {
+		return err
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.recorded[work.Action.Path] = work.Result
+
+	return nil
+}
+
+func refusedBy(ctx context.Context) error {
+	if err := ctx.Err(); err != nil {
+		return fmt.Errorf("write to the store: %w", err)
+	}
+
+	return nil
+}
+
+// makeStep is the step that makes the item an action creates or transfers.
+func makeStep(action *syncdomain.Action, side syncdecide.Side, folders map[string]string) *StepWork {
+	itemType := syncdomain.ItemTypeFile
+	if action.Type == syncdomain.ActionFolderCreate {
+		itemType = syncdomain.ItemTypeFolder
+	}
+
+	return &StepWork{
+		Step: syncdecide.Step{
+			Kind: syncdecide.Make, Type: itemType, Side: side, To: syncdecide.Place{Name: filepath.Base(action.Path)}, Version: 1,
+		},
+		Action: *action, RemotePath: action.Path, Folders: folders,
+	}
+}
+
+// Validates: R-5.1, R-5.1.1, R-6.8.9
+//
+// The workers run the steps they are handed, each into the folder the step
+// names, record what each left, and tell the engine, which alone counts them
+// and says that they are complete. A step that failed is not recorded.
+func TestWorkerPool_RecordsTheStepsItRan(t *testing.T) {
+	t.Parallel()
+
+	cfg, mgr, syncRoot := newWorkerTestSetup(t)
+	driveID := driveid.New(syncfixture.TestDriveID)
+	cfg.items = &syncfixture.WorkerMockItemClient{
+		GetItemFn: func(_ context.Context, _ driveid.ID, itemID string) (*graph.Item, error) {
+			return &graph.Item{ID: itemID, IsFolder: true}, nil
+		},
+	}
+	const failing = "fail-id"
+	var parentID string
+	cfg.transferMgr = driveops.NewTransferManager(&syncfixture.WorkerMockDownloader{
+		DownloadFn: func(_ context.Context, _ driveid.ID, itemID string, w io.Writer) (int64, error) {
+			if itemID == failing {
+				return 0, errors.New("simulated failure")
+			}
+			n, err := w.Write([]byte("file-content"))
+
+			return int64(n), err
+		},
+	}, &syncfixture.WorkerMockUploader{
+		UploadFn: func(
+			_ context.Context, _ driveid.ID, parent, _ string, _ io.ReaderAt, _ int64, _ time.Time, _ graph.ProgressFunc,
+		) (*graph.Item, error) {
+			parentID = parent
+
+			return &graph.Item{ID: "uploaded", ETag: "e1"}, nil
+		},
+	}, nil, synctest.TestLogger(t))
+	require.NoError(t, os.Mkdir(filepath.Join(syncRoot, "Renamed"), 0o700))
+	require.NoError(t, os.WriteFile(filepath.Join(syncRoot, "Renamed", "doc.txt"), []byte("upload content"), 0o600))
+
+	remote := &syncdomain.RemoteState{ItemID: "folder-id", DriveID: driveID, ItemType: syncdomain.ItemTypeFolder}
+	actions := []syncdomain.Action{
+		{
+			Type: syncdomain.ActionFolderCreate, Path: "New", DriveID: driveID, ItemID: "folder-id",
+			CreateSide: syncdomain.CreateLocal, View: &syncdomain.PathView{Path: "New", Remote: remote},
+		},
+		{Type: syncdomain.ActionDownload, Path: "New/file.txt", DriveID: driveID, ItemID: "file-id", View: &syncdomain.PathView{Path: "New/file.txt"}},
+		{Type: syncdomain.ActionUpload, Path: "Renamed/doc.txt", DriveID: driveID, View: &syncdomain.PathView{Path: "Renamed/doc.txt"}},
+		{Type: syncdomain.ActionDownload, Path: "fail.txt", DriveID: driveID, ItemID: failing, View: &syncdomain.PathView{Path: "fail.txt"}},
+	}
+	folders := map[string]string{"New": "folder-id", "Renamed": "renamed-id"}
+	log := &stepLog{recorded: map[string]*syncdecide.Result{}}
+	book := NewStepBook(log)
+	works := []*StepWork{
+		makeStep(&actions[0], syncdecide.Here, nil), makeStep(&actions[1], syncdecide.Here, folders),
+		makeStep(&actions[2], syncdecide.OneDrive, folders), makeStep(&actions[3], syncdecide.Here, nil),
+	}
+	// OneDrive still has the old name of the folder the upload goes into.
+	works[2].RemotePath = "Old/doc.txt"
+
+	dgh := newTestDepGraphHelper(t)
+	for i := range actions {
+		book.Put(int64(i), works[i])
+	}
+	dgh.Add(&actions[0], 0, nil)
+	for i := range actions[1:] {
+		dgh.Add(&actions[i+1], int64(i+1), []int64{0})
+	}
+	pool := NewWorkerPool(WorkerPoolInputs{
+		Config: cfg, Dispatch: dgh.Dispatch(), Store: mgr, Logger: synctest.TestLogger(t), CompletionBuffer: 10, Steps: book,
+	})
+	results := runPoolWithDrain(t, t.Context(), pool, dgh)
+
+	require.Len(t, results, len(actions), "each step is told of once")
+	for i := range results {
+		assert.Equal(t, results[i].Path != "fail.txt", results[i].Success, results[i].Path)
+		assert.Equal(t, actions[results[i].ActionID].Path, results[i].Path)
+	}
+	assert.FileExists(t, filepath.Join(syncRoot, "New", "file.txt"))
+	assert.Equal(t, "renamed-id", parentID, "the upload goes into the folder the step names")
+	assert.ElementsMatch(t, []string{"New", "New/file.txt", "Renamed/doc.txt"}, keysOf(log.recorded))
+	assert.Equal(t, int64(len("file-content")), log.recorded["New/file.txt"].Facts.Size)
+	assert.Equal(t, "uploaded", log.recorded["Renamed/doc.txt"].Facts.ID)
+	assert.Nil(t, works[3].Result, "the step that failed left nothing")
+	assert.Subset(t, log.noted, []string{"file.txt", "doc.txt"}, "a step that makes a file is written down first")
+}
+
+func keysOf(results map[string]*syncdecide.Result) (paths []string) {
+	for path := range results {
+		paths = append(paths, path)
+	}
+
+	return paths
+}
+
+// Validates: R-2.8.3
+//
+// A shutdown that comes between the change on OneDrive and its record does
+// not drop the record: the change has happened.
+//
+//stress:repeat
+func TestWorkerPool_RecordsAStepThatEndedAsTheRunWasCanceled(t *testing.T) {
+	t.Parallel()
+
+	cfg, mgr, _ := newWorkerTestSetup(t)
+	runCtx, cancelRun := context.WithCancel(t.Context())
+	defer cancelRun()
+	cfg.items = &syncfixture.WorkerMockItemClient{
+		CreateFolderFn: func(_ context.Context, _ driveid.ID, _, name string) (*graph.Item, error) {
+			cancelRun()
+
+			return &graph.Item{ID: "created-" + name, Name: name, ParentID: "root-id"}, nil
+		},
+	}
+	log := &stepLog{recorded: map[string]*syncdecide.Result{}}
+	book := NewStepBook(log)
+	action := syncdomain.Action{
+		Type: syncdomain.ActionFolderCreate, Path: "Projects", DriveID: driveid.New(syncfixture.TestDriveID),
+		CreateSide: syncdomain.CreateRemote, View: &syncdomain.PathView{Path: "Projects"},
+	}
+	book.Put(1, makeStep(&action, syncdecide.OneDrive, nil))
+	pool := NewWorkerPool(WorkerPoolInputs{
+		Config: cfg, Store: mgr, Logger: synctest.TestLogger(t), CompletionBuffer: 1, Steps: book,
+	})
+	pool.ExecuteActionForTest(runCtx, &syncdomain.TrackedAction{ID: 1, Action: action})
+
+	require.Error(t, runCtx.Err(), "the run is canceled before the record")
+	require.Contains(t, log.recorded, "Projects")
+	assert.Equal(t, "created-Projects", log.recorded["Projects"].Facts.ID)
+}
