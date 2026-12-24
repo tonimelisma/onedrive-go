@@ -224,7 +224,7 @@ func assertStoreIntegrity(t *testing.T, eng *testEngine) bool {
 	ok = assertForeignKeysClean(t, db) && ok
 	ok = assert.NoError(t, eng.baseline.CheckCacheConsistencyForTest(ctx), "invariant: the baseline cache equals the database") && ok
 
-	for _, query := range []struct{ what, sql string }{
+	queries := []struct{ what, sql string }{
 		{"rows parked at :park: paths", `SELECT
 			(SELECT COUNT(*) FROM remote_state WHERE substr(path, 1, 6) = ':park:') +
 			(SELECT COUNT(*) FROM baseline WHERE substr(path, 1, 6) = ':park:') +
@@ -237,7 +237,19 @@ func assertStoreIntegrity(t *testing.T, eng *testEngine) bool {
 				WHERE r.item_id = b.item_id AND r.path = b.path AND r.item_type = b.item_type)`},
 		{"baseline rows absent from local_state or of another type there", `SELECT COUNT(*) FROM baseline b
 			WHERE NOT EXISTS (SELECT 1 FROM local_state l WHERE l.path = b.path AND l.item_type = b.item_type)`},
-	} {
+	}
+	if eng.baseline.ByItem() {
+		queries = append(queries, struct{ what, sql string }{
+			"steps begun or temporary names after convergence",
+			`SELECT COUNT(*) FROM items WHERE l_begun IS NOT NULL OR r_begun IS NOT NULL OR l_aside <> '' OR r_aside <> ''`,
+		}, struct{ what, sql string }{
+			"items that the two sides do not agree on after convergence",
+			`SELECT COUNT(*) FROM items WHERE l_presence = 1 AND r_presence = 1 AND NOT (agreed = 1
+				AND l_name = agreed_name AND r_name = agreed_name AND l_parent = agreed_parent AND r_parent = agreed_parent
+				AND l_version = agreed_version AND r_version = agreed_version)`,
+		})
+	}
+	for _, query := range queries {
 		var count int
 		require.NoError(t, db.QueryRowContext(ctx, query.sql).Scan(&count), query.what)
 		ok = assert.Zero(t, count, "invariant: no %s", query.what) && ok
