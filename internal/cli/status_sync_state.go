@@ -34,7 +34,7 @@ func readDriveStatusSnapshot(
 
 	var snapshot syncstore.DriveStatusSnapshot
 	if err == nil {
-		snapshot, err = syncstore.ReadDriveStatusSnapshotWithFilter(ctx, statePath, logger, filter)
+		snapshot, err = syncstore.ReadDriveStatusSnapshot(ctx, statePath, logger, filter)
 	}
 	if err != nil {
 		if storeVersionOf(err) == "" {

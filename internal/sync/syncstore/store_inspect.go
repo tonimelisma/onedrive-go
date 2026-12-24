@@ -112,28 +112,18 @@ type DriveConditions struct {
 
 // ReadDriveStatusSnapshot opens a read-only inspector for one per-mount status
 // snapshot and closes it before returning so callers do not own inspector
-// lifecycle.
+// lifecycle. filter is the drive's content filter (included_dirs, ignores):
+// the remote-changes count skips items outside the scope, which the planner
+// never acts on and which a drive limited to one folder would otherwise report
+// forever as pending (R-2.10.48).
 func ReadDriveStatusSnapshot(
-	ctx context.Context,
-	dbPath string,
-	logger *slog.Logger,
-) (DriveStatusSnapshot, error) {
-	return ReadDriveStatusSnapshotWithFilter(ctx, dbPath, logger, syncdomain.ContentFilterConfig{})
-}
-
-// ReadDriveStatusSnapshotWithFilter is ReadDriveStatusSnapshot for a drive
-// synced under a content filter (included_dirs, ignores): the remote-changes
-// count skips items outside the scope, which the planner never acts on and
-// which a drive limited to one folder would otherwise report forever as
-// pending (R-2.10.48).
-func ReadDriveStatusSnapshotWithFilter(
 	ctx context.Context,
 	dbPath string,
 	logger *slog.Logger,
 	filter syncdomain.ContentFilterConfig,
 ) (DriveStatusSnapshot, error) {
 	return readWithInspector(ctx, dbPath, logger, func(inspector *storeInspector) (DriveStatusSnapshot, error) {
-		return inspector.ReadDriveStatusSnapshotWithFilter(ctx, filter)
+		return inspector.ReadDriveStatusSnapshot(ctx, filter)
 	})
 }
 
@@ -174,7 +164,7 @@ func (s *SyncStore) ReadDriveStatusSnapshot(ctx context.Context) (DriveStatusSna
 
 	inspector := s.inspector()
 
-	return inspector.ReadDriveStatusSnapshot(ctx)
+	return inspector.ReadDriveStatusSnapshot(ctx, syncdomain.ContentFilterConfig{})
 }
 
 // ReadDriveConditions reads what keeps the drive's items from syncing, without
@@ -321,18 +311,12 @@ func (i *storeInspector) Close() error {
 	return nil
 }
 
-// ReadDriveStatusSnapshot returns the per-mount raw authority snapshot used by
-// the product-facing status command.
-func (i *storeInspector) ReadDriveStatusSnapshot(ctx context.Context) (DriveStatusSnapshot, error) {
-	return i.ReadDriveStatusSnapshotWithFilter(ctx, syncdomain.ContentFilterConfig{})
-}
-
-// ReadDriveStatusSnapshotWithFilter reads the snapshot for a drive whose sync
-// scope is filter: remote drift counts only items the planner would see.
+// ReadDriveStatusSnapshot reads the status command's snapshot for a drive whose
+// sync scope is filter: remote drift counts only items the planner would see.
 // Every part is read in one transaction, so the snapshot is one moment of a
 // store a live engine writes: a write committed while it reads is seen whole
 // or not at all.
-func (i *storeInspector) ReadDriveStatusSnapshotWithFilter(
+func (i *storeInspector) ReadDriveStatusSnapshot(
 	ctx context.Context, filter syncdomain.ContentFilterConfig,
 ) (snapshot DriveStatusSnapshot, err error) {
 	err = i.readAtOneMoment(ctx, func(tx sqlTxRunner) error {
@@ -379,13 +363,16 @@ func (i *storeInspector) readAtOneMoment(ctx context.Context, read func(sqlTxRun
 	return read(tx)
 }
 
+// sqlCountSyncedFiles counts the files the baseline records as synced.
+const sqlCountSyncedFiles = `SELECT COUNT(*) FROM baseline WHERE item_type = 'file'`
+
 // readDriveStatusCounts reads the baseline and drift counts of a status
 // snapshot, each a pass over every item of the drive.
 func readDriveStatusCounts(ctx context.Context, runner sqlTxRunner, filter syncdomain.ContentFilterConfig) (DriveStatusSnapshot, error) {
 	snapshot := DriveStatusSnapshot{}
 
 	var err error
-	snapshot.BaselineFileCount, err = readCount(ctx, runner, "SELECT COUNT(*) FROM baseline WHERE item_type = 'file'")
+	snapshot.BaselineFileCount, err = readCount(ctx, runner, sqlCountSyncedFiles)
 	if err != nil {
 		return DriveStatusSnapshot{}, fmt.Errorf("read drive status baseline count: %w", err)
 	}
