@@ -2,7 +2,9 @@ package sync
 
 import (
 	"context"
+	"os"
 	slashpath "path"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -57,6 +59,35 @@ func TestByItem_AWatchLooksAgainAtWhatOneDriveDidNotAnswer(t *testing.T) {
 	install(false)
 	clock.Advance(time.Hour)
 	assert.Nil(t, rt.resources.dirtyBuf.FlushImmediate(), "a look that has everything asks for none")
+}
+
+// Validates: R-2.17.10
+//
+// The folder q was replaced with a file here while OneDrive edited a file in
+// it, so q lives and the other file in it goes. That one was named by its
+// place in a folder this side no longer has, which came out as the path of an
+// other file beside q: the delete was refused on every pass (chaos seed 5069).
+func TestByItem_ADeleteInAFolderThisSideLostNamesItsOwnPath(t *testing.T) {
+	t.Parallel()
+
+	remote := newMoveScenarioRemote(driveid.New(syncfixture.EngineTestDriveID))
+	remote.addFolder("item-q", "root", "q")
+	remote.addFile(t, "item-gone", "item-q", "a.txt", "gone\n")
+	remote.addFile(t, "item-c", "item-q", "c.txt", "c\n")
+	remote.addFile(t, "item-a", "root", "a.txt", "beside\n")
+	eng, syncRoot := newTestEngine(t, remote.client(t))
+	runScenarioPass(t, eng)
+
+	require.NoError(t, os.RemoveAll(filepath.Join(syncRoot, "q")))
+	syncfixture.WriteLocalFile(t, syncRoot, "q", "a file now\n")
+	remote.setContent(t, "item-c", "edited online\n")
+
+	report := runScenarioPass(t, eng)
+
+	assert.Zero(t, report.Superseded)
+	assert.Equal(t, []string{"item-gone"}, remote.deletes)
+	assert.Subset(t, modelContents(remote.tree()), []string{"a file now\n", "edited online\n", "beside\n"})
+	assert.Equal(t, remote.tree(), harnessLocalTree(t, syncRoot))
 }
 
 // pendingCreateAt is what sync remembers of a create on OneDrive at path that

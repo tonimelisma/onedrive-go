@@ -345,7 +345,8 @@ func pathOn(items itemsByKey, side syncdecide.Side, place syncdecide.Place) stri
 	return sidePath(items, side, place)
 }
 
-// sidePath is where a side has a place, by the names its folders have there.
+// sidePath is where a side has a place, by the names its folders have there. A
+// folder the side does not have yet is named by where the other one has it.
 func sidePath(items interface {
 	Item(key syncdecide.Key) *syncdecide.Item
 }, side syncdecide.Side, place syncdecide.Place,
@@ -357,6 +358,9 @@ func sidePath(items interface {
 			break
 		}
 		on := folder.Sides[side].On()
+		if folder.Sides[side].Presence == syncdecide.None {
+			on = folder.Sides[side.Other()].On()
+		}
 		path, key = slashpath.Join(on.Name, path), on.Parent
 	}
 
