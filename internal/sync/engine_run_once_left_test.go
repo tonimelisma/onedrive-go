@@ -138,9 +138,9 @@ func TestRunOnce_RetryRowsThePlanDoesNotActOnAreGone(t *testing.T) {
 		NextTrialAt:   time.Now().Add(time.Hour),
 	}))
 	for _, row := range []*syncdomain.RetryWorkRow{
-		{Path: "gone/retrying.txt", ActionType: syncdomain.ActionUpload, AttemptCount: syncfixture.UnresolvedTestRetryingAttempts, NextRetryAt: future},
-		{Path: "gone/blocked.txt", ActionType: syncdomain.ActionUpload, ScopeKey: scope, Blocked: true, AttemptCount: 1},
-		{Path: "gone/deep", ActionType: syncdomain.ActionFolderCreate, ConditionType: syncdomain.IssuePathTooLong, AttemptCount: 1, NextRetryAt: future},
+		{Item: syncfixture.ItemAt("gone/retrying.txt"), Path: "gone/retrying.txt", ActionType: syncdomain.ActionUpload, AttemptCount: syncfixture.UnresolvedTestRetryingAttempts, NextRetryAt: future},
+		{Item: syncfixture.ItemAt("gone/blocked.txt"), Path: "gone/blocked.txt", ActionType: syncdomain.ActionUpload, ScopeKey: scope, Blocked: true, AttemptCount: 1},
+		{Item: syncfixture.ItemAt("gone/deep"), Path: "gone/deep", ActionType: syncdomain.ActionFolderCreate, ConditionType: syncdomain.IssuePathTooLong, AttemptCount: 1, NextRetryAt: future},
 	} {
 		require.NoError(t, eng.baseline.UpsertRetryWorkForTest(ctx, row))
 	}
@@ -247,6 +247,7 @@ func TestRunOnce_DryRunLeavesUnresolvedZero(t *testing.T) {
 	eng, syncRoot := newTestEngine(t, remote.client(t))
 	syncfixture.WriteLocalFile(t, syncRoot, "waiting.txt", "failed three times before")
 	require.NoError(t, eng.baseline.UpsertRetryWorkForTest(t.Context(), &syncdomain.RetryWorkRow{
+		Item:         syncfixture.ItemAt("waiting.txt"),
 		Path:         "waiting.txt",
 		ActionType:   syncdomain.ActionUpload,
 		AttemptCount: syncfixture.UnresolvedTestRetryingAttempts,

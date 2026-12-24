@@ -234,6 +234,7 @@ func completionsToBlockTheService(t *testing.T, err error) int {
 	detection := syncsched.NewScopeState(func() time.Time { return now }, slog.New(slog.DiscardHandler))
 	for paths := 1; paths <= 2*syncsched.ServiceWindowThreshold; paths++ {
 		result := detection.UpdateScope(syncexec.CompletionForTest(&syncdomain.ActionCompletion{
+			Item:       syncfixture.ItemAt(fmt.Sprintf("file-%d", paths)),
 			Path:       fmt.Sprintf("file-%d", paths),
 			Err:        err,
 			HTTPStatus: syncexec.ExtractHTTPStatus(err),
@@ -400,17 +401,19 @@ func TestEngineFlow_ProcessTrialDecision_ATimedOutTrialKeepsTheOutageScope(t *te
 	flow := testEngineFlow(t, eng)
 	setTestBlockScope(t, eng, &syncdomain.BlockScope{Key: syncdomain.SKService(), NextTrialAt: eng.nowFunc()})
 	require.NoError(t, eng.baseline.UpsertRetryWorkForTest(t.Context(), &syncdomain.RetryWorkRow{
+		Item:         syncfixture.ItemAt("dir"),
 		Path:         "dir",
 		ActionType:   syncdomain.ActionFolderCreate,
 		ScopeKey:     syncdomain.SKService(),
 		Blocked:      true,
 		AttemptCount: 1,
 	}))
-	current := rt.sched.Track(&syncdomain.Action{Type: syncdomain.ActionFolderCreate, Path: "dir", DriveID: eng.driveID}, 1)
+	current := rt.sched.Track(&syncdomain.Action{Type: syncdomain.ActionFolderCreate, Item: syncfixture.ItemAt("dir"), Path: "dir", DriveID: eng.driveID}, 1)
 
 	timedOut := stalledGraphRequestError(t, clientTimeoutKind())
 	completion := syncexec.CompletionForTest(&syncdomain.ActionCompletion{
 		ActionID:      current.ID,
+		Item:          syncfixture.ItemAt("dir"),
 		Path:          "dir",
 		ActionType:    syncdomain.ActionFolderCreate,
 		DriveID:       eng.driveID,
@@ -466,6 +469,7 @@ func TestEngineFlow_OnlyTheServicesSilenceIsOutageEvidence(t *testing.T) {
 	}
 	apply := func(i int, completion *syncdomain.ActionCompletion) {
 		completion.Path = fmt.Sprintf("dir-%d", i)
+		completion.Item = syncfixture.ItemAt(completion.Path)
 		completion.ActionType = syncdomain.ActionFolderCreate
 		decision := classifyResult(completion)
 		err := flow.applyNormalCompletionDecision(t.Context(), &decision, nil, completion, nil)
@@ -514,6 +518,7 @@ func wedgedCommitCompletion(t *testing.T) syncdomain.ActionCompletion {
 	require.NoError(t, store.SaveDecision(t.Context(), &syncdecide.Decision{Items: []*syncdecide.Item{&item}}))
 	action := syncdomain.Action{
 		Type:       syncdomain.ActionFolderCreate,
+		Item:       syncfixture.ItemAt("Projects"),
 		Path:       "Projects",
 		DriveID:    driveid.New(syncfixture.EngineTestDriveID),
 		CreateSide: syncdomain.CreateRemote,
@@ -645,12 +650,12 @@ func TestUploadNewFile_ARecordThatOutlastsItsBoundIsAStoreFailure(t *testing.T) 
 	e := syncexec.NewExecution(cfg, syncfixture.EmptyBaseline())
 	local := syncfixture.WriteExecTestFile(t, syncRoot, "doc.txt", "my words\n")
 
-	_, uploadErr := e.UploadNewFileForTest(t.Context(), &syncdomain.Action{Type: syncdomain.ActionUpload, Path: "doc.txt"},
+	_, uploadErr := e.UploadNewFileForTest(t.Context(), &syncdomain.Action{Type: syncdomain.ActionUpload, Item: syncfixture.ItemAt("doc.txt"), Path: "doc.txt"},
 		driveid.New(syncfixture.TestDriveID), syncexec.GraphRootID, "doc.txt", local)
 	require.ErrorIs(t, uploadErr, context.DeadlineExceeded, "the record gave up at its bound")
 	require.ErrorIs(t, uploadErr, syncdomain.ErrStoreAccessTimedOut)
 
-	completion := *syncexec.CompletionForTest(&syncdomain.ActionCompletion{Err: uploadErr, Path: "doc.txt", ActionType: syncdomain.ActionUpload})
+	completion := *syncexec.CompletionForTest(&syncdomain.ActionCompletion{Err: uploadErr, Item: syncfixture.ItemAt("doc.txt"), Path: "doc.txt", ActionType: syncdomain.ActionUpload})
 	decision := classifyResult(&completion)
 	assert.NotEqual(t, syncdomain.IssueRequestTimeout, decision.ConditionType, "a store is not a request: %v", uploadErr)
 

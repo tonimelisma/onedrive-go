@@ -23,7 +23,7 @@ import (
 func (s *SyncStore) ReleaseScopeWork(
 	ctx context.Context,
 	scopeKey syncdomain.ScopeKey,
-	work []syncdomain.RetryWorkKey,
+	work []syncdomain.RetryWork,
 	now time.Time,
 ) (released []syncdomain.RetryWorkRow, scopeRemoved bool, err error) {
 	wire := scopeKey.String()
@@ -75,7 +75,7 @@ func (s *SyncStore) ReleaseScopeWork(
 // under the scope is deleted instead of made retryable. A row that names the
 // scope without being blocked under it (released work, or work that recorded
 // the scope as evidence) keeps its attempt count and its next retry time.
-func (s *SyncStore) DiscardScope(ctx context.Context, scopeKey syncdomain.ScopeKey) (deleted []syncdomain.RetryWorkKey, err error) {
+func (s *SyncStore) DiscardScope(ctx context.Context, scopeKey syncdomain.ScopeKey) (deleted []syncdomain.RetryWork, err error) {
 	if scopeKey.IsZero() {
 		return nil, errors.New("syncstore: discard scope: missing scope key")
 	}

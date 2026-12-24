@@ -129,8 +129,8 @@ func TestCheckpoint_PreservesObservationIssuesAndRetryWork(t *testing.T) {
 	// retry_work is no longer timestamp-diagnostic storage and is likewise not
 	// checkpoint-pruned.
 	_, err = mgr.db.ExecContext(ctx,
-		`INSERT INTO retry_work (path, old_path, action_type, scope_key, blocked, attempt_count, next_retry_at)
-		 VALUES (?, ?, ?, ?, ?, ?, ?)`,
+		`INSERT INTO retry_work (item, path, old_path, action_type, scope_key, blocked, attempt_count, next_retry_at)
+		 VALUES (1, ?, ?, ?, ?, ?, ?, ?)`,
 		"/pending-issue.txt", "", "upload", "", 0, 1, oldTime)
 	require.NoError(t, err)
 
@@ -241,6 +241,7 @@ func seedDurableRecoveryTruth(
 		ManagedIssueTypes: []syncdomain.IssueType{syncdomain.IssueInvalidFilename},
 	}))
 	require.NoError(t, mgr.UpsertRetryWorkForTest(ctx, &syncdomain.RetryWorkRow{
+		Item:         syncfixture.ItemAt("retry-later.txt"),
 		Path:         "retry-later.txt",
 		ActionType:   syncdomain.ActionUpload,
 		AttemptCount: 2,
@@ -251,7 +252,8 @@ func seedDurableRecoveryTruth(
 		TrialInterval: time.Minute,
 		NextTrialAt:   now.Add(time.Minute),
 	}))
-	_, err := mgr.RecordBlockedRetryWork(ctx, syncdomain.RetryWorkKey{
+	_, err := mgr.RecordBlockedRetryWork(ctx, syncdomain.RetryWork{
+		Item:       syncfixture.ItemAt("Shared/Docs/blocked.txt"),
 		Path:       "Shared/Docs/blocked.txt",
 		ActionType: syncdomain.ActionUpload,
 	}, scopeKey, nil)

@@ -335,8 +335,8 @@ func TestEngineFlow_BlockScope_ReportedOnceWhenItStarts(t *testing.T) {
 	flow := testEngineFlow(t, eng)
 
 	// Each failure is recorded blocked under the scope it (re)activates.
-	blockedWork := func(key syncdomain.ScopeKey) syncdomain.RetryWorkKey {
-		return syncfixture.TestRetryWorkKey("blocked-"+key.String()+".txt", "", syncdomain.ActionUpload)
+	blockedWork := func(key syncdomain.ScopeKey) syncdomain.RetryWork {
+		return syncfixture.TestRetryWork("blocked-"+key.String()+".txt", "", syncdomain.ActionUpload)
 	}
 
 	throttle := syncdomain.SKThrottleDrive(eng.driveID)

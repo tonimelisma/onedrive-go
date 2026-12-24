@@ -251,10 +251,11 @@ func (flow *engineFlow) applyCompletionSuccess(
 	flow.results.succeeded++
 	flow.clearSupersedeStreak(r)
 	var clearErr error
-	if current != nil {
-		clearErr = flow.clearRetryWorkOnActionSuccess(ctx, &current.Action)
-	} else {
-		clearErr = flow.clearRetryWorkOnSuccess(ctx, r)
+	switch {
+	case current != nil:
+		clearErr = flow.clearRetryWorkOnSuccess(ctx, syncdomain.RetryWorkForAction(&current.Action))
+	case r != nil:
+		clearErr = flow.clearRetryWorkOnSuccess(ctx, syncdomain.RetryWorkForCompletion(r))
 	}
 	if clearErr != nil {
 		return clearErr
@@ -574,11 +575,11 @@ func (flow *engineFlow) recordRetryWork(
 	var row *syncdomain.RetryWorkRow
 	var recErr error
 	if blocked {
-		row, recErr = flow.retryWork.recordBlocked(ctx, flow.deps.store, syncdomain.RetryWorkKeyForCompletion(r), scopeKey,
+		row, recErr = flow.retryWork.recordBlocked(ctx, flow.deps.store, syncdomain.RetryWorkForCompletion(r), scopeKey,
 			activation.storeRow())
 	} else {
 		failure := &syncdomain.RetryWorkFailure{
-			Work:     syncdomain.RetryWorkKeyForCompletion(r),
+			Work:     syncdomain.RetryWorkForCompletion(r),
 			ScopeKey: scopeKey,
 		}
 		if actionable {

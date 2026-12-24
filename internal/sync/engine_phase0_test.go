@@ -283,6 +283,7 @@ func TestPhase0_RunWatch_DueTrialDrainsDuringBootstrapBeforeObserversStart(t *te
 		NextTrialAt:   now.Add(-time.Second),
 	}))
 	require.NoError(t, eng.baseline.UpsertRetryWorkForTest(t.Context(), &syncdomain.RetryWorkRow{
+		Item:         syncfixture.ItemAt("trial-held.txt"),
 		Path:         "trial-held.txt",
 		ActionType:   syncdomain.ActionUpload,
 		ScopeKey:     scopeKey,
@@ -343,6 +344,7 @@ func TestWaitForQuiescence_ContextCancel(t *testing.T) {
 
 	rt.sched.Track(&syncdomain.Action{
 		Type:    syncdomain.ActionDownload,
+		Item:    syncfixture.ItemAt("stuck.txt"),
 		Path:    "stuck.txt",
 		DriveID: driveid.New(syncfixture.EngineTestDriveID),
 		ItemID:  "stuck-item",
@@ -480,6 +482,7 @@ func TestPhase0_OneShotEngineLoop_TrialFailureKeepsBlockedScopeIsolated(t *testi
 
 	rt.sched.Track(&syncdomain.Action{
 		Type:    syncdomain.ActionDownload,
+		Item:    syncfixture.ItemAt("trial.txt"),
 		Path:    "trial.txt",
 		DriveID: driveid.New(syncfixture.EngineTestDriveID),
 		ItemID:  "trial-item",
@@ -487,6 +490,7 @@ func TestPhase0_OneShotEngineLoop_TrialFailureKeepsBlockedScopeIsolated(t *testi
 
 	results <- *syncexec.CompletionForTest(&syncdomain.ActionCompletion{
 		ActionID:      99,
+		Item:          syncfixture.ItemAt("trial.txt"),
 		Path:          "trial.txt",
 		ActionType:    syncdomain.ActionDownload,
 		DriveID:       driveid.New(syncfixture.EngineTestDriveID),
@@ -540,10 +544,11 @@ func TestPhase0_OneShotEngineLoop_TrialSuccessMakesFailuresRetryableAndReinjecta
 		TrialInterval: 10 * time.Millisecond,
 		NextTrialAt:   eng.nowFunc().Add(10 * time.Millisecond),
 	})
-	_, err := eng.baseline.RecordBlockedRetryWork(ctx, syncfixture.TestRetryWorkKey(blockedPath, "", syncdomain.ActionDownload), testThrottleScope(), nil)
+	_, err := eng.baseline.RecordBlockedRetryWork(ctx, syncfixture.TestRetryWork(blockedPath, "", syncdomain.ActionDownload), testThrottleScope(), nil)
 	require.NoError(t, err)
 	blocked := rt.sched.Track(&syncdomain.Action{
 		Type:    syncdomain.ActionDownload,
+		Item:    syncfixture.ItemAt(blockedPath),
 		Path:    blockedPath,
 		DriveID: driveID,
 		ItemID:  "blocked-item",
@@ -562,6 +567,7 @@ func TestPhase0_OneShotEngineLoop_TrialSuccessMakesFailuresRetryableAndReinjecta
 
 	rt.sched.Track(&syncdomain.Action{
 		Type:    syncdomain.ActionUpload,
+		Item:    syncfixture.ItemAt("trial.txt"),
 		Path:    "trial.txt",
 		DriveID: driveID,
 		ItemID:  "trial-item",
@@ -569,6 +575,7 @@ func TestPhase0_OneShotEngineLoop_TrialSuccessMakesFailuresRetryableAndReinjecta
 
 	results <- syncdomain.ActionCompletion{
 		ActionID:      1,
+		Item:          syncfixture.ItemAt("trial.txt"),
 		Path:          "trial.txt",
 		ActionType:    syncdomain.ActionUpload,
 		DriveID:       driveID,
@@ -643,6 +650,7 @@ func TestPhase0_ABlockScopeFailureKeepsItsActionAlone(t *testing.T) {
 
 	parent := rt.sched.Track(&syncdomain.Action{
 		Type:    syncdomain.ActionUpload,
+		Item:    syncfixture.ItemAt("parent.txt"),
 		Path:    "parent.txt",
 		DriveID: driveID,
 		ItemID:  "parent-item",
@@ -653,6 +661,7 @@ func TestPhase0_ABlockScopeFailureKeepsItsActionAlone(t *testing.T) {
 
 	results <- *syncexec.CompletionForTest(&syncdomain.ActionCompletion{
 		ActionID:   1,
+		Item:       syncfixture.ItemAt("parent.txt"),
 		Path:       "parent.txt",
 		ActionType: syncdomain.ActionUpload,
 		DriveID:    driveID,

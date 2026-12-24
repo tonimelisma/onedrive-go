@@ -551,7 +551,7 @@ func (flow *engineFlow) reconcileRuntimeState(ctx context.Context, plan *syncdom
 	if err := flow.deps.store.ReplaceHeldDeletes(ctx, plan.HeldDeletes); err != nil {
 		return fmt.Errorf("sync: recording held deletes: %w", err)
 	}
-	prunedUploads, err := flow.retryWork.prune(ctx, flow.deps.store, retryWorkKeysForActions(plan.Actions))
+	prunedUploads, err := flow.retryWork.prune(ctx, flow.deps.store, retryWorkForActions(plan.Actions))
 	if err != nil {
 		return fmt.Errorf("sync: pruning retry_work to current actions: %w", err)
 	}
@@ -610,16 +610,16 @@ func (flow *engineFlow) loadRuntimeState(ctx context.Context) ([]syncdomain.Retr
 	return retryRows, blockScopes, nil
 }
 
-func retryWorkKeysForActions(actions []syncdomain.Action) []syncdomain.RetryWorkKey {
-	keys := make([]syncdomain.RetryWorkKey, 0, len(actions))
-	seen := make(map[syncdomain.RetryWorkID]struct{}, len(actions))
+func retryWorkForActions(actions []syncdomain.Action) []syncdomain.RetryWork {
+	keys := make([]syncdomain.RetryWork, 0, len(actions))
+	seen := make(map[syncdomain.RetryWorkKey]struct{}, len(actions))
 
 	for i := range actions {
-		key := syncdomain.RetryWorkKeyForAction(&actions[i])
-		if _, ok := seen[key.ID()]; ok {
+		key := syncdomain.RetryWorkForAction(&actions[i])
+		if _, ok := seen[key.Key()]; ok {
 			continue
 		}
-		seen[key.ID()] = struct{}{}
+		seen[key.Key()] = struct{}{}
 		keys = append(keys, key)
 	}
 

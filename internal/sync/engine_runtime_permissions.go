@@ -64,7 +64,7 @@ func (flow *engineFlow) applyPermissionFailureEvidence(
 	r *syncdomain.ActionCompletion,
 	evidence permissionEvidence,
 ) error {
-	work := syncdomain.RetryWorkKeyForCompletion(r)
+	work := syncdomain.RetryWorkForCompletion(r)
 
 	if evidence.Kind == permissionEvidenceKnownActiveBoundary {
 		if blocking := flow.sched.BlockingScope(current); !blocking.IsZero() {
@@ -96,7 +96,7 @@ func (flow *engineFlow) applyTrialPermissionReclassification(
 		return nil, false, err
 	}
 
-	work := syncdomain.RetryWorkKeyForCompletion(r)
+	work := syncdomain.RetryWorkForCompletion(r)
 	if clearErr := flow.clearBlockedRetryWorkForScope(ctx, work, r.TrialScopeKey); clearErr != nil {
 		return nil, false, clearErr
 	}
@@ -145,7 +145,7 @@ func (flow *engineFlow) permissionEvidenceForCompletion(
 
 func (flow *engineFlow) applyTrialPermissionEvidence(
 	ctx context.Context,
-	work syncdomain.RetryWorkKey,
+	work syncdomain.RetryWork,
 	trialScopeKey syncdomain.ScopeKey,
 	evidence permissionEvidence,
 	errMsg string,
@@ -171,7 +171,7 @@ func (flow *engineFlow) applyTrialPermissionEvidence(
 // whose denial covers it.
 func (flow *engineFlow) recordPermissionDenied(
 	ctx context.Context,
-	work syncdomain.RetryWorkKey,
+	work syncdomain.RetryWork,
 	evidence permissionEvidence,
 	errMsg string,
 ) (*syncdomain.RetryWorkRow, error) {
@@ -284,7 +284,7 @@ func (flow *engineFlow) logPermissionBoundary(
 // its condition, on the durable curve, said once when it starts.
 func (flow *engineFlow) recordPermissionRetryWork(
 	ctx context.Context,
-	work syncdomain.RetryWorkKey,
+	work syncdomain.RetryWork,
 	conditionType syncdomain.IssueType,
 	errMsg string,
 ) (*syncdomain.RetryWorkRow, error) {
@@ -319,7 +319,7 @@ func (flow *engineFlow) recordPermissionRetryWork(
 // row), so the work is only recorded blocked under it.
 func (flow *engineFlow) recordPermissionBoundaryDenied(
 	ctx context.Context,
-	work syncdomain.RetryWorkKey,
+	work syncdomain.RetryWork,
 	scopeKey syncdomain.ScopeKey,
 ) (*syncdomain.RetryWorkRow, error) {
 	var activation *blockActivation
@@ -350,7 +350,7 @@ func (flow *engineFlow) recordPermissionBoundaryDenied(
 
 func (flow *engineFlow) recordPermissionBlockedRetry(
 	ctx context.Context,
-	work syncdomain.RetryWorkKey,
+	work syncdomain.RetryWork,
 	scopeKey syncdomain.ScopeKey,
 	activation *blockActivation,
 ) (*syncdomain.RetryWorkRow, error) {

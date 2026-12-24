@@ -23,9 +23,9 @@ func TestRecordSupersede_WarnsOnceWhenTheSameActionKeepsGoingStale(t *testing.T)
 	var logBuf bytes.Buffer
 	flow := &engineFlow{
 		observation:      observation{deps: runtimeDeps{logger: slog.New(slog.NewTextHandler(&logBuf, &slog.HandlerOptions{Level: slog.LevelDebug}))}},
-		supersedeStreaks: make(map[string]int),
+		supersedeStreaks: make(map[syncdomain.RetryWorkKey]int),
 	}
-	move := &syncdomain.ActionCompletion{ActionType: syncdomain.ActionRemoteMove, OldPath: "movesrc", Path: "movedst", ErrMsg: "remote item changed"}
+	move := &syncdomain.ActionCompletion{ActionType: syncdomain.ActionRemoteMove, OldPath: "movesrc", Item: syncfixture.ItemAt("movedst"), Path: "movedst", ErrMsg: "remote item changed"}
 
 	for range supersedeStreakWarnThreshold + 2 {
 		flow.recordSupersede(move)
@@ -67,12 +67,12 @@ func TestApplySupersededCompletion_ParksTheSameActionAfterAStreak(t *testing.T) 
 	logger := syncfixture.TestLogger(t)
 	flow := &engineFlow{
 		observation:      observation{deps: runtimeDeps{store: store, logger: logger}},
-		supersedeStreaks: make(map[string]int),
+		supersedeStreaks: make(map[syncdomain.RetryWorkKey]int),
 		signals:          signals,
 		sched:            syncsched.New(time.Now, logger, func() {}),
 	}
-	flow.retryWork.rows = map[syncdomain.RetryWorkID]syncdomain.RetryWorkRow{}
-	stale := &syncdomain.ActionCompletion{ActionType: syncdomain.ActionRemoteMove, OldPath: "movesrc", Path: "movedst", ErrMsg: "remote item changed"}
+	flow.retryWork.rows = map[syncdomain.RetryWorkKey]syncdomain.RetryWorkRow{}
+	stale := &syncdomain.ActionCompletion{ActionType: syncdomain.ActionRemoteMove, OldPath: "movesrc", Item: syncfixture.ItemAt("movedst"), Path: "movedst", ErrMsg: "remote item changed"}
 
 	for range supersedeParkThreshold - 1 {
 		require.NoError(t, flow.applySupersededCompletion(t.Context(), nil, stale, "test"))
@@ -97,17 +97,17 @@ func TestApplySupersededCompletion_ParksTheSameActionAfterAStreak(t *testing.T) 
 func TestPruneSupersedeStreaks_ForgetsActionsTheNewPlanLacks(t *testing.T) {
 	t.Parallel()
 
-	flow := &engineFlow{supersedeStreaks: make(map[string]int)}
+	flow := &engineFlow{supersedeStreaks: make(map[syncdomain.RetryWorkKey]int)}
 	flow.deps.logger = syncfixture.TestLogger(t)
-	kept := &syncdomain.ActionCompletion{ActionType: syncdomain.ActionUpload, Path: "kept.txt"}
-	dropped := &syncdomain.ActionCompletion{ActionType: syncdomain.ActionRemoteMove, OldPath: "a", Path: "b"}
+	kept := &syncdomain.ActionCompletion{ActionType: syncdomain.ActionUpload, Item: syncfixture.ItemAt("kept.txt"), Path: "kept.txt"}
+	dropped := &syncdomain.ActionCompletion{ActionType: syncdomain.ActionRemoteMove, OldPath: "a", Item: syncfixture.ItemAt("b"), Path: "b"}
 	flow.recordSupersede(kept)
 	flow.recordSupersede(dropped)
 
-	flow.pruneSupersedeStreaks(&syncdomain.ActionPlan{Actions: []syncdomain.Action{{Type: syncdomain.ActionUpload, Path: "kept.txt"}}})
+	flow.pruneSupersedeStreaks(&syncdomain.ActionPlan{Actions: []syncdomain.Action{{Type: syncdomain.ActionUpload, Item: syncfixture.ItemAt("kept.txt"), Path: "kept.txt"}}})
 
-	assert.Equal(t, 1, flow.supersedeStreaks[supersedeStreakKey(kept)])
-	assert.NotContains(t, flow.supersedeStreaks, supersedeStreakKey(dropped))
+	assert.Equal(t, 1, flow.supersedeStreaks[syncdomain.RetryWorkForCompletion(kept).Key()])
+	assert.NotContains(t, flow.supersedeStreaks, syncdomain.RetryWorkForCompletion(dropped).Key())
 }
 
 // Validates: R-2.8.11
@@ -120,11 +120,11 @@ func TestStartRuntimeStage_AnEmptyPlanForgetsTheStreaks(t *testing.T) {
 	logger := syncfixture.TestLogger(t)
 	flow := &engineFlow{
 		observation:      observation{deps: runtimeDeps{store: syncstoretest.NewTestStore(t), logger: logger}},
-		supersedeStreaks: make(map[string]int),
+		supersedeStreaks: make(map[syncdomain.RetryWorkKey]int),
 		signals:          &recordingSignals{},
 		sched:            syncsched.New(time.Now, logger, func() {}),
 	}
-	stale := &syncdomain.ActionCompletion{ActionType: syncdomain.ActionUpload, Path: "busy.txt"}
+	stale := &syncdomain.ActionCompletion{ActionType: syncdomain.ActionUpload, Item: syncfixture.ItemAt("busy.txt"), Path: "busy.txt"}
 	flow.recordSupersede(stale)
 
 	runtime := &runtimePlan{}

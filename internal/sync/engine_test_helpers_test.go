@@ -318,7 +318,7 @@ func seedBlockScopeRowForTest(t *testing.T, eng *testEngine, key syncdomain.Scop
 // activateScopeForTest does what a failure that activates sr's scope does:
 // it records work blocked under the scope together with the scope row, in one
 // transaction, and then activates the scope.
-func activateScopeForTest(t *testing.T, flow *engineFlow, work syncdomain.RetryWorkKey, sr syncdomain.ScopeUpdateResult) {
+func activateScopeForTest(t *testing.T, flow *engineFlow, work syncdomain.RetryWork, sr syncdomain.ScopeUpdateResult) {
 	t.Helper()
 
 	activation, err := flow.prepareBlockActivation(sr)

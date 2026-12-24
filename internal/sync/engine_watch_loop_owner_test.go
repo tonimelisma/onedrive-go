@@ -106,6 +106,7 @@ func TestWatchRuntime_RunNonDrainingWatchStep_BootstrapDispatchUsesSharedHandler
 
 	action := rt.sched.Track(&syncdomain.Action{
 		Type:    syncdomain.ActionDownload,
+		Item:    syncfixture.ItemAt("bootstrap.txt"),
 		Path:    "bootstrap.txt",
 		DriveID: eng.driveID,
 		ItemID:  "bootstrap-item",
@@ -270,6 +271,7 @@ func TestWatchRuntime_RunNonDrainingWatchStepPrioritizesReadyReplanOverDispatch(
 
 		queued := rt.sched.Track(&syncdomain.Action{
 			Type:    syncdomain.ActionDownload,
+			Item:    syncfixture.ItemAt("old.txt"),
 			Path:    "old.txt",
 			DriveID: eng.driveID,
 			ItemID:  "old-item",
@@ -310,6 +312,7 @@ func TestWatchRuntime_PendingReplanLocalObservationFailureReschedulesDirtySignal
 
 	queued := rt.sched.Track(&syncdomain.Action{
 		Type:    syncdomain.ActionDownload,
+		Item:    syncfixture.ItemAt("old.txt"),
 		Path:    "old.txt",
 		DriveID: eng.driveID,
 		ItemID:  "old-item",
@@ -379,6 +382,7 @@ func TestWatchRuntime_QueuePendingReplanRetiresOldOutbox(t *testing.T) {
 
 	queued := rt.sched.Track(&syncdomain.Action{
 		Type:    syncdomain.ActionDownload,
+		Item:    syncfixture.ItemAt("old.txt"),
 		Path:    "old.txt",
 		DriveID: eng.driveID,
 		ItemID:  "old-item",
@@ -435,12 +439,14 @@ func TestWatchRuntime_PendingReplanRetiresWorkThatComesDueAsAnActionEnds(t *test
 
 	root := rt.sched.Track(&syncdomain.Action{
 		Type:    syncdomain.ActionDownload,
+		Item:    syncfixture.ItemAt("running.txt"),
 		Path:    "running.txt",
 		DriveID: eng.driveID,
 		ItemID:  "running-item",
 	}, 1)
 	held := rt.sched.Track(&syncdomain.Action{
 		Type:    syncdomain.ActionDownload,
+		Item:    syncfixture.ItemAt("held.txt"),
 		Path:    "held.txt",
 		DriveID: eng.driveID,
 		ItemID:  "held-item",
@@ -452,6 +458,7 @@ func TestWatchRuntime_PendingReplanRetiresWorkThatComesDueAsAnActionEnds(t *test
 	advance(10 * time.Millisecond)
 
 	err = rt.handleWatchActionCompletion(t.Context(), &watchPipeline{bl: bl}, &syncdomain.ActionCompletion{
+		Item:       syncfixture.ItemAt("running.txt"),
 		Path:       "running.txt",
 		DriveID:    eng.driveID,
 		ActionType: syncdomain.ActionDownload,

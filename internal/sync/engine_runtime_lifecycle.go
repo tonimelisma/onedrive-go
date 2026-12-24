@@ -287,7 +287,7 @@ func (a *blockActivation) storeRow() *syncdomain.BlockScope {
 // scope together with the scope row, and returns the row the store holds.
 func (flow *engineFlow) recordActivatingBlockedRetryWork(
 	ctx context.Context,
-	work syncdomain.RetryWorkKey,
+	work syncdomain.RetryWork,
 	activation *blockActivation,
 ) (*syncdomain.RetryWorkRow, error) {
 	return flow.retryWork.recordBlocked(ctx, flow.deps.store, work, activation.update.ScopeKey, activation.row)
@@ -478,7 +478,7 @@ func (flow *engineFlow) discardScope(ctx context.Context, key syncdomain.ScopeKe
 	}
 	now := flow.deps.now()
 	for _, work := range deleted {
-		if ta := flow.sched.Release(work); ta != nil {
+		if ta := flow.sched.Release(work.Key()); ta != nil {
 			flow.sched.Hold(ta, syncsched.HeldRetry, syncdomain.ScopeKey{}, now)
 		}
 	}
@@ -505,7 +505,7 @@ func (flow *engineFlow) discardScope(ctx context.Context, key syncdomain.ScopeKe
 
 func (flow *engineFlow) persistBlockedRetryWork(
 	ctx context.Context,
-	work syncdomain.RetryWorkKey,
+	work syncdomain.RetryWork,
 	scopeKey syncdomain.ScopeKey,
 ) error {
 	if scopeKey.IsZero() {
@@ -518,7 +518,7 @@ func (flow *engineFlow) persistBlockedRetryWork(
 
 func (flow *engineFlow) clearBlockedRetryWorkForScope(
 	ctx context.Context,
-	work syncdomain.RetryWorkKey,
+	work syncdomain.RetryWork,
 	scopeKey syncdomain.ScopeKey,
 ) error {
 	if scopeKey.IsZero() {
@@ -561,7 +561,7 @@ func (flow *engineFlow) holdActionUnderScope(
 		return nil
 	}
 
-	if err := flow.persistBlockedRetryWork(ctx, syncdomain.RetryWorkKeyForCompletion(r), scopeKey); err != nil {
+	if err := flow.persistBlockedRetryWork(ctx, syncdomain.RetryWorkForCompletion(r), scopeKey); err != nil {
 		return err
 	}
 	flow.sched.Hold(current, syncsched.HeldScope, scopeKey, time.Time{})

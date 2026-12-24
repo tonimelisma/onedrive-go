@@ -42,10 +42,10 @@ func (flow *engineFlow) retireAdmittedWorkBlockedBy(ctx context.Context, key syn
 	decisions := make([]syncsched.Admission, 0, len(taken))
 	for _, ta := range taken {
 		decisions = append(decisions, syncsched.Admission{
-			Action:       ta,
-			Kind:         syncsched.HoldForScope,
-			ScopeKey:     key,
-			RetryWorkKey: syncdomain.RetryWorkKeyForAction(&ta.Action),
+			Action:    ta,
+			Kind:      syncsched.HoldForScope,
+			ScopeKey:  key,
+			RetryWork: syncdomain.RetryWorkForAction(&ta.Action),
 		})
 	}
 	if _, err := flow.applyAdmissionDecisions(ctx, decisions); err != nil {
@@ -126,7 +126,7 @@ func (flow *engineFlow) releaseScopeBatch(
 
 	batch := make([]*syncdomain.TrackedAction, 0, len(batchKeys))
 	for _, work := range batchKeys {
-		ta := flow.sched.Release(work)
+		ta := flow.sched.Release(work.Key())
 		if ta == nil {
 			continue
 		}

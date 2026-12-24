@@ -33,9 +33,9 @@ const (
 func (s *Scheduler) Hold(ta *syncdomain.TrackedAction, reason HeldReason, scope syncdomain.ScopeKey, nextRetry time.Time) {
 	s.Finished(ta)
 	ta.AdmitAt = time.Time{}
-	key := syncdomain.RetryWorkKeyForAction(&ta.Action)
+	key := syncdomain.RetryWorkForAction(&ta.Action).Key()
 	s.nextHeldOrder++
-	s.held[key.ID()] = &Held{
+	s.held[key] = &Held{
 		Tracked:   ta,
 		Reason:    reason,
 		ScopeKey:  scope,
@@ -45,7 +45,7 @@ func (s *Scheduler) Hold(ta *syncdomain.TrackedAction, reason HeldReason, scope 
 	if !scope.IsZero() {
 		s.heldByScope[scope] = append(s.heldByScope[scope], key)
 	}
-	s.logHeld("holding action", ta, s.held[key.ID()])
+	s.logHeld("holding action", ta, s.held[key])
 }
 
 // heldLogLimit is how many holds and releases of one plan are logged each. An
@@ -83,17 +83,17 @@ func (s *Scheduler) logHeld(message string, ta *syncdomain.TrackedAction, held *
 // Release takes the action held under key out of the held work and returns
 // it; nil when nothing is held under key.
 func (s *Scheduler) Release(key syncdomain.RetryWorkKey) *syncdomain.TrackedAction {
-	held, ok := s.held[key.ID()]
+	held, ok := s.held[key]
 	if !ok || held == nil {
 		return nil
 	}
 
-	delete(s.held, key.ID())
+	delete(s.held, key)
 	if !held.ScopeKey.IsZero() {
 		keys := s.heldByScope[held.ScopeKey]
 		filtered := keys[:0]
 		for _, existing := range keys {
-			if existing.ID() != key.ID() {
+			if existing != key {
 				filtered = append(filtered, existing)
 			}
 		}
@@ -111,7 +111,7 @@ func (s *Scheduler) Release(key syncdomain.RetryWorkKey) *syncdomain.TrackedActi
 
 // HeldWork is the hold under key, if any.
 func (s *Scheduler) HeldWork(key syncdomain.RetryWorkKey) (Held, bool) {
-	held, ok := s.held[key.ID()]
+	held, ok := s.held[key]
 	if !ok || held == nil {
 		return Held{}, false
 	}
@@ -176,18 +176,13 @@ func (s *Scheduler) HasDueHeldWork(now time.Time) bool {
 // first and in held order among equal ones.
 func (s *Scheduler) DueRetries(now time.Time) []syncdomain.RetryWorkKey {
 	keys := make([]syncdomain.RetryWorkKey, 0)
-	for _, held := range s.held {
-		if held == nil || held.Reason != HeldRetry || held.NextRetry.After(now) {
-			continue
+	for key, held := range s.held {
+		if held.Reason == HeldRetry && !held.NextRetry.After(now) {
+			keys = append(keys, key)
 		}
-		keys = append(keys, syncdomain.RetryWorkKeyForAction(&held.Tracked.Action))
 	}
 	sort.Slice(keys, func(i, j int) bool {
-		left := s.held[keys[i].ID()]
-		right := s.held[keys[j].ID()]
-		if left == nil || right == nil {
-			return keys[i].Path < keys[j].Path
-		}
+		left, right := s.held[keys[i]], s.held[keys[j]]
 		if !left.NextRetry.Equal(right.NextRetry) {
 			return left.NextRetry.Before(right.NextRetry)
 		}
@@ -214,7 +209,7 @@ func (s *Scheduler) DueTrials(now time.Time) []syncdomain.RetryWorkKey {
 			continue
 		}
 		for _, key := range s.heldByScope[scope.Key] {
-			if held := s.held[key.ID()]; held != nil && held.Reason == HeldScope {
+			if held := s.held[key]; held != nil && held.Reason == HeldScope {
 				keys = append(keys, key)
 				break
 			}
@@ -226,14 +221,14 @@ func (s *Scheduler) DueTrials(now time.Time) []syncdomain.RetryWorkKey {
 
 // HeldBatch is the first limit actions held under scope, in held order: a
 // release ramp's next batch.
-func (s *Scheduler) HeldBatch(scope syncdomain.ScopeKey, limit int) []syncdomain.RetryWorkKey {
-	batch := make([]syncdomain.RetryWorkKey, 0, limit)
-	for _, work := range s.heldByScope[scope] {
+func (s *Scheduler) HeldBatch(scope syncdomain.ScopeKey, limit int) []syncdomain.RetryWork {
+	batch := make([]syncdomain.RetryWork, 0, limit)
+	for _, key := range s.heldByScope[scope] {
 		if len(batch) == limit {
 			break
 		}
-		if held := s.held[work.ID()]; held != nil && held.Reason == HeldScope {
-			batch = append(batch, work)
+		if held := s.held[key]; held != nil && held.Reason == HeldScope {
+			batch = append(batch, syncdomain.RetryWorkForAction(&held.Tracked.Action))
 		}
 	}
 

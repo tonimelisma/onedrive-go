@@ -20,14 +20,14 @@ const (
 
 // Admission is admission's decision for one ready action. ClearScopeKey is
 // the scope a trial no longer belongs to, whose blocked row the caller
-// clears; RetryWorkKey is the action's retry-work key.
+// clears; RetryWork is the action's work.
 type Admission struct {
 	Action        *syncdomain.TrackedAction
 	Kind          AdmissionKind
 	ScopeKey      syncdomain.ScopeKey
 	NextRetryAt   time.Time
 	ClearScopeKey syncdomain.ScopeKey
-	RetryWorkKey  syncdomain.RetryWorkKey
+	RetryWork     syncdomain.RetryWork
 }
 
 // Admit decides, at now, whether an action that can run dispatches or is
@@ -41,9 +41,9 @@ func (s *Scheduler) Admit(
 	row func(syncdomain.RetryWorkKey) (syncdomain.RetryWorkRow, bool),
 ) Admission {
 	decision := Admission{
-		Action:       ta,
-		Kind:         AdmitNow,
-		RetryWorkKey: syncdomain.RetryWorkKeyForAction(&ta.Action),
+		Action:    ta,
+		Kind:      AdmitNow,
+		RetryWork: syncdomain.RetryWorkForAction(&ta.Action),
 	}
 	if ta.IsTrial && !ta.TrialScopeKey.IsZero() &&
 		!ta.TrialScopeKey.BlocksAction(ta.Action.Path, ta.Action.ThrottleTargetKey(), ta.Action.Type) {
@@ -62,7 +62,7 @@ func admitPersisted(
 	decision *Admission,
 	rowFor func(syncdomain.RetryWorkKey) (syncdomain.RetryWorkRow, bool),
 ) {
-	row, ok := rowFor(decision.RetryWorkKey)
+	row, ok := rowFor(decision.RetryWork.Key())
 	if !ok || (!decision.ClearScopeKey.IsZero() && row.ScopeKey == decision.ClearScopeKey) {
 		return
 	}

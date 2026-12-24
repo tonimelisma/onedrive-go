@@ -46,7 +46,7 @@ func zeroByteCreatedItem() *graph.Item {
 // newFileUploadAction is the planned upload of a new file at path in the
 // drive's root.
 func newFileUploadAction(path string) *syncdomain.Action {
-	return &syncdomain.Action{Type: syncdomain.ActionUpload, Path: path, DriveID: driveid.New(syncfixture.TestDriveID), View: &syncdomain.PathView{Path: path}}
+	return &syncdomain.Action{Type: syncdomain.ActionUpload, Item: syncfixture.ItemAt(path), Path: path, DriveID: driveid.New(syncfixture.TestDriveID), View: &syncdomain.PathView{Path: path}}
 }
 
 func requireNoPendingCreateAt(t *testing.T, store *syncstore.SyncStore, path, why string) {
@@ -274,7 +274,7 @@ func TestUploadNewFile_RemovedPlaceholderLeavesNoRecord(t *testing.T) {
 			e, records, syncRoot := newPendingCreateTestExecutor(t, ul, logger)
 			local := syncfixture.WriteExecTestFile(t, syncRoot, "doc.txt", "my words\n")
 
-			_, uploadErr := e.UploadNewFileForTest(actionCtx, &syncdomain.Action{Type: syncdomain.ActionUpload, Path: "doc.txt"},
+			_, uploadErr := e.UploadNewFileForTest(actionCtx, &syncdomain.Action{Type: syncdomain.ActionUpload, Item: syncfixture.ItemAt("doc.txt"), Path: "doc.txt"},
 				driveid.New(syncfixture.TestDriveID), syncexec.GraphRootID, "doc.txt", local)
 			require.Error(t, uploadErr)
 
@@ -454,7 +454,7 @@ func runFinishIntoPlaceholderCase(t *testing.T, tc *finishIntoPlaceholderCase) (
 	})
 	local := syncfixture.WriteExecTestFile(t, syncRoot, tc.path, "my words\n")
 
-	_, finished, err := e.FinishIntoPlaceholderForTest(t.Context(), &syncdomain.Action{Type: syncdomain.ActionUpload, Path: tc.path},
+	_, finished, err := e.FinishIntoPlaceholderForTest(t.Context(), &syncdomain.Action{Type: syncdomain.ActionUpload, Item: syncfixture.ItemAt(tc.path), Path: tc.path},
 		driveid.New(syncfixture.TestDriveID), tc.parentID, testPlaceholderID, tc.path, local)
 	require.NoError(t, err)
 
@@ -491,7 +491,7 @@ func TestFinishIntoPlaceholder_AReadThatFailsIsThatReadsFailure(t *testing.T) {
 			t.Parallel()
 
 			e, local := newExecutor(t, read.err)
-			_, finished, err := e.FinishIntoPlaceholderForTest(t.Context(), &syncdomain.Action{Type: syncdomain.ActionUpload, Path: "doc.txt"},
+			_, finished, err := e.FinishIntoPlaceholderForTest(t.Context(), &syncdomain.Action{Type: syncdomain.ActionUpload, Item: syncfixture.ItemAt("doc.txt"), Path: "doc.txt"},
 				driveID, syncexec.GraphRootID, testPlaceholderID, "doc.txt", local)
 
 			assert.True(t, finished, "the failed read settles the attempt")
@@ -503,7 +503,7 @@ func TestFinishIntoPlaceholder_AReadThatFailsIsThatReadsFailure(t *testing.T) {
 		t.Parallel()
 
 		e, local := newExecutor(t, graph.ErrNotFound)
-		_, finished, err := e.FinishIntoPlaceholderForTest(t.Context(), &syncdomain.Action{Type: syncdomain.ActionUpload, Path: "doc.txt"},
+		_, finished, err := e.FinishIntoPlaceholderForTest(t.Context(), &syncdomain.Action{Type: syncdomain.ActionUpload, Item: syncfixture.ItemAt("doc.txt"), Path: "doc.txt"},
 			driveID, syncexec.GraphRootID, testPlaceholderID, "doc.txt", local)
 
 		require.NoError(t, err)
@@ -518,7 +518,7 @@ func dispatchTestCreate(t *testing.T, rt *watchRuntime, id int64) *syncdomain.Tr
 
 	const path = "doc.txt"
 	return dispatchTestAction(t, rt, id, &syncdomain.Action{
-		Type: syncdomain.ActionUpload, Path: path, DriveID: rt.cfg.driveID, View: &syncdomain.PathView{Path: path},
+		Type: syncdomain.ActionUpload, Item: syncfixture.ItemAt(path), Path: path, DriveID: rt.cfg.driveID, View: &syncdomain.PathView{Path: path},
 	})
 }
 
@@ -550,6 +550,7 @@ func failTestCreate(t *testing.T, rt *watchRuntime, bl syncdomain.BaselineView, 
 	clock.Advance(time.Second)
 	endedAt := clock.Now()
 	require.NoError(t, rt.handleWatchActionCompletion(t.Context(), &watchPipeline{bl: bl}, syncexec.CompletionForTest(&syncdomain.ActionCompletion{
+		Item: syncfixture.ItemAt(create.Action.Path),
 		Path: create.Action.Path, DriveID: rt.cfg.driveID, ActionType: syncdomain.ActionUpload, ActionID: create.ID,
 		Err: scenarioCreateAnswerLost(filepath.Base(create.Action.Path)), ErrMsg: "create answer lost",
 	})))

@@ -97,7 +97,7 @@ func TestSyncStore_LogsRetryAndScopeChanges(t *testing.T) {
 
 	at := time.Unix(1_700_000_000, 0).UTC()
 	scope := syncdomain.SKService()
-	work := syncdomain.RetryWorkKey{Path: "docs/a.txt", ActionType: syncdomain.ActionUpload}
+	work := syncdomain.RetryWork{Item: syncfixture.ItemAt("docs/a.txt"), Path: "docs/a.txt", ActionType: syncdomain.ActionUpload}
 	block := &syncdomain.BlockScope{Key: scope, TrialInterval: time.Minute, NextTrialAt: at}
 	blocked := func(t *testing.T, store *SyncStore) {
 		t.Helper()
@@ -141,7 +141,7 @@ func TestSyncStore_LogsRetryAndScopeChanges(t *testing.T) {
 		{
 			name: "a scope released", setup: blocked,
 			act: func(ctx context.Context, store *SyncStore) error {
-				_, _, err := store.ReleaseScopeWork(ctx, scope, []syncdomain.RetryWorkKey{work}, at)
+				_, _, err := store.ReleaseScopeWork(ctx, scope, []syncdomain.RetryWork{work}, at)
 				return err
 			},
 			want: []storeLogRecord{{message: "blocked work released", attrs: map[string]string{

@@ -9,6 +9,7 @@ import (
 
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncexec"
+	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 	"github.com/tonimelisma/onedrive-go/internal/synctest"
 )
@@ -23,7 +24,7 @@ func newTestScheduler(t *testing.T, now time.Time) *Scheduler {
 
 func upload(id int64, p string) *syncdomain.TrackedAction {
 	return &syncdomain.TrackedAction{ID: id, Action: syncdomain.Action{
-		Type: syncdomain.ActionUpload, Path: p, DriveID: driveid.New(testDriveID),
+		Type: syncdomain.ActionUpload, Item: syncfixture.ItemAt(p), Path: p, DriveID: driveid.New(testDriveID),
 	}}
 }
 
@@ -49,6 +50,7 @@ func TestScheduler_InstallReplacesEveryPerPlanStructure(t *testing.T) {
 	s.Hold(held, HeldScope, syncdomain.SKService(), time.Time{})
 	s.PutScope(&syncdomain.ActiveScope{Key: syncdomain.SKService(), NextTrialAt: now})
 	s.ObserveFailure(syncexec.CompletionForTest(&syncdomain.ActionCompletion{
+		Item: syncfixture.ItemAt("a.txt"),
 		Path: "a.txt", ActionType: syncdomain.ActionUpload, HTTPStatus: 500, Err: assert.AnError,
 	}))
 	require.True(t, s.HasWindowForTest(syncdomain.SKService()))
@@ -151,7 +153,7 @@ func TestScheduler_Admit(t *testing.T) {
 			assert.Equal(t, tc.scope, got.ScopeKey)
 			assert.True(t, tc.retryAt.Equal(got.NextRetryAt), "retry at %v, want %v", got.NextRetryAt, tc.retryAt)
 			assert.Equal(t, tc.clearKey, got.ClearScopeKey)
-			assert.Equal(t, syncdomain.RetryWorkKeyForAction(&ta.Action), got.RetryWorkKey)
+			assert.Equal(t, syncdomain.RetryWorkForAction(&ta.Action), got.RetryWork)
 		})
 	}
 }
@@ -168,7 +170,7 @@ func TestScheduler_ADelayedRowTimedBefore1970IsHeldUntilItsTime(t *testing.T) {
 	s := newTestScheduler(t, now)
 	held := upload(1, "moon.txt")
 	rows := func(syncdomain.RetryWorkKey) (syncdomain.RetryWorkRow, bool) {
-		return syncdomain.RetryWorkRow{Path: "moon.txt", AttemptCount: 1, NextRetryAt: syncdomain.StoredTimeNano(due)}, true
+		return syncdomain.RetryWorkRow{Item: syncfixture.ItemAt("moon.txt"), Path: "moon.txt", AttemptCount: 1, NextRetryAt: syncdomain.StoredTimeNano(due)}, true
 	}
 
 	decision := s.Admit(now, held, rows)
@@ -198,13 +200,14 @@ func TestScheduler_HeldWorkReleasesInOrder(t *testing.T) {
 	s.Hold(first, HeldScope, syncdomain.SKService(), time.Time{})
 	s.Hold(second, HeldScope, syncdomain.SKService(), time.Time{})
 
-	key := func(ta *syncdomain.TrackedAction) syncdomain.RetryWorkKey {
-		return syncdomain.RetryWorkKeyForAction(&ta.Action)
+	work := func(ta *syncdomain.TrackedAction) syncdomain.RetryWork {
+		return syncdomain.RetryWorkForAction(&ta.Action)
 	}
+	key := func(ta *syncdomain.TrackedAction) syncdomain.RetryWorkKey { return work(ta).Key() }
 	assert.True(t, s.HasDueHeldWork(now))
 	assert.Equal(t, []syncdomain.RetryWorkKey{key(early), key(late), key(same)}, s.DueRetries(now))
 	assert.Equal(t, []syncdomain.RetryWorkKey{key(first)}, s.DueTrials(now))
-	assert.Equal(t, []syncdomain.RetryWorkKey{key(first), key(second)}, s.HeldBatch(syncdomain.SKService(), 5))
+	assert.Equal(t, []syncdomain.RetryWork{work(first), work(second)}, s.HeldBatch(syncdomain.SKService(), 5))
 	earliest, ok := s.EarliestHeldRetryAt()
 	require.True(t, ok)
 	assert.True(t, earliest.Equal(now.Add(-time.Minute)))
@@ -222,7 +225,7 @@ func TestScheduler_AnActionIsInFlightUntilItCompletes(t *testing.T) {
 	t.Parallel()
 
 	s := newTestScheduler(t, time.Now())
-	ta := s.Track(&syncdomain.Action{Path: "a.txt"}, 7)
+	ta := s.Track(&syncdomain.Action{Item: syncfixture.ItemAt("a.txt"), Path: "a.txt"}, 7)
 	require.Equal(t, int64(7), ta.ID)
 	got, ok := s.Tracked(7)
 	require.True(t, ok)

@@ -851,19 +851,19 @@ func (flow *engineFlow) rememberedActions(ctx context.Context, opts RunOptions) 
 	if err != nil {
 		return nil, fmt.Errorf("sync: listing retry_work for the plan: %w", err)
 	}
-	retried := make(map[syncdomain.RetryWorkID]bool, len(rows))
+	retried := make(map[syncdomain.RetryWorkKey]bool, len(rows))
 	for i := range rows {
-		retried[rows[i].WorkKey().ID()] = true
+		retried[rows[i].Work().Key()] = true
 	}
 
 	return func(action *syncdomain.Action) bool {
-		if retried[syncdomain.RetryWorkKeyForAction(action).ID()] {
+		if retried[syncdomain.RetryWorkForAction(action).Key()] {
 			return true
 		}
 		if len(flow.supersedeStreaks) == 0 {
 			return false
 		}
-		_, streak := flow.supersedeStreaks[supersedeStreakKeyOf(action)]
+		_, streak := flow.supersedeStreaks[syncdomain.RetryWorkForAction(action).Key()]
 
 		return streak
 	}, nil

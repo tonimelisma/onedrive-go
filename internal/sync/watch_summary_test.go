@@ -6,6 +6,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 
+	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncstore"
 )
@@ -60,8 +61,8 @@ func TestBuildWatchConditionSummary_AggregatesRawAuthorities(t *testing.T) {
 			},
 		},
 		BlockedRetryWork: []syncdomain.RetryWorkRow{
-			{ScopeKey: syncdomain.SKPermRemoteWrite("Shared/Docs"), Path: "Shared/Docs/a.txt"},
-			{ScopeKey: syncdomain.SKPermRemoteWrite("Shared/Docs"), Path: "Shared/Docs/b.txt"},
+			{ScopeKey: syncdomain.SKPermRemoteWrite("Shared/Docs"), Item: syncfixture.ItemAt("Shared/Docs/a.txt"), Path: "Shared/Docs/a.txt"},
+			{ScopeKey: syncdomain.SKPermRemoteWrite("Shared/Docs"), Item: syncfixture.ItemAt("Shared/Docs/b.txt"), Path: "Shared/Docs/b.txt"},
 		},
 	})
 

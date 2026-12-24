@@ -2,7 +2,6 @@ package syncstore
 
 import (
 	"database/sql"
-	"fmt"
 	"testing"
 	"time"
 
@@ -96,13 +95,13 @@ func TestRecordBlockedRetryWork_RefusesABlockedRowWithoutItsScope(t *testing.T) 
 	ctx := t.Context()
 
 	_, err := store.RecordBlockedRetryWork(ctx,
-		syncfixture.TestRetryWorkKey("orphan.txt", "", syncdomain.ActionUpload), syncdomain.SKService(), nil)
+		syncfixture.TestRetryWork("orphan.txt", "", syncdomain.ActionUpload), syncdomain.SKService(), nil)
 	require.Error(t, err, "the database refuses a blocked row whose scope row is missing")
 	assert.Empty(t, listRetryWorkForTest(t, store))
 
 	scope := testServiceScopeForTest(store)
 	row, err := store.RecordBlockedRetryWork(ctx,
-		syncfixture.TestRetryWorkKey("blocked.txt", "", syncdomain.ActionUpload), syncdomain.SKService(), scope)
+		syncfixture.TestRetryWork("blocked.txt", "", syncdomain.ActionUpload), syncdomain.SKService(), scope)
 	require.NoError(t, err)
 	assert.True(t, row.Blocked)
 	blocks, err := store.ListBlockScopes(ctx)
@@ -113,7 +112,7 @@ func TestRecordBlockedRetryWork_RefusesABlockedRowWithoutItsScope(t *testing.T) 
 		blockedScopeKeyForTest(t, store, "blocked.txt"))
 
 	_, err = store.RecordBlockedRetryWork(ctx,
-		syncfixture.TestRetryWorkKey("other.txt", "", syncdomain.ActionUpload), syncdomain.SKService(),
+		syncfixture.TestRetryWork("other.txt", "", syncdomain.ActionUpload), syncdomain.SKService(),
 		syncfixture.TestBlockScope(syncdomain.SKQuotaOwn(), time.Minute, store.nowFunc().Add(time.Minute)))
 	require.Error(t, err, "the scope row written with a blocked row is the row's own scope")
 }
@@ -133,7 +132,7 @@ func TestRecordBlockedRetryWork_AFailedBlockedRowLeavesNoScopeRow(t *testing.T) 
 	require.NoError(t, err)
 
 	_, err = store.RecordBlockedRetryWork(ctx,
-		syncfixture.TestRetryWorkKey("blocked.txt", "", syncdomain.ActionUpload), syncdomain.SKService(),
+		syncfixture.TestRetryWork("blocked.txt", "", syncdomain.ActionUpload), syncdomain.SKService(),
 		testServiceScopeForTest(store))
 	require.ErrorContains(t, err, "simulated crash")
 
@@ -154,12 +153,12 @@ func TestRecordBlockedRetryWork_UnderAReadBoundaryCarriesNoKey(t *testing.T) {
 	readScope := syncdomain.SKPermLocalRead("/docs")
 
 	_, err := store.RecordBlockedRetryWork(ctx,
-		syncfixture.TestRetryWorkKey("docs/a.txt", "", syncdomain.ActionUpload), readScope, nil)
+		syncfixture.TestRetryWork("docs/a.txt", "", syncdomain.ActionUpload), readScope, nil)
 	require.NoError(t, err)
 	assert.False(t, blockedScopeKeyForTest(t, store, "docs/a.txt").Valid)
 
 	_, err = store.RecordBlockedRetryWork(ctx,
-		syncfixture.TestRetryWorkKey("held.txt", "", syncdomain.ActionUpload), syncdomain.SKService(),
+		syncfixture.TestRetryWork("held.txt", "", syncdomain.ActionUpload), syncdomain.SKService(),
 		testServiceScopeForTest(store))
 	require.NoError(t, err)
 
@@ -179,8 +178,8 @@ func TestBlockScopeRows_CannotGoWhileBlockedWorkReferencesThem(t *testing.T) {
 
 	store := newTestStore(t)
 	ctx := t.Context()
-	first := syncfixture.TestRetryWorkKey("a.txt", "", syncdomain.ActionUpload)
-	second := syncfixture.TestRetryWorkKey("b.txt", "", syncdomain.ActionUpload)
+	first := syncfixture.TestRetryWork("a.txt", "", syncdomain.ActionUpload)
+	second := syncfixture.TestRetryWork("b.txt", "", syncdomain.ActionUpload)
 	_, err := store.RecordBlockedRetryWork(ctx, first, syncdomain.SKService(), testServiceScopeForTest(store))
 	require.NoError(t, err)
 	_, err = store.RecordBlockedRetryWork(ctx, second, syncdomain.SKService(), nil)
@@ -196,7 +195,7 @@ func TestBlockScopeRows_CannotGoWhileBlockedWorkReferencesThem(t *testing.T) {
 	assert.Empty(t, foreignKeyViolationsForTest(t, store))
 
 	released, removed, err := store.ReleaseScopeWork(ctx, syncdomain.SKService(),
-		[]syncdomain.RetryWorkKey{first}, store.nowFunc())
+		[]syncdomain.RetryWork{first}, store.nowFunc())
 	require.NoError(t, err)
 	require.Len(t, released, 1)
 	assert.False(t, removed)
@@ -205,7 +204,7 @@ func TestBlockScopeRows_CannotGoWhileBlockedWorkReferencesThem(t *testing.T) {
 
 	deleted, err := store.DiscardScope(ctx, syncdomain.SKService())
 	require.NoError(t, err)
-	assert.Equal(t, []syncdomain.RetryWorkKey{second}, deleted)
+	assert.Equal(t, []syncdomain.RetryWork{second}, deleted)
 	assert.Empty(t, foreignKeyViolationsForTest(t, store))
 	blocks, err := store.ListBlockScopes(ctx)
 	require.NoError(t, err)
@@ -222,8 +221,8 @@ func TestRetryWorkSchema_ChecksRefuseTheStatesTheEngineUsedToAssert(t *testing.T
 	service := syncdomain.SKService().String()
 
 	insert := `INSERT INTO retry_work
-		(path, action_type, scope_key, blocked, attempt_count, next_retry_at, blocked_scope_key)
-		VALUES (?, 'upload', ?, ?, ?, ?, ?)`
+		(item, path, action_type, scope_key, blocked, attempt_count, next_retry_at, blocked_scope_key)
+		VALUES (?, ?, 'upload', ?, ?, ?, ?, ?)`
 	tests := []struct {
 		name string
 		args []any
@@ -237,15 +236,19 @@ func TestRetryWorkSchema_ChecksRefuseTheStatesTheEngineUsedToAssert(t *testing.T
 		{"a key that is not the row's scope", []any{"a.txt", syncdomain.SKQuotaOwn().String(), 1, 1, 0, service}},
 	}
 	for i, tc := range tests {
-		if tc.args[0] != "" {
-			tc.args[0] = fmt.Sprintf("case-%d.txt", i) // a path of its own: no case fails on another's row
-		}
-		_, err := store.db.ExecContext(ctx, insert, tc.args...)
+		_, err := store.db.ExecContext(ctx, insert, append([]any{i + 1}, tc.args...)...) // an item of its own: no case fails on another's row
 		require.Error(t, err, tc.name)
 	}
 
-	_, err := store.db.ExecContext(ctx, insert, "ok.txt", service, 1, 1, 0, service)
+	for _, item := range []any{nil, 0, -1} {
+		_, err := store.db.ExecContext(ctx, insert, item, "ok.txt", service, 1, 1, 0, service)
+		require.Error(t, err, "work of no item: %v", item)
+	}
+
+	_, err := store.db.ExecContext(ctx, insert, 100, "ok.txt", service, 1, 1, 0, service)
 	require.NoError(t, err, "the valid blocked row the cases vary")
+	_, err = store.db.ExecContext(ctx, insert, 100, "elsewhere.txt", service, 1, 1, 0, service)
+	require.Error(t, err, "one row for one kind of work on an item, wherever it is")
 	_, err = store.db.ExecContext(ctx,
 		`INSERT INTO block_scopes (scope_key, trial_interval, next_trial_at) VALUES ('', 1, 1)`)
 	require.Error(t, err, "a scope row needs a key")

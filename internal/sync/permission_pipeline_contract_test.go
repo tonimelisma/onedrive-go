@@ -44,6 +44,7 @@ func TestPermissionProbe_HandleLocalPermission_DoesNotPersistDurableState(t *tes
 	require.NoError(t, os.MkdirAll(filepath.Join(syncRoot, "accessible"), 0o750))
 
 	evidence := ph.handleLocalPermission(t.Context(), syncexec.CompletionForTest(&syncdomain.ActionCompletion{
+		Item:              syncfixture.ItemAt("accessible/file.txt"),
 		Path:              "accessible/file.txt",
 		ActionType:        syncdomain.ActionDownload,
 		Err:               os.ErrPermission,
@@ -81,6 +82,7 @@ func TestPermissionApply_ActivateTimedRemoteWriteScope_PersistsRetryWorkAndScope
 	scopeKey := syncdomain.SKPermRemoteWrite("Shared/Docs")
 
 	require.NoError(t, flow.applyPermissionFailureEvidence(t.Context(), nil, &syncdomain.ActionCompletion{
+		Item:       syncfixture.ItemAt("Shared/Docs/file.txt"),
 		Path:       "Shared/Docs/file.txt",
 		ActionType: syncdomain.ActionUpload,
 	}, permissionEvidence{
@@ -111,6 +113,7 @@ func TestPermissionApply_ReadBoundaryScope_DoesNotPersistBlockScopeRow(t *testin
 	scopeKey := syncdomain.SKPermLocalRead("Private")
 
 	require.NoError(t, flow.applyPermissionFailureEvidence(t.Context(), nil, &syncdomain.ActionCompletion{
+		Item:       syncfixture.ItemAt("Private/file.txt"),
 		Path:       "Private/file.txt",
 		ActionType: syncdomain.ActionDownload,
 	}, permissionEvidence{
@@ -148,6 +151,7 @@ func TestPermissionApply_KnownActiveBoundary_DoesNotPersistOrArmRetryTimer(t *te
 	}))
 
 	require.NoError(t, flow.applyPermissionFailureEvidence(t.Context(), nil, &syncdomain.ActionCompletion{
+		Item:       syncfixture.ItemAt("Shared/Docs/file.txt"),
 		Path:       "Shared/Docs/file.txt",
 		ActionType: syncdomain.ActionUpload,
 	}, permissionEvidence{
@@ -182,6 +186,7 @@ func TestPermissionFailure_TheTrialSaysTheSameAsAnOrdinaryFailure(t *testing.T) 
 		require.NoError(t, os.WriteFile(filepath.Join(syncRoot, "a.txt"), []byte("a"), 0o600))
 		flow := testEngineFlow(t, eng)
 		completion := &syncdomain.ActionCompletion{
+			Item: syncfixture.ItemAt("a.txt"),
 			Path: "a.txt", ActionType: syncdomain.ActionUpload, Err: os.ErrPermission, ErrMsg: "open a.txt: permission denied",
 		}
 

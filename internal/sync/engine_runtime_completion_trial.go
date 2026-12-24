@@ -34,7 +34,7 @@ func (flow *engineFlow) applyTrialExtendDecision(
 	trialScopeKey syncdomain.ScopeKey,
 ) error {
 	flow.sched.Finished(current)
-	if err := flow.persistBlockedRetryWork(ctx, syncdomain.RetryWorkKeyForCompletion(r), trialScopeKey); err != nil {
+	if err := flow.persistBlockedRetryWork(ctx, syncdomain.RetryWorkForCompletion(r), trialScopeKey); err != nil {
 		return err
 	}
 	if err := flow.holdActionUnderScope(ctx, current, r, trialScopeKey); err != nil {
@@ -154,7 +154,7 @@ func (flow *engineFlow) applyTrialReclassification(
 		if err != nil {
 			return nil, false, err
 		}
-		row, err := flow.recordActivatingBlockedRetryWork(ctx, syncdomain.RetryWorkKeyForCompletion(r), activation)
+		row, err := flow.recordActivatingBlockedRetryWork(ctx, syncdomain.RetryWorkForCompletion(r), activation)
 		if err != nil {
 			return nil, false, err
 		}

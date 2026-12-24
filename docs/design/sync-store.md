@@ -81,7 +81,7 @@ been proven the same (`TestSteps_ANewDeviceNumberDeletesNothing`).
 ### What goes where the item goes
 
 What is remembered about an item is keyed by it. `retry_work` has one row for
-an item and a kind of action (`RetryWorkKey.ID`): a file whose folder gets
+an item and a kind of action (`RetryWorkKey`): a file whose folder gets
 another name keeps its attempts and its backoff
 (`TestSteps_ARetryFollowsItsItem`). Its paths say where the work was last, for
 `status`, and the prune against a plan gives back those that changed, so that an

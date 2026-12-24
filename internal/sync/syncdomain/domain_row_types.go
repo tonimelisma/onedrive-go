@@ -37,10 +37,10 @@ type ObservationIssueRow struct {
 
 // RetryWorkFailure records one exact work item that still needs a retry. The
 // retry_work table owns attempt counting and backoff state for delayed exact
-// retry rows. Blocked scope rows use the exact RetryWorkKey plus ScopeKey
+// retry rows. Blocked scope rows use the exact RetryWork plus ScopeKey
 // directly; they are not modeled as the same failure shape.
 type RetryWorkFailure struct {
-	Work     RetryWorkKey
+	Work     RetryWork
 	ScopeKey ScopeKey
 	// ConditionType is set when a condition only the user can clear refused
 	// the work; the row then shows under that condition in status.
@@ -98,7 +98,7 @@ type LocalStateRow struct {
 
 // RetryWorkRow represents a row from the retry_work table.
 type RetryWorkRow struct {
-	Item         int64 // the item of the work, 0 for work of none
+	Item         int64
 	Path         string
 	OldPath      string
 	ActionType   ActionType
@@ -151,7 +151,7 @@ func localFileIdentity(device, inode uint64, birthTime int64, known bool) (synct
 	return synctree.FileIdentity{Device: device, Inode: inode, BirthTime: birthTime}, true
 }
 
-// WorkKey derives the domain identity of the work this persisted row records.
-func (row RetryWorkRow) WorkKey() RetryWorkKey {
-	return retryWorkKey(row.Item, row.Path, row.OldPath, row.ActionType)
+// Work is the work the row records.
+func (row RetryWorkRow) Work() RetryWork {
+	return RetryWork{Item: row.Item, Path: row.Path, OldPath: row.OldPath, ActionType: row.ActionType}
 }

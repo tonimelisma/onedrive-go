@@ -61,7 +61,7 @@ type engineFlow struct {
 	// superseded action leaves no retry row and no user-facing output, so an
 	// action that is superseded on every replan would otherwise stall
 	// silently (as a folder move did, on a churning folder eTag).
-	supersedeStreaks map[string]int
+	supersedeStreaks map[syncdomain.RetryWorkKey]int
 
 	// confirmedHeldDeletes is the held set a running watch's user confirmed
 	// (acceptHeldDeleteConfirmation), which the run's next plan releases and
@@ -183,9 +183,9 @@ func newEngineFlow(in *flowInputs) *engineFlow {
 		inspect:   noWatchInspector{},
 		runID:     in.runID,
 		sched:     syncsched.New(in.deps.now, in.deps.logger, in.ownerCheck),
-		retryWork: retryWork{rows: make(map[syncdomain.RetryWorkID]syncdomain.RetryWorkRow)},
+		retryWork: retryWork{rows: make(map[syncdomain.RetryWorkKey]syncdomain.RetryWorkRow)},
 
-		supersedeStreaks: make(map[string]int),
+		supersedeStreaks: make(map[syncdomain.RetryWorkKey]int),
 		stepBook:         syncexec.NewStepBook(&stepRecords{SyncStore: in.deps.store, driveID: in.cfg.driveID}),
 	}
 	return flow

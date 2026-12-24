@@ -150,9 +150,9 @@ const supersedeParkThreshold = supersedeStreakWarnThreshold
 // of per-action retry timing. The row is keyed by the action, so a replan that
 // plans something else prunes it and a success resolves it.
 func (flow *engineFlow) parkWedgedAction(ctx context.Context, r *syncdomain.ActionCompletion, current *syncdomain.TrackedAction) error {
-	work := syncdomain.RetryWorkKeyForCompletion(r)
+	work := syncdomain.RetryWorkForCompletion(r)
 	if current != nil {
-		work = syncdomain.RetryWorkKeyForAction(&current.Action)
+		work = syncdomain.RetryWorkForAction(&current.Action)
 	}
 	row, err := flow.retryWork.recordFailure(ctx, flow.deps.store, &syncdomain.RetryWorkFailure{Work: work}, durableRecheckRetryDelay)
 	if err != nil {
@@ -175,10 +175,6 @@ func (flow *engineFlow) parkWedgedAction(ctx context.Context, r *syncdomain.Acti
 // on between planning and execution and the replan absorbs it.
 const supersedeStreakWarnThreshold = 3
 
-func supersedeStreakKey(r *syncdomain.ActionCompletion) string {
-	return r.ActionType.String() + "\x00" + r.OldPath + "\x00" + r.Path
-}
-
 // recordSupersede logs every superseded completion at Debug and warns once
 // when the same action keeps being superseded, so a precondition that can
 // never hold is visible instead of a silent stall.
@@ -186,7 +182,7 @@ func (flow *engineFlow) recordSupersede(r *syncdomain.ActionCompletion) int {
 	if r == nil || flow.supersedeStreaks == nil {
 		return 0
 	}
-	key := supersedeStreakKey(r)
+	key := syncdomain.RetryWorkForCompletion(r).Key()
 	flow.supersedeStreaks[key]++
 	streak := flow.supersedeStreaks[key]
 
@@ -224,10 +220,6 @@ func (flow *engineFlow) recordSupersede(r *syncdomain.ActionCompletion) int {
 	return streak
 }
 
-func supersedeStreakKeyOf(action *syncdomain.Action) string {
-	return supersedeStreakKey(&syncdomain.ActionCompletion{ActionType: action.Type, OldPath: action.OldPath, Path: action.Path})
-}
-
 // pruneSupersedeStreaks forgets the streaks of actions a new plan no longer
 // contains, an empty plan included: a plan that dropped the action means its
 // supersedes were not consecutive, so it cannot be wedged.
@@ -235,10 +227,10 @@ func (flow *engineFlow) pruneSupersedeStreaks(plan *syncdomain.ActionPlan) {
 	if len(flow.supersedeStreaks) == 0 {
 		return
 	}
-	planned := map[string]bool{}
+	planned := map[syncdomain.RetryWorkKey]bool{}
 	for i := range plan.Actions {
 		action := &plan.Actions[i]
-		planned[supersedeStreakKeyOf(action)] = true
+		planned[syncdomain.RetryWorkForAction(action).Key()] = true
 	}
 	for key := range flow.supersedeStreaks {
 		if !planned[key] {
@@ -251,5 +243,5 @@ func (flow *engineFlow) clearSupersedeStreak(r *syncdomain.ActionCompletion) {
 	if r == nil || flow.supersedeStreaks == nil {
 		return
 	}
-	delete(flow.supersedeStreaks, supersedeStreakKey(r))
+	delete(flow.supersedeStreaks, syncdomain.RetryWorkForCompletion(r).Key())
 }

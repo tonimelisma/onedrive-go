@@ -324,12 +324,14 @@ func TestReconcileRuntimeState_PrunesRetryAndScopeState(t *testing.T) {
 	ctx := t.Context()
 
 	require.NoError(t, eng.baseline.UpsertRetryWorkForTest(ctx, &syncdomain.RetryWorkRow{
+		Item:         syncfixture.ItemAt("keep.txt"),
 		Path:         "keep.txt",
 		ActionType:   syncdomain.ActionUpload,
 		AttemptCount: 1,
 		NextRetryAt:  time.Unix(100, 0).UnixNano(),
 	}))
 	require.NoError(t, eng.baseline.UpsertRetryWorkForTest(ctx, &syncdomain.RetryWorkRow{
+		Item:         syncfixture.ItemAt("drop.txt"),
 		Path:         "drop.txt",
 		ActionType:   syncdomain.ActionDownload,
 		AttemptCount: 1,
@@ -346,6 +348,7 @@ func TestReconcileRuntimeState_PrunesRetryAndScopeState(t *testing.T) {
 		NextTrialAt:   time.Unix(260, 0),
 	}))
 	require.NoError(t, eng.baseline.UpsertRetryWorkForTest(ctx, &syncdomain.RetryWorkRow{
+		Item:         syncfixture.ItemAt("blocked.txt"),
 		Path:         "blocked.txt",
 		ActionType:   syncdomain.ActionRemoteDelete,
 		ScopeKey:     syncdomain.SKService(),
@@ -356,6 +359,7 @@ func TestReconcileRuntimeState_PrunesRetryAndScopeState(t *testing.T) {
 	err := flow.reconcileRuntimeState(ctx, &syncdomain.ActionPlan{
 		Actions: []syncdomain.Action{{
 			Type: syncdomain.ActionUpload,
+			Item: syncfixture.ItemAt("keep.txt"),
 			Path: "keep.txt",
 		}},
 	})

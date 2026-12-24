@@ -68,7 +68,7 @@ func (flow *engineFlow) applyAdmissionDecisions(
 		case syncsched.HoldForRetry:
 			flow.sched.Hold(ta, syncsched.HeldRetry, syncdomain.ScopeKey{}, decision.NextRetryAt)
 		case syncsched.HoldForScope:
-			if err := flow.persistHeldScopeDecision(ctx, ta, decision); err != nil {
+			if err := flow.persistHeldScopeDecision(ctx, decision); err != nil {
 				return dispatch, err
 			}
 			flow.sched.Hold(ta, syncsched.HeldScope, decision.ScopeKey, time.Time{})
@@ -89,33 +89,28 @@ func (flow *engineFlow) applyAdmissionScopeClear(
 	}
 
 	flow.deps.logger.Debug("the block scope an action was held under does not cover it; the action leaves the scope",
-		slog.String("path", decision.RetryWorkKey.Path),
-		slog.String("action_type", decision.RetryWorkKey.ActionType.String()),
+		slog.String("path", decision.RetryWork.Path),
+		slog.String("action_type", decision.RetryWork.ActionType.String()),
 		slog.String("scope_key", decision.ClearScopeKey.String()),
 	)
 
-	return flow.clearBlockedRetryWorkForScope(ctx, decision.RetryWorkKey, decision.ClearScopeKey)
+	return flow.clearBlockedRetryWorkForScope(ctx, decision.RetryWork, decision.ClearScopeKey)
 }
 
 func (flow *engineFlow) persistHeldScopeDecision(
 	ctx context.Context,
-	ta *syncdomain.TrackedAction,
 	decision *syncsched.Admission,
 ) error {
 	if decision == nil || decision.ScopeKey.IsZero() {
 		return nil
 	}
 
-	row, ok := flow.retryWork.row(decision.RetryWorkKey)
+	row, ok := flow.retryWork.row(decision.RetryWork.Key())
 	if ok && row.Blocked && row.ScopeKey == decision.ScopeKey {
 		return nil
 	}
 
-	work := decision.RetryWorkKey
-	if work == (syncdomain.RetryWorkKey{}) {
-		work = syncdomain.RetryWorkKeyForAction(&ta.Action)
-	}
-	if err := flow.persistBlockedRetryWork(ctx, work, decision.ScopeKey); err != nil {
+	if err := flow.persistBlockedRetryWork(ctx, decision.RetryWork, decision.ScopeKey); err != nil {
 		return err
 	}
 	if !ok || !row.Blocked || row.ScopeKey.IsZero() || row.ScopeKey == decision.ScopeKey {

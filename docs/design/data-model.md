@@ -164,8 +164,9 @@ latest runtime-owned actionable set:
 - retry timing: `attempt_count`, `next_retry_at`
 
 An item has one row for a kind of action, so a file whose folder is renamed
-keeps its attempts and its backoff. Work that names no item (`item` 0) is told
-apart by its paths. Each plan prunes the rows it no longer has an action for.
+keeps its attempts and its backoff. The store
+refuses work that names no item. Each plan prunes the rows it no longer has an
+action for.
 
 ## `block_scopes`
 

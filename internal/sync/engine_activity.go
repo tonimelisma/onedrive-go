@@ -155,7 +155,7 @@ func (e *Engine) activitySaysConditionStarts(
 // in between, starts it again. Read before the failure is recorded, the
 // activity feed and the log line of the failure read one answer.
 func (flow *engineFlow) conditionStartsWith(decision *syncdomain.ResultDecision, r *syncdomain.ActionCompletion) bool {
-	row, held := flow.retryWork.row(syncdomain.RetryWorkKeyForCompletion(r))
+	row, held := flow.retryWork.row(syncdomain.RetryWorkForCompletion(r).Key())
 	return !held || row.Blocked || row.ConditionType != decision.ConditionType
 }
 

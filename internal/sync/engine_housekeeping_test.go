@@ -602,8 +602,10 @@ func TestHousekeeping_AWatchDropsThePartialOfADownloadNoLongerDue(t *testing.T) 
 	eng.upkeep.afterReplan(t.Context())
 	require.Len(t, partialsIn("docs"), 1, "the download is still due")
 
-	_, found, err := eng.baseline.ResolveRetryWork(t.Context(),
-		syncfixture.TestRetryWorkKey("docs/film.mp4", "", syncdomain.ActionDownload))
+	due := listRetryWorkForTest(t, eng.baseline, t.Context())
+	require.Len(t, due, 1)
+	assert.Equal(t, "docs/film.mp4", due[0].Path)
+	_, found, err := eng.baseline.ResolveRetryWork(t.Context(), due[0].Work())
 	require.NoError(t, err)
 	require.True(t, found)
 	require.NoError(t, os.Rename(filepath.Join(syncRoot, "docs"), filepath.Join(syncRoot, "papers")))

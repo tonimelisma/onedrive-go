@@ -1768,7 +1768,7 @@ is the stop's bound and so ends no later
 | clearing the intent of a create that succeeded | `executor_transfer.go` `clearPendingCreateIntent` | `OutcomeCommitTimeout`, or the outer deadline inside a detached caller |
 | dropping the record of a placeholder the cleanup removed | `executor_transfer.go` `forgetRemovedPlaceholder` | `OutcomeCommitTimeout`, or the outer deadline inside a detached caller |
 | restoring the baseline rows a failed release forgot | `engine_shortcut_release.go` `restoreForgottenRows` | one `OutcomeCommitTimeout` for every row, or the outer deadline inside a detached caller |
-| clearing a succeeded action's retry work | `engine_retry_trial.go` `clearRetryWorkOnActionSuccess` | `OutcomeCommitTimeout` |
+| clearing a succeeded action's retry work | `engine_retry_trial.go` `clearRetryWorkOnSuccess` | `OutcomeCommitTimeout` |
 | a local snapshot observed before a shutdown | `engine_watch_local_observation.go` `applyLocalSnapshot` | the stop's one deadline (`runStoppedStoreAccess`, `stopDeadline`) |
 | persisted-invariant checks (tests and debug only) | `engine_runtime_invariants.go` | `OutcomeCommitTimeout` |
 | the records of the completions a stopping run drains | `engine_runtime_shutdown.go` `processShutdownCompletion` | one `OutcomeCommitTimeout` for the whole drain, measured from the cancel (`stopDrain`) |

@@ -69,8 +69,7 @@ func TestFault_RetryWorkPruneThatFailsMidwayDeletesNothing(t *testing.T) {
 		require.NoError(t, store.UpsertRetryWorkForTest(ctx, syncfixture.TestDelayedRetryWorkRow(path, "", syncdomain.ActionUpload, 1, 1)))
 	}
 
-	where, _ := whereRetryWork(syncfixture.TestRetryWorkKey("a.txt", "", syncdomain.ActionUpload))
-	fault.ArmAfter(`DELETE FROM retry_work`+where, 1, syncfixture.ErrInjectedFault)
+	fault.ArmAfter(`DELETE FROM retry_work`+sqlWhereRetryWork, 1, syncfixture.ErrInjectedFault)
 	_, err := store.PruneRetryWorkToCurrentActions(ctx, nil)
 	require.ErrorIs(t, err, syncfixture.ErrInjectedFault)
 	require.Equal(t, 1, fault.Fired(), "the second delete failed")

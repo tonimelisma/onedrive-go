@@ -119,10 +119,10 @@ func TestRunOnce_ABlockedRowWhoseScopeIsGoneIsReleasedAtStartup(t *testing.T) {
 	eng, syncRoot := newTestEngine(t, remote.client(t))
 	syncfixture.WriteLocalFile(t, syncRoot, "stuck.txt", "content")
 	_, err := eng.baseline.RecordBlockedRetryWork(t.Context(),
-		syncdomain.RetryWorkKey{Path: "stuck.txt", ActionType: syncdomain.ActionUpload}, syncdomain.SKQuotaOwn(), nil)
+		syncdomain.RetryWork{Item: syncfixture.ItemAt("stuck.txt"), Path: "stuck.txt", ActionType: syncdomain.ActionUpload}, syncdomain.SKQuotaOwn(), nil)
 	require.Error(t, err, "the database refuses a blocked row whose scope row is missing")
 	_, err = eng.baseline.RecordBlockedRetryWork(t.Context(),
-		syncdomain.RetryWorkKey{Path: "stuck.txt", ActionType: syncdomain.ActionUpload}, syncdomain.SKPermLocalRead("gone"), nil)
+		syncdomain.RetryWork{Item: syncfixture.ItemAt("stuck.txt"), Path: "stuck.txt", ActionType: syncdomain.ActionUpload}, syncdomain.SKPermLocalRead("gone"), nil)
 	require.NoError(t, err)
 
 	report, err := eng.RunOnce(t.Context(), syncdomain.SyncUploadOnly, RunOptions{})

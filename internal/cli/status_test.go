@@ -1043,49 +1043,56 @@ func TestQuerySyncState_RemoteDriftAndConditions(t *testing.T) {
 	require.NoError(t, store.CommitObservation(ctx, seen, "", testDriveID))
 
 	_, err = store.RecordRetryWorkFailure(ctx, &syncdomain.RetryWorkFailure{
-		Work: syncdomain.RetryWorkKey{
+		Work: syncdomain.RetryWork{
+			Item:       1,
 			Path:       "/x.txt",
 			ActionType: syncdomain.ActionUpload,
 		},
 	}, func(int) time.Duration { return 0 })
 	require.NoError(t, err)
 	_, err = store.RecordRetryWorkFailure(ctx, &syncdomain.RetryWorkFailure{
-		Work: syncdomain.RetryWorkKey{
+		Work: syncdomain.RetryWork{
+			Item:       1,
 			Path:       "/x.txt",
 			ActionType: syncdomain.ActionUpload,
 		},
 	}, func(int) time.Duration { return 0 })
 	require.NoError(t, err)
 	_, err = store.RecordRetryWorkFailure(ctx, &syncdomain.RetryWorkFailure{
-		Work: syncdomain.RetryWorkKey{
+		Work: syncdomain.RetryWork{
+			Item:       1,
 			Path:       "/x.txt",
 			ActionType: syncdomain.ActionUpload,
 		},
 	}, func(int) time.Duration { return 0 })
 	require.NoError(t, err)
 	_, err = store.RecordRetryWorkFailure(ctx, &syncdomain.RetryWorkFailure{
-		Work: syncdomain.RetryWorkKey{
+		Work: syncdomain.RetryWork{
+			Item:       2,
 			Path:       "/y.txt",
 			ActionType: syncdomain.ActionUpload,
 		},
 	}, func(int) time.Duration { return 0 })
 	require.NoError(t, err)
 	_, err = store.RecordRetryWorkFailure(ctx, &syncdomain.RetryWorkFailure{
-		Work: syncdomain.RetryWorkKey{
+		Work: syncdomain.RetryWork{
+			Item:       2,
 			Path:       "/y.txt",
 			ActionType: syncdomain.ActionUpload,
 		},
 	}, func(int) time.Duration { return 0 })
 	require.NoError(t, err)
 	_, err = store.RecordRetryWorkFailure(ctx, &syncdomain.RetryWorkFailure{
-		Work: syncdomain.RetryWorkKey{
+		Work: syncdomain.RetryWork{
+			Item:       2,
 			Path:       "/y.txt",
 			ActionType: syncdomain.ActionUpload,
 		},
 	}, func(int) time.Duration { return 0 })
 	require.NoError(t, err)
 	_, err = store.RecordRetryWorkFailure(ctx, &syncdomain.RetryWorkFailure{
-		Work: syncdomain.RetryWorkKey{
+		Work: syncdomain.RetryWork{
+			Item:       2,
 			Path:       "/y.txt",
 			ActionType: syncdomain.ActionUpload,
 		},
@@ -1131,12 +1138,14 @@ func TestQuerySyncState_CountsAuthAndRemoteBlockedScopesAsConditions(t *testing.
 		TrialInterval: time.Minute,
 		NextTrialAt:   time.Unix(0, 0).UTC().Add(time.Minute),
 	}))
-	_, err = store.RecordBlockedRetryWork(ctx, syncdomain.RetryWorkKey{
+	_, err = store.RecordBlockedRetryWork(ctx, syncdomain.RetryWork{
+		Item:       3,
 		Path:       "/blocked/a.txt",
 		ActionType: syncdomain.ActionUpload,
 	}, scopeKey, nil)
 	require.NoError(t, err)
-	_, err = store.RecordBlockedRetryWork(ctx, syncdomain.RetryWorkKey{
+	_, err = store.RecordBlockedRetryWork(ctx, syncdomain.RetryWork{
+		Item:       4,
 		Path:       "/blocked/b.txt",
 		ActionType: syncdomain.ActionUpload,
 	}, scopeKey, nil)
@@ -1219,12 +1228,14 @@ func TestQuerySyncState_PreservesConditionScopeContext(t *testing.T) {
 		TrialInterval: time.Minute,
 		NextTrialAt:   time.Unix(0, 0).UTC().Add(time.Minute),
 	}))
-	_, err = store.RecordBlockedRetryWork(ctx, syncdomain.RetryWorkKey{
+	_, err = store.RecordBlockedRetryWork(ctx, syncdomain.RetryWork{
+		Item:       3,
 		Path:       "/blocked/a.txt",
 		ActionType: syncdomain.ActionUpload,
 	}, scopeKey, nil)
 	require.NoError(t, err)
-	_, err = store.RecordBlockedRetryWork(ctx, syncdomain.RetryWorkKey{
+	_, err = store.RecordBlockedRetryWork(ctx, syncdomain.RetryWork{
+		Item:       4,
 		Path:       "/blocked/b.txt",
 		ActionType: syncdomain.ActionUpload,
 	}, scopeKey, nil)

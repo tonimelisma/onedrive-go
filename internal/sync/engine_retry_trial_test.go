@@ -20,6 +20,7 @@ func TestReleaseDueHeldRetriesNow_ReleasesHeldRetryEntriesOnly(t *testing.T) {
 	rt := testWatchRuntime(t, eng)
 	ta := rt.sched.Track(&syncdomain.Action{
 		Type: syncdomain.ActionUpload,
+		Item: syncfixture.ItemAt("retry.txt"),
 		Path: "retry.txt",
 		View: &syncdomain.PathView{Path: "retry.txt"},
 	}, 1)
@@ -43,6 +44,7 @@ func TestReleaseDueHeldRetriesNow_DoesNotConsultDurableRetryRowsWithoutHeldRunti
 	now := eng.nowFunc()
 
 	require.NoError(t, eng.baseline.UpsertRetryWorkForTest(t.Context(), &syncdomain.RetryWorkRow{
+		Item:         syncfixture.ItemAt("retry.txt"),
 		Path:         "retry.txt",
 		ActionType:   syncdomain.ActionUpload,
 		AttemptCount: 1,
@@ -74,11 +76,13 @@ func TestReleaseDueHeldTrialsNow_ReleasesFirstHeldScopeCandidateAsTrial(t *testi
 
 	first := rt.sched.Track(&syncdomain.Action{
 		Type: syncdomain.ActionUpload,
+		Item: syncfixture.ItemAt("first.txt"),
 		Path: "first.txt",
 		View: &syncdomain.PathView{Path: "first.txt"},
 	}, 1)
 	second := rt.sched.Track(&syncdomain.Action{
 		Type: syncdomain.ActionDownload,
+		Item: syncfixture.ItemAt("second.txt"),
 		Path: "second.txt",
 		View: &syncdomain.PathView{Path: "second.txt"},
 	}, 2)
@@ -96,7 +100,7 @@ func TestReleaseDueHeldTrialsNow_ReleasesFirstHeldScopeCandidateAsTrial(t *testi
 	assert.Equal(t, scopeKey, outbox[0].TrialScopeKey)
 
 	require.Equal(t, 1, rt.sched.HeldCount())
-	assert.True(t, rt.sched.IsHeldForTest(syncdomain.RetryWorkKeyForAction(&second.Action)))
+	assert.True(t, rt.sched.IsHeldForTest(syncdomain.RetryWorkForAction(&second.Action).Key()))
 }
 
 // Validates: R-2.10.5
@@ -132,7 +136,7 @@ func TestReleaseDueHeldTrialsNow_DoesNotConsultDurableBlockedRetryRowsWithoutHel
 		NextTrialAt:   eng.nowFunc().Add(-time.Second),
 		TrialInterval: 10 * time.Second,
 	})
-	_, err := eng.baseline.RecordBlockedRetryWork(t.Context(), syncfixture.TestRetryWorkKey("blocked.txt", "", syncdomain.ActionUpload), scopeKey, nil)
+	_, err := eng.baseline.RecordBlockedRetryWork(t.Context(), syncfixture.TestRetryWork("blocked.txt", "", syncdomain.ActionUpload), scopeKey, nil)
 	require.NoError(t, err)
 
 	outbox, err := rt.releaseDueHeldWork(t.Context(), true)
@@ -154,13 +158,15 @@ func TestClearRetryWorkOnSuccess_RemovesResolvedRetryRow(t *testing.T) {
 	now := eng.nowFunc().UnixNano()
 
 	require.NoError(t, eng.baseline.UpsertRetryWorkForTest(t.Context(), &syncdomain.RetryWorkRow{
+		Item:         syncfixture.ItemAt("done.txt"),
 		Path:         "done.txt",
 		ActionType:   syncdomain.ActionUpload,
 		AttemptCount: 2,
 		NextRetryAt:  now,
 	}))
 
-	require.NoError(t, flow.clearRetryWorkOnSuccess(t.Context(), &syncdomain.ActionCompletion{
+	require.NoError(t, flow.clearRetryWorkOnSuccess(t.Context(), syncdomain.RetryWork{
+		Item:       syncfixture.ItemAt("done.txt"),
 		Path:       "done.txt",
 		ActionType: syncdomain.ActionUpload,
 	}))
@@ -181,13 +187,14 @@ func TestClearRetryWorkOnSuccess_StoreFailureIsReturned(t *testing.T) {
 		observation: observation{deps: runtimeDeps{store: closedTestStore(t), logger: syncfixture.TestLogger(t)}},
 	}
 
-	err := flow.clearRetryWorkOnSuccess(t.Context(), &syncdomain.ActionCompletion{
+	err := flow.clearRetryWorkOnSuccess(t.Context(), syncdomain.RetryWork{
+		Item:       syncfixture.ItemAt("done.txt"),
 		Path:       "done.txt",
 		ActionType: syncdomain.ActionUpload,
 	})
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "clear retry work after success")
 
-	err = flow.clearRetryWorkOnActionSuccess(t.Context(), &syncdomain.Action{Path: "done.txt", Type: syncdomain.ActionUpload})
+	err = flow.clearRetryWorkOnSuccess(t.Context(), syncdomain.RetryWorkForAction(&syncdomain.Action{Item: syncfixture.ItemAt("done.txt"), Path: "done.txt", Type: syncdomain.ActionUpload}))
 	require.Error(t, err)
 }

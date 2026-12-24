@@ -39,25 +39,13 @@ func (rt *watchRuntime) releaseDueHeldWork(
 	return dispatch, nil
 }
 
-// clearRetryWorkOnSuccess removes the retry_work row for a successfully
-// completed action. The engine owns retry_work and observation-issue lifecycle;
+// clearRetryWorkOnSuccess removes the retry_work row of successfully
+// completed work. The engine owns retry_work and observation-issue lifecycle;
 // SyncStore.CommitStep handles only the items. A store
 // failure is returned like any other store write failure in the completion
 // path: left behind, the row keeps `status` listing a file that just synced
 // as retrying and schedules a redundant retry.
-func (flow *engineFlow) clearRetryWorkOnSuccess(ctx context.Context, r *syncdomain.ActionCompletion) error {
-	if r == nil {
-		return nil
-	}
-
-	return flow.clearRetryWorkOnActionSuccess(ctx, &syncdomain.Action{
-		Path:    r.Path,
-		OldPath: r.OldPath,
-		Type:    r.ActionType,
-	})
-}
-
-func (flow *engineFlow) clearRetryWorkOnActionSuccess(ctx context.Context, action *syncdomain.Action) error {
+func (flow *engineFlow) clearRetryWorkOnSuccess(ctx context.Context, work syncdomain.RetryWork) error {
 	// The action has already succeeded, so recording that is bookkeeping of
 	// a finished effect: like the outcome commit it runs detached from
 	// cancellation, or a shutdown that lands between the effect and this
@@ -68,7 +56,7 @@ func (flow *engineFlow) clearRetryWorkOnActionSuccess(ctx context.Context, actio
 	if err := syncexec.RunDetachedStoreAccess(ctx, syncdomain.OutcomeCommitTimeout, func(clearCtx context.Context) error {
 		return flow.resolveRetryWorkAndLogResolution(
 			clearCtx,
-			syncdomain.RetryWorkKeyForAction(action),
+			work,
 			retryResolutionSourceActionSuccess,
 		)
 	}); err != nil {
@@ -84,7 +72,7 @@ func (flow *engineFlow) clearRetryWorkOnSuperseded(
 	if current != nil {
 		return flow.resolveRetryWorkAndLogResolution(
 			ctx,
-			syncdomain.RetryWorkKeyForAction(&current.Action),
+			syncdomain.RetryWorkForAction(&current.Action),
 			retryResolutionSourceActionSuperseded,
 		)
 	}
@@ -94,14 +82,14 @@ func (flow *engineFlow) clearRetryWorkOnSuperseded(
 
 	return flow.resolveRetryWorkAndLogResolution(
 		ctx,
-		syncdomain.RetryWorkKeyForCompletion(r),
+		syncdomain.RetryWorkForCompletion(r),
 		retryResolutionSourceActionSuperseded,
 	)
 }
 
 func (flow *engineFlow) resolveRetryWorkAndLogResolution(
 	ctx context.Context,
-	work syncdomain.RetryWorkKey,
+	work syncdomain.RetryWork,
 	resolutionSource string,
 ) error {
 	row, found, err := flow.retryWork.resolve(ctx, flow.deps.store, work)
@@ -109,7 +97,7 @@ func (flow *engineFlow) resolveRetryWorkAndLogResolution(
 		return err
 	}
 	// The work succeeded: whatever the store had, nothing holds it any more.
-	flow.sched.Release(work)
+	flow.sched.Release(work.Key())
 	if !found || row == nil {
 		return nil
 	}

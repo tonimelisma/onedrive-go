@@ -21,11 +21,11 @@ func TestUpsertRetryWorkAndPruneToCurrentActions(t *testing.T) {
 	require.NoError(t, store.UpsertRetryWorkForTest(ctx, syncfixture.TestDelayedRetryWorkRow("keep.txt", "", syncdomain.ActionUpload, 2, 10)))
 	require.NoError(t, store.UpsertRetryWorkForTest(ctx, syncfixture.TestDelayedRetryWorkRow("drop.txt", "", syncdomain.ActionDownload, 1, 20)))
 
-	pruned, err := store.PruneRetryWorkToCurrentActions(ctx, []syncdomain.RetryWorkKey{
-		{Path: "keep.txt", ActionType: syncdomain.ActionUpload},
+	pruned, err := store.PruneRetryWorkToCurrentActions(ctx, []syncdomain.RetryWork{
+		{Item: syncfixture.ItemAt("keep.txt"), Path: "keep.txt", ActionType: syncdomain.ActionUpload},
 	})
 	require.NoError(t, err)
-	assert.Equal(t, []syncdomain.RetryWorkKey{{Path: "drop.txt", ActionType: syncdomain.ActionDownload}}, pruned,
+	assert.Equal(t, []syncdomain.RetryWork{{Item: syncfixture.ItemAt("drop.txt"), Path: "drop.txt", ActionType: syncdomain.ActionDownload}}, pruned,
 		"the prune names the work it deleted")
 
 	rows, err := store.ListRetryWork(ctx)
@@ -35,26 +35,33 @@ func TestUpsertRetryWorkAndPruneToCurrentActions(t *testing.T) {
 	assert.Equal(t, syncdomain.ActionUpload, rows[0].ActionType)
 }
 
+// Two items on their way to one name are two pieces of work: the prune keeps
+// the one the plan still has.
+//
 // Validates: R-2.10.33
-func TestRetryWorkPruneDistinguishesOldPathSemanticWork(t *testing.T) {
+func TestRetryWorkPrune_KeepsTheItemTheOtherOneSharesItsNameWith(t *testing.T) {
 	t.Parallel()
 
 	store := newTestStore(t)
 	ctx := t.Context()
 
-	require.NoError(t, store.UpsertRetryWorkForTest(ctx, syncfixture.TestDelayedRetryWorkRow("dest.txt", "src-a.txt", syncdomain.ActionRemoteMove, 1, 1)))
-	require.NoError(t, store.UpsertRetryWorkForTest(ctx, syncfixture.TestDelayedRetryWorkRow("dest.txt", "src-b.txt", syncdomain.ActionRemoteMove, 1, 1)))
+	move := func(item int64, from string) *syncdomain.RetryWorkRow {
+		row := syncfixture.TestDelayedRetryWorkRow("dest.txt", from, syncdomain.ActionRemoteMove, 1, 1)
+		row.Item = item
 
-	_, err := store.PruneRetryWorkToCurrentActions(ctx, []syncdomain.RetryWorkKey{
-		{Path: "dest.txt", OldPath: "src-b.txt", ActionType: syncdomain.ActionRemoteMove},
-	})
+		return row
+	}
+	require.NoError(t, store.UpsertRetryWorkForTest(ctx, move(1, "src-a.txt")))
+	kept := move(2, "src-b.txt")
+	require.NoError(t, store.UpsertRetryWorkForTest(ctx, kept))
+
+	pruned, err := store.PruneRetryWorkToCurrentActions(ctx, []syncdomain.RetryWork{kept.Work()})
 	require.NoError(t, err)
+	assert.Equal(t, []syncdomain.RetryWork{move(1, "src-a.txt").Work()}, pruned)
 
 	rows, err := store.ListRetryWork(ctx)
 	require.NoError(t, err)
-	require.Len(t, rows, 1)
-	assert.Equal(t, "dest.txt", rows[0].Path)
-	assert.Equal(t, "src-b.txt", rows[0].OldPath)
+	assert.Equal(t, []syncdomain.RetryWorkRow{*kept}, rows)
 }
 
 // Validates: R-2.10.33
@@ -121,13 +128,14 @@ func TestRetryWorkScopeReadyAndDeleteHelpers(t *testing.T) {
 	require.NoError(t, store.UpsertRetryWorkForTest(ctx, testBlockedRetryWorkRow("blocked-a.txt", "", syncdomain.ActionRemoteDelete, syncdomain.SKService(), 2)))
 	require.NoError(t, store.UpsertRetryWorkForTest(ctx, testBlockedRetryWorkRow("blocked-b.txt", "", syncdomain.ActionRemoteDelete, syncdomain.SKService(), 3)))
 
-	require.NoError(t, deleteRetryWorkByWorkTx(ctx, store.db, syncdomain.RetryWorkKey{
+	require.NoError(t, deleteRetryWorkByWorkTx(ctx, store.db, syncdomain.RetryWork{
+		Item:       syncfixture.ItemAt("delete-me.txt"),
 		Path:       "delete-me.txt",
 		ActionType: syncdomain.ActionUpload,
 	}))
-	released, err := markRetryWorkReadyTx(ctx, store.db, syncdomain.SKService().String(), []syncdomain.RetryWorkKey{
-		{Path: "blocked-a.txt", ActionType: syncdomain.ActionRemoteDelete},
-		{Path: "not-blocked.txt", ActionType: syncdomain.ActionUpload},
+	released, err := markRetryWorkReadyTx(ctx, store.db, syncdomain.SKService().String(), []syncdomain.RetryWork{
+		{Item: syncfixture.ItemAt("blocked-a.txt"), Path: "blocked-a.txt", ActionType: syncdomain.ActionRemoteDelete},
+		{Item: syncfixture.ItemAt("not-blocked.txt"), Path: "not-blocked.txt", ActionType: syncdomain.ActionUpload},
 	}, now)
 	require.NoError(t, err)
 	require.Len(t, released, 1, "only the row blocked under the scope is released and returned")
@@ -151,7 +159,7 @@ func TestRetryWorkScopeReadyAndDeleteHelpers(t *testing.T) {
 
 	deleted, err := deleteBlockedRetryWorkByScopeTx(ctx, store.db, syncdomain.SKService().String())
 	require.NoError(t, err)
-	assert.Equal(t, []syncdomain.RetryWorkKey{{Path: "blocked-b.txt", ActionType: syncdomain.ActionRemoteDelete}}, deleted,
+	assert.Equal(t, []syncdomain.RetryWork{{Item: syncfixture.ItemAt("blocked-b.txt"), Path: "blocked-b.txt", ActionType: syncdomain.ActionRemoteDelete}}, deleted,
 		"only the row still blocked under the scope is deleted")
 
 	rows, err = store.ListRetryWork(ctx)
@@ -189,7 +197,7 @@ func TestRecordRetryWorkFailure_RejectsInvalidInput(t *testing.T) {
 	assert.Contains(t, err.Error(), "invalid action type")
 
 	err = func() error {
-		_, recordErr := store.RecordBlockedRetryWork(ctx, syncfixture.TestRetryWorkKey("blocked-without-scope.txt", "", syncdomain.ActionUpload), syncdomain.ScopeKey{}, nil)
+		_, recordErr := store.RecordBlockedRetryWork(ctx, syncfixture.TestRetryWork("blocked-without-scope.txt", "", syncdomain.ActionUpload), syncdomain.ScopeKey{}, nil)
 		return recordErr
 	}()
 	require.Error(t, err)
@@ -209,7 +217,7 @@ func TestRecordRetryWorkFailure_PopulatesRetryAndBlockedRows(t *testing.T) {
 	require.NoError(t, err)
 
 	seedBlockScopeForTest(t, store, syncdomain.SKService())
-	_, err = store.RecordBlockedRetryWork(ctx, syncfixture.TestRetryWorkKey("blocked.txt", "", syncdomain.ActionRemoteDelete), syncdomain.SKService(), nil)
+	_, err = store.RecordBlockedRetryWork(ctx, syncfixture.TestRetryWork("blocked.txt", "", syncdomain.ActionRemoteDelete), syncdomain.SKService(), nil)
 	require.NoError(t, err)
 
 	rows, err := store.ListRetryWork(ctx)
@@ -254,20 +262,22 @@ func TestClearBlockedRetryWork_RemovesOnlyMatchingScopedWork(t *testing.T) {
 	ctx := t.Context()
 
 	seedBlockScopeForTest(t, store, syncdomain.SKService())
-	_, err := store.RecordBlockedRetryWork(ctx, syncfixture.TestRetryWorkKey("blocked.txt", "", syncdomain.ActionUpload), syncdomain.SKService(), nil)
+	_, err := store.RecordBlockedRetryWork(ctx, syncfixture.TestRetryWork("blocked.txt", "", syncdomain.ActionUpload), syncdomain.SKService(), nil)
 	require.NoError(t, err)
 
 	other := syncfixture.TestRetryWorkRow("blocked.txt", "old.txt", syncdomain.ActionRemoteMove)
 	other = *testBlockedRetryWorkRow(other.Path, other.OldPath, other.ActionType, syncdomain.SKService(), 2)
 	require.NoError(t, store.UpsertRetryWorkForTest(ctx, &other))
 
-	cleared, err := store.ClearBlockedRetryWork(ctx, syncdomain.RetryWorkKey{
+	cleared, err := store.ClearBlockedRetryWork(ctx, syncdomain.RetryWork{
+		Item:       syncfixture.ItemAt("blocked.txt"),
 		Path:       "blocked.txt",
 		ActionType: syncdomain.ActionUpload,
 	}, syncdomain.SKService())
 	require.NoError(t, err)
 	assert.True(t, cleared, "the blocked row was cleared")
-	cleared, err = store.ClearBlockedRetryWork(ctx, syncdomain.RetryWorkKey{
+	cleared, err = store.ClearBlockedRetryWork(ctx, syncdomain.RetryWork{
+		Item:       syncfixture.ItemAt("blocked.txt"),
 		Path:       "blocked.txt",
 		ActionType: syncdomain.ActionUpload,
 	}, syncdomain.SKService())
@@ -292,7 +302,8 @@ func TestResolveRetryWork_ReturnsAndDeletesMatchingWork(t *testing.T) {
 	_, err := store.RecordRetryWorkFailure(ctx, syncfixture.TestRetryWorkFailure("docs/report.txt", "", syncdomain.ActionUpload), func(int) time.Duration { return time.Minute })
 	require.NoError(t, err)
 
-	row, found, err := store.ResolveRetryWork(ctx, syncdomain.RetryWorkKey{
+	row, found, err := store.ResolveRetryWork(ctx, syncdomain.RetryWork{
+		Item:       syncfixture.ItemAt("docs/report.txt"),
 		Path:       "docs/report.txt",
 		ActionType: syncdomain.ActionUpload,
 	})
@@ -322,7 +333,8 @@ func TestResolveRetryWork_PreservesUnrelatedRetryWorkOnSamePath(t *testing.T) {
 	other = *syncfixture.TestDelayedRetryWorkRow(other.Path, other.OldPath, other.ActionType, 2, time.Now().Add(time.Minute).UnixNano())
 	require.NoError(t, store.UpsertRetryWorkForTest(ctx, &other))
 
-	_, found, err := store.ResolveRetryWork(ctx, syncdomain.RetryWorkKey{
+	_, found, err := store.ResolveRetryWork(ctx, syncdomain.RetryWork{
+		Item:       syncfixture.ItemAt("docs/report.txt"),
 		Path:       "docs/report.txt",
 		ActionType: syncdomain.ActionUpload,
 	})
@@ -346,7 +358,8 @@ func TestResolveRetryWork_DeletesRetryWorkWithoutIssueRow(t *testing.T) {
 	row = *syncfixture.TestDelayedRetryWorkRow(row.Path, row.OldPath, row.ActionType, 3, time.Now().Add(time.Minute).UnixNano())
 	require.NoError(t, store.UpsertRetryWorkForTest(ctx, &row))
 
-	resolved, found, err := store.ResolveRetryWork(ctx, syncdomain.RetryWorkKey{
+	resolved, found, err := store.ResolveRetryWork(ctx, syncdomain.RetryWork{
+		Item:       syncfixture.ItemAt("docs/report.txt"),
 		Path:       "docs/report.txt",
 		OldPath:    "old.txt",
 		ActionType: syncdomain.ActionRemoteMove,
@@ -413,4 +426,29 @@ func TestUpsertRetryWork_RefusesAConditionTypeNoMemberHas(t *testing.T) {
 	rows, err := store.ListRetryWork(ctx)
 	require.NoError(t, err)
 	assert.Empty(t, rows)
+}
+
+// Work is an item's: the store records no failure and no block of work that
+// names none, and says which work it was.
+//
+// Validates: R-2.10.33
+func TestRetryWork_WorkOfNoItemIsRefused(t *testing.T) {
+	t.Parallel()
+
+	store := newTestStore(t)
+	ctx := t.Context()
+	work := syncdomain.RetryWork{Path: "nobody.txt", ActionType: syncdomain.ActionUpload}
+
+	_, err := store.RecordRetryWorkFailure(ctx, &syncdomain.RetryWorkFailure{Work: work}, func(int) time.Duration { return time.Minute })
+	require.ErrorContains(t, err, "nobody.txt: the work names no item")
+	_, err = store.RecordBlockedRetryWork(ctx, work, syncdomain.SKService(),
+		syncfixture.TestBlockScope(syncdomain.SKService(), time.Minute, time.Unix(160, 0)))
+	require.ErrorContains(t, err, "nobody.txt: the work names no item")
+
+	rows, err := store.ListRetryWork(ctx)
+	require.NoError(t, err)
+	assert.Empty(t, rows)
+	blocks, err := store.ListBlockScopes(ctx)
+	require.NoError(t, err)
+	assert.Empty(t, blocks, "the scope it would have started goes with it")
 }

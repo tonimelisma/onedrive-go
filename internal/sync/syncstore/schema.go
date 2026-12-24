@@ -95,10 +95,9 @@ CREATE TABLE local_state (
     local_has_identity INTEGER NOT NULL DEFAULT 0 CHECK(local_has_identity IN (0, 1))
 );
 
--- path and old_path are where the work was at its last attempt or plan. Work
--- that names no item is told apart by them.
+-- path and old_path are where the work was at its last attempt or plan.
 CREATE TABLE retry_work (
-    item              INTEGER NOT NULL DEFAULT 0,
+    item              INTEGER NOT NULL CHECK(item > 0),
     action_type       TEXT    NOT NULL,
     path              TEXT    NOT NULL CHECK(path <> ''),
     old_path          TEXT    NOT NULL DEFAULT '',
@@ -110,10 +109,9 @@ CREATE TABLE retry_work (
     blocked_scope_key TEXT    REFERENCES block_scopes(scope_key),
     CHECK(blocked = 0 OR scope_key <> ''),
     CHECK((blocked = 1) = (next_retry_at = 0)),
+    PRIMARY KEY (item, action_type),
     CHECK(blocked_scope_key IS NULL OR (blocked = 1 AND blocked_scope_key = scope_key))
 );
-CREATE UNIQUE INDEX idx_retry_work_item ON retry_work(item, action_type) WHERE item <> 0;
-CREATE UNIQUE INDEX idx_retry_work_place ON retry_work(path, old_path, action_type) WHERE item = 0;
 CREATE INDEX idx_retry_work_scope_key ON retry_work(scope_key);
 CREATE INDEX idx_retry_work_blocked_scope_key ON retry_work(blocked_scope_key);
 CREATE INDEX idx_retry_work_blocked ON retry_work(blocked);
