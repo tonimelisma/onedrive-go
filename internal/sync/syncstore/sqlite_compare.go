@@ -285,9 +285,32 @@ remote_move_targets AS (
 		source_path
 	FROM remote_move_sources
 ),
+-- Where a synced item that left its baseline path here stands now, by
+-- filesystem identity alone: a folder swapped with another, or renamed on both
+-- sides, is still the folder it was, whatever holds its old or new name. One
+-- found at two names is neither.
+local_places AS MATERIALIZED (
+	SELECT CAST(b.path AS TEXT) AS baseline_path, CAST(MIN(l.path) AS TEXT) AS local_path
+	FROM baseline b
+	JOIN local_state l
+		ON l.path <> b.path
+		AND COALESCE(l.item_type, '') = COALESCE(b.item_type, '')
+		AND l.local_has_identity = 1
+		AND b.local_has_identity = 1
+		AND ` + sqlSameLocalEntryL + `
+	WHERE NOT EXISTS (
+			SELECT 1 FROM local_state src
+			WHERE src.path = b.path
+				AND src.local_has_identity = 1
+				AND ` + sqlSameLocalEntrySrc + `
+		)
+	GROUP BY b.path
+	HAVING COUNT(*) = 1
+),
 -- An item deleted locally that OneDrive only carried along with a moved
 -- ancestor: relative to that ancestor it sits where the baseline has it. The
--- ancestor is still local, so its local move re-paths the baseline row and
+-- ancestor is still local, at its synced path or at another the user moved it
+-- to, so the pass that settles its name re-paths the baseline row and
 -- the next pass plans the delete like any other. Until then neither path is
 -- a fact of its own: the remote one is not a new file to download (that
 -- undid the user's delete) and the baseline one is not gone from both sides.
@@ -303,9 +326,14 @@ followed_ancestor_deletes AS (
 	JOIN remote_state r ON r.item_id = b.item_id AND r.path <> b.path
 	WHERE r.path = ra.path || substr(b.path, length(anc.path) + 1)
 		AND NOT EXISTS (SELECT 1 FROM local_state ls WHERE ls.path = b.path)
-		AND EXISTS (
-			SELECT 1 FROM local_state la
-			WHERE la.path = anc.path AND COALESCE(la.item_type, '') = 'folder'
+		AND NOT EXISTS (SELECT 1 FROM local_places kept WHERE kept.baseline_path = b.path)
+		AND COALESCE(anc.item_type, '') = 'folder'
+		AND (
+			EXISTS (
+				SELECT 1 FROM local_state la
+				WHERE la.path = anc.path AND COALESCE(la.item_type, '') = 'folder'
+			)
+			OR EXISTS (SELECT 1 FROM local_places moved WHERE moved.baseline_path = anc.path)
 		)
 ),
 -- The mirror case: an item OneDrive deleted whose local copy only followed a
@@ -321,14 +349,12 @@ followed_local_ancestor_deletes AS MATERIALIZED (
 		-- Where the item would sit online under the ancestor: whatever
 		-- OneDrive created there waits too, or its writes are rebased into
 		-- the moving folder onto the local copy still in the way.
-		ra.path || substr(b.path, length(lms.source_path) + 1) AS remote_equivalent
-	FROM baseline b
-	JOIN local_move_sources lms
-		ON lms.candidate_count = 1
-		AND b.path > lms.source_path || '/' AND b.path < lms.source_path || '0'
-	JOIN baseline anc ON anc.path = lms.source_path AND COALESCE(anc.item_type, '') = 'folder'
+		ra.path || substr(b.path, length(anc.path) + 1) AS remote_equivalent
+	FROM local_places place
+	JOIN baseline anc ON anc.path = place.baseline_path AND COALESCE(anc.item_type, '') = 'folder'
+	JOIN baseline b ON b.path > anc.path || '/' AND b.path < anc.path || '0'
 	JOIN local_state l
-		ON l.path = lms.target_path || substr(b.path, length(lms.source_path) + 1)
+		ON l.path = place.local_path || substr(b.path, length(anc.path) + 1)
 		AND COALESCE(l.item_type, '') = COALESCE(b.item_type, '')
 	JOIN remote_state ra ON ra.item_id = anc.item_id
 	WHERE NOT EXISTS (SELECT 1 FROM remote_state rs WHERE rs.item_id = b.item_id)

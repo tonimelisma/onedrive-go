@@ -816,6 +816,85 @@ func TestRunOnce_LocalDeleteInsideFolderRenamedOnlineIsNotUndone(t *testing.T) {
 	assertSyncInvariants(t, h)
 }
 
+// Validates: R-2.17.1, R-2.17.2
+//
+// A file deleted on one side whose folder the two sides then moved
+// differently: its folder is found here by filesystem identity, not at its
+// synced path, so the delete waits for the folder and is not undone. Judged by
+// the synced path alone, the folder looked gone, and the file was read as a new
+// one at the path the other side's move gave it.
+func TestRunOnce_ADeleteBelowAFolderMovedOnBothSidesIsNotUndone(t *testing.T) {
+	t.Parallel()
+
+	type move struct{ from, to string }
+	tests := []struct {
+		name       string
+		deleted    string
+		here       []move
+		onOneDrive []move
+	}{
+		{
+			name: "renamed on both sides", deleted: "p/f.txt",
+			here: []move{{"p", "w"}}, onOneDrive: []move{{"p", "z"}},
+		},
+		{
+			name: "moved out here, renamed on OneDrive", deleted: "p/q/g.txt",
+			here: []move{{"p/q", "w"}}, onOneDrive: []move{{"p/q", "p/r"}},
+		},
+		{
+			name: "the folder above renamed here, its own moved out on OneDrive", deleted: "p/q/g.txt",
+			here: []move{{"p", "w"}}, onOneDrive: []move{{"p/q", "q"}},
+		},
+		{
+			name: "moved into another folder here, up and swapped on OneDrive", deleted: "p/q/g.txt",
+			here: []move{{"p/q", "x/q"}}, onOneDrive: []move{{"p/q", "q"}, {"p", "q/p"}},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			remote := newMoveScenarioRemote(driveid.New(syncfixture.EngineTestDriveID))
+			remote.addFolder("item-p", "root", "p")
+			remote.addFolder("item-q", "item-p", "q")
+			remote.addFolder("item-x", "root", "x")
+			remote.addFile(t, "item-f", "item-p", "f.txt", "F\n")
+			remote.addFile(t, "item-f2", "item-p", "f2.txt", "F2\n")
+			remote.addFile(t, "item-g", "item-q", "g.txt", "G\n")
+			remote.addFile(t, "item-g2", "item-q", "g2.txt", "G2\n")
+			h := newSyncHarness(t, remote)
+			runScenarioPass(t, h.eng)
+
+			require.NoError(t, os.Remove(filepath.Join(h.syncRoot, tt.deleted)))
+			for _, m := range tt.here {
+				require.NoError(t, os.Rename(filepath.Join(h.syncRoot, m.from), filepath.Join(h.syncRoot, m.to)))
+			}
+			for _, m := range tt.onOneDrive {
+				remote.moveAt(t, m.from, m.to)
+			}
+			runScenarioPass(t, h.eng)
+			runScenarioPass(t, h.eng)
+
+			local, online := harnessLocalTree(t, h.syncRoot), remote.tree()
+			assert.Equal(t, online, local, "both sides hold the same tree")
+			kept := []string{"F\n", "F2\n", "G\n", "G2\n"}
+			if tt.deleted == "p/f.txt" {
+				kept = kept[1:]
+			} else {
+				kept = append(kept[:2:2], kept[3])
+			}
+			var held []string
+			for _, content := range online {
+				if content != syncfixture.ModelFolderSentinel {
+					held = append(held, content)
+				}
+			}
+			assert.ElementsMatch(t, kept, held, "the deleted file stays deleted and nothing else goes")
+			requireScenarioQuietPlan(t, h.eng)
+		})
+	}
+}
+
 // Validates: R-2.17.1
 //
 // The user rebuilt a folder (same names and content, new inodes) while
