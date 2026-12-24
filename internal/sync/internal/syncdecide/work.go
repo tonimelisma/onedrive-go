@@ -452,9 +452,7 @@ const asidePrefix = ".swap-"
 // move is taken back, so that it lands last, or else the one known longest.
 func (w *Work) putAside(ring []ItemSide) {
 	slices.SortFunc(ring, func(a, b ItemSide) int {
-		x, y := w.by[w.open[a].on.Item], w.by[w.open[b].on.Item]
-
-		return cmp.Or(y.nested-x.nested, cmp.Compare(x.Key, y.Key))
+		return cmp.Or(w.by[w.open[b].on.Item].nested-w.by[w.open[a].on.Item].nested, cmp.Compare(w.open[a].on.Item, w.open[b].on.Item))
 	})
 	for _, at := range ring {
 		if s := w.open[at]; s.forName && !w.forbids(s.on.Side) && !w.isFrozen(w.by[s.on.Item], s.on.Side) && w.refused[s.on] != SetAside {

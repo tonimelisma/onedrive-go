@@ -100,3 +100,13 @@ func TestModel_Seed3003092_WhichOfTwoEqualFilesWentIsNoLoss(t *testing.T) {
 
 	playSeed(t, "crashes", 3003092)
 }
+
+// Validates: R-2.17.13
+//
+// What goes back with a folder's move can be a file still to be made here. It
+// goes back for good, though the ring that was the reason ends before it is.
+func TestModel_Seed11000017_WhatIsStillToBeMadeGoesBackForGood(t *testing.T) {
+	t.Parallel()
+
+	playSeed(t, "links", 11000017)
+}

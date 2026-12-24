@@ -1,6 +1,7 @@
 package syncdecide
 
 import (
+	"cmp"
 	"reflect"
 	"slices"
 	"time"
@@ -233,25 +234,25 @@ func (d *decider) unnest() bool {
 // it is done: the others can then stay where they were moved. It is done last of
 // all that goes back with it (Work.putAside), since only the ring says that they do.
 func (d *decider) breakRing(ring []*row) bool {
-	var back *row
-	for _, x := range ring {
-		there := &x.Sides[OneDrive]
-		if there.Presence == Has && there.Place.Parent != x.want.Place.Parent && (back == nil || x.Key < back.Key) {
-			back = x
-		}
-	}
-	if back != nil {
-		back.nested = 1
-		d.takeBack(back)
+	slices.SortFunc(ring, func(a, b *row) int { return cmp.Compare(a.Key, b.Key) })
+	at := slices.IndexFunc(ring, func(x *row) bool {
+		return x.Sides[OneDrive].Presence == Has && x.Sides[OneDrive].Place.Parent != x.want.Place.Parent
+	})
+	if at >= 0 {
+		ring[at].nested = 1
+		d.takeBack(ring[at])
 	}
 
-	return back != nil
+	return at >= 0
 }
 
 // takeBack puts x where OneDrive has it, and with it whatever was moved here to
-// the name it had left.
+// the name it had left. What is still to be made here is told so for good.
 func (d *decider) takeBack(x *row) {
 	x.want.Place = x.Sides[OneDrive].Place
+	if x.Sides[Here].Presence == None {
+		x.Sides[Here].Place = x.want.Place
+	}
 	d.note(x.Key, RuleNested)
 	at := slotOf(x.want.Place)
 	for _, y := range d.rows {

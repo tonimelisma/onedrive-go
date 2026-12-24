@@ -149,7 +149,9 @@ out.
 5. **Folders inside each other.** One of them goes back to where OneDrive has
    it, and with it whatever was moved here to the name it had left.
    That folder lands last: only the ring says why the others go back
-   (`TestModel_Seed5008034_WhatGoesBackWithAFolderLandsBeforeIt`).
+   (`TestModel_Seed5008034_WhatGoesBackWithAFolderLandsBeforeIt`). What is still
+   to be made here is remembered as going there
+   (`TestModel_Seed11000017_WhatIsStillToBeMadeGoesBackForGood`).
 6. **Two items at one name.** One on OneDrive and one known only here, both
    folders or equal files, are one item, unless this side has the first
    elsewhere with something in it (R-2.17.13). A folder with nothing in it gives
