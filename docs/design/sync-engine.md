@@ -88,8 +88,8 @@ removed shared folder that cannot be read reconciles the same batch empty.
 | Dry-run one-shot sync builds a preview without executor, durable cursor commits, durable observation-findings writes, or shortcut child publication, while normal engine startup/store/close housekeeping still runs. | `TestRunOnce_DryRun_NoExecution`, `TestLoadDryRunCurrentObservation_ObservationFindingsStayScratchOnly`, `TestLoadDryRunCurrentObservation_LocalObservationFindingsStayScratchOnly`, `TestRunOnce_DryRun_MountRootDoesNotSaveScopedDeltaToken` |
 | A step sync has no operation for (an unknown kind, side or item type, or a folder to be written as a file) stops that drive's pass before anything runs, naming the path (R-6.2.16, `checkStep`); a watch replan ends with it and the drive's runner restarts with backoff (R-2.8.11). An action that reaches a worker without a step is an error too (`errActionWithoutStep`). | `TestCheckStep_RefusesWhatNoOperationCarriesOut`, `TestForecast_RefusesAnItemOfAnUnknownType`, `TestSteps_ADecisionThatCannotBeMadeEndsTheRun` |
 | A failure that names a scope whose detection window is not crossed yet, and whose scope is not active, is persisted as timed retry work carrying the scope as evidence (`decisionAsScopeEvidence`), never blocked under a scope that does not exist; the activating failure alone is recorded blocked first. At startup, after empty scopes are discarded, blocked rows that reference no `block_scopes` row (since generation 29 only rows under a read boundary can) are made due (`ReleaseOrphanBlockedRetryWork`), which healed stores earlier builds left with such rows (R-2.10.33; live on 2026-11-03: one 507 below the quota window left two rows blocked across a restart). | `TestRunOnce_AQuotaRefusalBelowTheWindowIsTimedRetryWorkNotABlock`, `TestRunOnce_ThreeQuotaRefusalsActivateTheScopeAndBlockTheRows`, `TestRunOnce_ABlockedRowWhoseScopeIsGoneIsReleasedAtStartup` |
-| A one-shot sync whose pass left work under a pause OneDrive asked for (a drive throttle or the service scope still blocking, `EarliestPauseTrialAt`; the pass counts the refused requests as failed and holds the rest, so the held work is counted from the blocked retry rows, `countWorkBlockedUnderPause`) waits for that scope's trial when it is within `oneShotScopeWaitLimit` (ten minutes) and passes again within the four-pass bound (`oneShotScopeWait`, through the `engineHooks.wait` seam: tests on a manual clock skip the wait unless they advance their clock in it); a longer pause is logged and left to the next sync (R-2.1.7). | `TestRunOnce_WaitsOutAShortPauseBeforeTheNextPass`, `TestRunOnce_LeavesWorkBehindAPauseLongerThanTenMinutes` |
-| A one-shot sync whose pass gave up on an action as superseded (`applySupersededCompletion`, counted in `runResults.superseded` and reported as `Report.Superseded`) passes again within the pass bound even when nothing succeeded (`oneShotFollowUp`), since the next plan sees the fresh truth; a 412 on a folder move while a file inside changed online used to leave both for the next sync (R-2.1.7). | `TestRunOnce_ReplansASupersededMoveInTheSameRun` |
+| A one-shot sync whose pass left work under a pause OneDrive asked for (a drive throttle or the service scope still blocking, `EarliestPauseTrialAt`; the pass counts the refused requests as failed and holds the rest, so the held work is counted from the blocked retry rows, `countWorkBlockedUnderPause`) waits for that scope's trial when it is within `oneShotScopeWaitLimit` (ten minutes) and passes again within the four-pass bound (`waitOutPause`, through the `engineHooks.wait` seam: tests on a manual clock skip the wait unless they advance their clock in it); a longer pause is logged and left to the next sync (R-2.1.7). | `TestRunOnce_WaitsOutAShortPauseBeforeTheNextPass`, `TestRunOnce_LeavesWorkBehindAPauseLongerThanTenMinutes` |
+| A one-shot sync whose pass gave up on an action as superseded (`applySupersededCompletion`, counted in `runResults.superseded` and reported as `Report.Superseded`) passes again within the pass bound even when nothing succeeded (`whatNext`), since the next plan sees the fresh truth; a 412 on a folder move while a file inside changed online used to leave both for the next sync (R-2.1.7). | `TestRunOnce_ReplansASupersededMoveInTheSameRun` |
 | One page of the change list is fetched through `fetchDeltaPageWithRetry` (`retry.DeltaPagePolicy`, four attempts, 2 s doubling to 8 s on the observer's clock): a 5xx, a transport failure (a request that timed out among them, R-6.8.29) or a 429 with a Retry-After within `deltaPageRetryAfterLimit` (two minutes, waited as given) is tried again before `fetchPage` returns the error; other 4xx, an expired cursor and a longer Retry-After surface at once, and the loop stops only when its run has ended (`RunEnded`). The sync client set dispatches once by design, which is right for actions the engine retries itself but made one 504 on page 2 of 32 fail a whole one-shot run (R-2.15.5). | `TestFullDelta_RetriesAServerErrorOnAPage`, `TestFullDelta_WaitsAShortRetryAfterOnAPage`, `TestFullDelta_ALongRetryAfterOnAPageIsLeftToTheCaller`, `TestFullDelta_AClientErrorOnAPageIsNotRetried`, `TestFullDelta_GivesUpAPageAfterItsAttempts`, `TestFullDelta_RetriesATimedOutPageUpToItsPolicy` |
 | The local permission probe makes a folder that can be listed but not written (mode 0555, an ACL) the boundary of a write denial into it (`isDirWritable`), so the directory gets one scope with a timed write trial instead of each file its own retry; a per-file denial is recorded with its condition, on the durable curve, and said once (R-2.10.13, R-2.10.71). | `TestPermHandler_HandleLocalPermission_UnwritableParentIsAWriteBoundary` |
 | Three things the engine does follow the issue type alone and come from its row (`issueFactsOf`, sync-domain.md): the retry curve (`retryDelayForCondition`: a name collision waits on the durable curve whatever its class, every other member keeps the reconcile curve or is made durable by `ClassActionable`, and a value outside the enum waits on the durable curve), the boundary scope permission evidence names (`PermissionBoundaryScope`: the two local permission denials, a read-only filesystem and a remote write denial; every other member and a non-member name none, which the store refuses for blocked work), and the wording a block scope starts with (`BlockScopeLine`: throttling, an outage, a full drive, a full disk and a read-only filesystem in their own words, every other condition in words after the scope). Whether a condition clears without the user is decided by its key (`ConditionClearsAutomatically`: throttling and an outage), which sets the block-scope line's level (Info, else Warn; `blockScopeActivationLine` derives it from the issue type's family) and keeps the watch condition summary below a warning (`watchConditionSummaryAddsActionable`); every condition key is labeled in user words by a switch over every key (`conditionLabelText`), and only a key outside the set is worded by its name. A failure kept as retry work with no condition is summarized under `transient_failure` (`noConditionSummaryGroup`), a log value and not an issue type (R-2.10.71, R-2.10.13, R-6.6.30, R-6.6.12). | `TestRetryDelayForCondition_EveryMemberIsDecided`, `TestPermissionBoundaryScope_EveryMemberIsDecided`, `TestBlockScopeActivationLine_EveryMemberIsDecided`, `TestBlockScopeActivationLine_AgreesWithTheFamilyVerdict`, `TestConditionClearsAutomatically_EveryKeyIsDecided`, `TestConditionLabel_EveryDeclaredKeyHasALabel`, `TestEngineFlow_LogFailureSummary_GroupsFailuresWithNoConditionApart` |
@@ -502,9 +502,12 @@ A decision normally settles everything in one pass: moves, swaps, conflict
 copies and what lies in moved folders are steps of one decision, each run as
 soon as what it waits for has ended. `RunOnce` runs another pass (R-2.1.7), with
 a fresh runner that observes both sides again, decides and runs exactly like the
-first, in four cases:
+first. One function without side effects says what follows a pass, for a
+one-shot run and a watch alike (`passState.whatNext`, `TestWhatNext`): nothing,
+another look at once, one when a pause ends, one later, a retry's own time, or
+the user. Another pass runs in four cases:
 
-- the look was not whole (`ActionPlan.Unfinished`): OneDrive did not answer about
+- the look was not whole (`lookGaps.missed`): OneDrive did not answer about
   an item, or an item went missing in a scan that something changed under. The
   engine never guesses this from counts. No further pass runs when this one made
   no progress or failed an action: failures wait in retry backoff, and the
@@ -512,9 +515,9 @@ first, in four cases:
 - an action was superseded: truth changed between the look and the step
   (`TestRunOnce_ReplansASupersededMoveInTheSameRun`);
 - a shared folder's place is taken by an ordinary folder that this pass moves
-  away (`Covered`);
+  away (`lookGaps.covered`);
 - a throttle or service pause holds work and ends within ten minutes
-  (`oneShotScopeWaitLimit`): the run waits it out first (`oneShotScopeWait`,
+  (`oneShotScopeWaitLimit`): the run waits it out first (`waitOutPause`,
   `TestRunOnce_WaitsOutAShortPauseBeforeTheNextPass`).
 
 It stops when the context is done, or after `oneShotMaxPasses` (4) passes, after
@@ -659,14 +662,19 @@ do not replace delta polling and they do not change the full-refresh cadence.
 
 ### A One-Shot Sync Reports What It Left
 
-Every end of a one-shot pass records what its actions came to through one
-function (`recordPassCounts`, or `Report.setPassCounts` for a plan that never
-ran): `Succeeded`, `Failed`, the failures kept for retry (`failureKeptForRetry`
-over the result class, the predicate the activity feed's `WillRetry` reads
-too), the failures awaiting the user (`failureAwaitsUser`: an action refused
-per item for a named condition, recorded with that condition so `status`
-lists it, R-2.10.71; the predicate that sets the activity's `ConditionKey`
-and `ConditionType`), and `LeftForNextSync` = actions - succeeded - failed,
+Every end of a one-shot pass that had work records what its actions came to
+through one function (`recordPassCounts`). `Succeeded` and `Failed` count
+tries. What the pass left is counted from the steps that are not done when it
+ends (`leftSteps`), each item once: an action whose last try failed is a
+failure kept for retry (`failureKeptForRetry` over the result class, the
+predicate the activity feed's `WillRetry` reads too), one awaiting the user
+(`failureAwaitsUser`: an action refused per item for a named condition,
+recorded with that condition so `status` lists it, R-2.10.71; the predicate
+that sets the activity's `ConditionKey` and `ConditionType`) or neither; every
+other item with a step that a later look or retry can carry out is
+`LeftForNextSync` (`TestLeftSteps_CountsEachItemOnce`). A step that failed and
+then went through in the same pass is done
+(`TestRunOnce_AFailureTheSamePassFinishesIsNotLeft`),
 so a pass that ends at its first dispatch counts its work as every other
 pass does
 (`TestExecutePreparedPlan_APassThatEndsAtItsFirstDispatchLeavesItsWork`,
@@ -703,16 +711,14 @@ waited out or a pass that superseded actions (`TestRunOnce_APauseThatRefusesItsT
 `TestRunOnce_AFailureALaterPassFinishesIsNotLeft`). No other code
 adds those fields up (`TestReport_ProductCodeOutsideTheEngineReadsWhatARunLeftOnlyThroughItsMethods`).
 
-When the run ends, `RunOnce` adds two things to the report beside the
-last pass's own counts:
+Two things are in no step list and are counted beside it:
 
 - one more in `LeftForNextSync` when the last pass's look was not whole
-  (`ActionPlan.Unfinished`): what the look missed is in no action list, so
-  nothing else counts it
+  or a shared folder's place was taken (`recordLeft`)
   (`TestSteps_ARunThatGotNoAnswerLeavesTheItemForTheNextSync`). Work a one-way
   mode holds back is not left (R-6.6.19,
   `TestRunOnce_UploadOnlyLeavesNothingOfTheMovesTheModeHoldsBack`)
-- `Report.UnsyncedIssues` (`readIssuesTheRunLeft`), the observation issues
+- when the run ends, `Report.UnsyncedIssues` (`readIssuesTheRunLeft`), the observation issues
   that keep a file unsynced, read after the housekeeping from the snapshot
   `status` reads (`ReadDriveStatusSnapshot`) and counted by
   `DriveStatusSnapshot.UnsyncedIssueCount` with `status`'s own filter
@@ -894,9 +900,8 @@ one-shot pass, a dry run's scratch store and every watch replan alike.
   folders before what goes into them; each that ends makes room for the next. A
   step that ends without its result frees nothing: what waited for it stays for
   the next look.
-- **Another look** (`noteUnread`). When OneDrive did not answer about every
-  item, or an item went missing in a scan that something changed under
-  (`ScanResult.Raced`), a watch looks again by itself after a growing delay, since no event need
+- **Another look** (`lookAgain`). When OneDrive did not answer about every
+  item, or does not show yet one that sync has just written (`anyLate`), a watch looks again by itself after a growing delay, since no event need
   come, and a one-shot run reports work left for the next sync.
 - **Release** (`releaseRun`). A shared folder's last sync gets no item new to
   its tree (`newToTree`), and takes and puts back an item's whole record
@@ -1081,13 +1086,16 @@ an empty outbox does not mean steady-state replans can be deferred until some
 other watch event arrives.
 
 Watch replans on observed changes, but no event need come for what a look
-missed (`ActionPlan.Unfinished`). `noteUnread` looks again after a growing
-delay, for such a plan and for one whose shared folder's place was taken. When
-the plan had work, the end of that work may be what the look lacked, so the loop
-also records it (`watchLoopState.followUp`) and, once that plan's actions have settled (empty outbox,
-nothing running: checked after each completion, after a replan installs, and
-when bootstrap quiesces), marks the dirty buffer itself when the plan made
-progress and failed nothing (R-2.1.7). Consecutive self-scheduled replans are
+missed, nor for the move that frees a shared folder's place. The loop keeps
+what the installed plan's look left open (`watchLoopState.look`) and asks
+`whatNext` what follows (`lookAgain`: when a plan is installed, after each
+completion, and when bootstrap settles, with or without work,
+`TestRunWatch_LooksAgainAfterAnUnansweredFirstLookWithNothingToDo`). Once the plan's
+actions have settled (empty outbox, nothing running) it looks again at once when
+the plan made progress and failed nothing, since the end of that work may be
+what the look lacked, or when a place was taken (R-2.1.7). Otherwise, and while
+actions still run, a timer asks for the next look after a growing delay. What
+failed or is held has its own retry and trial timers. Consecutive self-scheduled replans are
 bounded by the same `oneShotMaxPasses`; a replan from an observed change
 starts a new streak.
 

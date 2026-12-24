@@ -273,8 +273,9 @@ func (flow *engineFlow) buildPlan(
 		}
 	}
 	flow.askAgain = anyLate(observation.items.known.Items, decision.Items)
-	if observation.items.unread || observation.items.covered || flow.askAgain {
-		plan.Unfinished = true
+	gaps := lookGaps{
+		missed:  observation.items.unread || flow.askAgain,
+		covered: observation.items.covered,
 	}
 	logDeleteSafetyHold(flow.deps.logger, plan.HeldDeletes)
 	duration := flow.deps.since(start)
@@ -292,7 +293,6 @@ func (flow *engineFlow) buildPlan(
 	report := buildReportFromCounts(forecast.counts, plan.DeferredByMode, mode, opts)
 	report.HeldLocalDeletes, report.HeldRemoteDeletes = countHeldDeletesBySide(plan.HeldDeletes)
 
-	covered := observation.items.covered
 	observation.items, decision.Items = nil, nil // the steps have what they need of them
 	steps := newStepWork(syncdecide.OpenWork(decision, mode), flow, forecast.leftOut)
 	if steps.clashes, err = steps.takenNames(); err != nil {
@@ -301,7 +301,7 @@ func (flow *engineFlow) buildPlan(
 
 	return &runtimePlan{
 		Plan: plan, Report: report, PendingRemoteObservation: observation.pendingRemoteObservation,
-		Steps: steps, Progress: forecast.progress, Covered: covered,
+		Steps: steps, Progress: forecast.progress, Gaps: gaps,
 	}, nil
 }
 
@@ -592,6 +592,15 @@ func (p *stepPaths) at(side syncdecide.Side, place syncdecide.Place) string {
 	p.err = cmp.Or(p.err, err)
 
 	return path
+}
+
+// itemOf is the item an action works on.
+func (s *stepWork) itemOf(actionID int64) syncdecide.Key {
+	if s == nil || s.steps[actionID] == nil {
+		return syncdecide.Root
+	}
+
+	return s.steps[actionID].Step.Item
 }
 
 // address brings what a step knows of its item up to date and names it by the

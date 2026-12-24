@@ -23,10 +23,6 @@ type runtimeSignals interface {
 	// markReplanNeeded reports that committed truth changed under the current
 	// plan, so the runtime should replan from it.
 	markReplanNeeded()
-	// noteUnread says whether the look a plan was made from lacks what OneDrive
-	// did not answer. Nothing else may ever change, so the runtime looks again
-	// by itself.
-	noteUnread(unread bool)
 }
 
 // noRuntimeSignals is the one-shot implementation. Every method is a no-op
@@ -38,7 +34,6 @@ func (noRuntimeSignals) armHeldTimers()    {}
 func (noRuntimeSignals) armRetryTimer()    {}
 func (noRuntimeSignals) armTrialTimer()    {}
 func (noRuntimeSignals) markReplanNeeded() {}
-func (noRuntimeSignals) noteUnread(bool)   {}
 
 // watchInspector is the debug-only view the invariant pass needs into watch
 // state. It is separate from runtimeSignals because the two have different

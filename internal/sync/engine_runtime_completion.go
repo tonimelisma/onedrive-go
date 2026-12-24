@@ -107,9 +107,9 @@ func (flow *engineFlow) applyNormalCompletionDecision(
 		}
 		return nil
 	case errclass.ClassFatal:
+		flow.recordError(decision, r) // while the action still has its step
 		flow.endAction(current, r.ActionID, "fatal action completion")
 		flow.applyFatalAuthEffects(ctx, r, decision.ConditionKey)
-		flow.recordError(decision, r)
 		return fatalResultError(r)
 	case errclass.ClassRetryableTransient, errclass.ClassScopeBlockingTransient, errclass.ClassActionable:
 		if err := flow.applyOrdinaryFailureEffects(ctx, current, decision, r); err != nil {
@@ -167,9 +167,9 @@ func (flow *engineFlow) applyTrialCompletionDecision(
 		flow.recordError(decision, r)
 		return nil, nil
 	case syncsched.TrialOutcomeFatal:
+		flow.recordError(decision, r)
 		flow.endAction(current, r.ActionID, "trial fatal action completion")
 		flow.applyFatalAuthEffects(ctx, r, decision.ConditionKey)
-		flow.recordError(decision, r)
 		return nil, fatalResultError(r)
 	}
 
@@ -249,6 +249,9 @@ func (flow *engineFlow) applyCompletionSuccess(
 		flow.noteColdStartSuccess(current)
 	}
 	flow.results.succeeded++
+	if r != nil {
+		delete(flow.results.open, r.ActionID)
+	}
 	flow.clearSupersedeStreak(r)
 	var clearErr error
 	switch {

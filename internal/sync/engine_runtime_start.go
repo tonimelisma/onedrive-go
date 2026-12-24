@@ -18,7 +18,6 @@ func (flow *engineFlow) startRuntimeStage(
 	flow.initializeRuntimeState(runtime)
 	flow.pruneSupersedeStreaks(plan)
 	flow.steps = runtime.Steps
-	flow.signals.noteUnread(runtime.Plan.Unfinished || runtime.Covered)
 
 	if plan.Count() == 0 {
 		return nil, false, nil

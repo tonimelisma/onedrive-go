@@ -286,7 +286,7 @@ func TestFailureAwaitsUser_TheFeedAndThePassCountAgree(t *testing.T) {
 
 		require.Len(t, activities, 1, tc.name)
 		assert.Equal(t, tc.awaits, activities[0].ConditionKey != "", tc.name)
-		assert.Equal(t, tc.awaits, flow.results.awaitingUser == 1, tc.name)
+		assert.Equal(t, tc.awaits, flow.results.open[0].awaitsUser, tc.name)
 		assert.Equal(t, 1, flow.results.failed, tc.name)
 		if tc.awaits {
 			assert.Equal(t, tc.decision.ConditionKey, activities[0].ConditionKey, tc.name)

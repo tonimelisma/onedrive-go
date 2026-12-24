@@ -79,10 +79,6 @@ type ActionPlan struct {
 	// HeldDeletes are deletes the delete-safety hold kept out of Actions
 	// until the user confirms them.
 	HeldDeletes []HeldDelete
-	// Unfinished says that the look the plan was made from missed something
-	// the next look may find: another pass has more to do even when every
-	// action here succeeds.
-	Unfinished bool
 }
 
 // Count is how many actions the plan has.

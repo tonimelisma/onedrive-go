@@ -39,9 +39,8 @@ func TestSteps_AWatchLooksAgainAtWhatOneDriveDidNotAnswer(t *testing.T) {
 	rt.resources.dirtyBuf = syncobserve.NewDirtyBufferForTest(eng.logger)
 
 	install := func(unread bool) {
-		plan := &runtimePlan{Plan: &syncdomain.ActionPlan{Unfinished: unread}}
-		_, _, err := rt.startRuntimeStage(t.Context(), plan)
-		require.NoError(t, err)
+		rt.noteInstalledPlan(lookGaps{missed: unread})
+		rt.lookAgain()
 	}
 	install(true)
 	require.Nil(t, rt.resources.dirtyBuf.FlushImmediate(), "not at once")

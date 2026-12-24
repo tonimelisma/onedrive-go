@@ -50,7 +50,7 @@ type engineHooks struct {
 	// committed sets it to 1.
 	oneShotPassLimit int
 	// wait is how a one-shot sync waits out a scope's pause before its next
-	// pass (oneShotScopeWait); nil waits on a real timer, a test advances its
+	// pass (waitOutPause); nil waits on a real timer, a test advances its
 	// manual clock instead.
 	wait func(ctx context.Context, d time.Duration) error
 	// clearAccountAuthRequirement replaces config.ClearAccountAuthRequirement

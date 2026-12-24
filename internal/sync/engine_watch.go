@@ -261,7 +261,7 @@ func (rt *watchRuntime) initWatchInfra(
 		rt.stopRetryTimer()
 		rt.stopTrialTimer()
 		rt.stopAdmitTimer()
-		rt.stopUnreadTimer()
+		rt.stopLookTimer()
 		pool.Stop() // closes completions channel after workers exit
 		rt.resources.observerErrs = nil
 		rt.resources.localBatches = nil
@@ -298,6 +298,7 @@ func (rt *watchRuntime) bootstrapSync(ctx context.Context, mode syncdomain.SyncM
 	if _, publishErr := rt.shortcuts.publishChildWork(ctx); publishErr != nil {
 		return publishErr
 	}
+	rt.noteInstalledPlan(runtime.Gaps)
 	if runtime.Plan.Count() == 0 {
 		return rt.finishBootstrapWithoutActions(ctx, runtime.PendingRemoteObservation, start)
 	}
@@ -308,7 +309,6 @@ func (rt *watchRuntime) bootstrapSync(ctx context.Context, mode syncdomain.SyncM
 		return cursorCommitErr
 	}
 	// Dispatch through the watch runtime (same frontier path steady-state uses).
-	rt.noteInstalledPlan(runtime.Plan)
 	initialOutbox, _, err := rt.startRuntimeStage(ctx, runtime)
 	if err != nil {
 		return fmt.Errorf("starting transfers: %w", err)
@@ -337,6 +337,7 @@ func (rt *watchRuntime) finishBootstrapWithoutActions(
 	if err := rt.transition(watchEventBootstrapSettled); err != nil {
 		return err
 	}
+	rt.lookAgain()
 	rt.deps.emit(syncdomain.EngineDebugEvent{Type: engineDebugEventBootstrapQuiesced})
 	if err := rt.armFullRefreshTimer(ctx); err != nil {
 		return fmt.Errorf("sync: arming full remote refresh timer: %w", err)

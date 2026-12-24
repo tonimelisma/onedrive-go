@@ -29,7 +29,7 @@ func (rt *watchRuntime) stopDrainTimers() {
 	rt.stopRetryTimer()
 	rt.stopTrialTimer()
 	rt.stopAdmitTimer()
-	rt.stopUnreadTimer()
+	rt.stopLookTimer()
 }
 
 func (rt *watchRuntime) completeDrainOutbox() {

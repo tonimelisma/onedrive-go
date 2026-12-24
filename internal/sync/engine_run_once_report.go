@@ -1,7 +1,6 @@
 package sync
 
 import (
-	"context"
 	"log/slog"
 	"time"
 
@@ -21,28 +20,6 @@ func (r *oneShotRunner) logPassStarting(pass int, mode syncdomain.SyncMode, opts
 		slog.Bool("confirm_deletes", opts.ConfirmDeletes),
 		slog.Bool("release_local_tree", opts.ReleaseLocalTree),
 	)
-}
-
-// logNoFurtherPass says why the run ends with this pass: the counts are what
-// oneShotFollowUpWanted and oneShotScopeWait decide on.
-func (r *oneShotRunner) logNoFurtherPass(ctx context.Context, pass int, result oneShotPass, stoppedAtPassBound bool) {
-	_, paused := r.sched.EarliestPauseTrialAt()
-	attrs := []any{
-		slog.String("run_id", r.runID),
-		slog.Int("pass", pass),
-		slog.Bool("canceled", ctx.Err() != nil),
-		slog.Bool("pass_limit_reached", stoppedAtPassBound),
-		slog.Bool("onedrive_paused", paused),
-		slog.Bool("unfinished", result.unfinished),
-	}
-	if result.report != nil {
-		attrs = append(attrs,
-			slog.Int("succeeded", result.report.Succeeded),
-			slog.Int("failed", result.report.Failed),
-			slog.Int("superseded", result.report.Superseded),
-		)
-	}
-	r.deps.logger.Debug("no follow-up sync pass", attrs...)
 }
 
 // logPlanExecuted closes the run of a plan's actions. The caller of the run
@@ -116,30 +93,17 @@ func (e *Engine) logRunOnceCompletion(report *Report) {
 	)
 }
 
-// passCounts is what one pass's actions came to.
-type passCounts struct {
-	succeeded    int
-	failed       int
-	keptForRetry int
-	awaitingUser int
-	superseded   int
-	errors       []error
-}
-
-// setPassCounts records what one pass's actions came to on that pass's
-// report. Its failures, those kept for retry and those awaiting the user are
-// also the last pass's state while it is the run's last pass
-// (LastPassFailed, LastPassKeptForRetry, LastPassAwaitingUser), and the
-// planned actions it neither completed nor failed are left for the next sync.
-func (r *Report) setPassCounts(actions int, counts passCounts) {
-	r.Succeeded = counts.succeeded
-	r.Failed = counts.failed
-	r.LastPassFailed = counts.failed
-	r.LastPassKeptForRetry = counts.keptForRetry
-	r.LastPassAwaitingUser = counts.awaitingUser
-	r.Superseded = counts.superseded
-	r.Errors = counts.errors
-	r.LeftForNextSync = max(0, actions-counts.succeeded-counts.failed)
+// recordLeft says on a pass's report what the pass left, which is what the run
+// leaves while it is its last pass. What a look missed is in no plan, so it
+// counts as one.
+func (r *Report) recordLeft(left leftSteps, gaps lookGaps) {
+	r.LastPassFailed = left.failures()
+	r.LastPassKeptForRetry = left.kept
+	r.LastPassAwaitingUser = left.awaitsUser
+	r.LeftForNextSync = left.undone
+	if gaps.any() {
+		r.LeftForNextSync++
+	}
 }
 
 // withPass folds one more pass of a one-shot sync into the run's report and

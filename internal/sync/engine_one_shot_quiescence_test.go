@@ -1,7 +1,6 @@
 package sync
 
 import (
-	"context"
 	"os"
 	"path/filepath"
 	"testing"
@@ -148,48 +147,6 @@ func TestRunWatch_FinishesTheRemoteEditBehindARekey(t *testing.T) {
 
 	synctest.StopWatch(t, cancel, done)
 	assert.Zero(t, remote.uploads)
-}
-
-// Validates: R-2.1.7
-//
-// Another pass runs only for work that a pass can finish: not without
-// progress, not after a failure (it waits in retry backoff), not once the run
-// is canceled, and not past the pass bound.
-//
-//stress:repeat
-func TestOneShotFollowUp_StopsWithoutProgressOnFailureAndAtTheBound(t *testing.T) {
-	t.Parallel()
-
-	runner := &oneShotRunner{engineFlow: &engineFlow{observation: observation{deps: runtimeDeps{logger: syncfixture.TestLogger(t)}}}}
-	progress := &Report{Succeeded: 1}
-	for _, tt := range []struct {
-		name     string
-		canceled bool
-		pass     int
-		result   oneShotPass
-		want     bool
-	}{
-		{name: "unfinished", pass: 1, result: oneShotPass{report: progress, unfinished: true}, want: true},
-		{name: "superseded without progress", pass: 1, result: oneShotPass{report: &Report{Superseded: 1}}, want: true},
-		{name: "a folder in the way", pass: 1, result: oneShotPass{report: &Report{}, covered: true}, want: true},
-		{name: "nothing left", pass: 1, result: oneShotPass{report: progress}},
-		{name: "no report", pass: 1, result: oneShotPass{unfinished: true}},
-		{name: "no progress", pass: 1, result: oneShotPass{report: &Report{}, unfinished: true}},
-		{name: "a failure", pass: 1, result: oneShotPass{report: &Report{Succeeded: 3, Failed: 1}, unfinished: true}},
-		{name: "canceled", canceled: true, pass: 1, result: oneShotPass{report: progress, unfinished: true}},
-		{name: "last allowed pass", pass: oneShotMaxPasses - 1, result: oneShotPass{report: progress, unfinished: true}, want: true},
-		{name: "pass bound", pass: oneShotMaxPasses, result: oneShotPass{report: progress, unfinished: true}},
-		{name: "superseded at the pass bound", pass: oneShotMaxPasses, result: oneShotPass{report: &Report{Superseded: 1}}},
-	} {
-		ctx, cancel := context.WithCancel(t.Context())
-		if tt.canceled {
-			cancel()
-		}
-		reason, again := runner.oneShotFollowUp(ctx, tt.pass, tt.result)
-		assert.Equal(t, tt.want, again, tt.name)
-		assert.Equal(t, tt.want, reason != "", tt.name)
-		cancel()
-	}
 }
 
 // Validates: R-2.1.7

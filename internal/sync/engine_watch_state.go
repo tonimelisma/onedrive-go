@@ -40,31 +40,26 @@ type watchLoopState struct {
 	// while bootstrap waited; an unchanged tick goes to Debug.
 	lastBootstrapWait string
 
-	// followUp tracks the work the installed plan left for the next pass
-	// (ActionPlan.Unfinished). Watch replans on observed changes, and nothing is
-	// observed when that work follows from the engine's own commits (a
-	// re-key, a move made on OneDrive), so the loop replans by itself once
-	// the plan's actions settle (R-2.1.7).
-	followUp watchFollowUpState
+	// look is what the installed plan's look did not settle. Watch replans on
+	// observed changes, and nothing is observed when what is left follows from
+	// the engine's own commits or is something OneDrive did not answer, so the
+	// loop looks again by itself (R-2.1.7).
+	look watchLookState
 
 	// createAttempts is when the creates this loop ran ended, by path, for
 	// the drop of create intents after a remote poll (R-5.6.15).
 	createAttempts watchCreateAttempts
 }
 
-// watchFollowUpState is the loop's record of a plan's follow-up work.
-type watchFollowUpState struct {
-	// pending: the installed plan left work for the next pass and its
-	// actions have not all settled yet.
-	pending bool
-	// succeededAt and failedAt are the runtime's result counters when the
-	// plan was installed. A plan that made no progress, or failed actions
-	// (they wait in retry backoff), gets no follow-up replan.
-	succeededAt int
-	failedAt    int
-	// queued: the loop marked the dirty buffer for a follow-up, so the next
-	// replan is one; streak counts consecutive follow-up replans, bounded
-	// like the passes of a one-shot sync.
+// watchLookState is the loop's record of the installed plan's look.
+type watchLookState struct {
+	// gaps is empty once the loop has done what follows the plan.
+	gaps lookGaps
+	// succeededAt and supersededAt are the runtime's result counters when the
+	// plan was installed.
+	succeededAt, supersededAt int
+	// queued: the loop asked for the next replan itself; streak counts the
+	// consecutive ones, bounded like the passes of a one-shot sync.
 	queued bool
 	streak int
 }
@@ -97,10 +92,10 @@ type watchTimerState struct {
 	admitTimerAt time.Time
 	admitCh      chan struct{} // persistent, buffered(1)
 
-	// Unread timer asks for a new plan when OneDrive did not answer about
-	// every item of the last look (noteUnread), spaced by its backoff.
-	unreadTimer   syncdomain.SyncTimer
-	unreadBackoff *retry.Backoff
+	// Look timer asks for a new plan when only another look can settle what
+	// the last one did not and nothing says when, spaced by its backoff.
+	lookTimer   syncdomain.SyncTimer
+	lookBackoff *retry.Backoff
 }
 
 type watchResources struct {
@@ -173,11 +168,11 @@ func newWatchRuntime(engine *Engine) *watchRuntime {
 			lastRemoteBlocked: make(map[syncdomain.ScopeKey]string),
 		},
 		timers: watchTimerState{
-			ownerCheck:    engine.runOwnerCheck,
-			trialCh:       make(chan struct{}, 1),
-			retryTimerCh:  make(chan struct{}, 1),
-			unreadBackoff: retry.NewBackoff(retry.ReconcilePolicy(), nil),
-			admitCh:       make(chan struct{}, 1),
+			ownerCheck:   engine.runOwnerCheck,
+			trialCh:      make(chan struct{}, 1),
+			retryTimerCh: make(chan struct{}, 1),
+			lookBackoff:  retry.NewBackoff(retry.ReconcilePolicy(), nil),
+			admitCh:      make(chan struct{}, 1),
 		},
 		resources: watchResources{
 			refreshCh:          make(chan time.Time, 1),
@@ -564,76 +559,74 @@ func (rt *watchRuntime) markReplanNeeded() {
 	rt.resources.dirtyBuf.MarkDirty()
 }
 
-// noteUnread satisfies runtimeSignals: a look OneDrive did not answer in full
-// is taken again later, whatever else happens.
-func (rt *watchRuntime) noteUnread(unread bool) {
-	rt.stopUnreadTimer()
-	if !unread {
-		rt.timers.unreadBackoff.Reset()
-		return
-	}
-	buf := rt.resources.dirtyBuf
-	if buf == nil || rt.isDraining() {
-		return
-	}
-	delay := rt.timers.unreadBackoff.Next()
-	rt.timers.unreadTimer = rt.deps.clock.AfterFunc(delay, buf.MarkDirty)
-	rt.deps.logger.Debug("OneDrive did not answer about every item; looking again", slog.Duration("delay", delay))
-}
-
-func (rt *watchRuntime) stopUnreadTimer() {
-	rt.timers.checkOwner()
-	if rt.timers.unreadTimer != nil {
-		rt.timers.unreadTimer.Stop()
-		rt.timers.unreadTimer = nil
-	}
-}
-
 // hasActiveRefresh satisfies watchInspector.
 func (rt *watchRuntime) hasActiveRefresh() bool {
 	return rt.resources.refreshActive
 }
 
-// noteInstalledPlan records whether a newly installed plan leaves work for
-// the next pass. A replan the loop queued itself extends the follow-up
-// streak; any other replan starts a new one.
-func (rt *watchRuntime) noteInstalledPlan(plan *syncdomain.ActionPlan) {
-	f := &rt.loop.followUp
-	if f.queued {
-		f.streak++
+// noteInstalledPlan records what the look of a newly installed plan did not
+// settle. A replan the loop queued itself extends the streak; any other
+// starts a new one.
+func (rt *watchRuntime) noteInstalledPlan(gaps lookGaps) {
+	look := &rt.loop.look
+	if look.queued {
+		look.streak++
 	} else {
-		f.streak = 0
+		look.streak = 0
 	}
-	f.queued = false
-	f.pending = plan != nil && plan.Count() > 0 && plan.Unfinished
-	f.succeededAt = rt.results.succeeded
-	f.failedAt = rt.results.failed
+	look.queued = false
+	look.gaps = gaps
+	look.succeededAt, look.supersededAt = rt.results.succeeded, rt.results.superseded
+	rt.results.open = nil // the retired plan's
+	rt.stopLookTimer()
+	if !gaps.any() {
+		rt.timers.lookBackoff.Reset()
+	}
 }
 
-// scheduleFollowUpIfSettled replans once the installed plan's actions have
-// all settled, when that plan left work for the next pass, made progress and
-// failed nothing.
-func (rt *watchRuntime) scheduleFollowUpIfSettled() {
-	f := &rt.loop.followUp
-	if !f.pending || len(rt.currentOutbox()) > 0 || rt.sched.RunningCount() > 0 || rt.resources.dirtyBuf == nil {
+// lookAgain does what follows the installed plan when its look left something
+// open. While the plan's steps run, and when they cannot have been what the
+// look lacked, the timer asks for the next look; long transfers do not keep an
+// unanswered item waiting.
+func (rt *watchRuntime) lookAgain() {
+	look := &rt.loop.look
+	buf := rt.resources.dirtyBuf
+	if !look.gaps.any() || buf == nil || rt.isDraining() {
 		return
 	}
-	f.pending = false
-	if rt.results.succeeded == f.succeededAt || rt.results.failed != f.failedAt {
-		rt.deps.logger.Debug("no follow-up plan: the last one made no progress or had failures",
-			slog.Int("succeeded", rt.results.succeeded-f.succeededAt),
-			slog.Int("failed", rt.results.failed-f.failedAt),
-		)
+	state := passState{
+		gaps: look.gaps, running: len(rt.currentOutbox()) > 0 || rt.sched.RunningCount() > 0,
+		succeeded: rt.results.succeeded - look.succeededAt, superseded: rt.results.superseded - look.supersededAt,
+		pass: look.streak + 1, maxPasses: oneShotMaxPasses,
+	}
+	if state.running && rt.timers.lookTimer != nil {
 		return
 	}
-	if f.streak+1 >= oneShotMaxPasses {
-		rt.deps.logger.Debug("follow-up replan limit reached; the next observed change replans the remaining work",
-			slog.Int("follow_up_replans", f.streak),
-		)
-		return
+	state.left = rt.leftSteps()
+	next := state.whatNext()
+	attrs := []any{
+		slog.String("run_id", rt.runID), slog.String("next", string(next)), slog.Int("pass", state.pass),
+		slog.Bool("running", state.running), slog.Int("succeeded", state.succeeded),
+		slog.Int("superseded", state.superseded), slog.Int("failed", state.left.failures()),
 	}
+	if next == nextLookNow {
+		look.queued = true
+		buf.MarkDirty()
+	} else if rt.timers.lookTimer == nil {
+		delay := rt.timers.lookBackoff.Next()
+		rt.timers.lookTimer = rt.deps.clock.AfterFunc(delay, buf.MarkDirty)
+		attrs = append(attrs, slog.Duration("delay", delay))
+	}
+	rt.deps.logger.Debug("the last look left something open", attrs...)
+	if !state.running {
+		look.gaps = lookGaps{}
+	}
+}
 
-	rt.deps.logger.Debug("replanning for work the previous plan left for the next pass")
-	f.queued = true
-	rt.resources.dirtyBuf.MarkDirty()
+func (rt *watchRuntime) stopLookTimer() {
+	rt.timers.checkOwner()
+	if rt.timers.lookTimer != nil {
+		rt.timers.lookTimer.Stop()
+		rt.timers.lookTimer = nil
+	}
 }

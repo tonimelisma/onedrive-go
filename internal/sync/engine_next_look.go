@@ -1,0 +1,172 @@
+package sync
+
+import (
+	"time"
+
+	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncdecide"
+)
+
+// lookGaps is what the look a plan was made from did not settle, though
+// nothing need change for the next look to.
+type lookGaps struct {
+	// missed: OneDrive did not answer about an item, or one went missing in a
+	// scan that something changed under.
+	missed bool
+	// covered: OneDrive has an item of this drive's own where a shared folder
+	// stands here. The pass moves the folder, and the next look finds the place
+	// free.
+	covered bool
+}
+
+func (g lookGaps) any() bool { return g.missed || g.covered }
+
+// passState is what a pass came to, and all that whatNext reads.
+type passState struct {
+	gaps lookGaps
+	// running: its steps have not all ended.
+	running bool
+	// succeeded and superseded count its steps. A superseded one was given up
+	// on because the truth it was planned against changed.
+	succeeded, superseded int
+	// left is what is not done; its failures wait for their retry.
+	left leftSteps
+	// pass counts the passes in a row that sync made by itself, this one
+	// included. Past oneShotMaxPasses whatever is left waits.
+	pass, maxPasses int
+	// pauseEnds is when a pause OneDrive asked for ends that holds some of the
+	// work back, zero for none.
+	pauseEnds time.Time
+}
+
+// nextStep is what follows a pass.
+type nextStep string
+
+const (
+	// nextDone: nothing is left.
+	nextDone nextStep = "done"
+	// nextLookNow: another look can finish what is left.
+	nextLookNow nextStep = "look now"
+	// nextLookAt: another look can, once OneDrive's pause has ended.
+	nextLookAt nextStep = "look when the pause ends"
+	// nextLookLater: only another look can finish it, and nothing says when.
+	nextLookLater nextStep = "look later"
+	// nextRetry: what is left has a retry of its own.
+	nextRetry nextStep = "retry"
+	// nextUser: what is left waits for the user.
+	nextUser nextStep = "wait for the user"
+)
+
+// whatNext decides whether a sync is done, looks again, or waits. A one-shot
+// run makes the next pass or ends by it, and a watch looks again at once or
+// arms its timer by it.
+//
+// Another pass has to be able to finish something: a superseded step meets the
+// fresh truth, and a look that missed an item is worth repeating at once only
+// after progress without a failure, since then the pass's own steps may be
+// what it lacked.
+func (p *passState) whatNext() nextStep {
+	again := !p.running && p.pass < p.maxPasses
+	switch {
+	case again && (p.gaps.covered || p.superseded > 0):
+		return nextLookNow
+	case again && p.gaps.missed && p.succeeded > 0 && p.left.failures() == 0:
+		return nextLookNow
+	case again && !p.pauseEnds.IsZero():
+		return nextLookAt
+	case p.gaps.any():
+		return nextLookLater
+	case p.left.failed+p.left.kept+p.left.undone > 0:
+		return nextRetry
+	case p.left.awaitsUser > 0:
+		return nextUser
+	default:
+		return nextDone
+	}
+}
+
+// leftSteps counts what a pass left, each item once.
+type leftSteps struct {
+	// The items whose last try failed: retried by the engine itself
+	// (failureKeptForRetry), refused by a condition only the user can clear
+	// (failureAwaitsUser), and the rest.
+	kept, awaitsUser, failed int
+	// undone are the items with work that was not tried, or given up on
+	// because the truth changed.
+	undone int
+}
+
+func (l leftSteps) failures() int { return l.kept + l.awaitsUser + l.failed }
+
+// openFailure is a step whose last try failed.
+type openFailure struct {
+	item       syncdecide.Key
+	kept       bool
+	awaitsUser bool
+}
+
+// leftSteps counts what the current plan left. Work held for a
+// confirmation, by a one-way run or because sync leaves an item alone is not
+// left: status names what of it is the user's to clear.
+func (flow *engineFlow) leftSteps() leftSteps {
+	var left leftSteps
+	counted := map[syncdecide.Key]bool{}
+	for _, failure := range flow.results.open {
+		counted[failure.item] = true
+		switch {
+		case failure.awaitsUser:
+			left.awaitsUser++
+		case failure.kept:
+			left.kept++
+		default:
+			left.failed++
+		}
+	}
+	for _, item := range flow.steps.undone() {
+		if !counted[item] {
+			counted[item] = true
+			left.undone++
+		}
+	}
+
+	return left
+}
+
+// undone are the items with a step that a later look or retry can carry out.
+// What waits for one that is not is not either.
+func (s *stepWork) undone() []syncdecide.Key {
+	if s == nil {
+		return nil
+	}
+	left := s.Left()
+	at := make(map[syncdecide.ItemSide]syncdecide.Left, len(left))
+	for _, l := range left {
+		at[l.ItemSide] = l
+	}
+	verdict := make(map[syncdecide.ItemSide]bool, len(left))
+	var items []syncdecide.Key
+	for _, l := range left {
+		var path []syncdecide.ItemSide
+		end := l.ItemSide
+		for {
+			if _, known := verdict[end]; known || at[end].Reason != syncdecide.Waits {
+				break
+			}
+			path = append(path, end)
+			verdict[end] = false // a ring leads back here
+			end = at[end].On
+		}
+		if _, known := verdict[end]; !known {
+			reason := at[end].Reason
+			verdict[end] = (reason == syncdecide.Running || reason == syncdecide.Refused) &&
+				(!s.leftOut[end.Item] || end.Side != syncdecide.Here)
+		}
+		for _, waiting := range path {
+			verdict[waiting] = verdict[end]
+		}
+		if verdict[l.ItemSide] {
+			items = append(items, l.Item)
+		}
+	}
+
+	return items
+}

@@ -88,19 +88,21 @@ func (rt *watchRuntime) retryTimerChan() <-chan struct{} {
 	return rt.timers.retryTimerCh
 }
 
-// recordError increments the failed counter, the kept-for-retry counter for
-// a failure the engine retries by itself (failureKeptForRetry) and the
-// awaiting-user counter for a condition only the user can clear
-// (failureAwaitsUser), preserves the raw error for the final Report, and
-// records a failure kept as retry work for the end-of-pass summary
-// (logFailureSummary).
+// recordError counts a failed try and keeps it as the action's open failure
+// until a later try goes through (leftSteps), preserves the raw error for the
+// final Report, and records a failure kept as retry work for the end-of-pass
+// summary (logFailureSummary).
 func (flow *engineFlow) recordError(decision *syncdomain.ResultDecision, r *syncdomain.ActionCompletion) {
 	flow.results.failed++
-	if decision != nil && failureKeptForRetry(decision.Class) {
-		flow.results.keptForRetry++
-	}
-	if decision != nil && failureAwaitsUser(decision, r) {
-		flow.results.awaitingUser++
+	if r != nil {
+		if flow.results.open == nil {
+			flow.results.open = map[int64]openFailure{}
+		}
+		flow.results.open[r.ActionID] = openFailure{
+			item:       flow.steps.itemOf(r.ActionID),
+			kept:       decision != nil && failureKeptForRetry(decision.Class),
+			awaitsUser: decision != nil && failureAwaitsUser(decision, r),
+		}
 	}
 	if r == nil {
 		return
@@ -213,32 +215,19 @@ func (flow *engineFlow) resultStats() (succeeded, failed int, errs []error) {
 }
 
 // recordPassCounts fills a pass's report from the engine-owned counters.
-// Every end of a one-shot pass reports through it (or, for a plan that never
-// ran, through Report.setPassCounts directly), so each one holds the same
-// LeftForNextSync: the planned actions neither completed nor failed.
-func (flow *engineFlow) recordPassCounts(report *Report, actions int) {
-	succeeded, failed, errs := flow.resultStats()
-	report.setPassCounts(actions, passCounts{
-		succeeded:    succeeded,
-		failed:       failed,
-		keptForRetry: flow.results.keptForRetry,
-		awaitingUser: flow.results.awaitingUser,
-		superseded:   flow.supersededCount(),
-		errors:       errs,
-	})
-}
-
-// supersededCount is how many actions this pass gave up on as superseded.
-func (flow *engineFlow) supersededCount() int {
-	return flow.results.superseded
+// Every end of a one-shot pass that had work reports through it, so each one
+// says the same of what the pass left.
+func (flow *engineFlow) recordPassCounts(report *Report, gaps lookGaps) {
+	report.Succeeded, report.Failed, report.Errors = flow.resultStats()
+	report.Superseded = flow.results.superseded
+	report.recordLeft(flow.leftSteps(), gaps)
 }
 
 // resetResultStats resets the engine-owned counters for a new pass.
 func (flow *engineFlow) resetResultStats() {
 	flow.results.succeeded = 0
 	flow.results.failed = 0
-	flow.results.keptForRetry = 0
-	flow.results.awaitingUser = 0
+	flow.results.open = nil
 	flow.results.superseded = 0
 	flow.results.errors = nil
 	flow.results.summaries = nil

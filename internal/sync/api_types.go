@@ -59,10 +59,10 @@ type (
 		// remove content from.
 		HeldLocalDeletes  int
 		HeldRemoteDeletes int
-		// LeftForNextSync is the planned work the last pass neither
+		// LeftForNextSync is the items with work the last pass neither
 		// completed nor failed (actions a throttle scope took back and holds
 		// for a trial after the pass ended, or parked retry work), plus one
-		// when the last look missed something (ActionPlan.Unfinished). The
+		// when the last look left something open (lookGaps). The
 		// summary counts it with the retryable failures as "will be retried".
 		LeftForNextSync int
 		// Superseded counts actions the pass gave up on because the truth
@@ -105,7 +105,7 @@ type (
 		// Failed is every failed action of every pass. What the run left is
 		// counted from the last pass instead (LastPassFailed).
 		Failed int
-		// LastPassFailed is the failed actions of the run's last pass,
+		// LastPassFailed is the actions whose last try in the run's last pass failed,
 		// LastPassKeptForRetry the part of them the engine keeps as retry work
 		// it runs again by itself (a transient failure, or one a scope holds
 		// until its trial), and LastPassAwaitingUser the part a condition only

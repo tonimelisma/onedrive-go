@@ -145,9 +145,8 @@ type runtimePlan struct {
 	Steps *stepWork
 	// Progress is what the plan transfers.
 	Progress Progress
-	// Covered is as in itemLook: a watch looks again by itself, and a one-shot
-	// run makes another pass.
-	Covered bool
+	// Gaps is what another look may settle.
+	Gaps lookGaps
 	// RetryRows and BlockScopes are the saved retry state the plan left. A dry
 	// run has none.
 	RetryRows   []syncdomain.RetryWorkRow

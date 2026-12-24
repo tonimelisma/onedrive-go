@@ -376,7 +376,7 @@ func TestFailureKeptForRetry_TheFeedAndThePassCountAgree(t *testing.T) {
 		flow.recordError(decision, completion)
 
 		require.Len(t, activities, 1, "class %v", class)
-		assert.Equal(t, activities[0].WillRetry, flow.results.keptForRetry == 1, "class %v", class)
+		assert.Equal(t, activities[0].WillRetry, flow.results.open[0].kept, "class %v", class)
 		assert.Equal(t, 1, flow.results.failed, "class %v", class)
 	}
 }

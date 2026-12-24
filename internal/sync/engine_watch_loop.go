@@ -29,6 +29,7 @@ func (rt *watchRuntime) runWatchUntilQuiescent(
 		return err
 	}
 	rt.replaceOutbox(initialOutbox)
+	rt.lookAgain()
 
 	return rt.runLoopSteps(ctx, p, syncdomain.TickerChan(ticker), true)
 }
@@ -370,7 +371,7 @@ func (rt *watchRuntime) reconcileSharedFolders(ctx context.Context) error {
 // they have all settled: a follow-up replan, and the move of a shared folder to
 // the path the drive's own folder has just left.
 func (rt *watchRuntime) finishSettledPlan(ctx context.Context) error {
-	rt.scheduleFollowUpIfSettled()
+	rt.lookAgain()
 	if !rt.roots.waitForOwnFolder() || len(rt.currentOutbox()) > 0 || rt.sched.RunningCount() > 0 {
 		return nil
 	}
