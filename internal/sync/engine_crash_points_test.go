@@ -415,11 +415,26 @@ func crashCaseName(point string, lostWAL bool) string {
 	return point
 }
 
+// replacedFileGone is the crash point at which the file a move replaces is
+// gone and the moved one is still at its old path: between the two steps of
+// the planner's move, and by item after the delete, a step of its own that the
+// move waits for.
+func replacedFileGone(t *testing.T) string {
+	t.Helper()
+
+	return byPlanner(t, syncdomain.CrashPointLocalMoveDestinationRemoved, syncdomain.CrashPointLocalDeleteDone)
+}
+
 // Validates: R-6.5.1, R-2.17.1, R-6.5.2, R-5.6.15, R-2.17.9
 func TestCrashRecovery_EveryCrashPointConverges(t *testing.T) {
 	t.Parallel()
 
 	for _, point := range syncfixture.AllCrashPoints() {
+		if byItemInTests(t) && point == syncdomain.CrashPointLocalMoveDestinationRemoved {
+			// A move has no first step by item: replacedFileGone says what has
+			// its place, and that point is one of these.
+			continue
+		}
 		for _, lostWAL := range []bool{false, true} {
 			t.Run(crashCaseName(point, lostWAL), func(t *testing.T) {
 				t.Parallel()

@@ -3746,11 +3746,12 @@ func TestRunOnce_ReplacingMoveFindingANewFileAtTheFreedNameStillMoves(t *testing
 	remote.deleteRemotely("item-b")
 	remote.move("item-a", "root", "b.txt")
 
+	freed := replacedFileGone(t)
 	// The executor reaches the crash point on a worker: the hook reports a
 	// failed write as its error rather than failing the test from there.
 	var saved atomic.Bool
 	h.eng.armExecCrash(func(point string) error {
-		if point != syncdomain.CrashPointLocalMoveDestinationRemoved || saved.Swap(true) {
+		if point != freed || saved.Swap(true) {
 			return nil
 		}
 
@@ -3772,7 +3773,7 @@ func TestRunOnce_ReplacingMoveFindingANewFileAtTheFreedNameStillMoves(t *testing
 	assert.Equal(t, 1, second.Moves, "the next pass finishes the move")
 	assert.Equal(t, 1, second.ConflictCopies, "the saved file is kept as a conflict copy")
 	assert.Zero(t, second.Downloads, "the moved item is not downloaded beside its old copy")
-	assert.Zero(t, second.Uploads)
+	assert.Equal(t, byPlanner(t, 0, 1), second.Uploads, "by item the sync that makes the conflict copy uploads it")
 	assert.Zero(t, second.RemoteDeletes)
 	local := harnessLocalTree(t, h.syncRoot)
 	assert.NotContains(t, local, "a.txt", "the moved item left its old path")
@@ -3783,7 +3784,7 @@ func TestRunOnce_ReplacingMoveFindingANewFileAtTheFreedNameStillMoves(t *testing
 	h.eng.hooks.oneShotPassLimit = 0
 	third := runScenarioPass(t, h.eng)
 
-	assert.Equal(t, 1, third.Uploads, "only the conflict copy is uploaded")
+	assert.Equal(t, 1, second.Uploads+third.Uploads, "only the conflict copy is uploaded")
 	tree := h.remote.tree()
 	assert.NotContains(t, tree, "a.txt", "nothing is put back at the moved item's old path on OneDrive")
 	assert.Equal(t, "alpha\n", tree["b.txt"], "the moved item's content on OneDrive is unchanged")
