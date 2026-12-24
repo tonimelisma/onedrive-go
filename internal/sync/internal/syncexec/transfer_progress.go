@@ -40,21 +40,21 @@ type TransferProgress struct {
 // TransferEnded events.
 func (e *Executor) executeTransfer(
 	ctx context.Context,
-	action *syncdomain.Action,
-	execute func(context.Context, *syncdomain.Action) syncdomain.ActionOutcome,
+	work *StepWork,
+	execute func(context.Context, *StepWork) syncdomain.ActionOutcome,
 ) syncdomain.ActionOutcome {
 	if e.progress == nil {
-		return execute(ctx, action)
+		return execute(ctx, work)
 	}
 
-	event := TransferProgress{Stage: TransferStarted, Type: action.Type, Path: action.Path, Total: PlannedTransferSize(action)}
+	event := TransferProgress{Stage: TransferStarted, Type: work.Type, Path: work.Path, Total: PlannedTransferSize(work)}
 	e.progress(event)
 
 	event.Stage = TransferEnded
 	// Deferred, so a transfer that panics ends too.
 	defer func() { e.progress(event) }()
 
-	outcome := execute(ctx, action)
+	outcome := execute(ctx, work)
 	event.Succeeded = outcome.Success
 
 	return outcome
@@ -62,24 +62,24 @@ func (e *Executor) executeTransfer(
 
 // transferBytes is what tells the progress hook the bytes of action's
 // transfer, nil when nobody asked.
-func (e *Executor) transferBytes(action *syncdomain.Action) graph.ProgressFunc {
+func (e *Executor) transferBytes(work *StepWork) graph.ProgressFunc {
 	if e.progress == nil {
 		return nil
 	}
 
 	return func(done, total int64) {
-		e.progress(TransferProgress{Stage: TransferMoved, Type: action.Type, Path: action.Path, Done: done, Total: total})
+		e.progress(TransferProgress{Stage: TransferMoved, Type: work.Type, Path: work.Path, Done: done, Total: total})
 	}
 }
 
 // PlannedTransferSize is the size of the file an upload or download moves as
 // the plan saw it, 0 when it is not known.
-func PlannedTransferSize(action *syncdomain.Action) int64 {
-	if action.Type == syncdomain.ActionUpload && action.Local != nil {
-		return action.Local.Size
+func PlannedTransferSize(work *StepWork) int64 {
+	if work.Type == syncdomain.ActionUpload {
+		return work.here().Facts.Size
 	}
-	if action.Type == syncdomain.ActionDownload && action.Remote != nil {
-		return action.Remote.Size
+	if work.Type == syncdomain.ActionDownload {
+		return work.there().Facts.Size
 	}
 
 	return 0

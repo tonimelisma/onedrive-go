@@ -528,7 +528,7 @@ func wedgedCommitCompletion(t *testing.T) syncdomain.ActionCompletion {
 		Step: syncdecide.Step{
 			Kind: syncdecide.Make, Item: item.Key, Type: item.Type, Side: syncdecide.OneDrive, To: item.Sides[syncdecide.Here].Place,
 		},
-		Action: action, RemotePath: action.Path,
+		Action: action, RemotePath: action.Path, Into: syncexec.GraphRootID,
 	})
 	pool := syncexec.NewWorkerPool(syncexec.WorkerPoolInputs{Config: cfg, Logger: synctest.TestLogger(t), CompletionBuffer: 1, Steps: steps})
 	pool.ExecuteActionForTest(t.Context(), &syncdomain.TrackedAction{ID: 1, Action: action})
@@ -646,10 +646,10 @@ func TestUploadNewFile_ARecordThatOutlastsItsBoundIsAStoreFailure(t *testing.T) 
 		in.Transfers = driveops.NewTransferManager(&syncfixture.WorkerMockDownloader{}, ul, nil, synctest.TestLogger(t))
 	})
 	cfg.KeepNotesForTest(unansweringRecordStore{Notes: syncfixture.NewMemoryExecutorRecords(time.Now), bound: workerTestCommitBound})
-	e := syncexec.NewExecution(cfg, syncfixture.EmptySyncedState())
+	e := syncexec.NewExecution(cfg)
 	local := syncfixture.WriteExecTestFile(t, syncRoot, "doc.txt", "my words\n")
 
-	_, uploadErr := e.UploadNewFileForTest(t.Context(), &syncdomain.Action{Type: syncdomain.ActionUpload, Item: syncfixture.ItemAt("doc.txt"), Path: "doc.txt"},
+	_, uploadErr := e.UploadNewFileForTest(t.Context(), (&syncexec.ActionForTest{Type: syncdomain.ActionUpload, Item: syncfixture.ItemAt("doc.txt"), Path: "doc.txt"}).Work(),
 		driveid.New(syncfixture.TestDriveID), syncexec.GraphRootID, "doc.txt", local)
 	require.ErrorIs(t, uploadErr, context.DeadlineExceeded, "the record gave up at its bound")
 	require.ErrorIs(t, uploadErr, syncdomain.ErrStoreAccessTimedOut)

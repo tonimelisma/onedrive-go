@@ -83,7 +83,7 @@ func TestExecutor_LocalMove_DestinationTakenAfterTheCheckIsKept(t *testing.T) {
 			}
 
 			cfg, syncRoot := newTestExecutorConfig(t, &syncfixture.ExecutorMockItemClient{}, &syncfixture.ExecutorMockDownloader{}, &syncfixture.ExecutorMockUploader{})
-			e := NewExecution(cfg, syncfixture.EmptySyncedState())
+			e := NewExecution(cfg)
 			entry.create(t, syncRoot)
 			if entry.itemType == syncdomain.ItemTypeFile {
 				syncfixture.WriteExecTestFile(t, syncRoot, entry.dst, "appeared\n")
@@ -93,9 +93,10 @@ func TestExecutor_LocalMove_DestinationTakenAfterTheCheckIsKept(t *testing.T) {
 			shim := synctest.NewErrnoShim(synctest.ErrnoRule{Op: synctest.FSOpStat, Path: entry.dst, Errno: syscall.ENOENT})
 			e.syncTree = e.syncTree.Interpose(shim.Wrap)
 
-			o := e.ExecuteMove(t.Context(), &syncdomain.Action{
+			o := e.ExecuteMove(t.Context(), (&ActionForTest{
 				Type: syncdomain.ActionLocalMove, Path: entry.dst, OldPath: entry.src,
-			})
+				Local: &syncdomain.LocalState{ItemType: entry.itemType},
+			}).Work())
 
 			syncfixture.RequireOutcomeFailure(t, &o)
 			require.ErrorIs(t, o.Error, syncdomain.ErrActionPreconditionChanged)
@@ -125,7 +126,7 @@ func TestExecutor_LocalMove_OldNameThatCannotBeRemovedIsAMoveThatHappened(t *tes
 	synctest.SkipWithoutHardLinks(t)
 
 	cfg, syncRoot := newTestExecutorConfig(t, &syncfixture.ExecutorMockItemClient{}, &syncfixture.ExecutorMockDownloader{}, &syncfixture.ExecutorMockUploader{})
-	e := NewExecution(cfg, syncfixture.EmptySyncedState())
+	e := NewExecution(cfg)
 	capture, logger := synctest.NewLogCapture()
 	e.logger = logger
 	e.syncTree = e.syncTree.WithoutNoReplaceFlagAndUnremovableNameForTest("a.txt")
@@ -134,9 +135,9 @@ func TestExecutor_LocalMove_OldNameThatCannotBeRemovedIsAMoveThatHappened(t *tes
 	syncfixture.WriteExecTestFile(t, syncRoot, "a.txt", "moving\n")
 	moving := syncfixture.EntryIdentity(t, filepath.Join(syncRoot, "a.txt"))
 
-	o := e.ExecuteMove(t.Context(), &syncdomain.Action{
+	o := e.ExecuteMove(t.Context(), (&ActionForTest{
 		Type: syncdomain.ActionLocalMove, Path: "b.txt", OldPath: "a.txt",
-	})
+	}).Work())
 
 	syncfixture.RequireOutcomeSuccess(t, &o)
 	assert.Equal(t, syncdomain.ActionLocalMove, o.Action)
@@ -178,25 +179,25 @@ func TestExecutor_LocalMove_RecordsItsIntentAroundTheRename(t *testing.T) {
 	t.Parallel()
 
 	cfg, syncRoot := newTestExecutorConfig(t, &syncfixture.ExecutorMockItemClient{}, &syncfixture.ExecutorMockDownloader{}, &syncfixture.ExecutorMockUploader{})
-	e := NewExecution(cfg, syncfixture.EmptySyncedState())
+	e := NewExecution(cfg)
 	intents := &recordingMoveIntents{}
 	e.notes = intents
 	syncfixture.WriteExecTestFile(t, syncRoot, "a.txt", "moving\n")
 	syncfixture.WriteExecTestFile(t, syncRoot, "taken.txt", "in the way\n")
 	require.NoError(t, os.Mkdir(filepath.Join(syncRoot, "Folder"), 0o700))
 
-	moved := e.ExecuteMove(t.Context(), &syncdomain.Action{
+	moved := e.ExecuteMove(t.Context(), (&ActionForTest{
 		Type: syncdomain.ActionLocalMove, Path: "b.txt", OldPath: "a.txt",
-	})
+	}).Work())
 	syncfixture.RequireOutcomeSuccess(t, &moved)
-	refused := e.ExecuteMove(t.Context(), &syncdomain.Action{
+	refused := e.ExecuteMove(t.Context(), (&ActionForTest{
 		Type: syncdomain.ActionLocalMove, Path: "taken.txt", OldPath: "b.txt",
-	})
+	}).Work())
 	assert.False(t, refused.Success, "the destination is taken")
-	folder := e.ExecuteMove(t.Context(), &syncdomain.Action{
+	folder := e.ExecuteMove(t.Context(), (&ActionForTest{
 		Type: syncdomain.ActionLocalMove, Path: "Moved", OldPath: "Folder",
 		Local: &syncdomain.LocalState{ItemType: syncdomain.ItemTypeFolder},
-	})
+	}).Work())
 	syncfixture.RequireOutcomeSuccess(t, &folder)
 
 	assert.Equal(t, 1, intents.recorded, "the file move recorded its intent; the refused move stopped before its rename, the folder recorded none")
@@ -212,7 +213,7 @@ func TestExecutor_Download_TargetHashStopsWhenTheContextEnds(t *testing.T) {
 	t.Parallel()
 
 	cfg, syncRoot := newTestExecutorConfig(t, &syncfixture.ExecutorMockItemClient{}, &syncfixture.ExecutorMockDownloader{}, &syncfixture.ExecutorMockUploader{})
-	e := NewExecution(cfg, syncfixture.EmptySyncedState())
+	e := NewExecution(cfg)
 	syncfixture.WriteExecTestFile(t, syncRoot, "b.txt", "bravo\n")
 	planned := plannedDestination(t, e, syncRoot, "b.txt")
 	file, err := localpath.OpenRegular(filepath.Join(syncRoot, "b.txt"))
@@ -223,7 +224,7 @@ func TestExecutor_Download_TargetHashStopsWhenTheContextEnds(t *testing.T) {
 	ended, cancel := context.WithCancel(t.Context())
 	cancel()
 
-	verify := e.existingTargetVerifier(ended, &syncdomain.Action{Type: syncdomain.ActionDownload, Path: "b.txt"}, planned)
+	verify := e.existingTargetVerifier(ended, (&ActionForTest{Type: syncdomain.ActionDownload, Path: "b.txt", Local: planned}).Work())
 
 	require.ErrorIs(t, verify(file, info), context.Canceled)
 }

@@ -1403,6 +1403,60 @@ func TestRunOnce_LostMoveAnswerAfterARemoteEditStillAppliesTheEdit(t *testing.T)
 	assertSyncInvariants(t, h)
 }
 
+// Validates: R-2.17.1, R-2.17.2
+//
+// A move on OneDrive whose answer was lost is found by the next look, on
+// OneDrive's list or, while that is behind, by reading the item: nothing is
+// moved again, and nothing is left to do.
+func TestRunOnce_ALostMoveAnswerIsNotAskedTwice(t *testing.T) {
+	t.Parallel()
+
+	for _, listIsBehind := range []bool{false, true} {
+		t.Run(fmt.Sprintf("list behind %t", listIsBehind), func(t *testing.T) {
+			t.Parallel()
+
+			remote := newMoveScenarioRemote(driveid.New(syncfixture.EngineTestDriveID))
+			remote.addFolder("item-q", "root", "q")
+			remote.addFile(t, "item-a", "item-q", "a.txt", "alpha\n")
+			client := remote.client(t)
+			move, delta := client.MoveItemOptsFn, client.DeltaFn
+			moves := 0
+			client.MoveItemOptsFn = func(
+				ctx context.Context, driveID driveid.ID, itemID, newParentID, newName string, opts graph.MoveOptions,
+			) (*graph.Item, error) {
+				moves++
+				if _, err := move(ctx, driveID, itemID, newParentID, newName, opts); err != nil {
+					return nil, err
+				}
+				return nil, &graph.GraphError{StatusCode: http.StatusGatewayTimeout, Err: graph.ErrServerError}
+			}
+			behind := false
+			client.DeltaFn = func(ctx context.Context, driveID driveid.ID, token string) (*graph.DeltaPage, error) {
+				if behind {
+					return &graph.DeltaPage{DeltaLink: token}, nil
+				}
+				return delta(ctx, driveID, token)
+			}
+			eng, syncRoot := newTestEngine(t, client)
+			runScenarioPass(t, eng)
+
+			behind = listIsBehind
+			require.NoError(t, os.Rename(filepath.Join(syncRoot, "q", "a.txt"), filepath.Join(syncRoot, "b.txt")))
+			report, err := eng.RunOnce(t.Context(), syncdomain.SyncBidirectional, RunOptions{})
+			require.NoError(t, err)
+			require.Equal(t, 1, report.Failed)
+
+			installManualClock(eng.Engine, syncfixture.NewManualClock(time.Now().Add(time.Hour))) // the failed try's wait is over
+			report = runScenarioPass(t, eng)
+			assert.Zero(t, report.Failed)
+			assert.Zero(t, report.Superseded, "the item is where the move was to take it")
+			assert.Equal(t, 1, moves)
+			requireScenarioLocalFile(t, syncRoot, "b.txt", "alpha\n")
+			requireScenarioQuietPlan(t, eng)
+		})
+	}
+}
+
 // Validates: R-2.17.1
 //
 // A move's reply carries the eTag the move gave the file, and OneDrive's

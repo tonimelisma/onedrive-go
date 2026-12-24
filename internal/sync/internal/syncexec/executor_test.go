@@ -146,9 +146,9 @@ func TestExecutor_CreateLocalFolder(t *testing.T) {
 	t.Parallel()
 
 	cfg, syncRoot := newTestExecutorConfig(t, &syncfixture.ExecutorMockItemClient{}, &syncfixture.ExecutorMockDownloader{}, &syncfixture.ExecutorMockUploader{})
-	e := NewExecution(cfg, syncfixture.EmptySyncedState())
+	e := NewExecution(cfg)
 
-	action := &syncdomain.Action{
+	action := &ActionForTest{
 		Type:       syncdomain.ActionFolderCreate,
 		Path:       "docs/notes",
 		CreateSide: syncdomain.CreateLocal,
@@ -158,7 +158,7 @@ func TestExecutor_CreateLocalFolder(t *testing.T) {
 		},
 	}
 
-	o := e.ExecuteFolderCreate(t.Context(), action)
+	o := e.ExecuteFolderCreate(t.Context(), action.Work())
 	syncfixture.RequireOutcomeSuccess(t, &o)
 
 	info, err := os.Stat(filepath.Join(syncRoot, "docs", "notes"))
@@ -179,14 +179,14 @@ func TestExecutor_CreatedFolderFollowsTheUmask(t *testing.T) {
 	}
 
 	cfg, syncRoot := newTestExecutorConfig(t, &syncfixture.ExecutorMockItemClient{}, &syncfixture.ExecutorMockDownloader{}, &syncfixture.ExecutorMockUploader{})
-	e := NewExecution(cfg, syncfixture.EmptySyncedState())
+	e := NewExecution(cfg)
 
-	o := e.ExecuteFolderCreate(t.Context(), &syncdomain.Action{
+	o := e.ExecuteFolderCreate(t.Context(), (&ActionForTest{
 		Type:       syncdomain.ActionFolderCreate,
 		Path:       "docs/notes",
 		CreateSide: syncdomain.CreateLocal,
 		Remote:     &syncdomain.RemoteState{ItemID: "folder1"},
-	})
+	}).Work())
 	syncfixture.RequireOutcomeSuccess(t, &o)
 
 	for _, rel := range []string{"docs", "docs/notes"} {
@@ -209,15 +209,15 @@ func TestExecutor_CreateRemoteFolder(t *testing.T) {
 	}
 
 	cfg, _ := newTestExecutorConfig(t, items, &syncfixture.ExecutorMockDownloader{}, &syncfixture.ExecutorMockUploader{})
-	e := NewExecution(cfg, syncfixture.EmptySyncedState())
+	e := NewExecution(cfg)
 
-	action := &syncdomain.Action{
+	action := &ActionForTest{
 		Type:       syncdomain.ActionFolderCreate,
 		Path:       "photos",
 		CreateSide: syncdomain.CreateRemote,
 	}
 
-	o := e.ExecuteFolderCreate(t.Context(), action)
+	o := e.ExecuteFolderCreate(t.Context(), action.Work())
 	syncfixture.RequireOutcomeSuccess(t, &o)
 
 	assert.Equal(t, "new-folder-id", o.ItemID)
@@ -234,20 +234,16 @@ func TestExecutor_CreateRemoteFolder_UsesPathConvergence(t *testing.T) {
 	pathConvergence := &executorPathConvergenceStub{}
 
 	cfg, _ := newTestExecutorConfigWithPathConvergence(t, items, &syncfixture.ExecutorMockDownloader{}, &syncfixture.ExecutorMockUploader{}, pathConvergence)
-	e := NewExecution(cfg, syncfixture.SyncedStateWith(&syncdomain.SyncedEntry{
-		Path:     "shared",
-		ItemID:   "shared-parent-id",
-		DriveID:  driveid.New("00000000000000ff"),
-		ItemType: syncdomain.ItemTypeFolder,
-	}))
+	e := NewExecution(cfg)
 
-	action := &syncdomain.Action{
+	action := &ActionForTest{
+		Folders:    map[string]string{"shared": "shared-parent-id"},
 		Type:       syncdomain.ActionFolderCreate,
 		Path:       "photos",
 		CreateSide: syncdomain.CreateRemote,
 	}
 
-	o := e.ExecuteFolderCreate(t.Context(), action)
+	o := e.ExecuteFolderCreate(t.Context(), action.Work())
 	syncfixture.RequireOutcomeSuccess(t, &o)
 
 	require.Equal(t, []string{"photos"}, pathConvergence.waitCalls)
@@ -264,15 +260,15 @@ func TestExecutor_CreateRemoteFolder_PathConvergenceWarningIsNonFatal(t *testing
 	pathConvergence := &executorPathConvergenceStub{waitErr: driveops.ErrPathNotVisible}
 
 	cfg, _ := newTestExecutorConfigWithPathConvergence(t, items, &syncfixture.ExecutorMockDownloader{}, &syncfixture.ExecutorMockUploader{}, pathConvergence)
-	e := NewExecution(cfg, syncfixture.EmptySyncedState())
+	e := NewExecution(cfg)
 
-	action := &syncdomain.Action{
+	action := &ActionForTest{
 		Type:       syncdomain.ActionFolderCreate,
 		Path:       "photos",
 		CreateSide: syncdomain.CreateRemote,
 	}
 
-	o := e.ExecuteFolderCreate(t.Context(), action)
+	o := e.ExecuteFolderCreate(t.Context(), action.Work())
 	syncfixture.RequireOutcomeSuccess(t, &o)
 	require.Equal(t, []string{"photos"}, pathConvergence.waitCalls)
 }
@@ -291,20 +287,16 @@ func TestExecutor_CreateRemoteFolder_WaitsForParentVisibilityBeforeCreate(t *tes
 	}
 
 	cfg, _ := newTestExecutorConfigWithPathConvergence(t, items, &syncfixture.ExecutorMockDownloader{}, &syncfixture.ExecutorMockUploader{}, pathConvergence)
-	e := NewExecution(cfg, syncfixture.SyncedStateWith(&syncdomain.SyncedEntry{
-		Path:     "parent",
-		ItemID:   "parent-id",
-		DriveID:  driveid.New(synctest.TestDriveID),
-		ItemType: syncdomain.ItemTypeFolder,
-	}))
+	e := NewExecution(cfg)
 
-	action := &syncdomain.Action{
+	action := &ActionForTest{
+		Folders:    map[string]string{"parent": "parent-id"},
 		Type:       syncdomain.ActionFolderCreate,
 		Path:       "parent/child",
 		CreateSide: syncdomain.CreateRemote,
 	}
 
-	o := e.ExecuteFolderCreate(t.Context(), action)
+	o := e.ExecuteFolderCreate(t.Context(), action.Work())
 	syncfixture.RequireOutcomeSuccess(t, &o)
 	assert.Equal(t, []string{"parent", "parent/child"}, pathConvergence.waitCalls)
 }
@@ -326,21 +318,17 @@ func TestExecutor_CreateRemoteFolder_MissingParentPreflightReturnsStalePrecondit
 	}
 
 	cfg, _ := newTestExecutorConfig(t, items, &syncfixture.ExecutorMockDownloader{}, &syncfixture.ExecutorMockUploader{})
-	e := NewExecution(cfg, syncfixture.SyncedStateWith(&syncdomain.SyncedEntry{
-		Path:     "parent",
-		ItemID:   "parent-id",
-		DriveID:  driveID,
-		ItemType: syncdomain.ItemTypeFolder,
-	}))
+	e := NewExecution(cfg)
 
-	action := &syncdomain.Action{
+	action := &ActionForTest{
+		Folders:    map[string]string{"parent": "parent-id"},
 		Type:       syncdomain.ActionFolderCreate,
 		Path:       "parent/child",
 		CreateSide: syncdomain.CreateRemote,
 		DriveID:    driveID,
 	}
 
-	o := e.ExecuteFolderCreate(t.Context(), action)
+	o := e.ExecuteFolderCreate(t.Context(), action.Work())
 	syncfixture.RequireOutcomeFailure(t, &o)
 	require.ErrorIs(t, o.Error, syncdomain.ErrActionPreconditionChanged)
 }
@@ -362,17 +350,17 @@ func TestExecutor_CreateRemoteFolder_MountRootUsesMountLocalPathConvergence(t *t
 	pathConvergence := &executorPathConvergenceStub{}
 
 	cfg, _ := newTestExecutorConfigWithPathConvergence(t, items, &syncfixture.ExecutorMockDownloader{}, &syncfixture.ExecutorMockUploader{}, pathConvergence)
-	cfg.remoteRootItemID = sharedParent
-	e := NewExecution(cfg, syncfixture.EmptySyncedState())
+	e := NewExecution(cfg)
 
-	action := &syncdomain.Action{
+	action := &ActionForTest{
+		Folders:    map[string]string{"": sharedParent},
 		Type:       syncdomain.ActionFolderCreate,
 		Path:       "photos",
 		CreateSide: syncdomain.CreateRemote,
 		DriveID:    driveid.New("00000000000000ff"),
 	}
 
-	o := e.ExecuteFolderCreate(t.Context(), action)
+	o := e.ExecuteFolderCreate(t.Context(), action.Work())
 	syncfixture.RequireOutcomeSuccess(t, &o)
 	assert.Equal(t, driveid.New("00000000000000ff"), capturedDriveID)
 	assert.Equal(t, []string{"photos"}, pathConvergence.waitCalls)
@@ -388,15 +376,15 @@ func TestExecutor_CreateRemoteFolder_Error(t *testing.T) {
 	}
 
 	cfg, _ := newTestExecutorConfig(t, items, &syncfixture.ExecutorMockDownloader{}, &syncfixture.ExecutorMockUploader{})
-	e := NewExecution(cfg, syncfixture.EmptySyncedState())
+	e := NewExecution(cfg)
 
-	action := &syncdomain.Action{
+	action := &ActionForTest{
 		Type:       syncdomain.ActionFolderCreate,
 		Path:       "restricted",
 		CreateSide: syncdomain.CreateRemote,
 	}
 
-	o := e.ExecuteFolderCreate(t.Context(), action)
+	o := e.ExecuteFolderCreate(t.Context(), action.Work())
 	syncfixture.RequireOutcomeFailure(t, &o)
 	assert.Equal(t, action.Path, o.FailurePath)
 	assert.Equal(t, syncdomain.PermissionCapabilityRemoteWrite, o.FailureCapability)
@@ -410,17 +398,17 @@ func TestExecutor_LocalMove(t *testing.T) {
 	t.Parallel()
 
 	cfg, syncRoot := newTestExecutorConfig(t, &syncfixture.ExecutorMockItemClient{}, &syncfixture.ExecutorMockDownloader{}, &syncfixture.ExecutorMockUploader{})
-	e := NewExecution(cfg, syncfixture.EmptySyncedState())
+	e := NewExecution(cfg)
 
 	syncfixture.WriteExecTestFile(t, syncRoot, "old-name.txt", "content")
 
-	action := &syncdomain.Action{
+	action := &ActionForTest{
 		Type:    syncdomain.ActionLocalMove,
 		Path:    "new-name.txt",
 		OldPath: "old-name.txt",
 	}
 
-	o := e.ExecuteMove(t.Context(), action)
+	o := e.ExecuteMove(t.Context(), action.Work())
 	syncfixture.RequireOutcomeSuccess(t, &o)
 
 	assert.NoFileExists(t, filepath.Join(syncRoot, "old-name.txt"), "old path still exists")
@@ -436,7 +424,7 @@ func TestExecutor_LocalMove_SpellingOnlyRenameOntoSameInodeIsAllowed(t *testing.
 	// reproduces that on a case-sensitive test filesystem. The remote
 	// case-only rename must not be refused as "destination exists".
 	cfg, syncRoot := newTestExecutorConfig(t, &syncfixture.ExecutorMockItemClient{}, &syncfixture.ExecutorMockDownloader{}, &syncfixture.ExecutorMockUploader{})
-	e := NewExecution(cfg, syncfixture.EmptySyncedState())
+	e := NewExecution(cfg)
 
 	coexist := syncfixture.NamesCoexist(t, "edit.txt", "EDIT.txt")
 	syncfixture.WriteExecTestFile(t, syncRoot, "edit.txt", "content")
@@ -444,13 +432,13 @@ func TestExecutor_LocalMove_SpellingOnlyRenameOntoSameInodeIsAllowed(t *testing.
 		require.NoError(t, os.Link(filepath.Join(syncRoot, "edit.txt"), filepath.Join(syncRoot, "EDIT.txt")))
 	}
 
-	action := &syncdomain.Action{
+	action := &ActionForTest{
 		Type:    syncdomain.ActionLocalMove,
 		Path:    "EDIT.txt",
 		OldPath: "edit.txt",
 	}
 
-	require.NoError(t, e.validateLocalMovePrecondition(t.Context(), action, action.OldPath, action.Path))
+	require.NoError(t, e.validateLocalMovePrecondition(t.Context(), action.Work(), action.OldPath, action.Path))
 }
 
 // Validates: R-2.12.4
@@ -458,19 +446,19 @@ func TestExecutor_LocalMove_SpellingOnlyRenameOntoDifferentFileIsStale(t *testin
 	t.Parallel()
 
 	cfg, syncRoot := newTestExecutorConfig(t, &syncfixture.ExecutorMockItemClient{}, &syncfixture.ExecutorMockDownloader{}, &syncfixture.ExecutorMockUploader{})
-	e := NewExecution(cfg, syncfixture.EmptySyncedState())
+	e := NewExecution(cfg)
 	syncfixture.SkipUnlessNamesCoexist(t, "edit.txt", "EDIT.txt")
 
 	syncfixture.WriteExecTestFile(t, syncRoot, "edit.txt", "content")
 	syncfixture.WriteExecTestFile(t, syncRoot, "EDIT.txt", "other content")
 
-	action := &syncdomain.Action{
+	action := &ActionForTest{
 		Type:    syncdomain.ActionLocalMove,
 		Path:    "EDIT.txt",
 		OldPath: "edit.txt",
 	}
 
-	require.ErrorIs(t, e.validateLocalMovePrecondition(t.Context(), action, action.OldPath, action.Path), syncdomain.ErrActionPreconditionChanged)
+	require.ErrorIs(t, e.validateLocalMovePrecondition(t.Context(), action.Work(), action.OldPath, action.Path), syncdomain.ErrActionPreconditionChanged)
 }
 
 // Validates: R-2.12.4
@@ -478,17 +466,17 @@ func TestExecutor_LocalMove_SpellingOnlyRenameLeavesNoTemporarySibling(t *testin
 	t.Parallel()
 
 	cfg, syncRoot := newTestExecutorConfig(t, &syncfixture.ExecutorMockItemClient{}, &syncfixture.ExecutorMockDownloader{}, &syncfixture.ExecutorMockUploader{})
-	e := NewExecution(cfg, syncfixture.EmptySyncedState())
+	e := NewExecution(cfg)
 
 	syncfixture.WriteExecTestFile(t, syncRoot, "stra\u00dfe.txt", "content")
 
-	action := &syncdomain.Action{
+	action := &ActionForTest{
 		Type:    syncdomain.ActionLocalMove,
 		Path:    "STRASSE.txt",
 		OldPath: "stra\u00dfe.txt",
 	}
 
-	o := e.ExecuteMove(t.Context(), action)
+	o := e.ExecuteMove(t.Context(), action.Work())
 	syncfixture.RequireOutcomeSuccess(t, &o)
 
 	entries, err := os.ReadDir(syncRoot)
@@ -504,15 +492,15 @@ func TestExecutor_LocalMove_SourceMissing(t *testing.T) {
 	t.Parallel()
 
 	cfg, _ := newTestExecutorConfig(t, &syncfixture.ExecutorMockItemClient{}, &syncfixture.ExecutorMockDownloader{}, &syncfixture.ExecutorMockUploader{})
-	e := NewExecution(cfg, syncfixture.EmptySyncedState())
+	e := NewExecution(cfg)
 
-	action := &syncdomain.Action{
+	action := &ActionForTest{
 		Type:    syncdomain.ActionLocalMove,
 		Path:    "target.txt",
 		OldPath: "nonexistent.txt",
 	}
 
-	o := e.ExecuteMove(t.Context(), action)
+	o := e.ExecuteMove(t.Context(), action.Work())
 	syncfixture.RequireOutcomeFailure(t, &o)
 	require.ErrorIs(t, o.Error, syncdomain.ErrActionPreconditionChanged)
 }
@@ -528,24 +516,24 @@ func TestExecutor_LocalMove_LocallyEditedSourceStillMovesAndKeepsTheEditPending(
 	t.Parallel()
 
 	cfg, syncRoot := newTestExecutorConfig(t, &syncfixture.ExecutorMockItemClient{}, &syncfixture.ExecutorMockDownloader{}, &syncfixture.ExecutorMockUploader{})
-	e := NewExecution(cfg, syncfixture.EmptySyncedState())
+	e := NewExecution(cfg)
 
 	syncfixture.WriteExecTestFile(t, syncRoot, "old-name.txt", "new content")
 
-	action := &syncdomain.Action{
+	action := &ActionForTest{
 		Type:    syncdomain.ActionLocalMove,
 		Path:    "new-name.txt",
 		OldPath: "old-name.txt",
 		Local:   &syncdomain.LocalState{ItemType: syncdomain.ItemTypeFile, Hash: "hash-before-the-local-edit"},
 	}
 
-	o := e.ExecuteMove(t.Context(), action)
+	o := e.ExecuteMove(t.Context(), action.Work())
 	syncfixture.RequireOutcomeSuccess(t, &o)
 	assert.NoFileExists(t, filepath.Join(syncRoot, "old-name.txt"))
 	data, err := os.ReadFile(filepath.Join(syncRoot, "new-name.txt")) //nolint:gosec // test reads its own temp tree
 	require.NoError(t, err)
 	assert.Equal(t, "new content", string(data), "the rename carries the local edit")
-	work := stepOf(action)
+	work := action.Work()
 	work.Step.Before.Facts.Hash = "hash-before-the-local-edit"
 	assert.Equal(t, "hash-before-the-local-edit", work.resultOf(&o, 1).Facts.Hash, "the step must not claim the edit is synced")
 }
@@ -559,17 +547,17 @@ func TestExecutor_LocalMove_MissingDestinationParentIsStale(t *testing.T) {
 	t.Parallel()
 
 	cfg, syncRoot := newTestExecutorConfig(t, &syncfixture.ExecutorMockItemClient{}, &syncfixture.ExecutorMockDownloader{}, &syncfixture.ExecutorMockUploader{})
-	e := NewExecution(cfg, syncfixture.EmptySyncedState())
+	e := NewExecution(cfg)
 	syncfixture.WriteExecTestFile(t, syncRoot, "a.txt", "a")
 
-	action := &syncdomain.Action{
+	action := &ActionForTest{
 		Type:    syncdomain.ActionLocalMove,
 		Path:    "missing-parent/a.txt",
 		OldPath: "a.txt",
 		Local:   &syncdomain.LocalState{ItemType: syncdomain.ItemTypeFile},
 	}
 
-	o := e.ExecuteMove(t.Context(), action)
+	o := e.ExecuteMove(t.Context(), action.Work())
 	syncfixture.RequireOutcomeFailure(t, &o)
 	require.ErrorIs(t, o.Error, syncdomain.ErrActionPreconditionChanged)
 	assert.FileExists(t, filepath.Join(syncRoot, "a.txt"))
@@ -581,7 +569,7 @@ func TestExecutor_LocalMove_FolderIdentityChangedReturnsStalePrecondition(t *tes
 	t.Parallel()
 
 	cfg, syncRoot := newTestExecutorConfig(t, &syncfixture.ExecutorMockItemClient{}, &syncfixture.ExecutorMockDownloader{}, &syncfixture.ExecutorMockUploader{})
-	e := NewExecution(cfg, syncfixture.EmptySyncedState())
+	e := NewExecution(cfg)
 
 	oldPath := filepath.Join(syncRoot, "old-folder")
 	newPath := filepath.Join(syncRoot, "new-folder")
@@ -589,14 +577,14 @@ func TestExecutor_LocalMove_FolderIdentityChangedReturnsStalePrecondition(t *tes
 	currentIdentity, err := e.syncTree.IdentityNoFollow("old-folder")
 	require.NoError(t, err)
 
-	action := &syncdomain.Action{
+	action := &ActionForTest{
 		Type:    syncdomain.ActionLocalMove,
 		Path:    "new-folder",
 		OldPath: "old-folder",
 		Local:   &syncdomain.LocalState{ItemType: syncdomain.ItemTypeFolder, LocalDevice: currentIdentity.Device, LocalInode: currentIdentity.Inode ^ 1, LocalHasIdentity: true},
 	}
 
-	o := e.ExecuteMove(t.Context(), action)
+	o := e.ExecuteMove(t.Context(), action.Work())
 	syncfixture.RequireOutcomeFailure(t, &o)
 	require.ErrorIs(t, o.Error, syncdomain.ErrActionPreconditionChanged)
 	assert.Equal(t, syncdomain.PermissionCapabilityLocalWrite, o.FailureCapability)
@@ -618,9 +606,9 @@ func TestExecutor_RemoteMove(t *testing.T) {
 	}
 
 	cfg, _ := newTestExecutorConfig(t, items, &syncfixture.ExecutorMockDownloader{}, &syncfixture.ExecutorMockUploader{})
-	e := NewExecution(cfg, syncfixture.EmptySyncedState())
+	e := NewExecution(cfg)
 
-	action := &syncdomain.Action{
+	action := &ActionForTest{
 		Type:    syncdomain.ActionRemoteMove,
 		Path:    "renamed.txt",
 		OldPath: "original.txt",
@@ -628,7 +616,7 @@ func TestExecutor_RemoteMove(t *testing.T) {
 		DriveID: driveid.New(synctest.TestDriveID),
 	}
 
-	o := e.ExecuteMove(t.Context(), action)
+	o := e.ExecuteMove(t.Context(), action.Work())
 	syncfixture.RequireOutcomeSuccess(t, &o)
 
 	assert.Equal(t, "renamed.txt", o.Path)
@@ -655,9 +643,9 @@ func TestExecutor_RemoteMove_StaleSourcePreflightReturnsStalePrecondition(t *tes
 	}
 
 	cfg, _ := newTestExecutorConfig(t, items, &syncfixture.ExecutorMockDownloader{}, &syncfixture.ExecutorMockUploader{})
-	e := NewExecution(cfg, syncfixture.EmptySyncedState())
+	e := NewExecution(cfg)
 
-	action := &syncdomain.Action{
+	action := &ActionForTest{
 		Type:    syncdomain.ActionRemoteMove,
 		Path:    "renamed.txt",
 		OldPath: "original.txt",
@@ -671,7 +659,7 @@ func TestExecutor_RemoteMove_StaleSourcePreflightReturnsStalePrecondition(t *tes
 		},
 	}
 
-	o := e.ExecuteMove(t.Context(), action)
+	o := e.ExecuteMove(t.Context(), action.Work())
 	syncfixture.RequireOutcomeFailure(t, &o)
 	require.ErrorIs(t, o.Error, syncdomain.ErrActionPreconditionChanged)
 }
@@ -700,9 +688,9 @@ func TestExecutor_RemoteMove_UsesConditionalETagFromPreflight(t *testing.T) {
 	}
 
 	cfg, _ := newTestExecutorConfig(t, items, &syncfixture.ExecutorMockDownloader{}, &syncfixture.ExecutorMockUploader{})
-	e := NewExecution(cfg, syncfixture.EmptySyncedState())
+	e := NewExecution(cfg)
 
-	action := &syncdomain.Action{
+	action := &ActionForTest{
 		Type:    syncdomain.ActionRemoteMove,
 		Path:    "renamed.txt",
 		OldPath: "original.txt",
@@ -716,7 +704,7 @@ func TestExecutor_RemoteMove_UsesConditionalETagFromPreflight(t *testing.T) {
 		},
 	}
 
-	o := e.ExecuteMove(t.Context(), action)
+	o := e.ExecuteMove(t.Context(), action.Work())
 	syncfixture.RequireOutcomeSuccess(t, &o)
 	assert.Equal(t, `"etag-next"`, o.ETag)
 }
@@ -741,9 +729,9 @@ func TestExecutor_RemoteMove_ConditionalMismatchReturnsStalePrecondition(t *test
 	}
 
 	cfg, _ := newTestExecutorConfig(t, items, &syncfixture.ExecutorMockDownloader{}, &syncfixture.ExecutorMockUploader{})
-	e := NewExecution(cfg, syncfixture.EmptySyncedState())
+	e := NewExecution(cfg)
 
-	action := &syncdomain.Action{
+	action := &ActionForTest{
 		Type:    syncdomain.ActionRemoteMove,
 		Path:    "renamed.txt",
 		OldPath: "original.txt",
@@ -757,7 +745,7 @@ func TestExecutor_RemoteMove_ConditionalMismatchReturnsStalePrecondition(t *test
 		},
 	}
 
-	o := e.ExecuteMove(t.Context(), action)
+	o := e.ExecuteMove(t.Context(), action.Work())
 	syncfixture.RequireOutcomeFailure(t, &o)
 	require.ErrorIs(t, o.Error, syncdomain.ErrActionPreconditionChanged)
 	assert.Equal(t, syncdomain.PermissionCapabilityRemoteWrite, o.FailureCapability)
@@ -774,8 +762,8 @@ func TestExecutor_RemoteMove_UsesPathConvergence(t *testing.T) {
 	pathConvergence := &executorPathConvergenceStub{}
 
 	cfg, _ := newTestExecutorConfigWithPathConvergence(t, items, &syncfixture.ExecutorMockDownloader{}, &syncfixture.ExecutorMockUploader{}, pathConvergence)
-	e := NewExecution(cfg, syncfixture.EmptySyncedState())
-	action := &syncdomain.Action{
+	e := NewExecution(cfg)
+	action := &ActionForTest{
 		Type:    syncdomain.ActionRemoteMove,
 		Path:    "renamed.txt",
 		OldPath: "original.txt",
@@ -783,7 +771,7 @@ func TestExecutor_RemoteMove_UsesPathConvergence(t *testing.T) {
 		DriveID: driveid.New(synctest.TestDriveID),
 	}
 
-	o := e.ExecuteMove(t.Context(), action)
+	o := e.ExecuteMove(t.Context(), action.Work())
 	syncfixture.RequireOutcomeSuccess(t, &o)
 	require.Equal(t, []string{"renamed.txt"}, pathConvergence.waitCalls)
 }
@@ -799,7 +787,8 @@ func TestExecutor_RemoteMove_MountRootUsesMountLocalPathConvergence(t *testing.T
 	pathConvergence := &executorPathConvergenceStub{}
 
 	cfg, _ := newTestExecutorConfigWithPathConvergence(t, items, &syncfixture.ExecutorMockDownloader{}, &syncfixture.ExecutorMockUploader{}, pathConvergence)
-	action := &syncdomain.Action{
+	action := &ActionForTest{
+		Folders: map[string]string{"": testMountRootID},
 		Type:    syncdomain.ActionRemoteMove,
 		Path:    "renamed.txt",
 		OldPath: "original.txt",
@@ -807,10 +796,9 @@ func TestExecutor_RemoteMove_MountRootUsesMountLocalPathConvergence(t *testing.T
 		DriveID: driveid.New("00000000000000ff"),
 	}
 
-	cfg.remoteRootItemID = testMountRootID
-	e := NewExecution(cfg, syncfixture.EmptySyncedState())
+	e := NewExecution(cfg)
 
-	o := e.ExecuteMove(t.Context(), action)
+	o := e.ExecuteMove(t.Context(), action.Work())
 	syncfixture.RequireOutcomeSuccess(t, &o)
 	assert.Equal(t, []string{"renamed.txt"}, pathConvergence.waitCalls)
 }
@@ -833,9 +821,9 @@ func TestExecutor_Download_Success(t *testing.T) {
 	}
 
 	cfg, syncRoot := newTestExecutorConfig(t, &syncfixture.ExecutorMockItemClient{}, dl, &syncfixture.ExecutorMockUploader{})
-	e := NewExecution(cfg, syncfixture.EmptySyncedState())
+	e := NewExecution(cfg)
 
-	action := &syncdomain.Action{
+	action := &ActionForTest{
 		Type:    syncdomain.ActionDownload,
 		Path:    "greetings.txt",
 		ItemID:  "item1",
@@ -847,7 +835,7 @@ func TestExecutor_Download_Success(t *testing.T) {
 		},
 	}
 
-	o := e.ExecuteDownload(t.Context(), action)
+	o := e.ExecuteDownload(t.Context(), action.Work())
 	syncfixture.RequireOutcomeSuccess(t, &o)
 
 	data, err := localpath.ReadFile(filepath.Join(syncRoot, "greetings.txt"))
@@ -886,10 +874,10 @@ func TestExecutor_Download_MountRootAllowsGraphDriveRootPath(t *testing.T) {
 	}
 
 	cfg, syncRoot := newTestExecutorConfig(t, items, dl, &syncfixture.ExecutorMockUploader{})
-	cfg.remoteRootItemID = testMountRootID
-	e := NewExecution(cfg, syncfixture.EmptySyncedState())
+	e := NewExecution(cfg)
 
-	action := &syncdomain.Action{
+	action := &ActionForTest{
+		Folders: map[string]string{"": testMountRootID},
 		Type:    syncdomain.ActionDownload,
 		Path:    "shortcut-sentinel.txt",
 		ItemID:  "item1",
@@ -902,7 +890,7 @@ func TestExecutor_Download_MountRootAllowsGraphDriveRootPath(t *testing.T) {
 		},
 	}
 
-	o := e.ExecuteDownload(t.Context(), action)
+	o := e.ExecuteDownload(t.Context(), action.Work())
 	syncfixture.RequireOutcomeSuccess(t, &o)
 	assert.FileExists(t, filepath.Join(syncRoot, "shortcut-sentinel.txt"))
 }
@@ -917,9 +905,9 @@ func TestExecutor_Download_APIError(t *testing.T) {
 	}
 
 	cfg, _ := newTestExecutorConfig(t, &syncfixture.ExecutorMockItemClient{}, dl, &syncfixture.ExecutorMockUploader{})
-	e := NewExecution(cfg, syncfixture.EmptySyncedState())
+	e := NewExecution(cfg)
 
-	action := &syncdomain.Action{
+	action := &ActionForTest{
 		Type:    syncdomain.ActionDownload,
 		Path:    "exec-forbidden.txt",
 		ItemID:  "item1",
@@ -927,7 +915,7 @@ func TestExecutor_Download_APIError(t *testing.T) {
 		Remote:  &syncdomain.RemoteState{},
 	}
 
-	o := e.ExecuteDownload(t.Context(), action)
+	o := e.ExecuteDownload(t.Context(), action.Work())
 	syncfixture.RequireOutcomeFailure(t, &o)
 	assert.Equal(t, action.Path, o.FailurePath)
 	assert.Equal(t, syncdomain.PermissionCapabilityRemoteRead, o.FailureCapability)
@@ -947,10 +935,10 @@ func TestExecutor_Download_MissingParentIsStaleAndNotCreated(t *testing.T) {
 	}
 
 	cfg, syncRoot := newTestExecutorConfig(t, &syncfixture.ExecutorMockItemClient{}, dl, &syncfixture.ExecutorMockUploader{})
-	e := NewExecution(cfg, syncfixture.EmptySyncedState())
+	e := NewExecution(cfg)
 
 	// The planned parent "A" was renamed away locally after planning.
-	action := &syncdomain.Action{
+	action := &ActionForTest{
 		Type:    syncdomain.ActionDownload,
 		Path:    "A/exec-dl.txt",
 		ItemID:  "item1",
@@ -958,7 +946,7 @@ func TestExecutor_Download_MissingParentIsStaleAndNotCreated(t *testing.T) {
 		Remote:  &syncdomain.RemoteState{Mtime: 1},
 	}
 
-	o := e.ExecuteDownload(t.Context(), action)
+	o := e.ExecuteDownload(t.Context(), action.Work())
 
 	// It used to re-create an empty A/ holding the download, splitting the
 	// user's renamed folder in two.
@@ -991,15 +979,15 @@ func TestExecutor_Download_ParentSwappedForSymlinkAfterCheckStaysInRoot(t *testi
 	cfg, root := newTestExecutorConfig(t, &syncfixture.ExecutorMockItemClient{}, dl, &syncfixture.ExecutorMockUploader{})
 	syncRoot = root
 	require.NoError(t, os.Mkdir(filepath.Join(syncRoot, "A"), 0o700))
-	e := NewExecution(cfg, syncfixture.EmptySyncedState())
+	e := NewExecution(cfg)
 
-	o := e.ExecuteDownload(t.Context(), &syncdomain.Action{
+	o := e.ExecuteDownload(t.Context(), (&ActionForTest{
 		Type:    syncdomain.ActionDownload,
 		Path:    "A/escape.txt",
 		ItemID:  "item1",
 		DriveID: driveid.New(synctest.TestDriveID),
 		Remote:  &syncdomain.RemoteState{Mtime: 1},
-	})
+	}).Work())
 
 	// Absolute paths followed the swapped symlink, and the download was
 	// renamed into place outside the sync root.
@@ -1017,9 +1005,9 @@ func TestExecutor_Download_ZeroByte(t *testing.T) {
 	}
 
 	cfg, syncRoot := newTestExecutorConfig(t, &syncfixture.ExecutorMockItemClient{}, dl, &syncfixture.ExecutorMockUploader{})
-	e := NewExecution(cfg, syncfixture.EmptySyncedState())
+	e := NewExecution(cfg)
 
-	action := &syncdomain.Action{
+	action := &ActionForTest{
 		Type:    syncdomain.ActionDownload,
 		Path:    "exec-empty.txt",
 		ItemID:  "item1",
@@ -1027,7 +1015,7 @@ func TestExecutor_Download_ZeroByte(t *testing.T) {
 		Remote:  &syncdomain.RemoteState{},
 	}
 
-	o := e.ExecuteDownload(t.Context(), action)
+	o := e.ExecuteDownload(t.Context(), action.Work())
 	syncfixture.RequireOutcomeSuccess(t, &o)
 
 	info, err := os.Stat(filepath.Join(syncRoot, "exec-empty.txt"))
@@ -1060,9 +1048,9 @@ func TestExecutor_Download_TargetAppearsBeforeRenameReturnsStalePrecondition(t *
 
 	cfg, root := newTestExecutorConfig(t, items, dl, &syncfixture.ExecutorMockUploader{})
 	syncRoot = root
-	e := NewExecution(cfg, syncfixture.EmptySyncedState())
+	e := NewExecution(cfg)
 
-	action := &syncdomain.Action{
+	action := &ActionForTest{
 		Type:    syncdomain.ActionDownload,
 		Path:    "appeared.txt",
 		ItemID:  "item1",
@@ -1070,7 +1058,7 @@ func TestExecutor_Download_TargetAppearsBeforeRenameReturnsStalePrecondition(t *
 		Remote:  &syncdomain.RemoteState{DriveID: driveID, ItemID: "item1", ItemType: syncdomain.ItemTypeFile},
 	}
 
-	o := e.ExecuteDownload(t.Context(), action)
+	o := e.ExecuteDownload(t.Context(), action.Work())
 	syncfixture.RequireOutcomeFailure(t, &o)
 	require.ErrorIs(t, o.Error, syncdomain.ErrActionPreconditionChanged)
 	assert.Equal(t, syncdomain.PermissionCapabilityLocalWrite, o.FailureCapability)
@@ -1106,10 +1094,10 @@ func TestExecutor_Download_HashMismatch_Retries(t *testing.T) {
 	}
 
 	cfg, syncRoot := newTestExecutorConfig(t, &syncfixture.ExecutorMockItemClient{}, dl, &syncfixture.ExecutorMockUploader{})
-	e := NewExecution(cfg, syncfixture.EmptySyncedState())
+	e := NewExecution(cfg)
 
 	correctHash := execHelloWorldQuickXorHash // QuickXorHash of hello world.
-	action := &syncdomain.Action{
+	action := &ActionForTest{
 		Type:    syncdomain.ActionDownload,
 		Path:    "hash-retry.txt",
 		ItemID:  "item1",
@@ -1117,7 +1105,7 @@ func TestExecutor_Download_HashMismatch_Retries(t *testing.T) {
 		Remote:  &syncdomain.RemoteState{Hash: correctHash, Mtime: 1},
 	}
 
-	o := e.ExecuteDownload(t.Context(), action)
+	o := e.ExecuteDownload(t.Context(), action.Work())
 	syncfixture.RequireOutcomeSuccess(t, &o)
 
 	assert.Equal(t, 3, callCount, "expected 3 download calls")
@@ -1143,15 +1131,15 @@ func TestExecutor_Download_DeterministicTransformRecordsRemoteHash(t *testing.T)
 	}
 
 	cfg, _ := newTestExecutorConfig(t, &syncfixture.ExecutorMockItemClient{}, dl, &syncfixture.ExecutorMockUploader{})
-	e := NewExecution(cfg, syncfixture.EmptySyncedState())
+	e := NewExecution(cfg)
 
-	o := e.ExecuteDownload(t.Context(), &syncdomain.Action{
+	o := e.ExecuteDownload(t.Context(), (&ActionForTest{
 		Type:    syncdomain.ActionDownload,
 		Path:    "transformed.docx",
 		ItemID:  "item1",
 		DriveID: driveid.New(synctest.TestDriveID),
 		Remote:  &syncdomain.RemoteState{Hash: "reported-hash", Size: int64(len(served)), Mtime: 1},
-	})
+	}).Work())
 	syncfixture.RequireOutcomeSuccess(t, &o)
 
 	// Each side records what it has: OneDrive's hash as the remote half,
@@ -1175,10 +1163,10 @@ func TestExecutor_Download_HashMatch_NoRetry(t *testing.T) {
 	}
 
 	cfg, _ := newTestExecutorConfig(t, &syncfixture.ExecutorMockItemClient{}, dl, &syncfixture.ExecutorMockUploader{})
-	e := NewExecution(cfg, syncfixture.EmptySyncedState())
+	e := NewExecution(cfg)
 
 	correctHash := execHelloWorldQuickXorHash
-	action := &syncdomain.Action{
+	action := &ActionForTest{
 		Type:    syncdomain.ActionDownload,
 		Path:    "hash-ok.txt",
 		ItemID:  "item1",
@@ -1186,7 +1174,7 @@ func TestExecutor_Download_HashMatch_NoRetry(t *testing.T) {
 		Remote:  &syncdomain.RemoteState{Hash: correctHash, Mtime: 1},
 	}
 
-	o := e.ExecuteDownload(t.Context(), action)
+	o := e.ExecuteDownload(t.Context(), action.Work())
 	syncfixture.RequireOutcomeSuccess(t, &o)
 
 	assert.Equal(t, 1, callCount, "expected 1 download call")
@@ -1211,17 +1199,17 @@ func TestExecutor_Upload_SimpleSuccess(t *testing.T) {
 	}
 
 	cfg, syncRoot := newTestExecutorConfig(t, &syncfixture.ExecutorMockItemClient{}, &syncfixture.ExecutorMockDownloader{}, ul)
-	e := NewExecution(cfg, syncfixture.EmptySyncedState())
+	e := NewExecution(cfg)
 
 	syncfixture.WriteExecTestFile(t, syncRoot, "exec-small.txt", "hello")
 
-	action := &syncdomain.Action{
+	action := &ActionForTest{
 		Type:    syncdomain.ActionUpload,
 		Path:    "exec-small.txt",
 		DriveID: driveid.New(synctest.TestDriveID),
 	}
 
-	o := e.ExecuteUpload(t.Context(), action)
+	o := e.ExecuteUpload(t.Context(), action.Work())
 	syncfixture.RequireOutcomeSuccess(t, &o)
 
 	assert.Equal(t, "uploaded1", o.ItemID)
@@ -1241,21 +1229,21 @@ func TestExecutor_ASizeOneDriveDoesNotReportIsRecordedAsUnknown(t *testing.T) {
 		},
 	}
 	cfg, syncRoot := newTestExecutorConfig(t, &syncfixture.ExecutorMockItemClient{}, &syncfixture.ExecutorMockDownloader{}, ul)
-	e := NewExecution(cfg, syncfixture.EmptySyncedState())
+	e := NewExecution(cfg)
 	syncfixture.WriteExecTestFile(t, syncRoot, "odd.bin", "hello")
 
-	uploaded := e.ExecuteUpload(t.Context(), &syncdomain.Action{
+	uploaded := e.ExecuteUpload(t.Context(), (&ActionForTest{
 		Type: syncdomain.ActionUpload, Path: "odd.bin", DriveID: driveid.New(synctest.TestDriveID),
-	})
+	}).Work())
 	syncfixture.RequireOutcomeSuccess(t, &uploaded)
 	assert.False(t, uploaded.RemoteSizeKnown, "upload")
 	assert.Zero(t, uploaded.RemoteSize, "upload")
 
 	unknown := &syncdomain.RemoteState{ItemID: "uploaded1", ItemType: syncdomain.ItemTypeFile, Hash: "abc"}
-	moved := e.moveOutcome(&syncdomain.Action{
+	moved := e.moveOutcome((&ActionForTest{
 		Type: syncdomain.ActionLocalMove, Path: "new.bin", OldPath: "odd.bin", ItemID: "uploaded1",
 		DriveID: driveid.New(synctest.TestDriveID), Remote: unknown,
-	})
+	}).Work())
 	assert.False(t, moved.RemoteSizeKnown, "move")
 }
 
@@ -1269,17 +1257,17 @@ func TestExecutor_Upload_APIError(t *testing.T) {
 	}
 
 	cfg, syncRoot := newTestExecutorConfig(t, &syncfixture.ExecutorMockItemClient{}, &syncfixture.ExecutorMockDownloader{}, ul)
-	e := NewExecution(cfg, syncfixture.EmptySyncedState())
+	e := NewExecution(cfg)
 
 	syncfixture.WriteExecTestFile(t, syncRoot, "exec-small.txt", "hello")
 
-	action := &syncdomain.Action{
+	action := &ActionForTest{
 		Type:    syncdomain.ActionUpload,
 		Path:    "exec-small.txt",
 		DriveID: driveid.New(synctest.TestDriveID),
 	}
 
-	o := e.ExecuteUpload(t.Context(), action)
+	o := e.ExecuteUpload(t.Context(), action.Work())
 	syncfixture.RequireOutcomeFailure(t, &o)
 	assert.Equal(t, action.Path, o.FailurePath)
 	assert.Equal(t, syncdomain.PermissionCapabilityRemoteWrite, o.FailureCapability)
@@ -1296,22 +1284,18 @@ func TestExecutor_Upload_UsesPathConvergence(t *testing.T) {
 	pathConvergence := &executorPathConvergenceStub{}
 
 	cfg, syncRoot := newTestExecutorConfigWithPathConvergence(t, &syncfixture.ExecutorMockItemClient{}, &syncfixture.ExecutorMockDownloader{}, ul, pathConvergence)
-	e := NewExecution(cfg, syncfixture.SyncedStateWith(&syncdomain.SyncedEntry{
-		Path:     "folder",
-		ItemID:   "parent-id",
-		DriveID:  driveid.New(synctest.TestDriveID),
-		ItemType: syncdomain.ItemTypeFolder,
-	}))
+	e := NewExecution(cfg)
 
 	syncfixture.WriteExecTestFile(t, syncRoot, "folder/exec-small.txt", "hello")
 
-	action := &syncdomain.Action{
+	action := &ActionForTest{
+		Folders: map[string]string{"folder": "parent-id"},
 		Type:    syncdomain.ActionUpload,
 		Path:    "folder/exec-small.txt",
 		DriveID: driveid.New(synctest.TestDriveID),
 	}
 
-	o := e.ExecuteUpload(t.Context(), action)
+	o := e.ExecuteUpload(t.Context(), action.Work())
 	syncfixture.RequireOutcomeSuccess(t, &o)
 	require.Equal(t, []string{"folder"}, pathConvergence.waitCalls, "the parent path goes through the convergence boundary")
 }
@@ -1330,22 +1314,18 @@ func TestExecutor_Upload_CreateByParentWaitsForParentVisibilityBeforeUpload(t *t
 	}
 
 	cfg, syncRoot := newTestExecutorConfigWithPathConvergence(t, &syncfixture.ExecutorMockItemClient{}, &syncfixture.ExecutorMockDownloader{}, ul, pathConvergence)
-	e := NewExecution(cfg, syncfixture.SyncedStateWith(&syncdomain.SyncedEntry{
-		Path:     "folder",
-		ItemID:   "parent-id",
-		DriveID:  driveid.New(synctest.TestDriveID),
-		ItemType: syncdomain.ItemTypeFolder,
-	}))
+	e := NewExecution(cfg)
 
 	syncfixture.WriteExecTestFile(t, syncRoot, "folder/exec-small.txt", "hello")
 
-	action := &syncdomain.Action{
+	action := &ActionForTest{
+		Folders: map[string]string{"folder": "parent-id"},
 		Type:    syncdomain.ActionUpload,
 		Path:    "folder/exec-small.txt",
 		DriveID: driveid.New(synctest.TestDriveID),
 	}
 
-	o := e.ExecuteUpload(t.Context(), action)
+	o := e.ExecuteUpload(t.Context(), action.Work())
 	syncfixture.RequireOutcomeSuccess(t, &o)
 	require.Equal(t, []string{"folder"}, pathConvergence.waitCalls)
 }
@@ -1384,22 +1364,18 @@ func TestExecutor_Upload_CreateByParentWaitsBeforeParentPrecondition(t *testing.
 	}
 
 	cfg, syncRoot := newTestExecutorConfigWithPathConvergence(t, items, &syncfixture.ExecutorMockDownloader{}, ul, pathConvergence)
-	e := NewExecution(cfg, syncfixture.SyncedStateWith(&syncdomain.SyncedEntry{
-		Path:     "folder",
-		ItemID:   "parent-id",
-		DriveID:  driveid.New(synctest.TestDriveID),
-		ItemType: syncdomain.ItemTypeFolder,
-	}))
+	e := NewExecution(cfg)
 
 	syncfixture.WriteExecTestFile(t, syncRoot, "folder/exec-small.txt", "hello")
 
-	action := &syncdomain.Action{
+	action := &ActionForTest{
+		Folders: map[string]string{"folder": "parent-id"},
 		Type:    syncdomain.ActionUpload,
 		Path:    "folder/exec-small.txt",
 		DriveID: driveid.New(synctest.TestDriveID),
 	}
 
-	o := e.ExecuteUpload(t.Context(), action)
+	o := e.ExecuteUpload(t.Context(), action.Work())
 	syncfixture.RequireOutcomeSuccess(t, &o)
 	assert.Equal(t, 1, getItemCalls)
 	assert.Equal(t, []string{"folder"}, pathConvergence.waitCalls, "the parent is probed; the uploaded file is not")
@@ -1425,22 +1401,18 @@ func TestExecutor_Upload_CreateByParentMissingAfterVisibilityWaitReturnsStalePre
 	}
 
 	cfg, syncRoot := newTestExecutorConfigWithPathConvergence(t, items, &syncfixture.ExecutorMockDownloader{}, ul, pathConvergence)
-	e := NewExecution(cfg, syncfixture.SyncedStateWith(&syncdomain.SyncedEntry{
-		Path:     "folder",
-		ItemID:   "parent-id",
-		DriveID:  driveid.New(synctest.TestDriveID),
-		ItemType: syncdomain.ItemTypeFolder,
-	}))
+	e := NewExecution(cfg)
 
 	syncfixture.WriteExecTestFile(t, syncRoot, "folder/exec-small.txt", "hello")
 
-	action := &syncdomain.Action{
+	action := &ActionForTest{
+		Folders: map[string]string{"folder": "parent-id"},
 		Type:    syncdomain.ActionUpload,
 		Path:    "folder/exec-small.txt",
 		DriveID: driveid.New(synctest.TestDriveID),
 	}
 
-	o := e.ExecuteUpload(t.Context(), action)
+	o := e.ExecuteUpload(t.Context(), action.Work())
 	syncfixture.RequireOutcomeFailure(t, &o)
 	require.ErrorIs(t, o.Error, syncdomain.ErrActionPreconditionChanged)
 	assert.Equal(t, syncdomain.PermissionCapabilityRemoteRead, o.FailureCapability)
@@ -1463,19 +1435,15 @@ func TestExecutor_CreateRemoteFolder_ParentGoneAfterTheVisibilityWaitIsAParentGo
 	pathConvergence := &executorPathConvergenceStub{waitErr: driveops.ErrPathNotVisible}
 	cfg, _ := newTestExecutorConfigWithPathConvergence(t, items,
 		&syncfixture.ExecutorMockDownloader{}, &syncfixture.ExecutorMockUploader{}, pathConvergence)
-	e := NewExecution(cfg, syncfixture.SyncedStateWith(&syncdomain.SyncedEntry{
-		Path:     "folder",
-		ItemID:   "parent-id",
-		DriveID:  driveid.New(synctest.TestDriveID),
-		ItemType: syncdomain.ItemTypeFolder,
-	}))
+	e := NewExecution(cfg)
 
-	o := e.ExecuteFolderCreate(t.Context(), &syncdomain.Action{
+	o := e.ExecuteFolderCreate(t.Context(), (&ActionForTest{
+		Folders:    map[string]string{"folder": "parent-id"},
 		Type:       syncdomain.ActionFolderCreate,
 		CreateSide: syncdomain.CreateRemote,
 		Path:       "folder/new",
 		DriveID:    driveid.New(synctest.TestDriveID),
-	})
+	}).Work())
 
 	syncfixture.RequireOutcomeFailure(t, &o)
 	require.ErrorIs(t, o.Error, syncdomain.ErrActionPreconditionChanged)
@@ -1499,17 +1467,17 @@ func TestExecutor_Upload_DoesNotProbeItsOwnPathAfterTheUpload(t *testing.T) {
 	pathConvergence := &executorPathConvergenceStub{waitErr: errors.New("metadata probe failed")}
 
 	cfg, syncRoot := newTestExecutorConfigWithPathConvergence(t, &syncfixture.ExecutorMockItemClient{}, &syncfixture.ExecutorMockDownloader{}, ul, pathConvergence)
-	e := NewExecution(cfg, syncfixture.EmptySyncedState())
+	e := NewExecution(cfg)
 
 	syncfixture.WriteExecTestFile(t, syncRoot, "exec-small.txt", "hello")
 
-	action := &syncdomain.Action{
+	action := &ActionForTest{
 		Type:    syncdomain.ActionUpload,
 		Path:    "exec-small.txt",
 		DriveID: driveid.New(synctest.TestDriveID),
 	}
 
-	o := e.ExecuteUpload(t.Context(), action)
+	o := e.ExecuteUpload(t.Context(), action.Work())
 	syncfixture.RequireOutcomeSuccess(t, &o)
 	assert.Empty(t, pathConvergence.waitCalls, "a top-level upload makes no visibility probe at all")
 }
@@ -1531,23 +1499,18 @@ func TestExecutor_Upload_CrossDriveParentUsesTargetScopedPathConvergence(t *test
 	pathConvergence := &executorPathConvergenceStub{}
 
 	cfg, syncRoot := newTestExecutorConfigWithPathConvergence(t, &syncfixture.ExecutorMockItemClient{}, &syncfixture.ExecutorMockDownloader{}, ul, pathConvergence)
-	cfg.remoteRootItemID = sharedParent
-	e := NewExecution(cfg, syncfixture.SyncedStateWith(&syncdomain.SyncedEntry{
-		Path:     "folder",
-		ItemID:   "parent-id",
-		DriveID:  driveid.New("00000000000000ff"),
-		ItemType: syncdomain.ItemTypeFolder,
-	}))
+	e := NewExecution(cfg)
 
 	syncfixture.WriteExecTestFile(t, syncRoot, "folder/exec-small.txt", "hello")
 
-	action := &syncdomain.Action{
+	action := &ActionForTest{
+		Folders: map[string]string{"": sharedParent, "folder": "parent-id"},
 		Type:    syncdomain.ActionUpload,
 		Path:    "folder/exec-small.txt",
 		DriveID: driveid.New("00000000000000ff"),
 	}
 
-	o := e.ExecuteUpload(t.Context(), action)
+	o := e.ExecuteUpload(t.Context(), action.Work())
 	syncfixture.RequireOutcomeSuccess(t, &o)
 	assert.Equal(t, driveid.New("00000000000000ff"), capturedDriveID)
 	assert.Equal(t, []string{"folder"}, pathConvergence.waitCalls, "the parent is probed by its mount-relative path")
@@ -1566,21 +1529,17 @@ func TestExecutor_Upload_ParentFromSyncedState(t *testing.T) {
 	}
 
 	cfg, syncRoot := newTestExecutorConfig(t, &syncfixture.ExecutorMockItemClient{}, &syncfixture.ExecutorMockDownloader{}, ul)
-	e := NewExecution(cfg, syncfixture.SyncedStateWith(&syncdomain.SyncedEntry{
-		Path:     "exec-existing-dir",
-		ItemID:   "synced-folder-id",
-		DriveID:  driveid.New(synctest.TestDriveID),
-		ItemType: syncdomain.ItemTypeFolder,
-	}))
+	e := NewExecution(cfg)
 
 	syncfixture.WriteExecTestFile(t, syncRoot, "exec-existing-dir/exec-doc.txt", "content")
 
-	action := &syncdomain.Action{
-		Type: syncdomain.ActionUpload,
-		Path: "exec-existing-dir/exec-doc.txt",
+	action := &ActionForTest{
+		Folders: map[string]string{"exec-existing-dir": "synced-folder-id"},
+		Type:    syncdomain.ActionUpload,
+		Path:    "exec-existing-dir/exec-doc.txt",
 	}
 
-	o := e.ExecuteUpload(t.Context(), action)
+	o := e.ExecuteUpload(t.Context(), action.Work())
 	syncfixture.RequireOutcomeSuccess(t, &o)
 
 	assert.Equal(t, "synced-folder-id", capturedParentID)
@@ -1607,17 +1566,11 @@ func TestExecutor_Upload_KnownItemUsesItemOverwrite(t *testing.T) {
 	}
 
 	cfg, syncRoot := newTestExecutorConfig(t, &syncfixture.ExecutorMockItemClient{}, &syncfixture.ExecutorMockDownloader{}, ul)
-	e := NewExecution(cfg, syncfixture.SyncedStateWith(&syncdomain.SyncedEntry{
-		Path:     "known.txt",
-		ItemID:   "known-item-id",
-		ParentID: "synced-parent",
-		DriveID:  driveid.New(synctest.TestDriveID),
-		ItemType: syncdomain.ItemTypeFile,
-	}))
+	e := NewExecution(cfg)
 
 	syncfixture.WriteExecTestFile(t, syncRoot, "known.txt", "known content")
 
-	action := &syncdomain.Action{
+	action := &ActionForTest{
 		Type:    syncdomain.ActionUpload,
 		Path:    "known.txt",
 		ItemID:  "known-item-id",
@@ -1625,7 +1578,7 @@ func TestExecutor_Upload_KnownItemUsesItemOverwrite(t *testing.T) {
 		Local:   &syncdomain.LocalState{},
 	}
 
-	o := e.ExecuteUpload(t.Context(), action)
+	o := e.ExecuteUpload(t.Context(), action.Work())
 	syncfixture.RequireOutcomeSuccess(t, &o)
 	assert.Equal(t, "known-item-id", o.ItemID)
 }
@@ -1643,17 +1596,17 @@ func TestExecutor_Upload_ZeroDriveIDIsFilled(t *testing.T) {
 	}
 
 	cfg, syncRoot := newTestExecutorConfig(t, &syncfixture.ExecutorMockItemClient{}, &syncfixture.ExecutorMockDownloader{}, ul)
-	e := NewExecution(cfg, syncfixture.EmptySyncedState())
+	e := NewExecution(cfg)
 
 	syncfixture.WriteExecTestFile(t, syncRoot, "exec-new-file.txt", "data")
 
 	// New local item has zero DriveID until execution binds the mounted drive.
-	action := &syncdomain.Action{
+	action := &ActionForTest{
 		Type: syncdomain.ActionUpload,
 		Path: "exec-new-file.txt",
 	}
 
-	o := e.ExecuteUpload(t.Context(), action)
+	o := e.ExecuteUpload(t.Context(), action.Work())
 	syncfixture.RequireOutcomeSuccess(t, &o)
 
 	// Executor should have filled driveID from its own context.
@@ -1671,18 +1624,18 @@ func TestExecutor_Upload_LargeFileSuccess(t *testing.T) {
 	}
 
 	cfg, syncRoot := newTestExecutorConfig(t, &syncfixture.ExecutorMockItemClient{}, &syncfixture.ExecutorMockDownloader{}, ul)
-	e := NewExecution(cfg, syncfixture.EmptySyncedState())
+	e := NewExecution(cfg)
 
 	// Create a file > 4 MiB to exercise Upload for large files.
 	bigContent := strings.Repeat("x", 5*1024*1024) // 5 MiB
 	syncfixture.WriteExecTestFile(t, syncRoot, "exec-big-file.bin", bigContent)
 
-	action := &syncdomain.Action{
+	action := &ActionForTest{
 		Type: syncdomain.ActionUpload,
 		Path: "exec-big-file.bin",
 	}
 
-	o := e.ExecuteUpload(t.Context(), action)
+	o := e.ExecuteUpload(t.Context(), action.Work())
 	syncfixture.RequireOutcomeSuccess(t, &o)
 
 	assert.Equal(t, "chunked1", o.ItemID)
@@ -1700,11 +1653,11 @@ func TestExecutor_Upload_SourceHashChangedBeforeTransferReturnsStalePrecondition
 	}
 
 	cfg, syncRoot := newTestExecutorConfig(t, &syncfixture.ExecutorMockItemClient{}, &syncfixture.ExecutorMockDownloader{}, ul)
-	e := NewExecution(cfg, syncfixture.EmptySyncedState())
+	e := NewExecution(cfg)
 
 	syncfixture.WriteExecTestFile(t, syncRoot, "changed-before-upload.txt", "local drift")
 
-	action := &syncdomain.Action{
+	action := &ActionForTest{
 		Type: syncdomain.ActionUpload,
 		Path: "changed-before-upload.txt",
 		Local: &syncdomain.LocalState{
@@ -1713,7 +1666,7 @@ func TestExecutor_Upload_SourceHashChangedBeforeTransferReturnsStalePrecondition
 		},
 	}
 
-	o := e.ExecuteUpload(t.Context(), action)
+	o := e.ExecuteUpload(t.Context(), action.Work())
 	syncfixture.RequireOutcomeFailure(t, &o)
 	require.ErrorIs(t, o.Error, syncdomain.ErrActionPreconditionChanged)
 	assert.Equal(t, syncdomain.PermissionCapabilityLocalRead, o.FailureCapability)
@@ -1755,13 +1708,13 @@ func TestExecutor_Upload_AnEditWhileItIsSentShowsInTheChangeTimeAlone(t *testing
 		t.Skip("this platform tells no change time")
 	}
 
-	o := NewExecution(cfg, syncfixture.EmptySyncedState()).ExecuteUpload(t.Context(), &syncdomain.Action{
+	o := NewExecution(cfg).ExecuteUpload(t.Context(), (&ActionForTest{
 		Type: syncdomain.ActionUpload, Path: "a.txt", DriveID: driveid.New(synctest.TestDriveID),
 		Local: &syncdomain.LocalState{
 			ItemType: syncdomain.ItemTypeFile, Hash: syncfixture.HashContentQuickXor(t, "first!\n"),
 			Size: before.Size(), Mtime: before.ModTime().UnixNano(), LocalCtime: syncdomain.FileChangeTime(before),
 		},
-	})
+	}).Work())
 
 	syncfixture.RequireOutcomeFailure(t, &o)
 	require.ErrorIs(t, o.Error, syncdomain.ErrActionPreconditionChanged)
@@ -1785,7 +1738,7 @@ func TestExecutor_Upload_SymlinkAliasSourceUsesFollowedTargetPrecondition(t *tes
 	}
 
 	cfg, syncRoot := newTestExecutorConfig(t, &syncfixture.ExecutorMockItemClient{}, &syncfixture.ExecutorMockDownloader{}, ul)
-	e := NewExecution(cfg, syncfixture.EmptySyncedState())
+	e := NewExecution(cfg)
 
 	targetPath := syncfixture.WriteExecTestFile(t, syncRoot, "target.txt", execHelloWorldContent)
 	aliasPath := filepath.Join(syncRoot, "alias.txt")
@@ -1797,7 +1750,7 @@ func TestExecutor_Upload_SymlinkAliasSourceUsesFollowedTargetPrecondition(t *tes
 	identity, identityOK := synctree.IdentityFromFileInfo(info)
 	require.True(t, identityOK)
 
-	action := &syncdomain.Action{
+	action := &ActionForTest{
 		Type:    syncdomain.ActionUpload,
 		Path:    "alias.txt",
 		DriveID: driveid.New(synctest.TestDriveID),
@@ -1812,7 +1765,7 @@ func TestExecutor_Upload_SymlinkAliasSourceUsesFollowedTargetPrecondition(t *tes
 		},
 	}
 
-	o := e.ExecuteUpload(t.Context(), action)
+	o := e.ExecuteUpload(t.Context(), action.Work())
 	syncfixture.RequireOutcomeSuccess(t, &o)
 }
 
@@ -1825,21 +1778,21 @@ func TestExecutor_LocalDelete_HashMatch(t *testing.T) {
 	t.Parallel()
 
 	cfg, syncRoot := newTestExecutorConfig(t, &syncfixture.ExecutorMockItemClient{}, &syncfixture.ExecutorMockDownloader{}, &syncfixture.ExecutorMockUploader{})
-	e := NewExecution(cfg, syncfixture.EmptySyncedState())
+	e := NewExecution(cfg)
 
 	absPath := syncfixture.WriteExecTestFile(t, syncRoot, "exec-delete-me.txt", "content")
 
 	hash, err := driveops.ComputeQuickXorHashContext(t.Context(), absPath)
 	require.NoError(t, err)
 
-	action := &syncdomain.Action{
+	action := &ActionForTest{
 		Type:   syncdomain.ActionLocalDelete,
 		Path:   "exec-delete-me.txt",
 		ItemID: "item1",
 		Local:  &syncdomain.LocalState{Hash: hash},
 	}
 
-	o := e.ExecuteLocalDelete(t.Context(), action)
+	o := e.ExecuteLocalDelete(t.Context(), action.Work())
 	syncfixture.RequireOutcomeSuccess(t, &o)
 
 	_, statErr := os.Stat(absPath)
@@ -1860,18 +1813,18 @@ func TestExecutor_LocalDelete_HashMismatch_ReturnsStalePrecondition(t *testing.T
 		},
 	}
 	cfg, syncRoot := newTestExecutorConfig(t, &syncfixture.ExecutorMockItemClient{}, &syncfixture.ExecutorMockDownloader{}, uploader)
-	e := NewExecution(cfg, syncfixture.EmptySyncedState())
+	e := NewExecution(cfg)
 
 	syncfixture.WriteExecTestFile(t, syncRoot, "exec-modified.txt", "new content")
 
-	action := &syncdomain.Action{
+	action := &ActionForTest{
 		Type:   syncdomain.ActionLocalDelete,
 		Path:   "exec-modified.txt",
 		ItemID: "item1",
 		Local:  &syncdomain.LocalState{Hash: "old-hash-that-wont-match"},
 	}
 
-	o := e.ExecuteLocalDelete(t.Context(), action)
+	o := e.ExecuteLocalDelete(t.Context(), action.Work())
 	require.False(t, o.Success)
 	assert.Equal(t, syncdomain.ActionLocalDelete, o.Action)
 	require.ErrorIs(t, o.Error, syncdomain.ErrActionPreconditionChanged)
@@ -1903,19 +1856,19 @@ func TestExecutor_LocalDelete_HashMismatch_DoesNotCreateConflictCopy(t *testing.
 		},
 	}
 	cfg, syncRoot := newTestExecutorConfig(t, &syncfixture.ExecutorMockItemClient{}, &syncfixture.ExecutorMockDownloader{}, uploader)
-	e := NewExecution(cfg, syncfixture.EmptySyncedState())
+	e := NewExecution(cfg)
 
 	syncfixture.WriteExecTestFile(t, syncRoot, "exec-modified.txt", "new content")
 	syncfixture.WriteExecTestFile(t, syncRoot, "exec-modified.conflict-20260115-120000.txt", "existing conflict")
 
-	action := &syncdomain.Action{
+	action := &ActionForTest{
 		Type:   syncdomain.ActionLocalDelete,
 		Path:   "exec-modified.txt",
 		ItemID: "item1",
 		Local:  &syncdomain.LocalState{Hash: "old-hash-that-wont-match"},
 	}
 
-	o := e.ExecuteLocalDelete(t.Context(), action)
+	o := e.ExecuteLocalDelete(t.Context(), action.Work())
 	require.False(t, o.Success)
 	assert.Equal(t, syncdomain.ActionLocalDelete, o.Action)
 	require.ErrorIs(t, o.Error, syncdomain.ErrActionPreconditionChanged)
@@ -1938,15 +1891,15 @@ func TestExecutor_LocalDelete_AlreadyGone(t *testing.T) {
 	t.Parallel()
 
 	cfg, _ := newTestExecutorConfig(t, &syncfixture.ExecutorMockItemClient{}, &syncfixture.ExecutorMockDownloader{}, &syncfixture.ExecutorMockUploader{})
-	e := NewExecution(cfg, syncfixture.EmptySyncedState())
+	e := NewExecution(cfg)
 
-	action := &syncdomain.Action{
+	action := &ActionForTest{
 		Type:   syncdomain.ActionLocalDelete,
 		Path:   "exec-already-gone.txt",
 		ItemID: "item1",
 	}
 
-	o := e.ExecuteLocalDelete(t.Context(), action)
+	o := e.ExecuteLocalDelete(t.Context(), action.Work())
 	syncfixture.RequireOutcomeFailure(t, &o)
 	require.ErrorIs(t, o.Error, syncdomain.ErrActionPreconditionChanged)
 	assert.Equal(t, syncdomain.PermissionCapabilityLocalWrite, o.FailureCapability)
@@ -1956,17 +1909,18 @@ func TestExecutor_LocalDelete_FolderEmpty(t *testing.T) {
 	t.Parallel()
 
 	cfg, syncRoot := newTestExecutorConfig(t, &syncfixture.ExecutorMockItemClient{}, &syncfixture.ExecutorMockDownloader{}, &syncfixture.ExecutorMockUploader{})
-	e := NewExecution(cfg, syncfixture.EmptySyncedState())
+	e := NewExecution(cfg)
 
 	require.NoError(t, os.MkdirAll(filepath.Join(syncRoot, "exec-empty-dir"), 0o700))
 
-	action := &syncdomain.Action{
+	action := &ActionForTest{
 		Type:   syncdomain.ActionLocalDelete,
 		Path:   "exec-empty-dir",
 		ItemID: "item1",
+		Local:  &syncdomain.LocalState{ItemType: syncdomain.ItemTypeFolder},
 	}
 
-	o := e.ExecuteLocalDelete(t.Context(), action)
+	o := e.ExecuteLocalDelete(t.Context(), action.Work())
 	syncfixture.RequireOutcomeSuccess(t, &o)
 
 	_, statErr := os.Stat(filepath.Join(syncRoot, "exec-empty-dir"))
@@ -1978,21 +1932,21 @@ func TestExecutor_LocalDelete_FolderIdentityChangedReturnsStalePrecondition(t *t
 	t.Parallel()
 
 	cfg, syncRoot := newTestExecutorConfig(t, &syncfixture.ExecutorMockItemClient{}, &syncfixture.ExecutorMockDownloader{}, &syncfixture.ExecutorMockUploader{})
-	e := NewExecution(cfg, syncfixture.EmptySyncedState())
+	e := NewExecution(cfg)
 
 	dirPath := filepath.Join(syncRoot, "exec-folder-recreated")
 	require.NoError(t, os.MkdirAll(dirPath, 0o700))
 	currentIdentity, err := e.syncTree.IdentityNoFollow("exec-folder-recreated")
 	require.NoError(t, err)
 
-	action := &syncdomain.Action{
+	action := &ActionForTest{
 		Type:   syncdomain.ActionLocalDelete,
 		Path:   "exec-folder-recreated",
 		ItemID: "item1",
 		Local:  &syncdomain.LocalState{ItemType: syncdomain.ItemTypeFolder, LocalDevice: currentIdentity.Device, LocalInode: currentIdentity.Inode ^ 1, LocalHasIdentity: true},
 	}
 
-	o := e.ExecuteLocalDelete(t.Context(), action)
+	o := e.ExecuteLocalDelete(t.Context(), action.Work())
 	syncfixture.RequireOutcomeFailure(t, &o)
 	require.ErrorIs(t, o.Error, syncdomain.ErrActionPreconditionChanged)
 	assert.Equal(t, syncdomain.PermissionCapabilityLocalWrite, o.FailureCapability)
@@ -2003,17 +1957,17 @@ func TestExecutor_LocalDelete_FolderNotEmpty(t *testing.T) {
 	t.Parallel()
 
 	cfg, syncRoot := newTestExecutorConfig(t, &syncfixture.ExecutorMockItemClient{}, &syncfixture.ExecutorMockDownloader{}, &syncfixture.ExecutorMockUploader{})
-	e := NewExecution(cfg, syncfixture.EmptySyncedState())
+	e := NewExecution(cfg)
 
 	syncfixture.WriteExecTestFile(t, syncRoot, "exec-non-empty-dir/child.txt", "data")
 
-	action := &syncdomain.Action{
+	action := &ActionForTest{
 		Type:   syncdomain.ActionLocalDelete,
 		Path:   "exec-non-empty-dir",
 		ItemID: "item1",
 	}
 
-	o := e.ExecuteLocalDelete(t.Context(), action)
+	o := e.ExecuteLocalDelete(t.Context(), action.Work())
 	syncfixture.RequireOutcomeFailure(t, &o)
 }
 
@@ -2022,7 +1976,7 @@ func TestExecutor_LocalDelete_SymlinkedAncestorReturnsStalePrecondition(t *testi
 	t.Parallel()
 
 	cfg, syncRoot := newTestExecutorConfig(t, &syncfixture.ExecutorMockItemClient{}, &syncfixture.ExecutorMockDownloader{}, &syncfixture.ExecutorMockUploader{})
-	e := NewExecution(cfg, syncfixture.EmptySyncedState())
+	e := NewExecution(cfg)
 
 	outside := t.TempDir()
 	outsideFile := syncfixture.WriteExecTestFile(t, outside, "target/file.txt", "outside data")
@@ -2031,13 +1985,13 @@ func TestExecutor_LocalDelete_SymlinkedAncestorReturnsStalePrecondition(t *testi
 		t.Skipf("symlink not available on this filesystem: %v", err)
 	}
 
-	action := &syncdomain.Action{
+	action := &ActionForTest{
 		Type:   syncdomain.ActionLocalDelete,
 		Path:   "alias/file.txt",
 		ItemID: "item1",
 	}
 
-	o := e.ExecuteLocalDelete(t.Context(), action)
+	o := e.ExecuteLocalDelete(t.Context(), action.Work())
 	syncfixture.RequireOutcomeFailure(t, &o)
 	assert.Contains(t, o.Error.Error(), "won't delete alias/file.txt: alias is a symbolic link")
 	assert.FileExists(t, outsideFile)
@@ -2060,16 +2014,16 @@ func TestExecutor_RemoteDelete_Success(t *testing.T) {
 	}
 
 	cfg, _ := newTestExecutorConfig(t, items, &syncfixture.ExecutorMockDownloader{}, &syncfixture.ExecutorMockUploader{})
-	e := NewExecution(cfg, syncfixture.EmptySyncedState())
+	e := NewExecution(cfg)
 
-	action := &syncdomain.Action{
+	action := &ActionForTest{
 		Type:    syncdomain.ActionRemoteDelete,
 		Path:    "exec-remote-file.txt",
 		ItemID:  "item1",
 		DriveID: driveid.New(synctest.TestDriveID),
 	}
 
-	o := e.ExecuteRemoteDelete(t.Context(), action)
+	o := e.ExecuteRemoteDelete(t.Context(), action.Work())
 	syncfixture.RequireOutcomeSuccess(t, &o)
 }
 
@@ -2095,9 +2049,9 @@ func TestExecutor_RemoteDelete_UsesConditionalETagFromPreflight(t *testing.T) {
 	}
 
 	cfg, _ := newTestExecutorConfig(t, items, &syncfixture.ExecutorMockDownloader{}, &syncfixture.ExecutorMockUploader{})
-	e := NewExecution(cfg, syncfixture.EmptySyncedState())
+	e := NewExecution(cfg)
 
-	action := &syncdomain.Action{
+	action := &ActionForTest{
 		Type:    syncdomain.ActionRemoteDelete,
 		Path:    "exec-remote-file.txt",
 		ItemID:  "item1",
@@ -2110,7 +2064,7 @@ func TestExecutor_RemoteDelete_UsesConditionalETagFromPreflight(t *testing.T) {
 		},
 	}
 
-	o := e.ExecuteRemoteDelete(t.Context(), action)
+	o := e.ExecuteRemoteDelete(t.Context(), action.Work())
 	syncfixture.RequireOutcomeSuccess(t, &o)
 }
 
@@ -2134,9 +2088,9 @@ func TestExecutor_RemoteDelete_ConditionalMismatchReturnsStalePrecondition(t *te
 	}
 
 	cfg, _ := newTestExecutorConfig(t, items, &syncfixture.ExecutorMockDownloader{}, &syncfixture.ExecutorMockUploader{})
-	e := NewExecution(cfg, syncfixture.EmptySyncedState())
+	e := NewExecution(cfg)
 
-	action := &syncdomain.Action{
+	action := &ActionForTest{
 		Type:    syncdomain.ActionRemoteDelete,
 		Path:    "exec-remote-file.txt",
 		ItemID:  "item1",
@@ -2149,7 +2103,7 @@ func TestExecutor_RemoteDelete_ConditionalMismatchReturnsStalePrecondition(t *te
 		},
 	}
 
-	o := e.ExecuteRemoteDelete(t.Context(), action)
+	o := e.ExecuteRemoteDelete(t.Context(), action.Work())
 	syncfixture.RequireOutcomeFailure(t, &o)
 	require.ErrorIs(t, o.Error, syncdomain.ErrActionPreconditionChanged)
 	assert.Equal(t, syncdomain.PermissionCapabilityRemoteWrite, o.FailureCapability)
@@ -2176,9 +2130,9 @@ func TestExecutor_RemoteDelete_WrongDrivePreflightReturnsStalePrecondition(t *te
 	}
 
 	cfg, _ := newTestExecutorConfig(t, items, &syncfixture.ExecutorMockDownloader{}, &syncfixture.ExecutorMockUploader{})
-	e := NewExecution(cfg, syncfixture.EmptySyncedState())
+	e := NewExecution(cfg)
 
-	action := &syncdomain.Action{
+	action := &ActionForTest{
 		Type:    syncdomain.ActionRemoteDelete,
 		Path:    "exec-remote-file.txt",
 		ItemID:  "item1",
@@ -2191,7 +2145,7 @@ func TestExecutor_RemoteDelete_WrongDrivePreflightReturnsStalePrecondition(t *te
 		},
 	}
 
-	o := e.ExecuteRemoteDelete(t.Context(), action)
+	o := e.ExecuteRemoteDelete(t.Context(), action.Work())
 	syncfixture.RequireOutcomeFailure(t, &o)
 	require.ErrorIs(t, o.Error, syncdomain.ErrActionPreconditionChanged)
 	assert.Equal(t, syncdomain.PermissionCapabilityRemoteRead, o.FailureCapability)
@@ -2209,6 +2163,7 @@ func TestExecutor_RemoteDelete_StalePathPreflightReturnsStalePrecondition(t *tes
 				ID:              "item1",
 				DriveID:         driveID,
 				Name:            "file.txt",
+				ParentID:        "moved-id",
 				ParentPath:      "Moved",
 				ParentPathKnown: true,
 				ETag:            `"etag-current"`,
@@ -2221,11 +2176,12 @@ func TestExecutor_RemoteDelete_StalePathPreflightReturnsStalePrecondition(t *tes
 	}
 
 	cfg, _ := newTestExecutorConfig(t, items, &syncfixture.ExecutorMockDownloader{}, &syncfixture.ExecutorMockUploader{})
-	e := NewExecution(cfg, syncfixture.EmptySyncedState())
+	e := NewExecution(cfg)
 
-	action := &syncdomain.Action{
+	action := &ActionForTest{
 		Type:    syncdomain.ActionRemoteDelete,
 		Path:    "Docs/file.txt",
+		Folders: map[string]string{"Docs": "docs-id"},
 		ItemID:  "item1",
 		DriveID: driveID,
 		Remote: &syncdomain.RemoteState{
@@ -2236,7 +2192,7 @@ func TestExecutor_RemoteDelete_StalePathPreflightReturnsStalePrecondition(t *tes
 		},
 	}
 
-	o := e.ExecuteRemoteDelete(t.Context(), action)
+	o := e.ExecuteRemoteDelete(t.Context(), action.Work())
 	syncfixture.RequireOutcomeFailure(t, &o)
 	require.ErrorIs(t, o.Error, syncdomain.ErrActionPreconditionChanged)
 	assert.Equal(t, syncdomain.PermissionCapabilityRemoteRead, o.FailureCapability)
@@ -2287,16 +2243,16 @@ func TestExecutor_RemoteDelete_ErrorHandling(t *testing.T) {
 			}
 
 			cfg, _ := newTestExecutorConfig(t, items, &syncfixture.ExecutorMockDownloader{}, &syncfixture.ExecutorMockUploader{})
-			e := NewExecution(cfg, syncfixture.EmptySyncedState())
+			e := NewExecution(cfg)
 
-			action := &syncdomain.Action{
+			action := &ActionForTest{
 				Type:    syncdomain.ActionRemoteDelete,
 				Path:    tt.path,
 				ItemID:  tt.itemID,
 				DriveID: driveid.New(synctest.TestDriveID),
 			}
 
-			o := e.ExecuteRemoteDelete(t.Context(), action)
+			o := e.ExecuteRemoteDelete(t.Context(), action.Work())
 			if tt.wantOK {
 				syncfixture.RequireOutcomeSuccess(t, &o)
 				return
@@ -2339,26 +2295,21 @@ func TestExecutor_Conflict_EditDelete_RecreatesRemoteFromLocal(t *testing.T) {
 	}
 
 	cfg, syncRoot := newTestExecutorConfig(t, &syncfixture.ExecutorMockItemClient{}, &syncfixture.ExecutorMockDownloader{}, ul)
-	synced := syncfixture.SyncedStateWith(&syncdomain.SyncedEntry{
-		Path:     "folder",
-		DriveID:  driveid.New(synctest.TestDriveID),
-		ItemID:   "parent-folder",
-		ItemType: syncdomain.ItemTypeFolder,
-	})
-	e := NewExecution(cfg, synced)
+	e := NewExecution(cfg)
 
 	// Local file exists with modified content (edit-delete: local modified,
 	// remote deleted).
 	syncfixture.WriteExecTestFile(t, syncRoot, "folder/exec-ed-file.txt", "locally modified data")
 
-	action := &syncdomain.Action{
+	action := &ActionForTest{
 		Type:    syncdomain.ActionUpload,
 		Path:    "folder/exec-ed-file.txt",
+		Folders: map[string]string{"folder": "parent-folder"},
 		DriveID: driveid.New(synctest.TestDriveID),
 		Local:   &syncdomain.LocalState{ItemType: syncdomain.ItemTypeFile},
 	}
 
-	o := e.ExecuteUpload(t.Context(), action)
+	o := e.ExecuteUpload(t.Context(), action.Work())
 	syncfixture.RequireOutcomeSuccess(t, &o)
 
 	assert.True(t, uploadCalled, "expected edit-delete handling to recreate the remote file")
@@ -2372,59 +2323,30 @@ func TestExecutor_Conflict_EditDelete_RecreatesRemoteFromLocal(t *testing.T) {
 	assert.Equal(t, "locally modified data", string(data))
 }
 
-// ---------------------------------------------------------------------------
-// Parent ID resolution tests
-// ---------------------------------------------------------------------------
-
-func TestExecutor_ResolveParentID_SyncedState(t *testing.T) {
+// Validates: R-2.8.10
+//
+// A folder OneDrive does not have cannot receive anything: the step asks
+// OneDrive to make nothing, and the next pass plans it again.
+func TestExecutor_AStepIntoAFolderOneDriveDoesNotHaveIsStale(t *testing.T) {
 	t.Parallel()
 
-	cfg, _ := newTestExecutorConfig(t, &syncfixture.ExecutorMockItemClient{}, &syncfixture.ExecutorMockDownloader{}, &syncfixture.ExecutorMockUploader{})
-	e := NewExecution(cfg, syncfixture.SyncedStateWith(&syncdomain.SyncedEntry{
-		Path:     "exec-existing-folder",
-		ItemID:   "folder-id-from-synced",
-		DriveID:  driveid.New(synctest.TestDriveID),
-		ItemType: syncdomain.ItemTypeFolder,
-	}))
-
-	tests := []struct {
-		name       string
-		relPath    string
-		expectedID string
-		expectErr  bool
-	}{
-		{"root level", "exec-file.txt", "root", false},
-		{"from the synced state", "exec-existing-folder/child.txt", "folder-id-from-synced", false},
-		{"unknown parent", "exec-unknown/child.txt", "", true},
+	live := &syncfixture.ExecutorMockItemClient{
+		GetItemFn: func(_ context.Context, driveID driveid.ID, itemID string) (*graph.Item, error) {
+			return &graph.Item{ID: itemID, DriveID: driveID, Name: "a.txt"}, nil
+		},
 	}
+	for _, action := range []*ActionForTest{
+		{Type: syncdomain.ActionUpload, Path: "unknown/a.txt"},
+		{Type: syncdomain.ActionFolderCreate, CreateSide: syncdomain.CreateRemote, Path: "unknown/a"},
+		{Type: syncdomain.ActionRemoteMove, OldPath: "a.txt", Path: "unknown/a.txt", ItemID: "a"},
+	} {
+		cfg, syncRoot := newTestExecutorConfig(t, live, &syncfixture.ExecutorMockDownloader{}, &syncfixture.ExecutorMockUploader{})
+		syncfixture.WriteExecTestFile(t, syncRoot, "unknown/a.txt", "content")
 
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
+		o := dispatchStep(t.Context(), NewExecution(cfg), action.Work())
 
-			id, err := e.ResolveParentID(tt.relPath)
-			if tt.expectErr {
-				require.ErrorIs(t, err, syncdomain.ErrActionPreconditionChanged, "the plan is out of date: the next pass plans it again")
-
-				return
-			}
-
-			require.NoError(t, err)
-			assert.Equal(t, tt.expectedID, id)
-		})
+		require.ErrorIs(t, o.Error, syncdomain.ErrActionPreconditionChanged, action.Type.String())
 	}
-}
-
-func TestExecutor_ResolveParentID_MountRoot(t *testing.T) {
-	t.Parallel()
-
-	cfg, _ := newTestExecutorConfig(t, &syncfixture.ExecutorMockItemClient{}, &syncfixture.ExecutorMockDownloader{}, &syncfixture.ExecutorMockUploader{})
-	cfg.remoteRootItemID = testMountRootID
-	e := NewExecution(cfg, syncfixture.EmptySyncedState())
-
-	id, err := e.ResolveParentID("exec-file.txt")
-	require.NoError(t, err)
-	assert.Equal(t, testMountRootID, id)
 }
 
 // ---------------------------------------------------------------------------
@@ -2468,9 +2390,9 @@ func TestExecutor_RemoteMove_Error(t *testing.T) {
 	}
 
 	cfg, _ := newTestExecutorConfig(t, items, &syncfixture.ExecutorMockDownloader{}, &syncfixture.ExecutorMockUploader{})
-	e := NewExecution(cfg, syncfixture.EmptySyncedState())
+	e := NewExecution(cfg)
 
-	action := &syncdomain.Action{
+	action := &ActionForTest{
 		Type:    syncdomain.ActionRemoteMove,
 		Path:    "renamed.txt",
 		OldPath: "original.txt",
@@ -2478,7 +2400,7 @@ func TestExecutor_RemoteMove_Error(t *testing.T) {
 		DriveID: driveid.New(synctest.TestDriveID),
 	}
 
-	o := e.ExecuteMove(t.Context(), action)
+	o := e.ExecuteMove(t.Context(), action.Work())
 	syncfixture.RequireOutcomeFailure(t, &o)
 
 	require.ErrorIs(t, o.Error, graph.ErrForbidden)
@@ -2543,19 +2465,19 @@ func TestExecutor_Upload_LargeFileSizePassedToUploader(t *testing.T) {
 	}
 
 	cfg, syncRoot := newTestExecutorConfig(t, &syncfixture.ExecutorMockItemClient{}, &syncfixture.ExecutorMockDownloader{}, ul)
-	e := NewExecution(cfg, syncfixture.EmptySyncedState())
+	e := NewExecution(cfg)
 
 	// 25 MiB file — Uploader receives the exact size.
 	expectedSize := int64(25 * 1024 * 1024)
 	bigContent := strings.Repeat("x", int(expectedSize))
 	syncfixture.WriteExecTestFile(t, syncRoot, "exec-multi-chunk.bin", bigContent)
 
-	action := &syncdomain.Action{
+	action := &ActionForTest{
 		Type: syncdomain.ActionUpload,
 		Path: "exec-multi-chunk.bin",
 	}
 
-	o := e.ExecuteUpload(t.Context(), action)
+	o := e.ExecuteUpload(t.Context(), action.Work())
 	syncfixture.RequireOutcomeSuccess(t, &o)
 
 	assert.Equal(t, expectedSize, capturedSize)
@@ -2590,9 +2512,9 @@ func TestExecutor_Download_PartialFileCleanedOnMidStreamError(t *testing.T) {
 	}
 
 	cfg, syncRoot := newTestExecutorConfig(t, &syncfixture.ExecutorMockItemClient{}, dl, &syncfixture.ExecutorMockUploader{})
-	e := NewExecution(cfg, syncfixture.EmptySyncedState())
+	e := NewExecution(cfg)
 
-	action := &syncdomain.Action{
+	action := &ActionForTest{
 		Type:    syncdomain.ActionDownload,
 		Path:    "partial-cleanup.txt",
 		ItemID:  "item-partial",
@@ -2600,7 +2522,7 @@ func TestExecutor_Download_PartialFileCleanedOnMidStreamError(t *testing.T) {
 		Remote:  &syncdomain.RemoteState{},
 	}
 
-	o := e.ExecuteDownload(t.Context(), action)
+	o := e.ExecuteDownload(t.Context(), action.Work())
 	syncfixture.RequireOutcomeFailure(t, &o)
 
 	// The .partial file must not remain on disk after the error.
@@ -2633,7 +2555,7 @@ func TestExecutor_Upload_MtimePassedToUploader(t *testing.T) {
 	}
 
 	cfg, syncRoot := newTestExecutorConfig(t, &syncfixture.ExecutorMockItemClient{}, &syncfixture.ExecutorMockDownloader{}, ul)
-	e := NewExecution(cfg, syncfixture.EmptySyncedState())
+	e := NewExecution(cfg)
 
 	// Write a file and set a specific mtime.
 	syncfixture.WriteExecTestFile(t, syncRoot, "mtime-test.txt", "mtime content")
@@ -2643,12 +2565,12 @@ func TestExecutor_Upload_MtimePassedToUploader(t *testing.T) {
 
 	require.NoError(t, os.Chtimes(absPath, targetMtime, targetMtime))
 
-	action := &syncdomain.Action{
+	action := &ActionForTest{
 		Type: syncdomain.ActionUpload,
 		Path: "mtime-test.txt",
 	}
 
-	o := e.ExecuteUpload(t.Context(), action)
+	o := e.ExecuteUpload(t.Context(), action.Work())
 	syncfixture.RequireOutcomeSuccess(t, &o)
 
 	// Verify the uploader received the file's mtime.
@@ -2662,15 +2584,15 @@ func TestCreateLocalFolder_TraversalBlocked(t *testing.T) {
 	t.Parallel()
 
 	cfg, _ := newTestExecutorConfig(t, &syncfixture.ExecutorMockItemClient{}, &syncfixture.ExecutorMockDownloader{}, &syncfixture.ExecutorMockUploader{})
-	e := NewExecution(cfg, syncfixture.EmptySyncedState())
+	e := NewExecution(cfg)
 
-	action := &syncdomain.Action{
+	action := &ActionForTest{
 		Type:       syncdomain.ActionFolderCreate,
 		Path:       "../escape",
 		CreateSide: syncdomain.CreateLocal,
 	}
 
-	o := e.ExecuteFolderCreate(t.Context(), action)
+	o := e.ExecuteFolderCreate(t.Context(), action.Work())
 	syncfixture.RequireOutcomeFailure(t, &o)
 	assert.ErrorIs(t, o.Error, errPathEscapesSyncRoot)
 }
@@ -2698,10 +2620,10 @@ func TestExecutor_Upload_ETagMismatch(t *testing.T) {
 
 	cfg, syncRoot := newTestExecutorConfig(t, items, &syncfixture.ExecutorMockDownloader{}, ul)
 
-	e := NewExecution(cfg, syncfixture.EmptySyncedState())
+	e := NewExecution(cfg)
 	syncfixture.WriteExecTestFile(t, syncRoot, "conflict.txt", "local content")
 
-	action := &syncdomain.Action{
+	action := &ActionForTest{
 		Type:    syncdomain.ActionUpload,
 		Path:    "conflict.txt",
 		ItemID:  "item1",
@@ -2709,7 +2631,7 @@ func TestExecutor_Upload_ETagMismatch(t *testing.T) {
 		Remote:  &syncdomain.RemoteState{ItemID: "item1", ETag: "etag-synced"},
 	}
 
-	o := e.ExecuteUpload(t.Context(), action)
+	o := e.ExecuteUpload(t.Context(), action.Work())
 	syncfixture.RequireOutcomeFailure(t, &o)
 	require.ErrorIs(t, o.Error, syncdomain.ErrActionPreconditionChanged)
 	assert.Contains(t, o.Error.Error(), "upload overwrite remote item item1 changed since planning")
@@ -2734,10 +2656,10 @@ func TestExecutor_Upload_AlwaysChecksFreshnessWhenSyncedETagKnown(t *testing.T) 
 
 	cfg, syncRoot := newTestExecutorConfig(t, items, &syncfixture.ExecutorMockDownloader{}, ul)
 
-	e := NewExecution(cfg, syncfixture.EmptySyncedState())
+	e := NewExecution(cfg)
 	syncfixture.WriteExecTestFile(t, syncRoot, "normal.txt", "content")
 
-	action := &syncdomain.Action{
+	action := &ActionForTest{
 		Type:    syncdomain.ActionUpload,
 		Path:    "normal.txt",
 		ItemID:  "item1",
@@ -2745,7 +2667,7 @@ func TestExecutor_Upload_AlwaysChecksFreshnessWhenSyncedETagKnown(t *testing.T) 
 		Remote:  &syncdomain.RemoteState{ItemID: "item1", ETag: "etag-synced"},
 	}
 
-	o := e.ExecuteUpload(t.Context(), action)
+	o := e.ExecuteUpload(t.Context(), action.Work())
 	syncfixture.RequireOutcomeSuccess(t, &o)
 	assert.Equal(t, 1, getItemCalls, "expected one freshness probe before upload")
 }
@@ -2755,9 +2677,9 @@ func TestExecutor_CreateLocalFolder_RecordsFilesystemIdentity(t *testing.T) {
 	t.Parallel()
 
 	cfg, _ := newTestExecutorConfig(t, &syncfixture.ExecutorMockItemClient{}, &syncfixture.ExecutorMockDownloader{}, &syncfixture.ExecutorMockUploader{})
-	e := NewExecution(cfg, syncfixture.EmptySyncedState())
+	e := NewExecution(cfg)
 
-	action := &syncdomain.Action{
+	action := &ActionForTest{
 		Type:       syncdomain.ActionFolderCreate,
 		Path:       "deep/er",
 		CreateSide: syncdomain.CreateLocal,
@@ -2766,7 +2688,7 @@ func TestExecutor_CreateLocalFolder_RecordsFilesystemIdentity(t *testing.T) {
 		Remote:     &syncdomain.RemoteState{ItemID: "item-er", ItemType: syncdomain.ItemTypeFolder},
 	}
 
-	o := e.ExecuteFolderCreate(t.Context(), action)
+	o := e.ExecuteFolderCreate(t.Context(), action.Work())
 	syncfixture.RequireOutcomeSuccess(t, &o)
 
 	identity, err := e.syncTree.IdentityNoFollow("deep/er")
@@ -2795,21 +2717,20 @@ func TestExecutor_RemoteMove_FolderETagChurnFromChildrenDoesNotSupersede(t *test
 	}
 
 	cfg, _ := newTestExecutorConfig(t, items, &syncfixture.ExecutorMockDownloader{}, &syncfixture.ExecutorMockUploader{})
-	e := NewExecution(cfg, syncfixture.EmptySyncedState())
+	e := NewExecution(cfg)
 
-	action := &syncdomain.Action{
-		Type:       syncdomain.ActionRemoteMove,
-		Path:       "movedst",
-		OldPath:    "movesrc",
-		ItemID:     "item-dir",
-		DriveID:    driveID,
-		RemotePath: "movesrc",
+	action := &ActionForTest{
+		Type:    syncdomain.ActionRemoteMove,
+		Path:    "movedst",
+		OldPath: "movesrc",
+		ItemID:  "item-dir",
+		DriveID: driveID,
 		Remote: &syncdomain.RemoteState{
 			DriveID: driveID, ItemID: "item-dir", ItemType: syncdomain.ItemTypeFolder, ETag: `"etag-at-create"`,
 		},
 	}
 
-	o := e.ExecuteMove(t.Context(), action)
+	o := e.ExecuteMove(t.Context(), action.Work())
 	syncfixture.RequireOutcomeSuccess(t, &o)
 	assert.Empty(t, sentIfMatch, "a folder move must not be conditional on a churning folder eTag")
 }
@@ -2830,19 +2751,18 @@ func TestExecutor_RemoteMove_FileETagMismatchStillSupersedes(t *testing.T) {
 	}
 
 	cfg, _ := newTestExecutorConfig(t, items, &syncfixture.ExecutorMockDownloader{}, &syncfixture.ExecutorMockUploader{})
-	e := NewExecution(cfg, syncfixture.EmptySyncedState())
+	e := NewExecution(cfg)
 
-	action := &syncdomain.Action{
-		Type:       syncdomain.ActionRemoteMove,
-		Path:       "b.txt",
-		OldPath:    "a.txt",
-		ItemID:     "item-file",
-		DriveID:    driveID,
-		RemotePath: "a.txt",
-		Remote:     &syncdomain.RemoteState{DriveID: driveID, ItemID: "item-file", ItemType: syncdomain.ItemTypeFile, ETag: `"etag-planned"`},
+	action := &ActionForTest{
+		Type:    syncdomain.ActionRemoteMove,
+		Path:    "b.txt",
+		OldPath: "a.txt",
+		ItemID:  "item-file",
+		DriveID: driveID,
+		Remote:  &syncdomain.RemoteState{DriveID: driveID, ItemID: "item-file", ItemType: syncdomain.ItemTypeFile, ETag: `"etag-planned"`},
 	}
 
-	o := e.ExecuteMove(t.Context(), action)
+	o := e.ExecuteMove(t.Context(), action.Work())
 	syncfixture.RequireOutcomeFailure(t, &o)
 	require.ErrorIs(t, o.Error, syncdomain.ErrActionPreconditionChanged)
 }
@@ -2853,11 +2773,11 @@ func TestExecutor_RemoteMove_ItemAlreadyAtDestinationSucceedsWithoutMoving(t *te
 
 	driveID := driveid.New(synctest.TestDriveID)
 	items := &syncfixture.ExecutorMockItemClient{
-		// A parent folder move already carried the item to the destination.
+		// An earlier try whose answer was lost moved it already.
 		GetItemFn: func(_ context.Context, _ driveid.ID, _ string) (*graph.Item, error) {
 			return &graph.Item{
 				ID: "item-inner", DriveID: driveID, IsFolder: true, Name: "inner",
-				ParentPath: "movedst", ParentPathKnown: true, ETag: `"etag-after-parent-move"`,
+				ParentID: "dst-id", ParentPath: "movedst", ParentPathKnown: true, ETag: `"etag-after-parent-move"`,
 			}, nil
 		},
 		MoveItemIfMatchFn: func(_ context.Context, _ driveid.ID, _, _, _, _ string) (*graph.Item, error) {
@@ -2867,19 +2787,19 @@ func TestExecutor_RemoteMove_ItemAlreadyAtDestinationSucceedsWithoutMoving(t *te
 	}
 
 	cfg, _ := newTestExecutorConfig(t, items, &syncfixture.ExecutorMockDownloader{}, &syncfixture.ExecutorMockUploader{})
-	e := NewExecution(cfg, syncfixture.EmptySyncedState())
+	e := NewExecution(cfg)
 
-	action := &syncdomain.Action{
-		Type:       syncdomain.ActionRemoteMove,
-		Path:       "movedst/inner",
-		OldPath:    "movesrc/inner",
-		ItemID:     "item-inner",
-		DriveID:    driveID,
-		RemotePath: "movesrc/inner",
-		Remote:     &syncdomain.RemoteState{DriveID: driveID, ItemID: "item-inner", ItemType: syncdomain.ItemTypeFolder, ETag: `"etag-planned"`},
+	action := &ActionForTest{
+		Type:    syncdomain.ActionRemoteMove,
+		Path:    "movedst/inner",
+		Folders: map[string]string{"movesrc": "src-id", "movedst": "dst-id"},
+		OldPath: "movesrc/inner",
+		ItemID:  "item-inner",
+		DriveID: driveID,
+		Remote:  &syncdomain.RemoteState{DriveID: driveID, ItemID: "item-inner", ItemType: syncdomain.ItemTypeFolder, ETag: `"etag-planned"`},
 	}
 
-	o := e.ExecuteMove(t.Context(), action)
+	o := e.ExecuteMove(t.Context(), action.Work())
 	syncfixture.RequireOutcomeSuccess(t, &o)
 	assert.Equal(t, "movedst/inner", o.Path)
 	assert.Equal(t, `"etag-after-parent-move"`, o.ETag)

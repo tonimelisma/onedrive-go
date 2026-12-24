@@ -507,7 +507,7 @@ func (s *stepWork) take() []*syncdomain.TrackedAction {
 		s.flow.deps.logger.Debug("action planned", append(append(
 			s.flow.actionLogFields(&syncdomain.TrackedAction{Action: work.Action, ID: ids[i]}),
 			slog.String("step", string(work.Step.Kind)), slog.Int64("item", int64(work.Step.Item))),
-			plannedActionReasonFields(&work.Action)...)...)
+			plannedActionReasonFields(work)...)...)
 		taken = append(taken, s.flow.sched.Track(&work.Action, ids[i]))
 	}
 
@@ -612,11 +612,21 @@ func (s *stepWork) address(work *syncexec.StepWork) error {
 	begun := step.Before.Begun
 	step.Before, step.Source = x.Sides[step.Side], x.Sides[step.Side.Other()]
 	step.Before.Begun = begun
-	work.Action, work.Folders, work.SecondName, work.RemotePath = stepAction(s, paths, step, s.flow), map[string]string{}, "", ""
+	work.Action = stepAction(s, paths, step, s.flow)
+	work.SecondName, work.RemotePath, work.In, work.Into, work.StandsHere = "", "", "", "", nil
+	if there := &x.Sides[syncdecide.OneDrive]; there.Presence == syncdecide.Has {
+		work.In = s.folderID(there.On().Parent)
+	}
+	if step.Side == syncdecide.OneDrive && step.Kind == syncdecide.Delete {
+		if other := s.Item(s.StandsHere(x.Sides[syncdecide.Here].On())); other != nil && other != x {
+			work.StandsHere = &syncexec.Standing{Type: other.Type, Facts: other.Sides[syncdecide.Here].Facts}
+		}
+	} else if step.Side == syncdecide.OneDrive {
+		work.RemotePath, work.Into = paths.at(syncdecide.OneDrive, step.To), s.folderID(step.To.Parent)
+	}
 	if second, has := step.Before.SecondName(); has && step.Side == syncdecide.Here {
 		work.SecondName = paths.at(syncdecide.Here, second)
 	}
-	s.nameFolders(work, paths)
 	if paths.err != nil {
 		return fmt.Errorf("sync: naming the %s of item %d by path: %w", step.Kind, step.Item, paths.err)
 	}
@@ -624,32 +634,16 @@ func (s *stepWork) address(work *syncexec.StepWork) error {
 	return nil
 }
 
-// nameFolders finds OneDrive's IDs of the folders the step's operation will
-// look for by path.
-func (s *stepWork) nameFolders(work *syncexec.StepWork, paths *stepPaths) {
-	step := &work.Step
-	id := func(key syncdecide.Key) string {
-		if x := s.Item(key); x != nil {
-			return x.Sides[syncdecide.OneDrive].Facts.ID
-		}
+// folderID is OneDrive's ID of a folder, empty when OneDrive does not have it.
+func (s *stepWork) folderID(folder syncdecide.Key) string {
+	if folder == syncdecide.Root {
+		return cmp.Or(s.flow.cfg.remoteRootItemID, syncexec.GraphRootID)
+	}
+	if x := s.Item(folder); x != nil {
+		return x.Sides[syncdecide.OneDrive].Facts.ID
+	}
 
-		return ""
-	}
-	name := func(path string, folder syncdecide.Key) {
-		if dir := slashpath.Dir(path); dir != "." && id(folder) != "" {
-			work.Folders[dir] = id(folder)
-		}
-	}
-	there := s.Item(step.Item).Sides[syncdecide.OneDrive]
-	if there.Presence == syncdecide.Has {
-		at := there.On()
-		name(paths.at(syncdecide.OneDrive, at), at.Parent)
-	}
-	if step.Side != syncdecide.OneDrive || step.Kind == syncdecide.Delete {
-		return
-	}
-	work.RemotePath = paths.at(syncdecide.OneDrive, step.To)
-	name(work.Action.Path, step.To.Parent)
+	return ""
 }
 
 // stepAction is the operation that carries a step out that checkStep passed.
@@ -657,13 +651,8 @@ func stepAction(s *stepWork, paths *stepPaths, step *syncdecide.Step, flow *engi
 	here, there := &s.Item(step.Item).Sides[syncdecide.Here], &s.Item(step.Item).Sides[syncdecide.OneDrive]
 	herePath := paths.at(syncdecide.Here, here.On())
 	therePath := paths.at(syncdecide.OneDrive, there.On())
-	action := syncdomain.Action{Item: int64(step.Item), DriveID: flow.cfg.driveID, ItemID: there.Facts.ID}
-	local := func() *syncdomain.LocalState { return localStateOf(step.Type, &here.Facts) }
-	remote := func() *syncdomain.RemoteState {
-		return &syncdomain.RemoteState{
-			DriveID: flow.cfg.driveID, ItemID: there.Facts.ID, ItemType: step.Type, ETag: there.Facts.ETag,
-			Hash: there.Facts.Hash, Size: there.Facts.Size, SizeKnown: !there.Facts.SizeUnknown, Mtime: there.Facts.ModTime,
-		}
+	action := syncdomain.Action{
+		Item: int64(step.Item), ItemType: step.Type, DriveID: flow.cfg.driveID, ItemID: there.Facts.ID,
 	}
 	folder := step.Type == syncdomain.ItemTypeFolder
 	switch {
@@ -673,33 +662,26 @@ func stepAction(s *stepWork, paths *stepPaths, step *syncdecide.Step, flow *engi
 		if folder {
 			action.Type, action.CreateSide = syncdomain.ActionFolderCreate, syncdomain.CreateLocal
 		}
-		action.RemotePath, action.Remote = therePath, remote()
 	case step.Side == syncdecide.Here && step.Kind == syncdecide.Write:
 		action.Type, action.Path = syncdomain.ActionDownload, herePath
-		action.RemotePath, action.Remote, action.Local = therePath, remote(), local()
 	case step.Side == syncdecide.Here && step.Kind == syncdecide.Delete:
-		action.Type, action.Path, action.Local = syncdomain.ActionLocalDelete, herePath, local()
+		action.Type, action.Path = syncdomain.ActionLocalDelete, herePath
 	case step.Side == syncdecide.Here:
 		action.Type, action.OldPath, action.Path = localMoveType(step), herePath, paths.at(syncdecide.Here, step.To)
-		action.Local = local()
 	case step.Kind == syncdecide.Make && folder:
 		action.Type, action.CreateSide, action.Path = syncdomain.ActionFolderCreate, syncdomain.CreateRemote, herePath
-		action.ItemID, action.Local = "", local()
+		action.ItemID = ""
 	case step.Kind == syncdecide.Make:
-		action.Type, action.Path, action.ItemID, action.Local = syncdomain.ActionUpload, herePath, "", local()
+		action.Type, action.Path, action.ItemID = syncdomain.ActionUpload, herePath, ""
 	case step.Kind == syncdecide.Write:
 		action.Type, action.Path = syncdomain.ActionUpload, herePath
-		action.RemotePath, action.Local, action.Remote = therePath, local(), remote()
 	case step.Kind == syncdecide.Delete:
 		action.Type, action.Path = syncdomain.ActionRemoteDelete, therePath
 		if here.Presence == syncdecide.Gone {
 			action.Path = herePath
 		}
-		action.RemotePath, action.Remote = therePath, remote()
-		s.nameSuccessor(step.Item, &action)
 	default:
 		action.Type, action.OldPath, action.Path = syncdomain.ActionRemoteMove, therePath, paths.at(syncdecide.OneDrive, step.To)
-		action.Remote = remote()
 	}
 
 	return action
@@ -713,22 +695,6 @@ func localMoveType(step *syncdecide.Step) syncdomain.ActionType {
 	}
 
 	return syncdomain.ActionLocalMove
-}
-
-// nameSuccessor tells a delete on OneDrive which entry here took the item's
-// former name: it is no sign that the deleted item came back.
-func (s *stepWork) nameSuccessor(deleted syncdecide.Key, action *syncdomain.Action) {
-	if x := s.Item(s.StandsHere(s.Item(deleted).Sides[syncdecide.Here].On())); x != nil && x.Key != deleted {
-		action.ReplacedBy = localStateOf(x.Type, &x.Sides[syncdecide.Here].Facts)
-	}
-}
-
-func localStateOf(itemType syncdomain.ItemType, f *syncdecide.Facts) *syncdomain.LocalState {
-	return &syncdomain.LocalState{
-		ItemType: itemType, Size: f.Size, Hash: f.Hash, Mtime: f.ModTime, LocalCtime: f.ChangeTime,
-		LocalDevice: f.Identity.Device, LocalInode: f.Identity.Inode, LocalBirthTime: f.Identity.BirthTime,
-		LocalHasIdentity: f.HasIdentity,
-	}
 }
 
 // stepRecords keeps the steps in the store.
@@ -759,15 +725,15 @@ type planForecast struct {
 	leftOut map[syncdecide.Key]bool
 }
 
-func (f *planForecast) add(action *syncdomain.Action, listed bool) {
-	f.counts[action.Type]++
-	f.progress.plan(action)
+func (f *planForecast) add(work *syncexec.StepWork, listed bool) {
+	f.counts[work.Type]++
+	f.progress.plan(work)
 	if !listed {
 		f.plan.Unlisted++
 
 		return
 	}
-	f.plan.Actions = append(f.plan.Actions, *action)
+	f.plan.Actions = append(f.plan.Actions, work.Action)
 }
 
 func (flow *engineFlow) forecastPlan(
@@ -795,7 +761,7 @@ func (flow *engineFlow) forecastPlan(
 		return nil, err
 	}
 	for _, clash := range clashes {
-		f.add(&clash.Action, isListed(&clash.Action))
+		f.add(clash, isListed(&clash.Action))
 	}
 	s.logRules(&look.known, decision.Notes)
 	for _, held := range decision.Held {
@@ -813,8 +779,12 @@ func (flow *engineFlow) forecastPlan(
 			ItemID: x.Sides[syncdecide.OneDrive].Facts.ID, Item: int64(x.Key),
 		})
 	}
-	if err := s.forecast(func(_ *syncdecide.Step, action *syncdomain.Action) {
-		f.add(action, isListed(action))
+	if err := s.forecast(func(work *syncexec.StepWork) {
+		f.add(work, isListed(&work.Action))
+		if opts.DryRun {
+			flow.deps.logger.Debug("dry run: action planned, not run",
+				append(plannedActionLogFields(&work.Action), plannedActionReasonFields(work)...)...)
+		}
 	}); err != nil {
 		return nil, err
 	}
@@ -854,7 +824,7 @@ func (flow *engineFlow) rememberedActions(ctx context.Context, opts RunOptions) 
 
 // forecast carries the decision out as if every step went well, and shows the
 // operation of each. An error stops the pass before any step runs.
-func (s *stepWork) forecast(show func(*syncdecide.Step, *syncdomain.Action)) error {
+func (s *stepWork) forecast(show func(*syncexec.StepWork)) error {
 	for steps := s.ready(); len(steps) > 0; steps = s.ready() {
 		for i := range steps {
 			if err := s.checkStep(&steps[i]); err != nil {
@@ -864,7 +834,7 @@ func (s *stepWork) forecast(show func(*syncdecide.Step, *syncdomain.Action)) err
 			if err := s.address(work); err != nil {
 				return err
 			}
-			show(&work.Step, &work.Action)
+			show(work)
 			s.Done(&work.Step, forecastResult(&work.Step))
 		}
 	}
@@ -1005,9 +975,9 @@ func (flow *engineFlow) forecastDeferred(
 	}
 	s := newStepWork(syncdecide.OpenWork(decision, syncdomain.SyncBidirectional), flow, nil)
 	counts := map[syncdomain.ActionType]int{}
-	if err := s.forecast(func(step *syncdecide.Step, action *syncdomain.Action) {
-		if step.Side == left {
-			counts[action.Type]++
+	if err := s.forecast(func(work *syncexec.StepWork) {
+		if work.Step.Side == left {
+			counts[work.Type]++
 		}
 	}); err != nil {
 		return deferred, err

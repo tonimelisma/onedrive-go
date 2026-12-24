@@ -24,38 +24,38 @@ func TestExecutor_NoLocalWriteGoesIntoASharedFoldersFolder(t *testing.T) {
 
 	for _, tc := range []struct {
 		name   string
-		action syncdomain.Action
-		run    func(*Executor, context.Context, *syncdomain.Action) syncdomain.ActionOutcome
+		action ActionForTest
+		run    func(*Executor, context.Context, *StepWork) syncdomain.ActionOutcome
 	}{
 		{
 			name: "a folder create that would adopt it",
-			action: syncdomain.Action{
+			action: ActionForTest{
 				Type: syncdomain.ActionFolderCreate, CreateSide: syncdomain.CreateLocal, Path: "a/pics", ItemID: "item1",
 			},
 			run: (*Executor).ExecuteFolderCreate,
 		},
 		{
 			name:   "a download",
-			action: syncdomain.Action{Type: syncdomain.ActionDownload, Path: "a/pics/new.txt", ItemID: "item1"},
+			action: ActionForTest{Type: syncdomain.ActionDownload, Path: "a/pics/new.txt", ItemID: "item1"},
 			run:    (*Executor).ExecuteDownload,
 		},
 		{
 			name: "a move in",
-			action: syncdomain.Action{
+			action: ActionForTest{
 				Type: syncdomain.ActionLocalMove, OldPath: "own.txt", Path: "a/pics/own.txt", ItemID: "item1",
 			},
 			run: (*Executor).ExecuteLocalMove,
 		},
 		{
 			name: "a move out",
-			action: syncdomain.Action{
+			action: ActionForTest{
 				Type: syncdomain.ActionLocalMove, OldPath: "a/pics/friends.txt", Path: "taken.txt", ItemID: "item1",
 			},
 			run: (*Executor).ExecuteLocalMove,
 		},
 		{
 			name:   "a delete",
-			action: syncdomain.Action{Type: syncdomain.ActionLocalDelete, Path: "a/pics/friends.txt", ItemID: "item1"},
+			action: ActionForTest{Type: syncdomain.ActionLocalDelete, Path: "a/pics/friends.txt", ItemID: "item1"},
 			run:    (*Executor).ExecuteLocalDelete,
 		},
 	} {
@@ -76,7 +76,7 @@ func TestExecutor_NoLocalWriteGoesIntoASharedFoldersFolder(t *testing.T) {
 				return relPath == "a/pics" && synctree.SameIdentity(shared, found)
 			}
 
-			outcome := tc.run(NewExecution(cfg, syncfixture.EmptySyncedState()), t.Context(), &tc.action)
+			outcome := tc.run(NewExecution(cfg), t.Context(), tc.action.Work())
 
 			syncfixture.RequireOutcomeFailure(t, &outcome)
 			require.ErrorIs(t, outcome.Error, syncdomain.ErrActionPreconditionChanged)

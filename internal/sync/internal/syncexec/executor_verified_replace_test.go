@@ -24,11 +24,11 @@ const syncedContent = "synced\n"
 
 // localDeleteActionFor is the local delete of path, a file whose the synced state
 // records syncedContent.
-func localDeleteActionFor(t *testing.T, path string) *syncdomain.Action {
+func localDeleteActionFor(t *testing.T, path string) *ActionForTest {
 	t.Helper()
 
 	hash := syncfixture.HashContentQuickXor(t, syncedContent)
-	return &syncdomain.Action{
+	return &ActionForTest{
 		Type:    syncdomain.ActionLocalDelete,
 		Path:    path,
 		ItemID:  "item-" + path,
@@ -44,7 +44,7 @@ func TestDeleteLocalFile_RemovesTheVerifiedFile(t *testing.T) {
 	cfg, syncRoot := newTestExecutorConfig(t, &syncfixture.ExecutorMockItemClient{}, &syncfixture.ExecutorMockDownloader{}, &syncfixture.ExecutorMockUploader{})
 	syncfixture.WriteExecTestFile(t, syncRoot, "docs/a.txt", syncedContent)
 
-	outcome := NewExecution(cfg, syncfixture.EmptySyncedState()).ExecuteLocalDelete(t.Context(), localDeleteActionFor(t, "docs/a.txt"))
+	outcome := NewExecution(cfg).ExecuteLocalDelete(t.Context(), localDeleteActionFor(t, "docs/a.txt").Work())
 
 	syncfixture.RequireOutcomeSuccess(t, &outcome)
 	assert.Empty(t, syncfixture.LocalNames(t, filepath.Join(syncRoot, "docs")), "neither the file nor a set-aside copy is left")
@@ -70,7 +70,7 @@ func TestDeleteLocalFile_FileReplacedMidHashSurvives(t *testing.T) {
 		return hash, nil
 	}
 
-	outcome := NewExecution(cfg, syncfixture.EmptySyncedState()).ExecuteLocalDelete(t.Context(), localDeleteActionFor(t, "a.txt"))
+	outcome := NewExecution(cfg).ExecuteLocalDelete(t.Context(), localDeleteActionFor(t, "a.txt").Work())
 
 	syncfixture.RequireOutcomeFailure(t, &outcome)
 	require.ErrorIs(t, outcome.Error, syncdomain.ErrActionPreconditionChanged)
@@ -109,7 +109,7 @@ func TestExecutor_Download_TargetSavedDuringTheLastCheckIsKept(t *testing.T) {
 		return hash, nil
 	}
 
-	o := NewExecution(cfg, syncfixture.EmptySyncedState()).ExecuteDownload(t.Context(), syncfixture.DatabaseDownloadAction())
+	o := NewExecution(cfg).ExecuteDownload(t.Context(), databaseDownload().Work())
 
 	assert.Equal(t, 2, checks, "checked before the download and again before the rename")
 	syncfixture.RequireOutcomeFailure(t, &o)
@@ -158,7 +158,7 @@ func TestExecutor_Download_LocalContentDiffersFromSyncedIsSuperseded(t *testing.
 				// The scan reused the stale synced hash for the edited file.
 				planned.Hash = syncfixture.TestQuickXor(synced)
 			}
-			action := &syncdomain.Action{
+			action := &ActionForTest{
 				Type:    syncdomain.ActionDownload,
 				Path:    "doc.txt",
 				ItemID:  "item-doc",
@@ -170,7 +170,7 @@ func TestExecutor_Download_LocalContentDiffersFromSyncedIsSuperseded(t *testing.
 				},
 			}
 
-			o := NewExecution(cfg, syncfixture.EmptySyncedState()).ExecuteDownload(t.Context(), action)
+			o := NewExecution(cfg).ExecuteDownload(t.Context(), action.Work())
 
 			syncfixture.RequireOutcomeFailure(t, &o)
 			require.ErrorIs(t, o.Error, syncdomain.ErrActionPreconditionChanged)

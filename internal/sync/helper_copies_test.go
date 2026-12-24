@@ -63,7 +63,7 @@ func newPendingCreateTestExecutorWith(
 	cfg := mustNewTestExecutorConfig(t, &in)
 	cfg.KeepNotesForTest(records)
 
-	return syncexec.NewExecution(cfg, syncfixture.EmptySyncedState()), records, syncRoot
+	return syncexec.NewExecution(cfg), records, syncRoot
 }
 
 // mustNewTestExecutorConfig builds an executor configuration from in,

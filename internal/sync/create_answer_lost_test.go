@@ -58,7 +58,7 @@ func newScenarioCreateExecutorOn(
 	})
 	cfg.KeepNotesForTest(records)
 
-	return syncexec.NewExecution(cfg, syncfixture.EmptySyncedState()), records, syncRoot
+	return syncexec.NewExecution(cfg), records, syncRoot
 }
 
 // loseCreateAnswers turns the lost create answers of remote on or off
@@ -90,11 +90,11 @@ func TestUploadNewFile_CreateWhoseAnswerWasLostIsFinishedByTheRetry(t *testing.T
 			remote := newMoveScenarioRemote(driveid.New(syncfixture.EngineTestDriveID))
 			e, records, syncRoot := newScenarioCreateExecutor(t, remote)
 			local := syncfixture.WriteExecTestFile(t, syncRoot, "doc.txt", tc.content)
-			action := &syncdomain.Action{Type: syncdomain.ActionUpload, Path: "doc.txt"}
+			action := &syncexec.ActionForTest{Type: syncdomain.ActionUpload, Path: "doc.txt"}
 
 			loseCreateAnswers(remote, true)
 			records.NoteCreate("doc.txt")
-			_, lostErr := e.UploadNewFileForTest(t.Context(), action, remote.driveID, syncexec.GraphRootID, "doc.txt", local)
+			_, lostErr := e.UploadNewFileForTest(t.Context(), action.Work(), remote.driveID, syncexec.GraphRootID, "doc.txt", local)
 			require.ErrorIs(t, lostErr, graph.ErrCreateOutcomeUnknown)
 			require.Equal(t, map[string]string{"doc.txt": ""}, remote.tree(), "the create landed: an empty file")
 			lost, ok := remote.itemAt("doc.txt")
@@ -105,7 +105,7 @@ func TestUploadNewFile_CreateWhoseAnswerWasLostIsFinishedByTheRetry(t *testing.T
 			assert.Empty(t, pending.ItemID, "the client never learned the item's ID")
 
 			loseCreateAnswers(remote, false)
-			result, err := e.UploadNewFileForTest(t.Context(), action, remote.driveID, syncexec.GraphRootID, "doc.txt", local)
+			result, err := e.UploadNewFileForTest(t.Context(), action.Work(), remote.driveID, syncexec.GraphRootID, "doc.txt", local)
 			require.NoError(t, err, "the retry's 409 is about its own empty file")
 			assert.Equal(t, lost.ID, result.Item.ID, "the content went into the file the lost create made")
 			assert.Equal(t, map[string]string{"doc.txt": tc.content}, remote.tree(), "one remote file, holding the content")
@@ -149,11 +149,11 @@ func TestUploadNewFile_RefusedRetryKeepsTheIntentOfAnEarlierLostCreate(t *testin
 			remote := newMoveScenarioRemote(driveid.New(syncfixture.EngineTestDriveID))
 			e, records, syncRoot := newScenarioCreateExecutorOn(t, remote, remote.client(t), now)
 			local := syncfixture.WriteExecTestFile(t, syncRoot, "watch-4.txt", "the words the user wrote\n")
-			action := &syncdomain.Action{Type: syncdomain.ActionUpload, Path: "watch-4.txt"}
+			action := &syncexec.ActionForTest{Type: syncdomain.ActionUpload, Path: "watch-4.txt"}
 			upload := func() (*driveops.UploadResult, error) {
 				clock = clock.Add(time.Second)
 				records.NoteCreate("watch-4.txt")
-				return e.UploadNewFileForTest(t.Context(), action, remote.driveID, syncexec.GraphRootID, "watch-4.txt", local)
+				return e.UploadNewFileForTest(t.Context(), action.Work(), remote.driveID, syncexec.GraphRootID, "watch-4.txt", local)
 			}
 
 			loseCreateAnswers(remote, true)
@@ -204,17 +204,17 @@ func TestUploadNewFile_ConflictOnAFileNotListedYetKeepsThePriorIntent(t *testing
 	client := remote.client(t)
 	e, records, syncRoot := newScenarioCreateExecutorOn(t, remote, client, nil)
 	local := syncfixture.WriteExecTestFile(t, syncRoot, "doc.txt", "my words\n")
-	action := &syncdomain.Action{Type: syncdomain.ActionUpload, Path: "doc.txt"}
+	action := &syncexec.ActionForTest{Type: syncdomain.ActionUpload, Path: "doc.txt"}
 	loseCreateAnswers(remote, true)
 	records.NoteCreate("doc.txt")
-	_, lostErr := e.UploadNewFileForTest(t.Context(), action, remote.driveID, syncexec.GraphRootID, "doc.txt", local)
+	_, lostErr := e.UploadNewFileForTest(t.Context(), action.Work(), remote.driveID, syncexec.GraphRootID, "doc.txt", local)
 	require.Error(t, lostErr)
 	loseCreateAnswers(remote, false)
 
 	client.ListChildrenFn = func(context.Context, driveid.ID, string) ([]graph.Item, error) {
 		return nil, nil // the folder's listing has not caught up with the create
 	}
-	_, err := e.UploadNewFileForTest(t.Context(), action, remote.driveID, syncexec.GraphRootID, "doc.txt", local)
+	_, err := e.UploadNewFileForTest(t.Context(), action.Work(), remote.driveID, syncexec.GraphRootID, "doc.txt", local)
 	require.ErrorIs(t, err, graph.ErrConflict)
 
 	assert.Equal(t, map[string]string{"doc.txt": ""}, remote.tree())
@@ -286,7 +286,7 @@ func TestUploadNewFile_ConflictNeverClaimsAFileThatIsNotItsOwnEmptyCreate(t *tes
 			stranger, ok := remote.itemAt("doc.txt")
 			require.True(t, ok)
 
-			_, err := e.UploadNewFileForTest(t.Context(), &syncdomain.Action{Type: syncdomain.ActionUpload, Path: "doc.txt"},
+			_, err := e.UploadNewFileForTest(t.Context(), (&syncexec.ActionForTest{Type: syncdomain.ActionUpload, Path: "doc.txt"}).Work(),
 				remote.driveID, syncexec.GraphRootID, "doc.txt", local)
 			require.ErrorIs(t, err, graph.ErrConflict)
 			var nameTaken *syncexec.RemoteNameTakenError
@@ -330,10 +330,10 @@ func TestUploadNewFile_ClaimNeverOverwritesContentWrittenMeanwhile(t *testing.T)
 			client := remote.client(t)
 			e, records, syncRoot := newScenarioCreateExecutorOn(t, remote, client, nil)
 			local := syncfixture.WriteExecTestFile(t, syncRoot, "doc.txt", "my words\n")
-			action := &syncdomain.Action{Type: syncdomain.ActionUpload, Path: "doc.txt"}
+			action := &syncexec.ActionForTest{Type: syncdomain.ActionUpload, Path: "doc.txt"}
 			loseCreateAnswers(remote, true)
 			records.NoteCreate("doc.txt")
-			_, lostErr := e.UploadNewFileForTest(t.Context(), action, remote.driveID, syncexec.GraphRootID, "doc.txt", local)
+			_, lostErr := e.UploadNewFileForTest(t.Context(), action.Work(), remote.driveID, syncexec.GraphRootID, "doc.txt", local)
 			require.Error(t, lostErr)
 			loseCreateAnswers(remote, false)
 
@@ -360,7 +360,7 @@ func TestUploadNewFile_ClaimNeverOverwritesContentWrittenMeanwhile(t *testing.T)
 				return uploadToItem(ctx, driveID, itemID, ifMatch, content, size, mtime, progress)
 			}
 
-			_, err := e.UploadNewFileForTest(t.Context(), action, remote.driveID, syncexec.GraphRootID, "doc.txt", local)
+			_, err := e.UploadNewFileForTest(t.Context(), action.Work(), remote.driveID, syncexec.GraphRootID, "doc.txt", local)
 			require.ErrorIs(t, err, tc.wantSentinel)
 
 			assert.Equal(t, map[string]string{"doc.txt": "their words\n"}, remote.tree(), "their content stays")

@@ -536,11 +536,9 @@ func TestReleaseLocalTree_JunkThatCannotBeRemovedIsKeptAndItsCauseWarned(t *test
 	t.Cleanup(func() {
 		assert.NoError(t, os.Chmod(syncRoot, 0o700)) //nolint:gosec // and gives the folder back
 	})
-	bl, err := eng.store.Load(t.Context())
-	require.NoError(t, err)
 
 	for drain := range 2 {
-		survey, emptyErr := eng.emptyReleasedRoot(bl)
+		survey, emptyErr := eng.emptyReleasedRoot()
 		require.NoError(t, emptyErr)
 		assert.Equal(t, []string{".DS_Store"}, survey.notOnOneDrive, "drain %d: the junk is kept and named", drain)
 	}
@@ -970,7 +968,7 @@ func TestReleaseLocalTree_RunsOnlyWhenTheDrainLetsIt(t *testing.T) {
 func TestReleaseAction_AFileIsNamedByItsSyncedContent(t *testing.T) {
 	t.Parallel()
 
-	scanned := &syncdomain.LocalState{ItemType: syncdomain.ItemTypeFile, Hash: "edited"}
+	scanned := &syncdecide.Facts{Hash: "edited"}
 	for _, tc := range []struct {
 		name string
 		row  syncdomain.SyncedEntry
@@ -981,7 +979,7 @@ func TestReleaseAction_AFileIsNamedByItsSyncedContent(t *testing.T) {
 		{name: "neither", row: syncdomain.SyncedEntry{}},
 	} {
 		tc.row.Path, tc.row.ItemType = "released.txt", syncdomain.ItemTypeFile
-		action := releaseAction(&tc.row, scanned)
-		assert.Equal(t, tc.want, action.Local.Hash, tc.name)
+		work := releaseAction(&tc.row, scanned)
+		assert.Equal(t, tc.want, work.Step.Before.Facts.Hash, tc.name)
 	}
 }

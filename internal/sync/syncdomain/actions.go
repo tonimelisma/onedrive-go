@@ -22,41 +22,17 @@ func (c DeferredCounts) Total() int {
 		c.LocalDeletes + c.RemoteDeletes
 }
 
-// Action is what the executor is told to do to one item: a step of the
-// decision, with the paths the item has at that moment and what each side the
-// step names must still hold.
+// Action names a step of the decision for the scheduler, the report and the
+// retry records: the operation and the paths the item has at that moment.
 type Action struct {
 	Type       ActionType
 	Item       int64 // the item it is about
+	ItemType   ItemType
 	DriveID    driveid.ID
 	ItemID     string
 	Path       string           // where it is here, or goes (destination for moves)
 	OldPath    string           // where a move takes it from
-	RemotePath string           // where OneDrive has it, empty when that is Path
 	CreateSide FolderCreateSide // for folder creates
-	// Local is what the item must still be here. A download without it makes
-	// a new file, and nothing may stand at Path.
-	Local *LocalState
-	// Remote is what OneDrive has of the item.
-	Remote *RemoteState
-	// ReplacedBy is, for a delete on OneDrive, the other synced item that
-	// took the path here, which a move of the plan brings onto the path on
-	// OneDrive once this delete has run. That entry is not the deleted item
-	// coming back.
-	ReplacedBy *LocalState
-}
-
-// ItemType is the type of the item the action works on. An action that knows
-// neither side is about a file.
-func (a *Action) ItemType() ItemType {
-	switch {
-	case a.Remote != nil:
-		return a.Remote.ItemType
-	case a.Local != nil:
-		return a.Local.ItemType
-	default:
-		return ItemTypeFile
-	}
 }
 
 // ThrottleTargetKey returns the narrowest remote boundary that can be blocked

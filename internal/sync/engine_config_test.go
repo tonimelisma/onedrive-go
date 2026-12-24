@@ -334,12 +334,12 @@ func TestNewEngine_PropagatesPathConvergence(t *testing.T) {
 		assert.NoError(t, eng.Close(t.Context()))
 	})
 
-	executor := syncexec.NewExecution(eng.execCfg, syncfixture.EmptySyncedState())
-	outcome := executor.ExecuteFolderCreate(t.Context(), &syncdomain.Action{
+	executor := syncexec.NewExecution(eng.execCfg)
+	outcome := executor.ExecuteFolderCreate(t.Context(), (&syncexec.ActionForTest{
 		Type:       syncdomain.ActionFolderCreate,
 		Path:       "photos",
 		CreateSide: syncdomain.CreateRemote,
-	})
+	}).Work())
 	require.True(t, outcome.Success, "expected remote folder create to succeed: %v", outcome.Error)
 	assert.Equal(t, []string{"photos"}, pathConvergence.waitCalls)
 }

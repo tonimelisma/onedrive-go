@@ -34,7 +34,7 @@ func newPendingCreateTestExecutor(t *testing.T, ul driveops.Uploader, logger *sl
 	})
 	cfg.KeepNotesForTest(store)
 
-	return NewExecution(cfg, syncfixture.EmptySyncedState()), store, syncRoot
+	return NewExecution(cfg), store, syncRoot
 }
 
 // Validates: R-5.6.15
@@ -63,7 +63,7 @@ func TestUploadNewFile_CreatedItemIsRecordedWhenTheActionIsCanceled(t *testing.T
 	local := syncfixture.WriteExecTestFile(t, syncRoot, "doc.txt", "my words\n")
 
 	store.NoteCreate("doc.txt")
-	_, uploadErr := e.UploadNewFileForTest(actionCtx, &syncdomain.Action{Type: syncdomain.ActionUpload, Path: "doc.txt"},
+	_, uploadErr := e.UploadNewFileForTest(actionCtx, (&ActionForTest{Type: syncdomain.ActionUpload, Path: "doc.txt"}).Work(),
 		driveid.New(syncfixture.TestDriveID), GraphRootID, "doc.txt", local)
 	require.ErrorIs(t, uploadErr, context.Canceled)
 
@@ -95,7 +95,7 @@ func TestUploadNewFile_CanceledCreateKeepsItsIntentQuietly(t *testing.T) {
 	local := syncfixture.WriteExecTestFile(t, syncRoot, "doc.txt", "my words\n")
 
 	store.NoteCreate("doc.txt")
-	_, uploadErr := e.UploadNewFileForTest(actionCtx, &syncdomain.Action{Type: syncdomain.ActionUpload, Path: "doc.txt"},
+	_, uploadErr := e.UploadNewFileForTest(actionCtx, (&ActionForTest{Type: syncdomain.ActionUpload, Path: "doc.txt"}).Work(),
 		driveid.New(syncfixture.TestDriveID), GraphRootID, "doc.txt", local)
 	require.ErrorIs(t, uploadErr, context.Canceled)
 	assert.NotContains(t, logs.String(), "level=WARN", "a clean shutdown warns about nothing")

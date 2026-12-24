@@ -63,7 +63,7 @@ func (l *stepLog) RecordStep(ctx context.Context, work *StepWork) error {
 	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	l.recorded[work.Action.Path] = work.Result
+	l.recorded[work.Path] = work.Result
 
 	return nil
 }
@@ -78,52 +78,13 @@ func refusedBy(ctx context.Context) error {
 
 // stepsOf are the steps of actions, numbered from first, with a store that
 // takes every record.
-func stepsOf(first int64, actions ...syncdomain.Action) *StepBook {
+func stepsOf(first int64, actions ...ActionForTest) *StepBook {
 	book := NewStepBook(&stepLog{recorded: map[string]*syncdecide.Result{}})
 	for i := range actions {
-		book.Put(first+int64(i), stepOf(&actions[i]))
+		book.Put(first+int64(i), actions[i].Work())
 	}
 
 	return book
-}
-
-// stepOf is a step that action carries out.
-func stepOf(action *syncdomain.Action) *StepWork {
-	side := syncdecide.Here
-	switch action.Type { //nolint:exhaustive // the rest is a make here
-	case syncdomain.ActionUpload, syncdomain.ActionRemoteMove, syncdomain.ActionRemoteDelete:
-		side = syncdecide.OneDrive
-	case syncdomain.ActionFolderCreate:
-		if action.CreateSide == syncdomain.CreateRemote {
-			side = syncdecide.OneDrive
-		}
-	default:
-	}
-	work := makeStep(action, side, nil)
-	switch action.Type { //nolint:exhaustive // the rest is a make here
-	case syncdomain.ActionLocalMove, syncdomain.ActionRemoteMove:
-		work.Step.Kind = syncdecide.Move
-	case syncdomain.ActionLocalDelete, syncdomain.ActionRemoteDelete:
-		work.Step.Kind = syncdecide.Delete
-	default:
-	}
-
-	return work
-}
-
-// makeStep is the step that makes the item an action creates or transfers.
-func makeStep(action *syncdomain.Action, side syncdecide.Side, folders map[string]string) *StepWork {
-	itemType := syncdomain.ItemTypeFile
-	if action.Type == syncdomain.ActionFolderCreate {
-		itemType = syncdomain.ItemTypeFolder
-	}
-
-	return &StepWork{
-		Step: syncdecide.Step{
-			Kind: syncdecide.Make, Type: itemType, Side: side, To: syncdecide.Place{Name: filepath.Base(action.Path)}, Version: 1,
-		},
-		Action: *action, RemotePath: action.Path, Folders: folders,
-	}
 }
 
 // Validates: R-5.1, R-5.1.1, R-6.8.9
@@ -140,7 +101,7 @@ func TestWorkerPool_RecordsTheStepsItRan(t *testing.T) {
 	driveID := driveid.New(syncfixture.TestDriveID)
 	cfg.items = &syncfixture.WorkerMockItemClient{
 		GetItemFn: func(_ context.Context, _ driveid.ID, itemID string) (*graph.Item, error) {
-			return &graph.Item{ID: itemID, IsFolder: true}, nil
+			return &graph.Item{ID: itemID, IsFolder: itemID == "renamed-id"}, nil
 		},
 	}
 	const failing = "fail-id"
@@ -167,24 +128,25 @@ func TestWorkerPool_RecordsTheStepsItRan(t *testing.T) {
 	require.NoError(t, os.WriteFile(filepath.Join(syncRoot, "Renamed", "doc.txt"), []byte("upload content"), 0o600))
 
 	remote := &syncdomain.RemoteState{ItemID: "folder-id", DriveID: driveID, ItemType: syncdomain.ItemTypeFolder}
-	actions := []syncdomain.Action{
+	actions := []ActionForTest{
 		{
 			Type: syncdomain.ActionFolderCreate, Path: "New", DriveID: driveID, ItemID: "folder-id",
 			CreateSide: syncdomain.CreateLocal, Remote: remote,
 		},
 		{Type: syncdomain.ActionDownload, Path: "New/file.txt", DriveID: driveID, ItemID: "file-id"},
-		{Type: syncdomain.ActionUpload, Path: "Renamed/doc.txt", DriveID: driveID},
+		{
+			// OneDrive still has the old name of the folder the upload goes into.
+			Type: syncdomain.ActionUpload, Path: "Renamed/doc.txt", DriveID: driveID,
+			RemotePath: "Old/doc.txt", Folders: map[string]string{"Old": "renamed-id"},
+		},
 		{Type: syncdomain.ActionDownload, Path: "fail.txt", DriveID: driveID, ItemID: failing},
 	}
-	folders := map[string]string{"New": "folder-id", "Renamed": "renamed-id"}
 	log := &stepLog{recorded: map[string]*syncdecide.Result{}}
 	book := NewStepBook(log)
 	works := []*StepWork{
-		makeStep(&actions[0], syncdecide.Here, nil), makeStep(&actions[1], syncdecide.Here, folders),
-		makeStep(&actions[2], syncdecide.OneDrive, folders), makeStep(&actions[3], syncdecide.Here, nil),
+		actions[0].Work(), actions[1].Work(),
+		actions[2].Work(), actions[3].Work(),
 	}
-	// OneDrive still has the old name of the folder the upload goes into.
-	works[2].RemotePath = "Old/doc.txt"
 
 	acts := newTestActions()
 	for i := range actions {
@@ -242,15 +204,16 @@ func TestWorkerPool_RecordsAStepThatEndedAsTheRunWasCanceled(t *testing.T) {
 	}
 	log := &stepLog{recorded: map[string]*syncdecide.Result{}}
 	book := NewStepBook(log)
-	action := syncdomain.Action{
+	action := ActionForTest{
 		Type: syncdomain.ActionFolderCreate, Path: "Projects", DriveID: driveid.New(syncfixture.TestDriveID),
 		CreateSide: syncdomain.CreateRemote,
 	}
-	book.Put(1, makeStep(&action, syncdecide.OneDrive, nil))
+	work := action.Work()
+	book.Put(1, work)
 	pool := NewWorkerPool(WorkerPoolInputs{
 		Config: cfg, Logger: synctest.TestLogger(t), CompletionBuffer: 1, Steps: book,
 	})
-	pool.ExecuteActionForTest(runCtx, &syncdomain.TrackedAction{ID: 1, Action: action})
+	pool.ExecuteActionForTest(runCtx, &syncdomain.TrackedAction{ID: 1, Action: work.Action})
 
 	require.Error(t, runCtx.Err(), "the run is canceled before the record")
 	require.Contains(t, log.recorded, "Projects")
@@ -276,21 +239,19 @@ func TestWorkerPool_TakesASecondNameAwayBeforeItsOwnNote(t *testing.T) {
 			require.NoError(t, os.Link(here, second))
 			info, err := os.Stat(here)
 			require.NoError(t, err)
-			action := syncdomain.Action{Type: syncdomain.ActionLocalMove, OldPath: "a.txt", Path: "b.txt"}
+			action := ActionForTest{Type: syncdomain.ActionLocalMove, OldPath: "a.txt", Path: "b.txt"}
 			if kind == syncdecide.Delete {
-				action = syncdomain.Action{Type: syncdomain.ActionLocalDelete, Path: "a.txt"}
+				action = ActionForTest{Type: syncdomain.ActionLocalDelete, Path: "a.txt"}
 			}
 			identity := syncfixture.EntryIdentity(t, here)
 			action.Local = &syncdomain.LocalState{
 				ItemType: syncdomain.ItemTypeFile, Hash: syncfixture.TestQuickXor(content), Size: info.Size(), Mtime: info.ModTime().UnixNano(),
 				LocalDevice: identity.Device, LocalInode: identity.Inode, LocalBirthTime: identity.BirthTime, LocalHasIdentity: true,
 			}
-			work := makeStep(&action, syncdecide.Here, nil)
+			work := action.Work()
 			work.Step.Kind, work.SecondName = kind, "left.txt"
-			work.Step.Before = syncdecide.Held{
-				Presence: syncdecide.Has, Place: syncdecide.Place{Name: "a.txt"},
-				Begun: &syncdecide.Begun{Kind: syncdecide.Move, To: syncdecide.Place{Name: "left.txt"}},
-			}
+			work.Step.Before.Place = syncdecide.Place{Name: "a.txt"}
+			work.Step.Before.Begun = &syncdecide.Begun{Kind: syncdecide.Move, To: syncdecide.Place{Name: "left.txt"}}
 			log := &stepLog{recorded: map[string]*syncdecide.Result{}}
 			log.onNote = func() { assert.NoFileExists(t, second) }
 			book := NewStepBook(log)
@@ -298,7 +259,7 @@ func TestWorkerPool_TakesASecondNameAwayBeforeItsOwnNote(t *testing.T) {
 			pool := NewWorkerPool(WorkerPoolInputs{
 				Config: cfg, Logger: synctest.TestLogger(t), CompletionBuffer: 1, Steps: book,
 			})
-			pool.ExecuteActionForTest(t.Context(), &syncdomain.TrackedAction{ID: 1, Action: action})
+			pool.ExecuteActionForTest(t.Context(), &syncdomain.TrackedAction{ID: 1, Action: work.Action})
 			assert.NotEmpty(t, log.noted)
 			assert.NotNil(t, work.Result)
 			assert.NoFileExists(t, second)
@@ -351,16 +312,15 @@ func TestStepResult_AnETagThatMayCoverAnEditIsNotRecordedAsTheMoves(t *testing.T
 					return &graph.Item{ID: "moved-id", ETag: "e2"}, nil
 				},
 			}, &syncfixture.ExecutorMockDownloader{}, &syncfixture.ExecutorMockUploader{})
-			work := stepOf(&syncdomain.Action{
+			work := (&ActionForTest{
 				Type: syncdomain.ActionRemoteMove, Path: "new.txt", OldPath: "old.txt", ItemID: "moved-id", DriveID: driveID,
-				RemotePath: "old.txt",
 				Remote: &syncdomain.RemoteState{
 					DriveID: driveID, ItemID: "moved-id", ItemType: syncdomain.ItemTypeFile, ETag: tt.planned.ETag, Hash: tt.planned.Hash,
 				},
-			})
+			}).Work()
 			work.Step.Before.Facts = tt.planned
 
-			o := NewExecution(cfg, syncfixture.EmptySyncedState()).ExecuteMove(t.Context(), &work.Action)
+			o := NewExecution(cfg).ExecuteMove(t.Context(), work)
 
 			syncfixture.RequireOutcomeSuccess(t, &o)
 			assert.Equal(t, tt.want, work.resultOf(&o, 1).Facts.ETag)
@@ -377,11 +337,11 @@ func TestStepResult_AMoveHereKeepsWhatIsKnownOfTheFile(t *testing.T) {
 	t.Parallel()
 
 	cfg, syncRoot := newTestExecutorConfig(t, &syncfixture.ExecutorMockItemClient{}, &syncfixture.ExecutorMockDownloader{}, &syncfixture.ExecutorMockUploader{})
-	e := NewExecution(cfg, syncfixture.EmptySyncedState())
+	e := NewExecution(cfg)
 	syncfixture.WriteExecTestFile(t, syncRoot, "report.txt", "hi")
 	identity, err := e.syncTree.IdentityNoFollow("report.txt")
 	require.NoError(t, err)
-	known := syncdecide.Facts{Hash: "h", Size: 2, ModTime: 5, ChangeTime: 6, Identity: identity, HasIdentity: true}
+	known := syncdecide.Facts{Hash: syncfixture.HashContentQuickXor(t, "hi"), Size: 2, ModTime: 5, ChangeTime: 6, Identity: identity, HasIdentity: true}
 	for _, tt := range []struct {
 		name        string
 		another     bool
@@ -392,19 +352,13 @@ func TestStepResult_AMoveHereKeepsWhatIsKnownOfTheFile(t *testing.T) {
 		{name: "another took its name", another: true, oldP: "moved.txt", newP: "again.txt"},
 	} {
 		facts := known
-		planned := &syncdomain.LocalState{
-			ItemType: syncdomain.ItemTypeFile, Hash: syncfixture.HashContentQuickXor(t, "hi"), Size: 2,
-			LocalDevice: identity.Device, LocalInode: identity.Inode, LocalBirthTime: identity.BirthTime, LocalHasIdentity: true,
-		}
 		if tt.another {
-			planned.LocalInode++
+			facts.Identity.Inode++
 		}
-		work := stepOf(&syncdomain.Action{
-			Type: syncdomain.ActionLocalMove, Path: tt.newP, OldPath: tt.oldP, Local: planned,
-		})
+		work := (&ActionForTest{Type: syncdomain.ActionLocalMove, Path: tt.newP, OldPath: tt.oldP}).Work()
 		work.Step.Before = syncdecide.Held{Facts: facts, Version: 3}
 
-		o := e.ExecuteMove(t.Context(), &work.Action)
+		o := e.ExecuteMove(t.Context(), work)
 
 		syncfixture.RequireOutcomeSuccess(t, &o)
 		result := work.resultOf(&o, 1)
@@ -462,8 +416,8 @@ func TestWorkerPool_AMadeFileStaysNotedUntilItsContentIsThere(t *testing.T) {
 				},
 			})
 			require.NoError(t, os.WriteFile(filepath.Join(syncRoot, "a.txt"), []byte("content"), 0o600))
-			action := syncdomain.Action{Type: syncdomain.ActionUpload, Path: "a.txt", DriveID: driveID}
-			work := stepOf(&action)
+			action := ActionForTest{Type: syncdomain.ActionUpload, Path: "a.txt", DriveID: driveID}
+			work := action.Work()
 			work.Step.Before.Begun = &syncdecide.Begun{
 				Kind: syncdecide.Make, To: work.Step.To, Version: 1, Facts: syncdecide.Facts{ID: tt.noted}, At: time.Now().UnixNano(),
 			}
@@ -472,7 +426,7 @@ func TestWorkerPool_AMadeFileStaysNotedUntilItsContentIsThere(t *testing.T) {
 			book.Put(1, work)
 			pool := NewWorkerPool(WorkerPoolInputs{Config: cfg, Logger: synctest.TestLogger(t), CompletionBuffer: 1, Steps: book})
 
-			pool.ExecuteActionForTest(t.Context(), &syncdomain.TrackedAction{ID: 1, Action: action})
+			pool.ExecuteActionForTest(t.Context(), &syncdomain.TrackedAction{ID: 1, Action: work.Action})
 
 			assert.Empty(t, log.recorded, "the upload failed")
 			assert.Equal(t, tt.want, log.kept)

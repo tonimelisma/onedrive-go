@@ -47,7 +47,7 @@ scope lifecycle. It performs one action and reports the concrete outcome.
 | Stopping the worker pool waits for every goroutine it started, so nothing of it runs or logs afterwards (R-6.3.4). | `TestWorkerPool_StopWaitsForEveryGoroutineItStarted` |
 | The executor configuration is built whole from `ExecutorInputs` or refused, naming the first missing required input (R-6.10.30). | `TestNewExecutorConfig_RejectsEachMissingRequiredField` |
 | A download replaces an existing local file only when its content hashes to the planned version, or to the synced state's local hash when the plan has no hash, so an unsynced edit that kept size and mtime survives (R-2.2.5). | `TestExecutor_Download_LocalContentDiffersFromSyncedIsSuperseded` |
-| A remote move whose item already sits at the destination succeeds without a Graph call. | `TestExecutor_RemoteMove_ItemAlreadyAtDestinationSucceedsWithoutMoving` |
+| A remote move whose item already sits at the destination succeeds without a Graph call, also while OneDrive's list still names the old place. | `TestExecutor_RemoteMove_ItemAlreadyAtDestinationSucceedsWithoutMoving`, `TestRunOnce_ALostMoveAnswerIsNotAskedTwice` |
 | The eTag a remote move gave a file is recorded with the move when it covers nothing else: the move was conditional, or the item was already at its destination with a hash known equal. Otherwise an edit on OneDrive can be behind it, and the next look reads the item (R-2.17.3). | `TestStepResult_AnETagThatMayCoverAnEditIsNotRecordedAsTheMoves`, `TestRunOnce_ASecondRenameNeedsNoChangeListToFollowTheFirst` |
 | Folder eTag churn from descendant changes neither supersedes a folder move nor conditions it, while a file's eTag mismatch still supersedes. | `TestExecutor_RemoteMove_FolderETagChurnFromChildrenDoesNotSupersede`, `TestExecutor_RemoteMove_FileETagMismatchStillSupersedes`, `TestRunOnce_LocalFolderMoveSurvivesFolderETagChurn` |
 | A step records observed or proven local facts, keep a pending remote edit visible, and folder creates record local filesystem identity. | `TestStepResult_AMoveHereKeepsWhatIsKnownOfTheFile`, `TestExecutor_CreateLocalFolder_RecordsFilesystemIdentity` |
@@ -104,8 +104,8 @@ Each action comes with its step (`StepWork` in the `StepBook`, `step.go`):
   a download the identity of the downloaded temporary file before that file is
   renamed over the old one: a crash after the rename finds its own file, also
   when the old one has a second hard link.
-- An operation finds folders on OneDrive by the IDs the step names, not by a
-  synced state (`stepFolders`).
+- An operation finds folders on OneDrive by the IDs the step names
+  (`StepWork.In` and `Into`), not by a synced state.
 - The worker records what a step left (`RecordStep`) before it reports the
   action as done, so an end the engine learns of is always in the store.
 
@@ -120,11 +120,11 @@ A file replaced at the path by a different one (new inode, other content) is a
 new local entry, never the source of a move
 (`TestRunOnce_RemoteMoveOfAFileTheUserReplacedLocallyKeepsBoth`).
 
-A remote move whose live preflight finds the item already at the planned
-destination, with the same identity and content, is done rather than stale
-(an earlier attempt or a parent folder move got there): the executor records
-the move outcome without calling Graph. The source preflight runs before parent
-resolution so an already-applied move needs nothing else.
+A remote move whose item already is at its destination, otherwise unchanged, is
+done rather than stale (`StepWork.movedThere`): an earlier attempt got there
+and its answer was lost. OneDrive's list can go on naming the old place for a
+while, and superseded, the same move would be planned again until the list
+catches up (`TestRunOnce_ALostMoveAnswerIsNotAskedTwice`).
 
 A step records only what was observed or proven (R-2.17.3,
 `StepWork.resultOf`). A move here keeps what is known of the file: the
@@ -235,7 +235,7 @@ resolved:
 - into our own placeholder from an interrupted attempt: upload by ID with
   If-Match on the eTag just read while it is still an empty live file (a
   folder, a deleted item or a package of size 0 is none) at the create's own
-  path: the name in NFC, under the create's parent (`placeholderIsAtCreate`;
+  path: the name in NFC, under the create's parent (`sitsAt`;
   the drive root's alias `root` names no item, so an item read back for a
   create there is placed by its parent path, and only a location known to be
   elsewhere refuses it). An item renamed or moved online before observation
@@ -414,6 +414,16 @@ after it and before the mutation or transfer actually begins. The executor owns
 that last check.
 `executor_preconditions.go` is that boundary owner.
 
+It is one question for every operation: does the live item still equal what the
+step was decided from? The step carries those facts once
+(`syncdecide.Step`, `Before` and `Source`) and no operation has a copy of its
+own. `stillThere` asks it of OneDrive (`differsThere` for type, drive and
+content, `sitsAt` for the name and the parent folder's ID), `differsHere` and
+`otherFile` of the entry here. A fact that either side lacks differs from
+nothing. Two operations have a second answer that lets them go on: a move that
+is already done (`movedThere`), and a delete whose place another entry has
+taken (`StandsHere`).
+
 For uploads, the executor validates that the local source path is still inside
 the sync root, resolves to a regular file, and still matches planned identity,
 size/mtime, and hash facts when those facts are available. Symlink aliases
@@ -470,7 +480,7 @@ reads would cost a request per new file, together half of an upload's traffic
 `TestExecutor_Upload_CreateIntoAParentGoneMidPlanIsAParentGoneFact`,
 `TestExecutor_CreateRemoteFolder_IntoAParentGoneMidPlanIsAParentGoneFact`,
 `TestExecutor_Upload_DoesNotProbeItsOwnPathAfterTheUpload`). A live `itemNotFound` result, changed item identity,
-drive, item type, eTag, hash, size, or same-coordinate path where Graph supplies
+drive, item type, eTag, hash, size, name, or parent folder where Graph supplies
 that fact is a stale precondition and maps to `ErrActionPreconditionChanged`.
 Folder eTags are the exception: OneDrive changes a folder's eTag whenever
 anything beneath it changes, so a folder's recorded eTag (often captured when
@@ -504,16 +514,13 @@ added after the listing still turns the DELETE into a 412.
 
 A remote delete is planned from local absence, so before acting it re-checks
 that absence (`validateRemoteDeleteLocalAbsence`): the sync folder must
-still match the identity the engine validated, and an entry of the deleted
-item's kind back at the exact name supersedes the delete. An entry of the other
-kind is the new half of a type-change replacement. On a case-insensitive
-volume a differently-cased name is the rename the delete belongs to, and what
-lies in a differently-cased folder is at another path (`exactLocalPathExists`
-compares every component). None of them blocks. Nor does the entry the
-action names (`Action.ReplacedBy`), while it has the identity the plan saw: the
-item was deleted here and another synced item took its path, which a remote move of
-the plan brings there on OneDrive once this delete has run. Any other entry
-there is the file back again.
+still match the identity the engine validated, and an entry at the exact name
+supersedes the delete, unless it is the other item the look saw there
+(`StepWork.StandsHere`): a new entry of the other type, or a synced item that
+took the path. On a case-insensitive volume a differently-cased name is the
+rename the delete belongs to, and what lies in a differently-cased folder is at
+another path (`exactLocalPathExists` compares every component), so neither
+blocks. Any other entry there is the item back again.
 
 A local folder delete whose only remaining children are hidden by the content
 filter (an ignored directory, a dotfile under `ignore_dotfiles`, junk under
@@ -524,9 +531,10 @@ marked `KeptLocally`, and the store records the item in `kept_local_folders`
 Once something has come or gone in the folder the delete is tried again, and it
 goes when it is empty. Once it holds something sync sees it is ordinary local content again,
 and it is created online with that content.
-Mount-root engines do not use raw `GetItem` parent-reference paths as
-staleness proof because Graph reports those paths relative to the drive root
-while the executor's actions are relative to the mounted item. A transient `GetItem`
+An item's place is compared by its parent folder's ID, never by the path in
+`parentReference`, which Graph gives relative to the drive root also inside a
+shared folder. Only the drive root's alias names no ID, so an item at the top of
+the drive is known by its empty parent path. A transient `GetItem`
 failure is not superseded; it remains an ordinary read failure so retry policy
 can handle it normally.
 
@@ -628,9 +636,10 @@ shortcut alias folder is made by the same call
 The folder an item is in on OneDrive is recorded with the step. The parent of a
 change there is found so:
 
-- the folder's own ID when the step names it (`stepFolders`, `ResolveParentID`):
-  the engine makes a folder before what goes into it. A folder without one is a
-  stale precondition, and the next look decides again;
+- the folder's own ID, which the engine puts into the step before it runs
+  (`stepWork.folderID`, `StepWork.Into`): a folder is made before what goes into
+  it. A folder without one is a stale precondition, and the next look decides
+  again;
 - afterwards the `ParentID` of the item the mutation returned, when it carries
   one.
 
@@ -772,11 +781,11 @@ a rename that both replaces and checks does not exist. The replaced version is
 in OneDrive's version history.
 
 Both download-target checks hash the existing file and compare it with
-the hash of the version the plan observed (`Action.Local`, R-2.2.5); without
+the hash of the version the step was decided from (R-2.2.5); without
 that hash the download is refused. Size, mtime
 and identity alone never prove the file is the synced version, because an
 in-place edit can keep all three; ctime is checked too
-(`plannedCtimeChanged`), and the upload source precondition applies the same
+(`differsHere`), and the upload source precondition applies the same
 ctime check, so a file rewritten after it was observed is re-observed instead
 of transferred.
 
@@ -808,7 +817,7 @@ Both versions are kept:
 2. an `ActionDownload` brings OneDrive's version to the path
 3. an `ActionUpload` takes the copy up as a file of its own
 
-The download has no `Action.Local`: it makes a new file and expects nothing at
+The download makes a new file (`syncdecide.Make`) and expects nothing at
 the path. A file that appears there before the download runs, or before its final
 atomic rename, is a stale local-write precondition, and the executor returns
 `ErrActionPreconditionChanged` instead of overwriting it.

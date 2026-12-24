@@ -20,10 +20,10 @@ import (
 // console's activity line ("Failed to upload X: reason", or the --verbose
 // "will retry" line), which also knows to hide superseded and retried
 // failures; a Warn here printed every failure a second time.
-func (e *Executor) failedOutcome(action *syncdomain.Action, actionType syncdomain.ActionType, err error) syncdomain.ActionOutcome {
+func (e *Executor) failedOutcome(work *StepWork, actionType syncdomain.ActionType, err error) syncdomain.ActionOutcome {
 	e.logger.Debug("action failed",
 		slog.String("action", actionType.String()),
-		slog.String("path", action.Path),
+		slog.String("path", work.Path),
 		slog.Any("error", err),
 	)
 
@@ -31,20 +31,20 @@ func (e *Executor) failedOutcome(action *syncdomain.Action, actionType syncdomai
 		Action:  actionType,
 		Success: false,
 		Error:   err,
-		Path:    action.Path,
-		DriveID: e.resolveDriveID(action),
-		ItemID:  action.ItemID,
+		Path:    work.Path,
+		DriveID: e.resolveDriveID(work),
+		ItemID:  work.ItemID,
 	}
 }
 
 func (e *Executor) failedOutcomeWithFailure(
-	action *syncdomain.Action,
+	work *StepWork,
 	actionType syncdomain.ActionType,
 	err error,
 	failurePath string,
 	failureCapability syncdomain.PermissionCapability,
 ) syncdomain.ActionOutcome {
-	outcome := e.failedOutcome(action, actionType, err)
+	outcome := e.failedOutcome(work, actionType, err)
 	if failurePath != "" {
 		outcome.FailurePath = failurePath
 	}
@@ -71,19 +71,15 @@ func inferFailureCapabilityFromError(
 }
 
 // folderOutcome builds a successful ActionOutcome for a local folder create
-// of folder, the rooted spelling on disk of action.Path.
-func (e *Executor) folderOutcome(action *syncdomain.Action, folder string) syncdomain.ActionOutcome {
+// of folder, the rooted spelling on disk of work.Path.
+func (e *Executor) folderOutcome(work *StepWork, folder string) syncdomain.ActionOutcome {
 	o := syncdomain.ActionOutcome{
 		Action:  syncdomain.ActionFolderCreate,
 		Success: true,
-		Path:    action.Path,
-		DriveID: e.resolveDriveID(action),
-		ItemID:  action.ItemID,
-	}
-
-	if action.Remote != nil {
-		o.ItemID = action.Remote.ItemID
-		o.ETag = action.Remote.ETag
+		Path:    work.Path,
+		DriveID: e.resolveDriveID(work),
+		ItemID:  work.ItemID,
+		ETag:    work.there().Facts.ETag,
 	}
 	e.observeLocalIdentity(&o, folder)
 
@@ -118,12 +114,12 @@ func (e *Executor) observeLocalIdentity(o *syncdomain.ActionOutcome, local strin
 // moveOutcome builds a successful ActionOutcome for a move action. What the
 // move left of the item is added by the side it ran on: the eTag of a move on
 // OneDrive, the change time of a move here.
-func (e *Executor) moveOutcome(action *syncdomain.Action) syncdomain.ActionOutcome {
+func (e *Executor) moveOutcome(work *StepWork) syncdomain.ActionOutcome {
 	return syncdomain.ActionOutcome{
-		Action:  action.Type,
+		Action:  work.Type,
 		Success: true,
-		Path:    action.Path,
-		DriveID: e.resolveDriveID(action),
-		ItemID:  action.ItemID,
+		Path:    work.Path,
+		DriveID: e.resolveDriveID(work),
+		ItemID:  work.ItemID,
 	}
 }

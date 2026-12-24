@@ -40,7 +40,7 @@ func newSymlinkBoundaryFixtureWithUploader(t *testing.T, ul *syncfixture.Executo
 	t.Helper()
 
 	cfg, syncRoot := newTestExecutorConfig(t, &syncfixture.ExecutorMockItemClient{}, &syncfixture.ExecutorMockDownloader{}, ul)
-	exec := NewExecution(cfg, syncfixture.EmptySyncedState())
+	exec := NewExecution(cfg)
 
 	outside := t.TempDir()
 	require.NoError(t, os.MkdirAll(filepath.Join(outside, "target"), 0o700))
@@ -78,13 +78,13 @@ func TestExecutor_Download_SymlinkedAncestorIsBlocked(t *testing.T) {
 	f := newSymlinkBoundaryFixture(t)
 	f.writeTarget(t, "victim.txt")
 
-	action := &syncdomain.Action{
+	action := &ActionForTest{
 		Type:   syncdomain.ActionDownload,
 		Path:   "alias/victim.txt",
 		ItemID: "item1",
 	}
 
-	o := f.exec.ExecuteDownload(t.Context(), action)
+	o := f.exec.ExecuteDownload(t.Context(), action.Work())
 	syncfixture.RequireOutcomeFailure(t, &o)
 	assert.Contains(t, o.Error.Error(), "won't download alias/victim.txt: alias is a symbolic link")
 	f.requireTargetIntact(t, "victim.txt")
@@ -97,14 +97,14 @@ func TestExecutor_LocalMove_SymlinkedAncestorSourceIsBlocked(t *testing.T) {
 	f := newSymlinkBoundaryFixture(t)
 	f.writeTarget(t, "src.txt")
 
-	action := &syncdomain.Action{
+	action := &ActionForTest{
 		Type:    syncdomain.ActionLocalMove,
 		OldPath: "alias/src.txt",
 		Path:    "moved.txt",
 		ItemID:  "item1",
 	}
 
-	o := f.exec.ExecuteLocalMove(t.Context(), action)
+	o := f.exec.ExecuteLocalMove(t.Context(), action.Work())
 	syncfixture.RequireOutcomeFailure(t, &o)
 	assert.Contains(t, o.Error.Error(), "alias is a symbolic link")
 	f.requireTargetIntact(t, "src.txt")
@@ -118,14 +118,14 @@ func TestExecutor_LocalMove_SymlinkedAncestorDestinationIsBlocked(t *testing.T) 
 	f.writeTarget(t, "victim.txt")
 	syncfixture.WriteExecTestFile(t, f.syncRoot, "src.txt", "SOURCE")
 
-	action := &syncdomain.Action{
+	action := &ActionForTest{
 		Type:    syncdomain.ActionLocalMove,
 		OldPath: "src.txt",
 		Path:    "alias/victim.txt",
 		ItemID:  "item1",
 	}
 
-	o := f.exec.ExecuteLocalMove(t.Context(), action)
+	o := f.exec.ExecuteLocalMove(t.Context(), action.Work())
 	syncfixture.RequireOutcomeFailure(t, &o)
 	assert.Contains(t, o.Error.Error(), "alias is a symbolic link")
 	f.requireTargetIntact(t, "victim.txt")
@@ -138,14 +138,14 @@ func TestExecutor_CreateLocalFolder_SymlinkedAncestorIsBlocked(t *testing.T) {
 
 	f := newSymlinkBoundaryFixture(t)
 
-	action := &syncdomain.Action{
+	action := &ActionForTest{
 		Type:       syncdomain.ActionFolderCreate,
 		CreateSide: syncdomain.CreateLocal,
 		Path:       "alias/newdir",
 		ItemID:     "item1",
 	}
 
-	o := f.exec.ExecuteFolderCreate(t.Context(), action)
+	o := f.exec.ExecuteFolderCreate(t.Context(), action.Work())
 	syncfixture.RequireOutcomeFailure(t, &o)
 	assert.Contains(t, o.Error.Error(), "won't create folder alias/newdir: alias is a symbolic link")
 	assert.NoDirExists(t, filepath.Join(f.outside, "target", "newdir"))
@@ -160,13 +160,13 @@ func TestExecutor_LocalDelete_AliasItselfStillRemovesOnlyTheSymlink(t *testing.T
 	f := newSymlinkBoundaryFixture(t)
 	f.writeTarget(t, "keep.txt")
 
-	action := &syncdomain.Action{
+	action := &ActionForTest{
 		Type:   syncdomain.ActionLocalDelete,
 		Path:   "alias",
 		ItemID: "item1",
 	}
 
-	o := f.exec.ExecuteLocalDelete(t.Context(), action)
+	o := f.exec.ExecuteLocalDelete(t.Context(), action.Work())
 	syncfixture.RequireOutcomeSuccess(t, &o)
 	assert.NoFileExists(t, filepath.Join(f.syncRoot, "alias"))
 	f.requireTargetIntact(t, "keep.txt")
@@ -181,27 +181,16 @@ func TestExecutor_LocalMove_WithoutSymlinkBoundarySucceeds(t *testing.T) {
 	f := newSymlinkBoundaryFixture(t)
 	syncfixture.WriteExecTestFile(t, f.syncRoot, "plain/src.txt", "SOURCE")
 
-	action := &syncdomain.Action{
+	action := &ActionForTest{
 		Type:    syncdomain.ActionLocalMove,
 		OldPath: "plain/src.txt",
 		Path:    "plain/dst.txt",
 		ItemID:  "item1",
 	}
 
-	o := f.exec.ExecuteLocalMove(t.Context(), action)
+	o := f.exec.ExecuteLocalMove(t.Context(), action.Work())
 	syncfixture.RequireOutcomeSuccess(t, &o)
 	assert.FileExists(t, filepath.Join(f.syncRoot, "plain", "dst.txt"))
-}
-
-// syncAliasFolder records the alias as an already-synced folder, which is
-// what makes it the remote parent of uploads beneath it.
-func (f symlinkBoundaryFixture) syncAliasFolder() {
-	f.exec.synced = syncfixture.SyncedStateWith(&syncdomain.SyncedEntry{
-		Path:     "alias",
-		DriveID:  driveid.New(synctest.TestDriveID),
-		ItemID:   "alias-folder-id",
-		ItemType: syncdomain.ItemTypeFolder,
-	})
 }
 
 // plannedLocalStateFor builds the local view observation would have planned
@@ -247,20 +236,20 @@ func TestExecutor_Upload_UnderFollowedDirectoryAliasSucceeds(t *testing.T) {
 	}
 
 	f := newSymlinkBoundaryFixtureWithUploader(t, ul)
-	f.syncAliasFolder()
 	f.writeTarget(t, "photo.txt")
 	targetPath := filepath.Join(f.outside, "target", "photo.txt")
 	before, err := os.Stat(targetPath)
 	require.NoError(t, err)
 
-	action := &syncdomain.Action{
+	action := &ActionForTest{
 		Type:    syncdomain.ActionUpload,
 		Path:    "alias/photo.txt",
+		Folders: map[string]string{"alias": "alias-folder-id"},
 		DriveID: driveid.New(synctest.TestDriveID),
 		Local:   plannedLocalStateFor(t, targetPath, ""),
 	}
 
-	o := f.exec.ExecuteUpload(t.Context(), action)
+	o := f.exec.ExecuteUpload(t.Context(), action.Work())
 	syncfixture.RequireOutcomeSuccess(t, &o)
 	assert.Equal(t, "uploaded-under-alias", o.ItemID)
 	assert.Equal(t, outsideContent, uploaded)
@@ -287,20 +276,20 @@ func TestExecutor_Upload_UnderFollowedDirectoryAliasDetectsChangedTarget(t *test
 	}
 
 	f := newSymlinkBoundaryFixtureWithUploader(t, ul)
-	f.syncAliasFolder()
 	f.writeTarget(t, "photo.txt")
 	targetPath := filepath.Join(f.outside, "target", "photo.txt")
 	planned := plannedLocalStateFor(t, targetPath, "")
 	require.NoError(t, os.WriteFile(targetPath, []byte(outsideContent+" and more"), 0o600))
 
-	action := &syncdomain.Action{
+	action := &ActionForTest{
 		Type:    syncdomain.ActionUpload,
 		Path:    "alias/photo.txt",
+		Folders: map[string]string{"alias": "alias-folder-id"},
 		DriveID: driveid.New(synctest.TestDriveID),
 		Local:   planned,
 	}
 
-	o := f.exec.ExecuteUpload(t.Context(), action)
+	o := f.exec.ExecuteUpload(t.Context(), action.Work())
 	syncfixture.RequireOutcomeFailure(t, &o)
 	require.ErrorIs(t, o.Error, syncdomain.ErrActionPreconditionChanged)
 	assert.Contains(t, o.Error.Error(), "upload source alias/photo.txt changed size")
@@ -321,25 +310,25 @@ func TestExecutor_UnderFollowedDirectoryAlias_UploadReadsButDownloadStaysRefused
 	}
 
 	f := newSymlinkBoundaryFixtureWithUploader(t, ul)
-	f.syncAliasFolder()
 	f.writeTarget(t, "photo.txt")
 	targetPath := filepath.Join(f.outside, "target", "photo.txt")
 
-	upload := &syncdomain.Action{
+	upload := &ActionForTest{
 		Type:    syncdomain.ActionUpload,
 		Path:    "alias/photo.txt",
+		Folders: map[string]string{"alias": "alias-folder-id"},
 		DriveID: driveid.New(synctest.TestDriveID),
 		Local:   plannedLocalStateFor(t, targetPath, ""),
 	}
-	uploadOutcome := f.exec.ExecuteUpload(t.Context(), upload)
+	uploadOutcome := f.exec.ExecuteUpload(t.Context(), upload.Work())
 	syncfixture.RequireOutcomeSuccess(t, &uploadOutcome)
 
-	download := &syncdomain.Action{
+	download := &ActionForTest{
 		Type:   syncdomain.ActionDownload,
 		Path:   "alias/photo.txt",
 		ItemID: "uploaded-under-alias",
 	}
-	downloadOutcome := f.exec.ExecuteDownload(t.Context(), download)
+	downloadOutcome := f.exec.ExecuteDownload(t.Context(), download.Work())
 	syncfixture.RequireOutcomeFailure(t, &downloadOutcome)
 	assert.Contains(t, downloadOutcome.Error.Error(), "won't download alias/photo.txt: alias is a symbolic link")
 	f.requireTargetIntact(t, "photo.txt")
@@ -355,13 +344,13 @@ func TestExecutor_Upload_PathLeavingSyncRootIsRefused(t *testing.T) {
 	f := newSymlinkBoundaryFixture(t)
 	f.writeTarget(t, "photo.txt")
 
-	action := &syncdomain.Action{
+	action := &ActionForTest{
 		Type:    syncdomain.ActionUpload,
 		Path:    "../photo.txt",
 		DriveID: driveid.New(synctest.TestDriveID),
 	}
 
-	o := f.exec.ExecuteUpload(t.Context(), action)
+	o := f.exec.ExecuteUpload(t.Context(), action.Work())
 	syncfixture.RequireOutcomeFailure(t, &o)
 	require.ErrorIs(t, o.Error, errPathEscapesSyncRoot)
 	require.ErrorIs(t, o.Error, synctree.ErrUnsafePath)

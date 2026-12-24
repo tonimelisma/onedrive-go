@@ -11,6 +11,7 @@ import (
 
 	"github.com/tonimelisma/onedrive-go/internal/panicguard"
 	"github.com/tonimelisma/onedrive-go/internal/perf"
+	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncdecide"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 )
 
@@ -227,7 +228,7 @@ func (wp *WorkerPool) executeAction(ctx context.Context, ta *syncdomain.TrackedA
 		return actionResult{err: errActionWithoutStep, stage: "find the step"}
 	}
 
-	return wp.executeStep(actionCtx, ta, work)
+	return wp.executeStep(actionCtx, work)
 }
 
 // logActionStarted records an action as a worker takes it: what it is asked
@@ -245,13 +246,15 @@ func (wp *WorkerPool) logActionStarted(ctx context.Context, ta *syncdomain.Track
 	attrs = append(attrs,
 		slog.String("item_id", action.ItemID),
 		slog.String("drive_id", action.DriveID.String()),
-		slog.String("planned_sides", plannedSides(action)),
 	)
+	if work, found := wp.steps.work(ta.ID); found {
+		attrs = append(attrs, slog.String("planned_sides", plannedSides(work)))
+		if size := PlannedTransferSize(work); size > 0 {
+			attrs = append(attrs, slog.Int64("size", size))
+		}
+	}
 	if action.Type == syncdomain.ActionFolderCreate {
 		attrs = append(attrs, slog.String("create_side", action.CreateSide.String()))
-	}
-	if size := PlannedTransferSize(action); size > 0 {
-		attrs = append(attrs, slog.Int64("size", size))
 	}
 	if ta.IsTrial {
 		attrs = append(attrs, slog.String("trial_scope", ta.TrialScopeKey.String()))
@@ -260,13 +263,13 @@ func (wp *WorkerPool) logActionStarted(ctx context.Context, ta *syncdomain.Track
 	wp.logger.LogAttrs(ctx, slog.LevelDebug, "action started", attrs...)
 }
 
-// plannedSides names the sides whose facts the action has.
-func plannedSides(action *syncdomain.Action) string {
+// plannedSides names the sides that hold the item as the look saw it.
+func plannedSides(work *StepWork) string {
 	var sides []string
-	if action.Local != nil {
+	if work.here().Presence == syncdecide.Has {
 		sides = append(sides, "local")
 	}
-	if action.Remote != nil {
+	if work.there().Presence == syncdecide.Has {
 		sides = append(sides, "remote")
 	}
 
@@ -504,27 +507,23 @@ func StoreAccessError(accessCtx context.Context, err error) error {
 	return fmt.Errorf("%w: %w", err, syncdomain.ErrStoreAccessTimedOut)
 }
 
-// dispatchAction routes a tracked action to the appropriate executor method.
-func (wp *WorkerPool) dispatchAction(
-	ctx context.Context, exec *Executor, ta *syncdomain.TrackedAction,
-) syncdomain.ActionOutcome {
-	action := &ta.Action
-
-	switch action.Type {
+// dispatchStep runs the operation that carries a step out.
+func dispatchStep(ctx context.Context, exec *Executor, work *StepWork) syncdomain.ActionOutcome {
+	switch work.Type {
 	case syncdomain.ActionFolderCreate:
-		return exec.ExecuteFolderCreate(ctx, action)
+		return exec.ExecuteFolderCreate(ctx, work)
 	case syncdomain.ActionLocalMove, syncdomain.ActionRemoteMove, syncdomain.ActionConflictCopy:
-		return exec.ExecuteMove(ctx, action)
+		return exec.ExecuteMove(ctx, work)
 	case syncdomain.ActionDownload:
-		return exec.executeTransfer(ctx, action, exec.ExecuteDownload)
+		return exec.executeTransfer(ctx, work, exec.ExecuteDownload)
 	case syncdomain.ActionUpload:
-		return exec.executeTransfer(ctx, action, exec.ExecuteUpload)
+		return exec.executeTransfer(ctx, work, exec.ExecuteUpload)
 	case syncdomain.ActionLocalDelete:
-		return exec.ExecuteLocalDelete(ctx, action)
+		return exec.ExecuteLocalDelete(ctx, work)
 	case syncdomain.ActionRemoteDelete:
-		return exec.ExecuteRemoteDelete(ctx, action)
+		return exec.ExecuteRemoteDelete(ctx, work)
 	default:
-		return unknownActionOutcome(action)
+		return unknownActionOutcome(&work.Action)
 	}
 }
 

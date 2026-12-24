@@ -709,8 +709,17 @@ func (r *moveScenarioRemote) getItem(itemID string) (*graph.Item, error) {
 	if !ok {
 		return nil, graph.ErrNotFound
 	}
-	copied := *item
-	return &copied, nil
+	return r.answered(item), nil
+}
+
+// answered is item as a read of it answers, with the path of its folder.
+func (r *moveScenarioRemote) answered(item *graph.Item) *graph.Item {
+	answer := *item
+	if answer.ParentID != "" {
+		answer.ParentPath, answer.ParentPathKnown = r.pathOf(answer.ParentID), true
+	}
+
+	return &answer
 }
 
 func (r *moveScenarioRemote) getItemByPath(remotePath string) (*graph.Item, error) {
@@ -720,8 +729,7 @@ func (r *moveScenarioRemote) getItemByPath(remotePath string) (*graph.Item, erro
 	if !ok || r.hiddenLocked(r.pathOf(item.ID)) {
 		return nil, graph.ErrNotFound
 	}
-	copied := *item
-	return &copied, nil
+	return r.answered(item), nil
 }
 
 func (r *moveScenarioRemote) download(itemID string, w io.Writer) (int64, error) {

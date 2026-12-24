@@ -87,15 +87,15 @@ func (d runtimeDeps) progress(p Progress) {
 	}
 }
 
-// plan counts a planned action.
-func (p *Progress) plan(action *syncdomain.Action) {
+// plan counts a planned step.
+func (p *Progress) plan(work *syncexec.StepWork) {
 	//nolint:exhaustive // Only the two transfers have bytes to follow.
-	switch action.Type {
+	switch work.Type {
 	case syncdomain.ActionUpload:
 		p.Uploads++
-		p.UploadBytes += syncexec.PlannedTransferSize(action)
+		p.UploadBytes += syncexec.PlannedTransferSize(work)
 	case syncdomain.ActionDownload:
 		p.Downloads++
-		p.DownloadBytes += syncexec.PlannedTransferSize(action)
+		p.DownloadBytes += syncexec.PlannedTransferSize(work)
 	}
 }

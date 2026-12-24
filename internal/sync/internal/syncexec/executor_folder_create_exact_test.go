@@ -29,14 +29,14 @@ func caseInsensitiveFolderCreateExecutor(t *testing.T) (*Executor, string) {
 	t.Helper()
 
 	cfg, syncRoot := newTestExecutorConfig(t, &syncfixture.ExecutorMockItemClient{}, &syncfixture.ExecutorMockDownloader{}, &syncfixture.ExecutorMockUploader{})
-	e := NewExecution(cfg, syncfixture.EmptySyncedState())
+	e := NewExecution(cfg)
 	e.syncTree = e.syncTree.Interpose(synctest.CaseInsensitive)
 
 	return e, syncRoot
 }
 
-func localFolderCreate(path string) *syncdomain.Action {
-	return &syncdomain.Action{
+func localFolderCreate(path string) *ActionForTest {
+	return &ActionForTest{
 		Type:       syncdomain.ActionFolderCreate,
 		Path:       path,
 		CreateSide: syncdomain.CreateLocal,
@@ -61,7 +61,7 @@ func TestExecutor_CreateLocalFolder_CaseVariantOfAnotherFolderIsNotAdopted(t *te
 	before, err := os.Stat(userFolder)
 	require.NoError(t, err)
 
-	o := e.ExecuteFolderCreate(t.Context(), localFolderCreate("X2"))
+	o := e.ExecuteFolderCreate(t.Context(), localFolderCreate("X2").Work())
 
 	syncfixture.RequireOutcomeFailure(t, &o)
 	require.ErrorIs(t, o.Error, syncdomain.ErrActionPreconditionChanged)
@@ -85,7 +85,7 @@ func TestExecutor_CreateLocalFolder_AdoptsTheFolderACrashedCreateLeft(t *testing
 	e, syncRoot := caseInsensitiveFolderCreateExecutor(t)
 	require.NoError(t, os.MkdirAll(filepath.Join(syncRoot, "docs", "X2"), 0o700))
 
-	o := e.ExecuteFolderCreate(t.Context(), localFolderCreate("docs/X2"))
+	o := e.ExecuteFolderCreate(t.Context(), localFolderCreate("docs/X2").Work())
 
 	syncfixture.RequireOutcomeSuccess(t, &o)
 	identity, err := e.syncTree.IdentityNoFollow(filepath.Join("docs", "X2"))
@@ -108,7 +108,7 @@ func TestExecutor_CreateLocalFolder_AdoptsTheNFDSpellingOfItsName(t *testing.T) 
 	nfd := norm.NFD.String("Café")
 	require.NoError(t, os.Mkdir(filepath.Join(syncRoot, nfd), 0o700))
 
-	o := e.ExecuteFolderCreate(t.Context(), localFolderCreate(norm.NFC.String("Café")))
+	o := e.ExecuteFolderCreate(t.Context(), localFolderCreate(norm.NFC.String("Café")).Work())
 
 	syncfixture.RequireOutcomeSuccess(t, &o)
 	assert.Equal(t, []string{nfd}, syncfixture.LocalNames(t, syncRoot))
@@ -127,7 +127,7 @@ func TestExecutor_CreateLocalFolder_FileAtTheNameIsRefused(t *testing.T) {
 	e, syncRoot := caseInsensitiveFolderCreateExecutor(t)
 	syncfixture.WriteExecTestFile(t, syncRoot, "x2", "keep")
 
-	o := e.ExecuteFolderCreate(t.Context(), localFolderCreate("X2"))
+	o := e.ExecuteFolderCreate(t.Context(), localFolderCreate("X2").Work())
 
 	syncfixture.RequireOutcomeFailure(t, &o)
 	require.ErrorIs(t, o.Error, syncdomain.ErrActionPreconditionChanged)
@@ -147,11 +147,11 @@ func TestExecutor_CreateLocalFolder_ANormalizationTwinOnAByteExactVolumeIsRefuse
 	syncfixture.SkipUnlessByteExactNames(t)
 
 	cfg, syncRoot := newTestExecutorConfig(t, &syncfixture.ExecutorMockItemClient{}, &syncfixture.ExecutorMockDownloader{}, &syncfixture.ExecutorMockUploader{})
-	e := NewExecution(cfg, syncfixture.EmptySyncedState())
+	e := NewExecution(cfg)
 	nfd := norm.NFD.String("Café")
 	require.NoError(t, os.Mkdir(filepath.Join(syncRoot, nfd), 0o700))
 
-	o := e.ExecuteFolderCreate(t.Context(), localFolderCreate(norm.NFC.String("Café")))
+	o := e.ExecuteFolderCreate(t.Context(), localFolderCreate(norm.NFC.String("Café")).Work())
 
 	syncfixture.RequireOutcomeFailure(t, &o)
 	require.ErrorIs(t, o.Error, syncdomain.ErrActionPreconditionChanged)
@@ -178,17 +178,17 @@ func TestExecutor_DownloadNewFile_ANormalizationTwinOnAByteExactVolumeIsRefused(
 		},
 	}
 	cfg, syncRoot := newTestExecutorConfig(t, &syncfixture.ExecutorMockItemClient{}, dl, &syncfixture.ExecutorMockUploader{})
-	e := NewExecution(cfg, syncfixture.EmptySyncedState())
+	e := NewExecution(cfg)
 	existing, download := norm.NFD.String("Café.txt"), norm.NFC.String("Café.txt")
 	syncfixture.WriteExecTestFile(t, syncRoot, existing, "keep")
 
-	o := e.ExecuteDownload(t.Context(), &syncdomain.Action{
+	o := e.ExecuteDownload(t.Context(), (&ActionForTest{
 		Type:    syncdomain.ActionDownload,
 		Path:    download,
 		ItemID:  "item1",
 		DriveID: driveid.New(synctest.TestDriveID),
 		Remote:  &syncdomain.RemoteState{ItemID: "item1", ItemType: syncdomain.ItemTypeFile, ETag: "etag1"},
-	})
+	}).Work())
 
 	syncfixture.RequireOutcomeFailure(t, &o)
 	require.ErrorIs(t, o.Error, syncdomain.ErrActionPreconditionChanged)

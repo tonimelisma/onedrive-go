@@ -19,6 +19,7 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
 	"github.com/tonimelisma/onedrive-go/internal/graph"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncdecide"
+	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncexec"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncstoretest"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
@@ -624,7 +625,7 @@ func plannedUploads(t *testing.T, flow *engineFlow, names ...string) *runtimePla
 		return newStepWork(syncdecide.OpenWork(decision, syncdomain.SyncBidirectional), flow, nil)
 	}
 	var actions []syncdomain.Action
-	require.NoError(t, open().forecast(func(_ *syncdecide.Step, action *syncdomain.Action) { actions = append(actions, *action) }))
+	require.NoError(t, open().forecast(func(work *syncexec.StepWork) { actions = append(actions, work.Action) }))
 	require.Len(t, actions, len(names))
 
 	return &runtimePlan{Plan: &syncdomain.ActionPlan{Actions: actions}, Report: &Report{}, Steps: open()}

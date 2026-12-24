@@ -185,7 +185,7 @@ func (e *Engine) emitPlannedActivity(plan *syncdomain.ActionPlan) {
 
 	for i := range plan.Actions {
 		action := &plan.Actions[i]
-		activity := newActivity(action.Type, action.Path, action.OldPath, action.ItemType())
+		activity := newActivity(action.Type, action.Path, action.OldPath, action.ItemType)
 		activity.Planned = true
 		e.listeners.Activity(activity)
 	}

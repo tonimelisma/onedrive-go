@@ -3,9 +3,11 @@ package sync
 import (
 	"testing"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncdecide"
+	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncexec"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 )
@@ -34,7 +36,7 @@ func TestForecast_RefusesAnItemOfAnUnknownType(t *testing.T) {
 	for itemType, wants := range map[syncdomain.ItemType]error{
 		syncdomain.ItemTypeFile: nil, syncdomain.ItemTypeFolder: nil, syncdomain.ItemType(99): errUnknownStep,
 	} {
-		err := openNewItem(t, itemType).forecast(func(*syncdecide.Step, *syncdomain.Action) {})
+		err := openNewItem(t, itemType).forecast(func(*syncexec.StepWork) {})
 		require.ErrorIs(t, err, wants, "%s", itemType)
 		if wants != nil {
 			require.ErrorContains(t, err, "new.txt")
@@ -61,4 +63,20 @@ func TestCheckStep_RefusesWhatNoOperationCarriesOut(t *testing.T) {
 			require.NoError(t, steps.checkStep(&syncdecide.Step{Item: 1, Kind: kind, Side: side}), "%s on %d", kind, side)
 		}
 	}
+}
+
+// A folder is named to OneDrive by its ID there, the synced folder itself by
+// the drive root's alias or the shared folder's ID. One that OneDrive does not
+// have gives nothing, and the executor sends nothing into it.
+//
+// Validates: R-2.8.10
+func TestStepWork_AFolderIsNamedByOneDrivesID(t *testing.T) {
+	t.Parallel()
+
+	steps := openNewItem(t, syncdomain.ItemTypeFolder)
+	assert.Equal(t, "item-new", steps.folderID(1))
+	assert.Empty(t, steps.folderID(99))
+	assert.Equal(t, syncexec.GraphRootID, steps.folderID(syncdecide.Root))
+	steps.flow.cfg.remoteRootItemID = "shared"
+	assert.Equal(t, "shared", steps.folderID(syncdecide.Root))
 }

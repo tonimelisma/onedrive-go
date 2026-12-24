@@ -16,6 +16,7 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
 	"github.com/tonimelisma/onedrive-go/internal/graph"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncdecide"
+	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncexec"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncobserve"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncstoretest"
@@ -341,8 +342,8 @@ func plannedActions(t *testing.T, runtime *runtimePlan) []syncdomain.Action {
 	t.Helper()
 
 	var actions []syncdomain.Action
-	require.NoError(t, runtime.Steps.forecast(func(_ *syncdecide.Step, action *syncdomain.Action) {
-		actions = append(actions, *action)
+	require.NoError(t, runtime.Steps.forecast(func(work *syncexec.StepWork) {
+		actions = append(actions, work.Action)
 	}))
 	require.Len(t, actions, runtime.Plan.Count())
 

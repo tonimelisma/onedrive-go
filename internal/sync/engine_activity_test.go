@@ -111,17 +111,13 @@ func TestActivity_AFolderDeleteIsMarkedAsAFolder(t *testing.T) {
 	var got []Activity
 	eng.listeners.Activity = func(a Activity) { got = append(got, a) }
 
-	folder := &syncdomain.LocalState{ItemType: syncdomain.ItemTypeFolder}
-	file := &syncdomain.LocalState{ItemType: syncdomain.ItemTypeFile}
+	const folder, file = syncdomain.ItemTypeFolder, syncdomain.ItemTypeFile
 	actions := []syncdomain.Action{
-		{Type: syncdomain.ActionLocalDelete, Path: "old", Local: folder},
-		{Type: syncdomain.ActionLocalDelete, Path: "old/a.txt", Local: file},
-		{Type: syncdomain.ActionRemoteDelete, Path: "gone", Local: folder},
+		{Type: syncdomain.ActionLocalDelete, Path: "old", ItemType: folder},
+		{Type: syncdomain.ActionLocalDelete, Path: "old/a.txt", ItemType: file},
+		{Type: syncdomain.ActionRemoteDelete, Path: "gone", ItemType: folder},
 		// A file here took the name of the folder deleted on OneDrive.
-		{
-			Type: syncdomain.ActionRemoteDelete, Path: "replaced", Local: &syncdomain.LocalState{ItemType: syncdomain.ItemTypeFile},
-			Remote: &syncdomain.RemoteState{ItemType: syncdomain.ItemTypeFolder},
-		},
+		{Type: syncdomain.ActionRemoteDelete, Path: "replaced", ItemType: folder},
 	}
 
 	for _, i := range []int{0, 3} {

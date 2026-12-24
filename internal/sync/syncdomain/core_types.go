@@ -67,13 +67,6 @@ type RemoteState struct {
 	ETag      string
 }
 
-// KnownSize is the item's size and whether OneDrive reported one: it reports
-// some items with a negative size, which is stored as unknown (R-2.4.16). An
-// unknown size is no size of zero.
-func (r *RemoteState) KnownSize() (size int64, known bool) {
-	return r.Size, r.SizeKnown || r.Size > 0
-}
-
 // LocalState captures the current state of a path as observed from
 // the local filesystem.
 type LocalState struct {

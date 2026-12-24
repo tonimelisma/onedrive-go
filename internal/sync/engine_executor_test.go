@@ -34,9 +34,9 @@ func TestExecutor_Download_HashMismatch_FailsWithoutWritingTarget(t *testing.T) 
 	}
 
 	cfg, syncRoot := newTestExecutorConfig(t, &syncfixture.ExecutorMockItemClient{}, dl, &syncfixture.ExecutorMockUploader{})
-	e := syncexec.NewExecution(cfg, syncfixture.EmptySyncedState())
+	e := syncexec.NewExecution(cfg)
 
-	action := &syncdomain.Action{
+	action := &syncexec.ActionForTest{
 		Type:    syncdomain.ActionDownload,
 		Path:    "hash-reject.txt",
 		ItemID:  "item1",
@@ -44,7 +44,7 @@ func TestExecutor_Download_HashMismatch_FailsWithoutWritingTarget(t *testing.T) 
 		Remote:  &syncdomain.RemoteState{Hash: "remote-hash", Size: 4096, Mtime: 1},
 	}
 
-	o := e.ExecuteDownload(t.Context(), action)
+	o := e.ExecuteDownload(t.Context(), action.Work())
 
 	// It is not accepted after three attempts and renamed into place with the
 	// local hash recorded as the remote one.
@@ -70,14 +70,14 @@ func TestExecuteUpload_ResponseSizeMismatch_DoesNotCommitSyncedState(t *testing.
 	}
 
 	cfg, syncRoot := newTestExecutorConfig(t, &syncfixture.ExecutorMockItemClient{}, &syncfixture.ExecutorMockDownloader{}, ul)
-	e := syncexec.NewExecution(cfg, syncfixture.EmptySyncedState())
+	e := syncexec.NewExecution(cfg)
 	syncfixture.WriteExecTestFile(t, syncRoot, "short.txt", "hello")
 
-	o := e.ExecuteUpload(t.Context(), &syncdomain.Action{
+	o := e.ExecuteUpload(t.Context(), (&syncexec.ActionForTest{
 		Type:    syncdomain.ActionUpload,
 		Path:    "short.txt",
 		DriveID: driveid.New(synctest.TestDriveID),
-	})
+	}).Work())
 
 	// Before: a success outcome recording local=5 bytes and remote=2 bytes
 	// as one converged synced row, never differing from either half again.

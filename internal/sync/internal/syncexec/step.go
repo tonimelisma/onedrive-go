@@ -19,13 +19,17 @@ import (
 // with the paths it has now, and what became of it. The engine owns it until
 // it is dispatched and again from its completion on; the worker in between.
 type StepWork struct {
-	Step   syncdecide.Step
-	Action syncdomain.Action
-	// RemotePath is where OneDrive has, or will have, what Action.Path names
-	// here. The two sides can name a folder differently for a while.
+	Step syncdecide.Step
+	syncdomain.Action
+	// RemotePath is where OneDrive will have what Action.Path names here. The
+	// two sides can name a folder differently for a while.
 	RemotePath string
-	// Folders are OneDrive's IDs of the folders the step names by path.
-	Folders map[string]string
+	// In is OneDrive's ID of the folder that has the item there, and Into of
+	// the one the step puts it into. Empty is a folder OneDrive does not have.
+	In, Into string
+	// StandsHere is, for a delete on OneDrive, the other item the look saw at
+	// Action.Path here: it is no sign that the deleted item came back.
+	StandsHere *Standing
 	// SecondName is the other name a half-done move left the file here.
 	SecondName string
 	// Clash is why the step cannot run at all, and what its action ends with.
@@ -35,6 +39,51 @@ type StepWork struct {
 	Result *syncdecide.Result
 	// Kept says that the folder to delete here stayed for what sync ignores.
 	Kept bool
+}
+
+// Standing is an entry here as the look saw it.
+type Standing struct {
+	Type  syncdomain.ItemType
+	Facts syncdecide.Facts
+}
+
+// isStill reports whether live is that entry. A disk that numbers no files
+// tells entries apart by their facts.
+func (s *Standing) isStill(live os.FileInfo) bool {
+	if s == nil || live.IsDir() != (s.Type == syncdomain.ItemTypeFolder) {
+		return false
+	}
+	if identity, known := synctree.IdentityFromFileInfo(live); known && s.Facts.HasIdentity {
+		return synctree.SameIdentity(identity, s.Facts.Identity)
+	}
+
+	return live.IsDir() || live.Size() == s.Facts.Size && live.ModTime().UnixNano() == s.Facts.ModTime
+}
+
+// here and there are what the look saw of the item on each side.
+func (w *StepWork) here() *syncdecide.Held  { return w.on(syncdecide.Here) }
+func (w *StepWork) there() *syncdecide.Held { return w.on(syncdecide.OneDrive) }
+
+func (w *StepWork) on(side syncdecide.Side) *syncdecide.Held {
+	if w.Step.Side == side {
+		return &w.Step.Before
+	}
+
+	return &w.Step.Source
+}
+
+// onOneDrive is the step's path as OneDrive names it.
+func (w *StepWork) onOneDrive() string { return cmp.Or(w.RemotePath, w.Path) }
+
+// newParentID is OneDrive's ID of the folder the step puts the item into. A
+// folder without one is not on OneDrive as the look saw it, so the step is
+// superseded and the next look decides again.
+func (w *StepWork) newParentID() (string, error) {
+	if w.Into == "" {
+		return "", stalePreconditionError("parent folder of %s has not been synced yet", w.onOneDrive())
+	}
+
+	return w.Into, nil
 }
 
 // StepRecords is where steps are written down before and after they run.
@@ -83,16 +132,6 @@ func (b *StepBook) Drop(actionID int64) {
 	delete(b.works, actionID)
 }
 
-// stepFolders is all an operation of one step may look up by path: OneDrive's
-// IDs of the folders it names.
-type stepFolders map[string]string
-
-func (f stepFolders) GetByPath(path string) (syncdomain.SyncedEntry, bool) {
-	id, found := f[path]
-
-	return syncdomain.SyncedEntry{Path: path, ItemID: id, ItemType: syncdomain.ItemTypeFolder}, found
-}
-
 // stepRun is one try of a step: the records the executor keeps of creates and
 // of moves here are the step's own note.
 type stepRun struct {
@@ -111,7 +150,7 @@ func (r *stepRun) note(ctx context.Context, kind syncdecide.StepKind, known *syn
 	step.Kind = kind
 	claimed := r.begunMake() != nil && r.begunMake().Claimed
 	if err := r.records.NoteStep(ctx, &step, known, at); err != nil {
-		return fmt.Errorf("writing down %s of %s: %w", kind, r.Action.Path, err)
+		return fmt.Errorf("writing down %s of %s: %w", kind, r.Path, err)
 	}
 	r.Step.Before.Begun = &syncdecide.Begun{Kind: kind, To: step.To, Version: step.Version, Facts: *known, At: at, Claimed: claimed}
 
@@ -144,7 +183,7 @@ func (r *stepRun) known() *syncdecide.Facts {
 func (r *stepRun) forget(ctx context.Context) error {
 	r.Step.Before.Begun = nil
 	if err := r.records.ForgetStep(ctx, &r.Step); err != nil {
-		return fmt.Errorf("taking back the note of %s: %w", r.Action.Path, err)
+		return fmt.Errorf("taking back the note of %s: %w", r.Path, err)
 	}
 
 	return nil
@@ -218,7 +257,7 @@ func (r *firstTry) PendingCreateAt(context.Context, string) (syncdomain.PendingC
 }
 
 // executeStep runs a step and records what it left.
-func (wp *WorkerPool) executeStep(ctx context.Context, ta *syncdomain.TrackedAction, work *StepWork) actionResult {
+func (wp *WorkerPool) executeStep(ctx context.Context, work *StepWork) actionResult {
 	if work.Clash != nil {
 		return actionResult{err: work.Clash, stage: "give the item its name on OneDrive"}
 	}
@@ -227,8 +266,7 @@ func (wp *WorkerPool) executeStep(ctx context.Context, ta *syncdomain.TrackedAct
 	work.Result, work.Kept = nil, false
 	cfg := *wp.cfg
 	cfg.notes = run
-	exec := NewExecution(&cfg, stepFolders(work.Folders))
-	exec.remotePath = work.RemotePath
+	exec := NewExecution(&cfg)
 	exec.publishing = func(identity synctree.FileIdentity) error {
 		known := run.known()
 		known.Identity, known.HasIdentity = identity, true
@@ -242,7 +280,7 @@ func (wp *WorkerPool) executeStep(ctx context.Context, ta *syncdomain.TrackedAct
 				return actionResult{err: err, stage: "write the step down"}
 			}
 		}
-		outcome = wp.runStep(ctx, exec, ta, run)
+		outcome = wp.runStep(ctx, exec, run)
 	}
 	if !outcome.Success {
 		return actionResult{outcome: &outcome, err: outcome.Error}
@@ -276,25 +314,25 @@ func (e *Executor) takeSecondNameAway(ctx context.Context, run *stepRun) (outcom
 	}
 	finished, err := e.finishHalfMove(ctx, run.StepWork)
 	if err != nil {
-		return e.failedOutcomeWithFailure(&run.Action, run.Action.Type, err, run.Action.Path, syncdomain.PermissionCapabilityLocalWrite), true
+		return e.failedOutcomeWithFailure(run.StepWork, run.Type, err, run.Path, syncdomain.PermissionCapabilityLocalWrite), true
 	}
 	if finished {
 		run.moved = true
-		outcome = e.moveOutcome(&run.Action)
-		outcome.LocalCtime = e.movedLocalChangeTime(&run.Action, e.syncTree.Spelling(run.Action.Path))
+		outcome = e.moveOutcome(run.StepWork)
+		outcome.LocalCtime = e.movedLocalChangeTime(run.StepWork, e.syncTree.Spelling(run.Path))
 	}
 
 	return outcome, finished
 }
 
 func (wp *WorkerPool) runStep(
-	ctx context.Context, exec *Executor, ta *syncdomain.TrackedAction, run *firstTry,
+	ctx context.Context, exec *Executor, run *firstTry,
 ) syncdomain.ActionOutcome {
-	outcome := wp.dispatchAction(ctx, exec, ta)
+	outcome := dispatchStep(ctx, exec, run.StepWork)
 	if !outcome.Success && run.moved {
 		if err := RunDetachedStoreAccess(ctx, wp.outcomeCommitBound(), run.forget); err != nil {
 			wp.logger.Warn("Could not take back the note of a move that did not happen",
-				slog.String("path", run.Action.Path), slog.Any("error", err))
+				slog.String("path", run.Path), slog.Any("error", err))
 		}
 	}
 
@@ -306,17 +344,16 @@ func (wp *WorkerPool) runStep(
 // away: the old name when the file belongs at the second, else the second.
 // It reports whether the file stands where the step moves it.
 func (e *Executor) finishHalfMove(ctx context.Context, work *StepWork) (finished bool, err error) {
-	action := &work.Action
-	first, second := e.syncTree.Spelling(localMoveSourcePath(action)), e.syncTree.Spelling(work.SecondName)
+	first, second := e.syncTree.Spelling(localMoveSourcePath(work)), e.syncTree.Spelling(work.SecondName)
 	if !e.namesOneLocalEntry(first, second) {
 		return false, nil // one of the names is gone, or is another file now
 	}
 	remove := second
-	if finished = action.OldPath != "" && work.SecondName == action.Path; finished {
+	if finished = work.OldPath != "" && work.SecondName == work.Path; finished {
 		remove = first
 	}
 	err = e.removeVerifiedLocalFile(remove, func(f *os.File, info os.FileInfo) error {
-		return e.verifyLocalDeleteContent(ctx, action, f, info)
+		return e.verifyLocalDeleteContent(ctx, work, f, info)
 	}, syncdomain.CrashPointLocalMoveDone)
 	if errors.Is(err, synctree.ErrDetachRaced) || errors.Is(err, os.ErrNotExist) {
 		err = stalePreconditionError("%s changed while its second name was taken away", remove)
@@ -358,16 +395,12 @@ func (w *StepWork) resultOf(o *syncdomain.ActionOutcome, at int64) *syncdecide.R
 // RemoteEntry is an item of OneDrive as a look sees it. rootID is the synced
 // folder's own ID.
 func RemoteEntry(item *graph.Item, rootID string) *syncdecide.Entry {
-	row := remoteStateRowFromGraphItem(item)
 	parent := item.ParentID
 	if parent == rootID {
 		parent = ""
 	}
 
 	return &syncdecide.Entry{
-		Ref: item.ID, Parent: parent, Name: item.Name, Type: row.ItemType,
-		Facts: syncdecide.Facts{
-			ID: item.ID, ETag: row.ETag, Hash: row.Hash, Size: row.Size, SizeUnknown: !row.SizeKnown, ModTime: row.Mtime,
-		},
+		Ref: item.ID, Parent: parent, Name: item.Name, Type: liveType(item), Facts: liveFacts(item),
 	}
 }

@@ -5,6 +5,8 @@ import (
 	"slices"
 
 	"github.com/tonimelisma/onedrive-go/internal/errclass"
+	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncdecide"
+	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncexec"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 )
 
@@ -71,34 +73,36 @@ func plannedActionLogFields(action *syncdomain.Action) []any {
 	return fields
 }
 
-// plannedActionReasonFields are the facts an action was decided from:
-// what the item is on OneDrive and here, and what took its place here. A side
-// that is left out holds no such item.
-func plannedActionReasonFields(action *syncdomain.Action) []any {
-	fields := []any{slog.String("item_id", action.ItemID)}
-	if action.Type == syncdomain.ActionFolderCreate {
-		fields = append(fields, slog.String("create_side", action.CreateSide.String()))
+// plannedActionReasonFields are the facts a step was decided from: what the
+// item is on OneDrive and here, and what took its place here. A side that is
+// left out does not hold the item.
+func plannedActionReasonFields(work *syncexec.StepWork) []any {
+	fields := []any{slog.String("item_id", work.ItemID)}
+	if work.Type == syncdomain.ActionFolderCreate {
+		fields = append(fields, slog.String("create_side", work.CreateSide.String()))
 	}
-	if action.Remote != nil {
-		fields = append(fields, slog.Group("remote",
-			slog.String("type", action.Remote.ItemType.String()),
-			slog.Int64("size", action.Remote.Size),
-			slog.String("hash", action.Remote.Hash),
-			slog.Int64("mtime", action.Remote.Mtime),
+	step := &work.Step
+	here, there := &step.Before, &step.Source
+	if step.Side == syncdecide.OneDrive {
+		here, there = there, here
+	}
+	seen := func(name string, held *syncdecide.Held) {
+		if held.Presence != syncdecide.Has {
+			return
+		}
+		fields = append(fields, slog.Group(name,
+			slog.String("type", step.Type.String()),
+			slog.Int64("size", held.Facts.Size),
+			slog.String("hash", held.Facts.Hash),
+			slog.Int64("mtime", held.Facts.ModTime),
 		))
 	}
-	if action.Local != nil {
-		fields = append(fields, slog.Group("local",
-			slog.String("type", action.Local.ItemType.String()),
-			slog.Int64("size", action.Local.Size),
-			slog.String("hash", action.Local.Hash),
-			slog.Int64("mtime", action.Local.Mtime),
-		))
-	}
-	if action.ReplacedBy != nil {
+	seen("remote", there)
+	seen("local", here)
+	if work.StandsHere != nil {
 		fields = append(fields, slog.Group("replaced_by",
-			slog.String("type", action.ReplacedBy.ItemType.String()),
-			slog.Uint64("inode", action.ReplacedBy.LocalInode),
+			slog.String("type", work.StandsHere.Type.String()),
+			slog.Uint64("inode", work.StandsHere.Facts.Identity.Inode),
 		))
 	}
 

@@ -15,6 +15,7 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncexec"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
+	"github.com/tonimelisma/onedrive-go/internal/synctest"
 )
 
 // Validates: R-2.4.15
@@ -37,7 +38,7 @@ func TestExecutor_Download_RefusesToReplaceDatabaseWithLiveWAL(t *testing.T) {
 			require.NoError(t, os.WriteFile(filepath.Join(syncRoot, "app.db"), []byte("old"), 0o600))
 			require.NoError(t, os.WriteFile(filepath.Join(syncRoot, "app.db"+sidecar), []byte("pages"), 0o600))
 
-			o := syncexec.NewExecution(cfg, syncfixture.EmptySyncedState()).ExecuteDownload(t.Context(), syncfixture.DatabaseDownloadAction())
+			o := syncexec.NewExecution(cfg).ExecuteDownload(t.Context(), databaseDownload().Work())
 
 			require.False(t, o.Success)
 			require.ErrorIs(t, o.Error, syncexec.ErrDatabaseInUse)
@@ -47,5 +48,15 @@ func TestExecutor_Download_RefusesToReplaceDatabaseWithLiveWAL(t *testing.T) {
 			assert.Equal(t, "old", string(data))
 			assert.Equal(t, syncdomain.IssueLocalDatabaseOpen, classifyResult(syncexec.CompletionForTest(&syncdomain.ActionCompletion{Err: o.Error})).ConditionType)
 		})
+	}
+}
+
+// databaseDownload is a download that replaces the synced app.db.
+func databaseDownload() *syncexec.ActionForTest {
+	local, remote := syncfixture.SyncedDatabase()
+
+	return &syncexec.ActionForTest{
+		Type: syncdomain.ActionDownload, Path: "app.db", ItemID: "item-db", DriveID: driveid.New(synctest.TestDriveID),
+		Local: local, Remote: remote,
 	}
 }

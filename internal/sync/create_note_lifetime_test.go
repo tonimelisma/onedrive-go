@@ -45,8 +45,8 @@ func zeroByteCreatedItem() *graph.Item {
 
 // newFileUploadAction is the planned upload of a new file at path in the
 // drive's root.
-func newFileUploadAction(path string) *syncdomain.Action {
-	return &syncdomain.Action{Type: syncdomain.ActionUpload, Item: syncfixture.ItemAt(path), Path: path, DriveID: driveid.New(syncfixture.TestDriveID)}
+func newFileUploadAction(path string) *syncexec.ActionForTest {
+	return &syncexec.ActionForTest{Type: syncdomain.ActionUpload, Item: syncfixture.ItemAt(path), Path: path, DriveID: driveid.New(syncfixture.TestDriveID)}
 }
 
 func requireNoPendingCreateAt(t *testing.T, store *syncstore.SyncStore, path, why string) {
@@ -92,7 +92,7 @@ func TestUploadNewFile_ZeroByteCreateLeavesNoPendingRow(t *testing.T) {
 			syncfixture.WriteExecTestFile(t, syncRoot, "empty.txt", "")
 			records.NoteCreate("empty.txt")
 
-			outcome := e.ExecuteUpload(actionCtx, newFileUploadAction("empty.txt"))
+			outcome := e.ExecuteUpload(actionCtx, newFileUploadAction("empty.txt").Work())
 			syncfixture.RequireOutcomeSuccess(t, &outcome)
 			_, found, err := records.PendingCreateAt(t.Context(), "empty.txt")
 			require.NoError(t, err)
@@ -276,7 +276,7 @@ func TestUploadNewFile_RemovedPlaceholderLeavesNoRecord(t *testing.T) {
 			local := syncfixture.WriteExecTestFile(t, syncRoot, "doc.txt", "my words\n")
 			records.NoteCreate("doc.txt")
 
-			_, uploadErr := e.UploadNewFileForTest(actionCtx, &syncdomain.Action{Type: syncdomain.ActionUpload, Item: syncfixture.ItemAt("doc.txt"), Path: "doc.txt"},
+			_, uploadErr := e.UploadNewFileForTest(actionCtx, (&syncexec.ActionForTest{Type: syncdomain.ActionUpload, Item: syncfixture.ItemAt("doc.txt"), Path: "doc.txt"}).Work(),
 				driveid.New(syncfixture.TestDriveID), syncexec.GraphRootID, "doc.txt", local)
 			require.Error(t, uploadErr)
 
@@ -316,7 +316,7 @@ func TestExecuteUpload_LookupFailureAfterACreateIsNotAGoneParent(t *testing.T) {
 	e, records, syncRoot := newPendingCreateTestExecutor(t, ul, logger)
 	syncfixture.WriteExecTestFile(t, syncRoot, "doc.txt", "my words\n")
 
-	outcome := e.ExecuteUpload(t.Context(), newFileUploadAction("doc.txt"))
+	outcome := e.ExecuteUpload(t.Context(), newFileUploadAction("doc.txt").Work())
 
 	syncfixture.RequireOutcomeFailure(t, &outcome)
 	var gone *syncexec.RemoteItemGoneError
@@ -461,7 +461,7 @@ func runFinishIntoPlaceholderCase(t *testing.T, tc *finishIntoPlaceholderCase) (
 	})
 	local := syncfixture.WriteExecTestFile(t, syncRoot, tc.path, "my words\n")
 
-	_, finished, err := e.FinishIntoPlaceholderForTest(t.Context(), &syncdomain.Action{Type: syncdomain.ActionUpload, Item: syncfixture.ItemAt(tc.path), Path: tc.path},
+	_, finished, err := e.FinishIntoPlaceholderForTest(t.Context(), (&syncexec.ActionForTest{Type: syncdomain.ActionUpload, Item: syncfixture.ItemAt(tc.path), Path: tc.path}).Work(),
 		driveid.New(syncfixture.TestDriveID), tc.parentID, testPlaceholderID, tc.path, local)
 	if tc.wantErr != "" {
 		require.ErrorContains(t, err, tc.wantErr)
@@ -502,7 +502,7 @@ func TestFinishIntoPlaceholder_AReadThatFailsIsThatReadsFailure(t *testing.T) {
 			t.Parallel()
 
 			e, local := newExecutor(t, read.err)
-			_, finished, err := e.FinishIntoPlaceholderForTest(t.Context(), &syncdomain.Action{Type: syncdomain.ActionUpload, Item: syncfixture.ItemAt("doc.txt"), Path: "doc.txt"},
+			_, finished, err := e.FinishIntoPlaceholderForTest(t.Context(), (&syncexec.ActionForTest{Type: syncdomain.ActionUpload, Item: syncfixture.ItemAt("doc.txt"), Path: "doc.txt"}).Work(),
 				driveID, syncexec.GraphRootID, testPlaceholderID, "doc.txt", local)
 
 			assert.True(t, finished, "the failed read settles the attempt")
@@ -514,7 +514,7 @@ func TestFinishIntoPlaceholder_AReadThatFailsIsThatReadsFailure(t *testing.T) {
 		t.Parallel()
 
 		e, local := newExecutor(t, graph.ErrNotFound)
-		_, finished, err := e.FinishIntoPlaceholderForTest(t.Context(), &syncdomain.Action{Type: syncdomain.ActionUpload, Item: syncfixture.ItemAt("doc.txt"), Path: "doc.txt"},
+		_, finished, err := e.FinishIntoPlaceholderForTest(t.Context(), (&syncexec.ActionForTest{Type: syncdomain.ActionUpload, Item: syncfixture.ItemAt("doc.txt"), Path: "doc.txt"}).Work(),
 			driveID, syncexec.GraphRootID, testPlaceholderID, "doc.txt", local)
 
 		require.NoError(t, err)

@@ -15,8 +15,8 @@ import (
 
 // localDeleteAction is the delete of path here, planned for what planned says
 // of it: a file whose hashing failed has no hash.
-func localDeleteAction(path string, planned *syncdomain.LocalState) *syncdomain.Action {
-	return &syncdomain.Action{
+func localDeleteAction(path string, planned *syncdomain.LocalState) *ActionForTest {
+	return &ActionForTest{
 		Type:   syncdomain.ActionLocalDelete,
 		Path:   path,
 		ItemID: "item1",
@@ -43,7 +43,7 @@ func TestExecutor_LocalDelete_NoSyncedHashAndChangedFile_PreservesLocalContent(t
 	t.Parallel()
 
 	cfg, syncRoot := newTestExecutorConfig(t, &syncfixture.ExecutorMockItemClient{}, &syncfixture.ExecutorMockDownloader{}, &syncfixture.ExecutorMockUploader{})
-	e := NewExecution(cfg, syncfixture.EmptySyncedState())
+	e := NewExecution(cfg)
 
 	syncfixture.WriteExecTestFile(t, syncRoot, "exec-unhashed.txt", "content the user extended after the failed hash")
 
@@ -53,7 +53,7 @@ func TestExecutor_LocalDelete_NoSyncedHashAndChangedFile_PreservesLocalContent(t
 		Mtime: 1,
 	})
 
-	o := e.ExecuteLocalDelete(t.Context(), action)
+	o := e.ExecuteLocalDelete(t.Context(), action.Work())
 
 	require.ErrorIs(t, o.Error, syncdomain.ErrActionPreconditionChanged)
 	assert.Equal(t, syncdomain.PermissionCapabilityLocalWrite, o.FailureCapability)
@@ -92,7 +92,7 @@ func TestExecutor_LocalDelete_SizeAndTimeProveNothing(t *testing.T) {
 				Mtime: statMtime(t, absPath),
 			})
 
-			o := NewExecution(cfg, syncfixture.EmptySyncedState()).ExecuteLocalDelete(t.Context(), action)
+			o := NewExecution(cfg).ExecuteLocalDelete(t.Context(), action.Work())
 
 			if tc.deleted {
 				syncfixture.RequireOutcomeSuccess(t, &o)
@@ -113,13 +113,13 @@ func TestExecutor_LocalDelete_NoSyncedEvidence_PreservesLocalContent(t *testing.
 	t.Parallel()
 
 	cfg, syncRoot := newTestExecutorConfig(t, &syncfixture.ExecutorMockItemClient{}, &syncfixture.ExecutorMockDownloader{}, &syncfixture.ExecutorMockUploader{})
-	e := NewExecution(cfg, syncfixture.EmptySyncedState())
+	e := NewExecution(cfg)
 
 	syncfixture.WriteExecTestFile(t, syncRoot, "exec-no-evidence.txt", "irreplaceable")
 
 	action := localDeleteAction("exec-no-evidence.txt", &syncdomain.LocalState{})
 
-	o := e.ExecuteLocalDelete(t.Context(), action)
+	o := e.ExecuteLocalDelete(t.Context(), action.Work())
 
 	require.ErrorIs(t, o.Error, syncdomain.ErrActionPreconditionChanged)
 

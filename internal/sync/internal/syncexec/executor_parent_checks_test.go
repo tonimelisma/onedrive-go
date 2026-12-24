@@ -16,26 +16,18 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/synctest"
 )
 
-func parentChecksFolderSyncedState() syncdomain.SyncedState {
-	return syncfixture.SyncedStateWith(&syncdomain.SyncedEntry{
-		Path:     "folder",
-		ItemID:   "parent-id",
-		DriveID:  driveid.New(synctest.TestDriveID),
-		ItemType: syncdomain.ItemTypeFolder,
-	})
-}
-
 func uploadIntoFolder(t *testing.T, cfg *ExecutorConfig, syncRoot, name string) syncdomain.ActionOutcome {
 	t.Helper()
 
 	syncfixture.WriteExecTestFile(t, syncRoot, "folder/"+name, "hello "+name)
-	action := &syncdomain.Action{
+	action := &ActionForTest{
 		Type:    syncdomain.ActionUpload,
 		Path:    "folder/" + name,
 		DriveID: driveid.New(synctest.TestDriveID),
+		Folders: map[string]string{"folder": "parent-id"},
 	}
 
-	return NewExecution(cfg, parentChecksFolderSyncedState()).ExecuteUpload(t.Context(), action)
+	return NewExecution(cfg).ExecuteUpload(t.Context(), action.Work())
 }
 
 // Validates: R-2.8.10
@@ -134,16 +126,17 @@ func TestExecutor_CreateRemoteFolder_IntoAParentGoneMidPlanIsAParentGoneFact(t *
 		},
 	}
 	cfg, _ := newTestExecutorConfig(t, items, &syncfixture.ExecutorMockDownloader{}, &syncfixture.ExecutorMockUploader{})
-	e := NewExecution(cfg, parentChecksFolderSyncedState())
+	e := NewExecution(cfg)
 
-	action := &syncdomain.Action{
+	action := &ActionForTest{
 		Type:       syncdomain.ActionFolderCreate,
 		Path:       "folder/child",
 		CreateSide: syncdomain.CreateRemote,
 		DriveID:    driveID,
+		Folders:    map[string]string{"folder": "parent-id"},
 	}
 
-	o := e.ExecuteFolderCreate(t.Context(), action)
+	o := e.ExecuteFolderCreate(t.Context(), action.Work())
 	syncfixture.RequireOutcomeFailure(t, &o)
 	require.ErrorIs(t, o.Error, syncdomain.ErrActionPreconditionChanged)
 	var gone *RemoteItemGoneError

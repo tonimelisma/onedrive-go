@@ -303,11 +303,11 @@ func TestExecuteRemoteDelete_NFDNamedLocalFileBackIsSuperseded(t *testing.T) {
 	cfg, syncRoot := newTestExecutorConfig(t, items, &syncfixture.ExecutorMockDownloader{}, &syncfixture.ExecutorMockUploader{})
 	syncfixture.WriteExecTestFile(t, syncRoot, syncfixture.NfdCafe+".txt", "back again\n")
 
-	action := &syncdomain.Action{
+	action := &syncexec.ActionForTest{
 		Type: syncdomain.ActionRemoteDelete, Path: stored, ItemID: "item-a", DriveID: driveID,
 		Remote: &syncdomain.RemoteState{DriveID: driveID, ItemID: "item-a", ItemType: syncdomain.ItemTypeFile, ETag: "etag-a", Hash: "hash-a"},
 	}
-	outcome := syncexec.NewExecution(cfg, syncfixture.EmptySyncedState()).ExecuteRemoteDelete(t.Context(), action)
+	outcome := syncexec.NewExecution(cfg).ExecuteRemoteDelete(t.Context(), action.Work())
 
 	syncfixture.RequireOutcomeFailure(t, &outcome)
 	require.ErrorIs(t, outcome.Error, syncdomain.ErrActionPreconditionChanged)

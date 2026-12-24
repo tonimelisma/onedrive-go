@@ -3,24 +3,17 @@ package syncfixture
 import (
 	"encoding/base64"
 
-	"github.com/tonimelisma/onedrive-go/internal/driveid"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
-	"github.com/tonimelisma/onedrive-go/internal/synctest"
 	"github.com/tonimelisma/onedrive-go/pkg/quickxorhash"
 )
 
-// DatabaseDownloadAction is a download that replaces the synced app.db, whose
-// synced content is "old".
-func DatabaseDownloadAction() *syncdomain.Action {
+// SyncedDatabase is app.db as both sides had it in step, with the content
+// "old".
+func SyncedDatabase() (*syncdomain.LocalState, *syncdomain.RemoteState) {
 	synced := quickxorhash.New()
 	_, _ = synced.Write([]byte("old")) // a hash's Write never fails
+	hash := base64.StdEncoding.EncodeToString(synced.Sum(nil))
 
-	return &syncdomain.Action{
-		Type:    syncdomain.ActionDownload,
-		Path:    "app.db",
-		ItemID:  "item-db",
-		DriveID: driveid.New(synctest.TestDriveID),
-		Local:   &syncdomain.LocalState{ItemType: syncdomain.ItemTypeFile, Size: 3, Hash: base64.StdEncoding.EncodeToString(synced.Sum(nil))},
-		Remote:  &syncdomain.RemoteState{ItemID: "item-db", ETag: "etag-db"},
-	}
+	return &syncdomain.LocalState{ItemType: syncdomain.ItemTypeFile, Size: 3, Hash: hash},
+		&syncdomain.RemoteState{ItemID: "item-db", ETag: "etag-db"}
 }

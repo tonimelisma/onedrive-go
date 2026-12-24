@@ -18,29 +18,29 @@ import (
 
 // ExecuteMove renames an entry here, a conflict copy included, or moves the
 // item on OneDrive.
-func (e *Executor) ExecuteMove(ctx context.Context, action *syncdomain.Action) syncdomain.ActionOutcome {
-	if action.Type == syncdomain.ActionRemoteMove {
-		return e.ExecuteRemoteMove(ctx, action)
+func (e *Executor) ExecuteMove(ctx context.Context, work *StepWork) syncdomain.ActionOutcome {
+	if work.Type == syncdomain.ActionRemoteMove {
+		return e.ExecuteRemoteMove(ctx, work)
 	}
 
-	return e.ExecuteLocalMove(ctx, action)
+	return e.ExecuteLocalMove(ctx, work)
 }
 
 // ExecuteLocalMove renames a local file/folder.
-func (e *Executor) ExecuteLocalMove(ctx context.Context, action *syncdomain.Action) syncdomain.ActionOutcome {
+func (e *Executor) ExecuteLocalMove(ctx context.Context, work *StepWork) syncdomain.ActionOutcome {
 	// Both endpoints are addressed by their spelling on disk (R-2.13.2): the
 	// source and the destination's existing parents. A destination that does
 	// not exist yet keeps the stored name.
-	source := e.syncTree.Spelling(action.OldPath)
-	dest := e.syncTree.Spelling(action.Path)
+	source := e.syncTree.Spelling(work.OldPath)
+	dest := e.syncTree.Spelling(work.Path)
 
 	// Both endpoints matter: an unchecked destination would move the entry
 	// out of the sync root.
 	for _, endpoint := range []string{source, dest} {
 		if err := e.validateLocalWritePath(endpoint, "move"); err != nil {
 			return e.failedOutcomeWithFailure(
-				action,
-				action.Type,
+				work,
+				work.Type,
 				err,
 				endpoint,
 				syncdomain.PermissionCapabilityLocalWrite,
@@ -48,12 +48,12 @@ func (e *Executor) ExecuteLocalMove(ctx context.Context, action *syncdomain.Acti
 		}
 	}
 
-	if err := e.validateLocalMovePrecondition(ctx, action, source, dest); err != nil {
+	if err := e.validateLocalMovePrecondition(ctx, work, source, dest); err != nil {
 		return e.failedOutcomeWithFailure(
-			action,
-			action.Type,
+			work,
+			work.Type,
 			err,
-			action.OldPath,
+			work.OldPath,
 			syncdomain.PermissionCapabilityLocalWrite,
 		)
 	}
@@ -64,21 +64,21 @@ func (e *Executor) ExecuteLocalMove(ctx context.Context, action *syncdomain.Acti
 	// pass to upload.
 	if err := e.validateLocalMoveParentExists(dest); err != nil {
 		return e.failedOutcomeWithFailure(
-			action,
-			action.Type,
+			work,
+			work.Type,
 			err,
-			action.Path,
+			work.Path,
 			syncdomain.PermissionCapabilityLocalWrite,
 		)
 	}
 
-	spellingOnly := isLocalSpellingOnlyMove(action.OldPath, action.Path)
-	recordsIntent := !spellingOnly && action.ItemType() == syncdomain.ItemTypeFile
+	spellingOnly := isLocalSpellingOnlyMove(work.OldPath, work.Path)
+	recordsIntent := !spellingOnly && work.Step.Type == syncdomain.ItemTypeFile
 	if recordsIntent {
 		if err := e.notes.RecordLocalMoveIntent(ctx); err != nil {
-			return e.failedOutcomeWithFailure(action, action.Type,
-				fmt.Errorf("recording the move of %s: %w", action.OldPath, err),
-				action.OldPath, syncdomain.PermissionCapabilityUnknown)
+			return e.failedOutcomeWithFailure(work, work.Type,
+				fmt.Errorf("recording the move of %s: %w", work.OldPath, err),
+				work.OldPath, syncdomain.PermissionCapabilityUnknown)
 		}
 	}
 	oldNameLeft, err := e.renameLocal(source, dest, spellingOnly)
@@ -86,28 +86,28 @@ func (e *Executor) ExecuteLocalMove(ctx context.Context, action *syncdomain.Acti
 		// The old name is gone, or the rename did not happen and the file is
 		// still where it was: either way nothing is
 		// left for the intent to account for.
-		e.clearLocalMoveIntent(ctx, action.OldPath)
+		e.clearLocalMoveIntent(ctx, work.OldPath)
 	}
 	if err != nil {
 		if errors.Is(err, syncdomain.ErrActionPreconditionChanged) {
 			// The rename found the destination taken: an entry took it after
 			// the precondition checked it. It is kept, and the move is
 			// replanned from what is there now.
-			return e.failedOutcomeWithFailure(action, action.Type, err, action.Path, syncdomain.PermissionCapabilityLocalWrite)
+			return e.failedOutcomeWithFailure(work, work.Type, err, work.Path, syncdomain.PermissionCapabilityLocalWrite)
 		}
-		return e.failedOutcomeWithFailure(action, action.Type,
-			fmt.Errorf("renaming %s -> %s: %w", action.OldPath, action.Path, normalizeSyncTreePathError(err)),
-			action.OldPath, syncdomain.PermissionCapabilityLocalWrite)
+		return e.failedOutcomeWithFailure(work, work.Type,
+			fmt.Errorf("renaming %s -> %s: %w", work.OldPath, work.Path, normalizeSyncTreePathError(err)),
+			work.OldPath, syncdomain.PermissionCapabilityLocalWrite)
 	}
 
 	if err := e.reachCrashPoint(syncdomain.CrashPointLocalMoveDone); err != nil {
-		return e.failedOutcomeWithFailure(action, action.Type, err, action.Path, syncdomain.PermissionCapabilityUnknown)
+		return e.failedOutcomeWithFailure(work, work.Type, err, work.Path, syncdomain.PermissionCapabilityUnknown)
 	}
 
-	e.logger.Debug("local move complete", slog.String("from", action.OldPath), slog.String("to", action.Path))
+	e.logger.Debug("local move complete", slog.String("from", work.OldPath), slog.String("to", work.Path))
 
-	o := e.moveOutcome(action)
-	o.LocalCtime = e.movedLocalChangeTime(action, dest)
+	o := e.moveOutcome(work)
+	o.LocalCtime = e.movedLocalChangeTime(work, dest)
 
 	return o
 }
@@ -121,24 +121,21 @@ func (e *Executor) ExecuteLocalMove(ctx context.Context, action *syncdomain.Acti
 // entry swapped in at dest after the rename leaves the recorded facts as they
 // were, which the next scan re-reads instead of trusting. dest is the
 // destination's rooted spelling on disk.
-func (e *Executor) movedLocalChangeTime(action *syncdomain.Action, dest string) int64 {
-	if action.Local == nil || action.Local.ItemType != syncdomain.ItemTypeFile {
-		return 0
-	}
-	recorded, known := action.Local.FileIdentity()
-	if !known {
+func (e *Executor) movedLocalChangeTime(work *StepWork, dest string) int64 {
+	recorded := &work.here().Facts
+	if work.Step.Type != syncdomain.ItemTypeFile || !recorded.HasIdentity {
 		return 0
 	}
 	info, err := e.syncTree.Lstat(dest)
 	if err != nil {
 		e.logger.Debug("moved file change time unavailable",
-			slog.String("path", action.Path),
+			slog.String("path", work.Path),
 			slog.Any("error", err),
 		)
 		return 0
 	}
 	identity, ok := synctree.IdentityFromFileInfo(info)
-	if !ok || !synctree.SameIdentity(recorded, identity) {
+	if !ok || !synctree.SameIdentity(recorded.Identity, identity) {
 		return 0
 	}
 
@@ -284,97 +281,97 @@ func (e *Executor) storedNameSpelling(path string) (string, error) {
 }
 
 // ExecuteRemoteMove renames/moves an item on OneDrive.
-func (e *Executor) ExecuteRemoteMove(ctx context.Context, action *syncdomain.Action) syncdomain.ActionOutcome {
-	driveID := e.resolveDriveID(action)
+func (e *Executor) ExecuteRemoteMove(ctx context.Context, work *StepWork) syncdomain.ActionOutcome {
+	driveID := e.resolveDriveID(work)
 
-	live, sourcePreconditionErr := e.remoteSourcePrecondition(ctx, driveID, action, "remote move")
-	sourceETag := live.eTag
-	folder := action.ItemType() == syncdomain.ItemTypeFolder
-	if errors.Is(sourcePreconditionErr, errRemoteMoveAlreadyApplied) {
-		// Already where the plan wants it (an earlier attempt or a parent
-		// folder move got there first): record the move instead of
-		// superseding work that has nothing left to do.
-		e.logger.Debug("remote move already applied",
-			slog.String("from", action.OldPath),
-			slog.String("to", action.Path),
-		)
-		o := e.moveOutcome(action)
-		if folder || bothHashesKnown(live.hash, action) {
-			o.ETag = sourceETag
+	folder := work.Step.Type == syncdomain.ItemTypeFolder
+	live, sourcePreconditionErr := e.readItem(ctx, driveID, work, "remote move")
+	if sourcePreconditionErr == nil {
+		if work.movedThere(live) {
+			e.logger.Debug("remote move already done", slog.String("from", work.OldPath), slog.String("to", work.Path))
+			o := e.moveOutcome(work)
+			// The live eTag also covers an edit made since; equal hashes, which
+			// movedThere compared, tell that there was none.
+			if folder || live.QuickXorHash != "" && work.there().Facts.Hash != "" {
+				o.ETag = live.ETag
+			}
+
+			return o
 		}
-		return o
+		sourcePreconditionErr = work.stillIs(live, "remote move")
 	}
 	if sourcePreconditionErr != nil {
 		return e.failedOutcomeWithFailure(
-			action,
+			work,
 			syncdomain.ActionRemoteMove,
 			sourcePreconditionErr,
-			action.OldPath,
+			work.OldPath,
 			syncdomain.PermissionCapabilityRemoteRead,
 		)
 	}
-	newParentID, err := e.ResolveParentID(action.Path)
+	newParentID, err := work.newParentID()
 	if err != nil {
-		return e.failedOutcomeWithFailure(action, syncdomain.ActionRemoteMove, err, action.OldPath, syncdomain.PermissionCapabilityUnknown)
+		return e.failedOutcomeWithFailure(work, syncdomain.ActionRemoteMove, err, work.OldPath, syncdomain.PermissionCapabilityUnknown)
 	}
-	parentPreconditionErr := e.validateRemoteParentPrecondition(ctx, driveID, newParentID, action, "remote move")
+	parentPreconditionErr := e.validateRemoteParentPrecondition(ctx, driveID, newParentID, work, "remote move")
 	if parentPreconditionErr != nil {
 		return e.failedOutcomeWithFailure(
-			action,
+			work,
 			syncdomain.ActionRemoteMove,
 			parentPreconditionErr,
-			action.Path,
+			work.Path,
 			syncdomain.PermissionCapabilityRemoteRead,
 		)
 	}
 
-	newName := filepath.Base(action.Path)
+	newName := filepath.Base(work.Path)
 	// No If-Match for a folder move: its eTag also changes when a child
 	// changes, which does not make moving the folder unsafe, and a busy folder
 	// would otherwise keep failing the move. Files keep the conditional.
+	sourceETag := live.ETag
 	if folder {
 		sourceETag = ""
 	}
 
 	// The live modification time rides along: a rename on OneDrive otherwise
 	// resets it to now, and the next comparison would see a change.
-	item, err := e.items.MoveItemIfMatch(ctx, driveID, action.ItemID, newParentID, newName, graph.MoveOptions{
+	item, err := e.items.MoveItemIfMatch(ctx, driveID, work.ItemID, newParentID, newName, graph.MoveOptions{
 		IfMatch:      sourceETag,
-		KeepModified: live.modified,
+		KeepModified: live.ModifiedAt,
 	})
 	if err != nil {
 		if errors.Is(err, graph.ErrPreconditionFailed) {
 			return e.failedOutcomeWithFailure(
-				action,
+				work,
 				syncdomain.ActionRemoteMove,
-				stalePreconditionError("remote move item %s changed before mutation", action.ItemID),
-				action.OldPath,
+				stalePreconditionError("remote move item %s changed before mutation", work.ItemID),
+				work.OldPath,
 				syncdomain.PermissionCapabilityRemoteWrite,
 			)
 		}
 
 		return e.failedOutcomeWithFailure(
-			action,
+			work,
 			syncdomain.ActionRemoteMove,
-			fmt.Errorf("moving %s -> %s: %w", action.OldPath, action.Path, err),
-			action.OldPath,
+			fmt.Errorf("moving %s -> %s: %w", work.OldPath, work.Path, err),
+			work.OldPath,
 			inferFailureCapabilityFromError(err, syncdomain.PermissionCapabilityUnknown, syncdomain.PermissionCapabilityRemoteWrite),
 		)
 	}
 
 	if crashErr := e.reachCrashPoint(syncdomain.CrashPointRemoteMoveDone); crashErr != nil {
-		return e.failedOutcomeWithFailure(action, syncdomain.ActionRemoteMove, crashErr, action.OldPath, syncdomain.PermissionCapabilityUnknown)
+		return e.failedOutcomeWithFailure(work, syncdomain.ActionRemoteMove, crashErr, work.OldPath, syncdomain.PermissionCapabilityUnknown)
 	}
 
 	e.logger.Debug("remote move complete",
-		slog.String("from", action.OldPath),
-		slog.String("to", action.Path),
+		slog.String("from", work.OldPath),
+		slog.String("to", work.Path),
 		slog.String("item_id", item.ID),
 	)
 
-	e.confirmRemotePathVisible(ctx, action)
+	e.confirmRemotePathVisible(ctx, work)
 
-	o := e.moveOutcome(action)
+	o := e.moveOutcome(work)
 	o.ItemID = item.ID
 	if folder || sourceETag != "" {
 		// A conditional move ran on the very version the check above read, so
@@ -383,12 +380,4 @@ func (e *Executor) ExecuteRemoteMove(ctx context.Context, action *syncdomain.Act
 	}
 
 	return o
-}
-
-// bothHashesKnown says that a move found done on OneDrive did not come with an
-// edit: the live eTag covers whatever happened to the item since planning, and
-// is the move's alone where both hashes are known, which the source check then
-// found equal.
-func bothHashesKnown(live string, action *syncdomain.Action) bool {
-	return live != "" && action.Remote != nil && action.Remote.Hash != ""
 }

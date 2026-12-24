@@ -39,13 +39,13 @@ func TestExecutor_Upload_NFDRemoteSpellingIsNotAMove(t *testing.T) {
 		},
 	}
 	cfg, syncRoot := newTestExecutorConfig(t, items, &syncfixture.ExecutorMockDownloader{}, ul)
-	e := NewExecution(cfg, syncfixture.EmptySyncedState())
+	e := NewExecution(cfg)
 	syncfixture.WriteExecTestFile(t, syncRoot, "café.txt", "content")
 
-	o := e.ExecuteUpload(t.Context(), &syncdomain.Action{
+	o := e.ExecuteUpload(t.Context(), (&ActionForTest{
 		Type: syncdomain.ActionUpload, Path: "café.txt", ItemID: "nfd-item",
 		DriveID: driveid.New(synctest.TestDriveID),
-	})
+	}).Work())
 	syncfixture.RequireOutcomeSuccess(t, &o)
 }
 
@@ -56,9 +56,6 @@ func TestExecutor_Upload_PreflightLocatesTheItemByParentIDAndName(t *testing.T) 
 	// The parent folder is literally named "a%20b" (L-32: parentReference.path
 	// is not encoded). The old preflight decoded the live path to "a b/x.txt"
 	// and superseded the overwrite as "moved".
-	synced := syncfixture.SyncedStateWith(&syncdomain.SyncedEntry{
-		Path: "a%20b", ItemID: "folder-a", DriveID: driveid.New(synctest.TestDriveID), ItemType: syncdomain.ItemTypeFolder,
-	})
 	live := func(parentID string) *syncfixture.ExecutorMockItemClient {
 		return &syncfixture.ExecutorMockItemClient{
 			GetItemFn: func(_ context.Context, driveID driveid.ID, itemID string) (*graph.Item, error) {
@@ -79,14 +76,14 @@ func TestExecutor_Upload_PreflightLocatesTheItemByParentIDAndName(t *testing.T) 
 			},
 		}
 		cfg, syncRoot := newTestExecutorConfig(t, items, &syncfixture.ExecutorMockDownloader{}, ul)
-		e := NewExecution(cfg, synced)
+		e := NewExecution(cfg)
 		require.NoError(t, os.MkdirAll(filepath.Join(syncRoot, "a%20b"), 0o700))
 		syncfixture.WriteExecTestFile(t, syncRoot, "a%20b/x.txt", "content")
 
-		return e.ExecuteUpload(t.Context(), &syncdomain.Action{
+		return e.ExecuteUpload(t.Context(), (&ActionForTest{
 			Type: syncdomain.ActionUpload, Path: "a%20b/x.txt", ItemID: "x-item",
-			DriveID: driveid.New(synctest.TestDriveID),
-		})
+			DriveID: driveid.New(synctest.TestDriveID), Folders: map[string]string{"a%20b": "folder-a"},
+		}).Work())
 	}
 
 	o := upload(t, live("folder-a"))

@@ -73,15 +73,15 @@ func newTestActions() *testActions {
 }
 
 // Add hands an action out.
-func (a *testActions) Add(action *syncdomain.Action, id int64) {
+func (a *testActions) Add(action *ActionForTest, id int64) {
 	a.open[id] = true
-	a.dispatchCh <- &syncdomain.TrackedAction{Action: *action, ID: id}
+	a.dispatchCh <- &syncdomain.TrackedAction{Action: action.Work().Action, ID: id}
 }
 
 // Then hands an action out when the first one ends.
-func (a *testActions) Then(action *syncdomain.Action, id int64) {
+func (a *testActions) Then(action *ActionForTest, id int64) {
 	a.open[id] = true
-	a.then = append(a.then, &syncdomain.TrackedAction{Action: *action, ID: id})
+	a.then = append(a.then, &syncdomain.TrackedAction{Action: action.Work().Action, ID: id})
 }
 
 func (a *testActions) complete(id int64) {
@@ -306,7 +306,7 @@ func TestWorkerPool_StopCancelsWork(t *testing.T) {
 	cfg, _ := newWorkerTestSetup(t)
 	ctx := t.Context()
 
-	actions := []syncdomain.Action{
+	actions := []ActionForTest{
 		{
 			Type:    syncdomain.ActionDownload,
 			Path:    "slow.txt",
@@ -380,7 +380,7 @@ func TestWorkerPool_FailedOutcome(t *testing.T) {
 	}
 	cfg.transferMgr = driveops.NewTransferManager(dl, &syncfixture.WorkerMockUploader{}, nil, synctest.TestLogger(t))
 
-	actions := []syncdomain.Action{
+	actions := []ActionForTest{
 		{
 			Type:    syncdomain.ActionDownload,
 			Path:    "fail-me.txt",
@@ -438,7 +438,7 @@ func TestWorkerPool_PanicRecovery(t *testing.T) {
 	}
 	cfg.transferMgr = driveops.NewTransferManager(dl, &syncfixture.WorkerMockUploader{}, nil, synctest.TestLogger(t))
 
-	actions := []syncdomain.Action{
+	actions := []ActionForTest{
 		{
 			Type:    syncdomain.ActionDownload,
 			Path:    "panic-me.txt",
@@ -485,7 +485,7 @@ func TestActionCompletion_PopulatesFromAction(t *testing.T) {
 	cfg, _ := newWorkerTestSetup(t)
 	ctx := t.Context()
 
-	actions := []syncdomain.Action{
+	actions := []ActionForTest{
 		{
 			Type:    syncdomain.ActionLocalDelete,
 			Path:    "shared-action.txt",
@@ -538,7 +538,7 @@ func TestActionCompletion_HTTPStatusAndRetryAfter(t *testing.T) {
 	}
 	cfg.transferMgr = driveops.NewTransferManager(dl, &syncfixture.WorkerMockUploader{}, nil, synctest.TestLogger(t))
 
-	actions := []syncdomain.Action{
+	actions := []ActionForTest{
 		{
 			Type:    syncdomain.ActionDownload,
 			Path:    "throttled.txt",
@@ -685,7 +685,7 @@ func TestWorkerPool_StopReturnsWhileWorkerHashesBeforeUpload(t *testing.T) {
 	absPath := filepath.Join(syncRoot, "slow.bin")
 	require.NoError(t, os.WriteFile(absPath, []byte("upload content"), 0o600))
 
-	actions := []syncdomain.Action{{
+	actions := []ActionForTest{{
 		Type:    syncdomain.ActionUpload,
 		Path:    "slow.bin",
 		DriveID: driveid.New("0000000000000001"),
@@ -717,12 +717,12 @@ func TestWorkerPool_StopReturnsWhileWorkerHashesBeforeUpload(t *testing.T) {
 
 // The plan refuses an action outside the enum before it is admitted; one that
 // got to a worker all the same is failed, not run.
-func TestDispatchAction_ATypeOutsideTheEnumIsAnError(t *testing.T) {
+func TestDispatchStep_ATypeOutsideTheEnumIsAnError(t *testing.T) {
 	t.Parallel()
 
 	const unlisted = syncdomain.ActionType(999)
-	outcome := (&WorkerPool{}).dispatchAction(t.Context(), nil,
-		&syncdomain.TrackedAction{Action: syncdomain.Action{Type: unlisted, Path: "a.txt"}})
+	outcome := dispatchStep(t.Context(), nil,
+		&StepWork{Action: syncdomain.Action{Type: unlisted, Path: "a.txt"}})
 
 	require.ErrorIs(t, outcome.Error, errUnknownActionType)
 	require.ErrorContains(t, outcome.Error, syncdomain.OutsideTheEnum(unlisted))

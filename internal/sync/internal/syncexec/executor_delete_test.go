@@ -106,7 +106,7 @@ func newDeleteTestExecutor(t *testing.T) (*Executor, string) {
 		ContentFilter: syncdomain.ContentFilterConfig{IgnoreJunkFiles: true},
 		Now:           func() time.Time { return time.Date(2026, 1, 15, 12, 0, 0, 0, time.UTC) },
 	})
-	e := NewExecution(cfg, syncfixture.EmptySyncedState())
+	e := NewExecution(cfg)
 
 	return e, syncRoot
 }
@@ -127,14 +127,14 @@ func TestDeleteLocalFolder_JunkFileWhenIgnoreJunkDisabled_Fails(t *testing.T) {
 		DriveID:   driveID,
 		Logger:    logger,
 	})
-	e := NewExecution(cfg, syncfixture.EmptySyncedState())
+	e := NewExecution(cfg)
 
 	dir := filepath.Join(syncRoot, "folder")
 	require.NoError(t, os.MkdirAll(dir, 0o700))
 	require.NoError(t, os.WriteFile(filepath.Join(dir, ".DS_Store"), []byte{0}, 0o600))
 
-	action := &syncdomain.Action{Type: syncdomain.ActionLocalDelete, Path: "folder", ItemID: "id1"}
-	outcome := e.DeleteLocalFolder(t.Context(), action, "folder")
+	action := &ActionForTest{Type: syncdomain.ActionLocalDelete, Path: "folder", ItemID: "id1", Local: &syncdomain.LocalState{ItemType: syncdomain.ItemTypeFolder}}
+	outcome := e.DeleteLocalFolder(t.Context(), action.Work(), "folder")
 
 	syncfixture.RequireOutcomeFailure(t, &outcome)
 	assert.Contains(t, outcome.Error.Error(), ".DS_Store")
@@ -151,8 +151,8 @@ func TestDeleteLocalFolder_DSStoreOnly_Succeeds(t *testing.T) {
 	require.NoError(t, os.MkdirAll(dir, 0o700))
 	require.NoError(t, os.WriteFile(filepath.Join(dir, ".DS_Store"), []byte{0}, 0o600))
 
-	action := &syncdomain.Action{Type: syncdomain.ActionLocalDelete, Path: "folder", ItemID: "id1"}
-	outcome := e.DeleteLocalFolder(t.Context(), action, "folder")
+	action := &ActionForTest{Type: syncdomain.ActionLocalDelete, Path: "folder", ItemID: "id1", Local: &syncdomain.LocalState{ItemType: syncdomain.ItemTypeFolder}}
+	outcome := e.DeleteLocalFolder(t.Context(), action.Work(), "folder")
 
 	syncfixture.RequireOutcomeSuccess(t, &outcome)
 
@@ -193,9 +193,9 @@ func TestExecuteRemoteDelete_DoesNotUsePathConvergenceDelete(t *testing.T) {
 		Items: items, Transfers: driveops.NewTransferManager(&syncfixture.ExecutorMockDownloader{}, &syncfixture.ExecutorMockUploader{}, nil, logger),
 		SyncTree: syncTree, DriveID: driveID, Logger: logger, PathConvergence: pathConvergence,
 	})
-	e := NewExecution(cfg, syncfixture.EmptySyncedState())
+	e := NewExecution(cfg)
 
-	action := &syncdomain.Action{
+	action := &ActionForTest{
 		Type:   syncdomain.ActionRemoteDelete,
 		Path:   "docs/report.txt",
 		ItemID: "remote-item-id",
@@ -208,7 +208,7 @@ func TestExecuteRemoteDelete_DoesNotUsePathConvergenceDelete(t *testing.T) {
 		},
 	}
 
-	outcome := e.ExecuteRemoteDelete(t.Context(), action)
+	outcome := e.ExecuteRemoteDelete(t.Context(), action.Work())
 	syncfixture.RequireOutcomeSuccess(t, &outcome)
 	assert.Empty(t, pathConvergence.deleteResolvedCalls)
 	assert.Empty(t, pathConvergence.permanentDeletePathCalls)
@@ -231,9 +231,9 @@ func TestExecuteRemoteDelete_NotFoundPreflightReturnsStalePreconditionAndDoesNot
 	}
 
 	cfg, _ := newTestExecutorConfig(t, items, &syncfixture.ExecutorMockDownloader{}, &syncfixture.ExecutorMockUploader{})
-	e := NewExecution(cfg, syncfixture.EmptySyncedState())
+	e := NewExecution(cfg)
 
-	action := &syncdomain.Action{
+	action := &ActionForTest{
 		Type:    syncdomain.ActionRemoteDelete,
 		Path:    "docs/report.txt",
 		ItemID:  "remote-item-id",
@@ -246,7 +246,7 @@ func TestExecuteRemoteDelete_NotFoundPreflightReturnsStalePreconditionAndDoesNot
 		},
 	}
 
-	outcome := e.ExecuteRemoteDelete(t.Context(), action)
+	outcome := e.ExecuteRemoteDelete(t.Context(), action.Work())
 	syncfixture.RequireOutcomeFailure(t, &outcome)
 	require.ErrorIs(t, outcome.Error, syncdomain.ErrActionPreconditionChanged)
 }
@@ -272,9 +272,9 @@ func TestExecuteRemoteDelete_ETagMismatchPreflightReturnsStalePreconditionAndDoe
 	}
 
 	cfg, _ := newTestExecutorConfig(t, items, &syncfixture.ExecutorMockDownloader{}, &syncfixture.ExecutorMockUploader{})
-	e := NewExecution(cfg, syncfixture.EmptySyncedState())
+	e := NewExecution(cfg)
 
-	action := &syncdomain.Action{
+	action := &ActionForTest{
 		Type:    syncdomain.ActionRemoteDelete,
 		Path:    "docs/report.txt",
 		ItemID:  "remote-item-id",
@@ -287,7 +287,7 @@ func TestExecuteRemoteDelete_ETagMismatchPreflightReturnsStalePreconditionAndDoe
 		},
 	}
 
-	outcome := e.ExecuteRemoteDelete(t.Context(), action)
+	outcome := e.ExecuteRemoteDelete(t.Context(), action.Work())
 	syncfixture.RequireOutcomeFailure(t, &outcome)
 	require.ErrorIs(t, outcome.Error, syncdomain.ErrActionPreconditionChanged)
 }
@@ -309,9 +309,9 @@ func TestExecuteRemoteDelete_TransientPreflightFailureIsOrdinaryFailure(t *testi
 	}
 
 	cfg, _ := newTestExecutorConfig(t, items, &syncfixture.ExecutorMockDownloader{}, &syncfixture.ExecutorMockUploader{})
-	e := NewExecution(cfg, syncfixture.EmptySyncedState())
+	e := NewExecution(cfg)
 
-	action := &syncdomain.Action{
+	action := &ActionForTest{
 		Type:    syncdomain.ActionRemoteDelete,
 		Path:    "docs/report.txt",
 		ItemID:  "remote-item-id",
@@ -324,7 +324,7 @@ func TestExecuteRemoteDelete_TransientPreflightFailureIsOrdinaryFailure(t *testi
 		},
 	}
 
-	outcome := e.ExecuteRemoteDelete(t.Context(), action)
+	outcome := e.ExecuteRemoteDelete(t.Context(), action.Work())
 	syncfixture.RequireOutcomeFailure(t, &outcome)
 	require.ErrorIs(t, outcome.Error, assert.AnError)
 	assert.NotErrorIs(t, outcome.Error, syncdomain.ErrActionPreconditionChanged)
@@ -339,8 +339,8 @@ func TestExecuteLocalDelete_SymlinkAliasDeletesOnlyLink(t *testing.T) {
 	require.NoError(t, os.WriteFile(targetPath, []byte("target"), 0o600))
 	require.NoError(t, os.Symlink(targetPath, filepath.Join(syncRoot, "link.txt")))
 
-	action := &syncdomain.Action{Type: syncdomain.ActionLocalDelete, Path: "link.txt", ItemID: "id-link"}
-	outcome := e.ExecuteLocalDelete(t.Context(), action)
+	action := &ActionForTest{Type: syncdomain.ActionLocalDelete, Path: "link.txt", ItemID: "id-link"}
+	outcome := e.ExecuteLocalDelete(t.Context(), action.Work())
 
 	syncfixture.RequireOutcomeSuccess(t, &outcome)
 	_, linkErr := os.Lstat(filepath.Join(syncRoot, "link.txt"))
@@ -357,8 +357,8 @@ func TestExecuteLocalDelete_BlocksDescendantUnderSymlinkedDirectory(t *testing.T
 	require.NoError(t, os.WriteFile(targetPath, []byte("target"), 0o600))
 	require.NoError(t, os.Symlink(targetDir, filepath.Join(syncRoot, "linkdir")))
 
-	action := &syncdomain.Action{Type: syncdomain.ActionLocalDelete, Path: "linkdir/child.txt", ItemID: "id-child"}
-	outcome := e.ExecuteLocalDelete(t.Context(), action)
+	action := &ActionForTest{Type: syncdomain.ActionLocalDelete, Path: "linkdir/child.txt", ItemID: "id-child"}
+	outcome := e.ExecuteLocalDelete(t.Context(), action.Work())
 
 	syncfixture.RequireOutcomeFailure(t, &outcome)
 	assert.Contains(t, outcome.Error.Error(), "linkdir is a symbolic link")
@@ -377,8 +377,8 @@ func TestDeleteLocalFolder_UnknownFile_Fails(t *testing.T) {
 	require.NoError(t, os.MkdirAll(dir, 0o700))
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "important.txt"), []byte("data"), 0o600))
 
-	action := &syncdomain.Action{Type: syncdomain.ActionLocalDelete, Path: "folder", ItemID: "id1"}
-	outcome := e.DeleteLocalFolder(t.Context(), action, "folder")
+	action := &ActionForTest{Type: syncdomain.ActionLocalDelete, Path: "folder", ItemID: "id1", Local: &syncdomain.LocalState{ItemType: syncdomain.ItemTypeFolder}}
+	outcome := e.DeleteLocalFolder(t.Context(), action.Work(), "folder")
 
 	syncfixture.RequireOutcomeFailure(t, &outcome)
 	assert.Contains(t, outcome.Error.Error(), "important.txt")
@@ -394,8 +394,8 @@ func TestDeleteLocalFolder_MixedDisposableAndUnknown_Fails(t *testing.T) {
 	require.NoError(t, os.WriteFile(filepath.Join(dir, ".DS_Store"), []byte{0}, 0o600))
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "realfile.doc"), []byte("content"), 0o600))
 
-	action := &syncdomain.Action{Type: syncdomain.ActionLocalDelete, Path: "folder", ItemID: "id1"}
-	outcome := e.DeleteLocalFolder(t.Context(), action, "folder")
+	action := &ActionForTest{Type: syncdomain.ActionLocalDelete, Path: "folder", ItemID: "id1", Local: &syncdomain.LocalState{ItemType: syncdomain.ItemTypeFolder}}
+	outcome := e.DeleteLocalFolder(t.Context(), action.Work(), "folder")
 
 	syncfixture.RequireOutcomeFailure(t, &outcome)
 	assert.Contains(t, outcome.Error.Error(), "realfile.doc")
@@ -422,8 +422,8 @@ func TestDeleteLocalFolder_GoesWithTheJunkInIt(t *testing.T) {
 				syncfixture.WriteExecTestFile(t, syncRoot, "folder/"+file, "junk")
 			}
 
-			action := &syncdomain.Action{Type: syncdomain.ActionLocalDelete, Path: "folder", ItemID: "id1"}
-			outcome := e.DeleteLocalFolder(t.Context(), action, "folder")
+			action := &ActionForTest{Type: syncdomain.ActionLocalDelete, Path: "folder", ItemID: "id1", Local: &syncdomain.LocalState{ItemType: syncdomain.ItemTypeFolder}}
+			outcome := e.DeleteLocalFolder(t.Context(), action.Work(), "folder")
 
 			syncfixture.RequireOutcomeSuccess(t, &outcome)
 			assert.NoDirExists(t, filepath.Join(syncRoot, "folder"))
@@ -444,8 +444,8 @@ func TestDeleteLocalFolder_DisposableDirWithNonDisposableChildIsKept(t *testing.
 	require.NoError(t, os.MkdirAll(macDir, 0o700))
 	require.NoError(t, os.WriteFile(filepath.Join(macDir, "important.txt"), []byte("data"), 0o600))
 
-	action := &syncdomain.Action{Type: syncdomain.ActionLocalDelete, Path: "folder", ItemID: "id1"}
-	outcome := e.DeleteLocalFolder(t.Context(), action, "folder")
+	action := &ActionForTest{Type: syncdomain.ActionLocalDelete, Path: "folder", ItemID: "id1", Local: &syncdomain.LocalState{ItemType: syncdomain.ItemTypeFolder}}
+	outcome := e.DeleteLocalFolder(t.Context(), action.Work(), "folder")
 
 	syncfixture.RequireOutcomeSuccess(t, &outcome)
 	assert.FileExists(t, filepath.Join(macDir, "important.txt"), "content inside an ignored folder is never deleted")
@@ -461,8 +461,8 @@ func TestDeleteLocalFolder_VisibleChildBlocksDelete(t *testing.T) {
 	require.NoError(t, os.MkdirAll(dir, 0o700))
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "important.txt"), []byte("data"), 0o600))
 
-	action := &syncdomain.Action{Type: syncdomain.ActionLocalDelete, Path: "folder", ItemID: "id1"}
-	outcome := e.DeleteLocalFolder(t.Context(), action, "folder")
+	action := &ActionForTest{Type: syncdomain.ActionLocalDelete, Path: "folder", ItemID: "id1", Local: &syncdomain.LocalState{ItemType: syncdomain.ItemTypeFolder}}
+	outcome := e.DeleteLocalFolder(t.Context(), action.Work(), "folder")
 
 	syncfixture.RequireOutcomeFailure(t, &outcome)
 	assert.Contains(t, outcome.Error.Error(), "important.txt")
@@ -494,8 +494,8 @@ func TestDeleteLocalFolder_EmptyDir_Succeeds(t *testing.T) {
 	dir := filepath.Join(syncRoot, "empty")
 	require.NoError(t, os.MkdirAll(dir, 0o700))
 
-	action := &syncdomain.Action{Type: syncdomain.ActionLocalDelete, Path: "empty", ItemID: "id1"}
-	outcome := e.DeleteLocalFolder(t.Context(), action, "empty")
+	action := &ActionForTest{Type: syncdomain.ActionLocalDelete, Path: "empty", ItemID: "id1", Local: &syncdomain.LocalState{ItemType: syncdomain.ItemTypeFolder}}
+	outcome := e.DeleteLocalFolder(t.Context(), action.Work(), "empty")
 
 	syncfixture.RequireOutcomeSuccess(t, &outcome)
 
@@ -518,7 +518,7 @@ func TestDeleteLocalFolder_JunkRemovalFailureIsNamedInTheError(t *testing.T) {
 	require.NoError(t, os.Chmod(macDir, 0o500))                      //nolint:gosec // a read-only folder makes junk removal fail
 	t.Cleanup(func() { assert.NoError(t, os.Chmod(macDir, 0o700)) }) //nolint:gosec // restores the folder's permissions
 
-	outcome := e.DeleteLocalFolder(t.Context(), &syncdomain.Action{Type: syncdomain.ActionLocalDelete, Path: "folder", ItemID: "id1"}, "folder")
+	outcome := e.DeleteLocalFolder(t.Context(), (&ActionForTest{Type: syncdomain.ActionLocalDelete, Path: "folder", ItemID: "id1", Local: &syncdomain.LocalState{ItemType: syncdomain.ItemTypeFolder}}).Work(), "folder")
 
 	syncfixture.RequireOutcomeFailure(t, &outcome)
 	assert.Contains(t, outcome.Error.Error(), "after failing to remove junk inside it")

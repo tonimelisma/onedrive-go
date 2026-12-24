@@ -167,16 +167,16 @@ func TestExecutor_Download_RecordsObservedLocalMtime(t *testing.T) {
 	}
 
 	cfg, syncRoot := newTestExecutorConfig(t, &syncfixture.ExecutorMockItemClient{}, dl, &syncfixture.ExecutorMockUploader{})
-	e := syncexec.NewExecution(cfg, syncfixture.EmptySyncedState())
+	e := syncexec.NewExecution(cfg)
 
 	// No remote mtime to apply: the file keeps the time it was written.
-	o := e.ExecuteDownload(t.Context(), &syncdomain.Action{
+	o := e.ExecuteDownload(t.Context(), (&syncexec.ActionForTest{
 		Type:    syncdomain.ActionDownload,
 		Path:    "observed.txt",
 		ItemID:  "item1",
 		DriveID: driveid.New(synctest.TestDriveID),
 		Remote:  &syncdomain.RemoteState{},
-	})
+	}).Work())
 	syncfixture.RequireOutcomeSuccess(t, &o)
 
 	// The outcome used to record the intended (here: no) time instead of
@@ -215,16 +215,16 @@ func TestExecutor_Download_KnownEmptyItemRejectsNonEmptyBody(t *testing.T) {
 	}
 
 	cfg, syncRoot := newTestExecutorConfig(t, &syncfixture.ExecutorMockItemClient{}, dl, &syncfixture.ExecutorMockUploader{})
-	e := syncexec.NewExecution(cfg, syncfixture.EmptySyncedState())
+	e := syncexec.NewExecution(cfg)
 
 	// remote_state holds a real size of 0 (not NULL) for this hashless item.
-	o := e.ExecuteDownload(t.Context(), &syncdomain.Action{
+	o := e.ExecuteDownload(t.Context(), (&syncexec.ActionForTest{
 		Type:    syncdomain.ActionDownload,
 		Path:    "empty.txt",
 		ItemID:  "item1",
 		DriveID: driveid.New(synctest.TestDriveID),
 		Remote:  &syncdomain.RemoteState{Size: 0, SizeKnown: true, Mtime: 1},
-	})
+	}).Work())
 
 	// A known size of 0 is not read as "unknown", which would accept any body.
 	syncfixture.RequireOutcomeFailure(t, &o)

@@ -255,7 +255,6 @@ func newEngineExecutorConfig(
 		Transfers:        transfers,
 		SyncTree:         syncTree,
 		DriveID:          cfg.DriveID,
-		RemoteRootItemID: cfg.RemoteRootItemID,
 		Logger:           cfg.Logger,
 		ContentFilter:    cfg.ContentFilter,
 		SyncRootIdentity: rootIdentity,

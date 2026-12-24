@@ -1,7 +1,6 @@
 package syncexec
 
 import (
-	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -45,12 +44,11 @@ type ItemClient interface {
 // NewExecutorConfig builds it whole and no run changes it, except
 // parentChecks, which guards itself and is reset for each plan.
 type ExecutorConfig struct {
-	items            ItemClient
-	syncTree         *synctree.Root
-	driveID          driveid.ID // mount remote drive context
-	remoteRootItemID string     // mounted remote root for mount-root engines; empty = drive root
-	logger           *slog.Logger
-	ignoreJunkFiles  bool
+	items           ItemClient
+	syncTree        *synctree.Root
+	driveID         driveid.ID // mount remote drive context
+	logger          *slog.Logger
+	ignoreJunkFiles bool
 	// contentFilter tells a folder delete which leftover children sync
 	// deliberately does not own.
 	contentFilter syncdomain.ContentFilter
@@ -86,28 +84,14 @@ type ExecutorConfig struct {
 	parentChecks *remoteParentChecks
 }
 
-// folderLookup finds what is known of a synced folder by its path.
-type folderLookup interface {
-	GetByPath(path string) (syncdomain.SyncedEntry, bool)
-}
-
-// executor executes individual actions against the Graph API and local
-// filesystem, producing Outcomes. Created per-action via NewExecution.
+// Executor runs single steps against the Graph API and the local filesystem,
+// producing outcomes. Created per step via NewExecution.
 // Thread-safe: its own state is per-call, and the one mutable member of the
 // shared ExecutorConfig, parentChecks, guards itself.
 type Executor struct {
 	*ExecutorConfig
-	synced folderLookup
-	// remotePath is where OneDrive has what the action's Path names here,
-	// empty when both sides name it the same.
-	remotePath string
 	// publishing is syncDownloadTarget.publishing.
 	publishing func(synctree.FileIdentity) error
-}
-
-// onOneDrive is the action's path as OneDrive names it.
-func (e *Executor) onOneDrive(action *syncdomain.Action) string {
-	return cmp.Or(e.remotePath, action.Path)
 }
 
 // ExecutorInputs is everything NewExecutorConfig builds an executor
@@ -120,10 +104,7 @@ type ExecutorInputs struct {
 	Transfers *driveops.TransferManager
 	SyncTree  *synctree.Root
 	DriveID   driveid.ID
-	// RemoteRootItemID is the mounted remote root of a mount-root engine;
-	// empty is the drive root.
-	RemoteRootItemID string
-	Logger           *slog.Logger
+	Logger    *slog.Logger
 	// ContentFilter tells a folder delete which leftover children sync
 	// deliberately does not own.
 	ContentFilter syncdomain.ContentFilterConfig
@@ -158,7 +139,6 @@ func NewExecutorConfig(in *ExecutorInputs) (*ExecutorConfig, error) {
 		transferMgr:      in.Transfers,
 		syncTree:         in.SyncTree,
 		driveID:          in.DriveID,
-		remoteRootItemID: in.RemoteRootItemID,
 		logger:           in.Logger,
 		ignoreJunkFiles:  in.ContentFilter.IgnoreJunkFiles,
 		contentFilter:    syncdomain.NewContentFilter(syncdomain.CloneContentFilterConfig(in.ContentFilter)),
@@ -235,8 +215,8 @@ func (cfg *ExecutorConfig) DropUploadSessions(ctx context.Context, relPaths []st
 // one relative path.
 const uploadPathSpellings = 3
 
-func (e *Executor) confirmRemotePathVisible(ctx context.Context, action *syncdomain.Action) {
-	pathConvergence, remotePath, ok := e.pathConvergenceForPath(e.onOneDrive(action))
+func (e *Executor) confirmRemotePathVisible(ctx context.Context, work *StepWork) {
+	pathConvergence, remotePath, ok := e.pathConvergenceForPath(work.onOneDrive())
 	if !ok {
 		return
 	}
@@ -245,7 +225,7 @@ func (e *Executor) confirmRemotePathVisible(ctx context.Context, action *syncdom
 	_, err := pathConvergence.WaitPathVisible(ctx, remotePath)
 	if err == nil {
 		e.logger.Debug("remote path visible after mutation",
-			slog.String("path", action.Path),
+			slog.String("path", work.Path),
 			slog.String("target_path", remotePath),
 			slog.Duration("waited", e.nowFunc().Sub(started)),
 		)
@@ -264,7 +244,7 @@ func (e *Executor) confirmRemotePathVisible(ctx context.Context, action *syncdom
 	// only delays when the new path is listable, and nothing is asked of
 	// the user.
 	e.logger.Debug(message,
-		slog.String("path", action.Path),
+		slog.String("path", work.Path),
 		slog.String("target_path", remotePath),
 		slog.Any("error", err),
 	)
@@ -287,8 +267,8 @@ func (e *Executor) pathConvergenceForPath(actionPath string) (driveops.PathConve
 // known parent path becomes readable through the shared convergence boundary.
 // This keeps sync from spending a freshly created parent item ID on child
 // create/upload routes before Graph has converged the parent path.
-func (e *Executor) waitRemoteParentVisible(ctx context.Context, action *syncdomain.Action) error {
-	parentPath := filepath.Dir(e.onOneDrive(action))
+func (e *Executor) waitRemoteParentVisible(ctx context.Context, work *StepWork) error {
+	parentPath := filepath.Dir(work.onOneDrive())
 	if parentPath == "." || parentPath == "" {
 		return nil
 	}
@@ -308,7 +288,7 @@ func (e *Executor) waitRemoteParentVisible(ctx context.Context, action *syncdoma
 		return fmt.Errorf("confirm parent folder %s is on OneDrive: %w", parentPath, err)
 	}
 	e.logger.Debug("parent folder visible on OneDrive",
-		slog.String("path", action.Path),
+		slog.String("path", work.Path),
 		slog.String("parent_path", remotePath),
 		slog.Duration("waited", e.nowFunc().Sub(started)),
 	)
@@ -317,22 +297,18 @@ func (e *Executor) waitRemoteParentVisible(ctx context.Context, action *syncdoma
 	return nil
 }
 
-// NewExecution creates an ephemeral Executor for a single action execution.
-// Synced state is used for parent ID resolution (thread-safe via locked accessors).
-func NewExecution(cfg *ExecutorConfig, bl folderLookup) *Executor {
-	return &Executor{
-		ExecutorConfig: cfg,
-		synced:         bl,
-	}
+// NewExecution creates an ephemeral Executor for a single step.
+func NewExecution(cfg *ExecutorConfig) *Executor {
+	return &Executor{ExecutorConfig: cfg}
 }
 
 // ExecuteFolderCreate dispatches to local or remote folder creation.
-func (e *Executor) ExecuteFolderCreate(ctx context.Context, action *syncdomain.Action) syncdomain.ActionOutcome {
-	if action.CreateSide == syncdomain.CreateLocal {
-		return e.createLocalFolder(action)
+func (e *Executor) ExecuteFolderCreate(ctx context.Context, work *StepWork) syncdomain.ActionOutcome {
+	if work.CreateSide == syncdomain.CreateLocal {
+		return e.createLocalFolder(work)
 	}
 
-	return e.createRemoteFolder(ctx, action)
+	return e.createRemoteFolder(ctx, work)
 }
 
 // createLocalFolder creates a directory on the local filesystem, and any
@@ -346,17 +322,17 @@ func (e *Executor) ExecuteFolderCreate(ctx context.Context, action *syncdomain.A
 // made between plan and dispatch in watch mode, an entry the plan never
 // saw), so the create is a stale
 // precondition and the path is planned again from what is there.
-func (e *Executor) createLocalFolder(action *syncdomain.Action) syncdomain.ActionOutcome {
+func (e *Executor) createLocalFolder(work *StepWork) syncdomain.ActionOutcome {
 	// The stored name inside its parents' spellings on disk (R-2.13.2):
 	// creating the stored spelling of an NFD-named parent would make a
 	// second, NFC-named parent beside it.
-	folder := e.syncTree.SpellingOfParent(action.Path)
+	folder := e.syncTree.SpellingOfParent(work.Path)
 	if err := e.validateLocalWritePath(folder, "create folder"); err != nil {
 		return e.failedOutcomeWithFailure(
-			action,
+			work,
 			syncdomain.ActionFolderCreate,
 			err,
-			action.Path,
+			work.Path,
 			syncdomain.PermissionCapabilityLocalWrite,
 		)
 	}
@@ -364,37 +340,37 @@ func (e *Executor) createLocalFolder(action *syncdomain.Action) syncdomain.Actio
 	folder, err := e.syncTree.MkdirExact(folder)
 	if errors.Is(err, synctree.ErrTargetExists) {
 		return e.failedOutcomeWithFailure(
-			action,
+			work,
 			syncdomain.ActionFolderCreate,
 			fmt.Errorf("%w: local folder %s is held by an entry the plan did not see: %w",
-				syncdomain.ErrActionPreconditionChanged, action.Path, err),
-			action.Path,
+				syncdomain.ErrActionPreconditionChanged, work.Path, err),
+			work.Path,
 			syncdomain.PermissionCapabilityLocalWrite,
 		)
 	}
 	if err != nil {
 		return e.failedOutcomeWithFailure(
-			action,
+			work,
 			syncdomain.ActionFolderCreate,
-			fmt.Errorf("creating local folder %s: %w", action.Path, normalizeSyncTreePathError(err)),
-			action.Path,
+			fmt.Errorf("creating local folder %s: %w", work.Path, normalizeSyncTreePathError(err)),
+			work.Path,
 			syncdomain.PermissionCapabilityLocalWrite,
 		)
 	}
 
 	// The remote folder's time, when one is known, as a download sets a file's.
-	if action.Remote != nil && syncdomain.StoredTimeIsSet(action.Remote.Mtime) {
-		mtime := syncdomain.RemoteModTime(action.Remote.Mtime)
+	if modified := work.there().Facts.ModTime; syncdomain.StoredTimeIsSet(modified) {
+		mtime := syncdomain.RemoteModTime(modified)
 		if err := e.syncTree.Chtimes(folder, mtime, mtime); err != nil {
 			// Debug: the folder exists; some filesystems (SMB, FUSE) refuse
 			// directory times, which would otherwise warn once per folder.
-			e.logger.Debug("failed to set folder mtime", slog.String("path", action.Path), slog.Any("error", err))
+			e.logger.Debug("failed to set folder mtime", slog.String("path", work.Path), slog.Any("error", err))
 		}
 	}
 
-	e.logger.Debug("created local folder", slog.String("path", action.Path))
+	e.logger.Debug("created local folder", slog.String("path", work.Path))
 
-	return e.folderOutcome(action, folder)
+	return e.folderOutcome(work, folder)
 }
 
 // adoptExistingRemoteFolder handles a 409 on a folder create, by what the
@@ -444,47 +420,47 @@ func (e *Executor) adoptExistingRemoteFolder(
 }
 
 // createRemoteFolder creates a folder on OneDrive. Its step is ready only once
-// the folder it goes into is made and recorded, so ResolveParentID finds it.
-func (e *Executor) createRemoteFolder(ctx context.Context, action *syncdomain.Action) syncdomain.ActionOutcome {
-	parentID, err := e.ResolveParentID(action.Path)
+// the folder it goes into is made and recorded.
+func (e *Executor) createRemoteFolder(ctx context.Context, work *StepWork) syncdomain.ActionOutcome {
+	parentID, err := work.newParentID()
 	if err != nil {
-		return e.failedOutcomeWithFailure(action, syncdomain.ActionFolderCreate, err, action.Path, syncdomain.PermissionCapabilityUnknown)
+		return e.failedOutcomeWithFailure(work, syncdomain.ActionFolderCreate, err, work.Path, syncdomain.PermissionCapabilityUnknown)
 	}
 
-	driveID := e.resolveDriveID(action)
-	if capability, parentErr := e.readyRemoteParent(ctx, driveID, parentID, action, "folder create"); parentErr != nil {
-		return e.failedOutcomeWithFailure(action, syncdomain.ActionFolderCreate, parentErr, action.Path, capability)
+	driveID := e.resolveDriveID(work)
+	if capability, parentErr := e.readyRemoteParent(ctx, driveID, parentID, work, "folder create"); parentErr != nil {
+		return e.failedOutcomeWithFailure(work, syncdomain.ActionFolderCreate, parentErr, work.Path, capability)
 	}
-	name := filepath.Base(action.Path)
+	name := filepath.Base(work.Path)
 
 	item, err := e.items.CreateFolder(ctx, driveID, parentID, name)
 	if errors.Is(err, graph.ErrConflict) {
 		item, err = e.adoptExistingRemoteFolder(ctx, driveID, parentID, name, err)
 	}
 	if gone := remoteCreateParentGone(err, "folder create", parentID); gone != nil {
-		return e.failedOutcomeWithFailure(action, syncdomain.ActionFolderCreate, gone, action.Path, syncdomain.PermissionCapabilityRemoteRead)
+		return e.failedOutcomeWithFailure(work, syncdomain.ActionFolderCreate, gone, work.Path, syncdomain.PermissionCapabilityRemoteRead)
 	}
 	if err != nil {
 		return e.failedOutcomeWithFailure(
-			action,
+			work,
 			syncdomain.ActionFolderCreate,
-			fmt.Errorf("creating remote folder %s: %w", action.Path, err),
-			action.Path,
+			fmt.Errorf("creating remote folder %s: %w", work.Path, err),
+			work.Path,
 			inferFailureCapabilityFromError(err, syncdomain.PermissionCapabilityUnknown, syncdomain.PermissionCapabilityRemoteWrite),
 		)
 	}
 
 	e.logger.Debug("created remote folder",
-		slog.String("path", action.Path),
+		slog.String("path", work.Path),
 		slog.String("item_id", item.ID),
 	)
 
-	e.confirmRemotePathVisible(ctx, action)
+	e.confirmRemotePathVisible(ctx, work)
 
 	return syncdomain.ActionOutcome{
 		Action:     syncdomain.ActionFolderCreate,
 		Success:    true,
-		Path:       action.Path,
+		Path:       work.Path,
 		DriveID:    driveID,
 		ItemID:     item.ID,
 		RemoteHash: item.QuickXorHash,
@@ -516,46 +492,10 @@ func normalizeSyncTreePathError(err error) error {
 	return err
 }
 
-// ResolveParentID is OneDrive's ID of the folder that holds relPath, "root" or
-// the mounted folder's ID for a top-level item. A folder without one is not on
-// OneDrive as the look saw it, so the action is superseded and the next look
-// decides again.
-func (e *Executor) ResolveParentID(relPath string) (string, error) {
-	parentDir := filepath.Dir(relPath)
-
-	// Top-level item: parent is root.
-	if parentDir == "." || parentDir == "" {
-		if e.remoteRootItemID != "" {
-			return e.remoteRootItemID, nil
-		}
-
-		return GraphRootID, nil
-	}
-
-	// Normalize to forward slashes for map lookups.
-	parentDir = filepath.ToSlash(parentDir)
-
-	// The engine makes a folder before what goes into it.
-	if entry, ok := e.synced.GetByPath(parentDir); ok {
-		return entry.ItemID, nil
-	}
-
-	return "", stalePreconditionError("parent folder %s has not been synced yet", parentDir)
-}
-
-// resolveDriveID returns the action's DriveID when present. Brand-new local
-// items can still arrive with a zero action DriveID, so inherit the parent
-// folder's synced drive before falling back to the executor's content drive.
-func (e *Executor) resolveDriveID(action *syncdomain.Action) driveid.ID {
-	if !action.DriveID.IsZero() {
-		return action.DriveID
-	}
-
-	parentDir := filepath.ToSlash(filepath.Dir(action.Path))
-	if parentDir != "." && parentDir != "" {
-		if entry, ok := e.synced.GetByPath(parentDir); ok && !entry.DriveID.IsZero() {
-			return entry.DriveID
-		}
+// resolveDriveID is the step's drive, the executor's when it names none.
+func (e *Executor) resolveDriveID(work *StepWork) driveid.ID {
+	if !work.DriveID.IsZero() {
+		return work.DriveID
 	}
 
 	return e.driveID

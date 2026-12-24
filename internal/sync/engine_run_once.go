@@ -375,11 +375,6 @@ func (e *Engine) runOnceDryRun(
 	}
 
 	e.emitPlannedActivity(runtime.Plan)
-	for i := range runtime.Plan.Actions {
-		action := &runtime.Plan.Actions[i]
-		e.logger.Debug("dry run: action planned, not run",
-			append(plannedActionLogFields(action), plannedActionReasonFields(action)...)...)
-	}
 
 	return e.completeDryRunReport(start, runtime.Report), nil
 }
