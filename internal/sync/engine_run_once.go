@@ -368,7 +368,7 @@ func (e *Engine) runOneShotLivePass(
 
 	plan := runtime.Plan
 	report := runtime.Report
-	planned := len(plan.Actions) // the run takes the actions out of the plan
+	planned := plan.Count() // the run takes the actions out of the plan
 
 	if planned == 0 {
 		return e.passWithoutActions(passStart, mode, opts, runtime), nil
@@ -436,7 +436,7 @@ func (r *oneShotRunner) executePreparedPlan(
 ) error {
 	plan := runtime.Plan
 	report := runtime.Report
-	planned := len(plan.Actions)
+	planned := plan.Count()
 	if planned == 0 {
 		return nil
 	}

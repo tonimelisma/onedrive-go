@@ -606,7 +606,7 @@ func (rt *watchRuntime) noteInstalledPlan(plan *syncdomain.ActionPlan) {
 		f.streak = 0
 	}
 	f.queued = false
-	f.pending = plan != nil && len(plan.Actions) > 0 && plan.FollowUp.Pending()
+	f.pending = plan != nil && plan.Count() > 0 && plan.FollowUp.Pending()
 	f.succeededAt = rt.results.succeeded
 	f.failedAt = rt.results.failed
 }

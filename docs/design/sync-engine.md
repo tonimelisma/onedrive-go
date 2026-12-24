@@ -897,8 +897,11 @@ production never sets it.
   left alone for this pass, and the next full rescan comes early as for an
   undecided orphan.
 - **The plan** (`forecastPlan`). The report, the dry run and the retry records
-  need a list of actions, so a second, identical decision is played through as
-  if every step succeeded. The actions that run come from the decision itself.
+  need to know what will run, so a second, identical decision is played through
+  as if every step succeeded. The plan counts the actions (`ActionPlan.Count`)
+  and lists only those of a dry run, and otherwise those with a retry in the
+  store or a streak of supersedes: a first sync has one for every file of the
+  drive. The actions that run come from the decision itself.
 - **Steps** (`stepWork`). `take` turns the steps that can run into scheduler
   actions, `mayRun` keeps back one whose item has a running step or whose path
   a running folder move or delete changes, and `done` gives the result back.

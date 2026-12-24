@@ -246,10 +246,11 @@ func (flow *engineFlow) buildPlanByItem(
 		return nil, err
 	}
 	// One decision at a time is in memory: each is as big as what changed.
-	plan, conflictCopies, leftOut, err := flow.forecastPlan(observation.items, policy, mode, opts)
+	forecast, err := flow.forecastPlan(ctx, observation.items, policy, mode, opts)
 	if err != nil {
 		return nil, err
 	}
+	plan := forecast.plan
 	if plan.DeferredByMode, err = flow.forecastDeferred(observation.items, policy, mode); err != nil {
 		return nil, err
 	}
@@ -274,33 +275,33 @@ func (flow *engineFlow) buildPlanByItem(
 	}
 	logDeleteSafetyHold(flow.deps.logger, plan.HeldDeletes)
 	duration := flow.deps.since(start)
-	flow.deps.perf.RecordPlan(len(plan.Actions), duration)
+	flow.deps.perf.RecordPlan(plan.Count(), duration)
 	flow.deps.logger.Debug("plan built",
 		slog.String("by", "item"),
 		slog.String("run_id", flow.runID),
 		slog.Int("items", len(observation.items.known.Items)),
 		slog.Int("settled", observation.items.known.Settled),
-		slog.Int("actions", len(plan.Actions)),
-		planCountsLogGroup(plan.Actions),
+		slog.Int("actions", plan.Count()),
+		countsLogGroup(forecast.counts),
 		slog.Int("held_deletes", len(plan.HeldDeletes)),
 		slog.Int("deferred_by_mode", plan.DeferredByMode.Total()),
 		slog.Duration("duration", duration),
 	)
-	counts := countActions(plan.Actions)
-	counts[syncdomain.ActionLocalMove] -= conflictCopies
-	counts[syncdomain.ActionConflictCopy] += conflictCopies
-	report := buildReportFromCounts(counts, plan.DeferredByMode, mode, opts)
+	forecast.counts[syncdomain.ActionLocalMove] -= forecast.conflictCopies
+	forecast.counts[syncdomain.ActionConflictCopy] += forecast.conflictCopies
+	report := buildReportFromCounts(forecast.counts, plan.DeferredByMode, mode, opts)
 	report.HeldLocalDeletes, report.HeldRemoteDeletes = countHeldDeletesBySide(plan.HeldDeletes)
 
 	covered := observation.items.covered
 	observation.items = nil // the steps have what they need of it
-	steps := newStepWork(syncdecide.OpenWork(decision, mode), flow, leftOut)
+	steps := newStepWork(syncdecide.OpenWork(decision, mode), flow, forecast.leftOut)
 	if mode == syncdomain.SyncUploadOnly {
 		steps.clashes = steps.nameClashes()
 	}
 
 	return &builtCurrentPlan{
-		Plan: plan, Report: report, PendingRemoteObservation: observation.pendingRemoteObservation, Steps: steps,
+		Plan: plan, Report: report, PendingRemoteObservation: observation.pendingRemoteObservation,
+		Steps: steps, Forecast: forecast,
 		Unread: plan.FollowUp.Unfinished > 0, Covered: covered,
 	}, nil
 }
@@ -311,15 +312,6 @@ func (flow *engineFlow) anyMayBeFound(lists ...[]syncdecide.Item) bool {
 	return slices.ContainsFunc(slices.Concat(lists...), func(x syncdecide.Item) bool {
 		return x.Sides[syncdecide.Here].Missed && (!x.Sides[syncdecide.Here].Hidden || flow.scanRaced)
 	})
-}
-
-func countActions(actions []syncdomain.Action) map[syncdomain.ActionType]int {
-	counts := map[syncdomain.ActionType]int{}
-	for i := range actions {
-		counts[actions[i].Type]++
-	}
-
-	return counts
 }
 
 // itemPolicy is what a decision needs besides the look.
@@ -757,26 +749,55 @@ func (r *stepRecords) RecordStep(ctx context.Context, work *syncexec.StepWork) e
 	return r.CommitStep(ctx, commit)
 }
 
-// forecastPlan lists the steps of a decision as they run when nothing goes
-// wrong, with what is held back, and how many of them make conflict copies: a
-// file or folder OneDrive does not have moves here only to get out of the way.
-// leftOut are the items a tree being released does not get.
+// planForecast is what the steps of a decision do if every one goes well.
+type planForecast struct {
+	// plan has what is held back and the number of actions. Of the actions it
+	// lists what a dry run shows, and otherwise those something is remembered
+	// about: a first sync has one for every file.
+	plan     *syncdomain.ActionPlan
+	counts   map[syncdomain.ActionType]int
+	progress Progress
+	// conflictCopies are the moves here that make one: a file or folder that
+	// OneDrive does not have moves only to get out of the way.
+	conflictCopies int
+	// leftOut are the items a tree being released does not get.
+	leftOut map[syncdecide.Key]bool
+}
+
+func (f *planForecast) add(action *syncdomain.Action, listed bool) {
+	f.counts[action.Type]++
+	f.progress.plan(action)
+	if !listed {
+		f.plan.Unlisted++
+
+		return
+	}
+	f.plan.Actions = append(f.plan.Actions, *action)
+	f.plan.Deps = append(f.plan.Deps, nil)
+}
+
 func (flow *engineFlow) forecastPlan(
-	look *itemLook, policy *syncdecide.Policy, mode syncdomain.SyncMode, opts RunOptions,
-) (plan *syncdomain.ActionPlan, conflictCopies int, leftOut map[syncdecide.Key]bool, err error) {
+	ctx context.Context, look *itemLook, policy *syncdecide.Policy, mode syncdomain.SyncMode, opts RunOptions,
+) (*planForecast, error) {
+	isListed, err := flow.rememberedActions(ctx, opts)
+	if err != nil {
+		return nil, err
+	}
 	decision, err := look.decide(policy)
 	if err != nil {
-		return nil, 0, nil, err
+		return nil, err
+	}
+	f := &planForecast{
+		plan: &syncdomain.ActionPlan{}, counts: map[syncdomain.ActionType]int{}, progress: Progress{Kind: ProgressPlanned},
 	}
 	if opts.ReleaseLocalTree {
-		leftOut = newToTree(&look.known, decision)
-		flow.deps.logger.Debug("plan of a tree being released leaves out items new to it", slog.Int("left_out", len(leftOut)))
+		f.leftOut = newToTree(&look.known, decision)
+		flow.deps.logger.Debug("plan of a tree being released leaves out items new to it", slog.Int("left_out", len(f.leftOut)))
 	}
-	s := newStepWork(syncdecide.OpenWork(decision, mode), flow, leftOut)
-	plan = &syncdomain.ActionPlan{}
+	s := newStepWork(syncdecide.OpenWork(decision, mode), flow, f.leftOut)
 	if mode == syncdomain.SyncUploadOnly {
 		for _, clash := range s.nameClashes() {
-			plan.Actions = append(plan.Actions, clash.Action)
+			f.add(&clash.Action, isListed(&clash.Action))
 		}
 	}
 	s.logRules(decision.Notes)
@@ -786,47 +807,69 @@ func (flow *engineFlow) forecastPlan(
 		if held.Side == syncdecide.Here {
 			side = syncdomain.DeleteSafetySideLocal
 		}
-		plan.HeldDeletes = append(plan.HeldDeletes, syncdomain.HeldDelete{
+		f.plan.HeldDeletes = append(f.plan.HeldDeletes, syncdomain.HeldDelete{
 			Path: sidePath(s, held.Side, x.Sides[held.Side].On()), Side: side, Reason: held.Reason, ItemType: x.Type,
 			ItemID: x.Sides[syncdecide.OneDrive].Facts.ID,
 		})
 	}
-	actions, err := s.forecast(func(step *syncdecide.Step) bool {
+	if err := s.forecast(func(step *syncdecide.Step, action *syncdomain.Action) {
 		if step.Kind == syncdecide.Move && step.Side == syncdecide.Here && step.Source.Presence != syncdecide.Has {
-			conflictCopies++
+			f.conflictCopies++
 		}
-
-		return true
-	})
-	if err != nil {
-		return nil, 0, nil, err
+		f.add(action, isListed(action))
+	}); err != nil {
+		return nil, err
 	}
-	plan.Actions = append(plan.Actions, actions...)
 	s.logLeft(mode)
-	plan.Deps = make([][]int, len(plan.Actions))
 
-	return plan, conflictCopies, leftOut, nil
+	return f, nil
 }
 
-// forecast carries the decision out as if every step went well, and returns
-// the operations of the steps that match.
-// An error stops the pass before any step runs.
-func (s *stepWork) forecast(match func(*syncdecide.Step) bool) (actions []syncdomain.Action, err error) {
+// rememberedActions tells the actions a plan lists: all of a dry run, and
+// otherwise those with a retry in the store or a streak of supersedes, which
+// end with the plan that no longer has them.
+func (flow *engineFlow) rememberedActions(ctx context.Context, opts RunOptions) (func(*syncdomain.Action) bool, error) {
+	if opts.DryRun {
+		return func(*syncdomain.Action) bool { return true }, nil
+	}
+	rows, err := flow.deps.store.ListRetryWork(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("sync: listing retry_work for the plan: %w", err)
+	}
+	retried := make(map[syncdomain.RetryWorkKey]bool, len(rows))
+	for i := range rows {
+		retried[rows[i].WorkKey()] = true
+	}
+
+	return func(action *syncdomain.Action) bool {
+		if retried[syncdomain.RetryWorkKeyForAction(action)] {
+			return true
+		}
+		if len(flow.supersedeStreaks) == 0 {
+			return false
+		}
+		_, streak := flow.supersedeStreaks[supersedeStreakKeyOf(action)]
+
+		return streak
+	}, nil
+}
+
+// forecast carries the decision out as if every step went well, and shows the
+// operation of each. An error stops the pass before any step runs.
+func (s *stepWork) forecast(show func(*syncdecide.Step, *syncdomain.Action)) error {
 	for steps := s.ready(); len(steps) > 0; steps = s.ready() {
 		for i := range steps {
 			if err := s.checkStep(&steps[i]); err != nil {
-				return nil, err
+				return err
 			}
 			work := &syncexec.StepWork{Step: steps[i]}
 			s.address(work)
-			if match(&work.Step) {
-				actions = append(actions, work.Action)
-			}
+			show(&work.Step, &work.Action)
 			s.Done(&work.Step, forecastResult(&work.Step))
 		}
 	}
 
-	return actions, nil
+	return nil
 }
 
 // itemLogLimit is how many items one record is written for each: what one run
@@ -921,11 +964,14 @@ func (flow *engineFlow) forecastDeferred(
 		return deferred, err
 	}
 	s := newStepWork(syncdecide.OpenWork(decision, syncdomain.SyncBidirectional), flow, nil)
-	actions, err := s.forecast(func(step *syncdecide.Step) bool { return step.Side == left })
-	if err != nil {
+	counts := map[syncdomain.ActionType]int{}
+	if err := s.forecast(func(step *syncdecide.Step, action *syncdomain.Action) {
+		if step.Side == left {
+			counts[action.Type]++
+		}
+	}); err != nil {
 		return deferred, err
 	}
-	counts := countActions(actions)
 	deferred = syncdomain.DeferredCounts{
 		FolderCreates: counts[syncdomain.ActionFolderCreate],
 		Moves:         counts[syncdomain.ActionLocalMove] + counts[syncdomain.ActionRemoteMove],

@@ -224,6 +224,10 @@ func (flow *engineFlow) recordSupersede(r *syncdomain.ActionCompletion) int {
 	return streak
 }
 
+func supersedeStreakKeyOf(action *syncdomain.Action) string {
+	return supersedeStreakKey(&syncdomain.ActionCompletion{ActionType: action.Type, OldPath: action.OldPath, Path: action.Path})
+}
+
 // pruneSupersedeStreaks forgets the streaks of actions a new plan no longer
 // contains, an empty plan included: a plan that dropped the action means its
 // supersedes were not consecutive, so it cannot be wedged.
@@ -234,7 +238,7 @@ func (flow *engineFlow) pruneSupersedeStreaks(plan *syncdomain.ActionPlan) {
 	planned := map[string]bool{}
 	for i := range plan.Actions {
 		action := &plan.Actions[i]
-		planned[supersedeStreakKey(&syncdomain.ActionCompletion{ActionType: action.Type, OldPath: action.OldPath, Path: action.Path})] = true
+		planned[supersedeStreakKeyOf(action)] = true
 	}
 	for key := range flow.supersedeStreaks {
 		if !planned[key] {

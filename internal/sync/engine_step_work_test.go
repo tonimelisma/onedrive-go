@@ -34,7 +34,7 @@ func TestForecast_RefusesAnItemOfAnUnknownType(t *testing.T) {
 	for itemType, wants := range map[syncdomain.ItemType]error{
 		syncdomain.ItemTypeFile: nil, syncdomain.ItemTypeFolder: nil, syncdomain.ItemType(99): errUnknownStep,
 	} {
-		_, err := openNewItem(t, itemType).forecast(func(*syncdecide.Step) bool { return true })
+		err := openNewItem(t, itemType).forecast(func(*syncdecide.Step, *syncdomain.Action) {})
 		require.ErrorIs(t, err, wants, "%s", itemType)
 		if wants != nil {
 			require.ErrorContains(t, err, "new.txt")

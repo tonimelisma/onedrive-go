@@ -91,17 +91,21 @@ func (d runtimeDeps) progress(p Progress) {
 func plannedProgress(plan *syncdomain.ActionPlan) Progress {
 	p := Progress{Kind: ProgressPlanned}
 	for i := range plan.Actions {
-		action := &plan.Actions[i]
-		//nolint:exhaustive // Only the two transfers have bytes to follow.
-		switch action.Type {
-		case syncdomain.ActionUpload:
-			p.Uploads++
-			p.UploadBytes += syncexec.PlannedTransferSize(action)
-		case syncdomain.ActionDownload:
-			p.Downloads++
-			p.DownloadBytes += syncexec.PlannedTransferSize(action)
-		}
+		p.plan(&plan.Actions[i])
 	}
 
 	return p
+}
+
+// plan counts a planned action.
+func (p *Progress) plan(action *syncdomain.Action) {
+	//nolint:exhaustive // Only the two transfers have bytes to follow.
+	switch action.Type {
+	case syncdomain.ActionUpload:
+		p.Uploads++
+		p.UploadBytes += syncexec.PlannedTransferSize(action)
+	case syncdomain.ActionDownload:
+		p.Downloads++
+		p.DownloadBytes += syncexec.PlannedTransferSize(action)
+	}
 }

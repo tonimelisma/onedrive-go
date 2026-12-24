@@ -147,6 +147,7 @@ func (a *Action) ThrottleTargetKey() string {
 type ActionPlan struct {
 	Actions        []Action       // flat list of all executable actions
 	Deps           [][]int        // Deps[i] = indices that action i depends on
+	Unlisted       int            // actions the plan counts and does not hold (a plan by item)
 	DeferredByMode DeferredCounts // planner-observed work suppressed by direction
 	// HeldDeletes are deletes the delete-safety hold kept out of Actions
 	// until the user confirms them (planner_delete_safety.go).
@@ -155,6 +156,9 @@ type ActionPlan struct {
 	// that pass has more to do even when every action here succeeds.
 	FollowUp PlanFollowUp
 }
+
+// Count is how many actions the plan has.
+func (p *ActionPlan) Count() int { return len(p.Actions) + p.Unlisted }
 
 // PlanFollowUp counts what a plan leaves for the pass after it (R-2.1.7).
 // Planning a move is deliberately conservative: anything that cannot be

@@ -165,9 +165,20 @@ type builtCurrentPlan struct {
 	PendingRemoteObservation *syncobserve.RemoteObservationBatch
 	// Steps carries out a decision by item; nil when the plan is by path.
 	Steps *stepWork
+	// Forecast is what Steps do if all goes well.
+	Forecast *planForecast
 	// Unread and Covered are as in itemLook: a watch looks again by itself, and
 	// a one-shot run makes another pass for what was covered.
 	Unread, Covered bool
+}
+
+// progress is what the plan transfers.
+func (b *builtCurrentPlan) progress() Progress {
+	if b.Steps != nil {
+		return b.Forecast.progress
+	}
+
+	return plannedProgress(b.Plan)
 }
 
 type runtimePlan struct {
@@ -642,7 +653,7 @@ func (flow *engineFlow) reconcileRuntimeStateStage(
 		slog.Int("held_deletes", len(build.Plan.HeldDeletes)),
 	)
 	// Said here, not where the plan starts: one with no actions never does.
-	flow.deps.progress(plannedProgress(build.Plan))
+	flow.deps.progress(build.progress())
 
 	return &runtimePlan{
 		builtCurrentPlan: *build,

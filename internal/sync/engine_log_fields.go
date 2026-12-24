@@ -118,7 +118,10 @@ func plannedActionReasonFields(action *syncdomain.Action) []any {
 // planCountsLogGroup is a plan's actions by type, a type it has none of left
 // out.
 func planCountsLogGroup(actions []syncdomain.Action) slog.Attr {
-	counts := syncplan.CountByType(actions)
+	return countsLogGroup(syncplan.CountByType(actions))
+}
+
+func countsLogGroup(counts map[syncdomain.ActionType]int) slog.Attr {
 	types := make([]syncdomain.ActionType, 0, len(counts))
 	for actionType := range counts {
 		types = append(types, actionType)

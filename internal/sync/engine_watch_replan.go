@@ -58,7 +58,7 @@ func (rt *watchRuntime) runSteadyStateReplan(
 	rt.upkeep.afterReplan(ctx)
 
 	installStart := rt.deps.now()
-	planned := len(runtime.Plan.Actions) // the install takes the actions out of the plan
+	planned := runtime.Plan.Count() // the install takes the actions out of the plan
 	rt.noteInstalledPlan(runtime.Plan)
 	dispatch, _, err := rt.startRuntimeStage(ctx, runtime, p.bl)
 	rt.recordReplanWorkerIdle(perf.ReplanIdlePhaseRuntimeInstall, installStart, rt.totalWorkers())

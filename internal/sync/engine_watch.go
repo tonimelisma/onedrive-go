@@ -302,7 +302,7 @@ func (rt *watchRuntime) bootstrapSync(ctx context.Context, mode syncdomain.SyncM
 	if _, publishErr := rt.shortcuts.publishChildWork(ctx); publishErr != nil {
 		return publishErr
 	}
-	if len(runtime.Plan.Actions) == 0 {
+	if runtime.Plan.Count() == 0 {
 		return rt.finishBootstrapWithoutActions(ctx, runtime.PendingRemoteObservation, start)
 	}
 

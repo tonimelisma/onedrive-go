@@ -340,3 +340,20 @@ func recordCreate(ctx context.Context, store *syncstore.SyncStore, pending *sync
 		return store.RecordPendingCreate(ctx, pending)
 	}
 }
+
+// plannedActions are the actions of a plan, which one by item counts and has
+// in its steps. It uses the steps up.
+func plannedActions(t *testing.T, runtime *runtimePlan) []syncdomain.Action {
+	t.Helper()
+
+	if runtime.Steps == nil {
+		return runtime.Plan.Actions
+	}
+	var actions []syncdomain.Action
+	require.NoError(t, runtime.Steps.forecast(func(_ *syncdecide.Step, action *syncdomain.Action) {
+		actions = append(actions, *action)
+	}))
+	require.Len(t, actions, runtime.Plan.Count())
+
+	return actions
+}
