@@ -85,9 +85,11 @@ out.
    for deleted, so that one folder that stays unreadable does not keep every
    delete back (`TestRecognize_WhatWentOutOfSightIsNotGone`). Hence what the
    user moves into a folder that was unreadable already goes to OneDrive's
-   recycle bin one look later, and stays here. A file moved into an ignored
-   folder is not out of sight: it has left what is synced, so OneDrive's copy
-   goes to the recycle bin and the file stays here
+   recycle bin one look later, and stays here: the scan cannot tell it from a
+   deleted file, OneDrive's copy can be restored, and an ignored folder does the
+   same. A file moved into an ignored folder is not out of sight: it has left
+   what is synced, so OneDrive's copy goes to the recycle bin and the file stays
+   here
    (`TestByItem_WhatMovedIntoAnIgnoredFolderStaysHere`).
 4. **An old answer does not count.** A listing is asked about where it is no
    evidence: an item it lacks, one it shows otherwise than sync left it since the
@@ -98,6 +100,18 @@ out.
    with what changed (`TestByItem_AWatchDoesNotAskAboutEverythingItWrote`). A
    folder's answer comes before the questions about what is in it: of a deleted
    folder only the top is read (`TestRecognize_ADeletedFolderCostsOneRead`).
+   A direct answer that an item is gone is believed at once, also shortly after
+   sync wrote the item: it comes from the item itself and not from the listing,
+   and the user's delete a moment after a sync must go through.
+   A listing is behind by up to two minutes, so one that a new store began with
+   may still show what was deleted before. Until a decision was made from one
+   that shows OneDrive as it was after the store began (`Known.New`), an item
+   that goes missing there is only taken for deleted if sync itself wrote or
+   fetched it. Otherwise OneDrive counts as never having had it, and what is here
+   goes up again: a new store has no evidence of a delete (R-2.5.9,
+   `TestDecide_ADeleteFromBeforeTheStoreIsNoDelete`). So what the user deletes
+   on OneDrive between a first run over files both sides had and the second run
+   comes back once.
 5. **A temporary name is one that sync wrote down** (`Held.Aside`, a begun
    `SetAside`), and never a place. The name itself proves nothing: a file of the
    user's named like one is an ordinary file. After a lost store, so is one that
@@ -175,7 +189,10 @@ A one-way run runs no step on the side it does not change. An upload-only run
 therefore leaves a conflict as it found it: the copy cannot be renamed here, and
 a make waits for that. When OneDrive has the name in another spelling, which no
 later run in that direction changes, the engine reports the create as failed
-with both names (`stepWork.nameClashes`, R-5.6.14).
+with both names (`stepWork.nameClashes`, R-5.6.14). A synced item renamed here
+onto such a name gets the conflict name on OneDrive, because two items there
+cannot have the one name and the other has it. The rename to the conflict name
+here waits for a run that may change this side.
 
 What is done leaves memory. A first sync has an item for every file of the
 drive, so `OpenWork` lets go of the look, and when no item goes away the work
@@ -217,6 +234,8 @@ when:
 - sync had moved it on one side and had not got to the other;
 - sync died before it recorded what it had done;
 - the store was lost before the change was carried over;
+- the store was new and the user deleted on OneDrive what both sides had before
+  it (Recognize 4);
 - it was moved on a disk that tells no file identities.
 
 Equal content put back is the same content (ADR 0004): a file deleted and made

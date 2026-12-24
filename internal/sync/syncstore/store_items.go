@@ -31,8 +31,9 @@ const itemSchemaSQL = `
 DROP TABLE baseline;
 DROP TABLE remote_state;
 
--- When the store began to remember: one row.
-CREATE TABLE remembering (since INTEGER NOT NULL);
+-- One row: when the store began to remember, and whether it still has to see
+-- a listing that shows OneDrive as it was after that (NoteListing).
+CREATE TABLE remembering (since INTEGER NOT NULL, is_new INTEGER NOT NULL DEFAULT 1 CHECK(is_new IN (0, 1)));
 
 -- What could not be read here at the last look.
 CREATE TABLE out_of_sight (path TEXT NOT NULL PRIMARY KEY);
@@ -200,7 +201,7 @@ func createItemSchema(ctx context.Context, db *sql.DB, now time.Time) (err error
 	if _, err = tx.ExecContext(ctx, sqlEnsureStoreMetadataRow, itemStoreGeneration); err != nil {
 		return fmt.Errorf("syncstore: mark the store by item: %w", err)
 	}
-	if _, err = tx.ExecContext(ctx, `INSERT INTO remembering VALUES (?)`, syncdomain.StoredTimeNano(now)); err != nil {
+	if _, err = tx.ExecContext(ctx, `INSERT INTO remembering (since) VALUES (?)`, syncdomain.StoredTimeNano(now)); err != nil {
 		return fmt.Errorf("syncstore: date the store by item: %w", err)
 	}
 	if err = tx.Commit(); err != nil {
@@ -324,6 +325,28 @@ func (s *SyncStore) SaveDecision(ctx context.Context, d *syncdecide.Decision) (e
 	s.forgetCachedBaseline()
 	s.logger.Debug("decision saved", slog.Int("items", len(d.Items)), slog.Int("removed", len(d.Removed)),
 		slog.Int("out_of_sight", len(hidden)))
+
+	return nil
+}
+
+// sqlNoteListing does nothing while the listing lacks an item that OneDrive is
+// remembered to have: that one is still to be decided on.
+const sqlNoteListing = `UPDATE remembering SET is_new = 0
+	WHERE is_new = 1 AND since <= ? AND NOT EXISTS (
+		SELECT 1 FROM items WHERE r_presence = 1 AND r_id NOT IN (SELECT item_id FROM remote_tree))`
+
+// NoteListing records that all a listing of OneDrive begun at began had is
+// decided on. Listings are behind by up to listingLag, so the first ones of a
+// new store may show what was deleted before it began. Once one that is new
+// enough was seen, an item that goes missing was deleted since then
+// (syncdecide.Known.New).
+func (s *SyncStore) NoteListing(ctx context.Context, began int64) error {
+	if !s.ByItem() {
+		return nil
+	}
+	if _, err := s.db.ExecContext(ctx, sqlNoteListing, began-int64(listingLag)); err != nil {
+		return fmt.Errorf("syncstore: noting how new OneDrive's listing is: %w", err)
+	}
 
 	return nil
 }

@@ -840,7 +840,7 @@ func TestStoreByItem_EverySchemaChangeRaisesTheGeneration(t *testing.T) {
 	t.Parallel()
 
 	assert.Equal(t, 35, itemStoreGeneration)
-	assert.Equal(t, "80d10e74c03d981e192eb64528f27edc238e96143c566e2930affb53aa9975f3", schemaFingerprint(canonicalSchemaSQL+itemSchemaSQL))
+	assert.Equal(t, "aecbf773526c9fa8534dd205d2a1181d96b38a001eeda10293f29370c8fa4088", schemaFingerprint(canonicalSchemaSQL+itemSchemaSQL))
 }
 
 // Validates: R-2.10.33, R-5.6.13
@@ -873,6 +873,36 @@ func TestStoreByItem_ARetryRowFollowsItsItem(t *testing.T) {
 	require.Len(t, rows, 2)
 	assert.Equal(t, key(3, "c"), rows[0].WorkKey())
 	assert.Equal(t, key(1, "e"), rows[1].WorkKey())
+}
+
+// Validates: R-2.5.9
+//
+// A store stays new until a listing shows OneDrive as it was after the store
+// began, and lacks nothing that is remembered to be there.
+func TestStoreByItem_IsNewUntilAListingShowsWhatItRemembers(t *testing.T) {
+	t.Parallel()
+
+	d, ctx := newItemDrive(t, 1), t.Context()
+	isNew := func() bool {
+		known, _, err := d.ReadLook(ctx, &LookOptions{})
+		require.NoError(t, err)
+
+		return known.New
+	}
+	item := syncdecide.Item{Key: 7, Type: syncdomain.ItemTypeFile}
+	item.Sides[syncdecide.OneDrive] = syncdecide.Held{Presence: syncdecide.Has, Place: syncdecide.Place{Name: "f"}, Version: 1, Facts: syncdecide.Facts{ID: "f"}}
+	require.NoError(t, d.SaveDecision(ctx, &syncdecide.Decision{Items: []*syncdecide.Item{&item}}))
+	began := itemTestStart().UnixNano()
+
+	require.NoError(t, d.NoteListing(ctx, began+int64(listingLag)))
+	assert.True(t, isNew(), "the listing lacks the item")
+	require.NoError(t, d.CommitObservation(ctx, []syncdomain.ObservedItem{{
+		ItemID: "f", Path: "f", ItemType: syncdomain.ItemTypeFile, DriveID: driveid.New("d"),
+	}}, "", driveid.New("d")))
+	require.NoError(t, d.NoteListing(ctx, began+int64(listingLag)-1))
+	assert.True(t, isNew(), "the listing may be from before")
+	require.NoError(t, d.NoteListing(ctx, began+int64(listingLag)))
+	assert.False(t, isNew())
 }
 
 // Validates: R-6.2.17

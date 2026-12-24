@@ -21,6 +21,10 @@ type modelSync struct {
 	next  Key
 	since int64           // when the store began
 	dark  map[string]bool // what could not be read at the last look
+	// lag is how far a listing can be behind OneDrive, and isNew says that no
+	// decision was made yet from one that is newer than the store all the same.
+	lag   int64
+	isNew bool
 	// darkWhenSeen are the folders that could not be read at the last look
 	// that saw an item here, or the first that missed it.
 	darkWhenSeen map[int]map[string]bool
@@ -112,11 +116,11 @@ func modelNow() time.Time { return time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC) }
 
 // loseStore has a new store take over.
 func (m *modelSync) loseStore() {
-	m.store, m.next, m.since = modelStore{}, 1, m.w.clock+1
+	m.store, m.next, m.since, m.isNew = modelStore{}, 1, m.w.clock+1, true
 }
 
 func (m *modelSync) known() Known {
-	k := Known{NextKey: m.next, Since: m.since}
+	k := Known{NextKey: m.next, Since: m.since - m.lag, New: m.isNew}
 	for _, key := range slices.Sorted(maps.Keys(m.store)) {
 		k.Items = append(k.Items, m.store.item(key))
 	}
@@ -189,6 +193,7 @@ func (m *modelSync) decide() error {
 	for _, key := range d.Removed {
 		delete(m.store, key)
 	}
+	m.isNew = m.isNew && d.seen.began < m.since
 	m.next, m.decision, m.dark = d.nextKey(), d, maps.Clone(m.w.sides[Here].dark)
 	m.work = openWork(d, m.mode)
 	for _, note := range d.Notes {

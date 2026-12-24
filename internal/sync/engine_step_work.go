@@ -263,6 +263,11 @@ func (flow *engineFlow) buildPlanByItem(
 			return nil, fmt.Errorf("sync: saving a decision: %w", err)
 		}
 		flow.scanJustRaced = false
+		if observation.items.known.New {
+			if err = flow.deps.store.NoteListing(ctx, flow.remoteBegan); err != nil {
+				return nil, fmt.Errorf("sync: saving a decision: %w", err)
+			}
+		}
 		if len(approved) > 0 {
 			if err = flow.deps.store.ClearDeleteLedger(ctx, heldDeleteSides(approved)); err != nil {
 				return nil, fmt.Errorf("sync: clearing the confirmed sides of the delete ledger: %w", err)

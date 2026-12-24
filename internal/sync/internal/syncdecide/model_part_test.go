@@ -196,7 +196,7 @@ func (p *part) withParents(key Key) {
 }
 
 func (p *part) cut(without omission) (Known, *Look) {
-	known, look := Known{NextKey: p.known.NextKey, Since: p.known.Since, SettledIn: map[Key]int{}}, &Look{}
+	known, look := Known{NextKey: p.known.NextKey, Since: p.known.Since, New: p.known.New, SettledIn: map[Key]int{}}, &Look{}
 	for i := range p.known.Items {
 		x := &p.known.Items[i]
 		if p.in[x.Key] {

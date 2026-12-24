@@ -544,7 +544,8 @@ func (l *lookReader) pathOf(side syncdecide.Side, key syncdecide.Key) (string, b
 
 // count fills in how much was left out, and since when anything is known.
 func (l *lookReader) count(ctx context.Context) error {
-	if err := l.tx.QueryRowContext(ctx, `SELECT since - ? FROM remembering`, int64(listingLag)).Scan(&l.known.Since); err != nil {
+	if err := l.tx.QueryRowContext(ctx, `SELECT since - ?, is_new FROM remembering`, int64(listingLag)).
+		Scan(&l.known.Since, &l.known.New); err != nil {
 		return fmt.Errorf("syncstore: reading when the store began: %w", err)
 	}
 	if err := l.tx.QueryRowContext(ctx, `SELECT COALESCE(MAX(seq), 0) + 1 FROM sqlite_sequence WHERE name = 'items'`).

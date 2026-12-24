@@ -251,8 +251,15 @@ func (s *SyncStore) SeedItemForTest(ctx context.Context, outcome *syncdomain.Bas
 		SizeUnknown: !outcome.RemoteSizeKnown, ModTime: outcome.RemoteMtime,
 	}
 	defer s.forgetCachedBaseline()
+	if err := saveItemTx(ctx, s.db, &item); err != nil {
+		return err
+	}
+	// What is synced was synced by a store that is not new.
+	if _, err := s.db.ExecContext(ctx, `UPDATE remembering SET is_new = 0`); err != nil {
+		return fmt.Errorf("seeding a store that is not new: %w", err)
+	}
 
-	return saveItemTx(ctx, s.db, &item)
+	return nil
 }
 
 // seedPlace is a free key and the place of path among the seeded items.

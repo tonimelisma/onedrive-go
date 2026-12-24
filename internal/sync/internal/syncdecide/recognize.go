@@ -57,6 +57,9 @@ type Known struct {
 	Items []Item
 	// Since is when remembering began. A listing from before is no evidence.
 	Since int64
+	// New says that no decision was made yet from a listing that shows
+	// OneDrive as it was after remembering began.
+	New bool
 	// NextKey is above every key ever used.
 	NextKey Key
 	// Settled counts the settled items left out, and SettledIn how many
@@ -127,20 +130,6 @@ func (s *Seen) add(item *Item) *row {
 	return r
 }
 
-// checkReferences refuses items that name a folder which was not passed: it
-// would count as one that nobody has.
-func (s *Seen) checkReferences() error {
-	for _, x := range s.rows {
-		for _, folder := range x.folders() {
-			if up := s.by[folder]; folder != Root && (up == nil || up.isFile()) {
-				return fmt.Errorf("item %d names the folder %d: %w", x.Key, folder, ErrPart)
-			}
-		}
-	}
-
-	return nil
-}
-
 // node is one entry of a look with the item it was matched with.
 type node struct {
 	*Entry
@@ -194,8 +183,12 @@ func Recognize(known Known, look *Look) (*Seen, []Read, error) {
 		s.rows[i], s.by[rows[i].Key] = &rows[i], &rows[i]
 	}
 	slices.SortFunc(s.rows, func(a, b *row) int { return cmp.Compare(a.Key, b.Key) })
-	if err := s.checkReferences(); err != nil {
-		return nil, nil, err
+	for _, x := range s.rows {
+		for _, folder := range x.folders() { // one that was not passed would count as one that nobody has
+			if up := s.by[folder]; folder != Root && (up == nil || up.isFile()) {
+				return nil, nil, fmt.Errorf("item %d names the folder %d: %w", x.Key, folder, ErrPart)
+			}
+		}
 	}
 	there := newReading(s, OneDrive, &look[OneDrive])
 	if reads := there.believe(); len(reads) > 0 {
@@ -502,14 +495,28 @@ func (r *reading) takeInAbsence(x *row) {
 		}
 	case begun != nil && begun.Kind == Delete && x.Sides[r.side.Other()].Presence != Has:
 		*held = Held{Facts: Facts{ID: held.Facts.ID}, Wrote: begun.At}
-	case held.Presence == Has && r.Hides && (r.HidesMore || held.Hidden || !held.Missed):
+	case r.mayBeHidden(held):
 		held.Missed, held.Hidden, x.frozen = true, held.Hidden || r.HidesMore, true
 
 		return
+	case r.mayBeFromBefore(x):
+		*held, x.Agreed = Held{}, nil
 	default:
 		held.Presence, held.Missed, held.Hidden = Gone, false, false
 	}
 	held.Begun = nil
+}
+
+// mayBeHidden reports whether what is missing may be in a part that could not
+// be read.
+func (r *reading) mayBeHidden(held *Held) bool {
+	return held.Presence == Has && r.Hides && (r.HidesMore || held.Hidden || !held.Missed)
+}
+
+// mayBeFromBefore reports whether OneDrive may have lost x before remembering
+// began: only a listing says that it had it, and that one may have been late.
+func (r *reading) mayBeFromBefore(x *row) bool {
+	return r.side == OneDrive && r.known.New && x.Sides[OneDrive].Wrote == 0 && x.Sides[Here].Wrote == 0
 }
 
 // unseen reports whether the folder the side last held the item in, or one

@@ -1274,6 +1274,10 @@ reset guidance (R-2.5.5). An empty database gets all of it in one transaction.
   its items by a minute, so what sync did up to `listingLag` before it
   began is read directly. A create that neither it nor the direct read shows
   counts as not landed once the listing began after the request ended.
+  `remembering` has the time the store began and whether it is still new. It is
+  until `NoteListing` is told of a listing that began at least `listingLag`
+  later and lacks nothing the store has on OneDrive: the one a decision was just
+  made from, or a poll of the watch that brought nothing.
   What comes back grows with the changes, not with the drive, except on a
   first sync, where everything is a change.
 - **A disk with another device number** (`renumberDeviceTx`). A scan that finds

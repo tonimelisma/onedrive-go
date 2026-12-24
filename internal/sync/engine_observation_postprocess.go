@@ -125,8 +125,14 @@ func (rt *watchRuntime) handleRemoteObservationBatch(
 ) error {
 	if batch.PollOnly {
 		// A poll that returned no items: nothing to commit and nothing to
-		// replan, only the time it began, which may settle create intents.
+		// replan, only the time it began, which may settle create intents and
+		// shows a new store that OneDrive has what it took in.
 		rt.notePoll(batch.PollStartedAt)
+		if err := rt.deps.store.NoteListing(ctx, rt.remoteBegan); err != nil {
+			batch.FinishApplied(err)
+
+			return fmt.Errorf("sync: noting a poll: %w", err)
+		}
 		rt.dropGoneCreateIntentsAfterPoll(ctx, batch.PollStartedAt)
 		batch.FinishApplied(nil)
 		return nil

@@ -34,6 +34,31 @@ func TestDecide_ARebuiltStoreThatReadAnOldListingDeletesNothing(t *testing.T) {
 	}
 }
 
+// Validates: R-2.5.9
+//
+// OneDrive's listing is behind its items. Something was deleted there, the store
+// was lost, and the first listing of the new one still shows it. The next shows
+// it gone, which is no delete of what sync remembers: it is from before.
+func TestDecide_ADeleteFromBeforeTheStoreIsNoDelete(t *testing.T) {
+	t.Parallel()
+
+	for seed := range int64(caseSeeds) {
+		p := newPlay(t, seed, "d/a d/b x")
+		late := p.w.sides[OneDrive].list()
+		p.step("onedrive: rm d/a; rm x")
+		p.loseStore(&late)
+		late.Began = p.sync.since // begun after the store, and behind by the lag
+		p.sync.lag, late.Lag = 1, 1
+		p.syncOnce()
+		p.settle()
+		p.requireEnd("d/a d/b x", "")
+
+		p.step("onedrive: rm d/a")
+		p.settle()
+		p.requireEnd("d/b x", "")
+	}
+}
+
 // What a new store took in is known: the next delete is the user's.
 func TestDecide_ARebuiltStoreDeletesAfterItsFirstLook(t *testing.T) {
 	t.Parallel()

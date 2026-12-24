@@ -16,7 +16,9 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/graph"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncdecide"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
+	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncobserve"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
+	"github.com/tonimelisma/onedrive-go/internal/sync/syncstore"
 	"github.com/tonimelisma/onedrive-go/internal/synctest"
 )
 
@@ -223,4 +225,58 @@ func TestByItem_AReleaseCutByACrashEndsInTheNextRun(t *testing.T) {
 	}
 	assert.Empty(t, releaseRootEntries(t, recovered.syncRoot))
 	assert.Empty(t, recovered.remote.deletes)
+}
+
+// Validates: R-2.5.9
+//
+// OneDrive's listing is behind its items. Its first answer to a new store still
+// shows a file that was deleted before the store began, and the next shows it
+// gone. The file here is the user's and goes up again. Once a listing has shown
+// OneDrive as it was after the store began, a missing file was deleted.
+func TestByItem_ANewStoreTakesNoDeleteFromBeforeIt(t *testing.T) {
+	t.Parallel()
+
+	remote := newEvidenceRemote()
+	remote.addFile(t, "item-a", "root", "a", "a\n")
+	remote.addFile(t, "item-b", "root", "b", "b\n")
+	remote.addFile(t, "item-c", "root", "c", "c\n")
+	eng, root := newTestEngine(t, remote.client(t))
+	clock := syncfixture.NewManualClock(time.Now())
+	installManualClockForTestEngine(eng, clock)
+	syncfixture.WriteLocalFile(t, root, "a", "a\n")
+	syncfixture.WriteLocalFile(t, root, "b", "b\n")
+	runScenarioPass(t, eng)
+	remote.deleteRemotely("item-a")
+	remote.deleteRemotely("item-c") // sync fetched it, so it was there
+
+	runScenarioPass(t, eng)
+	runScenarioPass(t, eng)
+	assert.FileExists(t, filepath.Join(root, "a"))
+	assert.Equal(t, "a\n", remote.tree()["a"], "it went up again")
+	assert.NoFileExists(t, filepath.Join(root, "c"))
+
+	clock.Advance(time.Hour)
+	runScenarioPass(t, eng)
+	remote.deleteRemotely("item-b")
+	runScenarioPass(t, eng)
+	assert.NoFileExists(t, filepath.Join(root, "b"), "now it is known to have been there")
+}
+
+// Validates: R-2.5.9
+//
+// In a watch the polls that bring nothing are what shows that OneDrive still
+// has everything.
+func TestByItem_APollThatBringsNothingEndsANewStore(t *testing.T) {
+	t.Parallel()
+
+	eng := newSingleOwnerEngineWith(t, carryOutByItem)
+	rt := testWatchRuntime(t, eng)
+	for _, after := range []time.Duration{0, time.Hour} {
+		require.NoError(t, rt.handleRemoteObservationBatch(t.Context(), &syncobserve.RemoteObservationBatch{
+			PollOnly: true, PollStartedAt: time.Now().Add(after),
+		}))
+		known, _, err := eng.baseline.ReadLook(t.Context(), &syncstore.LookOptions{})
+		require.NoError(t, err)
+		assert.Equal(t, after == 0, known.New)
+	}
 }
