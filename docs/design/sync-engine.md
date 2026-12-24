@@ -2054,8 +2054,11 @@ minutes against one announced activation. Two rules fix both halves:
   success and releases nothing, and a member whose scope was removed while
   it ran is handled as an ordinary completion (its 429 starts a new episode).
   One-shot's dispatch channel is unbuffered like watch's, so admitted work
-  stays engine-owned until a worker takes it; with a plan-sized buffer there
-  was nothing to take back. Both loops apply finished outcomes before handing
+  stays engine-owned until a worker takes it. The completions channel of a one-shot pass holds
+  one completion for each worker and one more (`completionBuffer`), the most
+  that can wait at once, and the plan's actions move into the dependency graph
+  (`registerPlanActions`), which lets go of each as it completes, so what a
+  running pass holds shrinks with the work left. Both loops apply finished outcomes before handing
   out the next action, so a 429 is seen before more work reaches the workers
   and an episode costs at most the transfers already in flight.
 

@@ -74,8 +74,8 @@ type WorkerPoolInputs struct {
 	Dispatch <-chan *syncdomain.TrackedAction
 	Store    ExecutorStore
 	Logger   *slog.Logger
-	// CompletionBuffer sizes the completions channel: the number of actions
-	// in the plan for one-shot mode, so workers never block, or a generous
+	// CompletionBuffer sizes the completions channel: as many as can wait at
+	// once for a one-shot pass, so workers never block, or a generous
 	// buffer for watch mode, whose loop reads completions as they arrive.
 	// Below one is one.
 	CompletionBuffer int
