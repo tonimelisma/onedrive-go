@@ -100,6 +100,10 @@ func (flow *engineFlow) reduceReadyFrontier(
 	return append(reduced, released...), err
 }
 
+// registerPlanActions moves the plan's actions into the dependency graph, and
+// returns the ones that wait for nothing. The graph owns them from here and
+// lets go of each as it completes, so what a running pass holds shrinks with the
+// work left.
 func (flow *engineFlow) registerPlanActions(plan *syncdomain.ActionPlan) []*syncdomain.TrackedAction {
 	if flow.exec != nil {
 		// A new plan reads every parent live again before its first
@@ -136,6 +140,7 @@ func (flow *engineFlow) registerPlanActions(plan *syncdomain.ActionPlan) []*sync
 		planCountsLogGroup(plan.Actions),
 		slog.Int("ready", len(initialReady)),
 	)
+	plan.Actions, plan.Deps = nil, nil
 
 	return initialReady
 }

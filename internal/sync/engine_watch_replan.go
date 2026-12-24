@@ -58,6 +58,7 @@ func (rt *watchRuntime) runSteadyStateReplan(
 	rt.upkeep.afterReplan(ctx)
 
 	installStart := rt.deps.now()
+	planned := len(runtime.Plan.Actions) // the install takes the actions out of the plan
 	rt.noteInstalledPlan(runtime.Plan)
 	dispatch, _, err := rt.startRuntimeStage(ctx, runtime, p.bl)
 	rt.recordReplanWorkerIdle(perf.ReplanIdlePhaseRuntimeInstall, installStart, rt.totalWorkers())
@@ -73,7 +74,7 @@ func (rt *watchRuntime) runSteadyStateReplan(
 	rt.emitRuntimeDebugEvent(engineDebugEventNewPlanInstalled, "", len(dispatch), replanStart)
 	rt.deps.logger.Debug("watch replan complete",
 		slog.String("run_id", rt.runID),
-		slog.Int("actions", len(runtime.Plan.Actions)),
+		slog.Int("actions", planned),
 		slog.Int("queued", len(dispatch)),
 		slog.Int("held", rt.sched.HeldCount()),
 		slog.Duration("duration", rt.deps.since(replanStart)),

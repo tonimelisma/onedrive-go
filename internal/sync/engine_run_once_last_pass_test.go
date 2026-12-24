@@ -49,11 +49,14 @@ func TestExecutePreparedPlan_APassThatEndsAtItsFirstDispatchLeavesItsWork(t *tes
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 
+	planned := len(runtime.Plan.Actions)
 	err := newOneShotRunner(eng.Engine).executePreparedPlan(ctx, runtime, syncdomain.NewBaselineSnapshot(nil))
 	require.Error(t, err, "admission refuses a canceled run")
+	assert.Empty(t, runtime.Plan.Actions, "the dependency graph holds the actions, the plan no second copy")
+	assert.Empty(t, runtime.Plan.Deps)
 	assert.Zero(t, report.Succeeded+report.Failed, "%+v", report)
-	assert.Equal(t, len(runtime.Plan.Actions), report.LeftForNextSync, "neither completed nor failed: left")
-	assert.Equal(t, LeftWork{WillRetry: len(runtime.Plan.Actions)}, report.LeftWork())
+	assert.Equal(t, planned, report.LeftForNextSync, "neither completed nor failed: left")
+	assert.Equal(t, LeftWork{WillRetry: planned}, report.LeftWork())
 }
 
 // throttledUploadTestEngine is an engine with two new local files and a

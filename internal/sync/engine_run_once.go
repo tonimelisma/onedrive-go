@@ -365,21 +365,22 @@ func (e *Engine) runOneShotLivePass(
 
 	plan := runtime.Plan
 	report := runtime.Report
+	planned := len(plan.Actions) // the run takes the actions out of the plan
 
-	if len(plan.Actions) == 0 {
+	if planned == 0 {
 		return e.passWithoutActions(passStart, mode, opts, runtime), nil
 	}
 
 	// Execute plan: run workers, drain results (failures, 403s, upload issues).
 	executeStart := e.nowFunc()
 	err = runner.executePreparedPlan(ctx, runtime, bl)
-	runner.logPlanExecuted(report, len(plan.Actions), e.since(executeStart), err)
+	runner.logPlanExecuted(report, planned, e.since(executeStart), err)
 	if err != nil {
 		report.Duration = e.since(passStart)
-		e.collector().RecordExecute(len(plan.Actions), report.Succeeded, report.Failed, e.since(executeStart))
+		e.collector().RecordExecute(planned, report.Succeeded, report.Failed, e.since(executeStart))
 		return oneShotPass{report: report}, err
 	}
-	e.collector().RecordExecute(len(plan.Actions), report.Succeeded, report.Failed, e.since(executeStart))
+	e.collector().RecordExecute(planned, report.Succeeded, report.Failed, e.since(executeStart))
 
 	report.Duration = e.since(passStart)
 	e.logRunOnceCompletion(report)
@@ -432,7 +433,8 @@ func (r *oneShotRunner) executePreparedPlan(
 ) error {
 	plan := runtime.Plan
 	report := runtime.Report
-	if len(plan.Actions) == 0 {
+	planned := len(plan.Actions)
+	if planned == 0 {
 		return nil
 	}
 
@@ -460,10 +462,9 @@ func (r *oneShotRunner) executePreparedPlan(
 	r.resetResultStats()
 	// Unbuffered like watch's: admitted work stays engine-owned, in the
 	// results loop's outbox, until a worker actually takes it, so a scope
-	// that activates can still take it back (R-6.8.24). A plan-sized buffer
-	// moved the whole outbox into the channel at once.
+	// that activates can still take it back (R-6.8.24).
 	r.dispatchCh = make(chan *syncdomain.TrackedAction)
-	initialOutbox, done, err := r.dispatchInitialReadyActions(ctx, bl, runtime, report)
+	initialOutbox, done, err := r.dispatchInitialReadyActions(ctx, bl, runtime, planned)
 	if err != nil {
 		return err
 	}
@@ -476,7 +477,7 @@ func (r *oneShotRunner) executePreparedPlan(
 		Dispatch:         r.dispatchCh,
 		Store:            executorStoreOf(r.deps.store),
 		Logger:           r.deps.logger,
-		CompletionBuffer: len(plan.Actions),
+		CompletionBuffer: r.completionBuffer(),
 		Perf:             r.deps.perf,
 		Serialize:        r.hooks.serializeWorkers,
 		Clock:            r.deps.clock,
@@ -497,7 +498,7 @@ func (r *oneShotRunner) executePreparedPlan(
 	drainErr := r.runResultsLoopWithInitialOutbox(runCtx, failPass, bl, pool.Completions(), initialOutbox)
 	pool.Stop()
 	if drainErr != nil {
-		r.recordPassCounts(report, len(plan.Actions))
+		r.recordPassCounts(report, planned)
 		report.Errors = append(report.Errors, drainErr)
 		return drainErr
 	}
@@ -506,26 +507,37 @@ func (r *oneShotRunner) executePreparedPlan(
 	// bulk sync produces WARN summaries instead of per-item noise (R-6.6.12).
 	r.logFailureSummary()
 
-	r.recordPassCounts(report, len(plan.Actions))
+	r.recordPassCounts(report, planned)
 	return nil
+}
+
+// completionBuffer is the size of the completions channel of a one-shot pass:
+// one place for each worker and one more, which is as many completions as can
+// wait at once. The results loop hands out an action only after it found the
+// channel empty (runResultsLoopWithOutbox), when no more than the workers'
+// own actions can still finish. So a worker never waits to report, and none of
+// its reports is dropped when the pass is canceled.
+func (r *oneShotRunner) completionBuffer() int {
+	return syncexec.PoolWorkerCount(r.cfg.transferWorkers, r.hooks.serializeWorkers) + 1
 }
 
 func (r *oneShotRunner) dispatchInitialReadyActions(
 	ctx context.Context,
 	bl syncdomain.BaselineView,
 	runtime *runtimePlan,
-	report *Report,
+	planned int,
 ) ([]*syncdomain.TrackedAction, bool, error) {
+	report := runtime.Report
 	initialOutbox, dispatched, err := r.startRuntimeStage(ctx, runtime, bl)
 	if err != nil {
-		r.recordPassCounts(report, len(runtime.Plan.Actions))
+		r.recordPassCounts(report, planned)
 		report.Errors = append(report.Errors, err)
 		return nil, true, err
 	}
 
 	if !dispatched {
 		r.logFailureSummary()
-		r.recordPassCounts(report, len(runtime.Plan.Actions))
+		r.recordPassCounts(report, planned)
 		return nil, true, nil
 	}
 
