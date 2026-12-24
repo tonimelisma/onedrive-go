@@ -355,3 +355,54 @@ func TestStepResult_AnETagThatMayCoverAnEditIsNotRecordedAsTheMoves(t *testing.T
 		})
 	}
 }
+
+// A move here changes where the file is and, on some systems, its change
+// time. The rest of what is known of it stays, or the next scan would see
+// another file and upload it again.
+//
+// Validates: R-2.8.10, R-2.17.3
+func TestStepResult_AMoveHereKeepsWhatIsKnownOfTheFile(t *testing.T) {
+	t.Parallel()
+
+	cfg, syncRoot := newTestExecutorConfig(t, &syncfixture.ExecutorMockItemClient{}, &syncfixture.ExecutorMockDownloader{}, &syncfixture.ExecutorMockUploader{})
+	e := NewExecution(cfg, syncfixture.EmptyBaseline())
+	syncfixture.WriteExecTestFile(t, syncRoot, "report.txt", "hi")
+	identity, err := e.syncTree.IdentityNoFollow("report.txt")
+	require.NoError(t, err)
+	known := syncdecide.Facts{Hash: "h", Size: 2, ModTime: 5, ChangeTime: 6, Identity: identity, HasIdentity: true}
+	for _, tt := range []struct {
+		name        string
+		another     bool
+		oldP, newP  string
+		wantChanged bool
+	}{
+		{name: "the file", oldP: "report.txt", newP: "moved.txt", wantChanged: true},
+		{name: "another took its name", another: true, oldP: "moved.txt", newP: "again.txt"},
+	} {
+		facts := known
+		view := &syncdomain.BaselineEntry{
+			Path: tt.oldP, ItemType: syncdomain.ItemTypeFile, LocalHash: syncfixture.HashContentQuickXor(t, "hi"),
+			LocalSize: 2, LocalSizeKnown: true,
+			LocalDevice: identity.Device, LocalInode: identity.Inode, LocalBirthTime: identity.BirthTime, LocalHasIdentity: true,
+		}
+		if tt.another {
+			view.LocalInode++
+		}
+		work := stepOf(&syncdomain.Action{
+			Type: syncdomain.ActionLocalMove, Path: tt.newP, OldPath: tt.oldP, View: &syncdomain.PathView{Path: tt.newP, Baseline: view},
+		})
+		work.Step.Before = syncdecide.Held{Facts: facts, Version: 3}
+
+		o := e.ExecuteMove(t.Context(), &work.Action)
+
+		syncfixture.RequireOutcomeSuccess(t, &o)
+		result := work.resultOf(&o, 1)
+		assert.Equal(t, syncdecide.Version(3), result.Version, tt.name)
+		info, statErr := os.Stat(filepath.Join(syncRoot, tt.newP))
+		require.NoError(t, statErr)
+		if tt.wantChanged && syncdomain.FileChangeTime(info) != 0 {
+			facts.ChangeTime = syncdomain.FileChangeTime(info)
+		}
+		assert.Equal(t, facts, result.Facts, tt.name)
+	}
+}

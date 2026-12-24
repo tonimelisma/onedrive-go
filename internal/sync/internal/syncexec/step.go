@@ -296,7 +296,7 @@ func (e *Executor) takeSecondNameAway(ctx context.Context, run *stepRun) (outcom
 	if finished {
 		run.moved = true
 		outcome = e.moveOutcome(&run.Action)
-		e.observeMovedLocalChangeTime(&outcome, e.syncTree.Spelling(run.Action.Path))
+		outcome.LocalCtime = e.movedLocalChangeTime(&run.Action, e.syncTree.Spelling(run.Action.Path))
 	}
 
 	return outcome, finished
@@ -350,7 +350,7 @@ func (w *StepWork) resultOf(o *syncdomain.ActionOutcome, at int64) *syncdecide.R
 	case w.Step.Kind == syncdecide.Move || w.Step.Kind == syncdecide.SetAside:
 		result.Version = w.Step.Before.Version
 		if w.Step.Side == syncdecide.OneDrive {
-			facts.ETag = cmp.Or(o.MovedETag, facts.ETag)
+			facts.ETag = cmp.Or(o.ETag, facts.ETag)
 		} else if o.LocalCtime != 0 {
 			facts.ChangeTime = o.LocalCtime
 		}

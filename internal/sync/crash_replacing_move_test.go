@@ -49,7 +49,7 @@ func TestCrashRecovery_ReplacingMoveBetweenItsTwoStepsFinishesTheMove(t *testing
 	remote.deleteRemotely("item-b")
 	remote.move("item-a", "root", "b.txt")
 	capture := &crashCapture{
-		point:  replacedFileGone(t),
+		point:  syncdomain.CrashPointLocalDeleteDone,
 		srcDir: filepath.Dir(h.syncRoot), dstDir: t.TempDir(), remote: remote,
 	}
 	h.eng.armExecCrash(capture.hook)

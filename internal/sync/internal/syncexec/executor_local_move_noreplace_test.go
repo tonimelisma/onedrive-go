@@ -113,50 +113,6 @@ func TestExecutor_LocalMove_DestinationTakenAfterTheCheckIsKept(t *testing.T) {
 	}
 }
 
-// Validates: R-6.4.8, R-2.17.9
-//
-// A move that replaces its destination (OneDrive moved an item over a file
-// it deleted) deletes the verified file first and then
-// renames without replacing: a file that takes the freed name between the
-// two steps is kept, the moved entry stays at its source, and the move ends as a
-// stale precondition. The
-// crash-point hook between the two steps is where the file appears.
-func TestExecutor_LocalMove_ReplacingMoveKeepsAFileThatTakesTheFreedName(t *testing.T) {
-	t.Parallel()
-
-	for _, entry := range localMoveEntries() {
-		t.Run(entry.name, func(t *testing.T) {
-			t.Parallel()
-
-			cfg, syncRoot := newTestExecutorConfig(t, &syncfixture.ExecutorMockItemClient{}, &syncfixture.ExecutorMockDownloader{}, &syncfixture.ExecutorMockUploader{})
-			cfg.hooks.CrashAt = func(point string) error {
-				if point == syncdomain.CrashPointLocalMoveDestinationRemoved {
-					syncfixture.WriteExecTestFile(t, syncRoot, entry.dst, "saved meanwhile\n")
-				}
-				return nil
-			}
-			e := NewExecution(cfg, syncfixture.EmptyBaseline())
-			entry.create(t, syncRoot)
-			syncfixture.WriteExecTestFile(t, syncRoot, entry.dst, "bravo\n")
-			planned := plannedDestination(t, e, syncRoot, entry.dst)
-
-			o := e.ExecuteMove(t.Context(), &syncdomain.Action{
-				Type: syncdomain.ActionLocalMove, Path: entry.dst, OldPath: entry.src, ReplaceLocalTarget: true,
-				View: &syncdomain.PathView{
-					Path: entry.dst, Local: planned,
-					Baseline: &syncdomain.BaselineEntry{Path: entry.src, ItemType: entry.itemType},
-				},
-			})
-
-			syncfixture.RequireOutcomeFailure(t, &o)
-			require.ErrorIs(t, o.Error, syncdomain.ErrActionPreconditionChanged)
-			require.ErrorIs(t, o.Error, synctree.ErrTargetExists)
-			requireExecFileContent(t, syncRoot, entry.dst, "saved meanwhile\n")
-			entry.requireAtSource(t, syncRoot)
-		})
-	}
-}
-
 // Validates: R-6.4.8
 //
 // A local move whose rename placed the file at its destination but could not
@@ -186,7 +142,6 @@ func TestExecutor_LocalMove_OldNameThatCannotBeRemovedIsAMoveThatHappened(t *tes
 	syncfixture.RequireOutcomeSuccess(t, &o)
 	assert.Equal(t, syncdomain.ActionLocalMove, o.Action)
 	assert.Equal(t, "b.txt", o.Path)
-	assert.Equal(t, "a.txt", o.OldPath)
 	requireExecFileContent(t, syncRoot, "b.txt", "moving\n")
 	assert.Equal(t, moving, syncfixture.EntryIdentity(t, filepath.Join(syncRoot, "b.txt")))
 	assert.Equal(t, moving, syncfixture.EntryIdentity(t, filepath.Join(syncRoot, "a.txt")), "the old name is a second name of the moved file")
@@ -257,11 +212,10 @@ func TestExecutor_LocalMove_RecordsItsIntentAroundTheRename(t *testing.T) {
 
 // Validates: R-6.3.6, R-6.4.8
 //
-// The hash that checks the file a replacing local move is about to take out
-// of its way stops when the move's context ends instead of reading the whole
-// file: with the context ended, the check fails with the context's error,
+// The hash that checks the file a download is about to replace stops when the
+// action's context ends instead of reading the whole file: with the context ended, the check fails with the context's error,
 // even for a file that is still the version the plan saw.
-func TestExecutor_LocalMove_DestinationHashStopsWhenTheContextEnds(t *testing.T) {
+func TestExecutor_Download_TargetHashStopsWhenTheContextEnds(t *testing.T) {
 	t.Parallel()
 
 	cfg, syncRoot := newTestExecutorConfig(t, &syncfixture.ExecutorMockItemClient{}, &syncfixture.ExecutorMockDownloader{}, &syncfixture.ExecutorMockUploader{})
@@ -276,7 +230,7 @@ func TestExecutor_LocalMove_DestinationHashStopsWhenTheContextEnds(t *testing.T)
 	ended, cancel := context.WithCancel(t.Context())
 	cancel()
 
-	verify := e.existingTargetVerifier(ended, &syncdomain.Action{Type: syncdomain.ActionLocalMove, Path: "b.txt"}, planned, localMoveDestinationNoun)
+	verify := e.existingTargetVerifier(ended, &syncdomain.Action{Type: syncdomain.ActionDownload, Path: "b.txt"}, planned)
 
 	require.ErrorIs(t, verify(file, info), context.Canceled)
 }

@@ -46,11 +46,8 @@ func TestWatchRuntime_SafetyScanWithoutNewTruthKeepsAdmittedPlan(t *testing.T) {
 
 	synced := "rescan keeps the synced content"
 	syncedHash := syncfixture.HashContentQuickXor(t, synced)
-	seedBaseline(t, eng.baseline, ctx, []syncdomain.ActionOutcome{{
-		Action:          syncdomain.ActionDownload,
-		Success:         true,
+	seedBaseline(t, eng.baseline, ctx, []seededItem{{
 		Path:            "edited.txt",
-		DriveID:         driveID,
 		ItemID:          "item-edited",
 		ItemType:        syncdomain.ItemTypeFile,
 		RemoteHash:      syncedHash,

@@ -403,3 +403,17 @@ func TestCheck_RefusesABrokenDecision(t *testing.T) {
 		})
 	}
 }
+
+// A size OneDrive did not report proves no change of the content: read as
+// zero, every synced file of unknown size looked edited there. A known size of
+// zero is an emptied file.
+//
+// Validates: R-2.4.16
+func TestContentChanged_AnUnknownSizeProvesNothing(t *testing.T) {
+	t.Parallel()
+
+	was := &Facts{ETag: "e1", Size: 7}
+	require.False(t, contentChanged(OneDrive, was, &Facts{ETag: "e1", SizeUnknown: true}))
+	require.True(t, contentChanged(OneDrive, was, &Facts{ETag: "e1"}))
+	require.False(t, contentChanged(OneDrive, was, &Facts{ETag: "e1", Size: 7}))
+}

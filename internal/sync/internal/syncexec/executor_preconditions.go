@@ -550,34 +550,26 @@ func plannedLocalState(action *syncdomain.Action) *syncdomain.LocalState {
 	return action.View.Local
 }
 
-// Names of the existing file an action is about to replace, for the
-// stale-precondition messages of the check that it is still the version the
-// plan saw.
-const (
-	downloadTargetNoun       = "download target"
-	localMoveDestinationNoun = "local move destination"
-)
-
 func (e *Executor) validateExistingDownloadTarget(
 	ctx context.Context, action *syncdomain.Action, target string, info os.FileInfo, planned *syncdomain.LocalState,
 ) error {
-	if err := validateExistingTargetMetadata(action, info, planned, downloadTargetNoun); err != nil {
+	if err := validateExistingTargetMetadata(action, info, planned); err != nil {
 		return err
 	}
 	if !info.Mode().IsRegular() {
-		return stalePreconditionError("%s %s changed type", downloadTargetNoun, action.Path)
+		return stalePreconditionError("download target %s changed type", action.Path)
 	}
 
-	err := e.syncTree.VerifyRegularFile(target, e.existingTargetVerifier(ctx, action, planned, downloadTargetNoun))
+	err := e.syncTree.VerifyRegularFile(target, e.existingTargetVerifier(ctx, action, planned))
 	switch {
 	case err == nil:
 		return nil
 	case errors.Is(err, syncdomain.ErrActionPreconditionChanged):
 		return err //nolint:wrapcheck // the verifier's own refusal, which names the file
 	case errors.Is(err, synctree.ErrDetachRaced), errors.Is(err, os.ErrNotExist):
-		return stalePreconditionError("%s %s changed while it was checked", downloadTargetNoun, action.Path)
+		return stalePreconditionError("download target %s changed while it was checked", action.Path)
 	default:
-		return fmt.Errorf("checking %s %s: %w", downloadTargetNoun, action.Path, normalizeSyncTreePathError(err))
+		return fmt.Errorf("checking download target %s: %w", action.Path, normalizeSyncTreePathError(err))
 	}
 }
 
@@ -597,21 +589,19 @@ func expectedDownloadTargetHash(action *syncdomain.Action, planned *syncdomain.L
 }
 
 // validateExistingTargetMetadata is the cheap half of the overwrite check:
-// the file the planner saw must still be a file of the same size and mtime.
-// noun names the file in the refusal (downloadTargetNoun,
-// localMoveDestinationNoun).
-func validateExistingTargetMetadata(action *syncdomain.Action, info os.FileInfo, planned *syncdomain.LocalState, noun string) error {
+// the file the plan saw must still be a file of the same size and mtime.
+func validateExistingTargetMetadata(action *syncdomain.Action, info os.FileInfo, planned *syncdomain.LocalState) error {
 	if info.IsDir() || planned.ItemType != syncdomain.ItemTypeFile {
-		return stalePreconditionError("%s %s changed type", noun, action.Path)
+		return stalePreconditionError("download target %s changed type", action.Path)
 	}
 	if planned.Size != 0 && info.Size() != planned.Size {
-		return stalePreconditionError("%s %s changed size", noun, action.Path)
+		return stalePreconditionError("download target %s changed size", action.Path)
 	}
 	if planned.Mtime != 0 && info.ModTime().UnixNano() != planned.Mtime {
-		return stalePreconditionError("%s %s changed mtime", noun, action.Path)
+		return stalePreconditionError("download target %s changed mtime", action.Path)
 	}
 	if plannedCtimeChanged(planned, info) {
-		return stalePreconditionError("%s %s changed since it was observed", noun, action.Path)
+		return stalePreconditionError("download target %s changed since it was observed", action.Path)
 	}
 
 	return nil
@@ -630,27 +620,26 @@ func plannedCtimeChanged(planned *syncdomain.LocalState, info os.FileInfo) bool 
 }
 
 // existingTargetVerifier checks, through the open descriptor, that the file a
-// download or a replacing local move is about to replace is still the
-// version the plan saw; its hash stops when ctx ends. A file whose content the
-// plan cannot prove was synced is refused, since nothing keeps what is
-// replaced. noun names the file in the refusal.
+// download is about to replace is still the version the plan saw; its hash
+// stops when ctx ends. A file whose content the plan cannot prove was synced is
+// refused, since nothing keeps what is replaced.
 func (e *Executor) existingTargetVerifier(
-	ctx context.Context, action *syncdomain.Action, planned *syncdomain.LocalState, noun string,
+	ctx context.Context, action *syncdomain.Action, planned *syncdomain.LocalState,
 ) synctree.VerifyFunc {
 	return func(f *os.File, current os.FileInfo) error {
-		if metaErr := validateExistingTargetMetadata(action, current, planned, noun); metaErr != nil {
+		if metaErr := validateExistingTargetMetadata(action, current, planned); metaErr != nil {
 			return metaErr
 		}
 		expected := expectedDownloadTargetHash(action, planned)
 		if expected == "" {
-			return stalePreconditionError("%s %s cannot be verified: no synced hash", noun, action.Path)
+			return stalePreconditionError("download target %s cannot be verified: no synced hash", action.Path)
 		}
 		currentHash, hashErr := e.hashOpenFile(ctx, f)
 		if hashErr != nil {
-			return fmt.Errorf("hashing %s %s: %w", noun, action.Path, hashErr)
+			return fmt.Errorf("hashing download target %s: %w", action.Path, hashErr)
 		}
 		if currentHash != expected {
-			return stalePreconditionError("%s %s changed hash", noun, action.Path)
+			return stalePreconditionError("download target %s changed hash", action.Path)
 		}
 		return nil
 	}
@@ -747,12 +736,6 @@ func (e *Executor) validateLocalMoveDestinationAbsent(action *syncdomain.Action,
 		if isLocalSpellingOnlyMove(localMoveSourcePath(action), action.Path) && synctree.SameFile(sourceInfo, destInfo) {
 			return nil
 		}
-		if action.ReplaceLocalTarget {
-			// Cleared last, by clearLocalMoveDestination, once every other
-			// precondition held: a move superseded after its destination left
-			// would have displaced the file for nothing.
-			return nil
-		}
 
 		return stalePreconditionError("local move destination %s already exists", action.Path)
 	}
@@ -763,59 +746,8 @@ func (e *Executor) validateLocalMoveDestinationAbsent(action *syncdomain.Action,
 	return nil
 }
 
-// clearLocalMoveDestination makes way for a replacing local move immediately
-// before its rename, after the source and the parent were validated.
-func (e *Executor) clearLocalMoveDestination(ctx context.Context, action *syncdomain.Action, dest string) error {
-	if !action.ReplaceLocalTarget {
-		return nil
-	}
-	destInfo, err := e.syncTree.Lstat(dest)
-	if err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			return nil
-		}
-		return normalizeSyncTreePathError(err)
-	}
-
-	return e.clearReplacedLocalMoveTarget(ctx, action, dest, destInfo)
-}
-
-// clearReplacedLocalMoveTarget makes way for a move that replaces the file at
-// its destination by deleting it the way a local delete does: only while it is
-// still exactly the version the plan saw (a regular file with its observed
-// hash, metadata and ctime), verified through the descriptor of the inode that
-// is deleted. The hash stops when ctx ends. The move's rename then finds the
-// name free and replaces nothing. A file that takes the name between the two
-// is kept: the rename refuses and the move is superseded. A file that left the
-// name on its own leaves nothing to make way for.
-func (e *Executor) clearReplacedLocalMoveTarget(ctx context.Context, action *syncdomain.Action, dest string, destInfo os.FileInfo) error {
-	planned := plannedLocalState(action)
-	if !destInfo.Mode().IsRegular() || planned == nil || planned.Hash == "" {
-		return stalePreconditionError("local move destination %s already exists", action.Path)
-	}
-	if err := e.refuseLiveDatabaseTarget(dest); err != nil {
-		return err
-	}
-
-	err := e.removeVerifiedLocalFile(dest, e.existingTargetVerifier(ctx, action, planned, localMoveDestinationNoun),
-		syncdomain.CrashPointLocalMoveDestinationRemoved)
-	switch {
-	case err == nil, errors.Is(err, os.ErrNotExist):
-		return nil
-	case errors.Is(err, syncdomain.ErrActionPreconditionChanged):
-		return err
-	case errors.Is(err, synctree.ErrDetachRaced):
-		return stalePreconditionError("local move destination %s changed while it was checked", action.Path)
-	default:
-		return fmt.Errorf("making way for the move to %s: %w", action.Path, normalizeSyncTreePathError(err))
-	}
-}
-
 // validateLocalMoveSource requires the source to still be the synced item: the
-// same type and, when known, the same filesystem identity, which is the
-// baseline's or, for a folder made again here, the one the plan saw
-// (MovedLocal).
-// Its content may have changed: a rename carries the bytes unchanged,
+// same type and, when known, the same filesystem identity. Its content may have changed: a rename carries the bytes unchanged,
 // the move outcome keeps the baseline's content facts, and the next pass
 // uploads the local edit at the destination. Requiring unchanged content
 // would supersede the remote move on every pass and strand the edit.
@@ -830,9 +762,6 @@ func (e *Executor) validateLocalMoveSource(
 		return stalePreconditionError("local move source %s changed type", source)
 	}
 	planned, known := baseline.FileIdentity()
-	if action.MovedLocal != nil {
-		planned, known = action.MovedLocal.FileIdentity()
-	}
 	identityErr := e.validateLocalSourceIdentity("local move", source, planned, known)
 	if identityErr == nil || info.IsDir() || !e.localFileHoldsBaselineContent(ctx, source, info, baseline) {
 		return identityErr

@@ -47,7 +47,7 @@ func TestStoredTimeNano_RemoteModificationTimeWritersAgree(t *testing.T) {
 		}
 		require.NotNil(t, observed, "%s", modified)
 
-		uploaded := (&Executor{}).uploadOutcome(&syncdomain.Action{Type: syncdomain.ActionUpload, Path: "f.txt"}, driveID, "root",
+		uploaded := (&Executor{}).uploadOutcome(&syncdomain.Action{Type: syncdomain.ActionUpload, Path: "f.txt"}, driveID,
 			&driveops.UploadResult{Item: &item, Mtime: modified})
 		live := remoteStateRowFromGraphItem(&item)
 

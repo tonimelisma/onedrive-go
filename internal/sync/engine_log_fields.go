@@ -71,16 +71,13 @@ func plannedActionLogFields(action *syncdomain.Action) []any {
 	return fields
 }
 
-// plannedActionReasonFields are the facts the planner decided an action from:
-// what the item is on OneDrive, here and in the baseline. A side that is left
+// plannedActionReasonFields are the facts an action was decided from:
+// what the item is on OneDrive and here, and what the entry here must still be. A side that is left
 // out holds no such item.
 func plannedActionReasonFields(action *syncdomain.Action) []any {
 	fields := []any{slog.String("item_id", action.ItemID)}
 	if action.Type == syncdomain.ActionFolderCreate {
 		fields = append(fields, slog.String("create_side", action.CreateSide.String()))
-	}
-	if action.DeleteConfirmed {
-		fields = append(fields, slog.Bool("delete_confirmed", true))
 	}
 	view := action.View
 	if view == nil {

@@ -53,14 +53,12 @@ func TestFullRefresh_ItemTheConverterSkipsIsNotSynthesizedAsDelete(t *testing.T)
 	ctx := t.Context()
 	syncfixture.WriteLocalFile(t, syncRoot, "keep.txt", "keep")
 	syncfixture.WriteLocalFile(t, syncRoot, "notes.txt", "my notes")
-	seedBaseline(t, eng.baseline, ctx, []syncdomain.ActionOutcome{
+	seedBaseline(t, eng.baseline, ctx, []seededItem{
 		{
-			Action: syncdomain.ActionDownload, Success: true, Path: "keep.txt", DriveID: driveID, ItemID: "item-keep",
 			ItemType: syncdomain.ItemTypeFile, LocalHash: keepHash, RemoteHash: keepHash,
 			LocalSize: 4, LocalSizeKnown: true, RemoteSize: 4, RemoteSizeKnown: true, ETag: "etag-keep",
 		},
 		{
-			Action: syncdomain.ActionDownload, Success: true, Path: "notes.txt", DriveID: driveID, ItemID: "item-pkg",
 			ItemType: syncdomain.ItemTypeFile, LocalHash: notesHash, RemoteHash: notesHash,
 			LocalSize: 8, LocalSizeKnown: true, RemoteSize: 8, RemoteSizeKnown: true, ETag: "etag-pkg",
 		},

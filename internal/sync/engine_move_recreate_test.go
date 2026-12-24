@@ -3763,7 +3763,7 @@ func TestRunOnce_ReplacingMoveFindingANewFileAtTheFreedNameStillMoves(t *testing
 	remote.deleteRemotely("item-b")
 	remote.move("item-a", "root", "b.txt")
 
-	freed := replacedFileGone(t)
+	freed := syncdomain.CrashPointLocalDeleteDone
 	// The executor reaches the crash point on a worker: the hook reports a
 	// failed write as its error rather than failing the test from there.
 	var saved atomic.Bool

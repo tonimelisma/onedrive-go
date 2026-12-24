@@ -85,19 +85,14 @@ func ownSyncedFolder(t *testing.T, eng *testEngine, name, synced, online string)
 
 	identity, err := eng.syncTree.IdentityNoFollow(name)
 	require.NoError(t, err)
-	seedBaseline(t, eng.baseline, t.Context(), []syncdomain.ActionOutcome{{
-		Action:                syncdomain.ActionFolderCreate,
-		Success:               true,
-		Path:                  synced,
-		DriveID:               eng.driveID,
-		ItemID:                ownFolderItemID,
-		ParentID:              "root",
-		ItemType:              syncdomain.ItemTypeFolder,
-		LocalDevice:           identity.Device,
-		LocalInode:            identity.Inode,
-		LocalBirthTime:        identity.BirthTime,
-		LocalHasIdentity:      true,
-		LocalIdentityObserved: true,
+	seedBaseline(t, eng.baseline, t.Context(), []seededItem{{
+		Path:             synced,
+		ItemID:           ownFolderItemID,
+		ItemType:         syncdomain.ItemTypeFolder,
+		LocalDevice:      identity.Device,
+		LocalInode:       identity.Inode,
+		LocalBirthTime:   identity.BirthTime,
+		LocalHasIdentity: true,
 	}}, "")
 	item := syncdomain.ObservedItem{
 		DriveID: eng.driveID, ItemID: ownFolderItemID, ParentID: "root", Path: online, ItemType: syncdomain.ItemTypeFolder,

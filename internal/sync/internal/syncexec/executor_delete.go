@@ -373,19 +373,14 @@ func (e *Executor) ExecuteRemoteDelete(ctx context.Context, action *syncdomain.A
 	return e.DeleteOutcome(action, syncdomain.ActionRemoteDelete)
 }
 
-// DeleteOutcome builds a successful ActionOutcome for a delete action. Its
-// type is the deleted item's, read from the side the delete removed it from.
+// DeleteOutcome builds a successful ActionOutcome for a delete action.
 func (e *Executor) DeleteOutcome(action *syncdomain.Action, actionType syncdomain.ActionType) syncdomain.ActionOutcome {
 	return syncdomain.ActionOutcome{
-		Action:          actionType,
-		Success:         true,
-		Path:            action.Path,
-		DriveID:         e.resolveDriveID(action),
-		ItemID:          action.ItemID,
-		ItemType:        syncdomain.DeletedItemType(action),
-		DeleteConfirmed: action.DeleteConfirmed,
-		// An unsynced entry's delete records nothing (SyncStore.CommitStep).
-		DeletesUnsyncedEntry: action.DeletesUnsyncedEntry,
+		Action:  actionType,
+		Success: true,
+		Path:    action.Path,
+		DriveID: e.resolveDriveID(action),
+		ItemID:  action.ItemID,
 	}
 }
 

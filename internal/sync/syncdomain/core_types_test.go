@@ -14,21 +14,6 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/synctest"
 )
 
-// A size OneDrive did not report proves no change of the content: read as
-// zero, every synced file of unknown size looked edited there.
-//
-// Validates: R-2.4.16
-func TestRemoteContentDiffersFromBaseline_AnUnknownSizeProvesNothing(t *testing.T) {
-	t.Parallel()
-
-	synced := &BaselineEntry{ItemType: ItemTypeFile, RemoteSize: 7, RemoteSizeKnown: true}
-
-	assert.False(t, RemoteContentDiffersFromBaseline(&RemoteState{ItemType: ItemTypeFile}, synced))
-	assert.True(t, RemoteContentDiffersFromBaseline(&RemoteState{ItemType: ItemTypeFile, SizeKnown: true}, synced),
-		"a known size of zero is an emptied file")
-	assert.False(t, RemoteContentDiffersFromBaseline(&RemoteState{ItemType: ItemTypeFile, Size: 7, SizeKnown: true}, synced))
-}
-
 // Validates: R-6.5.3
 //
 // Item types are stored as TEXT: each member writes its name and parses back

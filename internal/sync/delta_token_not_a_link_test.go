@@ -48,9 +48,7 @@ func TestRunOnce_ASavedPositionThatIsNotALinkIsRecoveredByAFullEnumeration(t *te
 
 	eng, _ := newTestEngine(t, mock)
 	ctx := t.Context()
-	seedBaseline(t, eng.baseline, ctx, []syncdomain.ActionOutcome{{
-		Action: syncdomain.ActionDownload, Success: true, Path: "seed.txt", DriveID: driveID, ItemID: "seed-1",
-	}}, "corrupt-token")
+	seedBaseline(t, eng.baseline, ctx, []seededItem{{}}, "corrupt-token")
 	require.NoError(t, eng.baseline.MarkFullRemoteRefresh(ctx, driveID, time.Now(), syncdomain.RemoteObservationModeDelta))
 
 	_, err := eng.RunOnce(ctx, syncdomain.SyncBidirectional, RunOptions{})

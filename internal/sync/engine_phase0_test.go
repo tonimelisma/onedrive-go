@@ -433,11 +433,8 @@ func TestBootstrapSync_ReconcilesRemoteDeleteDriftWithoutFreshDelta(t *testing.T
 
 	syncfixture.WriteLocalFile(t, syncRoot, "gone.txt", "delete me")
 	deleteHash := syncfixture.HashContentQuickXor(t, "delete me")
-	seedBaseline(t, eng.baseline, ctx, []syncdomain.ActionOutcome{{
-		Action:          syncdomain.ActionDownload,
-		Success:         true,
+	seedBaseline(t, eng.baseline, ctx, []seededItem{{
 		Path:            "gone.txt",
-		DriveID:         driveID,
 		ItemID:          "gone",
 		ItemType:        syncdomain.ItemTypeFile,
 		LocalHash:       deleteHash,

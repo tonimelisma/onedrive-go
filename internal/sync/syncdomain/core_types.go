@@ -66,7 +66,6 @@ type RemoteState struct {
 	Hash      string
 	Mtime     int64
 	ETag      string
-	IsDeleted bool
 }
 
 // KnownSize is the item's size and whether OneDrive reported one: it reports
@@ -99,54 +98,13 @@ type PathTruthStatus struct {
 	Remote IssueType
 }
 
-func (s *PathTruthStatus) SuppressesStructuralActions() bool {
-	return s.Local != "" || s.Remote != ""
-}
-
 // PathView is a unified three-way view of a single path built from the
 // authoritative snapshots plus baseline. It is the in-memory planning view the
 // current actionable-set builder reasons over after SQLite computes structural
 // diff and reconciliation outcomes.
 type PathView struct {
-	Path        string
-	Remote      *RemoteState   // nil = absent from current remote snapshot
-	Local       *LocalState    // nil = absent from current local snapshot
-	Baseline    *BaselineEntry // nil = never synced
-	TruthStatus PathTruthStatus
-}
-
-// RemoteContentDiffersFromBaseline reports whether remote content facts prove
-// the item's content changed since the baseline. eTag and mtime churn alone
-// (a Graph move rewrites both) are not content changes.
-func RemoteContentDiffersFromBaseline(remote *RemoteState, baseline *BaselineEntry) bool {
-	if remote == nil || baseline == nil || baseline.ItemType != ItemTypeFile {
-		return false
-	}
-	if remote.Hash != "" && baseline.RemoteHash != "" && remote.Hash != baseline.RemoteHash {
-		return true
-	}
-
-	size, known := remote.KnownSize()
-
-	return known && baseline.RemoteSizeKnown && size != baseline.RemoteSize
-}
-
-// LocalFileDiffersFromBaseline reports whether a local file's content facts
-// show it changed since the baseline: the hash when either side has one,
-// otherwise size, then modification time.
-func LocalFileDiffersFromBaseline(local *LocalState, baseline *BaselineEntry) bool {
-	if local == nil || baseline == nil {
-		return false
-	}
-	if baseline.ItemType != ItemTypeFile || local.ItemType != ItemTypeFile {
-		return false
-	}
-	if baseline.LocalHash != "" || local.Hash != "" {
-		return baseline.LocalHash != local.Hash
-	}
-	if baseline.LocalSizeKnown && baseline.LocalSize != local.Size {
-		return true
-	}
-
-	return baseline.LocalMtime != local.Mtime
+	Path     string
+	Remote   *RemoteState   // nil = absent from current remote snapshot
+	Local    *LocalState    // nil = absent from current local snapshot
+	Baseline *BaselineEntry // nil = never synced
 }

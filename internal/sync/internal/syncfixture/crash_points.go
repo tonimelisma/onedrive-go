@@ -48,7 +48,6 @@ func AllCrashPoints() []string {
 		syncdomain.CrashPointRemoteDeleteDone,
 		syncdomain.CrashPointCommitObservation,
 		syncdomain.CrashPointCommitOutcome,
-		syncdomain.CrashPointLocalMoveDestinationRemoved,
 	}
 }
 

@@ -227,11 +227,8 @@ func TestRunOnce_DownloadOnly_DefersEditDeleteRecreateUpload(t *testing.T) {
 
 	syncfixture.WriteLocalFile(t, syncRoot, "edit-delete.txt", "baseline content")
 	baselineHash := syncfixture.HashContentQuickXor(t, "baseline content")
-	seedBaseline(t, eng.baseline, ctx, []syncdomain.ActionOutcome{{
-		Action:          syncdomain.ActionDownload,
-		Success:         true,
+	seedBaseline(t, eng.baseline, ctx, []seededItem{{
 		Path:            "edit-delete.txt",
-		DriveID:         driveID,
 		ItemID:          "item-edit-delete",
 		ItemType:        syncdomain.ItemTypeFile,
 		LocalHash:       baselineHash,
@@ -1123,12 +1120,9 @@ func TestRunOnce_DeltaExpired_AutoRetry(t *testing.T) {
 	ctx := t.Context()
 
 	// Seed a stale delta token.
-	seedOutcomes := []syncdomain.ActionOutcome{{
-		Action:  syncdomain.ActionDownload,
-		Success: true,
-		Path:    "seed.txt",
-		DriveID: driveID,
-		ItemID:  "seed-1",
+	seedOutcomes := []seededItem{{
+		Path:   "seed.txt",
+		ItemID: "seed-1",
 	}}
 	seedBaseline(t, eng.baseline, ctx, seedOutcomes, "stale-token")
 	require.NoError(t, eng.baseline.MarkFullRemoteRefresh(ctx, driveID, time.Now(), syncdomain.RemoteObservationModeDelta))
@@ -1171,11 +1165,8 @@ func TestRunOnce_EmptyPlan_NoPanic(t *testing.T) {
 	ctx := t.Context()
 
 	// Seed baseline so the file appears as already synced with matching hash.
-	seedOutcomes := []syncdomain.ActionOutcome{{
-		Action:          syncdomain.ActionDownload,
-		Success:         true,
+	seedOutcomes := []seededItem{{
 		Path:            "unchanged.txt",
-		DriveID:         driveID,
 		ItemID:          "f1",
 		ItemType:        syncdomain.ItemTypeFile,
 		RemoteHash:      "matchhash",
@@ -1343,12 +1334,9 @@ func TestRunOnce_UploadOnly_ReportsDeferredRemoteMirrorDriftWithoutFreshDelta(t 
 
 	editHash := syncfixture.HashContentQuickXor(t, "original remote edit")
 	deleteHash := syncfixture.HashContentQuickXor(t, "original remote delete")
-	seedBaseline(t, eng.baseline, ctx, []syncdomain.ActionOutcome{
+	seedBaseline(t, eng.baseline, ctx, []seededItem{
 		{
-			Action:          syncdomain.ActionDownload,
-			Success:         true,
 			Path:            "remote-edit.txt",
-			DriveID:         driveID,
 			ItemID:          "item-edit",
 			ItemType:        syncdomain.ItemTypeFile,
 			LocalHash:       editHash,
@@ -1362,10 +1350,7 @@ func TestRunOnce_UploadOnly_ReportsDeferredRemoteMirrorDriftWithoutFreshDelta(t 
 			ETag:            "etag-edit-old",
 		},
 		{
-			Action:          syncdomain.ActionDownload,
-			Success:         true,
 			Path:            "remote-delete.txt",
-			DriveID:         driveID,
 			ItemID:          "item-delete",
 			ItemType:        syncdomain.ItemTypeFile,
 			LocalHash:       deleteHash,
@@ -1426,11 +1411,8 @@ func TestRunOnce_DownloadOnly_DoesNotOverrideLocalDeleteWhenRemoteAlsoChanged(t 
 
 	syncfixture.WriteLocalFile(t, syncRoot, "retry-download.txt", "recovered-download")
 	downloadHash := syncfixture.HashContentQuickXor(t, "recovered-download")
-	seedBaseline(t, eng.baseline, ctx, []syncdomain.ActionOutcome{{
-		Action:          syncdomain.ActionDownload,
-		Success:         true,
+	seedBaseline(t, eng.baseline, ctx, []seededItem{{
 		Path:            "retry-download.txt",
-		DriveID:         driveID,
 		ItemID:          "item-dl",
 		ItemType:        syncdomain.ItemTypeFile,
 		LocalHash:       downloadHash,
@@ -1487,11 +1469,8 @@ func TestRunOnce_ReconcilesRemoteDeleteDriftWithoutFreshDelta(t *testing.T) {
 
 	syncfixture.WriteLocalFile(t, syncRoot, "retry-delete.txt", "delete me")
 	deleteHash := syncfixture.HashContentQuickXor(t, "delete me")
-	seedBaseline(t, eng.baseline, ctx, []syncdomain.ActionOutcome{{
-		Action:          syncdomain.ActionDownload,
-		Success:         true,
+	seedBaseline(t, eng.baseline, ctx, []seededItem{{
 		Path:            "retry-delete.txt",
-		DriveID:         driveID,
 		ItemID:          "item-del",
 		ItemType:        syncdomain.ItemTypeFile,
 		LocalHash:       deleteHash,

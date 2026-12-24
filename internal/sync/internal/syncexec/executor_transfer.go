@@ -118,7 +118,6 @@ func (e *Executor) downloadOutcome(
 		Path:            action.Path,
 		DriveID:         driveID,
 		ItemID:          action.ItemID,
-		ItemType:        syncdomain.ItemTypeFile,
 		LocalHash:       localHash,
 		RemoteHash:      remoteHash,
 		LocalSize:       size,
@@ -152,7 +151,6 @@ func (e *Executor) downloadOutcome(
 		e.logger.Debug("downloaded file could not be read back, recording the requested time",
 			slog.String("path", action.Path), slog.Any("error", statErr))
 	}
-	o.ParentID = e.resolvedParentIDForOutcome(action, nil)
 	e.observeLocalIdentity(&o, target)
 
 	return o
@@ -197,11 +195,7 @@ func (e *Executor) ExecuteUpload(ctx context.Context, action *syncdomain.Action)
 		)
 	}
 
-	var (
-		parentID string
-		result   *driveops.UploadResult
-	)
-
+	var result *driveops.UploadResult
 	if ShouldOverwriteKnownRemoteItem(action) {
 		// Conditional on the eTag the preflight just read: a remote edit made
 		// while a long upload runs answers 412 instead of being replaced
@@ -222,11 +216,10 @@ func (e *Executor) ExecuteUpload(ctx context.Context, action *syncdomain.Action)
 				uploadTransferFailureCapability(err),
 			)
 		}
-		parentID = e.resolvedParentIDForOutcome(action, result.Item)
 	} else {
-		parentID, err = e.ResolveParentID(action.Path)
-		if err != nil {
-			return e.failedOutcomeWithFailure(action, syncdomain.ActionUpload, err, action.Path, syncdomain.PermissionCapabilityUnknown)
+		parentID, parentErr := e.ResolveParentID(action.Path)
+		if parentErr != nil {
+			return e.failedOutcomeWithFailure(action, syncdomain.ActionUpload, parentErr, action.Path, syncdomain.PermissionCapabilityUnknown)
 		}
 		if capability, parentErr := e.readyRemoteParent(ctx, driveID, parentID, action, "upload create"); parentErr != nil {
 			return e.failedOutcomeWithFailure(action, syncdomain.ActionUpload, parentErr, action.Path, capability)
@@ -258,8 +251,7 @@ func (e *Executor) ExecuteUpload(ctx context.Context, action *syncdomain.Action)
 	// carries the item, and nothing in sync reads a file by path afterwards.
 	// Folder creates and moves still probe, because children and later
 	// path-addressed work depend on the path having converged.
-	outcome := e.uploadOutcome(action, driveID, parentID, result)
-	return outcome
+	return e.uploadOutcome(action, driveID, result)
 }
 
 // syncDownloadTarget is the driveops.TargetFS sync downloads write through:
@@ -372,40 +364,27 @@ func uploadTransferFailureCapability(err error) syncdomain.PermissionCapability 
 func (e *Executor) uploadOutcome(
 	action *syncdomain.Action,
 	driveID driveid.ID,
-	parentID string,
 	result *driveops.UploadResult,
 ) syncdomain.ActionOutcome {
 	remoteHash := result.Item.QuickXorHash
 
-	outcome := syncdomain.ActionOutcome{
+	return syncdomain.ActionOutcome{
 		Action:          syncdomain.ActionUpload,
 		Success:         true,
 		Path:            action.Path,
 		DriveID:         driveID,
 		ItemID:          result.Item.ID,
-		ParentID:        parentID,
-		ItemType:        syncdomain.ItemTypeFile,
 		LocalHash:       result.LocalHash,
 		RemoteHash:      remoteHash,
 		LocalSize:       result.Size,
 		LocalSizeKnown:  true,
 		RemoteSize:      max(result.Item.Size, 0),
 		RemoteSizeKnown: result.Item.Size >= 0,
-		LocalMtime:      result.Mtime.UnixNano(),
 		// The encoding the item converter stores for the next observation
 		// of this item, so the two compare equal.
 		RemoteMtime: syncdomain.StoredTimeNano(result.Item.ModifiedAt),
 		ETag:        result.Item.ETag,
 	}
-	if action.View != nil && action.View.Local != nil {
-		outcome.LocalCtime = action.View.Local.LocalCtime
-		outcome.LocalDevice = action.View.Local.LocalDevice
-		outcome.LocalInode = action.View.Local.LocalInode
-		outcome.LocalBirthTime = action.View.Local.LocalBirthTime
-		outcome.LocalHasIdentity = action.View.Local.LocalHasIdentity
-		outcome.LocalIdentityObserved = true
-	}
-	return outcome
 }
 
 // uploadOpts are the transfer options of action's upload, whose source is the
@@ -445,15 +424,7 @@ func (e *Executor) validateRemoteUploadPrecondition(ctx context.Context, driveID
 }
 
 func ShouldOverwriteKnownRemoteItem(action *syncdomain.Action) bool {
-	if action.ItemID == "" {
-		return false
-	}
-
-	if action.View != nil && action.View.Remote != nil && action.View.Remote.IsDeleted {
-		return false
-	}
-
-	return true
+	return action.ItemID != ""
 }
 
 // Notes is what the executor writes down of a create and of a move here

@@ -481,13 +481,28 @@ func getTestBlockScope(eng *testEngine, key syncdomain.ScopeKey) (syncdomain.Blo
 	return syncdomain.BlockScope{}, false
 }
 
-// seedBaseline records what outcomes say as synced (syncstoretest.SeedSynced),
-// with an optional delta token.
-func seedBaseline(t *testing.T, mgr *syncstore.SyncStore, ctx context.Context, outcomes []syncdomain.ActionOutcome, deltaToken string) {
+// seededItem is an item both sides hold, for seedBaseline.
+type seededItem struct {
+	Path, ItemID, ETag    string
+	ItemType              syncdomain.ItemType
+	LocalHash, RemoteHash string
+
+	LocalSize, RemoteSize           int64
+	LocalSizeKnown, RemoteSizeKnown bool
+	LocalMtime, RemoteMtime         int64
+
+	LocalCtime, LocalBirthTime int64
+	LocalDevice, LocalInode    uint64
+	LocalHasIdentity           bool
+}
+
+// seedBaseline records items as synced (syncstoretest.SeedSynced), with an
+// optional delta token.
+func seedBaseline(t *testing.T, mgr *syncstore.SyncStore, ctx context.Context, items []seededItem, deltaToken string) {
 	t.Helper()
 
-	for i := range outcomes {
-		o := &outcomes[i]
+	for i := range items {
+		o := &items[i]
 		syncstoretest.SeedSynced(t, mgr, syncstoretest.Synced{ //nolint:contextcheck // it seeds in the test's own context
 			Path: o.Path, Type: o.ItemType,
 			Here: syncdecide.Facts{

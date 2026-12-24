@@ -365,11 +365,8 @@ func TestRunWatch_ProcessBatch_EmptyPlan(t *testing.T) {
 	contentHash := syncfixture.HashContentQuickXor(t, content)
 
 	// Seed baseline with a synced file.
-	seedOutcomes := []syncdomain.ActionOutcome{{
-		Action:          syncdomain.ActionDownload,
-		Success:         true,
+	seedOutcomes := []seededItem{{
 		Path:            "already-synced.txt",
-		DriveID:         driveID,
 		ItemID:          "item-as",
 		ItemType:        syncdomain.ItemTypeFile,
 		RemoteHash:      contentHash,

@@ -393,25 +393,6 @@ func (e *Executor) createLocalFolder(action *syncdomain.Action) syncdomain.Actio
 	return e.folderOutcome(action, folder)
 }
 
-// resolvedParentIDForOutcome is the parent ID a successful outcome records:
-// the one Graph returned with the item, else the one the path resolves to,
-// else the baseline's. A resolver failure is dropped on purpose: the mutation
-// already succeeded, the next fallback still names a parent, and observation
-// corrects a wrong one from remote truth.
-func (e *Executor) resolvedParentIDForOutcome(action *syncdomain.Action, item *graph.Item) string {
-	if item != nil && item.ParentID != "" {
-		return item.ParentID
-	}
-	if parentID, err := e.ResolveParentID(action.Path); err == nil {
-		return parentID
-	}
-	if action.View != nil && action.View.Baseline != nil {
-		return action.View.Baseline.ParentID
-	}
-
-	return ""
-}
-
 // adoptExistingRemoteFolder handles a 409 on a folder create, by what the
 // parent holds under the name (childrenHoldingName, classifyCreateConflict).
 // A folder of the
@@ -496,29 +477,15 @@ func (e *Executor) createRemoteFolder(ctx context.Context, action *syncdomain.Ac
 
 	e.confirmRemotePathVisible(ctx, action)
 
-	o := syncdomain.ActionOutcome{
+	return syncdomain.ActionOutcome{
 		Action:     syncdomain.ActionFolderCreate,
 		Success:    true,
 		Path:       action.Path,
 		DriveID:    driveID,
 		ItemID:     item.ID,
-		ParentID:   parentID,
-		ItemType:   syncdomain.ItemTypeFolder,
 		RemoteHash: item.QuickXorHash,
 		ETag:       item.ETag,
 	}
-	// The folder already exists locally; its observed identity is what lets a
-	// later local rename of it pair as one move instead of delete + create.
-	if action.View != nil && action.View.Local != nil {
-		o.LocalCtime = action.View.Local.LocalCtime
-		o.LocalDevice = action.View.Local.LocalDevice
-		o.LocalInode = action.View.Local.LocalInode
-		o.LocalBirthTime = action.View.Local.LocalBirthTime
-		o.LocalHasIdentity = action.View.Local.LocalHasIdentity
-		o.LocalIdentityObserved = true
-	}
-
-	return o
 }
 
 // ---------------------------------------------------------------------------
