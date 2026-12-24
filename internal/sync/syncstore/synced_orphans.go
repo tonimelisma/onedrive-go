@@ -29,6 +29,7 @@ func FindSyncedOrphans(
 			DriveID:   entry.DriveID,
 			ItemType:  entry.ItemType,
 			IsDeleted: true,
+			Missing:   true,
 		}})
 	})
 
@@ -68,6 +69,7 @@ func FindRemoteStateOrphans(
 			DriveID:   driveID,
 			ItemType:  row.ItemType,
 			IsDeleted: true,
+			Missing:   true,
 		}})
 	}
 

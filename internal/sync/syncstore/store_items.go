@@ -1,12 +1,14 @@
 package syncstore
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"slices"
 	"strings"
 
@@ -21,7 +23,7 @@ import (
 // the synced state and remote_state are views over the two (schema.go): what reads the
 // synced state by path (status, the observers) reads them.
 
-const itemSideColumns = `@presence, @missed, @hidden, @parent, @name, @version, @aside, @id, @etag, @hash, @size, @size_unknown,
+const itemSideColumns = `@presence, @missed, @parent, @name, @version, @aside, @id, @etag, @hash, @size, @size_unknown,
 	@mtime, @ctime, @device, @inode, @birth, @has_identity, @begun, @wrote`
 
 // itemColumns are the columns of items in the order itemArgs binds and
@@ -32,7 +34,7 @@ func itemColumns() string {
 }
 
 // itemColumnCount is how many columns itemColumns names.
-const itemColumnCount = 6 + 2*20
+const itemColumnCount = 6 + 2*19
 
 // SaveDecision records what a look showed and a decision makes of it, all of
 // it or none.
@@ -53,15 +55,20 @@ func (s *SyncStore) SaveDecision(ctx context.Context, d *syncdecide.Decision) (e
 	if err != nil {
 		return err
 	}
-	for i := range d.Items {
-		err = saveItemTx(ctx, tx, d.Items[i])
-		if err != nil {
-			return err
-		}
-	}
 	for _, key := range d.Removed {
 		if _, err = tx.ExecContext(ctx, `DELETE FROM items WHERE key = ?`, key); err != nil {
 			return fmt.Errorf("syncstore: removing item %d: %w", key, err)
+		}
+	}
+	for _, named := range []bool{false, true} { // an item gives its ID up before another gets it
+		for _, item := range d.Items {
+			if (item.Sides[syncdecide.OneDrive].Facts.ID != "") != named {
+				continue
+			}
+			err = saveItemTx(ctx, tx, item)
+			if err != nil {
+				return err
+			}
 		}
 	}
 	if err = tx.Commit(); err != nil {
@@ -74,58 +81,49 @@ func (s *SyncStore) SaveDecision(ctx context.Context, d *syncdecide.Decision) (e
 	return nil
 }
 
-// sqlNoteListing does nothing while the listing lacks an item that OneDrive is
-// remembered to have: that one is still to be decided on.
-const sqlNoteListing = `UPDATE remembering SET is_new = 0
-	WHERE is_new = 1 AND since <= ? AND NOT EXISTS (
-		SELECT 1 FROM items WHERE r_presence = 1 AND r_id NOT IN (SELECT item_id FROM remote_tree))`
-
-// NoteListing records that all a listing of OneDrive begun at began had is
-// decided on. Listings are behind by up to listingLag, so the first ones of a
-// new store may show what was deleted before it began. Once one that is new
-// enough was seen, an item that goes missing was deleted since then
-// (syncdecide.Known.New).
-func (s *SyncStore) NoteListing(ctx context.Context, began int64) error {
-	if _, err := s.db.ExecContext(ctx, sqlNoteListing, began-int64(listingLag)); err != nil {
-		return fmt.Errorf("syncstore: noting how new OneDrive's listing is: %w", err)
-	}
-
-	return nil
-}
-
-// outOfSightTx are the paths here whose truth the last scan could not record,
-// whether what goes missing now may be at one of them (more), and whether the
-// paths are others than at the last look. A part that could not be read may have
-// taken in anything since it was last read. What the scan did see and sync does
-// not take, as a name OneDrive refuses, can only have done so when it is new:
-// it may stay for years, and must not keep every later delete back.
-func outOfSightTx(ctx context.Context, tx sqlTxRunner) (hidden []string, more, changed bool, err error) {
+// outOfSightTx are the paths here at which the last scan could not tell what is
+// there, each with the look at which it went out of sight, and the number of
+// this look, which is above all of those. What goes missing at the look at which
+// a path does may be there, until every such path has been read; what goes
+// missing later is not, or one folder nobody can read would keep every delete
+// back for good. changed says that they are others than at the last look.
+func outOfSightTx(ctx context.Context, tx sqlTxRunner) (hidden map[string]int64, look int64, changed bool, err error) {
 	issues, err := queryObservationIssueRowsWithRunner(ctx, tx)
 	if err != nil {
-		return nil, false, false, err
+		return nil, 0, false, err
 	}
-	before, err := collectRows(ctx, tx, `SELECT path FROM out_of_sight`, nil, scanOne[string])
-	if err != nil {
-		return nil, false, false, err
+	before := map[string]int64{}
+	look = 1
+	if err := forEachRow(ctx, tx, `SELECT path, since FROM out_of_sight`, nil, func(rows *sql.Rows) error {
+		var (
+			path  string
+			since int64
+		)
+		if err := rows.Scan(&path, &since); err != nil {
+			return fmt.Errorf("syncstore: reading what is out of sight: %w", err)
+		}
+		before[path], look = since, max(look, since+1)
+
+		return nil
+	}); err != nil {
+		return nil, 0, false, err
 	}
+	hidden = map[string]int64{}
 	for i := range issues {
-		if path := issues[i].Path; syncdomain.ObservationIssueBlocksLocalTruth(issues[i].IssueType) {
-			hidden = append(hidden, path)
-			newly := !slices.Contains(before, path)
-			more, changed = more || newly || syncdomain.ObservationIssueIsUnread(issues[i].IssueType), changed || newly
+		if issues[i].HidesWhatIsHere() {
+			hidden[issues[i].Path] = cmp.Or(before[issues[i].Path], look)
 		}
 	}
-	changed = changed || slices.ContainsFunc(before, func(path string) bool { return !slices.Contains(hidden, path) })
 
-	return hidden, more, changed, nil
+	return hidden, look, !maps.Equal(before, hidden), nil
 }
 
-func keepOutOfSightTx(ctx context.Context, tx sqlTxRunner, hidden []string) error {
+func keepOutOfSightTx(ctx context.Context, tx sqlTxRunner, hidden map[string]int64) error {
 	if _, err := tx.ExecContext(ctx, `DELETE FROM out_of_sight`); err != nil {
 		return fmt.Errorf("syncstore: clearing what is out of sight: %w", err)
 	}
-	for _, path := range hidden {
-		if _, err := tx.ExecContext(ctx, `INSERT INTO out_of_sight VALUES (?)`, path); err != nil {
+	for path, since := range hidden {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO out_of_sight VALUES (?, ?)`, path, since); err != nil {
 			return fmt.Errorf("syncstore: noting what is out of sight: %w", err)
 		}
 	}
@@ -168,14 +166,26 @@ func renumberDeviceTx(ctx context.Context, tx sqlTxRunner) (int64, error) {
 	return changed, nil
 }
 
+// sqlSaveItem writes an item over what its key has. One that names the ID of
+// another item fails: OneDrive's item is one item here.
+func sqlSaveItem() string {
+	columns := strings.Split(itemColumns(), ",")
+	set := make([]string, 0, len(columns))
+	for _, column := range columns[1:] {
+		column = strings.TrimSpace(column)
+		set = append(set, column+` = excluded.`+column)
+	}
+
+	return `INSERT INTO items (` + itemColumns() + `) VALUES (?` + strings.Repeat(", ?", itemColumnCount-1) +
+		`) ON CONFLICT (key) DO UPDATE SET ` + strings.Join(set, ", ")
+}
+
 func saveItemTx(ctx context.Context, tx sqlTxRunner, item *syncdecide.Item) error {
 	args, err := itemArgs(item)
 	if err != nil {
 		return err
 	}
-	if _, err := tx.ExecContext(ctx,
-		`INSERT OR REPLACE INTO items (`+itemColumns()+`) VALUES (?`+strings.Repeat(", ?", itemColumnCount-1)+`)`,
-		args...); err != nil {
+	if _, err := tx.ExecContext(ctx, sqlSaveItem(), args...); err != nil {
 		return fmt.Errorf("syncstore: saving item %d: %w", item.Key, err)
 	}
 
@@ -196,7 +206,7 @@ func itemArgs(item *syncdecide.Item) ([]any, error) {
 			return nil, err
 		}
 		f := &held.Facts
-		args = append(args, held.Presence, boolInt(held.Missed), boolInt(held.Hidden),
+		args = append(args, held.Presence, held.Missed,
 			held.Place.Parent, held.Place.Name, held.Version, held.Aside,
 			f.ID, f.ETag, f.Hash, f.Size, boolInt(f.SizeUnknown), f.ModTime, f.ChangeTime,
 			int64(f.Identity.Device), int64(f.Identity.Inode), f.Identity.BirthTime, boolInt(f.HasIdentity),
@@ -235,7 +245,7 @@ func scanItem(row interface{ Scan(into ...any) error }) (syncdecide.Item, error)
 	}
 	for i := range item.Sides {
 		held, f := &item.Sides[i], &item.Sides[i].Facts
-		into = append(into, &held.Presence, &held.Missed, &held.Hidden, &held.Place.Parent, &held.Place.Name, &held.Version, &held.Aside,
+		into = append(into, &held.Presence, &held.Missed, &held.Place.Parent, &held.Place.Name, &held.Version, &held.Aside,
 			&f.ID, &f.ETag, &f.Hash, &f.Size, &f.SizeUnknown, &f.ModTime, &f.ChangeTime,
 			&device[i], &inode[i], &f.Identity.BirthTime, &f.HasIdentity, &begun[i], &held.Wrote)
 	}

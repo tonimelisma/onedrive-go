@@ -253,8 +253,8 @@ func TestRecognize_UnreadIsNotGone(t *testing.T) {
 
 // Validates: R-2.4.17
 //
-// What goes missing while a folder cannot be read may be in it, however long
-// that has been so, and stays until every folder is read.
+// What goes missing together with a folder's becoming unreadable may be in it,
+// and stays until every folder is read.
 func TestRecognize_WhatWentOutOfSightIsNotGone(t *testing.T) {
 	t.Parallel()
 
@@ -269,7 +269,8 @@ func TestRecognize_WhatWentOutOfSightIsNotGone(t *testing.T) {
 	require.Equal(t, there, p.w.sides[OneDrive].tree())
 	p.step("here: rm x")
 	p.settle()
-	require.Equal(t, there, p.w.sides[OneDrive].tree(), "x may have been moved into d or e")
+	delete(there, "x")
+	require.Equal(t, there, p.w.sides[OneDrive].tree(), "both folders were unreadable before x went")
 
 	clear(disk.dark)
 	p.settle()
@@ -278,33 +279,157 @@ func TestRecognize_WhatWentOutOfSightIsNotGone(t *testing.T) {
 
 // Validates: R-2.4.12
 //
-// A part the listing has lacked since before is one sync does not take. It can
-// hide what went missing with it, and not what the user deletes later.
-func TestRecognize_APartSyncDoesNotTakeHidesOnlyWhatWentWithIt(t *testing.T) {
+// A part that cannot be read hides what went missing with it, until it is read.
+// It says nothing of what goes missing later: a folder may be unreadable for
+// years, and the user's deletes have to arrive.
+func TestRecognize_APartHidesOnlyWhatWentWithIt(t *testing.T) {
 	t.Parallel()
 
-	known, look := benchDrive(2 * benchFilesPerFolder)
-	at := slices.IndexFunc(known.Items, func(x Item) bool { return x.Type == syncdomain.ItemTypeFile })
-	file := &known.Items[at]
-	look[Here].Entries = slices.Delete(look[Here].Entries, at, at+1)
-	missed := func(more bool) Held {
-		look[Here].Hides, look[Here].HidesMore = true, more
-		seen, reads, err := Recognize(known, look)
-		require.NoError(t, err)
-		require.Empty(t, reads)
-		*file = seen.by[file.Key].Item
+	for _, c := range []struct {
+		name         string
+		looks        []int64 // the Unread of the looks that lack the file, from the 5th
+		missed, gone int
+	}{
+		{"everything was read", []int64{0}, 0, 1},
+		{"a part unread since before", []int64{4}, 0, 1},
+		{"it went with the part, which is read later", []int64{5, 5, 5, 0}, 3, 4},
+		{"it went with the part, and an older one stays", []int64{5, 5, 3}, 2, 3},
+		{"another part went after it", []int64{5, 6, 0}, 2, 3},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
 
-		return file.Sides[Here]
+			known, look := benchDrive(2 * benchFilesPerFolder)
+			at := slices.IndexFunc(known.Items, func(x Item) bool { return x.Type == syncdomain.ItemTypeFile })
+			file := &known.Items[at]
+			look[Here].Entries = slices.Delete(look[Here].Entries, at, at+1)
+			for i, unread := range c.looks {
+				look[Here].Began, look[Here].Unread = int64(5+i), unread
+				seen, reads, err := Recognize(known, look)
+				require.NoError(t, err)
+				require.Empty(t, reads)
+				*file = seen.by[file.Key].Item
+				if held := file.Sides[Here]; i < c.missed {
+					require.Equal(t, []any{Has, int64(5)}, []any{held.Presence, held.Missed})
+				} else {
+					require.Equal(t, []any{Gone, int64(0)}, []any{held.Presence, held.Missed})
+					require.Equal(t, c.gone, i+1)
+				}
+			}
+		})
 	}
-	before := *file
-	held := missed(false)
-	require.Equal(t, []any{Has, true, false}, []any{held.Presence, held.Missed, held.Hidden}, "one look alone says nothing")
-	require.Equal(t, Gone, missed(false).Presence)
+}
 
-	*file = before
-	for _, more := range []bool{true, false, false} {
-		held = missed(more)
-		require.Equal(t, []any{Has, true, true}, []any{held.Presence, held.Missed, held.Hidden})
+// Validates: R-2.4.12
+//
+// OneDrive need not show what sync wrote a moment ago, nor what is in a folder
+// that sync wrote then, and not to a direct read either. After that time it is
+// gone. A step that was begun, and may have ended, counts like one that did.
+func TestRecognize_NotFoundWithinTheLagIsNotSeenYet(t *testing.T) {
+	t.Parallel()
+
+	const lag = 100
+	for _, c := range []struct {
+		name string
+		do   func(file, folder *Item, at int64)
+		age  int64
+		want Presence
+	}{
+		{"just written", func(file, _ *Item, at int64) { file.Sides[OneDrive].Wrote = at }, lag, Has},
+		{"written before", func(file, _ *Item, at int64) { file.Sides[OneDrive].Wrote = at }, lag + 1, Gone},
+		{"in a folder just written", func(_, folder *Item, at int64) { folder.Sides[OneDrive].Wrote = at }, lag, Has},
+		{"in a folder written before", func(_, folder *Item, at int64) { folder.Sides[OneDrive].Wrote = at }, lag + 1, Gone},
+		{"a write just begun", func(file, _ *Item, at int64) {
+			file.Sides[OneDrive].Begun = &Begun{Kind: Write, To: file.Sides[OneDrive].Place, Version: 2, Facts: Facts{ID: file.Sides[OneDrive].Facts.ID, Hash: "new"}, At: at}
+		}, lag, Has},
+		{"here it says nothing", func(file, _ *Item, at int64) { file.Sides[Here].Wrote = at }, lag, Gone},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+
+			known, look := benchDrive(2 * benchFilesPerFolder)
+			at := slices.IndexFunc(known.Items, func(x Item) bool { return x.Type == syncdomain.ItemTypeFile })
+			file := &known.Items[at]
+			folder := &known.Items[slices.IndexFunc(known.Items, func(x Item) bool { return x.Key == file.Agreed.Place.Parent })]
+			look[OneDrive].Lag, look[OneDrive].Answers = lag, map[Read]*Entry{}
+			c.do(file, folder, look[OneDrive].Began-c.age)
+			side := OneDrive
+			if file.Sides[Here].Wrote != 0 {
+				side = Here
+			}
+			look[side].Entries = slices.DeleteFunc(look[side].Entries, func(e Entry) bool {
+				return e.Ref == file.Sides[OneDrive].Facts.ID || c.age == lag && folder.Sides[OneDrive].Wrote != 0 &&
+					(e.Ref == folder.Sides[OneDrive].Facts.ID || e.Parent == folder.Sides[OneDrive].Facts.ID)
+			})
+			seen, reads, err := Recognize(known, look)
+			for ; len(reads) > 0; seen, reads, err = Recognize(known, look) {
+				for _, read := range reads {
+					look[OneDrive].Answers[read] = nil
+				}
+			}
+			require.NoError(t, err)
+			held := seen.by[file.Key].Sides[side]
+			require.Equal(t, c.want, held.Presence)
+			require.Equal(t, c.want == Has, held.Missed != 0)
+			require.Equal(t, c.want == Has, seen.by[file.Key].frozen)
+		})
+	}
+}
+
+// Validates: R-2.4.12, R-2.5.9
+//
+// A file here meets another item of its name on OneDrive. When the file is
+// newer than the listing, the listing cannot say that OneDrive still has the
+// item, and it is read, once. Folders are paired by their names.
+func TestRecognize_ANewFileMeetsWhatAnOldListingShows(t *testing.T) {
+	t.Parallel()
+
+	const began, lag = 1000, 100
+	for _, c := range []struct {
+		name       string
+		changeTime int64
+		kind       syncdomain.ItemType
+		asks       bool
+	}{
+		{"newer than the listing", began - lag, syncdomain.ItemTypeFile, true},
+		{"of an unknown time", 0, syncdomain.ItemTypeFile, true},
+		{"older than the listing", began - lag - 1, syncdomain.ItemTypeFile, false},
+		{"a folder", began, syncdomain.ItemTypeFolder, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+
+			entries := func(prefix string, facts Facts) []Entry {
+				return []Entry{
+					{Ref: prefix + "d", Name: "d", Type: syncdomain.ItemTypeFolder, Facts: Facts{ID: prefix + "d"}},
+					{Ref: prefix + "a", Parent: prefix + "d", Name: "a", Type: c.kind, Facts: facts},
+				}
+			}
+			look := &Look{
+				{Began: 1, Entries: entries("here-", Facts{Hash: "h", ChangeTime: c.changeTime})},
+				{Began: began, Lag: lag, Entries: entries("", Facts{ID: "a", Hash: "h"}), Answers: map[Read]*Entry{}},
+			}
+			_, reads, err := Recognize(Known{}, look)
+			require.NoError(t, err)
+			if !c.asks {
+				require.Empty(t, reads)
+
+				return
+			}
+			require.Equal(t, []Read{{Ref: "a"}}, reads)
+			look[OneDrive].Answers[reads[0]] = nil
+			seen, reads, err := Recognize(Known{}, look)
+			require.NoError(t, err)
+			require.Empty(t, reads)
+			decision, err := Decide(seen, &Policy{})
+			require.NoError(t, err)
+			work, steps := OpenWork(decision, syncdomain.SyncBidirectional), []string{}
+			for _, left := range work.Left() {
+				steps = append(steps, work.step(left.ItemSide, Make).To.Name)
+				require.Equal(t, OneDrive, left.Side, "the file here goes up")
+			}
+			require.Contains(t, steps, "a")
+		})
 	}
 }
 
@@ -783,4 +908,67 @@ func TestWork_ANameHereIsUsedByOneRunningStepAtATime(t *testing.T) {
 		w.Done(&steps[0], &Result{Facts: steps[0].Before.Facts, Version: steps[0].Version})
 	}
 	require.Empty(t, w.Left())
+}
+
+// Validates: R-2.4.17, R-2.3.1
+//
+// A file edited on both sides stays one item while one of them cannot be read:
+// the version here becomes a file of its own once it is read.
+func TestDecide_AnEditOnBothSidesWaitsUntilBothAreRead(t *testing.T) {
+	t.Parallel()
+
+	p := newPlay(t, 1, "d/a")
+	p.step("here: put d/a =L")
+	require.NoError(t, p.sync.decide()) // which sees the edit, and does nothing yet
+	disk := p.w.sides[Here]
+	disk.dark[disk.find("d").id] = true
+	p.step("onedrive: put d/a =R")
+	items := len(p.sync.store)
+	require.Zero(t, p.syncOnce())
+	require.Len(t, p.sync.store, items)
+	clear(disk.dark)
+	p.settle()
+	p.requireEnd("d/a=R d/a.conflict-*=L", "d/a>d/a")
+}
+
+// Validates: R-2.4.12
+//
+// OneDrive's answers can be behind each other. What sync deleted there is
+// remembered while an answer may still show it, or it would come back here.
+func TestDecide_AnOldListingAfterANewerOneBringsNothingBack(t *testing.T) {
+	t.Parallel()
+
+	p := newPlay(t, 1, "a b")
+	there := p.w.sides[OneDrive]
+	old := there.list()
+	p.step("here: rm a")
+	require.Equal(t, 1, p.syncOnce())
+	after := there.list()
+	after.Began = old.Began
+	for _, listing := range []*Listing{&after, &old} {
+		p.sync.serve = listing
+		require.Zero(t, p.syncOnce())
+	}
+	p.settle()
+	p.requireEnd("b", "b>b")
+}
+
+// Validates: R-2.4.17
+//
+// A folder that cannot be read may have something in it: it does not give way
+// to another of its name.
+func TestDecide_AnUnreadableFolderDoesNotGiveWay(t *testing.T) {
+	t.Parallel()
+
+	p := newPlay(t, 1, "docs/ x")
+	disk := p.w.sides[Here]
+	p.step("here: put docs/n =N; mkdir shared; put shared/k =K")
+	disk.dark[disk.find("docs").id] = true
+	p.step("onedrive: mv docs shared")
+	p.syncOnce()
+	require.Equal(t, map[string]string{"shared": "/", "shared.conflict-*": "/", "shared.conflict-*/k": "K", "x": "x"},
+		shown(p.w.sides[OneDrive].tree()), "what is new here does not wait for the folder to be read")
+	clear(disk.dark)
+	p.settle()
+	p.requireEnd("shared/n=N shared.conflict-*/k=K x", "docs/>shared/")
 }

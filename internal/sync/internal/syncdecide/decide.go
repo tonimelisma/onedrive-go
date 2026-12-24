@@ -310,7 +310,7 @@ func (d *decider) isOpen(x *row) bool {
 		}
 	}
 
-	return x.Sides[OneDrive].Wrote >= d.began && x.Sides[OneDrive].Wrote != 0
+	return x.Sides[OneDrive].changedSince(d.began)
 }
 
 // folders are the folders the item names.

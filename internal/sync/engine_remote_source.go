@@ -206,6 +206,7 @@ func (s *remoteSource) confirmEnumerationOrphans(
 			continue
 		case live.IsDeleted:
 			s.logOrphanConfirmed(&orphan, "deleted")
+			orphan.Missing = false
 			confirmed = append(confirmed, orphan)
 		case inside == nil:
 			s.logger.Debug("a full rescan omitted a live item; not deleting it",

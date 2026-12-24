@@ -24,9 +24,8 @@ type LookOptions struct {
 	Answers map[syncdecide.Read]*syncdecide.Entry
 	// Filter says which paths sync looks at.
 	Filter syncdomain.ContentFilter
-	// Raced says that something changed during the last full scan here, and
-	// JustRaced that no decision was saved since.
-	Raced, JustRaced bool
+	// Raced says that something changed during the last full scan here.
+	Raced bool
 	// Protected are the folders another engine syncs.
 	Protected []string
 }
@@ -60,7 +59,7 @@ const (
 			  AND i.l_parent = i.agreed_parent AND i.r_parent = i.agreed_parent
 			  AND i.l_name = i.agreed_name AND i.r_name = i.agreed_name AND r.name = i.agreed_name
 			  AND i.l_version = i.agreed_version AND i.r_version = i.agreed_version
-			  AND i.l_missed = 0 AND i.r_missed = 0 AND i.l_hidden = 0 AND i.r_hidden = 0
+			  AND i.l_missed = 0 AND i.r_missed = 0
 			  AND i.l_aside = '' AND i.r_aside = '' AND i.l_begun IS NULL AND i.r_begun IS NULL
 			  AND r.item_id NOT IN (SELECT rid FROM answered)
 			  AND r.item_type = i.item_type AND l.item_type = i.item_type
@@ -159,12 +158,9 @@ func (l *lookReader) read(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	here := &l.look[syncdecide.Here]
-	hidden, more, _, err := outOfSightTx(ctx, l.tx)
-	if err != nil {
+	if err := l.dateHere(ctx); err != nil {
 		return err
 	}
-	here.Hides, here.HidesMore = l.options.Raced || len(hidden) > 0, l.options.JustRaced || more
 	l.known.Items = slices.Concat(unsettled, near)
 	for i := range l.known.Items {
 		l.byKey[l.known.Items[i].Key] = &l.known.Items[i]
@@ -544,12 +540,26 @@ func (l *lookReader) pathOf(side syncdecide.Side, key syncdecide.Key) (string, b
 	return l.paths[side][key], true
 }
 
-// count fills in how much was left out, and since when anything is known.
-func (l *lookReader) count(ctx context.Context) error {
-	if err := l.tx.QueryRowContext(ctx, `SELECT since - ?, is_new FROM remembering`, int64(listingLag)).
-		Scan(&l.known.Since, &l.known.New); err != nil {
-		return fmt.Errorf("syncstore: reading when the store began: %w", err)
+// dateHere numbers the look here, and says since which one a part is unread.
+func (l *lookReader) dateHere(ctx context.Context) error {
+	here := &l.look[syncdecide.Here]
+	hidden, look, _, err := outOfSightTx(ctx, l.tx)
+	if err != nil {
+		return err
 	}
+	here.Began = look
+	for _, since := range hidden {
+		here.Unread = max(here.Unread, since)
+	}
+	if l.options.Raced {
+		here.Unread = look
+	}
+
+	return nil
+}
+
+// count fills in how much was left out.
+func (l *lookReader) count(ctx context.Context) error {
 	if err := l.tx.QueryRowContext(ctx, `SELECT COALESCE(MAX(seq), 0) + 1 FROM sqlite_sequence WHERE name = 'items'`).
 		Scan(&l.known.NextKey); err != nil {
 		return fmt.Errorf("syncstore: reading the next item number: %w", err)

@@ -10,11 +10,11 @@ func (p *play) loseStore(old *Listing) {
 	p.sync.serve = old
 }
 
-// Validates: R-2.5.8
+// Validates: R-2.5.9
 //
-// Sync had deleted the file on OneDrive, by a mistake of the scan, died and
-// lost its store. The new store's first look is an old listing that still
-// shows the file, so the next one seems to show that the user deleted it.
+// OneDrive lost the files, the store was lost, and the user put them back here.
+// The new store's first look is an old listing that still shows them. The files
+// here are newer than it, so OneDrive is asked, and they go up again.
 func TestDecide_ARebuiltStoreThatReadAnOldListingDeletesNothing(t *testing.T) {
 	t.Parallel()
 
@@ -26,6 +26,10 @@ func TestDecide_ARebuiltStoreThatReadAnOldListingDeletesNothing(t *testing.T) {
 				p.w.sides[OneDrive].remove(x.id)
 			}
 			p.w.sides[OneDrive].remember()
+			for _, x := range p.w.sides[Here].things {
+				p.w.clock++
+				x.changed = p.w.clock
+			}
 			p.loseStore(&old)
 			p.syncOnce()
 			p.settle()
@@ -36,10 +40,10 @@ func TestDecide_ARebuiltStoreThatReadAnOldListingDeletesNothing(t *testing.T) {
 
 // Validates: R-2.5.9
 //
-// OneDrive's listing is behind its items. Something was deleted there, the store
-// was lost, and the first listing of the new one still shows it. The next shows
-// it gone, which is no delete of what sync remembers: it is from before.
-func TestDecide_ADeleteFromBeforeTheStoreIsNoDelete(t *testing.T) {
+// OneDrive's listing is behind its items. Both sides had the files when the
+// first listing of a new store was true, so that the next one lacks some is a
+// delete, whenever the store began: by hand, the next look may come days later.
+func TestDecide_ADeleteAfterTheFirstListingIsADelete(t *testing.T) {
 	t.Parallel()
 
 	for seed := range int64(caseSeeds) {
@@ -47,15 +51,9 @@ func TestDecide_ADeleteFromBeforeTheStoreIsNoDelete(t *testing.T) {
 		late := p.w.sides[OneDrive].list()
 		p.step("onedrive: rm d/a; rm x")
 		p.loseStore(&late)
-		late.Began = p.sync.since // begun after the store, and behind by the lag
-		p.sync.lag, late.Lag = 1, 1
 		p.syncOnce()
 		p.settle()
-		p.requireEnd("d/a d/b x", "")
-
-		p.step("onedrive: rm d/a")
-		p.settle()
-		p.requireEnd("d/b x", "")
+		p.requireEnd("d/b", "d/b>d/b")
 	}
 }
 

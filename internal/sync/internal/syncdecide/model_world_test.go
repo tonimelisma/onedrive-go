@@ -24,6 +24,8 @@ type body struct {
 	number  uint64 // inode number, which the disk may use again
 	born    int64
 	changed int64
+	// touched is when the body last got or lost a name.
+	touched int64
 	// origin is the item the user made; it follows sync's copies, so the
 	// model knows what is the same file on both sides.
 	origin int
@@ -108,8 +110,14 @@ func (s *fakeSide) add(parent, name string, b *body) *thing {
 	s.w.ids++
 	t := &thing{id: fmt.Sprintf("%c%d", "HR"[s.side], s.w.ids), parent: parent, name: name, body: b}
 	s.things[t.id] = t
+	b.touched = s.w.clock + 1
 
 	return t
+}
+
+// move gives t another place, which changes the inode here (rename(2)).
+func (s *fakeSide) move(t *thing, parent, name string) {
+	t.parent, t.name, t.touched = parent, name, s.w.clock+1
 }
 
 func (s *fakeSide) inside(folder string) []*thing {
@@ -218,7 +226,7 @@ const alteredMark = "'"
 func plain(content string) string { return strings.TrimSuffix(content, alteredMark) }
 
 func (s *fakeSide) facts(t *thing, b *body) Facts {
-	f := Facts{Hash: b.content, Size: int64(len(b.content)), ModTime: b.changed, ChangeTime: b.changed}
+	f := Facts{Hash: b.content, Size: int64(len(b.content)), ModTime: b.changed, ChangeTime: max(b.changed, b.touched)}
 	if b.folder {
 		f = Facts{ModTime: b.changed}
 	}

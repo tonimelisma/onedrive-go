@@ -177,7 +177,7 @@ func (p *part) isAsAgreed(x *Item) bool {
 	}
 	for side := range x.Sides {
 		held := &x.Sides[side]
-		if p.entry[side][x.Key] == nil || held.Place != x.Agreed.Place || held.Version != x.Agreed.Version || held.Missed || held.Hidden {
+		if p.entry[side][x.Key] == nil || held.Place != x.Agreed.Place || held.Version != x.Agreed.Version || held.Missed != 0 {
 			return false
 		}
 	}
@@ -196,7 +196,7 @@ func (p *part) withParents(key Key) {
 }
 
 func (p *part) cut(without omission) (Known, *Look) {
-	known, look := Known{NextKey: p.known.NextKey, Since: p.known.Since, New: p.known.New, SettledIn: map[Key]int{}}, &Look{}
+	known, look := Known{NextKey: p.known.NextKey, SettledIn: map[Key]int{}}, &Look{}
 	for i := range p.known.Items {
 		x := &p.known.Items[i]
 		if p.in[x.Key] {

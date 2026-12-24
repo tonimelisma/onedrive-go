@@ -417,3 +417,27 @@ func TestContentChanged_AnUnknownSizeProvesNothing(t *testing.T) {
 	require.True(t, contentChanged(OneDrive, was, &Facts{ETag: "e1"}))
 	require.False(t, contentChanged(OneDrive, was, &Facts{ETag: "e1", Size: 7}))
 }
+
+// Validates: R-2.2.6
+//
+// Without both hashes of a file here, equal sizes prove nothing: another entry,
+// another time or a hash that is new is an edit, and only what is all as it was
+// is not.
+func TestContentChanged_AFileHereWithoutAHash(t *testing.T) {
+	t.Parallel()
+
+	was := Facts{Size: 7, ModTime: 3, HasIdentity: true, Identity: synctree.FileIdentity{Device: 1, Inode: 9}}
+	for name, c := range map[string]struct {
+		change  func(is *Facts)
+		changed bool
+	}{
+		"as it was":     {func(*Facts) {}, false},
+		"another entry": {func(is *Facts) { is.Identity.Inode = 10 }, true},
+		"another time":  {func(is *Facts) { is.ModTime = 4 }, true},
+		"a hash now":    {func(is *Facts) { is.Hash = "h" }, true},
+	} {
+		is := was
+		c.change(&is)
+		require.Equal(t, c.changed, contentChanged(Here, &was, &is), name)
+	}
+}

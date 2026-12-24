@@ -30,9 +30,8 @@ type RemoteObservationBatch struct {
 	MarkFullRemoteRefresh bool
 	// FullRefreshDueSoon pulls the full remote refresh forward to
 	// FullRefreshAfterFolderDeleteDelay from now: the window holds a fact
-	// only a full enumeration can complete, the delete of a synced folder
-	// (deltaWindowDeletesSyncedFolder) or an item at another one's path
-	// (commitObservedItems).
+	// only a full enumeration can complete, the delete of a folder or an
+	// item at another one's path (commitObservedItems).
 	FullRefreshDueSoon bool
 	// OrphansUndecided marks a full refresh that kept an orphan it could not
 	// confirm: the next one is due on the undecided-refresh backoff

@@ -33,15 +33,26 @@ import (
 // ---------------------------------------------------------------------------
 
 func newRunOnceBidirectionalMock(driveID driveid.ID) *syncfixture.EngineMockClient {
+	file := graph.Item{
+		ID: "remote-file-1", Name: "remote.txt", ParentID: "root",
+		DriveID: driveID, Size: int64(len("remote-content")), QuickXorHash: syncfixture.TestQuickXor("remote-content"),
+	}
+
 	return &syncfixture.EngineMockClient{
 		DeltaFn: func(_ context.Context, _ driveid.ID, _ string) (*graph.DeltaPage, error) {
-			return syncfixture.DeltaPageWithItems([]graph.Item{
-				{ID: "root", IsRoot: true, DriveID: driveID},
-				{
-					ID: "remote-file-1", Name: "remote.txt", ParentID: "root",
-					DriveID: driveID, Size: int64(len("remote-content")), QuickXorHash: syncfixture.TestQuickXor("remote-content"),
-				},
-			}, "token-after"), nil
+			return syncfixture.DeltaPageWithItems([]graph.Item{{ID: "root", IsRoot: true, DriveID: driveID}, file}, "token-after"), nil
+		},
+		GetItemFn: func(_ context.Context, _ driveid.ID, itemID string) (*graph.Item, error) {
+			switch itemID {
+			case file.ID:
+				found := file
+
+				return &found, nil
+			case "root":
+				return &graph.Item{ID: "root", IsRoot: true, DriveID: driveID}, nil
+			default:
+				return nil, graph.ErrNotFound
+			}
 		},
 		DownloadFn: func(_ context.Context, _ driveid.ID, _ string, w io.Writer) (int64, error) {
 			n, err := w.Write([]byte("remote-content"))

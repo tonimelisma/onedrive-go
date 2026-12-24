@@ -98,7 +98,9 @@ func TestObservationIssueBlocksTruth_VerdictForEveryIssueType(t *testing.T) {
 	), func(member IssueType) observationIssueTruthVerdict {
 		verdict := truthVerdictForIssueType(member)
 		assert.Equal(t, verdict.blocksLocal, ObservationIssueBlocksLocalTruth(member), "local truth under %q", member)
-		assert.Equal(t, verdict.unreadHere, ObservationIssueIsUnread(member), "unread under %q", member)
+		file, folder := ObservationIssueRow{IssueType: member}, ObservationIssueRow{IssueType: member, ScopeKey: SKPermLocalRead("d")}
+		assert.Equal(t, verdict.blocksLocal && !verdict.unreadHere, file.HidesWhatIsHere(), "one unread file holds nothing else, under %q", member)
+		assert.Equal(t, verdict.blocksLocal, folder.HidesWhatIsHere(), "a folder nobody can see into, under %q", member)
 		assert.Equal(t, verdict.blocksRemote, observationIssueBlocksRemoteTruth(member), "remote truth under %q", member)
 
 		return verdict
@@ -142,7 +144,6 @@ func TestObservationIssueBlocksLocalTruth_ValueOutsideTheEnumIsUnavailable(t *te
 	const outsideTheEnum IssueType = issueTypeOutsideTheEnum
 	require.False(t, outsideTheEnum.IsMember())
 	assert.True(t, ObservationIssueBlocksLocalTruth(outsideTheEnum))
-	assert.True(t, ObservationIssueIsUnread(outsideTheEnum))
 
 	status := NewTruthAvailabilityIndex([]ObservationIssueRow{
 		{Path: "docs/report.txt", IssueType: outsideTheEnum},

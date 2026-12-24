@@ -19,11 +19,14 @@ type modelSync struct {
 	w     *fakeWorld
 	store modelStore
 	next  Key
-	since int64 // when the store began
-	// lag is how far a listing can be behind OneDrive, and isNew says that no
-	// decision was made yet from one that is newer than the store all the same.
-	lag   int64
-	isNew bool
+	looks int64
+	// dark is the look at which each folder went out of sight, of those that
+	// were when the last decision was saved, and knownHere the last one before
+	// which sync saw a thing here or changed it.
+	dark      map[string]int64
+	knownHere map[int]int64
+	// inSight are the things the last look here showed.
+	inSight []*thing
 
 	mode     syncdomain.SyncMode
 	confirm  bool // the user confirms every held delete
@@ -101,7 +104,7 @@ func (s modelStore) change(key Key, change func(*Item)) {
 
 func newModelSync(w *fakeWorld) *modelSync {
 	return &modelSync{
-		w: w, store: modelStore{}, next: 1, rules: map[string]bool{},
+		w: w, store: modelStore{}, next: 1, rules: map[string]bool{}, knownHere: map[int]int64{},
 		refuses: func(*Step) bool { return false }, between: func() {}, crash: func() bool { return false },
 		onStep: func(*Step) {}, onWrite: func(_, _ int) {}, onMove: func(*fakeSide, *thing) {}, onCut: func(*runningStep) {}, trace: func(string, ...any) {},
 	}
@@ -112,11 +115,11 @@ func modelNow() time.Time { return time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC) }
 
 // loseStore has a new store take over.
 func (m *modelSync) loseStore() {
-	m.store, m.next, m.since, m.isNew = modelStore{}, 1, m.w.clock+1, true
+	m.store, m.next, m.dark = modelStore{}, 1, nil
 }
 
 func (m *modelSync) known() Known {
-	k := Known{NextKey: m.next, Since: m.since - m.lag, New: m.isNew}
+	k := Known{NextKey: m.next}
 	for _, key := range slices.Sorted(maps.Keys(m.store)) {
 		k.Items = append(k.Items, m.store.item(key))
 	}
@@ -130,8 +133,17 @@ func (m *modelSync) look() Look {
 	if m.gone {
 		look[Here].Entries = nil
 	}
-	unread := len(m.w.sides[Here].dark) > 0
-	look[Here].Hides, look[Here].HidesMore = unread, unread
+	m.looks++
+	look[Here].Began, look[Here].Unread = m.looks, 0
+	for _, since := range m.unread() {
+		look[Here].Unread = max(look[Here].Unread, since)
+	}
+	m.inSight = nil
+	for id, t := range m.w.sides[Here].things {
+		if !m.w.sides[Here].isDark(id) {
+			m.inSight = append(m.inSight, t)
+		}
+	}
 	leaveTwinsAlone(look[Here].Entries)
 	if m.stale && m.w.rnd.Intn(2) == 0 {
 		var can []int
@@ -150,6 +162,18 @@ func (m *modelSync) look() Look {
 	m.lastSeen = look[OneDrive].Began - 1
 
 	return look
+}
+
+// unread is the look at which each folder that cannot be read went out of sight.
+func (m *modelSync) unread() map[string]int64 {
+	dark := map[string]int64{}
+	for id := range m.w.sides[Here].dark {
+		if dark[id] = m.looks; m.dark[id] != 0 {
+			dark[id] = m.dark[id]
+		}
+	}
+
+	return dark
 }
 
 // leaveTwinsAlone marks the entries here whose names OneDrive takes for one,
@@ -179,14 +203,16 @@ func (m *modelSync) decide() error {
 	for _, key := range d.Removed {
 		delete(m.store, key)
 	}
-	m.isNew = m.isNew && d.seen.began < m.since
-	m.next, m.decision = d.nextKey(), d
+	m.next, m.decision, m.dark = d.nextKey(), d, m.unread()
 	m.work = openWork(d, m.mode)
 	for _, note := range d.Notes {
 		m.rules[note.Rule] = true
 	}
 	if m.onLook != nil {
 		m.onLook(m.shown())
+	}
+	for _, t := range m.inSight { // by the items sync takes them for
+		m.knownHere[t.origin] = m.looks
 	}
 	m.traceDecision()
 
@@ -199,13 +225,18 @@ func (m *modelSync) shown() map[Key]*taken {
 	for _, x := range m.decision.seen.rows {
 		it := &taken{}
 		for side, s := range m.w.sides {
+			// Another thing can have the name of an item that is out of sight.
 			if id, known := m.idOf(x.Key, Side(side)); known && id != "" {
-				it.on[side] = s.things[id]
+				if t := s.things[id]; t != nil && t.folder != x.isFile() {
+					it.on[side] = t
+				}
 			}
+			it.has[side] = x.Sides[side].Presence == Has
 			if held := &x.Sides[side]; x.Agreed != nil && held.Version == x.Agreed.Version && held.Facts.Hash != "" {
 				it.common = plain(held.Facts.Hash)
 			}
 		}
+		it.together = it.has[OneDrive] && it.has[Here] && x.Sides[Here].Facts.ChangeTime <= m.lastSeen
 		shown[x.Key] = it
 	}
 
@@ -485,6 +516,9 @@ func (m *modelSync) act(step *runningStep) {
 		return
 	}
 	m.onStep(&step.Step)
+	if step.Side == Here {
+		m.knownHere[step.origin] = m.looks
+	}
 	m.w.sides[step.Side].remember()
 	step.result = &Result{Facts: facts, Version: version, At: m.w.clock, NameLeft: step.nameLeft}
 }
@@ -553,7 +587,7 @@ func (m *modelSync) tryToAct(step *runningStep) (Facts, Version, bool) {
 			s.remove(other.id)
 		}
 	}
-	t.parent, t.name = parent, step.To.Name
+	s.move(t, parent, step.To.Name)
 	m.removeOtherHalf(step, t)
 	m.onMove(s, t)
 
@@ -690,10 +724,28 @@ func (m *modelSync) checkDestroyed(step *runningStep, t *thing) {
 		m.breachf("%v of %d on %v destroys %q, which the user still wants", step.Kind, step.Item, step.Side, t.content)
 	}
 	for id, other := range m.w.sides[Here].things {
-		if step.Kind == Delete && step.Side == OneDrive && other.origin == t.origin && m.w.sides[Here].isDark(id) {
+		if step.Kind == Delete && step.Side == OneDrive && other.origin == t.origin && m.wentDark(id, t.origin) {
 			m.breachf("%v of %d deletes %q on OneDrive, which is out of sight here", step.Kind, step.Item, t.content)
 		}
 	}
+}
+
+// wentDark reports whether the thing is in a folder that went out of sight
+// after sync had last known the item here: the two may have gone together. What was
+// moved into a folder that has long been unreadable loses nothing. It is still
+// here, and goes up again once the folder can be read.
+func (m *modelSync) wentDark(id string, origin int) bool {
+	s := m.w.sides[Here]
+	if !s.isDark(id) {
+		return false
+	}
+	for t := s.things[id]; t != nil; t = s.things[t.parent] {
+		if s.dark[t.id] && m.dark[t.id] <= m.knownHere[origin] {
+			return false
+		}
+	}
+
+	return true
 }
 
 // Want is where an item belongs with which content, and whether it does.

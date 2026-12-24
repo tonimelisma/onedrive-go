@@ -40,7 +40,6 @@ func TestNewSyncStore_CreatesCanonicalSchema(t *testing.T) {
 		"shortcut_roots",
 		"store_metadata",
 		"out_of_sight",
-		"remembering",
 	}
 
 	assert.ElementsMatch(t, want, tables)
@@ -121,7 +120,7 @@ func TestApplySchema_SeedsTheObservationStateRow(t *testing.T) {
 		assert.NoError(t, db.Close())
 	})
 
-	require.NoError(t, applySchema(context.Background(), db, itemTestStart()))
+	require.NoError(t, applySchema(context.Background(), db))
 
 	var rows int
 	err = db.QueryRowContext(t.Context(), `SELECT COUNT(*) FROM observation_state`).Scan(&rows)
@@ -145,7 +144,7 @@ func TestApplySchema_AnOlderGenerationIsNamedOlderWhateverItsShape(t *testing.T)
 	_, err = db.ExecContext(t.Context(), sqlEnsureStoreMetadataRow, 28)
 	require.NoError(t, err)
 
-	err = applySchema(t.Context(), db, itemTestStart())
+	err = applySchema(t.Context(), db)
 	require.ErrorIs(t, err, errIncompatibleSchema)
 	var generationErr *storeGenerationError
 	require.ErrorAs(t, err, &generationErr)
@@ -169,7 +168,7 @@ func TestApplySchema_NewerGenerationIsNamedNewer(t *testing.T) {
 	_, err = db.ExecContext(t.Context(), sqlEnsureStoreMetadataRow, currentSyncStoreGeneration+1)
 	require.NoError(t, err)
 
-	err = applySchema(t.Context(), db, itemTestStart())
+	err = applySchema(t.Context(), db)
 	require.ErrorIs(t, err, errIncompatibleSchema)
 	var generationErr *storeGenerationError
 	require.ErrorAs(t, err, &generationErr)
@@ -194,7 +193,7 @@ func TestApplySchema_CurrentGenerationWithAnotherShapeIsNotAGenerationMismatch(t
 	_, err = db.ExecContext(t.Context(), sqlEnsureStoreMetadataRow, currentSyncStoreGeneration)
 	require.NoError(t, err)
 
-	err = applySchema(t.Context(), db, itemTestStart())
+	err = applySchema(t.Context(), db)
 	require.ErrorIs(t, err, errIncompatibleSchema)
 	var generationErr *storeGenerationError
 	assert.NotErrorAs(t, err, &generationErr)
@@ -214,6 +213,7 @@ func schemaFingerprintByGeneration() map[int]string {
 		33: "59a5c94f6738915e86f42aeceeb835cf692c969bc4f430a3e06250d32958771d",
 		34: "56f72984413a04282bdc90ff7d4fe70c858115a900de6a981bc727a0209b415e",
 		35: "58cc4e2e85ba37a3e69c8f8ccd72bd370c28b6327a03889631b1675c29c427e7",
+		36: "ccacdd762e00e9d96846a178af9e0d152c02b073b3316191c596793b91543996",
 	}
 }
 

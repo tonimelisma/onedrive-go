@@ -144,19 +144,17 @@ Important properties:
   Treating that as an empty window kept the old token, so watch mode replayed
   the same deletes on every poll indefinitely
   (`TestWatch_OnlyUnrecoverableDeletes_AdvancesToken`)
-- an incremental window that deletes a folder the synced state holds makes the
-  full refresh due within 15 minutes (`deltaWindowDeletesSyncedFolder`,
+- an incremental window that deletes a folder the store holds makes the
+  full refresh due within 15 minutes (`CommitObservationWindow`,
   `FullRefreshAfterFolderDeleteDelay`; deferred so a burst of folder deletions
   shares one enumeration and refreshes stay that far apart). Delta reports a
   deleted folder alone (R-2.17.2), and that also hides an item moved into the
   folder in the same window: its row stayed at the old path as a ghost and its
   synced local copy was never deleted. The full refresh's orphans are confirmed
   by ID before anything is deleted. The echo of a folder this client deleted
-  is no longer in the synced state and costs nothing; neither does the delete of a
-  folder never synced here, so a ghost it hides waits for the daily full
-  refresh, unless a new item takes its path: a window that puts an item at the
-  path another one is recorded at, and says nothing of that one, makes the full
-  refresh due as soon. The store decides it, from the window it just applied
+  is already gone from the store and costs nothing. A window that puts an item at
+  the path another one is recorded at, and says nothing of that one, makes the
+  full refresh due as soon. The store decides it, from the window it just applied
   (`CommitObservationWindow`, `windowMissesADelete`): it owns the rule that
   keeps the new item aside, and its record holds items never synced here too.
   Until that refresh the two read as remote twins and the new item does not sync

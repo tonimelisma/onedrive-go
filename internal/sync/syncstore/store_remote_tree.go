@@ -25,6 +25,19 @@ const (
 			SELECT r.item_id FROM gone JOIN remote_tree r ON r.parent_id = gone.item_id
 		)
 		DELETE FROM remote_tree WHERE item_id IN (SELECT item_id FROM gone)`
+	// sqlOutdateWrites ends the time in which a listing may lack what sync wrote:
+	// OneDrive itself reported the item, or a folder it is in, as gone since.
+	sqlOutdateWrites = `WITH RECURSIVE gone(item_id) AS (
+			SELECT ?
+			UNION
+			SELECT r.item_id FROM gone JOIN remote_tree r ON r.parent_id = gone.item_id
+		)
+		UPDATE items SET r_wrote = 0 WHERE r_id <> '' AND r_id IN (SELECT item_id FROM gone) AND r_presence = 1`
+	// sqlHidesDeletes asks whether an item reported gone is a folder, by its own
+	// report or by what was seen of it, and was not gone already, as it is after
+	// sync deleted it.
+	sqlHidesDeletes = `SELECT (?2 = 'folder' OR EXISTS (SELECT 1 FROM remote_tree WHERE item_id = ?1 AND item_type = 'folder'))
+		AND NOT EXISTS (SELECT 1 FROM items WHERE r_id = ?1 AND r_id <> '' AND r_presence <> 1)`
 	// sqlListRemoteTwins lists the items OneDrive has two of under one name in
 	// one folder, each beside the one that stands for the name: the one sync
 	// knows, else the first seen. It reads the whole tree, so it runs only when
@@ -46,7 +59,15 @@ const (
 // first where every live item is, then the deletes, so what the window moved
 // out of a deleted folder stays. The last report of an item is the whole
 // truth of it, and a parent need not come before its children.
-func (s *SyncStore) applyObservationToTreeTx(ctx context.Context, tx sqlTxRunner, events []syncdomain.ObservedItem) error {
+//
+// missingDelete reports that the window deletes a folder, and not as the echo of
+// sync's own delete. Delta reports a deleted folder alone, never what was in it
+// (R-2.17.2), and that silence covers an item moved into the folder in the same
+// window too: its row stays where it was, and only a full listing can tell that
+// it is gone. The folder need not be one that was ever seen.
+func (s *SyncStore) applyObservationToTreeTx(
+	ctx context.Context, tx sqlTxRunner, events []syncdomain.ObservedItem,
+) (missingDelete bool, err error) {
 	window := parentsFirst(latestObservationPerItem(events))
 	for _, item := range window {
 		if item.IsDeleted {
@@ -54,12 +75,12 @@ func (s *SyncStore) applyObservationToTreeTx(ctx context.Context, tx sqlTxRunner
 		}
 		parentID, err := remoteTreeParentTx(ctx, tx, item)
 		if err != nil {
-			return err
+			return false, err
 		}
 		if err := upsertRemoteTreeTx(ctx, tx, item.DriveID.String(), parentID, slashpath.Base(item.Path), item.ItemType, &syncdecide.Facts{
 			ID: item.ItemID, Hash: item.Hash, Size: item.Size, SizeUnknown: item.SizeUnknown, ModTime: item.Mtime, ETag: item.ETag,
 		}); err != nil {
-			return err
+			return false, err
 		}
 	}
 	for _, item := range window {
@@ -68,15 +89,25 @@ func (s *SyncStore) applyObservationToTreeTx(ctx context.Context, tx sqlTxRunner
 		}
 		if item.ReuploadLocal {
 			if err := forgetOnOneDriveTx(ctx, tx, item.ItemID); err != nil {
-				return err
+				return false, err
+			}
+		}
+		if !item.Missing {
+			var hides bool
+			if err := tx.QueryRowContext(ctx, sqlHidesDeletes, item.ItemID, item.ItemType).Scan(&hides); err != nil {
+				return false, fmt.Errorf("syncstore: looking for the deleted folder %s: %w", item.ItemID, err)
+			}
+			missingDelete = missingDelete || hides
+			if _, err := tx.ExecContext(ctx, sqlOutdateWrites, item.ItemID); err != nil {
+				return false, fmt.Errorf("syncstore: noting that OneDrive reported %s as gone: %w", item.ItemID, err)
 			}
 		}
 		if _, err := tx.ExecContext(ctx, sqlDeleteRemoteSubtree, item.ItemID); err != nil {
-			return fmt.Errorf("syncstore: deleting remote item %s: %w", item.ItemID, err)
+			return false, fmt.Errorf("syncstore: deleting remote item %s: %w", item.ItemID, err)
 		}
 	}
 
-	return nil
+	return missingDelete, nil
 }
 
 // upsertRemoteTreeTx records where an item is, by the spelling of its name

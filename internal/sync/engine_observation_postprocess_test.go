@@ -76,7 +76,7 @@ func TestHandleRemoteObservationBatch_EmptyCompleteTopologyApplyFailureDoesNotCo
 	setupWatchEngine(t, eng)
 	rt := testWatchRuntime(t, eng)
 
-	batch := buildPrimaryWatchBatch(eng.logger, nil, nil, "cursor-empty-complete")
+	batch := buildPrimaryWatchBatch(eng.logger, nil, "cursor-empty-complete")
 	batch.CursorToken = "cursor-empty-complete"
 	batch.ShortcutTopology = syncshortcut.ShortcutTopologyBatch{
 		NamespaceID: eng.shortcutNamespaceID,
@@ -96,7 +96,7 @@ func TestHandleRemoteObservationBatch_PrimaryWatchCommitsObservedRowsAndCursor(t
 	rt := testWatchRuntime(t, eng)
 	ctx := t.Context()
 
-	batch := buildPrimaryWatchBatch(eng.logger, nil, []syncdomain.RemoteItem{
+	batch := buildPrimaryWatchBatch(eng.logger, []syncdomain.RemoteItem{
 		testRemoteCreateItem("primary-watch.txt", "item-primary", eng.driveID.String()),
 	}, "cursor-primary")
 	err := rt.handleRemoteObservationBatch(ctx, &batch)
@@ -125,7 +125,7 @@ func TestHandleRemoteObservationBatch_FilteredPrimaryWatchDoesNotMarkDirty(t *te
 	folder.ItemType, folder.Hash = syncdomain.ItemTypeFolder, ""
 	file := testRemoteCreateItem("hidden/remote.txt", "item-hidden", eng.driveID.String())
 	file.ParentID = folder.ItemID
-	batch := buildPrimaryWatchBatch(eng.logger, nil, []syncdomain.RemoteItem{folder, file}, "cursor-hidden")
+	batch := buildPrimaryWatchBatch(eng.logger, []syncdomain.RemoteItem{folder, file}, "cursor-hidden")
 	err := rt.handleRemoteObservationBatch(ctx, &batch)
 	require.NoError(t, err)
 
@@ -309,7 +309,7 @@ func TestHandleRemoteObservationBatch_PrimaryWatchClearsRemoteReadDeniedFindings
 	findings := rootReadFailureObservationFindingsBatch(eng.driveID, syncdomain.IssueRemoteReadDenied)
 	require.NoError(t, eng.store.ReconcileObservationFindings(ctx, &findings))
 
-	batch := buildPrimaryWatchBatch(eng.logger, nil, []syncdomain.RemoteItem{
+	batch := buildPrimaryWatchBatch(eng.logger, []syncdomain.RemoteItem{
 		testRemoteCreateItem("primary-watch.txt", "item-primary", eng.driveID.String()),
 	}, "cursor-primary")
 	err := rt.handleRemoteObservationBatch(ctx, &batch)
@@ -337,7 +337,7 @@ func TestHandleRemoteObservationBatch_PrimaryWatchCanceledContextReturnsCommitEr
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 
-	batch := buildPrimaryWatchBatch(eng.logger, nil, []syncdomain.RemoteItem{
+	batch := buildPrimaryWatchBatch(eng.logger, []syncdomain.RemoteItem{
 		testRemoteCreateItem("primary-canceled.txt", "item-canceled", eng.driveID.String()),
 	}, "cursor-canceled")
 	err := rt.handleRemoteObservationBatch(ctx, &batch)
@@ -356,7 +356,7 @@ func TestHandleRemoteObservationBatch_PrimaryWatchReconcileFailureIsFatal(t *tes
 	ctx := t.Context()
 	require.NoError(t, eng.store.Close(ctx))
 
-	batch := buildPrimaryWatchBatch(eng.logger, nil, nil, "")
+	batch := buildPrimaryWatchBatch(eng.logger, nil, "")
 	batch.Findings = rootReadFailureObservationFindingsBatch(eng.driveID, syncdomain.IssueRemoteReadDenied)
 
 	err := rt.handleRemoteObservationBatch(ctx, &batch)
@@ -435,7 +435,7 @@ func TestHandleRemoteObservationBatch_DoesNotReloadActiveScopesAfterObservationR
 	}
 	rt.sched.PutScope(serviceScope)
 
-	batch := buildPrimaryWatchBatch(eng.logger, nil, nil, "")
+	batch := buildPrimaryWatchBatch(eng.logger, nil, "")
 	batch.Findings = rootReadFailureObservationFindingsBatch(eng.driveID, syncdomain.IssueRemoteReadDenied)
 	require.NoError(t, rt.handleRemoteObservationBatch(ctx, &batch))
 
@@ -450,20 +450,20 @@ func TestHandleRemoteObservationBatch_DoesNotReloadActiveScopesAfterObservationR
 
 // Validates: R-2.17.2, R-2.15.3
 //
-// A watch-mode delta that deletes a synced folder makes the full refresh due
+// A watch-mode delta that deletes a folder makes the full refresh due
 // within FullRefreshAfterFolderDeleteDelay, since delta never reports an item moved into the folder in the
 // same window. The tombstone echo of a folder this client deleted (no longer
-// in the synced state) does not.
+// in the store) does not.
 func TestHandleRemoteObservationBatch_SyncedFolderTombstonePullsFullRefreshForward(t *testing.T) {
 	t.Parallel()
 
 	for _, tc := range []struct {
 		name     string
-		inBase   bool
+		inStore  bool
 		wantPull bool
 	}{
-		{name: "synced folder", inBase: true, wantPull: true},
-		{name: "own delete echo", inBase: false, wantPull: false},
+		{name: "synced folder", inStore: true, wantPull: true},
+		{name: "own delete echo", inStore: false, wantPull: false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -475,13 +475,12 @@ func TestHandleRemoteObservationBatch_SyncedFolderTombstonePullsFullRefreshForwa
 			now := eng.nowFunc()
 			require.NoError(t, eng.store.MarkFullRemoteRefresh(ctx, eng.driveID, now, syncdomain.RemoteObservationModeDelta))
 
-			bl := syncdomain.NewSyncedSnapshot(nil)
-			if tc.inBase {
-				bl = syncdomain.NewSyncedSnapshot([]*syncdomain.SyncedEntry{
+			if tc.inStore {
+				require.NoError(t, eng.store.CommitObservation(ctx, []syncdomain.ObservedItem{
 					{Path: "bin", DriveID: eng.driveID, ItemID: "item-bin", ParentID: "root", ItemType: syncdomain.ItemTypeFolder},
-				})
+				}, "", eng.driveID))
 			}
-			batch := buildPrimaryWatchBatch(eng.logger, bl, []syncdomain.RemoteItem{{ObservedItem: syncdomain.ObservedItem{
+			batch := buildPrimaryWatchBatch(eng.logger, []syncdomain.RemoteItem{{ObservedItem: syncdomain.ObservedItem{
 				Path:      "bin",
 				ItemID:    "item-bin",
 				ParentID:  "root",
@@ -535,7 +534,7 @@ func TestHandleRemoteObservationBatch_AnItemAtAnotherOnesPathPullsFullRefreshFor
 			}
 			require.NoError(t, eng.store.CommitObservation(ctx, []syncdomain.ObservedItem{item("never-downloaded")}, "", eng.driveID))
 
-			batch := buildPrimaryWatchBatch(eng.logger, syncdomain.NewSyncedSnapshot(nil), []syncdomain.RemoteItem{{ObservedItem: item("new")}}, "cursor-new")
+			batch := buildPrimaryWatchBatch(eng.logger, []syncdomain.RemoteItem{{ObservedItem: item("new")}}, "cursor-new")
 			batch.MarkFullRemoteRefresh = tc.fullRefresh
 			require.NoError(t, rt.handleRemoteObservationBatch(ctx, &batch))
 

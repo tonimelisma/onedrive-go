@@ -33,9 +33,9 @@ func TestDecide_EqualContentIsProven(t *testing.T) {
 		t.Run("new files, "+c.name, func(t *testing.T) {
 			t.Parallel()
 
-			look := &Look{Here: {Began: 1}, OneDrive: {Began: 1}}
+			look := &Look{Here: {Began: 1}, OneDrive: {Began: 9}}
 			for side, facts := range []Facts{c.here, c.there} {
-				facts.ModTime = int64(side + 1)
+				facts.ModTime, facts.ChangeTime = int64(side+1), 1
 				if Side(side) == OneDrive {
 					facts.ID, facts.ETag = "x", "1"
 				}
@@ -216,9 +216,9 @@ func TestRecognize_AnUnknownSizeIsNoEmptyFile(t *testing.T) {
 		}}
 		known.Items, known.NextKey = append(known.Items, item), known.NextKey+1
 		look[Here].Entries = append(look[Here].Entries, Entry{Ref: "doc", Name: "doc", Type: item.Type, Facts: mine})
-		look[OneDrive].Entries = append(look[OneDrive].Entries, Entry{
-			Ref: "p", Name: "doc", Type: item.Type, Facts: Facts{ID: "p", ETag: "moved", SizeUnknown: unknown},
-		})
+		there := Entry{Ref: "p", Name: "doc", Type: item.Type, Facts: Facts{ID: "p", ETag: "moved", SizeUnknown: unknown}}
+		look[OneDrive].Entries = append(look[OneDrive].Entries, there)
+		look[OneDrive].Answers = map[Read]*Entry{{Ref: "p"}: &there}
 		d, err := decideOn(t, known, look, &Policy{Now: modelNow()})
 		require.NoError(t, err)
 		written := false

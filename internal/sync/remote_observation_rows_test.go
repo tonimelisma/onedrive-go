@@ -71,7 +71,7 @@ func TestRemoteObservation_RowsAndChangesForEveryItemKind(t *testing.T) {
 		{DriveID: driveID, ItemID: "gone", Path: "gone.txt", ItemType: syncdomain.ItemTypeFile, IsDeleted: true},
 		row("m", "new/m.txt", "new", "hm"),
 		row("mc", "new/mc.txt", "new", "h2"),
-		{DriveID: driveID, ItemID: "orphan", Path: "orphan.txt", ItemType: syncdomain.ItemTypeFile, IsDeleted: true},
+		{DriveID: driveID, ItemID: "orphan", Path: "orphan.txt", ItemType: syncdomain.ItemTypeFile, IsDeleted: true, Missing: true},
 	}, result.Observed)
 	assert.Equal(t, []syncobserve.RemoteChange{
 		{Path: "created.txt", ItemType: syncdomain.ItemTypeFile},

@@ -74,9 +74,11 @@ type engineFlow struct {
 	steps       *stepWork
 	stepBook    *syncexec.StepBook
 	remoteBegan int64
-	// scanRaced says that something changed during the last full scan here, and
-	// scanJustRaced that no decision was made since.
-	scanRaced, scanJustRaced bool
+	// scanRaced says that something changed during the last full scan here.
+	scanRaced bool
+	// askAgain says that the last look missed an item sync had only just written
+	// on OneDrive, which a later one may still find.
+	askAgain bool
 
 	// stop is the one bound a stopping run records the results of its
 	// completions under (beginStopDrain); nil while the run goes on.

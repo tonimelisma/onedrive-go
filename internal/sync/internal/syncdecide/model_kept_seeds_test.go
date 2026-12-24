@@ -23,8 +23,10 @@ func playSeed(t *testing.T, name string, seed int64) {
 // Validates: R-2.4.12
 //
 // Sync made a file here while a folder could not be read, and the user moved it
-// into that folder before any look had seen it.
-func TestModel_Seed5000331_AFileMovedIntoAnUnreadableFolderIsNotDeleted(t *testing.T) {
+// into that folder before any look had seen it. The folder was unreadable before,
+// so the file is gone from OneDrive until the folder can be read; its content
+// is never lost.
+func TestModel_Seed5000331_AFileMovedIntoAnUnreadableFolderGoesUpAgain(t *testing.T) {
 	t.Parallel()
 
 	playSeed(t, "everything", 5000331)
@@ -129,4 +131,25 @@ func TestModel_Seed15004279_EqualFilesInTheirPlacesStayTheItemsTheyWere(t *testi
 	t.Parallel()
 
 	playSeed(t, "no identity", 15004279)
+}
+
+// Validates: R-2.4.12
+//
+// A scan raced with a swap and saw a folder in neither place. The file that has
+// the folder's name since is no item of the folder's.
+func TestModel_Seed33008142_AFolderOutOfSightIsNotTheFileAtItsName(t *testing.T) {
+	t.Parallel()
+
+	playSeed(t, "everything", 33008142)
+}
+
+// Validates: R-2.4.12, R-2.12.9
+//
+// The user deleted a file on OneDrive just before sync wrote a new version into
+// it, and sync was cut off. The file is not there, which counts only once
+// OneDrive must show what sync wrote; then the version here goes up as a new file.
+func TestModel_Seed55009717_AFileGoneAsItWasWrittenIsMissedOnlyForAWhile(t *testing.T) {
+	t.Parallel()
+
+	playSeed(t, "crashes", 55009717)
 }

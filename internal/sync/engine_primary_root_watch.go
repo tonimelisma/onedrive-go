@@ -76,7 +76,7 @@ func (rt *watchRuntime) startPrimaryRootWatch(
 			func(
 				_ context.Context, polledEvents []syncdomain.RemoteItem, newToken string, topology syncshortcut.ShortcutTopologyBatch,
 			) (syncobserve.RemoteObservationBatch, error) {
-				batch := buildPrimaryWatchBatch(obs.deps.logger, bl, polledEvents, newToken)
+				batch := buildPrimaryWatchBatch(obs.deps.logger, polledEvents, newToken)
 				batch.ShortcutTopology = topology
 				if topology.ShouldApply() && batch.CursorToken == "" {
 					batch.CursorToken = newToken

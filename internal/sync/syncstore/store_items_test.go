@@ -93,6 +93,7 @@ func (d *itemDrive) look(o *LookOptions) (part, whole syncdecide.Known, partLook
 		l.byKey[l.known.Items[i].Key] = &l.known.Items[i]
 	}
 	require.NoError(d.t, l.readEntries(ctx, `<> ''`, `<> ''`))
+	require.NoError(d.t, l.dateHere(ctx))
 	l.leaveAlone()
 	require.NoError(d.t, l.keepFolders(ctx))
 	require.NoError(d.t, l.count(ctx))
@@ -180,7 +181,7 @@ func (d *itemDrive) syncOnce(o *LookOptions) int {
 		d.parts++
 	}
 	if d.unlisted != nil {
-		require.NoError(d.t, d.SaveAnswers(ctx, driveid.New(itemTestDrive), o.Answers))
+		require.NoError(d.t, d.SaveAnswers(ctx, driveid.New(itemTestDrive), o.Answers, o.Began))
 	}
 	require.NoError(d.t, d.SaveDecision(ctx, decision))
 
@@ -523,6 +524,7 @@ func TestStoreItems_APartWithAnUnknownFolderDecidesAsTheWholeDoes(t *testing.T) 
 					d.change()
 				}
 			}
+			d.now += int64(listingLag) // what sync wrote is seen by now
 			// A folder found gone takes what was in it off the next look only.
 			for passes, idle := 0, 0; idle < 2; passes++ {
 				require.Less(t, passes, 10, "seed %d does not settle", seed)
@@ -950,14 +952,14 @@ func TestStoreItems_DirectReadsAreRecordedForWhatTheyNamed(t *testing.T) {
 		{DriveID: drive, ItemID: "a", ParentID: "root", Path: "a.txt", ItemType: syncdomain.ItemTypeFile, Size: 1},
 	}, "link", drive))
 
-	require.NoError(t, store.SaveAnswers(ctx, drive, map[syncdecide.Read]*syncdecide.Entry{{Name: "b.txt"}: nil}))
+	require.NoError(t, store.SaveAnswers(ctx, drive, map[syncdecide.Read]*syncdecide.Entry{{Name: "b.txt"}: nil}, 0))
 	rows, err := store.ListRemoteState(ctx)
 	require.NoError(t, err)
 	require.Len(t, rows, 1)
 
 	require.NoError(t, store.SaveAnswers(ctx, drive, map[syncdecide.Read]*syncdecide.Entry{
 		{Ref: "twin"}: {Ref: "twin", Name: "a.txt", Type: syncdomain.ItemTypeFile, Facts: syncdecide.Facts{ID: "twin", Size: 2}},
-	}))
+	}, 0))
 	issues, err := store.ListObservationIssues(ctx)
 	require.NoError(t, err)
 	require.Len(t, issues, 1)
@@ -994,36 +996,6 @@ func TestStoreItems_ARetryRowFollowsItsItem(t *testing.T) {
 	require.Len(t, rows, 2)
 	assert.Equal(t, key(3, "c"), rows[0].Work())
 	assert.Equal(t, key(1, "e"), rows[1].Work())
-}
-
-// Validates: R-2.5.9
-//
-// A store stays new until a listing shows OneDrive as it was after the store
-// began, and lacks nothing that is remembered to be there.
-func TestStoreItems_IsNewUntilAListingShowsWhatItRemembers(t *testing.T) {
-	t.Parallel()
-
-	d, ctx := newItemDrive(t, 1), t.Context()
-	isNew := func() bool {
-		known, _, err := d.ReadLook(ctx, &LookOptions{})
-		require.NoError(t, err)
-
-		return known.New
-	}
-	item := syncdecide.Item{Key: 7, Type: syncdomain.ItemTypeFile}
-	item.Sides[syncdecide.OneDrive] = syncdecide.Held{Presence: syncdecide.Has, Place: syncdecide.Place{Name: "f"}, Version: 1, Facts: syncdecide.Facts{ID: "f"}}
-	require.NoError(t, d.SaveDecision(ctx, &syncdecide.Decision{Items: []*syncdecide.Item{&item}}))
-	began := itemTestStart().UnixNano()
-
-	require.NoError(t, d.NoteListing(ctx, began+int64(listingLag)))
-	assert.True(t, isNew(), "the listing lacks the item")
-	require.NoError(t, d.CommitObservation(ctx, []syncdomain.ObservedItem{{
-		ItemID: "f", Path: "f", ItemType: syncdomain.ItemTypeFile, DriveID: driveid.New("d"),
-	}}, "", driveid.New("d")))
-	require.NoError(t, d.NoteListing(ctx, began+int64(listingLag)-1))
-	assert.True(t, isNew(), "the listing may be from before")
-	require.NoError(t, d.NoteListing(ctx, began+int64(listingLag)))
-	assert.False(t, isNew())
 }
 
 // Validates: R-6.2.17
@@ -1086,8 +1058,7 @@ func TestStoreByItem_WhatWasMissedIsNotSettled(t *testing.T) {
 	t.Parallel()
 
 	for _, mark := range []string{
-		`UPDATE items SET l_missed = 1 WHERE item_type = 'file'`, `UPDATE items SET l_hidden = 1 WHERE item_type = 'file'`,
-		`UPDATE items SET r_missed = 1 WHERE item_type = 'file'`, `UPDATE items SET r_hidden = 1 WHERE item_type = 'file'`,
+		`UPDATE items SET l_missed = 1 WHERE item_type = 'file'`, `UPDATE items SET r_missed = 1 WHERE item_type = 'file'`,
 	} {
 		d := newItemDrive(t, 1)
 		d.observe(folderThere("dir", "", "dir"), fileThere("file", "dir", "dir/file"))
@@ -1098,7 +1069,7 @@ func TestStoreByItem_WhatWasMissedIsNotSettled(t *testing.T) {
 		require.Zero(t, d.syncOnce(&LookOptions{Began: d.tick()}))
 		var marked int
 		require.NoError(t, d.db.QueryRowContext(t.Context(),
-			`SELECT count(*) FROM items WHERE l_missed + l_hidden + r_missed + r_hidden > 0`).Scan(&marked))
+			`SELECT count(*) FROM items WHERE l_missed + r_missed > 0`).Scan(&marked))
 		assert.Zero(t, marked, mark)
 	}
 }

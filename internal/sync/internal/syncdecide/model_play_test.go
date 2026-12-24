@@ -162,7 +162,7 @@ func (p *play) edit(side Side, words []string) {
 		if other := s.find(words[2]); other != nil && other != t {
 			s.remove(other.id)
 		}
-		t.parent, t.name = p.parent(s, words[2]), path.Base(words[2])
+		s.move(t, p.parent(s, words[2]), path.Base(words[2]))
 	case "share":
 		s.alone[t.id] = true // the engine of the shared folder syncs it
 	case editLink:

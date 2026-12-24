@@ -62,8 +62,7 @@ rebuildable runtime facts:
 | `local_hash_cache` | Hashes a full scan computed for files no item has, with the metadata that must still match (R-2.2.8) | zero or more rows |
 | `mount_boundaries` | Folders crossed into another filesystem under `cross_filesystems` | `path` |
 | `kept_local_folders` | Folders deleted on OneDrive and kept locally only for content sync ignores | `item` |
-| `remembering` | When the store began, and whether it is still new | one row |
-| `out_of_sight` | Paths here whose truth the last scan could not record | `path` |
+| `out_of_sight` | Paths here whose truth the last scan could not record, and since which look | `path` |
 
 What is remembered about an item (`retry_work`, `held_deletes`,
 `kept_local_folders`) is keyed by the item, so it goes where the item goes: a
@@ -77,7 +76,7 @@ One row per synced file or folder:
 - the agreement: `agreed` (whether both sides ever had it), `agreed_parent`
   (the `key` of the folder), `agreed_name` and `agreed_version`
 - per side, `l_` here and `r_` on OneDrive, the same columns: presence (never
-  had it, has it, had it and lost it), whether the last look missed it, place
+  had it, has it, had it and lost it), since which look it is missing, place
   (`parent`, `name`), content version, a temporary name, the facts that
   recognize it (OneDrive's ID and eTag, hash, size, times, filesystem
   identity), the step that was begun (`begun`, one JSON value) and when sync
@@ -327,16 +326,13 @@ prunes rows of files an item now has and of files the snapshot no longer
 has, so the table empties once the first pass has committed. A dry run
 neither reads nor writes it.
 
-## `remembering` and `out_of_sight`
+## `out_of_sight`
 
-`remembering` has when the store began (`since`) and whether it is still new
-(`is_new`). A listing from before that is no evidence of a delete, and while the
-store is new it takes no delete from before it (R-2.5.9,
-[sync-decision.md](sync-decision.md), Recognize 4).
-
-`out_of_sight` has the paths here whose truth the last scan could not record. A
-path that was not among them has just gone out of sight, and what is missing
-may have been moved into it ([sync-decision.md](sync-decision.md), Recognize 3).
+`out_of_sight` has the paths here whose truth the last scan could not record,
+and in `since` the look at which each went out of sight. What went missing no
+later than that may be in there; what goes missing afterwards is gone
+([sync-decision.md](sync-decision.md), Recognize 3). A path leaves the table when
+a scan can record it again.
 
 ## Schema Discipline
 

@@ -39,7 +39,7 @@ func (flow *engineFlow) readItemLook(ctx context.Context, store *syncstore.SyncS
 	options := &syncstore.LookOptions{
 		Began: flow.remoteBegan, Answers: map[syncdecide.Read]*syncdecide.Entry{},
 		Filter: syncdomain.NewContentFilter(flow.cfg.contentFilter), Protected: protected,
-		Raced: flow.scanRaced, JustRaced: flow.scanJustRaced,
+		Raced: flow.scanRaced,
 	}
 	reader := directReader{source: flow.remote, rootID: flow.cfg.remoteRootItemID}
 	unread := false
@@ -55,7 +55,7 @@ func (flow *engineFlow) readItemLook(ctx context.Context, store *syncstore.SyncS
 		}
 		if len(reads) == 0 {
 			if len(learned) > 0 {
-				err = store.SaveAnswers(ctx, flow.cfg.driveID, learned)
+				err = store.SaveAnswers(ctx, flow.cfg.driveID, learned, flow.remoteBegan)
 			}
 
 			return &itemLook{known: known, look: look, unread: unread, covered: covers(protected, look)}, err
@@ -262,20 +262,15 @@ func (flow *engineFlow) buildPlan(
 		if err = flow.deps.store.SaveDecision(ctx, decision); err != nil {
 			return nil, fmt.Errorf("sync: saving a decision: %w", err)
 		}
-		flow.scanJustRaced = false
-		if observation.items.known.New {
-			if err = flow.deps.store.NoteListing(ctx, flow.remoteBegan); err != nil {
-				return nil, fmt.Errorf("sync: saving a decision: %w", err)
-			}
-		}
 		if len(approved) > 0 {
 			if err = flow.deps.store.ClearDeleteLedger(ctx, heldDeleteSides(approved)); err != nil {
 				return nil, fmt.Errorf("sync: clearing the confirmed sides of the delete ledger: %w", err)
 			}
 		}
 	}
-	if observation.items.unread || observation.items.covered ||
-		flow.anyMayBeFound(observation.items.known.Items, decision.Items) {
+	flow.askAgain = anyMissing(syncdecide.OneDrive, observation.items.known.Items, decision.Items)
+	if observation.items.unread || observation.items.covered || flow.askAgain ||
+		flow.scanRaced && anyMissing(syncdecide.Here, observation.items.known.Items, decision.Items) {
 		plan.Unfinished = true
 	}
 	logDeleteSafetyHold(flow.deps.logger, plan.HeldDeletes)
@@ -307,19 +302,17 @@ func (flow *engineFlow) buildPlan(
 	}, nil
 }
 
-// anyMayBeFound reports whether the next look says what became of an item this
-// one missed. What is in a folder that cannot be read waits for the folder.
-func (flow *engineFlow) anyMayBeFound(known []syncdecide.Item, decided []*syncdecide.Item) bool {
-	mayBeFound := func(x *syncdecide.Item) bool {
-		return x.Sides[syncdecide.Here].Missed && (!x.Sides[syncdecide.Here].Hidden || flow.scanRaced)
-	}
+// anyMissing reports whether the look missed an item on the side without proving
+// it gone.
+func anyMissing(side syncdecide.Side, known []syncdecide.Item, decided []*syncdecide.Item) bool {
+	isMissing := func(x *syncdecide.Item) bool { return x.Sides[side].Missed != 0 }
 	for i := range known {
-		if mayBeFound(&known[i]) {
+		if isMissing(&known[i]) {
 			return true
 		}
 	}
 
-	return slices.ContainsFunc(decided, mayBeFound)
+	return slices.ContainsFunc(decided, isMissing)
 }
 
 // itemPolicy is what a decision needs besides the look.

@@ -6,9 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"strings"
-	"time"
-
-	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 )
 
 const (
@@ -18,7 +15,7 @@ const (
 	// generation (R-2.5.9). Raise it with every change to the schema or to what
 	// a column means, and record the new schema's fingerprint in
 	// schema_test.go, whose test fails otherwise.
-	currentSyncStoreGeneration = 35
+	currentSyncStoreGeneration = 36
 	sqlReadStoreGeneration     = `SELECT schema_generation FROM store_metadata LIMIT 1`
 	sqlEnsureStoreMetadataRow  = `INSERT INTO store_metadata (schema_generation)
 		SELECT ?
@@ -150,12 +147,9 @@ CREATE TABLE shortcut_roots (
     local_root_has_identity          INTEGER NOT NULL DEFAULT 0 CHECK(local_root_has_identity IN (0, 1))
 );
 
--- One row: when the store began to remember, and whether it still has to see
--- a listing that shows OneDrive as it was after that (NoteListing).
-CREATE TABLE remembering (since INTEGER NOT NULL, is_new INTEGER NOT NULL DEFAULT 1 CHECK(is_new IN (0, 1)));
-
--- What could not be read here at the last look.
-CREATE TABLE out_of_sight (path TEXT NOT NULL PRIMARY KEY);
+-- What could not be read here at the last look, each with the number of the
+-- look at which it went out of sight (outOfSightTx).
+CREATE TABLE out_of_sight (path TEXT NOT NULL PRIMARY KEY, since INTEGER NOT NULL);
 
 CREATE TABLE items (
     key            INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -167,7 +161,7 @@ CREATE TABLE items (
     ` + itemSideDDL + `
 );
 CREATE INDEX idx_items_agreed_parent ON items(agreed_parent) WHERE agreed = 1;
-CREATE INDEX idx_items_r_id ON items(r_id) WHERE r_id <> '';
+CREATE UNIQUE INDEX idx_items_r_id ON items(r_id) WHERE r_id <> '';
 
 CREATE TABLE remote_tree (
     item_id   TEXT NOT NULL PRIMARY KEY,
@@ -215,7 +209,7 @@ CREATE VIEW remote_state AS
 )
 
 // itemSideDDL are the columns of one side, l_ here and r_ on OneDrive.
-const itemSideDDL = `l_presence INTEGER NOT NULL DEFAULT 0, l_missed INTEGER NOT NULL DEFAULT 0, l_hidden INTEGER NOT NULL DEFAULT 0,
+const itemSideDDL = `l_presence INTEGER NOT NULL DEFAULT 0, l_missed INTEGER NOT NULL DEFAULT 0,
     l_parent INTEGER NOT NULL DEFAULT 0,
     l_name TEXT NOT NULL DEFAULT '', l_version INTEGER NOT NULL DEFAULT 0, l_aside TEXT NOT NULL DEFAULT '',
     l_id TEXT NOT NULL DEFAULT '', l_etag TEXT NOT NULL DEFAULT '', l_hash TEXT NOT NULL DEFAULT '',
@@ -223,7 +217,7 @@ const itemSideDDL = `l_presence INTEGER NOT NULL DEFAULT 0, l_missed INTEGER NOT
     l_mtime INTEGER NOT NULL DEFAULT 0, l_ctime INTEGER NOT NULL DEFAULT 0, l_device INTEGER NOT NULL DEFAULT 0,
     l_inode INTEGER NOT NULL DEFAULT 0, l_birth INTEGER NOT NULL DEFAULT 0, l_has_identity INTEGER NOT NULL DEFAULT 0,
     l_begun TEXT, l_wrote INTEGER NOT NULL DEFAULT 0,
-    r_presence INTEGER NOT NULL DEFAULT 0, r_missed INTEGER NOT NULL DEFAULT 0, r_hidden INTEGER NOT NULL DEFAULT 0,
+    r_presence INTEGER NOT NULL DEFAULT 0, r_missed INTEGER NOT NULL DEFAULT 0,
     r_parent INTEGER NOT NULL DEFAULT 0,
     r_name TEXT NOT NULL DEFAULT '', r_version INTEGER NOT NULL DEFAULT 0, r_aside TEXT NOT NULL DEFAULT '',
     r_id TEXT NOT NULL DEFAULT '', r_etag TEXT NOT NULL DEFAULT '', r_hash TEXT NOT NULL DEFAULT '',
@@ -239,20 +233,20 @@ const itemSideDDL = `l_presence INTEGER NOT NULL DEFAULT 0, l_missed INTEGER NOT
 var errIncompatibleSchema = errors.New("syncstore: incompatible sync store schema")
 
 // applySchema makes the schema in an empty database, and accepts
-// a database that has exactly it. now is when the store starts to remember.
-func applySchema(ctx context.Context, db *sql.DB, now time.Time) error {
+// a database that has exactly it.
+func applySchema(ctx context.Context, db *sql.DB) error {
 	tables, err := listUserTables(ctx, db)
 	if err != nil {
 		return fmt.Errorf("syncstore: inspect schema tables: %w", err)
 	}
 	if len(tables) == 0 {
-		return createSchema(ctx, db, now)
+		return createSchema(ctx, db)
 	}
 
 	return acceptSchema(ctx, db)
 }
 
-func createSchema(ctx context.Context, db *sql.DB, now time.Time) (err error) {
+func createSchema(ctx context.Context, db *sql.DB) (err error) {
 	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
 		return fmt.Errorf("syncstore: begin schema transaction: %w", err)
@@ -265,9 +259,6 @@ func createSchema(ctx context.Context, db *sql.DB, now time.Time) (err error) {
 	}
 	if _, err = tx.ExecContext(ctx, sqlEnsureStoreMetadataRow, currentSyncStoreGeneration); err != nil {
 		return fmt.Errorf("syncstore: seed store_metadata row: %w", err)
-	}
-	if _, err = tx.ExecContext(ctx, `INSERT INTO remembering (since) VALUES (?)`, syncdomain.StoredTimeNano(now)); err != nil {
-		return fmt.Errorf("syncstore: date the store: %w", err)
 	}
 	if err = tx.Commit(); err != nil {
 		return fmt.Errorf("syncstore: commit schema transaction: %w", err)
@@ -338,7 +329,7 @@ func freshSchema(ctx context.Context) (objects map[string]string, err error) {
 	}
 	defer func() { err = errors.Join(err, db.Close()) }()
 	db.SetMaxOpenConns(1) // each connection has a database of its own
-	if err := createSchema(ctx, db, time.Time{}); err != nil {
+	if err := createSchema(ctx, db); err != nil {
 		return nil, err
 	}
 

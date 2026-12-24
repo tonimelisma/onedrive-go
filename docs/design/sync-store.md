@@ -32,8 +32,7 @@ what each side was last seen to hold of it, so that a decision
 | `items` | one row per file or folder under its own number: the agreement, and per side (`l_`, `r_`) presence, place, version, temporary name, facts and begun step |
 | `remote_tree` | what OneDrive was last seen to hold, by OneDrive's ID and parent ID |
 | `local_state` | what the last scan and the watcher saw here, by path |
-| `remembering` | when the store began: a listing from before is no evidence |
-| `out_of_sight` | the paths here whose truth the last scan could not record, so that the next look tells which are new |
+| `out_of_sight` | the paths here whose truth the last scan could not record, with the look at which each went out of sight |
 | `synced`, `remote_state` | views over `items` and `remote_tree`, by path, for what reads the synced state by path |
 
 [data-model.md](data-model.md) names every table and column. A begun step is
@@ -55,14 +54,9 @@ alone, also where no row shows them. Two items at one name are looked for in
 what was read; direct answers are laid over the listing first (`Listing.Now`).
 OneDrive's listing can be behind its items by a minute, so what sync did up to
 `listingLag` before it began is read directly. A create that neither it nor the
-direct read shows counts as not landed once the listing began after the request
-ended. What comes back grows with the changes, not with the drive, except on a
+direct read shows counts as not landed once the listing began after the step and
+there is nothing here to make any more. What comes back grows with the changes, not with the drive, except on a
 first sync, where everything is a change.
-
-`remembering` has the time the store began and whether it is still new. It is
-until `NoteListing` is told of a listing that began at least `listingLag` later
-and lacks nothing the store has on OneDrive: the one a decision was just made
-from, or a poll of the watch that brought nothing.
 
 A look is one transaction that is rolled back: it writes only temporary tables
 of its own connection, so it takes no write lock, and a writer on another

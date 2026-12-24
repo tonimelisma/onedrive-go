@@ -203,7 +203,7 @@ func openSyncStoreWithHooks(
 	db.SetMaxOpenConns(1)
 
 	if ensureSchema {
-		if err := applySchema(ctx, db, now()); err != nil {
+		if err := applySchema(ctx, db); err != nil {
 			baseErr := fmt.Errorf("apply sync store schema: %w", err)
 			if closeErr := db.Close(); closeErr != nil {
 				return nil, errors.Join(baseErr, fmt.Errorf("close sync store database: %w", closeErr))

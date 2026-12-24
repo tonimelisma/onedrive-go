@@ -18,18 +18,15 @@ func contentChanged(side Side, was, is *Facts) bool {
 		return false
 	case was.Hash != "" && is.Hash != "", !was.SizeUnknown && !is.SizeUnknown && was.Size != is.Size:
 		return true
-	case side == Here:
-		return isAnotherEntry(was, is) || was.Hash != is.Hash || was.ModTime != is.ModTime
-	default: // a tag that changes at least as often as the content
-		return was.ETag != is.ETag
+	default: // OneDrive's tag changes at least as often as the content
+		return was.ETag != is.ETag || side == Here && (isAnotherEntry(was, is) || was.Hash != is.Hash || was.ModTime != is.ModTime)
 	}
 }
 
 // believe lays the direct reads over OneDrive's listing and returns the ones
-// still missing. A listing is an old answer for what changed after it began:
-// what sync wrote since, and everything when the store is newer. Where it
-// contradicts what is known of an item so, or lacks one, which may only be
-// late, the item is read before that counts, and so are two items at one
+// still missing. A listing is an old answer for what sync wrote after it began.
+// Where it contradicts what is known of an item so, or lacks one, which may only
+// be late, the item is read before that counts, and so are two items at one
 // name, where OneDrive holds one. For a deleted folder its top alone is read.
 func (r *reading) believe() []Read {
 	need := map[Read]bool{}
@@ -44,11 +41,6 @@ func (r *reading) believe() []Read {
 	open := make(map[*row]bool, len(r.rows))
 	for _, x := range r.rows {
 		r.doubt(x, open, ask)
-	}
-	if r.began < r.known.Since {
-		for ref := range r.byRef {
-			ask(Read{Ref: ref})
-		}
 	}
 	at := map[Read]string{}
 	for ref, n := range r.byRef {
@@ -120,11 +112,8 @@ func (r *reading) doubt(x *row, open map[*row]bool, ask func(Read) bool) bool {
 
 // question is what to ask about an item, and whether there is need to.
 func (r *reading) question(held *Held) (Read, bool) {
-	b, id := held.Begun, held.Facts.ID
+	b, id := held.Begun, held.id()
 	begun := b != nil && b.At >= r.began
-	if b != nil {
-		id = cmp.Or(b.Facts.ID, id)
-	}
 	n := r.byRef[id]
 	switch {
 	case id == "" && begun:

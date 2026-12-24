@@ -130,7 +130,11 @@ func (u *modelUser) has(item int, content string) bool {
 // both last had.
 type taken struct {
 	on     [sides]*thing
+	has    [sides]bool
 	common string
+	// together says that the file here is older than the listing that shows
+	// OneDrive's.
+	together bool
 }
 
 // looked says that sync has looked at both sides: it knows what is there now,
@@ -139,11 +143,9 @@ func (u *modelUser) looked(shown map[Key]*taken) {
 	for _, t := range u.w.sides[Here].things {
 		t.savedAnew = false
 	}
-	known := map[int]bool{}
+	known := map[int]bool{} // by the zero item too, which is nobody's
 	for key := range shown {
-		if item, had := u.itemOf[key]; had {
-			known[item] = true
-		}
+		known[u.itemOf[key]] = true
 	}
 	for _, key := range slices.Sorted(maps.Keys(shown)) {
 		on, common := shown[key].on, shown[key].common
@@ -152,6 +154,10 @@ func (u *modelUser) looked(shown map[Key]*taken) {
 				continue
 			}
 			item, had := u.itemOf[key]
+			if !had && shown[key].together && on[OneDrive] == nil && !t.folder {
+				u.letGo(u.w.sides[Here], t)
+				u.removals[len(u.removals)-1].why = oldListing
+			}
 			if !had {
 				if item = t.origin; known[item] { // sync has two for what was one
 					u.w.ids++
@@ -164,16 +170,19 @@ func (u *modelUser) looked(shown map[Key]*taken) {
 				u.reassign(t, item)
 			}
 		}
-		item, had := u.itemOf[key]
-		if !had || !u.alive[common] {
-			continue
+		if item, had := u.itemOf[key]; had && u.alive[common] {
+			u.holds(item, on, common)
 		}
-		u.common[item] = common
-		u.holders[common][item] = true // unless a side has put another in its place
-		for _, t := range on {
-			if t == nil || plain(t.content) != common {
-				delete(u.holders[common], item)
-			}
+	}
+}
+
+// holds says that sync knows common as the item's content.
+func (u *modelUser) holds(item int, on [sides]*thing, common string) {
+	u.common[item] = common
+	u.holders[common][item] = true // unless a side has put another in its place
+	for _, t := range on {
+		if t == nil || plain(t.content) != common {
+			delete(u.holders[common], item)
 		}
 	}
 }
@@ -260,7 +269,9 @@ func (u *modelUser) swapThese(s *fakeSide, a, b *thing) {
 	u.partSavedAnew(b)
 	u.noteMove(s, a)
 	u.noteMove(s, b)
-	a.parent, a.name, b.parent, b.name = b.parent, b.name, a.parent, a.name
+	parent, name := a.parent, a.name
+	s.move(a, b.parent, b.name)
+	s.move(b, parent, name)
 }
 
 // loseStore notes what a new store cannot know: which items the sides differed
@@ -289,6 +300,7 @@ const (
 	unseenWork = "sync had moved it on one side alone when it was removed on the other"
 	cutStep    = "sync died before it recorded what it did to the file"
 	lostStore  = "the store was lost before the change was carried over"
+	oldListing = "sync saw it beside the file here when OneDrive had lost it already"
 	noProof    = "it was moved on a disk that tells no file identities"
 )
 
@@ -355,7 +367,7 @@ func (u *modelUser) moveTo(s *fakeSide, t *thing, folder, name string) {
 		u.partSavedAnew(t)
 	}
 	u.noteMove(s, t)
-	t.parent, t.name = folder, name
+	s.move(t, folder, name)
 	origin, emptied := u.emptied[folder+"/"+string(nameKeyOf(name))]
 	if emptied && s.side == Here && !t.folder && !u.isOn(OneDrive, t.origin) {
 		u.becomes(t.origin, origin)

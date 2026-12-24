@@ -70,8 +70,8 @@ func observationIssueBlocksTruth(issueType IssueType) bool {
 // about the truth of the path it names: which side of the path is unknown
 // rather than absent, and whether OneDrive's side of everything beneath the
 // path is unknown too. unreadHere says that the scan could not read what is
-// there, so that anything may be; under every other issue that blocks local
-// truth it saw what is there. A read scope key on the issue can bound a subtree as
+// there; under every other issue that blocks local truth it saw what is there.
+// A read scope key on the issue can bound a subtree as
 // well (truthReadBoundaryIssues); this verdict is what the type alone says.
 type observationIssueTruthVerdict struct {
 	blocksLocal         bool
@@ -157,10 +157,14 @@ func ObservationIssueBlocksLocalTruth(issueType IssueType) bool {
 	return truthVerdictForIssueType(issueType).blocksLocal
 }
 
-// ObservationIssueIsUnread reports whether the issue says that the scan could
-// not read what is at a path here (truthVerdictForIssueType).
-func ObservationIssueIsUnread(issueType IssueType) bool {
-	return truthVerdictForIssueType(issueType).unreadHere
+// HidesWhatIsHere reports whether what is missing elsewhere here may be what is
+// at the issue's path: the scan could not see into the path, or saw something
+// it cannot tell apart, as a name OneDrive refuses. One file that cannot be read
+// holds nothing else: it has no read boundary (ScopeKey).
+func (r *ObservationIssueRow) HidesWhatIsHere() bool {
+	verdict := truthVerdictForIssueType(r.IssueType)
+
+	return verdict.blocksLocal && (!verdict.unreadHere || !r.ScopeKey.IsZero())
 }
 
 // observationIssueBlocksRemoteTruth reports whether an observation issue at a

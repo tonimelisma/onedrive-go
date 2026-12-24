@@ -81,55 +81,70 @@ out.
    sync leaves alone, it keeps its old facts. No step touches the item or what
    is in it, and it still has its name. The other side is recorded as seen. An
    item left alone on both sides is forgotten and nothing is deleted.
-   While the listing lacks a part of the side (`Listing.Hides`), an item that
-   goes missing is only `Missed` in that look, neither there nor gone. It is
-   `Hidden` until it is found or a look sees everything when it may be in that
-   part (`Listing.HidesMore`): the part could not be read (a folder or file
-   without permission or with an I/O error, a disk that is not mounted), a
-   folder changed while it was read, or the part was not lacking at the look
-   before. A look that could not see into a folder is no evidence that something
-   is not in it, however long the folder has been unreadable and whoever made
-   the item. So one unreadable folder keeps every delete here back until it can
-   be read or leaves the synced tree; `status` names the folder and says how many
-   items wait (`DriveStatusSnapshot.WaitingDeletes`,
-   `TestSteps_AnUnreadableFolderSaysHowManyDeletesWait`)
-   (`TestRecognize_WhatWentOutOfSightIsNotGone`,
-   `TestSteps_WhatMovedIntoAFolderLongUnreadableIsNotDeleted`). What the scan
-   did see and sync does not take, as a name OneDrive refuses, a file that is
-   too large or a mount point sync does not cross, hides only what goes missing
-   together with its appearing: it may stay for years, and the next look takes
-   what the user deletes later for deleted
-   (`TestRecognize_APartSyncDoesNotTakeHidesOnlyWhatWentWithIt`,
-   `TestSteps_ANameOneDriveRefusesKeepsNoLaterDeleteBack`).
+   An item that a look lacks is gone, unless it may be there all the same
+   (`reading.hides`). Everything needed to tell has a date:
+   - Here, a part can be out of sight: a folder without permission or with an
+     I/O error, a disk that is not mounted, a folder that changed while it was
+     read, a name OneDrive refuses, a file that is too large, a mount point sync
+     does not cross. `Listing.Unread` is the look at which the newest part that
+     still is went out of sight, and `Held.Missed` the first look that lacked
+     the item. What went missing no later than the part did may have gone with
+     it: it is neither there nor gone. Later, the part says nothing about it, so
+     one unreadable folder keeps no later delete back, however long it stays so
+     (`TestRecognize_APartHidesOnlyWhatWentWithIt`,
+     `TestSteps_WhatCannotBeReadKeepsNoLaterDeleteBack`,
+     `TestSteps_ANameOneDriveRefusesKeepsNoLaterDeleteBack`). A file that
+     cannot be read is there under its name and hides nothing
+     (`TestSteps_AnUnreadableFileKeepsNoDeleteBack`). A file moved into a
+     folder that had been unreadable for long is deleted on OneDrive and loses
+     nothing: it is still here, goes up again once the folder can be read, and
+     OneDrive's copy is in its recycle bin
+     (`TestModel_Seed5000331_AFileMovedIntoAnUnreadableFolderGoesUpAgain`).
+   - On OneDrive, what sync wrote or began to write within `Listing.Lag` before
+     the listing began need not be shown yet, not even to a direct read
+     (`TestRecognize_NotFoundWithinTheLagIsNotSeenYet`,
+     `TestSteps_WhatSyncJustWroteIsNotSeenYet`). The run looks again once that
+     time is over. What the user did there, and what OneDrive reports as
+     deleted, waits for nothing
+     (`TestSteps_ADeleteOneDriveReportsIsBelievedAtOnce`).
+
+   What holds for a folder holds for what is in it. `status` names the part that
+   cannot be read and says how many items wait
+   (`DriveStatusSnapshot.WaitingDeletes`,
+   `TestSteps_AnUnreadableFolderSaysHowManyDeletesWait`,
+   `TestRecognize_WhatWentOutOfSightIsNotGone`).
+
+   The two cannot be one comparison. A part that has long been out of sight must
+   count as seen, or one folder stops every delete for good; a listing from
+   before sync's own write must not, or it deletes what was just uploaded.
+
    A file moved into an ignored folder is not out of sight: it has left
    what is synced, so OneDrive's copy goes to the recycle bin and the file stays
    here
    (`TestSteps_WhatMovedIntoAnIgnoredFolderStaysHere`).
 4. **An old answer does not count.** A listing is asked about where it is no
    evidence: an item it lacks, one it shows otherwise than sync left it since the
-   listing began, one with a begun step, two items at one name, where OneDrive
-   holds one, and everything when the store is newer than the listing
-   (`Known.Since`, `TestDecide_ARebuiltStoreThatReadAnOldListingDeletesNothing`).
-   What the listing shows as sync wrote it is not asked about, so the reads grow
-   with what changed (`TestSteps_AWatchDoesNotAskAboutEverythingItWrote`). A
-   folder's answer comes before the questions about what is in it: of a deleted
-   folder only the top is read (`TestRecognize_ADeletedFolderCostsOneRead`).
-   A direct answer that an item is gone is believed at once, also shortly after
-   sync wrote the item: it comes from the item itself and not from the listing,
-   and the user's delete a moment after a sync must go through.
-   A listing is behind by up to two minutes, so one that a new store began with
-   may still show what was deleted before. Until a decision was made from one
-   that shows OneDrive as it was after the store began (`Known.New`), an item
-   that goes missing there is only taken for deleted if sync itself wrote or
-   fetched it. Otherwise OneDrive counts as never having had it, and what is here
-   goes up again: a new store has no evidence of a delete (R-2.5.9,
-   `TestDecide_ADeleteFromBeforeTheStoreIsNoDelete`). So what the user deletes
-   on OneDrive between a first run over files both sides had and the second run
-   comes back once.
-   The same holds in any store for an item nothing was agreed on yet, as two new
-   files of equal content whose names are spelled differently: only a listing
-   says that OneDrive ever had it, and that one may have been old
-   (`TestDecide_AFileOnlyAListingShowedDeletesNothing`).
+   listing began, one with a begun step, and two items at one name, where OneDrive
+   holds one. What the listing shows as sync wrote it is not asked about, so the
+   reads grow with what changed
+   (`TestSteps_AWatchDoesNotAskAboutEverythingItWrote`). A folder's answer comes
+   before the questions about what is in it: of a deleted folder only the top is
+   read (`TestRecognize_ADeletedFolderCostsOneRead`).
+   A listing can also show what OneDrive has lost since. That matters where a
+   file here meets another item on OneDrive under its name: taken for one file,
+   it would be deleted here at the next look. So a file here that changed after
+   the time the listing shows, or whose change time is not known, is only taken
+   for that item when a direct read finds it (`reading.meet`,
+   `TestRecognize_ANewFileMeetsWhatAnOldListingShows`,
+   `TestSteps_AnOldListingMakesNoNewFileOneThatIsGone`). This is all a new store
+   needs as well (R-2.5.9): a file older than the listing was here when OneDrive
+   had it, and a delete that a later listing shows is the user's
+   (`TestSteps_AnOnlineDeleteAfterTheFirstRunComesHere`,
+   `TestDecide_ARebuiltStoreThatReadAnOldListingDeletesNothing`).
+   The change time is the inode's, which a move, a restore from a backup and an
+   edit all set. The one case it does not tell: OneDrive lost a file within the
+   lag before the new store's first listing. That listing still shows it, so the
+   delete reaches this computer.
 5. **A temporary name is one that sync wrote down** (`Held.Aside`, a begun
    `SetAside`), and never a place. The name itself proves nothing: a file of the
    user's named like one is an ordinary file. After a lost store, so is one that

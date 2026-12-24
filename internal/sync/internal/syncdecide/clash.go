@@ -73,7 +73,7 @@ func claim(x *row, at slot) int {
 func (d *decider) areOne(there, here *row) bool {
 	return there.Type == here.Type && there.Sides[OneDrive].Presence == Has &&
 		here.Sides[OneDrive].Presence == None && here.Sides[Here].Presence == Has &&
-		(there.Sides[Here].Presence == None || !there.isFile() && !there.frozen && len(d.Held) == 0 && !d.inUse(there.Key, staysIn)) &&
+		(there.Sides[Here].Presence == None || !there.isFile() && !there.frozen && !d.inUse(there.Key, staysIn)) &&
 		(!there.isFile() || sameKnownContent(&there.Sides[OneDrive].Facts, &here.Sides[Here].Facts))
 }
 
@@ -144,10 +144,9 @@ func (d *decider) join(there, here *row) []*row {
 }
 
 // givesWay lets x go when it is a folder with nothing in it and another folder
-// has its name. While deletes are held nothing does: the folder may be where a
-// missing tree comes back.
+// has its name.
 func (d *decider) givesWay(x, to *row) bool {
-	if x.isFile() || to.isFile() || x.frozen || len(d.Held) > 0 || d.inUse(x.Key, belongsIn) {
+	if x.isFile() || to.isFile() || x.frozen || d.inUse(x.Key, belongsIn) {
 		return false
 	}
 	has, lacks := &x.Sides[Here], &x.Sides[OneDrive]

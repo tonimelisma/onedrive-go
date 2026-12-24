@@ -120,7 +120,12 @@ func (s *SyncStore) saveNote(ctx context.Context, step *syncdecide.Step, note *s
 
 // CommitStep records what a step left: on the item, and in what was last seen
 // of the side it changed, so that the next look finds the two agreeing.
+//
+// OneDrive answers a create whose name is taken with the folder that is there,
+// which may be another item's that moved there unseen. That step made nothing:
+// its note is taken back, and the next look tells the two apart.
 func (s *SyncStore) CommitStep(ctx context.Context, c *StepCommit) error {
+	anothers := false
 	err := s.shareTx(&stepWrite{
 		ctx: ctx,
 		write: func(ctx context.Context, tx sqlTxRunner) error {
@@ -128,11 +133,21 @@ func (s *SyncStore) CommitStep(ctx context.Context, c *StepCommit) error {
 			if err != nil {
 				return err
 			}
-			if err := c.namesItsItem(&item); err != nil {
+			err = c.namesItsItem(&item)
+			if err != nil {
 				return err
 			}
 			if c.Kept {
 				return keepFolderTx(ctx, tx, &item)
+			}
+
+			if anothers, err = c.isAnothers(ctx, tx); err != nil {
+				return err
+			}
+			if anothers {
+				item.Sides[c.Step.Side].Begun = nil
+
+				return saveItemTx(ctx, tx, &item)
 			}
 
 			return s.commitStepTx(ctx, tx, c, &item)
@@ -143,6 +158,12 @@ func (s *SyncStore) CommitStep(ctx context.Context, c *StepCommit) error {
 		return err
 	}
 	s.forgetCachedSyncedState()
+	if anothers {
+		s.logStep("step refused: the item it left is another one's", c.Step, c.Result.Facts.ID)
+
+		return fmt.Errorf("syncstore: recording the %s of item %d: item %s is another one's: %w",
+			c.Step.Kind, c.Step.Item, c.Result.Facts.ID, syncdomain.ErrActionPreconditionChanged)
+	}
 	message := "step recorded"
 	if c.Kept {
 		message = "folder kept here for what sync ignores in it"
@@ -159,6 +180,18 @@ func (s *SyncStore) CommitStep(ctx context.Context, c *StepCommit) error {
 // errStepWithoutItemID reports a step that ended without an ID of the item on
 // OneDrive.
 var errStepWithoutItemID = errors.New("the result of a step has no item ID")
+
+func (c *StepCommit) isAnothers(ctx context.Context, tx sqlTxRunner) (another bool, err error) {
+	if c.Step.Side != syncdecide.OneDrive || c.Step.Kind != syncdecide.Make {
+		return false, nil
+	}
+	if err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM items WHERE r_id = ? AND r_id <> '' AND key <> ?)`,
+		c.Result.Facts.ID, c.Step.Item).Scan(&another); err != nil {
+		return false, fmt.Errorf("syncstore: looking for another item %s: %w", c.Result.Facts.ID, err)
+	}
+
+	return another, nil
+}
 
 // namesItsItem refuses a step whose result does not say which item of OneDrive
 // it left or came from: "" is the synced folder itself.
@@ -312,9 +345,16 @@ func sidePathTx(
 // maxFolders is deeper than any path either side can hold.
 const maxFolders = 4096
 
+// sqlIsLate asks whether sync wrote OneDrive's item so late that a read which
+// does not find it proves nothing.
+const sqlIsLate = `SELECT EXISTS (SELECT 1 FROM items WHERE r_id = ? AND r_id <> '' AND r_presence = 1
+	AND max(r_wrote, COALESCE(r_begun ->> '$.At', 0)) >= ?)`
+
 // SaveAnswers records what direct reads of OneDrive found, so that the next
-// look starts from them.
-func (s *SyncStore) SaveAnswers(ctx context.Context, driveID driveid.ID, answers map[syncdecide.Read]*syncdecide.Entry) (err error) {
+// look starts from them. began is when its listing began (LookOptions).
+func (s *SyncStore) SaveAnswers(
+	ctx context.Context, driveID driveid.ID, answers map[syncdecide.Read]*syncdecide.Entry, began int64,
+) (err error) {
 	tx, err := beginPerfTx(ctx, s.db)
 	if err != nil {
 		return fmt.Errorf("syncstore: beginning to record direct reads: %w", err)
@@ -334,6 +374,13 @@ func (s *SyncStore) SaveAnswers(ctx context.Context, driveID driveid.ID, answers
 	// What was read in a folder that a later read found gone went with it.
 	for read, e := range answers {
 		if e != nil || read.Ref == "" { // nothing has the name that was asked for
+			continue
+		}
+		var late bool
+		if err = tx.QueryRowContext(ctx, sqlIsLate, read.Ref, began-int64(listingLag)).Scan(&late); err != nil {
+			return fmt.Errorf("syncstore: looking for the item of a direct read: %w", err)
+		}
+		if late {
 			continue
 		}
 		if _, err = tx.ExecContext(ctx, sqlDeleteRemoteSubtree, read.Ref); err != nil {

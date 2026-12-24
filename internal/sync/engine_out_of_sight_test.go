@@ -79,8 +79,9 @@ func TestSteps_WhatMovedIntoAFolderThatCannotBeReadIsNotDeleted(t *testing.T) {
 
 // Validates: R-2.4.12, R-2.10.4
 //
-// One folder that cannot be read keeps the deletes here back, and status can
-// say how many. What is in that folder is not missing.
+// A folder that cannot be read any more may hold what went missing since it was
+// read last. Those deletes wait, and status can say how many. What was in the
+// folder is not missing, and what is deleted later does not wait.
 func TestSteps_AnUnreadableFolderSaysHowManyDeletesWait(t *testing.T) {
 	t.Parallel()
 	if os.Geteuid() == 0 {
@@ -105,24 +106,29 @@ func TestSteps_AnUnreadableFolderSaysHowManyDeletesWait(t *testing.T) {
 		_, err := eng.RunOnce(t.Context(), syncdomain.SyncBidirectional, RunOptions{})
 		require.NoError(t, err)
 	}
-	run()
-	assert.Zero(t, waiting(true), "nothing is missing")
 	require.NoError(t, os.Remove(filepath.Join(root, "a.txt")))
 	require.NoError(t, os.RemoveAll(filepath.Join(root, "m")))
 	run()
 	run()
 	assert.Equal(t, 3, waiting(true), "a.txt, m and m/b.txt")
 	assert.Empty(t, remote.deletes)
+	require.NoError(t, os.Remove(filepath.Join(root, "z", "d.txt")))
+	run()
+	assert.Equal(t, 3, waiting(true))
+	assert.Equal(t, []string{"item-zd"}, remote.deletes)
 	require.NoError(t, os.Chmod(docs, 0o700)) //nolint:gosec // a folder
 	runScenarioPass(t, eng)
 	assert.Zero(t, waiting(false))
-	assert.ElementsMatch(t, []string{"item-a", "item-m", "item-mb"}, remote.deletes)
+	assert.ElementsMatch(t, []string{"item-zd", "item-a", "item-m", "item-mb"}, remote.deletes)
 }
 
 // Validates: R-2.4.12
 //
-// The folder could not be read long before the file was moved into it.
-func TestSteps_WhatMovedIntoAFolderLongUnreadableIsNotDeleted(t *testing.T) {
+// The folder could not be read at any look, before the file was moved into it
+// and after. The file is as gone as a deleted one, and nothing is lost: it is
+// still here, OneDrive's copy is in its recycle bin, and it goes up again once
+// the folder can be read.
+func TestSteps_WhatMovedIntoAFolderLongUnreadableGoesUpAgain(t *testing.T) {
 	t.Parallel()
 	if os.Geteuid() == 0 {
 		t.Skip("needs a user permissions apply to")
@@ -130,7 +136,7 @@ func TestSteps_WhatMovedIntoAFolderLongUnreadableIsNotDeleted(t *testing.T) {
 	remote := sightRemote(t)
 	eng, root := newTestEngine(t, remote.client(t))
 	runScenarioPass(t, eng)
-	before := remote.tree()
+	want := remote.tree()
 	docs := filepath.Join(root, "docs")
 	t.Cleanup(func() { assert.NoError(t, os.Chmod(docs, 0o700)) }) //nolint:gosec // a folder
 	unread := func() {
@@ -138,18 +144,21 @@ func TestSteps_WhatMovedIntoAFolderLongUnreadableIsNotDeleted(t *testing.T) {
 		for range 3 {
 			_, err := eng.RunOnce(t.Context(), syncdomain.SyncBidirectional, RunOptions{})
 			require.NoError(t, err)
-			assert.Equal(t, before, remote.tree())
 		}
+		assert.Equal(t, want, remote.tree())
 		require.NoError(t, os.Chmod(docs, 0o700)) //nolint:gosec // a folder
 	}
 	unread()
 	moveHere(t, root, "a.txt", "docs/a.txt")
+	delete(want, "a.txt")
 	unread()
+	assert.Equal(t, []string{"item-a"}, remote.deletes)
+	assert.Contains(t, remote.retainedContents(), "a\n")
 	runScenarioPass(t, eng)
 	runScenarioPass(t, eng)
-	assert.Empty(t, remote.deletes)
-	assert.Equal(t, harnessLocalTree(t, root), remote.tree())
-	assert.Len(t, remote.tree(), len(before), "nothing is uploaded twice")
+	want["docs/a.txt"] = "a\n"
+	assert.Equal(t, want, remote.tree())
+	assert.Equal(t, want, harnessLocalTree(t, root))
 }
 
 // Validates: R-2.4.12
@@ -169,8 +178,6 @@ func TestSteps_ANameOneDriveRefusesKeepsNoLaterDeleteBack(t *testing.T) {
 	run()
 	run()
 	require.NoError(t, os.Remove(filepath.Join(root, "a.txt")))
-	run()
-	assert.Empty(t, remote.deletes, "one look alone says nothing")
 	run()
 	assert.Equal(t, []string{"item-a"}, remote.deletes)
 	assert.FileExists(t, filepath.Join(root, "a:b"))

@@ -48,7 +48,6 @@ func primaryObservationCursorToken(
 
 func buildPrimaryWatchBatch(
 	logger *slog.Logger,
-	bl syncdomain.SyncedState,
 	primaryEvents []syncdomain.RemoteItem,
 	newToken string,
 ) syncobserve.RemoteObservationBatch {
@@ -60,7 +59,6 @@ func buildPrimaryWatchBatch(
 		false,
 		newRemoteObservationFindingsBatch(),
 	)
-	batch.FullRefreshDueSoon = deltaWindowDeletesSyncedFolder(bl, primaryEvents)
 	batch.Source = syncobserve.RemoteObservationBatchPrimaryWatch
 	batch.ApplyAck = make(chan error, 1)
 
@@ -130,38 +128,8 @@ func (flow *observation) executeDriveRootObservation(
 		false,
 		newRemoteObservationFindingsBatch(),
 	)
-	batch.FullRefreshDueSoon = deltaWindowDeletesSyncedFolder(bl, events)
 	batch.ShortcutTopology = topology
 	return batch, err
-}
-
-// deltaWindowDeletesSyncedFolder reports whether an incremental delta window
-// deleted a folder the synced state holds. Delta reports a deleted folder alone,
-// never its descendants (R-2.17.2), and that silence also covers an item moved
-// into the folder in the same window: the move is part of a subtree delta
-// never repeats, so the item's row stays at its old path as a ghost and its
-// synced local copy is never deleted. Only a full enumeration can see that
-// such an item is gone, so the folder's tombstone makes the full refresh due
-// within FullRefreshAfterFolderDeleteDelay; its orphans are confirmed by ID
-// before anything is deleted (confirmEnumerationOrphans).
-//
-// A folder this client deleted itself is no longer in the synced state when its
-// tombstone echoes back, so propagating a local folder delete does not cost a
-// full enumeration.
-func deltaWindowDeletesSyncedFolder(bl syncdomain.SyncedState, events []syncdomain.RemoteItem) bool {
-	if bl == nil {
-		return false
-	}
-	for i := range events {
-		if !events[i].IsDeleted || events[i].ItemID == "" {
-			continue
-		}
-		if entry, ok := bl.GetByID(events[i].ItemID); ok && entry.ItemType == syncdomain.ItemTypeFolder {
-			return true
-		}
-	}
-
-	return false
 }
 
 // executeDriveRootFullObservation runs the full refresh with orphan detection

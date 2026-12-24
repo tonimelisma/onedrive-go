@@ -128,7 +128,7 @@ type DriveStatusSnapshot struct {
 	NeverSynced bool
 	// WaitingDeletes is how many items are missing here and kept on OneDrive
 	// because they may have been moved to where sync could not see
-	// (syncdecide.Held.Hidden).
+	// (syncdecide.Held.Missed).
 	WaitingDeletes int
 }
 
@@ -400,7 +400,7 @@ func (i *storeInspector) readAtOneMoment(ctx context.Context, read func(sqlTxRun
 }
 
 // sqlCountWaitingDeletes counts the items DriveStatusSnapshot.WaitingDeletes speaks of.
-const sqlCountWaitingDeletes = `SELECT COUNT(*) FROM items WHERE agreed = 1 AND l_presence = ? AND l_hidden = 1 AND r_presence = ?`
+const sqlCountWaitingDeletes = `SELECT COUNT(*) FROM items WHERE agreed = 1 AND l_presence = ? AND l_missed <> 0 AND r_presence = ?`
 
 // sqlCountSyncedFiles counts the files the synced state records as synced.
 const sqlCountSyncedFiles = `SELECT COUNT(*) FROM synced WHERE item_type = 'file'`

@@ -214,15 +214,8 @@ func (s *SyncStore) SeedItemForTest(
 		item.Sides[side] = syncdecide.Held{Presence: syncdecide.Has, Place: place, Version: version, Facts: *facts}
 	}
 	defer s.forgetCachedSyncedState()
-	if err := saveItemTx(ctx, s.db, &item); err != nil {
-		return err
-	}
-	// What is synced was synced by a store that is not new.
-	if _, err := s.db.ExecContext(ctx, `UPDATE remembering SET is_new = 0`); err != nil {
-		return fmt.Errorf("seeding a store that is not new: %w", err)
-	}
 
-	return nil
+	return saveItemTx(ctx, s.db, &item)
 }
 
 // SeedFileForTest is SeedItemForTest of an empty file at the drive's top, for

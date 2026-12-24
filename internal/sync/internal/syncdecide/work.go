@@ -321,12 +321,8 @@ func (w *Work) next(x *row, side Side) state {
 }
 
 // nextDelete deletes a folder after everything in it, and a file after every
-// file with the same content that the side has yet to get (R-2.17.11). What
-// both sides have goes here first: a look in between then finds it deleted here.
+// file with the same content that the side has yet to get (R-2.17.11).
 func (w *Work) nextDelete(x *row, side Side) state {
-	if side == OneDrive && x.Sides[Here].Presence == Has {
-		return waitFor(x, Here)
-	}
 	if inside := w.in[side][x.Key]; len(inside) > 0 {
 		return waitFor(w.by[slices.Max(slices.Collect(maps.Keys(inside)))], side)
 	}

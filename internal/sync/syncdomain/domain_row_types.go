@@ -62,6 +62,9 @@ type ObservedItem struct {
 	Mtime       int64
 	ETag        string
 	IsDeleted   bool
+	// Missing says that OneDrive did not report the delete: a complete listing
+	// lacked the item, and a direct read did not find it.
+	Missing bool
 	// ReuploadLocal also forgets the deleted item's synced rows, subtree
 	// included, so its local copy plans as an upload (R-2.15.3).
 	ReuploadLocal bool

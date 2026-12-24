@@ -32,8 +32,8 @@ func (s *SyncStore) CommitObservation(ctx context.Context, events []syncdomain.O
 }
 
 // CommitObservationWindow is CommitObservation for a caller that schedules
-// full checks. missingDelete reports that the window has an item at the path
-// of another one it says nothing about (windowMissesADelete).
+// full checks. missingDelete reports that OneDrive may have deleted an item
+// the window says nothing about (applyObservationToTreeTx, windowMissesADelete).
 func (s *SyncStore) CommitObservationWindow(
 	ctx context.Context,
 	events []syncdomain.ObservedItem,
@@ -48,7 +48,7 @@ func (s *SyncStore) CommitObservationWindow(
 		err = finalizeTxRollback(err, tx, "syncstore: rollback observation transaction")
 	}()
 
-	cursorMoved, commitErr := s.commitObservationTx(ctx, tx, events, newToken, driveID)
+	cursorMoved, deletedFolder, commitErr := s.commitObservationTx(ctx, tx, events, newToken, driveID)
 	if commitErr != nil {
 		err = commitErr
 		return false, err
@@ -60,6 +60,7 @@ func (s *SyncStore) CommitObservationWindow(
 	if missingDelete, err = s.reconcileTreeTwinIssuesTx(ctx, tx, placed, events); err != nil {
 		return false, err
 	}
+	missingDelete = missingDelete || deletedFolder
 	if crashErr := s.reachCrashPoint(syncdomain.CrashPointCommitObservation); crashErr != nil {
 		err = crashErr
 		return false, err
@@ -98,20 +99,20 @@ func deletedItemCount(events []syncdomain.ObservedItem) int {
 }
 
 // commitObservationTx applies the window and saves the cursor in tx. It returns
-// whether the cursor changed.
+// whether the cursor changed, and what applyObservationToTreeTx does.
 func (s *SyncStore) commitObservationTx(
 	ctx context.Context,
 	tx sqlTxRunner,
 	events []syncdomain.ObservedItem,
 	newToken string,
 	driveID driveid.ID,
-) (cursorMoved bool, err error) {
+) (cursorMoved, missingDelete bool, err error) {
 	state, err := readObservationStateFromTx(ctx, tx)
 	if err != nil {
-		return false, err
+		return false, false, err
 	}
 	if ensureErr := s.ensureContentDriveIDTx(ctx, tx, driveID, state); ensureErr != nil {
-		return false, ensureErr
+		return false, false, ensureErr
 	}
 	if driveID.IsZero() {
 		driveID = state.ContentDriveID
@@ -122,18 +123,18 @@ func (s *SyncStore) commitObservationTx(
 			events[i].DriveID = driveID
 		}
 	}
-	if err := s.applyObservationToTreeTx(ctx, tx, events); err != nil {
-		return false, err
+	if missingDelete, err = s.applyObservationToTreeTx(ctx, tx, events); err != nil {
+		return false, false, err
 	}
 
 	if newToken != "" {
 		cursorMoved = state.Cursor != newToken
 		state.Cursor = newToken
 		if saveErr := s.writeObservationStateTx(ctx, tx, state); saveErr != nil {
-			return false, saveErr
+			return false, false, saveErr
 		}
 	}
-	return cursorMoved, nil
+	return cursorMoved, missingDelete, nil
 }
 
 // latestObservationPerItem returns the window's items with only the last

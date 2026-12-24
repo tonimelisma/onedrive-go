@@ -85,9 +85,9 @@ func (b *Begun) moves() bool { return b != nil && (b.Kind == Move || b.Kind == S
 // Held is what one side last held of an item.
 type Held struct {
 	Presence Presence
-	// Missed says that a look missed the item while it lacked a part of the
-	// side, and Hidden that the item may be in that part (Listing.HidesMore).
-	Missed, Hidden bool
+	// Missed is the Began of the first look that lacked the item without
+	// proving it gone (reading.hides), zero when the last look showed it.
+	Missed int64
 	// Place is where the side has the item, had it when it is gone, or was
 	// told to have it when its file there became another item's.
 	Place   Place
@@ -97,8 +97,9 @@ type Held struct {
 	Aside string
 	Facts Facts
 	Begun *Begun
-	// Wrote is when sync last changed the item on this side. A listing that
-	// began before then is no evidence about it.
+	// Wrote is when sync last changed the item on this side, zero once
+	// OneDrive itself reported a later change. A listing that began before then
+	// is no evidence about it.
 	Wrote int64
 }
 
@@ -211,6 +212,20 @@ func (h *Held) On() Place {
 	}
 
 	return h.Place
+}
+
+// id is OneDrive's ID of the item, or of what sync was making of it.
+func (h *Held) id() string {
+	if h.Begun != nil && h.Begun.Facts.ID != "" {
+		return h.Begun.Facts.ID
+	}
+
+	return h.Facts.ID
+}
+
+// changedSince reports whether sync changed the item, or began to, since then.
+func (h *Held) changedSince(then int64) bool {
+	return h.Wrote != 0 && h.Wrote >= then || h.Begun != nil && h.Begun.At >= then
 }
 
 // SecondName is the other name the file here has: a move that was cut between

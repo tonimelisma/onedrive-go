@@ -223,6 +223,11 @@ func (r *randomRun) settle(noisy bool) error {
 			if noisy || len(left) == 0 {
 				return nil
 			}
+			if slices.ContainsFunc(left, func(l Left) bool { return r.sync.work.Item(l.Item).Sides[OneDrive].Missed != 0 }) {
+				r.w.clock++ // the engine looks again once OneDrive must show what sync wrote
+
+				continue
+			}
 
 			return fmt.Errorf("stuck: %+v", left)
 		}
