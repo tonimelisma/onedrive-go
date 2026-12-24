@@ -1,6 +1,8 @@
 package syncdecide
 
 import (
+	"maps"
+	"slices"
 	"strings"
 	"testing"
 
@@ -146,6 +148,35 @@ func shapeCases() []ruleCase {
 			name: "an edited file in a folder the other side deleted", start: "d/a d/b k",
 			steps: []string{"here: rm d", "onedrive: put d/a =R"}, want: "d/a=R k", same: "d>d d/a>d/a",
 		},
+		{
+			name: "two files trade names in a folder that moves on", start: "d/c d/x e/k",
+			steps: []string{"onedrive: mv d/c t; mv d/x d/c; mv t d/x; mv d e/d"},
+			want:  "e/k e/d/c=d/x e/d/x=d/c", same: "d>e/d d/c>e/d/x d/x>e/d/c",
+		},
+		{
+			name: "one of two that traded names leaves the folder that moves on", start: "d/c d/x e/k",
+			steps: []string{"onedrive: mv d/c t; mv d/x d/c; mv t d/x; mv d e/d; mv e/d/c e/c"},
+			want:  "e/k e/c=d/x e/d/x=d/c", same: "d>e/d d/c>e/d/x d/x>e/c",
+		},
+		{
+			name: "two folders into each other, one through a new folder at the other's name", start: "x/k Q/q",
+			steps: []string{"here: mv x Q/r; mkdir x; mv Q x/Q", "onedrive: mv Q x/Q"},
+			want:  "x/k x/Q/q=Q/q", same: "x>x Q>x/Q",
+		},
+		{
+			name: "three folders into new ones, the last below the others at the first one's name", start: "H/h Y/f/g",
+			steps: []string{"here: mv H H0; mkdir t; mkdir t/f; mkdir t/f/a; mv Y/f t/f/a/f; mv t/f Y/f; rm t; mkdir H; mv Y H/Y; mv H0 H/Y/f/a/H"},
+			want:  "H/Y/f/a/f/g=Y/f/g H/Y/f/a/H/h=H/h", same: "H>H/Y/f/a/H Y>H/Y Y/f>H/Y/f/a/f",
+		},
+		{
+			name: "a file into a folder that then takes the file's old folder for its own", start: "p/f x/ z",
+			steps: []string{"onedrive: mv p/f x/f; mv x p/x"}, want: "p/x/f=p/f z", same: "p/f>p/x/f x>p/x",
+		},
+		{
+			name: "a file onto its folder's name there and into a new folder here", start: "docs/a docs/b",
+			steps: []string{"here: mkdir docs/new; mv docs/a docs/new/a", "onedrive: mv docs archive; mv archive/a docs"},
+			want:  "docs=docs/a archive/b=docs/b archive/new/", same: "docs>archive docs/a>docs",
+		},
 	}
 }
 
@@ -173,7 +204,7 @@ func TestDecide_StepsThatDependOnEachOther(t *testing.T) {
 	for _, c := range shapeCases() {
 		steps := map[string][]string{"as written": c.steps}
 		if len(c.steps) == 1 && c.world == nil {
-			steps["on OneDrive"] = otherWay(c.steps)
+			steps["on the other side"] = otherWay(c.steps)
 		}
 		for way, played := range steps {
 			t.Run(c.name+", "+way, func(t *testing.T) {
@@ -220,6 +251,26 @@ func TestWork_ADeleteWaitsForAContentThatIsRefused(t *testing.T) {
 			p.settle()
 			p.requireEnd("d/b=x d/c=x other=edited", "")
 		}
+	}
+}
+
+// Validates: R-2.17.11
+//
+// Another file OneDrive has at the name of one it holds elsewhere now, made
+// anew there, does not take the content here before it is at its new place.
+func TestWork_AFileOverASyncedOneWaitsForItsContent(t *testing.T) {
+	t.Parallel()
+
+	for seed := range int64(caseSeeds) {
+		p := newPlay(t, seed, "a=x k")
+		p.step("onedrive: rm a; put c =x; put a =y")
+		refused := true
+		p.sync.refuses = func(s *Step) bool { return refused && s.Kind == Make && s.To.Name == "c" }
+		p.syncOnce()
+		require.Contains(t, slices.Collect(maps.Values(p.w.sides[Here].tree())), "x")
+		refused = false
+		p.settle()
+		p.requireEnd("a=y c=x k", "")
 	}
 }
 
@@ -287,7 +338,7 @@ func TestWork_LongNamesFit(t *testing.T) {
 	require.Equal(t, p.w.sides[Here].tree(), p.w.sides[OneDrive].tree())
 }
 
-// Validates: R-2.1.3, R-2.3.6, R-2.6.1
+// Validates: R-2.1.3, R-2.1.4, R-2.3.6
 //
 // A folder deleted on OneDrive and edited in here. An upload-only run makes it
 // again with the edited file alone; a download-only run deletes what was not
@@ -315,7 +366,7 @@ func TestWork_OneWayInAFolderDeletedOnOneDrive(t *testing.T) {
 	}
 }
 
-// Validates: R-2.1.3, R-2.4.17, R-2.10.4
+// Validates: R-2.1.3, R-2.4.17
 //
 // What one side cannot read is not acted on, whichever side it is and whatever
 // the other did there: nothing is deleted, made or moved, also not at a name

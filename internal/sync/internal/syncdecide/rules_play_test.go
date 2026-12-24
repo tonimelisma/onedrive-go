@@ -538,7 +538,7 @@ func TestDecide_AVanishedSide(t *testing.T) {
 	p.requireEnd("b", "b>b")
 }
 
-// Validates: R-2.6.1
+// Validates: R-2.1.3, R-2.1.4
 //
 // A run in one direction changes nothing on the side it reads from, also to
 // free a name, and leaves nothing another run cannot finish.
