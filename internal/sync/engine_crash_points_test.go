@@ -45,6 +45,7 @@ type crashCapture struct {
 	captured   bool
 	remoteCopy *moveScenarioRemote
 	identities map[synctree.FileIdentity]synctree.FileIdentity
+	births     map[synctree.FileIdentity]copiedBirth
 }
 
 func (c *crashCapture) hook(point string) error {
@@ -66,11 +67,11 @@ func (c *crashCapture) capture() error {
 	if err := c.captureDatabase(); err != nil {
 		return err
 	}
-	identities, err := copyTreePreservingLinks(c.srcDir, c.dstDir)
+	copied, err := copyTreePreservingLinks(c.srcDir, c.dstDir)
 	if err != nil {
 		return err
 	}
-	c.identities = identities
+	c.identities, c.births = copied.identities, copied.births
 	c.remoteCopy = c.remote.clone()
 
 	return nil
@@ -102,10 +103,11 @@ func (c *crashCapture) captureDatabase() error {
 // copyTreePreservingLinks copies root to dst, except the state database and
 // its WAL, keeping modes, mtimes and hard links, and returns which new
 // identity each old one became.
-func copyTreePreservingLinks(root, dst string) (map[synctree.FileIdentity]synctree.FileIdentity, error) {
+func copyTreePreservingLinks(root, dst string) (*treeCopier, error) {
 	c := &treeCopier{
 		root: root, dst: dst,
 		identities: map[synctree.FileIdentity]synctree.FileIdentity{},
+		births:     map[synctree.FileIdentity]copiedBirth{},
 		firstPath:  map[synctree.FileIdentity]string{},
 	}
 	if err := filepath.WalkDir(root, c.visit); err != nil {
@@ -116,14 +118,18 @@ func copyTreePreservingLinks(root, dst string) (map[synctree.FileIdentity]synctr
 		return nil, fmt.Errorf("restore folder times under %s: %w", dst, err)
 	}
 
-	return c.identities, nil
+	return c, nil
 }
 
 type treeCopier struct {
 	root, dst  string
 	identities map[synctree.FileIdentity]synctree.FileIdentity
+	births     map[synctree.FileIdentity]copiedBirth
 	firstPath  map[synctree.FileIdentity]string
 }
+
+// copiedBirth are the birth times of a file and of its copy.
+type copiedBirth struct{ old, renewed int64 }
 
 func isCrashTestStateFile(rel string) bool {
 	base := filepath.Base(rel)
@@ -159,6 +165,9 @@ func (c *treeCopier) visit(p string, d fs.DirEntry, walkErr error) error {
 	}
 	if renewed, ok := synctree.IdentityFromFileInfo(copied); ok {
 		c.identities[old] = renewed
+		was, _ := synctree.IdentityFromFileInfo(synctree.AttachBirthTime(info, p))
+		is, _ := synctree.IdentityFromFileInfo(synctree.AttachBirthTime(copied, target))
+		c.births[old] = copiedBirth{old: was.BirthTime, renewed: is.BirthTime}
 	}
 
 	return nil
@@ -230,7 +239,16 @@ func (c *crashCapture) reopen(t *testing.T) *syncHarness {
 			WHERE local_has_identity = 1 AND local_device = ? AND local_inode = ?`,
 	}
 	if byItemInTests(t) {
-		updates[0] = `UPDATE items SET l_device = ?, l_inode = ? WHERE l_has_identity = 1 AND l_device = ? AND l_inode = ?`
+		// The copy keeps the birth time too. An item whose own differs is not
+		// the file that has its inode now.
+		for old, birth := range c.births {
+			renewed := c.identities[old]
+			_, err := db.ExecContext(t.Context(), `UPDATE items SET l_device = ?1, l_inode = ?2, l_birth = IIF(l_birth = 0, 0, ?3)
+				WHERE l_has_identity = 1 AND l_device = ?4 AND l_inode = ?5 AND (l_birth = 0 OR l_birth = ?6)`,
+				int64(renewed.Device), int64(renewed.Inode), birth.renewed, int64(old.Device), int64(old.Inode), birth.old)
+			require.NoError(t, err)
+		}
+		updates = updates[1:]
 		updates = append(updates, `UPDATE items SET l_begun = json_set(l_begun,
 				'$.Facts.Identity.Device', ?, '$.Facts.Identity.Inode', ?, '$.Facts.Identity.BirthTime', 0)
 			WHERE l_begun ->> '$.Facts.Identity.Device' = ? AND l_begun ->> '$.Facts.Identity.Inode' = ?`)
@@ -241,25 +259,6 @@ func (c *crashCapture) reopen(t *testing.T) *syncHarness {
 				int64(renewed.Device), int64(renewed.Inode), int64(old.Device), int64(old.Inode))
 			require.NoError(t, err)
 		}
-	}
-	if byItemInTests(t) { // a crash leaves the birth times what they were
-		require.NoError(t, filepath.WalkDir(c.dstDir, func(p string, d fs.DirEntry, walkErr error) error {
-			if walkErr != nil {
-				return walkErr
-			}
-			info, err := d.Info()
-			if err != nil {
-				return fmt.Errorf("stat %s: %w", p, err)
-			}
-			renewed, _ := synctree.IdentityFromFileInfo(synctree.AttachBirthTime(info, p))
-			_, err = db.ExecContext(t.Context(), `UPDATE items SET l_birth = ? WHERE l_birth <> 0 AND l_device = ? AND l_inode = ?`,
-				renewed.BirthTime, int64(renewed.Device), int64(renewed.Inode))
-			if err != nil {
-				return fmt.Errorf("renewing the birth time of %s: %w", p, err)
-			}
-
-			return nil
-		}))
 	}
 	placeholders := map[string]bool{}
 	if c.lostWAL {
