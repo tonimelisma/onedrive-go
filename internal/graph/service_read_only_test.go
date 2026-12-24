@@ -70,24 +70,24 @@ func TestMostSpecificErrorCode_PrefersInnerCode(t *testing.T) {
 
 	body := []byte(`{"error":{"code":"accessDenied","message":"Database Is Read Only",` +
 		`"innererror":{"code":"serviceReadOnly"}}}`)
-	code := MostSpecificErrorCode(body)
+	code := MostSpecificErrorCodeForTest(body)
 	assert.Equal(t, "serviceReadOnly", code)
-	assert.True(t, IsProviderReadOnlyCode(code))
+	assert.ErrorIs(t, &GraphError{Code: code}, ErrProviderReadOnly)
 }
 
 // Validates: R-2.10.72
 func TestMostSpecificErrorCode_FallsBackToOuterCode(t *testing.T) {
 	t.Parallel()
 
-	code := MostSpecificErrorCode([]byte(`{"error":{"code":"accessDenied","message":"nope"}}`))
+	code := MostSpecificErrorCodeForTest([]byte(`{"error":{"code":"accessDenied","message":"nope"}}`))
 	assert.Equal(t, "accessDenied", code)
-	assert.False(t, IsProviderReadOnlyCode(code))
+	assert.NotErrorIs(t, &GraphError{Code: code}, ErrProviderReadOnly)
 }
 
 // Validates: R-2.10.72
 func TestMostSpecificErrorCode_HandlesUnparseableBody(t *testing.T) {
 	t.Parallel()
 
-	assert.Empty(t, MostSpecificErrorCode([]byte("not json")))
-	assert.False(t, IsProviderReadOnlyCode(""))
+	assert.Empty(t, MostSpecificErrorCodeForTest([]byte("not json")))
+	assert.NotErrorIs(t, &GraphError{}, ErrProviderReadOnly)
 }

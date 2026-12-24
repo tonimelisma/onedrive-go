@@ -75,7 +75,7 @@ func skipOnProviderReadOnly(t *testing.T, driveID string, path string, attempts 
 	t.Helper()
 
 	for i := range attempts {
-		if !graph.IsProviderReadOnlyCode(attempts[i].Code) {
+		if !attempts[i].providerIsReadOnly() {
 			continue
 		}
 
@@ -166,5 +166,5 @@ func authPreflightGraphCode(body []byte) string {
 	// Reuse the client's parser rather than a second local one: the inner code
 	// is what distinguishes a provider read-only window from an ordinary
 	// permission failure, and two parsers would drift.
-	return graph.MostSpecificErrorCode(body)
+	return graph.MostSpecificErrorCodeForTest(body)
 }

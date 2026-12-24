@@ -3,6 +3,7 @@
 package e2e
 
 import (
+	"errors"
 	"fmt"
 	"net/http"
 	"strings"
@@ -20,6 +21,12 @@ type authPreflightAttempt struct {
 
 func (attempt authPreflightAttempt) succeeded() bool {
 	return attempt.StatusCode == http.StatusOK && attempt.Err == ""
+}
+
+// providerIsReadOnly reports an answer of a backend read-only window, as the
+// client tells one.
+func (attempt authPreflightAttempt) providerIsReadOnly() bool {
+	return errors.Is(&graph.GraphError{Code: attempt.Code}, graph.ErrProviderReadOnly)
 }
 
 // authPreflightProviderReadOnlyReason marks a Microsoft-side read-only window.
@@ -43,7 +50,7 @@ func classifyAuthPreflightAttempt(path string, attempt authPreflightAttempt) aut
 	// service is answering and refusing. Polling it for the full timeout only
 	// converts a known outcome into a slow one. Checked before the per-path
 	// rules because it can appear on any endpoint.
-	if graph.IsProviderReadOnlyCode(attempt.Code) {
+	if attempt.providerIsReadOnly() {
 		return authPreflightRetryDecision{
 			Retry:  false,
 			Reason: authPreflightProviderReadOnlyReason,
