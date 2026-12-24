@@ -1,0 +1,533 @@
+package syncstore
+
+import (
+	"context"
+	"fmt"
+	"log/slog"
+	"math/rand/v2"
+	"path/filepath"
+	"slices"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/tonimelisma/onedrive-go/internal/driveid"
+	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncdecide"
+	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
+	"github.com/tonimelisma/onedrive-go/internal/synctree"
+)
+
+const itemTestDrive = "0123456789abcdef"
+
+// itemDrive is a store by item whose rows of the two sides are the sides:
+// a user changes them, and a step's commit is all that carries it out.
+type itemDrive struct {
+	*SyncStore
+
+	t     *testing.T
+	rng   *rand.Rand
+	now   int64
+	made  int
+	parts int
+	// keeps says that a folder deleted here stays.
+	keeps bool
+}
+
+func openItemStoreForTest(t *testing.T, path string) *SyncStore {
+	t.Helper()
+	store, err := OpenSyncStoreForTest(t.Context(), path, slog.New(slog.DiscardHandler), true, nil, Hooks{Items: true, SkipFsync: true})
+	require.NoError(t, err)
+	t.Cleanup(func() { assert.NoError(t, store.Close(context.WithoutCancel(t.Context()))) })
+
+	return store
+}
+
+func newItemDrive(t *testing.T, seed uint64) *itemDrive {
+	t.Helper()
+
+	return &itemDrive{
+		SyncStore: openItemStoreForTest(t, filepath.Join(t.TempDir(), "items.db")), t: t,
+		rng: rand.New(rand.NewPCG(seed, 35)), now: 1000, //nolint:gosec // a seeded test
+	}
+}
+
+func (d *itemDrive) tick() int64 { d.now++; return d.now }
+
+func (d *itemDrive) inTx(do func(tx sqlTxRunner) error) {
+	d.t.Helper()
+	tx, err := beginPerfTx(d.t.Context(), d.db)
+	require.NoError(d.t, err)
+	require.NoError(d.t, do(tx))
+	require.NoError(d.t, tx.Commit())
+}
+
+// look reads the changed part, and in the same way all there is.
+func (d *itemDrive) look(o *LookOptions) (part, whole syncdecide.Known, partLook, wholeLook *syncdecide.Look) {
+	d.t.Helper()
+	ctx := d.t.Context()
+	part, partLook, err := d.ReadLook(ctx, o)
+	require.NoError(d.t, err)
+	tx, err := beginPerfTx(ctx, d.db)
+	require.NoError(d.t, err)
+	issues, err := queryObservationIssueRowsWithRunner(ctx, tx)
+	require.NoError(d.t, err)
+	l := &lookReader{
+		tx: tx, options: o, issues: issues, truth: syncdomain.NewTruthAvailabilityIndex(issues).StatusForPath,
+		byKey: map[syncdecide.Key]*syncdecide.Item{}, paths: [2]map[syncdecide.Key]string{{}, {}},
+	}
+	_, err = tx.ExecContext(ctx, sqlMakeLookTables+`INSERT INTO settled VALUES (0, -1, '', '', 'folder');`)
+	require.NoError(d.t, err)
+	l.known.Items, err = queryItemsTx(ctx, tx, `1 ORDER BY key`)
+	require.NoError(d.t, err)
+	for i := range l.known.Items {
+		l.byKey[l.known.Items[i].Key] = &l.known.Items[i]
+	}
+	require.NoError(d.t, l.readEntries(ctx, `<> ''`, `<> ''`))
+	l.leaveAlone()
+	require.NoError(d.t, l.keepFolders(ctx))
+	require.NoError(d.t, l.count(ctx))
+	require.NoError(d.t, tx.Rollback())
+
+	return part, l.known, partLook, &l.look
+}
+
+// syncOnce looks, decides from the part and from everything, and carries the
+// decision out. It returns how many steps ran.
+func (d *itemDrive) syncOnce(o *LookOptions) int {
+	d.t.Helper()
+	ctx := d.t.Context()
+	o.Answers = map[syncdecide.Read]*syncdecide.Entry{}
+	var part, whole syncdecide.Known
+	var partLook, wholeLook *syncdecide.Look
+	for {
+		part, whole, partLook, wholeLook = d.look(o)
+		_, reads, err := syncdecide.Recognize(part, partLook)
+		require.NoError(d.t, err)
+		if len(reads) == 0 {
+			break
+		}
+		for _, read := range reads {
+			o.Answers[read] = d.answer(read)
+		}
+	}
+	policy := &syncdecide.Policy{Now: time.Unix(0, d.now), Approved: map[syncdecide.ItemSide]bool{}}
+	decide := func(known syncdecide.Known, look *syncdecide.Look) *syncdecide.Decision {
+		d.t.Helper()
+		seen, reads, err := syncdecide.Recognize(known, look)
+		require.NoError(d.t, err)
+		require.Empty(d.t, reads)
+		decision, err := syncdecide.Decide(seen, policy)
+		require.NoError(d.t, err)
+
+		return decision
+	}
+	for _, held := range decide(whole, wholeLook).Held {
+		policy.Approved[syncdecide.ItemSide{Item: held.Item, Side: held.Side}] = true
+	}
+	all, decision := decide(whole, wholeLook), decide(part, partLook)
+	require.Equal(d.t, all.Items, decision.Items)
+	require.Equal(d.t, all.Removed, decision.Removed)
+	require.Equal(d.t, len(whole.Items), len(part.Items)+part.Settled)
+	if part.Settled > 0 {
+		d.parts++
+	}
+	require.NoError(d.t, d.SaveDecision(ctx, decision))
+
+	work, ran := syncdecide.OpenWork(decision, syncdomain.SyncBidirectional), 0
+	for steps := work.Ready(); len(steps) > 0; steps = work.Ready() {
+		for i := range steps {
+			step := &steps[i]
+			if step.Kind.NeedsNote() {
+				require.NoError(d.t, d.NoteStep(ctx, step, &step.Source.Facts, d.tick()))
+			}
+			result := d.carryOut(step)
+			kept := d.keeps && step.Kind == syncdecide.Delete && step.Type == syncdomain.ItemTypeFolder
+			require.NoError(d.t, d.CommitStep(ctx, &StepCommit{Step: step, Result: result, DriveID: driveid.New(itemTestDrive), Kept: kept}))
+			ran++
+			if kept {
+				work.Done(step, nil)
+
+				continue
+			}
+			item := work.Done(step, result)
+			stored := d.item(step.Item)
+			require.Equal(d.t, item, stored, "the store and the work disagree after %s", step.Kind)
+		}
+	}
+	for _, left := range work.Left() {
+		require.NotContains(d.t, []syncdecide.Reason{syncdecide.Waits, syncdecide.Running}, left.Reason)
+	}
+
+	return ran
+}
+
+func (d *itemDrive) item(key syncdecide.Key) (item syncdecide.Item) {
+	d.t.Helper()
+	d.inTx(func(tx sqlTxRunner) (err error) {
+		item, err = itemTx(d.t.Context(), tx, key)
+
+		return err
+	})
+
+	return item
+}
+
+func (d *itemDrive) answer(read syncdecide.Read) (found *syncdecide.Entry) {
+	d.t.Helper()
+	d.inTx(func(tx sqlTxRunner) error {
+		entries, err := collectRows(d.t.Context(), tx, `SELECT `+sqlRemoteTreeColumns+` FROM remote_tree r
+			WHERE r.item_id = ? OR ? = '' AND r.parent_id = ? AND r.name = ?`, []any{read.Ref, read.Ref, read.Parent, read.Name}, scanRemoteEntry)
+		if len(entries) > 0 {
+			found = &entries[0]
+		}
+
+		return err
+	})
+
+	return found
+}
+
+// carryOut is what a side would report after the step.
+func (d *itemDrive) carryOut(step *syncdecide.Step) *syncdecide.Result {
+	d.made++
+	f := step.Before.Facts
+	if step.Kind == syncdecide.Make || step.Kind == syncdecide.Write {
+		f = syncdecide.Facts{ID: f.ID, Hash: step.Source.Facts.Hash, Size: step.Source.Facts.Size, Identity: f.Identity, HasIdentity: f.HasIdentity}
+	}
+	if step.Side == syncdecide.Here {
+		if step.Kind == syncdecide.Make {
+			f.HasIdentity, f.Identity = true, synctree.FileIdentity{Device: 1, Inode: uint64(d.made)}
+		}
+		f.ID, f.ETag, f.ChangeTime = "", "", d.tick()
+	} else {
+		if step.Kind == syncdecide.Make {
+			f.ID = fmt.Sprintf("made-%d", d.made)
+		}
+		f.HasIdentity, f.Identity = false, synctree.FileIdentity{}
+		f.ChangeTime, f.ETag = 0, fmt.Sprintf("tag-%d", d.made)
+	}
+
+	return &syncdecide.Result{Facts: f, Version: step.Version, At: d.tick()}
+}
+
+// change is one random act of a user on one side.
+func (d *itemDrive) change() {
+	d.t.Helper()
+	if d.rng.IntN(2) == 0 {
+		d.changeHere()
+	} else {
+		d.changeThere()
+	}
+}
+
+func pick[T any](rng *rand.Rand, from []T) T { return from[rng.IntN(len(from))] }
+
+func (d *itemDrive) name() string { return pick(d.rng, []string{"a", "b", "c", "d", "e"}) }
+
+func (d *itemDrive) rowsHere() []syncdomain.LocalStateRow {
+	d.t.Helper()
+	rows, err := d.ListLocalState(d.t.Context())
+	require.NoError(d.t, err)
+
+	return rows
+}
+
+func (d *itemDrive) changeHere() {
+	d.t.Helper()
+	ctx, rows := d.t.Context(), d.rowsHere()
+	taken, dirs := map[string]bool{}, []string{""}
+	for i := range rows {
+		taken[rows[i].Path] = true
+		if rows[i].ItemType == syncdomain.ItemTypeFolder {
+			dirs = append(dirs, rows[i].Path)
+		}
+	}
+	to := filepath.Join(pick(d.rng, dirs), d.name())
+	act := d.rng.IntN(5)
+	if len(rows) == 0 || act < 2 {
+		if !taken[to] {
+			d.made++
+			row := syncdomain.LocalStateRow{
+				Path: to, ItemType: syncdomain.ItemTypeFolder, Ctime: d.tick(),
+				LocalDevice: 1, LocalInode: uint64(d.made), LocalHasIdentity: true,
+			}
+			if act == 0 {
+				row.ItemType, row.Hash, row.Size, row.Mtime = syncdomain.ItemTypeFile, fmt.Sprintf("h%d", d.made), 1, d.now
+			}
+			require.NoError(d.t, d.ApplyLocalStatePatch(ctx, []syncdomain.LocalStateRow{row}, nil))
+		}
+
+		return
+	}
+	row := pick(d.rng, rows)
+	switch {
+	case act == 2:
+		require.NoError(d.t, d.ApplyLocalStatePatch(ctx, nil, []string{row.Path}))
+	case act == 3 && row.ItemType == syncdomain.ItemTypeFile:
+		d.made++
+		row.Hash, row.Mtime, row.Ctime = fmt.Sprintf("h%d", d.made), d.tick(), d.now
+		require.NoError(d.t, d.ApplyLocalStatePatch(ctx, []syncdomain.LocalStateRow{row}, nil))
+	case !taken[to] && !syncdomain.PathInScope(to, row.Path):
+		d.inTx(func(tx sqlTxRunner) error {
+			if err := deleteLocalStatePathTx(ctx, tx, row.Path); err != nil {
+				return err
+			}
+			if err := repathSubtreeTx(ctx, tx, "local_state", row.Path, to); err != nil {
+				return err
+			}
+			row.Path, row.Ctime = to, d.tick()
+
+			return upsertLocalStateRowTx(ctx, tx, row)
+		})
+	}
+}
+
+func (d *itemDrive) rowsThere() []syncdomain.RemoteStateRow {
+	d.t.Helper()
+	rows, err := d.ListRemoteState(d.t.Context())
+	require.NoError(d.t, err)
+
+	return rows
+}
+
+func (d *itemDrive) changeThere() {
+	d.t.Helper()
+	rows := d.rowsThere()
+	taken, folders := map[string]bool{}, []syncdomain.RemoteStateRow{{}}
+	for i := range rows {
+		taken[rows[i].Path] = true
+		if rows[i].ItemType == syncdomain.ItemTypeFolder {
+			folders = append(folders, rows[i])
+		}
+	}
+	folder := pick(d.rng, folders)
+	to := filepath.Join(folder.Path, d.name())
+	d.made++
+	act := d.rng.IntN(5)
+	if len(rows) == 0 || act < 2 {
+		event := syncdomain.ObservedItem{
+			ItemID: fmt.Sprintf("id%d", d.made), ParentID: folder.ItemID, Path: to, ItemType: syncdomain.ItemTypeFolder, ETag: "new",
+		}
+		if act == 0 {
+			event.ItemType, event.Hash, event.Size, event.Mtime = syncdomain.ItemTypeFile, fmt.Sprintf("h%d", d.made), 1, d.tick()
+		}
+		if !taken[to] {
+			d.observe(event)
+		}
+
+		return
+	}
+	row := pick(d.rng, rows)
+	event := syncdomain.ObservedItem{
+		ItemID: row.ItemID, Path: row.Path, ItemType: row.ItemType, Hash: row.Hash, Size: row.Size, Mtime: row.Mtime,
+		ETag: fmt.Sprintf("tag-%d", d.made),
+	}
+	switch {
+	case act == 2:
+		event.IsDeleted = true
+		d.observe(event)
+	case act == 3:
+		if row.ItemType == syncdomain.ItemTypeFile && d.rng.IntN(2) == 0 {
+			event.Hash, event.Mtime = fmt.Sprintf("h%d", d.made), d.tick()
+		}
+		d.observe(event)
+	case !taken[to] && !syncdomain.PathInScope(to, row.Path):
+		event.Path, event.ParentID = to, folder.ItemID
+		d.observe(event)
+	}
+}
+
+func (d *itemDrive) observe(events ...syncdomain.ObservedItem) {
+	d.t.Helper()
+	require.NoError(d.t, d.CommitObservation(d.t.Context(), events, "", driveid.New(itemTestDrive)))
+}
+
+func (d *itemDrive) requireSame() {
+	d.t.Helper()
+	type file struct{ path, kind, hash string }
+	var here, there []file
+	for _, row := range d.rowsHere() {
+		here = append(here, file{row.Path, row.ItemType.String(), row.Hash})
+	}
+	for _, row := range d.rowsThere() {
+		there = append(there, file{row.Path, row.ItemType.String(), row.Hash})
+	}
+	slices.SortFunc(there, func(a, b file) int { return slices.Compare([]string{a.path}, []string{b.path}) })
+	slices.SortFunc(here, func(a, b file) int { return slices.Compare([]string{a.path}, []string{b.path}) })
+	require.Equal(d.t, here, there)
+}
+
+// Validates: R-2.17.1
+//
+// The decision from the part of the drive the store reads is the decision
+// from all of it, the store holds of every item what the work does, and both
+// sides end equal.
+func TestStoreByItem_APartOfTheDriveDecidesAsTheWholeDoes(t *testing.T) {
+	t.Parallel()
+	parts := 0
+	for seed := range uint64(40) {
+		d := newItemDrive(t, seed)
+		for range 8 {
+			for range 1 + d.rng.IntN(5) {
+				d.change()
+			}
+			for passes := 0; d.syncOnce(&LookOptions{Began: d.tick()}) > 0; passes++ {
+				require.Less(t, passes, 6, "seed %d does not settle", seed)
+			}
+			d.requireSame()
+		}
+		parts += d.parts
+	}
+	assert.Greater(t, parts, 100, "too few looks left anything out")
+}
+
+func fileThere(id, parentID, path string) syncdomain.ObservedItem {
+	return syncdomain.ObservedItem{ItemID: id, ParentID: parentID, Path: path, ItemType: syncdomain.ItemTypeFile, Hash: "h" + id, Size: 1, ETag: "1"}
+}
+
+func folderThere(id, parentID, path string) syncdomain.ObservedItem {
+	return syncdomain.ObservedItem{ItemID: id, ParentID: parentID, Path: path, ItemType: syncdomain.ItemTypeFolder, ETag: "1"}
+}
+
+func (d *itemDrive) pathsThere() []string {
+	d.t.Helper()
+	var paths []string
+	for _, row := range d.rowsThere() {
+		paths = append(paths, row.Path)
+	}
+	slices.Sort(paths)
+
+	return paths
+}
+
+// Validates: R-2.12.7
+//
+// The tree holds what a window says whatever order it says it in, and what
+// moved out of a deleted folder stays.
+func TestStoreByItem_AWindowAppliesInAnyOrder(t *testing.T) {
+	t.Parallel()
+	d := newItemDrive(t, 1)
+	d.observe(fileThere("f", "in", "out/in/f"), folderThere("in", "out", "out/in"), folderThere("out", "", "out"), fileThere("g", "out", "out/g"))
+	require.Equal(t, []string{"out", "out/g", "out/in", "out/in/f"}, d.pathsThere())
+
+	gone := folderThere("out", "", "out")
+	gone.IsDeleted = true
+	d.observe(gone, folderThere("in", "", "in"))
+	assert.Equal(t, []string{"in", "in/f"}, d.pathsThere())
+
+	a, b := fileThere("a", "", "one"), fileThere("b", "", "two")
+	d.observe(a, b)
+	a.Path, b.Path = "two", "one"
+	d.observe(a, b)
+	issues, err := d.ListObservationIssues(t.Context())
+	require.NoError(t, err)
+	assert.Empty(t, issues, "a swap is not two items of one name")
+	assert.Equal(t, []string{"in", "in/f", "one", "two"}, d.pathsThere())
+}
+
+// alone are the entries of a side sync leaves alone, by name.
+func alone(l *syncdecide.Listing) []string {
+	var names []string
+	for i := range l.Entries {
+		if l.Entries[i].LeftAlone {
+			names = append(names, l.Entries[i].Name)
+		}
+	}
+	slices.Sort(names)
+
+	return names
+}
+
+// Validates: R-2.12.6
+//
+// What sync does not touch still has its name in a look: what the filter
+// hides, what could not be read, OneDrive's two items of one name, and a
+// folder another engine syncs. A synced item there is not one that is gone.
+func TestStoreByItem_WhatSyncLeavesAloneKeepsItsName(t *testing.T) {
+	t.Parallel()
+	d := newItemDrive(t, 1)
+	ctx := t.Context()
+	d.observe(folderThere("dir", "", "dir"), fileThere("f", "dir", "dir/f"), fileThere("g", "dir", "dir/g"))
+	for d.syncOnce(&LookOptions{Began: d.tick()}) > 0 {
+	}
+	d.requireSame()
+
+	d.observe(fileThere("t1", "", "twin"), fileThere("t2", "", "twin"))
+	require.NoError(t, d.ApplyLocalStatePatch(ctx, nil, []string{"dir/f", "dir/g"}))
+	require.NoError(t, d.ReconcileObservationFindings(ctx, &syncdomain.ObservationFindingsBatch{
+		Issues:            []syncdomain.ObservationIssue{{Path: "dir/g", IssueType: syncdomain.IssueHashError}},
+		ManagedIssueTypes: []syncdomain.IssueType{syncdomain.IssueHashError},
+	}))
+	o := &LookOptions{
+		Began: d.tick(), Protected: []string{"shared"},
+		Filter: syncdomain.NewContentFilter(syncdomain.ContentFilterConfig{IgnoredPaths: []string{"f"}}),
+	}
+	_, look, err := d.ReadLook(ctx, o)
+	require.NoError(t, err)
+	assert.Equal(t, []string{"f", "g", "shared"}, alone(&look[syncdecide.Here]))
+	assert.Equal(t, []string{"f", "shared", "twin", "twin"}, alone(&look[syncdecide.OneDrive]))
+	assert.Zero(t, d.syncOnce(o), "nothing is made or deleted")
+	assert.Equal(t, []string{"dir", "dir/f", "dir/g", "twin", "twin/:twin:t2"}, d.pathsThere())
+}
+
+// Validates: R-2.15.3, R-2.17.2
+//
+// What a rebuilt OneDrive list lacks goes up again, folder and content. A
+// folder that stayed here for what sync ignores in it does not.
+func TestStoreByItem_WhatGoesUpAgainAndWhatDoesNot(t *testing.T) {
+	t.Parallel()
+	d := newItemDrive(t, 1)
+	d.observe(folderThere("dir", "", "dir"), fileThere("f", "dir", "dir/f"))
+	for d.syncOnce(&LookOptions{Began: d.tick()}) > 0 {
+	}
+	gone := folderThere("dir", "", "dir")
+	gone.IsDeleted, gone.ReuploadLocal = true, true
+	d.observe(gone)
+	assert.Equal(t, 2, d.syncOnce(&LookOptions{Began: d.tick()}))
+	assert.Equal(t, []string{"dir", "dir/f"}, d.pathsThere())
+
+	gone.ItemID, gone.ReuploadLocal = d.rowsThere()[0].ItemID, false
+	d.observe(gone)
+	d.keeps = true
+	assert.Equal(t, 2, d.syncOnce(&LookOptions{Began: d.tick()}), "the file goes and the folder stays")
+	require.Len(t, d.rowsHere(), 1)
+	assert.Zero(t, d.syncOnce(&LookOptions{Began: d.tick()}))
+	assert.Empty(t, d.pathsThere())
+}
+
+// A step whose record is lost at a crash is still noted as begun, and a store
+// of another generation is refused.
+func TestStoreByItem_ACrashLosesTheRecordNotTheNote(t *testing.T) {
+	t.Parallel()
+	path := filepath.Join(t.TempDir(), "items.db")
+	store, err := OpenSyncStoreForTest(t.Context(), path, slog.New(slog.DiscardHandler), true, nil, Hooks{
+		Items: true, SkipFsync: true, CrashAt: func(point string) error {
+			if point == syncdomain.CrashPointCommitOutcome {
+				return assert.AnError
+			}
+
+			return nil
+		},
+	})
+	require.NoError(t, err)
+	item := syncdecide.Item{Key: 7, Type: syncdomain.ItemTypeFile}
+	item.Sides[syncdecide.OneDrive] = syncdecide.Held{Presence: syncdecide.Has, Place: syncdecide.Place{Name: "f"}, Version: 1, Facts: syncdecide.Facts{ID: "f", Hash: "h"}}
+	require.NoError(t, store.SaveDecision(t.Context(), &syncdecide.Decision{Items: []syncdecide.Item{item}}))
+	step := &syncdecide.Step{Kind: syncdecide.Make, Item: 7, Type: item.Type, Side: syncdecide.Here, To: syncdecide.Place{Name: "f"}, Version: 1}
+	require.NoError(t, store.NoteStep(t.Context(), step, &syncdecide.Facts{Hash: "h"}, 5))
+	require.ErrorIs(t, store.CommitStep(t.Context(), &StepCommit{Step: step, Result: &syncdecide.Result{Version: 1, At: 6}}), assert.AnError)
+	require.NoError(t, store.Close(t.Context()))
+
+	d := &itemDrive{SyncStore: openItemStoreForTest(t, path), t: t}
+	item.Sides[syncdecide.Here].Begun = &syncdecide.Begun{Kind: syncdecide.Make, To: step.To, Version: 1, Facts: syncdecide.Facts{Hash: "h"}, At: 5}
+	assert.Equal(t, item, d.item(7))
+	assert.Empty(t, d.rowsHere())
+	require.NoError(t, d.ForgetStep(t.Context(), step))
+	assert.Nil(t, d.item(7).Sides[syncdecide.Here].Begun)
+
+	_, err = OpenSyncStoreForTest(t.Context(), path, slog.New(slog.DiscardHandler), true, nil, Hooks{SkipFsync: true})
+	var generation *storeGenerationError
+	require.ErrorAs(t, err, &generation)
+}

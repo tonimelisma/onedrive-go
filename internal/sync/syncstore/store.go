@@ -74,8 +74,10 @@ const syncStoreDirPerm = 0o700
 type SyncStore struct {
 	db         *sql.DB
 	baseline   *baselineCache
-	baselineMu stdsync.Mutex // guards baseline cache (Load is called from multiple workers)
-	logger     *slog.Logger
+	baselineMu stdsync.Mutex // guards baseline and baselineStale (Load is called from multiple workers)
+	// baselineStale says that the store by item changed since baseline was read.
+	baselineStale bool
+	logger        *slog.Logger
 	// nowFunc is the store's clock, given when the store is opened: the
 	// engine's run clock for the engine's store, the wall clock otherwise.
 	nowFunc func() time.Time
@@ -197,7 +199,11 @@ func openSyncStoreWithHooks(
 	db.SetMaxOpenConns(1)
 
 	if ensureSchema {
-		if err := applySchema(ctx, db); err != nil {
+		schema := applySchema
+		if hooks.Items {
+			schema = applyItemSchema
+		}
+		if err := schema(ctx, db); err != nil {
 			baseErr := fmt.Errorf("apply sync store schema: %w", err)
 			if closeErr := db.Close(); closeErr != nil {
 				return nil, errors.Join(baseErr, fmt.Errorf("close sync store database: %w", closeErr))

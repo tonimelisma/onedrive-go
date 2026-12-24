@@ -1,0 +1,496 @@
+package syncstore
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"maps"
+	"slices"
+
+	slashpath "path"
+
+	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncdecide"
+	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
+)
+
+// LookOptions say how the store reads a look.
+type LookOptions struct {
+	// Began is when OneDrive's listing began. One that began before sync's
+	// last change of an item is no evidence about it.
+	Began int64
+	// Answers are the direct reads of OneDrive made for this look so far.
+	Answers map[syncdecide.Read]*syncdecide.Entry
+	// Filter says which paths sync looks at.
+	Filter syncdomain.ContentFilter
+	// Protected are the folders another engine syncs.
+	Protected []string
+}
+
+// The settled items are those both sides hold as agreed. They are found inside
+// the database, so a look costs memory for what changed and not for the drive.
+const (
+	sqlMakeLookTables = `CREATE TEMP TABLE settled (key INTEGER PRIMARY KEY, parent INTEGER NOT NULL, path TEXT NOT NULL UNIQUE,
+			rid TEXT NOT NULL UNIQUE, item_type TEXT NOT NULL);
+		CREATE INDEX temp.idx_settled_parent ON settled(parent);
+		CREATE TEMP TABLE answered (rid TEXT PRIMARY KEY);
+		CREATE TEMP TABLE named (path TEXT PRIMARY KEY);
+		CREATE TEMP TABLE around (key INTEGER PRIMARY KEY);`
+	sqlFindSettled = `INSERT INTO settled
+		WITH RECURSIVE s(key, parent, path, rid, item_type) AS (
+			SELECT 0, -1, '', '', 'folder'
+			UNION ALL
+			SELECT i.key, s.key, l.path, r.item_id, i.item_type
+			FROM s
+			JOIN items i ON i.agreed_parent = s.key AND i.agreed = 1
+			JOIN remote_tree r ON r.item_id = i.r_id AND r.parent_id = s.rid
+			JOIN local_state l ON l.path = CASE s.path WHEN '' THEN '' ELSE s.path || '/' END || i.agreed_name
+			WHERE i.seen_once = 0 AND i.l_presence = 1 AND i.r_presence = 1
+			  AND i.l_parent = i.agreed_parent AND i.r_parent = i.agreed_parent
+			  AND i.l_name = i.agreed_name AND i.r_name = i.agreed_name AND r.name = i.agreed_name
+			  AND i.l_version = i.agreed_version AND i.r_version = i.agreed_version
+			  AND i.l_aside = '' AND i.r_aside = '' AND i.l_begun IS NULL AND i.r_begun IS NULL
+			  AND (i.r_wrote = 0 OR i.r_wrote < ?)
+			  AND r.item_id NOT IN (SELECT rid FROM answered)
+			  AND r.item_type = i.item_type AND l.item_type = i.item_type
+			  AND i.r_etag = COALESCE(r.etag, '') AND i.r_hash = COALESCE(r.hash, '')
+			  AND i.r_size = COALESCE(r.size, 0) AND i.r_size_unknown = (r.size IS NULL) AND i.r_mtime = COALESCE(r.mtime, 0)
+			  AND i.l_hash = COALESCE(l.hash, '') AND i.l_size = COALESCE(l.size, 0) AND i.l_mtime = COALESCE(l.mtime, 0)
+			  AND i.l_ctime = l.ctime AND i.l_has_identity = l.local_has_identity
+			  AND i.l_device = l.local_device AND i.l_inode = l.local_inode AND i.l_birth = l.local_birth_time
+		)
+		SELECT key, parent, path, rid, item_type FROM s`
+	sqlUnsettle = `WITH RECURSIVE gone(key) AS (
+			SELECT ? UNION SELECT s.key FROM gone JOIN settled s ON s.parent = gone.key
+		)
+		DELETE FROM settled WHERE key IN (SELECT key FROM gone)`
+	// sqlTakeSurroundings adds what is in the folders of around, then every
+	// folder above what is in around.
+	sqlTakeSiblings = `INSERT OR IGNORE INTO around SELECT key FROM settled WHERE parent IN (SELECT key FROM around)`
+	sqlTakeParents  = `INSERT OR IGNORE INTO around
+		WITH RECURSIVE up(key) AS (
+			SELECT key FROM around
+			UNION
+			SELECT s.parent FROM up JOIN settled s ON s.key = up.key WHERE s.parent > 0
+		)
+		SELECT key FROM up`
+	sqlRemoteTreeColumns = `r.item_id, r.parent_id, r.name, r.item_type, r.hash, r.size, r.mtime, r.etag`
+	sqlLocalColumns      = `path, item_type, hash, size, mtime, ctime, local_device, local_inode, local_birth_time, local_has_identity`
+)
+
+// ReadLook reads what the sides hold and what is remembered of it, leaving
+// out the settled items that nothing to decide is near.
+func (s *SyncStore) ReadLook(ctx context.Context, o *LookOptions) (_ syncdecide.Known, _ *syncdecide.Look, err error) {
+	var known syncdecide.Known
+	tx, err := beginPerfTx(ctx, s.db)
+	if err != nil {
+		return known, nil, fmt.Errorf("syncstore: beginning a look: %w", err)
+	}
+	// The temporary tables go with the transaction, which changes nothing else.
+	defer func() {
+		if rollbackErr := tx.Rollback(); rollbackErr != nil && !errors.Is(rollbackErr, sql.ErrTxDone) && err == nil {
+			err = fmt.Errorf("syncstore: ending a look: %w", rollbackErr)
+		}
+	}()
+	issues, err := queryObservationIssueRowsWithRunner(ctx, tx)
+	if err != nil {
+		return known, nil, err
+	}
+	l := &lookReader{
+		tx: tx, options: o, issues: issues, truth: syncdomain.NewTruthAvailabilityIndex(issues).StatusForPath,
+		byKey: map[syncdecide.Key]*syncdecide.Item{}, paths: [2]map[syncdecide.Key]string{{}, {}},
+	}
+	if err := l.read(ctx); err != nil {
+		return known, nil, err
+	}
+
+	return l.known, &l.look, nil
+}
+
+type lookReader struct {
+	tx      sqlTxRunner
+	options *LookOptions
+	issues  []syncdomain.ObservationIssueRow
+	truth   func(path string) syncdomain.PathTruthStatus
+	known   syncdecide.Known
+	look    syncdecide.Look
+	byKey   map[syncdecide.Key]*syncdecide.Item
+	// paths are where each side has the items that were read.
+	paths [2]map[syncdecide.Key]string
+}
+
+func (l *lookReader) read(ctx context.Context) error {
+	if _, err := l.tx.ExecContext(ctx, sqlMakeLookTables); err != nil {
+		return fmt.Errorf("syncstore: making the tables of a look: %w", err)
+	}
+	if err := l.settle(ctx); err != nil {
+		return err
+	}
+	unsettled, err := queryItemsTx(ctx, l.tx, `key NOT IN (SELECT key FROM settled) ORDER BY key`)
+	if err != nil {
+		return err
+	}
+	err = l.readEntries(ctx, `NOT IN (SELECT path FROM settled)`, `NOT IN (SELECT rid FROM settled)`)
+	if err != nil {
+		return err
+	}
+	err = l.surround(ctx, unsettled)
+	if err != nil {
+		return err
+	}
+	near, err := queryItemsTx(ctx, l.tx, `key IN (SELECT key FROM around) ORDER BY key`)
+	if err != nil {
+		return err
+	}
+	if err := l.readEntries(ctx, `IN (SELECT path FROM settled JOIN around USING (key) WHERE key <> 0)`,
+		`IN (SELECT rid FROM settled JOIN around USING (key) WHERE key <> 0)`); err != nil {
+		return err
+	}
+	l.known.Items = slices.Concat(unsettled, near)
+	for i := range l.known.Items {
+		l.byKey[l.known.Items[i].Key] = &l.known.Items[i]
+	}
+	l.leaveAlone()
+	if err := l.keepFolders(ctx); err != nil {
+		return err
+	}
+
+	return l.count(ctx)
+}
+
+// settle fills the settled table.
+func (l *lookReader) settle(ctx context.Context) error {
+	for read, answer := range l.options.Answers {
+		ids := []string{read.Ref}
+		if answer != nil {
+			ids = append(ids, answer.Ref)
+		}
+		for _, id := range ids {
+			if _, err := l.tx.ExecContext(ctx, `INSERT OR IGNORE INTO answered SELECT ? WHERE ? <> ''`, id, id); err != nil {
+				return fmt.Errorf("syncstore: noting a direct read: %w", err)
+			}
+		}
+	}
+	if _, err := l.tx.ExecContext(ctx, sqlFindSettled, l.options.Began); err != nil {
+		return fmt.Errorf("syncstore: finding what is settled: %w", err)
+	}
+	hidden, err := collectRows(ctx, l.tx, `SELECT key, path, item_type FROM settled WHERE key <> 0`, nil,
+		func(rows *sql.Rows) (syncdecide.Key, error) {
+			var (
+				key      syncdecide.Key
+				path     string
+				itemType syncdomain.ItemType
+			)
+			if err := rows.Scan(&key, &path, &itemType); err != nil {
+				return 0, fmt.Errorf("syncstore: reading a settled item: %w", err)
+			}
+			if l.isHidden(syncdecide.Here, path, itemType) || l.isHidden(syncdecide.OneDrive, path, itemType) {
+				return key, nil
+			}
+
+			return 0, nil
+		})
+	if err != nil {
+		return err
+	}
+	for _, key := range hidden {
+		if key == syncdecide.Root {
+			continue
+		}
+		if _, err := l.tx.ExecContext(ctx, sqlUnsettle, key); err != nil {
+			return fmt.Errorf("syncstore: taking in a hidden item: %w", err)
+		}
+	}
+
+	return nil
+}
+
+// isHidden reports whether sync leaves what the side has at path alone.
+func (l *lookReader) isHidden(side syncdecide.Side, path string, itemType syncdomain.ItemType) bool {
+	if !l.options.Filter.Visible(path, itemType) || slices.Contains(l.options.Protected, path) {
+		return true
+	}
+	truth := l.truth(path)
+	if side == syncdecide.Here {
+		return truth.Local != ""
+	}
+
+	return truth.Remote != ""
+}
+
+// readEntries adds the entries of both sides whose path, or ID, is as named.
+func (l *lookReader) readEntries(ctx context.Context, paths, ids string) error {
+	here, err := listLocalStateRowsWithQuery(ctx, l.tx, `SELECT `+sqlLocalColumns+` FROM local_state WHERE path `+paths)
+	if err != nil {
+		return err
+	}
+	there, err := collectRows(ctx, l.tx, `SELECT `+sqlRemoteTreeColumns+` FROM remote_tree r WHERE r.item_id `+ids, nil, scanRemoteEntry)
+	if err != nil {
+		return err
+	}
+	for i := range here {
+		row := &here[i]
+		l.look[syncdecide.Here].Entries = append(l.look[syncdecide.Here].Entries, syncdecide.Entry{
+			Ref: row.Path, Parent: parentPath(row.Path), Name: slashpath.Base(row.Path), Type: row.ItemType, Facts: localFacts(row),
+		})
+	}
+	l.look[syncdecide.OneDrive].Entries = append(l.look[syncdecide.OneDrive].Entries, there...)
+	l.look[syncdecide.OneDrive].Began = l.options.Began
+	l.look[syncdecide.OneDrive].Answers = l.options.Answers
+
+	return nil
+}
+
+func scanRemoteEntry(rows *sql.Rows) (syncdecide.Entry, error) {
+	var (
+		e           syncdecide.Entry
+		hash, etag  sql.NullString
+		size, mtime sql.NullInt64
+	)
+	if err := rows.Scan(&e.Ref, &e.Parent, &e.Name, &e.Type, &hash, &size, &mtime, &etag); err != nil {
+		return e, fmt.Errorf("syncstore: reading a remote item: %w", err)
+	}
+	e.Facts = syncdecide.Facts{
+		ID: e.Ref, Hash: hash.String, ETag: etag.String, Size: size.Int64, SizeUnknown: !size.Valid, ModTime: mtime.Int64,
+	}
+
+	return e, nil
+}
+
+func parentPath(path string) string {
+	if dir := slashpath.Dir(path); dir != "." {
+		return dir
+	}
+
+	return ""
+}
+
+// surround puts into around every settled item that has a name in a folder
+// something unsettled is in, leaves or enters, and the folders above.
+func (l *lookReader) surround(ctx context.Context, unsettled []syncdecide.Item) error {
+	folders := map[syncdecide.Key]bool{}
+	for i := range unsettled {
+		x := &unsettled[i]
+		if x.Agreed != nil {
+			folders[x.Agreed.Place.Parent] = true
+		}
+		for side := range x.Sides {
+			if held := &x.Sides[side]; held.Place.Name != "" {
+				folders[held.Place.Parent] = true
+			}
+			if b := x.Sides[side].Begun; b != nil {
+				folders[b.To.Parent] = true
+			}
+		}
+	}
+	for key := range folders {
+		if _, err := l.tx.ExecContext(ctx, `INSERT OR IGNORE INTO around SELECT key FROM settled WHERE key = ?`, key); err != nil {
+			return fmt.Errorf("syncstore: taking in folder %d: %w", key, err)
+		}
+	}
+	if err := l.nameFolders(ctx); err != nil {
+		return err
+	}
+	for _, query := range []string{
+		`INSERT OR IGNORE INTO around SELECT key FROM settled WHERE path IN (SELECT path FROM named)`,
+		`INSERT OR IGNORE INTO around SELECT key FROM settled WHERE rid IN (
+			SELECT parent_id FROM remote_tree WHERE item_id NOT IN (SELECT rid FROM settled))`,
+		sqlTakeSiblings,
+		sqlTakeParents,
+		`DELETE FROM around WHERE key = 0`,
+	} {
+		if _, err := l.tx.ExecContext(ctx, query); err != nil {
+			return fmt.Errorf("syncstore: taking in the surroundings of the changes: %w", err)
+		}
+	}
+
+	return nil
+}
+
+// nameFolders notes the folders that entries, issues and direct reads name.
+func (l *lookReader) nameFolders(ctx context.Context) error {
+	named := map[string]bool{}
+	for i := range l.look[syncdecide.Here].Entries {
+		named[l.look[syncdecide.Here].Entries[i].Parent] = true
+	}
+	for i := range l.issues { // what cannot be read has a name too
+		named[parentPath(l.issues[i].Path)] = true
+	}
+	for path := range named {
+		if _, err := l.tx.ExecContext(ctx, `INSERT INTO named VALUES (?)`, path); err != nil {
+			return fmt.Errorf("syncstore: noting the folder of a change: %w", err)
+		}
+	}
+	for read, answer := range l.options.Answers {
+		parents := []string{read.Parent}
+		if answer != nil {
+			parents = append(parents, answer.Parent)
+		}
+		for _, id := range parents {
+			if _, err := l.tx.ExecContext(ctx, `INSERT OR IGNORE INTO around SELECT key FROM settled WHERE rid = ?`, id); err != nil {
+				return fmt.Errorf("syncstore: taking in the folder of a direct read: %w", err)
+			}
+		}
+	}
+
+	return nil
+}
+
+// leaveAlone marks the entries sync leaves alone, and adds one for each name
+// that is known to hold such a thing while the listing shows nothing there.
+func (l *lookReader) leaveAlone() {
+	for _, side := range []syncdecide.Side{syncdecide.Here, syncdecide.OneDrive} {
+		entries := l.look[side].Entries
+		byRef := make(map[string]int, len(entries))
+		for i := range entries {
+			byRef[entries[i].Ref] = i
+		}
+		paths := map[string]string{"": ""} // of each Ref
+		var pathOf func(ref string, depth int) (string, bool)
+		pathOf = func(ref string, depth int) (string, bool) {
+			if path, known := paths[ref]; known {
+				return path, true
+			}
+			i, listed := byRef[ref]
+			if !listed || depth > len(entries) {
+				return "", false
+			}
+			up, known := pathOf(entries[i].Parent, depth+1)
+			if !known {
+				return "", false
+			}
+			paths[ref] = slashpath.Join(up, entries[i].Name)
+
+			return paths[ref], true
+		}
+		refs := map[string]string{} // by path
+		alone := map[string]bool{}
+		for i := range entries {
+			path, known := pathOf(entries[i].Ref, 0)
+			if !known {
+				continue
+			}
+			refs[path] = entries[i].Ref
+			if l.isHidden(side, path, entries[i].Type) {
+				entries[i].LeftAlone = true
+				alone[entries[i].Ref] = true
+			}
+		}
+		refs[""] = ""
+		l.addUnseen(side, refs, alone)
+	}
+}
+
+// addUnseen adds the entries of the names something is known to be at: an
+// issue, a folder of another engine, or an item at a path sync does not look
+// at.
+func (l *lookReader) addUnseen(side syncdecide.Side, refs map[string]string, alone map[string]bool) {
+	unseen := map[string]syncdecide.Entry{}
+	for i := range l.issues {
+		if path := l.issues[i].Path; path != "" {
+			unseen[path] = syncdecide.Entry{Type: syncdomain.ItemTypeFile}
+		}
+	}
+	for _, path := range l.options.Protected {
+		unseen[path] = syncdecide.Entry{Type: syncdomain.ItemTypeFolder}
+	}
+	for i := range l.known.Items {
+		x := &l.known.Items[i]
+		if x.Sides[side].Presence != syncdecide.Has {
+			continue
+		}
+		if path, known := l.pathOf(side, x.Key); known {
+			unseen[path] = syncdecide.Entry{Ref: x.Sides[side].Facts.ID, Type: x.Type}
+		}
+	}
+	for _, path := range slices.Sorted(maps.Keys(unseen)) {
+		e := unseen[path]
+		parent, listed := refs[parentPath(path)]
+		if _, seen := refs[path]; seen || !listed || alone[parent] || !l.isHidden(side, path, e.Type) {
+			continue
+		}
+		if e.Ref == "" || side == syncdecide.Here {
+			e.Ref = "unseen:" + path
+		}
+		e.Parent, e.Name, e.LeftAlone = parent, slashpath.Base(path), true
+		refs[path], alone[e.Ref] = e.Ref, true
+		l.look[side].Entries = append(l.look[side].Entries, e)
+	}
+}
+
+// keepFolders shows, in each folder that stayed for what sync ignores in it,
+// one thing sync leaves alone. The scan does not list what it ignores.
+func (l *lookReader) keepFolders(ctx context.Context) error {
+	kept, err := collectRows(ctx, l.tx, `SELECT path FROM kept_local_folders`, nil,
+		scanOne[string])
+	if err != nil {
+		return err
+	}
+	here := &l.look[syncdecide.Here]
+	for _, path := range kept {
+		if slices.ContainsFunc(here.Entries, func(e syncdecide.Entry) bool { return e.Ref == path }) {
+			here.Entries = append(here.Entries, syncdecide.Entry{
+				Ref: "ignored:" + path, Parent: path, Name: "ignored:", Type: syncdomain.ItemTypeFile, LeftAlone: true,
+			})
+		}
+	}
+
+	return nil
+}
+
+// pathOf is where the side has a remembered item.
+func (l *lookReader) pathOf(side syncdecide.Side, key syncdecide.Key) (string, bool) {
+	if key == syncdecide.Root {
+		return "", true
+	}
+	if path, known := l.paths[side][key]; known {
+		return path, path != ""
+	}
+	l.paths[side][key] = "" // a folder in itself has no path
+	x := l.byKey[key]
+	if x == nil || x.Sides[side].Presence != syncdecide.Has {
+		return "", false
+	}
+	held := &x.Sides[side]
+	up, known := l.pathOf(side, held.Place.Parent)
+	if !known {
+		return "", false
+	}
+	l.paths[side][key] = slashpath.Join(up, held.On().Name)
+
+	return l.paths[side][key], true
+}
+
+// count fills in how much was left out.
+func (l *lookReader) count(ctx context.Context) error {
+	if err := l.tx.QueryRowContext(ctx, `SELECT COALESCE(MAX(seq), 0) + 1 FROM sqlite_sequence WHERE name = 'items'`).
+		Scan(&l.known.NextKey); err != nil {
+		return fmt.Errorf("syncstore: reading the next item number: %w", err)
+	}
+	const leftOut = ` FROM settled WHERE key <> 0 AND key NOT IN (SELECT key FROM around)`
+	if err := l.tx.QueryRowContext(ctx, `SELECT COUNT(*)`+leftOut).Scan(&l.known.Settled); err != nil {
+		return fmt.Errorf("syncstore: counting what is settled: %w", err)
+	}
+	type count struct {
+		in syncdecide.Key
+		n  int
+	}
+	counts, err := collectRows(ctx, l.tx, `SELECT parent, COUNT(*)`+leftOut+
+		` AND (parent = 0 OR parent IN (SELECT key FROM around)) GROUP BY parent`, nil,
+		func(rows *sql.Rows) (c count, err error) {
+			if err = rows.Scan(&c.in, &c.n); err != nil {
+				return c, fmt.Errorf("syncstore: reading a count: %w", err)
+			}
+
+			return c, nil
+		})
+	if err != nil {
+		return err
+	}
+	l.known.SettledIn = make(map[syncdecide.Key]int, len(counts))
+	for _, c := range counts {
+		l.known.SettledIn[c.in] = c.n
+	}
+
+	return nil
+}

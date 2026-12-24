@@ -26,7 +26,7 @@ func (s *SyncStore) Load(ctx context.Context) (syncdomain.BaselineView, error) {
 	s.baselineMu.Lock()
 	defer s.baselineMu.Unlock()
 
-	if s.baseline != nil {
+	if s.baseline != nil && !s.baselineStale {
 		return s.baseline, nil
 	}
 
@@ -40,7 +40,12 @@ func (s *SyncStore) Load(ctx context.Context) (syncdomain.BaselineView, error) {
 		return nil, err
 	}
 
-	s.baseline = newBaselineCache(indexBaselineEntries(entries))
+	if s.baseline == nil {
+		s.baseline = newBaselineCache(indexBaselineEntries(entries))
+	} else {
+		s.baseline.swap(indexBaselineEntries(entries))
+	}
+	s.baselineStale = false
 	s.logger.Debug("baseline loaded", slog.Int("entries", len(entries)))
 
 	return s.baseline, nil

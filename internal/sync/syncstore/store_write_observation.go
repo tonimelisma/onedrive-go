@@ -67,11 +67,18 @@ func (s *SyncStore) CommitObservationWindow(
 		err = commitErr
 		return false, err
 	}
-	if missingDelete, err = windowMissesADeleteTx(ctx, tx, events); err != nil {
+	if s.hooks.Items {
+		missingDelete, err = s.reconcileTreeTwinIssuesTx(ctx, tx, events)
+	} else {
+		missingDelete, err = windowMissesADeleteTx(ctx, tx, events)
+	}
+	if err != nil {
 		return false, err
 	}
 	var reload baselineCachePatch
-	if windowForgetsBaseline(events) {
+	if s.hooks.Items {
+		s.forgetCachedBaseline()
+	} else if windowForgetsBaseline(events) {
 		// The forgotten rows' subtrees went with them; the cache is rebuilt
 		// from this transaction's own read, which the adopted placeholders
 		// are part of.
@@ -148,12 +155,13 @@ func (s *SyncStore) commitObservationTx(
 			events[i].DriveID = driveID
 		}
 	}
-	adopted, err = s.applyObservationWindowTx(ctx, tx, events)
+	if s.hooks.Items {
+		err = s.applyObservationToTreeTx(ctx, tx, events)
+	} else if adopted, err = s.applyObservationWindowTx(ctx, tx, events); err == nil {
+		err = s.reconcileRemoteTwinIssuesTx(ctx, tx)
+	}
 	if err != nil {
 		return nil, false, err
-	}
-	if twinErr := s.reconcileRemoteTwinIssuesTx(ctx, tx); twinErr != nil {
-		return nil, false, twinErr
 	}
 
 	if newToken != "" {
@@ -632,7 +640,11 @@ func (s *SyncStore) ForgetRemoteItem(ctx context.Context, itemID string) (err er
 	if err != nil {
 		return fmt.Errorf("syncstore: reading remote_state of %s at %s: %w", itemID, path, err)
 	}
-	if err := deleteRemoteStateTreeTx(ctx, tx, itemID, path, parsed); err != nil {
+	if s.hooks.Items {
+		if _, err := tx.ExecContext(ctx, sqlDeleteRemoteSubtree, itemID); err != nil {
+			return fmt.Errorf("syncstore: forgetting remote item %s: %w", itemID, err)
+		}
+	} else if err := deleteRemoteStateTreeTx(ctx, tx, itemID, path, parsed); err != nil {
 		return err
 	}
 	if err := s.reconcileRemoteTwinIssuesTx(ctx, tx); err != nil {

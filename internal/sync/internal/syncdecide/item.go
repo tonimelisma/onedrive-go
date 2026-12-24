@@ -216,8 +216,8 @@ type slot struct {
 
 func slotOf(p Place) slot { return slot{parent: p.Parent, name: namekey.Of(namekey.Stored(p.Name))} }
 
-// on is where the item stands on the side, its temporary name included.
-func (h *Held) on() Place {
+// On is where the item stands on the side, its temporary name included.
+func (h *Held) On() Place {
 	if h.Aside != "" {
 		return Place{Parent: h.Place.Parent, Name: h.Aside}
 	}
@@ -228,7 +228,7 @@ func (h *Held) on() Place {
 // stood is where the side last had the item, or was being given it.
 func (h *Held) stood() (Place, bool) {
 	if h.Presence != None {
-		return h.on(), true
+		return h.On(), true
 	}
 	if h.Begun != nil {
 		return h.Begun.To, true

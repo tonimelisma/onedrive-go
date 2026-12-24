@@ -51,6 +51,8 @@ type Hooks struct {
 	// RemoveStateDBFiles. A test fails it to prove a rebuild that cannot
 	// delete keeps the older store.
 	RemoveStoreFiles func(dbPath string) error
+	// Items opens the store by item (store_items.go).
+	Items bool
 }
 
 // removeStoreFiles deletes the store family at dbPath for a rebuild.

@@ -165,7 +165,7 @@ func (s *SyncStore) commitLocalSnapshotTx(
 		change.findingsChanged = plan.changesIssues
 		result.FindingsChanged = plan.changesIssues
 	}
-	if err := replaceLocalTruthTx(ctx, tx, commit.Rows, &change); err != nil {
+	if err := replaceLocalTruthTx(ctx, tx, commit.Rows, s.hooks.Items, &change); err != nil {
 		return change, err
 	}
 	// Restoring complete local truth is a change even when no row moved:
@@ -198,6 +198,7 @@ func replaceLocalTruthTx(
 	ctx context.Context,
 	tx sqlTxRunner,
 	rows []syncdomain.LocalStateRow,
+	byItem bool,
 	change *localSnapshotChange,
 ) (err error) {
 	if change.upserted, change.deleted, err = replaceLocalStateTx(ctx, tx, rows); err != nil {
@@ -209,8 +210,10 @@ func replaceLocalTruthTx(
 	if change.cachedHashesDropped, err = pruneLocalHashCacheTx(ctx, tx); err != nil {
 		return err
 	}
-	if change.identitiesBackfilled, err = backfillBaselineIdentityTx(ctx, tx); err != nil {
-		return err
+	if !byItem { // a look takes the identity in with the rest
+		if change.identitiesBackfilled, err = backfillBaselineIdentityTx(ctx, tx); err != nil {
+			return err
+		}
 	}
 	change.truthRestored, err = markLocalTruthCompleteTx(ctx, tx)
 

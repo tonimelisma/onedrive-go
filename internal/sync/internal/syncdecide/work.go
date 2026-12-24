@@ -148,10 +148,10 @@ func (w *Work) leave(x *row, side Side) {
 func (x *row) standsAt(side Side) []Place {
 	held := &x.Sides[side]
 	if side == Here && x.half {
-		return []Place{held.Begun.To, held.on()}
+		return []Place{held.Begun.To, held.On()}
 	}
 
-	return []Place{held.on()}
+	return []Place{held.On()}
 }
 
 // Ready returns the steps that can run and marks them as running; Done takes
@@ -208,7 +208,7 @@ func (w *Work) Done(step *Step, result *Result) Item {
 		w.refused[at] = step.Kind
 	} else {
 		w.leave(x, at.Side)
-		x.Item = x.after(step, result)
+		x.Item = x.After(step, result)
 		x.half = x.half && step.Side != Here
 		w.stand(x, at.Side)
 	}
@@ -362,7 +362,7 @@ func (w *Work) step(x *row, side Side, kind StepKind) state {
 		Before: x.Sides[side], Source: x.Sides[side.Other()], To: x.want.Place, Version: x.want.Version,
 	}
 	if kind == Delete {
-		step.To = x.Sides[side].on()
+		step.To = x.Sides[side].On()
 	}
 
 	return state{step: step}

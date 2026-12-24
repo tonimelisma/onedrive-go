@@ -190,11 +190,12 @@ linters:
           allow:
             - github.com/tonimelisma/onedrive-go/internal/sync/syncdomain$
             - github.com/tonimelisma/onedrive-go/internal/sync/syncshortcut$
+            - github.com/tonimelisma/onedrive-go/internal/sync/internal/syncdecide$
           deny:
             - pkg: github.com/tonimelisma/onedrive-go/internal/sync$
-              desc: the store imports the vocabulary and the shortcut-root planners it runs in its transactions
+              desc: the store imports the vocabulary, the types of the decision it keeps and the shortcut-root planners it runs in its transactions
             - pkg: github.com/tonimelisma/onedrive-go/internal/sync/
-              desc: the store imports the vocabulary and the shortcut-root planners it runs in its transactions
+              desc: the store imports the vocabulary, the types of the decision it keeps and the shortcut-root planners it runs in its transactions
         sync-plan-only-domain:
           list-mode: lax
           files:

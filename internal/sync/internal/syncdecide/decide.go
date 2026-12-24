@@ -302,7 +302,7 @@ func (d *decider) prune() {
 		}
 		for side := range x.Sides {
 			if x.hidden() { // its name stays taken
-				d.taken[side][slotOf(x.Sides[side].on())] = true
+				d.taken[side][slotOf(x.Sides[side].On())] = true
 			}
 		}
 

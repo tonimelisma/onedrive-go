@@ -291,7 +291,7 @@ func (m *modelSync) wrong() int {
 			case held.Presence != Has:
 				wrong += 2
 			default:
-				if !samePlace(held.on(), x.want.Place) {
+				if !samePlace(held.On(), x.want.Place) {
 					wrong++
 				}
 				if held.Version != x.want.Version {
@@ -346,7 +346,7 @@ func (m *modelSync) idOf(key Key, side Side) (string, bool) {
 	if side == OneDrive {
 		return x.Sides[side].Facts.ID, true
 	}
-	place := x.Sides[side].on()
+	place := x.Sides[side].On()
 	parent, known := m.idOf(place.Parent, side)
 	if !known {
 		return "", false
@@ -485,7 +485,7 @@ func (m *modelSync) removeOtherHalf(step *runningStep, t *thing) {
 // isAsBefore is the live check: the item is where and what sync last knew.
 func (m *modelSync) isAsBefore(step *runningStep, t *thing) bool {
 	s := m.w.sides[step.Side]
-	place := step.Before.on()
+	place := step.Before.On()
 	parent, known := m.idOf(place.Parent, step.Side)
 
 	return known && t.folder == (step.Type == syncdomain.ItemTypeFolder) && t.parent == parent && t.name == place.Name && !s.isDark(t.id) &&

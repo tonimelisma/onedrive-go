@@ -47,8 +47,8 @@ type Result struct {
 	At      int64
 }
 
-// after is the item once step has ended with result.
-func (i Item) after(step *Step, result *Result) Item { //nolint:gocritic // a copy is the point
+// After is the item once step has ended with result.
+func (i Item) After(step *Step, result *Result) Item { //nolint:gocritic // a copy is the point
 	held := i.Sides[step.Side]
 	held.Begun, held.Wrote, held.Facts = nil, result.At, result.Facts
 	switch step.Kind {

@@ -1,6 +1,6 @@
 # Sync Store
 
-GOVERNS: internal/cli/status.go, internal/cli/status_snapshot.go, internal/sync/syncstore/store_remote_twins.go, internal/sync/syncstore/store_local_move_intents.go, internal/sync/syncstore/store_pending_creates.go, internal/sync/syncstore/store_held_deletes.go, internal/sync/syncstore/store_delete_ledger.go, internal/sync/syncstore/store_local_hash_cache.go, internal/sync/syncstore/block_scope_rows.go, internal/sync/syncstore/blocked_retry_projection.go, internal/sync/syncstore/condition_projection.go, internal/sync/syncstore/observation_reconcile_policy.go, internal/sync/syncstore/schema.go, internal/sync/syncstore/sqlite_compare.go, internal/sync/syncstore/store.go, internal/sync/syncstore/store_compatibility.go, internal/sync/syncstore/store_inspect.go, internal/sync/syncstore/store_local_state.go, internal/sync/syncstore/store_observation_issues.go, internal/sync/syncstore/store_observation_state.go, internal/sync/syncstore/store_planner_visible.go, internal/sync/syncstore/store_read_remote_state.go, internal/sync/syncstore/store_reset.go, internal/sync/syncstore/store_retry_work.go, internal/sync/syncstore/store_scope_admin.go, internal/sync/syncstore/store_scratch.go, internal/sync/syncstore/store_sql_encoding.go, internal/sync/syncstore/store_write_baseline.go, internal/sync/syncstore/store_read_baseline.go, internal/sync/syncstore/store_publication_mutation.go, internal/sync/syncstore/store_write_remote_state.go, internal/sync/syncstore/baseline_cache.go, internal/sync/syncstore/store_write_block_scopes.go, internal/sync/syncstore/store_write_observation.go, internal/sync/syncstore/tx.go, internal/sync/syncstore/store_sync_root.go, internal/sync/syncstore/store_test_seams.go, internal/sync/syncstore/doc.go
+GOVERNS: internal/cli/status.go, internal/cli/status_snapshot.go, internal/sync/syncstore/store_remote_twins.go, internal/sync/syncstore/store_local_move_intents.go, internal/sync/syncstore/store_pending_creates.go, internal/sync/syncstore/store_held_deletes.go, internal/sync/syncstore/store_items.go, internal/sync/syncstore/store_look.go, internal/sync/syncstore/store_remote_tree.go, internal/sync/syncstore/store_step.go, internal/sync/syncstore/store_delete_ledger.go, internal/sync/syncstore/store_local_hash_cache.go, internal/sync/syncstore/block_scope_rows.go, internal/sync/syncstore/blocked_retry_projection.go, internal/sync/syncstore/condition_projection.go, internal/sync/syncstore/observation_reconcile_policy.go, internal/sync/syncstore/schema.go, internal/sync/syncstore/sqlite_compare.go, internal/sync/syncstore/store.go, internal/sync/syncstore/store_compatibility.go, internal/sync/syncstore/store_inspect.go, internal/sync/syncstore/store_local_state.go, internal/sync/syncstore/store_observation_issues.go, internal/sync/syncstore/store_observation_state.go, internal/sync/syncstore/store_planner_visible.go, internal/sync/syncstore/store_read_remote_state.go, internal/sync/syncstore/store_reset.go, internal/sync/syncstore/store_retry_work.go, internal/sync/syncstore/store_scope_admin.go, internal/sync/syncstore/store_scratch.go, internal/sync/syncstore/store_sql_encoding.go, internal/sync/syncstore/store_write_baseline.go, internal/sync/syncstore/store_read_baseline.go, internal/sync/syncstore/store_publication_mutation.go, internal/sync/syncstore/store_write_remote_state.go, internal/sync/syncstore/baseline_cache.go, internal/sync/syncstore/store_write_block_scopes.go, internal/sync/syncstore/store_write_observation.go, internal/sync/syncstore/tx.go, internal/sync/syncstore/store_sync_root.go, internal/sync/syncstore/store_test_seams.go, internal/sync/syncstore/doc.go
 
 Implements: R-6.2.18, R-2.5, R-2.5.7, R-2.5.8, R-2.5.9, R-2.8.8, R-2.8.17, R-2.12.7, R-2.10.33, R-2.10.48, R-2.10.50, R-2.10.49, R-2.15.1, R-6.5.1, R-6.5.2
 
@@ -1235,3 +1235,41 @@ The store does not own:
 - status rendering policy
 
 Those concerns belong to the engine or CLI.
+
+## The Store By Item
+
+`Hooks.Items` opens a store of generation 35, which keeps what `syncdecide`
+remembers ([sync-decision.md](sync-decision.md)). Only tests set it: a run
+opens the store the rest of this document describes, whose schema is
+unchanged.
+
+| Table | Holds |
+|---|---|
+| `items` | one row per file or folder under its own number: the agreement, and per side (`l_`, `r_`) presence, place, version, temporary name, facts and begun step |
+| `remote_tree` | what OneDrive was last seen to hold, by OneDrive's ID and parent ID |
+| `baseline`, `remote_state` | views over the two above, by path, for what reads the synced state by path |
+
+Every other table is the one of today's schema. A begun step is JSON: nothing
+asks for a part of it.
+
+- **The tree** (`store_remote_tree.go`). A folder that moves is one row, so an
+  observation window needs no parking and no order: where every live item is
+  goes in first, then the deletes, each with what is still in it. Two items
+  of one name stand in one folder; the `remote_state` view gives the second a
+  twin path (R-2.12.6).
+- **A look** (`store_look.go`). `ReadLook` finds inside SQLite the settled
+  items, which both sides hold as agreed, and returns the rest with the
+  surroundings `Known` asks for and a count of what it left out. Paths the
+  filter hides, paths whose truth is unavailable and the folders of other
+  engines become entries that are left alone, also where no row shows them.
+  What comes back grows with the changes, not with the drive, except on a
+  first sync, where everything is a change.
+- **A step** (`store_step.go`). `NoteStep` writes a step down before it runs;
+  `CommitStep` records in one transaction what it left, on the item and in
+  `remote_tree` or `local_state`, with the delete ledger. A folder delete that
+  left ignored content keeps the item on this side alone and records it in
+  `kept_local_folders`.
+
+`TestStoreByItem_APartOfTheDriveDecidesAsTheWholeDoes` changes both sides at
+random and checks on every look that the part gives the decision of the whole,
+and after every step that the store and the work hold the same item.

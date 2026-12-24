@@ -1,0 +1,343 @@
+package syncstore
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
+
+	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncdecide"
+	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
+	"github.com/tonimelisma/onedrive-go/internal/synctree"
+)
+
+// The store by item (Hooks.Items). It keeps what syncdecide remembers of
+// every file and folder in one row under the item's own number, and what
+// OneDrive holds by OneDrive's ID and parent, so a folder that moves is one
+// row changed. baseline and remote_state are views over the two here: what
+// reads the synced state by path (status, the observers) reads them. Only
+// tests open such a store; sync's own has the schema in schema.go.
+
+const itemStoreGeneration = 35
+
+// itemSchemaSQL turns the canonical schema into the store's by item. A begun
+// step is one JSON value: nothing asks for a part of it.
+const itemSchemaSQL = `
+DROP TABLE baseline;
+DROP TABLE remote_state;
+
+CREATE TABLE items (
+    key            INTEGER PRIMARY KEY AUTOINCREMENT,
+    item_type      TEXT    NOT NULL CHECK(item_type IN ('file', 'folder')),
+    content_owner  TEXT    NOT NULL DEFAULT '',
+    seen_once      INTEGER NOT NULL DEFAULT 0,
+    agreed         INTEGER NOT NULL DEFAULT 0,
+    agreed_parent  INTEGER NOT NULL DEFAULT 0,
+    agreed_name    TEXT    NOT NULL DEFAULT '',
+    agreed_version INTEGER NOT NULL DEFAULT 0,
+    ` + itemSideDDL + `
+);
+CREATE INDEX idx_items_agreed_parent ON items(agreed_parent) WHERE agreed = 1;
+CREATE INDEX idx_items_r_id ON items(r_id) WHERE r_id <> '';
+
+CREATE TABLE remote_tree (
+    item_id   TEXT NOT NULL PRIMARY KEY,
+    drive_id  TEXT NOT NULL DEFAULT '',
+    parent_id TEXT NOT NULL DEFAULT '',
+    name      TEXT NOT NULL,
+    item_type TEXT NOT NULL CHECK(item_type IN ('file', 'folder')),
+    hash      TEXT,
+    size      INTEGER,
+    mtime     INTEGER,
+    etag      TEXT
+);
+CREATE INDEX idx_remote_tree_place ON remote_tree(parent_id, name);
+
+CREATE VIEW baseline AS
+    WITH RECURSIVE placed(key, path) AS (
+        SELECT 0, ''
+        UNION ALL
+        SELECT i.key, CASE p.path WHEN '' THEN '' ELSE p.path || '/' END || i.agreed_name
+        FROM placed p JOIN items i ON i.agreed_parent = p.key AND i.agreed = 1
+    )
+    SELECT i.r_id AS item_id, p.path AS path, COALESCE(up.r_id, '') AS parent_id, i.item_type AS item_type,
+        CASE WHEN i.l_version = i.agreed_version THEN NULLIF(i.l_hash, '') END AS local_hash,
+        CASE WHEN i.r_version = i.agreed_version THEN NULLIF(i.r_hash, '') END AS remote_hash,
+        CASE WHEN i.l_size_unknown = 0 AND i.item_type = 'file' THEN i.l_size END AS local_size,
+        CASE WHEN i.r_size_unknown = 0 AND i.item_type = 'file' THEN i.r_size END AS remote_size,
+        NULLIF(i.l_mtime, 0) AS local_mtime, NULLIF(i.r_mtime, 0) AS remote_mtime,
+        CASE WHEN i.l_version = i.agreed_version THEN i.l_ctime ELSE 0 END AS local_ctime,
+        i.l_device AS local_device, i.l_inode AS local_inode, i.l_birth AS local_birth_time,
+        i.l_has_identity AS local_has_identity, NULLIF(i.r_etag, '') AS etag
+    FROM placed p JOIN items i ON i.key = p.key LEFT JOIN items up ON up.key = i.agreed_parent
+    WHERE i.r_id <> '' AND i.l_presence <> 0 AND i.r_presence <> 0;
+
+CREATE VIEW remote_state AS
+    WITH RECURSIVE ranked AS (
+        SELECT r.*, ROW_NUMBER() OVER (
+            PARTITION BY parent_id, name
+            ORDER BY EXISTS (SELECT 1 FROM items i WHERE i.r_id = r.item_id) DESC, r.rowid
+        ) AS place
+        FROM remote_tree r
+    ), placed(item_id, path) AS (
+        SELECT '', ''
+        UNION ALL
+        SELECT r.item_id, CASE p.path WHEN '' THEN '' ELSE p.path || '/' END || r.name ||
+            CASE r.place WHEN 1 THEN '' ELSE '/:twin:' || r.item_id END
+        FROM placed p JOIN ranked r ON r.parent_id = p.item_id
+    )
+    SELECT r.drive_id AS drive_id, r.item_id AS item_id, p.path AS path, r.item_type AS item_type,
+        r.hash AS hash, r.size AS size, r.mtime AS mtime, r.etag AS etag
+    FROM placed p JOIN remote_tree r ON r.item_id = p.item_id;
+`
+
+// itemSideDDL are the columns of one side, l_ here and r_ on OneDrive.
+const itemSideDDL = `l_presence INTEGER NOT NULL DEFAULT 0, l_parent INTEGER NOT NULL DEFAULT 0,
+    l_name TEXT NOT NULL DEFAULT '', l_version INTEGER NOT NULL DEFAULT 0, l_aside TEXT NOT NULL DEFAULT '',
+    l_id TEXT NOT NULL DEFAULT '', l_etag TEXT NOT NULL DEFAULT '', l_hash TEXT NOT NULL DEFAULT '',
+    l_size INTEGER NOT NULL DEFAULT 0, l_size_unknown INTEGER NOT NULL DEFAULT 0,
+    l_mtime INTEGER NOT NULL DEFAULT 0, l_ctime INTEGER NOT NULL DEFAULT 0, l_device INTEGER NOT NULL DEFAULT 0,
+    l_inode INTEGER NOT NULL DEFAULT 0, l_birth INTEGER NOT NULL DEFAULT 0, l_has_identity INTEGER NOT NULL DEFAULT 0,
+    l_begun TEXT, l_wrote INTEGER NOT NULL DEFAULT 0,
+    r_presence INTEGER NOT NULL DEFAULT 0, r_parent INTEGER NOT NULL DEFAULT 0,
+    r_name TEXT NOT NULL DEFAULT '', r_version INTEGER NOT NULL DEFAULT 0, r_aside TEXT NOT NULL DEFAULT '',
+    r_id TEXT NOT NULL DEFAULT '', r_etag TEXT NOT NULL DEFAULT '', r_hash TEXT NOT NULL DEFAULT '',
+    r_size INTEGER NOT NULL DEFAULT 0, r_size_unknown INTEGER NOT NULL DEFAULT 0,
+    r_mtime INTEGER NOT NULL DEFAULT 0, r_ctime INTEGER NOT NULL DEFAULT 0, r_device INTEGER NOT NULL DEFAULT 0,
+    r_inode INTEGER NOT NULL DEFAULT 0, r_birth INTEGER NOT NULL DEFAULT 0, r_has_identity INTEGER NOT NULL DEFAULT 0,
+    r_begun TEXT, r_wrote INTEGER NOT NULL DEFAULT 0`
+
+const itemSideColumns = `@presence, @parent, @name, @version, @aside, @id, @etag, @hash, @size, @size_unknown,
+	@mtime, @ctime, @device, @inode, @birth, @has_identity, @begun, @wrote`
+
+// itemColumns are the columns of items in the order itemArgs binds and
+// scanItem reads them.
+func itemColumns() string {
+	return `key, item_type, content_owner, seen_once, agreed, agreed_parent, agreed_name, agreed_version, ` +
+		strings.ReplaceAll(itemSideColumns, "@", "l_") + `, ` + strings.ReplaceAll(itemSideColumns, "@", "r_")
+}
+
+// itemColumnCount is how many columns itemColumns names.
+const itemColumnCount = 8 + 2*18
+
+// applyItemSchema makes the schema by item in an empty database, and accepts
+// a database that has it.
+func applyItemSchema(ctx context.Context, db *sql.DB) (err error) {
+	tables, err := listUserTables(ctx, db)
+	if err != nil {
+		return fmt.Errorf("syncstore: inspect schema tables: %w", err)
+	}
+	if len(tables) > 0 {
+		var stored int
+		if err = db.QueryRowContext(ctx, sqlReadStoreGeneration).Scan(&stored); err != nil {
+			return fmt.Errorf("syncstore: read sync store generation: %w", err)
+		}
+		if stored != itemStoreGeneration {
+			return &storeGenerationError{stored: stored, current: itemStoreGeneration}
+		}
+
+		return nil
+	}
+	if err = createCanonicalSchema(ctx, db); err != nil {
+		return fmt.Errorf("syncstore: create the schema by item: %w", err)
+	}
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("syncstore: begin the schema by item: %w", err)
+	}
+	defer func() { err = finalizeTxRollback(err, tx, "syncstore: rollback the schema by item") }()
+	if _, err = tx.ExecContext(ctx, itemSchemaSQL); err != nil {
+		return fmt.Errorf("syncstore: create the schema by item: %w", err)
+	}
+	if _, err = tx.ExecContext(ctx, `UPDATE store_metadata SET schema_generation = ?`, itemStoreGeneration); err != nil {
+		return fmt.Errorf("syncstore: mark the store by item: %w", err)
+	}
+	if err = tx.Commit(); err != nil {
+		return fmt.Errorf("syncstore: commit the schema by item: %w", err)
+	}
+
+	return nil
+}
+
+// ByItem reports whether the store keeps its state by item.
+func (s *SyncStore) ByItem() bool { return s.hooks.Items }
+
+// SaveDecision records what a look showed and a decision makes of it, all of
+// it or none.
+func (s *SyncStore) SaveDecision(ctx context.Context, d *syncdecide.Decision) (err error) {
+	if len(d.Items)+len(d.Removed) == 0 {
+		return nil
+	}
+	tx, err := beginPerfTx(ctx, s.db)
+	if err != nil {
+		return fmt.Errorf("syncstore: beginning to save a decision: %w", err)
+	}
+	defer func() { err = finalizeTxRollback(err, tx, "syncstore: rollback a decision") }()
+	for i := range d.Items {
+		err = saveItemTx(ctx, tx, &d.Items[i])
+		if err != nil {
+			return err
+		}
+	}
+	for _, key := range d.Removed {
+		if _, err = tx.ExecContext(ctx, `DELETE FROM items WHERE key = ?`, key); err != nil {
+			return fmt.Errorf("syncstore: removing item %d: %w", key, err)
+		}
+	}
+	if err = tx.Commit(); err != nil {
+		return fmt.Errorf("syncstore: committing a decision: %w", err)
+	}
+	s.forgetCachedBaseline()
+
+	return nil
+}
+
+func saveItemTx(ctx context.Context, tx sqlTxRunner, item *syncdecide.Item) error {
+	args, err := itemArgs(item)
+	if err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx,
+		`INSERT OR REPLACE INTO items (`+itemColumns()+`) VALUES (?`+strings.Repeat(", ?", itemColumnCount-1)+`)`,
+		args...); err != nil {
+		return fmt.Errorf("syncstore: saving item %d: %w", item.Key, err)
+	}
+
+	return nil
+}
+
+func itemArgs(item *syncdecide.Item) ([]any, error) {
+	agreed := syncdecide.Agreement{}
+	if item.Agreed != nil {
+		agreed = *item.Agreed
+	}
+	args := make([]any, 0, itemColumnCount)
+	args = append(args, item.Key, item.Type, item.ContentOwner, boolInt(item.SeenOnce),
+		boolInt(item.Agreed != nil), agreed.Place.Parent, agreed.Place.Name, agreed.Version)
+	for i := range item.Sides {
+		held := &item.Sides[i]
+		var begun any
+		if held.Begun != nil {
+			text, err := json.Marshal(held.Begun)
+			if err != nil {
+				return nil, fmt.Errorf("syncstore: encoding the begun step of item %d: %w", item.Key, err)
+			}
+			begun = string(text)
+		}
+		f := &held.Facts
+		args = append(args, held.Presence, held.Place.Parent, held.Place.Name, held.Version, held.Aside,
+			f.ID, f.ETag, f.Hash, f.Size, boolInt(f.SizeUnknown), f.ModTime, f.ChangeTime,
+			int64(f.Identity.Device), int64(f.Identity.Inode), f.Identity.BirthTime, boolInt(f.HasIdentity),
+			begun, held.Wrote)
+	}
+
+	return args, nil
+}
+
+// scanItem reads one row of itemColumns.
+func scanItem(row interface{ Scan(into ...any) error }) (syncdecide.Item, error) {
+	var (
+		item   syncdecide.Item
+		agrees bool
+		agreed syncdecide.Agreement
+		begun  [2]sql.NullString
+		device [2]int64
+		inode  [2]int64
+	)
+	into := []any{
+		&item.Key, &item.Type, &item.ContentOwner, &item.SeenOnce,
+		&agrees, &agreed.Place.Parent, &agreed.Place.Name, &agreed.Version,
+	}
+	for i := range item.Sides {
+		held, f := &item.Sides[i], &item.Sides[i].Facts
+		into = append(into, &held.Presence, &held.Place.Parent, &held.Place.Name, &held.Version, &held.Aside,
+			&f.ID, &f.ETag, &f.Hash, &f.Size, &f.SizeUnknown, &f.ModTime, &f.ChangeTime,
+			&device[i], &inode[i], &f.Identity.BirthTime, &f.HasIdentity, &begun[i], &held.Wrote)
+	}
+	if err := row.Scan(into...); err != nil {
+		return item, fmt.Errorf("syncstore: reading an item: %w", err)
+	}
+	if agrees {
+		item.Agreed = &agreed
+	}
+	for i := range item.Sides {
+		held := &item.Sides[i]
+		held.Facts.Identity.Device, held.Facts.Identity.Inode = uint64(device[i]), uint64(inode[i])
+		if begun[i].Valid {
+			held.Begun = &syncdecide.Begun{}
+			if err := json.Unmarshal([]byte(begun[i].String), held.Begun); err != nil {
+				return item, fmt.Errorf("syncstore: reading the begun step of item %d: %w", item.Key, err)
+			}
+		}
+	}
+
+	return item, nil
+}
+
+// itemTx reads the item with the given key.
+func itemTx(ctx context.Context, tx sqlTxRunner, key syncdecide.Key) (syncdecide.Item, error) {
+	item, err := scanItem(tx.QueryRowContext(ctx, `SELECT `+itemColumns()+` FROM items WHERE key = ?`, key))
+	if errors.Is(err, sql.ErrNoRows) {
+		return item, fmt.Errorf("syncstore: item %d is gone: %w", key, err)
+	}
+
+	return item, err
+}
+
+// queryItemsTx reads the items a condition names.
+func queryItemsTx(ctx context.Context, tx sqlTxRunner, where string, args ...any) ([]syncdecide.Item, error) {
+	return collectRows(ctx, tx, `SELECT `+itemColumns()+` FROM items WHERE `+where, args,
+		func(rows *sql.Rows) (syncdecide.Item, error) { return scanItem(rows) })
+}
+
+// collectRows runs a query and scans each of its rows.
+func collectRows[T any](
+	ctx context.Context, tx sqlTxRunner, query string, args []any, scan func(*sql.Rows) (T, error),
+) ([]T, error) {
+	rows, err := tx.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, fmt.Errorf("syncstore: querying the store by item: %w", err)
+	}
+	defer rows.Close() //nolint:errcheck // read-only cursor; iteration errors are reported by rows.Err
+	var out []T
+	for rows.Next() {
+		one, err := scan(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, one)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("syncstore: iterating the store by item: %w", err)
+	}
+
+	return out, nil
+}
+
+// scanOne reads a row of one column.
+func scanOne[T any](rows *sql.Rows) (one T, err error) {
+	if err = rows.Scan(&one); err != nil {
+		err = fmt.Errorf("syncstore: reading a row: %w", err)
+	}
+
+	return one, err
+}
+
+// forgetCachedBaseline makes the next Load read the synced state again, for
+// everyone who holds it.
+func (s *SyncStore) forgetCachedBaseline() {
+	s.baselineMu.Lock()
+	defer s.baselineMu.Unlock()
+	s.baselineStale = true
+}
+
+// localFacts are what a local row tells of an entry here.
+func localFacts(row *syncdomain.LocalStateRow) syncdecide.Facts {
+	return syncdecide.Facts{
+		Hash: row.Hash, Size: row.Size, ModTime: row.Mtime, ChangeTime: row.Ctime,
+		Identity:    synctree.FileIdentity{Device: row.LocalDevice, Inode: row.LocalInode, BirthTime: row.LocalBirthTime},
+		HasIdentity: row.LocalHasIdentity,
+	}
+}
