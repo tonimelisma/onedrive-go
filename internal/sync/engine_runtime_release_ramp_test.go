@@ -43,13 +43,12 @@ func holdBlockedUploadsForTest(t *testing.T, eng *testEngine, rt *watchRuntime, 
 	held := make([]*syncdomain.TrackedAction, 0, count)
 	for i := range count {
 		id := firstID + int64(i)
-		ta := rt.sched.AddForTest(&syncdomain.Action{
+		ta := rt.sched.Track(&syncdomain.Action{
 			Type:    syncdomain.ActionUpload,
 			Path:    fmt.Sprintf("blocked-%02d.txt", id),
 			DriveID: eng.driveID,
 			View:    &syncdomain.PathView{Path: fmt.Sprintf("blocked-%02d.txt", id)},
-		}, id, nil)
-		require.NotNil(t, ta)
+		}, id)
 		require.NoError(t, rt.persistBlockedRetryWork(t.Context(), syncdomain.RetryWorkKeyForAction(&ta.Action), key))
 		rt.sched.Hold(ta, syncsched.HeldScope, key, time.Time{})
 		held = append(held, ta)
@@ -99,8 +98,7 @@ func TestEngineFlow_TrialSuccess_ReleasesOneBatchAndKeepsTheScopeOnProbation(t *
 	setTestBlockScope(t, eng, &syncdomain.BlockScope{Key: key, TrialInterval: time.Minute, NextTrialAt: eng.nowFunc().Add(-time.Second)})
 	held := holdBlockedUploadsForTest(t, eng, rt, key, 1, 10)
 
-	trial := rt.sched.AddForTest(&syncdomain.Action{Type: syncdomain.ActionUpload, Path: "trial.txt", DriveID: eng.driveID}, 99, nil)
-	require.NotNil(t, trial)
+	trial := rt.sched.Track(&syncdomain.Action{Type: syncdomain.ActionUpload, Path: "trial.txt", DriveID: eng.driveID}, 99)
 	trial.IsTrial, trial.TrialScopeKey = true, key
 	rt.sched.Running(trial)
 
@@ -164,8 +162,7 @@ func TestEngineFlow_ThrottledMemberDuringProbation_ReblocksRetiresTheOutboxAndRe
 	setTestBlockScope(t, eng, &syncdomain.BlockScope{Key: key, TrialInterval: time.Minute, NextTrialAt: eng.nowFunc().Add(-time.Second)})
 	holdBlockedUploadsForTest(t, eng, rt, key, 1, 10)
 
-	trial := rt.sched.AddForTest(&syncdomain.Action{Type: syncdomain.ActionUpload, Path: "trial.txt", DriveID: eng.driveID}, 99, nil)
-	require.NotNil(t, trial)
+	trial := rt.sched.Track(&syncdomain.Action{Type: syncdomain.ActionUpload, Path: "trial.txt", DriveID: eng.driveID}, 99)
 	trial.IsTrial, trial.TrialScopeKey = true, key
 	rt.sched.Running(trial)
 	batch, err := rt.applyRuntimeCompletionStage(ctx, trialSuccessForTest(trial), syncdomain.NewBaselineSnapshot(nil))
@@ -219,8 +216,7 @@ func TestEngineFlow_ThrottledMemberDuringProbation_ReblocksRetiresTheOutboxAndRe
 func requireStaleSuccessReleasesNothing(t *testing.T, eng *testEngine, rt *watchRuntime, key syncdomain.ScopeKey, generation uint64) {
 	t.Helper()
 
-	stale := rt.sched.AddForTest(&syncdomain.Action{Type: syncdomain.ActionUpload, Path: "stale.txt", DriveID: eng.driveID}, 98, nil)
-	require.NotNil(t, stale)
+	stale := rt.sched.Track(&syncdomain.Action{Type: syncdomain.ActionUpload, Path: "stale.txt", DriveID: eng.driveID}, 98)
 	stale.IsTrial, stale.TrialScopeKey, stale.TrialScopeGeneration = true, key, generation
 	rt.sched.Running(stale)
 	ready, err := rt.applyRuntimeCompletionStage(t.Context(), trialSuccessForTest(stale), syncdomain.NewBaselineSnapshot(nil))
@@ -270,9 +266,9 @@ func TestWatchRuntime_ScopeActivationRetiresAdmittedWorkItBlocks(t *testing.T) {
 	key := syncdomain.SKThrottleDrive(eng.driveID)
 	otherDrive := driveid.New("0000000000000002")
 
-	first := rt.sched.AddForTest(&syncdomain.Action{Type: syncdomain.ActionUpload, Path: "first.txt", DriveID: eng.driveID}, 1, nil)
-	other := rt.sched.AddForTest(&syncdomain.Action{Type: syncdomain.ActionDownload, Path: "other.txt", DriveID: otherDrive, ItemID: "other-item"}, 2, nil)
-	second := rt.sched.AddForTest(&syncdomain.Action{Type: syncdomain.ActionUpload, Path: "second.txt", DriveID: eng.driveID}, 3, nil)
+	first := rt.sched.Track(&syncdomain.Action{Type: syncdomain.ActionUpload, Path: "first.txt", DriveID: eng.driveID}, 1)
+	other := rt.sched.Track(&syncdomain.Action{Type: syncdomain.ActionDownload, Path: "other.txt", DriveID: otherDrive, ItemID: "other-item"}, 2)
+	second := rt.sched.Track(&syncdomain.Action{Type: syncdomain.ActionUpload, Path: "second.txt", DriveID: eng.driveID}, 3)
 	for _, ta := range []*syncdomain.TrackedAction{first, other, second} {
 		require.NotNil(t, ta)
 		rt.sched.Queued(ta)
@@ -312,16 +308,15 @@ func TestOneShotRunner_ScopeActivationRetiresPendingOutbox(t *testing.T) {
 
 	eng := newSingleOwnerEngine(t)
 	runner := newOneShotRunner(eng.Engine)
-	runner.sched.NewGraph()
 	runner.dispatchCh = make(chan *syncdomain.TrackedAction)
 	runner.sched.ResetWindows()
 	ctx := t.Context()
 	key := syncdomain.SKThrottleDrive(eng.driveID)
 	otherDrive := driveid.New("0000000000000002")
 
-	failing := runner.sched.AddForTest(&syncdomain.Action{Type: syncdomain.ActionUpload, Path: "failing.txt", DriveID: eng.driveID}, 1, nil)
-	pending := runner.sched.AddForTest(&syncdomain.Action{Type: syncdomain.ActionUpload, Path: "pending.txt", DriveID: eng.driveID}, 2, nil)
-	other := runner.sched.AddForTest(&syncdomain.Action{Type: syncdomain.ActionDownload, Path: "other.txt", DriveID: otherDrive, ItemID: "other-item"}, 3, nil)
+	failing := runner.sched.Track(&syncdomain.Action{Type: syncdomain.ActionUpload, Path: "failing.txt", DriveID: eng.driveID}, 1)
+	pending := runner.sched.Track(&syncdomain.Action{Type: syncdomain.ActionUpload, Path: "pending.txt", DriveID: eng.driveID}, 2)
+	other := runner.sched.Track(&syncdomain.Action{Type: syncdomain.ActionDownload, Path: "other.txt", DriveID: otherDrive, ItemID: "other-item"}, 3)
 	require.NotNil(t, failing)
 	require.NotNil(t, pending)
 	require.NotNil(t, other)

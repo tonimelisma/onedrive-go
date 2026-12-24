@@ -550,10 +550,7 @@ func (s *stepWork) take() []*syncdomain.TrackedAction {
 			s.flow.actionLogFields(&syncdomain.TrackedAction{Action: work.Action, ID: ids[i]}),
 			slog.String("step", string(work.Step.Kind)), slog.Int64("item", int64(work.Step.Item))),
 			plannedActionReasonFields(&work.Action)...)...)
-		s.flow.sched.Register(&work.Action, ids[i])
-		if ta := s.flow.sched.WireDeps(ids[i], nil); ta != nil {
-			taken = append(taken, ta)
-		}
+		taken = append(taken, s.flow.sched.Track(&work.Action, ids[i]))
 	}
 
 	return taken

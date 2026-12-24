@@ -174,18 +174,18 @@ func TestWorkerPool_RecordsTheStepsItRan(t *testing.T) {
 	// OneDrive still has the old name of the folder the upload goes into.
 	works[2].RemotePath = "Old/doc.txt"
 
-	dgh := newTestDepGraphHelper(t)
+	acts := newTestActions()
 	for i := range actions {
 		book.Put(int64(i), works[i])
 	}
-	dgh.Add(&actions[0], 0, nil)
+	acts.Add(&actions[0], 0)
 	for i := range actions[1:] {
-		dgh.Add(&actions[i+1], int64(i+1), []int64{0})
+		acts.Then(&actions[i+1], int64(i+1))
 	}
 	pool := NewWorkerPool(WorkerPoolInputs{
-		Config: cfg, Dispatch: dgh.Dispatch(), Logger: synctest.TestLogger(t), CompletionBuffer: 10, Steps: book,
+		Config: cfg, Dispatch: acts.dispatchCh, Logger: synctest.TestLogger(t), CompletionBuffer: 10, Steps: book,
 	})
-	results := runPoolWithDrain(t, t.Context(), pool, dgh)
+	results := runPoolWithDrain(t, t.Context(), pool, acts)
 
 	require.Len(t, results, len(actions), "each step is told of once")
 	for i := range results {

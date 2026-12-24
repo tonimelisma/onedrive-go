@@ -7,8 +7,8 @@ import (
 )
 
 // ActionCompletion reports the terminal outcome of one planned action. The
-// engine reads these from the completions channel, classifies them, and calls
-// DepGraph.Complete. Failed items become retry_work, block_scopes, or other
+// engine reads these from the completions channel, classifies them, and
+// completes the action. Failed items become retry_work, block_scopes, or other
 // engine-owned durable control state through the persistence flow.
 //
 // Production builds every completion in one place
@@ -64,7 +64,7 @@ type ActionCompletion struct {
 	// under (TrackedAction.TrialScopeGeneration).
 	TrialScopeGeneration uint64
 
-	// ActionID is the TrackedAction.ID for the engine to call Complete on
-	// the DepGraph.
+	// ActionID is the TrackedAction.ID, by which the engine completes the
+	// action.
 	ActionID int64
 }

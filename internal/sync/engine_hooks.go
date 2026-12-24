@@ -29,13 +29,13 @@ type engineHooks struct {
 	assertInvariants bool
 	// ownerCheckFactory is called on the goroutine that starts a run
 	// (beginRun) and returns the owner check of that run, which the run's
-	// scope ledger, watch timers and every dependency graph it builds carry.
+	// scheduler and watch timers carry.
 	// A test proves the run touches them from its own goroutine alone.
 	ownerCheckFactory func() func()
 	// dispatchOrder reorders every ready frontier before it is dispatched.
 	// Tests run scenarios forward, reversed or in a seeded shuffle
 	// so a bug that depends on dispatch order cannot pass by timing; nil
-	// keeps the dependency graph's order.
+	// keeps the order the steps were taken in.
 	dispatchOrder func([]*syncdomain.TrackedAction) []*syncdomain.TrackedAction
 	// recordFrontier is told, in order, every action a frontier dispatches,
 	// after dispatchOrder: one-action frontiers included, so a model's kept

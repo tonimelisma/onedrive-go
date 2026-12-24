@@ -38,7 +38,7 @@ func PoolWorkerCount(requested int, serialize bool) int {
 // WorkerPool spawns goroutines that pull tracked actions from the dispatch
 // channel, execute them, persist success outcomes, and send completions back
 // to the engine.
-// Workers never call DepGraph.Complete(); the engine owns all completion
+// Workers never complete an action; the engine owns all completion
 // decisions (R-6.8.9).
 type WorkerPool struct {
 	cfg           *ExecutorConfig
@@ -48,7 +48,7 @@ type WorkerPool struct {
 	steps         *StepBook
 
 	// completions reports per-action outcomes back to the engine. The engine
-	// reads from this channel, classifies completions, and calls DepGraph.Complete.
+	// reads from this channel, classifies completions, and completes the action.
 	// Failed items are persisted through the engine-owned retry/block-scope
 	// authorities; observation-owned issues are written by observation passes.
 	completions chan syncdomain.ActionCompletion
@@ -197,7 +197,6 @@ func (wp *WorkerPool) safeExecuteAction(ctx context.Context, ta *syncdomain.Trac
 				slog.Int64("action_id", ta.ID))
 			wp.logActionFinished(ctx, ta, started, &actionResult{err: panicErr})
 			wp.sendResult(ctx, ta, nil, panicErr)
-			// NO DepGraph.Complete() — engine owns completion decisions.
 		}
 	}()
 
@@ -205,7 +204,6 @@ func (wp *WorkerPool) safeExecuteAction(ctx context.Context, ta *syncdomain.Trac
 	result := wp.executeAction(ctx, ta)
 	wp.logActionFinished(ctx, ta, started, &result)
 	wp.sendResult(ctx, ta, result.outcome, result.err)
-	// NO DepGraph.Complete() — engine owns completion decisions.
 }
 
 // actionResult is how one action ended: the executor's outcome, or, for an
@@ -546,8 +544,8 @@ func unknownActionOutcome(action *syncdomain.Action) syncdomain.ActionOutcome {
 }
 
 // Completions returns a read-only channel of per-action completions. The
-// engine reads from this channel, classifies each completion, and calls
-// DepGraph.Complete. Failed items become retry_work, block scopes, or other
+// engine reads from this channel, classifies each completion, and
+// completes its action. Failed items become retry_work, block scopes, or other
 // engine-owned durable control state for held release and scope lifecycle.
 func (wp *WorkerPool) Completions() <-chan syncdomain.ActionCompletion {
 	return wp.completions

@@ -256,9 +256,8 @@ func (flow *engineFlow) completeTrackedActionAsShutdown(ta *syncdomain.TrackedAc
 	}
 
 	flow.sched.Finished(ta)
-	ready := flow.completeDepGraphAction(ta.ID, "completeTrackedActionAsShutdown")
+	flow.completeAction(ta.ID, "shutdown")
 	flow.deps.logger.Debug("action not run: the sync is stopping", flow.actionLogFields(ta)...)
-	flow.completeSubtree(ready, ta.ID, "the sync is stopping")
 }
 
 func (flow *engineFlow) logSuppressedShutdownCompletionError(

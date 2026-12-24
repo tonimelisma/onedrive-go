@@ -160,12 +160,11 @@ func TestWatchRuntime_ParkedBatchMembersWaitForTheirAdmitInstant(t *testing.T) {
 
 	actions := make([]*syncdomain.TrackedAction, 0, 4)
 	for i := range 4 {
-		ta := rt.sched.AddForTest(&syncdomain.Action{
+		ta := rt.sched.Track(&syncdomain.Action{
 			Type:    syncdomain.ActionUpload,
 			Path:    "file-" + string(rune('a'+i)) + ".txt",
 			DriveID: eng.driveID,
-		}, int64(i+1), nil)
-		require.NotNil(t, ta)
+		}, int64(i+1))
 		actions = append(actions, ta)
 	}
 	actions[0].AdmitAt = now.Add(100 * time.Millisecond)

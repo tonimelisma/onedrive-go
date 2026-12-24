@@ -33,14 +33,13 @@ func TestRecordFrontier_OneActionPassLeavesItsRecord(t *testing.T) {
 	recorder := &frontierRecorder{}
 	rt.hooks.recordFrontier = recorder.record
 
-	only := rt.sched.AddForTest(&syncdomain.Action{
+	only := rt.sched.Track(&syncdomain.Action{
 		Type:    syncdomain.ActionDownload,
 		Path:    "only.txt",
 		DriveID: driveid.New(syncfixture.EngineTestDriveID),
 		ItemID:  "only-item",
 		View:    &syncdomain.PathView{Path: "only.txt"},
-	}, 1, nil)
-	require.NotNil(t, only)
+	}, 1)
 
 	frontier, err := rt.reduceReadyFrontierStage(ctx, []*syncdomain.TrackedAction{only})
 	require.NoError(t, err)
@@ -64,14 +63,13 @@ func TestRecordFrontier_RecordsTheOrderTheFrontierLeavesIn(t *testing.T) {
 
 	var ready []*syncdomain.TrackedAction
 	for i, name := range []string{"a.txt", "b.txt"} {
-		ta := rt.sched.AddForTest(&syncdomain.Action{
+		ta := rt.sched.Track(&syncdomain.Action{
 			Type:    syncdomain.ActionDownload,
 			Path:    name,
 			DriveID: driveID,
 			ItemID:  name + "-item",
 			View:    &syncdomain.PathView{Path: name},
-		}, int64(i+1), nil)
-		require.NotNil(t, ta)
+		}, int64(i+1))
 		ready = append(ready, ta)
 	}
 

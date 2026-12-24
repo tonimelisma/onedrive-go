@@ -527,8 +527,7 @@ func dispatchTestCreate(t *testing.T, rt *watchRuntime, id int64) *syncdomain.Tr
 func dispatchTestAction(t *testing.T, rt *watchRuntime, id int64, action *syncdomain.Action) *syncdomain.TrackedAction {
 	t.Helper()
 
-	queued := rt.sched.AddForTest(action, id, nil)
-	require.NotNil(t, queued)
+	queued := rt.sched.Track(action, id)
 	rt.sched.Queued(queued)
 	rt.replaceOutbox([]*syncdomain.TrackedAction{queued})
 	_, err := rt.runNonDrainingWatchStep(t.Context(), &watchPipeline{}, nil)

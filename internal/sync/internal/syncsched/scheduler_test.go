@@ -39,11 +39,11 @@ func TestScheduler_InstallReplacesEveryPerPlanStructure(t *testing.T) {
 	now := time.Date(2026, 11, 21, 12, 0, 0, 0, time.UTC)
 	s := newTestScheduler(t, now)
 	s.Install(8, nil)
-	s.NewGraph()
 	ids := s.AllocateIDs(3)
 	require.Equal(t, []int64{0, 1, 2}, ids)
 
 	queued, running, held := upload(ids[0], "q.txt"), upload(ids[1], "r.txt"), upload(ids[2], "h.txt")
+	s.Track(&queued.Action, queued.ID)
 	s.Queued(queued)
 	s.Running(running)
 	s.Hold(held, HeldScope, syncdomain.SKService(), time.Time{})
@@ -58,6 +58,7 @@ func TestScheduler_InstallReplacesEveryPerPlanStructure(t *testing.T) {
 	throttle := syncdomain.ActiveScope{Key: syncdomain.SKThrottleDrive(driveid.New(testDriveID)), NextTrialAt: now}
 	s.Install(4, []syncdomain.ActiveScope{throttle})
 
+	assert.Zero(t, s.InFlight())
 	assert.Zero(t, s.QueuedCountForTest())
 	assert.Zero(t, s.RunningCount())
 	assert.False(t, s.isRunning(running.ID))
@@ -67,9 +68,6 @@ func TestScheduler_InstallReplacesEveryPerPlanStructure(t *testing.T) {
 	assert.Equal(t, []syncdomain.ActiveScope{throttle}, s.Scopes())
 	assert.True(t, s.HasWindowForTest(syncdomain.SKService()), "the windows outlive the plan")
 	assert.Equal(t, []int64{3}, s.AllocateIDs(1), "action IDs keep counting")
-
-	s.ResetGraph()
-	assert.Equal(t, []int64{0}, s.AllocateIDs(1), "a watch's start numbers from zero")
 }
 
 // Admission joins the durable retry row and the active scopes: the row's
@@ -217,22 +215,45 @@ func TestScheduler_HeldWorkReleasesInOrder(t *testing.T) {
 	assert.Equal(t, 5, s.HeldCount())
 }
 
-// The owner check runs on every scope accessor and every graph method, so
+// An action taken up is in flight until it completes, once.
+//
+// Validates: R-2.10.5
+func TestScheduler_AnActionIsInFlightUntilItCompletes(t *testing.T) {
+	t.Parallel()
+
+	s := newTestScheduler(t, time.Now())
+	ta := s.Track(&syncdomain.Action{Path: "a.txt"}, 7)
+	require.Equal(t, int64(7), ta.ID)
+	got, ok := s.Tracked(7)
+	require.True(t, ok)
+	require.Same(t, ta, got)
+	require.Same(t, ta, s.TrackedForCompletion(&syncdomain.ActionCompletion{ActionID: 7}))
+	require.Equal(t, 1, s.InFlight())
+
+	assert.False(t, s.Complete(8), "no such action")
+	assert.True(t, s.Complete(7))
+	assert.False(t, s.Complete(7), "it ended")
+	assert.Zero(t, s.InFlight())
+	assert.Nil(t, s.TrackedForCompletion(&syncdomain.ActionCompletion{ActionID: 7}))
+}
+
+// The owner check runs on every scope accessor and every method on tracked actions, so
 // a test can prove the scheduler is touched from the run's goroutine only.
 //
 // Validates: R-6.3.4
-func TestScheduler_OwnerCheckRunsOnScopesAndGraph(t *testing.T) {
+func TestScheduler_OwnerCheckRunsOnScopesAndActions(t *testing.T) {
 	t.Parallel()
 
 	s := newTestScheduler(t, time.Now())
 	calls := 0
 	s.SetOwnerCheckForTest(func() { calls++ })
 	s.HasScope(syncdomain.SKService())
+	s.Track(&syncdomain.Action{}, 1)
+	s.Tracked(1)
 	s.InFlight()
-	s.NewGraph()
-	s.InFlight()
+	s.Complete(1)
 
-	assert.Equal(t, 3, calls)
+	assert.Equal(t, 5, calls)
 }
 
 // isRunning reports whether action id is with a worker.

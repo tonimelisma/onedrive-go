@@ -50,7 +50,7 @@ const quiescenceLogInterval = 30 * time.Second
 //
 // Flow: runStartup → restoreSpellingRenameLeftovers → initWatchInfra → bootstrapSync →
 // startObservers → runWatchLoop.
-// bootstrapSync dispatches through the same dependency graph, active scope
+// bootstrapSync dispatches through the same scheduler, active scope
 // working set and worker pool that the steady-state watch loop uses.
 // A timer callback that panics ends the watch with an error wrapping
 // panicguard.ErrPanic (beginRun).
@@ -189,14 +189,14 @@ type socketIOWakeSourceRunner interface {
 	Run(ctx context.Context, wakes chan<- struct{}) error
 }
 
-// initWatchInfra sets up watch-mode infrastructure: watchRuntime, the dependency
-// graph, worker pool, dirty scheduler, persisted scope state, and tickers. Does NOT load
+// initWatchInfra sets up watch-mode infrastructure: watchRuntime, the
+// worker pool, dirty scheduler, persisted scope state, and tickers. Does NOT load
 // baseline or start observers — those happen in bootstrapSync and RunWatch.
 //
 // Key differences from one-shot mode:
 //   - Active scopes are loaded from DB into engine-owned runtime state
 //   - Workers exit only via ctx.Done(); the watch runtime owns settle/draintime
-//     instead of relying on dependency-graph completion
+//     instead of relying on every action to complete
 //   - Retrier and trials are handled by the watch control flow itself
 //   - DirtyBuffer, not buffered planner input, decides when snapshots are refreshed
 //     and the current actionable set is rebuilt.
@@ -205,10 +205,8 @@ func (rt *watchRuntime) initWatchInfra(
 	mode syncdomain.SyncMode,
 	opts WatchOptions,
 ) (*watchPipeline, error) {
-	// The graph starts empty, and startRuntimeStage replaces it with each
-	// plan's. Active scope state is loaded from the persisted block_scopes
-	// table into watch-owned runtime state.
-	rt.sched.ResetGraph()
+	// Active scope state is loaded from the persisted block_scopes table into
+	// watch-owned runtime state.
 	if err := rt.loadActiveScopes(ctx); err != nil {
 		return nil, fmt.Errorf("sync: loading active scopes: %w", err)
 	}
@@ -281,7 +279,7 @@ func (rt *watchRuntime) initWatchInfra(
 // observes current truth, builds the current plan, reconciles runtime state,
 // and starts the shared runtime through the
 // shared current-plan stage sequence, then dispatches through the same
-// dependency graph, active scope working set and worker pool that the
+// scheduler, active scope working set and worker pool that the
 // steady-state watch loop uses. Blocks until all bootstrap actions due now complete.
 //
 // Must be called after startup + initWatchInfra and before startObservers.

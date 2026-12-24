@@ -63,7 +63,7 @@ func (flow *engineFlow) applyRuntimeCompletionStage(
 	if r.IsTrial && !r.TrialScopeKey.IsZero() && flow.sched.HasScope(r.TrialScopeKey) {
 		dispatched, err = flow.applyTrialCompletionDecision(ctx, r.TrialScopeKey, &decision, current, r, bl)
 	} else {
-		dispatched, err = flow.applyNormalCompletionDecision(ctx, &decision, current, r, bl)
+		err = flow.applyNormalCompletionDecision(ctx, &decision, current, r, bl)
 	}
 	if err != nil {
 		return dispatched, err
@@ -78,48 +78,46 @@ func (flow *engineFlow) applyNormalCompletionDecision(
 	current *syncdomain.TrackedAction,
 	r *syncdomain.ActionCompletion,
 	bl syncdomain.BaselineView,
-) ([]*syncdomain.TrackedAction, error) {
+) error {
 	handled, err := flow.maybeHandlePermissionFailure(ctx, decision, current, r, bl)
 	if err != nil {
-		return nil, flow.failAfterControlStateError(current, err)
+		return flow.failAfterControlStateError(current, err)
 	}
 	if handled {
-		return nil, nil
+		return nil
 	}
 
 	switch decision.Class {
 	case errclass.ClassInvalid:
 		if _, _, err := flow.applyResultPersistence(ctx, decision, r, nil); err != nil {
-			return nil, flow.failAfterControlStateError(current, err)
+			return flow.failAfterControlStateError(current, err)
 		}
 		flow.sched.Finished(current)
-		return nil, errors.New("classify action completion: invalid failure class")
+		return errors.New("classify action completion: invalid failure class")
 	case errclass.ClassSuccess:
-		dispatched, err := flow.applyCompletionSuccess(ctx, current, r)
-		if err != nil {
-			return nil, flow.failAfterControlStateError(nil, err)
+		if err := flow.applyCompletionSuccess(ctx, current, r); err != nil {
+			return flow.failAfterControlStateError(nil, err)
 		}
-		return dispatched, nil
 	case errclass.ClassShutdown:
-		flow.applyCompletedSubtree(current, r.ActionID, "shutdown action completion")
-		return nil, nil
+		flow.endAction(current, r.ActionID, "shutdown action completion")
+		return nil
 	case errclass.ClassSuperseded:
 		if err := flow.applySupersededCompletion(ctx, current, r, "superseded action completion"); err != nil {
-			return nil, flow.failAfterControlStateError(current, err)
+			return flow.failAfterControlStateError(current, err)
 		}
-		return nil, nil
+		return nil
 	case errclass.ClassFatal:
-		flow.applyCompletedSubtree(current, r.ActionID, "fatal action completion")
+		flow.endAction(current, r.ActionID, "fatal action completion")
 		flow.applyFatalAuthEffects(ctx, r, decision.ConditionKey)
 		flow.recordError(decision, r)
-		return nil, fatalResultError(r)
+		return fatalResultError(r)
 	case errclass.ClassRetryableTransient, errclass.ClassScopeBlockingTransient, errclass.ClassActionable:
 		if err := flow.applyOrdinaryFailureEffects(ctx, current, decision, r); err != nil {
-			return nil, flow.failAfterControlStateError(current, err)
+			return flow.failAfterControlStateError(current, err)
 		}
 	}
 
-	return nil, nil
+	return nil
 }
 
 func (flow *engineFlow) applyTrialCompletionDecision(
@@ -154,7 +152,7 @@ func (flow *engineFlow) applyTrialCompletionDecision(
 		}
 		return dispatched, nil
 	case syncsched.TrialOutcomeShutdown:
-		flow.applyCompletedSubtree(current, r.ActionID, "trial shutdown action completion")
+		flow.endAction(current, r.ActionID, "trial shutdown action completion")
 		return nil, nil
 	case syncsched.TrialOutcomeExtend:
 		if err := flow.applyTrialExtendDecision(ctx, current, r, trialScopeKey); err != nil {
@@ -169,7 +167,7 @@ func (flow *engineFlow) applyTrialCompletionDecision(
 		flow.recordError(decision, r)
 		return nil, nil
 	case syncsched.TrialOutcomeFatal:
-		flow.applyCompletedSubtree(current, r.ActionID, "trial fatal action completion")
+		flow.endAction(current, r.ActionID, "trial fatal action completion")
 		flow.applyFatalAuthEffects(ctx, r, decision.ConditionKey)
 		flow.recordError(decision, r)
 		return nil, fatalResultError(r)
@@ -182,7 +180,7 @@ func (flow *engineFlow) applySupersededCompletion(
 	ctx context.Context,
 	current *syncdomain.TrackedAction,
 	r *syncdomain.ActionCompletion,
-	depGraphReason string,
+	reason string,
 ) error {
 	if err := flow.forgetRemoteItemProvenGone(ctx, r); err != nil {
 		return err
@@ -203,7 +201,7 @@ func (flow *engineFlow) applySupersededCompletion(
 	if r != nil {
 		actionID = r.ActionID
 	}
-	flow.applyCompletedSubtree(current, actionID, depGraphReason)
+	flow.endAction(current, actionID, reason)
 	flow.signals.markReplanNeeded()
 
 	return nil
@@ -246,16 +244,7 @@ func (flow *engineFlow) applyCompletionSuccess(
 	ctx context.Context,
 	current *syncdomain.TrackedAction,
 	r *syncdomain.ActionCompletion,
-) ([]*syncdomain.TrackedAction, error) {
-	return flow.applyTrackedActionSuccess(ctx, current, r, "successful action completion")
-}
-
-func (flow *engineFlow) applyTrackedActionSuccess(
-	ctx context.Context,
-	current *syncdomain.TrackedAction,
-	r *syncdomain.ActionCompletion,
-	depGraphReason string,
-) ([]*syncdomain.TrackedAction, error) {
+) error {
 	if flow.sched.Finished(current) {
 		flow.noteColdStartSuccess(current)
 	}
@@ -268,7 +257,7 @@ func (flow *engineFlow) applyTrackedActionSuccess(
 		clearErr = flow.clearRetryWorkOnSuccess(ctx, r)
 	}
 	if clearErr != nil {
-		return nil, clearErr
+		return clearErr
 	}
 	if r != nil {
 		flow.sched.ObserveSuccess()
@@ -281,10 +270,28 @@ func (flow *engineFlow) applyTrackedActionSuccess(
 	case r != nil:
 		actionID = r.ActionID
 	default:
-		return nil, nil
+		return nil
 	}
+	flow.completeAction(actionID, "successful action completion")
 
-	return flow.admitReadyAfterSuccessfulAction(ctx, actionID, depGraphReason)
+	return nil
+}
+
+// completeAction ends an action and tells the decision how its step ended,
+// which frees the steps that waited for it.
+func (flow *engineFlow) completeAction(actionID int64, reason string) {
+	if !flow.sched.Complete(actionID) {
+		panic(fmt.Sprintf("sync: complete unknown action ID %d during %s", actionID, reason))
+	}
+	flow.steps.done(actionID)
+}
+
+// endAction ends an action that did not succeed and is not kept for a retry.
+func (flow *engineFlow) endAction(current *syncdomain.TrackedAction, actionID int64, reason string) {
+	flow.sched.Finished(current)
+	if current != nil {
+		flow.completeAction(actionID, reason)
+	}
 }
 
 // applyOrdinaryFailureEffects handles post-routing side effects for normal

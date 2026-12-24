@@ -196,10 +196,9 @@ func TestEngineLog_NamesEachActionANewPlanRetires(t *testing.T) {
 	eng := newSingleOwnerEngineWith(t, func(inputs *engineInputs) { inputs.Logger = logger })
 	setupWatchEngine(t, eng)
 	rt := testWatchRuntime(t, eng)
-	queued := rt.sched.AddForTest(&syncdomain.Action{
+	queued := rt.sched.Track(&syncdomain.Action{
 		Type: syncdomain.ActionDownload, Path: "old.txt", DriveID: eng.driveID, ItemID: "old-item",
-	}, 7, nil)
-	require.NotNil(t, queued)
+	}, 7)
 	rt.sched.Queued(queued)
 	rt.replaceOutbox([]*syncdomain.TrackedAction{queued})
 

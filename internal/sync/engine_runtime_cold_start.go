@@ -55,8 +55,7 @@ func (flow *engineFlow) noteColdStartSuccess(ta *syncdomain.TrackedAction) {
 // admission instant still ahead, or the zero time when every held-back
 // entry is waiting on in-flight work rather than on the clock.
 //
-// Dependency order is not starved: an action whose dependents are waiting
-// counts as one in flight, nothing more, and an entry behind the head is
+// An entry behind the head is
 // taken when the head's target is full and its own is not.
 //
 // With every worker busy nothing can be handed over, so nothing is looked

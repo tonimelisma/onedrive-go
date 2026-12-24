@@ -18,12 +18,11 @@ func TestReleaseDueHeldRetriesNow_ReleasesHeldRetryEntriesOnly(t *testing.T) {
 
 	eng := newSingleOwnerEngine(t)
 	rt := testWatchRuntime(t, eng)
-	ta := rt.sched.AddForTest(&syncdomain.Action{
+	ta := rt.sched.Track(&syncdomain.Action{
 		Type: syncdomain.ActionUpload,
 		Path: "retry.txt",
 		View: &syncdomain.PathView{Path: "retry.txt"},
-	}, 1, nil)
-	require.NotNil(t, ta)
+	}, 1)
 
 	rt.sched.Hold(ta, syncsched.HeldRetry, syncdomain.ScopeKey{}, eng.nowFunc().Add(-time.Second))
 
@@ -73,16 +72,16 @@ func TestReleaseDueHeldTrialsNow_ReleasesFirstHeldScopeCandidateAsTrial(t *testi
 		TrialInterval: 10 * time.Second,
 	})
 
-	first := rt.sched.AddForTest(&syncdomain.Action{
+	first := rt.sched.Track(&syncdomain.Action{
 		Type: syncdomain.ActionUpload,
 		Path: "first.txt",
 		View: &syncdomain.PathView{Path: "first.txt"},
-	}, 1, nil)
-	second := rt.sched.AddForTest(&syncdomain.Action{
+	}, 1)
+	second := rt.sched.Track(&syncdomain.Action{
 		Type: syncdomain.ActionDownload,
 		Path: "second.txt",
 		View: &syncdomain.PathView{Path: "second.txt"},
-	}, 2, nil)
+	}, 2)
 	require.NotNil(t, first)
 	require.NotNil(t, second)
 

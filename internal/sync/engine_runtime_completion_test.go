@@ -30,7 +30,7 @@ func TestEngineFlow_ProcessNormalDecision_InvalidTerminatesAndRecordsRetryWork(t
 	eng := newSingleOwnerEngine(t)
 	flow := testEngineFlow(t, eng)
 
-	ready, err := flow.applyNormalCompletionDecision(t.Context(), &syncdomain.ResultDecision{
+	err := flow.applyNormalCompletionDecision(t.Context(), &syncdomain.ResultDecision{
 		Class:         errclass.ClassInvalid,
 		ConditionKey:  syncdomain.ConditionInvalidFilename,
 		Persistence:   syncdomain.PersistRetryWork,
@@ -43,7 +43,6 @@ func TestEngineFlow_ProcessNormalDecision_InvalidTerminatesAndRecordsRetryWork(t
 	}, nil)
 
 	require.ErrorContains(t, err, "invalid failure class")
-	assert.Empty(t, ready)
 	assert.Empty(t, actionableObservationIssuesForTest(t, eng.baseline, t.Context()))
 
 	retryRows := listRetryWorkForTest(t, eng.baseline, t.Context())
@@ -61,7 +60,7 @@ func TestEngineFlow_ProcessNormalDecision_ShutdownReturnsWithoutPersistence(t *t
 	eng := newSingleOwnerEngine(t)
 	flow := testEngineFlow(t, eng)
 
-	ready, err := flow.applyNormalCompletionDecision(t.Context(), &syncdomain.ResultDecision{
+	err := flow.applyNormalCompletionDecision(t.Context(), &syncdomain.ResultDecision{
 		Class:     errclass.ClassShutdown,
 		TrialHint: syncdomain.TrialHintShutdown,
 	}, nil, &syncdomain.ActionCompletion{
@@ -70,7 +69,6 @@ func TestEngineFlow_ProcessNormalDecision_ShutdownReturnsWithoutPersistence(t *t
 	}, nil)
 
 	require.NoError(t, err)
-	assert.Empty(t, ready)
 	assert.Empty(t, actionableObservationIssuesForTest(t, eng.baseline, t.Context()))
 	assert.Empty(t, listRetryWorkForTest(t, eng.baseline, t.Context()))
 }
@@ -82,7 +80,7 @@ func TestEngineFlow_ProcessNormalDecision_FatalTerminatesWithFatalResultError(t 
 	eng := newSingleOwnerEngine(t)
 	flow := testEngineFlow(t, eng)
 
-	ready, err := flow.applyNormalCompletionDecision(t.Context(), &syncdomain.ResultDecision{
+	err := flow.applyNormalCompletionDecision(t.Context(), &syncdomain.ResultDecision{
 		Class:        errclass.ClassFatal,
 		ConditionKey: syncdomain.ConditionAuthenticationRequired,
 		TrialHint:    syncdomain.TrialHintFatal,
@@ -92,7 +90,6 @@ func TestEngineFlow_ProcessNormalDecision_FatalTerminatesWithFatalResultError(t 
 	}, nil)
 
 	require.EqualError(t, err, "sync: unauthorized action completion for auth.txt")
-	assert.Empty(t, ready)
 	assert.Empty(t, listRetryWorkForTest(t, eng.baseline, t.Context()))
 	blockScopes, blockErr := eng.baseline.ListBlockScopes(t.Context())
 	require.NoError(t, blockErr)
@@ -107,7 +104,7 @@ func TestEngineFlow_ProcessNormalDecision_RetryableTransientScopeEvidenceStaysUn
 	rt := testWatchRuntime(t, eng)
 	flow := testEngineFlow(t, eng)
 
-	ready, err := flow.applyNormalCompletionDecision(t.Context(), &syncdomain.ResultDecision{
+	err := flow.applyNormalCompletionDecision(t.Context(), &syncdomain.ResultDecision{
 		Class:             errclass.ClassRetryableTransient,
 		ConditionKey:      syncdomain.ConditionServiceOutage,
 		ScopeEvidence:     syncdomain.SKService(),
@@ -123,7 +120,6 @@ func TestEngineFlow_ProcessNormalDecision_RetryableTransientScopeEvidenceStaysUn
 	}), nil)
 
 	require.NoError(t, err)
-	assert.Empty(t, ready)
 	assert.False(t, rt.sched.HasScope(syncdomain.SKService()))
 
 	retryRows := listRetryWorkForTest(t, eng.baseline, t.Context())
@@ -157,10 +153,9 @@ func TestEngineFlow_ProcessNormalDecision_ServiceRetryAfterBlocksTheTriggeringWo
 	decision := classifyResult(completion)
 	require.Equal(t, errclass.ClassRetryableTransient, decision.Class)
 
-	ready, err := flow.applyNormalCompletionDecision(t.Context(), &decision, nil, completion, nil)
+	err := flow.applyNormalCompletionDecision(t.Context(), &decision, nil, completion, nil)
 
 	require.NoError(t, err)
-	assert.Empty(t, ready)
 	assert.True(t, rt.sched.HasScope(syncdomain.SKService()))
 	retryRows := listRetryWorkForTest(t, eng.baseline, t.Context())
 	require.Len(t, retryRows, 1)
@@ -185,7 +180,7 @@ func TestEngineFlow_ProcessNormalDecision_BlockedRowFollowsTheActivatedScope(t *
 	rt := testWatchRuntime(t, eng)
 	flow := testEngineFlow(t, eng)
 
-	_, err := flow.applyNormalCompletionDecision(t.Context(), &syncdomain.ResultDecision{
+	err := flow.applyNormalCompletionDecision(t.Context(), &syncdomain.ResultDecision{
 		Class:         errclass.ClassScopeBlockingTransient,
 		ScopeKey:      syncdomain.SKDiskLocal(),
 		ScopeEvidence: syncdomain.SKService(),
@@ -222,7 +217,7 @@ func TestEngineFlow_ProcessNormalDecision_ServiceWindowBlocksTheCrossingWork(t *
 			ErrMsg:     "bad gateway",
 		})
 		decision := classifyResult(completion)
-		_, err := flow.applyNormalCompletionDecision(t.Context(), &decision, nil, completion, nil)
+		err := flow.applyNormalCompletionDecision(t.Context(), &decision, nil, completion, nil)
 		require.NoError(t, err)
 	}
 
@@ -235,7 +230,7 @@ func TestEngineFlow_ProcessNormalDecision_ServiceWindowBlocksTheCrossingWork(t *
 }
 
 // Validates: R-2.10.5, R-2.10.33, R-2.10.41
-func TestEngineFlow_ApplyCompletionSuccess_ClearsRetryWorkAndAdmitsDependents(t *testing.T) {
+func TestEngineFlow_ApplyCompletionSuccess_ClearsRetryWork(t *testing.T) {
 	t.Parallel()
 
 	eng := newSingleOwnerEngine(t)
@@ -253,38 +248,27 @@ func TestEngineFlow_ApplyCompletionSuccess_ClearsRetryWorkAndAdmitsDependents(t 
 	require.NoError(t, eng.baseline.UpsertRetryWorkForTest(t.Context(), &row))
 	rt.initializeRuntimeState(&runtimePlan{RetryRows: []syncdomain.RetryWorkRow{row}})
 
-	current := rt.sched.AddForTest(&syncdomain.Action{
+	current := rt.sched.Track(&syncdomain.Action{
 		Type:    syncdomain.ActionDownload,
 		Path:    "sync.txt",
 		DriveID: eng.driveID,
 		ItemID:  "sync-item",
-	}, 1, nil)
-	require.NotNil(t, current)
+	}, 1)
 
-	dependent := rt.sched.AddForTest(&syncdomain.Action{
-		Type:    syncdomain.ActionUpload,
-		Path:    "next.txt",
-		DriveID: eng.driveID,
-		ItemID:  "next-item",
-		View:    &syncdomain.PathView{Path: "next.txt"},
-	}, 2, []int64{1})
-	assert.Nil(t, dependent)
-
-	dispatched, err := flow.applyCompletionSuccess(t.Context(), current, &syncdomain.ActionCompletion{
+	err := flow.applyCompletionSuccess(t.Context(), current, &syncdomain.ActionCompletion{
 		ActionID:   1,
 		Path:       "sync.txt",
 		ActionType: syncdomain.ActionDownload,
 		Success:    true,
 	})
 	require.NoError(t, err)
-	require.Len(t, dispatched, 1)
-	assert.Equal(t, int64(2), dispatched[0].ID)
+	assert.Zero(t, rt.sched.InFlight())
 	assert.Equal(t, 1, flow.results.succeeded)
 	assert.Empty(t, listRetryWorkForTest(t, eng.baseline, t.Context()))
 }
 
 // Validates: R-2.8.7, R-2.10.5
-func TestEngineFlow_ProcessNormalDecision_SupersededRetiresSubtreeWithoutRetryOrSuccess(t *testing.T) {
+func TestEngineFlow_ProcessNormalDecision_SupersededIsNoSuccessAndNoRetry(t *testing.T) {
 	t.Parallel()
 
 	eng := newSingleOwnerEngine(t)
@@ -302,25 +286,16 @@ func TestEngineFlow_ProcessNormalDecision_SupersededRetiresSubtreeWithoutRetryOr
 	require.NoError(t, eng.baseline.UpsertRetryWorkForTest(t.Context(), &row))
 	flow.retryWork.rows[row.WorkKey().ID()] = row
 
-	current := rt.sched.AddForTest(&syncdomain.Action{
+	current := rt.sched.Track(&syncdomain.Action{
 		Type:    syncdomain.ActionUpload,
 		Path:    "stale.txt",
 		DriveID: eng.driveID,
 		ItemID:  "stale-item",
-	}, 1, nil)
-	require.NotNil(t, current)
+	}, 1)
 	rt.sched.Running(current)
 
-	dependent := rt.sched.AddForTest(&syncdomain.Action{
-		Type:    syncdomain.ActionDownload,
-		Path:    "dependent.txt",
-		DriveID: eng.driveID,
-		ItemID:  "dependent-item",
-	}, 2, []int64{1})
-	assert.Nil(t, dependent)
-
 	decision := classifyResult(syncexec.CompletionForTest(&syncdomain.ActionCompletion{Err: syncdomain.ErrActionPreconditionChanged}))
-	ready, err := flow.applyNormalCompletionDecision(t.Context(), &decision, current, syncexec.CompletionForTest(&syncdomain.ActionCompletion{
+	err := flow.applyNormalCompletionDecision(t.Context(), &decision, current, syncexec.CompletionForTest(&syncdomain.ActionCompletion{
 		ActionID:   current.ID,
 		Path:       "stale.txt",
 		ActionType: syncdomain.ActionUpload,
@@ -329,10 +304,9 @@ func TestEngineFlow_ProcessNormalDecision_SupersededRetiresSubtreeWithoutRetryOr
 	}), nil)
 
 	require.NoError(t, err)
-	assert.Empty(t, ready)
 	assert.Equal(t, 0, rt.sched.RunningCount())
 	assert.Zero(t, rt.sched.RunningCount())
-	assert.Equal(t, 0, rt.sched.InFlight(), "superseded dependents must not become runnable old-plan work")
+	assert.Equal(t, 0, rt.sched.InFlight())
 	assert.Empty(t, listRetryWorkForTest(t, eng.baseline, t.Context()))
 
 	succeeded, failed, errs := flow.resultStats()
@@ -399,10 +373,9 @@ func TestEngineFlow_ProcessNormalDecision_StaleCompletionIsNeverProbedForPermiss
 			decision := classifyResult(&r)
 			require.Equal(t, resultSuperseded, decision.Class)
 
-			ready, err := flow.applyNormalCompletionDecision(t.Context(), &decision, nil, &r, syncdomain.NewBaselineSnapshot(nil))
+			err := flow.applyNormalCompletionDecision(t.Context(), &decision, nil, &r, syncdomain.NewBaselineSnapshot(nil))
 
 			require.NoError(t, err)
-			assert.Empty(t, ready)
 			assert.Equal(t, 1, flow.results.superseded)
 			assert.Zero(t, probes.Load(), "no remote permission probe")
 			assert.Empty(t, listRetryWorkForTest(t, eng.baseline, t.Context()))
@@ -452,10 +425,9 @@ func TestEngineFlow_ProcessNormalDecision_FileLevelLocalPermissionPersistsDelaye
 			})
 			decision := classifyResult(r)
 
-			ready, err := flow.applyNormalCompletionDecision(t.Context(), &decision, nil, r, nil)
+			err := flow.applyNormalCompletionDecision(t.Context(), &decision, nil, r, nil)
 
 			require.NoError(t, err)
-			assert.Empty(t, ready)
 			assert.Empty(t, actionableObservationIssuesForTest(t, eng.baseline, t.Context()))
 
 			retryRows := listRetryWorkForTest(t, eng.baseline, t.Context())
@@ -488,16 +460,14 @@ func TestEngineFlow_ProcessNormalDecision_FileLevelLocalPermissionArmsRetryTimer
 	})
 	decision := classifyResult(r)
 
-	current := rt.sched.AddForTest(&syncdomain.Action{
+	current := rt.sched.Track(&syncdomain.Action{
 		Path: "accessible/file.txt",
 		Type: syncdomain.ActionDownload,
-	}, 1, nil)
-	require.NotNil(t, current)
+	}, 1)
 
-	ready, err := flow.applyNormalCompletionDecision(t.Context(), &decision, current, r, nil)
+	err := flow.applyNormalCompletionDecision(t.Context(), &decision, current, r, nil)
 
 	require.NoError(t, err)
-	assert.Empty(t, ready)
 
 	retryRows := listRetryWorkForTest(t, eng.baseline, t.Context())
 	require.Len(t, retryRows, 1)
@@ -532,14 +502,13 @@ func TestEngineFlow_ProcessNormalDecision_RemoteBoundaryPermissionDoesNotArmRetr
 		ErrMsg:     "folder is read-only",
 	})
 
-	ready, err := flow.applyNormalCompletionDecision(t.Context(), &syncdomain.ResultDecision{
+	err := flow.applyNormalCompletionDecision(t.Context(), &syncdomain.ResultDecision{
 		Class:         errclass.ClassActionable,
 		ConditionKey:  syncdomain.ConditionRemoteWriteDenied,
 		ConditionType: syncdomain.IssueRemoteWriteDenied,
 	}, nil, r, syncdomain.NewBaselineSnapshot(nil))
 
 	require.NoError(t, err)
-	assert.Empty(t, ready)
 	assert.False(t, rt.hasRetryTimer(), "boundary-blocked permission failures should not arm the ordinary retry timer")
 	assert.Empty(t, actionableObservationIssuesForTest(t, eng.baseline, t.Context()))
 
@@ -579,14 +548,13 @@ func TestEngineFlow_ProcessNormalDecision_KnownRemoteBoundaryNoOpDoesNotPersistO
 		ErrMsg:     "still read-only",
 	})
 
-	ready, err := flow.applyNormalCompletionDecision(t.Context(), &syncdomain.ResultDecision{
+	err := flow.applyNormalCompletionDecision(t.Context(), &syncdomain.ResultDecision{
 		Class:         errclass.ClassActionable,
 		ConditionKey:  syncdomain.ConditionRemoteWriteDenied,
 		ConditionType: syncdomain.IssueRemoteWriteDenied,
 	}, nil, r, syncdomain.NewBaselineSnapshot(nil))
 
 	require.NoError(t, err)
-	assert.Empty(t, ready)
 	assert.False(t, rt.hasRetryTimer())
 	assert.Empty(t, actionableObservationIssuesForTest(t, eng.baseline, t.Context()))
 	assert.Empty(t, listRetryWorkForTest(t, eng.baseline, t.Context()))
@@ -664,12 +632,11 @@ func TestEngineFlow_ProcessTrialDecision_UnmatchedPermissionEvidenceFallsBackToR
 	require.NoError(t, eng.baseline.UpsertRetryWorkForTest(t.Context(), blockedRow))
 	flow.retryWork.rows[blockedRow.WorkKey().ID()] = *blockedRow
 
-	current := rt.sched.AddForTest(&syncdomain.Action{
+	current := rt.sched.Track(&syncdomain.Action{
 		Type:    syncdomain.ActionUpload,
 		Path:    "file.txt",
 		DriveID: driveid.New(syncfixture.EngineTestDriveID),
-	}, 1, nil)
-	require.NotNil(t, current)
+	}, 1)
 
 	bl, err := eng.baseline.Load(t.Context())
 	require.NoError(t, err)
@@ -728,12 +695,11 @@ func TestEngineFlow_ProcessTrialDecision_FallbackActivatesReclassifiedBlockedSco
 		AttemptCount: 1,
 	}))
 
-	current := rt.sched.AddForTest(&syncdomain.Action{
+	current := rt.sched.Track(&syncdomain.Action{
 		Type:    syncdomain.ActionUpload,
 		Path:    "file.txt",
 		DriveID: eng.driveID,
-	}, 1, nil)
-	require.NotNil(t, current)
+	}, 1)
 
 	ready, err := flow.applyTrialCompletionDecision(t.Context(), trialScopeKey, &syncdomain.ResultDecision{
 		Class:             errclass.ClassScopeBlockingTransient,
@@ -793,8 +759,7 @@ func TestEngineFlow_ProcessTrialDecision_ServiceRetryAfterMovesTheTrialsOnlyWork
 		Blocked:      true,
 		AttemptCount: 1,
 	}))
-	current := rt.sched.AddForTest(&syncdomain.Action{Type: syncdomain.ActionDownload, Path: "file.txt", DriveID: eng.driveID}, 1, nil)
-	require.NotNil(t, current)
+	current := rt.sched.Track(&syncdomain.Action{Type: syncdomain.ActionDownload, Path: "file.txt", DriveID: eng.driveID}, 1)
 
 	completion := syncexec.CompletionForTest(&syncdomain.ActionCompletion{
 		ActionID:      current.ID,
@@ -840,20 +805,18 @@ func TestEngineFlow_ProcessTrialDecision_FallbackKeepsOriginalScopeWithRemaining
 	upsertBlockedRetryWorkForTest(t, eng, "file.txt", trialScopeKey)
 	upsertBlockedRetryWorkForTest(t, eng, "other.txt", trialScopeKey)
 
-	other := rt.sched.AddForTest(&syncdomain.Action{
+	other := rt.sched.Track(&syncdomain.Action{
 		Type:    syncdomain.ActionUpload,
 		Path:    "other.txt",
 		DriveID: eng.driveID,
-	}, 1, nil)
-	require.NotNil(t, other)
+	}, 1)
 	rt.sched.Hold(other, syncsched.HeldScope, trialScopeKey, time.Time{})
 
-	current := rt.sched.AddForTest(&syncdomain.Action{
+	current := rt.sched.Track(&syncdomain.Action{
 		Type:    syncdomain.ActionUpload,
 		Path:    "file.txt",
 		DriveID: eng.driveID,
-	}, 2, nil)
-	require.NotNil(t, current)
+	}, 2)
 
 	ready, err := flow.applyTrialCompletionDecision(t.Context(), trialScopeKey, &syncdomain.ResultDecision{
 		Class:             errclass.ClassScopeBlockingTransient,
@@ -927,12 +890,11 @@ func TestEngineFlow_ProcessTrialDecision_SupersededClearsExactRetryAndDiscardsEm
 	require.NoError(t, eng.baseline.UpsertRetryWorkForTest(t.Context(), &row))
 	flow.retryWork.rows[row.WorkKey().ID()] = row
 
-	current := rt.sched.AddForTest(&syncdomain.Action{
+	current := rt.sched.Track(&syncdomain.Action{
 		Type:    syncdomain.ActionUpload,
 		Path:    "trial-stale.txt",
 		DriveID: eng.driveID,
-	}, 1, nil)
-	require.NotNil(t, current)
+	}, 1)
 	rt.sched.Running(current)
 
 	decision := classifyResult(syncexec.CompletionForTest(&syncdomain.ActionCompletion{Err: syncdomain.ErrActionPreconditionChanged}))
@@ -999,7 +961,7 @@ func blockScopesByKeyForTest(t *testing.T, eng *testEngine) map[syncdomain.Scope
 }
 
 // Validates: R-2.10.5
-func TestEngineFlow_ProcessActionCompletion_TrialSuccessReleasesScopeBeforeAdmittingDependents(t *testing.T) {
+func TestEngineFlow_ProcessActionCompletion_TrialSuccessWithNothingHeldEndsTheScope(t *testing.T) {
 	t.Parallel()
 
 	eng := newSingleOwnerEngine(t)
@@ -1012,22 +974,12 @@ func TestEngineFlow_ProcessActionCompletion_TrialSuccessReleasesScopeBeforeAdmit
 		TrialInterval: time.Minute,
 	})
 
-	current := rt.sched.AddForTest(&syncdomain.Action{
+	rt.sched.Track(&syncdomain.Action{
 		Type:    syncdomain.ActionUpload,
 		Path:    "trial.txt",
 		DriveID: eng.driveID,
 		ItemID:  "trial-item",
-	}, 1, nil)
-	require.NotNil(t, current)
-
-	dependent := rt.sched.AddForTest(&syncdomain.Action{
-		Type:    syncdomain.ActionUpload,
-		Path:    "dependent.txt",
-		DriveID: eng.driveID,
-		ItemID:  "dependent-item",
-		View:    &syncdomain.PathView{Path: "dependent.txt"},
-	}, 2, []int64{1})
-	assert.Nil(t, dependent)
+	}, 1)
 
 	ready, err := rt.applyRuntimeCompletionStage(t.Context(), &syncdomain.ActionCompletion{
 		ActionID:      1,
@@ -1040,9 +992,7 @@ func TestEngineFlow_ProcessActionCompletion_TrialSuccessReleasesScopeBeforeAdmit
 	}, syncdomain.NewBaselineSnapshot(nil))
 
 	require.NoError(t, err)
-	require.Len(t, ready, 1)
-	assert.Equal(t, int64(2), ready[0].ID)
-	assert.Equal(t, "dependent.txt", ready[0].Action.Path)
+	assert.Empty(t, ready)
 	assert.False(t, rt.sched.HasScope(scopeKey))
 	assert.Empty(t, listRetryWorkForTest(t, eng.baseline, t.Context()))
 }
@@ -1094,11 +1044,10 @@ func TestEngineFlow_ProcessActionCompletion_RetryPersistenceFailureTerminatesAnd
 	eng := newSingleOwnerEngine(t)
 	flow := testEngineFlow(t, eng)
 
-	current := flow.sched.AddForTest(&syncdomain.Action{
+	current := flow.sched.Track(&syncdomain.Action{
 		Type: syncdomain.ActionUpload,
 		Path: "retry.txt",
-	}, 1, nil)
-	require.NotNil(t, current)
+	}, 1)
 	flow.sched.Running(current)
 
 	require.NoError(t, eng.baseline.Close(t.Context()))
@@ -1129,8 +1078,7 @@ func TestEngineFlow_ProcessActionCompletion_BoundaryReadFailureFailsTheCompletio
 	eng, _ := newTestEngine(t, &syncfixture.EngineMockClient{})
 	setupWatchEngine(t, eng)
 	flow := testEngineFlow(t, eng)
-	current := flow.sched.AddForTest(&syncdomain.Action{Type: syncdomain.ActionUpload, Path: "Shared/file.txt"}, 1, nil)
-	require.NotNil(t, current)
+	current := flow.sched.Track(&syncdomain.Action{Type: syncdomain.ActionUpload, Path: "Shared/file.txt"}, 1)
 	flow.sched.Running(current)
 
 	require.NoError(t, eng.baseline.Close(t.Context()))
@@ -1162,8 +1110,7 @@ func TestEngineFlow_ProcessTrialDecision_BoundaryReadFailureFailsTheCompletion(t
 	flow := testEngineFlow(t, eng)
 	scopeKey := syncdomain.SKService()
 	setTestBlockScope(t, eng, &syncdomain.BlockScope{Key: scopeKey, NextTrialAt: eng.nowFunc()})
-	current := flow.sched.AddForTest(&syncdomain.Action{Type: syncdomain.ActionUpload, Path: "Shared/file.txt"}, 1, nil)
-	require.NotNil(t, current)
+	current := flow.sched.Track(&syncdomain.Action{Type: syncdomain.ActionUpload, Path: "Shared/file.txt"}, 1)
 	flow.sched.Running(current)
 
 	require.NoError(t, eng.baseline.Close(t.Context()))
@@ -1213,7 +1160,7 @@ func TestEngineFlow_Quota403OnSharedMountIsQuotaNotPermission(t *testing.T) {
 			},
 		})
 		decision := classifyResult(r)
-		_, err := flow.applyNormalCompletionDecision(t.Context(), &decision, nil, r, syncdomain.NewBaselineSnapshot(nil))
+		err := flow.applyNormalCompletionDecision(t.Context(), &decision, nil, r, syncdomain.NewBaselineSnapshot(nil))
 		require.NoError(t, err)
 	}
 

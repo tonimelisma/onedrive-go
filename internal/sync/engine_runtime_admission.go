@@ -10,8 +10,8 @@ import (
 )
 
 // admitReady applies exact retry/block-scope admission to a ready action set.
-// Dependency readiness is already satisfied; admission decides whether the
-// action dispatches now or is held as exact work for later release. A
+// Nothing the action waits for is left; admission decides whether it
+// dispatches now or is held as exact work for later release. A
 // stopping run admits nothing (isStoppingRun): the ready set comes back as it
 // is, for the caller to complete as shutdown, with no held row written for
 // work that will not run.

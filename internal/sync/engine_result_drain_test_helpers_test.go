@@ -12,7 +12,7 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/synctest"
 )
 
-// startDrainLoop creates a real engine with DepGraph, watch-mode scope state,
+// startDrainLoop creates a real engine with watch-mode scope state,
 // dispatchCh, dirty scheduler, and retry/trial timers. The returned stop
 // cancels the loop and waits for it to return; only the loop's goroutine
 // owns the scope ledger, so a test reads the ledger after stop. Calling stop

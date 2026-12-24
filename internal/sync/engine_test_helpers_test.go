@@ -285,7 +285,6 @@ func setupWatchEngine(t *testing.T, eng *testEngine) <-chan *syncdomain.TrackedA
 	t.Helper()
 
 	rt := newWatchRuntime(eng.Engine)
-	rt.sched.NewGraph()
 	rt.dispatchCh = make(chan *syncdomain.TrackedAction, 1024)
 	rt.sched.ResetWindows()
 	eng.runtime = rt

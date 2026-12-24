@@ -1,6 +1,6 @@
 package sync
 
-// The run's scheduling state (the dependency graph, the queued and running
+// The run's scheduling state (the actions taken up, the queued and running
 // sets, the slow start, the held work and the active block scopes) is one
 // syncsched.Scheduler, which the single runtime goroutine that owns the run
 // writes and reads. What the run will report is runResults.

@@ -30,7 +30,7 @@ type Admission struct {
 	RetryWorkKey  syncdomain.RetryWorkKey
 }
 
-// Admit decides, at now, whether a dependency-ready action dispatches or is
+// Admit decides, at now, whether an action that can run dispatches or is
 // held: its durable retry row (row, which reports the row the run holds for
 // a key) holds it under the scope that blocked it or until its retry
 // deadline, and an active scope that blocks it holds it under that scope. A

@@ -14,8 +14,8 @@ import (
 
 // runWatchUntilQuiescent drives the bootstrap watch loop until all work due
 // now has drained through the shared runtime. Future-held retry/scope work may
-// remain unresolved in the graph, so bootstrap quiescence is engine-owned
-// rather than defined by graph emptiness. It ends in Ready when bootstrap
+// stay in flight, so bootstrap quiescence is engine-owned
+// rather than defined by nothing in flight. It ends in Ready when bootstrap
 // settled and in Stopped when a stop overtook it.
 func (rt *watchRuntime) runWatchUntilQuiescent(
 	ctx context.Context,

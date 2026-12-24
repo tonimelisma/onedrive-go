@@ -86,7 +86,7 @@ func TestBlockScopeActivationLine_AgreesWithTheFamilyVerdict(t *testing.T) {
 }
 
 // Validates: R-2.10.5
-func TestEngineFlow_RecordBlockedRetryWork_PersistsOnlyExactBlockedRoot(t *testing.T) {
+func TestEngineFlow_RecordBlockedRetryWork_KeepsTheActionInFlight(t *testing.T) {
 	t.Parallel()
 
 	eng := newSingleOwnerEngine(t)
@@ -94,19 +94,11 @@ func TestEngineFlow_RecordBlockedRetryWork_PersistsOnlyExactBlockedRoot(t *testi
 	scopeKey := syncdomain.SKQuotaOwn()
 	flow := testEngineFlow(t, eng)
 
-	root := rt.sched.AddForTest(&syncdomain.Action{
+	root := rt.sched.Track(&syncdomain.Action{
 		Type:    syncdomain.ActionFolderCreate,
 		Path:    "dir",
 		DriveID: driveid.New("drive1"),
-	}, 1, nil)
-	require.NotNil(t, root)
-
-	child := rt.sched.AddForTest(&syncdomain.Action{
-		Type:    syncdomain.ActionUpload,
-		Path:    "dir/file.txt",
-		DriveID: driveid.New("drive1"),
-	}, 2, []int64{1})
-	assert.Nil(t, child)
+	}, 1)
 
 	seedBlockScopeRowForTest(t, eng, scopeKey)
 	require.NoError(t, flow.recordBlockedRetryWork(t.Context(), &root.Action, scopeKey))
@@ -116,7 +108,7 @@ func TestEngineFlow_RecordBlockedRetryWork_PersistsOnlyExactBlockedRoot(t *testi
 	assert.Equal(t, "dir", retryRows[0].Path)
 	assert.Equal(t, scopeKey, retryRows[0].ScopeKey)
 	assert.True(t, retryRows[0].Blocked)
-	assert.Equal(t, 2, rt.sched.InFlight(), "root and dependent both remain in the graph until the exact blocked root is released")
+	assert.Equal(t, 1, rt.sched.InFlight(), "a blocked action stays in flight until it is released")
 }
 
 // Validates: R-2.10.5
@@ -198,13 +190,12 @@ func persistBlockedRetryViaHeldScope(scopeKey syncdomain.ScopeKey) func(*testing
 	return func(t *testing.T, eng *testEngine, flow *engineFlow, rt *watchRuntime) {
 		t.Helper()
 		seedBlockScopeRowForTest(t, eng, scopeKey)
-		current := rt.sched.AddForTest(&syncdomain.Action{
+		current := rt.sched.Track(&syncdomain.Action{
 			Type:    syncdomain.ActionUpload,
 			Path:    "Shared/Docs/file.txt",
 			OldPath: "Shared/Docs/old.txt",
 			DriveID: driveid.New("drive1"),
-		}, 1, nil)
-		require.NotNil(t, current)
+		}, 1)
 		require.NoError(t, flow.holdActionUnderScope(t.Context(), current, syncexec.CompletionForTest(&syncdomain.ActionCompletion{
 			Path:       "Shared/Docs/file.txt",
 			OldPath:    "Shared/Docs/old.txt",
@@ -430,12 +421,11 @@ func TestEngineFlow_AdmitReady_BlocksNormalActionUnderActiveScope(t *testing.T) 
 		NextTrialAt:   eng.nowFunc().Add(time.Minute),
 	})
 
-	ready := rt.sched.AddForTest(&syncdomain.Action{
+	ready := rt.sched.Track(&syncdomain.Action{
 		Type:    syncdomain.ActionUpload,
 		Path:    "blocked.txt",
 		DriveID: eng.driveID,
-	}, 1, nil)
-	require.NotNil(t, ready)
+	}, 1)
 
 	dispatched, err := flow.admitReady(t.Context(), []*syncdomain.TrackedAction{ready})
 	require.NoError(t, err)
@@ -473,13 +463,12 @@ func TestEngineFlow_AdmitReady_RehomedWorkDoesNotStrandItsOldScope(t *testing.T)
 	require.NoError(t, err)
 	require.NoError(t, flow.assertPersistedInvariants(t.Context()))
 
-	ready := rt.sched.AddForTest(&syncdomain.Action{
+	ready := rt.sched.Track(&syncdomain.Action{
 		Type:    syncdomain.ActionDownload,
 		Path:    "moved.txt",
 		DriveID: eng.driveID,
 		View:    &syncdomain.PathView{Path: "moved.txt"},
-	}, 1, nil)
-	require.NotNil(t, ready)
+	}, 1)
 	ready.IsTrial = true
 	ready.TrialScopeKey = syncdomain.SKService()
 	require.Equal(t, testThrottleScope(), rt.sched.BlockingScope(ready), "the throttle scope outranks the service scope")
@@ -509,13 +498,12 @@ func TestEngineFlow_AdmitReady_TrialCandidateClearsStaleBlockedRetryWhenScopeNoL
 	_, err := eng.baseline.RecordBlockedRetryWork(t.Context(), syncfixture.TestRetryWorkKey("trial.txt", "", syncdomain.ActionDownload), scopeKey, nil)
 	require.NoError(t, err)
 
-	ready := rt.sched.AddForTest(&syncdomain.Action{
+	ready := rt.sched.Track(&syncdomain.Action{
 		Type:    syncdomain.ActionDownload,
 		Path:    "trial.txt",
 		DriveID: eng.driveID,
 		View:    &syncdomain.PathView{Path: "trial.txt"},
-	}, 1, nil)
-	require.NotNil(t, ready)
+	}, 1)
 	ready.IsTrial = true
 	ready.TrialScopeKey = scopeKey
 
@@ -540,13 +528,12 @@ func TestEngineFlow_AdmitReady_TrialCandidateStillMatchingScopeDispatchesWithout
 	_, err := eng.baseline.RecordBlockedRetryWork(t.Context(), syncfixture.TestRetryWorkKey("trial.txt", "", syncdomain.ActionUpload), scopeKey, nil)
 	require.NoError(t, err)
 
-	ready := rt.sched.AddForTest(&syncdomain.Action{
+	ready := rt.sched.Track(&syncdomain.Action{
 		Type:    syncdomain.ActionUpload,
 		Path:    "trial.txt",
 		DriveID: eng.driveID,
 		View:    &syncdomain.PathView{Path: "trial.txt"},
-	}, 1, nil)
-	require.NotNil(t, ready)
+	}, 1)
 	ready.IsTrial = true
 	ready.TrialScopeKey = scopeKey
 
@@ -578,12 +565,11 @@ func TestEngineFlow_AdmitReady_FailsClosedWhenBlockedRetryWorkPersistenceFails(t
 		NextTrialAt:   eng.nowFunc().Add(time.Minute),
 	})
 
-	ready := rt.sched.AddForTest(&syncdomain.Action{
+	ready := rt.sched.Track(&syncdomain.Action{
 		Type:    syncdomain.ActionUpload,
 		Path:    "blocked.txt",
 		DriveID: eng.driveID,
-	}, 1, nil)
-	require.NotNil(t, ready)
+	}, 1)
 
 	require.NoError(t, eng.baseline.Close(t.Context()))
 
@@ -617,8 +603,7 @@ func TestEngineFlow_HoldFromPersistedRetryState_ReadsBothEndsOfTheStoredRange(t 
 			eng := newSingleOwnerEngine(t)
 			rt := testWatchRuntime(t, eng)
 			flow := testEngineFlow(t, eng)
-			held := rt.sched.AddForTest(&syncdomain.Action{Type: syncdomain.ActionUpload, Path: "retry.txt", DriveID: eng.driveID}, 1, nil)
-			require.NotNil(t, held)
+			held := rt.sched.Track(&syncdomain.Action{Type: syncdomain.ActionUpload, Path: "retry.txt", DriveID: eng.driveID}, 1)
 			work := syncdomain.RetryWorkKeyForAction(&held.Action)
 			flow.holdActionFromPersistedRetryState(held, &syncdomain.RetryWorkRow{
 				Path:         work.Path,
@@ -647,11 +632,9 @@ func TestEngineFlow_HoldFromPersistedRetryState_UsesTheReturnedRowNotTheCache(t 
 	flow := testEngineFlow(t, eng)
 	scopeKey := syncdomain.SKService()
 
-	blockedAction := rt.sched.AddForTest(&syncdomain.Action{Type: syncdomain.ActionUpload, Path: "blocked.txt", DriveID: eng.driveID}, 1, nil)
-	require.NotNil(t, blockedAction)
+	blockedAction := rt.sched.Track(&syncdomain.Action{Type: syncdomain.ActionUpload, Path: "blocked.txt", DriveID: eng.driveID}, 1)
 	blockedWork := syncdomain.RetryWorkKeyForAction(&blockedAction.Action)
-	timedAction := rt.sched.AddForTest(&syncdomain.Action{Type: syncdomain.ActionUpload, Path: "timed.txt", DriveID: eng.driveID}, 2, nil)
-	require.NotNil(t, timedAction)
+	timedAction := rt.sched.Track(&syncdomain.Action{Type: syncdomain.ActionUpload, Path: "timed.txt", DriveID: eng.driveID}, 2)
 	timedWork := syncdomain.RetryWorkKeyForAction(&timedAction.Action)
 	nextRetry := eng.nowFunc().Add(time.Hour)
 

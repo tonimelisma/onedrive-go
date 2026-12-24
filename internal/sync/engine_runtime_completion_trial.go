@@ -10,8 +10,7 @@ import (
 
 // applyTrialReleaseDecision is a successful trial: it releases the next ramp
 // batch of the scope's blocked work (R-6.8.24) and then applies the success
-// itself. Dependents the success admits are blocked by the still-probationary
-// scope and join a later batch. On an error the batch already admitted is
+// itself. On an error the batch already admitted is
 // returned with it, so the caller completes it as shutdown rather than
 // leaving it queued.
 func (flow *engineFlow) applyTrialReleaseDecision(
@@ -25,12 +24,7 @@ func (flow *engineFlow) applyTrialReleaseDecision(
 		return batch, err
 	}
 
-	dependents, err := flow.applyCompletionSuccess(ctx, current, r)
-	if err != nil {
-		return batch, err
-	}
-
-	return append(batch, dependents...), nil
+	return batch, flow.applyCompletionSuccess(ctx, current, r)
 }
 
 func (flow *engineFlow) applyTrialExtendDecision(

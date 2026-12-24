@@ -39,7 +39,7 @@ func TestEngineFlow_FatalAuth_ReturnedOnceNotLogged(t *testing.T) {
 		TrialHint:    syncdomain.TrialHintFatal,
 	}
 	for _, path := range []string{"first.txt", "second.txt", "third.txt"} {
-		_, err := flow.applyNormalCompletionDecision(t.Context(), decision, nil, &syncdomain.ActionCompletion{
+		err := flow.applyNormalCompletionDecision(t.Context(), decision, nil, &syncdomain.ActionCompletion{
 			Path:       path,
 			ActionType: syncdomain.ActionUpload,
 		}, nil)

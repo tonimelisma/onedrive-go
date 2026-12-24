@@ -7,8 +7,8 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 )
 
-// Scheduler is one run's scheduling state, behind one API: the dependency
-// graph of the installed plan, which of its actions are queued and running,
+// Scheduler is one run's scheduling state, behind one API: the
+// actions of the installed plan that were taken up, which are queued and running,
 // the plan's slow start, the work held for a retry or a block scope, the
 // active block scopes and the windows that detect new ones.
 //
@@ -23,7 +23,7 @@ type Scheduler struct {
 	windows *ScopeState
 	now     func() time.Time
 
-	graph        *DepGraph
+	tracked      map[int64]*syncdomain.TrackedAction
 	nextActionID int64
 	queued       map[int64]struct{}
 	running      map[int64]struct{}
@@ -49,14 +49,14 @@ type Scheduler struct {
 	active []syncdomain.ActiveScope
 
 	// ownerCheck, when set, runs at the top of every scope accessor and
-	// every graph method; nil in production. Tests install a check that
+	// every method on tracked actions; nil in production. Tests install a check that
 	// fails when the scheduler is used from a goroutine other than the
 	// run's.
 	ownerCheck func()
 }
 
-// New is a scheduler with no plan installed: an empty graph, nothing queued,
-// running or held, no active scope and no slow start. now is the run's clock,
+// New is a scheduler with no plan installed: nothing taken up, queued, running or
+// held, no active scope and no slow start. now is the run's clock,
 // which scope detection's windows read.
 func New(now func() time.Time, logger *slog.Logger, ownerCheck func()) *Scheduler {
 	s := &Scheduler{
@@ -65,12 +65,12 @@ func New(now func() time.Time, logger *slog.Logger, ownerCheck func()) *Schedule
 		ownerCheck: ownerCheck,
 	}
 	s.resetPlanState()
-	s.ResetGraph()
 
 	return s
 }
 
 func (s *Scheduler) resetPlanState() {
+	s.tracked = make(map[int64]*syncdomain.TrackedAction)
 	s.queued = make(map[int64]struct{})
 	s.running = make(map[int64]struct{})
 	s.held = make(map[syncdomain.RetryWorkID]*Held)
@@ -80,9 +80,9 @@ func (s *Scheduler) resetPlanState() {
 }
 
 // Install starts a new plan: every per-plan structure starts over (the
-// queued and running sets, the held work, the slow start with poolSize as
+// tracked, queued and running actions, the held work, the slow start with poolSize as
 // the ceiling its allowances double toward) and the active scopes become
-// scopes. The dependency graph is not replaced here (NewGraph), and the
+// scopes. The
 // scope-detection windows and the action ID counter outlive the plan.
 func (s *Scheduler) Install(poolSize int, scopes []syncdomain.ActiveScope) {
 	s.resetPlanState()
@@ -95,20 +95,6 @@ func (s *Scheduler) Install(poolSize int, scopes []syncdomain.ActiveScope) {
 		slog.Int("workers", poolSize),
 		slog.Int("active_scopes", len(scopes)),
 	)
-}
-
-// NewGraph replaces the dependency graph with an empty one that carries the
-// scheduler's owner check; the plan's actions are registered on it next.
-func (s *Scheduler) NewGraph() {
-	s.graph = NewDepGraph(s.logger)
-	s.graph.SetOwnerCheck(s.ownerCheck)
-}
-
-// ResetGraph replaces the graph with an empty one and numbers the next
-// plan's actions from zero: a watch's start.
-func (s *Scheduler) ResetGraph() {
-	s.NewGraph()
-	s.nextActionID = 0
 }
 
 // ResetWindows starts scope detection over with fresh windows.
@@ -134,24 +120,24 @@ func (s *Scheduler) AllocateIDs(count int) []int64 {
 	return ids
 }
 
-// Register adds an action to the graph; WireDeps wires its dependencies once
-// every action of the plan is registered, so they may come in any order.
-func (s *Scheduler) Register(action *syncdomain.Action, id int64) {
-	s.graph.Register(action, id)
+// Track takes up an action of the plan that can run now, until Complete.
+func (s *Scheduler) Track(action *syncdomain.Action, id int64) *syncdomain.TrackedAction {
+	s.checkOwner()
+	ta := &syncdomain.TrackedAction{Action: *action, ID: id}
+	s.tracked[id] = ta
+
+	return ta
 }
 
-// WireDeps wires a registered action's dependencies and returns it when it
-// is ready at once.
-func (s *Scheduler) WireDeps(id int64, depIDs []int64) *syncdomain.TrackedAction {
-	return s.graph.WireDeps(id, depIDs)
-}
-
-// Tracked is the graph's action with id, if the graph holds it.
+// Tracked is the action with id, if it was taken up and has not ended.
 func (s *Scheduler) Tracked(id int64) (*syncdomain.TrackedAction, bool) {
-	return s.graph.Get(id)
+	s.checkOwner()
+	ta, ok := s.tracked[id]
+
+	return ta, ok
 }
 
-// TrackedForCompletion is the graph's action a completion reports on.
+// TrackedForCompletion is the action a completion reports on.
 func (s *Scheduler) TrackedForCompletion(r *syncdomain.ActionCompletion) *syncdomain.TrackedAction {
 	if r == nil {
 		return nil
@@ -164,15 +150,21 @@ func (s *Scheduler) TrackedForCompletion(r *syncdomain.ActionCompletion) *syncdo
 	return ta
 }
 
-// Complete resolves action id in the graph and returns the dependents it
-// made ready; ok is false for an id the graph does not hold.
-func (s *Scheduler) Complete(id int64) ([]*syncdomain.TrackedAction, bool) {
-	return s.graph.Complete(id)
+// Complete ends action id; it is false for an id no action has.
+func (s *Scheduler) Complete(id int64) bool {
+	s.checkOwner()
+	_, ok := s.tracked[id]
+	delete(s.tracked, id)
+
+	return ok
 }
 
-// InFlight is how many of the graph's actions are not yet resolved.
+// InFlight is how many actions were taken up and have not ended: queued, with
+// a worker, or held.
 func (s *Scheduler) InFlight() int {
-	return s.graph.InFlightCount()
+	s.checkOwner()
+
+	return len(s.tracked)
 }
 
 // Queued records that ta was admitted and waits for a worker.

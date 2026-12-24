@@ -15,6 +15,7 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/perf"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncobserve"
+	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncsched"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncshortcut"
 	"github.com/tonimelisma/onedrive-go/internal/synctest"
@@ -103,13 +104,12 @@ func TestWatchRuntime_RunNonDrainingWatchStep_BootstrapDispatchUsesSharedHandler
 	setupWatchEngine(t, eng)
 	rt := testWatchRuntime(t, eng)
 
-	action := rt.sched.AddForTest(&syncdomain.Action{
+	action := rt.sched.Track(&syncdomain.Action{
 		Type:    syncdomain.ActionDownload,
 		Path:    "bootstrap.txt",
 		DriveID: eng.driveID,
 		ItemID:  "bootstrap-item",
-	}, 1, nil)
-	require.NotNil(t, action)
+	}, 1)
 	rt.replaceOutbox([]*syncdomain.TrackedAction{action})
 	setWatchPhase(rt, watchPhaseBootstrap)
 
@@ -268,13 +268,12 @@ func TestWatchRuntime_RunNonDrainingWatchStepPrioritizesReadyReplanOverDispatch(
 		replanReady := make(chan syncobserve.DirtyBatch, 1)
 		replanReady <- syncobserve.DirtyBatch{}
 
-		queued := rt.sched.AddForTest(&syncdomain.Action{
+		queued := rt.sched.Track(&syncdomain.Action{
 			Type:    syncdomain.ActionDownload,
 			Path:    "old.txt",
 			DriveID: eng.driveID,
 			ItemID:  "old-item",
-		}, int64(attempt+1), nil)
-		require.NotNil(t, queued)
+		}, int64(attempt+1))
 		rt.sched.Queued(queued)
 		rt.replaceOutbox([]*syncdomain.TrackedAction{queued})
 
@@ -309,13 +308,12 @@ func TestWatchRuntime_PendingReplanLocalObservationFailureReschedulesDirtySignal
 	bl, err := eng.baseline.Load(t.Context())
 	require.NoError(t, err)
 
-	queued := rt.sched.AddForTest(&syncdomain.Action{
+	queued := rt.sched.Track(&syncdomain.Action{
 		Type:    syncdomain.ActionDownload,
 		Path:    "old.txt",
 		DriveID: eng.driveID,
 		ItemID:  "old-item",
-	}, 1, nil)
-	require.NotNil(t, queued)
+	}, 1)
 	rt.sched.Queued(queued)
 	rt.replaceOutbox([]*syncdomain.TrackedAction{queued})
 	rt.queuePendingReplan()
@@ -379,13 +377,12 @@ func TestWatchRuntime_QueuePendingReplanRetiresOldOutbox(t *testing.T) {
 	setupWatchEngine(t, eng)
 	rt := testWatchRuntime(t, eng)
 
-	queued := rt.sched.AddForTest(&syncdomain.Action{
+	queued := rt.sched.Track(&syncdomain.Action{
 		Type:    syncdomain.ActionDownload,
 		Path:    "old.txt",
 		DriveID: eng.driveID,
 		ItemID:  "old-item",
-	}, 1, nil)
-	require.NotNil(t, queued)
+	}, 1)
 	rt.sched.Queued(queued)
 	rt.replaceOutbox([]*syncdomain.TrackedAction{queued})
 
@@ -422,7 +419,7 @@ func TestWatchRuntime_QueuePendingReplanRetiresOldOutbox(t *testing.T) {
 // Validates: R-2.8.6
 //
 //stress:repeat
-func TestWatchRuntime_PendingReplanRetiresDependentsReleasedByRunningAction(t *testing.T) {
+func TestWatchRuntime_PendingReplanRetiresWorkThatComesDueAsAnActionEnds(t *testing.T) {
 	t.Parallel()
 
 	eng := newSingleOwnerEngineWith(t, func(inputs *engineInputs) { inputs.PerfCollector = perf.NewCollector(nil) })
@@ -436,27 +433,26 @@ func TestWatchRuntime_PendingReplanRetiresDependentsReleasedByRunningAction(t *t
 	bl, err := eng.baseline.Load(t.Context())
 	require.NoError(t, err)
 
-	root := rt.sched.AddForTest(&syncdomain.Action{
+	root := rt.sched.Track(&syncdomain.Action{
 		Type:    syncdomain.ActionDownload,
-		Path:    "parent.txt",
+		Path:    "running.txt",
 		DriveID: eng.driveID,
-		ItemID:  "parent-item",
-	}, 1, nil)
-	require.NotNil(t, root)
-	child := rt.sched.AddForTest(&syncdomain.Action{
+		ItemID:  "running-item",
+	}, 1)
+	held := rt.sched.Track(&syncdomain.Action{
 		Type:    syncdomain.ActionDownload,
-		Path:    "child.txt",
+		Path:    "held.txt",
 		DriveID: eng.driveID,
-		ItemID:  "child-item",
-		View:    &syncdomain.PathView{Path: "child.txt"},
-	}, 2, []int64{1})
-	require.Nil(t, child)
+		ItemID:  "held-item",
+		View:    &syncdomain.PathView{Path: "held.txt"},
+	}, 2)
+	rt.sched.Hold(held, syncsched.HeldRetry, syncdomain.ScopeKey{}, clock.Now().Add(5*time.Millisecond))
 	rt.sched.Running(root)
 	rt.queuePendingReplan()
 	advance(10 * time.Millisecond)
 
 	err = rt.handleWatchActionCompletion(t.Context(), &watchPipeline{bl: bl}, &syncdomain.ActionCompletion{
-		Path:       "parent.txt",
+		Path:       "running.txt",
 		DriveID:    eng.driveID,
 		ActionType: syncdomain.ActionDownload,
 		Success:    true,
@@ -466,10 +462,10 @@ func TestWatchRuntime_PendingReplanRetiresDependentsReleasedByRunningAction(t *t
 	require.NoError(t, err)
 	assert.True(t, rt.hasPendingReplan())
 	assert.True(t, rt.canPrepareNow())
-	assert.Empty(t, rt.currentOutbox(), "ready dependents from old graph should not be appended while replan is pending")
+	assert.Empty(t, rt.currentOutbox(), "work of the old plan that is due is not dispatched while a replan is pending")
 	assert.Zero(t, rt.sched.QueuedCountForTest())
-	assert.Equal(t, 1, rt.sched.InFlight(), "released child should remain uncompleted until replacement runtime is installed")
-	// Three of the pools' four workers sat idle for the 10ms the old graph
+	assert.Equal(t, 1, rt.sched.InFlight(), "the released action stays in flight until the new plan is installed")
+	// Three of the pools' four workers sat idle for the 10ms the old plan
 	// drained.
 	assert.Equal(t, int64(3*10), eng.collector().Snapshot().ReplanIdleWaitingDrainMS)
 	recorder.RequireEventCount(t, func(event syncdomain.EngineDebugEvent) bool {
@@ -486,7 +482,7 @@ func TestWatchRuntime_PendingReplanRetiresDependentsReleasedByRunningAction(t *t
 			event.Outbox == 0 &&
 			event.Running == 0 &&
 			event.IdleWorkers == 4
-	}, 1, "ready dependents released by old running work should be timestamped as retired frontier")
+	}, 1, "the released action is timestamped as retired frontier")
 }
 
 // Validates: R-2.8.6

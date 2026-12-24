@@ -68,12 +68,11 @@ func TestRuntimeArchitecture_ShutdownDrainSealsAdmissionOnCompletionError(t *tes
 	bl, err := eng.baseline.Load(ctx)
 	require.NoError(t, err)
 
-	current := rt.sched.AddForTest(&syncdomain.Action{
+	rt.sched.Track(&syncdomain.Action{
 		Type:    syncdomain.ActionUpload,
 		Path:    "drain.txt",
 		DriveID: eng.driveID,
-	}, 1, nil)
-	require.NotNil(t, current)
+	}, 1)
 
 	p := &watchPipeline{
 		bl:          bl,

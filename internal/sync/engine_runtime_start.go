@@ -16,7 +16,6 @@ func (flow *engineFlow) startRuntimeStage(
 
 	plan := runtime.Plan
 	flow.initializeRuntimeState(runtime)
-	flow.sched.NewGraph()
 	flow.pruneSupersedeStreaks(plan)
 	flow.steps = runtime.Steps
 	flow.signals.noteUnread(runtime.Plan.Unfinished || runtime.Covered)

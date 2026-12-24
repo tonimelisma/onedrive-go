@@ -468,8 +468,7 @@ func (r *oneShotRunner) executePreparedPlan(
 	pool.Start(runCtx, r.cfg.transferWorkers)
 
 	// Process completions until the engine-owned runtime settles. Held retry/scope
-	// actions intentionally keep graph nodes unresolved, so the dependency graph
-	// tracks only dependency satisfaction, not runtime completion.
+	// actions stay in flight, so an action in flight need not be with a worker.
 	failPass := func() { cancelPass(errOneShotPassFailed) }
 	drainErr := r.runResultsLoopWithInitialOutbox(runCtx, failPass, bl, pool.Completions(), initialOutbox)
 	pool.Stop()

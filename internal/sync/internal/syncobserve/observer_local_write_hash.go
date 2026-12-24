@@ -24,7 +24,7 @@ import (
 // in-flight (dispatched to workers but not yet committed to baseline), the safety scan
 // may re-emit an event for something already being processed. This is safe:
 // the watch loop turns that event into a fresh steady-state replan instead of
-// trying to mutate the currently running graph in place.
+// changing the running plan in place.
 func (o *LocalObserver) handleWrite(fsPath, dbRelPath string) {
 	info, admitted := o.admitWatched(fsPath, dbRelPath)
 	switch {

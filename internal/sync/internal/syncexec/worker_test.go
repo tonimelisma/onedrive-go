@@ -20,7 +20,6 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/driveops"
 	"github.com/tonimelisma/onedrive-go/internal/graph"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
-	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncsched"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 	"github.com/tonimelisma/onedrive-go/internal/synctest"
 	"github.com/tonimelisma/onedrive-go/internal/synctree"
@@ -58,69 +57,59 @@ func newWorkerTestSetup(t *testing.T) (*ExecutorConfig, string) {
 	return cfg, syncRoot
 }
 
-// testDepGraphHelper wraps a DepGraph for worker tests. Add sends
-// dispatchable actions to dispatchCh; drainAndComplete calls dg.Complete and
-// sends newly-dispatchable dependents to dispatchCh.
-type testDepGraphHelper struct {
-	dg         *syncsched.DepGraph
+// testActions hands actions to a pool as the engine does: it knows which are
+// not finished, and hands out more when one is.
+type testActions struct {
+	open       map[int64]bool
+	then       []*syncdomain.TrackedAction // handed out when the first action ends
 	dispatchCh chan *syncdomain.TrackedAction
 	settledCh  chan struct{}
-	settleOnce sync.Once
 }
 
-func newTestDepGraphHelper(t *testing.T) *testDepGraphHelper {
-	t.Helper()
-	return &testDepGraphHelper{
-		dg:         syncsched.NewDepGraph(synctest.TestLogger(t)),
-		dispatchCh: make(chan *syncdomain.TrackedAction, 64),
-		settledCh:  make(chan struct{}),
+func newTestActions() *testActions {
+	return &testActions{
+		open: map[int64]bool{}, dispatchCh: make(chan *syncdomain.TrackedAction, 64), settledCh: make(chan struct{}),
 	}
 }
 
-// Add wraps DepGraph.AddForTest and sends ready actions to dispatchCh.
-func (h *testDepGraphHelper) Add(action *syncdomain.Action, id int64, deps []int64) {
-	ta := h.dg.AddForTest(action, id, deps)
-	if ta != nil {
-		h.dispatchCh <- ta
+// Add hands an action out.
+func (a *testActions) Add(action *syncdomain.Action, id int64) {
+	a.open[id] = true
+	a.dispatchCh <- &syncdomain.TrackedAction{Action: *action, ID: id}
+}
+
+// Then hands an action out when the first one ends.
+func (a *testActions) Then(action *syncdomain.Action, id int64) {
+	a.open[id] = true
+	a.then = append(a.then, &syncdomain.TrackedAction{Action: *action, ID: id})
+}
+
+func (a *testActions) complete(id int64) {
+	delete(a.open, id)
+	for _, ta := range a.then {
+		a.dispatchCh <- ta
+	}
+	a.then = nil
+	if len(a.open) == 0 {
+		close(a.settledCh)
 	}
 }
 
-// Dispatch returns the dispatch channel for WorkerPool.
-func (h *testDepGraphHelper) Dispatch() <-chan *syncdomain.TrackedAction { return h.dispatchCh }
-
-// CompleteCh returns a helper-owned channel that closes once the synthetic
-// test graph has no in-flight nodes left. Production runtime quiescence is
-// engine-owned; worker tests only need a narrow settle signal.
-func (h *testDepGraphHelper) CompleteCh() <-chan struct{} { return h.settledCh }
-
-func (h *testDepGraphHelper) Complete(id int64) ([]*syncdomain.TrackedAction, bool) {
-	ready, ok := h.dg.Complete(id)
-	if ok && h.dg.InFlightCount() == 0 {
-		h.settleOnce.Do(func() { close(h.settledCh) })
-	}
-
-	return ready, ok
-}
-
-// drainAndComplete drains the action completion channel, calls dg.Complete
-// for each completion, and sends newly-ready dependents to dispatchCh. Returns
-// the collected completions. This simulates the engine's drain goroutine.
-func (h *testDepGraphHelper) drainAndComplete(completions <-chan syncdomain.ActionCompletion) []syncdomain.ActionCompletion {
+// drain completes each action the pool reports until the pool is stopped.
+func (a *testActions) drain(completions <-chan syncdomain.ActionCompletion) []syncdomain.ActionCompletion {
 	var collected []syncdomain.ActionCompletion
 	for r := range completions {
 		collected = append(collected, r)
-		ready, _ := h.Complete(r.ActionID)
-		for _, ta := range ready {
-			h.dispatchCh <- ta
-		}
+		a.complete(r.ActionID)
 	}
+
 	return collected
 }
 
 // runPoolWithDrain starts the pool, drains completions in a goroutine (calling
 // Complete on each), waits for all actions to finish, then stops the pool
 // and returns the collected completions.
-func runPoolWithDrain(t *testing.T, ctx context.Context, pool *WorkerPool, dgh *testDepGraphHelper) []syncdomain.ActionCompletion {
+func runPoolWithDrain(t *testing.T, ctx context.Context, pool *WorkerPool, acts *testActions) []syncdomain.ActionCompletion {
 	t.Helper()
 
 	ctx, cancel := context.WithCancel(ctx)
@@ -131,11 +120,11 @@ func runPoolWithDrain(t *testing.T, ctx context.Context, pool *WorkerPool, dgh *
 	var results []syncdomain.ActionCompletion
 	done := make(chan struct{})
 	go func() {
-		results = dgh.drainAndComplete(pool.Completions())
+		results = acts.drain(pool.Completions())
 		close(done)
 	}()
 
-	synctest.ReceiveWithin(t, dgh.CompleteCh(), "every action to complete")
+	synctest.ReceiveWithin(t, acts.settledCh, "every action to complete")
 	cancel()
 	pool.Stop()
 	synctest.ReceiveWithin(t, done, "the completions drain to finish")
@@ -333,8 +322,8 @@ func TestWorkerPool_StopCancelsWork(t *testing.T) {
 		},
 	}
 
-	dgh := newTestDepGraphHelper(t)
-	dgh.Add(&actions[0], 0, nil)
+	acts := newTestActions()
+	acts.Add(&actions[0], 0)
 
 	started := make(chan struct{})
 	dl := &syncfixture.WorkerMockDownloader{
@@ -350,7 +339,7 @@ func TestWorkerPool_StopCancelsWork(t *testing.T) {
 	}
 	cfg.transferMgr = driveops.NewTransferManager(dl, &syncfixture.WorkerMockUploader{}, nil, synctest.TestLogger(t))
 
-	pool := NewWorkerPool(WorkerPoolInputs{Config: cfg, Dispatch: dgh.Dispatch(), Logger: synctest.TestLogger(t), CompletionBuffer: 10, Steps: stepsOf(0, actions...)})
+	pool := NewWorkerPool(WorkerPoolInputs{Config: cfg, Dispatch: acts.dispatchCh, Logger: synctest.TestLogger(t), CompletionBuffer: 10, Steps: stepsOf(0, actions...)})
 	pool.Start(ctx, 4)
 
 	select {
@@ -410,11 +399,11 @@ func TestWorkerPool_FailedOutcome(t *testing.T) {
 		},
 	}
 
-	dgh := newTestDepGraphHelper(t)
-	dgh.Add(&actions[0], 0, nil)
+	acts := newTestActions()
+	acts.Add(&actions[0], 0)
 
-	pool := NewWorkerPool(WorkerPoolInputs{Config: cfg, Dispatch: dgh.Dispatch(), Logger: synctest.TestLogger(t), CompletionBuffer: 10, Steps: stepsOf(0, actions...)})
-	results := runPoolWithDrain(t, ctx, pool, dgh)
+	pool := NewWorkerPool(WorkerPoolInputs{Config: cfg, Dispatch: acts.dispatchCh, Logger: synctest.TestLogger(t), CompletionBuffer: 10, Steps: stepsOf(0, actions...)})
+	results := runPoolWithDrain(t, ctx, pool, acts)
 
 	succeeded, failed := countResults(results)
 	assert.Equal(t, 0, succeeded)
@@ -469,11 +458,11 @@ func TestWorkerPool_PanicRecovery(t *testing.T) {
 		},
 	}
 
-	dgh := newTestDepGraphHelper(t)
-	dgh.Add(&actions[0], 0, nil)
+	acts := newTestActions()
+	acts.Add(&actions[0], 0)
 
-	pool := NewWorkerPool(WorkerPoolInputs{Config: cfg, Dispatch: dgh.Dispatch(), Logger: synctest.TestLogger(t), CompletionBuffer: 10, Steps: stepsOf(0, actions...)})
-	results := runPoolWithDrain(t, ctx, pool, dgh)
+	pool := NewWorkerPool(WorkerPoolInputs{Config: cfg, Dispatch: acts.dispatchCh, Logger: synctest.TestLogger(t), CompletionBuffer: 10, Steps: stepsOf(0, actions...)})
+	results := runPoolWithDrain(t, ctx, pool, acts)
 
 	// If we got here, the panic was recovered — the process didn't crash.
 	_, failed := countResults(results)
@@ -512,10 +501,10 @@ func TestActionCompletion_PopulatesFromAction(t *testing.T) {
 		},
 	}
 
-	dgh := newTestDepGraphHelper(t)
-	dgh.Add(&actions[0], 77, nil)
+	acts := newTestActions()
+	acts.Add(&actions[0], 77)
 
-	pool := NewWorkerPool(WorkerPoolInputs{Config: cfg, Dispatch: dgh.Dispatch(), Logger: synctest.TestLogger(t), CompletionBuffer: 10, Steps: stepsOf(77, actions...)})
+	pool := NewWorkerPool(WorkerPoolInputs{Config: cfg, Dispatch: acts.dispatchCh, Logger: synctest.TestLogger(t), CompletionBuffer: 10, Steps: stepsOf(77, actions...)})
 	pool.Start(ctx, 4)
 
 	var result syncdomain.ActionCompletion
@@ -533,7 +522,7 @@ func TestActionCompletion_PopulatesFromAction(t *testing.T) {
 	assert.Equal(t, int64(77), result.ActionID, "ActionID should match TrackedAction.ID")
 
 	// Clean up.
-	_, _ = dgh.dg.Complete(result.ActionID)
+	acts.complete(result.ActionID)
 	pool.Stop()
 }
 
@@ -572,10 +561,10 @@ func TestActionCompletion_HTTPStatusAndRetryAfter(t *testing.T) {
 		},
 	}
 
-	dgh := newTestDepGraphHelper(t)
-	dgh.Add(&actions[0], 0, nil)
+	acts := newTestActions()
+	acts.Add(&actions[0], 0)
 
-	pool := NewWorkerPool(WorkerPoolInputs{Config: cfg, Dispatch: dgh.Dispatch(), Logger: synctest.TestLogger(t), CompletionBuffer: 10, Steps: stepsOf(0, actions...)})
+	pool := NewWorkerPool(WorkerPoolInputs{Config: cfg, Dispatch: acts.dispatchCh, Logger: synctest.TestLogger(t), CompletionBuffer: 10, Steps: stepsOf(0, actions...)})
 	pool.Start(ctx, 4)
 
 	var result syncdomain.ActionCompletion
@@ -591,7 +580,7 @@ func TestActionCompletion_HTTPStatusAndRetryAfter(t *testing.T) {
 	assert.Equal(t, 30*time.Second, result.RetryAfter,
 		"RetryAfter should be extracted from GraphError")
 
-	_, _ = dgh.dg.Complete(result.ActionID)
+	acts.complete(result.ActionID)
 	pool.Stop()
 }
 
@@ -711,10 +700,10 @@ func TestWorkerPool_StopReturnsWhileWorkerHashesBeforeUpload(t *testing.T) {
 		DriveID: driveid.New("0000000000000001"),
 		View:    &syncdomain.PathView{Path: "slow.bin"},
 	}}
-	dgh := newTestDepGraphHelper(t)
-	dgh.Add(&actions[0], 0, nil)
+	acts := newTestActions()
+	acts.Add(&actions[0], 0)
 
-	pool := NewWorkerPool(WorkerPoolInputs{Config: cfg, Dispatch: dgh.Dispatch(), Logger: synctest.TestLogger(t), CompletionBuffer: 10, Steps: stepsOf(0, actions...)})
+	pool := NewWorkerPool(WorkerPoolInputs{Config: cfg, Dispatch: acts.dispatchCh, Logger: synctest.TestLogger(t), CompletionBuffer: 10, Steps: stepsOf(0, actions...)})
 	pool.Start(t.Context(), 1)
 
 	select {

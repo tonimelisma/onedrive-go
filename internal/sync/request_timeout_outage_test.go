@@ -406,8 +406,7 @@ func TestEngineFlow_ProcessTrialDecision_ATimedOutTrialKeepsTheOutageScope(t *te
 		Blocked:      true,
 		AttemptCount: 1,
 	}))
-	current := rt.sched.AddForTest(&syncdomain.Action{Type: syncdomain.ActionFolderCreate, Path: "dir", DriveID: eng.driveID}, 1, nil)
-	require.NotNil(t, current)
+	current := rt.sched.Track(&syncdomain.Action{Type: syncdomain.ActionFolderCreate, Path: "dir", DriveID: eng.driveID}, 1)
 
 	timedOut := stalledGraphRequestError(t, clientTimeoutKind())
 	completion := syncexec.CompletionForTest(&syncdomain.ActionCompletion{
@@ -469,7 +468,7 @@ func TestEngineFlow_OnlyTheServicesSilenceIsOutageEvidence(t *testing.T) {
 		completion.Path = fmt.Sprintf("dir-%d", i)
 		completion.ActionType = syncdomain.ActionFolderCreate
 		decision := classifyResult(completion)
-		_, err := flow.applyNormalCompletionDecision(t.Context(), &decision, nil, completion, nil)
+		err := flow.applyNormalCompletionDecision(t.Context(), &decision, nil, completion, nil)
 		require.NoError(t, err)
 	}
 
@@ -590,7 +589,7 @@ func TestWorkerPool_ACommitThatOutlastsItsBoundIsAStoreFailure(t *testing.T) {
 		completion.Path = fmt.Sprintf("folder-%d", i)
 		completion.ActionID = int64(i + 1)
 		perFile := classifyResult(&completion)
-		_, err := flow.applyNormalCompletionDecision(t.Context(), &perFile, nil, &completion, nil)
+		err := flow.applyNormalCompletionDecision(t.Context(), &perFile, nil, &completion, nil)
 		require.NoError(t, err)
 	}
 	assert.False(t, rt.sched.HasScope(syncdomain.SKService()), "a store that stopped answering is no outage of OneDrive")
@@ -657,7 +656,7 @@ func TestUploadNewFile_ARecordThatOutlastsItsBoundIsAStoreFailure(t *testing.T) 
 
 	eng := newSingleOwnerEngine(t)
 	flow := testEngineFlow(t, eng)
-	_, err := flow.applyNormalCompletionDecision(t.Context(), &decision, nil, &completion, nil)
+	err := flow.applyNormalCompletionDecision(t.Context(), &decision, nil, &completion, nil)
 	require.NoError(t, err)
 	assert.Zero(t, servicePathsInWindow(flow), "a store that stopped answering is no outage of OneDrive")
 }

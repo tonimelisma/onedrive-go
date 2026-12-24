@@ -341,12 +341,12 @@ func TestWaitForQuiescence_ContextCancel(t *testing.T) {
 	setupWatchEngine(t, eng)
 	rt := testWatchRuntime(t, eng)
 
-	rt.sched.AddForTest(&syncdomain.Action{
+	rt.sched.Track(&syncdomain.Action{
 		Type:    syncdomain.ActionDownload,
 		Path:    "stuck.txt",
 		DriveID: driveid.New(syncfixture.EngineTestDriveID),
 		ItemID:  "stuck-item",
-	}, 1, nil)
+	}, 1)
 
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
@@ -478,13 +478,12 @@ func TestPhase0_OneShotEngineLoop_TrialFailureKeepsBlockedScopeIsolated(t *testi
 		NextTrialAt:   eng.nowFunc().Add(30 * time.Millisecond),
 	})
 
-	ta := rt.sched.AddForTest(&syncdomain.Action{
+	rt.sched.Track(&syncdomain.Action{
 		Type:    syncdomain.ActionDownload,
 		Path:    "trial.txt",
 		DriveID: driveid.New(syncfixture.EngineTestDriveID),
 		ItemID:  "trial-item",
-	}, 99, nil)
-	require.NotNil(t, ta)
+	}, 99)
 
 	results <- *syncexec.CompletionForTest(&syncdomain.ActionCompletion{
 		ActionID:      99,
@@ -543,7 +542,7 @@ func TestPhase0_OneShotEngineLoop_TrialSuccessMakesFailuresRetryableAndReinjecta
 	})
 	_, err := eng.baseline.RecordBlockedRetryWork(ctx, syncfixture.TestRetryWorkKey(blockedPath, "", syncdomain.ActionDownload), testThrottleScope(), nil)
 	require.NoError(t, err)
-	blocked := rt.sched.AddForTest(&syncdomain.Action{
+	blocked := rt.sched.Track(&syncdomain.Action{
 		Type:    syncdomain.ActionDownload,
 		Path:    blockedPath,
 		DriveID: driveID,
@@ -558,17 +557,15 @@ func TestPhase0_OneShotEngineLoop_TrialSuccessMakesFailuresRetryableAndReinjecta
 				Size:     42,
 			},
 		},
-	}, 2, nil)
-	require.NotNil(t, blocked)
+	}, 2)
 	rt.sched.Hold(blocked, syncsched.HeldScope, testThrottleScope(), time.Time{})
 
-	ta := rt.sched.AddForTest(&syncdomain.Action{
+	rt.sched.Track(&syncdomain.Action{
 		Type:    syncdomain.ActionUpload,
 		Path:    "trial.txt",
 		DriveID: driveID,
 		ItemID:  "trial-item",
-	}, 1, nil)
-	require.NotNil(t, ta)
+	}, 1)
 
 	results <- syncdomain.ActionCompletion{
 		ActionID:      1,
@@ -633,7 +630,7 @@ func TestPhase0_ObserveLocalChanges_ClearsResolvedFilePermissionIssueWithoutDele
 }
 
 // Validates: R-2.10.5
-func TestPhase0_BlockScopeFailureDoesNotReadmitDependentEarly(t *testing.T) {
+func TestPhase0_ABlockScopeFailureKeepsItsActionAlone(t *testing.T) {
 	t.Parallel()
 
 	results, cancel, eng := startDrainLoop(t)
@@ -644,21 +641,12 @@ func TestPhase0_BlockScopeFailureDoesNotReadmitDependentEarly(t *testing.T) {
 	ctx := t.Context()
 	driveID := driveid.New(syncfixture.EngineTestDriveID)
 
-	parent := rt.sched.AddForTest(&syncdomain.Action{
+	parent := rt.sched.Track(&syncdomain.Action{
 		Type:    syncdomain.ActionUpload,
 		Path:    "parent.txt",
 		DriveID: driveID,
 		ItemID:  "parent-item",
-	}, 1, nil)
-	require.NotNil(t, parent)
-
-	child := rt.sched.AddForTest(&syncdomain.Action{
-		Type:    syncdomain.ActionUpload,
-		Path:    "child.txt",
-		DriveID: driveID,
-		ItemID:  "child-item",
-	}, 2, []int64{1})
-	require.Nil(t, child)
+	}, 1)
 
 	rt.dispatchCh <- parent
 	readReady(t, rt.dispatchCh)
@@ -679,11 +667,6 @@ func TestPhase0_BlockScopeFailureDoesNotReadmitDependentEarly(t *testing.T) {
 		return event.Type == engineDebugEventScopeActivated && event.ScopeKey == testThrottleScope()
 	}, "block scope activated from action completion")
 
-	select {
-	case ta := <-rt.dispatchCh:
-		require.Failf(t, "dependent dispatched early", "unexpected path %s", ta.Action.Path)
-	default:
-	}
 	cancel()
 	assert.True(t, isTestBlockScopeed(eng, testThrottleScope()),
 		"block scope should be activated from the action completion")

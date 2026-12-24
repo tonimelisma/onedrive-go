@@ -328,8 +328,7 @@ func (rt *watchRuntime) retireOutboxForPendingReplan() {
 
 	rt.emitRuntimeDebugEvent(engineDebugEventDispatchPausedForReplan, "", len(outbox), rt.pendingReplanStartedAt())
 	for _, ta := range outbox {
-		// Retired old-runtime nodes stay unresolved; the replacement runtime
-		// rebuilds dependency state from current truth.
+		// They stay in flight; the plan that replaces theirs drops them.
 		rt.sched.Finished(ta)
 	}
 	rt.logRetiredForReplan(outbox)
