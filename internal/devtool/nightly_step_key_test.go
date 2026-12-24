@@ -16,23 +16,25 @@ const nightlyTestPlannerFailure = "--- FAIL: TestPlanner (0.10s)\nFAIL\t" + repo
 
 // Validates: R-6.10.23
 //
-// A job whose log names no failed test, a lint or repository-rule failure
-// among them, is keyed by every failed step its marker lines name, each once,
-// as step-<job>-<step> with the job's matrix leg in it; the job itself is not
-// keyed then.
-func TestNightlyFailureKeysKeyAFailedStepByItsMarker(t *testing.T) {
+// A step that runs no go test, a lint or repository-rule failure among them,
+// fails in a way no test names: it is keyed step-<job>-<step>, with the job's
+// matrix leg in it, once, and beside the failed tests of the same job. The go
+// test step whose failed tests name its failure is keyed by them alone, and
+// so is the job.
+func TestNightlyFailureKeysKeyAStepByItsRecord(t *testing.T) {
 	t.Parallel()
 
 	remote := newClaimRemote(t, checkConclusionFailure)
 	remote.jobs = nightlyRunView(t, map[string]string{nightlyTestUbuntuLeg: checkConclusionFailure, "verify": checkConclusionFailure})
 	remote.jobLogs["10"] = "2026-11-09T10:20:00Z ==> golangci-lint\n" +
 		"2026-11-09T10:21:00Z internal/sync/a.go:1:1: an issue the linter found\n" +
-		"2026-11-09T10:21:01Z " + verifyStepFailedPrefix + "public lint\n" +
-		"2026-11-09T10:21:30Z ==> spec governs\n" +
-		"2026-11-09T10:21:31Z " + verifyStepFailedPrefix + "public spec-governs\n" +
-		verifyStepFailedPrefix + "public spec-governs\n"
+		"2026-11-09T10:21:01Z " + failedStepLog(t, VerifyPublic, lintStepName, "") +
+		"2026-11-09T10:21:31Z " + failedStepLog(t, VerifyPublic, specGovernsStepName, "") +
+		failedStepLog(t, VerifyPublic, specGovernsStepName, "") +
+		failedStepLog(t, VerifyPublic, unitTestsStepName, nightlyTestPlannerFailure)
 
 	assert.Equal(t, map[string][]string{
+		"internal/sync.TestPlanner":                    {"verify-full"},
 		"step-verify-full--ubuntu-latest-lint":         {"verify-full"},
 		"step-verify-full--ubuntu-latest-spec-governs": {"verify-full"},
 	}, nightlyTestFailures(t, remote))
@@ -40,81 +42,63 @@ func TestNightlyFailureKeysKeyAFailedStepByItsMarker(t *testing.T) {
 
 // Validates: R-6.10.23
 //
-// A failed go test step prints its marker too, but its failed tests name the
-// failure better: a log that names failed tests and only the marker of a go
-// test step is keyed by the tests alone.
-func TestNightlyFailureKeysPreferATestKeyToAStepMarker(t *testing.T) {
-	t.Parallel()
-
-	remote := newClaimRemote(t, checkConclusionFailure)
-	remote.jobs = nightlyRunView(t, map[string]string{nightlyTestUbuntuLeg: checkConclusionFailure, "verify": checkConclusionFailure})
-	remote.jobLogs["10"] = nightlyTestPlannerFailure + verifyStepFailedPrefix + "public unit-tests\n"
-
-	assert.Equal(t, map[string][]string{"internal/sync.TestPlanner": {"verify-full"}}, nightlyTestFailures(t, remote))
-}
-
-// Validates: R-6.10.23
-//
-// A step that runs no go test fails in a way no failed test can name, so its
-// marker is keyed whenever the log holds it, beside the failed tests of the
-// same log, wherever the two land in it; the marker of the go test step
-// whose tests the log names is not.
-func TestNightlyFailureKeysKeyAStepOutsideGoTestBesideAFailedTest(t *testing.T) {
-	t.Parallel()
-
-	remote := newClaimRemote(t, checkConclusionFailure)
-	remote.jobs = nightlyRunView(t, map[string]string{nightlyTestUbuntuLeg: checkConclusionFailure, "verify": checkConclusionFailure})
-	remote.jobLogs["10"] = nightlyTestPlannerFailure +
-		verifyStepFailedPrefix + "public lint\n" +
-		verifyStepFailedPrefix + "public unit-tests\n"
-
-	assert.Equal(t, map[string][]string{
-		"internal/sync.TestPlanner":            {"verify-full"},
-		"step-verify-full--ubuntu-latest-lint": {"verify-full"},
-	}, nightlyTestFailures(t, remote))
-}
-
-// Validates: R-6.10.23
-//
-// A package that failed without naming a test is a failure no test names
-// even beside a failed test: the job's failed steps key it in the job's
-// place, beside the test.
+// A package that failed without naming a test (a build or setup failure, a
+// TestMain exit, a package timeout with no test running) is a failure of its
+// own: its step is keyed beside the tests the step names, so that failure can
+// be claimed too.
 func TestNightlyFailureKeysKeyAPackageFailureWithoutATestByItsStep(t *testing.T) {
 	t.Parallel()
 
 	remote := newClaimRemote(t, checkConclusionFailure)
 	remote.jobs = nightlyRunView(t, map[string]string{"stress": checkConclusionFailure})
-	remote.jobLogs["13"] = "--- FAIL: TestWatchSoak (1.00s)\nFAIL\t" + repoModulePath + "/internal/multisync\t2.000s\n" +
-		verifyStepFailedPrefix + "stress multisync-race-repeated\n" +
-		"FAIL\t" + repoModulePath + "/internal/sync [build failed]\n" +
-		verifyStepFailedPrefix + "stress sync-tree-race-repeated\n"
+	remote.jobLogs["13"] = stressStepLog(t, "--- FAIL: TestWatchSoak (1.00s)\nFAIL\t"+repoModulePath+"/internal/multisync\t2.000s\n"+
+		"FAIL\t"+repoModulePath+"/internal/sync [build failed]\n")
 
 	assert.Equal(t, map[string][]string{
 		"internal/multisync.TestWatchSoak":    {"stress"},
 		"step-stress-multisync-race-repeated": {"stress"},
-		"step-stress-sync-tree-race-repeated": {"stress"},
 	}, nightlyTestFailures(t, remote))
 }
 
 // Validates: R-6.10.23, R-6.10.24
 //
-// Only a marker line as the step runner prints it counts: the prefix at the
-// start of the line, a verify profile and a step of the closed set. Anything
-// else in a log, a test's output quoting a marker or a line naming some other
-// word, is text, so a key and the public issue never carry it; a job whose
-// log holds no marker of the set is keyed by the job.
-func TestNightlyFailureKeysReadOnlyMarkersOfTheClosedSet(t *testing.T) {
+// Only a record as a step prints it counts: the prefix at the start of the
+// line, a verify profile and a step of the closed set, and test keys and
+// replay commands of their own shape. Anything else in a log, a test's output
+// quoting a record or a record holding some other word, names nothing, so a
+// key and the public issue never carry it; a job whose log holds no record is
+// keyed by the job.
+func TestNightlyFailureKeysReadOnlyRecordsOfTheClosedSets(t *testing.T) {
 	t.Parallel()
 
-	remote := newClaimRemote(t, checkConclusionFailure)
-	remote.jobs = nightlyRunView(t, map[string]string{"stress": checkConclusionFailure})
-	remote.jobLogs["13"] = verifyStepFailedPrefix + "stress not-a-step\n" +
-		verifyStepFailedPrefix + "nightly lint\n" +
-		verifyStepFailedPrefix + "public lint extra\n" +
-		"    " + verifyStepFailedPrefix + "public lint\n" +
-		`{"Action":"output","Package":"` + repoModulePath + `/internal/sync","Output":"` + verifyStepFailedPrefix + `public lint\n"}` + "\n"
+	const lint = `{"profile":"public","step":"lint","unnamed":true}`
+	named := func(field string) string {
+		return verifyStepFailedPrefix + `{"profile":"stress","step":"multisync-race-repeated",` + field + "}\n"
+	}
+	for name, log := range map[string]string{
+		"an unknown step":          verifyStepFailedPrefix + `{"profile":"stress","step":"not-a-step","unnamed":true}` + "\n",
+		"an unknown profile":       verifyStepFailedPrefix + `{"profile":"nightly","step":"lint","unnamed":true}` + "\n",
+		"words after the record":   verifyStepFailedPrefix + lint + " extra\n",
+		"no record":                verifyStepFailedPrefix + "public lint\n",
+		"an indented record":       "    " + verifyStepFailedPrefix + lint + "\n",
+		"a test's quoted record":   "    x_test.go:4: " + verifyStepFailedPrefix + lint + "\n",
+		"a -json event":            goTestEvent("x", goTestActionOutput, "", verifyStepFailedPrefix+lint+"\n"),
+		"a test that is no test":   named(`"tests":["internal/sync.helper"]`),
+		"a subtest":                named(`"tests":["internal/sync.TestWatch_Loop/fixture"]`),
+		"an absolute path":         named(`"over_budget":["/fixture-folder.TestWatch_Loop"]`),
+		"a key with other words":   named(`"hung":["internal/sync.TestWatch_Loop fixture"]`),
+		"a seed that is no replay": named(`"seeds":[{"replay":"rm -rf fixture"}],"unnamed":true`),
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 
-	assert.Equal(t, map[string][]string{"job-stress": {"stress"}}, nightlyTestFailures(t, remote))
+			remote := newClaimRemote(t, checkConclusionFailure)
+			remote.jobs = nightlyRunView(t, map[string]string{"stress": checkConclusionFailure})
+			remote.jobLogs["13"] = log
+
+			assert.Equal(t, map[string][]string{"job-stress": {"stress"}}, nightlyTestFailures(t, remote))
+		})
+	}
 }
 
 // Validates: R-6.10.23
@@ -141,7 +125,7 @@ func TestNightlyCheckClaimsAFailedStepUnderItsOwnKey(t *testing.T) {
 
 	remote := newClaimRemote(t, checkConclusionFailure)
 	remote.jobs = nightlyRunView(t, map[string]string{"stress": checkConclusionFailure})
-	remote.jobLogs["13"] = "2026-11-09T12:00:00Z " + verifyStepFailedPrefix + "stress sync-tree-race-repeated\n"
+	remote.jobLogs["13"] = "2026-11-09T12:00:00Z " + failedStepLog(t, VerifyStress, stressSyncRaceStepName, "")
 
 	out, err := runNightlyCheck(t, remote)
 	require.NoError(t, err)

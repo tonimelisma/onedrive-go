@@ -36,7 +36,7 @@ func redNightlyRemote(t *testing.T) *claimRemote {
 	remote := newClaimRemote(t, "")
 	remote.jobs = nightlyRunView(t, map[string]string{nightlyTestE2EJob: checkConclusionFailure},
 		nightlyReportJobEntry(), map[string]any{"databaseId": 98, "name": "verify-lint", "conclusion": checkConclusionSkipped})
-	remote.jobLogs[nightlyTestE2ELog] = nightlyE2EFailureLog()
+	remote.jobLogs[nightlyTestE2ELog] = nightlyE2EFailureLog(t)
 
 	return remote
 }
@@ -251,9 +251,9 @@ func TestNightlyReportIssueTextHoldsOnlyJobsTestsAndTheRunURL(t *testing.T) {
 		"verify-full (macos-latest)": checkConclusionFailure,
 		"verify":                     checkConclusionFailure,
 	}, nightlyReportJobEntry())
-	remote.jobLogs[nightlyTestE2ELog] = "=== RUN   " + nightlyTestTest + "\n" +
-		"    sync_test.go:40: upload /" + marker + "/a.txt: item " + marker + " not found\n" +
-		"--- FAIL: " + nightlyTestTest + " (2.00s)\nFAIL\t" + repoModulePath + "/e2e\t2.100s\n"
+	remote.jobLogs[nightlyTestE2ELog] = failedStepLog(t, VerifyE2EFull, fastE2EStepName, "=== RUN   "+nightlyTestTest+"\n"+
+		"    sync_test.go:40: upload /"+marker+"/a.txt: item "+marker+" not found\n"+
+		"--- FAIL: "+nightlyTestTest+" (2.00s)\nFAIL\t"+repoModulePath+"/e2e\t2.100s\n")
 	remote.jobLogs["13"] = "upload /" + marker + " stalled\n"
 	remote.jobLogErrs["11"] = []error{ghFailure("HTTP 404: Not Found")}
 
@@ -288,8 +288,8 @@ func TestNightlyReportIssueNamesTheFailedStepsOfAJobWithoutAFailedTest(t *testin
 
 	remote := newClaimRemote(t, "")
 	remote.jobs = nightlyRunView(t, map[string]string{"stress": checkConclusionFailure}, nightlyReportJobEntry())
-	remote.jobLogs["13"] = "upload stalled\n" + verifyStepFailedPrefix + "stress multisync-race-repeated\n" +
-		verifyStepFailedPrefix + "stress sync-concurrency-race-repeated\n"
+	remote.jobLogs["13"] = stressStepLog(t, "upload stalled\n") +
+		failedStepLog(t, VerifyStress, stressSyncConcurrencyRaceStepName, "")
 
 	runNightlyReport(t, remote, false)
 	require.Len(t, remote.issues, 1)
@@ -308,15 +308,15 @@ func TestNightlyReportIssueSaysWhichTestHungAndWhichMemberRanOverItsBudget(t *te
 	t.Parallel()
 
 	remote := newClaimRemote(t, "")
-	remote.jobs = nightlyRunView(t, map[string]string{"stress": "timed_out"}, nightlyReportJobEntry())
-	remote.jobLogs["13"] = overBudgetMarker("./internal/multisync", "TestOrchestrator_Drains") +
-		"panic: test timed out after 40m0s\n\trunning tests:\n" +
-		"\t\tTestAlpha_Parallel (12s)\n\t\tTestWatchSoak (39m59s)\n\n" +
-		"FAIL\t" + repoModulePath + "/internal/multisync\t2400.100s\n"
+	remote.jobs = nightlyRunView(t, map[string]string{"stress": checkConclusionFailure}, nightlyReportJobEntry())
+	remote.jobLogs["13"] = stressStepLog(t, "panic: test timed out after 40m0s\n\trunning tests:\n"+
+		"\t\tTestAlpha_Parallel (12s)\n\t\tTestWatchSoak (39m59s)\n\n"+
+		"FAIL\t"+repoModulePath+"/internal/multisync\t2400.100s\n",
+		stressTestKey{pkg: stressMultisyncPackagePath, test: "TestOrchestrator_Drains"})
 
 	runNightlyReport(t, remote, false)
 	require.Len(t, remote.issues, 1)
-	assert.Contains(t, remote.issues[0].body, "- `stress`: timed out; failed tests: `internal/multisync.TestWatchSoak`; "+
+	assert.Contains(t, remote.issues[0].body, "- `stress`: failed; failed tests: `internal/multisync.TestWatchSoak`; "+
 		"hung at the go test deadline: `internal/multisync.TestWatchSoak`; "+
 		"over the stress budget of one run: `internal/multisync.TestOrchestrator_Drains`\n")
 	assert.NotContains(t, remote.issues[0].body, "TestAlpha_Parallel")
@@ -332,8 +332,8 @@ func TestNightlyReportIssueNamesAStepOutsideGoTestBesideTheFailedTests(t *testin
 
 	remote := newClaimRemote(t, "")
 	remote.jobs = nightlyRunView(t, map[string]string{nightlyTestUbuntuLeg: checkConclusionFailure}, nightlyReportJobEntry())
-	remote.jobLogs["10"] = nightlyTestPlannerFailure +
-		verifyStepFailedPrefix + "public unit-tests\n" + verifyStepFailedPrefix + "public lint\n"
+	remote.jobLogs["10"] = failedStepLog(t, VerifyPublic, unitTestsStepName, nightlyTestPlannerFailure) +
+		failedStepLog(t, VerifyPublic, lintStepName, "")
 
 	runNightlyReport(t, remote, false)
 	require.Len(t, remote.issues, 1)
@@ -423,7 +423,7 @@ func TestNightlyReportWritesTheIssueForAScheduledRunOfMainOnly(t *testing.T) {
 
 			remote := newClaimRemote(t, "")
 			remote.jobs = nightlyRunViewOf(t, tc.event, tc.branch, tc.conclusions, nightlyReportJobEntry())
-			remote.jobLogs[nightlyTestE2ELog] = nightlyE2EFailureLog()
+			remote.jobLogs[nightlyTestE2ELog] = nightlyE2EFailureLog(t)
 			if tc.openIssue {
 				withOpenNightlyIssue(remote)
 			}

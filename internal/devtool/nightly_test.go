@@ -170,14 +170,36 @@ func nightlyRunListAt(t *testing.T, now time.Time, runs ...nightlyListedRun) str
 	return string(out)
 }
 
+// failedStepLog is what a failed step of profile leaves in a job's log: what
+// it printed, output, then its failure record.
+func failedStepLog(
+	t *testing.T, profile VerifyProfile, step verifyStepName, output string, overBudget ...stressTestKey,
+) string {
+	t.Helper()
+
+	record, err := newVerifyStepFailure(string(profile), step, output, overBudget).line()
+	require.NoError(t, err)
+
+	return output + record
+}
+
+// stressStepLog is failedStepLog of the stress lane's multisync step.
+func stressStepLog(t *testing.T, output string, overBudget ...stressTestKey) string {
+	t.Helper()
+
+	return failedStepLog(t, VerifyStress, stressMultisyncRaceStepName, output, overBudget...)
+}
+
 // nightlyE2EFailureLog is the e2e job's log when one test failed: the raw
 // go test lines behind the job log's timestamps, closed by the package's
-// result line.
-func nightlyE2EFailureLog() string {
-	return "2026-11-09T10:20:00Z === RUN   " + nightlyTestTest + "\n" +
-		"2026-11-09T10:21:00Z --- FAIL: " + nightlyTestTest + " (49.50s)\n" +
-		"2026-11-09T10:21:00Z     --- FAIL: " + nightlyTestTest + "/sub (1.00s)\n" +
-		"2026-11-09T10:21:01Z FAIL\t" + repoModulePath + "/e2e\t49.600s\n"
+// result line, and the step's record.
+func nightlyE2EFailureLog(t *testing.T) string {
+	t.Helper()
+
+	return failedStepLog(t, VerifyE2EFull, fastE2EStepName, "2026-11-09T10:20:00Z === RUN   "+nightlyTestTest+"\n"+
+		"2026-11-09T10:21:00Z --- FAIL: "+nightlyTestTest+" (49.50s)\n"+
+		"2026-11-09T10:21:00Z     --- FAIL: "+nightlyTestTest+"/sub (1.00s)\n"+
+		"2026-11-09T10:21:01Z FAIL\t"+repoModulePath+"/e2e\t49.600s\n")
 }
 
 type nightlyExitError struct{ code int }
@@ -786,7 +808,7 @@ func failingNightlyRemote(t *testing.T) *claimRemote {
 
 	remote := newClaimRemote(t, checkConclusionFailure)
 	remote.jobs = nightlyRunView(t, map[string]string{nightlyTestE2EJob: checkConclusionFailure})
-	remote.jobLogs[nightlyTestE2ELog] = nightlyE2EFailureLog()
+	remote.jobLogs[nightlyTestE2ELog] = nightlyE2EFailureLog(t)
 	return remote
 }
 
@@ -842,8 +864,9 @@ func TestNightlyFailureKeysNameTestsOrJobs(t *testing.T) {
 		"verify-full (macos-latest)":  checkConclusionFailure,
 		"verify":                      checkConclusionFailure,
 	})
-	remote.jobLogs["10"] = `{"Action":"fail","Package":"` + repoModulePath + `/internal/sync","Test":"TestPlanner/case"}` + "\n" +
-		`{"Action":"fail","Package":"` + repoModulePath + `/internal/sync"}` + "\n"
+	remote.jobLogs["10"] = failedStepLog(t, VerifyPublic, unitTestsStepName,
+		goTestEventLine(goTestActionFail, repoModulePath+"/internal/sync", "TestPlanner/case")+
+			goTestEventLine(goTestActionFail, repoModulePath+"/internal/sync", ""))
 	remote.jobLogs["11"] = "the build failed before any test ran\n"
 
 	assert.Equal(t, map[string][]string{
@@ -867,47 +890,15 @@ func TestNightlyFailureKeysKeepSameNamedTestsOfTwoPackagesApart(t *testing.T) {
 		"verify-full (macos-latest)":  checkConclusionFailure,
 		"verify":                      checkConclusionFailure,
 	})
-	remote.jobLogs["10"] = "--- FAIL: TestRetry (0.10s)\nFAIL\t" + repoModulePath + "/internal/sync\t3.000s\n" +
-		"--- FAIL: TestRetry (0.20s)\nFAIL\t" + repoModulePath + "/internal/graph\t1.000s\n"
-	remote.jobLogs["11"] = "--- FAIL: TestRetry (0.10s)\nFAIL\t" + repoModulePath + "/internal/sync\t3.000s\n"
+	remote.jobLogs["10"] = failedStepLog(t, VerifyPublic, unitTestsStepName,
+		"--- FAIL: TestRetry (0.10s)\nFAIL\t"+repoModulePath+"/internal/sync\t3.000s\n"+
+			"--- FAIL: TestRetry (0.20s)\nFAIL\t"+repoModulePath+"/internal/graph\t1.000s\n")
+	remote.jobLogs["11"] = failedStepLog(t, VerifyPublic, unitTestsStepName,
+		"--- FAIL: TestRetry (0.10s)\nFAIL\t"+repoModulePath+"/internal/sync\t3.000s\n")
 
 	assert.Equal(t, map[string][]string{
 		"internal/graph.TestRetry": {"verify-full"},
 		"internal/sync.TestRetry":  {"verify-full"},
-	}, nightlyTestFailures(t, remote))
-}
-
-// Validates: R-6.10.23
-//
-// A classified live-quirk rerun is a second go test of the failed test's
-// package, later in the same job log: when it passes the test, the
-// repository's own rule passed it, so the test is not keyed. A test that
-// failed one iteration of -count and passed the next, inside one go test,
-// failed, and is keyed.
-func TestNightlyFailureKeysDropATestItsRerunPassed(t *testing.T) {
-	t.Parallel()
-
-	const quirk = "TestE2E_WebsocketRestart"
-	e2e := repoModulePath + "/e2e"
-	syncPackage := repoModulePath + "/internal/sync"
-	remote := failingNightlyRemote(t)
-	remote.jobs = nightlyRunView(t, map[string]string{
-		nightlyTestE2EJob: checkConclusionFailure,
-		"stress":          checkConclusionFailure,
-	})
-	remote.jobLogs[nightlyTestE2ELog] = `{"Action":"fail","Package":"` + e2e + `","Test":"` + quirk + `"}` + "\n" +
-		`{"Action":"fail","Package":"` + e2e + `"}` + "\n" +
-		"==> rerun known live quirk LI-20260101-01\n" +
-		"=== RUN   " + quirk + "\n--- PASS: " + quirk + " (3.00s)\nPASS\nok  \t" + e2e + "\t3.100s\n" +
-		`{"Action":"fail","Package":"` + e2e + `","Test":"` + nightlyTestTest + `"}` + "\n" +
-		`{"Action":"fail","Package":"` + e2e + `"}` + "\n"
-	remote.jobLogs["13"] = `{"Action":"fail","Package":"` + syncPackage + `","Test":"TestFlaky"}` + "\n" +
-		`{"Action":"pass","Package":"` + syncPackage + `","Test":"TestFlaky"}` + "\n" +
-		`{"Action":"fail","Package":"` + syncPackage + `"}` + "\n"
-
-	assert.Equal(t, map[string][]string{
-		nightlyTestKey:            {nightlyTestE2EJob},
-		"internal/sync.TestFlaky": {"stress"},
 	}, nightlyTestFailures(t, remote))
 }
 
@@ -919,106 +910,63 @@ func goTestEventLine(action string, pkg string, test string) string {
 
 // Validates: R-6.10.23
 //
-// Only the repository's own classified rerun answers a failure: the go test
-// that follows the line rerunClassifiedQuirk prints, before devtool's next
-// status line, and only the failure of the go test of the package it
-// directly follows. Any other later go test of the package that passes the
-// test, raw or -json, such as the stress job's -json run of a tree after its
-// -count=50 run of some of its tests, hides nothing. Failures are kept per
-// go test of a package, so a failure in the rerun, after it or in an earlier
-// go test than the one it reruns keys the test, and a later go test of the
-// package that fails without naming a test keys the job as well. A -json
-// result reaches the log twice, as go test's output line and as the
-// package's action, and is one go test.
-func TestNightlyFailureKeysOnlyAClassifiedRerunAnswersAFailure(t *testing.T) {
+// Each failed step names its own failures, so nothing another step prints
+// hides or adds one: a test that a later step's go test passes stays keyed, a
+// test two steps failed is keyed once, a later step whose package failed
+// without naming a test is keyed as a step beside the first one's test, and
+// lines of go test output that no record repeats key nothing. A test that
+// failed one iteration of -count and passed the next failed, and a -json
+// result printed as output too is one result.
+func TestNightlyFailureKeysTakeEachStepsOwnFailures(t *testing.T) {
 	t.Parallel()
 
-	const (
-		spins   = "TestWidgetSpins"
-		syncs   = "TestWidgetSyncs"
-		live    = "TestE2E_WidgetRoundTrip"
-		shares  = "TestE2E_WidgetShares"
-		marker  = "==> rerun known live quirk LI-20990101-01\n"
-		rawRun  = "==> go test -race -count=50 -run TestWidget ./internal/widget/...\n"
-		jsonRun = "==> go test -json -race -count=3 ./internal/widget/...\n"
-		bucket  = "==> go test -json -tags='e2e e2e_full' widget-bucket\n"
-		// classified is the line devtool prints after a classified rerun passed.
-		classified = "warning: classified known live quirk LI-20990101-01 after successful rerun\n"
-	)
+	const spins, syncs = "TestWidgetSpins", "TestWidgetSyncs"
 	widget := repoModulePath + "/internal/widget"
-	e2e := repoModulePath + "/e2e"
-	rawFailure := rawRun + "--- FAIL: " + spins + " (0.10s)\nFAIL\t" + widget + "\t5.000s\n"
-	jsonPasses := jsonRun + strings.Repeat(goTestEventLine(goTestActionPass, widget, spins), 3)
-	liveFailure := goTestEventLine(goTestActionFail, e2e, live) + goTestEventLine(goTestActionFail, e2e, "")
-	rerunPass := marker + "=== RUN   " + live + "\n--- PASS: " + live + " (1.00s)\nPASS\nok  \t" + e2e + "\t1.100s\n"
-	stress, e2eJob := nightlyTestJobIDs()["stress"], nightlyTestJobIDs()[nightlyTestE2EJob]
+	failedLine := `{"Action":"output","Package":"` + widget + `","Output":"FAIL\t` + widget + `\t0.500s\n"}` + "\n"
+	fails := func(tests ...string) string {
+		var b strings.Builder
+		for _, test := range tests {
+			b.WriteString(goTestEventLine(goTestActionFail, widget, test))
+		}
+
+		return b.String() + failedLine + goTestEventLine(goTestActionFail, widget, "")
+	}
+	passes := goTestEventLine(goTestActionPass, widget, spins) + goTestEventLine(goTestActionPass, widget, "")
+	first := stressStepLog(t, "--- FAIL: "+spins+" (0.10s)\nFAIL\t"+widget+"\t5.000s\n")
+	treeStep := func(output string) string {
+		return failedStepLog(t, VerifyStress, stressSyncRaceStepName, output)
+	}
+	spinsOnly := map[string][]string{"internal/widget." + spins: {"stress"}}
 	cases := map[string]struct {
-		job  string
 		log  string
 		want map[string][]string
 	}{
-		"a pass in a later go test that is no rerun, beside another failure": {
-			job: "stress",
-			log: rawFailure + jsonPasses + goTestEventLine(goTestActionFail, widget, syncs) +
-				goTestEventLine(goTestActionFail, widget, ""),
+		"a pass in a later step": {log: first + passes, want: spinsOnly},
+		"a pass in a later step beside its own failure": {
+			log:  first + treeStep(goTestEventLine(goTestActionPass, widget, spins)+fails(syncs)),
 			want: map[string][]string{"internal/widget." + spins: {"stress"}, "internal/widget." + syncs: {"stress"}},
 		},
-		"a pass in a later go test that is no rerun, alone": {
-			job:  "stress",
-			log:  rawFailure + jsonPasses + goTestEventLine(goTestActionPass, widget, ""),
-			want: map[string][]string{"internal/widget." + spins: {"stress"}},
+		"the same test failing in a later step": {log: first + treeStep(fails(spins)), want: spinsOnly},
+		"a package failure without a test in a later step": {
+			log: first + treeStep(fails()),
+			want: map[string][]string{
+				"internal/widget." + spins:            {"stress"},
+				"step-stress-sync-tree-race-repeated": {"stress"},
+			},
 		},
-		"a raw pass in a later go test that is no rerun": {
-			job:  "stress",
-			log:  rawFailure + rawRun + "--- PASS: " + spins + " (0.10s)\nok  \t" + widget + "\t5.000s\n",
-			want: map[string][]string{"internal/widget." + spins: {"stress"}},
+		"one failed iteration of -count": {
+			log:  stressStepLog(t, goTestEventLine(goTestActionFail, widget, spins)+goTestEventLine(goTestActionPass, widget, spins)+fails()),
+			want: spinsOnly,
 		},
-		"a passing classified rerun of a later go test than the failure": {
-			job: nightlyTestE2EJob,
-			log: goTestEventLine(goTestActionFail, e2e, live) + goTestEventLine(goTestActionFail, e2e, shares) +
-				goTestEventLine(goTestActionFail, e2e, "") + bucket + liveFailure + rerunPass,
-			want: map[string][]string{"e2e." + live: {nightlyTestE2EJob}, "e2e." + shares: {nightlyTestE2EJob}},
-		},
-		"a failure after a passing classified rerun": {
-			job:  nightlyTestE2EJob,
-			log:  liveFailure + rerunPass + classified + bucket + liveFailure,
-			want: map[string][]string{"e2e." + live: {nightlyTestE2EJob}},
-		},
-		"two failures of one test, each answered by its own passing classified rerun": {
-			job:  nightlyTestE2EJob,
-			log:  liveFailure + rerunPass + classified + bucket + liveFailure + rerunPass + classified,
-			want: map[string][]string{"job-" + nightlyTestE2EJob: {nightlyTestE2EJob}},
-		},
-		"a classified rerun that fails again": {
-			job:  nightlyTestE2EJob,
-			log:  liveFailure + marker + "=== RUN   " + live + "\n--- FAIL: " + live + " (1.00s)\nFAIL\nFAIL\t" + e2e + "\t1.100s\n",
-			want: map[string][]string{"e2e." + live: {nightlyTestE2EJob}},
-		},
-		"a package failure without a test in a later go test": {
-			job: "stress",
-			log: rawFailure + jsonRun + `{"Action":"output","Package":"` + widget + `","Output":"FAIL\t` + widget + `\t0.500s\n"}` + "\n" +
-				goTestEventLine(goTestActionFail, widget, ""),
-			want: map[string][]string{"internal/widget." + spins: {"stress"}, "job-stress": {"stress"}},
-		},
-		"a -json failure whose result is printed as output too": {
-			job: "stress",
-			log: jsonRun + goTestEventLine(goTestActionFail, widget, spins) +
-				`{"Action":"output","Package":"` + widget + `","Output":"FAIL\t` + widget + `\t0.500s\n"}` + "\n" +
-				goTestEventLine(goTestActionFail, widget, ""),
-			want: map[string][]string{"internal/widget." + spins: {"stress"}},
-		},
+		"go test output without a record": {log: fails(spins), want: map[string][]string{"job-stress": {"stress"}}},
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
 			remote := newClaimRemote(t, checkConclusionFailure)
-			remote.jobs = nightlyRunView(t, map[string]string{tc.job: checkConclusionFailure})
-			logID := strconv.FormatInt(stress, 10)
-			if tc.job == nightlyTestE2EJob {
-				logID = strconv.FormatInt(e2eJob, 10)
-			}
-			remote.jobLogs[logID] = tc.log
+			remote.jobs = nightlyRunView(t, map[string]string{"stress": checkConclusionFailure})
+			remote.jobLogs["13"] = tc.log
 
 			assert.Equal(t, tc.want, nightlyTestFailures(t, remote))
 		})
@@ -1042,26 +990,6 @@ func TestNightlyCheckKeysAFailedReportJob(t *testing.T) {
 
 	assert.Contains(t, out, "  "+nightlyReportJob+": failed\n")
 	assert.Equal(t, []string{nightlyJobKeyPrefix + nightlyReportJob}, remote.claimKeys())
-}
-
-// Validates: R-6.10.23
-//
-// A package that failed without naming a test (a build or setup failure, a
-// TestMain exit, a package timeout with no test running) is a failure of its
-// own: the job is keyed as well as the tests its log names, so that failure
-// can be claimed too.
-func TestNightlyFailureKeysKeyTheJobOfAPackageFailureWithoutATest(t *testing.T) {
-	t.Parallel()
-
-	remote := newClaimRemote(t, checkConclusionFailure)
-	remote.jobs = nightlyRunView(t, map[string]string{"stress": checkConclusionFailure})
-	remote.jobLogs["13"] = "--- FAIL: TestWatchSoak (1.00s)\nFAIL\t" + repoModulePath + "/internal/multisync\t2.000s\n" +
-		"FAIL\t" + repoModulePath + "/internal/sync [build failed]\n"
-
-	assert.Equal(t, map[string][]string{
-		"internal/multisync.TestWatchSoak": {"stress"},
-		"job-stress":                       {"stress"},
-	}, nightlyTestFailures(t, remote))
 }
 
 // Validates: R-6.10.23
@@ -1302,7 +1230,7 @@ func TestNightlyCheckKeysAJobWhoseLogCannotBeRead(t *testing.T) {
 		"stress":          checkConclusionFailure,
 	})
 	remote.jobLogErrs[nightlyTestE2ELog] = slices.Repeat([]error{githubBadGateway()}, githubAttempts)
-	remote.jobLogs["13"] = "--- FAIL: TestWatchSoak (1.00s)\nFAIL\t" + repoModulePath + "/internal/multisync\t2.000s\n"
+	remote.jobLogs["13"] = stressStepLog(t, "--- FAIL: TestWatchSoak (1.00s)\nFAIL\t"+repoModulePath+"/internal/multisync\t2.000s\n")
 
 	out, err := runNightlyCheck(t, remote)
 	require.NoError(t, err)
@@ -1532,9 +1460,10 @@ func TestNightlyCheckFailsOnRedRunWithoutKeys(t *testing.T) {
 
 // Validates: R-6.10.23
 //
-// A job that timed out or that the runner canceled failed the night: its
-// tests, or the job itself when its log names none, are claimed, and the
-// check names how each job ended.
+// A job that timed out or that the runner canceled failed the night: the job
+// itself is claimed, since the step that ran when it was ended left no record,
+// and so are the tests an earlier step of it recorded; the check names how
+// each job ended.
 func TestNightlyCheckCountsTimedOutAndCanceledJobsAsFailures(t *testing.T) {
 	t.Parallel()
 
@@ -1544,15 +1473,16 @@ func TestNightlyCheckCountsTimedOutAndCanceledJobsAsFailures(t *testing.T) {
 		"verify-full (macos-latest)": checkConclusionCancelled,
 		"verify":                     checkConclusionFailure,
 	})
-	remote.jobLogs["13"] = "panic: test timed out after 40m0s\n\trunning tests:\n\t\tTestWatchSoak (39m59s)\n" +
-		"FAIL\t" + repoModulePath + "/internal/multisync\t2400.100s\n"
+	remote.jobLogs["13"] = stressStepLog(t, "panic: test timed out after 40m0s\n\trunning tests:\n\t\tTestWatchSoak (39m59s)\n"+
+		"FAIL\t"+repoModulePath+"/internal/multisync\t2400.100s\n") +
+		goTestEventLine(goTestActionFail, repoModulePath+"/internal/sync", "TestCutShort")
 
 	out, err := runNightlyCheck(t, remote)
 	require.NoError(t, err)
 
 	assert.Contains(t, out, "stress: timed out")
 	assert.Contains(t, out, "verify-full (macos-latest): canceled")
-	assert.Equal(t, []string{"internal/multisync.TestWatchSoak", "job-verify-full--macos-latest"}, remote.claimKeys())
+	assert.Equal(t, []string{"internal/multisync.TestWatchSoak", "job-stress", "job-verify-full--macos-latest"}, remote.claimKeys())
 }
 
 // Validates: R-6.10.23
@@ -1565,14 +1495,14 @@ func TestNightlyCheckKeysOnlyTheTestATimeoutPanicShowsHung(t *testing.T) {
 	t.Parallel()
 
 	remote := newClaimRemote(t, checkConclusionFailure)
-	remote.jobs = nightlyRunView(t, map[string]string{"stress": "timed_out"})
-	remote.jobLogs["13"] = "panic: test timed out after 40m0s\n\trunning tests:\n" +
-		"\t\tTestAlpha_Parallel (12s)\n" +
-		"\t\tTestWatchSoak (39m59s)\n" +
-		"\t\tTestWatchSoak/burst (39m58s)\n" +
-		"\t\tTestZeta_Parallel/sub (3s)\n\n" +
-		"goroutine 7 [running]:\ntesting.(*M).startAlarm.func1()\n" +
-		"FAIL\t" + repoModulePath + "/internal/multisync\t2400.100s\n"
+	remote.jobs = nightlyRunView(t, map[string]string{"stress": checkConclusionFailure})
+	remote.jobLogs["13"] = stressStepLog(t, "panic: test timed out after 40m0s\n\trunning tests:\n"+
+		"\t\tTestAlpha_Parallel (12s)\n"+
+		"\t\tTestWatchSoak (39m59s)\n"+
+		"\t\tTestWatchSoak/burst (39m58s)\n"+
+		"\t\tTestZeta_Parallel/sub (3s)\n\n"+
+		"goroutine 7 [running]:\ntesting.(*M).startAlarm.func1()\n"+
+		"FAIL\t"+repoModulePath+"/internal/multisync\t2400.100s\n")
 
 	_, err := runNightlyCheck(t, remote)
 	require.NoError(t, err)
@@ -1582,50 +1512,21 @@ func TestNightlyCheckKeysOnlyTheTestATimeoutPanicShowsHung(t *testing.T) {
 
 // Validates: R-6.10.23
 //
-// A stress member over its budget of one run prints its budget line, and the
+// A stress member over its budget of one run is in its step's record, and the
 // night keys it as the member's test whatever else failed: with a failed test
-// in the same job's log, both are keyed.
+// in the same step, both are keyed.
 func TestNightlyCheckKeysAStressMemberOverItsBudgetBesideAFailedTest(t *testing.T) {
 	t.Parallel()
 
 	remote := newClaimRemote(t, checkConclusionFailure)
 	remote.jobs = nightlyRunView(t, map[string]string{"stress": checkConclusionFailure})
-	remote.jobLogs["13"] = "--- FAIL: TestWatchSoak (1.00s)\nFAIL\t" + repoModulePath + "/internal/multisync\t2.000s\n" +
-		"2026-11-16T10:00:00.1234567Z " + overBudgetMarker("./internal/multisync", "TestOrchestrator_Drains") +
-		verifyStepFailedPrefix + "stress multisync-race-repeated\n"
+	remote.jobLogs["13"] = stressStepLog(t, "--- FAIL: TestWatchSoak (1.00s)\nFAIL\t"+repoModulePath+"/internal/multisync\t2.000s\n",
+		stressTestKey{pkg: stressMultisyncPackagePath, test: "TestOrchestrator_Drains"})
 
 	_, err := runNightlyCheck(t, remote)
 	require.NoError(t, err)
 
 	assert.Equal(t, []string{"internal/multisync.TestOrchestrator_Drains", "internal/multisync.TestWatchSoak"}, remote.claimKeys())
-}
-
-// Validates: R-6.10.23
-//
-// Only a budget line of the printer's form keys a member: an indented one,
-// one quoted inside a test's output, one whose test is not a top-level test
-// name, and one a -json event carries are none.
-func TestReadOverBudgetMarkerReadsOnlyThePrintersForm(t *testing.T) {
-	t.Parallel()
-
-	member, ok := readOverBudgetMarker(strings.TrimSuffix(overBudgetMarker("./internal/sync", "TestWatch_Loop"), "\n"))
-	require.True(t, ok)
-	assert.Equal(t, goTestFailure{pkg: "./internal/sync", test: "TestWatch_Loop"}, member)
-
-	for _, line := range []string{
-		"  " + overBudgetMarkerPrefix + "./internal/sync TestWatch_Loop",
-		"    sync_test.go:40: " + overBudgetMarkerPrefix + "./internal/sync TestWatch_Loop",
-		overBudgetMarkerPrefix + "./internal/sync TestWatch_Loop/sub",
-		overBudgetMarkerPrefix + "./internal/sync TestWatch_Loop extra",
-		overBudgetMarkerPrefix + "./internal/sync helperNotATest",
-		overBudgetMarkerPrefix + "/fixture-folder TestWatch_Loop",
-		overBudgetMarkerPrefix + "./internal/sync",
-	} {
-		_, ok := readOverBudgetMarker(line)
-		assert.False(t, ok, line)
-	}
-	event := `{"Action":"output","Package":"x","Output":"` + overBudgetMarkerPrefix + `./internal/sync TestWatch_Loop\n"}` + "\n"
-	assert.Empty(t, nightlyOverBudgetKeys(event))
 }
 
 // Validates: R-6.10.23

@@ -291,7 +291,7 @@ func TestNightlyFailureKeysKeyATimedOutSeedByItsSubtestName(t *testing.T) {
 
 			remote := newClaimRemote(t, checkConclusionFailure)
 			remote.jobs = nightlyRunView(t, map[string]string{nightlySeedsJob: checkConclusionFailure})
-			remote.jobLogs[nightlyTestSeedsLog] = seedDeadlineLog(tc.replay)
+			remote.jobLogs[nightlyTestSeedsLog] = failedStepLog(t, VerifySeeds, seedsStepName, seedDeadlineLog(tc.replay))
 			assert.Equal(t, tc.want, nightlyTestFailures(t, remote))
 		})
 	}

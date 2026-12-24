@@ -324,7 +324,7 @@ func runStress(
 // verifies nothing either. Once go test exits, the step reads the captured
 // events once for each test's runs: it prints and records the slowest, and a
 // step with a budget for one member's run fails for each member that took
-// longer, beside any test failure. The summary names each failed test.
+// longer, beside any test failure.
 func runStressCommand(
 	ctx context.Context,
 	runner commandRunner,
@@ -344,18 +344,12 @@ func runStressCommand(
 		stepErr = errors.Join(stepErr, fmt.Errorf("write %s output: %w", command.stepName, flushErr))
 	}
 
-	outcome := stepOutcome{failedTests: parseGoTestLog(output).failedTopLevelTests()}
+	outcome := stepOutcome{}
 	timings := summarizeStressSlowTests(output)
 	if command.memberRunBudget > 0 {
 		over, budgetErr := stressMembersOverRunBudget(command.stepName, timings, command.memberRunBudget)
 		stepErr = errors.Join(stepErr, budgetErr)
-		// One budget line per member over its budget, so the nightly keys
-		// each such member even when its job also names a failed test.
-		for _, member := range over {
-			if writeErr := writeStatus(stderr, overBudgetMarker(normalizeFailedGoTestPackage(member.pkg), member.test)); writeErr != nil {
-				stepErr = errors.Join(stepErr, fmt.Errorf("write %s budget line: %w", command.stepName, writeErr))
-			}
-		}
+		outcome.overBudget = over
 	}
 
 	outcome.slowTests = timings[:min(len(timings), stressSlowTestLimit)]
