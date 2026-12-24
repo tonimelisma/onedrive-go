@@ -3,7 +3,6 @@ package sync
 import (
 	"testing"
 
-	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncdecide"
@@ -55,7 +54,7 @@ func TestCheckStep_RefusesWhatNoOperationCarriesOut(t *testing.T) {
 	} {
 		err := steps.checkStep(&step)
 		require.ErrorIs(t, err, errUnknownStep, name)
-		assert.ErrorContains(t, err, "new.txt", name)
+		require.ErrorContains(t, err, "new.txt", name)
 	}
 	for _, kind := range []syncdecide.StepKind{syncdecide.Make, syncdecide.Move, syncdecide.SetAside, syncdecide.Write, syncdecide.Delete} {
 		for _, side := range []syncdecide.Side{syncdecide.Here, syncdecide.OneDrive} {
