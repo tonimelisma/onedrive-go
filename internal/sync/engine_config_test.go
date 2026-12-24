@@ -361,7 +361,7 @@ func TestEngine_StoreAndExecutorTellTheEngineClocksTime(t *testing.T) {
 
 	// The store dates what it records by the engine clock: a create intent
 	// recorded now carries the manual clock's time.
-	require.NoError(t, eng.baseline.RecordPendingCreateIntent(t.Context(), &syncdomain.PendingCreate{
+	require.NoError(t, recordCreate(t.Context(), eng.baseline, &syncdomain.PendingCreate{
 		Path: "clock.txt", ParentID: "root",
 	}))
 	intent, found, err := pendingCreateAt(t.Context(), eng.baseline, "clock.txt")

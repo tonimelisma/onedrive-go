@@ -31,3 +31,16 @@ func pendingCreateAt(
 
 	return pending, found, err
 }
+
+// recordCreate leaves the record of a create on OneDrive that a run did not
+// see end, with the item's ID when its answer came. The file was here then.
+func recordCreate(ctx context.Context, store *syncstore.SyncStore, pending *syncdomain.PendingCreate) error {
+	switch {
+	case store.ByItem():
+		return store.SeedCreateForTest(ctx, pending)
+	case pending.ItemID == "":
+		return store.RecordPendingCreateIntent(ctx, pending)
+	default:
+		return store.RecordPendingCreate(ctx, pending)
+	}
+}

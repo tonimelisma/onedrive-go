@@ -228,19 +228,11 @@ func (s *SyncStore) CheckCacheConsistencyForTest(ctx context.Context) error {
 // SeedItemForTest makes both sides hold what outcome says they agreed on, in a
 // store by item; the folders above it must be seeded before.
 func (s *SyncStore) SeedItemForTest(ctx context.Context, outcome *syncdomain.BaselineMutation) error {
-	var known syncdecide.Known
-	parent, dir := syncdecide.Root, slashpath.Dir(outcome.Path)
-	if err := s.db.QueryRowContext(ctx, `SELECT COALESCE(MAX(key), 0) + 1 FROM items`).Scan(&known.NextKey); err != nil {
-		return fmt.Errorf("numbering a seeded item: %w", err)
+	key, place, err := s.seedPlace(ctx, outcome.Path)
+	if err != nil {
+		return err
 	}
-	if dir != "." {
-		if err := s.db.QueryRowContext(ctx,
-			`SELECT i.key FROM items i JOIN baseline b ON b.item_id = i.r_id WHERE b.path = ?`, dir).Scan(&parent); err != nil {
-			return fmt.Errorf("finding the folder of seeded %s: %w", outcome.Path, err)
-		}
-	}
-	place := syncdecide.Place{Parent: parent, Name: slashpath.Base(outcome.Path)}
-	item := syncdecide.Item{Key: known.NextKey, Type: outcome.ItemType}
+	item := syncdecide.Item{Key: key, Type: outcome.ItemType}
 	if item.Type == syncdomain.ItemTypeFile {
 		item.Sides[syncdecide.Here].Version, item.Sides[syncdecide.OneDrive].Version = 1, 1
 	}
@@ -258,6 +250,40 @@ func (s *SyncStore) SeedItemForTest(ctx context.Context, outcome *syncdomain.Bas
 		SizeUnknown: !outcome.RemoteSizeKnown, ModTime: outcome.RemoteMtime,
 	}
 	defer s.forgetCachedBaseline()
+
+	return saveItemTx(ctx, s.db, &item)
+}
+
+// seedPlace is a free key and the place of path among the seeded items.
+func (s *SyncStore) seedPlace(ctx context.Context, path string) (key syncdecide.Key, place syncdecide.Place, err error) {
+	place = syncdecide.Place{Parent: syncdecide.Root, Name: slashpath.Base(path)}
+	if err := s.db.QueryRowContext(ctx, `SELECT COALESCE(MAX(key), 0) + 1 FROM items`).Scan(&key); err != nil {
+		return key, place, fmt.Errorf("numbering a seeded item: %w", err)
+	}
+	if dir := slashpath.Dir(path); dir != "." {
+		if err := s.db.QueryRowContext(ctx,
+			`SELECT i.key FROM items i JOIN baseline b ON b.item_id = i.r_id WHERE b.path = ?`, dir).Scan(&place.Parent); err != nil {
+			return key, place, fmt.Errorf("finding the folder of seeded %s: %w", path, err)
+		}
+	}
+
+	return key, place, nil
+}
+
+// SeedCreateForTest leaves the note of a create on OneDrive of a file that was
+// here, for a store by item.
+func (s *SyncStore) SeedCreateForTest(ctx context.Context, pending *syncdomain.PendingCreate) error {
+	key, place, err := s.seedPlace(ctx, pending.Path)
+	if err != nil {
+		return err
+	}
+	item := syncdecide.Item{Key: key, Type: syncdomain.ItemTypeFile}
+	here := &item.Sides[syncdecide.Here]
+	here.Presence, here.Place, here.Version = syncdecide.Has, place, 1
+	item.Sides[syncdecide.OneDrive].Begun = &syncdecide.Begun{
+		Kind: syncdecide.Make, To: place, Version: 1, Facts: syncdecide.Facts{ID: pending.ItemID},
+		At: syncdomain.StoredTimeNano(s.nowFunc()),
+	}
 
 	return saveItemTx(ctx, s.db, &item)
 }

@@ -38,10 +38,10 @@ func TestPrunePendingCreates_DropsTheRecordOfAnItemAtAPathTheScanDoesNotVisit(t 
 
 	store := syncstoretest.NewTestStore(t)
 	ctx := t.Context()
-	require.NoError(t, store.RecordPendingCreate(ctx, &syncdomain.PendingCreate{
+	require.NoError(t, recordCreate(ctx, store, &syncdomain.PendingCreate{
 		ItemID: testPlaceholderID, Path: "hidden.txt", ParentID: syncexec.GraphRootID,
 	}))
-	require.NoError(t, store.RecordPendingCreateIntent(ctx, &syncdomain.PendingCreate{
+	require.NoError(t, recordCreate(ctx, store, &syncdomain.PendingCreate{
 		Path: "hidden-intent.txt", ParentID: syncexec.GraphRootID,
 	}))
 	require.NoError(t, store.ReplaceLocalStateForTest(ctx, nil))
@@ -106,7 +106,7 @@ func TestCommitObservation_AdoptedPlaceholderRenamedOntoARecordedPathLeavesNoRec
 	store := syncstoretest.NewTestStore(t)
 	driveID := driveid.New(syncfixture.TestDriveID)
 	placeholder := adoptTestPlaceholder(t, store)
-	require.NoError(t, store.RecordPendingCreateIntent(t.Context(), &syncdomain.PendingCreate{
+	require.NoError(t, recordCreate(t.Context(), store, &syncdomain.PendingCreate{
 		Path: renamedPath, ParentID: syncexec.GraphRootID,
 	}))
 
@@ -141,7 +141,7 @@ func TestCommitObservation_APlaceholderTakingAFreedPathEndsTheRecordOfTheItemTha
 	require.NoError(t, err)
 	require.True(t, followed, "the record followed the renamed item")
 
-	require.NoError(t, store.RecordPendingCreate(t.Context(), &syncdomain.PendingCreate{
+	require.NoError(t, recordCreate(t.Context(), store, &syncdomain.PendingCreate{
 		ItemID: "new-placeholder", Path: "doc.txt", ParentID: syncexec.GraphRootID,
 	}))
 	require.NoError(t, store.CommitObservation(t.Context(), []syncdomain.ObservedItem{{
@@ -212,7 +212,7 @@ func TestCommitMutation_MoveOutcomeTakesTheRecordOfItsItemAlong(t *testing.T) {
 		const displacedID, displacedETag = "displaced", `"d,1"`
 		store := syncstoretest.NewTestStore(t)
 		adoptTestPlaceholder(t, store)
-		require.NoError(t, store.RecordPendingCreate(t.Context(), &syncdomain.PendingCreate{
+		require.NoError(t, recordCreate(t.Context(), store, &syncdomain.PendingCreate{
 			ItemID: displacedID, Path: renamedPath, ParentID: syncexec.GraphRootID,
 		}))
 		require.NoError(t, store.CommitObservation(t.Context(), []syncdomain.ObservedItem{{
@@ -270,10 +270,10 @@ func newStoreWithDocsFolderMovedToPapers(t *testing.T, intentPath string) *syncs
 	_, err := syncstoretest.RawDB(t, store).ExecContext(t.Context(), `INSERT INTO baseline (item_id, path, parent_id, item_type, etag)
 		VALUES ('folder-docs', 'docs', 'root', 'folder', '"f,1"')`)
 	require.NoError(t, err)
-	require.NoError(t, store.RecordPendingCreate(t.Context(), &syncdomain.PendingCreate{
+	require.NoError(t, recordCreate(t.Context(), store, &syncdomain.PendingCreate{
 		ItemID: testPlaceholderID, Path: "docs/doc.txt", ParentID: "folder-docs",
 	}))
-	require.NoError(t, store.RecordPendingCreateIntent(t.Context(), &syncdomain.PendingCreate{
+	require.NoError(t, recordCreate(t.Context(), store, &syncdomain.PendingCreate{
 		Path: intentPath, ParentID: "folder-docs",
 	}))
 	require.NoError(t, store.CommitMutation(t.Context(), &syncdomain.BaselineMutation{

@@ -1579,7 +1579,7 @@ func TestRunOnce_AFileMadeOnOneDriveInAFolderWhoseMoveWaitsIsDownloadedOnceItMov
 	assert.Empty(t, remote.folderCreates)
 	assert.NotContains(t, harnessLocalTree(t, syncRoot), "x/f/g.txt", "g.txt waits with f's move")
 
-	remote.deleteAt(t, "X2")
+	remote.deleteBlockerAt(t, "X2")
 	runs, superseded := runScenarioUntilDone(t, eng)
 	assert.Equal(t, 1, runs, "one sync finishes it once X2 is gone")
 	assert.LessOrEqual(t, superseded, 1, "at most the download, planned again")
@@ -1631,7 +1631,7 @@ func TestRunOnce_AFileMovedOnOneDriveIntoAFolderWhoseMoveWaitsIsMovedHereOnce(t 
 	assert.Equal(t, "z\n", here["z.txt"], "z.txt stays here while its move waits")
 	assert.NotContains(t, here, "x/P/pf.txt", "no second copy of z.txt")
 
-	remote.deleteAt(t, "X2")
+	remote.deleteBlockerAt(t, "X2")
 	runs, superseded := runScenarioUntilDone(t, eng)
 	assert.Equal(t, 1, runs, "one sync finishes it once X2 is gone")
 	assert.Zero(t, superseded)
@@ -2064,7 +2064,7 @@ func TestRunOnce_AFileOneDriveMadeInAFolderWhoseMoveWaitsIsDownloadedWithoutACon
 		}
 	}
 
-	remote.deleteAt(t, "X2")
+	remote.deleteBlockerAt(t, "X2")
 	_, superseded := runScenarioUntilDone(t, eng)
 	assert.Zero(t, superseded)
 	want := map[string]string{
@@ -2107,7 +2107,7 @@ func runHeldMoveOutOfADeletedFolder(t *testing.T, tc *heldMoveOutOfADeletedFolde
 	assert.Empty(t, remote.moves)
 	assert.Empty(t, remote.folderCreates)
 
-	remote.deleteAt(t, tc.collision)
+	remote.deleteBlockerAt(t, tc.collision)
 	runs, superseded := runScenarioUntilDone(t, eng)
 	assert.Equal(t, 1, runs, "one sync finishes it once %s is gone", tc.collision)
 	assert.Zero(t, superseded)
@@ -2207,7 +2207,7 @@ func TestRunOnce_AFolderRenamedHereIsRenamedOnOneDriveWhileAMoveOutOfAFolderDele
 		assert.Equal(t, []string{"a1\n"}, remote.recycled, "sync %d recycles only a1.txt's old copy", sync)
 	}
 
-	remote.deleteAt(t, "X2")
+	remote.deleteBlockerAt(t, "X2")
 	runs, superseded := runScenarioUntilDone(t, eng)
 	assert.Equal(t, 1, runs, "one sync finishes it once X2 is gone")
 	assert.Zero(t, superseded)
@@ -2352,7 +2352,7 @@ func TestRunOnce_AFileRenamedHereOntoAPathAWaitingMoveLeavesStaysOnOneDriveUntil
 			assert.Empty(t, remote.folderCreates)
 			assert.Zero(t, remote.uploads)
 
-			remote.deleteAt(t, "X2")
+			remote.deleteBlockerAt(t, "X2")
 			runs, superseded := runScenarioUntilDone(t, eng)
 			assert.Equal(t, 1, runs, "one sync finishes it once X2 is gone")
 			assert.Zero(t, superseded)
@@ -2396,7 +2396,7 @@ func TestRunOnce_AFileRenamedHereOntoAPathAWaitingMoveLeavesStaysOnOneDriveWhile
 			runScenarioPass(t, eng)
 			assertOneDriveHolds(t, remote, "z\n", "while the collision lasts")
 
-			remote.deleteAt(t, "X2")
+			remote.deleteBlockerAt(t, "X2")
 			dropping := countDeletesDropping(remote, "z\n")
 			var creates atomic.Int32
 			remote.mu.Lock()

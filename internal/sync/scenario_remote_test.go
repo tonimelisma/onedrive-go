@@ -440,6 +440,20 @@ func (r *moveScenarioRemote) deleteAt(t *testing.T, remotePath string) {
 	r.remove(item.ID)
 }
 
+// deleteBlockerAt deletes the empty folder in the way of a move. Decided by
+// item it has given way by then and the moved folder has the name, so there is
+// nothing to delete.
+func (r *moveScenarioRemote) deleteBlockerAt(t *testing.T, remotePath string) {
+	t.Helper()
+	r.mu.Lock()
+	item, ok := r.itemAt(remotePath)
+	r.mu.Unlock()
+	if byItemInTests(t) && (!ok || r.pathOf(item.ID) != remotePath) {
+		return
+	}
+	r.deleteAt(t, remotePath)
+}
+
 func (r *moveScenarioRemote) moveAt(t *testing.T, fromPath, toPath string) {
 	t.Helper()
 	r.mu.Lock()

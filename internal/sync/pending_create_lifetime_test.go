@@ -217,7 +217,7 @@ func TestRunOnce_AdoptedPlaceholderWithAnEmptyLocalFileLosesItsRecord(t *testing
 	// A zero-byte file's create landed and its answer was lost: OneDrive
 	// holds the empty file and only the intent names its path.
 	require.NoError(t, os.WriteFile(filepath.Join(h.syncRoot, "empty.txt"), nil, 0o600))
-	require.NoError(t, h.eng.baseline.RecordPendingCreateIntent(t.Context(), &syncdomain.PendingCreate{
+	require.NoError(t, recordCreate(t.Context(), h.eng.baseline, &syncdomain.PendingCreate{
 		Path: "empty.txt", ParentID: "root",
 	}))
 	remote.mu.Lock()
@@ -528,10 +528,10 @@ func TestCommitObservation_UnknownSizeOfAPendingItemIsNotAdopted(t *testing.T) {
 			driveID := driveid.New(syncfixture.TestDriveID)
 			pending := &syncdomain.PendingCreate{Path: "doc.txt", ParentID: syncexec.GraphRootID}
 			if tc.intentOnly {
-				require.NoError(t, store.RecordPendingCreateIntent(t.Context(), pending))
+				require.NoError(t, recordCreate(t.Context(), store, pending))
 			} else {
 				pending.ItemID = testPlaceholderID
-				require.NoError(t, store.RecordPendingCreate(t.Context(), pending))
+				require.NoError(t, recordCreate(t.Context(), store, pending))
 			}
 			observed := syncdomain.ObservedItem{
 				DriveID: driveID, ItemID: testPlaceholderID, ParentID: syncexec.GraphRootID, Path: "doc.txt", ItemType: syncdomain.ItemTypeFile,
@@ -607,7 +607,7 @@ func TestCommitObservation_PlaceholderMovedBeforeItWasAdoptedLosesItsRecord(t *t
 
 	store := syncstoretest.NewTestStore(t)
 	driveID := driveid.New(syncfixture.TestDriveID)
-	require.NoError(t, store.RecordPendingCreate(t.Context(), &syncdomain.PendingCreate{
+	require.NoError(t, recordCreate(t.Context(), store, &syncdomain.PendingCreate{
 		ItemID: testPlaceholderID, Path: "doc.txt", ParentID: syncexec.GraphRootID,
 	}))
 
@@ -919,7 +919,7 @@ func newPollWatchTest(t *testing.T) *pollWatchTest {
 	rt.resources.dirtyBuf = syncobserve.NewDirtyBufferForTest(eng.logger)
 	bl, err := eng.baseline.Load(t.Context())
 	require.NoError(t, err)
-	require.NoError(t, eng.baseline.RecordPendingCreateIntent(t.Context(), &syncdomain.PendingCreate{
+	require.NoError(t, recordCreate(t.Context(), eng.baseline, &syncdomain.PendingCreate{
 		Path: "doc.txt", ParentID: "root",
 	}))
 
@@ -990,7 +990,7 @@ func TestWatch_FreshIntentOfAGoneFileIsDroppedAfterTheNextRemotePoll(t *testing.
 			t.Parallel()
 
 			w := newPollWatchTest(t)
-			require.NoError(t, w.eng.baseline.RecordPendingCreateIntent(t.Context(), &syncdomain.PendingCreate{
+			require.NoError(t, recordCreate(t.Context(), w.eng.baseline, &syncdomain.PendingCreate{
 				Path: "elsewhere.txt", ParentID: "root",
 			}))
 			endedAt := failTestCreate(t, w.rt, w.bl, w.clock, dispatchTestCreate(t, w.rt, 1))
@@ -1175,7 +1175,7 @@ func newMountRootWatchTest(t *testing.T, withEvents bool) *mountRootWatchTest {
 	rt.resources.dirtyBuf = syncobserve.NewDirtyBufferForTest(eng.logger)
 	bl, err := eng.baseline.Load(t.Context())
 	require.NoError(t, err)
-	require.NoError(t, eng.baseline.RecordPendingCreateIntent(t.Context(), &syncdomain.PendingCreate{
+	require.NoError(t, recordCreate(t.Context(), eng.baseline, &syncdomain.PendingCreate{
 		Path: "doc.txt", ParentID: mountRoot,
 	}))
 
