@@ -88,6 +88,9 @@ type SyncStore struct {
 	contentDriveMu       stdsync.RWMutex
 	cachedContentDriveID driveid.ID
 
+	// stepWrites are the writes of steps that wait for a transaction.
+	stepWrites stepWrites
+
 	// closed is set by the first Close; a later Close does nothing.
 	closed atomic.Bool
 }
@@ -218,6 +221,8 @@ func openSyncStoreWithHooks(
 		logger:  logger,
 		nowFunc: now,
 		hooks:   hooks,
+
+		stepWrites: stepWrites{prepared: map[string]*sql.Stmt{}},
 	}
 	if hooks.OnOpen != nil {
 		hooks.OnOpen(store, db)

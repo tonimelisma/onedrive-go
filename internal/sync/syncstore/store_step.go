@@ -90,67 +90,56 @@ func (s *SyncStore) PutItem(ctx context.Context, item *syncdecide.Item) error {
 }
 
 // saveNote writes the note alone: every step has one, a download two.
-func (s *SyncStore) saveNote(ctx context.Context, step *syncdecide.Step, note *syncdecide.Begun) (err error) {
+func (s *SyncStore) saveNote(ctx context.Context, step *syncdecide.Step, note *syncdecide.Begun) error {
 	begun, err := begunColumn(note)
 	if err != nil {
 		return err
 	}
-	tx, err := beginPerfTx(ctx, s.db)
-	if err != nil {
-		return fmt.Errorf("syncstore: beginning to note a step: %w", err)
-	}
-	defer func() { err = finalizeTxRollback(err, tx, "syncstore: rollback the note of a step") }()
 	query := `UPDATE items SET r_begun = ? WHERE key = ?`
 	if step.Side == syncdecide.Here {
 		query = `UPDATE items SET l_begun = ? WHERE key = ?`
 	}
-	result, err := tx.ExecContext(ctx, query, begun, step.Item)
-	if err != nil {
-		return fmt.Errorf("syncstore: noting a step of item %d: %w", step.Item, err)
-	}
-	changed, err := result.RowsAffected()
-	if err != nil {
-		return fmt.Errorf("syncstore: noting a step of item %d: %w", step.Item, err)
-	}
-	if changed == 0 {
-		return fmt.Errorf("syncstore: noting a step: item %d is gone: %w", step.Item, sql.ErrNoRows)
-	}
-	if err = tx.Commit(); err != nil {
-		return fmt.Errorf("syncstore: committing the note of a step: %w", err)
-	}
 
-	return nil
+	return s.shareTx(&stepWrite{ctx: ctx, write: func(ctx context.Context, tx sqlTxRunner) error {
+		result, err := tx.ExecContext(ctx, query, begun, step.Item)
+		if err != nil {
+			return fmt.Errorf("syncstore: noting a step of item %d: %w", step.Item, err)
+		}
+		changed, err := result.RowsAffected()
+		if err != nil {
+			return fmt.Errorf("syncstore: noting a step of item %d: %w", step.Item, err)
+		}
+		if changed == 0 {
+			return fmt.Errorf("syncstore: noting a step: item %d is gone: %w", step.Item, sql.ErrNoRows)
+		}
+
+		return nil
+	}})
 }
 
 // CommitStep records what a step left: on the item, and in what was last seen
 // of the side it changed, so that the next look finds the two agreeing.
-func (s *SyncStore) CommitStep(ctx context.Context, c *StepCommit) (err error) {
-	tx, err := beginPerfTx(ctx, s.db)
-	if err != nil {
-		return fmt.Errorf("syncstore: beginning to record a step: %w", err)
-	}
-	defer func() { err = finalizeTxRollback(err, tx, "syncstore: rollback a step") }()
-	item, err := itemTx(ctx, tx, c.Step.Item)
-	if err == nil {
-		err = c.namesItsItem(&item)
-	}
-	if err != nil {
-		return err
-	}
-	if c.Kept {
-		err = keepFolderTx(ctx, tx, &item)
-	} else {
-		err = s.commitStepTx(ctx, tx, c, &item)
-	}
-	if err != nil {
-		return err
-	}
-	err = s.reachCrashPoint(syncdomain.CrashPointCommitOutcome)
+func (s *SyncStore) CommitStep(ctx context.Context, c *StepCommit) error {
+	err := s.shareTx(&stepWrite{
+		ctx: ctx,
+		write: func(ctx context.Context, tx sqlTxRunner) error {
+			item, err := itemTx(ctx, tx, c.Step.Item)
+			if err != nil {
+				return err
+			}
+			if err := c.namesItsItem(&item); err != nil {
+				return err
+			}
+			if c.Kept {
+				return keepFolderTx(ctx, tx, &item)
+			}
+
+			return s.commitStepTx(ctx, tx, c, &item)
+		},
+		crash: func() error { return s.reachCrashPoint(syncdomain.CrashPointCommitOutcome) },
+	})
 	if err != nil {
 		return err
-	}
-	if err = tx.Commit(); err != nil {
-		return fmt.Errorf("syncstore: committing a step: %w", err)
 	}
 	s.forgetCachedBaseline()
 	message := "step recorded"
