@@ -90,7 +90,8 @@ measurements and analyses behind these rules are dated records in [research/](in
 - The engine model is not fully deterministic.
 - Behavior tested only locally, not live.
 - Slow tests nobody has profiled.
-- The R-6.1.1 memory target is not met: a quiet sync of 100,000 files peaks at 536 to 579 MB on
-  Linux, against 100 MB.
+- The R-6.1.1 memory target of 100 MB is not met: on Linux a quiet sync of 100,000 files peaks at
+  169 to 178 MB and a first one at 235 MB. No test holds a bound
+  ([sync-decision.md](design/sync-decision.md), A Part of the Drive).
 - Adaptive throttling and a per-drive rate cap, not adopted.
 - Two data-safety invariants pinned thinly.

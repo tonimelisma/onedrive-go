@@ -320,6 +320,12 @@ counts are part of the contract. Every decision in the model is also made from
 such a part and must be the same
 (`TestDecide_APartOfTheDriveNeedsItsSurroundings`).
 
+This does not meet R-6.1.1 (100 MB). Peak resident memory at 100,000 files, in
+MB of 10^6 bytes, each phase of `TestScale_EnginePhase` in a process of its own
+on Linux, 2026-12-24: a quiet sync 169, 174 and 178, a first sync 235, an idle
+watch of 30 seconds 169, a sync after one local delete 171. `devtool bench`
+measures the first three; no test fails when they grow.
+
 ## Deleted Content That Comes Back
 
 Sync brings back, or keeps twice, something the user removed on one side only
