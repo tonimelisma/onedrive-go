@@ -1262,6 +1262,8 @@ asks for a part of it.
   surroundings `Known` asks for and a count of what it left out. Paths the
   filter hides, paths whose truth is unavailable and the folders of other
   engines become entries that are left alone, also where no row shows them.
+  Two items at one name are looked for in what was read; direct answers are
+  laid over the listing first.
   What comes back grows with the changes, not with the drive, except on a
   first sync, where everything is a change.
 - **A step** (`store_step.go`). `NoteStep` writes a step down before it runs;

@@ -82,6 +82,14 @@ func TestSyncHistories_EndAsTheirFixesPromised(t *testing.T) {
 		t.Run(h.Name, func(t *testing.T) {
 			t.Parallel()
 
+			if byItemInTests(t) {
+				h = historyByItem(h)
+				if strings.Contains(strings.Join(h.Steps, "\n"), historyUnrecorded) {
+					playUnrecorded(t, h)
+
+					return
+				}
+			}
 			first := playHistory(t, h, noRefusal)
 			outcomes[i].Results = append(outcomes[i].Results, first.result)
 			if !h.RefuseEachCreate {
@@ -122,6 +130,7 @@ const (
 	historyMove       = "mv"
 	historyMakeFolder = "mkdir"
 	historyRemove     = "rm"
+	historyLink       = "ln"
 	historyPut        = "put"
 )
 
@@ -140,6 +149,9 @@ type historyPlay struct {
 	shim   *synctest.IdentityShim
 	result *historyResult
 	keep   []string
+	// refusal is which create OneDrive refuses; diesAfter is after which
+	// change here the sync dies whose record is lost.
+	refusal, diesAfter int
 	// items is the OneDrive item each path held at the start, or when a sync
 	// step first saw it.
 	items map[string]string
@@ -152,6 +164,7 @@ type historyPlay struct {
 	// started says the steps are done, so what Keep names must be somewhere.
 	started bool
 	crash   *crashCapture
+	died    bool
 	// idle counts the last syncs that changed nothing.
 	idle int
 
@@ -167,8 +180,21 @@ type historyPlay struct {
 func playHistory(t *testing.T, h *syncfixture.SyncHistory, refusal int) *historyPlay {
 	t.Helper()
 
-	p := newHistoryPlay(t, h, refusal)
-	for _, step := range h.Steps {
+	return newHistoryPlay(t, h, refusal).play()
+}
+
+func (p *historyPlay) play() *historyPlay {
+	t, h := p.t, p.h
+	t.Helper()
+
+	for i, step := range h.Steps {
+		if byItemInTests(p.t) && i+1 < len(h.Steps) && strings.HasPrefix(h.Steps[i+1], historyUnrecorded) {
+			if strings.HasPrefix(step, "here: ") {
+				p.linkDuringSync(step)
+
+				continue
+			}
+		}
 		p.step(step)
 	}
 	p.started = true
@@ -179,8 +205,8 @@ func playHistory(t *testing.T, h *syncfixture.SyncHistory, refusal int) *history
 	} else {
 		p.check()
 	}
-	if refusal != noRefusal && refusal < len(p.creates) {
-		p.result.Refused = p.creates[refusal]
+	if p.refusal != noRefusal && p.refusal < len(p.creates) {
+		p.result.Refused = p.creates[p.refusal]
 	}
 	for _, kind := range slices.Sorted(maps.Keys(p.result.Failures)) {
 		assert.Fail(t, kind, "%s\nrefused: %q\nsteps:\n  %s\nstate:%s",
@@ -195,7 +221,7 @@ func newHistoryPlay(t *testing.T, h *syncfixture.SyncHistory, refusal int) *hist
 
 	remote := newMoveScenarioRemote(driveid.New(syncfixture.EngineTestDriveID))
 	p := &historyPlay{
-		t: t, h: h, result: &historyResult{Failures: map[string]string{}},
+		t: t, h: h, refusal: refusal, result: &historyResult{Failures: map[string]string{}},
 		items: map[string]string{}, inodes: map[string]uint64{}, keep: slices.Clone(h.Keep),
 	}
 	for _, content := range syncfixture.SyncHistoryTree(h.Want) {
@@ -284,6 +310,11 @@ func refusedCreate() error {
 func (p *historyPlay) step(step string) {
 	p.t.Helper()
 
+	if byItemInTests(p.t) && strings.HasPrefix(step, historyUnrecorded) {
+		p.armCrashHere()
+
+		return
+	}
 	switch step {
 	case "sync":
 		p.syncOnce()
@@ -333,7 +364,7 @@ func (p *historyPlay) editHere(words []string, content string) {
 	switch words[0] {
 	case historyMove:
 		require.NoError(p.t, os.Rename(at, p.here(words[2])))
-	case "ln":
+	case historyLink:
 		require.NoError(p.t, os.Link(at, p.here(words[2])))
 	case historyMakeFolder:
 		require.NoError(p.t, os.Mkdir(at, 0o750))
@@ -409,7 +440,13 @@ func (p *historyPlay) fault(words []string, content string) {
 		at := p.here(words[1])
 		p.saved.Store(&content)
 		eng.armExecCrash(func(point string) error {
-			if point != syncdomain.CrashPointLocalMoveDestinationRemoved || p.saved.Swap(nil) == nil {
+			// By item, the old file is deleted in a step of its own.
+			gap := point == syncdomain.CrashPointLocalMoveDestinationRemoved
+			if byItemInTests(p.t) {
+				_, err := os.Lstat(at)
+				gap = errors.Is(err, os.ErrNotExist)
+			}
+			if !gap || p.saved.Swap(nil) == nil {
 				return nil
 			}
 
@@ -441,6 +478,10 @@ func (p *historyPlay) crashNow() {
 	p.crash = nil
 	_, err := p.sync.eng.RunOnce(p.t.Context(), syncdomain.SyncBidirectional, RunOptions{})
 	require.NoError(p.t, err)
+	if capture.anyOf != nil && !capture.captured {
+		return // the sync ended before it came to the change to die after
+	}
+	p.died = true
 	recovered := capture.reopen(p.t)
 	recovered.remote.afterDelete = func(live map[string]string) { p.requireKept(live, "after a delete on OneDrive") }
 	p.sync = recovered
@@ -635,6 +676,11 @@ func (p *historyPlay) checkItem(pair string, same bool) {
 	from, to = strings.TrimSuffix(from, "/"), strings.TrimSuffix(to, "/")
 	id, known := p.items[from]
 	require.True(p.t, known, "%s was never synced", from)
+	for entry := range p.sync.remote.tree() { // as plainHistoryTree spells it
+		if historyConflictTime.ReplaceAllString(entry, ".conflict-*") == to {
+			to = entry
+		}
+	}
 	item, there := p.sync.remote.itemAt(to)
 	if !there {
 		p.failf(historyItem, "nothing is at %s", to)

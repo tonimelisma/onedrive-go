@@ -51,9 +51,12 @@ type keptLocalFolderRow struct {
 func (s *SyncStore) CreateScratchPlanningStore(
 	ctx context.Context,
 ) (_ *SyncStore, cleanup func(context.Context) error, err error) {
-	seed, err := s.readScratchPlanningSeed(ctx)
-	if err != nil {
-		return nil, nil, err
+	var seed scratchPlanningSeed
+	if !s.ByItem() {
+		seed, err = s.readScratchPlanningSeed(ctx)
+		if err != nil {
+			return nil, nil, err
+		}
 	}
 
 	scratchDir, err := os.MkdirTemp("", "onedrive-go-dry-run-*")
@@ -62,7 +65,7 @@ func (s *SyncStore) CreateScratchPlanningStore(
 	}
 
 	scratchPath := filepath.Join(scratchDir, "scratch.db")
-	scratch, err := NewSyncStore(ctx, scratchPath, s.logger)
+	scratch, err := s.openScratch(ctx, scratchPath)
 	if err != nil {
 		if removeErr := localpath.RemoveAll(scratchDir); removeErr != nil {
 			err = errors.Join(err, fmt.Errorf("remove scratch planning directory: %w", removeErr))
@@ -89,6 +92,9 @@ func (s *SyncStore) CreateScratchPlanningStore(
 		}
 	}
 
+	if s.ByItem() {
+		return scratch, cleanup, nil
+	}
 	if err := scratch.applyScratchPlanningSeed(ctx, seed); err != nil {
 		// The cleanup only closes the scratch store, whose close runs its
 		// checkpoint detached under its own bound, and removes a temp folder.
@@ -110,6 +116,19 @@ func (s *SyncStore) CreateScratchPlanningStore(
 	)
 
 	return scratch, cleanup, nil
+}
+
+// openScratch opens the scratch store: an empty one to seed, or a copy of a
+// store by item, whose rows name one another.
+func (s *SyncStore) openScratch(ctx context.Context, path string) (*SyncStore, error) {
+	if !s.ByItem() {
+		return NewSyncStore(ctx, path, s.logger)
+	}
+	if _, err := s.db.ExecContext(ctx, `VACUUM INTO ?`, path); err != nil {
+		return nil, fmt.Errorf("syncstore: copying the store: %w", err)
+	}
+
+	return openSyncStoreWithHooks(ctx, path, s.logger, false, s.nowFunc, Hooks{Items: true, SkipFsync: true})
 }
 
 func (s *SyncStore) readScratchPlanningSeed(ctx context.Context) (seed scratchPlanningSeed, err error) {

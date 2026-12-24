@@ -5,6 +5,7 @@ import (
 	"fmt"
 	slashpath "path"
 
+	"github.com/tonimelisma/onedrive-go/internal/namekey"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncdecide"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 )
@@ -63,10 +64,12 @@ func (s *SyncStore) applyObservationToTreeTx(ctx context.Context, tx sqlTxRunner
 	return nil
 }
 
+// upsertRemoteTreeTx records where an item is, by the spelling of its name
+// paths are stored by: two items this computer stores as one are twins.
 func upsertRemoteTreeTx(
 	ctx context.Context, tx sqlTxRunner, driveID, parentID, name string, itemType syncdomain.ItemType, f *syncdecide.Facts,
 ) error {
-	if _, err := tx.ExecContext(ctx, sqlUpsertRemoteTree, f.ID, driveID, parentID, name, itemType,
+	if _, err := tx.ExecContext(ctx, sqlUpsertRemoteTree, f.ID, driveID, parentID, namekey.Stored(name), itemType,
 		nullString(f.Hash), nullKnownInt64(f.Size, !f.SizeUnknown), nullOptionalInt64(f.ModTime), nullString(f.ETag)); err != nil {
 		return fmt.Errorf("syncstore: recording remote item %s: %w", f.ID, err)
 	}

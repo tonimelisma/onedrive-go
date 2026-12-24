@@ -19,20 +19,20 @@ const historySeeds = 5
 //
 // Every past planner bug, played with the decision alone in several step
 // orders. Content is never lost and the syncs settle; the end is the one the
-// fix promised or, for the histories chosenOtherwise names, the one a general
+// fix promised or, for the histories syncfixture.SyncHistoryEndsByItem names, the one a general
 // rule of this design gives.
 func TestHistories_EndAsPromisedOrByAListedChoice(t *testing.T) {
 	t.Parallel()
 
-	otherwise := chosenOtherwise()
+	otherwise := syncfixture.SyncHistoryEndsByItem()
 	used := map[string]bool{}
 	histories := syncfixture.SyncHistories()
 	for i := range histories {
 		h := &histories[i]
-		end := otherEnd{want: h.Want, same: h.Same}
+		end := syncfixture.SyncHistoryEnd{Want: h.Want, Same: h.Same}
 		if other, listed := otherwise[h.Name]; listed {
 			used[h.Name] = true
-			require.NotEmpty(t, other.choice)
+			require.NotEmpty(t, other.Choice)
 			end = other
 		}
 		t.Run(h.Name, func(t *testing.T) {
@@ -46,14 +46,14 @@ func TestHistories_EndAsPromisedOrByAListedChoice(t *testing.T) {
 	assert.Len(t, used, len(otherwise), "every listed choice is some history's")
 }
 
-func playHistory(t *testing.T, h *syncfixture.SyncHistory, seed int64, end *otherEnd) {
+func playHistory(t *testing.T, h *syncfixture.SyncHistory, seed int64, end *syncfixture.SyncHistoryEnd) {
 	t.Helper()
 
 	p := newPlay(t, seed, h.Start)
 	p.w.noBirthTimes = slices.Contains(h.Needs, "no-birth-times")
 	for i, step := range h.Steps {
 		switch {
-		case step == end.moot:
+		case step == end.Moot:
 		case i+1 < len(h.Steps) && strings.HasPrefix(h.Steps[i+1], "unrecorded: ") && strings.HasPrefix(step, "here: "):
 			p.whileSyncing(step)
 		default:
@@ -67,11 +67,11 @@ func playHistory(t *testing.T, h *syncfixture.SyncHistory, seed int64, end *othe
 
 		return
 	}
-	want := end.want
+	want := end.Want
 	if want == "" {
 		want = entriesOf(there) // the history names contents alone
 	}
-	p.requireEnd(want, end.same)
+	p.requireEnd(want, end.Same)
 	for _, content := range h.Keep {
 		require.Contains(t, slicesOf(there), content)
 	}
@@ -234,70 +234,5 @@ func (p *play) fault(words []string) {
 		p.dieAfter(func(s *Step) bool { return s.Kind == Make && s.Side == OneDrive })
 	default:
 		require.Fail(p.t, "unknown fault", words[0])
-	}
-}
-
-// otherEnd is an end one of this design's own choices gives, and the step of
-// the history that has nothing to act on then.
-type otherEnd struct{ choice, want, same, moot string }
-
-const (
-	choiceRenamedOnto = "a synced item renamed onto a new one's name stays apart from it, under a conflict name"
-	choiceEmptyYields = "a new folder with nothing in it gives way"
-	choiceTwoCases    = "one name in two cases, one from each side: one gets a conflict name"
-	choiceOnlyNew     = "a deleted folder that got a new file comes back with only that file"
-	choiceFolderNames = "a file moved to a name that a folder takes back gets a conflict name"
-)
-
-func chosenOtherwise() map[string]otherEnd {
-	const renameX2 = "onedrive: mv X2 r1"
-
-	return map[string]otherEnd{
-		"a folder moved back out of a new folder at its path that has nothing else in it": {
-			choice: choiceEmptyYields, want: "x/xf.txt x/new.txt=new x/Q/qf.txt=Q/qf.txt", same: "x/>x/ Q/>x/Q/",
-		},
-		"a file made here in a folder OneDrive replaced by a moved file": {
-			choice: choiceOnlyNew, want: "archive=notes.txt archive.conflict-*/new.txt=new", same: "notes.txt>archive",
-		},
-		"a file moved onto the path its folder's new neighbor left": {
-			choice: choiceRenamedOnto, want: "archive=docs/a.txt shared/ shared.conflict-*/",
-			same: "docs/a.txt>archive archive/>shared/ docs/>shared.conflict-*/",
-		},
-		"name clash prelude: a new folder here where OneDrive moves another folder": {
-			choice: choiceRenamedOnto, want: "x/ x.conflict-*/f=P/f x2/ z", same: "P/>x/ P/f>x.conflict-*/f",
-		},
-		"name clash: a file of a held move leaves its folder, which is deleted here": {
-			choice: choiceTwoCases, want: "x2.conflict-*/keep.txt=x/keep.txt x/ r1/f=P/f z", same: "P/f>r1/f x/>x2.conflict-*/",
-		},
-		"name clash on a volume that folds case: a file of a held move leaves its folder, which is deleted here": {
-			choice: choiceTwoCases, want: "x2.conflict-*/keep.txt=x/keep.txt x/ r1/f=P/f z", same: "P/f>r1/f x/>x2.conflict-*/",
-		},
-		"name clash: a file of a held move leaves its folder, another takes its path on OneDrive": {
-			choice: choiceTwoCases, want: "x2.conflict-*/keep.txt=x/keep.txt x/ r1/f=P/f P/f=z", same: "P/f>r1/f z>P/f",
-		},
-		"name clash: another file takes the path here and moves into the held folder on OneDrive": {
-			choice: choiceEmptyYields, moot: renameX2,
-			want: "x2/keep.txt=x/keep.txt x2/z=z x/f=P/f P/", same: "P/f>x/f z>x2/z",
-		},
-		"name clash: a file made on OneDrive in the held folder, one of the same name here in the new one": {
-			choice: choiceEmptyYields, moot: "onedrive: rm X2",
-			want: "x2/keep.txt=x/keep.txt x2/g=online x/g=here x/f/c.txt=f/c.txt", same: "x/>x2/",
-		},
-		"name clash: a file edited in the new folder here and moved into the held one on OneDrive": {
-			choice: choiceEmptyYields, moot: renameX2, want: "P/ x/ x2/f=edited z", same: "P/f>x2/f",
-		},
-		"name clash on a volume that folds case: a file edited in the new folder here and moved into the held one on OneDrive": {
-			choice: choiceEmptyYields, moot: renameX2, want: "P/ x/ x2/f=edited z", same: "P/f>x2/f",
-		},
-		"two folders moved into each other, one on each side, the file moved up here": {
-			choice: choiceFolderNames, want: "x/P/ x.conflict-*=P/f z", same: "x/>x/ P/>x/P/ P/f>x.conflict-* z>z",
-		},
-		"two folders moved into each other, one on each side, another file onto the freed path here": {
-			choice: choiceFolderNames, want: "P/f P/x/ P.conflict-*=z", same: "x/>P/x/ P/>P/ P/f>P/f z>P.conflict-*",
-		},
-		"a folder replaced by a file here, another moved onto its path on OneDrive": {
-			choice: "none needed: the past fix left an empty folder behind, which OneDrive had moved away",
-			want:   "moved-a.txt=d/a.txt e/b.txt=new-b e.conflict-*=file-e", same: "d/>e/",
-		},
 	}
 }

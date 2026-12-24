@@ -47,7 +47,7 @@ func (flow *engineFlow) filterFreshAdmissionDecisions(
 		if ta == nil {
 			continue
 		}
-		if decision.Kind != syncsched.AdmitNow {
+		if decision.Kind != syncsched.AdmitNow || flow.steps != nil {
 			filtered = append(filtered, decision)
 			continue
 		}

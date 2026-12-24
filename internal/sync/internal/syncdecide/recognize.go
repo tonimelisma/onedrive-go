@@ -375,9 +375,14 @@ func (r *reading) matchPlace(n *node, at map[slot][]*row) {
 // isItemAt reports whether the entry at an item's name is the item. Here a
 // file saved anew at its name is; on OneDrive, where an ID is proof, another
 // ID is another file unless it holds the same content. What sync was making is
-// there with the content meant for it, or on OneDrive with none yet.
+// there with the content meant for it, or on OneDrive with none yet. What was
+// put here after a look had seen the item deleted on OneDrive is newer than
+// the delete.
 func (r *reading) isItemAt(x *row, n *node) bool {
 	held := &x.Sides[r.side]
+	if r.side == Here && x.was != nil && x.was.Sides[OneDrive].Presence == Gone && isAnotherEntry(&held.Facts, &n.Facts) {
+		return false
+	}
 	if n.LeftAlone || !x.isFile() {
 		return true
 	}

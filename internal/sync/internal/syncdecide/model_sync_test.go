@@ -604,3 +604,12 @@ func (d *Decision) Want(key Key) (Want, bool) {
 
 	return Want{Place: x.want.Place, Version: x.want.Version, Lives: x.lives}, true
 }
+
+// Begin writes a step down as begun, or again with more known of what it
+// makes, and returns the item's facts to save.
+func (w *Work) Begin(step *Step, known Facts, at int64) Item {
+	x := w.by[step.Item]
+	x.Sides[step.Side].Begun = &Begun{Kind: step.Kind, To: step.To, Version: step.Version, Facts: known, At: at}
+
+	return x.Item
+}

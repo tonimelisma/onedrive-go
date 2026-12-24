@@ -30,10 +30,15 @@ func (flow *engineFlow) startRuntimeStage(
 		return nil, false, nil
 	}
 
-	ready := flow.registerPlanActions(plan)
-	ready, err := flow.admitReady(ctx, ready)
-	if err != nil {
-		return nil, false, err
+	var ready []*syncdomain.TrackedAction
+	if flow.steps = runtime.Steps; flow.steps != nil {
+		flow.exec.ResetRemoteParentChecks()
+	} else {
+		registered, err := flow.admitReady(ctx, flow.registerPlanActions(plan))
+		if err != nil {
+			return nil, false, err
+		}
+		ready = registered
 	}
 	outbox, err := flow.reduceReadyFrontierStage(ctx, bl, ready)
 	if err != nil {
@@ -83,6 +88,13 @@ func (flow *engineFlow) reduceReadyFrontier(
 		return ready, nil
 	}
 
+	if flow.steps != nil {
+		freed, err := flow.admitReady(ctx, flow.steps.take())
+		ready = append(ready, freed...)
+		if err != nil {
+			return ready, err
+		}
+	}
 	reduced, err := flow.runPublicationDrainStage(ctx, bl, ready)
 	if err != nil {
 		return reduced, err

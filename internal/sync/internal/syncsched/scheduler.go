@@ -221,6 +221,17 @@ func (s *Scheduler) RunningCount() int {
 	return len(s.running)
 }
 
+// AnyRunning reports whether a worker has an action whose ID matches.
+func (s *Scheduler) AnyRunning(match func(id int64) bool) bool {
+	for id := range s.running {
+		if match(id) {
+			return true
+		}
+	}
+
+	return false
+}
+
 // WorkersBusy reports whether every worker has an action. It is false until a
 // plan is installed, which is when the pool's size is known.
 func (s *Scheduler) WorkersBusy() bool {

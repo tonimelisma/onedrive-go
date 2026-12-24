@@ -111,6 +111,8 @@ func (rt *watchRuntime) runSteadyStateCurrentPlan(
 }
 
 type currentObservation struct {
+	// items is the look a decision by item is made from; snapshot is nil then.
+	items                    *itemLook
 	snapshot                 *syncdomain.PlanningSnapshot
 	observedPaths            int
 	pendingRemoteObservation *syncobserve.RemoteObservationBatch
@@ -161,6 +163,8 @@ type builtCurrentPlan struct {
 	Plan                     *syncdomain.ActionPlan
 	Report                   *Report
 	PendingRemoteObservation *syncobserve.RemoteObservationBatch
+	// Steps carries out a decision by item; nil when the plan is by path.
+	Steps *stepWork
 }
 
 type runtimePlan struct {
@@ -196,6 +200,7 @@ func (flow *engineFlow) observeAndCommitRemoteCurrentState(
 	fullReconcile bool,
 ) (*syncobserve.RemoteObservationBatch, error) {
 	start := flow.deps.now()
+	flow.remoteBegan = syncdomain.StoredTimeNano(start)
 	observationBatch, err := flow.executePrimaryRootObservation(ctx, bl, fullReconcile)
 	if err != nil {
 		return nil, err
@@ -409,6 +414,7 @@ func (flow *engineFlow) loadDryRunCurrentObservation(
 	fullReconcile bool,
 ) (result *currentObservation, err error) {
 	flow.deps.progress(Progress{Kind: ProgressCheckingRemote})
+	flow.remoteBegan = syncdomain.StoredTimeNano(flow.deps.now())
 	observationBatch, err := flow.executePrimaryRootObservation(ctx, bl, fullReconcile)
 	if err != nil {
 		return nil, err
@@ -450,22 +456,35 @@ func (flow *engineFlow) loadDryRunCurrentObservation(
 		return nil, fmt.Errorf("sync: committing dry-run local snapshot to scratch store: %w", commitErr)
 	}
 
-	snapshot, err := flow.readPlanningSnapshot(ctx, scratchStore, flow.cfg.driveID)
-	if err != nil {
-		return nil, fmt.Errorf(errReadingPlanningState, err)
-	}
-
-	return &currentObservation{
-		snapshot:      snapshot,
-		observedPaths: len(snapshot.Local) + len(snapshot.Remote),
-	}, nil
+	return flow.readCurrentObservation(ctx, scratchStore, nil)
 }
 
 func (flow *engineFlow) loadCommittedCurrentObservation(
 	ctx context.Context,
 	pendingRemoteObservation *syncobserve.RemoteObservationBatch,
 ) (*currentObservation, error) {
-	snapshot, err := flow.readPlanningSnapshot(ctx, flow.deps.store, flow.cfg.driveID)
+	return flow.readCurrentObservation(ctx, flow.deps.store, pendingRemoteObservation)
+}
+
+// readCurrentObservation reads from store what a plan is made from.
+func (flow *engineFlow) readCurrentObservation(
+	ctx context.Context, store *syncstore.SyncStore, pendingRemoteObservation *syncobserve.RemoteObservationBatch,
+) (*currentObservation, error) {
+	if flow.hooks.carryOutByItem {
+		items, err := flow.readItemLook(ctx, store)
+		if err != nil {
+			return nil, err
+		}
+
+		if items.unread && pendingRemoteObservation != nil {
+			pendingRemoteObservation.OrphansUndecided = true
+		}
+
+		return &currentObservation{
+			items: items, observedPaths: len(items.known.Items), pendingRemoteObservation: pendingRemoteObservation,
+		}, nil
+	}
+	snapshot, err := flow.readPlanningSnapshot(ctx, store, flow.cfg.driveID)
 	if err != nil {
 		return nil, fmt.Errorf(errReadingPlanningState, err)
 	}
@@ -534,6 +553,9 @@ func (flow *engineFlow) buildCurrentPlanStage(
 		return nil, fmt.Errorf("sync: building current plan from observed state: %w", err)
 	}
 
+	if observation.items != nil {
+		return flow.buildPlanByItem(ctx, mode, opts, observation)
+	}
 	planStart := flow.deps.now()
 	plan, err := flow.planCurrentActions(observation.snapshot, mode, opts)
 	if err != nil {

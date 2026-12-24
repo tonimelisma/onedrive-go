@@ -1,6 +1,7 @@
 package syncstore
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"errors"
@@ -10,6 +11,7 @@ import (
 
 	slashpath "path"
 
+	"github.com/tonimelisma/onedrive-go/internal/namekey"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncdecide"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 )
@@ -339,6 +341,7 @@ func (l *lookReader) nameFolders(ctx context.Context) error {
 // leaveAlone marks the entries sync leaves alone, and adds one for each name
 // that is known to hold such a thing while the listing shows nothing there.
 func (l *lookReader) leaveAlone() {
+	twins := l.layAnswers()
 	for _, side := range []syncdecide.Side{syncdecide.Here, syncdecide.OneDrive} {
 		entries := l.look[side].Entries
 		byRef := make(map[string]int, len(entries))
@@ -371,7 +374,7 @@ func (l *lookReader) leaveAlone() {
 				continue
 			}
 			refs[path] = entries[i].Ref
-			if l.isHidden(side, path, entries[i].Type) {
+			if l.isHidden(side, path, entries[i].Type) || side == syncdecide.OneDrive && twins[entries[i].Ref] {
 				entries[i].LeftAlone = true
 				alone[entries[i].Ref] = true
 			}
@@ -379,6 +382,61 @@ func (l *lookReader) leaveAlone() {
 		refs[""] = ""
 		l.addUnseen(side, refs, alone)
 	}
+	there := &l.look[syncdecide.OneDrive]
+	there.Answers = maps.Clone(there.Answers)
+	markAnswers(there)
+}
+
+// markAnswers marks the direct answers about entries that are left alone.
+func markAnswers(there *syncdecide.Listing) {
+	alone := map[string]bool{}
+	for i := range there.Entries {
+		alone[there.Entries[i].Ref] = there.Entries[i].LeftAlone
+	}
+	for read, answer := range there.Answers {
+		if answer != nil && alone[answer.Ref] {
+			marked := *answer
+			marked.LeftAlone = true
+			there.Answers[read] = &marked
+		}
+	}
+}
+
+// layAnswers lays the direct reads over OneDrive's listing, and returns the
+// entries that share a name there. OneDrive holds one item per name, except
+// for spellings this computer stores as one (R-2.12.6).
+func (l *lookReader) layAnswers() (twins map[string]bool) {
+	there := &l.look[syncdecide.OneDrive]
+	entries := make(map[string]syncdecide.Entry, len(there.Entries))
+	for i := range there.Entries {
+		entries[there.Entries[i].Ref] = there.Entries[i]
+	}
+	for read, answer := range there.Answers {
+		if answer == nil {
+			delete(entries, read.Ref)
+		} else {
+			entries[answer.Ref] = *answer
+		}
+	}
+	there.Entries = slices.SortedFunc(maps.Values(entries), func(a, b syncdecide.Entry) int { return cmp.Compare(a.Ref, b.Ref) })
+	type name struct{ in, name string }
+	at := make(map[name]string, len(there.Entries))
+	twins = map[string]bool{}
+	for i := range there.Entries {
+		e := &there.Entries[i]
+		here := name{in: e.Parent, name: namekey.Stored(e.Name)}
+		if other, taken := at[here]; taken {
+			twins[e.Ref], twins[other] = true, true
+		}
+		at[here] = e.Ref
+	}
+	// What was read says it now, not the issue of the last observation.
+	l.issues = slices.DeleteFunc(l.issues, func(issue syncdomain.ObservationIssueRow) bool {
+		return issue.IssueType == syncdomain.IssueRemoteNameTwin
+	})
+	l.truth = syncdomain.NewTruthAvailabilityIndex(l.issues).StatusForPath
+
+	return twins
 }
 
 // addUnseen adds the entries of the names something is known to be at: an

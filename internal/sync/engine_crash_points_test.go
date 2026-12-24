@@ -9,6 +9,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	stdsync "sync"
 	"testing"
 
@@ -28,7 +29,12 @@ const crashTestDBName = "test.db"
 // crashCapture snapshots the running test engine's state the first time its
 // point is reached.
 type crashCapture struct {
-	point   string
+	point string
+	// anyOf, when set, replaces point: the crash comes the skip-th time after
+	// the first that one of them is reached.
+	anyOf []string
+	skip  int
+
 	lostWAL bool
 	srcDir  string
 	dstDir  string
@@ -42,6 +48,12 @@ type crashCapture struct {
 }
 
 func (c *crashCapture) hook(point string) error {
+	if slices.Contains(c.anyOf, point) {
+		c.skip--
+		if c.skip < 0 {
+			point = c.point
+		}
+	}
 	if point == c.point {
 		c.once.Do(func() { c.err = c.capture() })
 	}
@@ -211,28 +223,71 @@ func (c *crashCapture) reopen(t *testing.T) *syncHarness {
 	dbPath := filepath.Join(c.dstDir, crashTestDBName)
 	db, err := sql.Open("sqlite", syncstore.SqliteFileURI(dbPath, nil))
 	require.NoError(t, err)
-	for _, update := range []string{
+	updates := []string{
 		`UPDATE baseline SET local_device = ?, local_inode = ?
 			WHERE local_has_identity = 1 AND local_device = ? AND local_inode = ?`,
 		`UPDATE local_state SET local_device = ?, local_inode = ?
 			WHERE local_has_identity = 1 AND local_device = ? AND local_inode = ?`,
-	} {
+	}
+	if byItemInTests(t) {
+		updates[0] = `UPDATE items SET l_device = ?, l_inode = ? WHERE l_has_identity = 1 AND l_device = ? AND l_inode = ?`
+		updates = append(updates, `UPDATE items SET l_begun = json_set(l_begun,
+				'$.Facts.Identity.Device', ?, '$.Facts.Identity.Inode', ?, '$.Facts.Identity.BirthTime', 0)
+			WHERE l_begun ->> '$.Facts.Identity.Device' = ? AND l_begun ->> '$.Facts.Identity.Inode' = ?`)
+	}
+	for _, update := range updates {
 		for old, renewed := range c.identities {
 			_, err := db.ExecContext(t.Context(), update,
 				int64(renewed.Device), int64(renewed.Inode), int64(old.Device), int64(old.Inode))
 			require.NoError(t, err)
 		}
 	}
+	if byItemInTests(t) { // a crash leaves the birth times what they were
+		require.NoError(t, filepath.WalkDir(c.dstDir, func(p string, d fs.DirEntry, walkErr error) error {
+			if walkErr != nil {
+				return walkErr
+			}
+			info, err := d.Info()
+			if err != nil {
+				return fmt.Errorf("stat %s: %w", p, err)
+			}
+			renewed, _ := synctree.IdentityFromFileInfo(synctree.AttachBirthTime(info, p))
+			_, err = db.ExecContext(t.Context(), `UPDATE items SET l_birth = ? WHERE l_birth <> 0 AND l_device = ? AND l_inode = ?`,
+				renewed.BirthTime, int64(renewed.Device), int64(renewed.Inode))
+			if err != nil {
+				return fmt.Errorf("renewing the birth time of %s: %w", p, err)
+			}
+
+			return nil
+		}))
+	}
 	placeholders := map[string]bool{}
 	if c.lostWAL {
 		placeholders = placeholdersWithoutIntentIn(t, db, c.remoteCopy)
 	}
 	require.NoError(t, db.Close())
-	require.NoError(t, syncstore.RebindSyncRoot(t.Context(), dbPath, syncfixture.TestLogger(t)))
+	rebindSyncRoot(t, dbPath)
 
 	eng, syncRoot := newTestEngineInDir(t, t.Context(), c.remoteCopy.client(t), c.dstDir)
 
 	return &syncHarness{eng: eng, remote: c.remoteCopy, syncRoot: syncRoot, placeholdersWithoutIntent: placeholders}
+}
+
+// rebindSyncRoot is syncstore.RebindSyncRoot, for a store by item too.
+func rebindSyncRoot(t *testing.T, dbPath string) {
+	t.Helper()
+
+	if !byItemInTests(t) {
+		require.NoError(t, syncstore.RebindSyncRoot(t.Context(), dbPath, syncfixture.TestLogger(t)))
+
+		return
+	}
+	store, err := syncstore.OpenSyncStoreForTest(
+		t.Context(), dbPath, syncfixture.TestLogger(t), true, nil, syncstore.Hooks{Items: true, SkipFsync: true})
+	require.NoError(t, err)
+	require.NoError(t, store.ForgetShortcutRootFolders(t.Context()))
+	require.NoError(t, store.ClearSyncRootIdentity(t.Context()))
+	require.NoError(t, store.Close(t.Context()))
 }
 
 // placeholdersWithoutIntentIn is every empty file of remote, the OneDrive a

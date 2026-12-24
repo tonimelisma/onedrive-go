@@ -138,11 +138,11 @@ func (d *decider) mergeContent(x *row) {
 	agreed := x.agreed().Version
 	switch {
 	case here.Version == there.Version:
+	case there.Version != NoContent && sameKnownContent(&here.Facts, &there.Facts):
+		here.Version = there.Version
 	case there.Version == NoContent || there.Version == agreed:
 		x.want.Version = here.Version
 	case here.Version == agreed:
-	case sameKnownContent(&here.Facts, &there.Facts):
-		here.Version = there.Version
 	case x.frozen:
 	default:
 		copied := d.add(&Item{Type: x.Type, Sides: [sides]Held{Here: *here}})

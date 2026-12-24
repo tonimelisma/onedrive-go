@@ -1,6 +1,6 @@
 # Sync Execution
 
-GOVERNS: internal/sync/internal/syncexec/action_freshness.go, internal/sync/internal/syncexec/executor.go, internal/sync/internal/syncexec/executor_move.go, internal/sync/internal/syncexec/executor_outcome.go, internal/sync/internal/syncexec/executor_conflict.go, internal/sync/internal/syncexec/executor_delete.go, internal/sync/internal/syncexec/executor_parent_checks.go, internal/sync/internal/syncexec/executor_preconditions.go, internal/sync/internal/syncexec/executor_transfer.go, internal/sync/internal/syncexec/transfer_progress.go, internal/sync/internal/syncexec/unfinished_creates.go, internal/sync/internal/syncexec/worker.go, internal/sync/internal/syncexec/completion.go, internal/sync/internal/syncexec/executor_test_seams.go, internal/sync/internal/syncexec/doc.go, internal/sync/internal/syncsched/*.go
+GOVERNS: internal/sync/internal/syncexec/action_freshness.go, internal/sync/internal/syncexec/executor.go, internal/sync/internal/syncexec/executor_move.go, internal/sync/internal/syncexec/executor_outcome.go, internal/sync/internal/syncexec/executor_conflict.go, internal/sync/internal/syncexec/executor_delete.go, internal/sync/internal/syncexec/executor_parent_checks.go, internal/sync/internal/syncexec/executor_preconditions.go, internal/sync/internal/syncexec/executor_transfer.go, internal/sync/internal/syncexec/transfer_progress.go, internal/sync/internal/syncexec/unfinished_creates.go, internal/sync/internal/syncexec/worker.go, internal/sync/internal/syncexec/completion.go, internal/sync/internal/syncexec/executor_test_seams.go, internal/sync/internal/syncexec/step.go, internal/sync/internal/syncexec/doc.go, internal/sync/internal/syncsched/*.go
 
 Implements: R-2.2.5, R-2.3.1, R-2.13.2, R-5.10.2, R-2.4.6, R-2.8.6, R-2.8.7, R-2.8.9, R-2.8.10, R-2.14.2, R-6.2.3, R-6.2.4, R-6.4.4, R-6.6.17, R-6.8.7, R-6.8.8, R-6.8.9, R-6.4.9, R-6.10.30, R-6.7.37, R-2.12.9, R-2.12.10
 
@@ -677,6 +677,24 @@ than `ErrDatabaseInUse`, because the download cannot prove the database closed
 `TestExecutor_Download_DatabaseOpenedDuringDownloadIsNotReplaced`,
 `TestExecutor_Download_RefusesNewDatabaseBesideALiveWAL`,
 `TestExecutor_Download_UncheckableSidecarRefusesReplacement`).
+
+## Steps Of A Decision By Item
+
+A run that carries out a decision by item (tests only,
+[sync-decision.md](sync-decision.md)) hands the workers the same operations,
+each with the step it stands for (`step.go`, `StepWork` in the `StepBook`).
+The operations check what they always check. What differs is what is kept:
+
+- A make, a write and a delete are written down before they run
+  (`StepRecords.NoteStep`), a move here once it starts. The note of a create on
+  OneDrive gets the new item's ID as soon as OneDrive tells it, and the note of
+  a download the identity of the downloaded temporary file before that file is
+  renamed over the old one: a crash after the rename finds its own file, also
+  when the old one has a second hard link.
+- An operation finds folders on OneDrive by the IDs the step names, not by a
+  baseline (`stepFolders`).
+- The worker records what a step left (`RecordStep`) before it reports the
+  action as done, so an end the engine learns of is always in the store.
 
 ## Publication-Only Actions
 

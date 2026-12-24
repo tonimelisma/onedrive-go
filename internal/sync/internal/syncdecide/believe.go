@@ -4,6 +4,8 @@ import (
 	"cmp"
 	"maps"
 	"slices"
+
+	"github.com/tonimelisma/onedrive-go/internal/namekey"
 )
 
 // contentChanged reports whether a file's content on a side differs from what
@@ -17,7 +19,7 @@ func contentChanged(side Side, was, is *Facts) bool {
 		return true
 	case !was.SizeUnknown && !is.SizeUnknown && was.Size != is.Size:
 		return true
-	case side == Here && was.HasIdentity && is.HasIdentity && !sameEntry(was, is):
+	case side == Here && isAnotherEntry(was, is):
 		return true
 	case side == Here:
 		return was.Hash != is.Hash || was.ModTime != is.ModTime
@@ -29,7 +31,8 @@ func contentChanged(side Side, was, is *Facts) bool {
 // believe lays the direct reads over OneDrive's listing and returns the ones
 // still missing. A listing is an old answer for what sync wrote after it
 // began, and an item it lacks may only be late: both are read before they
-// count. For a deleted folder its top alone is read.
+// count, and so are two items at one name, where OneDrive holds one. For a
+// deleted folder its top alone is read.
 func (r *reading) believe(listing *Listing) []Read {
 	answers := listing.Answers
 	for read, entry := range answers {
@@ -48,6 +51,15 @@ func (r *reading) believe(listing *Listing) []Read {
 	for _, x := range r.rows {
 		r.doubt(x, ask)
 	}
+	at := map[Read]string{}
+	for ref, n := range r.byRef {
+		name := Read{Parent: n.Parent, Name: string(namekey.Of(namekey.Stored(n.Name)))}
+		if other, twin := at[name]; twin {
+			ask(Read{Ref: ref})
+			ask(Read{Ref: other})
+		}
+		at[name] = ref
+	}
 	r.askForFolders(answers, ask)
 
 	return slices.SortedFunc(maps.Keys(need), func(a, b Read) int {
@@ -64,8 +76,7 @@ func (r *reading) doubt(x *row, ask func(Read)) {
 	}
 	begun := b != nil && b.At >= r.began
 	wrote := held.Wrote >= r.began && held.Wrote != 0
-	deleting := b != nil && b.Kind == Delete
-	missing := held.Presence == Has && !deleting && r.byRef[id] == nil && !r.isAbsent(held.Place.Parent)
+	missing := held.Presence == Has && (b == nil || b.Kind != Delete) && r.byRef[id] == nil && !r.isAbsent(held.Place.Parent)
 	if id != "" {
 		if begun || wrote || missing {
 			ask(Read{Ref: id})
@@ -79,15 +90,11 @@ func (r *reading) doubt(x *row, ask func(Read)) {
 
 // refOf is the folder's ID on OneDrive.
 func (r *reading) refOf(key Key) (string, bool) {
-	if key == Root {
-		return "", true
-	}
-	x := r.by[key]
-	if x == nil {
-		return "", false
+	if x := r.by[key]; x != nil {
+		return x.Sides[OneDrive].Facts.ID, x.Sides[OneDrive].Facts.ID != ""
 	}
 
-	return x.Sides[OneDrive].Facts.ID, x.Sides[OneDrive].Facts.ID != ""
+	return "", key == Root
 }
 
 func (r *reading) isAbsent(folder Key) bool {

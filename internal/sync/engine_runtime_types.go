@@ -71,6 +71,13 @@ type engineFlow struct {
 	// the goroutine that runs the flow.
 	confirmedHeldDeletes []syncdomain.HeldDelete
 
+	// steps carries out the current plan when it was decided by item, and
+	// stepBook is where the workers find its steps; nil otherwise. remoteBegan
+	// is when the last committed listing of OneDrive began.
+	steps       *stepWork
+	stepBook    *syncexec.StepBook
+	remoteBegan int64
+
 	// stop is the one bound a stopping run records the results of its
 	// completions under (beginStopDrain); nil while the run goes on.
 	stop *stopDrain
@@ -184,6 +191,9 @@ func newEngineFlow(in *flowInputs) *engineFlow {
 		retryWork: retryWork{rows: make(map[syncdomain.RetryWorkKey]syncdomain.RetryWorkRow)},
 
 		supersedeStreaks: make(map[string]int),
+	}
+	if in.hooks.carryOutByItem {
+		flow.stepBook = syncexec.NewStepBook(&stepRecords{SyncStore: in.deps.store, driveID: in.cfg.driveID})
 	}
 	return flow
 }

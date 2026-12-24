@@ -1,6 +1,10 @@
 package syncdecide
 
-import "github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
+import (
+	"slices"
+
+	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
+)
 
 // The delete-safety hold (R-6.2.5) keeps deletes for the user's confirmation
 // that the checks of each single delete cannot judge: a tree that is not
@@ -35,8 +39,11 @@ func (d *decider) holdDeletes() {
 		gone, deletes := d.deletesOn(on)
 		recent := d.policy.RecentDeletes[on]
 		reason := syncdomain.DeleteSafetyReason("")
+		// OneDrive empty of files that were all changed here has nothing to
+		// delete. An empty folder here may be a disk that is not there.
 		switch {
-		case len(gone) > 0 && d.empty[on.Other()]:
+		case len(gone) > 0 && d.empty[on.Other()] &&
+			(on == OneDrive || slices.ContainsFunc(gone, func(x *row) bool { return !x.keptOverDelete(on) })):
 			reason = syncdomain.DeleteSafetyReasonSideVanished
 			d.vanished[on.Other()] = true
 		case deletes > 0 && deletes+recent > holdLimit(synced+recent):
@@ -78,10 +85,7 @@ func holdLimit(synced int) int {
 }
 
 func (d *decider) belowMissingMountPoint(x *row) bool {
-	for range d.rows {
-		if x == nil {
-			break
-		}
+	for n := 0; x != nil && n < len(d.rows); n++ {
 		if d.policy.MountPoints[x.Key] && x.Sides[Here].Presence == Gone {
 			return true
 		}

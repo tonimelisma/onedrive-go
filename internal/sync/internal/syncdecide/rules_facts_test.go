@@ -113,6 +113,72 @@ func TestRecognize_ElsewhereWhoWasThereComesFirst(t *testing.T) {
 	require.True(t, there.Lives)
 }
 
+// Validates: R-2.2.6
+//
+// OneDrive can hold other content than the file it was made from
+// (R-5.8.2). A file changed here to what OneDrive holds has nothing to send.
+func TestDecide_AnEditToWhatOneDriveHoldsIsNoEdit(t *testing.T) {
+	t.Parallel()
+
+	known, look := benchDrive(benchFilesPerFolder * 2)
+	const file = 2
+	altered := &known.Items[file].Sides[OneDrive].Facts
+	altered.Hash, altered.Size = "altered", altered.Size+1
+	look[OneDrive].Entries[file].Facts = *altered
+	look[Here].Entries[file].Facts.Hash, look[Here].Entries[file].Facts.Size = altered.Hash, altered.Size
+	d, err := decideOn(t, known, look, &Policy{Now: modelNow()})
+	require.NoError(t, err)
+	require.Empty(t, OpenWork(d, syncdomain.SyncBidirectional).Ready())
+}
+
+// Validates: R-2.17.2
+//
+// What the user put at an item's name after a look had seen the item deleted
+// on OneDrive is newer than the delete: it is an item of its own. What was put
+// there before that look can tell is the item, and goes with it.
+func TestRecognize_AnotherEntryWhereADeletedItemWasIsNew(t *testing.T) {
+	t.Parallel()
+
+	const file = 2
+	for _, c := range []struct {
+		name      string
+		seenGone  bool
+		birthTime int64
+		isNew     bool
+	}{
+		{"replaced after the delete was seen", true, 77, true},
+		{"the same entry", true, 0, false},
+		{"replaced and deleted between two looks", false, 77, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+
+			known, look := benchDrive(benchFilesPerFolder * 2)
+			x := &known.Items[file]
+			x.Sides[Here].Facts.Identity.BirthTime = 5
+			look[Here].Entries[file].Facts = x.Sides[Here].Facts
+			if c.birthTime != 0 {
+				look[Here].Entries[file].Facts.Identity.BirthTime = c.birthTime
+			}
+			look[OneDrive].Entries = slices.Delete(look[OneDrive].Entries, file, file+1)
+			if c.seenGone {
+				x.Sides[OneDrive].Presence = Gone
+			} else {
+				look[OneDrive].Answers = map[Read]*Entry{{Ref: x.Sides[OneDrive].Facts.ID}: nil}
+			}
+			d, err := decideOn(t, known, look, &Policy{Now: modelNow()})
+			require.NoError(t, err)
+			was, _ := d.Want(x.Key)
+			require.False(t, was.Lives, "the item is deleted")
+			require.Equal(t, c.isNew, d.NextKey > known.NextKey)
+			if c.isNew {
+				made, _ := d.Want(known.NextKey)
+				require.True(t, made.Lives, "the new file stays and goes to OneDrive")
+			}
+		})
+	}
+}
+
 // Validates: R-2.12.9
 //
 // A create OneDrive was asked for can land later than any listing: it stays

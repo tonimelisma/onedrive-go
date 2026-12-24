@@ -240,11 +240,12 @@ linters:
             - "!$test"
           allow:
             - github.com/tonimelisma/onedrive-go/internal/sync/syncdomain$
+            - github.com/tonimelisma/onedrive-go/internal/sync/internal/syncdecide$
           deny:
             - pkg: github.com/tonimelisma/onedrive-go/internal/sync$
-              desc: the executor imports the vocabulary alone and reaches the store through its own interface
+              desc: the executor imports the vocabulary and the steps of the decision, and reaches the store through its own interface
             - pkg: github.com/tonimelisma/onedrive-go/internal/sync/
-              desc: the executor imports the vocabulary alone and reaches the store through its own interface
+              desc: the executor imports the vocabulary and the steps of the decision, and reaches the store through its own interface
         sync-sched-only-domain:
           list-mode: lax
           files:
@@ -267,6 +268,7 @@ linters:
             - github.com/tonimelisma/onedrive-go/internal/sync/syncshortcut$
             - github.com/tonimelisma/onedrive-go/internal/sync/syncstore$
             - github.com/tonimelisma/onedrive-go/internal/sync/internal/syncplan$
+            - github.com/tonimelisma/onedrive-go/internal/sync/internal/syncdecide$
             - github.com/tonimelisma/onedrive-go/internal/sync/internal/syncobserve$
             - github.com/tonimelisma/onedrive-go/internal/sync/internal/syncexec$
             - github.com/tonimelisma/onedrive-go/internal/sync/internal/syncsched$

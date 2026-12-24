@@ -24,6 +24,9 @@ import (
 // the engine's own clock between runs) read e.hooks. A test sets them on
 // engineInputs before newEngine, or on the engine before it runs.
 type engineHooks struct {
+	// carryOutByItem decides and runs the sync by item, on a store that keeps
+	// the drive by item (syncstore.Hooks.Items), in place of the planner.
+	carryOutByItem bool
 	// assertInvariants runs the runtime invariant checks after every
 	// completion and admission, so a lifecycle or scope regression fails the
 	// test where it happens.

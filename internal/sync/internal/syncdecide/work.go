@@ -187,15 +187,6 @@ func compareItemSide(a, b ItemSide) int {
 	return cmp.Or(cmp.Compare(a.Item, b.Item), cmp.Compare(a.Side, b.Side))
 }
 
-// Begin writes a step down as begun, or again with more known of what it
-// makes, and returns the item's facts to save.
-func (w *Work) Begin(step *Step, known Facts, at int64) Item {
-	x := w.by[step.Item]
-	x.Sides[step.Side].Begun = &Begun{Kind: step.Kind, To: step.To, Version: step.Version, Facts: known, At: at}
-
-	return x.Item
-}
-
 // Done records how a step ended and returns the item's facts to save. Only
 // what waited for the step is looked at again; Ready has what it freed. A nil
 // result is a step that was refused: a note of it stays, and the next look
@@ -233,6 +224,20 @@ func (w *Work) Left() []Left {
 	}
 
 	return left
+}
+
+// Item is what is known now of an item, nil when the work does not have it.
+func (w *Work) Item(key Key) *Item { return w.by[key].item() }
+
+// StandsHere is the item with a place here, nil when none has it.
+func (w *Work) StandsHere(place Place) *Item { return w.at[Here][slotOf(place)].item() }
+
+func (x *row) item() *Item {
+	if x == nil {
+		return nil
+	}
+
+	return &x.Item
 }
 
 func (w *Work) sorted() []ItemSide { return slices.SortedFunc(maps.Keys(w.open), compareItemSide) }
@@ -413,8 +418,7 @@ func (w *Work) putAside(ring []ItemSide) {
 	var able []ItemSide
 	for _, at := range ring {
 		s := w.open[at]
-		x := w.by[s.on.Item]
-		if s.forName && !w.forbids(s.on.Side) && !w.isFrozen(x, s.on.Side) && w.refused[s.on] != SetAside {
+		if s.forName && !w.forbids(s.on.Side) && !w.isFrozen(w.by[s.on.Item], s.on.Side) && w.refused[s.on] != SetAside {
 			able = append(able, s.on)
 		}
 	}
@@ -422,11 +426,10 @@ func (w *Work) putAside(ring []ItemSide) {
 		return
 	}
 	at := slices.MinFunc(able, compareItemSide)
-	x := w.by[at.Item]
-	held := &x.Sides[at.Side]
-	s := w.step(x, at.Side, SetAside)
+	s := w.step(w.by[at.Item], at.Side, SetAside)
+	stood := s.step.Before.Place
 	for n := 1; ; n++ {
-		s.step.To = Place{Parent: held.Place.Parent, Name: asideName(held.Place.Name, n)}
+		s.step.To = Place{Parent: stood.Parent, Name: asideName(stood.Name, n)}
 		if spot := slotOf(s.step.To); w.at[at.Side][spot] == nil && !w.taken[at.Side][spot] {
 			break
 		}

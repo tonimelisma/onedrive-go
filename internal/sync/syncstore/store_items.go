@@ -72,7 +72,7 @@ CREATE VIEW baseline AS
         i.l_device AS local_device, i.l_inode AS local_inode, i.l_birth AS local_birth_time,
         i.l_has_identity AS local_has_identity, NULLIF(i.r_etag, '') AS etag
     FROM placed p JOIN items i ON i.key = p.key LEFT JOIN items up ON up.key = i.agreed_parent
-    WHERE i.r_id <> '' AND i.l_presence <> 0 AND i.r_presence <> 0;
+    WHERE i.r_id <> '' AND i.l_presence <> 0 AND i.r_presence <> 0 AND (i.l_presence = 1 OR i.r_presence = 1);
 
 CREATE VIEW remote_state AS
     WITH RECURSIVE ranked AS (

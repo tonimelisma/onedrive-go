@@ -67,7 +67,7 @@ func TestRunOnce_CreateIntentOfAFileRenamedAwayIsDropped(t *testing.T) {
 	_, err := h.eng.RunOnce(t.Context(), syncdomain.SyncBidirectional, RunOptions{})
 	require.NoError(t, err)
 	require.Empty(t, remote.tree(), "the create never reached OneDrive")
-	pending, found, err := h.eng.baseline.PendingCreateAt(t.Context(), "doc.txt")
+	pending, found, err := pendingCreateAt(t.Context(), h.eng.baseline, "doc.txt")
 	require.NoError(t, err)
 	require.True(t, found, "the intent outlives a create whose outcome is unknown")
 	require.Empty(t, pending.ItemID)
@@ -78,7 +78,7 @@ func TestRunOnce_CreateIntentOfAFileRenamedAwayIsDropped(t *testing.T) {
 	h.beginRound(t)
 	runScenarioPass(t, h.eng)
 
-	_, found, err = h.eng.baseline.PendingCreateAt(t.Context(), "doc.txt")
+	_, found, err = pendingCreateAt(t.Context(), h.eng.baseline, "doc.txt")
 	require.NoError(t, err)
 	assert.False(t, found, "no create will ever claim the intent of a file renamed away")
 	assert.Equal(t, map[string]string{"renamed.txt": "my words\n"}, remote.tree())
@@ -151,7 +151,7 @@ func TestWatchRuntime_ReplanKeepsAFreshCreateIntentForTheBatchThatShowsItsFile(t
 	applied, err := rt.runSteadyStateReplan(ctx, pipe)
 	require.NoError(t, err)
 	require.True(t, applied)
-	pending, found, err := eng.baseline.PendingCreateAt(ctx, "doc.txt")
+	pending, found, err := pendingCreateAt(ctx, eng.baseline, "doc.txt")
 	require.NoError(t, err)
 	require.True(t, found, "a replan that observed only the local tree keeps a fresh intent")
 	require.Empty(t, pending.ItemID)
@@ -168,7 +168,7 @@ func TestWatchRuntime_ReplanKeepsAFreshCreateIntentForTheBatchThatShowsItsFile(t
 			Hash: landed.QuickXorHash, Size: 0, Mtime: landed.ModifiedAt.UnixNano(), ETag: landed.ETag,
 		}},
 	}))
-	pending, found, err = eng.baseline.PendingCreateAt(ctx, "doc.txt")
+	pending, found, err = pendingCreateAt(ctx, eng.baseline, "doc.txt")
 	require.NoError(t, err)
 	require.True(t, found)
 	require.Equal(t, landed.ID, pending.ItemID, "the batch claims the empty file for the intent")

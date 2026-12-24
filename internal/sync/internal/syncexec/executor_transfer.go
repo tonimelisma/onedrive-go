@@ -60,7 +60,7 @@ func (e *Executor) ExecuteDownload(ctx context.Context, action *syncdomain.Actio
 	}
 
 	opts := driveops.DownloadOpts{
-		Target:   syncDownloadTarget{Root: e.syncTree},
+		Target:   syncDownloadTarget{Root: e.syncTree, publishing: e.publishing},
 		Progress: e.transferBytes(action),
 		ValidateTargetBeforeRename: func() error {
 			return e.validateDownloadTargetPrecondition(ctx, action, target)
@@ -271,6 +271,27 @@ func (e *Executor) ExecuteUpload(ctx context.Context, action *syncdomain.Action)
 // not observe; a missing parent is a stale plan, and the engine replans.
 type syncDownloadTarget struct {
 	*synctree.Root
+
+	// publishing is told the identity of a downloaded file before it gets its
+	// name, nil when nobody asks.
+	publishing func(synctree.FileIdentity) error
+}
+
+// Rename gives a finished download its name.
+func (t syncDownloadTarget) Rename(from, to string) error {
+	if t.publishing != nil {
+		info, err := t.Lstat(from)
+		if err != nil {
+			return fmt.Errorf("reading the identity of the download: %w", err)
+		}
+		if identity, known := synctree.IdentityFromFileInfo(info); known {
+			if err := t.publishing(identity); err != nil {
+				return err
+			}
+		}
+	}
+
+	return t.Root.Rename(from, to) //nolint:wrapcheck // the caller says what was renamed
 }
 
 func (t syncDownloadTarget) PrepareParent(dir string) error {

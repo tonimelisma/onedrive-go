@@ -202,7 +202,7 @@ func TestRunOnce_RefusedCreateWaitsOnTheDurableCurveAndClearsItsIntent(t *testin
 			require.Equal(t, 1, report.Failed, "errors: %v", report.Errors)
 			assert.Equal(t, int32(1), refusals.Load())
 			assert.Empty(t, remote.tree(), "a refused create makes nothing")
-			_, found, err := eng.baseline.PendingCreateAt(t.Context(), "doc.txt")
+			_, found, err := pendingCreateAt(t.Context(), eng.baseline, "doc.txt")
 			require.NoError(t, err)
 			assert.False(t, found, "a definite refusal clears the intent")
 
@@ -310,7 +310,7 @@ func TestRunOnce_LargeFileWhoseSessionRequestFailedFinishesIntoItsPlaceholder(t 
 	placeholder, ok := remote.itemAt("big.bin")
 	require.True(t, ok, "the empty item stayed")
 	require.Zero(t, placeholder.Size)
-	pending, found, err := eng.baseline.PendingCreateAt(t.Context(), "big.bin")
+	pending, found, err := pendingCreateAt(t.Context(), eng.baseline, "big.bin")
 	require.NoError(t, err)
 	require.True(t, found)
 	assert.Equal(t, placeholder.ID, pending.ItemID, "the item the failure named is recorded")

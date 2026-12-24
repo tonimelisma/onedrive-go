@@ -7,9 +7,10 @@ Implements: R-2.17.1, R-2.17.2, R-2.17.3, R-2.17.8, R-2.17.11, R-2.12.9, R-2.3.1
 ## Overview
 
 `syncdecide` decides where every synced item belongs and which step may run
-next. **The engine does not use it.** The planner
-([sync-planning.md](sync-planning.md)) is what syncs. This package is complete
-and tested against a model of a disk and of OneDrive, without a store or an
+next. **Production does not use it.** The planner
+([sync-planning.md](sync-planning.md)) is what syncs; tests alone have the
+engine carry out this decision ([sync-engine.md](sync-engine.md), Carrying
+Out A Decision By Item). The package's own tests need neither a store nor an
 engine.
 
 An item has a number of its own (`Key`), never a path. Three functions run in
@@ -71,13 +72,15 @@ out.
    size and hash, or size and time where a hash is missing. Then by name. On a
    disk without file identities, one missing file and one new file with its
    content are one item. An identity at two names stays with the name it had
-   (R-2.17.8).
+   (R-2.17.8). Another file or folder put at the name of an item after a look
+   had seen that item deleted on OneDrive is new: it is newer than the delete.
 3. **Not seen is not gone.** Where a side could not be read, or has something
    sync leaves alone, it keeps its old facts. No step touches the item or what
    is in it, and it still has its name. The other side is recorded as seen. An
    item left alone on both sides is forgotten and nothing is deleted.
-4. **An old answer does not count.** What a listing lacks, or what sync wrote
-   after the listing began, is read directly first. Of a deleted folder only
+4. **An old answer does not count.** What a listing lacks, what sync wrote
+   after the listing began, and two items at one name, where OneDrive holds
+   one, are read directly first. Of a deleted folder only
    the top is read.
 5. **A temporary name is never a place.** It contains the item's own name, so it
    is understood without the store as well.

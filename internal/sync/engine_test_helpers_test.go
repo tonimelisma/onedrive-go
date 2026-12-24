@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -185,6 +186,22 @@ func newTestEngineOnFS(
 	})
 }
 
+// byItemEnv, when set, runs every engine test on the decision by item.
+const byItemEnv = "ONEDRIVE_GO_TEST_BY_ITEM"
+
+// byItemInTests reports whether the test runs on the decision by item: the
+// tests named TestByItem_, with all they start, do.
+func byItemInTests(tb testing.TB) bool {
+	tb.Helper()
+
+	return os.Getenv(byItemEnv) != "" || strings.HasPrefix(tb.Name(), "TestByItem_")
+}
+
+func carryOutByItem(inputs *engineInputs) {
+	inputs.hooks.carryOutByItem = true
+	inputs.hooks.store.Items = true
+}
+
 // newTestEngineInDirWith is newTestEngineInDir with a last word on the
 // engine's inputs.
 func newTestEngineInDirWith(
@@ -198,6 +215,9 @@ func newTestEngineInDirWith(
 	inputs.hooks.store.CrashAt = crash.storeAt
 	if configure != nil {
 		configure(inputs)
+	}
+	if byItemInTests(t) {
+		carryOutByItem(inputs)
 	}
 	eng, err := newEngine(ctx, inputs)
 	require.NoError(t, err, "NewEngine")
@@ -485,6 +505,11 @@ func seedBaseline(t *testing.T, mgr *syncstore.SyncStore, ctx context.Context, o
 	t.Helper()
 
 	for i := range outcomes {
+		if mgr.ByItem() {
+			require.NoError(t, mgr.SeedItemForTest(ctx, syncdomain.MutationFromActionOutcome(&outcomes[i])), "seed item %d", i)
+
+			continue
+		}
 		require.NoError(t, mgr.CommitMutation(ctx, syncdomain.MutationFromActionOutcome(&outcomes[i])), "seed CommitMutation[%d]", i)
 	}
 

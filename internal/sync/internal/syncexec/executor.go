@@ -1,6 +1,7 @@
 package syncexec
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -96,6 +97,16 @@ type ExecutorConfig struct {
 type Executor struct {
 	*ExecutorConfig
 	baseline syncdomain.BaselineView
+	// remotePath is where OneDrive has what the action's Path names here,
+	// empty when both sides name it the same.
+	remotePath string
+	// publishing is syncDownloadTarget.publishing.
+	publishing func(synctree.FileIdentity) error
+}
+
+// onOneDrive is the action's path as OneDrive names it.
+func (e *Executor) onOneDrive(action *syncdomain.Action) string {
+	return cmp.Or(e.remotePath, action.Path)
 }
 
 // ExecutorInputs is everything NewExecutorConfig builds an executor
@@ -235,7 +246,7 @@ func (cfg *ExecutorConfig) DropUploadSessions(ctx context.Context, relPaths []st
 const uploadPathSpellings = 3
 
 func (e *Executor) confirmRemotePathVisible(ctx context.Context, action *syncdomain.Action) {
-	pathConvergence, remotePath, ok := e.pathConvergenceForPath(action.Path)
+	pathConvergence, remotePath, ok := e.pathConvergenceForPath(e.onOneDrive(action))
 	if !ok {
 		return
 	}
@@ -287,7 +298,7 @@ func (e *Executor) pathConvergenceForPath(actionPath string) (driveops.PathConve
 // This keeps sync from spending a freshly created parent item ID on child
 // create/upload routes before Graph has converged the parent path.
 func (e *Executor) waitRemoteParentVisible(ctx context.Context, action *syncdomain.Action) error {
-	parentPath := filepath.Dir(action.Path)
+	parentPath := filepath.Dir(e.onOneDrive(action))
 	if parentPath == "." || parentPath == "" {
 		return nil
 	}

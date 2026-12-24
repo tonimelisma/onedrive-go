@@ -50,7 +50,7 @@ func TestPrunePendingCreates_DropsTheRecordOfAnItemAtAPathTheScanDoesNotVisit(t 
 	require.NoError(t, store.PrunePendingCreates(ctx, syncstore.PassObservedRemoteThenLocal, scanned))
 
 	requireNoPendingCreateAt(t, store, "hidden.txt", "a record nothing will upload into ends")
-	_, found, err := store.PendingCreateAt(ctx, "hidden-intent.txt")
+	_, found, err := pendingCreateAt(ctx, store, "hidden-intent.txt")
 	require.NoError(t, err)
 	assert.True(t, found, "an intent at a path the scan does not visit is kept")
 }
@@ -76,7 +76,7 @@ func TestRunOnce_PlaceholderAtAPathTheFilterHidesLosesItsRecord(t *testing.T) {
 	remote.mu.Unlock()
 	_, err := eng.RunOnce(t.Context(), syncdomain.SyncBidirectional, RunOptions{})
 	require.NoError(t, err)
-	pending, found, err := eng.baseline.PendingCreateAt(t.Context(), "doc.txt")
+	pending, found, err := pendingCreateAt(t.Context(), eng.baseline, "doc.txt")
 	require.NoError(t, err)
 	require.True(t, found)
 	require.NotEmpty(t, pending.ItemID, "the placeholder is recorded")
@@ -115,7 +115,7 @@ func TestCommitObservation_AdoptedPlaceholderRenamedOntoARecordedPathLeavesNoRec
 	require.NoError(t, store.CommitObservation(t.Context(), []syncdomain.ObservedItem{renamed}, "t-renamed", driveID))
 
 	requireNoPendingCreateAt(t, store, "doc.txt", "no record stays at the path the item left")
-	pending, found, err := store.PendingCreateAt(t.Context(), renamedPath)
+	pending, found, err := pendingCreateAt(t.Context(), store, renamedPath)
 	require.NoError(t, err)
 	require.True(t, found, "the intent already there stays")
 	assert.Empty(t, pending.ItemID)
@@ -137,7 +137,7 @@ func TestCommitObservation_APlaceholderTakingAFreedPathEndsTheRecordOfTheItemTha
 	left := adoptTestPlaceholder(t, store)
 	left.Path, left.ETag = renamedPath, placeholderMovedETag
 	require.NoError(t, store.CommitObservation(t.Context(), []syncdomain.ObservedItem{left}, "t-renamed", driveID))
-	_, followed, err := store.PendingCreateAt(t.Context(), renamedPath)
+	_, followed, err := pendingCreateAt(t.Context(), store, renamedPath)
 	require.NoError(t, err)
 	require.True(t, followed, "the record followed the renamed item")
 
@@ -152,7 +152,7 @@ func TestCommitObservation_APlaceholderTakingAFreedPathEndsTheRecordOfTheItemTha
 	_, _, adopted := syncstoretest.ReadBaselineRow(t, store, "new-placeholder")
 	require.True(t, adopted, "the new placeholder takes the freed path")
 	requireNoPendingCreateAt(t, store, renamedPath, "the record of the item that left the path ends")
-	pending, found, err := store.PendingCreateAt(t.Context(), "doc.txt")
+	pending, found, err := pendingCreateAt(t.Context(), store, "doc.txt")
 	require.NoError(t, err)
 	require.True(t, found)
 	assert.Equal(t, "new-placeholder", pending.ItemID)
@@ -184,7 +184,7 @@ func TestCommitMutation_MoveOutcomeTakesTheRecordOfItsItemAlong(t *testing.T) {
 		t.Helper()
 
 		requireNoPendingCreateAt(t, store, "doc.txt", "nothing is left at the old path")
-		pending, found, err := store.PendingCreateAt(t.Context(), renamedPath)
+		pending, found, err := pendingCreateAt(t.Context(), store, renamedPath)
 		require.NoError(t, err)
 		require.True(t, found, "the record follows the item")
 		assert.Equal(t, testPlaceholderID, pending.ItemID)
@@ -235,7 +235,7 @@ func TestCommitMutation_MoveOutcomeTakesTheRecordOfItsItemAlong(t *testing.T) {
 		store := newStoreWithDocsFolderMovedToPapers(t, "docs/draft.txt")
 
 		for _, moved := range []string{"papers/doc.txt", "papers/draft.txt"} {
-			_, found, findErr := store.PendingCreateAt(t.Context(), moved)
+			_, found, findErr := pendingCreateAt(t.Context(), store, moved)
 			require.NoError(t, findErr)
 			assert.True(t, found, "the record below the folder moves with it: %s", moved)
 		}
@@ -251,7 +251,7 @@ func TestCommitMutation_MoveOutcomeTakesTheRecordOfItsItemAlong(t *testing.T) {
 
 		store := newStoreWithDocsFolderMovedToPapers(t, "papers/doc.txt")
 
-		kept, found, findErr := store.PendingCreateAt(t.Context(), "papers/doc.txt")
+		kept, found, findErr := pendingCreateAt(t.Context(), store, "papers/doc.txt")
 		require.NoError(t, findErr)
 		require.True(t, found, "the row the new path held is kept")
 		assert.Empty(t, kept.ItemID, "it is still the intent, not the moved row")

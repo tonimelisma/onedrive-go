@@ -21,6 +21,9 @@ type StepCommit struct {
 	// Kept says that a folder deleted here stayed, for what sync ignores in
 	// it: this side keeps it, and it is not uploaded again (R-2.17.2).
 	Kept bool
+	// OldNameLeft is where a file moved here still has the name it had, nil
+	// when that is gone: the next look finds the file at two names.
+	OldNameLeft *syncdecide.Place
 }
 
 // NoteStep records that a step is about to run, or what more is known of what
@@ -108,6 +111,9 @@ func (s *SyncStore) commitStepTx(ctx context.Context, tx sqlTxRunner, c *StepCom
 		}
 	}
 	after := item.After(c.Step, c.Result)
+	if c.OldNameLeft != nil {
+		after.Sides[side].Begun = &syncdecide.Begun{Kind: syncdecide.Move, To: *c.OldNameLeft, At: c.Result.At}
+	}
 	if err := saveItemTx(ctx, tx, &after); err != nil {
 		return err
 	}
@@ -241,6 +247,9 @@ func (s *SyncStore) SaveAnswers(ctx context.Context, driveID driveid.ID, answers
 		if err != nil {
 			return fmt.Errorf("syncstore: recording a direct read: %w", err)
 		}
+	}
+	if _, err = s.reconcileTreeTwinIssuesTx(ctx, tx, nil); err != nil {
+		return err
 	}
 	if err = tx.Commit(); err != nil {
 		return fmt.Errorf("syncstore: committing direct reads: %w", err)

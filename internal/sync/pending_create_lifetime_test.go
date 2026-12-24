@@ -59,7 +59,7 @@ func newFileUploadAction(path string) *syncdomain.Action {
 func requireNoPendingCreateAt(t *testing.T, store *syncstore.SyncStore, path, why string) {
 	t.Helper()
 
-	_, found, err := store.PendingCreateAt(t.Context(), path)
+	_, found, err := pendingCreateAt(t.Context(), store, path)
 	require.NoError(t, err)
 	require.False(t, found, why)
 }
@@ -140,7 +140,7 @@ func TestUploadNewFile_ZeroByteCreateClaimedByTheObserverLeavesNoPendingRow(t *t
 
 	outcome := e.ExecuteUpload(t.Context(), newFileUploadAction("empty.txt"))
 	syncfixture.RequireOutcomeSuccess(t, &outcome)
-	pending, found, err := store.PendingCreateAt(t.Context(), "empty.txt")
+	pending, found, err := pendingCreateAt(t.Context(), store, "empty.txt")
 	require.NoError(t, err)
 	require.True(t, found)
 	require.Equal(t, "empty-item", pending.ItemID, "observation claimed the new file for the intent")
@@ -174,7 +174,7 @@ func TestRunOnce_ClaimedZeroByteFileThenRemoteMtimeChangeIsARemoteChange(t *test
 	loseCreateAnswers(remote, false)
 	created, ok := remote.itemAt("empty.txt")
 	require.True(t, ok, "the create landed")
-	pending, found, err := h.eng.baseline.PendingCreateAt(t.Context(), "empty.txt")
+	pending, found, err := pendingCreateAt(t.Context(), h.eng.baseline, "empty.txt")
 	require.NoError(t, err)
 	require.True(t, found, "only the intent names the path")
 	require.Empty(t, pending.ItemID)
@@ -285,7 +285,7 @@ func TestPrunePendingCreates_DropsTheRecordOfASettledEmptyPlaceholder(t *testing
 
 			require.NoError(t, store.PrunePendingCreates(ctx, syncstore.PassRefreshedLocalOnly, func(string) bool { return true }))
 
-			_, found, err := store.PendingCreateAt(ctx, "doc.txt")
+			_, found, err := pendingCreateAt(ctx, store, "doc.txt")
 			require.NoError(t, err)
 			assert.Equal(t, tc.wantKept, found)
 		})
@@ -360,7 +360,7 @@ func TestCommitMutation_UploadWithContentKeepsTheRecordForItsEcho(t *testing.T) 
 		ParentID: syncexec.GraphRootID, ItemType: syncdomain.ItemTypeFile, LocalHash: "h", RemoteHash: "h",
 		LocalSize: 7, LocalSizeKnown: true, RemoteSize: 7, RemoteSizeKnown: true, ETag: placeholderMovedETag,
 	}))
-	pending, found, err := store.PendingCreateAt(t.Context(), "doc.txt")
+	pending, found, err := pendingCreateAt(t.Context(), store, "doc.txt")
 	require.NoError(t, err)
 	require.True(t, found, "kept for the echo")
 	require.Equal(t, testPlaceholderID, pending.ItemID)
@@ -460,7 +460,7 @@ func TestUploadNewFile_RemovedPlaceholderLeavesNoRecord(t *testing.T) {
 				driveid.New(syncfixture.TestDriveID), syncexec.GraphRootID, "doc.txt", local)
 			require.Error(t, uploadErr)
 
-			pending, found, err := store.PendingCreateAt(t.Context(), "doc.txt")
+			pending, found, err := pendingCreateAt(t.Context(), store, "doc.txt")
 			require.NoError(t, err)
 			require.Equal(t, tc.wantKept, found)
 			if tc.wantKept {
@@ -496,7 +496,7 @@ func TestCommitObservation_UnknownSizeOfAPendingItemIsNotAStaleEcho(t *testing.T
 	require.NotNil(t, row)
 	assert.Equal(t, placeholderLaterETag, row.ETag, "the observation is applied like any item's")
 	assert.False(t, row.SizeKnown)
-	_, found, err := store.PendingCreateAt(t.Context(), "doc.txt")
+	_, found, err := pendingCreateAt(t.Context(), store, "doc.txt")
 	require.NoError(t, err)
 	assert.True(t, found, "an observation that cannot say whether the item is empty ends nothing")
 }
@@ -543,7 +543,7 @@ func TestCommitObservation_UnknownSizeOfAPendingItemIsNotAdopted(t *testing.T) {
 			_, _, adopted := syncstoretest.ReadBaselineRow(t, store, testPlaceholderID)
 			assert.False(t, adopted, "nothing is adopted on a size nobody knows")
 			require.NotNil(t, syncstoretest.ReadRemoteStateRow(t, store, testPlaceholderID), "the item is observed like any other")
-			kept, found, err := store.PendingCreateAt(t.Context(), "doc.txt")
+			kept, found, err := pendingCreateAt(t.Context(), store, "doc.txt")
 			require.NoError(t, err)
 			require.True(t, found, "the record stays")
 			assert.Equal(t, tc.wantRecorded, kept.ItemID)
@@ -577,7 +577,7 @@ func TestCommitObservation_AdoptedPlaceholderRenamedWhileEmptyTakesItsRecordAlon
 	require.NoError(t, store.CommitObservation(t.Context(), []syncdomain.ObservedItem{renamed}, "t-renamed", driveID))
 
 	requireNoPendingCreateAt(t, store, "doc.txt", "a create at the old path finds no placeholder of its own")
-	pending, found, err := store.PendingCreateAt(t.Context(), renamedPath)
+	pending, found, err := pendingCreateAt(t.Context(), store, renamedPath)
 	require.NoError(t, err)
 	require.True(t, found, "the record follows the item")
 	require.Equal(t, testPlaceholderID, pending.ItemID)
@@ -659,7 +659,7 @@ func TestExecuteUpload_LookupFailureAfterACreateIsNotAGoneParent(t *testing.T) {
 	var created *graph.CreatedItemError
 	require.ErrorAs(t, outcome.Error, &created)
 	assert.Equal(t, "new-item", created.Item.ID)
-	pending, found, err := store.PendingCreateAt(t.Context(), "doc.txt")
+	pending, found, err := pendingCreateAt(t.Context(), store, "doc.txt")
 	require.NoError(t, err)
 	require.True(t, found, "the outcome is unknown: the created item may hold the content")
 	assert.Equal(t, "new-item", pending.ItemID)
@@ -954,7 +954,7 @@ func (w *pollWatchTest) poll(t *testing.T, startedAt time.Time, withEvents bool)
 func (w *pollWatchTest) intentKept(t *testing.T) bool {
 	t.Helper()
 
-	pending, found, err := w.eng.baseline.PendingCreateAt(t.Context(), "doc.txt")
+	pending, found, err := pendingCreateAt(t.Context(), w.eng.baseline, "doc.txt")
 	require.NoError(t, err)
 	require.True(t, !found || pending.ItemID == "", "the row stays an intent")
 
@@ -1000,7 +1000,7 @@ func TestWatch_FreshIntentOfAGoneFileIsDroppedAfterTheNextRemotePoll(t *testing.
 
 			assert.False(t, w.intentKept(t), "dropped once a poll that began after the attempt was applied")
 			assert.Equal(t, before-1, pendingCreateCount(t, w.eng.baseline), "exactly one record is dropped")
-			_, elsewhere, err := w.eng.baseline.PendingCreateAt(t.Context(), "elsewhere.txt")
+			_, elsewhere, err := pendingCreateAt(t.Context(), w.eng.baseline, "elsewhere.txt")
 			require.NoError(t, err)
 			assert.True(t, elsewhere, "an intent no attempt of this process ended at is not judged")
 			assert.Empty(t, w.rt.loop.createAttempts.endedAt, "the dropped path is forgotten")
@@ -1068,7 +1068,7 @@ func TestWatch_ReplanWaitsWhileAnUploadRunsBeforeItPrunesPendingCreates(t *testi
 	require.NoError(t, err)
 	assert.False(t, replanned, "no replan, so no prune, while the upload runs")
 	assert.True(t, w.rt.loop.hasPendingReplan, "the replan waits for the upload")
-	pending, found, err := w.eng.baseline.PendingCreateAt(t.Context(), "doc.txt")
+	pending, found, err := pendingCreateAt(t.Context(), w.eng.baseline, "doc.txt")
 	require.NoError(t, err)
 	require.True(t, found, "the record stays while the upload runs")
 	assert.Equal(t, testPlaceholderID, pending.ItemID)
@@ -1125,7 +1125,7 @@ func TestWatch_MountRootPollDropsTheFreshIntentOfAGoneFile(t *testing.T) {
 			require.NoError(t, w.rt.handleRemoteObservationBatch(t.Context(), &batch))
 			synctest.StopWatch(t, cancel, done)
 
-			_, found, err := w.eng.baseline.PendingCreateAt(t.Context(), "doc.txt")
+			_, found, err := pendingCreateAt(t.Context(), w.eng.baseline, "doc.txt")
 			require.NoError(t, err)
 			assert.False(t, found, "dropped once the poll that began after the attempt was applied")
 		})

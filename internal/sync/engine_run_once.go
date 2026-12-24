@@ -481,6 +481,7 @@ func (r *oneShotRunner) executePreparedPlan(
 		Perf:             r.deps.perf,
 		Serialize:        r.hooks.serializeWorkers,
 		Clock:            r.deps.clock,
+		Steps:            r.stepBook,
 	})
 	// The pass's context is the workers' run: a fatal completion ends it, and
 	// with it the run, so what it interrupts completes as a shutdown.

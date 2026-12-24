@@ -44,6 +44,7 @@ type WorkerPool struct {
 	baseline      ExecutorStore
 	logger        *slog.Logger
 	perfCollector *perf.Collector
+	steps         *StepBook
 
 	// completions reports per-action outcomes back to the engine. The engine
 	// reads from this channel, classifies completions, and calls DepGraph.Complete.
@@ -88,6 +89,9 @@ type WorkerPoolInputs struct {
 	// Clock starts the workers' goroutines: the engine's clock, so a test
 	// that owns it owns when they run. Nil is the real clock.
 	Clock syncdomain.SyncClock
+	// Steps are the steps of a decision by item, which the actions with their
+	// IDs stand for; nil when the plan was made by path.
+	Steps *StepBook
 }
 
 // NewWorkerPool creates a pool without starting any workers.
@@ -104,6 +108,7 @@ func NewWorkerPool(in WorkerPoolInputs) *WorkerPool {
 		baseline:      in.Store,
 		logger:        in.Logger,
 		perfCollector: in.Perf,
+		steps:         in.Steps,
 		serialize:     in.Serialize,
 		completions:   make(chan syncdomain.ActionCompletion, max(in.CompletionBuffer, 1)),
 	}
@@ -222,6 +227,9 @@ func (wp *WorkerPool) executeAction(ctx context.Context, ta *syncdomain.TrackedA
 	actionCtx, cancel := context.WithCancelCause(ctx)
 	defer cancel(ErrActionReturned)
 
+	if work, found := wp.steps.work(ta.ID); found {
+		return wp.executeStep(actionCtx, ta, work)
+	}
 	if freshnessErr := wp.validateActionFreshness(actionCtx, ta); freshnessErr != nil {
 		return actionResult{err: freshnessErr, stage: "check the plan is current"}
 	}

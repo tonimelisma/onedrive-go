@@ -230,6 +230,7 @@ func (rt *watchRuntime) initWatchInfra(
 		Perf:             rt.deps.perf,
 		Serialize:        rt.hooks.serializeWorkers,
 		Clock:            rt.deps.clock,
+		Steps:            rt.stepBook,
 	})
 	pool.Start(ctx, rt.cfg.transferWorkers)
 

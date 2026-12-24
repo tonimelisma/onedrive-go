@@ -55,6 +55,8 @@ func sameEntry(a, b *Facts) bool {
 	return a.HasIdentity && b.HasIdentity && synctree.SameIdentity(a.Identity, b.Identity)
 }
 
+func isAnotherEntry(a, b *Facts) bool { return a.HasIdentity && b.HasIdentity && !sameEntry(a, b) }
+
 // byIdentity are the items by each file identity known of them here.
 func (r *reading) byIdentity() map[synctree.FileIdentity][]*row {
 	items := map[synctree.FileIdentity][]*row{}
@@ -117,20 +119,15 @@ func (x *row) provenBy(n *node) bool {
 	}
 	held := &x.Sides[Here]
 	if b := held.Begun; b != nil && sameEntry(&b.Facts, &n.Facts) &&
-		(synctree.IdentityProvesSameEntry(b.Facts.Identity, n.Facts.Identity) || sameKnownContent(&b.Facts, &n.Facts)) {
+		(synctree.IdentityProvesSameEntry(b.Facts.Identity, n.Facts.Identity) || sameKnownContent(&b.Facts, &n.Facts)) ||
+		synctree.IdentityProvesSameEntry(held.Facts.Identity, n.Facts.Identity) {
 		return true
-	}
-	if synctree.IdentityProvesSameEntry(held.Facts.Identity, n.Facts.Identity) {
-		return true
-	}
-	if held.Facts.Size != n.Facts.Size {
-		return false
 	}
 	if held.Facts.Hash != "" && n.Facts.Hash != "" {
-		return held.Facts.Hash == n.Facts.Hash
+		return held.Facts.Size == n.Facts.Size && held.Facts.Hash == n.Facts.Hash
 	}
 
-	return held.Facts.ModTime != 0 && held.Facts.ModTime == n.Facts.ModTime
+	return held.Facts.Size == n.Facts.Size && held.Facts.ModTime != 0 && held.Facts.ModTime == n.Facts.ModTime
 }
 
 // matchContent matches files on a filesystem without file identities: the one

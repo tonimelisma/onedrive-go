@@ -364,7 +364,7 @@ func TestEngine_StoreAndExecutorTellTheEngineClocksTime(t *testing.T) {
 	require.NoError(t, eng.baseline.RecordPendingCreateIntent(t.Context(), &syncdomain.PendingCreate{
 		Path: "clock.txt", ParentID: "root",
 	}))
-	intent, found, err := eng.baseline.PendingCreateAt(t.Context(), "clock.txt")
+	intent, found, err := pendingCreateAt(t.Context(), eng.baseline, "clock.txt")
 	require.NoError(t, err)
 	require.True(t, found)
 	assert.Equal(t, syncdomain.StoredTimeNano(clock.Now()), intent.IntendedAt, "store")

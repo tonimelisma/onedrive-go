@@ -6,9 +6,13 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	slashpath "path"
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncdecide"
+	"github.com/tonimelisma/onedrive-go/internal/synctree"
 
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
@@ -179,7 +183,10 @@ const maxReportedCacheDivergences = 5
 // recovery (R-6.5.2).
 func (s *SyncStore) CheckCacheConsistencyForTest(ctx context.Context) error {
 	cache := s.cachedBaseline()
-	if cache == nil {
+	s.baselineMu.Lock()
+	stale := s.baselineStale
+	s.baselineMu.Unlock()
+	if cache == nil || stale { // nothing is cached, or the next Load reads it anew
 		return nil
 	}
 
@@ -216,4 +223,56 @@ func (s *SyncStore) CheckCacheConsistencyForTest(ctx context.Context) error {
 	shown := diverged[:min(len(diverged), maxReportedCacheDivergences)]
 
 	return fmt.Errorf("%w: %d paths, first %s", errBaselineCacheDiverged, len(diverged), strings.Join(shown, ", "))
+}
+
+// SeedItemForTest makes both sides hold what outcome says they agreed on, in a
+// store by item; the folders above it must be seeded before.
+func (s *SyncStore) SeedItemForTest(ctx context.Context, outcome *syncdomain.BaselineMutation) error {
+	var known syncdecide.Known
+	parent, dir := syncdecide.Root, slashpath.Dir(outcome.Path)
+	if err := s.db.QueryRowContext(ctx, `SELECT COALESCE(MAX(key), 0) + 1 FROM items`).Scan(&known.NextKey); err != nil {
+		return fmt.Errorf("numbering a seeded item: %w", err)
+	}
+	if dir != "." {
+		if err := s.db.QueryRowContext(ctx,
+			`SELECT i.key FROM items i JOIN baseline b ON b.item_id = i.r_id WHERE b.path = ?`, dir).Scan(&parent); err != nil {
+			return fmt.Errorf("finding the folder of seeded %s: %w", outcome.Path, err)
+		}
+	}
+	place := syncdecide.Place{Parent: parent, Name: slashpath.Base(outcome.Path)}
+	item := syncdecide.Item{Key: known.NextKey, Type: outcome.ItemType}
+	if item.Type == syncdomain.ItemTypeFile {
+		item.Sides[syncdecide.Here].Version, item.Sides[syncdecide.OneDrive].Version = 1, 1
+	}
+	item.Agreed = &syncdecide.Agreement{Place: place, Version: item.Sides[syncdecide.Here].Version}
+	here, there := &item.Sides[syncdecide.Here], &item.Sides[syncdecide.OneDrive]
+	here.Presence, here.Place = syncdecide.Has, place
+	here.Facts = syncdecide.Facts{
+		Hash: outcome.LocalHash, Size: outcome.LocalSize, SizeUnknown: !outcome.LocalSizeKnown, ModTime: outcome.LocalMtime,
+		ChangeTime: outcome.LocalCtime, HasIdentity: outcome.LocalHasIdentity,
+		Identity: synctree.FileIdentity{Device: outcome.LocalDevice, Inode: outcome.LocalInode, BirthTime: outcome.LocalBirthTime},
+	}
+	there.Presence, there.Place = syncdecide.Has, place
+	there.Facts = syncdecide.Facts{
+		ID: outcome.ItemID, ETag: outcome.ETag, Hash: outcome.RemoteHash, Size: outcome.RemoteSize,
+		SizeUnknown: !outcome.RemoteSizeKnown, ModTime: outcome.RemoteMtime,
+	}
+	defer s.forgetCachedBaseline()
+
+	return saveItemTx(ctx, s.db, &item)
+}
+
+// CreateNotedForTest is the ID OneDrive gave a file or folder named name that
+// a step noted it was making there, for a store by item.
+func (s *SyncStore) CreateNotedForTest(ctx context.Context, name string) (itemID string, noted bool, err error) {
+	err = s.db.QueryRowContext(ctx, `SELECT COALESCE(r_begun ->> '$.Facts.ID', '') FROM items
+		WHERE r_begun IS NOT NULL AND r_begun ->> '$.To.Name' = ? AND r_presence = 0`, name).Scan(&itemID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", false, nil
+	}
+	if err != nil {
+		return "", false, fmt.Errorf("reading the note of a create: %w", err)
+	}
+
+	return itemID, true, nil
 }

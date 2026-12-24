@@ -25,12 +25,9 @@ func asideName(name string, n int) string {
 
 // asideOf is the name a temporary name stands for.
 func asideOf(name string) (string, bool) {
-	rest, found := strings.CutPrefix(name, asidePrefix)
-	if !found {
-		return "", false
-	}
+	rest, aside := strings.CutPrefix(name, asidePrefix)
 	number, own, found := strings.Cut(rest, "-")
-	if n, err := strconv.Atoi(number); !found || own == "" || err != nil || n < 1 {
+	if n, err := strconv.Atoi(number); !aside || !found || own == "" || err != nil || n < 1 {
 		return "", false
 	}
 
