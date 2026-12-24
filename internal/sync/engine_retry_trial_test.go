@@ -100,7 +100,7 @@ func TestReleaseDueHeldTrialsNow_ReleasesFirstHeldScopeCandidateAsTrial(t *testi
 }
 
 // Validates: R-2.10.5
-func TestReleaseDueHeldTrialsNow_SkipsScopesWithoutHeldDependencyReadyCandidates(t *testing.T) {
+func TestReleaseDueHeldTrialsNow_SkipsScopesWithoutHeldCandidates(t *testing.T) {
 	t.Parallel()
 
 	eng := newSingleOwnerEngine(t)

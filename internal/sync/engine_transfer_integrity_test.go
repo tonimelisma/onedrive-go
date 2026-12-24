@@ -198,8 +198,7 @@ func TestClassifyResult_StalledTransferIsRetryableNotShutdown(t *testing.T) {
 
 	decision := classifyResult(syncexec.CompletionForTest(&syncdomain.ActionCompletion{Err: stalled}))
 
-	// A shutdown classification dropped the action and its dependents
-	// without recording anything to retry.
+	// A shutdown classification would record nothing to retry.
 	assert.Equal(t, resultRequeue, decision.Class)
 	assert.Equal(t, syncdomain.PersistRetryWork, decision.Persistence)
 }

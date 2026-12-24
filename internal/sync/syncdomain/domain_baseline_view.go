@@ -21,10 +21,8 @@ type BaselineView interface {
 	ForEachPath(fn func(path string, entry BaselineEntry))
 }
 
-// BaselineSnapshot is an immutable baseline: the entries one read saw. A plan
-// reads its baseline as a snapshot taken in the same transaction as its
-// comparison rows, so the two can never disagree; tests build one from
-// literal entries. Safe for concurrent use without a lock, since nothing
+// BaselineSnapshot is an immutable baseline made of the entries it is
+// given. Safe for concurrent use without a lock, since nothing
 // writes it after NewBaselineSnapshot.
 type BaselineSnapshot struct {
 	byPath map[string]*BaselineEntry

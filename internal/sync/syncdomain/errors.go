@@ -123,10 +123,6 @@ var ErrRemoteObservationIncomplete = errors.New("OneDrive change list was incomp
 var ErrMountRootUnavailable = errors.New("sync folder unavailable")
 
 // ---------------------------------------------------------------------------
-// Planner errors
-// ---------------------------------------------------------------------------
-
-// ---------------------------------------------------------------------------
 // Store errors
 // ---------------------------------------------------------------------------
 

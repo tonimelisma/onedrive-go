@@ -392,7 +392,7 @@ func TestWatchRuntime_QueuePendingReplanRetiresOldOutbox(t *testing.T) {
 	assert.True(t, rt.canPrepareNow())
 	assert.Empty(t, rt.currentOutbox())
 	assert.Zero(t, rt.sched.QueuedCountForTest())
-	assert.Equal(t, 1, rt.sched.InFlight(), "retiring old outbox must not complete dependency nodes as success")
+	assert.Equal(t, 1, rt.sched.InFlight(), "retiring the old outbox must not complete its actions as success")
 	assert.Equal(t, 1, eng.collector().Snapshot().SupersededPendingReplanRetirementCount)
 	recorder.RequireEventCount(t, func(event syncdomain.EngineDebugEvent) bool {
 		return event.Type == engineDebugEventOldOutboxRetired && event.Count == 1

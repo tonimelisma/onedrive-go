@@ -186,47 +186,27 @@ func TestRunOnce_ALastStoreReadThatFailsReturnsTheReportAndTheError(t *testing.T
 
 // Validates: R-2.1.7, R-6.6.28
 //
-// The follow-up work of the plan a run ends on is the next sync's: a swap
-// the pass bound stops after its first pass leaves the parked item and the
-// work after its renames, and exits 1; the same swap with the passes a run
-// makes finishes and leaves nothing.
-func TestRunOnce_FollowUpWorkTheRunEndsOnIsLeftForTheNextSync(t *testing.T) {
+// Two files that swapped names on OneDrive are swapped here in one pass, so a
+// run that may make only one leaves nothing for the next sync.
+func TestRunOnce_ASwapFinishesInOnePass(t *testing.T) {
 	t.Parallel()
 
-	for _, tc := range []struct {
-		name     string
-		limit    int
-		wantLeft bool
-	}{
-		// One pass finishes the swap.
-		{name: "stopped at the pass bound", limit: 1, wantLeft: false},
-		{name: "finished in its own passes", wantLeft: false},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-
-			eng, syncRoot := newRemoteSwapTestEngine(t)
-			eng.hooks.oneShotPassLimit = tc.limit
-			report, err := eng.RunOnce(t.Context(), syncdomain.SyncBidirectional, RunOptions{})
-			require.NoError(t, err)
-			require.Zero(t, report.Failed, "errors: %v", report.Errors)
-			if tc.wantLeft {
-				assert.Positive(t, report.LeftForNextSync, "the parked item is the next sync's: %+v", report)
-				return
-			}
-			assert.Zero(t, report.LeftForNextSync, "%+v", report)
-			assert.Equal(t, map[string]string{"a.txt": "B\n", "b.txt": "A\n", "keep.txt": "keep\n"},
-				harnessLocalTree(t, syncRoot))
-		})
-	}
+	eng, syncRoot := newRemoteSwapTestEngine(t)
+	eng.hooks.oneShotPassLimit = 1
+	report, err := eng.RunOnce(t.Context(), syncdomain.SyncBidirectional, RunOptions{})
+	require.NoError(t, err)
+	require.Zero(t, report.Failed, "errors: %v", report.Errors)
+	assert.Zero(t, report.LeftForNextSync, "%+v", report)
+	assert.Equal(t, map[string]string{"a.txt": "B\n", "b.txt": "A\n", "keep.txt": "keep\n"},
+		harnessLocalTree(t, syncRoot))
 }
 
 // Validates: R-2.1.4, R-6.6.28
 //
-// Follow-up work a one-way mode holds back is not left for the next sync: a
+// Work a one-way mode holds back is not left for the next sync: a
 // swap OneDrive made needs moves on this computer, which an upload-only run
 // does not make in this pass or the next, so the run leaves nothing.
-func TestRunOnce_UploadOnlyLeavesNoFollowUpForMovesTheModeHoldsBack(t *testing.T) {
+func TestRunOnce_UploadOnlyLeavesNothingOfTheMovesTheModeHoldsBack(t *testing.T) {
 	t.Parallel()
 
 	eng, syncRoot := newRemoteSwapTestEngine(t)

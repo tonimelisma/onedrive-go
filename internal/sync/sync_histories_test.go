@@ -56,8 +56,8 @@ const (
 
 // Validates: R-2.3.1, R-2.17.1, R-2.17.6, R-2.17.10, R-2.17.13
 //
-// Every past sync bug, replayed as the history that showed it.
-func TestSyncHistories_EndAsTheirFixesPromised(t *testing.T) {
+// Histories that once went wrong, each played to the end it states.
+func TestSyncHistories_EndAsTheyState(t *testing.T) {
 	t.Parallel()
 
 	type outcome struct {

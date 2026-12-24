@@ -18,8 +18,7 @@ import (
 //
 // The same rename on both sides (or a crash after the move ran on one side
 // and before its outcome was recorded) leaves baseline P with the item at L
-// on both sides. Paired as a remote move P→L, freshness found L occupied and
-// superseded it on every pass.
+// on both sides. No move is made: the store only records where the item is.
 func TestRunOnce_BothSidesRenamedIdenticallyConverges(t *testing.T) {
 	t.Parallel()
 
