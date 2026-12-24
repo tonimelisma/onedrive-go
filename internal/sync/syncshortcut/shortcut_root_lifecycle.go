@@ -13,6 +13,10 @@ import (
 const (
 	ShortcutRootCaseRenameAttempts  = 10
 	ShortcutRootCaseRenameTempInfix = ".shortcut-alias-case-rename"
+	// ShortcutRootSetAsideName is where a shared folder's local folder waits,
+	// beside its old place, while the one it swaps names with moves there.
+	ShortcutRootSetAsideName     = ".shortcut-alias-set-aside"
+	ShortcutRootSetAsideAttempts = 10
 )
 
 func ShortcutRootIdentityCandidatesFromLocalState(
@@ -60,7 +64,9 @@ func UniqueSortedShortcutRootCandidates(candidates []string) []string {
 	return unique
 }
 
-func previousProtectedProjectionCandidate(record *ShortcutRootRecord, candidates []string) (string, bool) {
+// PreviousProtectedProjectionCandidate is the first of candidates that is a path
+// record remembers for its local folder besides its own.
+func PreviousProtectedProjectionCandidate(record *ShortcutRootRecord, candidates []string) (string, bool) {
 	if len(candidates) == 0 {
 		return "", false
 	}
