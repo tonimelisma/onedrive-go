@@ -212,6 +212,32 @@ func TestByItem_ADeleteInAFolderThisSideLostNamesItsOwnPath(t *testing.T) {
 	assert.Equal(t, remote.tree(), harnessLocalTree(t, syncRoot))
 }
 
+// Validates: R-2.3.5
+//
+// Most programs save a file as a new one put in the place of the old. The user
+// did that while OneDrive moved the file: it is one file, edited and moved.
+func TestByItem_AFileSavedAnewWhileOneDriveMovedItIsOneFile(t *testing.T) {
+	t.Parallel()
+
+	remote := newMoveScenarioRemote(driveid.New(syncfixture.EngineTestDriveID))
+	remote.addFolder("item-docs", "root", "docs")
+	remote.addFile(t, "item-a", "root", "a.txt", "before\n")
+	eng, syncRoot := newTestEngine(t, remote.client(t))
+	runScenarioPass(t, eng)
+
+	saved := filepath.Join(syncRoot, ".a.txt.saving")
+	require.NoError(t, os.WriteFile(saved, []byte("saved anew\n"), 0o600))
+	require.NoError(t, os.Rename(saved, filepath.Join(syncRoot, "a.txt")))
+	remote.move("item-a", "item-docs", "b.txt")
+
+	runScenarioPass(t, eng)
+
+	assert.Equal(t, map[string]string{"docs": "/", "docs/b.txt": "saved anew\n"}, remote.tree())
+	assert.Equal(t, remote.tree(), harnessLocalTree(t, syncRoot))
+	assert.Equal(t, "docs/b.txt", remote.pathOf("item-a"), "it is the same file on OneDrive")
+	requireScenarioQuietPlan(t, eng)
+}
+
 // Validates: R-2.17.2
 //
 // A decision is made from the store as it is when it looks, not from the

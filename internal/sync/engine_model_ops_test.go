@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
+	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 )
 
 // Model-test operations beyond create, edit, delete, move, mkdir and type
@@ -396,6 +397,7 @@ func (r *modelRun) caseVariantCreate(label string) []syncfixture.ModelEdit {
 	if variant == name || modelTreeHasFold(local, name) || modelTreeHasFold(remote, name) {
 		return nil
 	}
+	synced := r.syncedFileID(name)
 	localContent := r.nextContent(syncfixture.ModelLocalSide)
 	syncfixture.WriteLocalFile(r.t, r.syncRoot, filepath.FromSlash(name), localContent)
 	remoteContent := r.nextContent(syncfixture.ModelRemoteSide)
@@ -403,7 +405,7 @@ func (r *modelRun) caseVariantCreate(label string) []syncfixture.ModelEdit {
 	r.logf("case variants: local create %s, remote create %s", name, variant)
 
 	r.afterFirstPass = func() []syncfixture.ModelEdit {
-		return r.resolveCaseVariant(label, name, localContent)
+		return r.resolveCaseVariant(label, name, synced, localContent)
 	}
 
 	return []syncfixture.ModelEdit{
@@ -417,8 +419,15 @@ func (r *modelRun) caseVariantCreate(label string) []syncfixture.ModelEdit {
 // asks to "rename one of them". A folder above it that the engine kept apart
 // as a conflict copy (a new folder here at the path of a synced folder whose
 // move OneDrive's won) carries the file out of the collision: it is then
-// found inside that copy and needs no rename.
-func (r *modelRun) resolveCaseVariant(label, name, localContent string) []syncfixture.ModelEdit {
+// found inside that copy and needs no rename. By item, a file made at the name
+// the synced file still had here is that file, edited: where OneDrive moved it,
+// it goes with the new content. synced is that file's ID on OneDrive, "" when
+// nothing synced had the name.
+func (r *modelRun) resolveCaseVariant(label, name, synced, localContent string) []syncfixture.ModelEdit {
+	if moved := r.filePathThere(synced); byItemInTests(r.t) && moved != "" && moved != name && r.localTree()[moved] == localContent {
+		r.logf("the local case variant %s is the synced file OneDrive moved to %s", name, moved)
+		return nil
+	}
 	// Once uploaded, the copy kept apart takes another client's edits.
 	for _, version := range r.versionsSince(localContent) {
 		if keptApart := modelKeptApartCopy(r.localTree(), name, version, byItemInTests(r.t)); keptApart != "" {
@@ -435,6 +444,29 @@ func (r *modelRun) resolveCaseVariant(label, name, localContent string) []syncfi
 	r.logf("user renames the local case variant %s -> %s", at, resolved)
 
 	return []syncfixture.ModelEdit{{Side: syncfixture.ModelLocalSide, Kind: syncfixture.ModelOpMove, Path: at, To: resolved}}
+}
+
+// filePathThere is where OneDrive has a file, "" for nowhere.
+func (r *modelRun) filePathThere(id string) string {
+	if id == "" {
+		return ""
+	}
+	r.remote.mu.Lock()
+	defer r.remote.mu.Unlock()
+
+	return r.remote.pathOf(id)
+}
+
+// syncedFileID is OneDrive's ID of the file last synced at name, "" for none.
+func (r *modelRun) syncedFileID(name string) string {
+	baseline, err := r.eng.baseline.Load(r.t.Context())
+	require.NoError(r.t, err)
+	row, synced := baseline.GetByPath(name)
+	if !synced || row.ItemType != syncdomain.ItemTypeFile {
+		return ""
+	}
+
+	return row.ItemID
 }
 
 // modelKeptApartCopy is the path in tree, if any, of the file name with
@@ -633,7 +665,7 @@ func TestModel_ACaseVariantKeptApartInItsFoldersConflictCopyNeedsNoRename(t *tes
 	syncfixture.WriteLocalFile(t, syncRoot, filepath.FromSlash("photos.conflict-20000101-060600/a.txt"), "local\n")
 	run := &modelRun{t: t, seed: 1, syncRoot: syncRoot}
 
-	assert.Empty(t, run.resolveCaseVariant("batch 1", "photos/a.txt", "local\n"))
+	assert.Empty(t, run.resolveCaseVariant("batch 1", "photos/a.txt", "", "local\n"))
 	assert.Equal(t, map[string]string{
 		"photos.conflict-20000101-060600":       syncfixture.ModelFolderSentinel,
 		"photos.conflict-20000101-060600/a.txt": "local\n",
