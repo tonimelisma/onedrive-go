@@ -50,7 +50,7 @@ type ClientSet struct {
 // BootstrapMetadataClient builds the retrying metadata client used before
 // account identity is known.
 func BootstrapMetadataClient(logger *slog.Logger, notices *retry.Notices, jitter retry.JitterSource) *http.Client {
-	return retryingMetadataClient(logger, nil, notices, jitter)
+	return retryingClient(metadataTransport(), logger, nil, notices, jitter)
 }
 
 // InteractiveMetadataClient builds the retrying metadata client used for one
@@ -58,22 +58,16 @@ func BootstrapMetadataClient(logger *slog.Logger, notices *retry.Notices, jitter
 func InteractiveMetadataClient(
 	logger *slog.Logger, gate *retry.ThrottleGate, notices *retry.Notices, jitter retry.JitterSource,
 ) *http.Client {
-	return retryingMetadataClient(logger, gate, notices, jitter)
+	return retryingClient(metadataTransport(), logger, gate, notices, jitter)
 }
 
-// InteractiveTransferClient builds the retrying transfer client shared by
-// interactive commands once a target has been selected.
-func InteractiveTransferClient(logger *slog.Logger, notices *retry.Notices, jitter retry.JitterSource) *http.Client {
-	return &http.Client{
-		Timeout: 0,
-		Transport: &retry.RetryTransport{
-			Inner:   perf.RoundTripper{Inner: transferTransport()},
-			Policy:  retry.TransportPolicy(),
-			Jitter:  jitter,
-			Logger:  logger,
-			Notices: notices,
-		},
-	}
+// InteractiveTransferClient builds the retrying transfer client used for one
+// interactive target. Its gate is the one of the target's metadata client: a
+// throttled client is to pause every request, whichever kind was refused.
+func InteractiveTransferClient(
+	logger *slog.Logger, gate *retry.ThrottleGate, notices *retry.Notices, jitter retry.JitterSource,
+) *http.Client {
+	return retryingClient(transferTransport(), logger, gate, notices, jitter)
 }
 
 // AuthClient builds the HTTP client for the Microsoft identity platform's
@@ -104,13 +98,13 @@ func SyncClientSet() ClientSet {
 	}
 }
 
-func retryingMetadataClient(
-	logger *slog.Logger, gate *retry.ThrottleGate, notices *retry.Notices, jitter retry.JitterSource,
+func retryingClient(
+	inner *http.Transport, logger *slog.Logger, gate *retry.ThrottleGate, notices *retry.Notices, jitter retry.JitterSource,
 ) *http.Client {
 	return &http.Client{
 		Timeout: 0,
 		Transport: &retry.RetryTransport{
-			Inner:        perf.RoundTripper{Inner: metadataTransport()},
+			Inner:        perf.RoundTripper{Inner: inner},
 			Policy:       retry.TransportPolicy(),
 			Jitter:       jitter,
 			Logger:       logger,

@@ -22,6 +22,7 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/config"
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
 	"github.com/tonimelisma/onedrive-go/internal/graph"
+	"github.com/tonimelisma/onedrive-go/internal/graphtransport"
 	"github.com/tonimelisma/onedrive-go/internal/retry"
 	"github.com/tonimelisma/onedrive-go/internal/tokenfile"
 )
@@ -270,8 +271,77 @@ func TestSessionRuntime_InteractiveClientsReuseThrottleGatePerMountTarget(t *tes
 	assert.Same(t, rooted.Meta, rootedWithFallbackEmail.Meta)
 	assert.Same(t, rootedRetry.ThrottleGate, rootedRetryAgain.ThrottleGate)
 	assert.NotSame(t, firstRetry.ThrottleGate, rootedRetry.ThrottleGate)
-	assert.Same(t, driveA.Transfer, rooted.Transfer, "interactive transfer client should be shared across targets")
+
+	for name, clients := range map[string]graphtransport.ClientSet{"drive": driveA, "shared folder": rooted} {
+		transfer, ok := clients.Transfer.Transport.(*retry.RetryTransport)
+		require.True(t, ok)
+		meta, ok := clients.Meta.Transport.(*retry.RetryTransport)
+		require.True(t, ok)
+		assert.Same(t, meta.ThrottleGate, transfer.ThrottleGate, "%s: a 429 on a transfer pauses its metadata requests too", name)
+	}
+	assert.NotSame(t, driveA.Transfer, driveB.Transfer, "one drive's throttle holds back no other drive's transfers")
 }
+
+// Validates: R-6.8.4, R-6.8.8
+//
+// OneDrive asks a throttled client to pause all its requests, so a 429 on
+// a transfer holds the target's metadata requests back as well, and the other
+// way round; another drive's requests of either kind go out.
+func TestSessionRuntime_AThrottleHoldsTransfersAndMetadataOfItsTargetOnly(t *testing.T) {
+	var refused, answered atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/throttled" {
+			refused.Add(1)
+			w.Header().Set("Retry-After", "600")
+			w.WriteHeader(http.StatusTooManyRequests)
+			return
+		}
+		answered.Add(1)
+	}))
+	t.Cleanup(srv.Close)
+	send := func(client *http.Client, path string) error {
+		ctx, cancel := context.WithTimeout(t.Context(), signInTestDeadline)
+		defer cancel()
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, srv.URL+path, http.NoBody)
+		require.NoError(t, err)
+		resp, err := client.Do(req)
+		if err != nil {
+			return fmt.Errorf("send: %w", err)
+		}
+		return resp.Body.Close()
+	}
+
+	for _, tc := range []struct {
+		name        string
+		first, next func(graphtransport.ClientSet) *http.Client
+	}{
+		{name: "transfer throttled", first: transferOf, next: metaOf},
+		{name: "metadata throttled", first: metaOf, next: transferOf},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			refused.Store(0)
+			answered.Store(0)
+			runtime := NewSessionRuntime("test/1.0", discardLogger())
+			target := runtime.interactiveClientsForKey("a@example.com|drive:a")
+			other := runtime.interactiveClientsForKey("b@example.com|drive:b")
+
+			require.NoError(t, send(tc.first(target), "/throttled"))
+			require.Equal(t, int32(1), refused.Load())
+
+			var throttled *retry.ThrottledError
+			require.ErrorAs(t, send(tc.next(target), "/ok"), &throttled)
+			assert.Zero(t, answered.Load(), "nothing is sent to the target before its deadline")
+
+			require.NoError(t, send(metaOf(other), "/ok"))
+			require.NoError(t, send(transferOf(other), "/ok"))
+			assert.Equal(t, int32(2), answered.Load())
+		})
+	}
+}
+
+func transferOf(clients graphtransport.ClientSet) *http.Client { return clients.Transfer }
+
+func metaOf(clients graphtransport.ClientSet) *http.Client { return clients.Meta }
 
 // Validates: R-6.6.8
 //
@@ -293,9 +363,9 @@ func TestSessionRuntime_RetryingClientsShareOneRetryNotices(t *testing.T) {
 		AccountEmail:        ownerCID.Email(),
 	})
 
-	transports := make([]*retry.RetryTransport, 0, 4)
+	transports := make([]*retry.RetryTransport, 0, 5)
 	bootstrap := runtime.BootstrapMeta(config.DriveTokenPath(ownerCID))
-	for _, client := range []*http.Client{driveA.Meta, driveB.Meta, driveA.Transfer, bootstrap} {
+	for _, client := range []*http.Client{driveA.Meta, driveB.Meta, driveA.Transfer, driveB.Transfer, bootstrap} {
 		rt, ok := client.Transport.(*retry.RetryTransport)
 		require.True(t, ok)
 		transports = append(transports, rt)

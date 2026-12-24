@@ -133,7 +133,7 @@ type SessionRuntime struct {
 	retryJitter *retry.Jitter
 
 	// mu guards the lazily built caches below: tokenSources,
-	// bootstrapMeta, interactiveMeta, interactiveTransfer, and syncClients.
+	// bootstrapMeta, interactiveClients, and syncClients.
 	// Sessions for different mounts build them concurrently. It is never
 	// held while a sign-in file is read.
 	mu gosync.Mutex
@@ -141,10 +141,11 @@ type SessionRuntime struct {
 	tokenSources map[string]*tokenSourceLoad
 	// bootstrapMeta holds one bootstrap metadata client per sign-in file, so
 	// a throttle deadline OneDrive sets for one sign-in is that sign-in's.
-	bootstrapMeta       map[string]*http.Client
-	interactiveMeta     map[string]*http.Client
-	interactiveTransfer *http.Client
-	syncClients         *graphtransport.ClientSet
+	bootstrapMeta map[string]*http.Client
+	// interactiveClients holds the clients of each interactive target. The two
+	// of one target share a throttle gate, and no two targets do.
+	interactiveClients map[string]graphtransport.ClientSet
+	syncClients        *graphtransport.ClientSet
 }
 
 // tokenSourceLoad is the one load of a sign-in file's token source. The
@@ -164,14 +165,14 @@ var errTokenSourceLoadAbandoned = errors.New("loading the sign-in did not finish
 // NewSessionRuntime creates a SessionRuntime with default TokenSourceFn.
 func NewSessionRuntime(userAgent string, logger *slog.Logger) *SessionRuntime {
 	runtime := &SessionRuntime{
-		userAgent:       userAgent,
-		logger:          logger,
-		authHTTP:        graphtransport.AuthClient(),
-		retryNotices:    &retry.Notices{},
-		retryJitter:     retry.NewEntropyJitter(),
-		tokenSources:    make(map[string]*tokenSourceLoad),
-		bootstrapMeta:   make(map[string]*http.Client),
-		interactiveMeta: make(map[string]*http.Client),
+		userAgent:          userAgent,
+		logger:             logger,
+		authHTTP:           graphtransport.AuthClient(),
+		retryNotices:       &retry.Notices{},
+		retryJitter:        retry.NewEntropyJitter(),
+		tokenSources:       make(map[string]*tokenSourceLoad),
+		bootstrapMeta:      make(map[string]*http.Client),
+		interactiveClients: make(map[string]graphtransport.ClientSet),
 	}
 	runtime.TokenSourceFn = runtime.tokenSourceFromPath
 
@@ -530,20 +531,17 @@ func (r *SessionRuntime) interactiveClientsForKey(targetKey string) graphtranspo
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
-	meta := r.interactiveMeta[targetKey]
-	if meta == nil {
-		meta = graphtransport.InteractiveMetadataClient(r.logger, &retry.ThrottleGate{}, r.retryNotices, r.retryJitter)
-		r.interactiveMeta[targetKey] = meta
+	clients, built := r.interactiveClients[targetKey]
+	if !built {
+		gate := &retry.ThrottleGate{}
+		clients = graphtransport.ClientSet{
+			Meta:     graphtransport.InteractiveMetadataClient(r.logger, gate, r.retryNotices, r.retryJitter),
+			Transfer: graphtransport.InteractiveTransferClient(r.logger, gate, r.retryNotices, r.retryJitter),
+		}
+		r.interactiveClients[targetKey] = clients
 	}
 
-	if r.interactiveTransfer == nil {
-		r.interactiveTransfer = graphtransport.InteractiveTransferClient(r.logger, r.retryNotices, r.retryJitter)
-	}
-
-	return graphtransport.ClientSet{
-		Meta:     meta,
-		Transfer: r.interactiveTransfer,
-	}
+	return clients
 }
 
 func (r *SessionRuntime) syncClientSet() graphtransport.ClientSet {
