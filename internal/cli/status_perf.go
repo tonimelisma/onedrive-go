@@ -242,19 +242,13 @@ func formatDetailedPerfActivity(snapshot *perf.Snapshot, actionCount int) string
 }
 
 func hasDetailedPerfStaleWork(snapshot *perf.Snapshot) bool {
-	return snapshot.SupersededEngineAdmissionCount > 0 ||
-		snapshot.SupersededWorkerStartLocalTruthCount > 0 ||
-		snapshot.SupersededWorkerStartRemoteTruthCount > 0 ||
-		snapshot.SupersededLiveLocalPreconditionCount > 0 ||
+	return snapshot.SupersededLiveLocalPreconditionCount > 0 ||
 		snapshot.SupersededLiveRemotePreconditionCount > 0 ||
 		snapshot.SupersededPendingReplanRetirementCount > 0
 }
 
 func formatDetailedPerfStaleWork(snapshot *perf.Snapshot) string {
 	return formatPerfCounterList([]perfCounterText{
-		{label: "admission", count: snapshot.SupersededEngineAdmissionCount},
-		{label: "worker local", count: snapshot.SupersededWorkerStartLocalTruthCount},
-		{label: "worker remote", count: snapshot.SupersededWorkerStartRemoteTruthCount},
 		{label: "live local", count: snapshot.SupersededLiveLocalPreconditionCount},
 		{label: "live remote", count: snapshot.SupersededLiveRemotePreconditionCount},
 		{label: "pending retired", count: snapshot.SupersededPendingReplanRetirementCount},

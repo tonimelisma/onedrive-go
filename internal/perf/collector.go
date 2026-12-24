@@ -16,9 +16,6 @@ const (
 type SupersededSource string
 
 const (
-	SupersededSourceEngineAdmission         SupersededSource = "engine_admission"
-	SupersededSourceWorkerStartLocalTruth   SupersededSource = "worker_start_local_truth"
-	SupersededSourceWorkerStartRemoteTruth  SupersededSource = "worker_start_remote_truth"
 	SupersededSourceLiveLocalPrecondition   SupersededSource = "live_local_precondition"
 	SupersededSourceLiveRemotePrecondition  SupersededSource = "live_remote_precondition"
 	SupersededSourcePendingReplanRetirement SupersededSource = "pending_replan_retirement"
@@ -81,9 +78,6 @@ type Snapshot struct {
 	WatchBatchCount       int   `json:"watch_batch_count,omitempty"`
 	WatchPathCount        int   `json:"watch_path_count,omitempty"`
 
-	SupersededEngineAdmissionCount         int `json:"superseded_engine_admission_count,omitempty"`
-	SupersededWorkerStartLocalTruthCount   int `json:"superseded_worker_start_local_truth_count,omitempty"`
-	SupersededWorkerStartRemoteTruthCount  int `json:"superseded_worker_start_remote_truth_count,omitempty"`
 	SupersededLiveLocalPreconditionCount   int `json:"superseded_live_local_precondition_count,omitempty"`
 	SupersededLiveRemotePreconditionCount  int `json:"superseded_live_remote_precondition_count,omitempty"`
 	SupersededPendingReplanRetirementCount int `json:"superseded_pending_replan_retirement_count,omitempty"`
@@ -260,12 +254,6 @@ func (c *Collector) RecordSuperseded(source SupersededSource, count int) {
 
 	c.apply(func(snapshot *Snapshot) {
 		switch source {
-		case SupersededSourceEngineAdmission:
-			snapshot.SupersededEngineAdmissionCount += count
-		case SupersededSourceWorkerStartLocalTruth:
-			snapshot.SupersededWorkerStartLocalTruthCount += count
-		case SupersededSourceWorkerStartRemoteTruth:
-			snapshot.SupersededWorkerStartRemoteTruthCount += count
 		case SupersededSourceLiveLocalPrecondition:
 			snapshot.SupersededLiveLocalPreconditionCount += count
 		case SupersededSourceLiveRemotePrecondition:
