@@ -156,7 +156,7 @@ func (l *lookReader) read(ctx context.Context) error {
 		return err
 	}
 	here := &l.look[syncdecide.Here]
-	hidden, newly, err := outOfSightTx(ctx, l.tx)
+	hidden, newly, _, err := outOfSightTx(ctx, l.tx)
 	if err != nil {
 		return err
 	}

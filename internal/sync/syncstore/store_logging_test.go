@@ -296,6 +296,10 @@ func TestSyncStore_LogsPlanChanges(t *testing.T) {
 		return store.ClearDeleteLedger(ctx, []syncdomain.DeleteSafetySide{syncdomain.DeleteSafetySideRemote})
 	}
 
+	seeded := map[string]string{"baseline": "0"}
+	if newTestStore(t).ByItem() {
+		seeded = map[string]string{"by": "item"} // a copy, in which nothing is counted
+	}
 	runStoreLogCases(t, []storeLogCase{
 		{
 			name: "held deletes", act: hold, quiet: hold,
@@ -356,7 +360,7 @@ func TestSyncStore_LogsPlanChanges(t *testing.T) {
 				}
 				return cleanup(ctx)
 			},
-			want: []storeLogRecord{{message: "scratch planning store seeded", attrs: map[string]string{"baseline": "0"}}},
+			want: []storeLogRecord{{message: "scratch planning store seeded", attrs: seeded}},
 		},
 	})
 }

@@ -44,7 +44,7 @@ func TestNewSyncStore_CreatesCanonicalSchema(t *testing.T) {
 		"store_metadata",
 	}
 	if store.ByItem() {
-		want = append(want, "remembering")
+		want = append(want, "out_of_sight", "remembering")
 	}
 	assert.ElementsMatch(t, want, tables)
 

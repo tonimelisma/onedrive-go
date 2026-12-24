@@ -93,6 +93,8 @@ func (s *SyncStore) CreateScratchPlanningStore(
 	}
 
 	if s.ByItem() {
+		s.logger.Debug("scratch planning store seeded", slog.String("by", "item"))
+
 		return scratch, cleanup, nil
 	}
 	if err := scratch.applyScratchPlanningSeed(ctx, seed); err != nil {

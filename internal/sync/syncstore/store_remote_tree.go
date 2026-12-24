@@ -23,8 +23,9 @@ const (
 			SELECT r.item_id FROM gone JOIN remote_tree r ON r.parent_id = gone.item_id
 		)
 		DELETE FROM remote_tree WHERE item_id IN (SELECT item_id FROM gone)`
-	sqlHasRemoteTwin = `SELECT EXISTS (SELECT 1 FROM remote_tree GROUP BY parent_id, name HAVING COUNT(*) > 1)
-		OR EXISTS (SELECT 1 FROM observation_issues WHERE issue_type = ?)`
+	sqlHasTwinIssue  = `SELECT EXISTS (SELECT 1 FROM observation_issues WHERE issue_type = ?)`
+	sqlHasRemoteTwin = `SELECT EXISTS (SELECT 1 FROM remote_tree a JOIN remote_tree b
+		ON b.parent_id = a.parent_id AND b.name = a.name AND b.item_id <> a.item_id WHERE a.item_id = ?)`
 )
 
 // applyObservationToTreeTx applies one observation window to the remote tree:
@@ -128,8 +129,16 @@ func (s *SyncStore) reconcileTreeTwinIssuesTx(
 	ctx context.Context, tx sqlTxRunner, events []syncdomain.ObservedItem,
 ) (missingDelete bool, err error) {
 	var twins bool
-	if err := tx.QueryRowContext(ctx, sqlHasRemoteTwin, string(syncdomain.IssueRemoteNameTwin)).Scan(&twins); err != nil {
+	if err := tx.QueryRowContext(ctx, sqlHasTwinIssue, string(syncdomain.IssueRemoteNameTwin)).Scan(&twins); err != nil {
 		return false, fmt.Errorf("syncstore: looking for remote twins: %w", err)
+	}
+	for i := range events { // only what the window placed can have made a new one
+		if twins {
+			break
+		}
+		if err := tx.QueryRowContext(ctx, sqlHasRemoteTwin, events[i].ItemID).Scan(&twins); err != nil {
+			return false, fmt.Errorf("syncstore: looking for remote twins: %w", err)
+		}
 	}
 	if !twins {
 		return false, nil

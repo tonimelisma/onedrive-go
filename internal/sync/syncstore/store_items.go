@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"slices"
 	"strings"
 	"time"
@@ -84,7 +85,7 @@ CREATE VIEW remote_state AS
     WITH RECURSIVE ranked AS (
         SELECT r.*, ROW_NUMBER() OVER (
             PARTITION BY parent_id, name
-            ORDER BY EXISTS (SELECT 1 FROM items i WHERE i.r_id = r.item_id) DESC, r.rowid
+            ORDER BY EXISTS (SELECT 1 FROM items i WHERE i.r_id = r.item_id AND i.r_id <> '') DESC, r.rowid
         ) AS place
         FROM remote_tree r
     ), placed(item_id, path) AS (
@@ -138,6 +139,12 @@ func applyItemSchema(ctx context.Context, db *sql.DB, now time.Time) (err error)
 		return fmt.Errorf("syncstore: inspect schema tables: %w", err)
 	}
 	if len(tables) > 0 {
+		if !slices.Contains(tables, "store_metadata") {
+			return fmt.Errorf("%w: sync store generation marker is missing", errIncompatibleSchema)
+		}
+		if err = requireStoreGenerationMarker(ctx, db); err != nil {
+			return err
+		}
 		var stored int
 		if err = db.QueryRowContext(ctx, sqlReadStoreGeneration).Scan(&stored); err != nil {
 			return fmt.Errorf("syncstore: read sync store generation: %w", err)
@@ -183,11 +190,11 @@ func (s *SyncStore) SaveDecision(ctx context.Context, d *syncdecide.Decision) (e
 		return fmt.Errorf("syncstore: beginning to save a decision: %w", err)
 	}
 	defer func() { err = finalizeTxRollback(err, tx, "syncstore: rollback a decision") }()
-	hidden, newly, err := outOfSightTx(ctx, tx)
+	hidden, newly, back, err := outOfSightTx(ctx, tx)
 	if err != nil {
 		return err
 	}
-	if len(d.Items)+len(d.Removed) == 0 && !newly {
+	if len(d.Items)+len(d.Removed) == 0 && !newly && !back {
 		return nil
 	}
 	err = keepOutOfSightTx(ctx, tx, hidden)
@@ -209,20 +216,22 @@ func (s *SyncStore) SaveDecision(ctx context.Context, d *syncdecide.Decision) (e
 		return fmt.Errorf("syncstore: committing a decision: %w", err)
 	}
 	s.forgetCachedBaseline()
+	s.logger.Debug("decision saved", slog.Int("items", len(d.Items)), slog.Int("removed", len(d.Removed)),
+		slog.Int("out_of_sight", len(hidden)))
 
 	return nil
 }
 
 // outOfSightTx are the paths here that the last scan could not read, and
 // whether any of them could be read at the last look.
-func outOfSightTx(ctx context.Context, tx sqlTxRunner) (hidden []string, newly bool, err error) {
+func outOfSightTx(ctx context.Context, tx sqlTxRunner) (hidden []string, newly, back bool, err error) {
 	issues, err := queryObservationIssueRowsWithRunner(ctx, tx)
 	if err != nil {
-		return nil, false, err
+		return nil, false, false, err
 	}
 	before, err := collectRows(ctx, tx, `SELECT path FROM out_of_sight`, nil, scanOne[string])
 	if err != nil {
-		return nil, false, err
+		return nil, false, false, err
 	}
 	for i := range issues {
 		if path := issues[i].Path; syncdomain.ObservationIssueBlocksLocalTruth(issues[i].IssueType) {
@@ -231,7 +240,9 @@ func outOfSightTx(ctx context.Context, tx sqlTxRunner) (hidden []string, newly b
 		}
 	}
 
-	return hidden, newly, nil
+	back = slices.ContainsFunc(before, func(path string) bool { return !slices.Contains(hidden, path) })
+
+	return hidden, newly, back, nil
 }
 
 func keepOutOfSightTx(ctx context.Context, tx sqlTxRunner, hidden []string) error {
