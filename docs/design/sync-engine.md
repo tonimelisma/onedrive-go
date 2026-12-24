@@ -416,8 +416,8 @@ and never one already running
 run has a flow read `Engine.hooks`: the owner-check factory in `beginRun` and
 the engine's own clock (`Engine.runClock`) between runs.
 
-They were reached through a back-pointer to the whole `Engine`, and the flow
-no longer holds one (`TestRuntimeArchitecture_NoRunStateHoldsTheEngine`).
+The flow holds no pointer to the whole `Engine`
+(`TestRuntimeArchitecture_NoRunStateHoldsTheEngine`).
 `flowInputs` names each collaborator a run consults: the planner, the
 executor configuration, the permission handler and the housekeeper, which
 only the loop uses, and on the `observation` the off-loop goroutines hold, the
@@ -616,7 +616,7 @@ Child runner admission is therefore derived from fresh parent local and remote
 truth rather than a long-lived control-plane cache, and multisync never
 constructs a temporary startup parent engine for shortcut admission.
 
-Once one-shot shutdown has started, late worker completions no longer re-enter
+Once one-shot shutdown has started, late worker completions never re-enter
 the normal outbox path. The engine runs them through the same shutdown
 completion boundary watch drain uses, immediately collapsing any newly-ready
 frontier back into shutdown completion instead of handing it to dispatch.
@@ -829,7 +829,7 @@ A full remote refresh deletes what a complete enumeration did not return, so
   walk reaches a drive root without passing the mount) is absence; a live item
   still inside, one with an empty or unresolvable parent, or a lookup that
   failed is left for the next listing;
-- a complete observation that omits an active shortcut placeholder no longer
+- a complete observation that omits an active shortcut placeholder never
   drains it on that evidence alone: `confirmShortcutCompleteOmissions` looks
   the binding up and re-adds it when it is still a live shortcut to the same
   target, marks it target-unavailable (local data kept) when the lookup fails,
@@ -1099,8 +1099,7 @@ The engine holds dependency-ready exact work in memory, keyed by exact
 not rebuild subset plans, do not compute dependency closure, and do not
 revalidate stale rows. Stale-row cleanup belongs only to normal
 current-plan build/runtime-state reconcile. Dependency tracking stays inside `DepGraph`, but runtime
-completion does not: the engine owns quiescence and no longer waits on a
-graph-owned completion signal.
+completion does not: the engine owns quiescence.
 
 Released held work always re-enters the engine-owned publication-drain stage
 before any worker dispatch. Timer-released `ActionBaselineUpdate` and
@@ -1205,8 +1204,7 @@ only (`TestOneShotEngineLoop_ACanceledPassRecordsTheCompletionsItDrains`,
 ### Maintenance And Refresh
 
 Watch mode still owns periodic maintenance ticks for summary logging and full
-remote refresh cadence, but it no longer polls SQLite for mysterious external
-runtime-state changes. Live scope/runtime state changes must arrive through the
+remote refresh cadence. It does not poll SQLite for runtime-state changes. Live scope/runtime state changes must arrive through the
 engine's own control paths; there is no generic external DB reconciliation
 loop.
 
@@ -1951,8 +1949,7 @@ Remote `403` handling is intentionally narrow:
 
 ### Retry and trial release
 
-Retry and trial release is retry-owned, but it is no longer timer-time
-replanning. Current-plan preparation prunes stale `retry_work` against the
+Retry and trial release is retry-owned and never replans on a timer. Current-plan preparation prunes stale `retry_work` against the
 latest actionable set, loads the surviving `retry_work` / `block_scopes`, and
 initializes the current runtime's held-work indexes. Admission then decides,
 for each dependency-ready exact action, whether it dispatches now, stays held

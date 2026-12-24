@@ -91,7 +91,7 @@ func (w *readySignalWatcher) Errors() <-chan error {
 }
 
 // startLocalWatch runs obs.Watch on dir with a real watcher in the background
-// (runInBackground) and returns once its loop is ready.
+// (synctest.RunInBackground) and returns once its loop is ready.
 func startLocalWatch(t *testing.T, obs *LocalObserver, dir string) (context.CancelFunc, <-chan error) {
 	t.Helper()
 

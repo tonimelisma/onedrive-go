@@ -798,8 +798,8 @@ again before the rename, and nothing is fetched or written
 shortcut alias folder is made by the same call
 (`sync-engine.md`, shortcut alias folders).
 
-Successful outcomes still preserve remote ancestry for later baseline writes,
-but execution no longer reloads that parent ID from `remote_state`. Outcome
+Successful outcomes preserve remote ancestry for later baseline writes, and
+execution never reads that parent ID from `remote_state`. Outcome
 parent recovery is:
 
 - use the live Graph item returned by the mutation when it already carries

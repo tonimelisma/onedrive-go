@@ -1023,7 +1023,7 @@ tree.
 ### SharedWithMe API Deprecation
 
 `/me/drive/sharedWithMe` and `/me/drive/recent` are deprecated (November 2026
-EOL). The client no longer uses `sharedWithMe`. Supported discovery uses
+EOL). The client does not use `sharedWithMe`. Supported discovery uses
 `GET /me/drive/root/search(q='*')`, which can return shared items with a
 `remoteItem` facet but less identity data. Enrich actionable results via
 `GET /drives/{driveId}/items/{itemId}`. `/me/drives` is NOT deprecated.

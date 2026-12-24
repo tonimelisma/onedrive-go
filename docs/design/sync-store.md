@@ -946,8 +946,7 @@ baseline path resolution before baseline publication.
 
 `status` composes directly from those authorities plus counts derived from
 `baseline` and `remote_state`. The store must not own grouping or rendering
-policy for `status` or watch summaries, and it no longer persists a separate
-last-sync history table.
+policy for `status` or watch summaries, and it keeps no last-sync history table.
 Shared condition-family grouping and ordering belong to
 `internal/sync/syncdomain/condition_keys.go`, while raw grouped projection over durable
 authorities belongs to `internal/sync/syncstore/condition_projection.go`; neither
