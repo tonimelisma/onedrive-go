@@ -4,9 +4,10 @@ package e2e
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -19,6 +20,9 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/tonimelisma/onedrive-go/internal/config"
+	"github.com/tonimelisma/onedrive-go/internal/graph"
+	"github.com/tonimelisma/onedrive-go/internal/graphtransport"
+	"github.com/tonimelisma/onedrive-go/internal/retry"
 	"github.com/tonimelisma/onedrive-go/testutil"
 )
 
@@ -188,10 +192,6 @@ func removeSuiteTempDir(dir string) {
 	}
 }
 
-type remoteListJSONItem struct {
-	Name string `json:"name"`
-}
-
 type syncAttemptResult struct {
 	Stdout string
 	Stderr string
@@ -260,27 +260,25 @@ func scrubRemoteSuiteArtifacts(cfgPath string, drives ...string) error {
 }
 
 // scrubRemoteDriveArtifacts deletes what earlier runs left in a drive's
-// root. Its output names the drive by role: it runs from TestMain, whose
-// output reaches the public CI log.
+// root, but nothing that holds a shortcut (ownDrive.artifacts). Its output
+// names the drive by role: it runs from TestMain, whose output reaches the
+// public CI log.
 func scrubRemoteDriveArtifacts(cfgPath string, driveID string) error {
 	role := suiteDriveRoles.Role(driveID)
-	_, stdout, stderr, err := execCLI(cfgPath, nil, driveID, "ls", "--json", "/")
+	ownDrive, err := openOwnDrive(driveID)
 	if err != nil {
-		return fmt.Errorf("listing root for preflight scrub on %s: %w\nstdout: %s\nstderr: %s",
-			role, err, printable(stdout), printable(stderr))
+		return err
+	}
+	deletable, kept, err := ownDrive.artifacts(context.Background())
+	if err != nil {
+		return fmt.Errorf("listing what earlier runs left on %s: %s", role, printable(err.Error()))
+	}
+	for i := range kept {
+		fmt.Fprintf(os.Stderr, "E2E preflight scrub: drive=%s keeps %s, which holds a shortcut\n", role, printable("/"+kept[i].Name))
 	}
 
-	var items []remoteListJSONItem
-	if err := json.Unmarshal([]byte(stdout), &items); err != nil {
-		return fmt.Errorf("decoding root listing for preflight scrub on %s: %w\nstdout: %s", role, err, printable(stdout))
-	}
-
-	for _, item := range items {
-		if !isE2EArtifactName(item.Name) {
-			continue
-		}
-
-		remotePath := "/" + item.Name
+	for i := range deletable {
+		remotePath := "/" + deletable[i].Name
 		fmt.Fprintf(os.Stderr, "E2E preflight scrub: drive=%s deleting %s\n", role, printable(remotePath))
 
 		_, delStdout, delStderr, delErr := execCLI(cfgPath, nil, driveID, "rm", "-r", remotePath)
@@ -293,14 +291,23 @@ func scrubRemoteDriveArtifacts(cfgPath string, driveID string) error {
 	return nil
 }
 
-func isE2EArtifactName(name string) bool {
-	for _, prefix := range [...]string{"e2e-", "onedrive-go-e2e"} {
-		if strings.HasPrefix(name, prefix) {
-			return true
-		}
+// openOwnDrive is the drive of a test account, read with the suite's own copy
+// of its token.
+func openOwnDrive(driveID string) (*ownDrive, error) {
+	tokenPath := filepath.Join(testDataDir, testutil.TokenFileName(driveID))
+	ts, err := graph.TokenSourceFromPath(tokenPath, graphtransport.AuthClient(), slog.New(slog.DiscardHandler))
+	if err != nil {
+		// The error quotes the token file's path, whose name spells the account.
+		return nil, fmt.Errorf("load the token of %s: %s", suiteDriveRoles.Role(driveID), printable(err.Error()))
 	}
 
-	return false
+	return &ownDrive{
+		baseURL: graph.DefaultBaseURL,
+		client:  &http.Client{Timeout: time.Minute},
+		token:   ts.Token,
+		pause:   retry.TimeSleep,
+		roles:   suiteDriveRoles,
+	}, nil
 }
 
 // findModuleRoot walks up from the current dir to find go.mod.
@@ -463,11 +470,10 @@ func waitForDaemonExit(t *testing.T, cmd *exec.Cmd) {
 // eventual consistency. 30 seconds covers observed propagation delays.
 const pollTimeout = 30 * time.Second
 
-// shortcutFixturePropagationTimeout covers manually-created Add-to-OneDrive
-// shortcut fixtures. Graph can lag longer than ordinary list/stat propagation
-// when surfacing either the shared target search result or the parent root
-// placeholder.
-const shortcutFixturePropagationTimeout = 2 * time.Minute
+// sharedTargetSearchTimeout covers a shortcut fixture's shared folder in
+// shared --json: Graph's search can lag longer than ordinary list/stat
+// propagation.
+const sharedTargetSearchTimeout = 2 * time.Minute
 
 // remoteWritePropagationTimeout covers slower live-account propagation after
 // successful writes. GitHub-hosted CI has observed newly created folders/files

@@ -68,7 +68,7 @@ func TestE2E_Shortcut_ExplicitStandaloneSharedFolderRemainsConfiguredDrive(t *te
 func TestE2E_Shortcut_RestartIdempotentKeepsChildMountVisible(t *testing.T) {
 	registerLogDump(t)
 
-	fixture := requireShortcutFixtureWithCatalog(t, shortcutFixtureWritable)
+	fixture := requireShortcutFixture(t, shortcutFixtureWritable)
 	syncDir := t.TempDir()
 	cfgPath, env := writeSyncConfigForDriveID(t, fixture.ParentDrive, syncDir)
 
@@ -88,7 +88,7 @@ func TestE2E_Shortcut_RestartIdempotentKeepsChildMountVisible(t *testing.T) {
 func TestE2E_Shortcut_RenameReusesChildMountState(t *testing.T) {
 	registerLogDump(t)
 
-	fixture := requireShortcutFixtureWithCatalog(t, shortcutFixtureWritable)
+	fixture := requireShortcutFixture(t, shortcutFixtureWritable)
 	syncDir := t.TempDir()
 	cfgPath, env := writeSyncConfigForDriveID(t, fixture.ParentDrive, syncDir)
 
@@ -96,16 +96,8 @@ func TestE2E_Shortcut_RenameReusesChildMountState(t *testing.T) {
 	firstStatePath := e2eMountStatePath(env, firstRecord.MountID)
 	assert.FileExists(t, firstStatePath)
 
-	originalRemotePath := "/" + fixture.ShortcutName
-	newName := fmt.Sprintf("shortcut-rename-%d", time.Now().UnixNano())
-	newRemotePath := "/" + newName
-	currentRemotePath := originalRemotePath
-	t.Cleanup(func() {
-		restoreRemoteShortcutPath(t, cfgPath, env, fixture.ParentDrive, &currentRemotePath, originalRemotePath)
-	})
-
-	runCLIWithConfigForDrive(t, cfgPath, env, fixture.ParentDrive, "mv", originalRemotePath, newRemotePath)
-	currentRemotePath = newRemotePath
+	newName := newMovedShortcutName()
+	runCLIWithConfigForDrive(t, cfgPath, env, fixture.ParentDrive, "mv", "/"+fixture.ShortcutName, "/"+newName)
 
 	secondRecord, _ := syncShortcutDownloadUntilProjected(t, cfgPath, env, fixture, syncDir, newName)
 
@@ -134,20 +126,12 @@ func TestE2E_Shortcut_MoveReusesChildMountState(t *testing.T) {
 	firstStatePath := e2eMountStatePath(env, firstRecord.MountID)
 	assert.FileExists(t, firstStatePath)
 
-	containerName := fmt.Sprintf("e2e-shortcut-move-%d", time.Now().UnixNano())
-	containerRemotePath := "/" + containerName
-	originalRemotePath := "/" + fixture.ShortcutName
+	// The fixture's cleanup takes the shortcut out of a folder of this name and
+	// removes the folder.
+	containerName := newShortcutFolderName()
 	movedRelativePath := path.Join(containerName, fixture.ShortcutName)
-	movedRemotePath := "/" + movedRelativePath
-	currentRemotePath := originalRemotePath
-	t.Cleanup(func() {
-		restoreRemoteShortcutPath(t, cfgPath, env, fixture.ParentDrive, &currentRemotePath, originalRemotePath)
-		runCLIBestEffort(t, cfgPath, env, fixture.ParentDrive, "rm", "-r", containerRemotePath)
-	})
-
-	mkdirRemoteFolderForDrive(t, cfgPath, env, fixture.ParentDrive, containerRemotePath)
-	runCLIWithConfigForDrive(t, cfgPath, env, fixture.ParentDrive, "mv", originalRemotePath, containerRemotePath)
-	currentRemotePath = movedRemotePath
+	mkdirRemoteFolderForDrive(t, cfgPath, env, fixture.ParentDrive, "/"+containerName)
+	runCLIWithConfigForDrive(t, cfgPath, env, fixture.ParentDrive, "mv", "/"+fixture.ShortcutName, "/"+containerName)
 
 	secondRecord, _ := syncShortcutDownloadUntilProjected(t, cfgPath, env, fixture, syncDir, movedRelativePath)
 
@@ -168,7 +152,7 @@ func TestE2E_Shortcut_MoveReusesChildMountState(t *testing.T) {
 func TestE2E_Shortcut_WritableUploadSyncsToSharedTarget(t *testing.T) {
 	registerLogDump(t)
 
-	fixture := requireShortcutFixtureWithCatalog(t, shortcutFixtureWritable)
+	fixture := requireShortcutFixture(t, shortcutFixtureWritable)
 	syncDir := t.TempDir()
 	cfgPath, env := writeSyncConfigForDriveID(t, fixture.ParentDrive, syncDir)
 
@@ -195,7 +179,7 @@ func TestE2E_Shortcut_WritableUploadSyncsToSharedTarget(t *testing.T) {
 func TestE2E_Shortcut_ReadOnlyBlockedUploadStatus(t *testing.T) {
 	registerLogDump(t)
 
-	fixture := requireShortcutFixtureWithCatalog(t, shortcutFixtureReadOnly)
+	fixture := requireShortcutFixture(t, shortcutFixtureReadOnly)
 	syncDir := t.TempDir()
 	cfgPath, env := writeSyncConfigForDriveID(t, fixture.ParentDrive, syncDir)
 
@@ -226,7 +210,7 @@ func TestE2E_Shortcut_ReadOnlyBlockedUploadStatus(t *testing.T) {
 func TestE2E_Shortcut_LocalRootCollisionSkipsChildButParentCompletes(t *testing.T) {
 	registerLogDump(t)
 
-	fixture := requireShortcutFixtureWithCatalog(t, shortcutFixtureWritable)
+	fixture := requireShortcutFixture(t, shortcutFixtureWritable)
 	syncDir := t.TempDir()
 	cfgPath, env := writeSyncConfigForDriveID(t, fixture.ParentDrive, syncDir)
 
@@ -256,7 +240,7 @@ func TestE2E_Shortcut_LocalRootCollisionSkipsChildButParentCompletes(t *testing.
 func TestE2E_Shortcut_WatchLocalUploadSyncsToSharedTarget(t *testing.T) {
 	registerLogDump(t)
 
-	fixture := requireShortcutFixtureWithCatalog(t, shortcutFixtureWritable)
+	fixture := requireShortcutFixture(t, shortcutFixtureWritable)
 	syncDir := t.TempDir()
 	cfgPath, env := writeSyncConfigForDriveID(t, fixture.ParentDrive, syncDir)
 
@@ -286,7 +270,7 @@ func TestE2E_Shortcut_WatchLocalUploadSyncsToSharedTarget(t *testing.T) {
 func TestE2E_Shortcut_WatchRemoteWakeUpdatesChildRoot(t *testing.T) {
 	registerLogDump(t)
 
-	fixture := requireShortcutFixtureWithCatalog(t, shortcutFixtureWritable)
+	fixture := requireShortcutFixture(t, shortcutFixtureWritable)
 	syncDir := t.TempDir()
 	cfgPath, env := writeSyncConfigForDriveID(t, fixture.ParentDrive, syncDir)
 
@@ -361,44 +345,6 @@ func findShortcutChildAtPath(
 	}
 
 	return shortcutChildE2ERecord{}, false
-}
-
-func restoreRemoteShortcutPath(
-	t *testing.T,
-	cfgPath string,
-	env map[string]string,
-	driveID string,
-	currentPath *string,
-	originalPath string,
-) {
-	t.Helper()
-
-	if currentPath == nil || *currentPath == "" || *currentPath == originalPath {
-		return
-	}
-
-	_, stdout, stderr, err := execCLI(cfgPath, env, driveID, "mv", *currentPath, originalPath)
-	if err != nil {
-		t.Logf("cleanup restoring shortcut %s to %s failed: %v\nstdout: %s\nstderr: %s",
-			suiteDriveRoles.Redact(*currentPath), suiteDriveRoles.Redact(originalPath), err,
-			printable(stdout), printable(stderr))
-		return
-	}
-	*currentPath = originalPath
-	parentPath := path.Dir(originalPath)
-	if parentPath == "." {
-		parentPath = "/"
-	}
-	waitForRemoteReadContains(
-		t,
-		cfgPath,
-		env,
-		driveID,
-		path.Base(originalPath),
-		remoteScopeTransitionTimeout,
-		"ls",
-		parentPath,
-	)
 }
 
 func e2eMountStatePath(env map[string]string, mountID string) string {

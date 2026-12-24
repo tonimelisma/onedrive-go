@@ -977,32 +977,45 @@ field behavior reported by the abraunegg client and observed provider traces.
 Runtime policy: children listings send `Include-Feature=AddToOneDrive`; delta
 requests combine it with `deltashowremoteitemsaliasid` so shortcut placeholders
 remain discoverable without giving the sync engine shortcut ownership.
-Even with that header, live root listings can transiently omit a known manual
-shortcut while shared discovery and direct target traversal still work. The
-reverse has also appeared: shortcut placeholders and direct traversal can be
-healthy while shared search/list output is temporarily empty for the target.
-Live fixture checks therefore use a shortcut-specific propagation budget. When
-the parent root listing decodes successfully and direct shared-target sentinel
-download succeeds after the shorter provider-omission proof window, the helper
-may classify the omission immediately; otherwise it continues to the full
-shortcut propagation budget. In both cases, if the shared target remains
-reachable but the parent root placeholder is still omitted, shortcut E2Es skip
-because the product behavior under test cannot start without the
-provider-supplied placeholder. That skip is emitted with
-`provider_skip=shortcut_root_placeholder_omitted` and the last decoded root
-names so CI evidence names the missing provider surface directly.
+Even with that header, one listing can miss a shortcut for minutes while shared
+discovery and the shared folder itself answer, and shared search can miss the
+folder while the shortcut is listed. A shortcut that stays missing is gone, not
+omitted (LI-20260425-01).
 
-Observed fixture repair on April 25, 2026: deleting a personal-account shortcut
-placeholder by item ID removed only the placeholder. Microsoft documents
-`driveItem.remoteItem` and the nested `remoteItem` fields as read-only, and the
-folder-create API documents creating normal `folder` items rather than
-shortcut placeholders. Community reports describe undocumented `POST
-/drive/root/children` bodies with `remoteItem`, mostly for Business/SharePoint
-shortcuts with app permissions, but that is not a supported or reliable
-contract for recreating personal-account manual fixtures. Runtime policy:
-production can delete the placeholder when the user deletes the local projected
-root, but recurring live E2E must not exercise placeholder delete/recreate
-against manually-created shortcut fixtures.
+### Making A Shortcut
+
+No request makes a shortcut to a shared folder on a personal account: a person
+adds it on OneDrive's web page ("Add shortcut to My files"). Microsoft documents
+none: `driveItem.remoteItem` is read-only, and the create of a folder is only
+for ordinary folders. Community reports, mostly of Business drives, describe
+`POST /me/drive/root/children` with a `name` and a `remoteItem` of `id` and
+`parentReference.driveId`.
+
+Measured on December 24, 2026 on a personal test account (runs `51556763133` and
+`51563330566`):
+- that request answers `503 SERVICE UNAVAILABLE` in about a second, on v1.0 and
+  beta, by `/me/drive` and by drive ID, with and without a conflict behavior and
+  with the IDs in either letter case
+- with a `folder` facet added it answers `400 invalidRequest: Only file shortcut
+  allows file and remoteitem facet combination`
+- a folder shared minutes before, which the recipient could read, gets the same
+  503
+- no shortcut appeared in the root or in a delta of the whole drive within
+  minutes, nor an hour after earlier tries
+
+So this 503 is a refusal, not a passing fault. On April 25, 2026 a shortcut had
+stood in the root minutes after such a 503, with a new item ID; the measurements
+did not reproduce that, and what brought it back is not known.
+
+Observed on April 25, 2026: deleting a personal account's shortcut by its own
+item ID removed only the shortcut, not the shared folder.
+
+Runtime policy:
+- the product never makes a shortcut; it deletes one, by its item ID, when the
+  user deletes the shared folder's local folder
+- the live tests use shortcuts a person added once; they only move and rename
+  them, put them back, and fail with what a person has to do when one is missing
+  (`e2e/shortcut_keeper_helpers_test.go`)
 
 Shortcut target contents are a separate authority from the parent placeholder.
 The parent drive delta/list response exposes the shortcut item and its

@@ -58,7 +58,6 @@ func nameOnlyWaitHelpers() map[string]string {
 		"waitForRemoteFixtureSeedVisible":                 "stat or the parent listing showing the name",
 		"waitForRemoteReadContains":                       "a command's output holding a string, as a listing holds a name",
 		"pollCLIWithConfigRetryingTransientGraphFailures": "any command succeeding, which for stat or ls is the name",
-		"waitForShortcutRootPlaceholder":                  "the shortcut fixture's placeholder in the root listing",
 		"waitForShortcutSharedItem":                       "the shortcut fixture in the shared listing",
 		"waitForDriveListSharedSelectorVisible":           "a shared fixture's selector in drive list",
 	}
@@ -104,7 +103,7 @@ type daemonWaitException struct {
 	helper string
 }
 
-const shortcutFixtureReason = "the shortcut fixture is made outside the suite; no daemon writes it"
+const shortcutFixtureReason = "the shortcut fixture's shared folder is made outside the suite; no daemon writes it"
 
 // daemonTestNameOnlyWaitExceptions are the calls of a name-only wait helper by
 // a test that starts a daemon which are safe, each with its reason.
@@ -112,15 +111,7 @@ func daemonTestNameOnlyWaitExceptions() map[daemonWaitException]string {
 	return map[daemonWaitException]string{
 		{
 			test:   "TestE2E_Shortcut_WatchLocalUploadSyncsToSharedTarget",
-			helper: "waitForShortcutRootPlaceholder",
-		}: shortcutFixtureReason,
-		{
-			test:   "TestE2E_Shortcut_WatchLocalUploadSyncsToSharedTarget",
 			helper: "waitForShortcutSharedItem",
-		}: shortcutFixtureReason,
-		{
-			test:   "TestE2E_Shortcut_WatchRemoteWakeUpdatesChildRoot",
-			helper: "waitForShortcutRootPlaceholder",
 		}: shortcutFixtureReason,
 		{
 			test:   "TestE2E_Shortcut_WatchRemoteWakeUpdatesChildRoot",

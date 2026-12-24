@@ -3,6 +3,7 @@
 package e2e
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -62,23 +63,72 @@ func requireSharedFileLink(t *testing.T) string {
 	return rawLink
 }
 
+// missingShortcuts holds the kinds whose shortcut a test of this run has
+// searched for in vain, so that only one test pays for the search.
+//
+//nolint:gochecknoglobals // it spans the tests of one run, which share nothing narrower than the package.
+var missingShortcuts sync.Map
+
+// requireShortcutFixture gives a test the shortcut a person added to the
+// fixture's shared folder, in the drive's root and under the fixture's name
+// wherever a killed run left it. The test may move and rename it, through the
+// product, and never deletes it: the test's cleanup puts it back and confirms
+// that. A missing shortcut fails the test with what a person has to do.
 func requireShortcutFixture(t *testing.T, kind shortcutFixtureKind) *resolvedShortcutFixture {
 	t.Helper()
 
-	return requireShortcutFixtureWithSharedDiscovery(t, kind, false)
+	if parentRole, isMissing := missingShortcuts.Load(kind); isMissing {
+		require.FailNow(t, missingShortcutText(kind, fmt.Sprint(parentRole)))
+	}
+
+	fixture := resolveShortcutTarget(t, kind)
+	parentDrive, err := openOwnDrive(fixture.ParentDrive)
+	require.NoError(t, err)
+	keeper := &shortcutKeeper{
+		drive:  parentDrive,
+		target: shortcutTarget{driveID: fixture.SharedItem.RemoteDriveID, itemID: fixture.SharedItem.RemoteItemID},
+		name:   fixture.ShortcutName,
+	}
+	require.NotEmpty(t, keeper.target.driveID)
+	require.NotEmpty(t, keeper.target.itemID)
+
+	startedAt := time.Now()
+	kept, err := keeper.restore(t.Context())
+	note := fmt.Sprintf("the %s shortcut: looked for %v, put back: %t, errors met: %q\n",
+		kind, time.Since(startedAt).Round(time.Millisecond), kept.isMoved, kept.answers)
+	if logErr := appendDebugLogChunk(debugLogPath(t.Name()), note); logErr != nil {
+		t.Logf("warning: cannot write debug log: %v", logErr)
+	}
+	if err != nil {
+		require.FailNow(t, shortcutFailureText(fixture, err))
+	}
+
+	// The test's context is over when its cleanup runs.
+	cleanupCtx := context.WithoutCancel(t.Context())
+	t.Cleanup(func() {
+		if err := keeper.tidy(cleanupCtx); err != nil {
+			assert.Fail(t, shortcutFailureText(fixture, err))
+		}
+	})
+
+	return fixture
 }
 
-func requireShortcutFixtureWithCatalog(t *testing.T, kind shortcutFixtureKind) *resolvedShortcutFixture {
-	t.Helper()
+// shortcutFailureText says why a test cannot have its shortcut, or could not
+// put it back, and keeps a missing one in mind for the tests that follow.
+func shortcutFailureText(fixture *resolvedShortcutFixture, err error) string {
+	if !errors.Is(err, errShortcutMissing) {
+		return printable(fmt.Sprintf("the %s shortcut: %v", fixture.Kind, err))
+	}
+	parentRole := suiteDriveRoles.Role(fixture.ParentDrive)
+	missingShortcuts.Store(fixture.Kind, parentRole)
 
-	return requireShortcutFixtureWithSharedDiscovery(t, kind, true)
+	return missingShortcutText(fixture.Kind, parentRole)
 }
 
-func requireShortcutFixtureWithSharedDiscovery(
-	t *testing.T,
-	kind shortcutFixtureKind,
-	requireSharedCatalog bool,
-) *resolvedShortcutFixture {
+// resolveShortcutTarget finds a shortcut fixture's shared folder and proves
+// that it can be read. The fixture's name is the shared folder's.
+func resolveShortcutTarget(t *testing.T, kind shortcutFixtureKind) *resolvedShortcutFixture {
 	t.Helper()
 
 	fixtures := liveConfig.Fixtures
@@ -119,37 +169,12 @@ func requireShortcutFixtureWithSharedDiscovery(
 	require.NoError(t, err)
 	fixture.ParentEmail = parentEmail
 
-	return discoverShortcutFixture(t, fixture, requireSharedCatalog)
-}
-
-func shortcutFixtureEnvStem(kind shortcutFixtureKind) string {
-	switch kind {
-	case shortcutFixtureWritable:
-		return "WRITABLE"
-	case shortcutFixtureReadOnly:
-		return "READONLY"
-	default:
-		return strings.ToUpper(string(kind))
-	}
-}
-
-func discoverShortcutFixture(
-	t *testing.T,
-	fixture *resolvedShortcutFixture,
-	requireSharedCatalog bool,
-) *resolvedShortcutFixture {
-	t.Helper()
-
 	cfgPath, env, cleanup, err := writeFixtureConfigForDriveID(fixture.ParentDrive)
 	require.NoError(t, err)
 	defer cleanup()
 
-	if item, ok := waitForShortcutSharedItem(t, cfgPath, env, fixture, requireSharedCatalog); ok {
-		fixture.SharedItem = item
-		requireShortcutSentinelVisible(t, cfgPath, env, fixture)
-	}
-
-	requireShortcutRootEntry(t, cfgPath, env, fixture)
+	fixture.SharedItem = waitForShortcutSharedItem(t, cfgPath, env, fixture)
+	require.NoError(t, shortcutSentinelReachable(t, cfgPath, env, fixture))
 
 	return fixture
 }
@@ -159,11 +184,10 @@ func waitForShortcutSharedItem(
 	cfgPath string,
 	env map[string]string,
 	fixture *resolvedShortcutFixture,
-	required bool,
-) (sharedItemE2E, bool) {
+) sharedItemE2E {
 	t.Helper()
 
-	deadline := time.Now().Add(shortcutFixturePropagationTimeout)
+	deadline := time.Now().Add(sharedTargetSearchTimeout)
 	var lastListing sharedListE2EOutput
 	var lastErr error
 
@@ -180,7 +204,7 @@ func waitForShortcutSharedItem(
 					continue
 				}
 
-				return item, true
+				return item
 			}
 		} else {
 			lastErr = err
@@ -189,49 +213,21 @@ func waitForShortcutSharedItem(
 		if time.Now().After(deadline) {
 			// The sharer is named by its variable: an address no configured
 			// drive has would reach the public log.
-			message := fmt.Sprintf(
+			require.FailNow(t, fmt.Sprintf(
 				"%s shortcut fixture %q did not appear in shared --json for %s shared by its "+
 					"ONEDRIVE_TEST_SHORTCUT_%s_SHARER_EMAIL within %v; last_items=%d last_err=%s",
 				fixture.Kind,
 				suiteDriveRoles.Redact(fixture.ShortcutName),
 				suiteDriveRoles.Role(fixture.ParentDrive),
 				shortcutFixtureEnvStem(fixture.Kind),
-				shortcutFixturePropagationTimeout,
+				sharedTargetSearchTimeout,
 				len(lastListing.Items),
 				printable(fmt.Sprint(lastErr)),
-			)
-			if required {
-				require.FailNow(t, message)
-			}
-
-			t.Log(message)
-			return sharedItemE2E{}, false
+			))
 		}
 
 		sleepForLiveTestPropagation(pollBackoff(attempt))
 	}
-}
-
-func requireShortcutRootEntry(
-	t *testing.T,
-	cfgPath string,
-	env map[string]string,
-	fixture *resolvedShortcutFixture,
-) {
-	t.Helper()
-
-	waitForShortcutRootPlaceholder(t, cfgPath, env, fixture, "shortcut fixture root entry missing")
-}
-
-func requireShortcutSentinelVisible(
-	t *testing.T,
-	cfgPath string,
-	env map[string]string,
-	fixture *resolvedShortcutFixture,
-) {
-	t.Helper()
-
-	require.NoError(t, shortcutSentinelReachable(t, cfgPath, env, fixture))
 }
 
 func shortcutSentinelReachable(
@@ -500,141 +496,6 @@ func e2eDriveStatePath(env map[string]string, canonicalID driveid.CanonicalID) s
 		"onedrive-go",
 		"state_"+strings.ReplaceAll(canonicalID.String(), ":", "_")+".db",
 	)
-}
-
-func requireSharedListContainsShortcutFixture(
-	t *testing.T,
-	cfgPath string,
-	env map[string]string,
-	fixture *resolvedShortcutFixture,
-) {
-	t.Helper()
-
-	_, _ = waitForShortcutSharedItem(t, cfgPath, env, fixture, true)
-}
-
-func requireRootPlaceholderContainsShortcutFixture(
-	t *testing.T,
-	cfgPath string,
-	env map[string]string,
-	fixture *resolvedShortcutFixture,
-) {
-	t.Helper()
-
-	waitForShortcutRootPlaceholder(t, cfgPath, env, fixture, "shortcut fixture root placeholder missing")
-}
-
-func waitForShortcutRootPlaceholder(
-	t *testing.T,
-	cfgPath string,
-	env map[string]string,
-	fixture *resolvedShortcutFixture,
-	failureTitle string,
-) {
-	t.Helper()
-
-	startedAt := time.Now()
-	deadline := startedAt.Add(shortcutFixturePropagationTimeout)
-	var lastNames []string
-	var lastStdout string
-	var lastErr error
-	var lastSentinelErr error
-	rootListingDecoded := false
-	for attempt := 0; ; attempt++ {
-		stdout, _, err := runCLIWithConfigAllowErrorForDrive(t, cfgPath, env, fixture.ParentDrive, "ls", "--json", "/")
-		lastStdout = stdout
-		lastErr = err
-		rootListingDecoded = false
-		if err == nil {
-			var items []remoteListJSONItem
-			if decodeErr := json.Unmarshal([]byte(stdout), &items); decodeErr != nil {
-				lastErr = decodeErr
-			} else {
-				lastNames = rootListingNames(items)
-				rootListingDecoded = true
-				if stringsContain(lastNames, fixture.ShortcutName) {
-					return
-				}
-			}
-		}
-
-		now := time.Now()
-		pollState := shortcutRootPlaceholderPollState{
-			RootListingDecoded: rootListingDecoded,
-			RootNames:          lastNames,
-			LastStdout:         lastStdout,
-			LastErr:            lastErr,
-		}
-		if canSkipMissingShortcutRootPlaceholder(pollState, fixture) &&
-			shortcutRootPlaceholderProviderProofElapsed(startedAt, now) {
-			lastSentinelErr = shortcutSentinelReachable(t, cfgPath, env, fixture)
-			if lastSentinelErr == nil {
-				skipShortcutRootPlaceholderOmission(t, failureTitle, pollState, fixture, now.Sub(startedAt))
-			}
-		}
-
-		if now.After(deadline) {
-			if !canSkipMissingShortcutRootPlaceholder(pollState, fixture) {
-				require.Failf(t,
-					failureTitle,
-					"root placeholder omission is not skippable because the root listing did not end in a decoded success or the shared target was not resolved; root_listing_decoded=%t shared_target_resolved=%t root_names=%v last_err=%v last_stdout=%s",
-					pollState.RootListingDecoded,
-					fixture.SharedItem.Selector != "",
-					suiteDriveRoles.Redact(fmt.Sprint(pollState.RootNames)),
-					suiteDriveRoles.Redact(fmt.Sprint(pollState.LastErr)),
-					printable(pollState.LastStdout),
-				)
-			}
-			lastSentinelErr = shortcutSentinelReachable(t, cfgPath, env, fixture)
-			require.NoErrorf(t,
-				lastSentinelErr,
-				"shared target must remain reachable before skipping missing shortcut root placeholder",
-			)
-			skipShortcutRootPlaceholderOmission(t, failureTitle, pollState, fixture, shortcutFixturePropagationTimeout)
-		}
-
-		sleepForLiveTestPropagation(pollBackoff(attempt))
-	}
-}
-
-func skipShortcutRootPlaceholderOmission(
-	t *testing.T,
-	failureTitle string,
-	pollState shortcutRootPlaceholderPollState,
-	fixture *resolvedShortcutFixture,
-	elapsed time.Duration,
-) {
-	t.Helper()
-
-	decision := classifyShortcutRootPlaceholderProviderSkip(pollState, fixture)
-	t.Skipf(
-		"%s: provider_skip=%s live Graph did not expose Add-to-OneDrive shortcut placeholder %q in root of %s within %v; root_names=%v last_err=%v last_stdout=%s",
-		failureTitle,
-		decision.Reason,
-		suiteDriveRoles.Redact(fixture.ShortcutName),
-		suiteDriveRoles.Role(fixture.ParentDrive),
-		elapsed,
-		suiteDriveRoles.Redact(fmt.Sprint(pollState.RootNames)),
-		suiteDriveRoles.Redact(fmt.Sprint(pollState.LastErr)),
-		printable(pollState.LastStdout),
-	)
-}
-
-func rootListingNames(items []remoteListJSONItem) []string {
-	var names []string
-	for i := range items {
-		names = append(names, items[i].Name)
-	}
-	return names
-}
-
-func stringsContain(items []string, needle string) bool {
-	for i := range items {
-		if items[i] == needle {
-			return true
-		}
-	}
-	return false
 }
 
 func resolveSharedFileFixture(t *testing.T, rawLink string) resolvedSharedFileFixture {

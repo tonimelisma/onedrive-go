@@ -54,7 +54,9 @@ func remoteNames(t *testing.T, cfgPath string, env map[string]string, remotePath
 	t.Helper()
 
 	stdout, _ := runCLIWithConfig(t, cfgPath, env, "ls", "--json", remotePath)
-	var items []remoteListJSONItem
+	var items []struct {
+		Name string `json:"name"`
+	}
 	require.NoError(t, json.Unmarshal([]byte(stdout), &items), "ls %s: %s", remotePath, printable(stdout))
 	names := make([]string, 0, len(items))
 	for _, item := range items {

@@ -2,7 +2,7 @@
 
 GOVERNS: internal/synctree/*.go, internal/fsroot/*.go, internal/localpath/*.go, internal/perf/*.go, internal/devtool/*.go, internal/errclass/*.go, internal/sharelink/*.go, internal/authstate/*.go, internal/synctest/*.go, internal/namekey/*.go, internal/panicguard/*.go, internal/filelock/*.go, internal/humanunit/*.go, internal/sync/internal/syncfixture/*.go, internal/sync/internal/syncstoretest/*.go
 
-Implements: R-6.2.2, R-6.3.1, R-6.6.17, R-6.10.1, R-6.10.32, R-6.10.33, R-6.10.34, R-6.10.36, R-6.10.37, R-6.10.38, R-6.10.39, R-6.10.40, R-6.10.41, R-6.10.42, R-6.10.43, R-6.10.2, R-6.10.5, R-6.10.7, R-6.10.8, R-6.10.9, R-6.10.11, R-6.10.12, R-6.10.13, R-6.10.16, R-6.10.17, R-6.10.22, R-6.10.23, R-6.10.24, R-6.10.25, R-6.10.26, R-6.10.27, R-6.10.28, R-6.10.29, R-6.3.10, R-6.6.38
+Implements: R-6.2.2, R-6.3.1, R-6.6.17, R-6.10.1, R-6.10.32, R-6.10.33, R-6.10.34, R-6.10.36, R-6.10.37, R-6.10.38, R-6.10.39, R-6.10.40, R-6.10.41, R-6.10.42, R-6.10.43, R-6.10.46, R-6.10.2, R-6.10.5, R-6.10.7, R-6.10.8, R-6.10.9, R-6.10.11, R-6.10.12, R-6.10.13, R-6.10.16, R-6.10.17, R-6.10.22, R-6.10.23, R-6.10.24, R-6.10.25, R-6.10.26, R-6.10.27, R-6.10.28, R-6.10.29, R-6.3.10, R-6.6.38
 
 ## Verified By
 
@@ -610,16 +610,41 @@ Static verification is a first-class architectural constraint, not a best-effort
   assertion if Graph never exposes the same known fixture on that run, rather
   than treating one empty search pass as a product regression. Provider-only
   skips carry a stable `provider_skip` reason such as
-  `drive_list_shared_selector_omitted`, `shared_folder_name_omitted`,
-  `shared_discovery_gateway`, or `shortcut_root_placeholder_omitted`.
-- Shortcut fixture coverage uses stable manually-created placeholders rather
-  than trying to create shortcuts through Graph. The durable fixture contract in
-  `.testdata/fixtures.env` names the writable shortcut parent drive, writable
-  shortcut alias, sharer email, and sentinel path; the read-only shortcut parent
-  drive, alias, sharer email, and sentinel path; plus the standalone shared
-  folder name used to prove explicit shared-folder drives remain standalone.
-  The fixture folder names, sentinel paths and the standalone folder name
-  have defaults (in `testutil/testenv.go`); the two shortcut parent drives do not.
+  `drive_list_shared_selector_omitted`, `shared_folder_name_omitted`, or
+  `shared_discovery_gateway`.
+- The shortcut to each shared folder fixture, the writable and the read-only
+  one, is added once by a person in the test account, since OneDrive makes none
+  on request (graph-api-quirks.md, "Making A Shortcut"), and nothing of the live
+  suite may lose it (R-6.10.46). One helper owns it for every test that uses it
+  (`requireShortcutFixture`, `e2e/shortcut_keeper_helpers_test.go`). Before a
+  test it looks for the shortcut on the whole drive, by the shared folder it
+  leads to and never by a name, in a delta and in the root's listing, and puts
+  it back in the root under the fixture's name if a killed run left it elsewhere.
+  After the test it does so again, and a listing of the root has to show it. It
+  sends no create and no delete of a shortcut, only a move by the shortcut's own
+  item ID. Either listing can lag: when the delta shows it elsewhere, the root's
+  listing alone is not believed until OneDrive has answered a move with success
+  (`TestShortcutKeeper_Restore`).
+- The folder a live test moves the shortcut into has a name the preflight scrub
+  does not match. The test's cleanup removes it, by its ID, only after the
+  shortcut was seen back in the root, OneDrive has answered a move of it there
+  with success and a listing shows the folder empty; a folder that is not empty
+  is kept and fails the test (`TestShortcutKeeper_Tidy`). The scrub itself reads
+  every folder it is about to delete, at every depth, and keeps one that holds a
+  shortcut, and a shortcut whatever its name
+  (`TestOwnDrive_ArtifactsKeepsWhatHoldsAShortcut`).
+- A shortcut neither listing shows for two minutes is missing. It fails the test
+  with one sentence that says what a person has to do, naming the account by its
+  drive's role; it never skips. The tests that follow in the same run fail with
+  the same sentence without a search. The fixture preflights check the shared
+  folders and look for no shortcut, so a missing one fails the tests that need
+  it and not the lane.
+- The fixture contract in `.testdata/fixtures.env` names, for the writable and
+  the read-only shared folder each, the drive that holds its shortcut, the shared
+  folder's name (which is also the shortcut's), the sharer's email and
+  the sentinel path; plus the standalone shared folder name used to prove
+  explicit shared-folder drives remain standalone. None of the names and
+  sentinel paths has a default, and neither have the two shortcut drives.
   The repository names no test account, so nothing guesses which configured
   drive holds a shortcut: they come only from
   `ONEDRIVE_TEST_SHORTCUT_WRITABLE_PARENT_DRIVE` and
@@ -630,24 +655,15 @@ Static verification is a first-class architectural constraint, not a best-effort
   one in drive-2 (`ONEDRIVE_TEST_DRIVE_2`), and `scripts/ci-mask-test-drives.sh`
   exports both fixture variables from those drives. Exported variables win
   over `.testdata/fixtures.env`, so a value the vault file also sets cannot
-  conflict. The current canonical manual fixture set is: the writable shortcut
-  folder owned by drive-1's account and shortcut-added in drive-2's root, the
-  read-only folder owned by drive-2's account and shortcut-added in drive-1's
-  root, and the standalone folder owned by drive-2's account and added as an
-  explicit `shared:` drive for standalone shared folder coverage.
-  Full shortcut rename/move tests mutate only the manual shortcut placeholder,
-  restore its original alias and parent path in cleanup, and validate local
-  projection/state reuse through sync output and status. They do not depend on
-  provider-specific direct traversal through `/shortcut` in the parent drive.
-  If the parent root listing decodes successfully and direct shared-target
-  sentinel download succeeds after the shorter provider-omission proof window,
-  the helper can classify a missing root placeholder immediately instead of
-  spending the full shortcut fixture propagation budget.
-  Provider-backed shortcut alias deletion/manual-discard E2E tests are
-  intentionally out of scope: Microsoft Graph does not document a reliable
-  create/recreate API for these shortcuts, so deleting a manually seeded CI
-  placeholder would make the fixture unrecoverable. Delete, final-drain, and
-  manual-discard behavior stays covered by fake-Graph and unit/integration
+  conflict. The shared folders are: the writable one, owned by drive-1's account
+  and shared with drive-2's; the read-only one, owned by drive-2's account and
+  shared with drive-1's; and the standalone folder, owned by drive-2's account
+  and added as an explicit `shared:` drive for standalone shared folder
+  coverage. The rename and move tests validate local projection/state reuse
+  through sync output and status. They do not depend on provider-specific direct
+  traversal through `/shortcut` in the parent drive. No live test deletes a
+  shortcut through the product: delete, final-drain, and manual-discard behavior
+  stays covered by fake-Graph and unit/integration
   tests.
 - Full-suite sync tests that stress concurrent uploads must assert eventual
   sync convergence, not single-pass perfection. A one-shot `sync --upload-only`
@@ -686,7 +702,7 @@ Static verification is a first-class architectural constraint, not a best-effort
   mount stops the suite, because no later pass could tell them from a test's
   own left work.
 - The manual full E2E suite is layered on top of the fast suite. Its files use `//go:build e2e && e2e_full`, so the canonical invocation is the verifier's `e2e-full` profile, which sets both tags, preserves the fast-then-full ordering, and runs the full shared-folder fixture preflight before the `e2e_full` buckets. A fast-suite test failure does not stop the full buckets, which still run and whose failures join it; a preflight failure (auth, fast fixture or full fixture, marked by `errE2EPreflight`) stops the lane, because the account or the fixtures are unusable, and the summary then lists every bucket as `not-run` with the reason (`TestRunVerifyE2EFullDoesNotMaskUnknownFastSuiteFailure`, `TestRunVerifyE2EFullRecordsBucketsNotRunAfterPreflightFailure`).
-- `e2e_full` owns the demoted live coverage that does not run on every PR: drive-list catalog checks, shared-file discovery checks, richer caller-proof/logout coverage, extended direct file-operation coverage, current condition/status rendering, slower sync state/recovery checks, engine-owned conflict protection, richer shortcut child-mount checks (`TestE2E_Shortcut_ReadOnlyDownloadOnlyProjectsChildMount`, `TestE2E_Shortcut_ExplicitStandaloneSharedFolderRemainsConfiguredDrive`, `TestE2E_Shortcut_RestartIdempotentKeepsChildMountVisible`, `TestE2E_Shortcut_RenameReusesChildMountState`, `TestE2E_Shortcut_MoveReusesChildMountState`, `TestE2E_Shortcut_WritableUploadSyncsToSharedTarget`, `TestE2E_Shortcut_ReadOnlyBlockedUploadStatus`, `TestE2E_Shortcut_LocalRootCollisionSkipsChildButParentCompletes`, `TestE2E_Shortcut_WatchLocalUploadSyncsToSharedTarget`, and `TestE2E_Shortcut_WatchRemoteWakeUpdatesChildRoot`), and websocket startup smoke. Recurring live E2E does not delete manual shortcut placeholders because Microsoft does not document a supported Graph create/recreate contract for Add-to-OneDrive shortcuts; local delete lifecycle remains covered by fake-Graph/unit integration tests. When Graph keeps the shared target reachable but omits the parent Add-to-OneDrive placeholder for the full shortcut fixture budget, shortcut E2Es skip because there is no root placeholder for the product path to observe.
+- `e2e_full` owns the demoted live coverage that does not run on every PR: drive-list catalog checks, shared-file discovery checks, richer caller-proof/logout coverage, extended direct file-operation coverage, current condition/status rendering, slower sync state/recovery checks, engine-owned conflict protection, richer shortcut child-mount checks (`TestE2E_Shortcut_ReadOnlyDownloadOnlyProjectsChildMount`, `TestE2E_Shortcut_ExplicitStandaloneSharedFolderRemainsConfiguredDrive`, `TestE2E_Shortcut_RestartIdempotentKeepsChildMountVisible`, `TestE2E_Shortcut_RenameReusesChildMountState`, `TestE2E_Shortcut_MoveReusesChildMountState`, `TestE2E_Shortcut_WritableUploadSyncsToSharedTarget`, `TestE2E_Shortcut_ReadOnlyBlockedUploadStatus`, `TestE2E_Shortcut_LocalRootCollisionSkipsChildButParentCompletes`, `TestE2E_Shortcut_WatchLocalUploadSyncsToSharedTarget`, and `TestE2E_Shortcut_WatchRemoteWakeUpdatesChildRoot`), and websocket startup smoke. The delete of a shared folder's local folder is covered by the fake-Graph and unit integration tests.
 - `e2e_full` runs as three verifier-owned buckets instead of one monolithic package invocation: `full-parallel-misc` (`-parallel 5` for tests already marked safe), `full-serial-sync`, and `full-serial-watch-shared`. A full-tier test's name alone decides its bucket (R-6.10.28): its family, the `<Family>` of `TestE2E_<Family>_<Case>` (the text up to the next underscore), names the bucket in one exact table, `fullE2EFamilyBuckets` (`internal/devtool/verify_e2e_tiers.go`), with no prefix rule, exception list or fallback bucket, and the full fixture preflight `TestE2E_FixturePreflight_Full` runs on its own ahead of them. A family is in `full-parallel-misc` only when each of its tests is safe beside every test of that bucket. `verify e2e-full` discovers the full tier once, as its `e2e-full-discovery` step before its first live call, by asking the build system which test files of the packages `./e2e/...` names each tag set builds on the host (`go/build` `MatchFile`, never the text of a build line): a full-tier file is one that `e2e` and `e2e_full` build under `-race`, as the buckets run, and `e2e` alone does not, and a test file no tag set builds on the host fails discovery by name. Every later step, the records of buckets that do not run included, uses the buckets that discovery built (`TestRunVerifyE2EFullRecordsBucketsNotRunAfterPreflightFailure`). A full-tier test with no family, with a family the table does not hold, or not named `TestE2E_<Family>_<Case>` (as a fuzz target or an example of a full-tier file is not, which go test runs too) stops the profile there, naming every such test and its file, and the summary lists the buckets as `not-run` (`TestE2ETestFamilyIsTheNameUpToTheNextUnderscore`, `TestFullE2EExecutionManifestCoversTaggedTestsExactlyOnce`, `TestFullE2EBucketsRefuseATestNoFamilyPlaces`, `TestFullE2EFamilyTableNamesOnlyFamiliesTheSuiteUses`, `TestFullE2EFamilyTableNamesEveryBucketAndNoOther`, `TestDiscoverE2ETestsAsksTheBuildForEachTagSet`, `TestDiscoverE2ETestsFailsOnATestFileNoTagSetBuildsHere`, `TestDiscoverE2ETestsSelectsFullTierFilesAsTheRaceBuildDoes`, `TestDiscoverFullE2EBucketsRefusesAFuzzTargetOrAnExample`, `TestRunVerifyE2EFullStopsBeforeItsFirstLiveCallOnATestNoBucketTakes`, `TestRunVerifyE2EFullRunsTheTestsDiscoveryPlaced`). A new live test file therefore runs in the nightly with no second edit, and a new family is an edit of the table. A bucket's `-run` pattern is the sorted list of its tests, `^(a|b)$`, never a prefix: the fast tier's tests compile into the full binary, and a prefix pattern such as `^TestE2E_Sync_` would run `TestE2E_Sync_UploadOnly` a second time. The fast tier keeps its run command, and its live tests are exactly one allow-list, `fastE2ELiveTestNames` in `internal/devtool/verify_e2e_tiers_test.go` (`TestFastE2ELiveTestsAreTheAllowList`, `TestFastE2ELiveTestsOutsideTheAllowListAreNamed`), so adding a live test to the per-PR lane is an edit of that list. The verifier executes those buckets sequentially after the single full-suite preflight so only the vetted misc bucket regains concurrency, and it runs every bucket whatever an earlier one returned: a failure in one says nothing about the others, and stopping at it would hide their state for the night and let a fix claimed for a test in a later bucket read as confirmed although the test never ran. The bucket failures are joined, each bucket's failed top-level tests are named in the summary, and a cancellation records the buckets it kept from starting as `not-run` (`TestRunVerifyE2EFullRunsEveryBucketAfterOneFails`, `TestRunVerifyE2EFullReportsEveryFailingBucket`). Every bucket and the classified paths stream their output through a tee instead of capturing it until the command exits, so a job killed mid-bucket keeps every line printed before. Manual full-suite coverage names current product workflows only: live file operations, sync convergence, engine-owned conflict protection, shortcut child mounts, and websocket startup smoke.
 - The one-time full-suite preflight still owns the global live-drive artifact scrub. Bucketed `go test` runs set `ONEDRIVE_E2E_SKIP_SUITE_SCRUB=1` so they reuse that cleaned fixture state instead of re-scrubbing both configured drives before every bucket process.
 - When `verify e2e` or `verify e2e-full` runs without an explicit `--e2e-log-dir`, the verifier resolves the repo-owned default temp log dir once up front, scrubs stale timing and quirk artifacts there, and passes that same `E2E_LOG_DIR` through the fast suite, the full-suite preflight, and every full bucket so live diagnostics stay in one place.

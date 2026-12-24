@@ -40,11 +40,12 @@ const (
 	ReadOnlyShortcutParentDriveEnvVar = "ONEDRIVE_TEST_SHORTCUT_READONLY_PARENT_DRIVE"
 )
 
-// The shortcut and shared-folder fixture variables. The names and sentinel
-// paths have no default: the repository names no fixture, so they come only
-// from the environment (CI's fixtures secret, a root .env or
-// .testdata/fixtures.env), and a test that needs one fails naming it. Each
-// sharer falls back to the other fixture's parent account.
+// The shortcut and shared-folder fixture variables. A shortcut has the
+// name of its shared folder. The names and sentinel paths have no default: the
+// repository names no fixture, so they come only from the environment (CI's
+// fixtures secret, a root .env or .testdata/fixtures.env), and a test that
+// needs one fails naming it. Each sharer falls back to the other fixture's
+// parent account.
 const (
 	writableShortcutNameEnvVar         = "ONEDRIVE_TEST_SHORTCUT_WRITABLE_NAME"
 	writableShortcutSharerEmailEnvVar  = "ONEDRIVE_TEST_SHORTCUT_WRITABLE_SHARER_EMAIL"
