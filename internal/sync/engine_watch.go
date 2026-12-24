@@ -353,7 +353,9 @@ func (rt *watchRuntime) finishBootstrapAfterActions(
 	start time.Time,
 ) error {
 	rt.deps.emit(syncdomain.EngineDebugEvent{Type: engineDebugEventBootstrapQuiesced})
-	rt.scheduleFollowUpIfSettled()
+	if err := rt.finishSettledPlan(ctx); err != nil {
+		return err
+	}
 	rt.upkeep.afterSync(ctx, false)
 	if err := rt.armFullRefreshTimer(ctx); err != nil {
 		return fmt.Errorf("sync: arming full remote refresh timer: %w", err)

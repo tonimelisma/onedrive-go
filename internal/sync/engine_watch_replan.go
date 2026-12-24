@@ -67,7 +67,9 @@ func (rt *watchRuntime) runSteadyStateReplan(
 	rt.replaceOutbox(dispatch)
 	rt.loop.postReplanOutbox = len(dispatch) > 0
 	// A plan of publication-only work has already settled.
-	rt.scheduleFollowUpIfSettled()
+	if err := rt.finishSettledPlan(ctx); err != nil {
+		return false, rt.finishSteadyStateReplanStep(ctx, "finish_settled_plan", err)
+	}
 	rt.emitRuntimeDebugEvent(engineDebugEventNewPlanInstalled, "", len(dispatch), replanStart)
 	rt.deps.logger.Debug("watch replan complete",
 		slog.String("run_id", rt.runID),

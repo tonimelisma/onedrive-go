@@ -1,9 +1,11 @@
 package sync
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -181,4 +183,77 @@ func TestEngine_AFolderRemovedWhileItWaitsForItsNameDrainsWhereItIs(t *testing.T
 	assert.FileExists(t, filepath.Join(syncRoot, "Beta", "of-b"))
 	finishRemovedSharedFolder(t, eng, syncRoot, "Beta", "b")
 	assert.Empty(t, syncfixture.LocalNames(t, syncRoot))
+}
+
+// OneDrive renames a folder of the user's and gives its name to a shared folder
+// in one change. The user's folder leaves first, by the drive's own sync, and
+// the shared folder's local folder then takes the name: until it does, nothing
+// of either reaches the other, and no copy stays behind.
+//
+// Validates: R-2.4.23
+func TestEngine_ASharedFolderTakesTheNameOfTheUsersOwnFolder(t *testing.T) {
+	t.Parallel()
+
+	eng, syncRoot, _ := sharedFolderWaitingForTheUsersOwn(t)
+
+	root := sharedFolderRecord(t, eng, "a")
+	assert.Equal(t, syncshortcut.ShortcutRootStateOwnFolderLeaving, root.State)
+	protected := make([]string, 0, 1)
+	for _, kept := range eng.protectedRoots.current() {
+		protected = append(protected, kept.Path)
+	}
+	assert.Contains(t, protected, "Alpha", "the drive never syncs the shared folder's files as its own")
+	assert.NotContains(t, protected, "docs", "the drive's sync takes the user's folder away")
+
+	require.NoError(t, os.Rename(filepath.Join(syncRoot, "docs"), filepath.Join(syncRoot, "docs-old")))
+	reconcileSharedFolders(t, eng)
+
+	assert.Equal(t, syncshortcut.ShortcutRootStateActive, sharedFolderRecord(t, eng, "a").State)
+	assert.FileExists(t, filepath.Join(syncRoot, "docs", "of-a"))
+	assert.Equal(t, []string{"Beta", "docs", "docs-old"}, syncfixture.LocalNames(t, syncRoot))
+}
+
+// A watch gives the shared folder its name as soon as its own work took the
+// user's folder away, not at the next full check.
+//
+// Validates: R-2.4.23
+func TestWatchRuntime_ASharedFolderTakesTheNameOnceTheUsersFolderLeft(t *testing.T) {
+	t.Parallel()
+
+	eng, syncRoot, published := sharedFolderWaitingForTheUsersOwn(t)
+	setupWatchEngine(t, eng)
+	rt := testWatchRuntime(t, eng)
+	require.NoError(t, os.Rename(filepath.Join(syncRoot, "docs"), filepath.Join(syncRoot, "docs-old")))
+	*published = syncshortcut.ShortcutChildWorkSnapshot{}
+
+	require.NoError(t, rt.finishBootstrapAfterActions(t.Context(), time.Now()))
+
+	assert.FileExists(t, filepath.Join(syncRoot, "docs", "of-a"))
+	roots := make([]string, 0, 2)
+	for i := range published.RunCommands {
+		roots = append(roots, published.RunCommands[i].Engine.LocalRoot)
+	}
+	assert.Contains(t, roots, filepath.Join(syncRoot, "docs"), "its sync starts there")
+}
+
+// sharedFolderWaitingForTheUsersOwn is a drive with the shared folders of
+// bindTwoSharedFolders whose a OneDrive has renamed to docs, the name the
+// user's own folder had until then, reconciled once.
+func sharedFolderWaitingForTheUsersOwn(t *testing.T) (*testEngine, string, *syncshortcut.ShortcutChildWorkSnapshot) {
+	t.Helper()
+
+	eng, syncRoot := newTestEngineInDirWith(t, t.Context(), &syncfixture.EngineMockClient{}, t.TempDir(), withTestShortcutNamespace)
+	published := &syncshortcut.ShortcutChildWorkSnapshot{}
+	eng.shortcutChildWorkSink = func(_ context.Context, snapshot syncshortcut.ShortcutChildWorkSnapshot) error {
+		*published = snapshot
+		return nil
+	}
+	bindTwoSharedFolders(t, eng, syncRoot)
+	require.NoError(t, os.Mkdir(filepath.Join(syncRoot, "docs"), 0o700))
+	ownSyncedFolder(t, eng, "docs", "docs", "docs-old")
+	bindSyncFolder(t, eng)
+	renameSharedFoldersOnline(t, eng, [2]string{"a", "docs"})
+	reconcileSharedFolders(t, eng)
+
+	return eng, syncRoot, published
 }

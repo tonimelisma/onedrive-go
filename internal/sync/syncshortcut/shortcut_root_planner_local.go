@@ -24,7 +24,7 @@ const (
 )
 
 // ShortcutRootOccupant is what a folder found at a shared folder's path is,
-// when no folder is recorded as the shared one's.
+// when it is not the one recorded as the shared folder's.
 type ShortcutRootOccupant int
 
 const (
@@ -322,12 +322,12 @@ func planShortcutRootFolderFound(
 	switch {
 	case record.LocalRootIdentity != nil && synctree.SameIdentity(*record.LocalRootIdentity, found):
 		return planShortcutRootLocalReady(record, found)
-	case record.LocalRootIdentity != nil:
-		return planShortcutRootBlocked(record,
-			"another folder is where the shared folder's local folder was; move it away to go on")
 	case occupant == ShortcutRootOccupantLeaving:
 		return plannedShortcutRootTransition(record,
 			shortcutRootEventOwnFolderFound, ShortcutRootStateOwnFolderLeaving, "")
+	case record.LocalRootIdentity != nil:
+		return planShortcutRootBlocked(record,
+			"another folder is where the shared folder's local folder was; move it away to go on")
 	case occupant == ShortcutRootOccupantOther:
 		return planShortcutRootBlocked(record,
 			"a folder of yours is at the shared folder's local path; move or rename it to go on")

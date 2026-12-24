@@ -137,6 +137,7 @@ func stressSyncWatchRuntimeMembers() []string {
 		"TestWatchRuntime_ACompletionAppliedAtTheCancelIsCountedWhenTheStopsTimeRunsOut",
 		"TestWatchRuntime_ACompletionAppliedAtTheCancelIsRecorded",
 		"TestWatchRuntime_ADrainRecordsTheCompletionsItReceives",
+		"TestWatchRuntime_ASharedFolderTakesTheNameOnceTheUsersFolderLeft",
 		"TestWatchRuntime_ASnapshotCommitsRowsFindingsAndMountsTogether",
 		"TestWatchRuntime_ASnapshotRefreshesTheObserversMountFlags",
 		"TestWatchRuntime_ASnapshotTakenBeforeShutdownIsStillCommitted",

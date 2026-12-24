@@ -407,7 +407,7 @@ func (s *shortcutRoots) reconcileShortcutRootRecord(
 		return normalized, false, nil
 	}
 	observation := s.observeShortcutRootLocalState(&normalized)
-	if normalized.LocalRootIdentity == nil && observation.Identity != nil {
+	if observation.Identity != nil && !syncshortcut.ShortcutRootFolderAtItsPath(&normalized, &observation) {
 		observation.Occupant, observation.IdentityErr = s.occupantAt(ctx, observation.RelativePath, *observation.Identity)
 	}
 	plan := syncshortcut.PlanShortcutRootLocalObservation(&normalized, &observation)
@@ -470,8 +470,8 @@ func (s *shortcutRoots) observeShortcutRootLocalState(record *syncshortcut.Short
 	return observation
 }
 
-// occupantAt says what the folder at a shared folder's path is, when none is
-// recorded as the shared one's.
+// occupantAt says what the folder at a shared folder's path is, when it is not
+// the one recorded as the shared folder's.
 func (s *shortcutRoots) occupantAt(
 	ctx context.Context, relativePath string, found synctree.FileIdentity,
 ) (syncshortcut.ShortcutRootOccupant, error) {

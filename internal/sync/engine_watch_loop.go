@@ -350,16 +350,32 @@ func (rt *watchRuntime) handleWatchProtectedRootEventSignal(
 	if _, refreshErr := rt.refreshAndCommitLocalCurrentState(ctx, bl); refreshErr != nil {
 		return false, fmt.Errorf("sync: refresh local_state for protected root event: %w", refreshErr)
 	}
+
+	return false, rt.reconcileSharedFolders(ctx)
+}
+
+// reconcileSharedFolders reconciles the shared folders' local folders and
+// publishes the work of a change.
+func (rt *watchRuntime) reconcileSharedFolders(ctx context.Context) error {
 	changed, err := rt.shortcuts.reconcileShortcutRootLocalState(ctx)
-	if err != nil {
-		return false, err
-	}
-	if !changed {
-		return false, nil
+	if err != nil || !changed {
+		return err
 	}
 	_, err = rt.shortcuts.publishChildWork(ctx)
 
-	return false, err
+	return err
+}
+
+// finishSettledPlan does what waited for the installed plan's actions, once
+// they have all settled: a follow-up replan, and the move of a shared folder to
+// the path the drive's own folder has just left.
+func (rt *watchRuntime) finishSettledPlan(ctx context.Context) error {
+	rt.scheduleFollowUpIfSettled()
+	if !rt.roots.waitForOwnFolder() || len(rt.currentOutbox()) > 0 || rt.sched.RunningCount() > 0 {
+		return nil
+	}
+
+	return rt.reconcileSharedFolders(ctx)
 }
 
 func (rt *watchRuntime) handleWatchRemoteBatchSignal(
@@ -557,9 +573,8 @@ func (rt *watchRuntime) handleWatchActionCompletion(
 		return err
 	}
 	rt.appendReadyFrontier(ready)
-	rt.scheduleFollowUpIfSettled()
 
-	return nil
+	return rt.finishSettledPlan(ctx)
 }
 
 func (rt *watchRuntime) handleWatchCompletionsClosed(

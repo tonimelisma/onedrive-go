@@ -375,8 +375,7 @@ func shortcutRootPathKeptByAnother(
 	for other := range records {
 		record := records[other]
 		record = NormalizeShortcutRootRecord(&record)
-		if other != binding && shortcutRootStateKeepsProtectedPaths(record.State) &&
-			slices.Contains(record.ProtectedPaths, wanted) {
+		if other != binding && slices.Contains(shortcutRootKeptPaths(&record), wanted) {
 			return true
 		}
 	}
