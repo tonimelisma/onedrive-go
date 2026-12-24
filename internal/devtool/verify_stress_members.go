@@ -425,6 +425,7 @@ func stressSyncStoreShutdownAndCancellationMembers() []string {
 // pass that runs the worker pool is one, whatever its subject.
 func stressSyncConcurrencyNonMembers() []stressNonMember {
 	return []stressNonMember{
+		{test: "TestEngine_AFolderRemovedWhileItWaitsForItsNameDrainsWhereItIs", reason: stressNonMemberRootState},
 		{test: "TestEngine_ARemovedShortcutTheFiltersExcludeDoesNotWaitForADrainForEver", reason: stressNonMemberRootState},
 		{test: "TestEngine_AcknowledgeChildFinalDrainBlocksWhenAliasProjectionCannotBeRemoved", reason: stressNonMemberRootState},
 		{test: "TestEngine_AcknowledgeChildFinalDrainReleasesParentShortcutRoot", reason: stressNonMemberRootState},

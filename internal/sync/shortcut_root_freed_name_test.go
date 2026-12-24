@@ -127,3 +127,58 @@ func finishRemovedSharedFolder(t *testing.T, eng *testEngine, syncRoot, name, bi
 	})
 	require.NoError(t, err)
 }
+
+// A shortcut removed from OneDrive while the folder at its path is not its own
+// has nothing to sync there. Run on that folder, its last sync would upload
+// what is in it to the people of the shared folder and then delete it here.
+//
+// Validates: R-2.4.23
+func TestEngine_ARemovedShortcutNeverSyncsTheFolderInItsWay(t *testing.T) {
+	t.Parallel()
+
+	eng, syncRoot := newTestEngineInDirWith(t, t.Context(), &syncfixture.EngineMockClient{}, t.TempDir(), withTestShortcutNamespace)
+	mine := filepath.Join(syncRoot, "docs", "mine.txt")
+	require.NoError(t, os.Mkdir(filepath.Dir(mine), 0o700))
+	require.NoError(t, os.WriteFile(mine, []byte("mine\n"), 0o600))
+	bindSyncFolder(t, eng)
+	applySharedFolderChange(t, eng, "", [2]string{"new", "docs"})
+	reconcileSharedFolders(t, eng)
+	require.Equal(t, syncshortcut.ShortcutRootStateBlockedPath, onlyShortcutRoot(t, eng).State)
+
+	applySharedFolderChange(t, eng, "new")
+	for range 2 { // before and after the local folders were looked at
+		work, err := eng.baseline.ShortcutChildWorkSnapshot(t.Context(), syncfixture.ShortcutNamespaceTestID, syncRoot, eng.contentFilter)
+		require.NoError(t, err)
+		assert.Empty(t, work.RunCommands, "no last sync runs on the user's folder")
+		assert.Len(t, work.CleanupCommands, 1)
+		reconcileSharedFolders(t, eng)
+	}
+	assert.FileExists(t, mine)
+}
+
+// A shared folder removed before its local folder followed its last rename
+// syncs its last changes where that folder still is. Forgotten there, it would
+// be uploaded as the user's own.
+//
+// Validates: R-2.4.19
+func TestEngine_AFolderRemovedWhileItWaitsForItsNameDrainsWhereItIs(t *testing.T) {
+	t.Parallel()
+
+	eng, syncRoot := newTestEngineInDirWith(t, t.Context(), &syncfixture.EngineMockClient{}, t.TempDir(), withTestShortcutNamespace)
+	own := bindTwoSharedFolders(t, eng, syncRoot)
+	applySharedFolderChange(t, eng, "a", [2]string{"b", "Alpha"})
+	reconcileSharedFolders(t, eng)
+	applySharedFolderChange(t, eng, "b")
+	reconcileSharedFolders(t, eng)
+
+	root := sharedFolderRecord(t, eng, "b")
+	assert.Equal(t, syncshortcut.ShortcutRootStateRemovedFinalDrain, root.State)
+	assert.Equal(t, "Beta", root.RelativeLocalPath)
+	assert.Contains(t, root.ProtectedPaths, "Beta")
+	assertEachSharedFolderIsItsOwn(t, eng, syncRoot, own, 2)
+
+	finishRemovedSharedFolder(t, eng, syncRoot, "Alpha", "a")
+	assert.FileExists(t, filepath.Join(syncRoot, "Beta", "of-b"))
+	finishRemovedSharedFolder(t, eng, syncRoot, "Beta", "b")
+	assert.Empty(t, syncfixture.LocalNames(t, syncRoot))
+}

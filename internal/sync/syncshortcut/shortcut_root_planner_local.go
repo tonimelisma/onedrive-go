@@ -213,9 +213,11 @@ func PlanShortcutRootSetAside(record *ShortcutRootRecord, setAside string) Short
 }
 
 // PlanRetiringShortcutRoot is the next record of a removed shared folder
-// that waits for its final drain. While its local folder is there it waits.
-// Once the user has deleted that folder there is nothing left to drain, and
-// only its sync data is cleaned up.
+// that waits for its final drain. While its local folder is there it waits. A
+// folder found elsewhere, one that had not followed its shortcut's last rename
+// or that the user moved, is drained where it is. Once the user has deleted it
+// there is nothing left to drain, and only its sync data is cleaned up:
+// another folder at its path is not its own.
 func PlanRetiringShortcutRoot(
 	record *ShortcutRootRecord,
 	observation *ShortcutRootLocalObservation,
@@ -225,13 +227,25 @@ func PlanRetiringShortcutRoot(
 	switch plan, unusable := planUnusableShortcutRootPath(&normalized, observation); {
 	case unusable:
 		next = plan.Next
-	case !observation.PathState.Exists:
-		return planShortcutRootGone(&normalized, shortcutRootEventLocalCopyDeleted), true
-	case !observation.PathState.IsDir:
+	case ShortcutRootFolderAtItsPath(&normalized, observation), observation.IdentityErr != nil,
+		observation.CandidateErr != nil, len(observation.Candidates) > 1:
+	case len(observation.Candidates) == 1:
+		next.RelativeLocalPath = observation.Candidates[0]
+		next.ProtectedPaths = appendUniqueProtectedRootPaths(next.ProtectedPaths, next.RelativeLocalPath)
+	case observation.PathState.Exists && !observation.PathState.IsDir:
 		next = planShortcutRootCleanupBlocked(&normalized, errors.New("the shared folder's local path is not a directory"))
+	default:
+		return planShortcutRootGone(&normalized, shortcutRootEventLocalCopyDeleted), true
 	}
 
 	return next, !shortcutRootRecordsEqual(&normalized, &next)
+}
+
+// ShortcutRootFolderAtItsPath reports whether the folder observed at record's
+// path is the shared folder's own.
+func ShortcutRootFolderAtItsPath(record *ShortcutRootRecord, observation *ShortcutRootLocalObservation) bool {
+	return record.LocalRootIdentity != nil && observation.Identity != nil &&
+		synctree.SameIdentity(*record.LocalRootIdentity, *observation.Identity)
 }
 
 func PlanMissingMaterializedShortcutRootObservation(

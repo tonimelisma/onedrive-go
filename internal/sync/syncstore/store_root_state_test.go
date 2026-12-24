@@ -64,6 +64,7 @@ func TestSyncStore_EmptyCompleteShortcutTopologyMarksRemovedFinalDrain(t *testin
 		RemoteIsFolder:    true,
 		State:             syncshortcut.ShortcutRootStateActive,
 		ProtectedPaths:    []string{"Shared/Docs"},
+		LocalRootIdentity: &synctree.FileIdentity{Device: 7, Inode: 9},
 	}}))
 
 	changed, err := store.ApplyShortcutTopology(t.Context(), syncshortcut.ShortcutTopologyBatch{

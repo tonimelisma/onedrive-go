@@ -49,18 +49,27 @@ func applyShortcutRootRemoteDeletes(
 		if !ok || ShortcutRootCompleteOmissionKeepsState(record.State) {
 			continue
 		}
-		next := plannedShortcutRootTransition(&record,
-			shortcutRootEventRemoteDelete,
-			ShortcutRootStateRemovedFinalDrain,
-			"",
-		)
-		next.ProtectedPaths = protectedPathsForShortcutRoot(next.RelativeLocalPath, next.ProtectedPaths)
+		next := planShortcutRootRemoved(&record, shortcutRootEventRemoteDelete)
 		if !shortcutRootRecordsEqual(&record, &next) {
 			byBinding[next.BindingItemID] = next
 			changed = true
 		}
 	}
 	return changed
+}
+
+// planShortcutRootRemoved is a shared folder whose shortcut is gone from
+// OneDrive. Its local folder syncs its last changes first. One that never had a
+// local folder has none to sync: whatever is at its path is somebody else's,
+// and its last sync would upload that and then delete it here.
+func planShortcutRootRemoved(record *ShortcutRootRecord, event shortcutRootLifecycleEvent) ShortcutRootRecord {
+	if record.LocalRootIdentity == nil {
+		return planShortcutRootGone(record, event)
+	}
+	next := plannedShortcutRootTransition(record, event, ShortcutRootStateRemovedFinalDrain, "")
+	next.ProtectedPaths = protectedPathsForShortcutRoot(next.RelativeLocalPath, next.ProtectedPaths)
+
+	return next
 }
 
 func applyShortcutRootRemoteUnavailable(
@@ -162,13 +171,7 @@ func applyShortcutRootCompleteOmission(
 		if _, ok := seen[bindingID]; ok || ShortcutRootCompleteOmissionKeepsState(record.State) {
 			continue
 		}
-		record = plannedShortcutRootTransition(&record,
-			shortcutRootEventCompleteOmission,
-			ShortcutRootStateRemovedFinalDrain,
-			"",
-		)
-		record.ProtectedPaths = protectedPathsForShortcutRoot(record.RelativeLocalPath, record.ProtectedPaths)
-		byBinding[bindingID] = record
+		byBinding[bindingID] = planShortcutRootRemoved(&record, shortcutRootEventCompleteOmission)
 		changed = true
 	}
 	return changed
