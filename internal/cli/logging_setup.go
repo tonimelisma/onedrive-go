@@ -23,7 +23,7 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/config"
 	"github.com/tonimelisma/onedrive-go/internal/logfile"
 	"github.com/tonimelisma/onedrive-go/internal/loglevel"
-	"github.com/tonimelisma/onedrive-go/internal/sharedref"
+	"github.com/tonimelisma/onedrive-go/internal/sharelink"
 )
 
 // Log format constants for the log_format config setting.
@@ -223,7 +223,7 @@ func commandLogSlotFrom(ctx context.Context) *atomic.Pointer[slog.Logger] {
 
 // logCommandStarted records which command runs, where and with what. Any
 // flag or argument may hold a sharing link, so each goes through
-// sharedref.RedactLinks.
+// sharelink.Redact.
 func (cc *CLIContext) logCommandStarted(cmd *cobra.Command, args []string) {
 	cc.startedAt = time.Now()
 	cc.commandPath = cmd.CommandPath()
@@ -234,11 +234,11 @@ func (cc *CLIContext) logCommandStarted(cmd *cobra.Command, args []string) {
 		if list, ok := flag.Value.(pflag.SliceValue); ok {
 			value = strings.Join(list.GetSlice(), ",")
 		}
-		flags = append(flags, flag.Name+"="+sharedref.RedactLinks(value))
+		flags = append(flags, flag.Name+"="+sharelink.Redact(value))
 	})
 	safeArgs := make([]string, len(args))
 	for i, arg := range args {
-		safeArgs[i] = sharedref.RedactLinks(arg)
+		safeArgs[i] = sharelink.Redact(arg)
 	}
 
 	cc.Logger.Info("command started",
@@ -275,7 +275,7 @@ func logCommandFinished(cmd *cobra.Command, exitCode int, stopRequested bool, er
 		slog.Int64("duration_ms", time.Since(cc.startedAt).Milliseconds()),
 	}
 	if err != nil {
-		attrs = append(attrs, slog.String("error", sharedref.RedactLinks(err.Error())))
+		attrs = append(attrs, slog.String("error", sharelink.Redact(err.Error())))
 	}
 	cc.Logger.LogAttrs(cmd.Context(), slog.LevelInfo, "command finished", attrs...)
 }

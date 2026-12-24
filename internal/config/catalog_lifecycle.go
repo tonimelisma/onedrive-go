@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"slices"
 	"time"
 
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
@@ -16,6 +15,7 @@ import (
 // enrolls the account's primary drive. The CLI owns the Graph flow; config
 // owns how these facts are represented in the catalog.
 type AccountLogin struct {
+	Email          string
 	UserID         string
 	DisplayName    string
 	OrgName        string
@@ -23,9 +23,9 @@ type AccountLogin struct {
 }
 
 // IdentityCheckAnsweredInterval is how long after an identity check OneDrive
-// answered (or a sign-in, which reads the same user) the next one is due. An
-// email change is a local label change only: the sign-in and the drive IDs
-// stay valid, so learning of it up to this late breaks nothing.
+// answered (or a sign-in, which reads the same user) the next one is due. The
+// address is a label: nothing is found by it, so learning of a new one up to
+// this late breaks nothing.
 const IdentityCheckAnsweredInterval = 24 * time.Hour
 
 // IdentityCheckUnansweredInterval is how long after an identity check OneDrive
@@ -59,26 +59,69 @@ func (a *CatalogAccount) recordIdentityCheck(now time.Time, answered bool) {
 	a.IdentityCheckDueAt = now.Add(interval).UTC().Format(time.RFC3339)
 }
 
+// AccountIdentity is who OneDrive says a saved sign-in belongs to.
+type AccountIdentity struct {
+	UserID string
+	Email  string
+}
+
+// IdentityCheck is what RecordAccountIdentityCheck found.
+type IdentityCheck struct {
+	// PreviousEmail is the address the account had, set only when the answer
+	// brought another one.
+	PreviousEmail string
+	// OtherAccount means the answer named another user than the account's, so
+	// its address was not taken.
+	OtherAccount bool
+}
+
 // RecordAccountIdentityCheck records an identity check of the account in the
-// catalog, under the catalog lock, so checks of several accounts that end
-// together keep each other's record. An account the catalog no longer holds
-// is left alone.
-func RecordAccountIdentityCheck(ctx context.Context, accountCID driveid.CanonicalID, now time.Time, answered bool) error {
+// catalog: when the next one is due, and the address OneDrive answered with.
+// answer is nil for a check OneDrive did not answer. It is one catalog write,
+// so checks of several accounts that end together keep each other's record. An
+// account the catalog no longer holds is left alone.
+func RecordAccountIdentityCheck(
+	ctx context.Context,
+	accountCID driveid.CanonicalID,
+	now time.Time,
+	answer *AccountIdentity,
+) (IdentityCheck, error) {
+	var check IdentityCheck
 	err := UpdateCatalog(ctx, func(catalog *Catalog) error {
 		account, found := catalog.AccountByCanonicalID(accountCID)
 		if !found {
 			return nil
 		}
-		account.recordIdentityCheck(now, answered)
+		account.recordIdentityCheck(now, answer != nil)
+		if answer != nil {
+			check = account.takeIdentity(accountCID, answer)
+		}
 		catalog.UpsertAccount(&account)
 
 		return nil
 	})
 	if err != nil {
-		return fmt.Errorf("record identity check of %s: %w", accountCID, err)
+		return IdentityCheck{}, fmt.Errorf("record identity check of %s: %w", accountCID, err)
 	}
 
-	return nil
+	return check, nil
+}
+
+// takeIdentity gives the account the address of the answer when the answer is
+// the account's own user.
+func (a *CatalogAccount) takeIdentity(accountCID driveid.CanonicalID, answer *AccountIdentity) IdentityCheck {
+	accountID, err := driveid.AccountID(accountCID.DriveType(), answer.UserID)
+	if err != nil || accountID != accountCID.AccountID() {
+		return IdentityCheck{OtherAccount: true}
+	}
+	if answer.Email == "" || answer.Email == a.Email {
+		return IdentityCheck{}
+	}
+
+	check := IdentityCheck{PreviousEmail: a.Email}
+	a.Email = answer.Email
+
+	return check
 }
 
 // recordLogin upserts the account and its primary drive with what a sign-in
@@ -89,7 +132,7 @@ func (c *Catalog) recordLogin(accountCID driveid.CanonicalID, login *AccountLogi
 	cachedAt := now.UTC().Format(time.RFC3339)
 	account := CatalogAccount{
 		CanonicalID:           accountCID.String(),
-		Email:                 accountCID.Email(),
+		Email:                 login.Email,
 		DriveType:             accountCID.DriveType(),
 		UserID:                login.UserID,
 		DisplayName:           login.DisplayName,
@@ -99,42 +142,10 @@ func (c *Catalog) recordLogin(accountCID driveid.CanonicalID, login *AccountLogi
 	}
 	// The sign-in read the user, which is the identity check's answer.
 	account.recordIdentityCheck(now, true)
-	if existing, found := c.AccountByCanonicalID(accountCID); found {
-		account.FormerEmails = existing.FormerEmails
-	}
-	// The address this sign-in brings is an account's own now, no former
-	// one: a config section under it is that account's, never caught up to
-	// another (CatchUpConfigFromFormerEmails).
-	for key := range c.Accounts {
-		other := c.Accounts[key]
-		if slices.Contains(other.FormerEmails, accountCID.Email()) {
-			other.FormerEmails = slices.DeleteFunc(slices.Clone(other.FormerEmails), func(email string) bool {
-				return email == accountCID.Email()
-			})
-			c.Accounts[key] = other
-		}
-	}
-	account.FormerEmails = slices.DeleteFunc(slices.Clone(account.FormerEmails), func(email string) bool {
-		return email == accountCID.Email()
-	})
-	if len(account.FormerEmails) == 0 {
-		account.FormerEmails = nil
-	}
 
-	drive := CatalogDrive{
-		CanonicalID:           accountCID.String(),
-		OwnerAccountCanonical: accountCID.String(),
-		DriveType:             accountCID.DriveType(),
-		DisplayName:           DefaultDisplayName(accountCID),
-	}
-	if existing, found := c.DriveByCanonicalID(accountCID); found {
-		drive = existing
-		drive.OwnerAccountCanonical = accountCID.String()
-		drive.DriveType = accountCID.DriveType()
-		if drive.DisplayName == "" {
-			drive.DisplayName = DefaultDisplayName(accountCID)
-		}
-	}
+	drive, _ := c.DriveByCanonicalID(accountCID)
+	drive.CanonicalID = accountCID.String()
+	drive.DriveType = accountCID.DriveType()
 	drive.PrimaryForAccount = true
 	drive.RemoteDriveID = login.PrimaryDriveID.String()
 	drive.CachedAt = cachedAt
@@ -143,44 +154,19 @@ func (c *Catalog) recordLogin(accountCID driveid.CanonicalID, login *AccountLogi
 	c.UpsertDrive(&drive)
 }
 
-// registerOwnedDrive upserts a drive the signed-in account owns, keeping what
-// an earlier record already knew about it.
-func (c *Catalog) registerOwnedDrive(cid, ownerCID driveid.CanonicalID) {
-	drive := CatalogDrive{
-		CanonicalID: cid.String(),
-		DisplayName: DefaultDisplayName(cid),
-	}
-	if existing, found := c.DriveByCanonicalID(cid); found {
-		drive = existing
-		if drive.DisplayName == "" {
-			drive.DisplayName = DefaultDisplayName(cid)
-		}
-	}
-	drive.OwnerAccountCanonical = ownerCID.String()
+// registerDrive upserts the record of a drive that is not an account's
+// primary one through a sign-in, keeping what an earlier record knew.
+func (c *Catalog) registerDrive(cid driveid.CanonicalID) {
+	drive, _ := c.DriveByCanonicalID(cid)
+	drive.CanonicalID = cid.String()
 	drive.DriveType = cid.DriveType()
-
-	c.UpsertDrive(&drive)
-}
-
-// registerSharedDrive upserts a shared folder's record under the account it
-// is shared with, named as its config section names it.
-func (c *Catalog) registerSharedDrive(cid, ownerCID driveid.CanonicalID, displayName string) {
-	drive := CatalogDrive{CanonicalID: cid.String()}
-	if existing, found := c.DriveByCanonicalID(cid); found {
-		drive = existing
-	}
-	drive.OwnerAccountCanonical = ownerCID.String()
-	drive.DriveType = cid.DriveType()
-	drive.DisplayName = displayName
 
 	c.UpsertDrive(&drive)
 }
 
 // ApplyPurgeLogout removes the catalog account, named by its canonical ID,
-// and every drive record it owns. The account is never named by email: a
-// personal and a work or school account can share one, and a purge of one
-// must leave the other. A zero account, or one the catalog does not hold,
-// changes nothing.
+// and every drive record it owns. A zero account, or one the catalog does not
+// hold, changes nothing.
 func ApplyPurgeLogout(ctx context.Context, dataDir string, accountCID driveid.CanonicalID) error {
 	if accountCID.IsZero() {
 		return nil
@@ -214,8 +200,7 @@ func PruneDriveAfterPurge(ctx context.Context, dataDir string, cid driveid.Canon
 			return nil
 		}
 
-		accountCID, hasOwner := drive.Owner()
-		if drive.PrimaryForAccount || (hasOwner && accountOwnsPrimaryDrive(catalog, accountCID, cid)) {
+		if drive.PrimaryForAccount || accountOwnsPrimaryDrive(catalog, catalog.OwnerOf(cid), cid) {
 			return nil
 		}
 
@@ -246,7 +231,7 @@ func LoadHasPersistedAccountAuthRequirement(dataDir string, account driveid.Cano
 }
 
 // AuthenticatedAccounts returns the catalog's accounts that still have a
-// token file, sorted. Two accounts at one email are two accounts.
+// token file, sorted.
 func AuthenticatedAccounts(dataDir string) ([]driveid.CanonicalID, error) {
 	catalog, err := LoadCatalogForDataDir(dataDir)
 	if err != nil {

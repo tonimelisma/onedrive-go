@@ -40,7 +40,7 @@ func TestRunWatch_LogsWhyItStopped(t *testing.T) {
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			rd := testStandaloneMount(t, "personal:watch-end@example.com", "End")
+			rd := testStandaloneMount(t, "personal:watch-end-example-com", "End")
 			cfgPath := writeTestConfig(t, rd.CanonicalID)
 			require.NoError(t, config.SetDriveKeyForTest(t.Context(), cfgPath, rd.CanonicalID, "paused", "true"))
 			rd.Paused = true

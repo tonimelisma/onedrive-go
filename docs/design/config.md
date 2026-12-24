@@ -1,6 +1,6 @@
 # Configuration
 
-GOVERNS: internal/config/account_owner.go, internal/config/catalog.go, internal/config/catalog_lifecycle.go, internal/config/config.go, internal/config/config_test_seams.go, internal/config/decoder.go, internal/config/defaults.go, internal/config/discovery.go, internal/config/display_name.go, internal/config/drive.go, internal/config/drive_enroll.go, internal/config/email_change_journal.go, internal/config/email_reconcile.go, internal/config/env.go, internal/config/failure_class.go, internal/config/holder.go, internal/config/load.go, internal/config/managed_io.go, internal/config/mount_state_path.go, internal/config/mutation_lock.go, internal/config/mutation_lock_file.go, internal/config/paths.go, internal/config/resolved_validator.go, internal/config/resolver.go, internal/config/size.go, internal/config/token_resolution.go, internal/config/toml_lines.go, internal/config/unknown.go, internal/config/validate.go, internal/config/validate_drive.go, internal/config/validated_state.go, internal/config/validator.go, internal/config/write.go
+GOVERNS: internal/config/account.go, internal/config/catalog.go, internal/config/catalog_lifecycle.go, internal/config/config.go, internal/config/config_test_seams.go, internal/config/decoder.go, internal/config/defaults.go, internal/config/discovery.go, internal/config/display_name.go, internal/config/drive.go, internal/config/drive_enroll.go, internal/config/env.go, internal/config/failure_class.go, internal/config/holder.go, internal/config/load.go, internal/config/managed_io.go, internal/config/mount_state_path.go, internal/config/mutation_lock.go, internal/config/mutation_lock_file.go, internal/config/paths.go, internal/config/resolved_validator.go, internal/config/resolver.go, internal/config/size.go, internal/config/token_resolution.go, internal/config/toml_lines.go, internal/config/unknown.go, internal/config/validate.go, internal/config/validate_drive.go, internal/config/validated_state.go, internal/config/validator.go, internal/config/write.go
 
 Implements: R-3.7, R-4.1, R-4.1.5, R-4.2, R-4.3, R-4.4, R-4.8.1, R-4.8.2, R-4.8.3, R-4.8.4, R-4.8.5, R-4.8.6, R-4.9.1, R-4.9.2, R-4.9.3, R-4.9.4, R-6.3.4, R-6.6.31, R-6.8.16, R-6.10.6, R-6.10.13
 
@@ -22,8 +22,8 @@ every other clear (`AuthClearSourceLogout`).
 The requirement belongs to one account record, named by canonical ID.
 `MarkAccountAuthRequired`, `ClearAccountAuthRequirement`,
 `HasPersistedAccountAuthRequirement` and the sync engine's startup check find
-it with `AccountByCanonicalID`, never by email: a personal and a work or school
-account can share an address, and a lookup by email lands on whichever record
+it with `AccountByCanonicalID`, never by address: a personal and a work or school
+account can share an address, and a lookup by address lands on whichever record
 sorts first. Every caller passes the account whose sign-in it used. The sync
 engine passes its token owner (`EngineMountConfig.AccountCanonicalID`), a CLI
 proof the owner of the token its client signed in with, `status` the owner of
@@ -38,17 +38,14 @@ a login its own account
 CLI account views are one per catalog account, named by canonical ID
 (`buildAccountViews`). With two accounts at one address, each has its own
 view, and so its own `status` row, `drive list` `accounts_requiring_auth`
-entry (merged per address and drive type) and logout choice: its names,
-saved login, requirement, configured drives (grouped by the owner their
-catalog record names) and state databases (a personal store is the personal
-account's, a work or SharePoint store the work or school account's, a store
-whose record names an owner that owner's; a shared folder's store with no
-owner on record is neither's)
+entry and logout choice: its names,
+saved login, requirement, configured drives and state databases, all found by
+the account ID in their names
 (`TestBuildAccountViews_TwoAccountsAtOneAddressHaveAViewEach`,
 `TestStatus_TwoAccountsAtOneAddressAreTwoRowsAndTwoAuthEntries`). The live
 `status` overlay asks each view's drives with that view's own token, so a
-drive never shows the other account's quota. `--account` takes an email or
-an account's canonical ID; logout refuses an email two accounts share and
+drive never shows the other account's quota. `--account` takes an address or
+an account's canonical ID; logout refuses an address two accounts share and
 names the canonical IDs, and with a canonical ID removes that account's token,
 drive sections, purged stores and catalog records alone
 (`TestLogout_RefusesAnEmailTwoAccountsShare`,
@@ -56,43 +53,43 @@ drive sections, purged stores and catalog records alone
 `TestApplyPurgeLogout_LeavesTheOtherAccountAtTheSameAddress`; R-3.5.2).
 `status --account`, `drive search --account`, `shared --account` and the
 shared-folder search of `drive add --account` read the selector through the
-same rule (`resolveAccountSelector`, `accountTarget`): a shared email is
+same rule (`resolveAccountSelector`, `accountTarget`): a shared address is
 refused naming the canonical IDs, and a canonical ID shows that account's
 row and drives, or searches with that account, alone
 (`TestStatus_AccountSelectorPicksOneOfTwoAccountsAtOneAddress`,
 `TestDriveSearch_AccountSelectorPicksOneOfTwoAccountsAtOneAddress`,
 `TestSharedList_AccountSelectorPicksOneOfTwoAccountsAtOneAddress`).
-`ApplyPurgeLogout` takes the account's canonical ID, never an email.
+`ApplyPurgeLogout` takes the account's canonical ID.
 
 ## Overview
 
-TOML configuration with flat global settings and per-drive sections. Drive sections are identified by `:` in the section name (e.g., `["personal:user@example.com"]`).
+TOML configuration with flat global settings and per-drive sections. Drive sections are identified by `:` in the section name (e.g., `["personal:4x4liijxfons"]`).
 
 ## Ownership Contract
 
 - Owns: Config-file schema, catalog schema, durable lifecycle mutation rules for config/catalog-managed inventory, child state DB path derivation, override resolution, path discovery, drive-section resolution, token-path resolution, and validation policy.
 - Does Not Own: OAuth exchange, Graph request behavior, sync runtime orchestration, or durable sync-store contents.
 - Source of Truth: The loaded `Config` snapshot plus derived `ResolvedDrive` values at the config/CLI selection boundary. `Holder` is the single in-process source of truth for reloadable config state; sync orchestration receives `multisync.StandaloneMountConfig` values compiled at the CLI edge, and runtime session/engine construction consume mount-owned identity compiled above their boundaries.
-- Allowed Side Effects: Reading and writing config and managed inventory/state files through `fsroot`, plus statting arbitrary user-selected local paths through `localpath` and syncing the data directory through `localpath` once an account email change has renamed files in it.
-- Mutable Runtime Owner: `config.Holder` owns the current `*Config` pointer behind `Holder.mu`. The package starts no background goroutines, owns no long-lived channels, and uses no timers; its only wait is the bounded lock poll of a config, catalog or account email change (`mutation_lock.go`), which runs in the caller's goroutine.
+- Allowed Side Effects: Reading and writing config and managed inventory/state files through `fsroot`, plus statting arbitrary user-selected local paths through `localpath`.
+- Mutable Runtime Owner: `config.Holder` owns the current `*Config` pointer behind `Holder.mu`. The package starts no background goroutines, owns no long-lived channels, and uses no timers; its only wait is the bounded lock poll of a config or catalog change (`mutation_lock.go`), which runs in the caller's goroutine.
 - Error Boundary: `config` translates parse/load/validation outcomes into either fatal errors or warnings before callers act, following [error-model.md](error-model.md).
 
 ## Verified By
 
 | Behavior | Evidence |
 | --- | --- |
-| The config file is written owner-only, because its section keys name the signed-in accounts (R-6.8.23). | `TestAtomicWriteFile_SetsPermissions` |
+| The config file is written owner-only, because the comments on its sections name the signed-in accounts (R-6.8.23). | `TestAtomicWriteFile_SetsPermissions` |
 | Drive resolution applies pause semantics consistently, including expired timed pauses. | `TestResolveDrives_ExcludesPausedByDefault`, `TestResolveDrives_IncludePausedWhenRequested`, `TestClearExpiredPauses_ClearsExpired` |
 | `buildResolvedDrive` owns defaulting and per-drive override materialization for sync callers. | `TestBuildResolvedDrive_GlobalDefaults`, `TestBuildResolvedDrive_NoPerDriveOverridesBeyondDriveFields`, `TestBuildResolvedDrive_TimedPauseExpired` |
 | Standalone shared-folder drives always preserve the canonical remote root item even when the backing drive ID comes from the catalog. | `TestBuildResolvedDrive_SharedCanonicalSetsRootItem`, `TestBuildResolvedDrive_SharedCatalogDrivePreservesRootItem` |
-| Mount-root delta capability is resolved in config from shared-drive ownership facts before sync engine construction. | `TestBuildResolvedDrive_SharedBusinessOwnerDisablesFolderDelta`, `TestBuildResolvedDrive_SharedUnknownOwnerDefaultsFolderDeltaCapable`, `TestStandaloneMountSelectionFromResolvedDrives_PreservesMountBoundaryFields` |
+| Mount-root delta capability is resolved in config from the type of the account a shared drive is reached through before sync engine construction. | `TestBuildResolvedDrive_SharedBusinessOwnerDisablesFolderDelta`, `TestBuildResolvedDrive_SharedUnknownOwnerDefaultsFolderDeltaCapable`, `TestStandaloneMountSelectionFromResolvedDrives_PreservesMountBoundaryFields` |
 | Managed shortcut children keep stable child mount IDs and retained state DB paths without becoming synthetic configured drives. Parent-owned alias lifecycle state lives in the parent sync store, while multisync owns child-artifact purge using config path/catalog primitives only. | `TestMountStatePath_UsesManagedMountPrefix`, `TestRunOnce_ParentCleanupRequestPurgesShortcutChildStateArtifacts`, `TestPurgeShortcutChildArtifacts_IgnoresExplicitMountID`, `internal/multisync/shortcut_child_work_test.go`, `internal/sync/shortcut_root_state_test.go` |
 | Token-owner resolution stays config-owned for shared and business-derived drives. | `TestTokenAccount_OfEveryDriveKind` |
 | Control-socket path derivation keeps the socket under the data dir when possible, falls back to a stable hashed runtime dir when necessary, and fails explicitly when neither path can satisfy the Unix socket length budget. | `TestControlSocketPath_UsesDataDirWhenShortEnough`, `TestControlSocketPath_UsesShortRuntimePathWhenDataDirIsTooLong`, `TestControlSocketPath_ReturnsErrorWhenFallbackStillExceedsLimit` |
 | Child mount state DB path derivation is stable, collision-resistant, and bounded by common basename limits. | `TestMountStatePath_UsesManagedMountPrefix`, `TestMountStatePath_EncodesManagedMountIDWithoutCollisions`, `TestMountStatePath_LongIDUsesBoundedFilename` |
 | Token and state-database discovery treats a missing data directory as empty and an unreadable one as a Warn plus an error naming the directory, never as "nothing found". | `TestDiscoverCIDFiles_ReadDirError`, `TestDiscoverCIDFiles_MissingDataDirIsNotAnError`, `TestDiscoverCIDFiles_NonexistentDir` |
 | Config writes are locked across processes, and an append refuses a section that is already there. | `TestAppendDriveSection_CrossProcessCreatesPreserveAllSections`, `TestAppendDriveSection_RefusesASectionThatIsThere` |
-| The catalog is refused whole when a record key, a record's `canonical_id`, a drive's `owner_account_canonical_id` or an account's `primary_drive_canonical_id` is not a canonical drive ID, with an error naming the file, the record and the field and saying how to recover (R-4.1.4, R-4.1.5). | `TestDecodeCatalog_RefusesAMalformedCanonicalID`, `TestUpdateCatalog_RefusesToStoreAMalformedCanonicalID`, `TestDecodeCatalog_AcceptsWhatTheWritersWrite` |
+| The catalog is refused whole when a record key, a record's `canonical_id` or an account's `primary_drive_canonical_id` is not a canonical drive ID, with an error naming the file, the record and the field and saying how to recover (R-4.1.4, R-4.1.5). | `TestDecodeCatalog_RefusesAMalformedCanonicalID`, `TestUpdateCatalog_RefusesToStoreAMalformedCanonicalID`, `TestDecodeCatalog_AcceptsWhatTheWritersWrite` |
 | Drive-section values are written as the kind the drive-key schema gives their key, a value the key cannot hold is refused with the file unchanged, and a section name keeps a quote or a backslash through append, find, set and delete (R-4.2.2). | `TestSetDriveKey_StringKeyGivenTrueLoadsBackAsAString`, `TestSetDriveKey_RefusesAValueItsKeyCannotHold`, `TestConfigSchema_DriveKeyKindsMatchTheDriveStruct`, `TestDriveSection_NameWithQuoteAndBackslashRoundTrips`, `TestParseSectionHeader_ReadsEveryHeaderForm`, `TestTOMLString_EveryValueLoadsBackUnchanged` |
 | Enrolling a drive (`AddDrive`, for `drive add` and `login`) is one transaction under the config lock and then the catalog lock: a failure at any step, a held lock included, leaves config and catalog as they were; a failed catalog restore is reported and leaves what a rerun completes; a rerun completes each partial state and reports it; a complete enrollment writes nothing; a shared folder's section is one write; two processes adding one drive add one section; one directory for config and data is one lock; a config that would not load is never written (R-3.3.5, R-3.3.1, R-4.4.4). | `TestAddDrive_FailureAtEachStepLeavesConfigAndCatalogUnchanged`, `TestAddDrive_FailedCatalogRestoreLeavesWhatARerunCompletes`, `TestAddDrive_RerunCompletesEachPartialState`, `TestAddDrive_CompleteEnrollmentWritesNothing`, `TestAddDrive_SharedSectionIsOneWrite`, `TestAddDrive_CrossProcessSameDriveAddsOneSection`, `TestAddDrive_SameDirectoryForConfigAndDataDoesNotSelfDeadlock`, `TestAddDrive_RefusesAConfigThatWouldNotLoad` |
 | A config or catalog change waits at most `configLockTimeout` (10 s, polled every 50 ms) for another holder and then fails with `ErrConfigLocked` naming the locked directory, without running the change; a holder that lets go within the wait is waited for; catalog read-modify-writes run under the same lock, so concurrent updates from two processes both survive (R-4.4.4). A directory whose filesystem cannot flock (flock answers one of the errnos `filelock.IsUnsupported` names, ENOLCK, EOPNOTSUPP or ENOSYS among them: some NFS and FUSE mounts) takes the lock file `.onedrive-go.lock` instead (`mutation_lock_file.go`): created with `O_CREATE|O_EXCL`, which NFS version 3 and later and FUSE carry out atomically, so one process creates it; it records the holder's pid, host and start, is private to the user, and is removed when the change is done; nothing is written unlocked. A lock file another process holds is waited for the same `configLockTimeout` and never taken over, not even one whose holder has stopped, because two processes that both judged it stale could each remove the lock the other had just taken; the wait ends with `ErrConfigLocked` naming the holder and, for a process of this host that no longer runs (signal 0), the file to remove. The sync engine's own locks take another choice (warn and run, `engine_locks.go`) because they guard no file write. | `TestWithConfigMutationLock_AFilesystemWithoutFlockChangesUnderTheLockFile`, `TestWithConfigMutationLock_AHeldLockFileIsWaitedForAndNamesItsHolder`, `TestWithConfigMutationLock_ALockFileRecordsItsHolder`, `TestWithConfigMutationLock_HeldLockTimesOutWithTheDirectoryNamed`, `TestWithConfigMutationLock_AcquiresWhenTheHolderReleases`, `TestSetDriveKey_CrossProcessHolderIsNotWaitedForForever`, `TestUpdateCatalog_CrossProcessUpdatesAreNotLost` |
@@ -104,11 +101,10 @@ Transfer validation behavior is not user-disableable. The config surface intenti
 
 ## Logging
 
-What a load, a drive resolution, an enrollment and an email change decided is
+What a load, a drive resolution and an enrollment decided is
 logged here, because only this package knows it: "account catalog loaded",
 "drive selector resolved" (a sharing link cut to its host), "drive settings
-resolved" and "drive enrollment planned" at Debug, and an email change's start
-and end at Info with one Debug record for each journaled step. The writers that
+resolved" and "drive enrollment planned" at Debug. The writers that
 take no logger (`SetDrivePause`, `DeleteDriveSection` and the catalog updates)
 stay silent: their callers log the change they asked for.
 
@@ -339,8 +335,8 @@ runtime uses, so commented-out defaults stay aligned with the real schema.
 All authoritative config/account/drive-metadata writes go through
 `fsroot.Root.AtomicWrite`. The config package does not leave temp-file and
 rename choreography to callers. The file is written `0600`
-(`configFilePermissions`): its `[personal:<email>]` section keys name the
-signed-in accounts, and the threat model counts other local users reading
+(`configFilePermissions`): the comments on its sections give the
+signed-in accounts' addresses, and the threat model counts other local users reading
 managed files as an actor. A folder these writes create (the config folder,
 the data folder the catalog lives in, any missing one above them) is `0700`
 (`configDirPermissions`), as the XDG base directory rule asks of a directory
@@ -348,14 +344,15 @@ created where none existed; `0755` would let every account on the machine list
 the folder that names the signed-in accounts. A folder that
 already exists keeps its mode (`TestAtomicWriteFile_CreatesItsFoldersOwnerOnly`).
 
-Section-header rewrites are also config-owned. `RenameDriveSections()` edits
-only the quoted section name, leaving comments, key order, and section body
-text intact. Email reconciliation uses this instead of re-encoding TOML. A
-section whose old name is gone is renamed already, and with nothing to
-rename the file is not rewritten
-(`TestRenameDriveSections_NothingToRenameLeavesTheFileAlone`); a section at
-both names is a `driveSectionCollisionError` that names both, and the file is
-left as it was (`TestRenameDriveSections_Collision`).
+A section is named by its drive's ID, which holds the account's permanent ID
+([drive-identity.md](drive-identity.md)) and so never changes. A person reads
+the section by the comment the client writes at the end of its header, the
+account's address, `["personal:4x4liijxfons"] # user@example.com`
+(`driveSection`): nothing reads that comment
+(`TestAddDrive_ANewSectionCarriesTheAccountsAddressAsAComment`). A section
+named by something that holds no account ID, an address for one, is refused at
+load, saying that `onedrive-go drive list` shows the IDs
+(`TestLoad_NamesEveryDriveSectionProblemInOrder`).
 
 ## Drive Sections
 
@@ -369,7 +366,7 @@ canonical ID before command-specific validation runs. Drive resolution
 (case-insensitive) → substring. Ambiguous matches produce an error with
 suggestions.
 
-For `shared:email:sourceDriveID:sourceItemID` drives, `buildResolvedDrive`
+For `shared:<account ID>:<drive ID>:<item ID>` drives, `buildResolvedDrive`
 always preserves `RemoteRootItemID` from the canonical ID even when `DriveID` is
 resolved from a catalog drive record. Catalog-backed shared drives therefore
 keep the configured mount-root observation boundary instead of silently
@@ -381,10 +378,8 @@ helper `RemoteRootDeltaCapableForTokenOwner(...)`:
 
 - personal owner account -> folder delta capable
 - business/sharepoint owner account -> enumerate only
-- no drive record, or one without an owner -> default to capable and let
-  runtime fallback prove otherwise (the record's owner is read through
-  `CatalogDrive.Owner`; a catalog that was read or written cannot hold one
-  that is not a drive ID)
+- an account the catalog does not have -> default to capable and let runtime
+  fallback prove otherwise
 
 The sync engine consumes that resolved boolean directly for configured
 standalone drives, while managed child mounts derive the same capability from
@@ -405,257 +400,74 @@ the fallback poll cadence even when websocket is enabled.
 
 `ClearExpiredPauses(ctx, cfgPath, cfg, now, logger)` is config-level housekeeping: removes stale `paused`/`paused_until` keys from config for drives whose timed pause has expired. Updates both in-memory config and on-disk file. Called by the control-plane reload path before resolving drives, with the watch's context. Both keys of a drive go in one locked write (`deleteDriveKeys`, which `resume` uses too), so a stuck holder delays a reload by one bounded wait per expired drive, not two; the wait ends early when the watch stops; when it fails, including with `ErrConfigLocked`, the pause still ends in memory, a Warn names the file that still lists it, and the next reload tries the delete again.
 
-Default sync directories are computed deterministically from the canonical ID + cached metadata using a two-level collision scheme: base name → + display_name → + email. `chooseDefaultSyncDir()` is the single entry point. The names it is given come from one place, `syncDirNames`, for a drive's own default (`defaultSyncDir`) and for the other drives' collision list (`otherSyncDirs`) alike: the account's org and display names from the catalog, and for a shared drive, which has no account record of its own, its section's `display_name` (what `drive add` writes), so a shared drive with a `display_name` and no `sync_dir` is `~/OneDrive-Shared/<display_name>` both for itself and for the others (`TestDefaultSyncDir_ASharedDriveIsOneFolderForItselfAndForTheOthers`). The refusal of a configured drive missing from the catalog names the config file the load was given, which `--config` can make any file (`TestLoadValidatedState_TheMissingDriveRefusalNamesTheConfigGiven`).
+Default sync directories are computed deterministically from the canonical ID + cached metadata using a two-level collision scheme: base name → + display_name → + account ID, which never changes, so a default folder never moves. `chooseDefaultSyncDir()` is the single entry point. The names it is given come from one place, `syncDirNames`, for a drive's own default (`defaultSyncDir`) and for the other drives' collision list (`otherSyncDirs`) alike: the account's org and display names from the catalog, and for a shared drive, which has no account record of its own, its section's `display_name` (what `drive add` writes), so a shared drive with a `display_name` and no `sync_dir` is `~/OneDrive-Shared/<display_name>` both for itself and for the others (`TestDefaultSyncDir_ASharedDriveIsOneFolderForItselfAndForTheOthers`). The refusal of a configured drive missing from the catalog names the config file the load was given, which `--config` can make any file (`TestLoadValidatedState_TheMissingDriveRefusalNamesTheConfigGiven`).
 
 ## Token Resolution
 
-`DriveTokenPath()` determines which OAuth token file a drive uses. Shared and SharePoint drives share their account's primary token. Resolution uses catalog ownership for shared drives and canonical account type rules for the other drive types — this is business logic in `config`, not identity logic in `driveid`.
+`DriveTokenPath()` determines which OAuth token file a drive uses. Shared and SharePoint drives share their account's primary token. The drive's ID holds the account's ID; only a shared drive needs the catalog read, for the type of its account.
 
 `TokenAccountCanonicalID()` is the authoritative token-owner lookup for
 runtime callers that need the owning account identity itself instead of only
-the token file path. SharePoint resolves to the business account with the same
-email. Shared drives resolve through catalog ownership, not by scanning config
-or legacy metadata files.
+the token file path. Both go through `Catalog.OwnerOf` (`account.go`), the one
+place that says which account a drive is reached through: a SharePoint
+library's is the work or school account of its ID, a shared folder's the
+account of its ID the catalog has, and none when the catalog has none
+(`TestTokenAccount_OfEveryDriveKind`).
 
-## Email Reconciliation
+## Account Addresses
 
-Implements: R-3.7.1, R-3.7.2, R-3.7.3, R-3.7.4, R-3.7.5
+Implements: R-3.7.1, R-3.7.2, R-3.7.4, R-3.7.5
 
-`config.ReconcileAccountEmail()` owns durable email-change mutation. Given the
-current authenticated account type, stable Graph user GUID, and current Graph
-email, it:
+An account's email address is the `email` field of its catalog record and of
+nothing else. No key, file name, state database, upload session or mount ID
+holds it, so a new address is one catalog write: `RecordAccountIdentityCheck`,
+or the enrollment write of a sign-in (`recordLogin`), sets the field under the
+catalog lock and touches no other file, whether or not a sync is running
+(`TestRecordAccountIdentityCheck_ANewAddressChangesTheCatalogRecordAlone`).
 
-- finds stored personal/business catalog accounts with the same `UserID`
-- warns, naming the account, when the signed-in account's own catalog record
-  holds another `UserID` than the one the sign-in answered with, and renames
-  nothing for it
-- computes exact old → new canonical-ID rewrites
-- refuses the change while any new name is taken (a token or state DB file,
-  a config section), naming what to remove, before anything is renamed or
-  recorded
-- records the whole change in a journal, then runs four steps in this order:
-  1. moves owned state DBs (`state_*`), through the `StateDBMover` its caller
-     passes in. A personal store follows a renamed personal account, a work
-     or SharePoint store a renamed work or school account, and a shared
-     folder's store the owner its catalog record names. A shared folder's
-     store with no catalog record moves when one account had the old email
-     (its name is the evidence); when a personal and a work or school account
-     both had it, the store stays under the old email and the result names it
-     (`EmailReconcileResult.KeptStateDBs`), which the CLI tells the user in
-     one line, never a log Warn
-     (`TestReconcileAccountEmail_MovesASharedStoreWithNoCatalogRecordWhenOneAccountHadTheEmail`,
-     `TestReconcileAccountEmail_ReportsASharedStoreItCannotAssign`)
-  2. renames owned token files (`token_*`)
-  3. rewrites config section headers in place through `RenameDriveSections()`;
-     in the same locked write a renamed section's `display_name` that is
-     exactly the default derived from the old ID (`drive add` stores it when
-     it cannot resolve a shared folder's name) becomes the new ID's default,
-     by the same rule as the catalog step (`followedDisplayName`); a name the
-     user typed stays, even one that contains the old address
-     (`TestReconcileAccountEmail_AConfigSectionsDefaultNameFollowsTheAddress`,
-     `TestReconcileAccountEmail_AConfigSectionsOwnNameStays`)
-  4. rewrites catalog account IDs and the drives those accounts own, in one
-     catalog write; a drive of any other account keeps its ID, even one under
-     the same old address with another account type
-     (`TestReconcileAccountEmail_LeavesAnotherAccountsCatalogDrivesAlone`).
-     A re-keyed drive's stored name follows the address only when it is the
-     default derived from the old ID; a name Graph or the user supplied stays
-     (`TestReconcileAccountEmail_CatalogDefaultDriveNameFollowsTheAddress`).
-     A drive record whose key does not parse stops the step with an error:
-     the catalog decoder and encoder refuse one, so it cannot be on disk
+- The answer of a sign-in is the account's own only when the account ID made
+  from the user OneDrive names (`driveid.AccountID`) is the account's. Another
+  user's answer changes no address; the CLI logs a Warn naming the account
+  (`IdentityCheck.OtherAccount`,
+  `TestRecordAccountIdentityCheck_KeepsTheAddressWithoutTheAccountsOwnAnswer`,
+  `TestProbeAccountIdentity_AnotherUsersAnswerIsNotTheAccounts`).
+- A drive without a `display_name` of its own shows a name computed from the
+  present address each time (`DefaultDisplayName`, `Catalog.AccountLabel`),
+  never a stored copy (`TestDriveDisplayName_ShowsTheAddressTheAccountHasNow`).
+- Two accounts can have one address. They have two IDs and share nothing on
+  disk; only what a person types can be ambiguous, and `Catalog.AccountsWithEmail`
+  returns both, so the selector is refused with the IDs that tell them apart
+  (R-3.2.7, `TestTwoAccountsAtOneAddress_ShareNothingAndTheAddressNamesNeither`).
+- A running `sync --watch` uses the address to read who may write in a shared
+  folder, so the command that records a new one asks the watch to reload
+  (`recordAccountIdentity`, `notifyDaemonIfRunning`;
+  `TestProbeAccountIdentity_ANewAddressIsRecordedForTheSameAccount`).
 
-Three more things name the old email, and the change reaches each (R-3.7.5):
-
-- **A shortcut child's store moves with its drive's.** A child's store is
-  `state_mount_<digest of the mount ID>.db`, and the mount ID is the drive's
-  own ID (which holds the email) joined to the shortcut's binding
-  (`ChildMountID`). Each state move of a drive's own store carries the
-  drive's mount IDs before and after (`StateDBMove.FromMountID`,
-  `ToMountID`, filled from the change's drive renames and the catalog's drive
-  records under the old email, `stateDBMovesWithMounts`). The mover
-  (`syncengine.MoveStateDBs`) reads the bindings the drive's store records,
-  read-only and under its lock, at whichever name the store is now, takes the
-  child stores' locks too, checks their new names with the others before
-  the change is recorded, moves each child store's family, and gives the
-  drive's shortcut records the new mount ID
-  (`syncstore.RenameShortcutRootNamespaceAt`): a record left under the old
-  one is another mount's, which the drive would neither protect nor run.
-  The child moves are derived, not journaled: a resumed change derives the
-  same ones from the drive's store at its new name, and those already done
-  find their source gone. A drive store that cannot be read is moved as it
-  is, its children's stores staying under the old email, said in one Warn:
-  refusing would leave the change unfinished for good over state the next
-  sync rebuilds (`TestMoveStateDBs_MovesTheShortcutChildrensStoresWithTheirDrive`,
-  `TestReconcileAccountEmail_RenamesOwnedArtifacts`,
-  `TestReconcileAccountEmail_ACatalogDrivesStoreNamesItsMountIDs`). A
-  child's move carries the child's own mount IDs.
-- **A mount's upload sessions move with its store.** Upload session files are
-  named by drive and path, not by mount, so only each record's mount ID is rewritten, in place and idempotently
-  (`driveops.SessionStore.RenameMountID`); a record under the old ID would
-  escape its mount's cleanup
-  (`TestMoveStateDBs_MovesUploadSessionsWithTheirStores`,
-  `TestSessionStore_RenameMountID_MovesTheRecordsOfOneMount`).
-- **A running watch hears of the change and starts no engine under the old
-  name.** A command that applies or finishes a change, or catches up a
-  config file, asks a running `sync --watch` to reload at once
-  (`tellRunningWatchOfEmailChange`, `notifyDaemonIfRunning`), unless it is
-  the watch itself (`TestReconcileGraphUser_TellsARunningWatch`,
-  `TestFinishInterruptedEmailChange_TellsARunningWatch`,
-  `TestWatch_AChangeItFinishedItselfSendsNoReloadToItself`). Until that
-  reload lands, a watch runner checks the catalog each time it starts an
-  engine and starts none for an account the catalog no longer holds, or on a
-  catalog it cannot read (`OrchestratorConfig.AccountInCatalog`,
-  sync-control-plane.md; `TestRunner_DoesNotStartAnEngineForAnAccountTheCatalogNoLongerHolds`).
-  The catalog step comes before the journal is deleted, and while the
-  journal exists the engine refuses the stores it moves, so no stale runner
-  opens the old name at any instant. The rule holds for a logout racing a
-  stale runner too.
-- **A second config file is caught up.** The catalog account keeps the
-  addresses a change renamed it from (`CatalogAccount.FormerEmails`). At the
-  CLI's entry, after an unfinished change is finished, the command's config
-  file has every section under a former email of an account renamed to the
-  account's email now, by the same locked, idempotent section rename the
-  change makes, with one line to the user and the invocation's selectors
-  remapped (`CatchUpConfigFromFormerEmails`, `catchUpConfigFromFormerEmails`).
-  A former email that an account has now is that account's and never caught
-  up; a shared folder's section under an email two accounts had is left, as
-  nothing says whose it is. A sign-in that brings an address takes it off
-  every account's former list (`recordLogin`)
-  (`TestReconcileAccountEmail_RecordsTheFormerEmailOnTheAccount`,
-  `TestCatchUpConfigFromFormerEmails_RenamesASecondConfigFilesSections`,
-  `TestCatchUpConfigFromFormerEmails_LeavesWhatItCannotAssign`,
-  `TestLogin_ANewAccountTakesItsEmailOffAnotherAccountsFormerList`,
-  `TestInitializeCLIContext_ASecondConfigFileIsCaughtUpFromAFormerEmail`).
-
-Commands learn of a change from the CLI's account identity check, which is
-a freshness step and never a precondition (R-6.8.31). The catalog account
+Commands learn of a new address from the CLI's account identity check, which
+is a freshness step and never a precondition (R-6.8.31). The catalog account
 record carries when that check is next due (`identity_check_due_at`, RFC 3339
-in UTC): `RecordAccountIdentityCheck` writes it under the catalog lock, 24
-hours (`IdentityCheckAnsweredInterval`) after an answered check and 15
-minutes (`IdentityCheckUnansweredInterval`) after one OneDrive did not
+in UTC): `RecordAccountIdentityCheck` writes it in the same write as the
+address, 24 hours (`IdentityCheckAnsweredInterval`) after an answered check
+and 15 minutes (`IdentityCheckUnansweredInterval`) after one OneDrive did not
 answer, and a login records the 24 hours in its own catalog write
 (`TestLogin_RecordsTheIdentityCheck`). `CatalogAccount.IdentityCheckDue`
 treats a record without the time, an unparsable one and one further ahead
-than 24 hours (a clock that went back) as due. An email change is a local
-label change: the sign-in and the drive IDs stay valid, so learning of it up
-to a day late breaks nothing.
+than 24 hours (a clock that went back) as due. The address is a label, so
+learning of a new one up to a day late breaks nothing.
 
-A state DB is never renamed here. It moves with its whole file family under
-the store lock that excludes every engine using it, which `internal/sync`
-owns (`syncengine.MoveStateDBs`) and config cannot import, so the CLI passes
-that mover in. The mover takes every source's and target's lock before it
-moves anything, and the state DBs move before any token, section or catalog
-record: a store a sync still has open refuses the whole change and every old
-name stays, consistent for the next try (R-3.7.2,
-`TestReconcileAccountEmail_AStateDBInUseChangesNothing`,
-`TestReconcileGraphUser_RefusesWhileASyncUsesTheState`). Renaming the
-database file alone under a live engine left its log behind under the old
-name.
+### State Databases Of An Account
 
-Ownership stays in `config` because the package already owns canonical-ID to
-path mapping, token-owner resolution, and text-level config mutation.
-
-Config also owns the state DB file family, `StateDBFamily` (the `-wal`,
-`-shm` and `-journal` sidecars, then the database), beside
+Config owns the state DB file family, `StateDBFamily` (the `-wal`, `-shm` and
+`-journal` sidecars, then the database), beside
 `DriveStatePath`/`DriveStatePathForDataDir` and `MountStatePathForDataDir`;
-`internal/sync`, `internal/multisync` and the CLI delete and move stores by
-it. `DiscoverStateDBsForEmail` finds a store by any file of its family and
+`internal/sync`, `internal/multisync` and the CLI delete stores by it.
+`DiscoverAccountStateDBs` returns the stores of one account: those whose file
+name has the account's ID as its whole second field. An account ID holds no
+`_`, so a SharePoint site or library that reads like an ID is never taken for
+one (`TestStateDBAccountID`). It finds a store by any file of its family and
 returns it once, by its database path, whether or not the database file is
-there, so a log or journal that outlived its database (the reset and the
-purge used to leave the journal) is retained state `logout --purge` deletes
-(`TestDiscoverStateDBsForEmailIn_FindsAStoreByAnyFileOfItsFamily`,
-`TestLogoutPurge_RemovesALoneSidecarOfTheAccount`). The email rename plans
-such a name too, and `MoveStateDBs` deletes its files under the store lock
-instead of moving them: sidecars without their database are not a store, and
-left where they are they would sit under an email no account has any more,
-where no command looks
-(`TestMoveStateDBs_RemovesTheLeftoversOfAStoreWithoutItsDatabase`,
-`TestMoveStateDBs_KeepsLeftoversWhileTheirStoreIsLocked`).
-
-### The change is journaled and rolled forward
-
-No single write covers files in the data directory, sections of the config
-file and records of the catalog, so the change is journaled
-(`email_change_journal.go`). Before the first rename the whole list of
-renames is written to `<data dir>/email-change/journal.json` (atomic write,
-mode 0600): the account and drive ID renames, the absolute path of the config
-file the change started with, and every state DB and token move by its file
-name in the data directory. A name with a separator is refused when the
-journal is built and again when it is read, so a journal renames nothing
-outside the data directory (the token rename used to go by the target's base
-name inside the source's folder, so a target in another folder landed beside
-its source, `TestDataDirFileName_RefusesAFileOutsideTheDataDir`). The whole
-list is recorded because a plan rebuilt after an interruption would see
-half-renamed inputs. The journal is read strictly: an unknown field, data
-after it, another `schema_version`, an empty or self-renaming entry, or two
-renames that meet are an error that names the file, and the journal is kept
-(`TestDecodeEmailChangeJournal_RefusesWhatItCannotFinishExactly`,
-`TestEmailChangeJournal_AJournalThatCannotBeReadFailsClosed`).
-
-The journal's folder is also the lock: every writer and finisher of a
-journal holds an exclusive lock on `<data dir>/email-change/` with the
-bounded wait of every config change, so one email change runs per data
-directory. Lock order: that lock, then the store locks the mover takes, then
-the config and catalog locks the later steps take; never the reverse.
-
-The mover writes the journal itself, through the `begin` callback of
-`StateDBMover`: once it holds every source and target store lock, after its
-checks pass and before its first rename. So a store in use refuses with no
-journal and nothing renamed, and a change that cannot be recorded renames
-nothing (`TestReconcileAccountEmail_RecordsTheWholeChangeBeforeTheFirstRename`,
-`TestReconcileAccountEmail_RefusesAMoverThatDidNotRecordTheChange`). The
-steps then run in order, and every step is idempotent: a source that is gone
-is done, and a source and a target that both exist is the only refusal. The
-data directory is synced, and the journal deleted, after the last step.
-
-The invariant behind every refusal: with no journal, nothing of a change is
-at a new name, so a file or section at a new name was there first and the
-change is refused naming it
-(`TestReconcileAccountEmail_CollisionFailsWithoutMutation`,
-`TestReconcileAccountEmail_ConfigSectionsAtBothNamesRefuseTheChange`); with a
-journal, everything at a new name was put there by the change, so a file or
-section at both names was created under the old name afterwards, and the
-refusal names that one to remove and keeps both
-(`TestCompleteEmailChange_ATokenAtBothNamesSaysWhichToRemove`,
-`TestCompleteEmailChange_AConfigSectionAtBothNamesSaysWhichToRemove`,
-`TestMoveStateDBs_AResumedMoveWithADatabaseAtBothNamesSaysWhichToRemove`).
-
-| Interrupted after | On disk | The next command |
-| --- | --- | --- |
-| the checks, target sidecars cleared | every name old, no journal | plans afresh |
-| the journal was written | journal; every name old | runs every step |
-| some state DBs moved, or one store's sidecars but not its database | journal; each store whole at the old name, whole at the new, or split | finishes each store without deleting at its target, then the rest |
-| the state DBs | journal; stores new; tokens, sections, catalog old | tokens, sections, catalog |
-| the tokens | journal; stores, tokens new | sections, catalog |
-| the config sections | journal; only the catalog old | catalog |
-| the catalog | journal; every name new | deletes the journal |
-| the journal was deleted | every name new, no journal | nothing |
-
-`TestReconcileAccountEmail_AFailureAfterAnyStepIsFinishedByTheNextCommand`
-stops a change at every one of these boundaries, from the record to the
-catalog, and between two state DB moves, and shows the next command finishes
-it with every name new and each new name holding what the old one held; a
-change stopped before it was recorded leaves nothing to finish and is planned
-afresh (`TestReconcileAccountEmail_AChangeStoppedBeforeItWasRecordedStartsAfresh`).
-
-**Where a change is finished.** `CompleteEmailChange` finishes a journal
-it finds and reports its renames. The CLI calls it once at its entry, in
-`initializeCLIContext`, before any command resolves its config (cli.md),
-never inside the config loaders: completing needs the state DB mover of
-`internal/sync`, and a config read that renames files is a side effect no
-reader expects. With no journal it is one stat: no lock is taken and nothing
-is created (`TestCompleteEmailChange_WithNoJournalTouchesNothing`).
-`ReconcileAccountEmail` also finishes a journal it finds, under the lock,
-before it plans (`TestReconcileAccountEmail_FinishesAnInterruptedChangeItFinds`).
-An engine neither waits for nor finishes a change: it refuses to start on a
-store a journal names, at either name (`UnfinishedEmailChangeStateDBs`,
-sync-engine.md).
-
-The reconciliation planner is conservative about authority:
-
-- personal/business ownership comes from the canonical-ID type
-- SharePoint ownership comes from token-owner resolution to the business account
-- shared-drive ownership comes from the managed catalog, not by guessing
+there, so a log or journal that outlived its database is retained state
+`logout --purge` deletes (`TestLogoutPurge_RemovesALoneSidecarOfTheAccount`).
 
 ### Catalog JSON Policy
 
@@ -664,15 +476,18 @@ strict:
 
 - unknown JSON fields are rejected
 - `schema_version` is required
-- only the exact supported version is accepted
+- only the exact supported version is accepted; another is refused before any
+  other field is read, naming the file and saying to remove it and run
+  `onedrive-go login` for each account
+  (`TestLoadCatalog_RejectsAFileItDoesNotKnow`)
 - the decoder must reach EOF after the first top-level object, so trailing JSON
   or garbage is rejected
 - every account and drive key must be a canonical drive ID exactly as
   `CanonicalID.String` renders it (a SharePoint ID with an empty site or
   library, or a trailing colon, parses but renders differently, and every
   lookup goes through the rendering), each record's `canonical_id` must equal
-  its key, and a drive's `owner_account_canonical_id` and an account's
-  `primary_drive_canonical_id` must be rendered canonical drive IDs when set
+  its key, and an account's `primary_drive_canonical_id` must be a rendered
+  canonical drive ID when set
   (`checkCanonicalIDs`). One that is not refuses the whole catalog, with an
   error naming the file, the record and the field and saying to correct or
   remove that entry, or remove the file and run `onedrive-go login` for each
@@ -680,7 +495,7 @@ strict:
   fails with that error and leaves the file as it was, so a catalog on disk
   holds one only when it was edited by hand or written by another program.
   Readers parse a record's ID and its references in one place
-  (`CatalogAccount.ID`, `CatalogAccount.PrimaryDrive`, `CatalogDrive.Owner`)
+  (`CatalogAccount.ID`, `CatalogAccount.PrimaryDrive`)
   and never meet one they would have to skip
 - every save is a full atomic rewrite of the file
 - every read-modify-write (`UpdateCatalog`, `UpdateCatalogForDataDir`, and so
@@ -728,7 +543,7 @@ canonical drive IDs, which a child mount ID is not.
 ## Optional Catalog Fields
 
 Catalog-backed account and drive records may omit cached presentation fields
-such as display name, org name, remote drive ID, or shared-owner identity.
+such as display name, org name or remote drive ID.
 Missing optional catalog fields are normal input, not exceptional control flow.
 
 Callers branch on the presence of the specific catalog field they need instead
@@ -783,32 +598,24 @@ manager stops restarting a run that would fail the same way (R-6.6.31).
 
 ## Auto-Creation
 
-`login` creates the config file from a template string with all global settings as commented-out defaults. Drive sections are appended. Subsequent `login` calls add new drive sections without disturbing existing content, and repair an existing drive section that is missing `sync_dir` by writing the deterministic default. Config read-modify-write mutations run under an advisory `flock` on the config directory when that parent directory exists, while config creation paths create the parent directory before taking the same lock; concurrent processes must preserve all successfully appended sections. The lock is taken by polling a non-blocking `flock` every `configLockPollInterval` (50 ms) for at most `configLockTimeout` (10 s), never by a blocking `flock`: a stopped or stuck holder (SIGSTOP, a hung filesystem, a foreign program holding the lock) would otherwise hang every config-writing command, and the watch daemon's reload, for as long as it lived. When the wait runs out the change is not made, and the error wraps `ErrConfigLocked` and names the directory (R-4.4.4). Every config and catalog writer (`AddDrive`, `SetDrivePause`, `ClearDrivePause`, `deleteDriveKeys`, `DeleteDriveSection`, `RenameDriveSections`, `UpdateCatalog`, `UpdateCatalogForDataDir` and the catalog helpers over it, `AddDrive`, `ClearExpiredPauses`, `ReconcileAccountEmail`, `CompleteEmailChange`) takes the caller's context, and the wait also ends when it does: an ended context is checked before every attempt and ends the pause between attempts, and the error then wraps the context's error, not `ErrConfigLocked`. The 10 s bound stays for callers whose context lives on. A writer that records what already happened (the sync engine's mark that sign-in is required after a 401) passes a context detached from the run's cancel (`context.WithoutCancel`), so a shutdown does not lose the record; it is still bounded by the timeout. The lock is a `flock` on the directory's descriptor; whether a FUSE or NFS mount refuses it has not been probed on a host with such a mount, so there is no lock-file fallback (a refused lock fails the change with the errno). The catalog takes the same lock on its own directory, the data directory; on macOS that is also the config directory, so there the two are one lock. `flock` locks belong to an open file description and every acquisition opens the directory afresh, so a locked callback must never call another locking function: it would wait on its own caller and fail after the timeout. Every locked callback only reads and rewrites its own file, with one exception: drive enrollment (`AddDrive`, used by login and `drive add`) holds the config lock and, inside it, the catalog lock (`withConfigAndCatalogLocks`), always in that order and as one lock when both files are in one directory (see Persisted Facts And Lifecycle). Nothing takes them in the other order; email reconciliation takes them one after the other. An account email change holds one more lock around them, on its own folder `<data dir>/email-change/` (a directory no other lock names), and takes it first, so the nesting cannot wait on itself. Enrollment reads account names from the catalog snapshot it read under the lock, never token files.
+`login` creates the config file from a template string with all global settings as commented-out defaults. Drive sections are appended. Subsequent `login` calls add new drive sections without disturbing existing content, and repair an existing drive section that is missing `sync_dir` by writing the deterministic default. Config read-modify-write mutations run under an advisory `flock` on the config directory when that parent directory exists, while config creation paths create the parent directory before taking the same lock; concurrent processes must preserve all successfully appended sections. The lock is taken by polling a non-blocking `flock` every `configLockPollInterval` (50 ms) for at most `configLockTimeout` (10 s), never by a blocking `flock`: a stopped or stuck holder (SIGSTOP, a hung filesystem, a foreign program holding the lock) would otherwise hang every config-writing command, and the watch daemon's reload, for as long as it lived. When the wait runs out the change is not made, and the error wraps `ErrConfigLocked` and names the directory (R-4.4.4). Every config and catalog writer (`AddDrive`, `SetDrivePause`, `ClearDrivePause`, `deleteDriveKeys`, `DeleteDriveSection`, `UpdateCatalog`, `UpdateCatalogForDataDir` and the catalog helpers over it, `AddDrive`, `ClearExpiredPauses`) takes the caller's context, and the wait also ends when it does: an ended context is checked before every attempt and ends the pause between attempts, and the error then wraps the context's error, not `ErrConfigLocked`. The 10 s bound stays for callers whose context lives on. A writer that records what already happened (the sync engine's mark that sign-in is required after a 401) passes a context detached from the run's cancel (`context.WithoutCancel`), so a shutdown does not lose the record; it is still bounded by the timeout. The lock is a `flock` on the directory's descriptor; whether a FUSE or NFS mount refuses it has not been probed on a host with such a mount, so there is no lock-file fallback (a refused lock fails the change with the errno). The catalog takes the same lock on its own directory, the data directory; on macOS that is also the config directory, so there the two are one lock. `flock` locks belong to an open file description and every acquisition opens the directory afresh, so a locked callback must never call another locking function: it would wait on its own caller and fail after the timeout. Every locked callback only reads and rewrites its own file, with one exception: drive enrollment (`AddDrive`, used by login and `drive add`) holds the config lock and, inside it, the catalog lock (`withConfigAndCatalogLocks`), always in that order and as one lock when both files are in one directory (see Persisted Facts And Lifecycle). Nothing takes them in the other order. Enrollment reads account names from the catalog snapshot it read under the lock, never token files.
 
 Removing a drive or logging out an account deletes the relevant drive sections
 through `DeleteDriveSection()`, but it does not delete `config.toml` itself.
 
 When no config file exists, `DiscoverTokens()` scans the data dir for `token_*.json` files and extracts canonical IDs from filenames. One token → auto-select. Multiple → prompt with list.
 
-Which account a drive and its state database belong to, when a personal and a
-work account share an address, is one rule in `account_owner.go`
-(`Catalog.DriveBelongsToAccount`, `Catalog.StateDBBelongsToAccount`): the owner
-on the drive's catalog record, else the account of the drive's kind, and
-neither for a shared folder without a record
-(`TestCatalog_ADriveAndItsStoreBelongToTheSameAccount`).
-
-Discovery (`discovery.go`: `DiscoverTokens`, `DiscoverStateDBsForEmail`)
+Discovery (`discovery.go`: `DiscoverTokens`, `DiscoverAccountStateDBs`)
 distinguishes a data directory that does not exist yet, which has nothing in
 it, from one that cannot be listed, which is reported once at Warn and
 returned as an error naming the directory. Callers never read that error as
 "no accounts" or "no state databases": `MatchDrive` with no configured drives
 says the data directory cannot be read instead of sending the user to
-`login`, the CLI account snapshot fails with the same message, and email
-reconciliation refuses to plan renames it could not enumerate.
+`login`, and the CLI account snapshot fails with the same message.
 
 ### Rationale
 
-Decision records: [ADR 0017](../adr/0017-config-flat-toml-text-edits.md).
+Decision records: [ADR 0017](../adr/0017-config-flat-toml-text-edits.md), [ADR 0026](../adr/0026-accounts-have-a-permanent-id.md).
 
 - **Flat structure** (no `[filter]` sub-sections): simpler to read/write/manipulate. Drive sections are the only nesting.
 - **Text-level writes**: TOML libraries strip comments on round-trip. Users care about their comments.

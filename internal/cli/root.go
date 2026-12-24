@@ -21,7 +21,7 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/graph"
 	"github.com/tonimelisma/onedrive-go/internal/panicguard"
 	"github.com/tonimelisma/onedrive-go/internal/perf"
-	"github.com/tonimelisma/onedrive-go/internal/sharedref"
+	"github.com/tonimelisma/onedrive-go/internal/sharelink"
 )
 
 // version is set at build time via ldflags.
@@ -108,34 +108,32 @@ type cliSeams struct {
 //
 // Auth and account commands stop after Phase 1, so their Cfg is nil.
 type CLIContext struct {
-	Flags            CLIFlags
-	Logger           *slog.Logger
-	OutputWriter     io.Writer                    // destination for primary command output (default: os.Stdout)
-	StatusWriter     io.Writer                    // destination for status, warning and progress lines (default: os.Stderr)
-	CfgPath          string                       // resolved config file path (set for every account command)
-	Env              config.EnvOverrides          // environment overrides read at startup (zero when no account is needed)
-	GraphBaseURL     string                       // Graph root of the command's clients; empty means graph.DefaultBaseURL
-	SharedTarget     *sharedTarget                // nil for ordinary drive/path commands
-	Cfg              *config.ResolvedDrive        // the resolved drive; nil until a data command resolves one
-	Runtime          *driveops.SessionRuntime     // every account command's runtime, with the config once a drive resolves
-	PerfSession      *perf.Session                // command-scoped performance collector/logging session
-	runtimes         []*driveops.SessionRuntime   // every runtime newSessionRuntime built for the command, in order
-	seams            cliSeams                     // test injection points; see cliSeams
-	startedAt        time.Time                    // when logCommandStarted recorded the command
-	commandPath      string                       // the command as logCommandStarted recorded it
-	logSlot          *atomic.Pointer[slog.Logger] // where Logger is published for the signal handler; nil without one
-	logCloser        io.Closer                    // log file closer; nil when no log file is configured
-	fileLogLevel     *slog.LevelVar               // the log file's level; nil when no log file is configured
-	logging          config.LoggingConfig         // logging settings the command logger was last built from
-	hasLogging       bool                         // logging holds settings from a config file (not just the bootstrap flags)
-	statusMu         sync.Mutex                   // guards statusErr for concurrent progress callbacks
-	statusErr        error                        // the first write StatusWriter refused; main reads it once the command returned
-	reconcileMu      sync.Mutex                   // guards reconcileNotices and selector mutation
-	reconcileNotices map[string]struct{}
-	lastBadLogLevel  string // the unknown log_level last warned about on a reload
-	// isWatchCommand marks `sync --watch` itself, which an account email
-	// change it applies or finishes does not tell: it is the running watch
-	// such a change tells, and it reads the renamed config as it starts.
+	Flags           CLIFlags
+	Logger          *slog.Logger
+	OutputWriter    io.Writer                    // destination for primary command output (default: os.Stdout)
+	StatusWriter    io.Writer                    // destination for status, warning and progress lines (default: os.Stderr)
+	CfgPath         string                       // resolved config file path (set for every account command)
+	Env             config.EnvOverrides          // environment overrides read at startup (zero when no account is needed)
+	GraphBaseURL    string                       // Graph root of the command's clients; empty means graph.DefaultBaseURL
+	SharedTarget    *sharedTarget                // nil for ordinary drive/path commands
+	Cfg             *config.ResolvedDrive        // the resolved drive; nil until a data command resolves one
+	Runtime         *driveops.SessionRuntime     // every account command's runtime, with the config once a drive resolves
+	PerfSession     *perf.Session                // command-scoped performance collector/logging session
+	runtimes        []*driveops.SessionRuntime   // every runtime newSessionRuntime built for the command, in order
+	seams           cliSeams                     // test injection points; see cliSeams
+	startedAt       time.Time                    // when logCommandStarted recorded the command
+	commandPath     string                       // the command as logCommandStarted recorded it
+	logSlot         *atomic.Pointer[slog.Logger] // where Logger is published for the signal handler; nil without one
+	logCloser       io.Closer                    // log file closer; nil when no log file is configured
+	fileLogLevel    *slog.LevelVar               // the log file's level; nil when no log file is configured
+	logging         config.LoggingConfig         // logging settings the command logger was last built from
+	hasLogging      bool                         // logging holds settings from a config file (not just the bootstrap flags)
+	statusMu        sync.Mutex                   // guards statusErr for concurrent progress callbacks
+	statusErr       error                        // the first write StatusWriter refused; main reads it once the command returned
+	lastBadLogLevel string                       // the unknown log_level last warned about on a reload
+	// isWatchCommand marks `sync --watch` itself, which does not tell a
+	// running watch of a new account address: it is the running watch, and it
+	// resolves its drives after its identity checks.
 	isWatchCommand bool
 }
 
@@ -253,15 +251,8 @@ func (cc *CLIContext) Session(ctx context.Context) (*driveops.MountSession, erro
 		return nil, fmt.Errorf("resolve token owner for drive %s: %w", cc.Cfg.CanonicalID, err)
 	}
 	if !accountCID.IsZero() {
-		result, probeErr := cc.probeAccountIdentity(ctx, accountCID, "drive-session")
-		if probeErr != nil {
+		if _, probeErr := cc.probeAccountIdentity(ctx, accountCID, "drive-session"); probeErr != nil {
 			return nil, fmt.Errorf("probe account identity: %w", probeErr)
-		}
-		if result.Changed() {
-			// The probe flushed the token cache with the rename.
-			if reloadErr := cc.reloadResolvedDriveFromFlags(); reloadErr != nil {
-				return nil, reloadErr
-			}
 		}
 	}
 
@@ -303,7 +294,7 @@ func interactiveMountSessionConfigFromResolvedDrive(rd *config.ResolvedDrive) (*
 		TokenOwnerCanonical: tokenOwnerCanonical,
 		DriveID:             rd.DriveID,
 		RemoteRootItemID:    rd.RemoteRootItemID,
-		AccountEmail:        rd.CanonicalID.Email(),
+		AccountEmail:        rd.AccountEmail,
 	}, nil
 }
 
@@ -340,9 +331,9 @@ const (
 
 // commandNeedsNoAccount reports the commands cobra adds itself: help, the
 // shell completion scripts and the hidden completion requests a shell makes.
-// They read and write nothing of onedrive-go's, so they need no CLI context,
-// no config and no finished email change, and work whatever state the data
-// is in. (--help and --version never reach PersistentPreRunE.)
+// They read and write nothing of onedrive-go's, so they need no CLI context
+// and no config, and they work whatever state the data is in. (--help and
+// --version never reach PersistentPreRunE.)
 func commandNeedsNoAccount(cmd *cobra.Command) bool {
 	top := cmd
 	for top.HasParent() && top.Parent().HasParent() {
@@ -361,8 +352,7 @@ func commandNeedsNoAccount(cmd *cobra.Command) bool {
 }
 
 // initializeCLIContext is the root's PersistentPreRunE: it builds the
-// CLIContext (Phase 1: flags, logger, config path, env), finishes an account
-// email change an earlier command was cut short in, then resolves a shared
+// CLIContext (Phase 1: flags, logger, config path, env), then resolves a shared
 // target or, for a data command, the drive (Phase 2). The commands cobra adds
 // itself skip all of it (commandNeedsNoAccount).
 func initializeCLIContext(
@@ -428,13 +418,6 @@ func initializeCLIContext(
 		root.SetContext(ctx)
 	}
 
-	// An account email change an earlier command was cut short in is
-	// finished here, once, before anything resolves a drive or a shared
-	// target by name; a command whose change cannot be finished fails.
-	if err := cc.catchUpEmailChanges(ctx); err != nil {
-		return err
-	}
-
 	sharedTarget, found, err := resolveSharedTargetBootstrap(ctx, cmd, args, cc)
 	if err != nil {
 		return err
@@ -467,9 +450,9 @@ func initializeResolvedCLIContext(cmd *cobra.Command, cc *CLIContext) error {
 func bindRootFlags(cmd *cobra.Command, flags *CLIFlags) {
 	cmd.PersistentFlags().StringVar(&flags.ConfigPath, "config", "", "config file path")
 	cmd.PersistentFlags().StringVar(&flags.Account, "account", "",
-		"account email, or account ID when two accounts share it (e.g., user@example.com, business:user@example.com)")
+		"account email, or account ID when two accounts share it (e.g., user@example.com, business:7qk2m5vxj3wd)")
 	cmd.PersistentFlags().StringArrayVar(&flags.Drive, "drive", nil,
-		"drive selector (canonical ID, display name, or partial match); repeatable for sync")
+		"drive selector (drive ID, display name, or a part of either); repeatable for sync")
 	cmd.PersistentFlags().BoolVar(&flags.JSON, "json", false, "output in JSON format")
 	cmd.PersistentFlags().BoolVarP(&flags.Verbose, "verbose", "v", false, "show detailed output")
 	cmd.PersistentFlags().BoolVar(&flags.Debug, "debug", false, "enable debug logging (HTTP requests, config resolution)")
@@ -879,9 +862,9 @@ func loadAndResolve(
 
 	logger.Debug("resolving config",
 		slog.String("config_path", cli.ConfigPath),
-		slog.String("cli_drive", sharedref.RedactLinks(cli.Drive)),
+		slog.String("cli_drive", sharelink.Redact(cli.Drive)),
 		slog.String("env_config", env.ConfigPath),
-		slog.String("env_drive", sharedref.RedactLinks(env.Drive)),
+		slog.String("env_drive", sharelink.Redact(env.Drive)),
 	)
 
 	resolved, err := config.ResolveDrive(env, cli, logger)

@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -21,8 +20,8 @@ import (
 // resolveAccountSelector accepts it; otherwise plain logout auto-selects only
 // when exactly one known account still has a usable saved login, and
 // purge-only cleanup may auto-select a single known account even when its
-// saved login is already gone. The selector is the account's email, or its
-// canonical ID when a second account shares that email.
+// saved login is already gone. The selector is the account's address, or its
+// ID when a second account shares that address.
 func resolveLogoutAccountWithCatalog(
 	cfg *config.Config,
 	stored *config.Catalog,
@@ -65,18 +64,16 @@ func resolveLogoutAccountWithCatalog(
 	return "", fmt.Errorf(
 		"no accounts with saved logins are available for plain logout.\n"+
 			"Retained data remains for:\n  %s\n"+
-			"Run 'onedrive-go logout --purge --account <email>' to remove retained state",
+			"Run 'onedrive-go logout --purge --account <address or account ID>' to remove retained state",
 		joinAccountViewSelectors(views, views),
 	)
 }
 
 // accountViewSelector is what --account takes to name the view's account:
-// its email, or its canonical ID when another of the views has the same
-// email (a personal and a work or school account at one address).
+// its address, or its ID when another of the views has the same address.
 func accountViewSelector(views []accountView, view *accountView) string {
 	for i := range views {
-		if views[i].Email == view.Email && !views[i].AccountCanonicalID.Equal(view.AccountCanonicalID) &&
-			!view.AccountCanonicalID.IsZero() {
+		if strings.EqualFold(views[i].Email, view.Email) && !views[i].AccountCanonicalID.Equal(view.AccountCanonicalID) {
 			return view.AccountCanonicalID.String()
 		}
 	}
@@ -95,22 +92,9 @@ func joinAccountViewSelectors(views, entries []accountView) string {
 	return strings.Join(selectors, "\n  ")
 }
 
-// ownsStateDB reports whether the state database at path is one the logout
-// may purge (accountStateDBs).
-func (t *accountTarget) ownsStateDB(stored *config.Catalog) func(string) bool {
-	if !t.SharedAddress || t.Account.IsZero() {
-		return nil
-	}
-
-	return func(path string) bool {
-		return stored.StateDBBelongsToAccount(path, t.Account)
-	}
-}
-
 // logoutJSONOutput is `logout --json`: the account signed out, the drives
 // removed from the config with it, and whether --purge also deleted their
-// state. token_removed is false only for a purge after the token was already
-// gone.
+// state. token_removed is false when the account had no saved login.
 type logoutJSONOutput struct {
 	Account      string   `json:"account"`
 	TokenRemoved bool     `json:"token_removed"`
@@ -142,17 +126,19 @@ func executeLogout(
 	if err != nil {
 		return logoutJSONOutput{Account: account, Purged: purge}, err
 	}
-	affected := target.drives(cfg, stored)
-	result := logoutJSONOutput{Account: target.Email, Purged: purge}
+	result := logoutJSONOutput{Account: target.Label, Purged: purge}
+	if target.Account.IsZero() {
+		return result, fmt.Errorf("no account %s is known here; 'onedrive-go status' lists the accounts", target.Label)
+	}
+	affected := target.drives(cfg)
 	for _, cid := range affected {
 		result.Drives = append(result.Drives, cid.String())
 	}
 
-	removedToken, err := removeLogoutToken(ctx, w, &target, affected, purge, logger)
+	result.TokenRemoved, err = removeLogoutToken(ctx, w, &target, purge, logger)
 	if err != nil {
 		return result, err
 	}
-	result.TokenRemoved = !removedToken.IsZero()
 
 	// Each drive's folder as its engine locked it, read before the config
 	// forgets it, for the listing below and the purge's lock.
@@ -174,72 +160,54 @@ func executeLogout(
 	}
 
 	if purge {
-		return result, executePurgeLogout(ctx, w, stored, &target, affected, removedDrives, syncDirs, configErr, logger)
+		return result, executePurgeLogout(ctx, w, &target, affected, removedDrives, syncDirs, configErr, logger)
 	}
 	if configErr != nil {
 		return result, fmt.Errorf("removing drive configs: %w", configErr)
 	}
 
-	return result, executePlainLogout(ctx, w, removedToken, logger)
+	return result, executePlainLogout(ctx, w, target.Account, logger)
 }
 
 // logoutPurgeCommand is the command that finishes a purge logout whose
-// state databases were kept: once the account is gone it finds them by
-// email (purgeOrphanedFiles).
-func logoutPurgeCommand(account string) string {
-	return "onedrive-go logout --purge --account " + account
+// state databases were kept: the account's ID, which their names hold, finds
+// them once the catalog has forgotten the account (purgeOrphanedFiles).
+func logoutPurgeCommand(account driveid.CanonicalID) string {
+	return "onedrive-go logout --purge --account " + account.String()
 }
 
 // tokenAlreadyRemovedFormat is what logout says of an account without a saved
 // login.
 const tokenAlreadyRemovedFormat = "Token already removed for %s.\n"
 
-// removeLogoutToken deletes the account's saved login. It returns the
-// canonical ID the token was found by, the account itself or a drive of it,
-// or zero when there was no token to delete. A named catalog account's token
-// is its own, whichever drives share its address.
+// removeLogoutToken deletes the account's saved login and reports whether
+// there was one.
 func removeLogoutToken(
 	ctx context.Context,
 	w io.Writer,
 	target *accountTarget,
-	affected []driveid.CanonicalID,
 	purge bool,
 	logger *slog.Logger,
-) (driveid.CanonicalID, error) {
-	account := target.Email
-	tokenCanonicalID := target.Account
-	if tokenCanonicalID.IsZero() {
-		tokenCanonicalID = canonicalIDForToken(account, affected)
+) (bool, error) {
+	tokenPath := config.DriveTokenPath(target.Account)
+	if tokenPath == "" {
+		return false, fmt.Errorf("cannot determine token path for account %s", target.Account)
 	}
 
-	tokenPath := config.DriveTokenPath(tokenCanonicalID)
-	if tokenPath != "" {
-		removed, err := graph.Logout(ctx, tokenPath, logger)
-		if err != nil {
-			return driveid.CanonicalID{}, err //nolint:wrapcheck // Logout names the step.
+	removed, err := graph.Logout(ctx, tokenPath, logger)
+	if err != nil {
+		return false, err //nolint:wrapcheck // Logout names the step.
+	}
+	if purge {
+		if err := tokenfile.RemoveLock(tokenPath); err != nil {
+			return false, fmt.Errorf("remove token lock file: %w", err)
 		}
-		if purge {
-			if err := tokenfile.RemoveLock(tokenPath); err != nil {
-				return driveid.CanonicalID{}, fmt.Errorf("remove token lock file: %w", err)
-			}
-		}
-		if !removed {
-			return tokenCanonicalID, writef(w, tokenAlreadyRemovedFormat, account)
-		}
-		return tokenCanonicalID, writef(w, "Token removed for %s.\n", account)
+	}
+	if !removed {
+		return false, writef(w, tokenAlreadyRemovedFormat, target.Label)
 	}
 
-	if !purge {
-		return driveid.CanonicalID{}, fmt.Errorf(
-			"no saved login was found for %s — run 'onedrive-go logout --purge --account %s' to remove retained state",
-			account,
-			target.Selector,
-		)
-	}
-
-	logger.Debug("no saved login to remove", slog.String("account", account))
-
-	return driveid.CanonicalID{}, writef(w, tokenAlreadyRemovedFormat, account)
+	return true, writef(w, "Token removed for %s.\n", target.Label)
 }
 
 // executePurgeLogout deletes the state databases of a logged-out account:
@@ -252,7 +220,6 @@ func removeLogoutToken(
 func executePurgeLogout(
 	ctx context.Context,
 	w io.Writer,
-	stored *config.Catalog,
 	target *accountTarget,
 	affected []driveid.CanonicalID,
 	removedDrives []driveid.CanonicalID,
@@ -264,7 +231,7 @@ func executePurgeLogout(
 	if configErr != nil {
 		errs = append(errs, fmt.Errorf("removing drive configs: %w", configErr))
 	}
-	rerun := logoutPurgeCommand(target.Selector)
+	rerun := logoutPurgeCommand(target.Account)
 	if err := deleteAccountDriveStates(ctx, w, removedDrives, syncDirs, rerun, logger); err != nil {
 		errs = append(errs, fmt.Errorf("purging account drives: %w", err))
 	}
@@ -272,8 +239,7 @@ func executePurgeLogout(
 	for _, cid := range affected {
 		handled[config.DriveStatePath(cid)] = true
 	}
-	orphans := purgeScope{email: target.Email, rerunSelector: target.Selector, owns: target.ownsStateDB(stored)}
-	if err := purgeOrphanedFiles(ctx, w, orphans, handled, logger); err != nil {
+	if err := purgeOrphanedFiles(ctx, w, target.Account, handled, logger); err != nil {
 		errs = append(errs, fmt.Errorf("purging orphaned files: %w", err))
 	}
 	if err := config.ApplyPurgeLogout(ctx, config.DefaultDataDir(), target.Account); err != nil {
@@ -289,21 +255,14 @@ func executePurgeLogout(
 }
 
 // executePlainLogout finishes a logout without --purge, after the drives'
-// config sections were removed: their state databases are kept. removedToken
-// is what removeLogoutToken found the deleted token by.
-func executePlainLogout(ctx context.Context, w io.Writer, removedToken driveid.CanonicalID, logger *slog.Logger) error {
+// config sections were removed: their state databases are kept.
+func executePlainLogout(ctx context.Context, w io.Writer, account driveid.CanonicalID, logger *slog.Logger) error {
 	if err := writeln(w, "\nState databases kept. Run 'onedrive-go login' to re-authenticate."); err != nil {
 		return err
 	}
 
 	// Clearing the persisted auth requirement has one owner, so logout goes
 	// through the same path as every other clear and is logged with its source.
-	// It clears the account whose token was deleted, by canonical ID: another
-	// account at the same address keeps its sign-in and its requirement.
-	account, err := config.TokenAccountCanonicalID(removedToken)
-	if err != nil {
-		return fmt.Errorf("updating catalog after logout: %w", err)
-	}
 	if err := clearAccountAuthRequirement(ctx, account, config.AuthClearSourceLogout, logger); err != nil {
 		return fmt.Errorf("updating catalog after logout: %w", err)
 	}
@@ -311,7 +270,7 @@ func executePlainLogout(ctx context.Context, w io.Writer, removedToken driveid.C
 	return writeln(w, "Sync directories untouched — your files remain on disk.")
 }
 
-// purgeOrphanedFiles removes the state databases for the given email that
+// purgeOrphanedFiles removes the state databases of the account that
 // handled does not name (the configured drives' were purged already). Account
 // and cached profile metadata live in the managed catalog, so purge cleanup
 // only needs to clear retained per-drive state. Idempotent: a store that is
@@ -323,23 +282,19 @@ func executePlainLogout(ctx context.Context, w io.Writer, removedToken driveid.C
 func purgeOrphanedFiles(
 	ctx context.Context,
 	w io.Writer,
-	scope purgeScope,
+	account driveid.CanonicalID,
 	handled map[string]bool,
 	logger *slog.Logger,
 ) error {
-	paths, err := config.DiscoverStateDBsForEmail(scope.email, logger)
+	paths, err := config.DiscoverAccountStateDBs(account, logger)
 	if err != nil {
 		return fmt.Errorf("finding state databases to purge: %w", err)
 	}
 
 	var errs []error
-	rerun := logoutPurgeCommand(cmp.Or(scope.rerunSelector, scope.email))
+	rerun := logoutPurgeCommand(account)
 	for _, path := range paths {
 		if handled[path] {
-			continue
-		}
-		if scope.owns != nil && !scope.owns(path) {
-			logger.Debug("kept another account's state database", slog.String("path", path))
 			continue
 		}
 		removed, deleteErr := deleteStateDB(ctx, path, "", rerun, logger)
@@ -355,52 +310,6 @@ func purgeOrphanedFiles(
 	}
 
 	return errors.Join(errs...)
-}
-
-// purgeScope is the state databases a purge logout looks for under an
-// address: all of them, or, when owns is set, those owns accepts (the named
-// account's, when a second account shares the address).
-type purgeScope struct {
-	email         string
-	rerunSelector string
-	owns          func(path string) bool
-}
-
-// drivesForAccount returns all canonical IDs whose email matches the given account.
-func drivesForAccount(cfg *config.Config, account string) []driveid.CanonicalID {
-	var ids []driveid.CanonicalID
-
-	for id := range cfg.Drives {
-		if id.Email() == account {
-			ids = append(ids, id)
-		}
-	}
-
-	return ids
-}
-
-// canonicalIDForToken picks a canonical ID to use for token path derivation.
-// SharePoint drives share the business token, so we prefer a non-sharepoint ID.
-// DriveTokenPath handles the SharePoint→business mapping internally. An
-// account that cannot form a business ID gives the zero ID: it has no token.
-func canonicalIDForToken(account string, driveIDs []driveid.CanonicalID) driveid.CanonicalID {
-	for _, cid := range driveIDs {
-		if !cid.IsSharePoint() {
-			return cid
-		}
-	}
-
-	// All drives are SharePoint — derive the business token ID.
-	if len(driveIDs) > 0 {
-		cid, err := driveid.Construct(driveid.DriveTypeBusiness, account)
-		if err != nil {
-			return driveid.CanonicalID{}
-		}
-
-		return cid
-	}
-
-	return driveid.CanonicalID{}
 }
 
 // printAffectedDrives lists drives that can no longer sync after logout, each

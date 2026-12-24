@@ -24,7 +24,7 @@ import (
 // without a restart (on 2026-11-02 a debug level set for a diagnosis took
 // effect only at the next restart).
 func TestOrchestrator_Reload_AppliesTheConfigLogLevel(t *testing.T) {
-	rd := testStandaloneMount(t, "personal:loglevel@example.com", "LogLevel")
+	rd := testStandaloneMount(t, "personal:loglevel-example-com", "LogLevel")
 	cfgPath := writeTestConfig(t, rd.CanonicalID)
 	cfg := testOrchestratorConfigWithPath(t, cfgPath, rd)
 	cfg.ControlSocketPath = filepath.Join(synctest.ShortSocketDir(t), "control.sock")
@@ -68,7 +68,7 @@ func TestOrchestrator_Reload_AppliesTheConfigLogLevel(t *testing.T) {
 // A reload that is rejected leaves the log level alone too, also when the
 // config reads well and only its drives cannot be run.
 func TestOrchestrator_Reload_ARejectedConfigLeavesTheLogLevelAlone(t *testing.T) {
-	rd := testStandaloneMount(t, "personal:rejected@example.com", "Rejected")
+	rd := testStandaloneMount(t, "personal:rejected-example-com", "Rejected")
 	cfg := testOrchestratorConfigWithPath(t, writeTestConfig(t, rd.CanonicalID), rd)
 	before := cfg.Holder.Config()
 	var applied []string

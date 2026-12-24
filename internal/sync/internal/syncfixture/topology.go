@@ -1,3 +1,3 @@
 package syncfixture
 
-const ShortcutNamespaceTestID = "personal:owner@example.com"
+const ShortcutNamespaceTestID = "personal:owner-example-com"

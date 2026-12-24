@@ -14,7 +14,14 @@ engine construction.
 ### Canonical ID
 
 The structured config identity string for a configured drive, such as
-`personal:email@example.com` or `shared:email@example.com:<driveID>:<itemID>`.
+`personal:4x4liijxfons` or `shared:4x4liijxfons:<driveID>:<itemID>`.
+
+### Account ID
+
+The permanent name of an account, twelve letters and digits made from the user
+ID Microsoft Graph gives the account and the type of its primary drive. It is
+the second part of every canonical ID. The account's email address is an
+attribute that can change.
 
 ### Backing Drive ID
 

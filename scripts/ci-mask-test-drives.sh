@@ -10,12 +10,14 @@
 # Vault secret that holds each: <NAME>_FROM_VAULT for ONEDRIVE_TEST_DRIVE,
 # ONEDRIVE_TEST_DRIVE_2 (optional) and ONEDRIVE_ALLOWED_TEST_ACCOUNTS, read
 # from the vault AZURE_KEY_VAULT names through scripts/ci-keyvault.sh, with the
-# job's OIDC token (AZURE_CLIENT_ID and AZURE_TENANT_ID name the app). The
-# script
+# job's OIDC token (AZURE_CLIENT_ID and AZURE_TENANT_ID name the app).
+# ONEDRIVE_TEST_CATALOG_FROM_VAULT names the secret that holds the credential
+# bundle's catalog, which has the address of each account: a drive identifier
+# (personal:<account ID>) holds none. The script
 #   - masks each value the moment it is read, before anything else runs;
 #   - masks every spelling of them the job or its tests can print: each drive
-#     identifier and allowlist entry, the account address inside it, the Key
-#     Vault secret and token-file spellings derived from it, and the
+#     identifier and allowlist entry, the account inside it, each account's
+#     address, the Key Vault secret and token-file spellings, and the
 #     lower-cased and percent-encoded (@ as %40, : as %3A, as Graph URLs in
 #     debug output spell them) form of each;
 #   - lists those spellings in $RUNNER_TEMP/onedrive-test-masks, which the
@@ -71,6 +73,18 @@ for name in ONEDRIVE_TEST_DRIVE ONEDRIVE_TEST_DRIVE_2 ONEDRIVE_ALLOWED_TEST_ACCO
   export "${name}=${fetched}"
 done
 
+secret="$(value ONEDRIVE_TEST_CATALOG_FROM_VAULT)"
+if [ -z "${secret}" ]; then
+  echo "ONEDRIVE_TEST_CATALOG_FROM_VAULT must name the Key Vault secret that holds the credential bundle's catalog" >&2
+  exit 1
+fi
+addresses="$(bash "${keyvault}" get "${secret}" | python3 -c 'import json, sys
+try:
+    accounts = json.load(sys.stdin)["accounts"].values()
+    print("\n".join(sorted({a["email"] for a in accounts if a.get("email")})))
+except Exception:
+    sys.exit("the Key Vault secret ONEDRIVE_TEST_CATALOG_FROM_VAULT names holds no catalog")')"
+
 # vault_spelling and token_spelling are how a drive's Key Vault secret and
 # token file spell it.
 vault_spelling() {
@@ -81,8 +95,8 @@ token_spelling() {
   sed 's/:/_/' <<< "$1"
 }
 
-# list_spellings lists every spelling of one drive identifier or allowlist
-# entry in the masks file.
+# list_spellings lists every spelling of one drive identifier, allowlist entry
+# or address in the masks file.
 list_spellings() {
   local derived cased
   for derived in "$1" "$(cut -d: -f2 <<< "$1")" "$(vault_spelling "$1")" "$(token_spelling "$1")"; do
@@ -104,6 +118,11 @@ while IFS= read -r entry; do
     list_spellings "${entry}"
   fi
 done <<< "$(tr ',' '\n' <<< "$(value ONEDRIVE_ALLOWED_TEST_ACCOUNTS)")"
+while IFS= read -r address; do
+  if [ -n "${address}" ]; then
+    list_spellings "${address}"
+  fi
+done <<< "${addresses}"
 printf '%s\n' "$(value ONEDRIVE_ALLOWED_TEST_ACCOUNTS)" >> "${masks}"
 
 sort -u -o "${masks}" "${masks}"

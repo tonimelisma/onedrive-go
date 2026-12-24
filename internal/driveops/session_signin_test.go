@@ -226,7 +226,7 @@ func TestSessionRuntime_ATokenLoadDoesNotHoldTheRuntime(t *testing.T) {
 		assert.NoError(t, err)
 	})
 	returnsWithin(t, "a drive session for another sign-in", func() {
-		cid := driveid.MustCanonicalID("personal:other@example.com")
+		cid := driveid.MustCanonicalID("personal:other-example-com")
 		_, err := runtime.SyncSession(&MountSessionConfig{TokenOwnerCanonical: cid, DriveID: driveid.New("d-other")})
 		assert.NoError(t, err)
 	})

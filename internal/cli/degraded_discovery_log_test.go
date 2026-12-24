@@ -46,7 +46,7 @@ func TestDiscoverAccessibleDrives_LogsQuirkRetryEvidenceWhenDriveDiscoveryDegrad
 			},
 		},
 		config.DefaultConfig(),
-		testAccountView("personal:user@example.com"),
+		testAccountView("personal:user-example-com"),
 		logger,
 	)
 
@@ -102,7 +102,7 @@ func TestDriveCatalogDegradationLogging_UsesSameStructuredEvidenceAcrossCallers(
 			},
 		},
 		config.DefaultConfig(),
-		testAccountView("personal:user@example.com"),
+		testAccountView("personal:user-example-com"),
 		driveListLogger,
 	)
 	require.Len(t, entries, 1)
@@ -111,7 +111,7 @@ func TestDriveCatalogDegradationLogging_UsesSameStructuredEvidenceAcrossCallers(
 
 	driveListRecord := decodeLastCLIJSONLog(t, driveListLog.Bytes())
 
-	assert.Equal(t, "user@example.com", driveListRecord["account"])
+	assert.Equal(t, "personal:user-example-com", driveListRecord["account"])
 	assert.Equal(t, "/me/drives", driveListRecord["endpoint"])
 	assert.Equal(t, "drives-token-propagation", driveListRecord["graph_quirk"])
 	assert.EqualValues(t, 2, driveListRecord["graph_quirk_attempt_count"])

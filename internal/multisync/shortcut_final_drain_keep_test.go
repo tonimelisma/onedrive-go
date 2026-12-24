@@ -132,7 +132,7 @@ func TestRunOnce_FinalDrainChildThatLeftWorkKeepsItsLocalCopy(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Setenv("XDG_DATA_HOME", t.TempDir())
 
-			parent := testStandaloneMount(t, "personal:final-drain-left@example.com", "Parent")
+			parent := testStandaloneMount(t, "personal:final-drain-left-example-com", "Parent")
 			child := testChildRecord(t, mountID(parent.CanonicalID.String()), "binding-drain", "Shortcuts/Docs")
 			child.Mode = syncshortcut.ShortcutChildRunModeFinalDrain
 			childID := child.ChildMountID

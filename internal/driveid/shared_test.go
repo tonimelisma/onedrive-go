@@ -12,21 +12,21 @@ func TestNewCanonicalID_SharedType(t *testing.T) {
 	assertNewCanonicalIDCases(t, []parseCanonicalCase{
 		{
 			name: "shared with all parts",
-			raw:  "shared:me@outlook.com:b!TG9yZW0:01ABCDEF",
-			want: "shared:me@outlook.com:b!TG9yZW0:01ABCDEF",
+			raw:  "shared:me-outlook-com:b!TG9yZW0:01ABCDEF",
+			want: "shared:me-outlook-com:b!TG9yZW0:01ABCDEF",
 		},
 		{
 			name:    "shared missing source item ID",
-			raw:     "shared:me@outlook.com:b!TG9yZW0",
+			raw:     "shared:me-outlook-com:b!TG9yZW0",
 			wantErr: true,
 		},
 		{
 			name:    "shared missing source drive and item IDs",
-			raw:     "shared:me@outlook.com",
+			raw:     "shared:me-outlook-com",
 			wantErr: true,
 		},
 		{
-			name:    "shared empty email",
+			name:    "shared empty account",
 			raw:     "shared:",
 			wantErr: true,
 		},
@@ -35,11 +35,11 @@ func TestNewCanonicalID_SharedType(t *testing.T) {
 
 // Validates: R-3.2.4
 func TestNewCanonicalID_SharedFieldRouting(t *testing.T) {
-	cid, err := NewCanonicalID("shared:me@outlook.com:b!TG9yZW0:01ABCDEF")
+	cid, err := NewCanonicalID("shared:me-outlook-com:b!TG9yZW0:01ABCDEF")
 	require.NoError(t, err)
 
 	assert.Equal(t, "shared", cid.DriveType())
-	assert.Equal(t, "me@outlook.com", cid.Email())
+	assert.Equal(t, "me-outlook-com", cid.AccountID())
 	assert.Equal(t, "b!TG9yZW0", cid.SourceDriveID())
 	assert.Equal(t, "01ABCDEF", cid.SourceItemID())
 
@@ -49,12 +49,12 @@ func TestNewCanonicalID_SharedFieldRouting(t *testing.T) {
 }
 
 func TestNewCanonicalID_PersonalRejectsExtraParts(t *testing.T) {
-	_, err := NewCanonicalID("personal:user@example.com:extra")
+	_, err := NewCanonicalID("personal:user-example-com:extra")
 	assert.Error(t, err)
 }
 
 func TestNewCanonicalID_BusinessRejectsExtraParts(t *testing.T) {
-	_, err := NewCanonicalID("business:alice@contoso.com:extra:parts")
+	_, err := NewCanonicalID("business:alice-contoso-com:extra:parts")
 	assert.Error(t, err)
 }
 
@@ -70,10 +70,10 @@ func TestCanonicalID_IsShared(t *testing.T) {
 		cid  CanonicalID
 		want bool
 	}{
-		{"shared is shared", MustCanonicalID("shared:me@outlook.com:b!TG9yZW0:01ABCDEF"), true},
-		{"personal is not shared", MustCanonicalID("personal:user@example.com"), false},
-		{"business is not shared", MustCanonicalID("business:alice@contoso.com"), false},
-		{"sharepoint is not shared", MustCanonicalID("sharepoint:alice@contoso.com:marketing:Docs"), false},
+		{"shared is shared", MustCanonicalID("shared:me-outlook-com:b!TG9yZW0:01ABCDEF"), true},
+		{"personal is not shared", MustCanonicalID("personal:user-example-com"), false},
+		{"business is not shared", MustCanonicalID("business:alice-contoso-com"), false},
+		{"sharepoint is not shared", MustCanonicalID("sharepoint:alice-contoso-com:marketing:Docs"), false},
 	}
 
 	for _, tt := range tests {
@@ -89,9 +89,9 @@ func TestCanonicalID_IsPersonal(t *testing.T) {
 		cid  CanonicalID
 		want bool
 	}{
-		{"personal", MustCanonicalID("personal:user@example.com"), true},
-		{"business", MustCanonicalID("business:alice@contoso.com"), false},
-		{"sharepoint", MustCanonicalID("sharepoint:alice@contoso.com:marketing:Docs"), false},
+		{"personal", MustCanonicalID("personal:user-example-com"), true},
+		{"business", MustCanonicalID("business:alice-contoso-com"), false},
+		{"sharepoint", MustCanonicalID("sharepoint:alice-contoso-com:marketing:Docs"), false},
 	}
 
 	for _, tt := range tests {
@@ -107,9 +107,9 @@ func TestCanonicalID_IsBusiness(t *testing.T) {
 		cid  CanonicalID
 		want bool
 	}{
-		{"business", MustCanonicalID("business:alice@contoso.com"), true},
-		{"personal", MustCanonicalID("personal:user@example.com"), false},
-		{"sharepoint", MustCanonicalID("sharepoint:alice@contoso.com:marketing:Docs"), false},
+		{"business", MustCanonicalID("business:alice-contoso-com"), true},
+		{"personal", MustCanonicalID("personal:user-example-com"), false},
+		{"sharepoint", MustCanonicalID("sharepoint:alice-contoso-com:marketing:Docs"), false},
 	}
 
 	for _, tt := range tests {
@@ -125,10 +125,10 @@ func TestCanonicalID_SourceDriveID(t *testing.T) {
 		cid  CanonicalID
 		want string
 	}{
-		{"shared returns source drive ID", MustCanonicalID("shared:me@outlook.com:b!TG9yZW0:01ABCDEF"), "b!TG9yZW0"},
-		{"personal returns empty", MustCanonicalID("personal:user@example.com"), ""},
-		{"business returns empty", MustCanonicalID("business:alice@contoso.com"), ""},
-		{"sharepoint returns empty", MustCanonicalID("sharepoint:alice@contoso.com:marketing:Docs"), ""},
+		{"shared returns source drive ID", MustCanonicalID("shared:me-outlook-com:b!TG9yZW0:01ABCDEF"), "b!TG9yZW0"},
+		{"personal returns empty", MustCanonicalID("personal:user-example-com"), ""},
+		{"business returns empty", MustCanonicalID("business:alice-contoso-com"), ""},
+		{"sharepoint returns empty", MustCanonicalID("sharepoint:alice-contoso-com:marketing:Docs"), ""},
 		{"zero value returns empty", CanonicalID{}, ""},
 	}
 
@@ -145,10 +145,10 @@ func TestCanonicalID_SourceItemID(t *testing.T) {
 		cid  CanonicalID
 		want string
 	}{
-		{"shared returns source item ID", MustCanonicalID("shared:me@outlook.com:b!TG9yZW0:01ABCDEF"), "01ABCDEF"},
-		{"personal returns empty", MustCanonicalID("personal:user@example.com"), ""},
-		{"business returns empty", MustCanonicalID("business:alice@contoso.com"), ""},
-		{"sharepoint returns empty", MustCanonicalID("sharepoint:alice@contoso.com:marketing:Docs"), ""},
+		{"shared returns source item ID", MustCanonicalID("shared:me-outlook-com:b!TG9yZW0:01ABCDEF"), "01ABCDEF"},
+		{"personal returns empty", MustCanonicalID("personal:user-example-com"), ""},
+		{"business returns empty", MustCanonicalID("business:alice-contoso-com"), ""},
+		{"sharepoint returns empty", MustCanonicalID("sharepoint:alice-contoso-com:marketing:Docs"), ""},
 		{"zero value returns empty", CanonicalID{}, ""},
 	}
 
@@ -161,7 +161,7 @@ func TestCanonicalID_SourceItemID(t *testing.T) {
 
 // Validates: R-3.2.4
 func TestCanonicalID_SharedTextRoundTrip(t *testing.T) {
-	raw := "shared:me@outlook.com:b!TG9yZW0:01ABCDEF"
+	raw := "shared:me-outlook-com:b!TG9yZW0:01ABCDEF"
 	original := MustCanonicalID(raw)
 
 	data, err := original.MarshalText()
@@ -183,13 +183,13 @@ func TestCanonicalID_Equal(t *testing.T) {
 		b    CanonicalID
 		want bool
 	}{
-		{"same personal", MustCanonicalID("personal:user@example.com"), MustCanonicalID("personal:user@example.com"), true},
-		{"different email", MustCanonicalID("personal:a@example.com"), MustCanonicalID("personal:b@example.com"), false},
-		{"different type", MustCanonicalID("personal:user@example.com"), MustCanonicalID("business:user@example.com"), false},
-		{"same shared", MustCanonicalID("shared:me@outlook.com:b!TG9yZW0:01ABCDEF"), MustCanonicalID("shared:me@outlook.com:b!TG9yZW0:01ABCDEF"), true},
-		{"different shared item", MustCanonicalID("shared:me@outlook.com:b!TG9yZW0:01ABCDEF"), MustCanonicalID("shared:me@outlook.com:b!TG9yZW0:02GHIJKL"), false},
+		{"same personal", MustCanonicalID("personal:user-example-com"), MustCanonicalID("personal:user-example-com"), true},
+		{"different account", MustCanonicalID("personal:a-example-com"), MustCanonicalID("personal:b-example-com"), false},
+		{"different type", MustCanonicalID("personal:user-example-com"), MustCanonicalID("business:user-example-com"), false},
+		{"same shared", MustCanonicalID("shared:me-outlook-com:b!TG9yZW0:01ABCDEF"), MustCanonicalID("shared:me-outlook-com:b!TG9yZW0:01ABCDEF"), true},
+		{"different shared item", MustCanonicalID("shared:me-outlook-com:b!TG9yZW0:01ABCDEF"), MustCanonicalID("shared:me-outlook-com:b!TG9yZW0:02GHIJKL"), false},
 		{"both zero", CanonicalID{}, CanonicalID{}, true},
-		{"zero vs non-zero", CanonicalID{}, MustCanonicalID("personal:user@example.com"), false},
+		{"zero vs non-zero", CanonicalID{}, MustCanonicalID("personal:user-example-com"), false},
 	}
 
 	for _, tt := range tests {
@@ -202,8 +202,8 @@ func TestCanonicalID_Equal(t *testing.T) {
 func TestCanonicalID_SharedFieldIsolation(t *testing.T) {
 	// Verify that shared fields (sourceDriveID, sourceItemID) don't leak
 	// into SharePoint fields (site, library) and vice versa.
-	shared := MustCanonicalID("shared:me@outlook.com:b!TG9yZW0:01ABCDEF")
-	sp := MustCanonicalID("sharepoint:alice@contoso.com:marketing:Docs")
+	shared := MustCanonicalID("shared:me-outlook-com:b!TG9yZW0:01ABCDEF")
+	sp := MustCanonicalID("sharepoint:alice-contoso-com:marketing:Docs")
 
 	// Shared type must not expose site/library.
 	assert.Empty(t, shared.Site())

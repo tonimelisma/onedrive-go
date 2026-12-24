@@ -1,7 +1,6 @@
 package multisync
 
 import (
-	"cmp"
 	"context"
 	"fmt"
 	"log/slog"
@@ -122,11 +121,9 @@ type OrchestratorConfig struct {
 	// AccountInCatalog reports whether the catalog still holds the account
 	// whose sign-in a mount syncs with. A watch runner asks it each time it
 	// starts an engine and starts none for an account the catalog no longer
-	// has: after an account email change another command made, or a logout,
-	// the runner's mount still carries the old ID until the watch reloads,
-	// and an engine started under it would open a fresh store under the old
-	// name and plan against an empty baseline. Nil asks nothing (tests that
-	// build mounts by hand).
+	// has: after a `logout --purge` the runner still has the mount until the
+	// watch reloads, and an engine started for it would create the store the
+	// purge deleted. Nil asks nothing (tests that build mounts by hand).
 	AccountInCatalog func(account driveid.CanonicalID) (bool, error)
 }
 
@@ -243,7 +240,7 @@ func (o *Orchestrator) connectSharedFolder(parentID mountID, remoteDriveID drive
 			return o.cfg.Runtime.SyncSession(&driveops.MountSessionConfig{
 				TokenOwnerCanonical: mount.TokenOwnerCanonical,
 				DriveID:             remoteDriveID,
-				AccountEmail:        cmp.Or(mount.AccountEmail, mount.TokenOwnerCanonical.Email()),
+				AccountEmail:        mount.AccountEmail,
 			})
 		}
 	}

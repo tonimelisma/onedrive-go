@@ -11,13 +11,12 @@ import (
 )
 
 const (
-	catalogDriveTestCachedAt      = "2026-03-06T10:00:00Z"
-	catalogDriveTestOwnerPersonal = "personal:alice@outlook.com"
+	catalogDriveTestCachedAt = "2026-03-06T10:00:00Z"
 )
 
 func TestCatalogDriveFields_RoundTripPersonal(t *testing.T) {
 	setTestDataDir(t)
-	cid := driveid.MustCanonicalID("personal:alice@outlook.com")
+	cid := driveid.MustCanonicalID("personal:alice-outlook-com")
 
 	seedCatalogDrive(t, cid, func(drive *CatalogDrive) {
 		drive.RemoteDriveID = "abc123"
@@ -32,7 +31,7 @@ func TestCatalogDriveFields_RoundTripPersonal(t *testing.T) {
 
 func TestCatalogDriveFields_RoundTripSharePoint(t *testing.T) {
 	setTestDataDir(t)
-	cid := driveid.MustCanonicalID("sharepoint:bob@contoso.com:marketing:Docs")
+	cid := driveid.MustCanonicalID("sharepoint:bob-contoso-com:marketing:Docs")
 
 	seedCatalogDrive(t, cid, func(drive *CatalogDrive) {
 		drive.RemoteDriveID = "sp789"
@@ -41,26 +40,24 @@ func TestCatalogDriveFields_RoundTripSharePoint(t *testing.T) {
 	loaded, found := loadCatalogDrive(t, cid)
 	require.True(t, found)
 	assert.Equal(t, "sp789", loaded.RemoteDriveID)
-	assert.Equal(t, "business:bob@contoso.com", loaded.OwnerAccountCanonical)
 }
 
 func TestCatalogDriveFields_RoundTripShared(t *testing.T) {
 	setTestDataDir(t)
-	cid := driveid.MustCanonicalID("shared:alice@outlook.com:b!abc123:01DEFGH")
+	cid := driveid.MustCanonicalID("shared:alice-outlook-com:b!abc123:01DEFGH")
 
 	seedCatalogDrive(t, cid, func(drive *CatalogDrive) {
-		drive.OwnerAccountCanonical = catalogDriveTestOwnerPersonal
 		drive.CachedAt = catalogDriveTestCachedAt
 	})
 
 	loaded, found := loadCatalogDrive(t, cid)
 	require.True(t, found)
-	assert.Equal(t, catalogDriveTestOwnerPersonal, loaded.OwnerAccountCanonical)
+	assert.Equal(t, catalogDriveTestCachedAt, loaded.CachedAt)
 }
 
 func TestCatalogDrive_NotFound(t *testing.T) {
 	setTestDataDir(t)
-	cid := driveid.MustCanonicalID("personal:nobody@example.com")
+	cid := driveid.MustCanonicalID("personal:nobody-example-com")
 
 	drive, found := loadCatalogDrive(t, cid)
 	assert.False(t, found)
@@ -69,7 +66,7 @@ func TestCatalogDrive_NotFound(t *testing.T) {
 
 func TestCatalogDrive_Overwrites(t *testing.T) {
 	setTestDataDir(t)
-	cid := driveid.MustCanonicalID("personal:alice@outlook.com")
+	cid := driveid.MustCanonicalID("personal:alice-outlook-com")
 
 	seedCatalogDrive(t, cid, func(drive *CatalogDrive) {
 		drive.RemoteDriveID = "old"
@@ -85,7 +82,7 @@ func TestCatalogDrive_Overwrites(t *testing.T) {
 
 func TestCatalogDrive_CreatesDirectory(t *testing.T) {
 	setTestDataDir(t)
-	cid := driveid.MustCanonicalID("personal:alice@outlook.com")
+	cid := driveid.MustCanonicalID("personal:alice-outlook-com")
 
 	seedCatalogDrive(t, cid, func(drive *CatalogDrive) {
 		drive.RemoteDriveID = "d123"

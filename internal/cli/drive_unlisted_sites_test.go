@@ -26,12 +26,12 @@ import (
 // A made-up business account with two made-up SharePoint sites: one that
 // lists its library and one whose library listing can be refused.
 const (
-	siteListingTestTokenFile     = "token_business_user@example.com.json"
+	siteListingTestTokenFile     = "token_business_user-example-com.json"
 	siteListingTestAccount       = "user@example.com"
-	siteListingTestBusinessDrive = "business:user@example.com"
+	siteListingTestBusinessDrive = "business:user-example-com"
 	siteListingTestHarborSite    = "Harbor Team"
 	siteListingTestLanternSite   = "Lantern Team"
-	siteListingTestHarborLibrary = "sharepoint:user@example.com:harbor:Documents"
+	siteListingTestHarborLibrary = "sharepoint:user-example-com:harbor:Documents"
 	siteListingTestHarborDrives  = "/sites/site-harbor/drives"
 	siteListingTestLanternDrives = "/sites/site-lantern/drives"
 	siteListingTestQuery         = "team"
@@ -501,7 +501,7 @@ func TestSharePointDiscovery_AStopIsNoGapAndEndsTheSiteLoop(t *testing.T) {
 			logger := slog.New(slog.NewTextHandler(&warnings, &slog.HandlerOptions{Level: slog.LevelWarn}))
 
 			entries, gaps := discoverSharePointDrives(
-				ctx, newTestGraphClient(t, srv.URL), &config.Config{}, siteListingTestAccount, sharePointSiteLimit, logger)
+				ctx, newTestGraphClient(t, srv.URL), &config.Config{}, testAccountView(siteListingTestBusinessDrive), sharePointSiteLimit, logger)
 
 			assert.Empty(t, entries)
 			assert.Equal(t, sharePointGaps{}, gaps)
@@ -542,7 +542,7 @@ func TestSharePointDiscovery_AFailedSiteSearchWarnsWithThePlainReason(t *testing
 	debugLogger := slog.New(slog.NewTextHandler(&debug, &slog.HandlerOptions{Level: slog.LevelDebug}))
 
 	_, gaps := discoverSharePointDrives(
-		t.Context(), newTestGraphClient(t, srv.URL), &config.Config{}, siteListingTestAccount, sharePointSiteLimit, warnLogger)
+		t.Context(), newTestGraphClient(t, srv.URL), &config.Config{}, testAccountView(siteListingTestBusinessDrive), sharePointSiteLimit, warnLogger)
 
 	require.Len(t, gaps.FailedSiteSearches, 1)
 	reason := gaps.FailedSiteSearches[0].Reason
@@ -552,7 +552,7 @@ func TestSharePointDiscovery_AFailedSiteSearchWarnsWithThePlainReason(t *testing
 	assert.NotContains(t, warnings.String(), siteListingTestPageText)
 
 	discoverSharePointDrives(
-		t.Context(), newTestGraphClient(t, srv.URL), &config.Config{}, siteListingTestAccount, sharePointSiteLimit, debugLogger)
+		t.Context(), newTestGraphClient(t, srv.URL), &config.Config{}, testAccountView(siteListingTestBusinessDrive), sharePointSiteLimit, debugLogger)
 	assert.Contains(t, debug.String(), siteListingTestRequestID, "the debug level keeps the whole error")
 }
 
@@ -642,7 +642,7 @@ func startTwoAccountSearch(t *testing.T, userFake siteListingFake, asJSON bool) 
 	t.Helper()
 
 	signInSiteListingAccount(t)
-	other := driveid.MustCanonicalID("business:" + siteListingTestOtherAccount)
+	other := driveid.MustCanonicalID("business:other-example-com")
 	seedCatalogAccount(t, other, nil)
 	writeAccessTokenFile(t, other, siteListingTestOtherSignIn)
 
@@ -723,9 +723,9 @@ func TestDriveListAndSearch_EverySiteAnsweringPrintsWhatItDidBefore(t *testing.T
 		run := runSiteListing(t, everyAnswer, false, runDriveListForSites)
 
 		assert.Equal(t, "Available drives (not configured):\n"+
-			"  business:user@example.com\n"+
-			"  sharepoint:user@example.com:harbor:Documents (Harbor Team)\n"+
-			"  sharepoint:user@example.com:lantern:Reports (Lantern Team)\n"+
+			"  business:user-example-com\n"+
+			"  sharepoint:user-example-com:harbor:Documents (Harbor Team)\n"+
+			"  sharepoint:user-example-com:lantern:Reports (Lantern Team)\n"+
 			"\nRun 'onedrive-go drive add <canonical-id>' to add a drive.\n",
 			run.stdout.String())
 		assert.Empty(t, run.stderr.String())
@@ -736,10 +736,10 @@ func TestDriveListAndSearch_EverySiteAnsweringPrintsWhatItDidBefore(t *testing.T
 
 		assert.Equal(t, "SharePoint sites matching \"team\":\n"+
 			"\n  Harbor Team (https://example.com/sites/harbor)\n"+
-			"    sharepoint:user@example.com:harbor:Documents\n"+
+			"    sharepoint:user-example-com:harbor:Documents\n"+
 			"\n"+
 			"\n  Lantern Team (https://example.com/sites/lantern)\n"+
-			"    sharepoint:user@example.com:lantern:Reports\n"+
+			"    sharepoint:user-example-com:lantern:Reports\n"+
 			"\nRun 'onedrive-go drive add <canonical-id>' to add a drive.\n",
 			run.stdout.String())
 		assert.Empty(t, run.stderr.String())

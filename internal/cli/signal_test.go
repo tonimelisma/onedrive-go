@@ -262,7 +262,7 @@ func runSyncWatchDaemonFirstSignalHelper() {
 
 	cfgPath := filepath.Join(tmpRoot, "config.toml")
 	configBody := fmt.Sprintf(`
-["personal:test@example.com"]
+["personal:test-example-com"]
 sync_dir = %q
 `, syncDir)
 	if err := os.WriteFile(cfgPath, []byte(configBody), 0o600); err != nil {

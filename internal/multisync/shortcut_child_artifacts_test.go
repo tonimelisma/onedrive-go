@@ -31,12 +31,12 @@ func shortcutChildArtifactCleanupClass(err error) (shortcutChildArtifactCleanupF
 func TestPurgeShortcutChildArtifacts_IgnoresExplicitMountID(t *testing.T) {
 	t.Setenv("XDG_DATA_HOME", t.TempDir())
 
-	mountID := "business:user@example.com"
+	mountID := "business:user-example-com"
 	statePath := config.MountStatePath(mountID)
 	require.NoError(t, os.MkdirAll(filepath.Dir(statePath), 0o700))
 	require.NoError(t, os.WriteFile(statePath, []byte("state"), 0o600))
 	require.NoError(t, config.UpdateCatalog(t.Context(), func(catalog *config.Catalog) error {
-		catalog.Drives[mountID] = config.CatalogDrive{CanonicalID: mountID, DisplayName: "Explicit shared drive"}
+		catalog.Drives[mountID] = config.CatalogDrive{CanonicalID: mountID}
 		return nil
 	}))
 
@@ -54,7 +54,7 @@ func TestPurgeShortcutChildArtifacts_IgnoresExplicitMountID(t *testing.T) {
 func TestShortcutChildArtifactCleanupExecutor_ReturnsStateArtifactRemoveFailure(t *testing.T) {
 	t.Setenv("XDG_DATA_HOME", t.TempDir())
 
-	childMountID := config.ChildMountID("personal:parent@example.com", "binding-remove-fail")
+	childMountID := config.ChildMountID("personal:parent-example-com", "binding-remove-fail")
 	removeErr := errors.New("state db locked")
 	executor := shortcutChildArtifactCleanupExecutor{
 		dataDir: t.TempDir(),
@@ -86,7 +86,7 @@ func TestShortcutChildArtifactCleanupExecutor_KeepsTheStateWhileAnEngineHoldsIt(
 	t.Parallel()
 
 	dataDir := t.TempDir()
-	childMountID := config.ChildMountID("personal:parent@example.com", "binding-held")
+	childMountID := config.ChildMountID("personal:parent-example-com", "binding-held")
 	statePath := config.MountStatePathForDataDir(dataDir, childMountID)
 	release, err := syncengine.LockDriveForOfflineChange(t.Context(), dataDir, "", statePath,
 		slog.New(slog.DiscardHandler))
@@ -120,7 +120,7 @@ func TestShortcutChildArtifactCleanupExecutor_KeepsTheStateWhileAnEngineHoldsIt(
 func TestShortcutChildArtifactCleanupExecutor_ReturnsUploadSessionFailure(t *testing.T) {
 	t.Setenv("XDG_DATA_HOME", t.TempDir())
 
-	childMountID := config.ChildMountID("personal:parent@example.com", "binding-session-fail")
+	childMountID := config.ChildMountID("personal:parent-example-com", "binding-session-fail")
 	executor := shortcutChildArtifactCleanupExecutor{
 		dataDir: t.TempDir(),
 		logger:  slog.New(slog.DiscardHandler),
@@ -144,7 +144,7 @@ func TestShortcutChildArtifactCleanupExecutor_ReturnsUploadSessionFailure(t *tes
 func TestOrchestratorCleanupWithEmptyDataDirFailsLoudly(t *testing.T) {
 	t.Parallel()
 
-	childMountID := config.ChildMountID("personal:parent@example.com", "binding-empty-data-dir")
+	childMountID := config.ChildMountID("personal:parent-example-com", "binding-empty-data-dir")
 	orch := NewOrchestrator(&OrchestratorConfig{
 		Logger: slog.New(slog.DiscardHandler),
 	})
@@ -152,7 +152,7 @@ func TestOrchestratorCleanupWithEmptyDataDirFailsLoudly(t *testing.T) {
 		context.Background(),
 		&runtimeWorkSet{CleanupChildren: []shortcutChildArtifactCleanup{{
 			mountID:     childMountID,
-			namespaceID: "personal:parent@example.com",
+			namespaceID: "personal:parent-example-com",
 			ackRef:      testShortcutChildAckRef(t, "binding-empty-data-dir"),
 			localRoot:   filepath.Join(t.TempDir(), "Shortcut"),
 		}}},
@@ -169,7 +169,7 @@ func TestOrchestratorCleanupWithEmptyDataDirFailsLoudly(t *testing.T) {
 func TestOrchestratorPurgeShortcutChildArtifactsForDecisionsUsesInjectedExecutor(t *testing.T) {
 	t.Parallel()
 
-	childMountID := config.ChildMountID("personal:parent@example.com", "binding-cleanup")
+	childMountID := config.ChildMountID("personal:parent-example-com", "binding-cleanup")
 	var removed []string
 	var sessions []shortcutChildArtifactScope
 	var acked []string
@@ -191,13 +191,13 @@ func TestOrchestratorPurgeShortcutChildArtifactsForDecisionsUsesInjectedExecutor
 	decisions := &runtimeWorkSet{
 		CleanupChildren: []shortcutChildArtifactCleanup{{
 			mountID:     childMountID,
-			namespaceID: "personal:parent@example.com",
+			namespaceID: "personal:parent-example-com",
 			ackRef:      testShortcutChildAckRef(t, "binding-cleanup"),
 			localRoot:   filepath.Join(t.TempDir(), "Shortcut"),
 		}},
 	}
 	ackers := map[mountID]shortcutChildAckHandle{
-		"personal:parent@example.com": mockShortcutChildAckHandle{
+		"personal:parent-example-com": mockShortcutChildAckHandle{
 			ackCleanupFn: func(_ context.Context, ack syncshortcut.ShortcutChildArtifactCleanupAck) (syncshortcut.ShortcutChildWorkSnapshot, error) {
 				assert.False(t, ack.Ref.IsZero())
 				acked = append(acked, "ack")
@@ -219,7 +219,7 @@ func TestOrchestratorPurgeShortcutChildArtifactsForDecisionsUsesInjectedExecutor
 func TestOrchestratorPurgeShortcutChildArtifactsForDecisionsReturnsAckFailureAfterCleanup(t *testing.T) {
 	t.Parallel()
 
-	childMountID := config.ChildMountID("personal:parent@example.com", "binding-ack-fail")
+	childMountID := config.ChildMountID("personal:parent-example-com", "binding-ack-fail")
 	var cleaned []string
 	orch := NewOrchestrator(&OrchestratorConfig{
 		Logger: slog.New(slog.DiscardHandler),
@@ -238,12 +238,12 @@ func TestOrchestratorPurgeShortcutChildArtifactsForDecisionsReturnsAckFailureAft
 	decisions := &runtimeWorkSet{
 		CleanupChildren: []shortcutChildArtifactCleanup{{
 			mountID:     childMountID,
-			namespaceID: "personal:parent@example.com",
+			namespaceID: "personal:parent-example-com",
 			ackRef:      testShortcutChildAckRef(t, "binding-ack-fail"),
 		}},
 	}
 	ackers := map[mountID]shortcutChildAckHandle{
-		"personal:parent@example.com": mockShortcutChildAckHandle{
+		"personal:parent-example-com": mockShortcutChildAckHandle{
 			ackCleanupFn: func(context.Context, syncshortcut.ShortcutChildArtifactCleanupAck) (syncshortcut.ShortcutChildWorkSnapshot, error) {
 				return syncshortcut.ShortcutChildWorkSnapshot{}, errors.New("parent store temporarily unavailable")
 			},
@@ -267,7 +267,7 @@ func TestOrchestratorPurgeShortcutChildArtifactsForDecisionsReturnsAckFailureAft
 func TestOrchestratorPurgeShortcutChildArtifactsForDecisionsRequiresLiveParentAck(t *testing.T) {
 	t.Parallel()
 
-	childMountID := config.ChildMountID("personal:parent@example.com", "binding-no-ack")
+	childMountID := config.ChildMountID("personal:parent-example-com", "binding-no-ack")
 	orch := NewOrchestrator(&OrchestratorConfig{
 		Logger: slog.New(slog.DiscardHandler),
 	})
@@ -284,7 +284,7 @@ func TestOrchestratorPurgeShortcutChildArtifactsForDecisionsRequiresLiveParentAc
 	decisions := &runtimeWorkSet{
 		CleanupChildren: []shortcutChildArtifactCleanup{{
 			mountID:     childMountID,
-			namespaceID: "personal:parent@example.com",
+			namespaceID: "personal:parent-example-com",
 			ackRef:      testShortcutChildAckRef(t, "binding-no-ack"),
 		}},
 	}
@@ -293,7 +293,7 @@ func TestOrchestratorPurgeShortcutChildArtifactsForDecisionsRequiresLiveParentAc
 
 	require.Error(t, err)
 	assertShortcutCleanupClass(t, err, shortcutChildArtifactCleanupParentAckFailure)
-	assert.Contains(t, err.Error(), "parent mount personal:parent@example.com is unavailable for child artifact cleanup acknowledgement")
+	assert.Contains(t, err.Error(), "parent mount personal:parent-example-com is unavailable for child artifact cleanup acknowledgement")
 	diagnostics := orch.controlStatus(synccontrol.OwnerModeOneShot).ShortcutCleanupFailures
 	require.Len(t, diagnostics, 1)
 	assert.Equal(t, shortcutCleanupDiagnosticParentAckFailed, diagnostics[0].Phase)
@@ -303,8 +303,8 @@ func TestOrchestratorPurgeShortcutChildArtifactsForDecisionsRequiresLiveParentAc
 func TestOrchestratorPurgeShortcutChildArtifactsRecordsMixedCleanupDiagnostics(t *testing.T) {
 	t.Parallel()
 
-	artifactFailMountID := config.ChildMountID("personal:parent@example.com", "binding-artifact-fail")
-	ackFailMountID := config.ChildMountID("personal:parent@example.com", "binding-ack-fail")
+	artifactFailMountID := config.ChildMountID("personal:parent-example-com", "binding-artifact-fail")
+	ackFailMountID := config.ChildMountID("personal:parent-example-com", "binding-ack-fail")
 	orch := NewOrchestrator(&OrchestratorConfig{
 		Logger: slog.New(slog.DiscardHandler),
 	})
@@ -325,20 +325,20 @@ func TestOrchestratorPurgeShortcutChildArtifactsRecordsMixedCleanupDiagnostics(t
 		CleanupChildren: []shortcutChildArtifactCleanup{
 			{
 				mountID:     artifactFailMountID,
-				namespaceID: "personal:parent@example.com",
+				namespaceID: "personal:parent-example-com",
 				ackRef:      testShortcutChildAckRef(t, "binding-artifact-fail"),
 				localRoot:   filepath.Join(t.TempDir(), "ArtifactFail"),
 			},
 			{
 				mountID:     ackFailMountID,
-				namespaceID: "personal:parent@example.com",
+				namespaceID: "personal:parent-example-com",
 				ackRef:      testShortcutChildAckRef(t, "binding-ack-fail"),
 				localRoot:   filepath.Join(t.TempDir(), "AckFail"),
 			},
 		},
 	}
 	ackers := map[mountID]shortcutChildAckHandle{
-		"personal:parent@example.com": mockShortcutChildAckHandle{
+		"personal:parent-example-com": mockShortcutChildAckHandle{
 			ackCleanupFn: func(context.Context, syncshortcut.ShortcutChildArtifactCleanupAck) (syncshortcut.ShortcutChildWorkSnapshot, error) {
 				return syncshortcut.ShortcutChildWorkSnapshot{}, errors.New("parent store temporarily unavailable")
 			},
@@ -361,7 +361,7 @@ func TestOrchestratorPurgeShortcutChildArtifactsRecordsMixedCleanupDiagnostics(t
 func TestOrchestratorPurgeShortcutChildArtifactsClearsDiagnosticsAfterSuccessfulRetry(t *testing.T) {
 	t.Parallel()
 
-	childMountID := config.ChildMountID("personal:parent@example.com", "binding-retry-success")
+	childMountID := config.ChildMountID("personal:parent-example-com", "binding-retry-success")
 	orch := NewOrchestrator(&OrchestratorConfig{
 		Logger: slog.New(slog.DiscardHandler),
 	})
@@ -378,7 +378,7 @@ func TestOrchestratorPurgeShortcutChildArtifactsClearsDiagnosticsAfterSuccessful
 	decisions := &runtimeWorkSet{
 		CleanupChildren: []shortcutChildArtifactCleanup{{
 			mountID:     childMountID,
-			namespaceID: "personal:parent@example.com",
+			namespaceID: "personal:parent-example-com",
 			ackRef:      testShortcutChildAckRef(t, "binding-retry-success"),
 			localRoot:   filepath.Join(t.TempDir(), "RetrySuccess"),
 		}},
@@ -389,7 +389,7 @@ func TestOrchestratorPurgeShortcutChildArtifactsClearsDiagnosticsAfterSuccessful
 	require.NotEmpty(t, orch.shortcutCleanupDiagnosticSnapshot())
 
 	ackers := map[mountID]shortcutChildAckHandle{
-		"personal:parent@example.com": mockShortcutChildAckHandle{
+		"personal:parent-example-com": mockShortcutChildAckHandle{
 			ackCleanupFn: func(context.Context, syncshortcut.ShortcutChildArtifactCleanupAck) (syncshortcut.ShortcutChildWorkSnapshot, error) {
 				return syncshortcut.ShortcutChildWorkSnapshot{}, nil
 			},
@@ -405,7 +405,7 @@ func TestOrchestratorPurgeShortcutChildArtifactsClearsDiagnosticsAfterSuccessful
 func TestOrchestratorPurgeShortcutChildArtifactsClearsDiagnosticsWhenNoCleanupWorkRemains(t *testing.T) {
 	t.Parallel()
 
-	childMountID := config.ChildMountID("personal:parent@example.com", "binding-no-work-remains")
+	childMountID := config.ChildMountID("personal:parent-example-com", "binding-no-work-remains")
 	orch := NewOrchestrator(&OrchestratorConfig{
 		Logger: slog.New(slog.DiscardHandler),
 	})
@@ -423,7 +423,7 @@ func TestOrchestratorPurgeShortcutChildArtifactsClearsDiagnosticsWhenNoCleanupWo
 		context.Background(),
 		&runtimeWorkSet{CleanupChildren: []shortcutChildArtifactCleanup{{
 			mountID:     childMountID,
-			namespaceID: "personal:parent@example.com",
+			namespaceID: "personal:parent-example-com",
 			ackRef:      testShortcutChildAckRef(t, "binding-no-work-remains"),
 			localRoot:   filepath.Join(t.TempDir(), "NoWorkRemains"),
 		}}},
@@ -448,7 +448,7 @@ func TestOrchestratorPurgeShortcutChildArtifactsClearsDiagnosticsWhenNoCleanupWo
 func TestOrchestratorPurgeShortcutChildArtifactsKeepsDiagnosticsForParentScopedNoCleanupWork(t *testing.T) {
 	t.Parallel()
 
-	childMountID := config.ChildMountID("personal:parent-a@example.com", "binding-parent-a")
+	childMountID := config.ChildMountID("personal:parent-a-example-com", "binding-parent-a")
 	orch := NewOrchestrator(&OrchestratorConfig{
 		Logger: slog.New(slog.DiscardHandler),
 	})
@@ -466,7 +466,7 @@ func TestOrchestratorPurgeShortcutChildArtifactsKeepsDiagnosticsForParentScopedN
 		context.Background(),
 		&runtimeWorkSet{CleanupChildren: []shortcutChildArtifactCleanup{{
 			mountID:     childMountID,
-			namespaceID: "personal:parent-a@example.com",
+			namespaceID: "personal:parent-a-example-com",
 			ackRef:      testShortcutChildAckRef(t, "binding-parent-a"),
 			localRoot:   filepath.Join(t.TempDir(), "ParentA"),
 		}}},

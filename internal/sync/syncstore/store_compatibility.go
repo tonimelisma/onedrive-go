@@ -192,8 +192,7 @@ func rebuildOlderGenerationStore(
 
 // StateDBFamilyExists reports whether any file of the store at dbPath is on
 // disk (config.StateDBFamily). A file that cannot be checked (permission denied, an
-// I/O error) is an error, not absent: read as absent, an email change would
-// rename a drive's config away from a store it could not see.
+// I/O error) is an error, not absent.
 func StateDBFamilyExists(dbPath string) (bool, error) {
 	for _, candidate := range config.StateDBFamily(dbPath) {
 		_, err := localpath.Stat(candidate)

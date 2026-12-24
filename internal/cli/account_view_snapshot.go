@@ -86,10 +86,10 @@ func loadAccountViewSnapshotWithBestEffortIdentityRefresh(
 			tokenCIDs = append(tokenCIDs, tokenCID)
 		}
 	}
-	_, errs := cc.probeAccountIdentities(ctx, tokenCIDs, "account-view")
+	errs := cc.probeAccountIdentities(ctx, tokenCIDs, "account-view")
 	for i, err := range errs {
 		if err != nil {
-			logger.Debug("skip email reconciliation during account view refresh",
+			logger.Debug("account identity check failed during account view refresh",
 				"account", tokenCIDs[i].String(),
 				"error", err,
 			)
@@ -125,7 +125,7 @@ func loadDriveListSnapshot(
 	}
 
 	logger := cc.Logger
-	configured := buildConfiguredDriveEntries(ctx, viewSnapshot.Config, &liveSyncStateQuerier{
+	configured := buildConfiguredDriveEntries(ctx, viewSnapshot.Config, viewSnapshot.Stored, &liveSyncStateQuerier{
 		logger: logger,
 	}, logger)
 	configuredAuth := accountViewAuthByDrive(viewSnapshot.Accounts)
@@ -183,7 +183,8 @@ func loadDriveListSnapshot(
 		func(i int) { discoveries[i]() },
 		func(i int) { discoveryFailed[i]() },
 	)
-	available = append(available, sharedFoldersToEntries(projectSharedFolders(viewSnapshot.Config, sharedDiscovery.Targets))...)
+	shared := projectSharedFolders(viewSnapshot.Config, viewSnapshot.Stored, sharedDiscovery.Targets)
+	available = append(available, sharedFoldersToEntries(shared)...)
 	slices.SortFunc(available, func(a, b driveListEntry) int {
 		return cmp.Compare(a.CanonicalID, b.CanonicalID)
 	})

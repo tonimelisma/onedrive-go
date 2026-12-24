@@ -16,7 +16,7 @@ import (
 
 // Validates: R-2.4
 func TestMountRunner_Run_Success(t *testing.T) {
-	cid := testCanonicalID(t, "personal:test@example.com")
+	cid := testCanonicalID(t, "personal:test-example-com")
 	dr := &MountRunner{
 		identity:    testStandaloneMountIdentity(cid),
 		logger:      synctest.TestLogger(t),
@@ -43,7 +43,7 @@ func TestMountRunner_Run_Success(t *testing.T) {
 
 // Validates: R-2.4
 func TestMountRunner_Run_Error(t *testing.T) {
-	cid := testCanonicalID(t, "personal:test@example.com")
+	cid := testCanonicalID(t, "personal:test-example-com")
 	dr := &MountRunner{
 		identity:    testStandaloneMountIdentity(cid),
 		logger:      synctest.TestLogger(t),
@@ -64,7 +64,7 @@ func TestMountRunner_Run_Error(t *testing.T) {
 
 // Validates: R-6.8
 func TestMountRunner_Run_Panic(t *testing.T) {
-	cid := testCanonicalID(t, "personal:panic@example.com")
+	cid := testCanonicalID(t, "personal:panic-example-com")
 	dr := &MountRunner{
 		identity:    testStandaloneMountIdentity(cid),
 		logger:      synctest.TestLogger(t),
@@ -86,7 +86,7 @@ func TestMountRunner_Run_Panic(t *testing.T) {
 
 // Validates: R-6.8
 func TestMountRunner_Run_PanicWithError(t *testing.T) {
-	cid := testCanonicalID(t, "personal:panic-err@example.com")
+	cid := testCanonicalID(t, "personal:panic-err-example-com")
 	dr := &MountRunner{
 		identity:    testStandaloneMountIdentity(cid),
 		logger:      synctest.TestLogger(t),
@@ -111,7 +111,7 @@ func TestMountRunner_Run_PanicWithError(t *testing.T) {
 func TestMountRunner_Run_PanicIsLoggedAtErrorWithStack(t *testing.T) {
 	capture, logger := synctest.NewLogCapture()
 	dr := &MountRunner{
-		identity:    testStandaloneMountIdentity(testCanonicalID(t, "personal:panic-log@example.com")),
+		identity:    testStandaloneMountIdentity(testCanonicalID(t, "personal:panic-log-example-com")),
 		displayName: "Panic Log Drive",
 		logger:      logger,
 	}
@@ -133,7 +133,7 @@ func TestMountRunner_Run_PanicIsLoggedAtErrorWithStack(t *testing.T) {
 
 // Validates: R-2.4
 func TestMountRunner_Run_ContextCanceled(t *testing.T) {
-	cid := testCanonicalID(t, "personal:cancel@example.com")
+	cid := testCanonicalID(t, "personal:cancel-example-com")
 	dr := &MountRunner{
 		identity:    testStandaloneMountIdentity(cid),
 		logger:      synctest.TestLogger(t),

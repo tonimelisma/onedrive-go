@@ -103,7 +103,7 @@ func writeNotifyTestConfig(t *testing.T) (*config.Holder, string) {
 
 	setTestDriveHome(t)
 	cfgPath := filepath.Join(t.TempDir(), "config.toml")
-	cid := driveid.MustCanonicalID("personal:user@example.com")
+	cid := driveid.MustCanonicalID("personal:user-example-com")
 	syncDir := t.TempDir()
 	require.NoError(t, config.AppendDriveSectionForTest(t.Context(), cfgPath, cid, syncDir))
 	require.NoError(t, config.SetDriveKeyForTest(t.Context(), cfgPath, cid, "sync_dir", syncDir))
@@ -170,7 +170,7 @@ func TestRunSyncDaemon_SignInFailureSetsStatusAndExitCode(t *testing.T) {
 	socket := newFakeNotifySocket(t)
 	notifier := socket.notifier(map[string]string{})
 
-	cid := driveid.MustCanonicalID("personal:user@example.com")
+	cid := driveid.MustCanonicalID("personal:user-example-com")
 	orch := &lifecycleOrchestrator{err: &multisync.WatchStartupError{
 		Summary: multisync.StartupSelectionSummary{Results: []multisync.MountStartupResult{{
 			Identity: testStandaloneMountIdentity(cid),

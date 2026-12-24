@@ -111,7 +111,7 @@ func TestPauseEndText_NamesAnotherYear(t *testing.T) {
 func TestRunPause_WithoutADurationReplacesATimedPause(t *testing.T) {
 	setTestDriveHome(t)
 
-	cid := driveid.MustCanonicalID("personal:user@example.com")
+	cid := driveid.MustCanonicalID("personal:user-example-com")
 	at := time.Date(2026, time.March, 1, 12, 0, 0, 0, time.UTC)
 
 	for name, later := range map[string]time.Duration{"still paused": time.Hour, "pause over": 3 * time.Hour} {

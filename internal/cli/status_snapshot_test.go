@@ -14,8 +14,8 @@ import (
 func TestFilterStatusSnapshot_IntersectsAccountAndDriveSelectors(t *testing.T) {
 	t.Parallel()
 
-	aliceCID := driveid.MustCanonicalID("personal:alice@example.com")
-	bobCID := driveid.MustCanonicalID("personal:bob@example.com")
+	aliceCID := driveid.MustCanonicalID("personal:alice-example-com")
+	bobCID := driveid.MustCanonicalID("personal:bob-example-com")
 
 	cfg := config.DefaultConfig()
 	cfg.Drives[aliceCID] = config.Drive{SyncDir: "/sync/alice"}
@@ -24,10 +24,10 @@ func TestFilterStatusSnapshot_IntersectsAccountAndDriveSelectors(t *testing.T) {
 	filtered, err := filterStatusSnapshot(accountViewSnapshot{
 		Config: cfg,
 		Accounts: []accountView{
-			{Email: "alice@example.com"},
-			{Email: "bob@example.com"},
+			{Email: "alice@example.com", AccountCanonicalID: aliceCID},
+			{Email: "bob@example.com", AccountCanonicalID: bobCID},
 		},
-	}, &accountTarget{Selector: "alice@example.com", Email: "alice@example.com"}, []string{bobCID.String()}, slog.New(slog.DiscardHandler))
+	}, &accountTarget{Label: "alice@example.com", Account: aliceCID}, []string{bobCID.String()}, slog.New(slog.DiscardHandler))
 	require.NoError(t, err)
 
 	assert.Empty(t, filtered.Config.Drives, "account and drive filters should intersect, not widen to a union")
@@ -42,9 +42,9 @@ func TestFilterStatusSnapshot_IntersectsAccountAndDriveSelectors(t *testing.T) {
 func TestFilterStatusSnapshot_ADriveSelectorShowsOnlyThatDrive(t *testing.T) {
 	t.Parallel()
 
-	personal := driveid.MustCanonicalID("personal:alice@example.com")
-	shared := driveid.MustCanonicalID("shared:alice@example.com:b!drive:01ITEM")
-	business := driveid.MustCanonicalID("business:alice@example.com")
+	personal := driveid.MustCanonicalID("personal:alice-example-com")
+	shared := driveid.MustCanonicalID("shared:alice-example-com:b!drive:01ITEM")
+	business := driveid.MustCanonicalID("business:work-alice-example-com")
 
 	cfg := config.DefaultConfig()
 	for _, cid := range []driveid.CanonicalID{personal, shared, business} {
@@ -73,7 +73,7 @@ func TestFilterStatusSnapshot_ADriveSelectorShowsOnlyThatDrive(t *testing.T) {
 // cannot be read.
 func TestConfiguredDriveState_APausedDriveWithAnUnreadableStoreIsUnavailable(t *testing.T) {
 	setTestDriveHome(t)
-	cid := driveid.MustCanonicalID("personal:alice@example.com")
+	cid := driveid.MustCanonicalID("personal:alice-example-com")
 	paused := true
 	drive := config.Drive{Paused: &paused}
 	querier := &mockSyncStateQuerier{state: &syncStateInfo{ReadError: "file is not a database"}}

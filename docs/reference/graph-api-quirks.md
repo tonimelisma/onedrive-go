@@ -890,7 +890,7 @@ Runtime policy:
 - when shared-folder discovery omits a folder, `drive add <raw-share-url>` is
   the preferred bypass because it resolves the share directly instead of
   depending on search or `sharedWithMe`
-- CLI discovery prints generated `shared:<recipientEmail>:<remoteDriveID>:<remoteItemID>`
+- CLI discovery prints generated `shared:<accountID>:<remoteDriveID>:<remoteItemID>`
   selectors, not original inbound links
 - sharing-link identity is treated as grant/provenance; item identity is the
   canonical operation target

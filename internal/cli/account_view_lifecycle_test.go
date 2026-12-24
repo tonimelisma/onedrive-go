@@ -135,23 +135,21 @@ func noConfiguredDriveLifecycleCase() accountViewLifecycleCase {
 func setupReadyAccountView(t *testing.T) (*config.Config, *config.Catalog) {
 	t.Helper()
 
-	cid := driveid.MustCanonicalID("personal:ready@example.com")
+	cid := driveid.MustCanonicalID("personal:ready-example-com")
 	cfg := config.DefaultConfig()
 	cfg.Drives[cid] = config.Drive{SyncDir: "~/OneDrive"}
-	writeTestTokenFile(t, config.DefaultDataDir(), "token_personal_ready@example.com.json")
+	writeTestTokenFile(t, config.DefaultDataDir(), "token_personal_ready-example-com.json")
 	seedCatalogAccount(t, cid, func(account *config.CatalogAccount) {
 		account.DisplayName = accountViewTestReadyUser
 	})
-	seedCatalogDrive(t, cid, func(drive *config.CatalogDrive) {
-		drive.OwnerAccountCanonical = cid.String()
-	})
+	seedCatalogDrive(t, cid, nil)
 	return cfg, loadStoredCatalogForTest(t)
 }
 
 func setupMissingAccountView(t *testing.T) (*config.Config, *config.Catalog) {
 	t.Helper()
 
-	cid := driveid.MustCanonicalID("personal:missing@example.com")
+	cid := driveid.MustCanonicalID("personal:missing-example-com")
 	seedCatalogAccount(t, cid, func(account *config.CatalogAccount) {
 		account.DisplayName = accountViewLifecycleMissingUser
 	})
@@ -161,7 +159,7 @@ func setupMissingAccountView(t *testing.T) (*config.Config, *config.Catalog) {
 func setupInvalidAccountView(t *testing.T) (*config.Config, *config.Catalog) {
 	t.Helper()
 
-	cid := driveid.MustCanonicalID("personal:invalid@example.com")
+	cid := driveid.MustCanonicalID("personal:invalid-example-com")
 	seedCatalogAccount(t, cid, func(account *config.CatalogAccount) {
 		account.DisplayName = accountViewLifecycleInvalidUser
 	})
@@ -172,8 +170,8 @@ func setupInvalidAccountView(t *testing.T) (*config.Config, *config.Catalog) {
 func setupRejectedAccountView(t *testing.T) (*config.Config, *config.Catalog) {
 	t.Helper()
 
-	cid := driveid.MustCanonicalID("personal:rejected@example.com")
-	writeTestTokenFile(t, config.DefaultDataDir(), "token_personal_rejected@example.com.json")
+	cid := driveid.MustCanonicalID("personal:rejected-example-com")
+	writeTestTokenFile(t, config.DefaultDataDir(), "token_personal_rejected-example-com.json")
 	seedCatalogAccount(t, cid, func(account *config.CatalogAccount) {
 		account.DisplayName = accountViewLifecycleRejectedUser
 		account.AuthRequirementReason = authstate.ReasonSyncAuthRejected
@@ -184,8 +182,8 @@ func setupRejectedAccountView(t *testing.T) (*config.Config, *config.Catalog) {
 func setupNoConfiguredDriveAccountView(t *testing.T) (*config.Config, *config.Catalog) {
 	t.Helper()
 
-	cid := driveid.MustCanonicalID("business:noconfig@contoso.com")
-	writeTestTokenFile(t, config.DefaultDataDir(), "token_business_noconfig@contoso.com.json")
+	cid := driveid.MustCanonicalID("business:noconfig-contoso-com")
+	writeTestTokenFile(t, config.DefaultDataDir(), "token_business_noconfig-contoso-com.json")
 	seedCatalogAccount(t, cid, func(account *config.CatalogAccount) {
 		account.DisplayName = accountViewLifecycleNoConfigUser
 	})

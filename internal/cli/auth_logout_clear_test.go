@@ -27,8 +27,8 @@ import (
 // same address (a personal and a work or school account can share one) keeps
 // its own requirement, whichever of the two sorts first.
 func TestExecutePlainLogout_ClearsPersistedAuthRequirement(t *testing.T) {
-	personal := driveid.MustCanonicalID("personal:logout-user@example.com")
-	business := driveid.MustCanonicalID("business:logout-user@example.com")
+	personal := driveid.MustCanonicalID("personal:logout-user-example-com")
+	business := driveid.MustCanonicalID("business:work-logout-user-example-com")
 
 	for _, pair := range [][2]driveid.CanonicalID{{personal, business}, {business, personal}} {
 		loggedOut, other := pair[0], pair[1]
@@ -62,8 +62,8 @@ func TestExecutePlainLogout_ClearsPersistedAuthRequirement(t *testing.T) {
 //
 // Validates: R-3.1.3, R-2.10.47, R-3.5.2
 func TestLogout_EndsTheSignInRequirementOfTheAccountWhoseTokenItDeleted(t *testing.T) {
-	personal := driveid.MustCanonicalID("personal:shared-address@example.com")
-	business := driveid.MustCanonicalID("business:shared-address@example.com")
+	personal := driveid.MustCanonicalID("personal:shared-address-example-com")
+	business := driveid.MustCanonicalID("business:work-shared-address-example-com")
 
 	for _, pair := range [][2]driveid.CanonicalID{{personal, business}, {business, personal}} {
 		configured, other := pair[0], pair[1]
@@ -77,7 +77,7 @@ func TestLogout_EndsTheSignInRequirementOfTheAccountWhoseTokenItDeleted(t *testi
 			for _, account := range []driveid.CanonicalID{personal, business} {
 				seedCatalogAccount(t, account, nil)
 				writeTestTokenFile(t, config.DefaultDataDir(),
-					"token_"+account.DriveType()+"_"+account.Email()+".json")
+					"token_"+account.DriveType()+"_"+account.AccountID()+".json")
 				seedAuthScope(t, account)
 				require.True(t, hasPersistedAccountAuthRequirement(t, account),
 					"fixture must start with a persisted auth requirement")
@@ -111,10 +111,9 @@ func sharedAddressLogoutFixture(t *testing.T, personal, business driveid.Canonic
 		require.NoError(t, config.AppendDriveSectionForTest(t.Context(), cfgPath, account, syncDir))
 		seedCatalogAccount(t, account, nil)
 		seedCatalogDrive(t, account, func(drive *config.CatalogDrive) {
-			drive.OwnerAccountCanonical = account.String()
 			drive.PrimaryForAccount = true
 		})
-		writeTestTokenFile(t, config.DefaultDataDir(), "token_"+account.DriveType()+"_"+account.Email()+".json")
+		writeTestTokenFile(t, config.DefaultDataDir(), "token_"+account.DriveType()+"_"+account.AccountID()+".json")
 	}
 
 	return cfgPath
@@ -125,13 +124,13 @@ func sharedAddressLogoutFixture(t *testing.T, personal, business driveid.Canonic
 //
 // Validates: R-3.5.2
 func TestLogout_RefusesAnEmailTwoAccountsShare(t *testing.T) {
-	personal := driveid.MustCanonicalID("personal:two-accounts@example.com")
-	business := driveid.MustCanonicalID("business:two-accounts@example.com")
+	personal := driveid.MustCanonicalID("personal:two-accounts-example-com")
+	business := driveid.MustCanonicalID("business:work-two-accounts-example-com")
 	cfgPath := sharedAddressLogoutFixture(t, personal, business)
 
 	var out bytes.Buffer
 	cc := newCommandContext(&out, cfgPath)
-	cc.Flags.Account = personal.Email()
+	cc.Flags.Account = emailForTest(personal)
 	err := runLogoutWithContext(t.Context(), cc, false)
 
 	require.Error(t, err)
@@ -151,8 +150,8 @@ func TestLogout_RefusesAnEmailTwoAccountsShare(t *testing.T) {
 //
 // Validates: R-3.5.2, R-3.1.3
 func TestLogout_ACanonicalIDSelectorRemovesOnlyThatAccount(t *testing.T) {
-	personal := driveid.MustCanonicalID("personal:two-accounts@example.com")
-	business := driveid.MustCanonicalID("business:two-accounts@example.com")
+	personal := driveid.MustCanonicalID("personal:two-accounts-example-com")
+	business := driveid.MustCanonicalID("business:work-two-accounts-example-com")
 
 	for _, pair := range [][2]driveid.CanonicalID{{personal, business}, {business, personal}} {
 		named, other := pair[0], pair[1]
@@ -179,8 +178,8 @@ func TestLogout_ACanonicalIDSelectorRemovesOnlyThatAccount(t *testing.T) {
 //
 // Validates: R-3.1.3
 func TestLogout_SaysWhenThereWasNoSavedLoginToRemove(t *testing.T) {
-	personal := driveid.MustCanonicalID("personal:two-accounts@example.com")
-	business := driveid.MustCanonicalID("business:two-accounts@example.com")
+	personal := driveid.MustCanonicalID("personal:two-accounts-example-com")
+	business := driveid.MustCanonicalID("business:work-two-accounts-example-com")
 	cfgPath := sharedAddressLogoutFixture(t, personal, business)
 	require.NoError(t, os.Remove(config.DriveTokenPath(personal)))
 
@@ -189,7 +188,7 @@ func TestLogout_SaysWhenThereWasNoSavedLoginToRemove(t *testing.T) {
 	cc.Flags.Account = personal.String()
 	require.NoError(t, runLogoutWithContext(t.Context(), cc, false))
 
-	assert.Contains(t, out.String(), "Token already removed for "+personal.Email())
+	assert.Contains(t, out.String(), "Token already removed for "+emailForTest(personal))
 	assert.NotContains(t, out.String(), "Token removed for")
 	cfg, err := config.LoadOrDefault(cfgPath, slog.New(slog.DiscardHandler))
 	require.NoError(t, err)
@@ -202,8 +201,8 @@ func TestLogout_SaysWhenThereWasNoSavedLoginToRemove(t *testing.T) {
 //
 // Validates: R-3.5.2, R-3.1.3
 func TestLogout_AnUnknownAccountIDLeavesTheOtherAccountAtItsAddress(t *testing.T) {
-	personal := driveid.MustCanonicalID("personal:two-accounts@example.com")
-	business := driveid.MustCanonicalID("business:two-accounts@example.com")
+	personal := driveid.MustCanonicalID("personal:two-accounts-example-com")
+	business := driveid.MustCanonicalID("business:work-two-accounts-example-com")
 
 	for _, pair := range [][2]driveid.CanonicalID{{personal, business}, {business, personal}} {
 		named, other := pair[0], pair[1]
@@ -213,10 +212,9 @@ func TestLogout_AnUnknownAccountIDLeavesTheOtherAccountAtItsAddress(t *testing.T
 			require.NoError(t, config.AppendDriveSectionForTest(t.Context(), cfgPath, other, t.TempDir()))
 			seedCatalogAccount(t, other, nil)
 			seedCatalogDrive(t, other, func(drive *config.CatalogDrive) {
-				drive.OwnerAccountCanonical = other.String()
 				drive.PrimaryForAccount = true
 			})
-			writeTestTokenFile(t, config.DefaultDataDir(), "token_"+other.DriveType()+"_"+other.Email()+".json")
+			writeTestTokenFile(t, config.DefaultDataDir(), "token_"+other.DriveType()+"_"+other.AccountID()+".json")
 			statePath := config.DriveStatePath(other)
 			require.NoError(t, os.WriteFile(statePath, []byte("sync state"), 0o600))
 

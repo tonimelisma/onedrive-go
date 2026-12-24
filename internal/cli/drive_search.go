@@ -161,17 +161,17 @@ func searchAccountSharePoint(
 	sites, err := client.SearchSites(ctx, query, sharePointSearchLimit)
 	if err != nil {
 		if errors.Is(err, graph.ErrUnauthorized) {
-			logger.Debug("SharePoint search rejected the saved login", "account", tokenCID.Email(), "error", err)
+			logger.Debug("SharePoint search rejected the saved login", "account", tokenCID.String(), "error", err)
 			return nil, nil, []accountAuthRequirement{tokenAuthRequirement(account, err)}, nil
 		}
 
 		// A failed search is not an empty result: report it so the command
 		// fails, or names it beside other accounts' results, instead of
 		// printing "No SharePoint sites found".
-		return nil, nil, nil, fmt.Errorf("searching SharePoint for %s: %w", tokenCID.Email(), err)
+		return nil, nil, nil, fmt.Errorf("searching SharePoint for %s: %w", account.Email, err)
 	}
 
-	libraries, unlisted, err := listSiteLibraries(ctx, client, tokenCID.Email(), sites, logger)
+	libraries, unlisted, err := listSiteLibraries(ctx, client, account, sites, logger)
 	if err != nil {
 		return nil, nil, nil, err
 	}

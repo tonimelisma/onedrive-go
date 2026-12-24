@@ -225,23 +225,23 @@ func TestResolveDriveSelection(t *testing.T) {
 
 	// A regression returns the suite drive, so each result prints masked.
 	t.Run("uses env selected drive for empty request", func(t *testing.T) {
-		assertOutputEqual(t, "shared:user@example.com:drive:item", resolveDriveSelection(
-			map[string]string{"ONEDRIVE_GO_DRIVE": "shared:user@example.com:drive:item"},
+		assertOutputEqual(t, "shared:user-example-com:drive:item", resolveDriveSelection(
+			map[string]string{"ONEDRIVE_GO_DRIVE": "shared:user-example-com:drive:item"},
 			"",
 		))
 	})
 
 	t.Run("uses env selected drive for suite drive request", func(t *testing.T) {
-		assertOutputEqual(t, "business:alt@example.com", resolveDriveSelection(
-			map[string]string{"ONEDRIVE_GO_DRIVE": "business:alt@example.com"},
+		assertOutputEqual(t, "business:alt-example-com", resolveDriveSelection(
+			map[string]string{"ONEDRIVE_GO_DRIVE": "business:alt-example-com"},
 			drive,
 		))
 	})
 
 	t.Run("preserves explicit non-default drive", func(t *testing.T) {
-		assertOutputEqual(t, "business:other@example.com", resolveDriveSelection(
-			map[string]string{"ONEDRIVE_GO_DRIVE": "shared:user@example.com:drive:item"},
-			"business:other@example.com",
+		assertOutputEqual(t, "business:other-example-com", resolveDriveSelection(
+			map[string]string{"ONEDRIVE_GO_DRIVE": "shared:user-example-com:drive:item"},
+			"business:other-example-com",
 		))
 	})
 }

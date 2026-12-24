@@ -6,7 +6,7 @@
       "org_name": "Contoso",
       "drives": [
         {
-          "mount_ref": "q31wKagXD6nLz97REEdOvz_t-vIVwB4fHKzpgYrgfwo",
+          "mount_ref": "EzTCJLZx-FFLf_G1sJ4MhVaWsmPeuphmApXU5ys-xBk",
           "kind": "personal_onedrive",
           "name": "Alice Example's personal OneDrive",
           "folder": "/Users/alice/OneDrive",
@@ -53,7 +53,7 @@
           },
           "shared_folders": [
             {
-              "mount_ref": "gH9xM5RsNZEGvohwhTrLyBzqOhjOxe12cI7NWqFZ-T0",
+              "mount_ref": "D8sh88gGTqGnAgDpt7PPf0PVBo1druqUuRbX_j7ijLc",
               "kind": "shared_folder",
               "name": "Docs",
               "folder": "/Users/alice/OneDrive/Shared/Docs",
@@ -80,7 +80,7 @@
       },
       "drives": [
         {
-          "mount_ref": "LvTKHaNBJ68u22RjrqKGiGfmOTdTqFQawZcsHrdSNz0",
+          "mount_ref": "0F504IcHNA1DMoiGIbXFfvSMOAMLiu_wNmqiL_rrpQ4",
           "kind": "business_onedrive",
           "name": "OneDrive - Example Corp",
           "folder": "/Users/bob/WorkDrive",

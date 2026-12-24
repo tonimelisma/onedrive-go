@@ -138,8 +138,8 @@ func TestPrintStatJSON_ZeroTimestampsUseEmptyString(t *testing.T) {
 func TestRunStat_ClearsPersistedAuthScopeAfterSuccessfulAuthenticatedProof(t *testing.T) {
 	setTestDriveHome(t)
 
-	cid := driveid.MustCanonicalID("personal:user@example.com")
-	writeTestTokenFile(t, config.DefaultDataDir(), "token_personal_user@example.com.json")
+	cid := driveid.MustCanonicalID("personal:user-example-com")
+	writeTestTokenFile(t, config.DefaultDataDir(), "token_personal_user-example-com.json")
 	seedAuthScope(t, cid)
 
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

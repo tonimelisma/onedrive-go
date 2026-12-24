@@ -196,7 +196,7 @@ func (q *rootRecordingQuerier) QuerySyncState(
 func TestBuildChildStatusDrive_ReadsTheStoreAsASharedFolder(t *testing.T) {
 	t.Parallel()
 
-	parentID := driveid.MustCanonicalID("personal:owner@example.com")
+	parentID := driveid.MustCanonicalID("personal:owner-example-com")
 	querier := &rootRecordingQuerier{}
 	child := &childMountStatusInput{
 		ParentID: parentID,
@@ -221,7 +221,7 @@ func TestConfiguredDriveState_ReadsTheStoreAsADrive(t *testing.T) {
 
 	querier := &rootRecordingQuerier{}
 
-	configuredDriveState(t.Context(), driveid.MustCanonicalID("personal:owner@example.com"), &config.Drive{}, querier)
+	configuredDriveState(t.Context(), driveid.MustCanonicalID("personal:owner-example-com"), &config.Drive{}, querier)
 
 	assert.Equal(t, []statusStoreRoot{statusStoreRootDrive}, querier.roots)
 }

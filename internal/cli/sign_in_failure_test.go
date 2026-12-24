@@ -84,8 +84,8 @@ func saveExpiredSignIn(t *testing.T, cid driveid.CanonicalID) {
 	t.Helper()
 
 	require.NoError(t, tokenfile.Save(config.DriveTokenPath(cid), &oauth2.Token{
-		AccessToken:  "expired-" + cid.Email(),
-		RefreshToken: "refresh-" + cid.Email(),
+		AccessToken:  "expired-" + cid.AccountID(),
+		RefreshToken: "refresh-" + cid.AccountID(),
 		TokenType:    "Bearer",
 		Expiry:       time.Now().Add(-time.Hour),
 	}))
@@ -99,7 +99,7 @@ func lsWithSignIn(t *testing.T, signInHTTP *http.Client) error {
 
 	var graphRequests atomic.Int32
 	var stdout, stderr bytes.Buffer
-	cid := driveid.MustCanonicalID("personal:user@example.com")
+	cid := driveid.MustCanonicalID("personal:user-example-com")
 	cc := newFileCommandTestContext(t, cid, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		graphRequests.Add(1)
 		w.WriteHeader(http.StatusOK)

@@ -14,8 +14,8 @@ func runSharedGet(cmd *cobra.Command, args []string, cc *CLIContext) error {
 		return err
 	}
 
-	driveID := driveid.New(cc.SharedTarget.Ref.RemoteDriveID)
-	itemID := cc.SharedTarget.Ref.RemoteItemID
+	driveID := driveid.New(cc.SharedTarget.ID.SourceDriveID())
+	itemID := cc.SharedTarget.ID.SourceItemID()
 
 	if item.IsFolder {
 		localPath, targetErr := localFolderTarget(args, item.Name)
@@ -25,7 +25,7 @@ func runSharedGet(cmd *cobra.Command, args []string, cc *CLIContext) error {
 
 		// A shared folder has no path in the recipient's drive; its tree is
 		// listed by item ID, as every folder get lists it.
-		return downloadFolder(ctx, cc, clients.Meta, clients.Transfer, driveID, itemID, cc.SharedTarget.Selector(), localPath)
+		return downloadFolder(ctx, cc, clients.Meta, clients.Transfer, driveID, itemID, cc.SharedTarget.ID.String(), localPath)
 	}
 
 	localPath, err := localFileTarget(args, item.Name)
@@ -38,5 +38,5 @@ func runSharedGet(cmd *cobra.Command, args []string, cc *CLIContext) error {
 		return err
 	}
 
-	return downloadOneFile(ctx, cc, tm, driveID, itemID, item, cc.SharedTarget.Selector(), localPath)
+	return downloadOneFile(ctx, cc, tm, driveID, itemID, item, cc.SharedTarget.ID.String(), localPath)
 }

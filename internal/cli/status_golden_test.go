@@ -29,8 +29,8 @@ func goldenStatusAccounts() []statusAccount {
 				{
 					// A realistic mount ID so the golden shows a real mount_ref
 					// digest rather than an empty string.
-					InternalID: "personal:alice@example.com",
-					MountRef:   config.MountRef("personal:alice@example.com"),
+					InternalID: "personal:alice-example-com",
+					MountRef:   config.MountRef("personal:alice-example-com"),
 					Kind:       statusDriveKindPersonalOneDrive,
 					Name:       "Alice Example's personal OneDrive",
 					Folder:     "/Users/alice/OneDrive",
@@ -89,8 +89,8 @@ func goldenStatusAccounts() []statusAccount {
 			AuthAction:  authReasonTextFor(authstate.ReasonInvalidSavedLogin).Action,
 			Drives: []statusDrive{
 				{
-					InternalID: "business:bob@example.com",
-					MountRef:   config.MountRef("business:bob@example.com"),
+					InternalID: "business:bob-example-com",
+					MountRef:   config.MountRef("business:bob-example-com"),
 					Kind:       statusDriveKindBusinessOneDrive,
 					Name:       "OneDrive - Example Corp",
 					Folder:     "/Users/bob/WorkDrive",
@@ -107,9 +107,9 @@ func goldenBlockedSharedFolder() statusDrive {
 	metadata := syncshortcut.ShortcutRootStatus(syncshortcut.ShortcutRootStateRemovedCleanupBlocked)
 	autoRetry := metadata.AutoRetry
 	return statusDrive{
-		InternalID:           "personal:alice@example.com|binding-docs",
-		MountRef:             config.MountRef("personal:alice@example.com|binding-docs"),
-		NamespaceID:          "personal:alice@example.com",
+		InternalID:           "personal:alice-example-com|binding-docs",
+		MountRef:             config.MountRef("personal:alice-example-com|binding-docs"),
+		NamespaceID:          "personal:alice-example-com",
 		Kind:                 statusDriveKindSharedFolder,
 		Name:                 "Docs",
 		Folder:               "/Users/alice/OneDrive/Shared/Docs",

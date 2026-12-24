@@ -1,7 +1,6 @@
 package driveops
 
 import (
-	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -66,13 +65,9 @@ type MountSessionConfig struct {
 	TokenOwnerCanonical driveid.CanonicalID
 	DriveID             driveid.ID
 	RemoteRootItemID    string
-	// AccountEmail is the address the drive is configured under, "" for the
-	// token owner's.
+	// AccountEmail is the token owner's address, a label for what a person
+	// reads.
 	AccountEmail string
-}
-
-func (m *MountSessionConfig) accountEmail() string {
-	return cmp.Or(m.AccountEmail, m.TokenOwnerCanonical.Email())
 }
 
 // SetAuthenticatedSuccessHooks installs the same best-effort success hook on
@@ -242,7 +237,7 @@ func (r *SessionRuntime) session(
 	}
 
 	if mount.DriveID.IsZero() {
-		return nil, &UnknownDriveError{AccountEmail: mount.TokenOwnerCanonical.Email()}
+		return nil, &UnknownDriveError{AccountEmail: mount.AccountEmail}
 	}
 
 	r.logger.Debug("session created",
@@ -271,12 +266,12 @@ func (r *SessionRuntime) SharedTargetClients(
 ) (*AccountClients, error) {
 	tokenPath := config.DriveTokenPath(cid)
 	if tokenPath == "" {
-		return nil, fmt.Errorf("cannot determine token path for account %q", cid.Email())
+		return nil, fmt.Errorf("cannot determine token path for account %q", cid)
 	}
 
 	meta, transfer, err := r.clientsForTokenPath(
 		tokenPath,
-		r.interactiveClientsForSharedTarget(cid.Email(), remoteDriveID, remoteItemID),
+		r.interactiveClientsForSharedTarget(cid.String(), remoteDriveID, remoteItemID),
 	)
 	if err != nil {
 		return nil, err
@@ -511,7 +506,7 @@ func (r *SessionRuntime) BootstrapMeta(tokenPath string) *http.Client {
 }
 
 func (r *SessionRuntime) interactiveClientsForMount(mount *MountSessionConfig) graphtransport.ClientSet {
-	account := mount.accountEmail()
+	account := mount.TokenOwnerCanonical.String()
 	if mount.RemoteRootItemID != "" {
 		return r.interactiveClientsForSharedTarget(account, mount.DriveID.String(), mount.RemoteRootItemID)
 	}

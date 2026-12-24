@@ -151,7 +151,7 @@ func TestRunOnce_TheSignInRequirementIsTheSyncedAccountsAloneOfTwoAtOneAddress(t
 	t.Parallel()
 
 	personal := testEngineAccountCanonicalID()
-	business := driveid.MustCanonicalID(driveid.DriveTypeBusiness + ":" + engineTestEmail)
+	business := driveid.MustCanonicalID(driveid.DriveTypeBusiness + ":" + engineTestAccountID)
 
 	for _, pair := range [][2]driveid.CanonicalID{{personal, business}, {business, personal}} {
 		synced, other := pair[0], pair[1]

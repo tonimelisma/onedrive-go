@@ -331,18 +331,21 @@ func ciShortcutFixtureSources() map[string]map[string]string {
 }
 
 // ciLiveJobVariables lists, per live job, the variables that carry its test
-// drives and the account allowlist, each with the Key Vault secret that holds
-// it: the masking step names the secret, never the value.
+// drives, the account allowlist and the credential bundle's catalog, each with
+// the Key Vault secret that holds it: the masking step names the secret, never
+// the value.
 func ciLiveJobVariables() map[string]map[string]string {
 	return map[string]map[string]string{
 		"integration": {
 			"ONEDRIVE_TEST_DRIVE":            "onedrive-test-drive-integration",
 			"ONEDRIVE_ALLOWED_TEST_ACCOUNTS": "onedrive-test-allowed-accounts",
+			"ONEDRIVE_TEST_CATALOG":          "onedrive-test-catalog",
 		},
 		"e2e": {
 			"ONEDRIVE_TEST_DRIVE":            "onedrive-test-drive-e2e",
 			"ONEDRIVE_TEST_DRIVE_2":          "onedrive-test-drive-e2e-2",
 			"ONEDRIVE_ALLOWED_TEST_ACCOUNTS": "onedrive-test-allowed-accounts",
+			"ONEDRIVE_TEST_CATALOG":          "onedrive-test-catalog",
 		},
 	}
 }
@@ -675,7 +678,7 @@ func TestCIRedactScript_RedactsEverySpellingOrFails(t *testing.T) {
 		out, err := cmd.CombinedOutput()
 		return string(out), err
 	}
-	const line = "drive personal:alice.a@example.test of alice.a@example.test\n"
+	const line = "drive personal:aliceaccount of alice.a@example.test\n"
 
 	runnerTemp, logs := t.TempDir(), t.TempDir()
 	nested := filepath.Join(logs, "a test", "debug.log")
@@ -687,7 +690,7 @@ func TestCIRedactScript_RedactsEverySpellingOrFails(t *testing.T) {
 	assert.Contains(t, out, "no list of the spellings to redact")
 
 	require.NoError(t, os.WriteFile(filepath.Join(runnerTemp, ciTestMasksFile),
-		[]byte("alice.a@example.test\n\npersonal:alice.a@example.test\n"), 0o600))
+		[]byte("alice.a@example.test\n\npersonal:aliceaccount\n"), 0o600))
 	out, err = redact(runnerTemp, logs)
 	require.NoError(t, err, out)
 	got, err := readFile(nested)
@@ -720,9 +723,10 @@ func TestCIMaskScript_MasksEverySpellingAndExportsTheNames(t *testing.T) {
 	t.Parallel()
 
 	const (
-		first     = "personal:Alice.A@example.test"
-		second    = "business:bob_b@example.test"
+		first     = "personal:aliceaccount"
+		second    = "business:bobbaccounta"
 		allowlist = first + ", " + second
+		catalog   = `{"accounts":{"a":{"email":"Alice.A@example.test"},"b":{"email":"bob_b@example.test"},"c":{}}}`
 	)
 	dir := t.TempDir()
 	githubEnv := filepath.Join(dir, "github-env")
@@ -730,6 +734,7 @@ func TestCIMaskScript_MasksEverySpellingAndExportsTheNames(t *testing.T) {
 		"ONEDRIVE_TEST_DRIVE":            first,
 		"ONEDRIVE_TEST_DRIVE_2":          second,
 		"ONEDRIVE_ALLOWED_TEST_ACCOUNTS": allowlist,
+		"ONEDRIVE_TEST_CATALOG":          catalog,
 	}, map[string]string{
 		"ONEDRIVE_TEST_SHORTCUT_READONLY_PARENT_DRIVE_FROM": "ONEDRIVE_TEST_DRIVE",
 		"ONEDRIVE_TEST_SHORTCUT_WRITABLE_PARENT_DRIVE_FROM": "ONEDRIVE_TEST_DRIVE_2",
@@ -744,9 +749,9 @@ func TestCIMaskScript_MasksEverySpellingAndExportsTheNames(t *testing.T) {
 	for _, spelling := range []string{
 		first, second, allowlist,
 		"Alice.A@example.test", "alice.a@example.test", "bob_b@example.test",
-		"personal:alice.a@example.test", "personal%3AAlice.A%40example.test", "Alice.A%40example.test",
-		"alice.a%40example.test", "personal-Alice-A-example-test", "personal_Alice.A@example.test",
-		"business-bob-b-example-test", "business_bob_b@example.test",
+		"Alice.A%40example.test", "alice.a%40example.test",
+		"aliceaccount", "personal%3Aaliceaccount", "personal-aliceaccount", "personal_aliceaccount",
+		"bobbaccounta", "business-bobbaccounta", "business_bobbaccounta",
 	} {
 		assert.True(t, masked[spelling], "%q is not masked", spelling)
 	}
@@ -762,10 +767,10 @@ func TestCIMaskScript_MasksEverySpellingAndExportsTheNames(t *testing.T) {
 		"ONEDRIVE_TEST_DRIVE=" + first,
 		"ONEDRIVE_TEST_DRIVE_2=" + second,
 		"ONEDRIVE_ALLOWED_TEST_ACCOUNTS=" + allowlist,
-		"ONEDRIVE_TEST_DRIVE_VAULT_SECRET=onedrive-cache-personal-Alice-A-example-test",
-		"ONEDRIVE_TEST_DRIVE_TOKEN_FILE=token_personal_Alice.A@example.test.json",
-		"ONEDRIVE_TEST_DRIVE_2_VAULT_SECRET=onedrive-cache-business-bob-b-example-test",
-		"ONEDRIVE_TEST_DRIVE_2_TOKEN_FILE=token_business_bob_b@example.test.json",
+		"ONEDRIVE_TEST_DRIVE_VAULT_SECRET=onedrive-cache-personal-aliceaccount",
+		"ONEDRIVE_TEST_DRIVE_TOKEN_FILE=token_personal_aliceaccount.json",
+		"ONEDRIVE_TEST_DRIVE_2_VAULT_SECRET=onedrive-cache-business-bobbaccounta",
+		"ONEDRIVE_TEST_DRIVE_2_TOKEN_FILE=token_business_bobbaccounta.json",
 		"ONEDRIVE_TEST_SHORTCUT_READONLY_PARENT_DRIVE=" + first,
 		"ONEDRIVE_TEST_SHORTCUT_WRITABLE_PARENT_DRIVE=" + second,
 	}, environment)
@@ -776,14 +781,15 @@ func TestCIMaskScript_MasksEverySpellingAndExportsTheNames(t *testing.T) {
 	_, environment = runCIMaskScript(t, single, filepath.Join(single, "github-env"), map[string]string{
 		"ONEDRIVE_TEST_DRIVE":            first,
 		"ONEDRIVE_ALLOWED_TEST_ACCOUNTS": first,
+		"ONEDRIVE_TEST_CATALOG":          catalog,
 	}, map[string]string{
 		"ONEDRIVE_TEST_DRIVE_2": second,
 	})
 	assert.ElementsMatch(t, []string{
 		"ONEDRIVE_TEST_DRIVE=" + first,
 		"ONEDRIVE_ALLOWED_TEST_ACCOUNTS=" + first,
-		"ONEDRIVE_TEST_DRIVE_VAULT_SECRET=onedrive-cache-personal-Alice-A-example-test",
-		"ONEDRIVE_TEST_DRIVE_TOKEN_FILE=token_personal_Alice.A@example.test.json",
+		"ONEDRIVE_TEST_DRIVE_VAULT_SECRET=onedrive-cache-personal-aliceaccount",
+		"ONEDRIVE_TEST_DRIVE_TOKEN_FILE=token_personal_aliceaccount.json",
 	}, environment)
 }
 
@@ -795,8 +801,9 @@ func TestCIMaskScript_RefusesAShortcutMappingToAnotherVariable(t *testing.T) {
 	t.Parallel()
 
 	stderr := failCIMaskScript(t, map[string]string{
-		"ONEDRIVE_TEST_DRIVE":            "personal:alice@example.test",
-		"ONEDRIVE_ALLOWED_TEST_ACCOUNTS": "personal:alice@example.test",
+		"ONEDRIVE_TEST_DRIVE":            "personal:aliceaccount",
+		"ONEDRIVE_ALLOWED_TEST_ACCOUNTS": "personal:aliceaccount",
+		"ONEDRIVE_TEST_CATALOG":          `{"accounts":{}}`,
 	}, map[string]string{
 		"ONEDRIVE_TEST_SHORTCUT_WRITABLE_PARENT_DRIVE_FROM": "HOME",
 	})
@@ -805,19 +812,27 @@ func TestCIMaskScript_RefusesAShortcutMappingToAnotherVariable(t *testing.T) {
 
 // Validates: R-6.10.27
 //
-// The drive and the allowlist a job needs come from the vault or the job
+// The drive, the allowlist and the catalog a job needs come from the vault or the job
 // stops: a missing secret name, a secret the vault does not hold and an
 // empty one each fail, naming the variable, never a value.
 func TestCIMaskScript_RefusesAValueTheVaultDoesNotGive(t *testing.T) {
 	t.Parallel()
 
-	const drive = "personal:alice@example.test"
+	const drive = "personal:aliceaccount"
 	noAllowlist := failCIMaskScript(t, map[string]string{"ONEDRIVE_TEST_DRIVE": drive}, nil)
 	assert.Contains(t, noAllowlist, "ONEDRIVE_ALLOWED_TEST_ACCOUNTS_FROM_VAULT must name the Key Vault secret")
 	assert.NotContains(t, noAllowlist, drive)
 
 	empty := failCIMaskScript(t, map[string]string{"ONEDRIVE_TEST_DRIVE": drive, "ONEDRIVE_ALLOWED_TEST_ACCOUNTS": " "}, nil)
 	assert.Contains(t, empty, "the Key Vault secret ONEDRIVE_ALLOWED_TEST_ACCOUNTS_FROM_VAULT names holds nothing")
+
+	allowed := map[string]string{"ONEDRIVE_TEST_DRIVE": drive, "ONEDRIVE_ALLOWED_TEST_ACCOUNTS": drive}
+	noCatalog := failCIMaskScript(t, allowed, nil)
+	assert.Contains(t, noCatalog, "ONEDRIVE_TEST_CATALOG_FROM_VAULT must name the Key Vault secret")
+	allowed["ONEDRIVE_TEST_CATALOG"] = "alice.a@example.test"
+	noAccounts := failCIMaskScript(t, allowed, nil)
+	assert.Contains(t, noAccounts, "the Key Vault secret ONEDRIVE_TEST_CATALOG_FROM_VAULT names holds no catalog")
+	assert.NotContains(t, noAccounts, "alice")
 
 	unknown := failCIMaskScript(t, map[string]string{"ONEDRIVE_ALLOWED_TEST_ACCOUNTS": drive}, map[string]string{
 		"ONEDRIVE_TEST_DRIVE_FROM_VAULT": "onedrive-test-missing",

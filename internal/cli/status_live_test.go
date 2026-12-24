@@ -22,7 +22,6 @@ import (
 	"golang.org/x/oauth2"
 
 	"github.com/tonimelisma/onedrive-go/internal/config"
-	"github.com/tonimelisma/onedrive-go/internal/driveid"
 	"github.com/tonimelisma/onedrive-go/internal/driveops"
 	"github.com/tonimelisma/onedrive-go/internal/graph"
 	"github.com/tonimelisma/onedrive-go/internal/synctest"
@@ -141,7 +140,7 @@ func newStatusLiveRun(t *testing.T, graphURL string, budget *statusLiveTestBudge
 
 	cfgPath := filepath.Join(t.TempDir(), "config.toml")
 	for i, email := range emails {
-		cid := driveid.MustCanonicalID("personal:" + email)
+		cid := personalAccountAt(email)
 		require.NoError(t, config.AppendDriveSectionForTest(t.Context(), cfgPath, cid, fmt.Sprintf("~/OneDrive-%d", i)))
 		seedCatalogAccount(t, cid, func(account *config.CatalogAccount) {
 			account.DisplayName = statusLiveTestLocalName
@@ -257,7 +256,7 @@ func TestStatus_ASignInFailureStillMarksTheAccount(t *testing.T) {
 		require.NoError(t, run.status(t, t.Context()))
 		assert.Contains(t, run.stdout.String(), "Sign-in required: ")
 		assert.Empty(t, run.notes())
-		assert.True(t, hasPersistedAccountAuthRequirement(t, driveid.MustCanonicalID("personal:"+statusLiveTestEmailA)))
+		assert.True(t, hasPersistedAccountAuthRequirement(t, personalAccountAt(statusLiveTestEmailA)))
 	})
 
 	t.Run("json", func(t *testing.T) {
@@ -464,7 +463,7 @@ func TestStatus_AStorageServerErrorIsNoted(t *testing.T) {
 // Validates: R-6.8.28, R-6.8.27
 func TestStatus_OneAccountsThrottleLeavesTheOtherAlone(t *testing.T) {
 	srv := newStatusGraphServer(t, func(w http.ResponseWriter, r *http.Request, _ <-chan struct{}) {
-		if strings.Contains(r.Header.Get("Authorization"), statusLiveTestEmailA) {
+		if strings.Contains(r.Header.Get("Authorization"), personalAccountAt(statusLiveTestEmailA).AccountID()) {
 			w.Header().Set("Retry-After", statusLiveTestRetryAfter)
 			w.WriteHeader(http.StatusTooManyRequests)
 			return
@@ -534,7 +533,7 @@ func TestStatus_ASlowTokenRefreshIsCutByTheBudget(t *testing.T) {
 	authHTTP := &http.Client{Timeout: statusLiveTestSignInTimeout, Transport: statusSignInRedirect{target: signInTarget}}
 
 	run := newStatusLiveRun(t, graphSrv.URL, budget, statusLiveTestEmailA)
-	require.NoError(t, tokenfile.Save(config.DriveTokenPath(driveid.MustCanonicalID("personal:"+statusLiveTestEmailA)), &oauth2.Token{
+	require.NoError(t, tokenfile.Save(config.DriveTokenPath(personalAccountAt(statusLiveTestEmailA)), &oauth2.Token{
 		AccessToken:  "expired-" + statusLiveTestEmailA,
 		RefreshToken: "refresh-" + statusLiveTestEmailA,
 		TokenType:    "Bearer",
@@ -562,7 +561,7 @@ func TestStatus_ASignInConnectionFailureIsNamedInTheNote(t *testing.T) {
 		writeStatusTestUser(t, w)
 	})
 	run := newStatusLiveRun(t, graphSrv.URL, newStatusLiveTestBudget(), statusLiveTestEmailA)
-	saveExpiredSignIn(t, driveid.MustCanonicalID("personal:"+statusLiveTestEmailA))
+	saveExpiredSignIn(t, personalAccountAt(statusLiveTestEmailA))
 	authHTTP := &http.Client{Timeout: failingSignInDeadline, Transport: failingSignIn{err: io.ErrUnexpectedEOF}}
 	run.cc.Runtime.TokenSourceFn = func(tokenPath string, logger *slog.Logger) (graph.TokenSource, error) {
 		return graph.TokenSourceFromPath(tokenPath, authHTTP, logger)
@@ -695,7 +694,7 @@ func TestStatus_APanicAskingOneAccountLeavesItsLocalStateAndTheOthersDetails(t *
 
 	run := newStatusLiveRun(t, srv.URL, newStatusLiveTestBudget(), statusLiveTestEmailA, statusLiveTestEmailB)
 	run.cc.Runtime.TokenSourceFn = func(tokenPath string, _ *slog.Logger) (graph.TokenSource, error) {
-		if strings.Contains(filepath.Base(tokenPath), statusLiveTestEmailB) {
+		if strings.Contains(filepath.Base(tokenPath), personalAccountAt(statusLiveTestEmailB).AccountID()) {
 			return panickingTokenSource{}, nil
 		}
 

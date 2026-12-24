@@ -16,7 +16,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/tonimelisma/onedrive-go/internal/sharedref"
+	"github.com/tonimelisma/onedrive-go/internal/driveid"
 )
 
 // The tests of this file hold each position mask to the product text it
@@ -27,6 +27,7 @@ import (
 // position mask can mask them; an address is of the address shape, which
 // masks it anywhere, so a sharer label is held with an invented name.
 const (
+	inventedPositionAccount = "nobodyposacc"
 	inventedPositionAddress = "nobody.position@example.test"
 	inventedPositionSharer  = "Nobody Position"
 	inventedPositionDrive   = "inventedpositiondrive"
@@ -138,11 +139,10 @@ func assertMasked(t *testing.T, roles DriveRoles, what, text string, values ...s
 func TestSelectorMaskFollowsTheProductsSelector(t *testing.T) {
 	t.Parallel()
 
-	selector := sharedref.Ref{
-		AccountEmail: inventedPositionAddress, RemoteDriveID: inventedPositionDrive, RemoteItemID: inventedPositionItem,
-	}.String()
-	assertMasked(t, plantedSuiteRoles(), "a shared selector", "drive add "+selector,
-		inventedPositionAddress, inventedPositionDrive, inventedPositionItem)
+	selector, err := driveid.ConstructShared(inventedPositionAccount, inventedPositionDrive, inventedPositionItem)
+	require.NoError(t, err)
+	assertMasked(t, plantedSuiteRoles(), "a shared item's ID", "drive add "+selector.String(),
+		inventedPositionAccount, inventedPositionDrive, inventedPositionItem)
 }
 
 // A shared drive's state database is named by its canonical ID, its colons
@@ -167,17 +167,22 @@ func TestStateFileNameMaskFollowsTheProductsStatePath(t *testing.T) {
 	driveIDFile := parseProductFile(t, "internal", "driveid", "canonical.go")
 	source, err := readProductSource(productPath("internal", "driveid", "canonical.go"))
 	require.NoError(t, err)
-	assert.Contains(t, source, `c.driveType + ":" + c.email + ":" + c.sourceDriveID + ":" + c.sourceItemID`,
+	assert.Contains(t, source, `c.driveType + ":" + c.accountID + ":" + c.sourceDriveID + ":" + c.sourceItemID`,
 		"a shared canonical ID is spelled another way: give fileNameSelectorPattern its new form")
 
+	accountID, err := driveid.AccountID(driveid.DriveTypePersonal, "a user no role names")
+	require.NoError(t, err)
+	assert.Len(t, accountID, len(inventedPositionAccount),
+		"an account ID has another length: give fileNameSelectorPattern its new form")
+
 	canonicalID := strings.Join([]string{
-		productConstant(t, driveIDFile, "DriveTypeShared"), inventedPositionAddress, inventedPositionDrive, inventedPositionItem,
+		productConstant(t, driveIDFile, "DriveTypeShared"), inventedPositionAccount, inventedPositionDrive, inventedPositionItem,
 	}, ":")
 	fileName := productConstant(t, configFile, "stateDBPrefix") + strings.ReplaceAll(canonicalID, replaced, replacement) +
 		productConstant(t, configFile, "stateDBSuffix")
 	assertMasked(t, plantedSuiteRoles(), "a shared drive's state database",
 		"open /tmp/onedrive-go/"+fileName+": permission denied",
-		inventedPositionAddress, inventedPositionDrive, inventedPositionItem)
+		inventedPositionAccount, inventedPositionDrive, inventedPositionItem)
 }
 
 // routeFormats are the routes internal/graph requests: every string literal

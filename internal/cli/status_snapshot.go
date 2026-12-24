@@ -313,7 +313,7 @@ func filterStatusSnapshot(
 	filtered.Drives = make(map[driveid.CanonicalID]config.Drive)
 
 	includeDrive := func(cid driveid.CanonicalID) bool {
-		return account == nil || account.includesDrive(cid, snapshot.Stored)
+		return account == nil || account.includesDrive(cid)
 	}
 	if len(selectors) > 0 {
 		selectedDrives, err := config.ResolveDrives(snapshot.Config, selectors, true, logger)
@@ -482,17 +482,17 @@ func statusDriveKind(cid driveid.CanonicalID) string {
 func statusConfiguredDriveName(cid driveid.CanonicalID, drive *config.Drive, acct *statusAccount) string {
 	switch {
 	case cid.IsPersonal():
-		return possessive(accountDisplayNameForDrive(acct, cid.Email())) + " personal OneDrive"
+		return possessive(accountDisplayName(acct)) + " personal OneDrive"
 	case cid.IsBusiness():
 		if acct.OrgName != "" {
 			return "OneDrive - " + acct.OrgName
 		}
-		return possessive(accountDisplayNameForDrive(acct, cid.Email())) + " work OneDrive"
+		return possessive(accountDisplayName(acct)) + " work OneDrive"
 	case cid.IsSharePoint():
 		if drive.DisplayName != "" {
 			return drive.DisplayName
 		}
-		return config.DefaultDisplayName(cid)
+		return config.DefaultDisplayName(cid, acct.Email)
 	case cid.IsShared():
 		if drive.DisplayName != "" {
 			return drive.DisplayName
@@ -502,16 +502,16 @@ func statusConfiguredDriveName(cid driveid.CanonicalID, drive *config.Drive, acc
 		if drive.DisplayName != "" {
 			return drive.DisplayName
 		}
-		return config.DefaultDisplayName(cid)
+		return config.DefaultDisplayName(cid, acct.Email)
 	}
 }
 
-func accountDisplayNameForDrive(acct *statusAccount, fallback string) string {
+func accountDisplayName(acct *statusAccount) string {
 	if acct.DisplayName != "" {
 		return acct.DisplayName
 	}
-	if fallback != "" {
-		return fallback
+	if acct.Email != "" {
+		return acct.Email
 	}
 	return "This account"
 }

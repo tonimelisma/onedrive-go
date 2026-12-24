@@ -14,6 +14,7 @@ import (
 )
 
 const (
+	validatedStateTestUserID    = "user-123"
 	validatedStateTestUser      = "User"
 	validatedStateTestDriveUser = "drive-user"
 )
@@ -43,10 +44,10 @@ func TestLoadValidatedState_RejectsConfiguredDriveMissingCatalogEntry(t *testing
 	setConfigTestHome(t)
 
 	cfgPath := filepath.Join(t.TempDir(), "config.toml")
-	cid := driveid.MustCanonicalID("personal:user@example.com")
+	cid := driveid.MustCanonicalID("personal:user-example-com")
 	require.NoError(t, AppendDriveSectionForTest(t.Context(), cfgPath, cid, "~/OneDrive"))
 	seedCatalogAccount(t, cid, func(account *CatalogAccount) {
-		account.UserID = emailReconcileTestUser123
+		account.UserID = validatedStateTestUserID
 		account.DisplayName = "Test User"
 	})
 
@@ -54,7 +55,7 @@ func TestLoadValidatedState_RejectsConfiguredDriveMissingCatalogEntry(t *testing
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "is in "+cfgPath)
 	assert.Contains(t, err.Error(), "not in onedrive-go's drive inventory")
-	assert.Contains(t, err.Error(), "run 'onedrive-go drive add personal:user@example.com'",
+	assert.Contains(t, err.Error(), "run 'onedrive-go drive add personal:user-example-com'",
 		"drive add completes a section the inventory lacks, for every kind of drive")
 }
 
@@ -66,13 +67,13 @@ func TestLoadValidatedState_TheMissingDriveRefusalNamesTheConfigGiven(t *testing
 	setConfigTestHome(t)
 
 	cfgPath := filepath.Join(t.TempDir(), "work.toml")
-	cid := driveid.MustCanonicalID("personal:user@example.com")
+	cid := driveid.MustCanonicalID("personal:user-example-com")
 	require.NoError(t, AppendDriveSectionForTest(t.Context(), cfgPath, cid, "~/OneDrive"))
 
 	_, _, err := LoadValidatedState(cfgPath, testConfigLogger())
 
 	require.Error(t, err)
-	assert.Contains(t, err.Error(), "drive personal:user@example.com is in "+cfgPath+" but not")
+	assert.Contains(t, err.Error(), "drive personal:user-example-com is in "+cfgPath+" but not")
 	assert.Contains(t, err.Error(), "remove its section from "+cfgPath)
 	assert.NotContains(t, err.Error(), "config.toml")
 }
@@ -86,11 +87,11 @@ func TestLoadValidatedState_NamesTheFirstConfiguredDriveMissingFromTheCatalog(t 
 
 	cfgPath := filepath.Join(t.TempDir(), "config.toml")
 	for _, name := range []string{"e", "c", "a", "d", "b"} {
-		require.NoError(t, AppendDriveSectionForTest(t.Context(), cfgPath, driveid.MustCanonicalID("personal:"+name+"@example.com"), "~/"+name))
+		require.NoError(t, AppendDriveSectionForTest(t.Context(), cfgPath, driveid.MustCanonicalID("personal:"+name+"-example-com"), "~/"+name))
 	}
 
 	_, _, err := LoadValidatedState(cfgPath, testConfigLogger())
-	require.ErrorContains(t, err, "drive personal:a@example.com is in "+cfgPath)
+	require.ErrorContains(t, err, "drive personal:a-example-com is in "+cfgPath)
 }
 
 // Validates: R-3.1.5
@@ -98,15 +99,13 @@ func TestLoadValidatedState_RejectsDriveOwnerMissingCatalogAccount(t *testing.T)
 	setConfigTestHome(t)
 
 	cfgPath := filepath.Join(t.TempDir(), "config.toml")
-	cid := driveid.MustCanonicalID("shared:user@example.com:drv123:item456")
+	cid := driveid.MustCanonicalID("shared:user-example-com:drv123:item456")
 	require.NoError(t, AppendDriveSectionForTest(t.Context(), cfgPath, cid, "~/Shared"))
-	seedCatalogDrive(t, cid, func(drive *CatalogDrive) {
-		drive.OwnerAccountCanonical = "business:owner@example.com"
-	})
+	seedCatalogDrive(t, cid, nil)
 
 	_, _, err := LoadValidatedState(cfgPath, testConfigLogger())
 	require.Error(t, err)
-	assert.Contains(t, err.Error(), "owner")
+	assert.Contains(t, err.Error(), "the account of drive shared:user-example-com:drv123:item456")
 	assert.Contains(t, err.Error(), "missing from the catalog")
 }
 
@@ -114,10 +113,10 @@ func TestLoadValidatedState_RejectsDriveOwnerMissingCatalogAccount(t *testing.T)
 func TestLoadValidatedState_RejectsPrimaryDriveOwnedByDifferentAccount(t *testing.T) {
 	setConfigTestHome(t)
 
-	accountCID := driveid.MustCanonicalID("personal:user@example.com")
-	otherCID := driveid.MustCanonicalID("personal:other@example.com")
+	accountCID := driveid.MustCanonicalID("personal:user-example-com")
+	otherCID := driveid.MustCanonicalID("personal:other-example-com")
 	seedCatalogAccount(t, accountCID, func(account *CatalogAccount) {
-		account.UserID = emailReconcileTestUser123
+		account.UserID = validatedStateTestUserID
 		account.DisplayName = validatedStateTestUser
 		account.PrimaryDriveID = validatedStateTestDriveUser
 	})
@@ -128,19 +127,18 @@ func TestLoadValidatedState_RejectsPrimaryDriveOwnedByDifferentAccount(t *testin
 	require.NoError(t, UpdateCatalog(t.Context(), func(catalog *Catalog) error {
 		account, found := catalog.AccountByCanonicalID(accountCID)
 		require.True(t, found)
-		account.PrimaryDriveCanonical = accountCID.String()
+		account.PrimaryDriveCanonical = otherCID.String()
 		catalog.UpsertAccount(&account)
 		return nil
 	}))
-	seedCatalogDrive(t, accountCID, func(drive *CatalogDrive) {
-		drive.OwnerAccountCanonical = otherCID.String()
+	seedCatalogDrive(t, otherCID, func(drive *CatalogDrive) {
 		drive.RemoteDriveID = validatedStateTestDriveUser
 	})
 
 	_, _, err := LoadValidatedState(filepath.Join(t.TempDir(), "missing-config.toml"), testConfigLogger())
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "primary drive")
-	assert.Contains(t, err.Error(), "owned by")
+	assert.Contains(t, err.Error(), "is another account's")
 }
 
 // Validates: R-4.8.3, R-4.8.4
@@ -175,7 +173,7 @@ func TestLoadValidatedState_WarnsOnceAboutASyncDirHoldingTheDataFolder(t *testin
 	}{
 		{name: "default sync_dir", warns: true},
 		{
-			name: "default sync_dir named after the organization", drive: "business:a@example.com",
+			name: "default sync_dir named after the organization", drive: "business:a-example-com",
 			orgName: "Contoso", syncFolder: "OneDrive - Contoso", warns: true,
 		},
 		{
@@ -210,7 +208,7 @@ func TestLoadValidatedState_WarnsOnceAboutASyncDirHoldingTheDataFolder(t *testin
 			seedCatalogDrive(t, cid, nil)
 			content := "[\"" + drive + "\"]\n" + tc.section
 			if tc.otherHoldsOneDrive {
-				other := driveid.MustCanonicalID("personal:b@example.com")
+				other := driveid.MustCanonicalID("personal:b-example-com")
 				seedCatalogAccount(t, other, nil)
 				seedCatalogDrive(t, other, nil)
 				content += "\n[\"" + other.String() + "\"]\nsync_dir = \"~/OneDrive\"\n"
@@ -243,9 +241,9 @@ func TestLoadValidatedState_WarnsOnceAboutASyncDirHoldingTheDataFolder(t *testin
 func TestMarkAndClearAccountAuthRequirement(t *testing.T) {
 	setConfigTestHome(t)
 
-	cid := driveid.MustCanonicalID("personal:user@example.com")
+	cid := driveid.MustCanonicalID("personal:user-example-com")
 	seedCatalogAccount(t, cid, func(account *CatalogAccount) {
-		account.UserID = emailReconcileTestUser123
+		account.UserID = validatedStateTestUserID
 		account.DisplayName = validatedStateTestUser
 	})
 
@@ -272,8 +270,8 @@ func TestMarkAndClearAccountAuthRequirement(t *testing.T) {
 //
 // Validates: R-2.10.45, R-2.10.46, R-2.10.47
 func TestAccountAuthRequirement_TwoAccountsAtOneAddressAreMarkedReadAndClearedApart(t *testing.T) {
-	business := driveid.MustCanonicalID("business:user@example.com")
-	personal := driveid.MustCanonicalID("personal:user@example.com")
+	business := driveid.MustCanonicalID("business:user-example-com")
+	personal := driveid.MustCanonicalID("personal:user-example-com")
 
 	for _, pair := range [][2]driveid.CanonicalID{{business, personal}, {personal, business}} {
 		account, other := pair[0], pair[1]

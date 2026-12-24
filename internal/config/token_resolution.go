@@ -10,14 +10,14 @@ import (
 // DriveTokenPath returns the token file path for a canonical drive ID.
 // Personal and business drives have their own token. SharePoint drives
 // share the business account's token (same OAuth session). Shared drives
-// piggyback on their parent account's token, resolved via catalog-backed
-// drive ownership (no config dependency).
+// use the token of the account they are shared with, whose type the catalog
+// knows (no config dependency).
 //
 // Examples:
 //
-//	"personal:user@outlook.com"                    -> "{dataDir}/token_personal_user@outlook.com.json"
-//	"sharepoint:alice@contoso.com:marketing:Docs"  -> "{dataDir}/token_business_alice@contoso.com.json"
-//	"shared:alice@outlook.com:drv123:item456"      -> "{dataDir}/token_personal_alice@outlook.com.json" (via catalog drive ownership)
+//	"personal:4x4liijxfons"                    -> "{dataDir}/token_personal_4x4liijxfons.json"
+//	"sharepoint:7qk2m5vxj3wd:marketing:Docs"   -> "{dataDir}/token_business_7qk2m5vxj3wd.json"
+//	"shared:4x4liijxfons:drv123:item456"       -> "{dataDir}/token_personal_4x4liijxfons.json"
 func DriveTokenPath(canonicalID driveid.CanonicalID) string {
 	dataDir := DefaultDataDir()
 	if dataDir == "" || canonicalID.IsZero() {
@@ -29,38 +29,21 @@ func DriveTokenPath(canonicalID driveid.CanonicalID) string {
 		return ""
 	}
 
-	return filepath.Join(dataDir, tokenFilePrefix+tokenCID.DriveType()+"_"+tokenCID.Email()+tokenFileSuffix)
+	return filepath.Join(dataDir, tokenFilePrefix+tokenCID.DriveType()+"_"+tokenCID.AccountID()+tokenFileSuffix)
 }
 
-// TokenAccountCanonicalID resolves which account owns the OAuth token for a
-// drive. Personal and business drives own their token. SharePoint drives use
-// the business account's token. Shared drives use their parent account's token
-// from the catalog drive record.
+// TokenAccountCanonicalID is the account whose sign-in the drive uses
+// (Catalog.OwnerOf). Only a shared drive needs the catalog read, for the type
+// of its account; it is zero when the catalog does not have that account.
 func TokenAccountCanonicalID(cid driveid.CanonicalID) (driveid.CanonicalID, error) {
-	if cid.IsZero() {
-		return driveid.CanonicalID{}, nil
+	if !cid.IsShared() {
+		return (*Catalog)(nil).OwnerOf(cid), nil
 	}
 
-	if cid.IsShared() {
-		return resolveSharedTokenCID(cid)
-	}
-
-	return accountCIDForDrive(cid), nil
-}
-
-// resolveSharedTokenCID reads the catalog drive record for a shared drive to
-// find its parent account's canonical ID. Returns a zero CID if the catalog
-// entry is missing or lacks an owner account.
-func resolveSharedTokenCID(cid driveid.CanonicalID) (driveid.CanonicalID, error) {
 	catalog, err := LoadCatalog()
 	if err != nil {
-		return driveid.CanonicalID{}, fmt.Errorf("loading catalog for shared token resolution %s: %w", cid, err)
-	}
-	drive, found := catalog.DriveByCanonicalID(cid)
-	if !found {
-		return driveid.CanonicalID{}, nil
+		return driveid.CanonicalID{}, fmt.Errorf("loading catalog for the account of %s: %w", cid, err)
 	}
 
-	accountCID, _ := drive.Owner()
-	return accountCID, nil
+	return catalog.OwnerOf(cid), nil
 }

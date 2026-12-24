@@ -62,7 +62,7 @@ func TestRunLs_SucceedsWithoutSurfacingBrokenSyncDBWarnings(t *testing.T) {
 	var stderr bytes.Buffer
 	cc := newFileCommandTestContext(
 		t,
-		driveid.MustCanonicalID("personal:user@example.com"),
+		driveid.MustCanonicalID("personal:user-example-com"),
 		http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			assert.Equal(t, http.MethodGet, r.Method)
 			assert.Equal(t, "/drives/0000000drive-123/items/root/children", r.URL.Path)
@@ -88,7 +88,7 @@ func TestRunRm_SucceedsWithoutSurfacingBrokenSyncDBWarnings(t *testing.T) {
 	var stderr bytes.Buffer
 	cc := newFileCommandTestContext(
 		t,
-		driveid.MustCanonicalID("business:user@example.com"),
+		driveid.MustCanonicalID("business:user-example-com"),
 		http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Content-Type", "application/json")
 

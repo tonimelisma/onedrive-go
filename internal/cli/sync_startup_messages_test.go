@@ -26,9 +26,9 @@ func TestShellQuoteArg_EscapesSingleQuotes(t *testing.T) {
 func TestSyncStateResetCommand_QuotesCanonicalID(t *testing.T) {
 	t.Parallel()
 
-	cid := driveid.MustCanonicalID("personal:user@example.com")
+	cid := driveid.MustCanonicalID("personal:user-example-com")
 	assert.Equal(t,
-		"onedrive-go drive reset-sync-state --drive 'personal:user@example.com'",
+		"onedrive-go drive reset-sync-state --drive 'personal:user-example-com'",
 		syncStateResetCommand(cid),
 	)
 }
@@ -36,7 +36,7 @@ func TestSyncStateResetCommand_QuotesCanonicalID(t *testing.T) {
 func TestFormatStartupResultMessage_StandaloneIncompatibleStoreUsesDriveCommands(t *testing.T) {
 	t.Parallel()
 
-	cid := driveid.MustCanonicalID("personal:user@example.com")
+	cid := driveid.MustCanonicalID("personal:user-example-com")
 	message := formatStartupResultMessage(&multisync.MountStartupResult{
 		Identity: testStandaloneMountIdentity(cid),
 		Status:   multisync.MountStartupIncompatibleStore,
@@ -45,8 +45,8 @@ func TestFormatStartupResultMessage_StandaloneIncompatibleStoreUsesDriveCommands
 		},
 	})
 
-	assert.Contains(t, message, "onedrive-go pause --drive 'personal:user@example.com'")
-	assert.Contains(t, message, "onedrive-go drive reset-sync-state --drive 'personal:user@example.com'")
+	assert.Contains(t, message, "onedrive-go pause --drive 'personal:user-example-com'")
+	assert.Contains(t, message, "onedrive-go drive reset-sync-state --drive 'personal:user-example-com'")
 	assert.Contains(t, message, "start this drive's sync state over", "a reset is named for what it does")
 	assert.NotContains(t, message, "parent drives", "a standalone drive has no parent")
 }
@@ -59,7 +59,7 @@ func TestFormatStartupResultMessage_StandaloneIncompatibleStoreUsesDriveCommands
 func TestFormatStartupResultMessage_StandaloneNewerStoreSaysToRunTheNewerVersion(t *testing.T) {
 	t.Parallel()
 
-	cid := driveid.MustCanonicalID("personal:user@example.com")
+	cid := driveid.MustCanonicalID("personal:user-example-com")
 	message := formatStartupResultMessage(&multisync.MountStartupResult{
 		Identity: testStandaloneMountIdentity(cid),
 		Status:   multisync.MountStartupIncompatibleStore,
@@ -70,8 +70,8 @@ func TestFormatStartupResultMessage_StandaloneNewerStoreSaysToRunTheNewerVersion
 
 	assert.Contains(t, message, "written by a newer version of onedrive-go")
 	assert.Contains(t, message, "run the newer onedrive-go")
-	assert.Contains(t, message, "onedrive-go pause --drive 'personal:user@example.com'")
-	assert.Contains(t, message, "onedrive-go drive reset-sync-state --drive 'personal:user@example.com'")
+	assert.Contains(t, message, "onedrive-go pause --drive 'personal:user-example-com'")
+	assert.Contains(t, message, "onedrive-go drive reset-sync-state --drive 'personal:user-example-com'")
 	assert.NotContains(t, message, "fix the DB")
 }
 

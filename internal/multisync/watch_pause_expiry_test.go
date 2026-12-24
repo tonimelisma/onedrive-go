@@ -127,7 +127,7 @@ type timedPauseWatch struct {
 func newTimedPauseWatch(t *testing.T) *timedPauseWatch {
 	t.Helper()
 
-	rd := testStandaloneMount(t, "personal:timed-pause@example.com", "TimedPause")
+	rd := testStandaloneMount(t, "personal:timed-pause-example-com", "TimedPause")
 	cfgPath := writeTestConfig(t, rd.CanonicalID)
 	// The pause ends in the wall clock's future (config loading reads an
 	// already-past paused_until as expired), while the orchestrator runs on
@@ -211,7 +211,7 @@ func (w *timedPauseWatch) logged(message string) bool {
 // ends only with `resume` (an unparseable paused_until never loads, and
 // config.Drive.PauseExpiry reads it as indefinite).
 func TestNextPauseExpiryDelay_OnlyATimedPauseArmsTheWake(t *testing.T) {
-	rd := testStandaloneMount(t, "personal:no-timed-pause@example.com", "NoTimedPause")
+	rd := testStandaloneMount(t, "personal:no-timed-pause-example-com", "NoTimedPause")
 	cfgPath := writeTestConfig(t, rd.CanonicalID)
 	clock := newTestClock()
 

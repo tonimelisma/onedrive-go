@@ -25,7 +25,7 @@ func nextLifecycleEvent(t *testing.T, events <-chan WatchLifecycleEvent) WatchLi
 
 // Validates: R-6.6.32
 func TestRunWatch_ReportsLifecycleTransitions(t *testing.T) {
-	rd := testStandaloneMount(t, "personal:lifecycle@example.com", "Lifecycle")
+	rd := testStandaloneMount(t, "personal:lifecycle-example-com", "Lifecycle")
 	// XDG isolation so reload mount compilation finds catalog drive identity.
 	setupXDGIsolation(t, rd.CanonicalID)
 	cfgPath := writeTestConfig(t, rd.CanonicalID)
@@ -90,7 +90,7 @@ func TestRunWatch_StartupFailureIsNotReady(t *testing.T) {
 	// so a paused drive cannot stand in for one that never becomes ready.
 	// RunWithin turns a watch that idles instead of failing into a test
 	// failure rather than a hang.
-	rd := testStandaloneMount(t, "personal:neverready@example.com", "NeverReady")
+	rd := testStandaloneMount(t, "personal:neverready-example-com", "NeverReady")
 	cfgPath := writeTestConfig(t, rd.CanonicalID)
 	cfg := testOrchestratorConfigWithPath(t, cfgPath, rd)
 	cfg.ControlSocketPath = filepath.Join(synctest.ShortSocketDir(t), "control.sock")

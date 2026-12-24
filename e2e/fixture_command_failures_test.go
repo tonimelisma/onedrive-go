@@ -110,7 +110,7 @@ func TestClassifyFixturePutCommandFailure_KnownConvergenceFamilies(t *testing.T)
 		Reason: liveProviderRecurrenceTransientGraphGatewayFailure,
 		Retry:  true,
 	}, classifyFixturePutCommandFailure(
-		`Error: probe account identity: fetch authenticated user for personal:user@example.com: graph: HTTP 504 (request-id: 50f613df-8467-4734-a771-524f70af34cc): ProfileException`,
+		`Error: probe account identity: fetch authenticated user for personal:user-example-com: graph: HTTP 504 (request-id: 50f613df-8467-4734-a771-524f70af34cc): ProfileException`,
 	))
 }
 
@@ -157,7 +157,7 @@ func TestClassifyFixtureMkdirCommandFailure_KnownConvergenceFamilies(t *testing.
 		Reason: liveProviderRecurrenceTransientGraphGatewayFailure,
 		Retry:  true,
 	}, classifyFixtureMkdirCommandFailure(
-		`Error: probe account identity: fetch authenticated user for personal:user@example.com: graph: HTTP 504 (request-id: 50f613df-8467-4734-a771-524f70af34cc): ProfileException`,
+		`Error: probe account identity: fetch authenticated user for personal:user-example-com: graph: HTTP 504 (request-id: 50f613df-8467-4734-a771-524f70af34cc): ProfileException`,
 	))
 }
 

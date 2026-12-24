@@ -385,7 +385,7 @@ func TestPrintDriveStatus_WithoutSyncStateUsesSyncDirFallback(t *testing.T) {
 
 	var buf bytes.Buffer
 	require.NoError(t, printDriveStatus(&buf, asBuiltStatusDrive(&statusDrive{
-		InternalID: "personal:blank@example.com",
+		InternalID: "personal:blank-example-com",
 		Kind:       statusDriveKindPersonalOneDrive,
 		Name:       "Personal OneDrive",
 		State:      driveStatePaused,
@@ -405,7 +405,7 @@ func TestPrintDriveStatus_UpToDateIsNamedAndWatchIsShown(t *testing.T) {
 
 	var buf bytes.Buffer
 	require.NoError(t, printDriveStatus(&buf, asBuiltStatusDrive(&statusDrive{
-		InternalID: "personal:user@example.com",
+		InternalID: "personal:user-example-com",
 		Kind:       statusDriveKindPersonalOneDrive,
 		Name:       "Personal OneDrive",
 		Folder:     "~/OneDrive",
@@ -421,7 +421,7 @@ func TestPrintDriveStatus_UpToDateIsNamedAndWatchIsShown(t *testing.T) {
 
 	buf.Reset()
 	require.NoError(t, printDriveStatus(&buf, asBuiltStatusDrive(&statusDrive{
-		InternalID:   "personal:user@example.com",
+		InternalID:   "personal:user-example-com",
 		Kind:         statusDriveKindPersonalOneDrive,
 		Name:         "Personal OneDrive",
 		Folder:       "~/OneDrive",
@@ -462,7 +462,7 @@ func TestPrintAccountStatus_RendersOptionalFieldsAndLiveDrive(t *testing.T) {
 		OrgName:     "Contoso",
 		Drives: []statusDrive{
 			{
-				InternalID: "business:alice@example.com",
+				InternalID: "business:alice-example-com",
 				Kind:       statusDriveKindBusinessOneDrive,
 				Name:       "Documents",
 				State:      driveStateReady,
@@ -521,7 +521,7 @@ func TestPrintStatusText_RendersMultiAccountSummary(t *testing.T) {
 			AuthState: authStateReady,
 			Drives: []statusDrive{
 				{
-					InternalID: "personal:ready@example.com",
+					InternalID: "personal:ready-example-com",
 					Kind:       statusDriveKindPersonalOneDrive,
 					Name:       "Personal OneDrive",
 					State:      driveStateReady,
@@ -543,7 +543,7 @@ func TestPrintStatusText_RendersMultiAccountSummary(t *testing.T) {
 			AuthAction: authReasonTextFor(authstate.ReasonMissingLogin).Action,
 			Drives: []statusDrive{
 				{
-					InternalID: "business:needs-auth@example.com",
+					InternalID: "business:needs-auth-example-com",
 					Kind:       statusDriveKindBusinessOneDrive,
 					Name:       "Work OneDrive",
 					State:      driveStatePaused,

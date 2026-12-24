@@ -38,7 +38,7 @@ func writeDebugLogConfig(t *testing.T) (cfgPath, logPath string) {
 	logPath = filepath.Join(dir, "onedrive-go.log")
 	cfgPath = filepath.Join(dir, "config.toml")
 	content := fmt.Sprintf("log_file = %q\nlog_level = \"debug\"\n\n", logPath) +
-		`["personal:user@example.com"]` + "\n" +
+		`["personal:user-example-com"]` + "\n" +
 		fmt.Sprintf("sync_dir = %q\n", filepath.Join(dir, "OneDrive"))
 	require.NoError(t, os.WriteFile(cfgPath, []byte(content), 0o600))
 

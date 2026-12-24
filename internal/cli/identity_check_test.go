@@ -8,6 +8,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"os"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -15,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/spf13/cobra"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -22,7 +24,8 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
 	"github.com/tonimelisma/onedrive-go/internal/driveops"
 	"github.com/tonimelisma/onedrive-go/internal/graph"
-	"github.com/tonimelisma/onedrive-go/internal/sharedref"
+	"github.com/tonimelisma/onedrive-go/internal/synccontrol"
+	"github.com/tonimelisma/onedrive-go/internal/synctest"
 )
 
 const (
@@ -109,14 +112,25 @@ type identityTestRun struct {
 	cc     *CLIContext
 }
 
+// canonicalIDOfUser is the account a sign-in by the given Graph user makes.
+func canonicalIDOfUser(t *testing.T, driveType, userID string) driveid.CanonicalID {
+	t.Helper()
+
+	accountID, err := driveid.AccountID(driveType, userID)
+	require.NoError(t, err)
+
+	return driveid.MustCanonicalID(driveType + ":" + accountID)
+}
+
 func newIdentityTestRun(t *testing.T, graphURL string, dueAt string) *identityTestRun {
 	t.Helper()
 	setTestDriveHome(t)
 
-	cid := driveid.MustCanonicalID("personal:" + identityTestEmail)
+	cid := canonicalIDOfUser(t, driveid.DriveTypePersonal, identityTestUserID)
 	configPath := filepath.Join(t.TempDir(), "config.toml")
 	require.NoError(t, config.AppendDriveSectionForTest(t.Context(), configPath, cid, identityTestSyncDir))
 	seedCatalogAccount(t, cid, func(account *config.CatalogAccount) {
+		account.Email = identityTestEmail
 		account.UserID = identityTestUserID
 		account.PrimaryDriveID = identityTestDriveID
 		account.PrimaryDriveCanonical = cid.String()
@@ -275,9 +289,9 @@ func TestProbeAccountIdentity_SkipsWhileNotDue(t *testing.T) {
 	dueAt := rfc3339(identityTestNow.Add(time.Hour))
 	run := newIdentityTestRun(t, srv.URL, dueAt)
 
-	result, err := run.cc.probeAccountIdentity(t.Context(), run.cid, "test")
+	newEmail, err := run.cc.probeAccountIdentity(t.Context(), run.cid, "test")
 	require.NoError(t, err)
-	assert.False(t, result.Changed())
+	assert.Empty(t, newEmail)
 	assert.Zero(t, meCalls.Load(), "no request while the check is not due")
 	assert.Equal(t, dueAt, identityCheckDueAt(t, run.cid))
 }
@@ -341,21 +355,110 @@ func TestProbeAccountIdentity_AFailureIsRetriedAfterFifteenMinutes(t *testing.T)
 	assert.Equal(t, rfc3339(retryAt.Add(config.IdentityCheckAnsweredInterval)), identityCheckDueAt(t, run.cid))
 }
 
-// Validates: R-6.8.31, R-3.7
-func TestProbeAccountIdentity_AnEmailChangeIsStillAppliedWhenDue(t *testing.T) {
+// runningWatchCountingReloads is a running `sync --watch` on the control
+// socket that counts the reloads it is asked for.
+func runningWatchCountingReloads(t *testing.T) *atomic.Int32 {
+	t.Helper()
+
+	var reloads atomic.Int32
+	startCLIControlSocket(t, synccontrol.StatusResponse{OwnerMode: synccontrol.OwnerModeWatch},
+		func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path != synccontrol.PathReload {
+				http.Error(w, "unexpected path", http.StatusNotFound)
+				return
+			}
+			reloads.Add(1)
+			w.Header().Set("Content-Type", "application/json")
+			assert.NoError(t, json.NewEncoder(w).Encode(synccontrol.MutationResponse{Status: synccontrol.StatusReloaded}))
+		})
+
+	return &reloads
+}
+
+// A due check that finds a new address records it for the same account, says
+// so once, and tells a running watch, which is not told by itself.
+//
+// Validates: R-3.7.2, R-3.7.5, R-6.8.31
+func TestProbeAccountIdentity_ANewAddressIsRecordedForTheSameAccount(t *testing.T) {
+	for name, isWatch := range map[string]bool{"a command beside the watch": false, "the watch itself": true} {
+		t.Run(name, func(t *testing.T) {
+			srv := newStatusGraphServer(t, func(w http.ResponseWriter, _ *http.Request, _ <-chan struct{}) {
+				writeIdentityTestUser(t, w, identityTestRenamed)
+			})
+			run := newIdentityTestRun(t, srv.URL, "")
+			run.cc.isWatchCommand = isWatch
+			reloads := runningWatchCountingReloads(t)
+
+			newEmail, err := run.cc.probeAccountIdentity(t.Context(), run.cid, "test")
+			require.NoError(t, err)
+			assert.Equal(t, identityTestRenamed, newEmail)
+
+			catalog, err := config.LoadCatalog()
+			require.NoError(t, err)
+			assert.Equal(t, identityTestRenamed, catalog.AccountEmail(run.cid))
+			assert.Equal(t, rfc3339(identityTestNow.Add(config.IdentityCheckAnsweredInterval)), identityCheckDueAt(t, run.cid))
+			assert.FileExists(t, config.DriveTokenPath(run.cid), "the sign-in file keeps its name")
+			assert.Equal(t, 1, strings.Count(run.status.String(),
+				"Account email changed from "+identityTestEmail+" to "+identityTestRenamed+"."))
+			if isWatch {
+				assert.Zero(t, reloads.Load())
+				return
+			}
+			assert.Equal(t, int32(1), reloads.Load())
+		})
+	}
+}
+
+// A saved sign-in that answers as another user changes nothing of the account
+// and leaves a warning that names it.
+//
+// Validates: R-3.7.4
+func TestProbeAccountIdentity_AnotherUsersAnswerIsNotTheAccounts(t *testing.T) {
 	srv := newStatusGraphServer(t, func(w http.ResponseWriter, _ *http.Request, _ <-chan struct{}) {
-		writeIdentityTestUser(t, w, identityTestRenamed)
+		w.Header().Set("Content-Type", "application/json")
+		writeTestResponsef(t, w, `{"id":"someone-else","displayName":"Other","mail":%q}`, identityTestRenamed)
 	})
 	run := newIdentityTestRun(t, srv.URL, "")
+	capture, logger := synctest.NewLogCapture()
+	run.cc.Logger = logger
 
-	result, err := run.cc.probeAccountIdentity(t.Context(), run.cid, "test")
+	newEmail, err := run.cc.probeAccountIdentity(t.Context(), run.cid, "test")
 	require.NoError(t, err)
-	require.True(t, result.Changed())
+	assert.Empty(t, newEmail)
 
-	renamed := driveid.MustCanonicalID("personal:" + identityTestRenamed)
-	assert.Equal(t, rfc3339(identityTestNow.Add(config.IdentityCheckAnsweredInterval)), identityCheckDueAt(t, renamed),
-		"the renamed account's check is next due in 24 hours")
-	assert.Contains(t, run.status.String(), "Account email changed from "+identityTestEmail+" to "+identityTestRenamed)
+	catalog, err := config.LoadCatalog()
+	require.NoError(t, err)
+	assert.Equal(t, identityTestEmail, catalog.AccountEmail(run.cid))
+	assert.NotContains(t, run.status.String(), "Account email changed")
+	warned := capture.With("the saved sign-in answered as another account; keeping the recorded address")
+	require.Len(t, warned, 1)
+	assert.Equal(t, run.cid.String(), warned[0].Attrs["account"])
+}
+
+// A command that uses no account, such as help or a completion script, works
+// beside a catalog that cannot be read.
+//
+// Validates: R-3.1.5
+func TestCommandsThatUseNoAccount_WorkWithADamagedCatalog(t *testing.T) {
+	setTestDriveHome(t)
+	catalogPath := config.CatalogPathForDataDir(config.DefaultDataDir())
+	require.NoError(t, os.MkdirAll(filepath.Dir(catalogPath), 0o700))
+	require.NoError(t, os.WriteFile(catalogPath, []byte("{not a catalog"), 0o600))
+
+	for _, args := range [][]string{
+		{"help"},
+		{"help", "ls"},
+		{"completion", "bash"},
+		{cobra.ShellCompRequestCmd, "l"},
+	} {
+		var out bytes.Buffer
+		root := newRootCmdWithWriters(&out, io.Discard)
+		root.SetOut(&out)
+		root.SetErr(io.Discard)
+		root.SetArgs(args)
+		require.NoError(t, root.Execute(), "%v", args)
+		assert.NotEmpty(t, out.String(), "%v", args)
+	}
 }
 
 // A check the command's own stop cut short says nothing about OneDrive, so
@@ -386,7 +489,7 @@ func TestAccountViewSnapshot_AsksEveryAccountAtOnceAndKeepsEachRecord(t *testing
 
 	cids := make([]driveid.CanonicalID, 0, identityTestAccounts)
 	for i := range identityTestAccounts {
-		cid := driveid.MustCanonicalID(fmt.Sprintf("personal:user%d@example.com", i))
+		cid := canonicalIDOfUser(t, driveid.DriveTypePersonal, fmt.Sprintf("user-%d", i))
 		cids = append(cids, cid)
 		seedCatalogAccount(t, cid, func(account *config.CatalogAccount) {
 			account.UserID = fmt.Sprintf("user-%d", i)
@@ -446,19 +549,18 @@ func TestSharedTarget_AFailedIdentityCheckDoesNotFailTheCommand(t *testing.T) {
 	})
 	run := newIdentityTestRun(t, srv.URL, "")
 
-	account, err := sharedItemAccount("", identityTestEmail)
-	require.NoError(t, err)
+	account := run.cid
 	clients, err := run.cc.sharedTargetClients(t.Context(), &sharedTarget{
-		Ref:     sharedref.Ref{AccountEmail: identityTestEmail, RemoteDriveID: "b!remote-drive", RemoteItemID: "remote-item"},
+		ID:      driveid.MustCanonicalID("shared:" + account.AccountID() + ":b!remote-drive:remote-item"),
 		Account: account,
+		Email:   identityTestEmail,
 	})
 	require.NoError(t, err, "a failed identity check does not fail a shared-item command")
 	require.NotNil(t, clients)
 
-	client, opened, err := run.cc.sharedBootstrapMetaClient(t.Context(), account)
+	client, err := run.cc.sharedBootstrapMetaClient(t.Context(), account)
 	require.NoError(t, err)
 	require.NotNil(t, client)
-	assert.Equal(t, account, opened)
 }
 
 // drive list waits for no identity answer longer than the check's budget,

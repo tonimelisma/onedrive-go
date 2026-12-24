@@ -12,8 +12,8 @@ import (
 func TestCanonicalIDHelpers(t *testing.T) {
 	t.Parallel()
 
-	personal := driveid.MustCanonicalID("personal:b@example.com")
-	business := driveid.MustCanonicalID("business:a@example.com")
+	personal := driveid.MustCanonicalID("personal:b-example-com")
+	business := driveid.MustCanonicalID("business:a-example-com")
 
 	assert.Positive(t, compareCanonicalID(personal, business))
 	assert.Negative(t, compareCanonicalID(business, personal))

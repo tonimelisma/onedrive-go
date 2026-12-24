@@ -225,19 +225,19 @@ func TestValidateResolved_SyncDirStatError(t *testing.T) {
 // Validates: R-4.8.6
 func TestValidateResolvedForSync_EmptySyncDir(t *testing.T) {
 	rd := &ResolvedDrive{
-		CanonicalID: driveid.MustCanonicalID("personal:user@example.com"),
+		CanonicalID: driveid.MustCanonicalID("personal:user-example-com"),
 		SyncDir:     "",
 	}
 	err := ValidateResolvedForSync(rd)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "no sync_dir")
-	assert.Contains(t, err.Error(), "personal:user@example.com")
+	assert.Contains(t, err.Error(), "personal:user-example-com")
 }
 
 // Validates: R-4.8.6
 func TestValidateResolvedForSync_RelativeSyncDir(t *testing.T) {
 	rd := &ResolvedDrive{
-		CanonicalID: driveid.MustCanonicalID("personal:user@example.com"),
+		CanonicalID: driveid.MustCanonicalID("personal:user-example-com"),
 		SyncDir:     "relative/path",
 	}
 	err := ValidateResolvedForSync(rd)
@@ -252,7 +252,7 @@ func TestValidateResolvedForSync_SyncDirIsFile(t *testing.T) {
 	require.NoError(t, os.WriteFile(tmpFile, []byte("data"), 0o600))
 
 	rd := &ResolvedDrive{
-		CanonicalID: driveid.MustCanonicalID("personal:user@example.com"),
+		CanonicalID: driveid.MustCanonicalID("personal:user-example-com"),
 		SyncDir:     tmpFile,
 	}
 	err := ValidateResolvedForSync(rd)
@@ -263,7 +263,7 @@ func TestValidateResolvedForSync_SyncDirIsFile(t *testing.T) {
 // Validates: R-4.8.6
 func TestValidateResolvedForSync_Valid(t *testing.T) {
 	rd := &ResolvedDrive{
-		CanonicalID: driveid.MustCanonicalID("personal:user@example.com"),
+		CanonicalID: driveid.MustCanonicalID("personal:user-example-com"),
 		SyncDir:     t.TempDir(),
 	}
 	err := ValidateResolvedForSync(rd)
@@ -273,7 +273,7 @@ func TestValidateResolvedForSync_Valid(t *testing.T) {
 // Validates: R-4.8.6
 func TestValidateResolvedForSync_NonExistentDirAllowed(t *testing.T) {
 	rd := &ResolvedDrive{
-		CanonicalID: driveid.MustCanonicalID("personal:user@example.com"),
+		CanonicalID: driveid.MustCanonicalID("personal:user-example-com"),
 		SyncDir:     filepath.Join(t.TempDir(), "missing-sync-root"),
 	}
 	err := ValidateResolvedForSync(rd)
@@ -283,7 +283,7 @@ func TestValidateResolvedForSync_NonExistentDirAllowed(t *testing.T) {
 // Validates: R-4.8.6
 func TestValidateResolvedForSync_SyncDirStatError(t *testing.T) {
 	rd := &ResolvedDrive{
-		CanonicalID: driveid.MustCanonicalID("personal:user@example.com"),
+		CanonicalID: driveid.MustCanonicalID("personal:user-example-com"),
 		SyncDir:     "/tmp/sync-dir",
 	}
 	err := validateResolvedForSyncWithIO(rd, configIO{

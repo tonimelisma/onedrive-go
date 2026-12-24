@@ -35,12 +35,12 @@ func seedAuthScope(t *testing.T, cid driveid.CanonicalID) {
 
 	accountCID := cid
 	if cid.IsSharePoint() {
-		accountCID = driveid.MustCanonicalID("business:" + cid.Email())
+		accountCID = driveid.MustCanonicalID("business:" + cid.AccountID())
 	}
 	require.NoError(t, config.UpdateCatalog(t.Context(), func(catalog *config.Catalog) error {
 		account := config.CatalogAccount{
 			CanonicalID:           accountCID.String(),
-			Email:                 accountCID.Email(),
+			Email:                 emailForTest(accountCID),
 			DriveType:             accountCID.DriveType(),
 			AuthRequirementReason: authstate.ReasonSyncAuthRejected,
 		}
@@ -59,8 +59,8 @@ func seedAuthScope(t *testing.T, cid driveid.CanonicalID) {
 //
 // Validates: R-2.10.47
 func TestClearAccountAuthScopes_ClearsPersistedAuthScope(t *testing.T) {
-	personal := driveid.MustCanonicalID("personal:user@example.com")
-	business := driveid.MustCanonicalID("business:user@example.com")
+	personal := driveid.MustCanonicalID("personal:user-example-com")
+	business := driveid.MustCanonicalID("business:work-user-example-com")
 
 	for _, pair := range [][2]driveid.CanonicalID{{personal, business}, {business, personal}} {
 		proved, other := pair[0], pair[1]
@@ -99,7 +99,7 @@ func hasPersistedAccountAuthRequirement(t *testing.T, account driveid.CanonicalI
 func TestAttachAccountAuthProof_ClearsOnAuthenticatedSuccess(t *testing.T) {
 	setTestDriveHome(t)
 
-	cid := driveid.MustCanonicalID("personal:user@example.com")
+	cid := driveid.MustCanonicalID("personal:user-example-com")
 	seedAuthScope(t, cid)
 
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -128,7 +128,7 @@ func TestAttachAccountAuthProof_ClearsOnAuthenticatedSuccess(t *testing.T) {
 func TestAttachAccountAuthProof_DoesNotClearOnUnauthorized(t *testing.T) {
 	setTestDriveHome(t)
 
-	cid := driveid.MustCanonicalID("personal:user@example.com")
+	cid := driveid.MustCanonicalID("personal:user-example-com")
 	seedAuthScope(t, cid)
 
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -152,9 +152,9 @@ func TestStatusCommand_JSONSurfacesSyncAuthRejectedOffline(t *testing.T) {
 	setTestDriveHome(t)
 
 	cfgPath := filepath.Join(t.TempDir(), "config.toml")
-	cid := driveid.MustCanonicalID("personal:user@example.com")
+	cid := driveid.MustCanonicalID("personal:user-example-com")
 	require.NoError(t, config.AppendDriveSectionForTest(t.Context(), cfgPath, cid, "~/OneDrive"))
-	writeTestTokenFile(t, config.DefaultDataDir(), "token_personal_user@example.com.json")
+	writeTestTokenFile(t, config.DefaultDataDir(), "token_personal_user-example-com.json")
 	seedAuthScope(t, cid)
 
 	var out bytes.Buffer
@@ -181,9 +181,9 @@ func TestStatusCommand_DoesNotClearPersistedAuthScope(t *testing.T) {
 	setTestDriveHome(t)
 
 	cfgPath := filepath.Join(t.TempDir(), "config.toml")
-	cid := driveid.MustCanonicalID("personal:user@example.com")
+	cid := driveid.MustCanonicalID("personal:user-example-com")
 	require.NoError(t, config.AppendDriveSectionForTest(t.Context(), cfgPath, cid, "~/OneDrive"))
-	writeTestTokenFile(t, config.DefaultDataDir(), "token_personal_user@example.com.json")
+	writeTestTokenFile(t, config.DefaultDataDir(), "token_personal_user-example-com.json")
 	seedAuthScope(t, cid)
 
 	var out bytes.Buffer
@@ -254,17 +254,23 @@ func TestMergeAuthRequirements_PrefersExistingFieldsAndSorts(t *testing.T) {
 
 	merged := mergeAuthRequirements(
 		[]accountAuthRequirement{
-			authRequirement(&accountView{Email: "b@example.com", DriveType: "business"}, authHealth{
+			authRequirement(&accountView{
+				AccountCanonicalID: driveid.MustCanonicalID("business:b-example-com"), Email: "b@example.com", DriveType: "business",
+			}, authHealth{
 				Reason: authstate.ReasonMissingLogin,
 				Action: authReasonTextFor(authstate.ReasonMissingLogin).Action,
 			}),
-			authRequirement(&accountView{Email: "a@example.com", DisplayName: "Alpha", DriveType: "personal", StateDBCount: 1}, authHealth{
+			authRequirement(&accountView{
+				AccountCanonicalID: driveid.MustCanonicalID("personal:a-example-com"), Email: "a@example.com", DisplayName: "Alpha", DriveType: "personal", StateDBCount: 1,
+			}, authHealth{
 				Reason: authstate.ReasonSyncAuthRejected,
 				Action: authReasonTextFor(authstate.ReasonSyncAuthRejected).Action,
 			}),
 		},
 		[]accountAuthRequirement{
-			authRequirement(&accountView{Email: "b@example.com", DisplayName: "Bravo", DriveType: "business", StateDBCount: 2}, authHealth{
+			authRequirement(&accountView{
+				AccountCanonicalID: driveid.MustCanonicalID("business:b-example-com"), Email: "b@example.com", DisplayName: "Bravo", DriveType: "business", StateDBCount: 2,
+			}, authHealth{
 				Reason: authstate.ReasonInvalidSavedLogin,
 				Action: authReasonTextFor(authstate.ReasonInvalidSavedLogin).Action,
 			}),
@@ -282,8 +288,8 @@ func TestMergeAuthRequirements_PrefersExistingFieldsAndSorts(t *testing.T) {
 	assert.Equal(t, authReasonTextFor(authstate.ReasonMissingLogin).Action, merged[1].Action)
 }
 
-// Two accounts at one address are two requirements: they merge by address
-// and account type, never by address alone (R-3.5.2).
+// Two accounts at one address are two requirements: they merge by account,
+// never by address (R-3.5.2).
 //
 // Validates: R-3.5.2
 func TestMergeAuthRequirements_KeepsTwoAccountsAtOneAddressApart(t *testing.T) {
@@ -291,13 +297,17 @@ func TestMergeAuthRequirements_KeepsTwoAccountsAtOneAddressApart(t *testing.T) {
 
 	merged := mergeAuthRequirements(
 		[]accountAuthRequirement{
-			authRequirement(&accountView{Email: "b@example.com", DriveType: "personal"}, authHealth{
+			authRequirement(&accountView{
+				AccountCanonicalID: driveid.MustCanonicalID("personal:b-example-com"), Email: "b@example.com", DriveType: "personal",
+			}, authHealth{
 				Reason: authstate.ReasonMissingLogin,
 				Action: authReasonTextFor(authstate.ReasonMissingLogin).Action,
 			}),
 		},
 		[]accountAuthRequirement{
-			authRequirement(&accountView{Email: "b@example.com", DisplayName: "Bravo", DriveType: "business", StateDBCount: 1}, authHealth{
+			authRequirement(&accountView{
+				AccountCanonicalID: driveid.MustCanonicalID("business:b-example-com"), Email: "b@example.com", DisplayName: "Bravo", DriveType: "business", StateDBCount: 1,
+			}, authHealth{
 				Reason: authstate.ReasonInvalidSavedLogin,
 				Action: authReasonTextFor(authstate.ReasonInvalidSavedLogin).Action,
 			}),
@@ -328,8 +338,8 @@ func TestAuthReasonTextAndAction_ReturnExpectedStrings(t *testing.T) {
 func TestInspectSavedLogin_DoesNotLogATokenLoad(t *testing.T) {
 	setTestDriveHome(t)
 
-	cid := driveid.MustCanonicalID("personal:user@example.com")
-	writeTestTokenFile(t, config.DefaultDataDir(), "token_personal_user@example.com.json")
+	cid := driveid.MustCanonicalID("personal:user-example-com")
+	writeTestTokenFile(t, config.DefaultDataDir(), "token_personal_user-example-com.json")
 
 	var logs bytes.Buffer
 	logger := slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug}))

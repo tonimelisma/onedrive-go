@@ -8,13 +8,12 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/tonimelisma/onedrive-go/internal/config"
-	"github.com/tonimelisma/onedrive-go/internal/driveid"
 	"github.com/tonimelisma/onedrive-go/internal/multisync"
 	syncengine "github.com/tonimelisma/onedrive-go/internal/sync"
 )
 
 func renderTestDrive(name string) multisync.MountIdentity {
-	return testStandaloneMountIdentity(driveid.MustCanonicalID("personal:" + name + "@example.com"))
+	return testStandaloneMountIdentity(personalAccountAt(name + "@example.com"))
 }
 
 func renderTestSharedFolder(drive *multisync.MountIdentity, binding string) multisync.MountIdentity {

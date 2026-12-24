@@ -40,7 +40,7 @@ func testShortcutChildAckRef(t *testing.T, bindingItemID string) syncshortcut.Sh
 	t.Helper()
 
 	ctx := t.Context()
-	const namespaceID = "personal:owner@example.com"
+	const namespaceID = "personal:owner-example-com"
 	dbPath := filepath.Join(t.TempDir(), "state.db")
 	store, err := syncstore.NewSyncStore(ctx, dbPath, slog.New(slog.DiscardHandler))
 	require.NoError(t, err)

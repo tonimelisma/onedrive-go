@@ -18,7 +18,7 @@ When the user runs `get <remote> [local]`, the system shall download the specifi
 - R-1.2.2: When the download is interrupted, the system shall resume via `.partial` files on retry. [verified]
 - R-1.2.3: When download completes, the system shall verify hash and size against API metadata. [verified]
 - R-1.2.4: When `--json` is passed, the system shall output structured JSON with path, size, and hash_verified; for folders, with files array, folders_created (the folders the download made; a folder that was already there is not counted), total_size, and errors. [verified]
-- R-1.2.5: When the user runs `get <shared-target> [local]`, where `<shared-target>` is either a raw OneDrive share URL or a `shared:<recipientEmail>:<remoteDriveID>:<remoteItemID>` selector, the system shall resolve the underlying shared item and download it without requiring `drive add` first. Shared folder targets shall download recursively by item identity. [verified]
+- R-1.2.5: When the user runs `get <shared-target> [local]`, where `<shared-target>` is either a raw OneDrive share URL or a `shared:<accountID>:<remoteDriveID>:<remoteItemID>` selector, the system shall resolve the underlying shared item and download it without requiring `drive add` first. Shared folder targets shall download recursively by item identity. [verified]
 - R-1.2.6: When the local destination of a file `get` ends in a path separator or names an existing directory, the system shall download into that directory under the remote name. When a download fails and keeps a partial file, it shall name that partial file. [verified]
 - R-1.2.7: A folder `get` shall refuse a remote item whose name is empty, `.` or `..`, holds `/` or `\`, or is not a local name: it is reported as a failed file or folder that names the reason, nothing is written for it, nothing below a refused folder is listed, and its siblings are downloaded. A `get` shall refuse such a name, before anything is written, wherever it would take a remote name as a local one: the folder's own remote name taken as the local folder of a folder `get` given no local path, and the file's remote name taken as the local file of a single-file `get` given no local path or a local folder to download into. A local path the user names is the user's choice and is not checked. [verified]
 
@@ -30,7 +30,7 @@ When the user runs `put <local> [remote]`, the system shall upload the specified
 - R-1.3.2: When the file exceeds 4 MiB, the system shall use a resumable upload session. [verified]
 - R-1.3.3: When upload completes, the system shall verify the server-reported hash matches the local file. [verified]
 - R-1.3.4: When `--json` is passed, the system shall output structured JSON with path, id, and size; for directories, with files array, folders_created, total_size, and errors. [verified]
-- R-1.3.5: When the user runs `put <local> <shared-target>`, where `<shared-target>` is either a raw OneDrive share URL or a `shared:<recipientEmail>:<remoteDriveID>:<remoteItemID>` selector, the system shall overwrite that exact shared file by item identity. Shared folder targets shall be rejected with guidance to `drive add` the folder first. [verified]
+- R-1.3.5: When the user runs `put <local> <shared-target>`, where `<shared-target>` is either a raw OneDrive share URL or a `shared:<accountID>:<remoteDriveID>:<remoteItemID>` selector, the system shall overwrite that exact shared file by item identity. Shared folder targets shall be rejected with guidance to `drive add` the folder first. [verified]
 - R-1.3.6: When a single-file `put` command reports success, the destination path shall already be readable by an immediate follow-on CLI path lookup. [verified]
 - R-1.3.7: When the remote destination of a file `put` ends in `/` or names an existing folder, the system shall upload into that folder under the local name, never onto the folder itself. [verified]
 - R-1.3.8: `put` onto an existing file name (or a name OneDrive treats as the same) shall overwrite that file by item ID, conditional on the eTag just read, never by a create that replaces; an existing folder of that name is an error. An interrupted put of a new file leaves an empty item under the name, and the retry overwrites it the same way or resumes its recorded session. [verified]
@@ -58,7 +58,7 @@ When the user runs `mkdir <path>`, the system shall create the folder on OneDriv
 When the user runs `stat <path>`, the system shall display item metadata (ID, size, hashes, timestamps, parent, eTag, download URL).
 
 - R-1.6.1: When `--json` is passed, the system shall output structured JSON with item metadata. [verified]
-- R-1.6.2: When the user runs `stat <shared-target>`, where `<shared-target>` is either a raw OneDrive share URL or a `shared:<recipientEmail>:<remoteDriveID>:<remoteItemID>` selector, the system shall resolve the underlying shared item and display metadata for that item without requiring `drive add`. [verified]
+- R-1.6.2: When the user runs `stat <shared-target>`, where `<shared-target>` is either a raw OneDrive share URL or a `shared:<accountID>:<remoteDriveID>:<remoteItemID>` selector, the system shall resolve the underlying shared item and display metadata for that item without requiring `drive add`. [verified]
 
 ## R-1.7 Move (`mv`) [verified]
 

@@ -40,7 +40,7 @@ func TestRunLs_DoesNotMutateManagedState(t *testing.T) {
 	var stderr bytes.Buffer
 	cc := newFileCommandTestContext(
 		t,
-		driveid.MustCanonicalID("personal:user@example.com"),
+		driveid.MustCanonicalID("personal:user-example-com"),
 		http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			assert.Equal(t, http.MethodGet, r.Method)
 			assert.Equal(t, "/drives/0000000drive-123/items/root/children", r.URL.Path)
@@ -67,7 +67,7 @@ func TestRunRm_RequiresExplicitPathBeforeGraphMutation(t *testing.T) {
 	var stderr bytes.Buffer
 	cc := newFileCommandTestContext(
 		t,
-		driveid.MustCanonicalID("personal:user@example.com"),
+		driveid.MustCanonicalID("personal:user-example-com"),
 		http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 			graphCalls.Add(1)
 			http.Error(w, "unexpected graph call", http.StatusInternalServerError)

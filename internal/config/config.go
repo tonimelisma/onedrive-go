@@ -4,7 +4,7 @@
 // per-drive overrides that selectively replace global values.
 //
 // The config file uses flat TOML keys for global settings and quoted section
-// names containing ":" for drive configuration (e.g. ["personal:user@example.com"]).
+// names containing ":" for drive configuration (e.g. ["personal:4x4liijxfons"]).
 package config
 
 import (
@@ -69,7 +69,7 @@ func (c *LoggingConfig) LogFilePath() string {
 }
 
 // Drive represents a single synced drive in the config file.
-// Drive sections are keyed by canonical IDs like "personal:user@example.com".
+// Drive sections are keyed by canonical IDs like "personal:4x4liijxfons".
 // Per-drive fields override global settings when set (pointer fields distinguish
 // "not specified" from "set to zero value").
 type Drive struct {

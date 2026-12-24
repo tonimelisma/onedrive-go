@@ -24,7 +24,7 @@ func devtoolLinkedModulePackages() []string {
 //
 // The verification tool links no product package, through any import:
 // depguard's devtool-no-product rule reads direct imports only, and testutil
-// once brought localpath and sharedref in behind it. The go command's own
+// imports product packages of its own. The go command's own
 // dependency list of the tool, tests left out, holds no package of the
 // module but the tool's and liveenv.
 func TestDevtoolLinksNoProductPackage(t *testing.T) {

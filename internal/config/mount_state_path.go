@@ -66,7 +66,7 @@ func StateDBsIn(dataDir string) (drives, children []string, err error) {
 //
 // It exists so machine-readable surfaces can identify a specific mount across
 // runs without publishing the mount ID itself. A mount ID embeds the account
-// email and, for shortcut children, the remote drive and item IDs; R-3.1.6
+// ID and, for shortcut children, the remote drive and item IDs; R-3.1.6
 // keeps those out of public status JSON deliberately. The digest is stable for
 // a given mount, unique between mounts, and reveals none of its inputs.
 //

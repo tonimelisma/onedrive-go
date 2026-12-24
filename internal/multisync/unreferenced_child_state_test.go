@@ -19,8 +19,8 @@ import (
 )
 
 const (
-	unreferencedTestDrive = "personal:user@example.com"
-	unreferencedTestOther = "personal:other@example.com"
+	unreferencedTestDrive = "personal:user-example-com"
+	unreferencedTestOther = "personal:other-example-com"
 )
 
 // unreferencedStateFixture is a data directory with a drive that records the
@@ -161,12 +161,6 @@ func TestSyncStart_KeepsStateWhoseSharedFolderADriveMayStillHave(t *testing.T) {
 			f.writeDriveStore(t, unreferencedTestOther, "cursor", "theirs")
 			f.orphan = config.MountStatePathForDataDir(f.dataDir, config.ChildMountID(unreferencedTestOther, "theirs"))
 			writeEmptyStore(t, f.orphan)
-		}},
-		{name: "an account email change may be unfinished", prepare: func(t *testing.T, f *unreferencedStateFixture) {
-			t.Helper()
-			journal := filepath.Join(f.dataDir, "email-change", "journal.json")
-			require.NoError(t, os.MkdirAll(filepath.Dir(journal), 0o700))
-			require.NoError(t, os.WriteFile(journal, []byte("unreadable"), 0o600))
 		}},
 		{name: "an engine has it open", prepare: func(t *testing.T, f *unreferencedStateFixture) {
 			t.Helper()

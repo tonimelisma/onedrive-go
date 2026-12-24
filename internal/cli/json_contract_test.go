@@ -234,7 +234,7 @@ func runDetachedLeaf(t *testing.T, leaf *cobra.Command, cc *CLIContext, args ...
 
 // --- fixtures ---
 
-const jsonContractDrive = "personal:user@example.com"
+const jsonContractDrive = "personal:user-example-com"
 
 func jsonContractConfig(t *testing.T) (string, driveid.CanonicalID) {
 	t.Helper()
@@ -335,7 +335,7 @@ func accountJSONContractCases() map[string]jsonContractCase {
 		"onedrive-go login": {contract: jsonDocument, schema: schemaOf[loginJSONOutput](), invoke: invokeLoginJSON},
 		"onedrive-go logout": {contract: jsonDocument, schema: schemaOf[logoutJSONOutput](), invoke: func(t *testing.T, leaf *cobra.Command) (string, error) {
 			t.Helper()
-			writeTestTokenFile(t, config.DefaultDataDir(), "token_personal_user@example.com.json")
+			writeTestTokenFile(t, config.DefaultDataDir(), "token_personal_user-example-com.json")
 			cc, _ := jsonContractConfigContext(t)
 			return runDetachedLeaf(t, leaf, cc)
 		}},
@@ -375,8 +375,8 @@ func driveJSONContractCases() map[string]jsonContractCase {
 		}},
 		"onedrive-go drive add": {contract: jsonDocument, schema: schemaOf[driveAddResult](), invoke: func(t *testing.T, leaf *cobra.Command) (string, error) {
 			t.Helper()
-			cid := driveid.MustCanonicalID("business:user@example.com")
-			writeTestTokenFile(t, config.DefaultDataDir(), "token_business_user@example.com.json")
+			cid := driveid.MustCanonicalID("business:user-example-com")
+			writeTestTokenFile(t, config.DefaultDataDir(), "token_business_user-example-com.json")
 			cc := newCommandContext(&bytes.Buffer{}, filepath.Join(t.TempDir(), "config.toml"))
 			return runDetachedLeaf(t, leaf, cc, cid.String())
 		}},
@@ -545,7 +545,7 @@ func invokeLoginJSON(t *testing.T, leaf *cobra.Command) (string, error) {
 func invokeDriveSearchJSON(t *testing.T, leaf *cobra.Command) (string, error) {
 	t.Helper()
 
-	cid := driveid.MustCanonicalID("business:alice@contoso.com")
+	cid := driveid.MustCanonicalID("business:alice-contoso-com")
 	seedCatalogAccount(t, cid, func(account *config.CatalogAccount) {
 		account.UserID = snapshotTestUserID123
 		account.DisplayName = snapshotTestDisplayNameAliceSmith
@@ -783,10 +783,10 @@ func sharedFolderFileContext(t *testing.T) (*CLIContext, *fakeGraphDrive) {
 
 	cc, fake := jsonContractFileContext(t)
 	shared := addFakeItem(fake, fakeGraphRootID, "Shared", true, "")
-	sharedCID := driveid.MustCanonicalID("shared:user@example.com:" + rootTestDrive123 + ":" + shared)
+	seedCatalogAccount(t, driveid.MustCanonicalID(jsonContractDrive), nil)
+	sharedCID := driveid.MustCanonicalID("shared:user-example-com:" + rootTestDrive123 + ":" + shared)
 	seedCatalogDrive(t, sharedCID, func(drive *config.CatalogDrive) {
 		drive.RemoteDriveID = rootTestDrive123
-		drive.OwnerAccountCanonical = jsonContractDrive
 	})
 	cc.Cfg.CanonicalID = sharedCID
 	cc.Cfg.RemoteRootItemID = shared

@@ -35,9 +35,12 @@ Settings are resolved in this order, later ones winning: built-in defaults,
 then the config file, then the environment, then command-line flags. A flag
 replaces the config value; it is never merged with it.
 
-A drive selector is a canonical ID (`personal:user@example.com`), a display
-name (any letter case), or part of one. If it matches more than one drive the
-command fails and lists the candidates.
+A drive selector is a canonical ID (`personal:4x4liijxfons`), a display name
+(any letter case), or part of either. A personal or work drive without a
+`display_name` goes by its account's address, so `--drive user@example.com`
+works too. If a selector matches more than one drive, as an address that two
+accounts share does, the command fails and lists the canonical IDs to choose
+from.
 
 ## File layout
 
@@ -50,13 +53,13 @@ transfer_workers = 8
 min_free_space = "2GB"
 log_file = "~/.local/state/onedrive-go.log"
 
-["personal:user@example.com"]
+["personal:4x4liijxfons"] # user@example.com
 sync_dir = "~/OneDrive"
 ignore_junk_files = true
 ignored_dirs = ["node_modules", "Videos/Raw"]
 ignored_paths = ["*.iso", "Photos/*.tmp"]
 
-["business:user@contoso.com"]
+["business:7qk2m5vxj3wd"] # user@contoso.com
 sync_dir = "~/OneDrive - Contoso"
 included_dirs = ["Projects", "Shared/Templates"]
 ```
@@ -65,12 +68,18 @@ Canonical IDs look like this:
 
 | Drive type | Canonical ID |
 | --- | --- |
-| Personal OneDrive | `personal:<email>` |
-| Work or school OneDrive | `business:<email>` |
-| SharePoint library | `sharepoint:<email>:<site>:<library>` |
-| Folder shared with you | `shared:<email>:<drive-id>:<item-id>` |
+| Personal OneDrive | `personal:<account>` |
+| Work or school OneDrive | `business:<account>` |
+| SharePoint library | `sharepoint:<account>:<site>:<library>` |
+| Folder shared with you | `shared:<account>:<drive-id>:<item-id>` |
 
-You do not need to write these by hand: `login`, `drive add` and
+`<account>` is the account's ID, twelve letters and digits that stay the same
+for as long as the account exists, on every computer you sign in on. The email
+address is not part of it, because an address can change: when yours does,
+nothing in this file needs to. A section `login` or `drive add` writes has the
+address in a comment, for you to read; onedrive-go ignores it.
+
+You do not need to make these up: `login`, `drive add`, `drive list` and
 `drive search` print them.
 
 ## Global settings
@@ -125,7 +134,7 @@ Default sync folders:
 | Shared folder | `~/OneDrive-Shared/<folder name>` |
 
 If that folder is already used by another configured drive, a more specific
-name is chosen (with the display name, then the account email added). Two
+name is chosen (with the display name, then the account ID added). Two
 drives can never share or nest sync folders: overlapping `sync_dir` values are
 a configuration error. A drive's sync folder, set by `sync_dir` or the default
 above, and a folder onedrive-go keeps for itself can also never be the same

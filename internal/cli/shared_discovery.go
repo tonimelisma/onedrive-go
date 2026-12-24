@@ -14,7 +14,6 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/driveops"
 	"github.com/tonimelisma/onedrive-go/internal/graph"
 	"github.com/tonimelisma/onedrive-go/internal/panicguard"
-	"github.com/tonimelisma/onedrive-go/internal/sharedref"
 )
 
 type sharedDiscoveryTarget struct {
@@ -22,6 +21,7 @@ type sharedDiscoveryTarget struct {
 	IsFolder            bool
 	Name                string
 	Account             driveid.CanonicalID
+	AccountEmail        string
 	SharedByName        string
 	SharedByEmail       string
 	OwnerIdentityStatus sharedOwnerIdentityStatus
@@ -173,7 +173,7 @@ func discoverSharedTargetsForAccount(
 	}
 	attachAccountAuthProof(client, newAuthProofRecorder(logger), account, "shared-discovery")
 
-	targets, err := searchSharedTargets(ctx, client, account, logger)
+	targets, err := searchSharedTargets(ctx, client, entry, logger)
 	if errors.Is(err, graph.ErrUnauthorized) {
 		logger.Debug("shared discovery rejected the saved login", "account", account.String(), "error", err)
 		return nil, []accountAuthRequirement{tokenAuthRequirement(entry, err)}, nil
@@ -192,9 +192,10 @@ func discoverSharedTargetsForAccount(
 func searchSharedTargets(
 	ctx context.Context,
 	client *graph.Client,
-	account driveid.CanonicalID,
+	entry *accountView,
 	logger *slog.Logger,
 ) ([]sharedDiscoveryTarget, error) {
+	account := entry.AccountCanonicalID
 	items, err := client.SearchDriveItems(ctx, "*")
 	if err != nil {
 		return nil, fmt.Errorf("search shared items: %w", err)
@@ -205,20 +206,18 @@ func searchSharedTargets(
 
 	for i := range items {
 		item := items[i]
-		if item.RemoteDriveID == "" || item.RemoteItemID == "" {
+		id, idErr := driveid.ConstructShared(account.AccountID(), item.RemoteDriveID, item.RemoteItemID)
+		if idErr != nil {
 			ignoredCount++
 			continue
 		}
 
 		targets = append(targets, sharedDiscoveryTarget{
-			Selector: sharedref.Ref{
-				AccountEmail:  account.Email(),
-				RemoteDriveID: item.RemoteDriveID,
-				RemoteItemID:  item.RemoteItemID,
-			}.String(),
+			Selector:            id.String(),
 			IsFolder:            item.IsFolder || item.RemoteIsFolder,
 			Name:                item.Name,
 			Account:             account,
+			AccountEmail:        entry.Email,
 			SharedByName:        item.SharedOwnerName,
 			SharedByEmail:       item.SharedOwnerEmail,
 			OwnerIdentityStatus: sharedOwnerIdentityStatusForIdentity(item.SharedOwnerName, item.SharedOwnerEmail),
@@ -349,9 +348,10 @@ type sharedFolderInfo struct {
 
 func projectSharedFolders(
 	cfg *config.Config,
+	stored *config.Catalog,
 	targets []sharedDiscoveryTarget,
 ) []sharedFolderInfo {
-	existingNames := collectExistingDisplayNames(cfg)
+	existingNames := collectExistingDisplayNames(cfg, stored)
 	folders := make([]sharedFolderInfo, 0, len(targets))
 
 	for i := range targets {
@@ -360,7 +360,7 @@ func projectSharedFolders(
 			continue
 		}
 
-		cid, err := driveid.ConstructShared(target.Account.Email(), target.RemoteDriveID, target.RemoteItemID)
+		cid, err := driveid.ConstructShared(target.Account.AccountID(), target.RemoteDriveID, target.RemoteItemID)
 		if err != nil {
 			continue
 		}

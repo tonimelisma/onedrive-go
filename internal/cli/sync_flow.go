@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/tonimelisma/onedrive-go/internal/config"
-	"github.com/tonimelisma/onedrive-go/internal/driveid"
 	"github.com/tonimelisma/onedrive-go/internal/driveops"
 	"github.com/tonimelisma/onedrive-go/internal/multisync"
 	"github.com/tonimelisma/onedrive-go/internal/perf"
@@ -105,9 +104,8 @@ func runSyncCommand(ctx context.Context, cc *CLIContext, opts syncCommandOptions
 	// through.
 	cc.syncSessionRuntime(syncRuntimeLogger(cc, logger, opts.Watch))
 
-	rawCfg, err = reconcileLoadedSyncConfig(ctx, cc, rawCfg, logger)
-	if err != nil {
-		return err
+	if checkErr := checkSyncAccountIdentities(ctx, cc, rawCfg, logger); checkErr != nil {
+		return checkErr
 	}
 	holder := config.NewHolder(rawCfg, cc.CfgPath)
 
@@ -305,59 +303,37 @@ func loadSyncConfig(
 	return rawCfg, nil
 }
 
-func reconcileLoadedSyncConfig(
+// checkSyncAccountIdentities asks OneDrive who the accounts of the selected
+// drives are, when that is due, before the sync resolves its drives. A check
+// that fails stops nothing.
+func checkSyncAccountIdentities(
 	ctx context.Context,
 	cc *CLIContext,
 	rawCfg *config.Config,
 	logger *slog.Logger,
-) (*config.Config, error) {
-	selectedDrives, resolveErr := config.ResolveDrives(rawCfg, cc.Flags.Drive, true, logger)
-	if resolveErr == nil {
-		accountCIDs, accountErr := accountIDsFromResolvedDrives(selectedDrives)
-		if accountErr != nil {
-			return nil, accountErr
-		}
-
-		if !reconcileSyncAccounts(ctx, cc, accountCIDs, logger) {
-			return rawCfg, nil
-		}
-
-		var err error
-		rawCfg, err = config.LoadOrDefault(cc.CfgPath, logger)
-		if err != nil {
-			return nil, fmt.Errorf("reload config after email reconciliation: %w", err)
-		}
-	} else {
+) error {
+	selectedDrives, err := config.ResolveDrives(rawCfg, cc.Flags.Drive, true, logger)
+	if err != nil {
 		// The sync resolves its drives next and returns what is wrong.
 		logger.Debug("account identity checks skipped: the selected drives do not resolve")
+
+		return nil //nolint:nilerr // the sync's own resolution reports it
 	}
 
-	return rawCfg, nil
-}
-
-func reconcileSyncAccounts(
-	ctx context.Context,
-	cc *CLIContext,
-	accountCIDs []driveid.CanonicalID,
-	logger *slog.Logger,
-) bool {
-	reconciled := false
-
-	results, errs := cc.probeAccountIdentities(ctx, accountCIDs, "sync-bootstrap")
-	for i, accountCID := range accountCIDs {
-		if errs[i] != nil {
-			logger.Debug("skip email reconciliation during sync bootstrap",
-				"account", accountCID.String(),
-				"error", errs[i],
+	accountCIDs, err := accountIDsFromResolvedDrives(selectedDrives)
+	if err != nil {
+		return err
+	}
+	for i, checkErr := range cc.probeAccountIdentities(ctx, accountCIDs, "sync-bootstrap") {
+		if checkErr != nil {
+			logger.Debug("account identity check failed during sync bootstrap",
+				"account", accountCIDs[i].String(),
+				"error", checkErr,
 			)
-			continue
-		}
-		if results[i].Changed() {
-			reconciled = true
 		}
 	}
 
-	return reconciled
+	return nil
 }
 
 // errNoDrivesConfigured is a configuration problem a restart cannot fix, so it

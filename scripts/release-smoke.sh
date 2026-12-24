@@ -39,7 +39,7 @@ trap cleanup EXIT
 
 mkdir -p "$scratch/config/onedrive-go" "$scratch/sync"
 cat >"$scratch/config/onedrive-go/config.toml" <<EOF
-["personal:release-smoke@example.invalid"]
+["personal:release-smoke"]
 sync_dir = "$scratch/sync"
 paused = true
 EOF

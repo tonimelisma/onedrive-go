@@ -180,20 +180,17 @@ func TestSessionStore_PassesOverTheStoreRecordWhatTheyChangedAndSkipped(t *testi
 	dir := t.TempDir()
 	capture, logger := synctest.NewLogCapture()
 	store := NewSessionStore(dir, logger)
-	require.NoError(t, store.Save("d1", "/sync/a.bin", &SessionRecord{SessionURL: loggedSessionURL, MountID: "old"}))
+	require.NoError(t, store.Save("d1", "/sync/a.bin", &SessionRecord{SessionURL: loggedSessionURL, MountID: "removed"}))
 	unreadable := `{"session_url":"` + loggedSessionURL + `"`
 	require.NoError(t, os.WriteFile(filepath.Join(dir, sessionSubdir, "bad.json"), []byte(unreadable), 0o600))
 
-	_, err := store.RenameMountID("old", "new")
+	_, err := store.RecordsForLocalPaths(map[string]struct{}{"/sync/a.bin": {}})
 	require.NoError(t, err)
-	_, err = store.DeleteForScope("new", "")
+	_, err = store.DeleteForScope("removed", "")
 	require.NoError(t, err)
 
 	requireRecords(t, capture, synctest.WantRecord{Message: "deleted an upload session record of a removed mount", Attrs: map[string]string{
-		"key": "/sync/a.bin", "mount_id": "new",
-	}})
-	requireRecords(t, capture, synctest.WantRecord{Message: "moved an upload session record to its mount's new ID", Attrs: map[string]string{
-		"key": "/sync/a.bin", "from": "old", "to": "new",
+		"key": "/sync/a.bin", "mount_id": "removed",
 	}})
 	requireRecords(t, capture, synctest.WantRecord{Message: "skipped an unreadable upload session file", Attrs: map[string]string{
 		"file": "bad.json", "reason": synctest.AnyValue,

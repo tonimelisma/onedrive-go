@@ -138,10 +138,10 @@ const sharedRootRoute404 = `Error: resolving "/folder/file.txt": resolve item pa
 func TestClassifyRemoteReadRecoveryAction(t *testing.T) {
 	t.Parallel()
 
-	sharedCID, err := driveid.ConstructShared("user@example.com", "drive-id", "item-id")
+	sharedCID, err := driveid.ConstructShared("user-example-com", "drive-id", "item-id")
 	require.NoError(t, err)
 
-	personalCID, err := driveid.NewCanonicalID("personal:user@example.com")
+	personalCID, err := driveid.NewCanonicalID("personal:user-example-com")
 	require.NoError(t, err)
 
 	require.Equal(t, remoteReadRefreshSharedRootListing, classifyRemoteReadRecoveryAction(sharedCID.String(), sharedRootRoute404))
@@ -156,7 +156,7 @@ func TestClassifyRemoteReadRecoveryAction(t *testing.T) {
 func TestDecideRemoteReadNextStep(t *testing.T) {
 	t.Parallel()
 
-	sharedCID, err := driveid.ConstructShared("alice@example.com", "fake-drive", "fake-item")
+	sharedCID, err := driveid.ConstructShared("alice-example-com", "fake-drive", "fake-item")
 	require.NoError(t, err)
 	shared := sharedCID.String()
 	read := []string{"stat", "/folder/file.txt"}
@@ -214,8 +214,8 @@ func TestRemotePollTimeoutMessageNamesDrivesByRole(t *testing.T) {
 	t.Parallel()
 
 	const account = "alice@example.com"
-	canonicalID := "personal:" + account
-	roles := testutil.NewDriveRoles(canonicalID)
+	canonicalID := "personal:aliceaccount"
+	roles := testutil.NewSuiteRoles([]string{canonicalID}, []testutil.IdentityRole{{Value: account, Role: "drive-1-account"}})
 
 	message := remotePollTimeoutMessage(
 		roles,
@@ -223,7 +223,7 @@ func TestRemotePollTimeoutMessageNamesDrivesByRole(t *testing.T) {
 		"status reports "+canonicalID+" no longer paused",
 		[]string{"--drive", canonicalID, "stat", "/a.txt"},
 		`{"account_email":"`+account+`"}`,
-		"GET https://graph.microsoft.com/v1.0/users/alice%40example.com/drive\nstate_personal_alice@example.com.db",
+		"GET https://graph.microsoft.com/v1.0/users/alice%40example.com/drive\nstate_personal_aliceaccount.db",
 	)
 
 	assert.NotContains(t, message, account)
@@ -458,11 +458,11 @@ func pauseCommandEnd(stdout string) (time.Time, error) {
 func TestPauseCommandEnd(t *testing.T) {
 	t.Parallel()
 
-	pausedUntil, err := pauseCommandEnd(`{"drive":"personal:someone@example.com","paused":true,"paused_until":"2026-11-14T10:00:30Z"}`)
+	pausedUntil, err := pauseCommandEnd(`{"drive":"personal:someone-example-com","paused":true,"paused_until":"2026-11-14T10:00:30Z"}`)
 	require.NoError(t, err)
 	assert.Equal(t, time.Date(2026, time.November, 14, 10, 0, 30, 0, time.UTC), pausedUntil)
 
-	_, err = pauseCommandEnd(`{"drive":"personal:someone@example.com","paused":true}`)
+	_, err = pauseCommandEnd(`{"drive":"personal:someone-example-com","paused":true}`)
 	require.ErrorContains(t, err, "parse paused_until", "a pause without an end")
 
 	_, err = pauseCommandEnd("Paused the drive until Sat Nov 14 10:00.\n")

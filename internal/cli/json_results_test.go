@@ -35,7 +35,7 @@ func TestPauseCommand_JSONReportsDriveAndEndTime(t *testing.T) {
 	setTestDriveHome(t)
 
 	cfgPath := filepath.Join(t.TempDir(), "config.toml")
-	cid := driveid.MustCanonicalID("personal:pause@example.com")
+	cid := driveid.MustCanonicalID("personal:pause-example-com")
 	require.NoError(t, config.AppendDriveSectionForTest(t.Context(), cfgPath, cid, "~/OneDrive"))
 
 	cc, stdout, stderr := newJSONCommandContext(cfgPath)
@@ -58,11 +58,11 @@ func TestResumeCommand_JSONReportsEveryDriveOutcome(t *testing.T) {
 	setTestDriveHome(t)
 
 	cfgPath := filepath.Join(t.TempDir(), "config.toml")
-	paused := driveid.MustCanonicalID("personal:a@example.com")
-	expired := driveid.MustCanonicalID("personal:b@example.com")
-	running := driveid.MustCanonicalID("personal:c@example.com")
+	paused := driveid.MustCanonicalID("personal:a-example-com")
+	expired := driveid.MustCanonicalID("personal:b-example-com")
+	running := driveid.MustCanonicalID("personal:c-example-com")
 	for _, cid := range []driveid.CanonicalID{paused, expired, running} {
-		require.NoError(t, config.AppendDriveSectionForTest(t.Context(), cfgPath, cid, "~/"+cid.Email()))
+		require.NoError(t, config.AppendDriveSectionForTest(t.Context(), cfgPath, cid, "~/"+emailForTest(cid)))
 	}
 	require.NoError(t, config.SetDriveKeyForTest(t.Context(), cfgPath, paused, "paused", "true"))
 	require.NoError(t, config.SetDriveKeyForTest(t.Context(), cfgPath, expired, "paused", "true"))
@@ -86,7 +86,7 @@ func TestDriveRemove_JSONReportsWhatWasRemoved(t *testing.T) {
 	setTestDriveHome(t)
 
 	cfgPath := filepath.Join(t.TempDir(), "config.toml")
-	cid := driveid.MustCanonicalID("personal:remove@example.com")
+	cid := driveid.MustCanonicalID("personal:remove-example-com")
 	require.NoError(t, config.AppendDriveSectionForTest(t.Context(), cfgPath, cid, "~/OneDrive"))
 
 	cc, stdout, _ := newJSONCommandContext(cfgPath)
@@ -108,8 +108,8 @@ func TestDriveRemove_JSONReportsWhatWasRemoved(t *testing.T) {
 func TestDriveAdd_JSONReportsAddedThenAlreadyConfigured(t *testing.T) {
 	setTestDriveHome(t)
 
-	cid := driveid.MustCanonicalID("business:add@example.com")
-	writeTestTokenFile(t, config.DefaultDataDir(), "token_business_add@example.com.json")
+	cid := driveid.MustCanonicalID("business:add-example-com")
+	writeTestTokenFile(t, config.DefaultDataDir(), "token_business_add-example-com.json")
 	cc, stdout, _ := newJSONCommandContext(filepath.Join(t.TempDir(), "config.toml"))
 
 	require.NoError(t, runDriveAddWithContext(t.Context(), cc, []string{cid.String()}))
@@ -132,9 +132,9 @@ func TestLogoutCommand_JSONNamesAccountAndDrives(t *testing.T) {
 	setTestDriveHome(t)
 
 	cfgPath := filepath.Join(t.TempDir(), "config.toml")
-	cid := driveid.MustCanonicalID("personal:logout@example.com")
+	cid := driveid.MustCanonicalID("personal:logout-example-com")
 	require.NoError(t, config.AppendDriveSectionForTest(t.Context(), cfgPath, cid, "~/OneDrive"))
-	writeTestTokenFile(t, config.DefaultDataDir(), "token_personal_logout@example.com.json")
+	writeTestTokenFile(t, config.DefaultDataDir(), "token_personal_logout-example-com.json")
 	seedCatalogDrive(t, cid, func(drive *config.CatalogDrive) { drive.RemoteDriveID = "drive-1" })
 
 	cc, stdout, _ := newJSONCommandContext(cfgPath)

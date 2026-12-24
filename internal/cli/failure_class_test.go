@@ -258,7 +258,7 @@ func TestMainWithWriters_SignInRequiredExits77(t *testing.T) {
 
 	dir := t.TempDir()
 	cfgPath := filepath.Join(dir, "config.toml")
-	content := `["personal:user@example.com"]` + "\n" +
+	content := `["personal:user-example-com"]` + "\n" +
 		`sync_dir = "` + filepath.Join(dir, "OneDrive") + `"` + "\n"
 	require.NoError(t, os.WriteFile(cfgPath, []byte(content), 0o600))
 

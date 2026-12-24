@@ -42,13 +42,13 @@ func TestDriveListAvailableContainsCanonicalID(t *testing.T) {
 		Available: []struct {
 			CanonicalID string `json:"canonical_id"`
 		}{
-			{CanonicalID: "shared:user@example.com:drive-a:item-1"},
-			{CanonicalID: "shared:user@example.com:drive-b:item-2"},
+			{CanonicalID: "shared:user-example-com:drive-a:item-1"},
+			{CanonicalID: "shared:user-example-com:drive-b:item-2"},
 		},
 	}
 
-	require.True(t, driveListAvailableContainsCanonicalID(parsed, "shared:user@example.com:drive-a:item-1"))
-	require.False(t, driveListAvailableContainsCanonicalID(parsed, "shared:user@example.com:drive-c:item-3"))
+	require.True(t, driveListAvailableContainsCanonicalID(parsed, "shared:user-example-com:drive-a:item-1"))
+	require.False(t, driveListAvailableContainsCanonicalID(parsed, "shared:user-example-com:drive-c:item-3"))
 }
 
 func isSharedFolderNameDiscoveryOmission(stderr string) bool {
@@ -219,7 +219,7 @@ func TestCanSkipMissingShortcutRootPlaceholderRequiresDecodedListingAndSharedTar
 
 	fixture := &resolvedShortcutFixture{
 		SharedItem: sharedItemE2E{
-			Selector: "shared:user@example.com:drive:item",
+			Selector: "shared:user-example-com:drive:item",
 		},
 	}
 

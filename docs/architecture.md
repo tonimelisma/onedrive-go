@@ -14,7 +14,8 @@ and dependency rules.
   config edited as text, the managed `catalog.json` inventory, drive identifiers and token files
   ([config.md](design/config.md), [drive-identity.md](design/drive-identity.md);
   [ADR 0017](adr/0017-config-flat-toml-text-edits.md),
-  [ADR 0018](adr/0018-driveid-leaf-and-config-owned-resolution.md)).
+  [ADR 0018](adr/0018-driveid-leaf-and-config-owned-resolution.md),
+  [ADR 0026](adr/0026-accounts-have-a-permanent-id.md)).
 - **Graph I/O** (`internal/graph`, `internal/graphtransport`, `internal/retry`): the Microsoft
   Graph client, HTTP transport profiles, and the retry policy
   ([graph-client.md](design/graph-client.md), [retry.md](design/retry.md)).
