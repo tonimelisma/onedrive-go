@@ -245,8 +245,12 @@ func (flow *engineFlow) buildPlanByItem(
 	if err != nil {
 		return nil, err
 	}
-	forecast, err := observation.items.decide(policy)
+	// One decision at a time is in memory: each is as big as what changed.
+	plan, conflictCopies, leftOut, err := flow.forecastPlan(observation.items, policy, mode, opts)
 	if err != nil {
+		return nil, err
+	}
+	if plan.DeferredByMode, err = flow.forecastDeferred(observation.items, policy, mode); err != nil {
 		return nil, err
 	}
 	decision, err := observation.items.decide(policy)
@@ -263,15 +267,6 @@ func (flow *engineFlow) buildPlanByItem(
 				return nil, fmt.Errorf("sync: clearing the confirmed sides of the delete ledger: %w", err)
 			}
 		}
-	}
-	leftOut := map[syncdecide.Key]bool{}
-	if opts.ReleaseLocalTree {
-		leftOut = newToTree(&observation.items.known, forecast)
-		flow.deps.logger.Debug("plan of a tree being released leaves out items new to it", slog.Int("left_out", len(leftOut)))
-	}
-	plan, conflictCopies := flow.forecastPlan(forecast, mode, leftOut)
-	if plan.DeferredByMode, err = flow.forecastDeferred(observation.items, policy, mode); err != nil {
-		return nil, err
 	}
 	if observation.items.unread || observation.items.covered ||
 		flow.anyMayBeFound(observation.items.known.Items, decision.Items) {
@@ -301,6 +296,8 @@ func (flow *engineFlow) buildPlanByItem(
 	report := buildReportFromCounts(counts, plan.DeferredByMode, mode, opts)
 	report.HeldLocalDeletes, report.HeldRemoteDeletes = countHeldDeletesBySide(plan.HeldDeletes)
 
+	covered := observation.items.covered
+	observation.items = nil // the steps have what they need of it
 	steps := newStepWork(syncdecide.OpenWork(decision, mode), flow, leftOut)
 	if mode == syncdomain.SyncUploadOnly {
 		steps.clashes = steps.nameClashes()
@@ -308,7 +305,7 @@ func (flow *engineFlow) buildPlanByItem(
 
 	return &builtCurrentPlan{
 		Plan: plan, Report: report, PendingRemoteObservation: observation.pendingRemoteObservation, Steps: steps,
-		Unread: plan.FollowUp.Unfinished > 0, Covered: observation.items.covered,
+		Unread: plan.FollowUp.Unfinished > 0, Covered: covered,
 	}, nil
 }
 
@@ -763,9 +760,18 @@ func (r *stepRecords) RecordStep(ctx context.Context, work *syncexec.StepWork) e
 // forecastPlan lists the steps of a decision as they run when nothing goes
 // wrong, with what is held back, and how many of them make conflict copies: a
 // file or folder OneDrive does not have moves here only to get out of the way.
+// leftOut are the items a tree being released does not get.
 func (flow *engineFlow) forecastPlan(
-	decision *syncdecide.Decision, mode syncdomain.SyncMode, leftOut map[syncdecide.Key]bool,
-) (plan *syncdomain.ActionPlan, conflictCopies int) {
+	look *itemLook, policy *syncdecide.Policy, mode syncdomain.SyncMode, opts RunOptions,
+) (plan *syncdomain.ActionPlan, conflictCopies int, leftOut map[syncdecide.Key]bool, err error) {
+	decision, err := look.decide(policy)
+	if err != nil {
+		return nil, 0, nil, err
+	}
+	if opts.ReleaseLocalTree {
+		leftOut = newToTree(&look.known, decision)
+		flow.deps.logger.Debug("plan of a tree being released leaves out items new to it", slog.Int("left_out", len(leftOut)))
+	}
 	s := newStepWork(syncdecide.OpenWork(decision, mode), flow, leftOut)
 	plan = &syncdomain.ActionPlan{}
 	if mode == syncdomain.SyncUploadOnly {
@@ -793,7 +799,7 @@ func (flow *engineFlow) forecastPlan(
 	})...)
 	plan.Deps = make([][]int, len(plan.Actions))
 
-	return plan, conflictCopies
+	return plan, conflictCopies, leftOut, nil
 }
 
 // forecast carries the decision out as if every step went well, and returns

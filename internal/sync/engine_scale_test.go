@@ -7,6 +7,7 @@ import (
 	"io"
 	"log/slog"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"syscall"
@@ -36,6 +37,7 @@ const (
 	scalePhaseFirst = "first-sync"
 	scalePhaseQuiet = "quiet-sync"
 	scalePhaseIdle  = "idle-watch"
+	scalePhaseOne   = "one-delete"
 
 	// scaleResultPrefix starts the line the benchmark reads a phase from.
 	scaleResultPrefix = "scale-result: "
@@ -140,6 +142,7 @@ func (r *scaleRemote) client() *syncfixture.EngineMockClient {
 
 			return &item, nil
 		},
+		DeleteItemFn: func(context.Context, driveid.ID, string) error { return nil },
 		DownloadFn: func(_ context.Context, _ driveid.ID, itemID string, w io.Writer) (int64, error) {
 			file, err := strconv.Atoi(strings.TrimPrefix(itemID, "file-"))
 			if err != nil {
@@ -193,6 +196,9 @@ func TestScale_EnginePhase(t *testing.T) {
 	require.NoError(t, err)
 
 	switch phase {
+	case scalePhaseOne:
+		require.NoError(t, os.Remove(oneScaleFile(t, dir)))
+		runScaleSyncPhase(t, remote, dir, phase)
 	case scalePhaseFirst, scalePhaseQuiet:
 		runScaleSyncPhase(t, remote, dir, phase)
 	case scalePhaseIdle:
@@ -214,8 +220,11 @@ func runScaleSyncPhase(t *testing.T, remote *scaleRemote, dir, phase string) {
 	require.NoError(t, err)
 
 	wantDownloads, wantFolders := remote.files, remote.folders()
-	if phase == scalePhaseQuiet {
+	if phase != scalePhaseFirst {
 		wantDownloads, wantFolders = 0, 0
+	}
+	if phase == scalePhaseOne {
+		assert.Equal(t, 1, report.RemoteDeletes)
 	}
 	assert.Equal(t, wantDownloads, report.Downloads)
 	assert.Equal(t, wantFolders, report.FolderCreates)
@@ -223,6 +232,17 @@ func runScaleSyncPhase(t *testing.T, remote *scaleRemote, dir, phase string) {
 	assert.Zero(t, report.Uploads)
 	result.Phase, result.Files = phase, remote.files
 	printScaleResult(t, &result)
+}
+
+// oneScaleFile is a synced file of the drive in dir.
+func oneScaleFile(t *testing.T, dir string) string {
+	t.Helper()
+
+	files, err := filepath.Glob(filepath.Join(dir, "sync", "folder-00000", "file-*.txt"))
+	require.NoError(t, err)
+	require.NotEmpty(t, files)
+
+	return files[0]
 }
 
 // runScaleIdlePhase watches the synced tree with the production intervals and
