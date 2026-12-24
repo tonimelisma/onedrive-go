@@ -51,11 +51,7 @@ func ProtectedRootsForShortcutRoots(records []ShortcutRootRecord, namespaceID st
 		if record.NamespaceID != "" && record.NamespaceID != namespaceID {
 			continue
 		}
-		if !shortcutRootStateKeepsProtectedPaths(record.State) {
-			continue
-		}
-		paths := protectedPathsForShortcutRoot(record.RelativeLocalPath, record.ProtectedPaths)
-		for _, protectedPath := range paths {
+		for _, protectedPath := range shortcutRootKeptPaths(&record) {
 			protectedRoot := ProtectedRoot{
 				Path:           protectedPath,
 				BindingID:      record.BindingItemID,
@@ -73,6 +69,30 @@ func ProtectedRootsForShortcutRoots(records []ShortcutRootRecord, namespaceID st
 		}
 	}
 	return protectedRoots
+}
+
+// shortcutRootKeptPaths is the paths a normalized record keeps from the parent
+// drive's own sync. One that waits for the drive's own folder to leave its path
+// leaves that path to the drive, and keeps the others its folder may be at.
+func shortcutRootKeptPaths(record *ShortcutRootRecord) []string {
+	if record.State == ShortcutRootStateOwnFolderLeaving {
+		return slices.DeleteFunc(slices.Clone(record.ProtectedPaths), func(kept string) bool {
+			return kept == NormalizedProtectedRootPath(record.RelativeLocalPath)
+		})
+	}
+	if !shortcutRootStateKeepsProtectedPaths(record.State) {
+		return nil
+	}
+
+	return record.ProtectedPaths
+}
+
+// ShortcutRootWaitsForOwnFolder reports whether one of records waits for the
+// parent drive's own folder to leave its path.
+func ShortcutRootWaitsForOwnFolder(records []ShortcutRootRecord) bool {
+	return slices.ContainsFunc(records, func(record ShortcutRootRecord) bool {
+		return record.State == ShortcutRootStateOwnFolderLeaving
+	})
 }
 
 func shortcutRootStateKeepsProtectedPaths(state ShortcutRootState) bool {
