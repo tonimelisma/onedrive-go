@@ -145,6 +145,8 @@ func TestReleaseJitter_OneShotBatchUnderReverseDispatch(t *testing.T) {
 }
 
 // Validates: R-6.8.24
+//
+//stress:repeat
 func TestWatchRuntime_ParkedBatchMembersWaitForTheirAdmitInstant(t *testing.T) {
 	t.Parallel()
 

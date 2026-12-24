@@ -129,6 +129,8 @@ func TestOwnerCheck_WatchTimersCatchASecondGoroutine(t *testing.T) {
 // check would fail the test) while the loop's goroutine is parked.
 //
 // Validates: R-6.3.4
+//
+//stress:repeat
 func TestWatchRuntime_TimerCallbacksTouchOnlyChannels(t *testing.T) {
 	t.Parallel()
 
@@ -262,6 +264,8 @@ func TestRunOnce_UsesRunStateOnlyFromItsGoroutine(t *testing.T) {
 // observers, workers and timer callbacks run beside it.
 //
 // Validates: R-6.3.4
+//
+//stress:repeat
 func TestRunWatch_UsesRunStateOnlyFromItsGoroutine(t *testing.T) {
 	t.Parallel()
 

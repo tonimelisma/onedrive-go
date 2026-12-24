@@ -24,6 +24,8 @@ import (
 // TestWatch_HashFailureModifyStillEmitsEvent verifies that a Write event for a
 // file whose hash cannot be computed (e.g., write-only permissions) still
 // writes the file's row with an empty hash instead of being silently dropped.
+//
+//stress:repeat
 func TestWatch_HashFailureModifyStillEmitsEvent(t *testing.T) {
 	if os.Getuid() == 0 {
 		t.Skip("test requires non-root user (root can read all files)")
@@ -69,6 +71,8 @@ func TestWatch_HashFailureModifyStillEmitsEvent(t *testing.T) {
 // Validates: R-2.8.16
 // TestHandleWrite_DifferentPathsNotCoalesced verifies that Write events for
 // different paths are independent — each gets its own timer and emits separately.
+//
+//stress:repeat
 func TestHandleWrite_DifferentPathsNotCoalesced(t *testing.T) {
 	t.Parallel()
 
@@ -144,6 +148,8 @@ func TestHandleWrite_DifferentPathsNotCoalesced(t *testing.T) {
 // Validates: R-2.8.16
 // TestHandleWrite_DeleteClearsTimer verifies that a Delete event cancels any
 // pending write coalesce timer for the deleted path.
+//
+//stress:repeat
 func TestHandleWrite_DeleteClearsTimer(t *testing.T) {
 	t.Parallel()
 
@@ -204,6 +210,8 @@ func TestHandleWrite_DeleteClearsTimer(t *testing.T) {
 // Validates: R-2.8.3
 // TestCancelPendingTimers verifies that all pending timers are cleaned up when
 // the watchLoop exits (context cancellation).
+//
+//stress:repeat
 func TestCancelPendingTimers(t *testing.T) {
 	t.Parallel()
 

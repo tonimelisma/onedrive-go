@@ -102,6 +102,8 @@ func TestAddWatchesRecursive_EMFILEReturnsWatchUnavailable(t *testing.T) {
 }
 
 // Validates: R-2.8.22
+//
+//stress:repeat
 func TestWatch_NewDirectoryEMFILEStopsWatchingForFallback(t *testing.T) {
 	t.Parallel()
 
@@ -198,6 +200,8 @@ func TestHandleDelete_UnknownDirectoryDropsTheWatchesBelowIt(t *testing.T) {
 }
 
 // Validates: R-2.8.14
+//
+//stress:repeat
 func TestWatch_RenamedDirectoryDescendantEventsUseNewPath(t *testing.T) {
 	t.Parallel()
 
@@ -303,6 +307,8 @@ func registerWatchedForTest(obs *LocalObserver, paths ...string) {
 // ---------------------------------------------------------------------------
 
 // Validates: R-2.8.13
+//
+//stress:repeat
 func TestWatch_EventOverflowRunsRecoveryScan(t *testing.T) {
 	t.Parallel()
 
@@ -345,6 +351,8 @@ func TestWatch_EventOverflowRunsRecoveryScan(t *testing.T) {
 }
 
 // Validates: R-2.8.13
+//
+//stress:repeat
 func TestWatch_RecoveryRequestsCoalesceIntoOneArmedScan(t *testing.T) {
 	t.Parallel()
 
@@ -404,6 +412,8 @@ func containsLocalRow(rows []syncdomain.LocalStateRow, path string) bool {
 }
 
 // Validates: R-2.8.14
+//
+//stress:once a path recheck or a lookup structure, without goroutines
 func TestWatchRegistry_SubtreeLookupFollowsTheIndexAndUnlinksEmptyBranches(t *testing.T) {
 	t.Parallel()
 
@@ -462,6 +472,8 @@ func TestRecoveryScanDelay_ScalesWithScanDurationAndBacksOffUnderStorm(t *testin
 }
 
 // Validates: R-2.8.13
+//
+//stress:repeat
 func TestCancelRecoveryScan_StaleTimerFiringIsIgnored(t *testing.T) {
 	t.Parallel()
 
@@ -493,6 +505,8 @@ func (w *addErrWatcher) addedPaths() []string {
 }
 
 // Validates: R-2.8.13
+//
+//stress:repeat
 func TestWatch_DirectoryCreatedDuringOverflowIsWatchedAfterRecoveryScan(t *testing.T) {
 	t.Parallel()
 

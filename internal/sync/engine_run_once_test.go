@@ -898,6 +898,8 @@ func TestRunOnce_ExecutorPartialFailure(t *testing.T) {
 }
 
 // Validates: R-6.6.28
+//
+//stress:repeat
 func TestRunOnce_ContextCancellation(t *testing.T) {
 	t.Parallel()
 

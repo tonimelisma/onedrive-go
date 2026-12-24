@@ -83,6 +83,8 @@ func TestFullScan_HashWorkersStartThroughTheObserverClock(t *testing.T) {
 //
 // Canceling the scan while a worker hashes stops the phase: the scan fails
 // with the context's error and no further worker starts.
+//
+//stress:repeat
 func TestFullScan_CancelStopsTheHashWorkers(t *testing.T) {
 	t.Parallel()
 

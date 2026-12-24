@@ -95,6 +95,8 @@ func TestDirtyBuffer_VirtualTime_ContinuousSignalsFlushAtExactlyTheMaxWait(t *te
 // the second write, and nothing more is emitted however long the file stays
 // quiet. On a manual clock this needed polling for the pending timer and a
 // real 300 ms wait to show no second event.
+//
+//stress:repeat
 func TestHandleWrite_VirtualTime_RapidWritesCoalesceIntoOneHash(t *testing.T) {
 	t.Parallel()
 
@@ -139,6 +141,8 @@ func TestHandleWrite_VirtualTime_RapidWritesCoalesceIntoOneHash(t *testing.T) {
 //
 // A file that appeared without any watch event is found by the safety scan,
 // at exactly its interval and not before.
+//
+//stress:repeat
 func TestWatch_VirtualTime_SafetyScanFindsAMissedFileAtItsInterval(t *testing.T) {
 	t.Parallel()
 

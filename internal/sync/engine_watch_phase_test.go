@@ -21,6 +21,7 @@ func setWatchPhase(rt *watchRuntime, phase watchPhase) {
 	rt.loop.phase = phase
 }
 
+//stress:once a pure lookup of the watch lifecycle table
 func TestWatchPhase_TransitionTableIsTotal(t *testing.T) {
 	t.Parallel()
 
@@ -43,6 +44,7 @@ func TestWatchPhase_TransitionTableIsTotal(t *testing.T) {
 	assert.Equal(t, 11, listed, "the lifecycle table lists eleven transitions")
 }
 
+//stress:once a pure lookup of the watch lifecycle table
 func TestWatchPhase_NothingLeavesDrainingExceptDrained(t *testing.T) {
 	t.Parallel()
 
@@ -71,6 +73,8 @@ func TestWatchPhase_NothingLeavesDrainingExceptDrained(t *testing.T) {
 
 // Every input is ready; the select in each phase may read only what the
 // phase's row of the input table enables.
+//
+//stress:repeat
 func TestWatchLoop_ServicesOnlyThePhasesEnabledInputs(t *testing.T) {
 	t.Parallel()
 
@@ -142,6 +146,8 @@ func TestWatchLoop_ServicesOnlyThePhasesEnabledInputs(t *testing.T) {
 
 // A stop that lands during bootstrap ends the watch in Stopped; no observer
 // is started, rather than reaching startObservers and relying on its refusal.
+//
+//stress:repeat
 func TestRunWatch_CancelDuringBootstrapStopsWithoutStartingObservers(t *testing.T) {
 	t.Parallel()
 

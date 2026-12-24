@@ -184,6 +184,8 @@ func stoppingWatchRuntime(t *testing.T) (*testEngine, *watchRuntime, *syncfixtur
 // retry work, an item proven gone as gone.
 //
 // Validates: R-2.8.3
+//
+//stress:repeat
 func TestOneShotEngineLoop_ACanceledPassRecordsTheCompletionsItDrains(t *testing.T) {
 	t.Parallel()
 
@@ -207,6 +209,8 @@ func TestOneShotEngineLoop_ACanceledPassRecordsTheCompletionsItDrains(t *testing
 // completions its drain receives, as a one-shot pass does.
 //
 // Validates: R-2.8.3
+//
+//stress:repeat
 func TestWatchRuntime_ADrainRecordsTheCompletionsItReceives(t *testing.T) {
 	t.Parallel()
 
@@ -228,6 +232,8 @@ func TestWatchRuntime_ADrainRecordsTheCompletionsItReceives(t *testing.T) {
 // TestWatchRuntime_EveryRecordOfAStopSharesItsOneBound.
 //
 // Validates: R-6.3.9, R-2.8.3
+//
+//stress:repeat
 func TestWatchRuntime_AStoreThatDoesNotAnswerEndsTheDrainAtItsBound(t *testing.T) {
 	t.Parallel()
 
@@ -256,6 +262,8 @@ func TestWatchRuntime_AStoreThatDoesNotAnswerEndsTheDrainAtItsBound(t *testing.T
 // control plane derives its limit on a drive's stop from.
 //
 // Validates: R-6.3.9
+//
+//stress:repeat
 func TestWatchRuntime_EveryRecordOfAStopSharesItsOneBound(t *testing.T) {
 	t.Parallel()
 
@@ -294,6 +302,8 @@ func TestWatchRuntime_EveryRecordOfAStopSharesItsOneBound(t *testing.T) {
 // stop still ends within one bound of its cancel.
 //
 // Validates: R-6.3.9, R-2.8.3
+//
+//stress:repeat
 func TestWatchRuntime_AStopsBoundStartsAtItsCancel(t *testing.T) {
 	t.Parallel()
 
@@ -358,6 +368,8 @@ func TestRunDetachedStoreAccess_ANestedAccessKeepsTheOuterBound(t *testing.T) {
 // waits only for what is in flight.
 //
 // Validates: R-2.8.3
+//
+//stress:repeat
 func TestOneShotEngineLoop_ACanceledPassSealsItsOutbox(t *testing.T) {
 	t.Parallel()
 
@@ -541,6 +553,8 @@ func TestEngineFlow_AStoppingRunProbesNoLocalFolderForATrial(t *testing.T) {
 // stop starts at that cancel (TestWatchRuntime_AStopsBoundStartsAtItsCancel).
 //
 // Validates: R-6.3.9
+//
+//stress:repeat
 func TestRunWatch_RecordsTheCancelOfItsRun(t *testing.T) {
 	t.Parallel()
 
@@ -594,6 +608,8 @@ func runStoppedAt(t *testing.T, flow *engineFlow) context.Context {
 // completion that reaches the drain after the cancel is.
 //
 // Validates: R-2.8.3
+//
+//stress:repeat
 func TestWatchRuntime_ACompletionAppliedAtTheCancelIsRecorded(t *testing.T) {
 	t.Parallel()
 
@@ -613,6 +629,8 @@ func TestWatchRuntime_ACompletionAppliedAtTheCancelIsRecorded(t *testing.T) {
 // failure and not lost silently.
 //
 // Validates: R-6.3.9, R-2.8.3
+//
+//stress:repeat
 func TestWatchRuntime_ACompletionAppliedAtTheCancelIsCountedWhenTheStopsTimeRunsOut(t *testing.T) {
 	t.Parallel()
 
@@ -636,6 +654,8 @@ func TestWatchRuntime_ACompletionAppliedAtTheCancelIsCountedWhenTheStopsTimeRuns
 // A one-shot pass's completion applied at the cancel is recorded the same way.
 //
 // Validates: R-2.8.3
+//
+//stress:repeat
 func TestEngineFlow_ALiveCompletionAppliedAtTheCancelIsRecorded(t *testing.T) {
 	t.Parallel()
 

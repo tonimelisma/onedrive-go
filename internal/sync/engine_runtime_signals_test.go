@@ -24,6 +24,8 @@ func (s *recordingSignals) markReplanNeeded() { s.replan++ }
 // been installed yet.
 //
 // Validates: R-2.8.5
+//
+//stress:repeat
 func TestWatchRuntime_MarkReplanNeededWithoutDirtyBufferIsSafe(t *testing.T) {
 	t.Parallel()
 

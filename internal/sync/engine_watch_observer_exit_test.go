@@ -14,6 +14,8 @@ import (
 // Losing every observer outside shutdown means watch mode has no source of
 // fresh truth left. Continuing would silently look healthy while observing
 // nothing, so the runtime must fail instead.
+//
+//stress:repeat
 func TestHandleObserverExit_LastObserverOutsideShutdownReturnsError(t *testing.T) {
 	t.Parallel()
 
@@ -42,6 +44,8 @@ func TestHandleObserverExit_RemainingObserverKeepsWatchAlive(t *testing.T) {
 // Validates: R-6.3.8
 //
 // During shutdown the same condition is the expected end state, not a failure.
+//
+//stress:repeat
 func TestHandleObserverExit_LastObserverDuringShutdownIsNotAnError(t *testing.T) {
 	t.Parallel()
 
@@ -57,6 +61,8 @@ func TestHandleObserverExit_LastObserverDuringShutdownIsNotAnError(t *testing.T)
 //
 // A draining runtime reaching zero observers outside shutdown is an invariant
 // violation, not an ordinary error path.
+//
+//stress:repeat
 func TestHandleObserverExit_DrainingOutsideShutdownViolatesInvariant(t *testing.T) {
 	t.Parallel()
 

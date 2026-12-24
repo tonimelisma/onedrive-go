@@ -22,6 +22,8 @@ import (
 //
 // That is the shape of LI-20260830-01, which failed as "run returned before
 // debug event: shutdown started: run returned <nil>".
+//
+//stress:repeat
 func TestDrainAfterCanceledStepError_CanceledStepFailureStartsTheDrain(t *testing.T) {
 	t.Parallel()
 
@@ -41,6 +43,8 @@ func TestDrainAfterCanceledStepError_CanceledStepFailureStartsTheDrain(t *testin
 // Validates: R-2.11
 //
 // A failure with a live context is a real failure and must be reported.
+//
+//stress:repeat
 func TestDrainAfterCanceledStepError_LiveContextReportsTheError(t *testing.T) {
 	t.Parallel()
 
@@ -57,6 +61,8 @@ func TestDrainAfterCanceledStepError_LiveContextReportsTheError(t *testing.T) {
 //
 // A second failure while already draining is returned rather than converted,
 // so the loop cannot spin on a step that keeps failing.
+//
+//stress:repeat
 func TestDrainAfterCanceledStepError_AlreadyDrainingReportsTheError(t *testing.T) {
 	t.Parallel()
 
@@ -73,6 +79,8 @@ func TestDrainAfterCanceledStepError_AlreadyDrainingReportsTheError(t *testing.T
 }
 
 // Validates: R-2.11
+//
+//stress:repeat
 func TestDrainAfterCanceledStepError_NoErrorDoesNothing(t *testing.T) {
 	t.Parallel()
 

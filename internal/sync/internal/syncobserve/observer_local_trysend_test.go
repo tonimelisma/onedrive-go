@@ -76,6 +76,7 @@ func TestSendRow_ChannelFull_DropsThePatch(t *testing.T) {
 	assert.Equal(t, []string{"first.txt"}, patchRowPaths(drainLocalPatches(batches)))
 }
 
+//stress:repeat
 func TestSendRow_ContextCanceled_NoDrop(t *testing.T) {
 	t.Parallel()
 

@@ -247,6 +247,8 @@ func TestScheduleWriteHash_ContinuousWritesHashWithinMaxWait(t *testing.T) {
 }
 
 // Validates: R-2.8.16
+//
+//stress:repeat
 func TestWatch_ContinuouslyWrittenFileBacksOff(t *testing.T) {
 	t.Parallel()
 

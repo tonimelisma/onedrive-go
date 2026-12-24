@@ -101,6 +101,8 @@ func TestRuntimeArchitecture_PublicationOnlyActionsNeverReachWorkerOutbox(t *tes
 }
 
 // Validates: R-2.10.33, R-6.10.10
+//
+//stress:repeat
 func TestRuntimeArchitecture_ShutdownDrainDoesNotRoutePublicationWorkToWorkers(t *testing.T) {
 	t.Parallel()
 
@@ -164,6 +166,8 @@ func TestRuntimeArchitecture_SteadyStatePrepareUsesCommittedTruthOnly(t *testing
 }
 
 // Validates: R-6.10.10
+//
+//stress:repeat
 func TestRuntimeArchitecture_ShutdownDrainSealsAdmissionOnCompletionError(t *testing.T) {
 	t.Parallel()
 

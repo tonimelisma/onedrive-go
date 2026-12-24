@@ -69,6 +69,8 @@ func TestRunOnce_TimedOutRequestIsKeptForRetryAndLeftWork(t *testing.T) {
 // with its path and kind.
 //
 // Validates: R-6.8.29
+//
+//stress:repeat
 func TestRunOnce_ACancelWhileTheRunGoesOnIsRetriedAndSaid(t *testing.T) {
 	t.Parallel()
 
@@ -98,6 +100,8 @@ func TestRunOnce_ACancelWhileTheRunGoesOnIsRetriedAndSaid(t *testing.T) {
 // Warn.
 //
 // Validates: R-6.8.29, R-2.10.5
+//
+//stress:repeat
 func TestRunOnce_AFatalFailureEndsTheTransferItInterruptsAsAShutdown(t *testing.T) {
 	t.Parallel()
 
@@ -146,6 +150,8 @@ func TestRunOnce_AFatalFailureEndsTheTransferItInterruptsAsAShutdown(t *testing.
 // waits for the create, still runs.
 //
 // Validates: R-6.8.29, R-6.8.10
+//
+//stress:repeat
 func TestRunWatch_TimedOutRequestIsRetriedAndItsDependentRuns(t *testing.T) {
 	t.Parallel()
 
@@ -232,6 +238,8 @@ func newMountRootPollTest(t *testing.T, failure error) *mountRootPollTest {
 // off on the run's clock and polls again: the mount-root watch goes on.
 //
 // Validates: R-6.8.29, R-2.15.5
+//
+//stress:repeat
 func TestWatch_MountRootPollThatTimedOutBacksOffAndPollsAgain(t *testing.T) {
 	t.Parallel()
 
@@ -262,6 +270,8 @@ func TestWatch_MountRootPollThatTimedOutBacksOffAndPollsAgain(t *testing.T) {
 // is the cause the watch returns once the last observer has exited.
 //
 // Validates: R-6.8.29, R-6.6.21
+//
+//stress:repeat
 func TestWatchRuntime_AnObserverWhoseRequestTimedOutIsWarnedAndReturned(t *testing.T) {
 	t.Parallel()
 

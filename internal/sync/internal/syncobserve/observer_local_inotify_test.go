@@ -159,6 +159,8 @@ func (w *permErrWatcher) Close() error {
 // ---------------------------------------------------------------------------
 
 // Validates: R-2.8.22
+//
+//stress:repeat
 func TestWatch_ENOSPC_ReturnsWatchLimitExhausted(t *testing.T) {
 	t.Parallel()
 

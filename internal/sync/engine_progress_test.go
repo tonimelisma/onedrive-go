@@ -128,6 +128,8 @@ func TestRunOnce_ProgressEndsATransferThatFailsOrPanics(t *testing.T) {
 // "Working out what to do..." until the next change.
 //
 // Validates: R-6.6.39
+//
+//stress:repeat
 func TestRunWatch_ProgressEndsPlanningWhenThereIsNothingToDo(t *testing.T) {
 	t.Parallel()
 

@@ -43,6 +43,8 @@ func (f *tokenRecordingFetcher) seen() []string {
 }
 
 // Validates: R-2.15.3
+//
+//stress:repeat
 func TestWatch_DeltaExpiredRecoversThroughTheFullRefresh(t *testing.T) {
 	t.Parallel()
 

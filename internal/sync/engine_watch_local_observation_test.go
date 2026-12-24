@@ -18,6 +18,8 @@ import (
 )
 
 // Validates: R-2.8.8, R-6.6.17
+//
+//stress:repeat
 func TestWatchRuntime_LocalObservationBatchUpsertsScopedRows(t *testing.T) {
 	t.Parallel()
 
@@ -85,6 +87,8 @@ func TestWatchRuntime_LocalObservationBatchUpsertsScopedRows(t *testing.T) {
 }
 
 // Validates: R-2.8.8, R-6.6.17
+//
+//stress:repeat
 func TestWatchRuntime_LocalObservationBatchDeletesDirectoryPrefix(t *testing.T) {
 	t.Parallel()
 
@@ -119,6 +123,8 @@ func TestWatchRuntime_LocalObservationBatchDeletesDirectoryPrefix(t *testing.T) 
 }
 
 // Validates: R-2.8.8, R-6.6.17
+//
+//stress:repeat
 func TestWatchRuntime_LocalObservationBatchFullSnapshotReplacesLocalTruth(t *testing.T) {
 	t.Parallel()
 
@@ -154,6 +160,8 @@ func TestWatchRuntime_LocalObservationBatchFullSnapshotReplacesLocalTruth(t *tes
 }
 
 // Validates: R-2.8.8, R-6.6.17
+//
+//stress:repeat
 func TestWatchRuntime_LocalObservationBatchMarksLocalTruthSuspect(t *testing.T) {
 	t.Parallel()
 
@@ -181,6 +189,8 @@ func TestWatchRuntime_LocalObservationBatchMarksLocalTruthSuspect(t *testing.T) 
 }
 
 // Validates: R-2.8.8
+//
+//stress:repeat
 func TestWatchRuntime_MaintenanceMarksLocalTruthSuspectAfterDroppedObservation(t *testing.T) {
 	t.Parallel()
 
@@ -215,6 +225,8 @@ func TestWatchRuntime_MaintenanceMarksLocalTruthSuspectAfterDroppedObservation(t
 // Regression: a dropped-event rescan that keeps failing for the same reason
 // warned on every maintenance tick. It now warns once, repeats at Debug, and
 // warns again only after the failure changed or a rescan was scheduled.
+//
+//stress:repeat
 func TestWatchRuntime_DroppedObservationRescanFailureWarnsOnce(t *testing.T) {
 	t.Parallel()
 
@@ -267,6 +279,8 @@ func TestWatchRuntime_DroppedObservationRescanFailureWarnsOnce(t *testing.T) {
 // Validates: R-6.6.30
 // The initial pass's periodic wait line repeats only when its counts moved;
 // an unchanged tick goes to Debug.
+//
+//stress:repeat
 func TestWatchRuntime_BootstrapWaitLogsOnlyWhenCountsChange(t *testing.T) {
 	t.Parallel()
 

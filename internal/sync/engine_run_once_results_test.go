@@ -22,6 +22,8 @@ import (
 )
 
 // Validates: R-6.8.9
+//
+//stress:repeat
 func TestOneShotEngineLoop_ClosedResultsStillProcessBufferedRetryWork(t *testing.T) {
 	t.Parallel()
 
@@ -73,6 +75,8 @@ func TestOneShotEngineLoop_ClosedResultsStillProcessBufferedRetryWork(t *testing
 }
 
 // Validates: R-2.10.5
+//
+//stress:repeat
 func TestOneShotEngineLoop_UnauthorizedTerminatesAndDrainsQueuedReady(t *testing.T) {
 	t.Parallel()
 
@@ -192,6 +196,8 @@ func TestRunOnce_TheSignInRequirementIsTheSyncedAccountsAloneOfTwoAtOneAddress(t
 }
 
 // Validates: R-2.8.7, R-2.10.5
+//
+//stress:repeat
 func TestOneShotEngineLoop_SupersededCompletionRetiresDependentsWithoutSuccessOrRetry(t *testing.T) {
 	t.Parallel()
 
@@ -241,6 +247,8 @@ func TestOneShotEngineLoop_SupersededCompletionRetiresDependentsWithoutSuccessOr
 }
 
 // Validates: R-2.10.5
+//
+//stress:repeat
 func TestEngineFlow_CompleteOutboxAsShutdown_CompletesTrackedActions(t *testing.T) {
 	t.Parallel()
 
@@ -266,6 +274,8 @@ func TestEngineFlow_CompleteOutboxAsShutdown_CompletesTrackedActions(t *testing.
 }
 
 // Validates: R-2.10.5, R-6.8
+//
+//stress:repeat
 func TestOneShotRunner_HandleOneShotCompletion_AfterFatalCompletesReleasedReadyAsShutdown(t *testing.T) {
 	t.Parallel()
 
@@ -307,6 +317,8 @@ func TestOneShotRunner_HandleOneShotCompletion_AfterFatalCompletesReleasedReadyA
 }
 
 // Validates: R-2.10.5, R-6.8
+//
+//stress:repeat
 func TestOneShotRunner_HandleOneShotCompletion_AfterCancelCompletesReleasedReadyAsShutdown(t *testing.T) {
 	t.Parallel()
 
@@ -349,6 +361,8 @@ func TestOneShotRunner_HandleOneShotCompletion_AfterCancelCompletesReleasedReady
 }
 
 // Validates: R-2.10.33
+//
+//stress:repeat
 func TestOneShotRunner_RunResultsLoopIdle_ReleasesDueHeldWorkBeforeBlocking(t *testing.T) {
 	t.Parallel()
 
@@ -394,6 +408,8 @@ func TestOneShotRunner_RunResultsLoopIdle_ReleasesDueHeldWorkBeforeBlocking(t *t
 }
 
 // Validates: R-2.10.33
+//
+//stress:repeat
 func TestOneShotRunner_ReleaseIdleDueHeldWork_ClearsShutdownCompletedOutboxOnReductionFailure(t *testing.T) {
 	t.Parallel()
 

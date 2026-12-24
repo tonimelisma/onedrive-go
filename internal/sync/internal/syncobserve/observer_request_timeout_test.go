@@ -58,6 +58,8 @@ func TestFullDelta_RetriesATimedOutPageUpToItsPolicy(t *testing.T) {
 // polls again.
 //
 // Validates: R-2.15.5, R-6.8.29
+//
+//stress:repeat
 func TestRemoteObserverWatch_BacksOffAfterATimedOutPollInsteadOfStopping(t *testing.T) {
 	t.Parallel()
 

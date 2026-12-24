@@ -21,6 +21,8 @@ import (
 )
 
 // Validates: R-2.8.22
+//
+//stress:repeat
 func TestRunWatch_WatcherCreateEMFILEFallsBackToPeriodicScan(t *testing.T) {
 	t.Parallel()
 
@@ -74,6 +76,8 @@ func newFallbackTestEngine(t *testing.T) (*testEngine, *syncfixture.DebugEventRe
 }
 
 // Validates: R-2.8.22
+//
+//stress:repeat
 func TestRunWatch_WatchFallbackScansAtOnceThenAtSafetyInterval(t *testing.T) {
 	t.Parallel()
 
@@ -102,6 +106,8 @@ func TestRunWatch_WatchFallbackScansAtOnceThenAtSafetyInterval(t *testing.T) {
 }
 
 // Validates: R-2.8.22
+//
+//stress:repeat
 func TestRunWatch_WatchFallbackRetriesTheWatcher(t *testing.T) {
 	t.Parallel()
 

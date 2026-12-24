@@ -323,6 +323,8 @@ func TestHandleRemoteObservationBatch_PrimaryWatchClearsRemoteReadDeniedFindings
 }
 
 // Validates: R-2.1.2
+//
+//stress:repeat
 func TestHandleRemoteObservationBatch_PrimaryWatchCanceledContextReturnsCommitError(t *testing.T) {
 	t.Parallel()
 

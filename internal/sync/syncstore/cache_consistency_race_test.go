@@ -18,6 +18,8 @@ import (
 // maps are mutex-guarded; ranging them directly races the very mutations the
 // check is meant to audit. Run under -race, this fails when the check reads
 // them without the lock.
+//
+//stress:repeat
 func TestCheckCacheConsistency_IsSafeAgainstConcurrentMutation(t *testing.T) {
 	t.Parallel()
 

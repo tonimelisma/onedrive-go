@@ -12,6 +12,8 @@ import (
 )
 
 // Validates: R-2.10.33
+//
+//stress:repeat
 func TestWatchRuntime_RunNonDrainingWatchStep_BootstrapRetryTickReducesReleasedPublicationRetryOnEngineSide(t *testing.T) {
 	t.Parallel()
 
@@ -65,6 +67,8 @@ func TestWatchRuntime_RunNonDrainingWatchStep_BootstrapRetryTickReducesReleasedP
 }
 
 // Validates: R-2.10.33
+//
+//stress:repeat
 func TestWatchRuntime_HandleWatchActionCompletion_DrainsPublicationOnlyDependentsDuringBootstrap(t *testing.T) {
 	t.Parallel()
 

@@ -405,6 +405,8 @@ func TestRunOnce_RemoteDeleteAfterRebindingInTheSameEngineSucceeds(t *testing.T)
 // its safety scans must see the new marker, not a copy taken before it.
 //
 // Validates: R-6.2.12
+//
+//stress:repeat
 func TestWatchObserver_SeesBindingMadeAfterItWasBuilt(t *testing.T) {
 	t.Parallel()
 
@@ -430,6 +432,8 @@ func TestWatchObserver_SeesBindingMadeAfterItWasBuilt(t *testing.T) {
 }
 
 // Validates: R-6.2.12
+//
+//stress:repeat
 func TestCommitLocalSnapshot_ConcurrentBindsLeaveOneMarker(t *testing.T) {
 	t.Parallel()
 

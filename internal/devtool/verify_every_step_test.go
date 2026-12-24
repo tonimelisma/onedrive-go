@@ -191,12 +191,12 @@ func TestRunVerifyStressRunsEveryStepAfterOneFails(t *testing.T) {
 
 	runner := &fakeRunner{
 		runErrByKey: map[string]error{
-			goCommandKey(stressRepeatedSteps()[0].command(runtime.GOMAXPROCS(0)).args): assert.AnError,
+			goCommandKey(stressRepeatedSteps()[0].command(runtime.GOMAXPROCS(0), []string{plantedStressMember}).args): assert.AnError,
 		},
 	}
 
 	err := RunVerify(context.Background(), runner, &VerifyOptions{
-		RepoRoot: t.TempDir(),
+		RepoRoot: stressRepoForTest(t),
 		Profile:  VerifyStress,
 		Stdout:   &bytes.Buffer{},
 		Stderr:   &bytes.Buffer{},

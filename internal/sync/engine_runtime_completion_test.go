@@ -53,6 +53,8 @@ func TestEngineFlow_ProcessNormalDecision_InvalidTerminatesAndRecordsRetryWork(t
 }
 
 // Validates: R-2.10.5
+//
+//stress:repeat
 func TestEngineFlow_ProcessNormalDecision_ShutdownReturnsWithoutPersistence(t *testing.T) {
 	t.Parallel()
 
@@ -1046,6 +1048,8 @@ func TestEngineFlow_ProcessActionCompletion_TrialSuccessReleasesScopeBeforeAdmit
 }
 
 // Validates: R-2.10.5
+//
+//stress:repeat
 func TestEngineFlow_ProcessTrialDecision_ShutdownCompletesWithoutTerminating(t *testing.T) {
 	t.Parallel()
 

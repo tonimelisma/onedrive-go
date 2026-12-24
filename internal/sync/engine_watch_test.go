@@ -55,6 +55,8 @@ func TestResolveDebounce_DefaultIsFiveSeconds(t *testing.T) {
 // Validates: R-2.8.3, R-6.10.10
 // TestRunWatch_ContextCancel verifies that canceling the context causes
 // RunWatch to return nil (clean shutdown), including during bootstrap.
+//
+//stress:repeat
 func TestRunWatch_ContextCancel(t *testing.T) {
 	t.Parallel()
 
@@ -86,6 +88,8 @@ func TestRunWatch_ContextCancel(t *testing.T) {
 }
 
 // Validates: R-2.8.5
+//
+//stress:repeat
 func TestRunWatch_WebsocketEnabledStartsWakeSource(t *testing.T) {
 	t.Parallel()
 
@@ -148,6 +152,8 @@ func TestRunWatch_WebsocketEnabledStartsWakeSource(t *testing.T) {
 }
 
 // Validates: R-2.8.5
+//
+//stress:repeat
 func TestRunWatch_WebsocketDisabledKeepsPollingOnly(t *testing.T) {
 	t.Parallel()
 
@@ -207,6 +213,8 @@ func waitForWakeSourceDecision(t *testing.T, recorder *syncfixture.DebugEventRec
 }
 
 // Validates: R-2.8.5
+//
+//stress:repeat
 func TestRunWatch_MountRootKeepsPollingOnly(t *testing.T) {
 	t.Parallel()
 
@@ -238,6 +246,8 @@ func TestRunWatch_MountRootKeepsPollingOnly(t *testing.T) {
 }
 
 // Validates: R-2.8.3, R-6.10.10
+//
+//stress:repeat
 func TestRunWatch_CancellationWinsOverFinalObserverExit(t *testing.T) {
 	t.Parallel()
 
@@ -277,6 +287,8 @@ func TestRunWatch_CancellationWinsOverFinalObserverExit(t *testing.T) {
 // Validates: R-2.1.4
 // TestRunWatch_UploadOnly_StartsRemoteObserver verifies that upload-only mode
 // still observes remote truth via delta polling.
+//
+//stress:repeat
 func TestRunWatch_UploadOnly_StartsRemoteObserver(t *testing.T) {
 	t.Parallel()
 
@@ -313,6 +325,8 @@ func TestRunWatch_UploadOnly_StartsRemoteObserver(t *testing.T) {
 }
 
 // Validates: R-2.14.3
+//
+//stress:repeat
 func TestWatchRuntime_HandleMaintenanceTick_EmitsItsDebugEvent(t *testing.T) {
 	t.Parallel()
 
@@ -330,6 +344,8 @@ func TestWatchRuntime_HandleMaintenanceTick_EmitsItsDebugEvent(t *testing.T) {
 
 // TestRunWatch_ProcessBatch_EmptyPlan verifies that an empty plan (all
 // changes classify to no-op) is handled gracefully.
+//
+//stress:repeat
 func TestRunWatch_ProcessBatch_EmptyPlan(t *testing.T) {
 	t.Parallel()
 
@@ -394,6 +410,8 @@ func TestRunWatch_ProcessBatch_EmptyPlan(t *testing.T) {
 // verifies that a replan trigger observed while work is still running is
 // queued for the next linear replan cycle instead of mutating the current
 // runtime in place.
+//
+//stress:repeat
 func TestRunWatch_BusyRuntimeQueuesPendingReplanInsteadOfOverlappingPrepare(t *testing.T) {
 	t.Parallel()
 
@@ -431,6 +449,8 @@ func TestRunWatch_BusyRuntimeQueuesPendingReplanInsteadOfOverlappingPrepare(t *t
 // Validates: R-2.1.3
 // TestRunWatch_DownloadOnly_StartsLocalObserver verifies that download-only
 // mode still observes local truth even though uploads stay suppressed.
+//
+//stress:repeat
 func TestRunWatch_DownloadOnly_StartsLocalObserver(t *testing.T) {
 	t.Parallel()
 
@@ -482,6 +502,8 @@ func TestRunWatch_DownloadOnly_StartsLocalObserver(t *testing.T) {
 // local observer returns syncobserve's errLocalWatchUnavailable, the engine does NOT consider
 // the observer dead. Instead it falls back to periodic full scanning and
 // RunWatch continues until the context is canceled.
+//
+//stress:repeat
 func TestRunWatch_WatchLimitExhausted_FallsBackToPolling(t *testing.T) {
 	t.Parallel()
 
@@ -520,6 +542,8 @@ func TestRunWatch_WatchLimitExhausted_FallsBackToPolling(t *testing.T) {
 }
 
 // Validates: R-2.8.3, R-6.10.10
+//
+//stress:repeat
 func TestRunWatch_ShutdownStopsRetryAndTrialTimers(t *testing.T) {
 	t.Parallel()
 
@@ -607,6 +631,8 @@ func installAfterFuncCreatedSignal(eng *testEngine, delay time.Duration) <-chan 
 }
 
 // Validates: R-2.8.3, R-6.10.10
+//
+//stress:repeat
 func TestRunWatch_ShutdownAfterCommittedRefreshDoesNotDropAppliedBatch(t *testing.T) {
 	t.Parallel()
 
@@ -700,6 +726,8 @@ func TestRunWatch_ShutdownAfterCommittedRefreshDoesNotDropAppliedBatch(t *testin
 }
 
 // Validates: R-2.8.3, R-6.10.10
+//
+//stress:repeat
 func TestRunWatch_FallbackSleepHonorsCancellation(t *testing.T) {
 	t.Parallel()
 

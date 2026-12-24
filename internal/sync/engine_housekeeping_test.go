@@ -415,6 +415,8 @@ func TestPostSyncHousekeeping_SkipsTransferCleanupWhenProtectedRootsCannotBeRead
 // stop. A canceled context is no read failure. The cleanup is skipped at
 // Debug and no failure streak starts, so the next pass cleans up without
 // announcing a recovery.
+//
+//stress:repeat
 func TestPostSyncHousekeeping_CanceledContextIsQuiet(t *testing.T) {
 	t.Parallel()
 

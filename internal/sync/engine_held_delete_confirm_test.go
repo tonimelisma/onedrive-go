@@ -79,6 +79,8 @@ func TestHeldDeleteConfirmation_ReleasesOnlyTheSetItNames(t *testing.T) {
 // for a drive that holds nothing are refused and ask for nothing.
 //
 // Validates: R-6.2.17
+//
+//stress:repeat
 func TestWatchHeldDeleteConfirm_AcceptsOnlyTheHeldSet(t *testing.T) {
 	t.Parallel()
 
