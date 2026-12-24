@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/tonimelisma/onedrive-go/internal/namekey"
+	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncdecide"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncexec"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncplan"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
@@ -451,6 +452,7 @@ func (e *Engine) releaseBaselineRows(
 		exec:               syncexec.NewExecution(e.execCfg, bl),
 		localByPath:        localByPath,
 		stopAtFirstRefusal: stopAtFirstRefusal,
+		items:              make(map[string]syncdecide.Item),
 	}
 	for start := 0; start < len(rows) && !run.stopped; start += releaseBatchSize {
 		if err := run.batch(ctx, rows[start:min(start+releaseBatchSize, len(rows))]); err != nil {
@@ -468,6 +470,7 @@ type releaseRun struct {
 	exec               *syncexec.Executor
 	localByPath        map[string]*syncdomain.LocalState
 	stopAtFirstRefusal bool
+	items              map[string]syncdecide.Item // what forget took, by OneDrive's ID, in a store by item
 	released           int
 	refused            []releaseRefusal
 	stopped            bool
@@ -518,18 +521,18 @@ func (r *releaseRun) batch(ctx context.Context, batch []syncdomain.BaselineEntry
 			// The survey keeps the link and names it; its rows stay.
 			continue
 		}
-		if err := e.baseline.CommitMutation(ctx, releaseForgetMutation(row)); err != nil {
-			return e.restoreForgottenRows(ctx, forgotten, fmt.Errorf("sync: forgetting %s before its release: %w", row.Path, err))
+		if err := r.forget(ctx, row); err != nil {
+			return r.restoreForgottenRows(ctx, forgotten, fmt.Errorf("sync: forgetting %s before its release: %w", row.Path, err))
 		}
 		forgotten = append(forgotten, row)
 	}
 	if err := e.baseline.Checkpoint(ctx); err != nil {
-		return e.restoreForgottenRows(ctx, forgotten, fmt.Errorf("sync: releasing the local tree: %w", err))
+		return r.restoreForgottenRows(ctx, forgotten, fmt.Errorf("sync: releasing the local tree: %w", err))
 	}
 
 	for i, row := range forgotten {
 		if err := ctx.Err(); err != nil {
-			return e.restoreForgottenRows(ctx, forgotten[i:], fmt.Errorf("sync: releasing the local tree: %w", err))
+			return r.restoreForgottenRows(ctx, forgotten[i:], fmt.Errorf("sync: releasing the local tree: %w", err))
 		}
 		action := releaseAction(row, r.localByPath[row.Path])
 		outcome := r.exec.ExecuteLocalDelete(ctx, &action)
@@ -556,7 +559,7 @@ func (r *releaseRun) batch(ctx context.Context, batch []syncdomain.BaselineEntry
 			r.stopped = true
 			restore = append(restore, forgotten[i+1:]...)
 		}
-		if err := e.restoreForgottenRows(ctx, restore, nil); err != nil {
+		if err := r.restoreForgottenRows(ctx, restore, nil); err != nil {
 			return err
 		}
 		if r.stopped {
@@ -565,6 +568,30 @@ func (r *releaseRun) batch(ctx context.Context, batch []syncdomain.BaselineEntry
 	}
 
 	return nil
+}
+
+// forget takes the record of a synced entry out of the store.
+func (r *releaseRun) forget(ctx context.Context, row *syncdomain.BaselineEntry) error {
+	if !r.engine.baseline.ByItem() {
+		return r.engine.baseline.CommitMutation(ctx, releaseForgetMutation(row))
+	}
+	item, err := r.engine.baseline.TakeItem(ctx, row.ItemID)
+	if err == nil {
+		r.items[row.ItemID] = item
+	}
+
+	return err
+}
+
+// restore puts the record of a synced entry back.
+func (r *releaseRun) restore(ctx context.Context, row *syncdomain.BaselineEntry) error {
+	if !r.engine.baseline.ByItem() {
+		return r.engine.baseline.CommitMutation(ctx, releaseRestoreMutation(row))
+	}
+	item := r.items[row.ItemID]
+	item.Sides[syncdecide.Here].Facts.ChangeTime = row.LocalCtime
+
+	return r.engine.baseline.PutItem(ctx, &item)
 }
 
 // releaseRowToRestore is the row a refused entry gets back: as it was, or
@@ -688,14 +715,14 @@ func releaseRestoreMutation(row *syncdomain.BaselineEntry) *syncdomain.BaselineM
 // a row whose entry stays must not be lost to a shutdown. A row whose entry
 // is gone, or cannot be checked, stays forgotten: an entry without its row is
 // adopted by the next run, a row without its entry is not safe.
-func (e *Engine) restoreForgottenRows(ctx context.Context, rows []*syncdomain.BaselineEntry, cause error) error {
+func (r *releaseRun) restoreForgottenRows(ctx context.Context, rows []*syncdomain.BaselineEntry, cause error) error {
 	errs := []error{cause}
 	accessErr := syncexec.RunDetachedStoreAccess(ctx, syncdomain.OutcomeCommitTimeout, func(restoreCtx context.Context) error {
 		for _, row := range rows {
-			if !e.releaseEntryRemains(row.Path) {
+			if !r.engine.releaseEntryRemains(row.Path) {
 				continue
 			}
-			if err := e.baseline.CommitMutation(restoreCtx, releaseRestoreMutation(row)); err != nil {
+			if err := r.restore(restoreCtx, row); err != nil {
 				errs = append(errs, fmt.Errorf("sync: restoring the baseline row of %s: %w", row.Path, err))
 			}
 		}

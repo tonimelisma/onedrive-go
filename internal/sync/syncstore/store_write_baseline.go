@@ -223,7 +223,11 @@ func (s *SyncStore) applyOutcomeTx(
 // without a change time is one the next scan reads instead of trusting
 // (CanReuseBaselineHash). A path with no row is left alone.
 func (s *SyncStore) ForgetBaselineLocalCtime(ctx context.Context, path string) error {
-	result, err := s.db.ExecContext(ctx, `UPDATE baseline SET local_ctime = 0 WHERE path = ?`, path)
+	query := `UPDATE baseline SET local_ctime = 0 WHERE path = ?`
+	if s.hooks.Items {
+		query = `UPDATE items SET l_ctime = 0 WHERE agreed = 1 AND r_id = (SELECT item_id FROM baseline WHERE path = ?)`
+	}
+	result, err := s.db.ExecContext(ctx, query, path)
 	if err != nil {
 		return fmt.Errorf("syncstore: forgetting the change time of %s: %w", path, err)
 	}

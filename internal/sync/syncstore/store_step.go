@@ -41,6 +41,38 @@ func (s *SyncStore) ForgetStep(ctx context.Context, step *syncdecide.Step) error
 	})
 }
 
+// TakeItem takes out the item both sides agree on that has the given ID on
+// OneDrive, and returns it.
+func (s *SyncStore) TakeItem(ctx context.Context, itemID string) (item syncdecide.Item, err error) {
+	tx, err := beginPerfTx(ctx, s.db)
+	if err != nil {
+		return item, fmt.Errorf("syncstore: beginning to take an item out: %w", err)
+	}
+	defer func() { err = finalizeTxRollback(err, tx, "syncstore: rollback taking an item out") }()
+	item, err = scanItem(tx.QueryRowContext(ctx,
+		`DELETE FROM items WHERE r_id = ? AND agreed = 1 RETURNING `+itemColumns(), itemID))
+	if err != nil {
+		return item, fmt.Errorf("syncstore: taking item %s out: %w", itemID, err)
+	}
+	err = s.reachCrashPoint(syncdomain.CrashPointCommitOutcome)
+	if err != nil {
+		return item, err
+	}
+	if err = tx.Commit(); err != nil {
+		return item, fmt.Errorf("syncstore: committing an item taken out: %w", err)
+	}
+	s.forgetCachedBaseline()
+
+	return item, nil
+}
+
+// PutItem puts back an item TakeItem took out.
+func (s *SyncStore) PutItem(ctx context.Context, item *syncdecide.Item) error {
+	defer s.forgetCachedBaseline()
+
+	return saveItemTx(ctx, s.db, item)
+}
+
 func (s *SyncStore) changeItem(ctx context.Context, key syncdecide.Key, change func(*syncdecide.Item)) (err error) {
 	tx, err := beginPerfTx(ctx, s.db)
 	if err != nil {

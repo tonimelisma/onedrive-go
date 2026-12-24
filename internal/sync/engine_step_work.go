@@ -231,7 +231,12 @@ func (flow *engineFlow) buildPlanByItem(
 			}
 		}
 	}
-	plan, conflictCopies := flow.forecastPlan(forecast, mode)
+	leftOut := map[syncdecide.Key]bool{}
+	if opts.ReleaseLocalTree {
+		leftOut = newToTree(&observation.items.known, forecast)
+		flow.deps.logger.Debug("plan of a tree being released leaves out items new to it", slog.Int("left_out", len(leftOut)))
+	}
+	plan, conflictCopies := flow.forecastPlan(forecast, mode, leftOut)
 	if plan.DeferredByMode, err = flow.forecastDeferred(observation.items, policy, mode); err != nil {
 		return nil, err
 	}
@@ -261,7 +266,7 @@ func (flow *engineFlow) buildPlanByItem(
 
 	return &builtCurrentPlan{
 		Plan: plan, Report: report, PendingRemoteObservation: observation.pendingRemoteObservation,
-		Steps: newStepWork(syncdecide.OpenWork(decision, mode), flow),
+		Steps: newStepWork(syncdecide.OpenWork(decision, mode), flow, leftOut),
 	}, nil
 }
 
@@ -366,17 +371,71 @@ type stepWork struct {
 
 	flow  *engineFlow
 	steps map[int64]*syncexec.StepWork
+	// leftOut are the items a tree being released does not get (newToTree).
+	leftOut map[syncdecide.Key]bool
 }
 
-func newStepWork(work *syncdecide.Work, flow *engineFlow) *stepWork {
+func newStepWork(work *syncdecide.Work, flow *engineFlow, leftOut map[syncdecide.Key]bool) *stepWork {
 	return &stepWork{
-		Work: work, flow: flow, steps: map[int64]*syncexec.StepWork{},
+		Work: work, flow: flow, steps: map[int64]*syncexec.StepWork{}, leftOut: leftOut,
+	}
+}
+
+// newToTree are the items of OneDrive that this side never had, except the
+// folders that hold one it has. A tree being released gets nothing new: what
+// an earlier release took would be downloaded back.
+func newToTree(known *syncdecide.Known, d *syncdecide.Decision) map[syncdecide.Key]bool {
+	items := make(itemsByKey, len(known.Items))
+	for _, list := range [][]syncdecide.Item{known.Items, d.Items} {
+		for i := range list {
+			items[list[i].Key] = &list[i]
+		}
+	}
+	for _, key := range d.Removed {
+		delete(items, key)
+	}
+	fresh := map[syncdecide.Key]bool{}
+	for key, x := range items {
+		if x.Sides[syncdecide.Here].Presence == syncdecide.None {
+			fresh[key] = true
+		}
+	}
+	for _, x := range items {
+		if x.Sides[syncdecide.Here].Presence != syncdecide.Has {
+			continue
+		}
+		up := items[x.Sides[syncdecide.OneDrive].On().Parent]
+		for n := 0; up != nil && n < maxPathFolders; n++ {
+			delete(fresh, up.Key)
+			up = items[up.Sides[syncdecide.OneDrive].On().Parent]
+		}
+	}
+
+	return fresh
+}
+
+// ready are the steps that can run now, without those of items left out: they
+// end as refused, so that what is in a folder left out waits for it.
+func (s *stepWork) ready() []syncdecide.Step {
+	for {
+		steps := s.Ready()
+		run := make([]syncdecide.Step, 0, len(steps))
+		for i := range steps {
+			if s.leftOut[steps[i].Item] && steps[i].Side == syncdecide.Here {
+				s.Done(&steps[i], nil)
+			} else {
+				run = append(run, steps[i])
+			}
+		}
+		if len(run) > 0 || len(steps) == 0 {
+			return run
+		}
 	}
 }
 
 // take registers the steps that can run now.
 func (s *stepWork) take() []*syncdomain.TrackedAction {
-	steps := s.Ready()
+	steps := s.ready()
 	ids := s.flow.sched.AllocateIDs(len(steps))
 	taken := make([]*syncdomain.TrackedAction, 0, len(steps))
 	for i := range steps {
@@ -606,9 +665,9 @@ func (r *stepRecords) RecordStep(ctx context.Context, work *syncexec.StepWork) e
 // wrong, with what is held back, and how many of them make conflict copies: a
 // file or folder OneDrive does not have moves here only to get out of the way.
 func (flow *engineFlow) forecastPlan(
-	decision *syncdecide.Decision, mode syncdomain.SyncMode,
+	decision *syncdecide.Decision, mode syncdomain.SyncMode, leftOut map[syncdecide.Key]bool,
 ) (plan *syncdomain.ActionPlan, conflictCopies int) {
-	s := &stepWork{Work: syncdecide.OpenWork(decision, mode), flow: flow}
+	s := newStepWork(syncdecide.OpenWork(decision, mode), flow, leftOut)
 	plan = &syncdomain.ActionPlan{}
 	for _, held := range decision.Held {
 		x := s.Item(held.Item)
@@ -636,7 +695,7 @@ func (flow *engineFlow) forecastPlan(
 // forecast carries the decision out as if every step went well, and returns
 // the operations of the steps that match.
 func (s *stepWork) forecast(match func(*syncdecide.Step) bool) (actions []syncdomain.Action) {
-	for steps := s.Ready(); len(steps) > 0; steps = s.Ready() {
+	for steps := s.ready(); len(steps) > 0; steps = s.ready() {
 		for i := range steps {
 			work := &syncexec.StepWork{Step: steps[i]}
 			s.address(work)
@@ -667,7 +726,7 @@ func (flow *engineFlow) forecastDeferred(
 	if err != nil {
 		return deferred, err
 	}
-	s := &stepWork{Work: syncdecide.OpenWork(decision, syncdomain.SyncBidirectional), flow: flow}
+	s := newStepWork(syncdecide.OpenWork(decision, syncdomain.SyncBidirectional), flow, nil)
 	counts := countActions(s.forecast(func(step *syncdecide.Step) bool { return step.Side == left }))
 	deferred = syncdomain.DeferredCounts{
 		FolderCreates: counts[syncdomain.ActionFolderCreate],
