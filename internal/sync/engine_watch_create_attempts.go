@@ -97,6 +97,20 @@ func (a *watchCreateAttempts) inFlightAt(path string) bool {
 	return false
 }
 
+// notePoll is noteListing for a poll. One during which a create was still under
+// way proves nothing: OneDrive may have made the item after it answered.
+func (rt *watchRuntime) notePoll(startedAt time.Time) {
+	attempts := &rt.loop.createAttempts
+	for _, endedAt := range attempts.endedAt {
+		if !endedAt.Before(startedAt) {
+			return
+		}
+	}
+	if len(attempts.inFlight) == 0 {
+		rt.noteListing(startedAt)
+	}
+}
+
 // settled forgets every one of judged except the paths in kept, whose intent
 // stays for a later poll.
 func (a *watchCreateAttempts) settled(judged, kept []string) {
