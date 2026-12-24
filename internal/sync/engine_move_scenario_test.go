@@ -540,9 +540,18 @@ func TestRunOnce_LocalFolderReplacedByFileWithRemoteChildEditKeepsBoth(t *testin
 
 	tree := remote.tree()
 	assert.Equal(t, "edited online\n", tree["shape/child.txt"], "the remote edit is never deleted")
-	assert.Equal(t, "other\n", tree["shape/other.txt"])
 	assert.Contains(t, modelContents(tree), "now a local file\n", "the local file survives")
-	assert.Empty(t, remote.deletes)
+	assert.Equal(t, "shape/child.txt", remote.pathOf("item-child"), "the edited file is still the item it was")
+	assert.Equal(t, tree, harnessLocalTree(t, syncRoot), "both sides hold the same")
+	if byItemInTests(t) {
+		// The folder comes back with only what the user had not seen when they
+		// deleted it.
+		assert.NotContains(t, tree, "shape/other.txt")
+		assert.Equal(t, []string{"item-other"}, remote.deletes)
+	} else {
+		assert.Equal(t, "other\n", tree["shape/other.txt"])
+		assert.Empty(t, remote.deletes)
+	}
 	requireScenarioQuietPlan(t, eng)
 }
 
@@ -1040,8 +1049,19 @@ func TestRunOnce_RemoteMoveOfAFileTheUserReplacedLocallyKeepsBoth(t *testing.T) 
 	remote.moveAt(t, "f/x.txt", "x.txt")
 	runScenarioPass(t, h.eng)
 
-	requireScenarioLocalFile(t, h.syncRoot, "x.txt", "synced\n")
-	requireScenarioLocalFile(t, h.syncRoot, "f/x.txt", "a new local file\n")
+	if byItemInTests(t) {
+		// A file saved anew at an item's name is the item, as it is when
+		// OneDrive did not move it: the edit and the move are both kept.
+		want := map[string]string{"f": "/", "x.txt": "a new local file\n", "keep.txt": "keep\n"}
+		assert.Equal(t, want, remote.tree(), "OneDrive")
+		assert.Equal(t, want, harnessLocalTree(t, h.syncRoot), "this computer")
+		assert.Equal(t, "x.txt", remote.pathOf("item-x"), "x.txt is the item OneDrive moved")
+		assert.Equal(t, 1, remote.uploads, "the edit, to the item")
+		assert.Empty(t, remote.deletes)
+	} else {
+		requireScenarioLocalFile(t, h.syncRoot, "x.txt", "synced\n")
+		requireScenarioLocalFile(t, h.syncRoot, "f/x.txt", "a new local file\n")
+	}
 	assertSyncInvariants(t, h)
 }
 

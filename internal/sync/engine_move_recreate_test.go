@@ -20,7 +20,6 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
 	"github.com/tonimelisma/onedrive-go/internal/graph"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
-	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncplan"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 	"github.com/tonimelisma/onedrive-go/internal/synctest"
 	"github.com/tonimelisma/onedrive-go/internal/synctree"
@@ -677,7 +676,7 @@ func TestRunOnce_AFolderMovedBackOutOfANewFolderAtItsPathKeepsTheNewFolderAsACon
 			delete(tree, p)
 		}
 	}
-	assert.Len(t, copies, 1, "the new folder is kept as one conflict copy")
+	assert.Len(t, copies, byPlanner(t, 1, 0), "the new folder, which holds nothing, is kept as one conflict copy; by item it gives way")
 	want := map[string]string{"x": "/", "x/xf.txt": "xf\n", "x/new.txt": "new\n", "x/Q": "/", "x/Q/qf.txt": "qf\n"}
 	assert.Equal(t, want, tree, "every file once, at OneDrive's place")
 	assert.Equal(t, "x", remote.pathOf("item-x"), "the old x is the folder at x")
@@ -967,7 +966,9 @@ func TestRunOnce_AFolderWrittenIntoHereThatOneDriveReplacedByAMovedFileIsKeptAsA
 		}
 	}
 	assert.Empty(t, copies, "notes.txt is once on each side")
-	assert.Len(t, tree, 4, "notes.txt and the conflict copy with its two files: %v", tree)
+	// By item the folder comes back with only what OneDrive never had.
+	assert.Len(t, tree, byPlanner(t, 4, 3), "notes.txt and the conflict copy with its files: %v", tree)
+	assert.Contains(t, slices.Collect(maps.Values(tree)), "new\n", "the new file is kept")
 	assert.Equal(t, "archive", remote.pathOf("item-notes"), "notes.txt is the item OneDrive moved")
 	assert.Equal(t, downloadsBefore, remote.downloads, "notes.txt is moved here, not downloaded")
 	assert.NotContains(t, logs.String(), "dependency cycle")
@@ -1510,13 +1511,13 @@ func TestRunOnce_MoveIntoAFolderMadeHereWaitsWhileOneDriveKeepsTheOldFolderThere
 	remote := newFolderPairScenarioRemote(t)
 	eng, syncRoot, logs := newRecreateScenarioEngine(t, remote)
 	moveFIntoANewXHere(t, syncRoot)
-	remote.mkdirAt(t, "X2")
+	inTheWay := remote.emptyFolderInTheWay(t, "X2")
 
 	assertHeldUntilTheCollisionClears(t, eng, remote, syncRoot, logs, &collisionHold{
-		collision: "X2",
-		want:      map[string]string{"x2": "/", "x2/keep.txt": "keep\n", "x": "/", "x/f": "/", "x/f/c.txt": "c\n"},
-		moves:     []string{"item-x->x2", "item-f->f"},
-		creates:   []string{"x"},
+		inTheWay: inTheWay,
+		want:     map[string]string{"x2": "/", "x2/keep.txt": "keep\n", "x": "/", "x/f": "/", "x/f/c.txt": "c\n"},
+		moves:    []string{"item-x->x2", "item-f->f"},
+		creates:  []string{"x"},
 	})
 }
 
@@ -1528,18 +1529,30 @@ func TestRunOnce_MoveIntoAFolderMadeHereWaitsWhileOneDriveKeepsTheOldFolderThere
 // moves into the x2 OneDrive made, and x stays where OneDrive has it, holding
 // f. One sync finishes it with no action superseded: both sides hold the same
 // tree, x is still the item at x on OneDrive, and keep.txt and f are each
-// moved once there.
+// moved once there. By item the empty x2 OneDrive made gives way, and x moves
+// there as it did here.
 func TestRunOnce_MoveIntoAFolderMadeHereWhileOneDriveMakesTheRenamedPathConverges(t *testing.T) {
 	t.Parallel()
 
 	remote := newFolderPairScenarioRemote(t)
 	eng, syncRoot, logs := newRecreateScenarioEngine(t, remote)
 	moveFIntoANewXHere(t, syncRoot)
-	remote.mkdirAt(t, "x2")
+	inTheWay := remote.emptyFolderInTheWay(t, "x2")
+	want := map[string]string{"x2": "/", "x2/keep.txt": "keep\n", "x": "/", "x/f": "/", "x/f/c.txt": "c\n"}
+	if byItemInTests(t) {
+		assertOneSyncSends(t, eng, remote, syncRoot, logs, &sentOnce{
+			want:    want,
+			deletes: []string{inTheWay.id},
+			moves:   []string{"item-x->x2", "item-f->f"},
+			creates: []string{"x"},
+		})
+		assert.Equal(t, "x2", remote.pathOf("item-x"), "x is moved, as the user moved it")
+		assert.Equal(t, "x2/keep.txt", remote.pathOf("item-keep"))
 
-	superseded := assertOneSyncLeavesTree(t, eng, remote, syncRoot, logs, map[string]string{
-		"x2": "/", "x2/keep.txt": "keep\n", "x": "/", "x/f": "/", "x/f/c.txt": "c\n",
-	})
+		return
+	}
+
+	superseded := assertOneSyncLeavesTree(t, eng, remote, syncRoot, logs, want)
 	assert.Zero(t, superseded)
 	assert.Equal(t, "x", remote.pathOf("item-x"), "x stays where OneDrive has it")
 	assert.Equal(t, "x/f", remote.pathOf("item-f"))
@@ -1570,16 +1583,16 @@ func TestRunOnce_AFileMadeOnOneDriveInAFolderWhoseMoveWaitsIsDownloadedOnceItMov
 	remote := newFolderPairScenarioRemote(t)
 	eng, syncRoot, logs := newRecreateScenarioEngine(t, remote)
 	moveFIntoANewXHere(t, syncRoot)
-	remote.mkdirAt(t, "X2")
+	inTheWay := remote.emptyFolderInTheWay(t, "X2")
 	remote.addFile(t, "item-g", "item-f", "g.txt", "g\n")
 
-	report := runScenarioPass(t, eng)
-	assert.Zero(t, report.Superseded)
-	assert.Empty(t, remote.moves)
-	assert.Empty(t, remote.folderCreates)
-	assert.NotContains(t, harnessLocalTree(t, syncRoot), "x/f/g.txt", "g.txt waits with f's move")
-
-	remote.deleteBlockerAt(t, "X2")
+	inTheWay.whileItWaits(t, func() {
+		report := runScenarioPass(t, eng)
+		assert.Zero(t, report.Superseded)
+		assert.Empty(t, remote.moves)
+		assert.Empty(t, remote.folderCreates)
+		assert.NotContains(t, harnessLocalTree(t, syncRoot), "x/f/g.txt", "g.txt waits with f's move")
+	})
 	runs, superseded := runScenarioUntilDone(t, eng)
 	assert.Equal(t, 1, runs, "one sync finishes it once X2 is gone")
 	assert.LessOrEqual(t, superseded, 1, "at most the download, planned again")
@@ -1591,6 +1604,7 @@ func TestRunOnce_AFileMadeOnOneDriveInAFolderWhoseMoveWaitsIsDownloadedOnceItMov
 	assert.Equal(t, "x/f", remote.pathOf("item-f"), "f is still the item it was")
 	assert.Equal(t, "x/f/g.txt", remote.pathOf("item-g"), "g.txt is still the item it was")
 	assert.ElementsMatch(t, []string{"item-x->x2", "item-f->f"}, remote.moves)
+	inTheWay.assertDeletesAre(t)
 	assert.Zero(t, remote.uploads)
 	assert.NotContains(t, logs.String(), "dependency cycle")
 	requireScenarioQuietPlan(t, eng)
@@ -1621,17 +1635,17 @@ func TestRunOnce_AFileMovedOnOneDriveIntoAFolderWhoseMoveWaitsIsMovedHereOnce(t 
 	require.NoError(t, os.Mkdir(local("x"), 0o750))
 	require.NoError(t, os.Rename(local("P/pf.txt"), local("x/pf.txt")))
 	require.NoError(t, os.Rename(local("P"), local("x/P")))
-	remote.mkdirAt(t, "X2")
+	inTheWay := remote.emptyFolderInTheWay(t, "X2")
 	remote.deleteAt(t, "P/pf.txt")
 	remote.moveAt(t, "z.txt", "P/pf.txt")
 
-	report := runScenarioPass(t, eng)
-	assert.Zero(t, report.Superseded)
-	here := harnessLocalTree(t, syncRoot)
-	assert.Equal(t, "z\n", here["z.txt"], "z.txt stays here while its move waits")
-	assert.NotContains(t, here, "x/P/pf.txt", "no second copy of z.txt")
-
-	remote.deleteBlockerAt(t, "X2")
+	inTheWay.whileItWaits(t, func() {
+		report := runScenarioPass(t, eng)
+		assert.Zero(t, report.Superseded)
+		here := harnessLocalTree(t, syncRoot)
+		assert.Equal(t, "z\n", here["z.txt"], "z.txt stays here while its move waits")
+		assert.NotContains(t, here, "x/P/pf.txt", "no second copy of z.txt")
+	})
 	runs, superseded := runScenarioUntilDone(t, eng)
 	assert.Equal(t, 1, runs, "one sync finishes it once X2 is gone")
 	assert.Zero(t, superseded)
@@ -1643,6 +1657,7 @@ func TestRunOnce_AFileMovedOnOneDriveIntoAFolderWhoseMoveWaitsIsMovedHereOnce(t 
 	assert.Equal(t, want, harnessLocalTree(t, syncRoot), "this computer")
 	assert.Equal(t, "x/P/pf.txt", remote.pathOf("item-z"), "z.txt is the item OneDrive moved")
 	assert.Equal(t, 1, remote.uploads, "only pf.txt, deleted there and kept here, is uploaded")
+	inTheWay.assertDeletesAre(t)
 	assert.NotContains(t, logs.String(), "dependency cycle")
 	requireScenarioQuietPlan(t, eng)
 }
@@ -1681,10 +1696,10 @@ func TestRunOnce_MoveIntoAFolderMadeHereAfterARenameOntoADeletedFileConverges(t 
 	assertOneSyncSends(t, eng, remote, syncRoot, logs, &sentOnce{
 		want:    map[string]string{"x2": "/", "x2/keep.txt": "keep\n", "x": "/", "x/f": "/", "x/f/c.txt": "c\n"},
 		deletes: []string{"item-x2"},
-		moves:   []string{"item-keep->keep.txt", "item-f->f"},
-		creates: []string{"x2"},
+		moves:   byPlanner(t, []string{"item-keep->keep.txt", "item-f->f"}, []string{"item-x->x2", "item-f->f"}),
+		creates: byPlanner(t, []string{"x2"}, []string{"x"}),
 	})
-	assert.Equal(t, "x", remote.pathOf("item-x"), "x stays where OneDrive has it")
+	assert.Equal(t, byPlanner(t, "x", "x2"), remote.pathOf("item-x"), "the planner lets x stay; by item it moves as the user moved it")
 }
 
 // Validates: R-2.17.6, R-2.17.1
@@ -1907,28 +1922,40 @@ func TestRunOnce_AFileWhoseMoveWaitsKeepsItsSyncedRowAndIsNeverCopied(t *testing
 			if tc.local != nil {
 				tc.local(t, local, remote)
 			}
-			remote.mkdirAt(t, "X2")
+			inTheWay := remote.emptyFolderInTheWay(t, "X2")
 			tc.remote(t, local, remote)
 
 			runScenarioPass(t, eng)
 			assert.Zero(t, remote.uploads, "nothing is uploaded while f's move waits")
 
-			remote.moveAt(t, "X2", "r1")
+			want := map[string]string{"x": "/", "x2": "/", "x2/keep.txt": "keep\n"}
+			deletes := tc.deletes
+			if _, holdsF := remote.tree()["X2/f"]; inTheWay.givesWay && !holdsF {
+				// Nothing was in X2, so x2 has the name already.
+				deletes = append([]string{inTheWay.id}, deletes...)
+			} else {
+				if inTheWay.givesWay {
+					// x2 and X2 are one name on OneDrive, and each side made one.
+					want = map[string]string{"x": "/", "x2.conflict": "/", "x2.conflict/keep.txt": "keep\n"}
+				}
+				remote.moveAt(t, "X2", "r1")
+				want["r1"] = "/"
+			}
 			runs, superseded := runScenarioUntilDone(t, eng)
 			assert.LessOrEqual(t, runs, 2, "the syncs finish once X2 is renamed away")
 			assert.Zero(t, superseded)
-			want := map[string]string{"x2": "/", "x2/keep.txt": "keep\n", "x": "/", "r1": "/"}
 			if tc.paths["item-f"] == "r1/f" {
 				want["r1/f"] = "f\n"
 			}
 			maps.Copy(want, tc.want)
-			assert.Equal(t, want, remote.tree(), "OneDrive")
-			assert.Equal(t, want, harnessLocalTree(t, syncRoot), "this computer")
+			assert.Equal(t, want, undated(remote.tree()), "OneDrive")
+			assert.Equal(t, want, undated(harnessLocalTree(t, syncRoot)), "this computer")
 			for item, at := range tc.paths {
 				assert.Equal(t, at, remote.pathOf(item), "%s is still the item it was", item)
 			}
 			assert.Zero(t, remote.uploads, "nothing is uploaded again")
-			assert.ElementsMatch(t, tc.deletes, remote.deletes)
+			assert.ElementsMatch(t, deletes, remote.deletes)
+			assert.Equal(t, slices.Contains(slices.Collect(maps.Keys(want)), "x2"), remote.pathOf("item-x") == "x2", "x is still the item it was")
 			assert.NotContains(t, logs.String(), "dependency cycle")
 			requireScenarioQuietPlan(t, eng)
 		})
@@ -2051,7 +2078,7 @@ func TestRunOnce_AFileOneDriveMadeInAFolderWhoseMoveWaitsIsDownloadedWithoutACon
 	eng, syncRoot, logs := newRecreateScenarioEngine(t, remote)
 	moveFIntoANewXHere(t, syncRoot)
 	syncfixture.WriteLocalFile(t, syncRoot, "x/g", "here\n")
-	remote.mkdirAt(t, "X2")
+	inTheWay := remote.emptyFolderInTheWay(t, "X2")
 	remote.addFile(t, "item-g", "item-x", "g", "online\n")
 
 	for range 2 {
@@ -2064,7 +2091,7 @@ func TestRunOnce_AFileOneDriveMadeInAFolderWhoseMoveWaitsIsDownloadedWithoutACon
 		}
 	}
 
-	remote.deleteBlockerAt(t, "X2")
+	inTheWay.clear(t)
 	_, superseded := runScenarioUntilDone(t, eng)
 	assert.Zero(t, superseded)
 	want := map[string]string{
@@ -2097,17 +2124,17 @@ func runHeldMoveOutOfADeletedFolder(t *testing.T, tc *heldMoveOutOfADeletedFolde
 	eng, syncRoot, logs := newRecreateScenarioEngine(t, remote)
 	heldAt := remote.pathOf("item-f")
 	tc.steps(t, scenarioLocalPath(syncRoot))
-	remote.mkdirAt(t, tc.collision)
+	inTheWay := remote.emptyFolderInTheWay(t, tc.collision)
 
-	report := runScenarioPass(t, eng)
-	assert.Zero(t, report.Superseded)
-	assert.Empty(t, remote.deletes, "P is not deleted on OneDrive while it holds f")
-	assert.Empty(t, remote.retainedContents(), "nothing reaches the recycle bin")
-	assert.Equal(t, heldAt, remote.pathOf("item-f"), "f stays where OneDrive has it")
-	assert.Empty(t, remote.moves)
-	assert.Empty(t, remote.folderCreates)
-
-	remote.deleteBlockerAt(t, tc.collision)
+	inTheWay.whileItWaits(t, func() {
+		report := runScenarioPass(t, eng)
+		assert.Zero(t, report.Superseded)
+		assert.Empty(t, remote.deletes, "P is not deleted on OneDrive while it holds f")
+		assert.Empty(t, remote.retainedContents(), "nothing reaches the recycle bin")
+		assert.Equal(t, heldAt, remote.pathOf("item-f"), "f stays where OneDrive has it")
+		assert.Empty(t, remote.moves)
+		assert.Empty(t, remote.folderCreates)
+	})
 	runs, superseded := runScenarioUntilDone(t, eng)
 	assert.Equal(t, 1, runs, "one sync finishes it once %s is gone", tc.collision)
 	assert.Zero(t, superseded)
@@ -2115,7 +2142,7 @@ func runHeldMoveOutOfADeletedFolder(t *testing.T, tc *heldMoveOutOfADeletedFolde
 	assert.Equal(t, tc.want, harnessLocalTree(t, syncRoot), "this computer")
 	assert.ElementsMatch(t, tc.moves, remote.moves, "each move made here is one move on OneDrive")
 	assert.ElementsMatch(t, tc.creates, remote.folderCreates)
-	assert.Equal(t, tc.deletes, remote.deletes)
+	inTheWay.assertDeletesAre(t, tc.deletes...)
 	assert.Equal(t, "x/f", remote.pathOf("item-f"), "f is still the item it was")
 	assert.Empty(t, remote.retainedContents(), "nothing reaches the recycle bin")
 	assert.Zero(t, remote.uploads)
@@ -2193,21 +2220,21 @@ func TestRunOnce_AFolderRenamedHereIsRenamedOnOneDriveWhileAMoveOutOfAFolderDele
 	require.NoError(t, os.WriteFile(local("B/new.txt"), []byte("new\n"), 0o600))
 	moveFOutOfPIntoANewX(t, local, "B/P/f")
 	require.NoError(t, os.Remove(local("B/P")))
-	remote.mkdirAt(t, "X2")
+	inTheWay := remote.emptyFolderInTheWay(t, "X2")
 
-	for sync := 1; sync <= 2; sync++ {
-		report := runScenarioPass(t, eng)
-		assert.Zero(t, report.Superseded, "sync %d", sync)
-		assert.Equal(t, "B", remote.pathOf("item-A"), "sync %d renames A on OneDrive", sync)
-		tree := remote.tree()
-		assert.Equal(t, "a1 edited\n", tree["B/a1.txt"], "sync %d leaves the edited a1.txt on OneDrive", sync)
-		assert.Equal(t, "new\n", tree["B/new.txt"], "sync %d", sync)
-		assert.Equal(t, "B/P/f", remote.pathOf("item-f"), "sync %d keeps f in P on OneDrive", sync)
-		assert.Equal(t, []string{"item-a1"}, remote.deletes, "sync %d deletes only a1.txt's old copy", sync)
-		assert.Equal(t, []string{"a1\n"}, remote.recycled, "sync %d recycles only a1.txt's old copy", sync)
-	}
-
-	remote.deleteBlockerAt(t, "X2")
+	inTheWay.whileItWaits(t, func() {
+		for sync := 1; sync <= 2; sync++ {
+			report := runScenarioPass(t, eng)
+			assert.Zero(t, report.Superseded, "sync %d", sync)
+			assert.Equal(t, "B", remote.pathOf("item-A"), "sync %d renames A on OneDrive", sync)
+			tree := remote.tree()
+			assert.Equal(t, "a1 edited\n", tree["B/a1.txt"], "sync %d leaves the edited a1.txt on OneDrive", sync)
+			assert.Equal(t, "new\n", tree["B/new.txt"], "sync %d", sync)
+			assert.Equal(t, "B/P/f", remote.pathOf("item-f"), "sync %d keeps f in P on OneDrive", sync)
+			assert.Equal(t, []string{"item-a1"}, remote.deletes, "sync %d deletes only a1.txt's old copy", sync)
+			assert.Equal(t, []string{"a1\n"}, remote.recycled, "sync %d recycles only a1.txt's old copy", sync)
+		}
+	})
 	runs, superseded := runScenarioUntilDone(t, eng)
 	assert.Equal(t, 1, runs, "one sync finishes it once X2 is gone")
 	assert.Zero(t, superseded)
@@ -2220,8 +2247,15 @@ func TestRunOnce_AFolderRenamedHereIsRenamedOnOneDriveWhileAMoveOutOfAFolderDele
 	assert.Equal(t, "x/f", remote.pathOf("item-f"), "f is still the item it was")
 	assert.ElementsMatch(t, []string{"item-A->B", "item-x->x2", "item-f->f"}, remote.moves)
 	assert.Equal(t, []string{"x"}, remote.folderCreates)
-	assert.Equal(t, []string{"item-a1", "item-P"}, remote.deletes)
-	assert.Equal(t, []string{"a1\n"}, remote.recycled, "only a1.txt's old copy is recycled")
+	if byItemInTests(t) {
+		// The folder a1.txt is in says which item it is, without a birth time.
+		assert.Equal(t, "B/a1.txt", remote.pathOf("item-a1"), "a1.txt is still the item it was")
+		inTheWay.assertDeletesAre(t, "item-P")
+		assert.Empty(t, remote.recycled)
+	} else {
+		assert.Equal(t, []string{"item-a1", "item-P"}, remote.deletes)
+		assert.Equal(t, []string{"a1\n"}, remote.recycled, "only a1.txt's old copy is recycled")
+	}
 	assert.Equal(t, 2, remote.uploads, "a1.txt and new.txt, once each")
 	assert.NotContains(t, logs.String(), "dependency cycle")
 	requireScenarioQuietPlan(t, eng)
@@ -2342,17 +2376,17 @@ func TestRunOnce_AFileRenamedHereOntoAPathAWaitingMoveLeavesStaysOnOneDriveUntil
 			remote := newRenamedOntoAWaitingMovesPathRemote(t)
 			eng, syncRoot, logs := newRecreateScenarioEngine(t, remote)
 			tc.makeChangesHere(t, scenarioLocalPath(syncRoot))
-			remote.mkdirAt(t, "X2")
+			inTheWay := remote.emptyFolderInTheWay(t, "X2")
 
-			report := runScenarioPass(t, eng)
-			assert.Zero(t, report.Superseded)
-			assert.Equal(t, "z.txt", remote.pathOf("item-z"), "z.txt stays on OneDrive while its upload waits")
-			assert.Empty(t, remote.deletes)
-			assert.Empty(t, remote.moves)
-			assert.Empty(t, remote.folderCreates)
-			assert.Zero(t, remote.uploads)
-
-			remote.deleteBlockerAt(t, "X2")
+			inTheWay.whileItWaits(t, func() {
+				report := runScenarioPass(t, eng)
+				assert.Zero(t, report.Superseded)
+				assert.Equal(t, "z.txt", remote.pathOf("item-z"), "z.txt stays on OneDrive while its upload waits")
+				assert.Empty(t, remote.deletes)
+				assert.Empty(t, remote.moves)
+				assert.Empty(t, remote.folderCreates)
+				assert.Zero(t, remote.uploads)
+			})
 			runs, superseded := runScenarioUntilDone(t, eng)
 			assert.Equal(t, 1, runs, "one sync finishes it once X2 is gone")
 			assert.Zero(t, superseded)
@@ -2361,6 +2395,11 @@ func TestRunOnce_AFileRenamedHereOntoAPathAWaitingMoveLeavesStaysOnOneDriveUntil
 			assert.Equal(t, want, harnessLocalTree(t, syncRoot), "this computer")
 			assert.Equal(t, "x/f", remote.pathOf("item-f"), "f is still the item it was")
 			assert.Equal(t, []string{"item-f->f"}, filterMoves(remote.moves, "item-f"), "f is moved once")
+			if byItemInTests(t) {
+				assert.Equal(t, tc.at, remote.pathOf("item-z"), "z.txt is moved, still the item it was")
+				assert.Zero(t, remote.uploads, "nothing is uploaded again")
+				inTheWay.assertDeletesAre(t, tc.deletes...)
+			}
 			assert.NotContains(t, logs.String(), "dependency cycle")
 			requireScenarioQuietPlan(t, eng)
 		})
@@ -2392,11 +2431,11 @@ func TestRunOnce_AFileRenamedHereOntoAPathAWaitingMoveLeavesStaysOnOneDriveWhile
 			installManualClockForTestEngine(eng, clock)
 			runScenarioPass(t, eng)
 			tc.makeChangesHere(t, scenarioLocalPath(syncRoot))
-			remote.mkdirAt(t, "X2")
-			runScenarioPass(t, eng)
-			assertOneDriveHolds(t, remote, "z\n", "while the collision lasts")
-
-			remote.deleteBlockerAt(t, "X2")
+			inTheWay := remote.emptyFolderInTheWay(t, "X2")
+			inTheWay.whileItWaits(t, func() {
+				runScenarioPass(t, eng)
+				assertOneDriveHolds(t, remote, "z\n", "while the collision lasts")
+			})
 			dropping := countDeletesDropping(remote, "z\n")
 			var creates atomic.Int32
 			remote.mu.Lock()
@@ -2606,7 +2645,7 @@ func TestRunOnce_AFolderMovedIntoTheFolderThatTakesItsPathConvergesWithAnEditInI
 func TestRunOnce_NothingIsMadeInAFolderMovingAsideForTheNewFolderAtItsPath(t *testing.T) {
 	t.Parallel()
 
-	for _, tc := range ownLandingCases() {
+	for _, tc := range ownLandingCases(t) {
 		for _, refused := range []bool{false, true} {
 			if refused && tc.onOneDrive {
 				continue
@@ -2638,9 +2677,11 @@ type ownLandingCase struct {
 	moves               []string
 }
 
-func ownLandingCases() []ownLandingCase {
-	parked := []string{"item-f->f.swap-1", "item-f->f"}
-	renamedFirst := []string{"item-Y->Z", "item-f->f.swap-1", "item-f->f"}
+func ownLandingCases(t *testing.T) []ownLandingCase {
+	t.Helper()
+
+	parked := []string{"item-f->" + asideName(t, "f"), "item-f->f"}
+	renamedFirst := []string{"item-Y->Z", "item-f->" + asideName(t, "f"), "item-f->f"}
 
 	return []ownLandingCase{
 		{
@@ -2799,7 +2840,7 @@ func refuseMoveAsideOnce(remote *moveScenarioRemote, itemID string) {
 	remote.mu.Lock()
 	defer remote.mu.Unlock()
 	remote.refuseMove = func(id, newName string) error {
-		if id != itemID || !strings.Contains(newName, syncplan.MoveSwapInfix) || parks.Add(1) > 1 {
+		if id != itemID || !strings.Contains(newName, ".swap-") || parks.Add(1) > 1 {
 			return nil
 		}
 		return &graph.GraphError{StatusCode: http.StatusBadRequest, Code: "invalidRequest", Err: graph.ErrBadRequest}
@@ -2914,7 +2955,7 @@ func TestRunOnce_AFileMovedUpOntoItsDeletedFoldersPathStaysOnOneDriveUntilItsUpl
 		refuse  bool
 		deletes []string
 	}{
-		{refuse: false, deletes: []string{"item-P", "item-f"}},
+		{refuse: false, deletes: byPlanner(t, []string{"item-P", "item-f"}, []string{"item-P"})},
 		{refuse: true, deletes: []string{"item-P"}},
 	} {
 		refuse := tc.refuse
@@ -2959,7 +3000,7 @@ func TestRunOnce_AFileMovedUpOntoItsDeletedFoldersPathStaysOnOneDriveUntilItsUpl
 			assert.Equal(t, want, remote.tree(), "OneDrive")
 			assert.Equal(t, want, harnessLocalTree(t, syncRoot), "this computer")
 			assert.ElementsMatch(t, tc.deletes, remote.deletes)
-			if refuse {
+			if refuse || byItemInTests(t) {
 				assert.Equal(t, "P", remote.pathOf("item-f"), "f is moved back, still the item it was")
 			}
 			assert.NotContains(t, logs.String(), "dependency cycle")
@@ -3033,7 +3074,8 @@ func TestRunOnce_AFileEditedInASubfolderMovedWithItsRenamedFolderIsUploadedOnce(
 				assert.Equal(t, tc.want, remote.tree(), "OneDrive")
 				assert.Equal(t, tc.want, harnessLocalTree(t, syncRoot), "this computer")
 				assert.ElementsMatch(t, tc.moves, remote.moves)
-				if birthTimes {
+				if birthTimes || byItemInTests(t) {
+					// By item, the folder f is in says which item it is.
 					assert.Empty(t, remote.deletes, "f is the item, moved with S")
 					assert.Equal(t, tc.at+"/f", remote.pathOf("item-f"), "the edit is uploaded to the item")
 				} else {
@@ -3125,6 +3167,10 @@ type renamedOntoAWaitingMovesPathCase struct {
 	steps func(t *testing.T, local func(string) string)
 	// want is the part of the tree made here that the steps change.
 	want map[string]string
+	// at is where z.txt ends, and deletes what goes on OneDrive with it, where
+	// it stays the item it was.
+	at      string
+	deletes []string
 }
 
 func renamedOntoAWaitingMovesPathCases() []renamedOntoAWaitingMovesPathCase {
@@ -3137,6 +3183,7 @@ func renamedOntoAWaitingMovesPathCases() []renamedOntoAWaitingMovesPathCase {
 				require.NoError(t, os.Rename(local("z.txt"), local("P")))
 			},
 			want: map[string]string{"P": "z\n"},
+			at:   "P", deletes: []string{"item-P"},
 		},
 		{
 			name: "onto f's old path in P",
@@ -3145,6 +3192,7 @@ func renamedOntoAWaitingMovesPathCases() []renamedOntoAWaitingMovesPathCase {
 				require.NoError(t, os.Rename(local("z.txt"), local("P/f")))
 			},
 			want: map[string]string{"P": "/", "P/f": "z\n"},
+			at:   "P/f",
 		},
 	}
 }
@@ -3255,10 +3303,10 @@ func TestRunOnce_MoveIntoAFolderMadeHereWaitsWhileTheOldFolderWaitsInANewFolder(
 	require.NoError(t, os.Rename(local("x"), local("y/x")))
 	require.NoError(t, os.Mkdir(local("x"), 0o750))
 	require.NoError(t, os.Rename(local("f"), local("x/f")))
-	remote.mkdirAt(t, "Y2")
+	inTheWay := remote.emptyFolderInTheWay(t, "Y2")
 
 	assertHeldUntilTheCollisionClears(t, eng, remote, syncRoot, logs, &collisionHold{
-		collision: "Y2",
+		inTheWay: inTheWay,
 		want: map[string]string{
 			"y2": "/", "y2/y.txt": "y\n", "y": "/", "y/x": "/", "y/x/keep.txt": "keep\n",
 			"x": "/", "x/f": "/", "x/f/c.txt": "c\n",
@@ -3269,18 +3317,18 @@ func TestRunOnce_MoveIntoAFolderMadeHereWaitsWhileTheOldFolderWaitsInANewFolder(
 }
 
 // collisionHold is a scenario whose moves made here wait while OneDrive
-// holds collision, an entry a rename made here collides with: want is the
+// holds inTheWay, a folder a rename made here collides with: want is the
 // tree both sides hold once it is gone, moves and creates what OneDrive is
 // then sent.
 type collisionHold struct {
-	collision string
-	want      map[string]string
-	moves     []string
-	creates   []string
+	inTheWay *folderInTheWay
+	want     map[string]string
+	moves    []string
+	creates  []string
 }
 
 // assertHeldUntilTheCollisionClears syncs once while OneDrive holds
-// hold.collision and asserts that nothing is moved or made there and that x
+// hold.inTheWay and asserts that nothing is moved or made there and that x
 // and f stay where OneDrive has them, f out of the old x. It then deletes the
 // collision and asserts that one sync finishes it with no action superseded,
 // both sides holding hold.want, exactly hold.moves and hold.creates sent to
@@ -3292,20 +3340,21 @@ func assertHeldUntilTheCollisionClears(
 ) {
 	t.Helper()
 
-	runScenarioPass(t, eng)
-	assert.Equal(t, "f", remote.pathOf("item-f"), "f is not moved into the old x on OneDrive")
-	assert.Equal(t, "x", remote.pathOf("item-x"))
-	assert.Empty(t, remote.moves)
-	assert.Empty(t, remote.folderCreates)
-
-	remote.deleteAt(t, hold.collision)
+	hold.inTheWay.whileItWaits(t, func() {
+		runScenarioPass(t, eng)
+		assert.Equal(t, "f", remote.pathOf("item-f"), "f is not moved into the old x on OneDrive")
+		assert.Equal(t, "x", remote.pathOf("item-x"))
+		assert.Empty(t, remote.moves)
+		assert.Empty(t, remote.folderCreates)
+	})
 	runs, superseded := runScenarioUntilDone(t, eng)
-	assert.Equal(t, 1, runs, "one sync finishes the moves once %s is gone", hold.collision)
+	assert.Equal(t, 1, runs, "one sync finishes the moves once %s is gone", hold.inTheWay.path)
 	assert.Zero(t, superseded)
 	assert.Equal(t, hold.want, remote.tree(), "OneDrive")
 	assert.Equal(t, hold.want, harnessLocalTree(t, syncRoot), "this computer")
 	assert.ElementsMatch(t, hold.moves, remote.moves, "each move made here is one move on OneDrive")
 	assert.ElementsMatch(t, hold.creates, remote.folderCreates, "the new folders are made on OneDrive")
+	hold.inTheWay.assertDeletesAre(t)
 	assert.Zero(t, remote.uploads)
 	assert.NotContains(t, logs.String(), "dependency cycle")
 	requireScenarioQuietPlan(t, eng)
@@ -3334,8 +3383,9 @@ func TestRunOnce_TwoFoldersMovedHereIntoNewFoldersAtEachOthersPathsConverge(t *t
 		"f": "/", "f/x": "/", "f/x/keep.txt": "keep\n", "x": "/", "x/f": "/", "x/f/c.txt": "c\n",
 	})
 	assert.Zero(t, superseded, "each move is planned by the pass that runs it, never retried")
-	assert.ElementsMatch(t, []string{"item-x->x", "item-f->f", "item-x->x"}, remote.moves,
-		"x into the old f, f carrying x into the new x, then x into the new f")
+	assert.ElementsMatch(t, byPlanner(t, []string{"item-x->x", "item-f->f", "item-x->x"},
+		[]string{"item-f->" + asideName(t, "f"), "item-x->x", "item-f->f"}), remote.moves,
+		"x into the old f, f carrying x into the new x, then x into the new f; by item f moves aside for x")
 	assert.Equal(t, "f/x", remote.pathOf("item-x"), "x is still the item it was")
 	assert.Equal(t, "x/f", remote.pathOf("item-f"), "f is still the item it was")
 	assert.ElementsMatch(t, []string{"x", "f"}, remote.folderCreates, "the two new folders are made on OneDrive")
@@ -3364,7 +3414,8 @@ func TestRunOnce_FileAndFolderMovedHereIntoNewFoldersAtEachOthersPathsConverge(t
 		"a": "/", "a/f": "/", "a/f/c.txt": "c\n", "f": "/", "f/a": "a\n", "x": "/", "x/keep.txt": "keep\n",
 	})
 	assert.Zero(t, superseded)
-	assert.ElementsMatch(t, []string{"item-a->a", "item-f->f", "item-a->a"}, remote.moves)
+	assert.ElementsMatch(t, byPlanner(t, []string{"item-a->a", "item-f->f", "item-a->a"},
+		[]string{"item-f->" + asideName(t, "f"), "item-a->a", "item-f->f"}), remote.moves)
 	assert.Equal(t, "f/a", remote.pathOf("item-a"), "a is still the item it was")
 	assert.ElementsMatch(t, []string{"a", "f"}, remote.folderCreates)
 }
@@ -3378,7 +3429,8 @@ func TestRunOnce_FileAndFolderMovedHereIntoNewFoldersAtEachOthersPathsConverge(t
 // every sync says so. Planned anyway, a move into the file OneDrive still has
 // at the other's path was refused on every pass. Each of two syncs supersedes
 // nothing and sends nothing to OneDrive, which keeps both files where they
-// were, and this computer keeps the tree made here.
+// were, and this computer keeps the tree made here. By item one of them moves
+// aside, and one sync finishes both moves.
 func TestRunOnce_TwoFilesMovedHereIntoNewFoldersAtEachOthersPathsWait(t *testing.T) {
 	t.Parallel()
 
@@ -3390,6 +3442,16 @@ func TestRunOnce_TwoFilesMovedHereIntoNewFoldersAtEachOthersPathsWait(t *testing
 	onOneDrive := map[string]string{"a": "a\n", "b": "b\n", "x": "/", "x/keep.txt": "keep\n", "f": "/", "f/c.txt": "c\n"}
 	here := map[string]string{"a": "/", "a/b": "b\n", "b": "/", "b/a": "a\n", "x": "/", "x/keep.txt": "keep\n", "f": "/", "f/c.txt": "c\n"}
 
+	if byItemInTests(t) {
+		superseded := assertOneSyncLeavesTree(t, eng, remote, syncRoot, logs, here)
+		assert.Zero(t, superseded)
+		assert.Equal(t, "b/a", remote.pathOf("item-a"), "a is still the item it was")
+		assert.Equal(t, "a/b", remote.pathOf("item-b"), "b is still the item it was")
+		assert.ElementsMatch(t, []string{"item-a->" + asideName(t, "a"), "item-a->a", "item-b->b"}, remote.moves)
+		assert.ElementsMatch(t, []string{"a", "b"}, remote.folderCreates)
+
+		return
+	}
 	for sync := 1; sync <= 2; sync++ {
 		report := runScenarioPass(t, eng)
 		assert.Zero(t, report.Superseded, "sync %d plans no move OneDrive refuses", sync)
@@ -3453,7 +3515,11 @@ func TestRunOnce_ThreeFoldersMovedHereInARingOfNewFoldersConverge(t *testing.T) 
 		"c": "/", "c/b": "/", "c/b/b.txt": "b\n",
 	})
 	assert.Zero(t, superseded)
-	assert.ElementsMatch(t, []string{"item-c->c", "item-a->a", "item-b->b", "item-a->a"}, remote.moves)
+	assert.ElementsMatch(t, byPlanner(t, []string{"item-c->c", "item-a->a", "item-b->b", "item-a->a"},
+		[]string{"item-a->" + asideName(t, "a"), "item-c->c", "item-b->b", "item-a->a"}), remote.moves)
+	for _, move := range ring {
+		assert.Equal(t, move[1], remote.pathOf("item-"+move[0]), "%s is still the item it was", move[0])
+	}
 	assert.ElementsMatch(t, []string{"a", "b", "c"}, remote.folderCreates)
 }
 
@@ -3587,14 +3653,16 @@ func runFileMovedBackOutOfAMovedFolder(t *testing.T, tc *movedBackCase) {
 
 	assert.Zero(t, superseded, "no move names a source a folder's move took away")
 	wantGraphMoves := []string{"item-x->x2", "item-f->f", "item-b->" + path.Base(tc.back)}
+	wantCreates := []string{"x", "f"}
 	var wantDeletes []string
 	if tc.onto {
-		wantGraphMoves = append(wantGraphMoves, "item-g-file->g.txt")
-		wantDeletes = []string{"item-g"}
+		wantGraphMoves = append(wantGraphMoves, byPlanner(t, "item-g-file->g.txt", "item-g->x"))
+		wantDeletes = byPlanner(t, []string{"item-g"}, nil)
+		wantCreates = byPlanner(t, wantCreates, []string{"f"})
 	}
 	assert.ElementsMatch(t, wantGraphMoves, remote.moves, "the Graph moves")
 	assert.Equal(t, wantDeletes, remote.deletes)
-	assert.ElementsMatch(t, []string{"x", "f"}, remote.folderCreates, "the two new folders are made on OneDrive")
+	assert.ElementsMatch(t, wantCreates, remote.folderCreates, "the new folders are made on OneDrive")
 }
 
 // newSubfolderScenarioRemote holds docs/sub/inner.txt, docs/kept.txt and
@@ -3797,7 +3865,9 @@ func TestRunOnce_ReplacingMoveFindingANewFileAtTheFreedNameStillMoves(t *testing
 // newHeldFolderScenario syncs x (empty), P holding f and z, then renames x
 // to x2 here, makes a new x and moves f into it out of P, while OneDrive
 // makes X2, which it takes for x2's name, so x's move waits.
-func newHeldFolderScenario(t *testing.T) (*moveScenarioRemote, *testEngine, string, *syncfixture.SyncLockedBuffer) {
+func newHeldFolderScenario(
+	t *testing.T,
+) (*moveScenarioRemote, *testEngine, string, *syncfixture.SyncLockedBuffer, *folderInTheWay) {
 	t.Helper()
 
 	remote := newMoveScenarioRemote(driveid.New(syncfixture.EngineTestDriveID))
@@ -3807,9 +3877,9 @@ func newHeldFolderScenario(t *testing.T) (*moveScenarioRemote, *testEngine, stri
 	remote.addFile(t, "item-z", "root", "z", "z\n")
 	eng, syncRoot, logs := newRecreateScenarioEngine(t, remote)
 	moveFOutOfPIntoANewX(t, scenarioLocalPath(syncRoot), "P/f")
-	remote.mkdirAt(t, "X2")
+	inTheWay := remote.emptyFolderInTheWay(t, "X2")
 
-	return remote, eng, syncRoot, logs
+	return remote, eng, syncRoot, logs, inTheWay
 }
 
 // Validates: R-2.17.6
@@ -3829,7 +3899,7 @@ func TestRunOnce_AHeldFolderMovedIntoAFolderThatMovesIntoTheNewFolderAtItsPathCo
 		t.Run(oldX, func(t *testing.T) {
 			t.Parallel()
 
-			remote, eng, syncRoot, logs := newHeldFolderScenario(t)
+			remote, eng, syncRoot, logs, _ := newHeldFolderScenario(t)
 			local := scenarioLocalPath(syncRoot)
 			require.NoError(t, os.Rename(local("P"), local("x/P")))
 			require.NoError(t, os.Rename(local("x2"), local(oldX)))
@@ -3842,7 +3912,7 @@ func TestRunOnce_AHeldFolderMovedIntoAFolderThatMovesIntoTheNewFolderAtItsPathCo
 			assert.Equal(t, oldX, remote.pathOf("item-x"), "the old x is still the item it was")
 			assert.Equal(t, "x/P", remote.pathOf("item-P"))
 			assert.Equal(t, "x/f", remote.pathOf("item-f"))
-			wantMoves := []string{"item-x->x.swap-1", "item-P->P", "item-f->f", "item-x->f"}
+			wantMoves := []string{"item-x->" + asideName(t, "x"), "item-P->P", "item-f->f", "item-x->f"}
 			if oldX == "x/P/x2" {
 				wantMoves = []string{"item-x->x2", "item-P->P", "item-f->f"}
 			}
@@ -3866,7 +3936,7 @@ func TestRunOnce_AHeldFolderMovedIntoAFolderThatMovesIntoTheNewFolderAtItsPathCo
 func TestRunOnce_AFolderOneDriveMovedOntoThePathAFileLeftHereIsMadeHere(t *testing.T) {
 	t.Parallel()
 
-	remote, eng, syncRoot, logs := newHeldFolderScenario(t)
+	remote, eng, syncRoot, logs, _ := newHeldFolderScenario(t)
 	folder, ok := remote.itemAt("X2")
 	require.True(t, ok)
 	remote.moveAt(t, "P/f", "X2/f")
@@ -4323,23 +4393,26 @@ func TestRunOnce_ARotationThroughNestingSplitAcrossTheSidesConverges(t *testing.
 func TestRunOnce_AFileEditedHereThatBothSidesMovedStaysOneItem(t *testing.T) {
 	t.Parallel()
 
-	remote, eng, syncRoot, logs := newHeldFolderScenario(t)
+	remote, eng, syncRoot, logs, inTheWay := newHeldFolderScenario(t)
 	syncfixture.WriteLocalFile(t, syncRoot, "x/f", "edited\n")
 	remote.moveAt(t, "P/f", "x/f")
 
-	runScenarioPass(t, eng)
-	assert.Zero(t, remote.uploads, "nothing is uploaded while the old x's move waits")
-	assert.NotContains(t, harnessLocalTree(t, syncRoot), "x2/f", "OneDrive's f is not downloaded beside the edit")
+	want := map[string]string{"P": "/", "x": "/", "x2": "/", "x2/f": "edited\n", "z": "z\n"}
+	if !inTheWay.givesWay {
+		runScenarioPass(t, eng)
+		assert.Zero(t, remote.uploads, "nothing is uploaded while the old x's move waits")
+		assert.NotContains(t, harnessLocalTree(t, syncRoot), "x2/f", "OneDrive's f is not downloaded beside the edit")
 
-	remote.moveAt(t, "X2", "r1")
+		remote.moveAt(t, "X2", "r1")
+		want["r1"] = "/"
+	}
 	_, superseded := runScenarioUntilDone(t, eng)
 	assert.Zero(t, superseded)
-	want := map[string]string{"P": "/", "r1": "/", "x": "/", "x2": "/", "x2/f": "edited\n", "z": "z\n"}
 	assert.Equal(t, want, remote.tree(), "OneDrive")
 	assert.Equal(t, want, harnessLocalTree(t, syncRoot), "this computer")
 	assert.Equal(t, "x2/f", remote.pathOf("item-f"), "the edit is uploaded as the same item")
 	assert.Equal(t, 1, remote.uploads, "the edit is uploaded once")
-	assert.Empty(t, remote.deletes, "nothing is deleted on OneDrive")
+	inTheWay.assertDeletesAre(t)
 	assert.NotContains(t, logs.String(), "dependency cycle")
 	requireScenarioQuietPlan(t, eng)
 }

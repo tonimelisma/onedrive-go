@@ -916,9 +916,11 @@ production never sets it.
 A step names a place in a folder its side no longer has by the path the other
 side has the folder at.
 
-The scenarios that end or go otherwise than on the planner are listed, each with
-its reason, in `scenariosOtherwiseByItem`
-(`TestByItem_RunOnceScenariosPass`). Those marked open are defects of this path.
+Every engine test runs this way too (`TestByItem_RunOnceScenariosPass` for the
+one-shot scenarios). Where the two ways differ by a choice, the test says what
+each does (`byPlanner`); tests of parts only the planner has are listed with
+the tests that keep their promises
+(`TestPlannerOnlyTests_NameTestsOfThisPackage`).
 
 A thousand steps at most are with the scheduler at a time (`syncdecide.Work.Ready`),
 folders before what goes into them; each that ends makes room for the next.

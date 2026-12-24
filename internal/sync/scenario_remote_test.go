@@ -9,12 +9,14 @@ import (
 	"maps"
 	"math/rand/v2"
 	"path"
+	"regexp"
 	"sort"
 	"strings"
 	stdsync "sync"
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
@@ -440,18 +442,77 @@ func (r *moveScenarioRemote) deleteAt(t *testing.T, remotePath string) {
 	r.remove(item.ID)
 }
 
-// deleteBlockerAt deletes the empty folder in the way of a move. Decided by
-// item it has given way by then and the moved folder has the name, so there is
-// nothing to delete.
-func (r *moveScenarioRemote) deleteBlockerAt(t *testing.T, remotePath string) {
+// folderInTheWay is an empty folder OneDrive has at a name that a move made
+// here needs.
+type folderInTheWay struct {
+	remote   *moveScenarioRemote
+	path, id string
+	// givesWay is set where the folder goes for the move, which waits for
+	// nothing then. The planner keeps the folder, and the move waits.
+	givesWay bool
+}
+
+func (r *moveScenarioRemote) emptyFolderInTheWay(t *testing.T, remotePath string) *folderInTheWay {
 	t.Helper()
+
+	r.mkdirAt(t, remotePath)
 	r.mu.Lock()
+	defer r.mu.Unlock()
 	item, ok := r.itemAt(remotePath)
-	r.mu.Unlock()
-	if byItemInTests(t) && (!ok || r.pathOf(item.ID) != remotePath) {
-		return
+	require.True(t, ok)
+
+	return &folderInTheWay{remote: r, path: remotePath, id: item.ID, givesWay: byItemInTests(t)}
+}
+
+// whileItWaits runs what holds while the move waits, and then deletes the
+// folder. Where the folder gives way the test goes on at once: its next sync
+// is the first one, and has to finish.
+func (f *folderInTheWay) whileItWaits(t *testing.T, check func()) {
+	t.Helper()
+
+	if !f.givesWay {
+		check()
+		f.clear(t)
 	}
-	r.deleteAt(t, remotePath)
+}
+
+// clear deletes the folder, if it is still there.
+func (f *folderInTheWay) clear(t *testing.T) {
+	t.Helper()
+
+	if !f.givesWay {
+		f.remote.deleteAt(t, f.path)
+	}
+}
+
+// assertDeletesAre asserts that sync deleted these items on OneDrive, in this
+// order, and before them the folder where it gives way.
+func (f *folderInTheWay) assertDeletesAre(t *testing.T, items ...string) {
+	t.Helper()
+
+	if f.givesWay {
+		items = append([]string{f.id}, items...)
+	}
+	assert.Equal(t, items, append([]string(nil), f.remote.deletes...), "what is deleted on OneDrive")
+}
+
+var conflictDate = regexp.MustCompile(`\.conflict-\d{8}-\d{6}`)
+
+// undated is a tree whose conflict names lack the time in them.
+func undated(tree map[string]string) map[string]string {
+	named := make(map[string]string, len(tree))
+	for at, content := range tree {
+		named[conflictDate.ReplaceAllString(at, ".conflict")] = content
+	}
+
+	return named
+}
+
+// asideName is the name an entry has while another one needs its own.
+func asideName(t *testing.T, name string) string {
+	t.Helper()
+
+	return byPlanner(t, name+".swap-1", ".swap-1-"+name)
 }
 
 func (r *moveScenarioRemote) moveAt(t *testing.T, fromPath, toPath string) {

@@ -38,89 +38,10 @@ func TestByItem_RunOnceScenariosPass(t *testing.T) {
 	syncfixture.SkipInShort(t)
 	t.Parallel()
 
-	otherwise := scenariosOtherwiseByItem()
 	for _, scenario := range runOnceScenarios() {
-		if why := otherwise[scenario.Name]; why != "" {
-			delete(otherwise, scenario.Name)
-
-			continue
+		if !plannerOnly(scenario.Name) {
+			t.Run(scenario.Name, scenario.F)
 		}
-		t.Run(scenario.Name, scenario.F)
-	}
-	require.Empty(t, otherwise, "a listed scenario is one of the scenarios")
-}
-
-// Why a scenario does not hold as written on the decision by item.
-const (
-	seedsAView    = "it writes baseline or remote_state, which a store by item has as views; not carried over yet"
-	nothingWaits  = "an empty folder in the way gives way, so the move it says waits is made in the first sync"
-	otherMoves    = "the same tree is reached by other moves, or with a move aside named .swap-n-name"
-	otherCopies   = "the same contents are kept, but another entry has the conflict name, or one more or one fewer has one"
-	recordsAlone  = "the same trees; what only a record needs is no counted baseline update, or is another row"
-	oneRun        = "one pass does what the planner needed another for, so no work is left to count"
-	namedForLater = "open: the new file waits as deferred by the mode, and no failure names the collision"
-	lostRecord    = "a file here whose write's record was lost is an older version of its item, and takes OneDrive's edit"
-)
-
-// scenariosOtherwiseByItem are the scenarios that do not hold as written on
-// the decision by item, with the reason.
-func scenariosOtherwiseByItem() map[string]string {
-	return map[string]string{
-		"TestRunOnce_AConflictCopyAtThePassBoundIsLeftWork":                                                      oneRun,
-		"TestRunOnce_ADrivesOwnFilesNeverLandInARenamedSharedFolder":                                             "open: the first sync leaves the drive's own files out without saying so, and the next one brings them",
-		"TestRunOnce_AFailedCleanupCountsOnlyWhenTheLastPassFailedIt":                                            seedsAView,
-		"TestRunOnce_AFileEditedHereThatBothSidesMovedStaysOneItem":                                              "the edit is uploaded into the item at once, not after the other move",
-		"TestRunOnce_AFileEditedInASubfolderMovedWithItsRenamedFolderIsUploadedOnce":                             "without birth times the file stays one item, so no old copy is deleted",
-		"TestRunOnce_AFileMadeOnOneDriveInAFolderWhoseMoveWaitsIsDownloadedOnceItMoves":                          nothingWaits,
-		"TestRunOnce_AFileMovedOnOneDriveIntoAFolderWhoseMoveWaitsIsMovedHereOnce":                               nothingWaits,
-		"TestRunOnce_AFileMovedUpOntoItsDeletedFoldersPathStaysOnOneDriveUntilItsUploadRuns":                     nothingWaits,
-		"TestRunOnce_AFileOneDriveMovedOntoAPathItsFolderLeftWhileTheFolderMergedHereEndsOnce":                   otherCopies,
-		"TestRunOnce_AFileRedatedToTheEpochConverges":                                                            recordsAlone,
-		"TestRunOnce_AFileRenamedHereOntoAPathAWaitingMoveLeavesStaysOnOneDriveUntilItsUploadRuns":               nothingWaits,
-		"TestRunOnce_AFileRenamedHereOntoAPathAWaitingMoveLeavesStaysOnOneDriveWhileACreateBeforeItsUploadFails": nothingWaits,
-		"TestRunOnce_AFileWhoseMoveWaitsKeepsItsSyncedRowAndIsNeverCopied":                                       otherCopies,
-		"TestRunOnce_AFolderBothSidesReplacedWithTheSameFileConverges":                                           recordsAlone,
-		"TestRunOnce_AFolderDeletedHereStaysOnOneDriveWhileAMoveOutOfItWaits":                                    nothingWaits,
-		"TestRunOnce_AFolderMovedBackOutOfANewFolderAtItsPathKeepsTheNewFolderAsAConflictCopy":                   otherCopies,
-		"TestRunOnce_AFolderRenamedHereIsRenamedOnOneDriveWhileAMoveOutOfAFolderDeletedInItWaits":                nothingWaits,
-		"TestRunOnce_AFolderWrittenIntoHereThatOneDriveReplacedByAMovedFileIsKeptAsAConflictCopy":                "the folder kept holds what the user wrote into it, and not the synced file OneDrive deleted with it",
-		"TestRunOnce_AHeldFolderMovedIntoAFolderThatMovesIntoTheNewFolderAtItsPathConverges":                     otherMoves,
-		"TestRunOnce_ALocalDeleteRefusedForAnUnseenChangePlansTheLocalEditNext":                                  seedsAView,
-		"TestRunOnce_ANewFolderHereMergesWithTheFolderOneDriveMovedOntoItsPath":                                  otherCopies,
-		"TestRunOnce_ARefusalThatPersistsNeverDownloadsWhatTheReleaseTook":                                       seedsAView,
-		"TestRunOnce_AReleaseRefusedForAnUnseenChangeUploadsItOnTheNextDrain":                                    seedsAView,
-		"TestRunOnce_ARotationThroughNestingSplitAcrossTheSidesConverges":                                        otherCopies,
-		"TestRunOnce_ASwapAlreadyWrittenHereIsRecorded":                                                          lostRecord,
-		"TestRunOnce_ClaimedZeroByteFileThenRemoteMtimeChangeIsARemoteChange":                                    recordsAlone,
-		"TestRunOnce_DownloadOnly_DefersEditDeleteRecreateUpload":                                                "the row of an item OneDrive no longer has goes; the edit is still kept and still deferred",
-		"TestRunOnce_DownloadOnly_DoesNotOverrideLocalDeleteWhenRemoteAlsoChanged":                               seedsAView,
-		"TestRunOnce_FileAndFolderMovedHereIntoNewFoldersAtEachOthersPathsConverge":                              otherMoves,
-		"TestRunOnce_FileMovedBackOutOfAFolderMovedIntoAnotherFoldersPathConverges":                              otherMoves,
-		"TestRunOnce_FollowUpWorkTheRunEndsOnIsLeftForTheNextSync":                                               oneRun,
-		"TestRunOnce_FullRescanDropsUnsyncedRemoteStateOrphans":                                                  seedsAView,
-		"TestRunOnce_LegacyFolderBaselineGainsIdentityAndMovesAsOne":                                             seedsAView,
-		"TestRunOnce_LocalFolderReplacedByFileWithRemoteChildEditKeepsBoth":                                      "the unedited file beside the edited one goes with the folder the user deleted",
-		"TestRunOnce_MoveIntoAFolderMadeHereAfterARenameOntoADeletedFileConverges":                               otherMoves,
-		"TestRunOnce_MoveIntoAFolderMadeHereWaitsWhileOneDriveKeepsTheOldFolderThere":                            nothingWaits,
-		"TestRunOnce_MoveIntoAFolderMadeHereWaitsWhileTheOldFolderWaitsInANewFolder":                             nothingWaits,
-		"TestRunOnce_MoveIntoAFolderMadeHereWhileOneDriveMakesTheRenamedPathConverges":                           "the empty folder OneDrive made in the way gives way, so it is deleted",
-		"TestRunOnce_NothingIsMadeInAFolderMovingAsideForTheNewFolderAtItsPath":                                  otherMoves,
-		"TestRunOnce_OneShotDryRunPlansOnePass":                                                                  oneRun,
-		"TestRunOnce_PersistsLocalSnapshotAndConvergedSQLiteReconciliation":                                      recordsAlone,
-		"TestRunOnce_ReconcilesRemoteMirrorDownloadDriftWithoutFreshDelta":                                       seedsAView,
-		"TestRunOnce_RemoteFolderDeleteAfterDeviceRenumberingIsApplied":                                          seedsAView,
-		"TestRunOnce_RemoteMoveOfAFileTheUserReplacedLocallyKeepsBoth":                                           "a file replaced here by a rename onto it is an edit of the same item, merged with the move",
-		"TestRunOnce_RenumberedDeviceTransfersNothing":                                                           seedsAView,
-		"TestRunOnce_ReplacingMoveFindingANewFileAtTheFreedNameStillMoves":                                       "a file in the way is moved or deleted by a step of its own, so a move never has two steps",
-		"TestRunOnce_TheUsersNameForAFileALostRecordReplacedIsKept":                                              lostRecord,
-		"TestRunOnce_ThreeFoldersMovedHereInARingOfNewFoldersConverge":                                           otherMoves,
-		"TestRunOnce_TwoFilesMovedHereIntoNewFoldersAtEachOthersPathsWait":                                       nothingWaits,
-		"TestRunOnce_TwoFoldersMovedHereIntoNewFoldersAtEachOthersPathsConverge":                                 otherMoves,
-		"TestRunOnce_UnclassifiedRowFailsThePassNamingThePath":                                                   "it is about the planner's decision table, which is not asked",
-		"TestRunOnce_UploadOnlyCollisionHiddenByListingLagIsFoundOnTheNextAttempt":                               namedForLater,
-		"TestRunOnce_UploadOnlyCreateOntoADifferentlySpelledRemoteNameIsADurableCollision":                       namedForLater,
-		"TestRunOnce_UploadOnlyFolderCreateOntoADifferentlySpelledRemoteNameIsADurableCollision":                 namedForLater,
-		"TestRunOnce_UploadOnly_ReportsDeferredRemoteMirrorDriftWithoutFreshDelta":                               seedsAView,
 	}
 }
 
