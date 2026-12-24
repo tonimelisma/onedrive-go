@@ -104,7 +104,7 @@ import (
 // holds over twenty runs of each seed the chaos tests use; the first entry
 // two runs differ in names what is left when it fails. Seed 50 does not
 // replay. The `seed-replay:` line a failing chaos run logs
-// (logSeedReplayOnFailure) reruns the seed.
+// (LogSeedReplayOnFailure) reruns the seed.
 
 const (
 	chaosFaultOdds         = 4 // one call in chaosFaultOdds fails while a storm is on

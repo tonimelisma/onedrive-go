@@ -740,7 +740,7 @@ ranges, and the followed-ancestor sets are materialized once instead of
 re-evaluated per path. A rename now costs about a quiet pass; the quiet pass
 itself (about 11 s per query at 100k items) is the next target.
 
-Since 2026-11-20 the benchmark times what a plan reads (then `QueryPlannerRows`; since the planning read moved into the store and the decision into the planner, `decidedComparisonRows`, the same query and loop):
+Since 2026-11-20 the benchmark times what a plan reads (`decidedComparisonRows`):
 one query over the comparison chain, then the Go decision table
 (`syncplan.Decide`) on every row. The chain runs once per plan, and
 its SQL yields facts, never the decision. Same host, one iteration

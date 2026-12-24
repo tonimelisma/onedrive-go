@@ -1017,7 +1017,7 @@ func TestPlannerModel_NewFoldersAtOnePathInTwoFoldersAreNotPaired(t *testing.T) 
 }
 
 // failureContext names the seed and the operations of the run. The
-// `seed-replay:` line a failing seed logs (logSeedReplayOnFailure) is the one
+// `seed-replay:` line a failing seed logs (LogSeedReplayOnFailure) is the one
 // command that reruns it, so the context carries no second one.
 func (r *pmRun) failureContext() string {
 	return fmt.Sprintf("seed %d (birth times %t, last ready action first %t):\n  %s",

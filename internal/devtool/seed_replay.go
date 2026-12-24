@@ -16,7 +16,7 @@ const (
 )
 
 // A seeded model test of internal/sync whose seed fails logs one line: the
-// prefix and the command that reruns that seed (logSeedReplayOnFailure),
+// prefix and the command that reruns that seed (LogSeedReplayOnFailure),
 //
 //	seed-replay: ONEDRIVE_GO_MODEL_SEED=7 go test -race -run '^TestModel_CrashAtSeededPointsRecovers$' ./internal/sync
 //

@@ -25,7 +25,7 @@ type inflightParent struct {
 	ParentDriveID driveid.ID // drive containing this item's parent
 	IsRoot        bool
 	IsVault       bool // true for Personal Vault folder
-	IsPackage     bool // true for packages (OneNote) and bundles (albums), which sync never manages
+	IsPackage     bool // true for OneNote packages and bundles (albums), which sync never manages
 
 	// HasUnmaterializableName marks a folder whose Graph name cannot be one
 	// local path segment (see unmaterializableRemoteNameReason). Its children
@@ -90,7 +90,7 @@ type itemConverter struct {
 	window windowLog
 
 	// windowFolders are the window's folders that had a stored path before
-	// it, for folderMovedInWindow, and windowFoldersOf the size of the
+	// it, for folderInWindowAbove, and windowFoldersOf the size of the
 	// inflight map they were read from: a window only ever gains items.
 	windowFolders   []storedFolder
 	windowFoldersOf int

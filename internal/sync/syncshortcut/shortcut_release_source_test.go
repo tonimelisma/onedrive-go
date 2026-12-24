@@ -27,9 +27,9 @@ type treeRemovalCall struct {
 // Validates: R-2.4.8, R-6.4.9
 //
 // No product code removes a user's tree but by the verified local delete, one
-// entry at a time. The sync tree's unchecked tree walks are gone
-// (RemoveTreeNoFollow) or called only where everything removed was found
-// disposable all the way down first: RemoveAll, from the junk removal of the
+// entry at a time. The sync tree's one unchecked tree walk, RemoveAll, is
+// called only where everything removed was found disposable all the way down
+// first, from the junk removal of the
 // ordinary folder delete. A removed shared folder's release goes through the
 // executor's local delete, and the parent removes its alias root only as an
 // empty directory.
@@ -83,8 +83,7 @@ func treeRemovalCallsIn(path, rel string) ([]treeRemovalCall, error) {
 				return true
 			}
 			receiver := renderGoExpr(fset, selector.X)
-			removesTree := selector.Sel.Name == "RemoveTreeNoFollow" ||
-				(selector.Sel.Name == "RemoveAll" && strings.HasSuffix(receiver, "syncTree"))
+			removesTree := selector.Sel.Name == "RemoveAll" && strings.HasSuffix(receiver, "syncTree")
 			if removesTree {
 				found = append(found, treeRemovalCall{
 					file:     rel,

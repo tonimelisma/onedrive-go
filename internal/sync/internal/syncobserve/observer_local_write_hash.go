@@ -16,7 +16,7 @@ import (
 // handleWrite processes a Write event by scheduling a deferred hash after a
 // cooldown period (write coalescing). Rapid saves (IDE auto-save) trigger
 // multiple Write events per file; coalescing ensures only one hash + emit per
-// quiescence window. Emission is routed through the hashRequests channel →
+// quiescence window. Emission is routed through the HashRequests channel →
 // HashAndEmit (which has the watchLoop's ctx).
 //
 // Stale baseline interaction: handleWrite reads the live baseline

@@ -554,7 +554,7 @@ func TestQueryReconciliationState_MovePairingRequiresTheSourceToBeVacated(t *tes
 // Validates: R-2.17.1
 //
 // Move pairing compares birth times whenever both sides know one
-// (sqlSameLocalEntry): the same (device, inode) with another birth time is a
+// (sqlSameLocalEntryL): the same (device, inode) with another birth time is a
 // reused inode, a delete plus a create, for a folder and for a file whose
 // content corroborates the pairing. A side without a birth time pairs on
 // (device, inode) as before.

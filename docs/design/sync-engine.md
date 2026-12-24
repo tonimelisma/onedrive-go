@@ -1337,8 +1337,8 @@ shortcut-observation transitions, alias delete/rename, historical projection mov
 ambiguous-rename, cleanup-blocked, waiting-replacement, duplicate-target, and
 local-root-unavailable state transitions from stored shortcut-root records plus
 observed value outcomes. Local shortcut lifecycle planning uses explicit
-observation values and local actions (`noop`, `keepRecord`, `dropRecord`,
-`materializeRoot`, `mutateAlias`, and `moveProjection`) so the shell performs
+observation values and local actions (`noop`, `keepRecord`,
+`materializeRoot`, `renameAlias`, `deleteAlias`, and `moveProjection`) so the shell performs
 Graph, filesystem, and SQLite effects only, then feeds those outcomes back
 through the same transition table.
 
