@@ -336,7 +336,7 @@ It owns:
   path segment (`.`, `..`, `/`, NUL, invalid UTF-8): the item and its
   descendants are skipped with a warning, never folded into another path
   (`TestFullDelta_RejectsUnmaterializableRemoteNames`). Names are otherwise
-  opaque: the Graph client no longer URL-decodes them
+  opaque: the Graph client never URL-decodes them
 - mount-root path materialization relative to the engine's configured root
 
 Observation emits current truth for the mount root only. It does not carry a

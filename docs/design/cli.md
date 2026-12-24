@@ -153,7 +153,7 @@ created and knows nothing about. That is not retention; doing it quietly, on a
 best-effort path that ignores its own errors, would make it worse. Nothing else in the product deletes outside
 what it owns, and a log directory is not owned merely by being written to.
 
-Retention no longer ignores its own errors. `logfile.RemoveExpired` runs
+Retention reports its own errors. `logfile.RemoveExpired` runs
 before `logfile.Open` (an expired current log is removed and the open starts
 it afresh), goes on past every failure, and returns each listing, age check
 and removal it could not do, joined; a folder that does not exist yet has
@@ -161,7 +161,7 @@ nothing to remove. It returns them rather than logging them because it runs
 before the logger exists, and they are not the open's failures, because the
 log works without retention. The CLI logs them once at Warn ("could not
 remove expired log files") through the logger it has just built, so a log
-that cannot be removed no longer grows unseen
+that cannot be removed never grows unseen
 (`TestRemoveExpired_ReportsWhatItCannotListOrRemove`,
 `TestRemoveExpiredEntries_ReportsAnEntryItCannotStat`,
 `TestBuildLoggerDualWithStatusWriter_ReportsAnExpiredLogItCannotRemoveOnce`).
@@ -174,10 +174,9 @@ constructor treated a hand-edited name as a programmer error: an empty account,
 or one containing a colon, panicked `status` and the auth health check with a
 stack trace instead of reporting a problem.
 
-Token fallback now constructs the canonical ID through the checked constructor
+Token fallback constructs the canonical ID through the checked constructor
 and degrades to the zero value, which every caller already treats as "no login
-for this account" -- `DriveTokenPath` returns an empty path and
-`ResolveAccountNames` returns empty names. The degraded answer is the correct
+for this account": `DriveTokenPath` returns an empty path. The degraded answer is the correct
 one: a name that cannot form a canonical ID cannot have a token on disk.
 
 ## Signal Handling
@@ -329,10 +328,10 @@ error):
 - A helper goroutine of the command has no error result, so it cancels the
   command's context with the panic as the cause: the signal handler
   (`shutdownContext`'s context), the systemd watchdog keepalive (the watch's
-  own context in `runSyncDaemonWithFactory`) and the performance logger (the
+  own context in `runSyncDaemon`) and the performance logger (the
   context `perf.NewSession` returned). `withCommandPanic` makes the cause the
   command's error, in place of the cancellation it caused or the nil of a
-  command that finished regardless, and `runSyncDaemonWithFactory` does the
+  command that finished regardless, and `runSyncDaemon` does the
   same for its own context, which main cannot see: a watch that drained on
   that cancellation returns the panic, and one that also failed on its way
   out returns both, so the watch logs it and sets its failure `STATUS=`.
@@ -387,7 +386,7 @@ outside systemd, so callers do not branch.
 
 `runSyncWatch` opens the notifier (through the `notifyGetenv` seam, `os.Getenv`
 in production) and closes it; an unusable socket logs one warning and sync
-continues. `runSyncDaemonWithFactory` hands `syncNotifier.lifecycle` to
+continues. `runSyncDaemon` hands `syncNotifier.lifecycle` to
 `multisync.OrchestratorConfig.WatchLifecycle`, which the watch loop calls on
 its own goroutine:
 
@@ -410,7 +409,7 @@ its own goroutine:
 
 A watch that ends with an error sets a final `STATUS=` ("Sign-in required: run
 'onedrive-go login'", "Invalid config: ...", "Failed: ..."). When the unit sets
-`WatchdogSec=`, a goroutine owned by `runSyncDaemonWithFactory` sends
+`WatchdogSec=`, a goroutine owned by `runSyncDaemon` sends
 `WATCHDOG=1` at half the timeout until the watch returns, but only while
 `multisync`'s `LoopAlive` reports that the watch loop is making progress
 (R-6.6.36). A loop silent past its limit gets no keepalive and one Error line
@@ -701,7 +700,7 @@ change landed; the folders' item IDs are only in `--verbose`'s details
 is read through its parent folder's listing (R-6.7.38), so a command that
 does not find it names the path once with the `ls` of its folder, as any
 missing path does (`TestCommandErrorText_ANameAPathCannotCarryIsOneSentence`).
-`graph.ErrNameNotPathAddressable` no longer reaches a command: every path
+`graph.ErrNameNotPathAddressable` never reaches a command: every path
 read that could refuse a name is preceded by `graph.NameIsPathAddressable`
 (`driveops` walks such a path by name instead), and every read of one name
 under its parent lists the parent on that refusal (`FindExistingChild`, the
@@ -843,7 +842,7 @@ folder forms of `get` and `put` print one generic document type,
 `folderTransferJSONOutput`, with one `withEmptyLists`; its two golden files
 pin both documents byte for byte (`TestGetFolderJSONOutput_Golden`,
 `TestPutFolderJSONOutput_Golden`). A `put` to a drive path prints a remote
-path in one form, `putPrintedPath`: the cleaned path (`CleanRemotePath`, which
+path in one form, `printedRemotePath`: the cleaned path (`CleanRemotePath`, which
 drops the slashes at its ends and the empty names between doubled ones, so
 `a//b` prints as `/a/b`) with one leading slash (`/Backup/a.txt`), whatever
 form it was typed in (`Backup`, `/Backup/`), for a single file and for each

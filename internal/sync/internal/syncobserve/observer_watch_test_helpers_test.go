@@ -218,7 +218,7 @@ func patchRowPaths(patches []LocalObservation) []string {
 	return paths
 }
 
-// startMockWatch runs obs.Watch on dir in the background (runInBackground)
+// startMockWatch runs obs.Watch on dir in the background (synctest.RunInBackground)
 // and returns once the mock watcher has its first directory.
 func startMockWatch(
 	t *testing.T,

@@ -1435,7 +1435,7 @@ func noopSleep(_ context.Context, _ time.Duration) error {
 // startTestRemoteBatchDrain plays the watch runtime for a remote observer's
 // batches: it forwards each batch's changes, applies the batch with apply
 // (nil applies nothing) and acknowledges it. It runs in the background until
-// ctx ends (runInBackground), and its changes channel closes then.
+// ctx ends (synctest.RunInBackground), and its changes channel closes then.
 func startTestRemoteBatchDrain(
 	t *testing.T,
 	ctx context.Context,

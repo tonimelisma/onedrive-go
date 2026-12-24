@@ -17,7 +17,7 @@ func quietWatchOptions() WatchOptions {
 }
 
 // runWatchInBackground runs eng.RunWatch in mode with opts in the background
-// (runInBackground).
+// (synctest.RunInBackground).
 func runWatchInBackground(t *testing.T, eng *testEngine, mode syncdomain.SyncMode, opts WatchOptions) (context.CancelFunc, <-chan error) {
 	t.Helper()
 

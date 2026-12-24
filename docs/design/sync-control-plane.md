@@ -156,8 +156,7 @@ child work commands through the normal engine path.
 
 Runtime mount values do not carry parent-owned protected child paths or
 protected roots; parent engines rebuild those from their own `shortcut_roots`.
-`mountSpec` no longer carries `ResolvedDrive`, and `OrchestratorConfig` no
-longer accepts resolved-drive values. Configured drives are compiled at the CLI
+Neither `mountSpec` nor `OrchestratorConfig` holds a resolved drive. Configured drives are compiled at the CLI
 edge into `StandaloneMountConfig`, and sync session construction consumes those
 facts through `driveops.MountSessionConfig`. `internal/multisync` derives
 `sync.EngineMountConfig` from the runtime mount value. For shortcut children it
@@ -1007,7 +1006,7 @@ loop that stops beating.
   engines (`CLIContext.syncSessionRuntime`): `runSyncCommand` builds it
   before the probe, with the logger the engines log through (timestamped for
   a watch on a terminal, `syncRuntimeLogger`), and `runSyncOnce` and
-  `runSyncDaemonWithFactory` reuse it, so one process keeps one token source
+  `runSyncDaemon` reuse it, so one process keeps one token source
   per sign-in file (`TestRunSync_ProbeAndEngineShareOneSessionRuntime`,
   `TestSyncSessionRuntime_ReusesTheCommandsRuntime`).
 - Reload updates config through one `config.Holder` and uses the CLI-supplied
