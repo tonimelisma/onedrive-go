@@ -1,6 +1,6 @@
 # Sync Store
 
-GOVERNS: internal/cli/status.go, internal/cli/status_snapshot.go, internal/sync/syncstore/store_remote_twins.go, internal/sync/syncstore/store_step_share.go, internal/sync/syncstore/store_held_deletes.go, internal/sync/syncstore/store_items.go, internal/sync/syncstore/store_look.go, internal/sync/syncstore/store_remote_tree.go, internal/sync/syncstore/store_step.go, internal/sync/syncstore/store_delete_ledger.go, internal/sync/syncstore/store_local_hash_cache.go, internal/sync/syncstore/block_scope_rows.go, internal/sync/syncstore/blocked_retry_projection.go, internal/sync/syncstore/condition_projection.go, internal/sync/syncstore/observation_reconcile_policy.go, internal/sync/syncstore/schema.go, internal/sync/syncstore/store.go, internal/sync/syncstore/store_compatibility.go, internal/sync/syncstore/store_inspect.go, internal/sync/syncstore/store_local_state.go, internal/sync/syncstore/store_observation_issues.go, internal/sync/syncstore/store_observation_state.go, internal/sync/syncstore/store_read_remote_state.go, internal/sync/syncstore/store_reset.go, internal/sync/syncstore/store_retry_work.go, internal/sync/syncstore/store_scope_admin.go, internal/sync/syncstore/store_scratch.go, internal/sync/syncstore/store_sql_encoding.go, internal/sync/syncstore/store_write_baseline.go, internal/sync/syncstore/store_read_baseline.go, internal/sync/syncstore/baseline_cache.go, internal/sync/syncstore/store_write_block_scopes.go, internal/sync/syncstore/store_write_observation.go, internal/sync/syncstore/tx.go, internal/sync/syncstore/store_sync_root.go, internal/sync/syncstore/store_test_seams.go, internal/sync/syncstore/doc.go
+GOVERNS: internal/cli/status.go, internal/cli/status_snapshot.go, internal/sync/syncstore/store_step_share.go, internal/sync/syncstore/store_held_deletes.go, internal/sync/syncstore/store_items.go, internal/sync/syncstore/store_look.go, internal/sync/syncstore/store_remote_tree.go, internal/sync/syncstore/store_step.go, internal/sync/syncstore/store_delete_ledger.go, internal/sync/syncstore/store_local_hash_cache.go, internal/sync/syncstore/block_scope_rows.go, internal/sync/syncstore/blocked_retry_projection.go, internal/sync/syncstore/condition_projection.go, internal/sync/syncstore/observation_reconcile_policy.go, internal/sync/syncstore/schema.go, internal/sync/syncstore/store.go, internal/sync/syncstore/store_compatibility.go, internal/sync/syncstore/store_inspect.go, internal/sync/syncstore/store_local_state.go, internal/sync/syncstore/store_observation_issues.go, internal/sync/syncstore/store_observation_state.go, internal/sync/syncstore/store_read_remote_state.go, internal/sync/syncstore/store_reset.go, internal/sync/syncstore/store_retry_work.go, internal/sync/syncstore/store_scope_admin.go, internal/sync/syncstore/store_scratch.go, internal/sync/syncstore/store_sql_encoding.go, internal/sync/syncstore/store_write_baseline.go, internal/sync/syncstore/store_read_baseline.go, internal/sync/syncstore/baseline_cache.go, internal/sync/syncstore/store_write_block_scopes.go, internal/sync/syncstore/store_write_observation.go, internal/sync/syncstore/tx.go, internal/sync/syncstore/store_sync_root.go, internal/sync/syncstore/store_test_seams.go, internal/sync/syncstore/doc.go
 
 Implements: R-6.2.18, R-2.5, R-2.5.7, R-2.5.8, R-2.5.9, R-2.8.8, R-2.8.17, R-2.12.7, R-2.10.33, R-2.10.48, R-2.10.50, R-2.10.49, R-2.15.1, R-6.5.1, R-6.5.2
 
@@ -582,10 +582,8 @@ the path, with nothing lost.
 
 OneDrive keeps some canonically equivalent siblings as distinct items (live
 probe L-33: U+FB2A next to U+05E9 U+05C1, U+1F71 next to U+03AC), and stored
-names are NFC, so two rows of `remote_tree` can have one name in one folder. The
-`remote_state` view gives the path to the one sync knows, else to the first
-seen, and every other a path below it, `P/:twin:<itemID>` (':' cannot occur in a
-stored name), with what is in it (`store_remote_twins.go`). Each commit that
+names are NFC, so two rows of `remote_tree` can have one name in one folder. They
+stay two items at one path, each with what is in it (`remoteTwin`). Each commit that
 placed a twin, or that finds an issue of the kind, makes the
 `remote_name_twin` issues those of the tree; the issue makes OneDrive's truth
 unavailable for P and everything below it, so neither twin syncs and nothing
@@ -613,7 +611,7 @@ a folder's deletion before the move of what was in it. `applyObservationToTreeTx
 An item of the window that ends as a twin of one the window says nothing about
 means that the other is gone unreported (it went into a folder never synced here
 that was then deleted): it waits as a twin until the full check this brings
-forward (`windowMissesADeleteTx`, R-2.17.2,
+forward (`windowMissesADelete`, R-2.17.2,
 `TestCommitObservationWindow_MissesADeleteWhenAnItemIsAtAnUnreportedOnesPath`,
 `TestRunOnce_AFileSwappedIntoADeletedFolderDoesNotStopTheDrive`). It is not
 deleted as stale: a genuine canonically equivalent twin is exactly such a row,

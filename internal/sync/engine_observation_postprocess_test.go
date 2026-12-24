@@ -102,10 +102,10 @@ func TestHandleRemoteObservationBatch_PrimaryWatchCommitsObservedRowsAndCursor(t
 	err := rt.handleRemoteObservationBatch(ctx, &batch)
 	require.NoError(t, err)
 
-	remoteRow, found, err := eng.baseline.GetRemoteStateByPath(ctx, "primary-watch.txt", eng.driveID)
+	remoteRow, found, err := eng.baseline.GetRemoteStateByID(ctx, eng.driveID, "item-primary")
 	require.NoError(t, err)
 	require.True(t, found)
-	assert.Equal(t, "item-primary", remoteRow.ItemID)
+	assert.Equal(t, "primary-watch.txt", remoteRow.Path)
 	assert.Equal(t, "cursor-primary", syncstoretest.ReadObservationCursorForTest(t, eng.baseline, ctx, eng.driveID.String()))
 }
 
@@ -129,10 +129,10 @@ func TestHandleRemoteObservationBatch_FilteredPrimaryWatchDoesNotMarkDirty(t *te
 	err := rt.handleRemoteObservationBatch(ctx, &batch)
 	require.NoError(t, err)
 
-	remoteRow, found, err := eng.baseline.GetRemoteStateByPath(ctx, "hidden/remote.txt", eng.driveID)
+	remoteRow, found, err := eng.baseline.GetRemoteStateByID(ctx, eng.driveID, "item-hidden")
 	require.NoError(t, err)
 	require.True(t, found)
-	assert.Equal(t, "item-hidden", remoteRow.ItemID)
+	assert.Equal(t, "hidden/remote.txt", remoteRow.Path)
 	assert.Equal(t, "cursor-hidden", syncstoretest.ReadObservationCursorForTest(t, eng.baseline, ctx, eng.driveID.String()))
 	assert.Nil(t, rt.resources.dirtyBuf.FlushImmediate())
 }
@@ -216,10 +216,10 @@ func TestHandleRemoteObservationBatch_MountRootWatchCommitsObservedRowsAndPendin
 	err := rt.handleRemoteObservationBatch(ctx, &batch)
 	require.NoError(t, err)
 
-	remoteRow, found, err := eng.baseline.GetRemoteStateByPath(ctx, "shared-watch.txt", eng.driveID)
+	remoteRow, found, err := eng.baseline.GetRemoteStateByID(ctx, eng.driveID, "item-shared")
 	require.NoError(t, err)
 	require.True(t, found)
-	assert.Equal(t, "item-shared", remoteRow.ItemID)
+	assert.Equal(t, "shared-watch.txt", remoteRow.Path)
 	assert.Equal(t, pendingCursor, syncstoretest.ReadObservationCursorForTest(t, eng.baseline, ctx, eng.driveID.String()))
 }
 

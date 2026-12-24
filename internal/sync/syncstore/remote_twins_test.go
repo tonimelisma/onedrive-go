@@ -34,7 +34,7 @@ func TestCommitObservation_RemoteTwinsInOneBatchDoNotFailTheCommit(t *testing.T)
 		require.NotNil(t, holder)
 		require.NotNil(t, twin)
 		assert.Equal(t, syncfixture.RemoteTwinPath, holder.Path)
-		assert.Equal(t, remoteTwinShadowPath(syncfixture.RemoteTwinPath, order[1]), twin.Path)
+		assert.Equal(t, syncfixture.RemoteTwinPath, twin.Path)
 		assert.Equal(t, []string{syncfixture.RemoteTwinPath}, twinIssuePaths(t, mgr))
 	}
 }
@@ -53,8 +53,8 @@ func TestCommitObservation_RemoteTwinAcrossBatchesKeepsTheBaselinedHolder(t *tes
 		{DriveID: driveID, ItemID: "newcomer", Path: syncfixture.RemoteTwinPath, ItemType: syncdomain.ItemTypeFile, Hash: "h2", Size: 1},
 	}, "t2", driveID))
 
-	assert.Equal(t, syncfixture.RemoteTwinPath, readRemoteStateRow(t, mgr.db, "synced").Path, "the first holder keeps the path")
-	assert.Equal(t, remoteTwinShadowPath(syncfixture.RemoteTwinPath, "newcomer"), readRemoteStateRow(t, mgr.db, "newcomer").Path)
+	assert.Equal(t, syncfixture.RemoteTwinPath, readRemoteStateRow(t, mgr.db, "synced").Path, "the one that was there stays")
+	assert.Equal(t, syncfixture.RemoteTwinPath, readRemoteStateRow(t, mgr.db, "newcomer").Path)
 	assert.Equal(t, []string{syncfixture.RemoteTwinPath}, twinIssuePaths(t, mgr))
 }
 
@@ -73,10 +73,10 @@ func TestCommitObservation_RemoteTwinFolderKeepsItsSubtreeApart(t *testing.T) {
 	}, "t1", driveID))
 
 	assert.Equal(t, folder+"/same.txt", readRemoteStateRow(t, mgr.db, "kid-a").Path)
-	assert.Equal(t, remoteTwinShadowPath(folder, "tonos")+"/same.txt", readRemoteStateRow(t, mgr.db, "kid-b").Path,
-		"the twin's child lives under the twin, not next to the holder's child")
+	assert.Equal(t, folder+"/same.txt", readRemoteStateRow(t, mgr.db, "kid-b").Path)
+	assert.Equal(t, []string{folder}, twinIssuePaths(t, mgr), "the two folders share a name, what is in them does not")
 
-	// Deleting the holder folder promotes the twin with its subtree intact.
+	// Deleting one folder leaves the other with what is in it.
 	require.NoError(t, mgr.CommitObservation(t.Context(), []syncdomain.ObservedItem{
 		{DriveID: driveID, ItemID: "oxia", Path: folder, ItemType: syncdomain.ItemTypeFolder, IsDeleted: true},
 	}, "t2", driveID))

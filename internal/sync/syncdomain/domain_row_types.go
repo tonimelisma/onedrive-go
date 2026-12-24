@@ -52,7 +52,7 @@ type RetryWorkFailure struct {
 type ObservedItem struct {
 	DriveID  driveid.ID
 	ItemID   string
-	ParentID string // places the children of a shadowed remote twin (store_remote_twins.go)
+	ParentID string // the folder it is in
 	Path     string
 	ItemType ItemType
 	Hash     string

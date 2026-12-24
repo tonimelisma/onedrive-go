@@ -2,8 +2,10 @@ package syncstore
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 	slashpath "path"
+	"slices"
 
 	"github.com/tonimelisma/onedrive-go/internal/namekey"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncdecide"
@@ -23,6 +25,18 @@ const (
 			SELECT r.item_id FROM gone JOIN remote_tree r ON r.parent_id = gone.item_id
 		)
 		DELETE FROM remote_tree WHERE item_id IN (SELECT item_id FROM gone)`
+	// sqlListRemoteTwins lists the items OneDrive has two of under one name in
+	// one folder, each beside the one that stands for the name: the one sync
+	// knows, else the first seen. It reads the whole tree, so it runs only when
+	// there is a twin (reconcileTreeTwinIssuesTx).
+	sqlListRemoteTwins = `SELECT s.path, t.item_id, t.holder FROM (
+			SELECT r.item_id, FIRST_VALUE(r.item_id) OVER (
+				PARTITION BY r.parent_id, r.name
+				ORDER BY EXISTS (SELECT 1 FROM items i WHERE i.r_id = r.item_id AND i.r_id <> '') DESC, r.rowid
+			) AS holder
+			FROM remote_tree r
+		) t JOIN remote_state s ON s.item_id = t.item_id
+		WHERE t.holder <> t.item_id`
 	sqlHasTwinIssue  = `SELECT EXISTS (SELECT 1 FROM observation_issues WHERE issue_type = ?)`
 	sqlHasRemoteTwin = `SELECT EXISTS (SELECT 1 FROM remote_tree a JOIN remote_tree b
 		ON b.parent_id = a.parent_id AND b.name = a.name AND b.item_id <> a.item_id WHERE a.item_id = ?)`
@@ -124,29 +138,114 @@ func forgetOnOneDriveTx(ctx context.Context, tx sqlTxRunner, itemID string) erro
 
 // reconcileTreeTwinIssuesTx makes the twin issues those of the tree, and
 // reports whether an item of the window has the name of one the window says
-// nothing about: that one is gone unreported (windowMissesADeleteTx).
+// nothing about: that one is gone unreported (windowMissesADelete).
 // placed are the items that were just put into the tree.
 func (s *SyncStore) reconcileTreeTwinIssuesTx(
 	ctx context.Context, tx sqlTxRunner, placed []string, events []syncdomain.ObservedItem,
 ) (missingDelete bool, err error) {
 	var twins bool
-	if err := tx.QueryRowContext(ctx, sqlHasTwinIssue, string(syncdomain.IssueRemoteNameTwin)).Scan(&twins); err != nil {
+	if err = tx.QueryRowContext(ctx, sqlHasTwinIssue, string(syncdomain.IssueRemoteNameTwin)).Scan(&twins); err != nil {
 		return false, fmt.Errorf("syncstore: looking for remote twins: %w", err)
 	}
 	for _, id := range placed { // nothing else can have made a new one
 		if twins {
 			break
 		}
-		if err := tx.QueryRowContext(ctx, sqlHasRemoteTwin, id).Scan(&twins); err != nil {
+		if err = tx.QueryRowContext(ctx, sqlHasRemoteTwin, id).Scan(&twins); err != nil {
 			return false, fmt.Errorf("syncstore: looking for remote twins: %w", err)
 		}
 	}
 	if !twins {
 		return false, nil
 	}
-	if err := s.reconcileRemoteTwinIssuesTx(ctx, tx); err != nil {
+	list, err := remoteTwinsTx(ctx, tx)
+	if err != nil {
 		return false, err
 	}
 
-	return windowMissesADeleteTx(ctx, tx, events)
+	return windowMissesADelete(list, events), s.reconcileRemoteTwinIssuesTx(ctx, tx, list)
+}
+
+// remoteTwin is an item whose name another item in its folder has too.
+// OneDrive keeps some siblings as distinct items that this client stores under
+// one name, because stored names are NFC and OneDrive does not compose every
+// canonically equivalent spelling: live probe L-33 created U+FB2A next to
+// U+05E9 U+05C1, and U+1F71 next to U+03AC, as two items each. A
+// remote_name_twin issue at their path makes OneDrive's truth unavailable for
+// it and everything below it (domain_truth_status.go), so neither twin syncs.
+// The issue goes when one of the two is deleted, moved or renamed.
+type remoteTwin struct {
+	path   string
+	itemID string
+	holder string // the item that stands for the name
+}
+
+func remoteTwinsTx(ctx context.Context, tx sqlTxRunner) ([]remoteTwin, error) {
+	twins, err := collectRows(ctx, tx, sqlListRemoteTwins, nil, func(rows *sql.Rows) (twin remoteTwin, err error) {
+		if err = rows.Scan(&twin.path, &twin.itemID, &twin.holder); err != nil {
+			err = fmt.Errorf("syncstore: reading a remote twin: %w", err)
+		}
+
+		return twin, err
+	})
+	if err != nil {
+		return nil, fmt.Errorf("syncstore: listing remote twins: %w", err)
+	}
+
+	return twins, nil
+}
+
+// windowMissesADelete reports whether an item of the window has the name of
+// one the window says nothing about. OneDrive holds one item of a name in a
+// folder, so that one is gone, unless OneDrive tells apart two spellings this
+// computer stores as one. It went into a folder never synced here that was
+// then deleted: the folder's tombstone means nothing to this client, and delta
+// never reports what the folder held.
+func windowMissesADelete(twins []remoteTwin, events []syncdomain.ObservedItem) bool {
+	reported := make(map[string]struct{}, len(events))
+	for i := range events {
+		reported[events[i].ItemID] = struct{}{}
+	}
+
+	return slices.ContainsFunc(twins, func(twin remoteTwin) bool {
+		_, twinInWindow := reported[twin.itemID]
+		_, holderInWindow := reported[twin.holder]
+
+		return twinInWindow && !holderInWindow
+	})
+}
+
+// reconcileRemoteTwinIssuesTx makes the remote_name_twin issues exactly the
+// paths two items have.
+func (s *SyncStore) reconcileRemoteTwinIssuesTx(ctx context.Context, tx sqlTxRunner, twins []remoteTwin) error {
+	held, err := collectRows(ctx, tx,
+		`SELECT path FROM observation_issues WHERE issue_type = ?`, []any{string(syncdomain.IssueRemoteNameTwin)}, scanOne[string])
+	if err != nil {
+		return fmt.Errorf("syncstore: listing remote twin issues: %w", err)
+	}
+	shared := make([]string, 0, len(twins))
+	for _, twin := range twins {
+		shared = append(shared, twin.path)
+	}
+	slices.Sort(shared)
+	shared = slices.Compact(shared)
+
+	var stale []managedObservationIssueKey
+	for _, path := range held {
+		if !slices.Contains(shared, path) {
+			stale = append(stale, managedObservationIssueKey{path: path, issueType: syncdomain.IssueRemoteNameTwin})
+		}
+	}
+	if err := deleteObservationIssuesTx(ctx, tx, stale); err != nil {
+		return err
+	}
+
+	var found []syncdomain.ObservationIssue
+	for _, path := range shared {
+		if !slices.Contains(held, path) {
+			found = append(found, syncdomain.ObservationIssue{Path: path, IssueType: syncdomain.IssueRemoteNameTwin})
+		}
+	}
+
+	return s.upsertObservationIssuesTx(ctx, tx, found)
 }

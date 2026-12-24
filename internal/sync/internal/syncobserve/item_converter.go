@@ -1064,8 +1064,7 @@ func (c *itemConverter) storedFolderPath(itemID string) (string, bool) {
 		return "", false
 	}
 	if c.RemotePathByID != nil {
-		// ':' is in no OneDrive name: such a path is a twin's shadow.
-		if stored, found := c.RemotePathByID(itemID); found && stored != "" && !strings.Contains(stored, ":") {
+		if stored, found := c.RemotePathByID(itemID); found && stored != "" {
 			return stored, true
 		}
 	}

@@ -46,11 +46,11 @@ func TestSyncStore_ListRemoteStateAndRejectMismatchedDriveLookup(t *testing.T) {
 	}
 	assert.ElementsMatch(t, []string{"docs", "docs/a.txt", "docs/b.txt"}, paths)
 
-	row, found, err := store.GetRemoteStateByPath(ctx, "docs/a.txt", driveID)
+	row, found, err := store.GetRemoteStateByID(ctx, driveID, "item-a")
 	require.NoError(t, err)
 	require.True(t, found)
 	require.NotNil(t, row)
-	assert.Equal(t, "item-a", row.ItemID)
+	assert.Equal(t, "docs/a.txt", row.Path)
 }
 
 // Validates: R-2.2
@@ -95,7 +95,7 @@ func TestSyncStore_ListRemoteState_PreservesPerRowDriveOwnership(t *testing.T) {
 }
 
 // Validates: R-2.2
-func TestSyncStore_GetRemoteStateByPath_RejectsMismatchedDriveWhenStateAlreadyConfigured(t *testing.T) {
+func TestSyncStore_GetRemoteStateByID_RejectsMismatchedDriveWhenStateAlreadyConfigured(t *testing.T) {
 	t.Parallel()
 
 	store := newTestStore(t)
@@ -113,7 +113,7 @@ func TestSyncStore_GetRemoteStateByPath_RejectsMismatchedDriveWhenStateAlreadyCo
 		Hash:     "hash-a",
 	}}, "delta-token", contentDriveID))
 
-	row, found, err := store.GetRemoteStateByPath(ctx, "docs/a.txt", attemptedDriveID)
+	row, found, err := store.GetRemoteStateByID(ctx, attemptedDriveID, "item-a")
 	require.Error(t, err)
 	assert.Nil(t, row)
 	assert.False(t, found)
@@ -152,7 +152,7 @@ func TestSyncStore_CommitObservation_UpdatesPerRowDriveOwnershipWithoutOtherMeta
 		ETag:     "etag-shared",
 	}}, "delta-2", contentDriveID))
 
-	row, found, err := store.GetRemoteStateByPath(ctx, "Shared/shared.txt", contentDriveID)
+	row, found, err := store.GetRemoteStateByID(ctx, contentDriveID, "item-shared")
 	require.NoError(t, err)
 	require.True(t, found)
 	require.NotNil(t, row)

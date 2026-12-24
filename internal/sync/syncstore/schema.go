@@ -202,18 +202,11 @@ CREATE VIEW baseline AS
     WHERE i.r_id <> '' AND i.l_presence <> 0 AND i.r_presence <> 0 AND (i.l_presence = 1 OR i.r_presence = 1);
 
 CREATE VIEW remote_state AS
-    WITH RECURSIVE ranked AS (
-        SELECT r.*, ROW_NUMBER() OVER (
-            PARTITION BY parent_id, name
-            ORDER BY EXISTS (SELECT 1 FROM items i WHERE i.r_id = r.item_id AND i.r_id <> '') DESC, r.rowid
-        ) AS place
-        FROM remote_tree r
-    ), placed(item_id, path) AS (
+    WITH RECURSIVE placed(item_id, path) AS (
         SELECT '', ''
         UNION ALL
-        SELECT r.item_id, CASE p.path WHEN '' THEN '' ELSE p.path || '/' END || r.name ||
-            CASE r.place WHEN 1 THEN '' ELSE '/:twin:' || r.item_id END
-        FROM placed p JOIN ranked r ON r.parent_id = p.item_id
+        SELECT r.item_id, CASE p.path WHEN '' THEN '' ELSE p.path || '/' END || r.name
+        FROM placed p JOIN remote_tree r ON r.parent_id = p.item_id
     )
     SELECT r.drive_id AS drive_id, r.item_id AS item_id, p.path AS path, r.item_type AS item_type,
         r.hash AS hash, r.size AS size, r.mtime AS mtime, r.etag AS etag

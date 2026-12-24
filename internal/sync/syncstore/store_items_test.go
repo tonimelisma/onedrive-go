@@ -524,7 +524,7 @@ func TestStoreItems_WhatSyncLeavesAloneKeepsItsName(t *testing.T) {
 	assert.Equal(t, []string{"f", "g", "shared"}, alone(&look[syncdecide.Here]))
 	assert.Equal(t, []string{"f", "shared", "twin", "twin"}, alone(&look[syncdecide.OneDrive]))
 	assert.Zero(t, d.syncOnce(o), "nothing is made or deleted")
-	assert.Equal(t, []string{"dir", "dir/f", "dir/g", "twin", "twin/:twin:t2"}, d.pathsThere())
+	assert.Equal(t, []string{"dir", "dir/f", "dir/g", "twin", "twin"}, d.pathsThere())
 }
 
 // Validates: R-2.15.3, R-2.17.2

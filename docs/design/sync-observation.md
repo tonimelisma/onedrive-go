@@ -157,7 +157,7 @@ Important properties:
   refresh, unless a new item takes its path: a window that puts an item at the
   path another one is recorded at, and says nothing of that one, makes the full
   refresh due as soon. The store decides it, from the window it just applied
-  (`CommitObservationWindow`, `windowMissesADeleteTx`): it owns the rule that
+  (`CommitObservationWindow`, `windowMissesADelete`): it owns the rule that
   keeps the new item aside, and its record holds items never synced here too.
   Until that refresh the two read as remote twins and the new item does not sync
   (`TestRunOnce_ItemMovedIntoRemotelyDeletedFolderIsDeletedLocally`,

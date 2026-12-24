@@ -2,7 +2,6 @@
 //
 // Contents:
 //   - ListRemoteState:                current remote mirror rows
-//   - GetRemoteStateByPath:           point lookup by path
 //   - GetRemoteStateByID:             point lookup by item ID
 //   - queryRemoteStateRowsWithRunner: shared multi-row remote_state scanner
 //   - scanRemoteStateRowWithQuerier:  shared single-row remote_state scanner
@@ -22,10 +21,6 @@ import (
 const (
 	sqlSelectRemoteStateCols = `drive_id, item_id, path, item_type,
 		hash, size, mtime, etag`
-	sqlGetRemoteStateByPath = `SELECT ` + sqlSelectRemoteStateCols + `
-		FROM remote_state
-		WHERE path = ?`
-
 	sqlGetRemoteStateByID = `SELECT ` + sqlSelectRemoteStateCols + `
 		FROM remote_state
 		WHERE item_id = ?`
@@ -73,16 +68,15 @@ func queryRemoteStateRowsWithRunner(
 	return result, nil
 }
 
-func (s *SyncStore) getRemoteStateRow(
+// GetRemoteStateByID looks up the exact remote_state row for an item ID.
+func (s *SyncStore) GetRemoteStateByID(
 	ctx context.Context,
 	driveID driveid.ID,
-	query string,
-	arg string,
-	contextLabel string,
+	itemID string,
 ) (*syncdomain.RemoteStateRow, bool, error) {
 	contentDriveID, err := s.contentDriveIDForRead(ctx, driveID)
 	if err != nil {
-		return nil, false, fmt.Errorf("syncstore: reading content drive for %s: %w", contextLabel, err)
+		return nil, false, fmt.Errorf("syncstore: reading content drive for GetRemoteStateByID: %w", err)
 	}
 	if matchErr := ensureMatchingContentDriveID(driveID, contentDriveID); matchErr != nil {
 		return nil, false, matchErr
@@ -91,35 +85,17 @@ func (s *SyncStore) getRemoteStateRow(
 	row, err := scanRemoteStateRowWithQuerier(
 		contentDriveID,
 		func(dest ...any) error {
-			return s.db.QueryRowContext(ctx, query, arg).Scan(dest...)
+			return s.db.QueryRowContext(ctx, sqlGetRemoteStateByID, itemID).Scan(dest...)
 		},
 	)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, false, nil
 		}
-		return nil, false, fmt.Errorf("syncstore: %s %s: %w", contextLabel, arg, err)
+		return nil, false, fmt.Errorf("syncstore: GetRemoteStateByID %s: %w", itemID, err)
 	}
 
 	return row, true, nil
-}
-
-// GetRemoteStateByPath looks up the current remote_state row for a path.
-func (s *SyncStore) GetRemoteStateByPath(
-	ctx context.Context,
-	path string,
-	driveID driveid.ID,
-) (*syncdomain.RemoteStateRow, bool, error) {
-	return s.getRemoteStateRow(ctx, driveID, sqlGetRemoteStateByPath, path, "GetRemoteStateByPath")
-}
-
-// GetRemoteStateByID looks up the exact remote_state row for an item ID.
-func (s *SyncStore) GetRemoteStateByID(
-	ctx context.Context,
-	driveID driveid.ID,
-	itemID string,
-) (*syncdomain.RemoteStateRow, bool, error) {
-	return s.getRemoteStateRow(ctx, driveID, sqlGetRemoteStateByID, itemID, "GetRemoteStateByID")
 }
 
 func scanRemoteStateRowWithQuerier(

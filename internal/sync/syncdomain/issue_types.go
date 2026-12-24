@@ -58,7 +58,7 @@ const (
 	IssueLocalWriteDenied   IssueType = "local_permission_denied"
 	IssueCaseCollision      IssueType = "case_collision"
 	// IssueRemoteNameTwin marks a path where OneDrive keeps two or more
-	// items that this computer stores under one name (store_remote_twins.go).
+	// items that this computer stores under one name (store_remote_tree.go).
 	IssueRemoteNameTwin       IssueType = "remote_name_twin"
 	IssueDiskFull             IssueType = "disk_full"
 	IssueServiceOutage        IssueType = "service_outage"

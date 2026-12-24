@@ -33,7 +33,7 @@ func (s *SyncStore) CommitObservation(ctx context.Context, events []syncdomain.O
 
 // CommitObservationWindow is CommitObservation for a caller that schedules
 // full checks. missingDelete reports that the window has an item at the path
-// of another one it says nothing about (windowMissesADeleteTx).
+// of another one it says nothing about (windowMissesADelete).
 func (s *SyncStore) CommitObservationWindow(
 	ctx context.Context,
 	events []syncdomain.ObservedItem,
@@ -166,8 +166,8 @@ func parentsFirst(window []*syncdomain.ObservedItem) []*syncdomain.ObservedItem 
 }
 
 // ForgetRemoteItem removes itemID, and its subtree when it is a folder, from
-// remote_state after a live read proved it gone. A twin that waited for its
-// path takes it, as after a delete OneDrive reported.
+// remote_state after a live read proved it gone. A twin of
+// it then has the name to itself, as after a delete OneDrive reported.
 func (s *SyncStore) ForgetRemoteItem(ctx context.Context, itemID string) (err error) {
 	tx, err := beginPerfTx(ctx, s.db)
 	if err != nil {
@@ -189,10 +189,14 @@ func (s *SyncStore) ForgetRemoteItem(ctx context.Context, itemID string) (err er
 	case scanErr != nil:
 		return fmt.Errorf("syncstore: reading remote_state for %s: %w", itemID, scanErr)
 	}
-	if _, err := tx.ExecContext(ctx, sqlDeleteRemoteSubtree, itemID); err != nil {
+	if _, err = tx.ExecContext(ctx, sqlDeleteRemoteSubtree, itemID); err != nil {
 		return fmt.Errorf("syncstore: forgetting remote item %s: %w", itemID, err)
 	}
-	if err := s.reconcileRemoteTwinIssuesTx(ctx, tx); err != nil {
+	twins, err := remoteTwinsTx(ctx, tx)
+	if err != nil {
+		return err
+	}
+	if err := s.reconcileRemoteTwinIssuesTx(ctx, tx, twins); err != nil {
 		return err
 	}
 

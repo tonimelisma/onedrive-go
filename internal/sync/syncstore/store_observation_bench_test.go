@@ -118,6 +118,6 @@ func TestPrefixBounds_HoldExactlyThePathsBelowThePrefix(t *testing.T) {
 	for p, below := range map[string]bool{"a/": true, "a/b": true, "a/\U0010FFFF": true, "a": false, "a0": false, "a.b": false, "b/": false, "a//": true} {
 		assert.Equal(t, below, p >= lo && p < hi, p)
 	}
-	_, hi = prefixBounds("p/:twin:")
-	assert.Equal(t, "p/:twin;", hi)
+	_, hi = prefixBounds("p/q:")
+	assert.Equal(t, "p/q;", hi)
 }

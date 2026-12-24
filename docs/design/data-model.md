@@ -111,7 +111,7 @@ filter that is taken away shows what OneDrive had without a new listing
 (R-2.4.2).
 
 `remote_state` is a view over it, by path. Two items OneDrive has at one name
-both appear; the second gets a path no file can have (R-2.12.6).
+both appear, at the same path (R-2.12.6).
 
 ## `local_state`
 
