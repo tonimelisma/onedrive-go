@@ -133,7 +133,10 @@ out.
    How long a begun step ran is not known when its result was lost, so it is
    asked about whatever the listing's date, and what the answer shows counts as
    written when it was seen
-   (`TestRecognize_AListingFromTheMiddleOfAStepIsNoEvidence`).
+   (`TestRecognize_AListingFromTheMiddleOfAStepIsNoEvidence`). When the file a
+   begun make names is gone, its name is asked about: a later try can have made
+   another one and never have heard of it
+   (`TestSteps_AFileMadeTwiceAndNeverHeardOfIsSyncsOwn`).
    A listing can also show what OneDrive has lost since. That matters where a
    file here meets another item on OneDrive under its name: taken for one file,
    it would be deleted here at the next look. So a file here that changed after

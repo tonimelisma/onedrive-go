@@ -374,3 +374,45 @@ func TestSteps_AnEmptyListingDeletesNothing(t *testing.T) {
 		a.requireBoth(map[string]string{"a": "A"})
 	}
 }
+
+// Validates: R-5.6.15, R-2.12.9
+//
+// Two tries to make one file: the first made it and lost it to somebody else's
+// delete, the second made it anew and never heard of it. The empty file is
+// sync's own, though the note names the first one, whether the listing shows it
+// already or not.
+func TestSteps_AFileMadeTwiceAndNeverHeardOfIsSyncsOwn(t *testing.T) {
+	t.Parallel()
+
+	for name, late := range map[string]bool{"listed": false, "not listed yet": true} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			a := newAbsence(t, 0, func(*moveScenarioRemote) {})
+			a.sync(0, false)
+			tries := func(interrupt, lose bool) {
+				a.remote.mu.Lock()
+				defer a.remote.mu.Unlock()
+				a.remote.interruptCreates, a.remote.loseCreateAnswers = interrupt, lose
+			}
+			a.write("doc", "my words")
+			tries(true, false)
+			a.sync(time.Hour, false)
+			require.Equal(t, map[string]string{"x": "x", "doc": ""}, a.remote.tree(), "made without its content")
+
+			a.remote.deleteAt(t, "doc")
+			if late {
+				a.listed = a.remote.clone()
+			}
+			tries(false, true)
+			a.sync(time.Hour, false)
+			require.Equal(t, map[string]string{"x": "x", "doc": ""}, a.remote.tree(), "made anew")
+
+			tries(false, false)
+			a.sync(time.Hour, false)
+			a.listed = nil
+			a.sync(time.Hour, false)
+			a.requireBoth(map[string]string{"doc": "my words"})
+		})
+	}
+}

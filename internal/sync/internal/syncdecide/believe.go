@@ -115,8 +115,9 @@ func (r *reading) question(held *Held) (Read, bool) {
 	b, id := held.Begun, held.id()
 	begun := b != nil // when it ended, if it did, is not known
 	n := r.byRef[id]
+	answer, asked := r.Answers[Read{Ref: id}]
 	switch {
-	case id == "" && begun:
+	case begun && (id == "" || asked && answer == nil): // a later try's answer can be lost too
 		parent, known := r.refOf(b.To.Parent)
 
 		return Read{Parent: parent, Name: b.To.Name}, known

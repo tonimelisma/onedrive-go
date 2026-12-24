@@ -44,6 +44,12 @@ func TestRecognize_AFileElsewhereIsProven(t *testing.T) {
 		{"no birth time nor hash, another time", func(was, is *Facts) {
 			was.Identity.BirthTime, is.Identity.BirthTime, is.Hash, is.ModTime = 0, 0, "", 8
 		}, false},
+		{"no birth time nor hash on either side, another time", func(was, is *Facts) {
+			was.Identity.BirthTime, is.Identity.BirthTime, was.Hash, is.Hash, is.ModTime = 0, 0, "", "", 8
+		}, false},
+		{"no birth time nor hash, nor any time", func(was, is *Facts) {
+			was.Identity.BirthTime, is.Identity.BirthTime, is.Hash, was.ModTime, is.ModTime = 0, 0, "", 0, 0
+		}, false},
 		{"another device", func(_, is *Facts) { is.Identity.Device = 2 }, false},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -242,6 +248,37 @@ func TestRecognize_AListingFromTheMiddleOfAStepIsNoEvidence(t *testing.T) {
 		require.Equal(t, temporary.Name, x.Sides[OneDrive].Aside)
 		require.Equal(t, shown.Name, x.Sides[OneDrive].Place.Name)
 	}
+}
+
+// Validates: R-2.12.9, R-5.6.15
+//
+// The file a begun make names is gone, and a later try can have made another
+// one without an answer. Its name is asked about, whatever the listing shows.
+func TestRecognize_AMakeWhoseFileIsGoneIsLookedForByName(t *testing.T) {
+	t.Parallel()
+
+	known, look := benchDrive(benchFilesPerFolder * 2)
+	const file = 2
+	x, there := &known.Items[file], look[OneDrive].Entries[file]
+	x.Agreed, x.Sides[OneDrive] = nil, Held{Begun: &Begun{
+		Kind: Make, To: x.Sides[Here].Place, Version: 1, Facts: Facts{ID: "first", Hash: x.Sides[Here].Facts.Hash, Size: 100}, At: 1,
+	}}
+	look[OneDrive].Entries = slices.Delete(look[OneDrive].Entries, file, file+1)
+	second := Entry{Ref: "second", Parent: there.Parent, Name: there.Name, Type: there.Type, Facts: Facts{ID: "second"}}
+	look[OneDrive].Answers = map[Read]*Entry{}
+	for _, answer := range []*Entry{nil, &second} {
+		_, reads, err := Recognize(known, look)
+		require.NoError(t, err)
+		require.Len(t, reads, 1)
+		look[OneDrive].Answers[reads[0]] = answer
+	}
+	seen, reads, err := Recognize(known, look)
+	require.NoError(t, err)
+	require.Empty(t, reads)
+	held := seen.by[x.Key].Sides[OneDrive]
+	require.Equal(t, "second", held.Facts.ID)
+	require.Equal(t, NoContent, held.Version, "its content is still to come")
+	require.Len(t, seen.rows, len(known.Items), "no item of its own")
 }
 
 // Validates: R-2.12.9
