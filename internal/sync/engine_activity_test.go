@@ -31,9 +31,8 @@ func TestEmitActivity_ClassifiesOutcomesForDisplay(t *testing.T) {
 	emit(syncexec.CompletionForTest(&syncdomain.ActionCompletion{Path: "c.txt", ActionType: syncdomain.ActionRemoteDelete, Err: failure}), errclass.ClassActionable)
 	emit(&syncdomain.ActionCompletion{Path: "d.txt", ActionType: syncdomain.ActionUpload}, errclass.ClassShutdown)
 	emit(&syncdomain.ActionCompletion{Path: "e.txt", ActionType: syncdomain.ActionUpload}, errclass.ClassSuperseded)
-	emit(&syncdomain.ActionCompletion{Path: "f.txt", ActionType: syncdomain.ActionBaselineUpdate}, errclass.ClassSuccess)
 
-	require.Len(t, got, 3, "shutdown, superseded and bookkeeping completions are not user activity")
+	require.Len(t, got, 3, "shutdown and superseded completions are not user activity")
 
 	assert.Equal(t, ActivityDownload, got[0].Kind)
 	assert.True(t, got[0].Success)

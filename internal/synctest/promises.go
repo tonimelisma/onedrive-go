@@ -31,10 +31,21 @@ func testedPackages() map[string]string {
 
 var validatesLine = regexp.MustCompile(`(?m)^Validates: (.+)$`)
 
+// retiredRequirements are requirements that go with their mechanism, and why
+// nothing they promise the user goes with them. A test of one of them alone
+// still names the tests that keep the promise.
+func retiredRequirements() map[string]string {
+	return map[string]string{
+		"R-2.8.9": "a planned action is compared with the store before it runs; a step carries what its side " +
+			"must still hold (Step.Before), and the executor compares that with the side itself (R-2.8.10)",
+	}
+}
+
 // AssertPromisesKept checks that what tests of the package pkg promise stays
 // proven once they are deleted: gone names each with the tests that take its
 // place, as package.Test or package.Test/case. All of them exist, and those
-// that stay name every requirement the one that goes names. A case is text of
+// that stay name every requirement the one that goes names, but for the
+// retired ones. A case is text of
 // its package's test files or one of played. It returns the names of all tests
 // of pkg.
 func AssertPromisesKept(t *testing.T, pkg string, gone map[string][]string, played ...string) []string {
@@ -70,7 +81,8 @@ func AssertPromisesKept(t *testing.T, pkg string, gone map[string][]string, play
 			}
 		}
 		for _, requirement := range promised {
-			assert.True(t, proven[requirement], "%s, which %s proves, is proven by none of %v", requirement, name, places)
+			assert.True(t, proven[requirement] || retiredRequirements()[requirement] != "",
+				"%s, which %s proves, is proven by none of %v", requirement, name, places)
 		}
 	}
 	names := make([]string, 0, len(read(pkg)))

@@ -565,6 +565,64 @@ func TestStoreByItem_ACrashLosesTheRecordNotTheNote(t *testing.T) {
 	require.ErrorAs(t, err, &generation)
 }
 
+// A row that cannot be read back is no file that is gone: the look ends with an
+// error that names what it read, and nothing is decided from the rest.
+//
+// Validates: R-2.2, R-2.5.8
+func TestStoreByItem_ARowThatCannotBeReadEndsTheLook(t *testing.T) {
+	t.Parallel()
+	for _, damage := range []string{
+		`UPDATE remote_tree SET size = 'five' WHERE item_id = 'f'`,
+		`UPDATE local_state SET size = 'five' WHERE path = 'dir/f'`,
+		`UPDATE items SET r_size = 'five' WHERE r_id = 'f'`,
+		`UPDATE items SET l_begun = 'no note' WHERE r_id = 'f'`,
+	} {
+		d := newItemDrive(t, 1)
+		d.observe(folderThere("dir", "", "dir"), fileThere("f", "dir", "dir/f"))
+		for d.syncOnce(&LookOptions{Began: d.tick()}) > 0 {
+		}
+		_, err := d.db.ExecContext(t.Context(), damage)
+		require.NoError(t, err, damage)
+		_, _, err = d.ReadLook(t.Context(), &LookOptions{Began: d.tick()})
+		assert.Error(t, err, damage)
+	}
+}
+
+// A watch holds the view of the synced items it loaded when it started. What
+// steps record since, a folder that moved with what is in it among them, is in
+// it at the next Load, and a value read before is not rewritten.
+//
+// Validates: R-2.17.2, R-6.3.4
+func TestStoreByItem_AHeldViewFollowsAFolderThatMoves(t *testing.T) {
+	t.Parallel()
+	d := newItemDrive(t, 1)
+	settle := func() {
+		for d.syncOnce(&LookOptions{Began: d.tick()}) > 0 {
+		}
+	}
+	d.observe(folderThere("dir", "", "dir"), fileThere("f", "dir", "dir/f"))
+	settle()
+	held, err := d.Load(t.Context())
+	require.NoError(t, err)
+	before, found := held.GetByID("f")
+	require.True(t, found)
+
+	d.observe(folderThere("dir", "", "moved"), folderThere("new", "", "new"))
+	settle()
+	now, err := d.Load(t.Context())
+	require.NoError(t, err)
+
+	assert.Same(t, held, now, "one view for everyone who holds it")
+	after, found := held.GetByID("f")
+	require.True(t, found)
+	assert.Equal(t, "dir/f", before.Path)
+	assert.Equal(t, "moved/f", after.Path)
+	_, old := held.GetByPath("dir/f")
+	assert.False(t, old)
+	_, made := held.GetByPath("new")
+	assert.True(t, made)
+}
+
 // Every field of an item has a value of its own, so one that is not written,
 // or read back as another, shows.
 //

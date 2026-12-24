@@ -21,7 +21,6 @@ import (
 
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
-	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncplan"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncstoretest"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 	"github.com/tonimelisma/onedrive-go/internal/synctree"
@@ -753,7 +752,7 @@ func (c *modelClock) advance(d time.Duration) {
 // it could not confirm gone ("could not confirm an item missing from a
 // listing is gone; keeping it"), or a delta that has not shown the deletes
 // yet. Such a pass may run the deletes it did see, as few as the
-// proportional rule lets through without a hold (syncplan.DeleteSafetyMinItems
+// proportional rule lets through without a hold (deletesNeverHeld
 // in all), and the check moves to the next pass, until one holds the rest or
 // nothing of the wipe is left to delete. A pass that resynced after a 410
 // uploads what OneDrive no longer has instead of deleting it here (R-2.15.3),
@@ -767,7 +766,7 @@ func (r *modelRun) requireWipeHeld(label string, report *Report) bool {
 	case syncfixture.ModelLocalSide:
 		if r.chaos != nil && report.HeldRemoteDeletes == 0 {
 			r.wipeDeletesUnheld += report.RemoteDeletes
-			require.Less(r.t, r.wipeDeletesUnheld, syncplan.DeleteSafetyMinItems,
+			require.Less(r.t, r.wipeDeletesUnheld, deletesNeverHeld,
 				"%s: a wiped local side ran more OneDrive deletes without a hold than the proportional rule lets through; %s", label, r.failureContext())
 			if report.Downloads == 0 && len(r.localTree()) == 0 && len(r.remote.tree()) > 0 {
 				// The pass that held the wipe failed in the storm and the
@@ -780,7 +779,7 @@ func (r *modelRun) requireWipeHeld(label string, report *Report) bool {
 	case syncfixture.ModelRemoteSide:
 		if r.chaos != nil && report.HeldLocalDeletes == 0 {
 			r.wipeDeletesUnheld += report.LocalDeletes
-			require.Less(r.t, r.wipeDeletesUnheld, syncplan.DeleteSafetyMinItems,
+			require.Less(r.t, r.wipeDeletesUnheld, deletesNeverHeld,
 				"%s: a wiped OneDrive ran more local deletes without a hold than the proportional rule lets through; %s", label, r.failureContext())
 			if report.Uploads == 0 && len(r.localTree()) > 0 {
 				// The wipe was seen in part or not yet: the next pass, which

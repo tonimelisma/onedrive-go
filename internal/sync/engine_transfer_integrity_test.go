@@ -133,8 +133,14 @@ func TestRunOnce_LocalEditEqualToUnchangedRemoteUploadsNothing(t *testing.T) {
 	assert.Equal(t, before.RemoteMtime, after.RemoteMtime)
 	assert.Equal(t, before.ETag, after.ETag)
 
-	assert.Empty(t, planCurrentStateForStore(t, eng.baseline).Actions, "the same state plans nothing, not even a baseline update")
 	requireScenarioQuietPlan(t, eng)
+	runScenarioPass(t, eng)
+	settled, err := eng.baseline.Load(ctx)
+	require.NoError(t, err)
+	unchanged, ok := settled.GetByPath(fileName)
+	require.True(t, ok)
+	assert.Equal(t, after, unchanged, "the same state changes nothing, not even what is recorded")
+	assert.Zero(t, remote.uploads)
 }
 
 // Validates: R-5.6.12

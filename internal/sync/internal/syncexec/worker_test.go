@@ -1172,7 +1172,7 @@ func TestWorkerPool_StopReturnsWhileWorkerHashesBeforeUpload(t *testing.T) {
 func TestDispatchAction_ATypeOutsideTheEnumIsAnError(t *testing.T) {
 	t.Parallel()
 
-	const unlisted = syncdomain.ActionCleanup + 1
+	const unlisted = syncdomain.ActionType(999)
 	outcome := (&WorkerPool{}).dispatchAction(t.Context(), nil,
 		&syncdomain.TrackedAction{Action: syncdomain.Action{Type: unlisted, Path: "a.txt"}})
 

@@ -14,8 +14,6 @@ func TestDeferredCountsAddActionAndTotal(t *testing.T) {
 
 	var counts syncdomain.DeferredCounts
 
-	counts.AddAction(&syncdomain.Action{Type: syncdomain.ActionCleanup})
-	counts.AddAction(&syncdomain.Action{Type: syncdomain.ActionBaselineUpdate})
 	counts.AddAction(&syncdomain.Action{Type: syncdomain.ActionFolderCreate})
 	counts.AddAction(&syncdomain.Action{Type: syncdomain.ActionLocalMove})
 	counts.AddAction(&syncdomain.Action{Type: syncdomain.ActionRemoteMove})

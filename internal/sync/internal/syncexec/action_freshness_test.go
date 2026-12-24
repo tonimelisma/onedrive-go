@@ -718,7 +718,7 @@ func TestActionFreshness_LocalMoveOfAnItemThatKeepsItsPathOnOneDriveIsFresh(t *t
 func TestExecutorActionTypeDecisions_PanicOnATypeOutsideTheEnum(t *testing.T) {
 	t.Parallel()
 
-	const unlisted = syncdomain.ActionCleanup + 1
+	const unlisted = syncdomain.ActionType(999)
 	outside := func() *syncdomain.Action {
 		return &syncdomain.Action{
 			Type:    unlisted,

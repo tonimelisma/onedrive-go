@@ -611,3 +611,12 @@ func withTestShortcutNamespace(inputs *engineInputs) {
 func observationOf(eng *Engine) *observation {
 	return &newEngineFlow(eng.flowInputs()).observation
 }
+
+// independentActions is a plan of actions none of which waits for another.
+func independentActions(actions ...syncdomain.Action) *syncdomain.ActionPlan {
+	return &syncdomain.ActionPlan{Actions: actions, Deps: make([][]int, len(actions))}
+}
+
+// deletesNeverHeld is how many deletes a sync carries out without asking,
+// however few files the drive has (R-6.2.5).
+const deletesNeverHeld = 50

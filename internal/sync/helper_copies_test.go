@@ -56,7 +56,7 @@ const (
 // newPendingCreateTestExecutor returns an executor that uploads through ul and
 // records its pending creates in a real store, plus that store and the sync
 // root.
-func newPendingCreateTestExecutor(t *testing.T, ul driveops.Uploader, logger *slog.Logger) (*syncexec.Executor, *syncstore.SyncStore, string) {
+func newPendingCreateTestExecutor(t *testing.T, ul driveops.Uploader, logger *slog.Logger) (*syncexec.Executor, *syncfixture.MemoryExecutorRecords, string) {
 	t.Helper()
 
 	return newPendingCreateTestExecutorWith(t, ul, logger, nil)
@@ -66,26 +66,26 @@ func newPendingCreateTestExecutor(t *testing.T, ul driveops.Uploader, logger *sl
 // word on the executor's inputs, whose PendingCreates is the returned store.
 func newPendingCreateTestExecutorWith(
 	t *testing.T, ul driveops.Uploader, logger *slog.Logger, configure func(*syncexec.ExecutorInputs),
-) (*syncexec.Executor, *syncstore.SyncStore, string) {
+) (*syncexec.Executor, *syncfixture.MemoryExecutorRecords, string) {
 	t.Helper()
 
 	syncRoot := t.TempDir()
 	syncTree, err := synctree.Open(syncRoot)
 	require.NoError(t, err)
-	store := syncstoretest.NewTestStore(t)
+	records := syncfixture.NewMemoryExecutorRecords(time.Now)
 	in := syncexec.ExecutorInputs{
 		Items:          &syncfixture.ExecutorMockItemClient{},
 		Transfers:      driveops.NewTransferManager(&syncfixture.ExecutorMockDownloader{}, ul, nil, logger),
 		SyncTree:       syncTree,
 		DriveID:        driveid.New(syncfixture.TestDriveID),
 		Logger:         logger,
-		PendingCreates: store,
+		PendingCreates: records,
 	}
 	if configure != nil {
 		configure(&in)
 	}
 
-	return syncexec.NewExecution(mustNewTestExecutorConfig(t, &in), syncfixture.EmptyBaseline()), store, syncRoot
+	return syncexec.NewExecution(mustNewTestExecutorConfig(t, &in), syncfixture.EmptyBaseline()), records, syncRoot
 }
 
 // mustNewTestExecutorConfig builds an executor configuration from in,
@@ -161,34 +161,6 @@ func forwardedSnapshot(t *testing.T, batches <-chan syncobserve.LocalObservation
 		require.Fail(t, "the full scan sent no snapshot")
 		return &syncobserve.LocalObservation{}
 	}
-}
-
-func planCurrentStateForStore(t *testing.T, store *syncstore.SyncStore) *syncdomain.ActionPlan {
-	t.Helper()
-
-	return planCurrentStateForStoreWithMode(t, store, syncdomain.SyncBidirectional)
-}
-
-func planCurrentStateForStoreWithMode(t *testing.T, store *syncstore.SyncStore, mode syncdomain.SyncMode) *syncdomain.ActionPlan {
-	t.Helper()
-
-	return planCurrentStateForStoreWithLogger(t, store, mode, syncfixture.TestLogger(t))
-}
-
-// planCurrentStateForStoreWithLogger plans what store holds, as the engine
-// reads it at the start of a pass, logging to logger.
-func planCurrentStateForStoreWithLogger(t *testing.T, store *syncstore.SyncStore, mode syncdomain.SyncMode, logger *slog.Logger) *syncdomain.ActionPlan {
-	t.Helper()
-
-	plan, err := syncplan.NewPlanner(logger).PlanSnapshot(
-		syncstoretest.ReadPlanningSnapshot(t, store),
-		syncplan.Decide,
-		syncplan.PlannerMountContext{DriveID: driveid.New(syncfixture.EngineTestDriveID)},
-		mode,
-	)
-	require.NoError(t, err)
-
-	return plan
 }
 
 // reconciliationRowsForStore decides what store holds as a pass's planner

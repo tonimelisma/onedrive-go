@@ -19,16 +19,14 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/localpath"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncexec"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
-	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncstoretest"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
-	"github.com/tonimelisma/onedrive-go/internal/sync/syncstore"
 	"github.com/tonimelisma/onedrive-go/internal/synctree"
 )
 
 // newScenarioCreateExecutor returns an executor that creates and uploads on
 // remote and records its pending creates in a real store, plus that store and
 // the sync root.
-func newScenarioCreateExecutor(t *testing.T, remote *moveScenarioRemote) (*syncexec.Executor, *syncstore.SyncStore, string) {
+func newScenarioCreateExecutor(t *testing.T, remote *moveScenarioRemote) (*syncexec.Executor, *syncfixture.MemoryExecutorRecords, string) {
 	t.Helper()
 
 	return newScenarioCreateExecutorOn(t, remote, remote.client(t), nil)
@@ -36,28 +34,31 @@ func newScenarioCreateExecutor(t *testing.T, remote *moveScenarioRemote) (*synce
 
 // newScenarioCreateExecutorOn is newScenarioCreateExecutor through client, a
 // client of remote whose functions the test may still replace, with the
-// executor and the store on the clock now (nil is the wall clock).
+// executor and its records on the clock now (nil is the wall clock).
 func newScenarioCreateExecutorOn(
 	t *testing.T, remote *moveScenarioRemote, client *syncfixture.EngineMockClient, now func() time.Time,
-) (*syncexec.Executor, *syncstore.SyncStore, string) {
+) (*syncexec.Executor, *syncfixture.MemoryExecutorRecords, string) {
 	t.Helper()
 
 	syncRoot := t.TempDir()
 	syncTree, err := synctree.Open(syncRoot)
 	require.NoError(t, err)
 	_, logger := syncfixture.NewDebugLogBuffer()
-	store := syncstoretest.NewTestStoreOn(t, now)
+	if now == nil {
+		now = time.Now
+	}
+	records := syncfixture.NewMemoryExecutorRecords(now)
 	cfg := mustNewTestExecutorConfig(t, &syncexec.ExecutorInputs{
 		Items:          client,
 		Transfers:      driveops.NewTransferManager(client, client, nil, logger),
 		SyncTree:       syncTree,
 		DriveID:        remote.driveID,
 		Logger:         logger,
-		PendingCreates: store,
+		PendingCreates: records,
 		Now:            now,
 	})
 
-	return syncexec.NewExecution(cfg, syncfixture.EmptyBaseline()), store, syncRoot
+	return syncexec.NewExecution(cfg, syncfixture.EmptyBaseline()), records, syncRoot
 }
 
 // loseCreateAnswers turns the lost create answers of remote on or off
@@ -87,7 +88,7 @@ func TestUploadNewFile_CreateWhoseAnswerWasLostIsFinishedByTheRetry(t *testing.T
 			t.Parallel()
 
 			remote := newMoveScenarioRemote(driveid.New(syncfixture.EngineTestDriveID))
-			e, store, syncRoot := newScenarioCreateExecutor(t, remote)
+			e, records, syncRoot := newScenarioCreateExecutor(t, remote)
 			local := syncfixture.WriteExecTestFile(t, syncRoot, "doc.txt", tc.content)
 			action := &syncdomain.Action{Type: syncdomain.ActionUpload, Path: "doc.txt"}
 
@@ -97,7 +98,7 @@ func TestUploadNewFile_CreateWhoseAnswerWasLostIsFinishedByTheRetry(t *testing.T
 			require.Equal(t, map[string]string{"doc.txt": ""}, remote.tree(), "the create landed: an empty file")
 			lost, ok := remote.itemAt("doc.txt")
 			require.True(t, ok)
-			pending, found, err := pendingCreateAt(t.Context(), store, "doc.txt")
+			pending, found, err := records.PendingCreateAt(t.Context(), "doc.txt")
 			require.NoError(t, err)
 			require.True(t, found, "the intent outlives a create whose outcome is unknown")
 			assert.Empty(t, pending.ItemID, "the client never learned the item's ID")
@@ -107,7 +108,7 @@ func TestUploadNewFile_CreateWhoseAnswerWasLostIsFinishedByTheRetry(t *testing.T
 			require.NoError(t, err, "the retry's 409 is about its own empty file")
 			assert.Equal(t, lost.ID, result.Item.ID, "the content went into the file the lost create made")
 			assert.Equal(t, map[string]string{"doc.txt": tc.content}, remote.tree(), "one remote file, holding the content")
-			pending, found, err = pendingCreateAt(t.Context(), store, "doc.txt")
+			pending, found, err = records.PendingCreateAt(t.Context(), "doc.txt")
 			require.NoError(t, err)
 			require.True(t, found)
 			assert.Equal(t, lost.ID, pending.ItemID, "the claim is recorded, so observation knows the file as ours")
@@ -145,7 +146,7 @@ func TestUploadNewFile_RefusedRetryKeepsTheIntentOfAnEarlierLostCreate(t *testin
 			clock := intendedAt
 			now := func() time.Time { return clock }
 			remote := newMoveScenarioRemote(driveid.New(syncfixture.EngineTestDriveID))
-			e, store, syncRoot := newScenarioCreateExecutorOn(t, remote, remote.client(t), now)
+			e, records, syncRoot := newScenarioCreateExecutorOn(t, remote, remote.client(t), now)
 			local := syncfixture.WriteExecTestFile(t, syncRoot, "watch-4.txt", "the words the user wrote\n")
 			action := &syncdomain.Action{Type: syncdomain.ActionUpload, Path: "watch-4.txt"}
 			upload := func() (*driveops.UploadResult, error) {
@@ -164,7 +165,7 @@ func TestUploadNewFile_RefusedRetryKeepsTheIntentOfAnEarlierLostCreate(t *testin
 			_, err = upload()
 			require.ErrorIs(t, err, tc.refusal)
 			refuseCreates(remote, nil)
-			pending, found, err := pendingCreateAt(t.Context(), store, "watch-4.txt")
+			pending, found, err := records.PendingCreateAt(t.Context(), "watch-4.txt")
 			require.NoError(t, err)
 			require.True(t, found, "the refused retry keeps the intent of the earlier lost create")
 			assert.Empty(t, pending.ItemID)
@@ -174,7 +175,7 @@ func TestUploadNewFile_RefusedRetryKeepsTheIntentOfAnEarlierLostCreate(t *testin
 			assert.Equal(t, lost.ID, result.Item.ID, "the content went into the file the lost create made")
 			assert.Equal(t, map[string]string{"watch-4.txt": "the words the user wrote\n"}, remote.tree(),
 				"one remote file at its own name, holding the content; no conflict copy, no empty file")
-			pending, found, err = pendingCreateAt(t.Context(), store, "watch-4.txt")
+			pending, found, err = records.PendingCreateAt(t.Context(), "watch-4.txt")
 			require.NoError(t, err)
 			require.True(t, found)
 			assert.Equal(t, lost.ID, pending.ItemID, "the claim is recorded, so observation knows the file as ours")
@@ -199,7 +200,7 @@ func TestUploadNewFile_ConflictOnAFileNotListedYetKeepsThePriorIntent(t *testing
 
 	remote := newMoveScenarioRemote(driveid.New(syncfixture.EngineTestDriveID))
 	client := remote.client(t)
-	e, store, syncRoot := newScenarioCreateExecutorOn(t, remote, client, nil)
+	e, records, syncRoot := newScenarioCreateExecutorOn(t, remote, client, nil)
 	local := syncfixture.WriteExecTestFile(t, syncRoot, "doc.txt", "my words\n")
 	action := &syncdomain.Action{Type: syncdomain.ActionUpload, Path: "doc.txt"}
 	loseCreateAnswers(remote, true)
@@ -214,7 +215,7 @@ func TestUploadNewFile_ConflictOnAFileNotListedYetKeepsThePriorIntent(t *testing
 	require.ErrorIs(t, err, graph.ErrConflict)
 
 	assert.Equal(t, map[string]string{"doc.txt": ""}, remote.tree())
-	pending, found, err := pendingCreateAt(t.Context(), store, "doc.txt")
+	pending, found, err := records.PendingCreateAt(t.Context(), "doc.txt")
 	require.NoError(t, err)
 	require.True(t, found, "the intent is kept for the file that is not visible yet")
 	assert.Empty(t, pending.ItemID)
@@ -273,10 +274,10 @@ func TestUploadNewFile_ConflictNeverClaimsAFileThatIsNotItsOwnEmptyCreate(t *tes
 			retriedAt := intendedAt.Add(tc.retriedAfter)
 			clock := intendedAt
 			now := func() time.Time { return clock }
-			e, store, syncRoot := newScenarioCreateExecutorOn(t, remote, remote.client(t), now)
+			e, records, syncRoot := newScenarioCreateExecutorOn(t, remote, remote.client(t), now)
 			local := syncfixture.WriteExecTestFile(t, syncRoot, "doc.txt", "my words\n")
 			if tc.priorIntent {
-				require.NoError(t, recordCreate(t.Context(), store, &syncdomain.PendingCreate{
+				require.NoError(t, records.RecordPendingCreateIntent(t.Context(), &syncdomain.PendingCreate{
 					Path: "doc.txt", ParentID: syncexec.GraphRootID,
 				}))
 			}
@@ -295,7 +296,7 @@ func TestUploadNewFile_ConflictNeverClaimsAFileThatIsNotItsOwnEmptyCreate(t *tes
 			require.True(t, ok)
 			assert.Equal(t, stranger.ETag, after.ETag, "nothing was written to it")
 			assert.Zero(t, remote.uploads)
-			_, found, err := pendingCreateAt(t.Context(), store, "doc.txt")
+			_, found, err := records.PendingCreateAt(t.Context(), "doc.txt")
 			require.NoError(t, err)
 			assert.False(t, found, "neither an intent nor a claim is left")
 		})

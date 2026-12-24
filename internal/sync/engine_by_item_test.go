@@ -306,6 +306,22 @@ func pendingCreateAt(
 	return pending, found, err
 }
 
+// movesNotedHere is how many moves here sync remembers as begun.
+func movesNotedHere(t *testing.T, store *syncstore.SyncStore) (noted int) {
+	t.Helper()
+
+	if !store.ByItem() {
+		intents, err := store.ListLocalMoveIntents(t.Context())
+		require.NoError(t, err)
+
+		return len(intents)
+	}
+	require.NoError(t, syncstoretest.RawDB(t, store).QueryRowContext(t.Context(),
+		`SELECT COUNT(*) FROM items WHERE l_begun IS NOT NULL`).Scan(&noted))
+
+	return noted
+}
+
 // itemsAreGone answers a direct read as OneDrive does for an item its list no
 // longer has.
 func itemsAreGone(context.Context, driveid.ID, string) (*graph.Item, error) {

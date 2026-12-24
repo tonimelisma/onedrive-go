@@ -67,9 +67,7 @@ func TestLocalMoveLeftover_TheOldNameIsNeverUploadedAndTheNextStartRemovesIt(t *
 	}
 
 	requireMovedOnce(t, h)
-	intents, err := h.eng.baseline.ListLocalMoveIntents(t.Context())
-	require.NoError(t, err)
-	assert.Empty(t, intents, "the settled move's intent is cleared")
+	assert.Zero(t, movesNotedHere(t, h.eng.baseline), "the settled move is no longer noted")
 }
 
 // The process dies right after the rename that left the old name, before the

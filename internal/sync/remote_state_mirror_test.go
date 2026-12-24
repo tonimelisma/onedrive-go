@@ -11,6 +11,7 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncstoretest"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
+	"github.com/tonimelisma/onedrive-go/internal/sync/syncstore"
 )
 
 // Validates: R-2.2
@@ -275,7 +276,7 @@ func TestCommitObservation_ARemoteRowThatCannotBeReadFailsTheWindow(t *testing.T
 				DriveID: driveID, ItemID: "item1", Path: "hello.txt", ItemType: syncdomain.ItemTypeFile, Hash: "hash1", Size: 5,
 			}}, "delta-token-1", driveID))
 			// A size the column can no longer be read back as.
-			_, err := syncstoretest.RawDB(t, mgr).ExecContext(ctx, `UPDATE remote_state SET size = 'five' WHERE item_id = 'item1'`)
+			_, err := syncstoretest.RawDB(t, mgr).ExecContext(ctx, `UPDATE `+oneDriveRows(mgr)+` SET size = 'five' WHERE item_id = 'item1'`)
 			require.NoError(t, err)
 
 			err = mgr.CommitObservation(ctx, []syncdomain.ObservedItem{{
@@ -313,7 +314,7 @@ func TestForgetRemoteItem_RemovesTheSubtreeAndFailsOnAnUnreadableItemType(t *tes
 	db := syncstoretest.RawDB(t, mgr)
 	for _, statement := range []string{
 		`PRAGMA ignore_check_constraints = ON`,
-		`UPDATE remote_state SET item_type = 'bundle' WHERE item_id = 'odd'`,
+		`UPDATE ` + oneDriveRows(mgr) + ` SET item_type = 'bundle' WHERE item_id = 'odd'`,
 		`PRAGMA ignore_check_constraints = OFF`,
 	} {
 		_, err := db.ExecContext(ctx, statement)
@@ -321,4 +322,13 @@ func TestForgetRemoteItem_RemovesTheSubtreeAndFailsOnAnUnreadableItemType(t *tes
 	}
 	require.ErrorContains(t, mgr.ForgetRemoteItem(ctx, "odd"), `"bundle"`)
 	assert.NotNil(t, syncstoretest.ReadRemoteStateRow(t, mgr, "odd-kid"), "nothing is half removed")
+}
+
+// oneDriveRows is the table that holds what OneDrive was last seen to hold.
+func oneDriveRows(store *syncstore.SyncStore) string {
+	if store.ByItem() {
+		return "remote_tree"
+	}
+
+	return "remote_state"
 }
