@@ -941,6 +941,12 @@ type RemoteNameTakenError struct {
 	err        error
 }
 
+// NewRemoteNameTakenError is the error of a create whose name OneDrive is known
+// to hold as remoteName, so that nothing was asked of it.
+func NewRemoteNameTakenError(localName, remoteName string) *RemoteNameTakenError {
+	return &RemoteNameTakenError{localName: localName, remoteName: remoteName, err: graph.ErrConflict}
+}
+
 func (e *RemoteNameTakenError) Error() string {
 	return fmt.Sprintf("OneDrive already has %q, which it treats as the same name as %q; rename one of them", e.remoteName, e.localName)
 }

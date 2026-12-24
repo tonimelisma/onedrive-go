@@ -301,9 +301,13 @@ func (flow *engineFlow) buildPlanByItem(
 	report := buildReportFromCounts(counts, plan.DeferredByMode, mode, opts)
 	report.HeldLocalDeletes, report.HeldRemoteDeletes = countHeldDeletesBySide(plan.HeldDeletes)
 
+	steps := newStepWork(syncdecide.OpenWork(decision, mode), flow, leftOut)
+	if mode == syncdomain.SyncUploadOnly {
+		steps.clashes = steps.nameClashes()
+	}
+
 	return &builtCurrentPlan{
-		Plan: plan, Report: report, PendingRemoteObservation: observation.pendingRemoteObservation,
-		Steps:  newStepWork(syncdecide.OpenWork(decision, mode), flow, leftOut),
+		Plan: plan, Report: report, PendingRemoteObservation: observation.pendingRemoteObservation, Steps: steps,
 		Unread: plan.FollowUp.Unfinished > 0, Covered: observation.items.covered,
 	}, nil
 }
@@ -423,12 +427,54 @@ type stepWork struct {
 	steps map[int64]*syncexec.StepWork
 	// leftOut are the items a tree being released does not get (newToTree).
 	leftOut map[syncdecide.Key]bool
+	// clashes are the creates not yet with the scheduler that end at once as
+	// failed (nameClashes).
+	clashes []*syncexec.StepWork
 }
 
 func newStepWork(work *syncdecide.Work, flow *engineFlow, leftOut map[syncdecide.Key]bool) *stepWork {
 	return &stepWork{
 		Work: work, flow: flow, steps: map[int64]*syncexec.StepWork{}, leftOut: leftOut,
 	}
+}
+
+// nameClashes are the creates of an upload-only run whose name OneDrive holds
+// in another spelling. A run in both directions gives the item here another
+// name first; this one leaves this side as it is, so the user has to rename one.
+func (s *stepWork) nameClashes() (clashes []*syncexec.StepWork) {
+	type name struct {
+		in  syncdecide.Key
+		key namekey.Key
+	}
+	nameOf := func(p syncdecide.Place) name { return name{in: p.Parent, key: namekey.Of(namekey.Stored(p.Name))} }
+	var renamed []*syncdecide.Item
+	taken := map[name]string{}
+	for _, left := range s.Left() {
+		x := s.Item(left.Item)
+		if left.Side != syncdecide.Here {
+			continue
+		}
+		if there := &x.Sides[syncdecide.OneDrive]; there.Presence == syncdecide.Has {
+			taken[nameOf(there.On())] = there.On().Name
+		} else if left.Reason == syncdecide.OtherWay && there.Presence == syncdecide.None && x.Sides[syncdecide.Here].Presence == syncdecide.Has {
+			renamed = append(renamed, x)
+		}
+	}
+	for _, x := range renamed {
+		at := x.Sides[syncdecide.Here].On()
+		if theirs := taken[nameOf(at)]; theirs != "" && theirs != at.Name {
+			work := &syncexec.StepWork{
+				Step: syncdecide.Step{
+					Kind: syncdecide.Make, Item: x.Key, Type: x.Type, Side: syncdecide.OneDrive, To: at,
+				},
+				Clash: syncexec.NewRemoteNameTakenError(at.Name, theirs),
+			}
+			s.address(work)
+			clashes = append(clashes, work)
+		}
+	}
+
+	return clashes
 }
 
 // newToTree are the items of OneDrive that this side never had, except the
@@ -485,12 +531,17 @@ func (s *stepWork) ready() []syncdecide.Step {
 
 // take registers the steps that can run now.
 func (s *stepWork) take() []*syncdomain.TrackedAction {
+	works := s.clashes
+	s.clashes = nil
 	steps := s.ready()
-	ids := s.flow.sched.AllocateIDs(len(steps))
-	taken := make([]*syncdomain.TrackedAction, 0, len(steps))
 	for i := range steps {
 		work := &syncexec.StepWork{Step: steps[i]}
 		s.address(work)
+		works = append(works, work)
+	}
+	ids := s.flow.sched.AllocateIDs(len(works))
+	taken := make([]*syncdomain.TrackedAction, 0, len(works))
+	for i, work := range works {
 		s.steps[ids[i]] = work
 		s.flow.deps.logger.Debug("action planned", append(append(
 			s.flow.actionLogFields(&syncdomain.TrackedAction{Action: work.Action, ID: ids[i]}),
@@ -563,7 +614,9 @@ func (s *stepWork) done(actionID int64) {
 	}
 	delete(s.steps, actionID)
 	s.flow.stepBook.Drop(actionID)
-	s.Done(&work.Step, work.Result)
+	if work.Clash == nil { // nothing handed it out
+		s.Done(&work.Step, work.Result)
+	}
 }
 
 // address brings what a step knows of its item up to date and names it by the
@@ -715,6 +768,11 @@ func (flow *engineFlow) forecastPlan(
 ) (plan *syncdomain.ActionPlan, conflictCopies int) {
 	s := newStepWork(syncdecide.OpenWork(decision, mode), flow, leftOut)
 	plan = &syncdomain.ActionPlan{}
+	if mode == syncdomain.SyncUploadOnly {
+		for _, clash := range s.nameClashes() {
+			plan.Actions = append(plan.Actions, clash.Action)
+		}
+	}
 	for _, held := range decision.Held {
 		x := s.Item(held.Item)
 		side := syncdomain.DeleteSafetySideRemote
@@ -726,13 +784,13 @@ func (flow *engineFlow) forecastPlan(
 			ItemID: x.Sides[syncdecide.OneDrive].Facts.ID,
 		})
 	}
-	plan.Actions = s.forecast(func(step *syncdecide.Step) bool {
+	plan.Actions = append(plan.Actions, s.forecast(func(step *syncdecide.Step) bool {
 		if step.Kind == syncdecide.Move && step.Side == syncdecide.Here && step.Source.Presence != syncdecide.Has {
 			conflictCopies++
 		}
 
 		return true
-	})
+	})...)
 	plan.Deps = make([][]int, len(plan.Actions))
 
 	return plan, conflictCopies

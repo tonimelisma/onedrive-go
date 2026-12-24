@@ -257,9 +257,11 @@ func TestRunOnce_UploadOnlyCollisionHiddenByListingLagIsFoundOnTheNextAttempt(t 
 	remote.mu.Lock()
 	lagLeft := remote.invisibleFor["straße.txt"]
 	remote.mu.Unlock()
-	assert.Zero(t, lagLeft, "the 409's name read and listing met the lag")
-	assert.Equal(t, int32(2), creates.Load(), "the stale create was replanned in the same run")
-	assert.Equal(t, 1, report.Superseded, "the stale 409 is superseded, not a failure")
+	// By item the change list, which does not lag here, names both at once, so
+	// nothing is sent that OneDrive would refuse.
+	assert.Equal(t, byPlanner(t, 0, 2), lagLeft, "the 409's name read and listing met the lag")
+	assert.Equal(t, byPlanner(t, int32(2), 0), creates.Load(), "the stale create was replanned in the same run")
+	assert.Equal(t, byPlanner(t, 1, 0), report.Superseded, "the stale 409 is superseded, not a failure")
 	require.Equal(t, 1, report.Failed, "errors: %v", report.Errors)
 	joined := ""
 	for _, e := range report.Errors {

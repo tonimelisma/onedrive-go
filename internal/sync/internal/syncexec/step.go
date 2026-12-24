@@ -28,6 +28,8 @@ type StepWork struct {
 	Folders map[string]string
 	// SecondName is the other name a half-done move left the file here.
 	SecondName string
+	// Clash is why the step cannot run at all, and what its action ends with.
+	Clash error
 
 	// Result is what the step left, nil when it did not end.
 	Result *syncdecide.Result
@@ -231,6 +233,9 @@ func (wp *WorkerPool) executeStep(ctx context.Context, ta *syncdomain.TrackedAct
 	if work.Step.Kind.NeedsNote() {
 		if err := run.note(ctx, work.Step.Kind, run.known()); err != nil {
 			return actionResult{err: err, stage: "write the step down"}
+	if work.Clash != nil {
+		return actionResult{err: work.Clash, stage: "give the item its name on OneDrive"}
+	}
 		}
 	}
 	cfg := *wp.cfg

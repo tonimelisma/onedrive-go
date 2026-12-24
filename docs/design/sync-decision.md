@@ -165,7 +165,9 @@ look.
 
 A one-way run runs no step on the side it does not change. An upload-only run
 therefore leaves a conflict as it found it: the copy cannot be renamed here, and
-a make waits for that.
+a make waits for that. When OneDrive has the name in another spelling, which no
+later run in that direction changes, the engine reports the create as failed
+with both names (`stepWork.nameClashes`, R-5.6.14).
 
 ## A Part of the Drive
 
