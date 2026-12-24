@@ -21,13 +21,14 @@ import (
 type body struct {
 	folder  bool
 	content string
-	owner   string // whose engine syncs what is in the folder, for a shared one
 	number  uint64 // inode number, which the disk may use again
 	born    int64
 	changed int64
 	// origin is the item the user made; it follows sync's copies, so the
 	// model knows what is the same file on both sides.
 	origin int
+	// savedAnew says that the file was saved as a new one since sync looked.
+	savedAnew bool
 }
 
 type thing struct {
@@ -238,8 +239,7 @@ func (s *fakeSide) entry(t *thing, b *body) Entry {
 	if b.folder {
 		e.Type = syncdomain.ItemTypeFolder
 	}
-	e.ContentOwner = b.owner
-	e.Unread, e.LeftAlone = s.dark[t.id], s.alone[t.id]
+	e.LeftAlone = s.dark[t.id] || s.alone[t.id] // as the store tells either
 
 	return e
 }

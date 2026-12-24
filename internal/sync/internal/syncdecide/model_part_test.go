@@ -67,9 +67,7 @@ func partOf(known Known, look *Look, without omission) (Known, *Look) {
 	for side := range look {
 		for i := range look[side].Entries {
 			e := &look[side].Entries[i]
-			key, matched := p.of[side][e.Ref]
-			parent, hasParent := p.of[side][e.Parent]
-			if matched && p.in[key] || !matched && (!e.LeftAlone || touched[parent] || !hasParent && e.Parent != "") {
+			if key, matched := p.of[side][e.Ref]; !matched || p.in[key] {
 				p.shown[side][e.Ref] = true
 			}
 		}
@@ -115,7 +113,7 @@ func (p *part) matchSettled(side Side) {
 		for _, e := range byParent[queue[0]] {
 			for _, x := range inside[p.of[side][queue[0]]] {
 				held := &x.Sides[side]
-				if held.Place.Name == e.Name && x.Type == e.Type && held.Facts == e.Facts && !e.LeftAlone && !e.Unread {
+				if held.Place.Name == e.Name && x.Type == e.Type && held.Facts == e.Facts && !e.LeftAlone {
 					p.entry[side][x.Key], p.of[side][e.Ref] = e, x.Key
 					queue = append(queue, e.Ref)
 				}
@@ -143,7 +141,7 @@ func (p *part) unsettled() map[Key]bool {
 		if isSettled(key) {
 			continue
 		}
-		p.in[key] = true
+		p.in[key], touched[key] = true, true // with everything in it
 		r := row{Item: *p.items[key]}
 		for _, folder := range r.folders() {
 			touched[folder] = true
@@ -153,7 +151,7 @@ func (p *part) unsettled() map[Key]bool {
 		for i := range p.look[side].Entries {
 			e := &p.look[side].Entries[i]
 			key, matched := p.of[side][e.Ref]
-			if parent, known := p.of[side][e.Parent]; known && !e.LeftAlone && (!matched || !isSettled(key)) {
+			if parent, known := p.of[side][e.Parent]; known && (!matched || !isSettled(key)) {
 				touched[parent] = true
 			}
 		}
@@ -169,7 +167,7 @@ func (p *part) unsettled() map[Key]bool {
 }
 
 func (p *part) isAsAgreed(x *Item) bool {
-	if x.Agreed == nil || x.SeenOnce || x.Sides[OneDrive].Wrote >= p.look[OneDrive].Began && x.Sides[OneDrive].Wrote != 0 {
+	if x.Agreed == nil {
 		return false
 	}
 	for read, answer := range p.look[OneDrive].Answers {
@@ -198,7 +196,7 @@ func (p *part) withParents(key Key) {
 }
 
 func (p *part) cut(without omission) (Known, *Look) {
-	known, look := Known{NextKey: p.known.NextKey, SettledIn: map[Key]int{}}, &Look{}
+	known, look := Known{NextKey: p.known.NextKey, Since: p.known.Since, SettledIn: map[Key]int{}}, &Look{}
 	for i := range p.known.Items {
 		x := &p.known.Items[i]
 		if p.in[x.Key] {
@@ -225,8 +223,6 @@ func (p *part) cut(without omission) (Known, *Look) {
 			e := &p.look[side].Entries[i]
 			if p.shown[side][e.Ref] {
 				look[side].Entries = append(look[side].Entries, *e)
-			} else if _, matched := p.of[side][e.Ref]; !matched && without != theCounts {
-				known.SettledIn[p.of[side][e.Parent]]++
 			}
 		}
 	}

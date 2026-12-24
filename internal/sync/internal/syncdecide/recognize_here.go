@@ -46,7 +46,7 @@ func (r *reading) matchFileIdentity(nodes []*node) {
 	})
 	for _, p := range pairs {
 		if !r.pair(p.x, p.n) && p.rank == atItsMove && p.n.row == nil {
-			p.x.half, p.n.row = true, p.x
+			r.halfMoved[p.x.Key], p.n.row = true, p.x
 		}
 	}
 }
@@ -98,7 +98,7 @@ func (x *row) likeness(n *node) likeness {
 		return atItsName
 	case samePlace(stood, place):
 		return atItsLostName
-	case b != nil && b.Kind == Move && samePlace(b.To, place):
+	case b.moves() && samePlace(b.To, place):
 		return atItsMove
 	case there.Presence == Has && slotOf(there.Place) == slotOf(place):
 		return atOneDrivesPlace

@@ -202,7 +202,6 @@ func (flow *engineFlow) observeAndCommitRemoteCurrentState(
 	fullReconcile bool,
 ) (*syncobserve.RemoteObservationBatch, error) {
 	start := flow.deps.now()
-	flow.remoteBegan = syncdomain.StoredTimeNano(start)
 	observationBatch, err := flow.executePrimaryRootObservation(ctx, bl, fullReconcile)
 	if err != nil {
 		return nil, err
@@ -217,6 +216,7 @@ func (flow *engineFlow) observeAndCommitRemoteCurrentState(
 			return nil, err
 		}
 	}
+	flow.noteListing(start)
 	if err := flow.applyObservationFindingsBatch(
 		ctx,
 		&observationBatch.Findings,
@@ -237,6 +237,14 @@ func (flow *engineFlow) observeAndCommitRemoteCurrentState(
 	)
 
 	return observationBatch.DeferredProgress(), nil
+}
+
+// noteListing records that everything a listing of OneDrive begun at began
+// had is in the store (remoteBegan).
+func (flow *engineFlow) noteListing(began time.Time) {
+	if !began.IsZero() {
+		flow.remoteBegan = max(flow.remoteBegan, syncdomain.StoredTimeNano(began))
+	}
 }
 
 func (flow *engineFlow) applyShortcutObservationBatch(ctx context.Context, batch *syncobserve.RemoteObservationBatch) error {
@@ -416,7 +424,7 @@ func (flow *engineFlow) loadDryRunCurrentObservation(
 	fullReconcile bool,
 ) (result *currentObservation, err error) {
 	flow.deps.progress(Progress{Kind: ProgressCheckingRemote})
-	flow.remoteBegan = syncdomain.StoredTimeNano(flow.deps.now())
+	flow.noteListing(flow.deps.now())
 	observationBatch, err := flow.executePrimaryRootObservation(ctx, bl, fullReconcile)
 	if err != nil {
 		return nil, err

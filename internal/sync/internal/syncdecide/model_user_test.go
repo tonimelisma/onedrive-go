@@ -14,11 +14,16 @@ import (
 type modelUser struct {
 	w     *fakeWorld
 	made  int
-	alive map[string]bool // contents the user made and never removed
-	// removed are contents the user deleted or overwrote, on which side last.
-	removed map[string]Side
-	// was is the item each of them was the content of.
-	was map[string]int
+	alive map[string]bool // every content the user made
+	// holders are the items the user wants to hold each content.
+	holders map[string]map[int]bool
+	// common is the content both sides last had of an item. A file put back
+	// with it is unchanged to sync, whoever wrote it (ADR 0004).
+	common map[int]string
+	// itemOf is the item sync has under each key.
+	itemOf map[Key]int
+	// removals are the times the user deleted or overwrote a content.
+	removals []*removal
 	// moved are the items the user moved on a side, by themselves or in a
 	// folder, since the sides were last alike.
 	moved [sides]map[int]bool
@@ -27,14 +32,10 @@ type modelUser struct {
 	// cut are the items a step of which was running when sync died, unseen
 	// those changed where the look then in use could not see, unmatched those
 	// the sides differed on when the store was lost, and unproven those moved
-	// on a disk that tells no file identities. outdated are those a new store
-	// met in an old listing, and once those kept because one look alone had them
-	// on both sides.
-	cut, unseen, unmatched, unproven, outdated, once map[int]bool
-	// why says for a removed content what may bring it back.
-	why    map[string]string
-	linked map[string]bool // contents that had two names here
-	links  bool            // makes hard links
+	// on a disk that tells no file identities.
+	cut, unseen, unmatched, unproven map[int]bool
+	linked                           map[string]bool // contents that had two names here
+	links                            bool            // makes hard links
 	// anew are the items saved here as a new file, which moved as well are
 	// other files to anyone who did not watch.
 	anew map[int]bool
@@ -44,12 +45,19 @@ type modelUser struct {
 	log     func(string, ...any)
 }
 
+// removal is one time the user deleted or overwrote a content.
+type removal struct {
+	content string
+	side    Side
+	item    int
+	why     string // what may bring it back
+}
+
 func newModelUser(w *fakeWorld) *modelUser {
 	return &modelUser{
 		moved: [sides]map[int]bool{{}, {}}, carried: [sides]map[int]bool{{}, {}},
-		cut: map[int]bool{}, unseen: map[int]bool{}, unmatched: map[int]bool{}, unproven: map[int]bool{}, outdated: map[int]bool{}, once: map[int]bool{},
-		was: map[string]int{}, why: map[string]string{},
-		w: w, alive: map[string]bool{}, removed: map[string]Side{}, linked: map[string]bool{}, anew: map[int]bool{}, emptied: map[string]int{},
+		cut: map[int]bool{}, unseen: map[int]bool{}, unmatched: map[int]bool{}, unproven: map[int]bool{},
+		w: w, alive: map[string]bool{}, holders: map[string]map[int]bool{}, common: map[int]string{}, itemOf: map[Key]int{}, linked: map[string]bool{}, anew: map[int]bool{}, emptied: map[string]int{},
 		log: func(string, ...any) {},
 	}
 }
@@ -58,12 +66,117 @@ func newModelUser(w *fakeWorld) *modelUser {
 // cases beyond ASCII.
 func modelNames() []string { return []string{"a", "b", "A", "\u00e9", "e\u0301", "\u00c9"} }
 
-func (u *modelUser) content() string {
-	u.made++
-	c := fmt.Sprintf("v%d", u.made)
+const pCopy = 0.3
+
+// content is new, or the content of a file made before: people copy files.
+// It is never what the item had: that would be no edit.
+func (u *modelUser) content(item int, had string) string {
+	c := fmt.Sprintf("v%d", u.made+1)
+	if u.made > 0 && u.w.rnd.Float64() < pCopy {
+		if copied := fmt.Sprintf("v%d", 1+u.w.rnd.Intn(u.made)); copied != plain(had) && copied != u.common[item] {
+			c = copied
+		}
+	}
+	if !u.alive[c] {
+		u.made++
+	}
 	u.alive[c] = true
+	if u.holders[c] == nil {
+		u.holders[c] = map[int]bool{}
+	}
+	u.holders[c][item] = true
 
 	return c
+}
+
+// letGo says that the user wants the item to hold its content no more.
+func (u *modelUser) letGo(s *fakeSide, t *thing) {
+	content := plain(t.content)
+	delete(u.holders[content], t.origin)
+	u.removals = append(u.removals, &removal{content: content, side: s.side, item: t.origin})
+}
+
+// isRemoved reports whether no item is to hold the content any more.
+func (u *modelUser) isRemoved(content string) bool {
+	return u.alive[content] && len(u.holders[content]) == 0
+}
+
+// reassign makes the file another item: sync takes two files made apart for
+// one, or cannot tell what a file saved anew and then moved was.
+func (u *modelUser) reassign(t *thing, item int) {
+	was := t.origin
+	t.origin = item
+	if holders := u.holders[plain(t.content)]; holders[was] {
+		holders[item] = true
+		if !u.has(was, plain(t.content)) {
+			delete(holders, was)
+		}
+	}
+}
+
+// has reports whether the item holds the content on either side.
+func (u *modelUser) has(item int, content string) bool {
+	for _, s := range u.w.sides {
+		for _, t := range s.things {
+			if t.origin == item && plain(t.content) == content {
+				return true
+			}
+		}
+	}
+
+	return false
+}
+
+// taken is what sync has for one item: a thing on each side, and the content
+// both last had.
+type taken struct {
+	on     [sides]*thing
+	common string
+}
+
+// looked says that sync has looked at both sides: it knows what is there now,
+// and what it has on both sides is one item.
+func (u *modelUser) looked(shown map[Key]*taken) {
+	for _, t := range u.w.sides[Here].things {
+		t.savedAnew = false
+	}
+	known := map[int]bool{}
+	for key := range shown {
+		if item, had := u.itemOf[key]; had {
+			known[item] = true
+		}
+	}
+	for _, key := range slices.Sorted(maps.Keys(shown)) {
+		on, common := shown[key].on, shown[key].common
+		for _, t := range on {
+			if t == nil {
+				continue
+			}
+			item, had := u.itemOf[key]
+			if !had {
+				if item = t.origin; known[item] { // sync has two for what was one
+					u.w.ids++
+					item = u.w.ids
+				}
+				u.itemOf[key], known[item] = item, true
+			}
+			if t.origin != item {
+				u.becomes(t.origin, item)
+				u.reassign(t, item)
+			}
+		}
+		item, had := u.itemOf[key]
+		if !had || !u.alive[common] {
+			continue
+		}
+		u.common[item] = common
+		u.holders[common][item] = true // unless a side has put another in its place
+		for _, t := range on {
+			if t == nil || plain(t.content) != common {
+				delete(u.holders[common], item)
+			}
+		}
+	}
 }
 
 func (u *modelUser) drop(s *fakeSide, t *thing) {
@@ -84,7 +197,7 @@ func (u *modelUser) drop(s *fakeSide, t *thing) {
 			return
 		}
 	}
-	u.removed[plain(t.content)], u.was[plain(t.content)] = s.side, t.origin
+	u.letGo(s, t)
 }
 
 const (
@@ -117,10 +230,10 @@ func (u *modelUser) act(side Side) {
 	case k >= pSwap && k < pFolder && s.at(folder, name) == nil:
 		b := u.w.newBody(k >= pNew, "")
 		if !b.folder {
-			b.content = u.content()
 			if origin, emptied := u.emptied[folder+"/"+string(nameKeyOf(name))]; emptied && s.side == Here {
 				b.origin, u.anew[origin] = origin, true
 			}
+			b.content = u.content(b.origin, "")
 		}
 		s.add(folder, name, b)
 		u.log("user %v: new %q %q", side, s.pathOf(folder)+"/"+name, b.content)
@@ -138,6 +251,8 @@ func (u *modelUser) swap(s *fakeSide, things []*thing) {
 		return
 	}
 	u.log("user %v: swap %q %q", s.side, s.pathOf(a.id), s.pathOf(b.id))
+	u.partSavedAnew(a)
+	u.partSavedAnew(b)
 	u.noteMove(s, a)
 	u.noteMove(s, b)
 	u.noteUnseen(s, a, b.parent)
@@ -156,9 +271,10 @@ func (u *modelUser) loseStore() {
 				continue
 			}
 			u.unmatched[t.origin] = true
-			content := plain(t.content)
-			if _, removed := u.removed[content]; removed && u.why[content] == "" {
-				u.why[content] = lostStore
+			for _, r := range u.removals {
+				if r.content == plain(t.content) && r.why == "" {
+					r.why = lostStore
+				}
 			}
 		}
 	}
@@ -170,7 +286,6 @@ const (
 	unseenWork  = "sync had moved it on one side alone when it was removed on the other"
 	cutStep     = "sync died before it recorded what it did to the file"
 	lostStore   = "the store was lost before the change was carried over"
-	oldListing  = "a new store's first look at it was an old listing"
 	noProof     = "it was moved on a disk that tells no file identities"
 	unseenPlace = "it was changed in or into a folder that could not be read"
 )
@@ -178,16 +293,15 @@ const (
 // seen ends a round. With the sides alike no move is unseen any more, and
 // what is at one path on both is one item.
 func (u *modelUser) seen(alike bool) {
-	for content, by := range u.removed {
-		item := u.was[content]
+	for _, r := range u.removals {
 		switch {
-		case u.moved[by.Other()][item]:
-			u.why[content] = unseenMove
-		case u.why[content] != "":
-		case u.carried[by.Other()][item]:
-			u.why[content] = unseenWork
+		case u.moved[r.side.Other()][r.item]:
+			r.why = unseenMove
+		case r.why != "":
+		case u.carried[r.side.Other()][r.item]:
+			r.why = unseenWork
 		default:
-			u.why[content] = u.unknowable(item)
+			r.why = u.unknowable(r.item)
 		}
 	}
 	if !alike {
@@ -200,7 +314,7 @@ func (u *modelUser) seen(alike bool) {
 		here[namekey.StoredPath(u.w.sides[Here].pathOf(id))] = t
 	}
 	for id, t := range u.w.sides[OneDrive].things {
-		here[namekey.StoredPath(u.w.sides[OneDrive].pathOf(id))].origin = t.origin
+		u.reassign(here[namekey.StoredPath(u.w.sides[OneDrive].pathOf(id))], t.origin)
 	}
 }
 
@@ -213,10 +327,6 @@ func (u *modelUser) unknowable(item int) string {
 		return unseenPlace
 	case u.unmatched[item]:
 		return lostStore
-	case u.outdated[item]:
-		return oldListing
-	case u.once[item]:
-		return keptSeenOnce
 	case u.unproven[item]:
 		return noProof
 	default:
@@ -251,13 +361,17 @@ func (u *modelUser) change(s *fakeSide, t *thing, folder, name string, k float64
 	case k >= pFolder && k < pMove:
 		if (at == nil || at == t) && !s.isIn(folder, t.id) {
 			u.log("user %v: mv %q %q", s.side, s.pathOf(t.id), s.pathOf(folder)+"/"+name)
+			if t.parent != folder || t.name != name {
+				u.partSavedAnew(t)
+			}
 			u.noteMove(s, t)
 			u.noteUnseen(s, t, folder)
 			t.parent, t.name = folder, name
 			origin, emptied := u.emptied[folder+"/"+string(nameKeyOf(name))]
 			if emptied && s.side == Here && !t.folder && !u.isOn(OneDrive, t.origin) {
 				u.becomes(t.origin, origin)
-				t.origin, u.anew[origin] = origin, true
+				u.reassign(t, origin)
+				u.anew[origin] = true
 			}
 		}
 	case k >= pMove && k < pEdit && !t.folder:
@@ -276,10 +390,19 @@ func (u *modelUser) change(s *fakeSide, t *thing, folder, name string, k float64
 // to it.
 func (u *modelUser) becomes(was, is int) {
 	for _, marked := range []map[int]bool{
-		u.cut, u.unseen, u.unmatched, u.unproven, u.outdated, u.once, u.anew,
+		u.cut, u.unseen, u.unmatched, u.unproven, u.anew,
 		u.moved[Here], u.moved[OneDrive], u.carried[Here], u.carried[OneDrive],
 	} {
 		marked[is] = marked[is] || marked[was]
+	}
+}
+
+// partSavedAnew makes a file that was saved anew here and is now moved, before
+// sync looked, an item of its own: nothing tells what it was.
+func (u *modelUser) partSavedAnew(t *thing) {
+	if t.savedAnew {
+		u.w.ids++
+		u.reassign(t, u.w.ids)
 	}
 }
 
@@ -319,18 +442,20 @@ func (u *modelUser) remove(s *fakeSide, t *thing) {
 // edit saves a file in place, or as many programs do here, by putting a new
 // one at its name.
 func (u *modelUser) edit(s *fakeSide, t *thing) {
-	c := u.content()
-	u.log("user %v: edit %q %s to %s", s.side, s.pathOf(t.id), t.content, c)
+	was := *t.body
+	defer func() { u.log("user %v: edit %q %s to %s", s.side, s.pathOf(t.id), was.content, t.content) }()
 	if s.side == Here && u.w.rnd.Intn(2) == 0 {
 		u.drop(s, t)
-		b := u.w.newBody(false, c)
+		b := u.w.newBody(false, u.content(t.origin, was.content))
 		b.origin = t.origin
+		b.savedAnew = true
 		u.anew[t.origin] = true
 		t.body = b
 
 		return
 	}
-	u.removed[plain(t.content)], u.was[plain(t.content)] = s.side, t.origin
+	u.letGo(s, t)
+	c := u.content(t.origin, was.content)
 	for _, other := range s.things {
 		if other != t && other.body == t.body {
 			u.linked[c] = true

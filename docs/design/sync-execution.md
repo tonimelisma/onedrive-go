@@ -685,7 +685,7 @@ A run that carries out a decision by item (tests only,
 each with the step it stands for (`step.go`, `StepWork` in the `StepBook`).
 The operations check what they always check. What differs is what is kept:
 
-- A make, a write and a delete are written down before they run
+- Every step but a plain move is written down before it runs
   (`StepRecords.NoteStep`), a move here once it starts. The note of a create on
   OneDrive gets the new item's ID as soon as OneDrive tells it, and the note of
   a download the identity of the downloaded temporary file before that file is

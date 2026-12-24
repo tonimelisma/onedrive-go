@@ -126,6 +126,7 @@ func (rt *watchRuntime) handleRemoteObservationBatch(
 	if batch.PollOnly {
 		// A poll that returned no items: nothing to commit and nothing to
 		// replan, only the time it began, which may settle create intents.
+		rt.noteListing(batch.PollStartedAt)
 		rt.dropGoneCreateIntentsAfterPoll(ctx, batch.PollStartedAt)
 		batch.FinishApplied(nil)
 		return nil
@@ -149,6 +150,7 @@ func (rt *watchRuntime) handleRemoteObservationBatch(
 	if err := rt.applyRemoteObservationBatch(ctx, batch); err != nil {
 		return rt.handleRemoteObservationBatchApplyFailure(ctx, batch, err)
 	}
+	rt.noteListing(batch.PollStartedAt)
 	// Committed: every create the poll saw has been claimed by now.
 	rt.dropGoneCreateIntentsAfterPoll(ctx, batch.PollStartedAt)
 

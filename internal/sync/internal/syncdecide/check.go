@@ -67,10 +67,8 @@ func (d *decider) checkFolders(x *row) error {
 	for at, steps := x.want.Place.Parent, 0; at != Root; steps++ {
 		up := d.by[at]
 		switch {
-		case up == nil:
-			return broken(x, "nobody knows its folder")
-		case up.isFile():
-			return broken(x, "it belongs in a file")
+		case up == nil || up.isFile():
+			return broken(x, "it belongs in a file, or in a folder nobody knows")
 		case steps > len(d.rows):
 			return broken(x, "its folder is inside itself")
 		case !up.lives && !x.held && !x.frozen:

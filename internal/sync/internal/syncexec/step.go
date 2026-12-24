@@ -33,8 +33,6 @@ type StepWork struct {
 	Result *syncdecide.Result
 	// Kept says that the folder to delete here stayed for what sync ignores.
 	Kept bool
-	// OldNameLeft says that the file moved here still has the name it had.
-	OldNameLeft bool
 }
 
 // StepRecords is where steps are written down before and after they run.
@@ -184,12 +182,17 @@ func (r *stepRun) ForgetRemovedPlaceholder(ctx context.Context, _, _ string) err
 	return r.forget(ctx)
 }
 
-// RecordLocalMoveIntent writes any move here down as a move, which is what a
-// file with two names is recognized by.
+// RecordLocalMoveIntent writes any move here down as one, which is what a file
+// with two names is recognized by, and a temporary name by its own kind.
 func (r *stepRun) RecordLocalMoveIntent(ctx context.Context, _, _ string) error {
 	r.moving = true
 
-	return r.note(ctx, syncdecide.Move, &syncdecide.Facts{})
+	kind := syncdecide.Move
+	if r.Step.Kind == syncdecide.SetAside {
+		kind = r.Step.Kind
+	}
+
+	return r.note(ctx, kind, &syncdecide.Facts{})
 }
 
 // ClearLocalMoveIntent waits for the end of the step, which records the move
@@ -224,7 +227,7 @@ func (r *firstTry) PendingCreateAt(context.Context, string) (syncdomain.PendingC
 func (wp *WorkerPool) executeStep(ctx context.Context, ta *syncdomain.TrackedAction, work *StepWork) actionResult {
 	run := &firstTry{stepRun: &stepRun{StepWork: work, records: wp.steps.records, clock: wp.clock}}
 	run.earlier = run.begunMake()
-	work.Result, work.Kept, work.OldNameLeft = nil, false, false
+	work.Result, work.Kept = nil, false
 	if work.Step.Kind.NeedsNote() {
 		if err := run.note(ctx, work.Step.Kind, run.known()); err != nil {
 			return actionResult{err: err, stage: "write the step down"}
@@ -245,8 +248,11 @@ func (wp *WorkerPool) executeStep(ctx context.Context, ta *syncdomain.TrackedAct
 		return actionResult{outcome: &outcome, err: outcome.Error}
 	}
 	work.Kept = outcome.KeptLocally
-	work.OldNameLeft = run.moving && !run.moved
 	result := work.resultOf(&outcome, syncdomain.StoredTimeNano(wp.clock.Now()))
+	if run.moving && !run.moved {
+		left := work.Step.Before.On()
+		result.NameLeft = &left
+	}
 	if !work.Kept {
 		work.Result = result
 	}

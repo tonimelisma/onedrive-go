@@ -18,10 +18,9 @@ const (
 )
 
 // NeedsNote reports whether the step is written down before it runs
-// (Work.Begin): the next look could not tell its result from a change of the
-// user's. Both sides agree after a plain move, and a temporary name says what
-// it is.
-func (k StepKind) NeedsNote() bool { return k == Make || k == Write || k == Delete }
+// (Held.Begun): the next look could not tell its result from a change of the
+// user's. Both sides agree after a plain move.
+func (k StepKind) NeedsNote() bool { return k != Move }
 
 // Step is one operation on one item on one side.
 type Step struct {
@@ -36,6 +35,8 @@ type Step struct {
 	To     Place
 	// Version is the content the step leaves on the side.
 	Version Version
+	// Confirmed says that the user confirmed this delete.
+	Confirmed bool
 }
 
 // Result is what a step left on its side.
@@ -45,6 +46,8 @@ type Result struct {
 	// for an item made and not filled yet.
 	Version Version
 	At      int64
+	// NameLeft is a name the file moved here has kept beside its new one.
+	NameLeft *Place
 }
 
 // After is the item once step has ended with result.
@@ -56,6 +59,12 @@ func (i Item) After(step *Step, result *Result) Item { //nolint:gocritic // a co
 		held.Presence, held.Place, held.Version = Has, step.To, result.Version
 	case Move:
 		held.Place, held.Aside = step.To, ""
+		if result.NameLeft != nil {
+			held.Begun = &Begun{Kind: Move, To: *result.NameLeft, At: result.At}
+			if step.Before.Aside != "" { // a temporary name stays one
+				held.Begun.Kind = SetAside
+			}
+		}
 	case SetAside:
 		held.Aside = step.To.Name
 	case Write:

@@ -93,20 +93,7 @@ func newRandomRun(m *mix, seed int64) *randomRun {
 	r.sync.destroyed = r.mayDestroy
 	r.sync.onMove = func(s *fakeSide, t *thing) { noteAllIn(r.user.carried[s.side], s, t) }
 	r.sync.onWrite = r.user.becomes
-	r.sync.onOld = func() {
-		for _, s := range r.w.sides {
-			for _, t := range s.things {
-				r.user.outdated[t.origin] = r.user.outdated[t.origin] || r.storeLost && len(r.sync.store) == 0
-			}
-		}
-	}
-	r.sync.noted = func(note Note, _ *Decision) {
-		for side, s := range r.w.sides {
-			if id, known := r.sync.idOf(note.Item, Side(side)); known && s.things[id] != nil && note.Rule == keptSeenOnce {
-				noteAllIn(r.user.once, s, s.things[id])
-			}
-		}
-	}
+	r.sync.onLook = r.user.looked
 	r.sync.onCut = func(step *runningStep) { r.user.cut[step.origin] = true }
 	r.sync.stable = m.isCalm()
 
@@ -125,9 +112,7 @@ func (r *randomRun) mayDestroy(content string) bool {
 		}
 	}
 
-	_, removed := r.user.removed[content]
-
-	return n > 1 || removed
+	return n > 1 || r.user.isRemoved(content)
 }
 
 func (r *randomRun) play() (end *ending) {
@@ -229,7 +214,8 @@ func (r *randomRun) settle(noisy bool) error {
 			r.trace("the store is lost")
 			r.storeLost = true
 			r.user.loseStore()
-			r.sync.store, r.sync.next = map[Key]Item{}, 1
+			clear(r.user.itemOf)
+			r.sync.loseStore()
 		}
 		if err := r.sync.decide(); err != nil {
 			return fmt.Errorf("decide: %w", err)
@@ -288,7 +274,7 @@ func (r *randomRun) oneSideRound() error {
 		return fmt.Errorf("wrong tree: %v instead of %v", got, want)
 	}
 	for id, t := range there.things {
-		if was := before[t.origin]; was != "" && was != id && !r.user.linked[plain(t.content)] && !r.user.anew[t.origin] {
+		if was := before[t.origin]; s.side == Here && was != "" && was != id && !r.user.linked[plain(t.content)] && !r.user.anew[t.origin] {
 			return fmt.Errorf("another item: %s is %s", was, id)
 		}
 	}
@@ -303,7 +289,7 @@ func (r *randomRun) judge(end *ending) {
 	}
 	count := map[string]int{}
 	for entry, content := range r.w.sides[Here].tree() {
-		if strings.Contains(entry, asidePrefix) {
+		if strings.Contains(entry, asidePrefix) && !r.storeLost { // a new store knows no temporary name
 			end.bad = "a temporary name is left: " + entry
 		}
 		if content != "/" {
@@ -311,29 +297,39 @@ func (r *randomRun) judge(end *ending) {
 		}
 	}
 	for content := range r.user.alive {
-		if _, removed := r.user.removed[content]; count[content] == 0 && !removed {
-			end.bad = "lost: " + content
+		if wanted := len(r.user.holders[content]); count[content] < min(wanted, 1) || !r.user.linked[content] && count[content] < wanted {
+			end.bad = fmt.Sprintf("lost: %s is there %d times of %d", content, count[content], wanted)
 		}
 	}
 	for content, n := range count {
-		_, removed := r.user.removed[content]
+		extra := n - len(r.user.holders[content])
 		switch {
 		case content == "" && (r.storeLost || r.crash > 0):
 			end.unfilled = true
 		case !r.user.alive[content]:
 			end.bad = "made up: " + content
-		case removed && r.user.why[content] != "":
-			end.causes[r.user.why[content]]++
-		case removed && !r.user.linked[content]:
+		case extra <= 0 || r.user.linked[content]:
+		case r.whyBack(content) != "":
+			end.causes[r.whyBack(content)]++
+		case r.whyTwice(content) != "":
+			end.causes["twice: "+r.whyTwice(content)]++
+		case r.user.isRemoved(content):
 			end.returned = append(end.returned, content)
-		case n > 1 && !r.user.linked[content]:
-			if why := r.whyTwice(content); why != "" {
-				end.causes["twice: "+why]++
-			} else {
-				end.twice = append(end.twice, content)
-			}
+		default:
+			end.twice = append(end.twice, content)
 		}
 	}
+}
+
+// whyBack is what may have brought a content back that the user removed.
+func (r *randomRun) whyBack(content string) string {
+	for _, removal := range r.user.removals {
+		if removal.content == content && removal.why != "" {
+			return removal.why
+		}
+	}
+
+	return ""
 }
 
 func (r *randomRun) whyTwice(content string) string {
@@ -372,7 +368,7 @@ func TestModel_RandomHistories(t *testing.T) {
 			var bad, returned, twice []string
 			causes := map[string]int{}
 			for seed := from; seed < from+count; seed++ {
-				end := newRandomRun(&m, seed).play()
+				end := newRandomRun(&m, seed).playSafely()
 				for cause, n := range end.causes {
 					causes[cause] += n
 				}
@@ -392,4 +388,15 @@ func TestModel_RandomHistories(t *testing.T) {
 			require.Empty(t, twice, "there twice for no listed cause")
 		})
 	}
+}
+
+// playSafely turns a panic into a bad ending, with the seed that made it.
+func (r *randomRun) playSafely() (end *ending) {
+	defer func() {
+		if p := recover(); p != nil {
+			end = &ending{bad: fmt.Sprint("panic: ", p)}
+		}
+	}()
+
+	return r.play()
 }

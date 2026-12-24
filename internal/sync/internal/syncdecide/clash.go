@@ -3,6 +3,8 @@ package syncdecide
 import (
 	"cmp"
 	"slices"
+
+	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 )
 
 // nameApart gives every living item a name of its own (Decide 6): two that
@@ -72,7 +74,7 @@ func claim(x *row, at slot) int {
 // areOne reports whether an item known only on OneDrive and one known only
 // here are the same: two folders, or two files with equal content.
 func (d *decider) areOne(there, here *row) bool {
-	return there.Type == here.Type && there.ContentOwner == here.ContentOwner &&
+	return there.Type == here.Type &&
 		there.Sides[Here].Presence == None && there.Sides[OneDrive].Presence == Has &&
 		here.Sides[OneDrive].Presence == None && here.Sides[Here].Presence == Has &&
 		(!there.isFile() || sameKnownContent(&there.Sides[OneDrive].Facts, &here.Sides[Here].Facts))
@@ -93,7 +95,6 @@ func (d *decider) join(there, here *row) []*row {
 	there.Sides[Here].Version = there.Sides[OneDrive].Version
 	// What this computer had is the start, so OneDrive's spelling stands.
 	there.setAgreed(Agreement{Place: here.Sides[Here].Place, Version: there.Sides[OneDrive].Version})
-	there.SeenOnce = true
 	there.frozen = there.frozen || here.frozen
 	d.littered[Here][there.Key] = d.littered[Here][there.Key] || d.littered[Here][here.Key]
 	d.filled[there.Key] = d.inUse(there.Key) || d.inUse(here.Key)
@@ -118,7 +119,7 @@ func (d *decider) join(there, here *row) []*row {
 // and another folder has its name. While deletes are held nothing does: the
 // folder may be where a missing tree comes back.
 func (d *decider) givesWay(x, to *row) bool {
-	if x.isFile() || to.isFile() || x.frozen || x.ContentOwner != "" || len(d.heldBy) > 0 || d.inUse(x.Key) {
+	if x.isFile() || to.isFile() || x.frozen || len(d.heldBy) > 0 || d.inUse(x.Key) {
 		return false
 	}
 	has, lacks := &x.Sides[Here], &x.Sides[OneDrive]
@@ -146,9 +147,12 @@ func (d *decider) inUse(folder Key) bool {
 // stands there now and leaves is waited for, so the name stays the same while
 // the decision is carried out.
 func (d *decider) rename(x *row) {
-	name := x.want.Place.Name
+	stem, ext := x.want.Place.Name, ""
+	if x.isFile() {
+		stem, ext = syncdomain.ConflictStemExt(stem)
+	}
 	for n := 1; ; n++ {
-		x.want.Place.Name = conflictName(name, x.Type, d.policy.Now, n)
+		x.want.Place.Name = syncdomain.ConflictName(stem, ext, d.policy.Now, n)
 		at := slotOf(x.want.Place)
 		if d.names[at] == nil && !d.taken[Here][at] && !d.taken[OneDrive][at] {
 			d.names[at] = x

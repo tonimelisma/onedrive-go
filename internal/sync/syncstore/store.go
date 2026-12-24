@@ -201,7 +201,7 @@ func openSyncStoreWithHooks(
 	if ensureSchema {
 		schema := applySchema
 		if hooks.Items {
-			schema = applyItemSchema
+			schema = func(ctx context.Context, db *sql.DB) error { return applyItemSchema(ctx, db, now()) }
 		}
 		if err := schema(ctx, db); err != nil {
 			baseErr := fmt.Errorf("apply sync store schema: %w", err)

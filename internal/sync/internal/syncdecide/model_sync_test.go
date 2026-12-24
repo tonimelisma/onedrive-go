@@ -1,6 +1,7 @@
 package syncdecide
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
@@ -12,11 +13,13 @@ import (
 
 // modelSync is the smallest engine around the decision: it looks, decides,
 // saves, and runs steps side by side against the fake sides. Its store is
-// what a crash leaves.
+// what a crash leaves, and as in the engine all that a note is written to: the
+// work under way is told only how a step ended.
 type modelSync struct {
 	w     *fakeWorld
-	store map[Key]Item
+	store modelStore
 	next  Key
+	since int64 // when the store began
 
 	mode     syncdomain.SyncMode
 	confirm  bool // the user confirms every held delete
@@ -42,11 +45,10 @@ type modelSync struct {
 	decision *Decision
 	running  []*runningStep
 	rules    map[string]bool // every rule that applied, for coverage
-	noted    func(Note, *Decision)
 	onStep   func(*Step)
 	// onWrite says that one item got the content of what the user takes for another.
 	onWrite   func(was, is int)
-	onOld     func()
+	onLook    func(map[Key]*taken)
 	onMove    func(*fakeSide, *thing)
 	onCut     func(*runningStep)
 	trace     func(string, ...any)
@@ -61,23 +63,58 @@ type runningStep struct {
 	acted  bool
 	result *Result
 	begun  Begun
+	// cut says that the step ended nobody knows how.
+	cut bool
+	// nameLeft is the old name a move here could not take away.
+	nameLeft *Place
+}
+
+// modelStore keeps the items as text, as the store does: nothing in it is
+// shared with the work under way.
+type modelStore map[Key]string
+
+func (s modelStore) save(item *Item) {
+	text, err := json.Marshal(item)
+	if err != nil {
+		panic(err)
+	}
+	s[item.Key] = string(text)
+}
+
+func (s modelStore) item(key Key) (item Item) {
+	if err := json.Unmarshal([]byte(s[key]), &item); err != nil {
+		panic(err)
+	}
+
+	return item
+}
+
+func (s modelStore) change(key Key, change func(*Item)) {
+	item := s.item(key)
+	change(&item)
+	s.save(&item)
 }
 
 func newModelSync(w *fakeWorld) *modelSync {
 	return &modelSync{
-		w: w, store: map[Key]Item{}, next: 1, rules: map[string]bool{},
+		w: w, store: modelStore{}, next: 1, rules: map[string]bool{},
 		refuses: func(*Step) bool { return false }, between: func() {}, crash: func() bool { return false },
-		noted: func(Note, *Decision) {}, onStep: func(*Step) {}, onOld: func() {}, onWrite: func(_, _ int) {}, onMove: func(*fakeSide, *thing) {}, onCut: func(*runningStep) {}, trace: func(string, ...any) {},
+		onStep: func(*Step) {}, onWrite: func(_, _ int) {}, onMove: func(*fakeSide, *thing) {}, onCut: func(*runningStep) {}, trace: func(string, ...any) {},
 	}
 }
 
 // modelNow dates the conflict names.
 func modelNow() time.Time { return time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC) }
 
+// loseStore has a new store take over.
+func (m *modelSync) loseStore() {
+	m.store, m.next, m.since = modelStore{}, 1, m.w.clock+1
+}
+
 func (m *modelSync) known() Known {
-	k := Known{NextKey: m.next}
+	k := Known{NextKey: m.next, Since: m.since}
 	for _, key := range slices.Sorted(maps.Keys(m.store)) {
-		k.Items = append(k.Items, m.store[key])
+		k.Items = append(k.Items, m.store.item(key))
 	}
 
 	return k
@@ -98,7 +135,6 @@ func (m *modelSync) look() Look {
 			}
 		}
 		if len(can) > 0 {
-			m.onOld()
 			look[OneDrive] = there.listOld(can[m.w.rnd.Intn(len(can))])
 		}
 	}
@@ -132,7 +168,7 @@ func (m *modelSync) decide() error {
 		return err
 	}
 	for i := range d.Items {
-		m.store[d.Items[i].Key] = d.Items[i]
+		m.store.save(&d.Items[i])
 	}
 	for _, key := range d.Removed {
 		delete(m.store, key)
@@ -141,11 +177,32 @@ func (m *modelSync) decide() error {
 	m.work = OpenWork(d, m.mode)
 	for _, note := range d.Notes {
 		m.rules[note.Rule] = true
-		m.noted(note, d)
+	}
+	if m.onLook != nil {
+		m.onLook(m.shown())
 	}
 	m.traceDecision()
 
 	return nil
+}
+
+// shown are the things sync has for each item.
+func (m *modelSync) shown() map[Key]*taken {
+	shown := map[Key]*taken{}
+	for _, x := range m.work.rows {
+		it := &taken{}
+		for side, s := range m.w.sides {
+			if id, known := m.idOf(x.Key, Side(side)); known && id != "" {
+				it.on[side] = s.things[id]
+			}
+			if held := &x.Sides[side]; x.Agreed != nil && held.Version == x.Agreed.Version && held.Facts.Hash != "" {
+				it.common = plain(held.Facts.Hash)
+			}
+		}
+		shown[x.Key] = it
+	}
+
+	return shown
 }
 
 // workOut is a decision on the sides as they are now.
@@ -253,14 +310,7 @@ func (m *modelSync) carryOut() (tried int, err error) {
 		}
 		m.running = slices.Delete(m.running, i, i+1)
 		tried++
-		before := m.wrong()
-		saved := m.work.Done(&step.Step, step.result)
-		m.store[saved.Key] = saved
-		if step.result != nil {
-			if after := m.wrong(); step.Kind != SetAside && after >= before {
-				m.breachf("step %v leaves %d things wrong of %d", step.Step, after, before)
-			}
-		}
+		m.end(step)
 		if m.stable && len(m.running) == 0 {
 			m.checkStable()
 		}
@@ -268,6 +318,19 @@ func (m *modelSync) carryOut() (tried int, err error) {
 	}
 
 	return tried, nil
+}
+
+// end records what a step left, in the store and in the work.
+func (m *modelSync) end(step *runningStep) {
+	before := m.wrong()
+	m.work.Done(&step.Step, step.result)
+	if step.result == nil {
+		return
+	}
+	m.store.change(step.Item, func(item *Item) { *item = item.After(&step.Step, step.result) })
+	if after := m.wrong(); step.Kind != SetAside && after >= before && step.nameLeft == nil {
+		m.breachf("step %v leaves %d things wrong of %d", step.Step, after, before)
+	}
 }
 
 func (m *modelSync) breachf(format string, args ...any) {
@@ -280,7 +343,7 @@ func (m *modelSync) wrong() int {
 	for _, x := range m.work.rows {
 		for side := range x.Sides {
 			held := &x.Sides[side]
-			if x.half && Side(side) == Here {
+			if _, second := held.SecondName(); second {
 				wrong++
 			}
 			switch {
@@ -392,27 +455,33 @@ func (m *modelSync) begin(step *runningStep) {
 }
 
 func (m *modelSync) note(step *runningStep, known Facts, at int64) {
-	noted := m.work.Begin(&step.Step, known, at)
-	step.begun = *noted.Sides[step.Side].Begun
-	m.store[step.Item] = noted
+	step.begun = Begun{Kind: step.Kind, To: step.To, Version: step.Version, Facts: known, At: at}
+	m.store.change(step.Item, func(item *Item) { item.Sides[step.Side].Begun = &step.begun })
 }
 
 // act runs the checks a real executor makes and then the step.
 func (m *modelSync) act(step *runningStep) {
+	step.nameLeft, step.cut = nil, false
 	facts, version, ok := m.tryToAct(step)
 	m.trace("act %v %d %v: %v", step.Kind, step.Item, step.Side, ok)
 	if !ok {
+		if !step.cut { // it is known to have changed nothing
+			m.store.change(step.Item, func(item *Item) { item.Sides[step.Side].Begun = step.Before.Begun })
+		}
+
 		return
 	}
 	m.onStep(&step.Step)
 	m.w.sides[step.Side].remember()
-	step.result = &Result{Facts: facts, Version: version, At: m.w.clock}
+	step.result = &Result{Facts: facts, Version: version, At: m.w.clock, NameLeft: step.nameLeft}
 }
 
 //nolint:gocyclo // the checks of a real executor, in its order
 func (m *modelSync) tryToAct(step *runningStep) (Facts, Version, bool) {
 	s := m.w.sides[step.Side]
 	if m.refuses(&step.Step) {
+		step.cut = m.w.rnd.Intn(2) == 0 // nobody knows whether it was done
+
 		return Facts{}, 0, false
 	}
 	var t *thing
@@ -450,11 +519,19 @@ func (m *modelSync) tryToAct(step *runningStep) (Facts, Version, bool) {
 		return Facts{}, 0, false
 	}
 	if step.begun.Kind == Move && s.at(parent, step.To.Name) == nil { // in two halves
-		s.add(parent, step.To.Name, t.body)
-		if m.w.rnd.Intn(3) == 0 {
+		second := s.add(parent, step.To.Name, t.body)
+		switch m.w.rnd.Intn(4) {
+		case 0:
+			step.cut = true
 			m.onCut(step)
 
 			return Facts{}, 0, false // stopped between them
+		case 1: // the old name could not be taken away
+			left := step.Before.On()
+			step.nameLeft = &left
+			m.removeOtherHalf(step, second)
+
+			return s.facts(second, t.body), step.Before.Version, true
 		}
 	}
 	for _, other := range s.inside(parent) {
@@ -471,13 +548,13 @@ func (m *modelSync) tryToAct(step *runningStep) (Facts, Version, bool) {
 
 // removeOtherHalf takes away the second name a half-done move left.
 func (m *modelSync) removeOtherHalf(step *runningStep, t *thing) {
-	b := step.Before.Begun
-	if b == nil || b.Kind != Move {
+	second, has := step.Before.SecondName()
+	if !has {
 		return
 	}
 	s := m.w.sides[step.Side]
-	parent, known := m.idOf(b.To.Parent, step.Side)
-	if other := s.at(parent, b.To.Name); known && other != nil && other != t && other.body == t.body {
+	parent, known := m.idOf(second.Parent, step.Side)
+	if other := s.at(parent, second.Name); known && other != nil && other != t && other.body == t.body {
 		s.remove(other.id)
 	}
 }
@@ -515,7 +592,7 @@ func (m *modelSync) make(step *runningStep, parent string) (Facts, Version, bool
 	if step.Type == syncdomain.ItemTypeFolder {
 		b := m.w.newBody(true, "")
 		if t := m.w.sides[step.Side.Other()].things[m.otherID(step)]; t != nil {
-			b.origin, b.owner = t.origin, t.owner
+			b.origin = t.origin
 		}
 		t := s.add(parent, step.To.Name, b)
 
@@ -603,13 +680,4 @@ func (d *Decision) Want(key Key) (Want, bool) {
 	}
 
 	return Want{Place: x.want.Place, Version: x.want.Version, Lives: x.lives}, true
-}
-
-// Begin writes a step down as begun, or again with more known of what it
-// makes, and returns the item's facts to save.
-func (w *Work) Begin(step *Step, known Facts, at int64) Item {
-	x := w.by[step.Item]
-	x.Sides[step.Side].Begun = &Begun{Kind: step.Kind, To: step.To, Version: step.Version, Facts: known, At: at}
-
-	return x.Item
 }

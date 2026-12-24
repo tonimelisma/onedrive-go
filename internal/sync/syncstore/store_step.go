@@ -16,14 +16,9 @@ type StepCommit struct {
 	Step    *syncdecide.Step
 	Result  *syncdecide.Result
 	DriveID driveid.ID
-	// Confirmed leaves a delete out of the ledger the hold counts by.
-	Confirmed bool
 	// Kept says that a folder deleted here stayed, for what sync ignores in
 	// it: this side keeps it, and it is not uploaded again (R-2.17.2).
 	Kept bool
-	// OldNameLeft is where a file moved here still has the name it had, nil
-	// when that is gone: the next look finds the file at two names.
-	OldNameLeft *syncdecide.Place
 }
 
 // NoteStep records that a step is about to run, or what more is known of what
@@ -41,18 +36,25 @@ func (s *SyncStore) ForgetStep(ctx context.Context, step *syncdecide.Step) error
 	})
 }
 
-// TakeItem takes out the item both sides agree on that has the given ID on
-// OneDrive, and returns it.
+// TakeItem makes the item both sides agree on that has the given ID on
+// OneDrive one that this side never had, and returns it as it was. The row
+// stays, because others may name it as their folder: a sync that meets it
+// before this side has let the item go takes the two for one again.
 func (s *SyncStore) TakeItem(ctx context.Context, itemID string) (item syncdecide.Item, err error) {
 	tx, err := beginPerfTx(ctx, s.db)
 	if err != nil {
 		return item, fmt.Errorf("syncstore: beginning to take an item out: %w", err)
 	}
 	defer func() { err = finalizeTxRollback(err, tx, "syncstore: rollback taking an item out") }()
-	item, err = scanItem(tx.QueryRowContext(ctx,
-		`DELETE FROM items WHERE r_id = ? AND agreed = 1 RETURNING `+itemColumns(), itemID))
+	item, err = scanItem(tx.QueryRowContext(ctx, `SELECT `+itemColumns()+` FROM items WHERE r_id = ? AND agreed = 1`, itemID))
 	if err != nil {
 		return item, fmt.Errorf("syncstore: taking item %s out: %w", itemID, err)
+	}
+	theirs := item
+	theirs.Agreed, theirs.Sides[syncdecide.Here] = nil, syncdecide.Held{}
+	err = saveItemTx(ctx, tx, &theirs)
+	if err != nil {
+		return item, err
 	}
 	err = s.reachCrashPoint(syncdomain.CrashPointCommitOutcome)
 	if err != nil {
@@ -66,7 +68,7 @@ func (s *SyncStore) TakeItem(ctx context.Context, itemID string) (item syncdecid
 	return item, nil
 }
 
-// PutItem puts back an item TakeItem took out.
+// PutItem puts back an item as it was before TakeItem.
 func (s *SyncStore) PutItem(ctx context.Context, item *syncdecide.Item) error {
 	defer s.forgetCachedBaseline()
 
@@ -133,7 +135,7 @@ func (s *SyncStore) commitStepTx(ctx context.Context, tx sqlTxRunner, c *StepCom
 	if err != nil {
 		return err
 	}
-	if c.Step.Kind == syncdecide.Delete && !c.Confirmed {
+	if c.Step.Kind == syncdecide.Delete && !c.Step.Confirmed { // the hold counts the others
 		action := syncdomain.ActionRemoteDelete
 		if side == syncdecide.Here {
 			action = syncdomain.ActionLocalDelete
@@ -143,9 +145,6 @@ func (s *SyncStore) commitStepTx(ctx context.Context, tx sqlTxRunner, c *StepCom
 		}
 	}
 	after := item.After(c.Step, c.Result)
-	if c.OldNameLeft != nil {
-		after.Sides[side].Begun = &syncdecide.Begun{Kind: syncdecide.Move, To: *c.OldNameLeft, At: c.Result.At}
-	}
 	if err := saveItemTx(ctx, tx, &after); err != nil {
 		return err
 	}
@@ -197,9 +196,8 @@ func recordTreeStepTx(ctx context.Context, tx sqlTxRunner, c *StepCommit) error 
 }
 
 func recordLocalStepTx(ctx context.Context, tx sqlTxRunner, c *StepCommit, was string) error {
-	if half := c.Step.Before.Begun; half != nil && half.Kind == syncdecide.Move {
-		// The step took away the second name too.
-		second, _, err := sidePathTx(ctx, tx, syncdecide.Here, half.To)
+	if name, has := c.Step.Before.SecondName(); has { // the step took it away too
+		second, _, err := sidePathTx(ctx, tx, syncdecide.Here, name)
 		if err != nil {
 			return err
 		}
@@ -272,7 +270,7 @@ func (s *SyncStore) SaveAnswers(ctx context.Context, driveID driveid.ID, answers
 	defer func() { err = finalizeTxRollback(err, tx, "syncstore: rollback direct reads") }()
 	for read, e := range answers {
 		if e == nil {
-			_, err = tx.ExecContext(ctx, `DELETE FROM remote_tree WHERE item_id = ?`, read.Ref)
+			_, err = tx.ExecContext(ctx, sqlDeleteRemoteSubtree, read.Ref)
 		} else {
 			err = upsertRemoteTreeTx(ctx, tx, driveID.String(), e.Parent, e.Name, e.Type, &e.Facts)
 		}

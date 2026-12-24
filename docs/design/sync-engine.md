@@ -892,7 +892,8 @@ production never sets it.
 - **A look** (`readItemLook`). Observation runs as always. The store gives the
   part of the drive that changed, `Recognize` names the items it needs OneDrive
   to answer about directly, and those are read one by one until nothing is
-  open. When OneDrive does not answer, those items and what else was asked are
+  open. `remoteBegan` is when the last listing in the store began, a watch's
+  polls included. When OneDrive does not answer, those items and what else was asked are
   left alone for this pass, and the next full rescan comes early as for an
   undecided orphan.
 - **The plan** (`forecastPlan`). The report, the dry run and the retry records

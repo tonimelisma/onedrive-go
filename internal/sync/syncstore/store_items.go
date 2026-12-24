@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncdecide"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
@@ -28,11 +29,12 @@ const itemSchemaSQL = `
 DROP TABLE baseline;
 DROP TABLE remote_state;
 
+-- When the store began to remember: one row.
+CREATE TABLE remembering (since INTEGER NOT NULL);
+
 CREATE TABLE items (
     key            INTEGER PRIMARY KEY AUTOINCREMENT,
     item_type      TEXT    NOT NULL CHECK(item_type IN ('file', 'folder')),
-    content_owner  TEXT    NOT NULL DEFAULT '',
-    seen_once      INTEGER NOT NULL DEFAULT 0,
     agreed         INTEGER NOT NULL DEFAULT 0,
     agreed_parent  INTEGER NOT NULL DEFAULT 0,
     agreed_name    TEXT    NOT NULL DEFAULT '',
@@ -115,16 +117,16 @@ const itemSideColumns = `@presence, @parent, @name, @version, @aside, @id, @etag
 // itemColumns are the columns of items in the order itemArgs binds and
 // scanItem reads them.
 func itemColumns() string {
-	return `key, item_type, content_owner, seen_once, agreed, agreed_parent, agreed_name, agreed_version, ` +
+	return `key, item_type, agreed, agreed_parent, agreed_name, agreed_version, ` +
 		strings.ReplaceAll(itemSideColumns, "@", "l_") + `, ` + strings.ReplaceAll(itemSideColumns, "@", "r_")
 }
 
 // itemColumnCount is how many columns itemColumns names.
-const itemColumnCount = 8 + 2*18
+const itemColumnCount = 6 + 2*18
 
 // applyItemSchema makes the schema by item in an empty database, and accepts
-// a database that has it.
-func applyItemSchema(ctx context.Context, db *sql.DB) (err error) {
+// a database that has it. now is when the store starts to remember.
+func applyItemSchema(ctx context.Context, db *sql.DB, now time.Time) (err error) {
 	tables, err := listUserTables(ctx, db)
 	if err != nil {
 		return fmt.Errorf("syncstore: inspect schema tables: %w", err)
@@ -153,6 +155,9 @@ func applyItemSchema(ctx context.Context, db *sql.DB) (err error) {
 	}
 	if _, err = tx.ExecContext(ctx, `UPDATE store_metadata SET schema_generation = ?`, itemStoreGeneration); err != nil {
 		return fmt.Errorf("syncstore: mark the store by item: %w", err)
+	}
+	if _, err = tx.ExecContext(ctx, `INSERT INTO remembering VALUES (?)`, syncdomain.StoredTimeNano(now)); err != nil {
+		return fmt.Errorf("syncstore: date the store by item: %w", err)
 	}
 	if err = tx.Commit(); err != nil {
 		return fmt.Errorf("syncstore: commit the schema by item: %w", err)
@@ -214,8 +219,7 @@ func itemArgs(item *syncdecide.Item) ([]any, error) {
 		agreed = *item.Agreed
 	}
 	args := make([]any, 0, itemColumnCount)
-	args = append(args, item.Key, item.Type, item.ContentOwner, boolInt(item.SeenOnce),
-		boolInt(item.Agreed != nil), agreed.Place.Parent, agreed.Place.Name, agreed.Version)
+	args = append(args, item.Key, item.Type, boolInt(item.Agreed != nil), agreed.Place.Parent, agreed.Place.Name, agreed.Version)
 	for i := range item.Sides {
 		held := &item.Sides[i]
 		var begun any
@@ -247,7 +251,7 @@ func scanItem(row interface{ Scan(into ...any) error }) (syncdecide.Item, error)
 		inode  [2]int64
 	)
 	into := []any{
-		&item.Key, &item.Type, &item.ContentOwner, &item.SeenOnce,
+		&item.Key, &item.Type,
 		&agrees, &agreed.Place.Parent, &agreed.Place.Name, &agreed.Version,
 	}
 	for i := range item.Sides {

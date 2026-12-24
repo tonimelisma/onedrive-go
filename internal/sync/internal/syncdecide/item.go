@@ -26,14 +26,6 @@ const sides = 2
 // Other is the side s is not.
 func (s Side) Other() Side { return 1 - s }
 
-func (s Side) String() string {
-	if s == Here {
-		return "here"
-	}
-
-	return "OneDrive"
-}
-
 // Presence says whether a side holds an item.
 type Presence int
 
@@ -84,6 +76,9 @@ type Begun struct {
 	At      int64
 }
 
+// moves reports whether the step gives the item another name.
+func (b *Begun) moves() bool { return b != nil && (b.Kind == Move || b.Kind == SetAside) }
+
 // Held is what one side last held of an item.
 type Held struct {
 	Presence Presence
@@ -112,16 +107,9 @@ type Agreement struct {
 type Item struct {
 	Key  Key
 	Type syncdomain.ItemType
-	// ContentOwner names the shared folder whose own engine syncs what is in
-	// this one, or is empty. Nothing in it is an item here.
-	ContentOwner string
 	// Agreed is nil until both sides have held the item.
 	Agreed *Agreement
-	// SeenOnce says that a single look found the item on both sides, not made
-	// there by sync. An old listing can show what is long gone, so nothing is
-	// deleted for being gone from one side until a second look had it on both.
-	SeenOnce bool
-	Sides    [sides]Held
+	Sides  [sides]Held
 }
 
 func (i *Item) isFile() bool { return i.Type == syncdomain.ItemTypeFile }
@@ -167,9 +155,7 @@ func (i *Item) agree() {
 }
 
 func (i *Item) setAgreed(next Agreement) {
-	if i.Agreed == nil || *i.Agreed != next {
-		i.Agreed = &next
-	}
+	i.Agreed = &next
 }
 
 // change says how a side's place differs from the agreed one.
@@ -223,6 +209,17 @@ func (h *Held) On() Place {
 	}
 
 	return h.Place
+}
+
+// SecondName is the other name the file here has: a move that was cut between
+// giving it one name and taking the other away stays begun, and a step that
+// puts the file elsewhere takes both away.
+func (h *Held) SecondName() (Place, bool) {
+	if h.Presence != Has || !h.Begun.moves() {
+		return Place{}, false
+	}
+
+	return h.Begun.To, true
 }
 
 // stood is where the side last had the item, or was being given it.

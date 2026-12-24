@@ -35,9 +35,12 @@ type itemDrive struct {
 	keeps bool
 }
 
+// itemTestStart is when the stores of these tests begin: before every tick.
+func itemTestStart() time.Time { return time.Unix(0, 1) }
+
 func openItemStoreForTest(t *testing.T, path string) *SyncStore {
 	t.Helper()
-	store, err := OpenSyncStoreForTest(t.Context(), path, slog.New(slog.DiscardHandler), true, nil, Hooks{Items: true, SkipFsync: true})
+	store, err := OpenSyncStoreForTest(t.Context(), path, slog.New(slog.DiscardHandler), true, itemTestStart, Hooks{Items: true, SkipFsync: true})
 	require.NoError(t, err)
 	t.Cleanup(func() { assert.NoError(t, store.Close(context.WithoutCancel(t.Context()))) })
 
@@ -151,9 +154,8 @@ func (d *itemDrive) syncOnce(o *LookOptions) int {
 
 				continue
 			}
-			item := work.Done(step, result)
-			stored := d.item(step.Item)
-			require.Equal(d.t, item, stored, "the store and the work disagree after %s", step.Kind)
+			work.Done(step, result)
+			require.Equal(d.t, *work.Item(step.Item), d.item(step.Item), "the store and the work disagree after %s", step.Kind)
 		}
 	}
 	for _, left := range work.Left() {

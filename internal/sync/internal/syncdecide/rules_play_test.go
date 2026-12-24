@@ -1,6 +1,7 @@
 package syncdecide
 
 import (
+	"cmp"
 	"maps"
 	"slices"
 	"strings"
@@ -18,6 +19,9 @@ type ruleCase struct {
 	world       func(w *fakeWorld)
 	steps       []string
 	want, same  string
+	// here is the end on this computer when it differs: another engine syncs a
+	// shared folder, so this one neither makes nor moves it here.
+	here string
 	// different are pairs that must not be one OneDrive item.
 	different string
 }
@@ -125,7 +129,8 @@ func ruleCases() []ruleCase {
 				"here: mv docs/b docs/old/in/a; mkdir docs/new; mkdir docs/new/in; mv Team docs/new/in/Team",
 				"onedrive: mv docs/old docs/new",
 			},
-			want: "docs/new/in/a=docs/b docs/new.conflict-*/in/Team/", same: "docs/old>docs/new Team>docs/new.conflict-*/in/Team",
+			want: "docs/new/in/a=docs/b docs/new.conflict-*/in/ Team/", same: "docs/old>docs/new",
+			here: "docs/new/in/a=docs/b docs/new.conflict-*/in/Team/",
 		},
 		{
 			name: "a shared folder in a folder renamed here", start: "pics/p pics/Team/",
@@ -135,12 +140,12 @@ func ruleCases() []ruleCase {
 		{
 			name: "a folder shared in a folder renamed here meanwhile", start: "pics/p",
 			steps: []string{"here: mv pics photos", "onedrive: mkdir pics/Team; share pics/Team"},
-			want:  "photos/p=pics/p photos/Team/", same: "pics>photos",
+			want:  "photos/p=pics/p photos/Team/", same: "pics>photos", here: "photos/p=pics/p",
 		},
 		{
 			name: "a folder shared in one that comes back to its place", start: "docs/a pics/p",
 			steps: []string{"here: mv pics docs/pics", "onedrive: mv docs pics/docs; mkdir pics/Team; share pics/Team"},
-			want:  "pics/p pics/Team/ pics/docs/a=docs/a", same: "pics>pics docs>pics/docs",
+			want:  "pics/p pics/Team/ pics/docs/a=docs/a", same: "pics>pics docs>pics/docs", here: "pics/p pics/docs/a=docs/a",
 		},
 		{
 			name: "steps: a ring of three", start: "a b c",
@@ -168,7 +173,7 @@ func TestDecide_Rules(t *testing.T) {
 					p.step(step)
 				}
 				p.settle()
-				p.requireEnd(c.want, c.same)
+				p.requireEnds(c.want, cmp.Or(c.here, c.want), c.same)
 				for pair := range strings.FieldsSeq(c.different) {
 					from, to, _ := strings.Cut(pair, ">")
 					require.NotEqual(t, p.ids[from], p.itemAt(to), pair)
@@ -253,7 +258,7 @@ func TestRecognize_LeftAlone(t *testing.T) {
 		leave(p, Here, "d")
 		require.Zero(t, p.syncOnce())
 		require.Equal(t, readTree("d/a b"), p.w.sides[OneDrive].tree())
-		for _, x := range p.sync.store {
+		for _, x := range p.sync.known().Items {
 			require.Equal(t, Has, x.Sides[Here].Presence, "what was known of it stands")
 		}
 	})
@@ -270,7 +275,7 @@ func TestRecognize_LeftAlone(t *testing.T) {
 	t.Run("it keeps a conflict name", func(t *testing.T) {
 		t.Parallel()
 
-		const name = "a" + conflictMark + "20260102-030405"
+		const name = "a" + syncdomain.ConflictMark + "20260102-030405"
 		p := newPlay(t, 1, "a")
 		p.step("here: put " + name + " =mine; put a =L")
 		leave(p, Here, name)
@@ -425,7 +430,7 @@ func TestRecognize_BegunSteps(t *testing.T) {
 		{
 			name: "a swap, the store lost too", start: "a b", before: "onedrive: mv a t; mv b a; mv t b",
 			dies: func(s *Step) bool { return s.Kind == SetAside }, after: "lose the store",
-			want: "a=b b=a a.conflict-*=a b.conflict-*=b", same: "a>b b>a",
+			want: "a=b b=a .swap-1-a=a b.conflict-*=b", same: "a>b b>a",
 		},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -581,8 +586,7 @@ func TestWork_AHalfDoneMoveIsFinished(t *testing.T) {
 				p.step("onedrive: mv a b")
 				require.NoError(t, p.sync.decide())
 				step := p.sync.work.Ready()[0]
-				item := p.sync.work.Begin(&step, step.Before.Facts, p.w.clock)
-				p.sync.store[step.Item] = item
+				p.sync.note(&runningStep{Step: step}, step.Before.Facts, p.w.clock)
 				p.step("here: ln a b")
 				if c.then != "" {
 					p.step(c.then)
@@ -617,8 +621,8 @@ func TestWork_ARefusedStep(t *testing.T) {
 	p.sync.refuses = func(*Step) bool { return true }
 	require.Equal(t, 1, p.syncOnce())
 	require.Equal(t, []Reason{Refused}, p.reasons())
-	for key := range p.sync.store {
-		require.NotNil(t, p.sync.store[key].Sides[OneDrive].Begun)
+	for _, x := range p.sync.known().Items {
+		require.NotNil(t, x.Sides[OneDrive].Begun)
 	}
 	p.sync.refuses = func(*Step) bool { return false }
 	p.settle()

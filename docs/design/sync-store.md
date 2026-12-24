@@ -1247,6 +1247,7 @@ unchanged.
 |---|---|
 | `items` | one row per file or folder under its own number: the agreement, and per side (`l_`, `r_`) presence, place, version, temporary name, facts and begun step |
 | `remote_tree` | what OneDrive was last seen to hold, by OneDrive's ID and parent ID |
+| `remembering` | when the store began: a listing from before is no evidence |
 | `baseline`, `remote_state` | views over the two above, by path, for what reads the synced state by path |
 
 Every other table is the one of today's schema. A begun step is JSON: nothing
@@ -1263,7 +1264,8 @@ asks for a part of it.
   filter hides, paths whose truth is unavailable and the folders of other
   engines become entries that are left alone, also where no row shows them.
   Two items at one name are looked for in what was read; direct answers are
-  laid over the listing first.
+  laid over the listing first (`Listing.Now`). OneDrive's listing can be behind
+  its items by a minute, so it counts as begun `listingLag` before it was.
   What comes back grows with the changes, not with the drive, except on a
   first sync, where everything is a change.
 - **A step** (`store_step.go`). `NoteStep` writes a step down before it runs;
@@ -1271,8 +1273,11 @@ asks for a part of it.
   `remote_tree` or `local_state`, with the delete ledger. A folder delete that
   left ignored content keeps the item on this side alone and records it in
   `kept_local_folders`.
-- **A release.** `TakeItem` removes an item from the store and returns it whole;
-  `PutItem` puts it back when its file could not be deleted here.
+- **A release.** `TakeItem` returns an item whole and leaves a row that says
+  OneDrive alone has it, because other rows may name it as their folder;
+  `PutItem` puts it back when its file could not be deleted here. A run that
+  dies in between ends in the next one
+  (`TestByItem_AReleaseCutByACrashEndsInTheNextRun`).
 
 `TestStoreByItem_APartOfTheDriveDecidesAsTheWholeDoes` changes both sides at
 random and checks on every look that the part gives the decision of the whole,

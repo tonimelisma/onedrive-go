@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"maps"
 	"slices"
+	"strconv"
 
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 )
@@ -70,9 +71,6 @@ func OpenWork(d *Decision, mode syncdomain.SyncMode) *Work {
 		Seen: d.seen, mode: mode, open: map[ItemSide]state{}, waiters: map[ItemSide][]ItemSide{},
 		refused: map[ItemSide]StepKind{},
 	}
-	if !slices.ContainsFunc(w.rows, func(x *row) bool { return !x.isDone(Here) || !x.isDone(OneDrive) }) {
-		return w
-	}
 	w.index()
 	for _, x := range w.rows {
 		w.weigh(ItemSide{Item: x.Key, Side: Here})
@@ -99,8 +97,9 @@ func (x *row) isDone(side Side) bool {
 // alone.
 func (x *row) isPlaced(side Side) bool {
 	held := &x.Sides[side]
+	_, second := held.SecondName()
 
-	return held.Presence == Has && held.Aside == "" && samePlace(held.Place, x.want.Place) && (side != Here || !x.half)
+	return held.Presence == Has && held.Aside == "" && samePlace(held.Place, x.want.Place) && !second
 }
 
 func (w *Work) index() {
@@ -147,8 +146,8 @@ func (w *Work) leave(x *row, side Side) {
 // standsAt is where the side has x: at two names after a half-done move.
 func (x *row) standsAt(side Side) []Place {
 	held := &x.Sides[side]
-	if side == Here && x.half {
-		return []Place{held.Begun.To, held.On()}
+	if second, has := held.SecondName(); has {
+		return []Place{second, held.On()}
 	}
 
 	return []Place{held.On()}
@@ -187,31 +186,28 @@ func compareItemSide(a, b ItemSide) int {
 	return cmp.Or(cmp.Compare(a.Item, b.Item), cmp.Compare(a.Side, b.Side))
 }
 
-// Done records how a step ended and returns the item's facts to save. Only
-// what waited for the step is looked at again; Ready has what it freed. A nil
-// result is a step that was refused: a note of it stays, and the next look
-// settles what it may have done.
-func (w *Work) Done(step *Step, result *Result) Item {
+// Done records how a step ended. Only what waited for the step is looked at
+// again; Ready has what it freed. A nil result is a step that was refused: a
+// note of it stays, and the next look settles what it may have done.
+func (w *Work) Done(step *Step, result *Result) {
 	at := ItemSide{Item: step.Item, Side: step.Side}
 	x := w.by[step.Item]
 	w.running--
-	if result == nil {
+	if result == nil || result.NameLeft != nil {
 		w.refused[at] = step.Kind
-	} else {
+	}
+	if result != nil {
 		w.leave(x, at.Side)
 		x.Item = x.After(step, result)
-		x.half = x.half && step.Side != Here
 		w.stand(x, at.Side)
 	}
-	freed := slices.Concat(w.waiters[at], []ItemSide{at, {Item: at.Item, Side: at.Side.Other()}})
+	freed := w.waiters[at]
 	delete(w.waiters, at)
-	for _, other := range freed {
+	for _, other := range append(freed, at, ItemSide{Item: at.Item, Side: at.Side.Other()}) {
 		if w.open[other].reason != Running || other == at {
 			w.weigh(other)
 		}
 	}
-
-	return x.Item
 }
 
 // Left is everything that is not as decided and why, in a fixed order. When
@@ -227,17 +223,21 @@ func (w *Work) Left() []Left {
 }
 
 // Item is what is known now of an item, nil when the work does not have it.
-func (w *Work) Item(key Key) *Item { return w.by[key].item() }
-
-// StandsHere is the item with a place here, nil when none has it.
-func (w *Work) StandsHere(place Place) *Item { return w.at[Here][slotOf(place)].item() }
-
-func (x *row) item() *Item {
-	if x == nil {
-		return nil
+func (w *Work) Item(key Key) *Item {
+	if x := w.by[key]; x != nil {
+		return &x.Item
 	}
 
-	return &x.Item
+	return nil
+}
+
+// StandsHere is the item with a place here, Root when none has it.
+func (w *Work) StandsHere(place Place) Key {
+	if x := w.at[Here][slotOf(place)]; x != nil {
+		return x.Key
+	}
+
+	return Root
 }
 
 func (w *Work) sorted() []ItemSide { return slices.SortedFunc(maps.Keys(w.open), compareItemSide) }
@@ -367,7 +367,7 @@ func (w *Work) step(x *row, side Side, kind StepKind) state {
 		Before: x.Sides[side], Source: x.Sides[side.Other()], To: x.want.Place, Version: x.want.Version,
 	}
 	if kind == Delete {
-		step.To = x.Sides[side].On()
+		step.To, step.Confirmed = x.Sides[side].On(), w.approved[ItemSide{Item: x.Key, Side: side}]
 	}
 
 	return state{step: step}
@@ -413,6 +413,11 @@ func (w *Work) breakRings() {
 	}
 }
 
+// asidePrefix, a number and "-" stand before an item's own name while it is
+// set aside, for people to see whose it is. The name proves nothing: a
+// temporary name is one that sync wrote down (Held.Aside, a begun SetAside).
+const asidePrefix = ".swap-"
+
 // putAside opens the step that sets one item of the ring aside.
 func (w *Work) putAside(ring []ItemSide) {
 	var able []ItemSide
@@ -429,7 +434,8 @@ func (w *Work) putAside(ring []ItemSide) {
 	s := w.step(w.by[at.Item], at.Side, SetAside)
 	stood := s.step.Before.Place
 	for n := 1; ; n++ {
-		s.step.To = Place{Parent: stood.Parent, Name: asideName(stood.Name, n)}
+		mark := asidePrefix + strconv.Itoa(n) + "-"
+		s.step.To = Place{Parent: stood.Parent, Name: mark + syncdomain.TruncateUTF8(stood.Name, syncdomain.MaxLocalNameBytes-len(mark))}
 		if spot := slotOf(s.step.To); w.at[at.Side][spot] == nil && !w.taken[at.Side][spot] {
 			break
 		}

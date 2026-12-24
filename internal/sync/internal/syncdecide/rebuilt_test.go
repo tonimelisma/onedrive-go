@@ -6,7 +6,8 @@ import (
 
 // loseStore has a new store take over, whose first look at OneDrive is old.
 func (p *play) loseStore(old *Listing) {
-	p.sync.store, p.sync.next, p.sync.serve = map[Key]Item{}, 1, old
+	p.sync.loseStore()
+	p.sync.serve = old
 }
 
 // Validates: R-2.5.8
@@ -33,14 +34,13 @@ func TestDecide_ARebuiltStoreThatReadAnOldListingDeletesNothing(t *testing.T) {
 	}
 }
 
-// Once both sides were seen twice, a delete is the user's.
-func TestDecide_ARebuiltStoreDeletesAfterASecondLook(t *testing.T) {
+// What a new store took in is known: the next delete is the user's.
+func TestDecide_ARebuiltStoreDeletesAfterItsFirstLook(t *testing.T) {
 	t.Parallel()
 
 	for _, side := range []string{"here", "onedrive"} {
 		p := newPlay(t, 1, "d/a d/b x")
 		p.loseStore(nil)
-		p.syncOnce()
 		p.syncOnce()
 		p.step(side + ": rm d/a; rm x")
 		p.settle()

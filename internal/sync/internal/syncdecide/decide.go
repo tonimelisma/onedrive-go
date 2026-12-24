@@ -1,6 +1,7 @@
 package syncdecide
 
 import (
+	"reflect"
 	"slices"
 	"time"
 )
@@ -53,6 +54,7 @@ func Decide(seen *Seen, policy *Policy) (*Decision, error) {
 		d.keepFolders()
 	}
 	d.nameApart()
+	d.approved = policy.Approved
 	if err := d.checkPart(); err != nil {
 		return nil, err
 	}
@@ -63,7 +65,7 @@ func Decide(seen *Seen, policy *Policy) (*Decision, error) {
 	out := &Decision{Removed: d.removed, NextKey: d.next, Held: d.heldBy, Notes: d.notes, seen: d.Seen}
 	for _, x := range d.rows {
 		x.agree()
-		if x.was == nil || !x.was.equals(&x.Item) {
+		if x.was == nil || !reflect.DeepEqual(*x.was, x.Item) {
 			out.Items = append(out.Items, x.Item)
 		}
 	}
@@ -95,7 +97,6 @@ func (d *decider) merge(x *row) {
 
 		return
 	}
-	x.SeenOnce = x.SeenOnce && x.frozen
 	x.want = Agreement{Place: here.Place, Version: there.Version}
 	mine, theirs := x.moved(Here), x.moved(OneDrive)
 	if theirs == moved || mine == stayed || mine == respelled && theirs != stayed {
@@ -155,12 +156,12 @@ func (d *decider) mergeContent(x *row) {
 }
 
 // keptOverDelete reports whether the side that still has the item holds a
-// change the one that deleted it had not seen, or was never seen to lose it.
+// change the one that deleted it had not seen.
 func (x *row) keptOverDelete(has Side) bool {
 	kept, lost := &x.Sides[has], &x.Sides[has.Other()]
 	edited := x.isFile() && kept.Version != lost.Version && kept.Version != x.agreed().Version
 
-	return x.SeenOnce || x.movedUnseen(has) || edited
+	return x.movedUnseen(has) || edited
 }
 
 // movedUnseen reports whether the side has the item elsewhere than the other
@@ -169,20 +170,21 @@ func (x *row) movedUnseen(has Side) bool {
 	return x.moved(has) == moved && slotOf(x.Sides[has].Place) != slotOf(x.Sides[has.Other()].Place)
 }
 
-const keptSeenOnce = "kept: only one look had it on both sides"
-
 // keepOverDeletes keeps the items a delete does not win over, and what went
 // with a folder that is kept so and is still in it. The delete is answered:
 // the side that made it counts as never having had the item.
 func (d *decider) keepOverDeletes() {
 	for _, side := range []Side{Here, OneDrive} {
-		whole, asked := map[Key]bool{}, map[Key]bool{}
+		whole := map[Key]bool{} // of what was asked
 		var keep func(x *row)
 		keep = func(x *row) {
-			if x == nil || asked[x.Key] {
+			if x == nil {
 				return
 			}
-			asked[x.Key] = true
+			if _, asked := whole[x.Key]; asked {
+				return
+			}
+			whole[x.Key] = false
 			lost, kept := &x.Sides[side], &x.Sides[side.Other()]
 			if lost.Presence != Gone || kept.Presence != Has || x.frozen || x.held ||
 				x.isFile() && kept.Version == NoContent { // which sync made for the file that is gone
@@ -202,12 +204,8 @@ func (d *decider) keepOverDeletes() {
 }
 
 func (d *decider) keepGone(x *row, side Side) {
-	rule := "kept: a change the delete had not seen"
-	if x.SeenOnce {
-		rule = keptSeenOnce
-	}
-	d.note(x.Key, rule)
-	x.lives, x.SeenOnce = true, false
+	d.note(x.Key, "kept: a change the delete had not seen")
+	x.lives = true
 	x.setAgreed(Agreement{Place: x.Sides[side.Other()].Place, Version: x.agreed().Version})
 	x.Sides[side] = Held{Begun: x.Sides[side].Begun, Wrote: x.Sides[side].Wrote}
 }
@@ -365,18 +363,4 @@ func (x *row) refolder(from, to Key) {
 			held.Begun = &begun
 		}
 	}
-}
-
-func (i *Item) equals(other *Item) bool {
-	a, b := *i, *other
-	if a.Agreed != nil && b.Agreed != nil && *a.Agreed == *b.Agreed {
-		b.Agreed = a.Agreed
-	}
-	for side := range a.Sides {
-		if x, y := a.Sides[side].Begun, b.Sides[side].Begun; x != nil && y != nil && *x == *y {
-			b.Sides[side].Begun = x
-		}
-	}
-
-	return a == b
 }

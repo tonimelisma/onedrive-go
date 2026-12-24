@@ -537,8 +537,8 @@ func (s *stepWork) address(work *syncexec.StepWork) {
 	step.Before, step.Source = x.Sides[step.Side], x.Sides[step.Side.Other()]
 	step.Before.Begun = begun
 	work.Action, work.Folders, work.SecondName, work.RemotePath = stepAction(s, step, s.flow), map[string]string{}, "", ""
-	if step.Side == syncdecide.Here && begun != nil && begun.Kind == syncdecide.Move {
-		work.SecondName = sidePath(s, syncdecide.Here, begun.To)
+	if second, has := step.Before.SecondName(); has && step.Side == syncdecide.Here {
+		work.SecondName = sidePath(s, syncdecide.Here, second)
 	}
 	s.nameFolders(work)
 }
@@ -629,7 +629,7 @@ func stepAction(s *stepWork, step *syncdecide.Step, flow *engineFlow) syncdomain
 // nameSuccessor tells a delete on OneDrive which entry here took the item's
 // former name: it is no sign that the deleted item came back.
 func (s *stepWork) nameSuccessor(deleted syncdecide.Key, action *syncdomain.Action) {
-	if x := s.StandsHere(s.Item(deleted).Sides[syncdecide.Here].On()); x != nil && x.Key != deleted {
+	if x := s.Item(s.StandsHere(s.Item(deleted).Sides[syncdecide.Here].On())); x != nil && x.Key != deleted {
 		action.DeletesReplacedHere = true
 		action.View.Local = localStateOf(x.Type, &x.Sides[syncdecide.Here].Facts)
 	}
@@ -663,11 +663,7 @@ type stepRecords struct {
 func (r *stepRecords) RecordStep(ctx context.Context, work *syncexec.StepWork) error {
 	commit := &syncstore.StepCommit{
 		Step: &work.Step, Result: work.Result, DriveID: r.driveID,
-		Confirmed: work.Action.DeleteConfirmed, Kept: work.Kept,
-	}
-	if work.OldNameLeft {
-		left := work.Step.Before.On()
-		commit.OldNameLeft = &left
+		Kept: work.Kept,
 	}
 
 	return r.CommitStep(ctx, commit)

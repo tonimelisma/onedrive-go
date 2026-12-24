@@ -1,13 +1,13 @@
 package syncstore
 
 import (
-	"cmp"
 	"context"
 	"database/sql"
 	"errors"
 	"fmt"
 	"maps"
 	"slices"
+	"time"
 
 	slashpath "path"
 
@@ -18,8 +18,7 @@ import (
 
 // LookOptions say how the store reads a look.
 type LookOptions struct {
-	// Began is when OneDrive's listing began. One that began before sync's
-	// last change of an item is no evidence about it.
+	// Began is when OneDrive's listing began.
 	Began int64
 	// Answers are the direct reads of OneDrive made for this look so far.
 	Answers map[syncdecide.Read]*syncdecide.Entry
@@ -28,6 +27,11 @@ type LookOptions struct {
 	// Protected are the folders another engine syncs.
 	Protected []string
 }
+
+// listingLag is how far OneDrive's listing can be behind the item itself
+// (docs/reference/graph-api-quirks.md, Delta Endpoint Consistency Lag): a
+// listing that contradicts what sync did up to this long before is asked about.
+const listingLag = 2 * time.Minute
 
 // The settled items are those both sides hold as agreed. They are found inside
 // the database, so a look costs memory for what changed and not for the drive.
@@ -47,12 +51,11 @@ const (
 			JOIN items i ON i.agreed_parent = s.key AND i.agreed = 1
 			JOIN remote_tree r ON r.item_id = i.r_id AND r.parent_id = s.rid
 			JOIN local_state l ON l.path = CASE s.path WHEN '' THEN '' ELSE s.path || '/' END || i.agreed_name
-			WHERE i.seen_once = 0 AND i.l_presence = 1 AND i.r_presence = 1
+			WHERE i.l_presence = 1 AND i.r_presence = 1
 			  AND i.l_parent = i.agreed_parent AND i.r_parent = i.agreed_parent
 			  AND i.l_name = i.agreed_name AND i.r_name = i.agreed_name AND r.name = i.agreed_name
 			  AND i.l_version = i.agreed_version AND i.r_version = i.agreed_version
 			  AND i.l_aside = '' AND i.r_aside = '' AND i.l_begun IS NULL AND i.r_begun IS NULL
-			  AND (i.r_wrote = 0 OR i.r_wrote < ?)
 			  AND r.item_id NOT IN (SELECT rid FROM answered)
 			  AND r.item_type = i.item_type AND l.item_type = i.item_type
 			  AND i.r_etag = COALESCE(r.etag, '') AND i.r_hash = COALESCE(r.hash, '')
@@ -173,7 +176,7 @@ func (l *lookReader) settle(ctx context.Context) error {
 			}
 		}
 	}
-	if _, err := l.tx.ExecContext(ctx, sqlFindSettled, l.options.Began); err != nil {
+	if _, err := l.tx.ExecContext(ctx, sqlFindSettled); err != nil {
 		return fmt.Errorf("syncstore: finding what is settled: %w", err)
 	}
 	hidden, err := collectRows(ctx, l.tx, `SELECT key, path, item_type FROM settled WHERE key <> 0`, nil,
@@ -237,7 +240,7 @@ func (l *lookReader) readEntries(ctx context.Context, paths, ids string) error {
 		})
 	}
 	l.look[syncdecide.OneDrive].Entries = append(l.look[syncdecide.OneDrive].Entries, there...)
-	l.look[syncdecide.OneDrive].Began = l.options.Began
+	l.look[syncdecide.OneDrive].Began = l.options.Began - int64(listingLag)
 	l.look[syncdecide.OneDrive].Answers = l.options.Answers
 
 	return nil
@@ -407,18 +410,7 @@ func markAnswers(there *syncdecide.Listing) {
 // for spellings this computer stores as one (R-2.12.6).
 func (l *lookReader) layAnswers() (twins map[string]bool) {
 	there := &l.look[syncdecide.OneDrive]
-	entries := make(map[string]syncdecide.Entry, len(there.Entries))
-	for i := range there.Entries {
-		entries[there.Entries[i].Ref] = there.Entries[i]
-	}
-	for read, answer := range there.Answers {
-		if answer == nil {
-			delete(entries, read.Ref)
-		} else {
-			entries[answer.Ref] = *answer
-		}
-	}
-	there.Entries = slices.SortedFunc(maps.Values(entries), func(a, b syncdecide.Entry) int { return cmp.Compare(a.Ref, b.Ref) })
+	there.Entries = there.Now()
 	type name struct{ in, name string }
 	at := make(map[name]string, len(there.Entries))
 	twins = map[string]bool{}
@@ -519,8 +511,11 @@ func (l *lookReader) pathOf(side syncdecide.Side, key syncdecide.Key) (string, b
 	return l.paths[side][key], true
 }
 
-// count fills in how much was left out.
+// count fills in how much was left out, and since when anything is known.
 func (l *lookReader) count(ctx context.Context) error {
+	if err := l.tx.QueryRowContext(ctx, `SELECT since - ? FROM remembering`, int64(listingLag)).Scan(&l.known.Since); err != nil {
+		return fmt.Errorf("syncstore: reading when the store began: %w", err)
+	}
 	if err := l.tx.QueryRowContext(ctx, `SELECT COALESCE(MAX(seq), 0) + 1 FROM sqlite_sequence WHERE name = 'items'`).
 		Scan(&l.known.NextKey); err != nil {
 		return fmt.Errorf("syncstore: reading the next item number: %w", err)

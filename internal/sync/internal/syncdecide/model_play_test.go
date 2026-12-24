@@ -164,7 +164,7 @@ func (p *play) edit(side Side, words []string) {
 		}
 		t.parent, t.name = p.parent(s, words[2]), path.Base(words[2])
 	case "share":
-		t.owner = "shared"
+		s.alone[t.id] = true // the engine of the shared folder syncs it
 	case editLink:
 		s.add(p.parent(s, words[2]), path.Base(words[2]), t.body)
 	case "rm":
@@ -236,10 +236,16 @@ func shown(tree map[string]string) map[string]string {
 // ("a>b") are one OneDrive item.
 func (p *play) requireEnd(want, same string) {
 	p.t.Helper()
+	p.requireEnds(want, want, same)
+}
+
+// requireEnds is requireEnd where the two sides end differently.
+func (p *play) requireEnds(want, wantHere, same string) {
+	p.t.Helper()
 
 	here, there := shown(p.w.sides[Here].tree()), shown(p.w.sides[OneDrive].tree())
 	require.Equal(p.t, readTree(want), there, "on OneDrive")
-	require.Equal(p.t, there, here, "here")
+	require.Equal(p.t, readTree(wantHere), here, "here")
 	for pair := range strings.FieldsSeq(same) {
 		from, to, _ := strings.Cut(pair, ">")
 		require.Equal(p.t, p.ids[strings.TrimSuffix(from, "/")], p.itemAt(strings.TrimSuffix(to, "/")), "the item %s", pair)

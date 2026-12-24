@@ -128,7 +128,7 @@ func (s *SyncStore) openScratch(ctx context.Context, path string) (*SyncStore, e
 		return nil, fmt.Errorf("syncstore: copying the store: %w", err)
 	}
 
-	return openSyncStoreWithHooks(ctx, path, s.logger, false, s.nowFunc, Hooks{Items: true, SkipFsync: true})
+	return openSyncStoreWithHooks(ctx, path, s.logger, false, s.nowFunc, s.hooks)
 }
 
 func (s *SyncStore) readScratchPlanningSeed(ctx context.Context) (seed scratchPlanningSeed, err error) {
