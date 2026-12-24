@@ -280,10 +280,10 @@ func TestNightlyFailureKeysKeyATimedOutSeedByItsSubtestName(t *testing.T) {
 	other := "internal/sync." + testCrashFamily + "/" + seedsModelSeedEnv + "=318012"
 	cases := map[string]struct {
 		replay string
-		want   map[string][]string
+		want   []string
 	}{
-		"no replay line":             {want: map[string][]string{timedOut: {nightlySeedsJob}}},
-		"another seed's replay line": {replay: testOtherCrashReplay, want: map[string][]string{other: {nightlySeedsJob}, timedOut: {nightlySeedsJob}}},
+		"no replay line":             {want: []string{timedOut}},
+		"another seed's replay line": {replay: testOtherCrashReplay, want: []string{timedOut, other}},
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {

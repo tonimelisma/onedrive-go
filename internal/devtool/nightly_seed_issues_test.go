@@ -264,16 +264,16 @@ func TestNightlyFailureKeysKeyAFailingSeedByItsReplay(t *testing.T) {
 	remote.jobLogs[nightlyTestSeedsLog] = seedFailureLog(t, "\n--- FAIL: "+other+" (0.00s)", testEngineReplay)
 
 	engine, _ := nightlyTestSeedKeys()
-	assert.Equal(t, map[string][]string{
-		engine:                   {nightlySeedsJob},
-		"internal/sync." + other: {nightlySeedsJob},
+	assert.Equal(t, []string{
+		engine,
+		"internal/sync." + other,
 	}, nightlyTestFailures(t, remote))
 }
 
 // Validates: R-6.10.25
 //
 // An open seed issue is a failing item whatever the night did: the check
-// claims its key for the increment by the same compare-and-swap claim as a
+// claims its key for the increment as it claims a
 // failing test, and prints the command that replays the seed beside its
 // issue. A closed issue's seed is fixed and is not listed.
 func TestNightlyCheckClaimsOpenSeedIssues(t *testing.T) {
@@ -290,12 +290,8 @@ func TestNightlyCheckClaimsOpenSeedIssues(t *testing.T) {
 	out, err := runNightlyCheck(t, remote)
 	require.NoError(t, err)
 
-	claim, claimed := remote.claim(engine)
-	require.True(t, claimed, "the open seed issue's key is claimed")
-	assert.Equal(t, nightlyStateClaimed, claim.State)
-	assert.Equal(t, nightlyTestOwner, claim.Owner)
-	_, claimedClosed := remote.claim(planner)
-	assert.False(t, claimedClosed, "a closed seed issue is not claimed")
+	assert.Equal(t, map[string]nightlyClaim{engine: {Owner: nightlyTestOwner, At: nightlyTestNow()}}, remote.claims(),
+		"the open seed issue's key is claimed, a closed one's is not")
 	number := strconv.Itoa(open.number)
 	assert.Contains(t, out, "  "+engine+": claimed by this increment; fix it here (new claim)\n"+
 		"      replay: "+testEngineReplay+" (seed issue #"+number+")\n"+
@@ -305,27 +301,20 @@ func TestNightlyCheckClaimsOpenSeedIssues(t *testing.T) {
 
 // Validates: R-6.10.23, R-6.10.25
 //
-// A seed claim renewed on a night that did not run the seed keeps the jobs
-// it failed in, which a run containing its fix must pass before the fixed
-// claim is removed.
-func TestNightlyCheckRenewsASeedClaimWithTheJobsItFailedIn(t *testing.T) {
+// A seed claim is renewed on a night that did not run the seed, and an issue
+// that holds no replay line says so.
+func TestNightlyCheckRenewsASeedClaim(t *testing.T) {
 	t.Parallel()
 
 	engine, _ := nightlyTestSeedKeys()
 	remote := newClaimRemote(t, checkConclusionSuccess)
 	withOpenSeedIssue(remote, engine, "earlier")
-	remote.seed(engine, &nightlyClaim{
-		State: nightlyStateClaimed, Owner: nightlyTestOwner, Jobs: []string{nightlySeedsJob},
-		At: nightlyTestNow().Add(-time.Hour).UTC().Format(time.RFC3339),
-	})
+	remote.seedClaim(engine, nightlyTestOwner, time.Hour)
 
 	out, err := runNightlyCheck(t, remote)
 	require.NoError(t, err)
 
-	claim, claimed := remote.claim(engine)
-	require.True(t, claimed)
-	assert.Equal(t, []string{nightlySeedsJob}, claim.Jobs)
-	assert.Equal(t, nightlyTestNow().UTC().Format(time.RFC3339), claim.At, "the claim is renewed")
+	assert.Equal(t, nightlyTestNow(), remote.claims()[engine].At, "the claim is renewed")
 	assert.Contains(t, out, engine+": claimed by this increment; fix it here (claim renewed)\n"+
 		"      replay: none: the issue holds no replay line (seed issue #1)\n")
 }
@@ -440,7 +429,7 @@ func TestNightlyPreMergeGateRequiresAClaimedSeedsIssueToClose(t *testing.T) {
 	remote.prBranch = nightlyTestOwner
 	issue := withOpenSeedIssue(remote, engine, "earlier")
 	number := strconv.Itoa(issue.number)
-	remote.seed(engine, &nightlyClaim{State: nightlyStateClaimed, Owner: nightlyTestOwner})
+	remote.seedClaim(engine, nightlyTestOwner, time.Hour)
 
 	for _, body := range []string{
 		"## Nightly failures\n- " + engine + ": fixed the crash recovery.",

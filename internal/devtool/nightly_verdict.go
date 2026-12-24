@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"maps"
 	"regexp"
 	"slices"
 	"sort"
@@ -346,76 +345,32 @@ func nightlyLogReadDetail(err error) string {
 	return urlQueryPattern.ReplaceAllString(strings.TrimSpace(first), "$1?<query removed>")
 }
 
-// nightlyFailureKeys names what failed in a run, each key with the ci.yml
-// jobs it failed in: every failed test, every stress member over its budget,
-// every failed step whose failure no test names, and the job itself when
-// something failed it that no record names (needsJobKey). A job that did not
-// run yields no key, and the aggregate none while a job it waits for failed.
-func nightlyFailureKeys(reports []nightlyJobReport) map[string][]string {
-	jobsByKey := map[string]map[string]bool{}
-	add := func(key string, job string) {
-		if jobsByKey[key] == nil {
-			jobsByKey[key] = map[string]bool{}
-		}
-		jobsByKey[key][job] = true
-	}
+// nightlyFailureKeys names what failed in a run, sorted, each key once: every
+// failed test, every stress member over its budget, every failed step whose
+// failure no test names, and the job itself when something failed it that no
+// record names (needsJobKey). A job that did not run yields no key, and the
+// aggregate none while a job it waits for failed.
+func nightlyFailureKeys(reports []nightlyJobReport) []string {
+	keys := []string{}
 	for i := range reports {
 		report := &reports[i]
 		if !report.result.failsTheNight() || report.result == nightlyJobNotRun || nightlyAggregateRepeats(reports, i) {
 			continue
 		}
 		if report.needsJobKey() {
-			add(nightlyJobKeyPrefix+sanitizeNightlyKey(report.name), report.workflowJob())
+			keys = append(keys, nightlyJobKeyPrefix+sanitizeNightlyKey(report.name))
 		}
-		for _, step := range report.steps {
-			add(step, report.workflowJob())
-		}
-		for _, test := range report.tests {
-			add(test, report.workflowJob())
-		}
-		for _, member := range report.overBudget {
-			add(member, report.workflowJob())
-		}
+		keys = slices.Concat(keys, report.steps, report.tests, report.overBudget)
 	}
+	slices.Sort(keys)
 
-	failures := make(map[string][]string, len(jobsByKey))
-	for key, jobs := range jobsByKey {
-		failures[key] = slices.Sorted(maps.Keys(jobs))
-	}
-
-	return failures
-}
-
-// nightlyJobsPassed reports whether every named ci.yml job ran and passed in
-// every leg. With no job named, every job of the run must have passed.
-func nightlyJobsPassed(jobs []string, reports []nightlyJobReport) bool {
-	if len(jobs) == 0 {
-		return len(nightlyFailedJobs(reports)) == 0
-	}
-	for _, job := range jobs {
-		ran := false
-		for i := range reports {
-			report := &reports[i]
-			if report.workflowJob() != job {
-				continue
-			}
-			if report.result != nightlyJobPassed {
-				return false
-			}
-			ran = true
-		}
-		if !ran {
-			return false
-		}
-	}
-
-	return true
+	return slices.Compact(keys)
 }
 
 // nightlyFailedTestKey is the claim key of a failed test: its package as go
 // test names it, relative to the module (internal/sync), a dot and its
 // top-level name. The key keeps the package's separators, so two packages
-// never share one; nightlyClaimName makes a claim name of it.
+// never share one.
 func nightlyFailedTestKey(failure goTestFailure) string {
 	qualifier := strings.TrimPrefix(failure.pkg, "./")
 	switch failure.pkg {
@@ -447,8 +402,7 @@ func sanitizeNightlyKey(name string) string {
 
 // nightlyStepKey is the claim key of a failed step of a job: step-, the job
 // and the step, each through sanitizeNightlyKey, so the key of the lint step
-// of `verify-full (macos-latest)` is step-verify-full--macos-latest-lint. It
-// is its own claim name (TestNightlyCheckClaimsAFailedStepUnderItsOwnKey).
+// of `verify-full (macos-latest)` is step-verify-full--macos-latest-lint.
 func nightlyStepKey(job string, step verifyStepName) string {
 	return nightlyStepKeyPrefix + sanitizeNightlyKey(job) + "-" + sanitizeNightlyKey(string(step))
 }

@@ -13,6 +13,12 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+// The git commands the fakes answer.
+const (
+	testGitName   = "git"
+	testMergeBase = "merge-base"
+)
+
 type recordedCommand struct {
 	cwd  string
 	env  []string
