@@ -1001,18 +1001,10 @@ func TestQuerySyncState_WithBaselineEntries(t *testing.T) {
 
 	createTestStateDB(t, dbPath)
 
-	db, err := sql.Open("sqlite", synctest.SQLiteFileURI(dbPath, nil))
+	store, err := syncstore.NewSyncStore(t.Context(), dbPath, logger)
 	require.NoError(t, err)
-	defer db.Close()
-
-	ctx := t.Context()
-
-	// Insert a baseline entry.
-	_, err = db.ExecContext(ctx, `INSERT INTO baseline (path, item_id, parent_id, item_type)
-		VALUES ('/test.txt', 'item1', 'root', 'file')`)
-	require.NoError(t, err)
-
-	require.NoError(t, db.Close())
+	seedSyncedFileForStatusTest(t, store, "test.txt", "item1")
+	require.NoError(t, store.Close(t.Context()))
 
 	info := queryLiveSyncState(t.Context(), dbPath, logger)
 	require.NotNil(t, info)
@@ -1029,31 +1021,26 @@ func TestQuerySyncState_RemoteDriftAndConditions(t *testing.T) {
 
 	createTestStateDB(t, dbPath)
 
-	db, err := sql.Open("sqlite", synctest.SQLiteFileURI(dbPath, nil))
-	require.NoError(t, err)
-
 	ctx := t.Context()
 	testDriveID := driveid.New("test-drive-id")
-
-	// Insert remote_state rows with mixed drift shapes.
-	_, err = db.ExecContext(ctx, `INSERT INTO remote_state (path, item_id, item_type) VALUES
-		('/a.txt', 'i1', 'file'),
-		('/b.txt', 'i2', 'file'),
-		('/c.txt', 'i3', 'file'),
-		('/e.txt', 'i5', 'file')`)
-	require.NoError(t, err)
-	_, err = db.ExecContext(ctx, `INSERT INTO baseline (item_id, path, parent_id, item_type, remote_hash, remote_mtime) VALUES
-		('i1', '/a.txt', 'root', 'file', '', 0),
-		('i4', '/d.txt', 'root', 'file', '', 0)`)
-	require.NoError(t, err)
-
-	require.NoError(t, db.Close())
 
 	store, err := syncstore.NewSyncStore(ctx, dbPath, logger)
 	require.NoError(t, err)
 	defer func() {
 		require.NoError(t, store.Close(ctx))
 	}()
+
+	// OneDrive holds a synced file and three new ones; another synced file
+	// is gone there.
+	seedSyncedFileForStatusTest(t, store, "a.txt", "i1")
+	seedSyncedFileForStatusTest(t, store, "d.txt", "i4")
+	var seen []syncdomain.ObservedItem
+	for itemID, name := range map[string]string{"i1": "a.txt", "i2": "b.txt", "i3": "c.txt", "i5": "e.txt"} {
+		seen = append(seen, syncdomain.ObservedItem{
+			DriveID: testDriveID, ItemID: itemID, ParentID: "root", Path: name, ItemType: syncdomain.ItemTypeFile,
+		})
+	}
+	require.NoError(t, store.CommitObservation(ctx, seen, "", testDriveID))
 
 	_, err = store.RecordRetryWorkFailure(ctx, &syncdomain.RetryWorkFailure{
 		Work: syncdomain.RetryWorkKey{
@@ -1175,15 +1162,7 @@ func TestQuerySyncState_UsesReadOnlyStatusSnapshotHelper(t *testing.T) {
 	store, err := syncstore.NewSyncStore(t.Context(), dbPath, logger)
 	require.NoError(t, err)
 
-	require.NoError(t, store.CommitMutation(t.Context(), &syncdomain.BaselineMutation{
-		Action:   syncdomain.ActionDownload,
-		Success:  true,
-		Path:     "/tracked.txt",
-		DriveID:  driveid.New("test-drive-id"),
-		ItemID:   "item-1",
-		ParentID: "root",
-		ItemType: syncdomain.ItemTypeFile,
-	}))
+	seedSyncedFileForStatusTest(t, store, "tracked.txt", "item-1")
 
 	walPath := dbPath + "-wal"
 	shmPath := dbPath + "-shm"
@@ -2068,6 +2047,22 @@ func TestComputeSummary_AggregatesPendingAndRetrying(t *testing.T) {
 }
 
 // createTestStateDB creates a minimal SQLite DB with tables matching the sync schema.
+// seedSyncedFileForStatusTest makes a file at the drive's top one that both
+// sides hold.
+func seedSyncedFileForStatusTest(t *testing.T, store *syncstore.SyncStore, name, itemID string) {
+	t.Helper()
+
+	synced := &syncdomain.BaselineMutation{
+		Action: syncdomain.ActionDownload, Success: true, Path: name, DriveID: driveid.New("test-drive-id"),
+		ItemID: itemID, ParentID: "root", ItemType: syncdomain.ItemTypeFile,
+	}
+	if store.ByItem() {
+		require.NoError(t, store.SeedItemForTest(t.Context(), synced))
+	} else {
+		require.NoError(t, store.CommitMutation(t.Context(), synced))
+	}
+}
+
 func createTestStateDB(t *testing.T, dbPath string) {
 	t.Helper()
 
