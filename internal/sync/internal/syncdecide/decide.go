@@ -232,18 +232,15 @@ func (d *decider) unnest() bool {
 // breakRing takes back the move of one folder of the ring. The others can then
 // stay where they were moved.
 func (d *decider) breakRing(ring []*row) bool {
-	var back *row
 	for _, x := range ring {
-		there := &x.Sides[OneDrive]
-		if there.Presence == Has && there.Place.Parent != x.want.Place.Parent && (back == nil || x.Key < back.Key) {
-			back = x
+		if there := &x.Sides[OneDrive]; there.Presence == Has && there.Place.Parent != x.want.Place.Parent {
+			d.takeBack(x)
+
+			return true
 		}
 	}
-	if back != nil {
-		d.takeBack(back)
-	}
 
-	return back != nil
+	return false
 }
 
 // takeBack puts x where OneDrive has it, and with it whatever was moved here to
