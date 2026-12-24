@@ -27,9 +27,13 @@ type recordedCommand struct {
 }
 
 type fakeRunner struct {
-	runCommands         []recordedCommand
-	outputCommands      []recordedCommand
-	combinedCommands    []recordedCommand
+	runCommands      []recordedCommand
+	outputCommands   []recordedCommand
+	combinedCommands []recordedCommand
+	// deadCodeRuns counts the runs of the dead code tool, which lists nothing
+	// unless deadCodeFunc answers for it.
+	deadCodeRuns        int
+	deadCodeFunc        func(args []string) ([]byte, error)
 	outputs             map[string][]byte
 	outputsByCWD        map[string]map[string][]byte
 	runErr              error
@@ -98,6 +102,14 @@ func (f *fakeRunner) Output(
 	name string,
 	args ...string,
 ) ([]byte, error) {
+	if slices.Contains(args, deadcodeModule) {
+		f.deadCodeRuns++
+		if f.deadCodeFunc == nil {
+			return []byte("[]"), nil
+		}
+
+		return f.deadCodeFunc(args)
+	}
 	f.outputCommands = append(f.outputCommands, recordedCommand{
 		cwd:  cwd,
 		env:  append([]string{}, env...),
