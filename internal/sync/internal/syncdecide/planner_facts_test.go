@@ -1,0 +1,199 @@
+package syncdecide
+
+import (
+	"slices"
+	"testing"
+
+	"github.com/stretchr/testify/require"
+
+	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
+)
+
+// Validates: R-2.2.7, R-2.3.1, R-6.2.11
+//
+// Two files at one name are one only when their content is proven equal, by
+// their hashes or by both being empty. Taken for equal without proof, the two
+// would differ unnoticed for good. The same goes for two edits of one file.
+func TestDecide_EqualContentIsProven(t *testing.T) {
+	t.Parallel()
+
+	for _, c := range []struct {
+		name        string
+		here, there Facts
+		equal       bool
+	}{
+		{"equal hashes", Facts{Hash: "h", Size: 3}, Facts{Hash: "h", Size: 3}, true},
+		{"other hashes", Facts{Hash: "h", Size: 3}, Facts{Hash: "i", Size: 3}, false},
+		{"no hash, equal size", Facts{Size: 3}, Facts{Size: 3}, false},
+		{"a hash here alone", Facts{Hash: "h", Size: 3}, Facts{Size: 3}, false},
+		{"a hash on OneDrive alone", Facts{Size: 3}, Facts{Hash: "h", Size: 3}, false},
+		{"both empty, a hash here alone", Facts{Hash: "e"}, Facts{}, true},
+		{"both empty, no hash", Facts{}, Facts{}, true},
+	} {
+		t.Run("new files, "+c.name, func(t *testing.T) {
+			t.Parallel()
+
+			look := &Look{Here: {Began: 1}, OneDrive: {Began: 1}}
+			for side, facts := range []Facts{c.here, c.there} {
+				facts.ModTime = int64(side + 1)
+				if Side(side) == OneDrive {
+					facts.ID, facts.ETag = "x", "1"
+				}
+				look[side].Entries = []Entry{{Ref: "x", Name: "x", Type: syncdomain.ItemTypeFile, Facts: facts}}
+			}
+			known := Known{NextKey: 1}
+			d, err := decideOn(t, known, look, &Policy{Now: modelNow()})
+			require.NoError(t, err)
+			require.Equal(t, !c.equal, len(OpenWork(d, syncdomain.SyncBidirectional).Ready()) > 0)
+			living := 0
+			for key := known.NextKey; key < d.NextKey; key++ {
+				if want, _ := d.Want(key); want.Lives {
+					living++
+				}
+			}
+			require.Equal(t, c.equal, living == 1, "two that are not proven equal are two items")
+		})
+		t.Run("edits, "+c.name, func(t *testing.T) {
+			t.Parallel()
+
+			known, look := benchDrive(benchFilesPerFolder * 2)
+			const file = 2
+			for side, facts := range []Facts{c.here, c.there} {
+				is := &look[side].Entries[file].Facts
+				is.Hash, is.Size, is.ModTime, is.ETag = facts.Hash, facts.Size, is.ModTime+5, is.ETag+"-new"
+			}
+			d, err := decideOn(t, known, look, &Policy{Now: modelNow()})
+			require.NoError(t, err)
+			require.Equal(t, !c.equal, len(OpenWork(d, syncdomain.SyncBidirectional).Ready()) > 0)
+			require.Equal(t, c.equal, d.NextKey == known.NextKey)
+		})
+	}
+}
+
+// Validates: R-6.2.5, R-6.4.2
+//
+// A confirmation covers the deletes that were held when the user looked. What
+// was deleted since is judged again, with those: the confirmed ones run and
+// the others wait.
+func TestDecide_AConfirmationCoversWhatWasHeld(t *testing.T) {
+	t.Parallel()
+
+	const confirmed, since = 60, 130
+	known, look := benchDrive(400)
+	deleteHere(look, confirmed+since)
+	policy := &Policy{Approved: map[ItemSide]bool{}}
+	first, err := decideOn(t, known, look, policy)
+	require.NoError(t, err)
+	require.Len(t, first.Held, confirmed+since)
+	for _, held := range first.Held[:confirmed] {
+		policy.Approved[held.ItemSide] = true
+	}
+	d, err := decideOn(t, known, look, policy)
+	require.NoError(t, err)
+	require.Len(t, d.Held, since)
+	steps := OpenWork(d, syncdomain.SyncBidirectional).Ready()
+	require.Len(t, steps, confirmed)
+	for _, step := range steps {
+		require.True(t, policy.Approved[ItemSide{Item: step.Item, Side: step.Side}])
+		require.True(t, step.Confirmed, "a confirmed delete does not count against the next ones")
+	}
+
+	other := &Policy{Approved: map[ItemSide]bool{}}
+	for _, held := range first.Held {
+		other.Approved[ItemSide{Item: held.Item, Side: held.Side.Other()}] = true
+	}
+	d, err = decideOn(t, known, look, other)
+	require.NoError(t, err)
+	require.Len(t, d.Held, confirmed+since, "a confirmation is for the side it was given for")
+}
+
+// Validates: R-6.2.5
+//
+// A folder counts as one delete beside its files. The deletes that ran within
+// the window count with these, on their own side alone.
+func TestDecide_WhatCountsTowardTheHold(t *testing.T) {
+	t.Parallel()
+
+	const files, folders = 400, 20 // of 420 items and the folders above, 30 percent are 127
+	known, look := benchDrive(files)
+	at := len(known.Items)
+	for i := range folders {
+		key, ref := Key(at+i+1), string(rune('a'+i))+"-empty"
+		x := Item{Key: key, Type: syncdomain.ItemTypeFolder, Agreed: &Agreement{Place: Place{Name: ref}}}
+		for side := range x.Sides {
+			x.Sides[side] = Held{Presence: Has, Place: Place{Name: ref}, Facts: Facts{ID: ref}}
+			if Side(side) == OneDrive {
+				look[side].Entries = append(look[side].Entries, Entry{Ref: ref, Name: ref, Type: x.Type, Facts: x.Sides[side].Facts})
+			}
+		}
+		known.Items, known.NextKey = append(known.Items, x), key+1
+	}
+	limit := syncdomain.DeleteLimit(len(known.Items))
+	deleteHere(look, limit-folders)
+	d, err := decideOn(t, known, look, &Policy{})
+	require.NoError(t, err)
+	require.Empty(t, d.Held, "as many as may go")
+	deleteHere(look, 1)
+	d, err = decideOn(t, known, look, &Policy{})
+	require.NoError(t, err)
+	require.Len(t, d.Held, limit+1, "one more, and the folders are held with the files")
+
+	known, look = benchDrive(files)
+	deleteHere(look, limit/2)
+	for side, held := range map[Side]int{OneDrive: limit / 2, Here: 0} {
+		policy := &Policy{}
+		policy.RecentDeletes[side] = limit
+		d, err = decideOn(t, known, look, policy)
+		require.NoError(t, err)
+		require.Len(t, d.Held, held)
+	}
+}
+
+// Validates: R-6.2.15, R-6.2.5
+//
+// A mount point is missing when its folder is, also when a file took its
+// place. A disk that is mounted and was emptied by the user is a folder like
+// any other.
+func TestDecide_AMountPointIsMissingWithItsFolderAlone(t *testing.T) {
+	t.Parallel()
+
+	const folder = 1
+	for _, c := range []struct {
+		name string
+		look func(look *Look, mount Entry)
+		held int
+	}{
+		{"gone", func(*Look, Entry) {}, benchFilesPerFolder + 1},
+		{"a file in its place", func(look *Look, mount Entry) {
+			look[Here].Entries = append(look[Here].Entries, Entry{
+				Ref: "file", Parent: mount.Parent, Name: mount.Name, Type: syncdomain.ItemTypeFile, Facts: Facts{Hash: "f", Size: 1},
+			})
+		}, benchFilesPerFolder + 1},
+		{"emptied", func(look *Look, mount Entry) {
+			look[Here].Entries = slices.Insert(look[Here].Entries, folder, mount)
+		}, 0},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+
+			known, look := benchDrive(400)
+			mount := look[Here].Entries[folder]
+			look[Here].Entries = slices.DeleteFunc(look[Here].Entries, func(e Entry) bool {
+				return e.Ref == mount.Ref || e.Parent == mount.Ref
+			})
+			c.look(look, mount)
+			d, err := decideOn(t, known, look, &Policy{
+				Now: modelNow(), MountPoints: map[Key]bool{known.Items[folder].Key: true},
+			})
+			require.NoError(t, err)
+			require.Len(t, d.Held, c.held)
+			deletes := 0
+			for _, step := range OpenWork(d, syncdomain.SyncBidirectional).Ready() {
+				if step.Kind == Delete {
+					deletes++
+				}
+			}
+			require.Equal(t, c.held == 0, deletes > 0)
+		})
+	}
+}
