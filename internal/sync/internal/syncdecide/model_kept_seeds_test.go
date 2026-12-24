@@ -50,3 +50,13 @@ func TestModel_Seeds5003774And5005939_ATemporaryNameIsNotTakenForAFile(t *testin
 	playSeed(t, "everything", 5003774)
 	playSeed(t, "everything", 5005939)
 }
+
+// Validates: R-2.17.4
+//
+// Taking back a folder's move ends the ring that was the reason for it, while
+// what had its old name is still under a temporary one.
+func TestModel_Seed5008034_WhatIsSetAsideGoesWhereItWasBeingTaken(t *testing.T) {
+	t.Parallel()
+
+	playSeed(t, "no birth times", 5008034)
+}

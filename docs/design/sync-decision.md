@@ -144,6 +144,9 @@ out.
    for that does not bring the rest back.
 5. **Folders inside each other.** One of them goes back to where OneDrive has
    it, and with it whatever was moved here to the name it had left.
+   Sync sets something aside here only to take it to where OneDrive has it, so
+   what stands under a temporary name here goes there in the same way, though the
+   ring may be gone by then (`TestModel_Seed5008034_WhatIsSetAsideGoesWhereItWasBeingTaken`).
 6. **Two items at one name.** One on OneDrive and one known only here, both
    folders or equal files, are one item, unless this side has the first
    elsewhere with something in it (R-2.17.13). A folder with nothing in it gives

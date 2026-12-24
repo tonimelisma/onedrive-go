@@ -213,10 +213,14 @@ func (d *decider) keepFolders() {
 
 // unnest parts folders that ended up inside each other by taking one to where
 // OneDrive has it. One of them is elsewhere there: neither side has a ring, and
-// a folder OneDrive lacks is where it is here. It reports whether it changed
-// anything.
+// a folder OneDrive lacks is where it is here. What was set aside here for that
+// is still on its way, whether or not the ring is still there. It reports
+// whether it changed anything.
 func (d *decider) unnest() bool {
 	for _, x := range d.rows {
+		if there := &x.Sides[OneDrive]; x.lives && x.Sides[Here].Aside != "" && there.Presence == Has && x.want.Place != there.Place {
+			return d.takeBack(x)
+		}
 		if x.isFile() || !x.lives {
 			continue
 		}
@@ -242,16 +246,13 @@ func (d *decider) breakRing(ring []*row) bool {
 			back = x
 		}
 	}
-	if back != nil {
-		d.takeBack(back)
-	}
 
-	return back != nil
+	return back != nil && d.takeBack(back)
 }
 
 // takeBack puts x where OneDrive has it, and with it whatever was moved here to
 // the name it had left.
-func (d *decider) takeBack(x *row) {
+func (d *decider) takeBack(x *row) bool {
 	x.want.Place = x.Sides[OneDrive].Place
 	d.note(x.Key, RuleNested)
 	at := slotOf(x.want.Place)
@@ -260,6 +261,8 @@ func (d *decider) takeBack(x *row) {
 			d.takeBack(y)
 		}
 	}
+
+	return true
 }
 
 // prune drops the items nobody has, keeping a folder as long as anything that
