@@ -197,3 +197,34 @@ func TestDecide_AMountPointIsMissingWithItsFolderAlone(t *testing.T) {
 		})
 	}
 }
+
+// Validates: R-2.4.16, R-5.6.15
+//
+// The empty file of a create cut off before its content is written into. One
+// whose size OneDrive does not say may hold someone's content by now: it is
+// not written over, and the file here becomes one of its own.
+func TestRecognize_AnUnknownSizeIsNoEmptyFile(t *testing.T) {
+	t.Parallel()
+
+	for _, unknown := range []bool{false, true} {
+		known, look := benchDrive(benchFilesPerFolder)
+		mine := Facts{Hash: "mine", Size: 9, ModTime: 5, ChangeTime: 5}
+		item := Item{Key: known.NextKey, Type: syncdomain.ItemTypeFile}
+		item.Sides[Here] = Held{Presence: Has, Place: Place{Name: "doc"}, Version: 1, Facts: mine}
+		item.Sides[OneDrive] = Held{Place: Place{Name: "doc"}, Begun: &Begun{
+			Kind: Make, To: Place{Name: "doc"}, Version: 1, Facts: Facts{ID: "p", Hash: "mine", Size: 9}, At: 1,
+		}}
+		known.Items, known.NextKey = append(known.Items, item), known.NextKey+1
+		look[Here].Entries = append(look[Here].Entries, Entry{Ref: "doc", Name: "doc", Type: item.Type, Facts: mine})
+		look[OneDrive].Entries = append(look[OneDrive].Entries, Entry{
+			Ref: "p", Name: "doc", Type: item.Type, Facts: Facts{ID: "p", ETag: "moved", SizeUnknown: unknown},
+		})
+		d, err := decideOn(t, known, look, &Policy{Now: modelNow()})
+		require.NoError(t, err)
+		written := false
+		for _, step := range OpenWork(d, syncdomain.SyncBidirectional).Ready() {
+			written = written || step.Side == OneDrive && step.Kind == Write
+		}
+		require.Equal(t, !unknown, written)
+	}
+}

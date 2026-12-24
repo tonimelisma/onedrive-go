@@ -8,13 +8,12 @@ import (
 	"github.com/stretchr/testify/assert"
 
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncdecide"
+	"github.com/tonimelisma/onedrive-go/internal/synctest"
 )
 
 // plannerOnlyTest says why a test runs on the planner alone: what it asserts
 // is a part of the planner, which goes with it.
 type plannerOnlyTest struct {
-	// proved are the requirements its tag names.
-	proved string
 	// now are the tests that prove them on a sync by item, each as
 	// package.Test when it is in another package.
 	now []string
@@ -37,20 +36,17 @@ func plannerOnly(name string) bool {
 func TestPlannerOnlyTests_NameTestsOfThisPackage(t *testing.T) {
 	t.Parallel()
 
-	names := map[string]bool{}
-	for _, test := range packageTests {
-		names[test.Name] = true
-	}
+	gone := map[string][]string{}
 	for name, test := range plannerOnlyTests() {
-		assert.True(t, names[name], "%s is a test", name)
 		assert.NotEmpty(t, test.why, name)
-		assert.NotEmpty(t, test.proved, name)
-		assert.NotEmpty(t, test.now, "%s: a promise needs a test that keeps it", name)
 		for _, now := range test.now {
-			assert.True(t, names[now] || strings.Contains(now, "."), "%s, in the place of %s, is a test", now, name)
-			assert.NotContains(t, plannerOnlyTests(), now)
+			if !strings.Contains(now, ".") {
+				now = "sync." + now
+			}
+			gone[name] = append(gone[name], now)
 		}
 	}
+	synctest.AssertPromisesKept(t, "sync", gone)
 }
 
 // byPlanner is what a test expects where the planner and the decision by item
@@ -127,82 +123,80 @@ func entryPaths(entries []syncdecide.Entry) (paths, alone []string) {
 func plannerOnlyTests() map[string]plannerOnlyTest {
 	tests := map[string]plannerOnlyTest{
 		"TestPlanning_UsesBaselineFromTheComparisonSnapshot": {
-			proved: "R-2.17.2", now: []string{"TestByItem_ADecisionReadsTheStoreNotTheRunsCache"},
+			now: []string{"TestByItem_ADecisionReadsTheStoreNotTheRunsCache"},
 			why: "it hands the planner the snapshot of its comparison query",
 		},
 		"TestPlanFollowUp_CountsWorkLeftForTheNextPass": {
-			proved: "R-2.1.7",
-			now:    []string{"TestRunOnce_OneShotUploadsLocalEditInsideFolderRenamedOnline", "TestRunOnce_FollowUpWorkTheRunEndsOnIsLeftForTheNextSync"},
-			why:    "it counts what a plan leaves for the next pass; one decision by item covers a move, an edit and a swap whole",
+			now: []string{"TestRunOnce_OneShotUploadsLocalEditInsideFolderRenamedOnline", "TestRunOnce_FollowUpWorkTheRunEndsOnIsLeftForTheNextSync"},
+			why: "it counts what a plan leaves for the next pass; one decision by item covers a move, an edit and a swap whole",
 		},
 		"TestRunOnce_UnclassifiedRowFailsThePassNamingThePath": {
-			proved: "R-6.2.16", now: []string{"TestByItem_ADecisionThatCannotBeMadeEndsTheRun"},
+			now: []string{"TestByItem_ADecisionThatCannotBeMadeEndsTheRun"},
 			why: "it takes a rule out of the decision table",
 		},
 		"TestRunSteadyStateReplan_UnclassifiedRowEndsTheReplanNamingThePath": {
-			proved: "R-6.2.16, R-2.8.11", now: []string{"TestByItem_ADecisionThatCannotBeMadeEndsTheRun"},
+			now: []string{"TestByItem_ADecisionThatCannotBeMadeEndsTheRun"},
 			why: "it takes a rule out of the decision table",
 		},
 		"TestRunOnce_AFailedCleanupCountsOnlyWhenTheLastPassFailedIt": {
-			proved: "R-2.1.7, R-6.6.28",
-			now:    []string{"TestRunOnce_AFailureTheNextPassNoLongerNeedsIsNotLeft", "TestRunOnce_AFailureALaterPassFinishesIsNotLeft"},
-			why:    "forgetting an item both sides lost is part of saving a decision, not an action that can fail",
+			now: []string{"TestRunOnce_AFailureTheNextPassNoLongerNeedsIsNotLeft", "TestRunOnce_AFailureALaterPassFinishesIsNotLeft"},
+			why: "forgetting an item both sides lost is part of saving a decision, not an action that can fail",
 		},
 	}
 	// An action that only records what both sides already agree on runs without
 	// a worker. By item that is part of saving the decision (SaveDecision).
 	const onlyRecords = "it runs an action that only records"
 	tests["TestRecordFrontier_PublicationOnlyPassLeavesItsRecord"] = plannerOnlyTest{
-		proved: "R-6.10.31", why: onlyRecords,
+		why: onlyRecords,
 		now: []string{"TestRecordFrontier_OneActionPassLeavesItsRecord", "TestRecordFrontier_RecordsTheOrderTheFrontierLeavesIn"},
 	}
 	tests["TestRunPublicationDrainStage_DoesNotReleaseUnrelatedHeldWork"] = plannerOnlyTest{
-		proved: "no requirement", why: onlyRecords,
+		why: onlyRecords,
 		now: []string{"TestReleaseDueHeldTrialsNow_SkipsScopesWithoutHeldDependencyReadyCandidates"},
 	}
 	tests["TestRunPublicationDrainStage_PersistsRetryWorkOnPublicationCommitFailure"] = plannerOnlyTest{
-		proved: "R-2.10.5, R-2.10.33", why: onlyRecords,
-		now: []string{"TestByItem_AStoreThatCannotWriteOnceLosesNothing"},
+		why: onlyRecords,
+		now: []string{"TestEngineFlow_RetryCacheMatchesStoreAfterEveryCompletion", "TestEngineFlow_ProcessNormalDecision_InvalidTerminatesAndRecordsRetryWork", "TestByItem_AStoreThatCannotWriteOnceLosesNothing"},
 	}
 	tests["TestRunPublicationDrainStage_PublicationSuccessClearsRetryWorkAndAdmitsDependents"] = plannerOnlyTest{
-		proved: "R-2.10.5, R-2.10.33", why: onlyRecords,
+		why: onlyRecords,
 		now: []string{"TestEngineFlow_ApplyCompletionSuccess_ClearsRetryWorkAndAdmitsDependents"},
 	}
 	tests["TestRunPublicationDrainStage_PublicationSuccessDoesNotResetScopeFailureWindows"] = plannerOnlyTest{
-		proved: "no requirement", why: onlyRecords,
+		why: onlyRecords,
 		now: []string{"TestEngineFlow_ProcessNormalDecision_RetryableTransientScopeEvidenceStaysUnblockedUntilScopeActivates"},
 	}
 	tests["TestRunPublicationDrainStage_TerminatesWhenPublicationRetryPersistenceFails"] = plannerOnlyTest{
-		proved: "R-6.8", why: onlyRecords,
-		now: []string{"TestByItem_AStoreThatCannotWriteOnceLosesNothing"},
+		why: onlyRecords,
+		now: []string{"TestClearRetryWorkOnSuccess_StoreFailureIsReturned", "TestOneShotRunner_HandleOneShotCompletion_AfterFatalCompletesReleasedReadyAsShutdown", "TestByItem_AStoreThatCannotWriteOnceLosesNothing"},
 	}
 	tests["TestRuntimeArchitecture_PublicationOnlyActionsNeverReachWorkerOutbox"] = plannerOnlyTest{
-		proved: "R-2.10.33", why: onlyRecords,
-		now: []string{"TestReconcileRuntimeStateStage_PrunesAndLoadsDurableRuntimeState"},
+		why: onlyRecords,
+		now: []string{"TestEngineFlow_ApplyCompletionSuccess_ClearsRetryWorkAndAdmitsDependents", "TestReconcileRuntimeStateStage_PrunesAndLoadsDurableRuntimeState"},
 	}
 	tests["TestRuntimeArchitecture_ShutdownDrainDoesNotRoutePublicationWorkToWorkers"] = plannerOnlyTest{
-		proved: "R-2.10.33, R-6.10.10", why: onlyRecords,
-		now: []string{"TestRuntimeArchitecture_ShutdownDrainSealsAdmissionOnCompletionError"},
+		why: onlyRecords,
+		now: []string{"TestEngineFlow_ApplyCompletionSuccess_ClearsRetryWorkAndAdmitsDependents", "TestRuntimeArchitecture_ShutdownDrainSealsAdmissionOnCompletionError"},
 	}
 	tests["TestRuntimeArchitecture_WatchPathsShareAppendReadyFrontierBoundary"] = plannerOnlyTest{
-		proved: "R-2.10.33", why: onlyRecords,
-		now: []string{"TestReconcileRuntimeStateStage_PrunesAndLoadsDurableRuntimeState"},
+		why: onlyRecords,
+		now: []string{"TestEngineFlow_ApplyCompletionSuccess_ClearsRetryWorkAndAdmitsDependents", "TestReconcileRuntimeStateStage_PrunesAndLoadsDurableRuntimeState"},
 	}
 	tests["TestWatchRuntime_HandleWatchActionCompletion_DrainsPublicationOnlyDependents"] = plannerOnlyTest{
-		proved: "no requirement", why: onlyRecords,
+		why: onlyRecords,
 		now: []string{"TestReconcileRuntimeStateStage_PrunesAndLoadsDurableRuntimeState"},
 	}
 	tests["TestWatchRuntime_HandleWatchActionCompletion_DrainsPublicationOnlyDependentsDuringBootstrap"] = plannerOnlyTest{
-		proved: "R-2.10.33", why: onlyRecords,
-		now: []string{"TestReconcileRuntimeStateStage_PrunesAndLoadsDurableRuntimeState"},
+		why: onlyRecords,
+		now: []string{"TestEngineFlow_ApplyCompletionSuccess_ClearsRetryWorkAndAdmitsDependents", "TestReconcileRuntimeStateStage_PrunesAndLoadsDurableRuntimeState"},
 	}
 	tests["TestWatchRuntime_HandleWatchHeldRelease_RetryTickReducesReleasedPublicationRetryOnEngineSide"] = plannerOnlyTest{
-		proved: "R-2.10.33", why: onlyRecords,
-		now: []string{"TestReconcileRuntimeStateStage_PrunesAndLoadsDurableRuntimeState"},
+		why: onlyRecords,
+		now: []string{"TestReleaseDueHeldRetriesNow_ReleasesHeldRetryEntriesOnly", "TestWatchRuntime_ArmRetryTimer_KicksImmediatelyWhenRetryIsDue", "TestReconcileRuntimeStateStage_PrunesAndLoadsDurableRuntimeState"},
 	}
 	tests["TestWatchRuntime_RunNonDrainingWatchStep_BootstrapRetryTickReducesReleasedPublicationRetryOnEngineSide"] = plannerOnlyTest{
-		proved: "R-2.10.33", why: onlyRecords,
-		now: []string{"TestReconcileRuntimeStateStage_PrunesAndLoadsDurableRuntimeState"},
+		why: onlyRecords,
+		now: []string{"TestReleaseDueHeldRetriesNow_ReleasesHeldRetryEntriesOnly", "TestWatchRuntime_ArmRetryTimer_KicksImmediatelyWhenRetryIsDue", "TestReconcileRuntimeStateStage_PrunesAndLoadsDurableRuntimeState"},
 	}
 
 	return tests

@@ -1,19 +1,13 @@
 package syncplan
 
 import (
-	"go/ast"
-	"go/parser"
-	"go/token"
-	"os"
-	"path/filepath"
-	"regexp"
 	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
 
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
+	"github.com/tonimelisma/onedrive-go/internal/synctest"
 )
 
 // provenByItem says where a sync that knows items by identity proves what
@@ -404,84 +398,29 @@ func plannerPromises() []provenByItem {
 	}
 }
 
-var validates = regexp.MustCompile(`(?m)^Validates: (.+)$`)
-
-// requirementsOf are the requirements each test function of the package in
-// dir names, and everything its test files say.
-func requirementsOf(t *testing.T, dir string) (byTest map[string][]string, text string) {
-	t.Helper()
-
-	files, err := filepath.Glob(filepath.Join(dir, "*_test.go"))
-	require.NoError(t, err)
-	byTest = map[string][]string{}
-	var all strings.Builder
-	for _, name := range files {
-		source, err := os.ReadFile(name) //nolint:gosec // this repository's own tests
-		require.NoError(t, err)
-		all.Write(source)
-		file, err := parser.ParseFile(token.NewFileSet(), name, source, parser.ParseComments)
-		require.NoError(t, err)
-		for _, decl := range file.Decls {
-			fn, isFunc := decl.(*ast.FuncDecl)
-			if !isFunc || fn.Recv != nil || !strings.HasPrefix(fn.Name.Name, "Test") || fn.Name.Name == "TestMain" {
-				continue
-			}
-			byTest[fn.Name.Name] = []string{}
-			for _, tag := range validates.FindAllStringSubmatch(fn.Doc.Text(), -1) {
-				byTest[fn.Name.Name] = append(byTest[fn.Name.Name], strings.Split(tag[1], ", ")...)
-			}
-		}
-	}
-
-	return byTest, all.String()
-}
-
 // Every test of this package is a past bug the histories hold or has its
 // promise proven by item, by tests and cases that exist and that name every
 // requirement it names.
 func TestPlannerPromises_AreProvenByItem(t *testing.T) {
 	t.Parallel()
 
-	here, _ := requirementsOf(t, ".")
-	delete(here, t.Name())
-	past := map[string]bool{}
-	var played strings.Builder
+	past := map[string]bool{t.Name(): true}
+	var played []string
 	for _, history := range syncfixture.SyncHistories() {
-		played.WriteString(history.Name + "\n")
+		played = append(played, history.Name)
 		for _, source := range history.Sources {
 			_, test, _ := strings.Cut(source, " ")
 			past[test] = true
 		}
 	}
-	byPackage, texts := map[string]map[string][]string{}, map[string]string{}
-	for name, dir := range map[string]string{"syncdecide": "../syncdecide", "sync": "../.."} {
-		byPackage[name], texts[name] = requirementsOf(t, dir)
-	}
-
-	mapped := map[string]bool{}
+	gone := map[string][]string{}
 	for _, promise := range plannerPromises() {
-		proven := map[string]bool{}
-		for _, now := range promise.now {
-			test, scenario, _ := strings.Cut(now, "/")
-			pkg, name, _ := strings.Cut(test, ".")
-			requirements, found := byPackage[pkg][name]
-			assert.True(t, found, "%s is a test", test)
-			for _, requirement := range requirements {
-				proven[requirement] = true
-			}
-			assert.True(t, strings.Contains(texts[pkg], scenario) || strings.Contains(played.String(), scenario+"\n"), "%s is a case", now)
-		}
 		for _, name := range promise.tests {
-			assert.False(t, mapped[name], "%s is there once", name)
-			mapped[name] = true
-			requirements, found := here[name]
-			assert.True(t, found, "%s is a test of this package", name)
-			for _, requirement := range requirements {
-				assert.True(t, proven[requirement], "%s, which %s proves, is proven by %v", requirement, name, promise.now)
-			}
+			assert.NotContains(t, gone, name, "%s is there once", name)
+			gone[name] = promise.now
 		}
 	}
-	for name := range here {
-		assert.True(t, mapped[name] || past[name], "%s has its promise proven by item", name)
+	for _, name := range synctest.AssertPromisesKept(t, "syncplan", gone, played...) {
+		assert.True(t, gone[name] != nil || past[name], "%s has its promise proven by item", name)
 	}
 }
