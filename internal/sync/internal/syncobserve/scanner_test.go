@@ -217,7 +217,7 @@ func TestFullScan_CaseCollision_NoFalseDeletion(t *testing.T) {
 	}
 
 	// Pre-populate baseline with both paths so deletion detection would
-	// fire if they were removed from the observed map.
+	// fire if the scan did not mark them present.
 	baseline := syncfixture.BaselineWith(
 		&syncdomain.BaselineEntry{Path: "Doc.pdf", DriveID: driveid.New("d"), ItemID: "id1"},
 		&syncdomain.BaselineEntry{Path: "doc.pdf", DriveID: driveid.New("d"), ItemID: "id2"},

@@ -6,6 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
+	"strings"
 
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 	"github.com/tonimelisma/onedrive-go/internal/synctree"
@@ -296,37 +298,53 @@ func replaceLocalStateTx(
 	tx sqlTxRunner,
 	rows []syncdomain.LocalStateRow,
 ) (upserted, deleted int, err error) {
-	current, err := listLocalStateRows(ctx, tx)
+	byPath := func(a, b syncdomain.LocalStateRow) int { return strings.Compare(a.Path, b.Path) }
+	if !slices.IsSortedFunc(rows, byPath) {
+		rows = slices.SortedFunc(slices.Values(rows), byPath)
+	}
+
+	// Both sides are in path order, so one pass over each finds the
+	// difference, and only the difference is held. It is written after the
+	// pass: what a write does to a table being read is undefined.
+	var (
+		differ []int
+		gone   []string
+		next   int
+	)
+	err = forEachLocalStateRow(ctx, tx, sqlListLocalState, func(stored *syncdomain.LocalStateRow) error {
+		for ; next < len(rows) && rows[next].Path < stored.Path; next++ {
+			differ = append(differ, next)
+		}
+		if next == len(rows) || rows[next].Path != stored.Path {
+			gone = append(gone, stored.Path)
+			return nil
+		}
+		if rows[next] != *stored {
+			differ = append(differ, next)
+		}
+		next++
+
+		return nil
+	})
 	if err != nil {
 		return 0, 0, err
 	}
-
-	stored := make(map[string]syncdomain.LocalStateRow, len(current))
-	for i := range current {
-		stored[current[i].Path] = current[i]
+	for ; next < len(rows); next++ {
+		differ = append(differ, next)
 	}
 
-	for i := range rows {
-		if old, ok := stored[rows[i].Path]; ok {
-			delete(stored, rows[i].Path)
-			if old == rows[i] {
-				continue
-			}
-		}
+	for _, i := range differ {
 		if err := upsertLocalStateRowTx(ctx, tx, rows[i]); err != nil {
 			return 0, 0, err
 		}
-		upserted++
 	}
-
-	for path := range stored {
+	for _, path := range gone {
 		if err := deleteLocalStatePathTx(ctx, tx, path); err != nil {
 			return 0, 0, err
 		}
-		deleted++
 	}
 
-	return upserted, deleted, nil
+	return len(differ), len(gone), nil
 }
 
 func upsertLocalStateRowsTx(ctx context.Context, tx sqlTxRunner, rows []syncdomain.LocalStateRow) error {
@@ -411,13 +429,28 @@ func listLocalStateRows(ctx context.Context, runner sqlTxRunner) ([]syncdomain.L
 }
 
 func listLocalStateRowsWithQuery(ctx context.Context, runner sqlTxRunner, query string) ([]syncdomain.LocalStateRow, error) {
+	var result []syncdomain.LocalStateRow
+	err := forEachLocalStateRow(ctx, runner, query, func(row *syncdomain.LocalStateRow) error {
+		result = append(result, *row)
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	return result, nil
+}
+
+// forEachLocalStateRow calls fn with every row of query, holding one at a time.
+func forEachLocalStateRow(
+	ctx context.Context, runner sqlTxRunner, query string, fn func(row *syncdomain.LocalStateRow) error,
+) error {
 	rows, err := runner.QueryContext(ctx, query)
 	if err != nil {
-		return nil, fmt.Errorf("syncstore: querying local_state: %w", err)
+		return fmt.Errorf("syncstore: querying local_state: %w", err)
 	}
 	defer rows.Close() //nolint:errcheck // read-only cursor; iteration errors are reported by rows.Err
 
-	var result []syncdomain.LocalStateRow
 	for rows.Next() {
 		var (
 			row              syncdomain.LocalStateRow
@@ -440,7 +473,7 @@ func listLocalStateRowsWithQuery(ctx context.Context, runner sqlTxRunner, query 
 			&row.LocalBirthTime,
 			&localHasIdentity,
 		); err != nil {
-			return nil, fmt.Errorf("syncstore: scanning local_state row: %w", err)
+			return fmt.Errorf("syncstore: scanning local_state row: %w", err)
 		}
 		row.Hash = hash.String
 		if size.Valid {
@@ -452,13 +485,15 @@ func listLocalStateRowsWithQuery(ctx context.Context, runner sqlTxRunner, query 
 		row.LocalDevice = uint64(localDevice)
 		row.LocalInode = uint64(localInode)
 		row.LocalHasIdentity = localHasIdentity != 0
-		result = append(result, row)
+		if err := fn(&row); err != nil {
+			return err
+		}
 	}
 	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("syncstore: iterating local_state rows: %w", err)
+		return fmt.Errorf("syncstore: iterating local_state rows: %w", err)
 	}
 
-	return result, nil
+	return nil
 }
 
 func scanLocalStateRow(

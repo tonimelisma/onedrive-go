@@ -2,6 +2,10 @@ package syncstore
 
 import (
 	"context"
+	"fmt"
+	"maps"
+	"math/rand/v2"
+	"slices"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -109,4 +113,50 @@ func TestReplaceLocalState_RestoringCompleteTruthReportsChange(t *testing.T) {
 	result, err = store.CommitLocalSnapshot(ctx, &LocalSnapshotCommit{Rows: localSnapshotRows()})
 	require.NoError(t, err)
 	assert.False(t, result.RowsChanged, "an unchanged snapshot over complete truth is still no change")
+}
+
+// Validates: R-2.8.17
+// Over random snapshots, in any order, local_state becomes the snapshot and
+// only the rows that differ are written: the store compares the two in one
+// pass in path order, whose edges are rows added or gone at either end.
+func TestReplaceLocalState_RandomSnapshotsLeaveTheSnapshot(t *testing.T) {
+	t.Parallel()
+
+	store := newTestStore(t)
+	ctx := t.Context()
+	writes := installLocalStateWriteCounter(t, store)
+	rng := rand.New(rand.NewPCG(1, 2)) //nolint:gosec // G404: a reproducible test sequence
+	stored := map[string]syncdomain.LocalStateRow{}
+	for range 60 {
+		next := map[string]syncdomain.LocalStateRow{}
+		differ := 0
+		for i := range 12 {
+			if rng.IntN(2) == 0 {
+				continue
+			}
+			row := syncdomain.LocalStateRow{Path: fmt.Sprintf("f%02d", i), ItemType: syncdomain.ItemTypeFile, Hash: "h", Size: int64(rng.IntN(2))}
+			next[row.Path] = row
+			if stored[row.Path] != row {
+				differ++
+			}
+		}
+		for path := range stored {
+			if _, kept := next[path]; !kept {
+				differ++
+			}
+		}
+		before := writes()
+		// The rows come in the map's order: random.
+		rows := slices.Collect(maps.Values(next))
+		result, err := store.CommitLocalSnapshot(ctx, &LocalSnapshotCommit{Rows: rows})
+		require.NoError(t, err)
+		assert.Equal(t, differ, writes()-before)
+		got, err := store.ListLocalState(ctx)
+		require.NoError(t, err)
+		require.ElementsMatch(t, rows, got)
+		if differ > 0 {
+			assert.True(t, result.RowsChanged)
+		}
+		stored = next
+	}
 }

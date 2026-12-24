@@ -18,15 +18,20 @@ type fullScan struct {
 	root      string
 	startNano int64
 
-	// rows holds the row of every entry found, by stored path; changed the
-	// rows that are new or differ from the baseline; jobs the files still to
-	// be hashed; skipped what the engine records as observation issues.
-	rows    map[string]syncdomain.LocalStateRow
+	// paths is what the walk knows of every stored path it came to, and rows
+	// the row of each, at one index, which byPath finds. A scan holds every
+	// path of the drive at once, so each fact is held once and small.
+	byPath map[string]int32
+	paths  []scannedPath
+	rows   []syncdomain.LocalStateRow
+	// present counts the paths found present, those set aside too.
+	present int
+	// changed holds the rows that are new or differ from the baseline; jobs
+	// the files still to be hashed; skipped what the engine records as
+	// observation issues.
 	changed []syncdomain.LocalStateRow
 	jobs    []hashJob
 	skipped []syncdomain.SkippedItem
-	// observed holds every stored path found present, those set aside too.
-	observed map[string]bool
 	// names is every entry the walk accepts, under its on-disk spelling: the
 	// collision phase compares new and changed entries against it.
 	names ScanNames
@@ -35,10 +40,6 @@ type fullScan struct {
 
 	// synced finds the synced item a skipped entry used to be.
 	synced identityIndex
-	// syncedEntries holds, per stored path of a synced item, the file or
-	// folder whose row the scan keeps for it. A second entry with the same
-	// stored path is a Unicode-form twin (admitSyncedEntry).
-	syncedEntries map[string]syncedEntry
 	// droppedHashJobs and droppedTrees are the on-disk paths of twins, and
 	// of folder twins' subtrees, whose hash jobs the walk queued before the
 	// synced item's own entry claimed the row.
@@ -55,16 +56,122 @@ type fullScan struct {
 	crossedMounts      []string
 }
 
-func newFullScan(root string, rootDevice uint64) *fullScan {
+// newFullScan starts a scan of root, which held about expected entries when it
+// was last synced.
+func newFullScan(root string, rootDevice uint64, expected int) *fullScan {
 	return &fullScan{
 		root:            root,
-		rows:            map[string]syncdomain.LocalStateRow{},
-		observed:        map[string]bool{},
+		byPath:          make(map[string]int32, expected),
+		paths:           make([]scannedPath, 0, expected),
+		rows:            make([]syncdomain.LocalStateRow, 0, expected),
 		names:           ScanNames{},
-		syncedEntries:   map[string]syncedEntry{},
 		droppedHashJobs: map[string]struct{}{},
 		dirDevices:      map[string]uint64{"": rootDevice},
 	}
+}
+
+// scannedPath is what a scan knows of one stored path besides its row.
+type scannedPath struct {
+	// entry is, for the path of a synced item, the file or folder whose row
+	// the scan keeps for it, once hasEntry is set. A second entry with the
+	// same stored path is a Unicode-form twin (admitSyncedEntry). Its fsPath
+	// is empty when it is the stored path below the root, as nearly all are.
+	entry    syncedEntry
+	hasEntry bool
+	// hasRow reports that the scan has a row for the path.
+	hasRow bool
+	// present reports that the path was found, set aside or not.
+	present bool
+}
+
+// at returns the index of the stored path p, which it adds when it is new.
+func (s *fullScan) at(p string) int32 {
+	i, known := s.byPath[p]
+	if !known {
+		i = int32(len(s.paths))
+		s.byPath[p] = i
+		s.paths = append(s.paths, scannedPath{})
+		s.rows = append(s.rows, syncdomain.LocalStateRow{})
+	}
+
+	return i
+}
+
+// row returns the row of the stored path p, the zero row when it has none.
+func (s *fullScan) row(p string) syncdomain.LocalStateRow {
+	i, known := s.byPath[p]
+	if !known || !s.paths[i].hasRow {
+		return syncdomain.LocalStateRow{}
+	}
+
+	return s.rows[i]
+}
+
+// setRow makes row the row of its path.
+func (s *fullScan) setRow(row *syncdomain.LocalStateRow) {
+	i := s.at(row.Path)
+	s.rows[i], s.paths[i].hasRow = *row, true
+}
+
+// markPresent records that the stored path p was found.
+func (s *fullScan) markPresent(p string) {
+	i := s.at(p)
+	if !s.paths[i].present {
+		s.paths[i].present = true
+		s.present++
+	}
+}
+
+// isPresent reports whether the stored path p was found.
+func (s *fullScan) isPresent(p string) bool {
+	i, known := s.byPath[p]
+	return known && s.paths[i].present
+}
+
+// syncedEntryAt returns the entry kept for the stored path p of a synced item.
+func (s *fullScan) syncedEntryAt(p string) (entry syncedEntry, seen bool) {
+	i, known := s.byPath[p]
+	if !known || !s.paths[i].hasEntry {
+		return syncedEntry{}, false
+	}
+
+	entry = s.paths[i].entry
+	if entry.fsPath == "" {
+		entry.fsPath = filepath.Join(s.root, p)
+	}
+
+	return entry, true
+}
+
+// keepSyncedEntry makes entry the one kept for the stored path p.
+func (s *fullScan) keepSyncedEntry(p string, entry syncedEntry) {
+	if s.isStoredSpelling(entry.fsPath, p) {
+		entry.fsPath = ""
+	}
+	i := s.at(p)
+	s.paths[i].entry, s.paths[i].hasEntry = entry, true
+}
+
+// isStoredSpelling reports whether fsPath is the stored path p below the root.
+func (s *fullScan) isStoredSpelling(fsPath, p string) bool {
+	return len(fsPath) == len(s.root)+1+len(p) && fsPath == filepath.Join(s.root, p)
+}
+
+// takeRows returns every row in path order and gives up the paths they were
+// found by: the scan has nothing more to look up.
+func (s *fullScan) takeRows() []syncdomain.LocalStateRow {
+	kept := 0
+	for i := range s.rows {
+		if s.paths[i].hasRow {
+			s.rows[kept] = s.rows[i]
+			kept++
+		}
+	}
+	rows := s.rows[:kept]
+	s.byPath, s.paths, s.rows = nil, nil, nil
+	slices.SortFunc(rows, func(a, b syncdomain.LocalStateRow) int { return strings.Compare(a.Path, b.Path) })
+
+	return rows
 }
 
 // syncedEntry is the entry a scan keeps for a synced item's stored path.
@@ -95,14 +202,9 @@ func (s *fullScan) dropEntry(entry syncedEntry, dbRelPath string) {
 	s.names.removeTree(dbRelPath)
 	s.droppedTrees = append(s.droppedTrees, entry.fsPath+string(filepath.Separator))
 	below := dbRelPath + "/"
-	for rowPath := range s.rows {
-		if strings.HasPrefix(rowPath, below) {
-			delete(s.rows, rowPath)
-		}
-	}
-	for entryPath := range s.syncedEntries {
-		if strings.HasPrefix(entryPath, below) {
-			delete(s.syncedEntries, entryPath)
+	for p, i := range s.byPath {
+		if strings.HasPrefix(p, below) {
+			s.paths[i].hasRow, s.paths[i].hasEntry = false, false
 		}
 	}
 }

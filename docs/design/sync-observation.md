@@ -466,7 +466,11 @@ registered below the path, and the path's own if it has one
 (`TestHandleDelete_UnknownDirectoryDropsTheWatchesBelowIt`). A full scan's
 rows are the whole of local truth: a synced item that is gone has no row,
 which the planner reads as a local delete, and the scan walks no baseline to
-find it (`TestFullScan_DeletedSyncedFileHasNoRow`). Local observation reaches the
+find it (`TestFullScan_DeletedSyncedFileHasNoRow`). A scan holds every path of
+the drive until its rows are committed, so it holds each fact once: one row and
+one small record of what the walk knows, found by one index (`fullScan`), and
+each folder's names as a list that is indexed only when a new or changed entry
+there asks for its rivals (`DirNames`, R-6.1.1). Local observation reaches the
 runtime as one `LocalObservation` of one of three kinds on one channel: a
 patch (rows to write, paths and subtrees to remove), a snapshot (every row of
 one full scan with that scan's whole finding set and the mount points it
