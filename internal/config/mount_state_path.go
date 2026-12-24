@@ -3,6 +3,9 @@ package config
 import (
 	"crypto/sha256"
 	"encoding/base64"
+	"errors"
+	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 )
@@ -24,6 +27,39 @@ func MountStatePathForDataDir(dataDir string, mountID string) string {
 	}
 
 	return filepath.Join(dataDir, stateMountPrefix+ref+stateDBSuffix)
+}
+
+// StateDBsIn lists the state databases in the data directory dataDir: the
+// drives' own (DriveStatePathForDataDir) and the shortcut children's
+// (MountStatePathForDataDir), told apart by name. A child's is listed only
+// when it is a regular file with exactly the name this client gives one. A
+// data directory that does not exist has none.
+func StateDBsIn(dataDir string) (drives, children []string, err error) {
+	entries, err := readManagedDir(dataDir)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil, nil
+	}
+	if err != nil {
+		return nil, nil, fmt.Errorf("list the data directory: %w", err)
+	}
+	for _, entry := range entries {
+		name := entry.Name()
+		if !strings.HasPrefix(name, stateDBPrefix) || !strings.HasSuffix(name, stateDBSuffix) {
+			continue
+		}
+		path := filepath.Join(dataDir, name)
+		if !strings.HasPrefix(name, stateMountPrefix) {
+			drives = append(drives, path)
+			continue
+		}
+		ref := strings.TrimSuffix(strings.TrimPrefix(name, stateMountPrefix), stateDBSuffix)
+		digest, decodeErr := base64.RawURLEncoding.DecodeString(ref)
+		if decodeErr == nil && len(digest) == sha256.Size && entry.Type().IsRegular() {
+			children = append(children, path)
+		}
+	}
+
+	return drives, children, nil
 }
 
 // MountRef returns a stable, opaque reference for a mount.

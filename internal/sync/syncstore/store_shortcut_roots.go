@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"slices"
 
+	"github.com/tonimelisma/onedrive-go/internal/config"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncshortcut"
 	"github.com/tonimelisma/onedrive-go/internal/synctree"
@@ -46,6 +47,42 @@ func ShortcutRootBindingsAt(ctx context.Context, dbPath string, namespaces []str
 	}
 
 	return bindings, nil
+}
+
+// ShortcutChildMountIDsAt returns the mount IDs of the shortcut children the
+// drive's store at dbPath records, whatever their state. known is false when
+// the store cannot say which there are: no observation of the drive has
+// completed in it yet (a new or rebuilt store), or a record names no parent.
+// It reads through the read-only inspector and writes nothing.
+//
+// The observation's cursor is read first: a shortcut is recorded before the
+// cursor of the observation that found it, so every shortcut that cursor
+// covers is among the records read after it.
+func ShortcutChildMountIDsAt(ctx context.Context, dbPath string, logger *slog.Logger) (childMountIDs []string, known bool, err error) {
+	observed := false
+	records, err := readWithInspector(ctx, dbPath, logger, func(inspector *storeInspector) ([]syncshortcut.ShortcutRootRecord, error) {
+		if scanErr := inspector.db.QueryRowContext(ctx,
+			`SELECT EXISTS (SELECT 1 FROM observation_state WHERE cursor <> '')`).Scan(&observed); scanErr != nil {
+			return nil, fmt.Errorf("syncstore: reading whether the drive was observed: %w", scanErr)
+		}
+
+		return queryShortcutRootRecords(ctx, inspector.db, "syncstore: querying shortcut_roots", "syncstore: iterating shortcut_roots")
+	})
+	if err != nil {
+		return nil, false, fmt.Errorf("%w: %s: %w", ErrShortcutRootsUnreadable, dbPath, err)
+	}
+	if !observed {
+		return nil, false, nil
+	}
+	for i := range records {
+		childMountID := config.ChildMountID(records[i].NamespaceID, records[i].BindingItemID)
+		if childMountID == "" {
+			return nil, false, nil
+		}
+		childMountIDs = append(childMountIDs, childMountID)
+	}
+
+	return childMountIDs, true, nil
 }
 
 // RenameShortcutRootNamespaceAt gives every shortcut root the store at dbPath

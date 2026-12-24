@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"os"
 	"sort"
 	"strings"
 
@@ -431,14 +430,12 @@ func (e shortcutChildArtifactCleanupExecutor) purge(
 	}
 
 	var errs []error
-	for _, path := range config.StateDBFamily(statePath) {
-		if removeErr := e.remove(path); removeErr != nil && !errors.Is(removeErr, os.ErrNotExist) {
-			errs = append(errs, classifiedShortcutChildCleanupError(
-				shortcutChildArtifactCleanupStateArtifactFailure,
-				"delete its sync state",
-				removeErr,
-			))
-		}
+	if removeErr := e.removeStateDB(statePath); removeErr != nil {
+		errs = append(errs, classifiedShortcutChildCleanupError(
+			shortcutChildArtifactCleanupStateArtifactFailure,
+			"delete its sync state",
+			removeErr,
+		))
 	}
 	if sessionErr := e.deleteUploadSessions(childMountID, scope.localRoot); sessionErr != nil {
 		errs = append(errs, classifiedShortcutChildCleanupError(
