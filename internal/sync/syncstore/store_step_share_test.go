@@ -69,6 +69,8 @@ func countPaths(t *testing.T, store *SyncStore) (count int) {
 // cannot be written fails alone, for its own reason.
 //
 // Validates: R-2.5.7
+//
+//stress:repeat
 func TestShareTx_WritesWhatWaitsTogetherAndFailsOneByOne(t *testing.T) {
 	t.Parallel()
 
@@ -126,6 +128,8 @@ func TestShareTx_WritesWhatWaitsTogetherAndFailsOneByOne(t *testing.T) {
 // A step whose run ends while it waits is not written, and nobody waits for it.
 //
 // Validates: R-2.5.7
+//
+//stress:repeat
 func TestShareTx_AStepThatIsCanceledWhileItWaitsIsNotWritten(t *testing.T) {
 	t.Parallel()
 

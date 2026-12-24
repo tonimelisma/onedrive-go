@@ -121,6 +121,8 @@ func makeStep(action *syncdomain.Action, side syncdecide.Side, folders map[strin
 // The workers run the steps they are handed, each into the folder the step
 // names, record what each left, and tell the engine, which alone counts them
 // and says that they are complete. A step that failed is not recorded.
+//
+//stress:repeat
 func TestWorkerPool_RecordsTheStepsItRan(t *testing.T) {
 	t.Parallel()
 
