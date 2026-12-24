@@ -21,7 +21,7 @@ Callers receive clean, consistent data via `graph.Item` and never deal with API 
 
 - `BootstrapMetadataClient(logger, notices)`: retrying metadata client for login/bootstrap/account discovery before account identity is known
 - `InteractiveMetadataClient(logger, gate, notices)`: retrying metadata client for one interactive target, with caller-owned shared 429 coordination
-- `InteractiveTransferClient(logger, notices)`: retrying transfer client for upload/download/copy-monitor flows
+- `InteractiveTransferClient(logger, gate, notices)`: retrying transfer client for one interactive target's upload/download/copy-monitor flows, given the same gate as its metadata client
 - `SyncClientSet()`: non-retrying metadata/transfer clients for sync classification and sync uploads/downloads
 - `AuthClient()`: the sign-in service's client (token refresh, device code, code exchange), not Graph-facing; see Authentication below
 
@@ -32,7 +32,7 @@ per client (R-6.6.8); a nil `notices` gives the client private announcements.
 `driveops.SessionRuntime` composes those stateless builders into the three runtime shapes the app actually uses:
 
 - bootstrap metadata for login/account discovery before target identity is known
-- target-scoped interactive metadata + shared interactive transfer clients for ordinary CLI work
+- target-scoped interactive metadata and transfer clients, one throttle gate per target, for ordinary CLI work
 - shared non-retrying sync clients for sync workers
 
 Bootstrap remains intentionally unscoped. Before the CLI has both caller
@@ -870,7 +870,7 @@ Generic retry lives in `retry.RetryTransport`, an `http.RoundTripper` wrapper, n
 `NewClient` accepts an `*http.Client` and returns `(*Client, error)` after validating the base URL, the token source and the HTTP client; a nil HTTP client is an error, not `http.DefaultClient`, whose missing deadlines would undo the transport profiles (R-6.8.27). `driveops.SessionRuntime` is the normal production runtime owner for those clients, and it composes the stateless `internal/graphtransport` builders into the concrete profiles the app needs:
 
 - interactive bootstrap/CLI metadata clients compose `RetryTransport{Policy: retry.TransportPolicy()}`, one per sign-in file, so a `Retry-After` delays only the throttled sign-in's requests
-- interactive target-scoped metadata clients inject a shared `retry.ThrottleGate` so later requests against the same drive or shared target respect server `Retry-After`
+- the metadata and the transfer client of one interactive target inject the same `retry.ThrottleGate`, so a `Retry-After` on either holds back every later request against that drive or shared target and no other target's (`TestSessionRuntime_AThrottleHoldsTransfersAndMetadataOfItsTargetOnly`)
 - sync clients pass raw `*http.Client`s so failures return immediately for engine-level classification
 
 This keeps caller profile selection out of `graph` while preserving a single generic retry implementation.
@@ -1099,7 +1099,7 @@ The graph package intentionally keeps runtime ownership narrow:
 - Pre-authenticated URLs (`@microsoft.graph.downloadUrl`, upload session URLs) bypass the Graph API — use `httpClient.Do(req)` directly, no base URL prefix, no auth headers. Never log these URLs.
 - The authenticated-success hook is only a proof signal. It must remain optional, per-client, and side-effect free from the graph package's perspective. Graph owns when the hook fires; callers own any resulting state repair.
 - `graphtransport` is the single home for Graph-facing HTTP transport profile construction. Metadata and transfer clients use transport-level deadlines with `Timeout = 0`; no Graph-facing client uses `http.Client.Timeout`. The auth client (`AuthClient`) is not Graph-facing: it talks to the identity platform, whose answers are small, so it sets a 60 s `http.Client.Timeout` on top of a 30 s response-header deadline (R-6.8.27).
-- Interactive metadata clients may share 429 `Retry-After` coordination through an injected `retry.ThrottleGate`. The coordination scope is the narrowest CLI-known remote boundary: configured drive-root mounts use `(account email, driveID)`, configured mount roots use `(account email, driveID, remoteRootItemID)`, and direct shared-item commands use `(account email, remoteDriveID, remoteItemID)`. Broader account-wide or tenant-wide coordination is intentionally not inferred from ordinary file traffic.
+- The interactive clients of one target share 429 `Retry-After` coordination through an injected `retry.ThrottleGate`. The coordination scope is the narrowest CLI-known remote boundary: configured drive-root mounts use `(account email, driveID)`, configured mount roots use `(account email, driveID, remoteRootItemID)`, and direct shared-item commands use `(account email, remoteDriveID, remoteItemID)`. Broader account-wide or tenant-wide coordination is intentionally not inferred from ordinary file traffic.
 - `driveops.SessionRuntime` selects bootstrap, target-scoped interactive, or sync profiles directly. The CLI and control plane no longer build one cache owner merely to inject it into another.
 - Upload URLs are sensitive credentials. The `UploadURL` type implements `slog.LogValuer` with redaction, matching the `DownloadURL` pattern.
 - Search API calls URL-escape query parameters to prevent special characters from breaking URL construction.
