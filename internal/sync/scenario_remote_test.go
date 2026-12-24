@@ -24,6 +24,9 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 )
 
+// scenarioRootID is the drive root's item ID in moveScenarioRemote.
+const scenarioRootID = "root"
+
 // moveScenarioRemote is a small in-memory OneDrive for multi-pass engine
 // scenarios. It follows the Graph behaviors the engine depends on:
 //
@@ -475,7 +478,7 @@ func (r *moveScenarioRemote) snapshot() []graph.Item {
 	defer r.mu.Unlock()
 	var rest []graph.Item
 	for _, id := range r.sortedIDs() {
-		if id == "root" {
+		if id == scenarioRootID {
 			continue
 		}
 		rest = append(rest, r.reported(id))
