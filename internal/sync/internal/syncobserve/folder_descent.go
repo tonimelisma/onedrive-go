@@ -2,11 +2,13 @@ package syncobserve
 
 import (
 	"fmt"
+	"io/fs"
 	"log/slog"
 	"maps"
 	"path/filepath"
 
 	"github.com/tonimelisma/onedrive-go/internal/localpath"
+	"github.com/tonimelisma/onedrive-go/internal/synctree"
 )
 
 // folderChain holds the folders a traversal of the sync folder is in, from
@@ -68,4 +70,72 @@ func resolvedFolder(fsPath string) (string, error) {
 	}
 
 	return filepath.Clean(resolved), nil
+}
+
+// mountVerdict is what a folder is to the filesystem of the folder it is in.
+type mountVerdict int
+
+const (
+	// folderIsNoMount is a folder on the same filesystem, or one whose
+	// filesystem or parent's is unknown.
+	folderIsNoMount mountVerdict = iota
+	// folderIsCrossedMount is the mount point of another filesystem, which
+	// cross_filesystems has sync go into.
+	folderIsCrossedMount
+	// folderIsForeignMount is one sync does not go into.
+	folderIsForeignMount
+	// folderLostItsMount is a folder recorded as a crossed mount point that is
+	// back on its parent's filesystem: the disk is not mounted, so its synced
+	// content is unavailable, not deleted. While the folder is still on a
+	// filesystem of its own the disk is mounted, and emptying it is an
+	// ordinary delete the hold judges.
+	folderLostItsMount
+)
+
+// isEntered reports whether a traversal goes into the folder.
+func (v mountVerdict) isEntered() bool {
+	return v == folderIsNoMount || v == folderIsCrossedMount
+}
+
+// judgeMount says what the folder with info is, in a folder on parentDevice,
+// zero when that is unknown; recorded are the folders recorded as crossed
+// mount points. Every traversal asks it (R-6.2.15). It compares devices read
+// now, because their numbers can change between boots.
+func (o *LocalObserver) judgeMount(
+	dbRelPath string, info fs.FileInfo, parentDevice uint64, recorded map[string]struct{},
+) mountVerdict {
+	identity, known := synctree.IdentityFromFileInfo(info)
+	if !known || parentDevice == 0 {
+		return folderIsNoMount
+	}
+	_, wasCrossed := recorded[dbRelPath]
+	switch {
+	case identity.Device != parentDevice && o.filterConfig.CrossFilesystems:
+		o.logSkip("crossing into another filesystem", dbRelPath)
+		return folderIsCrossedMount
+	case identity.Device != parentDevice:
+		o.logSkip("not crossing into another filesystem", dbRelPath)
+		return folderIsForeignMount
+	case wasCrossed:
+		o.logSkip("a crossed mount point is no longer mounted", dbRelPath)
+		return folderLostItsMount
+	default:
+		return folderIsNoMount
+	}
+}
+
+// judgeWatchedMount is judgeMount for a folder the watch met at fsPath.
+func (o *LocalObserver) judgeWatchedMount(fsPath, dbRelPath string, info fs.FileInfo) mountVerdict {
+	parentDevice := uint64(0)
+	if parent, _, err := statObservedPath(filepath.Dir(fsPath)); err == nil {
+		if identity, known := synctree.IdentityFromFileInfo(parent); known {
+			parentDevice = identity.Device
+		}
+	}
+	var recorded map[string]struct{}
+	if flags := o.mountBoundaryFlags.Load(); flags != nil {
+		recorded = *flags
+	}
+
+	return o.judgeMount(dbRelPath, info, parentDevice, recorded)
 }

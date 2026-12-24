@@ -106,49 +106,30 @@ func leadsTo(root, relPath string, identity synctree.FileIdentity) bool {
 	return ok && current.Device == identity.Device && current.Inode == identity.Inode
 }
 
-// isForeignMountPoint records the folder's device and reports whether the
-// folder is the mount point of another filesystem that the scan must not
-// cross (R-6.2.15). Only current devices are compared (the folder and its parent,
-// both read in this scan), because device numbers can change between boots.
-// A mount point crossed under cross_filesystems is remembered in the scan
+// admitScannedFolder applies judgeMount to a folder of the scan, whose device
+// it keeps for the folders in it, and records why one is not gone into. A
+// mount point crossed under cross_filesystems is remembered in the scan
 // result, so a later scan can tell its unmounted, empty folder from deleted
 // content.
-func (o *LocalObserver) isForeignMountPoint(
-	scan *fullScan,
-	dbRelPath string,
-	identity synctree.FileIdentity,
-	hasIdentity bool,
-) bool {
-	if !hasIdentity {
-		return false
+func (o *LocalObserver) admitScannedFolder(scan *fullScan, fsPath, dbRelPath string, info fs.FileInfo) bool {
+	verdict := o.judgeMount(dbRelPath, info, scan.dirDevices[parentRelPath(dbRelPath)], scan.mountBoundaryFlags)
+	if identity, known := synctree.IdentityFromFileInfo(info); known {
+		scan.dirDevices[dbRelPath] = identity.Device
 	}
-	parentDevice, known := scan.dirDevices[parentRelPath(dbRelPath)]
-	scan.dirDevices[dbRelPath] = identity.Device
-	if !known || parentDevice == 0 || identity.Device == parentDevice {
-		return false
-	}
-	if o.filterConfig.CrossFilesystems {
+	switch verdict {
+	case folderIsNoMount:
+	case folderIsCrossedMount:
 		scan.crossedMounts = append(scan.crossedMounts, dbRelPath)
-		o.logSkip("crossing into another filesystem", dbRelPath)
-		return false
+	case folderIsForeignMount:
+		scan.skipped = append(scan.skipped, MountBoundarySkippedItem(dbRelPath))
+	case folderLostItsMount:
+		scan.skipped = append(scan.skipped, VanishedMountSkippedItem(dbRelPath))
+	}
+	if !verdict.isEntered() {
+		o.observeSetAside(scan, dbRelPath, fsPath)
 	}
 
-	return true
-}
-
-// flaggedMountIsGone reports whether a folder recorded as a crossed mount
-// point no longer holds that filesystem: it now sits on its parent's device,
-// so the disk is not mounted and its synced content is unavailable, not
-// deleted. A flagged folder still on its own device is the mounted
-// disk, and emptying it is an ordinary delete the hold judges. Call after
-// isForeignMountPoint recorded the folder's device.
-func (s *fullScan) flaggedMountIsGone(dbRelPath string) bool {
-	if _, flagged := s.mountBoundaryFlags[dbRelPath]; !flagged {
-		return false
-	}
-	device := s.dirDevices[dbRelPath]
-	parentDevice, known := s.dirDevices[parentRelPath(dbRelPath)]
-	return known && parentDevice != 0 && device == parentDevice
+	return verdict.isEntered()
 }
 
 func parentRelPath(dbRelPath string) string {

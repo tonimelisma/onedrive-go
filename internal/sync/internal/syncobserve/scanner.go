@@ -458,20 +458,8 @@ func (o *LocalObserver) processObservedInfo(
 		return false, nil
 	}
 
-	if kind == syncdomain.ObservedKindDir {
-		identity, hasIdentity := synctree.IdentityFromFileInfo(info)
-		if o.isForeignMountPoint(scan, dbRelPath, identity, hasIdentity) {
-			scan.skipped = append(scan.skipped, MountBoundarySkippedItem(dbRelPath))
-			o.observeSetAside(scan, dbRelPath, fsPath)
-			o.logSkip("not crossing into another filesystem", dbRelPath)
-			return false, nil
-		}
-		if scan.flaggedMountIsGone(dbRelPath) {
-			scan.skipped = append(scan.skipped, VanishedMountSkippedItem(dbRelPath))
-			o.observeSetAside(scan, dbRelPath, fsPath)
-			o.logSkip("a crossed mount point is no longer mounted", dbRelPath)
-			return false, nil
-		}
+	if kind == syncdomain.ObservedKindDir && !o.admitScannedFolder(scan, fsPath, dbRelPath, info) {
+		return false, nil
 	}
 
 	scan.markPresent(dbRelPath)
