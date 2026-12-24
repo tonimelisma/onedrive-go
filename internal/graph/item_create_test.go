@@ -187,6 +187,44 @@ func TestUpload_NewFileContentGoesByIDConditionalOnTheCreatedETag(t *testing.T) 
 	assert.Empty(t, rec.deleteIfMatch)
 }
 
+// Validates: R-5.6.14, R-5.6.2
+//
+// Without the eTag of the file it made, a client cannot send the content so
+// that another device's edit in between stays: it sends none, and removes the
+// empty file under the eTag it reads.
+func TestUpload_ACreatedFileWithoutAnETagGetsNoContent(t *testing.T) {
+	content := []byte("hello")
+	for _, tc := range []struct {
+		name   string
+		upload func(c *Client) error
+	}{
+		{name: "in one go", upload: func(c *Client) error {
+			_, err := c.Upload(t.Context(), driveid.New("d"), "parent", "a.txt", bytes.NewReader(content), int64(len(content)), time.Time{}, nil)
+			return err
+		}},
+		{name: "through a session of its own", upload: func(c *Client) error {
+			_, err := c.CreateUploadSession(t.Context(), driveid.New("d"), "parent", "a.txt", int64(len(content)), time.Time{})
+			return err
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			rec := &sessionUploadRecorder{createAnswersNoETag: true}
+			srv := newSessionUploadServer(t, rec, http.StatusOK)
+			defer srv.Close()
+
+			err := tc.upload(newTestClient(t, srv.URL))
+
+			require.ErrorIs(t, err, errCreatedWithoutETag)
+			var created *CreatedItemError
+			require.ErrorAs(t, err, &created)
+			assert.True(t, created.Removed)
+			assert.Empty(t, rec.sessionURLs)
+			assert.Empty(t, rec.chunkBodies)
+			assert.Equal(t, []string{createdFileETag}, rec.deleteIfMatch)
+		})
+	}
+}
+
 // Validates: R-5.6.14
 func TestUpload_FailedContentStepRemovesItsEmptyItemConditionally(t *testing.T) {
 	rec := &sessionUploadRecorder{}

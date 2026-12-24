@@ -826,6 +826,8 @@ func (e *Executor) finishIntoPlaceholder(
 			slog.String("path", action.Path), slog.String("item_id", itemID),
 			slog.String("name", item.Name), slog.Int64("size", item.Size))
 		return nil, false, nil
+	case item.ETag == "": // unconditional, the content would replace what another device writes meanwhile
+		return nil, true, fmt.Errorf("resolving the refused create of %s: its placeholder %s has no eTag", action.Path, itemID)
 	}
 	e.logger.Debug("finishing the upload into its placeholder",
 		slog.String("path", action.Path), slog.String("item_id", itemID))

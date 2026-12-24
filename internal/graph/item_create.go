@@ -269,7 +269,10 @@ func (c *Client) UploadCreating(
 		}
 	}
 
-	item, err := c.chunkedUploadToExistingItem(ctx, driveID, created.ID, created.ETag, content, size, mtime, progress)
+	var item *Item
+	if err = canFillConditionally(created); err == nil {
+		item, err = c.chunkedUploadToExistingItem(ctx, driveID, created.ID, created.ETag, content, size, mtime, progress)
+	}
 	if err != nil {
 		removed := c.removeCreatedPlaceholder(ctx, driveID, created, err)
 		return nil, &CreatedItemError{Item: created, Err: err, Removed: removed}
@@ -291,7 +294,10 @@ func (c *Client) CreateUploadSession(
 		return nil, err
 	}
 
-	session, err := c.CreateUploadSessionForItem(ctx, driveID, created.ID, created.ETag, size, mtime)
+	var session *UploadSession
+	if err = canFillConditionally(created); err == nil {
+		session, err = c.CreateUploadSessionForItem(ctx, driveID, created.ID, created.ETag, size, mtime)
+	}
 	if err != nil {
 		removed := c.removeCreatedPlaceholder(ctx, driveID, created, err)
 		return nil, &CreatedItemError{Item: created, Err: err, Removed: removed}
@@ -299,6 +305,19 @@ func (c *Client) CreateUploadSession(
 	session.CreatedETag = created.ETag
 
 	return session, nil
+}
+
+// errCreatedWithoutETag reports a created file whose eTag OneDrive left out.
+var errCreatedWithoutETag = errors.New("graph: OneDrive created the file without an eTag")
+
+// canFillConditionally refuses to send content to a created file without an
+// eTag: unconditional, it would replace what another device wrote since.
+func canFillConditionally(created *Item) error {
+	if created.ETag == "" {
+		return errCreatedWithoutETag
+	}
+
+	return nil
 }
 
 // placeholderCleanupTimeout bounds the whole removal of the empty item a

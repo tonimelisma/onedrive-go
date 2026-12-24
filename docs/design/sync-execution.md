@@ -156,8 +156,8 @@ The executor therefore deletes only on a hash that matches, and refuses when
 there is none. Size and mtime are no proof, since an edit can keep both, and a
 destructive action may not run on the absence of evidence. Each refusal is a superseded precondition, so the next look decides again, and a row that later hashes cleanly deletes normally.
 
-A create upload records its intent at the path before the request, and the
-new item as a pending create through `UploadOpts.OnCreated` before any
+The intent of a create upload is the note of its step, written before the
+request; the new item is recorded as a pending create through `UploadOpts.OnCreated` before any
 content is sent (R-5.6.15). The hook also runs for an item a failure names
 (a large file's session request that failed after its create,
 `TestSessionUpload_FailedSessionRecordsTheItemTheCreateMade`), and it writes
@@ -201,10 +201,15 @@ An unanswered create that cleared its intent would, when it had in fact
 landed, have the next pass read the empty file as someone else's: the user's
 file would be renamed aside as a conflict copy and the empty one downloaded
 (`TestRunOnce_CreateWhoseAnswerWasLostFinishesIntoItsOwnEmptyFile`).
-`uploadNewFile` checks the unknown outcome before the conflict, and reads the
-path's row before it records the attempt's own intent, so it knows whether an
-earlier attempt left one (`priorCreateIntent`: no item ID, within
+`uploadNewFile` checks the unknown outcome before the conflict, and
+is told of the note an earlier attempt left and not of its own (`firstTry`,
+`priorCreateIntent`: no item ID, within
 `PendingCreateIntentTTL`).
+
+The file is on OneDrive, empty, before its content is sent. The content goes
+under the eTag the create answered with, so what another device writes into the
+file in between refuses it and both versions are kept
+(`TestRunOnce_WhatAnotherDeviceDoesToANewFileBeforeItsContentIsSentStays`).
 
 A 409 on the create is resolved, not retried as is (`resolveCreateConflict`).
 The children that hold the name come from one read of the name
@@ -235,7 +240,8 @@ resolved:
   create there is placed by its parent path, and only a location known to be
   elsewhere refuses it). An item renamed or moved online before observation
   took its record along would otherwise receive the user's file under
-  another name or in another folder
+  another name or in another folder. One that reads back without an eTag gets
+  nothing, because the upload could not be conditional
   (`TestFinishIntoPlaceholder_RefusesAnItemThatIsNotAnEmptyLiveFile`). The
   creation eTag does not work, since a canceled upload session moves it
   (`TestRunOnce_UploadOnlyCreateFinishesIntoItsPlaceholderAfterItsETagMoved`);

@@ -98,6 +98,9 @@ type moveScenarioRemote struct {
 	// touching its content, as opening and then canceling an upload session
 	// on the empty item does live (e2e TestE2E_SyncWatch_FileModification).
 	churnInterruptedCreates bool
+	// afterCreate runs between a new file's create and its content, as
+	// another device can.
+	afterCreate func()
 	// loseCreateAnswers makes every create land without its answer: the empty
 	// item exists, the hook never runs, and the caller gets the error
 	// graph.CreateFile returns for a create whose outcome it cannot know.
@@ -913,6 +916,7 @@ func (r *moveScenarioRemote) uploadCreating(
 	interrupt := r.interruptCreates
 	churn := r.churnInterruptedCreates
 	loseAnswer := r.loseCreateAnswers
+	afterCreate := r.afterCreate
 	r.mu.Unlock()
 
 	if loseAnswer {
@@ -935,11 +939,22 @@ func (r *moveScenarioRemote) uploadCreating(
 		return nil, &graph.CreatedItemError{Item: &created, Err: errors.New(scenarioConnectionReset)}
 	}
 
+	if afterCreate != nil {
+		afterCreate()
+	}
+
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if data != "" {
-		r.setContent(t, id, data)
+	// The content goes into the created item under its eTag, as in
+	// graph.UploadCreating.
+	item, ok := r.items[id]
+	switch {
+	case !ok:
+		return nil, &graph.CreatedItemError{Item: &created, Err: graph.ErrNotFound}
+	case item.ETag != created.ETag:
+		return nil, &graph.CreatedItemError{Item: &created, Err: scenarioPreconditionFailed()}
 	}
+	r.setContent(t, id, data)
 	copied := *r.items[id]
 	return &copied, nil
 }

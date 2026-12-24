@@ -520,7 +520,9 @@ an mtime PATCH (live probe 7). The create by body retries the exact
 fresh-parent `404 itemNotFound` with `FreshParentPolicy()`; a
 read-only shared folder answers it with the correct `403`, which is not
 retried. A create never replaces: 409 `nameAlreadyExists` is `ErrConflict`
-(`TestUpload_ExistingNameIsNeverReplaced`). When the content step fails
+(`TestUpload_ExistingNameIsNeverReplaced`). A created item that comes without an
+eTag gets no content, because the request could not be conditional
+(`canFillConditionally`, `TestUpload_ACreatedFileWithoutAnETagGetsNoContent`). When the content step fails
 before its final fragment the created empty item is removed again by
 `RemoveEmptyItem`: it is read back and deleted while still empty, with
 `If-Match` on the eTag just read, because an upload session opened on the

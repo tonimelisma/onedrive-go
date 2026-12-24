@@ -380,6 +380,7 @@ type finishIntoPlaceholderCase struct {
 	parentID   string // the create's parent, "root" for the drive root
 	item       graph.Item
 	wantFinish bool
+	wantErr    string
 }
 
 // Validates: R-5.6.15
@@ -418,6 +419,10 @@ func TestFinishIntoPlaceholder_RefusesAnItemThatIsNotAnEmptyLiveFile(t *testing.
 			item: graph.Item{ID: testPlaceholderID, Name: "doc.txt", ParentID: "folder-other", ETag: `"m,1"`},
 		},
 		{name: "moved out of the drive root", path: "doc.txt", parentID: syncexec.GraphRootID, item: atRoot("doc.txt", "folder-other", "other")},
+		{
+			name: "without an eTag", path: "docs/doc.txt", parentID: "folder-docs", item: inDocs(graph.Item{}),
+			wantFinish: true, wantErr: "has no eTag",
+		},
 		{name: "still in its folder", path: "docs/doc.txt", parentID: "folder-docs", item: inDocs(graph.Item{ETag: `"s,1"`}), wantFinish: true},
 		{name: "still at the drive root", path: "doc.txt", parentID: syncexec.GraphRootID, item: atRoot("doc.txt", "root-id", ""), wantFinish: true},
 	} {
@@ -427,7 +432,7 @@ func TestFinishIntoPlaceholder_RefusesAnItemThatIsNotAnEmptyLiveFile(t *testing.
 			finished, uploads := runFinishIntoPlaceholderCase(t, &tc)
 
 			assert.Equal(t, tc.wantFinish, finished)
-			if !tc.wantFinish {
+			if !tc.wantFinish || tc.wantErr != "" {
 				assert.Zero(t, uploads, "nothing is written into an item that is not this create's placeholder")
 			}
 		})
@@ -458,7 +463,11 @@ func runFinishIntoPlaceholderCase(t *testing.T, tc *finishIntoPlaceholderCase) (
 
 	_, finished, err := e.FinishIntoPlaceholderForTest(t.Context(), &syncdomain.Action{Type: syncdomain.ActionUpload, Item: syncfixture.ItemAt(tc.path), Path: tc.path},
 		driveid.New(syncfixture.TestDriveID), tc.parentID, testPlaceholderID, tc.path, local)
-	require.NoError(t, err)
+	if tc.wantErr != "" {
+		require.ErrorContains(t, err, tc.wantErr)
+	} else {
+		require.NoError(t, err)
+	}
 
 	return finished, uploads
 }

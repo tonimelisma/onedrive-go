@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	stdsync "sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -59,6 +60,57 @@ func TestRunOnce_InterruptedCreateFinishesIntoItsOwnPlaceholder(t *testing.T) {
 		assert.NotContains(t, entry.Name(), "conflict", "no conflict copy")
 	}
 	requireScenarioQuietPlan(t, eng)
+}
+
+// Validates: R-5.6.2, R-5.6.14, R-2.4.8
+//
+// A new file is on OneDrive, empty, before its content is sent. What another
+// device writes into it, or does with it, in between stays: the content is
+// sent under the eTag the create answered with, and both versions are kept.
+func TestRunOnce_WhatAnotherDeviceDoesToANewFileBeforeItsContentIsSentStays(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name  string
+		there func(t *testing.T, remote *moveScenarioRemote)
+		want  []string
+	}{
+		{name: "written", want: []string{"my words\n", "their words\n"}, there: func(t *testing.T, remote *moveScenarioRemote) {
+			t.Helper()
+			remote.putFileAt(t, "doc.txt", "their words\n")
+		}},
+		{name: "deleted", want: []string{"my words\n"}, there: func(t *testing.T, remote *moveScenarioRemote) {
+			t.Helper()
+			remote.deleteAt(t, "doc.txt")
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			remote := newMoveScenarioRemote(driveid.New(syncfixture.EngineTestDriveID))
+			remote.addFile(t, "item-keep", "root", "keep.txt", "keep\n")
+			eng, syncRoot := newTestEngine(t, remote.client(t))
+			runScenarioPass(t, eng)
+			require.NoError(t, os.WriteFile(filepath.Join(syncRoot, "doc.txt"), []byte("my words\n"), 0o600))
+			var once stdsync.Once
+			remote.mu.Lock()
+			remote.afterCreate = func() { once.Do(func() { tc.there(t, remote) }) }
+			remote.mu.Unlock()
+
+			_, err := eng.RunOnce(t.Context(), syncdomain.SyncBidirectional, RunOptions{})
+			require.NoError(t, err)
+			expireRetryWork(t, eng)
+			_, err = eng.RunOnce(t.Context(), syncdomain.SyncBidirectional, RunOptions{})
+			require.NoError(t, err)
+
+			want := append([]string{"keep\n"}, tc.want...)
+			assert.ElementsMatch(t, want, modelContents(remote.tree()))
+			here, err := readModelLocalTree(syncRoot)
+			require.NoError(t, err)
+			assert.ElementsMatch(t, want, modelContents(here))
+			requireScenarioQuietPlan(t, eng)
+		})
+	}
 }
 
 // Validates: R-5.6.15
