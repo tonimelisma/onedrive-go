@@ -382,10 +382,14 @@ func openBoundSyncTree(
 	if err != nil {
 		return nil, syncdomain.ResolvedSyncRoot{}, err
 	}
-	// A shortcut child (an expected identity) syncs a folder inside its
-	// parent's sync folder, whose engine probed that filesystem already.
 	if cfg.ExpectedSyncRootIdentity == nil {
 		warnAboutPutBackWindow(syncTree, cfg.Logger)
+	} else {
+		// A shortcut child syncs a folder inside its parent's sync folder,
+		// whose engine probed that filesystem already, and moves the folder
+		// after its shortcut while the child still runs: another shared
+		// folder's folder can take the path in the middle of its work.
+		syncTree = syncTree.BoundTo(*cfg.ExpectedSyncRootIdentity)
 	}
 	cfg.Logger.Debug("sync folder identity checked",
 		slog.String("path", syncTree.Path()),
