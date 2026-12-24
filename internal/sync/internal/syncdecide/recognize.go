@@ -191,8 +191,7 @@ func Recognize(known Known, look *Look) (*Seen, []Read, error) {
 	rows := make([]row, len(known.Items))
 	for i := range known.Items {
 		rows[i].Item, rows[i].was = known.Items[i], &known.Items[i]
-		s.rows[i] = &rows[i]
-		s.by[rows[i].Key] = &rows[i]
+		s.rows[i], s.by[rows[i].Key] = &rows[i], &rows[i]
 	}
 	slices.SortFunc(s.rows, func(a, b *row) int { return cmp.Compare(a.Key, b.Key) })
 	if err := s.checkReferences(); err != nil {
@@ -266,8 +265,7 @@ func (r *reading) order() error {
 // a filesystem: a disk that holds nothing else is empty.
 func (r *reading) countsAsThere(n *node) bool {
 	top := n
-	for top.up != nil {
-		top = top.up
+	for ; top.up != nil; top = top.up {
 	}
 
 	return (n.row == nil || n.row.Sides[r.side].Aside == "") && top.Name != "lost+found"
@@ -489,8 +487,7 @@ func (i *Item) settle(side Side, e *Entry) {
 
 // takeInAbsence records that the side did not show x.
 func (r *reading) takeInAbsence(x *row) {
-	held := &x.Sides[r.side]
-	begun := held.Begun
+	held, begun := &x.Sides[r.side], x.Sides[r.side].Begun
 	if unseen, leftAlone := r.unseen(held); unseen {
 		x.frozen, x.leftAlone[r.side] = true, leftAlone
 

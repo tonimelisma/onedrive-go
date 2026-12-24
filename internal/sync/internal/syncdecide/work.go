@@ -45,6 +45,10 @@ type Work struct {
 	// at are the items by where they stand, in the folders what is in one.
 	at [sides]map[slot]*row
 	in [sides]map[Key]map[Key]bool
+	// deletes says that an item goes, which looks at who has its name and its
+	// content. Without one a file is forgotten once both sides are as decided:
+	// a first sync has one for every file of the drive.
+	deletes bool
 	// unwritten are the living files by content that a side has yet to get.
 	unwritten [sides]map[string][]*row
 	open      map[ItemSide]state
@@ -69,7 +73,7 @@ type state struct {
 // does not change.
 func OpenWork(d *Decision, mode syncdomain.SyncMode) *Work {
 	w := &Work{
-		Seen: d.seen, mode: mode, open: map[ItemSide]state{}, waiters: map[ItemSide][]ItemSide{},
+		Seen: d.seen, mode: mode, open: make(map[ItemSide]state, len(d.seen.rows)), waiters: map[ItemSide][]ItemSide{},
 		refused: map[ItemSide]StepKind{}, busy: map[slot]ItemSide{},
 	}
 	w.index()
@@ -77,6 +81,7 @@ func OpenWork(d *Decision, mode syncdomain.SyncMode) *Work {
 		w.weigh(ItemSide{Item: x.Key, Side: Here})
 		w.weigh(ItemSide{Item: x.Key, Side: OneDrive})
 	}
+	w.rows, w.known = nil, Known{} // by has what is still needed
 
 	return w
 }
@@ -104,14 +109,12 @@ func (x *row) isPlaced(side Side) bool {
 }
 
 func (w *Work) index() {
-	for side := range w.at {
-		w.at[side], w.in[side] = map[slot]*row{}, map[Key]map[Key]bool{}
-		w.unwritten[side] = map[string][]*row{}
-	}
-	for _, x := range w.rows {
-		for _, side := range []Side{Here, OneDrive} {
+	w.deletes = slices.ContainsFunc(w.rows, func(x *row) bool { return !x.lives })
+	for side := range Side(sides) {
+		w.at[side], w.in[side], w.unwritten[side] = make(map[slot]*row, len(w.rows)), map[Key]map[Key]bool{}, map[string][]*row{}
+		for _, x := range w.rows {
 			w.stand(x, side)
-			if source := &x.Sides[side.Other()].Facts; x.lives && x.isFile() && source.Hash != "" && !x.isWritten(side) {
+			if source := &x.Sides[side.Other()].Facts; w.deletes && x.lives && x.isFile() && source.Hash != "" && !x.isWritten(side) {
 				w.unwritten[side][source.Hash] = append(w.unwritten[side][source.Hash], x)
 			}
 		}
@@ -184,8 +187,7 @@ func (w *Work) take() (steps []Step) {
 			}
 			w.busy[step.nameHere()] = at
 			steps = append(steps, step)
-			s.reason = Running
-			w.open[at] = s
+			w.open[at] = state{reason: Running}
 		}
 	}
 
@@ -232,8 +234,7 @@ func (w *Work) Done(step *Step, result *Result) {
 func (w *Work) Left() []Left {
 	left := make([]Left, 0, len(w.open))
 	for _, at := range w.sorted() {
-		s := w.open[at]
-		left = append(left, Left{ItemSide: at, Reason: cmp.Or(s.reason, Running), On: s.on})
+		left = append(left, Left{ItemSide: at, Reason: cmp.Or(w.open[at].reason, Running), On: w.open[at].on})
 	}
 
 	return left
@@ -268,6 +269,11 @@ func (w *Work) weigh(at ItemSide) {
 	x := w.by[at.Item]
 	if x == nil || x.isDone(at.Side) {
 		delete(w.open, at)
+		if x != nil && !w.deletes && x.isFile() && x.isDone(at.Side.Other()) {
+			w.leave(x, Here)
+			w.leave(x, OneDrive)
+			delete(w.by, x.Key)
+		}
 
 		return
 	}
@@ -341,8 +347,7 @@ func (w *Work) nextDelete(x *row, side Side) state {
 // final place.
 func (w *Work) nextPlace(x *row, side Side) state {
 	held, source := &x.Sides[side], &x.Sides[side.Other()]
-	parent := w.by[x.want.Place.Parent]
-	if parent != nil && parent.Sides[side].Presence != Has {
+	if parent := w.by[x.want.Place.Parent]; parent != nil && parent.Sides[side].Presence != Has {
 		return waitFor(parent, side)
 	}
 	if between := w.folderBetween(x, side); between != nil {

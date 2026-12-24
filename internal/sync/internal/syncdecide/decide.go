@@ -32,7 +32,6 @@ type Decision struct {
 	// Items are the items whose facts changed and Removed those that are gone.
 	Items   []Item
 	Removed []Key
-	NextKey Key
 	Held    []HeldDelete
 	Notes   []Note
 
@@ -60,10 +59,13 @@ func Decide(seen *Seen, policy *Policy) (*Decision, error) {
 	if err := d.check(); err != nil {
 		return nil, err
 	}
-	d.NextKey, d.Notes, d.approved = d.known.NextKey, d.notes, policy.Approved
+	d.Notes, d.approved = d.notes, policy.Approved
 	for _, x := range d.rows {
 		x.agree()
 		if x.was == nil || !reflect.DeepEqual(*x.was, x.Item) {
+			if d.Items == nil { // a first sync has every item, and growing by copying needs twice the memory
+				d.Items = make([]Item, 0, len(d.rows))
+			}
 			d.Items = append(d.Items, x.Item)
 		}
 	}
@@ -113,8 +115,7 @@ func (i *Item) only() Agreement {
 		if held.Presence != Has {
 			continue
 		}
-		place := held.Place
-		how := i.moved(side)
+		place, how := held.Place, i.moved(side)
 		if other.Presence == None && other.Place.Name != "" &&
 			(how == stayed || how == respelled && slotOf(other.Place) != slotOf(place)) {
 			place = other.Place
@@ -135,8 +136,7 @@ func (d *decider) mergeContent(x *row) {
 		here.Version = there.Version
 	case there.Version == NoContent || there.Version == agreed:
 		x.want.Version = here.Version
-	case here.Version == agreed:
-	case x.frozen:
+	case here.Version == agreed, x.frozen:
 	default:
 		copied := d.add(&Item{Type: x.Type, Sides: [sides]Held{Here: *here}})
 		copied.want, copied.lives = Agreement{Place: here.Place, Version: here.Version}, true
@@ -244,12 +244,11 @@ func (d *decider) breakRing(ring []*row) bool {
 			back = x
 		}
 	}
-	if back == nil {
-		return false
+	if back != nil {
+		d.takeBack(back)
 	}
-	d.takeBack(back)
 
-	return true
+	return back != nil
 }
 
 // takeBack puts x where OneDrive has it, and with it whatever was moved here to

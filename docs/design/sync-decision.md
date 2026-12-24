@@ -177,6 +177,12 @@ a make waits for that. When OneDrive has the name in another spelling, which no
 later run in that direction changes, the engine reports the create as failed
 with both names (`stepWork.nameClashes`, R-5.6.14).
 
+What is done leaves memory. A first sync has an item for every file of the
+drive, so `OpenWork` lets go of the look, and when no item goes away the work
+forgets each file once both sides are as decided. Folders stay, because paths go
+through them. Where an item does go away the files stay as well: a delete looks
+at who has its name and its content.
+
 The engine carries a decision out twice: first as a forecast in which every step
 goes well, for the report and the dry run, and only then for real. The forecast
 refuses a step no operation stands for, such as one of an unknown kind or a

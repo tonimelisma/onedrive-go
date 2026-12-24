@@ -293,7 +293,7 @@ func (flow *engineFlow) buildPlanByItem(
 	report.HeldLocalDeletes, report.HeldRemoteDeletes = countHeldDeletesBySide(plan.HeldDeletes)
 
 	covered := observation.items.covered
-	observation.items = nil // the steps have what they need of it
+	observation.items, decision.Items = nil, nil // the steps have what they need of them
 	steps := newStepWork(syncdecide.OpenWork(decision, mode), flow, forecast.leftOut)
 	if mode == syncdomain.SyncUploadOnly {
 		steps.clashes = steps.nameClashes()
@@ -794,6 +794,7 @@ func (flow *engineFlow) forecastPlan(
 		f.leftOut = newToTree(&look.known, decision)
 		flow.deps.logger.Debug("plan of a tree being released leaves out items new to it", slog.Int("left_out", len(f.leftOut)))
 	}
+	decision.Items = nil // the work has them
 	s := newStepWork(syncdecide.OpenWork(decision, mode), flow, f.leftOut)
 	if mode == syncdomain.SyncUploadOnly {
 		for _, clash := range s.nameClashes() {

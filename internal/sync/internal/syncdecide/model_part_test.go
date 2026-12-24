@@ -247,7 +247,7 @@ func sameFromPart(known Known, look *Look, policy *Policy, whole *Decision, with
 		return fmt.Errorf("from a part: %w", err)
 	}
 	if !reflect.DeepEqual(d.Items, whole.Items) || !reflect.DeepEqual(d.Removed, whole.Removed) ||
-		!reflect.DeepEqual(d.Held, whole.Held) || d.NextKey != whole.NextKey {
+		!reflect.DeepEqual(d.Held, whole.Held) || d.nextKey() != whole.nextKey() {
 		return fmt.Errorf("from %d of %d items another decision: %+v, not %+v", len(little.Items), len(known.Items), d, whole)
 	}
 	for _, x := range d.seen.rows {

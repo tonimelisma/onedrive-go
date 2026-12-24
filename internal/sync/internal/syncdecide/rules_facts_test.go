@@ -60,7 +60,7 @@ func TestRecognize_AFileElsewhereIsProven(t *testing.T) {
 			require.NoError(t, err)
 			want, _ := d.Want(known.Items[file].Key)
 			require.Equal(t, c.same, want.Place.Name == elsewhere, "%+v", want)
-			require.Equal(t, c.same, d.NextKey == known.NextKey, "another file is a new item")
+			require.Equal(t, c.same, d.nextKey() == known.NextKey, "another file is a new item")
 		})
 	}
 }
@@ -142,7 +142,7 @@ func TestDecide_AHashOneSideLacksIsNoEdit(t *testing.T) {
 			look[OneDrive].Entries[file].Facts.Size += c.grown
 			d, err := decideOn(t, known, look, &Policy{Now: modelNow()})
 			require.NoError(t, err)
-			require.Equal(t, c.edited, len(OpenWork(d, syncdomain.SyncBidirectional).Ready()) > 0)
+			require.Equal(t, c.edited, len(openWork(d, syncdomain.SyncBidirectional).Ready()) > 0)
 		})
 	}
 }
@@ -162,7 +162,7 @@ func TestDecide_AnEditToWhatOneDriveHoldsIsNoEdit(t *testing.T) {
 	look[Here].Entries[file].Facts.Hash, look[Here].Entries[file].Facts.Size = altered.Hash, altered.Size
 	d, err := decideOn(t, known, look, &Policy{Now: modelNow()})
 	require.NoError(t, err)
-	require.Empty(t, OpenWork(d, syncdomain.SyncBidirectional).Ready())
+	require.Empty(t, openWork(d, syncdomain.SyncBidirectional).Ready())
 }
 
 // Validates: R-2.17.2
@@ -204,7 +204,7 @@ func TestRecognize_AnotherEntryWhereADeletedItemWasIsNew(t *testing.T) {
 			require.NoError(t, err)
 			was, _ := d.Want(x.Key)
 			require.False(t, was.Lives, "the item is deleted")
-			require.Equal(t, c.isNew, d.NextKey > known.NextKey)
+			require.Equal(t, c.isNew, d.nextKey() > known.NextKey)
 			if c.isNew {
 				made, _ := d.Want(known.NextKey)
 				require.True(t, made.Lives, "the new file stays and goes to OneDrive")
@@ -229,7 +229,7 @@ func TestRecognize_ACreateThatIsNotThereMayStillCome(t *testing.T) {
 	d, err := decideOn(t, known, look, &Policy{Now: modelNow()})
 	require.NoError(t, err)
 	require.Empty(t, d.Items, "the note stays as it is")
-	steps := OpenWork(d, syncdomain.SyncBidirectional).Ready()
+	steps := openWork(d, syncdomain.SyncBidirectional).Ready()
 	require.Len(t, steps, 1)
 	require.Equal(t, Make, steps[0].Kind)
 	require.Equal(t, begun, steps[0].Before.Begun)
@@ -289,7 +289,7 @@ func TestDecide_TooManyDeletesAreHeld(t *testing.T) {
 				held = c.deleted
 			}
 			require.Len(t, d.Held, held)
-			steps := OpenWork(d, syncdomain.SyncBidirectional).Ready()
+			steps := openWork(d, syncdomain.SyncBidirectional).Ready()
 			require.Len(t, steps, c.deleted-held)
 		})
 	}

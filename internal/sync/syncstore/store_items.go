@@ -468,25 +468,37 @@ func queryItemsTx(ctx context.Context, tx sqlTxRunner, where string, args ...any
 // collectRows runs a query and scans each of its rows.
 func collectRows[T any](
 	ctx context.Context, tx sqlTxRunner, query string, args []any, scan func(*sql.Rows) (T, error),
-) ([]T, error) {
-	rows, err := tx.QueryContext(ctx, query, args...)
-	if err != nil {
-		return nil, fmt.Errorf("syncstore: querying the store by item: %w", err)
-	}
-	defer rows.Close() //nolint:errcheck // read-only cursor; iteration errors are reported by rows.Err
-	var out []T
-	for rows.Next() {
-		one, err := scan(rows)
-		if err != nil {
-			return nil, err
-		}
+) (out []T, err error) {
+	err = forEachRow(ctx, tx, query, args, func(rows *sql.Rows) error {
+		one, scanErr := scan(rows)
 		out = append(out, one)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("syncstore: iterating the store by item: %w", err)
+
+		return scanErr
+	})
+	if err != nil {
+		return nil, err
 	}
 
 	return out, nil
+}
+
+// forEachRow calls take with every row of a query.
+func forEachRow(ctx context.Context, tx sqlTxRunner, query string, args []any, take func(*sql.Rows) error) error {
+	rows, err := tx.QueryContext(ctx, query, args...)
+	if err != nil {
+		return fmt.Errorf("syncstore: querying the store by item: %w", err)
+	}
+	defer rows.Close() //nolint:errcheck // read-only cursor; iteration errors are reported by rows.Err
+	for rows.Next() {
+		if err := take(rows); err != nil {
+			return err
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return fmt.Errorf("syncstore: iterating the store by item: %w", err)
+	}
+
+	return nil
 }
 
 // scanOne reads a row of one column.

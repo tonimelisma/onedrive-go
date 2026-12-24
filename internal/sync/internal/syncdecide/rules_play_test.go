@@ -582,7 +582,7 @@ func TestWork_ALargeSyncIsHandedOutInParts(t *testing.T) {
 	require.NoError(t, err)
 	d, err := Decide(seen, &Policy{})
 	require.NoError(t, err)
-	w := OpenWork(d, syncdomain.SyncBidirectional)
+	w := openWork(d, syncdomain.SyncBidirectional)
 
 	first := w.Ready()
 	require.Len(t, first, 1)
@@ -743,7 +743,7 @@ func TestWork_ANameHereIsUsedByOneRunningStepAtATime(t *testing.T) {
 	require.Empty(t, reads)
 	d, err := Decide(seen, &Policy{})
 	require.NoError(t, err)
-	w := OpenWork(d, syncdomain.SyncBidirectional)
+	w := openWork(d, syncdomain.SyncBidirectional)
 	w.by[2].want.Place, w.by[2].Sides[OneDrive].Place = place("a"), place("a")
 	w.weigh(ItemSide{Item: 2, Side: Here})
 

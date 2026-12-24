@@ -237,21 +237,32 @@ func (l *lookReader) isHidden(side syncdecide.Side, path string, itemType syncdo
 
 // readEntries adds the entries of both sides whose path, or ID, is as named.
 func (l *lookReader) readEntries(ctx context.Context, paths, ids string) error {
-	here, err := listLocalStateRowsWithQuery(ctx, l.tx, `SELECT `+sqlLocalColumns+` FROM local_state WHERE path `+paths)
-	if err != nil {
-		return err
+	fromHere, fromThere := ` FROM local_state WHERE path `+paths, ` FROM remote_tree r WHERE r.item_id `+ids
+	here, there := &l.look[syncdecide.Here].Entries, &l.look[syncdecide.OneDrive].Entries
+	for entries, from := range map[*[]syncdecide.Entry]string{here: fromHere, there: fromThere} {
+		var count int // a first sync takes in the whole drive: what grows by copying needs twice the memory
+		if err := l.tx.QueryRowContext(ctx, `SELECT COUNT(*)`+from).Scan(&count); err != nil {
+			return fmt.Errorf("syncstore: counting the entries of a look: %w", err)
+		}
+		*entries = slices.Grow(*entries, count)
 	}
-	there, err := collectRows(ctx, l.tx, `SELECT `+sqlRemoteTreeColumns+` FROM remote_tree r WHERE r.item_id `+ids, nil, scanRemoteEntry)
-	if err != nil {
-		return err
-	}
-	for i := range here {
-		row := &here[i]
-		l.look[syncdecide.Here].Entries = append(l.look[syncdecide.Here].Entries, syncdecide.Entry{
+	if err := forEachLocalStateRow(ctx, l.tx, `SELECT `+sqlLocalColumns+fromHere, func(row *syncdomain.LocalStateRow) error {
+		*here = append(*here, syncdecide.Entry{
 			Ref: row.Path, Parent: parentPath(row.Path), Name: slashpath.Base(row.Path), Type: row.ItemType, Facts: localFacts(row),
 		})
+
+		return nil
+	}); err != nil {
+		return err
 	}
-	l.look[syncdecide.OneDrive].Entries = append(l.look[syncdecide.OneDrive].Entries, there...)
+	if err := forEachRow(ctx, l.tx, `SELECT `+sqlRemoteTreeColumns+fromThere, nil, func(rows *sql.Rows) error {
+		entry, err := scanRemoteEntry(rows)
+		*there = append(*there, entry)
+
+		return err
+	}); err != nil {
+		return err
+	}
 	l.look[syncdecide.OneDrive].Began, l.look[syncdecide.OneDrive].Lag = l.options.Began, int64(listingLag)
 	l.look[syncdecide.OneDrive].Answers = l.options.Answers
 

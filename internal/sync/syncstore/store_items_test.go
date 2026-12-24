@@ -186,7 +186,7 @@ func (d *itemDrive) syncOnce(o *LookOptions) int {
 				continue
 			}
 			work.Done(step, result)
-			require.Equal(d.t, *work.Item(step.Item), d.item(step.Item), "the store and the work disagree after %s", step.Kind)
+			d.requireSameItem(work, step)
 		}
 	}
 	for _, left := range work.Left() {
@@ -194,6 +194,27 @@ func (d *itemDrive) syncOnce(o *LookOptions) int {
 	}
 
 	return ran
+}
+
+// requireSameItem fails unless the store has the step's item as the work does.
+// The work forgets a file that is as decided on both sides.
+func (d *itemDrive) requireSameItem(work *syncdecide.Work, step *syncdecide.Step) {
+	d.t.Helper()
+
+	stored := d.item(step.Item)
+	if known := work.Item(step.Item); known != nil {
+		require.Equal(d.t, *known, stored, "the store and the work disagree after %s", step.Kind)
+
+		return
+	}
+	require.NotNil(d.t, stored.Agreed, "the work forgot after %s what the store has not settled", step.Kind)
+	for side := range stored.Sides {
+		held := &stored.Sides[side]
+		require.Equal(d.t, syncdecide.Has, held.Presence, "forgotten after %s", step.Kind)
+		require.Equal(d.t, stored.Agreed.Place, held.Place, "forgotten after %s", step.Kind)
+		require.Equal(d.t, stored.Agreed.Version, held.Version, "forgotten after %s", step.Kind)
+		require.Nil(d.t, held.Begun, "forgotten after %s", step.Kind)
+	}
 }
 
 func (d *itemDrive) item(key syncdecide.Key) (item syncdecide.Item) {

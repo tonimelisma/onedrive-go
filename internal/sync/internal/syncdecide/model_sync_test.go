@@ -189,8 +189,8 @@ func (m *modelSync) decide() error {
 	for _, key := range d.Removed {
 		delete(m.store, key)
 	}
-	m.next, m.decision, m.dark = d.NextKey, d, maps.Clone(m.w.sides[Here].dark)
-	m.work = OpenWork(d, m.mode)
+	m.next, m.decision, m.dark = d.nextKey(), d, maps.Clone(m.w.sides[Here].dark)
+	m.work = openWork(d, m.mode)
 	for _, note := range d.Notes {
 		m.rules[note.Rule] = true
 	}
@@ -205,7 +205,7 @@ func (m *modelSync) decide() error {
 // shown are the things sync has for each item.
 func (m *modelSync) shown() map[Key]*taken {
 	shown := map[Key]*taken{}
-	for _, x := range m.work.rows {
+	for _, x := range m.decision.seen.rows {
 		it := &taken{}
 		for side, s := range m.w.sides {
 			if id, known := m.idOf(x.Key, Side(side)); known && id != "" {
@@ -268,7 +268,7 @@ func (m *modelSync) checkStable() {
 
 		return
 	}
-	for _, x := range m.work.rows {
+	for _, x := range m.decision.seen.rows {
 		if len(d.Held) > 0 && d.Held[0].Reason == syncdomain.DeleteSafetyReasonSideVanished {
 			return
 		}
@@ -281,7 +281,7 @@ func (m *modelSync) checkStable() {
 
 func (m *modelSync) traceDecision() {
 	m.trace("decided")
-	for _, x := range m.work.rows {
+	for _, x := range m.decision.seen.rows {
 		m.trace("  %d %v want %v lives %v held %v frozen %v agreed %v", x.Key, x.Type, x.want, x.lives, x.held, x.frozen, x.Agreed)
 		for side := range x.Sides {
 			h := &x.Sides[side]
@@ -356,7 +356,7 @@ func (m *modelSync) breachf(format string, args ...any) {
 // wrong counts the places, contents and existences that are not as decided.
 func (m *modelSync) wrong() int {
 	wrong := 0
-	for _, x := range m.work.rows {
+	for _, x := range m.decision.seen.rows {
 		for side := range x.Sides {
 			held := &x.Sides[side]
 			if _, second := held.SecondName(); second {
@@ -418,7 +418,7 @@ func (m *modelSync) idOf(key Key, side Side) (string, bool) {
 	if key == Root {
 		return "", true
 	}
-	x := m.work.by[key]
+	x := m.decision.seen.by[key]
 	if x == nil || x.Sides[side].Presence != Has {
 		return "", false
 	}
@@ -717,4 +717,16 @@ func (d *Decision) Want(key Key) (Want, bool) {
 	}
 
 	return Want{Place: x.want.Place, Version: x.want.Version, Lives: x.lives}, true
+}
+
+// nextKey is above every key the decision used.
+func (d *Decision) nextKey() Key { return d.seen.known.NextKey }
+
+// openWork carries d out and leaves it whole for the test to look at: the work
+// forgets what is done.
+func openWork(d *Decision, mode syncdomain.SyncMode) *Work {
+	seen, own := *d.seen, *d
+	seen.by, own.seen = maps.Clone(seen.by), &seen
+
+	return OpenWork(&own, mode)
 }
