@@ -109,7 +109,6 @@ func TestSyncHistories_NameOnlyKnownChoicesAndAccidents(t *testing.T) {
 	for _, h := range syncfixture.SyncHistories() {
 		assert.False(t, names[h.Name], "%s: the name is taken", h.Name)
 		names[h.Name] = true
-		assert.NotEmpty(t, h.Sources, h.Name)
 		assert.True(t, h.Want != "" || len(h.Keep)+len(h.Holds) > 0, "%s states no outcome", h.Name)
 		for _, choice := range h.Choices {
 			assert.Contains(t, choices, choice, h.Name)

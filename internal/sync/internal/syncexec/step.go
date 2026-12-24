@@ -150,12 +150,6 @@ func (r *stepRun) forget(ctx context.Context) error {
 	return nil
 }
 
-// RecordPendingCreateIntent has nothing to add: the step is written down
-// before it runs.
-func (r *stepRun) RecordPendingCreateIntent(context.Context, *syncdomain.PendingCreate) error {
-	return nil
-}
-
 func (r *stepRun) RecordPendingCreate(ctx context.Context, pending *syncdomain.PendingCreate) error {
 	known := r.known()
 	known.ID = pending.ItemID
@@ -184,7 +178,7 @@ func (r *stepRun) ForgetRemovedPlaceholder(ctx context.Context, _, _ string) err
 
 // RecordLocalMoveIntent writes any move here down as one, which is what a file
 // with two names is recognized by, and a temporary name by its own kind.
-func (r *stepRun) RecordLocalMoveIntent(ctx context.Context, _, _ string) error {
+func (r *stepRun) RecordLocalMoveIntent(ctx context.Context) error {
 	r.moving = true
 
 	kind := syncdecide.Move
@@ -197,7 +191,7 @@ func (r *stepRun) RecordLocalMoveIntent(ctx context.Context, _, _ string) error 
 
 // ClearLocalMoveIntent waits for the end of the step, which records the move
 // and with it that nothing of it is left to do.
-func (r *stepRun) ClearLocalMoveIntent(context.Context, string) error {
+func (r *stepRun) ClearLocalMoveIntent(context.Context) error {
 	r.moved = true
 
 	return nil

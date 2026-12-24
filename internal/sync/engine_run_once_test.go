@@ -996,7 +996,7 @@ func TestNewEngine_RequiresResetForIncompatibleSchemaStateDB(t *testing.T) {
 			item_id TEXT NOT NULL PRIMARY KEY,
 			path TEXT NOT NULL UNIQUE
 		);
-		CREATE TABLE legacy_shadow (
+		CREATE TABLE unknown_table (
 			path TEXT NOT NULL PRIMARY KEY
 		);`)
 	require.NoError(t, err)

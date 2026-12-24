@@ -15,8 +15,6 @@ import (
 // (SyncHistoryAccidents), is written down and not checked.
 type SyncHistory struct {
 	Name string `json:"name"`
-	// Sources are the fixes the history comes from: "<commit> <test>".
-	Sources []string `json:"sources"`
 	// Needs are the filesystem's traits the history depends on: birth-times,
 	// no-birth-times or folds-case.
 	Needs []string `json:"needs,omitempty"`

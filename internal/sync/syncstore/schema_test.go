@@ -104,7 +104,7 @@ func TestNewSyncStore_RejectsNonCanonicalSchema(t *testing.T) {
 			item_id TEXT NOT NULL,
 			path TEXT NOT NULL PRIMARY KEY
 		);
-		CREATE TABLE legacy_shadow (
+		CREATE TABLE unknown_table (
 			path TEXT NOT NULL PRIMARY KEY,
 			value TEXT NOT NULL
 		)`)

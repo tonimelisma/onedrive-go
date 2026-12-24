@@ -147,30 +147,24 @@ func TestExecutor_LocalMove_OldNameThatCannotBeRemovedIsAMoveThatHappened(t *tes
 	warnings := capture.AtLeast(slog.LevelWarn)
 	require.Len(t, warnings, 1)
 	assert.Contains(t, warnings[0].Message, "Moved b.txt, but could not remove the name a.txt it was moved from")
-	assert.Equal(t, map[string]string{"a.txt": "b.txt"}, intents.open,
-		"the move's intent outlives it, so the old name is its known leftover and never uploaded")
+	assert.Equal(t, 1, intents.recorded)
+	assert.Zero(t, intents.cleared, "the move's intent outlives it, so the old name is its known leftover and never uploaded")
 }
 
-// recordingMoveIntents is the store's local move intents as the executor
-// sees them, in memory: what is recorded and not cleared.
+// recordingMoveIntents counts the local move intents recorded and cleared.
 type recordingMoveIntents struct {
 	Notes
 
-	open     map[string]string
-	recorded int
+	recorded, cleared int
 }
 
-func (r *recordingMoveIntents) RecordLocalMoveIntent(_ context.Context, oldPath, newPath string) error {
-	if r.open == nil {
-		r.open = make(map[string]string)
-	}
-	r.open[oldPath] = newPath
+func (r *recordingMoveIntents) RecordLocalMoveIntent(context.Context) error {
 	r.recorded++
 	return nil
 }
 
-func (r *recordingMoveIntents) ClearLocalMoveIntent(_ context.Context, oldPath string) error {
-	delete(r.open, oldPath)
+func (r *recordingMoveIntents) ClearLocalMoveIntent(context.Context) error {
+	r.cleared++
 	return nil
 }
 
@@ -206,7 +200,7 @@ func TestExecutor_LocalMove_RecordsItsIntentAroundTheRename(t *testing.T) {
 	syncfixture.RequireOutcomeSuccess(t, &folder)
 
 	assert.Equal(t, 1, intents.recorded, "the file move recorded its intent; the refused move stopped before its rename, the folder recorded none")
-	assert.Empty(t, intents.open, "and each was cleared once nothing was left for it")
+	assert.Equal(t, 1, intents.cleared, "and each was cleared once nothing was left for it")
 }
 
 // Validates: R-6.3.6, R-6.4.8

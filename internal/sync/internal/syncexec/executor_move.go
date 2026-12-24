@@ -75,7 +75,7 @@ func (e *Executor) ExecuteLocalMove(ctx context.Context, action *syncdomain.Acti
 	spellingOnly := isLocalSpellingOnlyMove(action.OldPath, action.Path)
 	recordsIntent := !spellingOnly && action.ItemType() == syncdomain.ItemTypeFile
 	if recordsIntent {
-		if err := e.notes.RecordLocalMoveIntent(ctx, action.OldPath, action.Path); err != nil {
+		if err := e.notes.RecordLocalMoveIntent(ctx); err != nil {
 			return e.failedOutcomeWithFailure(action, action.Type,
 				fmt.Errorf("recording the move of %s: %w", action.OldPath, err),
 				action.OldPath, syncdomain.PermissionCapabilityUnknown)
@@ -202,7 +202,7 @@ func (e *Executor) renameLocal(oldPath, newPath string, spellingOnly bool) (oldN
 // start.
 func (e *Executor) clearLocalMoveIntent(ctx context.Context, oldPath string) {
 	if err := RunDetachedStoreAccess(ctx, e.detachedStoreBound(), func(clearCtx context.Context) error {
-		return e.notes.ClearLocalMoveIntent(clearCtx, oldPath)
+		return e.notes.ClearLocalMoveIntent(clearCtx)
 	}); err != nil {
 		e.logger.Warn("Could not clear the record of a local move", slog.String("path", oldPath), slog.Any("error", err))
 	}

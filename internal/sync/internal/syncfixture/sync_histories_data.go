@@ -28,9 +28,8 @@ package syncfixture
 func SyncHistories() []SyncHistory {
 	return []SyncHistory{
 		{
-			Name:    "a file saved here at a name while sync replaces the old file there",
-			Sources: []string{"5f9475d8 TestRunOnce_ReplacingMoveFindingANewFileAtTheFreedNameStillMoves"},
-			Start:   "a.txt b.txt keep.txt",
+			Name:  "a file saved here at a name while sync replaces the old file there",
+			Start: "a.txt b.txt keep.txt",
 			Steps: []string{
 				"onedrive: rm b.txt; mv a.txt b.txt",
 				"fault: save-during-replace b.txt =saved-meanwhile",
@@ -40,9 +39,8 @@ func SyncHistories() []SyncHistory {
 			Choices: []string{"mirror", "same-item", "onedrive-keeps-name"},
 		},
 		{
-			Name:    "a folder moved into its own former child, here",
-			Sources: []string{"5cb5581a TestRunOnce_FolderMovedIntoItsOwnFormerChildConverges"},
-			Start:   "docs/sub/inner.txt docs/kept.txt photos/photo.jpg",
+			Name:  "a folder moved into its own former child, here",
+			Start: "docs/sub/inner.txt docs/kept.txt photos/photo.jpg",
 			Steps: []string{
 				"here: mv docs tmp; mkdir docs; mv tmp/sub docs/sub; mv tmp docs/sub/docs2",
 			},
@@ -52,9 +50,8 @@ func SyncHistories() []SyncHistory {
 			Accidents: []string{"one-sync", "no-transfer"},
 		},
 		{
-			Name:    "a folder moved into its own former child, on OneDrive",
-			Sources: []string{"5cb5581a TestRunOnce_FolderMovedIntoItsOwnFormerChildConverges"},
-			Start:   "docs/sub/inner.txt docs/kept.txt photos/photo.jpg",
+			Name:  "a folder moved into its own former child, on OneDrive",
+			Start: "docs/sub/inner.txt docs/kept.txt photos/photo.jpg",
 			Steps: []string{
 				"onedrive: mv docs tmp; mkdir docs; mv tmp/sub docs/sub; mv tmp docs/sub/docs2",
 			},
@@ -64,9 +61,8 @@ func SyncHistories() []SyncHistory {
 			Accidents: []string{"one-sync", "no-transfer"},
 		},
 		{
-			Name:    "a file moved out of a subfolder into the remade folder, the subfolder removed, here",
-			Sources: []string{"5cb5581a TestRunOnce_FileMovedOutOfASubfolderIntoTheRemadeFolderWithTheSubfolderRemovedConverges"},
-			Start:   "docs/sub/inner.txt docs/kept.txt photos/photo.jpg",
+			Name:  "a file moved out of a subfolder into the remade folder, the subfolder removed, here",
+			Start: "docs/sub/inner.txt docs/kept.txt photos/photo.jpg",
 			Steps: []string{
 				"here: mv docs archive; mkdir docs; mv archive/sub/inner.txt docs/inner.txt; rm archive/sub",
 			},
@@ -76,9 +72,8 @@ func SyncHistories() []SyncHistory {
 			Accidents: []string{"one-sync", "no-transfer"},
 		},
 		{
-			Name:    "a file moved out of a subfolder into the remade folder, the subfolder removed, on OneDrive",
-			Sources: []string{"5cb5581a TestRunOnce_FileMovedOutOfASubfolderIntoTheRemadeFolderWithTheSubfolderRemovedConverges"},
-			Start:   "docs/sub/inner.txt docs/kept.txt photos/photo.jpg",
+			Name:  "a file moved out of a subfolder into the remade folder, the subfolder removed, on OneDrive",
+			Start: "docs/sub/inner.txt docs/kept.txt photos/photo.jpg",
 			Steps: []string{
 				"onedrive: mv docs archive; mkdir docs; mv archive/sub/inner.txt docs/inner.txt; rm archive/sub",
 			},
@@ -88,9 +83,8 @@ func SyncHistories() []SyncHistory {
 			Accidents: []string{"one-sync", "no-transfer"},
 		},
 		{
-			Name:    "a large edit cut off in upload, then an edit on OneDrive",
-			Sources: []string{"5cb5581a TestRunOnce_ConflictOverAnInterruptedLargeUploadDropsItsSession"},
-			Start:   "big.bin",
+			Name:  "a large edit cut off in upload, then an edit on OneDrive",
+			Start: "big.bin",
 			Steps: []string{
 				"here: large big.bin =edited-here",
 				"fault: cut-upload big.bin",
@@ -103,9 +97,8 @@ func SyncHistories() []SyncHistory {
 			Accidents: []string{"upload-session-closed"},
 		},
 		{
-			Name:    "a large new file cut off in upload, then the same name made on OneDrive",
-			Sources: []string{"766ee438 TestRunOnce_ConflictOverAnInterruptedLargeCreateDropsItsSession"},
-			Start:   "other.txt",
+			Name:  "a large new file cut off in upload, then the same name made on OneDrive",
+			Start: "other.txt",
 			Steps: []string{
 				"here: large big.bin =made-here",
 				"fault: cut-upload big.bin",
@@ -117,9 +110,8 @@ func SyncHistories() []SyncHistory {
 			Accidents: []string{"upload-session-closed"},
 		},
 		{
-			Name:    "a large edit cut off in upload, then the file renamed here",
-			Sources: []string{"766ee438 TestRunOnce_LocalMoveOfAnInterruptedLargeUploadDropsItsSession"},
-			Start:   "big.bin",
+			Name:  "a large edit cut off in upload, then the file renamed here",
+			Start: "big.bin",
 			Steps: []string{
 				"here: large big.bin =edited-here",
 				"fault: cut-upload big.bin",
@@ -131,9 +123,8 @@ func SyncHistories() []SyncHistory {
 			Accidents: []string{"upload-session-closed"},
 		},
 		{
-			Name:    "a large edit cut off in upload, then the file deleted here",
-			Sources: []string{"766ee438 TestRunOnce_LocalDeleteOfAnInterruptedLargeUploadDropsItsSession"},
-			Start:   "big.bin keep.txt",
+			Name:  "a large edit cut off in upload, then the file deleted here",
+			Start: "big.bin keep.txt",
 			Steps: []string{
 				"here: large big.bin =edited-here",
 				"fault: cut-upload big.bin",
@@ -145,9 +136,8 @@ func SyncHistories() []SyncHistory {
 			Accidents: []string{"upload-session-closed"},
 		},
 		{
-			Name:    "a file and a folder made at one name in a folder both sides renamed",
-			Sources: []string{"766ee438 TestRunOnce_CreateConflictInsideADivergentlyRenamedFolderKeepsBoth"},
-			Start:   "x/keep.txt",
+			Name:  "a file and a folder made at one name in a folder both sides renamed",
+			Start: "x/keep.txt",
 			Steps: []string{
 				"here: mv x docs; put docs/thing =local-file",
 				"onedrive: mv x remote-docs; mkdir remote-docs/thing; put remote-docs/thing/inside.txt =remote-child",
@@ -156,9 +146,8 @@ func SyncHistories() []SyncHistory {
 			Choices: []string{"onedrive-place", "onedrive-keeps-name", "follow-folder"},
 		},
 		{
-			Name:    "a new file here at a moved file's old name, and a swap on OneDrive",
-			Sources: []string{"766ee438 TestRunOnce_ANewFileAtAMovedFilesOldPathGivesWayToASwapOnOneDrive"},
-			Start:   "x/Docs/ x/A.txt c.md",
+			Name:  "a new file here at a moved file's old name, and a swap on OneDrive",
+			Start: "x/Docs/ x/A.txt c.md",
 			Steps: []string{
 				"here: mv x/A.txt x/Docs/b.txt; put x/A.txt =a-new-file",
 				"onedrive: mv x/A.txt swap.tmp; mv c.md x/A.txt; mv swap.tmp c.md",
@@ -168,9 +157,8 @@ func SyncHistories() []SyncHistory {
 			Choices: []string{"onedrive-place", "onedrive-keeps-name"},
 		},
 		{
-			Name:    "a folder renamed alike on both sides, a new folder here at the old name",
-			Sources: []string{"766ee438 TestRunOnce_AFolderRenamedTheSameOnBothSidesWithANewFolderAtItsOldPathConverges"},
-			Start:   "dir/child.txt",
+			Name:  "a folder renamed alike on both sides, a new folder here at the old name",
+			Start: "dir/child.txt",
 			Steps: []string{
 				"here: mv dir renamed-dir; mkdir dir",
 				"onedrive: mv dir renamed-dir",
@@ -181,9 +169,8 @@ func SyncHistories() []SyncHistory {
 			Accidents: []string{"one-sync", "no-transfer"},
 		},
 		{
-			Name:    "a folder moved into a folder that takes its path, on OneDrive",
-			Sources: []string{"766ee438 TestRunOnce_ARotationThroughNestingMadeOnOneDriveConverges"},
-			Start:   "docs/a.txt archive/ notes.txt",
+			Name:  "a folder moved into a folder that takes its path, on OneDrive",
+			Start: "docs/a.txt archive/ notes.txt",
 			Steps: []string{
 				"onedrive: mv docs archive/docs; mv archive docs",
 			},
@@ -193,9 +180,8 @@ func SyncHistories() []SyncHistory {
 			Accidents: []string{"one-sync", "no-transfer"},
 		},
 		{
-			Name:    "a file moved into a folder that takes the file's path, on OneDrive",
-			Sources: []string{"766ee438 TestRunOnce_ARotationThroughNestingMadeOnOneDriveConverges"},
-			Start:   "docs/a.txt archive/ notes.txt",
+			Name:  "a file moved into a folder that takes the file's path, on OneDrive",
+			Start: "docs/a.txt archive/ notes.txt",
 			Steps: []string{
 				"onedrive: mv docs/a.txt archive/a.txt; mv archive docs/a.txt",
 			},
@@ -205,9 +191,8 @@ func SyncHistories() []SyncHistory {
 			Accidents: []string{"one-sync", "no-transfer"},
 		},
 		{
-			Name:    "a top-level file moved into a folder that takes the file's path, on OneDrive",
-			Sources: []string{"766ee438 TestRunOnce_ARotationThroughNestingMadeOnOneDriveConverges"},
-			Start:   "docs/a.txt archive/ notes.txt",
+			Name:  "a top-level file moved into a folder that takes the file's path, on OneDrive",
+			Start: "docs/a.txt archive/ notes.txt",
 			Steps: []string{
 				"onedrive: mv notes.txt docs/notes.txt; mv docs notes.txt",
 			},
@@ -217,9 +202,8 @@ func SyncHistories() []SyncHistory {
 			Accidents: []string{"one-sync", "no-transfer"},
 		},
 		{
-			Name:    "two folders moved into each other, one on each side, and a file onto the freed name",
-			Sources: []string{"766ee438 TestRunOnce_ARotationThroughNestingSplitAcrossTheSidesKeepsOneDrivesNesting"},
-			Start:   "docs/a.txt archive/ notes.txt",
+			Name:  "two folders moved into each other, one on each side, and a file onto the freed name",
+			Start: "docs/a.txt archive/ notes.txt",
 			Steps: []string{
 				"onedrive: mv archive docs/archive; mv notes.txt archive",
 				"here: mv docs archive/docs",
@@ -230,9 +214,8 @@ func SyncHistories() []SyncHistory {
 			Accidents: []string{"one-sync", "no-transfer", "no-onedrive-moves"},
 		},
 		{
-			Name:    "a file with a name like a temporary one takes another file's name, on OneDrive",
-			Sources: []string{"766ee438 TestRunOnce_AParkedFileLeavesItsFolderBeforeTheFolderMovesOnOneDrive"},
-			Start:   "d/c.swap-1.md e/ c.md",
+			Name:  "a file with a name like a temporary one takes another file's name, on OneDrive",
+			Start: "d/c.swap-1.md e/ c.md",
 			Steps: []string{
 				"onedrive: mv c.md t.md; mv d/c.swap-1.md c.md; mv d e/d; mv t.md e/d/c.md",
 			},
@@ -242,9 +225,8 @@ func SyncHistories() []SyncHistory {
 			Accidents: []string{"one-sync", "no-transfer"},
 		},
 		{
-			Name:    "a folder moved back out of a new folder at its path that has nothing else in it",
-			Sources: []string{"766ee438 TestRunOnce_AFolderMovedBackOutOfANewFolderAtItsPathKeepsTheNewFolderAsAConflictCopy"},
-			Start:   "x/xf.txt Q/qf.txt",
+			Name:  "a folder moved back out of a new folder at its path that has nothing else in it",
+			Start: "x/xf.txt Q/qf.txt",
 			Steps: []string{
 				"here: mv x Q/renamed-x; put Q/renamed-x/new.txt =new; mkdir x; mv Q x/Q",
 				"onedrive: mv Q x/Q",
@@ -255,9 +237,8 @@ func SyncHistories() []SyncHistory {
 			Accidents: []string{"one-sync"},
 		},
 		{
-			Name:    "a folder replaced by a file moved onto its path, on OneDrive",
-			Sources: []string{"766ee438 TestRunOnce_AFileMovedOnOneDriveOntoAFolderItDeletedReplacesTheFolderHere"},
-			Start:   "archive/old.txt notes.txt",
+			Name:  "a folder replaced by a file moved onto its path, on OneDrive",
+			Start: "archive/old.txt notes.txt",
 			Steps: []string{
 				"onedrive: rm archive; mv notes.txt archive",
 			},
@@ -267,9 +248,8 @@ func SyncHistories() []SyncHistory {
 			Accidents: []string{"one-sync", "no-transfer"},
 		},
 		{
-			Name:    "three folders moved into each other's new folders, here",
-			Sources: []string{"766ee438 TestRunOnce_ThreeFoldersMovedIntoEachOthersNewFoldersConverge"},
-			Start:   "H/h.txt Y/f/c.txt",
+			Name:  "three folders moved into each other's new folders, here",
+			Start: "H/h.txt Y/f/c.txt",
 			Steps: []string{
 				"here: mv H H2; mv Y/f tmp; mkdir Y/f; mkdir Y/f/a; mv tmp Y/f/a/f; mv Y tmp2; mkdir H; mv tmp2 H/Y; mv H2 H/Y/f/a/H",
 			},
@@ -279,9 +259,8 @@ func SyncHistories() []SyncHistory {
 			Accidents: []string{"one-sync", "no-transfer"},
 		},
 		{
-			Name:    "a folder moved into different new folders at its own path on each side",
-			Sources: []string{"766ee438 TestRunOnce_AFolderMovedIntoDifferentNewFoldersAtItsOwnPathOnEachSideConverges"},
-			Start:   "f/c.txt",
+			Name:  "a folder moved into different new folders at its own path on each side",
+			Start: "f/c.txt",
 			Steps: []string{
 				"onedrive: mv f tmp; mkdir f; mkdir f/b; mv tmp f/b/f",
 				"here: mv f tmp; mkdir f; mkdir f/a; mv tmp f/a/f",
@@ -292,9 +271,8 @@ func SyncHistories() []SyncHistory {
 			Accidents: []string{"one-sync", "no-transfer", "no-onedrive-moves"},
 		},
 		{
-			Name:    "a new file here at the name OneDrive gave a file moved here",
-			Sources: []string{"766ee438 TestRunOnce_AFileMadeHereUnderTheNameOneDriveGaveAMovedFileIsKeptAsAConflictCopy"},
-			Start:   "docs/ notes.txt",
+			Name:  "a new file here at the name OneDrive gave a file moved here",
+			Start: "docs/ notes.txt",
 			Steps: []string{
 				"onedrive: mv notes.txt g.txt",
 				"here: mv notes.txt docs/notes.txt; put g.txt =new",
@@ -304,9 +282,8 @@ func SyncHistories() []SyncHistory {
 			Choices: []string{"onedrive-place", "onedrive-keeps-name", "same-item"},
 		},
 		{
-			Name:    "a rename and a delete here of two files OneDrive swapped",
-			Sources: []string{"be272fd2 TestRunOnce_LocalRenameAndDeleteWhileOneDriveSwapsThemConverges"},
-			Start:   "p.txt q.txt keep.txt",
+			Name:  "a rename and a delete here of two files OneDrive swapped",
+			Start: "p.txt q.txt keep.txt",
 			Steps: []string{
 				"here: mv p.txt r.txt; rm q.txt",
 				"onedrive: mv p.txt swap.txt; mv q.txt p.txt; mv swap.txt q.txt",
@@ -317,9 +294,8 @@ func SyncHistories() []SyncHistory {
 			Note:    "the test states q.txt and r.txt only; that the file deleted here comes back at p.txt is this decision's choice",
 		},
 		{
-			Name:    "a folder replaced by a folder moved onto its path, on OneDrive",
-			Sources: []string{"c75ebb70 TestRunOnce_AFolderMovedOnOneDriveOntoAFolderItDeletedReplacesTheFolderHere"},
-			Start:   "archive/old.txt notes/n.txt",
+			Name:  "a folder replaced by a folder moved onto its path, on OneDrive",
+			Start: "archive/old.txt notes/n.txt",
 			Steps: []string{
 				"onedrive: rm archive; mv notes archive",
 			},
@@ -329,9 +305,8 @@ func SyncHistories() []SyncHistory {
 			Accidents: []string{"one-sync", "no-transfer"},
 		},
 		{
-			Name:    "a file of a folder renamed here moved onto a deleted folder's path on OneDrive",
-			Sources: []string{"c75ebb70 TestRunOnce_AFileOfAFolderRenamedHereMovedOnOneDriveOntoAFolderItDeletedEndsOnce"},
-			Start:   "docs/a.txt archive/",
+			Name:  "a file of a folder renamed here moved onto a deleted folder's path on OneDrive",
+			Start: "docs/a.txt archive/",
 			Steps: []string{
 				"here: mv docs docs2",
 				"onedrive: rm archive; mv docs/a.txt archive",
@@ -342,9 +317,8 @@ func SyncHistories() []SyncHistory {
 			Accidents: []string{"one-sync", "no-transfer"},
 		},
 		{
-			Name:    "a file moved onto a deleted folder's path here and renamed on OneDrive",
-			Sources: []string{"c75ebb70 TestRunOnce_AFileMovedHereOntoAFolderDeletedHereAndRenamedOnOneDriveEndsOnce"},
-			Start:   "archive/ notes.txt",
+			Name:  "a file moved onto a deleted folder's path here and renamed on OneDrive",
+			Start: "archive/ notes.txt",
 			Steps: []string{
 				"here: rm archive; mv notes.txt archive",
 				"onedrive: mv notes.txt final.txt",
@@ -355,9 +329,8 @@ func SyncHistories() []SyncHistory {
 			Accidents: []string{"one-sync", "no-transfer"},
 		},
 		{
-			Name:    "a file made here in a folder OneDrive replaced by a moved file",
-			Sources: []string{"c75ebb70 TestRunOnce_AFolderWrittenIntoHereThatOneDriveReplacedByAMovedFileIsKeptAsAConflictCopy"},
-			Start:   "archive/old.txt notes.txt",
+			Name:  "a file made here in a folder OneDrive replaced by a moved file",
+			Start: "archive/old.txt notes.txt",
 			Steps: []string{
 				"here: put archive/new.txt =new",
 				"onedrive: rm archive; mv notes.txt archive",
@@ -367,9 +340,8 @@ func SyncHistories() []SyncHistory {
 			Choices: []string{"onedrive-keeps-name", "deleted-folder-only-new", "same-item"},
 		},
 		{
-			Name:    "a file moved onto the path its folder's new neighbor left",
-			Sources: []string{"2b7f7db1 TestRunOnce_AFileOneDriveMovedOntoAPathItsFolderLeftWhileTheFolderMergedHereEndsOnce"},
-			Start:   "docs/a.txt archive/",
+			Name:  "a file moved onto the path its folder's new neighbor left",
+			Start: "docs/a.txt archive/",
 			Steps: []string{
 				"here: mv docs shared",
 				"onedrive: mv archive shared; mv docs/a.txt archive",
@@ -379,9 +351,8 @@ func SyncHistories() []SyncHistory {
 			Choices: []string{"folders-merge", "same-item"},
 		},
 		{
-			Name:    "folders rotated through nesting here, a file moved between them on OneDrive",
-			Sources: []string{"2b7f7db1 TestRunOnce_AFolderRotatedThroughNestingHereIsRotatedOnOneDrive"},
-			Start:   "docs/a.txt archive/",
+			Name:  "folders rotated through nesting here, a file moved between them on OneDrive",
+			Start: "docs/a.txt archive/",
 			Steps: []string{
 				"here: mv archive docs/archive; mv docs archive",
 				"onedrive: mv docs/a.txt archive/a.txt",
@@ -391,9 +362,8 @@ func SyncHistories() []SyncHistory {
 			Choices: []string{"compose", "same-item"},
 		},
 		{
-			Name:    "name clash: a file of a held move leaves its folder, which is deleted here",
-			Sources: []string{"2b7f7db1 TestRunOnce_AFileWhoseMoveWaitsKeepsItsSyncedRowAndIsNeverCopied"},
-			Start:   "x/keep.txt P/f z",
+			Name:  "name clash: a file of a held move leaves its folder, which is deleted here",
+			Start: "x/keep.txt P/f z",
 			Steps: []string{
 				"here: mv x x2; mkdir x; mv P/f x/f; rm P",
 				"onedrive: mkdir X2; mv P/f X2/f",
@@ -405,9 +375,8 @@ func SyncHistories() []SyncHistory {
 			Choices: []string{"onedrive-keeps-name", "onedrive-place", "same-item"},
 		},
 		{
-			Name:    "name clash: a file of a held move leaves its folder, another takes its path on OneDrive",
-			Sources: []string{"2b7f7db1 TestRunOnce_AFileWhoseMoveWaitsKeepsItsSyncedRowAndIsNeverCopied"},
-			Start:   "x/keep.txt P/f z",
+			Name:  "name clash: a file of a held move leaves its folder, another takes its path on OneDrive",
+			Start: "x/keep.txt P/f z",
 			Steps: []string{
 				"here: mv x x2; mkdir x; mv P/f x/f",
 				"onedrive: mkdir X2; mv P/f X2/f; mv z P/f",
@@ -419,9 +388,8 @@ func SyncHistories() []SyncHistory {
 			Choices: []string{"onedrive-keeps-name", "onedrive-place", "same-item"},
 		},
 		{
-			Name:    "name clash: another file takes the path here and moves into the held folder on OneDrive",
-			Sources: []string{"2b7f7db1 TestRunOnce_AFileWhoseMoveWaitsKeepsItsSyncedRowAndIsNeverCopied"},
-			Start:   "x/keep.txt P/f z",
+			Name:  "name clash: another file takes the path here and moves into the held folder on OneDrive",
+			Start: "x/keep.txt P/f z",
 			Steps: []string{
 				"here: mv x x2; mkdir x; mv P/f x/f; mv z P/f",
 				"onedrive: mkdir X2; mv z x/z",
@@ -432,9 +400,8 @@ func SyncHistories() []SyncHistory {
 			Choices: []string{"empty-folder-gives-way", "onedrive-place", "same-item", "follow-folder"},
 		},
 		{
-			Name:    "name clash: a file made on OneDrive in the held folder, one of the same name here in the new one",
-			Sources: []string{"2b7f7db1 TestRunOnce_AFileOneDriveMadeInAFolderWhoseMoveWaitsIsDownloadedWithoutAConflictCopy"},
-			Start:   "x/keep.txt f/c.txt",
+			Name:  "name clash: a file made on OneDrive in the held folder, one of the same name here in the new one",
+			Start: "x/keep.txt f/c.txt",
 			Steps: []string{
 				"here: mv x x2; mkdir x; mv f x/f; put x/g =here",
 				"onedrive: mkdir X2; put x/g =online",
@@ -446,9 +413,8 @@ func SyncHistories() []SyncHistory {
 			Choices: []string{"empty-folder-gives-way", "follow-folder", "same-item"},
 		},
 		{
-			Name:    "a file moved up onto the path of its deleted folder, here",
-			Sources: []string{"2b7f7db1 TestRunOnce_AFileMovedUpOntoItsDeletedFoldersPathStaysOnOneDriveUntilItsUploadRuns"},
-			Start:   "P/f",
+			Name:  "a file moved up onto the path of its deleted folder, here",
+			Start: "P/f",
 			Steps: []string{
 				"here: mv P/f g; rm P; mv g P",
 			},
@@ -458,9 +424,8 @@ func SyncHistories() []SyncHistory {
 			Note:      "the item may be made anew: today it is uploaded again, and moved only after a refused create",
 		},
 		{
-			Name:    "a file moved up onto the path of its deleted folder, here, the create refused once",
-			Sources: []string{"2b7f7db1 TestRunOnce_AFileMovedUpOntoItsDeletedFoldersPathStaysOnOneDriveUntilItsUploadRuns"},
-			Start:   "P/f",
+			Name:  "a file moved up onto the path of its deleted folder, here, the create refused once",
+			Start: "P/f",
 			Steps: []string{
 				"here: mv P/f g; rm P; mv g P",
 				"fault: refuse-create P",
@@ -470,9 +435,8 @@ func SyncHistories() []SyncHistory {
 			Choices: []string{"mirror", "same-item"},
 		},
 		{
-			Name:    "name clash prelude: a new folder here where OneDrive moves another folder",
-			Sources: []string{"81027b42 TestRunOnce_ANewFolderHereMergesWithTheFolderOneDriveMovedOntoItsPath"},
-			Start:   "x/ P/f z",
+			Name:  "name clash prelude: a new folder here where OneDrive moves another folder",
+			Start: "x/ P/f z",
 			Steps: []string{
 				"here: mv x x2; mkdir x; mv P/f x/f",
 				"onedrive: rm x; mv P x",
@@ -482,9 +446,8 @@ func SyncHistories() []SyncHistory {
 			Choices: []string{"folders-merge", "move-over-delete", "same-item"},
 		},
 		{
-			Name:    "name clash: the held folder moves into a folder that moves into the new one",
-			Sources: []string{"81027b42 TestRunOnce_AHeldFolderMovedIntoAFolderThatMovesIntoTheNewFolderAtItsPathConverges"},
-			Start:   "x/ P/f z",
+			Name:  "name clash: the held folder moves into a folder that moves into the new one",
+			Start: "x/ P/f z",
 			Steps: []string{
 				"here: mv x x2; mkdir x; mv P/f x/f",
 				"onedrive: mkdir X2",
@@ -496,9 +459,8 @@ func SyncHistories() []SyncHistory {
 			Accidents: []string{"one-sync"},
 		},
 		{
-			Name:    "name clash: the held folder moves to the moved file's old path in a folder that moves too",
-			Sources: []string{"81027b42 TestRunOnce_AHeldFolderMovedIntoAFolderThatMovesIntoTheNewFolderAtItsPathConverges"},
-			Start:   "x/ P/f z",
+			Name:  "name clash: the held folder moves to the moved file's old path in a folder that moves too",
+			Start: "x/ P/f z",
 			Steps: []string{
 				"here: mv x x2; mkdir x; mv P/f x/f",
 				"onedrive: mkdir X2",
@@ -509,9 +471,8 @@ func SyncHistories() []SyncHistory {
 			Choices: []string{"mirror", "same-item"},
 		},
 		{
-			Name:    "name clash: OneDrive moves the clashing folder onto the path a file left here",
-			Sources: []string{"81027b42 TestRunOnce_AFolderOneDriveMovedOntoThePathAFileLeftHereIsMadeHere"},
-			Start:   "x/ P/f z",
+			Name:  "name clash: OneDrive moves the clashing folder onto the path a file left here",
+			Start: "x/ P/f z",
 			Steps: []string{
 				"here: mv x x2; mkdir x; mv P/f x/f",
 				"onedrive: mkdir X2; mv P/f X2/f; mv X2 P/f",
@@ -521,9 +482,8 @@ func SyncHistories() []SyncHistory {
 			Choices: []string{"onedrive-place", "same-item"},
 		},
 		{
-			Name:    "two folders moved into each other, one on each side, an empty new folder here at the old path",
-			Sources: []string{"81027b42 TestRunOnce_AFolderWhoseMoveHereIsUndoneMergesWithANewFolderAtItsPlace"},
-			Start:   "x/ P/f z",
+			Name:  "two folders moved into each other, one on each side, an empty new folder here at the old path",
+			Start: "x/ P/f z",
 			Steps: []string{
 				"here: mv x P/x; mkdir x",
 				"onedrive: mv P x/P",
@@ -534,9 +494,8 @@ func SyncHistories() []SyncHistory {
 			Accidents: []string{"one-sync", "no-transfer"},
 		},
 		{
-			Name:    "two folders moved into each other, one on each side, an empty new folder here at the other old path",
-			Sources: []string{"81027b42 TestRunOnce_AnEmptyNewFolderGivesWayToTheFolderWhoseMoveHereIsUndone"},
-			Start:   "x/ P/f z",
+			Name:  "two folders moved into each other, one on each side, an empty new folder here at the other old path",
+			Start: "x/ P/f z",
 			Steps: []string{
 				"here: mv P x/P; mkdir P",
 				"onedrive: mv x P/x",
@@ -547,9 +506,8 @@ func SyncHistories() []SyncHistory {
 			Accidents: []string{"one-sync", "no-transfer"},
 		},
 		{
-			Name:    "a folder renamed here and moved onto a deleted file's path on OneDrive",
-			Sources: []string{"81027b42 TestRunOnce_AFolderMovedOnBothSidesOntoAnEntryOneDriveDeletedEndsOnce"},
-			Start:   "x/keep.txt P/f",
+			Name:  "a folder renamed here and moved onto a deleted file's path on OneDrive",
+			Start: "x/keep.txt P/f",
 			Steps: []string{
 				"here: mv x q",
 				"onedrive: rm P/f; mv x P/f",
@@ -560,9 +518,8 @@ func SyncHistories() []SyncHistory {
 			Accidents: []string{"one-sync", "no-transfer"},
 		},
 		{
-			Name:    "a folder renamed here and moved onto a deleted folder's path on OneDrive",
-			Sources: []string{"81027b42 TestRunOnce_AFolderMovedOnBothSidesOntoAnEntryOneDriveDeletedEndsOnce"},
-			Start:   "x/keep.txt P/f",
+			Name:  "a folder renamed here and moved onto a deleted folder's path on OneDrive",
+			Start: "x/keep.txt P/f",
 			Steps: []string{
 				"here: mv x q",
 				"onedrive: rm P; mv x P",
@@ -573,9 +530,8 @@ func SyncHistories() []SyncHistory {
 			Accidents: []string{"one-sync", "no-transfer"},
 		},
 		{
-			Name:    "an empty folder renamed here and moved onto a deleted file's path on OneDrive",
-			Sources: []string{"81027b42 TestRunOnce_AFolderMovedOnBothSidesOntoAnEntryOneDriveDeletedEndsOnce"},
-			Start:   "x/ P/f",
+			Name:  "an empty folder renamed here and moved onto a deleted file's path on OneDrive",
+			Start: "x/ P/f",
 			Steps: []string{
 				"here: mv x q",
 				"onedrive: rm P/f; mv x P/f",
@@ -586,9 +542,8 @@ func SyncHistories() []SyncHistory {
 			Accidents: []string{"one-sync"},
 		},
 		{
-			Name:    "an empty folder renamed here and moved onto a deleted folder's path on OneDrive",
-			Sources: []string{"81027b42 TestRunOnce_AFolderMovedOnBothSidesOntoAnEntryOneDriveDeletedEndsOnce"},
-			Start:   "x/ P/f",
+			Name:  "an empty folder renamed here and moved onto a deleted folder's path on OneDrive",
+			Start: "x/ P/f",
 			Steps: []string{
 				"here: mv x q",
 				"onedrive: rm P; mv x P",
@@ -599,9 +554,8 @@ func SyncHistories() []SyncHistory {
 			Accidents: []string{"one-sync"},
 		},
 		{
-			Name:    "an empty folder moved into a folder here and onto its deleted file's path on OneDrive",
-			Sources: []string{"81027b42 TestRunOnce_AFolderMovedOnBothSidesOntoAnEntryOneDriveDeletedEndsOnce"},
-			Start:   "x/ P/f",
+			Name:  "an empty folder moved into a folder here and onto its deleted file's path on OneDrive",
+			Start: "x/ P/f",
 			Steps: []string{
 				"here: mv x P/x",
 				"onedrive: rm P/f; mv x P/f",
@@ -612,9 +566,8 @@ func SyncHistories() []SyncHistory {
 			Accidents: []string{"one-sync"},
 		},
 		{
-			Name:    "two folders moved into each other, one on each side, the file moved up here",
-			Sources: []string{"81027b42 TestRunOnce_ARotationThroughNestingSplitAcrossTheSidesConverges"},
-			Start:   "x/ P/f z",
+			Name:  "two folders moved into each other, one on each side, the file moved up here",
+			Start: "x/ P/f z",
 			Steps: []string{
 				"here: mv x P/x; mv P/f x",
 				"onedrive: mv P x/P",
@@ -625,9 +578,8 @@ func SyncHistories() []SyncHistory {
 			Accidents: []string{"no-transfer"},
 		},
 		{
-			Name:    "two folders moved into each other, one on each side, another file onto the freed path here",
-			Sources: []string{"81027b42 TestRunOnce_ARotationThroughNestingSplitAcrossTheSidesConverges"},
-			Start:   "x/ P/f z",
+			Name:  "two folders moved into each other, one on each side, another file onto the freed path here",
+			Start: "x/ P/f z",
 			Steps: []string{
 				"here: mv P x/P; mv z P",
 				"onedrive: mv x P/x",
@@ -639,9 +591,8 @@ func SyncHistories() []SyncHistory {
 			Note:      "the user's move of z to P is undone, since the folder P comes back to its place",
 		},
 		{
-			Name:    "two folders moved into each other, one on each side, the file moved up on OneDrive",
-			Sources: []string{"81027b42 TestRunOnce_ARotationThroughNestingSplitAcrossTheSidesConverges"},
-			Start:   "x/ P/f z",
+			Name:  "two folders moved into each other, one on each side, the file moved up on OneDrive",
+			Start: "x/ P/f z",
 			Steps: []string{
 				"here: mv P x/P",
 				"onedrive: mv x P/x; mv P/f x",
@@ -652,9 +603,8 @@ func SyncHistories() []SyncHistory {
 			Accidents: []string{"no-transfer"},
 		},
 		{
-			Name:    "name clash: a file edited in the new folder here and moved into the held one on OneDrive",
-			Sources: []string{"81027b42 TestRunOnce_AFileEditedHereThatBothSidesMovedStaysOneItem"},
-			Start:   "x/ P/f z",
+			Name:  "name clash: a file edited in the new folder here and moved into the held one on OneDrive",
+			Start: "x/ P/f z",
 			Steps: []string{
 				"here: mv x x2; mkdir x; mv P/f x/f",
 				"onedrive: mkdir X2",
@@ -668,10 +618,9 @@ func SyncHistories() []SyncHistory {
 			Accidents: []string{"one-upload"},
 		},
 		{
-			Name:    "name clash on a volume that folds case: a file edited in the new folder here and moved into the held one on OneDrive",
-			Sources: []string{"03cfb9b3 TestCaseInsensitiveVolume_AFolderOneDriveMadeAtAHeldFoldersNameWaits"},
-			Needs:   []string{"folds-case"},
-			Start:   "x/ P/f z",
+			Name:  "name clash on a volume that folds case: a file edited in the new folder here and moved into the held one on OneDrive",
+			Needs: []string{"folds-case"},
+			Start: "x/ P/f z",
 			Steps: []string{
 				"here: mv x x2; mkdir x; mv P/f x/f",
 				"onedrive: mkdir X2",
@@ -684,10 +633,9 @@ func SyncHistories() []SyncHistory {
 			Choices: []string{"empty-folder-gives-way", "onedrive-place", "compose", "follow-folder", "same-item"},
 		},
 		{
-			Name:    "name clash on a volume that folds case: a file of a held move leaves its folder, which is deleted here",
-			Sources: []string{"03cfb9b3 TestCaseInsensitiveVolume_AFolderOneDriveMadeAtAHeldFoldersNameWaits"},
-			Needs:   []string{"folds-case"},
-			Start:   "x/keep.txt P/f z",
+			Name:  "name clash on a volume that folds case: a file of a held move leaves its folder, which is deleted here",
+			Needs: []string{"folds-case"},
+			Start: "x/keep.txt P/f z",
 			Steps: []string{
 				"here: mv x x2; mkdir x; mv P/f x/f; rm P",
 				"onedrive: mkdir X2; mv P/f X2/f",
@@ -699,10 +647,9 @@ func SyncHistories() []SyncHistory {
 			Choices: []string{"onedrive-keeps-name", "onedrive-place", "same-item"},
 		},
 		{
-			Name:    "a file moved alike on both sides and edited here",
-			Sources: []string{"81027b42 TestRunOnce_AFileMovedAndEditedHereThatOneDriveMovedAlikeStaysOneItem"},
-			Needs:   []string{"birth-times"},
-			Start:   "f",
+			Name:  "a file moved alike on both sides and edited here",
+			Needs: []string{"birth-times"},
+			Start: "f",
 			Steps: []string{
 				"here: mv f g; put g =edited",
 				"onedrive: mv f g",
@@ -713,9 +660,8 @@ func SyncHistories() []SyncHistory {
 			Accidents: []string{"one-upload"},
 		},
 		{
-			Name:    "a file moved out of a renamed subfolder onto the moved folder's path, here",
-			Sources: []string{"8f97f5d1 TestRunOnce_FileMovedOutOfARenamedSubfolderOntoTheMovedFoldersPathConverges"},
-			Start:   "docs/sub/inner.txt docs/kept.txt photos/photo.jpg",
+			Name:  "a file moved out of a renamed subfolder onto the moved folder's path, here",
+			Start: "docs/sub/inner.txt docs/kept.txt photos/photo.jpg",
 			Steps: []string{
 				"here: mv docs/sub docs/sub2; mv docs archive; mv archive/sub2/inner.txt docs",
 			},
@@ -725,9 +671,8 @@ func SyncHistories() []SyncHistory {
 			Accidents: []string{"one-sync", "no-transfer"},
 		},
 		{
-			Name:    "a file moved out of a renamed subfolder onto the moved folder's path, on OneDrive",
-			Sources: []string{"8f97f5d1 TestRunOnce_FileMovedOutOfARenamedSubfolderOntoTheMovedFoldersPathConverges"},
-			Start:   "docs/sub/inner.txt docs/kept.txt photos/photo.jpg",
+			Name:  "a file moved out of a renamed subfolder onto the moved folder's path, on OneDrive",
+			Start: "docs/sub/inner.txt docs/kept.txt photos/photo.jpg",
 			Steps: []string{
 				"onedrive: mv docs/sub docs/sub2; mv docs archive; mv archive/sub2/inner.txt docs",
 			},
@@ -737,9 +682,8 @@ func SyncHistories() []SyncHistory {
 			Accidents: []string{"one-sync", "no-transfer"},
 		},
 		{
-			Name:    "a file moved out of a renamed subfolder into a folder that takes the moved folder's path, on OneDrive",
-			Sources: []string{"8f97f5d1 TestRunOnce_FileMovedOutOfARenamedSubfolderIntoAFolderMovedOntoTheMovedFoldersPathConverges"},
-			Start:   "docs/sub/inner.txt docs/kept.txt photos/photo.jpg",
+			Name:  "a file moved out of a renamed subfolder into a folder that takes the moved folder's path, on OneDrive",
+			Start: "docs/sub/inner.txt docs/kept.txt photos/photo.jpg",
 			Steps: []string{
 				"onedrive: mv docs/sub docs/sub2; mv docs archive; mv photos docs; mv archive/sub2/inner.txt docs/inner.txt",
 			},
@@ -749,9 +693,8 @@ func SyncHistories() []SyncHistory {
 			Accidents: []string{"one-sync", "no-transfer"},
 		},
 		{
-			Name:    "a file moved out of a subfolder that left into the remade folder, here",
-			Sources: []string{"8f97f5d1 TestRunOnce_FileMovedOutOfASubfolderThatLeftTheMovedFolderIntoTheRemadeFolderConverges"},
-			Start:   "docs/sub/inner.txt docs/kept.txt photos/photo.jpg",
+			Name:  "a file moved out of a subfolder that left into the remade folder, here",
+			Start: "docs/sub/inner.txt docs/kept.txt photos/photo.jpg",
 			Steps: []string{
 				"here: mv docs archive; mkdir docs; mv archive/sub photos/sub; mv photos/sub/inner.txt docs/inner.txt",
 			},
@@ -761,9 +704,8 @@ func SyncHistories() []SyncHistory {
 			Accidents: []string{"one-sync", "no-transfer"},
 		},
 		{
-			Name:    "a file moved out of a subfolder that left into the remade folder, on OneDrive",
-			Sources: []string{"8f97f5d1 TestRunOnce_FileMovedOutOfASubfolderThatLeftTheMovedFolderIntoTheRemadeFolderConverges"},
-			Start:   "docs/sub/inner.txt docs/kept.txt photos/photo.jpg",
+			Name:  "a file moved out of a subfolder that left into the remade folder, on OneDrive",
+			Start: "docs/sub/inner.txt docs/kept.txt photos/photo.jpg",
 			Steps: []string{
 				"onedrive: mv docs archive; mkdir docs; mv archive/sub photos/sub; mv photos/sub/inner.txt docs/inner.txt",
 			},
@@ -773,9 +715,8 @@ func SyncHistories() []SyncHistory {
 			Accidents: []string{"one-sync", "no-transfer"},
 		},
 		{
-			Name:    "a file renamed here and edited on OneDrive",
-			Sources: []string{"e3b66ada TestRunOnce_LocalRenameAndRemoteEditComposeInOnePass"},
-			Start:   "a.txt",
+			Name:  "a file renamed here and edited on OneDrive",
+			Start: "a.txt",
 			Steps: []string{
 				"here: mv a.txt b.txt",
 				"onedrive: put a.txt =edited-online",
@@ -786,9 +727,8 @@ func SyncHistories() []SyncHistory {
 			Accidents: []string{"one-sync"},
 		},
 		{
-			Name:    "a file moved and edited on OneDrive",
-			Sources: []string{"e3b66ada TestRunOnce_RemoteMoveAndEditComposeInOnePass"},
-			Start:   "a.txt",
+			Name:  "a file moved and edited on OneDrive",
+			Start: "a.txt",
 			Steps: []string{
 				"onedrive: mv a.txt c.txt; put c.txt =edited-online",
 			},
@@ -798,9 +738,8 @@ func SyncHistories() []SyncHistory {
 			Accidents: []string{"one-sync"},
 		},
 		{
-			Name:    "a file moved and edited on OneDrive, renamed here",
-			Sources: []string{"e3b66ada TestRunOnce_RemoteMoveAndEditComposeInOnePass"},
-			Start:   "a.txt",
+			Name:  "a file moved and edited on OneDrive, renamed here",
+			Start: "a.txt",
 			Steps: []string{
 				"here: mv a.txt b.txt",
 				"onedrive: mv a.txt c.txt; put c.txt =edited-online",
@@ -811,10 +750,9 @@ func SyncHistories() []SyncHistory {
 			Accidents: []string{"one-sync"},
 		},
 		{
-			Name:    "a file renamed and edited here, birth times known",
-			Sources: []string{"dc0c5b36 TestRunOnce_MovedAndEditedFileKeepsItsItemOnlyWhenBirthTimeProvesIt"},
-			Needs:   []string{"birth-times"},
-			Start:   "old.txt keep.txt",
+			Name:  "a file renamed and edited here, birth times known",
+			Needs: []string{"birth-times"},
+			Start: "old.txt keep.txt",
 			Steps: []string{
 				"here: mv old.txt renamed.txt; put renamed.txt =edited-content",
 			},
@@ -823,10 +761,9 @@ func SyncHistories() []SyncHistory {
 			Choices: []string{"birth-time-proof", "mirror"},
 		},
 		{
-			Name:    "a file renamed and edited here, no birth times",
-			Sources: []string{"dc0c5b36 TestRunOnce_MovedAndEditedFileKeepsItsItemOnlyWhenBirthTimeProvesIt"},
-			Needs:   []string{"no-birth-times"},
-			Start:   "old.txt keep.txt",
+			Name:  "a file renamed and edited here, no birth times",
+			Needs: []string{"no-birth-times"},
+			Start: "old.txt keep.txt",
 			Steps: []string{
 				"here: mv old.txt renamed.txt; put renamed.txt =edited-content",
 			},
@@ -835,9 +772,8 @@ func SyncHistories() []SyncHistory {
 			Choices:   []string{"birth-time-proof", "mirror"},
 		},
 		{
-			Name:    "a file deleted here and an unrelated one made that gets its inode number",
-			Sources: []string{"dc0c5b36 TestRunOnce_MovedAndEditedFileKeepsItsItemOnlyWhenBirthTimeProvesIt"},
-			Start:   "old.txt keep.txt",
+			Name:  "a file deleted here and an unrelated one made that gets its inode number",
+			Start: "old.txt keep.txt",
 			Steps: []string{
 				"here: rm old.txt; reuse renamed.txt old.txt =edited-content",
 			},
@@ -846,10 +782,9 @@ func SyncHistories() []SyncHistory {
 			Choices:   []string{"birth-time-proof", "mirror"},
 		},
 		{
-			Name:    "a file renamed and edited here and edited on OneDrive, birth times known",
-			Sources: []string{"dc0c5b36 TestRunOnce_MovedAndEditedFileWithBirthTimeAndARemoteEditKeepsBoth"},
-			Needs:   []string{"birth-times"},
-			Start:   "old.txt keep.txt",
+			Name:  "a file renamed and edited here and edited on OneDrive, birth times known",
+			Needs: []string{"birth-times"},
+			Start: "old.txt keep.txt",
 			Steps: []string{
 				"here: mv old.txt renamed.txt; put renamed.txt =edited-here",
 				"onedrive: put old.txt =edited-on-OneDrive",
@@ -859,9 +794,8 @@ func SyncHistories() []SyncHistory {
 			Choices: []string{"compose", "onedrive-keeps-name", "birth-time-proof"},
 		},
 		{
-			Name:    "a hard link deleted here and moved on OneDrive",
-			Sources: []string{"2d6a6482 TestRunOnce_AHardLinkDeletedHereAndMovedOnOneDriveLeavesTheOtherNameInPlace"},
-			Start:   "a.txt",
+			Name:  "a hard link deleted here and moved on OneDrive",
+			Start: "a.txt",
 			Steps: []string{
 				"here: ln a.txt link.txt",
 				"sync",
@@ -874,9 +808,8 @@ func SyncHistories() []SyncHistory {
 			Note:    "the test states a.txt only; that the name deleted here comes back at moved.txt is this decision's choice",
 		},
 		{
-			Name:    "a swap of two files with one content and an edit on OneDrive, already written here, its record lost",
-			Sources: []string{"08a54f42 TestRunOnce_ASwapAlreadyWrittenHereIsRecorded"},
-			Start:   "p.txt=same q.txt=same keep.txt",
+			Name:  "a swap of two files with one content and an edit on OneDrive, already written here, its record lost",
+			Start: "p.txt=same q.txt=same keep.txt",
 			Steps: []string{
 				"onedrive: put p.txt =edited; mv p.txt swap.txt; mv q.txt p.txt; mv swap.txt q.txt",
 				"unrecorded: rm p.txt; put p.txt =same; rm q.txt; put q.txt =edited",
@@ -887,9 +820,8 @@ func SyncHistories() []SyncHistory {
 			Accidents: []string{"no-transfer"},
 		},
 		{
-			Name:    "a chain of moves and an edit on OneDrive, already written here, its record lost",
-			Sources: []string{"08a54f42 TestRunOnce_ASwapAlreadyWrittenHereIsRecorded"},
-			Start:   "p.txt=same q.txt=same keep.txt",
+			Name:  "a chain of moves and an edit on OneDrive, already written here, its record lost",
+			Start: "p.txt=same q.txt=same keep.txt",
 			Steps: []string{
 				"onedrive: put p.txt =edited; mv q.txt r.txt; mv p.txt q.txt; put p.txt =same",
 				"unrecorded: rm p.txt; put p.txt =same; rm q.txt; put q.txt =edited; put r.txt =same",
@@ -900,9 +832,8 @@ func SyncHistories() []SyncHistory {
 			Accidents: []string{"no-transfer"},
 		},
 		{
-			Name:    "a folder made again here with its folder in another case",
-			Sources: []string{"8eb04403 TestRunOnce_FolderMadeAgainHereInAnotherCaseIsRenamedOnOneDrive"},
-			Start:   "d/x/in.txt d/docs/b.txt",
+			Name:  "a folder made again here with its folder in another case",
+			Start: "d/x/in.txt d/docs/b.txt",
 			Steps: []string{
 				"here: mv d old; mkdir d; mkdir d/X; put d/X/in.txt =d/x/in.txt; mkdir d/docs; put d/docs/b.txt =d/docs/b.txt; rm old",
 			},
@@ -911,9 +842,8 @@ func SyncHistories() []SyncHistory {
 			Choices: []string{"remade-is-same"},
 		},
 		{
-			Name:    "a folder made again here with its folder in another case, a file made in it on OneDrive",
-			Sources: []string{"8eb04403 TestRunOnce_FolderMadeAgainHereInAnotherCaseIsRenamedOnOneDrive"},
-			Start:   "d/x/in.txt d/docs/b.txt",
+			Name:  "a folder made again here with its folder in another case, a file made in it on OneDrive",
+			Start: "d/x/in.txt d/docs/b.txt",
 			Steps: []string{
 				"onedrive: put d/x/new.txt =new",
 				"here: mv d old; mkdir d; mkdir d/X; put d/X/in.txt =d/x/in.txt; mkdir d/docs; put d/docs/b.txt =d/docs/b.txt; rm old",
@@ -923,9 +853,8 @@ func SyncHistories() []SyncHistory {
 			Choices: []string{"remade-is-same", "follow-folder"},
 		},
 		{
-			Name:    "a folder made again here with its folder in another case, a file moved into it on OneDrive",
-			Sources: []string{"8eb04403 TestRunOnce_FolderMadeAgainHereInAnotherCaseIsRenamedOnOneDrive"},
-			Start:   "d/x/in.txt d/docs/b.txt",
+			Name:  "a folder made again here with its folder in another case, a file moved into it on OneDrive",
+			Start: "d/x/in.txt d/docs/b.txt",
 			Steps: []string{
 				"onedrive: mv d/docs/b.txt d/x/b.txt",
 				"here: mv d old; mkdir d; mkdir d/X; put d/X/in.txt =d/x/in.txt; mkdir d/docs; put d/docs/b.txt =d/docs/b.txt; rm old",
@@ -935,9 +864,8 @@ func SyncHistories() []SyncHistory {
 			Choices: []string{"remade-is-same", "follow-folder"},
 		},
 		{
-			Name:    "a folder made again here with its folder in another case, its file swapped on OneDrive",
-			Sources: []string{"8eb04403 TestRunOnce_FolderMadeAgainHereInAnotherCaseIsRenamedOnOneDrive"},
-			Start:   "d/x/in.txt d/docs/b.txt",
+			Name:  "a folder made again here with its folder in another case, its file swapped on OneDrive",
+			Start: "d/x/in.txt d/docs/b.txt",
 			Steps: []string{
 				"onedrive: mv d/x/in.txt swap.txt; mv d/docs/b.txt d/x/in.txt; mv swap.txt d/docs/b.txt",
 				"here: mv d old; mkdir d; mkdir d/X; put d/X/in.txt =d/x/in.txt; mkdir d/docs; put d/docs/b.txt =d/docs/b.txt; rm old",
@@ -947,9 +875,8 @@ func SyncHistories() []SyncHistory {
 			Choices: []string{"remade-is-same", "onedrive-place"},
 		},
 		{
-			Name:    "a folder made again here with its folder in another case, the folder renamed on OneDrive",
-			Sources: []string{"8eb04403 TestRunOnce_FolderMadeAgainHereInAnotherCaseIsRenamedOnOneDrive"},
-			Start:   "d/x/in.txt d/docs/b.txt",
+			Name:  "a folder made again here with its folder in another case, the folder renamed on OneDrive",
+			Start: "d/x/in.txt d/docs/b.txt",
 			Steps: []string{
 				"onedrive: mv d/x d/y",
 				"here: mv d old; mkdir d; mkdir d/X; put d/X/in.txt =d/x/in.txt; mkdir d/docs; put d/docs/b.txt =d/docs/b.txt; rm old",
@@ -959,9 +886,8 @@ func SyncHistories() []SyncHistory {
 			Choices: []string{"remade-is-same", "onedrive-place"},
 		},
 		{
-			Name:    "a file edited in place on OneDrive, already written here with its record lost, the old file kept by the user under another name",
-			Sources: []string{"11fe8c1d TestRunOnce_TheUsersNameForAFileALostRecordReplacedIsKept"},
-			Start:   "b.txt",
+			Name:  "a file edited in place on OneDrive, already written here with its record lost, the old file kept by the user under another name",
+			Start: "b.txt",
 			Steps: []string{
 				"onedrive: put b.txt =edited",
 				"here: ln b.txt mine.txt; rm b.txt",
@@ -972,9 +898,8 @@ func SyncHistories() []SyncHistory {
 			Choices: []string{"mirror", "own-name-is-new-file"},
 		},
 		{
-			Name:    "a file edited in place on OneDrive, already written here with its record lost, the old file kept by the user under two hard links",
-			Sources: []string{"11fe8c1d TestRunOnce_TheUsersNameForAFileALostRecordReplacedIsKept"},
-			Start:   "b.txt",
+			Name:  "a file edited in place on OneDrive, already written here with its record lost, the old file kept by the user under two hard links",
+			Start: "b.txt",
 			Steps: []string{
 				"onedrive: put b.txt =edited",
 				"here: ln b.txt mine.txt; ln b.txt mine2.txt; rm b.txt",
@@ -985,9 +910,8 @@ func SyncHistories() []SyncHistory {
 			Choices: []string{"mirror", "own-name-is-new-file"},
 		},
 		{
-			Name:    "a file moved on OneDrive, already written here with its record lost, the old file kept by the user under another name",
-			Sources: []string{"11fe8c1d TestRunOnce_TheUsersNameForAFileALostRecordReplacedIsKept"},
-			Start:   "b.txt",
+			Name:  "a file moved on OneDrive, already written here with its record lost, the old file kept by the user under another name",
+			Start: "b.txt",
 			Steps: []string{
 				"onedrive: mv b.txt moved.txt",
 				"here: ln b.txt mine.txt; rm b.txt",
@@ -998,9 +922,8 @@ func SyncHistories() []SyncHistory {
 			Choices: []string{"mirror", "own-name-is-new-file"},
 		},
 		{
-			Name:    "a file moved on OneDrive, already written here with its record lost, the old file kept by the user under two hard links",
-			Sources: []string{"11fe8c1d TestRunOnce_TheUsersNameForAFileALostRecordReplacedIsKept"},
-			Start:   "b.txt",
+			Name:  "a file moved on OneDrive, already written here with its record lost, the old file kept by the user under two hard links",
+			Start: "b.txt",
 			Steps: []string{
 				"onedrive: mv b.txt moved.txt",
 				"here: ln b.txt mine.txt; ln b.txt mine2.txt; rm b.txt",
@@ -1011,9 +934,8 @@ func SyncHistories() []SyncHistory {
 			Choices: []string{"mirror", "own-name-is-new-file"},
 		},
 		{
-			Name:    "a file moved and edited on OneDrive, already written here with its record lost, the old file kept by the user under another name",
-			Sources: []string{"11fe8c1d TestRunOnce_TheUsersNameForAFileALostRecordReplacedIsKept"},
-			Start:   "b.txt",
+			Name:  "a file moved and edited on OneDrive, already written here with its record lost, the old file kept by the user under another name",
+			Start: "b.txt",
 			Steps: []string{
 				"onedrive: mv b.txt moved.txt; put moved.txt =edited",
 				"here: ln b.txt mine.txt; rm b.txt",
@@ -1024,9 +946,8 @@ func SyncHistories() []SyncHistory {
 			Choices: []string{"mirror", "own-name-is-new-file"},
 		},
 		{
-			Name:    "a file moved and edited on OneDrive, already written here with its record lost, the old file kept by the user under two hard links",
-			Sources: []string{"11fe8c1d TestRunOnce_TheUsersNameForAFileALostRecordReplacedIsKept"},
-			Start:   "b.txt",
+			Name:  "a file moved and edited on OneDrive, already written here with its record lost, the old file kept by the user under two hard links",
+			Start: "b.txt",
 			Steps: []string{
 				"onedrive: mv b.txt moved.txt; put moved.txt =edited",
 				"here: ln b.txt mine.txt; ln b.txt mine2.txt; rm b.txt",
@@ -1037,9 +958,8 @@ func SyncHistories() []SyncHistory {
 			Choices: []string{"mirror", "own-name-is-new-file"},
 		},
 		{
-			Name:    "a file moved here and respelled on OneDrive",
-			Sources: []string{"c7cb1f18 TestRunOnce_AMoveHereWinsOverACaseOnlyRenameOnOneDrive"},
-			Start:   "docs/a.txt",
+			Name:  "a file moved here and respelled on OneDrive",
+			Start: "docs/a.txt",
 			Steps: []string{
 				"onedrive: mv docs/a.txt docs/A.txt",
 				"here: mv docs/a.txt docs/moved.txt",
@@ -1049,9 +969,8 @@ func SyncHistories() []SyncHistory {
 			Choices: []string{"move-over-respelling", "same-item"},
 		},
 		{
-			Name:    "a file moved here and respelled on OneDrive, a new folder at the old name",
-			Sources: []string{"c7cb1f18 TestRunOnce_AMoveHereWinsOverACaseOnlyRenameOnOneDrive"},
-			Start:   "docs/a.txt",
+			Name:  "a file moved here and respelled on OneDrive, a new folder at the old name",
+			Start: "docs/a.txt",
 			Steps: []string{
 				"onedrive: mv docs/a.txt docs/A.txt",
 				"here: mv docs/a.txt docs/moved.txt; mkdir docs/a.txt; put docs/a.txt/inside.txt =inside",
@@ -1061,9 +980,8 @@ func SyncHistories() []SyncHistory {
 			Choices: []string{"move-over-respelling", "same-item"},
 		},
 		{
-			Name:    "a file moved here and respelled on OneDrive, a new file at the old name",
-			Sources: []string{"c7cb1f18 TestRunOnce_AMoveHereWinsOverACaseOnlyRenameOnOneDrive"},
-			Start:   "docs/a.txt",
+			Name:  "a file moved here and respelled on OneDrive, a new file at the old name",
+			Start: "docs/a.txt",
 			Steps: []string{
 				"onedrive: mv docs/a.txt docs/A.txt",
 				"here: mv docs/a.txt docs/moved.txt; put docs/a.txt =new",
@@ -1073,9 +991,8 @@ func SyncHistories() []SyncHistory {
 			Choices: []string{"move-over-respelling", "same-item"},
 		},
 		{
-			Name:    "a folder deleted here in a renamed one, a file moved into it on OneDrive",
-			Sources: []string{"c7cb1f18 TestRunOnce_AFolderDeletedBelowAMovedFolderStaysWhileTheOtherSideUsesIt"},
-			Start:   "top/sub/in.txt c.txt",
+			Name:  "a folder deleted here in a renamed one, a file moved into it on OneDrive",
+			Start: "top/sub/in.txt c.txt",
 			Steps: []string{
 				"here: rm top/sub; mv top new",
 				"onedrive: mv c.txt top/sub/c.txt",
@@ -1084,9 +1001,8 @@ func SyncHistories() []SyncHistory {
 			Choices: []string{"used-folder-stays", "deleted-folder-only-new", "follow-folder"},
 		},
 		{
-			Name:    "a file moved out of a folder deleted here in a renamed one, edited on OneDrive",
-			Sources: []string{"c7cb1f18 TestRunOnce_AFolderDeletedBelowAMovedFolderStaysWhileTheOtherSideUsesIt"},
-			Start:   "top/sub/in.txt c.txt",
+			Name:  "a file moved out of a folder deleted here in a renamed one, edited on OneDrive",
+			Start: "top/sub/in.txt c.txt",
 			Steps: []string{
 				"here: mv top/sub/in.txt top/out.txt; rm top/sub; mv top new",
 				"onedrive: put top/sub/in.txt =edited",
@@ -1095,9 +1011,8 @@ func SyncHistories() []SyncHistory {
 			Choices: []string{"compose"},
 		},
 		{
-			Name:    "a folder deleted on OneDrive in a renamed one, a file moved into it here",
-			Sources: []string{"c7cb1f18 TestRunOnce_AFolderDeletedBelowAMovedFolderStaysWhileTheOtherSideUsesIt"},
-			Start:   "top/sub/in.txt c.txt",
+			Name:  "a folder deleted on OneDrive in a renamed one, a file moved into it here",
+			Start: "top/sub/in.txt c.txt",
 			Steps: []string{
 				"onedrive: rm top/sub; mv top new",
 				"here: mv c.txt top/sub/c.txt",
@@ -1106,9 +1021,8 @@ func SyncHistories() []SyncHistory {
 			Choices: []string{"used-folder-stays", "deleted-folder-only-new", "follow-folder"},
 		},
 		{
-			Name:    "a folder replaced by a file on OneDrive in a renamed one, a file moved into it here",
-			Sources: []string{"c7cb1f18 TestRunOnce_AFolderDeletedBelowAMovedFolderStaysWhileTheOtherSideUsesIt"},
-			Start:   "top/sub/in.txt c.txt",
+			Name:  "a folder replaced by a file on OneDrive in a renamed one, a file moved into it here",
+			Start: "top/sub/in.txt c.txt",
 			Steps: []string{
 				"onedrive: rm top/sub; put top/sub =file; mv top new",
 				"here: mv c.txt top/sub/c.txt",
@@ -1116,9 +1030,8 @@ func SyncHistories() []SyncHistory {
 			Keep: []string{"file", "c.txt"},
 		},
 		{
-			Name:    "a folder replaced by a file here in a renamed one, a file moved into it on OneDrive",
-			Sources: []string{"c7cb1f18 TestRunOnce_AFolderDeletedBelowAMovedFolderStaysWhileTheOtherSideUsesIt"},
-			Start:   "top/sub/in.txt c.txt",
+			Name:  "a folder replaced by a file here in a renamed one, a file moved into it on OneDrive",
+			Start: "top/sub/in.txt c.txt",
 			Steps: []string{
 				"here: rm top/sub; put top/sub =file; mv top new",
 				"onedrive: mv c.txt top/sub/c.txt",
@@ -1126,9 +1039,8 @@ func SyncHistories() []SyncHistory {
 			Keep: []string{"file", "c.txt"},
 		},
 		{
-			Name:    "files swapped through a folder then deleted on OneDrive",
-			Sources: []string{"c7cb1f18 TestRunOnce_AFileSwappedIntoADeletedFolderDoesNotStopTheDrive"},
-			Start:   "gone/f.txt top/f.txt",
+			Name:  "files swapped through a folder then deleted on OneDrive",
+			Start: "gone/f.txt top/f.txt",
 			Steps: []string{
 				"onedrive: mv top/f.txt gone/other.txt; mv gone/f.txt top/f.txt; rm gone; mv top new",
 				"sync",
@@ -1138,9 +1050,8 @@ func SyncHistories() []SyncHistory {
 			Choices: []string{"mirror"},
 		},
 		{
-			Name:    "one of two hard links renamed here, the other gone with its folder",
-			Sources: []string{"c7cb1f18 TestRunOnce_OneNewNameOfAHardLinkedFileIsTheRenameOfOneItem"},
-			Start:   "docs/a.txt",
+			Name:  "one of two hard links renamed here, the other gone with its folder",
+			Start: "docs/a.txt",
 			Steps: []string{
 				"here: ln docs/a.txt docs/b.txt",
 				"sync",
@@ -1151,9 +1062,8 @@ func SyncHistories() []SyncHistory {
 			Choices: []string{"hard-links-separate", "same-item"},
 		},
 		{
-			Name:    "a file edited and moved into a folder on OneDrive that both sides renamed",
-			Sources: []string{"c7cb1f18 TestRunOnce_AFileEditedAndMovedIntoAFolderRenamedOnBothSidesLands"},
-			Start:   "a.txt docs/b.txt",
+			Name:  "a file edited and moved into a folder on OneDrive that both sides renamed",
+			Start: "a.txt docs/b.txt",
 			Steps: []string{
 				"onedrive: put a.txt =edited; mv a.txt docs/a.txt; mv docs online",
 				"here: mv docs here",
@@ -1162,9 +1072,8 @@ func SyncHistories() []SyncHistory {
 			Choices: []string{"onedrive-place", "follow-folder"},
 		},
 		{
-			Name:    "two folders moved into each other, one on each side, a file replaced by a folder here",
-			Sources: []string{"c7cb1f18 TestRunOnce_AnEmptyFolderGivesWayToAFolderWhoseFileWasReplacedHere"},
-			Start:   "q/ x/a.txt x/b.txt",
+			Name:  "two folders moved into each other, one on each side, a file replaced by a folder here",
+			Start: "q/ x/a.txt x/b.txt",
 			Steps: []string{
 				"onedrive: mv q x/q",
 				"here: mv x q/y; mkdir x; rm q/y/a.txt; mkdir q/y/a.txt; put q/y/a.txt/inside.txt =inside",
@@ -1173,9 +1082,8 @@ func SyncHistories() []SyncHistory {
 			Choices: []string{"onedrive-nesting", "empty-folder-gives-way"},
 		},
 		{
-			Name:    "a file edited on both sides, the download of OneDrive's edit failing once",
-			Sources: []string{"24c056e1 TestRunOnce_AConflictCopyIsNoRenameWhenTheDownloadAfterItFails"},
-			Start:   "c.txt",
+			Name:  "a file edited on both sides, the download of OneDrive's edit failing once",
+			Start: "c.txt",
 			Steps: []string{
 				"here: put c.txt =edited-here",
 				"onedrive: put c.txt =edited-online",
@@ -1187,9 +1095,8 @@ func SyncHistories() []SyncHistory {
 			Accidents: []string{"one-conflict-copy"},
 		},
 		{
-			Name:    "a folder made again here with its files moved into it, respelled on OneDrive",
-			Sources: []string{"eb1ecf05 TestRunOnce_AFolderMadeAgainHereFollowsOneDrivesRespelling"},
-			Start:   "p/x/a.txt p/x/sub/b.txt",
+			Name:  "a folder made again here with its files moved into it, respelled on OneDrive",
+			Start: "p/x/a.txt p/x/sub/b.txt",
 			Steps: []string{
 				"here: mv p/x p/old; mkdir p/x; mkdir p/x/sub; mv p/old/a.txt p/x/a.txt; mv p/old/sub/b.txt p/x/sub/b.txt; rm p/old",
 				"onedrive: mv p/x p/X",
@@ -1199,9 +1106,8 @@ func SyncHistories() []SyncHistory {
 			Accidents: []string{"no-transfer", "one-sync"},
 		},
 		{
-			Name:    "two folders moved into each other, one on each side, a new folder with a file here at the old path",
-			Sources: []string{"53ddeafc TestRunOnce_ANewFolderWithContentIsKeptAsideOfTheFolderWhoseMoveHereIsUndone"},
-			Start:   "x/ P/f",
+			Name:  "two folders moved into each other, one on each side, a new folder with a file here at the old path",
+			Start: "x/ P/f",
 			Steps: []string{
 				"here: mv P x/P; mkdir P; put P/new =new",
 				"onedrive: mv x P/x",
@@ -1211,9 +1117,8 @@ func SyncHistories() []SyncHistory {
 			Choices: []string{"onedrive-nesting", "folder-with-content-aside", "same-item"},
 		},
 		{
-			Name:    "a folder made again here with a file, replaced on OneDrive by another folder",
-			Sources: []string{"53ddeafc TestRunOnce_AFolderMadeAgainHereWithContentIsKeptWhenOneDriveMovesAnotherOntoItsPath"},
-			Start:   "x/keep P/f",
+			Name:  "a folder made again here with a file, replaced on OneDrive by another folder",
+			Start: "x/keep P/f",
 			Steps: []string{
 				"here: rm P; mkdir P; put P/new =new",
 				"onedrive: rm P; mv x P",
@@ -1223,9 +1128,8 @@ func SyncHistories() []SyncHistory {
 			Choices: []string{"folder-with-content-aside", "same-item"},
 		},
 		{
-			Name:    "two folders turned inside out with a new file and folder inside, on OneDrive",
-			Sources: []string{"09a3cbac TestRunOnce_FoldersOneDriveTurnedInsideOutWithANewFileInsideEndInOneSync"},
-			Start:   "p/f x/keep",
+			Name:  "two folders turned inside out with a new file and folder inside, on OneDrive",
+			Start: "p/f x/keep",
 			Steps: []string{
 				"onedrive: mv p x/p; put x/p/new =new; mkdir x/p/g; mv x p",
 			},
@@ -1234,9 +1138,8 @@ func SyncHistories() []SyncHistory {
 			Accidents: []string{"one-sync"},
 		},
 		{
-			Name:    "folders of one name made in the old p on OneDrive and in the new p here",
-			Sources: []string{"830bc74a TestRunOnce_NewFoldersAtOnePathInTwoFoldersStayTwo"},
-			Start:   "p/f x/",
+			Name:  "folders of one name made in the old p on OneDrive and in the new p here",
+			Start: "p/f x/",
 			Steps: []string{
 				"here: mv p x/p; mkdir p; mkdir p/g; put p/g/new =in-the-new-p",
 				"onedrive: mkdir p/g; put p/g/old =in-the-old-p",
@@ -1246,9 +1149,8 @@ func SyncHistories() []SyncHistory {
 			Accidents: []string{"one-upload", "one-download"},
 		},
 		{
-			Name:    "folders of one name made in the old p here and in the new p on OneDrive",
-			Sources: []string{"830bc74a TestRunOnce_NewFoldersAtOnePathInTwoFoldersStayTwo"},
-			Start:   "p/f x/",
+			Name:  "folders of one name made in the old p here and in the new p on OneDrive",
+			Start: "p/f x/",
 			Steps: []string{
 				"onedrive: mv p x/p; mkdir p; mkdir p/g; put p/g/new =in-the-new-p",
 				"here: mkdir p/g; put p/g/old =in-the-old-p",
@@ -1258,9 +1160,8 @@ func SyncHistories() []SyncHistory {
 			Accidents: []string{"one-upload", "one-download"},
 		},
 		{
-			Name:    "a file moved into the folder that replaces its own on OneDrive, a folder made in it here",
-			Sources: []string{"d4339993 TestRunOnce_AFileMovedIntoTheFolderThatReplacesItsOwnEndsInOneSync"},
-			Start:   "p/f x/keep",
+			Name:  "a file moved into the folder that replaces its own on OneDrive, a folder made in it here",
+			Start: "p/f x/keep",
 			Steps: []string{
 				"onedrive: mv p/f x/f; rm p; mv x p",
 				"here: mkdir x/g",
@@ -1270,9 +1171,8 @@ func SyncHistories() []SyncHistory {
 			Accidents: []string{"one-sync"},
 		},
 		{
-			Name:    "a folder deleted here, a file made in it on OneDrive and the folder above renamed",
-			Sources: []string{"1520c308 TestRunOnce_ANewFileInAFolderDeletedHereArrivesWhenOneDriveRenamesTheFolderAbove"},
-			Start:   "p/keep.txt p/x/a.txt",
+			Name:  "a folder deleted here, a file made in it on OneDrive and the folder above renamed",
+			Start: "p/keep.txt p/x/a.txt",
 			Steps: []string{
 				"here: rm p/x",
 				"onedrive: put p/x/new.txt =new; mv p q",
@@ -1281,9 +1181,8 @@ func SyncHistories() []SyncHistory {
 			Choices: []string{"used-folder-stays", "deleted-folder-only-new"},
 		},
 		{
-			Name:    "a folder deleted here, a file made in it on OneDrive and the folder above respelled",
-			Sources: []string{"1520c308 TestRunOnce_ANewFileInAFolderDeletedHereArrivesWhenOneDriveRenamesTheFolderAbove"},
-			Start:   "p/keep.txt p/x/a.txt",
+			Name:  "a folder deleted here, a file made in it on OneDrive and the folder above respelled",
+			Start: "p/keep.txt p/x/a.txt",
 			Steps: []string{
 				"here: rm p/x",
 				"onedrive: put p/x/new.txt =new; mv p P",
@@ -1292,9 +1191,8 @@ func SyncHistories() []SyncHistory {
 			Choices: []string{"used-folder-stays", "deleted-folder-only-new"},
 		},
 		{
-			Name:    "one hard link respelled here, another deleted",
-			Sources: []string{"47da4d64 TestRunOnce_ARespelledHardLinkKeepsItsItemWhenAnotherNameOfItGoes"},
-			Start:   "a",
+			Name:  "one hard link respelled here, another deleted",
+			Start: "a",
 			Steps: []string{
 				"here: ln a b; ln a c",
 				"sync",
@@ -1305,9 +1203,8 @@ func SyncHistories() []SyncHistory {
 			Choices: []string{"hard-links-separate", "same-item"},
 		},
 		{
-			Name:    "one hard link respelled here, another replaced by a folder",
-			Sources: []string{"47da4d64 TestRunOnce_ARespelledHardLinkKeepsItsItemWhenAnotherNameOfItGoes"},
-			Start:   "a",
+			Name:  "one hard link respelled here, another replaced by a folder",
+			Start: "a",
 			Steps: []string{
 				"here: ln a b; ln a c",
 				"sync",
@@ -1318,9 +1215,8 @@ func SyncHistories() []SyncHistory {
 			Choices: []string{"hard-links-separate", "same-item"},
 		},
 		{
-			Name:    "one hard link respelled here beyond ASCII, another deleted",
-			Sources: []string{"47da4d64 TestRunOnce_ARespelledHardLinkKeepsItsItemWhenAnotherNameOfItGoes"},
-			Start:   "a",
+			Name:  "one hard link respelled here beyond ASCII, another deleted",
+			Start: "a",
 			Steps: []string{
 				"here: ln a b; ln a ä",
 				"sync",
@@ -1331,9 +1227,8 @@ func SyncHistories() []SyncHistory {
 			Choices: []string{"hard-links-separate", "same-item"},
 		},
 		{
-			Name:    "a file moved into a folder that moves into a new folder at the file's path, here",
-			Sources: []string{"ae9dc143 TestRunOnce_AFileMovedIntoAFolderThatMovedIntoTheNewFolderAtItsPathConverges"},
-			Start:   "b p/d/",
+			Name:  "a file moved into a folder that moves into a new folder at the file's path, here",
+			Start: "b p/d/",
 			Steps: []string{
 				"here: mv b p/c; mkdir b; put b/inside.txt =in; mv p b/q",
 			},
@@ -1342,9 +1237,8 @@ func SyncHistories() []SyncHistory {
 			Choices: []string{"mirror", "same-item"},
 		},
 		{
-			Name:    "a file moved into a folder's folder that moves into a new folder at the file's path, here",
-			Sources: []string{"ae9dc143 TestRunOnce_AFileMovedIntoAFolderThatMovedIntoTheNewFolderAtItsPathConverges"},
-			Start:   "b p/d/",
+			Name:  "a file moved into a folder's folder that moves into a new folder at the file's path, here",
+			Start: "b p/d/",
 			Steps: []string{
 				"here: mv b p/d/c; mkdir b; put b/inside.txt =in; mv p b/q",
 			},
@@ -1353,9 +1247,8 @@ func SyncHistories() []SyncHistory {
 			Choices: []string{"mirror", "same-item"},
 		},
 		{
-			Name:    "a file moved to two folders while a folder takes its path, the move here failing once",
-			Sources: []string{"8703603f TestRunOnce_AFileWhoseMoveFailsIsNotCopiedWhenAFolderTakesItsPath"},
-			Start:   "f a/ b/",
+			Name:  "a file moved to two folders while a folder takes its path, the move here failing once",
+			Start: "f a/ b/",
 			Steps: []string{
 				"here: mv f b/f",
 				"onedrive: mv f a/f; mkdir f",
@@ -1367,10 +1260,9 @@ func SyncHistories() []SyncHistory {
 			Accidents: []string{"no-transfer"},
 		},
 		{
-			Name:    "a file made on OneDrive where one moved away on both sides, its folder deleted here, no birth times",
-			Sources: []string{"0758799e TestRunOnce_AFileOneDriveMadeWhereOneMovedAwayHereIsKept"},
-			Needs:   []string{"no-birth-times"},
-			Start:   "d/ e/c.txt",
+			Name:  "a file made on OneDrive where one moved away on both sides, its folder deleted here, no birth times",
+			Needs: []string{"no-birth-times"},
+			Start: "d/ e/c.txt",
 			Steps: []string{
 				"here: mv e/c.txt a.txt; rm e",
 				"onedrive: mv e/c.txt d/moved-c.txt; put e/c.txt =made-on-OneDrive",
@@ -1381,9 +1273,8 @@ func SyncHistories() []SyncHistory {
 			Accidents: []string{"one-sync"},
 		},
 		{
-			Name:    "two folders moved into each other, one on each side, a new file on OneDrive in the one moved back",
-			Sources: []string{"ba765bbe TestRunOnce_AFileOneDriveMadeInAFolderMovingBackLandsInIt"},
-			Start:   "docs/a.txt archive/",
+			Name:  "two folders moved into each other, one on each side, a new file on OneDrive in the one moved back",
+			Start: "docs/a.txt archive/",
 			Steps: []string{
 				"here: mv docs archive/docs",
 				"onedrive: mkdir archive/docs; mv archive docs/archive; put docs/new.txt =new",
@@ -1393,9 +1284,8 @@ func SyncHistories() []SyncHistory {
 			Accidents: []string{"no-onedrive-moves"},
 		},
 		{
-			Name:    "two folders moved into each other, one on each side, a folder made on OneDrive in the one moved back",
-			Sources: []string{"d51ed021 TestRunOnce_AFolderMadeInAFolderMovingBackFollowsIt"},
-			Start:   "docs/notes.txt archive/n.txt",
+			Name:  "two folders moved into each other, one on each side, a folder made on OneDrive in the one moved back",
+			Start: "docs/notes.txt archive/n.txt",
 			Steps: []string{
 				"here: mv docs/notes.txt notes.txt; mv docs archive/docs",
 				"onedrive: rm docs/notes.txt; mkdir docs/notes.txt; mv archive docs/notes.txt/archive",
@@ -1404,9 +1294,8 @@ func SyncHistories() []SyncHistory {
 			Choices: []string{"onedrive-nesting", "move-over-delete"},
 		},
 		{
-			Name:    "folders rotated through nesting with a file moved inside, here",
-			Sources: []string{"a16672f1 TestRunOnce_ARotationThroughNestingHereWithAFileMovedInsideConverges"},
-			Start:   "docs/a.txt archive/",
+			Name:  "folders rotated through nesting with a file moved inside, here",
+			Start: "docs/a.txt archive/",
 			Steps: []string{
 				"here: mv archive docs/docs; mv docs/a.txt docs/docs/a.txt; mv docs archive",
 			},
@@ -1414,9 +1303,8 @@ func SyncHistories() []SyncHistory {
 			Choices: []string{"mirror"},
 		},
 		{
-			Name:    "folders turned inside out here, the outer one renamed on OneDrive",
-			Sources: []string{"3621ab7d TestRunOnce_FoldersNestedTheOtherWayOnEachSideConverge"},
-			Start:   "archive/photos/c.txt",
+			Name:  "folders turned inside out here, the outer one renamed on OneDrive",
+			Start: "archive/photos/c.txt",
 			Steps: []string{
 				"here: mv archive/photos photos; mv archive photos/archive",
 				"onedrive: mv archive docs",
@@ -1426,9 +1314,8 @@ func SyncHistories() []SyncHistory {
 			Accidents: []string{"one-sync"},
 		},
 		{
-			Name:    "a file renamed here onto a deleted one, respelled on OneDrive",
-			Sources: []string{"6384d972 TestRunOnce_AFileRenamedHereOntoAFileDeletedHereWhileOneDriveRespelledIt"},
-			Start:   "notes.txt draft.txt",
+			Name:  "a file renamed here onto a deleted one, respelled on OneDrive",
+			Start: "notes.txt draft.txt",
 			Steps: []string{
 				"here: rm notes.txt; mv draft.txt notes.txt",
 				"onedrive: mv draft.txt Draft.txt",
@@ -1437,9 +1324,8 @@ func SyncHistories() []SyncHistory {
 			Choices: []string{"move-over-respelling", "mirror"},
 		},
 		{
-			Name:    "a file edited and renamed here in a folder that leaves, another file takes its old path on OneDrive",
-			Sources: []string{"5fa7dc57 TestRunOnce_AMoveIntoAFolderLeavingWaitsForTheRowThatFollowsIt"},
-			Start:   "d/a.txt b.txt e/c.txt",
+			Name:  "a file edited and renamed here in a folder that leaves, another file takes its old path on OneDrive",
+			Start: "d/a.txt b.txt e/c.txt",
 			Steps: []string{
 				"here: mv d/a.txt d/moved-a.txt; put d/moved-a.txt =edited-here; rm e",
 				"onedrive: mv d e/d; mkdir d; mv b.txt d/a.txt",
@@ -1449,9 +1335,8 @@ func SyncHistories() []SyncHistory {
 			Choices: []string{"compose", "used-folder-stays", "deleted-folder-only-new"},
 		},
 		{
-			Name:    "a folder moved into another that takes its path, here, a folder made in it on OneDrive",
-			Sources: []string{"22b281f5 TestRunOnce_AMoveOutOfAFolderLeavingRunsBeforeTheFolderLandingThere"},
-			Start:   "d/a.txt b.txt e/c.txt",
+			Name:  "a folder moved into another that takes its path, here, a folder made in it on OneDrive",
+			Start: "d/a.txt b.txt e/c.txt",
 			Steps: []string{
 				"here: mv d/a.txt c.txt; mv d e/d; mv e d",
 				"onedrive: rm b.txt; mkdir d/e",
@@ -1462,9 +1347,8 @@ func SyncHistories() []SyncHistory {
 			Accidents: []string{"one-sync"},
 		},
 		{
-			Name:    "a hard link replaced here by a folder its twin moves into",
-			Sources: []string{"0f56f5f9 TestRunOnce_AHardLinkMovedIntoTheFolderReplacingItsTwinLetsTheTwinGo"},
-			Start:   "docs/c.md",
+			Name:  "a hard link replaced here by a folder its twin moves into",
+			Start: "docs/c.md",
 			Steps: []string{
 				"here: ln docs/c.md twin.md",
 				"sync",
@@ -1475,9 +1359,8 @@ func SyncHistories() []SyncHistory {
 			Choices: []string{"hard-links-separate", "same-item"},
 		},
 		{
-			Name:    "a file leaves a moving folder for the path of a file that moves below it, on OneDrive",
-			Sources: []string{"bc8397d9 TestRunOnce_AFileLeavingForThePathOfAFileFollowingItsFolderWaitsAPass"},
-			Start:   "photos/q/x/f photos/c.md d/",
+			Name:  "a file leaves a moving folder for the path of a file that moves below it, on OneDrive",
+			Start: "photos/q/x/f photos/c.md d/",
 			Steps: []string{
 				"onedrive: mv photos/q photos/r; mv d photos/r/x/docs; mv photos/c.md photos/r/x/docs/c.md; mv photos/r/x/f photos/c.md",
 			},
@@ -1485,9 +1368,8 @@ func SyncHistories() []SyncHistory {
 			Choices: []string{"mirror"},
 		},
 		{
-			Name:    "two folders moved into each other here and made again",
-			Sources: []string{"4e3aa8e8 TestRunOnce_FoldersMovedIntoEachOtherAndMadeAgainHereMoveOnOneDrive"},
-			Start:   "docs/a.txt photos/",
+			Name:  "two folders moved into each other here and made again",
+			Start: "docs/a.txt photos/",
 			Steps: []string{
 				"here: mv docs photos/docs; mkdir docs; mv photos docs/x; mkdir photos",
 			},
@@ -1496,9 +1378,8 @@ func SyncHistories() []SyncHistory {
 			Choices: []string{"mirror", "same-item"},
 		},
 		{
-			Name:    "a folder moved into another and both moved here, the other respelled on OneDrive",
-			Sources: []string{"8d18c68f TestRunOnce_AFolderMakesWayBesideTheFolderOneDriveRespelled"},
-			Start:   "docs/a.txt x/photos/",
+			Name:  "a folder moved into another and both moved here, the other respelled on OneDrive",
+			Start: "docs/a.txt x/photos/",
 			Steps: []string{
 				"here: mv docs x/photos/docs; mkdir docs; mv x/photos docs/photos",
 				"onedrive: mv x/photos x/Photos",
@@ -1508,9 +1389,8 @@ func SyncHistories() []SyncHistory {
 			Choices: []string{"move-over-respelling", "same-item"},
 		},
 		{
-			Name:    "a new file here where a folder's move here is undone",
-			Sources: []string{"d8974f17 TestRunOnce_AFolderMovedBackOntoANewFileKeepsTheFileAsAConflictCopy"},
-			Start:   "archive/old.txt docs/a.txt",
+			Name:  "a new file here where a folder's move here is undone",
+			Start: "archive/old.txt docs/a.txt",
 			Steps: []string{
 				"here: mv archive docs/archive; put archive =saved-here",
 				"onedrive: mv docs archive/docs",
@@ -1520,9 +1400,8 @@ func SyncHistories() []SyncHistory {
 			Choices: []string{"onedrive-nesting", "onedrive-keeps-name", "same-item"},
 		},
 		{
-			Name:    "a folder replaced by a file here, another moved onto its path on OneDrive",
-			Sources: []string{"fab4e619 TestRunOnce_AFolderOneDriveMovedToAPathReplacedHereIsNotDeleted"},
-			Start:   "d/a.txt e/c.txt",
+			Name:  "a folder replaced by a file here, another moved onto its path on OneDrive",
+			Start: "d/a.txt e/c.txt",
 			Steps: []string{
 				"here: put d/b.txt =new-b; rm e; put e =file-e",
 				"onedrive: rm e/c.txt; rm e; mv d/a.txt moved-a.txt; mv d e",
@@ -1532,9 +1411,8 @@ func SyncHistories() []SyncHistory {
 			Choices: []string{"onedrive-keeps-name", "follow-folder", "same-item"},
 		},
 		{
-			Name:    "a file replaced by a folder here, another with the same content moved onto its path on OneDrive",
-			Sources: []string{"fab4e619 TestRunOnce_AFileOneDriveMovedToAPathReplacedHereIsNotDeleted"},
-			Start:   "d.txt=same e.txt=same",
+			Name:  "a file replaced by a folder here, another with the same content moved onto its path on OneDrive",
+			Start: "d.txt=same e.txt=same",
 			Steps: []string{
 				"here: rm e.txt; mkdir e.txt; put e.txt/in.txt =in",
 				"onedrive: rm e.txt; mv d.txt e.txt",
@@ -1544,9 +1422,8 @@ func SyncHistories() []SyncHistory {
 			Choices: []string{"onedrive-keeps-name", "same-item"},
 		},
 		{
-			Name:    "a folder made again here with a file of the old name, the folder above renamed on OneDrive",
-			Sources: []string{"4adf50fc TestRunOnce_AFolderMadeAgainHereFollowsTheFolderOneDriveMoved"},
-			Start:   "docs/q/notes.txt",
+			Name:  "a folder made again here with a file of the old name, the folder above renamed on OneDrive",
+			Start: "docs/q/notes.txt",
 			Steps: []string{
 				"here: mv docs/q/notes.txt docs/kept.txt; mv docs/q old-q; mkdir docs/q; rm old-q; put docs/q/notes.txt =written-anew",
 				"onedrive: mv docs papers",
@@ -1556,9 +1433,8 @@ func SyncHistories() []SyncHistory {
 			Choices: []string{"remade-is-same", "same-item", "follow-folder"},
 		},
 		{
-			Name:    "a folder moved below new folders at its own and its child's path, here",
-			Sources: []string{"081b1c48 TestRunOnce_AFolderMovedBelowNewFoldersAtItsOwnAndItsChildsPathMovesOnOneDrive"},
-			Start:   "docs/a.txt x/b.txt x/photos/c.txt",
+			Name:  "a folder moved below new folders at its own and its child's path, here",
+			Start: "docs/a.txt x/b.txt x/photos/c.txt",
 			Steps: []string{
 				"here: mv x docs/old-x; mkdir x; mkdir x/photos; mv docs/old-x x/photos/old-x; mv docs/a.txt x/photos/a.txt",
 			},
@@ -1567,9 +1443,8 @@ func SyncHistories() []SyncHistory {
 			Choices: []string{"mirror", "same-item"},
 		},
 		{
-			Name:    "a file moved into a folder that moves into a new folder at the file's path, on OneDrive",
-			Sources: []string{"e107fda2 TestRunOnce_AFileWhosePathTakesTheFolderItMovedIntoMovesAsideFirst"},
-			Start:   "a.txt docs/sub/",
+			Name:  "a file moved into a folder that moves into a new folder at the file's path, on OneDrive",
+			Start: "a.txt docs/sub/",
 			Steps: []string{
 				"here: put docs/new-here.txt =new-here",
 				"onedrive: mv a.txt docs/moved.txt; mkdir a.txt; put a.txt/inside.txt =inside; mv docs a.txt/docs",
@@ -1579,9 +1454,8 @@ func SyncHistories() []SyncHistory {
 			Choices: []string{"mirror", "same-item", "follow-folder"},
 		},
 		{
-			Name:    "a file moved into a folder's folder that moves into a new folder at the file's path, on OneDrive",
-			Sources: []string{"e107fda2 TestRunOnce_AFileWhosePathTakesTheFolderItMovedIntoMovesAsideFirst"},
-			Start:   "a.txt docs/sub/",
+			Name:  "a file moved into a folder's folder that moves into a new folder at the file's path, on OneDrive",
+			Start: "a.txt docs/sub/",
 			Steps: []string{
 				"here: put docs/new-here.txt =new-here",
 				"onedrive: mv a.txt docs/sub/moved.txt; mkdir a.txt; put a.txt/inside.txt =inside; mv docs a.txt/docs",
@@ -1591,9 +1465,8 @@ func SyncHistories() []SyncHistory {
 			Choices: []string{"mirror", "same-item", "follow-folder"},
 		},
 		{
-			Name:    "a folder respelled here beside a new file of its old name, its file moved into a folder deleted here",
-			Sources: []string{"01ada4a8 TestRunOnce_ADeleteWaitsForAFileANameClashHoldsInTheFolder"},
-			Start:   "c/in.txt d/",
+			Name:  "a folder respelled here beside a new file of its old name, its file moved into a folder deleted here",
+			Start: "c/in.txt d/",
 			Steps: []string{
 				"here: mv c C; put c =file-c; rm d",
 				"onedrive: mv c/in.txt d/in.txt; rm c; put c =file-c",
@@ -1604,9 +1477,8 @@ func SyncHistories() []SyncHistory {
 			Note:      "two names here that OneDrive takes for one, so the sides cannot be equal until the user renames one",
 		},
 		{
-			Name:    "a folder moved onto the path of one deleted and made again here, a file added on OneDrive",
-			Sources: []string{"2346e821 TestRunOnce_WhatOneDriveAddedToAMergedFolderLandsInTheNewFolderHere"},
-			Start:   "d/ e/ z",
+			Name:  "a folder moved onto the path of one deleted and made again here, a file added on OneDrive",
+			Start: "d/ e/ z",
 			Steps: []string{
 				"here: rm e; mkdir e",
 				"onedrive: mv e e2; mv d e; put e/b =b",
@@ -1616,9 +1488,8 @@ func SyncHistories() []SyncHistory {
 			Choices: []string{"folders-merge", "onedrive-place", "same-item"},
 		},
 		{
-			Name:    "a folder moved onto the path of one deleted and made again here, a folder added on OneDrive",
-			Sources: []string{"2346e821 TestRunOnce_WhatOneDriveAddedToAMergedFolderLandsInTheNewFolderHere"},
-			Start:   "d/ e/ z",
+			Name:  "a folder moved onto the path of one deleted and made again here, a folder added on OneDrive",
+			Start: "d/ e/ z",
 			Steps: []string{
 				"here: rm e; mkdir e",
 				"onedrive: mv e e2; mv d e; mkdir e/s; put e/s/b =b",
@@ -1628,9 +1499,8 @@ func SyncHistories() []SyncHistory {
 			Choices: []string{"folders-merge", "onedrive-place", "same-item"},
 		},
 		{
-			Name:    "a file deleted on OneDrive",
-			Sources: []string{"2c7b2457 TestRunOnce_RemoteDeleteLeavesNoCopyBehind"},
-			Start:   "a.txt keep.txt",
+			Name:  "a file deleted on OneDrive",
+			Start: "a.txt keep.txt",
 			Steps: []string{
 				"onedrive: rm a.txt",
 			},
@@ -1638,9 +1508,8 @@ func SyncHistories() []SyncHistory {
 			Choices: []string{"mirror", "no-local-copy"},
 		},
 		{
-			Name:    "a file edited on OneDrive",
-			Sources: []string{"2c7b2457 TestRunOnce_DownloadOverwriteLeavesNoCopyBehind"},
-			Start:   "a.txt keep.txt",
+			Name:  "a file edited on OneDrive",
+			Start: "a.txt keep.txt",
 			Steps: []string{
 				"onedrive: put keep.txt =edited-on-OneDrive",
 			},
@@ -1648,9 +1517,8 @@ func SyncHistories() []SyncHistory {
 			Choices: []string{"mirror", "no-local-copy"},
 		},
 		{
-			Name:    "a file deleted on each side, stopped right after the delete here",
-			Sources: []string{"2c7b2457 TestCrashRecovery_DeleteBoundariesDeleteOnce"},
-			Start:   "a.txt b.txt keep.txt",
+			Name:  "a file deleted on each side, stopped right after the delete here",
+			Start: "a.txt b.txt keep.txt",
 			Steps: []string{
 				"onedrive: rm a.txt",
 				"here: rm b.txt",
@@ -1660,9 +1528,8 @@ func SyncHistories() []SyncHistory {
 			Choices: []string{"mirror"},
 		},
 		{
-			Name:    "a file deleted on each side, stopped right after the delete on OneDrive",
-			Sources: []string{"2c7b2457 TestCrashRecovery_DeleteBoundariesDeleteOnce"},
-			Start:   "a.txt b.txt keep.txt",
+			Name:  "a file deleted on each side, stopped right after the delete on OneDrive",
+			Start: "a.txt b.txt keep.txt",
 			Steps: []string{
 				"onedrive: rm a.txt",
 				"here: rm b.txt",
@@ -1672,9 +1539,8 @@ func SyncHistories() []SyncHistory {
 			Choices: []string{"mirror"},
 		},
 		{
-			Name:    "a file edited here and deleted on OneDrive, stopped right after OneDrive made it again, then read in full",
-			Sources: []string{"c7cb1f18 TestCrash_ReuploadOfADeletedFileKeepsItsNameWhenTheDeleteIsReportedAfterTheCrash"},
-			Start:   "c.txt",
+			Name:  "a file edited here and deleted on OneDrive, stopped right after OneDrive made it again, then read in full",
+			Start: "c.txt",
 			Steps: []string{
 				"here: put c.txt =edited-here",
 				"onedrive: rm c.txt",
@@ -1685,9 +1551,8 @@ func SyncHistories() []SyncHistory {
 			Choices: []string{"edit-over-delete"},
 		},
 		{
-			Name:    "a file deleted here below a folder renamed on both sides",
-			Sources: []string{"bb634a81 TestRunOnce_ADeleteBelowAFolderMovedOnBothSidesIsNotUndone"},
-			Start:   "p/f.txt p/f2.txt p/q/g.txt p/q/g2.txt x/",
+			Name:  "a file deleted here below a folder renamed on both sides",
+			Start: "p/f.txt p/f2.txt p/q/g.txt p/q/g2.txt x/",
 			Steps: []string{
 				"here: rm p/f.txt; mv p w",
 				"onedrive: mv p z",
@@ -1696,9 +1561,8 @@ func SyncHistories() []SyncHistory {
 			Choices: []string{"delete-stays", "onedrive-place"},
 		},
 		{
-			Name:    "a file deleted here below a folder moved out here and renamed on OneDrive",
-			Sources: []string{"bb634a81 TestRunOnce_ADeleteBelowAFolderMovedOnBothSidesIsNotUndone"},
-			Start:   "p/f.txt p/f2.txt p/q/g.txt p/q/g2.txt x/",
+			Name:  "a file deleted here below a folder moved out here and renamed on OneDrive",
+			Start: "p/f.txt p/f2.txt p/q/g.txt p/q/g2.txt x/",
 			Steps: []string{
 				"here: rm p/q/g.txt; mv p/q w",
 				"onedrive: mv p/q p/r",
@@ -1707,9 +1571,8 @@ func SyncHistories() []SyncHistory {
 			Choices: []string{"delete-stays", "onedrive-place"},
 		},
 		{
-			Name:    "a file deleted here below a folder renamed here, its own moved out on OneDrive",
-			Sources: []string{"bb634a81 TestRunOnce_ADeleteBelowAFolderMovedOnBothSidesIsNotUndone"},
-			Start:   "p/f.txt p/f2.txt p/q/g.txt p/q/g2.txt x/",
+			Name:  "a file deleted here below a folder renamed here, its own moved out on OneDrive",
+			Start: "p/f.txt p/f2.txt p/q/g.txt p/q/g2.txt x/",
 			Steps: []string{
 				"here: rm p/q/g.txt; mv p w",
 				"onedrive: mv p/q q",
@@ -1718,9 +1581,8 @@ func SyncHistories() []SyncHistory {
 			Choices: []string{"delete-stays", "compose"},
 		},
 		{
-			Name:    "a file deleted here below a folder moved elsewhere here, turned inside out on OneDrive",
-			Sources: []string{"bb634a81 TestRunOnce_ADeleteBelowAFolderMovedOnBothSidesIsNotUndone"},
-			Start:   "p/f.txt p/f2.txt p/q/g.txt p/q/g2.txt x/",
+			Name:  "a file deleted here below a folder moved elsewhere here, turned inside out on OneDrive",
+			Start: "p/f.txt p/f2.txt p/q/g.txt p/q/g2.txt x/",
 			Steps: []string{
 				"here: rm p/q/g.txt; mv p/q x/q",
 				"onedrive: mv p/q q; mv p q/p",
@@ -1729,10 +1591,9 @@ func SyncHistories() []SyncHistory {
 			Choices: []string{"delete-stays", "onedrive-place"},
 		},
 		{
-			Name:    "random history 4644119: a move into a folder leaving waits for the row that follows it",
-			Sources: []string{"5fa7dc57 TestPlannerModel_AMoveIntoAFolderLeavingWaitsForTheRowThatFollowsIt"},
-			Needs:   []string{"birth-times"},
-			Start:   "d/a.txt b.txt e/c.txt",
+			Name:  "random history 4644119: a move into a folder leaving waits for the row that follows it",
+			Needs: []string{"birth-times"},
+			Start: "d/a.txt b.txt e/c.txt",
 			Steps: []string{
 				"here: mv d/a.txt d/moved-a.txt",
 				"onedrive: mv d e/d",
@@ -1745,10 +1606,9 @@ func SyncHistories() []SyncHistory {
 			RenameClashes: true,
 		},
 		{
-			Name:    "random history 6943: a create follows a folder move carried on by another",
-			Sources: []string{"225ccdf7 TestPlannerModel_ACreateFollowsAFolderMoveCarriedOnByAnother"},
-			Needs:   []string{"birth-times"},
-			Start:   "d/a.txt b.txt e/c.txt",
+			Name:  "random history 6943: a create follows a folder move carried on by another",
+			Needs: []string{"birth-times"},
+			Start: "d/a.txt b.txt e/c.txt",
 			Steps: []string{
 				"onedrive: mv e d/e",
 				"here: put e/b.txt =here-2",
@@ -1758,9 +1618,8 @@ func SyncHistories() []SyncHistory {
 			RenameClashes: true,
 		},
 		{
-			Name:    "pair: a file renamed into a folder in a held folders place keeps its OneDrive copy",
-			Sources: []string{"766ee438 TestPlannerPairs_AFileRenamedIntoAFolderInAHeldFoldersPlaceKeepsItsOneDriveCopy"},
-			Start:   "p/f x/ z",
+			Name:  "pair: a file renamed into a folder in a held folders place keeps its OneDrive copy",
+			Start: "p/f x/ z",
 			Steps: []string{
 				"here: mv x x2; mkdir x; mv p/f x/f; mv x/f x/g",
 				"onedrive: mkdir X2; put x/g =onedrive-new-x/g",
@@ -1770,9 +1629,8 @@ func SyncHistories() []SyncHistory {
 			RefuseEachCreate: true,
 		},
 		{
-			Name:    "pair: a folder moved on both sides onto an entry OneDrive deleted is moved here not made",
-			Sources: []string{"81027b42 TestPlannerPairs_AFolderMovedOnBothSidesOntoAnEntryOneDriveDeletedIsMovedHereNotMade"},
-			Start:   "p/f x/ z",
+			Name:  "pair: a folder moved on both sides onto an entry OneDrive deleted is moved here not made",
+			Start: "p/f x/ z",
 			Steps: []string{
 				"here: mv x q",
 				"onedrive: rm p/f; mv x p/f",
@@ -1782,10 +1640,9 @@ func SyncHistories() []SyncHistory {
 			RefuseEachCreate: true,
 		},
 		{
-			Name:    "random history 4601849: a move out of a folder leaving runs before the folder landing there",
-			Sources: []string{"22b281f5 TestPlannerModel_AMoveOutOfAFolderLeavingRunsBeforeTheFolderLandingThere"},
-			Needs:   []string{"birth-times"},
-			Start:   "d/a.txt b.txt e/c.txt",
+			Name:  "random history 4601849: a move out of a folder leaving runs before the folder landing there",
+			Needs: []string{"birth-times"},
+			Start: "d/a.txt b.txt e/c.txt",
 			Steps: []string{
 				"here: mv d/a.txt c.txt",
 				"onedrive: rm b.txt",
@@ -1797,9 +1654,8 @@ func SyncHistories() []SyncHistory {
 			RenameClashes: true,
 		},
 		{
-			Name:    "pair: a folder moved on both sides onto an entry OneDrive deleted is moved here not made, 2",
-			Sources: []string{"81027b42 TestPlannerPairs_AFolderMovedOnBothSidesOntoAnEntryOneDriveDeletedIsMovedHereNotMade"},
-			Start:   "p/f x/ z",
+			Name:  "pair: a folder moved on both sides onto an entry OneDrive deleted is moved here not made, 2",
+			Start: "p/f x/ z",
 			Steps: []string{
 				"here: mv x q",
 				"onedrive: rm p; mv x p",
@@ -1810,10 +1666,9 @@ func SyncHistories() []SyncHistory {
 			RefuseEachCreate: true,
 		},
 		{
-			Name:    "random history 3634898: a file OneDrive made where one moved away here is kept",
-			Sources: []string{"0758799e TestPlannerModel_AFileOneDriveMadeWhereOneMovedAwayHereIsKept"},
-			Needs:   []string{"no-birth-times"},
-			Start:   "d/a.txt b.txt e/c.txt",
+			Name:  "random history 3634898: a file OneDrive made where one moved away here is kept",
+			Needs: []string{"no-birth-times"},
+			Start: "d/a.txt b.txt e/c.txt",
 			Steps: []string{
 				"here: mv e/c.txt a.txt",
 				"onedrive: mv e/c.txt d/moved-c.txt",
@@ -1824,10 +1679,9 @@ func SyncHistories() []SyncHistory {
 			RenameClashes: true,
 		},
 		{
-			Name:    "random history 6504771: a folder moved to a path replaced here is not deleted",
-			Sources: []string{"fab4e619 TestPlannerModel_AFolderMovedToAPathReplacedHereIsNotDeleted", "545ed711 TestPlannerModel_AnItemWhoseFolderLostItsRowGoesInOnALaterPass"},
-			Needs:   []string{"birth-times"},
-			Start:   "d/a.txt b.txt e/c.txt",
+			Name:  "random history 6504771: a folder moved to a path replaced here is not deleted",
+			Needs: []string{"birth-times"},
+			Start: "d/a.txt b.txt e/c.txt",
 			Steps: []string{
 				"here: rm d/a.txt; mkdir d/a.txt; put d/a.txt/inside.txt =here-1",
 				"onedrive: rm e",
@@ -1840,10 +1694,9 @@ func SyncHistories() []SyncHistory {
 			RenameClashes: true,
 		},
 		{
-			Name:    "random history 11007204: a rotation through nesting here with a file moved inside",
-			Sources: []string{"a16672f1 TestPlannerModel_ARotationThroughNestingHereWithAFileMovedInside"},
-			Needs:   []string{"no-birth-times"},
-			Start:   "d/a.txt b.txt e/c.txt",
+			Name:  "random history 11007204: a rotation through nesting here with a file moved inside",
+			Needs: []string{"no-birth-times"},
+			Start: "d/a.txt b.txt e/c.txt",
 			Steps: []string{
 				"here: mv d e/e",
 				"onedrive: put e/b.txt =onedrive-2",
@@ -1854,10 +1707,9 @@ func SyncHistories() []SyncHistory {
 			RenameClashes: true,
 		},
 		{
-			Name:    "random history 3233422: a file moved into the folder that replaces its own never waits",
-			Sources: []string{"d4339993 TestPlannerModel_AFileMovedIntoTheFolderThatReplacesItsOwnNeverWaits"},
-			Needs:   []string{"no-birth-times"},
-			Start:   "d/a.txt b.txt e/c.txt",
+			Name:  "random history 3233422: a file moved into the folder that replaces its own never waits",
+			Needs: []string{"no-birth-times"},
+			Start: "d/a.txt b.txt e/c.txt",
 			Steps: []string{
 				"here: mkdir e/e",
 				"onedrive: mv d/a.txt e/a.txt; rm d; mv e d",
@@ -1866,10 +1718,9 @@ func SyncHistories() []SyncHistory {
 			RenameClashes: true,
 		},
 		{
-			Name:    "random history 3102870: new folders at one path in two folders are not paired",
-			Sources: []string{"830bc74a TestPlannerModel_NewFoldersAtOnePathInTwoFoldersAreNotPaired"},
-			Needs:   []string{"no-birth-times"},
-			Start:   "d/a.txt b.txt e/c.txt",
+			Name:  "random history 3102870: new folders at one path in two folders are not paired",
+			Needs: []string{"no-birth-times"},
+			Start: "d/a.txt b.txt e/c.txt",
 			Steps: []string{
 				"here: mv e d/e",
 				"onedrive: mkdir e/d",
@@ -1881,10 +1732,9 @@ func SyncHistories() []SyncHistory {
 			RenameClashes: true,
 		},
 		{
-			Name:    "random history 3002002: a new item in a folder turned inside out closes no cycle",
-			Sources: []string{"09a3cbac TestPlannerModel_ANewItemInAFolderTurnedInsideOutClosesNoCycle"},
-			Needs:   []string{"no-birth-times"},
-			Start:   "d/a.txt b.txt e/c.txt",
+			Name:  "random history 3002002: a new item in a folder turned inside out closes no cycle",
+			Needs: []string{"no-birth-times"},
+			Start: "d/a.txt b.txt e/c.txt",
 			Steps: []string{
 				"here: mv e/c.txt d/c.txt",
 				"onedrive: mv d e/d",
@@ -1895,10 +1745,9 @@ func SyncHistories() []SyncHistory {
 			RenameClashes: true,
 		},
 		{
-			Name:    "random history 354355: a folder move never waits for a new folder that holds something",
-			Sources: []string{"53ddeafc TestPlannerModel_AFolderMoveNeverWaitsForANewFolderThatHoldsSomething"},
-			Needs:   []string{"birth-times"},
-			Start:   "d/a.txt b.txt e/c.txt",
+			Name:  "random history 354355: a folder move never waits for a new folder that holds something",
+			Needs: []string{"birth-times"},
+			Start: "d/a.txt b.txt e/c.txt",
 			Steps: []string{
 				"here: mv e d/moved-e",
 				"onedrive: rm e/c.txt; mkdir e/c.txt; put e/c.txt/inside.txt =onedrive-2",
@@ -1911,9 +1760,8 @@ func SyncHistories() []SyncHistory {
 			RenameClashes: true,
 		},
 		{
-			Name:    "pair: a rotation through nesting here with a file moved inside",
-			Sources: []string{"a16672f1 TestPlannerPairs_ARotationThroughNestingHereWithAFileMovedInside"},
-			Start:   "p/f x/ z",
+			Name:  "pair: a rotation through nesting here with a file moved inside",
+			Start: "p/f x/ z",
 			Steps: []string{
 				"here: mv x p/p; mv p/f p/p/f; mv p x",
 			},
@@ -1922,10 +1770,9 @@ func SyncHistories() []SyncHistory {
 			RefuseEachCreate: true,
 		},
 		{
-			Name:    "random history 6678: a rekey finds its row by item ID",
-			Sources: []string{"225ccdf7 TestPlannerModel_ARekeyFindsItsRowByItemID"},
-			Needs:   []string{"no-birth-times"},
-			Start:   "d/a.txt b.txt e/c.txt",
+			Name:  "random history 6678: a rekey finds its row by item ID",
+			Needs: []string{"no-birth-times"},
+			Start: "d/a.txt b.txt e/c.txt",
 			Steps: []string{
 				"here: mv d/a.txt a.txt",
 				"onedrive: mv e d/e",
@@ -1938,10 +1785,9 @@ func SyncHistories() []SyncHistory {
 			RenameClashes: true,
 		},
 		{
-			Name:    "random history 5005061: a new item in a folder turned inside out closes no cycle",
-			Sources: []string{"09a3cbac TestPlannerModel_ANewItemInAFolderTurnedInsideOutClosesNoCycle"},
-			Needs:   []string{"birth-times"},
-			Start:   "d/a.txt b.txt e/c.txt",
+			Name:  "random history 5005061: a new item in a folder turned inside out closes no cycle",
+			Needs: []string{"birth-times"},
+			Start: "d/a.txt b.txt e/c.txt",
 			Steps: []string{
 				"here: put e/c.txt =here-1",
 				"onedrive: mv d e/e; put e/e/c.txt =onedrive-3",
@@ -1952,10 +1798,9 @@ func SyncHistories() []SyncHistory {
 			RenameClashes: true,
 		},
 		{
-			Name:    "random history 327056: a folder conflict copy carries its subtree",
-			Sources: []string{"85ba4012 TestPlannerModel_AFolderConflictCopyCarriesItsSubtree"},
-			Needs:   []string{"no-birth-times"},
-			Start:   "d/a.txt b.txt e/c.txt",
+			Name:  "random history 327056: a folder conflict copy carries its subtree",
+			Needs: []string{"no-birth-times"},
+			Start: "d/a.txt b.txt e/c.txt",
 			Steps: []string{
 				"here: put e/b.txt =here-1",
 				"onedrive: rm e; mv b.txt d/b.txt",
@@ -1966,9 +1811,8 @@ func SyncHistories() []SyncHistory {
 			RenameClashes: true,
 		},
 		{
-			Name:    "pair: a create in a folder moving back lands in it",
-			Sources: []string{"ba765bbe TestPlannerPairs_ACreateInAFolderMovingBackLandsInIt"},
-			Start:   "p/f x/ z",
+			Name:  "pair: a create in a folder moving back lands in it",
+			Start: "p/f x/ z",
 			Steps: []string{
 				"here: mv p x/p",
 				"onedrive: mkdir x/p; mv x p/x; put p/a =onedrive-new-p/a",
@@ -1978,10 +1822,9 @@ func SyncHistories() []SyncHistory {
 			RefuseEachCreate: true,
 		},
 		{
-			Name:    "random history 2118010: a folder move never waits for a new folder that holds something",
-			Sources: []string{"53ddeafc TestPlannerModel_AFolderMoveNeverWaitsForANewFolderThatHoldsSomething"},
-			Needs:   []string{"no-birth-times"},
-			Start:   "d/a.txt b.txt e/c.txt",
+			Name:  "random history 2118010: a folder move never waits for a new folder that holds something",
+			Needs: []string{"no-birth-times"},
+			Start: "d/a.txt b.txt e/c.txt",
 			Steps: []string{
 				"here: rm e; put e =here-1",
 				"onedrive: rm e",
@@ -1994,9 +1837,8 @@ func SyncHistories() []SyncHistory {
 			RenameClashes: true,
 		},
 		{
-			Name:    "pair: a file moved here onto a file deleted here while OneDrive respelled it",
-			Sources: []string{"6384d972 TestPlannerPairs_AFileMovedHereOntoAFileDeletedHereWhileOneDriveRespelledIt"},
-			Start:   "p/f x/ z",
+			Name:  "pair: a file moved here onto a file deleted here while OneDrive respelled it",
+			Start: "p/f x/ z",
 			Steps: []string{
 				"here: rm z; mv p/f z",
 				"onedrive: mv p/f p/F",
@@ -2006,9 +1848,8 @@ func SyncHistories() []SyncHistory {
 			RefuseEachCreate: true,
 		},
 		{
-			Name:    "pair: an item whose move fails keeps its row",
-			Sources: []string{"8703603f TestPlannerPairs_AnItemWhoseMoveFailsKeepsItsRow"},
-			Start:   "p/f x/ z",
+			Name:  "pair: an item whose move fails keeps its row",
+			Start: "p/f x/ z",
 			Steps: []string{
 				"here: mv x x2; mkdir x; mv p/f x/f",
 				"onedrive: mkdir X2; mv p/f X2/f; mv x p/f",
@@ -2018,9 +1859,8 @@ func SyncHistories() []SyncHistory {
 			RefuseEachCreate: true,
 		},
 		{
-			Name:    "pair: a folder made in the held folders place waits for it to leave",
-			Sources: []string{"766ee438 TestPlannerPairs_AFolderMadeInTheHeldFoldersPlaceWaitsForItToLeave"},
-			Start:   "p/f x/ z",
+			Name:  "pair: a folder made in the held folders place waits for it to leave",
+			Start: "p/f x/ z",
 			Steps: []string{
 				"here: mv x x2; mkdir x; mv p/f x/f; mkdir x/sub; mv x/f x/sub/f",
 				"onedrive: mkdir X2",
@@ -2030,9 +1870,8 @@ func SyncHistories() []SyncHistory {
 			RefuseEachCreate: true,
 		},
 		{
-			Name:    "pair: a rotation through nesting split across the sides converges",
-			Sources: []string{"81027b42 TestPlannerPairs_ARotationThroughNestingSplitAcrossTheSidesConverges"},
-			Start:   "p/f x/ z",
+			Name:  "pair: a rotation through nesting split across the sides converges",
+			Start: "p/f x/ z",
 			Steps: []string{
 				"here: mv p x/p",
 				"onedrive: mv x p/x; mv p/f x",
@@ -2042,9 +1881,8 @@ func SyncHistories() []SyncHistory {
 			RefuseEachCreate: true,
 		},
 		{
-			Name:    "pair: an item whose move fails keeps its row, 2",
-			Sources: []string{"8703603f TestPlannerPairs_AnItemWhoseMoveFailsKeepsItsRow"},
-			Start:   "p/f x/ z",
+			Name:  "pair: an item whose move fails keeps its row, 2",
+			Start: "p/f x/ z",
 			Steps: []string{
 				"here: mv x x2; mkdir x; mv p/f x/f; mv z p/f",
 				"onedrive: mkdir X2; mv p/f X2/f",
@@ -2054,9 +1892,8 @@ func SyncHistories() []SyncHistory {
 			RefuseEachCreate: true,
 		},
 		{
-			Name:    "pair: a folder OneDrive moved onto the path a file left here is made here",
-			Sources: []string{"81027b42 TestPlannerPairs_AFolderOneDriveMovedOntoThePathAFileLeftHereIsMadeHere"},
-			Start:   "p/f x/ z",
+			Name:  "pair: a folder OneDrive moved onto the path a file left here is made here",
+			Start: "p/f x/ z",
 			Steps: []string{
 				"here: mv x x2; mkdir x; mv p/f x/f",
 				"onedrive: mkdir X2; mv p/f X2/f; mv X2 p/f",
@@ -2066,9 +1903,8 @@ func SyncHistories() []SyncHistory {
 			RefuseEachCreate: true,
 		},
 		{
-			Name:    "pair: a file moves into the folder that replaces its own",
-			Sources: []string{"d4339993 TestPlannerPairs_AFileMovesIntoTheFolderThatReplacesItsOwn"},
-			Start:   "p/f x/ z",
+			Name:  "pair: a file moves into the folder that replaces its own",
+			Start: "p/f x/ z",
 			Steps: []string{
 				"onedrive: mv p/f x/f; rm p; mv x p",
 			},
@@ -2077,9 +1913,8 @@ func SyncHistories() []SyncHistory {
 			RefuseEachCreate: true,
 		},
 		{
-			Name:    "pair: a held folder moved into a folder that moves into the new folder at its path converges",
-			Sources: []string{"81027b42 TestPlannerPairs_AHeldFolderMovedIntoAFolderThatMovesIntoTheNewFolderAtItsPathConverges"},
-			Start:   "p/f x/ z",
+			Name:  "pair: a held folder moved into a folder that moves into the new folder at its path converges",
+			Start: "p/f x/ z",
 			Steps: []string{
 				"here: mv x x2; mkdir x; mv p/f x/f; mv p x/p; mv x2 x/p/x2",
 				"onedrive: mkdir X2",
@@ -2089,9 +1924,8 @@ func SyncHistories() []SyncHistory {
 			RefuseEachCreate: true,
 		},
 		{
-			Name:    "pair: a rotation through nesting split across the sides converges, 2",
-			Sources: []string{"81027b42 TestPlannerPairs_ARotationThroughNestingSplitAcrossTheSidesConverges"},
-			Start:   "p/f x/ z",
+			Name:  "pair: a rotation through nesting split across the sides converges, 2",
+			Start: "p/f x/ z",
 			Steps: []string{
 				"here: mv p x/p",
 				"onedrive: mv z p/z; mv x z",
@@ -2101,9 +1935,8 @@ func SyncHistories() []SyncHistory {
 			RefuseEachCreate: true,
 		},
 		{
-			Name:    "pair: a held folder moved into a folder that moves into the new folder at its path converges, 2",
-			Sources: []string{"81027b42 TestPlannerPairs_AHeldFolderMovedIntoAFolderThatMovesIntoTheNewFolderAtItsPathConverges"},
-			Start:   "p/f x/ z",
+			Name:  "pair: a held folder moved into a folder that moves into the new folder at its path converges, 2",
+			Start: "p/f x/ z",
 			Steps: []string{
 				"here: mv x x2; mkdir x; mv p/f x/f; mv x2 p/f; mv p x/p",
 				"onedrive: mkdir X2",
@@ -2113,9 +1946,8 @@ func SyncHistories() []SyncHistory {
 			RefuseEachCreate: true,
 		},
 		{
-			Name:    "pair: a file moves into the folder that replaces its own, 2",
-			Sources: []string{"d4339993 TestPlannerPairs_AFileMovesIntoTheFolderThatReplacesItsOwn"},
-			Start:   "p/f x/ z",
+			Name:  "pair: a file moves into the folder that replaces its own, 2",
+			Start: "p/f x/ z",
 			Steps: []string{
 				"here: mv p/f x/f; rm p; mv x p",
 			},
@@ -2124,9 +1956,8 @@ func SyncHistories() []SyncHistory {
 			RefuseEachCreate: true,
 		},
 		{
-			Name:    "pair: a rotation through nesting split across the sides converges, 3",
-			Sources: []string{"81027b42 TestPlannerPairs_ARotationThroughNestingSplitAcrossTheSidesConverges"},
-			Start:   "p/f x/ z",
+			Name:  "pair: a rotation through nesting split across the sides converges, 3",
+			Start: "p/f x/ z",
 			Steps: []string{
 				"here: mv x p/x",
 				"onedrive: mv z x/z; mv p z",
@@ -2136,9 +1967,8 @@ func SyncHistories() []SyncHistory {
 			RefuseEachCreate: true,
 		},
 		{
-			Name:    "pair: a file moves into the folder that replaces its own, 3",
-			Sources: []string{"d4339993 TestPlannerPairs_AFileMovesIntoTheFolderThatReplacesItsOwn"},
-			Start:   "p/f x/ z",
+			Name:  "pair: a file moves into the folder that replaces its own, 3",
+			Start: "p/f x/ z",
 			Steps: []string{
 				"onedrive: mv p/f x/g; rm p; mv x p",
 			},
@@ -2147,9 +1977,8 @@ func SyncHistories() []SyncHistory {
 			RefuseEachCreate: true,
 		},
 		{
-			Name:    "pair: a rotation through nesting split across the sides converges, 4",
-			Sources: []string{"81027b42 TestPlannerPairs_ARotationThroughNestingSplitAcrossTheSidesConverges"},
-			Start:   "p/f x/ z",
+			Name:  "pair: a rotation through nesting split across the sides converges, 4",
+			Start: "p/f x/ z",
 			Steps: []string{
 				"here: mv p x/p; mv x/p/f p",
 				"onedrive: mv x p/x",
@@ -2159,9 +1988,8 @@ func SyncHistories() []SyncHistory {
 			RefuseEachCreate: true,
 		},
 		{
-			Name:    "pair: new items at one path in two folders are not paired",
-			Sources: []string{"830bc74a TestPlannerPairs_NewItemsAtOnePathInTwoFoldersAreNotPaired"},
-			Start:   "p/f x/ z",
+			Name:  "pair: new items at one path in two folders are not paired",
+			Start: "p/f x/ z",
 			Steps: []string{
 				"here: mv p x/p; mkdir p; mkdir p/g",
 				"onedrive: mkdir p/g",
@@ -2171,9 +1999,8 @@ func SyncHistories() []SyncHistory {
 			RefuseEachCreate: true,
 		},
 		{
-			Name:    "pair: a file moves into the folder that replaces its own, 4",
-			Sources: []string{"d4339993 TestPlannerPairs_AFileMovesIntoTheFolderThatReplacesItsOwn"},
-			Start:   "p/f x/ z",
+			Name:  "pair: a file moves into the folder that replaces its own, 4",
+			Start: "p/f x/ z",
 			Steps: []string{
 				"here: mv p/f x/g; rm p; mv x p",
 			},
@@ -2182,9 +2009,8 @@ func SyncHistories() []SyncHistory {
 			RefuseEachCreate: true,
 		},
 		{
-			Name:    "pair: a new item in a folder OneDrive turned inside out lands before the moves",
-			Sources: []string{"09a3cbac TestPlannerPairs_ANewItemInAFolderOneDriveTurnedInsideOutLandsBeforeTheMoves"},
-			Start:   "p/f x/ z",
+			Name:  "pair: a new item in a folder OneDrive turned inside out lands before the moves",
+			Start: "p/f x/ z",
 			Steps: []string{
 				"onedrive: mv p x/p; mkdir x/p/g; mv x p",
 			},
@@ -2193,9 +2019,8 @@ func SyncHistories() []SyncHistory {
 			RefuseEachCreate: true,
 		},
 		{
-			Name:    "pair: a rotation through nesting split across the sides converges, 5",
-			Sources: []string{"81027b42 TestPlannerPairs_ARotationThroughNestingSplitAcrossTheSidesConverges"},
-			Start:   "p/f x/ z",
+			Name:  "pair: a rotation through nesting split across the sides converges, 5",
+			Start: "p/f x/ z",
 			Steps: []string{
 				"here: mv p x/p; mv z p",
 				"onedrive: mv x p/x",
@@ -2205,9 +2030,8 @@ func SyncHistories() []SyncHistory {
 			RefuseEachCreate: true,
 		},
 		{
-			Name:    "pair: new items at one path in two folders are not paired, 2",
-			Sources: []string{"830bc74a TestPlannerPairs_NewItemsAtOnePathInTwoFoldersAreNotPaired"},
-			Start:   "p/f x/ z",
+			Name:  "pair: new items at one path in two folders are not paired, 2",
+			Start: "p/f x/ z",
 			Steps: []string{
 				"here: mkdir p/g",
 				"onedrive: mv p x/p; mkdir p; mkdir p/g",
@@ -2217,9 +2041,8 @@ func SyncHistories() []SyncHistory {
 			RefuseEachCreate: true,
 		},
 		{
-			Name:    "pair: a folder made again here gives way to the one OneDrive moved onto its path",
-			Sources: []string{"53ddeafc TestPlannerPairs_AFolderMadeAgainHereGivesWayToTheOneOneDriveMovedOntoItsPath"},
-			Start:   "p/f x/ z",
+			Name:  "pair: a folder made again here gives way to the one OneDrive moved onto its path",
+			Start: "p/f x/ z",
 			Steps: []string{
 				"here: mv z x/z; rm p; mkdir p; mkdir p/g",
 				"onedrive: rm p; mv x p",
@@ -2229,9 +2052,8 @@ func SyncHistories() []SyncHistory {
 			RefuseEachCreate: true,
 		},
 		{
-			Name:    "pair: a new item in a folder OneDrive turned inside out lands before the moves, 2",
-			Sources: []string{"09a3cbac TestPlannerPairs_ANewItemInAFolderOneDriveTurnedInsideOutLandsBeforeTheMoves"},
-			Start:   "p/f x/ z",
+			Name:  "pair: a new item in a folder OneDrive turned inside out lands before the moves, 2",
+			Start: "p/f x/ z",
 			Steps: []string{
 				"here: mv p x/p; mkdir x/p/g; mv x p",
 			},
@@ -2240,9 +2062,8 @@ func SyncHistories() []SyncHistory {
 			RefuseEachCreate: true,
 		},
 		{
-			Name:    "pair: a rotation through nesting split across the sides converges, 6",
-			Sources: []string{"81027b42 TestPlannerPairs_ARotationThroughNestingSplitAcrossTheSidesConverges"},
-			Start:   "p/f x/ z",
+			Name:  "pair: a rotation through nesting split across the sides converges, 6",
+			Start: "p/f x/ z",
 			Steps: []string{
 				"here: mv p x/p; mkdir p",
 				"onedrive: mv x p/x",
@@ -2252,9 +2073,8 @@ func SyncHistories() []SyncHistory {
 			RefuseEachCreate: true,
 		},
 		{
-			Name:    "pair: new items at one path in two folders are not paired, 3",
-			Sources: []string{"830bc74a TestPlannerPairs_NewItemsAtOnePathInTwoFoldersAreNotPaired"},
-			Start:   "p/f x/ z",
+			Name:  "pair: new items at one path in two folders are not paired, 3",
+			Start: "p/f x/ z",
 			Steps: []string{
 				"here: mv p x/p; mkdir p; put p/g =here-new-p/g",
 				"onedrive: put p/g =onedrive-new-p/g",
@@ -2264,9 +2084,8 @@ func SyncHistories() []SyncHistory {
 			RefuseEachCreate: true,
 		},
 		{
-			Name:    "pair: a rotation through nesting split across the sides converges, 7",
-			Sources: []string{"81027b42 TestPlannerPairs_ARotationThroughNestingSplitAcrossTheSidesConverges"},
-			Start:   "p/f x/ z",
+			Name:  "pair: a rotation through nesting split across the sides converges, 7",
+			Start: "p/f x/ z",
 			Steps: []string{
 				"here: mv x p/x; mv p/f x",
 				"onedrive: mv p x/p",
@@ -2276,9 +2095,8 @@ func SyncHistories() []SyncHistory {
 			RefuseEachCreate: true,
 		},
 		{
-			Name:    "pair: a new item in a folder OneDrive turned inside out lands before the moves, 3",
-			Sources: []string{"09a3cbac TestPlannerPairs_ANewItemInAFolderOneDriveTurnedInsideOutLandsBeforeTheMoves"},
-			Start:   "p/f x/ z",
+			Name:  "pair: a new item in a folder OneDrive turned inside out lands before the moves, 3",
+			Start: "p/f x/ z",
 			Steps: []string{
 				"onedrive: mv p x/p; put x/p/n =onedrive-new-x/p/n; mv x p",
 			},
@@ -2287,9 +2105,8 @@ func SyncHistories() []SyncHistory {
 			RefuseEachCreate: true,
 		},
 		{
-			Name:    "pair: a folder made again here gives way to the one OneDrive moved onto its path, 2",
-			Sources: []string{"53ddeafc TestPlannerPairs_AFolderMadeAgainHereGivesWayToTheOneOneDriveMovedOntoItsPath"},
-			Start:   "p/f x/ z",
+			Name:  "pair: a folder made again here gives way to the one OneDrive moved onto its path, 2",
+			Start: "p/f x/ z",
 			Steps: []string{
 				"here: mv z x/z; rm p; mkdir p",
 				"onedrive: rm p; mv x p",
@@ -2299,9 +2116,8 @@ func SyncHistories() []SyncHistory {
 			RefuseEachCreate: true,
 		},
 		{
-			Name:    "pair: a rotation through nesting split across the sides converges, 8",
-			Sources: []string{"81027b42 TestPlannerPairs_ARotationThroughNestingSplitAcrossTheSidesConverges"},
-			Start:   "p/f x/ z",
+			Name:  "pair: a rotation through nesting split across the sides converges, 8",
+			Start: "p/f x/ z",
 			Steps: []string{
 				"here: mv x p/x; mv z x",
 				"onedrive: mv p x/p",
@@ -2311,9 +2127,8 @@ func SyncHistories() []SyncHistory {
 			RefuseEachCreate: true,
 		},
 		{
-			Name:    "pair: new items at one path in two folders are not paired, 4",
-			Sources: []string{"830bc74a TestPlannerPairs_NewItemsAtOnePathInTwoFoldersAreNotPaired"},
-			Start:   "p/f x/ z",
+			Name:  "pair: new items at one path in two folders are not paired, 4",
+			Start: "p/f x/ z",
 			Steps: []string{
 				"here: put p/g =here-new-p/g",
 				"onedrive: mv p x/p; mkdir p; put p/g =onedrive-new-p/g",
@@ -2323,9 +2138,8 @@ func SyncHistories() []SyncHistory {
 			RefuseEachCreate: true,
 		},
 		{
-			Name:    "pair: a new item in a folder OneDrive turned inside out lands before the moves, 4",
-			Sources: []string{"09a3cbac TestPlannerPairs_ANewItemInAFolderOneDriveTurnedInsideOutLandsBeforeTheMoves"},
-			Start:   "p/f x/ z",
+			Name:  "pair: a new item in a folder OneDrive turned inside out lands before the moves, 4",
+			Start: "p/f x/ z",
 			Steps: []string{
 				"here: mv p x/p; put x/p/n =here-new-x/p/n; mv x p",
 			},
@@ -2334,9 +2148,8 @@ func SyncHistories() []SyncHistory {
 			RefuseEachCreate: true,
 		},
 		{
-			Name:    "pair: a folder made again here gives way to the one OneDrive moved onto its path, 3",
-			Sources: []string{"53ddeafc TestPlannerPairs_AFolderMadeAgainHereGivesWayToTheOneOneDriveMovedOntoItsPath"},
-			Start:   "p/f x/ z",
+			Name:  "pair: a folder made again here gives way to the one OneDrive moved onto its path, 3",
+			Start: "p/f x/ z",
 			Steps: []string{
 				"here: mv z x/z; mv p/f f2; rm p; mkdir p; mv f2 p/f",
 				"onedrive: rm p; mv x p",
@@ -2346,9 +2159,8 @@ func SyncHistories() []SyncHistory {
 			RefuseEachCreate: true,
 		},
 		{
-			Name:    "pair: a folder whose move here is undone sets a new folder with content aside",
-			Sources: []string{"53ddeafc TestPlannerPairs_AFolderWhoseMoveHereIsUndoneSetsANewFolderWithContentAside"},
-			Start:   "p/f x/ z",
+			Name:  "pair: a folder whose move here is undone sets a new folder with content aside",
+			Start: "p/f x/ z",
 			Steps: []string{
 				"here: mv p x/p; mkdir p; mkdir p/g",
 				"onedrive: mv x p/x",
@@ -2358,9 +2170,8 @@ func SyncHistories() []SyncHistory {
 			RefuseEachCreate: true,
 		},
 		{
-			Name:    "pair: new items at one path in two folders are not paired, 5",
-			Sources: []string{"830bc74a TestPlannerPairs_NewItemsAtOnePathInTwoFoldersAreNotPaired"},
-			Start:   "p/f x/ z",
+			Name:  "pair: new items at one path in two folders are not paired, 5",
+			Start: "p/f x/ z",
 			Steps: []string{
 				"here: mv p x/p; mkdir p; mkdir p/g; put p/g/n =here-new-p/g/n",
 				"onedrive: mkdir p/g",
@@ -2370,9 +2181,8 @@ func SyncHistories() []SyncHistory {
 			RefuseEachCreate: true,
 		},
 		{
-			Name:    "pair: a folder whose move here is undone merges with a new folder at its place",
-			Sources: []string{"81027b42 TestPlannerPairs_AFolderWhoseMoveHereIsUndoneMergesWithANewFolderAtItsPlace"},
-			Start:   "p/f x/ z",
+			Name:  "pair: a folder whose move here is undone merges with a new folder at its place",
+			Start: "p/f x/ z",
 			Steps: []string{
 				"here: mv x p/x; mkdir x",
 				"onedrive: mv p x/p",
@@ -2382,9 +2192,8 @@ func SyncHistories() []SyncHistory {
 			RefuseEachCreate: true,
 		},
 		{
-			Name:    "pair: a folder whose move here is undone sets a new folder with content aside, 2",
-			Sources: []string{"53ddeafc TestPlannerPairs_AFolderWhoseMoveHereIsUndoneSetsANewFolderWithContentAside"},
-			Start:   "p/f x/ z",
+			Name:  "pair: a folder whose move here is undone sets a new folder with content aside, 2",
+			Start: "p/f x/ z",
 			Steps: []string{
 				"here: mv p x/p; mkdir p; mv z p/z",
 				"onedrive: mv x p/x",
@@ -2394,9 +2203,8 @@ func SyncHistories() []SyncHistory {
 			RefuseEachCreate: true,
 		},
 		{
-			Name:    "pair: a new folder here merges with the folder OneDrive moved onto its path",
-			Sources: []string{"81027b42 TestPlannerPairs_ANewFolderHereMergesWithTheFolderOneDriveMovedOntoItsPath"},
-			Start:   "p/f x/ z",
+			Name:  "pair: a new folder here merges with the folder OneDrive moved onto its path",
+			Start: "p/f x/ z",
 			Steps: []string{
 				"here: mv x x2; mkdir x; mv p/f x/f",
 				"onedrive: mkdir X2; rm x; mv p x",
@@ -2406,9 +2214,8 @@ func SyncHistories() []SyncHistory {
 			RefuseEachCreate: true,
 		},
 		{
-			Name:    "pair: a folder whose move here is undone merges with a new folder at its place, 2",
-			Sources: []string{"81027b42 TestPlannerPairs_AFolderWhoseMoveHereIsUndoneMergesWithANewFolderAtItsPlace"},
-			Start:   "p/f x/ z",
+			Name:  "pair: a folder whose move here is undone merges with a new folder at its place, 2",
+			Start: "p/f x/ z",
 			Steps: []string{
 				"here: mv x x2; mkdir x; mv p/f x/f; mv x2 p/x2",
 				"onedrive: mkdir X2; mv p x/p",
@@ -2418,9 +2225,8 @@ func SyncHistories() []SyncHistory {
 			RefuseEachCreate: true,
 		},
 		{
-			Name:    "pair: new items at one path in two folders are not paired, 6",
-			Sources: []string{"830bc74a TestPlannerPairs_NewItemsAtOnePathInTwoFoldersAreNotPaired"},
-			Start:   "p/f x/ z",
+			Name:  "pair: new items at one path in two folders are not paired, 6",
+			Start: "p/f x/ z",
 			Steps: []string{
 				"here: mkdir p/g",
 				"onedrive: mv p x/p; mkdir p; mkdir p/g; put p/g/n =onedrive-new-p/g/n",
@@ -2430,9 +2236,8 @@ func SyncHistories() []SyncHistory {
 			RefuseEachCreate: true,
 		},
 		{
-			Name:    "pair: a file OneDrive made in a held folder is downloaded without a conflict copy",
-			Sources: []string{"2b7f7db1 TestPlannerPairs_AFileOneDriveMadeInAHeldFolderIsDownloadedWithoutAConflictCopy"},
-			Start:   "p/f x/ z",
+			Name:  "pair: a file OneDrive made in a held folder is downloaded without a conflict copy",
+			Start: "p/f x/ z",
 			Steps: []string{
 				"here: mv x x2; mkdir x; mv p/f x/f; put x/g =here-new-x/g",
 				"onedrive: mkdir X2; put x/g =onedrive-new-x/g",
@@ -2442,9 +2247,8 @@ func SyncHistories() []SyncHistory {
 			RefuseEachCreate: true,
 		},
 		{
-			Name:    "pair: an item whose move waits keeps its row and is never copied",
-			Sources: []string{"2b7f7db1 TestPlannerPairs_AnItemWhoseMoveWaitsKeepsItsRowAndIsNeverCopied"},
-			Start:   "p/f x/ z",
+			Name:  "pair: an item whose move waits keeps its row and is never copied",
+			Start: "p/f x/ z",
 			Steps: []string{
 				"here: mv x x2; mkdir x; mv p/f x/f",
 				"onedrive: mkdir X2; mv p/f X2/f; rm p",
@@ -2455,9 +2259,8 @@ func SyncHistories() []SyncHistory {
 			RefuseEachCreate: true,
 		},
 		{
-			Name:    "pair: new items at one path in two folders are not paired, 7",
-			Sources: []string{"830bc74a TestPlannerPairs_NewItemsAtOnePathInTwoFoldersAreNotPaired"},
-			Start:   "p/f x/ z",
+			Name:  "pair: new items at one path in two folders are not paired, 7",
+			Start: "p/f x/ z",
 			Steps: []string{
 				"here: mv p x/p; mkdir p; mkdir p/g",
 				"onedrive: mkdir p/g; put p/g/n =onedrive-new-p/g/n",
@@ -2467,9 +2270,8 @@ func SyncHistories() []SyncHistory {
 			RefuseEachCreate: true,
 		},
 		{
-			Name:    "pair: new items at one path in two folders are not paired, 8",
-			Sources: []string{"830bc74a TestPlannerPairs_NewItemsAtOnePathInTwoFoldersAreNotPaired"},
-			Start:   "p/f x/ z",
+			Name:  "pair: new items at one path in two folders are not paired, 8",
+			Start: "p/f x/ z",
 			Steps: []string{
 				"here: mkdir p/g; put p/g/n =here-new-p/g/n",
 				"onedrive: mv p x/p; mkdir p; mkdir p/g",
@@ -2479,9 +2281,8 @@ func SyncHistories() []SyncHistory {
 			RefuseEachCreate: true,
 		},
 		{
-			Name:    "pair: new items at one path in two folders are not paired, 9",
-			Sources: []string{"830bc74a TestPlannerPairs_NewItemsAtOnePathInTwoFoldersAreNotPaired"},
-			Start:   "p/f x/ z",
+			Name:  "pair: new items at one path in two folders are not paired, 9",
+			Start: "p/f x/ z",
 			Steps: []string{
 				"here: mv p x/p; mkdir p; mkdir p/g; put p/g/n =here-new-p/g/n",
 				"onedrive: mkdir p/g; put p/g/n =onedrive-new-p/g/n",
@@ -2491,9 +2292,8 @@ func SyncHistories() []SyncHistory {
 			RefuseEachCreate: true,
 		},
 		{
-			Name:    "pair: a new folder here merges with the folder OneDrive moved onto its path, 2",
-			Sources: []string{"81027b42 TestPlannerPairs_ANewFolderHereMergesWithTheFolderOneDriveMovedOntoItsPath"},
-			Start:   "p/f x/ z",
+			Name:  "pair: a new folder here merges with the folder OneDrive moved onto its path, 2",
+			Start: "p/f x/ z",
 			Steps: []string{
 				"here: mv x x2; mkdir x; mv p/f x/f",
 				"onedrive: mkdir X2; mv x p/x; mv p x",
@@ -2503,9 +2303,8 @@ func SyncHistories() []SyncHistory {
 			RefuseEachCreate: true,
 		},
 		{
-			Name:    "pair: a file OneDrive made in a held folder is downloaded without a conflict copy, 2",
-			Sources: []string{"2b7f7db1 TestPlannerPairs_AFileOneDriveMadeInAHeldFolderIsDownloadedWithoutAConflictCopy", "81027b42 TestPlannerPairs_AFileEditedHereThatBothSidesMovedStaysOneItem"},
-			Start:   "p/f x/ z",
+			Name:  "pair: a file OneDrive made in a held folder is downloaded without a conflict copy, 2",
+			Start: "p/f x/ z",
 			Steps: []string{
 				"here: mv x x2; mkdir x; mv p/f x/f; put x/f =here-edit",
 				"onedrive: mkdir X2; mv p/f x/f",
@@ -2515,9 +2314,8 @@ func SyncHistories() []SyncHistory {
 			RefuseEachCreate: true,
 		},
 		{
-			Name:    "pair: an item whose move waits keeps its row and is never copied, 2",
-			Sources: []string{"2b7f7db1 TestPlannerPairs_AnItemWhoseMoveWaitsKeepsItsRowAndIsNeverCopied"},
-			Start:   "p/f x/ z",
+			Name:  "pair: an item whose move waits keeps its row and is never copied, 2",
+			Start: "p/f x/ z",
 			Steps: []string{
 				"here: mv x x2; mkdir x; mv p/f x/f; rm p",
 				"onedrive: mkdir X2; mv p/f X2/f",
@@ -2528,9 +2326,8 @@ func SyncHistories() []SyncHistory {
 			RefuseEachCreate: true,
 		},
 		{
-			Name:    "pair: new items at one path in two folders are not paired, 10",
-			Sources: []string{"830bc74a TestPlannerPairs_NewItemsAtOnePathInTwoFoldersAreNotPaired"},
-			Start:   "p/f x/ z",
+			Name:  "pair: new items at one path in two folders are not paired, 10",
+			Start: "p/f x/ z",
 			Steps: []string{
 				"here: mkdir p/g; put p/g/n =here-new-p/g/n",
 				"onedrive: mv p x/p; mkdir p; mkdir p/g; put p/g/n =onedrive-new-p/g/n",
@@ -2540,9 +2337,8 @@ func SyncHistories() []SyncHistory {
 			RefuseEachCreate: true,
 		},
 		{
-			Name:    "pair: a held folder moved into a renamed folder runs once its name is free",
-			Sources: []string{"766ee438 TestPlannerPairs_AHeldFolderMovedIntoARenamedFolderRunsOnceItsNameIsFree"},
-			Start:   "p/f x/ z",
+			Name:  "pair: a held folder moved into a renamed folder runs once its name is free",
+			Start: "p/f x/ z",
 			Steps: []string{
 				"here: mv x x2; mkdir x; mv p/f x/f; mv p q; mv x2 q/x2",
 				"onedrive: mkdir X2",
@@ -2552,9 +2348,8 @@ func SyncHistories() []SyncHistory {
 			RefuseEachCreate: true,
 		},
 		{
-			Name:    "pair: new items at one path in two folders are not paired, 11",
-			Sources: []string{"830bc74a TestPlannerPairs_NewItemsAtOnePathInTwoFoldersAreNotPaired"},
-			Start:   "p/f x/ z",
+			Name:  "pair: new items at one path in two folders are not paired, 11",
+			Start: "p/f x/ z",
 			Steps: []string{
 				"here: mv p x/p; mkdir p; mkdir p/g; mv z p/g/z",
 				"onedrive: mkdir p/g",
@@ -2564,9 +2359,8 @@ func SyncHistories() []SyncHistory {
 			RefuseEachCreate: true,
 		},
 		{
-			Name:    "pair: a file moved on OneDrive beside a folder renamed or rotated here ends once",
-			Sources: []string{"2b7f7db1 TestPlannerPairs_AFileMovedOnOneDriveBesideAFolderRenamedOrRotatedHereEndsOnce"},
-			Start:   "p/f x/ z",
+			Name:  "pair: a file moved on OneDrive beside a folder renamed or rotated here ends once",
+			Start: "p/f x/ z",
 			Steps: []string{
 				"here: mv p q",
 				"onedrive: mv x q; mv p/f x",
@@ -2576,9 +2370,8 @@ func SyncHistories() []SyncHistory {
 			RefuseEachCreate: true,
 		},
 		{
-			Name:    "pair: new items at one path in two folders are not paired, 12",
-			Sources: []string{"830bc74a TestPlannerPairs_NewItemsAtOnePathInTwoFoldersAreNotPaired"},
-			Start:   "p/f x/ z",
+			Name:  "pair: new items at one path in two folders are not paired, 12",
+			Start: "p/f x/ z",
 			Steps: []string{
 				"here: mkdir p/g",
 				"onedrive: mv p x/p; mkdir p; mkdir p/g; mv z p/g/z",
@@ -2588,9 +2381,8 @@ func SyncHistories() []SyncHistory {
 			RefuseEachCreate: true,
 		},
 		{
-			Name:    "pair: an item whose move waits keeps its row and is never copied, 3",
-			Sources: []string{"2b7f7db1 TestPlannerPairs_AnItemWhoseMoveWaitsKeepsItsRowAndIsNeverCopied"},
-			Start:   "p/f x/ z",
+			Name:  "pair: an item whose move waits keeps its row and is never copied, 3",
+			Start: "p/f x/ z",
 			Steps: []string{
 				"here: mv x x2; mkdir x; mv p/f x/f",
 				"onedrive: mkdir X2; mv p/f X2/f; mv z p/f",
@@ -2600,9 +2392,8 @@ func SyncHistories() []SyncHistory {
 			RefuseEachCreate: true,
 		},
 		{
-			Name:    "pair: a file moved on OneDrive beside a folder renamed or rotated here ends once, 2",
-			Sources: []string{"2b7f7db1 TestPlannerPairs_AFileMovedOnOneDriveBesideAFolderRenamedOrRotatedHereEndsOnce"},
-			Start:   "p/f x/ z",
+			Name:  "pair: a file moved on OneDrive beside a folder renamed or rotated here ends once, 2",
+			Start: "p/f x/ z",
 			Steps: []string{
 				"here: mv x p/x; mv p x",
 				"onedrive: mv p/f x/f",
@@ -2612,9 +2403,8 @@ func SyncHistories() []SyncHistory {
 			RefuseEachCreate: true,
 		},
 		{
-			Name:    "pair: a folder moved into different new folders at its own path on each side converges",
-			Sources: []string{"766ee438 TestPlannerPairs_AFolderMovedIntoDifferentNewFoldersAtItsOwnPathOnEachSideConverges"},
-			Start:   "p/f x/ z",
+			Name:  "pair: a folder moved into different new folders at its own path on each side converges",
+			Start: "p/f x/ z",
 			Steps: []string{
 				"here: mv p q; mkdir p; mkdir p/a; mv q p/a/p",
 				"onedrive: mv p q; mkdir p; mkdir p/b; mv q p/b/p",
@@ -2624,9 +2414,8 @@ func SyncHistories() []SyncHistory {
 			RefuseEachCreate: true,
 		},
 		{
-			Name:    "pair: a folder moved into a new folder at the path of a folder moved below it converges",
-			Sources: []string{"766ee438 TestPlannerPairs_AFolderMovedIntoANewFolderAtThePathOfAFolderMovedBelowItConverges"},
-			Start:   "p/f x/ z",
+			Name:  "pair: a folder moved into a new folder at the path of a folder moved below it converges",
+			Start: "p/f x/ z",
 			Steps: []string{
 				"here: mv p q; mkdir p; mv x p/x; mkdir p/x/a; mv q p/x/a/p",
 			},
@@ -2635,9 +2424,8 @@ func SyncHistories() []SyncHistory {
 			RefuseEachCreate: true,
 		},
 		{
-			Name:    "pair: an item whose move waits keeps its row and is never copied, 4",
-			Sources: []string{"2b7f7db1 TestPlannerPairs_AnItemWhoseMoveWaitsKeepsItsRowAndIsNeverCopied"},
-			Start:   "p/f x/ z",
+			Name:  "pair: an item whose move waits keeps its row and is never copied, 4",
+			Start: "p/f x/ z",
 			Steps: []string{
 				"here: mv x x2; mkdir x; mv p/f x/f; mv z p/f",
 				"onedrive: mkdir X2; mv z X2/z",
@@ -2647,9 +2435,8 @@ func SyncHistories() []SyncHistory {
 			RefuseEachCreate: true,
 		},
 		{
-			Name:    "pair: new items at one path in two folders are not paired, 13",
-			Sources: []string{"830bc74a TestPlannerPairs_NewItemsAtOnePathInTwoFoldersAreNotPaired"},
-			Start:   "p/f x/ z",
+			Name:  "pair: new items at one path in two folders are not paired, 13",
+			Start: "p/f x/ z",
 			Steps: []string{
 				"here: mv p x/p; mkdir p; mkdir p/g",
 				"onedrive: mkdir p/g; mv z p/g/z",
@@ -2659,9 +2446,8 @@ func SyncHistories() []SyncHistory {
 			RefuseEachCreate: true,
 		},
 		{
-			Name:    "pair: a folder made in a folder moving back follows it",
-			Sources: []string{"d51ed021 TestPlannerPairs_AFolderMadeInAFolderMovingBackFollowsIt"},
-			Start:   "p/f x/ z",
+			Name:  "pair: a folder made in a folder moving back follows it",
+			Start: "p/f x/ z",
 			Steps: []string{
 				"here: mv p/f q; mv p x/p",
 				"onedrive: rm p/f; mkdir p/f; mv x p/f/x",
@@ -2671,9 +2457,8 @@ func SyncHistories() []SyncHistory {
 			RefuseEachCreate: true,
 		},
 		{
-			Name:    "pair: an item whose move waits keeps its row and is never copied, 5",
-			Sources: []string{"2b7f7db1 TestPlannerPairs_AnItemWhoseMoveWaitsKeepsItsRowAndIsNeverCopied"},
-			Start:   "p/f x/ z",
+			Name:  "pair: an item whose move waits keeps its row and is never copied, 5",
+			Start: "p/f x/ z",
 			Steps: []string{
 				"here: mv x x2; mkdir x; mv p/f x/f; mv z p/f",
 				"onedrive: mkdir X2; mv z x/z",
@@ -2683,9 +2468,8 @@ func SyncHistories() []SyncHistory {
 			RefuseEachCreate: true,
 		},
 		{
-			Name:    "pair: new items at one path in two folders are not paired, 14",
-			Sources: []string{"830bc74a TestPlannerPairs_NewItemsAtOnePathInTwoFoldersAreNotPaired"},
-			Start:   "p/f x/ z",
+			Name:  "pair: new items at one path in two folders are not paired, 14",
+			Start: "p/f x/ z",
 			Steps: []string{
 				"here: mkdir p/g; mv z p/g/z",
 				"onedrive: mv p x/p; mkdir p; mkdir p/g",
@@ -2695,9 +2479,8 @@ func SyncHistories() []SyncHistory {
 			RefuseEachCreate: true,
 		},
 		{
-			Name:    "pair: a file uploaded onto the path its delete frees is set aside on OneDrive",
-			Sources: []string{"2b7f7db1 TestPlannerPairs_AFileUploadedOntoThePathItsDeleteFreesIsSetAsideOnOneDrive"},
-			Start:   "p/f x/ z",
+			Name:  "pair: a file uploaded onto the path its delete frees is set aside on OneDrive",
+			Start: "p/f x/ z",
 			Steps: []string{
 				"here: mv x x2; mkdir x; mv p/f x/f; rm p; mv x/f p",
 				"onedrive: mkdir X2",
@@ -2707,9 +2490,8 @@ func SyncHistories() []SyncHistory {
 			RefuseEachCreate: true,
 		},
 		{
-			Name:    "pair: a folder renamed the same on both sides with a new folder at its old path converges",
-			Sources: []string{"766ee438 TestPlannerPairs_AFolderRenamedTheSameOnBothSidesWithANewFolderAtItsOldPathConverges"},
-			Start:   "p/f x/ z",
+			Name:  "pair: a folder renamed the same on both sides with a new folder at its old path converges",
+			Start: "p/f x/ z",
 			Steps: []string{
 				"here: mv p q; mkdir p",
 				"onedrive: mv p q",
@@ -2719,9 +2501,8 @@ func SyncHistories() []SyncHistory {
 			RefuseEachCreate: true,
 		},
 		{
-			Name:    "pair: a folder create refused after the held folder moves away converges",
-			Sources: []string{"766ee438 TestPlannerPairs_AFolderCreateRefusedAfterTheHeldFolderMovesAwayConverges"},
-			Start:   "p/f x/ z",
+			Name:  "pair: a folder create refused after the held folder moves away converges",
+			Start: "p/f x/ z",
 			Steps: []string{
 				"here: mv x x2; mkdir x; mv p/f x/f",
 				"onedrive: mkdir X2; rm p; mv x q",
@@ -2732,9 +2513,8 @@ func SyncHistories() []SyncHistory {
 			RefuseEachCreate: true,
 		},
 		{
-			Name:    "pair: a file overwritten here waits for the download of its moved content",
-			Sources: []string{"766ee438 TestPlannerPairs_AFileOverwrittenHereWaitsForTheDownloadOfItsMovedContent"},
-			Start:   "p/f x/ z",
+			Name:  "pair: a file overwritten here waits for the download of its moved content",
+			Start: "p/f x/ z",
 			Steps: []string{
 				"here: put p/g =here-new-p/g",
 				"onedrive: mv p/f p/g; mv z p/f",
@@ -2744,10 +2524,9 @@ func SyncHistories() []SyncHistory {
 			RefuseEachCreate: true,
 		},
 		{
-			Name:    "random history 4213058: a create in a folder moving back lands in it",
-			Sources: []string{"ba765bbe TestPlannerModel_ACreateInAFolderMovingBackLandsInIt"},
-			Needs:   []string{"no-birth-times"},
-			Start:   "d/a.txt b.txt e/c.txt",
+			Name:  "random history 4213058: a create in a folder moving back lands in it",
+			Needs: []string{"no-birth-times"},
+			Start: "d/a.txt b.txt e/c.txt",
 			Steps: []string{
 				"onedrive: mkdir d/e",
 				"here: mv e d/e",
@@ -2759,10 +2538,9 @@ func SyncHistories() []SyncHistory {
 			RenameClashes: true,
 		},
 		{
-			Name:    "random history 3841471: a create in a folder moving back lands in it",
-			Sources: []string{"ba765bbe TestPlannerModel_ACreateInAFolderMovingBackLandsInIt"},
-			Needs:   []string{"birth-times"},
-			Start:   "d/a.txt b.txt e/c.txt",
+			Name:  "random history 3841471: a create in a folder moving back lands in it",
+			Needs: []string{"birth-times"},
+			Start: "d/a.txt b.txt e/c.txt",
 			Steps: []string{
 				"here: put b.txt =here-1",
 				"onedrive: mkdir d/e",
@@ -2773,10 +2551,9 @@ func SyncHistories() []SyncHistory {
 			RenameClashes: true,
 		},
 		{
-			Name:    "random history 4250291: a folder made in a folder moving back follows it",
-			Sources: []string{"d51ed021 TestPlannerModel_AFolderMadeInAFolderMovingBackFollowsIt"},
-			Needs:   []string{"birth-times"},
-			Start:   "d/a.txt b.txt e/c.txt",
+			Name:  "random history 4250291: a folder made in a folder moving back follows it",
+			Needs: []string{"birth-times"},
+			Start: "d/a.txt b.txt e/c.txt",
 			Steps: []string{
 				"here: mv d/a.txt c.txt",
 				"onedrive: rm d/a.txt; mkdir d/a.txt; put d/a.txt/inside.txt =onedrive-2; mv d/a.txt/inside.txt a.txt",
@@ -2787,9 +2564,8 @@ func SyncHistories() []SyncHistory {
 			RenameClashes: true,
 		},
 		{
-			Name:    "pair: a file uploaded onto the path its delete frees is set aside on OneDrive, 2",
-			Sources: []string{"2b7f7db1 TestPlannerPairs_AFileUploadedOntoThePathItsDeleteFreesIsSetAsideOnOneDrive"},
-			Start:   "p/f x/ z",
+			Name:  "pair: a file uploaded onto the path its delete frees is set aside on OneDrive, 2",
+			Start: "p/f x/ z",
 			Steps: []string{
 				"here: mv x x2; mkdir x; mv p/f x/f; mv z p/f; mv x z",
 				"onedrive: mkdir X2",
@@ -2799,10 +2575,9 @@ func SyncHistories() []SyncHistory {
 			RefuseEachCreate: true,
 		},
 		{
-			Name:    "random history 3713008: a folder made in a folder moving back follows it",
-			Sources: []string{"d51ed021 TestPlannerModel_AFolderMadeInAFolderMovingBackFollowsIt"},
-			Needs:   []string{"no-birth-times"},
-			Start:   "d/a.txt b.txt e/c.txt",
+			Name:  "random history 3713008: a folder made in a folder moving back follows it",
+			Needs: []string{"no-birth-times"},
+			Start: "d/a.txt b.txt e/c.txt",
 			Steps: []string{
 				"here: mkdir d/d",
 				"onedrive: rm e/c.txt; mkdir e/c.txt; put e/c.txt/inside.txt =onedrive-2",
@@ -2815,10 +2590,9 @@ func SyncHistories() []SyncHistory {
 			RenameClashes: true,
 		},
 		{
-			Name:    "random history 42009307: an item whose folder lost its row goes in on a later pass",
-			Sources: []string{"545ed711 TestPlannerModel_AnItemWhoseFolderLostItsRowGoesInOnALaterPass"},
-			Needs:   []string{"birth-times"},
-			Start:   "d/a.txt b.txt e/c.txt",
+			Name:  "random history 42009307: an item whose folder lost its row goes in on a later pass",
+			Needs: []string{"birth-times"},
+			Start: "d/a.txt b.txt e/c.txt",
 			Steps: []string{
 				"here: mkdir d/e",
 				"onedrive: put b.txt =onedrive-2",
@@ -2831,9 +2605,8 @@ func SyncHistories() []SyncHistory {
 			RenameClashes: true,
 		},
 		{
-			Name:    "pair: a file uploaded onto the path its delete frees is set aside on OneDrive, 3",
-			Sources: []string{"2b7f7db1 TestPlannerPairs_AFileUploadedOntoThePathItsDeleteFreesIsSetAsideOnOneDrive"},
-			Start:   "p/f x/ z",
+			Name:  "pair: a file uploaded onto the path its delete frees is set aside on OneDrive, 3",
+			Start: "p/f x/ z",
 			Steps: []string{
 				"here: mv p q; mv q/f p",
 				"onedrive: mv x q",
@@ -2843,10 +2616,9 @@ func SyncHistories() []SyncHistory {
 			RefuseEachCreate: true,
 		},
 		{
-			Name:    "random history 41011966: an item whose folder lost its row goes in on a later pass",
-			Sources: []string{"545ed711 TestPlannerModel_AnItemWhoseFolderLostItsRowGoesInOnALaterPass"},
-			Needs:   []string{"no-birth-times"},
-			Start:   "d/a.txt b.txt e/c.txt",
+			Name:  "random history 41011966: an item whose folder lost its row goes in on a later pass",
+			Needs: []string{"no-birth-times"},
+			Start: "d/a.txt b.txt e/c.txt",
 			Steps: []string{
 				"here: mkdir d/d",
 				"onedrive: rm d/a.txt",
@@ -2859,10 +2631,9 @@ func SyncHistories() []SyncHistory {
 			RenameClashes: true,
 		},
 		{
-			Name:    "random history 9101673: an item whose folder lost its row goes in on a later pass",
-			Sources: []string{"545ed711 TestPlannerModel_AnItemWhoseFolderLostItsRowGoesInOnALaterPass"},
-			Needs:   []string{"birth-times"},
-			Start:   "d/a.txt b.txt e/c.txt",
+			Name:  "random history 9101673: an item whose folder lost its row goes in on a later pass",
+			Needs: []string{"birth-times"},
+			Start: "d/a.txt b.txt e/c.txt",
 			Steps: []string{
 				"here: rm d; put d =here-1",
 				"onedrive: rm d/a.txt; mkdir d/a.txt; put d/a.txt/inside.txt =onedrive-2; rm d",
@@ -2873,10 +2644,9 @@ func SyncHistories() []SyncHistory {
 			RenameClashes: true,
 		},
 		{
-			Name:    "random history 9001889: an item whose folder lost its row goes in on a later pass",
-			Sources: []string{"545ed711 TestPlannerModel_AnItemWhoseFolderLostItsRowGoesInOnALaterPass"},
-			Needs:   []string{"birth-times"},
-			Start:   "d/a.txt b.txt e/c.txt",
+			Name:  "random history 9001889: an item whose folder lost its row goes in on a later pass",
+			Needs: []string{"birth-times"},
+			Start: "d/a.txt b.txt e/c.txt",
 			Steps: []string{
 				"onedrive: mv e/c.txt a.txt",
 				"here: mv d e/d",
@@ -2888,10 +2658,9 @@ func SyncHistories() []SyncHistory {
 			RenameClashes: true,
 		},
 		{
-			Name:    "random history 3753328: a create on OneDrive goes into the parents item",
-			Sources: []string{"49ce28ee TestPlannerModel_ACreateOnOneDriveGoesIntoTheParentsItem"},
-			Needs:   []string{"no-birth-times"},
-			Start:   "d/a.txt b.txt e/c.txt",
+			Name:  "random history 3753328: a create on OneDrive goes into the parents item",
+			Needs: []string{"no-birth-times"},
+			Start: "d/a.txt b.txt e/c.txt",
 			Steps: []string{
 				"here: rm e; put e =here-1; mkdir d/d",
 				"onedrive: put a.txt =onedrive-3",
@@ -2902,10 +2671,9 @@ func SyncHistories() []SyncHistory {
 			RenameClashes: true,
 		},
 		{
-			Name:    "random history 3910832: a create on OneDrive goes into the parents item",
-			Sources: []string{"49ce28ee TestPlannerModel_ACreateOnOneDriveGoesIntoTheParentsItem"},
-			Needs:   []string{"no-birth-times"},
-			Start:   "d/a.txt b.txt e/c.txt",
+			Name:  "random history 3910832: a create on OneDrive goes into the parents item",
+			Needs: []string{"no-birth-times"},
+			Start: "d/a.txt b.txt e/c.txt",
 			Steps: []string{
 				"here: rm e/c.txt; mkdir e/c.txt; put e/c.txt/inside.txt =here-1",
 				"onedrive: rm b.txt",
@@ -2918,10 +2686,9 @@ func SyncHistories() []SyncHistory {
 			RenameClashes: true,
 		},
 		{
-			Name:    "random history 25963: a remote folder create is made by name",
-			Sources: []string{"225ccdf7 TestPlannerModel_ARemoteFolderCreateIsMadeByName"},
-			Needs:   []string{"birth-times"},
-			Start:   "d/a.txt b.txt e/c.txt",
+			Name:  "random history 25963: a remote folder create is made by name",
+			Needs: []string{"birth-times"},
+			Start: "d/a.txt b.txt e/c.txt",
 			Steps: []string{
 				"onedrive: mv d/a.txt e/moved-a.txt",
 				"here: rm b.txt; mkdir b.txt; put b.txt/inside.txt =here-2",
@@ -2933,10 +2700,9 @@ func SyncHistories() []SyncHistory {
 			RenameClashes: true,
 		},
 		{
-			Name:    "random history 41422: a remote folder create is made by name",
-			Sources: []string{"225ccdf7 TestPlannerModel_ARemoteFolderCreateIsMadeByName"},
-			Needs:   []string{"no-birth-times"},
-			Start:   "d/a.txt b.txt e/c.txt",
+			Name:  "random history 41422: a remote folder create is made by name",
+			Needs: []string{"no-birth-times"},
+			Start: "d/a.txt b.txt e/c.txt",
 			Steps: []string{
 				"onedrive: mv b.txt d/b.txt",
 				"here: rm e/c.txt",
@@ -2948,10 +2714,9 @@ func SyncHistories() []SyncHistory {
 			RenameClashes: true,
 		},
 		{
-			Name:    "random history 39126: a remote folder create is made by name",
-			Sources: []string{"225ccdf7 TestPlannerModel_ARemoteFolderCreateIsMadeByName"},
-			Needs:   []string{"no-birth-times"},
-			Start:   "d/a.txt b.txt e/c.txt",
+			Name:  "random history 39126: a remote folder create is made by name",
+			Needs: []string{"no-birth-times"},
+			Start: "d/a.txt b.txt e/c.txt",
 			Steps: []string{
 				"here: rm d/a.txt; mkdir d/a.txt; put d/a.txt/inside.txt =here-1",
 				"onedrive: mv b.txt d/moved-b.txt",
@@ -2964,10 +2729,9 @@ func SyncHistories() []SyncHistory {
 			RenameClashes: true,
 		},
 		{
-			Name:    "random history 9132: a baseline row follows its item ID",
-			Sources: []string{"225ccdf7 TestPlannerModel_ABaselineRowFollowsItsItemID"},
-			Needs:   []string{"no-birth-times"},
-			Start:   "d/a.txt b.txt e/c.txt",
+			Name:  "random history 9132: a baseline row follows its item ID",
+			Needs: []string{"no-birth-times"},
+			Start: "d/a.txt b.txt e/c.txt",
 			Steps: []string{
 				"here: mv e d/moved-e",
 				"onedrive: mv e d/e; rm d/a.txt; mkdir d/a.txt; put d/a.txt/inside.txt =onedrive-3",
@@ -2978,10 +2742,9 @@ func SyncHistories() []SyncHistory {
 			RenameClashes: true,
 		},
 		{
-			Name:    "random history 26899: a baseline row follows its item ID",
-			Sources: []string{"225ccdf7 TestPlannerModel_ABaselineRowFollowsItsItemID"},
-			Needs:   []string{"birth-times"},
-			Start:   "d/a.txt b.txt e/c.txt",
+			Name:  "random history 26899: a baseline row follows its item ID",
+			Needs: []string{"birth-times"},
+			Start: "d/a.txt b.txt e/c.txt",
 			Steps: []string{
 				"here: mv e d/moved-e",
 				"onedrive: mv e d/d",
@@ -2992,9 +2755,8 @@ func SyncHistories() []SyncHistory {
 			RenameClashes: true,
 		},
 		{
-			Name:    "pair: folders moved into each other and made again converge",
-			Sources: []string{"4e3aa8e8 TestPlannerPairs_FoldersMovedIntoEachOtherAndMadeAgainConverge"},
-			Start:   "p/f x/ z",
+			Name:  "pair: folders moved into each other and made again converge",
+			Start: "p/f x/ z",
 			Steps: []string{
 				"here: mv p x/p; mkdir p; mv x p/x; mkdir x",
 			},
@@ -3003,9 +2765,8 @@ func SyncHistories() []SyncHistory {
 			RefuseEachCreate: true,
 		},
 		{
-			Name:    "pair: folders moved into each other and made again converge, 2",
-			Sources: []string{"4e3aa8e8 TestPlannerPairs_FoldersMovedIntoEachOtherAndMadeAgainConverge"},
-			Start:   "p/f x/ z",
+			Name:  "pair: folders moved into each other and made again converge, 2",
+			Start: "p/f x/ z",
 			Steps: []string{
 				"onedrive: mv p x/p; mkdir p; mv x p/x; mkdir x",
 			},
@@ -3014,9 +2775,8 @@ func SyncHistories() []SyncHistory {
 			RefuseEachCreate: true,
 		},
 		{
-			Name:    "pair: a file moved here onto a path another item had and elsewhere on OneDrive ends once",
-			Sources: []string{"c75ebb70 TestPlannerPairs_AFileMovedHereOntoAPathAnotherItemHadAndElsewhereOnOneDriveEndsOnce"},
-			Start:   "p/f x/ z",
+			Name:  "pair: a file moved here onto a path another item had and elsewhere on OneDrive ends once",
+			Start: "p/f x/ z",
 			Steps: []string{
 				"here: rm p; mv z p",
 				"onedrive: mv z g",
@@ -3027,9 +2787,8 @@ func SyncHistories() []SyncHistory {
 			RefuseEachCreate: true,
 		},
 		{
-			Name:    "pair: a folder OneDrive deleted gives way to an item it moved onto its path",
-			Sources: []string{"c75ebb70 TestPlannerPairs_AFolderOneDriveDeletedGivesWayToAnItemItMovedOntoItsPath"},
-			Start:   "p/f x/ z",
+			Name:  "pair: a folder OneDrive deleted gives way to an item it moved onto its path",
+			Start: "p/f x/ z",
 			Steps: []string{
 				"onedrive: rm p; mv x p",
 			},
@@ -3039,9 +2798,8 @@ func SyncHistories() []SyncHistory {
 			RefuseEachCreate: true,
 		},
 		{
-			Name:    "pair: an item moved on both sides onto an entry OneDrive deleted ends once",
-			Sources: []string{"c75ebb70 TestPlannerPairs_AnItemMovedOnBothSidesOntoAnEntryOneDriveDeletedEndsOnce"},
-			Start:   "p/f x/ z",
+			Name:  "pair: an item moved on both sides onto an entry OneDrive deleted ends once",
+			Start: "p/f x/ z",
 			Steps: []string{
 				"here: mv p q",
 				"onedrive: rm x; mv p/f x",
@@ -3051,9 +2809,8 @@ func SyncHistories() []SyncHistory {
 			RefuseEachCreate: true,
 		},
 		{
-			Name:    "pair: a file moved here onto a path another item had and elsewhere on OneDrive ends once, 2",
-			Sources: []string{"c75ebb70 TestPlannerPairs_AFileMovedHereOntoAPathAnotherItemHadAndElsewhereOnOneDriveEndsOnce"},
-			Start:   "p/f x/ z",
+			Name:  "pair: a file moved here onto a path another item had and elsewhere on OneDrive ends once, 2",
+			Start: "p/f x/ z",
 			Steps: []string{
 				"here: mv p q; mv q/f p",
 				"onedrive: mv p q",
@@ -3063,9 +2820,8 @@ func SyncHistories() []SyncHistory {
 			RefuseEachCreate: true,
 		},
 		{
-			Name:    "pair: a file moved here onto a path another item had and elsewhere on OneDrive ends once, 3",
-			Sources: []string{"c75ebb70 TestPlannerPairs_AFileMovedHereOntoAPathAnotherItemHadAndElsewhereOnOneDriveEndsOnce"},
-			Start:   "p/f x/ z",
+			Name:  "pair: a file moved here onto a path another item had and elsewhere on OneDrive ends once, 3",
+			Start: "p/f x/ z",
 			Steps: []string{
 				"here: mv p q; mv z p",
 				"onedrive: mv z x/z",
@@ -3075,9 +2831,8 @@ func SyncHistories() []SyncHistory {
 			RefuseEachCreate: true,
 		},
 		{
-			Name:    "pair: a file moved here onto a path another item had and elsewhere on OneDrive ends once, 4",
-			Sources: []string{"c75ebb70 TestPlannerPairs_AFileMovedHereOntoAPathAnotherItemHadAndElsewhereOnOneDriveEndsOnce"},
-			Start:   "p/f x/ z",
+			Name:  "pair: a file moved here onto a path another item had and elsewhere on OneDrive ends once, 4",
+			Start: "p/f x/ z",
 			Steps: []string{
 				"here: mv x q; mv p/f x",
 				"onedrive: mv p/f f",
@@ -3087,9 +2842,8 @@ func SyncHistories() []SyncHistory {
 			RefuseEachCreate: true,
 		},
 		{
-			Name:    "pair: a file moved on OneDrive onto a folder it deleted ends once",
-			Sources: []string{"766ee438 TestPlannerPairs_AFileMovedOnOneDriveOntoAFolderItDeletedEndsOnce"},
-			Start:   "p/f x/ z",
+			Name:  "pair: a file moved on OneDrive onto a folder it deleted ends once",
+			Start: "p/f x/ z",
 			Steps: []string{
 				"onedrive: rm p; mv z p",
 			},
@@ -3099,9 +2853,8 @@ func SyncHistories() []SyncHistory {
 			RefuseEachCreate: true,
 		},
 		{
-			Name:    "pair: a folder OneDrive deleted gives way to an item it moved onto its path, 2",
-			Sources: []string{"c75ebb70 TestPlannerPairs_AFolderOneDriveDeletedGivesWayToAnItemItMovedOntoItsPath"},
-			Start:   "p/f x/ z",
+			Name:  "pair: a folder OneDrive deleted gives way to an item it moved onto its path, 2",
+			Start: "p/f x/ z",
 			Steps: []string{
 				"here: mv p/f p/g",
 				"onedrive: rm p; mv z p",
@@ -3111,9 +2864,8 @@ func SyncHistories() []SyncHistory {
 			RefuseEachCreate: true,
 		},
 		{
-			Name:    "pair: a folder OneDrive deleted gives way to an item it moved onto its path, 3",
-			Sources: []string{"c75ebb70 TestPlannerPairs_AFolderOneDriveDeletedGivesWayToAnItemItMovedOntoItsPath"},
-			Start:   "p/f x/ z",
+			Name:  "pair: a folder OneDrive deleted gives way to an item it moved onto its path, 3",
+			Start: "p/f x/ z",
 			Steps: []string{
 				"here: put p/g =here-new-p/g",
 				"onedrive: rm p; mv z p",
@@ -3123,9 +2875,8 @@ func SyncHistories() []SyncHistory {
 			RefuseEachCreate: true,
 		},
 		{
-			Name:    "pair: a folder OneDrive deleted gives way to an item it moved onto its path, 4",
-			Sources: []string{"c75ebb70 TestPlannerPairs_AFolderOneDriveDeletedGivesWayToAnItemItMovedOntoItsPath"},
-			Start:   "p/f x/ z",
+			Name:  "pair: a folder OneDrive deleted gives way to an item it moved onto its path, 4",
+			Start: "p/f x/ z",
 			Steps: []string{
 				"here: put p/g =here-new-p/g",
 				"onedrive: rm p; mv x p",
@@ -3135,9 +2886,8 @@ func SyncHistories() []SyncHistory {
 			RefuseEachCreate: true,
 		},
 		{
-			Name:    "pair: a folder OneDrive deleted gives way to an item it moved onto its path, 5",
-			Sources: []string{"c75ebb70 TestPlannerPairs_AFolderOneDriveDeletedGivesWayToAnItemItMovedOntoItsPath"},
-			Start:   "p/f x/ z",
+			Name:  "pair: a folder OneDrive deleted gives way to an item it moved onto its path, 5",
+			Start: "p/f x/ z",
 			Steps: []string{
 				"here: put p/f =here-edit",
 				"onedrive: rm p; mv x p",
@@ -3147,9 +2897,8 @@ func SyncHistories() []SyncHistory {
 			RefuseEachCreate: true,
 		},
 		{
-			Name:    "pair: a folder OneDrive deleted gives way to an item it moved onto its path, 6",
-			Sources: []string{"c75ebb70 TestPlannerPairs_AFolderOneDriveDeletedGivesWayToAnItemItMovedOntoItsPath"},
-			Start:   "p/f x/ z",
+			Name:  "pair: a folder OneDrive deleted gives way to an item it moved onto its path, 6",
+			Start: "p/f x/ z",
 			Steps: []string{
 				"here: rm p/f",
 				"onedrive: rm p; mv x p",
@@ -3159,9 +2908,8 @@ func SyncHistories() []SyncHistory {
 			RefuseEachCreate: true,
 		},
 		{
-			Name:    "pair: a folder OneDrive deleted gives way to an item it moved onto its path, 7",
-			Sources: []string{"c75ebb70 TestPlannerPairs_AFolderOneDriveDeletedGivesWayToAnItemItMovedOntoItsPath"},
-			Start:   "p/f x/ z",
+			Name:  "pair: a folder OneDrive deleted gives way to an item it moved onto its path, 7",
+			Start: "p/f x/ z",
 			Steps: []string{
 				"onedrive: rm x; mv p x",
 			},
@@ -3170,9 +2918,8 @@ func SyncHistories() []SyncHistory {
 			RefuseEachCreate: true,
 		},
 		{
-			Name:    "pair: an item moved on both sides onto an entry OneDrive deleted ends once, 2",
-			Sources: []string{"c75ebb70 TestPlannerPairs_AnItemMovedOnBothSidesOntoAnEntryOneDriveDeletedEndsOnce"},
-			Start:   "p/f x/ z",
+			Name:  "pair: an item moved on both sides onto an entry OneDrive deleted ends once, 2",
+			Start: "p/f x/ z",
 			Steps: []string{
 				"here: mv x x2; mkdir x; mv p/f x/f",
 				"onedrive: mkdir X2; rm x; mv z x",
@@ -3182,9 +2929,8 @@ func SyncHistories() []SyncHistory {
 			RefuseEachCreate: true,
 		},
 		{
-			Name:    "pair: an item moved on both sides onto an entry OneDrive deleted ends once, 3",
-			Sources: []string{"c75ebb70 TestPlannerPairs_AnItemMovedOnBothSidesOntoAnEntryOneDriveDeletedEndsOnce"},
-			Start:   "p/f x/ z",
+			Name:  "pair: an item moved on both sides onto an entry OneDrive deleted ends once, 3",
+			Start: "p/f x/ z",
 			Steps: []string{
 				"here: mv z g",
 				"onedrive: rm p; mv z p",
@@ -3195,9 +2941,8 @@ func SyncHistories() []SyncHistory {
 			RefuseEachCreate: true,
 		},
 		{
-			Name:    "pair: an item moved on both sides onto an entry OneDrive deleted ends once, 4",
-			Sources: []string{"c75ebb70 TestPlannerPairs_AnItemMovedOnBothSidesOntoAnEntryOneDriveDeletedEndsOnce"},
-			Start:   "p/f x/ z",
+			Name:  "pair: an item moved on both sides onto an entry OneDrive deleted ends once, 4",
+			Start: "p/f x/ z",
 			Steps: []string{
 				"here: mv p q",
 				"onedrive: rm x; mv p x",
@@ -3207,9 +2952,8 @@ func SyncHistories() []SyncHistory {
 			RefuseEachCreate: true,
 		},
 		{
-			Name:    "pair: an item moved on both sides onto an entry OneDrive deleted ends once, 5",
-			Sources: []string{"c75ebb70 TestPlannerPairs_AnItemMovedOnBothSidesOntoAnEntryOneDriveDeletedEndsOnce"},
-			Start:   "p/f x/ z",
+			Name:  "pair: an item moved on both sides onto an entry OneDrive deleted ends once, 5",
+			Start: "p/f x/ z",
 			Steps: []string{
 				"here: mv p q",
 				"onedrive: rm z; mv p/f z",
@@ -3219,9 +2963,8 @@ func SyncHistories() []SyncHistory {
 			RefuseEachCreate: true,
 		},
 		{
-			Name:    "pair: a file moved on OneDrive onto a folder it deleted ends once, 2",
-			Sources: []string{"766ee438 TestPlannerPairs_AFileMovedOnOneDriveOntoAFolderItDeletedEndsOnce"},
-			Start:   "p/f x/ z",
+			Name:  "pair: a file moved on OneDrive onto a folder it deleted ends once, 2",
+			Start: "p/f x/ z",
 			Steps: []string{
 				"onedrive: rm x; mv z x",
 			},
@@ -3230,9 +2973,8 @@ func SyncHistories() []SyncHistory {
 			RefuseEachCreate: true,
 		},
 		{
-			Name:    "pair: a file moved on OneDrive onto a folder it deleted ends once, 3",
-			Sources: []string{"766ee438 TestPlannerPairs_AFileMovedOnOneDriveOntoAFolderItDeletedEndsOnce"},
-			Start:   "p/f x/ z",
+			Name:  "pair: a file moved on OneDrive onto a folder it deleted ends once, 3",
+			Start: "p/f x/ z",
 			Steps: []string{
 				"here: rm p/f",
 				"onedrive: rm p; mv z p",
@@ -3242,9 +2984,8 @@ func SyncHistories() []SyncHistory {
 			RefuseEachCreate: true,
 		},
 		{
-			Name:    "pair: a file renamed here and moved on OneDrive onto a path deleted here moves",
-			Sources: []string{"be272fd2 TestPlannerPairs_AFileRenamedHereAndMovedOnOneDriveOntoAPathDeletedHereMoves"},
-			Start:   "p/f x/ z",
+			Name:  "pair: a file renamed here and moved on OneDrive onto a path deleted here moves",
+			Start: "p/f x/ z",
 			Steps: []string{
 				"here: mv z g; rm p/f",
 				"onedrive: rm p/f; mv z p/f",
@@ -3254,9 +2995,8 @@ func SyncHistories() []SyncHistory {
 			RefuseEachCreate: true,
 		},
 		{
-			Name:    "pair: a file renamed here and moved on OneDrive onto a path deleted here moves, 2",
-			Sources: []string{"be272fd2 TestPlannerPairs_AFileRenamedHereAndMovedOnOneDriveOntoAPathDeletedHereMoves"},
-			Start:   "p/f x/ z",
+			Name:  "pair: a file renamed here and moved on OneDrive onto a path deleted here moves, 2",
+			Start: "p/f x/ z",
 			Steps: []string{
 				"here: mv z g; rm p/f",
 				"onedrive: mv z G; mv p/f z; mv G p/f",

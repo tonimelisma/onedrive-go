@@ -436,18 +436,18 @@ func ShouldOverwriteKnownRemoteItem(action *syncdomain.Action) bool {
 // the old name of a file moved here (R-2.12.9). It is the note of the step
 // (stepRun).
 type Notes interface {
-	RecordPendingCreateIntent(ctx context.Context, pending *syncdomain.PendingCreate) error
 	RecordPendingCreate(ctx context.Context, pending *syncdomain.PendingCreate) error
 	ClearPendingCreateIntent(ctx context.Context, path string) error
 	ForgetRemovedPlaceholder(ctx context.Context, path, itemID string) error
 	PendingCreateAt(ctx context.Context, path string) (syncdomain.PendingCreate, bool, error)
-	RecordLocalMoveIntent(ctx context.Context, oldPath, newPath string) error
-	ClearLocalMoveIntent(ctx context.Context, oldPath string) error
+	RecordLocalMoveIntent(ctx context.Context) error
+	ClearLocalMoveIntent(ctx context.Context) error
 }
 
 // uploadNewFile creates action's file on OneDrive, with the pending-create
-// records around the request (R-5.6.15): the intent before it, the item
-// once the create hook has seen it (whether the attempt then succeeded or
+// records around the request (R-5.6.15): the intent, which the step's note is
+// (executeStep) and which is written before this runs, the item once the
+// create hook has seen it (whether the attempt then succeeded or
 // failed), the intent cleared again when the attempt is known to have
 // created nothing or succeeded without the hook (a zero-byte file), and the
 // record dropped when the cleanup after a failure removed the item the
@@ -470,8 +470,6 @@ type Notes interface {
 func (e *Executor) uploadNewFile(
 	ctx context.Context, action *syncdomain.Action, driveID driveid.ID, parentID, source, localPath string,
 ) (*driveops.UploadResult, error) {
-	// Read before this attempt records its own intent, which would otherwise
-	// pass for an earlier one.
 	priorIntent, err := e.priorCreateIntent(ctx, action)
 	if err != nil {
 		return nil, err
@@ -479,9 +477,6 @@ func (e *Executor) uploadNewFile(
 	opts := e.uploadOpts(action, source)
 	created := false
 	opts.OnCreated = e.recordPendingCreate(ctx, action, parentID, &created)
-	if intentErr := e.recordPendingCreateIntent(ctx, action, parentID); intentErr != nil {
-		return nil, intentErr
-	}
 	result, err := e.transferMgr.UploadFile(ctx, driveID, parentID, filepath.Base(action.Path), localPath, opts)
 	keepIntent := false
 	// A 409 is judged by resolveCreateConflict, which says whether the file
@@ -539,18 +534,6 @@ func (e *Executor) priorCreateIntent(ctx context.Context, action *syncdomain.Act
 	}
 
 	return pending.IntentIsFresh(e.nowFunc()), nil
-}
-
-// recordPendingCreateIntent records that a create at action.Path is about to
-// be requested (R-5.6.15): the one record that survives a process dying with
-// the creating request in flight.
-func (e *Executor) recordPendingCreateIntent(ctx context.Context, action *syncdomain.Action, parentID string) error {
-	pending := &syncdomain.PendingCreate{Path: action.Path, ParentID: parentID}
-	if err := e.notes.RecordPendingCreateIntent(ctx, pending); err != nil {
-		return fmt.Errorf("recording the intent to create %s: %w", action.Path, err)
-	}
-
-	return nil
 }
 
 // recordPendingCreate returns the hook that records a create's empty item

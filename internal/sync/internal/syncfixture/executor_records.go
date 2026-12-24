@@ -20,7 +20,6 @@ type MemoryExecutorRecords struct {
 	// workers and detached commits.
 	mu      stdsync.Mutex
 	pending map[string]syncdomain.PendingCreate
-	moves   map[string]string
 }
 
 // NewMemoryExecutorRecords returns empty records whose intents are dated by
@@ -29,28 +28,19 @@ func NewMemoryExecutorRecords(now func() time.Time) *MemoryExecutorRecords {
 	return &MemoryExecutorRecords{
 		now:     now,
 		pending: make(map[string]syncdomain.PendingCreate),
-		moves:   make(map[string]string),
 	}
 }
 
-// RecordPendingCreateIntent records that a create at pending.Path is about
-// to be requested; a record already naming an item keeps its item.
-func (r *MemoryExecutorRecords) RecordPendingCreateIntent(ctx context.Context, pending *syncdomain.PendingCreate) error {
-	if err := ctx.Err(); err != nil {
-		return fmt.Errorf("recording a pending create intent: %w", err)
-	}
-	if pending == nil || pending.Path == "" {
-		return errors.New("recording a pending create intent: missing path")
-	}
+// NoteCreate writes down that a create at path is about to be tried, as the
+// workers do with every step before it runs. A record that already names an
+// item keeps it.
+func (r *MemoryExecutorRecords) NoteCreate(path string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	row := r.pending[pending.Path]
-	row.Path = pending.Path
-	row.ParentID = pending.ParentID
+	row := r.pending[path]
+	row.Path = path
 	row.IntendedAt = syncdomain.StoredTimeNano(r.now())
-	r.pending[pending.Path] = row
-
-	return nil
+	r.pending[path] = row
 }
 
 // RecordPendingCreate records a create whose empty item exists, keeping the
@@ -82,7 +72,7 @@ func (r *MemoryExecutorRecords) RecordPendingCreate(ctx context.Context, pending
 // ClearPendingCreateIntent drops an intent at path that never named an item.
 func (r *MemoryExecutorRecords) ClearPendingCreateIntent(ctx context.Context, path string) error {
 	if err := ctx.Err(); err != nil {
-		return fmt.Errorf("clearing a pending create intent: %w", err)
+		return fmt.Errorf("clearing a create intent: %w", err)
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -122,30 +112,8 @@ func (r *MemoryExecutorRecords) PendingCreateAt(ctx context.Context, path string
 	return row, ok, nil
 }
 
-// RecordLocalMoveIntent records that the file at oldPath is about to be
-// moved to newPath.
-func (r *MemoryExecutorRecords) RecordLocalMoveIntent(ctx context.Context, oldPath, newPath string) error {
-	if err := ctx.Err(); err != nil {
-		return fmt.Errorf("recording a local move intent: %w", err)
-	}
-	if oldPath == "" || newPath == "" {
-		return errors.New("recording a local move intent: missing path")
-	}
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	r.moves[oldPath] = newPath
+// RecordLocalMoveIntent has nothing to keep: no test reads it here.
+func (r *MemoryExecutorRecords) RecordLocalMoveIntent(context.Context) error { return nil }
 
-	return nil
-}
-
-// ClearLocalMoveIntent forgets the move from oldPath.
-func (r *MemoryExecutorRecords) ClearLocalMoveIntent(ctx context.Context, oldPath string) error {
-	if err := ctx.Err(); err != nil {
-		return fmt.Errorf("clearing a local move intent: %w", err)
-	}
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	delete(r.moves, oldPath)
-
-	return nil
-}
+// ClearLocalMoveIntent has nothing to forget.
+func (r *MemoryExecutorRecords) ClearLocalMoveIntent(context.Context) error { return nil }

@@ -90,6 +90,7 @@ func TestUploadNewFile_ZeroByteCreateLeavesNoPendingRow(t *testing.T) {
 			_, logger := syncfixture.NewDebugLogBuffer()
 			e, records, syncRoot := newPendingCreateTestExecutor(t, ul, logger)
 			syncfixture.WriteExecTestFile(t, syncRoot, "empty.txt", "")
+			records.NoteCreate("empty.txt")
 
 			outcome := e.ExecuteUpload(actionCtx, newFileUploadAction("empty.txt"))
 			syncfixture.RequireOutcomeSuccess(t, &outcome)
@@ -273,6 +274,7 @@ func TestUploadNewFile_RemovedPlaceholderLeavesNoRecord(t *testing.T) {
 			_, logger := syncfixture.NewDebugLogBuffer()
 			e, records, syncRoot := newPendingCreateTestExecutor(t, ul, logger)
 			local := syncfixture.WriteExecTestFile(t, syncRoot, "doc.txt", "my words\n")
+			records.NoteCreate("doc.txt")
 
 			_, uploadErr := e.UploadNewFileForTest(actionCtx, &syncdomain.Action{Type: syncdomain.ActionUpload, Item: syncfixture.ItemAt("doc.txt"), Path: "doc.txt"},
 				driveid.New(syncfixture.TestDriveID), syncexec.GraphRootID, "doc.txt", local)

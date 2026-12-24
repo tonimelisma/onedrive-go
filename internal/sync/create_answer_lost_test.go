@@ -93,6 +93,7 @@ func TestUploadNewFile_CreateWhoseAnswerWasLostIsFinishedByTheRetry(t *testing.T
 			action := &syncdomain.Action{Type: syncdomain.ActionUpload, Path: "doc.txt"}
 
 			loseCreateAnswers(remote, true)
+			records.NoteCreate("doc.txt")
 			_, lostErr := e.UploadNewFileForTest(t.Context(), action, remote.driveID, syncexec.GraphRootID, "doc.txt", local)
 			require.ErrorIs(t, lostErr, graph.ErrCreateOutcomeUnknown)
 			require.Equal(t, map[string]string{"doc.txt": ""}, remote.tree(), "the create landed: an empty file")
@@ -151,6 +152,7 @@ func TestUploadNewFile_RefusedRetryKeepsTheIntentOfAnEarlierLostCreate(t *testin
 			action := &syncdomain.Action{Type: syncdomain.ActionUpload, Path: "watch-4.txt"}
 			upload := func() (*driveops.UploadResult, error) {
 				clock = clock.Add(time.Second)
+				records.NoteCreate("watch-4.txt")
 				return e.UploadNewFileForTest(t.Context(), action, remote.driveID, syncexec.GraphRootID, "watch-4.txt", local)
 			}
 
@@ -204,6 +206,7 @@ func TestUploadNewFile_ConflictOnAFileNotListedYetKeepsThePriorIntent(t *testing
 	local := syncfixture.WriteExecTestFile(t, syncRoot, "doc.txt", "my words\n")
 	action := &syncdomain.Action{Type: syncdomain.ActionUpload, Path: "doc.txt"}
 	loseCreateAnswers(remote, true)
+	records.NoteCreate("doc.txt")
 	_, lostErr := e.UploadNewFileForTest(t.Context(), action, remote.driveID, syncexec.GraphRootID, "doc.txt", local)
 	require.Error(t, lostErr)
 	loseCreateAnswers(remote, false)
@@ -277,9 +280,7 @@ func TestUploadNewFile_ConflictNeverClaimsAFileThatIsNotItsOwnEmptyCreate(t *tes
 			e, records, syncRoot := newScenarioCreateExecutorOn(t, remote, remote.client(t), now)
 			local := syncfixture.WriteExecTestFile(t, syncRoot, "doc.txt", "my words\n")
 			if tc.priorIntent {
-				require.NoError(t, records.RecordPendingCreateIntent(t.Context(), &syncdomain.PendingCreate{
-					Path: "doc.txt", ParentID: syncexec.GraphRootID,
-				}))
+				records.NoteCreate("doc.txt")
 			}
 			clock = retriedAt
 			stranger, ok := remote.itemAt("doc.txt")
@@ -327,10 +328,11 @@ func TestUploadNewFile_ClaimNeverOverwritesContentWrittenMeanwhile(t *testing.T)
 
 			remote := newMoveScenarioRemote(driveid.New(syncfixture.EngineTestDriveID))
 			client := remote.client(t)
-			e, _, syncRoot := newScenarioCreateExecutorOn(t, remote, client, nil)
+			e, records, syncRoot := newScenarioCreateExecutorOn(t, remote, client, nil)
 			local := syncfixture.WriteExecTestFile(t, syncRoot, "doc.txt", "my words\n")
 			action := &syncdomain.Action{Type: syncdomain.ActionUpload, Path: "doc.txt"}
 			loseCreateAnswers(remote, true)
+			records.NoteCreate("doc.txt")
 			_, lostErr := e.UploadNewFileForTest(t.Context(), action, remote.driveID, syncexec.GraphRootID, "doc.txt", local)
 			require.Error(t, lostErr)
 			loseCreateAnswers(remote, false)
