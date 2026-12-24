@@ -3,6 +3,7 @@ package syncstore
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"os"
 
@@ -15,9 +16,13 @@ func SyncedFileCount(ctx context.Context, dbPath string, logger *slog.Logger) (i
 	if _, statErr := localpath.Stat(dbPath); errors.Is(statErr, os.ErrNotExist) {
 		return 0, nil
 	}
-	snapshot, err := ReadDriveStatusSnapshot(ctx, dbPath, logger)
-	if err != nil {
-		return 0, err
-	}
-	return snapshot.BaselineFileCount, nil
+
+	return readWithInspector(ctx, dbPath, logger, func(inspector *storeInspector) (int, error) {
+		count, err := readCount(ctx, inspector.db, sqlCountSyncedFiles)
+		if err != nil {
+			return 0, fmt.Errorf("syncstore: counting synced files: %w", err)
+		}
+
+		return count, nil
+	})
 }

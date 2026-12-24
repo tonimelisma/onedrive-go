@@ -1022,7 +1022,7 @@ content test of the planner's `remote_changed`, one SQL text both queries hold
 or type, and a file by its hash when both sides have one, else by a size both
 know, its mtime when neither has a hash, and its eTag. Baseline stores no folder mtime, so comparing folder times counted every
 remote folder as drift on a converged drive (R-2.10.48). The rows are read,
-not counted, and `ReadDriveStatusSnapshotWithFilter` keeps those the drive's
+not counted, and `ReadDriveStatusSnapshot` keeps those the drive's
 `ContentFilterConfig` makes `Visible`, the test `store_planner_visible.go`
 applies to the planner's rows: a drive limited by `included_dirs` observes the
 whole account's change list, and counting it all reported thousands of pending
@@ -1040,7 +1040,7 @@ plan or a transfer for it (R-2.10.50). Without it, 300 committed edits whose
 plan a livelocked watch loop never dispatched would read as "Up to date" for an hour
 (`TestReadDriveStatusSnapshot_LocalDriftUsesPlannerContentTest`).
 
-`ReadDriveStatusSnapshotWithFilter` reads the whole snapshot in one read
+`ReadDriveStatusSnapshot` reads the whole snapshot in one read
 transaction, so a writer that commits between two of its queries is seen in
 full or not at all, never as an issue without the retry row committed with it
 (`TestReadDriveStatusSnapshot_AWriteBetweenItsReadsIsNotSeenHalf`).
@@ -1048,6 +1048,9 @@ full or not at all, never as an issue without the retry row committed with it
 no user-clearable condition refused, with at least three attempts, and
 `RetryingItems` is the number of rows it lists
 (`TestReadDriveStatusSnapshot_RetryingIgnoresBlockedAndLowAttemptRows`).
+`SyncedFileCount`, the number a rebind of the sync folder asks to confirm, is
+one count of the baseline and reads nothing else of the store
+(`TestSyncedFileCount_ReadsTheBaselineAlone`).
 
 Unresolved work: `DriveStatusSnapshot.UnsyncedIssueCount`
 (`condition_projection.go`) counts the observation issues in a snapshot that

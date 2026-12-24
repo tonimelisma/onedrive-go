@@ -63,7 +63,7 @@ func TestReadDriveStatusSnapshot_LocalDriftUsesPlannerContentTest(t *testing.T) 
 		{Path: "new.txt", ItemType: syncdomain.ItemTypeFile, Hash: "ghi", Size: 5, Mtime: 1700000999},
 	}))
 
-	snapshot, err := ReadDriveStatusSnapshot(t.Context(), syncStorePathForStoreScopeTest(t, store), syncfixture.TestLogger(t))
+	snapshot, err := ReadDriveStatusSnapshot(t.Context(), syncStorePathForStoreScopeTest(t, store), syncfixture.TestLogger(t), syncdomain.ContentFilterConfig{})
 	require.NoError(t, err)
 	// edited.txt, gone.txt and new.txt: the folder's mtime and same.txt's
 	// mtime are not changes when the planner would not act on them.
@@ -76,7 +76,7 @@ func TestReadDriveStatusSnapshot_LocalDriftUsesPlannerContentTest(t *testing.T) 
 		{Path: "edited.txt", ItemType: syncdomain.ItemTypeFile, Hash: "abc", Size: 3, Mtime: 1700000000},
 		{Path: "gone.txt", ItemType: syncdomain.ItemTypeFile, Hash: "abc", Size: 3, Mtime: 1700000000},
 	}))
-	snapshot, err = ReadDriveStatusSnapshot(t.Context(), syncStorePathForStoreScopeTest(t, store), syncfixture.TestLogger(t))
+	snapshot, err = ReadDriveStatusSnapshot(t.Context(), syncStorePathForStoreScopeTest(t, store), syncfixture.TestLogger(t), syncdomain.ContentFilterConfig{})
 	require.NoError(t, err)
 	assert.Equal(t, 0, snapshot.LocalDriftItems)
 }

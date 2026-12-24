@@ -43,13 +43,13 @@ func TestReadDriveStatusSnapshot_AWriteBetweenItsReadsIsNotSeenHalf(t *testing.T
 	require.NoError(t, err)
 	t.Cleanup(func() { assert.NoError(t, inspector.Close()) })
 
-	snapshot, err := inspector.ReadDriveStatusSnapshot(t.Context())
+	snapshot, err := inspector.ReadDriveStatusSnapshot(t.Context(), syncdomain.ContentFilterConfig{})
 	require.NoError(t, err)
 	require.NoError(t, writeErr)
 	assert.Empty(t, snapshot.ObservationIssues, "committed after the snapshot began")
 	assert.Empty(t, snapshot.RetryingWork, "the retry row committed with the issue is not seen without it")
 
-	snapshot, err = inspector.ReadDriveStatusSnapshot(t.Context())
+	snapshot, err = inspector.ReadDriveStatusSnapshot(t.Context(), syncdomain.ContentFilterConfig{})
 	require.NoError(t, err)
 	assert.Len(t, snapshot.ObservationIssues, 1, "the next snapshot sees both")
 	assert.Len(t, snapshot.RetryingWork, 1)

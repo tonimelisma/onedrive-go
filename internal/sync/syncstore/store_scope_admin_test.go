@@ -106,7 +106,7 @@ func TestReadDriveStatusSnapshot(t *testing.T) {
 	require.NoError(t, err)
 
 	dbPath := syncStorePathForStoreScopeTest(t, store)
-	snapshot, err := ReadDriveStatusSnapshot(t.Context(), dbPath, syncfixture.TestLogger(t))
+	snapshot, err := ReadDriveStatusSnapshot(t.Context(), dbPath, syncfixture.TestLogger(t), syncdomain.ContentFilterConfig{})
 	require.NoError(t, err)
 	assert.Equal(t, 1, snapshot.BaselineFileCount)
 	require.Len(t, snapshot.ObservationIssues, 1)
@@ -167,7 +167,7 @@ func TestReadDriveStatusSnapshot_RemoteDriftUsesPlannerContentTest(t *testing.T)
 			('item-changed', 'changed.txt', 'file', 'def', 3, 1700000000)`)
 	require.NoError(t, err)
 
-	snapshot, err := ReadDriveStatusSnapshot(t.Context(), syncStorePathForStoreScopeTest(t, store), syncfixture.TestLogger(t))
+	snapshot, err := ReadDriveStatusSnapshot(t.Context(), syncStorePathForStoreScopeTest(t, store), syncfixture.TestLogger(t), syncdomain.ContentFilterConfig{})
 	require.NoError(t, err)
 	// Only changed.txt differs: the folder's mtime, same.txt's mtime and the
 	// hash OneDrive no longer gives for lost-hash.txt are not changes when the

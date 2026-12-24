@@ -30,11 +30,11 @@ func TestReadDriveStatusSnapshot_RemoteDriftCountsOnlyTheSyncScope(t *testing.T)
 	require.NoError(t, err)
 	dbPath := syncStorePathForStoreScopeTest(t, store)
 
-	whole, err := ReadDriveStatusSnapshot(t.Context(), dbPath, syncfixture.TestLogger(t))
+	whole, err := ReadDriveStatusSnapshot(t.Context(), dbPath, syncfixture.TestLogger(t), syncdomain.ContentFilterConfig{})
 	require.NoError(t, err)
 	assert.Equal(t, 4, whole.RemoteDriftItems, "without a filter every new item is pending")
 
-	scoped, err := ReadDriveStatusSnapshotWithFilter(t.Context(), dbPath, syncfixture.TestLogger(t), syncdomain.ContentFilterConfig{IncludedDirs: []string{"faults"}})
+	scoped, err := ReadDriveStatusSnapshot(t.Context(), dbPath, syncfixture.TestLogger(t), syncdomain.ContentFilterConfig{IncludedDirs: []string{"faults"}})
 	require.NoError(t, err)
 	assert.Equal(t, 2, scoped.RemoteDriftItems, "only the included folder and its file count")
 }
