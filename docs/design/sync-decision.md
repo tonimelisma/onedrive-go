@@ -120,6 +120,10 @@ out.
    `TestDecide_ADeleteFromBeforeTheStoreIsNoDelete`). So what the user deletes
    on OneDrive between a first run over files both sides had and the second run
    comes back once.
+   The same holds in any store for an item nothing was agreed on yet, as two new
+   files of equal content whose names are spelled differently: only a listing
+   says that OneDrive ever had it, and that one may have been old
+   (`TestDecide_AFileOnlyAListingShowedDeletesNothing`).
 5. **A temporary name is one that sync wrote down** (`Held.Aside`, a begun
    `SetAside`), and never a place. The name itself proves nothing: a file of the
    user's named like one is an ordinary file. After a lost store, so is one that

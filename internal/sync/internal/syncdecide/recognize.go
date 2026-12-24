@@ -505,7 +505,7 @@ func (r *reading) takeInAbsence(x *row) {
 		held.Missed, held.Hidden, x.frozen = true, held.Hidden || r.HidesMore, true
 
 		return
-	case r.mayBeFromBefore(x):
+	case r.mayBeFromBefore(x, held):
 		*held, x.Agreed = Held{}, nil
 	default:
 		held.Presence, held.Missed, held.Hidden = Gone, false, false
@@ -520,9 +520,9 @@ func (r *reading) mayBeHidden(held *Held) bool {
 }
 
 // mayBeFromBefore reports whether OneDrive may have lost x before remembering
-// began: only a listing says that it had it, and that one may have been late.
-func (r *reading) mayBeFromBefore(x *row) bool {
-	return r.side == OneDrive && r.known.New && x.Sides[OneDrive].Wrote == 0 && x.Sides[Here].Wrote == 0
+// began or x was agreed on: only a listing says that it had it, and may be old.
+func (r *reading) mayBeFromBefore(x *row, held *Held) bool {
+	return r.side == OneDrive && (r.known.New || x.Agreed == nil) && held.Presence == Has && max(held.Wrote, x.Sides[Here].Wrote) == 0
 }
 
 // unseen reports whether the folder the side last held the item in, or one

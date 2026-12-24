@@ -72,3 +72,28 @@ func TestDecide_ARebuiltStoreDeletesAfterItsFirstLook(t *testing.T) {
 		p.requireEnd("d/b", "d/b>d/b")
 	}
 }
+
+// Validates: R-2.4.12
+//
+// The listing is behind: it still shows a file the user removed on OneDrive,
+// with the content and, but for its spelling, the name of a new one here. The
+// two were never brought together, so the next listing, without it, is no
+// delete of the one here.
+func TestDecide_AFileOnlyAListingShowedDeletesNothing(t *testing.T) {
+	t.Parallel()
+
+	for seed := range int64(caseSeeds) {
+		p := newPlay(t, seed, "x")
+		p.settle()
+		p.step("onedrive: put A =v")
+		old := p.w.sides[OneDrive].list()
+		p.step("onedrive: rm A")
+		p.step("here: put a =v")
+		p.sync.serve = &old
+		p.sync.refuses = func(*Step) bool { return true } // the new spelling does not arrive
+		p.syncOnce()
+		p.sync.refuses = func(*Step) bool { return false }
+		p.settle()
+		p.requireEnd("a=v x", "")
+	}
+}

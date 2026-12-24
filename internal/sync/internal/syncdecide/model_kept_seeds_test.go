@@ -71,3 +71,13 @@ func TestModel_Seeds3002009And7002615_AFolderSetAsideStillGivesWay(t *testing.T)
 	playSeed(t, "both sides", 3002009)
 	playSeed(t, "no birth times", 7002615)
 }
+
+// Validates: R-2.4.12
+//
+// An old listing shows a file the user had removed on OneDrive, equal to a new
+// one here whose name is spelled otherwise.
+func TestModel_Seed9006052_AFileNothingWasAgreedOnIsNotDeleted(t *testing.T) {
+	t.Parallel()
+
+	playSeed(t, "everything", 9006052)
+}
