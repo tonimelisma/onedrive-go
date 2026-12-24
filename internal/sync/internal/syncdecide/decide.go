@@ -321,7 +321,10 @@ func (d *decider) isOpen(x *row) bool {
 
 // folders are the folders the item names.
 func (x *row) folders() []Key {
-	keys := []Key{x.want.Place.Parent}
+	var keys []Key
+	if x.want.Place.Name != "" {
+		keys = append(keys, x.want.Place.Parent)
+	}
 	if x.Agreed != nil {
 		keys = append(keys, x.Agreed.Place.Parent)
 	}

@@ -144,3 +144,16 @@ func TestDecide_ASideWithSettledItemsLeftOutIsNotEmpty(t *testing.T) {
 	require.NoError(t, err)
 	require.Empty(t, deleted.Held)
 }
+
+// Validates: R-6.2.5
+//
+// What is on neither side has no name, so nothing left out can matter to it.
+func TestDecide_WhatIsNowhereNeedsNoSurroundings(t *testing.T) {
+	t.Parallel()
+
+	known := Known{NextKey: 2, SettledIn: map[Key]int{Root: 3}, Settled: 3}
+	known.Items = []Item{{Key: 1, Type: syncdomain.ItemTypeFolder, Sides: [sides]Held{Here: {Wrote: 5}}}}
+	d, err := decideOn(t, known, &Look{Here: {Began: 9}, OneDrive: {Began: 9}}, &Policy{Now: modelNow()})
+	require.NoError(t, err)
+	require.Equal(t, []Key{1}, d.Removed)
+}
