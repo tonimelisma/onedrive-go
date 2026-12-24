@@ -644,7 +644,11 @@ every way a row is written and every way it ends. A removed shared folder's
 store is the one that is deleted with rows left in it: `ReadUnfinishedCreates`
 names the empty files they stand for first, and leaves out a file that was
 empty here too, whose empty file on OneDrive may be the whole file
-(`TestReadUnfinishedCreates`). The intent is what
+(`TestReadUnfinishedCreates`). A row whose item was only met at the path, not
+named by the create's answer, says so (`item_claimed`,
+`TestReadUnfinishedCreates_LeavesOutAnItemOnlyFoundAtThePath`): sync may
+fill that file, but nothing proves that this client made it, so it is left
+out too and stays with the people who share the folder. The intent is what
 survives a process dying with the creating request in flight (live,
 2026-11-01: OneDrive created the empty
 item two seconds after the kill, so no hook recorded it): an empty file

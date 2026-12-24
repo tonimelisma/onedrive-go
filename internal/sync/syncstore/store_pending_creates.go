@@ -80,8 +80,9 @@ import (
 //     began after the last create attempt at its path ended has been applied
 //     (DropGoneCreateIntentsAt, watchCreateAttempts);
 //   - the end of its store: when a removed shared folder's store is deleted,
-//     the empty files its rows stand for are removed first
-//     (ReadUnfinishedCreates).
+//     the empty files whose item the create's own answer named are removed
+//     first (ReadUnfinishedCreates). A claimed one (item_claimed) was only
+//     met at the path and may be somebody else's, so it stays.
 //
 // The item ID and its emptiness identify the placeholder, not its creation
 // eTag: opening and then canceling an upload session on the empty item moves
@@ -174,12 +175,14 @@ func (s *SyncStore) RecordPendingCreate(ctx context.Context, pending *syncdomain
 	}
 
 	if _, err := s.db.ExecContext(ctx, `INSERT INTO pending_creates
-		(path, item_id, parent_id, intended_at)
-		VALUES (?, ?, ?, ?)
+		(path, item_id, parent_id, intended_at, item_claimed)
+		VALUES (?, ?, ?, ?, ?)
 		ON CONFLICT(path) DO UPDATE SET
+			item_claimed = CASE WHEN pending_creates.item_id = excluded.item_id
+				THEN pending_creates.item_claimed ELSE excluded.item_claimed END,
 			item_id = excluded.item_id, parent_id = excluded.parent_id,
 			intended_at = CASE WHEN pending_creates.intended_at <> 0 THEN pending_creates.intended_at ELSE excluded.intended_at END`,
-		pending.Path, pending.ItemID, pending.ParentID, syncdomain.StoredTimeNano(s.nowFunc()),
+		pending.Path, pending.ItemID, pending.ParentID, syncdomain.StoredTimeNano(s.nowFunc()), pending.Claimed,
 	); err != nil {
 		return fmt.Errorf("syncstore: recording pending create of %s (item %s): %w", pending.Path, pending.ItemID, err)
 	}
@@ -686,24 +689,28 @@ func (s *SyncStore) PendingCreateAt(ctx context.Context, path string) (pending s
 	return scanPendingCreate(s.db.QueryRowContext(ctx, sqlSelectPendingCreate+` WHERE path = ?`, path))
 }
 
-// sqlListUnfinishedCreates are the creates whose file here is not an empty
-// one and whose item on OneDrive may still hold nothing: an item the baseline
-// does not hold with content (a pass that saw the empty item recorded it as
-// synced empty content), or an intent at a path the baseline does not hold
-// (it is no leftover of an empty file that was synced there).
-const sqlListUnfinishedCreates = `SELECT p.path, p.item_id, p.parent_id, p.intended_at
+// sqlListUnfinishedCreates are the creates whose item OneDrive named in its
+// answer, whose file here is not an empty one, and whose item may still hold
+// nothing: the baseline does not hold it with content (a pass that saw the
+// empty item recorded it as synced empty content).
+const sqlListUnfinishedCreates = `SELECT p.path, p.item_id
 	FROM pending_creates p
-	WHERE NOT EXISTS (SELECT 1 FROM local_state l
+	WHERE p.item_id <> '' AND p.item_claimed = 0
+	AND NOT EXISTS (SELECT 1 FROM local_state l
 		WHERE l.path = p.path AND l.item_type = 'file' AND COALESCE(l.size, 0) = 0)
 	AND NOT EXISTS (SELECT 1 FROM baseline b
-		WHERE CASE WHEN p.item_id = '' THEN b.path = p.path
-			ELSE b.item_id = p.item_id AND b.remote_size IS NOT 0 END)
+		WHERE b.item_id = p.item_id AND b.remote_size IS NOT 0)
 	ORDER BY p.path`
 
 // ReadUnfinishedCreates returns the creates the store at dbPath records whose
-// file on OneDrive can still be the empty item the create made and never
-// filled, read without opening the store for writing. A create whose file
-// here was empty as last scanned is left out: its empty file on OneDrive may
+// file on OneDrive is this client's own and can still be the empty item the
+// create made and never filled, read without opening the store for writing.
+//
+// A create whose answer was lost is left out, with or without an empty file
+// claimed at its path: anyone the folder is shared with can have made that
+// file, and it can be the whole of theirs. A sync that goes on claims it only
+// to fill it; a delete would be final for everyone. A create whose file here
+// was empty as last scanned is left out too: its empty file on OneDrive may
 // be the whole file. One whose file is gone here is not: the next pass would
 // have deleted it on OneDrive. A store that does not exist has none.
 func ReadUnfinishedCreates(
@@ -729,7 +736,7 @@ func listUnfinishedCreates(ctx context.Context, db *sql.DB) ([]syncdomain.Pendin
 	var creates []syncdomain.PendingCreate
 	for rows.Next() {
 		var create syncdomain.PendingCreate
-		if err := rows.Scan(&create.Path, &create.ItemID, &create.ParentID, &create.IntendedAt); err != nil {
+		if err := rows.Scan(&create.Path, &create.ItemID); err != nil {
 			return nil, fmt.Errorf("syncstore: reading an unfinished create: %w", err)
 		}
 		creates = append(creates, create)
@@ -741,7 +748,7 @@ func listUnfinishedCreates(ctx context.Context, db *sql.DB) ([]syncdomain.Pendin
 	return creates, nil
 }
 
-const sqlSelectPendingCreate = `SELECT item_id, path, parent_id, intended_at
+const sqlSelectPendingCreate = `SELECT item_id, path, parent_id, intended_at, item_claimed
 	FROM pending_creates`
 
 func deletePendingCreateTx(ctx context.Context, tx sqlTxRunner, itemID string) error {
@@ -754,7 +761,7 @@ func deletePendingCreateTx(ctx context.Context, tx sqlTxRunner, itemID string) e
 
 func scanPendingCreate(row *sql.Row) (syncdomain.PendingCreate, bool, error) {
 	var pending syncdomain.PendingCreate
-	err := row.Scan(&pending.ItemID, &pending.Path, &pending.ParentID, &pending.IntendedAt)
+	err := row.Scan(&pending.ItemID, &pending.Path, &pending.ParentID, &pending.IntendedAt, &pending.Claimed)
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
 		return syncdomain.PendingCreate{}, false, nil
@@ -1015,12 +1022,12 @@ func claimIntendedPlaceholderTx(
 		return syncdomain.PendingCreate{}, false, nil
 	}
 	if _, err := tx.ExecContext(ctx,
-		`UPDATE pending_creates SET item_id = ? WHERE path = ? AND item_id = ''`,
+		`UPDATE pending_creates SET item_id = ?, item_claimed = 1 WHERE path = ? AND item_id = ''`,
 		item.ItemID, item.Path); err != nil {
 		return syncdomain.PendingCreate{}, false, fmt.Errorf(
 			"syncstore: claiming placeholder %s for the intent at %s: %w", item.ItemID, item.Path, err)
 	}
-	pending.ItemID = item.ItemID
+	pending.ItemID, pending.Claimed = item.ItemID, true
 
 	return pending, true, nil
 }

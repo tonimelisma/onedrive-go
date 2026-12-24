@@ -13,6 +13,10 @@ type PendingCreate struct {
 	Path       string
 	ParentID   string
 	IntendedAt int64 // when the create was decided, as StoredTimeNano encodes it
+	// Claimed is set when ItemID was not in the create's own answer: that was
+	// lost, and the item is an empty file met at the path, which somebody else
+	// can have made there.
+	Claimed bool
 }
 
 // IntentIsFresh reports whether the intent was recorded within

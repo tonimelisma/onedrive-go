@@ -314,7 +314,9 @@ unfinished uploads left with the people who share the folder
 drive's account to the drive that holds the shared folder: only the child's
 `pending_creates` say whose those files are, and no later pass of the child
 finishes them. A failure there (`remote_file`) keeps the state and is tried
-again; a file this account can no longer reach is no failure. It then purges the child-owned DB, SQLite sidecars and
+again; a file this account can no longer reach is no failure. An empty file
+whose create was never answered is left, since only its name would say that it
+is this client's. It then purges the child-owned DB, SQLite sidecars and
 upload sessions, then acknowledges artifact cleanup to the same
 live parent engine. The parent deletes the cleanup-pending row only after that
 acknowledgement, so cleanup retry is durable and parent-owned. Cleanup

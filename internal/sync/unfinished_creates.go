@@ -7,15 +7,16 @@ import (
 
 	"github.com/tonimelisma/onedrive-go/internal/driveops"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncexec"
-	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncstore"
 )
 
 // RemoveUnfinishedCreates removes from OneDrive the empty files that uploads
 // of the store at dbPath made and never finished, for a store about to be
-// deleted: only its records say that they are this client's own. connect is
-// asked for the session of the store's drive only when there is such a file
-// to look for. The caller holds the store's lock (LockDriveForOfflineChange).
+// deleted: only its records say that they are this client's own. A create
+// whose answer was lost proves nothing, and what it may have left stays
+// (syncstore.ReadUnfinishedCreates). connect is asked for the session of the
+// store's drive only when there is such a file to look for. The caller holds the
+// store's lock (LockDriveForOfflineChange).
 //
 // A store that cannot be read, another version's or a damaged one, names no
 // such file and does not keep itself from being deleted.
@@ -40,5 +41,5 @@ func RemoveUnfinishedCreates(
 		return fmt.Errorf("connect to OneDrive: %w", err)
 	}
 
-	return syncexec.RemoveUnfinishedCreates(ctx, session.Meta, session.DriveID, creates, syncdomain.WallNow(), logger)
+	return syncexec.RemoveUnfinishedCreates(ctx, session.Meta, session.DriveID, creates, logger)
 }
