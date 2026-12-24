@@ -165,8 +165,9 @@ type builtCurrentPlan struct {
 	PendingRemoteObservation *syncobserve.RemoteObservationBatch
 	// Steps carries out a decision by item; nil when the plan is by path.
 	Steps *stepWork
-	// Unread says that OneDrive did not answer about every item (itemLook).
-	Unread bool
+	// Unread and Covered are as in itemLook: a watch looks again by itself, and
+	// a one-shot run makes another pass for what was covered.
+	Unread, Covered bool
 }
 
 type runtimePlan struct {
@@ -316,6 +317,7 @@ func (flow *engineFlow) refreshAndCommitLocalCurrentState(
 	if err != nil {
 		return syncobserve.ScanResult{}, localCurrentRefreshFailure(localCurrentRefreshStepSnapshotCommit, err)
 	}
+	flow.scanRaced, flow.scanJustRaced = localResult.Raced, localResult.Raced
 	flow.deps.logger.Debug("sync folder observed and saved",
 		slog.String("run_id", flow.runID),
 		slog.Int("rows", len(localResult.Rows)),

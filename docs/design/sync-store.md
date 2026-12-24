@@ -1248,6 +1248,7 @@ unchanged.
 | `items` | one row per file or folder under its own number: the agreement, and per side (`l_`, `r_`) presence, place, version, temporary name, facts and begun step |
 | `remote_tree` | what OneDrive was last seen to hold, by OneDrive's ID and parent ID |
 | `remembering` | when the store began: a listing from before is no evidence |
+| `out_of_sight` | what could not be read here at the last look, so that the next one tells what has just gone out of sight |
 | `baseline`, `remote_state` | views over the two above, by path, for what reads the synced state by path |
 
 Every other table is the one of today's schema. A begun step is JSON: nothing
@@ -1268,6 +1269,10 @@ asks for a part of it.
   its items by a minute, so it counts as begun `listingLag` before it was.
   What comes back grows with the changes, not with the drive, except on a
   first sync, where everything is a change.
+- **A disk with another device number** (`renumberDeviceTx`). A scan that finds
+  one device the items do not name, and misses the one they do, changes the
+  number on the items: the sync folder itself has been proven the same
+  (`TestByItem_ANewDeviceNumberDeletesNothing`).
 - **A step** (`store_step.go`). `NoteStep` writes a step down before it runs;
   `CommitStep` records in one transaction what it left, on the item and in
   `remote_tree` or `local_state`, with the delete ledger. A folder delete that

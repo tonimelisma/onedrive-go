@@ -29,13 +29,12 @@ type modelUser struct {
 	moved [sides]map[int]bool
 	// carried are the same moves made by sync, on the one side it got to.
 	carried [sides]map[int]bool
-	// cut are the items a step of which was running when sync died, unseen
-	// those changed where the look then in use could not see, unmatched those
-	// the sides differed on when the store was lost, and unproven those moved
+	// cut are the items a step of which was running when sync died, unmatched
+	// those the sides differed on when the store was lost, and unproven those moved
 	// on a disk that tells no file identities.
-	cut, unseen, unmatched, unproven map[int]bool
-	linked                           map[string]bool // contents that had two names here
-	links                            bool            // makes hard links
+	cut, unmatched, unproven map[int]bool
+	linked                   map[string]bool // contents that had two names here
+	links                    bool            // makes hard links
 	// anew are the items saved here as a new file, which moved as well are
 	// other files to anyone who did not watch.
 	anew map[int]bool
@@ -56,7 +55,7 @@ type removal struct {
 func newModelUser(w *fakeWorld) *modelUser {
 	return &modelUser{
 		moved: [sides]map[int]bool{{}, {}}, carried: [sides]map[int]bool{{}, {}},
-		cut: map[int]bool{}, unseen: map[int]bool{}, unmatched: map[int]bool{}, unproven: map[int]bool{},
+		cut: map[int]bool{}, unmatched: map[int]bool{}, unproven: map[int]bool{},
 		w: w, alive: map[string]bool{}, holders: map[string]map[int]bool{}, common: map[int]string{}, itemOf: map[Key]int{}, linked: map[string]bool{}, anew: map[int]bool{}, emptied: map[string]int{},
 		log: func(string, ...any) {},
 	}
@@ -183,7 +182,6 @@ func (u *modelUser) drop(s *fakeSide, t *thing) {
 	if t.folder || t.content == "" {
 		return
 	}
-	u.noteUnseen(s, t, t.parent)
 	other := u.w.sides[s.side.Other()]
 	for _, twin := range other.things {
 		for up := other.things[twin.parent]; twin.origin == t.origin && up != nil; up = other.things[up.parent] {
@@ -255,8 +253,6 @@ func (u *modelUser) swap(s *fakeSide, things []*thing) {
 	u.partSavedAnew(b)
 	u.noteMove(s, a)
 	u.noteMove(s, b)
-	u.noteUnseen(s, a, b.parent)
-	u.noteUnseen(s, b, a.parent)
 	a.parent, a.name, b.parent, b.name = b.parent, b.name, a.parent, a.name
 }
 
@@ -282,12 +278,11 @@ func (u *modelUser) loseStore() {
 
 // The causes for which something removed may be there at the end.
 const (
-	unseenMove  = "the other side had moved it, which the delete had not seen (ADR 0002)"
-	unseenWork  = "sync had moved it on one side alone when it was removed on the other"
-	cutStep     = "sync died before it recorded what it did to the file"
-	lostStore   = "the store was lost before the change was carried over"
-	noProof     = "it was moved on a disk that tells no file identities"
-	unseenPlace = "it was changed in or into a folder that could not be read"
+	unseenMove = "the other side had moved it, which the delete had not seen (ADR 0002)"
+	unseenWork = "sync had moved it on one side alone when it was removed on the other"
+	cutStep    = "sync died before it recorded what it did to the file"
+	lostStore  = "the store was lost before the change was carried over"
+	noProof    = "it was moved on a disk that tells no file identities"
 )
 
 // seen ends a round. With the sides alike no move is unseen any more, and
@@ -323,20 +318,12 @@ func (u *modelUser) unknowable(item int) string {
 	switch {
 	case u.cut[item]:
 		return cutStep
-	case u.unseen[item]:
-		return unseenPlace
 	case u.unmatched[item]:
 		return lostStore
 	case u.unproven[item]:
 		return noProof
 	default:
 		return ""
-	}
-}
-
-func (u *modelUser) noteUnseen(s *fakeSide, t *thing, folder string) {
-	if s.isDark(t.id) || folder != "" && (s.dark[folder] || s.isDark(folder)) {
-		noteAllIn(u.unseen, s, t)
 	}
 }
 
@@ -365,7 +352,6 @@ func (u *modelUser) change(s *fakeSide, t *thing, folder, name string, k float64
 				u.partSavedAnew(t)
 			}
 			u.noteMove(s, t)
-			u.noteUnseen(s, t, folder)
 			t.parent, t.name = folder, name
 			origin, emptied := u.emptied[folder+"/"+string(nameKeyOf(name))]
 			if emptied && s.side == Here && !t.folder && !u.isOn(OneDrive, t.origin) {
@@ -390,7 +376,7 @@ func (u *modelUser) change(s *fakeSide, t *thing, folder, name string, k float64
 // to it.
 func (u *modelUser) becomes(was, is int) {
 	for _, marked := range []map[int]bool{
-		u.cut, u.unseen, u.unmatched, u.unproven, u.anew,
+		u.cut, u.unmatched, u.unproven, u.anew,
 		u.moved[Here], u.moved[OneDrive], u.carried[Here], u.carried[OneDrive],
 	} {
 		marked[is] = marked[is] || marked[was]

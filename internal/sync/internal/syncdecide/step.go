@@ -71,7 +71,9 @@ func (i Item) After(step *Step, result *Result) Item { //nolint:gocritic // a co
 		held.Version = result.Version
 	case Delete:
 		held = Held{Facts: Facts{ID: step.Before.Facts.ID}, Wrote: result.At}
-		if other := &i.Sides[step.Side.Other()]; other.Presence == Gone {
+		if other := &i.Sides[step.Side.Other()]; other.Presence == Has { // which goes next
+			held.Presence, held.Place = Gone, step.Before.Place
+		} else if other.Presence == Gone {
 			*other = Held{Facts: Facts{ID: other.Facts.ID}, Wrote: other.Wrote}
 		}
 	}

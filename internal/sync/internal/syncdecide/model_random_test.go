@@ -165,11 +165,6 @@ func (r *randomRun) round(last bool) error {
 				r.trace("dark %q", disk.pathOf(id))
 			}
 		}
-		for id, t := range disk.things {
-			if disk.isDark(id) && r.user.moved[Here][t.origin] {
-				r.user.unseen[t.origin] = true
-			}
-		}
 	}
 	r.sync.confirm, r.sync.stale = last, r.stale && noisy
 	r.sync.refuses = func(*Step) bool { return r.refuses && noisy && r.w.rnd.Float64() < pRefuse }

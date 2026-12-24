@@ -906,7 +906,8 @@ production never sets it.
   may have moved. The planner's freshness admission is not asked: the
   operation's own preconditions are.
 - **Another look** (`noteUnread`). When OneDrive did not answer about every
-  item, a watch looks again by itself after a growing delay, since no event need
+  item, or an item went missing in a scan that something changed under
+  (`ScanResult.Raced`), a watch looks again by itself after a growing delay, since no event need
   come, and a one-shot run reports work left for the next sync.
 - **Release** (`releaseRun`). A shared folder's last sync gets no item new to
   its tree (`newToTree`), and takes and puts back an item's whole record
@@ -919,8 +920,8 @@ The scenarios that end or go otherwise than on the planner are listed, each with
 its reason, in `scenariosOtherwiseByItem`
 (`TestByItem_RunOnceScenariosPass`). Those marked open are defects of this path.
 
-All steps that can run are handed to the scheduler at once, which bounds how
-many run, not how many wait.
+A thousand steps at most are with the scheduler at a time (`syncdecide.Work.Ready`),
+folders before what goes into them; each that ends makes room for the next.
 
 ## Watch Mode
 

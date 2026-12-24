@@ -1,10 +1,12 @@
 package syncobserve
 
 import (
+	"fmt"
 	"io/fs"
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 	"github.com/tonimelisma/onedrive-go/internal/synctree"
@@ -47,6 +49,8 @@ type fullScan struct {
 	droppedHashJobs map[string]struct{}
 	droppedTrees    []string
 
+	// folders are the folders read so far, when races are noted.
+	folders []readFolder
 	// dirDevices maps a scanned folder's relative path ("" for the root) to
 	// its device, so a child folder on a different device is a mount point.
 	dirDevices map[string]uint64
@@ -270,4 +274,33 @@ func (x *identityIndex) syncedAs(baseline syncdomain.BaselineView, info fs.FileI
 	}
 
 	return entries
+}
+
+// readFolder is a folder on disk as it was before the scan read it.
+type readFolder struct {
+	path     string
+	modified time.Time
+}
+
+func (s *fullScan) noteFolder(tree *synctree.Root, rel string) error {
+	info, err := tree.Lstat(rel)
+	if err != nil {
+		return fmt.Errorf("%w: reading the sync folder: %w", syncdomain.ErrMountRootUnavailable, err)
+	}
+	s.folders = append(s.folders, readFolder{path: tree.Path(), modified: info.ModTime()})
+
+	return nil
+}
+
+// raced reports whether a folder that was read has changed or gone since.
+func (s *fullScan) raced(tree *synctree.Root) bool {
+	return slices.ContainsFunc(s.folders, func(folder readFolder) bool {
+		rel, err := filepath.Rel(tree.Path(), folder.path)
+		if err != nil {
+			return true
+		}
+		info, err := tree.Stat(rel) // a folder may be a link that is followed
+
+		return err != nil || !info.ModTime().Equal(folder.modified)
+	})
 }

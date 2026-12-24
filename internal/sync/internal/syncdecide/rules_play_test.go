@@ -2,6 +2,7 @@ package syncdecide
 
 import (
 	"cmp"
+	"fmt"
 	"maps"
 	"slices"
 	"strings"
@@ -100,6 +101,26 @@ func ruleCases() []ruleCase {
 		{
 			name: "names: equal new files are one, others are two", start: "",
 			steps: []string{"here: put a =same; put b =L", "onedrive: put a =same; put b =R"}, want: "a=same b=R b.conflict-*=L",
+		},
+		{
+			name: "names: a synced folder with nothing in it gives way", start: "docs/a archive/",
+			steps: []string{"here: mv docs shared", "onedrive: mv archive shared", "onedrive: mv docs/a archive"},
+			want:  "archive=docs/a shared/", same: "docs/a>archive archive/>shared/",
+		},
+		{
+			name: "names: a new folder is the one OneDrive moved there, which is empty here", start: "x/ P/f",
+			steps: []string{"here: mv x x2", "here: mkdir x", "here: mv P/f x/f", "onedrive: rm x", "onedrive: mv P x"},
+			want:  "x/f=P/f x2/", same: "P/>x/ P/f>x/f",
+		},
+		{
+			name: "folders: what was moved to the name of a move taken back goes back too", start: "x/ P/f z",
+			steps: []string{"here: mv x P/x", "here: mv z x", "onedrive: mv P x/P"},
+			want:  "x/P/f=P/f z", same: "z>z P/f>x/P/f",
+		},
+		{
+			name: "matching: a file where OneDrive has one, with that content, is that one", start: "b",
+			steps: []string{"onedrive: put b =edited", "here: mv b mine; put b =edited"},
+			want:  "b=edited mine=b", same: "b>b",
 		},
 		{
 			name: "names: an empty new folder gives way, to either side", start: "d/f e/g",
@@ -228,6 +249,34 @@ func TestRecognize_UnreadIsNotGone(t *testing.T) {
 			p.requireEnd(c.want, "d/a>"+strings.Fields(c.want)[0][:strings.Index(c.want, "/")]+"/a")
 		})
 	}
+}
+
+// Validates: R-2.4.17
+//
+// What is missing since a folder went out of sight may be in it, and stays
+// until that folder is read, also when another one goes. What the user deletes
+// later was not hidden by it.
+func TestRecognize_WhatWentOutOfSightIsNotGone(t *testing.T) {
+	t.Parallel()
+
+	p := newPlay(t, 1, "a m/b x d/ e/")
+	disk := p.w.sides[Here]
+	p.step("here: mv a d/a; mv m d/m")
+	disk.dark[disk.find("d").id] = true
+	there := p.w.sides[OneDrive].tree()
+	require.Zero(t, p.syncOnce())
+	disk.dark[disk.find("e").id] = true
+	require.Zero(t, p.syncOnce())
+	require.Equal(t, there, p.w.sides[OneDrive].tree())
+	p.step("here: rm x")
+	require.Zero(t, p.syncOnce(), "the first look that misses something waits for the next while any part is unread")
+	p.settle()
+	delete(there, "x")
+	require.Equal(t, there, p.w.sides[OneDrive].tree())
+
+	clear(disk.dark)
+	p.settle()
+	p.requireEnd("d/a=a d/m/b=m/b e/", "a>d/a m>d/m m/b>d/m/b")
 }
 
 // Validates: R-2.12.2
@@ -513,6 +562,46 @@ func TestWork_OneWay(t *testing.T) {
 		p.settle()
 		require.Equal(t, p.w.sides[Here].tree(), p.w.sides[OneDrive].tree())
 	}
+}
+
+// Validates: R-6.1.1
+//
+// A first sync is handed out in parts, a folder before what goes into it.
+func TestWork_ALargeSyncIsHandedOutInParts(t *testing.T) {
+	t.Parallel()
+
+	const files = 3 * maxRunning
+	entries := []Entry{{Ref: "z", Name: "z", Type: syncdomain.ItemTypeFolder, Facts: Facts{ID: "z"}}}
+	for i := range files {
+		id := fmt.Sprint("f", i)
+		entries = append(entries, Entry{
+			Ref: id, Parent: "z", Name: id, Type: syncdomain.ItemTypeFile, Facts: Facts{ID: id, Hash: id, Size: 1},
+		})
+	}
+	seen, _, err := Recognize(Known{}, &Look{OneDrive: {Entries: entries, Began: 1}})
+	require.NoError(t, err)
+	d, err := Decide(seen, &Policy{})
+	require.NoError(t, err)
+	w := OpenWork(d, syncdomain.SyncBidirectional)
+
+	first := w.Ready()
+	require.Len(t, first, 1)
+	require.Equal(t, syncdomain.ItemTypeFolder, first[0].Type)
+	finish := func(s *Step) { w.Done(s, &Result{Facts: s.Source.Facts, Version: s.Version}) }
+	finish(&first[0])
+	steps := w.Ready()
+	require.Len(t, steps, maxRunning)
+	require.Empty(t, w.Ready(), "no more while they run")
+	for done := 0; len(steps) > 0; steps = steps[1:] {
+		finish(&steps[0])
+		done++
+		steps = append(steps, w.Ready()...)
+		require.LessOrEqual(t, len(steps), maxRunning+1)
+		if done == files {
+			require.Empty(t, w.Left())
+		}
+	}
+	require.Empty(t, w.Left())
 }
 
 // A swap made on the side a run does not read stays as it is.

@@ -24,6 +24,9 @@ type LookOptions struct {
 	Answers map[syncdecide.Read]*syncdecide.Entry
 	// Filter says which paths sync looks at.
 	Filter syncdomain.ContentFilter
+	// Raced says that something changed during the last full scan here, and
+	// JustRaced that no decision was saved since.
+	Raced, JustRaced bool
 	// Protected are the folders another engine syncs.
 	Protected []string
 }
@@ -147,10 +150,17 @@ func (l *lookReader) read(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	if err := l.readEntries(ctx, `IN (SELECT path FROM settled JOIN around USING (key) WHERE key <> 0)`,
-		`IN (SELECT rid FROM settled JOIN around USING (key) WHERE key <> 0)`); err != nil {
+	err = l.readEntries(ctx, `IN (SELECT path FROM settled JOIN around USING (key) WHERE key <> 0)`,
+		`IN (SELECT rid FROM settled JOIN around USING (key) WHERE key <> 0)`)
+	if err != nil {
 		return err
 	}
+	here := &l.look[syncdecide.Here]
+	hidden, newly, err := outOfSightTx(ctx, l.tx)
+	if err != nil {
+		return err
+	}
+	here.Hides, here.HidesMore = l.options.Raced || len(hidden) > 0, l.options.JustRaced || newly
 	l.known.Items = slices.Concat(unsettled, near)
 	for i := range l.known.Items {
 		l.byKey[l.known.Items[i].Key] = &l.known.Items[i]

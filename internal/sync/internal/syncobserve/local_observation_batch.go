@@ -27,6 +27,8 @@ type LocalObservation struct {
 	// set, the empty one included) and the mount points it crossed.
 	Findings      []syncdomain.SkippedItem
 	CrossedMounts []string
+	// Raced is the scan's (ScanResult.Raced).
+	Raced bool
 
 	// RecoveryReason is why local truth is suspect.
 	RecoveryReason string

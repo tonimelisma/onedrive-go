@@ -82,6 +82,9 @@ func (b *Begun) moves() bool { return b != nil && (b.Kind == Move || b.Kind == S
 // Held is what one side last held of an item.
 type Held struct {
 	Presence Presence
+	// Missed says that a look missed the item while a part of the side was out
+	// of sight, and Hidden that this part had just gone: the item may be there.
+	Missed, Hidden bool
 	// Place is where the side has the item, had it when it is gone, or was
 	// told to have it when its file there became another item's.
 	Place   Place
@@ -151,10 +154,6 @@ func (i *Item) agree() {
 	if here.Version == there.Version {
 		next.Version = there.Version
 	}
-	i.setAgreed(next)
-}
-
-func (i *Item) setAgreed(next Agreement) {
 	i.Agreed = &next
 }
 

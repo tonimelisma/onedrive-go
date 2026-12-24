@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	slashpath "path"
+	"slices"
 
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
 	"github.com/tonimelisma/onedrive-go/internal/graph"
@@ -21,8 +22,11 @@ import (
 type itemLook struct {
 	// unread says that OneDrive did not answer about every item.
 	unread bool
-	known  syncdecide.Known
-	look   *syncdecide.Look
+	// covered says that OneDrive has an item of this drive's own where a
+	// folder of another engine is here.
+	covered bool
+	known   syncdecide.Known
+	look    *syncdecide.Look
 }
 
 // readItemLook reads the look at both sides from store, and from OneDrive
@@ -35,6 +39,7 @@ func (flow *engineFlow) readItemLook(ctx context.Context, store *syncstore.SyncS
 	options := &syncstore.LookOptions{
 		Began: flow.remoteBegan, Answers: map[syncdecide.Read]*syncdecide.Entry{},
 		Filter: syncdomain.NewContentFilter(flow.cfg.contentFilter), Protected: protected,
+		Raced: flow.scanRaced, JustRaced: flow.scanJustRaced,
 	}
 	reader := directReader{source: flow.remote, rootID: flow.cfg.remoteRootItemID}
 	unread := false
@@ -53,7 +58,7 @@ func (flow *engineFlow) readItemLook(ctx context.Context, store *syncstore.SyncS
 				err = store.SaveAnswers(ctx, flow.cfg.driveID, learned)
 			}
 
-			return &itemLook{known: known, look: look, unread: unread}, err
+			return &itemLook{known: known, look: look, unread: unread, covered: covers(protected, look)}, err
 		}
 		for _, read := range reads {
 			if unread { // OneDrive has just failed to answer
@@ -76,6 +81,28 @@ func (flow *engineFlow) readItemLook(ctx context.Context, store *syncstore.SyncS
 		}
 		flow.deps.logger.Debug("read items the listing left open directly", slog.Int("reads", len(reads)))
 	}
+}
+
+// covers reports whether OneDrive's listing has an item at one of the paths.
+// It is left alone there, and cannot come here before the folder is moved.
+func covers(paths []string, look *syncdecide.Look) bool {
+	if len(paths) == 0 {
+		return false
+	}
+	entries := look[syncdecide.OneDrive].Entries
+	byRef := make(map[string]*syncdecide.Entry, len(entries))
+	for i := range entries {
+		byRef[entries[i].Ref] = &entries[i]
+	}
+
+	return slices.ContainsFunc(entries, func(e syncdecide.Entry) bool {
+		path := e.Name
+		for up, n := byRef[e.Parent], 0; up != nil && n < maxPathFolders; up, n = byRef[up.Parent], n+1 {
+			path = slashpath.Join(up.Name, path)
+		}
+
+		return e.LeftAlone && e.Facts.ID != "" && slices.Contains(paths, namekey.StoredPath(path))
+	})
 }
 
 // notRead stands for what a direct read could not tell: something is, or was,
@@ -230,6 +257,7 @@ func (flow *engineFlow) buildPlanByItem(
 		if err = flow.deps.store.SaveDecision(ctx, decision); err != nil {
 			return nil, fmt.Errorf("sync: saving a decision: %w", err)
 		}
+		flow.scanJustRaced = false
 		if len(approved) > 0 {
 			if err = flow.deps.store.ClearDeleteLedger(ctx, heldDeleteSides(approved)); err != nil {
 				return nil, fmt.Errorf("sync: clearing the confirmed sides of the delete ledger: %w", err)
@@ -245,7 +273,8 @@ func (flow *engineFlow) buildPlanByItem(
 	if plan.DeferredByMode, err = flow.forecastDeferred(observation.items, policy, mode); err != nil {
 		return nil, err
 	}
-	if observation.items.unread {
+	if observation.items.unread || observation.items.covered ||
+		flow.anyMayBeFound(observation.items.known.Items, decision.Items) {
 		plan.FollowUp.Dropped, plan.FollowUp.Unfinished = 1, 1
 	}
 	logDeleteSafetyHold(flow.deps.logger, plan.HeldDeletes)
@@ -274,8 +303,17 @@ func (flow *engineFlow) buildPlanByItem(
 
 	return &builtCurrentPlan{
 		Plan: plan, Report: report, PendingRemoteObservation: observation.pendingRemoteObservation,
-		Steps: newStepWork(syncdecide.OpenWork(decision, mode), flow, leftOut), Unread: observation.items.unread,
+		Steps:  newStepWork(syncdecide.OpenWork(decision, mode), flow, leftOut),
+		Unread: plan.FollowUp.Unfinished > 0, Covered: observation.items.covered,
 	}, nil
+}
+
+// anyMayBeFound reports whether the next look says what became of an item this
+// one missed. What is in a folder that cannot be read waits for the folder.
+func (flow *engineFlow) anyMayBeFound(lists ...[]syncdecide.Item) bool {
+	return slices.ContainsFunc(slices.Concat(lists...), func(x syncdecide.Item) bool {
+		return x.Sides[syncdecide.Here].Missed && (!x.Sides[syncdecide.Here].Hidden || flow.scanRaced)
+	})
 }
 
 func countActions(actions []syncdomain.Action) map[syncdomain.ActionType]int {

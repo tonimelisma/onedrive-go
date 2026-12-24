@@ -64,17 +64,30 @@ out.
 1. **Begun steps first.** If the side shows what the step was making, sync made
    it. Anything else there is the user's.
 2. **OneDrive's items by ID.** Local ones by file identity, the most likely
-   pair first: at the name it had, where sync was moving it, where OneDrive has
-   it, elsewhere. From the third on, the identity must be proven (R-2.17.1): a birth time both know, or else equal
-   size and hash, or size and time where a hash is missing. Then by name. On a
-   disk without file identities, one missing file and one new file with its
-   content are one item. An identity at two names stays with the name it had
+   pair first: at the name it had, where sync was moving it, elsewhere. Elsewhere
+   the identity must be proven (R-2.17.1): a birth time both know, or else equal
+   size and hash, or size and time where a hash is missing. Before that, a file
+   where OneDrive has one, with that content, is that one, whoever wrote it.
+   Then by name. On a disk without file identities, one missing file and one new
+   file with its content are one item. An identity at two names stays with the name it had
    (R-2.17.8). Another file or folder put at the name of an item after a look
    had seen that item deleted on OneDrive is new: it is newer than the delete.
 3. **Not seen is not gone.** Where a side could not be read, or has something
    sync leaves alone, it keeps its old facts. No step touches the item or what
    is in it, and it still has its name. The other side is recorded as seen. An
    item left alone on both sides is forgotten and nothing is deleted.
+   While any part of the side could not be read (`Listing.Hides`), an item that
+   goes missing is only `Missed` in that look, neither there nor gone. If that
+   part had just gone out of sight, or a folder changed while it was read
+   (`Listing.HidesMore`), the item may have been moved there, and is `Hidden`
+   until it is found or a look sees everything. Otherwise the next look takes it
+   for deleted, so that one folder that stays unreadable does not keep every
+   delete back (`TestRecognize_WhatWentOutOfSightIsNotGone`). Hence what the
+   user moves into a folder that was unreadable already goes to OneDrive's
+   recycle bin one look later, and stays here. A file moved into an ignored
+   folder is not out of sight: it has left what is synced, so OneDrive's copy
+   goes to the recycle bin and the file stays here
+   (`TestByItem_WhatMovedIntoAnIgnoredFolderStaysHere`).
 4. **An old answer does not count.** A listing is asked about where it is no
    evidence: an item it lacks, one it shows otherwise than sync left it since the
    listing began, one with a begun step, two items at one name, where OneDrive
@@ -107,11 +120,12 @@ out.
 4. **Folders** live while something in them lives. A folder that is kept only
    for that does not bring the rest back.
 5. **Folders inside each other.** One of them goes back to where OneDrive has
-   it.
-6. **Two items at one name.** Known only on OneDrive and only here, and both
-   folders or equal files: one item. A folder one side made and put nothing in
-   gives way to another folder. Otherwise the one that has the name on OneDrive
-   keeps it and the other gets a conflict name (R-2.3.1).
+   it, and with it whatever was moved here to the name it had left.
+6. **Two items at one name.** One on OneDrive and one known only here, both
+   folders or equal files, are one item, unless this side has the first
+   elsewhere with something in it (R-2.17.13). A folder with nothing in it gives
+   way to another folder. Otherwise the one that has the name on OneDrive keeps
+   it and the other gets a conflict name (R-2.3.1).
 7. **Hold.** Deletes wait for the user when a side shows nothing at all, when
    there are too many (R-6.2.5), or when a mount point is missing. Meanwhile no
    folder gives way, and nothing is made on the side that shows nothing.
@@ -130,7 +144,12 @@ write or delete. It waits for one other item and side:
 3. a make for the other side to have the item at its final place;
 4. a file's delete for every file with the same content that is still to be made
    or written there (R-2.17.11);
-5. a folder's delete for everything in it.
+5. a folder's delete for everything in it;
+6. the delete on OneDrive of what both sides have, a folder that gave way, for
+   the one here.
+
+`Ready` hands out a bounded number of steps at a time, folders before what goes
+into them, so that a first sync does not hold an action for every file.
 
 When nothing runs and a ring of items wait for each other, one that has a name
 another wants is set aside under a temporary name. Whatever cannot run says why
@@ -172,7 +191,6 @@ when:
 - the other side had moved it, unseen by the delete (ADR 0002);
 - sync had moved it on one side and had not got to the other;
 - sync died before it recorded what it had done;
-- it was changed in, or moved into, a folder that could not be read;
 - the store was lost before the change was carried over;
 - it was moved on a disk that tells no file identities.
 

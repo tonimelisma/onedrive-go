@@ -210,10 +210,13 @@ func replaceLocalTruthTx(
 	if change.cachedHashesDropped, err = pruneLocalHashCacheTx(ctx, tx); err != nil {
 		return err
 	}
-	if !byItem { // a look takes the identity in with the rest
-		if change.identitiesBackfilled, err = backfillBaselineIdentityTx(ctx, tx); err != nil {
-			return err
-		}
+	if byItem { // a look takes the identity in with the rest
+		err = renumberDeviceTx(ctx, tx)
+	} else {
+		change.identitiesBackfilled, err = backfillBaselineIdentityTx(ctx, tx)
+	}
+	if err != nil {
+		return err
 	}
 	change.truthRestored, err = markLocalTruthCompleteTx(ctx, tx)
 

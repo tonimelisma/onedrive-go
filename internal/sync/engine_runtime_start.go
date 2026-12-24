@@ -25,7 +25,7 @@ func (flow *engineFlow) startRuntimeStage(
 	flow.initializeRuntimeState(runtime)
 	flow.sched.NewGraph()
 	flow.pruneSupersedeStreaks(plan)
-	flow.signals.noteUnread(runtime.Unread)
+	flow.signals.noteUnread(runtime.Unread || runtime.Covered)
 
 	if len(plan.Actions) == 0 {
 		return nil, false, nil

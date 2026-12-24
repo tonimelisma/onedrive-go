@@ -16,14 +16,10 @@ func contentChanged(side Side, was, is *Facts) bool {
 	switch {
 	case sameKnownContent(was, is):
 		return false
-	case was.Hash != "" && is.Hash != "":
-		return true
-	case !was.SizeUnknown && !is.SizeUnknown && was.Size != is.Size:
-		return true
-	case side == Here && isAnotherEntry(was, is):
+	case was.Hash != "" && is.Hash != "", !was.SizeUnknown && !is.SizeUnknown && was.Size != is.Size:
 		return true
 	case side == Here:
-		return was.Hash != is.Hash || was.ModTime != is.ModTime
+		return isAnotherEntry(was, is) || was.Hash != is.Hash || was.ModTime != is.ModTime
 	default: // a tag that changes at least as often as the content
 		return was.ETag != is.ETag
 	}
@@ -35,10 +31,10 @@ func contentChanged(side Side, was, is *Facts) bool {
 // contradicts what is known of an item so, or lacks one, which may only be
 // late, the item is read before that counts, and so are two items at one
 // name, where OneDrive holds one. For a deleted folder its top alone is read.
-func (r *reading) believe(listing *Listing) []Read {
+func (r *reading) believe() []Read {
 	need := map[Read]bool{}
 	ask := func(read Read) bool {
-		_, answered := listing.Answers[read]
+		_, answered := r.Answers[read]
 		if !answered {
 			need[read] = true
 		}
@@ -49,7 +45,7 @@ func (r *reading) believe(listing *Listing) []Read {
 	for _, x := range r.rows {
 		r.doubt(x, open, ask)
 	}
-	if r.began < r.since {
+	if r.began < r.known.Since {
 		for ref := range r.byRef {
 			ask(Read{Ref: ref})
 		}
@@ -111,9 +107,11 @@ func (r *reading) doubt(x *row, open map[*row]bool, ask func(Read) bool) bool {
 	}
 	open[x] = false
 	held := &x.Sides[OneDrive]
-	if up := r.by[held.Place.Parent]; up != nil && r.doubt(up, open, ask) {
+	up := r.by[held.Place.Parent]
+	wentWithIt := up != nil && up.Sides[OneDrive].Presence == Has && r.byRef[up.Sides[OneDrive].Facts.ID] == nil
+	if up != nil && r.doubt(up, open, ask) {
 		open[x] = true
-	} else if read, isDoubtful := r.question(held); isDoubtful {
+	} else if read, isDoubtful := r.question(held); isDoubtful && !wentWithIt {
 		open[x] = ask(read)
 	}
 
@@ -138,9 +136,7 @@ func (r *reading) question(held *Held) (Read, bool) {
 	case n != nil:
 		return Read{Ref: id}, begun || held.Wrote != 0 && held.Wrote >= r.began && !r.isAsWritten(held, n)
 	default:
-		lost := held.Presence == Has && (b == nil || b.Kind != Delete) && !r.isAbsent(held.Place.Parent)
-
-		return Read{Ref: id}, begun || lost
+		return Read{Ref: id}, begun || held.Presence == Has && (b == nil || b.Kind != Delete)
 	}
 }
 
@@ -160,12 +156,6 @@ func (r *reading) refOf(key Key) (string, bool) {
 	}
 
 	return "", key == Root
-}
-
-func (r *reading) isAbsent(folder Key) bool {
-	x := r.by[folder]
-
-	return x != nil && x.Sides[OneDrive].Presence == Has && r.byRef[x.Sides[OneDrive].Facts.ID] == nil
 }
 
 // askForFolders reads the entries whose folder the listing lacks (R-2.4.20),

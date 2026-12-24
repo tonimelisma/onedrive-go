@@ -30,6 +30,9 @@ type Listing struct {
 	// Began is when the reading began.
 	Began   int64
 	Entries []Entry
+	// Hides says that a part of the side could not be read, or changed while
+	// it was, and HidesMore that this was not so at the last look.
+	Hides, HidesMore bool
 	// Answers are the direct reads Recognize asked for, nil where nothing was
 	// (Now).
 	Answers map[Read]*Entry
@@ -87,9 +90,9 @@ type row struct {
 
 // Seen is what the sides hold, by item.
 type Seen struct {
-	rows []*row
-	by   map[Key]*row
-	next Key
+	known Known
+	rows  []*row
+	by    map[Key]*row
 	// taken are the names that hold something sync leaves alone and knows no
 	// item for, and littered the folders with such a thing in them.
 	taken    [sides]map[slot]bool
@@ -97,12 +100,9 @@ type Seen struct {
 	// empty says that a side showed nothing at all, and vanished that deletes
 	// are held because of it.
 	empty, vanished [sides]bool
-	// began is when OneDrive's listing began, and since is as in Known.
-	began, since int64
-	// settled and settledIn count what was left out, as in Known.
-	settled   int
-	settledIn map[Key]int
-	notes     []Note
+	// began is when OneDrive's listing began.
+	began int64
+	notes []Note
 	// approved are the deletes the user confirmed (Policy).
 	approved map[ItemSide]bool
 }
@@ -117,8 +117,8 @@ func (s *Seen) note(key Key, rule string) { s.notes = append(s.notes, Note{Item:
 
 func (s *Seen) add(item *Item) *row {
 	r := &row{Item: *item}
-	r.Key = s.next
-	s.next++
+	r.Key = s.known.NextKey
+	s.known.NextKey++
 	s.rows = append(s.rows, r)
 	s.by[r.Key] = r
 
@@ -162,6 +162,7 @@ func (n *node) place() (Place, bool) {
 // reading matches one side's listing with the items.
 type reading struct {
 	*Seen
+	*Listing
 
 	side  Side
 	nodes []*node // folders above files, parents above children
@@ -180,10 +181,10 @@ type reading struct {
 // them and nothing else; the caller answers them all in the look and asks
 // again. known is not changed.
 func Recognize(known Known, look *Look) (*Seen, []Read, error) {
+	known.NextKey = max(known.NextKey, Root+1)
 	s := &Seen{
+		known: known, began: look[OneDrive].Began,
 		rows: make([]*row, len(known.Items)), by: make(map[Key]*row, len(known.Items)),
-		next: max(known.NextKey, Root+1), began: look[OneDrive].Began, since: known.Since,
-		settled: known.Settled, settledIn: known.SettledIn,
 	}
 	rows := make([]row, len(known.Items))
 	for i := range known.Items {
@@ -196,7 +197,7 @@ func Recognize(known Known, look *Look) (*Seen, []Read, error) {
 		return nil, nil, err
 	}
 	there := newReading(s, OneDrive, &look[OneDrive])
-	if reads := there.believe(&look[OneDrive]); len(reads) > 0 {
+	if reads := there.believe(); len(reads) > 0 {
 		return nil, reads, nil
 	}
 	// OneDrive first: of two names here of one file, the one OneDrive has the
@@ -215,7 +216,7 @@ func Recognize(known Known, look *Look) (*Seen, []Read, error) {
 
 func newReading(s *Seen, side Side, listing *Listing) *reading {
 	r := &reading{
-		Seen: s, side: side, nodes: make([]*node, 0, len(listing.Entries)),
+		Seen: s, Listing: listing, side: side, nodes: make([]*node, 0, len(listing.Entries)),
 		byRef: make(map[string]*node, len(listing.Entries)),
 		of:    make(map[Key]*node, len(s.rows)), halfMoved: map[Key]bool{}, raced: map[string]bool{},
 	}
@@ -286,13 +287,19 @@ func (r *reading) match() {
 	at := r.places()
 	for _, n := range folders {
 		r.matchPlace(n, at)
+		r.takeNew(n)
 	}
 	if r.side == Here { // where a file is known only once its folder is
 		r.matchFileIdentity(files)
-		r.matchContent(files)
 	}
 	for _, n := range files {
 		r.matchPlace(n, at)
+	}
+	if r.side == Here {
+		r.matchContent(files)
+	}
+	for _, n := range files {
+		r.takeNew(n)
 	}
 }
 
@@ -341,19 +348,21 @@ func (r *reading) places() map[slot][]*row {
 	return at
 }
 
-// matchPlace gives n the item whose name it has, or makes it a new item.
+// matchPlace gives n the item whose name it has.
 func (r *reading) matchPlace(n *node, at map[slot][]*row) {
-	if n.row != nil {
-		return
-	}
-	place, known := n.place()
-	if !known {
-		return // below something sync leaves alone
-	}
+	place, _ := n.place()
 	for _, x := range at[slotOf(place)] {
-		if r.isItemAt(x, n) && r.pair(x, n) {
-			return
+		if n.row == nil && r.isItemAt(x, n) {
+			r.pair(x, n)
 		}
+	}
+}
+
+// takeNew makes n a new item, unless it is one that is known.
+func (r *reading) takeNew(n *node) {
+	place, known := n.place()
+	if n.row != nil || !known { // below something sync leaves alone
+		return
 	}
 	if n.LeftAlone {
 		r.taken[r.side][slotOf(place)] = true
@@ -384,11 +393,8 @@ func (r *reading) isItemAt(x *row, n *node) bool {
 		return true
 	}
 	if held.Presence == None {
-		if isAnotherEntry(&held.Begun.Facts, &n.Facts) {
-			return false
-		}
-
-		return sameKnownContent(&held.Begun.Facts, &n.Facts) || r.side == OneDrive && isEmpty(&n.Facts)
+		return !isAnotherEntry(&held.Begun.Facts, &n.Facts) &&
+			(sameKnownContent(&held.Begun.Facts, &n.Facts) || r.side == OneDrive && isEmpty(&n.Facts))
 	}
 
 	return r.side == Here || sameKnownContent(&held.Facts, &n.Facts)
@@ -417,11 +423,11 @@ func (r *reading) takeIn() {
 		r.takeInEntry(n.row, n.Entry, place)
 	}
 	for _, x := range r.rows {
-		if r.of[x.Key] == nil {
+		if held := &x.Sides[r.side]; r.of[x.Key] == nil && (held.Presence != None || held.Begun != nil) {
 			r.takeInAbsence(x)
 		}
 	}
-	r.empty[r.side] = r.settled == 0 && !slices.ContainsFunc(r.nodes, r.countsAsThere)
+	r.empty[r.side] = r.known.Settled == 0 && !slices.ContainsFunc(r.nodes, r.countsAsThere)
 }
 
 func (r *reading) takeInEntry(x *row, e *Entry, place Place) {
@@ -434,7 +440,7 @@ func (r *reading) takeInEntry(x *row, e *Entry, place Place) {
 		held.Version = x.nextVersion()
 		held.Facts = e.Facts
 	}
-	held.Presence = Has
+	held.Presence, held.Missed, held.Hidden = Has, false, false
 	if held.Aside != "" && samePlace(Place{Name: held.Aside}, Place{Name: e.Name}) {
 		place.Name = held.Place.Name // a temporary name is never a place
 	} else {
@@ -468,12 +474,12 @@ func (i *Item) settle(side Side, e *Entry) {
 			// has not replaced it.
 			held.Version, held.Facts = NoContent, Facts{ID: e.Facts.ID}
 		}
-		i.setAgreed(Agreement{Place: b.To, Version: held.Version})
+		i.Agreed = &Agreement{Place: b.To, Version: held.Version}
 	case Write:
 		if sameKnownContent(&b.Facts, &e.Facts) || side == Here && sameEntry(&b.Facts, &e.Facts) {
 			held.Version, held.Facts = b.Version, b.Facts
 			if i.Agreed != nil {
-				i.setAgreed(Agreement{Place: i.Agreed.Place, Version: b.Version})
+				i.Agreed = &Agreement{Place: i.Agreed.Place, Version: b.Version}
 			}
 		}
 	case SetAside:
@@ -486,9 +492,6 @@ func (i *Item) settle(side Side, e *Entry) {
 func (r *reading) takeInAbsence(x *row) {
 	held := &x.Sides[r.side]
 	begun := held.Begun
-	if held.Presence == None && begun == nil {
-		return
-	}
 	if unseen, leftAlone := r.unseen(held); unseen {
 		x.frozen = true
 		x.leftAlone[r.side] = leftAlone
@@ -502,10 +505,14 @@ func (r *reading) takeInAbsence(x *row) {
 		if r.side == OneDrive && (x.Sides[Here].Presence == Has || begun.At >= r.began) {
 			return
 		}
-	case begun != nil && begun.Kind == Delete:
+	case begun != nil && begun.Kind == Delete && x.Sides[r.side.Other()].Presence != Has:
 		*held = Held{Facts: Facts{ID: held.Facts.ID}, Wrote: begun.At}
+	case held.Presence == Has && r.Hides && (r.HidesMore || held.Hidden || !held.Missed):
+		held.Missed, held.Hidden, x.frozen = true, held.Hidden || r.HidesMore, true
+
+		return
 	default:
-		held.Presence = Gone
+		held.Presence, held.Missed, held.Hidden = Gone, false, false
 	}
 	held.Begun = nil
 }
@@ -520,15 +527,12 @@ func (r *reading) unseen(held *Held) (unseen, leftAlone bool) {
 	place, _ := held.stood()
 	parent := place.Parent
 	for range r.rows {
-		if parent == Root {
-			return false, false
-		}
 		up := r.by[parent]
-		if up != nil && up.leftAlone[r.side] {
-			return true, true
-		}
-		if r.of[parent] != nil || up == nil {
+		if up == nil || r.of[parent] != nil && !up.leftAlone[r.side] {
 			return false, false
+		}
+		if up.leftAlone[r.side] {
+			return true, true
 		}
 		parent = up.Sides[r.side].Place.Parent
 	}

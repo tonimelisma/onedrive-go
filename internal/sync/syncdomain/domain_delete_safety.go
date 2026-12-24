@@ -44,6 +44,18 @@ const (
 // `sync --confirm-deletes` are not counted: the confirmation reviewed them.
 const DeleteSafetyWindow = 24 * time.Hour
 
+const (
+	deleteLimitMinItems = 50
+	deleteLimitPercent  = 30
+	percent             = 100
+)
+
+// DeleteLimit is the most deletes that run on a side without confirmation in
+// a drive of synced items (R-6.2.5).
+func DeleteLimit(synced int) int {
+	return max(deleteLimitMinItems, (synced*deleteLimitPercent+percent-1)/percent)
+}
+
 // HeldDelete is one delete the hold kept out of the executable plan.
 type HeldDelete struct {
 	Path     string

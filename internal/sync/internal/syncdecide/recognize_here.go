@@ -16,22 +16,25 @@ func inodeOf(f *Facts) (inode synctree.FileIdentity, known bool) {
 	return inode, f.HasIdentity
 }
 
+// pair is an entry here that may be the item.
+type pair struct {
+	x    *row
+	n    *node
+	rank likeness
+}
+
 // matchFileIdentity matches the entries here with the items that have their
 // file identity, the most likely pairs first. An identity seen at two names
 // so stays with the name it had, and the other is a new file (R-2.17.8), or
 // the second name of a file whose move was cut between giving it the new name
-// and taking the old one away (R-2.12.9).
+// and taking the old one away (R-2.12.9). A file that stands where OneDrive has one,
+// with that content, is that one, whoever wrote it.
 func (r *reading) matchFileIdentity(nodes []*node) {
 	items := r.byIdentity()
-	type pair struct {
-		x    *row
-		n    *node
-		rank likeness
-	}
-	pairs := make([]pair, 0, len(nodes))
+	pairs := r.asOnOneDrive(nodes)
 	for _, n := range nodes {
-		at, _ := inodeOf(&n.Facts)
-		for _, x := range items[at] {
+		identity, _ := inodeOf(&n.Facts)
+		for _, x := range items[identity] {
 			held := &x.Sides[Here]
 			if !sameEntry(&held.Facts, &n.Facts) && (held.Begun == nil || !sameEntry(&held.Begun.Facts, &n.Facts)) {
 				continue // the birth times differ
@@ -49,6 +52,25 @@ func (r *reading) matchFileIdentity(nodes []*node) {
 			r.halfMoved[p.x.Key], p.n.row = true, p.x
 		}
 	}
+}
+
+// asOnOneDrive are the files here that stand where OneDrive has one that this
+// side had too, with that content.
+func (r *reading) asOnOneDrive(nodes []*node) (pairs []pair) {
+	at := make(map[slot]*node, len(nodes))
+	for _, n := range nodes {
+		place, _ := n.place()
+		at[slotOf(place)] = n
+	}
+	for _, x := range r.rows {
+		there := &x.Sides[OneDrive]
+		if n := at[slotOf(there.Place)]; n != nil && x.isFile() && x.Sides[Here].Presence == Has && there.Presence == Has &&
+			sameKnownContent(&there.Facts, &n.Facts) {
+			pairs = append(pairs, pair{x: x, n: n, rank: asOnOneDrive})
+		}
+	}
+
+	return pairs
 }
 
 func sameEntry(a, b *Facts) bool {
@@ -83,14 +105,14 @@ const (
 	atItsName     likeness = iota
 	atItsLostName          // the side had lost the item, or was being given it
 	atItsMove              // sync was moving it there
+	asOnOneDrive           // it stands where OneDrive has it, with that content
 	// From here on the identity alone does not prove it (provenBy, R-2.17.1).
-	atOneDrivesPlace
 	elsewhere
 	elsewhereAfterLoss
 )
 
 func (x *row) likeness(n *node) likeness {
-	held, there := &x.Sides[Here], &x.Sides[OneDrive]
+	held := &x.Sides[Here]
 	place, _ := n.place()
 	stood, _ := held.stood()
 	switch b := held.Begun; {
@@ -100,8 +122,6 @@ func (x *row) likeness(n *node) likeness {
 		return atItsLostName
 	case b.moves() && samePlace(b.To, place):
 		return atItsMove
-	case there.Presence == Has && slotOf(there.Place) == slotOf(place):
-		return atOneDrivesPlace
 	case held.Presence == Has:
 		return elsewhere
 	default:
@@ -133,25 +153,16 @@ func (x *row) provenBy(n *node) bool {
 // matchContent matches files on a filesystem without file identities: the one
 // item gone from its name is the one new file with its content.
 func (r *reading) matchContent(nodes []*node) {
-	at := r.places()
-	stands := map[Key]bool{}
 	fresh := map[string][]*node{}
 	for _, n := range nodes {
-		if n.row != nil {
-			continue
-		}
-		place, _ := n.place()
-		own := at[slotOf(place)]
-		if i := slices.IndexFunc(own, func(x *row) bool { return x.isFile() }); i >= 0 {
-			stands[own[i].Key] = true
-		} else if n.Facts.Hash != "" {
+		if n.row == nil && n.Facts.Hash != "" {
 			fresh[n.Facts.Hash] = append(fresh[n.Facts.Hash], n)
 		}
 	}
 	gone := map[string][]*row{}
 	for _, x := range r.rows {
 		held := &x.Sides[Here]
-		if x.isFile() && held.Presence == Has && !held.Facts.HasIdentity && r.of[x.Key] == nil && !stands[x.Key] {
+		if x.isFile() && held.Presence == Has && !held.Facts.HasIdentity && r.of[x.Key] == nil {
 			gone[held.Facts.Hash] = append(gone[held.Facts.Hash], x)
 		}
 	}

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -31,6 +32,9 @@ DROP TABLE remote_state;
 
 -- When the store began to remember: one row.
 CREATE TABLE remembering (since INTEGER NOT NULL);
+
+-- What could not be read here at the last look.
+CREATE TABLE out_of_sight (path TEXT NOT NULL PRIMARY KEY);
 
 CREATE TABLE items (
     key            INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -96,14 +100,16 @@ CREATE VIEW remote_state AS
 `
 
 // itemSideDDL are the columns of one side, l_ here and r_ on OneDrive.
-const itemSideDDL = `l_presence INTEGER NOT NULL DEFAULT 0, l_parent INTEGER NOT NULL DEFAULT 0,
+const itemSideDDL = `l_presence INTEGER NOT NULL DEFAULT 0, l_missed INTEGER NOT NULL DEFAULT 0, l_hidden INTEGER NOT NULL DEFAULT 0,
+    l_parent INTEGER NOT NULL DEFAULT 0,
     l_name TEXT NOT NULL DEFAULT '', l_version INTEGER NOT NULL DEFAULT 0, l_aside TEXT NOT NULL DEFAULT '',
     l_id TEXT NOT NULL DEFAULT '', l_etag TEXT NOT NULL DEFAULT '', l_hash TEXT NOT NULL DEFAULT '',
     l_size INTEGER NOT NULL DEFAULT 0, l_size_unknown INTEGER NOT NULL DEFAULT 0,
     l_mtime INTEGER NOT NULL DEFAULT 0, l_ctime INTEGER NOT NULL DEFAULT 0, l_device INTEGER NOT NULL DEFAULT 0,
     l_inode INTEGER NOT NULL DEFAULT 0, l_birth INTEGER NOT NULL DEFAULT 0, l_has_identity INTEGER NOT NULL DEFAULT 0,
     l_begun TEXT, l_wrote INTEGER NOT NULL DEFAULT 0,
-    r_presence INTEGER NOT NULL DEFAULT 0, r_parent INTEGER NOT NULL DEFAULT 0,
+    r_presence INTEGER NOT NULL DEFAULT 0, r_missed INTEGER NOT NULL DEFAULT 0, r_hidden INTEGER NOT NULL DEFAULT 0,
+    r_parent INTEGER NOT NULL DEFAULT 0,
     r_name TEXT NOT NULL DEFAULT '', r_version INTEGER NOT NULL DEFAULT 0, r_aside TEXT NOT NULL DEFAULT '',
     r_id TEXT NOT NULL DEFAULT '', r_etag TEXT NOT NULL DEFAULT '', r_hash TEXT NOT NULL DEFAULT '',
     r_size INTEGER NOT NULL DEFAULT 0, r_size_unknown INTEGER NOT NULL DEFAULT 0,
@@ -111,7 +117,7 @@ const itemSideDDL = `l_presence INTEGER NOT NULL DEFAULT 0, l_parent INTEGER NOT
     r_inode INTEGER NOT NULL DEFAULT 0, r_birth INTEGER NOT NULL DEFAULT 0, r_has_identity INTEGER NOT NULL DEFAULT 0,
     r_begun TEXT, r_wrote INTEGER NOT NULL DEFAULT 0`
 
-const itemSideColumns = `@presence, @parent, @name, @version, @aside, @id, @etag, @hash, @size, @size_unknown,
+const itemSideColumns = `@presence, @missed, @hidden, @parent, @name, @version, @aside, @id, @etag, @hash, @size, @size_unknown,
 	@mtime, @ctime, @device, @inode, @birth, @has_identity, @begun, @wrote`
 
 // itemColumns are the columns of items in the order itemArgs binds and
@@ -122,7 +128,7 @@ func itemColumns() string {
 }
 
 // itemColumnCount is how many columns itemColumns names.
-const itemColumnCount = 6 + 2*18
+const itemColumnCount = 6 + 2*20
 
 // applyItemSchema makes the schema by item in an empty database, and accepts
 // a database that has it. now is when the store starts to remember.
@@ -172,14 +178,22 @@ func (s *SyncStore) ByItem() bool { return s.hooks.Items }
 // SaveDecision records what a look showed and a decision makes of it, all of
 // it or none.
 func (s *SyncStore) SaveDecision(ctx context.Context, d *syncdecide.Decision) (err error) {
-	if len(d.Items)+len(d.Removed) == 0 {
-		return nil
-	}
 	tx, err := beginPerfTx(ctx, s.db)
 	if err != nil {
 		return fmt.Errorf("syncstore: beginning to save a decision: %w", err)
 	}
 	defer func() { err = finalizeTxRollback(err, tx, "syncstore: rollback a decision") }()
+	hidden, newly, err := outOfSightTx(ctx, tx)
+	if err != nil {
+		return err
+	}
+	if len(d.Items)+len(d.Removed) == 0 && !newly {
+		return nil
+	}
+	err = keepOutOfSightTx(ctx, tx, hidden)
+	if err != nil {
+		return err
+	}
 	for i := range d.Items {
 		err = saveItemTx(ctx, tx, &d.Items[i])
 		if err != nil {
@@ -195,6 +209,69 @@ func (s *SyncStore) SaveDecision(ctx context.Context, d *syncdecide.Decision) (e
 		return fmt.Errorf("syncstore: committing a decision: %w", err)
 	}
 	s.forgetCachedBaseline()
+
+	return nil
+}
+
+// outOfSightTx are the paths here that the last scan could not read, and
+// whether any of them could be read at the last look.
+func outOfSightTx(ctx context.Context, tx sqlTxRunner) (hidden []string, newly bool, err error) {
+	issues, err := queryObservationIssueRowsWithRunner(ctx, tx)
+	if err != nil {
+		return nil, false, err
+	}
+	before, err := collectRows(ctx, tx, `SELECT path FROM out_of_sight`, nil, scanOne[string])
+	if err != nil {
+		return nil, false, err
+	}
+	for i := range issues {
+		if path := issues[i].Path; syncdomain.ObservationIssueBlocksLocalTruth(issues[i].IssueType) {
+			hidden = append(hidden, path)
+			newly = newly || !slices.Contains(before, path)
+		}
+	}
+
+	return hidden, newly, nil
+}
+
+func keepOutOfSightTx(ctx context.Context, tx sqlTxRunner, hidden []string) error {
+	if _, err := tx.ExecContext(ctx, `DELETE FROM out_of_sight`); err != nil {
+		return fmt.Errorf("syncstore: clearing what is out of sight: %w", err)
+	}
+	for _, path := range hidden {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO out_of_sight VALUES (?)`, path); err != nil {
+			return fmt.Errorf("syncstore: noting what is out of sight: %w", err)
+		}
+	}
+
+	return nil
+}
+
+// renumberDeviceTx follows a disk that got another device number: when the one
+// the items name is not here any more and one they do not name is. The folder
+// at the sync path has been proven to be the same (R-6.2.12), and an entry
+// is an item only when its birth time or its content says so too.
+func renumberDeviceTx(ctx context.Context, tx sqlTxRunner) error {
+	known, err := collectRows(ctx, tx, `SELECT DISTINCT l_device FROM items WHERE l_has_identity = 1`, nil, scanOne[int64])
+	if err != nil {
+		return err
+	}
+	found, err := collectRows(ctx, tx, `SELECT DISTINCT local_device FROM local_state WHERE local_has_identity = 1`, nil, scanOne[int64])
+	if err != nil {
+		return err
+	}
+	gone := slices.DeleteFunc(slices.Clone(known), func(device int64) bool { return slices.Contains(found, device) })
+	fresh := slices.DeleteFunc(found, func(device int64) bool { return slices.Contains(known, device) })
+	if len(gone) != 1 || len(fresh) != 1 {
+		return nil
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE items SET l_device = ? WHERE l_device = ?`, fresh[0], gone[0]); err != nil {
+		return fmt.Errorf("syncstore: following a new device number: %w", err)
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE items SET l_begun = json_set(l_begun, '$.Facts.Identity.Device', ?)
+		WHERE json_extract(l_begun, '$.Facts.Identity.Device') = ?`, fresh[0], gone[0]); err != nil {
+		return fmt.Errorf("syncstore: following a new device number in the begun steps: %w", err)
+	}
 
 	return nil
 }
@@ -231,7 +308,8 @@ func itemArgs(item *syncdecide.Item) ([]any, error) {
 			begun = string(text)
 		}
 		f := &held.Facts
-		args = append(args, held.Presence, held.Place.Parent, held.Place.Name, held.Version, held.Aside,
+		args = append(args, held.Presence, boolInt(held.Missed), boolInt(held.Hidden),
+			held.Place.Parent, held.Place.Name, held.Version, held.Aside,
 			f.ID, f.ETag, f.Hash, f.Size, boolInt(f.SizeUnknown), f.ModTime, f.ChangeTime,
 			int64(f.Identity.Device), int64(f.Identity.Inode), f.Identity.BirthTime, boolInt(f.HasIdentity),
 			begun, held.Wrote)
@@ -256,7 +334,7 @@ func scanItem(row interface{ Scan(into ...any) error }) (syncdecide.Item, error)
 	}
 	for i := range item.Sides {
 		held, f := &item.Sides[i], &item.Sides[i].Facts
-		into = append(into, &held.Presence, &held.Place.Parent, &held.Place.Name, &held.Version, &held.Aside,
+		into = append(into, &held.Presence, &held.Missed, &held.Hidden, &held.Place.Parent, &held.Place.Name, &held.Version, &held.Aside,
 			&f.ID, &f.ETag, &f.Hash, &f.Size, &f.SizeUnknown, &f.ModTime, &f.ChangeTime,
 			&device[i], &inode[i], &f.Identity.BirthTime, &f.HasIdentity, &begun[i], &held.Wrote)
 	}

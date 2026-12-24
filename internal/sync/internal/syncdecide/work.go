@@ -57,7 +57,7 @@ type Work struct {
 
 // state is what became of one open item and side.
 type state struct {
-	step   *Step
+	kind   StepKind
 	reason Reason // empty when the step can run
 	on     ItemSide
 	// forName says that it waits for the name the other item stands at.
@@ -153,9 +153,14 @@ func (x *row) standsAt(side Side) []Place {
 	return []Place{held.On()}
 }
 
-// Ready returns the steps that can run and marks them as running; Done takes
-// the result of each. When every item left waits for another and nothing runs,
-// one of a ring of waiting items is put aside.
+// maxRunning bounds the steps handed out at once: more than any run has workers
+// for, and few beside a drive.
+const maxRunning = 1000
+
+// Ready returns steps that can run, a folder before what goes into it, and
+// marks them as running; Done takes the result of each. There are more while
+// it returns any and after each Done. When every item left waits for another
+// and nothing runs, one of a ring of waiting items is put aside.
 func (w *Work) Ready() []Step {
 	steps := w.take()
 	if len(steps) == 0 && w.running == 0 {
@@ -166,24 +171,18 @@ func (w *Work) Ready() []Step {
 	return steps
 }
 
-func (w *Work) take() []Step {
-	slices.SortFunc(w.ready, compareItemSide)
-	var steps []Step
-	for _, at := range w.ready {
-		if s := w.open[at]; s.step != nil && s.reason == "" { // it may have changed since
+func (w *Work) take() (steps []Step) {
+	for ; len(w.ready) > 0 && w.running < maxRunning; w.ready = w.ready[1:] {
+		at := w.ready[0]
+		if s := w.open[at]; s.kind != "" && s.reason == "" { // it may have changed since
+			steps = append(steps, w.step(at, s.kind))
 			s.reason = Running
 			w.open[at] = s
 			w.running++
-			steps = append(steps, *s.step)
 		}
 	}
-	w.ready = nil
 
 	return steps
-}
-
-func compareItemSide(a, b ItemSide) int {
-	return cmp.Or(cmp.Compare(a.Item, b.Item), cmp.Compare(a.Side, b.Side))
 }
 
 // Done records how a step ended. Only what waited for the step is looked at
@@ -240,7 +239,11 @@ func (w *Work) StandsHere(place Place) Key {
 	return Root
 }
 
-func (w *Work) sorted() []ItemSide { return slices.SortedFunc(maps.Keys(w.open), compareItemSide) }
+func (w *Work) sorted() []ItemSide {
+	return slices.SortedFunc(maps.Keys(w.open), func(a, b ItemSide) int {
+		return cmp.Or(cmp.Compare(a.Item, b.Item), cmp.Compare(a.Side, b.Side))
+	})
+}
 
 // weigh works out the step of an item and side and what it waits for.
 func (w *Work) weigh(at ItemSide) {
@@ -265,7 +268,6 @@ func waitFor(x *row, side Side) state {
 }
 
 func (w *Work) next(x *row, side Side) state {
-	at := ItemSide{Item: x.Key, Side: side}
 	var s state
 	switch {
 	case x.held:
@@ -273,7 +275,7 @@ func (w *Work) next(x *row, side Side) state {
 	case !x.lives:
 		s = w.nextDelete(x, side)
 	case x.isPlaced(side):
-		s = w.step(x, side, Write)
+		s = state{kind: Write}
 	default:
 		s = w.nextPlace(x, side)
 	}
@@ -287,7 +289,7 @@ func (w *Work) next(x *row, side Side) state {
 		return state{reason: Vanished}
 	case w.isFrozen(x, side):
 		return state{reason: NotSeen}
-	case w.refused[at] == s.step.Kind:
+	case w.refused[ItemSide{Item: x.Key, Side: side}] == s.kind:
 		return state{reason: Refused}
 	}
 
@@ -295,8 +297,12 @@ func (w *Work) next(x *row, side Side) state {
 }
 
 // nextDelete deletes a folder after everything in it, and a file after every
-// file with the same content that the side has yet to get (R-2.17.11).
+// file with the same content that the side has yet to get (R-2.17.11). What
+// both sides have goes here first: a look in between then finds it deleted here.
 func (w *Work) nextDelete(x *row, side Side) state {
+	if side == OneDrive && x.Sides[Here].Presence == Has {
+		return waitFor(x, Here)
+	}
 	if inside := w.in[side][x.Key]; len(inside) > 0 {
 		return waitFor(w.by[slices.Max(slices.Collect(maps.Keys(inside)))], side)
 	}
@@ -311,7 +317,7 @@ func (w *Work) nextDelete(x *row, side Side) state {
 		}
 	}
 
-	return w.step(x, side, Delete)
+	return state{kind: Delete}
 }
 
 // nextPlace makes x on the side or moves it to its place: once its folder is
@@ -336,13 +342,13 @@ func (w *Work) nextPlace(x *row, side Side) state {
 		return state{reason: NameTaken}
 	}
 	if held.Presence == Has {
-		return w.step(x, side, Move)
+		return state{kind: Move}
 	}
 	if source.Presence == Has && (source.Aside != "" || !samePlace(source.Place, x.want.Place)) {
 		return waitFor(x, side.Other())
 	}
 
-	return w.step(x, side, Make)
+	return state{kind: Make}
 }
 
 // folderBetween is the folder that has to leave x before x can move into its
@@ -361,16 +367,21 @@ func (w *Work) folderBetween(x *row, side Side) *row {
 	return nil
 }
 
-func (w *Work) step(x *row, side Side, kind StepKind) state {
-	step := &Step{
-		Kind: kind, Item: x.Key, Type: x.Type, Side: side,
-		Before: x.Sides[side], Source: x.Sides[side.Other()], To: x.want.Place, Version: x.want.Version,
+// step is the step of the kind for an item and side as they are now.
+func (w *Work) step(at ItemSide, kind StepKind) Step {
+	x := w.by[at.Item]
+	step := Step{
+		Kind: kind, Item: x.Key, Type: x.Type, Side: at.Side,
+		Before: x.Sides[at.Side], Source: x.Sides[at.Side.Other()], To: x.want.Place, Version: x.want.Version,
+	}
+	if kind == SetAside {
+		step.To = w.asidePlace(x, at.Side)
 	}
 	if kind == Delete {
-		step.To, step.Confirmed = x.Sides[side].On(), w.approved[ItemSide{Item: x.Key, Side: side}]
+		step.To, step.Confirmed = step.Before.On(), w.approved[at]
 	}
 
-	return state{step: step}
+	return step
 }
 
 // forbids reports whether a one-way run leaves the side unchanged.
@@ -420,26 +431,25 @@ const asidePrefix = ".swap-"
 
 // putAside opens the step that sets one item of the ring aside.
 func (w *Work) putAside(ring []ItemSide) {
-	var able []ItemSide
-	for _, at := range ring {
+	for _, at := range slices.Backward(ring) {
 		s := w.open[at]
 		if s.forName && !w.forbids(s.on.Side) && !w.isFrozen(w.by[s.on.Item], s.on.Side) && w.refused[s.on] != SetAside {
-			able = append(able, s.on)
+			w.open[s.on] = state{kind: SetAside}
+			w.ready = append(w.ready, s.on)
+
+			return
 		}
 	}
-	if len(able) == 0 {
-		return
-	}
-	at := slices.MinFunc(able, compareItemSide)
-	s := w.step(w.by[at.Item], at.Side, SetAside)
-	stood := s.step.Before.Place
+}
+
+// asidePlace is the first temporary name for x that is free.
+func (w *Work) asidePlace(x *row, side Side) Place {
+	stood := x.Sides[side].Place
 	for n := 1; ; n++ {
 		mark := asidePrefix + strconv.Itoa(n) + "-"
-		s.step.To = Place{Parent: stood.Parent, Name: mark + syncdomain.TruncateUTF8(stood.Name, syncdomain.MaxLocalNameBytes-len(mark))}
-		if spot := slotOf(s.step.To); w.at[at.Side][spot] == nil && !w.taken[at.Side][spot] {
-			break
+		to := Place{Parent: stood.Parent, Name: mark + syncdomain.TruncateUTF8(stood.Name, syncdomain.MaxLocalNameBytes-len(mark))}
+		if at := slotOf(to); w.at[side][at] == nil && !w.taken[side][at] {
+			return to
 		}
 	}
-	w.open[at] = s
-	w.ready = append(w.ready, at)
 }

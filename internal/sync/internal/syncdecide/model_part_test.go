@@ -207,7 +207,8 @@ func (p *part) cut(without omission) (Known, *Look) {
 		}
 	}
 	for side := range p.look {
-		look[side] = Listing{Began: p.look[side].Began, Answers: p.look[side].Answers}
+		look[side] = p.look[side]
+		look[side].Entries = nil
 		parents := map[string]string{}
 		for i := range p.look[side].Entries {
 			parents[p.look[side].Entries[i].Ref] = p.look[side].Entries[i].Parent

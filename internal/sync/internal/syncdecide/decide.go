@@ -42,7 +42,7 @@ type Decision struct {
 // Decide works out where every item belongs. When the result does not hold
 // together it returns an error and nothing may be saved or run.
 func Decide(seen *Seen, policy *Policy) (*Decision, error) {
-	d := &decider{Seen: seen, policy: policy}
+	d := &decider{Seen: seen, Decision: Decision{seen: seen}, policy: policy}
 	for _, x := range slices.Clone(d.rows) {
 		x.agree()
 		d.merge(x)
@@ -62,29 +62,26 @@ func Decide(seen *Seen, policy *Policy) (*Decision, error) {
 	if err := d.check(); err != nil {
 		return nil, err
 	}
-	out := &Decision{Removed: d.removed, NextKey: d.next, Held: d.heldBy, Notes: d.notes, seen: d.Seen}
+	d.NextKey, d.Notes = d.known.NextKey, d.notes
 	for _, x := range d.rows {
 		x.agree()
 		if x.was == nil || !reflect.DeepEqual(*x.was, x.Item) {
-			out.Items = append(out.Items, x.Item)
+			d.Items = append(d.Items, x.Item)
 		}
 	}
 
-	return out, nil
+	return &d.Decision, nil
 }
 
 type decider struct {
 	*Seen
+	Decision
 
-	policy  *Policy
-	heldBy  []HeldDelete
-	removed []Key
+	policy *Policy
 	// names are the living items by the name they belong at.
 	names map[slot]*row
-	// refs are the items that name a folder, once a folder was replaced.
+	// refs are the items that name a folder, once that was asked (naming).
 	refs map[Key][]*row
-	// filled are the folders something is in or belongs in.
-	filled map[Key]bool
 }
 
 // merge decides the place and the content of one item from what each side
@@ -127,11 +124,8 @@ func (i *Item) only() Agreement {
 
 		return Agreement{Place: place, Version: held.Version}
 	}
-	if i.Agreed != nil {
-		return *i.Agreed
-	}
 
-	return Agreement{Place: i.Sides[Here].Place}
+	return i.agreed()
 }
 
 func (d *decider) mergeContent(x *row) {
@@ -147,8 +141,7 @@ func (d *decider) mergeContent(x *row) {
 	case x.frozen:
 	default:
 		copied := d.add(&Item{Type: x.Type, Sides: [sides]Held{Here: *here}})
-		copied.want = Agreement{Place: here.Place, Version: here.Version}
-		copied.lives = true
+		copied.want, copied.lives = Agreement{Place: here.Place, Version: here.Version}, true
 		*here = Held{Place: x.want.Place}
 		d.note(x.Key, "content: edited on both sides, OneDrive's version stays the item")
 		d.note(copied.Key, "content: the version here becomes a file of its own")
@@ -156,18 +149,13 @@ func (d *decider) mergeContent(x *row) {
 }
 
 // keptOverDelete reports whether the side that still has the item holds a
-// change the one that deleted it had not seen.
+// change the one that deleted it had not seen: it is elsewhere than that side
+// ever had it, or a file with other content.
 func (x *row) keptOverDelete(has Side) bool {
 	kept, lost := &x.Sides[has], &x.Sides[has.Other()]
-	edited := x.isFile() && kept.Version != lost.Version && kept.Version != x.agreed().Version
 
-	return x.movedUnseen(has) || edited
-}
-
-// movedUnseen reports whether the side has the item elsewhere than the other
-// side ever had it.
-func (x *row) movedUnseen(has Side) bool {
-	return x.moved(has) == moved && slotOf(x.Sides[has].Place) != slotOf(x.Sides[has.Other()].Place)
+	return x.moved(has) == moved && slotOf(kept.Place) != slotOf(lost.Place) ||
+		x.isFile() && kept.Version != lost.Version && kept.Version != x.agreed().Version
 }
 
 // keepOverDeletes keeps the items a delete does not win over, and what went
@@ -178,9 +166,6 @@ func (d *decider) keepOverDeletes() {
 		whole := map[Key]bool{} // of what was asked
 		var keep func(x *row)
 		keep = func(x *row) {
-			if x == nil {
-				return
-			}
 			if _, asked := whole[x.Key]; asked {
 				return
 			}
@@ -190,11 +175,13 @@ func (d *decider) keepOverDeletes() {
 				x.isFile() && kept.Version == NoContent { // which sync made for the file that is gone
 				return
 			}
-			keep(d.by[lost.Place.Parent])
+			if up := d.by[lost.Place.Parent]; up != nil {
+				keep(up)
+			}
 			with := whole[lost.Place.Parent] && kept.Place.Parent == lost.Place.Parent
 			if with || x.keptOverDelete(side.Other()) {
 				whole[x.Key] = true
-				d.keepGone(x, side)
+				d.keep(x, kept.Place, "kept: a change the delete had not seen")
 			}
 		}
 		for _, x := range d.rows {
@@ -203,11 +190,16 @@ func (d *decider) keepOverDeletes() {
 	}
 }
 
-func (d *decider) keepGone(x *row, side Side) {
-	d.note(x.Key, "kept: a change the delete had not seen")
+// keep lets x live though a side had lost it.
+func (d *decider) keep(x *row, place Place, rule string) {
 	x.lives = true
-	x.setAgreed(Agreement{Place: x.Sides[side.Other()].Place, Version: x.agreed().Version})
-	x.Sides[side] = Held{Begun: x.Sides[side].Begun, Wrote: x.Sides[side].Wrote}
+	x.Agreed = &Agreement{Place: place, Version: x.agreed().Version}
+	for side := range x.Sides {
+		if held := &x.Sides[side]; held.Presence == Gone {
+			*held = Held{Begun: held.Begun, Wrote: held.Wrote}
+		}
+	}
+	d.note(x.Key, rule)
 }
 
 // keepFolders keeps every folder something living belongs in. What is held
@@ -218,14 +210,7 @@ func (d *decider) keepFolders() {
 			continue
 		}
 		for up := d.by[x.want.Place.Parent]; up != nil && !up.lives && !up.held; up = d.by[up.want.Place.Parent] {
-			up.lives = true
-			up.setAgreed(up.want)
-			for side := range up.Sides {
-				if up.Sides[side].Presence == Gone {
-					up.Sides[side] = Held{Wrote: up.Sides[side].Wrote}
-				}
-			}
-			d.note(up.Key, "kept: a folder of something that lives")
+			d.keep(up, up.want.Place, "kept: a folder of something that lives")
 		}
 	}
 }
@@ -264,10 +249,22 @@ func (d *decider) breakRing(ring []*row) bool {
 	if back == nil {
 		return false
 	}
-	back.want.Place = back.Sides[OneDrive].Place
-	d.note(back.Key, "place: folders moved into each other, OneDrive's place")
+	d.takeBack(back)
 
 	return true
+}
+
+// takeBack puts x where OneDrive has it, and with it whatever was moved here to
+// the name it had left.
+func (d *decider) takeBack(x *row) {
+	x.want.Place = x.Sides[OneDrive].Place
+	d.note(x.Key, "place: folders moved into each other, OneDrive's place")
+	at := slotOf(x.want.Place)
+	for _, y := range d.rows {
+		if there := &y.Sides[OneDrive]; y != x && y.lives && slotOf(y.want.Place) == at && there.Presence == Has && slotOf(there.Place) != at {
+			d.takeBack(y)
+		}
+	}
 }
 
 // prune drops the items nobody has, keeping a folder as long as anything that
@@ -296,7 +293,7 @@ func (d *decider) prune() {
 		}
 		delete(d.by, x.Key)
 		if x.was != nil {
-			d.removed = append(d.removed, x.Key)
+			d.Removed = append(d.Removed, x.Key)
 		}
 		for side := range x.Sides {
 			if x.hidden() { // its name stays taken
@@ -341,25 +338,25 @@ func (x *row) folders() []Key {
 	return keys
 }
 
-// refolder puts one folder in the place of another wherever the item names it.
+// refolder puts one folder in the place of another wherever a side or the
+// agreement has the item in it.
 func (x *row) refolder(from, to Key) {
-	in := func(p Place) Place {
+	in := func(p *Place) {
 		if p.Parent == from {
 			p.Parent = to
 		}
-
-		return p
 	}
-	x.want.Place = in(x.want.Place)
 	if x.Agreed != nil {
-		x.setAgreed(Agreement{Place: in(x.Agreed.Place), Version: x.Agreed.Version})
+		agreed := *x.Agreed
+		in(&agreed.Place)
+		x.Agreed = &agreed
 	}
 	for side := range x.Sides {
 		held := &x.Sides[side]
-		held.Place = in(held.Place)
+		in(&held.Place)
 		if held.Begun != nil {
 			begun := *held.Begun
-			begun.To = in(begun.To)
+			in(&begun.To)
 			held.Begun = &begun
 		}
 	}

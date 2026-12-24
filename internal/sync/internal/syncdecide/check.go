@@ -42,7 +42,7 @@ func (d *decider) check() error {
 // that puts an item in a folder, or takes it away, without everything that has
 // a name there, or that ends a folder without everything in it.
 func (d *decider) checkPart() error {
-	if len(d.settledIn) == 0 {
+	if len(d.known.SettledIn) == 0 {
 		return nil
 	}
 	for _, x := range d.rows {
@@ -50,11 +50,11 @@ func (d *decider) checkPart() error {
 		if here.Presence == Has && there.Presence == Has && here.Place == x.want.Place && there.Place == x.want.Place {
 			continue
 		}
-		if d.settledIn[x.Key] > 0 && (here.Presence != Has || there.Presence != Has) {
-			return fmt.Errorf("decide item %d: %d things in it: %w", x.Key, d.settledIn[x.Key], ErrPart)
+		if d.known.SettledIn[x.Key] > 0 && (here.Presence != Has || there.Presence != Has) {
+			return fmt.Errorf("decide item %d: %d things in it: %w", x.Key, d.known.SettledIn[x.Key], ErrPart)
 		}
 		for _, folder := range x.folders() {
-			if n := d.settledIn[folder]; n > 0 {
+			if n := d.known.SettledIn[folder]; n > 0 {
 				return fmt.Errorf("decide item %d: %d things beside it in %d: %w", x.Key, n, folder, ErrPart)
 			}
 		}

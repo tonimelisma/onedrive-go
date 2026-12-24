@@ -46,6 +46,9 @@ type ScanResult struct {
 	// CrossedMounts are mount points this scan crossed under
 	// cross_filesystems; the engine remembers them (mount_boundaries).
 	CrossedMounts []string
+	// Raced says that a folder changed after its row was made: what moved out
+	// of it or into it meanwhile may be in no row (LocalObserverInputs.NoteRaces).
+	Raced bool
 }
 
 // Constants for the local scanner.
@@ -89,6 +92,11 @@ func (o *LocalObserver) FullScan(ctx context.Context, tree *synctree.Root) (Scan
 	}
 	scan := newFullScan(syncRoot, rootDevice, o.baseline.Len())
 	scan.startNano = o.clock.Now().UnixNano()
+	if o.noteRaces {
+		if err := scan.noteFolder(tree, "."); err != nil {
+			return ScanResult{}, err
+		}
+	}
 	if flags := o.mountBoundaryFlags.Load(); flags != nil {
 		scan.mountBoundaryFlags = *flags
 	}
@@ -141,6 +149,7 @@ func (o *LocalObserver) FullScan(ctx context.Context, tree *synctree.Root) (Scan
 		Rows:          scan.takeRows(),
 		Skipped:       scan.skipped,
 		CrossedMounts: scan.crossedMounts,
+		Raced:         scan.raced(tree),
 	}
 	o.logScanDone(ctx, &result, scan.present, len(scan.jobs))
 
@@ -474,6 +483,9 @@ func (o *LocalObserver) processObservedInfo(
 	}
 	row := observedRow(dbRelPath, itemType, info)
 	scan.setRow(&row)
+	if o.noteRaces && itemType == syncdomain.ItemTypeFolder {
+		scan.folders = append(scan.folders, readFolder{path: fsPath, modified: info.ModTime()})
+	}
 
 	return kind == syncdomain.ObservedKindDir,
 		o.classifyObservedInfo(fsPath, dbRelPath, info, kind, scan)

@@ -210,6 +210,7 @@ func (e *Engine) readIssuesTheRunLeft(ctx context.Context, report *Report) error
 
 // oneShotPass is what one live pass of RunOnce did.
 type oneShotPass struct {
+	covered  bool // as in builtCurrentPlan
 	report   *Report
 	followUp syncdomain.PlanFollowUp
 	executed bool
@@ -252,6 +253,8 @@ func oneShotFollowUpWanted(ctx context.Context, result oneShotPass) bool {
 	}
 	superseded := result.report.Superseded
 	switch {
+	case result.covered: // the next pass moves the folder in the way, if it can
+		return true
 	case !result.followUp.Pending() && superseded == 0:
 		return false
 	case superseded == 0 && (result.report.Succeeded == 0 || result.report.Failed > 0):
@@ -385,7 +388,7 @@ func (e *Engine) runOneShotLivePass(
 	report.Duration = e.since(passStart)
 	e.logRunOnceCompletion(report)
 
-	return oneShotPass{report: report, followUp: plan.FollowUp, executed: true}, nil
+	return oneShotPass{report: report, followUp: plan.FollowUp, executed: true, covered: runtime.Covered}, nil
 }
 
 // passWithoutActions is the pass of a plan with nothing to execute. It keeps
@@ -400,7 +403,7 @@ func (e *Engine) passWithoutActions(passStart time.Time, mode syncdomain.SyncMod
 		e.logRunOnceCompletion(report)
 	}
 
-	return oneShotPass{report: report, followUp: runtime.Plan.FollowUp}
+	return oneShotPass{report: report, followUp: runtime.Plan.FollowUp, covered: runtime.Covered}
 }
 
 func (e *Engine) runOnceDryRun(

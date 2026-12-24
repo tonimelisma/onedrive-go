@@ -11,7 +11,7 @@ import (
 // are one item become one, an empty new folder gives way, and otherwise the
 // one that does not have the name on OneDrive gets a conflict name.
 func (d *decider) nameApart() {
-	d.names, d.filled = make(map[slot]*row, len(d.rows)), map[Key]bool{}
+	d.names = make(map[slot]*row, len(d.rows))
 	more := map[slot][]*row{}
 	var clashes []slot
 	place := func(x *row) {
@@ -28,7 +28,6 @@ func (d *decider) nameApart() {
 	}
 	for _, x := range d.rows {
 		if x.lives {
-			d.filled[x.want.Place.Parent] = true
 			place(x)
 		}
 	}
@@ -37,7 +36,7 @@ func (d *decider) nameApart() {
 		rivals := append([]*row{d.names[at]}, more[at]...)
 		delete(more, at)
 		slices.SortStableFunc(rivals, func(a, b *row) int {
-			return cmp.Or(cmp.Compare(claim(a, at), claim(b, at)), cmp.Compare(a.Key, b.Key))
+			return cmp.Or(claim(a, at)-claim(b, at), cmp.Compare(a.Key, b.Key))
 		})
 		holder := rivals[0]
 		for _, x := range rivals[1:] {
@@ -57,56 +56,83 @@ func (d *decider) nameApart() {
 	}
 }
 
-// claim orders those who want one name: who has it on OneDrive, then who is
-// on OneDrive at all.
+// claim orders those who want one name: who has it on OneDrive comes first.
 func claim(x *row, at slot) int {
-	there := &x.Sides[OneDrive]
-	switch {
-	case there.Presence == Has && slotOf(there.Place) == at:
+	if there := &x.Sides[OneDrive]; there.Presence == Has && slotOf(there.Place) == at {
 		return 0
-	case there.Presence == Has:
-		return 1
-	default:
-		return 2
 	}
+
+	return 1
 }
 
-// areOne reports whether an item known only on OneDrive and one known only
-// here are the same: two folders, or two files with equal content.
+// areOne reports whether an item on OneDrive and one known only here are the
+// same: two folders, or two files with equal content. This side does not have
+// the first, or has it as a folder that nothing here stays in.
 func (d *decider) areOne(there, here *row) bool {
-	return there.Type == here.Type &&
-		there.Sides[Here].Presence == None && there.Sides[OneDrive].Presence == Has &&
+	return there.Type == here.Type && there.Sides[OneDrive].Presence == Has &&
 		here.Sides[OneDrive].Presence == None && here.Sides[Here].Presence == Has &&
+		(there.Sides[Here].Presence == None || !there.isFile() && !there.frozen && len(d.Held) == 0 && !d.inUse(there.Key, staysIn)) &&
 		(!there.isFile() || sameKnownContent(&there.Sides[OneDrive].Facts, &here.Sides[Here].Facts))
 }
 
-// join makes here the local side of there, and returns what was in it, which
-// now belongs in there.
-func (d *decider) join(there, here *row) []*row {
+func staysIn(x *row, folder Key) bool {
+	return belongsIn(x, folder) && x.Sides[Here].Presence == Has && x.Sides[Here].Place.Parent == folder
+}
+
+func belongsIn(x *row, folder Key) bool { return x.lives && x.want.Place.Parent == folder }
+
+// inUse reports whether something is, or belongs, in the folder, or sync
+// leaves something in it alone.
+func (d *decider) inUse(folder Key, in func(x *row, folder Key) bool) bool {
+	return d.littered[Here][folder] || d.littered[OneDrive][folder] ||
+		slices.ContainsFunc(d.naming(folder), func(x *row) bool { return in(x, folder) })
+}
+
+// naming are the items that name the folder.
+func (d *decider) naming(folder Key) []*row {
 	if d.refs == nil {
 		d.refs = map[Key][]*row{}
 		for _, x := range d.rows {
-			for _, folder := range x.folders() {
-				d.refs[folder] = append(d.refs[folder], x)
+			for _, named := range x.folders() {
+				d.refs[named] = append(d.refs[named], x)
+			}
+		}
+	}
+
+	return d.refs[folder]
+}
+
+// join makes here the local side of there, and returns what was in it, which
+// now belongs in there. The folder there had here before becomes an item of its
+// own, which goes after what is still in it.
+func (d *decider) join(there, here *row) []*row {
+	if old := there.Sides[Here]; old.Presence == Has {
+		own := d.add(&Item{Type: there.Type, Sides: [sides]Held{Here: old, OneDrive: {Presence: Gone, Place: old.Place}}})
+		own.want = own.only()
+		d.refs[old.Place.Parent] = append(d.naming(old.Place.Parent), own)
+		for _, x := range d.naming(there.Key) {
+			if held := &x.Sides[Here]; held.Presence == Has && held.Place.Parent == there.Key {
+				x.refolder(there.Key, own.Key)
 			}
 		}
 	}
 	there.Sides[Here] = here.Sides[Here]
 	there.Sides[Here].Version = there.Sides[OneDrive].Version
 	// What this computer had is the start, so OneDrive's spelling stands.
-	there.setAgreed(Agreement{Place: here.Sides[Here].Place, Version: there.Sides[OneDrive].Version})
+	there.Agreed = &Agreement{Place: here.Sides[Here].Place, Version: there.Sides[OneDrive].Version}
 	there.frozen = there.frozen || here.frozen
 	d.littered[Here][there.Key] = d.littered[Here][there.Key] || d.littered[Here][here.Key]
-	d.filled[there.Key] = d.inUse(there.Key) || d.inUse(here.Key)
 	d.note(there.Key, "one item: made on both sides")
 	here.lives = false
 	here.Sides = [sides]Held{}
 	var inside []*row
-	for _, x := range d.refs[here.Key] {
-		wasIn := x.lives && x.want.Place.Parent == here.Key
+	for _, x := range d.naming(here.Key) {
 		x.refolder(here.Key, there.Key)
-		if wasIn {
-			inside = append(inside, x)
+		if x.want.Place.Parent == here.Key {
+			x.want.Place.Parent = there.Key
+			if x.lives {
+				inside = append(inside, x)
+			}
 		}
 	}
 	d.refs[there.Key] = append(d.refs[there.Key], d.refs[here.Key]...)
@@ -115,32 +141,25 @@ func (d *decider) join(there, here *row) []*row {
 	return inside
 }
 
-// givesWay lets x go when it is a folder one side made and put nothing in,
-// and another folder has its name. While deletes are held nothing does: the
-// folder may be where a missing tree comes back.
+// givesWay lets x go when it is a folder with nothing in it and another folder
+// has its name. While deletes are held nothing does: the folder may be where a
+// missing tree comes back.
 func (d *decider) givesWay(x, to *row) bool {
-	if x.isFile() || to.isFile() || x.frozen || len(d.heldBy) > 0 || d.inUse(x.Key) {
+	if x.isFile() || to.isFile() || x.frozen || len(d.Held) > 0 || d.inUse(x.Key, belongsIn) {
 		return false
 	}
 	has, lacks := &x.Sides[Here], &x.Sides[OneDrive]
 	if has.Presence != Has {
 		has, lacks = lacks, has
 	}
-	if has.Presence != Has || lacks.Presence != None {
-		return false
+	if lacks.Presence == None {
+		*lacks = Held{Presence: Gone, Place: has.Place, Wrote: lacks.Wrote}
+		x.Agreed = &Agreement{Place: x.want.Place}
 	}
-	*lacks = Held{Presence: Gone, Place: has.Place, Wrote: lacks.Wrote}
-	x.setAgreed(Agreement{Place: x.want.Place})
 	x.lives = false
-	d.note(x.Key, "gave way: a new folder with nothing in it")
+	d.note(x.Key, "gave way: a folder with nothing in it")
 
 	return true
-}
-
-// inUse reports whether something is in the folder on either side or belongs
-// in it.
-func (d *decider) inUse(folder Key) bool {
-	return d.filled[folder] || d.littered[Here][folder] || d.littered[OneDrive][folder]
 }
 
 // rename gives x the first conflict name no living item belongs at. What

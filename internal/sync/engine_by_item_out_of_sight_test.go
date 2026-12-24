@@ -1,0 +1,285 @@
+package sync
+
+import (
+	"io/fs"
+	"os"
+	"path/filepath"
+	stdsync "sync"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
+	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncstoretest"
+	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
+	"github.com/tonimelisma/onedrive-go/internal/synctest"
+	"github.com/tonimelisma/onedrive-go/internal/synctree"
+)
+
+// sightRemote is a drive with a file and a folder, and two folders they can
+// move into.
+func sightRemote(t *testing.T) *moveScenarioRemote {
+	t.Helper()
+
+	remote := newEvidenceRemote()
+	remote.addFile(t, "item-a", "root", "a.txt", "a\n")
+	remote.addFolder("item-m", "root", "m")
+	remote.addFile(t, "item-mb", "item-m", "b.txt", "b\n")
+	remote.addFolder("item-docs", "root", "docs")
+	remote.addFile(t, "item-dc", "item-docs", "c.txt", "c\n")
+	remote.addFolder("item-z", "root", "z")
+	remote.addFile(t, "item-zd", "item-z", "d.txt", "d\n")
+
+	return remote
+}
+
+func moveHere(t *testing.T, root, from, to string) {
+	t.Helper()
+	require.NoError(t, os.MkdirAll(filepath.Join(root, filepath.Dir(to)), 0o700))
+	require.NoError(t, os.Rename(filepath.Join(root, from), filepath.Join(root, to)))
+}
+
+// Validates: R-2.4.17
+//
+// What the user moved into a folder that cannot be read was not deleted, and
+// is followed once the folder can be read.
+func TestByItem_WhatMovedIntoAFolderThatCannotBeReadIsNotDeleted(t *testing.T) {
+	t.Parallel()
+	if os.Geteuid() == 0 {
+		t.Skip("needs a user permissions apply to")
+	}
+	for _, name := range []string{"a.txt", "m"} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			remote := sightRemote(t)
+			eng, root := newTestEngine(t, remote.client(t))
+			runScenarioPass(t, eng)
+			before := remote.tree()
+			moveHere(t, root, name, "docs/"+name)
+			docs := filepath.Join(root, "docs")
+			require.NoError(t, os.Chmod(docs, 0o000))
+			t.Cleanup(func() { assert.NoError(t, os.Chmod(docs, 0o700)) }) //nolint:gosec // a folder
+			for range 3 {
+				_, err := eng.RunOnce(t.Context(), syncdomain.SyncBidirectional, RunOptions{})
+				require.NoError(t, err)
+				assert.Equal(t, before, remote.tree())
+			}
+			require.NoError(t, os.Chmod(docs, 0o700)) //nolint:gosec // a folder
+			runScenarioPass(t, eng)
+			runScenarioPass(t, eng)
+			assert.Empty(t, remote.deletes)
+			assert.Equal(t, harnessLocalTree(t, root), remote.tree())
+			assert.Len(t, remote.tree(), len(before), "nothing is uploaded twice")
+		})
+	}
+}
+
+// Validates: R-2.4.17
+//
+// What moved between two folders while the scan was between them was seen in
+// neither.
+func TestByItem_WhatMovedDuringTheScanIsNotDeleted(t *testing.T) {
+	t.Parallel()
+
+	for from, open := range map[string]string{"m": "m", "z/d.txt": "z"} {
+		t.Run(from, func(t *testing.T) {
+			t.Parallel()
+
+			remote := sightRemote(t)
+			hook := &openHook{name: open} // docs has been read then
+			eng, root := newTestEngineOnFS(t, remote.client(t), hook.wrap)
+			runScenarioPass(t, eng)
+			before := remote.tree()
+			to := "docs/" + filepath.Base(from)
+			hook.arm(func() {
+				assert.NoError(t, os.Rename(filepath.Join(root, from), filepath.Join(root, to)))
+			})
+			for range 3 {
+				_, err := eng.RunOnce(t.Context(), syncdomain.SyncBidirectional, RunOptions{})
+				require.NoError(t, err)
+			}
+			_, err := os.Stat(filepath.Join(root, to))
+			require.NoError(t, err, "the move came during the scan")
+			assert.Empty(t, remote.deletes)
+			assert.Len(t, remote.tree(), len(before), "nothing is uploaded twice")
+			assert.Equal(t, harnessLocalTree(t, root), remote.tree())
+		})
+	}
+}
+
+// Validates: R-2.4.1
+//
+// What moved into a folder sync ignores left the synced tree. OneDrive's copy
+// goes to its recycle bin, like that of a file moved out of the sync folder.
+func TestByItem_WhatMovedIntoAnIgnoredFolderStaysHere(t *testing.T) {
+	t.Parallel()
+
+	remote := sightRemote(t)
+	eng, root := newTestEngineInDirWith(t, t.Context(), remote.client(t), t.TempDir(), func(in *engineInputs) {
+		in.ContentFilter.IgnoredDirs = []string{"private"}
+	})
+	runScenarioPass(t, eng)
+	moveHere(t, root, "a.txt", "private/a.txt")
+	moveHere(t, root, "m", "private/m")
+	runScenarioPass(t, eng)
+	runScenarioPass(t, eng)
+	assert.FileExists(t, filepath.Join(root, "private", "a.txt"))
+	assert.FileExists(t, filepath.Join(root, "private", "m", "b.txt"))
+	assert.ElementsMatch(t, []string{"item-a", "item-m", "item-mb"}, remote.deletes)
+}
+
+// Validates: R-2.17.1
+//
+// The user puts a copy of a whole folder in its place, a restore from a backup.
+func TestByItem_AFolderReplacedByACopyDeletesNothing(t *testing.T) {
+	t.Parallel()
+
+	remote := sightRemote(t)
+	eng, root := newTestEngine(t, remote.client(t))
+	runScenarioPass(t, eng)
+	before := remote.tree()
+	require.NoError(t, os.Rename(filepath.Join(root, "docs"), filepath.Join(t.TempDir(), "old")))
+	syncfixture.WriteTestFile(t, root, "docs/c.txt", "c\n")
+	uploads := len(remote.items)
+	runScenarioPass(t, eng)
+	runScenarioPass(t, eng)
+	assert.Empty(t, remote.deletes)
+	assert.Equal(t, before, remote.tree())
+	assert.Equal(t, before, harnessLocalTree(t, root))
+	assert.Len(t, remote.items, uploads)
+}
+
+// Validates: R-6.2.12
+//
+// The disk of the sync folder has another device number after a restart, and
+// the user moved things meanwhile.
+func TestByItem_ANewDeviceNumberDeletesNothing(t *testing.T) {
+	t.Parallel()
+
+	remote := sightRemote(t)
+	eng, root := newTestEngine(t, remote.client(t))
+	runScenarioPass(t, eng)
+	before := remote.tree()
+	_, err := syncstoretest.RawDB(t, eng.baseline).ExecContext(t.Context(), `UPDATE items SET l_device = l_device + 1`)
+	require.NoError(t, err)
+	_, err = syncstoretest.RawDB(t, eng.baseline).ExecContext(t.Context(), `UPDATE local_state SET local_device = local_device + 1`)
+	require.NoError(t, err)
+	moveHere(t, root, "a.txt", "docs/a.txt")
+	moveHere(t, root, "m", "docs/m")
+	runScenarioPass(t, eng)
+	runScenarioPass(t, eng)
+	assert.Empty(t, remote.deletes)
+	assert.Len(t, remote.tree(), len(before), "nothing is uploaded twice")
+	assert.Equal(t, harnessLocalTree(t, root), remote.tree())
+}
+
+// Validates: R-2.12.9, R-2.17.8
+//
+// The sync dies after it moved a file and a folder here and before it recorded
+// that, on a filesystem without birth times.
+func TestByItem_AMoveCutOffWithoutBirthTimesIsFinished(t *testing.T) {
+	t.Parallel()
+
+	remote := sightRemote(t)
+	shim := synctest.NewIdentityShimWithoutBirthTimes()
+	eng, root := newTestEngineOnFS(t, remote.client(t), shim.Wrap)
+	runScenarioPass(t, eng)
+	remote.moveAt(t, "a.txt", "docs/a.txt")
+	remote.moveAt(t, "m", "docs/m")
+	moveHere(t, root, "a.txt", "docs/a.txt")
+	moveHere(t, root, "m", "docs/m")
+	runScenarioPass(t, eng)
+	runScenarioPass(t, eng)
+	assert.Empty(t, remote.deletes)
+	assert.Equal(t, harnessLocalTree(t, root), remote.tree())
+	assert.Contains(t, remote.tree(), "docs/m/b.txt")
+}
+
+// Validates: R-2.1.3, R-2.1.4, R-2.4.17
+//
+// A run in one direction first misses what moved into a folder that cannot be
+// read; a run in both follows it once the folder can be read.
+func TestByItem_AOneWayRunDeletesNothingItDidNotSee(t *testing.T) {
+	t.Parallel()
+	if os.Geteuid() == 0 {
+		t.Skip("needs a user permissions apply to")
+	}
+	for name, mode := range map[string]syncdomain.SyncMode{
+		"upload only": syncdomain.SyncUploadOnly, "download only": syncdomain.SyncDownloadOnly,
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			remote := sightRemote(t)
+			eng, root := newTestEngine(t, remote.client(t))
+			runScenarioPass(t, eng)
+			before := remote.tree()
+			moveHere(t, root, "a.txt", "docs/a.txt")
+			moveHere(t, root, "m", "docs/m")
+			docs := filepath.Join(root, "docs")
+			require.NoError(t, os.Chmod(docs, 0o000))
+			t.Cleanup(func() { assert.NoError(t, os.Chmod(docs, 0o700)) }) //nolint:gosec // a folder
+			for range 2 {
+				_, err := eng.RunOnce(t.Context(), mode, RunOptions{})
+				require.NoError(t, err)
+				assert.Equal(t, before, remote.tree())
+			}
+			require.NoError(t, os.Chmod(docs, 0o700)) //nolint:gosec // a folder
+			_, err := eng.RunOnce(t.Context(), mode, RunOptions{})
+			require.NoError(t, err)
+			runScenarioPass(t, eng)
+			runScenarioPass(t, eng)
+			assert.Empty(t, remote.deletes)
+			assert.Equal(t, harnessLocalTree(t, root), remote.tree())
+			assert.Len(t, remote.tree(), len(before), "nothing is uploaded twice")
+		})
+	}
+}
+
+// openHook runs what the test armed when a scan opens the folder name, which
+// is the second time in a run: the first is the walk for left temporary files.
+type openHook struct {
+	mu    stdsync.Mutex // guards then and opens
+	name  string
+	then  func()
+	opens int
+}
+
+func (o *openHook) arm(then func()) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	o.then, o.opens = then, 0
+}
+
+func (o *openHook) wrap(h synctree.Handle) synctree.Handle { return openHookHandle{Handle: h, hook: o} }
+
+type openHookHandle struct {
+	synctree.Handle
+	hook *openHook
+}
+
+func (h openHookHandle) FS() fs.FS { return openHookFS{fsys: h.Handle.FS(), hook: h.hook} }
+
+type openHookFS struct {
+	fsys fs.FS
+	hook *openHook
+}
+
+func (f openHookFS) Open(name string) (fs.File, error) {
+	if name == f.hook.name {
+		f.hook.mu.Lock()
+		var then func()
+		f.hook.opens++
+		if f.hook.opens == 2 {
+			then, f.hook.then = f.hook.then, nil
+		}
+		f.hook.mu.Unlock()
+		if then != nil {
+			then()
+		}
+	}
+
+	return f.fsys.Open(name) //nolint:wrapcheck // stands in for the filesystem
+}

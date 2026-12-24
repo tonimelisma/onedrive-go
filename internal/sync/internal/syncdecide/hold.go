@@ -6,20 +6,13 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 )
 
-// The delete-safety hold (R-6.2.5) keeps deletes for the user's confirmation
-// that the checks of each single delete cannot judge: a tree that is not
-// there looks as if everything in it was deleted.
-const (
-	holdMinItems = 50
-	holdPercent  = 30
-	percent      = 100
-)
-
-// HeldDelete is a delete that waits for the user. Side is where it would
-// delete.
+// HeldDelete is a delete that waits for the user, on the side it would delete
+// from. The delete-safety hold (R-6.2.5) keeps what the checks of each single
+// delete cannot judge: a tree that is not there looks as if everything in it
+// was deleted.
 type HeldDelete struct {
-	Item   Key
-	Side   Side
+	ItemSide
+
 	Reason syncdomain.DeleteSafetyReason
 }
 
@@ -29,7 +22,7 @@ type HeldDelete struct {
 // on a side that vanished: with one item on it, the next look would not know
 // that it had.
 func (d *decider) holdDeletes() {
-	synced := d.settled
+	synced := d.known.Settled
 	for _, x := range d.rows {
 		if x.Agreed != nil {
 			synced++
@@ -46,7 +39,7 @@ func (d *decider) holdDeletes() {
 			(on == OneDrive || slices.ContainsFunc(gone, func(x *row) bool { return !x.keptOverDelete(on) })):
 			reason = syncdomain.DeleteSafetyReasonSideVanished
 			d.vanished[on.Other()] = true
-		case deletes > 0 && deletes+recent > holdLimit(synced+recent):
+		case deletes > 0 && deletes+recent > syncdomain.DeleteLimit(synced+recent):
 			reason = syncdomain.DeleteSafetyReasonTooMany
 		}
 		for _, x := range gone {
@@ -56,7 +49,7 @@ func (d *decider) holdDeletes() {
 			}
 			if why != "" {
 				x.held, x.lives = true, true
-				d.heldBy = append(d.heldBy, HeldDelete{Item: x.Key, Side: on, Reason: why})
+				d.Held = append(d.Held, HeldDelete{ItemSide: ItemSide{Item: x.Key, Side: on}, Reason: why})
 			}
 		}
 	}
@@ -77,11 +70,6 @@ func (d *decider) deletesOn(on Side) (gone []*row, deletes int) {
 	}
 
 	return gone, deletes
-}
-
-// holdLimit is the most deletes that run on a side without confirmation.
-func holdLimit(synced int) int {
-	return max(holdMinItems, (synced*holdPercent+percent-1)/percent)
 }
 
 func (d *decider) belowMissingMountPoint(x *row) bool {
