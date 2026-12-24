@@ -954,3 +954,29 @@ func TestStoreByItem_APreparedStatementThatFailsLeavesNothing(t *testing.T) {
 	require.NoError(t, note(3))
 	assert.NotEqual(t, was, d.allItems())
 }
+
+// An item that a look missed, and that is back just as it was, is not settled:
+// what the store remembers of the look that missed it must go, or the next time
+// it goes missing it is taken for deleted at once.
+//
+// Validates: R-2.4.12
+func TestStoreByItem_WhatWasMissedIsNotSettled(t *testing.T) {
+	t.Parallel()
+
+	for _, mark := range []string{
+		`UPDATE items SET l_missed = 1 WHERE item_type = 'file'`, `UPDATE items SET l_hidden = 1 WHERE item_type = 'file'`,
+		`UPDATE items SET r_missed = 1 WHERE item_type = 'file'`, `UPDATE items SET r_hidden = 1 WHERE item_type = 'file'`,
+	} {
+		d := newItemDrive(t, 1)
+		d.observe(folderThere("dir", "", "dir"), fileThere("file", "dir", "dir/file"))
+		for d.syncOnce(&LookOptions{Began: d.tick()}) > 0 {
+		}
+		_, err := d.db.ExecContext(t.Context(), mark)
+		require.NoError(t, err)
+		require.Zero(t, d.syncOnce(&LookOptions{Began: d.tick()}))
+		var marked int
+		require.NoError(t, d.db.QueryRowContext(t.Context(),
+			`SELECT count(*) FROM items WHERE l_missed + l_hidden + r_missed + r_hidden > 0`).Scan(&marked))
+		assert.Zero(t, marked, mark)
+	}
+}

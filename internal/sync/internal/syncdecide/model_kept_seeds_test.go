@@ -81,3 +81,13 @@ func TestModel_Seed9006052_AFileNothingWasAgreedOnIsNotDeleted(t *testing.T) {
 
 	playSeed(t, "everything", 9006052)
 }
+
+// Validates: R-2.4.12
+//
+// A file was out of sight and is back as it was: a part of the drive must have
+// it in, since what is remembered of it changes.
+func TestModel_Seed9004797_WhatWasOutOfSightIsInThePart(t *testing.T) {
+	t.Parallel()
+
+	playSeed(t, "everything", 9004797)
+}

@@ -232,8 +232,10 @@ and the moved item gets a conflict name.
 ## A Part of the Drive
 
 `Known` and `Look` may be a part of the drive, so that a quiet drive need not be
-in memory (R-6.1.1). An item is *settled* when both sides hold it as agreed and nothing about it is begun or still to be read. Settled
-items may be left out if they are counted (`Settled`, `SettledIn`), except:
+in memory (R-6.1.1). An item is *settled* when both sides hold it as agreed, no
+look has missed it since, and nothing about it is begun or still to be read.
+Settled items may be left out if they are counted (`Settled`, `SettledIn`),
+except:
 
 - the folders above anything that is passed;
 - everything in a folder that an unsettled item is in, leaves or enters;

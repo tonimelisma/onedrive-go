@@ -36,8 +36,9 @@ type LookOptions struct {
 // listing that contradicts what sync did up to this long before is asked about.
 const listingLag = 2 * time.Minute
 
-// The settled items are those both sides hold as agreed. They are found inside
-// the database, so a look costs memory for what changed and not for the drive.
+// The settled items are those both sides hold as agreed, with nothing left to
+// remember of a look that missed them. They are found inside the database, so a
+// look costs memory for what changed and not for the drive.
 // A folder's times, size and tag follow what is in it, so they unsettle nothing.
 const (
 	sqlMakeLookTables = `CREATE TEMP TABLE settled (key INTEGER PRIMARY KEY, parent INTEGER NOT NULL, path TEXT NOT NULL UNIQUE,
@@ -59,6 +60,7 @@ const (
 			  AND i.l_parent = i.agreed_parent AND i.r_parent = i.agreed_parent
 			  AND i.l_name = i.agreed_name AND i.r_name = i.agreed_name AND r.name = i.agreed_name
 			  AND i.l_version = i.agreed_version AND i.r_version = i.agreed_version
+			  AND i.l_missed = 0 AND i.r_missed = 0 AND i.l_hidden = 0 AND i.r_hidden = 0
 			  AND i.l_aside = '' AND i.r_aside = '' AND i.l_begun IS NULL AND i.r_begun IS NULL
 			  AND r.item_id NOT IN (SELECT rid FROM answered)
 			  AND r.item_type = i.item_type AND l.item_type = i.item_type

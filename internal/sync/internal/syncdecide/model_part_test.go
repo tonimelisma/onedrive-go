@@ -177,7 +177,7 @@ func (p *part) isAsAgreed(x *Item) bool {
 	}
 	for side := range x.Sides {
 		held := &x.Sides[side]
-		if p.entry[side][x.Key] == nil || held.Place != x.Agreed.Place || held.Version != x.Agreed.Version {
+		if p.entry[side][x.Key] == nil || held.Place != x.Agreed.Place || held.Version != x.Agreed.Version || held.Missed || held.Hidden {
 			return false
 		}
 	}
