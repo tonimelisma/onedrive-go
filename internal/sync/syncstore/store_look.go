@@ -250,7 +250,7 @@ func (l *lookReader) readEntries(ctx context.Context, paths, ids string) error {
 		})
 	}
 	l.look[syncdecide.OneDrive].Entries = append(l.look[syncdecide.OneDrive].Entries, there...)
-	l.look[syncdecide.OneDrive].Began = l.options.Began - int64(listingLag)
+	l.look[syncdecide.OneDrive].Began, l.look[syncdecide.OneDrive].Lag = l.options.Began, int64(listingLag)
 	l.look[syncdecide.OneDrive].Answers = l.options.Answers
 
 	return nil

@@ -1229,6 +1229,7 @@ func newMountRootWatchTest(t *testing.T, withEvents bool) *mountRootWatchTest {
 	driveID := driveid.New(syncfixture.EngineTestDriveID)
 	var polls atomic.Int32
 	mock := &syncfixture.EngineMockClient{
+		ListChildrenFn: func(context.Context, driveid.ID, string) ([]graph.Item, error) { return nil, nil }, // asked about doc.txt
 		FolderDeltaFn: func(_ context.Context, _ driveid.ID, folderID, token string) ([]graph.Item, string, error) {
 			polls.Add(1)
 			assert.Equal(t, mountRoot, folderID)

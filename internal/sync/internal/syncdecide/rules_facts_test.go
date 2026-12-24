@@ -235,9 +235,11 @@ func TestRecognize_ACreateThatIsNotThereMayStillCome(t *testing.T) {
 	require.Equal(t, begun, steps[0].Before.Begun)
 
 	look[Here].Entries = slices.Delete(look[Here].Entries, file, file+1)
+	look[OneDrive].Lag = look[OneDrive].Began
+	look[OneDrive].Answers = map[Read]*Entry{{Parent: look[OneDrive].Entries[1].Ref, Name: begun.To.Name}: nil}
 	d, err = decideOn(t, known, look, &Policy{Now: modelNow()})
 	require.NoError(t, err)
-	require.Len(t, d.Items, 1)
+	require.Len(t, d.Items, 1, "a listing that may lag is enough with a direct read")
 	*x = d.Items[0]
 	d, err = decideOn(t, known, look, &Policy{Now: modelNow()})
 	require.NoError(t, err)

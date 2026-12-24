@@ -27,8 +27,10 @@ type Entry struct {
 
 // Listing is one reading of a side.
 type Listing struct {
-	// Began is when the reading began.
+	// Began is when the reading began. What changed up to Lag before may be
+	// missing from it, unless a direct read says otherwise.
 	Began   int64
+	Lag     int64
 	Entries []Entry
 	// Hides says that a part of the side could not be read, or changed while
 	// it was, and HidesMore that this was not so at the last look.
@@ -183,7 +185,7 @@ type reading struct {
 func Recognize(known Known, look *Look) (*Seen, []Read, error) {
 	known.NextKey = max(known.NextKey, Root+1)
 	s := &Seen{
-		known: known, began: look[OneDrive].Began,
+		known: known, began: look[OneDrive].Began - look[OneDrive].Lag,
 		rows: make([]*row, len(known.Items)), by: make(map[Key]*row, len(known.Items)),
 	}
 	rows := make([]row, len(known.Items))
@@ -493,8 +495,7 @@ func (r *reading) takeInAbsence(x *row) {
 	held := &x.Sides[r.side]
 	begun := held.Begun
 	if unseen, leftAlone := r.unseen(held); unseen {
-		x.frozen = true
-		x.leftAlone[r.side] = leftAlone
+		x.frozen, x.leftAlone[r.side] = true, leftAlone
 
 		return
 	}
@@ -502,7 +503,7 @@ func (r *reading) takeInAbsence(x *row) {
 	case held.Presence == None:
 		// Nothing there proves nothing while the request may still arrive: the
 		// step stays begun as long as there is something to make.
-		if r.side == OneDrive && (x.Sides[Here].Presence == Has || begun.At >= r.began) {
+		if r.side == OneDrive && (x.Sides[Here].Presence == Has || begun.At >= r.Began) {
 			return
 		}
 	case begun != nil && begun.Kind == Delete && x.Sides[r.side.Other()].Presence != Has:
@@ -528,11 +529,10 @@ func (r *reading) unseen(held *Held) (unseen, leftAlone bool) {
 	parent := place.Parent
 	for range r.rows {
 		up := r.by[parent]
-		if up == nil || r.of[parent] != nil && !up.leftAlone[r.side] {
-			return false, false
-		}
-		if up.leftAlone[r.side] {
-			return true, true
+		if up == nil || up.leftAlone[r.side] || r.of[parent] != nil {
+			alone := up != nil && up.leftAlone[r.side]
+
+			return alone, alone
 		}
 		parent = up.Sides[r.side].Place.Parent
 	}

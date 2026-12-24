@@ -1266,7 +1266,9 @@ asks for a part of it.
   engines become entries that are left alone, also where no row shows them.
   Two items at one name are looked for in what was read; direct answers are
   laid over the listing first (`Listing.Now`). OneDrive's listing can be behind
-  its items by a minute, so it counts as begun `listingLag` before it was.
+  its items by a minute, so what sync did up to `listingLag` before it
+  began is read directly. A create that neither it nor the direct read shows
+  counts as not landed once the listing began after the request ended.
   What comes back grows with the changes, not with the drive, except on a
   first sync, where everything is a change.
 - **A disk with another device number** (`renumberDeviceTx`). A scan that finds
