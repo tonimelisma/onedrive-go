@@ -206,7 +206,7 @@ func (e *Engine) readIssuesTheRunLeft(ctx context.Context, report *Report) error
 
 // oneShotPass is what one live pass of RunOnce did.
 type oneShotPass struct {
-	covered    bool // as in builtCurrentPlan
+	covered    bool // as in runtimePlan
 	report     *Report
 	unfinished bool // as in syncdomain.ActionPlan
 	executed   bool

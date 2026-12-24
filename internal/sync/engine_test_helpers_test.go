@@ -608,7 +608,7 @@ func observationOf(eng *Engine) *observation {
 
 // plannedUploads is what flow plans when the sync folder holds new files of
 // these names and OneDrive holds nothing.
-func plannedUploads(t *testing.T, flow *engineFlow, names ...string) builtCurrentPlan {
+func plannedUploads(t *testing.T, flow *engineFlow, names ...string) *runtimePlan {
 	t.Helper()
 
 	look := &syncdecide.Look{}
@@ -627,7 +627,7 @@ func plannedUploads(t *testing.T, flow *engineFlow, names ...string) builtCurren
 	require.NoError(t, open().forecast(func(_ *syncdecide.Step, action *syncdomain.Action) { actions = append(actions, *action) }))
 	require.Len(t, actions, len(names))
 
-	return builtCurrentPlan{Plan: &syncdomain.ActionPlan{Actions: actions}, Report: &Report{}, Steps: open()}
+	return &runtimePlan{Plan: &syncdomain.ActionPlan{Actions: actions}, Report: &Report{}, Steps: open()}
 }
 
 // deletesNeverHeld is how many deletes a sync carries out without asking,

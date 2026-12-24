@@ -30,12 +30,7 @@ func (r *oneShotRunner) runLiveCurrentPlan(
 	}
 	r.deps.perf.RecordObserve(observation.observedPaths, r.deps.since(observeStart))
 
-	build, err := r.buildCurrentPlanStage(ctx, mode, opts, observation)
-	if err != nil {
-		return nil, err
-	}
-
-	return r.reconcileRuntimeStateStage(ctx, build)
+	return r.buildRuntimePlan(ctx, mode, opts, observation)
 }
 
 func (r *oneShotRunner) runDryRunCurrentPlan(
@@ -51,12 +46,7 @@ func (r *oneShotRunner) runDryRunCurrentPlan(
 	}
 	r.deps.perf.RecordObserve(observation.observedPaths, r.deps.since(observeStart))
 
-	build, err := r.buildCurrentPlanStage(ctx, mode, opts, observation)
-	if err != nil {
-		return nil, err
-	}
-
-	return r.keepBuiltCurrentPlan(build), nil
+	return r.buildPlan(ctx, mode, opts, observation)
 }
 
 func (rt *watchRuntime) runBootstrapCurrentPlan(
@@ -80,12 +70,7 @@ func (rt *watchRuntime) runBootstrapCurrentPlan(
 	}
 	rt.deps.perf.RecordObserve(observation.observedPaths, rt.deps.since(observeStart))
 
-	build, err := rt.buildCurrentPlanStage(ctx, mode, RunOptions{}, observation)
-	if err != nil {
-		return nil, err
-	}
-
-	return rt.reconcileRuntimeStateStage(ctx, build)
+	return rt.buildRuntimePlan(ctx, mode, RunOptions{}, observation)
 }
 
 // runSteadyStateCurrentPlan plans on the local truth the replan just
@@ -100,12 +85,7 @@ func (rt *watchRuntime) runSteadyStateCurrentPlan(
 		return nil, err
 	}
 
-	build, err := rt.buildCurrentPlanStage(ctx, mode, RunOptions{}, observation)
-	if err != nil {
-		return nil, err
-	}
-
-	return rt.reconcileRuntimeStateStage(ctx, build)
+	return rt.buildRuntimePlan(ctx, mode, RunOptions{}, observation)
 }
 
 type currentObservation struct {
@@ -156,7 +136,8 @@ func currentLocalRefreshStep(err error) (localCurrentRefreshStep, bool) {
 	return refreshErr.step, true
 }
 
-type builtCurrentPlan struct {
+// runtimePlan is a decision as the engine carries it out.
+type runtimePlan struct {
 	Plan                     *syncdomain.ActionPlan
 	Report                   *Report
 	PendingRemoteObservation *syncobserve.RemoteObservationBatch
@@ -167,10 +148,8 @@ type builtCurrentPlan struct {
 	// Covered is as in itemLook: a watch looks again by itself, and a one-shot
 	// run makes another pass.
 	Covered bool
-}
-
-type runtimePlan struct {
-	builtCurrentPlan
+	// RetryRows and BlockScopes are the saved retry state the plan left. A dry
+	// run has none.
 	RetryRows   []syncdomain.RetryWorkRow
 	BlockScopes []*syncdomain.BlockScope
 }
@@ -494,57 +473,34 @@ func (flow *engineFlow) readCurrentObservation(
 	}, nil
 }
 
-// buildCurrentPlanStage is the shared planning stage after an entrypoint has
-// already observed current truth. It builds the current plan and report but
-// does not touch durable retry/scope state.
-func (flow *engineFlow) buildCurrentPlanStage(
+// buildRuntimePlan decides what the look shows, matches the saved retry state to
+// it, and loads what is left of that state for the run.
+func (flow *engineFlow) buildRuntimePlan(
 	ctx context.Context,
 	mode syncdomain.SyncMode,
 	opts RunOptions,
 	observation *currentObservation,
-) (*builtCurrentPlan, error) {
-	if err := ctx.Err(); err != nil {
-		return nil, fmt.Errorf("sync: building current plan from observed state: %w", err)
-	}
-
-	return flow.buildPlan(ctx, mode, opts, observation)
-}
-
-// reconcileRuntimeStateStage turns a built current plan into the runtime-start
-// handoff by reconciling durable held-work state and loading the surviving
-// retry/block-scope rows the runtime owns.
-func (flow *engineFlow) reconcileRuntimeStateStage(
-	ctx context.Context,
-	build *builtCurrentPlan,
 ) (*runtimePlan, error) {
-	if err := flow.reconcileRuntimeState(ctx, build.Plan); err != nil {
+	runtime, err := flow.buildPlan(ctx, mode, opts, observation)
+	if err != nil {
 		return nil, err
 	}
-
-	retryRows, blockScopes, err := flow.loadRuntimeState(ctx)
-	if err != nil {
+	if reconcileErr := flow.reconcileRuntimeState(ctx, runtime.Plan); reconcileErr != nil {
+		return nil, reconcileErr
+	}
+	if runtime.RetryRows, runtime.BlockScopes, err = flow.loadRuntimeState(ctx); err != nil {
 		return nil, err
 	}
 	flow.deps.logger.Debug("saved retry state matched to the plan",
 		slog.String("run_id", flow.runID),
-		slog.Int("retry_rows", len(retryRows)),
-		slog.Int("block_scopes", len(blockScopes)),
-		slog.Int("held_deletes", len(build.Plan.HeldDeletes)),
+		slog.Int("retry_rows", len(runtime.RetryRows)),
+		slog.Int("block_scopes", len(runtime.BlockScopes)),
+		slog.Int("held_deletes", len(runtime.Plan.HeldDeletes)),
 	)
 	// Said here, not where the plan starts: one with no actions never does.
-	flow.deps.progress(build.Progress)
+	flow.deps.progress(runtime.Progress)
 
-	return &runtimePlan{
-		builtCurrentPlan: *build,
-		RetryRows:        retryRows,
-		BlockScopes:      blockScopes,
-	}, nil
-}
-
-// keepBuiltCurrentPlan preserves the build-stage handoff without reconciling or
-// loading durable runtime state.
-func (flow *engineFlow) keepBuiltCurrentPlan(build *builtCurrentPlan) *runtimePlan {
-	return &runtimePlan{builtCurrentPlan: *build}
+	return runtime, nil
 }
 
 func (flow *engineFlow) reconcileRuntimeState(ctx context.Context, plan *syncdomain.ActionPlan) error {

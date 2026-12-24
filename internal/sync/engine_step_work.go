@@ -239,7 +239,7 @@ func (look *itemLook) decide(policy *syncdecide.Policy) (*syncdecide.Decision, e
 // run and the retry records; the steps that run come from its Steps.
 func (flow *engineFlow) buildPlan(
 	ctx context.Context, mode syncdomain.SyncMode, opts RunOptions, observation *currentObservation,
-) (*builtCurrentPlan, error) {
+) (*runtimePlan, error) {
 	start := flow.deps.now()
 	policy, approved, err := flow.itemPolicy(ctx, opts, observation.items)
 	if err != nil {
@@ -301,7 +301,7 @@ func (flow *engineFlow) buildPlan(
 		steps.clashes = steps.nameClashes()
 	}
 
-	return &builtCurrentPlan{
+	return &runtimePlan{
 		Plan: plan, Report: report, PendingRemoteObservation: observation.pendingRemoteObservation,
 		Steps: steps, Progress: forecast.progress, Covered: covered,
 	}, nil
@@ -326,6 +326,9 @@ func (flow *engineFlow) anyMayBeFound(known []syncdecide.Item, decided []*syncde
 func (flow *engineFlow) itemPolicy(
 	ctx context.Context, opts RunOptions, look *itemLook,
 ) (*syncdecide.Policy, []syncdomain.HeldDelete, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, nil, fmt.Errorf("sync: building current plan from observed state: %w", err)
+	}
 	approved, err := flow.approvedHeldDeletes(ctx, opts)
 	if err != nil {
 		return nil, nil, err

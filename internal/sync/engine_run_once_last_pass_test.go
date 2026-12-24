@@ -35,7 +35,7 @@ func TestExecutePreparedPlan_APassThatEndsAtItsFirstDispatchLeavesItsWork(t *tes
 
 	eng, _ := newTestEngine(t, &syncfixture.EngineMockClient{})
 	runner := newOneShotRunner(eng.Engine)
-	runtime := &runtimePlan{builtCurrentPlan: plannedUploads(t, runner.engineFlow, "a.txt", "b.txt")}
+	runtime := plannedUploads(t, runner.engineFlow, "a.txt", "b.txt")
 	report := runtime.Report
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()

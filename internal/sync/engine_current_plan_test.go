@@ -420,7 +420,7 @@ func TestRunSteadyStateReplan_PrunesStaleDurableRuntimeStateLikeBootstrapCurrent
 }
 
 // Validates: R-2.10.5
-func TestReconcileRuntimeStateStage_PrunesAndLoadsDurableRuntimeState(t *testing.T) {
+func TestBuildRuntimePlan_PrunesAndLoadsDurableRuntimeState(t *testing.T) {
 	t.Parallel()
 
 	driveID := driveid.New(syncfixture.EngineTestDriveID)
@@ -441,10 +441,7 @@ func TestReconcileRuntimeStateStage_PrunesAndLoadsDurableRuntimeState(t *testing
 	observed, err := rt.loadCommittedCurrentObservation(ctx, nil)
 	require.NoError(t, err)
 
-	build, err := rt.buildCurrentPlanStage(ctx, syncdomain.SyncBidirectional, RunOptions{}, observed)
-	require.NoError(t, err)
-
-	runtime, err := rt.reconcileRuntimeStateStage(ctx, build)
+	runtime, err := rt.buildRuntimePlan(ctx, syncdomain.SyncBidirectional, RunOptions{}, observed)
 	require.NoError(t, err)
 
 	assert.Empty(t, runtime.RetryRows)
@@ -452,7 +449,7 @@ func TestReconcileRuntimeStateStage_PrunesAndLoadsDurableRuntimeState(t *testing
 }
 
 // Validates: R-2.10.5
-func TestKeepCurrentPlanBuild_LeavesDurableRuntimeStateUntouched(t *testing.T) {
+func TestBuildPlan_ADryRunLeavesDurableRuntimeStateUntouched(t *testing.T) {
 	t.Parallel()
 
 	driveID := driveid.New(syncfixture.EngineTestDriveID)
@@ -475,11 +472,8 @@ func TestKeepCurrentPlanBuild_LeavesDurableRuntimeStateUntouched(t *testing.T) {
 	observed, err := runner.loadDryRunCurrentObservation(ctx, bl, false)
 	require.NoError(t, err)
 
-	build, err := runner.buildCurrentPlanStage(ctx, syncdomain.SyncBidirectional, RunOptions{DryRun: true}, observed)
+	runtime, err := runner.buildPlan(ctx, syncdomain.SyncBidirectional, RunOptions{DryRun: true}, observed)
 	require.NoError(t, err)
-
-	runtime := runner.keepBuiltCurrentPlan(build)
-	require.NotNil(t, runtime)
 	assert.Empty(t, runtime.RetryRows)
 	assert.Empty(t, runtime.BlockScopes)
 
