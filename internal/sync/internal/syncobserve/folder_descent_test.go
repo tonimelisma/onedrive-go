@@ -134,3 +134,72 @@ func TestFolderCycle_TwoLinksToOneFolderAreNone(t *testing.T) {
 
 	assert.ElementsMatch(t, []string{"new", "new/one", "new/one/a.txt", "new/two", "new/two/a.txt"}, patchedPaths(batches))
 }
+
+// Validates: R-6.2.15
+//
+// A mount point of another filesystem, and a recorded one whose disk is not
+// mounted, is gone into by a full scan, the scan of a new folder, the watch
+// setup and its own create event alike: by none. The watch has a full scan
+// record why.
+func TestMountPoint_IsEnteredByNoTraversal(t *testing.T) {
+	t.Parallel()
+
+	for name, tc := range map[string]struct {
+		plant  func(path string) error
+		flags  []string
+		reason syncdomain.IssueType
+	}{
+		"another filesystem": {
+			plant:  func(path string) error { return os.Symlink(otherFilesystem, path) },
+			reason: syncdomain.IssueLocalMountBoundary,
+		},
+		"a recorded disk that is not mounted": {
+			plant:  func(path string) error { return os.Mkdir(path, 0o700) },
+			flags:  []string{"new/disk"},
+			reason: syncdomain.IssueLocalMountMissing,
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			root := t.TempDir()
+			require.NoError(t, os.Mkdir(filepath.Join(root, "new"), 0o700))
+			require.NoError(t, tc.plant(filepath.Join(root, "new", "disk")))
+			tree := syncfixture.MustOpenSyncTree(t, root)
+			scans := 0
+			observer := func() (*LocalObserver, <-chan LocalObservation) {
+				obs, batches := admissionObserver(t, &LocalObserverInputs{
+					MountBoundaryFlags: tc.flags, Hooks: Hooks{AfterSafetyScan: func() { scans++ }},
+				})
+				obs.filterConfig.FollowSymlinks = true
+
+				return obs, batches
+			}
+
+			scanned, _ := observer()
+			result, err := scanned.FullScan(t.Context(), tree)
+			require.NoError(t, err)
+			finding := findSkipped(result.Skipped, "new/disk")
+			require.NotNil(t, finding, "a full scan")
+			assert.Equal(t, tc.reason, finding.Reason)
+			assert.True(t, finding.BlocksReadBoundary)
+			assert.Nil(t, findRow(result.Rows, "new/disk"))
+
+			for event, path := range map[string]string{"the scan of a new folder": "new", "its own create event": "new/disk"} {
+				scans = 0
+				obs, batches := observer()
+				obs.HandleFsEvent(t.Context(), fsnotify.Event{Name: filepath.Join(root, path), Op: fsnotify.Create},
+					newMockFsWatcher(), tree)
+				for _, sent := range patchedPaths(batches) {
+					assert.Equal(t, "new", sent, event)
+				}
+				assert.Equal(t, 1, scans, event)
+				assert.False(t, obs.watchedDirs.has(filepath.Join(root, "new", "disk")), event)
+			}
+
+			setUp, _ := observer()
+			require.NoError(t, setUp.AddWatchesRecursive(t.Context(), newMockFsWatcher(), tree))
+			assert.Len(t, setUp.watchedDirs.dirs, 2, "the watch setup watches the sync folder and new")
+		})
+	}
+}

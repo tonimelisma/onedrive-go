@@ -373,7 +373,8 @@ func (o *LocalObserver) logIgnoredEvent(msg string, fsEvent fsnotify.Event, dbRe
 // half has already reached the runtime, so one safety scan runs now: it
 // records the synced path as unavailable (scanner_unavailable.go) within the
 // same debounce window, and the replan sees an unavailable path instead of a
-// deleted one (R-6.2.14).
+// deleted one (R-6.2.14). A mount point sync does not go into is unavailable
+// for the same reason, synced or not.
 func (o *LocalObserver) handleCreate(
 	ctx context.Context, tree *synctree.Root, fsPath, dbRelPath string, watcher FsWatcher,
 ) {
@@ -392,14 +393,15 @@ func (o *LocalObserver) handleCreate(
 		return
 	}
 
-	o.logger.Debug("a synced item became something sync skips; rescanning",
+	o.logger.Debug("a new entry is one only a full scan records; rescanning",
 		slog.String("path", dbRelPath))
 	o.runSafetyScan(ctx, tree)
 }
 
 // observeCreated sends the row of the entry at fsPath, and of everything
-// below a folder, whose watch it adds. It reports whether an entry it skipped
-// hides a synced item. above holds the folders the entry is in.
+// below a folder, whose watch it adds. It reports whether it skipped an entry
+// that a full scan must record: one that hides a synced item, or a mount
+// point. above holds the folders the entry is in.
 func (o *LocalObserver) observeCreated(
 	ctx context.Context, tree *synctree.Root, fsPath, dbRelPath string, watcher FsWatcher, above folderChain,
 ) bool {
@@ -415,6 +417,10 @@ func (o *LocalObserver) observeCreated(
 	}
 
 	if info.IsDir() {
+		if !o.judgeWatchedMount(fsPath, dbRelPath, info).isEntered() {
+			return true
+		}
+
 		return o.observeCreatedDirectory(ctx, tree, fsPath, dbRelPath, info, watcher, above)
 	}
 
