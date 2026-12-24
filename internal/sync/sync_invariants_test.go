@@ -31,10 +31,10 @@ import (
 //   - idempotence: one more pass changes nothing (it runs first, so the
 //     checks below also see the observation that follows the last
 //     mutation: local_state is observed truth, refreshed by a scan);
-//   - DB integrity: PRAGMA integrity_check and foreign_key_check pass, no
-//     row survives at a :park: path, every baseline row agrees with
+//   - DB integrity: PRAGMA integrity_check and foreign_key_check pass,
+//     every baseline row agrees with
 //     remote_state (same item at the same path) and with local_state, and
-//     the store's baseline cache equals the baseline table, field for field;
+//     the store's baseline cache equals the baseline view, field for field;
 //   - nothing left waiting: retry_work and held_deletes are empty, no step
 //     is begun and no item has a temporary name;
 //   - no stray artifacts: no partial download or other .onedrive-go. file in
@@ -225,10 +225,6 @@ func assertStoreIntegrity(t *testing.T, eng *testEngine) bool {
 	ok = assert.NoError(t, eng.baseline.CheckCacheConsistencyForTest(ctx), "invariant: the baseline cache equals the database") && ok
 
 	queries := []struct{ what, sql string }{
-		{"rows parked at :park: paths", `SELECT
-			(SELECT COUNT(*) FROM remote_state WHERE substr(path, 1, 6) = ':park:') +
-			(SELECT COUNT(*) FROM baseline WHERE substr(path, 1, 6) = ':park:') +
-			(SELECT COUNT(*) FROM local_state WHERE substr(path, 1, 6) = ':park:')`},
 		{"retry_work rows after convergence", `SELECT COUNT(*) FROM retry_work`},
 		{"held deletes after convergence", `SELECT COUNT(*) FROM held_deletes`},
 		{"baseline rows whose item is elsewhere, of another type or absent in remote_state", `SELECT COUNT(*) FROM baseline b

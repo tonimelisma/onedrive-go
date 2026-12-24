@@ -125,9 +125,8 @@ func TestE2E_Sync_NestedDeletion(t *testing.T) {
 
 	// Delta endpoint may lag behind REST. Re-sync until
 	// delta catches up and the tree deletion propagates locally.
-	// With cascade expansion (sync-planning.md §Folder Delete Cascade),
-	// once delta reports the parent folder deletion, all children are
-	// deleted in a single pass — no need for multiple delta cycles.
+	// Once delta reports the folder's deletion, everything in it is deleted
+	// in a single pass, with no need for more delta cycles.
 	requireSyncEventuallyConverges(
 		t,
 		cfgPath,

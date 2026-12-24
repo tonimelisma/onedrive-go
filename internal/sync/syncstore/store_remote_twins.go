@@ -12,33 +12,23 @@ import (
 )
 
 // Remote twins are OneDrive siblings that OneDrive keeps as distinct items
-// but that this client stores under one path, because stored paths are NFC
+// but that this client stores under one name, because stored names are NFC
 // and OneDrive does not compose every canonically equivalent spelling: live
 // probe L-33 created U+FB2A next to U+05E9 U+05C1, and U+1F71 next to U+03AC,
-// as two items each. remote_state keys rows by path, so the second item hit
-// "UNIQUE constraint failed: remote_state.path" and the failed write stopped
-// the whole drive on every retry.
-//
-// The first item to hold a path keeps it. Every other twin is stored under a
-// shadow path below it, P + "/:twin:" + itemID, a segment no real stored name
-// can contain (':' is forbidden in OneDrive names, and local names with ':'
-// are rejected before upload), and so is its subtree. NUL would be the
-// obvious marker, but SQLite's length() and substr(), which a subtree
-// re-path uses, stop at a NUL in TEXT. A remote_name_twin issue at P blocks
-// remote truth for P and everything below it (domain_truth_status.go), so neither
-// twin syncs, nothing under them is planned, and a baselined holder keeps its
-// baseline. When the holder is deleted or moves away, the lowest-ID twin is
-// promoted to P and syncs normally on the next pass; when a twin is renamed to
-// a distinct name, its row simply moves there. The issue set is recomputed
-// from the shadow rows at the end of every observation commit.
+// as two items each. remote_tree holds both. The remote_state view gives the
+// path P to the one sync knows, else to the first seen, and to every other one
+// P + "/:twin:" + itemID, a segment no real stored name can contain (':' is
+// forbidden in OneDrive names, and local names with ':' are rejected before
+// upload), with what is in it below. A remote_name_twin issue at P makes
+// OneDrive's truth unavailable for P and everything below it
+// (domain_truth_status.go), so neither twin syncs. The issue goes when one of
+// the two is deleted, moved or renamed.
 
 // remoteTwinShadowMarker starts the stored segment of a shadowed twin.
 const remoteTwinShadowMarker = ":twin:"
 
-// sqlListRemoteTwinShadows lists the shadowed twins. Its condition is the
-// one of the partial index idx_remote_state_twin_shadows, literal included,
-// so SQLite reads the index: every observation commit runs it, and a scan of
-// remote_state made each window cost more the more the drive held.
+// sqlListRemoteTwinShadows lists the shadowed twins. It reads the whole tree,
+// so it runs only when there is a twin (reconcileTreeTwinIssuesTx).
 const sqlListRemoteTwinShadows = `SELECT path, '' FROM remote_state WHERE instr(path, '/` + remoteTwinShadowMarker + `') > 0`
 
 func remoteTwinShadowPath(holderPath, itemID string) string {

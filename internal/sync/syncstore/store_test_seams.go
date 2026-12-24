@@ -141,13 +141,13 @@ func (s *SyncStore) ReplaceShortcutRootsForTest(ctx context.Context, records []s
 }
 
 // errBaselineCacheDiverged reports a baseline cache that differs from the
-// baseline table.
+// baseline view.
 var errBaselineCacheDiverged = errors.New("syncstore: the baseline cache differs from the database")
 
 // maxReportedCacheDivergences bounds how many paths a divergence error names.
 const maxReportedCacheDivergences = 5
 
-// CheckCacheConsistencyForTest compares the baseline cache with the baseline table,
+// CheckCacheConsistencyForTest compares the baseline cache with the baseline view,
 // every field of every entry, and returns errBaselineCacheDiverged naming
 // the paths that differ. Without a cache there is nothing to compare. The
 // sync invariant suite runs it after every scenario, model round and crash

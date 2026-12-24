@@ -512,12 +512,10 @@ func normalizeSyncTreePathError(err error) error {
 	return err
 }
 
-// ResolveParentID determines the remote parent ID for a given relative path.
-// Checks baseline (which includes items committed by earlier DAG actions),
-// then falls back to "root" for top-level items. A parent without a baseline
-// row means that the plan is out of date: another action of it gave the row
-// another path or removed it (OneDrive moved the folder), so the action is
-// superseded and the next pass plans it where the folder is by then.
+// ResolveParentID is OneDrive's ID of the folder that holds relPath, "root" or
+// the mounted folder's ID for a top-level item. A folder without one is not on
+// OneDrive as the look saw it, so the action is superseded and the next look
+// decides again.
 func (e *Executor) ResolveParentID(relPath string) (string, error) {
 	parentDir := filepath.Dir(relPath)
 
@@ -533,7 +531,7 @@ func (e *Executor) ResolveParentID(relPath string) (string, error) {
 	// Normalize to forward slashes for map lookups.
 	parentDir = filepath.ToSlash(parentDir)
 
-	// Check baseline (DAG edges ensure parent folder creates commit before children).
+	// The engine makes a folder before what goes into it.
 	if entry, ok := e.baseline.GetByPath(parentDir); ok {
 		return entry.ItemID, nil
 	}

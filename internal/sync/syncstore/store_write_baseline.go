@@ -29,8 +29,7 @@ func (s *SyncStore) ForgetBaselineLocalCtime(ctx context.Context, path string) e
 // prefixBounds is the half-open range [lo, hi) of the paths that start with
 // prefix, under the BINARY collation every path column has: hi is prefix with
 // its last byte raised by one. A range seeks the path index, where a
-// substr() prefix test reads every row of the table per statement (a first
-// sync's observation windows grew with the rows already stored).
+// substr() prefix test reads every row of the table per statement.
 func prefixBounds(prefix string) (lo, hi string) {
 	upper := []byte(prefix)
 	upper[len(upper)-1]++

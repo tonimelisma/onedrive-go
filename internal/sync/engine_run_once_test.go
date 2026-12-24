@@ -854,8 +854,7 @@ func TestRunOnce_ExecutorPartialFailure(t *testing.T) {
 	ctx := t.Context()
 
 	report, err := eng.RunOnce(ctx, syncdomain.SyncBidirectional, RunOptions{})
-	// DAG executor handles individual failures gracefully — RunOnce succeeds
-	// but reports the failure in Stats.
+	// A failed action does not fail the run: the report counts it.
 	require.NoError(t, err, "RunOnce")
 
 	// At least 1 succeeded and at least 1 failed.

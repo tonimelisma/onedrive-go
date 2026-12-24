@@ -40,7 +40,7 @@ type itemDrive struct {
 // itemTestStart is when the stores of these tests begin: before every tick.
 func itemTestStart() time.Time { return time.Unix(0, 1) }
 
-func openItemStoreForTest(t *testing.T, path string) *SyncStore {
+func openStoreAt(t *testing.T, path string) *SyncStore {
 	t.Helper()
 	store, err := OpenSyncStoreForTest(t.Context(), path, slog.New(slog.DiscardHandler), true, itemTestStart, Hooks{SkipFsync: true})
 	require.NoError(t, err)
@@ -53,7 +53,7 @@ func newItemDrive(t *testing.T, seed uint64) *itemDrive {
 	t.Helper()
 
 	return &itemDrive{
-		SyncStore: openItemStoreForTest(t, filepath.Join(t.TempDir(), "items.db")), t: t,
+		SyncStore: openStoreAt(t, filepath.Join(t.TempDir(), "items.db")), t: t,
 		rng: rand.New(rand.NewPCG(seed, 35)), now: 1000, //nolint:gosec // a seeded test
 	}
 }
@@ -575,7 +575,7 @@ func TestStoreItems_ACrashLosesTheRecordNotTheNote(t *testing.T) {
 	require.ErrorIs(t, store.CommitStep(t.Context(), &StepCommit{Step: step, Result: &syncdecide.Result{Version: 1, At: 6}}), assert.AnError)
 	require.NoError(t, store.Close(t.Context()))
 
-	d := &itemDrive{SyncStore: openItemStoreForTest(t, path), t: t}
+	d := &itemDrive{SyncStore: openStoreAt(t, path), t: t}
 	item.Sides[syncdecide.Here].Begun = &syncdecide.Begun{Kind: syncdecide.Make, To: step.To, Version: 1, Facts: syncdecide.Facts{Hash: "h"}, At: 5}
 	assert.Equal(t, item, d.item(7))
 	assert.Empty(t, d.rowsHere())
@@ -649,7 +649,7 @@ func TestStoreItems_AnItemReadsBackAsItWasSaved(t *testing.T) {
 	t.Parallel()
 
 	path := filepath.Join(t.TempDir(), "items.db")
-	d := &itemDrive{SyncStore: openItemStoreForTest(t, path), t: t}
+	d := &itemDrive{SyncStore: openStoreAt(t, path), t: t}
 	folder := syncdecide.Item{
 		Key: 1, Type: syncdomain.ItemTypeFolder,
 		Agreed: &syncdecide.Agreement{Place: syncdecide.Place{Name: "d"}},
@@ -686,7 +686,7 @@ func TestStoreItems_AnItemReadsBackAsItWasSaved(t *testing.T) {
 	require.NoError(t, d.SaveDecision(t.Context(), &syncdecide.Decision{Items: []*syncdecide.Item{&folder, &saved, &empty}}))
 	require.NoError(t, d.Close(t.Context()))
 
-	d.SyncStore = openItemStoreForTest(t, path)
+	d.SyncStore = openStoreAt(t, path)
 	assert.Equal(t, folder, d.item(1))
 	assert.Equal(t, saved, d.item(2))
 	assert.Equal(t, empty, d.item(3))
@@ -808,7 +808,7 @@ func (d *itemDrive) allItems() (items []syncdecide.Item) {
 func TestStoreItems_DirectReadsAreRecordedForWhatTheyNamed(t *testing.T) {
 	t.Parallel()
 
-	store := openItemStoreForTest(t, filepath.Join(t.TempDir(), "state.db"))
+	store := openStoreAt(t, filepath.Join(t.TempDir(), "state.db"))
 	ctx, drive := t.Context(), driveid.New(syncfixture.TestDriveID)
 	require.NoError(t, store.CommitObservation(ctx, []syncdomain.ObservedItem{
 		{DriveID: drive, ItemID: "a", ParentID: "root", Path: "a.txt", ItemType: syncdomain.ItemTypeFile, Size: 1},

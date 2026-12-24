@@ -16,7 +16,7 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 )
 
-// Validates: R-2.8.9
+// Validates: R-2.8.10
 func TestRecordSupersede_WarnsOnceWhenTheSameActionKeepsGoingStale(t *testing.T) {
 	t.Parallel()
 
@@ -54,7 +54,7 @@ func TestSupersedeParkDelay_DoublesToACap(t *testing.T) {
 	assert.Equal(t, durableRecheckMaxDelay, durableRecheckRetryDelay(40))
 }
 
-// Validates: R-2.8.9, R-2.8.11
+// Validates: R-2.8.10, R-2.8.11
 //
 // Ordinary supersedes keep no retry work; the same action superseded
 // supersedeParkThreshold times in a row is parked in retry_work with a future

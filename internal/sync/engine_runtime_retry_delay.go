@@ -139,7 +139,7 @@ func durableRecheckRetryDelay(attempt int) time.Duration {
 
 // supersedeParkThreshold is how many consecutive identical supersedes of one
 // action make it wedged. Below it a supersede replans at once and
-// keeps no retry work (R-2.8.9), as truth moving on between planning and
+// keeps no retry work (R-2.8.10), as truth moving on between the look and
 // execution should. From it on the action is parked in retry_work with
 // exponential backoff: a precondition that can never hold costs one attempt
 // per backoff step instead of a hot replan loop in watch mode, the parked

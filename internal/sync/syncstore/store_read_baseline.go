@@ -1,8 +1,8 @@
 // Baseline reads of the sync store.
 //
 // Contents:
-//   - Load:                  read baseline table into memory
-//   - scanBaselineRow:       scan single baseline row with nullable handling
+//   - Load:                  read the baseline view into memory
+//   - scanBaselineRow:       scan one row of it with nullable handling
 
 package syncstore
 
@@ -16,9 +16,9 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 )
 
-// Load returns the store's baseline cache, reading the baseline table on the
-// first call. Every later call returns the same cache: the store keeps it
-// current itself (forgetCachedBaseline after each transaction), which is
+// Load returns the store's baseline cache, reading the baseline view on the
+// first call and after a commit that changed it (forgetCachedBaseline). Every
+// call returns the same cache, which is
 // safe because SyncStore exclusively owns the database (sole-writer
 // pattern with SetMaxOpenConns(1)). Callers get the read-only view; only the
 // store writes the cache.
@@ -80,7 +80,7 @@ func loadBaselineEntries(ctx context.Context, runner sqlTxRunner, contentDriveID
 	return entries, nil
 }
 
-// scanBaselineRow scans a single row from the baseline table, handling
+// scanBaselineRow scans a single row of the baseline view, handling
 // nullable columns with sql.Null* types.
 func scanBaselineRow(rows *sql.Rows, contentDriveID driveid.ID) (*syncdomain.BaselineEntry, error) {
 	var (

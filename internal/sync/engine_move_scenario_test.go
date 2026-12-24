@@ -108,7 +108,7 @@ func TestRunOnce_LocalFolderMoveBecomesOneRemoteMoveWithoutResurrectingSource(t 
 }
 
 // Validates: R-2.17.1
-func TestRunOnce_LegacyFolderBaselineGainsIdentityAndMovesAsOne(t *testing.T) {
+func TestRunOnce_AFolderWithoutAnIdentityGainsItAndMovesAsOne(t *testing.T) {
 	t.Parallel()
 
 	driveID := driveid.New(syncfixture.EngineTestDriveID)
@@ -120,8 +120,7 @@ func TestRunOnce_LegacyFolderBaselineGainsIdentityAndMovesAsOne(t *testing.T) {
 	eng, syncRoot := newTestEngine(t, remote.client(t))
 	runScenarioPass(t, eng)
 
-	// Simulate a state database written before folder baselines recorded
-	// their filesystem identity.
+	// The folders were synced while their disk told no file identities.
 	syncstoretest.ChangeRemembered(t, eng.baseline, func(_ string, itemType syncdomain.ItemType, f *syncdecide.Facts) bool {
 		f.Identity, f.HasIdentity = synctree.FileIdentity{}, false
 
@@ -135,7 +134,7 @@ func TestRunOnce_LegacyFolderBaselineGainsIdentityAndMovesAsOne(t *testing.T) {
 	require.NoError(t, os.Rename(filepath.Join(syncRoot, "old"), filepath.Join(syncRoot, "new")))
 	runScenarioPass(t, eng)
 
-	assert.Equal(t, []string{"item-old->new"}, remote.moves, "a legacy folder must move as one item once its identity is known")
+	assert.Equal(t, []string{"item-old->new"}, remote.moves, "a folder moves as one item once its identity is known")
 	assert.Empty(t, remote.folderCreates)
 	assert.Empty(t, remote.deletes)
 	assert.Zero(t, remote.uploads)

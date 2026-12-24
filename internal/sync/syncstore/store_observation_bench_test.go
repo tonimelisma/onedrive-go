@@ -13,7 +13,7 @@ import (
 )
 
 // BenchmarkCommitObservationWindow times one observation window on
-// remote_state tables of 10,000 and 100,000 rows: 200 new items, as one page
+// stores with 10,000 and 100,000 OneDrive items: 200 new items, as one page
 // of a first sync's delta commits, and 2, as a watch's poll commits. A
 // window's cost should not grow with the rows already stored: a statement
 // that scans the table per window makes every poll pay for the drive's size.

@@ -67,7 +67,7 @@ type ObservedItem struct {
 	ReuploadLocal bool
 }
 
-// RemoteStateRow represents a row from the remote_state table.
+// RemoteStateRow represents a row of the remote_state view.
 type RemoteStateRow struct {
 	DriveID  driveid.ID
 	ItemID   string

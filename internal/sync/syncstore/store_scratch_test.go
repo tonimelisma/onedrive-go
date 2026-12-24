@@ -154,7 +154,7 @@ func TestCreateScratchPlanningStore_SeedsCommittedStateAndCleansUp(t *testing.T)
 // Validates: R-2.1.5, R-6.5.2
 //
 // A dry run plans from what is committed: the scratch store copies the
-// baseline table, not the cache, so a cache that lags or leads the
+// baseline view, not the cache, so a cache that lags or leads the
 // database cannot reach the plan.
 func TestCreateScratchPlanningStore_CopiesTheDatabaseNotAStaleCache(t *testing.T) {
 	t.Parallel()
