@@ -48,6 +48,7 @@ func seedScratchPlanningSource(t *testing.T, store *SyncStore, driveID driveid.I
 	ctx := t.Context()
 
 	require.NoError(t, store.CommitObservation(ctx, []syncdomain.ObservedItem{
+		{DriveID: driveID, ItemID: "folder", Path: "folder", ItemType: syncdomain.ItemTypeFolder},
 		{
 			DriveID:  driveID,
 			ItemID:   "remote-1",
@@ -73,38 +74,27 @@ func seedScratchPlanningSource(t *testing.T, store *SyncStore, driveID driveid.I
 	require.NoError(t, store.MarkFullRemoteRefresh(ctx, driveID, refreshAt, syncdomain.RemoteObservationModeDelta))
 }
 
-// seedScratchPlanningBaseline writes the baseline rows the scratch store must
-// copy, straight into the database.
+// seedScratchPlanningBaseline seeds the synced items the scratch store must
+// copy.
 func seedScratchPlanningBaseline(t *testing.T, store *SyncStore, driveID driveid.ID) {
 	t.Helper()
 
-	for _, entry := range []*syncdomain.BaselineEntry{
-		{
-			Path:            "baseline.txt",
-			DriveID:         driveID,
-			ItemID:          "baseline-1",
-			ParentID:        "root",
-			ItemType:        syncdomain.ItemTypeFile,
-			LocalHash:       "local-hash",
-			RemoteHash:      "remote-hash",
-			LocalSize:       33,
-			LocalSizeKnown:  true,
-			RemoteSize:      44,
-			RemoteSizeKnown: true,
-			LocalMtime:      303,
-			RemoteMtime:     404,
-			ETag:            "etag-baseline",
-		},
-		{
-			Path:     "folder",
-			DriveID:  driveID,
-			ItemID:   "baseline-folder",
-			ParentID: "root",
-			ItemType: syncdomain.ItemTypeFolder,
-		},
-	} {
-		require.NoError(t, upsertBaselineRowTx(t.Context(), store.db, entry))
-	}
+	seedSynced(t, store, syncdomain.BaselineMutation{
+		Action:          syncdomain.ActionDownload,
+		Path:            "baseline.txt",
+		DriveID:         driveID,
+		ItemID:          "baseline-1",
+		ItemType:        syncdomain.ItemTypeFile,
+		LocalHash:       "local-hash",
+		RemoteHash:      "remote-hash",
+		LocalSize:       33,
+		LocalSizeKnown:  true,
+		RemoteSize:      44,
+		RemoteSizeKnown: true,
+		LocalMtime:      303,
+		RemoteMtime:     404,
+		ETag:            "etag-baseline",
+	}, syncedFolder("folder", "folder"))
 }
 
 // Validates: R-2.1.5
@@ -136,11 +126,12 @@ func TestCreateScratchPlanningStore_SeedsCommittedStateAndCleansUp(t *testing.T)
 
 	remoteRows, err := queryRemoteStateRowsWithRunner(ctx, scratch.db, sqlListRemoteState+" ORDER BY path", driveid.ID{})
 	require.NoError(t, err)
-	require.Len(t, remoteRows, 2)
-	assert.Equal(t, "folder/remote-two.txt", remoteRows[0].Path)
-	assert.Equal(t, "remote-one.txt", remoteRows[1].Path)
-	assert.Equal(t, "remote-2", remoteRows[0].ItemID)
-	assert.Equal(t, "remote-1", remoteRows[1].ItemID)
+	require.Len(t, remoteRows, 3)
+	assert.Equal(t, "folder", remoteRows[0].Path)
+	assert.Equal(t, "folder/remote-two.txt", remoteRows[1].Path)
+	assert.Equal(t, "remote-one.txt", remoteRows[2].Path)
+	assert.Equal(t, "remote-2", remoteRows[1].ItemID)
+	assert.Equal(t, "remote-1", remoteRows[2].ItemID)
 
 	loadedBaseline, err := scratch.Load(ctx)
 	require.NoError(t, err)
@@ -176,9 +167,15 @@ func TestCreateScratchPlanningStore_CopiesTheDatabaseNotAStaleCache(t *testing.T
 	require.NoError(t, err)
 
 	// One row reaches the database behind the cache, one the cache alone.
-	require.NoError(t, upsertBaselineRowTx(ctx, store.db, &syncdomain.BaselineEntry{
-		Path: "committed.txt", DriveID: driveID, ItemID: "item-committed", ParentID: "root", ItemType: syncdomain.ItemTypeFile,
-	}))
+	if store.ByItem() {
+		_, err = store.db.ExecContext(ctx, `INSERT INTO items (item_type, agreed, agreed_name, l_presence, r_presence, r_id)
+			VALUES ('file', 1, 'committed.txt', 1, 1, 'item-committed')`)
+	} else {
+		err = upsertBaselineRowTx(ctx, store.db, &syncdomain.BaselineEntry{
+			Path: "committed.txt", DriveID: driveID, ItemID: "item-committed", ParentID: "root", ItemType: syncdomain.ItemTypeFile,
+		})
+	}
+	require.NoError(t, err)
 	store.cachedBaseline().put(&syncdomain.BaselineEntry{
 		Path: "cache-only.txt", DriveID: driveID, ItemID: "item-cache-only", ParentID: "root", ItemType: syncdomain.ItemTypeFile,
 	})

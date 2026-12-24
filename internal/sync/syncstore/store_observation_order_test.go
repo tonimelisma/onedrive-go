@@ -153,10 +153,16 @@ func TestCommitObservation_SubtreeRepathOntoAHeldPathKeepsBothApart(t *testing.T
 	}, "t2", driveID))
 
 	paths := remoteStatePathsByID(t, mgr)
-	assert.Equal(t, "dst", paths["dst"])
-	assert.Equal(t, "dst/same.txt", paths["d1"])
-	assert.Equal(t, remoteTwinShadowPath("dst", "src"), paths["src"])
-	assert.Equal(t, remoteTwinShadowPath("dst", "src")+"/same.txt", paths["s1"])
+	// Neither was ever synced, so either may stand for the name: the one that
+	// had it, or by item the one OneDrive told of first.
+	holder, held, twin, twins := "dst", "d1", "src", "s1"
+	if mgr.ByItem() {
+		holder, held, twin, twins = twin, twins, holder, held
+	}
+	assert.Equal(t, map[string]string{
+		holder: "dst", held: "dst/same.txt",
+		twin: remoteTwinShadowPath("dst", twin), twins: remoteTwinShadowPath("dst", twin) + "/same.txt",
+	}, paths)
 	assert.Equal(t, []string{"dst"}, twinIssuePaths(t, mgr))
 }
 

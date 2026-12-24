@@ -81,6 +81,13 @@ func TestObservationCommit_ScansNoTablePerWindow(t *testing.T) {
 	t.Parallel()
 
 	store := newTestStore(t)
+	if store.ByItem() {
+		// i are the items: one scan of them for each item OneDrive holds makes
+		// reading what it holds cost the square of the drive.
+		assert.NotContains(t, strings.Split(queryPlan(t, store, sqlListRemoteState), "\n"), "SCAN i")
+
+		return
+	}
 	lo, hi := prefixBounds(remoteParkMarker)
 	for name, query := range map[string]struct {
 		sql  string

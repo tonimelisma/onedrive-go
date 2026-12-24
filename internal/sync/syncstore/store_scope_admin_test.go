@@ -80,9 +80,8 @@ func TestReadDriveStatusSnapshot(t *testing.T) {
 	driveID := driveid.New(syncfixture.TestDriveID)
 	scopeKey := syncdomain.SKPermRemoteWrite("Shared/Docs")
 
-	require.NoError(t, store.CommitMutation(t.Context(), &syncdomain.BaselineMutation{
+	seedSynced(t, store, syncdomain.BaselineMutation{
 		Action:          syncdomain.ActionDownload,
-		Success:         true,
 		Path:            "ok.txt",
 		DriveID:         driveID,
 		ItemID:          "item-ok",
@@ -95,7 +94,7 @@ func TestReadDriveStatusSnapshot(t *testing.T) {
 		RemoteSizeKnown: true,
 		LocalMtime:      1700000000,
 		RemoteMtime:     1700000000,
-	}))
+	})
 	seedObservationIssueRowForTest(t, store, &syncdomain.ObservationIssue{
 		Path:      "bad:name.txt",
 		DriveID:   driveID,
@@ -125,22 +124,20 @@ func TestReadDriveStatusSnapshot_RemoteDriftUsesPlannerContentTest(t *testing.T)
 	driveID := driveid.New(syncfixture.TestDriveID)
 
 	// Baseline never records a folder mtime; Graph always reports one.
-	require.NoError(t, store.CommitMutation(t.Context(), &syncdomain.BaselineMutation{
+	seedSynced(t, store, syncdomain.BaselineMutation{
 		Action:   syncdomain.ActionFolderCreate,
-		Success:  true,
 		Path:     "Docs",
 		DriveID:  driveID,
 		ItemID:   "item-docs",
 		ItemType: syncdomain.ItemTypeFolder,
-	}))
+	})
 	for _, file := range []struct{ path, id, hash string }{
 		{path: "same.txt", id: "item-same", hash: "abc"},
 		{path: "changed.txt", id: "item-changed", hash: "abc"},
 		{path: "lost-hash.txt", id: "item-lost-hash", hash: "abc"},
 	} {
-		require.NoError(t, store.CommitMutation(t.Context(), &syncdomain.BaselineMutation{
+		seedSynced(t, store, syncdomain.BaselineMutation{
 			Action:          syncdomain.ActionDownload,
-			Success:         true,
 			Path:            file.path,
 			DriveID:         driveID,
 			ItemID:          file.id,
@@ -153,19 +150,17 @@ func TestReadDriveStatusSnapshot_RemoteDriftUsesPlannerContentTest(t *testing.T)
 			RemoteSizeKnown: true,
 			LocalMtime:      1700000000,
 			RemoteMtime:     1700000000,
-		}))
+		})
 	}
 
-	// The commits above wrote matching remote_state rows; replace them with
-	// what a later remote observation reports.
-	_, err := store.db.ExecContext(t.Context(), `
-		INSERT OR REPLACE INTO remote_state (item_id, path, item_type, hash, size, mtime)
-		VALUES
-			('item-docs', 'Docs', 'folder', NULL, NULL, 1777605693000000000),
-			('item-same', 'same.txt', 'file', 'abc', 3, 1700000999),
-			('item-lost-hash', 'lost-hash.txt', 'file', NULL, 3, 1700000000),
-			('item-changed', 'changed.txt', 'file', 'def', 3, 1700000000)`)
-	require.NoError(t, err)
+	// What a later remote observation reports.
+	seedOneDrive(
+		t, store,
+		syncdomain.ObservedItem{ItemID: "item-docs", Path: "Docs", ItemType: syncdomain.ItemTypeFolder, Mtime: 1777605693000000000},
+		syncdomain.ObservedItem{ItemID: "item-same", Path: "same.txt", ItemType: syncdomain.ItemTypeFile, Hash: "abc", Size: 3, Mtime: 1700000999},
+		syncdomain.ObservedItem{ItemID: "item-lost-hash", Path: "lost-hash.txt", ItemType: syncdomain.ItemTypeFile, Size: 3, Mtime: 1700000000},
+		syncdomain.ObservedItem{ItemID: "item-changed", Path: "changed.txt", ItemType: syncdomain.ItemTypeFile, Hash: "def", Size: 3, Mtime: 1700000000},
+	)
 
 	snapshot, err := ReadDriveStatusSnapshot(t.Context(), syncStorePathForStoreScopeTest(t, store), syncfixture.TestLogger(t), syncdomain.ContentFilterConfig{})
 	require.NoError(t, err)

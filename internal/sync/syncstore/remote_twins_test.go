@@ -8,6 +8,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
+	"github.com/tonimelisma/onedrive-go/internal/namekey"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 )
@@ -63,7 +64,7 @@ func TestCommitObservation_RemoteTwinFolderKeepsItsSubtreeApart(t *testing.T) {
 
 	mgr := newTestStore(t)
 	driveID := driveid.New(syncfixture.TestDriveID)
-	folder := "ά"
+	folder := namekey.Stored("ά")
 	require.NoError(t, mgr.CommitObservation(t.Context(), []syncdomain.ObservedItem{
 		{DriveID: driveID, ItemID: "oxia", Path: folder, ItemType: syncdomain.ItemTypeFolder},
 		{DriveID: driveID, ItemID: "tonos", Path: folder, ItemType: syncdomain.ItemTypeFolder},
@@ -172,7 +173,7 @@ func TestCommitObservationWindow_MissesADeleteWhenAnItemIsAtAnUnreportedOnesPath
 		item.IsDeleted = true
 		return item
 	}
-	created := file("new", "root", "docs/a.txt")
+	created := file("new", "docs", "docs/a.txt")
 
 	for name, tc := range map[string]struct {
 		window []syncdomain.ObservedItem
@@ -182,10 +183,12 @@ func TestCommitObservationWindow_MissesADeleteWhenAnItemIsAtAnUnreportedOnesPath
 		"both are reported":                            {window: []syncdomain.ObservedItem{file("a", "docs", "docs/a.txt"), created}},
 		"the recorded item moved away":                 {window: []syncdomain.ObservedItem{created, file("a", "root", "b.txt")}},
 		"the recorded item is reported deleted":        {window: []syncdomain.ObservedItem{deleted(file("a", "docs", "docs/a.txt")), created}},
-		"its folder moved away with it":                {window: []syncdomain.ObservedItem{folder("docs", "old"), created}},
-		"the item at its path is a deleted one":        {window: []syncdomain.ObservedItem{deleted(created)}},
-		"a path nothing holds":                         {window: []syncdomain.ObservedItem{file("new", "docs", "docs/b.txt")}},
-		"nothing changed":                              {},
+		"its folder moved away with it": {window: []syncdomain.ObservedItem{
+			folder("docs", "old"), folder("docs-2", "docs"), file("new", "docs-2", "docs/a.txt"),
+		}},
+		"the item at its path is a deleted one": {window: []syncdomain.ObservedItem{deleted(created)}},
+		"a path nothing holds":                  {window: []syncdomain.ObservedItem{file("new", "docs", "docs/b.txt")}},
+		"nothing changed":                       {},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()

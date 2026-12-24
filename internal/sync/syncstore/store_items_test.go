@@ -15,6 +15,7 @@ import (
 
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncdecide"
+	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 	"github.com/tonimelisma/onedrive-go/internal/synctree"
 )
@@ -82,7 +83,7 @@ func (d *itemDrive) look(o *LookOptions) (part, whole syncdecide.Known, partLook
 	}
 	_, err = tx.ExecContext(ctx, sqlMakeLookTables+`INSERT INTO settled VALUES (0, -1, '', '', 'folder');`)
 	require.NoError(d.t, err)
-	l.known.Items, err = queryItemsTx(ctx, tx, `1 ORDER BY key`)
+	l.known.Items, err = everyItemTx(ctx, tx)
 	require.NoError(d.t, err)
 	for i := range l.known.Items {
 		l.byKey[l.known.Items[i].Key] = &l.known.Items[i]
@@ -532,4 +533,160 @@ func TestStoreByItem_ACrashLosesTheRecordNotTheNote(t *testing.T) {
 	_, err = OpenSyncStoreForTest(t.Context(), path, slog.New(slog.DiscardHandler), true, nil, Hooks{SkipFsync: true})
 	var generation *storeGenerationError
 	require.ErrorAs(t, err, &generation)
+}
+
+// Every field of an item has a value of its own, so one that is not written,
+// or read back as another, shows.
+//
+// Validates: R-2.2, R-2.5.2, R-6.7.17
+func TestStoreByItem_AnItemReadsBackAsItWasSaved(t *testing.T) {
+	t.Parallel()
+
+	path := filepath.Join(t.TempDir(), "items.db")
+	d := &itemDrive{SyncStore: openItemStoreForTest(t, path), t: t}
+	folder := syncdecide.Item{
+		Key: 1, Type: syncdomain.ItemTypeFolder,
+		Agreed: &syncdecide.Agreement{Place: syncdecide.Place{Name: "d"}},
+		Sides: [2]syncdecide.Held{
+			{Presence: syncdecide.Has, Place: syncdecide.Place{Name: "d"}},
+			{Presence: syncdecide.Has, Place: syncdecide.Place{Name: "d"}, Facts: syncdecide.Facts{ID: "folder"}},
+		},
+	}
+	saved := syncdecide.Item{
+		Key: 2, Type: syncdomain.ItemTypeFile,
+		Agreed: &syncdecide.Agreement{Place: syncdecide.Place{Parent: 1, Name: "agreed"}, Version: 3},
+		Sides: [2]syncdecide.Held{{
+			Presence: syncdecide.Has, Place: syncdecide.Place{Parent: 1, Name: "here"}, Version: 3, Aside: "aside here", Wrote: 5,
+			Facts: syncdecide.Facts{
+				Hash: "hash here", Size: 6, ModTime: 7, ChangeTime: 8, HasIdentity: true,
+				Identity: synctree.FileIdentity{Device: 9, Inode: 10, BirthTime: 11},
+			},
+			Begun: &syncdecide.Begun{
+				Kind: syncdecide.Move, To: syncdecide.Place{Parent: 1, Name: "to here"}, Version: 12, Facts: syncdecide.Facts{Hash: "begun"}, At: 13,
+			},
+		}, {
+			Presence: syncdecide.Has, Place: syncdecide.Place{Parent: 1, Name: "there"}, Version: 3, Aside: "aside there", Wrote: 15,
+			Facts: syncdecide.Facts{ID: "id", ETag: "tag", SizeUnknown: true, ModTime: 16},
+			Begun: &syncdecide.Begun{Kind: syncdecide.Write, To: syncdecide.Place{Name: "to there"}, Version: 17, Facts: syncdecide.Facts{ID: "made"}, At: 18},
+		}},
+	}
+	empty := syncdecide.Item{
+		Key: 3, Type: syncdomain.ItemTypeFile, Agreed: &syncdecide.Agreement{Place: syncdecide.Place{Name: "empty"}, Version: 1},
+		Sides: [2]syncdecide.Held{
+			{Presence: syncdecide.Has, Place: syncdecide.Place{Name: "empty"}, Version: 1},
+			{Presence: syncdecide.Has, Place: syncdecide.Place{Name: "empty"}, Version: 1, Facts: syncdecide.Facts{ID: "none"}},
+		},
+	}
+	require.NoError(t, d.SaveDecision(t.Context(), &syncdecide.Decision{Items: []syncdecide.Item{folder, saved, empty}}))
+	require.NoError(t, d.Close(t.Context()))
+
+	d.SyncStore = openItemStoreForTest(t, path)
+	assert.Equal(t, folder, d.item(1))
+	assert.Equal(t, saved, d.item(2))
+	assert.Equal(t, empty, d.item(3))
+
+	synced, err := d.Load(t.Context())
+	require.NoError(t, err)
+	file, found := synced.GetByPath("d/agreed")
+	require.True(t, found, "it is synced where both sides agreed")
+	assert.Equal(t, "id", file.ItemID)
+	assert.Equal(t, "folder", file.ParentID)
+	assert.Equal(t, "hash here", file.LocalHash)
+	assert.Empty(t, file.RemoteHash, "OneDrive gave no hash")
+	assert.False(t, file.RemoteSizeKnown, "nor a size")
+	assert.Equal(t, int64(11), file.LocalBirthTime)
+	none, found := synced.GetByPath("empty")
+	require.True(t, found)
+	assert.True(t, none.LocalSizeKnown, "zero bytes is a known size")
+	assert.True(t, none.RemoteSizeKnown)
+	assert.Zero(t, none.LocalSize)
+}
+
+// A statement that fails, and a commit that fails, leave what the store reads
+// from memory and what it has written the same, without the change. The change
+// is made once the fault is gone.
+//
+// Validates: R-6.5.1, R-6.5.2
+func TestStoreByItem_AFailedCommitLeavesTheCacheAndTheDatabaseAgreeing(t *testing.T) {
+	t.Parallel()
+
+	registerFaultDriver(t)
+	path := filepath.Join(t.TempDir(), "items.db")
+	store, err := OpenSyncStoreForTest(t.Context(), path, slog.New(slog.DiscardHandler), true, nil, Hooks{
+		Items: true, SkipFsync: true, Driver: syncfixture.FaultDriverName,
+	})
+	require.NoError(t, err)
+	t.Cleanup(func() { assert.NoError(t, store.Close(context.WithoutCancel(t.Context()))) })
+	fault := syncfixture.FaultForPath(path)
+	d := &itemDrive{SyncStore: store, t: t}
+	ctx := t.Context()
+
+	held := syncdecide.Held{Presence: syncdecide.Has, Place: syncdecide.Place{Name: "a"}, Version: 1, Facts: syncdecide.Facts{ID: "id", Hash: "h"}}
+	item := syncdecide.Item{Key: 1, Type: syncdomain.ItemTypeFile, Agreed: &syncdecide.Agreement{Place: held.Place, Version: 1}}
+	item.Sides = [2]syncdecide.Held{held, held}
+	step := &syncdecide.Step{
+		Kind: syncdecide.Move, Item: 1, Type: item.Type, Side: syncdecide.OneDrive, To: syncdecide.Place{Name: "b"}, Version: 1, Before: held,
+	}
+	moved := item
+	moved.Agreed = &syncdecide.Agreement{Place: step.To, Version: 1}
+	moved.Sides[syncdecide.Here].Place = step.To
+	for _, change := range []struct {
+		name string
+		do   func() error
+		// paths are what is synced afterwards.
+		paths []string
+	}{
+		{"a decision", func() error { return store.SaveDecision(ctx, &syncdecide.Decision{Items: []syncdecide.Item{item}}) }, []string{"a"}},
+		{"what both sides agree on since", func() error {
+			return store.SaveDecision(ctx, &syncdecide.Decision{Items: []syncdecide.Item{moved}})
+		}, []string{"b"}},
+		{"the note of a step", func() error { return store.NoteStep(ctx, step, &held.Facts, 2) }, []string{"b"}},
+		{"a step", func() error {
+			return store.CommitStep(ctx, &StepCommit{
+				Step: step, Result: &syncdecide.Result{Facts: held.Facts, Version: 1, At: 3}, DriveID: driveid.New(itemTestDrive),
+			})
+		}, []string{"b"}},
+	} {
+		before, err := store.Load(ctx)
+		require.NoError(t, err)
+		was := baselinePaths(before)
+		rows := d.allItems()
+		for _, at := range []string{"INTO items", syncfixture.FaultCommit} {
+			fault.Arm(at, syncfixture.ErrInjectedFault)
+			require.ErrorIs(t, change.do(), syncfixture.ErrInjectedFault, "%s: %s", change.name, at)
+			assert.Equal(t, rows, d.allItems(), "%s: nothing is written after a failed %s", change.name, at)
+			still, loadErr := store.Load(ctx)
+			require.NoError(t, loadErr)
+			assert.Equal(t, was, baselinePaths(still), "%s: %s", change.name, at)
+			require.NoError(t, store.CheckCacheConsistencyForTest(ctx))
+		}
+		require.NoError(t, change.do(), change.name)
+		after, err := store.Load(ctx)
+		require.NoError(t, err)
+		assert.Equal(t, change.paths, baselinePaths(after), change.name)
+		assert.NotEqual(t, rows, d.allItems(), change.name)
+		require.NoError(t, store.CheckCacheConsistencyForTest(ctx))
+	}
+}
+
+func baselinePaths(baseline syncdomain.BaselineView) (paths []string) {
+	baseline.ForEachPath(func(path string, _ syncdomain.BaselineEntry) { paths = append(paths, path) })
+	slices.Sort(paths)
+
+	return paths
+}
+
+func everyItemTx(ctx context.Context, tx sqlTxRunner) ([]syncdecide.Item, error) {
+	return queryItemsTx(ctx, tx, `1 ORDER BY key`)
+}
+
+func (d *itemDrive) allItems() (items []syncdecide.Item) {
+	d.t.Helper()
+	d.inTx(func(tx sqlTxRunner) (err error) {
+		items, err = everyItemTx(d.t.Context(), tx)
+
+		return err
+	})
+
+	return items
 }

@@ -73,14 +73,7 @@ func TestSyncStore_Close_CheckpointsWAL(t *testing.T) {
 	require.NoError(t, err)
 
 	// Write some data to ensure WAL has content.
-	ctx := t.Context()
-	_, err = mgr.db.ExecContext(ctx,
-		`INSERT INTO baseline (path, item_id, parent_id, item_type,
-		 local_hash, remote_hash, local_size, remote_size, local_mtime, remote_mtime, etag)
-		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		"/test.txt", "item1", "parent1", "file",
-		"hash1", "hash1", 100, 100, 1700000000, 1700000000, "etag1")
-	require.NoError(t, err)
+	seedOneDrive(t, mgr, syncdomain.ObservedItem{ItemID: "item1", Path: "test.txt", ItemType: syncdomain.ItemTypeFile, Hash: "h", Size: 1})
 
 	// Close should checkpoint and remove the WAL file.
 	require.NoError(t, mgr.Close(t.Context()))
@@ -102,25 +95,14 @@ func TestCheckpoint_DoesNotPruneRemoteMirrorRows(t *testing.T) {
 	mgr := newTestStore(t)
 	ctx := t.Context()
 
-	// Checkpoint no longer treats remote_state as a lifecycle queue, so mirror
-	// rows are never pruned by database housekeeping.
-	_, err := mgr.db.ExecContext(ctx,
-		`INSERT INTO remote_state (item_id, path, item_type)
-		 VALUES (?, ?, ?)`,
-		"old-item", "/old.txt", "file")
-	require.NoError(t, err)
-
-	// Insert a second row to ensure older/newer mirror entries both survive.
-	_, err = mgr.db.ExecContext(ctx,
-		`INSERT INTO remote_state (item_id, path, item_type)
-		 VALUES (?, ?, ?)`,
-		"new-item", "/new.txt", "file")
-	require.NoError(t, err)
+	// An older and a newer item both stay: housekeeping prunes neither.
+	seedOneDrive(t, mgr, syncdomain.ObservedItem{ItemID: "old-item", Path: "old.txt", ItemType: syncdomain.ItemTypeFile, Hash: "h", Size: 1})
+	seedOneDrive(t, mgr, syncdomain.ObservedItem{ItemID: "new-item", Path: "new.txt", ItemType: syncdomain.ItemTypeFile, Hash: "h", Size: 1})
 
 	require.NoError(t, mgr.Checkpoint(ctx))
 
 	var count int
-	err = mgr.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM remote_state`).Scan(&count)
+	err := mgr.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM remote_state`).Scan(&count)
 	require.NoError(t, err)
 	assert.Equal(t, 2, count, "checkpoint must preserve remote mirror rows")
 }
@@ -178,17 +160,12 @@ func TestCheckpoint_PreservesRemoteMirrorRows(t *testing.T) {
 	mgr := newTestStore(t)
 	ctx := t.Context()
 
-	// Insert an old remote mirror row.
-	_, err := mgr.db.ExecContext(ctx,
-		`INSERT INTO remote_state (item_id, path, item_type)
-		 VALUES (?, ?, ?)`,
-		"item1", "/old.txt", "file")
-	require.NoError(t, err)
+	seedOneDrive(t, mgr, syncdomain.ObservedItem{ItemID: "item1", Path: "old.txt", ItemType: syncdomain.ItemTypeFile, Hash: "h", Size: 1})
 
 	require.NoError(t, mgr.Checkpoint(ctx))
 
 	var count int
-	err = mgr.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM remote_state`).Scan(&count)
+	err := mgr.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM remote_state`).Scan(&count)
 	require.NoError(t, err)
 	assert.Equal(t, 1, count, "checkpoint should not prune the remote mirror")
 }
@@ -205,7 +182,7 @@ func TestSyncStore_ReopenPreservesDurableRecoveryTruth(t *testing.T) {
 
 	mgr, err := NewSyncStore(ctx, dbPath, synctest.TestLogger(t))
 	require.NoError(t, err)
-	seedDurableRecoveryTruth(t, ctx, mgr, driveID, scopeKey, now)
+	seedDurableRecoveryTruth(t, mgr, driveID, scopeKey, now)
 	require.NoError(t, mgr.Close(ctx))
 
 	reopened, err := NewSyncStore(ctx, dbPath, synctest.TestLogger(t))
@@ -216,16 +193,16 @@ func TestSyncStore_ReopenPreservesDurableRecoveryTruth(t *testing.T) {
 
 func seedDurableRecoveryTruth(
 	t *testing.T,
-	ctx context.Context,
 	mgr *SyncStore,
 	driveID driveid.ID,
 	scopeKey syncdomain.ScopeKey,
 	now time.Time,
 ) {
 	t.Helper()
-	require.NoError(t, mgr.CommitMutation(ctx, &syncdomain.BaselineMutation{
+
+	ctx := t.Context()
+	seedSynced(t, mgr, syncedFolder("docs", "remote-parent"), syncdomain.BaselineMutation{
 		Action:          syncdomain.ActionDownload,
-		Success:         true,
 		Path:            "docs/report.txt",
 		DriveID:         driveID,
 		ItemID:          "remote-report",
@@ -240,7 +217,7 @@ func seedDurableRecoveryTruth(
 		LocalMtime:      now.UnixNano(),
 		RemoteMtime:     now.UnixNano(),
 		ETag:            "etag-report",
-	}))
+	})
 	require.NoError(t, mgr.ReplaceLocalStateForTest(ctx, []syncdomain.LocalStateRow{{
 		Path:             "docs/report.txt",
 		ItemType:         syncdomain.ItemTypeFile,
@@ -252,8 +229,11 @@ func seedDurableRecoveryTruth(
 		LocalHasIdentity: true,
 	}}))
 	require.NoError(t, mgr.CommitObservation(ctx, []syncdomain.ObservedItem{{
+		DriveID: driveID, ItemID: "remote-parent", Path: "docs", ItemType: syncdomain.ItemTypeFolder,
+	}, {
 		DriveID:  driveID,
 		ItemID:   "remote-report",
+		ParentID: "remote-parent",
 		Path:     "docs/report.txt",
 		ItemType: syncdomain.ItemTypeFile,
 		Hash:     "remote-hash",
@@ -305,8 +285,8 @@ func assertDurableRecoveryTruth(t *testing.T, ctx context.Context, store *SyncSt
 
 	remoteRows, err := store.ListRemoteState(ctx)
 	require.NoError(t, err)
-	require.Len(t, remoteRows, 1)
-	assert.Equal(t, "remote-report", remoteRows[0].ItemID)
+	require.Len(t, remoteRows, 2)
+	assert.ElementsMatch(t, []string{"remote-parent", "remote-report"}, []string{remoteRows[0].ItemID, remoteRows[1].ItemID})
 
 	state, err := store.ReadObservationState(ctx)
 	require.NoError(t, err)
@@ -360,9 +340,8 @@ func TestSyncStore_ForgetBaselineLocalCtime_ClearsOnlyTheChangeTime(t *testing.T
 	ctx := t.Context()
 	synced := syncdomain.BaselineMutation{
 		Action:                syncdomain.ActionDownload,
-		Success:               true,
 		Path:                  "docs/readme.md",
-		DriveID:               driveid.New("drive1"),
+		DriveID:               driveid.New(syncfixture.TestDriveID),
 		ItemID:                "item1",
 		ItemType:              syncdomain.ItemTypeFile,
 		LocalHash:             "abc123",
@@ -376,8 +355,10 @@ func TestSyncStore_ForgetBaselineLocalCtime_ClearsOnlyTheChangeTime(t *testing.T
 		LocalHasIdentity:      true,
 		LocalIdentityObserved: true,
 	}
-	commitAll(t, mgr, ctx, []syncdomain.BaselineMutation{synced})
-	before, ok := mgr.cachedBaseline().GetByPath(synced.Path)
+	seedSynced(t, mgr, syncedFolder("docs", "docs-id"), synced)
+	loaded, err := mgr.Load(ctx)
+	require.NoError(t, err)
+	before, ok := loaded.GetByPath(synced.Path)
 	require.True(t, ok)
 	want := before
 	want.LocalCtime = 0
@@ -816,17 +797,16 @@ func TestLoad_ReturnsCachedBaseline(t *testing.T) {
 
 	// Seed a baseline entry.
 	outcomes := []syncdomain.BaselineMutation{{
-		Action: syncdomain.ActionDownload, Success: true,
-		Path: "cached.txt", DriveID: driveid.New("d"), ItemID: "i", ItemType: syncdomain.ItemTypeFile,
+		Action: syncdomain.ActionDownload,
+		Path:   "cached.txt", DriveID: driveid.New("d"), ItemID: "i", ItemType: syncdomain.ItemTypeFile,
 		LocalHash: "h", RemoteHash: "h",
 		LocalSize: 10, LocalSizeKnown: true,
 		RemoteSize: 10, RemoteSizeKnown: true,
 		LocalMtime: 1, RemoteMtime: 1,
 	}}
 
-	commitAll(t, mgr, ctx, outcomes)
+	seedSynced(t, mgr, outcomes...)
 
-	// First Load returns the cached baseline from Commit's refresh.
 	b1, err := mgr.Load(ctx)
 	require.NoError(t, err)
 
@@ -847,15 +827,15 @@ func TestLoad_CacheInvalidatedByCommit(t *testing.T) {
 
 	// Seed one entry.
 	outcomes := []syncdomain.BaselineMutation{{
-		Action: syncdomain.ActionDownload, Success: true,
-		Path: "first.txt", DriveID: driveid.New("d"), ItemID: "i1", ItemType: syncdomain.ItemTypeFile,
+		Action: syncdomain.ActionDownload,
+		Path:   "first.txt", DriveID: driveid.New("d"), ItemID: "i1", ItemType: syncdomain.ItemTypeFile,
 		LocalHash: "h1", RemoteHash: "h1",
 		LocalSize: 10, LocalSizeKnown: true,
 		RemoteSize: 10, RemoteSizeKnown: true,
 		LocalMtime: 1, RemoteMtime: 1,
 	}}
 
-	commitAll(t, mgr, ctx, outcomes)
+	seedSynced(t, mgr, outcomes...)
 
 	b1, err := mgr.Load(ctx)
 	require.NoError(t, err)
@@ -863,15 +843,15 @@ func TestLoad_CacheInvalidatedByCommit(t *testing.T) {
 
 	// Commit a second entry — cache should be invalidated and refreshed.
 	outcomes2 := []syncdomain.BaselineMutation{{
-		Action: syncdomain.ActionDownload, Success: true,
-		Path: "second.txt", DriveID: driveid.New("d"), ItemID: "i2", ItemType: syncdomain.ItemTypeFile,
+		Action: syncdomain.ActionDownload,
+		Path:   "second.txt", DriveID: driveid.New("d"), ItemID: "i2", ItemType: syncdomain.ItemTypeFile,
 		LocalHash: updatedHash, RemoteHash: updatedHash,
 		LocalSize: 20, LocalSizeKnown: true,
 		RemoteSize: 20, RemoteSizeKnown: true,
 		LocalMtime: 2, RemoteMtime: 2,
 	}}
 
-	commitAll(t, mgr, ctx, outcomes2)
+	seedSynced(t, mgr, outcomes2...)
 
 	b2, err := mgr.Load(ctx)
 	require.NoError(t, err)
@@ -1705,32 +1685,56 @@ func TestCheckCacheConsistency_ReportsAMismatchInAnyColumn(t *testing.T) {
 	t.Parallel()
 
 	for _, tc := range []struct {
-		column, sql string
+		column, sql, byItem string
 	}{
-		{"local_hash", `UPDATE baseline SET local_hash = 'tampered' WHERE path = 'consistency-check.txt'`},
-		{"parent_id", `UPDATE baseline SET parent_id = 'other-parent' WHERE path = 'consistency-check.txt'`},
-		{"item_type", `UPDATE baseline SET item_type = 'folder' WHERE path = 'consistency-check.txt'`},
-		{"etag", `UPDATE baseline SET etag = 'other-etag' WHERE path = 'consistency-check.txt'`},
-		{"row only in the database", `INSERT INTO baseline (item_id, path, item_type) VALUES ('item-db', 'db-only.txt', 'file')`},
-		{"row only in the cache", `DELETE FROM baseline WHERE path = 'consistency-check.txt'`},
+		{
+			column: "local_hash", sql: `UPDATE baseline SET local_hash = 'tampered' WHERE path = 'consistency-check.txt'`,
+			byItem: `UPDATE items SET l_hash = 'tampered' WHERE key = 1`,
+		},
+		{
+			column: "parent_id", sql: `UPDATE baseline SET parent_id = 'other-parent' WHERE path = 'consistency-check.txt'`,
+			byItem: `UPDATE items SET agreed_parent = 2 WHERE key = 1`,
+		},
+		{
+			column: "item_type", sql: `UPDATE baseline SET item_type = 'folder' WHERE path = 'consistency-check.txt'`,
+			byItem: `UPDATE items SET item_type = 'folder' WHERE key = 1`,
+		},
+		{
+			column: "etag", sql: `UPDATE baseline SET etag = 'other-etag' WHERE path = 'consistency-check.txt'`,
+			byItem: `UPDATE items SET r_etag = 'other-etag' WHERE key = 1`,
+		},
+		{
+			column: "row only in the database", sql: `INSERT INTO baseline (item_id, path, item_type) VALUES ('item-db', 'db-only.txt', 'file')`,
+			byItem: `INSERT INTO items (item_type, agreed, agreed_name, l_presence, r_presence, r_id) VALUES ('file', 1, 'db-only.txt', 1, 1, 'item-db')`,
+		},
+		{
+			column: "row only in the cache", sql: `DELETE FROM baseline WHERE path = 'consistency-check.txt'`,
+			byItem: `DELETE FROM items WHERE key = 1`,
+		},
 	} {
 		t.Run(tc.column, func(t *testing.T) {
 			t.Parallel()
 
 			mgr := newTestStore(t)
 			ctx := t.Context()
-			require.NoError(t, mgr.CommitMutation(ctx, &syncdomain.BaselineMutation{
-				Action: syncdomain.ActionDownload, Success: true,
-				Path: "consistency-check.txt", DriveID: driveid.New(syncfixture.TestDriveID),
-				ItemID: "item-cc", ParentID: "root", ItemType: syncdomain.ItemTypeFile,
+			seedSynced(t, mgr, syncdomain.BaselineMutation{
+				Action: syncdomain.ActionDownload,
+				Path:   "consistency-check.txt", DriveID: driveid.New(syncfixture.TestDriveID),
+				ItemID: "item-cc", ItemType: syncdomain.ItemTypeFile,
 				LocalHash: "hash1", RemoteHash: "hash1",
 				LocalSize: 100, LocalSizeKnown: true,
 				RemoteSize: 100, RemoteSizeKnown: true,
 				LocalMtime: 1000, RemoteMtime: 1000, ETag: "etag-1",
-			}))
+			}, syncedFolder("other-folder", "other-parent"))
+			_, err := mgr.Load(ctx)
+			require.NoError(t, err)
 			require.NoError(t, mgr.CheckCacheConsistencyForTest(ctx))
 
-			_, err := mgr.db.ExecContext(ctx, tc.sql)
+			tamper := tc.sql
+			if mgr.ByItem() {
+				tamper = tc.byItem
+			}
+			_, err = mgr.db.ExecContext(ctx, tamper)
 			require.NoError(t, err)
 
 			err = mgr.CheckCacheConsistencyForTest(ctx)
@@ -1752,9 +1756,14 @@ func TestConsolidatedSchema_AllTablesCreated(t *testing.T) {
 	ctx := t.Context()
 
 	// Verify all expected tables exist by querying sqlite_master.
+	synced, oneDrive := itemTables(mgr)
+	insertRemote := `INSERT INTO remote_state (path, item_id, item_type) VALUES ('test.txt', ?, ?)`
+	if mgr.ByItem() {
+		insertRemote = `INSERT INTO remote_tree (name, item_id, item_type) VALUES ('test.txt', ?, ?)`
+	}
 	expectedTables := []string{
-		"baseline", "local_state", "observation_state",
-		"observation_issues", "retry_work", "remote_state", "block_scopes",
+		synced, "local_state", "observation_state",
+		"observation_issues", "retry_work", oneDrive, "block_scopes",
 		"shortcut_roots",
 	}
 
@@ -1773,11 +1782,8 @@ func TestConsolidatedSchema_AllTablesCreated(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "primary-token", state.Cursor)
 
-	// Verify remote_state table structure: insert + query.
-	_, err = mgr.db.ExecContext(ctx,
-		`INSERT INTO remote_state (item_id, path, item_type)
-		 VALUES (?, ?, ?)`,
-		"item1", "/test.txt", "file")
+	// OneDrive's items take a row of a known type.
+	_, err = mgr.db.ExecContext(ctx, insertRemote, "item1", "file")
 	require.NoError(t, err)
 
 	// Verify observation_issues table structure: insert + query.
@@ -1787,12 +1793,8 @@ func TestConsolidatedSchema_AllTablesCreated(t *testing.T) {
 		"/bad-file.txt", "invalid_filename", "")
 	require.NoError(t, err)
 
-	// Verify remote_state CHECK constraint rejects invalid item types.
-	_, err = mgr.db.ExecContext(ctx,
-		`INSERT INTO remote_state (item_id, path, item_type)
-		 VALUES (?, ?, ?)`,
-		"item2", "/bad.txt", "bogus")
-	require.Error(t, err, "invalid item type should be rejected by CHECK constraint")
+	_, err = mgr.db.ExecContext(ctx, insertRemote, "item2", "bogus")
+	require.ErrorContains(t, err, "CHECK constraint failed", "a type outside the enum is refused")
 }
 
 // Validates: R-2.2
@@ -1840,8 +1842,7 @@ func TestBaselineEntryCount_WithEntries(t *testing.T) {
 	// Commit a download outcome to add a baseline entry.
 	outcome := syncdomain.BaselineMutation{
 		Action:          syncdomain.ActionDownload,
-		Success:         true,
-		Path:            "/test/file.txt",
+		Path:            "file.txt",
 		DriveID:         driveid.New("d!123"),
 		ItemID:          "item-1",
 		ParentID:        "parent-1",
@@ -1854,7 +1855,7 @@ func TestBaselineEntryCount_WithEntries(t *testing.T) {
 		LocalMtime:      time.Now().UnixNano(),
 		RemoteMtime:     time.Now().UnixNano(),
 	}
-	require.NoError(t, mgr.CommitMutation(ctx, &outcome))
+	seedSynced(t, mgr, outcome)
 
 	var count int
 	err := mgr.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM baseline`).Scan(&count)
@@ -1863,17 +1864,16 @@ func TestBaselineEntryCount_WithEntries(t *testing.T) {
 }
 
 // Validates: R-2.1.3
-func TestCommitMutation_PersistsLocalFilesystemIdentity(t *testing.T) {
+func TestLoad_CarriesTheFilesystemIdentity(t *testing.T) {
 	t.Parallel()
 
 	mgr := newTestStore(t)
 	ctx := t.Context()
 
-	require.NoError(t, mgr.CommitMutation(ctx, &syncdomain.BaselineMutation{
+	seedSynced(t, mgr, syncedFolder("Docs", "item-docs"), syncdomain.BaselineMutation{
 		Action:           syncdomain.ActionDownload,
-		Success:          true,
 		Path:             "Docs/report.txt",
-		DriveID:          driveid.New("d1"),
+		DriveID:          driveid.New(syncfixture.TestDriveID),
 		ItemID:           "item-report",
 		ItemType:         syncdomain.ItemTypeFile,
 		LocalHash:        "hash-report",
@@ -1888,7 +1888,7 @@ func TestCommitMutation_PersistsLocalFilesystemIdentity(t *testing.T) {
 		LocalInode:       900,
 		LocalBirthTime:   1100,
 		LocalHasIdentity: true,
-	}))
+	})
 
 	bl, err := mgr.Load(ctx)
 	require.NoError(t, err)

@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
+	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncdecide"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 )
@@ -792,4 +793,39 @@ func TestReadUnfinishedCreates_LeavesOutAnItemOnlyFoundAtThePath(t *testing.T) {
 		items = append(items, creates[i].ItemID)
 	}
 	assert.Equal(t, []string{"made"}, items)
+}
+
+// Only an item OneDrive named in its answer is known to be this client's own:
+// where the answer was lost, a file at the path can be anyone's.
+//
+// Validates: R-2.4.24
+func TestUnfinishedCreates_AreThoseWhoseItemOneDriveNamed(t *testing.T) {
+	t.Parallel()
+
+	store := newTestStore(t)
+	ctx := t.Context()
+	for key, create := range []syncdomain.PendingCreate{{Path: "named.txt", ItemID: "named"}, {Path: "lost.txt"}} {
+		if store.ByItem() {
+			item := syncdecide.Item{Key: syncdecide.Key(key + 1), Type: syncdomain.ItemTypeFile}
+			item.Sides[syncdecide.Here] = syncdecide.Held{
+				Presence: syncdecide.Has, Place: syncdecide.Place{Name: create.Path}, Version: 1, Facts: syncdecide.Facts{Hash: "h", Size: 5},
+			}
+			require.NoError(t, store.SaveDecision(ctx, &syncdecide.Decision{Items: []syncdecide.Item{item}}))
+			step := &syncdecide.Step{
+				Kind: syncdecide.Make, Item: item.Key, Type: item.Type, Side: syncdecide.OneDrive, To: syncdecide.Place{Name: create.Path}, Version: 1,
+			}
+			require.NoError(t, store.NoteStep(ctx, step, &syncdecide.Facts{ID: create.ItemID, Hash: "h", Size: 5}, 1))
+		} else {
+			require.NoError(t, store.RecordPendingCreateIntent(ctx, &syncdomain.PendingCreate{Path: create.Path}))
+			if create.ItemID != "" {
+				require.NoError(t, store.RecordPendingCreate(ctx, &create))
+			}
+		}
+	}
+
+	creates, err := listUnfinishedCreates(ctx, store.db)
+	require.NoError(t, err)
+	require.Len(t, creates, 1)
+	assert.Equal(t, "named", creates[0].ItemID)
+	assert.Equal(t, "named.txt", creates[0].Path)
 }

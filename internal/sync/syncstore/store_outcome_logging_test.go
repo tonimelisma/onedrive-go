@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
+	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncdecide"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 )
@@ -24,13 +25,6 @@ func TestSyncStore_LogsOutcomeChanges(t *testing.T) {
 			{DriveID: drive, ItemID: "item-2", IsDeleted: true},
 		}, "delta-link", drive)
 	}
-	upload := func(ctx context.Context, store *SyncStore) error {
-		return store.CommitMutation(ctx, &syncdomain.BaselineMutation{
-			Action: syncdomain.ActionUpload, Success: true, Path: "a.txt",
-			DriveID: drive, ItemID: "item-1", ParentID: "root", ItemType: syncdomain.ItemTypeFile,
-		})
-	}
-
 	runStoreLogCases(t, []storeLogCase{
 		{
 			name: "an observation", act: observe,
@@ -58,7 +52,7 @@ func TestSyncStore_LogsOutcomeChanges(t *testing.T) {
 		{
 			name: "an outcome, then its change time",
 			act: func(ctx context.Context, store *SyncStore) error {
-				if err := upload(ctx, store); err != nil {
+				if err := commitUploadForLogTest(ctx, store, drive); err != nil {
 					return err
 				}
 				return store.ForgetBaselineLocalCtime(ctx, "a.txt")
@@ -102,5 +96,29 @@ func TestSyncStore_LogsOutcomeChanges(t *testing.T) {
 				{message: "record of a removed placeholder dropped", attrs: map[string]string{"path": pending.Path, "deleted": "1"}},
 			},
 		},
+	})
+}
+
+// commitUploadForLogTest records that a.txt, new here, is on OneDrive now.
+func commitUploadForLogTest(ctx context.Context, store *SyncStore, drive driveid.ID) error {
+	if store.ByItem() {
+		item := syncdecide.Item{Key: 1, Type: syncdomain.ItemTypeFile}
+		held := syncdecide.Held{Presence: syncdecide.Has, Place: syncdecide.Place{Name: "a.txt"}, Version: 1}
+		item.Sides[syncdecide.Here] = held
+		if err := store.SaveDecision(ctx, &syncdecide.Decision{Items: []syncdecide.Item{item}}); err != nil {
+			return err
+		}
+
+		return store.CommitStep(ctx, &StepCommit{
+			Step: &syncdecide.Step{
+				Kind: syncdecide.Make, Item: 1, Type: item.Type, Side: syncdecide.OneDrive, To: held.Place, Version: 1,
+			},
+			Result: &syncdecide.Result{Version: 1, Facts: syncdecide.Facts{ID: "item-1"}, At: 1}, DriveID: drive,
+		})
+	}
+
+	return store.CommitMutation(ctx, &syncdomain.BaselineMutation{
+		Action: syncdomain.ActionUpload, Success: true, Path: "a.txt",
+		DriveID: drive, ItemID: "item-1", ParentID: "root", ItemType: syncdomain.ItemTypeFile,
 	})
 }

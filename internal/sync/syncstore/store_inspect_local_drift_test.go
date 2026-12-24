@@ -22,22 +22,20 @@ func TestReadDriveStatusSnapshot_LocalDriftUsesPlannerContentTest(t *testing.T) 
 	store := newTestStore(t)
 	driveID := driveid.New(syncfixture.TestDriveID)
 
-	require.NoError(t, store.CommitMutation(t.Context(), &syncdomain.BaselineMutation{
+	seedSynced(t, store, syncdomain.BaselineMutation{
 		Action:   syncdomain.ActionFolderCreate,
-		Success:  true,
 		Path:     "Docs",
 		DriveID:  driveID,
 		ItemID:   "item-docs",
 		ItemType: syncdomain.ItemTypeFolder,
-	}))
+	})
 	for _, file := range []struct{ path, id string }{
 		{path: "same.txt", id: "item-same"},
 		{path: "edited.txt", id: "item-edited"},
 		{path: "gone.txt", id: "item-gone"},
 	} {
-		require.NoError(t, store.CommitMutation(t.Context(), &syncdomain.BaselineMutation{
+		seedSynced(t, store, syncdomain.BaselineMutation{
 			Action:          syncdomain.ActionDownload,
-			Success:         true,
 			Path:            file.path,
 			DriveID:         driveID,
 			ItemID:          file.id,
@@ -50,7 +48,7 @@ func TestReadDriveStatusSnapshot_LocalDriftUsesPlannerContentTest(t *testing.T) 
 			RemoteSizeKnown: true,
 			LocalMtime:      1700000000,
 			RemoteMtime:     1700000000,
-		}))
+		})
 	}
 
 	// What the local observer reports: the folder as it is, same.txt touched

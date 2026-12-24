@@ -234,14 +234,61 @@ var (
 	errTestStoreTemplate  error
 )
 
+// seedSynced records items as synced, whichever store keeps them. A folder
+// comes before what is in it.
+func seedSynced(t *testing.T, store *SyncStore, items ...syncdomain.BaselineMutation) {
+	t.Helper()
+
+	for i := range items {
+		items[i].Success = true
+		if store.ByItem() {
+			require.NoError(t, store.SeedItemForTest(t.Context(), &items[i]), "seeding synced %s", items[i].Path)
+		} else {
+			require.NoError(t, store.CommitMutation(t.Context(), &items[i]), "seeding synced %s", items[i].Path)
+		}
+	}
+}
+
+// syncedFolder is a folder both sides hold.
+func syncedFolder(path, itemID string) syncdomain.BaselineMutation {
+	return syncdomain.BaselineMutation{
+		Action: syncdomain.ActionFolderCreate, Path: path, DriveID: driveid.New(syncfixture.TestDriveID),
+		ItemID: itemID, ItemType: syncdomain.ItemTypeFolder,
+	}
+}
+
+// seedOneDrive records items as what OneDrive was last seen to hold.
+func seedOneDrive(t *testing.T, store *SyncStore, items ...syncdomain.ObservedItem) {
+	t.Helper()
+
+	driveID := driveid.New(syncfixture.TestDriveID)
+	for i := range items {
+		items[i].DriveID = driveID
+	}
+	require.NoError(t, store.CommitObservation(t.Context(), items, "", driveID), "seeding what OneDrive holds")
+}
+
+// itemTables are the tables that hold what both sides agreed on and what
+// OneDrive holds.
+func itemTables(store *SyncStore) (synced, oneDrive string) {
+	if store.ByItem() {
+		return "items", "remote_tree"
+	}
+
+	return "baseline", "remote_state"
+}
+
 func newTestStore(tb testing.TB) *SyncStore {
 	tb.Helper()
 
 	dbPath := filepath.Join(tb.TempDir(), "test.db")
 	ctx := synctest.TestContext(tb)
-	require.NoError(tb, os.WriteFile(dbPath, loadTestStoreTemplate(tb), 0o600), "WriteFile(%q)", dbPath)
+	byItem := storeByItemInTests(tb.Name())
+	if !byItem {
+		require.NoError(tb, os.WriteFile(dbPath, loadTestStoreTemplate(tb), 0o600), "WriteFile(%q)", dbPath)
+	}
 
-	mgr, err := OpenSyncStoreForTest(ctx, dbPath, synctest.TestLogger(tb), false, nil, Hooks{})
+	mgr, err := OpenSyncStoreForTest(ctx, dbPath, synctest.TestLogger(tb), byItem, nil, Hooks{Items: byItem})
 	require.NoError(tb, err, "NewSyncStore(%q)", dbPath)
 
 	tb.Cleanup(func() {
