@@ -124,14 +124,13 @@ func (o *LocalObserver) logScanStart(ctx context.Context, syncRoot string) {
 	)
 }
 
-func (o *LocalObserver) logScanDone(ctx context.Context, result *ScanResult, observed map[string]bool, hashed int) {
-	o.logMissing(observed)
+func (o *LocalObserver) logScanDone(ctx context.Context, result *ScanResult, observed, hashed int) {
 	l := &o.scanLog
 	skips, skipsLogged := l.skips.finish()
 	changes, changesLogged := l.changes.finish()
 	o.logger.Log(ctx, o.scanLevel(), "local observer completed full scan",
 		slog.Int("rows", len(result.Rows)),
-		slog.Int("observed", len(observed)),
+		slog.Int("observed", observed),
 		slog.Int("new_or_changed", len(result.Changed)),
 		slog.Int("unchanged", l.unchanged),
 		slog.Int("hashed", hashed),
@@ -174,9 +173,9 @@ func (o *LocalObserver) logScanChange(msg, path, content string, attrs ...slog.A
 
 // logMissing records the synced items the scan did not come across: deleted,
 // moved away, or below something it could not read or skipped.
-func (o *LocalObserver) logMissing(observed map[string]bool) {
+func (o *LocalObserver) logMissing(scan *fullScan) {
 	o.baseline.ForEachPath(func(path string, _ syncdomain.BaselineEntry) {
-		if !observed[path] {
+		if !scan.isPresent(path) {
 			o.logScanChange("a synced item was not found on disk", path, "")
 		}
 	})

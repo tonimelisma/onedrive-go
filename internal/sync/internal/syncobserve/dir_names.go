@@ -22,40 +22,49 @@ import (
 // path. The second needs its own index because one stored form can hold
 // spellings of several keys (U+212A KELVIN SIGN is stored as K, while
 // OneDrive keeps the two apart).
+//
+// A scan adds every name of the drive and asks about the new and changed
+// ones, so a directory keeps its names as a list and indexes them when it is
+// first asked.
 type DirNames struct {
+	disk     []string
 	byKey    map[namekey.Key][]string
 	byStored map[string][]string
 }
 
 // NewDirNames returns an empty set.
 func NewDirNames() *DirNames {
-	return &DirNames{byKey: make(map[namekey.Key][]string), byStored: make(map[string][]string)}
+	return &DirNames{}
 }
 
 // Add records disk, an entry's spelling on disk. Adding one spelling twice
 // (a followed symlink visiting a folder again) records it once.
 func (d *DirNames) Add(disk string) {
-	key := namekey.Of(disk)
-	if slices.Contains(d.byKey[key], disk) {
-		return
-	}
-	d.byKey[key] = append(d.byKey[key], disk)
-	stored := namekey.Stored(disk)
-	d.byStored[stored] = append(d.byStored[stored], disk)
+	d.disk = append(d.disk, disk)
+	d.byKey, d.byStored = nil, nil
 }
 
 // remove drops disk, a spelling Add recorded.
 func (d *DirNames) remove(disk string) {
-	withoutSpelling(d.byKey, namekey.Of(disk), disk)
-	withoutSpelling(d.byStored, namekey.Stored(disk), disk)
+	d.disk = slices.DeleteFunc(d.disk, func(name string) bool { return name == disk })
+	d.byKey, d.byStored = nil, nil
 }
 
-func withoutSpelling[K comparable](index map[K][]string, k K, disk string) {
-	if i := slices.Index(index[k], disk); i >= 0 {
-		index[k] = slices.Delete(index[k], i, i+1)
-		if len(index[k]) == 0 {
-			delete(index, k)
+// index builds the two indexes from the names, unless they are built.
+func (d *DirNames) index() {
+	if d.byKey != nil {
+		return
+	}
+	d.byKey = make(map[namekey.Key][]string, len(d.disk))
+	d.byStored = make(map[string][]string, len(d.disk))
+	for _, disk := range d.disk {
+		key := namekey.Of(disk)
+		if slices.Contains(d.byKey[key], disk) {
+			continue
 		}
+		d.byKey[key] = append(d.byKey[key], disk)
+		stored := namekey.Stored(disk)
+		d.byStored[stored] = append(d.byStored[stored], disk)
 	}
 }
 
@@ -64,6 +73,7 @@ func withoutSpelling[K comparable](index map[K][]string, k K, disk string) {
 // (an NFC and an NFD twin, or a Kelvin sign and a K: one path here, R-2.13.2),
 // whatever OneDrive's key for each.
 func (d *DirNames) rivals(name string) (others []string, sameForm bool) {
+	d.index()
 	stored := namekey.Stored(name)
 	for _, existing := range d.byKey[namekey.Of(name)] {
 		if namekey.Stored(existing) != stored {
@@ -78,9 +88,16 @@ func (d *DirNames) rivals(name string) (others []string, sameForm bool) {
 // of their directory.
 type ScanNames map[string]*DirNames
 
-// Add records the entry stored at dbRelPath under its on-disk name.
+// Add records the entry stored at dbRelPath under its on-disk name. The name
+// is kept as part of dbRelPath, which the scan holds anyway, or as a copy: as
+// it comes, it is part of the entry's whole path on disk.
 func (s ScanNames) Add(dbRelPath, diskName string) {
 	dir := filepath.Dir(dbRelPath)
+	if base := filepath.Base(dbRelPath); base == diskName {
+		diskName = base
+	} else {
+		diskName = strings.Clone(diskName)
+	}
 	d := s[dir]
 	if d == nil {
 		d = NewDirNames()

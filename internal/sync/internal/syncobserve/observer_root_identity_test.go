@@ -23,7 +23,7 @@ func TestFullScan_RootReadDirEIOReturnsError(t *testing.T) {
 		Logger:   synctest.TestLogger(t),
 	})
 
-	scan := newFullScan(syncRoot, 10)
+	scan := newFullScan(syncRoot, 10, 0)
 	walkFn := obs.makeWalkFunc(t.Context(), scan)
 
 	err := walkFn(".", nil, &fs.PathError{Op: "readdirent", Path: syncRoot, Err: errors.New("input/output error")})

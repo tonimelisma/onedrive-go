@@ -37,7 +37,7 @@ func TestFullScan_EntryLstatEIOIsReadBoundaryNotDelete(t *testing.T) {
 		Baseline: syncfixture.EmptyBaseline(),
 		Logger:   synctest.TestLogger(t),
 	})
-	scan := newFullScan("/sync", 10)
+	scan := newFullScan("/sync", 10, 0)
 
 	err := obs.processEntry("/sync/a.txt", "a.txt", failingInfoDirEntry{name: "a.txt"}, scan)
 
@@ -84,7 +84,7 @@ func TestIsForeignMountPoint_DoesNotCrossFilesystemsByDefault(t *testing.T) {
 		Baseline: syncfixture.EmptyBaseline(),
 		Logger:   synctest.TestLogger(t),
 	})
-	scan := newFullScan("", 10)
+	scan := newFullScan("", 10, 0)
 
 	assert.False(t, obs.isForeignMountPoint(scan, "Docs", synctree.FileIdentity{Device: 10, Inode: 2}, true))
 	assert.True(t, obs.isForeignMountPoint(scan, "Docs/nas", synctree.FileIdentity{Device: 11, Inode: 3}, true),
@@ -108,7 +108,7 @@ func TestIsForeignMountPoint_CrossingRecordsTheBoundary(t *testing.T) {
 		Logger:        synctest.TestLogger(t),
 		ContentFilter: syncdomain.ContentFilterConfig{CrossFilesystems: true},
 	})
-	scan := newFullScan("", 10)
+	scan := newFullScan("", 10, 0)
 
 	assert.False(t, obs.isForeignMountPoint(scan, "nas", synctree.FileIdentity{Device: 11, Inode: 3}, true))
 	assert.Equal(t, []string{"nas"}, scan.crossedMounts)
@@ -150,7 +150,7 @@ func TestFlaggedMountIsGone_MountedButEmptiedDiskIsNotABoundary(t *testing.T) {
 		ContentFilter:      syncdomain.ContentFilterConfig{CrossFilesystems: true},
 		MountBoundaryFlags: []string{"nas"},
 	})
-	scan := newFullScan("", 10)
+	scan := newFullScan("", 10, 0)
 	scan.mountBoundaryFlags = *obs.mountBoundaryFlags.Load()
 
 	assert.False(t, obs.isForeignMountPoint(scan, "nas", synctree.FileIdentity{Device: 11, Inode: 3}, true))

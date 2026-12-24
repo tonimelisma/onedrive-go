@@ -26,7 +26,6 @@ import (
 	"os"
 	"path"
 	"path/filepath"
-	"sort"
 	"strings"
 
 	"github.com/tonimelisma/onedrive-go/internal/driveops"
@@ -75,7 +74,7 @@ const (
 // issues. A synced item that is gone has no row.
 //
 // Three-phase design:
-//  1. Walk (sequential): collect observed map and rows, list new folders,
+//  1. Walk (sequential): collect the paths found and their rows, list new folders,
 //     classify files that need hashing into a hashJob slice. Collects
 //     SkippedItems for invalid names, too-long paths, and too-large files.
 //  2. Hash (parallel): at most checkWorkers clock-started workers hash files concurrently.
@@ -92,7 +91,7 @@ func (o *LocalObserver) FullScan(ctx context.Context, tree *synctree.Root) (Scan
 	if err != nil {
 		return ScanResult{}, err
 	}
-	scan := newFullScan(syncRoot, rootDevice)
+	scan := newFullScan(syncRoot, rootDevice, o.baseline.Len())
 	scan.startNano = o.clock.Now().UnixNano()
 	if flags := o.mountBoundaryFlags.Load(); flags != nil {
 		scan.mountBoundaryFlags = *flags
@@ -126,7 +125,7 @@ func (o *LocalObserver) FullScan(ctx context.Context, tree *synctree.Root) (Scan
 
 		scan.changed = append(scan.changed, hashed.changed...)
 		for i := range hashed.rows {
-			scan.rows[hashed.rows[i].Path] = hashed.rows[i]
+			scan.setRow(&hashed.rows[i])
 		}
 		scan.skipped = append(scan.skipped, hashed.skipped...)
 	}
@@ -140,13 +139,14 @@ func (o *LocalObserver) FullScan(ctx context.Context, tree *synctree.Root) (Scan
 	scan.skipped = append(scan.skipped, caseSkipped...)
 	o.logNameCollisions(caseSkipped)
 
+	o.logMissing(scan)
 	result := ScanResult{
 		Changed:       scan.changed,
-		Rows:          sortedLocalStateRows(scan.rows),
+		Rows:          scan.takeRows(),
 		Skipped:       scan.skipped,
 		CrossedMounts: scan.crossedMounts,
 	}
-	o.logScanDone(ctx, &result, scan.observed, len(scan.jobs))
+	o.logScanDone(ctx, &result, scan.present, len(scan.jobs))
 
 	return result, nil
 }
@@ -345,14 +345,13 @@ func (o *LocalObserver) admitSyncedEntry(
 		return true
 	}
 
-	entries := scan.syncedEntries
 	current := syncedEntry{
 		fsPath: fsPath, isDir: info.IsDir(), isSynced: isSyncedEntry(info, &base),
 		isBaselineInode: sameBaselineIdentity(info, &base),
 	}
-	first, seen := entries[dbRelPath]
+	first, seen := scan.syncedEntryAt(dbRelPath)
 	if !seen {
-		entries[dbRelPath] = current
+		scan.keepSyncedEntry(dbRelPath, current)
 		return true
 	}
 	folderTwins := first.isDir && current.isDir && base.ItemType == syncdomain.ItemTypeFolder
@@ -365,19 +364,20 @@ func (o *LocalObserver) admitSyncedEntry(
 
 	switch {
 	case folderTwins && !first.isSynced && !current.isSynced:
-		entries[dbRelPath] = first
+		scan.keepSyncedEntry(dbRelPath, first)
 		return true
 	case first.isSynced:
-		entries[dbRelPath] = first
+		scan.keepSyncedEntry(dbRelPath, first)
 		return false
 	case current.isSynced:
 		scan.dropEntry(first, dbRelPath)
-		entries[dbRelPath] = current
+		scan.keepSyncedEntry(dbRelPath, current)
 		return true
 	default:
 		scan.dropEntry(first, dbRelPath)
-		entries[dbRelPath] = first
-		scan.rows[dbRelPath] = baselineLocalStateRow(&base)
+		scan.keepSyncedEntry(dbRelPath, first)
+		synced := baselineLocalStateRow(&base)
+		scan.setRow(&synced)
 		return false
 	}
 }
@@ -406,7 +406,7 @@ func (o *LocalObserver) reportSyncedTwin(first, current *syncedEntry, dbRelPath 
 // that spelling, so a new case or normalization variant beside it is a
 // collision, not a fresh name whose upload would land in the synced item.
 func (o *LocalObserver) observeSetAside(scan *fullScan, dbRelPath, fsPath string) {
-	scan.observed[dbRelPath] = true
+	scan.markPresent(dbRelPath)
 	if _, synced := o.baseline.GetByPath(dbRelPath); synced {
 		scan.names.Add(dbRelPath, filepath.Base(fsPath))
 	}
@@ -464,7 +464,7 @@ func (o *LocalObserver) processObservedInfo(
 				identity = currentIdentity
 			}
 			o.observeSetAside(scan, dbRelPath, fsPath)
-			scan.rows[dbRelPath] = syncdomain.LocalStateRow{
+			scan.setRow(&syncdomain.LocalStateRow{
 				Path:             dbRelPath,
 				ItemType:         syncdomain.ItemTypeFolder,
 				Size:             info.Size(),
@@ -473,7 +473,7 @@ func (o *LocalObserver) processObservedInfo(
 				LocalInode:       identity.Inode,
 				LocalBirthTime:   identity.BirthTime,
 				LocalHasIdentity: true,
-			}
+			})
 		}
 		o.logSkip("skipping protected root identity match", dbRelPath,
 			slog.String("reserved_path", protectedRoot.Path))
@@ -519,16 +519,18 @@ func (o *LocalObserver) processObservedInfo(
 		}
 	}
 
-	scan.observed[dbRelPath] = true
+	scan.markPresent(dbRelPath)
 	scan.names.Add(dbRelPath, filepath.Base(fsPath))
+	itemType := syncdomain.ItemTypeFile
 	switch kind {
 	case syncdomain.ObservedKindDir:
-		scan.rows[dbRelPath] = observedRow(dbRelPath, syncdomain.ItemTypeFolder, info)
+		itemType = syncdomain.ItemTypeFolder
 	case syncdomain.ObservedKindFile:
-		scan.rows[dbRelPath] = observedRow(dbRelPath, syncdomain.ItemTypeFile, info)
 	case syncdomain.ObservedKindUnknown:
 		return false, fmt.Errorf("walk observed entry %s: unknown observed kind", dbRelPath)
 	}
+	row := observedRow(dbRelPath, itemType, info)
+	scan.setRow(&row)
 
 	return kind == syncdomain.ObservedKindDir,
 		o.classifyObservedInfo(fsPath, dbRelPath, info, kind, scan)
@@ -551,7 +553,7 @@ func (o *LocalObserver) classifyObservedInfo(
 
 	// No baseline entry — this is a new item.
 	if existing == nil {
-		row := scan.rows[dbRelPath]
+		row := scan.row(dbRelPath)
 		if kind == syncdomain.ObservedKindDir {
 			// A new folder is known as it is (no hashing needed).
 			scan.changed = append(scan.changed, row)
@@ -560,7 +562,7 @@ func (o *LocalObserver) classifyObservedInfo(
 			// A scan before this one hashed the file and recorded it; the
 			// file has not changed since by every fact the fast path checks.
 			row.Hash = hash
-			scan.rows[dbRelPath] = row
+			scan.setRow(&row)
 			scan.changed = append(scan.changed, row)
 			o.scanLog.cachedHashes++
 			o.logScanChange("found a new local file", dbRelPath, hash,
@@ -593,12 +595,12 @@ func (o *LocalObserver) detectFileContentChange(
 	fsPath, dbRelPath string, info fs.FileInfo, base *syncdomain.BaselineEntry,
 	scan *fullScan,
 ) error {
-	row := scan.rows[dbRelPath]
+	row := scan.row(dbRelPath)
 
 	if CanReuseBaselineHash(info, base, scan.startNano) {
 		o.scanLog.unchanged++
 		row.Hash = base.LocalHash
-		scan.rows[dbRelPath] = row
+		scan.setRow(&row)
 
 		return nil
 	}
@@ -611,21 +613,6 @@ func (o *LocalObserver) detectFileContentChange(
 	scan.jobs = append(scan.jobs, hashJob{fsPath: fsPath, row: row})
 
 	return nil
-}
-
-func sortedLocalStateRows(current map[string]syncdomain.LocalStateRow) []syncdomain.LocalStateRow {
-	paths := make([]string, 0, len(current))
-	for path := range current {
-		paths = append(paths, path)
-	}
-	sort.Strings(paths)
-
-	rows := make([]syncdomain.LocalStateRow, 0, len(paths))
-	for _, path := range paths {
-		rows = append(rows, current[path])
-	}
-
-	return rows
 }
 
 // ---------------------------------------------------------------------------
