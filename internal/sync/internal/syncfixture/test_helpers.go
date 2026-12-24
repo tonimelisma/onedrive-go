@@ -1051,7 +1051,7 @@ func seedReplayPackage() string {
 	}
 }
 
-// seedReplayTB is what logSeedReplayOnFailure needs of a test.
+// seedReplayTB is what LogSeedReplayOnFailure needs of a test.
 type seedReplayTB interface {
 	Helper()
 	Name() string
