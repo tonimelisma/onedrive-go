@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/http"
 	"os"
 	"path/filepath"
 	"sync"
@@ -26,17 +27,20 @@ import (
 // stepLog is the store's part in running steps: it keeps what was written
 // down, and refuses a context that has ended as a store does.
 type stepLog struct {
-	mu       sync.Mutex
-	noted    []string
+	mu    sync.Mutex
+	noted []string
+	// kept is what the note that stands knows, nil when none does.
+	kept     *syncdecide.Facts
 	recorded map[string]*syncdecide.Result
 	onNote   func()
 	// noteErr and recordErr are what the store answers, when set.
 	noteErr, recordErr error
 }
 
-func (l *stepLog) NoteStep(ctx context.Context, step *syncdecide.Step, _ *syncdecide.Facts, _ int64) error {
+func (l *stepLog) NoteStep(ctx context.Context, step *syncdecide.Step, known *syncdecide.Facts, _ int64) error {
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	l.kept = known
 	l.noted = append(l.noted, step.To.Name)
 	if l.onNote != nil {
 		l.onNote()
@@ -45,7 +49,13 @@ func (l *stepLog) NoteStep(ctx context.Context, step *syncdecide.Step, _ *syncde
 	return errors.Join(l.noteErr, refusedBy(ctx))
 }
 
-func (l *stepLog) ForgetStep(ctx context.Context, _ *syncdecide.Step) error { return refusedBy(ctx) }
+func (l *stepLog) ForgetStep(ctx context.Context, _ *syncdecide.Step) error {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.kept = nil
+
+	return refusedBy(ctx)
+}
 
 func (l *stepLog) RecordStep(ctx context.Context, work *StepWork) error {
 	if err := errors.Join(l.recordErr, refusedBy(ctx)); err != nil {
@@ -405,5 +415,67 @@ func TestStepResult_AMoveHereKeepsWhatIsKnownOfTheFile(t *testing.T) {
 			facts.ChangeTime = syncdomain.FileChangeTime(info)
 		}
 		assert.Equal(t, facts, result.Facts, tt.name)
+	}
+}
+
+// Validates: R-5.6.15
+//
+// An empty file this client made stays its own however the next attempts end:
+// the note that names it goes only with the file. Without it the file read as
+// someone else's, and stayed on OneDrive, empty, beside the user's
+// (TestModel_WatchModeConverges/seed=2, one run in about fifty). A note that names no file goes when another file turns out
+// to hold the name.
+//
+//stress:repeat
+func TestWorkerPool_AMadeFileStaysNotedUntilItsContentIsThere(t *testing.T) {
+	t.Parallel()
+
+	refused := &graph.GraphError{StatusCode: http.StatusBadGateway, Err: graph.ErrServerError}
+	for _, tt := range []struct {
+		name            string
+		noted           string // the item the note of the earlier try names
+		readErr, putErr error
+		want            *syncdecide.Facts
+	}{
+		{name: "it cannot be read", noted: "made", readErr: refused, want: &syncdecide.Facts{ID: "made"}},
+		{name: "its content is refused", noted: "made", putErr: refused, want: &syncdecide.Facts{ID: "made"}},
+		{name: "it is gone", noted: "made", readErr: &graph.GraphError{StatusCode: http.StatusNotFound, Err: graph.ErrNotFound}},
+		{name: "another file holds the name", noted: ""},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			driveID := driveid.New(syncfixture.TestDriveID)
+			cfg, syncRoot := newTestExecutorConfig(t, &syncfixture.ExecutorMockItemClient{
+				GetItemFn: func(context.Context, driveid.ID, string) (*graph.Item, error) {
+					return &graph.Item{ID: "made", DriveID: driveID, Name: "a.txt", ETag: "e1"}, tt.readErr
+				},
+				GetChildByNameFn: func(context.Context, driveid.ID, string, string) (*graph.Item, error) {
+					return &graph.Item{ID: "other", DriveID: driveID, Name: "a.txt", ETag: "e2", Size: 9}, nil
+				},
+			}, &syncfixture.ExecutorMockDownloader{}, &syncfixture.ExecutorMockUploader{
+				UploadFn: func(context.Context, driveid.ID, string, string, io.ReaderAt, int64, time.Time, graph.ProgressFunc) (*graph.Item, error) {
+					return nil, &graph.GraphError{StatusCode: http.StatusConflict, Err: graph.ErrConflict}
+				},
+				UploadToItemFn: func(context.Context, driveid.ID, string, string, io.ReaderAt, int64, time.Time, graph.ProgressFunc) (*graph.Item, error) {
+					return nil, tt.putErr
+				},
+			})
+			require.NoError(t, os.WriteFile(filepath.Join(syncRoot, "a.txt"), []byte("content"), 0o600))
+			action := syncdomain.Action{Type: syncdomain.ActionUpload, Path: "a.txt", DriveID: driveID}
+			work := stepOf(&action)
+			work.Step.Before.Begun = &syncdecide.Begun{
+				Kind: syncdecide.Make, To: work.Step.To, Version: 1, Facts: syncdecide.Facts{ID: tt.noted}, At: time.Now().UnixNano(),
+			}
+			log := &stepLog{recorded: map[string]*syncdecide.Result{}}
+			book := NewStepBook(log)
+			book.Put(1, work)
+			pool := NewWorkerPool(WorkerPoolInputs{Config: cfg, Logger: synctest.TestLogger(t), CompletionBuffer: 1, Steps: book})
+
+			pool.ExecuteActionForTest(t.Context(), &syncdomain.TrackedAction{ID: 1, Action: action})
+
+			assert.Empty(t, log.recorded, "the upload failed")
+			assert.Equal(t, tt.want, log.kept)
+		})
 	}
 }

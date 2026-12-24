@@ -172,7 +172,12 @@ a shutdown landing as it succeeded does not leave the intent of a synced file
 after a failure reports the created item removed
 (`graph.CreatedItemError.Removed`), the attempt drops the item's record the
 same way: the item can never receive the content
-(`TestUploadNewFile_RemovedPlaceholderLeavesNoRecord`). Two kinds of attempt
+(`TestUploadNewFile_RemovedPlaceholderLeavesNoRecord`). A note that names the
+item an earlier attempt made stays until its content is there or a read says
+that the item is gone, however the attempts between end: taken back after one
+that only could not read the item, the empty file read as someone else's and
+stayed on OneDrive
+(`TestWorkerPool_AMadeFileStaysNotedUntilItsContentIsThere`). Two kinds of attempt
 are not known to have created nothing: one that was canceled before it
 succeeded, whose create may still land after the client stopped waiting
 (`TestUploadNewFile_CanceledCreateKeepsItsIntentQuietly`), and one whose

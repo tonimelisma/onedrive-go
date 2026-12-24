@@ -183,7 +183,13 @@ func (r *stepRun) RecordPendingCreate(ctx context.Context, pending *syncdomain.P
 	return r.note(ctx, r.Step.Kind, known)
 }
 
+// ClearPendingCreateIntent keeps a note that names the file an earlier try made:
+// that try's file is still this client's, whatever this one came to.
 func (r *stepRun) ClearPendingCreateIntent(ctx context.Context, _ string) error {
+	if b := r.begunMake(); b != nil && b.Facts.ID != "" {
+		return nil
+	}
+
 	return r.forget(ctx)
 }
 

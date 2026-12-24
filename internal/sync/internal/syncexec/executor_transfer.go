@@ -832,6 +832,8 @@ func (e *Executor) finishIntoPlaceholder(
 	case errors.Is(getErr, graph.ErrNotFound):
 		e.logger.Debug("placeholder of an earlier create is gone",
 			slog.String("path", action.Path), slog.String("item_id", itemID))
+		e.forgetRemovedPlaceholder(ctx, action, itemID)
+
 		return nil, false, nil
 	case getErr != nil:
 		return nil, true, fmt.Errorf("resolving the refused create of %s: reading its placeholder %s: %w",
