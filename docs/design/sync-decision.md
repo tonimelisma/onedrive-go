@@ -144,9 +144,8 @@ out.
    for that does not bring the rest back.
 5. **Folders inside each other.** One of them goes back to where OneDrive has
    it, and with it whatever was moved here to the name it had left.
-   Sync sets something aside here only to take it to where OneDrive has it, so
-   what stands under a temporary name here goes there in the same way, though the
-   ring may be gone by then (`TestModel_Seed5008034_WhatIsSetAsideGoesWhereItWasBeingTaken`).
+   That folder lands last: only the ring says why the others go back
+   (`TestModel_Seed5008034_WhatGoesBackWithAFolderLandsBeforeIt`).
 6. **Two items at one name.** One on OneDrive and one known only here, both
    folders or equal files, are one item, unless this side has the first
    elsewhere with something in it (R-2.17.13). A folder with nothing in it gives
@@ -185,7 +184,8 @@ come to that name beside it.
 into them, so that a first sync does not hold an action for every file.
 
 When nothing runs and a ring of items wait for each other, one that has a name
-another wants is set aside under a temporary name. Whatever cannot run says why
+another wants is set aside under a temporary name: a folder that goes back
+because it was in a ring of folders, or else the item known longest. Whatever cannot run says why
 (`Work.Left`); an empty `Left` is a finished sync. A finished step makes the
 work look again only at what waited for it.
 

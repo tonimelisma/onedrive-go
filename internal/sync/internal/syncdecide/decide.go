@@ -213,19 +213,12 @@ func (d *decider) keepFolders() {
 
 // unnest parts folders that ended up inside each other by taking one to where
 // OneDrive has it. One of them is elsewhere there: neither side has a ring, and
-// a folder OneDrive lacks is where it is here. What was set aside here for that
-// is still on its way, whether or not the ring is still there. It reports
-// whether it changed anything.
+// a folder OneDrive lacks is where it is here. It reports whether it changed
+// anything.
 func (d *decider) unnest() bool {
 	for _, x := range d.rows {
-		if there := &x.Sides[OneDrive]; x.lives && x.Sides[Here].Aside != "" && there.Presence == Has && x.want.Place != there.Place {
-			return d.takeBack(x)
-		}
-		if x.isFile() || !x.lives {
-			continue
-		}
 		var path []*row
-		for at := x; at != nil; at = d.by[at.want.Place.Parent] {
+		for at := x; at != nil && x.lives && !x.isFile(); at = d.by[at.want.Place.Parent] {
 			if start := slices.Index(path, at); start >= 0 {
 				return d.breakRing(path[start:])
 			}
@@ -237,7 +230,8 @@ func (d *decider) unnest() bool {
 }
 
 // breakRing takes back the move of one folder of the ring, the same one until
-// it is done: the others can then stay where they were moved.
+// it is done: the others can then stay where they were moved. It is done last of
+// all that goes back with it (Work.putAside), since only the ring says that they do.
 func (d *decider) breakRing(ring []*row) bool {
 	var back *row
 	for _, x := range ring {
@@ -246,13 +240,17 @@ func (d *decider) breakRing(ring []*row) bool {
 			back = x
 		}
 	}
+	if back != nil {
+		back.nested = 1
+		d.takeBack(back)
+	}
 
-	return back != nil && d.takeBack(back)
+	return back != nil
 }
 
 // takeBack puts x where OneDrive has it, and with it whatever was moved here to
 // the name it had left.
-func (d *decider) takeBack(x *row) bool {
+func (d *decider) takeBack(x *row) {
 	x.want.Place = x.Sides[OneDrive].Place
 	d.note(x.Key, RuleNested)
 	at := slotOf(x.want.Place)
@@ -261,8 +259,6 @@ func (d *decider) takeBack(x *row) bool {
 			d.takeBack(y)
 		}
 	}
-
-	return true
 }
 
 // prune drops the items nobody has, keeping a folder as long as anything that

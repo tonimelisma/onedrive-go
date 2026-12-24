@@ -53,10 +53,21 @@ func TestModel_Seeds5003774And5005939_ATemporaryNameIsNotTakenForAFile(t *testin
 
 // Validates: R-2.17.4
 //
-// Taking back a folder's move ends the ring that was the reason for it, while
-// what had its old name is still under a temporary one.
-func TestModel_Seed5008034_WhatIsSetAsideGoesWhereItWasBeingTaken(t *testing.T) {
+// Taking back a folder's move ends the ring that was the reason for it, and for
+// what goes back with it, which therefore lands first.
+func TestModel_Seed5008034_WhatGoesBackWithAFolderLandsBeforeIt(t *testing.T) {
 	t.Parallel()
 
 	playSeed(t, "no birth times", 5008034)
+}
+
+// Validates: R-2.17.13
+//
+// An empty folder that gives way to another one of its name can be under a
+// temporary name too, and still gives way.
+func TestModel_Seeds3002009And7002615_AFolderSetAsideStillGivesWay(t *testing.T) {
+	t.Parallel()
+
+	playSeed(t, "both sides", 3002009)
+	playSeed(t, "no birth times", 7002615)
 }
