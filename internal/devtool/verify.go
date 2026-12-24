@@ -973,6 +973,7 @@ func verifyStepNames() []verifyStepName {
 		mutexOwnershipDocsStepName,
 		requirementTraceabilityStepName,
 		markdownLinksStepName,
+		namedIdentifiersStepName,
 		buildStepName,
 		taggedVetStepName,
 		unitTestsStepName,
@@ -1014,7 +1015,8 @@ func (name verifyStepName) runsGoTest() bool {
 		return true
 	case formatStepName, lintStepName, workflowLintStepName, deadCodeStepName, outputBoundariesStepName, testConventionsStepName,
 		specGovernsStepName, undefinedLabelsStepName,
-		mutexOwnershipDocsStepName, requirementTraceabilityStepName, markdownLinksStepName, buildStepName,
+		mutexOwnershipDocsStepName, requirementTraceabilityStepName, markdownLinksStepName,
+		namedIdentifiersStepName, buildStepName,
 		taggedVetStepName, coverageStepName, fullE2ECompileStepName, fullE2EDiscoveryStepName:
 		return false
 	}
@@ -1073,6 +1075,7 @@ const (
 	mutexOwnershipDocsStepName      verifyStepName = "mutex-ownership-docs"
 	requirementTraceabilityStepName verifyStepName = "requirement-traceability"
 	markdownLinksStepName           verifyStepName = "markdown-links"
+	namedIdentifiersStepName        verifyStepName = "named-identifiers"
 )
 
 // repoRuleSteps are the repository's static rules that lint cannot state: the
@@ -1088,6 +1091,7 @@ func repoRuleSteps() []verifyStep {
 		{name: mutexOwnershipDocsStepName, run: runMutexDocs},
 		{name: requirementTraceabilityStepName, run: runRequirementTraceability},
 		{name: markdownLinksStepName, run: runMarkdownLinks},
+		{name: namedIdentifiersStepName, run: runNamedIdentifiers},
 	}
 }
 

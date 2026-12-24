@@ -179,7 +179,7 @@ func TestVerifyStepNamesSayWhetherTheyRunGoTest(t *testing.T) {
 	otherSteps := []verifyStepName{
 		formatStepName, lintStepName, workflowLintStepName, deadCodeStepName, outputBoundariesStepName, testConventionsStepName,
 		specGovernsStepName, undefinedLabelsStepName,
-		mutexOwnershipDocsStepName, requirementTraceabilityStepName, markdownLinksStepName, buildStepName,
+		mutexOwnershipDocsStepName, requirementTraceabilityStepName, markdownLinksStepName, namedIdentifiersStepName, buildStepName,
 		taggedVetStepName, coverageStepName, fullE2ECompileStepName, fullE2EDiscoveryStepName,
 	}
 	assert.ElementsMatch(t, declaredVerifyStepNames(t), append(slices.Clone(goTestSteps), otherSteps...),
