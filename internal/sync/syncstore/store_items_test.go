@@ -101,7 +101,7 @@ func (d *itemDrive) look(o *LookOptions) (part, whole syncdecide.Known, partLook
 // besidesFolderTimes are the items changed without the folders whose time or
 // tag alone did: a part leaves such a folder out, because it says only that
 // something in the folder changed.
-func besidesFolderTimes(changed []syncdecide.Item, whole, part *syncdecide.Known) []syncdecide.Item {
+func besidesFolderTimes(changed []*syncdecide.Item, whole, part *syncdecide.Known) []*syncdecide.Item {
 	was := map[syncdecide.Key]*syncdecide.Item{}
 	for i := range whole.Items {
 		was[whole.Items[i].Key] = &whole.Items[i]
@@ -110,7 +110,8 @@ func besidesFolderTimes(changed []syncdecide.Item, whole, part *syncdecide.Known
 	for i := range part.Items {
 		inPart[part.Items[i].Key] = true
 	}
-	kept := slices.DeleteFunc(slices.Clone(changed), func(x syncdecide.Item) bool {
+	kept := slices.DeleteFunc(slices.Clone(changed), func(changed *syncdecide.Item) bool {
+		x := *changed
 		before := was[x.Key]
 		if before == nil || inPart[x.Key] || x.Type != syncdomain.ItemTypeFolder {
 			return false
@@ -124,7 +125,7 @@ func besidesFolderTimes(changed []syncdecide.Item, whole, part *syncdecide.Known
 		return reflect.DeepEqual(&x, before)
 	})
 
-	return append([]syncdecide.Item(nil), kept...)
+	return append([]*syncdecide.Item(nil), kept...)
 }
 
 // syncOnce looks, decides from the part and from everything, and carries the
@@ -568,7 +569,7 @@ func TestStoreByItem_ACrashLosesTheRecordNotTheNote(t *testing.T) {
 	require.NoError(t, err)
 	item := syncdecide.Item{Key: 7, Type: syncdomain.ItemTypeFile}
 	item.Sides[syncdecide.OneDrive] = syncdecide.Held{Presence: syncdecide.Has, Place: syncdecide.Place{Name: "f"}, Version: 1, Facts: syncdecide.Facts{ID: "f", Hash: "h"}}
-	require.NoError(t, store.SaveDecision(t.Context(), &syncdecide.Decision{Items: []syncdecide.Item{item}}))
+	require.NoError(t, store.SaveDecision(t.Context(), &syncdecide.Decision{Items: []*syncdecide.Item{&item}}))
 	step := &syncdecide.Step{Kind: syncdecide.Make, Item: 7, Type: item.Type, Side: syncdecide.Here, To: syncdecide.Place{Name: "f"}, Version: 1}
 	require.NoError(t, store.NoteStep(t.Context(), step, &syncdecide.Facts{Hash: "h"}, 5))
 	require.ErrorIs(t, store.CommitStep(t.Context(), &StepCommit{Step: step, Result: &syncdecide.Result{Version: 1, At: 6}}), assert.AnError)
@@ -686,7 +687,7 @@ func TestStoreByItem_AnItemReadsBackAsItWasSaved(t *testing.T) {
 			{Presence: syncdecide.Has, Place: syncdecide.Place{Name: "empty"}, Version: 1, Facts: syncdecide.Facts{ID: "none"}},
 		},
 	}
-	require.NoError(t, d.SaveDecision(t.Context(), &syncdecide.Decision{Items: []syncdecide.Item{folder, saved, empty}}))
+	require.NoError(t, d.SaveDecision(t.Context(), &syncdecide.Decision{Items: []*syncdecide.Item{&folder, &saved, &empty}}))
 	require.NoError(t, d.Close(t.Context()))
 
 	d.SyncStore = openItemStoreForTest(t, path)
@@ -745,9 +746,9 @@ func TestStoreByItem_AFailedCommitLeavesTheCacheAndTheDatabaseAgreeing(t *testin
 		// paths are what is synced afterwards.
 		paths []string
 	}{
-		{"a decision", func() error { return store.SaveDecision(ctx, &syncdecide.Decision{Items: []syncdecide.Item{item}}) }, []string{"a"}},
+		{"a decision", func() error { return store.SaveDecision(ctx, &syncdecide.Decision{Items: []*syncdecide.Item{&item}}) }, []string{"a"}},
 		{"what both sides agree on since", func() error {
-			return store.SaveDecision(ctx, &syncdecide.Decision{Items: []syncdecide.Item{moved}})
+			return store.SaveDecision(ctx, &syncdecide.Decision{Items: []*syncdecide.Item{&moved}})
 		}, []string{"b"}},
 		{"the note of a step", func() error { return store.NoteStep(ctx, step, &held.Facts, 2) }, []string{"b"}},
 		{"a step", func() error {

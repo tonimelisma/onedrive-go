@@ -812,7 +812,7 @@ func TestUnfinishedCreates_AreThoseWhoseItemOneDriveNamed(t *testing.T) {
 			item.Sides[syncdecide.Here] = syncdecide.Held{
 				Presence: syncdecide.Has, Place: syncdecide.Place{Name: create.Path}, Version: 1, Facts: syncdecide.Facts{Hash: "h", Size: 5},
 			}
-			require.NoError(t, store.SaveDecision(ctx, &syncdecide.Decision{Items: []syncdecide.Item{item}}))
+			require.NoError(t, store.SaveDecision(ctx, &syncdecide.Decision{Items: []*syncdecide.Item{&item}}))
 			step := &syncdecide.Step{
 				Kind: syncdecide.Make, Item: item.Key, Type: item.Type, Side: syncdecide.OneDrive, To: syncdecide.Place{Name: create.Path}, Version: 1,
 			}

@@ -29,8 +29,9 @@ type ItemSide struct {
 // Decision is where every item belongs. Only its facts are saved; where the
 // items belong is worked out again on the next look.
 type Decision struct {
-	// Items are the items whose facts changed and Removed those that are gone.
-	Items   []Item
+	// Items are the items whose facts changed, until the work changes them
+	// again, and Removed those that are gone.
+	Items   []*Item
 	Removed []Key
 	Held    []HeldDelete
 	Notes   []Note
@@ -63,10 +64,7 @@ func Decide(seen *Seen, policy *Policy) (*Decision, error) {
 	for _, x := range d.rows {
 		x.agree()
 		if x.was == nil || !reflect.DeepEqual(*x.was, x.Item) {
-			if d.Items == nil { // a first sync has every item, and growing by copying needs twice the memory
-				d.Items = make([]Item, 0, len(d.rows))
-			}
-			d.Items = append(d.Items, x.Item)
+			d.Items = append(d.Items, &x.Item)
 		}
 	}
 

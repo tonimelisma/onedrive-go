@@ -308,7 +308,7 @@ func (s *SyncStore) SaveDecision(ctx context.Context, d *syncdecide.Decision) (e
 		return err
 	}
 	for i := range d.Items {
-		err = saveItemTx(ctx, tx, &d.Items[i])
+		err = saveItemTx(ctx, tx, d.Items[i])
 		if err != nil {
 			return err
 		}

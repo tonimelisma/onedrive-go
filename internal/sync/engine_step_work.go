@@ -308,10 +308,17 @@ func (flow *engineFlow) buildPlanByItem(
 
 // anyMayBeFound reports whether the next look says what became of an item this
 // one missed. What is in a folder that cannot be read waits for the folder.
-func (flow *engineFlow) anyMayBeFound(lists ...[]syncdecide.Item) bool {
-	return slices.ContainsFunc(slices.Concat(lists...), func(x syncdecide.Item) bool {
+func (flow *engineFlow) anyMayBeFound(known []syncdecide.Item, decided []*syncdecide.Item) bool {
+	mayBeFound := func(x *syncdecide.Item) bool {
 		return x.Sides[syncdecide.Here].Missed && (!x.Sides[syncdecide.Here].Hidden || flow.scanRaced)
-	})
+	}
+	for i := range known {
+		if mayBeFound(&known[i]) {
+			return true
+		}
+	}
+
+	return slices.ContainsFunc(decided, mayBeFound)
 }
 
 // itemPolicy is what a decision needs besides the look.
@@ -469,10 +476,11 @@ func (s *stepWork) nameClashes() (clashes []*syncexec.StepWork) {
 // an earlier release took would be downloaded back.
 func newToTree(known *syncdecide.Known, d *syncdecide.Decision) map[syncdecide.Key]bool {
 	items := make(itemsByKey, len(known.Items))
-	for _, list := range [][]syncdecide.Item{known.Items, d.Items} {
-		for i := range list {
-			items[list[i].Key] = &list[i]
-		}
+	for i := range known.Items {
+		items[known.Items[i].Key] = &known.Items[i]
+	}
+	for _, x := range d.Items {
+		items[x.Key] = x
 	}
 	for _, key := range d.Removed {
 		delete(items, key)

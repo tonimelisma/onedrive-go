@@ -254,7 +254,7 @@ func seedBegunMoveHere(t *testing.T, store *SyncStore) {
 	}
 	item := syncdecide.Item{Key: 1, Type: syncdomain.ItemTypeFile, Agreed: &syncdecide.Agreement{Place: held.Place, Version: 1}}
 	item.Sides = [2]syncdecide.Held{held, held}
-	require.NoError(t, store.SaveDecision(t.Context(), &syncdecide.Decision{Items: []syncdecide.Item{item}}))
+	require.NoError(t, store.SaveDecision(t.Context(), &syncdecide.Decision{Items: []*syncdecide.Item{&item}}))
 	require.NoError(t, store.NoteStep(t.Context(), &syncdecide.Step{
 		Kind: syncdecide.Move, Item: 1, Type: item.Type, Side: syncdecide.Here,
 		Before: held, To: syncdecide.Place{Name: "new-name.txt"}, Version: 1,

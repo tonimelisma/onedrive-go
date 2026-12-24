@@ -184,7 +184,7 @@ func (m *modelSync) decide() error {
 		return err
 	}
 	for i := range d.Items {
-		m.store.save(&d.Items[i])
+		m.store.save(d.Items[i])
 	}
 	for _, key := range d.Removed {
 		delete(m.store, key)
