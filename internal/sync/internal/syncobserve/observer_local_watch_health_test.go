@@ -254,7 +254,7 @@ func TestHandleCreate_ReplacedDirectoryDropsStaleDescendantWatches(t *testing.T)
 	stale := filepath.Join(replaced, "old", "deep")
 	registerWatchedForTest(obs, dir, replaced, filepath.Join(replaced, "old"), stale, filepath.Join(dir, "a-sibling"))
 
-	obs.handleCreate(t.Context(), syncfixture.MustOpenSyncTree(t, dir), replaced, "a", "a", watcher)
+	obs.handleCreate(t.Context(), syncfixture.MustOpenSyncTree(t, dir), replaced, "a", watcher)
 
 	assert.Equal(t, []string{stale, filepath.Join(replaced, "old")}, watcher.GetRemovedPaths(),
 		"stale descendant watches of the replaced directory are dropped deepest first")
@@ -284,12 +284,12 @@ func TestHandleCreate_DuplicateDirectoryCreateDoesNotRescanItsTree(t *testing.T)
 	}
 	watcher := syncfixture.NewRecordingFsWatcher()
 	tree := syncfixture.MustOpenSyncTree(t, dir)
-	obs.handleCreate(t.Context(), tree, photos, "photos", "photos", watcher)
+	obs.handleCreate(t.Context(), tree, photos, "photos", watcher)
 	require.Equal(t, int64(2), hashCalls.Load(), "the first create scans and hashes the new tree")
 	require.Contains(t, obs.watchedDirs.paths(), filepath.Join(photos, "nested"))
 
 	// fsnotify's own Create for the same directory, racing the scan.
-	obs.handleCreate(t.Context(), tree, photos, "photos", "photos", watcher)
+	obs.handleCreate(t.Context(), tree, photos, "photos", watcher)
 
 	assert.Equal(t, int64(2), hashCalls.Load(), "a duplicate Create of the same directory does not re-hash its tree")
 	assert.Empty(t, watcher.GetRemovedPaths(), "and does not drop its watches")
