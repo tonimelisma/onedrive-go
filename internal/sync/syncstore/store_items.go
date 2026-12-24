@@ -261,30 +261,36 @@ func keepOutOfSightTx(ctx context.Context, tx sqlTxRunner, hidden []string) erro
 // renumberDeviceTx follows a disk that got another device number: when the one
 // the items name is not here any more and one they do not name is. The folder
 // at the sync path has been proven to be the same (R-6.2.12), and an entry
-// is an item only when its birth time or its content says so too.
-func renumberDeviceTx(ctx context.Context, tx sqlTxRunner) error {
+// is an item only when its birth time or its content says so too. It returns
+// how many items it changed.
+func renumberDeviceTx(ctx context.Context, tx sqlTxRunner) (int64, error) {
 	known, err := collectRows(ctx, tx, `SELECT DISTINCT l_device FROM items WHERE l_has_identity = 1`, nil, scanOne[int64])
 	if err != nil {
-		return err
+		return 0, err
 	}
 	found, err := collectRows(ctx, tx, `SELECT DISTINCT local_device FROM local_state WHERE local_has_identity = 1`, nil, scanOne[int64])
 	if err != nil {
-		return err
+		return 0, err
 	}
 	gone := slices.DeleteFunc(slices.Clone(known), func(device int64) bool { return slices.Contains(found, device) })
 	fresh := slices.DeleteFunc(found, func(device int64) bool { return slices.Contains(known, device) })
 	if len(gone) != 1 || len(fresh) != 1 {
-		return nil
+		return 0, nil
 	}
-	if _, err := tx.ExecContext(ctx, `UPDATE items SET l_device = ? WHERE l_device = ?`, fresh[0], gone[0]); err != nil {
-		return fmt.Errorf("syncstore: following a new device number: %w", err)
+	result, err := tx.ExecContext(ctx, `UPDATE items SET l_device = ? WHERE l_device = ?`, fresh[0], gone[0])
+	if err != nil {
+		return 0, fmt.Errorf("syncstore: following a new device number: %w", err)
+	}
+	changed, err := result.RowsAffected()
+	if err != nil {
+		return 0, fmt.Errorf("syncstore: counting items of a new device number: %w", err)
 	}
 	if _, err := tx.ExecContext(ctx, `UPDATE items SET l_begun = json_set(l_begun, '$.Facts.Identity.Device', ?)
 		WHERE json_extract(l_begun, '$.Facts.Identity.Device') = ?`, fresh[0], gone[0]); err != nil {
-		return fmt.Errorf("syncstore: following a new device number in the begun steps: %w", err)
+		return 0, fmt.Errorf("syncstore: following a new device number in the begun steps: %w", err)
 	}
 
-	return nil
+	return changed, nil
 }
 
 func saveItemTx(ctx context.Context, tx sqlTxRunner, item *syncdecide.Item) error {

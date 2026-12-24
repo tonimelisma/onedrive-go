@@ -211,7 +211,7 @@ func replaceLocalTruthTx(
 		return err
 	}
 	if byItem { // a look takes the identity in with the rest
-		err = renumberDeviceTx(ctx, tx)
+		change.identitiesBackfilled, err = renumberDeviceTx(ctx, tx)
 	} else {
 		change.identitiesBackfilled, err = backfillBaselineIdentityTx(ctx, tx)
 	}
