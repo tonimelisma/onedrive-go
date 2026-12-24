@@ -1,6 +1,11 @@
 package syncdecide
 
 import (
+	"cmp"
+	"errors"
+	"fmt"
+	slashpath "path"
+
 	"github.com/tonimelisma/onedrive-go/internal/namekey"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 	"github.com/tonimelisma/onedrive-go/internal/synctree"
@@ -212,6 +217,33 @@ func (h *Held) On() Place {
 	}
 
 	return h.Place
+}
+
+// ErrNoPath says that a folder of a place is not known, or is in itself.
+var ErrNoPath = errors.New("no path leads to it")
+
+// maxFolders is deeper than any path either side can hold.
+const maxFolders = 4096
+
+// PathOf is where a side has a place, by the names its folders have there. A
+// folder the side does not have yet is named by where the other one has it.
+// item finds an item, nil when it is not known.
+func PathOf(item func(Key) (*Item, error), side Side, place Place) (string, error) {
+	path := place.Name
+	for n := 0; place.Parent != Root; n++ {
+		folder, err := item(place.Parent)
+		if err != nil || folder == nil || n == maxFolders {
+			return "", fmt.Errorf("folder %d above %q: %w", place.Parent, path, cmp.Or(err, ErrNoPath))
+		}
+		held := &folder.Sides[side]
+		if held.Presence == None {
+			held = &folder.Sides[side.Other()]
+		}
+		place = held.On()
+		path = slashpath.Join(place.Name, path)
+	}
+
+	return namekey.StoredPath(path), nil
 }
 
 // id is OneDrive's ID of the item, or of what sync was making of it.

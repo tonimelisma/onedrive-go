@@ -395,3 +395,33 @@ func TestRecognize_WhatASideCannotReadIsNotTouched(t *testing.T) {
 		}
 	}
 }
+
+// A folder in itself, or one nobody knows, is an error, never a shorter path.
+func TestPathOf(t *testing.T) {
+	t.Parallel()
+
+	folder := func(key, parent Key, presence Presence, name string) *Item {
+		x := &Item{Key: key, Type: syncdomain.ItemTypeFolder}
+		x.Sides[Here] = Held{Presence: presence, Place: Place{Parent: parent, Name: name}, Aside: ""}
+		x.Sides[OneDrive] = Held{Presence: Has, Place: Place{Parent: parent, Name: name + "-there"}}
+
+		return x
+	}
+	items := map[Key]*Item{1: folder(1, Root, Has, "a"), 2: folder(2, 1, None, "b"), 3: folder(3, 4, Has, "c"), 4: folder(4, 3, Has, "d")}
+	items[1].Sides[Here].Aside = "aside"
+	find := func(key Key) (*Item, error) { return items[key], nil }
+	for _, c := range []struct {
+		parent Key
+		want   string
+	}{{Root, "f"}, {1, "aside/f"}, {2, "aside/b-there/f"}} {
+		got, err := PathOf(find, Here, Place{Parent: c.parent, Name: "f"})
+		require.NoError(t, err)
+		require.Equal(t, c.want, got)
+	}
+	for _, nowhere := range []Key{3, 9} { // in itself, and not known
+		_, err := PathOf(find, Here, Place{Parent: nowhere, Name: "f"})
+		require.ErrorIs(t, err, ErrNoPath)
+	}
+	_, err := PathOf(func(Key) (*Item, error) { return items[1], ErrPart }, Here, Place{Parent: 1, Name: "f"})
+	require.ErrorIs(t, err, ErrPart, "the lookup's own error")
+}

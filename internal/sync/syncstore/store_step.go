@@ -7,8 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	slashpath "path"
-	"strings"
 
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncdecide"
@@ -214,7 +212,7 @@ func (c *StepCommit) namesItsItem(item *syncdecide.Item) error {
 
 func (s *SyncStore) commitStepTx(ctx context.Context, tx sqlTxRunner, c *StepCommit, item *syncdecide.Item) error {
 	side := c.Step.Side
-	was, _, err := sidePathTx(ctx, tx, side, item.Sides[side].On())
+	was, err := sidePathTx(ctx, tx, side, item.Sides[side].On())
 	if err != nil {
 		return err
 	}
@@ -265,9 +263,13 @@ func recordTreeStepTx(ctx context.Context, tx sqlTxRunner, c *StepCommit) error 
 	if c.Step.Kind == syncdecide.Write {
 		place = c.Step.Before.On()
 	}
-	_, parentID, err := sidePathTx(ctx, tx, syncdecide.OneDrive, place)
-	if err != nil {
-		return err
+	parentID := ""
+	if place.Parent != syncdecide.Root {
+		folder, err := itemTx(ctx, tx, place.Parent)
+		if err != nil {
+			return err
+		}
+		parentID = folder.Sides[syncdecide.OneDrive].Facts.ID
 	}
 
 	return upsertRemoteTreeTx(ctx, tx, c.DriveID.String(), parentID, place.Name, c.Step.Type, &c.Result.Facts)
@@ -275,7 +277,7 @@ func recordTreeStepTx(ctx context.Context, tx sqlTxRunner, c *StepCommit) error 
 
 func recordLocalStepTx(ctx context.Context, tx sqlTxRunner, c *StepCommit, was string) error {
 	if name, has := c.Step.Before.SecondName(); has { // the step took it away too
-		second, _, err := sidePathTx(ctx, tx, syncdecide.Here, name)
+		second, err := sidePathTx(ctx, tx, syncdecide.Here, name)
 		if err != nil {
 			return err
 		}
@@ -289,7 +291,7 @@ func recordLocalStepTx(ctx context.Context, tx sqlTxRunner, c *StepCommit, was s
 	path := was
 	if c.Step.Kind != syncdecide.Write {
 		var err error
-		if path, _, err = sidePathTx(ctx, tx, syncdecide.Here, c.Step.To); err != nil {
+		if path, err = sidePathTx(ctx, tx, syncdecide.Here, c.Step.To); err != nil {
 			return err
 		}
 	}
@@ -312,38 +314,19 @@ func recordLocalStepTx(ctx context.Context, tx sqlTxRunner, c *StepCommit, was s
 	})
 }
 
-// sidePathTx is where a side has a place, with OneDrive's ID of the folder.
-func sidePathTx(
-	ctx context.Context, tx sqlTxRunner, side syncdecide.Side, place syncdecide.Place,
-) (path, parentID string, err error) {
-	path = place.Name
-	query := `SELECT r_parent, CASE r_aside WHEN '' THEN r_name ELSE r_aside END, r_id FROM items WHERE key = ?` // Held.On
-	if side == syncdecide.Here {
-		query = `SELECT l_parent, CASE l_aside WHEN '' THEN l_name ELSE l_aside END, l_id FROM items WHERE key = ?`
-	}
-	for key, n := place.Parent, 0; key != syncdecide.Root; n++ {
-		var (
-			on syncdecide.Place
-			id string
-		)
-		err := tx.QueryRowContext(ctx, query, key).Scan(&on.Parent, &on.Name, &id)
-		if err != nil {
-			return "", "", fmt.Errorf("syncstore: reading the folder %d of a path: %w", key, err)
-		}
-		if n == 0 {
-			parentID = id
-		}
-		if n > maxFolders {
-			return "", "", fmt.Errorf("syncstore: folder %d is in itself", key)
-		}
-		path, key = slashpath.Join(on.Name, path), on.Parent
+// sidePathTx is where a side has a place.
+func sidePathTx(ctx context.Context, tx sqlTxRunner, side syncdecide.Side, place syncdecide.Place) (string, error) {
+	path, err := syncdecide.PathOf(func(key syncdecide.Key) (*syncdecide.Item, error) {
+		folder, err := itemTx(ctx, tx, key)
+
+		return &folder, err
+	}, side, place)
+	if err != nil {
+		return "", fmt.Errorf("syncstore: naming a place by path: %w", err)
 	}
 
-	return strings.TrimPrefix(path, "/"), parentID, nil
+	return path, nil
 }
-
-// maxFolders is deeper than any path either side can hold.
-const maxFolders = 4096
 
 // sqlIsLate asks whether sync wrote OneDrive's item so late that a read which
 // does not find it proves nothing.
@@ -437,7 +420,7 @@ func listUnfinishedMakes(ctx context.Context, db sqlTxRunner) ([]syncdomain.Pend
 			here.Presence == syncdecide.Has && !here.Facts.SizeUnknown && here.Facts.Size == 0 { // the empty file may be the whole one
 			continue
 		}
-		path, _, err := sidePathTx(ctx, db, syncdecide.Here, here.On())
+		path, err := sidePathTx(ctx, db, syncdecide.Here, here.On())
 		if err != nil {
 			return nil, err
 		}

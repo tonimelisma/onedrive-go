@@ -1,6 +1,7 @@
 package sync
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -292,8 +293,8 @@ func (flow *engineFlow) buildPlan(
 	covered := observation.items.covered
 	observation.items, decision.Items = nil, nil // the steps have what they need of them
 	steps := newStepWork(syncdecide.OpenWork(decision, mode), flow, forecast.leftOut)
-	if mode == syncdomain.SyncUploadOnly {
-		steps.clashes = steps.nameClashes()
+	if steps.clashes, err = steps.nameClashes(mode); err != nil {
+		return nil, err
 	}
 
 	return &runtimePlan{
@@ -350,7 +351,11 @@ func (flow *engineFlow) itemPolicy(
 	items := knownItems(&look.known)
 	for _, boundary := range boundaries {
 		for key, x := range items {
-			if pathOn(items, syncdecide.Here, x.Sides[syncdecide.Here].On()) == boundary {
+			path, err := syncdecide.PathOf(items.find, syncdecide.Here, x.Sides[syncdecide.Here].On())
+			if err != nil {
+				return nil, nil, fmt.Errorf("sync: looking for the item at mount point %s: %w", boundary, err)
+			}
+			if path == boundary {
 				policy.MountPoints[key] = true
 			}
 		}
@@ -370,7 +375,7 @@ func decideSide(side syncdomain.DeleteSafetySide) syncdecide.Side {
 // itemsByKey finds an item, nil when it is not known.
 type itemsByKey map[syncdecide.Key]*syncdecide.Item
 
-func (items itemsByKey) Item(key syncdecide.Key) *syncdecide.Item { return items[key] }
+func (items itemsByKey) find(key syncdecide.Key) (*syncdecide.Item, error) { return items[key], nil }
 
 func knownItems(known *syncdecide.Known) itemsByKey {
 	items := make(itemsByKey, len(known.Items))
@@ -379,32 +384,6 @@ func knownItems(known *syncdecide.Known) itemsByKey {
 	}
 
 	return items
-}
-
-func pathOn(items itemsByKey, side syncdecide.Side, place syncdecide.Place) string {
-	return sidePath(items, side, place)
-}
-
-// sidePath is where a side has a place, by the names its folders have there. A
-// folder the side does not have yet is named by where the other one has it.
-func sidePath(items interface {
-	Item(key syncdecide.Key) *syncdecide.Item
-}, side syncdecide.Side, place syncdecide.Place,
-) string {
-	path := place.Name
-	for key, n := place.Parent, 0; key != syncdecide.Root && n < maxPathFolders; n++ {
-		folder := items.Item(key)
-		if folder == nil {
-			break
-		}
-		on := folder.Sides[side].On()
-		if folder.Sides[side].Presence == syncdecide.None {
-			on = folder.Sides[side.Other()].On()
-		}
-		path, key = slashpath.Join(on.Name, path), on.Parent
-	}
-
-	return namekey.StoredPath(path)
 }
 
 // maxPathFolders is deeper than any path either side can hold.
@@ -434,7 +413,11 @@ func newStepWork(work *syncdecide.Work, flow *engineFlow, leftOut map[syncdecide
 // nameClashes are the creates of an upload-only run whose name OneDrive holds
 // in another spelling. A run in both directions gives the item here another
 // name first; this one leaves this side as it is, so the user has to rename one.
-func (s *stepWork) nameClashes() (clashes []*syncexec.StepWork) {
+func (s *stepWork) nameClashes(mode syncdomain.SyncMode) (clashes []*syncexec.StepWork, err error) {
+	if mode != syncdomain.SyncUploadOnly {
+		return nil, nil
+	}
+
 	type name struct {
 		in  syncdecide.Key
 		key namekey.Key
@@ -464,14 +447,16 @@ func (s *stepWork) nameClashes() (clashes []*syncexec.StepWork) {
 				Step: syncdecide.Step{
 					Kind: syncdecide.Make, Item: x.Key, Type: x.Type, Side: syncdecide.OneDrive, To: at,
 				},
-				Clash: syncexec.NewRemoteNameTakenError(at.Name, theirs),
 			}
-			s.address(work)
+			if err := s.address(work); err != nil {
+				return nil, err
+			}
+			work.Clash = syncexec.NewRemoteNameTakenError(at.Name, theirs)
 			clashes = append(clashes, work)
 		}
 	}
 
-	return clashes
+	return clashes, nil
 }
 
 // newToTree are the items of OneDrive that this side never had, except the
@@ -535,7 +520,7 @@ func (s *stepWork) take() []*syncdomain.TrackedAction {
 	steps := s.ready()
 	for i := range steps {
 		work := &syncexec.StepWork{Step: steps[i]}
-		s.address(work)
+		work.Clash = s.address(work)
 		works = append(works, work)
 	}
 	ids := s.flow.sched.AllocateIDs(len(works))
@@ -570,7 +555,9 @@ func (s *stepWork) mayRun(ta *syncdomain.TrackedAction) bool {
 	}) {
 		return false
 	}
-	s.address(work)
+	if err := s.address(work); err != nil {
+		work.Clash = err
+	}
 	ta.Action = work.Action
 	s.flow.stepBook.Put(ta.ID, work)
 
@@ -610,29 +597,50 @@ func (s *stepWork) done(actionID int64) {
 	work := s.steps[actionID]
 	delete(s.steps, actionID)
 	s.flow.stepBook.Drop(actionID)
-	if work.Clash == nil { // nothing handed it out
+	if taken := (*syncexec.RemoteNameTakenError)(nil); !errors.As(work.Clash, &taken) { // which nothing handed out
 		s.Done(&work.Step, work.Result)
 	}
 }
 
+func (s *stepWork) find(key syncdecide.Key) (*syncdecide.Item, error) { return s.Item(key), nil }
+
+// stepPaths names the places of one step, and keeps the first that has no path.
+type stepPaths struct {
+	find func(syncdecide.Key) (*syncdecide.Item, error)
+	err  error
+}
+
+func (p *stepPaths) at(side syncdecide.Side, place syncdecide.Place) string {
+	path, err := syncdecide.PathOf(p.find, side, place)
+	p.err = cmp.Or(p.err, err)
+
+	return path
+}
+
 // address brings what a step knows of its item up to date and names it by the
-// paths it has now.
-func (s *stepWork) address(work *syncexec.StepWork) {
+// paths it has now. A step with a place that has no path cannot run.
+func (s *stepWork) address(work *syncexec.StepWork) error {
+	paths := &stepPaths{find: s.find}
 	step := &work.Step
 	x := s.Item(step.Item)
 	begun := step.Before.Begun
 	step.Before, step.Source = x.Sides[step.Side], x.Sides[step.Side.Other()]
 	step.Before.Begun = begun
-	work.Action, work.Folders, work.SecondName, work.RemotePath = stepAction(s, step, s.flow), map[string]string{}, "", ""
+	work.Action, work.Folders, work.SecondName, work.RemotePath = stepAction(s, paths, step, s.flow), map[string]string{}, "", ""
 	if second, has := step.Before.SecondName(); has && step.Side == syncdecide.Here {
-		work.SecondName = sidePath(s, syncdecide.Here, second)
+		work.SecondName = paths.at(syncdecide.Here, second)
 	}
-	s.nameFolders(work)
+	s.nameFolders(work, paths)
+	if paths.err != nil {
+		return fmt.Errorf("sync: naming the %s of item %d by path: %w", step.Kind, step.Item, paths.err)
+	}
+
+	return nil
 }
 
 // nameFolders finds OneDrive's IDs of the folders the step's operation will
 // look for by path.
-func (s *stepWork) nameFolders(work *syncexec.StepWork) {
+func (s *stepWork) nameFolders(work *syncexec.StepWork, paths *stepPaths) {
 	step := &work.Step
 	id := func(key syncdecide.Key) string {
 		if x := s.Item(key); x != nil {
@@ -649,20 +657,20 @@ func (s *stepWork) nameFolders(work *syncexec.StepWork) {
 	there := s.Item(step.Item).Sides[syncdecide.OneDrive]
 	if there.Presence == syncdecide.Has {
 		at := there.On()
-		name(sidePath(s, syncdecide.OneDrive, at), at.Parent)
+		name(paths.at(syncdecide.OneDrive, at), at.Parent)
 	}
 	if step.Side != syncdecide.OneDrive || step.Kind == syncdecide.Delete {
 		return
 	}
-	work.RemotePath = sidePath(s, syncdecide.OneDrive, step.To)
+	work.RemotePath = paths.at(syncdecide.OneDrive, step.To)
 	name(work.Action.Path, step.To.Parent)
 }
 
 // stepAction is the operation that carries a step out that checkStep passed.
-func stepAction(s *stepWork, step *syncdecide.Step, flow *engineFlow) syncdomain.Action {
+func stepAction(s *stepWork, paths *stepPaths, step *syncdecide.Step, flow *engineFlow) syncdomain.Action {
 	here, there := &s.Item(step.Item).Sides[syncdecide.Here], &s.Item(step.Item).Sides[syncdecide.OneDrive]
-	herePath := sidePath(s, syncdecide.Here, here.On())
-	therePath := sidePath(s, syncdecide.OneDrive, there.On())
+	herePath := paths.at(syncdecide.Here, here.On())
+	therePath := paths.at(syncdecide.OneDrive, there.On())
 	action := syncdomain.Action{Item: int64(step.Item), DriveID: flow.cfg.driveID, ItemID: there.Facts.ID}
 	local := func() *syncdomain.LocalState { return localStateOf(step.Type, &here.Facts) }
 	remote := func() *syncdomain.RemoteState {
@@ -674,7 +682,7 @@ func stepAction(s *stepWork, step *syncdecide.Step, flow *engineFlow) syncdomain
 	folder := step.Type == syncdomain.ItemTypeFolder
 	switch {
 	case step.Side == syncdecide.Here && step.Kind == syncdecide.Make:
-		action.Path = sidePath(s, syncdecide.Here, step.To)
+		action.Path = paths.at(syncdecide.Here, step.To)
 		action.Type = syncdomain.ActionDownload
 		if folder {
 			action.Type, action.CreateSide = syncdomain.ActionFolderCreate, syncdomain.CreateLocal
@@ -686,7 +694,7 @@ func stepAction(s *stepWork, step *syncdecide.Step, flow *engineFlow) syncdomain
 	case step.Side == syncdecide.Here && step.Kind == syncdecide.Delete:
 		action.Type, action.Path, action.Local = syncdomain.ActionLocalDelete, herePath, local()
 	case step.Side == syncdecide.Here:
-		action.Type, action.OldPath, action.Path = localMoveType(step), herePath, sidePath(s, syncdecide.Here, step.To)
+		action.Type, action.OldPath, action.Path = localMoveType(step), herePath, paths.at(syncdecide.Here, step.To)
 		action.Local = local()
 	case step.Kind == syncdecide.Make && folder:
 		action.Type, action.CreateSide, action.Path = syncdomain.ActionFolderCreate, syncdomain.CreateRemote, herePath
@@ -704,7 +712,7 @@ func stepAction(s *stepWork, step *syncdecide.Step, flow *engineFlow) syncdomain
 		action.RemotePath, action.Remote = therePath, remote()
 		s.nameSuccessor(step.Item, &action)
 	default:
-		action.Type, action.OldPath, action.Path = syncdomain.ActionRemoteMove, therePath, sidePath(s, syncdecide.OneDrive, step.To)
+		action.Type, action.OldPath, action.Path = syncdomain.ActionRemoteMove, therePath, paths.at(syncdecide.OneDrive, step.To)
 		action.Remote = remote()
 	}
 
@@ -796,10 +804,12 @@ func (flow *engineFlow) forecastPlan(
 	}
 	decision.Items = nil // the work has them
 	s := newStepWork(syncdecide.OpenWork(decision, mode), flow, f.leftOut)
-	if mode == syncdomain.SyncUploadOnly {
-		for _, clash := range s.nameClashes() {
-			f.add(&clash.Action, isListed(&clash.Action))
-		}
+	clashes, err := s.nameClashes(mode)
+	if err != nil {
+		return nil, err
+	}
+	for _, clash := range clashes {
+		f.add(&clash.Action, isListed(&clash.Action))
 	}
 	s.logRules(&look.known, decision.Notes)
 	for _, held := range decision.Held {
@@ -808,8 +818,12 @@ func (flow *engineFlow) forecastPlan(
 		if held.Side == syncdecide.Here {
 			side = syncdomain.DeleteSafetySideLocal
 		}
+		path, err := syncdecide.PathOf(s.find, held.Side, x.Sides[held.Side].On())
+		if err != nil {
+			return nil, fmt.Errorf("sync: naming held item %d by path: %w", x.Key, err)
+		}
 		f.plan.HeldDeletes = append(f.plan.HeldDeletes, syncdomain.HeldDelete{
-			Path: sidePath(s, held.Side, x.Sides[held.Side].On()), Side: side, Reason: held.Reason, ItemType: x.Type,
+			Path: path, Side: side, Reason: held.Reason, ItemType: x.Type,
 			ItemID: x.Sides[syncdecide.OneDrive].Facts.ID, Item: int64(x.Key),
 		})
 	}
@@ -861,7 +875,9 @@ func (s *stepWork) forecast(show func(*syncdecide.Step, *syncdomain.Action)) err
 				return err
 			}
 			work := &syncexec.StepWork{Step: steps[i]}
-			s.address(work)
+			if err := s.address(work); err != nil {
+				return err
+			}
 			show(&work.Step, &work.Action)
 			s.Done(&work.Step, forecastResult(&work.Step))
 		}
@@ -882,7 +898,7 @@ func (s *stepWork) logRules(known *syncdecide.Known, notes []syncdecide.Note) {
 	}
 	before := knownItems(known)
 	for _, note := range notes {
-		s.logMoveNotice(before.Item(note.Item), note)
+		s.logMoveNotice(before[note.Item], note)
 	}
 	const record = "a rule decided about an item"
 	for _, note := range notes[:min(len(notes), itemLogLimit)] {
@@ -908,9 +924,9 @@ func (s *stepWork) logMoveNotice(before *syncdecide.Item, note syncdecide.Note) 
 	if notice == "" || x == nil || before == nil || before.Agreed == nil { // what both sides never had was not moved: it is a conflict copy
 		return
 	}
-	s.flow.deps.logger.Info(notice, slog.String("path", sidePath(s, syncdecide.OneDrive, before.Agreed.Place)),
-		slog.String("local_path", sidePath(s, syncdecide.Here, x.Sides[syncdecide.Here].Place)),
-		slog.String("remote_path", sidePath(s, syncdecide.OneDrive, x.Sides[syncdecide.OneDrive].Place)))
+	s.flow.deps.logger.Info(notice, slog.String("path", s.shown(syncdecide.OneDrive, before.Agreed.Place)),
+		slog.String("local_path", s.shown(syncdecide.Here, x.Sides[syncdecide.Here].Place)),
+		slog.String("remote_path", s.shown(syncdecide.OneDrive, x.Sides[syncdecide.OneDrive].Place)))
 }
 
 // logLeft says of every item that stays as it is though every step went well,
@@ -971,7 +987,17 @@ func (s *stepWork) pathOf(key syncdecide.Key) string {
 		side = syncdecide.OneDrive
 	}
 
-	return sidePath(s, side, x.Sides[side].On())
+	return s.shown(side, x.Sides[side].On())
+}
+
+// shown is where a side has a place, for a log, or why no path leads there.
+func (s *stepWork) shown(side syncdecide.Side, place syncdecide.Place) string {
+	path, err := syncdecide.PathOf(s.find, side, place)
+	if err != nil {
+		return err.Error()
+	}
+
+	return path
 }
 
 // forecastDeferred counts what a one-way run leaves: the steps a run in both
