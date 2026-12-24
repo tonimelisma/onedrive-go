@@ -6,22 +6,22 @@ import (
 	"log/slog"
 )
 
-// ForgetBaselineLocalCtime clears the stored inode change time of the
-// baseline row at path, and nothing else, in the store and in the cached
-// baseline. A local delete's content check proved the file no longer holds
+// ForgetSyncedLocalCtime clears the stored inode change time of the
+// synced row at path, and nothing else, in the store and in the cached
+// synced state. A local delete's content check proved the file no longer holds
 // what the row records while its stat facts may all still match, and a row
 // without a change time is one the next scan reads instead of trusting
-// (CanReuseBaselineHash). A path with no row is left alone.
-func (s *SyncStore) ForgetBaselineLocalCtime(ctx context.Context, path string) error {
+// (CanReuseSyncedHash). A path with no row is left alone.
+func (s *SyncStore) ForgetSyncedLocalCtime(ctx context.Context, path string) error {
 	result, err := s.db.ExecContext(ctx,
-		`UPDATE items SET l_ctime = 0 WHERE agreed = 1 AND r_id = (SELECT item_id FROM baseline WHERE path = ?)`, path)
+		`UPDATE items SET l_ctime = 0 WHERE agreed = 1 AND r_id = (SELECT item_id FROM synced WHERE path = ?)`, path)
 	if err != nil {
 		return fmt.Errorf("syncstore: forgetting the change time of %s: %w", path, err)
 	}
 	if changedRows(result) > 0 {
-		s.logger.Debug("baseline row's change time forgotten; the next scan reads the file", slog.String("path", path))
+		s.logger.Debug("synced row's change time forgotten; the next scan reads the file", slog.String("path", path))
 	}
-	s.forgetCachedBaseline()
+	s.forgetCachedSyncedState()
 
 	return nil
 }

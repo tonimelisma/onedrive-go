@@ -126,12 +126,12 @@ func TestWatch_DetectsFileModify(t *testing.T) {
 	syncfixture.WriteTestFile(t, dir, "existing.txt", "original")
 	existingHash := hashContent(t, "original")
 
-	baseline := syncfixture.BaselineWith(&syncdomain.BaselineEntry{
+	synced := syncfixture.SyncedStateWith(&syncdomain.SyncedEntry{
 		Path: "existing.txt", DriveID: driveid.New("d"), ItemID: "i1",
 		ItemType: syncdomain.ItemTypeFile, LocalHash: existingHash,
 	})
 
-	obs := NewLocalObserver(&LocalObserverInputs{Baseline: baseline, Logger: synctest.TestLogger(t)})
+	obs := NewLocalObserver(&LocalObserverInputs{Synced: synced, Logger: synctest.TestLogger(t)})
 	batches := localBatches(obs, 10)
 	cancel, done := startLocalWatch(t, obs, dir)
 
@@ -153,7 +153,7 @@ func TestWatch_IgnoresExcludedFiles(t *testing.T) {
 
 	dir := t.TempDir()
 	obs := NewLocalObserver(&LocalObserverInputs{
-		Baseline:      syncfixture.EmptyBaseline(),
+		Synced:        syncfixture.EmptySyncedState(),
 		Logger:        synctest.TestLogger(t),
 		ContentFilter: syncdomain.ContentFilterConfig{IgnoreJunkFiles: true},
 	})
@@ -195,8 +195,8 @@ func TestWatchLoop_BackoffResetsOnSafetyScan(t *testing.T) {
 	tickCh := make(chan time.Time, 1)
 
 	obs := &LocalObserver{
-		baseline: syncfixture.EmptyBaseline(),
-		logger:   synctest.TestLogger(t),
+		synced: syncfixture.EmptySyncedState(),
+		logger: synctest.TestLogger(t),
 		localWatchState: localWatchState{
 			PendingTimers: make(map[string]syncdomain.SyncTimer),
 			HashRequests:  make(chan HashRequest, HashRequestBufSize),
@@ -255,8 +255,8 @@ func TestWatchLoop_BackoffEscalatesWithoutReset(t *testing.T) {
 	mockWatcher := newMockFsWatcher()
 
 	obs := &LocalObserver{
-		baseline: syncfixture.EmptyBaseline(),
-		logger:   synctest.TestLogger(t),
+		synced: syncfixture.EmptySyncedState(),
+		logger: synctest.TestLogger(t),
 		localWatchState: localWatchState{
 			PendingTimers: make(map[string]syncdomain.SyncTimer),
 			HashRequests:  make(chan HashRequest, HashRequestBufSize),
@@ -330,7 +330,7 @@ func TestWatchLoop_ChmodCreateCombinedEvent(t *testing.T) {
 // event arrives for a path that was never observed by the watcher.
 // On macOS kqueue, rapid Create+Remove can coalesce into just a Remove event.
 // The handler should send the removal of the path and not panic or error,
-// even though the path has no baseline entry.
+// even though the path has no synced entry.
 //
 //stress:repeat
 func TestWatchLoop_TransientFileCreateDelete(t *testing.T) {
@@ -375,16 +375,16 @@ func TestWatchLoop_MoveOutOfOrderRenameCreate(t *testing.T) {
 	require.NoError(t, os.Mkdir(filepath.Join(dir, "dest"), 0o700))
 	syncfixture.WriteTestFile(t, dir, "dest/moved.txt", "moved content")
 
-	// Baseline has the file at the old path.
-	baseline := syncfixture.BaselineWith(&syncdomain.BaselineEntry{
+	// Synced state has the file at the old path.
+	synced := syncfixture.SyncedStateWith(&syncdomain.SyncedEntry{
 		Path: "original.txt", DriveID: driveid.New("d"), ItemID: "i1",
 		ItemType: syncdomain.ItemTypeFile, LocalHash: hashContent(t, "moved content"),
 	})
 
 	mockWatcher := newMockFsWatcher()
 	obs := &LocalObserver{
-		baseline: baseline,
-		logger:   synctest.TestLogger(t),
+		synced: synced,
+		logger: synctest.TestLogger(t),
 		localWatchState: localWatchState{
 			PendingTimers: make(map[string]syncdomain.SyncTimer),
 			HashRequests:  make(chan HashRequest, HashRequestBufSize),

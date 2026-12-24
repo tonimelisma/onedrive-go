@@ -62,7 +62,7 @@ type ObservedItem struct {
 	Mtime       int64
 	ETag        string
 	IsDeleted   bool
-	// ReuploadLocal also forgets the deleted item's baseline rows, subtree
+	// ReuploadLocal also forgets the deleted item's synced rows, subtree
 	// included, so its local copy plans as an upload (R-2.15.3).
 	ReuploadLocal bool
 }
@@ -133,8 +133,8 @@ func (r *LocalStateRow) RecordIdentity(info fs.FileInfo) {
 	r.LocalHasIdentity = true
 }
 
-// FileIdentity is the identity the baseline recorded for the synced item.
-func (b *BaselineEntry) FileIdentity() (synctree.FileIdentity, bool) {
+// FileIdentity is the identity the synced state recorded for the synced item.
+func (b *SyncedEntry) FileIdentity() (synctree.FileIdentity, bool) {
 	return localFileIdentity(b.LocalDevice, b.LocalInode, b.LocalBirthTime, b.LocalHasIdentity)
 }
 

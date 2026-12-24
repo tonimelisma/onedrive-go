@@ -35,15 +35,15 @@ func statMtime(t *testing.T, path string) int64 {
 
 // Validates: R-6.2.4
 //
-// A baseline row can carry no local hash: the scanner records an empty hash
+// A synced row can carry no local hash: the scanner records an empty hash
 // when hashing fails. Skipping verification there deletes local content
 // without ever checking whether the user changed it since, which is the
 // destructive half of the case S4 exists to prevent.
-func TestExecutor_LocalDelete_NoBaselineHashAndChangedFile_PreservesLocalContent(t *testing.T) {
+func TestExecutor_LocalDelete_NoSyncedHashAndChangedFile_PreservesLocalContent(t *testing.T) {
 	t.Parallel()
 
 	cfg, syncRoot := newTestExecutorConfig(t, &syncfixture.ExecutorMockItemClient{}, &syncfixture.ExecutorMockDownloader{}, &syncfixture.ExecutorMockUploader{})
-	e := NewExecution(cfg, syncfixture.EmptyBaseline())
+	e := NewExecution(cfg, syncfixture.EmptySyncedState())
 
 	syncfixture.WriteExecTestFile(t, syncRoot, "exec-unhashed.txt", "content the user extended after the failed hash")
 
@@ -92,7 +92,7 @@ func TestExecutor_LocalDelete_SizeAndTimeProveNothing(t *testing.T) {
 				Mtime: statMtime(t, absPath),
 			})
 
-			o := NewExecution(cfg, syncfixture.EmptyBaseline()).ExecuteLocalDelete(t.Context(), action)
+			o := NewExecution(cfg, syncfixture.EmptySyncedState()).ExecuteLocalDelete(t.Context(), action)
 
 			if tc.deleted {
 				syncfixture.RequireOutcomeSuccess(t, &o)
@@ -109,11 +109,11 @@ func TestExecutor_LocalDelete_SizeAndTimeProveNothing(t *testing.T) {
 //
 // With neither a hash nor a recorded size there is no evidence at all, and a
 // destructive action may not proceed on no evidence.
-func TestExecutor_LocalDelete_NoBaselineEvidence_PreservesLocalContent(t *testing.T) {
+func TestExecutor_LocalDelete_NoSyncedEvidence_PreservesLocalContent(t *testing.T) {
 	t.Parallel()
 
 	cfg, syncRoot := newTestExecutorConfig(t, &syncfixture.ExecutorMockItemClient{}, &syncfixture.ExecutorMockDownloader{}, &syncfixture.ExecutorMockUploader{})
-	e := NewExecution(cfg, syncfixture.EmptyBaseline())
+	e := NewExecution(cfg, syncfixture.EmptySyncedState())
 
 	syncfixture.WriteExecTestFile(t, syncRoot, "exec-no-evidence.txt", "irreplaceable")
 

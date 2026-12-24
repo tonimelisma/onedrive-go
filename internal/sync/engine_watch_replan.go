@@ -25,7 +25,7 @@ func (rt *watchRuntime) runSteadyStateReplan(
 	p *watchPipeline,
 ) (bool, error) {
 	if p.bl == nil {
-		return false, errors.New("sync: steady-state replan requires loaded baseline")
+		return false, errors.New("sync: steady-state replan requires loaded synced state")
 	}
 
 	rt.deps.logger.Debug("processing watch steady-state replan",

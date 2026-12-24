@@ -61,7 +61,7 @@ func writeAgedFile(t *testing.T, path, content string) {
 func scanWithCache(t *testing.T, syncRoot string, cache syncdomain.LocalHashCache, reads *atomic.Int32) ScanResult {
 	t.Helper()
 	obs := NewLocalObserver(&LocalObserverInputs{
-		Baseline:  syncfixture.EmptyBaseline(),
+		Synced:    syncfixture.EmptySyncedState(),
 		Logger:    synctest.TestLogger(t),
 		Hooks:     Hooks{HashFile: countingHasher(reads)},
 		HashCache: cache,
@@ -88,7 +88,7 @@ func hashesByPath(result ScanResult) map[string]string {
 //
 // A first scan of 1.2 TB hashes for two hours and keeps nothing until its
 // pass commits, so a kill or a restart during it started over. The hashes a
-// scan computes for files the baseline does not know are now recorded as it
+// scan computes for files the synced state does not know are now recorded as it
 // goes, and the next scan reads them back instead of the files, under the
 // fast path's own conditions.
 func TestFullScan_RecordedHashesSpareTheNextScanTheRead(t *testing.T) {
@@ -132,7 +132,7 @@ func TestFullScan_RecordedHashesSpareTheNextScanTheRead(t *testing.T) {
 // Validates: R-2.2.8
 //
 // A file written within the racily-clean window of the scan is read even
-// when the cache has it, as the baseline fast path would.
+// when the cache has it, as the synced-hash fast path would.
 func TestFullScan_RecordedHashIsNotTrustedInsideTheRacilyCleanWindow(t *testing.T) {
 	t.Parallel()
 
@@ -143,7 +143,7 @@ func TestFullScan_RecordedHashIsNotTrustedInsideTheRacilyCleanWindow(t *testing.
 
 	var reads atomic.Int32
 	obs := NewLocalObserver(&LocalObserverInputs{
-		Baseline:  syncfixture.EmptyBaseline(),
+		Synced:    syncfixture.EmptySyncedState(),
 		Logger:    synctest.TestLogger(t),
 		Hooks:     Hooks{HashFile: countingHasher(&reads)},
 		HashCache: cache,
@@ -155,7 +155,7 @@ func TestFullScan_RecordedHashIsNotTrustedInsideTheRacilyCleanWindow(t *testing.
 
 	reads.Store(0)
 	obs = NewLocalObserver(&LocalObserverInputs{
-		Baseline:  syncfixture.EmptyBaseline(),
+		Synced:    syncfixture.EmptySyncedState(),
 		Logger:    synctest.TestLogger(t),
 		Hooks:     Hooks{HashFile: countingHasher(&reads)},
 		HashCache: cache,
@@ -168,7 +168,7 @@ func TestFullScan_RecordedHashIsNotTrustedInsideTheRacilyCleanWindow(t *testing.
 // Validates: R-2.2.8
 //
 // The store's cache round-trips what a scan recorded, and a committed local
-// snapshot prunes the rows the baseline now owns and those of files that are
+// snapshot prunes the rows the synced state now owns and those of files that are
 // gone.
 func TestLocalHashCache_StoreRoundTripAndPrune(t *testing.T) {
 	t.Parallel()
@@ -193,7 +193,7 @@ func TestLocalHashCache_StoreRoundTripAndPrune(t *testing.T) {
 	require.True(t, ok)
 	assert.Equal(t, entries[0], got, "every field survives the round trip")
 
-	// a.txt gets a baseline row; the snapshot still lists a.txt and b.txt,
+	// a.txt gets a synced row; the snapshot still lists a.txt and b.txt,
 	// gone.txt is no longer on disk.
 	syncstoretest.SeedSynced(t, store, syncstoretest.SyncedFile("a.txt", "item-a", "hash-a", 1))
 	require.NoError(t, store.ReplaceLocalStateForTest(ctx, []syncdomain.LocalStateRow{
@@ -204,7 +204,7 @@ func TestLocalHashCache_StoreRoundTripAndPrune(t *testing.T) {
 	pruned, err := store.NewLocalHashCache(ctx)
 	require.NoError(t, err)
 	_, ok = pruned.Lookup("a.txt")
-	assert.False(t, ok, "the baseline owns a.txt now")
+	assert.False(t, ok, "the synced state owns a.txt now")
 	_, ok = pruned.Lookup("gone.txt")
 	assert.False(t, ok, "gone.txt is not in the snapshot")
 	_, ok = pruned.Lookup("b.txt")

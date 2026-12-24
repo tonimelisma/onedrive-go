@@ -40,7 +40,7 @@ func newSymlinkBoundaryFixtureWithUploader(t *testing.T, ul *syncfixture.Executo
 	t.Helper()
 
 	cfg, syncRoot := newTestExecutorConfig(t, &syncfixture.ExecutorMockItemClient{}, &syncfixture.ExecutorMockDownloader{}, ul)
-	exec := NewExecution(cfg, syncfixture.EmptyBaseline())
+	exec := NewExecution(cfg, syncfixture.EmptySyncedState())
 
 	outside := t.TempDir()
 	require.NoError(t, os.MkdirAll(filepath.Join(outside, "target"), 0o700))
@@ -196,7 +196,7 @@ func TestExecutor_LocalMove_WithoutSymlinkBoundarySucceeds(t *testing.T) {
 // syncAliasFolder records the alias as an already-synced folder, which is
 // what makes it the remote parent of uploads beneath it.
 func (f symlinkBoundaryFixture) syncAliasFolder() {
-	f.exec.baseline = syncfixture.BaselineWith(&syncdomain.BaselineEntry{
+	f.exec.synced = syncfixture.SyncedStateWith(&syncdomain.SyncedEntry{
 		Path:     "alias",
 		DriveID:  driveid.New(synctest.TestDriveID),
 		ItemID:   "alias-folder-id",

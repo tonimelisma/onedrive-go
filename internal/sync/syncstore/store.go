@@ -1,8 +1,8 @@
-// The sync store: SyncStore, which persists baseline, observation issues,
+// The sync store: SyncStore, which persists the synced state, observation issues,
 // retry work, block-scope and observation cadence state, and its lifecycle.
 //
 // Contents:
-//   - SyncStore:    struct definition (db handle, baseline cache, logger, clock)
+//   - SyncStore:    struct definition (db handle, synced-state cache, logger, clock)
 //   - NewSyncStore: open database, apply canonical schema, return ready store
 //   - SqliteFileURI: the database's SQLite URI, path percent-encoded
 //   - Close:        WAL checkpoint + close database
@@ -12,7 +12,7 @@
 //   - nullKnownInt64:   preserve zero for known values like file sizes
 //
 // Related files:
-//   - store_write_baseline.go:     path range and change time helpers of the baseline (reads in store_read_baseline.go)
+//   - store_write_synced.go:     path range and change time helpers of the synced state (reads in store_read_synced.go)
 //   - store_items.go, store_look.go, store_step.go: the items, a look at them, a step carried out
 //   - store_write_observation.go:  remote state observation persistence
 //   - store_observation_issues.go: observation issue recording and read helpers
@@ -73,12 +73,12 @@ const syncStoreDirPerm = 0o700
 // SyncStore is the sole writer to the sync database: every table the schema
 // defines is written through its methods.
 type SyncStore struct {
-	db         *sql.DB
-	baseline   *baselineCache
-	baselineMu stdsync.Mutex // guards baseline and baselineStale (Load is called from multiple workers)
-	// baselineStale says that the store changed since baseline was read.
-	baselineStale bool
-	logger        *slog.Logger
+	db       *sql.DB
+	synced   *syncedCache
+	syncedMu stdsync.Mutex // guards the synced state and syncedStale (Load is called from multiple workers)
+	// syncedStale says that the store changed since the synced state was read.
+	syncedStale bool
+	logger      *slog.Logger
 	// nowFunc is the store's clock, given when the store is opened: the
 	// engine's run clock for the engine's store, the wall clock otherwise.
 	nowFunc func() time.Time
@@ -240,24 +240,24 @@ func openSyncStoreWithHooks(
 
 // rowCountsAttr is how many rows each table that decides a plan holds, for the
 // record of the store's open: a plan full of downloads or uploads reads
-// differently beside an empty baseline. A count that fails is part of the
+// differently beside an empty synced state. A count that fails is part of the
 // record and stops nothing; what the engine does with the store next meets the
 // same failure and reports it.
 func (s *SyncStore) rowCountsAttr(ctx context.Context) slog.Attr {
-	var baseline, remote, local, retry, issues, items int64
+	var synced, remote, local, retry, issues, items int64
 	if err := s.db.QueryRowContext(ctx, `SELECT
-		(SELECT COUNT(*) FROM baseline),
+		(SELECT COUNT(*) FROM synced),
 		(SELECT COUNT(*) FROM remote_tree),
 		(SELECT COUNT(*) FROM local_state),
 		(SELECT COUNT(*) FROM retry_work),
 		(SELECT COUNT(*) FROM observation_issues),
 		(SELECT COUNT(*) FROM items)`,
-	).Scan(&baseline, &remote, &local, &retry, &issues, &items); err != nil {
+	).Scan(&synced, &remote, &local, &retry, &issues, &items); err != nil {
 		return slog.Any("row_counts_error", err)
 	}
 
 	return slog.Group("rows",
-		slog.Int64("baseline", baseline),
+		slog.Int64("synced", synced),
 		slog.Int64("remote_state", remote),
 		slog.Int64("local_state", local),
 		slog.Int64("retry_work", retry),
@@ -323,14 +323,14 @@ func (s *SyncStore) Checkpoint(ctx context.Context) error {
 	return nil
 }
 
-// cachedBaseline returns the in-memory baseline cache populated by the most
+// cachedSyncedState returns the in-memory cache of the synced state populated by the most
 // recent Load or commit. Returns nil before the first one. Used by tests to
-// inspect baseline state without a round-trip through Load().
-func (s *SyncStore) cachedBaseline() *baselineCache {
-	s.baselineMu.Lock()
-	defer s.baselineMu.Unlock()
+// inspect synced state without a round-trip through Load().
+func (s *SyncStore) cachedSyncedState() *syncedCache {
+	s.syncedMu.Lock()
+	defer s.syncedMu.Unlock()
 
-	return s.baseline
+	return s.synced
 }
 
 // ---------------------------------------------------------------------------

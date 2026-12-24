@@ -175,7 +175,7 @@ type syncStateInfo struct {
 	ExamplesLimit  int                   `json:"examples_limit,omitempty"`
 	Verbose        bool                  `json:"verbose,omitempty"`
 	// NeverSynced is a state database that is missing or has not completed a
-	// sync yet (no delta cursor, empty baseline): its zero counts mean "unknown".
+	// sync yet (no delta cursor, empty synced state): its zero counts mean "unknown".
 	NeverSynced           bool           `json:"never_synced,omitempty"`
 	Perf                  *perf.Snapshot `json:"perf,omitempty"`
 	PerfUnavailableReason string         `json:"perf_unavailable_reason,omitempty"`
@@ -515,7 +515,7 @@ func finalizeStatusDriveState(drive *statusDrive) {
 	}
 	if drive.SyncState.NeverSynced {
 		// A store that is not there yet, or one with no committed observation
-		// and an empty baseline (right after a reset), knows nothing: zero
+		// and an empty synced state (right after a reset), knows nothing: zero
 		// drift is not "up to date". A running watch is bootstrapping it;
 		// otherwise a sync is due. A shared folder that waits for something
 		// else (it cannot be reached, say) keeps saying that.
@@ -534,7 +534,7 @@ func finalizeStatusDriveState(drive *statusDrive) {
 		return
 	}
 	// Local drift is work the engine still owes (a plan, an upload, a local
-	// delete): a drive is not up to date while local_state and baseline
+	// delete): a drive is not up to date while local_state and the synced state
 	// disagree (R-2.10.50).
 	converging := drive.SyncState.RemoteDrift > 0 || drive.SyncState.LocalDrift > 0 || drive.SyncState.Retrying > 0
 	if drive.RuntimeState == statusRuntimeStateActive && converging {

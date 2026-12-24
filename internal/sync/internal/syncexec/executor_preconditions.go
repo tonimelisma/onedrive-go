@@ -133,8 +133,8 @@ func (e *Executor) remoteMoveAlreadyApplied(
 }
 
 // remoteItemIsAt reports whether a live item sits at relPath: relPath's name
-// in NFC, under the parent the baseline records for relPath's folder. When
-// the baseline does not know that parent, the item's verbatim
+// in NFC, under the parent the synced state records for relPath's folder. When
+// the synced state does not know that parent, the item's verbatim
 // parentReference.path decides (the drive root for a top-level path). known
 // is false when neither can be established, and callers then skip the check.
 //
@@ -154,7 +154,7 @@ func (e *Executor) remoteItemIsAt(item *graph.Item, relPath string) (at, known b
 		parentDir = ""
 	}
 	if parentDir != "" && item.ParentID != "" {
-		if parent, ok := e.baseline.GetByPath(parentDir); ok && parent.ItemID != "" {
+		if parent, ok := e.synced.GetByPath(parentDir); ok && parent.ItemID != "" {
 			return item.ParentID == parent.ItemID, true
 		}
 	}

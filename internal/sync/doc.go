@@ -1,7 +1,7 @@
 // Package sync implements the end-to-end OneDrive sync engine.
 //
 // Phase order:
-//   - startup: prove drive identity, normalize persisted scope/auth state, load baseline
+//   - startup: prove drive identity, normalize persisted scope/auth state, load the synced state
 //   - observe_current: refresh remote/local current truth when the entrypoint requires it
 //   - load_current_inputs: read the items and the look at both sides from the
 //     store, and from OneDrive what its listing left open

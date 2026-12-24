@@ -25,23 +25,23 @@ func TestEstimateDirCount_Empty(t *testing.T) {
 	t.Parallel()
 
 	obs := NewLocalObserver(&LocalObserverInputs{
-		Baseline: syncfixture.EmptyBaseline(),
-		Logger:   synctest.TestLogger(t),
+		Synced: syncfixture.EmptySyncedState(),
+		Logger: synctest.TestLogger(t),
 	})
-	// +1 for root even with empty baseline.
+	// +1 for root even with empty synced state.
 	assert.Equal(t, 1, obs.EstimateDirCount())
 }
 
 func TestEstimateDirCount_WithFolders(t *testing.T) {
 	t.Parallel()
 
-	bl := syncdomain.NewBaselineSnapshot([]*syncdomain.BaselineEntry{
+	bl := syncdomain.NewSyncedSnapshot([]*syncdomain.SyncedEntry{
 		{Path: "docs", ItemType: syncdomain.ItemTypeFolder},
 		{Path: "docs/sub", ItemType: syncdomain.ItemTypeFolder},
 		{Path: "file.txt", ItemType: syncdomain.ItemTypeFile},
 	})
 
-	obs := NewLocalObserver(&LocalObserverInputs{Baseline: bl, Logger: synctest.TestLogger(t)})
+	obs := NewLocalObserver(&LocalObserverInputs{Synced: bl, Logger: synctest.TestLogger(t)})
 	// 2 folders + 1 for root = 3.
 	assert.Equal(t, 3, obs.EstimateDirCount())
 }
@@ -61,8 +61,8 @@ func TestAddWatchesRecursive_ENOSPC_ReturnsWatchLimitExhausted(t *testing.T) {
 	watcher := syncfixture.NewEnospcWatcher(1) // fail after first successful Add (root)
 
 	obs := NewLocalObserver(&LocalObserverInputs{
-		Baseline: syncfixture.EmptyBaseline(),
-		Logger:   synctest.TestLogger(t),
+		Synced: syncfixture.EmptySyncedState(),
+		Logger: synctest.TestLogger(t),
 	})
 	err := obs.AddWatchesRecursive(t.Context(), watcher, syncfixture.MustOpenSyncTree(t, root))
 
@@ -81,8 +81,8 @@ func TestAddWatchesRecursive_ENOSPCRollsBackAddedWatches(t *testing.T) {
 	watcher := syncfixture.NewEnospcWatcher(2) // root + a succeed, a/b fails
 
 	obs := NewLocalObserver(&LocalObserverInputs{
-		Baseline: syncfixture.EmptyBaseline(),
-		Logger:   synctest.TestLogger(t),
+		Synced: syncfixture.EmptySyncedState(),
+		Logger: synctest.TestLogger(t),
 	})
 	err := obs.AddWatchesRecursive(t.Context(), watcher, syncfixture.MustOpenSyncTree(t, root))
 
@@ -110,8 +110,8 @@ func TestAddWatchesRecursive_NonENOSPC_ContinuesNormally(t *testing.T) {
 	}
 
 	obs := NewLocalObserver(&LocalObserverInputs{
-		Baseline: syncfixture.EmptyBaseline(),
-		Logger:   synctest.TestLogger(t),
+		Synced: syncfixture.EmptySyncedState(),
+		Logger: synctest.TestLogger(t),
 	})
 	err := obs.AddWatchesRecursive(t.Context(), watcher, syncfixture.MustOpenSyncTree(t, root))
 
@@ -170,8 +170,8 @@ func TestWatch_ENOSPC_ReturnsWatchLimitExhausted(t *testing.T) {
 	watcher := syncfixture.NewEnospcWatcher(1)
 
 	obs := NewLocalObserver(&LocalObserverInputs{
-		Baseline: syncfixture.EmptyBaseline(),
-		Logger:   synctest.TestLogger(t),
+		Synced: syncfixture.EmptySyncedState(),
+		Logger: synctest.TestLogger(t),
 	})
 	obs.hooks.WatcherFactory = func() (FsWatcher, error) { return watcher, nil }
 
@@ -195,8 +195,8 @@ func TestFullScan_NonexistentSyncRoot_ReturnsError(t *testing.T) {
 	t.Parallel()
 
 	obs := NewLocalObserver(&LocalObserverInputs{
-		Baseline: syncfixture.EmptyBaseline(),
-		Logger:   synctest.TestLogger(t),
+		Synced: syncfixture.EmptySyncedState(),
+		Logger: synctest.TestLogger(t),
 	})
 	nonexistent := filepath.Join(t.TempDir(), "does-not-exist")
 
@@ -218,7 +218,7 @@ func TestFullScan_ExpectedSyncRootIdentityMismatchReturnsMountRootUnavailable(t 
 	identity.Inode++
 
 	obs := NewLocalObserver(&LocalObserverInputs{
-		Baseline:     syncfixture.EmptyBaseline(),
+		Synced:       syncfixture.EmptySyncedState(),
 		Logger:       synctest.TestLogger(t),
 		RootIdentity: syncdomain.NewSyncRootIdentity(syncdomain.ResolvedSyncRoot{Expected: &identity}, ""),
 	})

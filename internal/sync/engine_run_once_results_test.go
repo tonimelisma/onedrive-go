@@ -72,7 +72,7 @@ func TestOneShotEngineLoop_ClosedResultsStillProcessBufferedRetryWork(t *testing
 	})
 	require.NoError(t, err)
 
-	retryRows := listRetryWorkForTest(t, eng.baseline, t.Context())
+	retryRows := listRetryWorkForTest(t, eng.store, t.Context())
 	require.Len(t, retryRows, 2)
 	assert.ElementsMatch(t, []string{"a.txt", "b.txt"}, []string{retryRows[0].Path, retryRows[1].Path})
 }
@@ -127,8 +127,8 @@ func TestOneShotEngineLoop_UnauthorizedTerminatesAndDrainsQueuedReady(t *testing
 	})
 	require.ErrorIs(t, err, graph.ErrUnauthorized)
 	assert.Equal(t, 0, runner.sched.InFlight())
-	assert.Empty(t, listRetryWorkForTest(t, eng.baseline, t.Context()))
-	assert.Empty(t, actionableObservationIssuesForTest(t, eng.baseline, t.Context()))
+	assert.Empty(t, listRetryWorkForTest(t, eng.store, t.Context()))
+	assert.Empty(t, actionableObservationIssuesForTest(t, eng.store, t.Context()))
 
 	required, authErr := eng.hasPersistedAccountAuthRequirement()
 	require.NoError(t, authErr)
@@ -235,7 +235,7 @@ func TestOneShotEngineLoop_SupersededCompletionIsNoSuccessAndNoRetry(t *testing.
 	assert.Empty(t, runner.outbox)
 	assert.Equal(t, 0, runner.sched.InFlight())
 	assert.Equal(t, 0, runner.sched.RunningCount())
-	assert.Empty(t, listRetryWorkForTest(t, eng.baseline, t.Context()))
+	assert.Empty(t, listRetryWorkForTest(t, eng.store, t.Context()))
 
 	succeeded, failed, errs := runner.resultStats()
 	assert.Equal(t, 0, succeeded)

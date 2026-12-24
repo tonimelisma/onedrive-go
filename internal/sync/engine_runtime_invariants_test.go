@@ -19,7 +19,7 @@ func TestEngineFlow_AssertPersistedInvariants_RejectsOrphanBlockScope(t *testing
 	eng := newSingleOwnerEngine(t)
 	flow := testEngineFlow(t, eng)
 
-	require.NoError(t, eng.baseline.UpsertBlockScope(t.Context(), &syncdomain.BlockScope{
+	require.NoError(t, eng.store.UpsertBlockScope(t.Context(), &syncdomain.BlockScope{
 		Key:           syncdomain.SKService(),
 		TrialInterval: time.Minute,
 		NextTrialAt:   eng.nowFunc().Add(time.Minute),
@@ -38,12 +38,12 @@ func TestEngineFlow_AssertPersistedInvariants_AllowsBlockedRetryWorkBackedBlockS
 	flow := testEngineFlow(t, eng)
 	scopeKey := syncdomain.SKPermRemoteWrite("Shared/Docs")
 
-	require.NoError(t, eng.baseline.UpsertBlockScope(t.Context(), &syncdomain.BlockScope{
+	require.NoError(t, eng.store.UpsertBlockScope(t.Context(), &syncdomain.BlockScope{
 		Key:           scopeKey,
 		TrialInterval: time.Minute,
 		NextTrialAt:   eng.nowFunc().Add(time.Minute),
 	}))
-	_, err := eng.baseline.RecordBlockedRetryWork(t.Context(), syncfixture.TestRetryWork("Shared/Docs/file.txt", "", syncdomain.ActionUpload), scopeKey, nil)
+	_, err := eng.store.RecordBlockedRetryWork(t.Context(), syncfixture.TestRetryWork("Shared/Docs/file.txt", "", syncdomain.ActionUpload), scopeKey, nil)
 	require.NoError(t, err)
 
 	require.NoError(t, flow.assertPersistedInvariants(t.Context()))
@@ -59,7 +59,7 @@ func TestEngineFlow_AssertPersistedInvariants_AllowsDelayedRetryWorkAtBothEndsOf
 	flow := testEngineFlow(t, eng)
 
 	for path, stored := range map[string]int64{"before.txt": math.MinInt64, "past.txt": math.MaxInt64} {
-		require.NoError(t, eng.baseline.UpsertRetryWorkForTest(t.Context(), &syncdomain.RetryWorkRow{
+		require.NoError(t, eng.store.UpsertRetryWorkForTest(t.Context(), &syncdomain.RetryWorkRow{
 			Item:         syncfixture.ItemAt(path),
 			Path:         path,
 			ActionType:   syncdomain.ActionUpload,
@@ -78,7 +78,7 @@ func TestEngineFlow_AssertPersistedInvariants_AllowsDelayedRetryWorkWithTiming(t
 	eng := newSingleOwnerEngine(t)
 	flow := testEngineFlow(t, eng)
 
-	require.NoError(t, eng.baseline.UpsertRetryWorkForTest(t.Context(), &syncdomain.RetryWorkRow{
+	require.NoError(t, eng.store.UpsertRetryWorkForTest(t.Context(), &syncdomain.RetryWorkRow{
 		Item:         syncfixture.ItemAt("delayed.txt"),
 		Path:         "delayed.txt",
 		ActionType:   syncdomain.ActionUpload,

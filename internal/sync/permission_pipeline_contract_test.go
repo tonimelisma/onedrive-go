@@ -92,13 +92,13 @@ func TestPermissionApply_ActivateTimedRemoteWriteScope_PersistsRetryWorkAndScope
 		IssueType:    syncdomain.IssueRemoteWriteDenied,
 	}))
 
-	retryRows := listRetryWorkForTest(t, eng.baseline, t.Context())
+	retryRows := listRetryWorkForTest(t, eng.store, t.Context())
 	require.Len(t, retryRows, 1)
 	assert.Equal(t, "Shared/Docs/file.txt", retryRows[0].Path)
 	assert.Equal(t, scopeKey, retryRows[0].ScopeKey)
 	assert.True(t, retryRows[0].Blocked)
 
-	blockScopes, err := eng.baseline.ListBlockScopes(t.Context())
+	blockScopes, err := eng.store.ListBlockScopes(t.Context())
 	require.NoError(t, err)
 	require.Len(t, blockScopes, 1)
 	assert.Equal(t, scopeKey, blockScopes[0].Key)
@@ -123,13 +123,13 @@ func TestPermissionApply_ReadBoundaryScope_DoesNotPersistBlockScopeRow(t *testin
 		IssueType:    syncdomain.IssueLocalReadDenied,
 	}))
 
-	retryRows := listRetryWorkForTest(t, eng.baseline, t.Context())
+	retryRows := listRetryWorkForTest(t, eng.store, t.Context())
 	require.Len(t, retryRows, 1)
 	assert.Equal(t, "Private/file.txt", retryRows[0].Path)
 	assert.Equal(t, scopeKey, retryRows[0].ScopeKey)
 	assert.True(t, retryRows[0].Blocked)
 
-	blockScopes, err := eng.baseline.ListBlockScopes(t.Context())
+	blockScopes, err := eng.store.ListBlockScopes(t.Context())
 	require.NoError(t, err)
 	assert.Empty(t, blockScopes, "read-boundary outcomes must not materialize block_scopes rows")
 }
@@ -144,7 +144,7 @@ func TestPermissionApply_KnownActiveBoundary_DoesNotPersistOrArmRetryTimer(t *te
 	flow := testEngineFlow(t, eng)
 	scopeKey := syncdomain.SKPermRemoteWrite("Shared/Docs")
 
-	require.NoError(t, eng.baseline.UpsertBlockScope(t.Context(), &syncdomain.BlockScope{
+	require.NoError(t, eng.store.UpsertBlockScope(t.Context(), &syncdomain.BlockScope{
 		Key:           scopeKey,
 		TrialInterval: time.Minute,
 		NextTrialAt:   time.Unix(61, 0),
@@ -161,14 +161,14 @@ func TestPermissionApply_KnownActiveBoundary_DoesNotPersistOrArmRetryTimer(t *te
 		IssueType:    syncdomain.IssueRemoteWriteDenied,
 	}))
 	assert.False(t, rt.hasRetryTimer())
-	assert.Empty(t, listRetryWorkForTest(t, eng.baseline, t.Context()))
+	assert.Empty(t, listRetryWorkForTest(t, eng.store, t.Context()))
 
-	blockScopes, err := eng.baseline.ListBlockScopes(t.Context())
+	blockScopes, err := eng.store.ListBlockScopes(t.Context())
 	require.NoError(t, err)
 	require.Len(t, blockScopes, 1)
 	assert.Equal(t, scopeKey, blockScopes[0].Key)
 
-	observationIssues, err := eng.baseline.ListObservationIssues(t.Context())
+	observationIssues, err := eng.store.ListObservationIssues(t.Context())
 	require.NoError(t, err)
 	assert.Empty(t, observationIssues)
 }

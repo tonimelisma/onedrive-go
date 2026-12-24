@@ -755,7 +755,7 @@ func TestStoreItems_AFailedCommitLeavesTheCacheAndTheDatabaseAgreeing(t *testing
 	} {
 		before, err := store.Load(ctx)
 		require.NoError(t, err)
-		was := baselinePaths(before)
+		was := syncedPaths(before)
 		rows := d.allItems()
 		write := "INTO items"
 		if change.name == "the note of a step" {
@@ -767,20 +767,20 @@ func TestStoreItems_AFailedCommitLeavesTheCacheAndTheDatabaseAgreeing(t *testing
 			assert.Equal(t, rows, d.allItems(), "%s: nothing is written after a failed %s", change.name, at)
 			still, loadErr := store.Load(ctx)
 			require.NoError(t, loadErr)
-			assert.Equal(t, was, baselinePaths(still), "%s: %s", change.name, at)
+			assert.Equal(t, was, syncedPaths(still), "%s: %s", change.name, at)
 			require.NoError(t, store.CheckCacheConsistencyForTest(ctx))
 		}
 		require.NoError(t, change.do(), change.name)
 		after, err := store.Load(ctx)
 		require.NoError(t, err)
-		assert.Equal(t, change.paths, baselinePaths(after), change.name)
+		assert.Equal(t, change.paths, syncedPaths(after), change.name)
 		assert.NotEqual(t, rows, d.allItems(), change.name)
 		require.NoError(t, store.CheckCacheConsistencyForTest(ctx))
 	}
 }
 
-func baselinePaths(baseline syncdomain.BaselineView) (paths []string) {
-	baseline.ForEachPath(func(path string, _ syncdomain.BaselineEntry) { paths = append(paths, path) })
+func syncedPaths(synced syncdomain.SyncedState) (paths []string) {
+	synced.ForEachPath(func(path string, _ syncdomain.SyncedEntry) { paths = append(paths, path) })
 	slices.Sort(paths)
 
 	return paths

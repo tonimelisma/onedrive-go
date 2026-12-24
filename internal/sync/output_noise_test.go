@@ -240,8 +240,8 @@ func TestWatchConditionSummary_ReadsNoneOfTheDrivesItems(t *testing.T) {
 		DriveID:   driveid.New(syncfixture.EngineTestDriveID),
 		IssueType: syncdomain.IssueInvalidFilename,
 	})
-	db := syncstoretest.RawDB(t, eng.baseline)
-	for _, table := range []string{"VIEW baseline", "VIEW remote_state", "TABLE items", "TABLE remote_tree", "TABLE local_state"} {
+	db := syncstoretest.RawDB(t, eng.store)
+	for _, table := range []string{"VIEW synced", "VIEW remote_state", "TABLE items", "TABLE remote_tree", "TABLE local_state"} {
 		_, err := db.ExecContext(t.Context(), "DROP "+table)
 		require.NoError(t, err)
 	}
@@ -265,7 +265,7 @@ func TestWatchConditionSummary_AFailedReadIsLoggedOnce(t *testing.T) {
 	setupWatchEngine(t, eng)
 	rt := testWatchRuntime(t, eng)
 	// An issue type no member has: the snapshot read refuses the row.
-	db := syncstoretest.RawDB(t, eng.baseline)
+	db := syncstoretest.RawDB(t, eng.store)
 	_, err := db.ExecContext(t.Context(),
 		`INSERT INTO observation_issues (path, issue_type, scope_key) VALUES ('x.txt', 'not_an_issue_type', '')`)
 	require.NoError(t, err)

@@ -18,7 +18,7 @@ import (
 
 // inflightParent tracks a non-root item seen in the current delta batch,
 // allowing children later in the same batch to materialize paths before
-// the baseline is updated.
+// the synced state is updated.
 type inflightParent struct {
 	Name          string
 	ParentID      string
@@ -48,7 +48,7 @@ type ItemReader interface {
 // accumulates inflight across delta pages; mount-root callers populate it once per
 // batch. Same methods, different lifetime.
 type itemConverter struct {
-	Baseline              syncdomain.BaselineView
+	Synced                syncdomain.SyncedState
 	DriveID               driveid.ID
 	Logger                *slog.Logger
 	Items                 ItemReader // nil-safe: sparse parent enrich is best-effort
@@ -57,7 +57,7 @@ type itemConverter struct {
 
 	// RemotePathByID returns the path this client's own remote snapshot
 	// (remote_state) stores for an item ID. It places a deleted item the
-	// baseline does not hold: one observed but never synced, such as an item
+	// synced state does not hold: one observed but never synced, such as an item
 	// outside the configured scope. Without it a nameless tombstone for such
 	// an item could not be placed, its row stayed, and a later item of the
 	// same name was stored as a false remote twin (live, 2026-11-04;
@@ -118,7 +118,7 @@ type itemConverter struct {
 const maxCarriedAncestors = 50 * maxAncestorFetchesPerWindow
 
 // maxAncestorFetchesPerWindow bounds the item-by-ID reads one delta window may
-// spend resolving parents that are neither in the window nor in the baseline.
+// spend resolving parents that are neither in the window nor in the synced state.
 // Orphans are rare, so the bound only stops a pathological window from
 // turning into thousands of Graph calls; items it leaves unresolved keep the
 // window incomplete and are retried on the next poll.
@@ -129,16 +129,16 @@ const maxAncestorFetchesPerWindow = 200
 // shared content syncs through explicit standalone mounts or managed child
 // mounts.
 func NewPrimaryConverter(
-	baseline syncdomain.BaselineView,
+	synced syncdomain.SyncedState,
 	driveID driveid.ID,
 	logger *slog.Logger,
 	items ItemReader,
 ) *itemConverter {
 	return &itemConverter{
-		Baseline: baseline,
-		DriveID:  driveID,
-		Logger:   logger,
-		Items:    items,
+		Synced:  synced,
+		DriveID: driveID,
+		Logger:  logger,
+		Items:   items,
 	}
 }
 
@@ -251,14 +251,14 @@ func (c *itemConverter) shouldEnrichSparseRemoteItem(item *graph.Item) bool {
 		return true
 	}
 
-	if c.Baseline == nil {
+	if c.Synced == nil {
 		return item.ParentID == "" || item.TypeFacetMissing
 	}
 
-	existing, found := c.Baseline.GetByID(item.ID)
+	existing, found := c.Synced.GetByID(item.ID)
 	if item.TypeFacetMissing && !found {
 		// One re-read for an item whose kind delta did not say and the
-		// baseline cannot supply (R-2.4.16).
+		// synced state cannot supply (R-2.4.16).
 		return true
 	}
 	return item.ParentID == "" && (!found || existing.ParentID == "")
@@ -316,11 +316,11 @@ func mergeSparseRemoteItem(dst *graph.Item, enriched *graph.Item) {
 }
 
 // resolveMissingAncestors reads, by ID, the ancestors of window items whose
-// parent chain leaves both the window (inflight) and the baseline, and
+// parent chain leaves both the window (inflight) and the synced state, and
 // registers them in inflight so path materialization can place the item.
 //
 // An incremental delta window carries only changed items. A change inside a
-// folder that this client never put in its baseline -- a OneNote package or
+// folder that this client never put in its synced state -- a OneNote package or
 // Personal Vault folder that observation suppresses, or a folder whose own
 // download has not succeeded yet -- arrives without its parent. Without this
 // step that item marks the window incomplete, the cursor never advances, and
@@ -345,13 +345,13 @@ func (c *itemConverter) resolveMissingAncestors(
 		if item.IsRoot || item.ID == "" {
 			continue
 		}
-		// A delete of a synced item takes its path from the baseline. One the
-		// baseline never held may still have a remote_state row (a file never
+		// A delete of a synced item takes its path from the synced state. One the
+		// synced state never held may still have a remote_state row (a file never
 		// downloaded, a held remote twin), and without a placed path the
 		// delete was dropped, leaving that row, and a twin issue with it, in
 		// place until the next full rescan.
 		if item.IsDeleted {
-			if _, synced := c.Baseline.GetByID(item.ID); synced {
+			if _, synced := c.Synced.GetByID(item.ID); synced {
 				continue
 			}
 		}
@@ -378,7 +378,7 @@ func (c *itemConverter) resolveAncestorChain(
 
 			continue
 		}
-		if entry, ok := c.Baseline.GetByID(parentID); ok && entry.Path != "" {
+		if entry, ok := c.Synced.GetByID(parentID); ok && entry.Path != "" {
 			return
 		}
 		if _, unreachable := c.unreachableParents[parentID]; unreachable {
@@ -461,9 +461,9 @@ func (c *itemConverter) recordAncestorFetchFailure(parentID string, parentDriveI
 // registered before any vault/classification checks.
 func (c *itemConverter) registerInflight(item *graph.Item, inflight map[string]inflightParent) {
 	itemDriveID := c.resolveItemDriveID(item)
-	var existing *syncdomain.BaselineEntry
-	if baselineEntry, found := c.Baseline.GetByID(item.ID); found {
-		existing = &baselineEntry
+	var existing *syncdomain.SyncedEntry
+	if syncedRow, found := c.Synced.GetByID(item.ID); found {
+		existing = &syncedRow
 	}
 
 	name := effectiveItemName(item, existing)
@@ -512,15 +512,15 @@ func (c *itemConverter) ClassifyItem(item *graph.Item, inflight map[string]infli
 		return nil
 	}
 
-	var existing *syncdomain.BaselineEntry
-	if baselineEntry, found := c.Baseline.GetByID(item.ID); found {
-		existing = &baselineEntry
+	var existing *syncdomain.SyncedEntry
+	if syncedRow, found := c.Synced.GetByID(item.ID); found {
+		existing = &syncedRow
 	}
 
 	// Non-deleted items need a materializable leaf name. Deleted items may
-	// recover their name from the baseline later in classifyAndConvert.
+	// recover their name from the synced state later in classifyAndConvert.
 	// Delta query updates are allowed to omit unchanged properties, so an
-	// existing baseline entry can supply the missing name safely.
+	// existing synced entry can supply the missing name safely.
 	_, knownProtectedRoot := c.ProtectedRootBindings[item.ID]
 	if !item.IsDeleted && item.Name == "" && existing == nil && !knownProtectedRoot {
 		c.Logger.Debug("skipping remote item with empty name",
@@ -584,8 +584,8 @@ func (c *itemConverter) isCompoundProviderItem(item *graph.Item, inflight map[st
 // hasUnmaterializableName reports, with a warning, an item whose Graph name
 // is opaque but cannot be exactly one local path segment: path.Join would
 // fold ".." into the parent and turn "a/b" into a nested path. A delete of a
-// synced item keeps its baseline path and needs no name.
-func (c *itemConverter) hasUnmaterializableName(item *graph.Item, existing *syncdomain.BaselineEntry) bool {
+// synced item keeps its synced path and needs no name.
+func (c *itemConverter) hasUnmaterializableName(item *graph.Item, existing *syncdomain.SyncedEntry) bool {
 	if item.Name == "" || (item.IsDeleted && existing != nil) {
 		return false
 	}
@@ -619,7 +619,7 @@ func (c *itemConverter) emitShortcutTopologyFact(
 	item *graph.Item,
 	inflight map[string]inflightParent,
 	itemDriveID driveid.ID,
-	existing *syncdomain.BaselineEntry,
+	existing *syncdomain.SyncedEntry,
 ) {
 	if c.ShortcutTopology == nil || item.ID == "" {
 		return
@@ -686,11 +686,11 @@ func (c *itemConverter) shortcutTopologyFact(
 	item *graph.Item,
 	inflight map[string]inflightParent,
 	itemDriveID driveid.ID,
-	existing *syncdomain.BaselineEntry,
+	existing *syncdomain.SyncedEntry,
 ) shortcutTopologyItemFact {
 	binding, known := c.ProtectedRootBindings[item.ID]
 	name := effectiveItemName(item, existing)
-	relPath := c.materializePathWithBaselineFallback(item, inflight, itemDriveID, existing, name)
+	relPath := c.materializePathWithSyncedFallback(item, inflight, itemDriveID, existing, name)
 	if relPath == "" && known {
 		relPath = binding.Path
 	}
@@ -716,7 +716,7 @@ func (c *itemConverter) shortcutTopologyFact(
 // it moved. Handles NFC normalization, move detection, and deleted-item path
 // recovery.
 func (c *itemConverter) classifyAndConvert(
-	item *graph.Item, inflight map[string]inflightParent, itemDriveID driveid.ID, existing *syncdomain.BaselineEntry,
+	item *graph.Item, inflight map[string]inflightParent, itemDriveID driveid.ID, existing *syncdomain.SyncedEntry,
 ) *syncdomain.RemoteItem {
 	name := effectiveItemName(item, existing)
 
@@ -753,7 +753,7 @@ func (c *itemConverter) classifyAndConvert(
 		}
 
 	case existing != nil:
-		ev.Path = c.materializePathWithBaselineFallback(item, inflight, itemDriveID, existing, name)
+		ev.Path = c.materializePathWithSyncedFallback(item, inflight, itemDriveID, existing, name)
 		if ev.Path != existing.Path {
 			ev.OldPath = existing.Path
 		}
@@ -781,9 +781,9 @@ func (c *itemConverter) classifyAndConvert(
 }
 
 // normalizeRemoteFacts repairs facts Graph reports badly (R-2.4.16): a
-// negative size is unknown, and a missing type facet takes the baseline's
+// negative size is unknown, and a missing type facet takes the synced state's
 // kind. It reports false when the item cannot be classified at all.
-func (c *itemConverter) normalizeRemoteFacts(ev *syncdomain.RemoteItem, item *graph.Item, existing *syncdomain.BaselineEntry) bool {
+func (c *itemConverter) normalizeRemoteFacts(ev *syncdomain.RemoteItem, item *graph.Item, existing *syncdomain.SyncedEntry) bool {
 	if item.Size < 0 {
 		ev.Size = 0
 		ev.SizeUnknown = true
@@ -792,21 +792,21 @@ func (c *itemConverter) normalizeRemoteFacts(ev *syncdomain.RemoteItem, item *gr
 		return true
 	}
 
-	return c.applyBaselineKind(ev, item, existing)
+	return c.applySyncedKind(ev, item, existing)
 }
 
-// applyBaselineKind settles the kind of an item delta reported without any
+// applySyncedKind settles the kind of an item delta reported without any
 // type facet (R-2.4.16). Read as a file by default, a sparse update of a
 // synced folder planned a folder-to-file type change that deleted the local
-// folder. The baseline's kind is kept, and for a file so are its content
+// folder. The synced state's kind is kept, and for a file so are its content
 // facts, because an update without a file facet carries no hashes: it is not
-// evidence the content changed. Without a baseline the one re-read
+// evidence the content changed. Without a synced row the one re-read
 // enrichSparseParentRefs makes decides: a re-read that failed for any reason
 // but "not found" marks the observation incomplete, so the window is replayed
 // instead of the item being skipped for good behind a persisted cursor (the
 // same rule as a parentless item, materializePathPreferringIDChain); a
 // re-read that answered and still names no kind, or found no item, skips it.
-func (c *itemConverter) applyBaselineKind(ev *syncdomain.RemoteItem, item *graph.Item, existing *syncdomain.BaselineEntry) bool {
+func (c *itemConverter) applySyncedKind(ev *syncdomain.RemoteItem, item *graph.Item, existing *syncdomain.SyncedEntry) bool {
 	if existing == nil {
 		if enrichErr, failed := c.sparseEnrichFailed[item.ID]; failed && !errors.Is(enrichErr, graph.ErrNotFound) {
 			c.Logger.Debug("remote item kind unknown and its re-read failed; the change window will be replayed",
@@ -834,7 +834,7 @@ func (c *itemConverter) applyBaselineKind(ev *syncdomain.RemoteItem, item *graph
 	return true
 }
 
-func effectiveItemName(item *graph.Item, existing *syncdomain.BaselineEntry) string {
+func effectiveItemName(item *graph.Item, existing *syncdomain.SyncedEntry) string {
 	name := namekey.Stored(item.Name)
 	if name != "" || existing == nil {
 		return name
@@ -843,11 +843,11 @@ func effectiveItemName(item *graph.Item, existing *syncdomain.BaselineEntry) str
 	return path.Base(existing.Path)
 }
 
-func (c *itemConverter) materializePathWithBaselineFallback(
+func (c *itemConverter) materializePathWithSyncedFallback(
 	item *graph.Item,
 	inflight map[string]inflightParent,
 	itemDriveID driveid.ID,
-	existing *syncdomain.BaselineEntry,
+	existing *syncdomain.SyncedEntry,
 	name string,
 ) string {
 	if name == "" {
@@ -866,7 +866,7 @@ func (c *itemConverter) materializePathWithBaselineFallback(
 }
 
 // materializePath builds the full relative path by walking the parent chain.
-// Checks inflight first, then baseline.
+// Checks inflight first, then the synced state.
 func (c *itemConverter) materializePath(
 	item *graph.Item, inflight map[string]inflightParent, itemDriveID driveid.ID,
 ) string {
@@ -1031,7 +1031,7 @@ func (c *itemConverter) materializePathFromParts(
 			return ""
 		}
 
-		c.Logger.Debug("orphaned item: parent not found in inflight or baseline",
+		c.Logger.Debug("orphaned item: parent not found in inflight or the synced state",
 			slog.String("item_id", itemID),
 			slog.String("parent_id", parentID),
 			slog.String("parent_drive_id", parentDriveID.String()),
@@ -1059,7 +1059,7 @@ type storedFolder struct {
 // snapshot's path, which a rename seen but not yet carried out here has
 // already changed, or the synced path when the snapshot has none to give.
 func (c *itemConverter) storedFolderPath(itemID string) (string, bool) {
-	entry, ok := c.Baseline.GetByID(itemID)
+	entry, ok := c.Synced.GetByID(itemID)
 	if !ok || entry.Path == "" {
 		return "", false
 	}
@@ -1213,13 +1213,13 @@ func unmaterializableRemoteNameReason(name string) string {
 }
 
 // placeDeletedItem gives a deleted item its path: from the
-// baseline, else from the remote snapshot row stored for the ID (an item the
-// observer's baseline does not hold but the store has observed, R-2.4.17),
+// synced state, else from the remote snapshot row stored for the ID (an item the
+// observer's synced state does not hold but the store has observed, R-2.4.17),
 // else from the tombstone's own name and parent chain. Business deletes may
 // lack a name; Personal has delivered tombstones with neither name nor parent.
 func (c *itemConverter) placeDeletedItem(
 	ev *syncdomain.RemoteItem, item *graph.Item, inflight map[string]inflightParent, itemDriveID driveid.ID,
-	existing *syncdomain.BaselineEntry,
+	existing *syncdomain.SyncedEntry,
 ) {
 	if existing != nil {
 		ev.Path = existing.Path
@@ -1231,7 +1231,7 @@ func (c *itemConverter) placeDeletedItem(
 			return
 		}
 	}
-	// When the item is absent from the baseline but the delta payload still
+	// When the item is absent from the synced state but the delta payload still
 	// carries enough name/parent-chain context, materialize the delete path
 	// from the current item instead of emitting an empty-path event.
 	ev.Path = c.materializePathForUntrackedDelete(item, inflight, itemDriveID)

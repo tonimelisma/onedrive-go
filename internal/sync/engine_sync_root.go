@@ -36,7 +36,7 @@ func resolveExpectedSyncRoot(
 	}
 
 	if !state.SyncRootRebind {
-		synced, countErr := store.BaselineEntryCount(ctx)
+		synced, countErr := store.SyncedEntryCount(ctx)
 		if countErr != nil {
 			return syncdomain.ResolvedSyncRoot{}, fmt.Errorf("sync: counting synced items before binding the sync folder: %w", countErr)
 		}

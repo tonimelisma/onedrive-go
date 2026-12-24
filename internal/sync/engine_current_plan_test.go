@@ -38,9 +38,9 @@ func assertRuntimePlanEqual(t *testing.T, expected *runtimePlan, actual *runtime
 func seedStaleRetryAndBlockScopeForCurrentPlanTest(t *testing.T, ctx context.Context, eng *testEngine) {
 	t.Helper()
 
-	_, err := eng.baseline.RecordRetryWorkFailure(ctx, syncfixture.TestRetryWorkFailure("stale.txt", "", syncdomain.ActionUpload), func(int) time.Duration { return time.Minute })
+	_, err := eng.store.RecordRetryWorkFailure(ctx, syncfixture.TestRetryWorkFailure("stale.txt", "", syncdomain.ActionUpload), func(int) time.Duration { return time.Minute })
 	require.NoError(t, err)
-	require.NoError(t, eng.baseline.UpsertBlockScope(ctx, &syncdomain.BlockScope{
+	require.NoError(t, eng.store.UpsertBlockScope(ctx, &syncdomain.BlockScope{
 		Key:           syncdomain.SKService(),
 		TrialInterval: time.Minute,
 		NextTrialAt:   eng.nowFunc().Add(time.Minute),
@@ -134,21 +134,21 @@ func TestFilterLifecycle_LocalSnapshotRefreshAndRemoteRawReprojection(t *testing
 
 	syncfixture.WriteLocalFile(t, syncRoot, "visible/local.txt", "visible local")
 	syncfixture.WriteLocalFile(t, syncRoot, "hidden/local.txt", "hidden local")
-	require.NoError(t, eng.baseline.ReplaceLocalStateForTest(ctx, []syncdomain.LocalStateRow{{
+	require.NoError(t, eng.store.ReplaceLocalStateForTest(ctx, []syncdomain.LocalStateRow{{
 		Path:     "hidden/stale.txt",
 		ItemType: syncdomain.ItemTypeFile,
 		Hash:     "stale",
 		Size:     5,
 	}}))
-	syncstoretest.SeedOneDrive(t, eng.baseline,
+	syncstoretest.SeedOneDrive(t, eng.store,
 		syncdomain.ObservedItem{ItemID: "item-hidden", Path: "hidden", ItemType: syncdomain.ItemTypeFolder},
 		syncdomain.ObservedItem{ItemID: "item-hidden-remote", Path: "hidden/remote.txt", ItemType: syncdomain.ItemTypeFile, Hash: "hash-hidden-remote", Size: 20})
-	require.NoError(t, eng.baseline.CommitObservationCursor(ctx, driveID, "cursor-current"))
-	require.NoError(t, eng.baseline.MarkFullRemoteRefresh(ctx, driveID, clock.Now(), syncdomain.RemoteObservationModeDelta))
+	require.NoError(t, eng.store.CommitObservationCursor(ctx, driveID, "cursor-current"))
+	require.NoError(t, eng.store.MarkFullRemoteRefresh(ctx, driveID, clock.Now(), syncdomain.RemoteObservationModeDelta))
 
 	eng.contentFilter = syncdomain.ContentFilterConfig{IgnoredDirs: []string{"hidden"}}
 	refreshTestFlowInputs(eng)
-	bl, err := eng.baseline.Load(ctx)
+	bl, err := eng.store.Load(ctx)
 	require.NoError(t, err)
 	fullReconcile, err := observationOf(eng.Engine).shouldRunFullRemoteRefresh(ctx, false)
 	require.NoError(t, err)
@@ -163,12 +163,12 @@ func TestFilterLifecycle_LocalSnapshotRefreshAndRemoteRawReprojection(t *testing
 	assert.Equal(t, []string{"visible", "visible/local.txt"}, seen.here)
 	assert.Empty(t, seen.oneDrive)
 
-	rawLocalRows, err := eng.baseline.ListLocalState(ctx)
+	rawLocalRows, err := eng.store.ListLocalState(ctx)
 	require.NoError(t, err)
 	assert.True(t, localRowsContainPath(rawLocalRows, "visible/local.txt"))
 	assert.False(t, localRowsContainPath(rawLocalRows, "hidden/stale.txt"))
 	assert.False(t, localRowsContainPath(rawLocalRows, "hidden/local.txt"))
-	rawRemoteRows, err := eng.baseline.ListRemoteState(ctx)
+	rawRemoteRows, err := eng.store.ListRemoteState(ctx)
 	require.NoError(t, err)
 	assert.True(t, remoteRowsContainPath(rawRemoteRows, "hidden/remote.txt"))
 
@@ -210,19 +210,19 @@ func TestRunBootstrapCurrentPlan_MatchesOneShotLiveCurrentPlan(t *testing.T) {
 	watchEng, _ := newTestEngine(t, mock)
 	ctx := t.Context()
 
-	oneShotBaseline, err := oneShotEng.baseline.Load(ctx)
+	oneShotSyncedState, err := oneShotEng.store.Load(ctx)
 	require.NoError(t, err)
 	fullReconcile, err := observationOf(oneShotEng.Engine).shouldRunFullRemoteRefresh(ctx, false)
 	require.NoError(t, err)
-	oneShotRuntime, err := newOneShotRunner(oneShotEng.Engine).runLiveCurrentPlan(ctx, oneShotBaseline, syncdomain.SyncDownloadOnly, RunOptions{
+	oneShotRuntime, err := newOneShotRunner(oneShotEng.Engine).runLiveCurrentPlan(ctx, oneShotSyncedState, syncdomain.SyncDownloadOnly, RunOptions{
 		FullReconcile: fullReconcile,
 	})
 	require.NoError(t, err)
 
 	setupWatchEngine(t, watchEng)
-	watchBaseline, err := watchEng.baseline.Load(ctx)
+	watchSyncedState, err := watchEng.store.Load(ctx)
 	require.NoError(t, err)
-	watchRuntimePlan, err := testWatchRuntime(t, watchEng).runBootstrapCurrentPlan(ctx, watchBaseline, syncdomain.SyncDownloadOnly)
+	watchRuntimePlan, err := testWatchRuntime(t, watchEng).runBootstrapCurrentPlan(ctx, watchSyncedState, syncdomain.SyncDownloadOnly)
 	require.NoError(t, err)
 
 	assertRuntimePlanEqual(t, oneShotRuntime, watchRuntimePlan)
@@ -236,31 +236,31 @@ func TestRunStartupStage_OneShotAndWatchShareStartupNormalization(t *testing.T) 
 	watchEng, _ := newTestEngine(t, &syncfixture.EngineMockClient{})
 	ctx := t.Context()
 
-	require.NoError(t, oneShotEng.baseline.UpsertBlockScope(ctx, &syncdomain.BlockScope{
+	require.NoError(t, oneShotEng.store.UpsertBlockScope(ctx, &syncdomain.BlockScope{
 		Key:           syncdomain.SKService(),
 		TrialInterval: time.Minute,
 		NextTrialAt:   oneShotEng.nowFunc().Add(time.Minute),
 	}))
-	require.NoError(t, watchEng.baseline.UpsertBlockScope(ctx, &syncdomain.BlockScope{
+	require.NoError(t, watchEng.store.UpsertBlockScope(ctx, &syncdomain.BlockScope{
 		Key:           syncdomain.SKService(),
 		TrialInterval: time.Minute,
 		NextTrialAt:   watchEng.nowFunc().Add(time.Minute),
 	}))
 
-	oneShotBaseline, err := oneShotEng.runStartup(ctx, newOneShotRunner(oneShotEng.Engine).engineFlow)
+	oneShotSyncedState, err := oneShotEng.runStartup(ctx, newOneShotRunner(oneShotEng.Engine).engineFlow)
 	require.NoError(t, err)
-	require.NotNil(t, oneShotBaseline)
+	require.NotNil(t, oneShotSyncedState)
 
 	setupWatchEngine(t, watchEng)
-	watchBaseline, err := watchEng.runStartup(ctx, testWatchRuntime(t, watchEng).engineFlow)
+	watchSyncedState, err := watchEng.runStartup(ctx, testWatchRuntime(t, watchEng).engineFlow)
 	require.NoError(t, err)
-	require.NotNil(t, watchBaseline)
+	require.NotNil(t, watchSyncedState)
 
-	oneShotScopes, err := oneShotEng.baseline.ListBlockScopes(ctx)
+	oneShotScopes, err := oneShotEng.store.ListBlockScopes(ctx)
 	require.NoError(t, err)
 	assert.Empty(t, oneShotScopes)
 
-	watchScopes, err := watchEng.baseline.ListBlockScopes(ctx)
+	watchScopes, err := watchEng.store.ListBlockScopes(ctx)
 	require.NoError(t, err)
 	assert.Empty(t, watchScopes)
 }
@@ -288,7 +288,7 @@ func TestRunLiveCurrentPlan_FailsClosedWhenRemoteObservationReconcileFails(t *te
 
 	eng, _ := newTestEngine(t, mock)
 	ctx := t.Context()
-	bl, err := eng.baseline.Load(ctx)
+	bl, err := eng.store.Load(ctx)
 	require.NoError(t, err)
 	var closeStore sync.Once
 	attachDebugEventRecorderWithHook(eng, func(event syncdomain.EngineDebugEvent) {
@@ -296,7 +296,7 @@ func TestRunLiveCurrentPlan_FailsClosedWhenRemoteObservationReconcileFails(t *te
 			return
 		}
 		closeStore.Do(func() {
-			require.NoError(t, eng.baseline.Close(context.Background()))
+			require.NoError(t, eng.store.Close(context.Background()))
 		})
 	})
 
@@ -342,7 +342,7 @@ func TestBootstrapSync_FailsClosedWhenRemoteObservationReconcileFails(t *testing
 			return
 		}
 		closeStore.Do(func() {
-			require.NoError(t, eng.baseline.Close(context.Background()))
+			require.NoError(t, eng.store.Close(context.Background()))
 		})
 	})
 
@@ -357,7 +357,7 @@ func TestBootstrapSync_FailsClosedWhenRemoteObservationReconcileFails(t *testing
 }
 
 // Validates: R-2.10.5
-func TestBootstrapSync_RequiresStartupBaseline(t *testing.T) {
+func TestBootstrapSync_RequiresStartupSyncedState(t *testing.T) {
 	t.Parallel()
 
 	eng, _ := newTestEngine(t, &syncfixture.EngineMockClient{})
@@ -367,7 +367,7 @@ func TestBootstrapSync_RequiresStartupBaseline(t *testing.T) {
 		completions: make(chan syncdomain.ActionCompletion),
 	})
 	require.Error(t, err)
-	require.ErrorContains(t, err, "bootstrap requires startup baseline")
+	require.ErrorContains(t, err, "bootstrap requires startup synced state")
 }
 
 // Validates: R-2.10.5
@@ -391,30 +391,30 @@ func TestRunSteadyStateReplan_PrunesStaleDurableRuntimeStateLikeBootstrapCurrent
 	seedStaleRetryAndBlockScopeForCurrentPlanTest(t, ctx, dirtyEng)
 
 	setupWatchEngine(t, bootstrapEng)
-	bootstrapBaseline, err := bootstrapEng.baseline.Load(ctx)
+	bootstrapSyncedState, err := bootstrapEng.store.Load(ctx)
 	require.NoError(t, err)
-	bootstrapRuntime, err := testWatchRuntime(t, bootstrapEng).runBootstrapCurrentPlan(ctx, bootstrapBaseline, syncdomain.SyncBidirectional)
+	bootstrapRuntime, err := testWatchRuntime(t, bootstrapEng).runBootstrapCurrentPlan(ctx, bootstrapSyncedState, syncdomain.SyncBidirectional)
 	require.NoError(t, err)
 	assert.Empty(t, bootstrapRuntime.RetryRows)
 	assert.Empty(t, bootstrapRuntime.BlockScopes)
 
 	setupWatchEngine(t, dirtyEng)
-	dirtyBaseline, err := dirtyEng.baseline.Load(ctx)
+	dirtySyncedState, err := dirtyEng.store.Load(ctx)
 	require.NoError(t, err)
 	rt := testWatchRuntime(t, dirtyEng)
 	applied, err := rt.runSteadyStateReplan(ctx, &watchPipeline{
-		bl:   dirtyBaseline,
+		bl:   dirtySyncedState,
 		mode: syncdomain.SyncBidirectional,
 	})
 	require.NoError(t, err)
 	assert.True(t, applied)
 	assert.Empty(t, rt.currentOutbox())
 
-	dirtyRetryRows, err := dirtyEng.baseline.ListRetryWork(ctx)
+	dirtyRetryRows, err := dirtyEng.store.ListRetryWork(ctx)
 	require.NoError(t, err)
 	assert.Empty(t, dirtyRetryRows)
 
-	dirtyBlockScopes, err := dirtyEng.baseline.ListBlockScopes(ctx)
+	dirtyBlockScopes, err := dirtyEng.store.ListBlockScopes(ctx)
 	require.NoError(t, err)
 	assert.Empty(t, dirtyBlockScopes)
 }
@@ -465,7 +465,7 @@ func TestBuildPlan_ADryRunLeavesDurableRuntimeStateUntouched(t *testing.T) {
 	ctx := t.Context()
 	seedStaleRetryAndBlockScopeForCurrentPlanTest(t, ctx, eng)
 
-	bl, err := eng.baseline.Load(ctx)
+	bl, err := eng.store.Load(ctx)
 	require.NoError(t, err)
 
 	runner := newOneShotRunner(eng.Engine)
@@ -477,12 +477,12 @@ func TestBuildPlan_ADryRunLeavesDurableRuntimeStateUntouched(t *testing.T) {
 	assert.Empty(t, runtime.RetryRows)
 	assert.Empty(t, runtime.BlockScopes)
 
-	retryRows, err := eng.baseline.ListRetryWork(ctx)
+	retryRows, err := eng.store.ListRetryWork(ctx)
 	require.NoError(t, err)
 	require.Len(t, retryRows, 1)
 	assert.Equal(t, "stale.txt", retryRows[0].Path)
 
-	blockScopes, err := eng.baseline.ListBlockScopes(ctx)
+	blockScopes, err := eng.store.ListBlockScopes(ctx)
 	require.NoError(t, err)
 	require.Len(t, blockScopes, 1)
 	assert.Equal(t, syncdomain.SKService(), blockScopes[0].Key)
@@ -494,7 +494,7 @@ func TestBuildPlan_ADryRunLeavesDurableRuntimeStateUntouched(t *testing.T) {
 // clock. The file's modification time is an hour ahead of the wall clock, so
 // by the wall clock it is inside the window and would be read again; on a
 // run clock two hours ahead it is outside it, and the scan trusts the hash
-// the baseline records.
+// the synced state records.
 func TestObserveLocal_MeasuresTheRacilyCleanWindowOnTheRunsClock(t *testing.T) {
 	t.Parallel()
 
@@ -508,12 +508,12 @@ func TestObserveLocal_MeasuresTheRacilyCleanWindowOnTheRunsClock(t *testing.T) {
 	require.NoError(t, err)
 	ctime, ok := synctree.ChangeTimeFromFileInfo(info)
 	require.True(t, ok)
-	recorded := syncfixture.TestQuickXor("the content the baseline records\n")
-	syncstoretest.ChangeRememberedAt(t, eng.baseline, releaseFileTop, func(f *syncdecide.Facts) {
+	recorded := syncfixture.TestQuickXor("the content the synced state records\n")
+	syncstoretest.ChangeRememberedAt(t, eng.store, releaseFileTop, func(f *syncdecide.Facts) {
 		f.Hash, f.ModTime, f.ChangeTime = recorded, info.ModTime().UnixNano(), ctime
 	})
 	installManualClockForTestEngine(eng, syncfixture.NewManualClock(ahead.Add(time.Hour)))
-	bl, err := eng.baseline.Load(t.Context())
+	bl, err := eng.store.Load(t.Context())
 	require.NoError(t, err)
 
 	result, err := eng.flow.observeLocal(t.Context(), bl, false)

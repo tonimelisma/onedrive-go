@@ -263,9 +263,9 @@ func seedDurableRecoveryTruth(
 func assertDurableRecoveryTruth(t *testing.T, ctx context.Context, store *SyncStore, scopeKey syncdomain.ScopeKey) {
 	t.Helper()
 
-	baseline, err := store.Load(ctx)
+	synced, err := store.Load(ctx)
 	require.NoError(t, err)
-	entry, found := baseline.GetByPath("docs/report.txt")
+	entry, found := synced.GetByPath("docs/report.txt")
 	require.True(t, found)
 	assert.Equal(t, "remote-report", entry.ItemID)
 	assert.Equal(t, "etag-report", entry.ETag)
@@ -307,7 +307,7 @@ func assertDurableRecoveryTruth(t *testing.T, ctx context.Context, store *SyncSt
 }
 
 // Validates: R-2.2
-func TestLoad_EmptyBaseline(t *testing.T) {
+func TestLoad_EmptySyncedState(t *testing.T) {
 	t.Parallel()
 
 	mgr := newTestStore(t)
@@ -325,7 +325,7 @@ func TestLoad_EmptyBaseline(t *testing.T) {
 // A content change the verified local delete proved is recorded by clearing
 // the row's stored change time and nothing else, so the next scan reads the file instead of trusting
 // the row. A path with no row is left alone.
-func TestSyncStore_ForgetBaselineLocalCtime_ClearsOnlyTheChangeTime(t *testing.T) {
+func TestSyncStore_ForgetSyncedLocalCtime_ClearsOnlyTheChangeTime(t *testing.T) {
 	t.Parallel()
 
 	mgr := newTestStore(t)
@@ -353,8 +353,8 @@ func TestSyncStore_ForgetBaselineLocalCtime_ClearsOnlyTheChangeTime(t *testing.T
 	want := before
 	want.LocalCtime = 0
 
-	require.NoError(t, mgr.ForgetBaselineLocalCtime(ctx, synced.Path))
-	require.NoError(t, mgr.ForgetBaselineLocalCtime(ctx, "no/such/row.txt"))
+	require.NoError(t, mgr.ForgetSyncedLocalCtime(ctx, synced.Path))
+	require.NoError(t, mgr.ForgetSyncedLocalCtime(ctx, "no/such/row.txt"))
 
 	_, err = mgr.Load(ctx)
 	require.NoError(t, err)
@@ -391,18 +391,18 @@ func TestMarkFullRemoteRefresh_PersistsNextRefreshAt(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------
-// Baseline cache tests
+// Cache Of The Synced State tests
 // ---------------------------------------------------------------------------
 
 // Validates: R-2.2
-func TestLoad_ReturnsCachedBaseline(t *testing.T) {
+func TestLoad_ReturnsCachedSyncedState(t *testing.T) {
 	t.Parallel()
 
 	mgr := newTestStore(t)
 	ctx := t.Context()
 	mgr.nowFunc = func() time.Time { return time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC) }
 
-	// Seed a baseline entry.
+	// Seed a synced entry.
 	outcomes := []syncedItem{{
 		Path: "cached.txt", ItemID: "i", ItemType: syncdomain.ItemTypeFile,
 		LocalHash: "h", RemoteHash: "h",
@@ -419,7 +419,7 @@ func TestLoad_ReturnsCachedBaseline(t *testing.T) {
 	// Second Load should return the same pointer (cached, no DB query).
 	b2, err := mgr.Load(ctx)
 	require.NoError(t, err)
-	assert.Same(t, b1, b2, "second Load returned a different *Baseline; expected cached pointer")
+	assert.Same(t, b1, b2, "second Load returned a different *Synced state; expected cached pointer")
 	assert.Equal(t, 1, b2.Len())
 }
 
@@ -537,7 +537,7 @@ func TestNewSyncStore_RejectsUnversionedExistingStateDB(t *testing.T) {
 	t.Parallel()
 
 	requireNewSyncStoreRefusesSchema(t, `
-		CREATE TABLE baseline (
+		CREATE TABLE synced (
 			drive_id TEXT NOT NULL,
 			item_id TEXT NOT NULL,
 			path TEXT NOT NULL UNIQUE,
@@ -551,7 +551,7 @@ func TestNewSyncStore_RejectsUnversionedExistingStateDB(t *testing.T) {
 			etag TEXT,
 			PRIMARY KEY (drive_id, item_id)
 		);
-		INSERT INTO baseline (
+		INSERT INTO synced (
 			drive_id, item_id, path, parent_id, item_type,
 			local_hash, remote_hash, size, mtime, synced_at, etag
 		) VALUES (
@@ -597,14 +597,14 @@ func TestCommitObservationCursor_Update(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------
-// Baseline cache tests (GetByPath, GetByID, put, delete, Len, ForEachPath)
+// Cache Of The Synced State tests (GetByPath, GetByID, put, delete, Len, ForEachPath)
 // ---------------------------------------------------------------------------
 
 // Validates: R-2.2
-func TestBaseline_GetByPath(t *testing.T) {
+func TestSyncedState_GetByPath(t *testing.T) {
 	t.Parallel()
 
-	b := cacheOf(&syncdomain.BaselineEntry{Path: "docs/readme.md", ItemID: "item1", DriveID: driveid.New("d1")})
+	b := cacheOf(&syncdomain.SyncedEntry{Path: "docs/readme.md", ItemID: "item1", DriveID: driveid.New("d1")})
 
 	entry, ok := b.GetByPath("docs/readme.md")
 	require.True(t, ok)
@@ -615,11 +615,11 @@ func TestBaseline_GetByPath(t *testing.T) {
 }
 
 // Validates: R-2.2
-func TestBaseline_GetByID(t *testing.T) {
+func TestSyncedState_GetByID(t *testing.T) {
 	t.Parallel()
 
 	driveID := driveid.New("d1")
-	entry := &syncdomain.BaselineEntry{Path: "test.txt", ItemID: "item1", DriveID: driveID}
+	entry := &syncdomain.SyncedEntry{Path: "test.txt", ItemID: "item1", DriveID: driveID}
 
 	b := cacheOf(entry)
 
@@ -632,22 +632,22 @@ func TestBaseline_GetByID(t *testing.T) {
 }
 
 // Validates: R-2.2
-func TestBaseline_Len(t *testing.T) {
+func TestSyncedState_Len(t *testing.T) {
 	t.Parallel()
 
-	b := cacheOf(&syncdomain.BaselineEntry{Path: "a.txt", ItemID: "i1"}, &syncdomain.BaselineEntry{Path: "b.txt", ItemID: "i2"})
+	b := cacheOf(&syncdomain.SyncedEntry{Path: "a.txt", ItemID: "i1"}, &syncdomain.SyncedEntry{Path: "b.txt", ItemID: "i2"})
 
 	assert.Equal(t, 2, b.Len())
 }
 
 // Validates: R-2.2
-func TestBaseline_ForEachPath(t *testing.T) {
+func TestSyncedState_ForEachPath(t *testing.T) {
 	t.Parallel()
 
-	b := cacheOf(&syncdomain.BaselineEntry{Path: "a.txt", ItemID: "i1"}, &syncdomain.BaselineEntry{Path: "b.txt", ItemID: "i2"})
+	b := cacheOf(&syncdomain.SyncedEntry{Path: "a.txt", ItemID: "i1"}, &syncdomain.SyncedEntry{Path: "b.txt", ItemID: "i2"})
 
 	paths := make(map[string]bool)
-	b.ForEachPath(func(path string, entry syncdomain.BaselineEntry) {
+	b.ForEachPath(func(path string, entry syncdomain.SyncedEntry) {
 		paths[path] = true
 	})
 
@@ -659,12 +659,12 @@ func TestBaseline_ForEachPath(t *testing.T) {
 // Validates: R-2.2, R-6.4
 //
 //stress:repeat
-func TestBaseline_ConcurrentAccess(t *testing.T) {
+func TestSyncedState_ConcurrentAccess(t *testing.T) {
 	t.Parallel()
 
-	entries := make([]*syncdomain.BaselineEntry, 100)
+	entries := make([]*syncdomain.SyncedEntry, 100)
 	for i := range entries {
-		entries[i] = &syncdomain.BaselineEntry{Path: fmt.Sprintf("file%03d.txt", i), ItemID: fmt.Sprintf("item-%03d", i)}
+		entries[i] = &syncdomain.SyncedEntry{Path: fmt.Sprintf("file%03d.txt", i), ItemID: fmt.Sprintf("item-%03d", i)}
 	}
 	b := cacheOf(entries...)
 
@@ -677,10 +677,10 @@ func TestBaseline_ConcurrentAccess(t *testing.T) {
 				b.Len()
 			}
 		})
-		wg.Go(func() { b.swap(indexBaselineEntries(entries)) })
+		wg.Go(func() { b.swap(indexSyncedEntries(entries)) })
 	}
 	for range 5 {
-		wg.Go(func() { b.ForEachPath(func(_ string, _ syncdomain.BaselineEntry) {}) })
+		wg.Go(func() { b.ForEachPath(func(_ string, _ syncdomain.SyncedEntry) {}) })
 	}
 	wg.Wait()
 
@@ -743,7 +743,7 @@ func TestCheckCacheConsistency_ReportsAMismatchInAnyColumn(t *testing.T) {
 			require.NoError(t, err)
 
 			err = mgr.CheckCacheConsistencyForTest(ctx)
-			require.ErrorIs(t, err, errBaselineCacheDiverged)
+			require.ErrorIs(t, err, errSyncedCacheDiverged)
 			require.ErrorContains(t, err, ".txt")
 		})
 	}
@@ -800,26 +800,26 @@ func TestConsolidatedSchema_AllTablesCreated(t *testing.T) {
 }
 
 // Validates: R-2.2
-func TestBaselineEntryCount_Empty(t *testing.T) {
+func TestSyncedEntryCount_Empty(t *testing.T) {
 	t.Parallel()
 
 	mgr := newTestStore(t)
 	ctx := t.Context()
 
 	var count int
-	err := mgr.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM baseline`).Scan(&count)
+	err := mgr.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM synced`).Scan(&count)
 	require.NoError(t, err)
 	assert.Equal(t, 0, count)
 }
 
 // Validates: R-2.2
-func TestBaselineEntryCount_WithEntries(t *testing.T) {
+func TestSyncedEntryCount_WithEntries(t *testing.T) {
 	t.Parallel()
 
 	mgr := newTestStore(t)
 	ctx := t.Context()
 
-	// Commit a download outcome to add a baseline entry.
+	// Commit a download outcome to add a synced entry.
 	outcome := syncedItem{
 		Path: "file.txt",
 
@@ -836,7 +836,7 @@ func TestBaselineEntryCount_WithEntries(t *testing.T) {
 	seedSynced(t, mgr, outcome)
 
 	var count int
-	err := mgr.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM baseline`).Scan(&count)
+	err := mgr.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM synced`).Scan(&count)
 	require.NoError(t, err)
 	assert.Equal(t, 1, count)
 }
@@ -900,45 +900,45 @@ func TestSyncStore_CheckpointReportsFailure(t *testing.T) {
 // Validates: R-6.3.4
 //
 //stress:repeat
-func TestBaselineCache_GetByPathCopyIsSafeAgainstAConcurrentReload(t *testing.T) {
+func TestSyncedCache_GetByPathCopyIsSafeAgainstAConcurrentReload(t *testing.T) {
 	t.Parallel()
 
-	baseline := cacheOf(&syncdomain.BaselineEntry{Path: "Docs/Report.txt", ItemID: "id-upper", ItemType: syncdomain.ItemTypeFile})
+	synced := cacheOf(&syncdomain.SyncedEntry{Path: "Docs/Report.txt", ItemID: "id-upper", ItemType: syncdomain.ItemTypeFile})
 
 	// An observer reads an entry on its own goroutine while the store
-	// reads the baseline again. The race detector fails this test when
+	// reads the synced state again. The race detector fails this test when
 	// the index's own entry is returned.
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
 		for i := range 200 {
-			baseline.swap(indexBaselineEntries([]*syncdomain.BaselineEntry{
+			synced.swap(indexSyncedEntries([]*syncdomain.SyncedEntry{
 				{Path: "Docs/Report.txt", ItemID: fmt.Sprintf("id-%d", i), ItemType: syncdomain.ItemTypeFile},
 			}))
 		}
 	}()
 
 	for range 200 {
-		if v, ok := baseline.GetByPath("Docs/Report.txt"); ok {
+		if v, ok := synced.GetByPath("Docs/Report.txt"); ok {
 			assert.Equal(t, "Docs/Report.txt", v.Path)
 		}
 	}
 	synctest.ReceiveWithin(t, done, "the concurrent writer to finish")
 
-	entry, ok := baseline.GetByPath("Docs/Report.txt")
+	entry, ok := synced.GetByPath("Docs/Report.txt")
 	require.True(t, ok)
 	assert.Equal(t, "id-199", entry.ItemID)
-	_, ok = baseline.GetByPath("Docs/missing.txt")
+	_, ok = synced.GetByPath("Docs/missing.txt")
 	assert.False(t, ok)
 }
 
-// cacheOf returns a baseline cache holding copies of entries.
-func cacheOf(entries ...*syncdomain.BaselineEntry) *baselineCache {
-	owned := make([]*syncdomain.BaselineEntry, len(entries))
+// cacheOf returns a synced-state cache holding copies of entries.
+func cacheOf(entries ...*syncdomain.SyncedEntry) *syncedCache {
+	owned := make([]*syncdomain.SyncedEntry, len(entries))
 	for i, entry := range entries {
 		copied := *entry
 		owned[i] = &copied
 	}
 
-	return newBaselineCache(indexBaselineEntries(owned))
+	return newSyncedCache(indexSyncedEntries(owned))
 }

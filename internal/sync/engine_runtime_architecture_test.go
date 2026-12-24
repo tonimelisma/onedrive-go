@@ -65,7 +65,7 @@ func TestRuntimeArchitecture_ShutdownDrainSealsAdmissionOnCompletionError(t *tes
 	setupWatchEngine(t, eng)
 	rt := testWatchRuntime(t, eng)
 	ctx, cancel := context.WithCancel(t.Context())
-	bl, err := eng.baseline.Load(ctx)
+	bl, err := eng.store.Load(ctx)
 	require.NoError(t, err)
 
 	rt.sched.Track(&syncdomain.Action{
@@ -83,7 +83,7 @@ func TestRuntimeArchitecture_ShutdownDrainSealsAdmissionOnCompletionError(t *tes
 
 	cancel()
 	rt.beginWatchDrain(ctx)
-	require.NoError(t, eng.baseline.Close(context.Background()))
+	require.NoError(t, eng.store.Close(context.Background()))
 
 	done, err := rt.handleDrainingCompletion(ctx, p, syncexec.CompletionForTest(&syncdomain.ActionCompletion{
 		ActionID:   1,

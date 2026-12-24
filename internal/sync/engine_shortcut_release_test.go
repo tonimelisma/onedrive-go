@@ -30,7 +30,7 @@ import (
 )
 
 // The release tests run a removed shared folder's final drain on a synced
-// tree: Docs/a.txt, Docs/sub/b.txt and top.txt, five baseline rows.
+// tree: Docs/a.txt, Docs/sub/b.txt and top.txt, five synced rows.
 const (
 	releaseFileA        = "Docs/a.txt"
 	releaseFileB        = "Docs/sub/b.txt"
@@ -64,19 +64,19 @@ func newReleaseScenario(t *testing.T, configure func(*engineInputs)) (*moveScena
 	return remote, eng, syncRoot
 }
 
-// rewriteBaselineLocalHash makes a synced file's content disagree with its
-// baseline row while every stat fact still agrees, as a damaged block does:
+// rewriteSyncedLocalHash makes a synced file's content disagree with its
+// synced row while every stat fact still agrees, as a damaged block does:
 // the row's local hash is rewritten and nothing else.
-func rewriteBaselineLocalHash(t *testing.T, eng *testEngine, storedPath string) {
+func rewriteSyncedLocalHash(t *testing.T, eng *testEngine, storedPath string) {
 	t.Helper()
 
-	syncstoretest.ChangeRememberedAt(t, eng.baseline, storedPath, func(f *syncdecide.Facts) {
+	syncstoretest.ChangeRememberedAt(t, eng.store, storedPath, func(f *syncdecide.Facts) {
 		f.Hash = syncfixture.TestQuickXor("not what the file holds\n")
 	})
 }
 
 // changeContentUnseen rewrites a synced file to content of the same size and
-// makes its baseline row agree with every stat fact the file now has, as a
+// makes its synced row agree with every stat fact the file now has, as a
 // change no stat fact shows does: the modification time is put back, and the
 // row takes the new change time. Only reading the content tells it apart.
 func changeContentUnseen(t *testing.T, eng *testEngine, syncRoot, storedPath, content string) {
@@ -92,7 +92,7 @@ func changeContentUnseen(t *testing.T, eng *testEngine, syncRoot, storedPath, co
 	require.NoError(t, err)
 	ctime, ok := synctree.ChangeTimeFromFileInfo(after)
 	require.True(t, ok)
-	syncstoretest.ChangeRememberedAt(t, eng.baseline, storedPath, func(f *syncdecide.Facts) { f.ChangeTime = ctime })
+	syncstoretest.ChangeRememberedAt(t, eng.store, storedPath, func(f *syncdecide.Facts) { f.ChangeTime = ctime })
 }
 
 // settleReleaseScenario moves the engine's clock well past the synced files'
@@ -106,14 +106,14 @@ func settleReleaseScenario(t *testing.T, eng *testEngine) {
 	runScenarioPass(t, eng)
 }
 
-// releaseBaselineRow is the baseline row at storedPath.
-func releaseBaselineRow(t *testing.T, eng *testEngine, storedPath string) *syncdomain.BaselineEntry {
+// releaseSyncedRow is the synced row at storedPath.
+func releaseSyncedRow(t *testing.T, eng *testEngine, storedPath string) *syncdomain.SyncedEntry {
 	t.Helper()
 
-	bl, err := eng.baseline.Load(t.Context())
+	bl, err := eng.store.Load(t.Context())
 	require.NoError(t, err)
 	row, ok := bl.GetByPath(storedPath)
-	require.True(t, ok, "baseline row for %s", storedPath)
+	require.True(t, ok, "synced row for %s", storedPath)
 
 	return &row
 }
@@ -161,13 +161,13 @@ func runReleaseDrain(t *testing.T, eng *testEngine) *Report {
 	return report
 }
 
-func releaseBaselinePaths(t *testing.T, eng *testEngine) []string {
+func releaseSyncedPaths(t *testing.T, eng *testEngine) []string {
 	t.Helper()
 
-	bl, err := eng.baseline.Load(t.Context())
+	bl, err := eng.store.Load(t.Context())
 	require.NoError(t, err)
 	var paths []string
-	bl.ForEachPath(func(p string, entry syncdomain.BaselineEntry) {
+	bl.ForEachPath(func(p string, entry syncdomain.SyncedEntry) {
 		if p != "" && entry.ItemType != syncdomain.ItemTypeRoot {
 			paths = append(paths, p)
 		}
@@ -180,7 +180,7 @@ func releaseBaselinePaths(t *testing.T, eng *testEngine) []string {
 func releaseKeptIssuePaths(t *testing.T, eng *testEngine) []string {
 	t.Helper()
 
-	issues, err := eng.baseline.ListObservationIssues(t.Context())
+	issues, err := eng.store.ListObservationIssues(t.Context())
 	require.NoError(t, err)
 	var paths []string
 	for i := range issues {
@@ -210,7 +210,7 @@ func releaseRootEntries(t *testing.T, syncRoot string) []string {
 //
 // A clean final drain releases the tree by the rule of a folder deleted on
 // OneDrive: every synced file is deleted here, verified, every synced
-// folder once empty, every baseline row in the commit of its delete. The
+// folder once empty, every synced row in the commit of its delete. The
 // alias root stays, empty, for the parent to remove; nothing is deleted on
 // OneDrive.
 //
@@ -225,14 +225,14 @@ func TestRunOnce_FinalDrainReleasesASyncedTree(t *testing.T) {
 
 	assert.False(t, report.LocalTreeHolds().Any(), "nothing holds a released tree: %+v", report.LocalTreeHolds())
 	assert.Empty(t, releaseRootEntries(t, syncRoot), "the root is empty and stays for the parent")
-	assert.Empty(t, releaseBaselinePaths(t, eng), "no baseline row outlives its file")
+	assert.Empty(t, releaseSyncedPaths(t, eng), "no synced row outlives its file")
 	assert.Empty(t, remote.deletes, "nothing is deleted on OneDrive")
 	assert.Equal(t, before, remote.tree())
 	assert.Empty(t, releaseKeptIssuePaths(t, eng))
 }
 
 // releaseKeptCase is one kind of entry under a released folder that is not
-// in the baseline with matching content.
+// in the synced state with matching content.
 type releaseKeptCase struct {
 	name      string
 	configure func(*engineInputs)
@@ -308,7 +308,7 @@ func TestRunOnce_FinalDrainKeepsTheWholeTreeForWhatTheDeleteRuleDoesNotRemove(t 
 			for pass := range 2 {
 				report := runReleaseDrain(t, eng)
 
-				assert.Len(t, releaseBaselinePaths(t, eng), releaseSyncedRows, "pass %d removes nothing", pass)
+				assert.Len(t, releaseSyncedPaths(t, eng), releaseSyncedRows, "pass %d removes nothing", pass)
 				assert.Zero(t, report.Downloads+report.Uploads, "pass %d transfers nothing", pass)
 				holds := report.LocalTreeHolds()
 				require.True(t, holds.Any(), "pass %d: the tree is kept", pass)
@@ -394,13 +394,13 @@ func TestReleaseLocalTree_ANewOrChangedFileIsLeftForTheNextDrain(t *testing.T) {
 			assert.Zero(t, report.KeptNotOnOneDrive.Count)
 			assert.Empty(t, releaseKeptIssuePaths(t, eng), "left work is not kept")
 			assert.Equal(t, tc.wantFiles, releaseLocalFiles(t, syncRoot))
-			assert.Equal(t, allSynced, releaseBaselinePaths(t, eng), "the survey sees the change: nothing leaves")
+			assert.Equal(t, allSynced, releaseSyncedPaths(t, eng), "the survey sees the change: nothing leaves")
 			assert.Empty(t, remote.deletes)
 
 			next := runReleaseDrain(t, eng)
 			assert.False(t, next.LocalTreeHolds().Any(), "the next drain uploads it and releases: %+v", next.LocalTreeHolds())
 			assert.Empty(t, releaseRootEntries(t, syncRoot))
-			assert.Empty(t, releaseBaselinePaths(t, eng))
+			assert.Empty(t, releaseSyncedPaths(t, eng))
 			assert.NotEqual(t, releaseContentA, remote.tree()[tc.path], "the change reached OneDrive")
 			assert.Empty(t, remote.deletes)
 		})
@@ -409,7 +409,7 @@ func TestReleaseLocalTree_ANewOrChangedFileIsLeftForTheNextDrain(t *testing.T) {
 
 // Validates: R-2.4.8, R-2.2.4, R-6.2.4
 //
-// A file whose content no longer matches its baseline hash while its size,
+// A file whose content no longer matches its synced hash while its size,
 // times and identity all agree with its row passes the survey; the local
 // delete's content check refuses it. That refusal proves the change, so the
 // row comes back without its change time, the next drain's scan reads the
@@ -432,7 +432,7 @@ func TestRunOnce_AReleaseRefusedForAnUnseenChangeUploadsItOnTheNextDrain(t *test
 	first := runReleaseDrain(t, eng)
 	assert.True(t, first.LocalTreeHolds().Any(), "the refused file holds the tree")
 	assert.FileExists(t, filepath.Join(syncRoot, filepath.FromSlash(releaseFileA)))
-	assert.Zero(t, releaseBaselineRow(t, eng, releaseFileA).LocalCtime,
+	assert.Zero(t, releaseSyncedRow(t, eng, releaseFileA).LocalCtime,
 		"the proven change leaves the row without a change time")
 
 	second := runReleaseDrain(t, eng)
@@ -440,7 +440,7 @@ func TestRunOnce_AReleaseRefusedForAnUnseenChangeUploadsItOnTheNextDrain(t *test
 	assert.Equal(t, "A\n", remote.tree()[releaseFileA])
 	assert.False(t, second.LocalTreeHolds().Any(), "%+v", second.LocalTreeHolds())
 	assert.Empty(t, releaseRootEntries(t, syncRoot))
-	assert.Empty(t, releaseBaselinePaths(t, eng))
+	assert.Empty(t, releaseSyncedPaths(t, eng))
 	assert.Empty(t, remote.deletes)
 	assert.Equal(t, synced, downloads.snapshot(), "neither drain downloads anything")
 }
@@ -459,7 +459,7 @@ func TestRunOnce_ALocalDeleteRefusedForAnUnseenChangePlansTheLocalEditNext(t *te
 	eng, syncRoot := newTestEngine(t, remote.client(t))
 	runScenarioPass(t, eng)
 	settleReleaseScenario(t, eng)
-	rewriteBaselineLocalHash(t, eng, releaseFileTop)
+	rewriteSyncedLocalHash(t, eng, releaseFileTop)
 	remote.deleteRemotely("item-top")
 
 	report, err := eng.RunOnce(t.Context(), syncdomain.SyncBidirectional, RunOptions{})
@@ -469,7 +469,7 @@ func TestRunOnce_ALocalDeleteRefusedForAnUnseenChangePlansTheLocalEditNext(t *te
 	assert.Equal(t, 1, report.Uploads, "the next pass uploads the changed file in place of the deleted item")
 	assert.FileExists(t, filepath.Join(syncRoot, releaseFileTop))
 	assert.Equal(t, "top\n", remote.tree()[releaseFileTop], "the file is on OneDrive again")
-	retry, err := eng.baseline.ListRetryWork(t.Context())
+	retry, err := eng.store.ListRetryWork(t.Context())
 	require.NoError(t, err)
 	assert.Empty(t, retry, "nothing is parked")
 }
@@ -494,13 +494,13 @@ func TestReleaseLocalTree_AReadableFolderStopsAtTheFirstRefusal(t *testing.T) {
 	}
 	eng, syncRoot := newTestEngine(t, remote.client(t))
 	runScenarioPass(t, eng)
-	rewriteBaselineLocalHash(t, eng, fmt.Sprintf("Docs/f%03d.txt", refused))
+	rewriteSyncedLocalHash(t, eng, fmt.Sprintf("Docs/f%03d.txt", refused))
 
 	report := &Report{Mode: syncdomain.SyncBidirectional}
 	require.NoError(t, eng.releaseLocalTree(t.Context(), report))
 
 	assert.Equal(t, 1, report.LeftWork().WillRetry, "the refused file is work for the next drain")
-	rows := releaseBaselinePaths(t, eng)
+	rows := releaseSyncedPaths(t, eng)
 	assert.Contains(t, rows, releaseSyncedFolder)
 	for i := range files {
 		storedPath := fmt.Sprintf("Docs/f%03d.txt", i)
@@ -536,7 +536,7 @@ func TestReleaseLocalTree_JunkThatCannotBeRemovedIsKeptAndItsCauseWarned(t *test
 	t.Cleanup(func() {
 		assert.NoError(t, os.Chmod(syncRoot, 0o700)) //nolint:gosec // and gives the folder back
 	})
-	bl, err := eng.baseline.Load(t.Context())
+	bl, err := eng.store.Load(t.Context())
 	require.NoError(t, err)
 
 	for drain := range 2 {
@@ -635,7 +635,7 @@ func TestReleaseLocalTree_ASyncedFileAlreadyGoneLeavesWithItsRow(t *testing.T) {
 
 	assert.False(t, report.LocalTreeHolds().Any(), "%+v", report.LocalTreeHolds())
 	assert.Empty(t, releaseRootEntries(t, syncRoot))
-	assert.Empty(t, releaseBaselinePaths(t, eng))
+	assert.Empty(t, releaseSyncedPaths(t, eng))
 	assert.Empty(t, remote.deletes)
 	assert.Contains(t, remote.tree(), releaseFileTop, "the file stays on OneDrive")
 }
@@ -661,7 +661,7 @@ func releaseDeniedClient(t *testing.T, remote *moveScenarioRemote, denied *atomi
 // Validates: R-2.4.8
 //
 // When the shared folder can no longer be read, the same rule still holds:
-// what matches the baseline leaves, a change that cannot be uploaded stays,
+// what matches the synced state leaves, a change that cannot be uploaded stays,
 // named as such, and holds the drain, and the folder that holds it is not
 // reported as an entry the delete could not remove. When the folder is shared
 // again at the same path, the next sync plans no delete in it: the released
@@ -694,7 +694,7 @@ func TestRunOnce_UnreadableSharedFolderReleasesWhatMatchesAndTheReAddPlansNoDele
 	assert.Equal(t, []string{releaseFileA, "Docs/new.txt"}, releaseKeptIssuePaths(t, eng))
 	assert.NoFileExists(t, filepath.Join(syncRoot, filepath.FromSlash(releaseFileB)), "a matching file leaves")
 	assert.NoFileExists(t, filepath.Join(syncRoot, releaseFileTop))
-	assert.Equal(t, []string{releaseSyncedFolder, releaseFileA}, releaseBaselinePaths(t, eng),
+	assert.Equal(t, []string{releaseSyncedFolder, releaseFileA}, releaseSyncedPaths(t, eng),
 		"only the kept file and its folder keep their rows")
 	assert.Empty(t, remote.deletes)
 
@@ -778,7 +778,7 @@ func sharedFolderListing(remote *moveScenarioRemote, folderID string) []graph.It
 func storedIssueNames(t *testing.T, eng *testEngine) []string {
 	t.Helper()
 
-	issues, err := eng.baseline.ListObservationIssues(t.Context())
+	issues, err := eng.store.ListObservationIssues(t.Context())
 	require.NoError(t, err)
 	names := make([]string, 0, len(issues))
 	for i := range issues {
@@ -792,7 +792,7 @@ func storedIssueNames(t *testing.T, eng *testEngine) []string {
 // Validates: R-2.4.8, R-6.6.28
 //
 // A removed shared folder whose root OneDrive answers with "not found" or
-// "forbidden" gives up what matches the baseline, and its root's read issue
+// "forbidden" gives up what matches the synced state, and its root's read issue
 // is neither work the run left nor kept as an issue of the folder: a final
 // drain that keeps nothing finishes, so the shared folder's report ends with
 // the removal of its shortcut.
@@ -814,7 +814,7 @@ func TestRunOnce_FinalDrainOfAnUnreadableSharedFolderThatKeepsNothingFinishes(t 
 			holds := report.LocalTreeHolds()
 			assert.False(t, holds.Any(), "nothing holds the tree: %+v", holds)
 			assert.Empty(t, holds.Reasons())
-			assert.Empty(t, releaseRootEntries(t, syncRoot), "everything matched the baseline and left")
+			assert.Empty(t, releaseRootEntries(t, syncRoot), "everything matched the synced state and left")
 			assert.Empty(t, storedIssueNames(t, eng), "the store holds no issue of the folder")
 		})
 	}
@@ -893,7 +893,7 @@ func TestRunOnce_ACrashDuringTheReleaseResumesWithNoRemoteDelete(t *testing.T) {
 				assert.Zero(t, report.Downloads, "nothing the crashed release took is downloaded back")
 				assert.False(t, report.LocalTreeHolds().Any(), "the release finishes: %+v", report.LocalTreeHolds())
 				assert.Empty(t, releaseRootEntries(t, recovered.syncRoot))
-				assert.Empty(t, releaseBaselinePaths(t, recovered.eng))
+				assert.Empty(t, releaseSyncedPaths(t, recovered.eng))
 				for _, content := range []string{releaseContentA, "b\n", "top\n"} {
 					assert.Contains(t, slices.Collect(maps.Values(recovered.remote.tree())), content, "nothing is lost")
 				}
@@ -911,7 +911,7 @@ func crashDuringRelease(t *testing.T, point string, occurrence int, lostWAL bool
 	remote := newReleaseRemote(t)
 	h := newSyncHarness(t, remote)
 	runScenarioPass(t, h.eng)
-	_, err := syncstoretest.RawDB(t, h.eng.baseline).ExecContext(t.Context(), `PRAGMA wal_checkpoint(TRUNCATE)`)
+	_, err := syncstoretest.RawDB(t, h.eng.store).ExecContext(t.Context(), `PRAGMA wal_checkpoint(TRUNCATE)`)
 	require.NoError(t, err)
 
 	capture := &crashCapture{
@@ -973,12 +973,12 @@ func TestReleaseAction_AFileIsNamedByItsSyncedContent(t *testing.T) {
 	scanned := &syncdomain.LocalState{ItemType: syncdomain.ItemTypeFile, Hash: "edited"}
 	for _, tc := range []struct {
 		name string
-		row  syncdomain.BaselineEntry
+		row  syncdomain.SyncedEntry
 		want string
 	}{
-		{name: "both hashes", row: syncdomain.BaselineEntry{LocalHash: "here", RemoteHash: "there"}, want: "here"},
-		{name: "only OneDrive's", row: syncdomain.BaselineEntry{RemoteHash: "there"}, want: "there"},
-		{name: "neither", row: syncdomain.BaselineEntry{}},
+		{name: "both hashes", row: syncdomain.SyncedEntry{LocalHash: "here", RemoteHash: "there"}, want: "here"},
+		{name: "only OneDrive's", row: syncdomain.SyncedEntry{RemoteHash: "there"}, want: "there"},
+		{name: "neither", row: syncdomain.SyncedEntry{}},
 	} {
 		tc.row.Path, tc.row.ItemType = "released.txt", syncdomain.ItemTypeFile
 		action := releaseAction(&tc.row, scanned)

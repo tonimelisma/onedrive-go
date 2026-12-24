@@ -29,7 +29,7 @@ func caseInsensitiveFolderCreateExecutor(t *testing.T) (*Executor, string) {
 	t.Helper()
 
 	cfg, syncRoot := newTestExecutorConfig(t, &syncfixture.ExecutorMockItemClient{}, &syncfixture.ExecutorMockDownloader{}, &syncfixture.ExecutorMockUploader{})
-	e := NewExecution(cfg, syncfixture.EmptyBaseline())
+	e := NewExecution(cfg, syncfixture.EmptySyncedState())
 	e.syncTree = e.syncTree.Interpose(synctest.CaseInsensitive)
 
 	return e, syncRoot
@@ -46,7 +46,7 @@ func localFolderCreate(path string) *syncdomain.Action {
 
 // A user's folder x2 appeared between the plan and the dispatch of a create
 // of X2 (watch mode), on a volume that folds case. MkdirAll found x2 and
-// called it done: the remote X2's baseline was bound to the user's x2, and
+// called it done: the remote X2's synced state was bound to the user's x2, and
 // X2's content would have been downloaded into it. The create adopts nothing
 // it did not make: it is a stale precondition, so the plan re-observes, and
 // x2 is left exactly as it was.
@@ -147,7 +147,7 @@ func TestExecutor_CreateLocalFolder_ANormalizationTwinOnAByteExactVolumeIsRefuse
 	syncfixture.SkipUnlessByteExactNames(t)
 
 	cfg, syncRoot := newTestExecutorConfig(t, &syncfixture.ExecutorMockItemClient{}, &syncfixture.ExecutorMockDownloader{}, &syncfixture.ExecutorMockUploader{})
-	e := NewExecution(cfg, syncfixture.EmptyBaseline())
+	e := NewExecution(cfg, syncfixture.EmptySyncedState())
 	nfd := norm.NFD.String("Café")
 	require.NoError(t, os.Mkdir(filepath.Join(syncRoot, nfd), 0o700))
 
@@ -178,7 +178,7 @@ func TestExecutor_DownloadNewFile_ANormalizationTwinOnAByteExactVolumeIsRefused(
 		},
 	}
 	cfg, syncRoot := newTestExecutorConfig(t, &syncfixture.ExecutorMockItemClient{}, dl, &syncfixture.ExecutorMockUploader{})
-	e := NewExecution(cfg, syncfixture.EmptyBaseline())
+	e := NewExecution(cfg, syncfixture.EmptySyncedState())
 	existing, download := norm.NFD.String("Café.txt"), norm.NFC.String("Café.txt")
 	syncfixture.WriteExecTestFile(t, syncRoot, existing, "keep")
 

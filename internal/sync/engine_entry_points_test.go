@@ -178,7 +178,7 @@ func TestPlanningLoadError_SameTextInOneShotAndWatch(t *testing.T) {
 
 	eng, fault := newTestEngineOnFaultStore(t, &syncfixture.EngineMockClient{})
 	ctx := t.Context()
-	bl, err := eng.baseline.Load(ctx)
+	bl, err := eng.store.Load(ctx)
 	require.NoError(t, err)
 
 	query, says := planningQuery(t)

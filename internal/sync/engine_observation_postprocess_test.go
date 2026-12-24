@@ -84,7 +84,7 @@ func TestHandleRemoteObservationBatch_EmptyCompleteTopologyApplyFailureDoesNotCo
 	}
 	err := rt.handleRemoteObservationBatch(t.Context(), &batch)
 	require.ErrorIs(t, err, applyErr)
-	assert.Empty(t, syncstoretest.ReadObservationCursorForTest(t, eng.baseline, t.Context(), eng.driveID.String()))
+	assert.Empty(t, syncstoretest.ReadObservationCursorForTest(t, eng.store, t.Context(), eng.driveID.String()))
 }
 
 // Validates: R-2.1.2
@@ -102,11 +102,11 @@ func TestHandleRemoteObservationBatch_PrimaryWatchCommitsObservedRowsAndCursor(t
 	err := rt.handleRemoteObservationBatch(ctx, &batch)
 	require.NoError(t, err)
 
-	remoteRow, found, err := eng.baseline.GetRemoteStateByID(ctx, eng.driveID, "item-primary")
+	remoteRow, found, err := eng.store.GetRemoteStateByID(ctx, eng.driveID, "item-primary")
 	require.NoError(t, err)
 	require.True(t, found)
 	assert.Equal(t, "primary-watch.txt", remoteRow.Path)
-	assert.Equal(t, "cursor-primary", syncstoretest.ReadObservationCursorForTest(t, eng.baseline, ctx, eng.driveID.String()))
+	assert.Equal(t, "cursor-primary", syncstoretest.ReadObservationCursorForTest(t, eng.store, ctx, eng.driveID.String()))
 }
 
 // Validates: R-2.1.2
@@ -129,11 +129,11 @@ func TestHandleRemoteObservationBatch_FilteredPrimaryWatchDoesNotMarkDirty(t *te
 	err := rt.handleRemoteObservationBatch(ctx, &batch)
 	require.NoError(t, err)
 
-	remoteRow, found, err := eng.baseline.GetRemoteStateByID(ctx, eng.driveID, "item-hidden")
+	remoteRow, found, err := eng.store.GetRemoteStateByID(ctx, eng.driveID, "item-hidden")
 	require.NoError(t, err)
 	require.True(t, found)
 	assert.Equal(t, "hidden/remote.txt", remoteRow.Path)
-	assert.Equal(t, "cursor-hidden", syncstoretest.ReadObservationCursorForTest(t, eng.baseline, ctx, eng.driveID.String()))
+	assert.Equal(t, "cursor-hidden", syncstoretest.ReadObservationCursorForTest(t, eng.store, ctx, eng.driveID.String()))
 	assert.Nil(t, rt.resources.dirtyBuf.FlushImmediate())
 }
 
@@ -216,11 +216,11 @@ func TestHandleRemoteObservationBatch_MountRootWatchCommitsObservedRowsAndPendin
 	err := rt.handleRemoteObservationBatch(ctx, &batch)
 	require.NoError(t, err)
 
-	remoteRow, found, err := eng.baseline.GetRemoteStateByID(ctx, eng.driveID, "item-shared")
+	remoteRow, found, err := eng.store.GetRemoteStateByID(ctx, eng.driveID, "item-shared")
 	require.NoError(t, err)
 	require.True(t, found)
 	assert.Equal(t, "shared-watch.txt", remoteRow.Path)
-	assert.Equal(t, pendingCursor, syncstoretest.ReadObservationCursorForTest(t, eng.baseline, ctx, eng.driveID.String()))
+	assert.Equal(t, pendingCursor, syncstoretest.ReadObservationCursorForTest(t, eng.store, ctx, eng.driveID.String()))
 }
 
 // Validates: R-2.8.3
@@ -235,8 +235,8 @@ func TestHandleRemoteObservationBatch_MountRootEnumerateClampRearmsRefreshTimerI
 	clock := syncfixture.NewManualClock(time.Date(2026, 4, 22, 9, 0, 0, 0, time.UTC))
 	installManualClockForTestEngine(eng, clock)
 
-	require.NoError(t, eng.baseline.CommitObservationCursor(ctx, eng.driveID, "cursor-shared"))
-	require.NoError(t, eng.baseline.MarkFullRemoteRefresh(
+	require.NoError(t, eng.store.CommitObservationCursor(ctx, eng.driveID, "cursor-shared"))
+	require.NoError(t, eng.store.MarkFullRemoteRefresh(
 		ctx,
 		eng.driveID,
 		clock.Now(),
@@ -259,7 +259,7 @@ func TestHandleRemoteObservationBatch_MountRootEnumerateClampRearmsRefreshTimerI
 	err := rt.handleRemoteObservationBatch(ctx, &batch)
 	require.NoError(t, err)
 
-	state, err := eng.baseline.ReadObservationState(ctx)
+	state, err := eng.store.ReadObservationState(ctx)
 	require.NoError(t, err)
 	assert.Equal(t, enumerateDueAt.UnixNano(), state.NextFullRemoteRefreshAt)
 	assert.False(t, clock.HasPendingTimerAt(initialDueAt))
@@ -285,14 +285,14 @@ func TestHandleRemoteObservationBatch_MountRootReconcilesRemoteReadDeniedFinding
 	err := rt.handleRemoteObservationBatch(ctx, &batch)
 	require.NoError(t, err)
 
-	issues, err := eng.baseline.ListObservationIssues(ctx)
+	issues, err := eng.store.ListObservationIssues(ctx)
 	require.NoError(t, err)
 	require.Len(t, issues, 1)
 	assert.Equal(t, "/", issues[0].Path)
 	assert.Equal(t, syncdomain.IssueRemoteReadDenied, issues[0].IssueType)
 	assert.Equal(t, syncdomain.SKPermRemoteRead(""), issues[0].ScopeKey)
 
-	scopes, err := eng.baseline.ListBlockScopes(ctx)
+	scopes, err := eng.store.ListBlockScopes(ctx)
 	require.NoError(t, err)
 	assert.Empty(t, scopes, "mount-root remote read-denied findings should not create block scope rows")
 }
@@ -307,7 +307,7 @@ func TestHandleRemoteObservationBatch_PrimaryWatchClearsRemoteReadDeniedFindings
 	ctx := t.Context()
 
 	findings := rootReadFailureObservationFindingsBatch(eng.driveID, syncdomain.IssueRemoteReadDenied)
-	require.NoError(t, eng.baseline.ReconcileObservationFindings(ctx, &findings))
+	require.NoError(t, eng.store.ReconcileObservationFindings(ctx, &findings))
 
 	batch := buildPrimaryWatchBatch(eng.logger, nil, []syncdomain.RemoteItem{
 		testRemoteCreateItem("primary-watch.txt", "item-primary", eng.driveID.String()),
@@ -315,11 +315,11 @@ func TestHandleRemoteObservationBatch_PrimaryWatchClearsRemoteReadDeniedFindings
 	err := rt.handleRemoteObservationBatch(ctx, &batch)
 	require.NoError(t, err)
 
-	issues, err := eng.baseline.ListObservationIssues(ctx)
+	issues, err := eng.store.ListObservationIssues(ctx)
 	require.NoError(t, err)
 	assert.Empty(t, issues)
 
-	scopes, err := eng.baseline.ListBlockScopes(ctx)
+	scopes, err := eng.store.ListBlockScopes(ctx)
 	require.NoError(t, err)
 	assert.Empty(t, scopes)
 }
@@ -354,7 +354,7 @@ func TestHandleRemoteObservationBatch_PrimaryWatchReconcileFailureIsFatal(t *tes
 	rt := testWatchRuntime(t, eng)
 
 	ctx := t.Context()
-	require.NoError(t, eng.baseline.Close(ctx))
+	require.NoError(t, eng.store.Close(ctx))
 
 	batch := buildPrimaryWatchBatch(eng.logger, nil, nil, "")
 	batch.Findings = rootReadFailureObservationFindingsBatch(eng.driveID, syncdomain.IssueRemoteReadDenied)
@@ -373,7 +373,7 @@ func TestCommitLocalScan_ReturnsErrorOnFailure(t *testing.T) {
 	rt := testWatchRuntime(t, eng)
 
 	ctx := t.Context()
-	require.NoError(t, eng.baseline.Close(ctx))
+	require.NoError(t, eng.store.Close(ctx))
 
 	_, err := rt.commitLocalScan(ctx, nil, []syncdomain.SkippedItem{{
 		Path:   "blocked.txt",
@@ -396,7 +396,7 @@ func TestHandleRemoteObservationBatch_FullRefreshApplyFailureRunsTheCheckAgain(t
 	rt.resources.dirtyBuf = syncobserve.NewDirtyBufferForTest(eng.logger)
 
 	ctx := t.Context()
-	require.NoError(t, eng.baseline.Close(ctx))
+	require.NoError(t, eng.store.Close(ctx))
 
 	batch := buildRemoteObservationBatch(
 		eng.logger,
@@ -426,7 +426,7 @@ func TestHandleRemoteObservationBatch_DoesNotReloadActiveScopesAfterObservationR
 	rt := testWatchRuntime(t, eng)
 	ctx := t.Context()
 
-	syncstoretest.SeedSynced(t, eng.baseline, syncstoretest.SyncedFile("blocked.txt", "blocked-item", "", 0))
+	syncstoretest.SeedSynced(t, eng.store, syncstoretest.SyncedFile("blocked.txt", "blocked-item", "", 0))
 
 	serviceScope := &syncdomain.ActiveScope{
 		Key:           syncdomain.SKService(),
@@ -453,7 +453,7 @@ func TestHandleRemoteObservationBatch_DoesNotReloadActiveScopesAfterObservationR
 // A watch-mode delta that deletes a synced folder makes the full refresh due
 // within FullRefreshAfterFolderDeleteDelay, since delta never reports an item moved into the folder in the
 // same window. The tombstone echo of a folder this client deleted (no longer
-// in the baseline) does not.
+// in the synced state) does not.
 func TestHandleRemoteObservationBatch_SyncedFolderTombstonePullsFullRefreshForward(t *testing.T) {
 	t.Parallel()
 
@@ -473,11 +473,11 @@ func TestHandleRemoteObservationBatch_SyncedFolderTombstonePullsFullRefreshForwa
 			rt := testWatchRuntime(t, eng)
 			ctx := t.Context()
 			now := eng.nowFunc()
-			require.NoError(t, eng.baseline.MarkFullRemoteRefresh(ctx, eng.driveID, now, syncdomain.RemoteObservationModeDelta))
+			require.NoError(t, eng.store.MarkFullRemoteRefresh(ctx, eng.driveID, now, syncdomain.RemoteObservationModeDelta))
 
-			bl := syncdomain.NewBaselineSnapshot(nil)
+			bl := syncdomain.NewSyncedSnapshot(nil)
 			if tc.inBase {
-				bl = syncdomain.NewBaselineSnapshot([]*syncdomain.BaselineEntry{
+				bl = syncdomain.NewSyncedSnapshot([]*syncdomain.SyncedEntry{
 					{Path: "bin", DriveID: eng.driveID, ItemID: "item-bin", ParentID: "root", ItemType: syncdomain.ItemTypeFolder},
 				})
 			}
@@ -491,7 +491,7 @@ func TestHandleRemoteObservationBatch_SyncedFolderTombstonePullsFullRefreshForwa
 			}}}, "cursor-after-delete")
 			require.NoError(t, rt.handleRemoteObservationBatch(ctx, &batch))
 
-			state, err := eng.baseline.ReadObservationState(ctx)
+			state, err := eng.store.ReadObservationState(ctx)
 			require.NoError(t, err)
 			if tc.wantPull {
 				assert.Less(t, state.NextFullRemoteRefreshAt, now.Add(time.Hour).UnixNano(), "the full refresh is due soon, not in 24 h")
@@ -529,17 +529,17 @@ func TestHandleRemoteObservationBatch_AnItemAtAnotherOnesPathPullsFullRefreshFor
 			setupWatchEngine(t, eng)
 			rt := testWatchRuntime(t, eng)
 			ctx := t.Context()
-			require.NoError(t, eng.baseline.MarkFullRemoteRefresh(ctx, eng.driveID, clock.Now(), syncdomain.RemoteObservationModeDelta))
+			require.NoError(t, eng.store.MarkFullRemoteRefresh(ctx, eng.driveID, clock.Now(), syncdomain.RemoteObservationModeDelta))
 			item := func(id string) syncdomain.ObservedItem {
 				return syncdomain.ObservedItem{DriveID: eng.driveID, ItemID: id, ParentID: "root", Path: "a.txt", ItemType: syncdomain.ItemTypeFile, Hash: id, Size: 1}
 			}
-			require.NoError(t, eng.baseline.CommitObservation(ctx, []syncdomain.ObservedItem{item("never-downloaded")}, "", eng.driveID))
+			require.NoError(t, eng.store.CommitObservation(ctx, []syncdomain.ObservedItem{item("never-downloaded")}, "", eng.driveID))
 
-			batch := buildPrimaryWatchBatch(eng.logger, syncdomain.NewBaselineSnapshot(nil), []syncdomain.RemoteItem{{ObservedItem: item("new")}}, "cursor-new")
+			batch := buildPrimaryWatchBatch(eng.logger, syncdomain.NewSyncedSnapshot(nil), []syncdomain.RemoteItem{{ObservedItem: item("new")}}, "cursor-new")
 			batch.MarkFullRemoteRefresh = tc.fullRefresh
 			require.NoError(t, rt.handleRemoteObservationBatch(ctx, &batch))
 
-			state, err := eng.baseline.ReadObservationState(ctx)
+			state, err := eng.store.ReadObservationState(ctx)
 			require.NoError(t, err)
 			assert.Equal(t, clock.Now().Add(tc.want).UnixNano(), state.NextFullRemoteRefreshAt)
 		})

@@ -325,7 +325,7 @@ func (p *historyPlay) step(step string) {
 		return
 	case "full-listing":
 		p.crashNow()
-		_, err := syncstoretest.RawDB(p.t, p.sync.eng.baseline).ExecContext(p.t.Context(),
+		_, err := syncstoretest.RawDB(p.t, p.sync.eng.store).ExecContext(p.t.Context(),
 			`UPDATE observation_state SET next_full_remote_refresh_at = 1`)
 		require.NoError(p.t, err)
 

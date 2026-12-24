@@ -55,7 +55,7 @@ func TestRunOnce_TimedOutRequestIsKeptForRetryAndLeftWork(t *testing.T) {
 	assert.Equal(t, LeftWork{WillRetry: 1}, report.LeftWork(), "the run left the create to retry")
 	require.Len(t, report.Errors, 1, "the failure is shown")
 	require.ErrorIs(t, report.Errors[0], context.DeadlineExceeded)
-	rows, err := eng.baseline.ListRetryWork(t.Context())
+	rows, err := eng.store.ListRetryWork(t.Context())
 	require.NoError(t, err)
 	require.Len(t, rows, 1)
 	assert.Equal(t, "deep", rows[0].Path)
@@ -137,7 +137,7 @@ func TestRunOnce_AFatalFailureEndsTheTransferItInterruptsAsAShutdown(t *testing.
 	require.ErrorIs(t, err, graph.ErrUnauthorized)
 	require.NotNil(t, report)
 	assert.Equal(t, 1, report.Failed, "only the upload failed: %v", report.Errors)
-	rows, err := eng.baseline.ListRetryWork(t.Context())
+	rows, err := eng.store.ListRetryWork(t.Context())
 	require.NoError(t, err)
 	assert.Empty(t, rows, "the interrupted download is no retry work")
 	assert.Zero(t, syncfixture.CountLevel(logs.String(), "WARN"), logs.String())
@@ -194,7 +194,7 @@ func TestRunWatch_TimedOutRequestIsRetriedAndItsDependentRuns(t *testing.T) {
 // pass of an empty folder, whose next folder poll fails.
 type mountRootPollTest struct {
 	rt    *watchRuntime
-	bl    syncdomain.BaselineView
+	bl    syncdomain.SyncedState
 	clock *syncfixture.ManualClock
 	polls atomic.Int32
 	fail  atomic.Bool
@@ -226,7 +226,7 @@ func newMountRootPollTest(t *testing.T, failure error) *mountRootPollTest {
 	runScenarioPass(t, eng)
 	setupWatchEngine(t, eng)
 	w.rt = testWatchRuntime(t, eng)
-	bl, err := eng.baseline.Load(t.Context())
+	bl, err := eng.store.Load(t.Context())
 	require.NoError(t, err)
 	w.bl = bl
 	w.fail.Store(true)

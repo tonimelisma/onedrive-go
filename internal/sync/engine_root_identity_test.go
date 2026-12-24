@@ -105,12 +105,12 @@ func TestNewEngine_RecordsSyncRootIdentityWithFirstCommittedSnapshot(t *testing.
 
 	_, err = eng.RunOnce(t.Context(), syncdomain.SyncBidirectional, RunOptions{DryRun: true})
 	require.NoError(t, err)
-	state, err := eng.baseline.ReadObservationState(t.Context())
+	state, err := eng.store.ReadObservationState(t.Context())
 	require.NoError(t, err)
 	assert.Nil(t, state.SyncRootIdentity, "a dry run must not record the sync folder identity")
 
 	runScenarioPass(t, eng)
-	state, err = eng.baseline.ReadObservationState(t.Context())
+	state, err = eng.store.ReadObservationState(t.Context())
 	require.NoError(t, err)
 	require.NotNil(t, state.SyncRootIdentity, "the first committed local snapshot records the sync folder identity")
 
@@ -210,7 +210,7 @@ func TestClearSyncRootIdentity_RebindAcceptsReplacedFolder(t *testing.T) {
 	eng, err := openRootSafetyEngine(t, paths, remote.client(t))
 	require.NoError(t, err)
 	runScenarioPass(t, eng)
-	require.NoError(t, eng.baseline.ClearSyncRootIdentity(t.Context()))
+	require.NoError(t, eng.store.ClearSyncRootIdentity(t.Context()))
 	closeRootSafetyEngine(t, eng)
 
 	// The user restored the folder from a backup on purpose: same content,
@@ -344,7 +344,7 @@ func TestNewEngine_UnboundStateWithSyncedItemsIsRefusedUntilRebind(t *testing.T)
 	require.NoError(t, err)
 	runScenarioPass(t, eng)
 	// Simulate a state that holds synced items but never recorded its folder.
-	_, err = syncstoretest.RawDB(t, eng.baseline).ExecContext(t.Context(), `UPDATE observation_state SET sync_root_bound = 0`)
+	_, err = syncstoretest.RawDB(t, eng.store).ExecContext(t.Context(), `UPDATE observation_state SET sync_root_bound = 0`)
 	require.NoError(t, err)
 	closeRootSafetyEngine(t, eng)
 
@@ -356,7 +356,7 @@ func TestNewEngine_UnboundStateWithSyncedItemsIsRefusedUntilRebind(t *testing.T)
 	rebound, err := openRootSafetyEngine(t, paths, remote.client(t))
 	require.NoError(t, err, "an explicit rebind allows binding the folder that is there")
 	runScenarioPass(t, rebound)
-	state, err := rebound.baseline.ReadObservationState(t.Context())
+	state, err := rebound.store.ReadObservationState(t.Context())
 	require.NoError(t, err)
 	require.NotNil(t, state.SyncRootIdentity)
 	assert.False(t, state.SyncRootRebind, "binding consumes the rebind")
@@ -420,7 +420,7 @@ func TestWatchObserver_SeesBindingMadeAfterItWasBuilt(t *testing.T) {
 	rebound := resetAndReopen(t, paths, remote)
 	t.Cleanup(func() { closeRootSafetyEngine(t, rebound) })
 	watchObserver := syncobserve.NewLocalObserver(&syncobserve.LocalObserverInputs{
-		Baseline:     syncfixture.EmptyBaseline(),
+		Synced:       syncfixture.EmptySyncedState(),
 		Logger:       syncfixture.TestLogger(t),
 		RootIdentity: rebound.syncRootIdentity,
 	})
@@ -457,7 +457,7 @@ func TestCommitLocalSnapshot_ConcurrentBindsLeaveOneMarker(t *testing.T) {
 		require.NoError(t, commitErr)
 	}
 
-	state, err := eng.baseline.ReadObservationState(t.Context())
+	state, err := eng.store.ReadObservationState(t.Context())
 	require.NoError(t, err)
 	require.NotNil(t, state.SyncRootIdentity)
 	live, err := eng.syncTree.RootIdentity()

@@ -41,7 +41,7 @@ func TestExecutePreparedPlan_APassThatEndsAtItsFirstDispatchLeavesItsWork(t *tes
 	cancel()
 
 	planned := len(runtime.Plan.Actions)
-	err := runner.executePreparedPlan(ctx, runtime, syncdomain.NewBaselineSnapshot(nil))
+	err := runner.executePreparedPlan(ctx, runtime, syncdomain.NewSyncedSnapshot(nil))
 	require.NoError(t, err)
 	assert.Empty(t, runtime.Plan.Actions, "the steps carry the plan out, the plan no second copy")
 	assert.Zero(t, report.Succeeded+report.Failed, "%+v", report)
@@ -123,7 +123,7 @@ func TestRunOnce_APauseThatRefusesItsTrialAgainLeavesEachFileOnce(t *testing.T) 
 	assert.Equal(t, LeftWork{WillRetry: 2}, report.LeftWork(), "%+v", report)
 	assert.Zero(t, remote.uploads)
 
-	rows, err := eng.baseline.ListRetryWork(t.Context())
+	rows, err := eng.store.ListRetryWork(t.Context())
 	require.NoError(t, err)
 	assert.Len(t, rows, report.LastPassFailed+report.LeftForNextSync,
 		"each retry row is an action the last pass counted: %+v", rows)
@@ -143,7 +143,7 @@ func TestRunOnce_APauseWaitedOutLeavesNothing(t *testing.T) {
 	assert.Equal(t, 2, report.Failed, "the first pass's refusals: %+v", report)
 	assert.False(t, report.LeftWork().Any(), "%+v", report)
 	assert.Equal(t, 2, remote.uploads)
-	rows, err := eng.baseline.ListRetryWork(t.Context())
+	rows, err := eng.store.ListRetryWork(t.Context())
 	require.NoError(t, err)
 	assert.Empty(t, rows)
 }
@@ -230,7 +230,7 @@ func TestRunOnce_AFailureTheNextPassNoLongerNeedsIsNotLeft(t *testing.T) {
 	assert.Equal(t, 1, report.Failed, "the first pass failed new.txt: %+v", report)
 	assert.False(t, report.LeftWork().Any(), "%+v", report)
 	assert.Contains(t, remote.tree(), "dir-moved/a.txt")
-	rows, err := eng.baseline.ListRetryWork(t.Context())
+	rows, err := eng.store.ListRetryWork(t.Context())
 	require.NoError(t, err)
 	assert.Empty(t, rows)
 }

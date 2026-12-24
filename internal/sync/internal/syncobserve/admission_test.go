@@ -25,8 +25,8 @@ import (
 func admissionObserver(t *testing.T, in *LocalObserverInputs) (*LocalObserver, <-chan LocalObservation) {
 	t.Helper()
 
-	if in.Baseline == nil {
-		in.Baseline = syncfixture.EmptyBaseline()
+	if in.Synced == nil {
+		in.Synced = syncfixture.EmptySyncedState()
 	}
 	in.Logger = synctest.TestLogger(t)
 	in.ContentFilter = syncdomain.ContentFilterConfig{IgnoredPaths: []string{"*.tmp"}}
@@ -152,7 +152,7 @@ func TestHandleCreate_SyncedFilesSkippedInsideANewFolderAreRescannedOnce(t *test
 
 	root := t.TempDir()
 	require.NoError(t, os.Mkdir(filepath.Join(root, "new"), 0o700))
-	var synced []*syncdomain.BaselineEntry
+	var synced []*syncdomain.SyncedEntry
 	for _, name := range []string{"a", "b"} {
 		path := filepath.Join(root, "new", name+".tmp")
 		require.NoError(t, writeSmallFile(path))
@@ -160,15 +160,15 @@ func TestHandleCreate_SyncedFilesSkippedInsideANewFolderAreRescannedOnce(t *test
 		require.NoError(t, err)
 		identity, ok := synctree.IdentityFromFileInfo(info)
 		require.True(t, ok)
-		synced = append(synced, &syncdomain.BaselineEntry{
+		synced = append(synced, &syncdomain.SyncedEntry{
 			Path: name + ".txt", ItemType: syncdomain.ItemTypeFile, LocalHash: "h",
 			LocalDevice: identity.Device, LocalInode: identity.Inode, LocalBirthTime: identity.BirthTime, LocalHasIdentity: true,
 		})
 	}
 	scans := 0
 	obs, _ := admissionObserver(t, &LocalObserverInputs{
-		Baseline: syncfixture.BaselineWith(synced...),
-		Hooks:    Hooks{AfterSafetyScan: func() { scans++ }},
+		Synced: syncfixture.SyncedStateWith(synced...),
+		Hooks:  Hooks{AfterSafetyScan: func() { scans++ }},
 	})
 
 	obs.HandleFsEvent(t.Context(), fsnotify.Event{Name: filepath.Join(root, "new"), Op: fsnotify.Create},
@@ -189,7 +189,7 @@ func TestHandleCreate_DanglingLinkAtASyncedPathIsRescanned(t *testing.T) {
 	require.NoError(t, os.Symlink(filepath.Join(root, "nowhere"), filepath.Join(root, "a.txt")))
 	scans := 0
 	obs, _ := admissionObserver(t, &LocalObserverInputs{
-		Baseline: syncfixture.BaselineWith(&syncdomain.BaselineEntry{
+		Synced: syncfixture.SyncedStateWith(&syncdomain.SyncedEntry{
 			Path: "a.txt", ItemType: syncdomain.ItemTypeFile, LocalHash: "h",
 		}),
 		Hooks: Hooks{AfterSafetyScan: func() { scans++ }},

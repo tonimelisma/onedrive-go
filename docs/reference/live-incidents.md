@@ -27,6 +27,9 @@ one (checked 2026-10-25 against `git log -S` and the current `e2e/` tree).
 "No direct replacement" means the incident's regression coverage now rests on
 the product fix and the broader tests named, not on a dedicated test.
 
+What the entries call the baseline is the synced state: what both sides last
+agreed on, today the `synced` view of the store.
+
 | Historical name | Removed in | Current coverage |
 | --- | --- | --- |
 | `TestE2E_FileOps_Whoami`, `_LsRoot`, `_LsFolder`, `_Mkdir`, `_Put`, `_Stat`, `_Get`, `_RmFile`, `_RmSubfolder`, `_RmPermanent`, `_Status` | #487 (`bc9913f8`), fast-lane smoke reset | `TestE2E_FileOpsSmokeCRUD` (fast lane) and `TestE2E_FileOps_RoundTrip` subtests (full suite) |

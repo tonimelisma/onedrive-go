@@ -52,7 +52,7 @@ func engineKeptSeeds() []keptSeeds {
 		},
 		{
 			// 350007 lost the store's record of a swap it had written here,
-			// and the baseline then named the two items the other way round
+			// and the synced state then named the two items the other way round
 			// (TestRunOnce_ASwapAlreadyWrittenHereIsRecorded). In 360159 a
 			// lost record left OneDrive's edit written here, and it was
 			// downloaded over the user's hard link of the old file

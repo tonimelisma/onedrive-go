@@ -68,7 +68,7 @@ func TestEngine_ANewSharedFolderNeverTakesAFolderInUse(t *testing.T) {
 			assert.Equal(t, tt.wantState, root.State)
 			taken := tt.wantState == syncshortcut.ShortcutRootStateActive
 			assert.Equal(t, taken, root.LocalRootIdentity != nil, "the folder is taken for the shared one")
-			work, err := eng.baseline.ShortcutChildWorkSnapshot(t.Context(), syncfixture.ShortcutNamespaceTestID, syncRoot, eng.contentFilter)
+			work, err := eng.store.ShortcutChildWorkSnapshot(t.Context(), syncfixture.ShortcutNamespaceTestID, syncRoot, eng.contentFilter)
 			require.NoError(t, err)
 			assert.Equal(t, taken, len(work.RunCommands) > 0, "the shared folder syncs")
 			if tt.file != "" {
@@ -85,7 +85,7 @@ func ownSyncedFolder(t *testing.T, eng *testEngine, name, synced, online string)
 
 	identity, err := eng.syncTree.IdentityNoFollow(name)
 	require.NoError(t, err)
-	seedBaseline(t, eng.baseline, t.Context(), []seededItem{{
+	seedSyncedState(t, eng.store, t.Context(), []seededItem{{
 		Path:             synced,
 		ItemID:           ownFolderItemID,
 		ItemType:         syncdomain.ItemTypeFolder,
@@ -100,7 +100,7 @@ func ownSyncedFolder(t *testing.T, eng *testEngine, name, synced, online string)
 	if online == "" {
 		item.Path, item.IsDeleted = synced, true
 	}
-	require.NoError(t, eng.baseline.CommitObservation(t.Context(), []syncdomain.ObservedItem{item}, "", eng.driveID))
+	require.NoError(t, eng.store.CommitObservation(t.Context(), []syncdomain.ObservedItem{item}, "", eng.driveID))
 }
 
 // bindSyncFolder records the sync folder as scanned, as every sync does.
@@ -109,7 +109,7 @@ func bindSyncFolder(t *testing.T, eng *testEngine) {
 
 	identity, err := eng.syncTree.RootIdentity()
 	require.NoError(t, err)
-	_, err = eng.baseline.CommitLocalSnapshot(t.Context(), &syncstore.LocalSnapshotCommit{Bind: &identity})
+	_, err = eng.store.CommitLocalSnapshot(t.Context(), &syncstore.LocalSnapshotCommit{Bind: &identity})
 	require.NoError(t, err)
 }
 
@@ -117,7 +117,7 @@ func bindSyncFolder(t *testing.T, eng *testEngine) {
 func addSharedFolder(t *testing.T, eng *testEngine, name string) {
 	t.Helper()
 
-	require.NoError(t, eng.baseline.ReplaceShortcutRootsForTest(t.Context(), []syncshortcut.ShortcutRootRecord{{
+	require.NoError(t, eng.store.ReplaceShortcutRootsForTest(t.Context(), []syncshortcut.ShortcutRootRecord{{
 		NamespaceID:       syncfixture.ShortcutNamespaceTestID,
 		BindingItemID:     "binding-1",
 		RelativeLocalPath: name,

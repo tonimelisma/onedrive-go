@@ -123,7 +123,7 @@ func TestExecutor_CreateRemoteFolder_ListingFailureAfterAConflictIsClassifiedByI
 				},
 			}
 			cfg, _ := newTestExecutorConfig(t, items, &syncfixture.ExecutorMockDownloader{}, &syncfixture.ExecutorMockUploader{})
-			e := syncexec.NewExecution(cfg, syncfixture.EmptyBaseline())
+			e := syncexec.NewExecution(cfg, syncfixture.EmptySyncedState())
 			driveID := driveid.New(synctest.TestDriveID)
 
 			o := e.ExecuteFolderCreate(t.Context(), &syncdomain.Action{

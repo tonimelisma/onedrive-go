@@ -47,8 +47,8 @@ func TestRunOnce_AFolderBothSidesReplacedWithTheSameFileConverges(t *testing.T) 
 // OneDrive replaces a synced folder with a file; the sync deletes the local
 // folder and downloads the file, and the process stops right after the
 // download's rename. After a plain crash the restart keeps the local deletes'
-// outcomes, so no baseline row is left at the path. When the WAL is lost too,
-// the restart opens the baseline of before the round: the folder, where both
+// outcomes, so no synced row is left at the path. When the WAL is lost too,
+// the restart opens the synced state of before the round: the folder, where both
 // sides now hold the same file. Either way the first pass after the restart
 // records the file and the second plans nothing.
 //
@@ -91,7 +91,7 @@ func crashAfterTheReplacingDownload(t *testing.T, lostWAL bool) *syncHarness {
 	runScenarioPass(t, h.eng)
 	// The synced folder reaches the main database file; the round's commits
 	// stay in the WAL, which the lost-WAL variant then loses.
-	_, err := syncstoretest.RawDB(t, h.eng.baseline).ExecContext(t.Context(), `PRAGMA wal_checkpoint(TRUNCATE)`)
+	_, err := syncstoretest.RawDB(t, h.eng.store).ExecContext(t.Context(), `PRAGMA wal_checkpoint(TRUNCATE)`)
 	require.NoError(t, err)
 
 	remote.deleteAt(t, replacedFolderPath)
@@ -115,7 +115,7 @@ func crashAfterTheReplacingDownload(t *testing.T, lostWAL bool) *syncHarness {
 // assertPublishesTheReplacingFileInOnePass runs two passes: the first
 // transfers nothing and publishes the replacing file, as a file with
 // OneDrive's item ID and hash and without the folder's subtree, in the cached
-// baseline and in its stored row; the second plans nothing.
+// synced state and in its stored row; the second plans nothing.
 func assertPublishesTheReplacingFileInOnePass(t *testing.T, eng *testEngine, remote *moveScenarioRemote) {
 	t.Helper()
 
@@ -125,21 +125,21 @@ func assertPublishesTheReplacingFileInOnePass(t *testing.T, eng *testEngine, rem
 
 	item, ok := remote.itemAt(replacedFolderPath)
 	require.True(t, ok, "OneDrive holds the replacing file")
-	bl, err := eng.baseline.Load(t.Context())
+	bl, err := eng.store.Load(t.Context())
 	require.NoError(t, err)
 	entry, ok := bl.GetByPath(replacedFolderPath)
-	require.True(t, ok, "the replacing file has a baseline row")
-	assert.Equal(t, syncdomain.ItemTypeFile, entry.ItemType, "the baseline records the file, not the folder it replaced")
+	require.True(t, ok, "the replacing file has a synced row")
+	assert.Equal(t, syncdomain.ItemTypeFile, entry.ItemType, "the synced state records the file, not the folder it replaced")
 	assert.Equal(t, item.ID, entry.ItemID)
 	_, childKept := bl.GetByPath(path.Join(replacedFolderPath, replacedFolderChildName))
-	assert.False(t, childKept, "the folder's subtree left the baseline")
+	assert.False(t, childKept, "the folder's subtree left the synced state")
 
 	var stored struct {
 		itemType   syncdomain.ItemType
 		remoteHash string
 	}
-	require.NoError(t, syncstoretest.RawDB(t, eng.baseline).QueryRowContext(t.Context(),
-		`SELECT item_type, COALESCE(remote_hash, '') FROM baseline WHERE path = ?`, replacedFolderPath).Scan(
+	require.NoError(t, syncstoretest.RawDB(t, eng.store).QueryRowContext(t.Context(),
+		`SELECT item_type, COALESCE(remote_hash, '') FROM synced WHERE path = ?`, replacedFolderPath).Scan(
 		&stored.itemType, &stored.remoteHash))
 	assert.Equal(t, syncdomain.ItemTypeFile, stored.itemType, "the stored row records the file")
 	assert.Equal(t, item.QuickXorHash, stored.remoteHash, "the stored row holds the file's hash")

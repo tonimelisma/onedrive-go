@@ -321,7 +321,7 @@ func (c *Client) UpdateFileSystemInfo(
 // 201 carrying {"error":...}, or an item without an id. The content may well
 // have landed, so callers look the item up instead of failing the upload or
 // recording an item without identity: such an item was written to the
-// baseline with an empty primary key, and a second one rewrote the first
+// synced state with an empty primary key, and a second one rewrote the first
 // row's path.
 var ErrUploadCompletedWithoutItem = errors.New("graph: upload completed without returning the item")
 

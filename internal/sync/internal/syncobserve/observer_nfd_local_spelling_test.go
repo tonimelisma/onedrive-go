@@ -52,8 +52,8 @@ func TestRewatchUnwatchedDirectories_WatchesTheNFDNamedFolder(t *testing.T) {
 	require.NoError(t, os.Mkdir(onDisk, 0o700))
 	watcher := newAddErrWatcher(nil, nil)
 	obs := NewLocalObserver(&LocalObserverInputs{
-		Baseline: syncfixture.EmptyBaseline(),
-		Logger:   synctest.TestLogger(t),
+		Synced: syncfixture.EmptySyncedState(),
+		Logger: synctest.TestLogger(t),
 	})
 	obs.activeWatcher = watcher
 

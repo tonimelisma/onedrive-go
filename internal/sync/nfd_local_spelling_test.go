@@ -307,7 +307,7 @@ func TestExecuteRemoteDelete_NFDNamedLocalFileBackIsSuperseded(t *testing.T) {
 		Type: syncdomain.ActionRemoteDelete, Path: stored, ItemID: "item-a", DriveID: driveID,
 		Remote: &syncdomain.RemoteState{DriveID: driveID, ItemID: "item-a", ItemType: syncdomain.ItemTypeFile, ETag: "etag-a", Hash: "hash-a"},
 	}
-	outcome := syncexec.NewExecution(cfg, syncfixture.EmptyBaseline()).ExecuteRemoteDelete(t.Context(), action)
+	outcome := syncexec.NewExecution(cfg, syncfixture.EmptySyncedState()).ExecuteRemoteDelete(t.Context(), action)
 
 	syncfixture.RequireOutcomeFailure(t, &outcome)
 	require.ErrorIs(t, outcome.Error, syncdomain.ErrActionPreconditionChanged)
@@ -338,7 +338,7 @@ func TestRunOnce_UnicodeFormTwinOfSyncedFileUploadsNothing(t *testing.T) {
 	}
 	assert.Equal(t, map[string]string{syncfixture.TwinSyncedName: syncfixture.TwinSyncedContent}, remote.tree())
 
-	issues, err := h.eng.baseline.ListObservationIssues(t.Context())
+	issues, err := h.eng.store.ListObservationIssues(t.Context())
 	require.NoError(t, err)
 	require.Len(t, issues, 1)
 	assert.Equal(t, syncfixture.TwinSyncedName, issues[0].Path)
@@ -348,7 +348,7 @@ func TestRunOnce_UnicodeFormTwinOfSyncedFileUploadsNothing(t *testing.T) {
 	syncfixture.WriteLocalFile(t, h.syncRoot, syncfixture.TwinSyncedName, "edited after the twin went\n")
 	assert.Equal(t, 1, runScenarioPass(t, h.eng).Uploads)
 	assert.Equal(t, map[string]string{syncfixture.TwinSyncedName: "edited after the twin went\n"}, remote.tree())
-	issues, err = h.eng.baseline.ListObservationIssues(t.Context())
+	issues, err = h.eng.store.ListObservationIssues(t.Context())
 	require.NoError(t, err)
 	assert.Empty(t, issues)
 }
@@ -375,10 +375,10 @@ func syncedFileWithRemovedTwin(t *testing.T) *syncHarness {
 func handleTwinDelete(t *testing.T, h *syncHarness) []syncobserve.LocalObservation {
 	t.Helper()
 
-	bl, err := h.eng.baseline.Load(t.Context())
+	bl, err := h.eng.store.Load(t.Context())
 	require.NoError(t, err)
 	batches := make(chan syncobserve.LocalObservation, 1)
-	obs := syncobserve.NewLocalObserver(&syncobserve.LocalObserverInputs{Baseline: bl, Logger: h.eng.logger, Batches: batches})
+	obs := syncobserve.NewLocalObserver(&syncobserve.LocalObserverInputs{Synced: bl, Logger: h.eng.logger, Batches: batches})
 	obs.PendingTimers = make(map[string]syncdomain.SyncTimer)
 	obs.HashRequests = make(chan syncobserve.HashRequest, syncobserve.HashRequestBufSize)
 
@@ -404,7 +404,7 @@ func TestHandleDelete_UnicodeFormTwinKeepsTheSyncedFilesRow(t *testing.T) {
 	h := syncedFileWithRemovedTwin(t)
 
 	assert.Empty(t, handleTwinDelete(t, h), "the stored path still names the synced file")
-	_, found, err := h.eng.baseline.GetLocalStateByPath(t.Context(), syncfixture.TwinSyncedName)
+	_, found, err := h.eng.store.GetLocalStateByPath(t.Context(), syncfixture.TwinSyncedName)
 	require.NoError(t, err)
 	assert.True(t, found)
 }
@@ -432,7 +432,7 @@ func TestRunOnce_UnicodeFormFolderTwinOfSyncedFolderUploadsNothing(t *testing.T)
 	}
 	assert.Equal(t, before, remote.tree())
 
-	issues, err := h.eng.baseline.ListObservationIssues(t.Context())
+	issues, err := h.eng.store.ListObservationIssues(t.Context())
 	require.NoError(t, err)
 	require.Len(t, issues, 1)
 	assert.Equal(t, syncdomain.IssueCaseCollision, issues[0].IssueType)
@@ -457,7 +457,7 @@ func TestRunOnce_UnicodeFormFolderTwinOfSyncedFileFailsNothing(t *testing.T) {
 	}
 	assert.Equal(t, map[string]string{syncfixture.TwinSyncedName: syncfixture.TwinSyncedContent}, remote.tree())
 
-	issues, err := h.eng.baseline.ListObservationIssues(t.Context())
+	issues, err := h.eng.store.ListObservationIssues(t.Context())
 	require.NoError(t, err)
 	require.Len(t, issues, 1)
 	assert.Equal(t, syncdomain.IssueCaseCollision, issues[0].IssueType)

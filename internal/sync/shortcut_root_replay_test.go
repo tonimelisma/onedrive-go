@@ -40,7 +40,7 @@ func TestEngine_ARenameReportedAgainAfterACrashIsNotUndoneOnOneDrive(t *testing.
 func sharedFolderRecord(t *testing.T, eng *testEngine, binding string) syncshortcut.ShortcutRootRecord {
 	t.Helper()
 
-	roots, err := eng.baseline.ListShortcutRoots(t.Context())
+	roots, err := eng.store.ListShortcutRoots(t.Context())
 	require.NoError(t, err)
 	for i := range roots {
 		if roots[i].BindingItemID == binding {

@@ -6,7 +6,7 @@ Key design patterns observed across file sync tools. For tool-specific documenta
 
 - **Path-based identity** (rclone bisync, rsync): Simple but breaks on rename/move — detected as delete + create. No move optimization possible.
 - **ID-based identity** (Syncthing, Dropbox, this project): Stable across renames. Requires persistent ID-to-path mapping. OneDrive's delta API returns item IDs, making this the natural choice.
-- **Three-way merge** (Syncthing, this project): Baseline (last known synced state) + local state + remote state. The baseline enables distinguishing "both sides changed" from "one side changed." Without a baseline, all differences are ambiguous.
+- **Three-way merge** (Syncthing, this project): Synced state (last known synced state) + local state + remote state. The synced state enables distinguishing "both sides changed" from "one side changed." Without a synced state, all differences are ambiguous.
 
 ## IPC Patterns for Daemon Control
 
@@ -27,6 +27,6 @@ Key design patterns observed across file sync tools. For tool-specific documenta
 
 ## Lessons from Competitor Limitations
 
-- rclone bisync has no persistent state across runs in its default mode — crashes can cause data loss. Persistent state (baseline) is essential.
+- rclone bisync has no persistent state across runs in its default mode — crashes can cause data loss. Persistent state (the synced state) is essential.
 - rsync has no delete propagation by default. Explicit `--delete` flag prevents accidental mass deletion. Big-delete threshold is a critical safety feature.
 - abraunegg/onedrive's D-language curl dependency caused an entire class of platform-specific HTTP bugs. Using Go's `net/http` eliminates this.

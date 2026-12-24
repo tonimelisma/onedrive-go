@@ -23,7 +23,7 @@ import (
 // plan retired by the next safety scan, and so on: nothing was ever
 // dispatched while `status` said "Up to date". The safety scan had changed no
 // local_state row; its snapshot batch carried `dirty` because the scan's
-// events are counted against the baseline, which includes every change the
+// events are counted against the synced state, which includes every change the
 // plan already covered.
 //
 // Validates: R-2.8.21
@@ -46,7 +46,7 @@ func TestWatchRuntime_SafetyScanWithoutNewTruthKeepsAdmittedPlan(t *testing.T) {
 
 	synced := "rescan keeps the synced content"
 	syncedHash := syncfixture.HashContentQuickXor(t, synced)
-	seedBaseline(t, eng.baseline, ctx, []seededItem{{
+	seedSyncedState(t, eng.store, ctx, []seededItem{{
 		Path:            "edited.txt",
 		ItemID:          "item-edited",
 		ItemType:        syncdomain.ItemTypeFile,
@@ -60,7 +60,7 @@ func TestWatchRuntime_SafetyScanWithoutNewTruthKeepsAdmittedPlan(t *testing.T) {
 	// The local edit the plan is for.
 	syncfixture.WriteLocalFile(t, syncRoot, "edited.txt", "hello, edited")
 
-	bl, err := eng.baseline.Load(ctx)
+	bl, err := eng.store.Load(ctx)
 	require.NoError(t, err)
 
 	setupWatchEngine(t, eng)
@@ -76,11 +76,11 @@ func TestWatchRuntime_SafetyScanWithoutNewTruthKeepsAdmittedPlan(t *testing.T) {
 	require.Nil(t, rt.resources.dirtyBuf.FlushImmediate(), "installing the plan leaves no dirty signal behind")
 
 	// The observer's safety scan of the unchanged tree, exactly as watch
-	// mode produces it: a full scan against the baseline, handed over as a
+	// mode produces it: a full scan against the synced state, handed over as a
 	// full snapshot batch.
 	batches := make(chan syncobserve.LocalObservation, 1)
 	obs := syncobserve.NewLocalObserver(&syncobserve.LocalObserverInputs{
-		Baseline:         bl,
+		Synced:           bl,
 		Logger:           eng.logger,
 		ContentFilter:    eng.contentFilter,
 		ObservationRules: eng.localRules,
@@ -89,7 +89,7 @@ func TestWatchRuntime_SafetyScanWithoutNewTruthKeepsAdmittedPlan(t *testing.T) {
 	})
 	result, err := obs.FullScan(ctx, eng.syncTree)
 	require.NoError(t, err)
-	require.NotEmpty(t, result.Changed, "against the baseline the edit is still an event")
+	require.NotEmpty(t, result.Changed, "against the synced state the edit is still an event")
 
 	obs.TrySendFullLocalSnapshot(ctx, result)
 	snapshot := synctest.ReceiveWithin(t, batches, "safety scan snapshot")
@@ -164,7 +164,7 @@ func TestWatchRuntime_ASnapshotWhoseLastFindingClearedMarksDirty(t *testing.T) {
 	rt.resources.dirtyBuf = syncobserve.NewDirtyBufferForTest(eng.logger)
 	batches := make(chan syncobserve.LocalObservation, 1)
 	obs := syncobserve.NewLocalObserver(&syncobserve.LocalObserverInputs{
-		Baseline:     syncdomain.NewBaselineSnapshot(nil),
+		Synced:       syncdomain.NewSyncedSnapshot(nil),
 		Logger:       eng.logger,
 		CheckWorkers: 1,
 		Batches:      batches,
@@ -175,14 +175,14 @@ func TestWatchRuntime_ASnapshotWhoseLastFindingClearedMarksDirty(t *testing.T) {
 
 	require.True(t, obs.RunSafetyScanForTest(t.Context(), tree))
 	applySnapshot(t, rt, forwardedSnapshot(t, batches))
-	require.Equal(t, []string{leftoverName}, interruptedRemovalStatusPaths(t, eng.baseline))
+	require.Equal(t, []string{leftoverName}, interruptedRemovalStatusPaths(t, eng.store))
 	rt.resources.dirtyBuf.FlushImmediate()
 
 	require.NoError(t, os.Remove(leftover))
 	require.True(t, obs.RunSafetyScanForTest(t.Context(), tree))
 	applySnapshot(t, rt, forwardedSnapshot(t, batches))
 
-	assert.Empty(t, interruptedRemovalStatusPaths(t, eng.baseline))
+	assert.Empty(t, interruptedRemovalStatusPaths(t, eng.store))
 	assert.NotNil(t, rt.resources.dirtyBuf.FlushImmediate(), "the cleared finding replans")
 }
 
@@ -203,7 +203,7 @@ func TestWatchRuntime_FallbackScanRecordsAndClearsFindings(t *testing.T) {
 	ctx := t.Context()
 	batches := make(chan syncobserve.LocalObservation, 1)
 	obs := syncobserve.NewLocalObserver(&syncobserve.LocalObserverInputs{
-		Baseline:     syncdomain.NewBaselineSnapshot(nil),
+		Synced:       syncdomain.NewSyncedSnapshot(nil),
 		Logger:       eng.logger,
 		CheckWorkers: 1,
 		Batches:      batches,
@@ -215,12 +215,12 @@ func TestWatchRuntime_FallbackScanRecordsAndClearsFindings(t *testing.T) {
 
 	require.True(t, rt.runFallbackScan(ctx, obs, tree, &scanFailing))
 	applySnapshot(t, rt, forwardedSnapshot(t, batches))
-	assert.Equal(t, []string{leftoverName}, interruptedRemovalStatusPaths(t, eng.baseline))
+	assert.Equal(t, []string{leftoverName}, interruptedRemovalStatusPaths(t, eng.store))
 
 	require.NoError(t, os.Remove(leftover))
 	require.True(t, rt.runFallbackScan(ctx, obs, tree, &scanFailing))
 	applySnapshot(t, rt, forwardedSnapshot(t, batches))
-	assert.Empty(t, interruptedRemovalStatusPaths(t, eng.baseline), "the scan that no longer finds it clears it")
+	assert.Empty(t, interruptedRemovalStatusPaths(t, eng.store), "the scan that no longer finds it clears it")
 }
 
 // Validates: R-2.8.8, R-2.8.22
@@ -255,19 +255,19 @@ func assertLocalSnapshotStored(t *testing.T, eng *testEngine, rows, findings, mo
 	t.Helper()
 
 	ctx := t.Context()
-	stored, err := eng.baseline.ListLocalState(ctx)
+	stored, err := eng.store.ListLocalState(ctx)
 	require.NoError(t, err)
 	storedRows := make([]string, 0, len(stored))
 	for i := range stored {
 		storedRows = append(storedRows, stored[i].Path)
 	}
-	issues, err := eng.baseline.ListObservationIssues(ctx)
+	issues, err := eng.store.ListObservationIssues(ctx)
 	require.NoError(t, err)
 	storedFindings := make([]string, 0, len(issues))
 	for i := range issues {
 		storedFindings = append(storedFindings, issues[i].Path)
 	}
-	storedMounts, err := eng.baseline.ListMountBoundaries(ctx)
+	storedMounts, err := eng.store.ListMountBoundaries(ctx)
 	require.NoError(t, err)
 
 	assert.ElementsMatch(t, rows, storedRows, "rows")
@@ -285,7 +285,7 @@ func TestWatchRuntime_ASnapshotRefreshesTheObserversMountFlags(t *testing.T) {
 	setupWatchEngine(t, eng)
 	rt := testWatchRuntime(t, eng)
 	obs := syncobserve.NewLocalObserver(&syncobserve.LocalObserverInputs{
-		Baseline:           syncdomain.NewBaselineSnapshot(nil),
+		Synced:             syncdomain.NewSyncedSnapshot(nil),
 		Logger:             eng.logger,
 		CheckWorkers:       1,
 		MountBoundaryFlags: nil,

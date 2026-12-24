@@ -258,11 +258,11 @@ func TestSteps_ADecisionReadsTheStoreNotTheRunsCache(t *testing.T) {
 
 	eng, _ := newTestEngine(t, &syncfixture.EngineMockClient{GetItemFn: itemsAreGone})
 	flow := testEngineFlow(t, eng)
-	_, err := eng.baseline.Load(t.Context())
+	_, err := eng.store.Load(t.Context())
 	require.NoError(t, err)
-	syncstoretest.SeedSynced(t, eng.baseline, syncstoretest.SyncedFolder("fm2", "item-fm2"))
+	syncstoretest.SeedSynced(t, eng.store, syncstoretest.SyncedFolder("fm2", "item-fm2"))
 
-	look, err := flow.readItemLook(t.Context(), eng.baseline)
+	look, err := flow.readItemLook(t.Context(), eng.store)
 	require.NoError(t, err)
 
 	require.Len(t, look.known.Items, 1)
@@ -282,7 +282,7 @@ func TestSteps_ADecisionThatCannotBeMadeEndsTheRun(t *testing.T) {
 	remote.addFile(t, "item-b", "root", "b.txt", "b\n")
 	h := newSyncHarness(t, remote)
 	runScenarioPass(t, h.eng)
-	_, err := syncstoretest.RawDB(t, h.eng.baseline).ExecContext(t.Context(),
+	_, err := syncstoretest.RawDB(t, h.eng.store).ExecContext(t.Context(),
 		`UPDATE items SET agreed_parent = 999, l_parent = 999, r_parent = 999 WHERE agreed_name = 'a.txt'`)
 	require.NoError(t, err)
 	syncfixture.WriteLocalFile(t, h.syncRoot, "new.txt", "new here\n")
@@ -293,7 +293,7 @@ func TestSteps_ADecisionThatCannotBeMadeEndsTheRun(t *testing.T) {
 	require.ErrorIs(t, err, syncdecide.ErrPart)
 
 	setupWatchEngine(t, h.eng)
-	bl, err := h.eng.baseline.Load(t.Context())
+	bl, err := h.eng.store.Load(t.Context())
 	require.NoError(t, err)
 	rt := testWatchRuntime(t, h.eng)
 	applied, err := rt.runSteadyStateReplan(t.Context(), &watchPipeline{bl: bl, mode: syncdomain.SyncBidirectional})

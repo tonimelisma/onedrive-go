@@ -308,7 +308,7 @@ func newTestWatchState(t *testing.T, eng *testEngine) {
 func seedBlockScopeRowForTest(t *testing.T, eng *testEngine, key syncdomain.ScopeKey) {
 	t.Helper()
 
-	require.NoError(t, eng.baseline.UpsertBlockScope(t.Context(), &syncdomain.BlockScope{
+	require.NoError(t, eng.store.UpsertBlockScope(t.Context(), &syncdomain.BlockScope{
 		Key:           key,
 		TrialInterval: time.Minute,
 		NextTrialAt:   eng.nowFunc().Add(time.Minute),
@@ -339,7 +339,7 @@ func setTestBlockScope(t *testing.T, eng *testEngine, block *syncdomain.BlockSco
 	if block.NextTrialAt.IsZero() {
 		block.NextTrialAt = eng.nowFunc().Add(block.TrialInterval)
 	}
-	require.NoError(t, eng.baseline.UpsertBlockScope(context.Background(), block))
+	require.NoError(t, eng.store.UpsertBlockScope(context.Background(), block))
 	if eng.runtime != nil {
 		active := syncdomain.ActiveScopeFromBlockScopeRow(block)
 		eng.runtime.sched.PutScope(&active)
@@ -433,7 +433,7 @@ func installManualClockForTestEngine(eng *testEngine, clock *syncfixture.ManualC
 	}
 }
 
-func runFullRemoteRefreshAsyncForTest(t *testing.T, eng *testEngine, ctx context.Context, bl syncdomain.BaselineView) {
+func runFullRemoteRefreshAsyncForTest(t *testing.T, eng *testEngine, ctx context.Context, bl syncdomain.SyncedState) {
 	t.Helper()
 	testWatchRuntime(t, eng).runFullRemoteRefreshAsync(ctx, bl)
 }
@@ -445,7 +445,7 @@ func isTestBlockScopeed(eng *testEngine, key syncdomain.ScopeKey) bool {
 		}
 	}
 
-	blocks, err := eng.baseline.ListBlockScopes(context.Background())
+	blocks, err := eng.store.ListBlockScopes(context.Background())
 	if err != nil {
 		panic(fmt.Sprintf("ListBlockScopes: %v", err))
 	}
@@ -468,7 +468,7 @@ func getTestBlockScope(eng *testEngine, key syncdomain.ScopeKey) (syncdomain.Blo
 		}
 	}
 
-	blocks, err := eng.baseline.ListBlockScopes(context.Background())
+	blocks, err := eng.store.ListBlockScopes(context.Background())
 	if err != nil {
 		panic(fmt.Sprintf("ListBlockScopes: %v", err))
 	}
@@ -480,7 +480,7 @@ func getTestBlockScope(eng *testEngine, key syncdomain.ScopeKey) (syncdomain.Blo
 	return syncdomain.BlockScope{}, false
 }
 
-// seededItem is an item both sides hold, for seedBaseline.
+// seededItem is an item both sides hold, for seedSyncedState.
 type seededItem struct {
 	Path, ItemID, ETag    string
 	ItemType              syncdomain.ItemType
@@ -495,9 +495,9 @@ type seededItem struct {
 	LocalHasIdentity           bool
 }
 
-// seedBaseline records items as synced (syncstoretest.SeedSynced), with an
+// seedSyncedState records items as synced (syncstoretest.SeedSynced), with an
 // optional delta token.
-func seedBaseline(t *testing.T, mgr *syncstore.SyncStore, ctx context.Context, items []seededItem, deltaToken string) {
+func seedSyncedState(t *testing.T, mgr *syncstore.SyncStore, ctx context.Context, items []seededItem, deltaToken string) {
 	t.Helper()
 
 	for i := range items {

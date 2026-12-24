@@ -318,12 +318,12 @@ func TestRunOnce_TimeoutsAgainstOneSilentServiceOpenOneOutageScope(t *testing.T)
 	require.NoError(t, err)
 	assert.Equal(t, int64(syncsched.ServiceWindowThreshold), requests.Load(), "errors: %v", report.Errors)
 
-	scopes, err := eng.baseline.ListBlockScopes(t.Context())
+	scopes, err := eng.store.ListBlockScopes(t.Context())
 	require.NoError(t, err)
 	require.Len(t, scopes, 1, "the timeouts crossed the service window")
 	assert.Equal(t, syncdomain.SKService(), scopes[0].Key)
 
-	rows, err := eng.baseline.ListRetryWork(t.Context())
+	rows, err := eng.store.ListRetryWork(t.Context())
 	require.NoError(t, err)
 	require.Len(t, rows, syncsched.ServiceWindowThreshold)
 	blocked := 0
@@ -349,10 +349,10 @@ func TestRunOnce_OneTimedOutRequestOpensNoOutageScope(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, int64(1), requests.Load())
 
-	scopes, err := eng.baseline.ListBlockScopes(t.Context())
+	scopes, err := eng.store.ListBlockScopes(t.Context())
 	require.NoError(t, err)
 	assert.Empty(t, scopes, "one timeout is below the service window")
-	rows, err := eng.baseline.ListRetryWork(t.Context())
+	rows, err := eng.store.ListRetryWork(t.Context())
 	require.NoError(t, err)
 	require.Len(t, rows, 1)
 	assert.False(t, rows[0].Blocked, "there is no scope to block under")
@@ -374,7 +374,7 @@ func TestRunOnce_AnOutageOfTimeoutsIsOneConditionNotOnePerFile(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, 1, strings.Count(logs.String(), "OneDrive is temporarily unavailable"), "the scope starts once")
 
-	snapshot, err := eng.baseline.ReadDriveStatusSnapshot(t.Context())
+	snapshot, err := eng.store.ReadDriveStatusSnapshot(t.Context())
 	require.NoError(t, err)
 	groups := syncstore.ProjectStoredConditionGroups(&snapshot.DriveConditions)
 	require.Len(t, groups, 1, "the issues name the outage once: %+v", groups)
@@ -400,7 +400,7 @@ func TestEngineFlow_ProcessTrialDecision_ATimedOutTrialKeepsTheOutageScope(t *te
 	rt := testWatchRuntime(t, eng)
 	flow := testEngineFlow(t, eng)
 	setTestBlockScope(t, eng, &syncdomain.BlockScope{Key: syncdomain.SKService(), NextTrialAt: eng.nowFunc()})
-	require.NoError(t, eng.baseline.UpsertRetryWorkForTest(t.Context(), &syncdomain.RetryWorkRow{
+	require.NoError(t, eng.store.UpsertRetryWorkForTest(t.Context(), &syncdomain.RetryWorkRow{
 		Item:         syncfixture.ItemAt("dir"),
 		Path:         "dir",
 		ActionType:   syncdomain.ActionFolderCreate,
@@ -429,7 +429,7 @@ func TestEngineFlow_ProcessTrialDecision_ATimedOutTrialKeepsTheOutageScope(t *te
 	scope, active := rt.sched.Scope(syncdomain.SKService())
 	require.True(t, active, "the outage goes on")
 	assert.Equal(t, eng.nowFunc().Add(time.Minute), scope.NextTrialAt, "the next trial is a trial interval away")
-	rows := listRetryWorkForTest(t, eng.baseline, t.Context())
+	rows := listRetryWorkForTest(t, eng.store, t.Context())
 	require.Len(t, rows, 1)
 	assert.Equal(t, syncdomain.SKService(), rows[0].ScopeKey)
 	assert.True(t, rows[0].Blocked, "the trial's work waits for the next trial")
@@ -646,7 +646,7 @@ func TestUploadNewFile_ARecordThatOutlastsItsBoundIsAStoreFailure(t *testing.T) 
 		in.Transfers = driveops.NewTransferManager(&syncfixture.WorkerMockDownloader{}, ul, nil, synctest.TestLogger(t))
 	})
 	cfg.KeepNotesForTest(unansweringRecordStore{Notes: syncfixture.NewMemoryExecutorRecords(time.Now), bound: workerTestCommitBound})
-	e := syncexec.NewExecution(cfg, syncfixture.EmptyBaseline())
+	e := syncexec.NewExecution(cfg, syncfixture.EmptySyncedState())
 	local := syncfixture.WriteExecTestFile(t, syncRoot, "doc.txt", "my words\n")
 
 	_, uploadErr := e.UploadNewFileForTest(t.Context(), &syncdomain.Action{Type: syncdomain.ActionUpload, Item: syncfixture.ItemAt("doc.txt"), Path: "doc.txt"},
@@ -683,7 +683,7 @@ func TestEngineFlow_ACommitThatOutlastsItsBoundWhileStoppingIsSaid(t *testing.T)
 	flow := testEngineFlow(t, eng)
 	require.NoError(t, flow.processShutdownCompletion(stoppedContext(t), &wedged, nil))
 	require.NoError(t, flow.endStopDrain())
-	assert.Equal(t, []string{wedged.Path}, retryWorkPaths(t, eng.baseline), "the stop records the failure")
+	assert.Equal(t, []string{wedged.Path}, retryWorkPaths(t, eng.store), "the stop records the failure")
 	assert.Zero(t, syncfixture.CountLevel(logs.String(), "WARN"), "nothing is lost: %s", logs.String())
 
 	logger, logs = syncfixture.NewCapturedLogger()
@@ -692,11 +692,11 @@ func TestEngineFlow_ACommitThatOutlastsItsBoundWhileStoppingIsSaid(t *testing.T)
 	flow.hooks.stopBound = workerTestCommitBound
 	stopped := stoppedContext(t)
 	flow.beginStopDrain()
-	release := holdStoreConnection(t, eng.baseline)
+	release := holdStoreConnection(t, eng.store)
 	require.NoError(t, flow.processShutdownCompletion(stopped, &wedged, nil))
 	release()
 	require.ErrorIs(t, flow.endStopDrain(), syncdomain.ErrStoreAccessTimedOut, "the stop ends with the store failure")
-	assert.Empty(t, retryWorkPaths(t, eng.baseline))
+	assert.Empty(t, retryWorkPaths(t, eng.store))
 	assert.Equal(t, 1, syncfixture.CountLevel(logs.String(), "WARN"), "the lost record is said once: %s", logs.String())
 	assert.Contains(t, logs.String(), "The stop's time ran out before 1 result was recorded")
 }

@@ -61,7 +61,7 @@ func TestEngine_SharedFoldersRenamedOntoEachOthersNamesKeepTheirOwnFolders(t *te
 				require.NoError(t, err)
 			}
 
-			roots, err := eng.baseline.ListShortcutRoots(t.Context())
+			roots, err := eng.store.ListShortcutRoots(t.Context())
 			require.NoError(t, err)
 			for i := range roots {
 				assert.Equal(t, syncshortcut.ShortcutRootStateActive, roots[i].State, roots[i].BindingItemID)
@@ -96,14 +96,14 @@ func TestEngine_ASwapOfSharedFoldersInterruptedAnywhereIsFinishedNextTime(t *tes
 			eng, syncRoot := newTestEngine(t, &syncfixture.EngineMockClient{})
 			own := bindTwoSharedFolders(t, eng, syncRoot)
 			renameSharedFoldersOnline(t, eng, [2]string{"a", "Beta"}, [2]string{"b", "Alpha"})
-			roots, err := eng.baseline.ListShortcutRoots(t.Context())
+			roots, err := eng.store.ListShortcutRoots(t.Context())
 			require.NoError(t, err)
 			for i := range roots {
 				if roots[i].BindingItemID == "a" {
 					roots[i].ProtectedPaths = append(roots[i].ProtectedPaths, aside)
 				}
 			}
-			require.NoError(t, eng.baseline.ReplaceShortcutRootsForTest(t.Context(), roots))
+			require.NoError(t, eng.store.ReplaceShortcutRootsForTest(t.Context(), roots))
 			for _, step := range steps[1 : crashedAt+1] {
 				require.NoError(t, os.Rename(filepath.Join(syncRoot, step.from), filepath.Join(syncRoot, step.to)))
 			}
@@ -154,7 +154,7 @@ func bindTwoSharedFolders(t *testing.T, eng *testEngine, syncRoot string) map[st
 			State: syncshortcut.ShortcutRootStateActive, ProtectedPaths: []string{name}, LocalRootIdentity: &identity,
 		})
 	}
-	require.NoError(t, eng.baseline.ReplaceShortcutRootsForTest(t.Context(), records))
+	require.NoError(t, eng.store.ReplaceShortcutRootsForTest(t.Context(), records))
 
 	return own
 }
@@ -168,7 +168,7 @@ func renameSharedFoldersOnline(t *testing.T, eng *testEngine, renames ...[2]stri
 	for _, renamed := range renames {
 		upserts = append(upserts, sharedFolderNamed(renamed[0], renamed[1]))
 	}
-	_, err := eng.baseline.ApplyShortcutTopology(t.Context(), syncshortcut.ShortcutTopologyBatch{
+	_, err := eng.store.ApplyShortcutTopology(t.Context(), syncshortcut.ShortcutTopologyBatch{
 		NamespaceID: syncfixture.ShortcutNamespaceTestID,
 		Kind:        syncshortcut.ShortcutTopologyObservationIncremental,
 		Upserts:     upserts,
@@ -192,7 +192,7 @@ func assertEachSharedFolderIsItsOwn(
 ) {
 	t.Helper()
 
-	roots, err := eng.baseline.ListShortcutRoots(t.Context())
+	roots, err := eng.store.ListShortcutRoots(t.Context())
 	require.NoError(t, err)
 	require.Len(t, roots, 2)
 	for i := range roots {

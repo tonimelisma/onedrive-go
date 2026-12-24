@@ -49,7 +49,7 @@ func (flow *engineFlow) applyTrialRearmOrDiscardDecision(
 	current *syncdomain.TrackedAction,
 	decision *syncdomain.ResultDecision,
 	r *syncdomain.ActionCompletion,
-	bl syncdomain.BaselineView,
+	bl syncdomain.SyncedState,
 	trialScopeKey syncdomain.ScopeKey,
 ) error {
 	flow.sched.Finished(current)
@@ -138,7 +138,7 @@ func (flow *engineFlow) applyTrialReclassification(
 	ctx context.Context,
 	decision *syncdomain.ResultDecision,
 	r *syncdomain.ActionCompletion,
-	bl syncdomain.BaselineView,
+	bl syncdomain.SyncedState,
 ) (row *syncdomain.RetryWorkRow, persisted bool, err error) {
 	row, persisted, err = flow.applyTrialPermissionReclassification(ctx, r, bl)
 	if err != nil || persisted {

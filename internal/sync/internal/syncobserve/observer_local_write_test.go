@@ -37,12 +37,12 @@ func TestWatch_HashFailureModifyStillEmitsEvent(t *testing.T) {
 	filePath := syncfixture.WriteTestFile(t, dir, "watchable.txt", "original")
 	existingHash := hashContent(t, "original")
 
-	baseline := syncfixture.BaselineWith(&syncdomain.BaselineEntry{
+	synced := syncfixture.SyncedStateWith(&syncdomain.SyncedEntry{
 		Path: "watchable.txt", DriveID: driveid.New("d"), ItemID: "i1",
 		ItemType: syncdomain.ItemTypeFile, LocalHash: existingHash,
 	})
 
-	obs := NewLocalObserver(&LocalObserverInputs{Baseline: baseline, Logger: synctest.TestLogger(t)})
+	obs := NewLocalObserver(&LocalObserverInputs{Synced: synced, Logger: synctest.TestLogger(t)})
 	batches := localBatches(obs, 10)
 	cancel, done := startLocalWatch(t, obs, dir)
 
@@ -80,12 +80,12 @@ func TestHandleWrite_DifferentPathsNotCoalesced(t *testing.T) {
 	syncfixture.WriteTestFile(t, dir, "fileA.txt", "origA")
 	syncfixture.WriteTestFile(t, dir, "fileB.txt", "origB")
 
-	baseline := syncfixture.BaselineWith(
-		&syncdomain.BaselineEntry{
+	synced := syncfixture.SyncedStateWith(
+		&syncdomain.SyncedEntry{
 			Path: "fileA.txt", DriveID: driveid.New("d"), ItemID: "a1",
 			ItemType: syncdomain.ItemTypeFile, LocalHash: hashContent(t, "origA"),
 		},
-		&syncdomain.BaselineEntry{
+		&syncdomain.SyncedEntry{
 			Path: "fileB.txt", DriveID: driveid.New("d"), ItemID: "b1",
 			ItemType: syncdomain.ItemTypeFile, LocalHash: hashContent(t, "origB"),
 		},
@@ -94,7 +94,7 @@ func TestHandleWrite_DifferentPathsNotCoalesced(t *testing.T) {
 	mockWatcher := newMockFsWatcher()
 	clock := syncfixture.NewManualClock(time.Date(2026, time.April, 13, 12, 0, 0, 0, time.UTC))
 	obs := newWatchTestObserver(t, mockWatcher, watchObserverTestOptions{
-		Baseline:              baseline,
+		Synced:                synced,
 		AfterFunc:             clock.AfterFunc,
 		WriteCoalesceCooldown: 50 * time.Millisecond,
 	})
@@ -157,7 +157,7 @@ func TestHandleWrite_DeleteClearsTimer(t *testing.T) {
 	filePath := syncfixture.WriteTestFile(t, dir, "doomed.txt", "original")
 	existingHash := hashContent(t, "original")
 
-	baseline := syncfixture.BaselineWith(&syncdomain.BaselineEntry{
+	synced := syncfixture.SyncedStateWith(&syncdomain.SyncedEntry{
 		Path: "doomed.txt", DriveID: driveid.New("d"), ItemID: "i1",
 		ItemType: syncdomain.ItemTypeFile, LocalHash: existingHash,
 	})
@@ -165,7 +165,7 @@ func TestHandleWrite_DeleteClearsTimer(t *testing.T) {
 	mockWatcher := newMockFsWatcher()
 	clock := syncfixture.NewManualClock(time.Date(2026, time.April, 13, 12, 0, 0, 0, time.UTC))
 	obs := newWatchTestObserver(t, mockWatcher, watchObserverTestOptions{
-		Baseline:              baseline,
+		Synced:                synced,
 		AfterFunc:             clock.AfterFunc,
 		WriteCoalesceCooldown: 200 * time.Millisecond,
 	})
@@ -219,12 +219,12 @@ func TestCancelPendingTimers(t *testing.T) {
 	syncfixture.WriteTestFile(t, dir, "pending1.txt", "data1")
 	syncfixture.WriteTestFile(t, dir, "pending2.txt", "data2")
 
-	baseline := syncfixture.BaselineWith(
-		&syncdomain.BaselineEntry{
+	synced := syncfixture.SyncedStateWith(
+		&syncdomain.SyncedEntry{
 			Path: "pending1.txt", DriveID: driveid.New("d"), ItemID: "p1",
 			ItemType: syncdomain.ItemTypeFile, LocalHash: hashContent(t, "old1"),
 		},
-		&syncdomain.BaselineEntry{
+		&syncdomain.SyncedEntry{
 			Path: "pending2.txt", DriveID: driveid.New("d"), ItemID: "p2",
 			ItemType: syncdomain.ItemTypeFile, LocalHash: hashContent(t, "old2"),
 		},
@@ -233,7 +233,7 @@ func TestCancelPendingTimers(t *testing.T) {
 	mockWatcher := newMockFsWatcher()
 	clock := syncfixture.NewManualClock(time.Date(2026, time.April, 13, 12, 0, 0, 0, time.UTC))
 	obs := newWatchTestObserver(t, mockWatcher, watchObserverTestOptions{
-		Baseline:              baseline,
+		Synced:                synced,
 		AfterFunc:             clock.AfterFunc,
 		WriteCoalesceCooldown: 5 * time.Second, // very long — timers should NOT fire
 	})
@@ -284,16 +284,16 @@ func TestHashAndEmit_RetriesExhausted_EmitsEvent(t *testing.T) {
 	dir := t.TempDir()
 	filePath := syncfixture.WriteTestFile(t, dir, "exhausted.txt", "content")
 
-	// Baseline with a DIFFERENT hash so the event is not suppressed.
-	baseline := syncfixture.BaselineWith(&syncdomain.BaselineEntry{
+	// Synced state with a DIFFERENT hash so the event is not suppressed.
+	synced := syncfixture.SyncedStateWith(&syncdomain.SyncedEntry{
 		Path: "exhausted.txt", DriveID: driveid.New("d"), ItemID: "i1",
 		ItemType: syncdomain.ItemTypeFile, LocalHash: "old-hash",
 	})
 
 	obs := &LocalObserver{
-		baseline: baseline,
-		logger:   synctest.TestLogger(t),
-		hooks:    Hooks{WriteCoalesceCooldown: 100 * time.Millisecond},
+		synced: synced,
+		logger: synctest.TestLogger(t),
+		hooks:  Hooks{WriteCoalesceCooldown: 100 * time.Millisecond},
 		localWatchState: localWatchState{
 			PendingTimers: make(map[string]syncdomain.SyncTimer),
 			HashRequests:  make(chan HashRequest, 10),
@@ -321,24 +321,24 @@ func TestHashAndEmit_RetriesExhausted_EmitsEvent(t *testing.T) {
 }
 
 // Validates: R-2.2.1
-// TestHashAndEmit_BaselineMatch_NoEvent verifies that HashAndEmit does NOT emit
-// an event when the file hash matches the baseline (no-op write detection).
-func TestHashAndEmit_BaselineMatch_NoEvent(t *testing.T) {
+// TestHashAndEmit_SyncedMatch_NoEvent verifies that HashAndEmit does NOT emit
+// an event when the file hash matches the synced state (no-op write detection).
+func TestHashAndEmit_SyncedMatch_NoEvent(t *testing.T) {
 	t.Parallel()
 
 	dir := t.TempDir()
 	filePath := syncfixture.WriteTestFile(t, dir, "noop.txt", "unchanged")
 	hash := hashContent(t, "unchanged")
 
-	baseline := syncfixture.BaselineWith(&syncdomain.BaselineEntry{
+	synced := syncfixture.SyncedStateWith(&syncdomain.SyncedEntry{
 		Path: "noop.txt", DriveID: driveid.New("d"), ItemID: "i1",
 		ItemType: syncdomain.ItemTypeFile, LocalHash: hash,
 	})
 
 	obs := &LocalObserver{
-		baseline: baseline,
-		logger:   synctest.TestLogger(t),
-		hooks:    Hooks{WriteCoalesceCooldown: 100 * time.Millisecond},
+		synced: synced,
+		logger: synctest.TestLogger(t),
+		hooks:  Hooks{WriteCoalesceCooldown: 100 * time.Millisecond},
 		localWatchState: localWatchState{
 			PendingTimers: make(map[string]syncdomain.SyncTimer),
 			HashRequests:  make(chan HashRequest, 10),
@@ -354,6 +354,6 @@ func TestHashAndEmit_BaselineMatch_NoEvent(t *testing.T) {
 		DbRelPath: "noop.txt",
 	})
 
-	// No patch should be sent since hash matches baseline.
+	// No patch should be sent since hash matches the synced state.
 	requireNoLocalPatch(t, batches, "the no-op write's hash")
 }

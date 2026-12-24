@@ -23,7 +23,7 @@ const renumberedDeviceOffset = 1 << 40
 func renumberRememberedDevice(t *testing.T, eng *testEngine, by uint64) {
 	t.Helper()
 
-	syncstoretest.ChangeRemembered(t, eng.baseline, func(_ string, _ syncdomain.ItemType, f *syncdecide.Facts) bool {
+	syncstoretest.ChangeRemembered(t, eng.store, func(_ string, _ syncdomain.ItemType, f *syncdecide.Facts) bool {
 		f.Identity.Device += by
 
 		return f.HasIdentity
@@ -34,7 +34,7 @@ func renumberRememberedDevice(t *testing.T, eng *testEngine, by uint64) {
 //
 // A device renumbered across a reboot (this has happened on real hosts whose
 // disks re-letter) gives every synced entry a new filesystem identity. That is
-// not an edit: nothing transfers, and the baseline learns the new identity so
+// not an edit: nothing transfers, and the synced state learns the new identity so
 // later renames still pair.
 func TestRunOnce_RenumberedDeviceTransfersNothing(t *testing.T) {
 	t.Parallel()
@@ -48,7 +48,7 @@ func TestRunOnce_RenumberedDeviceTransfersNothing(t *testing.T) {
 	eng, _ := newTestEngine(t, remote.client(t))
 	runScenarioPass(t, eng)
 
-	observedDevice := releaseBaselineRow(t, eng, "b.txt").LocalDevice
+	observedDevice := releaseSyncedRow(t, eng, "b.txt").LocalDevice
 	renumberRememberedDevice(t, eng, renumberedDeviceOffset)
 
 	report := runScenarioPass(t, eng)
@@ -57,7 +57,7 @@ func TestRunOnce_RenumberedDeviceTransfersNothing(t *testing.T) {
 	assert.Zero(t, remote.uploads)
 
 	for _, path := range []string{"docs", "docs/a.txt", "b.txt"} {
-		assert.Equal(t, observedDevice, releaseBaselineRow(t, eng, path).LocalDevice, "sync learns the new identity of %s", path)
+		assert.Equal(t, observedDevice, releaseSyncedRow(t, eng, path).LocalDevice, "sync learns the new identity of %s", path)
 	}
 	requireScenarioQuietPlan(t, eng)
 }

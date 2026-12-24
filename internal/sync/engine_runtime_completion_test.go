@@ -44,9 +44,9 @@ func TestEngineFlow_ProcessNormalDecision_InvalidTerminatesAndRecordsRetryWork(t
 	}, nil)
 
 	require.ErrorContains(t, err, "invalid failure class")
-	assert.Empty(t, actionableObservationIssuesForTest(t, eng.baseline, t.Context()))
+	assert.Empty(t, actionableObservationIssuesForTest(t, eng.store, t.Context()))
 
-	retryRows := listRetryWorkForTest(t, eng.baseline, t.Context())
+	retryRows := listRetryWorkForTest(t, eng.store, t.Context())
 	require.Len(t, retryRows, 1)
 	assert.Equal(t, "invalid.txt", retryRows[0].Path)
 	assert.True(t, retryRows[0].ScopeKey.IsZero())
@@ -71,8 +71,8 @@ func TestEngineFlow_ProcessNormalDecision_ShutdownReturnsWithoutPersistence(t *t
 	}, nil)
 
 	require.NoError(t, err)
-	assert.Empty(t, actionableObservationIssuesForTest(t, eng.baseline, t.Context()))
-	assert.Empty(t, listRetryWorkForTest(t, eng.baseline, t.Context()))
+	assert.Empty(t, actionableObservationIssuesForTest(t, eng.store, t.Context()))
+	assert.Empty(t, listRetryWorkForTest(t, eng.store, t.Context()))
 }
 
 // Validates: R-2.10.5
@@ -93,8 +93,8 @@ func TestEngineFlow_ProcessNormalDecision_FatalTerminatesWithFatalResultError(t 
 	}, nil)
 
 	require.EqualError(t, err, "sync: unauthorized action completion for auth.txt")
-	assert.Empty(t, listRetryWorkForTest(t, eng.baseline, t.Context()))
-	blockScopes, blockErr := eng.baseline.ListBlockScopes(t.Context())
+	assert.Empty(t, listRetryWorkForTest(t, eng.store, t.Context()))
+	blockScopes, blockErr := eng.store.ListBlockScopes(t.Context())
 	require.NoError(t, blockErr)
 	assert.Empty(t, blockScopes)
 }
@@ -126,7 +126,7 @@ func TestEngineFlow_ProcessNormalDecision_RetryableTransientScopeEvidenceStaysUn
 	require.NoError(t, err)
 	assert.False(t, rt.sched.HasScope(syncdomain.SKService()))
 
-	retryRows := listRetryWorkForTest(t, eng.baseline, t.Context())
+	retryRows := listRetryWorkForTest(t, eng.store, t.Context())
 	require.Len(t, retryRows, 1)
 	assert.Equal(t, "retry.txt", retryRows[0].Path)
 	assert.Equal(t, syncdomain.SKService(), retryRows[0].ScopeKey)
@@ -162,7 +162,7 @@ func TestEngineFlow_ProcessNormalDecision_ServiceRetryAfterBlocksTheTriggeringWo
 
 	require.NoError(t, err)
 	assert.True(t, rt.sched.HasScope(syncdomain.SKService()))
-	retryRows := listRetryWorkForTest(t, eng.baseline, t.Context())
+	retryRows := listRetryWorkForTest(t, eng.store, t.Context())
 	require.Len(t, retryRows, 1)
 	assert.Equal(t, syncdomain.SKService(), retryRows[0].ScopeKey)
 	assert.True(t, retryRows[0].Blocked, "the work that activated the scope waits for its trial")
@@ -196,7 +196,7 @@ func TestEngineFlow_ProcessNormalDecision_BlockedRowFollowsTheActivatedScope(t *
 	require.NoError(t, err)
 
 	assert.True(t, rt.sched.HasScope(syncdomain.SKDiskLocal()))
-	rows := listRetryWorkForTest(t, eng.baseline, t.Context())
+	rows := listRetryWorkForTest(t, eng.store, t.Context())
 	require.Len(t, rows, 1)
 	assert.Equal(t, syncdomain.SKDiskLocal(), rows[0].ScopeKey)
 	assert.True(t, rows[0].Blocked)
@@ -228,7 +228,7 @@ func TestEngineFlow_ProcessNormalDecision_ServiceWindowBlocksTheCrossingWork(t *
 	}
 
 	assert.True(t, rt.sched.HasScope(syncdomain.SKService()))
-	blocked, err := eng.baseline.ListBlockedRetryWork(t.Context())
+	blocked, err := eng.store.ListBlockedRetryWork(t.Context())
 	require.NoError(t, err)
 	require.NotEmpty(t, blocked)
 	assert.Equal(t, fmt.Sprintf("outage-%d.txt", syncsched.ServiceWindowThreshold-1), blocked[len(blocked)-1].Path)
@@ -252,7 +252,7 @@ func TestEngineFlow_ApplyCompletionSuccess_ClearsRetryWork(t *testing.T) {
 		AttemptCount: 1,
 		NextRetryAt:  now.Add(time.Minute).UnixNano(),
 	}
-	require.NoError(t, eng.baseline.UpsertRetryWorkForTest(t.Context(), &row))
+	require.NoError(t, eng.store.UpsertRetryWorkForTest(t.Context(), &row))
 	rt.initializeRuntimeState(&runtimePlan{RetryRows: []syncdomain.RetryWorkRow{row}})
 
 	current := rt.sched.Track(&syncdomain.Action{
@@ -273,7 +273,7 @@ func TestEngineFlow_ApplyCompletionSuccess_ClearsRetryWork(t *testing.T) {
 	require.NoError(t, err)
 	assert.Zero(t, rt.sched.InFlight())
 	assert.Equal(t, 1, flow.results.succeeded)
-	assert.Empty(t, listRetryWorkForTest(t, eng.baseline, t.Context()))
+	assert.Empty(t, listRetryWorkForTest(t, eng.store, t.Context()))
 }
 
 // Validates: R-2.8.7, R-2.10.5
@@ -293,7 +293,7 @@ func TestEngineFlow_ProcessNormalDecision_SupersededIsNoSuccessAndNoRetry(t *tes
 		AttemptCount: 1,
 		NextRetryAt:  eng.nowFunc().UnixNano(),
 	}
-	require.NoError(t, eng.baseline.UpsertRetryWorkForTest(t.Context(), &row))
+	require.NoError(t, eng.store.UpsertRetryWorkForTest(t.Context(), &row))
 	flow.retryWork.rows[row.Work().Key()] = row
 
 	current := rt.sched.Track(&syncdomain.Action{
@@ -319,7 +319,7 @@ func TestEngineFlow_ProcessNormalDecision_SupersededIsNoSuccessAndNoRetry(t *tes
 	assert.Equal(t, 0, rt.sched.RunningCount())
 	assert.Zero(t, rt.sched.RunningCount())
 	assert.Equal(t, 0, rt.sched.InFlight())
-	assert.Empty(t, listRetryWorkForTest(t, eng.baseline, t.Context()))
+	assert.Empty(t, listRetryWorkForTest(t, eng.store, t.Context()))
 
 	succeeded, failed, errs := flow.resultStats()
 	assert.Equal(t, 0, succeeded)
@@ -387,13 +387,13 @@ func TestEngineFlow_ProcessNormalDecision_StaleCompletionIsNeverProbedForPermiss
 			decision := classifyResult(&r)
 			require.Equal(t, resultSuperseded, decision.Class)
 
-			err := flow.applyNormalCompletionDecision(t.Context(), &decision, nil, &r, syncdomain.NewBaselineSnapshot(nil))
+			err := flow.applyNormalCompletionDecision(t.Context(), &decision, nil, &r, syncdomain.NewSyncedSnapshot(nil))
 
 			require.NoError(t, err)
 			assert.Equal(t, 1, flow.results.superseded)
 			assert.Zero(t, probes.Load(), "no remote permission probe")
-			assert.Empty(t, listRetryWorkForTest(t, eng.baseline, t.Context()))
-			blockScopes, err := eng.baseline.ListBlockScopes(t.Context())
+			assert.Empty(t, listRetryWorkForTest(t, eng.store, t.Context()))
+			blockScopes, err := eng.store.ListBlockScopes(t.Context())
 			require.NoError(t, err)
 			assert.Empty(t, blockScopes)
 		})
@@ -443,9 +443,9 @@ func TestEngineFlow_ProcessNormalDecision_FileLevelLocalPermissionPersistsDelaye
 			err := flow.applyNormalCompletionDecision(t.Context(), &decision, nil, r, nil)
 
 			require.NoError(t, err)
-			assert.Empty(t, actionableObservationIssuesForTest(t, eng.baseline, t.Context()))
+			assert.Empty(t, actionableObservationIssuesForTest(t, eng.store, t.Context()))
 
-			retryRows := listRetryWorkForTest(t, eng.baseline, t.Context())
+			retryRows := listRetryWorkForTest(t, eng.store, t.Context())
 			require.Len(t, retryRows, 1)
 			assert.Equal(t, "accessible/file.txt", retryRows[0].Path)
 			assert.True(t, retryRows[0].ScopeKey.IsZero(), "file-level permission retries no longer persist condition_type")
@@ -486,7 +486,7 @@ func TestEngineFlow_ProcessNormalDecision_FileLevelLocalPermissionArmsRetryTimer
 
 	require.NoError(t, err)
 
-	retryRows := listRetryWorkForTest(t, eng.baseline, t.Context())
+	retryRows := listRetryWorkForTest(t, eng.store, t.Context())
 	require.Len(t, retryRows, 1)
 	assert.False(t, retryRows[0].Blocked)
 	assert.True(t, rt.hasRetryTimer(), "file-level permission retry_work should arm the watch retry timer")
@@ -524,20 +524,20 @@ func TestEngineFlow_ProcessNormalDecision_RemoteBoundaryPermissionDoesNotArmRetr
 		Class:         errclass.ClassActionable,
 		ConditionKey:  syncdomain.ConditionRemoteWriteDenied,
 		ConditionType: syncdomain.IssueRemoteWriteDenied,
-	}, nil, r, syncdomain.NewBaselineSnapshot(nil))
+	}, nil, r, syncdomain.NewSyncedSnapshot(nil))
 
 	require.NoError(t, err)
 	assert.False(t, rt.hasRetryTimer(), "boundary-blocked permission failures should not arm the ordinary retry timer")
-	assert.Empty(t, actionableObservationIssuesForTest(t, eng.baseline, t.Context()))
+	assert.Empty(t, actionableObservationIssuesForTest(t, eng.store, t.Context()))
 
-	retryRows := listRetryWorkForTest(t, eng.baseline, t.Context())
+	retryRows := listRetryWorkForTest(t, eng.store, t.Context())
 	require.Len(t, retryRows, 1)
 	assert.Equal(t, "Shared/file.txt", retryRows[0].Path)
 	assert.Equal(t, syncdomain.SKPermRemoteWrite(""), retryRows[0].ScopeKey)
 	assert.True(t, retryRows[0].Blocked)
 	assert.Zero(t, retryRows[0].NextRetryAt)
 
-	blockScopes, err := eng.baseline.ListBlockScopes(t.Context())
+	blockScopes, err := eng.store.ListBlockScopes(t.Context())
 	require.NoError(t, err)
 	require.Len(t, blockScopes, 1)
 	assert.Equal(t, syncdomain.SKPermRemoteWrite(""), blockScopes[0].Key)
@@ -553,7 +553,7 @@ func TestEngineFlow_ProcessNormalDecision_KnownRemoteBoundaryNoOpDoesNotPersistO
 	flow := testEngineFlow(t, eng)
 	scopeKey := syncdomain.SKPermRemoteWrite("Shared")
 
-	require.NoError(t, eng.baseline.UpsertBlockScope(t.Context(), &syncdomain.BlockScope{
+	require.NoError(t, eng.store.UpsertBlockScope(t.Context(), &syncdomain.BlockScope{
 		Key:           scopeKey,
 		TrialInterval: time.Minute,
 		NextTrialAt:   eng.nowFunc(),
@@ -571,14 +571,14 @@ func TestEngineFlow_ProcessNormalDecision_KnownRemoteBoundaryNoOpDoesNotPersistO
 		Class:         errclass.ClassActionable,
 		ConditionKey:  syncdomain.ConditionRemoteWriteDenied,
 		ConditionType: syncdomain.IssueRemoteWriteDenied,
-	}, nil, r, syncdomain.NewBaselineSnapshot(nil))
+	}, nil, r, syncdomain.NewSyncedSnapshot(nil))
 
 	require.NoError(t, err)
 	assert.False(t, rt.hasRetryTimer())
-	assert.Empty(t, actionableObservationIssuesForTest(t, eng.baseline, t.Context()))
-	assert.Empty(t, listRetryWorkForTest(t, eng.baseline, t.Context()))
+	assert.Empty(t, actionableObservationIssuesForTest(t, eng.store, t.Context()))
+	assert.Empty(t, listRetryWorkForTest(t, eng.store, t.Context()))
 
-	blockScopes, err := eng.baseline.ListBlockScopes(t.Context())
+	blockScopes, err := eng.store.ListBlockScopes(t.Context())
 	require.NoError(t, err)
 	require.Len(t, blockScopes, 1)
 	assert.Equal(t, scopeKey, blockScopes[0].Key)
@@ -650,7 +650,7 @@ func TestEngineFlow_ProcessTrialDecision_UnmatchedPermissionEvidenceFallsBackToR
 		Blocked:      true,
 		AttemptCount: 1,
 	}
-	require.NoError(t, eng.baseline.UpsertRetryWorkForTest(t.Context(), blockedRow))
+	require.NoError(t, eng.store.UpsertRetryWorkForTest(t.Context(), blockedRow))
 	flow.retryWork.rows[blockedRow.Work().Key()] = *blockedRow
 
 	current := rt.sched.Track(&syncdomain.Action{
@@ -660,7 +660,7 @@ func TestEngineFlow_ProcessTrialDecision_UnmatchedPermissionEvidenceFallsBackToR
 		DriveID: driveid.New(syncfixture.EngineTestDriveID),
 	}, 1)
 
-	bl, err := eng.baseline.Load(t.Context())
+	bl, err := eng.store.Load(t.Context())
 	require.NoError(t, err)
 
 	ready, err := flow.applyTrialCompletionDecision(t.Context(), scopeKey, &syncdomain.ResultDecision{
@@ -684,7 +684,7 @@ func TestEngineFlow_ProcessTrialDecision_UnmatchedPermissionEvidenceFallsBackToR
 	assert.Empty(t, ready)
 	assert.True(t, rt.hasRetryTimer(), "generic retry fallback should arm the ordinary retry timer")
 
-	retryRows := listRetryWorkForTest(t, eng.baseline, t.Context())
+	retryRows := listRetryWorkForTest(t, eng.store, t.Context())
 	require.Len(t, retryRows, 1)
 	assert.Equal(t, "file.txt", retryRows[0].Path)
 	assert.False(t, retryRows[0].Blocked)
@@ -740,7 +740,7 @@ func TestEngineFlow_ProcessTrialDecision_FallbackActivatesReclassifiedBlockedSco
 		TrialInterval: time.Minute,
 		NextTrialAt:   eng.nowFunc(),
 	})
-	require.NoError(t, eng.baseline.UpsertRetryWorkForTest(t.Context(), &syncdomain.RetryWorkRow{
+	require.NoError(t, eng.store.UpsertRetryWorkForTest(t.Context(), &syncdomain.RetryWorkRow{
 		Item:         syncfixture.ItemAt("file.txt"),
 		Path:         "file.txt",
 		ActionType:   syncdomain.ActionUpload,
@@ -766,7 +766,7 @@ func TestEngineFlow_ProcessTrialDecision_FallbackActivatesReclassifiedBlockedSco
 		"the old trial scope should be discarded once its blocked work is reclassified")
 	assert.True(t, rt.hasTrialTimer(), "new blocked scope should arm the watch trial timer")
 
-	retryRows := listRetryWorkForTest(t, eng.baseline, t.Context())
+	retryRows := listRetryWorkForTest(t, eng.store, t.Context())
 	require.Len(t, retryRows, 1)
 	assert.Equal(t, throttleScopeKey, retryRows[0].ScopeKey)
 	assert.True(t, retryRows[0].Blocked)
@@ -788,7 +788,7 @@ func TestEngineFlow_ProcessTrialDecision_ServiceRetryAfterMovesTheTrialsOnlyWork
 	trialScopeKey := syncdomain.SKThrottleDrive(eng.driveID)
 
 	setTestBlockScope(t, eng, &syncdomain.BlockScope{Key: trialScopeKey, NextTrialAt: eng.nowFunc()})
-	require.NoError(t, eng.baseline.UpsertRetryWorkForTest(t.Context(), &syncdomain.RetryWorkRow{
+	require.NoError(t, eng.store.UpsertRetryWorkForTest(t.Context(), &syncdomain.RetryWorkRow{
 		Item:         syncfixture.ItemAt("file.txt"),
 		Path:         "file.txt",
 		ActionType:   syncdomain.ActionDownload,
@@ -817,7 +817,7 @@ func TestEngineFlow_ProcessTrialDecision_ServiceRetryAfterMovesTheTrialsOnlyWork
 	assert.Empty(t, ready)
 	assert.True(t, rt.sched.HasScope(syncdomain.SKService()))
 	assert.False(t, rt.sched.HasScope(trialScopeKey), "the throttle scope's only work moved away")
-	retryRows := listRetryWorkForTest(t, eng.baseline, t.Context())
+	retryRows := listRetryWorkForTest(t, eng.store, t.Context())
 	require.Len(t, retryRows, 1)
 	assert.Equal(t, syncdomain.SKService(), retryRows[0].ScopeKey)
 	assert.True(t, retryRows[0].Blocked)
@@ -909,7 +909,7 @@ func TestEngineFlow_ProcessTrialDecision_SupersededClearsExactRetryAndDiscardsEm
 		Blocked:      true,
 		AttemptCount: 1,
 	}
-	require.NoError(t, eng.baseline.UpsertRetryWorkForTest(t.Context(), &row))
+	require.NoError(t, eng.store.UpsertRetryWorkForTest(t.Context(), &row))
 	flow.retryWork.rows[row.Work().Key()] = row
 
 	current := rt.sched.Track(&syncdomain.Action{
@@ -936,7 +936,7 @@ func TestEngineFlow_ProcessTrialDecision_SupersededClearsExactRetryAndDiscardsEm
 	assert.Empty(t, ready)
 	assert.Equal(t, 0, rt.sched.InFlight())
 	assert.Equal(t, 0, rt.sched.RunningCount())
-	assert.Empty(t, listRetryWorkForTest(t, eng.baseline, t.Context()))
+	assert.Empty(t, listRetryWorkForTest(t, eng.store, t.Context()))
 	assert.False(t, isTestBlockScopeed(eng, trialScopeKey), "empty trial scope should be discarded, not extended")
 
 	batch := rt.resources.dirtyBuf.FlushImmediate()
@@ -946,7 +946,7 @@ func TestEngineFlow_ProcessTrialDecision_SupersededClearsExactRetryAndDiscardsEm
 func upsertBlockedRetryWorkForTest(t *testing.T, eng *testEngine, path string, scopeKey syncdomain.ScopeKey) {
 	t.Helper()
 
-	require.NoError(t, eng.baseline.UpsertRetryWorkForTest(t.Context(), &syncdomain.RetryWorkRow{
+	require.NoError(t, eng.store.UpsertRetryWorkForTest(t.Context(), &syncdomain.RetryWorkRow{
 		Item:         syncfixture.ItemAt(path),
 		Path:         path,
 		ActionType:   syncdomain.ActionUpload,
@@ -959,7 +959,7 @@ func upsertBlockedRetryWorkForTest(t *testing.T, eng *testEngine, path string, s
 func retryRowsByPathForTest(t *testing.T, eng *testEngine) map[string]syncdomain.RetryWorkRow {
 	t.Helper()
 
-	retryRows := listRetryWorkForTest(t, eng.baseline, t.Context())
+	retryRows := listRetryWorkForTest(t, eng.store, t.Context())
 	require.Len(t, retryRows, 2)
 
 	rowsByPath := make(map[string]syncdomain.RetryWorkRow, len(retryRows))
@@ -974,7 +974,7 @@ func retryRowsByPathForTest(t *testing.T, eng *testEngine) map[string]syncdomain
 func blockScopesByKeyForTest(t *testing.T, eng *testEngine) map[syncdomain.ScopeKey]syncdomain.BlockScope {
 	t.Helper()
 
-	blockScopes, err := eng.baseline.ListBlockScopes(t.Context())
+	blockScopes, err := eng.store.ListBlockScopes(t.Context())
 	require.NoError(t, err)
 
 	byKey := make(map[syncdomain.ScopeKey]syncdomain.BlockScope, len(blockScopes))
@@ -1016,12 +1016,12 @@ func TestEngineFlow_ProcessActionCompletion_TrialSuccessWithNothingHeldEndsTheSc
 		Success:       true,
 		IsTrial:       true,
 		TrialScopeKey: scopeKey,
-	}, syncdomain.NewBaselineSnapshot(nil))
+	}, syncdomain.NewSyncedSnapshot(nil))
 
 	require.NoError(t, err)
 	assert.Empty(t, ready)
 	assert.False(t, rt.sched.HasScope(scopeKey))
-	assert.Empty(t, listRetryWorkForTest(t, eng.baseline, t.Context()))
+	assert.Empty(t, listRetryWorkForTest(t, eng.store, t.Context()))
 }
 
 // Validates: R-2.10.5
@@ -1080,7 +1080,7 @@ func TestEngineFlow_ProcessActionCompletion_RetryPersistenceFailureTerminatesAnd
 	}, 1)
 	flow.sched.Running(current)
 
-	require.NoError(t, eng.baseline.Close(t.Context()))
+	require.NoError(t, eng.store.Close(t.Context()))
 
 	ready, err := flow.applyRuntimeCompletionStage(t.Context(), syncexec.CompletionForTest(&syncdomain.ActionCompletion{
 		ActionID:   1,
@@ -1112,7 +1112,7 @@ func TestEngineFlow_ProcessActionCompletion_BoundaryReadFailureFailsTheCompletio
 	current := flow.sched.Track(&syncdomain.Action{Type: syncdomain.ActionUpload, Item: syncfixture.ItemAt("Shared/file.txt"), Path: "Shared/file.txt"}, 1)
 	flow.sched.Running(current)
 
-	require.NoError(t, eng.baseline.Close(t.Context()))
+	require.NoError(t, eng.store.Close(t.Context()))
 
 	ready, err := flow.applyRuntimeCompletionStage(t.Context(), syncexec.CompletionForTest(&syncdomain.ActionCompletion{
 		ActionID:   1,
@@ -1121,7 +1121,7 @@ func TestEngineFlow_ProcessActionCompletion_BoundaryReadFailureFailsTheCompletio
 		ActionType: syncdomain.ActionUpload,
 		HTTPStatus: http.StatusForbidden,
 		ErrMsg:     "folder is read-only",
-	}), syncdomain.NewBaselineSnapshot(nil))
+	}), syncdomain.NewSyncedSnapshot(nil))
 
 	require.ErrorContains(t, err, "list remote block scopes")
 	assert.NotContains(t, err.Error(), "record retry_work", "the failure is the boundary read, not a later write")
@@ -1145,7 +1145,7 @@ func TestEngineFlow_ProcessTrialDecision_BoundaryReadFailureFailsTheCompletion(t
 	current := flow.sched.Track(&syncdomain.Action{Type: syncdomain.ActionUpload, Item: syncfixture.ItemAt("Shared/file.txt"), Path: "Shared/file.txt"}, 1)
 	flow.sched.Running(current)
 
-	require.NoError(t, eng.baseline.Close(t.Context()))
+	require.NoError(t, eng.store.Close(t.Context()))
 
 	ready, err := flow.applyRuntimeCompletionStage(t.Context(), syncexec.CompletionForTest(&syncdomain.ActionCompletion{
 		ActionID:      1,
@@ -1156,7 +1156,7 @@ func TestEngineFlow_ProcessTrialDecision_BoundaryReadFailureFailsTheCompletion(t
 		ErrMsg:        "folder is read-only",
 		IsTrial:       true,
 		TrialScopeKey: scopeKey,
-	}), syncdomain.NewBaselineSnapshot(nil))
+	}), syncdomain.NewSyncedSnapshot(nil))
 
 	require.ErrorContains(t, err, "list remote block scopes")
 	assert.NotContains(t, err.Error(), "record retry_work", "the failure is the boundary read, not a later write")
@@ -1194,12 +1194,12 @@ func TestEngineFlow_Quota403OnSharedMountIsQuotaNotPermission(t *testing.T) {
 			},
 		})
 		decision := classifyResult(r)
-		err := flow.applyNormalCompletionDecision(t.Context(), &decision, nil, r, syncdomain.NewBaselineSnapshot(nil))
+		err := flow.applyNormalCompletionDecision(t.Context(), &decision, nil, r, syncdomain.NewSyncedSnapshot(nil))
 		require.NoError(t, err)
 	}
 
 	assert.Zero(t, probes, "a full drive is not a permission boundary: no ListItemPermissions")
-	blockScopes, err := eng.baseline.ListBlockScopes(t.Context())
+	blockScopes, err := eng.store.ListBlockScopes(t.Context())
 	require.NoError(t, err)
 	keys := make([]syncdomain.ScopeKey, 0, len(blockScopes))
 	for _, scope := range blockScopes {

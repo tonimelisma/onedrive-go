@@ -27,8 +27,8 @@ import (
 //
 // The content filter starts hiding the path of a create whose content step
 // failed after its placeholder was recorded. Observation still adopts the
-// placeholder, the plan removes the hidden baseline row, and that outcome
-// ends the record of the item it removes from the baseline.
+// placeholder, the plan removes the hidden synced row, and that outcome
+// ends the record of the item it removes from the synced state.
 func TestRunOnce_PlaceholderAtAPathTheFilterHidesLosesItsRecord(t *testing.T) {
 	t.Parallel()
 
@@ -44,7 +44,7 @@ func TestRunOnce_PlaceholderAtAPathTheFilterHidesLosesItsRecord(t *testing.T) {
 	remote.mu.Unlock()
 	_, err := eng.RunOnce(t.Context(), syncdomain.SyncBidirectional, RunOptions{})
 	require.NoError(t, err)
-	pending, found, err := pendingCreateAt(t.Context(), eng.baseline, "doc.txt")
+	pending, found, err := pendingCreateAt(t.Context(), eng.store, "doc.txt")
 	require.NoError(t, err)
 	require.True(t, found)
 	require.NotEmpty(t, pending.ItemID, "the placeholder is recorded")
@@ -56,9 +56,9 @@ func TestRunOnce_PlaceholderAtAPathTheFilterHidesLosesItsRecord(t *testing.T) {
 	expireRetryWork(t, eng)
 	runScenarioPass(t, eng)
 
-	requireNoPendingCreateAt(t, eng.baseline, "doc.txt", "the record ends with the hidden baseline row")
-	_, _, inBaseline := syncstoretest.ReadBaselineRow(t, eng.baseline, pending.ItemID)
-	assert.False(t, inBaseline)
+	requireNoPendingCreateAt(t, eng.store, "doc.txt", "the record ends with the hidden synced row")
+	_, _, inSyncedState := syncstoretest.ReadSyncedRow(t, eng.store, pending.ItemID)
+	assert.False(t, inSyncedState)
 }
 
 // Validates: R-5.6.15, R-2.4.4
@@ -94,7 +94,7 @@ func TestRunOnce_AdoptedHashlessPlaceholderRenamedOnlineIsFinishedWithoutAConfli
 	require.True(t, ok)
 	_, err = h.eng.RunOnce(t.Context(), syncdomain.SyncDownloadOnly, RunOptions{})
 	require.NoError(t, err)
-	_, _, adopted := syncstoretest.ReadBaselineRow(t, h.eng.baseline, placeholder.ID)
+	_, _, adopted := syncstoretest.ReadSyncedRow(t, h.eng.store, placeholder.ID)
 	require.True(t, adopted, "the placeholder is adopted")
 
 	// Someone renames the empty item online.

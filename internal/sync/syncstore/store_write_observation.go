@@ -68,7 +68,7 @@ func (s *SyncStore) CommitObservationWindow(
 	if err = tx.Commit(); err != nil {
 		return false, fmt.Errorf("syncstore: committing observation transaction: %w", err)
 	}
-	s.forgetCachedBaseline()
+	s.forgetCachedSyncedState()
 
 	// An idle poll commits no item and the cursor it already had: no record.
 	if len(events) > 0 || cursorMoved {

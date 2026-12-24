@@ -55,14 +55,14 @@ func TestRunOnce_AQuotaRefusalBelowTheWindowIsTimedRetryWorkNotABlock(t *testing
 	require.Equal(t, 1, report.Failed, "errors: %v", report.Errors)
 	assert.Equal(t, int32(1), refused.Load())
 
-	rows, err := eng.baseline.ListRetryWork(t.Context())
+	rows, err := eng.store.ListRetryWork(t.Context())
 	require.NoError(t, err)
 	require.Len(t, rows, 1)
 	assert.False(t, rows[0].Blocked, "below the window there is no scope to block under")
 	assert.Equal(t, syncdomain.SKQuotaOwn().String(), rows[0].ScopeKey.String(), "the scope stays as evidence")
 	assert.Positive(t, rows[0].NextRetryAt, "timed retry work has a due time")
 
-	scopes, err := eng.baseline.ListBlockScopes(t.Context())
+	scopes, err := eng.store.ListBlockScopes(t.Context())
 	require.NoError(t, err)
 	assert.Empty(t, scopes, "no scope row without an activation")
 }
@@ -88,12 +88,12 @@ func TestRunOnce_ThreeQuotaRefusalsActivateTheScopeAndBlockTheRows(t *testing.T)
 	require.NoError(t, err)
 	assert.Equal(t, 3, report.Failed+report.LeftForNextSync, "every upload was refused or taken back: %+v", report)
 
-	scopes, err := eng.baseline.ListBlockScopes(t.Context())
+	scopes, err := eng.store.ListBlockScopes(t.Context())
 	require.NoError(t, err)
 	require.Len(t, scopes, 1, "the third refusal crossed the window")
 	assert.Equal(t, syncdomain.SKQuotaOwn().String(), scopes[0].Key.String())
 
-	rows, err := eng.baseline.ListRetryWork(t.Context())
+	rows, err := eng.store.ListRetryWork(t.Context())
 	require.NoError(t, err)
 	blocked := 0
 	for _, row := range rows {
@@ -118,10 +118,10 @@ func TestRunOnce_ABlockedRowWhoseScopeIsGoneIsReleasedAtStartup(t *testing.T) {
 	remote := newMoveScenarioRemote(driveid.New(syncfixture.EngineTestDriveID))
 	eng, syncRoot := newTestEngine(t, remote.client(t))
 	syncfixture.WriteLocalFile(t, syncRoot, "stuck.txt", "content")
-	_, err := eng.baseline.RecordBlockedRetryWork(t.Context(),
+	_, err := eng.store.RecordBlockedRetryWork(t.Context(),
 		syncdomain.RetryWork{Item: syncfixture.ItemAt("stuck.txt"), Path: "stuck.txt", ActionType: syncdomain.ActionUpload}, syncdomain.SKQuotaOwn(), nil)
 	require.Error(t, err, "the database refuses a blocked row whose scope row is missing")
-	_, err = eng.baseline.RecordBlockedRetryWork(t.Context(),
+	_, err = eng.store.RecordBlockedRetryWork(t.Context(),
 		syncdomain.RetryWork{Item: syncfixture.ItemAt("stuck.txt"), Path: "stuck.txt", ActionType: syncdomain.ActionUpload}, syncdomain.SKPermLocalRead("gone"), nil)
 	require.NoError(t, err)
 
@@ -130,7 +130,7 @@ func TestRunOnce_ABlockedRowWhoseScopeIsGoneIsReleasedAtStartup(t *testing.T) {
 	assert.Equal(t, 1, report.Succeeded, "the released upload ran: %+v", report)
 	assert.Contains(t, remote.tree(), "stuck.txt")
 
-	rows, err := eng.baseline.ListRetryWork(t.Context())
+	rows, err := eng.store.ListRetryWork(t.Context())
 	require.NoError(t, err)
 	assert.Empty(t, rows, "the orphan row was released and then cleared by the success")
 }

@@ -59,7 +59,7 @@ func TestRunOnce_EmojiOnlyVariantIsACollisionNotAnEndlessConflict(t *testing.T) 
 func requireScenarioIssue(t *testing.T, eng *testEngine, path string, issueType syncdomain.IssueType) {
 	t.Helper()
 
-	issues, err := eng.baseline.ListObservationIssues(t.Context())
+	issues, err := eng.store.ListObservationIssues(t.Context())
 	require.NoError(t, err)
 	for i := range issues {
 		if issues[i].Path == path && issues[i].IssueType == issueType {

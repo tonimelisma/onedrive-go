@@ -1,8 +1,8 @@
-// Baseline reads of the sync store.
+// Synced reads of the sync store.
 //
 // Contents:
-//   - Load:                  read the baseline view into memory
-//   - scanBaselineRow:       scan one row of it with nullable handling
+//   - Load:                  read the `synced` view into memory
+//   - scanSyncedRow:       scan one row of it with nullable handling
 
 package syncstore
 
@@ -16,57 +16,57 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 )
 
-// Load returns the store's baseline cache, reading the baseline view on the
-// first call and after a commit that changed it (forgetCachedBaseline). Every
+// Load returns the store's synced state cache, reading the `synced` view on the
+// first call and after a commit that changed it (forgetCachedSyncedState). Every
 // call returns the same cache, which is
 // safe because SyncStore exclusively owns the database (sole-writer
 // pattern with SetMaxOpenConns(1)). Callers get the read-only view; only the
 // store writes the cache.
-func (s *SyncStore) Load(ctx context.Context) (syncdomain.BaselineView, error) {
-	s.baselineMu.Lock()
-	defer s.baselineMu.Unlock()
+func (s *SyncStore) Load(ctx context.Context) (syncdomain.SyncedState, error) {
+	s.syncedMu.Lock()
+	defer s.syncedMu.Unlock()
 
-	if s.baseline != nil && !s.baselineStale {
-		return s.baseline, nil
+	if s.synced != nil && !s.syncedStale {
+		return s.synced, nil
 	}
 
 	contentDriveID, err := s.contentDriveIDForRead(ctx, driveid.ID{})
 	if err != nil {
-		return nil, fmt.Errorf("syncstore: loading content drive for baseline: %w", err)
+		return nil, fmt.Errorf("syncstore: loading content drive for the synced state: %w", err)
 	}
 
-	entries, err := loadBaselineEntries(ctx, s.db, contentDriveID)
+	entries, err := loadSyncedEntries(ctx, s.db, contentDriveID)
 	if err != nil {
 		return nil, err
 	}
 
-	if s.baseline == nil {
-		s.baseline = newBaselineCache(indexBaselineEntries(entries))
+	if s.synced == nil {
+		s.synced = newSyncedCache(indexSyncedEntries(entries))
 	} else {
-		s.baseline.swap(indexBaselineEntries(entries))
+		s.synced.swap(indexSyncedEntries(entries))
 	}
-	s.baselineStale = false
-	s.logger.Debug("baseline loaded", slog.Int("entries", len(entries)))
+	s.syncedStale = false
+	s.logger.Debug("the synced state loaded", slog.Int("entries", len(entries)))
 
-	return s.baseline, nil
+	return s.synced, nil
 }
 
-const sqlLoadBaseline = `SELECT item_id, path, parent_id, item_type,
+const sqlLoadSyncedState = `SELECT item_id, path, parent_id, item_type,
 		local_hash, remote_hash, local_size, remote_size, local_mtime, remote_mtime,
 		local_ctime, local_device, local_inode, local_birth_time, local_has_identity, etag
-		FROM baseline`
+		FROM synced`
 
-// loadBaselineEntries reads every baseline row runner sees.
-func loadBaselineEntries(ctx context.Context, runner sqlTxRunner, contentDriveID driveid.ID) ([]*syncdomain.BaselineEntry, error) {
-	rows, err := runner.QueryContext(ctx, sqlLoadBaseline)
+// loadSyncedEntries reads every synced row runner sees.
+func loadSyncedEntries(ctx context.Context, runner sqlTxRunner, contentDriveID driveid.ID) ([]*syncdomain.SyncedEntry, error) {
+	rows, err := runner.QueryContext(ctx, sqlLoadSyncedState)
 	if err != nil {
-		return nil, fmt.Errorf("syncstore: loading baseline: %w", err)
+		return nil, fmt.Errorf("syncstore: loading the synced state: %w", err)
 	}
 	defer rows.Close() //nolint:errcheck // read-only cursor; iteration errors are reported by rows.Err
 
-	var entries []*syncdomain.BaselineEntry
+	var entries []*syncdomain.SyncedEntry
 	for rows.Next() {
-		entry, err := scanBaselineRow(rows, contentDriveID)
+		entry, err := scanSyncedRow(rows, contentDriveID)
 		if err != nil {
 			return nil, err
 		}
@@ -74,17 +74,17 @@ func loadBaselineEntries(ctx context.Context, runner sqlTxRunner, contentDriveID
 	}
 
 	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("syncstore: iterating baseline rows: %w", err)
+		return nil, fmt.Errorf("syncstore: iterating synced rows: %w", err)
 	}
 
 	return entries, nil
 }
 
-// scanBaselineRow scans a single row of the baseline view, handling
+// scanSyncedRow scans a single row of the `synced` view, handling
 // nullable columns with sql.Null* types.
-func scanBaselineRow(rows *sql.Rows, contentDriveID driveid.ID) (*syncdomain.BaselineEntry, error) {
+func scanSyncedRow(rows *sql.Rows, contentDriveID driveid.ID) (*syncdomain.SyncedEntry, error) {
 	var (
-		e                syncdomain.BaselineEntry
+		e                syncdomain.SyncedEntry
 		parentID         sql.NullString
 		localHash        sql.NullString
 		remoteHash       sql.NullString
@@ -104,7 +104,7 @@ func scanBaselineRow(rows *sql.Rows, contentDriveID driveid.ID) (*syncdomain.Bas
 		&e.LocalCtime, &localDevice, &localInode, &e.LocalBirthTime, &localHasIdentity, &etag,
 	)
 	if err != nil {
-		return nil, fmt.Errorf("syncstore: scanning baseline row: %w", err)
+		return nil, fmt.Errorf("syncstore: scanning synced row: %w", err)
 	}
 
 	e.DriveID = contentDriveID

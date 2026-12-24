@@ -83,7 +83,7 @@ func TestExecutor_LocalMove_DestinationTakenAfterTheCheckIsKept(t *testing.T) {
 			}
 
 			cfg, syncRoot := newTestExecutorConfig(t, &syncfixture.ExecutorMockItemClient{}, &syncfixture.ExecutorMockDownloader{}, &syncfixture.ExecutorMockUploader{})
-			e := NewExecution(cfg, syncfixture.EmptyBaseline())
+			e := NewExecution(cfg, syncfixture.EmptySyncedState())
 			entry.create(t, syncRoot)
 			if entry.itemType == syncdomain.ItemTypeFile {
 				syncfixture.WriteExecTestFile(t, syncRoot, entry.dst, "appeared\n")
@@ -125,7 +125,7 @@ func TestExecutor_LocalMove_OldNameThatCannotBeRemovedIsAMoveThatHappened(t *tes
 	synctest.SkipWithoutHardLinks(t)
 
 	cfg, syncRoot := newTestExecutorConfig(t, &syncfixture.ExecutorMockItemClient{}, &syncfixture.ExecutorMockDownloader{}, &syncfixture.ExecutorMockUploader{})
-	e := NewExecution(cfg, syncfixture.EmptyBaseline())
+	e := NewExecution(cfg, syncfixture.EmptySyncedState())
 	capture, logger := synctest.NewLogCapture()
 	e.logger = logger
 	e.syncTree = e.syncTree.WithoutNoReplaceFlagAndUnremovableNameForTest("a.txt")
@@ -184,7 +184,7 @@ func TestExecutor_LocalMove_RecordsItsIntentAroundTheRename(t *testing.T) {
 	t.Parallel()
 
 	cfg, syncRoot := newTestExecutorConfig(t, &syncfixture.ExecutorMockItemClient{}, &syncfixture.ExecutorMockDownloader{}, &syncfixture.ExecutorMockUploader{})
-	e := NewExecution(cfg, syncfixture.EmptyBaseline())
+	e := NewExecution(cfg, syncfixture.EmptySyncedState())
 	intents := &recordingMoveIntents{}
 	e.notes = intents
 	syncfixture.WriteExecTestFile(t, syncRoot, "a.txt", "moving\n")
@@ -218,7 +218,7 @@ func TestExecutor_Download_TargetHashStopsWhenTheContextEnds(t *testing.T) {
 	t.Parallel()
 
 	cfg, syncRoot := newTestExecutorConfig(t, &syncfixture.ExecutorMockItemClient{}, &syncfixture.ExecutorMockDownloader{}, &syncfixture.ExecutorMockUploader{})
-	e := NewExecution(cfg, syncfixture.EmptyBaseline())
+	e := NewExecution(cfg, syncfixture.EmptySyncedState())
 	syncfixture.WriteExecTestFile(t, syncRoot, "b.txt", "bravo\n")
 	planned := plannedDestination(t, e, syncRoot, "b.txt")
 	file, err := localpath.OpenRegular(filepath.Join(syncRoot, "b.txt"))

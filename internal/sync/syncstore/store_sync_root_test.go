@@ -12,10 +12,10 @@ import (
 )
 
 // Validates: R-6.2.12
-// The synced file count reads the baseline alone, so a rebind over a large
+// The synced file count reads the synced state alone, so a rebind over a large
 // drive waits for one count, and damage elsewhere in the store does not hide
 // the number from the person asked to confirm it.
-func TestSyncedFileCount_ReadsTheBaselineAlone(t *testing.T) {
+func TestSyncedFileCount_ReadsTheSyncedStateAlone(t *testing.T) {
 	t.Parallel()
 
 	store := newTestStore(t)

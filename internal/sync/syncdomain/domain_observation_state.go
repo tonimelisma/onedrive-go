@@ -18,7 +18,7 @@ type ObservationState struct {
 	// until then, and again after an explicit rebind.
 	SyncRootIdentity *synctree.RootIdentity
 	// SyncRootRebind records an explicit `drive rebind-root`: the next start
-	// may bind whatever folder is at the sync path even though the baseline
+	// may bind whatever folder is at the sync path even though the synced state
 	// is not empty. Cleared by the bind.
 	SyncRootRebind bool
 	// UndecidedRefreshStreak counts consecutive full refreshes that kept an

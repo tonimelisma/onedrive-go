@@ -146,7 +146,7 @@ func (rt *watchRuntime) armFullRefreshIn(delay time.Duration) {
 // orphan detection. Non-blocking — the watch loop continues processing events
 // while refresh work runs. The goroutine sends one loop-owned remote batch back
 // to the watch loop; the loop owns durable apply and dirty marking.
-func (rt *watchRuntime) runFullRemoteRefreshAsync(ctx context.Context, bl syncdomain.BaselineView) {
+func (rt *watchRuntime) runFullRemoteRefreshAsync(ctx context.Context, bl syncdomain.SyncedState) {
 	if rt.resources.refreshActive {
 		rt.deps.logger.Info("full remote refresh skipped — previous still running")
 		return
@@ -202,7 +202,7 @@ func (rt *observation) recoverFullRemoteRefreshPanic(
 
 func (rt *observation) performFullRemoteRefresh(
 	ctx context.Context,
-	bl syncdomain.BaselineView,
+	bl syncdomain.SyncedState,
 ) syncobserve.RemoteObservationBatch {
 	result := syncobserve.RemoteObservationBatch{
 		Source: syncobserve.RemoteObservationBatchFullRefresh,

@@ -37,7 +37,7 @@ func TestExecutor_Download_RefusesToReplaceDatabaseWithLiveWAL(t *testing.T) {
 			require.NoError(t, os.WriteFile(filepath.Join(syncRoot, "app.db"), []byte("old"), 0o600))
 			require.NoError(t, os.WriteFile(filepath.Join(syncRoot, "app.db"+sidecar), []byte("pages"), 0o600))
 
-			o := syncexec.NewExecution(cfg, syncfixture.EmptyBaseline()).ExecuteDownload(t.Context(), syncfixture.DatabaseDownloadAction())
+			o := syncexec.NewExecution(cfg, syncfixture.EmptySyncedState()).ExecuteDownload(t.Context(), syncfixture.DatabaseDownloadAction())
 
 			require.False(t, o.Success)
 			require.ErrorIs(t, o.Error, syncexec.ErrDatabaseInUse)

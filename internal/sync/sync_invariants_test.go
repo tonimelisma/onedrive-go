@@ -32,9 +32,9 @@ import (
 //     checks below also see the observation that follows the last
 //     mutation: local_state is observed truth, refreshed by a scan);
 //   - DB integrity: PRAGMA integrity_check and foreign_key_check pass,
-//     every baseline row agrees with
+//     every synced row agrees with
 //     remote_state (same item at the same path) and with local_state, and
-//     the store's baseline cache equals the baseline view, field for field;
+//     the store's synced state cache equals the `synced` view, field for field;
 //   - nothing left waiting: retry_work and held_deletes are empty, no step
 //     is begun and no item has a temporary name;
 //   - no stray artifacts: no partial download or other .onedrive-go. file in
@@ -61,7 +61,7 @@ type syncHarness struct {
 
 	// placeholdersWithoutIntent are the OneDrive items, by ID, that a
 	// lost-WAL snapshot held as empty files its state database had neither
-	// a pending-create row nor a baseline row for (crashCapture.reopen): the
+	// a pending-create row nor a synced row for (crashCapture.reopen): the
 	// item of a create cut after OneDrive made it, whose committed intent the
 	// lost WAL took. Nothing then tells the item from another client's empty
 	// file, so the restart keeps it beside the local file as two files created
@@ -215,22 +215,22 @@ func assertStoreIntegrity(t *testing.T, eng *testEngine) bool {
 	t.Helper()
 
 	ctx := t.Context()
-	db := syncstoretest.RawDB(t, eng.baseline)
+	db := syncstoretest.RawDB(t, eng.store)
 
 	var integrity string
 	require.NoError(t, db.QueryRowContext(ctx, `PRAGMA integrity_check`).Scan(&integrity))
 	ok := assert.Equal(t, "ok", integrity, "invariant: PRAGMA integrity_check")
 
 	ok = assertForeignKeysClean(t, db) && ok
-	ok = assert.NoError(t, eng.baseline.CheckCacheConsistencyForTest(ctx), "invariant: the baseline cache equals the database") && ok
+	ok = assert.NoError(t, eng.store.CheckCacheConsistencyForTest(ctx), "invariant: the synced-state cache equals the database") && ok
 
 	queries := []struct{ what, sql string }{
 		{"retry_work rows after convergence", `SELECT COUNT(*) FROM retry_work`},
 		{"held deletes after convergence", `SELECT COUNT(*) FROM held_deletes`},
-		{"baseline rows whose item is elsewhere, of another type or absent in remote_state", `SELECT COUNT(*) FROM baseline b
+		{"synced rows whose item is elsewhere, of another type or absent in remote_state", `SELECT COUNT(*) FROM synced b
 			WHERE NOT EXISTS (SELECT 1 FROM remote_state r
 				WHERE r.item_id = b.item_id AND r.path = b.path AND r.item_type = b.item_type)`},
-		{"baseline rows absent from local_state or of another type there", `SELECT COUNT(*) FROM baseline b
+		{"synced rows absent from local_state or of another type there", `SELECT COUNT(*) FROM synced b
 			WHERE NOT EXISTS (SELECT 1 FROM local_state l WHERE l.path = b.path AND l.item_type = b.item_type)`},
 		{
 			"steps begun or temporary names after convergence",
@@ -365,7 +365,7 @@ func readTreeContents(t *testing.T, root string, withFolders bool) map[string]st
 func syncStateRows(t *testing.T, eng *testEngine, query string) string {
 	t.Helper()
 
-	rows, err := syncstoretest.RawDB(t, eng.baseline).QueryContext(t.Context(), query)
+	rows, err := syncstoretest.RawDB(t, eng.store).QueryContext(t.Context(), query)
 	require.NoError(t, err)
 	defer rows.Close()
 	var out strings.Builder
@@ -380,14 +380,14 @@ func syncStateRows(t *testing.T, eng *testEngine, query string) string {
 	return out.String()
 }
 
-// syncStateDump renders the baseline, remote_state and local_state rows for a
+// syncStateDump renders the synced state, remote_state and local_state rows for a
 // failure message: a non-converging seed is diagnosed from these three views.
 func syncStateDump(t *testing.T, eng *testEngine) string {
 	t.Helper()
 
 	var out strings.Builder
 	for _, q := range []struct{ name, sql string }{
-		{"baseline", `SELECT path, item_id, item_type, COALESCE(local_hash, '') || ' / ' || COALESCE(remote_hash, ''), local_inode FROM baseline ORDER BY path`},
+		{"synced", `SELECT path, item_id, item_type, COALESCE(local_hash, '') || ' / ' || COALESCE(remote_hash, ''), local_inode FROM synced ORDER BY path`},
 		{"remote_state", `SELECT path, item_id, item_type, COALESCE(hash, ''), 0 FROM remote_state ORDER BY path`},
 		{"local_state", `SELECT path, '', item_type, COALESCE(hash, ''), local_inode FROM local_state ORDER BY path`},
 		{"steps begun", `SELECT l_name || ' / ' || r_name, r_id, item_type, COALESCE(l_begun, '') || ' / ' || COALESCE(r_begun, ''), 0

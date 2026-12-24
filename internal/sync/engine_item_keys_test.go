@@ -45,7 +45,7 @@ func TestSteps_ARetryFollowsItsItem(t *testing.T) {
 	attempt := func() syncdomain.RetryWorkRow {
 		_, err := eng.RunOnce(t.Context(), syncdomain.SyncBidirectional, RunOptions{})
 		require.NoError(t, err)
-		rows, err := eng.baseline.ListRetryWork(t.Context())
+		rows, err := eng.store.ListRetryWork(t.Context())
 		require.NoError(t, err)
 		require.Len(t, rows, 1)
 
@@ -100,7 +100,7 @@ func TestSteps_AFolderKeptHereIsKeptWhereItsParentGoes(t *testing.T) {
 	runScenarioPass(t, eng)
 	assert.Equal(t, "new\n", remote.tree()["Q/X/new.txt"])
 	var kept int
-	require.NoError(t, syncstoretest.RawDB(t, eng.baseline).QueryRowContext(t.Context(),
+	require.NoError(t, syncstoretest.RawDB(t, eng.store).QueryRowContext(t.Context(),
 		`SELECT COUNT(*) FROM kept_local_folders`).Scan(&kept))
 	assert.Zero(t, kept)
 }

@@ -32,7 +32,7 @@ func nfdShortcutAliasEngine(t *testing.T, mock *syncfixture.EngineMockClient, st
 	identity, err := eng.syncTree.IdentityNoFollow(filepath.Join("Shared", norm.NFD.String("Café")))
 	require.NoError(t, err)
 	stored := "Shared/" + norm.NFC.String("Café")
-	require.NoError(t, eng.baseline.ReplaceShortcutRootsForTest(t.Context(), []syncshortcut.ShortcutRootRecord{{
+	require.NoError(t, eng.store.ReplaceShortcutRootsForTest(t.Context(), []syncshortcut.ShortcutRootRecord{{
 		NamespaceID:       syncfixture.ShortcutNamespaceTestID,
 		BindingItemID:     "binding-1",
 		RelativeLocalPath: stored,
@@ -73,7 +73,7 @@ func TestEngine_ShortcutAliasWithNFDNameOnDiskIsNotARename(t *testing.T) {
 	require.NoError(t, err)
 	assert.False(t, changed, "the alias is unchanged")
 	assert.DirExists(t, aliasOnDisk)
-	roots, err := eng.baseline.ListShortcutRoots(t.Context())
+	roots, err := eng.store.ListShortcutRoots(t.Context())
 	require.NoError(t, err)
 	require.Len(t, roots, 1)
 	assert.Equal(t, syncshortcut.ShortcutRootStateActive, roots[0].State)

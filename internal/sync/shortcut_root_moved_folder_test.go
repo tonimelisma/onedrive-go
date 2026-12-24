@@ -94,7 +94,7 @@ func shareSharedFolderAt(t *testing.T, eng *testEngine, syncRoot, name string) {
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "friends.txt"), []byte("friend\n"), 0o600))
 	identity, err := eng.syncTree.IdentityNoFollow(name)
 	require.NoError(t, err)
-	require.NoError(t, eng.baseline.ReplaceShortcutRootsForTest(t.Context(), []syncshortcut.ShortcutRootRecord{{
+	require.NoError(t, eng.store.ReplaceShortcutRootsForTest(t.Context(), []syncshortcut.ShortcutRootRecord{{
 		NamespaceID:       syncfixture.ShortcutNamespaceTestID,
 		BindingItemID:     "binding-1",
 		RelativeLocalPath: name,

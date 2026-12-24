@@ -19,7 +19,7 @@ import (
 // transaction commit, fails with the armed error. Every
 // `fmt.Errorf("sync: …: %w")` branch of the store was otherwise unreachable,
 // and the invariant that a failed write leaves the database and the
-// in-memory baseline cache agreeing was unproven.
+// in-memory cache of the synced state agreeing was unproven.
 
 // newFaultStore opens a fresh store through the fault driver and returns the
 // fault that governs its connections.

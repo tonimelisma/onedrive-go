@@ -94,7 +94,7 @@ The target durable projection is intentionally small:
 - `actionable` -> `observation_issues` only when observation or probe proves a
   durable current-truth/content problem; execution-owned actionable results do
   not upsert observation rows directly
-- `success` -> baseline/remote-state commit plus explicit durable cleanup where
+- `success` -> synced-state/remote-state commit plus explicit durable cleanup where
   required
 - `superseded` -> no ordinary retry/block row; clear any exact existing
   `retry_work` row for the stale action and let the next plan decide from

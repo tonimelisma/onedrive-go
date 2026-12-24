@@ -36,7 +36,7 @@ type mountRootObservation struct {
 
 func (flow *observation) observeMountRootRemote(
 	ctx context.Context,
-	bl syncdomain.BaselineView,
+	bl syncdomain.SyncedState,
 	fullReconcile bool,
 ) (mountRootObservation, error) {
 	if !flow.hasRemoteMountRoot() {
@@ -150,7 +150,7 @@ func convertMountRootItems(
 	items []graph.Item,
 	remoteRootItemID string,
 	remoteDriveID driveid.ID,
-	bl syncdomain.BaselineView,
+	bl syncdomain.SyncedState,
 	logger *slog.Logger,
 	itemClient ItemClient,
 	remotePathByID func(itemID string) (string, bool),
@@ -165,13 +165,13 @@ func shouldFallbackMountRootDelta(err error) bool {
 	return errors.Is(err, graph.ErrMethodNotAllowed) || errors.Is(err, graph.ErrNotFound)
 }
 
-func detectMountRootOrphans(items []graph.Item, remoteDriveID driveid.ID, bl syncdomain.BaselineView) []syncdomain.RemoteItem {
+func detectMountRootOrphans(items []graph.Item, remoteDriveID driveid.ID, bl syncdomain.SyncedState) []syncdomain.RemoteItem {
 	seen := make(map[string]struct{}, len(items))
 	for i := range items {
 		seen[items[i].ID] = struct{}{}
 	}
 
-	return syncstore.FindBaselineOrphans(bl, seen, remoteDriveID)
+	return syncstore.FindSyncedOrphans(bl, seen, remoteDriveID)
 }
 
 // validateMountRootListingParents rejects a recursive listing whose items do
@@ -221,7 +221,7 @@ func (flow *engineFlow) commitObservedItems(
 
 func (rt *observation) watchMountRootRemote(
 	ctx context.Context,
-	bl syncdomain.BaselineView,
+	bl syncdomain.SyncedState,
 	batches chan<- syncobserve.RemoteObservationBatch,
 	interval time.Duration,
 ) error {
@@ -261,7 +261,7 @@ func (rt *observation) watchMountRootRemote(
 // listing, which the watch retries; err ends the watch.
 func (rt *observation) pollMountRoot(
 	ctx context.Context,
-	bl syncdomain.BaselineView,
+	bl syncdomain.SyncedState,
 	batches chan<- syncobserve.RemoteObservationBatch,
 	outage *syncobserve.PollOutageLog,
 ) (pollErr, err error) {

@@ -833,14 +833,14 @@ const EngineTestDriveID = "0000000000000001"
 // TestDriveID is the canonical drive ID used by engine tests.
 const TestDriveID = synctest.TestDriveID
 
-// EmptyBaseline returns a baseline with no entries.
-func EmptyBaseline() *syncdomain.BaselineSnapshot {
-	return syncdomain.NewBaselineSnapshot(nil)
+// EmptySyncedState returns a synced row with no entries.
+func EmptySyncedState() *syncdomain.SyncedSnapshot {
+	return syncdomain.NewSyncedSnapshot(nil)
 }
 
-// BaselineWith returns a baseline holding the given entries.
-func BaselineWith(entries ...*syncdomain.BaselineEntry) *syncdomain.BaselineSnapshot {
-	return syncdomain.NewBaselineSnapshot(entries)
+// SyncedStateWith returns a synced state holding the given entries.
+func SyncedStateWith(entries ...*syncdomain.SyncedEntry) *syncdomain.SyncedSnapshot {
+	return syncdomain.NewSyncedSnapshot(entries)
 }
 
 // TestLogger returns a *slog.Logger wired to t.Log for clean test output.

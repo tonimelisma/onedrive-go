@@ -28,7 +28,7 @@ func assertRecord(t *testing.T, record synctest.CapturedRecord, want map[string]
 
 // newLogScanTree is a sync folder with an unchanged synced file, a changed
 // one, a new file, a new folder and an entry of each skipped kind.
-func newLogScanTree(t *testing.T) (string, *syncdomain.BaselineSnapshot) {
+func newLogScanTree(t *testing.T) (string, *syncdomain.SyncedSnapshot) {
 	t.Helper()
 	dir := t.TempDir()
 	old := time.Now().Add(-time.Hour)
@@ -47,7 +47,7 @@ func newLogScanTree(t *testing.T) (string, *syncdomain.BaselineSnapshot) {
 	changed, err := os.Stat(filepath.Join(dir, "changed.txt"))
 	require.NoError(t, err)
 
-	return dir, syncfixture.BaselineWith(
+	return dir, syncfixture.SyncedStateWith(
 		syncedFileAt(t, "same.txt", same, same.Size(), "h-same"),
 		syncedFileAt(t, "changed.txt", changed, 1, "h-old"),
 	)
@@ -57,11 +57,11 @@ func newLogScanTree(t *testing.T) (string, *syncdomain.BaselineSnapshot) {
 func TestFullScan_LogsWhatItDecidedAndCountsTheRest(t *testing.T) {
 	t.Parallel()
 
-	dir, baseline := newLogScanTree(t)
+	dir, synced := newLogScanTree(t)
 	capture, logger := synctest.NewLogCapture()
 	clock := aheadClock{SyncClock: syncdomain.RealClock{}}
 	obs := NewLocalObserver(&LocalObserverInputs{
-		Baseline: baseline, Logger: logger, Clock: clock,
+		Synced: synced, Logger: logger, Clock: clock,
 		ContentFilter: syncdomain.ContentFilterConfig{IgnoredPaths: []string{"*.log"}},
 		Hooks: Hooks{HashFile: func(_ context.Context, path string) (string, error) {
 			return "hash-of-" + filepath.Base(path), nil
@@ -127,10 +127,10 @@ func (c aheadClock) Now() time.Time { return c.SyncClock.Now().Add(time.Hour) }
 func TestSafetyScan_ReportsAtInfoOnlyWhenItFindsSomethingNew(t *testing.T) {
 	t.Parallel()
 
-	dir, baseline := newLogScanTree(t)
+	dir, synced := newLogScanTree(t)
 	capture, logger := synctest.NewLogCapture()
 	obs := NewLocalObserver(&LocalObserverInputs{
-		Baseline: baseline, Logger: logger, Batches: make(chan LocalObservation, 8),
+		Synced: synced, Logger: logger, Batches: make(chan LocalObservation, 8),
 		Clock: aheadClock{SyncClock: syncdomain.RealClock{}},
 		Hooks: Hooks{HashFile: func(context.Context, string) (string, error) { return "scan-hash", nil }},
 	})
@@ -211,7 +211,7 @@ func TestWatchHandlers_LogWhatBecameOfEachEvent(t *testing.T) {
 			}
 			capture, logger := synctest.NewLogCapture()
 			obs := NewLocalObserver(&LocalObserverInputs{
-				Baseline: syncfixture.EmptyBaseline(), Logger: logger, Batches: make(chan LocalObservation, 4),
+				Synced: syncfixture.EmptySyncedState(), Logger: logger, Batches: make(chan LocalObservation, 4),
 				ContentFilter: syncdomain.ContentFilterConfig{IgnoredPaths: []string{"*.log"}},
 				Hooks:         Hooks{HashFile: func(context.Context, string) (string, error) { return "h1", nil }},
 			})
@@ -245,10 +245,10 @@ func TestFullDelta_LogsChangesAndCountsUnchangedItems(t *testing.T) {
 			},
 			DeltaLink: link,
 		}}}},
-		Baseline: syncfixture.BaselineWith(
-			&syncdomain.BaselineEntry{Path: "same.txt", DriveID: drive, ItemID: "same", ItemType: syncdomain.ItemTypeFile, RemoteHash: "h1"},
-			&syncdomain.BaselineEntry{Path: "before.txt", DriveID: drive, ItemID: "moved", ItemType: syncdomain.ItemTypeFile, RemoteHash: "h2"},
-			&syncdomain.BaselineEntry{Path: "gone.txt", DriveID: drive, ItemID: "gone", ItemType: syncdomain.ItemTypeFile},
+		Synced: syncfixture.SyncedStateWith(
+			&syncdomain.SyncedEntry{Path: "same.txt", DriveID: drive, ItemID: "same", ItemType: syncdomain.ItemTypeFile, RemoteHash: "h1"},
+			&syncdomain.SyncedEntry{Path: "before.txt", DriveID: drive, ItemID: "moved", ItemType: syncdomain.ItemTypeFile, RemoteHash: "h2"},
+			&syncdomain.SyncedEntry{Path: "gone.txt", DriveID: drive, ItemID: "gone", ItemType: syncdomain.ItemTypeFile},
 		),
 		DriveID: drive,
 		Logger:  logger,

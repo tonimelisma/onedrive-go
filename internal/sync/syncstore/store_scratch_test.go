@@ -75,15 +75,15 @@ func seedScratchPlanningSource(t *testing.T, store *SyncStore, driveID driveid.I
 	require.NoError(t, store.MarkFullRemoteRefresh(ctx, driveID, refreshAt, syncdomain.RemoteObservationModeDelta))
 }
 
-// seedScratchPlanningBaseline seeds the synced items the scratch store must
+// seedScratchPlanningSyncedState seeds the synced items the scratch store must
 // copy.
-func seedScratchPlanningBaseline(t *testing.T, store *SyncStore) {
+func seedScratchPlanningSyncedState(t *testing.T, store *SyncStore) {
 	t.Helper()
 
 	seedSynced(t, store, syncedItem{
-		Path: "baseline.txt",
+		Path: "synced.txt",
 
-		ItemID:     "baseline-1",
+		ItemID:     "synced-1",
 		ItemType:   syncdomain.ItemTypeFile,
 		LocalHash:  "local-hash",
 		RemoteHash: "remote-hash",
@@ -93,7 +93,7 @@ func seedScratchPlanningBaseline(t *testing.T, store *SyncStore) {
 
 		LocalMtime:  303,
 		RemoteMtime: 404,
-		ETag:        "etag-baseline",
+		ETag:        "etag-synced",
 	}, syncedFolder("folder", "folder"))
 }
 
@@ -106,7 +106,7 @@ func TestCreateScratchPlanningStore_SeedsCommittedStateAndCleansUp(t *testing.T)
 	driveID := driveid.New(syncfixture.TestDriveID)
 
 	seedScratchPlanningSource(t, store, driveID)
-	seedScratchPlanningBaseline(t, store)
+	seedScratchPlanningSyncedState(t, store)
 
 	scratch, cleanup, err := store.CreateScratchPlanningStore(ctx)
 	require.NoError(t, err)
@@ -133,14 +133,14 @@ func TestCreateScratchPlanningStore_SeedsCommittedStateAndCleansUp(t *testing.T)
 	assert.Equal(t, "remote-2", remoteRows[1].ItemID)
 	assert.Equal(t, "remote-1", remoteRows[2].ItemID)
 
-	loadedBaseline, err := scratch.Load(ctx)
+	loadedSyncedState, err := scratch.Load(ctx)
 	require.NoError(t, err)
-	require.Equal(t, 2, loadedBaseline.Len())
+	require.Equal(t, 2, loadedSyncedState.Len())
 
-	entry, ok := loadedBaseline.GetByPath("baseline.txt")
+	entry, ok := loadedSyncedState.GetByPath("synced.txt")
 	require.True(t, ok)
-	assert.Equal(t, "baseline-1", entry.ItemID)
-	assert.Equal(t, "etag-baseline", entry.ETag)
+	assert.Equal(t, "synced-1", entry.ItemID)
+	assert.Equal(t, "etag-synced", entry.ETag)
 	assert.Equal(t, int64(33), entry.LocalSize)
 	assert.True(t, entry.LocalSizeKnown)
 	assert.Equal(t, int64(44), entry.RemoteSize)
@@ -154,7 +154,7 @@ func TestCreateScratchPlanningStore_SeedsCommittedStateAndCleansUp(t *testing.T)
 // Validates: R-2.1.5, R-6.5.2
 //
 // A dry run plans from what is committed: the scratch store copies the
-// baseline view, not the cache, so a cache that lags or leads the
+// `synced` view, not the cache, so a cache that lags or leads the
 // database cannot reach the plan.
 func TestCreateScratchPlanningStore_CopiesTheDatabaseNotAStaleCache(t *testing.T) {
 	t.Parallel()
@@ -172,7 +172,7 @@ func TestCreateScratchPlanningStore_CopiesTheDatabaseNotAStaleCache(t *testing.T
 			VALUES ('file', 1, 'committed.txt', 1, 1, 'item-committed')`)
 
 	require.NoError(t, err)
-	store.cachedBaseline().swap(indexBaselineEntries([]*syncdomain.BaselineEntry{{
+	store.cachedSyncedState().swap(indexSyncedEntries([]*syncdomain.SyncedEntry{{
 		Path: "cache-only.txt", DriveID: driveID, ItemID: "item-cache-only", ParentID: "root", ItemType: syncdomain.ItemTypeFile,
 	}}))
 

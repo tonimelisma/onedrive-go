@@ -4,7 +4,7 @@
 // Contents:
 //   - FullScan:                orchestrates walk + hash phases → ScanResult
 //   - makeWalkFunc:            builds the filepath.WalkDir callback
-//   - classifyObservedInfo:    classifies one observed entry against baseline
+//   - classifyObservedInfo:    classifies one observed entry against the synced state
 //
 // Related files:
 //   - admission.go:               which entries observation takes
@@ -33,12 +33,12 @@ import (
 
 // ScanResult is the return type of FullScan. Rows are the whole current local
 // snapshot that local_state persists: a path with no row is absent. Events
-// list the entries that are new or changed against the baseline, by path and
+// list the entries that are new or changed against the synced state, by path and
 // kind, with case collisions removed; no decision reads them. Skipped are
 // user-actionable rejections (invalid names, path too long, file too large)
 // that the engine should record.
 type ScanResult struct {
-	// Changed are the rows that are new or differ from the baseline, those of
+	// Changed are the rows that are new or differ from the synced state, those of
 	// colliding names left out.
 	Changed []syncdomain.LocalStateRow
 	Rows    []syncdomain.LocalStateRow
@@ -69,7 +69,7 @@ const (
 
 // FullScan walks the sync root directory and returns a ScanResult holding a
 // row for every entry on disk, the entries that are new or changed against
-// the baseline, and any skipped items that should be recorded as observation
+// the synced state, and any skipped items that should be recorded as observation
 // issues. A synced item that is gone has no row.
 //
 // Three-phase design:
@@ -90,7 +90,7 @@ func (o *LocalObserver) FullScan(ctx context.Context, tree *synctree.Root) (Scan
 	if err != nil {
 		return ScanResult{}, err
 	}
-	scan := newFullScan(syncRoot, rootDevice, o.baseline.Len())
+	scan := newFullScan(syncRoot, rootDevice, o.synced.Len())
 	scan.startNano = o.clock.Now().UnixNano()
 	if err := scan.noteFolder(tree, "."); err != nil {
 		return ScanResult{}, err
@@ -174,7 +174,7 @@ func (o *LocalObserver) validateFullScanRoot(tree *synctree.Root, syncRoot strin
 }
 
 // makeWalkFunc returns a WalkDirFunc that classifies filesystem entries
-// against the baseline. New folders are appended to changed directly.
+// against the synced state. New folders are appended to changed directly.
 // Files that need hashing are appended to jobs for phase 2. User-actionable
 // rejections are appended to skipped for engine recording.
 func (o *LocalObserver) makeWalkFunc(
@@ -287,7 +287,7 @@ func (o *LocalObserver) setAsideFilteredEntry(
 }
 
 // processEntry reads file info, marks the path as observed, and classifies
-// the local change against the baseline. New folders are appended to
+// the local change against the synced state. New folders are appended to
 // changed directly; files that need hashing are appended to jobs for phase 2.
 func (o *LocalObserver) processEntry(
 	fsPath, dbRelPath string, d fs.DirEntry, scan *fullScan,
@@ -329,13 +329,13 @@ func (o *LocalObserver) processEntry(
 // collision finding blocks the path until one of the two is gone, and the
 // path's row keeps describing the synced item.
 //
-// The synced item is the entry of the baseline's kind; for a file it must
-// also be the inode the baseline recorded, so of two files the synced one
+// The synced item is the entry of the synced state's kind; for a file it must
+// also be the inode the synced state recorded, so of two files the synced one
 // keeps the row with its own change, if any. When neither entry is the
-// synced file, the row keeps the baseline's facts. The other entry's size,
+// synced file, the row keeps the synced state's facts. The other entry's size,
 // time and hash never become the row: its hash jobs are dropped, and a folder
 // twin is not walked, or, walked first, loses the rows found below it. Of two
-// folders with one stored path, the one that is the inode the baseline
+// folders with one stored path, the one that is the inode the synced state
 // recorded is the synced folder and the other is the twin; when neither is,
 // nothing says which holds the synced content, so both stay walked (unknown
 // is not absent) and only the collision is reported. A followed symlink counts
@@ -347,14 +347,14 @@ func (o *LocalObserver) admitSyncedEntry(
 	if !info.Mode().IsRegular() && !info.IsDir() {
 		return true
 	}
-	base, found := o.baseline.GetByPath(dbRelPath)
+	base, found := o.synced.GetByPath(dbRelPath)
 	if !found || (base.ItemType != syncdomain.ItemTypeFile && base.ItemType != syncdomain.ItemTypeFolder) {
 		return true
 	}
 
-	current := syncedEntry{
+	current := foundEntry{
 		fsPath: fsPath, isDir: info.IsDir(), isSynced: isSyncedEntry(info, &base),
-		isBaselineInode: sameBaselineIdentity(info, &base),
+		isSyncedInode: sameSyncedIdentity(info, &base),
 	}
 	first, seen := scan.syncedEntryAt(dbRelPath)
 	if !seen {
@@ -363,8 +363,8 @@ func (o *LocalObserver) admitSyncedEntry(
 	}
 	folderTwins := first.isDir && current.isDir && base.ItemType == syncdomain.ItemTypeFolder
 	if folderTwins {
-		// Only the baseline's inode tells the synced folder from its twin.
-		first.isSynced, current.isSynced = first.isBaselineInode, current.isBaselineInode
+		// Only the synced state's inode tells the synced folder from its twin.
+		first.isSynced, current.isSynced = first.isSyncedInode, current.isSyncedInode
 	}
 
 	o.reportSyncedTwin(&first, &current, dbRelPath, scan)
@@ -383,7 +383,7 @@ func (o *LocalObserver) admitSyncedEntry(
 	default:
 		scan.dropEntry(first, dbRelPath)
 		scan.keepSyncedEntry(dbRelPath, first)
-		synced := baselineLocalStateRow(&base)
+		synced := syncedLocalStateRow(&base)
 		scan.setRow(&synced)
 		return false
 	}
@@ -391,7 +391,7 @@ func (o *LocalObserver) admitSyncedEntry(
 
 // reportSyncedTwin records, once per stored path, that a second entry has a
 // synced item's stored path, and marks both entries reported.
-func (o *LocalObserver) reportSyncedTwin(first, current *syncedEntry, dbRelPath string, scan *fullScan) {
+func (o *LocalObserver) reportSyncedTwin(first, current *foundEntry, dbRelPath string, scan *fullScan) {
 	if !first.twinReported {
 		scan.skipped = append(scan.skipped, syncdomain.SkippedItem{
 			Path:   dbRelPath,
@@ -414,23 +414,23 @@ func (o *LocalObserver) reportSyncedTwin(first, current *syncedEntry, dbRelPath 
 // collision, not a fresh name whose upload would land in the synced item.
 func (o *LocalObserver) observeSetAside(scan *fullScan, dbRelPath, fsPath string) {
 	scan.markPresent(dbRelPath)
-	if _, synced := o.baseline.GetByPath(dbRelPath); synced {
+	if _, synced := o.synced.GetByPath(dbRelPath); synced {
 		scan.names.Add(dbRelPath, filepath.Base(fsPath))
 	}
 }
 
 // isSyncedEntry reports whether info can be the synced item base records:
-// an entry of its kind, and for a file the inode the baseline recorded.
-func isSyncedEntry(info fs.FileInfo, base *syncdomain.BaselineEntry) bool {
+// an entry of its kind, and for a file the inode the synced state recorded.
+func isSyncedEntry(info fs.FileInfo, base *syncdomain.SyncedEntry) bool {
 	if base.ItemType == syncdomain.ItemTypeFolder {
 		return info.IsDir()
 	}
 
-	return info.Mode().IsRegular() && sameBaselineIdentity(info, base)
+	return info.Mode().IsRegular() && sameSyncedIdentity(info, base)
 }
 
-// baselineLocalStateRow is the local row the last sync recorded for an item.
-func baselineLocalStateRow(base *syncdomain.BaselineEntry) syncdomain.LocalStateRow {
+// syncedLocalStateRow is the local row the last sync recorded for an item.
+func syncedLocalStateRow(base *syncdomain.SyncedEntry) syncdomain.LocalStateRow {
 	return syncdomain.LocalStateRow{
 		Path:             base.Path,
 		ItemType:         base.ItemType,
@@ -528,7 +528,7 @@ func (o *LocalObserver) recordLeftOut(
 }
 
 // classifyObservedInfo determines the change type for a single observed local
-// entry by comparing it against the baseline. New folders go directly to
+// entry by comparing it against the synced state. New folders go directly to
 // changed; files that need hashing are appended to jobs for the parallel hash
 // phase.
 func (o *LocalObserver) classifyObservedInfo(
@@ -537,12 +537,12 @@ func (o *LocalObserver) classifyObservedInfo(
 	kind syncdomain.ObservedKind,
 	scan *fullScan,
 ) error {
-	var existing *syncdomain.BaselineEntry
-	if baselineEntry, found := o.baseline.GetByPath(dbRelPath); found {
-		existing = &baselineEntry
+	var existing *syncdomain.SyncedEntry
+	if syncedRow, found := o.synced.GetByPath(dbRelPath); found {
+		existing = &syncedRow
 	}
 
-	// No baseline entry — this is a new item.
+	// No synced entry — this is a new item.
 	if existing == nil {
 		row := scan.row(dbRelPath)
 		if kind == syncdomain.ObservedKindDir {
@@ -575,7 +575,7 @@ func (o *LocalObserver) classifyObservedInfo(
 	return o.detectFileContentChange(fsPath, dbRelPath, info, existing, scan)
 }
 
-// detectFileContentChange compares a file against its baseline entry to detect
+// detectFileContentChange compares a file against its synced entry to detect
 // content modifications. Uses mtime+size as a fast path — only adds a hash
 // job when metadata suggests a change. This is the industry standard
 // (rsync, rclone, Syncthing, Git all use this pattern). Includes a
@@ -583,12 +583,12 @@ func (o *LocalObserver) classifyObservedInfo(
 // are always hashed, because they may have been modified in the same clock
 // tick as the last sync (Git's "racily clean" problem).
 func (o *LocalObserver) detectFileContentChange(
-	fsPath, dbRelPath string, info fs.FileInfo, base *syncdomain.BaselineEntry,
+	fsPath, dbRelPath string, info fs.FileInfo, base *syncdomain.SyncedEntry,
 	scan *fullScan,
 ) error {
 	row := scan.row(dbRelPath)
 
-	if CanReuseBaselineHash(info, base, scan.startNano) {
+	if CanReuseSyncedHash(info, base, scan.startNano) {
 		o.scanLog.unchanged++
 		row.Hash = base.LocalHash
 		scan.setRow(&row)

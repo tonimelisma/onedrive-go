@@ -15,7 +15,7 @@ import (
 
 func (r *oneShotRunner) runLiveCurrentPlan(
 	ctx context.Context,
-	bl syncdomain.BaselineView,
+	bl syncdomain.SyncedState,
 	mode syncdomain.SyncMode,
 	opts RunOptions,
 ) (*runtimePlan, error) {
@@ -35,7 +35,7 @@ func (r *oneShotRunner) runLiveCurrentPlan(
 
 func (r *oneShotRunner) runDryRunCurrentPlan(
 	ctx context.Context,
-	bl syncdomain.BaselineView,
+	bl syncdomain.SyncedState,
 	mode syncdomain.SyncMode,
 	opts RunOptions,
 ) (*runtimePlan, error) {
@@ -51,7 +51,7 @@ func (r *oneShotRunner) runDryRunCurrentPlan(
 
 func (rt *watchRuntime) runBootstrapCurrentPlan(
 	ctx context.Context,
-	bl syncdomain.BaselineView,
+	bl syncdomain.SyncedState,
 	mode syncdomain.SyncMode,
 ) (*runtimePlan, error) {
 	fullRefresh, err := rt.shouldRunFullRemoteRefresh(ctx, false)
@@ -156,7 +156,7 @@ type runtimePlan struct {
 
 func (flow *engineFlow) observeAndCommitCurrentState(
 	ctx context.Context,
-	bl syncdomain.BaselineView,
+	bl syncdomain.SyncedState,
 	fullReconcile bool,
 ) (*syncobserve.RemoteObservationBatch, error) {
 	flow.deps.progress(Progress{Kind: ProgressCheckingRemote})
@@ -177,7 +177,7 @@ func (flow *engineFlow) observeAndCommitCurrentState(
 
 func (flow *engineFlow) observeAndCommitRemoteCurrentState(
 	ctx context.Context,
-	bl syncdomain.BaselineView,
+	bl syncdomain.SyncedState,
 	fullReconcile bool,
 ) (*syncobserve.RemoteObservationBatch, error) {
 	start := flow.deps.now()
@@ -269,7 +269,7 @@ func (flow *engineFlow) applyShortcutObservationBatch(ctx context.Context, batch
 
 func (flow *engineFlow) observeLocalCurrentState(
 	ctx context.Context,
-	bl syncdomain.BaselineView,
+	bl syncdomain.SyncedState,
 	recordHashes bool,
 ) (syncobserve.ScanResult, error) {
 	localResult, err := flow.observeLocal(ctx, bl, recordHashes)
@@ -282,7 +282,7 @@ func (flow *engineFlow) observeLocalCurrentState(
 
 func (flow *engineFlow) refreshAndCommitLocalCurrentState(
 	ctx context.Context,
-	bl syncdomain.BaselineView,
+	bl syncdomain.SyncedState,
 ) (syncobserve.ScanResult, error) {
 	start := flow.deps.now()
 	localResult, err := flow.observeLocalCurrentState(ctx, bl, true)
@@ -311,7 +311,7 @@ func (flow *engineFlow) refreshAndCommitLocalCurrentState(
 
 func (flow *observation) observeRemoteWithShortcutTopology(
 	ctx context.Context,
-	bl syncdomain.BaselineView,
+	bl syncdomain.SyncedState,
 ) ([]syncdomain.RemoteItem, string, syncshortcut.ShortcutTopologyBatch, error) {
 	state, err := flow.deps.store.ReadObservationState(ctx)
 	if err != nil {
@@ -323,7 +323,7 @@ func (flow *observation) observeRemoteWithShortcutTopology(
 		return nil, "", syncshortcut.ShortcutTopologyBatch{}, fmt.Errorf("sync: refresh shortcut protected roots: %w", refreshErr)
 	}
 	obs := flow.remote.observer(ctx, &syncobserve.RemoteObserverInputs{
-		Baseline:            bl,
+		Synced:              bl,
 		Logger:              flow.deps.logger,
 		ShortcutNamespaceID: flow.cfg.shortcutNamespaceID,
 		ProtectedRoots:      flow.roots.current(),
@@ -352,7 +352,7 @@ func (flow *observation) observeRemoteWithShortcutTopology(
 // false, since it must leave the store as it found it.
 func (flow *engineFlow) observeLocal(
 	ctx context.Context,
-	bl syncdomain.BaselineView,
+	bl syncdomain.SyncedState,
 	recordHashes bool,
 ) (syncobserve.ScanResult, error) {
 	if err := flow.roots.refresh(ctx); err != nil {
@@ -372,8 +372,8 @@ func (flow *engineFlow) observeLocal(
 		return syncobserve.ScanResult{}, err
 	}
 	obs := flow.local.observer(&syncobserve.LocalObserverInputs{
-		Baseline: bl,
-		Logger:   flow.deps.logger,
+		Synced: bl,
+		Logger: flow.deps.logger,
 		// This scan runs no timers. Its racily-clean window is measured on
 		// the run's clock, the one every other time decision of the run
 		// reads.
@@ -400,7 +400,7 @@ const errReadingPlanningState = "sync: reading sync state: %w"
 
 func (flow *engineFlow) loadDryRunCurrentObservation(
 	ctx context.Context,
-	bl syncdomain.BaselineView,
+	bl syncdomain.SyncedState,
 	fullReconcile bool,
 ) (result *currentObservation, err error) {
 	flow.deps.progress(Progress{Kind: ProgressCheckingRemote})

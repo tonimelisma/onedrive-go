@@ -50,7 +50,7 @@ Sync ignores these instead of creating nested sync runtimes.
 
 ## Sync Engine
 
-### Baseline
+### Synced state
 
 The authoritative durable record of successfully converged item truth for one
 mount. It stores per-item identity plus local and remote comparison facts used
@@ -83,7 +83,7 @@ called scopes.
 
 ### Sync Store
 
-The per-mount SQLite database containing `baseline`, `local_state`,
+The per-mount SQLite database containing `synced`, `local_state`,
 `remote_state`, `observation_issues`, `retry_work`, `block_scopes`,
 and `observation_state`.
 

@@ -4058,7 +4058,7 @@ func TestRunOnce_AFileEditedHereThatBothSidesMovedStaysOneItem(t *testing.T) {
 //
 // Here f is renamed g and edited, while OneDrive renames it g too. The file
 // here has f's identity at the path OneDrive moved f to, so it is f: the
-// baseline is re-keyed to g, keeping the synced content, and the edit is
+// synced state is re-keyed to g, keeping the synced content, and the edit is
 // uploaded as the same item, never downloaded over nor kept as a conflict
 // copy beside OneDrive's version.
 //

@@ -295,7 +295,7 @@ item is non-empty and at least as large as what was sent: enrichment adds
 metadata, it never empties a file) or `transferMismatch`. A mismatch is
 read back by ID once, because server processing can briefly show pre-commit
 facts, and then fails with `ErrUploadVerificationFailed`: an Info line and a
-success would leave the baseline recording different bytes on each side as
+success would leave the synced state recording different bytes on each side as
 converged, forever. An upload completion without an item
 (`graph.ErrUploadCompletedWithoutItem`) is looked up by ID, or for a create
 by its name in the parent (`FindExistingChild`: one read of the name, the
@@ -314,7 +314,7 @@ Evidence: `TestTransferManager_Upload_PersonalHashMismatchFails`,
 `TestTransferManager_Upload_MismatchThatReadsBackVerifiedSucceeds`,
 `TestTransferManager_Upload_WarnsOnHashMismatch` (enrichment accepted),
 `TestTransferManager_Upload_CompletionWithoutItemIsLookedUp`,
-`TestExecuteUpload_ResponseSizeMismatch_DoesNotCommitBaseline`.
+`TestExecuteUpload_ResponseSizeMismatch_DoesNotCommitSyncedState`.
 
 Before 2026-10-25 files up to 4 MiB were PUT and then PATCHed, which live
 probe 7 showed makes two versions per upload on Personal as well as Business
@@ -734,7 +734,7 @@ filesystem before the verdict); an error document never reaches the
 verdict. The signature matters because an HTML or JSON error page served
 with HTTP 200, or an empty or truncated body, is smaller too: accepting any
 size difference put the page on disk as the photo and recorded it in the
-baseline as synced (local hash of the page, remote hash the real one), never
+synced state as synced (local hash of the page, remote hash the real one), never
 to be fetched again. Anything else about a `.heic` is an ordinary mismatch
 and goes through the retries and `ErrDownloadIntegrity`. The graph
 boundary's HTML/JSON gate (`checkDownloadBodyType`) still applies to hashless
@@ -1005,7 +1005,7 @@ generated in memory, peak transfers equal `TreeWorkers`),
 
 Decision records: [ADR 0005](../adr/0005-per-side-hash-baselines.md), [ADR 0019](../adr/0019-transfer-stall-deadlines.md).
 
-SharePoint enrichment silently modifies files after upload (hash/size change). Per-side hash baselines (`local_hash`, `remote_hash`) handle this natively once `verifyTransfer` has classified the difference as enrichment: new hashes are compared with what that same side last had, with no false conflicts. A difference outside that class is not recorded at all.
+SharePoint enrichment silently modifies files after upload (hash/size change). Per-side hashes (`local_hash`, `remote_hash`) handle this natively once `verifyTransfer` has classified the difference as enrichment: new hashes are compared with what that same side last had, with no false conflicts. A difference outside that class is not recorded at all.
 
 ## Byte Progress
 

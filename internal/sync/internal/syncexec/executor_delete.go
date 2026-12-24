@@ -59,7 +59,7 @@ func findNonDisposable(tree *synctree.Root, dirPath string, isDisposable func(st
 }
 
 // ExecuteLocalDelete removes a local file or folder with S4 safety: a file
-// leaves only when its content still matches the baseline; a mismatch keeps
+// leaves only when its content still matches the synced state; a mismatch keeps
 // it and supersedes the delete, so the next plan uploads the newer content
 // instead of deleting it. A removed shared folder's release drives the same
 // delete (engine_shortcut_release.go).
@@ -156,7 +156,7 @@ func (e *Executor) DeleteLocalFolder(ctx context.Context, action *syncdomain.Act
 				// Everything left is content sync deliberately does not own
 				// (an ignored dir, a dotfile under ignore_dotfiles). Failing
 				// here retried forever. The folder's synced identity
-				// is gone on OneDrive, so drop it from the baseline and keep
+				// is gone on OneDrive, so drop it from the synced state and keep
 				// the folder with what it still holds. The outcome names the
 				// kept folder, so the decision does not read it as new local
 				// content and re-create it online (R-2.17.2) while it stays
@@ -572,8 +572,8 @@ func (e *Executor) validateRemoteFolderDeleteChildren(ctx context.Context, drive
 	}
 
 	folderPath := action.Path
-	if e.baseline != nil {
-		if folder, synced := e.baseline.GetByID(action.ItemID); synced {
+	if e.synced != nil {
+		if folder, synced := e.synced.GetByID(action.ItemID); synced {
 			folderPath = folder.Path
 		}
 	}
@@ -620,11 +620,11 @@ func (e *Executor) validateRemoteFolderDeleteChildren(ctx context.Context, drive
 // planned for; folderPath is the synced path of the deleted folder.
 func (e *Executor) validateLiveFolderDeleteChild(action *syncdomain.Action, folderPath string, child *graph.Item) error {
 	var (
-		known  syncdomain.BaselineEntry
+		known  syncdomain.SyncedEntry
 		synced bool
 	)
-	if e.baseline != nil {
-		known, synced = e.baseline.GetByID(child.ID)
+	if e.synced != nil {
+		known, synced = e.synced.GetByID(child.ID)
 	}
 	if !synced {
 		return stalePreconditionError("remote delete folder %s holds %q, which sync has not seen", action.Path, child.Name)
@@ -645,9 +645,9 @@ func (e *Executor) validateLiveFolderDeleteChild(action *syncdomain.Action, fold
 }
 
 // liveFileChangedSinceSync compares a live file with its synced record by
-// content hash, eTag and size. The baseline keeps no cTag, so a content change
+// content hash, eTag and size. The synced state keeps no cTag, so a content change
 // that kept the eTag and hash (none is known) is the remaining blind spot.
-func liveFileChangedSinceSync(live *graph.Item, known *syncdomain.BaselineEntry) bool {
+func liveFileChangedSinceSync(live *graph.Item, known *syncdomain.SyncedEntry) bool {
 	if liveHash := live.QuickXorHash; liveHash != "" && known.RemoteHash != "" && liveHash != known.RemoteHash {
 		return true
 	}

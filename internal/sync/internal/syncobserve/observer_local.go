@@ -437,14 +437,14 @@ func (fw *fsnotifyWrapper) Errors() <-chan error          { return fw.w.Errors }
 
 // LocalObserver observes the local filesystem: full scans that return every
 // row, and watch handlers that send patches to the batch channel. It compares
-// entries against the in-memory baseline only to skip re-reading unchanged
+// entries against the in-memory synced state only to skip re-reading unchanged
 // content. Stateless — syncRoot is a parameter of FullScan, allowing reuse
 // across passes.
 type LocalObserver struct {
-	baseline syncdomain.BaselineView
-	logger   *slog.Logger
+	synced syncdomain.SyncedState
+	logger *slog.Logger
 	// hashCache, when set, is the durable record of hashes a full scan
-	// computed for files the baseline did not know (R-2.2.8): consulted
+	// computed for files the synced state did not know (R-2.2.8): consulted
 	// before a new file is hashed, fed as the hash phase goes. Nil (a dry
 	// run, or a test) means every new file is hashed and nothing is kept.
 	hashCache        syncdomain.LocalHashCache
@@ -526,10 +526,10 @@ type LocalObserver struct {
 // before any goroutine reads it. The only collaborator replaced while the
 // observer runs is the mount-boundary set (ReplaceMountBoundaryFlags).
 type LocalObserverInputs struct {
-	// Baseline must be loaded (from SyncStore.Load); it is read-only during
+	// Synced state must be loaded (from SyncStore.Load); it is read-only during
 	// observation.
-	Baseline syncdomain.BaselineView
-	Logger   *slog.Logger
+	Synced syncdomain.SyncedState
+	Logger *slog.Logger
 	// CheckWorkers is the number of parallel hash goroutines of FullScan
 	// (0 → default 4).
 	CheckWorkers int
@@ -538,7 +538,7 @@ type LocalObserverInputs struct {
 	// Hooks are the observer's test seams; the zero value is production.
 	Hooks Hooks
 	// HashCache is the durable record of hashes a full scan computed for
-	// files the baseline did not know (R-2.2.8). Nil (a dry run, or a test)
+	// files the synced state did not know (R-2.2.8). Nil (a dry run, or a test)
 	// means every new file is hashed and nothing is kept.
 	HashCache syncdomain.LocalHashCache
 	// ContentFilter is the per-drive sync content filter. The observer copies
@@ -579,7 +579,7 @@ func NewLocalObserver(in *LocalObserverInputs) *LocalObserver {
 		clock = syncdomain.RealClock{}
 	}
 	o := &LocalObserver{
-		baseline:     in.Baseline,
+		synced:       in.Synced,
 		logger:       in.Logger,
 		hashCache:    in.HashCache,
 		checkWorkers: in.CheckWorkers,
@@ -661,7 +661,7 @@ func (o *LocalObserver) sendRow(ctx context.Context, row *syncdomain.LocalStateR
 
 // sendRemoved hands a removed path to the runtime as a patch, without
 // blocking (TrySendLocalObservationBatch). The path takes its subtree whatever
-// it was: a folder neither the baseline nor the watch set knows can still have
+// it was: a folder neither the synced state nor the watch set knows can still have
 // rows below it.
 func (o *LocalObserver) sendRemoved(ctx context.Context, p string) {
 	o.logger.Debug("watch: observed a local removal", slog.String("path", p))
@@ -706,7 +706,7 @@ func (o *LocalObserver) TrySendLocalTruthSuspect(ctx context.Context, reason str
 //
 // The snapshot carries no dirty hint of its own: the runtime replans when the
 // commit changes local truth (R-2.8.17) or the persisted finding set. The
-// scan's events are relative to the baseline, not to local_state, so they
+// scan's events are relative to the synced state, not to local_state, so they
 // count every change already committed and planned. Treating them as a dirty
 // hint retired the admitted plan at every safety scan during a backlog
 // (R-2.8.21) and, with a replan slower than the safety interval, starved
@@ -823,12 +823,12 @@ func (o *LocalObserver) ResetDroppedRetries() int64 {
 }
 
 // EstimateDirCount returns the estimated number of directories that will need
-// inotify watches. Counts ItemTypeFolder entries in baseline plus one for the
+// inotify watches. Counts ItemTypeFolder entries in the synced state plus one for the
 // sync root itself.
 func (o *LocalObserver) EstimateDirCount() int {
 	count := 1 // sync root always needs a watch
 
-	o.baseline.ForEachPath(func(_ string, entry syncdomain.BaselineEntry) {
+	o.synced.ForEachPath(func(_ string, entry syncdomain.SyncedEntry) {
 		if entry.ItemType == syncdomain.ItemTypeFolder {
 			count++
 		}

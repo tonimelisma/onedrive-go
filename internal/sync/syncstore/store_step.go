@@ -76,7 +76,7 @@ func (s *SyncStore) TakeItem(ctx context.Context, itemID string) (item syncdecid
 	if err = tx.Commit(); err != nil {
 		return item, fmt.Errorf("syncstore: committing an item taken out: %w", err)
 	}
-	s.forgetCachedBaseline()
+	s.forgetCachedSyncedState()
 	s.logger.Debug("item taken out", slog.Int64("item", int64(item.Key)), slog.String("item_id", itemID))
 
 	return item, nil
@@ -84,7 +84,7 @@ func (s *SyncStore) TakeItem(ctx context.Context, itemID string) (item syncdecid
 
 // PutItem puts back an item as it was before TakeItem.
 func (s *SyncStore) PutItem(ctx context.Context, item *syncdecide.Item) error {
-	defer s.forgetCachedBaseline()
+	defer s.forgetCachedSyncedState()
 	s.logger.Debug("item put back", slog.Int64("item", int64(item.Key)), slog.String("item_id", item.Sides[syncdecide.OneDrive].Facts.ID))
 
 	return saveItemTx(ctx, s.db, item)
@@ -142,7 +142,7 @@ func (s *SyncStore) CommitStep(ctx context.Context, c *StepCommit) error {
 	if err != nil {
 		return err
 	}
-	s.forgetCachedBaseline()
+	s.forgetCachedSyncedState()
 	message := "step recorded"
 	if c.Kept {
 		message = "folder kept here for what sync ignores in it"

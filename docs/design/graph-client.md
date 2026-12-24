@@ -249,7 +249,7 @@ All API quirks handled at the graph boundary — downstream code never sees them
   `bundle` facet (albums), and `Item.TypeFacetMissing` marks a non-deleted
   item with none of the file, folder, root, package, bundle or remoteItem
   facets, which sparse delta updates can be. Callers decide what an unknown
-  kind means (`internal/sync` keeps the baseline kind, R-2.4.16);
+  kind means (`internal/sync` keeps the synced kind, R-2.4.16);
   `TestToItem_BundleAndMissingTypeFacet`.
 - Delta deletion reordering (deletions before creations within each page)
 - Missing field recovery (name, size for deleted items)
@@ -276,7 +276,7 @@ path lookup is still briefly not readable" or "delete-by-ID briefly reports
 
 Hashless-file handling is split intentionally across boundaries: `graph` keeps
 size, mtime, and eTag truthful when Graph omits hashes, but it does not decide
-equality itself. The sync baseline persists those values per side, and the
+equality itself. The synced state persists those values per side, and the
 sync decision applies the `size + mtime + eTag` fallback only when both remote-side
 hashes are absent.
 
@@ -811,7 +811,7 @@ replace it with the current time) and clamps earlier times to
 `EarliestFileSystemTime`, warning once per client
 (`TestFileSystemInfo_ClampsPre1900AndNeverSendsZero`). A file whose local
 modification time is before 1900 is therefore uploaded with 1900-01-01 as
-its OneDrive time, while the baseline keeps its real local time. The
+its OneDrive time, while the synced state keeps its real local time. The
 relabelling stays as a defense; sync treats it as a generic per-file failure
 and has no user-visible condition for it. Items take their `ModifiedAt` from
 `fileSystemInfo.lastModifiedDateTime`, falling back to the top-level field,

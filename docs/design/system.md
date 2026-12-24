@@ -141,7 +141,7 @@ root pkg → internal/cli/ → internal/graphtransport/ → internal/retry/
 - `namekey` is the single authority for "are these two names in one folder the
   same OneDrive name". It is shared because both sides of the boundary ask:
   `graph` (path verification, created-item lookups), `driveops` (upload
-  readback, CLI path walks) and `sync` (collision detection, the baseline
+  readback, CLI path walks) and `sync` (collision detection, the synced state
   sibling index, case-variant ordering). Its rule is reconstructed from live
   probes, not a Unicode standard form (OneDrive behaves like a collation),
   and every probed pair, including the 500-pair systematic probe M-1 kept in
@@ -177,7 +177,7 @@ root pkg → internal/cli/ → internal/graphtransport/ → internal/retry/
 The sync engine is now snapshot-first:
 
 - observation produces dirty signals and current observation facts
-- SQLite persists current local/remote snapshots, baseline, observation
+- SQLite persists current local/remote snapshots, the synced state, observation
   problems, retry work, block scopes, and refresh cadence
 - the store hands out a look: what both sides hold that is not as remembered
 - Go decides where each item belongs, runs the steps, and the store records each
@@ -905,7 +905,7 @@ Static verification is a first-class architectural constraint, not a best-effort
 - Watch-ordering stress probes. The stress profile repeats the watch tests, but no test pins the order of the watch loop's own steps. Deterministic watch-ordering probes are still worth writing: the fifty-times sync step (`sync-concurrency-race-repeated`) surfaced a roughly 1-in-50 shutdown flake that isolated runs do not reproduce. One concrete instance has now been observed and recorded: `TestRunWatch_FallbackSleepHonorsCancellation` failing with "fallback jitter sleep did not start" under `-race -count=50 -run 'TestRunWatch|testWatchRuntime|TestOneShot|Shutdown|Drain'`. It did not reproduce in two further 50-iteration runs of the same pattern, nor in 20 isolated iterations, which is the signature the entry describes. The failing wait is for the degraded local-observer fallback to begin its jittered sleep after the manual clock advances, so the probe to write is one that pins the ordering between the fallback ticker firing and the sleep starting, rather than waiting on a signal. [planned]
 - Resource consumption guarantees documented per component. [planned]
 - Representative benchmark scenarios, reporting, and publication policy are defined in [performance-benchmarking.md](performance-benchmarking.md). The repo-owned `devtool bench` runner, the `startup-empty-config` harness-validation scenario, the manual `sync-bidirectional-catchup-100m` live scenario and the engine scale scenarios are implemented; published benchmark reports are not ([issue 1160](https://github.com/tonimelisma/onedrive-go/issues/1160)). [planned]
-- Production ignored-return audit complete: invariant-bearing results such as the scheduler's `Complete` and dispatch admission booleans are handled explicitly, baseline/account metadata lookups now use explicit helpers or `found` checks, and the remaining ignored returns are limited to explicit value-only helper drops plus documented impossible-error builder writes. [verified]
+- Production ignored-return audit complete: invariant-bearing results such as the scheduler's `Complete` and dispatch admission booleans are handled explicitly, synced-state/account metadata lookups now use explicit helpers or `found` checks, and the remaining ignored returns are limited to explicit value-only helper drops plus documented impossible-error builder writes. [verified]
 - Bare `assert.NoError` audit complete: remaining sites are intentional cleanup, test-plumbing, or pure error-contract assertions, while weak CLI happy-path tests now assert rendered text, JSON shape, and preserved config/state. [verified]
 - Write-path `Close` audit complete: sync-store close failures now propagate on explicit sync-state reset flows, while read-only inspector close paths remain best-effort debug logged by design. [verified]
 - Direct command/workflow coverage across the flattened `internal/cli/` command flows remains above the current target. [verified]

@@ -39,7 +39,7 @@ func (flow *engineFlow) maybeHandlePermissionFailure(
 	decision *syncdomain.ResultDecision,
 	current *syncdomain.TrackedAction,
 	r *syncdomain.ActionCompletion,
-	bl syncdomain.BaselineView,
+	bl syncdomain.SyncedState,
 ) (bool, error) {
 	if decision.Class == errclass.ClassSuperseded {
 		return false, nil
@@ -89,7 +89,7 @@ func (flow *engineFlow) applyPermissionFailureEvidence(
 func (flow *engineFlow) applyTrialPermissionReclassification(
 	ctx context.Context,
 	r *syncdomain.ActionCompletion,
-	bl syncdomain.BaselineView,
+	bl syncdomain.SyncedState,
 ) (row *syncdomain.RetryWorkRow, persisted bool, err error) {
 	evidence, err := flow.permissionEvidenceForCompletion(ctx, r, bl)
 	if err != nil || evidence.Kind == permissionEvidenceNone {
@@ -117,7 +117,7 @@ func (flow *engineFlow) applyTrialPermissionReclassification(
 func (flow *engineFlow) permissionEvidenceForCompletion(
 	ctx context.Context,
 	r *syncdomain.ActionCompletion,
-	bl syncdomain.BaselineView,
+	bl syncdomain.SyncedState,
 ) (permissionEvidence, error) {
 	switch {
 	case isStoppingRun(ctx):

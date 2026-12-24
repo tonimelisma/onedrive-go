@@ -89,8 +89,8 @@ func TestAddWatchesRecursive_EMFILEReturnsWatchUnavailable(t *testing.T) {
 	})
 
 	obs := NewLocalObserver(&LocalObserverInputs{
-		Baseline: syncfixture.EmptyBaseline(),
-		Logger:   synctest.TestLogger(t),
+		Synced: syncfixture.EmptySyncedState(),
+		Logger: synctest.TestLogger(t),
 	})
 	err := obs.AddWatchesRecursive(t.Context(), watcher, syncfixture.MustOpenSyncTree(t, root))
 
@@ -156,7 +156,7 @@ func TestHandleDelete_DirectoryRemovesDescendantWatchesDeepestFirst(t *testing.T
 
 	watcher := syncfixture.NewRecordingFsWatcher()
 	obs := NewLocalObserver(&LocalObserverInputs{
-		Baseline: syncfixture.BaselineWith(&syncdomain.BaselineEntry{
+		Synced: syncfixture.SyncedStateWith(&syncdomain.SyncedEntry{
 			Path: "a", DriveID: driveid.New("d"), ItemID: "a1", ItemType: syncdomain.ItemTypeFolder,
 		}),
 		Logger: synctest.TestLogger(t),
@@ -176,15 +176,15 @@ func TestHandleDelete_DirectoryRemovesDescendantWatchesDeepestFirst(t *testing.T
 // Validates: R-2.8.14
 //
 // What a deleted path was is decided from the watch set alone: a directory
-// the baseline does not know, whose own watch could not be added, still
+// the synced state does not know, whose own watch could not be added, still
 // drops the watches registered below it, and a deleted file removes none.
 func TestHandleDelete_UnknownDirectoryDropsTheWatchesBelowIt(t *testing.T) {
 	t.Parallel()
 
 	watcher := syncfixture.NewRecordingFsWatcher()
 	obs := NewLocalObserver(&LocalObserverInputs{
-		Baseline: syncfixture.EmptyBaseline(),
-		Logger:   synctest.TestLogger(t),
+		Synced: syncfixture.EmptySyncedState(),
+		Logger: synctest.TestLogger(t),
 	})
 	registerWatchedForTest(obs, "/sync", "/sync/new/x", "/sync/new/x/y", "/sync/news")
 	tree := syncfixture.MustOpenSyncTree(t, "/sync")
@@ -208,11 +208,11 @@ func TestWatch_RenamedDirectoryDescendantEventsUseNewPath(t *testing.T) {
 	dir := t.TempDir()
 	require.NoError(t, os.MkdirAll(filepath.Join(dir, "a", "sub"), 0o700))
 
-	baseline := syncfixture.BaselineWith(
-		&syncdomain.BaselineEntry{Path: "a", DriveID: driveid.New("d"), ItemID: "a1", ItemType: syncdomain.ItemTypeFolder},
-		&syncdomain.BaselineEntry{Path: "a/sub", DriveID: driveid.New("d"), ItemID: "s1", ItemType: syncdomain.ItemTypeFolder},
+	synced := syncfixture.SyncedStateWith(
+		&syncdomain.SyncedEntry{Path: "a", DriveID: driveid.New("d"), ItemID: "a1", ItemType: syncdomain.ItemTypeFolder},
+		&syncdomain.SyncedEntry{Path: "a/sub", DriveID: driveid.New("d"), ItemID: "s1", ItemType: syncdomain.ItemTypeFolder},
 	)
-	obs := NewLocalObserver(&LocalObserverInputs{Baseline: baseline, Logger: synctest.TestLogger(t)})
+	obs := NewLocalObserver(&LocalObserverInputs{Synced: synced, Logger: synctest.TestLogger(t)})
 	batches := localBatches(obs, 64)
 	cancel, done := startLocalWatch(t, obs, dir)
 
@@ -245,8 +245,8 @@ func TestHandleCreate_ReplacedDirectoryDropsStaleDescendantWatches(t *testing.T)
 
 	watcher := syncfixture.NewRecordingFsWatcher()
 	obs := NewLocalObserver(&LocalObserverInputs{
-		Baseline: syncfixture.EmptyBaseline(),
-		Logger:   synctest.TestLogger(t),
+		Synced: syncfixture.EmptySyncedState(),
+		Logger: synctest.TestLogger(t),
 	})
 	// Registrations left by the directory that used to live at "a" and was
 	// moved away while watched; its delete event was ignored because "a"
@@ -275,8 +275,8 @@ func TestHandleCreate_DuplicateDirectoryCreateDoesNotRescanItsTree(t *testing.T)
 
 	var hashCalls atomic.Int64
 	obs := NewLocalObserver(&LocalObserverInputs{
-		Baseline: syncfixture.EmptyBaseline(),
-		Logger:   synctest.TestLogger(t),
+		Synced: syncfixture.EmptySyncedState(),
+		Logger: synctest.TestLogger(t),
 	})
 	obs.hooks.HashFile = func(context.Context, string) (string, error) {
 		hashCalls.Add(1)
@@ -381,9 +381,9 @@ func TestTrySendLocalObservationBatch_DropRequestsRecoveryScan(t *testing.T) {
 	t.Parallel()
 
 	obs := NewLocalObserver(&LocalObserverInputs{
-		Baseline: syncfixture.EmptyBaseline(),
-		Logger:   synctest.TestLogger(t),
-		Batches:  make(chan LocalObservation),
+		Synced:  syncfixture.EmptySyncedState(),
+		Logger:  synctest.TestLogger(t),
+		Batches: make(chan LocalObservation),
 	})
 
 	obs.TrySendLocalObservationBatch(t.Context(), &LocalObservation{DeletedPrefixes: []string{"x"}})
@@ -436,8 +436,8 @@ func TestRecoveryScanDelay_ScalesWithScanDurationAndBacksOffUnderStorm(t *testin
 
 	clock := syncfixture.NewManualClock(time.Now())
 	obs := NewLocalObserver(&LocalObserverInputs{
-		Baseline: syncfixture.EmptyBaseline(),
-		Logger:   synctest.TestLogger(t),
+		Synced: syncfixture.EmptySyncedState(),
+		Logger: synctest.TestLogger(t),
 	})
 	obs.clock = clock
 	obs.safetyScanInterval = LocalWatchHealthySafetyScanInterval
@@ -477,8 +477,8 @@ func TestCancelRecoveryScan_StaleTimerFiringIsIgnored(t *testing.T) {
 
 	clock := syncfixture.NewManualClock(time.Now())
 	obs := NewLocalObserver(&LocalObserverInputs{
-		Baseline: syncfixture.EmptyBaseline(),
-		Logger:   synctest.TestLogger(t),
+		Synced: syncfixture.EmptySyncedState(),
+		Logger: synctest.TestLogger(t),
 	})
 	obs.clock = clock
 	obs.armRecoveryScan()
@@ -560,8 +560,8 @@ func TestRewatchUnwatchedDirectories_FailedAddIsRetriedAtNextScan(t *testing.T) 
 		return false
 	})
 	obs := NewLocalObserver(&LocalObserverInputs{
-		Baseline: syncfixture.EmptyBaseline(),
-		Logger:   synctest.TestLogger(t),
+		Synced: syncfixture.EmptySyncedState(),
+		Logger: synctest.TestLogger(t),
 	})
 	obs.activeWatcher = watcher
 	tree := syncfixture.MustOpenSyncTree(t, dir)

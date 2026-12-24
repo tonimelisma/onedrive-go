@@ -6,7 +6,7 @@ Implements: R-2.5.1, R-2.5.2, R-2.5.4, R-2.10.33, R-2.15.1, R-6.5.1
 
 | Behavior | Evidence |
 | --- | --- |
-| The per-mount SQLite store remains intentionally narrow, transactional, and explicit-reset based instead of migration-driven. | `internal/sync/syncstore/schema_test.go`, `internal/sync/syncstore/baseline_test.go`, `internal/sync/engine_run_once_test.go` |
+| The per-mount SQLite store remains intentionally narrow, transactional, and explicit-reset based instead of migration-driven. | `internal/sync/syncstore/schema_test.go`, `internal/sync/syncstore/synced_state_test.go`, `internal/sync/engine_run_once_test.go` |
 | Remote-truth recovery from durable `remote_state` plus replanning remains part of the crash-recovery foundation. | `TestNewSyncStore_CreatesCanonicalSchema`, `TestNewEngine_RequiresResetForUnsupportedStoreGeneration`, `TestBootstrapSync_WithChanges` |
 
 ## One Database Per Mount
@@ -91,7 +91,7 @@ has the birth time where the filesystem records one, so that a reused inode
 number does not pair a deleted item with a new entry (R-2.17.1). The size and
 change time decide whether the hash fast path may trust the hash (R-2.2.4).
 
-`baseline` is a view over it: what both sides last agreed on, by path, for what
+`synced` is a view over it: what both sides last agreed on, by path, for what
 reads the synced state by path (the scanner, `status`, verification).
 
 ## `remote_tree`

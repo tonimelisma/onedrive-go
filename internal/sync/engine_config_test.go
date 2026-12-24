@@ -334,7 +334,7 @@ func TestNewEngine_PropagatesPathConvergence(t *testing.T) {
 		assert.NoError(t, eng.Close(t.Context()))
 	})
 
-	executor := syncexec.NewExecution(eng.execCfg, syncfixture.EmptyBaseline())
+	executor := syncexec.NewExecution(eng.execCfg, syncfixture.EmptySyncedState())
 	outcome := executor.ExecuteFolderCreate(t.Context(), &syncdomain.Action{
 		Type:       syncdomain.ActionFolderCreate,
 		Path:       "photos",
@@ -360,10 +360,10 @@ func TestEngine_StoreAndExecutorTellTheEngineClocksTime(t *testing.T) {
 
 	// The store dates what it records by the engine clock: a create intent
 	// recorded now carries the manual clock's time.
-	require.NoError(t, recordCreate(t.Context(), eng.baseline, &syncdomain.PendingCreate{
+	require.NoError(t, recordCreate(t.Context(), eng.store, &syncdomain.PendingCreate{
 		Path: "clock.txt", ParentID: "root",
 	}))
-	intent, found, err := pendingCreateAt(t.Context(), eng.baseline, "clock.txt")
+	intent, found, err := pendingCreateAt(t.Context(), eng.store, "clock.txt")
 	require.NoError(t, err)
 	require.True(t, found)
 	assert.Equal(t, syncdomain.StoredTimeNano(clock.Now()), intent.IntendedAt, "store")

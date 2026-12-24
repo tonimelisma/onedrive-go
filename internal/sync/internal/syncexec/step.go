@@ -89,19 +89,19 @@ func (b *StepBook) Drop(actionID int64) {
 // a folder that is about to be deleted there keeps the folder.
 type stepFolders map[string]string
 
-func (f stepFolders) GetByPath(path string) (syncdomain.BaselineEntry, bool) {
+func (f stepFolders) GetByPath(path string) (syncdomain.SyncedEntry, bool) {
 	id, found := f[path]
 
-	return syncdomain.BaselineEntry{Path: path, ItemID: id, ItemType: syncdomain.ItemTypeFolder}, found
+	return syncdomain.SyncedEntry{Path: path, ItemID: id, ItemType: syncdomain.ItemTypeFolder}, found
 }
 
-func (f stepFolders) GetByID(string) (syncdomain.BaselineEntry, bool) {
-	return syncdomain.BaselineEntry{}, false
+func (f stepFolders) GetByID(string) (syncdomain.SyncedEntry, bool) {
+	return syncdomain.SyncedEntry{}, false
 }
 
 func (f stepFolders) Len() int { return len(f) }
 
-func (f stepFolders) ForEachPath(fn func(path string, entry syncdomain.BaselineEntry)) {
+func (f stepFolders) ForEachPath(fn func(path string, entry syncdomain.SyncedEntry)) {
 	for path := range maps.Keys(f) {
 		entry, _ := f.GetByPath(path)
 		fn(path, entry)

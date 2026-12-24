@@ -35,13 +35,13 @@ func TestExecutor_Download_UncheckableSidecarRefusesReplacement(t *testing.T) {
 	require.NoError(t, os.Chmod(locked, 0o000))
 	t.Cleanup(func() { assert.NoError(t, os.Chmod(locked, 0o700)) }) //nolint:gosec // restores the test directory
 
-	err := NewExecution(cfg, syncfixture.EmptyBaseline()).refuseLiveDatabaseTarget("locked/app.db")
+	err := NewExecution(cfg, syncfixture.EmptySyncedState()).refuseLiveDatabaseTarget("locked/app.db")
 	require.ErrorIs(t, err, os.ErrPermission)
 	require.NotErrorIs(t, err, ErrDatabaseInUse)
 	assert.Contains(t, err.Error(), "locked/app.db-wal")
 
 	require.NoError(t, os.Chmod(locked, 0o700)) //nolint:gosec // a private test directory
-	require.NoError(t, NewExecution(cfg, syncfixture.EmptyBaseline()).refuseLiveDatabaseTarget("locked/app.db"),
+	require.NoError(t, NewExecution(cfg, syncfixture.EmptySyncedState()).refuseLiveDatabaseTarget("locked/app.db"),
 		"a sidecar that is absent is still no sidecar")
 }
 
@@ -67,7 +67,7 @@ func TestExecutor_Download_DatabaseOpenedDuringDownloadIsNotReplaced(t *testing.
 	// only the -wal that appears mid-download does.
 	require.NoError(t, os.WriteFile(filepath.Join(syncRoot, "app.db-shm"), []byte("idx"), 0o600))
 
-	o := NewExecution(cfg, syncfixture.EmptyBaseline()).ExecuteDownload(t.Context(), syncfixture.DatabaseDownloadAction())
+	o := NewExecution(cfg, syncfixture.EmptySyncedState()).ExecuteDownload(t.Context(), syncfixture.DatabaseDownloadAction())
 
 	require.False(t, o.Success)
 	require.ErrorIs(t, o.Error, ErrDatabaseInUse, "the check before the rename catches it")
@@ -94,7 +94,7 @@ func TestExecutor_Download_RefusesNewDatabaseBesideALiveWAL(t *testing.T) {
 	action := syncfixture.DatabaseDownloadAction()
 	action.Local = nil
 
-	o := NewExecution(cfg, syncfixture.EmptyBaseline()).ExecuteDownload(t.Context(), action)
+	o := NewExecution(cfg, syncfixture.EmptySyncedState()).ExecuteDownload(t.Context(), action)
 
 	require.False(t, o.Success)
 	require.ErrorIs(t, o.Error, ErrDatabaseInUse)

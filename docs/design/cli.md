@@ -620,7 +620,7 @@ code are one line that says to run `login` again. `drive list` and `status`
 take a configured drive's state from the same `configuredDriveState`: paused,
 "not synced yet" without a state database, or with one that has not completed
 a sync (`DriveStatusSnapshot.NeverSynced`: no delta cursor and an empty
-baseline, as right after a reset; "syncing" when a watch is bootstrapping it,
+synced state, as right after a reset; "syncing" when a watch is bootstrapping it,
 `TestFinalizeStatusDriveState_NeverSyncedStoreIsNotSyncedYetOrSyncingUnderAWatch`),
 then issues or pending changes as
 the state database records them (R-6.6.25). The auth health check behind both
@@ -1223,7 +1223,7 @@ The target `status` surface projects the full sync model directly from:
 - `observation_issues`
 - `retry_work`
 - `block_scopes`
-- `baseline` / `remote_state` counts and drift facts
+- `synced` / `remote_state` counts and drift facts
 - account/auth/degraded overlays
 - optional live perf
 

@@ -98,7 +98,7 @@ func TestRunOnce_OverwriteRefusedWithA412IsReplannedInTheSameRun(t *testing.T) {
 	assert.Equal(t, 1, report.Superseded, "the 412 is a stale precondition")
 	assert.Zero(t, report.Failed, "errors: %v", report.Errors)
 	assert.Zero(t, report.LeftForNextSync, "nothing is left for the next sync")
-	rows, err := eng.baseline.ListRetryWork(t.Context())
+	rows, err := eng.store.ListRetryWork(t.Context())
 	require.NoError(t, err)
 	assert.Empty(t, rows, "no transient_conflict retry work")
 	assert.NotContains(t, remote.retainedContents(), "edited online\n", "the remote edit was never replaced")

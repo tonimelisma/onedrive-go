@@ -57,7 +57,7 @@ Some Business/SharePoint files have no hash values at all. Microsoft confirmed t
 
 Runtime policy:
 - the Graph boundary preserves the file's size, mtime, and eTag even when every hash field is empty
-- the sync baseline persists that metadata per side instead of collapsing it into one shared file record
+- the synced state persists that metadata per side instead of collapsing it into one shared file record
 - remote equality falls back to `size + mtime + eTag` only when both remote-side hashes are absent
 - local equality falls back to `size + mtime` only when both local-side hashes are absent
 - missing hashes are never equality by themselves; unknown metadata stays conservative
@@ -85,7 +85,7 @@ Runtime policy: every non-empty upload goes through an upload session whose
 creation carries `fileSystemInfo` (the same request count as PUT plus PATCH);
 only zero-byte files, which a session cannot carry, are PUT and then PATCHed.
 The client accepts the remaining modified
-re-upload extra version as a server bug, and relies on per-side baseline hashes
+re-upload extra version as a server bug, and relies on per-side hashes
 to prevent re-upload/download loops instead of attempting version-history
 cleanup workarounds.
 
@@ -241,7 +241,7 @@ Delta deletion events are delivered **exactly once**. If the client's token wind
 
 The combination of consistency lag (above) and ephemeral deletions creates a window where: (1) a deletion is performed, (2) the client calls delta before the deletion propagates to the change log, (3) delta returns zero events + new token, (4) the client saves the new token, permanently skipping the deletion.
 
-Mitigation requires both a zero-event token guard (don't advance token on empty responses) and periodic full remote refresh (enumerate all items, detect orphans in baseline).
+Mitigation requires both a zero-event token guard (don't advance token on empty responses) and periodic full remote refresh (enumerate all items, detect orphans in the synced state).
 
 ### Personal Phantom System Drives
 

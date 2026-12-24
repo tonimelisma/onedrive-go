@@ -43,11 +43,11 @@ and dependency rules.
 ## Data
 
 - The local tree and OneDrive are the truth. Each mount has one SQLite state database that holds
-  the prior synced agreement (`baseline`), the current local and remote snapshots, observation
+  the prior synced agreement (`synced`), the current local and remote snapshots, observation
   resume metadata, current problems, delayed work and blocker timing, and never an executable plan
   ([data-model.md](design/data-model.md), [sync-store.md](design/sync-store.md);
   [ADR 0006](adr/0006-state-db-is-a-cache.md), [ADR 0007](adr/0007-one-database-per-mount.md)).
-- A file's identity is its content hash; the baseline keeps a hash for each side
+- A file's identity is its content hash; the synced state keeps a hash for each side
   ([ADR 0004](adr/0004-content-hash-file-identity.md),
   [ADR 0005](adr/0005-per-side-hash-baselines.md)).
 - Config, catalog and token files are written atomically, like every file that matters

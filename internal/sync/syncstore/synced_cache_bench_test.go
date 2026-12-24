@@ -9,28 +9,28 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 )
 
-// benchBaselineItems is a drive-scale baseline.
-const benchBaselineItems = 100_000
+// benchSyncedItems is a drive-scale synced state.
+const benchSyncedItems = 100_000
 
 const benchFilesPerFolder = 100
 
-// BenchmarkBaselineLookups times what a pass asks the baseline view at drive scale: a lookup by path and by item ID for
+// BenchmarkSyncedLookups times what a pass asks the `synced` view at drive scale: a lookup by path and by item ID for
 // every entry, one full iteration, and a case-variant lookup per folder. The
 // view returns entries by value, so this is the price of that copy.
 //
-// Run with: go test ./internal/sync/syncstore -run '^$' -bench BenchmarkBaselineLookups
-func BenchmarkBaselineLookups(b *testing.B) {
-	entries := make([]*syncdomain.BaselineEntry, 0, benchBaselineItems)
-	paths := make([]string, 0, benchBaselineItems)
-	for i := range benchBaselineItems {
+// Run with: go test ./internal/sync/syncstore -run '^$' -bench BenchmarkSyncedLookups
+func BenchmarkSyncedLookups(b *testing.B) {
+	entries := make([]*syncdomain.SyncedEntry, 0, benchSyncedItems)
+	paths := make([]string, 0, benchSyncedItems)
+	for i := range benchSyncedItems {
 		path := fmt.Sprintf("folder-%04d/file-%03d.txt", i/benchFilesPerFolder, i%benchFilesPerFolder)
 		paths = append(paths, path)
-		entries = append(entries, &syncdomain.BaselineEntry{
+		entries = append(entries, &syncdomain.SyncedEntry{
 			Path: path, ItemID: fmt.Sprintf("id-%d", i), ItemType: syncdomain.ItemTypeFile,
 			LocalSize: int64(i), LocalHash: "h", RemoteHash: "h", ETag: "e",
 		})
 	}
-	view := newBaselineCache(indexBaselineEntries(entries))
+	view := newSyncedCache(indexSyncedEntries(entries))
 
 	b.ResetTimer()
 	for b.Loop() {
@@ -41,7 +41,7 @@ func BenchmarkBaselineLookups(b *testing.B) {
 			byID, _ := view.GetByID(entries[i].ItemID)
 			sum += byID.LocalSize
 		}
-		view.ForEachPath(func(_ string, entry syncdomain.BaselineEntry) { sum += entry.LocalSize })
+		view.ForEachPath(func(_ string, entry syncdomain.SyncedEntry) { sum += entry.LocalSize })
 		require.NotZero(b, sum, "the lookups found nothing")
 	}
 }

@@ -38,7 +38,7 @@ func TestExecutor_Upload_CreateConflictIsAStalePrecondition(t *testing.T) {
 		},
 	}
 	cfg, syncRoot := newTestExecutorConfig(t, items, &syncfixture.ExecutorMockDownloader{}, ul)
-	e := NewExecution(cfg, syncfixture.EmptyBaseline())
+	e := NewExecution(cfg, syncfixture.EmptySyncedState())
 	syncfixture.WriteExecTestFile(t, syncRoot, "x.docx", "mine")
 
 	o := e.ExecuteUpload(t.Context(), &syncdomain.Action{
@@ -68,7 +68,7 @@ func TestExecutor_Upload_OverwriteIsConditionalOnThePreflightETag(t *testing.T) 
 		},
 	}
 	cfg, syncRoot := newTestExecutorConfig(t, items, &syncfixture.ExecutorMockDownloader{}, ul)
-	e := NewExecution(cfg, syncfixture.EmptyBaseline())
+	e := NewExecution(cfg, syncfixture.EmptySyncedState())
 	syncfixture.WriteExecTestFile(t, syncRoot, "known.txt", "content")
 
 	o := e.ExecuteUpload(t.Context(), &syncdomain.Action{
@@ -89,7 +89,7 @@ func TestExecutor_Upload_OverwriteRaceWithARemoteEditIsAStalePrecondition(t *tes
 		},
 	}
 	cfg, syncRoot := newTestExecutorConfig(t, &syncfixture.ExecutorMockItemClient{}, &syncfixture.ExecutorMockDownloader{}, ul)
-	e := NewExecution(cfg, syncfixture.EmptyBaseline())
+	e := NewExecution(cfg, syncfixture.EmptySyncedState())
 	syncfixture.WriteExecTestFile(t, syncRoot, "known.txt", "content")
 
 	o := e.ExecuteUpload(t.Context(), &syncdomain.Action{
@@ -118,7 +118,7 @@ func TestExecutor_CreateRemoteFolder_ConflictAdoptsTheSameNamedFolder(t *testing
 		},
 	}
 	cfg, _ := newTestExecutorConfig(t, items, &syncfixture.ExecutorMockDownloader{}, &syncfixture.ExecutorMockUploader{})
-	e := NewExecution(cfg, syncfixture.EmptyBaseline())
+	e := NewExecution(cfg, syncfixture.EmptySyncedState())
 
 	o := e.ExecuteFolderCreate(t.Context(), &syncdomain.Action{
 		Type: syncdomain.ActionFolderCreate, Path: "photos", CreateSide: syncdomain.CreateRemote,
@@ -143,7 +143,7 @@ func TestExecutor_CreateRemoteFolder_ConflictWithAnotherSpellingIsADurableCollis
 		},
 	}
 	cfg, _ := newTestExecutorConfig(t, items, &syncfixture.ExecutorMockDownloader{}, &syncfixture.ExecutorMockUploader{})
-	e := NewExecution(cfg, syncfixture.EmptyBaseline())
+	e := NewExecution(cfg, syncfixture.EmptySyncedState())
 
 	o := e.ExecuteFolderCreate(t.Context(), &syncdomain.Action{
 		Type: syncdomain.ActionFolderCreate, Path: "photos", CreateSide: syncdomain.CreateRemote,
@@ -249,7 +249,7 @@ func TestExecutor_CreateRemoteFolder_ConflictBesideATwinAdoptsNothing(t *testing
 				},
 			}
 			cfg, _ := newTestExecutorConfig(t, items, &syncfixture.ExecutorMockDownloader{}, &syncfixture.ExecutorMockUploader{})
-			e := NewExecution(cfg, syncfixture.EmptyBaseline())
+			e := NewExecution(cfg, syncfixture.EmptySyncedState())
 
 			o := e.ExecuteFolderCreate(t.Context(), &syncdomain.Action{
 				Type: syncdomain.ActionFolderCreate, Path: "K", CreateSide: syncdomain.CreateRemote,
@@ -363,7 +363,7 @@ func TestExecutor_CreateRemoteFolder_ConflictReadsTheNameBeforeListing(t *testin
 
 			paged := &pagedConflictFolder{read: tc.read, named: folder}
 			cfg, _ := newTestExecutorConfig(t, paged.itemClient(), &syncfixture.ExecutorMockDownloader{}, &syncfixture.ExecutorMockUploader{})
-			e := NewExecution(cfg, syncfixture.EmptyBaseline())
+			e := NewExecution(cfg, syncfixture.EmptySyncedState())
 
 			o := e.ExecuteFolderCreate(t.Context(), &syncdomain.Action{
 				Type: syncdomain.ActionFolderCreate, Path: "photos", CreateSide: syncdomain.CreateRemote,
@@ -426,7 +426,7 @@ func TestExecutor_Upload_CreateConflictReadsTheNameBeforeListing(t *testing.T) {
 			}
 			paged := &pagedConflictFolder{read: tc.read, named: theirs}
 			cfg, syncRoot := newTestExecutorConfig(t, paged.itemClient(), &syncfixture.ExecutorMockDownloader{}, ul)
-			e := NewExecution(cfg, syncfixture.EmptyBaseline())
+			e := NewExecution(cfg, syncfixture.EmptySyncedState())
 			syncfixture.WriteExecTestFile(t, syncRoot, "x.docx", "mine")
 
 			o := e.ExecuteUpload(t.Context(), &syncdomain.Action{

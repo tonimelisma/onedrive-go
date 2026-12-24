@@ -205,11 +205,11 @@ func TestRunOnce_RefusedCreateWaitsOnTheDurableCurveAndClearsItsIntent(t *testin
 			require.Equal(t, 1, report.Failed, "errors: %v", report.Errors)
 			assert.Equal(t, int32(1), refusals.Load())
 			assert.Empty(t, remote.tree(), "a refused create makes nothing")
-			_, found, err := pendingCreateAt(t.Context(), eng.baseline, "doc.txt")
+			_, found, err := pendingCreateAt(t.Context(), eng.store, "doc.txt")
 			require.NoError(t, err)
 			assert.False(t, found, "a definite refusal clears the intent")
 
-			rows, err := eng.baseline.ListRetryWork(t.Context())
+			rows, err := eng.store.ListRetryWork(t.Context())
 			require.NoError(t, err)
 			require.Len(t, rows, 1)
 			assert.Equal(t, syncdomain.ActionUpload, rows[0].ActionType)
@@ -264,7 +264,7 @@ func TestRunOnce_UploadOnlyCollisionTheListingLagsBehindIsNamedBeforeACreate(t *
 	}
 	assert.True(t, strings.Contains(joined, "straße.txt") && strings.Contains(joined, "STRASSE.txt"),
 		"the failure names both: %s", joined)
-	rows, err := eng.baseline.ListRetryWork(t.Context())
+	rows, err := eng.store.ListRetryWork(t.Context())
 	require.NoError(t, err)
 	require.Len(t, rows, 1)
 	assert.Equal(t, syncdomain.IssueCaseCollision, rows[0].ConditionType)
@@ -307,7 +307,7 @@ func TestRunOnce_LargeFileWhoseSessionRequestFailedFinishesIntoItsPlaceholder(t 
 	placeholder, ok := remote.itemAt("big.bin")
 	require.True(t, ok, "the empty item stayed")
 	require.Zero(t, placeholder.Size)
-	pending, found, err := pendingCreateAt(t.Context(), eng.baseline, "big.bin")
+	pending, found, err := pendingCreateAt(t.Context(), eng.store, "big.bin")
 	require.NoError(t, err)
 	require.True(t, found)
 	assert.Equal(t, placeholder.ID, pending.ItemID, "the item the failure named is recorded")
@@ -343,7 +343,7 @@ func TestRunOnce_LargeFileWhoseSessionRequestFailedFinishesIntoItsPlaceholder(t 
 func expireRetryWork(t *testing.T, eng *testEngine) {
 	t.Helper()
 
-	_, err := syncstoretest.RawDB(t, eng.baseline).ExecContext(t.Context(), `UPDATE retry_work SET next_retry_at = 1`)
+	_, err := syncstoretest.RawDB(t, eng.store).ExecContext(t.Context(), `UPDATE retry_work SET next_retry_at = 1`)
 	require.NoError(t, err)
 }
 

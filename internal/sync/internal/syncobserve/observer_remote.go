@@ -111,9 +111,9 @@ type observerCounters struct {
 // before any goroutine reads it.
 type RemoteObserverInputs struct {
 	Fetcher DeltaFetcher
-	// Baseline must be loaded (from SyncStore.Load); it is read-only during
+	// Synced state must be loaded (from SyncStore.Load); it is read-only during
 	// observation.
-	Baseline syncdomain.BaselineView
+	Synced syncdomain.SyncedState
 	// DriveID must be normalized.
 	DriveID driveid.ID
 	Logger  *slog.Logger
@@ -122,7 +122,7 @@ type RemoteObserverInputs struct {
 	// Items resolves an item the window did not carry (a parent folder);
 	// nil leaves such an item unresolved.
 	Items ItemReader
-	// RemotePathLookup places a deleted item the baseline does not hold by
+	// RemotePathLookup places a deleted item the synced state does not hold by
 	// the path its remote_state row stores (R-2.4.17); nil skips it.
 	RemotePathLookup func(itemID string) (string, bool)
 	// ShortcutNamespaceID and ProtectedRoots are the shortcut topology the
@@ -157,7 +157,7 @@ func NewRemoteObserver(in *RemoteObserverInputs) *RemoteObserver {
 		debugEvents:         in.DebugEvents,
 		turn:                in.Turn,
 	}
-	obs.Converter = NewPrimaryConverter(in.Baseline, in.DriveID, in.Logger, in.Items)
+	obs.Converter = NewPrimaryConverter(in.Synced, in.DriveID, in.Logger, in.Items)
 	obs.Converter.RemotePathByID = in.RemotePathLookup
 	obs.Converter.ProtectedRootBindings = syncshortcut.ProtectedRootByBinding(roots)
 
@@ -942,7 +942,7 @@ func (o *RemoteObserver) fetchPage(
 
 // classifyWindow resolves the ancestors the whole window still lacks, then
 // classifies every item. The GetItem budget is spent only on items no page of
-// the window and no baseline row can place (R-2.15.4).
+// the window and no synced row can place (R-2.15.4).
 func (o *RemoteObserver) classifyWindow(
 	ctx context.Context, window []graph.Item, inflight map[string]inflightParent,
 ) []syncdomain.RemoteItem {

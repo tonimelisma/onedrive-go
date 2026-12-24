@@ -42,7 +42,7 @@ func TestRunOnce_RemoteTwinsAreHeldAndTheDriveKeepsSyncing(t *testing.T) {
 	data, err := localpath.ReadFile(filepath.Join(syncRoot, syncfixture.RemoteTwinPath))
 	require.NoError(t, err)
 	assert.Equal(t, "decomposed\n", string(data))
-	assert.Empty(t, syncstoretest.TwinIssuePaths(t, eng.baseline))
+	assert.Empty(t, syncstoretest.TwinIssuePaths(t, eng.store))
 }
 
 // Validates: R-2.12.6

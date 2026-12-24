@@ -326,7 +326,7 @@ func crashRecoveryScenario(t *testing.T) (*moveScenarioRemote, *syncHarness) {
 	runScenarioPass(t, h.eng)
 	// The synced state reaches the main database file; the round's commits
 	// stay in the WAL, which the lost-WAL variant then loses.
-	_, err := syncstoretest.RawDB(t, h.eng.baseline).ExecContext(t.Context(), `PRAGMA wal_checkpoint(TRUNCATE)`)
+	_, err := syncstoretest.RawDB(t, h.eng.store).ExecContext(t.Context(), `PRAGMA wal_checkpoint(TRUNCATE)`)
 	require.NoError(t, err)
 
 	require.NoError(t, os.Rename(filepath.Join(h.syncRoot, "docs", "a.txt"), filepath.Join(h.syncRoot, "docs", "a2.txt")))
@@ -435,7 +435,7 @@ func TestCrashRecovery_EveryCrashPointConverges(t *testing.T) {
 // on OneDrive is gone here and in OneDrive's recycle bin;
 // the file deleted locally is deleted on OneDrive exactly once and the
 // recovered engine does not delete it again, re-upload it or bring
-// it back down; and both baseline rows are gone.
+// it back down; and both synced rows are gone.
 //
 // It runs on the production store setting, synchronous=FULL, where every
 // other engine test skips the waits for the disk.
@@ -469,11 +469,11 @@ func TestCrashRecovery_DeleteBoundariesDeleteOnce(t *testing.T) {
 				if point == syncdomain.CrashPointRemoteDeleteDone {
 					assert.Zero(t, recoveredDeletes, "a delete that reached OneDrive is not sent again")
 				}
-				bl, err := recovered.eng.baseline.Load(t.Context())
+				bl, err := recovered.eng.store.Load(t.Context())
 				require.NoError(t, err)
 				for _, p := range []string{crashDeletedRemotelyPath, crashDeletedLocallyPath} {
 					_, found := bl.GetByPath(p)
-					assert.False(t, found, "baseline row for %s is gone", p)
+					assert.False(t, found, "synced row for %s is gone", p)
 				}
 
 				assert.Contains(t, recovered.remote.retainedContents(), crashDeletedRemotelyContent,

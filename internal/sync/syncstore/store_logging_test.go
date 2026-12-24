@@ -394,7 +394,7 @@ func TestSyncStore_LogsItsLifecycle(t *testing.T) {
 		assert.Equal(t, "sync store initialized", opened.Message)
 		assert.Equal(t, created, opened.Attrs["created"])
 		assert.Equal(t, strconv.Itoa(currentSyncStoreGeneration), opened.Attrs["schema_generation"])
-		assert.Contains(t, opened.Attrs["rows"], "baseline=0")
+		assert.Contains(t, opened.Attrs["rows"], "synced=0")
 		assert.Contains(t, opened.Attrs, "duration")
 		requireStoreLogRecord(t, capture, storeLogRecord{
 			message: "sync state DB passed its integrity check", attrs: map[string]string{"db_path": dbPath},

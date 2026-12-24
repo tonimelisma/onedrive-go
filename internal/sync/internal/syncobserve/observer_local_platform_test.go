@@ -30,8 +30,8 @@ func TestAddWatchesRecursive_OverDescriptorBudgetFallsBackBeforeExhaustingFiles(
 
 	watcher := syncfixture.NewRecordingFsWatcher()
 	obs := NewLocalObserver(&LocalObserverInputs{
-		Baseline: syncfixture.EmptyBaseline(),
-		Logger:   synctest.TestLogger(t),
+		Synced: syncfixture.EmptySyncedState(),
+		Logger: synctest.TestLogger(t),
 	})
 	// kqueue would hold root + sub + six files = eight descriptors.
 	obs.descriptorBudget = 5
@@ -53,8 +53,8 @@ func TestAddWatchesRecursive_WithinDescriptorBudgetWatches(t *testing.T) {
 	syncfixture.WriteTestFile(t, root, "sub/a.txt", "x")
 
 	obs := NewLocalObserver(&LocalObserverInputs{
-		Baseline: syncfixture.EmptyBaseline(),
-		Logger:   synctest.TestLogger(t),
+		Synced: syncfixture.EmptySyncedState(),
+		Logger: synctest.TestLogger(t),
 	})
 	obs.descriptorBudget = 100
 
@@ -75,8 +75,8 @@ func TestWatch_NetworkRootShortensSafetyScanInterval(t *testing.T) {
 	dir := t.TempDir()
 	watcher := newMockFsWatcher()
 	obs := NewLocalObserver(&LocalObserverInputs{
-		Baseline: syncfixture.EmptyBaseline(),
-		Logger:   synctest.TestLogger(t),
+		Synced: syncfixture.EmptySyncedState(),
+		Logger: synctest.TestLogger(t),
 	})
 	clock := syncfixture.NewManualClock(time.Now())
 	obs.clock = clock
@@ -99,8 +99,8 @@ func TestAdaptToRootFilesystem_LocalRootKeepsInterval(t *testing.T) {
 	t.Parallel()
 
 	obs := NewLocalObserver(&LocalObserverInputs{
-		Baseline: syncfixture.EmptyBaseline(),
-		Logger:   synctest.TestLogger(t),
+		Synced: syncfixture.EmptySyncedState(),
+		Logger: synctest.TestLogger(t),
 	})
 	obs.safetyScanInterval = LocalWatchHealthySafetyScanInterval
 	obs.filesystemKind = func(string) (filesystemInfo, error) {
@@ -142,8 +142,8 @@ func TestAdaptToRootFilesystem_NonDefaultIntervalIsNeverOverridden(t *testing.T)
 
 	for _, chosen := range []time.Duration{time.Minute, 10 * time.Minute} {
 		obs := NewLocalObserver(&LocalObserverInputs{
-			Baseline: syncfixture.EmptyBaseline(),
-			Logger:   synctest.TestLogger(t),
+			Synced: syncfixture.EmptySyncedState(),
+			Logger: synctest.TestLogger(t),
 		})
 		obs.safetyScanInterval = chosen
 		obs.filesystemKind = func(string) (filesystemInfo, error) {
@@ -166,8 +166,8 @@ func TestAddWatchesRecursive_DescriptorProjectionCountsSubdirectoriesOnce(t *tes
 	}
 
 	obs := NewLocalObserver(&LocalObserverInputs{
-		Baseline: syncfixture.EmptyBaseline(),
-		Logger:   synctest.TestLogger(t),
+		Synced: syncfixture.EmptySyncedState(),
+		Logger: synctest.TestLogger(t),
 	})
 	// root + sub + six files: kqueue holds exactly eight descriptors (the
 	// watch on sub reuses the descriptor of sub's entry in root).

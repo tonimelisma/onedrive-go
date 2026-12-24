@@ -364,7 +364,7 @@ func TestRunWatch_ProcessBatch_EmptyPlan(t *testing.T) {
 	content := "hello"
 	contentHash := syncfixture.HashContentQuickXor(t, content)
 
-	// Seed baseline with a synced file.
+	// Seed the synced state with a synced file.
 	seedOutcomes := []seededItem{{
 		Path:            "already-synced.txt",
 		ItemID:          "item-as",
@@ -376,10 +376,10 @@ func TestRunWatch_ProcessBatch_EmptyPlan(t *testing.T) {
 		RemoteSize:      5,
 		RemoteSizeKnown: true,
 	}}
-	seedBaseline(t, eng.baseline, ctx, seedOutcomes, "")
+	seedSyncedState(t, eng.store, ctx, seedOutcomes, "")
 	syncfixture.WriteLocalFile(t, syncRoot, "already-synced.txt", content)
 
-	bl, err := eng.baseline.Load(ctx)
+	bl, err := eng.store.Load(ctx)
 	require.NoError(t, err, "Load")
 
 	setupWatchEngine(t, eng)
@@ -425,7 +425,7 @@ func TestRunWatch_BusyRuntimeQueuesPendingReplanInsteadOfOverlappingPrepare(t *t
 	eng, _ := newTestEngine(t, mock)
 	ctx := t.Context()
 
-	bl, err := eng.baseline.Load(ctx)
+	bl, err := eng.store.Load(ctx)
 	require.NoError(t, err, "Load")
 
 	setupWatchEngine(t, eng)
@@ -485,7 +485,7 @@ func TestRunWatch_DownloadOnly_StartsLocalObserver(t *testing.T) {
 
 	synctest.StopWatch(t, cancel, done)
 
-	bl, err := eng.baseline.Load(context.Background())
+	bl, err := eng.store.Load(context.Background())
 	require.NoError(t, err)
 	_, found := bl.GetByPath("local-only.txt")
 	assert.False(t, found, "download-only watch mode must ignore local-only files created after bootstrap")
@@ -557,10 +557,10 @@ func TestRunWatch_ShutdownStopsRetryAndTrialTimers(t *testing.T) {
 		TrialInterval: 5 * time.Second,
 		NextTrialAt:   eng.nowFunc().Add(5 * time.Second),
 	})
-	_, err := eng.baseline.RecordBlockedRetryWork(ctx, syncfixture.TestRetryWork("held.txt", "", syncdomain.ActionUpload), syncdomain.SKService(), nil)
+	_, err := eng.store.RecordBlockedRetryWork(ctx, syncfixture.TestRetryWork("held.txt", "", syncdomain.ActionUpload), syncdomain.SKService(), nil)
 	require.NoError(t, err)
 
-	_, err = eng.baseline.RecordRetryWorkFailure(ctx, syncfixture.TestRetryWorkFailure("retry.txt", "", syncdomain.ActionDownload), func(_ int) time.Duration {
+	_, err = eng.store.RecordRetryWorkFailure(ctx, syncfixture.TestRetryWorkFailure("retry.txt", "", syncdomain.ActionDownload), func(_ int) time.Duration {
 		return 5 * time.Second
 	})
 	require.NoError(t, err)
@@ -663,8 +663,8 @@ func TestRunWatch_ShutdownAfterCommittedRefreshDoesNotDropAppliedBatch(t *testin
 		return watcher, nil
 	}
 	refreshTimerCreated := installAfterFuncCreatedSignal(eng, 15*time.Minute)
-	syncstoretest.SaveObservationCursorForTest(t, eng.baseline, t.Context(), syncfixture.EngineTestDriveID, "seed-token")
-	require.NoError(t, eng.baseline.MarkFullRemoteRefresh(
+	syncstoretest.SaveObservationCursorForTest(t, eng.store, t.Context(), syncfixture.EngineTestDriveID, "seed-token")
+	require.NoError(t, eng.store.MarkFullRemoteRefresh(
 		t.Context(),
 		driveid.New(syncfixture.EngineTestDriveID),
 		clock.Now().Add(-syncdomain.FullRemoteRefreshInterval+15*time.Minute),
@@ -829,7 +829,7 @@ func TestEngine_Close_CleansStaleAndIsIdempotent(t *testing.T) {
 	// First Close should succeed.
 	require.NoError(t, eng.Close(t.Context()))
 
-	// Second Close must not panic (idempotency). The baseline DB is already
+	// Second Close must not panic (idempotency). The synced-state DB is already
 	// closed. A second Close should still be a clean no-op.
 	assert.NotPanics(t, func() {
 		assert.NoError(t, eng.Close(t.Context()))

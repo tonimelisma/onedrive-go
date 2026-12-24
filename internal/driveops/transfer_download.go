@@ -365,7 +365,7 @@ func (tm *TransferManager) publishPartial(target TargetFS, partialPath, targetPa
 	)
 
 	// The rename is only durable once the directory entry is: without this
-	// a power cut could lose it after the baseline recorded the download.
+	// a power cut could lose it after the synced state recorded the download.
 	// The bytes are already on disk, so a failure here is reported
 	// rather than undone.
 	if err := target.SyncDir(parentDir); err != nil {
@@ -389,7 +389,7 @@ func (tm *TransferManager) publishPartial(target TargetFS, partialPath, targetPa
 // bytes durable before the rename publishes them: the replaced file's
 // permission bits, or 0666 minus the umask for a new file, and an
 // fsync. Without the fsync a power cut after the rename and the
-// baseline commit could leave a zero-filled or empty file that the next pass
+// synced-state commit could leave a zero-filled or empty file that the next pass
 // trusts, or uploads over the good remote copy.
 func (tm *TransferManager) finalizePartial(target TargetFS, partialPath, targetPath string) error {
 	mode, err := tm.downloadedFileMode(target, targetPath)
@@ -501,7 +501,7 @@ func (tm *TransferManager) downloadToVerifiedPartial(
 		if attempt == maxHashRetries && acceptsServerTransform(opts, mismatches) {
 			// Same bytes every time at the reported size: this is what
 			// OneDrive serves for the version (an AIP-protected or
-			// server-rewritten file). The baseline records the remote
+			// server-rewritten file). The synced state records the remote
 			// hash OneDrive reports, so the next pass is quiet. Business
 			// and SharePoint rewrite uploads routinely, so there this is
 			// INFO; nothing legitimately rewrites bytes on a personal

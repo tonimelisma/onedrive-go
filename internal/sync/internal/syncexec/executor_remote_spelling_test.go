@@ -39,7 +39,7 @@ func TestExecutor_Upload_NFDRemoteSpellingIsNotAMove(t *testing.T) {
 		},
 	}
 	cfg, syncRoot := newTestExecutorConfig(t, items, &syncfixture.ExecutorMockDownloader{}, ul)
-	e := NewExecution(cfg, syncfixture.EmptyBaseline())
+	e := NewExecution(cfg, syncfixture.EmptySyncedState())
 	syncfixture.WriteExecTestFile(t, syncRoot, "café.txt", "content")
 
 	o := e.ExecuteUpload(t.Context(), &syncdomain.Action{
@@ -56,7 +56,7 @@ func TestExecutor_Upload_PreflightLocatesTheItemByParentIDAndName(t *testing.T) 
 	// The parent folder is literally named "a%20b" (L-32: parentReference.path
 	// is not encoded). The old preflight decoded the live path to "a b/x.txt"
 	// and superseded the overwrite as "moved".
-	baseline := syncfixture.BaselineWith(&syncdomain.BaselineEntry{
+	synced := syncfixture.SyncedStateWith(&syncdomain.SyncedEntry{
 		Path: "a%20b", ItemID: "folder-a", DriveID: driveid.New(synctest.TestDriveID), ItemType: syncdomain.ItemTypeFolder,
 	})
 	live := func(parentID string) *syncfixture.ExecutorMockItemClient {
@@ -79,7 +79,7 @@ func TestExecutor_Upload_PreflightLocatesTheItemByParentIDAndName(t *testing.T) 
 			},
 		}
 		cfg, syncRoot := newTestExecutorConfig(t, items, &syncfixture.ExecutorMockDownloader{}, ul)
-		e := NewExecution(cfg, baseline)
+		e := NewExecution(cfg, synced)
 		require.NoError(t, os.MkdirAll(filepath.Join(syncRoot, "a%20b"), 0o700))
 		syncfixture.WriteExecTestFile(t, syncRoot, "a%20b/x.txt", "content")
 

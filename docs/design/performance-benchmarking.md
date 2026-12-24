@@ -733,7 +733,7 @@ it.
 
 ## Store Micro-Benchmarks
 
-`BenchmarkBaselineLookups` (`internal/sync/syncstore/baseline_cache_bench_test.go`)
+`BenchmarkSyncedLookups` (`internal/sync/syncstore/synced_cache_bench_test.go`)
 times a drive-scale pass of baseline lookups: by path and by item ID for each
 of 100k entries, one full iteration and a case-variant lookup per folder.
 The baseline view returns entries by value, which copies 208 bytes a lookup:

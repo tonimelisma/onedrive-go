@@ -34,7 +34,7 @@ func newPendingCreateTestExecutor(t *testing.T, ul driveops.Uploader, logger *sl
 	})
 	cfg.KeepNotesForTest(store)
 
-	return NewExecution(cfg, syncfixture.EmptyBaseline()), store, syncRoot
+	return NewExecution(cfg, syncfixture.EmptySyncedState()), store, syncRoot
 }
 
 // Validates: R-5.6.15

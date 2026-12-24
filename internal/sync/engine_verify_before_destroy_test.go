@@ -192,17 +192,17 @@ func TestExecuteRemoteDelete_FolderOverListingCapIsDurableIssueNotStale(t *testi
 	t.Parallel()
 
 	children := make([]graph.Item, 0, syncexec.RemoteFolderDeleteListLimit+1)
-	entries := make([]*syncdomain.BaselineEntry, 0, syncexec.RemoteFolderDeleteListLimit+1)
+	entries := make([]*syncdomain.SyncedEntry, 0, syncexec.RemoteFolderDeleteListLimit+1)
 	for i := range syncexec.RemoteFolderDeleteListLimit + 1 {
 		id := fmt.Sprintf("c%05d", i)
 		children = append(children, graph.Item{ID: id, Name: id, ParentID: "folder-x", IsFolder: true})
-		entries = append(entries, &syncdomain.BaselineEntry{Path: "X/" + id, ItemID: id, ItemType: syncdomain.ItemTypeFolder})
+		entries = append(entries, &syncdomain.SyncedEntry{Path: "X/" + id, ItemID: id, ItemType: syncdomain.ItemTypeFolder})
 	}
 	var deleted []string
 	items := syncfixture.FolderDeleteItems(t, map[string][]graph.Item{"folder-x": children}, &deleted)
 	cfg, _ := newTestExecutorConfig(t, items, &syncfixture.ExecutorMockDownloader{}, &syncfixture.ExecutorMockUploader{})
 
-	outcome := syncexec.NewExecution(cfg, syncfixture.BaselineWith(entries...)).ExecuteRemoteDelete(t.Context(), syncfixture.RemoteFolderDeleteAction())
+	outcome := syncexec.NewExecution(cfg, syncfixture.SyncedStateWith(entries...)).ExecuteRemoteDelete(t.Context(), syncfixture.RemoteFolderDeleteAction())
 
 	syncfixture.RequireOutcomeFailure(t, &outcome)
 	require.ErrorIs(t, outcome.Error, syncexec.ErrRemoteFolderTooLargeToVerify)
@@ -279,7 +279,7 @@ func TestRunOnce_RemoteFolderDeleteOverListingCapIsADurableIssueNotRelistedEvery
 	assert.NotContains(t, remote.deletes, syncedFolderItemID, "the folder is not deleted recursively")
 	assert.Contains(t, remote.tree(), "X")
 	assert.Equal(t, 1, *folderListings)
-	retryRows, err := eng.baseline.ListRetryWork(t.Context())
+	retryRows, err := eng.store.ListRetryWork(t.Context())
 	require.NoError(t, err)
 	require.Len(t, retryRows, 1, "the refused delete is recorded as a durable issue")
 	assert.Equal(t, "X", retryRows[0].Path)
@@ -309,7 +309,7 @@ func TestRunOnce_RemoteFolderDeleteOverListingCapIsADurableIssueNotRelistedEvery
 	assert.Equal(t, 1, report.Failed, "errors: %v", report.Errors)
 	assert.Equal(t, 2, *folderListings, "a due retry lists the folder once")
 	assert.NotContains(t, remote.deletes, syncedFolderItemID)
-	retryRows, err = eng.baseline.ListRetryWork(t.Context())
+	retryRows, err = eng.store.ListRetryWork(t.Context())
 	require.NoError(t, err)
 	require.Len(t, retryRows, 1)
 	assert.Equal(t, 2, retryRows[0].AttemptCount)

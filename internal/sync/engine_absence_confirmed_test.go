@@ -53,7 +53,7 @@ func TestFullRefresh_ItemTheConverterSkipsIsNotSynthesizedAsDelete(t *testing.T)
 	ctx := t.Context()
 	syncfixture.WriteLocalFile(t, syncRoot, "keep.txt", "keep")
 	syncfixture.WriteLocalFile(t, syncRoot, "notes.txt", "my notes")
-	seedBaseline(t, eng.baseline, ctx, []seededItem{
+	seedSyncedState(t, eng.store, ctx, []seededItem{
 		{
 			ItemType: syncdomain.ItemTypeFile, LocalHash: keepHash, RemoteHash: keepHash,
 			LocalSize: 4, LocalSizeKnown: true, RemoteSize: 4, RemoteSizeKnown: true, ETag: "etag-keep",
@@ -191,7 +191,7 @@ func TestApplyShortcutRootCompleteOmission_ConfirmedLiveBindingStaysActive(t *te
 					return tc.live(itemID)
 				},
 			})
-			require.NoError(t, eng.baseline.ReplaceShortcutRootsForTest(t.Context(), []syncshortcut.ShortcutRootRecord{{
+			require.NoError(t, eng.store.ReplaceShortcutRootsForTest(t.Context(), []syncshortcut.ShortcutRootRecord{{
 				NamespaceID:       syncfixture.ShortcutNamespaceTestID,
 				BindingItemID:     "binding-1",
 				RelativeLocalPath: "Shared/Docs",
@@ -207,10 +207,10 @@ func TestApplyShortcutRootCompleteOmission_ConfirmedLiveBindingStaysActive(t *te
 			// A complete enumeration that omitted the placeholder.
 			topology := syncshortcut.ShortcutTopologyBatch{NamespaceID: syncfixture.ShortcutNamespaceTestID, Kind: syncshortcut.ShortcutTopologyObservationComplete}
 			require.NoError(t, eng.shortcutRoots().confirmShortcutCompleteOmissions(t.Context(), &topology))
-			_, err := eng.baseline.ApplyShortcutTopology(t.Context(), topology)
+			_, err := eng.store.ApplyShortcutTopology(t.Context(), topology)
 			require.NoError(t, err)
 
-			roots, err := eng.baseline.ListShortcutRoots(t.Context())
+			roots, err := eng.store.ListShortcutRoots(t.Context())
 			require.NoError(t, err)
 			require.Len(t, roots, 1)
 			assert.Equal(t, tc.state, roots[0].State)

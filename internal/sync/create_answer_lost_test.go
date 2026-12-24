@@ -58,7 +58,7 @@ func newScenarioCreateExecutorOn(
 	})
 	cfg.KeepNotesForTest(records)
 
-	return syncexec.NewExecution(cfg, syncfixture.EmptyBaseline()), records, syncRoot
+	return syncexec.NewExecution(cfg, syncfixture.EmptySyncedState()), records, syncRoot
 }
 
 // loseCreateAnswers turns the lost create answers of remote on or off

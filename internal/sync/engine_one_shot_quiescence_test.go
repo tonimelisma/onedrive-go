@@ -120,7 +120,7 @@ func TestRunWatch_FinishesWorkTheBootstrapMovesLeaveForTheNextPass(t *testing.T)
 
 // Validates: R-2.1.7, R-2.8.1, R-2.17.6
 //
-// The same rename on both sides re-keys the baseline and nothing else; the
+// The same rename on both sides re-keys the synced state and nothing else; the
 // OneDrive edit that came with it is planned by the next pass. Nothing local
 // changes, so no filesystem event follows: watch mode must run that pass by
 // itself rather than leave the edit until an unrelated change.

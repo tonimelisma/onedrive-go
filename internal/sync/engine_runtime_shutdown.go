@@ -94,7 +94,7 @@ func (flow *engineFlow) stopDrainBound() time.Duration {
 func (flow *engineFlow) applyLiveCompletion(
 	ctx context.Context,
 	completion *syncdomain.ActionCompletion,
-	bl syncdomain.BaselineView,
+	bl syncdomain.SyncedState,
 ) ([]*syncdomain.TrackedAction, error) {
 	completionCtx, release := syncexec.DetachedAtStopContext(ctx)
 	defer release()
@@ -224,7 +224,7 @@ func unrecordedResultsMessage(count int) string {
 func (flow *engineFlow) processShutdownCompletion(
 	ctx context.Context,
 	completion *syncdomain.ActionCompletion,
-	bl syncdomain.BaselineView,
+	bl syncdomain.SyncedState,
 ) error {
 	flow.beginStopDrain()
 	drain := flow.stop

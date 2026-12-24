@@ -402,7 +402,7 @@ func (r *modelRun) armCrash(rng *rand.Rand) *crashCapture {
 		remote:  r.remote,
 	}
 	if capture.lostWAL {
-		_, err := syncstoretest.RawDB(r.t, r.eng.baseline).ExecContext(r.t.Context(), `PRAGMA wal_checkpoint(TRUNCATE)`)
+		_, err := syncstoretest.RawDB(r.t, r.eng.store).ExecContext(r.t.Context(), `PRAGMA wal_checkpoint(TRUNCATE)`)
 		require.NoError(r.t, err)
 	}
 	r.eng.armCrash(capture.hook)
@@ -581,7 +581,7 @@ func (r *modelRun) deleteRemotely(p string) {
 	item, ok := r.remote.itemAt(p)
 	r.remote.mu.Unlock()
 	if ok && item.IsFolder {
-		bl, err := r.eng.baseline.Load(r.t.Context())
+		bl, err := r.eng.store.Load(r.t.Context())
 		require.NoError(r.t, err)
 		if _, synced := bl.GetByID(item.ID); !synced {
 			r.unsyncedFolderDeleted = true
@@ -602,7 +602,7 @@ func (r *modelRun) awaitsFullCheck() bool {
 
 		return true
 	}
-	state, err := r.eng.baseline.ReadObservationState(r.t.Context())
+	state, err := r.eng.store.ReadObservationState(r.t.Context())
 	require.NoError(r.t, err)
 
 	return syncdomain.StoredTimeIsSet(state.NextFullRemoteRefreshAt) &&

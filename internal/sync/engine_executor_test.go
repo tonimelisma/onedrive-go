@@ -34,7 +34,7 @@ func TestExecutor_Download_HashMismatch_FailsWithoutWritingTarget(t *testing.T) 
 	}
 
 	cfg, syncRoot := newTestExecutorConfig(t, &syncfixture.ExecutorMockItemClient{}, dl, &syncfixture.ExecutorMockUploader{})
-	e := syncexec.NewExecution(cfg, syncfixture.EmptyBaseline())
+	e := syncexec.NewExecution(cfg, syncfixture.EmptySyncedState())
 
 	action := &syncdomain.Action{
 		Type:    syncdomain.ActionDownload,
@@ -57,7 +57,7 @@ func TestExecutor_Download_HashMismatch_FailsWithoutWritingTarget(t *testing.T) 
 }
 
 // Validates: R-5.5.2, R-2.5.7
-func TestExecuteUpload_ResponseSizeMismatch_DoesNotCommitBaseline(t *testing.T) {
+func TestExecuteUpload_ResponseSizeMismatch_DoesNotCommitSyncedState(t *testing.T) {
 	t.Parallel()
 
 	ul := &syncfixture.ExecutorMockUploader{
@@ -70,7 +70,7 @@ func TestExecuteUpload_ResponseSizeMismatch_DoesNotCommitBaseline(t *testing.T) 
 	}
 
 	cfg, syncRoot := newTestExecutorConfig(t, &syncfixture.ExecutorMockItemClient{}, &syncfixture.ExecutorMockDownloader{}, ul)
-	e := syncexec.NewExecution(cfg, syncfixture.EmptyBaseline())
+	e := syncexec.NewExecution(cfg, syncfixture.EmptySyncedState())
 	syncfixture.WriteExecTestFile(t, syncRoot, "short.txt", "hello")
 
 	o := e.ExecuteUpload(t.Context(), &syncdomain.Action{
@@ -80,7 +80,7 @@ func TestExecuteUpload_ResponseSizeMismatch_DoesNotCommitBaseline(t *testing.T) 
 	})
 
 	// Before: a success outcome recording local=5 bytes and remote=2 bytes
-	// as one converged baseline row, never differing from either half again.
+	// as one converged synced row, never differing from either half again.
 	syncfixture.RequireOutcomeFailure(t, &o)
 	require.ErrorIs(t, o.Error, driveops.ErrUploadVerificationFailed)
 	assert.Equal(t, syncdomain.IssueUploadVerification, issueTypeForResult(syncexec.CompletionForTest(&syncdomain.ActionCompletion{Err: o.Error})))

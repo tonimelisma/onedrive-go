@@ -992,7 +992,7 @@ func TestQuerySyncState_EmptyDB(t *testing.T) {
 	assert.Equal(t, 0, info.ConditionCount)
 }
 
-func TestQuerySyncState_WithBaselineEntries(t *testing.T) {
+func TestQuerySyncState_WithSyncedEntries(t *testing.T) {
 	t.Parallel()
 
 	logger := slog.New(slog.DiscardHandler)
@@ -1106,7 +1106,7 @@ func TestQuerySyncState_RemoteDriftAndConditions(t *testing.T) {
 
 	info := queryLiveSyncState(t.Context(), dbPath, logger)
 	require.NotNil(t, info)
-	assert.Equal(t, 4, info.RemoteDrift)    // three remote-only creates plus one baseline row missing on remote
+	assert.Equal(t, 4, info.RemoteDrift)    // three remote-only creates plus one synced row missing on remote
 	assert.Equal(t, 1, info.ConditionCount) // 1 durable observation condition
 	assert.Equal(t, 2, info.Retrying)       // 2 retry_work rows with attempt_count >= 3
 }

@@ -48,14 +48,14 @@ func TestRunOnce_ASavedPositionThatIsNotALinkIsRecoveredByAFullEnumeration(t *te
 
 	eng, _ := newTestEngine(t, mock)
 	ctx := t.Context()
-	seedBaseline(t, eng.baseline, ctx, []seededItem{{}}, "corrupt-token")
-	require.NoError(t, eng.baseline.MarkFullRemoteRefresh(ctx, driveID, time.Now(), syncdomain.RemoteObservationModeDelta))
+	seedSyncedState(t, eng.store, ctx, []seededItem{{}}, "corrupt-token")
+	require.NoError(t, eng.store.MarkFullRemoteRefresh(ctx, driveID, time.Now(), syncdomain.RemoteObservationModeDelta))
 
 	_, err := eng.RunOnce(ctx, syncdomain.SyncBidirectional, RunOptions{})
 	require.NoError(t, err)
 	assert.Equal(t, []string{"corrupt-token", ""}, seen, "the refused position is enumerated again from no token")
 
-	state, err := eng.baseline.ReadObservationState(ctx)
+	state, err := eng.store.ReadObservationState(ctx)
 	require.NoError(t, err)
 	assert.Equal(t, "fresh-token", state.Cursor)
 }

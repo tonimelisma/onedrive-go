@@ -23,7 +23,7 @@ import (
 // and that the next pass plans nothing.
 
 // assertPassPlannedNothing asserts a pass planned no transfer, delete, move,
-// folder create, conflict copy or baseline publication.
+// folder create, conflict copy or synced-state publication.
 func assertPassPlannedNothing(t *testing.T, report *Report) {
 	t.Helper()
 
@@ -101,7 +101,7 @@ func TestRunOnce_ARemoteFileDated1601DownloadsWithTheFirstStorableTime(t *testin
 	// would set.
 	assert.True(t, info.ModTime().Before(time.Unix(0, 0)), "the local copy is dated before 1970, not %s", info.ModTime())
 	assert.False(t, info.ModTime().Before(time.Unix(0, math.MinInt64)), "the local copy is not dated before 1677: %s", info.ModTime())
-	bl, err := eng.baseline.Load(t.Context())
+	bl, err := eng.store.Load(t.Context())
 	require.NoError(t, err)
 	entry, ok := bl.GetByPath("old.txt")
 	require.True(t, ok)
@@ -171,7 +171,7 @@ func TestRunOnce_ALocalFileDated2300UploadsAndConverges(t *testing.T) {
 			report := runScenarioPass(t, eng)
 			require.Equal(t, 1, report.Uploads)
 
-			bl, err := eng.baseline.Load(t.Context())
+			bl, err := eng.store.Load(t.Context())
 			require.NoError(t, err)
 			entry, ok := bl.GetByPath("far.txt")
 			require.True(t, ok)
@@ -188,7 +188,7 @@ func TestRunOnce_ALocalFileDated2300UploadsAndConverges(t *testing.T) {
 
 // A synced file re-dated to exactly the epoch, on either side, is published
 // once: the epoch's 0 is also "no time", and the publication records the
-// observed time, not the baseline's.
+// observed time, not the synced state's.
 //
 // Validates: R-2.2.3
 func TestRunOnce_AFileRedatedToTheEpochConverges(t *testing.T) {
@@ -218,7 +218,7 @@ func TestRunOnce_AFileRedatedToTheEpochConverges(t *testing.T) {
 
 			tc.redate(t, remote, syncRoot)
 			report := runScenarioPass(t, eng)
-			synced := releaseBaselineRow(t, eng, "a.txt")
+			synced := releaseSyncedRow(t, eng, "a.txt")
 			known := map[string]int64{"local": synced.LocalMtime, "remote": synced.RemoteMtime}[tc.side]
 			assert.InDelta(t, 0, known, float64(time.Second), "sync knows the new time")
 			assert.Zero(t, report.Uploads+report.Downloads)

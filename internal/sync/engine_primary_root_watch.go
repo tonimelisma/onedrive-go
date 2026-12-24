@@ -12,7 +12,7 @@ import (
 
 func (rt *watchRuntime) startPrimaryRootWatch(
 	ctx context.Context,
-	bl syncdomain.BaselineView,
+	bl syncdomain.SyncedState,
 	batches chan<- syncobserve.RemoteObservationBatch,
 	errs chan<- error,
 	pollInterval time.Duration,
@@ -32,7 +32,7 @@ func (rt *watchRuntime) startPrimaryRootWatch(
 	}
 
 	remoteObs := rt.remote.observer(ctx, &syncobserve.RemoteObserverInputs{
-		Baseline:            bl,
+		Synced:              bl,
 		Logger:              rt.deps.logger,
 		ShortcutNamespaceID: rt.cfg.shortcutNamespaceID,
 		ProtectedRoots:      rt.roots.current(),

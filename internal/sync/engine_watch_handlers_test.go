@@ -32,7 +32,7 @@ func TestWatchRuntime_ASnapshotTakenBeforeShutdownIsStillCommitted(t *testing.T)
 	})
 	require.NoError(t, err)
 
-	issues, err := eng.baseline.ListObservationIssues(t.Context())
+	issues, err := eng.store.ListObservationIssues(t.Context())
 	require.NoError(t, err)
 	require.Len(t, issues, 1)
 	assert.Equal(t, "bad?.txt", issues[0].Path)

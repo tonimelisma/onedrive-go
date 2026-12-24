@@ -500,7 +500,7 @@ logout another command made), or a catalog that cannot be read,
 starts no engine: the start fails like any other and is retried with the
 drive's backoff, and the reload that follows the change replaces the mount.
 An engine started for a purged account would open a fresh store and plan
-against an empty baseline (R-3.7.5,
+against an empty synced state (R-3.7.5,
 `TestRunner_DoesNotStartAnEngineForAnAccountTheCatalogNoLongerHolds`).
 
 Every reconcile tick, reload, and runner event re-runs the start logic, and

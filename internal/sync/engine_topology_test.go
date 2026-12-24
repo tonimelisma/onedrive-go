@@ -47,7 +47,7 @@ func TestApplyShortcutObservationBatch_PersistsParentStateBeforeHandler(t *testi
 
 	eng, _ := newTestEngineInDirWith(t, t.Context(), &syncfixture.EngineMockClient{}, t.TempDir(), withTestShortcutNamespace)
 	eng.shortcutChildWorkSink = func(ctx context.Context, publication syncshortcut.ShortcutChildWorkSnapshot) error {
-		roots, err := eng.baseline.ListShortcutRoots(ctx)
+		roots, err := eng.store.ListShortcutRoots(ctx)
 		require.NoError(t, err)
 		require.Len(t, roots, 1)
 		assert.Equal(t, "binding-1", roots[0].BindingItemID)
@@ -117,7 +117,7 @@ func TestRunOncePublishesEmptyCompleteChildChildWorkSnapshotBeforeCommittingCurs
 	require.NotEmpty(t, got)
 	assert.Equal(t, syncfixture.ShortcutNamespaceTestID, got[len(got)-1].NamespaceID)
 	assert.Empty(t, got[len(got)-1].RunCommands)
-	assert.Equal(t, "cursor-empty-complete", syncstoretest.ReadObservationCursorForTest(t, eng.baseline, t.Context(), eng.driveID.String()))
+	assert.Equal(t, "cursor-empty-complete", syncstoretest.ReadObservationCursorForTest(t, eng.store, t.Context(), eng.driveID.String()))
 }
 
 // Validates: R-2.4.3, R-2.4.8
@@ -141,5 +141,5 @@ func TestRunOnceChildChildWorkSnapshotPublishFailureDoesNotCommitCursor(t *testi
 
 	_, err := eng.RunOnce(t.Context(), syncdomain.SyncBidirectional, RunOptions{})
 	require.ErrorIs(t, err, applyErr)
-	assert.Empty(t, syncstoretest.ReadObservationCursorForTest(t, eng.baseline, t.Context(), eng.driveID.String()))
+	assert.Empty(t, syncstoretest.ReadObservationCursorForTest(t, eng.store, t.Context(), eng.driveID.String()))
 }

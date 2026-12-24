@@ -111,7 +111,7 @@ func buildSyncStateInfo(
 	examplesLimit int,
 ) syncStateInfo {
 	info := syncStateInfo{
-		FileCount:     snapshot.BaselineFileCount,
+		FileCount:     snapshot.SyncedFileCount,
 		RemoteDrift:   snapshot.RemoteDriftItems,
 		LocalDrift:    snapshot.LocalDriftItems,
 		Retrying:      snapshot.RetryingItems,

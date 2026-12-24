@@ -19,10 +19,10 @@ func TestLocalObserver_RunSafetyScanEmitsFullLocalSnapshotBatch(t *testing.T) {
 	root := t.TempDir()
 	require.NoError(t, os.WriteFile(filepath.Join(root, "fresh.txt"), []byte("fresh"), 0o600))
 
-	baseline := syncdomain.NewBaselineSnapshot(nil)
+	synced := syncdomain.NewSyncedSnapshot(nil)
 	batches := make(chan LocalObservation, 1)
 	obs := NewLocalObserver(&LocalObserverInputs{
-		Baseline:     baseline,
+		Synced:       synced,
 		Logger:       syncfixture.TestLogger(t),
 		CheckWorkers: 1,
 		Batches:      batches,
@@ -43,7 +43,7 @@ func TestLocalObserver_RunSafetyScanEmitsFullLocalSnapshotBatch(t *testing.T) {
 	assert.Equal(t, "fresh.txt", batch.Rows[0].Path)
 	assert.Equal(t, syncdomain.ItemTypeFile, batch.Rows[0].ItemType)
 	// The runtime replans when the snapshot changes committed truth, not on
-	// the scan's baseline-relative event count (R-2.8.21).
+	// the scan's synced state-relative event count (R-2.8.21).
 	assert.False(t, batch.Dirty)
 }
 
@@ -80,7 +80,7 @@ func TestLocalObserver_RunSafetyScanForwardsAnEmptyFindingSet(t *testing.T) {
 
 	batches := make(chan LocalObservation, 1)
 	obs := NewLocalObserver(&LocalObserverInputs{
-		Baseline:     syncdomain.NewBaselineSnapshot(nil),
+		Synced:       syncdomain.NewSyncedSnapshot(nil),
 		Logger:       syncfixture.TestLogger(t),
 		CheckWorkers: 1,
 		Batches:      batches,
@@ -104,7 +104,7 @@ func TestLocalObserver_AFullScanSendsItsFindingsWithItsRows(t *testing.T) {
 
 	batches := make(chan LocalObservation, 1)
 	obs := NewLocalObserver(&LocalObserverInputs{
-		Baseline:     syncdomain.NewBaselineSnapshot(nil),
+		Synced:       syncdomain.NewSyncedSnapshot(nil),
 		Logger:       syncfixture.TestLogger(t),
 		CheckWorkers: 1,
 		Batches:      batches,

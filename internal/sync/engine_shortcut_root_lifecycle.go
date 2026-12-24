@@ -35,7 +35,7 @@ type shortcutRoots struct {
 	namespaceID   string
 	sink          syncshortcut.ShortcutChildWorkSink
 	contentFilter syncdomain.ContentFilterConfig
-	holdsUnsynced func(bl syncdomain.BaselineView, stored, onDisk string) (bool, error)
+	holdsUnsynced func(bl syncdomain.SyncedState, stored, onDisk string) (bool, error)
 	logger        *slog.Logger
 }
 
@@ -43,7 +43,7 @@ type shortcutRoots struct {
 // them once (flowInputs); the ack handle takes them per acknowledgement.
 func (e *Engine) shortcutRoots() *shortcutRoots {
 	return &shortcutRoots{
-		store:         e.baseline,
+		store:         e.store,
 		syncTree:      e.syncTree,
 		syncRoot:      e.syncRoot,
 		roots:         e.protectedRoots,
@@ -497,7 +497,7 @@ func (s *shortcutRoots) occupantAt(
 		}
 	}
 	// Against no synced item at all, everything counts that a delete would keep.
-	inUse, err := s.holdsUnsynced(syncdomain.NewBaselineSnapshot(nil), stored, onDisk)
+	inUse, err := s.holdsUnsynced(syncdomain.NewSyncedSnapshot(nil), stored, onDisk)
 	if err != nil {
 		return syncshortcut.ShortcutRootOccupantOther, err
 	}
@@ -510,9 +510,9 @@ func (s *shortcutRoots) occupantAt(
 
 // syncedElsewhere reports whether found is a folder the drive synced at another
 // path: one of its own the user moved here.
-func syncedElsewhere(synced syncdomain.BaselineView, found synctree.FileIdentity) bool {
+func syncedElsewhere(synced syncdomain.SyncedState, found synctree.FileIdentity) bool {
 	var is bool
-	synced.ForEachPath(func(_ string, entry syncdomain.BaselineEntry) {
+	synced.ForEachPath(func(_ string, entry syncdomain.SyncedEntry) {
 		own, known := entry.FileIdentity()
 		is = is || known && synctree.SameIdentity(own, found)
 	})
@@ -525,7 +525,7 @@ func syncedElsewhere(synced syncdomain.BaselineView, found synctree.FileIdentity
 // holds here. One that holds something unsynced stays, under a name OneDrive
 // gives the shortcut, until the user renames it.
 func (s *shortcutRoots) ownFolderOccupies(
-	ctx context.Context, synced syncdomain.BaselineView, entry *syncdomain.BaselineEntry, stored, onDisk string,
+	ctx context.Context, synced syncdomain.SyncedState, entry *syncdomain.SyncedEntry, stored, onDisk string,
 ) (syncshortcut.ShortcutRootOccupant, error) {
 	_, online, err := s.store.GetRemoteStateByID(ctx, driveid.ID{}, entry.ItemID)
 	if err != nil {

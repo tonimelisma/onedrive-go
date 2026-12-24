@@ -350,7 +350,7 @@ func TestStepResult_AnETagThatMayCoverAnEditIsNotRecordedAsTheMoves(t *testing.T
 			})
 			work.Step.Before.Facts = tt.planned
 
-			o := NewExecution(cfg, syncfixture.EmptyBaseline()).ExecuteMove(t.Context(), &work.Action)
+			o := NewExecution(cfg, syncfixture.EmptySyncedState()).ExecuteMove(t.Context(), &work.Action)
 
 			syncfixture.RequireOutcomeSuccess(t, &o)
 			assert.Equal(t, tt.want, work.resultOf(&o, 1).Facts.ETag)
@@ -367,7 +367,7 @@ func TestStepResult_AMoveHereKeepsWhatIsKnownOfTheFile(t *testing.T) {
 	t.Parallel()
 
 	cfg, syncRoot := newTestExecutorConfig(t, &syncfixture.ExecutorMockItemClient{}, &syncfixture.ExecutorMockDownloader{}, &syncfixture.ExecutorMockUploader{})
-	e := NewExecution(cfg, syncfixture.EmptyBaseline())
+	e := NewExecution(cfg, syncfixture.EmptySyncedState())
 	syncfixture.WriteExecTestFile(t, syncRoot, "report.txt", "hi")
 	identity, err := e.syncTree.IdentityNoFollow("report.txt")
 	require.NoError(t, err)

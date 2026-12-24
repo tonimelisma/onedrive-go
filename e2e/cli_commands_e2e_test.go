@@ -158,9 +158,9 @@ func TestE2E_Status_JSON_IssueDetails(t *testing.T) {
 	assert.Contains(t, strings.Join(issue.Paths, "\n"), filepath.ToSlash(filepath.Join(testFolder, "CON.txt")))
 }
 
-// TestE2E_InternalBaselineVerification_AfterSync validates that after a sync
+// TestE2E_InternalSyncedStateVerification_AfterSync validates that after a sync
 // the state database holds the hash of every synced file.
-func TestE2E_InternalBaselineVerification_AfterSync(t *testing.T) {
+func TestE2E_InternalSyncedStateVerification_AfterSync(t *testing.T) {
 	t.Parallel()
 	registerLogDump(t)
 
@@ -179,7 +179,7 @@ func TestE2E_InternalBaselineVerification_AfterSync(t *testing.T) {
 
 	runSyncThroughTransientFailures(t, cfgPath, env, "--upload-only")
 
-	same, differing := compareWithBaseline(t, cfgPath, env)
+	same, differing := compareWithSyncedState(t, cfgPath, env)
 	assert.Equal(t, 3, same)
 	assert.Empty(t, differing)
 }

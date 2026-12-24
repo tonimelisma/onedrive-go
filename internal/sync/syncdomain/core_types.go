@@ -17,9 +17,8 @@ type SkippedItem struct {
 	BlocksReadBoundary bool      // true when observation proved an unreadable subtree boundary
 }
 
-// BaselineEntry represents the confirmed synced state of a single path.
-// This is the ONLY durable per-item state in the system.
-type BaselineEntry struct {
+// SyncedEntry is what both sides last agreed on for one item, by its path.
+type SyncedEntry struct {
 	Path            string
 	DriveID         driveid.ID
 	ItemID          string

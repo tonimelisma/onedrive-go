@@ -26,7 +26,7 @@ func (flow *engineFlow) failAfterControlStateError(current *syncdomain.TrackedAc
 func (flow *engineFlow) applyRuntimeCompletionStage(
 	ctx context.Context,
 	r *syncdomain.ActionCompletion,
-	bl syncdomain.BaselineView,
+	bl syncdomain.SyncedState,
 ) ([]*syncdomain.TrackedAction, error) {
 	if r == nil {
 		return nil, nil
@@ -77,7 +77,7 @@ func (flow *engineFlow) applyNormalCompletionDecision(
 	decision *syncdomain.ResultDecision,
 	current *syncdomain.TrackedAction,
 	r *syncdomain.ActionCompletion,
-	bl syncdomain.BaselineView,
+	bl syncdomain.SyncedState,
 ) error {
 	handled, err := flow.maybeHandlePermissionFailure(ctx, decision, current, r, bl)
 	if err != nil {
@@ -126,7 +126,7 @@ func (flow *engineFlow) applyTrialCompletionDecision(
 	decision *syncdomain.ResultDecision,
 	current *syncdomain.TrackedAction,
 	r *syncdomain.ActionCompletion,
-	bl syncdomain.BaselineView,
+	bl syncdomain.SyncedState,
 ) ([]*syncdomain.TrackedAction, error) {
 	if decision.Class == errclass.ClassSuperseded {
 		flow.noteProbationMemberFinished(trialScopeKey, r.TrialScopeGeneration)
@@ -223,7 +223,7 @@ func (flow *engineFlow) forgetRemoteItemProvenGone(ctx context.Context, r *syncd
 }
 
 // forgetLocalCtimeProvenChanged applies a local delete's content check to
-// local truth: the file no longer holds what its baseline row records, so the
+// local truth: the file no longer holds what its synced row records, so the
 // row loses its stored change time and the next scan reads the file instead
 // of trusting the row, and plans the change as the local edit it is.
 func (flow *engineFlow) forgetLocalCtimeProvenChanged(ctx context.Context, r *syncdomain.ActionCompletion) error {
@@ -231,7 +231,7 @@ func (flow *engineFlow) forgetLocalCtimeProvenChanged(ctx context.Context, r *sy
 	if r == nil || !errors.As(r.Err, &changed) || flow.deps.store == nil {
 		return nil
 	}
-	if err := flow.deps.store.ForgetBaselineLocalCtime(ctx, changed.Path); err != nil {
+	if err := flow.deps.store.ForgetSyncedLocalCtime(ctx, changed.Path); err != nil {
 		return fmt.Errorf("sync: recording the changed content of %s: %w", changed.Path, err)
 	}
 	flow.deps.logger.Debug("a file kept from a delete has changed; the next scan reads it",

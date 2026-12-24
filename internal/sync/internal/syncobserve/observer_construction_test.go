@@ -27,7 +27,7 @@ func TestNewLocalObserver_KeepsItsOwnCopyOfItsInputs(t *testing.T) {
 	roots := []syncshortcut.ProtectedRoot{{Path: "Shared/Team", BindingID: "binding-1"}}
 	flags := []string{"Docs/nas"}
 	obs := NewLocalObserver(&LocalObserverInputs{
-		Baseline:           syncfixture.EmptyBaseline(),
+		Synced:             syncfixture.EmptySyncedState(),
 		Logger:             synctest.TestLogger(t),
 		ContentFilter:      syncdomain.ContentFilterConfig{IgnoredDirs: ignored},
 		ProtectedRoots:     roots,
@@ -54,7 +54,7 @@ func TestNewRemoteObserver_WiresTheConverterFromItsInputs(t *testing.T) {
 	roots := []syncshortcut.ProtectedRoot{{Path: "Shared/Team", BindingID: "binding-1"}}
 	items := &syncfixture.EngineMockClient{}
 	obs := NewRemoteObserver(&RemoteObserverInputs{
-		Baseline:            syncfixture.EmptyBaseline(),
+		Synced:              syncfixture.EmptySyncedState(),
 		DriveID:             driveid.New(syncfixture.EngineTestDriveID),
 		Logger:              synctest.TestLogger(t),
 		Items:               items,

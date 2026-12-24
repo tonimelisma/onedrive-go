@@ -457,11 +457,11 @@ func (o *LocalObserver) watchCreateHash(
 	// still exists the inode was freed and reused (the synced file was replaced
 	// and the index is stale): the new file is unrelated content and is hashed
 	// like any create.
-	for _, entry := range o.watchIdentityIndex().syncedAs(o.baseline, info) {
+	for _, entry := range o.watchIdentityIndex().syncedAs(o.synced, info) {
 		if entry.Path == dbRelPath || !syncedPathGone(tree, entry.Path) {
 			continue
 		}
-		if CanReuseBaselineHash(info, entry, o.clock.Now().UnixNano()) {
+		if CanReuseSyncedHash(info, entry, o.clock.Now().UnixNano()) {
 			o.logger.Debug("watch: a synced file was moved here unchanged, keeping its hash",
 				slog.String("path", dbRelPath), slog.String("from", entry.Path))
 			return entry.LocalHash
@@ -538,7 +538,7 @@ func (o *LocalObserver) HandleDelete(
 
 	if o.hasExcludedSymlinkAncestor(dbRelPath) {
 		o.logger.Debug("ignoring delete event at or under a skipped symlink", slog.String("path", dbRelPath))
-		if _, ok := o.baseline.GetByPath(dbRelPath); !ok {
+		if _, ok := o.synced.GetByPath(dbRelPath); !ok {
 			o.forgetExcludedSymlink(dbRelPath)
 		}
 
@@ -563,16 +563,16 @@ func (o *LocalObserver) HandleDelete(
 // hidesSyncedItem reports whether the skipped entry at dbRelPath stands at a
 // synced path or is itself a synced item from another one.
 func (o *LocalObserver) hidesSyncedItem(dbRelPath string, info os.FileInfo) bool {
-	if _, synced := o.baseline.GetByPath(dbRelPath); synced {
+	if _, synced := o.synced.GetByPath(dbRelPath); synced {
 		return true
 	}
 
-	return slices.ContainsFunc(o.watchIdentityIndex().syncedAs(o.baseline, info),
-		func(entry *syncdomain.BaselineEntry) bool { return entry.Path != dbRelPath })
+	return slices.ContainsFunc(o.watchIdentityIndex().syncedAs(o.synced, info),
+		func(entry *syncdomain.SyncedEntry) bool { return entry.Path != dbRelPath })
 }
 
 // watchIdentityIndexMaxAge bounds how stale the watch handler's
-// identity-to-baseline index may be. Skipped creates are frequent (editor
+// identity-to-synced-item index may be. Skipped creates are frequent (editor
 // swap files, .DS_Store), so the index is rebuilt at most this often rather
 // than per event; an item synced within the window and then renamed out of
 // reach is caught by the next safety scan instead.
@@ -802,7 +802,7 @@ func (o *LocalObserver) runSafetyScan(ctx context.Context, tree *synctree.Root) 
 		slog.Duration("elapsed", elapsed),
 		slog.Int("rows", len(result.Rows)),
 		slog.Int("skipped", len(result.Skipped)),
-		slog.Int("baseline_entries", o.baseline.Len()),
+		slog.Int("synced_entries", o.synced.Len()),
 		slog.Int("events_seen", seen),
 		slog.Int("events_ignored", ignored),
 		slog.Int("watches", len(o.watchedDirs.dirs)),

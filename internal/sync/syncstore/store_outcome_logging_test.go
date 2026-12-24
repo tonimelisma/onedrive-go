@@ -56,12 +56,12 @@ func TestSyncStore_LogsOutcomeChanges(t *testing.T) {
 				if err := commitUploadForLogTest(ctx, store, drive); err != nil {
 					return err
 				}
-				return store.ForgetBaselineLocalCtime(ctx, "a.txt")
+				return store.ForgetSyncedLocalCtime(ctx, "a.txt")
 			},
 			want: []storeLogRecord{
 				uploaded,
 				{
-					message: "baseline row's change time forgotten; the next scan reads the file",
+					message: "synced row's change time forgotten; the next scan reads the file",
 					attrs:   map[string]string{"path": "a.txt"},
 				},
 			},

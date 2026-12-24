@@ -345,7 +345,7 @@ func (rt *watchRuntime) handleWatchProtectedRootEventSignal(
 	)
 	bl, err := rt.deps.store.Load(ctx)
 	if err != nil {
-		return false, fmt.Errorf("sync: load baseline for protected root event: %w", err)
+		return false, fmt.Errorf("sync: load the synced state for protected root event: %w", err)
 	}
 	if _, refreshErr := rt.refreshAndCommitLocalCurrentState(ctx, bl); refreshErr != nil {
 		return false, fmt.Errorf("sync: refresh local_state for protected root event: %w", refreshErr)

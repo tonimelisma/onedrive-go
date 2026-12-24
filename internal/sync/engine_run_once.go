@@ -23,7 +23,7 @@ const oneShotMaxPasses = 4
 
 // RunOnce executes a one-shot sync: a pass, and further passes while the
 // previous one left work for the next (R-2.1.7). Each pass:
-//  1. Load baseline
+//  1. Load the synced state
 //  2. Refresh remote truth
 //  3. Refresh local truth
 //  4. Read from the store what is remembered and what both sides hold
@@ -119,8 +119,8 @@ func (e *Engine) runOnce(ctx context.Context, mode syncdomain.SyncMode, opts Run
 		// done) and never releases held deletes: those were confirmed by
 		// the first pass, and any held since are judged by the hold again.
 		runner = newOneShotRunner(e)
-		if bl, err = e.baseline.Load(ctx); err != nil {
-			return total, fmt.Errorf("sync: loading baseline for follow-up pass: %w", err)
+		if bl, err = e.store.Load(ctx); err != nil {
+			return total, fmt.Errorf("sync: loading the synced state for follow-up pass: %w", err)
 		}
 		if opts.FullReconcile, err = runner.shouldRunFullRemoteRefresh(ctx, false); err != nil {
 			return total, err
@@ -189,7 +189,7 @@ func (e *Engine) reportWhatTheRunLeft(ctx context.Context, total *Report, last o
 // release of a removed shared folder that cannot be read reads them again
 // once the folder's own read failure is gone (forgetSharedFolderReadFailure).
 func (e *Engine) readIssuesTheRunLeft(ctx context.Context, report *Report) error {
-	conditions, err := e.baseline.ReadDriveConditions(ctx)
+	conditions, err := e.store.ReadDriveConditions(ctx)
 	if err != nil {
 		return fmt.Errorf("sync: reading the issues the run left: %w", err)
 	}
@@ -341,7 +341,7 @@ func (r *oneShotRunner) waitFor(ctx context.Context, d time.Duration) error {
 func (e *Engine) runOneShotLivePass(
 	ctx context.Context,
 	runner *oneShotRunner,
-	bl syncdomain.BaselineView,
+	bl syncdomain.SyncedState,
 	mode syncdomain.SyncMode,
 	opts RunOptions,
 ) (oneShotPass, error) {
@@ -402,7 +402,7 @@ func (e *Engine) passWithoutActions(passStart time.Time, mode syncdomain.SyncMod
 func (e *Engine) runOnceDryRun(
 	ctx context.Context,
 	runner *oneShotRunner,
-	bl syncdomain.BaselineView,
+	bl syncdomain.SyncedState,
 	mode syncdomain.SyncMode,
 	opts RunOptions,
 	start time.Time,
@@ -425,7 +425,7 @@ func (e *Engine) runOnceDryRun(
 func (r *oneShotRunner) executePreparedPlan(
 	ctx context.Context,
 	runtime *runtimePlan,
-	bl syncdomain.BaselineView,
+	bl syncdomain.SyncedState,
 ) error {
 	plan := runtime.Plan
 	report := runtime.Report
@@ -649,7 +649,7 @@ type fullRemoteObservation struct {
 // be uploaded again, or did not say, turns orphans into re-uploads instead.
 func (flow *observation) observeRemoteFullWithShortcutTopology(
 	ctx context.Context,
-	bl syncdomain.BaselineView,
+	bl syncdomain.SyncedState,
 	kind syncdomain.ResyncKind,
 ) (fullRemoteObservation, error) {
 	start := flow.deps.now()
@@ -661,7 +661,7 @@ func (flow *observation) observeRemoteFullWithShortcutTopology(
 		return fullRemoteObservation{}, fmt.Errorf("sync: refresh shortcut protected roots: %w", err)
 	}
 	obs := flow.remote.observer(ctx, &syncobserve.RemoteObserverInputs{
-		Baseline:            bl,
+		Synced:              bl,
 		Logger:              flow.deps.logger,
 		ShortcutNamespaceID: flow.cfg.shortcutNamespaceID,
 		ProtectedRoots:      flow.roots.current(),
@@ -681,13 +681,13 @@ func (flow *observation) observeRemoteFullWithShortcutTopology(
 		}
 	}
 
-	// Detect orphans: baseline entries whose ItemID is not in the seen set.
-	orphans := syncstore.FindBaselineOrphans(bl, seen, flow.cfg.driveID)
+	// Detect orphans: synced entries whose ItemID is not in the seen set.
+	orphans := syncstore.FindSyncedOrphans(bl, seen, flow.cfg.driveID)
 
 	// remote_state can also hold items that were never synced (one whose name
 	// the local filesystem cannot store is never downloaded). A missed delete
 	// left such a row behind forever, keeping status at "Syncing" with a
-	// phantom remote change, and the baseline scan above never sees it.
+	// phantom remote change, and the synced-state scan above never sees it.
 	remoteRows, err := flow.deps.store.ListRemoteState(ctx)
 	if err != nil {
 		return fullRemoteObservation{}, fmt.Errorf("sync: listing remote state for full refresh: %w", err)

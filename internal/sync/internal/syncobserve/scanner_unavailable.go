@@ -26,7 +26,7 @@ import (
 //     filesystem identity reappearing under the skipped name;
 //   - a folder that is a mount point for another filesystem, which sync does
 //     not cross by default (R-6.2.15). The boundary is a read boundary, so
-//     whatever the baseline holds beneath it stays unavailable, and an
+//     whatever the synced state holds beneath it stays unavailable, and an
 //     unmounted disk leaves an empty folder that never held synced content.
 
 // rootDeviceForScan is the device of the sync folder itself. Without it no
@@ -44,7 +44,7 @@ func rootDeviceForScan(tree *synctree.Root) (uint64, error) {
 // skips (a symlink it does not follow, a special file) unavailable instead
 // of deleted.
 func (o *LocalObserver) recordSyncedPathReplaced(scan *fullScan, dbRelPath, what string) {
-	entry, ok := o.baseline.GetByPath(dbRelPath)
+	entry, ok := o.synced.GetByPath(dbRelPath)
 	if !ok {
 		return
 	}
@@ -73,7 +73,7 @@ func (o *LocalObserver) recordSyncedItemMovedOutOfReach(
 		return
 	}
 	identity, _ := synctree.IdentityFromFileInfo(info)
-	for _, entry := range scan.synced.syncedAs(o.baseline, info) {
+	for _, entry := range scan.synced.syncedAs(o.synced, info) {
 		if entry.Path == dbRelPath || leadsTo(scan.root, entry.Path, identity) {
 			continue
 		}

@@ -46,17 +46,17 @@ scope lifecycle. It performs one action and reports the concrete outcome.
 | The executor's and its worker pools' test seams are one `Hooks` value (`executor_test_seams.go`), passed to `NewExecutorConfig`; its zero value hashes with QuickXorHash, keeps the full detached store-access and outcome-commit bounds and makes every crash point a no-op (R-6.10.29). | `TestHooks_ZeroValueIsProduction` |
 | Stopping the worker pool waits for every goroutine it started, so nothing of it runs or logs afterwards (R-6.3.4). | `TestWorkerPool_StopWaitsForEveryGoroutineItStarted` |
 | The executor configuration is built whole from `ExecutorInputs` or refused, naming the first missing required input (R-6.10.30). | `TestNewExecutorConfig_RejectsEachMissingRequiredField` |
-| A download replaces an existing local file only when its content hashes to the planned version, or to the baseline's local hash when the plan has no hash, so an unsynced edit that kept size and mtime survives (R-2.2.5). | `TestExecutor_Download_LocalContentDiffersFromBaselineIsSuperseded` |
+| A download replaces an existing local file only when its content hashes to the planned version, or to the synced state's local hash when the plan has no hash, so an unsynced edit that kept size and mtime survives (R-2.2.5). | `TestExecutor_Download_LocalContentDiffersFromSyncedIsSuperseded` |
 | A remote move whose item already sits at the destination succeeds without a Graph call. | `TestExecutor_RemoteMove_ItemAlreadyAtDestinationSucceedsWithoutMoving` |
 | The eTag a remote move gave a file is recorded with the move when it covers nothing else: the move was conditional, or the item was already at its destination with a hash known equal. Otherwise an edit on OneDrive can be behind it, and the next look reads the item (R-2.17.3). | `TestStepResult_AnETagThatMayCoverAnEditIsNotRecordedAsTheMoves`, `TestRunOnce_ASecondRenameNeedsNoChangeListToFollowTheFirst` |
 | Folder eTag churn from descendant changes neither supersedes a folder move nor conditions it, while a file's eTag mismatch still supersedes. | `TestExecutor_RemoteMove_FolderETagChurnFromChildrenDoesNotSupersede`, `TestExecutor_RemoteMove_FileETagMismatchStillSupersedes`, `TestRunOnce_LocalFolderMoveSurvivesFolderETagChurn` |
 | A step records observed or proven local facts, keep a pending remote edit visible, and folder creates record local filesystem identity. | `TestStepResult_AMoveHereKeepsWhatIsKnownOfTheFile`, `TestExecutor_CreateLocalFolder_RecordsFilesystemIdentity` |
 | Edit/edit and create/create conflicts keep both versions: the file here gets a conflict name, OneDrive's version comes down at the path, and the copy goes up. | `TestRunOnce_ConflictingEditsOfAnNFDNamedFileKeepBoth`, `TestRunOnce_AConflictCopyIsNoRenameWhenTheDownloadAfterItFails`, `TestRunOnce_AConflictCopyAtThePassBoundIsUploaded` |
-| A file edited here and deleted on OneDrive goes up again, while a stale local delete ends as superseded, so that the next look decides instead of the executor. | `TestExecutor_Conflict_EditDelete_RecreatesRemoteFromLocal`, `TestExecutor_LocalDelete_HashMismatch_ReturnsStalePrecondition`, `TestExecutor_LocalDelete_NoBaselineHashAndChangedFile_PreservesLocalContent`, `TestExecutor_LocalDelete_SizeAndTimeProveNothing`, `TestExecutor_LocalDelete_NoBaselineEvidence_PreservesLocalContent` |
+| A file edited here and deleted on OneDrive goes up again, while a stale local delete ends as superseded, so that the next look decides instead of the executor. | `TestExecutor_Conflict_EditDelete_RecreatesRemoteFromLocal`, `TestExecutor_LocalDelete_HashMismatch_ReturnsStalePrecondition`, `TestExecutor_LocalDelete_NoSyncedHashAndChangedFile_PreservesLocalContent`, `TestExecutor_LocalDelete_SizeAndTimeProveNothing`, `TestExecutor_LocalDelete_NoSyncedEvidence_PreservesLocalContent` |
 | Every step but a plain move is written down before it runs, and the worker records what it left before it reports the end, also as the run is being stopped. | `TestWorkerPool_RecordsTheStepsItRan`, `TestWorkerPool_RecordsAStepThatEndedAsTheRunWasCanceled`, `TestStoreItems_ACrashLosesTheRecordNotTheNote` |
 | Local mutation is refused beneath a symlinked ancestor, at every mutating action, with the target content outside the sync root left byte-identical. | `TestExecutor_Download_SymlinkedAncestorIsBlocked`, `TestExecutor_LocalMove_SymlinkedAncestorSourceIsBlocked`, `TestExecutor_LocalMove_SymlinkedAncestorDestinationIsBlocked`, `TestExecutor_CreateLocalFolder_SymlinkedAncestorIsBlocked`, `TestExecutor_LocalDelete_SymlinkedAncestorReturnsStalePrecondition`, `TestExecutor_LocalDelete_AliasItselfStillRemovesOnlyTheSymlink`, `TestExecutor_LocalMove_WithoutSymlinkBoundarySucceeds` |
 | Uploads read through a followed alias: a file beneath a directory symlink whose target is outside the sync root uploads with the target content, its followed facts are still checked against the plan, the same path still refuses a download, and a path that lexically leaves the root is refused. | `TestRunOnce_FollowSymlinks_UploadsFileInsideDirectoryAliasOutsideRoot`, `TestExecutor_Upload_UnderFollowedDirectoryAliasSucceeds`, `TestExecutor_Upload_UnderFollowedDirectoryAliasDetectsChangedTarget`, `TestExecutor_UnderFollowedDirectoryAlias_UploadReadsButDownloadStaysRefused`, `TestExecutor_Upload_PathLeavingSyncRootIsRefused`, `TestExecutor_Upload_SymlinkAliasSourceUsesFollowedTargetPrecondition` |
-| Local deletes and download overwrites act only on the inode they verified, keep a file replaced or written mid-check and one whose synced content is unknown, and leave no copy behind. | `TestDeleteLocalFile_RemovesTheVerifiedFile`, `TestDeleteLocalFile_FileReplacedMidHashSurvives`, `TestExecutor_Download_TargetSavedDuringTheLastCheckIsKept`, `TestExecutor_Download_LocalContentDiffersFromBaselineIsSuperseded`, `TestRemoveVerifiedRegularFile_RemovesTheVerifiedFile`, `TestVerifiedOperations_FileReplacedDuringVerifyIsKept`, `TestVerifiedOperations_InPlaceWriteAfterVerifyIsKept`, `TestRemoveVerifiedRegularFile_PutsBackAFileThatCannotBeRemoved`, `TestRunOnce_RemoteDeleteLeavesNoCopyBehind`, `TestRunOnce_DownloadOverwriteLeavesNoCopyBehind`, `TestFullScan_LeftoverSetAsideFileIsReportedNotDeleted` |
+| Local deletes and download overwrites act only on the inode they verified, keep a file replaced or written mid-check and one whose synced content is unknown, and leave no copy behind. | `TestDeleteLocalFile_RemovesTheVerifiedFile`, `TestDeleteLocalFile_FileReplacedMidHashSurvives`, `TestExecutor_Download_TargetSavedDuringTheLastCheckIsKept`, `TestExecutor_Download_LocalContentDiffersFromSyncedIsSuperseded`, `TestRemoveVerifiedRegularFile_RemovesTheVerifiedFile`, `TestVerifiedOperations_FileReplacedDuringVerifyIsKept`, `TestVerifiedOperations_InPlaceWriteAfterVerifyIsKept`, `TestRemoveVerifiedRegularFile_PutsBackAFileThatCannotBeRemoved`, `TestRunOnce_RemoteDeleteLeavesNoCopyBehind`, `TestRunOnce_DownloadOverwriteLeavesNoCopyBehind`, `TestFullScan_LeftoverSetAsideFileIsReportedNotDeleted` |
 | A recursive remote folder delete refuses to take descendants sync never saw or that changed online; a remote delete re-checks local absence and the sync folder identity; a local folder delete over only ignored children converges and the folder stays deleted online until it holds something sync sees. | `TestExecuteRemoteDelete_FolderWithUnobservedChildIsStale`, `TestExecuteRemoteDelete_FolderWithOnlySyncedUnchangedChildrenRuns`, `TestExecuteRemoteDelete_FolderChildChangedOnlyInETagOrSizeIsStale`, `TestExecuteRemoteDelete_FolderOverListingCapIsDurableIssueNotStale`, `TestRunOnce_LocalFolderDeleteKeepsRemoteChildAddedAfterObservation`, `TestExecuteRemoteDelete_LocalPathReappearedIsSuperseded`, `TestExecuteRemoteDelete_AFileReplacedHereRunsOnlyWhileThePlannedItemHoldsThePath`, `TestDeleteLocalFolder_OnlyIgnoredChildrenConverges`, `TestRunOnce_RemoteFolderDeleteWithIgnoredLocalFileConverges`, `TestRunOnce_FolderRecreatedWhereAKeptFolderWasIsCreatedOnline` |
 | Through the engine, a folder whose live listing exceeds the cap is left on OneDrive, its delete recorded as a backed-off durable issue that the next pass neither relists nor retries; a child edited online after observation stops the folder delete and the edit comes back down; a folder back locally before its delete runs stays on both sides; and local absence still holds below a regular file and across a type change, so those remote deletes run. | `TestRunOnce_RemoteFolderDeleteOverListingCapIsADurableIssueNotRelistedEveryPass`, `TestRunOnce_RemoteFolderDeleteRefusesAChildEditedOnlineAfterObservation`, `TestRunOnce_RemoteFolderDeleteRefusedWhenTheFolderIsBackLocally`, `TestExecuteRemoteDelete_LocalAbsenceHoldsBelowAFileAndAcrossATypeChange` |
 | A crash right after a local delete removed the file or right after OneDrive deleted an item, before either outcome commits, recovers: nothing is deleted twice, re-uploaded or downloaded again (crash points `delete.local_done` and `delete.remote_done`). | `TestCrashRecovery_DeleteBoundariesDeleteOnce`, `TestCrashRecovery_EveryCrashPointConverges` |
@@ -105,7 +105,7 @@ Each action comes with its step (`StepWork` in the `StepBook`, `step.go`):
   renamed over the old one: a crash after the rename finds its own file, also
   when the old one has a second hard link.
 - An operation finds folders on OneDrive by the IDs the step names, not by a
-  baseline (`stepFolders`).
+  synced state (`stepFolders`).
 - The worker records what a step left (`RecordStep`) before it reports the
   action as done, so an end the engine learns of is always in the store.
 
@@ -132,7 +132,7 @@ precondition proved the source, and a rename preserves content, size, mtime and
 identity. The one fact a rename changes is a file's inode change time (Linux
 filesystems update it), so the executor reads it again at the destination when
 that entry still has the moved file's identity (`movedLocalChangeTime`,
-`TestRunOnce_AppliedMoveLeavesTheBaselineCurrent`). A move on OneDrive says
+`TestRunOnce_AppliedMoveLeavesTheSyncedStateCurrent`). A move on OneDrive says
 nothing about content, so an edit waiting on either side still waits after it.
 
 Executor live-precondition rejections carry
@@ -146,8 +146,8 @@ carry local-write capability, and remote delete not-found-after-preflight races
 carry remote-write capability.
 
 Local delete verifies before it destroys, and the verification has to hold
-when the baseline carries no hash. The scanner records an empty hash when
-hashing a file fails, so an unhashed baseline row is a normal state rather
+when the synced state carries no hash. The scanner records an empty hash when
+hashing a file fails, so an unhashed synced row is a normal state rather
 than a corrupt one. Deleting on that row without a check would remove local
 content without ever asking whether the user changed it since -- the exact
 loss S4 exists to prevent, reached through the gap in S4's own precondition.
@@ -483,7 +483,7 @@ superseded and replanned in the same run
 A folder delete on OneDrive is recursive, so after the preflight it lists the
 folder's live descendants (`validateRemoteFolderDeleteChildren`). The plan's
 child deletes have already run, so every remaining descendant must be a
-baseline item whose remote hash, eTag and size are unchanged (the baseline
+synced item whose remote hash, eTag and size are unchanged (the synced state
 keeps no cTag) and whose synced path is below the folder's: a synced item moved
 in since the plan read OneDrive supersedes the delete, because nobody deleted
 it (`TestRunOnce_LocalFolderDeleteKeepsASyncedItemMovedIntoTheFolderOnOneDrive`).
@@ -585,7 +585,7 @@ planned again from what is there, and the entry is left untouched
 `TestRoot_MkdirExact_RefusesACaseVariantOfAnotherFolder`,
 `TestRoot_MkdirExact_RefusesAFileOrALinkAtTheName`). A plain
 `MkdirAll` would, on a case-insensitive volume, take a user's folder `x2` for
-the `X2` it was asked to make, bind the remote folder's baseline to the
+the `X2` it was asked to make, bind the remote folder's synced state to the
 user's folder and download its content into it. The decision holds a create
 whose case variant it sees waiting (R-2.12.1), but it cannot see a folder
 made between the look and the dispatch in watch mode, or an entry its
@@ -676,15 +676,15 @@ path and reports the boundary it finds in the stored form.
 
 Local delete keeps the ordinary per-item safety rule:
 
-- if the file still hashes to the baseline hash, delete it
+- if the file still hashes to the synced hash, delete it
 - if the file changed after planning, do **not** delete newer local content;
   return a stale-precondition/superseded outcome so the engine replans from
   current truth without retrying that exact old delete
-- a content hash that no longer matches the baseline is a proven change
+- a content hash that no longer matches the synced state is a proven change
   (`LocalContentChangedError`), which its stat facts may not show (a damaged
   block keeps size, times and identity): beside superseding the delete, the
-  engine clears that baseline row's stored change time
-  (`SyncStore.ForgetBaselineLocalCtime`, in `forgetLocalCtimeProvenChanged`
+  engine clears that synced row's stored change time
+  (`SyncStore.ForgetSyncedLocalCtime`, in `forgetLocalCtimeProvenChanged`
   next to the remote-item-gone record), so the next scan reads the file
   instead of trusting the row (R-2.2.4) and plans the local edit it is, a
   re-upload beside a remote delete, rather than the same delete until it is
@@ -782,7 +782,7 @@ next observation pass instead of deleting content from a stale plan.
 
 The local delete is the only way a removed shared folder's release removes
 anything (`engine_shortcut_release.go`, sync-engine.md): it drives
-`ExecuteLocalDelete` for one synced entry at a time from the entry's baseline
+`ExecuteLocalDelete` for one synced entry at a time from the entry's synced
 row, a file whose remote item still exists included, and keeps what the
 delete refuses. Content it keeps that sync does not sync is named in the
 folder-not-empty sentence a folder delete gives (`FolderNotEmptyReason`).
@@ -910,7 +910,7 @@ its outcome (`succeeded`, `failed`, `superseded`, `canceled` or `panicked`),
 duration and bytes
 (`TestWorkerLogsStartAndOutcomeOfEveryActionType`). An error is in the
 executor's own `action failed` record; the finish record carries it, with the
-stage, only when the executor never saw it: the baseline could not be loaded or
+stage, only when the executor never saw it: the synced state could not be loaded or
 the outcome could not be committed
 (`TestWorkerLogsHowAnUnfinishedActionEnded`). Between the two, the executor logs
 each branch it takes and each change it makes to a local or remote item.

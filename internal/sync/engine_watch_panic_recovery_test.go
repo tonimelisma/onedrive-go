@@ -122,7 +122,7 @@ func TestRunFullRemoteRefreshAsync_PanicFailsMountInsteadOfCrashing(t *testing.T
 	e, _ := newTestEngine(t, mock)
 	ctx := t.Context()
 
-	bl, err := e.baseline.Load(ctx)
+	bl, err := e.store.Load(ctx)
 	require.NoError(t, err)
 
 	setupWatchEngine(t, e)

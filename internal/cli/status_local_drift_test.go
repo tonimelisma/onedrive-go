@@ -39,8 +39,8 @@ func TestBuildSyncStateInfo_CarriesLocalDriftAndRendersIt(t *testing.T) {
 	t.Parallel()
 
 	info := buildSyncStateInfo(&syncstore.DriveStatusSnapshot{
-		BaselineFileCount: 7,
-		LocalDriftItems:   3,
+		SyncedFileCount: 7,
+		LocalDriftItems: 3,
 	}, statusStoreRootDrive, false, 0)
 	assert.Equal(t, 3, info.LocalDrift)
 

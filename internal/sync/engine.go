@@ -31,7 +31,7 @@ type driveIdentityProof struct {
 // Single mounted content root only; multi-mount orchestration is handled by
 // internal/multisync.
 type Engine struct {
-	baseline        *syncstore.SyncStore
+	store           *syncstore.SyncStore
 	execCfg         *syncexec.ExecutorConfig
 	fetcher         DeltaFetcher
 	socketIOFetcher SocketIOEndpointFetcher
@@ -189,7 +189,7 @@ func newEngine(ctx context.Context, cfg *engineInputs) (*Engine, error) {
 		return nil, err
 	}
 	rootIdentity := syncdomain.NewSyncRootIdentity(syncRootBinding, syncRootRefusalHint(cfg))
-	e.baseline = bm
+	e.store = bm
 	e.syncTree = syncTree
 	e.syncRootIdentity = rootIdentity
 	e.protectedRoots = newProtectedRootSet(bm, cfg.ShortcutNamespaceID)
@@ -278,7 +278,7 @@ func newEnginePermissionHandler(
 	syncTree *synctree.Root,
 ) *permissionHandler {
 	return &permissionHandler{
-		store:            engine.baseline,
+		store:            engine.store,
 		permChecker:      cfg.PermChecker,
 		syncTree:         syncTree,
 		driveID:          cfg.DriveID,
@@ -494,11 +494,11 @@ func (e *Engine) Close(ctx context.Context) error {
 		}
 	}()
 
-	if e.baseline == nil {
+	if e.store == nil {
 		return nil
 	}
 
-	if err := e.baseline.Close(ctx); err != nil {
+	if err := e.store.Close(ctx); err != nil {
 		return fmt.Errorf("sync: closing state store: %w", err)
 	}
 	e.logger.Debug("sync engine closed", slog.String("drive_id", e.driveID.String()))

@@ -111,7 +111,7 @@ func TestEngineLog_RecordsEachPhaseOfAPassAndNoChangeListPosition(t *testing.T) 
 	capture := runLoggedBidirectionalPass(t)
 
 	for message, count := range map[string]struct{ key, value string }{
-		"sync startup checks complete":      {key: "baseline_entries", value: "0"},
+		"sync startup checks complete":      {key: "synced_entries", value: "0"},
 		"OneDrive state observed and saved": {key: "items", value: "1"},
 		"sync folder observed and saved":    {key: "rows", value: "1"},
 		"plan built":                        {key: "actions", value: "2"},

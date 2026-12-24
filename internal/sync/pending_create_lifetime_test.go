@@ -125,14 +125,14 @@ func TestRunOnce_ClaimedZeroByteFileThenRemoteMtimeChangeIsARemoteChange(t *test
 	loseCreateAnswers(remote, false)
 	created, ok := remote.itemAt("empty.txt")
 	require.True(t, ok, "the create landed")
-	pending, found, err := pendingCreateAt(t.Context(), h.eng.baseline, "empty.txt")
+	pending, found, err := pendingCreateAt(t.Context(), h.eng.store, "empty.txt")
 	require.NoError(t, err)
 	require.True(t, found, "only the intent names the path")
 	require.Empty(t, pending.ItemID)
 
 	expireRetryWork(t, h.eng)
 	runScenarioPass(t, h.eng)
-	requireNoPendingCreateAt(t, h.eng.baseline, "empty.txt", "the settled zero-byte file keeps no record")
+	requireNoPendingCreateAt(t, h.eng.store, "empty.txt", "the settled zero-byte file keeps no record")
 
 	remote.mu.Lock()
 	touched := remote.items[created.ID]
@@ -145,7 +145,7 @@ func TestRunOnce_ClaimedZeroByteFileThenRemoteMtimeChangeIsARemoteChange(t *test
 	// recorded; absorbed by a record, the pass had nothing to do.
 	report := runScenarioPass(t, h.eng)
 	assert.Equal(t, 0, report.Downloads, "the remote change is planned and applied: %+v", report)
-	synced := releaseBaselineRow(t, h.eng, "empty.txt")
+	synced := releaseSyncedRow(t, h.eng, "empty.txt")
 	assert.Equal(t, touched.ModifiedAt.UnixNano(), synced.RemoteMtime, "sync knows the time OneDrive has now")
 	assert.Equal(t, touched.ETag, synced.ETag)
 	h.beginRound(t)
@@ -171,7 +171,7 @@ func TestRunOnce_AdoptedPlaceholderWithAnEmptyLocalFileLosesItsRecord(t *testing
 	// A zero-byte file's create landed and its answer was lost: OneDrive
 	// holds the empty file and only the intent names its path.
 	require.NoError(t, os.WriteFile(filepath.Join(h.syncRoot, "empty.txt"), nil, 0o600))
-	require.NoError(t, recordCreate(t.Context(), h.eng.baseline, &syncdomain.PendingCreate{
+	require.NoError(t, recordCreate(t.Context(), h.eng.store, &syncdomain.PendingCreate{
 		Path: "empty.txt", ParentID: "root",
 	}))
 	remote.mu.Lock()
@@ -182,9 +182,9 @@ func TestRunOnce_AdoptedPlaceholderWithAnEmptyLocalFileLosesItsRecord(t *testing
 	report := runScenarioPass(t, h.eng)
 
 	assert.Zero(t, report.Uploads+report.Downloads, "both sides hold the same empty file: %+v", report)
-	_, _, adopted := syncstoretest.ReadBaselineRow(t, h.eng.baseline, "orphan")
+	_, _, adopted := syncstoretest.ReadSyncedRow(t, h.eng.store, "orphan")
 	require.True(t, adopted, "observation claimed and adopted the empty file")
-	requireNoPendingCreateAt(t, h.eng.baseline, "empty.txt", "nothing is left to upload into the placeholder")
+	requireNoPendingCreateAt(t, h.eng.store, "empty.txt", "nothing is left to upload into the placeholder")
 	h.emptyFilesAllowed = map[string]bool{"empty.txt": true}
 	assertSyncInvariants(t, h)
 }
@@ -365,8 +365,8 @@ func TestRunOnce_LookupFailureAfterACreateKeepsItsParentInRemoteTruth(t *testing
 	assert.Equal(t, 1, report.Failed, "errors: %v", report.Errors)
 	assert.Zero(t, report.Superseded, "a failed lookup proves nothing about the plan")
 	assert.Zero(t, report.LocalDeletes+report.HeldLocalDeletes)
-	require.NotNil(t, syncstoretest.ReadRemoteStateRow(t, eng.baseline, "folder-docs"), "the parent folder stays in remote truth")
-	require.NotNil(t, syncstoretest.ReadRemoteStateRow(t, eng.baseline, "item-keep"), "and so does its subtree")
+	require.NotNil(t, syncstoretest.ReadRemoteStateRow(t, eng.store, "folder-docs"), "the parent folder stays in remote truth")
+	require.NotNil(t, syncstoretest.ReadRemoteStateRow(t, eng.store, "item-keep"), "and so does its subtree")
 	assert.FileExists(t, filepath.Join(syncRoot, "docs", "keep.txt"))
 }
 
@@ -544,7 +544,7 @@ func dispatchTestAction(t *testing.T, rt *watchRuntime, id int64, action *syncdo
 
 // failTestCreate completes the dispatched create as one whose answer was
 // lost, a second after clock's now, and returns when it ended.
-func failTestCreate(t *testing.T, rt *watchRuntime, bl syncdomain.BaselineView, clock *syncfixture.ManualClock, create *syncdomain.TrackedAction) time.Time {
+func failTestCreate(t *testing.T, rt *watchRuntime, bl syncdomain.SyncedState, clock *syncfixture.ManualClock, create *syncdomain.TrackedAction) time.Time {
 	t.Helper()
 
 	clock.Advance(time.Second)
@@ -564,7 +564,7 @@ type pollWatchTest struct {
 	remote *moveScenarioRemote
 	eng    *testEngine
 	rt     *watchRuntime
-	bl     syncdomain.BaselineView
+	bl     syncdomain.SyncedState
 	clock  *syncfixture.ManualClock
 	root   string
 }
@@ -589,9 +589,9 @@ func newPollWatchTestWith(t *testing.T, placeholder string) *pollWatchTest {
 	setupWatchEngine(t, eng)
 	rt := testWatchRuntime(t, eng)
 	rt.resources.dirtyBuf = syncobserve.NewDirtyBufferForTest(eng.logger)
-	bl, err := eng.baseline.Load(t.Context())
+	bl, err := eng.store.Load(t.Context())
 	require.NoError(t, err)
-	require.NoError(t, recordCreate(t.Context(), eng.baseline, &syncdomain.PendingCreate{
+	require.NoError(t, recordCreate(t.Context(), eng.store, &syncdomain.PendingCreate{
 		Path: "doc.txt", ParentID: "root", ItemID: placeholder, IntendedAt: syncdomain.StoredTimeNano(clock.Now()),
 	}))
 
@@ -631,7 +631,7 @@ func (w *pollWatchTest) intentKept(t *testing.T) bool {
 
 	judgeCreates(t, w.rt, w.bl)
 
-	pending, found, err := pendingCreateAt(t.Context(), w.eng.baseline, "doc.txt")
+	pending, found, err := pendingCreateAt(t.Context(), w.eng.store, "doc.txt")
 	require.NoError(t, err)
 	require.True(t, !found || pending.ItemID == "", "the row stays an intent")
 
@@ -641,7 +641,7 @@ func (w *pollWatchTest) intentKept(t *testing.T) bool {
 // judgeCreates has a watch judge the creates it is not sure of,
 // which it does with the replan after a poll: the poll alone, which the
 // plan has judge them, says only what it saw.
-func judgeCreates(t *testing.T, rt *watchRuntime, bl syncdomain.BaselineView) {
+func judgeCreates(t *testing.T, rt *watchRuntime, bl syncdomain.SyncedState) {
 	t.Helper()
 
 	rt.queuePendingReplan()
@@ -678,7 +678,7 @@ func TestWatch_FreshIntentOfAGoneFileIsDroppedAfterTheNextRemotePoll(t *testing.
 			t.Parallel()
 
 			w := newPollWatchTest(t)
-			require.NoError(t, recordCreate(t.Context(), w.eng.baseline, &syncdomain.PendingCreate{
+			require.NoError(t, recordCreate(t.Context(), w.eng.store, &syncdomain.PendingCreate{
 				Path: "elsewhere.txt", ParentID: "root",
 			}))
 			endedAt := failTestCreate(t, w.rt, w.bl, w.clock, dispatchTestCreate(t, w.rt, 1))
@@ -704,7 +704,7 @@ func TestWatch_PollKeepsTheIntentOfAFileThatIsStillThere(t *testing.T) {
 	w := newPollWatchTest(t)
 	syncfixture.WriteLocalFile(t, w.root, "doc.txt", "my words\n")
 	judgeCreates(t, w.rt, w.bl)
-	require.NoError(t, w.eng.baseline.ApplyLocalStatePatch(t.Context(), []syncdomain.LocalStateRow{{
+	require.NoError(t, w.eng.store.ApplyLocalStatePatch(t.Context(), []syncdomain.LocalStateRow{{
 		Path: "doc.txt", ItemType: syncdomain.ItemTypeFile, Hash: "my-hash", Size: 9,
 	}}, nil))
 	endedAt := failTestCreate(t, w.rt, w.bl, w.clock, dispatchTestCreate(t, w.rt, 1))
@@ -714,7 +714,7 @@ func TestWatch_PollKeepsTheIntentOfAFileThatIsStillThere(t *testing.T) {
 
 	require.NoError(t, os.Remove(filepath.Join(w.root, "doc.txt")))
 	judgeCreates(t, w.rt, w.bl)
-	require.NoError(t, w.eng.baseline.ApplyLocalStatePatch(t.Context(), nil, []string{"doc.txt"}))
+	require.NoError(t, w.eng.store.ApplyLocalStatePatch(t.Context(), nil, []string{"doc.txt"}))
 	w.poll(t, endedAt.Add(2*time.Second), false)
 	assert.False(t, w.intentKept(t), "a later poll drops it once the file is gone")
 }
@@ -764,7 +764,7 @@ func TestWatch_MountRootPollDropsTheFreshIntentOfAGoneFile(t *testing.T) {
 			synctest.StopWatch(t, cancel, done)
 
 			judgeCreates(t, w.rt, w.bl)
-			_, found, err := pendingCreateAt(t.Context(), w.eng.baseline, "doc.txt")
+			_, found, err := pendingCreateAt(t.Context(), w.eng.store, "doc.txt")
 			require.NoError(t, err)
 			assert.False(t, found, "dropped once the poll that began after the attempt was applied")
 		})
@@ -805,7 +805,7 @@ func TestWatch_AnEmptyFileAnotherDeviceMakesAfterALostCreateIsKept(t *testing.T)
 type mountRootWatchTest struct {
 	eng   *testEngine
 	rt    *watchRuntime
-	bl    syncdomain.BaselineView
+	bl    syncdomain.SyncedState
 	clock *syncfixture.ManualClock
 }
 
@@ -841,9 +841,9 @@ func newMountRootWatchTest(t *testing.T, withEvents bool) *mountRootWatchTest {
 	setupWatchEngine(t, eng)
 	rt := testWatchRuntime(t, eng)
 	rt.resources.dirtyBuf = syncobserve.NewDirtyBufferForTest(eng.logger)
-	bl, err := eng.baseline.Load(t.Context())
+	bl, err := eng.store.Load(t.Context())
 	require.NoError(t, err)
-	require.NoError(t, recordCreate(t.Context(), eng.baseline, &syncdomain.PendingCreate{
+	require.NoError(t, recordCreate(t.Context(), eng.store, &syncdomain.PendingCreate{
 		Path: "doc.txt", ParentID: mountRoot, IntendedAt: syncdomain.StoredTimeNano(clock.Now()),
 	}))
 

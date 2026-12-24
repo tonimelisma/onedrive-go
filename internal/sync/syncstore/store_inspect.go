@@ -24,7 +24,7 @@ type storeInspector struct {
 
 // Whether one side's file has other content than both sides last agreed on.
 const (
-	// sqlLocalContentChanged compares l (local_state) with b (baseline).
+	// sqlLocalContentChanged compares l (local_state) with b (the synced state).
 	sqlLocalContentChanged = `CASE
 		WHEN COALESCE(b.local_has_identity, 0) = 1 AND COALESCE(l.local_has_identity, 0) = 1
 			AND NOT ` + sqlSameLocalEntryL + ` THEN
@@ -41,7 +41,7 @@ const (
 		ELSE 0
 	END`
 	// sqlRemoteSizeChanged and sqlRemoteContentChanged compare r
-	// (remote_state) with b (baseline). A size OneDrive did not report is
+	// (remote_state) with b (the synced state). A size OneDrive did not report is
 	// unknown, not zero, and no evidence of an edit (R-2.4.16). Neither is a
 	// hash known on one side only: OneDrive omits it for some items
 	// (zero-byte files on Business, some Office-for-web saves). Size and
@@ -59,18 +59,18 @@ const (
 )
 
 // sqlListRemoteDriftItems lists already-observed remote-side differences
-// that are not yet reflected in baseline, for countVisibleRemoteDrift to
+// that are not yet reflected in the synced state, for countVisibleRemoteDrift to
 // count the ones the content filter shows. This is the durable remote half of
 // "not fully converged yet"; exact local-only drift still requires a live scan.
 // The content test is sqlRemoteContentChanged; folders
-// change only by path or type. Folder mtimes are not compared: baseline never
+// change only by path or type. Folder mtimes are not compared: the synced state never
 // records them, so every remote folder would count as drift on a fully synced
 // drive.
 const sqlListRemoteDriftItems = `
 SELECT path, item_type FROM (
 	SELECT r.item_id, r.path, r.item_type
 	FROM remote_state r
-	LEFT JOIN baseline b
+	LEFT JOIN synced b
 	  ON b.item_id = r.item_id
 	WHERE (
 		b.item_id IS NULL OR
@@ -80,14 +80,14 @@ SELECT path, item_type FROM (
 	  )
 	UNION
 	SELECT b.item_id, b.path, b.item_type
-	FROM baseline b
+	FROM synced b
 	LEFT JOIN remote_state r
 	  ON r.item_id = b.item_id
 	WHERE r.item_id IS NULL
 ) remote_drift`
 
 // sqlCountLocalDriftItems counts observed local-side differences that are not
-// yet reflected in baseline: the local half of "not fully converged yet". In
+// yet reflected in the synced state: the local half of "not fully converged yet". In
 // watch mode local_state is live truth, so an edit counts from the moment the
 // observer commits it until its upload lands, and `status` cannot say
 // "Up to date" while the engine still owes a plan or a transfer for it
@@ -97,7 +97,7 @@ const sqlCountLocalDriftItems = `
 SELECT COUNT(*) FROM (
 	SELECT l.path
 	FROM local_state l
-	LEFT JOIN baseline b
+	LEFT JOIN synced b
 	  ON b.path = l.path
 	WHERE l.path <> '' AND l.item_type <> 'root' AND (
 		b.path IS NULL OR
@@ -106,7 +106,7 @@ SELECT COUNT(*) FROM (
 	  )
 	UNION
 	SELECT b.path
-	FROM baseline b
+	FROM synced b
 	LEFT JOIN local_state l
 	  ON l.path = b.path
 	WHERE b.path <> '' AND b.item_type <> 'root' AND l.path IS NULL
@@ -117,11 +117,11 @@ SELECT COUNT(*) FROM (
 // but the CLI owns grouping and presentation policy.
 type DriveStatusSnapshot struct {
 	DriveConditions
-	BaselineFileCount int
-	RemoteDriftItems  int
-	LocalDriftItems   int
+	SyncedFileCount  int
+	RemoteDriftItems int
+	LocalDriftItems  int
 	// NeverSynced is a store that has not completed a sync: no delta cursor
-	// committed and an empty baseline, as right after `drive
+	// committed and an empty synced state, as right after `drive
 	// reset-sync-state`. Zero drift in such a store means nothing is known,
 	// not that everything is up to date (R-6.6.25).
 	NeverSynced bool
@@ -394,28 +394,28 @@ func (i *storeInspector) readAtOneMoment(ctx context.Context, read func(sqlTxRun
 	return read(tx)
 }
 
-// sqlCountSyncedFiles counts the files the baseline records as synced.
-const sqlCountSyncedFiles = `SELECT COUNT(*) FROM baseline WHERE item_type = 'file'`
+// sqlCountSyncedFiles counts the files the synced state records as synced.
+const sqlCountSyncedFiles = `SELECT COUNT(*) FROM synced WHERE item_type = 'file'`
 
-// readDriveStatusCounts reads the baseline and drift counts of a status
+// readDriveStatusCounts reads the synced state and drift counts of a status
 // snapshot, each a pass over every item of the drive.
 func readDriveStatusCounts(ctx context.Context, runner sqlTxRunner, filter syncdomain.ContentFilterConfig) (DriveStatusSnapshot, error) {
 	snapshot := DriveStatusSnapshot{}
 
 	var err error
-	snapshot.BaselineFileCount, err = readCount(ctx, runner, sqlCountSyncedFiles)
+	snapshot.SyncedFileCount, err = readCount(ctx, runner, sqlCountSyncedFiles)
 	if err != nil {
-		return DriveStatusSnapshot{}, fmt.Errorf("read drive status baseline count: %w", err)
+		return DriveStatusSnapshot{}, fmt.Errorf("read drive status synced count: %w", err)
 	}
-	baselineItems, err := readCount(ctx, runner, "SELECT COUNT(*) FROM baseline WHERE item_type <> 'root'")
+	syncedItems, err := readCount(ctx, runner, "SELECT COUNT(*) FROM synced WHERE item_type <> 'root'")
 	if err != nil {
-		return DriveStatusSnapshot{}, fmt.Errorf("read drive status baseline items: %w", err)
+		return DriveStatusSnapshot{}, fmt.Errorf("read drive status synced items: %w", err)
 	}
 	cursors, err := readCount(ctx, runner, "SELECT COUNT(*) FROM observation_state WHERE cursor <> ''")
 	if err != nil {
 		return DriveStatusSnapshot{}, fmt.Errorf("read drive status observation cursor: %w", err)
 	}
-	snapshot.NeverSynced = baselineItems == 0 && cursors == 0
+	snapshot.NeverSynced = syncedItems == 0 && cursors == 0
 	snapshot.RemoteDriftItems, err = countVisibleRemoteDrift(ctx, runner, filter)
 	if err != nil {
 		return DriveStatusSnapshot{}, fmt.Errorf("read drive status remote drift count: %w", err)

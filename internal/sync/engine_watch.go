@@ -121,7 +121,7 @@ func (e *Engine) runWatch(ctx context.Context, rt *watchRuntime, mode syncdomain
 		return nil
 	}
 
-	// Step 3: Start observers AFTER bootstrap — they see the post-bootstrap baseline.
+	// Step 3: Start observers AFTER bootstrap — they see the post-bootstrap synced state.
 	if err := rt.roots.refresh(ctx); err != nil {
 		return fmt.Errorf("sync: refresh shortcut protected roots before watch observers: %w", err)
 	}
@@ -177,7 +177,7 @@ func isWatchShutdownError(ctx context.Context, err error) bool {
 // watchPipeline holds watch-loop dependencies that are not already runtime-owned.
 // Created by initWatchInfra; cleaned up by its cleanup method.
 type watchPipeline struct {
-	bl           syncdomain.BaselineView
+	bl           syncdomain.SyncedState
 	replanReady  <-chan syncobserve.DirtyBatch
 	completions  <-chan syncdomain.ActionCompletion
 	maintenanceC <-chan time.Time
@@ -191,7 +191,7 @@ type socketIOWakeSourceRunner interface {
 
 // initWatchInfra sets up watch-mode infrastructure: watchRuntime, the
 // worker pool, dirty scheduler, persisted scope state, and tickers. Does NOT load
-// baseline or start observers — those happen in bootstrapSync and RunWatch.
+// the synced state or start observers — those happen in bootstrapSync and RunWatch.
 //
 // Key differences from one-shot mode:
 //   - Active scopes are loaded from DB into engine-owned runtime state
@@ -288,7 +288,7 @@ func (rt *watchRuntime) bootstrapSync(ctx context.Context, mode syncdomain.SyncM
 	rt.deps.logger.Info("bootstrap sync starting", slog.String("run_id", rt.runID), slog.String("mode", mode.String()))
 
 	if pipe.bl == nil {
-		return errors.New("sync: bootstrap requires startup baseline")
+		return errors.New("sync: bootstrap requires startup synced state")
 	}
 
 	runtime, err := rt.runBootstrapCurrentPlan(ctx, pipe.bl, mode)
@@ -375,7 +375,7 @@ func (rt *watchRuntime) finishBootstrapAfterActions(
 // their channels on the watch runtime. The watch loop owns local and remote
 // batch application and dirty marking; observers do not commit SQLite directly.
 func (rt *watchRuntime) startObservers(
-	ctx context.Context, bl syncdomain.BaselineView, opts WatchOptions,
+	ctx context.Context, bl syncdomain.SyncedState, opts WatchOptions,
 ) error {
 	// Bootstrap uses loop termination to mean "quiesced"; the observer-backed
 	// loop must always start from steady-state running ownership.
@@ -423,7 +423,7 @@ const watchObserverCount = 2
 // nothing.
 func (rt *watchRuntime) buildWatchLocalObserver(
 	ctx context.Context,
-	bl syncdomain.BaselineView,
+	bl syncdomain.SyncedState,
 	localBatches chan<- syncobserve.LocalObservation,
 	protectedRootEvents chan<- syncshortcut.ProtectedRootEvent,
 ) (*syncobserve.LocalObserver, error) {
@@ -438,7 +438,7 @@ func (rt *watchRuntime) buildWatchLocalObserver(
 	logger := rt.deps.logger
 
 	return rt.local.observer(&syncobserve.LocalObserverInputs{
-		Baseline:         bl,
+		Synced:           bl,
 		Logger:           logger,
 		HashCache:        hashCache,
 		ContentFilter:    rt.cfg.contentFilter,

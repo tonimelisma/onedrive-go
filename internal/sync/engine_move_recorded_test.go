@@ -18,7 +18,7 @@ import (
 // time, and the step that made it records the new one.
 //
 // Validates: R-2.17.3
-func TestRunOnce_AppliedMoveLeavesTheBaselineCurrent(t *testing.T) {
+func TestRunOnce_AppliedMoveLeavesTheSyncedStateCurrent(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {

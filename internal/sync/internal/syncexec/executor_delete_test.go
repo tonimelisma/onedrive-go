@@ -106,7 +106,7 @@ func newDeleteTestExecutor(t *testing.T) (*Executor, string) {
 		ContentFilter: syncdomain.ContentFilterConfig{IgnoreJunkFiles: true},
 		Now:           func() time.Time { return time.Date(2026, 1, 15, 12, 0, 0, 0, time.UTC) },
 	})
-	e := NewExecution(cfg, syncfixture.EmptyBaseline())
+	e := NewExecution(cfg, syncfixture.EmptySyncedState())
 
 	return e, syncRoot
 }
@@ -127,7 +127,7 @@ func TestDeleteLocalFolder_JunkFileWhenIgnoreJunkDisabled_Fails(t *testing.T) {
 		DriveID:   driveID,
 		Logger:    logger,
 	})
-	e := NewExecution(cfg, syncfixture.EmptyBaseline())
+	e := NewExecution(cfg, syncfixture.EmptySyncedState())
 
 	dir := filepath.Join(syncRoot, "folder")
 	require.NoError(t, os.MkdirAll(dir, 0o700))
@@ -193,7 +193,7 @@ func TestExecuteRemoteDelete_DoesNotUsePathConvergenceDelete(t *testing.T) {
 		Items: items, Transfers: driveops.NewTransferManager(&syncfixture.ExecutorMockDownloader{}, &syncfixture.ExecutorMockUploader{}, nil, logger),
 		SyncTree: syncTree, DriveID: driveID, Logger: logger, PathConvergence: pathConvergence,
 	})
-	e := NewExecution(cfg, syncfixture.EmptyBaseline())
+	e := NewExecution(cfg, syncfixture.EmptySyncedState())
 
 	action := &syncdomain.Action{
 		Type:   syncdomain.ActionRemoteDelete,
@@ -231,7 +231,7 @@ func TestExecuteRemoteDelete_NotFoundPreflightReturnsStalePreconditionAndDoesNot
 	}
 
 	cfg, _ := newTestExecutorConfig(t, items, &syncfixture.ExecutorMockDownloader{}, &syncfixture.ExecutorMockUploader{})
-	e := NewExecution(cfg, syncfixture.EmptyBaseline())
+	e := NewExecution(cfg, syncfixture.EmptySyncedState())
 
 	action := &syncdomain.Action{
 		Type:    syncdomain.ActionRemoteDelete,
@@ -272,7 +272,7 @@ func TestExecuteRemoteDelete_ETagMismatchPreflightReturnsStalePreconditionAndDoe
 	}
 
 	cfg, _ := newTestExecutorConfig(t, items, &syncfixture.ExecutorMockDownloader{}, &syncfixture.ExecutorMockUploader{})
-	e := NewExecution(cfg, syncfixture.EmptyBaseline())
+	e := NewExecution(cfg, syncfixture.EmptySyncedState())
 
 	action := &syncdomain.Action{
 		Type:    syncdomain.ActionRemoteDelete,
@@ -309,7 +309,7 @@ func TestExecuteRemoteDelete_TransientPreflightFailureIsOrdinaryFailure(t *testi
 	}
 
 	cfg, _ := newTestExecutorConfig(t, items, &syncfixture.ExecutorMockDownloader{}, &syncfixture.ExecutorMockUploader{})
-	e := NewExecution(cfg, syncfixture.EmptyBaseline())
+	e := NewExecution(cfg, syncfixture.EmptySyncedState())
 
 	action := &syncdomain.Action{
 		Type:    syncdomain.ActionRemoteDelete,

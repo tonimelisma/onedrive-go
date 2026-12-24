@@ -192,7 +192,7 @@ func seedRemovedSharedFolders(t *testing.T, eng *Engine, syncRoot string) {
 
 	require.NoError(t, os.MkdirAll(filepath.Join(syncRoot, "Shared", "Docs"), 0o700))
 	require.NoError(t, os.MkdirAll(filepath.Join(syncRoot, "Shared", "Notes"), 0o700))
-	require.NoError(t, eng.baseline.ReplaceShortcutRootsForTest(t.Context(), []syncshortcut.ShortcutRootRecord{
+	require.NoError(t, eng.store.ReplaceShortcutRootsForTest(t.Context(), []syncshortcut.ShortcutRootRecord{
 		{
 			NamespaceID:       syncfixture.ShortcutNamespaceTestID,
 			BindingItemID:     "binding-1",
@@ -602,10 +602,10 @@ func TestHousekeeping_AWatchDropsThePartialOfADownloadNoLongerDue(t *testing.T) 
 	eng.upkeep.afterReplan(t.Context())
 	require.Len(t, partialsIn("docs"), 1, "the download is still due")
 
-	due := listRetryWorkForTest(t, eng.baseline, t.Context())
+	due := listRetryWorkForTest(t, eng.store, t.Context())
 	require.Len(t, due, 1)
 	assert.Equal(t, "docs/film.mp4", due[0].Path)
-	_, found, err := eng.baseline.ResolveRetryWork(t.Context(), due[0].Work())
+	_, found, err := eng.store.ResolveRetryWork(t.Context(), due[0].Work())
 	require.NoError(t, err)
 	require.True(t, found)
 	require.NoError(t, os.Rename(filepath.Join(syncRoot, "docs"), filepath.Join(syncRoot, "papers")))

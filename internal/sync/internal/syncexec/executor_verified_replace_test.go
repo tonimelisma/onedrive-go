@@ -19,10 +19,10 @@ import (
 )
 
 // syncedContent is what the file a local delete test removes holds, as its
-// baseline records it.
+// synced state records it.
 const syncedContent = "synced\n"
 
-// localDeleteActionFor is the local delete of path, a file whose baseline
+// localDeleteActionFor is the local delete of path, a file whose the synced state
 // records syncedContent.
 func localDeleteActionFor(t *testing.T, path string) *syncdomain.Action {
 	t.Helper()
@@ -44,7 +44,7 @@ func TestDeleteLocalFile_RemovesTheVerifiedFile(t *testing.T) {
 	cfg, syncRoot := newTestExecutorConfig(t, &syncfixture.ExecutorMockItemClient{}, &syncfixture.ExecutorMockDownloader{}, &syncfixture.ExecutorMockUploader{})
 	syncfixture.WriteExecTestFile(t, syncRoot, "docs/a.txt", syncedContent)
 
-	outcome := NewExecution(cfg, syncfixture.EmptyBaseline()).ExecuteLocalDelete(t.Context(), localDeleteActionFor(t, "docs/a.txt"))
+	outcome := NewExecution(cfg, syncfixture.EmptySyncedState()).ExecuteLocalDelete(t.Context(), localDeleteActionFor(t, "docs/a.txt"))
 
 	syncfixture.RequireOutcomeSuccess(t, &outcome)
 	assert.Empty(t, syncfixture.LocalNames(t, filepath.Join(syncRoot, "docs")), "neither the file nor a set-aside copy is left")
@@ -70,7 +70,7 @@ func TestDeleteLocalFile_FileReplacedMidHashSurvives(t *testing.T) {
 		return hash, nil
 	}
 
-	outcome := NewExecution(cfg, syncfixture.EmptyBaseline()).ExecuteLocalDelete(t.Context(), localDeleteActionFor(t, "a.txt"))
+	outcome := NewExecution(cfg, syncfixture.EmptySyncedState()).ExecuteLocalDelete(t.Context(), localDeleteActionFor(t, "a.txt"))
 
 	syncfixture.RequireOutcomeFailure(t, &outcome)
 	require.ErrorIs(t, outcome.Error, syncdomain.ErrActionPreconditionChanged)
@@ -109,7 +109,7 @@ func TestExecutor_Download_TargetSavedDuringTheLastCheckIsKept(t *testing.T) {
 		return hash, nil
 	}
 
-	o := NewExecution(cfg, syncfixture.EmptyBaseline()).ExecuteDownload(t.Context(), syncfixture.DatabaseDownloadAction())
+	o := NewExecution(cfg, syncfixture.EmptySyncedState()).ExecuteDownload(t.Context(), syncfixture.DatabaseDownloadAction())
 
 	assert.Equal(t, 2, checks, "checked before the download and again before the rename")
 	syncfixture.RequireOutcomeFailure(t, &o)
@@ -119,12 +119,12 @@ func TestExecutor_Download_TargetSavedDuringTheLastCheckIsKept(t *testing.T) {
 
 // A download may replace a local file only when that file is still the
 // synced version. The plan's local hash is checked when it has one; when it
-// has none, the baseline's local hash stands in, so an edit that kept size and
+// has none, the synced state's local hash stands in, so an edit that kept size and
 // mtime (a `cp -p` or `touch -r` edit) is never overwritten. When neither has
 // one, nothing proves the file was synced and it is kept.
 //
 // Validates: R-2.2.5
-func TestExecutor_Download_LocalContentDiffersFromBaselineIsSuperseded(t *testing.T) {
+func TestExecutor_Download_LocalContentDiffersFromSyncedIsSuperseded(t *testing.T) {
 	t.Parallel()
 
 	const (
@@ -155,7 +155,7 @@ func TestExecutor_Download_LocalContentDiffersFromBaselineIsSuperseded(t *testin
 
 			planned := &syncdomain.LocalState{ItemType: syncdomain.ItemTypeFile, Size: info.Size(), Mtime: info.ModTime().UnixNano()}
 			if tt.plannedHash {
-				// The scan reused the stale baseline hash for the edited file.
+				// The scan reused the stale synced hash for the edited file.
 				planned.Hash = syncfixture.TestQuickXor(synced)
 			}
 			action := &syncdomain.Action{
@@ -170,7 +170,7 @@ func TestExecutor_Download_LocalContentDiffersFromBaselineIsSuperseded(t *testin
 				},
 			}
 
-			o := NewExecution(cfg, syncfixture.EmptyBaseline()).ExecuteDownload(t.Context(), action)
+			o := NewExecution(cfg, syncfixture.EmptySyncedState()).ExecuteDownload(t.Context(), action)
 
 			syncfixture.RequireOutcomeFailure(t, &o)
 			require.ErrorIs(t, o.Error, syncdomain.ErrActionPreconditionChanged)

@@ -1,6 +1,6 @@
 # Sync Store
 
-GOVERNS: internal/cli/status.go, internal/cli/status_snapshot.go, internal/sync/syncstore/store_step_share.go, internal/sync/syncstore/store_held_deletes.go, internal/sync/syncstore/store_items.go, internal/sync/syncstore/store_look.go, internal/sync/syncstore/store_remote_tree.go, internal/sync/syncstore/store_step.go, internal/sync/syncstore/store_delete_ledger.go, internal/sync/syncstore/store_local_hash_cache.go, internal/sync/syncstore/block_scope_rows.go, internal/sync/syncstore/blocked_retry_projection.go, internal/sync/syncstore/condition_projection.go, internal/sync/syncstore/observation_reconcile_policy.go, internal/sync/syncstore/schema.go, internal/sync/syncstore/store.go, internal/sync/syncstore/store_compatibility.go, internal/sync/syncstore/store_inspect.go, internal/sync/syncstore/store_local_state.go, internal/sync/syncstore/store_observation_issues.go, internal/sync/syncstore/store_observation_state.go, internal/sync/syncstore/store_read_remote_state.go, internal/sync/syncstore/store_reset.go, internal/sync/syncstore/store_retry_work.go, internal/sync/syncstore/store_scope_admin.go, internal/sync/syncstore/store_scratch.go, internal/sync/syncstore/store_sql_encoding.go, internal/sync/syncstore/store_write_baseline.go, internal/sync/syncstore/store_read_baseline.go, internal/sync/syncstore/baseline_cache.go, internal/sync/syncstore/store_write_block_scopes.go, internal/sync/syncstore/store_write_observation.go, internal/sync/syncstore/tx.go, internal/sync/syncstore/store_sync_root.go, internal/sync/syncstore/store_test_seams.go, internal/sync/syncstore/doc.go
+GOVERNS: internal/cli/status.go, internal/cli/status_snapshot.go, internal/sync/syncstore/store_step_share.go, internal/sync/syncstore/store_held_deletes.go, internal/sync/syncstore/store_items.go, internal/sync/syncstore/store_look.go, internal/sync/syncstore/store_remote_tree.go, internal/sync/syncstore/store_step.go, internal/sync/syncstore/store_delete_ledger.go, internal/sync/syncstore/store_local_hash_cache.go, internal/sync/syncstore/block_scope_rows.go, internal/sync/syncstore/blocked_retry_projection.go, internal/sync/syncstore/condition_projection.go, internal/sync/syncstore/observation_reconcile_policy.go, internal/sync/syncstore/schema.go, internal/sync/syncstore/store.go, internal/sync/syncstore/store_compatibility.go, internal/sync/syncstore/store_inspect.go, internal/sync/syncstore/store_local_state.go, internal/sync/syncstore/store_observation_issues.go, internal/sync/syncstore/store_observation_state.go, internal/sync/syncstore/store_read_remote_state.go, internal/sync/syncstore/store_reset.go, internal/sync/syncstore/store_retry_work.go, internal/sync/syncstore/store_scope_admin.go, internal/sync/syncstore/store_scratch.go, internal/sync/syncstore/store_sql_encoding.go, internal/sync/syncstore/store_write_synced.go, internal/sync/syncstore/store_read_synced.go, internal/sync/syncstore/synced_cache.go, internal/sync/syncstore/store_write_block_scopes.go, internal/sync/syncstore/store_write_observation.go, internal/sync/syncstore/tx.go, internal/sync/syncstore/store_sync_root.go, internal/sync/syncstore/store_test_seams.go, internal/sync/syncstore/doc.go
 
 Implements: R-6.2.18, R-2.5, R-2.5.7, R-2.5.8, R-2.5.9, R-2.8.8, R-2.8.17, R-2.12.7, R-2.10.33, R-2.10.48, R-2.10.50, R-2.10.49, R-2.15.1, R-6.5.1, R-6.5.2
 
@@ -34,7 +34,7 @@ what each side was last seen to hold of it, so that a decision
 | `local_state` | what the last scan and the watcher saw here, by path |
 | `remembering` | when the store began: a listing from before is no evidence |
 | `out_of_sight` | the paths here whose truth the last scan could not record, so that the next look tells which are new |
-| `baseline`, `remote_state` | views over `items` and `remote_tree`, by path, for what reads the synced state by path |
+| `synced`, `remote_state` | views over `items` and `remote_tree`, by path, for what reads the synced state by path |
 
 [data-model.md](data-model.md) names every table and column. A begun step is
 JSON: nothing asks for a part of it.
@@ -130,7 +130,7 @@ artifacts, not a multisync cache.
 - Allowed Side Effects: SQLite reads, writes, schema bootstrap/validation,
   checkpoints, and explicit reset/recreate.
 - Mutable Runtime Owner: `SyncStore` owns its DB handle and rebuildable
-  in-memory baseline cache. It has no background goroutines.
+  in-memory cache of the synced state. It has no background goroutines.
 - Error Boundary: store methods add SQLite/store context, but they do not
   invent new sync policy.
 
@@ -141,18 +141,18 @@ artifacts, not a multisync cache.
 | The store's clock, which dates delete-ledger rows, retry and trial timing, is given when the store opens (`OpenEngineSyncStore`'s `now`; nil is the wall clock) and never replaced: the engine declares itself before it opens its store and passes its run clock as a method value, so the store reads the engine's clock from its first read (sync-tree binding, protected roots) and follows a test that replaces the run clock after construction. | `TestEngine_StoreAndExecutorTellTheEngineClocksTime` |
 | The store's test seams are one `Hooks` value (`store_test_seams.go`), passed to `OpenEngineSyncStore` and carried by every inspector the store opens over its connection; its zero value opens through the SQLite driver with `synchronous(FULL)`, makes every crash point a no-op and reads a status snapshot without pausing between its halves (`BetweenSnapshotReads`), and only `SkipFsync`, which tests set, turns synchronous off (R-6.10.29). | `TestHooks_ZeroValueIsProduction`, `TestHooks_SkipFsyncTurnsSynchronousOff` |
 | The store remains the sole durable owner of schema validation/open semantics and explicit reset flows. | `TestNewSyncStore_CreatesDB`, `TestNewSyncStore_CreatesCanonicalSchema`, `TestNewSyncStore_RejectsNonCanonicalSchema`, `TestRunDriveResetSyncStateWithInput_ResetsAndRecreatesStateDB` |
-| A store write that fails part-way (a statement inside the transaction, or the commit itself) leaves the database and the in-memory baseline cache agreeing, with the failed step in neither, and the same write succeeds once the fault is gone; a failed read is returned, never answered as an empty result. Proven through `Hooks.Driver`, the seam the tests use to open the store through a fault-injecting wrapper of the SQLite driver that fails the next statement matching a SQL fragment or the next commit. | `TestStoreItems_AFailedCommitLeavesTheCacheAndTheDatabaseAgreeing`, `TestSteps_AStoreThatCannotWriteOnceLosesNothing`, `TestFault_ReadFailureIsReturnedNotEmpty` |
-| Baseline, local observation truth, remote mirror truth, observation cursor/confidence, observation issues, retry work, and block scopes survive close/reopen as one restart authority. | `TestSyncStore_ReopenPreservesDurableRecoveryTruth` |
-| Dry-run current-plan scratch stores are temporary SQLite stores seeded from committed truth, read from the database in one transaction and never from the baseline cache, and removed after preview planning. They carry every fact the plan is read from, unknown sizes and the old names of interrupted local moves included. | `TestCreateScratchPlanningStore_SeedsCommittedStateAndCleansUp`, `TestCreateScratchPlanningStore_CopiesTheDatabaseNotAStaleCache`, `TestCreateScratchPlanningStore_PlansFromWhatTheLiveRunPlansFrom` |
+| A store write that fails part-way (a statement inside the transaction, or the commit itself) leaves the database and the in-memory cache of the synced state agreeing, with the failed step in neither, and the same write succeeds once the fault is gone; a failed read is returned, never answered as an empty result. Proven through `Hooks.Driver`, the seam the tests use to open the store through a fault-injecting wrapper of the SQLite driver that fails the next statement matching a SQL fragment or the next commit. | `TestStoreItems_AFailedCommitLeavesTheCacheAndTheDatabaseAgreeing`, `TestSteps_AStoreThatCannotWriteOnceLosesNothing`, `TestFault_ReadFailureIsReturnedNotEmpty` |
+| Synced state, local observation truth, remote mirror truth, observation cursor/confidence, observation issues, retry work, and block scopes survive close/reopen as one restart authority. | `TestSyncStore_ReopenPreservesDurableRecoveryTruth` |
+| Dry-run current-plan scratch stores are temporary SQLite stores seeded from committed truth, read from the database in one transaction and never from the synced-state cache, and removed after preview planning. They carry every fact the plan is read from, unknown sizes and the old names of interrupted local moves included. | `TestCreateScratchPlanningStore_SeedsCommittedStateAndCleansUp`, `TestCreateScratchPlanningStore_CopiesTheDatabaseNotAStaleCache`, `TestCreateScratchPlanningStore_PlansFromWhatTheLiveRunPlansFrom` |
 | Read-only status and derived-truth queries continue to depend on store-owned raw-authority helpers rather than ad hoc writable opens; shortcut status leaves the store through sync-owned status views instead of raw shortcut-root rows. | `TestReadDriveStatusSnapshot`, `TestReadPathTruthStatus_DerivesUnavailableTruthFromDurableAuthorities`, `TestQuerySyncState_UsesReadOnlyStatusSnapshotHelper`, `TestStatusCommand_UnreadableStateStoreIsReportedAsUnavailable`, `TestBuildChildStatusDrive_RendersLifecycleState` |
-| The baseline cache stays the one object callers hold across reloads, and a decision is made from the store, not from the cache. | `TestStoreItems_AHeldViewFollowsAFolderThatMoves`, `TestSteps_ADecisionReadsTheStoreNotTheRunsCache` |
+| The synced-state cache stays the one object callers hold across reloads, and a decision is made from the store, not from the cache. | `TestStoreItems_AHeldViewFollowsAFolderThatMoves`, `TestSteps_ADecisionReadsTheStoreNotTheRunsCache` |
 | A look returns what is not settled, with its surroundings, in one transaction that takes no write lock; the engine holds no SQL or table name of it. | `TestStoreItems_APartOfTheDriveDecidesAsTheWholeDoes`, `TestStoreItems_ARowThatCannotBeReadEndsTheLook`, `TestReadLook_ReadsWhileAnotherConnectionHoldsTheWriteLock` |
 | A folder re-created online (new item ID, same path) stays the item it was, and uploads land in the live folder; a full rescan where every item has a new ID plans no transfers (R-2.10.49). | `TestRunOnce_FolderRecreatedOnlineRebindsAndUploadsIntoTheNewItem`, `TestRunOnce_FullRescanWithEveryFolderReboundPlansNoTransfers` |
 | One observation window converges to the same remote_state whatever its order: swaps, renames onto a freed name, create-before-move-away, delete and re-create across pages, a folder moved out of a deleted folder, and a full rescan's late orphan delete raise no remote name twin (R-2.12.7). | `TestCommitObservation_PathSwapInOneWindow`, `TestCommitObservation_CreateAtPathBeforeOccupantRenamedAway`, `TestCommitObservation_DeleteAndRecreateSamePathAcrossPages`, `TestCommitObservation_FolderMovedOutOfADeletedFolderKeepsItsSubtree`, `TestCommitObservation_RepeatedItemInOneWindowUsesItsLastObservation`, `TestCommitObservation_SubtreeRepathOntoAHeldPathKeepsBothApart`, `TestCommitObservation_WindowResultIsOrderIndependent`, `TestStoreItems_AWindowAppliesInAnyOrder`, `TestRunOnce_FullRescanWithItemReplacedAtSamePath` |
 | Engine startup refuses a state DB that fails `PRAGMA quick_check` with the `corrupt` reason and reset guidance, instead of planning from a damaged `remote_state`; a check that fails for any other reason is an ordinary failure (R-2.5.8). | `TestNewEngine_RequiresResetForCorruptStateDB`, `TestIntegrityCheckFailure_OnlyDamageIsCorrupt`, `TestCheckStoreIntegrity_CanceledCheckIsNotDamage` |
 | Engine startup rebuilds a store an older version wrote (its generation marker is below the current one) under the store lock, deleting nothing on either side afterwards; refuses one a newer version wrote, unmodified, with the `newer_version` reason; keeps refusing one with no readable marker or another shape at the current generation; and reports a rebuild whose delete fails as an ordinary failure that keeps the older store (R-2.5.9). | `TestRunOnce_StoreFromAnOlderGenerationIsRebuiltAndDeletesNothing`, `TestNewEngine_StoreFromANewerGenerationIsRefusedUntouched`, `TestNewEngine_RequiresResetForUnsupportedStoreGeneration`, `TestApplySchema_NewerGenerationIsNamedNewer`, `TestApplySchema_CurrentGenerationWithAnotherShapeIsNotAGenerationMismatch`, `TestApplySchema_AnOlderGenerationIsNamedOlderWhateverItsShape`, `TestOpenEngineSyncStore_RebuildThatCannotDeleteKeepsTheOlderStore`, `TestFormatStartupResultMessage_StandaloneNewerStoreSaysToRunTheNewerVersion`, `TestReadDriveStatusSnapshot_NamesAStoreAnotherVersionWrote`, `TestReadDriveStatusSnapshot_CurrentGenerationReads`, `TestCanonicalSchema_EverySchemaChangeRaisesTheGeneration` |
 | A successful upload, download, folder create or move without a remote item ID is refused, because the next observation knows the item by nothing else (R-2.5.7). | `TestSyncStore_RefusesAnOutcomeWithoutAnItemID` |
-| A content change a verified local delete proved clears that baseline row's stored change time and nothing else, in the database and in the cache, so the next scan reads the file instead of trusting the row (`ForgetBaselineLocalCtime`, R-2.2.4, R-6.2.4). | `TestSyncStore_ForgetBaselineLocalCtime_ClearsOnlyTheChangeTime` |
+| A content change a verified local delete proved clears that synced row's stored change time and nothing else, in the database and in the cache, so the next scan reads the file instead of trusting the row (`ForgetSyncedLocalCtime`, R-2.2.4, R-6.2.4). | `TestSyncStore_ForgetSyncedLocalCtime_ClearsOnlyTheChangeTime` |
 | A folder move is one row, and what is in the folder follows it, in the store and in the view a run holds. | `TestStoreItems_AHeldViewFollowsAFolderThatMoves`, `TestRunOnce_LocalFolderMoveSurvivesFolderETagChurn` |
 | Local filesystem identity is persisted for files and directories in `local_state` and on the item, allowing local move detection without shortcut-specific sibling scans; an item recorded without one gains it at the next scan. | `TestReplaceLocalState_PersistsFilesystemIdentity`, `TestRunOnce_AFolderWithoutAnIdentityGainsItAndMovesAsOne`, `TestLoad_CarriesTheFilesystemIdentity` |
 | A full local snapshot is applied as a diff: only changed, added and removed `local_state` rows are written, the call reports whether anything changed, the rows and the table are compared in one pass in path order, holding only what differs, and an already-complete local-truth marker is not rewritten, so an idle watch safety scan writes no rows; restoring complete truth after a suspect marker counts as a change. | `TestReplaceLocalState_UnchangedSnapshotWritesNoRows`, `TestReplaceLocalState_WritesOnlyTheDifference`, `TestReplaceLocalState_RestoringCompleteTruthReportsChange`, `TestReplaceLocalState_RandomSnapshotsLeaveTheSnapshot` |
@@ -205,7 +205,7 @@ without the other
 scope row, those under read boundaries, due again
 (`TestRecordBlockedRetryWork_UnderAReadBoundaryCarriesNoKey`). The status
 snapshot read in the same pass carries `NeverSynced`, a store with no delta
-cursor and an empty baseline, which status shows as not synced yet
+cursor and an empty synced state, which status shows as not synced yet
 (`TestReadDriveStatusSnapshot_AFreshStoreIsNeverSynced`,
 `TestDriveStatusSnapshot_NeverSyncedClearsAfterTheFirstPass`).
 
@@ -622,7 +622,7 @@ and deleting it would read as a remote delete and plan a local one.
 Read-only store helpers are intentionally narrow:
 
 - raw/narrow reads for `local_state`, `observation_state` and the views
-  `remote_state` and `baseline`
+  `remote_state` and `synced`
 - raw/narrow reads for `observation_issues`
 - raw/narrow reads for `retry_work`
 - raw/narrow reads for `block_scopes`
@@ -634,7 +634,7 @@ itself. Fallback content drive IDs exist only for empty stores or absent per-row
 durable state and must not overwrite a stored row owner on read.
 
 `status` composes directly from those authorities plus counts derived from
-`baseline` and `remote_state`. The store must not own grouping or rendering
+`synced` and `remote_state`. The store must not own grouping or rendering
 policy for `status` or watch summaries, and it keeps no last-sync history table.
 Shared condition-family grouping and ordering belong to
 `internal/sync/syncdomain/condition_keys.go`, while raw grouped projection over durable
@@ -699,7 +699,7 @@ store lock first (sync-engine.md, Sync root and store ownership).
 `DriveStatusSnapshot.RemoteDriftItems` (status "Remote changes") uses the
 content test `sqlRemoteContentChanged` (`store_inspect.go`): folders differ only by path
 or type, and a file by its hash when both sides have one, else by a size both
-know, its mtime when neither has a hash, and its eTag. Baseline stores no folder mtime, so comparing folder times counted every
+know, its mtime when neither has a hash, and its eTag. Synced state stores no folder mtime, so comparing folder times counted every
 remote folder as drift on a converged drive (R-2.10.48). The rows are read,
 not counted, and `ReadDriveStatusSnapshot` keeps those the drive's
 `ContentFilterConfig` makes `Visible`: a drive limited by `included_dirs` observes the
@@ -708,7 +708,7 @@ remote changes forever (`TestReadDriveStatusSnapshot_RemoteDriftCountsOnlyTheSyn
 
 `DriveStatusSnapshot.LocalDriftItems` (status "Local changes") is the local
 half, by `sqlLocalContentChanged`: a `local_state` row without a
-baseline row, a baseline row without a `local_state` row, a type change, or a
+synced row, a synced row without a `local_state` row, a type change, or a
 file whose hash differs (size and mtime decide only when neither side has a
 hash); folders differ by presence or type alone and the root row is not an
 item. In watch mode `local_state` is live truth, so an edit counts from the
@@ -727,8 +727,8 @@ no user-clearable condition refused, with at least three attempts, and
 `RetryingItems` is the number of rows it lists
 (`TestReadDriveStatusSnapshot_RetryingIgnoresBlockedAndLowAttemptRows`).
 `SyncedFileCount`, the number a rebind of the sync folder asks to confirm, is
-one count of the baseline and reads nothing else of the store
-(`TestSyncedFileCount_ReadsTheBaselineAlone`).
+one count of the synced state and reads nothing else of the store
+(`TestSyncedFileCount_ReadsTheSyncedStateAlone`).
 
 Unresolved work: `DriveStatusSnapshot.UnsyncedIssueCount`
 (`condition_projection.go`) counts the observation issues in a snapshot that
@@ -812,17 +812,17 @@ Engine startup may use the diagnosis helper, but it must not call the
 destructive reset helper automatically. The explicit CLI reset command owns the
 delete-and-recreate action.
 
-## Baseline Cache
+## Cache Of The Synced State
 
-`SyncStore` maintains an in-memory baseline cache as a rebuildable
+`SyncStore` maintains an in-memory cache of the synced state as a rebuildable
 optimization. If the store detects impossible cache state, it drops and reloads
 from SQLite instead of creating a second authority.
 
-The cache (`baselineCache`, `baseline_cache.go`) is a copy of the `baseline`
+The cache (`syncedCache`, `synced_cache.go`) is a copy of the `synced`
 view, and only the store writes it. `Load` hands every run the same cache as a
-`syncdomain.BaselineView`, whose lookups return entries by value, so no holder
+`syncdomain.SyncedState`, whose lookups return entries by value, so no holder
 can change an entry another holder reads. A transaction that changed an item
-marks the cache stale after its commit (`forgetCachedBaseline`), and the next
+marks the cache stale after its commit (`forgetCachedSyncedState`), and the next
 `Load` reads the view again and swaps the indexes in place, because watch holds
 its startup view for the whole run
 (`TestStoreItems_AHeldViewFollowsAFolderThatMoves`). Nothing that can fail
@@ -830,7 +830,7 @@ follows `COMMIT`, so an error from a write always means nothing was committed.
 No decision is made from the cache: a look reads the store
 (`TestSteps_ADecisionReadsTheStoreNotTheRunsCache`).
 `CheckCacheConsistencyForTest` compares every field of every entry with the table and
-returns `errBaselineCacheDiverged` naming the paths; the sync invariant suite
+returns `errSyncedCacheDiverged` naming the paths; the sync invariant suite
 runs it after every scenario, model round and crash recovery
 (`TestCheckCacheConsistency_ReportsAMismatchInAnyColumn`).
 

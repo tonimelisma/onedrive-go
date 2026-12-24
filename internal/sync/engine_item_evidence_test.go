@@ -38,7 +38,7 @@ func TestSteps_AHalfDoneMoveOfAFileBothSidesEditedKeepsBoth(t *testing.T) {
 	eng, root := newTestEngine(t, remote.client(t))
 	runScenarioPass(t, eng)
 	remote.moveAt(t, "a", "b")
-	require.NoError(t, eng.baseline.NoteStep(t.Context(), &syncdecide.Step{
+	require.NoError(t, eng.store.NoteStep(t.Context(), &syncdecide.Step{
 		Kind: syncdecide.Move, Item: 1, Side: syncdecide.Here, To: syncdecide.Place{Name: "b"},
 	}, &syncdecide.Facts{}, 1))
 	require.NoError(t, os.Link(filepath.Join(root, "a"), filepath.Join(root, "b")))
@@ -275,7 +275,7 @@ func TestSteps_APollThatBringsNothingEndsANewStore(t *testing.T) {
 		require.NoError(t, rt.handleRemoteObservationBatch(t.Context(), &syncobserve.RemoteObservationBatch{
 			PollOnly: true, PollStartedAt: time.Now().Add(after),
 		}))
-		known, _, err := eng.baseline.ReadLook(t.Context(), &syncstore.LookOptions{})
+		known, _, err := eng.store.ReadLook(t.Context(), &syncstore.LookOptions{})
 		require.NoError(t, err)
 		assert.Equal(t, after == 0, known.New)
 	}

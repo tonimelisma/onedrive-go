@@ -49,7 +49,7 @@ func deleteSafetyFilePath(syncRoot string, i int) string {
 func readHeldDeletes(t *testing.T, eng *testEngine) []syncstore.HeldDeleteRow {
 	t.Helper()
 
-	rows, err := syncstore.QueryHeldDeleteRowsWithRunner(t.Context(), syncstoretest.RawDB(t, eng.baseline))
+	rows, err := syncstore.QueryHeldDeleteRowsWithRunner(t.Context(), syncstoretest.RawDB(t, eng.store))
 	require.NoError(t, err)
 	return rows
 }
@@ -80,7 +80,7 @@ func TestDeleteSafety_MassRemoteDeleteIsHeldForConfirmation(t *testing.T) {
 	assert.Equal(t, "remote", held[0].Side)
 	assert.Equal(t, string(syncdomain.DeleteSafetyReasonTooMany), held[0].Reason)
 
-	snapshot, err := eng.baseline.ReadDriveStatusSnapshot(t.Context())
+	snapshot, err := eng.store.ReadDriveStatusSnapshot(t.Context())
 	require.NoError(t, err)
 	groups := syncstore.ProjectStoredConditionGroups(&snapshot.DriveConditions)
 	require.Len(t, groups, 1)
@@ -273,7 +273,7 @@ func TestRunOnce_ConfirmDeletesKeepsDeletesThatAppearedAfterTheUserLooked(t *tes
 //
 // A process removing files below the threshold per pass (a failing disk, a
 // misbehaving app, a cron job) used to empty the drive one small batch at a
-// time: every plan judged only its own deletes against a baseline the
+// time: every plan judged only its own deletes against a synced state the
 // previous passes had already shrunk. The unconfirmed deletes run within the
 // window now count with the next plan's.
 func TestRunOnce_SlowDeletionAcrossPassesIsHeldWithinTheWindow(t *testing.T) {

@@ -76,7 +76,7 @@ func TestExecutor_NoLocalWriteGoesIntoASharedFoldersFolder(t *testing.T) {
 				return relPath == "a/pics" && synctree.SameIdentity(shared, found)
 			}
 
-			outcome := tc.run(NewExecution(cfg, syncfixture.EmptyBaseline()), t.Context(), &tc.action)
+			outcome := tc.run(NewExecution(cfg, syncfixture.EmptySyncedState()), t.Context(), &tc.action)
 
 			syncfixture.RequireOutcomeFailure(t, &outcome)
 			require.ErrorIs(t, outcome.Error, syncdomain.ErrActionPreconditionChanged)

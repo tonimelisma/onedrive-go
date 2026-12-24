@@ -94,12 +94,12 @@ func (s *SyncStore) UpdateObservationStateForTest(ctx context.Context, update fu
 	return s.updateObservationState(ctx, update)
 }
 
-// DropBaselineCacheForTest forgets the cached baseline, so the next read
+// DropSyncedCacheForTest forgets the cached synced state, so the next read
 // loads it from the database.
-func (s *SyncStore) DropBaselineCacheForTest() {
-	s.baselineMu.Lock()
-	s.baseline = nil
-	s.baselineMu.Unlock()
+func (s *SyncStore) DropSyncedCacheForTest() {
+	s.syncedMu.Lock()
+	s.synced = nil
+	s.syncedMu.Unlock()
 }
 
 // OpenSyncStoreForTest opens the store at dbPath, applying the schema only
@@ -140,23 +140,23 @@ func (s *SyncStore) ReplaceShortcutRootsForTest(ctx context.Context, records []s
 	return err
 }
 
-// errBaselineCacheDiverged reports a baseline cache that differs from the
-// baseline view.
-var errBaselineCacheDiverged = errors.New("syncstore: the baseline cache differs from the database")
+// errSyncedCacheDiverged reports a synced-state cache that differs from the
+// `synced` view.
+var errSyncedCacheDiverged = errors.New("syncstore: the synced-state cache differs from the database")
 
 // maxReportedCacheDivergences bounds how many paths a divergence error names.
 const maxReportedCacheDivergences = 5
 
-// CheckCacheConsistencyForTest compares the baseline cache with the baseline view,
-// every field of every entry, and returns errBaselineCacheDiverged naming
+// CheckCacheConsistencyForTest compares the synced-state cache with the `synced` view,
+// every field of every entry, and returns errSyncedCacheDiverged naming
 // the paths that differ. Without a cache there is nothing to compare. The
 // sync invariant suite runs it after every scenario, model round and crash
 // recovery (R-6.5.2).
 func (s *SyncStore) CheckCacheConsistencyForTest(ctx context.Context) error {
-	cache := s.cachedBaseline()
-	s.baselineMu.Lock()
-	stale := s.baselineStale
-	s.baselineMu.Unlock()
+	cache := s.cachedSyncedState()
+	s.syncedMu.Lock()
+	stale := s.syncedStale
+	s.syncedMu.Unlock()
 	if cache == nil || stale { // nothing is cached, or the next Load reads it anew
 		return nil
 	}
@@ -165,11 +165,11 @@ func (s *SyncStore) CheckCacheConsistencyForTest(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("syncstore: loading content drive for consistency check: %w", err)
 	}
-	entries, err := loadBaselineEntries(ctx, s.db, contentDriveID)
+	entries, err := loadSyncedEntries(ctx, s.db, contentDriveID)
 	if err != nil {
-		return fmt.Errorf("syncstore: reading the baseline for consistency check: %w", err)
+		return fmt.Errorf("syncstore: reading the synced state for consistency check: %w", err)
 	}
-	stored := make(map[string]*syncdomain.BaselineEntry, len(entries))
+	stored := make(map[string]*syncdomain.SyncedEntry, len(entries))
 	for _, entry := range entries {
 		stored[entry.Path] = entry
 	}
@@ -177,7 +177,7 @@ func (s *SyncStore) CheckCacheConsistencyForTest(ctx context.Context) error {
 	var diverged []string
 	// The callback reads only the local map: ForEachPath holds the cache's
 	// read lock for its duration.
-	cache.ForEachPath(func(path string, cached syncdomain.BaselineEntry) {
+	cache.ForEachPath(func(path string, cached syncdomain.SyncedEntry) {
 		if row, ok := stored[path]; !ok || *row != cached {
 			diverged = append(diverged, path)
 		}
@@ -193,7 +193,7 @@ func (s *SyncStore) CheckCacheConsistencyForTest(ctx context.Context) error {
 	slices.Sort(diverged)
 	shown := diverged[:min(len(diverged), maxReportedCacheDivergences)]
 
-	return fmt.Errorf("%w: %d paths, first %s", errBaselineCacheDiverged, len(diverged), strings.Join(shown, ", "))
+	return fmt.Errorf("%w: %d paths, first %s", errSyncedCacheDiverged, len(diverged), strings.Join(shown, ", "))
 }
 
 // SeedItemForTest makes both sides hold an item at path as they last agreed,
@@ -213,7 +213,7 @@ func (s *SyncStore) SeedItemForTest(
 	for side, facts := range map[syncdecide.Side]*syncdecide.Facts{syncdecide.Here: here, syncdecide.OneDrive: onOneDrive} {
 		item.Sides[side] = syncdecide.Held{Presence: syncdecide.Has, Place: place, Version: version, Facts: *facts}
 	}
-	defer s.forgetCachedBaseline()
+	defer s.forgetCachedSyncedState()
 	if err := saveItemTx(ctx, s.db, &item); err != nil {
 		return err
 	}
@@ -239,7 +239,7 @@ func (s *SyncStore) seedPlace(ctx context.Context, path string) (key syncdecide.
 	}
 	if dir := slashpath.Dir(path); dir != "." {
 		if err := s.db.QueryRowContext(ctx,
-			`SELECT i.key FROM items i JOIN baseline b ON b.item_id = i.r_id WHERE b.path = ?`, dir).Scan(&place.Parent); err != nil {
+			`SELECT i.key FROM items i JOIN synced b ON b.item_id = i.r_id WHERE b.path = ?`, dir).Scan(&place.Parent); err != nil {
 			return key, place, fmt.Errorf("finding the folder of seeded %s: %w", path, err)
 		}
 	}
@@ -259,8 +259,8 @@ func (s *SyncStore) ChangeLocalFactsForTest(
 	}
 	const update = `UPDATE items SET l_hash = ?, l_size = ?, l_mtime = ?, l_ctime = ?, l_device = ?,
 		l_inode = ?, l_birth = ?, l_has_identity = ? WHERE r_id = ? AND agreed = 1`
-	var entries []syncdomain.BaselineEntry
-	bl.ForEachPath(func(_ string, e syncdomain.BaselineEntry) { entries = append(entries, e) })
+	var entries []syncdomain.SyncedEntry
+	bl.ForEachPath(func(_ string, e syncdomain.SyncedEntry) { entries = append(entries, e) })
 	for i := range entries {
 		e := &entries[i]
 		f := syncdecide.Facts{
@@ -276,7 +276,7 @@ func (s *SyncStore) ChangeLocalFactsForTest(
 		}
 		changed++
 	}
-	s.forgetCachedBaseline()
+	s.forgetCachedSyncedState()
 
 	return changed, nil
 }

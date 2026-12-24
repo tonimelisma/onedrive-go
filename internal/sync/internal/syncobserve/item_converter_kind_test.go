@@ -15,7 +15,7 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 )
 
-func kindTestObserver(t *testing.T, bl syncdomain.BaselineView, items []graph.Item, getItem func(string) (*graph.Item, error)) *RemoteObserver {
+func kindTestObserver(t *testing.T, bl syncdomain.SyncedState, items []graph.Item, getItem func(string) (*graph.Item, error)) *RemoteObserver {
 	t.Helper()
 
 	driveID := driveid.New(syncfixture.EngineTestDriveID)
@@ -23,10 +23,10 @@ func kindTestObserver(t *testing.T, bl syncdomain.BaselineView, items []graph.It
 		{ID: "root", IsRoot: true, IsFolder: true, DriveID: driveID},
 	}, items...), "next-token")}}}
 	obs := NewRemoteObserver(&RemoteObserverInputs{
-		Fetcher:  fetcher,
-		Baseline: bl,
-		DriveID:  driveID,
-		Logger:   syncfixture.TestLogger(t),
+		Fetcher: fetcher,
+		Synced:  bl,
+		DriveID: driveID,
+		Logger:  syncfixture.TestLogger(t),
 		Items: &syncfixture.EngineMockClient{GetItemFn: func(_ context.Context, _ driveid.ID, itemID string) (*graph.Item, error) {
 			if getItem == nil {
 				return nil, graph.ErrNotFound
@@ -51,11 +51,11 @@ func kindTestEvent(t *testing.T, events []syncdomain.RemoteItem, itemID string) 
 }
 
 // Validates: R-2.4.16
-func TestFullDelta_FacetlessUpdateOfABaselineFolderKeepsItsType(t *testing.T) {
+func TestFullDelta_FacetlessUpdateOfASyncedFolderKeepsItsType(t *testing.T) {
 	t.Parallel()
 
 	driveID := driveid.New(syncfixture.EngineTestDriveID)
-	bl := syncfixture.BaselineWith(&syncdomain.BaselineEntry{Path: "Photos", DriveID: driveID, ItemID: "folder-1", ParentID: "root", ItemType: syncdomain.ItemTypeFolder})
+	bl := syncfixture.SyncedStateWith(&syncdomain.SyncedEntry{Path: "Photos", DriveID: driveID, ItemID: "folder-1", ParentID: "root", ItemType: syncdomain.ItemTypeFolder})
 	obs := kindTestObserver(t, bl, []graph.Item{
 		// A sparse update: name and parent, but no facet saying what it is.
 		{ID: "folder-1", Name: "Photos", ParentID: "root", DriveID: driveID, TypeFacetMissing: true},
@@ -77,7 +77,7 @@ func TestFullDelta_FacetlessNewItemIsReadOnceOrSkipped(t *testing.T) {
 
 	driveID := driveid.New(syncfixture.EngineTestDriveID)
 	reads := map[string]int{}
-	obs := kindTestObserver(t, syncfixture.EmptyBaseline(), []graph.Item{
+	obs := kindTestObserver(t, syncfixture.EmptySyncedState(), []graph.Item{
 		{ID: "resolved", Name: "Docs", ParentID: "root", DriveID: driveID, TypeFacetMissing: true},
 		{ID: "unknown", Name: "Mystery", ParentID: "root", DriveID: driveID, TypeFacetMissing: true},
 	}, func(itemID string) (*graph.Item, error) {
@@ -108,7 +108,7 @@ func TestFullDelta_FacetlessNewItemReReadFailureReplaysWindow(t *testing.T) {
 	t.Parallel()
 
 	driveID := driveid.New(syncfixture.EngineTestDriveID)
-	obs := kindTestObserver(t, syncfixture.EmptyBaseline(), []graph.Item{
+	obs := kindTestObserver(t, syncfixture.EmptySyncedState(), []graph.Item{
 		{ID: "flaky", Name: "Mystery", ParentID: "root", DriveID: driveID, TypeFacetMissing: true},
 	}, func(string) (*graph.Item, error) {
 		return nil, errors.New("503 service unavailable")
@@ -129,7 +129,7 @@ func TestFullDelta_FacetlessNewItemGoneOnReReadIsSkipped(t *testing.T) {
 	t.Parallel()
 
 	driveID := driveid.New(syncfixture.EngineTestDriveID)
-	obs := kindTestObserver(t, syncfixture.EmptyBaseline(), []graph.Item{
+	obs := kindTestObserver(t, syncfixture.EmptySyncedState(), []graph.Item{
 		{ID: "gone", Name: "Mystery", ParentID: "root", DriveID: driveID, TypeFacetMissing: true},
 		{ID: "plain", Name: "b.jpg", ParentID: "root", DriveID: driveID, QuickXorHash: "h2", Size: 1},
 	}, nil)
@@ -146,7 +146,7 @@ func TestFullDelta_BundleAndItsChildrenAreSkipped(t *testing.T) {
 	t.Parallel()
 
 	driveID := driveid.New(syncfixture.EngineTestDriveID)
-	obs := kindTestObserver(t, syncfixture.EmptyBaseline(), []graph.Item{
+	obs := kindTestObserver(t, syncfixture.EmptySyncedState(), []graph.Item{
 		{ID: "album", Name: "Holiday", ParentID: "root", DriveID: driveID, IsBundle: true},
 		{ID: "in-album", Name: "a.jpg", ParentID: "album", DriveID: driveID, QuickXorHash: "h", Size: 1},
 		{ID: "plain", Name: "b.jpg", ParentID: "root", DriveID: driveID, QuickXorHash: "h2", Size: 1},
@@ -165,7 +165,7 @@ func TestFullDelta_NegativeSizeIsUnknown(t *testing.T) {
 	t.Parallel()
 
 	driveID := driveid.New(syncfixture.EngineTestDriveID)
-	obs := kindTestObserver(t, syncfixture.EmptyBaseline(), []graph.Item{
+	obs := kindTestObserver(t, syncfixture.EmptySyncedState(), []graph.Item{
 		{ID: "odd", Name: "odd.bin", ParentID: "root", DriveID: driveID, QuickXorHash: "h", Size: -1},
 	}, nil)
 

@@ -104,9 +104,9 @@ removed shared folder that cannot be read reconciles the same batch empty.
 | Repeated supersedes of one action are visible: Debug on each, one Warn per streak, reset on success. From the streak threshold the action is parked in retry_work with exponential backoff (30 s doubling to 1 h), so a wedge is a slow retry visible in status instead of a hot replan loop in watch mode (R-2.8.11). Only consecutive supersedes count: any other completion of the action, or a plan without it, resets the streak. | `TestRecordSupersede_WarnsOnceWhenTheSameActionKeepsGoingStale`, `TestPruneSupersedeStreaks_ForgetsActionsTheNewPlanLacks`, `TestApplySupersededCompletion_ParksTheSameActionAfterAStreak`, `TestSupersedeParkDelay_DoublesToACap`, `TestRunOnce_RandomizedBidirectionalEditsConverge` |
 | Every ready frontier leaves through one engine-owned dispatch order (`engineHooks.dispatchOrder`, nil in production), and a test can serialize the worker pool to one worker (`engineHooks.serializeWorkers`), so a test pins the execution order forward, reversed or seeded-shuffled (R-6.10.31). A second hook (`engineHooks.recordFrontier`, nil in production) is told every action a frontier dispatches, after the dispatch order and also for a frontier of one action; it receives copies, so it records without being able to reorder, and the model test keeps it in its transcript. Every TestRunOnce_ scenario also passes with the frontier reversed, and one model-test seed replays the same actions and trees, as twenty runs of each of the chaos seeds 1, 2, 50 and 79 do (`TestModel_ChaosSameSeedReplaysIdentically`, R-6.10.34). `ONEDRIVE_GO_DISPATCH_ORDER=forward|reverse|shuffle:<seed>` runs the package's test engines under one order. The reversed re-run and the replay are exhaustive tests: `go test -short` (the per-PR `verify quick` lane) skips them (`SkipInShort`), and the full profiles and nightly CI run them. | `TestReverseDispatch_RunOnceScenariosPass`, `TestRunOnceScenarios_AreThePackagesOwnTests`, `TestModel_SameSeedReplaysIdentically`, `TestRecordFrontier_OneActionPassLeavesItsRecord`, `TestRecordFrontier_RecordsTheOrderTheFrontierLeavesIn` |
 | Timing-dependent watch behavior is tested on a virtual clock (`InVirtualTime`, a `testing/synctest` bubble): the real timers run and the tests state exact durations -- one quiet period after the last signal, the max wait under sustained churn, one write-coalescing hash one cooldown after the last write, the safety scan at its interval -- without real waiting. | `TestDirtyBuffer_VirtualTime_FlushesOneQuietPeriodAfterTheLastSignal`, `TestDirtyBuffer_VirtualTime_ContinuousSignalsFlushAtExactlyTheMaxWait`, `TestHandleWrite_VirtualTime_RapidWritesCoalesceIntoOneHash`, `TestWatch_VirtualTime_SafetyScanFindsAMissedFileAtItsInterval` |
-| One invariant assertion (`assertSyncInvariants`) checks a converged sync for the model test and key scenarios: a further pass changes nothing; the trees agree; every content either side held is still on a side, or in the fake OneDrive's recycle bin or versions; integrity and foreign-key checks pass; baseline agrees with remote_state and local_state; retry_work and held deletes are empty, no step is begun and no item has a temporary name; no partials or upload sessions remain, and no empty file on either side outside an explicit allowance: the paths a scenario that syncs zero-byte files on purpose declares (`syncHarness.emptyFilesAllowed`) and the lost-WAL crash variant's placeholders, by item, with the hard links and renamed copies the user makes of them, by the file's identity (`syncHarness.allowCopiedPlaceholders`), so a lost claim's empty file at an ordinary name fails as one at a conflict-copy name does. | `TestStrayEmptyFiles_EveryEmptyFileNeedsAnAllowance`, `TestRunOnce_RandomizedBidirectionalEditsConverge`, `TestRunOnce_ItemMovedIntoRemotelyDeletedFolderIsDeletedLocally`, `TestRunOnce_RemoteMoveChainIntoVacatedPathConverges`, `TestRunOnce_RemoteFileReplacedByNonEmptyFolderWithLocalEditKeepsBoth` |
+| One invariant assertion (`assertSyncInvariants`) checks a converged sync for the model test and key scenarios: a further pass changes nothing; the trees agree; every content either side held is still on a side, or in the fake OneDrive's recycle bin or versions; integrity and foreign-key checks pass; the synced state agrees with remote_state and local_state; retry_work and held deletes are empty, no step is begun and no item has a temporary name; no partials or upload sessions remain, and no empty file on either side outside an explicit allowance: the paths a scenario that syncs zero-byte files on purpose declares (`syncHarness.emptyFilesAllowed`) and the lost-WAL crash variant's placeholders, by item, with the hard links and renamed copies the user makes of them, by the file's identity (`syncHarness.allowCopiedPlaceholders`), so a lost claim's empty file at an ordinary name fails as one at a conflict-copy name does. | `TestStrayEmptyFiles_EveryEmptyFileNeedsAnAllowance`, `TestRunOnce_RandomizedBidirectionalEditsConverge`, `TestRunOnce_ItemMovedIntoRemotelyDeletedFolderIsDeletedLocally`, `TestRunOnce_RemoteMoveChainIntoVacatedPathConverges`, `TestRunOnce_RemoteFileReplacedByNonEmptyFolderWithLocalEditKeepsBoth` |
 | The model test's operations cover the shapes that found most sync bugs: beyond create, edit, delete, move, mkdir and type change, a remote swap, a remote delete and re-create at the same path, the same rename on both sides, divergent renames, a local move with a remote edit and the reverse, a hard link, a move then re-create, a folder rebuilt with new inodes, case-only renames (on a case-sensitive filesystem), cross-side case-variant creates, percent and plus names, and wiping a side, whose first pass must hold the deletes. The model plays the user who renames a name collision the engine reports, and advances the engine clock past retry backoff between passes. The model test, its replay, chaos and crash variants and the reconcile matrix are the exhaustive tier: skipped under `go test -short` (the per-PR lane), run by `verify public` and nightly CI; the named TestRunOnce_ scenarios they generalize stay in the short lane. | `TestRunOnce_RandomizedBidirectionalEditsConverge` |
-| A process killed at a commit boundary recovers: crash points after OneDrive moved an item, after a local rename, after a new file's empty item exists but before its record (only the intent knows it is ours), after an upload reached OneDrive, after a download was renamed into place, after a local delete removed the file, after OneDrive deleted an item, after a replacing local move deleted the file at its destination and before it renamed, and before an observation window or an action outcome commits (`crash_points.go`; the `CrashAt` hook of `syncexec.Hooks` and of `syncstore.Hooks`, nil in production). A fresh engine on a snapshot taken at each point (committed database, local tree with its file identities, OneDrive as it is) converges with nothing lost, and so does one whose database lost every commit since the last checkpoint. At the replacing move's point a test of its own also holds the state the crash leaves: with the database as committed, the next plan finishes the move and deletes nothing on OneDrive (`TestCrashRecovery_ReplacingMoveBetweenItsTwoStepsFinishesTheMove`). At the two delete boundaries the file deleted on OneDrive is gone here and in OneDrive's recycle bin, the file deleted locally is deleted on OneDrive exactly once and neither re-uploaded nor downloaded again, and both baseline rows are gone. The model test also crashes every batch of a few seeds at a seeded point and continues on the recovered engine. The per-crash-point test runs in every lane; the seeded model variant is exhaustive and skipped under `-short`. | `TestCrashRecovery_EveryCrashPointConverges`, `TestCrashRecovery_DeleteBoundariesDeleteOnce`, `TestModel_CrashAtSeededPointsRecovers` |
+| A process killed at a commit boundary recovers: crash points after OneDrive moved an item, after a local rename, after a new file's empty item exists but before its record (only the intent knows it is ours), after an upload reached OneDrive, after a download was renamed into place, after a local delete removed the file, after OneDrive deleted an item, after a replacing local move deleted the file at its destination and before it renamed, and before an observation window or an action outcome commits (`crash_points.go`; the `CrashAt` hook of `syncexec.Hooks` and of `syncstore.Hooks`, nil in production). A fresh engine on a snapshot taken at each point (committed database, local tree with its file identities, OneDrive as it is) converges with nothing lost, and so does one whose database lost every commit since the last checkpoint. At the replacing move's point a test of its own also holds the state the crash leaves: with the database as committed, the next plan finishes the move and deletes nothing on OneDrive (`TestCrashRecovery_ReplacingMoveBetweenItsTwoStepsFinishesTheMove`). At the two delete boundaries the file deleted on OneDrive is gone here and in OneDrive's recycle bin, the file deleted locally is deleted on OneDrive exactly once and neither re-uploaded nor downloaded again, and both synced rows are gone. The model test also crashes every batch of a few seeds at a seeded point and continues on the recovered engine. The per-crash-point test runs in every lane; the seeded model variant is exhaustive and skipped under `-short`. | `TestCrashRecovery_EveryCrashPointConverges`, `TestCrashRecovery_DeleteBoundariesDeleteOnce`, `TestModel_CrashAtSeededPointsRecovers` |
 | Executor live preconditions use the same superseded completion path as worker-start and admission stale-work checks. | `TestExecuteRemoteDelete_NotFoundPreflightReturnsStalePreconditionAndDoesNotDelete`, `TestExecutor_RemoteDelete_ConditionalMismatchReturnsStalePrecondition`, `TestExecutor_RemoteMove_ConditionalMismatchReturnsStalePrecondition`, `TestExecutor_LocalDelete_FolderIdentityChangedReturnsStalePrecondition`, `TestExecutor_Upload_SourceHashChangedBeforeTransferReturnsStalePrecondition`, `TestExecutor_Download_TargetAppearsBeforeRenameReturnsStalePrecondition` |
 | Shutdown is a fact about the run, never the shape of an error (R-6.8.29). The worker records on each completion whether the context it was started under had ended when the action returned (`ActionCompletion.RunEnded`, through `RunEnded`; the publication drain sets it from the run's context for the completions it builds), and the classifier reads that field and no context: a completion is a shutdown only when its run had ended and its error is the cancellation's own echo (`isCancellationEcho`); a separate failure that landed during the stop keeps its class. With the run going on, a request that timed out (`IsRequestTimeout`: a transport timeout carries `context.DeadlineExceeded` or says it timed out; a transfer the stall watchdog abandoned carries `graph.ErrTransferStalled`) is retry work with `request_timeout` and outage evidence (the next row), so its dependents wait for its retry instead of being dropped and a one-shot run counts it as left work it will retry; a cancel with a live run is retried too and said at Warn with the action's path and kind (`isLiveRunCancel`), since no cancel the engine makes reaches an action while its run goes on (syncexec's `ErrActionReturned` and `ErrWorkerPoolStopped`, the engine's `errOneShotPassFailed` and `errOneShotPassEnded`, each a `syncdomain.CancelCauseError`, which answers to `context.Canceled`: a request that carries one in place of `context.Canceled` still reads as canceled, so what a cancel interrupts once its run has ended is a shutdown). Only `isCancellationEcho`, `IsRequestTimeout`, `isLiveRunCancel` and `CancelCauseError.Is` read the two context errors off an error, and only `isWatchShutdownError`, `classifyResult`, `logSuppressedShutdownCompletionError` and `withTimerPanic` call `isCancellationEcho`, each where its run has ended; a source-reading test holds both lists by file and function for the engine and the watch control plane. | `TestClassifyResult_TransportTimeoutIsARequestTimeoutUntilTheRunEnds`, `TestClassifyResult_SuccessAndShutdown`, `TestRunEnded_AsksTheRunNotTheError`, `TestRunOnce_TimedOutRequestIsKeptForRetryAndLeftWork`, `TestRunWatch_TimedOutRequestIsRetriedAndItsDependentRuns`, `TestRunOnce_ACancelWhileTheRunGoesOnIsRetriedAndSaid`, `TestContextErrorChecks_OnlyNamedReadersReadTheShape`, `TestContextErrorChecks_FindsEachFormInItsFunction`, `TestClassifyResult_StalledTransferIsRetryableNotShutdown`, `TestRunOnce_AFatalFailureEndsTheTransferItInterruptsAsAShutdown`, `TestCancelCauses_AnswerToCanceledAndNameTheirCancel`, `TestIsWatchShutdownError_OnlyTheEndedRunsOwnCancellation`, `TestContextErrorChecks_RefusesAnUnnamedSite`, `TestWatch_MountRootPollThatTimedOutBacksOffAndPollsAgain` |
 | A request OneDrive never answered while its run goes on is outage evidence as a 5xx is (R-2.10.3): the server-answer table reads it as `ServerAnswerServiceOutage` (`classifyServerAnswer`: no status and `IsRequestTimeout`, which also takes a TLS handshake timeout and a read whose connection's keepalive found the server gone, network errors that say they timed out, an answer whose body brought nothing for the stall window (`graph.ErrResponseStalled`), a request or a body read on an HTTP/2 connection closed because its ping went unanswered (`graph.ErrConnectionLost`: graph types the library's untyped failure, and sync reads only the type), and a token Microsoft sign-in never answered for, without which no request reaches OneDrive), so the request-timeout branch of `classifyResult` takes its evidence from `deriveScopeKey`, the function a 504 uses: `SKService`, counted in the service window (five paths in 30 s), and a trial that times out keeps the scope as a trial a 504 answers does. Its own issue stays `request_timeout`. The outage is then said as a 5xx outage is: one activation line, one `service_outage` condition in status, one line in the watch condition log. Only the service's silence counts: a timeout the end of the run landed on is a shutdown, any other timeout that lands once the run has ended is retry work with no evidence, a cancel of the run or of something narrower is no evidence, a read of the local file an upload sends that timed out is the disk's failure (a chain that holds `*fs.PathError` is no network timeout), and an outcome commit or created-item record that outlasted its bound carries `ErrStoreAccessTimedOut`, which `IsRequestTimeout` refuses and the shutdown test does not take for the stop's echo, so it is classified as any failed store access is (actionable), and a stopping run that cannot write that failure down says it could not record the result. | `TestClassifyResult_EveryTimedOutRequestIsOutageEvidenceLikeA504`, `TestRunOnce_TimeoutsAgainstOneSilentServiceOpenOneOutageScope`, `TestRunOnce_OneTimedOutRequestOpensNoOutageScope`, `TestRunOnce_AnOutageOfTimeoutsIsOneConditionNotOnePerFile`, `TestEngineFlow_ProcessTrialDecision_ATimedOutTrialKeepsTheOutageScope`, `TestEngineFlow_OnlyTheServicesSilenceIsOutageEvidence`, `TestWorkerPool_ACommitThatOutlastsItsBoundIsAStoreFailure`, `TestUploadNewFile_ARecordThatOutlastsItsBoundIsAStoreFailure`, `TestEngineFlow_ACommitThatOutlastsItsBoundWhileStoppingIsSaid` |
@@ -422,7 +422,7 @@ child-work publication. The activity feed and the engine's real clock (whose
 timer panics end a run) arrive with `runtimeDeps`. Start-up is the engine's:
 `Engine.runStartup` proves the drive identity and settles the account's
 sign-in requirement itself, and hands the flow only the scope normalization
-and the baseline load in between.
+and the synced-state load in between.
 
 `remoteSource`, `localSource` and `shortcutRoots` are built from the engine's
 fields when a run starts, so a test that sets a field before the run sees it
@@ -838,7 +838,7 @@ means:
   like any other;
 - `resyncChangesUploadDifferences`, or no recognized code: OneDrive asks for
   the items it did not return to be uploaded again. The orphan's remote row
-  goes and so do its baseline rows (`ReuploadLocal`), so a surviving local copy
+  goes and so do its synced rows (`ReuploadLocal`), so a surviving local copy
   plans as an upload. It is never a local delete.
 
 A full refresh this client starts on its own schedule is apply-differences.
@@ -920,8 +920,8 @@ side has the folder at.
 
 `RunWatch` starts with the same shared startup boundary one-shot uses.
 That startup boundary owns persisted-scope normalization, account-auth
-normalization, and the single startup baseline load. `bootstrapSync`
-consumes that startup baseline; it is not allowed to lazily reload or
+normalization, and the single startup synced-state load. `bootstrapSync`
+consumes that startup synced state; it is not allowed to lazily reload or
 recreate startup state.
 
 The watch loop is the single owner of mutable scheduling/runtime state:
@@ -936,7 +936,7 @@ Observer lifecycle follows that same runtime-owned model. `startObservers`
 populates the watch runtime's observer error stream, local-observation stream,
 remote-batch stream, refresh channels, and active-observer
 count directly. `watchPipeline` keeps only loop inputs that are not already
-runtime-owned: baseline, replan-ready debounce output, worker completions,
+runtime-owned: the synced state, replan-ready debounce output, worker completions,
 maintenance ticks, worker pool, and cleanup.
 That owner boundary stays concrete in code too: `runWatchLoop` is the shared
 outer owner for bootstrap, steady-state, and drain; `runNonDrainingWatchStep`
@@ -1059,7 +1059,7 @@ handing more old work to idle workers. That pressure exists only when committed
 truth changed: a safety or recovery scan whose snapshot changes no
 `local_state` row and whose findings change nothing persisted marks nothing
 dirty, so the admitted plan keeps dispatching (R-2.8.21). The scan's events are
-counted against the baseline, so during a backlog it re-reports every change
+counted against the synced state, so during a backlog it re-reports every change
 the plan already covers; treating that as dirty would retire every plan at every
 safety scan, and where a replan takes longer than the safety interval nothing
 would ever be dispatched.
@@ -1363,7 +1363,7 @@ observation batch is not required to release that parent protected-root.
 
 A final drain runs with `RunOptions.ReleaseLocalTree`. Its passes create
 nothing new locally: the plan leaves out the download or local folder create
-of a remote item with no baseline row and no local entry, unless an admitted
+of a remote item with no synced row and no local entry, unless an admitted
 action below that folder needs it (`newToTree`), and what it leaves out is not counted as work
 left, so the drain makes no extra pass for it and it does not hold the tree
 (`TestRunOnce_FinalDrainCreatesNothingNewLocally`). After its last pass, the
@@ -1373,13 +1373,13 @@ the run left, the child engine releases the tree it synced
 (`engine_shortcut_release.go`, R-2.4.8). The release obeys the rule of a
 folder deleted on OneDrive and nothing else:
 
-- every baseline row below the sync folder, deepest first, goes through the
+- every synced row below the sync folder, deepest first, goes through the
   executor's ordinary `ExecuteLocalDelete`: a file leaves only when its
-  content still matches the baseline, verified through the descriptor that is
+  content still matches the synced state, verified through the descriptor that is
   removed; a folder leaves only once empty, bundled
   junk disposable under `ignore_junk_files`; a symbolic link, followed or not,
   is never acted on;
-- each row leaves the baseline in the commit a local delete makes, exempt
+- each row leaves the synced state in the commit a local delete makes, exempt
   from the delete-safety hold (it is not the user's delete and deletes nothing
   on OneDrive), and it leaves *before* its entry is touched: a batch of rows
   is committed and the store checkpointed, then their entries are removed,
@@ -1448,7 +1448,7 @@ folder deleted on OneDrive and nothing else:
   `remote_read_denied` or `remote_root_not_found` issue,
   `TestSharedFolderUnreadable_EitherRootAnswerMakesTheFolderUnreadable`),
   no drain can sync that work, and the release
-  runs anyway over that work: what matches the baseline leaves, a change that
+  runs anyway over that work: what matches the synced state leaves, a change that
   cannot be uploaded stays, counted in `Report.KeptNotUploaded` and named "could
   not be uploaded". A folder shared again at the same path plans no delete in
   it: released files lost their rows with them, so the ordinary sync of the
@@ -1499,7 +1499,7 @@ Conflicts remain engine-owned and immediate:
 - executor-time local-delete hash mismatch reports a superseded stale
   precondition so the next replan can emit the correct upload from current truth
 
-The engine stores only the baseline and current-truth facts needed for the next
+The engine stores only the synced state and current-truth facts needed for the next
 plan; conflict handling is visible as those concrete actions and executor
 outcomes.
 
@@ -1767,7 +1767,7 @@ is the stop's bound and so ends no later
 | record of an item a create made | `executor_transfer.go` `recordPendingCreate` | `OutcomeCommitTimeout` |
 | clearing the intent of a create that succeeded | `executor_transfer.go` `clearPendingCreateIntent` | `OutcomeCommitTimeout`, or the outer deadline inside a detached caller |
 | dropping the record of a placeholder the cleanup removed | `executor_transfer.go` `forgetRemovedPlaceholder` | `OutcomeCommitTimeout`, or the outer deadline inside a detached caller |
-| restoring the baseline rows a failed release forgot | `engine_shortcut_release.go` `restoreForgottenRows` | one `OutcomeCommitTimeout` for every row, or the outer deadline inside a detached caller |
+| restoring the synced rows a failed release forgot | `engine_shortcut_release.go` `restoreForgottenRows` | one `OutcomeCommitTimeout` for every row, or the outer deadline inside a detached caller |
 | clearing a succeeded action's retry work | `engine_retry_trial.go` `clearRetryWorkOnSuccess` | `OutcomeCommitTimeout` |
 | a local snapshot observed before a shutdown | `engine_watch_local_observation.go` `applyLocalSnapshot` | the stop's one deadline (`runStoppedStoreAccess`, `stopDeadline`) |
 | persisted-invariant checks (tests and debug only) | `engine_runtime_invariants.go` | `OutcomeCommitTimeout` |
@@ -2099,7 +2099,7 @@ reports each fact once (R-6.6.21, R-6.6.22, R-6.6.30):
   logs a failed action at Debug, and the end-of-pass retry summary is INFO
   (R-6.6.12).
 - Errors the engine returns (fatal sign-in, all observers stopped, worker
-  baseline/commit failures, scanner root checks) are not also logged at
+  synced-state/commit failures, scanner root checks) are not also logged at
   WARN/ERROR.
 - A persistent condition is reported when it starts or changes: skipped
   files only when newly found (diffed against the persisted observation
@@ -2173,7 +2173,7 @@ can name files instead of printing counts (R-6.6.18). It is emitted from
 `applyRuntimeCompletionStage`, the one completion seam shared by one-shot and
 watch mode, right after classification: successes and failures are reported,
 shutdown and superseded completions are not (the work stopped on request or
-was replaced by newer truth), and bookkeeping actions (baseline updates,
+was replaced by newer truth), and bookkeeping actions (synced-state updates,
 cleanups) are never activity. A dry run reports each planned action with
 `Planned` set. `internal/multisync` tags activity with its mount
 (`MountActivity`) so multi-drive output can say where it happened. The listener

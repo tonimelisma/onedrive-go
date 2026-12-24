@@ -17,7 +17,7 @@ import (
 //
 // A file renamed and edited inside one observation window keeps its OneDrive
 // item only where its birth time proves it is the same entry: the same
-// device and inode, and a birth time both the baseline and the new path
+// device and inode, and a birth time both the synced state and the new path
 // know and agree on. Then the rename goes up as a move and the edit as an
 // upload to the same item, which keeps its sharing links and history, and
 // OneDrive keeps the replaced version. Where either side lacks a birth time

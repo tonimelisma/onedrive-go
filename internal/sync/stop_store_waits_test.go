@@ -36,7 +36,7 @@ func TestWatchRuntime_AScanCommitTheStopsDeadlineCutsIsSaidNotAnError(t *testing
 		Rows: []syncdomain.LocalStateRow{{Path: "notes.txt", ItemType: syncdomain.ItemTypeFile, Hash: "h"}},
 	}
 
-	release := holdStoreConnection(t, eng.baseline)
+	release := holdStoreConnection(t, eng.store)
 	dirty, err := rt.applyLocalSnapshot(stopped, scan)
 	release()
 
@@ -44,7 +44,7 @@ func TestWatchRuntime_AScanCommitTheStopsDeadlineCutsIsSaidNotAnError(t *testing
 	assert.False(t, dirty)
 	assert.Equal(t, 1, strings.Count(logs.String(), "before the last local scan was recorded"),
 		"the lost scan is said once: %s", logs.String())
-	rows, err := eng.baseline.ListLocalState(t.Context())
+	rows, err := eng.store.ListLocalState(t.Context())
 	require.NoError(t, err)
 	assert.Empty(t, rows, "nothing half-written")
 }
@@ -69,7 +69,7 @@ func TestWatchRuntime_AScanAfterTheStopIsStillCommitted(t *testing.T) {
 	_, err := rt.applyLocalSnapshot(stoppedContext(t), scan)
 	require.NoError(t, err)
 
-	rows, err := eng.baseline.ListLocalState(t.Context())
+	rows, err := eng.store.ListLocalState(t.Context())
 	require.NoError(t, err)
 	require.Len(t, rows, 1)
 	assert.Equal(t, "notes.txt", rows[0].Path)

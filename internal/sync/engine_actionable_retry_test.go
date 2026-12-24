@@ -61,7 +61,7 @@ func TestRunOnce_FolderOneDriveRefusesAsTooLongIsAConditionNotAnonymousRetryWork
 	require.Equal(t, 1, report.Failed, "errors: %v", report.Errors)
 	assert.Equal(t, 1, creates)
 
-	rows, err := eng.baseline.ListRetryWork(t.Context())
+	rows, err := eng.store.ListRetryWork(t.Context())
 	require.NoError(t, err)
 	require.Len(t, rows, 1)
 	assert.Equal(t, "deep", rows[0].Path)
@@ -88,7 +88,7 @@ func TestRunOnce_FolderOneDriveRefusesAsTooLongIsAConditionNotAnonymousRetryWork
 	require.NoError(t, err)
 	assert.Equal(t, 1, report.Failed, "errors: %v", report.Errors)
 	assert.Equal(t, 2, creates)
-	rows, err = eng.baseline.ListRetryWork(t.Context())
+	rows, err = eng.store.ListRetryWork(t.Context())
 	require.NoError(t, err)
 	require.Len(t, rows, 1)
 	assert.Equal(t, 2, rows[0].AttemptCount)
@@ -191,7 +191,7 @@ func TestRunOnce_ARefusalAfterItsRetryWorkWasDroppedStartsTheConditionAgain(t *t
 	_, err = eng.RunOnce(t.Context(), syncdomain.SyncUploadOnly, RunOptions{})
 	require.NoError(t, err)
 	assert.Empty(t, activities, "the plan has nothing to do for the deleted folder")
-	rows, err := eng.baseline.ListRetryWork(t.Context())
+	rows, err := eng.store.ListRetryWork(t.Context())
 	require.NoError(t, err)
 	require.Empty(t, rows, "the plan dropped the folder's retry work")
 
@@ -312,7 +312,7 @@ func actionableDecision(conditionType syncdomain.IssueType, key syncdomain.Condi
 func assertStatusListsRefusalUnderItsCondition(t *testing.T, eng *testEngine) {
 	t.Helper()
 
-	snapshot, err := eng.baseline.ReadDriveStatusSnapshot(t.Context())
+	snapshot, err := eng.store.ReadDriveStatusSnapshot(t.Context())
 	require.NoError(t, err)
 	require.Len(t, snapshot.ActionableRetryWork, 1, "status reads the row as a condition")
 	assert.Equal(t, syncdomain.IssuePathTooLong, snapshot.ActionableRetryWork[0].ConditionType)

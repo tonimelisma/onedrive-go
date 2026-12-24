@@ -58,7 +58,7 @@ func TestRunOnce_DeltaExpiredRecoverySynthesizesMissedDeletes(t *testing.T) {
 	assert.FileExists(t, filepath.Join(syncRoot, "keep.txt"))
 	requireScenarioQuietPlan(t, eng)
 
-	state, err := eng.baseline.ReadObservationState(t.Context())
+	state, err := eng.store.ReadObservationState(t.Context())
 	require.NoError(t, err)
 	assert.NotZero(t, state.NextFullRemoteRefreshAt, "the recovery counts as a full refresh")
 }
@@ -118,7 +118,7 @@ func TestMountRootEvents_ResyncFlavorDecidesWhatAnOrphanMeans(t *testing.T) {
 			},
 		},
 	}
-	bl := syncfixture.BaselineWith(&syncdomain.BaselineEntry{
+	bl := syncfixture.SyncedStateWith(&syncdomain.SyncedEntry{
 		Path: "gone.txt", DriveID: driveID, ItemID: "gone", ParentID: "mount-root", ItemType: syncdomain.ItemTypeFile,
 	})
 
@@ -191,7 +191,7 @@ func TestRunOnce_SavedTokenOneDriveKeepsRefusingIsReenumerated(t *testing.T) {
 
 // A shared folder's change list places a new file by the same rule as the
 // drive's (R-2.4.20): below the name its parent folder last had on OneDrive,
-// which the baseline does not hold yet.
+// which the synced state does not hold yet.
 //
 // Validates: R-2.4.20
 func TestMountRootItems_ANewFileLandsWhereItsParentFolderLastWasOnOneDrive(t *testing.T) {
@@ -201,10 +201,10 @@ func TestMountRootItems_ANewFileLandsWhereItsParentFolderLastWasOnOneDrive(t *te
 	eng.remoteRootItemID = "mount-root"
 	commit := func(items ...syncdomain.ObservedItem) {
 		t.Helper()
-		require.NoError(t, eng.baseline.CommitObservation(t.Context(), items, "", eng.driveID))
+		require.NoError(t, eng.store.CommitObservation(t.Context(), items, "", eng.driveID))
 	}
 	commit(syncdomain.ObservedItem{DriveID: eng.driveID, ItemID: "sub", ParentID: "mount-root", Path: "new", ItemType: syncdomain.ItemTypeFolder})
-	bl := syncfixture.BaselineWith(&syncdomain.BaselineEntry{
+	bl := syncfixture.SyncedStateWith(&syncdomain.SyncedEntry{
 		Path: "old", DriveID: eng.driveID, ItemID: "sub", ParentID: "mount-root", ItemType: syncdomain.ItemTypeFolder,
 	})
 

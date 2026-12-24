@@ -34,7 +34,7 @@ func activeShortcutRootForTest(binding, name string, identity *synctree.FileIden
 // commitNewShortcutForTest records a shortcut as an observation of the
 // watch's loop does.
 func commitNewShortcutForTest(ctx context.Context, eng *testEngine, binding, name string) error {
-	_, err := eng.baseline.ApplyShortcutTopology(ctx, syncshortcut.ShortcutTopologyBatch{
+	_, err := eng.store.ApplyShortcutTopology(ctx, syncshortcut.ShortcutTopologyBatch{
 		NamespaceID: syncfixture.ShortcutNamespaceTestID,
 		Kind:        syncshortcut.ShortcutTopologyObservationIncremental,
 		Upserts: []syncshortcut.ShortcutBindingUpsert{{
@@ -65,7 +65,7 @@ func TestEngine_AShortcutRecordedDuringAReconciliationIsKept(t *testing.T) {
 	require.NoError(t, os.Mkdir(filepath.Join(syncRoot, "Gone"), 0o700))
 	identity, err := eng.syncTree.IdentityNoFollow("Gone")
 	require.NoError(t, err)
-	require.NoError(t, eng.baseline.ReplaceShortcutRootsForTest(t.Context(), []syncshortcut.ShortcutRootRecord{
+	require.NoError(t, eng.store.ReplaceShortcutRootsForTest(t.Context(), []syncshortcut.ShortcutRootRecord{
 		activeShortcutRootForTest("gone", "Gone", &identity),
 	}))
 	require.NoError(t, os.Remove(filepath.Join(syncRoot, "Gone")))
@@ -74,7 +74,7 @@ func TestEngine_AShortcutRecordedDuringAReconciliationIsKept(t *testing.T) {
 
 	require.NoError(t, err)
 	assert.True(t, changed)
-	roots, err := eng.baseline.ListShortcutRoots(t.Context())
+	roots, err := eng.store.ListShortcutRoots(t.Context())
 	require.NoError(t, err)
 	require.Len(t, roots, 2)
 	assert.Equal(t, "gone", roots[0].BindingItemID)
@@ -97,7 +97,7 @@ func TestEngine_AnAliasDeleteThatWasNotRecordedIsFinishedNextTime(t *testing.T) 
 	require.NoError(t, os.Mkdir(filepath.Join(syncRoot, "Gone"), 0o700))
 	identity, err := eng.syncTree.IdentityNoFollow("Gone")
 	require.NoError(t, err)
-	require.NoError(t, eng.baseline.ReplaceShortcutRootsForTest(t.Context(), []syncshortcut.ShortcutRootRecord{
+	require.NoError(t, eng.store.ReplaceShortcutRootsForTest(t.Context(), []syncshortcut.ShortcutRootRecord{
 		activeShortcutRootForTest("gone", "Gone", &identity),
 	}))
 	require.NoError(t, os.Remove(filepath.Join(syncRoot, "Gone")))
@@ -106,7 +106,7 @@ func TestEngine_AnAliasDeleteThatWasNotRecordedIsFinishedNextTime(t *testing.T) 
 
 	require.NoError(t, err)
 	assert.True(t, changed)
-	roots, err := eng.baseline.ListShortcutRoots(t.Context())
+	roots, err := eng.store.ListShortcutRoots(t.Context())
 	require.NoError(t, err)
 	assertSharedFolderAwaitsCleanup(t, eng, roots)
 }
@@ -144,7 +144,7 @@ func TestEngine_TheLastPublishedChildWorkIsTheStoredOne(t *testing.T) {
 	require.NoError(t, os.Mkdir(filepath.Join(syncRoot, "Old"), 0o700))
 	identity, err := eng.syncTree.IdentityNoFollow("Old")
 	require.NoError(t, err)
-	require.NoError(t, eng.baseline.ReplaceShortcutRootsForTest(t.Context(), []syncshortcut.ShortcutRootRecord{
+	require.NoError(t, eng.store.ReplaceShortcutRootsForTest(t.Context(), []syncshortcut.ShortcutRootRecord{
 		activeShortcutRootForTest("old", "Old", &identity),
 	}))
 

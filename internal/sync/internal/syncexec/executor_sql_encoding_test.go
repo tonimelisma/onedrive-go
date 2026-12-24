@@ -34,7 +34,7 @@ func TestStoredTimeNano_RemoteModificationTimeWritersAgree(t *testing.T) {
 		time.Date(2025, 6, 15, 12, 0, 0, 123456789, time.UTC),
 	} {
 		item := graph.Item{ID: "item-f", Name: "f.txt", ParentID: "root", DriveID: driveID, ModifiedAt: modified}
-		converter := syncobserve.NewPrimaryConverter(syncfixture.EmptyBaseline(), driveID, synctest.TestLogger(t), nil)
+		converter := syncobserve.NewPrimaryConverter(syncfixture.EmptySyncedState(), driveID, synctest.TestLogger(t), nil)
 		events := converter.ConvertItems(context.Background(), []graph.Item{
 			{ID: "root", IsRoot: true, IsFolder: true, DriveID: driveID},
 			item,

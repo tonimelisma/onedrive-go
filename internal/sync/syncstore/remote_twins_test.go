@@ -40,7 +40,7 @@ func TestCommitObservation_RemoteTwinsInOneBatchDoNotFailTheCommit(t *testing.T)
 }
 
 // Validates: R-2.12.6
-func TestCommitObservation_RemoteTwinAcrossBatchesKeepsTheBaselinedHolder(t *testing.T) {
+func TestCommitObservation_RemoteTwinAcrossBatchesKeepsTheSyncedHolder(t *testing.T) {
 	t.Parallel()
 
 	mgr := newTestStore(t)

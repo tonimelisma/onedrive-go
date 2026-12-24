@@ -14,9 +14,9 @@ import (
 // scan's progress durable without a commit per file.
 const hashCacheBatch = 256
 
-// cachedHashForNewFile answers the recorded hash of a file the baseline does
+// cachedHashForNewFile answers the recorded hash of a file the synced state does
 // not know, when the record is still good for it: the same contract as the
-// baseline fast path (R-2.2.4), size, full-precision mtime, ctime, identity
+// synced-hash fast path (R-2.2.4), size, full-precision mtime, ctime, identity
 // and the racily-clean window. A record that fails any of them is ignored,
 // and the hash phase overwrites it.
 func (o *LocalObserver) cachedHashForNewFile(
@@ -64,7 +64,7 @@ func newHashCacheRecorder(cache syncdomain.LocalHashCache, logger *slog.Logger) 
 	return &hashCacheRecorder{cache: cache, logger: logger}
 }
 
-// addJob records a hash the phase computed for a file the baseline did not
+// addJob records a hash the phase computed for a file the synced state did not
 // know; a modify of a known file, or a read that produced no hash, is not
 // cache material.
 func (r *hashCacheRecorder) addJob(ctx context.Context, job *hashJob, hash string) {

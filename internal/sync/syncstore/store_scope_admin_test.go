@@ -107,7 +107,7 @@ func TestReadDriveStatusSnapshot(t *testing.T) {
 	dbPath := syncStorePathForStoreScopeTest(t, store)
 	snapshot, err := ReadDriveStatusSnapshot(t.Context(), dbPath, syncfixture.TestLogger(t), syncdomain.ContentFilterConfig{})
 	require.NoError(t, err)
-	assert.Equal(t, 1, snapshot.BaselineFileCount)
+	assert.Equal(t, 1, snapshot.SyncedFileCount)
 	require.Len(t, snapshot.ObservationIssues, 1)
 	assert.Equal(t, "bad:name.txt", snapshot.ObservationIssues[0].Path)
 	require.Len(t, snapshot.BlockScopes, 1)
@@ -122,7 +122,7 @@ func TestReadDriveStatusSnapshot_RemoteDriftUsesTheDecisionsContentTest(t *testi
 
 	store := newTestStore(t)
 
-	// Baseline never records a folder mtime; Graph always reports one.
+	// Synced state never records a folder mtime; Graph always reports one.
 	seedSynced(t, store, syncedItem{
 		Path: "Docs",
 

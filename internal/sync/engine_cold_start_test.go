@@ -496,7 +496,7 @@ func TestWatchRuntime_DispatchIsGatedByTheColdStartAllowance(t *testing.T) {
 	}
 	complete := func(ta *syncdomain.TrackedAction) {
 		t.Helper()
-		ready, err := rt.applyRuntimeCompletionStage(ctx, trialSuccessForTest(ta), syncdomain.NewBaselineSnapshot(nil))
+		ready, err := rt.applyRuntimeCompletionStage(ctx, trialSuccessForTest(ta), syncdomain.NewSyncedSnapshot(nil))
 		require.NoError(t, err)
 		assert.Empty(t, ready)
 	}
@@ -545,7 +545,7 @@ func TestNextDispatchable_LooksForNothingWhileEveryWorkerIsBusy(t *testing.T) {
 	assert.Equal(t, -1, next)
 	assert.True(t, admitAt.IsZero(), "a completion asks again, not the clock")
 
-	_, err := rt.applyRuntimeCompletionStage(t.Context(), trialSuccessForTest(busy), syncdomain.NewBaselineSnapshot(nil))
+	_, err := rt.applyRuntimeCompletionStage(t.Context(), trialSuccessForTest(busy), syncdomain.NewSyncedSnapshot(nil))
 	require.NoError(t, err)
 	next, admitAt = rt.nextDispatchable(outbox, now)
 	assert.Equal(t, -1, next)

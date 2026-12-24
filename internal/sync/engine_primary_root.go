@@ -48,7 +48,7 @@ func primaryObservationCursorToken(
 
 func buildPrimaryWatchBatch(
 	logger *slog.Logger,
-	bl syncdomain.BaselineView,
+	bl syncdomain.SyncedState,
 	primaryEvents []syncdomain.RemoteItem,
 	newToken string,
 ) syncobserve.RemoteObservationBatch {
@@ -69,7 +69,7 @@ func buildPrimaryWatchBatch(
 
 func (flow *observation) executePrimaryRootObservation(
 	ctx context.Context,
-	bl syncdomain.BaselineView,
+	bl syncdomain.SyncedState,
 	fullReconcile bool,
 ) (syncobserve.RemoteObservationBatch, error) {
 	if flow.hasRemoteMountRoot() {
@@ -103,7 +103,7 @@ func (flow *observation) rootReadFailureBatch(
 
 func (flow *observation) executeDriveRootObservation(
 	ctx context.Context,
-	bl syncdomain.BaselineView,
+	bl syncdomain.SyncedState,
 	fullReconcile bool,
 ) (syncobserve.RemoteObservationBatch, error) {
 	if fullReconcile {
@@ -136,7 +136,7 @@ func (flow *observation) executeDriveRootObservation(
 }
 
 // deltaWindowDeletesSyncedFolder reports whether an incremental delta window
-// deleted a folder the baseline holds. Delta reports a deleted folder alone,
+// deleted a folder the synced state holds. Delta reports a deleted folder alone,
 // never its descendants (R-2.17.2), and that silence also covers an item moved
 // into the folder in the same window: the move is part of a subtree delta
 // never repeats, so the item's row stays at its old path as a ghost and its
@@ -145,10 +145,10 @@ func (flow *observation) executeDriveRootObservation(
 // within FullRefreshAfterFolderDeleteDelay; its orphans are confirmed by ID
 // before anything is deleted (confirmEnumerationOrphans).
 //
-// A folder this client deleted itself is no longer in the baseline when its
+// A folder this client deleted itself is no longer in the synced state when its
 // tombstone echoes back, so propagating a local folder delete does not cost a
 // full enumeration.
-func deltaWindowDeletesSyncedFolder(bl syncdomain.BaselineView, events []syncdomain.RemoteItem) bool {
+func deltaWindowDeletesSyncedFolder(bl syncdomain.SyncedState, events []syncdomain.RemoteItem) bool {
 	if bl == nil {
 		return false
 	}
@@ -168,7 +168,7 @@ func deltaWindowDeletesSyncedFolder(bl syncdomain.BaselineView, events []syncdom
 // and marks it as one, which also restarts the full-refresh cadence.
 func (flow *observation) executeDriveRootFullObservation(
 	ctx context.Context,
-	bl syncdomain.BaselineView,
+	bl syncdomain.SyncedState,
 	kind syncdomain.ResyncKind,
 ) (syncobserve.RemoteObservationBatch, error) {
 	full, err := flow.observeRemoteFullWithShortcutTopology(ctx, bl, kind)
@@ -195,7 +195,7 @@ func (flow *observation) executeDriveRootFullObservation(
 
 func (flow *observation) executeMountRootObservation(
 	ctx context.Context,
-	bl syncdomain.BaselineView,
+	bl syncdomain.SyncedState,
 	fullReconcile bool,
 ) (syncobserve.RemoteObservationBatch, error) {
 	observed, err := flow.observeMountRootRemote(ctx, bl, fullReconcile)

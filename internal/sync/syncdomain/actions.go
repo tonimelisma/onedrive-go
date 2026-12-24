@@ -114,7 +114,7 @@ type ActionOutcome struct {
 	RemoteMtime       int64 // remote mtime at sync time; zero means unknown
 	ETag              string
 	// KeptLocally marks a local folder delete that removed the synced
-	// folder from the baseline but left the folder on disk because it holds
+	// folder from the synced state but left the folder on disk because it holds
 	// only content sync ignores. The local identity fields describe
 	// that folder, so the store can tell it from a new folder later created
 	// at the path.

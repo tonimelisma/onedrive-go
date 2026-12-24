@@ -42,7 +42,7 @@ func TestRunOnce_InPlaceEditWithRestoredMtimeUploads(t *testing.T) {
 
 	rewriteKeepingMtime(t, filepath.Join(syncRoot, "doc.txt"), "EDITED version")
 
-	// The edit must not be invisible: size and mtime match the baseline, so a
+	// The edit must not be invisible: size and mtime match the synced state, so a
 	// scan that reused the synced hash would never upload it.
 	report := runScenarioPass(t, eng)
 	assert.Equal(t, 1, report.Uploads, "the in-place edit is uploaded: %+v", report)
@@ -82,7 +82,7 @@ func TestRunOnce_InPlaceEditWithRestoredMtimeConflictsWithRemoteEdit(t *testing.
 	assert.Contains(t, contents, "remote version", "the remote edit arrives")
 }
 
-// The baseline must hold the ctime and identity of what the executor wrote
+// The synced state must hold the ctime and identity of what the executor wrote
 // and uploaded, or the hash fast path never applies and every scan re-reads
 // every file.
 //
@@ -98,7 +98,7 @@ func TestRunOnce_TransfersRecordLocalCtimeAndIdentity(t *testing.T) {
 	require.Equal(t, 1, report.Downloads)
 	require.Equal(t, 1, report.Uploads)
 
-	bl, err := eng.baseline.Load(t.Context())
+	bl, err := eng.store.Load(t.Context())
 	require.NoError(t, err)
 	for _, name := range []string{"down.txt", "up.txt"} {
 		entry, found := bl.GetByPath(name)
@@ -107,9 +107,9 @@ func TestRunOnce_TransfersRecordLocalCtimeAndIdentity(t *testing.T) {
 		require.NoError(t, statErr)
 		ctime, ok := synctree.ChangeTimeFromFileInfo(info)
 		require.True(t, ok)
-		assert.Equal(t, ctime, entry.LocalCtime, "%s baseline ctime", name)
-		assert.True(t, entry.LocalHasIdentity, "%s baseline identity", name)
-		assert.True(t, syncobserve.CanReuseBaselineHash(info, &entry, ctime+2*int64(syncobserve.RacilyCleanWindow)), "%s fast path applies", name)
+		assert.Equal(t, ctime, entry.LocalCtime, "%s synced ctime", name)
+		assert.True(t, entry.LocalHasIdentity, "%s synced identity", name)
+		assert.True(t, syncobserve.CanReuseSyncedHash(info, &entry, ctime+2*int64(syncobserve.RacilyCleanWindow)), "%s fast path applies", name)
 	}
 }
 
@@ -141,11 +141,11 @@ func TestRunOnce_FullRescanWithItemReplacedAtSamePath(t *testing.T) {
 	got, err := localpath.ReadFile(filepath.Join(syncRoot, "doc.txt"))
 	require.NoError(t, err)
 	assert.Equal(t, "new version", string(got))
-	bl, err := eng.baseline.Load(t.Context())
+	bl, err := eng.store.Load(t.Context())
 	require.NoError(t, err)
 	entry, found := bl.GetByPath("doc.txt")
 	require.True(t, found)
 	assert.Equal(t, "item-new", entry.ItemID)
-	assert.Empty(t, syncstoretest.TwinIssuePaths(t, eng.baseline))
+	assert.Empty(t, syncstoretest.TwinIssuePaths(t, eng.store))
 	assert.NotContains(t, logs.String(), "two items", "a replacement is not a name twin")
 }

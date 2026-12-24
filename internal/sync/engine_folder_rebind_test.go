@@ -12,7 +12,7 @@ import (
 )
 
 // A folder deleted and re-created online at the same path is a new item. The
-// baseline must follow it, or every upload into the folder targets the dead
+// synced state must follow it, or every upload into the folder targets the dead
 // item ID forever.
 //
 // Validates: R-2.10.49
@@ -28,11 +28,11 @@ func TestRunOnce_FolderRecreatedOnlineRebindsAndUploadsIntoTheNewItem(t *testing
 	remote.addFolder("photos-2", "root", "Photos")
 	runScenarioPass(t, eng)
 
-	bl, err := eng.baseline.Load(t.Context())
+	bl, err := eng.store.Load(t.Context())
 	require.NoError(t, err)
 	entry, found := bl.GetByPath("Photos")
 	require.True(t, found, "the folder is still synced")
-	assert.Equal(t, "photos-2", entry.ItemID, "the baseline follows the folder's new item")
+	assert.Equal(t, "photos-2", entry.ItemID, "the synced state follows the folder's new item")
 
 	syncfixture.WriteTestFile(t, syncRoot, "Photos/new.txt", "new local file")
 	report := runScenarioPass(t, eng)
@@ -66,7 +66,7 @@ func TestRunOnce_FullRescanWithEveryFolderReboundPlansNoTransfers(t *testing.T) 
 	assert.Zero(t, report.Uploads+report.Downloads+report.LocalDeletes+report.RemoteDeletes+report.FolderCreates,
 		"same content at the same paths moves nothing: %+v", report)
 
-	bl, err := eng.baseline.Load(t.Context())
+	bl, err := eng.store.Load(t.Context())
 	require.NoError(t, err)
 	for p, want := range map[string]string{"Docs": "docs-2", "Docs/Deep": "deep-2", "Docs/Deep/a.txt": "file-2"} {
 		entry, found := bl.GetByPath(p)

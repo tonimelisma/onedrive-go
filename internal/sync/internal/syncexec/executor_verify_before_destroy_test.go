@@ -27,7 +27,7 @@ func TestExecuteRemoteDelete_FolderWithUnobservedChildIsStale(t *testing.T) {
 	}, &deleted)
 	cfg, _ := newTestExecutorConfig(t, items, &syncfixture.ExecutorMockDownloader{}, &syncfixture.ExecutorMockUploader{})
 
-	outcome := NewExecution(cfg, syncfixture.EmptyBaseline()).ExecuteRemoteDelete(t.Context(), syncfixture.RemoteFolderDeleteAction())
+	outcome := NewExecution(cfg, syncfixture.EmptySyncedState()).ExecuteRemoteDelete(t.Context(), syncfixture.RemoteFolderDeleteAction())
 
 	syncfixture.RequireOutcomeFailure(t, &outcome)
 	require.ErrorIs(t, outcome.Error, syncdomain.ErrActionPreconditionChanged)
@@ -44,7 +44,7 @@ func TestExecuteRemoteDelete_FolderWithOnlySyncedUnchangedChildrenRuns(t *testin
 		"folder-x": {{ID: "known", Name: "a.txt", ParentID: "folder-x", QuickXorHash: "hash-a"}},
 	}, &deleted)
 	cfg, _ := newTestExecutorConfig(t, items, &syncfixture.ExecutorMockDownloader{}, &syncfixture.ExecutorMockUploader{})
-	bl := syncfixture.BaselineWith(&syncdomain.BaselineEntry{Path: "X/a.txt", ItemID: "known", ItemType: syncdomain.ItemTypeFile, RemoteHash: "hash-a"})
+	bl := syncfixture.SyncedStateWith(&syncdomain.SyncedEntry{Path: "X/a.txt", ItemID: "known", ItemType: syncdomain.ItemTypeFile, RemoteHash: "hash-a"})
 
 	outcome := NewExecution(cfg, bl).ExecuteRemoteDelete(t.Context(), syncfixture.RemoteFolderDeleteAction())
 
@@ -85,7 +85,7 @@ func TestExecuteRemoteDelete_LocalPathReappearedIsSuperseded(t *testing.T) {
 		Type: syncdomain.ActionRemoteDelete, Path: "a.txt", ItemID: "item-a", DriveID: driveID,
 		Remote: &syncdomain.RemoteState{DriveID: driveID, ItemID: "item-a", ItemType: syncdomain.ItemTypeFile, ETag: "etag-a", Hash: "hash-a"},
 	}
-	outcome := NewExecution(cfg, syncfixture.EmptyBaseline()).ExecuteRemoteDelete(t.Context(), action)
+	outcome := NewExecution(cfg, syncfixture.EmptySyncedState()).ExecuteRemoteDelete(t.Context(), action)
 
 	syncfixture.RequireOutcomeFailure(t, &outcome)
 	require.ErrorIs(t, outcome.Error, syncdomain.ErrActionPreconditionChanged)
@@ -97,7 +97,7 @@ func TestExecuteRemoteDelete_LocalPathReappearedIsSuperseded(t *testing.T) {
 	require.NoError(t, err)
 	identity.Inode++
 	cfg.syncRootIdentity = syncdomain.NewSyncRootIdentity(syncdomain.ResolvedSyncRoot{Expected: &identity}, "")
-	outcome = NewExecution(cfg, syncfixture.EmptyBaseline()).ExecuteRemoteDelete(t.Context(), action)
+	outcome = NewExecution(cfg, syncfixture.EmptySyncedState()).ExecuteRemoteDelete(t.Context(), action)
 	syncfixture.RequireOutcomeFailure(t, &outcome)
 	require.ErrorIs(t, outcome.Error, syncdomain.ErrMountRootUnavailable)
 	assert.Empty(t, deleted)
@@ -115,7 +115,7 @@ func TestDeleteLocalFolder_OnlyIgnoredChildrenConverges(t *testing.T) {
 		Type: syncdomain.ActionLocalDelete, Path: "X", ItemID: "folder-x", DriveID: driveid.New(synctest.TestDriveID),
 		Local: &syncdomain.LocalState{ItemType: syncdomain.ItemTypeFolder},
 	}
-	outcome := NewExecution(cfg, syncfixture.EmptyBaseline()).ExecuteLocalDelete(t.Context(), action)
+	outcome := NewExecution(cfg, syncfixture.EmptySyncedState()).ExecuteLocalDelete(t.Context(), action)
 
 	syncfixture.RequireOutcomeSuccess(t, &outcome)
 	assert.FileExists(t, filepath.Join(syncRoot, "X", ".env"), "ignored content is never deleted")
@@ -134,9 +134,9 @@ func TestHandleDelete_PathThatStillExistsEmitsNoDelete(t *testing.T) {
 	require.NoError(t, os.WriteFile(filepath.Join(syncRoot, "file.txt"), []byte("still here\n"), 0o600))
 	batches := make(chan syncobserve.LocalObservation, 10)
 	obs := syncobserve.NewLocalObserver(&syncobserve.LocalObserverInputs{
-		Baseline: syncfixture.EmptyBaseline(),
-		Logger:   synctest.TestLogger(t),
-		Batches:  batches,
+		Synced:  syncfixture.EmptySyncedState(),
+		Logger:  synctest.TestLogger(t),
+		Batches: batches,
 	})
 
 	obs.HandleDelete(t.Context(), syncfixture.NewRecordingFsWatcher(), syncfixture.MustOpenSyncTree(t, syncRoot),
@@ -149,7 +149,7 @@ func TestHandleDelete_PathThatStillExistsEmitsNoDelete(t *testing.T) {
 func TestExecuteRemoteDelete_FolderChildChangedOnlyInETagOrSizeIsStale(t *testing.T) {
 	t.Parallel()
 
-	known := &syncdomain.BaselineEntry{
+	known := &syncdomain.SyncedEntry{
 		Path: "X/a.txt", ItemID: "known", ItemType: syncdomain.ItemTypeFile, RemoteHash: "hash-a",
 		ETag: "etag-synced", RemoteSize: 10, RemoteSizeKnown: true,
 	}
@@ -165,7 +165,7 @@ func TestExecuteRemoteDelete_FolderChildChangedOnlyInETagOrSizeIsStale(t *testin
 			items := syncfixture.FolderDeleteItems(t, map[string][]graph.Item{"folder-x": {child}}, &deleted)
 			cfg, _ := newTestExecutorConfig(t, items, &syncfixture.ExecutorMockDownloader{}, &syncfixture.ExecutorMockUploader{})
 
-			outcome := NewExecution(cfg, syncfixture.BaselineWith(known)).ExecuteRemoteDelete(t.Context(), syncfixture.RemoteFolderDeleteAction())
+			outcome := NewExecution(cfg, syncfixture.SyncedStateWith(known)).ExecuteRemoteDelete(t.Context(), syncfixture.RemoteFolderDeleteAction())
 
 			syncfixture.RequireOutcomeFailure(t, &outcome)
 			require.ErrorIs(t, outcome.Error, syncdomain.ErrActionPreconditionChanged)
@@ -232,7 +232,7 @@ func TestExecuteRemoteDelete_LocalAbsenceHoldsBelowAFileAndAcrossATypeChange(t *
 				Remote: &syncdomain.RemoteState{DriveID: driveID, ItemID: "item-a", ItemType: syncdomain.ItemTypeFile, ETag: "etag-a", Hash: "hash-a"},
 			}
 
-			outcome := NewExecution(cfg, syncfixture.EmptyBaseline()).ExecuteRemoteDelete(t.Context(), action)
+			outcome := NewExecution(cfg, syncfixture.EmptySyncedState()).ExecuteRemoteDelete(t.Context(), action)
 
 			syncfixture.RequireOutcomeSuccess(t, &outcome)
 			assert.Equal(t, []string{"item-a"}, deleted)
@@ -278,7 +278,7 @@ func TestExecuteRemoteDelete_AFileReplacedHereRunsOnlyWhileThePlannedItemHoldsTh
 	require.NoError(t, os.Remove(filepath.Join(syncRoot, "a.txt")))
 	syncfixture.WriteExecTestFile(t, syncRoot, "other.txt", "keeps the inode in use\n")
 	syncfixture.WriteExecTestFile(t, syncRoot, "a.txt", "back again\n")
-	outcome := NewExecution(cfg, syncfixture.EmptyBaseline()).ExecuteRemoteDelete(t.Context(), action)
+	outcome := NewExecution(cfg, syncfixture.EmptySyncedState()).ExecuteRemoteDelete(t.Context(), action)
 	syncfixture.RequireOutcomeFailure(t, &outcome)
 	require.ErrorIs(t, outcome.Error, syncdomain.ErrActionPreconditionChanged)
 	assert.Empty(t, deleted, "an entry that is not the planned item is the file coming back")
@@ -286,7 +286,7 @@ func TestExecuteRemoteDelete_AFileReplacedHereRunsOnlyWhileThePlannedItemHoldsTh
 	again, err := tree.IdentityNoFollow("a.txt")
 	require.NoError(t, err)
 	action.ReplacedBy.LocalDevice, action.ReplacedBy.LocalInode, action.ReplacedBy.LocalBirthTime = again.Device, again.Inode, again.BirthTime
-	outcome = NewExecution(cfg, syncfixture.EmptyBaseline()).ExecuteRemoteDelete(t.Context(), action)
+	outcome = NewExecution(cfg, syncfixture.EmptySyncedState()).ExecuteRemoteDelete(t.Context(), action)
 	syncfixture.RequireOutcomeSuccess(t, &outcome)
 	assert.Equal(t, []string{"item-a"}, deleted, "the planned item holds the path, so the replaced file goes")
 }

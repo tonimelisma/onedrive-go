@@ -153,8 +153,8 @@ func TestFullScan_NewFiles(t *testing.T) {
 	syncfixture.WriteTestFile(t, dir, "data.csv", "a,b,c")
 
 	obs := NewLocalObserver(&LocalObserverInputs{
-		Baseline: syncfixture.EmptyBaseline(),
-		Logger:   synctest.TestLogger(t),
+		Synced: syncfixture.EmptySyncedState(),
+		Logger: synctest.TestLogger(t),
 	})
 	result, err := obs.FullScan(t.Context(), syncfixture.MustOpenSyncTree(t, dir))
 	require.NoError(t, err, "FullScan")
@@ -179,8 +179,8 @@ func TestFullScan_NewFolder(t *testing.T) {
 	require.NoError(t, os.Mkdir(filepath.Join(dir, "photos"), 0o700), "Mkdir")
 
 	obs := NewLocalObserver(&LocalObserverInputs{
-		Baseline: syncfixture.EmptyBaseline(),
-		Logger:   synctest.TestLogger(t),
+		Synced: syncfixture.EmptySyncedState(),
+		Logger: synctest.TestLogger(t),
 	})
 	result, err := obs.FullScan(t.Context(), syncfixture.MustOpenSyncTree(t, dir))
 	require.NoError(t, err, "FullScan")
@@ -202,12 +202,12 @@ func TestFullScan_ModifiedFile(t *testing.T) {
 	dir := t.TempDir()
 	syncfixture.WriteTestFile(t, dir, "doc.txt", "updated content")
 
-	baseline := syncfixture.BaselineWith(&syncdomain.BaselineEntry{
+	synced := syncfixture.SyncedStateWith(&syncdomain.SyncedEntry{
 		Path: "doc.txt", DriveID: driveid.New("d"), ItemID: "i1",
 		ItemType: syncdomain.ItemTypeFile, LocalHash: hashContent(t, "original content"),
 	})
 
-	obs := NewLocalObserver(&LocalObserverInputs{Baseline: baseline, Logger: synctest.TestLogger(t)})
+	obs := NewLocalObserver(&LocalObserverInputs{Synced: synced, Logger: synctest.TestLogger(t)})
 	result, err := obs.FullScan(t.Context(), syncfixture.MustOpenSyncTree(t, dir))
 	require.NoError(t, err, "FullScan")
 
@@ -228,22 +228,22 @@ func TestFullScan_DeletedSyncedFileHasNoRow(t *testing.T) {
 
 	dir := t.TempDir()
 	syncfixture.WriteTestFile(t, dir, "kept.txt", "kept")
-	// gone.txt is in the baseline but NOT on disk.
+	// gone.txt is in the synced state but NOT on disk.
 
-	baseline := syncfixture.BaselineWith(
-		&syncdomain.BaselineEntry{
+	synced := syncfixture.SyncedStateWith(
+		&syncdomain.SyncedEntry{
 			Path: "gone.txt", DriveID: driveid.New("d"), ItemID: "i1",
 			ItemType: syncdomain.ItemTypeFile, LocalHash: "some-hash",
 			LocalSize: 42, LocalSizeKnown: true,
 			LocalMtime: 1234567890,
 		},
-		&syncdomain.BaselineEntry{
+		&syncdomain.SyncedEntry{
 			Path: "kept.txt", DriveID: driveid.New("d"), ItemID: "i2",
 			ItemType: syncdomain.ItemTypeFile, LocalHash: hashContent(t, "kept"),
 		},
 	)
 
-	obs := NewLocalObserver(&LocalObserverInputs{Baseline: baseline, Logger: synctest.TestLogger(t)})
+	obs := NewLocalObserver(&LocalObserverInputs{Synced: synced, Logger: synctest.TestLogger(t)})
 	result, err := obs.FullScan(t.Context(), syncfixture.MustOpenSyncTree(t, dir))
 	require.NoError(t, err, "FullScan")
 
@@ -258,12 +258,12 @@ func TestFullScan_DeletedFolder(t *testing.T) {
 
 	dir := t.TempDir()
 
-	baseline := syncfixture.BaselineWith(&syncdomain.BaselineEntry{
+	synced := syncfixture.SyncedStateWith(&syncdomain.SyncedEntry{
 		Path: "old-folder", DriveID: driveid.New("d"), ItemID: "f1",
 		ItemType: syncdomain.ItemTypeFolder,
 	})
 
-	obs := NewLocalObserver(&LocalObserverInputs{Baseline: baseline, Logger: synctest.TestLogger(t)})
+	obs := NewLocalObserver(&LocalObserverInputs{Synced: synced, Logger: synctest.TestLogger(t)})
 	result, err := obs.FullScan(t.Context(), syncfixture.MustOpenSyncTree(t, dir))
 	require.NoError(t, err, "FullScan")
 
@@ -279,14 +279,14 @@ func TestFullScan_MtimeChangeNoContentChange(t *testing.T) {
 	content := "unchanged"
 	syncfixture.WriteTestFile(t, dir, "stable.txt", content)
 
-	// Baseline has a different mtime but the same hash.
-	baseline := syncfixture.BaselineWith(&syncdomain.BaselineEntry{
+	// Synced state has a different mtime but the same hash.
+	synced := syncfixture.SyncedStateWith(&syncdomain.SyncedEntry{
 		Path: "stable.txt", DriveID: driveid.New("d"), ItemID: "i1",
 		ItemType: syncdomain.ItemTypeFile, LocalHash: hashContent(t, content),
 		LocalMtime: 999, // intentionally different from actual file mtime
 	})
 
-	obs := NewLocalObserver(&LocalObserverInputs{Baseline: baseline, Logger: synctest.TestLogger(t)})
+	obs := NewLocalObserver(&LocalObserverInputs{Synced: synced, Logger: synctest.TestLogger(t)})
 	result, err := obs.FullScan(t.Context(), syncfixture.MustOpenSyncTree(t, dir))
 	require.NoError(t, err, "FullScan")
 
@@ -304,7 +304,7 @@ func TestFullScan_SubsecondMtimeDifferenceForcesRehash(t *testing.T) {
 	fileTime := time.Now().Add(-time.Hour).UTC().Truncate(time.Second).Add(200 * time.Millisecond)
 	require.NoError(t, os.Chtimes(filepath.Join(dir, "stable.txt"), fileTime, fileTime), "Chtimes")
 
-	entry := baselineEntryFromFile(t, dir, "stable.txt", hashContent(t, content))
+	entry := syncedEntryFromFile(t, dir, "stable.txt", hashContent(t, content))
 	// Same whole second, different nanoseconds: local mtimes are local
 	// observations, so they compare at full precision (R-6.7.15 truncates
 	// only against OneDrive's whole-second values).
@@ -312,8 +312,8 @@ func TestFullScan_SubsecondMtimeDifferenceForcesRehash(t *testing.T) {
 
 	var hashCalls atomic.Int32
 	obs := NewLocalObserver(&LocalObserverInputs{
-		Baseline: syncfixture.BaselineWith(entry),
-		Logger:   synctest.TestLogger(t),
+		Synced: syncfixture.SyncedStateWith(entry),
+		Logger: synctest.TestLogger(t),
 	})
 	obs.hooks.HashFile = func(ctx context.Context, path string) (string, error) {
 		hashCalls.Add(1)
@@ -324,7 +324,7 @@ func TestFullScan_SubsecondMtimeDifferenceForcesRehash(t *testing.T) {
 	require.NoError(t, err, "FullScan")
 
 	assert.Equal(t, int32(1), hashCalls.Load(), "a sub-second mtime difference must re-read the file")
-	assert.Empty(t, result.Changed, "re-read content equal to the baseline is not a change")
+	assert.Empty(t, result.Changed, "re-read content equal to the synced state is not a change")
 }
 
 // Validates: R-2.2.4
@@ -339,7 +339,7 @@ func TestFullScan_ContentChangedWithRestoredMtimeIsDetected(t *testing.T) {
 	fileTime := time.Now().Add(-time.Hour)
 	fsPath := filepath.Join(dir, "doc.txt")
 	require.NoError(t, os.Chtimes(fsPath, fileTime, fileTime))
-	entry := baselineEntryFromFile(t, dir, "doc.txt", hashContent(t, original))
+	entry := syncedEntryFromFile(t, dir, "doc.txt", hashContent(t, original))
 
 	// `cp -p`, `touch -r` and `rsync -t --inplace` rewrite the bytes in place
 	// and then restore the old mtime exactly. Only ctime records the write.
@@ -351,8 +351,8 @@ func TestFullScan_ContentChangedWithRestoredMtimeIsDetected(t *testing.T) {
 	require.Equal(t, entry.LocalSize, info.Size(), "same size")
 
 	obs := NewLocalObserver(&LocalObserverInputs{
-		Baseline: syncfixture.BaselineWith(entry),
-		Logger:   synctest.TestLogger(t),
+		Synced: syncfixture.SyncedStateWith(entry),
+		Logger: synctest.TestLogger(t),
 	})
 	result, err := obs.FullScan(t.Context(), syncfixture.MustOpenSyncTree(t, dir))
 	require.NoError(t, err, "FullScan")
@@ -374,11 +374,11 @@ func TestFullScan_IdentityChangeForcesRehash(t *testing.T) {
 	fileTime := time.Now().Add(-time.Hour)
 	fsPath := filepath.Join(dir, "doc.txt")
 	require.NoError(t, os.Chtimes(fsPath, fileTime, fileTime))
-	entry := baselineEntryFromFile(t, dir, "doc.txt", hashContent(t, original))
+	entry := syncedEntryFromFile(t, dir, "doc.txt", hashContent(t, original))
 
 	// A different file with the same size and mtime is renamed over the
-	// synced one. Its inode differs, so the baseline hash says nothing about
-	// it. The baseline ctime is copied from the new file, so only the
+	// synced one. Its inode differs, so the synced hash says nothing about
+	// it. The synced ctime is copied from the new file, so only the
 	// identity rule can force the re-read.
 	syncfixture.WriteTestFile(t, dir, "incoming.tmp", replaced)
 	incoming := filepath.Join(dir, "incoming.tmp")
@@ -394,8 +394,8 @@ func TestFullScan_IdentityChangeForcesRehash(t *testing.T) {
 	require.NotEqual(t, entry.LocalInode, identity.Inode, "the replacement is a new inode")
 
 	obs := NewLocalObserver(&LocalObserverInputs{
-		Baseline: syncfixture.BaselineWith(entry),
-		Logger:   synctest.TestLogger(t),
+		Synced: syncfixture.SyncedStateWith(entry),
+		Logger: synctest.TestLogger(t),
 	})
 	result, err := obs.FullScan(t.Context(), syncfixture.MustOpenSyncTree(t, dir))
 	require.NoError(t, err, "FullScan")
@@ -414,11 +414,11 @@ func TestFullScan_UnchangedFileWithMatchingIdentityAndCtimeSkipsHash(t *testing.
 	syncfixture.WriteTestFile(t, dir, "keep.txt", content)
 	fileTime := time.Now().Add(-time.Hour)
 	require.NoError(t, os.Chtimes(filepath.Join(dir, "keep.txt"), fileTime, fileTime))
-	entry := baselineEntryFromFile(t, dir, "keep.txt", hashContent(t, content))
+	entry := syncedEntryFromFile(t, dir, "keep.txt", hashContent(t, content))
 
 	obs := NewLocalObserver(&LocalObserverInputs{
-		Baseline: syncfixture.BaselineWith(entry),
-		Logger:   synctest.TestLogger(t),
+		Synced: syncfixture.SyncedStateWith(entry),
+		Logger: synctest.TestLogger(t),
 	})
 	// ctime cannot be set into the past, so the scan clock moves past the
 	// racily-clean window instead.
@@ -435,9 +435,9 @@ func TestFullScan_UnchangedFileWithMatchingIdentityAndCtimeSkipsHash(t *testing.
 	assert.Equal(t, entry.LocalCtime, result.Rows[0].Ctime, "the snapshot row carries ctime")
 }
 
-// baselineEntryFromFile builds a synced baseline entry from the file's
+// syncedEntryFromFile builds a synced entry from the file's
 // current metadata, as a download or upload outcome records it.
-func baselineEntryFromFile(t *testing.T, dir, rel, hash string) *syncdomain.BaselineEntry {
+func syncedEntryFromFile(t *testing.T, dir, rel, hash string) *syncdomain.SyncedEntry {
 	t.Helper()
 
 	info, err := os.Lstat(filepath.Join(dir, rel))
@@ -447,7 +447,7 @@ func baselineEntryFromFile(t *testing.T, dir, rel, hash string) *syncdomain.Base
 	ctime, ok := synctree.ChangeTimeFromFileInfo(info)
 	require.True(t, ok)
 
-	return &syncdomain.BaselineEntry{
+	return &syncdomain.SyncedEntry{
 		Path: rel, DriveID: driveid.New("d"), ItemID: "id-" + rel,
 		ItemType: syncdomain.ItemTypeFile, LocalHash: hash,
 		LocalSize: info.Size(), LocalSizeKnown: true,
@@ -467,15 +467,15 @@ func TestFullScan_RacilyCleanForcesHash(t *testing.T) {
 	// The file was just created, so its mtime is within 1 second of the scan's
 	// start: the racily-clean guard forces a hash check and finds the change.
 	actualContent := "actual_xx"
-	baselineContent := "baseline_"
+	syncedContent := "baseline_"
 	syncfixture.WriteTestFile(t, dir, "racy.txt", actualContent)
 
 	// Every fact the fast path checks agrees, so only the window forces the
 	// hash; just the recorded hash is of other content.
-	entry := baselineEntryFromFile(t, dir, "racy.txt", hashContent(t, baselineContent))
-	baseline := syncfixture.BaselineWith(entry)
+	entry := syncedEntryFromFile(t, dir, "racy.txt", hashContent(t, syncedContent))
+	synced := syncfixture.SyncedStateWith(entry)
 
-	obs := NewLocalObserver(&LocalObserverInputs{Baseline: baseline, Logger: synctest.TestLogger(t)})
+	obs := NewLocalObserver(&LocalObserverInputs{Synced: synced, Logger: synctest.TestLogger(t)})
 	result, err := obs.FullScan(t.Context(), syncfixture.MustOpenSyncTree(t, dir))
 	require.NoError(t, err, "FullScan")
 
@@ -495,9 +495,9 @@ func TestFullScan_RacilyCleanUnchangedFileStillProducesSnapshotRow(t *testing.T)
 	syncfixture.WriteTestFile(t, dir, "stable.txt", content)
 
 	hash := hashContent(t, content)
-	baseline := syncfixture.BaselineWith(baselineEntryFromFile(t, dir, "stable.txt", hash))
+	synced := syncfixture.SyncedStateWith(syncedEntryFromFile(t, dir, "stable.txt", hash))
 
-	obs := NewLocalObserver(&LocalObserverInputs{Baseline: baseline, Logger: synctest.TestLogger(t)})
+	obs := NewLocalObserver(&LocalObserverInputs{Synced: synced, Logger: synctest.TestLogger(t)})
 	result, err := obs.FullScan(t.Context(), syncfixture.MustOpenSyncTree(t, dir))
 	require.NoError(t, err, "FullScan")
 
@@ -522,15 +522,15 @@ func TestFullScan_SizeChangeForcesHash(t *testing.T) {
 	info, err := os.Stat(filepath.Join(dir, "grown.txt"))
 	require.NoError(t, err, "Stat")
 
-	// Baseline has same mtime but different size — should force hash.
-	baseline := syncfixture.BaselineWith(&syncdomain.BaselineEntry{
+	// Synced state has same mtime but different size — should force hash.
+	synced := syncfixture.SyncedStateWith(&syncdomain.SyncedEntry{
 		Path: "grown.txt", DriveID: driveid.New("d"), ItemID: "i1",
 		ItemType: syncdomain.ItemTypeFile, LocalHash: hashContent(t, "short"),
 		LocalSize: 5, LocalSizeKnown: true,
 		LocalMtime: info.ModTime().UnixNano(),
 	})
 
-	obs := NewLocalObserver(&LocalObserverInputs{Baseline: baseline, Logger: synctest.TestLogger(t)})
+	obs := NewLocalObserver(&LocalObserverInputs{Synced: synced, Logger: synctest.TestLogger(t)})
 	result, err := obs.FullScan(t.Context(), syncfixture.MustOpenSyncTree(t, dir))
 	require.NoError(t, err, "FullScan")
 
@@ -553,8 +553,8 @@ func TestFullScan_NosyncMarkerIsAnOrdinaryItem(t *testing.T) {
 		create(dir)
 
 		obs := NewLocalObserver(&LocalObserverInputs{
-			Baseline: syncfixture.EmptyBaseline(),
-			Logger:   synctest.TestLogger(t),
+			Synced: syncfixture.EmptySyncedState(),
+			Logger: synctest.TestLogger(t),
 		})
 		result, err := obs.FullScan(t.Context(), syncfixture.MustOpenSyncTree(t, dir))
 
@@ -570,8 +570,8 @@ func TestFullScan_EmptyDir(t *testing.T) {
 	dir := t.TempDir()
 
 	obs := NewLocalObserver(&LocalObserverInputs{
-		Baseline: syncfixture.EmptyBaseline(),
-		Logger:   synctest.TestLogger(t),
+		Synced: syncfixture.EmptySyncedState(),
+		Logger: synctest.TestLogger(t),
 	})
 	result, err := obs.FullScan(t.Context(), syncfixture.MustOpenSyncTree(t, dir))
 	require.NoError(t, err, "FullScan")
@@ -589,8 +589,8 @@ func TestFullScan_SymlinkSkippedByDefault(t *testing.T) {
 	require.NoError(t, os.Symlink(filepath.Join(dir, "real.txt"), filepath.Join(dir, "link.txt")), "Symlink")
 
 	obs := NewLocalObserver(&LocalObserverInputs{
-		Baseline: syncfixture.EmptyBaseline(),
-		Logger:   synctest.TestLogger(t),
+		Synced: syncfixture.EmptySyncedState(),
+		Logger: synctest.TestLogger(t),
 	})
 	result, err := obs.FullScan(t.Context(), syncfixture.MustOpenSyncTree(t, dir))
 	require.NoError(t, err, "FullScan")
@@ -610,7 +610,7 @@ func TestFullScan_FollowSymlinksOptIn(t *testing.T) {
 	require.NoError(t, os.Symlink(filepath.Join(dir, "real.txt"), filepath.Join(dir, "link.txt")), "Symlink")
 
 	obs := NewLocalObserver(&LocalObserverInputs{
-		Baseline:      syncfixture.EmptyBaseline(),
+		Synced:        syncfixture.EmptySyncedState(),
 		Logger:        synctest.TestLogger(t),
 		ContentFilter: syncdomain.ContentFilterConfig{FollowSymlinks: true},
 	})
@@ -636,7 +636,7 @@ func TestFullScan_FollowSymlinkDirectoryOptIn(t *testing.T) {
 	require.NoError(t, os.Symlink(filepath.Join(dir, "real"), filepath.Join(dir, "alias")), "Symlink")
 
 	obs := NewLocalObserver(&LocalObserverInputs{
-		Baseline:      syncfixture.EmptyBaseline(),
+		Synced:        syncfixture.EmptySyncedState(),
 		Logger:        synctest.TestLogger(t),
 		ContentFilter: syncdomain.ContentFilterConfig{FollowSymlinks: true},
 	})
@@ -662,7 +662,7 @@ func TestFullScan_SymlinkDirectoryCycleStopsAtAliasBoundary(t *testing.T) {
 	defer cancel()
 
 	obs := NewLocalObserver(&LocalObserverInputs{
-		Baseline:      syncfixture.EmptyBaseline(),
+		Synced:        syncfixture.EmptySyncedState(),
 		Logger:        synctest.TestLogger(t),
 		ContentFilter: syncdomain.ContentFilterConfig{FollowSymlinks: true},
 	})
@@ -689,7 +689,7 @@ func TestFullScan_FollowedSymlinkUnreadableTargetRecordsReadBoundary(t *testing.
 	t.Cleanup(func() { syncfixture.SetTestDirPermissions(t, filepath.Join(dir, "real"), 0o700) })
 
 	obs := NewLocalObserver(&LocalObserverInputs{
-		Baseline:      syncfixture.EmptyBaseline(),
+		Synced:        syncfixture.EmptySyncedState(),
 		Logger:        synctest.TestLogger(t),
 		ContentFilter: syncdomain.ContentFilterConfig{FollowSymlinks: true},
 	})
@@ -710,12 +710,12 @@ func TestFullScan_FollowedSymlinkMissingTargetRecordsReadBoundary(t *testing.T) 
 	// The target is gone, as when the disk a symlink points at is unmounted.
 	require.NoError(t, os.Symlink(filepath.Join(dir, "unmounted-disk"), filepath.Join(dir, "alias")), "Symlink")
 
-	baseline := syncfixture.BaselineWith(
-		&syncdomain.BaselineEntry{Path: "alias", ItemType: syncdomain.ItemTypeFolder},
-		&syncdomain.BaselineEntry{Path: "alias/photo.jpg", ItemType: syncdomain.ItemTypeFile},
+	synced := syncfixture.SyncedStateWith(
+		&syncdomain.SyncedEntry{Path: "alias", ItemType: syncdomain.ItemTypeFolder},
+		&syncdomain.SyncedEntry{Path: "alias/photo.jpg", ItemType: syncdomain.ItemTypeFile},
 	)
 	obs := NewLocalObserver(&LocalObserverInputs{
-		Baseline:      baseline,
+		Synced:        synced,
 		Logger:        synctest.TestLogger(t),
 		ContentFilter: syncdomain.ContentFilterConfig{FollowSymlinks: true},
 	})
@@ -762,8 +762,8 @@ func TestFullScan_InvalidName(t *testing.T) {
 	syncfixture.WriteTestFile(t, dir, "valid.txt", "ok")
 
 	obs := NewLocalObserver(&LocalObserverInputs{
-		Baseline: syncfixture.EmptyBaseline(),
-		Logger:   synctest.TestLogger(t),
+		Synced: syncfixture.EmptySyncedState(),
+		Logger: synctest.TestLogger(t),
 	})
 	result, err := obs.FullScan(t.Context(), syncfixture.MustOpenSyncTree(t, dir))
 	require.NoError(t, err, "FullScan")
@@ -797,7 +797,7 @@ func TestFullScan_SharePointRootFormsProducesSkippedItem(t *testing.T) {
 	syncfixture.WriteTestFile(t, dir, "valid.txt", "ok")
 
 	obs := NewLocalObserver(&LocalObserverInputs{
-		Baseline:         syncfixture.EmptyBaseline(),
+		Synced:           syncfixture.EmptySyncedState(),
 		Logger:           synctest.TestLogger(t),
 		ObservationRules: syncdomain.LocalObservationRules{RejectSharePointRootForms: true},
 	})
@@ -826,7 +826,7 @@ func TestFullScan_JunkIgnoredWhenConfigured(t *testing.T) {
 	syncfixture.WriteTestFile(t, dir, "legit.txt", "keep me")
 
 	obs := NewLocalObserver(&LocalObserverInputs{
-		Baseline:      syncfixture.EmptyBaseline(),
+		Synced:        syncfixture.EmptySyncedState(),
 		Logger:        synctest.TestLogger(t),
 		ContentFilter: syncdomain.ContentFilterConfig{IgnoreJunkFiles: true},
 	})
@@ -852,7 +852,7 @@ func TestFullScan_IncludedDirsPruneOutOfScopeSubtreesAndIssues(t *testing.T) {
 	syncfixture.WriteTestFile(t, dir, "Archive/CON", "out of include")
 
 	obs := NewLocalObserver(&LocalObserverInputs{
-		Baseline:      syncfixture.EmptyBaseline(),
+		Synced:        syncfixture.EmptySyncedState(),
 		Logger:        synctest.TestLogger(t),
 		ContentFilter: syncdomain.ContentFilterConfig{IncludedDirs: []string{"Projects/App"}},
 	})
@@ -886,8 +886,8 @@ func TestFullScan_ContextCanceled(t *testing.T) {
 	cancel()
 
 	obs := NewLocalObserver(&LocalObserverInputs{
-		Baseline: syncfixture.EmptyBaseline(),
-		Logger:   synctest.TestLogger(t),
+		Synced: syncfixture.EmptySyncedState(),
+		Logger: synctest.TestLogger(t),
 	})
 	_, err := obs.FullScan(ctx, syncfixture.MustOpenSyncTree(t, dir))
 
@@ -908,8 +908,8 @@ func TestFullScan_NFCNormalization(t *testing.T) {
 	syncfixture.WriteTestFile(t, dir, nfdName, "resume content")
 
 	obs := NewLocalObserver(&LocalObserverInputs{
-		Baseline: syncfixture.EmptyBaseline(),
-		Logger:   synctest.TestLogger(t),
+		Synced: syncfixture.EmptySyncedState(),
+		Logger: synctest.TestLogger(t),
 	})
 	result, err := obs.FullScan(t.Context(), syncfixture.MustOpenSyncTree(t, dir))
 	require.NoError(t, err, "FullScan")
@@ -929,8 +929,8 @@ func TestFullScan_NestedDirs(t *testing.T) {
 	syncfixture.WriteTestFile(t, dir, "top.txt", "top content")
 
 	obs := NewLocalObserver(&LocalObserverInputs{
-		Baseline: syncfixture.EmptyBaseline(),
-		Logger:   synctest.TestLogger(t),
+		Synced: syncfixture.EmptySyncedState(),
+		Logger: synctest.TestLogger(t),
 	})
 	result, err := obs.FullScan(t.Context(), syncfixture.MustOpenSyncTree(t, dir))
 	require.NoError(t, err, "FullScan")
@@ -959,8 +959,8 @@ func TestFullScan_EmptyFile(t *testing.T) {
 	syncfixture.WriteTestFile(t, dir, "empty.txt", "")
 
 	obs := NewLocalObserver(&LocalObserverInputs{
-		Baseline: syncfixture.EmptyBaseline(),
-		Logger:   synctest.TestLogger(t),
+		Synced: syncfixture.EmptySyncedState(),
+		Logger: synctest.TestLogger(t),
 	})
 	result, err := obs.FullScan(t.Context(), syncfixture.MustOpenSyncTree(t, dir))
 	require.NoError(t, err, "FullScan")
@@ -981,33 +981,33 @@ func TestFullScan_MixedChanges(t *testing.T) {
 
 	dir := t.TempDir()
 
-	// New file (not in baseline).
+	// New file (not in the synced state).
 	syncfixture.WriteTestFile(t, dir, "new.txt", "new content")
 
-	// Modified file (baseline has old hash).
+	// Modified file (the synced state has old hash).
 	syncfixture.WriteTestFile(t, dir, "modified.txt", "updated content")
 
-	// Unchanged file (baseline has matching hash).
+	// Unchanged file (the synced state has matching hash).
 	syncfixture.WriteTestFile(t, dir, "unchanged.txt", "same content")
 
-	// Deleted file: in baseline but NOT on disk (don't create).
+	// Deleted file: in the synced state but NOT on disk (don't create).
 
-	baseline := syncfixture.BaselineWith(
-		&syncdomain.BaselineEntry{
+	synced := syncfixture.SyncedStateWith(
+		&syncdomain.SyncedEntry{
 			Path: "modified.txt", DriveID: driveid.New("d"), ItemID: "i1",
 			ItemType: syncdomain.ItemTypeFile, LocalHash: hashContent(t, "original content"),
 		},
-		&syncdomain.BaselineEntry{
+		&syncdomain.SyncedEntry{
 			Path: "unchanged.txt", DriveID: driveid.New("d"), ItemID: "i2",
 			ItemType: syncdomain.ItemTypeFile, LocalHash: hashContent(t, "same content"),
 		},
-		&syncdomain.BaselineEntry{
+		&syncdomain.SyncedEntry{
 			Path: "deleted.txt", DriveID: driveid.New("d"), ItemID: "i3",
 			ItemType: syncdomain.ItemTypeFile, LocalHash: "some-hash",
 		},
 	)
 
-	obs := NewLocalObserver(&LocalObserverInputs{Baseline: baseline, Logger: synctest.TestLogger(t)})
+	obs := NewLocalObserver(&LocalObserverInputs{Synced: synced, Logger: synctest.TestLogger(t)})
 	result, err := obs.FullScan(t.Context(), syncfixture.MustOpenSyncTree(t, dir))
 	require.NoError(t, err, "FullScan")
 
@@ -1158,7 +1158,7 @@ func TestFullScan_ExcludedDirSkipsSubtree(t *testing.T) {
 	syncfixture.WriteTestFile(t, dir, "visible.txt", "shown")
 
 	obs := NewLocalObserver(&LocalObserverInputs{
-		Baseline:      syncfixture.EmptyBaseline(),
+		Synced:        syncfixture.EmptySyncedState(),
 		Logger:        synctest.TestLogger(t),
 		ContentFilter: syncdomain.ContentFilterConfig{IgnoreJunkFiles: true},
 	})
@@ -1203,8 +1203,8 @@ func TestFullScan_InvalidNameDirSkipsSubtree(t *testing.T) {
 	syncfixture.WriteTestFile(t, dir, "good.txt", "good")
 
 	obs := NewLocalObserver(&LocalObserverInputs{
-		Baseline: syncfixture.EmptyBaseline(),
-		Logger:   synctest.TestLogger(t),
+		Synced: syncfixture.EmptySyncedState(),
+		Logger: synctest.TestLogger(t),
 	})
 	result, err := obs.FullScan(t.Context(), syncfixture.MustOpenSyncTree(t, dir))
 	require.NoError(t, err, "FullScan")
@@ -1237,8 +1237,8 @@ func TestFullScan_PermissionDenied(t *testing.T) {
 	t.Cleanup(func() { syncfixture.SetTestDirPermissions(t, unreadableDir, 0o700) })
 
 	obs := NewLocalObserver(&LocalObserverInputs{
-		Baseline: syncfixture.EmptyBaseline(),
-		Logger:   synctest.TestLogger(t),
+		Synced: syncfixture.EmptySyncedState(),
+		Logger: synctest.TestLogger(t),
 	})
 	result, err := obs.FullScan(t.Context(), syncfixture.MustOpenSyncTree(t, syncRoot))
 	require.NoError(t, err)
@@ -1297,8 +1297,8 @@ func TestFullScan_HashFailureStillEmitsCreate(t *testing.T) {
 	})
 
 	obs := NewLocalObserver(&LocalObserverInputs{
-		Baseline: syncfixture.EmptyBaseline(),
-		Logger:   synctest.TestLogger(t),
+		Synced: syncfixture.EmptySyncedState(),
+		Logger: synctest.TestLogger(t),
 	})
 	result, err := obs.FullScan(t.Context(), syncfixture.MustOpenSyncTree(t, dir))
 	require.NoError(t, err)
@@ -1326,8 +1326,8 @@ func TestFullScan_HashFailureModifyStillEmitsEvent(t *testing.T) {
 	dir := t.TempDir()
 	path := syncfixture.WriteTestFile(t, dir, "unreadable.txt", "modified content")
 
-	// Baseline has a different hash so the slow path (hash check) kicks in.
-	baseline := syncfixture.BaselineWith(&syncdomain.BaselineEntry{
+	// Synced state has a different hash so the slow path (hash check) kicks in.
+	synced := syncfixture.SyncedStateWith(&syncdomain.SyncedEntry{
 		Path: "unreadable.txt", DriveID: driveid.New("d"), ItemID: "i1",
 		ItemType: syncdomain.ItemTypeFile, LocalHash: hashContent(t, "original content"),
 	})
@@ -1336,7 +1336,7 @@ func TestFullScan_HashFailureModifyStillEmitsEvent(t *testing.T) {
 	require.NoError(t, os.Chmod(path, 0o000))
 	t.Cleanup(func() { assert.NoError(t, os.Chmod(path, 0o600)) })
 
-	obs := NewLocalObserver(&LocalObserverInputs{Baseline: baseline, Logger: synctest.TestLogger(t)})
+	obs := NewLocalObserver(&LocalObserverInputs{Synced: synced, Logger: synctest.TestLogger(t)})
 	result, err := obs.FullScan(t.Context(), syncfixture.MustOpenSyncTree(t, dir))
 	require.NoError(t, err)
 
@@ -1426,8 +1426,8 @@ func TestFullScan_PathTooLong(t *testing.T) {
 	syncfixture.WriteTestFile(t, dir, "normal.txt", "ok")
 
 	obs := NewLocalObserver(&LocalObserverInputs{
-		Baseline: syncfixture.EmptyBaseline(),
-		Logger:   synctest.TestLogger(t),
+		Synced: syncfixture.EmptySyncedState(),
+		Logger: synctest.TestLogger(t),
 	})
 	result, err := obs.FullScan(t.Context(), syncfixture.MustOpenSyncTree(t, dir))
 	require.NoError(t, err, "FullScan")
@@ -1646,7 +1646,7 @@ func TestFullScan_ProtectedRootIdentityMatchSuppressesRenamedRoot(t *testing.T) 
 
 	events := make(chan syncshortcut.ProtectedRootEvent, 1)
 	obs := NewLocalObserver(&LocalObserverInputs{
-		Baseline: syncfixture.BaselineWith(&syncdomain.BaselineEntry{
+		Synced: syncfixture.SyncedStateWith(&syncdomain.SyncedEntry{
 			Path:     "Shared",
 			DriveID:  driveid.New("drive"),
 			ItemID:   "shared-id",
@@ -1732,7 +1732,7 @@ func TestHashPhase_PanicRecovery(t *testing.T) {
 			}
 
 			obs := NewLocalObserver(&LocalObserverInputs{
-				Baseline:     syncfixture.EmptyBaseline(),
+				Synced:       syncfixture.EmptySyncedState(),
 				Logger:       synctest.TestLogger(t),
 				CheckWorkers: 1,
 			})
@@ -1782,8 +1782,8 @@ func TestFullScan_HashPanicDoesNotAbort(t *testing.T) {
 	syncfixture.WriteTestFile(t, dir, badFileName, "bad content")
 
 	obs := NewLocalObserver(&LocalObserverInputs{
-		Baseline: syncfixture.EmptyBaseline(),
-		Logger:   synctest.TestLogger(t),
+		Synced: syncfixture.EmptySyncedState(),
+		Logger: synctest.TestLogger(t),
 	})
 	obs.hooks.HashFile = func(_ context.Context, path string) (string, error) {
 		if filepath.Base(path) == badFileName {
@@ -1837,8 +1837,8 @@ func TestFullScan_SkipsFIFOAndSocketWithoutBlocking(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), synctest.EventWait)
 	defer cancel()
 	obs := NewLocalObserver(&LocalObserverInputs{
-		Baseline: syncfixture.EmptyBaseline(),
-		Logger:   synctest.TestLogger(t),
+		Synced: syncfixture.EmptySyncedState(),
+		Logger: synctest.TestLogger(t),
 	})
 	result, err := obs.FullScan(ctx, syncfixture.MustOpenSyncTree(t, dir))
 	require.NoError(t, err, "FullScan")

@@ -27,7 +27,7 @@ func startDrainLoop(t *testing.T) (chan syncdomain.ActionCompletion, func(), *te
 
 	results := make(chan syncdomain.ActionCompletion, 16)
 
-	bl, err := eng.baseline.Load(t.Context())
+	bl, err := eng.store.Load(t.Context())
 	require.NoError(t, err)
 	cancel, done := synctest.RunInBackground(t, t.Context(), func(ctx context.Context) error {
 		defer rt.stopTrialTimer()
@@ -51,7 +51,7 @@ func startDrainLoop(t *testing.T) (chan syncdomain.ActionCompletion, func(), *te
 func runResultDrainLoopForTest(
 	ctx context.Context,
 	rt *watchRuntime,
-	bl syncdomain.BaselineView,
+	bl syncdomain.SyncedState,
 	results <-chan syncdomain.ActionCompletion,
 ) {
 	var outbox []*syncdomain.TrackedAction
@@ -77,7 +77,7 @@ func runResultDrainLoopForTest(
 func runResultDrainLoopIdleForTest(
 	ctx context.Context,
 	rt *watchRuntime,
-	bl syncdomain.BaselineView,
+	bl syncdomain.SyncedState,
 	results <-chan syncdomain.ActionCompletion,
 ) ([]*syncdomain.TrackedAction, bool) {
 	select {
@@ -102,7 +102,7 @@ func runResultDrainLoopIdleForTest(
 func runResultDrainLoopWithOutboxForTest(
 	ctx context.Context,
 	rt *watchRuntime,
-	bl syncdomain.BaselineView,
+	bl syncdomain.SyncedState,
 	results <-chan syncdomain.ActionCompletion,
 	outbox []*syncdomain.TrackedAction,
 ) ([]*syncdomain.TrackedAction, bool) {
@@ -130,7 +130,7 @@ func runResultDrainLoopWithOutboxForTest(
 func appendDrainOutcome(
 	rt *watchRuntime,
 	ctx context.Context,
-	bl syncdomain.BaselineView,
+	bl syncdomain.SyncedState,
 	outbox []*syncdomain.TrackedAction,
 	workerResult *syncdomain.ActionCompletion,
 ) ([]*syncdomain.TrackedAction, bool) {

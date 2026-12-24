@@ -5,16 +5,16 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 )
 
-// FindBaselineOrphans identifies baseline entries that are not present in the
+// FindSyncedOrphans identifies synced entries that are not present in the
 // seen set from a full enumeration and synthesizes a deleted row for each.
-func FindBaselineOrphans(
-	bl syncdomain.BaselineView,
+func FindSyncedOrphans(
+	bl syncdomain.SyncedState,
 	seen map[string]struct{},
 	driveID driveid.ID,
 ) []syncdomain.RemoteItem {
 	var orphans []syncdomain.RemoteItem
 
-	bl.ForEachPath(func(_ string, entry syncdomain.BaselineEntry) {
+	bl.ForEachPath(func(_ string, entry syncdomain.SyncedEntry) {
 		if entry.DriveID != driveID {
 			return
 		}
@@ -36,7 +36,7 @@ func FindBaselineOrphans(
 }
 
 // FindRemoteStateOrphans synthesizes a deleted row for each remote_state
-// rows that a full enumeration no longer returns and that FindBaselineOrphans
+// rows that a full enumeration no longer returns and that FindSyncedOrphans
 // did not already cover.
 func FindRemoteStateOrphans(
 	rows []syncdomain.RemoteStateRow,

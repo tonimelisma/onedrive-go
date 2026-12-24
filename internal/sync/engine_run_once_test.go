@@ -176,7 +176,7 @@ func TestRunOnce_SharePointRootFormsRecordsActionableFailure(t *testing.T) {
 	require.NoError(t, err, "RunOnce")
 	assert.Equal(t, 0, report.Uploads, "reserved SharePoint root names must not produce upload actions")
 
-	failures := actionableObservationIssuesForTest(t, eng.baseline, t.Context())
+	failures := actionableObservationIssuesForTest(t, eng.store, t.Context())
 	require.Len(t, failures, 1)
 	assert.Equal(t, "forms", failures[0].Path)
 	assert.Equal(t, syncdomain.IssueInvalidFilename, failures[0].IssueType)
@@ -225,17 +225,17 @@ func TestRunOnce_DownloadOnly_DefersEditDeleteRecreateUpload(t *testing.T) {
 	eng, syncRoot := newTestEngine(t, mock)
 	ctx := t.Context()
 
-	syncfixture.WriteLocalFile(t, syncRoot, "edit-delete.txt", "baseline content")
-	baselineHash := syncfixture.HashContentQuickXor(t, "baseline content")
-	seedBaseline(t, eng.baseline, ctx, []seededItem{{
+	syncfixture.WriteLocalFile(t, syncRoot, "edit-delete.txt", "synced content")
+	syncedHash := syncfixture.HashContentQuickXor(t, "synced content")
+	seedSyncedState(t, eng.store, ctx, []seededItem{{
 		Path:            "edit-delete.txt",
 		ItemID:          "item-edit-delete",
 		ItemType:        syncdomain.ItemTypeFile,
-		LocalHash:       baselineHash,
-		RemoteHash:      baselineHash,
-		LocalSize:       int64(len("baseline content")),
+		LocalHash:       syncedHash,
+		RemoteHash:      syncedHash,
+		LocalSize:       int64(len("synced content")),
 		LocalSizeKnown:  true,
-		RemoteSize:      int64(len("baseline content")),
+		RemoteSize:      int64(len("synced content")),
 		RemoteSizeKnown: true,
 		LocalMtime:      time.Now().UnixNano(),
 		RemoteMtime:     time.Now().UnixNano(),
@@ -243,8 +243,8 @@ func TestRunOnce_DownloadOnly_DefersEditDeleteRecreateUpload(t *testing.T) {
 	}}, "")
 
 	syncfixture.WriteLocalFile(t, syncRoot, "edit-delete.txt", "locally modified content")
-	require.NoError(t, eng.baseline.CommitObservationCursor(ctx, driveID, "token-current"))
-	require.NoError(t, eng.baseline.MarkFullRemoteRefresh(ctx, driveID, time.Now(), syncdomain.RemoteObservationModeDelta))
+	require.NoError(t, eng.store.CommitObservationCursor(ctx, driveID, "token-current"))
+	require.NoError(t, eng.store.MarkFullRemoteRefresh(ctx, driveID, time.Now(), syncdomain.RemoteObservationModeDelta))
 
 	report, err := eng.RunOnce(ctx, syncdomain.SyncDownloadOnly, RunOptions{})
 	require.NoError(t, err, "RunOnce")
@@ -304,15 +304,15 @@ func TestRunOnce_Bidirectional_FullRun(t *testing.T) {
 	assert.GreaterOrEqual(t, report.Uploads, 1, "uploads")
 	assert.Equal(t, 0, report.Failed, "failed; errors: %v", report.Errors)
 
-	// Verify baseline was updated: reload and check entries exist.
-	bl, err := eng.baseline.Load(ctx)
-	require.NoError(t, err, "Load baseline")
+	// Verify the synced state was updated: reload and check entries exist.
+	bl, err := eng.store.Load(ctx)
+	require.NoError(t, err, "Load the synced state")
 
 	_, ok := bl.GetByPath("remote.txt")
-	assert.True(t, ok, "remote.txt not in baseline after sync")
+	assert.True(t, ok, "remote.txt not in the synced state after sync")
 
 	_, ok = bl.GetByPath("local.txt")
-	assert.True(t, ok, "local.txt not in baseline after sync")
+	assert.True(t, ok, "local.txt not in the synced state after sync")
 }
 
 // Validates: R-2.10.33
@@ -323,31 +323,31 @@ func TestReconcileRuntimeState_PrunesRetryAndScopeState(t *testing.T) {
 	flow := testEngineFlow(t, eng)
 	ctx := t.Context()
 
-	require.NoError(t, eng.baseline.UpsertRetryWorkForTest(ctx, &syncdomain.RetryWorkRow{
+	require.NoError(t, eng.store.UpsertRetryWorkForTest(ctx, &syncdomain.RetryWorkRow{
 		Item:         syncfixture.ItemAt("keep.txt"),
 		Path:         "keep.txt",
 		ActionType:   syncdomain.ActionUpload,
 		AttemptCount: 1,
 		NextRetryAt:  time.Unix(100, 0).UnixNano(),
 	}))
-	require.NoError(t, eng.baseline.UpsertRetryWorkForTest(ctx, &syncdomain.RetryWorkRow{
+	require.NoError(t, eng.store.UpsertRetryWorkForTest(ctx, &syncdomain.RetryWorkRow{
 		Item:         syncfixture.ItemAt("drop.txt"),
 		Path:         "drop.txt",
 		ActionType:   syncdomain.ActionDownload,
 		AttemptCount: 1,
 		NextRetryAt:  time.Unix(100, 0).UnixNano(),
 	}))
-	require.NoError(t, eng.baseline.UpsertBlockScope(ctx, &syncdomain.BlockScope{
+	require.NoError(t, eng.store.UpsertBlockScope(ctx, &syncdomain.BlockScope{
 		Key:           syncdomain.SKService(),
 		TrialInterval: time.Minute,
 		NextTrialAt:   time.Unix(160, 0),
 	}))
-	require.NoError(t, eng.baseline.UpsertBlockScope(ctx, &syncdomain.BlockScope{
+	require.NoError(t, eng.store.UpsertBlockScope(ctx, &syncdomain.BlockScope{
 		Key:           syncdomain.SKThrottleDrive(driveid.New("drive1")),
 		TrialInterval: time.Minute,
 		NextTrialAt:   time.Unix(260, 0),
 	}))
-	require.NoError(t, eng.baseline.UpsertRetryWorkForTest(ctx, &syncdomain.RetryWorkRow{
+	require.NoError(t, eng.store.UpsertRetryWorkForTest(ctx, &syncdomain.RetryWorkRow{
 		Item:         syncfixture.ItemAt("blocked.txt"),
 		Path:         "blocked.txt",
 		ActionType:   syncdomain.ActionRemoteDelete,
@@ -365,12 +365,12 @@ func TestReconcileRuntimeState_PrunesRetryAndScopeState(t *testing.T) {
 	})
 	require.NoError(t, err)
 
-	retries, err := eng.baseline.ListRetryWork(ctx)
+	retries, err := eng.store.ListRetryWork(ctx)
 	require.NoError(t, err)
 	require.Len(t, retries, 1)
 	assert.Equal(t, "keep.txt", retries[0].Path)
 
-	blocks, err := eng.baseline.ListBlockScopes(ctx)
+	blocks, err := eng.store.ListBlockScopes(ctx)
 	require.NoError(t, err)
 	assert.Empty(t, blocks)
 }
@@ -388,14 +388,14 @@ func TestRunOnce_PersistsLocalSnapshotAndConverges(t *testing.T) {
 	_, err := eng.RunOnce(t.Context(), syncdomain.SyncBidirectional, RunOptions{})
 	require.NoError(t, err)
 
-	localRows, err := eng.baseline.ListLocalState(t.Context())
+	localRows, err := eng.store.ListLocalState(t.Context())
 	require.NoError(t, err)
 	// A step records what it left here, so a download is known too.
 	require.Len(t, localRows, 2)
 	assert.Equal(t, "local.txt", localRows[0].Path)
 	assert.NotEmpty(t, localRows[0].Hash)
 
-	assert.ElementsMatch(t, []string{"local.txt", "remote.txt"}, releaseBaselinePaths(t, eng), "both files are synced")
+	assert.ElementsMatch(t, []string{"local.txt", "remote.txt"}, releaseSyncedPaths(t, eng), "both files are synced")
 	assertPassPlannedNothing(t, runScenarioPass(t, eng))
 }
 
@@ -430,13 +430,13 @@ func TestRunOnce_DryRun_NoExecution(t *testing.T) {
 	assert.Equal(t, 0, report.Succeeded, "succeeded")
 	assert.Equal(t, 0, report.Failed, "failed")
 
-	// Verify baseline is unchanged (no commit in dry-run).
-	bl, err := eng.baseline.Load(ctx)
-	require.NoError(t, err, "Load baseline")
+	// Verify the synced state is unchanged (no commit in dry-run).
+	bl, err := eng.store.Load(ctx)
+	require.NoError(t, err, "Load the synced state")
 	assert.Equal(t, 0, bl.Len(), "dry-run should not commit")
 
 	// Verify delta token is not saved (dry-run must not advance the token).
-	savedToken := syncstoretest.ReadObservationCursorForTest(t, eng.baseline, ctx, eng.driveID.String())
+	savedToken := syncstoretest.ReadObservationCursorForTest(t, eng.store, ctx, eng.driveID.String())
 	assert.Empty(t, savedToken, "dry-run should not save delta token")
 }
 
@@ -461,22 +461,22 @@ func TestBuildDryRunCurrentActionPlan_UsesScratchCommittedSnapshots(t *testing.T
 	flow := testEngineFlow(t, eng)
 	ctx := t.Context()
 
-	require.NoError(t, eng.baseline.ReplaceLocalStateForTest(ctx, []syncdomain.LocalStateRow{{
+	require.NoError(t, eng.store.ReplaceLocalStateForTest(ctx, []syncdomain.LocalStateRow{{
 		Path:     "stale-local.txt",
 		ItemType: syncdomain.ItemTypeFile,
 		Hash:     "stale-local-hash",
 		Size:     5,
 		Mtime:    11,
 	}}))
-	syncstoretest.SeedOneDrive(t, eng.baseline, syncdomain.ObservedItem{
+	syncstoretest.SeedOneDrive(t, eng.store, syncdomain.ObservedItem{
 		ItemID: "stale-remote", Path: "stale-remote.txt", ItemType: syncdomain.ItemTypeFile,
 		Hash: "stale-remote-hash", Size: 6, Mtime: time.Now().UnixNano(), ETag: "etag-stale",
 	})
-	require.NoError(t, eng.baseline.CommitObservationCursor(ctx, driveID, "token-live-before-dry-run"))
+	require.NoError(t, eng.store.CommitObservationCursor(ctx, driveID, "token-live-before-dry-run"))
 
 	syncfixture.WriteLocalFile(t, syncRoot, "fresh-local.txt", "fresh-local")
 
-	bl, err := eng.baseline.Load(ctx)
+	bl, err := eng.store.Load(ctx)
 	require.NoError(t, err)
 
 	result, err := flow.loadDryRunCurrentObservation(ctx, bl, false)
@@ -486,26 +486,26 @@ func TestBuildDryRunCurrentActionPlan_UsesScratchCommittedSnapshots(t *testing.T
 	assert.Equal(t, []string{"fresh-local.txt"}, seen.here)
 	assert.Contains(t, seen.oneDrive, "remote-preview.txt")
 
-	liveLocalRows, err := eng.baseline.ListLocalState(ctx)
+	liveLocalRows, err := eng.store.ListLocalState(ctx)
 	require.NoError(t, err)
 	require.Len(t, liveLocalRows, 1)
 	assert.Equal(t, "stale-local.txt", liveLocalRows[0].Path)
 
-	liveRemoteRows, err := eng.baseline.ListRemoteState(ctx)
+	liveRemoteRows, err := eng.store.ListRemoteState(ctx)
 	require.NoError(t, err)
 	require.Len(t, liveRemoteRows, 1)
 	assert.Equal(t, "stale-remote.txt", liveRemoteRows[0].Path)
 	assert.NotContains(t, []string{liveRemoteRows[0].Path}, "remote-preview.txt")
 
-	liveObservationIssues, err := eng.baseline.ListObservationIssues(ctx)
+	liveObservationIssues, err := eng.store.ListObservationIssues(ctx)
 	require.NoError(t, err)
 	assert.Empty(t, liveObservationIssues, "dry-run observation findings must stay out of the durable store")
 
-	liveBlockScopes, err := eng.baseline.ListBlockScopes(ctx)
+	liveBlockScopes, err := eng.store.ListBlockScopes(ctx)
 	require.NoError(t, err)
 	assert.Empty(t, liveBlockScopes, "dry-run read boundaries must stay out of block_scopes")
 
-	savedToken := syncstoretest.ReadObservationCursorForTest(t, eng.baseline, ctx, driveID.String())
+	savedToken := syncstoretest.ReadObservationCursorForTest(t, eng.store, ctx, driveID.String())
 	assert.Equal(t, "token-live-before-dry-run", savedToken)
 }
 
@@ -524,31 +524,31 @@ func TestLoadDryRunCurrentObservation_ObservationFindingsStayScratchOnly(t *test
 	flow := testEngineFlow(t, eng)
 	ctx := t.Context()
 
-	syncstoretest.SeedObservationIssueRowForTest(t, eng.baseline, &syncdomain.ObservationIssue{
+	syncstoretest.SeedObservationIssueRowForTest(t, eng.store, &syncdomain.ObservationIssue{
 		Path:      "/",
 		DriveID:   driveID,
 		IssueType: syncdomain.IssueRemoteReadDenied,
 		ScopeKey:  syncdomain.SKPermRemoteRead(""),
 	})
-	require.NoError(t, eng.baseline.UpsertBlockScope(ctx, &syncdomain.BlockScope{
+	require.NoError(t, eng.store.UpsertBlockScope(ctx, &syncdomain.BlockScope{
 		Key:           syncdomain.SKPermRemoteWrite(""),
 		TrialInterval: time.Minute,
 		NextTrialAt:   time.Unix(160, 0),
 	}))
 
-	bl, err := eng.baseline.Load(ctx)
+	bl, err := eng.store.Load(ctx)
 	require.NoError(t, err)
 
 	_, err = flow.loadDryRunCurrentObservation(ctx, bl, false)
 	require.NoError(t, err)
 
-	liveObservationIssues, err := eng.baseline.ListObservationIssues(ctx)
+	liveObservationIssues, err := eng.store.ListObservationIssues(ctx)
 	require.NoError(t, err)
 	require.Len(t, liveObservationIssues, 1)
 	assert.Equal(t, syncdomain.IssueRemoteReadDenied, liveObservationIssues[0].IssueType)
 	assert.Equal(t, "/", liveObservationIssues[0].Path)
 
-	liveBlockScopes, err := eng.baseline.ListBlockScopes(ctx)
+	liveBlockScopes, err := eng.store.ListBlockScopes(ctx)
 	require.NoError(t, err)
 	require.Len(t, liveBlockScopes, 1)
 	assert.Equal(t, syncdomain.SKPermRemoteWrite(""), liveBlockScopes[0].Key)
@@ -568,10 +568,10 @@ func TestLoadDryRunCurrentObservation_LocalObservationFindingsStayScratchOnly(t 
 	flow := testEngineFlow(t, eng)
 	ctx := t.Context()
 
-	syncstoretest.SeedObservationIssueForTest(t, eng.baseline, "stale-invalid.txt", syncdomain.IssueInvalidFilename, syncdomain.ScopeKey{})
+	syncstoretest.SeedObservationIssueForTest(t, eng.store, "stale-invalid.txt", syncdomain.IssueInvalidFilename, syncdomain.ScopeKey{})
 	syncfixture.WriteLocalFile(t, syncRoot, "CON", "reserved name")
 
-	bl, err := eng.baseline.Load(ctx)
+	bl, err := eng.store.Load(ctx)
 	require.NoError(t, err)
 
 	result, err := flow.loadDryRunCurrentObservation(ctx, bl, false)
@@ -579,7 +579,7 @@ func TestLoadDryRunCurrentObservation_LocalObservationFindingsStayScratchOnly(t 
 
 	assert.Equal(t, []string{"CON"}, seenByObservation(result).leftAlone)
 
-	liveObservationIssues, err := eng.baseline.ListObservationIssues(ctx)
+	liveObservationIssues, err := eng.store.ListObservationIssues(ctx)
 	require.NoError(t, err)
 	require.Len(t, liveObservationIssues, 1)
 	assert.Equal(t, "stale-invalid.txt", liveObservationIssues[0].Path)
@@ -651,7 +651,7 @@ func TestRunOnce_MountRootUsesScopedDeltaAndToken(t *testing.T) {
 	assert.Equal(t, 1, folderDeltaCalls)
 	assert.GreaterOrEqual(t, report.Downloads, 1)
 
-	token := syncstoretest.ReadObservationCursorForTest(t, eng.baseline, t.Context(), driveID.String())
+	token := syncstoretest.ReadObservationCursorForTest(t, eng.store, t.Context(), driveID.String())
 	assert.Equal(t, "scoped-token-1", token)
 }
 
@@ -714,11 +714,11 @@ func TestRunOnce_DryRun_MountRootDoesNotSaveScopedDeltaToken(t *testing.T) {
 	assert.Equal(t, 1, folderDeltaCalls)
 	assert.Equal(t, int32(0), mutationCalls.Load(), "dry-run should not invoke content mutators")
 
-	bl, err := eng.baseline.Load(t.Context())
+	bl, err := eng.store.Load(t.Context())
 	require.NoError(t, err)
 	assert.Equal(t, 0, bl.Len())
 
-	token := syncstoretest.ReadObservationCursorForTest(t, eng.baseline, t.Context(), driveID.String())
+	token := syncstoretest.ReadObservationCursorForTest(t, eng.store, t.Context(), driveID.String())
 	assert.Empty(t, token)
 }
 
@@ -817,7 +817,7 @@ func TestRunOnce_MountRootEnumerateStillPersistsFullReconcileCadenceWithoutToken
 	require.NoError(t, err)
 	assert.Equal(t, 1, listCalls)
 
-	state, err := eng.baseline.ReadObservationState(t.Context())
+	state, err := eng.store.ReadObservationState(t.Context())
 	require.NoError(t, err)
 	assert.Empty(t, state.Cursor)
 	assert.Equal(t, clock.Now().Add(syncstore.RemoteRefreshEnumerateInterval).UnixNano(), state.NextFullRemoteRefreshAt)
@@ -865,12 +865,12 @@ func TestRunOnce_ExecutorPartialFailure(t *testing.T) {
 	assert.GreaterOrEqual(t, report.Succeeded, 1, "succeeded")
 	assert.GreaterOrEqual(t, report.Failed, 1, "failed")
 
-	// Verify the successful file is in baseline.
-	bl, loadErr := eng.baseline.Load(ctx)
+	// Verify the successful file is in the synced state.
+	bl, loadErr := eng.store.Load(ctx)
 	require.NoError(t, loadErr, "Load")
 
 	_, ok := bl.GetByPath("good.txt")
-	assert.True(t, ok, "good.txt not in baseline after partial commit")
+	assert.True(t, ok, "good.txt not in the synced state after partial commit")
 }
 
 // Validates: R-6.6.28
@@ -915,12 +915,12 @@ func TestRunOnce_DeltaTokenPersisted(t *testing.T) {
 	require.NoError(t, err, "RunOnce")
 
 	// Verify delta token was saved.
-	token := syncstoretest.ReadObservationCursorForTest(t, eng.baseline, ctx, syncfixture.EngineTestDriveID)
+	token := syncstoretest.ReadObservationCursorForTest(t, eng.store, ctx, syncfixture.EngineTestDriveID)
 	assert.Equal(t, "new-delta-token", token)
 }
 
 // Validates: R-2.1.1
-func TestRunOnce_BaselineUpdatedAfterRun(t *testing.T) {
+func TestRunOnce_SyncedUpdatedAfterRun(t *testing.T) {
 	t.Parallel()
 
 	driveID := driveid.New(syncfixture.EngineTestDriveID)
@@ -942,11 +942,11 @@ func TestRunOnce_BaselineUpdatedAfterRun(t *testing.T) {
 	require.NoError(t, err, "RunOnce")
 
 	// Reload and verify.
-	bl, err := eng.baseline.Load(ctx)
+	bl, err := eng.store.Load(ctx)
 	require.NoError(t, err, "Load")
 
 	entry, ok := bl.GetByPath("alpha.txt")
-	require.True(t, ok, "alpha.txt not in baseline")
+	require.True(t, ok, "alpha.txt not in the synced state")
 	assert.Equal(t, "item-a", entry.ItemID)
 	assert.Equal(t, driveID, entry.DriveID)
 }
@@ -992,7 +992,7 @@ func TestNewEngine_RequiresResetForIncompatibleSchemaStateDB(t *testing.T) {
 	db, err := sql.Open("sqlite", syncstore.SqliteFileURI(dbPath, nil))
 	require.NoError(t, err)
 	_, err = db.ExecContext(t.Context(), `
-		CREATE TABLE baseline (
+		CREATE TABLE synced (
 			item_id TEXT NOT NULL PRIMARY KEY,
 			path TEXT NOT NULL UNIQUE
 		);
@@ -1127,8 +1127,8 @@ func TestRunOnce_DeltaExpired_AutoRetry(t *testing.T) {
 		Path:   "seed.txt",
 		ItemID: "seed-1",
 	}}
-	seedBaseline(t, eng.baseline, ctx, seedOutcomes, "stale-token")
-	require.NoError(t, eng.baseline.MarkFullRemoteRefresh(ctx, driveID, time.Now(), syncdomain.RemoteObservationModeDelta))
+	seedSyncedState(t, eng.store, ctx, seedOutcomes, "stale-token")
+	require.NoError(t, eng.store.MarkFullRemoteRefresh(ctx, driveID, time.Now(), syncdomain.RemoteObservationModeDelta))
 
 	report, err := eng.RunOnce(ctx, syncdomain.SyncBidirectional, RunOptions{})
 	require.NoError(t, err, "RunOnce")
@@ -1150,7 +1150,7 @@ func TestRunOnce_EmptyPlan_NoPanic(t *testing.T) {
 
 	driveID := driveid.New(syncfixture.EngineTestDriveID)
 
-	// Seed a baseline entry that matches the delta response exactly.
+	// Seed a synced entry that matches the delta response exactly.
 	// The decision has nothing to do, so the plan is empty.
 	mock := &syncfixture.EngineMockClient{
 		DeltaFn: func(_ context.Context, _ driveid.ID, _ string) (*graph.DeltaPage, error) {
@@ -1167,7 +1167,7 @@ func TestRunOnce_EmptyPlan_NoPanic(t *testing.T) {
 	eng, syncRoot := newTestEngine(t, mock)
 	ctx := t.Context()
 
-	// Seed baseline so the file appears as already synced with matching hash.
+	// Seed the synced state so the file appears as already synced with matching hash.
 	seedOutcomes := []seededItem{{
 		Path:            "unchanged.txt",
 		ItemID:          "f1",
@@ -1179,7 +1179,7 @@ func TestRunOnce_EmptyPlan_NoPanic(t *testing.T) {
 		RemoteSize:      5,
 		RemoteSizeKnown: true,
 	}}
-	seedBaseline(t, eng.baseline, ctx, seedOutcomes, "old-token")
+	seedSyncedState(t, eng.store, ctx, seedOutcomes, "old-token")
 
 	// Write a matching local file so the local observer also sees no change.
 	syncfixture.WriteLocalFile(t, syncRoot, "unchanged.txt", "hello")
@@ -1216,7 +1216,7 @@ func TestRunOnce_DeltaTokenCommittedWithObservations(t *testing.T) {
 	eng, ctx := newRunOnceFailingDownloadEngine(t)
 
 	// Seed a known delta token.
-	seedBaseline(t, eng.baseline, ctx, nil, "old-token")
+	seedSyncedState(t, eng.store, ctx, nil, "old-token")
 
 	report, err := eng.RunOnce(ctx, syncdomain.SyncBidirectional, RunOptions{})
 	require.NoError(t, err, "RunOnce")
@@ -1224,7 +1224,7 @@ func TestRunOnce_DeltaTokenCommittedWithObservations(t *testing.T) {
 
 	// Delta token IS advanced — committed atomically with observations.
 	// Failed items are tracked in remote_state, not by rolling back the token.
-	token := syncstoretest.ReadObservationCursorForTest(t, eng.baseline, ctx, syncfixture.EngineTestDriveID)
+	token := syncstoretest.ReadObservationCursorForTest(t, eng.store, ctx, syncfixture.EngineTestDriveID)
 	assert.Equal(t, "new-token-after-observation", token,
 		"delta token should advance with observations even when actions fail")
 }
@@ -1235,7 +1235,7 @@ func TestRunOnce_FailedActionsRemainInReportErrorsAfterSummaryLogging(t *testing
 
 	eng, ctx := newRunOnceFailingDownloadEngine(t)
 
-	seedBaseline(t, eng.baseline, ctx, nil, "old-token")
+	seedSyncedState(t, eng.store, ctx, nil, "old-token")
 
 	report, err := eng.RunOnce(ctx, syncdomain.SyncBidirectional, RunOptions{})
 	require.NoError(t, err, "RunOnce")
@@ -1288,14 +1288,14 @@ func TestRunOnce_ReconcilesRemoteMirrorDownloadDriftWithoutFreshDelta(t *testing
 	eng, syncRoot := newTestEngine(t, mock)
 	ctx := t.Context()
 
-	syncstoretest.SeedOneDrive(t, eng.baseline, syncdomain.ObservedItem{
+	syncstoretest.SeedOneDrive(t, eng.store, syncdomain.ObservedItem{
 		ItemID: "item-dl", Path: "retry-download.txt", ItemType: syncdomain.ItemTypeFile, Size: 18, Mtime: time.Now().UnixNano(),
 	})
 	// A saved cursor makes this an incremental run: without one the first
 	// run is a full enumeration, which is authoritative and would rightly
 	// treat a row it does not list as deleted on OneDrive.
-	require.NoError(t, eng.baseline.CommitObservation(ctx, nil, "token-0", driveID))
-	_, err := syncstoretest.RawDB(t, eng.baseline).ExecContext(ctx,
+	require.NoError(t, eng.store.CommitObservation(ctx, nil, "token-0", driveID))
+	_, err := syncstoretest.RawDB(t, eng.store).ExecContext(ctx,
 		`UPDATE observation_state SET next_full_remote_refresh_at = ?`, time.Now().Add(time.Hour).UnixNano())
 	require.NoError(t, err)
 
@@ -1308,7 +1308,7 @@ func TestRunOnce_ReconcilesRemoteMirrorDownloadDriftWithoutFreshDelta(t *testing
 	require.NoError(t, err)
 	assert.Equal(t, "recovered-download", string(data))
 
-	bl, err := eng.baseline.Load(ctx)
+	bl, err := eng.store.Load(ctx)
 	require.NoError(t, err)
 	entry, ok := bl.GetByPath("retry-download.txt")
 	require.True(t, ok)
@@ -1337,7 +1337,7 @@ func TestRunOnce_UploadOnly_ReportsDeferredRemoteMirrorDriftWithoutFreshDelta(t 
 
 	editHash := syncfixture.HashContentQuickXor(t, "original remote edit")
 	deleteHash := syncfixture.HashContentQuickXor(t, "original remote delete")
-	seedBaseline(t, eng.baseline, ctx, []seededItem{
+	seedSyncedState(t, eng.store, ctx, []seededItem{
 		{
 			Path:            "remote-edit.txt",
 			ItemID:          "item-edit",
@@ -1368,12 +1368,12 @@ func TestRunOnce_UploadOnly_ReportsDeferredRemoteMirrorDriftWithoutFreshDelta(t 
 		},
 	}, "")
 
-	syncstoretest.SeedOneDrive(t, eng.baseline, syncdomain.ObservedItem{
+	syncstoretest.SeedOneDrive(t, eng.store, syncdomain.ObservedItem{
 		ItemID: "item-edit", Path: "remote-edit.txt", ItemType: syncdomain.ItemTypeFile,
 		Hash: "remote-hash-new", Size: 19, Mtime: time.Now().UnixNano(), ETag: "etag-edit-new",
 	})
-	require.NoError(t, eng.baseline.CommitObservationCursor(ctx, driveID, "token-current"))
-	require.NoError(t, eng.baseline.MarkFullRemoteRefresh(ctx, driveID, time.Now(), syncdomain.RemoteObservationModeDelta))
+	require.NoError(t, eng.store.CommitObservationCursor(ctx, driveID, "token-current"))
+	require.NoError(t, eng.store.MarkFullRemoteRefresh(ctx, driveID, time.Now(), syncdomain.RemoteObservationModeDelta))
 
 	report, runErr := eng.RunOnce(ctx, syncdomain.SyncUploadOnly, RunOptions{})
 	require.NoError(t, runErr, "RunOnce")
@@ -1414,7 +1414,7 @@ func TestRunOnce_DownloadOnly_DoesNotOverrideLocalDeleteWhenRemoteAlsoChanged(t 
 
 	syncfixture.WriteLocalFile(t, syncRoot, "retry-download.txt", "recovered-download")
 	downloadHash := syncfixture.HashContentQuickXor(t, "recovered-download")
-	seedBaseline(t, eng.baseline, ctx, []seededItem{{
+	seedSyncedState(t, eng.store, ctx, []seededItem{{
 		Path:            "retry-download.txt",
 		ItemID:          "item-dl",
 		ItemType:        syncdomain.ItemTypeFile,
@@ -1430,12 +1430,12 @@ func TestRunOnce_DownloadOnly_DoesNotOverrideLocalDeleteWhenRemoteAlsoChanged(t 
 	}}, "")
 	require.NoError(t, os.Remove(filepath.Join(syncRoot, "retry-download.txt")))
 
-	syncstoretest.SeedOneDrive(t, eng.baseline, syncdomain.ObservedItem{
+	syncstoretest.SeedOneDrive(t, eng.store, syncdomain.ObservedItem{
 		ItemID: "item-dl", Path: "retry-download.txt", ItemType: syncdomain.ItemTypeFile,
 		Hash: downloadHash, Size: 18, Mtime: time.Now().UnixNano(), ETag: "etag-dl",
 	})
-	require.NoError(t, eng.baseline.CommitObservationCursor(ctx, driveID, "token-current"))
-	require.NoError(t, eng.baseline.MarkFullRemoteRefresh(ctx, driveID, time.Now(), syncdomain.RemoteObservationModeDelta))
+	require.NoError(t, eng.store.CommitObservationCursor(ctx, driveID, "token-current"))
+	require.NoError(t, eng.store.MarkFullRemoteRefresh(ctx, driveID, time.Now(), syncdomain.RemoteObservationModeDelta))
 
 	report, runErr := eng.RunOnce(ctx, syncdomain.SyncDownloadOnly, RunOptions{})
 	require.NoError(t, runErr, "RunOnce")
@@ -1443,7 +1443,7 @@ func TestRunOnce_DownloadOnly_DoesNotOverrideLocalDeleteWhenRemoteAlsoChanged(t 
 
 	require.NoFileExists(t, filepath.Join(syncRoot, "retry-download.txt"))
 
-	bl, err := eng.baseline.Load(ctx)
+	bl, err := eng.store.Load(ctx)
 	require.NoError(t, err)
 	entry, ok := bl.GetByPath("retry-download.txt")
 	require.True(t, ok)
@@ -1472,7 +1472,7 @@ func TestRunOnce_ReconcilesRemoteDeleteDriftWithoutFreshDelta(t *testing.T) {
 
 	syncfixture.WriteLocalFile(t, syncRoot, "retry-delete.txt", "delete me")
 	deleteHash := syncfixture.HashContentQuickXor(t, "delete me")
-	seedBaseline(t, eng.baseline, ctx, []seededItem{{
+	seedSyncedState(t, eng.store, ctx, []seededItem{{
 		Path:            "retry-delete.txt",
 		ItemID:          "item-del",
 		ItemType:        syncdomain.ItemTypeFile,
@@ -1494,7 +1494,7 @@ func TestRunOnce_ReconcilesRemoteDeleteDriftWithoutFreshDelta(t *testing.T) {
 	_, err := os.Stat(filepath.Join(syncRoot, "retry-delete.txt"))
 	require.ErrorIs(t, err, os.ErrNotExist)
 
-	bl, err := eng.baseline.Load(ctx)
+	bl, err := eng.store.Load(ctx)
 	require.NoError(t, err)
 	_, found := bl.GetByPath("retry-delete.txt")
 	assert.False(t, found)
@@ -1502,7 +1502,7 @@ func TestRunOnce_ReconcilesRemoteDeleteDriftWithoutFreshDelta(t *testing.T) {
 
 // Regression: a remote_state row for an item that was never synced (here one
 // whose name the local filesystem cannot store) outlived the item on
-// OneDrive, because a full rescan only looked for orphans in the baseline.
+// OneDrive, because a full rescan only looked for orphans in the synced state.
 // status showed "Syncing" with a phantom remote change indefinitely.
 //
 // Validates: R-2.17.2
@@ -1522,7 +1522,7 @@ func TestRunOnce_FullRescanDropsUnsyncedRemoteStateOrphans(t *testing.T) {
 	eng, _ := newTestEngine(t, mock)
 	ctx := t.Context()
 
-	syncstoretest.SeedOneDrive(t, eng.baseline,
+	syncstoretest.SeedOneDrive(t, eng.store,
 		syncdomain.ObservedItem{ItemID: "ghost-folder", Path: "gone", ItemType: syncdomain.ItemTypeFolder},
 		syncdomain.ObservedItem{ItemID: "ghost", Path: "gone/never-synced.txt", ItemType: syncdomain.ItemTypeFile, Hash: "h", Size: 1, Mtime: 1})
 
@@ -1530,7 +1530,7 @@ func TestRunOnce_FullRescanDropsUnsyncedRemoteStateOrphans(t *testing.T) {
 	require.NoError(t, err)
 	assert.Zero(t, report.Downloads+report.LocalDeletes+report.RemoteDeletes)
 
-	held, err := eng.baseline.ListRemoteState(ctx)
+	held, err := eng.store.ListRemoteState(ctx)
 	require.NoError(t, err)
 	assert.Empty(t, held, "a full rescan that no longer lists an item forgets that OneDrive had it")
 }
@@ -1603,7 +1603,7 @@ func TestRunOnce_MountRootUndecidedOrphanPullsTheNextRescanForward(t *testing.T)
 	_, err = eng.RunOnce(t.Context(), syncdomain.SyncDownloadOnly, RunOptions{FullReconcile: true})
 	require.NoError(t, err)
 
-	state, err := eng.baseline.ReadObservationState(t.Context())
+	state, err := eng.store.ReadObservationState(t.Context())
 	require.NoError(t, err)
 	assert.Equal(t, 1, state.UndecidedRefreshStreak)
 	assert.LessOrEqual(t, state.NextFullRemoteRefreshAt, clock.Now().Add(syncdomain.UndecidedOrphanRefreshDelay).UnixNano(),

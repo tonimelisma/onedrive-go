@@ -93,7 +93,7 @@ type ExecutorConfig struct {
 // shared ExecutorConfig, parentChecks, guards itself.
 type Executor struct {
 	*ExecutorConfig
-	baseline syncdomain.BaselineView
+	synced syncdomain.SyncedState
 	// remotePath is where OneDrive has what the action's Path names here,
 	// empty when both sides name it the same.
 	remotePath string
@@ -314,11 +314,11 @@ func (e *Executor) waitRemoteParentVisible(ctx context.Context, action *syncdoma
 }
 
 // NewExecution creates an ephemeral Executor for a single action execution.
-// Baseline is used for parent ID resolution (thread-safe via locked accessors).
-func NewExecution(cfg *ExecutorConfig, bl syncdomain.BaselineView) *Executor {
+// Synced state is used for parent ID resolution (thread-safe via locked accessors).
+func NewExecution(cfg *ExecutorConfig, bl syncdomain.SyncedState) *Executor {
 	return &Executor{
 		ExecutorConfig: cfg,
-		baseline:       bl,
+		synced:         bl,
 	}
 }
 
@@ -532,7 +532,7 @@ func (e *Executor) ResolveParentID(relPath string) (string, error) {
 	parentDir = filepath.ToSlash(parentDir)
 
 	// The engine makes a folder before what goes into it.
-	if entry, ok := e.baseline.GetByPath(parentDir); ok {
+	if entry, ok := e.synced.GetByPath(parentDir); ok {
 		return entry.ItemID, nil
 	}
 
@@ -541,7 +541,7 @@ func (e *Executor) ResolveParentID(relPath string) (string, error) {
 
 // resolveDriveID returns the action's DriveID when present. Brand-new local
 // items can still arrive with a zero action DriveID, so inherit the parent
-// folder's baseline drive before falling back to the executor's content drive.
+// folder's synced drive before falling back to the executor's content drive.
 func (e *Executor) resolveDriveID(action *syncdomain.Action) driveid.ID {
 	if !action.DriveID.IsZero() {
 		return action.DriveID
@@ -549,7 +549,7 @@ func (e *Executor) resolveDriveID(action *syncdomain.Action) driveid.ID {
 
 	parentDir := filepath.ToSlash(filepath.Dir(action.Path))
 	if parentDir != "." && parentDir != "" {
-		if entry, ok := e.baseline.GetByPath(parentDir); ok && !entry.DriveID.IsZero() {
+		if entry, ok := e.synced.GetByPath(parentDir); ok && !entry.DriveID.IsZero() {
 			return entry.DriveID
 		}
 	}

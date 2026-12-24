@@ -18,7 +18,7 @@ import (
 // The items: what syncdecide remembers of every file and folder in one row
 // under the item's own number. What OneDrive holds is kept by OneDrive's ID and
 // parent (store_remote_tree.go), so a folder that moves is one row changed.
-// baseline and remote_state are views over the two (schema.go): what reads the
+// the synced state and remote_state are views over the two (schema.go): what reads the
 // synced state by path (status, the observers) reads them.
 
 const itemSideColumns = `@presence, @missed, @hidden, @parent, @name, @version, @aside, @id, @etag, @hash, @size, @size_unknown,
@@ -67,7 +67,7 @@ func (s *SyncStore) SaveDecision(ctx context.Context, d *syncdecide.Decision) (e
 	if err = tx.Commit(); err != nil {
 		return fmt.Errorf("syncstore: committing a decision: %w", err)
 	}
-	s.forgetCachedBaseline()
+	s.forgetCachedSyncedState()
 	s.logger.Debug("decision saved", slog.Int("items", len(d.Items)), slog.Int("removed", len(d.Removed)),
 		slog.Int("out_of_sight", len(hidden)))
 
@@ -320,12 +320,12 @@ func scanOne[T any](rows *sql.Rows) (one T, err error) {
 	return one, err
 }
 
-// forgetCachedBaseline makes the next Load read the synced state again, for
+// forgetCachedSyncedState makes the next Load read the synced state again, for
 // everyone who holds it.
-func (s *SyncStore) forgetCachedBaseline() {
-	s.baselineMu.Lock()
-	defer s.baselineMu.Unlock()
-	s.baselineStale = true
+func (s *SyncStore) forgetCachedSyncedState() {
+	s.syncedMu.Lock()
+	defer s.syncedMu.Unlock()
+	s.syncedStale = true
 }
 
 // localFacts are what a local row tells of an entry here.

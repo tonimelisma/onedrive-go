@@ -74,7 +74,7 @@ func TestErrnoShim_DownloadFailuresAreClassifiedThenHeal(t *testing.T) {
 			require.NoError(t, err)
 			require.Positive(t, shim.Hits(), "the downloads met the filesystem")
 
-			rows := listRetryWorkForTest(t, eng.baseline, t.Context())
+			rows := listRetryWorkForTest(t, eng.store, t.Context())
 			require.Len(t, rows, fsShimFileCount, "every download is retry work, failed or held")
 			scopes := blockScopesByKeyForTest(t, eng)
 			if tc.scope.IsZero() {

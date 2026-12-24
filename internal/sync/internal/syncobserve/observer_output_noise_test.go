@@ -25,7 +25,7 @@ func TestFullScan_UnreadableFileIsSkippedItemNotWarning(t *testing.T) {
 	syncfixture.WriteTestFile(t, dir, "locked.txt", "secret")
 
 	logger, logs := syncfixture.NewCapturedLogger()
-	obs := NewLocalObserver(&LocalObserverInputs{Baseline: syncfixture.EmptyBaseline(), Logger: logger})
+	obs := NewLocalObserver(&LocalObserverInputs{Synced: syncfixture.EmptySyncedState(), Logger: logger})
 	obs.hooks.HashFile = func(context.Context, string) (string, error) {
 		return "", fmt.Errorf("open locked.txt: %w", os.ErrPermission)
 	}

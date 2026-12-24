@@ -40,8 +40,8 @@ func TestBuildSyncStateInfo_DefaultsSamplingAndSorting(t *testing.T) {
 	t.Parallel()
 
 	snapshot := &syncstore.DriveStatusSnapshot{
-		BaselineFileCount: 11,
-		RemoteDriftItems:  2,
+		SyncedFileCount:  11,
+		RemoteDriftItems: 2,
 		DriveConditions: syncstore.DriveConditions{
 			RetryingItems: 3,
 			ObservationIssues: []syncdomain.ObservationIssueRow{

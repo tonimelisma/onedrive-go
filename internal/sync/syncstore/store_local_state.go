@@ -78,7 +78,7 @@ func (s *SyncStore) CommitLocalSnapshot(
 		return result, fmt.Errorf("syncstore: committing local_state transaction: %w", err)
 	}
 	if change.itemsRenumbered > 0 {
-		s.forgetCachedBaseline()
+		s.forgetCachedSyncedState()
 	}
 	// An idle safety scan commits a snapshot that changes nothing, every few
 	// minutes: no record.
@@ -510,7 +510,7 @@ func recordMountBoundariesTx(ctx context.Context, tx sqlTxRunner, crossed []stri
 		change.mountsRecorded += changedRows(result)
 	}
 	result, err := tx.ExecContext(ctx, `DELETE FROM mount_boundaries
-		WHERE path NOT IN (SELECT path FROM baseline) AND path NOT IN (SELECT path FROM local_state)`)
+		WHERE path NOT IN (SELECT path FROM synced) AND path NOT IN (SELECT path FROM local_state)`)
 	if err != nil {
 		return fmt.Errorf("syncstore: pruning mount boundaries: %w", err)
 	}

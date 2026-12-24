@@ -72,7 +72,7 @@ func TestEngine_ANewSharedFolderWaitsForTheRemovedOneOfItsName(t *testing.T) {
 			bindTwoSharedFolders(t, eng, syncRoot)
 			applySharedFolderChange(t, eng, "a", [2]string{"new", "Alpha"})
 			reconcileSharedFolders(t, eng)
-			work, err := eng.baseline.ShortcutChildWorkSnapshot(t.Context(), syncfixture.ShortcutNamespaceTestID, syncRoot, eng.contentFilter)
+			work, err := eng.store.ShortcutChildWorkSnapshot(t.Context(), syncfixture.ShortcutNamespaceTestID, syncRoot, eng.contentFilter)
 			require.NoError(t, err)
 			assert.Len(t, work.RunCommands, 2, "the removed one's last sync and the other shared folder, not the new one")
 			if removedFirst {
@@ -107,7 +107,7 @@ func applySharedFolderChange(t *testing.T, eng *testEngine, removed string, name
 	for _, named := range names {
 		batch.Upserts = append(batch.Upserts, sharedFolderNamed(named[0], named[1]))
 	}
-	_, err := eng.baseline.ApplyShortcutTopology(t.Context(), batch)
+	_, err := eng.store.ApplyShortcutTopology(t.Context(), batch)
 	require.NoError(t, err)
 }
 
@@ -149,7 +149,7 @@ func TestEngine_ARemovedShortcutNeverSyncsTheFolderInItsWay(t *testing.T) {
 
 	applySharedFolderChange(t, eng, "new")
 	for range 2 { // before and after the local folders were looked at
-		work, err := eng.baseline.ShortcutChildWorkSnapshot(t.Context(), syncfixture.ShortcutNamespaceTestID, syncRoot, eng.contentFilter)
+		work, err := eng.store.ShortcutChildWorkSnapshot(t.Context(), syncfixture.ShortcutNamespaceTestID, syncRoot, eng.contentFilter)
 		require.NoError(t, err)
 		assert.Empty(t, work.RunCommands, "no last sync runs on the user's folder")
 		assert.Len(t, work.CleanupCommands, 1)

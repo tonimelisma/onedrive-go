@@ -182,7 +182,7 @@ CREATE TABLE remote_tree (
 );
 CREATE INDEX idx_remote_tree_place ON remote_tree(parent_id, name);
 
-CREATE VIEW baseline AS
+CREATE VIEW synced AS
     WITH RECURSIVE placed(key, path) AS (
         SELECT 0, ''
         UNION ALL

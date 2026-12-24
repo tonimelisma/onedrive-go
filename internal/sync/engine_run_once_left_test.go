@@ -92,7 +92,7 @@ func TestRunOnce_ReportCountsUnresolvedWork(t *testing.T) {
 	require.NoError(t, os.Mkdir(filepath.Join(syncRoot, "deep"), 0o750))
 	syncfixture.WriteLocalFile(t, syncRoot, "CON", "a name OneDrive reserves")
 	syncfixture.WriteLocalFile(t, syncRoot, "waiting.txt", "failed three times before")
-	require.NoError(t, eng.baseline.UpsertRetryWorkForTest(t.Context(), &syncdomain.RetryWorkRow{
+	require.NoError(t, eng.store.UpsertRetryWorkForTest(t.Context(), &syncdomain.RetryWorkRow{
 		Item:         2, // after the folder
 		Path:         "waiting.txt",
 		ActionType:   syncdomain.ActionUpload,
@@ -107,13 +107,13 @@ func TestRunOnce_ReportCountsUnresolvedWork(t *testing.T) {
 	assert.Equal(t, 1, report.UnsyncedIssues, "the reserved name")
 	assert.Equal(t, LeftWork{WillRetry: 1, StillOpen: 2}, report.LeftWork(), "the refused folder and the reserved name")
 
-	rows, err := eng.baseline.ListRetryWork(t.Context())
+	rows, err := eng.store.ListRetryWork(t.Context())
 	require.NoError(t, err)
 	assert.Len(t, rows, 2, "the refusal and the held upload: %+v", rows)
 	assert.LessOrEqual(t, len(rows), report.LastPassFailed+report.LeftForNextSync,
 		"every retry row the store keeps is an action the report already counts")
 
-	snapshot, err := eng.baseline.ReadDriveStatusSnapshot(t.Context())
+	snapshot, err := eng.store.ReadDriveStatusSnapshot(t.Context())
 	require.NoError(t, err)
 	assert.Equal(t, snapshot.UnsyncedIssueCount(), report.UnsyncedIssues, "the report counts what status reads")
 }
@@ -132,7 +132,7 @@ func TestRunOnce_RetryRowsThePlanDoesNotActOnAreGone(t *testing.T) {
 	ctx := t.Context()
 	future := time.Now().Add(time.Hour).UnixNano()
 	scope := syncdomain.SKQuotaOwn()
-	require.NoError(t, eng.baseline.UpsertBlockScope(ctx, &syncdomain.BlockScope{
+	require.NoError(t, eng.store.UpsertBlockScope(ctx, &syncdomain.BlockScope{
 		Key:           scope,
 		TrialInterval: time.Hour,
 		NextTrialAt:   time.Now().Add(time.Hour),
@@ -142,17 +142,17 @@ func TestRunOnce_RetryRowsThePlanDoesNotActOnAreGone(t *testing.T) {
 		{Item: syncfixture.ItemAt("gone/blocked.txt"), Path: "gone/blocked.txt", ActionType: syncdomain.ActionUpload, ScopeKey: scope, Blocked: true, AttemptCount: 1},
 		{Item: syncfixture.ItemAt("gone/deep"), Path: "gone/deep", ActionType: syncdomain.ActionFolderCreate, ConditionType: syncdomain.IssuePathTooLong, AttemptCount: 1, NextRetryAt: future},
 	} {
-		require.NoError(t, eng.baseline.UpsertRetryWorkForTest(ctx, row))
+		require.NoError(t, eng.store.UpsertRetryWorkForTest(ctx, row))
 	}
 
 	report, err := eng.RunOnce(ctx, syncdomain.SyncBidirectional, RunOptions{})
 	require.NoError(t, err)
 	assert.Zero(t, report.Failed+report.LeftForNextSync, "%+v", report)
 
-	rows, err := eng.baseline.ListRetryWork(ctx)
+	rows, err := eng.store.ListRetryWork(ctx)
 	require.NoError(t, err)
 	assert.Empty(t, rows, "no plan action, no retry row")
-	scopes, err := eng.baseline.ListBlockScopes(ctx)
+	scopes, err := eng.store.ListBlockScopes(ctx)
 	require.NoError(t, err)
 	assert.Empty(t, scopes, "a scope without blocked work goes with it")
 }
@@ -169,7 +169,7 @@ func TestRunOnce_ALastStoreReadThatFailsReturnsTheReportAndTheError(t *testing.T
 	eng, syncRoot := newTestEngine(t, remote.client(t))
 	eng.hooks.oneShotPassLimit = 1
 	syncfixture.WriteLocalFile(t, syncRoot, "a.txt", "content")
-	db := syncstoretest.RawDB(t, eng.baseline)
+	db := syncstoretest.RawDB(t, eng.store)
 	var damageErr error
 	eng.listeners.Activity = func(Activity) {
 		// An issue type no member has: the snapshot read refuses the row.
@@ -246,14 +246,14 @@ func TestRunOnce_DryRunLeavesUnresolvedZero(t *testing.T) {
 	remote := newMoveScenarioRemote(driveid.New(syncfixture.EngineTestDriveID))
 	eng, syncRoot := newTestEngine(t, remote.client(t))
 	syncfixture.WriteLocalFile(t, syncRoot, "waiting.txt", "failed three times before")
-	require.NoError(t, eng.baseline.UpsertRetryWorkForTest(t.Context(), &syncdomain.RetryWorkRow{
+	require.NoError(t, eng.store.UpsertRetryWorkForTest(t.Context(), &syncdomain.RetryWorkRow{
 		Item:         syncfixture.ItemAt("waiting.txt"),
 		Path:         "waiting.txt",
 		ActionType:   syncdomain.ActionUpload,
 		AttemptCount: syncfixture.UnresolvedTestRetryingAttempts,
 		NextRetryAt:  time.Now().Add(time.Hour).UnixNano(),
 	}))
-	syncstoretest.SeedObservationIssueForTest(t, eng.baseline, "CON", syncdomain.IssueInvalidFilename, syncdomain.ScopeKey{})
+	syncstoretest.SeedObservationIssueForTest(t, eng.store, "CON", syncdomain.IssueInvalidFilename, syncdomain.ScopeKey{})
 
 	report, err := eng.RunOnce(t.Context(), syncdomain.SyncBidirectional, RunOptions{DryRun: true})
 	require.NoError(t, err)
@@ -261,7 +261,7 @@ func TestRunOnce_DryRunLeavesUnresolvedZero(t *testing.T) {
 	assert.Zero(t, report.UnsyncedIssues)
 	assert.Zero(t, report.LeftForNextSync)
 
-	snapshot, err := eng.baseline.ReadDriveStatusSnapshot(t.Context())
+	snapshot, err := eng.store.ReadDriveStatusSnapshot(t.Context())
 	require.NoError(t, err)
 	assert.Positive(t, snapshot.UnsyncedIssueCount(), "the store does hold an issue")
 }
