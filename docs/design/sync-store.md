@@ -1254,6 +1254,11 @@ unchanged.
 Every other table is the one of today's schema. A begun step is JSON: nothing
 asks for a part of it.
 
+`acceptItemSchema` reads the generation first. A store of this generation is
+opened only when each table, index and view is exactly as this version makes it,
+compared with a store just made in memory; otherwise it is refused with the
+reset guidance (R-2.5.5). An empty database gets all of it in one transaction.
+
 - **The tree** (`store_remote_tree.go`). A folder that moves is one row, so an
   observation window needs no parking and no order: where every live item is
   goes in first, then the deletes, each with what is still in it. Two items

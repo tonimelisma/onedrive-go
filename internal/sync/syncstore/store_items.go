@@ -131,10 +131,59 @@ func itemColumns() string {
 // itemColumnCount is how many columns itemColumns names.
 const itemColumnCount = 6 + 2*20
 
-// acceptItemSchema refuses a store that is not one by item of this version.
-func acceptItemSchema(ctx context.Context, db *sql.DB, tables []string) error {
-	if !slices.Contains(tables, "store_metadata") {
-		return fmt.Errorf("%w: sync store generation marker is missing", errIncompatibleSchema)
+// applyItemSchema makes the schema by item in an empty database, and accepts
+// a database that has exactly it. now is when the store starts to remember.
+func applyItemSchema(ctx context.Context, db *sql.DB, now time.Time) error {
+	tables, err := listUserTables(ctx, db)
+	if err != nil {
+		return fmt.Errorf("syncstore: inspect schema tables: %w", err)
+	}
+	if len(tables) == 0 {
+		return createItemSchema(ctx, db, now)
+	}
+
+	return acceptItemSchema(ctx, db)
+}
+
+func createItemSchema(ctx context.Context, db *sql.DB, now time.Time) (err error) {
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("syncstore: begin the schema by item: %w", err)
+	}
+	defer func() { err = finalizeTxRollback(err, tx, "syncstore: rollback the schema by item") }()
+	for _, statement := range []string{canonicalSchemaSQL, itemSchemaSQL, sqlEnsureObservationStateRow} {
+		if _, err = tx.ExecContext(ctx, statement); err != nil {
+			return fmt.Errorf("syncstore: create the schema by item: %w", err)
+		}
+	}
+	if _, err = tx.ExecContext(ctx, sqlEnsureStoreMetadataRow, itemStoreGeneration); err != nil {
+		return fmt.Errorf("syncstore: mark the store by item: %w", err)
+	}
+	if _, err = tx.ExecContext(ctx, `INSERT INTO remembering VALUES (?)`, syncdomain.StoredTimeNano(now)); err != nil {
+		return fmt.Errorf("syncstore: date the store by item: %w", err)
+	}
+	if err = tx.Commit(); err != nil {
+		return fmt.Errorf("syncstore: commit the schema by item: %w", err)
+	}
+
+	return nil
+}
+
+// acceptItemSchema refuses a store that is not one by item of this version. The
+// marker decides first: a store of another version has another shape by design.
+// Then every table, column, index and view must be as this version makes them.
+func acceptItemSchema(ctx context.Context, db *sql.DB) error {
+	wanted, err := freshItemSchema(ctx)
+	if err != nil {
+		return err
+	}
+	found, err := schemaObjects(ctx, db)
+	if err != nil {
+		return err
+	}
+	const marker = "table store_metadata"
+	if found[marker] != wanted[marker] {
+		return fmt.Errorf("%w: sync store generation marker is missing or of another form", errIncompatibleSchema)
 	}
 	if err := requireStoreGenerationMarker(ctx, db); err != nil {
 		return err
@@ -146,42 +195,53 @@ func acceptItemSchema(ctx context.Context, db *sql.DB, tables []string) error {
 	if stored != itemStoreGeneration {
 		return &storeGenerationError{stored: stored, current: itemStoreGeneration}
 	}
+	for _, objects := range []map[string]string{wanted, found} {
+		for name := range objects {
+			if found[name] != wanted[name] {
+				return fmt.Errorf("%w: %s is not as this version makes it", errIncompatibleSchema, name)
+			}
+		}
+	}
 
 	return nil
 }
 
-// applyItemSchema makes the schema by item in an empty database, and accepts
-// a database that has it. now is when the store starts to remember.
-func applyItemSchema(ctx context.Context, db *sql.DB, now time.Time) (err error) {
-	tables, err := listUserTables(ctx, db)
+// freshItemSchema is the schema of a store just made.
+func freshItemSchema(ctx context.Context) (objects map[string]string, err error) {
+	db, err := sql.Open(SqliteDriverName, ":memory:")
 	if err != nil {
-		return fmt.Errorf("syncstore: inspect schema tables: %w", err)
+		return nil, fmt.Errorf("syncstore: opening a store to compare with: %w", err)
 	}
-	if len(tables) > 0 {
-		return acceptItemSchema(ctx, db, tables)
-	}
-	if err = createCanonicalSchema(ctx, db); err != nil {
-		return fmt.Errorf("syncstore: create the schema by item: %w", err)
-	}
-	tx, err := db.BeginTx(ctx, nil)
-	if err != nil {
-		return fmt.Errorf("syncstore: begin the schema by item: %w", err)
-	}
-	defer func() { err = finalizeTxRollback(err, tx, "syncstore: rollback the schema by item") }()
-	if _, err = tx.ExecContext(ctx, itemSchemaSQL); err != nil {
-		return fmt.Errorf("syncstore: create the schema by item: %w", err)
-	}
-	if _, err = tx.ExecContext(ctx, `UPDATE store_metadata SET schema_generation = ?`, itemStoreGeneration); err != nil {
-		return fmt.Errorf("syncstore: mark the store by item: %w", err)
-	}
-	if _, err = tx.ExecContext(ctx, `INSERT INTO remembering VALUES (?)`, syncdomain.StoredTimeNano(now)); err != nil {
-		return fmt.Errorf("syncstore: date the store by item: %w", err)
-	}
-	if err = tx.Commit(); err != nil {
-		return fmt.Errorf("syncstore: commit the schema by item: %w", err)
+	defer func() { err = errors.Join(err, db.Close()) }()
+	db.SetMaxOpenConns(1) // each connection has a database of its own
+	if err := createItemSchema(ctx, db, time.Time{}); err != nil {
+		return nil, err
 	}
 
-	return nil
+	return schemaObjects(ctx, db)
+}
+
+// schemaObjects are the statements that make the tables, indexes and views of
+// a database, by what they make, however they are laid out.
+func schemaObjects(ctx context.Context, db *sql.DB) (objects map[string]string, err error) {
+	rows, err := db.QueryContext(ctx, `SELECT type || ' ' || name, COALESCE(sql, '') FROM sqlite_master WHERE name NOT LIKE 'sqlite_%'`)
+	if err != nil {
+		return nil, fmt.Errorf("syncstore: reading the schema: %w", err)
+	}
+	defer rows.Close() //nolint:errcheck // read-only cursor; iteration errors are reported by rows.Err
+	objects = map[string]string{}
+	for rows.Next() {
+		var name, statement string
+		if err := rows.Scan(&name, &statement); err != nil {
+			return nil, fmt.Errorf("syncstore: reading the schema: %w", err)
+		}
+		objects[name] = strings.Join(strings.Fields(statement), " ")
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("syncstore: reading the schema: %w", err)
+	}
+
+	return objects, nil
 }
 
 // ByItem reports whether the store keeps its state by item.
