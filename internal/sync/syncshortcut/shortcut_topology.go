@@ -132,7 +132,8 @@ func CloneShortcutRootIdentity(identity *ShortcutRootIdentity) *ShortcutRootIden
 
 type ShortcutChildCleanupCommand struct {
 	ChildMountID string
-	LocalRoot    string
+	// DisplayName is the shared folder's name, for messages.
+	DisplayName string
 	// RemoteDriveID is the drive that holds the shared folder.
 	RemoteDriveID string
 	AckRef        ShortcutChildAckRef

@@ -222,7 +222,7 @@ func TestReceiveParentChildWorkSnapshot_UsesParentCleanupRequests(t *testing.T) 
 		parent.id().String(),
 		syncshortcut.ShortcutChildCleanupCommand{
 			ChildMountID: config.ChildMountID(parent.id().String(), "binding-old"),
-			LocalRoot:    filepath.Join(parent.syncRoot(), "Shortcuts", "Old"),
+			DisplayName:  "Old",
 			AckRef:       testShortcutChildAckRef(t, "binding-old"),
 		},
 	))
@@ -240,13 +240,13 @@ func TestReceiveParentChildWorkSnapshot_UsesParentCleanupRequests(t *testing.T) 
 	require.Len(t, decisions.Mounts, 1)
 	require.Len(t, decisions.CleanupChildren, 1)
 	assert.Equal(t, config.ChildMountID(parent.id().String(), "binding-old"), decisions.CleanupChildren[0].mountID)
-	assert.Equal(t, filepath.Join(parent.syncRoot(), "Shortcuts", "Old"), decisions.CleanupChildren[0].localRoot)
+	assert.Equal(t, "Old", decisions.CleanupChildren[0].displayName)
 
 	publication, changed = cache.receive(parent.id(), cleanupRequestSnapshot(
 		parent.id().String(),
 		syncshortcut.ShortcutChildCleanupCommand{
 			ChildMountID: config.ChildMountID(parent.id().String(), "binding-old"),
-			LocalRoot:    filepath.Join(parent.syncRoot(), "Shortcuts", "Old"),
+			DisplayName:  "Old",
 			AckRef:       testShortcutChildAckRef(t, "binding-old"),
 		},
 	))
@@ -260,7 +260,6 @@ func TestParentCleanupRequestUsesExplicitArtifactScope(t *testing.T) {
 	t.Parallel()
 
 	parent := testParentMountSpec()
-	requestedRoot := filepath.Join(t.TempDir(), "published-child-root")
 	requestedMountID := config.ChildMountID(parent.id().String(), "binding-cleanup")
 	decisions, err := buildRuntimeWorkForParents(
 		[]*mountSpec{parent},
@@ -269,7 +268,7 @@ func TestParentCleanupRequestUsesExplicitArtifactScope(t *testing.T) {
 				parent.id().String(),
 				syncshortcut.ShortcutChildCleanupCommand{
 					ChildMountID: requestedMountID,
-					LocalRoot:    requestedRoot,
+					DisplayName:  "Published",
 					AckRef:       testShortcutChildAckRef(t, "binding-cleanup"),
 				},
 			),
@@ -280,8 +279,7 @@ func TestParentCleanupRequestUsesExplicitArtifactScope(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, decisions.CleanupChildren, 1)
 	assert.Equal(t, requestedMountID, decisions.CleanupChildren[0].mountID)
-	assert.Equal(t, requestedRoot, decisions.CleanupChildren[0].localRoot)
-	assert.NotEqual(t, filepath.Join(parent.syncRoot(), "Shortcuts", "Old"), decisions.CleanupChildren[0].localRoot)
+	assert.Equal(t, "Published", decisions.CleanupChildren[0].displayName)
 }
 
 // Validates: R-2.4.8, R-4.1.4
@@ -297,24 +295,14 @@ func TestParentCleanupRequestRequiresExplicitArtifactScope(t *testing.T) {
 		{
 			name: "child mount ID",
 			request: syncshortcut.ShortcutChildCleanupCommand{
-				LocalRoot: filepath.Join(t.TempDir(), "child"),
-				AckRef:    testShortcutChildAckRef(t, "binding-cleanup"),
+				AckRef: testShortcutChildAckRef(t, "binding-cleanup"),
 			},
 			want: "missing child mount ID",
-		},
-		{
-			name: "local root",
-			request: syncshortcut.ShortcutChildCleanupCommand{
-				ChildMountID: config.ChildMountID(parent.id().String(), "binding-cleanup"),
-				AckRef:       testShortcutChildAckRef(t, "binding-cleanup"),
-			},
-			want: "missing child local root",
 		},
 		{
 			name: "ack ref",
 			request: syncshortcut.ShortcutChildCleanupCommand{
 				ChildMountID: config.ChildMountID(parent.id().String(), "binding-cleanup"),
-				LocalRoot:    filepath.Join(t.TempDir(), "child"),
 			},
 			want: "missing acknowledgement reference",
 		},

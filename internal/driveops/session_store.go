@@ -248,17 +248,14 @@ func (s *SessionStore) Delete(driveID, localPath string) error {
 	return nil
 }
 
-// DeleteForScope removes upload sessions owned by a mount scope and returns
-// how many it removed, with every file it could not read or remove, joined,
-// for its caller to report once. MountID is exact; LocalRoot also matches
-// records rooted below that path so child cleanup catches records written
-// while a shortcut root was temporarily nested. A file that holds no readable
-// record is removed too, whatever scope it was written for, and is not
-// counted.
-func (s *SessionStore) DeleteForScope(mountID, localRoot string) (int, error) {
+// DeleteForMount removes a mount's upload sessions and returns how many it
+// removed, with every file it could not read or remove, joined, for its caller
+// to report once. A mount is known by its ID, never by its folder: another may
+// have that folder's place by now. A file that holds no readable record is
+// removed too, whatever mount it was written for, and is not counted.
+func (s *SessionStore) DeleteForMount(mountID string) (int, error) {
 	mountID = strings.TrimSpace(mountID)
-	localRoot = strings.TrimSpace(localRoot)
-	if mountID == "" && localRoot == "" {
+	if mountID == "" {
 		return 0, nil
 	}
 
@@ -283,7 +280,7 @@ func (s *SessionStore) DeleteForScope(mountID, localRoot string) (int, error) {
 		if entry.IsDir() || !strings.HasSuffix(entry.Name(), sessionRecordSuffix) {
 			continue
 		}
-		removed, err := s.deleteRecordForScope(root, entry.Name(), mountID, localRoot)
+		removed, err := s.deleteRecordForMount(root, entry.Name(), mountID)
 		if err != nil {
 			errs = append(errs, err)
 			continue
@@ -312,7 +309,7 @@ func (s *SessionStore) logSkippedRecord(name string, reason error) {
 // written for, so it is removed with one warning naming the file and the
 // reason, and is not counted; a file it cannot read or remove is the error.
 // A file gone since the listing is neither.
-func (s *SessionStore) deleteRecordForScope(root *fsroot.Root, name, mountID, localRoot string) (bool, error) {
+func (s *SessionStore) deleteRecordForMount(root *fsroot.Root, name, mountID string) (bool, error) {
 	data, err := root.ReadFile(name)
 	if errors.Is(err, os.ErrNotExist) {
 		return false, nil
@@ -333,7 +330,7 @@ func (s *SessionStore) deleteRecordForScope(root *fsroot.Root, name, mountID, lo
 
 		return false, nil
 	}
-	if !sessionRecordMatchesScope(rec, mountID, localRoot) {
+	if rec.MountID != mountID {
 		return false, nil
 	}
 	if err := root.Remove(name); err != nil && !errors.Is(err, os.ErrNotExist) {
@@ -346,31 +343,6 @@ func (s *SessionStore) deleteRecordForScope(root *fsroot.Root, name, mountID, lo
 	)
 
 	return true, nil
-}
-
-func sessionRecordMatchesScope(rec *SessionRecord, mountID, localRoot string) bool {
-	if mountID != "" && rec.MountID == mountID {
-		return true
-	}
-	return localRootContains(localRoot, rec.LocalRoot)
-}
-
-func localRootContains(root, candidate string) bool {
-	root = strings.TrimSpace(root)
-	candidate = strings.TrimSpace(candidate)
-	if root == "" || candidate == "" {
-		return false
-	}
-	root = filepath.Clean(root)
-	candidate = filepath.Clean(candidate)
-	if root == candidate {
-		return true
-	}
-	rel, err := filepath.Rel(root, candidate)
-	if err != nil {
-		return false
-	}
-	return rel != "." && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
 }
 
 // RecordsForLocalPaths returns every readable record of an upload of one of
@@ -464,7 +436,7 @@ func (s *SessionStore) CleanStale(maxAge time.Duration) (int, error) {
 
 // removeStaleEntries removes each session file among entries last written
 // before cutoff and returns how many it removed. It goes on past a failure and
-// returns every one joined, as DeleteForScope does, for the caller to report
+// returns every one joined, as DeleteForMount does, for the caller to report
 // once; a file gone since the listing is not a failure.
 func (s *SessionStore) removeStaleEntries(root *fsroot.Root, entries []os.DirEntry, cutoff time.Time) (int, error) {
 	var errs []error

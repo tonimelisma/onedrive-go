@@ -62,7 +62,7 @@ func TestShortcutChildArtifactCleanupExecutor_ReturnsStateArtifactRemoveFailure(
 		remove: func(string) error {
 			return removeErr
 		},
-		deleteUploadSessions: func(string, string) error {
+		deleteUploadSessions: func(string) error {
 			return nil
 		},
 	}
@@ -100,13 +100,13 @@ func TestShortcutChildArtifactCleanupExecutor_KeepsTheStateWhileAnEngineHoldsIt(
 			touched = append(touched, "remove "+path)
 			return nil
 		},
-		deleteUploadSessions: func(string, string) error {
+		deleteUploadSessions: func(string) error {
 			touched = append(touched, "uploads")
 			return nil
 		},
 	}
 
-	err = executor.purge(t.Context(), shortcutChildArtifactScope{mountID: childMountID, localRoot: t.TempDir()})
+	err = executor.purge(t.Context(), shortcutChildArtifactScope{mountID: childMountID})
 	require.ErrorIs(t, err, syncengine.ErrSyncStoreInUse)
 	assertShortcutCleanupClass(t, err, shortcutChildArtifactCleanupStateArtifactFailure)
 	assert.Empty(t, touched, "nothing of a child whose store is in use is cleaned up")
@@ -127,7 +127,7 @@ func TestShortcutChildArtifactCleanupExecutor_ReturnsUploadSessionFailure(t *tes
 		remove: func(string) error {
 			return nil
 		},
-		deleteUploadSessions: func(string, string) error {
+		deleteUploadSessions: func(string) error {
 			return errors.New("session store unavailable")
 		},
 	}
@@ -154,7 +154,7 @@ func TestOrchestratorCleanupWithEmptyDataDirFailsLoudly(t *testing.T) {
 			mountID:     childMountID,
 			namespaceID: "personal:parent-example-com",
 			ackRef:      testShortcutChildAckRef(t, "binding-empty-data-dir"),
-			localRoot:   filepath.Join(t.TempDir(), "Shortcut"),
+			displayName: "Shortcut",
 		}}},
 		map[mountID]shortcutChildAckHandle{},
 		nil,
@@ -183,8 +183,8 @@ func TestOrchestratorPurgeShortcutChildArtifactsForDecisionsUsesInjectedExecutor
 			removed = append(removed, path)
 			return nil
 		},
-		deleteUploadSessions: func(mountID string, localRoot string) error {
-			sessions = append(sessions, shortcutChildArtifactScope{mountID: mountID, localRoot: localRoot})
+		deleteUploadSessions: func(mountID string) error {
+			sessions = append(sessions, shortcutChildArtifactScope{mountID: mountID})
 			return nil
 		},
 	}
@@ -193,7 +193,7 @@ func TestOrchestratorPurgeShortcutChildArtifactsForDecisionsUsesInjectedExecutor
 			mountID:     childMountID,
 			namespaceID: "personal:parent-example-com",
 			ackRef:      testShortcutChildAckRef(t, "binding-cleanup"),
-			localRoot:   filepath.Join(t.TempDir(), "Shortcut"),
+			displayName: "Shortcut",
 		}},
 	}
 	ackers := map[mountID]shortcutChildAckHandle{
@@ -230,7 +230,7 @@ func TestOrchestratorPurgeShortcutChildArtifactsForDecisionsReturnsAckFailureAft
 		remove: func(string) error {
 			return nil
 		},
-		deleteUploadSessions: func(mountID string, _ string) error {
+		deleteUploadSessions: func(mountID string) error {
 			cleaned = append(cleaned, mountID)
 			return nil
 		},
@@ -277,7 +277,7 @@ func TestOrchestratorPurgeShortcutChildArtifactsForDecisionsRequiresLiveParentAc
 		remove: func(string) error {
 			return nil
 		},
-		deleteUploadSessions: func(string, string) error {
+		deleteUploadSessions: func(string) error {
 			return nil
 		},
 	}
@@ -314,7 +314,7 @@ func TestOrchestratorPurgeShortcutChildArtifactsRecordsMixedCleanupDiagnostics(t
 		remove: func(string) error {
 			return nil
 		},
-		deleteUploadSessions: func(mountID string, _ string) error {
+		deleteUploadSessions: func(mountID string) error {
 			if mountID == artifactFailMountID {
 				return errors.New("session store unavailable")
 			}
@@ -327,13 +327,13 @@ func TestOrchestratorPurgeShortcutChildArtifactsRecordsMixedCleanupDiagnostics(t
 				mountID:     artifactFailMountID,
 				namespaceID: "personal:parent-example-com",
 				ackRef:      testShortcutChildAckRef(t, "binding-artifact-fail"),
-				localRoot:   filepath.Join(t.TempDir(), "ArtifactFail"),
+				displayName: "ArtifactFail",
 			},
 			{
 				mountID:     ackFailMountID,
 				namespaceID: "personal:parent-example-com",
 				ackRef:      testShortcutChildAckRef(t, "binding-ack-fail"),
-				localRoot:   filepath.Join(t.TempDir(), "AckFail"),
+				displayName: "AckFail",
 			},
 		},
 	}
@@ -371,7 +371,7 @@ func TestOrchestratorPurgeShortcutChildArtifactsClearsDiagnosticsAfterSuccessful
 		remove: func(string) error {
 			return nil
 		},
-		deleteUploadSessions: func(string, string) error {
+		deleteUploadSessions: func(string) error {
 			return nil
 		},
 	}
@@ -380,7 +380,7 @@ func TestOrchestratorPurgeShortcutChildArtifactsClearsDiagnosticsAfterSuccessful
 			mountID:     childMountID,
 			namespaceID: "personal:parent-example-com",
 			ackRef:      testShortcutChildAckRef(t, "binding-retry-success"),
-			localRoot:   filepath.Join(t.TempDir(), "RetrySuccess"),
+			displayName: "RetrySuccess",
 		}},
 	}
 
@@ -415,7 +415,7 @@ func TestOrchestratorPurgeShortcutChildArtifactsClearsDiagnosticsWhenNoCleanupWo
 		remove: func(string) error {
 			return nil
 		},
-		deleteUploadSessions: func(string, string) error {
+		deleteUploadSessions: func(string) error {
 			return nil
 		},
 	}
@@ -425,7 +425,7 @@ func TestOrchestratorPurgeShortcutChildArtifactsClearsDiagnosticsWhenNoCleanupWo
 			mountID:     childMountID,
 			namespaceID: "personal:parent-example-com",
 			ackRef:      testShortcutChildAckRef(t, "binding-no-work-remains"),
-			localRoot:   filepath.Join(t.TempDir(), "NoWorkRemains"),
+			displayName: "NoWorkRemains",
 		}}},
 		nil,
 		nil,
@@ -458,7 +458,7 @@ func TestOrchestratorPurgeShortcutChildArtifactsKeepsDiagnosticsForParentScopedN
 		remove: func(string) error {
 			return nil
 		},
-		deleteUploadSessions: func(string, string) error {
+		deleteUploadSessions: func(string) error {
 			return nil
 		},
 	}
@@ -468,7 +468,7 @@ func TestOrchestratorPurgeShortcutChildArtifactsKeepsDiagnosticsForParentScopedN
 			mountID:     childMountID,
 			namespaceID: "personal:parent-a-example-com",
 			ackRef:      testShortcutChildAckRef(t, "binding-parent-a"),
-			localRoot:   filepath.Join(t.TempDir(), "ParentA"),
+			displayName: "ParentA",
 		}}},
 		nil,
 		nil,

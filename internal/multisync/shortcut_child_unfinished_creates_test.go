@@ -59,7 +59,7 @@ func TestShortcutCleanupRemovesTheEmptyFileOfAnUnfinishedUpload(t *testing.T) {
 	writeKilledUploadStore(t, statePath)
 	cleanups, err := shortcutChildArtifactCleanups(map[mountID]syncshortcut.ShortcutChildWorkSnapshot{
 		parent: {CleanupCommands: []syncshortcut.ShortcutChildCleanupCommand{{
-			ChildMountID: childMountID, LocalRoot: t.TempDir(), RemoteDriveID: "00000000000000ff",
+			ChildMountID: childMountID, DisplayName: "Team", RemoteDriveID: "00000000000000ff",
 			AckRef: testShortcutChildAckRef(t, "binding-unfinished"),
 		}}},
 	})

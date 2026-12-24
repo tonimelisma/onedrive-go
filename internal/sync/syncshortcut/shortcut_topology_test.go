@@ -43,6 +43,7 @@ func TestShortcutChildWorkSnapshotIncludesExplicitCleanupScope(t *testing.T) {
 			NamespaceID:       syncfixture.ShortcutNamespaceTestID,
 			BindingItemID:     "binding-cleanup",
 			RelativeLocalPath: "Shortcuts/Old",
+			LocalAlias:        "Old",
 			State:             ShortcutRootStateRemovedChildCleanupPending,
 		}},
 	)
@@ -51,7 +52,7 @@ func TestShortcutChildWorkSnapshotIncludesExplicitCleanupScope(t *testing.T) {
 	require.Len(t, publication.CleanupCommands, 1)
 	cleanup := publication.CleanupCommands[0]
 	assert.Equal(t, "personal:owner-example-com|binding:binding-cleanup", cleanup.ChildMountID)
-	assert.Equal(t, filepath.Join(parentRoot, "Shortcuts", "Old"), cleanup.LocalRoot)
+	assert.Equal(t, "Old", cleanup.DisplayName)
 	assert.False(t, cleanup.AckRef.IsZero())
 }
 
@@ -166,7 +167,7 @@ func TestShortcutChildWorkSnapshotEqualityIsSyncOwned(t *testing.T) {
 		}},
 		CleanupCommands: []ShortcutChildCleanupCommand{{
 			ChildMountID: "personal:owner-example-com|binding:cleanup-b",
-			LocalRoot:    filepath.Join("parent", "B"),
+			DisplayName:  "B",
 			AckRef:       NewShortcutChildAckRefForTest("cleanup-b"),
 		}},
 	})
@@ -189,7 +190,7 @@ func TestShortcutChildWorkSnapshotEqualityIsSyncOwned(t *testing.T) {
 		}},
 		CleanupCommands: []ShortcutChildCleanupCommand{{
 			ChildMountID: "personal:owner-example-com|binding:cleanup-b",
-			LocalRoot:    filepath.Join("parent", "B"),
+			DisplayName:  "B",
 			AckRef:       NewShortcutChildAckRefForTest("cleanup-b"),
 		}},
 	})
