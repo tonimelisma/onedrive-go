@@ -810,14 +810,12 @@ func (r *modelRun) takeConcurrentEdits() []syncfixture.ModelEdit {
 // create whose own answer was lost and a session that timed out once the
 // empty item existed. The run asserts that the seed still draws both, so a
 // change that renumbers what a seed does cannot quietly drop them. It is the
-// first seed that draws both since item IDs and upload URLs are named from
-// what they name (the seeds below it draw one or neither).
-const chaosRaceSeed = 79
+// first seed that draws both whether the engine plans by path or by item.
+const chaosRaceSeed = 81
 
 // The draws are those of a byte-exact volume, as Linux's are: the model's
 // case-variant creates are one entry on a case-insensitive volume (macOS by
-// default), the run takes another course there, and seed 79 drew no
-// timed-out session on macOS while it converged as it must. The run checks
+// default), so the run takes another course there. The run checks
 // the draws only where the seed was chosen, and every model check
 // everywhere.
 //
