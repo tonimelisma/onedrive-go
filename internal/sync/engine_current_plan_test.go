@@ -128,9 +128,9 @@ func TestFilterLifecycle_LocalSnapshotRefreshAndRemoteRawReprojection(t *testing
 			}, "token-current"), nil
 		},
 	}
-	eng, syncRoot := newTestEngine(t, mock)
 	ctx := t.Context()
 	clock := syncfixture.NewManualClock(time.Date(2026, 4, 29, 9, 0, 0, 0, time.UTC))
+	eng, syncRoot := newTestEngineInDirWith(t, ctx, mock, t.TempDir(), func(inputs *engineInputs) { inputs.hooks.clock = clock })
 	installManualClockForTestEngine(eng, clock)
 
 	syncfixture.WriteLocalFile(t, syncRoot, "visible/local.txt", "visible local")

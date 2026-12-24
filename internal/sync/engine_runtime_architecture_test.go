@@ -155,6 +155,7 @@ func TestRuntimeArchitecture_SteadyStatePrepareUsesCommittedTruthOnly(t *testing
 		Hash:     "hash-1",
 		Size:     10,
 	}}}, ""))
+	rt.noteListing(rt.deps.now())
 
 	runtime, err := rt.runSteadyStateCurrentPlan(ctx, syncdomain.SyncDownloadOnly)
 	require.NoError(t, err)

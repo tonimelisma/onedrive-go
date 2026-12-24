@@ -25,7 +25,7 @@ func TestNewSyncStore_CreatesCanonicalSchema(t *testing.T) {
 	tables, err := listUserTables(ctx, store.db)
 	require.NoError(t, err)
 	synced, oneDrive := itemTables(store)
-	assert.ElementsMatch(t, []string{
+	want := []string{
 		synced,
 		"block_scopes",
 		"delete_ledger",
@@ -42,7 +42,11 @@ func TestNewSyncStore_CreatesCanonicalSchema(t *testing.T) {
 		"retry_work",
 		"shortcut_roots",
 		"store_metadata",
-	}, tables)
+	}
+	if store.ByItem() {
+		want = append(want, "remembering")
+	}
+	assert.ElementsMatch(t, want, tables)
 
 	columns, err := listTableColumns(ctx, store.db, "observation_state")
 	require.NoError(t, err)

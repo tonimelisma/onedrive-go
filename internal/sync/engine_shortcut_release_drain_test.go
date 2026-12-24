@@ -400,10 +400,11 @@ func TestReleaseLocalTree_ARestoreThatFailsStillPutsBackTheRestOfTheBatch(t *tes
 	syncRoot := eng.syncRoot
 	runScenarioPass(t, eng)
 	rewriteBaselineLocalHash(t, eng, releaseFileA)
-	// Forgetting the five rows deletes them; the first row written after that
-	// restores the refused Docs/a.txt (Docs/sub/b.txt left before it).
+	// The first row written after the five are forgotten restores the refused
+	// Docs/a.txt (Docs/sub/b.txt left before it). By path forgetting deletes a
+	// row; by item it writes the item down as one that this side never had.
 	errRestore := errors.New("restore refused")
-	fault.Arm(byPlanner(t, "INSERT INTO baseline", "INTO items"), errRestore)
+	fault.ArmAfter(byPlanner(t, "INSERT INTO baseline", "INTO items"), byPlanner(t, 0, 5), errRestore)
 
 	report := &Report{Mode: syncdomain.SyncBidirectional}
 	err := eng.releaseLocalTree(t.Context(), report)
