@@ -20,6 +20,7 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/graph"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncexec"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
+	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncstoretest"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 	"github.com/tonimelisma/onedrive-go/internal/synctest"
 )
@@ -292,6 +293,38 @@ func TestRunOnce_AConflictCopyAtThePassBoundIsUploaded(t *testing.T) {
 	assert.Contains(t, modelContents(remote.tree()), "edited here\n", "the pass that makes the copy uploads it")
 	assert.Zero(t, report.LeftWork().WillRetry, "%+v", report)
 	assert.False(t, report.LocalTreeHolds().Any())
+}
+
+// Validates: R-2.1.7, R-6.6.28
+//
+// Forgetting an item both sides no longer have is part of saving the decision
+// and no action of its own: a store that cannot do it fails the run, whatever
+// the pass, and the next run forgets the item.
+func TestRunOnce_AnItemGoneFromBothSidesThatCannotBeForgottenFailsTheRun(t *testing.T) {
+	t.Parallel()
+
+	remote := newMoveScenarioRemote(driveid.New(syncfixture.EngineTestDriveID))
+	remote.addFile(t, "item-keep", "root", "keep.txt", "keep\n")
+	remote.addFile(t, "item-gone", "root", "gone.txt", "gone\n")
+	eng, syncRoot := newTestEngine(t, remote.client(t))
+	runScenarioPass(t, eng)
+	db := syncstoretest.RawDB(t, eng.store)
+	_, err := db.ExecContext(t.Context(), `CREATE TRIGGER refuse_to_forget BEFORE DELETE ON items
+		BEGIN SELECT RAISE(ABORT, 'refused for the test'); END`)
+	require.NoError(t, err)
+	require.NoError(t, os.Remove(filepath.Join(syncRoot, "gone.txt")))
+	remote.deleteAt(t, "gone.txt")
+
+	_, err = eng.RunOnce(t.Context(), syncdomain.SyncBidirectional, RunOptions{})
+	require.ErrorContains(t, err, "refused for the test")
+
+	_, err = db.ExecContext(t.Context(), `DROP TRIGGER refuse_to_forget`)
+	require.NoError(t, err)
+	report, err := eng.RunOnce(t.Context(), syncdomain.SyncBidirectional, RunOptions{})
+	require.NoError(t, err)
+	assert.Zero(t, report.Failed, "%+v", report)
+	assert.False(t, report.LeftWork().Any(), "%+v", report)
+	requireScenarioQuietPlan(t, eng)
 }
 
 // Validates: R-2.4.8, R-6.4.9

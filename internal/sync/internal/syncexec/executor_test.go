@@ -1719,6 +1719,55 @@ func TestExecutor_Upload_SourceHashChangedBeforeTransferReturnsStalePrecondition
 	assert.Equal(t, syncdomain.PermissionCapabilityLocalRead, o.FailureCapability)
 }
 
+// Validates: R-2.8.10, R-2.2.4
+//
+// A file edited while it is sent, whose size and modification time are what
+// they were, shows it in its change time alone: the content was hashed before
+// the edit, and what is sent is read after it.
+func TestExecutor_Upload_AnEditWhileItIsSentShowsInTheChangeTimeAlone(t *testing.T) {
+	t.Parallel()
+
+	var path string
+	var before os.FileInfo
+	ul := &syncfixture.ExecutorMockUploader{
+		UploadFn: func(_ context.Context, _ driveid.ID, _, _ string, content io.ReaderAt, size int64, _ time.Time, _ graph.ProgressFunc) (*graph.Item, error) {
+			for { // the filesystem's clock may not have moved since the file was written
+				require.NoError(t, os.WriteFile(path, []byte("edited\n"), 0o600))
+				require.NoError(t, os.Chtimes(path, before.ModTime(), before.ModTime()))
+				now, err := os.Stat(path)
+				require.NoError(t, err)
+				if syncdomain.FileChangeTime(now) != syncdomain.FileChangeTime(before) {
+					break
+				}
+			}
+			if _, err := content.ReadAt(make([]byte, size), 0); err != nil {
+				return nil, fmt.Errorf("reading the source: %w", err)
+			}
+
+			return &graph.Item{ID: "sent"}, nil
+		},
+	}
+	cfg, syncRoot := newTestExecutorConfig(t, &syncfixture.ExecutorMockItemClient{}, &syncfixture.ExecutorMockDownloader{}, ul)
+	path = syncfixture.WriteExecTestFile(t, syncRoot, "a.txt", "first!\n")
+	before, err := os.Stat(path)
+	require.NoError(t, err)
+	if syncdomain.FileChangeTime(before) == 0 {
+		t.Skip("this platform tells no change time")
+	}
+
+	o := NewExecution(cfg, syncfixture.EmptySyncedState()).ExecuteUpload(t.Context(), &syncdomain.Action{
+		Type: syncdomain.ActionUpload, Path: "a.txt", DriveID: driveid.New(synctest.TestDriveID),
+		Local: &syncdomain.LocalState{
+			ItemType: syncdomain.ItemTypeFile, Hash: syncfixture.HashContentQuickXor(t, "first!\n"),
+			Size: before.Size(), Mtime: before.ModTime().UnixNano(), LocalCtime: syncdomain.FileChangeTime(before),
+		},
+	})
+
+	syncfixture.RequireOutcomeFailure(t, &o)
+	require.ErrorIs(t, o.Error, syncdomain.ErrActionPreconditionChanged)
+	assert.ErrorContains(t, o.Error, "changed since it was observed")
+}
+
 // Validates: R-2.4.6, R-2.8.10
 func TestExecutor_Upload_SymlinkAliasSourceUsesFollowedTargetPrecondition(t *testing.T) {
 	t.Parallel()

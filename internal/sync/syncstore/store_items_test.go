@@ -2,6 +2,7 @@ package syncstore
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"math/rand/v2"
@@ -581,6 +582,41 @@ func TestStoreItems_ACrashLosesTheRecordNotTheNote(t *testing.T) {
 	assert.Empty(t, d.rowsHere())
 	require.NoError(t, d.ForgetStep(t.Context(), step))
 	assert.Nil(t, d.item(7).Sides[syncdecide.Here].Begun)
+}
+
+// A file that a cut move left under two names loses both to the step that puts
+// it elsewhere, and what is recorded of this side loses them too.
+//
+// Validates: R-2.12.9
+func TestStoreItems_AStepTakesBothNamesOfAHalfMovedFileOutOfTheRecord(t *testing.T) {
+	t.Parallel()
+	for _, kind := range []syncdecide.StepKind{syncdecide.Move, syncdecide.Delete} {
+		d := newItemDrive(t, 1)
+		item := syncdecide.Item{Key: 7, Type: syncdomain.ItemTypeFile}
+		held := syncdecide.Held{
+			Presence: syncdecide.Has, Place: syncdecide.Place{Name: "old"}, Version: 1, Facts: syncdecide.Facts{Hash: "h"},
+			Begun: &syncdecide.Begun{Kind: syncdecide.Move, To: syncdecide.Place{Name: "second"}, Version: 1, At: 5},
+		}
+		item.Sides[syncdecide.Here] = held
+		require.NoError(t, d.SaveDecision(t.Context(), &syncdecide.Decision{Items: []*syncdecide.Item{&item}}))
+		d.inTx(func(tx sqlTxRunner) error {
+			return errors.Join(insertPath("old")(t.Context(), tx), insertPath("second")(t.Context(), tx), insertPath("other")(t.Context(), tx))
+		})
+
+		step := &syncdecide.Step{Kind: kind, Item: 7, Type: item.Type, Side: syncdecide.Here, Version: 1, Before: held}
+		want := []string{"other"}
+		if kind == syncdecide.Move {
+			step.To = syncdecide.Place{Name: "new"}
+			want = []string{"new", "other"}
+		}
+		require.NoError(t, d.CommitStep(t.Context(), &StepCommit{Step: step, Result: &syncdecide.Result{Version: 1, At: 6, Facts: held.Facts}}))
+
+		var paths []string
+		for _, row := range d.rowsHere() {
+			paths = append(paths, row.Path)
+		}
+		assert.ElementsMatch(t, want, paths, kind)
+	}
 }
 
 // A row that cannot be read back is no file that is gone: the look ends with an
