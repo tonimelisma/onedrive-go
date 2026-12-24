@@ -1271,6 +1271,8 @@ asks for a part of it.
   `remote_tree` or `local_state`, with the delete ledger. A folder delete that
   left ignored content keeps the item on this side alone and records it in
   `kept_local_folders`.
+- **A release.** `TakeItem` removes an item from the store and returns it whole;
+  `PutItem` puts it back when its file could not be deleted here.
 
 `TestStoreByItem_APartOfTheDriveDecidesAsTheWholeDoes` changes both sides at
 random and checks on every look that the part gives the decision of the whole,

@@ -416,8 +416,7 @@ func TestBootstrapSync_ReconcilesRemoteDeleteDriftWithoutFreshDelta(t *testing.T
 
 	driveID := driveid.New(syncfixture.EngineTestDriveID)
 	mock := &syncfixture.EngineMockClient{
-		// OneDrive answers 404 for what its list no longer has.
-		GetItemFn: func(context.Context, driveid.ID, string) (*graph.Item, error) { return nil, graph.ErrNotFound },
+		GetItemFn: itemsAreGone,
 		DeltaFn: func(_ context.Context, _ driveid.ID, _ string) (*graph.DeltaPage, error) {
 			// The kept folder keeps the remote side from being empty, which
 			// the delete-safety hold would rightly refuse to act on.

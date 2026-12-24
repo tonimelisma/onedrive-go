@@ -5,6 +5,7 @@ import (
 	"os"
 	slashpath "path"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -12,6 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
+	"github.com/tonimelisma/onedrive-go/internal/graph"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncobserve"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
@@ -26,6 +28,98 @@ import (
 // change it makes here.
 func TestByItem_SyncHistoriesEndAsPromisedOrByAListedChoice(t *testing.T) {
 	TestSyncHistories_EndAsTheirFixesPromised(t)
+}
+
+// Validates: R-2.1, R-2.17.1, R-6.10.31
+func TestByItem_RunOnceScenariosPass(t *testing.T) {
+	syncfixture.SkipInShort(t)
+	t.Parallel()
+
+	otherwise := scenariosOtherwiseByItem()
+	for _, scenario := range runOnceScenarios() {
+		name := testFuncName(scenario)
+		if why := otherwise[name]; why != "" {
+			delete(otherwise, name)
+
+			continue
+		}
+		t.Run(name, scenario)
+	}
+	require.Empty(t, otherwise, "a listed scenario is one of the scenarios")
+}
+
+// Why a scenario does not hold as written on the decision by item.
+const (
+	seedsAView    = "it writes baseline or remote_state, which a store by item has as views; not carried over yet"
+	nothingWaits  = "an empty folder in the way gives way, so the move it says waits is made in the first sync"
+	otherMoves    = "the same tree is reached by other moves, or with a move aside named .swap-n-name"
+	otherCopies   = "the same contents are kept, but another entry has the conflict name, or one more or one fewer has one"
+	recordsAlone  = "the same trees; what only a record needs is no counted baseline update, or is another row"
+	oneRun        = "one pass does what the planner needed another for, so no work is left to count"
+	namedForLater = "open: the new file waits as deferred by the mode, and no failure names the collision"
+	lostRecord    = "a file here whose write's record was lost is an older version of its item, and takes OneDrive's edit"
+)
+
+// scenariosOtherwiseByItem are the scenarios that do not hold as written on
+// the decision by item, with the reason.
+func scenariosOtherwiseByItem() map[string]string {
+	return map[string]string{
+		"TestRunOnce_AConflictCopyAtThePassBoundIsLeftWork":                                                      oneRun,
+		"TestRunOnce_ADrivesOwnFilesNeverLandInARenamedSharedFolder":                                             "open: the first sync leaves the drive's own files out without saying so, and the next one brings them",
+		"TestRunOnce_AFailedCleanupCountsOnlyWhenTheLastPassFailedIt":                                            seedsAView,
+		"TestRunOnce_AFileEditedHereThatBothSidesMovedStaysOneItem":                                              "the edit is uploaded into the item at once, not after the other move",
+		"TestRunOnce_AFileEditedInASubfolderMovedWithItsRenamedFolderIsUploadedOnce":                             "without birth times the file stays one item, so no old copy is deleted",
+		"TestRunOnce_AFileMadeOnOneDriveInAFolderWhoseMoveWaitsIsDownloadedOnceItMoves":                          nothingWaits,
+		"TestRunOnce_AFileMovedOnOneDriveIntoAFolderWhoseMoveWaitsIsMovedHereOnce":                               nothingWaits,
+		"TestRunOnce_AFileMovedUpOntoItsDeletedFoldersPathStaysOnOneDriveUntilItsUploadRuns":                     nothingWaits,
+		"TestRunOnce_AFileOneDriveMovedOntoAPathItsFolderLeftWhileTheFolderMergedHereEndsOnce":                   otherCopies,
+		"TestRunOnce_AFileRedatedToTheEpochConverges":                                                            recordsAlone,
+		"TestRunOnce_AFileRenamedHereOntoAPathAWaitingMoveLeavesStaysOnOneDriveUntilItsUploadRuns":               nothingWaits,
+		"TestRunOnce_AFileRenamedHereOntoAPathAWaitingMoveLeavesStaysOnOneDriveWhileACreateBeforeItsUploadFails": nothingWaits,
+		"TestRunOnce_AFileWhoseMoveWaitsKeepsItsSyncedRowAndIsNeverCopied":                                       otherCopies,
+		"TestRunOnce_AFolderBothSidesReplacedWithTheSameFileConverges":                                           recordsAlone,
+		"TestRunOnce_AFolderDeletedHereStaysOnOneDriveWhileAMoveOutOfItWaits":                                    nothingWaits,
+		"TestRunOnce_AFolderMovedBackOutOfANewFolderAtItsPathKeepsTheNewFolderAsAConflictCopy":                   otherCopies,
+		"TestRunOnce_AFolderRenamedHereIsRenamedOnOneDriveWhileAMoveOutOfAFolderDeletedInItWaits":                nothingWaits,
+		"TestRunOnce_AFolderWrittenIntoHereThatOneDriveReplacedByAMovedFileIsKeptAsAConflictCopy":                "the folder kept holds what the user wrote into it, and not the synced file OneDrive deleted with it",
+		"TestRunOnce_AHeldFolderMovedIntoAFolderThatMovesIntoTheNewFolderAtItsPathConverges":                     otherMoves,
+		"TestRunOnce_ALocalDeleteRefusedForAnUnseenChangePlansTheLocalEditNext":                                  seedsAView,
+		"TestRunOnce_ANewFolderHereMergesWithTheFolderOneDriveMovedOntoItsPath":                                  otherCopies,
+		"TestRunOnce_ARefusalThatPersistsNeverDownloadsWhatTheReleaseTook":                                       seedsAView,
+		"TestRunOnce_AReleaseRefusedForAnUnseenChangeUploadsItOnTheNextDrain":                                    seedsAView,
+		"TestRunOnce_ARotationThroughNestingSplitAcrossTheSidesConverges":                                        otherCopies,
+		"TestRunOnce_ASwapAlreadyWrittenHereIsRecorded":                                                          lostRecord,
+		"TestRunOnce_ClaimedZeroByteFileThenRemoteMtimeChangeIsARemoteChange":                                    recordsAlone,
+		"TestRunOnce_DownloadOnly_DefersEditDeleteRecreateUpload":                                                "the row of an item OneDrive no longer has goes; the edit is still kept and still deferred",
+		"TestRunOnce_DownloadOnly_DoesNotOverrideLocalDeleteWhenRemoteAlsoChanged":                               seedsAView,
+		"TestRunOnce_FileAndFolderMovedHereIntoNewFoldersAtEachOthersPathsConverge":                              otherMoves,
+		"TestRunOnce_FileMovedBackOutOfAFolderMovedIntoAnotherFoldersPathConverges":                              otherMoves,
+		"TestRunOnce_FollowUpWorkTheRunEndsOnIsLeftForTheNextSync":                                               oneRun,
+		"TestRunOnce_FullRescanDropsUnsyncedRemoteStateOrphans":                                                  seedsAView,
+		"TestRunOnce_LegacyFolderBaselineGainsIdentityAndMovesAsOne":                                             seedsAView,
+		"TestRunOnce_LocalFolderReplacedByFileWithRemoteChildEditKeepsBoth":                                      "the unedited file beside the edited one goes with the folder the user deleted",
+		"TestRunOnce_MoveIntoAFolderMadeHereAfterARenameOntoADeletedFileConverges":                               otherMoves,
+		"TestRunOnce_MoveIntoAFolderMadeHereWaitsWhileOneDriveKeepsTheOldFolderThere":                            nothingWaits,
+		"TestRunOnce_MoveIntoAFolderMadeHereWaitsWhileTheOldFolderWaitsInANewFolder":                             nothingWaits,
+		"TestRunOnce_MoveIntoAFolderMadeHereWhileOneDriveMakesTheRenamedPathConverges":                           "the empty folder OneDrive made in the way gives way, so it is deleted",
+		"TestRunOnce_NothingIsMadeInAFolderMovingAsideForTheNewFolderAtItsPath":                                  otherMoves,
+		"TestRunOnce_OneShotDryRunPlansOnePass":                                                                  oneRun,
+		"TestRunOnce_PersistsLocalSnapshotAndConvergedSQLiteReconciliation":                                      recordsAlone,
+		"TestRunOnce_ReconcilesRemoteMirrorDownloadDriftWithoutFreshDelta":                                       seedsAView,
+		"TestRunOnce_RemoteFolderDeleteAfterDeviceRenumberingIsApplied":                                          seedsAView,
+		"TestRunOnce_RemoteMoveOfAFileTheUserReplacedLocallyKeepsBoth":                                           "a file replaced here by a rename onto it is an edit of the same item, merged with the move",
+		"TestRunOnce_RenumberedDeviceTransfersNothing":                                                           seedsAView,
+		"TestRunOnce_ReplacingMoveFindingANewFileAtTheFreedNameStillMoves":                                       "a file in the way is moved or deleted by a step of its own, so a move never has two steps",
+		"TestRunOnce_TheUsersNameForAFileALostRecordReplacedIsKept":                                              lostRecord,
+		"TestRunOnce_ThreeFoldersMovedHereInARingOfNewFoldersConverge":                                           otherMoves,
+		"TestRunOnce_TwoFilesMovedHereIntoNewFoldersAtEachOthersPathsWait":                                       nothingWaits,
+		"TestRunOnce_TwoFoldersMovedHereIntoNewFoldersAtEachOthersPathsConverge":                                 otherMoves,
+		"TestRunOnce_UnclassifiedRowFailsThePassNamingThePath":                                                   "it is about the planner's decision table, which is not asked",
+		"TestRunOnce_UploadOnlyCollisionHiddenByListingLagIsFoundOnTheNextAttempt":                               namedForLater,
+		"TestRunOnce_UploadOnlyCreateOntoADifferentlySpelledRemoteNameIsADurableCollision":                       namedForLater,
+		"TestRunOnce_UploadOnlyFolderCreateOntoADifferentlySpelledRemoteNameIsADurableCollision":                 namedForLater,
+		"TestRunOnce_UploadOnly_ReportsDeferredRemoteMirrorDriftWithoutFreshDelta":                               seedsAView,
+	}
 }
 
 // Validates: R-2.8.7
@@ -59,6 +153,46 @@ func TestByItem_AWatchLooksAgainAtWhatOneDriveDidNotAnswer(t *testing.T) {
 	install(false)
 	clock.Advance(time.Hour)
 	assert.Nil(t, rt.resources.dirtyBuf.FlushImmediate(), "a look that has everything asks for none")
+}
+
+// Validates: R-2.1, R-6.10.31
+//
+// Steps of every kind run at once: files made, edited, moved and deleted on
+// both sides in the same folders. Under the race detector, with repeats, this
+// is the test of the work and the store being shared by the workers.
+func TestByItem_ManyStepsAtOnceConverge(t *testing.T) {
+	t.Parallel()
+
+	remote := newMoveScenarioRemote(driveid.New(syncfixture.EngineTestDriveID))
+	folders := []string{"a", "b", "c", "d"}
+	for _, folder := range folders {
+		remote.addFolder("item-"+folder, "root", folder)
+		for _, file := range []string{"edited-here", "edited-online", "gone-here", "gone-online", "moved"} {
+			remote.addFile(t, "item-"+folder+"-"+file, "item-"+folder, file, folder+" "+file+"\n")
+		}
+	}
+	eng, syncRoot := newTestEngine(t, remote.client(t))
+	runScenarioPass(t, eng)
+
+	wanted := make([]string, 0, 5*len(folders))
+	for i, folder := range folders {
+		here := filepath.Join(syncRoot, folder)
+		syncfixture.WriteLocalFile(t, syncRoot, folder+"/edited-here", folder+" by the user\n")
+		syncfixture.WriteLocalFile(t, syncRoot, folder+"/deep/new-here", folder+" new here\n")
+		require.NoError(t, os.Remove(filepath.Join(here, "gone-here")))
+		require.NoError(t, os.Rename(filepath.Join(here, "moved"), filepath.Join(syncRoot, folders[(i+1)%len(folders)], folder+"-moved")))
+		remote.setContent(t, "item-"+folder+"-edited-online", folder+" online\n")
+		remote.addFile(t, "item-"+folder+"-new", "item-"+folder, "new-online", folder+" new online\n")
+		remote.deleteAt(t, folder+"/gone-online")
+		wanted = append(wanted, folder+" by the user\n", folder+" new here\n", folder+" moved\n",
+			folder+" online\n", folder+" new online\n")
+	}
+	report := runScenarioPass(t, eng)
+
+	assert.Zero(t, report.Failed+report.Superseded+report.LeftForNextSync)
+	assert.Equal(t, remote.tree(), harnessLocalTree(t, syncRoot))
+	files := slices.DeleteFunc(modelContents(remote.tree()), func(c string) bool { return c == syncfixture.ModelFolderSentinel })
+	assert.ElementsMatch(t, wanted, files, "each content once, and nothing else")
 }
 
 // Validates: R-2.17.10
@@ -101,6 +235,12 @@ func pendingCreateAt(
 	pending.ItemID, found, err = store.CreateNotedForTest(ctx, slashpath.Base(path))
 
 	return pending, found, err
+}
+
+// itemsAreGone answers a direct read as OneDrive does for an item its list no
+// longer has.
+func itemsAreGone(context.Context, driveid.ID, string) (*graph.Item, error) {
+	return nil, graph.ErrNotFound
 }
 
 // recordCreate leaves the record of a create on OneDrive that a run did not

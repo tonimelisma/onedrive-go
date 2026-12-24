@@ -148,7 +148,12 @@ func (r *directReader) answer(ctx context.Context, read syncdecide.Read) (*syncd
 
 func (r *directReader) get(ctx context.Context, read syncdecide.Read) (*graph.Item, error) {
 	if read.Ref != "" {
-		return r.source.items.GetItem(ctx, r.source.driveID, read.Ref)
+		item, err := r.source.items.GetItem(ctx, r.source.driveID, read.Ref)
+		if err != nil {
+			return nil, fmt.Errorf("reading an item by its ID: %w", err)
+		}
+
+		return item, nil
 	}
 	parent := read.Parent
 	if parent == "" {
