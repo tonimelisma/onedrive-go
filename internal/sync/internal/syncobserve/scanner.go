@@ -5,10 +5,9 @@
 //   - FullScan:                orchestrates walk + hash phases → ScanResult
 //   - makeWalkFunc:            builds the filepath.WalkDir callback
 //   - classifyObservedInfo:    classifies one observed entry against baseline
-//   - shouldObserveWithFilter: unified observation filter (Stage 1: name + path)
-//   - IsOversizedFile:         Stage 2 observation filter (file size > 250GB)
 //
 // Related files:
+//   - admission.go:               which entries observation takes
 //   - scanner_hash.go:            the hash phase and stable hashing
 //   - scanner_collisions.go:      case and Unicode-form collision detection
 //   - scanner_names.go:           OneDrive name and path validation
@@ -26,12 +25,9 @@ import (
 	"os"
 	"path"
 	"path/filepath"
-	"strings"
 
 	"github.com/tonimelisma/onedrive-go/internal/driveops"
-	"github.com/tonimelisma/onedrive-go/internal/namekey"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
-	"github.com/tonimelisma/onedrive-go/internal/sync/syncshortcut"
 	"github.com/tonimelisma/onedrive-go/internal/synctree"
 )
 
@@ -211,34 +207,25 @@ func (o *LocalObserver) makeWalkFunc(
 		fsPath := filepath.Join(scan.root, relPath)
 		// Normalize: forward slashes for cross-platform consistency + NFC Unicode.
 		dbRelPath := syncdomain.StoredPathOf(relPath)
-		name := namekey.Stored(d.Name())
 
-		if d.Type()&fs.ModeSymlink != 0 {
-			if !syncdomain.NewContentFilter(o.filterConfig).ShouldFollowSymlinks() {
-				o.rememberExcludedSymlink(dbRelPath)
-				o.recordSyncedPathReplaced(scan, dbRelPath, "a symbolic link")
-				o.observeSetAside(scan, dbRelPath, fsPath)
-				o.logSkip("skipping symlink", dbRelPath)
-				return skipEntry(d)
-			}
-
-			return o.processSymlinkPath(ctx, fsPath, dbRelPath, name, scan, dirStackAbove(resolvedRoot, relPath))
+		isSymlink := d.Type()&fs.ModeSymlink != 0
+		if isSymlink && o.followsSymlinks() {
+			return o.processSymlinkPath(ctx, fsPath, dbRelPath, scan, dirStackAbove(resolvedRoot, relPath))
 		}
 
-		o.forgetExcludedSymlink(dbRelPath)
-
-		// Stage 1 observation filter: name validation + path length (cheap, no syscall).
-		if skipItem := shouldObserveWithFilter(
-			name,
-			dbRelPath,
-			dirEntryKind(d),
-			o.filterConfig,
-			o.protectedRoots,
-			o.observationRules,
-		); skipItem != nil {
-			o.setAsideFilteredEntry(scan, dbRelPath, skipItem, d.Type().IsRegular(), d.Info)
+		// The rules that need no stat come first.
+		switch named := o.admitName(dbRelPath, isSymlink, dirEntryKind(d)); named.verdict {
+		case entryIsSymlink:
+			o.recordSyncedPathReplaced(scan, dbRelPath, "a symbolic link")
+			o.observeSetAside(scan, dbRelPath, fsPath)
+			o.reportLeftOut(dbRelPath, &named, nil)
 
 			return skipEntry(d)
+		case entryIsFiltered:
+			o.setAsideFilteredEntry(scan, dbRelPath, &named, d.Type().IsRegular(), d.Info)
+
+			return skipEntry(d)
+		case entryAdmitted, entryIsProtectedRoot, entryIsSpecialFile, entryIsOversized, entryIsUnreadable:
 		}
 
 		return o.processEntry(fsPath, dbRelPath, d, scan)
@@ -252,14 +239,14 @@ func (o *LocalObserver) makeWalkFunc(
 func (o *LocalObserver) setAsideFilteredEntry(
 	scan *fullScan,
 	dbRelPath string,
-	skipItem *syncdomain.SkippedItem,
+	left *admission,
 	isRegular bool,
 	info func() (fs.FileInfo, error),
 ) {
-	if skipItem.Reason != "" {
-		scan.skipped = append(scan.skipped, *skipItem)
+	if left.filtered.Reason != "" {
+		scan.skipped = append(scan.skipped, *left.filtered)
 	}
-	o.logFilteredEntry(dbRelPath, skipItem)
+	o.reportLeftOut(dbRelPath, left, nil)
 	if synctree.IsDetachArtifactName(path.Base(dbRelPath)) && isRegular {
 		// A file set aside by a removal a crash interrupted: user content
 		// left under a hidden name. Report it every scan until the user
@@ -281,7 +268,6 @@ func (o *LocalObserver) setAsideFilteredEntry(
 // processEntry reads file info, marks the path as observed, and classifies
 // the local change against the baseline. New folders are appended to
 // changed directly; files that need hashing are appended to jobs for phase 2.
-// Stage 2 observation filter: file size > 250GB is checked here (after stat).
 func (o *LocalObserver) processEntry(
 	fsPath, dbRelPath string, d fs.DirEntry, scan *fullScan,
 ) error {
@@ -453,53 +439,8 @@ func (o *LocalObserver) processObservedInfo(
 		return false, nil
 	}
 
-	if protectedRoot, ok := syncshortcut.ProtectedRootIdentityReservation(dbRelPath, info, o.protectedRoots); ok {
-		o.reportProtectedRootEvent(syncshortcut.ProtectedRootEvent{
-			Path:      dbRelPath,
-			BindingID: protectedRoot.BindingID,
-		})
-		if kind == syncdomain.ObservedKindDir {
-			identity := protectedRoot.FileIdentity()
-			if currentIdentity, hasIdentity := synctree.IdentityFromFileInfo(info); hasIdentity {
-				identity = currentIdentity
-			}
-			o.observeSetAside(scan, dbRelPath, fsPath)
-			scan.setRow(&syncdomain.LocalStateRow{
-				Path:             dbRelPath,
-				ItemType:         syncdomain.ItemTypeFolder,
-				Size:             info.Size(),
-				Mtime:            info.ModTime().UnixNano(),
-				LocalDevice:      identity.Device,
-				LocalInode:       identity.Inode,
-				LocalBirthTime:   identity.BirthTime,
-				LocalHasIdentity: true,
-			})
-		}
-		o.logSkip("skipping protected root identity match", dbRelPath,
-			slog.String("reserved_path", protectedRoot.Path))
-		return false, nil
-	}
-
-	// FIFOs, sockets and devices have no content to sync, and opening a FIFO
-	// to hash it would block until a writer appears. A synced file that one
-	// replaced must not read as deleted here (recordSyncedPathReplaced).
-	if isSpecialFile(info) {
-		o.recordSyncedPathReplaced(scan, dbRelPath, "a FIFO, socket or device file")
-		o.observeSetAside(scan, dbRelPath, fsPath)
-		o.logSkip("skipping special file", dbRelPath,
-			slog.String("mode", info.Mode().Type().String()))
-		return false, nil
-	}
-
-	// Stage 2 observation filter: file size check (requires stat, hence here).
-	// FullScan records SkippedItems for oversized files; watch handlers don't
-	// (the safety scan catches them).
-	if kind == syncdomain.ObservedKindFile && o.IsOversizedFile(info.Size(), dbRelPath) {
-		scan.skipped = append(scan.skipped, syncdomain.SkippedItem{
-			Path:   dbRelPath,
-			Reason: syncdomain.IssueFileTooLarge,
-			Detail: fmt.Sprintf("file is %d GB; OneDrive allows at most 250 GB", info.Size()/bytesPerGB),
-		})
+	if admitted := o.admitInfo(dbRelPath, info); admitted.verdict != entryAdmitted {
+		o.recordLeftOut(scan, fsPath, dbRelPath, info, &admitted)
 		return false, nil
 	}
 
@@ -534,6 +475,44 @@ func (o *LocalObserver) processObservedInfo(
 
 	return kind == syncdomain.ObservedKindDir,
 		o.classifyObservedInfo(fsPath, dbRelPath, info, kind, scan)
+}
+
+// recordLeftOut records an entry admitInfo leaves out: what a synced item it
+// stands for needs so as not to read as deleted, and the finding of a file
+// OneDrive would refuse.
+func (o *LocalObserver) recordLeftOut(
+	scan *fullScan, fsPath, dbRelPath string, info fs.FileInfo, left *admission,
+) {
+	switch left.verdict {
+	case entryIsProtectedRoot:
+		identity := left.protectedRoot.FileIdentity()
+		if currentIdentity, hasIdentity := synctree.IdentityFromFileInfo(info); hasIdentity {
+			identity = currentIdentity
+		}
+		o.observeSetAside(scan, dbRelPath, fsPath)
+		scan.setRow(&syncdomain.LocalStateRow{
+			Path:             dbRelPath,
+			ItemType:         syncdomain.ItemTypeFolder,
+			Size:             info.Size(),
+			Mtime:            info.ModTime().UnixNano(),
+			LocalDevice:      identity.Device,
+			LocalInode:       identity.Inode,
+			LocalBirthTime:   identity.BirthTime,
+			LocalHasIdentity: true,
+		})
+	case entryIsSpecialFile:
+		// A synced file that one replaced must not read as deleted here.
+		o.recordSyncedPathReplaced(scan, dbRelPath, "a FIFO, socket or device file")
+		o.observeSetAside(scan, dbRelPath, fsPath)
+	case entryIsOversized:
+		scan.skipped = append(scan.skipped, syncdomain.SkippedItem{
+			Path:   dbRelPath,
+			Reason: syncdomain.IssueFileTooLarge,
+			Detail: fmt.Sprintf("file is %d GB; OneDrive allows at most 250 GB", info.Size()/bytesPerGB),
+		})
+	case entryAdmitted, entryIsSymlink, entryIsFiltered, entryIsUnreadable:
+	}
+	o.reportLeftOut(dbRelPath, left, info)
 }
 
 // classifyObservedInfo determines the change type for a single observed local
@@ -613,58 +592,6 @@ func (o *LocalObserver) detectFileContentChange(
 	scan.jobs = append(scan.jobs, hashJob{fsPath: fsPath, row: row})
 
 	return nil
-}
-
-// ---------------------------------------------------------------------------
-// Unified observation filter
-// ---------------------------------------------------------------------------
-
-// IsOversizedFile returns true if the file exceeds the OneDrive 250 GB size
-// limit. Logs a debug message when skipping. This is Stage 2 of the two-stage
-// observation filter — requires a stat result, so it runs after stat.
-func (o *LocalObserver) IsOversizedFile(size int64, path string) bool {
-	if size > maxOneDriveFileSize {
-		o.logSkip("skipping oversized file", path, slog.Int64("size", size))
-		return true
-	}
-	return false
-}
-
-func shouldObserveWithFilter(
-	name, path string,
-	kind syncdomain.ObservedKind,
-	filter syncdomain.ContentFilterConfig,
-	protectedRoots []syncshortcut.ProtectedRoot,
-	rules syncdomain.LocalObservationRules,
-) *syncdomain.SkippedItem {
-	normalizedPath := strings.TrimPrefix(filepath.ToSlash(path), "/")
-	if _, found := syncshortcut.ProtectedRootPathReservation(normalizedPath, protectedRoots); found {
-		return &syncdomain.SkippedItem{}
-	}
-
-	if !syncdomain.NewContentFilter(filter).ShouldObserveLocalPath(path, kind) {
-		return &syncdomain.SkippedItem{}
-	}
-
-	if reason, detail := validateObservedName(name, path, rules); reason != "" {
-		return &syncdomain.SkippedItem{Path: path, Reason: reason, Detail: detail}
-	}
-
-	if pathLength := oneDrivePathLength(path); pathLength > maxOneDrivePathLength {
-		return &syncdomain.SkippedItem{
-			Path:   path,
-			Reason: syncdomain.IssuePathTooLong,
-			Detail: fmt.Sprintf("path length %d exceeds %d-character limit", pathLength, maxOneDrivePathLength),
-		}
-	}
-
-	return nil
-}
-
-// isSpecialFile reports a non-directory that is not a regular file: a FIFO,
-// socket or device. Symlinks are classified before this, on the link itself.
-func isSpecialFile(info fs.FileInfo) bool {
-	return !info.IsDir() && !info.Mode().IsRegular()
 }
 
 func dirEntryKind(d fs.DirEntry) syncdomain.ObservedKind {

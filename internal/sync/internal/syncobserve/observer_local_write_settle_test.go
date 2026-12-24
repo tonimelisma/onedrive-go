@@ -75,7 +75,7 @@ func TestHandleCreate_MovedChangedFileRowIsNotHeldBackByHashing(t *testing.T) {
 	tree := syncfixture.MustOpenSyncTree(t, dir)
 	batches := localBatches(obs, 10)
 
-	obs.handleCreate(t.Context(), tree, fsPath, "new.txt", "new.txt", newMockFsWatcher())
+	obs.handleCreate(t.Context(), tree, fsPath, "new.txt", newMockFsWatcher())
 
 	rows := drainPatchRows(batches)
 	require.Len(t, rows, 1)
@@ -117,7 +117,7 @@ func TestHandleCreate_RenamedUnchangedFileReusesSyncedHash(t *testing.T) {
 	obs := newSettleTestObserver(t, baseline, clock, &hashCalls)
 	batches := localBatches(obs, 10)
 
-	obs.handleCreate(t.Context(), syncfixture.MustOpenSyncTree(t, dir), fsPath, "renamed.bin", "renamed.bin", newMockFsWatcher())
+	obs.handleCreate(t.Context(), syncfixture.MustOpenSyncTree(t, dir), fsPath, "renamed.bin", newMockFsWatcher())
 
 	rows := drainPatchRows(batches)
 	require.Len(t, rows, 1)
@@ -155,7 +155,7 @@ func TestHandleCreate_RenameThatMovedCtimeDefersTheHash(t *testing.T) {
 	obs := newSettleTestObserver(t, baseline, clock, &hashCalls)
 	batches := localBatches(obs, 10)
 
-	obs.handleCreate(t.Context(), syncfixture.MustOpenSyncTree(t, dir), fsPath, "renamed.bin", "renamed.bin", newMockFsWatcher())
+	obs.handleCreate(t.Context(), syncfixture.MustOpenSyncTree(t, dir), fsPath, "renamed.bin", newMockFsWatcher())
 
 	rows := drainPatchRows(batches)
 	require.Len(t, rows, 1)
@@ -185,7 +185,7 @@ func TestHandleCreate_ReusedInodeWhileSyncedPathExistsIsHashed(t *testing.T) {
 	obs := newSettleTestObserver(t, baseline, clock, &hashCalls)
 	batches := localBatches(obs, 10)
 
-	obs.handleCreate(t.Context(), syncfixture.MustOpenSyncTree(t, dir), fsPath, "new.txt", "new.txt", newMockFsWatcher())
+	obs.handleCreate(t.Context(), syncfixture.MustOpenSyncTree(t, dir), fsPath, "new.txt", newMockFsWatcher())
 
 	rows := drainPatchRows(batches)
 	require.Len(t, rows, 1)
@@ -208,7 +208,7 @@ func TestHandleCreate_DirectoryRowPrecedesItsContents(t *testing.T) {
 	})
 	batches := localBatches(obs, 10)
 
-	obs.handleCreate(t.Context(), syncfixture.MustOpenSyncTree(t, dir), filepath.Join(dir, "moved"), "moved", "moved", newMockFsWatcher())
+	obs.handleCreate(t.Context(), syncfixture.MustOpenSyncTree(t, dir), filepath.Join(dir, "moved"), "moved", newMockFsWatcher())
 
 	rows := drainPatchRows(batches)
 	require.Len(t, rows, 2)
