@@ -36,14 +36,17 @@ func PlanShortcutRootDrainReleasePending(
 func PlanShortcutRootReplacement(
 	current []ShortcutRootRecord,
 	before *ShortcutRootRecord,
-	after []ShortcutRootRecord,
+	after *ShortcutRootRecord,
 ) ([]ShortcutRootRecord, bool) {
 	i := slices.IndexFunc(current, func(record ShortcutRootRecord) bool { return shortcutRootRecordsEqual(&record, before) })
 	if i < 0 {
 		return current, false
 	}
 
-	return slices.Replace(slices.Clone(current), i, i+1, after...), true
+	next := slices.Clone(current)
+	next[i] = *after
+
+	return next, true
 }
 
 func PlanShortcutRootArtifactCleanupAck(

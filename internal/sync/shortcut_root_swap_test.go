@@ -166,10 +166,7 @@ func renameSharedFoldersOnline(t *testing.T, eng *testEngine, renames ...[2]stri
 
 	upserts := make([]syncshortcut.ShortcutBindingUpsert, 0, len(renames))
 	for _, renamed := range renames {
-		upserts = append(upserts, syncshortcut.ShortcutBindingUpsert{
-			BindingItemID: renamed[0], RelativeLocalPath: renamed[1], LocalAlias: renamed[1],
-			RemoteDriveID: "drive-" + renamed[0], RemoteItemID: "target-" + renamed[0], RemoteIsFolder: true,
-		})
+		upserts = append(upserts, sharedFolderNamed(renamed[0], renamed[1]))
 	}
 	_, err := eng.baseline.ApplyShortcutTopology(t.Context(), syncshortcut.ShortcutTopologyBatch{
 		NamespaceID: syncfixture.ShortcutNamespaceTestID,
@@ -177,6 +174,14 @@ func renameSharedFoldersOnline(t *testing.T, eng *testEngine, renames ...[2]stri
 		Upserts:     upserts,
 	})
 	require.NoError(t, err)
+}
+
+// sharedFolderNamed is what OneDrive reports of the shortcut binding under name.
+func sharedFolderNamed(binding, name string) syncshortcut.ShortcutBindingUpsert {
+	return syncshortcut.ShortcutBindingUpsert{
+		BindingItemID: binding, RelativeLocalPath: name, LocalAlias: name,
+		RemoteDriveID: "drive-" + binding, RemoteItemID: "target-" + binding, RemoteIsFolder: true,
+	}
 }
 
 // assertEachSharedFolderIsItsOwn holds every shared folder's record to the

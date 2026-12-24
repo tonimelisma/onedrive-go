@@ -1216,8 +1216,7 @@ the state, such as a Graph or filesystem error chain. Text output prints
 <recovery_action>`, never the machine tokens, and adds `Detail:` only under
 `--verbose`/`--debug`; `runStatusCommand` drops the debug detail otherwise,
 for text and JSON alike. The CLI does not read raw `shortcut_roots` fields
-such as protected-path bookkeeping, blocker detail, or waiting replacement
-internals; sync owns that projection and its copy table
+such as protected-path bookkeeping or blocker detail; sync owns that projection and its copy table
 (`shortcutRootStatusMetadata`). Evidence: `TestBuildChildStatusDrive_RendersLifecycleState`,
 `TestStatusOutputGoldenText`, `TestStatusOutputGoldenTextVerbose`,
 `TestDropStatusDebugDetail_ClearsNestedRawDetailOnly`,

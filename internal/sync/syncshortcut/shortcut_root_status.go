@@ -19,7 +19,7 @@ const (
 	shortcutRootIssueRemovedReleasePending      shortcutRootIssueClass = "removed_release_pending"
 	shortcutRootIssueRemovedCleanupBlocked      shortcutRootIssueClass = "removed_cleanup_blocked"
 	shortcutRootIssueRemovedChildCleanupPending shortcutRootIssueClass = "removed_child_cleanup_pending"
-	shortcutRootIssueSamePathReplacementWaiting shortcutRootIssueClass = "same_path_replacement_waiting"
+	shortcutRootIssueOtherFolderLeaving         shortcutRootIssueClass = "other_folder_leaving"
 	shortcutRootIssueDuplicateTarget            shortcutRootIssueClass = "duplicate_target"
 	shortcutRootIssueParentRecovery             shortcutRootIssueClass = "parent_recovery"
 )
@@ -69,7 +69,6 @@ type ShortcutRootStatusView struct {
 	Detail                      string
 	ProtectedCurrentLocalRoot   string
 	ProtectedReservedLocalRoots []string
-	WaitingReplacementPath      string
 }
 
 func shortcutRootStatusViewFromRecord(
@@ -90,9 +89,6 @@ func shortcutRootStatusViewFromRecord(
 		Metadata:         metadata,
 		Reason:           metadata.Issue,
 		Detail:           normalized.BlockedDetail,
-	}
-	if normalized.Waiting != nil {
-		view.WaitingReplacementPath = normalized.Waiting.RelativeLocalPath
 	}
 	if metadata.ProtectsPath {
 		view.ProtectedCurrentLocalRoot = shortcutLocalRoot(parentSyncRoot, normalized.RelativeLocalPath)
@@ -185,12 +181,12 @@ func shortcutRootLifecycleMetadataFor(state ShortcutRootState) (shortcutRootLife
 //nolint:funlen // The lifecycle table intentionally centralizes state metadata and legal transitions.
 func shortcutRootLifecycleMetadataTable() map[ShortcutRootState]shortcutRootLifecycleMetadata {
 	baseRecovery := map[shortcutRootLifecycleEvent][]ShortcutRootState{
-		shortcutRootEventRemoteUpsert:          {ShortcutRootStateActive},
-		shortcutRootEventRemoteDelete:          {ShortcutRootStateRemovedFinalDrain},
-		shortcutRootEventRemoteUnavailable:     {ShortcutRootStateTargetUnavailable},
-		shortcutRootEventCompleteOmission:      {ShortcutRootStateRemovedFinalDrain},
-		shortcutRootEventProtectedPathConflict: {ShortcutRootStateBlockedPath},
-		shortcutRootEventLocalRootReady:        {ShortcutRootStateActive},
+		shortcutRootEventRemoteUpsert:      {ShortcutRootStateActive},
+		shortcutRootEventRemoteDelete:      {ShortcutRootStateRemovedFinalDrain},
+		shortcutRootEventRemoteUnavailable: {ShortcutRootStateTargetUnavailable},
+		shortcutRootEventCompleteOmission:  {ShortcutRootStateRemovedFinalDrain},
+		shortcutRootEventPathHeldByAnother: {ShortcutRootStateOtherFolderLeaving},
+		shortcutRootEventLocalRootReady:    {ShortcutRootStateActive},
 		shortcutRootEventLocalPathBlocked: {
 			ShortcutRootStateBlockedPath,
 			ShortcutRootStateLocalRootUnavailable,
@@ -284,8 +280,7 @@ func shortcutRootLifecycleMetadataTable() map[ShortcutRootState]shortcutRootLife
 			},
 			protectsPath: true,
 			transitions: shortcutRootTransitions(baseRecovery, map[shortcutRootLifecycleEvent][]ShortcutRootState{
-				shortcutRootEventRemoteUnavailable:     nil,
-				shortcutRootEventProtectedPathConflict: nil,
+				shortcutRootEventRemoteUnavailable: nil,
 			}),
 		},
 		ShortcutRootStateAliasMutationBlocked: {
@@ -302,8 +297,7 @@ func shortcutRootLifecycleMetadataTable() map[ShortcutRootState]shortcutRootLife
 			},
 			protectsPath: true,
 			transitions: shortcutRootTransitions(baseRecovery, map[shortcutRootLifecycleEvent][]ShortcutRootState{
-				shortcutRootEventRemoteUnavailable:     nil,
-				shortcutRootEventProtectedPathConflict: nil,
+				shortcutRootEventRemoteUnavailable: nil,
 			}),
 		},
 		ShortcutRootStateRemovedFinalDrain: {
@@ -323,7 +317,6 @@ func shortcutRootLifecycleMetadataTable() map[ShortcutRootState]shortcutRootLife
 			runMode:      ShortcutChildRunModeFinalDrain,
 			transitions: map[shortcutRootLifecycleEvent][]ShortcutRootState{
 				shortcutRootEventRemoteUpsert:              {ShortcutRootStateActive},
-				shortcutRootEventSamePathReplacement:       {ShortcutRootStateSamePathReplacementWaiting},
 				shortcutRootEventChildFinalDrainClean:      {ShortcutRootStateRemovedReleasePending},
 				shortcutRootEventProjectionCleanupFailed:   {ShortcutRootStateRemovedCleanupBlocked},
 				shortcutRootEventExcludedFinalDrainSkipped: {ShortcutRootStateRemovedChildCleanupPending},
@@ -346,7 +339,7 @@ func shortcutRootLifecycleMetadataTable() map[ShortcutRootState]shortcutRootLife
 				shortcutRootEventRemoteUpsert:               {ShortcutRootStateActive},
 				shortcutRootEventProjectionCleanupFailed:    {ShortcutRootStateRemovedCleanupBlocked},
 				shortcutRootEventProjectionCleanupSucceeded: {ShortcutRootStateRemovedChildCleanupPending},
-				shortcutRootEventProjectionNotEmpty:         shortcutRootFinalDrainStates(),
+				shortcutRootEventProjectionNotEmpty:         {ShortcutRootStateRemovedFinalDrain},
 			},
 		},
 		ShortcutRootStateRemovedCleanupBlocked: {
@@ -364,11 +357,10 @@ func shortcutRootLifecycleMetadataTable() map[ShortcutRootState]shortcutRootLife
 			protectsPath: true,
 			transitions: map[shortcutRootLifecycleEvent][]ShortcutRootState{
 				shortcutRootEventRemoteUpsert:               {ShortcutRootStateActive},
-				shortcutRootEventSamePathReplacement:        {ShortcutRootStateSamePathReplacementWaiting},
 				shortcutRootEventChildFinalDrainClean:       {ShortcutRootStateRemovedReleasePending},
 				shortcutRootEventProjectionCleanupFailed:    {ShortcutRootStateRemovedCleanupBlocked},
 				shortcutRootEventProjectionCleanupSucceeded: {ShortcutRootStateRemovedChildCleanupPending},
-				shortcutRootEventProjectionNotEmpty:         shortcutRootFinalDrainStates(),
+				shortcutRootEventProjectionNotEmpty:         {ShortcutRootStateRemovedFinalDrain},
 			},
 		},
 		ShortcutRootStateRemovedChildCleanupPending: {
@@ -386,27 +378,19 @@ func shortcutRootLifecycleMetadataTable() map[ShortcutRootState]shortcutRootLife
 				shortcutRootEventRemoteUpsert: {ShortcutRootStateActive},
 			},
 		},
-		ShortcutRootStateSamePathReplacementWaiting: {
+		ShortcutRootStateOtherFolderLeaving: {
 			status: shortcutRootStatusMetadata{
-				DisplayState:  string(ShortcutRootStateSamePathReplacementWaiting),
+				DisplayState:  string(ShortcutRootStateOtherFolderLeaving),
 				StatusLabel:   "Waiting",
-				StateReason:   string(ShortcutRootStateSamePathReplacementWaiting),
-				IssueClass:    shortcutRootIssueSamePathReplacementWaiting,
-				Issue:         "A new shared folder with the same name is waiting for the old one to finish syncing.",
+				StateReason:   string(ShortcutRootStateOtherFolderLeaving),
+				IssueClass:    shortcutRootIssueOtherFolderLeaving,
+				Issue:         "Another shared folder's local folder is still at this path; this one syncs once that is gone.",
 				RecoveryClass: shortcutRootRecoveryWaitForRetry,
 				AutoRetry:     true,
 				ProtectsPath:  true,
 			},
 			protectsPath: true,
-			runMode:      ShortcutChildRunModeFinalDrain,
-			transitions: map[shortcutRootLifecycleEvent][]ShortcutRootState{
-				shortcutRootEventRemoteUpsert:              {ShortcutRootStateActive},
-				shortcutRootEventSamePathReplacement:       {ShortcutRootStateSamePathReplacementWaiting},
-				shortcutRootEventChildFinalDrainClean:      {ShortcutRootStateRemovedReleasePending},
-				shortcutRootEventProjectionCleanupFailed:   {ShortcutRootStateRemovedCleanupBlocked},
-				shortcutRootEventExcludedFinalDrainSkipped: {ShortcutRootStateRemovedChildCleanupPending},
-				shortcutRootEventLocalCopyDeleted:          {ShortcutRootStateRemovedChildCleanupPending},
-			},
+			transitions:  shortcutRootTransitions(baseRecovery, nil),
 		},
 		ShortcutRootStateDuplicateTarget: {
 			status: shortcutRootStatusMetadata{
@@ -428,7 +412,7 @@ func shortcutRootLifecycleMetadataTable() map[ShortcutRootState]shortcutRootLife
 				shortcutRootEventCompleteOmission:        {ShortcutRootStateRemovedFinalDrain},
 				shortcutRootEventDuplicateTargetDetected: {ShortcutRootStateDuplicateTarget},
 				shortcutRootEventDuplicateTargetResolved: {ShortcutRootStateActive},
-				shortcutRootEventProtectedPathConflict:   {ShortcutRootStateBlockedPath},
+				shortcutRootEventPathHeldByAnother:       {ShortcutRootStateOtherFolderLeaving},
 				shortcutRootEventLocalRootReady:          {ShortcutRootStateDuplicateTarget},
 				shortcutRootEventLocalPathBlocked:        {ShortcutRootStateBlockedPath},
 				shortcutRootEventOwnFolderFound:          {ShortcutRootStateOwnFolderLeaving},
@@ -438,13 +422,6 @@ func shortcutRootLifecycleMetadataTable() map[ShortcutRootState]shortcutRootLife
 			},
 		},
 	}
-}
-
-// shortcutRootFinalDrainStates are the states a released alias root that is
-// not empty returns to: the final drain, or the final drain a same-path
-// replacement waits behind.
-func shortcutRootFinalDrainStates() []ShortcutRootState {
-	return []ShortcutRootState{ShortcutRootStateRemovedFinalDrain, ShortcutRootStateSamePathReplacementWaiting}
 }
 
 func shortcutRootTransitions(

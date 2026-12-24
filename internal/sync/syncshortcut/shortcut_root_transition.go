@@ -9,8 +9,6 @@ const (
 	shortcutRootEventRemoteDelete               shortcutRootLifecycleEvent = "remote_delete"
 	shortcutRootEventRemoteUnavailable          shortcutRootLifecycleEvent = "remote_unavailable"
 	shortcutRootEventCompleteOmission           shortcutRootLifecycleEvent = "complete_omission"
-	shortcutRootEventSamePathReplacement        shortcutRootLifecycleEvent = "same_path_replacement"
-	shortcutRootEventProtectedPathConflict      shortcutRootLifecycleEvent = "protected_path_conflict"
 	shortcutRootEventLocalRootReady             shortcutRootLifecycleEvent = "local_root_ready"
 	shortcutRootEventLocalPathBlocked           shortcutRootLifecycleEvent = "local_path_blocked"
 	shortcutRootEventAliasMutationFailed        shortcutRootLifecycleEvent = "alias_mutation_failed"
@@ -30,6 +28,9 @@ const (
 	// shortcutRootEventOwnFolderFound: the drive's own folder is still at the
 	// path, which OneDrive has moved or deleted.
 	shortcutRootEventOwnFolderFound shortcutRootLifecycleEvent = "own_folder_found"
+	// shortcutRootEventPathHeldByAnother: another shared folder's local folder
+	// is still at the path.
+	shortcutRootEventPathHeldByAnother shortcutRootLifecycleEvent = "path_held_by_another"
 	// shortcutRootEventLocalCopyDeleted: the user deleted the local folder, and
 	// the shortcut is gone from OneDrive.
 	shortcutRootEventLocalCopyDeleted shortcutRootLifecycleEvent = "local_copy_deleted"

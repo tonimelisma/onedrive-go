@@ -272,11 +272,6 @@ func printDriveLifecycleStatus(w io.Writer, layout statusDriveTextLayout, drive 
 	if err := printDriveProtectionStatus(w, layout, drive); err != nil {
 		return err
 	}
-	if drive.WaitingReplacement != "" {
-		if err := writef(w, "%sWaiting replacement: %s\n", layout.detailIndent, drive.WaitingReplacement); err != nil {
-			return err
-		}
-	}
 	if drive.RecoveryAction != "" && drive.RecoveryAction != drive.StateDetail {
 		if err := writef(w, "%sAction: %s\n", layout.detailIndent, drive.RecoveryAction); err != nil {
 			return err

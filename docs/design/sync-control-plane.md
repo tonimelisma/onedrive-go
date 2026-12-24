@@ -197,10 +197,10 @@ Shortcut lifecycle state is producer-owned:
 | Shortcut was authoritatively removed | parent root `removed_final_drain` | child runs a final bidirectional full sync that ends by releasing its local tree by the local delete rule, then stops after parent release | current and reserved paths until finalized |
 | Clean final drain acknowledged, parent release not yet complete | parent root `removed_release_pending` | child is already drained; release cleanup retries in parent | current and reserved paths until finalized |
 | Removed shortcut final drain cannot reach the shared-folder target | parent root `removed_final_drain` plus child retry/block state | child final-drain runner retries normally; status guides target-access recovery | current and reserved paths until finalized |
-| Released alias root still holds something when the drain is acknowledged | parent root back to `removed_final_drain` (or `same_path_replacement_waiting`) | child runs the final drain again and releases or reports what is there | current and reserved paths until finalized |
+| Released alias root still holds something when the drain is acknowledged | parent root back to `removed_final_drain` | child runs the final drain again and releases or reports what is there | current and reserved paths until finalized |
 | Removed shortcut cleanup cannot remove the emptied alias root (not a directory, removal refused) | parent root `removed_cleanup_blocked` | child is already drained; release cleanup retries in parent | current and reserved paths until finalized |
 | Parent released the alias root and child artifacts still need purge | parent root `removed_child_cleanup_pending` | no child runner; multisync purges child-owned artifacts and acknowledges completion | none |
-| Same-path replacement arrives before old child finalizes | parent root with `Waiting` replacement | old child drains first, new child starts after parent promotion | shared path remains reserved |
+| A shortcut takes a name another shared folder's local folder still has, a removed one's included | parent root `other_folder_leaving`, beside the other's own record | no child work command until the other folder has followed its shortcut or, removed, has drained and is gone | the name it waits for and the paths its own folder may be at |
 | Duplicate automatic shortcut to same target in one parent | parent root `duplicate_target` | duplicate root does not publish a child work command | conflicting child paths |
 | Parent cannot safely move or inspect a renamed shortcut alias root | parent root `blocked_path` or `removed_cleanup_blocked` | no child work command while parent retries or waits for user action | current and reserved paths |
 | Child local root is a file, final symlink, or unsafe path | parent root `blocked_path` | no child work command | child path |
@@ -235,8 +235,9 @@ commands to `internal/multisync`:
 - empty complete batches are applied through the same engine handler path
   because they mean the parent engine completed a parent-drive enumeration and
   saw no current shortcut aliases; empty incremental batches are skipped
-- same-path replacement stays in parent `shortcut_roots` as a waiting
-  replacement until the old child final drain is acknowledged
+- a shortcut whose name another shared folder's local folder still has gets its
+  own parent `shortcut_roots` record, which waits (`other_folder_leaving`)
+  until that folder is gone, for a removed one after its final drain
 - all active, conflicted, unavailable, waiting, release-pending, and
   removed-final-drain paths
   remain parent protected paths
@@ -299,7 +300,7 @@ folder delete, a folder that cannot be written to in a sentence of its own
 `clean` final-drain result produces an opaque acknowledgement to the live
 parent engine. The parent
 first persists `removed_release_pending`, then removes the emptied alias root
-only as an empty directory, or promotes a waiting replacement. A root that
+only as an empty directory. A root that
 still holds something goes back to the final drain, so the child that owns the
 content runs again. If removing the empty root fails, the parent persists
 `removed_cleanup_blocked` and retries from that durable truth on startup or
@@ -331,8 +332,8 @@ catalog records. With its folder gone there is nothing for the child to drain:
 the root becomes `removed_child_cleanup_pending` (`local_copy_deleted`), so the
 child's state is purged as after any other removal. A
 root that was waiting for its final drain when the user deleted its folder goes
-the same way, and a replacement that waited behind it starts
-(`TestPlanRetiringShortcutRoot_ADeletedLocalCopyIsCleanedUpAndItsReplacementStarts`).
+the same way, and a shortcut that waited for its name takes it
+(`TestPlanRetiringShortcutRoot_ADeletedLocalCopyIsCleanedUp`).
 The change list then reports the delete back, which changes no root on its way
 out (`TestPlanShortcutRootTopology_TheEchoOfADeleteChangesNoRemovedSharedFolder`).
 
@@ -351,8 +352,8 @@ parents.
 
 Status is the guided recovery surface for these states. Non-active shortcut
 children expose the protected current path, reserved previous/candidate paths,
-state/reason/detail, concise `recovery_action`, `auto_retry`, and waiting
-replacement state when present from the parent shortcut-root status snapshot,
+state/reason/detail, concise `recovery_action`, and
+`auto_retry` from the parent shortcut-root status snapshot,
 plus sync-owned typed issue/recovery classes for JSON consumers. None of this
 status-only metadata comes from multisync child work snapshots.
 
