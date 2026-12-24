@@ -98,7 +98,7 @@ func (d *decider) merge(x *row) {
 		x.want.Place = there.Place
 	}
 	if theirs == moved && mine == moved && !samePlace(here.Place, there.Place) {
-		d.note(x.Key, "place: OneDrive's move over the one here")
+		d.note(x.Key, RuleMovedApart)
 	}
 	if x.isFile() {
 		d.mergeContent(x)
@@ -253,7 +253,7 @@ func (d *decider) breakRing(ring []*row) bool {
 // the name it had left.
 func (d *decider) takeBack(x *row) {
 	x.want.Place = x.Sides[OneDrive].Place
-	d.note(x.Key, "place: folders moved into each other, OneDrive's place")
+	d.note(x.Key, RuleNested)
 	at := slotOf(x.want.Place)
 	for _, y := range d.rows {
 		if there := &y.Sides[OneDrive]; y != x && y.lives && slotOf(y.want.Place) == at && there.Presence == Has && slotOf(there.Place) != at {

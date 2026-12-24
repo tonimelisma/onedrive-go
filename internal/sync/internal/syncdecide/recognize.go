@@ -112,6 +112,9 @@ type Seen struct {
 	approved map[ItemSide]bool
 }
 
+// The rules by which a move made here does not stand as it was made.
+const RuleMovedApart, RuleNested, RuleNameTaken = "place: moved on both sides", "place: folders in each other", "name: another has it"
+
 // Note says which rule applied to an item, for the log.
 type Note struct {
 	Item Key

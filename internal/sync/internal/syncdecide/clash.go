@@ -181,5 +181,5 @@ func (d *decider) rename(x *row) {
 			break
 		}
 	}
-	d.note(x.Key, "name: another item has it, so it gets a conflict name")
+	d.note(x.Key, RuleNameTaken)
 }

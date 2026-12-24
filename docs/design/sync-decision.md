@@ -207,7 +207,10 @@ folder with content to write, and stops the pass before anything runs
 (`checkStep`, R-6.2.16). What the forecast leaves (`Work.Left`) is what stays as
 it is however well the run goes: each is logged at Debug with its path, the side,
 the reason and what it waits for, up to 100 a run and then their number
-(R-6.6.42).
+(R-6.6.42). A move made here that does not stand as the user made it is said at
+Info with the three paths (`stepWork.logMoveNotice`): OneDrive moved the item
+elsewhere, the folders would be in each other, or something else has the name
+and the moved item gets a conflict name.
 
 ## A Part of the Drive
 

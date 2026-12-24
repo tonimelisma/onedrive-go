@@ -888,13 +888,37 @@ func (s *stepWork) forecast(show func(*syncdecide.Step, *syncdomain.Action)) err
 // leaves as it is, the next one leaves again.
 const itemLogLimit = 100
 
+// logRules says at Debug which rule decided about an item, and at Info where a
+// move the user made here does not stand as they made it.
 func (s *stepWork) logRules(notes []syncdecide.Note) {
+	for _, note := range notes {
+		s.logMoveNotice(note)
+	}
 	const record = "a rule decided about an item"
 	for _, note := range notes[:min(len(notes), itemLogLimit)] {
 		s.flow.deps.logger.Debug(record, slog.String("run_id", s.flow.runID),
 			slog.Int64("item", int64(note.Item)), slog.String("path", s.pathOf(note.Item)), slog.String("rule", note.Rule))
 	}
 	s.logRest(record, len(notes))
+}
+
+func (s *stepWork) logMoveNotice(note syncdecide.Note) {
+	var notice string
+	switch note.Rule {
+	case syncdecide.RuleMovedApart:
+		notice = "Renamed differently on both sides; keeping the OneDrive name and moving the local copy"
+	case syncdecide.RuleNested:
+		notice = "Moves on both sides would nest the folders inside each other; keeping the OneDrive move"
+	case syncdecide.RuleNameTaken:
+		notice = "A local move collides with another item's place; giving it a conflict name"
+	}
+	x := s.Item(note.Item)
+	if notice == "" || x == nil || x.Agreed == nil { // what both sides never had was not moved: it is a conflict copy
+		return
+	}
+	s.flow.deps.logger.Info(notice, slog.String("path", sidePath(s, syncdecide.OneDrive, x.Agreed.Place)),
+		slog.String("local_path", sidePath(s, syncdecide.Here, x.Sides[syncdecide.Here].Place)),
+		slog.String("remote_path", sidePath(s, syncdecide.OneDrive, x.Sides[syncdecide.OneDrive].Place)))
 }
 
 // logLeft says of every item that stays as it is though every step went well,
