@@ -131,6 +131,9 @@ func (s *SyncStore) CommitStep(ctx context.Context, c *StepCommit) (err error) {
 	}
 	defer func() { err = finalizeTxRollback(err, tx, "syncstore: rollback a step") }()
 	item, err := itemTx(ctx, tx, c.Step.Item)
+	if err == nil {
+		err = c.namesItsItem(&item)
+	}
 	if err != nil {
 		return err
 	}
@@ -159,6 +162,25 @@ func (s *SyncStore) CommitStep(ctx context.Context, c *StepCommit) (err error) {
 		id = cmp.Or(c.Result.Facts.ID, id)
 	}
 	s.logStep(message, c.Step, id)
+
+	return nil
+}
+
+// namesItsItem refuses a step whose result does not say which item of OneDrive
+// it left or came from: "" is the synced folder itself.
+func (c *StepCommit) namesItsItem(item *syncdecide.Item) error {
+	id := item.Sides[syncdecide.OneDrive].Facts.ID
+	switch {
+	case c.Kept || c.Step.Kind == syncdecide.Delete:
+		return nil
+	case c.Step.Side == syncdecide.OneDrive:
+		id = c.Result.Facts.ID
+	case c.Step.Kind != syncdecide.Make && c.Step.Kind != syncdecide.Write:
+		return nil // a move here of what OneDrive does not have yet
+	}
+	if id == "" {
+		return fmt.Errorf("syncstore: recording the %s of item %d: %w", c.Step.Kind, item.Key, errMutationWithoutItemID)
+	}
 
 	return nil
 }
