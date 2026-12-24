@@ -225,6 +225,9 @@ type modelRun struct {
 	chaos           *chaosGraph
 	concurrentMu    stdsync.Mutex
 	concurrentEdits []syncfixture.ModelEdit
+	// concurrentlyReplaced is what that client wrote, by the content it wrote
+	// it over. concurrentMu guards it too.
+	concurrentlyReplaced map[string]string
 
 	// transcript is every dispatched action and every converged tree, in
 	// order, with conflict-copy timestamps masked: two runs of one seed must

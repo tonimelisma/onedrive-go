@@ -761,7 +761,8 @@ func (c *chaosGraph) nextPage(token string) (*graph.DeltaPage, error) {
 // an empty tree it writes nothing. The fault log names the file.
 func (r *modelRun) concurrentRemoteWrite(cc *chaosCall) {
 	choice := cc.intN(chaosConcurrentWriteChoices)
-	files := modelEntriesOf(r.remote.tree(), false)
+	tree := r.remote.tree()
+	files := modelEntriesOf(tree, false)
 	if len(files) == 0 {
 		return
 	}
@@ -773,7 +774,24 @@ func (r *modelRun) concurrentRemoteWrite(cc *chaosCall) {
 	r.concurrentMu.Lock()
 	defer r.concurrentMu.Unlock()
 	r.logf("concurrent remote write %s", p)
+	if r.concurrentlyReplaced == nil {
+		r.concurrentlyReplaced = map[string]string{}
+	}
+	r.concurrentlyReplaced[tree[p]] = content
 	r.concurrentEdits = append(r.concurrentEdits, syncfixture.ModelEdit{Side: syncfixture.ModelRemoteSide, Kind: modelOpConcurrentWrite, Path: p, Content: content})
+}
+
+// versionsSince is content and what the chaos layer's other client wrote over
+// it, one write after the other: the versions of one file online.
+func (r *modelRun) versionsSince(content string) []string {
+	r.concurrentMu.Lock()
+	defer r.concurrentMu.Unlock()
+	versions := []string{content}
+	for next, ok := r.concurrentlyReplaced[content]; ok; next, ok = r.concurrentlyReplaced[next] {
+		versions = append(versions, next)
+	}
+
+	return versions
 }
 
 // takeConcurrentEdits returns and clears the edits the chaos layer's other

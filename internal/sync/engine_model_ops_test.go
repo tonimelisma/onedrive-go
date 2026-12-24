@@ -419,9 +419,12 @@ func (r *modelRun) caseVariantCreate(label string) []syncfixture.ModelEdit {
 // move OneDrive's won) carries the file out of the collision: it is then
 // found inside that copy and needs no rename.
 func (r *modelRun) resolveCaseVariant(label, name, localContent string) []syncfixture.ModelEdit {
-	if keptApart := modelKeptApartCopy(r.localTree(), name, localContent, byItemInTests(r.t)); keptApart != "" {
-		r.logf("the local case variant %s is kept apart at %s", name, keptApart)
-		return nil
+	// Once uploaded, the copy kept apart takes another client's edits.
+	for _, version := range r.versionsSince(localContent) {
+		if keptApart := modelKeptApartCopy(r.localTree(), name, version, byItemInTests(r.t)); keptApart != "" {
+			r.logf("the local case variant %s is kept apart at %s", name, keptApart)
+			return nil
+		}
 	}
 	at := r.findCaseVariant(name, localContent)
 	data, err := os.ReadFile(r.localAbs(at))
