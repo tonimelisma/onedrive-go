@@ -271,8 +271,14 @@ func planShortcutRootFolderFound(
 	}
 }
 
+// planShortcutRootLocalReady is the record whose own folder is at its path.
+// One already known to be its folder can be nowhere else, so the other paths
+// it might have been at are given back to the parent drive.
 func planShortcutRootLocalReady(record *ShortcutRootRecord, identity synctree.FileIdentity) ShortcutRootRecord {
 	next := *record
+	if record.LocalRootIdentity != nil {
+		next.ProtectedPaths = protectedPathsForShortcutRoot(record.RelativeLocalPath, nil)
+	}
 	next.LocalRootIdentity = &identity
 	if next.State == ShortcutRootStateBlockedPath ||
 		next.State == ShortcutRootStateOwnFolderLeaving ||
