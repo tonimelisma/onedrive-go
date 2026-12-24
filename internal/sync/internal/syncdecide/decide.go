@@ -49,12 +49,10 @@ func Decide(seen *Seen, policy *Policy) (*Decision, error) {
 	}
 	d.holdDeletes()
 	d.keepOverDeletes()
-	d.keepFolders()
-	for d.unnest() {
+	for again := true; again; again = d.unnest() {
 		d.keepFolders()
 	}
 	d.nameApart()
-	d.approved = policy.Approved
 	if err := d.checkPart(); err != nil {
 		return nil, err
 	}
@@ -62,7 +60,7 @@ func Decide(seen *Seen, policy *Policy) (*Decision, error) {
 	if err := d.check(); err != nil {
 		return nil, err
 	}
-	d.NextKey, d.Notes = d.known.NextKey, d.notes
+	d.NextKey, d.Notes, d.approved = d.known.NextKey, d.notes, policy.Approved
 	for _, x := range d.rows {
 		x.agree()
 		if x.was == nil || !reflect.DeepEqual(*x.was, x.Item) {

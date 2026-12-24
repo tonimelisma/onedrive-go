@@ -261,19 +261,16 @@ func (r *reading) order() error {
 	return nil
 }
 
-// lostAndFound is the folder fsck keeps at the root of a filesystem: a disk
-// that holds nothing else is empty.
-const lostAndFound = "lost+found"
-
-// countsAsThere reports whether an entry shows that its side is there: neither
-// lost+found nor what sync itself left does.
+// countsAsThere reports whether an entry shows that its side is there. What sync
+// itself left does not, nor does lost+found, the folder fsck keeps at the root of
+// a filesystem: a disk that holds nothing else is empty.
 func (r *reading) countsAsThere(n *node) bool {
 	top := n
 	for top.up != nil {
 		top = top.up
 	}
 
-	return (n.row == nil || n.row.Sides[r.side].Aside == "") && top.Name != lostAndFound
+	return (n.row == nil || n.row.Sides[r.side].Aside == "") && top.Name != "lost+found"
 }
 
 // match finds the item of every entry; an entry no item is known for becomes

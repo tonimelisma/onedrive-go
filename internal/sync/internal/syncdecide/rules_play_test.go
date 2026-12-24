@@ -717,3 +717,41 @@ func TestWork_ARefusedStep(t *testing.T) {
 	p.settle()
 	p.requireEnd("a=L", "a>a")
 }
+
+// Validates: R-2.4.17
+//
+// A delete on OneDrive looks whether its file is back here, so the file that
+// OneDrive moved to the same name comes before or after it, never beside it.
+func TestWork_ANameHereIsUsedByOneRunningStepAtATime(t *testing.T) {
+	t.Parallel()
+
+	place := func(name string) Place { return Place{Name: name} }
+	file := func(key Key, name string) Item {
+		held := Held{Presence: Has, Place: place(name), Version: 1, Facts: Facts{ID: name, Hash: name, Size: 1}}
+
+		return Item{Key: key, Type: syncdomain.ItemTypeFile, Agreed: &Agreement{Place: held.Place, Version: 1}, Sides: [sides]Held{held, held}}
+	}
+	known := Known{Items: []Item{file(1, "a"), file(2, "b")}, NextKey: 3}
+	entry := func(id, name string) Entry {
+		return Entry{Ref: id, Name: name, Type: syncdomain.ItemTypeFile, Facts: Facts{ID: id, Hash: id, Size: 1}}
+	}
+	// The user deleted a here, and once this was seen OneDrive had b at its name.
+	there := []Entry{entry("a", "a"), entry("b", "b")}
+	here := []Entry{entry("b", "b")}
+	seen, reads, err := Recognize(known, &Look{Here: {Entries: here, Began: 5}, OneDrive: {Entries: there, Began: 5}})
+	require.NoError(t, err)
+	require.Empty(t, reads)
+	d, err := Decide(seen, &Policy{})
+	require.NoError(t, err)
+	w := OpenWork(d, syncdomain.SyncBidirectional)
+	w.by[2].want.Place, w.by[2].Sides[OneDrive].Place = place("a"), place("a")
+	w.weigh(ItemSide{Item: 2, Side: Here})
+
+	for range 2 {
+		steps := w.Ready()
+		require.Len(t, steps, 1, "one of the delete on OneDrive and the move here")
+		require.Empty(t, w.Ready(), "the other waits while it runs")
+		w.Done(&steps[0], &Result{Facts: steps[0].Before.Facts, Version: steps[0].Version})
+	}
+	require.Empty(t, w.Left())
+}

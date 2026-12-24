@@ -143,9 +143,8 @@ func (r *reading) question(held *Held) (Read, bool) {
 // isAsWritten reports whether the listing shows an item as sync left it.
 func (r *reading) isAsWritten(held *Held, n *node) bool {
 	parent, known := r.refOf(held.Place.Parent)
-	on := held.On()
 
-	return held.Presence == Has && known && parent == n.Parent && samePlace(Place{Name: on.Name}, Place{Name: n.Name}) &&
+	return held.Presence == Has && known && parent == n.Parent && samePlace(Place{Name: held.On().Name}, Place{Name: n.Name}) &&
 		(n.Type == syncdomain.ItemTypeFolder || !contentChanged(OneDrive, &held.Facts, &n.Facts))
 }
 

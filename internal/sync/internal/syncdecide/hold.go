@@ -30,8 +30,7 @@ func (d *decider) holdDeletes() {
 	}
 	for _, on := range []Side{Here, OneDrive} {
 		gone, deletes := d.deletesOn(on)
-		recent := d.policy.RecentDeletes[on]
-		reason := syncdomain.DeleteSafetyReason("")
+		reason, recent := syncdomain.DeleteSafetyReason(""), d.policy.RecentDeletes[on]
 		// OneDrive empty of files that were all changed here has nothing to
 		// delete. An empty folder here may be a disk that is not there.
 		switch {

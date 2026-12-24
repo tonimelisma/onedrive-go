@@ -49,10 +49,11 @@ type Work struct {
 	unwritten [sides]map[string][]*row
 	open      map[ItemSide]state
 	waiters   map[ItemSide][]ItemSide
-	running   int
 	// ready are the steps that could run when they were last looked at.
 	ready   []ItemSide
 	refused map[ItemSide]StepKind
+	// busy are the running steps by the name here each uses (Step.nameHere).
+	busy map[slot]ItemSide
 }
 
 // state is what became of one open item and side.
@@ -69,7 +70,7 @@ type state struct {
 func OpenWork(d *Decision, mode syncdomain.SyncMode) *Work {
 	w := &Work{
 		Seen: d.seen, mode: mode, open: map[ItemSide]state{}, waiters: map[ItemSide][]ItemSide{},
-		refused: map[ItemSide]StepKind{},
+		refused: map[ItemSide]StepKind{}, busy: map[slot]ItemSide{},
 	}
 	w.index()
 	for _, x := range w.rows {
@@ -163,7 +164,7 @@ const maxRunning = 1000
 // and nothing runs, one of a ring of waiting items is put aside.
 func (w *Work) Ready() []Step {
 	steps := w.take()
-	if len(steps) == 0 && w.running == 0 {
+	if len(steps) == 0 && len(w.busy) == 0 {
 		w.breakRings()
 		steps = w.take()
 	}
@@ -172,17 +173,34 @@ func (w *Work) Ready() []Step {
 }
 
 func (w *Work) take() (steps []Step) {
-	for ; len(w.ready) > 0 && w.running < maxRunning; w.ready = w.ready[1:] {
+	for ; len(w.ready) > 0 && len(w.busy) < maxRunning; w.ready = w.ready[1:] {
 		at := w.ready[0]
 		if s := w.open[at]; s.kind != "" && s.reason == "" { // it may have changed since
-			steps = append(steps, w.step(at, s.kind))
+			step := w.step(at, s.kind)
+			if by, busy := w.busy[step.nameHere()]; busy { // its turn comes when that is done
+				w.waiters[by] = append(w.waiters[by], at)
+
+				continue
+			}
+			w.busy[step.nameHere()] = at
+			steps = append(steps, step)
 			s.reason = Running
 			w.open[at] = s
-			w.running++
 		}
 	}
 
 	return steps
+}
+
+// nameHere is the name on this computer that the step uses. A step on OneDrive
+// reads its item here, or for a delete looks whether it is back, so nothing else
+// may come to the item's name meanwhile.
+func (s *Step) nameHere() slot {
+	if s.Side == Here {
+		return slotOf(s.To)
+	}
+
+	return slotOf(s.Source.On())
 }
 
 // Done records how a step ended. Only what waited for the step is looked at
@@ -191,7 +209,7 @@ func (w *Work) take() (steps []Step) {
 func (w *Work) Done(step *Step, result *Result) {
 	at := ItemSide{Item: step.Item, Side: step.Side}
 	x := w.by[step.Item]
-	w.running--
+	delete(w.busy, step.nameHere())
 	if result == nil || result.NameLeft != nil {
 		w.refused[at] = step.Kind
 	}
@@ -309,11 +327,9 @@ func (w *Work) nextDelete(x *row, side Side) state {
 	if w.littered[side][x.Key] {
 		return state{reason: HoldsOthers}
 	}
-	if hash := x.Sides[side].Facts.Hash; x.isFile() && hash != "" {
-		for _, other := range w.unwritten[side][hash] {
-			if !other.isWritten(side) {
-				return waitFor(other, side)
-			}
+	for _, other := range w.unwritten[side][x.Sides[side].Facts.Hash] { // never of a folder or an unknown content
+		if !other.isWritten(side) {
+			return waitFor(other, side)
 		}
 	}
 
@@ -329,10 +345,8 @@ func (w *Work) nextPlace(x *row, side Side) state {
 	if parent != nil && parent.Sides[side].Presence != Has {
 		return waitFor(parent, side)
 	}
-	if held.Presence == Has {
-		if between := w.folderBetween(x, side); between != nil {
-			return waitFor(between, side)
-		}
+	if between := w.folderBetween(x, side); between != nil {
+		return waitFor(between, side)
 	}
 	at := slotOf(x.want.Place)
 	if occupant := w.at[side][at]; occupant != nil && occupant != x {
@@ -446,10 +460,10 @@ func (w *Work) putAside(ring []ItemSide) {
 
 // asidePlace is the first temporary name for x that is free.
 func (w *Work) asidePlace(x *row, side Side) Place {
-	stood := x.Sides[side].Place
 	for n := 1; ; n++ {
 		mark := asidePrefix + strconv.Itoa(n) + "-"
-		to := Place{Parent: stood.Parent, Name: mark + syncdomain.TruncateUTF8(stood.Name, syncdomain.MaxLocalNameBytes-len(mark))}
+		to := x.Sides[side].Place
+		to.Name = mark + syncdomain.TruncateUTF8(to.Name, syncdomain.MaxLocalNameBytes-len(mark))
 		if at := slotOf(to); w.at[side][at] == nil && !w.taken[side][at] {
 			return to
 		}

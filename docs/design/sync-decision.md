@@ -148,6 +148,10 @@ write or delete. It waits for one other item and side:
 6. the delete on OneDrive of what both sides have, a folder that gave way, for
    the one here.
 
+A name on this computer is used by one running step at a time (`Step.nameHere`):
+a delete on OneDrive looks whether its item is back here, so nothing else may
+come to that name beside it.
+
 `Ready` hands out a bounded number of steps at a time, folders before what goes
 into them, so that a first sync does not hold an action for every file.
 
