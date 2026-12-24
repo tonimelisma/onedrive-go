@@ -35,6 +35,8 @@ func TestIntegrityCheckFailure_OnlyDamageIsCorrupt(t *testing.T) {
 }
 
 // Validates: R-2.5.8
+//
+//stress:repeat
 func TestCheckStoreIntegrity_CanceledCheckIsNotDamage(t *testing.T) {
 	t.Parallel()
 

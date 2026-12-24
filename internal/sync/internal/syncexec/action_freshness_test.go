@@ -100,6 +100,8 @@ func TestWorkerStartFreshness_RemoteDownloadMismatchRecordsRemoteTruthCounter(t 
 }
 
 // Validates: R-2.8.10, R-6.6.17
+//
+//stress:repeat
 func TestWorkerPool_SendResultCountsLivePreconditionSupersededByCapability(t *testing.T) {
 	t.Parallel()
 
@@ -134,6 +136,8 @@ func TestWorkerPool_SendResultCountsLivePreconditionSupersededByCapability(t *te
 }
 
 // Validates: R-2.8.10, R-6.6.17
+//
+//stress:repeat
 func TestWorkerPool_SendResultDoesNotGuessLivePreconditionSourceWithoutCapability(t *testing.T) {
 	t.Parallel()
 
@@ -333,6 +337,8 @@ func TestWorkerStartFreshness_SuspectLocalTruthDoesNotSupersedeFromLocalState(t 
 }
 
 // Validates: R-2.8.9
+//
+//stress:repeat
 func TestActionFreshness_CanceledContextFailsClosedWithoutStoreRead(t *testing.T) {
 	t.Parallel()
 

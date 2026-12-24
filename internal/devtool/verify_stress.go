@@ -35,8 +35,8 @@ const stressRepeatRuns = 50
 // core-scaled deadline (deadlineForCores). The budget of one member's run
 // bounds each member the same way: a member fails its step when the slowest
 // run of the member itself or of one of its subtests is over the budget, by
-// name, instead of eating the step's deadline unseen. A step that runs every
-// test of its target calls each of them a member.
+// name, instead of eating the step's deadline unseen. A step's members are the
+// tests it repeats: the marked ones, or every test of its target.
 const (
 	// stressRepeatMargin is the room a repeated step's deadline leaves above
 	// its stated cost: the same 244 sync tests took 29.5 and 39.4 minutes for
@@ -51,12 +51,12 @@ const (
 	stressMultisyncPassSmallHostCoreBudget = 90 * time.Second
 
 	// stressSyncConcurrencyPassBudget is one pass of the sync step's members
-	// on a CI runner: fifty passes of the 244 tests it ran before its members
-	// were declared took 39m23s in the scheduled run of 2026-11-15, 47.3 s a
-	// pass. Two race passes of that selection on a shared 2-core host that
-	// day, 245 tests there, took 182.4 and 139.7 s, and the members among them
-	// took 99% of their summed time in each; the small-host budget, 360 s a
-	// pass on 2 cores, is about twice the slower.
+	// on a CI runner: fifty passes of a selection of 244 tests took 39m23s in
+	// the scheduled run of 2026-11-15, 47.3 s a pass. Two race passes of that
+	// selection on a shared 2-core host that day, 245 tests there, took 182.4
+	// and 139.7 s, and the members among them took 99% of their summed time in
+	// each; the small-host budget, 360 s a pass on 2 cores, is about twice the
+	// slower.
 	stressSyncConcurrencyPassBudget              = 60 * time.Second
 	stressSyncConcurrencyPassSmallHostCoreBudget = 720 * time.Second
 
@@ -79,67 +79,20 @@ func stressMemberRunBudgetFor(cores int) time.Duration {
 type stressRepeatedStep struct {
 	name   verifyStepName
 	target string
-	// selection, when set, is the members the step runs and the rule that
-	// says which tests of the target must be declared. A step without one
-	// runs every test of its target, so a new test there is repeated without
-	// a declaration.
-	selection *stressSelection
+	// marked says that the step runs the tests of its target marked to
+	// repeat (readStressMarks). A step without it runs every test of its
+	// target.
+	marked bool
 	// passBudget is one pass on a host with unitTestReferenceCores cores or
 	// more, and passSmallHostCoreBudget one pass below that, as core time.
 	passBudget              time.Duration
 	passSmallHostCoreBudget time.Duration
 }
 
-// stressSelection is a repeated step's declared tests, per package of its
-// target, and the rule that says which tests of the target must be declared.
-type stressSelection struct {
-	packages  []stressRepeatedPackage
-	placement stressPlacementRule
-}
-
-// stressRepeatedPackage is one package of a repeated step's target, by its
-// directory from the module root. memberLists return the members the step
-// repeats, one list per family of tests, and nonMemberList, when set, the
-// non-members: tests the step's placement rule names and the step leaves out
-// on purpose. They are functions, so the check that asks for a new test to be
-// placed can name the lists it may go to.
-type stressRepeatedPackage struct {
-	dir           string
-	memberLists   []func() []string
-	nonMemberList func() []stressNonMember
-}
-
-// members are the package's members over all its lists.
-func (p *stressRepeatedPackage) members() []string {
-	var members []string
-	for _, list := range p.memberLists {
-		members = append(members, list()...)
-	}
-
-	return members
-}
-
-// stressNonMember is a test a repeated step leaves out on purpose, with the
-// reason in a few words.
-type stressNonMember struct {
-	test   string
-	reason string
-}
-
-// stressPlacementRule names the top-level tests of a repeated step's target
-// that must be declared, as members or non-members: those whose names start
-// with one of prefixes or hold one of phrases. Membership itself never
-// follows from a name: only a declared member runs, and a member need not be
-// one the rule names.
-type stressPlacementRule struct {
-	prefixes []string
-	phrases  []string
-}
-
 // stressRepeatedSteps are the two repeated steps, in the order they run: every
 // test of the multisync package, whose orchestrator, runners, control socket
 // and panic boundaries are concurrent throughout, and the sync tree's
-// declared members, whose selection lives in verify_stress_members.go.
+// tests marked to repeat.
 func stressRepeatedSteps() []stressRepeatedStep {
 	return []stressRepeatedStep{
 		{
@@ -151,25 +104,11 @@ func stressRepeatedSteps() []stressRepeatedStep {
 		{
 			name:                    stressSyncConcurrencyRaceStepName,
 			target:                  syncTestTree,
-			selection:               stressSyncConcurrencySelection(),
+			marked:                  true,
 			passBudget:              stressSyncConcurrencyPassBudget,
 			passSmallHostCoreBudget: stressSyncConcurrencyPassSmallHostCoreBudget,
 		},
 	}
-}
-
-// members are the step's declared members over all its packages, none for a
-// step that runs every test of its target.
-func (s *stressRepeatedStep) members() []string {
-	if s.selection == nil {
-		return nil
-	}
-	var members []string
-	for i := range s.selection.packages {
-		members = append(members, s.selection.packages[i].members()...)
-	}
-
-	return members
 }
 
 // passBudgetFor is what one pass of the step's members may cost on the cores.
@@ -182,13 +121,13 @@ func (s *stressRepeatedStep) timeout(cores int) time.Duration {
 	return time.Duration(float64(s.passBudgetFor(cores)) * stressRepeatRuns * stressRepeatMargin)
 }
 
-// command is the step's one go test for the cores: its declared members,
-// anchored, or every test of its target, run stressRepeatRuns times under the
+// command is the step's one go test for the cores: the tests marked to
+// repeat, anchored, or every test of its target, run stressRepeatRuns times under the
 // race detector in shuffled order, through `go test -json`, so each member's
 // runs can be timed against the budget of one run. The status line names the
-// step and the number of its declared members in place of their pattern,
+// step and the number of the marked tests in place of their pattern,
 // which runs to thousands of characters.
-func (s *stressRepeatedStep) command(cores int) stressCommandSpec {
+func (s *stressRepeatedStep) command(cores int, markedTests []string) stressCommandSpec {
 	args := []string{
 		"test", "-json", "-race",
 		"-count=" + strconv.Itoa(stressRepeatRuns),
@@ -196,10 +135,9 @@ func (s *stressRepeatedStep) command(cores int) stressCommandSpec {
 		"-timeout=" + s.timeout(cores).String(),
 	}
 	shown := slices.Clone(args)
-	if s.selection != nil {
-		members := s.members()
-		args = append(args, "-run", "^("+strings.Join(members, "|")+")$")
-		shown = append(shown, "-run", fmt.Sprintf("<the %d declared members of %s>", len(members), s.name))
+	if s.marked {
+		args = append(args, "-run", "^("+strings.Join(markedTests, "|")+")$")
+		shown = append(shown, "-run", fmt.Sprintf("<tests marked %s%s: %d>", stressMarkPrefix, stressMarkRepeat, len(markedTests)))
 	}
 	args = append(args, s.target)
 	shown = append(shown, s.target)
@@ -287,15 +225,19 @@ func runStress(
 	// 2026-11-14 and had not finished at a fixed 40-minute deadline on
 	// 2026-11-15. So fifty no longer fit any budget, and the few runs of the
 	// tree take the race profile's deadline once per run. Every test of the
-	// multisync package and the tree's declared tests of the watch, one-shot,
+	// multisync package and the tree's marked tests of the watch, one-shot,
 	// worker-pool, cancellation and shutdown code (where the 1-in-50 flakes
 	// have come from) still run fifty times, within a budget. Every step
 	// shuffles test order, so each repetition also varies what runs beside
 	// what.
+	marked, err := readStressMarks(repoRoot)
+	if err != nil {
+		return wrapStressError(err)
+	}
 	repeated := stressRepeatedSteps()
 	stressCommands := make([]stressCommandSpec, 0, len(repeated)+1)
 	for i := range repeated {
-		stressCommands = append(stressCommands, repeated[i].command(cores))
+		stressCommands = append(stressCommands, repeated[i].command(cores, marked))
 	}
 	stressCommands = append(stressCommands, stressSyncRaceCommand(cores))
 

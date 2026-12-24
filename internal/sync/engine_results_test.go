@@ -91,6 +91,8 @@ func TestEngineFlow_LogFailureSummary_GroupsFailuresWithNoConditionApart(t *test
 }
 
 // Validates: R-2.10.33
+//
+//stress:repeat
 func TestWatchRuntime_ArmRetryTimer_KicksImmediatelyWhenRetryIsDue(t *testing.T) {
 	t.Parallel()
 
@@ -115,6 +117,8 @@ func TestWatchRuntime_ArmRetryTimer_KicksImmediatelyWhenRetryIsDue(t *testing.T)
 }
 
 // Validates: R-2.10.33
+//
+//stress:repeat
 func TestWatchRuntime_ArmRetryTimer_FiresAfterDelay(t *testing.T) {
 	t.Parallel()
 

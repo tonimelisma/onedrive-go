@@ -66,6 +66,8 @@ func (c *countedRelease) leftOut() []synctest.CapturedRecord {
 // is neither follow-up work nor work left, so the drain makes one pass, holds
 // nothing, and the release takes the tree. The plan says how many items it
 // left out once, at Debug.
+//
+//stress:repeat
 func TestRunOnce_FinalDrainCreatesNothingNewLocally(t *testing.T) {
 	t.Parallel()
 
@@ -142,6 +144,8 @@ func TestRunOnce_AnOrdinaryRunStillDownloadsANewRemoteFile(t *testing.T) {
 // file beside it is still left out, and the release then takes the moved file
 // and its folder with the rest of the tree. Nothing is downloaded and
 // nothing holds the tree.
+//
+//stress:repeat
 func TestRunOnce_FinalDrainMovesASyncedFileIntoANewFolderAndReleasesBoth(t *testing.T) {
 	t.Parallel()
 
@@ -308,6 +312,8 @@ func newThreeFileRelease(t *testing.T) *countedRelease {
 // for every later drain. The drain is kept and names the folder, which
 // `status` shows (the sync folder itself only the report names), and a
 // second drain does the same and downloads nothing.
+//
+//stress:repeat
 func TestRunOnce_FinalDrainKeepsATreeWithAFolderThatCannotBeWrittenTo(t *testing.T) {
 	t.Parallel()
 	if os.Geteuid() == 0 {
@@ -356,6 +362,8 @@ func TestRunOnce_FinalDrainKeepsATreeWithAFolderThatCannotBeWrittenTo(t *testing
 // A synced row without a modification time reads as changed to the survey:
 // the release removes nothing and leaves the file to the next drain, whose
 // scan records the time, and that drain releases the tree.
+//
+//stress:repeat
 func TestReleaseLocalTree_ARowWithoutAModificationTimeWaitsForTheNextDrain(t *testing.T) {
 	t.Parallel()
 

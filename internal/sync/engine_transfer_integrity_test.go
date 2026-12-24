@@ -181,6 +181,8 @@ func TestExecutor_Download_RecordsObservedLocalMtime(t *testing.T) {
 }
 
 // Validates: R-6.8.20
+//
+//stress:repeat
 func TestClassifyResult_StalledTransferIsRetryableNotShutdown(t *testing.T) {
 	t.Parallel()
 

@@ -550,6 +550,8 @@ func lastJoinedCause(err error) error {
 // fails. The reason a user reads names the database.
 //
 // Validates: R-2.10.3, R-6.3.9, R-6.8.29
+//
+//stress:repeat
 func TestWorkerPool_ACommitThatOutlastsItsBoundIsAStoreFailure(t *testing.T) {
 	t.Parallel()
 

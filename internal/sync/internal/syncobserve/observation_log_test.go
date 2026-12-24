@@ -168,6 +168,8 @@ func TestSafetyScan_ReportsAtInfoOnlyWhenItFindsSomethingNew(t *testing.T) {
 }
 
 // Validates: R-6.6.42
+//
+//stress:repeat
 func TestWatchHandlers_LogWhatBecameOfEachEvent(t *testing.T) {
 	t.Parallel()
 

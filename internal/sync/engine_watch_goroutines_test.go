@@ -74,6 +74,8 @@ func TestStartObservers_LocalSetupFailureStartsNoObserver(t *testing.T) {
 // that call to end. It must not return with the remote observer still running.
 //
 // Validates: R-6.3.4, R-6.3.8
+//
+//stress:repeat
 func TestRunWatch_ReturnsOnlyAfterObserversHaveExited(t *testing.T) {
 	t.Parallel()
 
@@ -114,6 +116,8 @@ func TestRunWatch_ReturnsOnlyAfterObserversHaveExited(t *testing.T) {
 // still running and the watch returns.
 //
 // Validates: R-6.3.9
+//
+//stress:repeat
 func TestRunWatch_ObserverThatIgnoresItsContextIsNamedAfterTheBound(t *testing.T) {
 	t.Parallel()
 
@@ -154,6 +158,8 @@ func TestRunWatch_ObserverThatIgnoresItsContextIsNamedAfterTheBound(t *testing.T
 // beside the watch loop. Run under -race: both write through the lock.
 //
 // Validates: R-6.3.4
+//
+//stress:repeat
 func TestAckHandle_ConcurrentWithFullRefresh_IsRaceFree(t *testing.T) {
 	t.Parallel()
 
@@ -183,6 +189,8 @@ func TestAckHandle_ConcurrentWithFullRefresh_IsRaceFree(t *testing.T) {
 // it no more) and not yet done (stop still waits for it).
 //
 // Validates: R-6.3.4
+//
+//stress:repeat
 func TestRunWatchGoroutine_ReportsItsExitBetweenReturnedAndDone(t *testing.T) {
 	t.Parallel()
 

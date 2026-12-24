@@ -66,6 +66,8 @@ func TestRunOnce_CountsOnTheEngineCollectorWithoutAnOwnerWrap(t *testing.T) {
 // transactions on the engine's collector.
 //
 // Validates: R-6.6.15
+//
+//stress:repeat
 func TestRunWatch_CountsOnTheEngineCollectorWithoutAnOwnerWrap(t *testing.T) {
 	t.Parallel()
 

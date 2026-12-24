@@ -463,6 +463,8 @@ func TestColdStart_OneShotHandsOverToTheThrottleScopeAndResetsPerPlan(t *testing
 }
 
 // Validates: R-6.8.25
+//
+//stress:repeat
 func TestWatchRuntime_DispatchIsGatedByTheColdStartAllowance(t *testing.T) {
 	t.Parallel()
 

@@ -67,6 +67,8 @@ func TestAddWatchesRecursive_WithinDescriptorBudgetWatches(t *testing.T) {
 // ---------------------------------------------------------------------------
 
 // Validates: R-2.8.19
+//
+//stress:repeat
 func TestWatch_NetworkRootShortensSafetyScanInterval(t *testing.T) {
 	t.Parallel()
 

@@ -19,6 +19,8 @@ import (
 //
 // A poll lists OneDrive only once the listing before it is saved, holds the
 // turn until its own is saved, and hands it back before it waits for the next.
+//
+//stress:repeat
 func TestWatch_VirtualTime_APollAndAnotherListingNeverOverlap(t *testing.T) {
 	t.Parallel()
 

@@ -258,6 +258,8 @@ func requireNextTrialRampsFromTheFirstBatch(
 // When a scope activates, the watch loop's outbox gives up the admitted work
 // the scope blocks: it is held under the scope and persisted blocked, and
 // work on another drive stays queued.
+//
+//stress:repeat
 func TestWatchRuntime_ScopeActivationRetiresAdmittedWorkItBlocks(t *testing.T) {
 	t.Parallel()
 
@@ -303,6 +305,8 @@ func TestWatchRuntime_ScopeActivationRetiresAdmittedWorkItBlocks(t *testing.T) {
 // The one-shot results loop owns its outbox the same way: a 429 completion
 // activates the scope and the pending uploads of that drive are held instead
 // of handed to the workers.
+//
+//stress:repeat
 func TestOneShotRunner_ScopeActivationRetiresPendingOutbox(t *testing.T) {
 	t.Parallel()
 

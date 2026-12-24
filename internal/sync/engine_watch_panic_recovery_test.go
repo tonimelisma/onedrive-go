@@ -87,6 +87,8 @@ func TestRecoverObserverPanic_FullChannelDoesNotBlock(t *testing.T) {
 // observer goroutine must surface as a watch-mode error rather than killing
 // the process. Before recovery was wired in, this test crashed the test
 // binary instead of failing.
+//
+//stress:repeat
 func TestRunWatch_LocalObserverPanicFailsMountInsteadOfCrashing(t *testing.T) {
 	eng, _ := newTestEngine(t, &syncfixture.EngineMockClient{})
 
@@ -148,6 +150,8 @@ func TestRunFullRemoteRefreshAsync_PanicFailsMountInsteadOfCrashing(t *testing.T
 // the ordinary wake-source failure path: logged, and watch keeps polling on
 // its interval. Before the recover was wired in, this test crashed the
 // binary instead of stopping cleanly.
+//
+//stress:repeat
 func TestRunWatch_SocketIOWakeSourcePanicKeepsWatchRunning(t *testing.T) {
 	eng, _ := newTestEngine(t, &syncfixture.EngineMockClient{})
 	eng.enableWebsocket = true

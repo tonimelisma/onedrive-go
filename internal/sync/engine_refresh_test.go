@@ -769,6 +769,8 @@ func TestRunFullRemoteRefreshAsync_SkipsIfRunning(t *testing.T) {
 }
 
 // Validates: R-2.8.3
+//
+//stress:repeat
 func TestWatchPipelineCleanup_KeepsRefreshResultChannelUsable(t *testing.T) {
 	t.Parallel()
 
@@ -846,6 +848,8 @@ func TestRunFullRemoteRefreshAsync_FeedsBuffer(t *testing.T) {
 }
 
 // Validates: R-2.1.2
+//
+//stress:repeat
 func TestWatchDirtyScheduling_PathFanoutStillProducesOneCoarseDirtySignal(t *testing.T) {
 	t.Parallel()
 
@@ -869,6 +873,8 @@ func TestWatchDirtyScheduling_PathFanoutStillProducesOneCoarseDirtySignal(t *tes
 }
 
 // Validates: R-2.8.4
+//
+//stress:repeat
 func TestWatchLoop_RefreshTick_RunsPeriodicFullRemoteRefreshThroughResultHandoff(t *testing.T) {
 	t.Parallel()
 
@@ -931,6 +937,8 @@ func TestWatchLoop_RefreshTick_RunsPeriodicFullRemoteRefreshThroughResultHandoff
 }
 
 // Validates: R-2.8.3
+//
+//stress:repeat
 func TestRunFullRemoteRefreshAsync_ShutdownAfterCommit(t *testing.T) {
 	t.Parallel()
 

@@ -27,6 +27,8 @@ import (
 // plan already covered.
 //
 // Validates: R-2.8.21
+//
+//stress:repeat
 func TestWatchRuntime_SafetyScanWithoutNewTruthKeepsAdmittedPlan(t *testing.T) {
 	t.Parallel()
 
@@ -124,6 +126,8 @@ func applySnapshot(t *testing.T, rt *watchRuntime, snapshot *syncobserve.LocalOb
 // finding does not.
 //
 // Validates: R-2.8.21
+//
+//stress:repeat
 func TestWatchRuntime_SkippedFindingsReplanOnlyWhenTheyChange(t *testing.T) {
 	t.Parallel()
 
@@ -150,6 +154,8 @@ func TestWatchRuntime_SkippedFindingsReplanOnlyWhenTheyChange(t *testing.T) {
 // no longer finds the last finding's cause clears it and replans.
 //
 // Validates: R-2.8.21, R-2.8.22
+//
+//stress:repeat
 func TestWatchRuntime_ASnapshotWhoseLastFindingClearedMarksDirty(t *testing.T) {
 	t.Parallel()
 
@@ -187,6 +193,8 @@ func TestWatchRuntime_ASnapshotWhoseLastFindingClearedMarksDirty(t *testing.T) {
 // its finding set, the way a safety scan does, the empty set included.
 //
 // Validates: R-2.8.22, R-6.4.9
+//
+//stress:repeat
 func TestWatchRuntime_FallbackScanRecordsAndClearsFindings(t *testing.T) {
 	t.Parallel()
 
@@ -218,6 +226,8 @@ func TestWatchRuntime_FallbackScanRecordsAndClearsFindings(t *testing.T) {
 }
 
 // Validates: R-2.8.8, R-2.8.22
+//
+//stress:repeat
 func TestWatchRuntime_ASnapshotCommitsRowsFindingsAndMountsTogether(t *testing.T) {
 	t.Parallel()
 
@@ -268,6 +278,8 @@ func assertLocalSnapshotStored(t *testing.T, eng *testEngine, rows, findings, mo
 }
 
 // Validates: R-2.8.22
+//
+//stress:repeat
 func TestWatchRuntime_ASnapshotRefreshesTheObserversMountFlags(t *testing.T) {
 	t.Parallel()
 
