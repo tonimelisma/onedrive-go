@@ -126,15 +126,6 @@ func entryPaths(entries []syncdecide.Entry) (paths, alone []string) {
 // plannerOnlyTests are the tests of parts that only the planner has.
 func plannerOnlyTests() map[string]plannerOnlyTest {
 	tests := map[string]plannerOnlyTest{
-		"TestRunOnce_ASwapAlreadyWrittenHereIsRecorded": {
-			proved: "R-2.17.1, R-2.17.6", now: []string{"TestByItem_SyncHistoriesEndAsPromisedOrByAListedChoice"},
-			why: "it makes by hand what a sync left without writing down what it was doing; " +
-				"a sync by item writes it down, and the histories have it die after each change",
-		},
-		"TestRunOnce_TheUsersNameForAFileALostRecordReplacedIsKept": {
-			proved: "R-2.17.1, R-2.17.6", now: []string{"TestByItem_SyncHistoriesEndAsPromisedOrByAListedChoice"},
-			why: "as TestRunOnce_ASwapAlreadyWrittenHereIsRecorded",
-		},
 		"TestPlanning_UsesBaselineFromTheComparisonSnapshot": {
 			proved: "R-2.17.2", now: []string{"TestByItem_ADecisionReadsTheStoreNotTheRunsCache"},
 			why: "it hands the planner the snapshot of its comparison query",
