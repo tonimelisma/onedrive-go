@@ -1280,9 +1280,9 @@ reset guidance (R-2.5.5). An empty database gets all of it in one transaction.
   made from, or a poll of the watch that brought nothing.
   What comes back grows with the changes, not with the drive, except on a
   first sync, where everything is a change.
-- **A disk with another device number** (`renumberDeviceTx`). A scan that finds
-  one device the items do not name, and misses the one they do, changes the
-  number on the items: the sync folder itself has been proven the same
+- **A disk with another device number** (`renumberDeviceTx`). A scan that changed
+  rows, finds one device the items do not name and misses the one they do changes
+  the number on the items: the sync folder itself has been proven the same
   (`TestByItem_ANewDeviceNumberDeletesNothing`).
 - **What is remembered about an item** is keyed by it, so that it goes where the
   item goes. `retry_work` has one row for an item and a kind of action
