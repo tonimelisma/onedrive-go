@@ -19,7 +19,7 @@ const (
 	Running     Reason = "is being done"
 	HeldBack    Reason = "its delete waits for a confirmation"
 	Vanished    Reason = "everything on that side is gone, which waits for a confirmation"
-	NotSeen     Reason = "it, or a folder around it, could not be seen"
+	NotSeen     Reason = "it, or a folder around it, could not be read or is left alone"
 	NameTaken   Reason = "something sync leaves alone has the name"
 	HoldsOthers Reason = "the folder holds something sync leaves alone"
 	OtherWay    Reason = "this run does not change that side"

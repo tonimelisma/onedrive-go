@@ -41,6 +41,8 @@ func (d *decider) nameApart() {
 		holder := rivals[0]
 		for _, x := range rivals[1:] {
 			switch {
+			case holder.held || x.held: // one waits for the user, and so for the name does the other
+				holder.held, x.held = true, true
 			case d.areOne(holder, x):
 				for _, moved := range d.join(holder, x) {
 					place(moved)

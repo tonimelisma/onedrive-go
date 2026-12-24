@@ -130,8 +130,11 @@ out.
 7. **Hold.** Deletes wait for the user when a side shows nothing at all, when
    there are too many (R-6.2.5), or when a mount point is missing. Meanwhile no
    folder gives way, and nothing is made on the side that shows nothing.
+   What takes the name of an item whose delete is held waits with it, and gets
+   no other name.
 8. **Check.** Every folder something belongs in lives and is known, none is in
-   itself, no two items share a name, and some side holds each wanted content.
+   itself, no two items share a name unless they wait for a held delete, and
+   some side holds each wanted content.
    Otherwise `ErrBroken`: nothing is saved and no step runs.
 
 ### Carry out
