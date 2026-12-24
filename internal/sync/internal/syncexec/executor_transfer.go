@@ -870,7 +870,7 @@ func (e *Executor) claimLostCreate(
 	ctx context.Context, action *syncdomain.Action, driveID driveid.ID, parentID, source, localPath string,
 	child *graph.Item, conflictErr error,
 ) (result *driveops.UploadResult, keepIntent bool, err error) {
-	pending := &syncdomain.PendingCreate{ItemID: child.ID, Path: action.Path, ParentID: parentID}
+	pending := &syncdomain.PendingCreate{ItemID: child.ID, Path: action.Path, ParentID: parentID, Claimed: true}
 	if recordErr := e.pendingCreates.RecordPendingCreate(ctx, pending); recordErr != nil {
 		return nil, true, fmt.Errorf("claiming the empty file of the lost create of %s: %w", action.Path, recordErr)
 	}

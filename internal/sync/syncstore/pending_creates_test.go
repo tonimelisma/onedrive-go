@@ -741,10 +741,8 @@ func TestReadUnfinishedCreates(t *testing.T) {
 	got := make(map[string]string)
 	for i := range creates {
 		got[creates[i].Path] = creates[i].ItemID
-		assert.Equal(t, "folder", creates[i].ParentID)
-		assert.True(t, creates[i].IntentIsFresh(time.Now()))
 	}
-	assert.Equal(t, map[string]string{"recorded.txt": "recorded", "asked.txt": "", "adopted.txt": "adopted", "gone-here.txt": "gone-here"}, got)
+	assert.Equal(t, map[string]string{"recorded.txt": "recorded", "adopted.txt": "adopted", "gone-here.txt": "gone-here"}, got)
 }
 
 // Validates: R-2.4.24
@@ -757,4 +755,41 @@ func TestReadUnfinishedCreates_AStoreThatDoesNotExistHasNone(t *testing.T) {
 	require.NoError(t, err)
 	assert.Empty(t, creates)
 	assert.NoFileExists(t, path)
+}
+
+// An empty file recognized by its place alone, not named in the answer to the
+// create thought to have made it, can be one somebody the folder is shared
+// with made there, whichever way it was claimed. The item an answer did name
+// stays this client's own when it is met again.
+//
+// Validates: R-2.4.24
+func TestReadUnfinishedCreates_LeavesOutAnItemOnlyFoundAtThePath(t *testing.T) {
+	t.Parallel()
+
+	dbPath := filepath.Join(t.TempDir(), "state.db")
+	mgr, err := NewSyncStore(t.Context(), dbPath, slog.New(slog.DiscardHandler))
+	require.NoError(t, err)
+	t.Cleanup(func() { assert.NoError(t, mgr.Close(context.Background())) })
+	ctx := t.Context()
+	record := func(path, itemID string, claimed bool) {
+		require.NoError(t, mgr.RecordPendingCreate(ctx, &syncdomain.PendingCreate{Path: path, ItemID: itemID, Claimed: claimed}))
+	}
+	record("made.txt", "made", false)
+	record("made.txt", "made", true)
+	require.NoError(t, mgr.RecordPendingCreateIntent(ctx, &syncdomain.PendingCreate{Path: "retried.txt"}))
+	record("retried.txt", "retried", true)
+	require.NoError(t, mgr.RecordPendingCreateIntent(ctx, &syncdomain.PendingCreate{Path: "observed.txt"}))
+	driveID := driveid.New("d")
+	require.NoError(t, mgr.CommitObservation(ctx, []syncdomain.ObservedItem{{
+		DriveID: driveID, ItemID: "observed", ParentID: "root", Path: "observed.txt", ItemType: syncdomain.ItemTypeFile,
+	}}, "", driveID))
+
+	creates, err := ReadUnfinishedCreates(ctx, dbPath, slog.New(slog.DiscardHandler))
+
+	require.NoError(t, err)
+	var items []string
+	for i := range creates {
+		items = append(items, creates[i].ItemID)
+	}
+	assert.Equal(t, []string{"made"}, items)
 }

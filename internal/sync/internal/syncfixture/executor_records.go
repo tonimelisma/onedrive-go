@@ -68,8 +68,13 @@ func (r *MemoryExecutorRecords) RecordPendingCreate(ctx context.Context, pending
 	defer r.mu.Unlock()
 	row := *pending
 	row.IntendedAt = syncdomain.StoredTimeNano(r.now())
-	if prior, ok := r.pending[pending.Path]; ok && prior.IntendedAt != 0 {
-		row.IntendedAt = prior.IntendedAt
+	if prior, ok := r.pending[pending.Path]; ok {
+		if prior.IntendedAt != 0 {
+			row.IntendedAt = prior.IntendedAt
+		}
+		if prior.ItemID == pending.ItemID {
+			row.Claimed = prior.Claimed
+		}
 	}
 	r.pending[pending.Path] = row
 

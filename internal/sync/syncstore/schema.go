@@ -15,7 +15,7 @@ const (
 	// generation (R-2.5.9). Raise it with every change to the schema or to what
 	// a column means, and record the new schema's fingerprint in
 	// schema_test.go, whose test fails otherwise.
-	currentSyncStoreGeneration = 33
+	currentSyncStoreGeneration = 34
 	sqlReadStoreGeneration     = `SELECT schema_generation FROM store_metadata LIMIT 1`
 	sqlEnsureStoreMetadataRow  = `INSERT INTO store_metadata (schema_generation)
 		SELECT ?
@@ -65,7 +65,8 @@ CREATE TABLE IF NOT EXISTS pending_creates (
     path          TEXT    NOT NULL PRIMARY KEY,
     item_id       TEXT    NOT NULL DEFAULT '',
     parent_id     TEXT    NOT NULL DEFAULT '',
-    intended_at   INTEGER NOT NULL DEFAULT 0
+    intended_at   INTEGER NOT NULL DEFAULT 0,
+    item_claimed  INTEGER NOT NULL DEFAULT 0 CHECK(item_claimed IN (0, 1))
 );
 
 CREATE INDEX IF NOT EXISTS idx_pending_creates_item_id ON pending_creates(item_id);
@@ -223,7 +224,7 @@ func canonicalSyncStoreColumns() map[string][]string {
 			"drive_id", "item_id", "path", "item_type", "hash", "size", "mtime", "etag",
 		},
 		"pending_creates": {
-			"path", "item_id", "parent_id", "intended_at",
+			"path", "item_id", "parent_id", "intended_at", "item_claimed",
 		},
 		"local_move_intents": {
 			"old_path", "new_path",
