@@ -336,7 +336,8 @@ func writeLogReadDetails(stdout io.Writer, jobs []nightlyJobReport) error {
 // fails it with the status posted and the issues as they are. A read of the
 // seed issues that fails leaves them as they are and fails the report too,
 // but only after the night's verdict is written: the status and the nightly
-// issue follow a plan of their own, which the seed issues never hold up.
+// issue follow a plan of their own, which the seed issues never hold up. The
+// newest run's report also opens the ledger of the claims when there is none.
 func reportNightly(ctx context.Context, gh ghClient, repoRoot string, runID int64, dryRun bool, stdout io.Writer) error {
 	run, err := loadNightlyRun(ctx, gh, repoRoot, runID)
 	if err != nil {
@@ -377,7 +378,10 @@ func reportNightly(ctx context.Context, gh ghClient, repoRoot string, runID int6
 	}
 
 	if dryRun {
-		return errors.Join(writeStatus(stdout, plan.describe("would ")+seedPlan.describe("would ")), seedErr)
+		return errors.Join(
+			writeStatus(stdout, plan.describe("would ")+seedPlan.describe("would ")),
+			seedErr,
+		)
 	}
 	if err := writeStatus(stdout, "nightly report: about to\n"+plan.describe("")+seedPlan.describe("")); err != nil {
 		return errors.Join(err, seedErr)

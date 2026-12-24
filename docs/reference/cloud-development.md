@@ -17,7 +17,7 @@ session is the maintainer's one-time live-test credential bootstrap
   `gh run`), GraphQL is refused with HTTP 403, and tag pushes and branch
   deletion are refused. The DoD stages read GitHub over REST alone, review threads
   through the proxy's REST thread routes when GraphQL is refused, so they run
-  here; the nightly claims are GitHub issues written over REST too, so a
+  here; the nightly claims are comments of a GitHub issue, written over REST too, so a
   session takes, renews and releases them like any checkout.
 - Builder subagents that work in their own worktrees under
   `.claude/worktrees/agent-*`, each on its own branch, whose work the session
@@ -30,7 +30,7 @@ session is the maintainer's one-time live-test credential bootstrap
 | one branch per increment, squash-merged, never reused | the squash commit is not a descendant of the branch, so a reused branch would carry the merged commits into the next increment; `verify --dod --stage post-merge` checks out a fresh `main` and deletes the merged branch locally, and GitHub deletes the remote one on merge |
 | builders in harness-made worktrees, removed by `go run ./cmd/devtool worktree prune-merged` | builder branches are squash-merged too, so no ancestry check ever sees them merged; twenty-five builder worktrees were once left behind. Integrate a builder's commits as they are (cherry-pick), so the command can prove them merged |
 | go tests as the non-root `dev` user (verify's default as root when `dev` exists, or `verify --as-user`) | as root, permission tests do not bite and the sync tests that refuse root fail |
-| every DoD stage run in the session | the stages read GitHub over REST, which the proxy serves, review threads over its REST thread routes, and the merge is a REST call too; the nightly claims are issues |
+| every DoD stage run in the session | the stages read GitHub over REST, which the proxy serves, review threads over its REST thread routes, and the merge is a REST call too; the nightly claims are comments of an issue |
 | no `.env`, no `.testdata` | live tests run only in CI, from the Key Vault secrets; nothing credential-bearing is copied into a container. The live benchmark is the same: a session dispatches `.github/workflows/bench.yml` over REST (`POST repos/{owner}/{repo}/actions/workflows/bench.yml/dispatches`, `ref=main`) and reads its `bench-result` artifact |
 | no tags, releases or installs from a session | every merge to `main` is released by `.github/workflows/release.yml` once its push CI passes (R-6.10.41); the GitHub proxy refuses tag pushes and release writes, and a release only that workflow on `main` attests is the one a machine running the newest code accepts |
 

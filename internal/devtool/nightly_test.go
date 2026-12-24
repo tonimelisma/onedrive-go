@@ -10,7 +10,6 @@ import (
 	"maps"
 	"net/url"
 	"slices"
-	"sort"
 	"strconv"
 	"strings"
 	"testing"
@@ -21,18 +20,15 @@ import (
 )
 
 const (
-	nightlyTestRunID     = 4242
-	nightlyTestRunHead   = "aaaaaaaaaaaaaaaa"
-	nightlyTestRunURL    = "https://example.invalid/run"
-	nightlyTestOwner     = "fix/this-increment"
-	nightlyTestGit       = "git"
-	nightlyTestMergeBase = "merge-base"
-	nightlyTestOther     = "fix/other-agent"
-	nightlyTestE2EJob    = "e2e"
-	nightlyTestE2ELog    = "1"
-	nightlyTestTest      = "TestE2E_Edge_RapidFileChurn"
-	nightlyTestKey       = "e2e." + nightlyTestTest
-	nightlyTestStale     = "TestOldStyle"
+	nightlyTestRunID   = 4242
+	nightlyTestRunHead = "aaaaaaaaaaaaaaaa"
+	nightlyTestRunURL  = "https://example.invalid/run"
+	nightlyTestOwner   = "fix/this-increment"
+	nightlyTestOther   = "fix/other-agent"
+	nightlyTestE2EJob  = "e2e"
+	nightlyTestE2ELog  = "1"
+	nightlyTestTest    = "TestE2E_Edge_RapidFileChurn"
+	nightlyTestKey     = "e2e." + nightlyTestTest
 )
 
 // nightlyTestJobIDs are the job ids of a scheduled run in the fixtures: one
@@ -202,35 +198,34 @@ func nightlyE2EFailureLog(t *testing.T) string {
 		"2026-11-09T10:21:01Z FAIL\t"+repoModulePath+"/e2e\t49.600s\n")
 }
 
-type nightlyExitError struct{ code int }
-
-func (e nightlyExitError) Error() string { return fmt.Sprintf("exit status %d", e.code) }
-
-func (e nightlyExitError) ExitCode() int { return e.code }
-
 // claimRemote is a commandRunner that behaves like GitHub for the nightly's
-// runs, issues, labels, comments and commit statuses, the claims' issues
-// among them: issues are numbered and comments given IDs in the order they
-// are stored, and a hook can store a racing agent's write between an agent's
-// read and its claim write, to model a concurrent agent.
+// runs, issues, labels, comments and commit statuses, the ledger of the claims
+// among them: comments are given IDs in the order they are stored, and a hook
+// can store a racing agent's record between an agent's read and its own
+// record, to model a concurrent agent.
 type claimRemote struct {
-	t         *testing.T
-	runs      string
-	jobs      string
-	jobLogs   map[string]string
-	prBody    string
-	prBranch  string
-	ancestors map[string]bool
-	// beforeClaimWrite runs once, before the next claim write is stored.
-	beforeClaimWrite func(remote *claimRemote)
-	// claimWrites lists every claim write the fake stored: an issue opened
-	// with the claim label, a comment on a claim issue, or its close.
-	claimWrites []string
-	// claimWritesForbidden makes every claim write fail with HTTP 403, as
-	// GitHub answers credentials that may not write issues.
-	claimWritesForbidden bool
-	// listLag is how many list reads leave out an issue the fake creates.
-	listLag int
+	t        *testing.T
+	runs     string
+	jobs     string
+	jobLogs  map[string]string
+	prBody   string
+	prBranch string
+	// ledger is the issue that keeps the claims, nil for none.
+	ledger *fakeIssue
+	// now dates the comments the fake stores.
+	now time.Time
+	// beforeRecord runs once, before the next ledger record is stored.
+	beforeRecord func(remote *claimRemote)
+	// beforeOpen runs once, before the next ledger is opened, to model an
+	// increment that opens one at the same time.
+	beforeOpen func(remote *claimRemote)
+	// ledgerUnlisted is how many of the next lists of ledgers leave this one out.
+	ledgerUnlisted int
+	// recordsForbidden makes every ledger write fail with HTTP 403, as GitHub
+	// answers credentials that may not write issues, and recordsUnlisted keeps
+	// a stored record out of the ledger's comment list.
+	recordsForbidden bool
+	recordsUnlisted  bool
 	// jobLogErrs are the failures the job-log fetch of a job id answers
 	// with, in order, before it returns the log; jobLogCalls counts the
 	// fetches. runListErrs does the same for the run list, and labelListErrs
@@ -265,15 +260,15 @@ type claimRemote struct {
 
 // fakeIssue is one issue of the fake repository.
 type fakeIssue struct {
-	// unlisted is how many more list reads leave the issue out: GitHub's
-	// issue list shows a new issue only some seconds after it is created.
-	unlisted int
 	number   int
 	title    string
 	labels   []string
 	body     string
 	open     bool
 	comments []string
+	// dates and associations are those of the ledger's comments.
+	dates        []time.Time
+	associations []string
 }
 
 // fakeCommentID is the ID of an issue's comment at index: IDs rise in the
@@ -284,9 +279,11 @@ func fakeCommentID(issue *fakeIssue, index int) int64 {
 	return int64(issue.number*perIssue + index + 1)
 }
 
-// isClaimIssue reports whether the issue carries the claim label.
-func (i *fakeIssue) isClaimIssue() bool {
-	return slices.Contains(i.labels, nightlyClaimLabel)
+// fakeLedgerNumber is the ledger's number, above every other issue's.
+const fakeLedgerNumber = 5000
+
+func newFakeLedger() *fakeIssue {
+	return &fakeIssue{number: fakeLedgerNumber, title: nightlyLedgerTitle, labels: []string{nightlyLedgerLabel}, open: true}
 }
 
 // fakeStatus is one commit status posted to the fake repository.
@@ -308,157 +305,73 @@ func newClaimRemote(t *testing.T, conclusion string) *claimRemote {
 		}),
 		jobs:        nightlyRunView(t, nil),
 		jobLogs:     map[string]string{},
-		ancestors:   map[string]bool{},
+		ledger:      newFakeLedger(),
+		now:         nightlyTestNow(),
 		jobLogErrs:  map[string][]error{},
 		jobLogCalls: map[string]int{},
 		labels:      map[string]bool{},
 	}
 }
 
-// seed opens a claim issue for key holding a record of the current format.
-func (r *claimRemote) seed(key string, claim *nightlyClaim) *fakeIssue {
+// store appends a record to the ledger as GitHub would keep it, age before
+// now.
+func (r *claimRemote) store(age time.Duration, record *nightlyRecord) {
 	r.t.Helper()
-
-	claim.Format = nightlyClaimFormat
-	claim.Key = key
-	return r.seedClaimIssue(key, fakeClaimRecordText(r.t, claim))
-}
-
-// seedOldFormat opens a claim issue for key whose record carries no format,
-// as devtool wrote them before keys named their package.
-func (r *claimRemote) seedOldFormat(key string, claim *nightlyClaim) *fakeIssue {
-	r.t.Helper()
-
-	claim.Format = ""
-	claim.Key = key
-	return r.seedClaimIssue(key, fakeClaimRecordText(r.t, claim))
-}
-
-// seedClaimIssue opens an issue with the claim label, titled for key and
-// holding body.
-func (r *claimRemote) seedClaimIssue(key string, body string) *fakeIssue {
-	r.labels[nightlyClaimLabel] = true
-	issue := &fakeIssue{
-		number: len(r.issues) + 1, title: nightlyClaimTitlePrefix + key, labels: []string{nightlyClaimLabel}, body: body, open: true,
-	}
-	r.issues = append(r.issues, issue)
-
-	return issue
-}
-
-// seedClaimComment stores a comment on a claim issue that moves its claim
-// from prev to claim, or deletes it when claim is nil.
-func (r *claimRemote) seedClaimComment(issue *fakeIssue, prev string, claim *nightlyClaim) {
-	r.t.Helper()
-
-	record := map[string]any{"prev": prev}
-	if claim == nil {
-		record["deleted"] = true
-	} else {
-		record["claim"] = claim
-	}
-	issue.comments = append(issue.comments, fakeClaimRecordText(r.t, record))
-}
-
-// fakeClaimRecordText is a claim body or comment as a person would see it:
-// a line of prose, then the record in a fenced json block.
-func fakeClaimRecordText(t *testing.T, record any) string {
-	t.Helper()
 
 	data, err := json.Marshal(record)
-	require.NoError(t, err)
-
-	return "Seeded by the test.\n\n```json\n" + string(data) + "\n```\n"
+	require.NoError(r.t, err)
+	r.comment(age, "OWNER", "```json\n"+string(data)+"\n```\n")
 }
 
-// fakeClaimRecord decodes the record of a claim body or comment.
-func fakeClaimRecord(text string, into any) bool {
-	_, rest, found := strings.Cut(text, "```json\n")
-	if !found {
-		return false
-	}
-	record, _, found := strings.Cut(rest, "\n```")
-
-	return found && json.Unmarshal([]byte(record), into) == nil
+// comment appends a comment to the ledger, age before now.
+func (r *claimRemote) comment(age time.Duration, association string, body string) {
+	r.ledger.comments = append(r.ledger.comments, body)
+	r.ledger.dates = append(r.ledger.dates, r.now.Add(-age))
+	r.ledger.associations = append(r.ledger.associations, association)
 }
 
-// fakeClaimHead is the claim a claim issue holds by the store's rule: the
-// body's record, moved by each comment, in ID order, that names the version
-// before it; deleted is true when such a comment deletes the claim, and
-// readable is false when the body holds no record.
-func fakeClaimHead(issue *fakeIssue) (claim nightlyClaim, deleted bool, readable bool) {
-	if !fakeClaimRecord(issue.body, &claim) {
-		return nightlyClaim{}, false, false
-	}
-	head := "b"
-	for index, comment := range issue.comments {
-		var next struct {
-			Prev    string        `json:"prev"`
-			Claim   *nightlyClaim `json:"claim"`
-			Deleted bool          `json:"deleted"`
-		}
-		if !fakeClaimRecord(comment, &next) || next.Prev != head {
-			continue
-		}
-		head = "c" + strconv.FormatInt(fakeCommentID(issue, index), 10)
-		if next.Deleted {
-			return nightlyClaim{}, true, true
-		}
-		claim = *next.Claim
-	}
+// seedClaim stores owner's claim on key, age before now.
+func (r *claimRemote) seedClaim(key string, owner string, age time.Duration) {
+	r.t.Helper()
 
-	return claim, false, true
+	r.store(age, &nightlyRecord{Event: nightlyEventClaim, Keys: []string{key}, Owner: owner})
 }
 
-// claimKeys are the keys of the claims the open claim issues hold, sorted.
+// seedFix stores owner's claim on key and its fix by commit fix1, both age
+// before now.
+func (r *claimRemote) seedFix(key string, owner string, age time.Duration) {
+	r.t.Helper()
+
+	r.seedClaim(key, owner, age)
+	r.store(age, &nightlyRecord{Event: nightlyEventFix, Keys: []string{key}, Owner: owner, FixCommit: "fix1"})
+}
+
+// claims are the claims the ledger holds.
+func (r *claimRemote) claims() map[string]nightlyClaim {
+	r.t.Helper()
+
+	ledger, err := readNightlyLedger(r.t.Context(), newGHClient(r, nil), "/repo")
+	require.NoError(r.t, err)
+
+	return ledger.claims
+}
+
+// claimKeys are the keys the ledger holds, sorted.
 func (r *claimRemote) claimKeys() []string {
-	keys := []string{}
-	for _, issue := range r.claimIssues() {
-		if claim, deleted, readable := fakeClaimHead(issue); readable && !deleted {
-			keys = append(keys, claim.Key)
-		}
-	}
-	sort.Strings(keys)
+	r.t.Helper()
 
-	return keys
+	return slices.Sorted(maps.Keys(r.claims()))
 }
 
-// claimIssues are the open issues carrying the claim label.
-func (r *claimRemote) claimIssues() []*fakeIssue {
-	issues := []*fakeIssue{}
-	for _, issue := range r.issues {
-		if issue.open && issue.isClaimIssue() {
-			issues = append(issues, issue)
-		}
-	}
+// ledgerWrites are the gh commands that wrote to the ledger.
+func (r *claimRemote) ledgerWrites() []string {
+	prefix := fmt.Sprintf("gh api -X POST %s/issues/%d/", githubRepoPath, fakeLedgerNumber)
 
-	return issues
-}
-
-// claim is key's claim: the head of the lowest-numbered open claim issue
-// opened for key whose claim is not deleted.
-func (r *claimRemote) claim(key string) (nightlyClaim, bool) {
-	for _, issue := range r.claimIssues() {
-		var first nightlyClaim
-		if !fakeClaimRecord(issue.body, &first) || first.Key != key {
-			continue
-		}
-		if claim, deleted, _ := fakeClaimHead(issue); !deleted {
-			return claim, true
-		}
-	}
-
-	return nightlyClaim{}, false
+	return slices.DeleteFunc(slices.Clone(r.writes), func(write string) bool { return !strings.HasPrefix(write, prefix) })
 }
 
 func (r *claimRemote) Run(_ context.Context, _ string, _ []string, _, _ io.Writer, name string, args ...string) error {
-	if name == nightlyTestGit && len(args) == 4 && args[0] == nightlyTestMergeBase {
-		if r.ancestors[args[2]+".."+args[3]] {
-			return nil
-		}
-		return fmt.Errorf("git merge-base: %w", nightlyExitError{code: 1})
-	}
-	return nil
+	return fmt.Errorf("unexpected command: %s %v", name, args)
 }
 
 func (r *claimRemote) Output(_ context.Context, _ string, _ []string, name string, args ...string) ([]byte, error) {
@@ -611,65 +524,56 @@ func (r *claimRemote) githubWrite(joined string, args []string) ([]byte, error) 
 	return nil, fmt.Errorf("unexpected command: %s", joined)
 }
 
-// restIssueWrite carries out the REST writes of issues the claims make:
-// opening an issue, commenting on one and closing one. handled is false for
-// any other command.
+// restIssueWrite carries out the REST writes of the ledger: opening it and
+// storing a record. handled is false for any other command.
 func (r *claimRemote) restIssueWrite(joined string, args []string) ([]byte, bool, error) {
 	const issuesPath = githubRepoPath + "/issues"
 	switch {
-	case strings.HasPrefix(joined, "gh api -X POST "+issuesPath+"/") && strings.HasSuffix(args[3], "/comments"):
-		number, _, _ := strings.Cut(strings.TrimPrefix(args[3], issuesPath+"/"), "/")
-		issue := r.issue(number)
-		if err := r.admitClaimWrite(issue.isClaimIssue(), joined); err != nil {
-			return nil, true, err
+	case strings.HasPrefix(joined, fmt.Sprintf("gh api -X POST %s/%d/comments ", issuesPath, fakeLedgerNumber)):
+		if hook := r.beforeRecord; hook != nil {
+			r.beforeRecord = nil
+			hook(r)
 		}
-		issue.comments = append(issue.comments, ghFields(args)["body"])
-		return fmt.Appendf(nil, `{"id":%d}`, fakeCommentID(issue, len(issue.comments)-1)), true, nil
-	case strings.HasPrefix(joined, "gh api -X POST ") && args[3] == issuesPath:
-		fields := ghFields(args)
-		label := fields["labels[]"]
-		if err := r.admitClaimWrite(label == nightlyClaimLabel, joined); err != nil {
-			return nil, true, err
-		}
-		r.labels[label] = true
-		issue := &fakeIssue{
-			number: len(r.issues) + 1, title: fields["title"], labels: []string{label}, body: fields["body"], open: true,
-			unlisted: r.listLag,
-		}
-		r.issues = append(r.issues, issue)
-		return fmt.Appendf(nil, `{"number":%d}`, issue.number), true, nil
-	case strings.HasPrefix(joined, "gh api -X PATCH "+issuesPath+"/"):
-		issue := r.issue(strings.TrimPrefix(args[3], issuesPath+"/"))
-		if r.claimWritesForbidden && issue.isClaimIssue() {
+		if r.recordsForbidden {
 			return nil, true, fakeForbidden()
 		}
-		if issue.isClaimIssue() {
-			r.claimWrites = append(r.claimWrites, joined)
+		id := fakeCommentID(r.ledger, len(r.ledger.comments))
+		if !r.recordsUnlisted {
+			r.comment(0, "OWNER", ghFields(args)["body"])
 		}
-		issue.open = ghFields(args)["state"] != nightlyClaimStateClosed
+		return fmt.Appendf(nil, `{"id":%d}`, id), true, nil
+	case strings.HasPrefix(joined, "gh api -X POST ") && args[3] == issuesPath:
+		if hook := r.beforeOpen; hook != nil {
+			r.beforeOpen = nil
+			hook(r)
+		}
+		return r.openLedger(ghFields(args)), true, nil
+	case strings.HasPrefix(joined, "gh api -X PATCH "+issuesPath+"/"):
+		require.Equal(r.t, "closed", ghFields(args)["state"])
+		r.issue(strings.TrimPrefix(args[3], issuesPath+"/")).open = false
 		return []byte("{}"), true, nil
+	case strings.HasPrefix(joined, fmt.Sprintf("gh api -X POST %s/%d/comments ", issuesPath, fakeLedgerNumber+1)):
+		later := r.issue(strconv.Itoa(fakeLedgerNumber + 1))
+		later.comments = append(later.comments, ghFields(args)["body"])
+		return fmt.Appendf(nil, `{"id":%d}`, fakeCommentID(later, len(later.comments)-1)), true, nil
 	}
 	return nil, false, nil
 }
 
-// admitClaimWrite runs the racing agent's hook before a claim write, then
-// refuses the write when claim writes are forbidden, and otherwise records
-// it. A write that is not a claim's passes untouched.
-func (r *claimRemote) admitClaimWrite(isClaim bool, joined string) error {
-	if !isClaim {
-		return nil
+// openLedger opens the issue a check asked for: the ledger when there is none,
+// else a second issue with its label, numbered after it.
+func (r *claimRemote) openLedger(fields map[string]string) []byte {
+	require.Equal(r.t, nightlyLedgerLabel, fields["labels[]"])
+	opened := newFakeLedger()
+	opened.title, opened.body = fields["title"], fields["body"]
+	if r.ledger == nil {
+		r.ledger = opened
+	} else {
+		opened.number++
+		r.issues = append(r.issues, opened)
 	}
-	if r.beforeClaimWrite != nil {
-		hook := r.beforeClaimWrite
-		r.beforeClaimWrite = nil
-		hook(r)
-	}
-	if r.claimWritesForbidden {
-		return fakeForbidden()
-	}
-	r.claimWrites = append(r.claimWrites, joined)
 
-	return nil
+	return fmt.Appendf(nil, `{"number":%d}`, opened.number)
 }
 
 // fakeForbidden is gh's report of GitHub refusing a write with 403.
@@ -680,13 +584,22 @@ func fakeForbidden() error {
 func (r *claimRemote) issue(number string) *fakeIssue {
 	r.t.Helper()
 
-	for _, issue := range r.issues {
+	for _, issue := range r.allIssues() {
 		if strconv.Itoa(issue.number) == number {
 			return issue
 		}
 	}
 	require.Failf(r.t, "no such issue", "issue %s", number)
 	return nil
+}
+
+// allIssues are the repository's issues, the ledger among them.
+func (r *claimRemote) allIssues() []*fakeIssue {
+	if r.ledger == nil {
+		return r.issues
+	}
+
+	return append(slices.Clone(r.issues), r.ledger)
 }
 
 // restIssueListLabel reads the label an issues list request filters by.
@@ -700,20 +613,12 @@ func restIssueListLabel(path string) string {
 	return values.Get("labels")
 }
 
-// fakeIssueState is an issue's state as REST names it.
-func fakeIssueState(issue *fakeIssue) string {
-	if issue.open {
-		return "open"
-	}
-	return nightlyClaimStateClosed
-}
-
 // issueBody answers `gh api .../issues/<n>`.
 func (r *claimRemote) issueBody(number string) ([]byte, error) {
 	issue := r.issue(number)
 	out, err := json.Marshal(map[string]any{
 		"number": issue.number, "title": issue.title, "body": issue.body,
-		"state": fakeIssueState(issue), "comments": len(issue.comments),
+		"comments": len(issue.comments),
 	})
 	if err != nil {
 		return nil, fmt.Errorf("encode issue: %w", err)
@@ -731,7 +636,11 @@ func (r *claimRemote) issueComments(number string) ([]byte, error) {
 		if i == 1 {
 			pages = append(pages, []map[string]any{})
 		}
-		pages[len(pages)-1] = append(pages[len(pages)-1], map[string]any{"id": fakeCommentID(issue, i), "body": comment})
+		listed := map[string]any{"id": fakeCommentID(issue, i), "body": comment}
+		if i < len(issue.dates) {
+			listed["created_at"], listed["author_association"] = issue.dates[i], issue.associations[i]
+		}
+		pages[len(pages)-1] = append(pages[len(pages)-1], listed)
 	}
 	return encodeFakePages(pages)
 }
@@ -746,10 +655,12 @@ const fakeIssueListPageSize = 2
 // leave out, the whole split into pages as --paginate prints them.
 func (r *claimRemote) openIssueList(label string) ([]byte, error) {
 	open := []map[string]any{{"number": 9999, "title": "a pull request", "pull_request": map[string]string{"url": "x"}}}
-	for i := len(r.issues) - 1; i >= 0; i-- {
-		issue := r.issues[i]
-		if issue.unlisted > 0 {
-			issue.unlisted--
+	hidesLedger := label == nightlyLedgerLabel && r.ledgerUnlisted > 0
+	if hidesLedger {
+		r.ledgerUnlisted--
+	}
+	for _, issue := range slices.Backward(r.allIssues()) {
+		if hidesLedger && issue == r.ledger {
 			continue
 		}
 		if issue.open && slices.Contains(issue.labels, label) {
@@ -837,7 +748,7 @@ func runNightlyCheckIn(t *testing.T, remote *claimRemote, repoRoot string) (stri
 
 // nightlyTestFailures reads the failures of the remote's run view the way the
 // check does, logs included.
-func nightlyTestFailures(t *testing.T, remote *claimRemote) map[string][]string {
+func nightlyTestFailures(t *testing.T, remote *claimRemote) []string {
 	t.Helper()
 
 	var run githubRun
@@ -869,10 +780,10 @@ func TestNightlyFailureKeysNameTestsOrJobs(t *testing.T) {
 			goTestEventLine(goTestActionFail, repoModulePath+"/internal/sync", ""))
 	remote.jobLogs["11"] = "the build failed before any test ran\n"
 
-	assert.Equal(t, map[string][]string{
-		nightlyTestKey:                  {nightlyTestE2EJob},
-		"internal/sync.TestPlanner":     {"verify-full"},
-		"job-verify-full--macos-latest": {"verify-full"},
+	assert.Equal(t, []string{
+		nightlyTestKey,
+		"internal/sync.TestPlanner",
+		"job-verify-full--macos-latest",
 	}, nightlyTestFailures(t, remote))
 	assert.Zero(t, remote.jobLogCalls["12"], "the aggregate's log is not read while a leg failed")
 }
@@ -896,9 +807,9 @@ func TestNightlyFailureKeysKeepSameNamedTestsOfTwoPackagesApart(t *testing.T) {
 	remote.jobLogs["11"] = failedStepLog(t, VerifyPublic, unitTestsStepName,
 		"--- FAIL: TestRetry (0.10s)\nFAIL\t"+repoModulePath+"/internal/sync\t3.000s\n")
 
-	assert.Equal(t, map[string][]string{
-		"internal/graph.TestRetry": {"verify-full"},
-		"internal/sync.TestRetry":  {"verify-full"},
+	assert.Equal(t, []string{
+		"internal/graph.TestRetry",
+		"internal/sync.TestRetry",
 	}, nightlyTestFailures(t, remote))
 }
 
@@ -936,29 +847,29 @@ func TestNightlyFailureKeysTakeEachStepsOwnFailures(t *testing.T) {
 	treeStep := func(output string) string {
 		return failedStepLog(t, VerifyStress, stressSyncRaceStepName, output)
 	}
-	spinsOnly := map[string][]string{"internal/widget." + spins: {"stress"}}
+	spinsOnly := []string{"internal/widget." + spins}
 	cases := map[string]struct {
 		log  string
-		want map[string][]string
+		want []string
 	}{
 		"a pass in a later step": {log: first + passes, want: spinsOnly},
 		"a pass in a later step beside its own failure": {
 			log:  first + treeStep(goTestEventLine(goTestActionPass, widget, spins)+fails(syncs)),
-			want: map[string][]string{"internal/widget." + spins: {"stress"}, "internal/widget." + syncs: {"stress"}},
+			want: []string{"internal/widget." + spins, "internal/widget." + syncs},
 		},
 		"the same test failing in a later step": {log: first + treeStep(fails(spins)), want: spinsOnly},
 		"a package failure without a test in a later step": {
 			log: first + treeStep(fails()),
-			want: map[string][]string{
-				"internal/widget." + spins:            {"stress"},
-				"step-stress-sync-tree-race-repeated": {"stress"},
+			want: []string{
+				"internal/widget." + spins,
+				"step-stress-sync-tree-race-repeated",
 			},
 		},
 		"one failed iteration of -count": {
 			log:  stressStepLog(t, goTestEventLine(goTestActionFail, widget, spins)+goTestEventLine(goTestActionPass, widget, spins)+fails()),
 			want: spinsOnly,
 		},
-		"go test output without a record": {log: fails(spins), want: map[string][]string{"job-stress": {"stress"}}},
+		"go test output without a record": {log: fails(spins), want: []string{"job-stress"}},
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -1007,68 +918,11 @@ func TestNightlyFailureKeysNameTheAggregateThatFailedOnItsOwn(t *testing.T) {
 	})
 	remote.jobLogs["12"] = "the runner lost contact\n"
 
-	assert.Equal(t, map[string][]string{
-		nightlyTestKey: {nightlyTestE2EJob},
-		"job-verify":   {"verify"},
+	assert.Equal(t, []string{
+		nightlyTestKey,
+		"job-verify",
 	}, nightlyTestFailures(t, remote))
 	assert.Equal(t, 1, remote.jobLogCalls["12"], "the aggregate's log is read when no job it waits for failed")
-}
-
-// Validates: R-6.10.23
-//
-// A claim is named by an encoding of its key: no two keys share a name,
-// whatever they hold, two names never differ by case alone, and every name
-// is a word a command line takes as it is and cannot read as an option. The
-// empty key, and a key whose name would pass nightlyClaimNameMaxLen, keep the
-// head of their encoding and end in a digest of the whole key, which no other
-// name holds.
-func TestNightlyClaimNameIsInjectiveAndNeedsNoQuoting(t *testing.T) {
-	t.Parallel()
-
-	long := strings.Repeat("internal/sync.", 20)
-	keys := []string{
-		"a/b-c.TestX", "a-b/c.TestX", "a-b-c.TestX", "a.b.TestX",
-		"x.TestA", "x.Testa", "X.TestA",
-		"a..b", "a~b", "a^b", "a:b", "a?b", "a*b", "a[b", `a\b`, "a b", "a\tb", "a\x00b", "a\x7fb", "a@{b", "@",
-		"-lead", ".lead", "trail.", "name.lock", "a_b", "a__b", "a_095b", "a_-b", "\xffbyte", "",
-		nightlyUnknownPackage + ".TestX", nightlyRootPackage + ".TestX",
-		long + "TestA", long + "TestB", long + "TestA_",
-	}
-	byName := map[string]string{}
-	for _, key := range keys {
-		name := nightlyClaimName(key)
-		assert.Empty(t, claimNameViolation(name), "key %q gives claim name %q", key, name)
-		assert.LessOrEqual(t, len(name), nightlyClaimNameMaxLen, "key %q", key)
-		folded := strings.ToLower(name)
-		if other, taken := byName[folded]; taken {
-			assert.Failf(t, "two keys share a claim name", "%q and %q both give %q", other, key, name)
-		}
-		byName[folded] = key
-		if key != "" && len(key) < len(long) {
-			assert.NotContains(t, name, nightlyClaimNameDigestMarker, "key %q", key)
-		}
-	}
-	assert.Equal(t, "job-verify-full--macos-latest", nightlyClaimName("job-verify-full--macos-latest"),
-		"a job key is its own claim name")
-}
-
-// claimNameViolation says why name is not a claim name a command line takes
-// as it is, or "" when it is one: it is not empty, starts with no '-' a
-// command line would read as an option, and holds only lowercase letters,
-// digits, '-' and '_'.
-func claimNameViolation(name string) string {
-	switch {
-	case name == "":
-		return "empty"
-	case strings.HasPrefix(name, "-"):
-		return "leading -"
-	case strings.ContainsFunc(name, func(r rune) bool {
-		return (r < 'a' || r > 'z') && (r < '0' || r > '9') && r != '-' && r != '_'
-	}):
-		return "a character other than a lowercase letter, a digit, - or _"
-	}
-
-	return ""
 }
 
 // Validates: R-6.10.23
@@ -1187,9 +1041,7 @@ func TestNightlyCheck_RetriesAJobLog5xxThenSucceeds(t *testing.T) {
 
 	assert.Equal(t, 2, remote.jobLogCalls["1"])
 	assert.Equal(t, githubBackoffs()[:1], remote.sleeps.waits)
-	claim, ok := remote.claim(nightlyTestKey)
-	require.True(t, ok)
-	assert.Equal(t, nightlyTestOwner, claim.Owner)
+	assert.Equal(t, nightlyTestOwner, remote.claims()[nightlyTestKey].Owner)
 	assert.Contains(t, out, nightlyTestKey+": claimed by this increment")
 }
 
@@ -1211,7 +1063,7 @@ func TestNightlyCheck_SaysGitHubFailedAfterTheRetryBound(t *testing.T) {
 	assert.Contains(t, err.Error(), fmt.Sprintf("GitHub answered HTTP 502 on all %d attempts", githubAttempts))
 	assert.Len(t, remote.runListArgs, githubAttempts)
 	assert.Equal(t, githubBackoffs(), remote.sleeps.waits)
-	assert.Empty(t, remote.claimWrites)
+	assert.Empty(t, remote.ledgerWrites())
 	assert.Empty(t, remote.claimKeys())
 }
 
@@ -1284,20 +1136,12 @@ func TestNightlyCheckClaimsUnownedFailure(t *testing.T) {
 	out, err := runNightlyCheck(t, remote)
 	require.NoError(t, err)
 
-	claim, ok := remote.claim(nightlyTestKey)
-	require.True(t, ok)
-	assert.Equal(t, nightlyStateClaimed, claim.State)
-	assert.Equal(t, nightlyTestOwner, claim.Owner)
-	assert.Equal(t, int64(nightlyTestRunID), claim.RunID)
-	assert.Equal(t, nightlyClaimFormat, claim.Format)
-	assert.Equal(t, []string{nightlyTestE2EJob}, claim.Jobs, "the claim records the job a fix must make pass")
-	assert.Contains(t, out, nightlyTestKey+": claimed by this increment")
-
-	record, err := json.Marshal(claim)
-	require.NoError(t, err)
-	var fields map[string]any
-	require.NoError(t, json.Unmarshal(record, &fields))
-	assert.NotContains(t, fields, "host", "a claim is a public issue and names no machine")
+	assert.Equal(t, map[string]nightlyClaim{nightlyTestKey: {Owner: nightlyTestOwner, At: nightlyTestNow()}}, remote.claims())
+	assert.Contains(t, out, nightlyTestKey+": claimed by this increment; fix it here (new claim)")
+	require.Len(t, remote.ledgerWrites(), 1)
+	assert.Equal(t, "```json\n"+
+		`{"event":"claim","keys":["`+nightlyTestKey+`"],"owner":"`+nightlyTestOwner+`","run_created":"2026-11-09T10:00:00Z"}`+
+		"\n```\n", remote.ledger.comments[0], "a record is public and names no machine")
 }
 
 // nightlyBoundWorkflow is a workflow whose scheduled run can take at most
@@ -1365,7 +1209,7 @@ func TestNightlyCheckReadsTheNewestCompletedRun(t *testing.T) {
 	require.NoError(t, err)
 
 	assert.Contains(t, out, fmt.Sprintf("run %d", nightlyTestRunID))
-	_, claimed := remote.claim(nightlyTestKey)
+	claimed := slices.Contains(remote.claimKeys(), nightlyTestKey)
 	assert.True(t, claimed)
 }
 
@@ -1389,7 +1233,7 @@ func TestNightlyCheckFindsARunStillRunningPastItsBound(t *testing.T) {
 	assert.Contains(t, err.Error(), "run 5000")
 	assert.Contains(t, err.Error(), "still running")
 	assert.NotContains(t, err.Error(), "\n")
-	assert.Empty(t, remote.claimWrites, "a run without a verdict claims nothing")
+	assert.Empty(t, remote.ledgerWrites(), "a run without a verdict claims nothing")
 }
 
 // Validates: R-6.10.23
@@ -1410,7 +1254,7 @@ func TestNightlyCheckPassesOverARerunStartedWithinItsBound(t *testing.T) {
 	require.NoError(t, err)
 
 	assert.Contains(t, out, fmt.Sprintf("run %d", nightlyTestRunID))
-	_, claimed := remote.claim(nightlyTestKey)
+	claimed := slices.Contains(remote.claimKeys(), nightlyTestKey)
 	assert.True(t, claimed, "the older completed run decides")
 }
 
@@ -1455,7 +1299,7 @@ func TestNightlyCheckFailsOnRedRunWithoutKeys(t *testing.T) {
 	_, err := runNightlyCheck(t, remote)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "no job of it failed")
-	assert.Empty(t, remote.claimWrites)
+	assert.Empty(t, remote.ledgerWrites())
 }
 
 // Validates: R-6.10.23
@@ -1552,261 +1396,132 @@ func TestNightlyCheckSkipsFailureHeldByAnotherIncrement(t *testing.T) {
 	t.Parallel()
 
 	remote := failingNightlyRemote(t)
-	remote.seed(nightlyTestKey, &nightlyClaim{
-		State: nightlyStateClaimed,
-		Owner: nightlyTestOther,
-		At:    nightlyTestNow().Add(-time.Hour).Format(time.RFC3339),
+	remote.seedClaim(nightlyTestKey, nightlyTestOther, time.Hour)
+
+	out, err := runNightlyCheck(t, remote)
+	require.NoError(t, err)
+
+	assert.Empty(t, remote.ledgerWrites())
+	assert.Contains(t, out, nightlyTestKey+": being fixed elsewhere; skip ("+nightlyTestOther+" since 2026-11-09T19:00:00Z)")
+}
+
+// Validates: R-6.10.23
+//
+// Of two increments that claim one key at once, the record GitHub stored
+// first holds it: the other reads the key as held elsewhere, and still gets
+// the key it alone claimed in the same record. The same holds for a key whose
+// lease is over and for one whose fix did not hold, where both saw the key
+// free.
+func TestNightlyCheckLosesTheRaceForAKeyToTheRecordStoredFirst(t *testing.T) {
+	t.Parallel()
+
+	for name, seed := range map[string]func(remote *claimRemote){
+		"a key nobody holds":           func(*claimRemote) {},
+		"a key whose lease is over":    func(remote *claimRemote) { remote.seedClaim(nightlyTestKey, "fix/gone", NightlyClaimLease+time.Hour) },
+		"a key whose fix did not hold": func(remote *claimRemote) { remote.seedFix(nightlyTestKey, "fix/gone", 11*time.Hour) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			remote := failingNightlyRemote(t)
+			remote.jobs = nightlyRunView(t, map[string]string{nightlyTestE2EJob: checkConclusionFailure, "stress": checkConclusionFailure})
+			seed(remote)
+			remote.beforeRecord = func(remote *claimRemote) {
+				remote.store(time.Second, &nightlyRecord{
+					Event: nightlyEventClaim, Keys: []string{nightlyTestKey}, Owner: nightlyTestOther,
+					RunCreated: nightlyTestNow().Add(-10 * time.Hour),
+				})
+			}
+
+			out, err := runNightlyCheck(t, remote)
+			require.NoError(t, err)
+
+			claims := remote.claims()
+			assert.Equal(t, nightlyTestOther, claims[nightlyTestKey].Owner)
+			assert.Equal(t, nightlyTestOwner, claims["job-stress"].Owner)
+			assert.Contains(t, out, nightlyTestKey+": being fixed elsewhere")
+			assert.Contains(t, out, "job-stress: claimed by this increment")
+			assert.Len(t, remote.ledgerWrites(), 1, "the loser writes nothing more")
+		})
+	}
+}
+
+// Validates: R-6.10.23
+//
+// Only what the holder of a key records ends or moves its claim: another
+// increment's release, fix or early claim has no effect, nor has a claim of a
+// fixed key from a run created before the fix, a comment that is no record,
+// or a record by someone who may not write to the repository.
+func TestNightlyLedgerIgnoresARecordItsOwnerMayNotMake(t *testing.T) {
+	t.Parallel()
+
+	const key = "e2e.TestHeld"
+	record := func(event nightlyEvent, owner string) *nightlyRecord {
+		return &nightlyRecord{Event: event, Keys: []string{key}, Owner: owner, FixCommit: "fix2"}
+	}
+	for name, add := range map[string]func(remote *claimRemote){
+		"a claim within the lease":        func(remote *claimRemote) { remote.store(time.Hour, record(nightlyEventClaim, nightlyTestOther)) },
+		"another increment's release":     func(remote *claimRemote) { remote.store(0, record(nightlyEventRelease, nightlyTestOther)) },
+		"another increment's fix":         func(remote *claimRemote) { remote.store(0, record(nightlyEventFix, nightlyTestOther)) },
+		"an unknown event":                func(remote *claimRemote) { remote.store(0, record("steal", nightlyTestOwner)) },
+		"a record without an owner":       func(remote *claimRemote) { remote.store(0, record(nightlyEventRelease, "")) },
+		"a comment of a person":           func(remote *claimRemote) { remote.comment(0, "OWNER", "looking at "+key) },
+		"a comment of another json block": func(remote *claimRemote) { remote.comment(0, "OWNER", "```json\n[1]\n```\n") },
+		"a stranger's record": func(remote *claimRemote) {
+			remote.comment(0, "NONE", "```json\n"+`{"event":"release","keys":["`+key+`"],"owner":"`+nightlyTestOwner+`"}`+"\n```\n")
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			remote := newClaimRemote(t, checkConclusionSuccess)
+			remote.seedClaim(key, nightlyTestOwner, 2*time.Hour)
+			want := remote.claims()
+			require.Contains(t, want, key)
+			add(remote)
+			assert.Equal(t, want, remote.claims())
+		})
+	}
+
+	t.Run("a claim of a fixed key from a run older than the fix", func(t *testing.T) {
+		t.Parallel()
+
+		remote := newClaimRemote(t, checkConclusionSuccess)
+		remote.seedFix(key, nightlyTestOwner, 2*time.Hour)
+		want := remote.claims()
+		require.Equal(t, "fix1", want[key].FixCommit)
+		early := record(nightlyEventClaim, nightlyTestOther)
+		early.RunCreated = nightlyTestNow().Add(-3 * time.Hour)
+		remote.store(0, early)
+		assert.Equal(t, want, remote.claims())
 	})
-
-	out, err := runNightlyCheck(t, remote)
-	require.NoError(t, err)
-
-	claim, _ := remote.claim(nightlyTestKey)
-	assert.Equal(t, nightlyTestOther, claim.Owner)
-	assert.Empty(t, remote.claimWrites)
-	assert.Contains(t, out, "being fixed elsewhere")
 }
 
 // Validates: R-6.10.23
 //
-// Two agents creating one key's claim each open an issue: the issue opened
-// first is the claim, so the agent whose issue came second closes its own,
-// loses the compare-and-swap, and reads the key as held elsewhere.
-func TestNightlyCheckLosesRaceToConcurrentClaim(t *testing.T) {
-	t.Parallel()
-
-	remote := failingNightlyRemote(t)
-	remote.beforeClaimWrite = func(remote *claimRemote) {
-		remote.seed(nightlyTestKey, &nightlyClaim{
-			State: nightlyStateClaimed,
-			Owner: nightlyTestOther,
-			At:    nightlyTestNow().Format(time.RFC3339),
-		})
-	}
-
-	out, err := runNightlyCheck(t, remote)
-	require.NoError(t, err)
-
-	claim, _ := remote.claim(nightlyTestKey)
-	assert.Equal(t, nightlyTestOther, claim.Owner, "the agent whose issue was opened first keeps the claim")
-	require.Len(t, remote.issues, 2)
-	assert.True(t, remote.issues[0].open, "the first issue is the claim")
-	assert.False(t, remote.issues[1].open, "the losing agent closes the issue it opened")
-	assert.Equal(t, []string{nightlyTestKey}, remote.claimKeys())
-	assert.Contains(t, out, "being fixed elsewhere")
-}
-
-// Validates: R-6.10.23
-//
-// The create itself reports the lost race: an agent whose issue another
-// agent's lower-numbered issue precedes gets errNightlyClaimLost, with its
-// own issue closed, and the claim stays the first agent's.
-func TestNightlyClaimCreateLosesToAnIssueOpenedFirst(t *testing.T) {
+// The ledger is the lowest-numbered open issue with its label, never a pull
+// request that carries it, and its comments are read over every page.
+func TestNightlyLedgerIsTheLowestNumberedIssueReadWhole(t *testing.T) {
 	t.Parallel()
 
 	remote := newClaimRemote(t, checkConclusionSuccess)
-	remote.beforeClaimWrite = func(remote *claimRemote) {
-		remote.seed(nightlyTestKey, &nightlyClaim{State: nightlyStateClaimed, Owner: nightlyTestOther})
+	later := newFakeLedger()
+	later.number++
+	later.comments = []string{"```json\n" + `{"event":"claim","keys":["e2e.TestElsewhere"],"owner":"x"}` + "\n```\n"}
+	remote.issues = append(remote.issues, later)
+	for _, key := range []string{"a.TestOne", "b.TestTwo", "c.TestThree"} {
+		remote.seedClaim(key, nightlyTestOther, time.Hour)
 	}
-	next := nightlyClaim{State: nightlyStateClaimed, Key: nightlyTestKey, Format: nightlyClaimFormat, Owner: nightlyTestOwner}
 
-	err := swapNightlyClaim(t.Context(), newGHClient(remote, nil), "/repo", nightlyClaimName(nightlyTestKey), "", &next)
-	require.ErrorIs(t, err, errNightlyClaimLost)
-
-	require.Len(t, remote.issues, 2)
-	assert.False(t, remote.issues[1].open, "the loser closes its issue")
-	claim, held := remote.claim(nightlyTestKey)
-	require.True(t, held)
-	assert.Equal(t, nightlyTestOther, claim.Owner)
-
-	won := nightlyClaim{State: nightlyStateClaimed, Key: "e2e.TestUncontested", Format: nightlyClaimFormat, Owner: nightlyTestOwner}
-	require.NoError(t, swapNightlyClaim(t.Context(), newGHClient(remote, nil), "/repo", nightlyClaimName(won.Key), "", &won))
-	assert.Equal(t, nightlyClaimTitlePrefix+won.Key, remote.issues[2].title)
-	assert.Equal(t, []string{nightlyClaimLabel}, remote.issues[2].labels)
-	assert.True(t, remote.issues[2].open, "an uncontested create is the claim")
-}
-
-// Validates: R-6.10.23
-//
-// An agent that lost a create race and stopped before closing its issue
-// leaves an open duplicate of the claim. The next check closes it, so it can
-// never become the claim once the winner's lineage ends.
-func TestNightlyCheckClosesTheDuplicateOfALoserThatStoppedEarly(t *testing.T) {
-	t.Parallel()
-
-	remote := newClaimRemote(t, checkConclusionSuccess)
-	recent := nightlyTestNow().Add(-time.Hour).Format(time.RFC3339)
-	winner := remote.seed(nightlyTestKey, &nightlyClaim{State: nightlyStateClaimed, Owner: nightlyTestOther, At: recent})
-	loser := remote.seed(nightlyTestKey, &nightlyClaim{State: nightlyStateClaimed, Owner: nightlyTestOwner, At: recent})
-
-	_, err := runNightlyCheck(t, remote)
-	require.NoError(t, err)
-
-	assert.True(t, winner.open, "the claim stays")
-	assert.False(t, loser.open, "its duplicate is closed")
-	claim, held := remote.claim(nightlyTestKey)
-	require.True(t, held)
-	assert.Equal(t, nightlyTestOther, claim.Owner)
+	assert.Equal(t, []string{"a.TestOne", "b.TestTwo", "c.TestThree"}, remote.claimKeys())
 }
 
 // Validates: R-6.10.23, R-6.10.40
 //
-// GitHub's issue list shows a new issue only some seconds after it is
-// created. A claim's create waits for its own issue to be listed before it
-// ranks the claim's issues, so the lag never reads as a lost race: the claim
-// is taken with one issue, which stays open.
-func TestNightlyClaimCreateWaitsForItsIssueToBeListed(t *testing.T) {
-	t.Parallel()
-
-	remote := newClaimRemote(t, checkConclusionSuccess)
-	remote.listLag = 3
-	next := nightlyClaim{State: nightlyStateClaimed, Key: nightlyTestKey, Format: nightlyClaimFormat, Owner: nightlyTestOwner}
-
-	require.NoError(t, swapNightlyClaim(t.Context(), newGHClient(remote, remote.sleeps.sleep), "/repo",
-		nightlyClaimName(nightlyTestKey), "", &next))
-
-	require.Len(t, remote.issues, 1, "one issue, not a new one per attempt")
-	assert.True(t, remote.issues[0].open, "the claim's issue stays open")
-	assert.Len(t, remote.sleeps.waits, remote.listLag, "one wait per list read that left the issue out")
-}
-
-// Validates: R-6.10.23, R-6.10.40
-//
-// An issue that is still not listed after the bounded wait fails the create
-// plainly, never as a lost race, which would make the caller open another
-// issue: the issue is closed and nothing else is opened.
-func TestNightlyClaimCreateFailsWhenItsIssueIsNeverListed(t *testing.T) {
-	t.Parallel()
-
-	remote := newClaimRemote(t, checkConclusionSuccess)
-	remote.listLag = nightlyClaimListBackAttempts + 1
-	next := nightlyClaim{State: nightlyStateClaimed, Key: nightlyTestKey, Format: nightlyClaimFormat, Owner: nightlyTestOwner}
-
-	err := swapNightlyClaim(t.Context(), newGHClient(remote, remote.sleeps.sleep), "/repo",
-		nightlyClaimName(nightlyTestKey), "", &next)
-	require.Error(t, err)
-	require.NotErrorIs(t, err, errNightlyClaimLost)
-	assert.Contains(t, err.Error(), "not listed")
-	require.Len(t, remote.issues, 1)
-	assert.False(t, remote.issues[0].open, "the unlisted issue is closed")
-}
-
-// Validates: R-6.10.23
-//
-// Two agents moving one claim from the same version each post a comment
-// naming it: the comment stored first is the claim's new head, the later one
-// loses the compare-and-swap and stays on the issue, ignored for good.
-func TestNightlyClaimUpdatesRacingFromOneVersionKeepTheEarlierComment(t *testing.T) {
-	t.Parallel()
-
-	remote := newClaimRemote(t, checkConclusionSuccess)
-	old := nightlyTestNow().Add(-20 * time.Hour).Format(time.RFC3339)
-	issue := remote.seed(nightlyTestKey, &nightlyClaim{State: nightlyStateClaimed, Owner: nightlyTestOwner, At: old})
-	remote.beforeClaimWrite = func(remote *claimRemote) {
-		remote.seedClaimComment(issue, nightlyClaimBodyVersion, &nightlyClaim{
-			State: nightlyStateFixed, Key: nightlyTestKey, Format: nightlyClaimFormat,
-			Owner: nightlyTestOwner, At: old, FixCommit: "merge-elsewhere",
-		})
-	}
-
-	renewed, err := renewNightlyClaims(t.Context(), newGHClient(remote, nil), "/repo", nightlyTestOwner, nightlyTestNow())
-	require.ErrorIs(t, err, errNightlyClaimLost)
-
-	assert.Empty(t, renewed)
-	require.Len(t, issue.comments, 2, "the losing comment stays on the issue")
-	claim, held := remote.claim(nightlyTestKey)
-	require.True(t, held)
-	assert.Equal(t, nightlyStateFixed, claim.State, "the comment stored first is the head")
-	assert.Equal(t, "merge-elsewhere", claim.FixCommit)
-	assert.True(t, issue.open)
-
-	entries, err := syncNightlyClaims(t.Context(), newGHClient(remote, nil), "/repo")
-	require.NoError(t, err)
-	assert.Equal(t, nightlyStateFixed, entries[nightlyClaimName(nightlyTestKey)].Claim.State,
-		"the store reads the head the earlier comment set")
-}
-
-// Validates: R-6.10.23
-//
-// A lineage whose head is deleted is no claim, even while its issue is still
-// open: a new claim of its key opens an issue of its own.
-func TestNightlyCheckOpensANewIssueForAKeyWhoseLineageIsDeleted(t *testing.T) {
-	t.Parallel()
-
-	remote := failingNightlyRemote(t)
-	deleted := remote.seed(nightlyTestKey, &nightlyClaim{State: nightlyStateClaimed, Owner: nightlyTestOther})
-	remote.seedClaimComment(deleted, nightlyClaimBodyVersion, nil)
-
-	out, err := runNightlyCheck(t, remote)
-	require.NoError(t, err)
-
-	assert.Contains(t, out, nightlyTestKey+": claimed by this increment; fix it here (new claim)")
-	require.Len(t, remote.issues, 2)
-	assert.Len(t, deleted.comments, 1, "a deleted lineage is never written again")
-	assert.True(t, remote.issues[1].open)
-	claim, held := remote.claim(nightlyTestKey)
-	require.True(t, held)
-	assert.Equal(t, nightlyTestOwner, claim.Owner)
-}
-
-// Validates: R-6.10.23
-//
-// An issue with the claim label whose body holds no record names no key: it
-// is a stale claim, printed by its issue, and `nightly release --key
-// issue-<n>` deletes it, closing the issue.
-func TestNightlyReleaseDeletesAClaimIssueWhoseBodyCannotBeRead(t *testing.T) {
-	t.Parallel()
-
-	remote := newClaimRemote(t, checkConclusionSuccess)
-	issue := remote.seedClaimIssue(nightlyTestKey, "Someone rewrote this issue by hand.")
-	name := nightlyClaimIssueName(issue.number)
-
-	out, err := runNightlyCheck(t, remote)
-	require.NoError(t, err)
-	assert.Contains(t, out, "  "+name+": stale claim")
-	assert.Contains(t, out, "--key "+name+"`")
-	assert.True(t, issue.open, "the check reports a stale claim and leaves it to release")
-
-	var stdout bytes.Buffer
-	require.NoError(t, RunNightly(t.Context(), remote, NightlyOptions{
-		RepoRoot: "/repo", Action: NightlyActionRelease, Branch: nightlyTestOwner, Key: name, Stdout: &stdout,
-	}))
-	assert.False(t, issue.open, "release closes the stale claim's issue")
-	assert.Contains(t, stdout.String(), "nightly: deleted "+name+", a stale claim\n")
-}
-
-// Validates: R-6.10.23
-//
-// The store lists every open claim issue, over as many pages as GitHub
-// prints, and leaves out the pull requests the issues list also holds.
-func TestNightlyClaimListingPaginatesAndSkipsPullRequests(t *testing.T) {
-	t.Parallel()
-
-	remote := newClaimRemote(t, checkConclusionSuccess)
-	keys := []string{"a.TestOne", "b.TestTwo", "c.TestThree", "d.TestFour", "e.TestFive"}
-	for _, key := range keys {
-		remote.seed(key, &nightlyClaim{State: nightlyStateClaimed, Owner: nightlyTestOther})
-	}
-	require.Greater(t, len(keys)+1, 2*fakeIssueListPageSize, "the list spans more than two pages")
-
-	entries, err := syncNightlyClaims(t.Context(), newGHClient(remote, nil), "/repo")
-	require.NoError(t, err)
-
-	names := make([]string, 0, len(keys))
-	for _, key := range keys {
-		names = append(names, nightlyClaimName(key))
-		entry := entries[nightlyClaimName(key)]
-		assert.Equal(t, key, entry.Claim.Key)
-		assert.Equal(t, strconv.Itoa(entry.Issue)+"/"+nightlyClaimBodyVersion, entry.Version)
-	}
-	assert.ElementsMatch(t, names, slices.Collect(maps.Keys(entries)), "no pull request is read as a claim")
-}
-
-// Validates: R-6.10.23, R-6.10.40
-//
-// Every claim write is a call of GitHub's REST API through `gh api`: no git
-// push, no GraphQL and no gh subcommand that would use it, so the claims are
-// written wherever REST reaches GitHub, as from a Claude Code cloud session.
+// The ledger is written by a call of GitHub's REST API through `gh api`: no
+// git push, no GraphQL and no gh subcommand that would use it, so the claims
+// are written wherever REST reaches GitHub, as from a Claude Code cloud
+// session.
 func TestNightlyClaimsAreWrittenOverRESTAlone(t *testing.T) {
 	t.Parallel()
 
@@ -1817,12 +1532,116 @@ func TestNightlyClaimsAreWrittenOverRESTAlone(t *testing.T) {
 		RepoRoot: "/repo", Action: NightlyActionRelease, Branch: nightlyTestOwner, Key: nightlyTestKey,
 	}))
 
-	require.Len(t, remote.claimWrites, 3, "the create, the delete and the close")
-	for _, write := range remote.claimWrites {
-		assert.True(t, strings.HasPrefix(write, "gh api -X "), "a REST call: %s", write)
-		assert.NotContains(t, write, "graphql")
-	}
+	require.Len(t, remote.writes, 2, "the claim and the release")
+	assert.Equal(t, remote.writes, remote.ledgerWrites())
 	assert.Empty(t, remote.claimKeys())
+}
+
+// Validates: R-6.10.23
+//
+// The ledger is opened by the first check that has a claim to record: a green
+// night, and a check that owns no increment, open none.
+func TestNightlyCheckOpensTheLedgerForItsFirstClaim(t *testing.T) {
+	t.Parallel()
+
+	green := newClaimRemote(t, checkConclusionSuccess)
+	green.ledger = nil
+	_, err := runNightlyCheck(t, green)
+	require.NoError(t, err)
+	assert.Empty(t, green.writes)
+
+	red := failingNightlyRemote(t)
+	red.ledger = nil
+	require.Error(t, checkNightly(t.Context(), newGHClient(red, nil), "/repo", "", nightlyTestNow, io.Discard))
+	assert.Empty(t, red.writes)
+
+	out, err := runNightlyCheck(t, red)
+	require.NoError(t, err)
+	assert.Contains(t, out, "nightly: opened issue #5000, which keeps the nightly claims")
+	assert.Equal(t, nightlyLedgerBody, red.ledger.body)
+	assert.Equal(t, nightlyTestOwner, red.claims()[nightlyTestKey].Owner)
+	_, err = runNightlyCheck(t, red)
+	require.NoError(t, err)
+	assert.Empty(t, red.issues, "one ledger")
+}
+
+// Validates: R-6.10.23
+//
+// Two increments that each open a ledger at once end up with one: the later
+// one closes its own and claims in the other's, whose claim came first.
+func TestNightlyCheckOpeningALedgerBesideAnotherKeepsTheFirst(t *testing.T) {
+	t.Parallel()
+
+	remote := failingNightlyRemote(t)
+	remote.ledger = nil
+	remote.beforeOpen = func(r *claimRemote) {
+		r.ledger = newFakeLedger()
+		r.seedClaim(nightlyTestKey, nightlyTestOther, 0)
+	}
+
+	out, err := runNightlyCheck(t, remote)
+	require.NoError(t, err)
+
+	assert.Contains(t, out, "nightly: issue #5000, opened at the same time, keeps the nightly claims; closed #5001")
+	assert.Contains(t, out, nightlyTestKey+": being fixed elsewhere; skip ("+nightlyTestOther)
+	require.Len(t, remote.issues, 1)
+	assert.False(t, remote.issues[0].open)
+	assert.Empty(t, remote.issues[0].comments)
+	assert.True(t, remote.ledger.open)
+}
+
+// Validates: R-6.10.23
+//
+// GitHub may list another increment's ledger only after this one's: a claim
+// recorded in the wrong issue is never taken for made, and the next check
+// claims in the right one.
+func TestNightlyCheckRefusesAClaimInALedgerThatIsNot(t *testing.T) {
+	t.Parallel()
+
+	remote := failingNightlyRemote(t)
+	remote.ledger = nil
+	remote.beforeOpen = func(r *claimRemote) {
+		r.ledger = newFakeLedger()
+		r.ledgerUnlisted = 1
+	}
+
+	_, err := runNightlyCheck(t, remote)
+	require.ErrorContains(t, err, "issue #5001, which has the record, no longer keeps the claims; run it again")
+	assert.Empty(t, remote.claimKeys())
+
+	_, err = runNightlyCheck(t, remote)
+	require.NoError(t, err)
+	assert.Equal(t, nightlyTestOwner, remote.claims()[nightlyTestKey].Owner)
+}
+
+// Validates: R-6.10.23
+//
+// A ledger GitHub opened but does not list, as when it dropped the label,
+// takes no claim.
+func TestNightlyCheckFailsWhenTheLedgerItOpenedIsNotListed(t *testing.T) {
+	t.Parallel()
+
+	remote := failingNightlyRemote(t)
+	remote.ledger = nil
+	remote.beforeOpen = func(r *claimRemote) { r.ledgerUnlisted = 1 }
+
+	_, err := runNightlyCheck(t, remote)
+	require.ErrorContains(t, err, "GitHub does not list issue #5000")
+	assert.Empty(t, remote.ledger.comments)
+}
+
+// Validates: R-6.10.23
+//
+// A record GitHub stored but does not list yet decides nothing: the command
+// fails and says to run it again, and never takes the claim for made or lost.
+func TestNightlyCheckFailsWhenItsRecordIsNotListedYet(t *testing.T) {
+	t.Parallel()
+
+	remote := failingNightlyRemote(t)
+	remote.recordsUnlisted = true
+
+	_, err := runNightlyCheck(t, remote)
+	require.ErrorContains(t, err, "does not list record")
 }
 
 // Validates: R-6.10.23
@@ -1830,18 +1649,13 @@ func TestNightlyCheckTakesOverExpiredClaim(t *testing.T) {
 	t.Parallel()
 
 	remote := failingNightlyRemote(t)
-	remote.seed(nightlyTestKey, &nightlyClaim{
-		State: nightlyStateClaimed,
-		Owner: nightlyTestOther,
-		At:    nightlyTestNow().Add(-NightlyClaimLease).Format(time.RFC3339),
-	})
+	remote.seedClaim(nightlyTestKey, nightlyTestOther, NightlyClaimLease)
 
 	out, err := runNightlyCheck(t, remote)
 	require.NoError(t, err)
 
-	claim, _ := remote.claim(nightlyTestKey)
-	assert.Equal(t, nightlyTestOwner, claim.Owner)
-	assert.Contains(t, out, "taken over from "+nightlyTestOther)
+	assert.Equal(t, nightlyTestOwner, remote.claims()[nightlyTestKey].Owner)
+	assert.Contains(t, out, "taken over from "+nightlyTestOther+", whose claim of 2026-11-08T20:00:00Z expired")
 }
 
 // Validates: R-6.10.23
@@ -1849,49 +1663,47 @@ func TestNightlyCheckRenewsOwnClaim(t *testing.T) {
 	t.Parallel()
 
 	remote := failingNightlyRemote(t)
-	remote.seed(nightlyTestKey, &nightlyClaim{
-		State: nightlyStateClaimed,
-		Owner: nightlyTestOwner,
-		At:    nightlyTestNow().Add(-23 * time.Hour).Format(time.RFC3339),
-	})
+	remote.seedClaim(nightlyTestKey, nightlyTestOwner, 23*time.Hour)
 
-	_, err := runNightlyCheck(t, remote)
+	out, err := runNightlyCheck(t, remote)
 	require.NoError(t, err)
 
-	claim, _ := remote.claim(nightlyTestKey)
-	assert.Equal(t, nightlyTestNow().Format(time.RFC3339), claim.At)
+	assert.Equal(t, nightlyTestNow(), remote.claims()[nightlyTestKey].At)
+	assert.Contains(t, out, "claim renewed")
 }
 
 // Validates: R-6.10.23
+//
+// A scheduled run tests the main of its creation, so a run created before a
+// fix was recorded says nothing about the fix.
 func TestNightlyCheckWaitsForMergedFixTheRunDidNotContain(t *testing.T) {
 	t.Parallel()
 
 	remote := failingNightlyRemote(t)
-	remote.seed(nightlyTestKey, &nightlyClaim{State: nightlyStateFixed, Owner: nightlyTestOther, FixCommit: "fix1"})
+	remote.seedFix(nightlyTestKey, nightlyTestOther, 9*time.Hour)
 
 	out, err := runNightlyCheck(t, remote)
 	require.NoError(t, err)
 
-	claim, _ := remote.claim(nightlyTestKey)
-	assert.Equal(t, nightlyStateFixed, claim.State)
-	assert.Contains(t, out, "awaiting the next nightly")
+	assert.Equal(t, "fix1", remote.claims()[nightlyTestKey].FixCommit)
+	assert.Empty(t, remote.ledgerWrites())
+	assert.Contains(t, out, "awaiting the next nightly; skip (fix1 by "+nightlyTestOther+")")
 }
 
 // Validates: R-6.10.23
+//
+// The run is ten hours old, and the fix was recorded an hour before it.
 func TestNightlyCheckReclaimsFailureWhoseFixDidNotHold(t *testing.T) {
 	t.Parallel()
 
 	remote := failingNightlyRemote(t)
-	remote.seed(nightlyTestKey, &nightlyClaim{State: nightlyStateFixed, Owner: nightlyTestOther, FixCommit: "fix1"})
-	remote.ancestors["fix1.."+nightlyTestRunHead] = true
+	remote.seedFix(nightlyTestKey, nightlyTestOther, 11*time.Hour)
 
 	out, err := runNightlyCheck(t, remote)
 	require.NoError(t, err)
 
-	claim, _ := remote.claim(nightlyTestKey)
-	assert.Equal(t, nightlyStateClaimed, claim.State)
-	assert.Equal(t, nightlyTestOwner, claim.Owner)
-	assert.Contains(t, out, "did not hold")
+	assert.Equal(t, nightlyClaim{Owner: nightlyTestOwner, At: nightlyTestNow()}, remote.claims()[nightlyTestKey])
+	assert.Contains(t, out, "the earlier fix fix1 by "+nightlyTestOther+" did not hold")
 }
 
 // Validates: R-6.10.23
@@ -1900,148 +1712,28 @@ func TestNightlyCheckFailsWhenNoIncrementCanOwnTheFailure(t *testing.T) {
 
 	remote := failingNightlyRemote(t)
 	var stdout bytes.Buffer
-	err := checkNightly(t.Context(), remote, newGHClient(remote, nil), "/repo", "", nightlyTestNow, &stdout)
+	err := checkNightly(t.Context(), newGHClient(remote, nil), "/repo", "", nightlyTestNow, &stdout)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), nightlyTestKey)
 	assert.Contains(t, stdout.String(), "UNCLAIMED")
 	assert.Empty(t, remote.claimKeys())
 }
 
-// Validates: R-6.10.23
-func TestNightlyCheckPrunesConfirmedFixesAndExpiredStaleClaims(t *testing.T) {
-	t.Parallel()
-
-	remote := newClaimRemote(t, checkConclusionSuccess)
-	remote.seed("e2e.TestConfirmed", &nightlyClaim{
-		State: nightlyStateFixed, Owner: nightlyTestOther, FixCommit: "fix1", Jobs: []string{nightlyTestE2EJob},
-	})
-	remote.ancestors["fix1.."+nightlyTestRunHead] = true
-	remote.seed("TestNotYetRun", &nightlyClaim{State: nightlyStateFixed, Owner: nightlyTestOther, FixCommit: "fix2"})
-	remote.seed("TestAbandoned", &nightlyClaim{
-		State: nightlyStateClaimed,
-		Owner: nightlyTestOther,
-		At:    nightlyTestNow().Add(-2 * NightlyClaimLease).Format(time.RFC3339),
-	})
-	remote.seed("TestInProgress", &nightlyClaim{
-		State: nightlyStateClaimed,
-		Owner: nightlyTestOther,
-		At:    nightlyTestNow().Add(-time.Hour).Format(time.RFC3339),
-	})
-
-	_, err := runNightlyCheck(t, remote)
-	require.NoError(t, err)
-
-	assert.Equal(t, []string{"TestInProgress", "TestNotYetRun"}, remote.claimKeys())
-}
-
 // Validates: R-6.10.23, R-6.10.40
 //
-// Credentials that may not write the repository's issues keep a retired
-// claim, and the check says so: the claim blocks no one, and a check whose
-// credentials may write issues deletes it.
-func TestNightlyCheckReportsARetiredClaimItMayNotDelete(t *testing.T) {
-	t.Parallel()
-
-	remote := newClaimRemote(t, checkConclusionSuccess)
-	remote.seed("e2e.TestConfirmed", &nightlyClaim{
-		State: nightlyStateFixed, Owner: nightlyTestOther, FixCommit: "fix1", Jobs: []string{nightlyTestE2EJob},
-	})
-	remote.ancestors["fix1.."+nightlyTestRunHead] = true
-	remote.claimWritesForbidden = true
-
-	out, err := runNightlyCheck(t, remote)
-	require.NoError(t, err)
-
-	assert.Equal(t, []string{"e2e.TestConfirmed"}, remote.claimKeys())
-	assert.Contains(t, out, "nightly: kept the retired claim on e2e.TestConfirmed: GitHub refused to delete it")
-}
-
-// Validates: R-6.10.23, R-6.10.40
-//
-// Taking a claim must reach GitHub: where GitHub refuses a claim write with
-// 403, a red night fails the check naming why, instead of leaving the
-// failure unowned.
+// Taking a claim must reach GitHub: where GitHub refuses the record with 403,
+// a red night fails the check naming why, instead of leaving the failure
+// unowned.
 func TestNightlyCheckFailsToClaimWhereClaimsMayNotBeWritten(t *testing.T) {
 	t.Parallel()
 
 	remote := failingNightlyRemote(t)
-	remote.claimWritesForbidden = true
+	remote.recordsForbidden = true
 
 	_, err := runNightlyCheck(t, remote)
-	require.ErrorIs(t, err, errNightlyClaimsForbidden)
+	require.ErrorContains(t, err, "claim nightly failures")
+	require.ErrorContains(t, err, "HTTP 403")
 	assert.Empty(t, remote.claimKeys())
-	assert.Empty(t, remote.issues, "no claim issue was opened")
-}
-
-// Validates: R-6.10.23
-//
-// A key missing from a run's failures does not mean its test passed: the job
-// that ran it may not have run, or may have failed before reaching it. A
-// fixed claim is confirmed, and deleted, only when every job that produced
-// it passed in a run that contains the fix.
-func TestNightlyCheckKeepsAFixedClaimWhoseJobDidNotPass(t *testing.T) {
-	t.Parallel()
-
-	remote := failingNightlyRemote(t)
-	remote.jobs = nightlyRunView(t, map[string]string{
-		nightlyTestE2EJob: checkConclusionFailure,
-		"integration":     checkConclusionSkipped,
-	})
-	remote.seed("TestFixedWithoutJobs", &nightlyClaim{State: nightlyStateFixed, Owner: nightlyTestOther, FixCommit: "fix1"})
-	remote.seed("e2e.TestFixedButE2EFailed", &nightlyClaim{
-		State: nightlyStateFixed, Owner: nightlyTestOther, FixCommit: "fix1", Jobs: []string{nightlyTestE2EJob},
-	})
-	remote.seed("graph.TestFixedButNotRun", &nightlyClaim{
-		State: nightlyStateFixed, Owner: nightlyTestOther, FixCommit: "fix1", Jobs: []string{"integration"},
-	})
-	remote.seed("internal/sync.TestFixedAndPassed", &nightlyClaim{
-		State: nightlyStateFixed, Owner: nightlyTestOther, FixCommit: "fix1", Jobs: []string{"verify-full"},
-	})
-	remote.ancestors["fix1.."+nightlyTestRunHead] = true
-
-	out, err := runNightlyCheck(t, remote)
-	require.NoError(t, err)
-
-	assert.Equal(t, []string{
-		"TestFixedWithoutJobs", nightlyTestKey, "e2e.TestFixedButE2EFailed", "graph.TestFixedButNotRun",
-	}, remote.claimKeys(), "only the claim whose job passed is confirmed, and a job that did not run is claimed by no one")
-	assert.Contains(t, out, "integration: did not run")
-}
-
-// Validates: R-6.10.23
-//
-// Claims written before keys named their package are stale, and so is a
-// claim whose head names another key than the one its issue was opened for:
-// the check names each one by its issue and how to delete it, and replaces
-// one whose key fails again; it never ignores one or reads it as the claim of
-// another test.
-func TestNightlyCheckReportsAnOldFormatClaimAsStale(t *testing.T) {
-	t.Parallel()
-
-	remote := newClaimRemote(t, checkConclusionFailure)
-	remote.jobs = nightlyRunView(t, map[string]string{"stress": checkConclusionFailure})
-	remote.jobLogs["13"] = "the stress step never started\n"
-	fresh := nightlyTestNow().Add(-time.Hour).Format(time.RFC3339)
-	old := remote.seedOldFormat(nightlyTestStale, &nightlyClaim{State: nightlyStateClaimed, Owner: nightlyTestOther, At: fresh})
-	remote.seedOldFormat("job-stress", &nightlyClaim{State: nightlyStateClaimed, Owner: nightlyTestOther, At: fresh})
-	misnamed := remote.seed("internal-sync.TestPlanner", &nightlyClaim{State: nightlyStateClaimed, Owner: nightlyTestOther, At: fresh})
-	remote.seedClaimComment(misnamed, nightlyClaimBodyVersion, &nightlyClaim{
-		State: nightlyStateClaimed, Key: "internal/sync.TestPlanner", Format: nightlyClaimFormat, Owner: nightlyTestOther, At: fresh,
-	})
-
-	out, err := runNightlyCheck(t, remote)
-	require.NoError(t, err)
-
-	assert.Contains(t, out, nightlyClaimIssueName(old.number)+": stale claim")
-	assert.Contains(t, out, nightlyClaimIssueName(misnamed.number)+": stale claim",
-		"a claim whose head names another key than its issue is stale")
-	assert.Contains(t, out, "devtool nightly release")
-	assert.True(t, old.open, "the check reports a stale claim; release deletes it")
-	assert.True(t, misnamed.open)
-	replaced, ok := remote.claim("job-stress")
-	require.True(t, ok)
-	assert.Equal(t, nightlyTestOwner, replaced.Owner, "a failing key's stale claim is replaced, not held")
-	assert.Equal(t, nightlyClaimFormat, replaced.Format)
 }
 
 // Validates: R-6.10.23
@@ -2050,8 +1742,8 @@ func TestNightlyPreMergeGateRequiresHeldClaimsInPRBody(t *testing.T) {
 
 	remote := newClaimRemote(t, checkConclusionSuccess)
 	remote.prBranch = nightlyTestOwner
-	remote.seed(nightlyTestKey, &nightlyClaim{State: nightlyStateClaimed, Owner: nightlyTestOwner})
-	remote.seed("TestSomeoneElses", &nightlyClaim{State: nightlyStateClaimed, Owner: nightlyTestOther})
+	remote.seedClaim(nightlyTestKey, nightlyTestOwner, time.Hour)
+	remote.seedClaim("TestSomeoneElses", nightlyTestOther, time.Hour)
 
 	remote.prBody = "## Summary\nUnrelated change."
 	_, err := requireNightlyClaimsInPR(t.Context(), newGHClient(remote, nil), "/repo", 7)
@@ -2091,7 +1783,7 @@ func TestNightlyPreMergeGateMatchesWholeKeys(t *testing.T) {
 		remote := newClaimRemote(t, checkConclusionSuccess)
 		remote.prBranch = nightlyTestOwner
 		remote.prBody = body
-		remote.seed(key, &nightlyClaim{State: nightlyStateClaimed, Owner: nightlyTestOwner})
+		remote.seedClaim(key, nightlyTestOwner, time.Hour)
 
 		_, err := requireNightlyClaimsInPR(t.Context(), newGHClient(remote, nil), "/repo", 7)
 		assert.Equal(t, want, err == nil, "body %q", body)
@@ -2109,25 +1801,24 @@ func TestDODPreMergeNightlyGatesAndRenewsThePRHeadsClaims(t *testing.T) {
 
 	remote := failingNightlyRemote(t)
 	remote.prBranch = nightlyTestOther
-	old := nightlyTestNow().Add(-20 * time.Hour).Format(time.RFC3339)
-	remote.seed(nightlyTestKey, &nightlyClaim{State: nightlyStateClaimed, Owner: nightlyTestOther, At: old})
-	remote.seed("e2e.TestNotThisPRs", &nightlyClaim{State: nightlyStateClaimed, Owner: nightlyTestOwner, At: old})
+	old := nightlyTestNow().Add(-20 * time.Hour)
+	remote.seedClaim(nightlyTestKey, nightlyTestOther, 20*time.Hour)
+	remote.seedClaim("e2e.TestNotThisPRs", nightlyTestOwner, 20*time.Hour)
 	gh := newGHClient(remote, nil)
 
 	var stdout bytes.Buffer
 	remote.prBody = "## Summary\nNames no nightly failure."
-	err := runDODPreMergeNightly(t.Context(), remote, gh, "/repo", 7, nightlyTestNow, &stdout)
+	err := runDODPreMergeNightly(t.Context(), gh, "/repo", 7, nightlyTestNow, &stdout)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), nightlyTestKey)
-	assert.Empty(t, remote.claimWrites, "a refused gate renews nothing")
+	assert.Empty(t, remote.ledgerWrites(), "a refused gate renews nothing")
 
 	remote.prBody = "## Nightly failures\n- " + nightlyTestKey + ": fixed."
-	require.NoError(t, runDODPreMergeNightly(t.Context(), remote, gh, "/repo", 7, nightlyTestNow, &stdout))
+	require.NoError(t, runDODPreMergeNightly(t.Context(), gh, "/repo", 7, nightlyTestNow, &stdout))
 
-	head, _ := remote.claim(nightlyTestKey)
-	assert.Equal(t, nightlyTestNow().Format(time.RFC3339), head.At, "the PR head's claim is renewed")
-	other, _ := remote.claim("e2e.TestNotThisPRs")
-	assert.Equal(t, old, other.At, "a claim of another branch is not")
+	claims := remote.claims()
+	assert.Equal(t, nightlyTestNow(), claims[nightlyTestKey].At, "the PR head's claim is renewed")
+	assert.Equal(t, old, claims["e2e.TestNotThisPRs"].At, "a claim of another branch is not")
 	assert.Contains(t, stdout.String(), "nightly: renewed "+nightlyTestOther+"'s claim on "+nightlyTestKey)
 	assert.Contains(t, stdout.String(), fmt.Sprintf("nightly: run %d on", nightlyTestRunID))
 }
@@ -2137,89 +1828,60 @@ func TestNightlyPostMergeMarksHeldClaimsFixed(t *testing.T) {
 	t.Parallel()
 
 	remote := newClaimRemote(t, checkConclusionSuccess)
-	remote.seed(nightlyTestKey, &nightlyClaim{State: nightlyStateClaimed, Owner: nightlyTestOwner})
-	remote.seed("TestSomeoneElses", &nightlyClaim{State: nightlyStateClaimed, Owner: nightlyTestOther})
+	remote.seedClaim(nightlyTestKey, nightlyTestOwner, time.Hour)
+	remote.seedClaim("TestSomeoneElses", nightlyTestOther, time.Hour)
 
-	require.NoError(t, markNightlyClaimsFixed(t.Context(), newGHClient(remote, nil), "/repo", nightlyTestOwner, "merge1", nightlyTestNow()))
+	gh := newGHClient(remote, nil)
+	require.NoError(t, markNightlyClaimsFixed(t.Context(), gh, "/repo", nightlyTestOwner, "merge1"))
+	require.NoError(t, markNightlyClaimsFixed(t.Context(), gh, "/repo", "fix/holds-nothing", "merge2"))
 
-	mine, _ := remote.claim(nightlyTestKey)
-	assert.Equal(t, nightlyStateFixed, mine.State)
-	assert.Equal(t, "merge1", mine.FixCommit)
-	other, _ := remote.claim("TestSomeoneElses")
-	assert.Equal(t, nightlyStateClaimed, other.State)
+	claims := remote.claims()
+	assert.Equal(t, nightlyClaim{Owner: nightlyTestOwner, FixCommit: "merge1", At: nightlyTestNow()}, claims[nightlyTestKey])
+	assert.Empty(t, claims["TestSomeoneElses"].FixCommit)
+	assert.Len(t, remote.ledgerWrites(), 1, "a branch that holds nothing records nothing")
 }
 
 // Validates: R-6.10.23
-func TestNightlyReleaseDeletesOnlyTheHoldersClaim(t *testing.T) {
+func TestNightlyReleaseGivesUpOnlyTheHoldersClaim(t *testing.T) {
 	t.Parallel()
 
 	remote := newClaimRemote(t, checkConclusionSuccess)
-	issue := remote.seed(nightlyTestKey, &nightlyClaim{State: nightlyStateClaimed, Owner: nightlyTestOther})
+	remote.seedClaim(nightlyTestKey, nightlyTestOther, time.Hour)
 
 	release := NightlyOptions{RepoRoot: "/repo", Action: NightlyActionRelease, Branch: nightlyTestOwner, Key: nightlyTestKey}
-	require.Error(t, RunNightly(t.Context(), remote, release))
-	_, held := remote.claim(nightlyTestKey)
-	assert.True(t, held)
+	require.ErrorContains(t, RunNightly(t.Context(), remote, release), "holds no claim")
+	assert.Equal(t, []string{nightlyTestKey}, remote.claimKeys())
 
 	release.Branch = nightlyTestOther
 	require.NoError(t, RunNightly(t.Context(), remote, release))
-	_, held = remote.claim(nightlyTestKey)
-	assert.False(t, held)
-	assert.False(t, issue.open, "a deleted claim's issue is closed")
-}
-
-// Validates: R-6.10.23
-//
-// A stale claim, here of the old key format, belongs to no current
-// increment, so any branch may release it, by its key or by its issue.
-func TestNightlyReleaseDeletesAStaleOldFormatClaim(t *testing.T) {
-	t.Parallel()
-
-	remote := newClaimRemote(t, checkConclusionSuccess)
-	byKey := remote.seedOldFormat(nightlyTestStale, &nightlyClaim{State: nightlyStateFixed, Owner: nightlyTestOther, FixCommit: "fix1"})
-	byIssue := remote.seedOldFormat("TestOtherOldStyle", &nightlyClaim{State: nightlyStateFixed, Owner: nightlyTestOther, FixCommit: "fix1"})
-
-	for _, release := range []struct {
-		key   string
-		issue *fakeIssue
-	}{
-		{key: nightlyTestStale, issue: byKey},
-		{key: nightlyClaimIssueName(byIssue.number), issue: byIssue},
-	} {
-		var stdout bytes.Buffer
-		require.NoError(t, RunNightly(t.Context(), remote, NightlyOptions{
-			RepoRoot: "/repo", Action: NightlyActionRelease, Branch: nightlyTestOwner, Key: release.key, Stdout: &stdout,
-		}))
-		assert.False(t, release.issue.open, "release --key %s closes the stale claim's issue", release.key)
-		assert.Contains(t, stdout.String(), "stale")
-	}
 	assert.Empty(t, remote.claimKeys())
 }
 
 // Validates: R-6.10.23
 //
 // An increment renews its claims at every stage, not only when it starts, so
-// one that runs for more than a day keeps the failures it is fixing.
+// one that runs for more than a day keeps the failures it is fixing. A key
+// another increment took meanwhile is reported, and the others are renewed.
 func TestNightlyRenewClaimsRestampsOnlyTheOwnersClaims(t *testing.T) {
 	t.Parallel()
 
+	const taken = "e2e.TestTakenMeanwhile"
 	remote := newClaimRemote(t, checkConclusionSuccess)
-	old := nightlyTestNow().Add(-20 * time.Hour).Format(time.RFC3339)
-	remote.seed(nightlyTestKey, &nightlyClaim{State: nightlyStateClaimed, Owner: nightlyTestOwner, At: old, Jobs: []string{nightlyTestE2EJob}})
-	remote.seed("e2e.TestFixedHere", &nightlyClaim{State: nightlyStateFixed, Owner: nightlyTestOwner, At: old, FixCommit: "fix1"})
-	remote.seed("e2e.TestSomeoneElses", &nightlyClaim{State: nightlyStateClaimed, Owner: nightlyTestOther, At: old})
+	old := 25 * time.Hour
+	remote.seedClaim(nightlyTestKey, nightlyTestOwner, old)
+	remote.seedClaim(taken, nightlyTestOwner, old)
+	remote.seedFix("e2e.TestFixedHere", nightlyTestOwner, old)
+	remote.seedClaim("e2e.TestSomeoneElses", nightlyTestOther, old)
+	want := remote.claims()
+	remote.beforeRecord = func(remote *claimRemote) { remote.seedClaim(taken, nightlyTestOther, time.Second) }
 
-	renewed, err := renewNightlyClaims(t.Context(), newGHClient(remote, nil), "/repo", nightlyTestOwner, nightlyTestNow())
-	require.NoError(t, err)
+	renewed, err := renewNightlyClaims(t.Context(), newGHClient(remote, nil), "/repo", nightlyTestOwner)
+	require.ErrorContains(t, err, "no longer holds "+taken)
 
 	assert.Equal(t, []string{nightlyTestKey}, renewed)
-	mine, _ := remote.claim(nightlyTestKey)
-	assert.Equal(t, nightlyTestNow().Format(time.RFC3339), mine.At)
-	assert.Equal(t, []string{nightlyTestE2EJob}, mine.Jobs)
-	fixed, _ := remote.claim("e2e.TestFixedHere")
-	assert.Equal(t, old, fixed.At)
-	other, _ := remote.claim("e2e.TestSomeoneElses")
-	assert.Equal(t, old, other.At)
+	want[nightlyTestKey] = nightlyClaim{Owner: nightlyTestOwner, At: nightlyTestNow()}
+	want[taken] = nightlyClaim{Owner: nightlyTestOther, At: nightlyTestNow().Add(-time.Second)}
+	assert.Equal(t, want, remote.claims())
 }
 
 // Validates: R-6.10.16, R-6.10.23
@@ -2234,7 +1896,7 @@ func TestDODNightlyStartFailsWithOneSentenceWhenGitHubKeepsFailing(t *testing.T)
 	remote.runListErrs = slices.Repeat([]error{githubBadGateway()}, githubAttempts)
 
 	var stdout bytes.Buffer
-	err := runDODNightly(t.Context(), remote, newGHClient(remote, remote.sleeps.sleep), "/repo",
+	err := runDODNightly(t.Context(), newGHClient(remote, remote.sleeps.sleep), "/repo",
 		DODStageStart, nightlyTestOwner, nightlyTestNow, &stdout)
 	require.Error(t, err)
 
@@ -2242,7 +1904,7 @@ func TestDODNightlyStartFailsWithOneSentenceWhenGitHubKeepsFailing(t *testing.T)
 		"GitHub answered HTTP 502 on all %d attempts at nightly run list "+
 			"(GET repos/{owner}/{repo}/actions/workflows/ci.yml/runs); run it again once GitHub answers",
 		githubAttempts), err.Error())
-	assert.Empty(t, remote.claimWrites)
+	assert.Empty(t, remote.ledgerWrites())
 }
 
 // Validates: R-6.10.16, R-6.10.23
@@ -2259,19 +1921,19 @@ func TestDODNightlyLaterStagesRenewAndWarn(t *testing.T) {
 
 			remote := failingNightlyRemote(t)
 			remote.runListErrs = slices.Repeat([]error{githubBadGateway()}, githubAttempts)
-			old := nightlyTestNow().Add(-20 * time.Hour).Format(time.RFC3339)
-			remote.seed(nightlyTestKey, &nightlyClaim{State: nightlyStateClaimed, Owner: nightlyTestOwner, At: old})
+			old := nightlyTestNow().Add(-20 * time.Hour)
+			remote.seedClaim(nightlyTestKey, nightlyTestOwner, 20*time.Hour)
 
 			var stdout bytes.Buffer
-			require.NoError(t, runDODNightly(t.Context(), remote, newGHClient(remote, remote.sleeps.sleep), "/repo",
+			require.NoError(t, runDODNightly(t.Context(), newGHClient(remote, remote.sleeps.sleep), "/repo",
 				stage, nightlyTestOwner, nightlyTestNow, &stdout))
 
 			assert.Contains(t, stdout.String(), "warning: GitHub answered HTTP 502 on all")
-			claim, _ := remote.claim(nightlyTestKey)
+			claim := remote.claims()[nightlyTestKey]
 			if stage == DODStagePostMerge {
 				assert.Equal(t, old, claim.At, "post-merge marks claims fixed; it renews none")
 			} else {
-				assert.Equal(t, nightlyTestNow().Format(time.RFC3339), claim.At)
+				assert.Equal(t, nightlyTestNow(), claim.At)
 			}
 		})
 	}
@@ -2287,15 +1949,15 @@ func TestDODNightlyLaterStagesReportARedNightlyWithoutFailing(t *testing.T) {
 
 	remote := failingNightlyRemote(t)
 	var stdout bytes.Buffer
-	require.NoError(t, runDODNightly(t.Context(), remote, newGHClient(remote, nil), "/repo",
+	require.NoError(t, runDODNightly(t.Context(), newGHClient(remote, nil), "/repo",
 		DODStagePostMerge, nightlyTestOwner, nightlyTestNow, &stdout))
 
 	assert.Contains(t, stdout.String(), "e2e: failed")
-	assert.Empty(t, remote.claimWrites, "a later stage claims nothing")
+	assert.Empty(t, remote.ledgerWrites(), "a later stage claims nothing")
 
 	remote.runs = "[]"
 	stdout.Reset()
-	require.NoError(t, runDODNightly(t.Context(), remote, newGHClient(remote, nil), "/repo",
+	require.NoError(t, runDODNightly(t.Context(), newGHClient(remote, nil), "/repo",
 		DODStagePreMerge, "", nightlyTestNow, &stdout))
 	assert.Contains(t, stdout.String(), "warning: nightly: no scheduled run")
 }

@@ -520,9 +520,8 @@ func TestDODPrePRRunsThePRProfileByDefault(t *testing.T) {
 	remote.runs = nightlyRunListAt(t, now, nightlyListedRun{
 		id: nightlyTestRunID, status: checkStatusCompleted, conclusion: checkConclusionFailure, age: time.Hour,
 	})
-	remote.seed(nightlyTestKey, &nightlyClaim{
-		State: nightlyStateClaimed, Owner: nightlyTestOwner, At: now.Add(-20 * time.Hour).UTC().Format(time.RFC3339),
-	})
+	remote.now = now
+	remote.seedClaim(nightlyTestKey, nightlyTestOwner, 20*time.Hour)
 	runner := &nightlyStageRunner{fakeRunner: &fakeRunner{}, remote: remote}
 	stdout := &bytes.Buffer{}
 
@@ -547,11 +546,7 @@ func TestDODPrePRRunsThePRProfileByDefault(t *testing.T) {
 	}), "the pr profile reports no coverage")
 	assert.Contains(t, stdout.String(), "dod pre-pr:")
 
-	require.Len(t, remote.claimWrites, 1, "the stage renews the branch's one claim")
-	require.Len(t, remote.claimIssues(), 1)
-	assert.True(t, strings.HasPrefix(remote.claimWrites[0],
-		fmt.Sprintf("gh api -X POST %s/issues/%d/comments ", githubRepoPath, remote.claimIssues()[0].number)),
-		"the renewal is a comment on the claim's issue")
+	assert.Len(t, remote.ledgerWrites(), 1, "the stage renews the branch's one claim")
 	assert.Contains(t, stdout.String(), "nightly: renewed "+nightlyTestOwner+"'s claim on "+nightlyTestKey+"\n")
 	assert.Contains(t, stdout.String(), fmt.Sprintf("nightly: run %d on %s concluded failure", nightlyTestRunID, shortSHA(nightlyTestRunHead)))
 	assert.Contains(t, stdout.String(), "  e2e: failed\n")
