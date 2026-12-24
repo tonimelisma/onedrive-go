@@ -233,8 +233,6 @@ func (c *crashCapture) reopen(t *testing.T) *syncHarness {
 	db, err := sql.Open("sqlite", syncstore.SqliteFileURI(dbPath, nil))
 	require.NoError(t, err)
 	updates := []string{
-		`UPDATE baseline SET local_device = ?, local_inode = ?
-			WHERE local_has_identity = 1 AND local_device = ? AND local_inode = ?`,
 		`UPDATE local_state SET local_device = ?, local_inode = ?
 			WHERE local_has_identity = 1 AND local_device = ? AND local_inode = ?`,
 	}
@@ -248,7 +246,6 @@ func (c *crashCapture) reopen(t *testing.T) *syncHarness {
 			int64(renewed.Device), int64(renewed.Inode), birth.renewed, int64(old.Device), int64(old.Inode), birth.old)
 		require.NoError(t, err)
 	}
-	updates = updates[1:]
 	updates = append(updates, `UPDATE items SET l_begun = json_set(l_begun,
 				'$.Facts.Identity.Device', ?, '$.Facts.Identity.Inode', ?, '$.Facts.Identity.BirthTime', 0)
 			WHERE l_begun ->> '$.Facts.Identity.Device' = ? AND l_begun ->> '$.Facts.Identity.Inode' = ?`)
