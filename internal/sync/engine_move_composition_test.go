@@ -629,12 +629,9 @@ func TestRunOnce_RemoteMoveOverLocallyEditedFileKeepsTheEdit(t *testing.T) {
 
 // Validates: R-2.17.9
 //
-// A replacing remote move onto a file with identical content: SQLite sees the
-// destination unchanged with a new eTag and plans a metadata baseline update
-// for it, recording the moved item at the destination with the replaced
-// file's local identity. Composition moves the item there itself; the
-// competing publication is dropped, so one pass leaves the baseline exactly
-// as the disk is.
+// A move on OneDrive that replaces a file with identical content: the file
+// here moves too, and is not taken for the one it replaced, so one pass
+// leaves the store exactly as the disk is.
 func TestRunOnce_RemoteMoveOverIdenticalFileConvergesInOnePass(t *testing.T) {
 	t.Parallel()
 
@@ -656,7 +653,6 @@ func TestRunOnce_RemoteMoveOverIdenticalFileConvergesInOnePass(t *testing.T) {
 	eng.hooks.oneShotPassLimit = 1
 	report := runScenarioPass(t, eng)
 	assert.Equal(t, 1, report.Moves)
-	assert.Zero(t, report.BaselineUpdates, "no competing publication for the destination")
 	assert.NoFileExists(t, filepath.Join(syncRoot, "a.txt"))
 	assert.Equal(t, map[string]string{"b.txt": "same\n", "keep.txt": "keep\n"}, remote.tree())
 

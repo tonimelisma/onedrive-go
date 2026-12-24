@@ -327,7 +327,7 @@ func (e *Executor) finishHalfMove(ctx context.Context, work *StepWork) (finished
 		return false, nil // one of the names is gone, or is another file now
 	}
 	remove := second
-	if finished = action.Type == syncdomain.ActionLocalMove && work.SecondName == action.Path; finished {
+	if finished = action.OldPath != "" && work.SecondName == action.Path; finished {
 		remove = first
 	}
 	err = e.removeVerifiedLocalFile(remove, func(f *os.File, info os.FileInfo) error {

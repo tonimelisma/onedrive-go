@@ -45,7 +45,6 @@ func TestEnumStrings_AreTheStoredAndLoggedNames(t *testing.T) {
 		ActionDownload: "download", ActionUpload: "upload", ActionLocalDelete: "local_delete",
 		ActionRemoteDelete: "remote_delete", ActionLocalMove: "local_move", ActionRemoteMove: "remote_move",
 		ActionFolderCreate: "folder_create", ActionConflictCopy: "conflict_copy",
-		ActionBaselineUpdate: "baseline_update", ActionCleanup: "cleanup",
 	} {
 		value, err := member.Value()
 		require.NoError(t, err, name)
@@ -76,19 +75,8 @@ func TestEnumStrings_AreTheStoredAndLoggedNames(t *testing.T) {
 func TestActionTypeDecisions_PanicOnATypeOutsideTheEnum(t *testing.T) {
 	t.Parallel()
 
-	const unlisted = ActionCleanup + 1
-	outside := func() *Action {
-		return &Action{
-			Type:    unlisted,
-			Path:    "docs/a.txt",
-			OldPath: "docs",
-			ItemID:  "item-a",
-			View:    &PathView{Path: "docs/a.txt", Baseline: &BaselineEntry{Path: "docs", ItemType: ItemTypeFolder}},
-		}
-	}
-
+	const unlisted = ActionConflictCopy + 1
 	decisions := map[string]func(){
-		"DeletedItemType":              func() { DeletedItemType(outside()) },
 		"localWriteScopeBlocksAction":  func() { localWriteScopeBlocksAction(unlisted) },
 		"RemoteWriteScopeBlocksAction": func() { RemoteWriteScopeBlocksAction(unlisted) },
 	}

@@ -264,8 +264,6 @@ func localWriteScopeBlocksAction(actionType ActionType) bool {
 		ActionLocalDelete,
 		ActionLocalMove,
 		ActionConflictCopy,
-		ActionBaselineUpdate,
-		ActionCleanup,
 		ActionFolderCreate:
 		return true
 	case ActionUpload,
@@ -287,9 +285,7 @@ func RemoteWriteScopeBlocksAction(actionType ActionType) bool {
 	case ActionDownload,
 		ActionLocalDelete,
 		ActionLocalMove,
-		ActionConflictCopy,
-		ActionBaselineUpdate,
-		ActionCleanup:
+		ActionConflictCopy:
 		return false
 	default:
 		panic(OutsideTheEnum(actionType))

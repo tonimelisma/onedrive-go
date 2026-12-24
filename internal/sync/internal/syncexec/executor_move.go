@@ -16,13 +16,14 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/synctree"
 )
 
-// ExecuteMove dispatches to local or remote move.
+// ExecuteMove renames an entry here, a conflict copy included, or moves the
+// item on OneDrive.
 func (e *Executor) ExecuteMove(ctx context.Context, action *syncdomain.Action) syncdomain.ActionOutcome {
-	if action.Type == syncdomain.ActionLocalMove {
-		return e.ExecuteLocalMove(ctx, action)
+	if action.Type == syncdomain.ActionRemoteMove {
+		return e.ExecuteRemoteMove(ctx, action)
 	}
 
-	return e.ExecuteRemoteMove(ctx, action)
+	return e.ExecuteLocalMove(ctx, action)
 }
 
 // ExecuteLocalMove renames a local file/folder.
@@ -39,7 +40,7 @@ func (e *Executor) ExecuteLocalMove(ctx context.Context, action *syncdomain.Acti
 		if err := e.validateLocalWritePath(endpoint, "move"); err != nil {
 			return e.failedOutcomeWithFailure(
 				action,
-				syncdomain.ActionLocalMove,
+				action.Type,
 				err,
 				endpoint,
 				syncdomain.PermissionCapabilityLocalWrite,
@@ -50,7 +51,7 @@ func (e *Executor) ExecuteLocalMove(ctx context.Context, action *syncdomain.Acti
 	if err := e.validateLocalMovePrecondition(ctx, action, source, dest); err != nil {
 		return e.failedOutcomeWithFailure(
 			action,
-			syncdomain.ActionLocalMove,
+			action.Type,
 			err,
 			action.OldPath,
 			syncdomain.PermissionCapabilityLocalWrite,
@@ -64,7 +65,7 @@ func (e *Executor) ExecuteLocalMove(ctx context.Context, action *syncdomain.Acti
 	if err := e.validateLocalMoveParentExists(dest); err != nil {
 		return e.failedOutcomeWithFailure(
 			action,
-			syncdomain.ActionLocalMove,
+			action.Type,
 			err,
 			action.Path,
 			syncdomain.PermissionCapabilityLocalWrite,
@@ -75,7 +76,7 @@ func (e *Executor) ExecuteLocalMove(ctx context.Context, action *syncdomain.Acti
 	recordsIntent := !spellingOnly && syncdomain.ResolveItemType(action.View) == syncdomain.ItemTypeFile
 	if recordsIntent {
 		if err := e.notes.RecordLocalMoveIntent(ctx, action.OldPath, action.Path); err != nil {
-			return e.failedOutcomeWithFailure(action, syncdomain.ActionLocalMove,
+			return e.failedOutcomeWithFailure(action, action.Type,
 				fmt.Errorf("recording the move of %s: %w", action.OldPath, err),
 				action.OldPath, syncdomain.PermissionCapabilityUnknown)
 		}
@@ -92,15 +93,15 @@ func (e *Executor) ExecuteLocalMove(ctx context.Context, action *syncdomain.Acti
 			// The rename found the destination taken: an entry took it after
 			// the precondition checked it. It is kept, and the move is
 			// replanned from what is there now.
-			return e.failedOutcomeWithFailure(action, syncdomain.ActionLocalMove, err, action.Path, syncdomain.PermissionCapabilityLocalWrite)
+			return e.failedOutcomeWithFailure(action, action.Type, err, action.Path, syncdomain.PermissionCapabilityLocalWrite)
 		}
-		return e.failedOutcomeWithFailure(action, syncdomain.ActionLocalMove,
+		return e.failedOutcomeWithFailure(action, action.Type,
 			fmt.Errorf("renaming %s -> %s: %w", action.OldPath, action.Path, normalizeSyncTreePathError(err)),
 			action.OldPath, syncdomain.PermissionCapabilityLocalWrite)
 	}
 
 	if err := e.reachCrashPoint(syncdomain.CrashPointLocalMoveDone); err != nil {
-		return e.failedOutcomeWithFailure(action, syncdomain.ActionLocalMove, err, action.Path, syncdomain.PermissionCapabilityUnknown)
+		return e.failedOutcomeWithFailure(action, action.Type, err, action.Path, syncdomain.PermissionCapabilityUnknown)
 	}
 
 	e.logger.Debug("local move complete", slog.String("from", action.OldPath), slog.String("to", action.Path))

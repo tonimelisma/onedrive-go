@@ -380,7 +380,6 @@ func TestReleaseLocalTree_ARowWithoutAModificationTimeWaitsForTheNextDrain(t *te
 
 	next := runReleaseDrain(t, eng)
 
-	assert.Equal(t, 0, next.BaselineUpdates, "the scan records the time")
 	assert.False(t, next.LocalTreeHolds().Any(), "%+v", next.LocalTreeHolds())
 	assert.Empty(t, releaseRootEntries(t, syncRoot))
 	assert.Empty(t, remote.deletes)

@@ -25,21 +25,19 @@ func OutsideTheEnum(value fmt.Stringer) string {
 // exported for the packages that spell item types, and StrDownload with them
 // so the action-type group reads as one set.
 const (
-	strRemote         = "remote"
-	strLocal          = "local"
-	StrFile           = "file"
-	StrFolder         = "folder"
-	StrRoot           = "root"
-	StrDownload       = "download"
-	strUpload         = "upload"
-	strLocalDelete    = "local_delete"
-	strRemoteDelete   = "remote_delete"
-	strLocalMove      = "local_move"
-	strRemoteMove     = "remote_move"
-	strFolderCreate   = "folder_create"
-	strConflictCopy   = "conflict_copy"
-	strBaselineUpdate = "baseline_update"
-	strCleanup        = "cleanup"
+	strRemote       = "remote"
+	strLocal        = "local"
+	StrFile         = "file"
+	StrFolder       = "folder"
+	StrRoot         = "root"
+	StrDownload     = "download"
+	strUpload       = "upload"
+	strLocalDelete  = "local_delete"
+	strRemoteDelete = "remote_delete"
+	strLocalMove    = "local_move"
+	strRemoteMove   = "remote_move"
+	strFolderCreate = "folder_create"
+	strConflictCopy = "conflict_copy"
 )
 
 // ItemType classifies the kind of item (file, folder, or drive root).
@@ -138,8 +136,6 @@ const (
 	ActionRemoteMove
 	ActionFolderCreate
 	ActionConflictCopy
-	ActionBaselineUpdate
-	ActionCleanup
 )
 
 func (a ActionType) String() string {
@@ -160,10 +156,6 @@ func (a ActionType) String() string {
 		return strFolderCreate
 	case ActionConflictCopy:
 		return strConflictCopy
-	case ActionBaselineUpdate:
-		return strBaselineUpdate
-	case ActionCleanup:
-		return strCleanup
 	default:
 		return fmt.Sprintf("ActionType(%d)", int(a))
 	}
@@ -175,8 +167,7 @@ func (a ActionType) String() string {
 func (a ActionType) IsMember() bool {
 	switch a {
 	case ActionDownload, ActionUpload, ActionLocalDelete, ActionRemoteDelete,
-		ActionLocalMove, ActionRemoteMove, ActionFolderCreate, ActionConflictCopy,
-		ActionBaselineUpdate, ActionCleanup:
+		ActionLocalMove, ActionRemoteMove, ActionFolderCreate, ActionConflictCopy:
 		return true
 	default:
 		return false
@@ -202,10 +193,6 @@ func parseActionType(s string) (ActionType, error) {
 		return ActionFolderCreate, nil
 	case strConflictCopy:
 		return ActionConflictCopy, nil
-	case strBaselineUpdate:
-		return ActionBaselineUpdate, nil
-	case strCleanup:
-		return ActionCleanup, nil
 	default:
 		return 0, fmt.Errorf("syncdomain: invalid ActionType %q", s)
 	}

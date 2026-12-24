@@ -47,16 +47,14 @@ type (
 		DryRun   bool
 		Duration time.Duration
 
-		FolderCreates   int
-		Moves           int
-		Downloads       int
-		Uploads         int
-		LocalDeletes    int
-		RemoteDeletes   int
-		ConflictCopies  int
-		BaselineUpdates int
-		Cleanups        int
-		DeferredByMode  syncdomain.DeferredCounts
+		FolderCreates  int
+		Moves          int
+		Downloads      int
+		Uploads        int
+		LocalDeletes   int
+		RemoteDeletes  int
+		ConflictCopies int
+		DeferredByMode syncdomain.DeferredCounts
 		// HeldLocalDeletes and HeldRemoteDeletes count the deletes the
 		// delete-safety hold kept for confirmation, by the side they would
 		// remove content from.

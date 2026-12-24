@@ -291,8 +291,6 @@ func (flow *engineFlow) buildPlan(
 		slog.Int("deferred_by_mode", plan.DeferredByMode.Total()),
 		slog.Duration("duration", duration),
 	)
-	forecast.counts[syncdomain.ActionLocalMove] -= forecast.conflictCopies
-	forecast.counts[syncdomain.ActionConflictCopy] += forecast.conflictCopies
 	report := buildReportFromCounts(forecast.counts, plan.DeferredByMode, mode, opts)
 	report.HeldLocalDeletes, report.HeldRemoteDeletes = countHeldDeletesBySide(plan.HeldDeletes)
 
@@ -697,7 +695,7 @@ func stepAction(s *stepWork, step *syncdecide.Step, flow *engineFlow) syncdomain
 		action.Type, action.Path = syncdomain.ActionLocalDelete, herePath
 		view.Local, view.Baseline = local(), localBaseline(herePath, step.Type, &here.Facts)
 	case step.Side == syncdecide.Here:
-		action.Type, action.OldPath, action.Path = syncdomain.ActionLocalMove, herePath, sidePath(s, syncdecide.Here, step.To)
+		action.Type, action.OldPath, action.Path = localMoveType(step), herePath, sidePath(s, syncdecide.Here, step.To)
 		view.Baseline = localBaseline(herePath, step.Type, &here.Facts)
 	case step.Kind == syncdecide.Make && folder:
 		action.Type, action.CreateSide, action.Path = syncdomain.ActionFolderCreate, syncdomain.CreateRemote, herePath
@@ -720,6 +718,16 @@ func stepAction(s *stepWork, step *syncdecide.Step, flow *engineFlow) syncdomain
 	}
 
 	return action
+}
+
+// localMoveType tells a move here from a conflict copy: what OneDrive does not
+// have moves only to get out of the way.
+func localMoveType(step *syncdecide.Step) syncdomain.ActionType {
+	if step.Kind == syncdecide.Move && step.Source.Presence != syncdecide.Has {
+		return syncdomain.ActionConflictCopy
+	}
+
+	return syncdomain.ActionLocalMove
 }
 
 // nameSuccessor tells a delete on OneDrive which entry here took the item's
@@ -773,9 +781,6 @@ type planForecast struct {
 	plan     *syncdomain.ActionPlan
 	counts   map[syncdomain.ActionType]int
 	progress Progress
-	// conflictCopies are the moves here that make one: a file or folder that
-	// OneDrive does not have moves only to get out of the way.
-	conflictCopies int
 	// leftOut are the items a tree being released does not get.
 	leftOut map[syncdecide.Key]bool
 }
@@ -828,10 +833,7 @@ func (flow *engineFlow) forecastPlan(
 			ItemID: x.Sides[syncdecide.OneDrive].Facts.ID, Item: int64(x.Key),
 		})
 	}
-	if err := s.forecast(func(step *syncdecide.Step, action *syncdomain.Action) {
-		if step.Kind == syncdecide.Move && step.Side == syncdecide.Here && step.Source.Presence != syncdecide.Has {
-			f.conflictCopies++
-		}
+	if err := s.forecast(func(_ *syncdecide.Step, action *syncdomain.Action) {
 		f.add(action, isListed(action))
 	}); err != nil {
 		return nil, err

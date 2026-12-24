@@ -528,18 +528,16 @@ func buildReportFromCounts(
 	opts RunOptions,
 ) *Report {
 	return &Report{
-		Mode:            mode,
-		DryRun:          opts.DryRun,
-		FolderCreates:   counts[syncdomain.ActionFolderCreate],
-		Moves:           counts[syncdomain.ActionLocalMove] + counts[syncdomain.ActionRemoteMove],
-		Downloads:       counts[syncdomain.ActionDownload],
-		Uploads:         counts[syncdomain.ActionUpload],
-		LocalDeletes:    counts[syncdomain.ActionLocalDelete],
-		RemoteDeletes:   counts[syncdomain.ActionRemoteDelete],
-		ConflictCopies:  counts[syncdomain.ActionConflictCopy],
-		BaselineUpdates: counts[syncdomain.ActionBaselineUpdate],
-		Cleanups:        counts[syncdomain.ActionCleanup],
-		DeferredByMode:  deferred,
+		Mode:           mode,
+		DryRun:         opts.DryRun,
+		FolderCreates:  counts[syncdomain.ActionFolderCreate],
+		Moves:          counts[syncdomain.ActionLocalMove] + counts[syncdomain.ActionRemoteMove],
+		Downloads:      counts[syncdomain.ActionDownload],
+		Uploads:        counts[syncdomain.ActionUpload],
+		LocalDeletes:   counts[syncdomain.ActionLocalDelete],
+		RemoteDeletes:  counts[syncdomain.ActionRemoteDelete],
+		ConflictCopies: counts[syncdomain.ActionConflictCopy],
+		DeferredByMode: deferred,
 	}
 }
 

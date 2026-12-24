@@ -29,7 +29,7 @@ func assertPassPlannedNothing(t *testing.T, report *Report) {
 
 	assert.Zero(t,
 		report.Uploads+report.Downloads+report.LocalDeletes+report.RemoteDeletes+
-			report.FolderCreates+report.Moves+report.ConflictCopies+report.BaselineUpdates,
+			report.FolderCreates+report.Moves+report.ConflictCopies,
 		"a converged drive plans nothing: %+v", report)
 }
 
@@ -177,8 +177,7 @@ func TestRunOnce_ALocalFileDated2300UploadsAndConverges(t *testing.T) {
 			require.True(t, ok)
 			assert.Equal(t, int64(math.MaxInt64), entry.RemoteMtime, "the upload records the remote time saturated")
 
-			// The next observation of the item stores the same value: a
-			// different one would be metadata drift and a baseline update.
+			// The next observation of the item stores the same value.
 			item, ok := remote.itemAt("far.txt")
 			require.True(t, ok)
 			setRemoteModified(remote, item.ID, tc.at)
@@ -219,7 +218,6 @@ func TestRunOnce_AFileRedatedToTheEpochConverges(t *testing.T) {
 
 			tc.redate(t, remote, syncRoot)
 			report := runScenarioPass(t, eng)
-			assert.Equal(t, 0, report.BaselineUpdates, "the new time is published")
 			synced := releaseBaselineRow(t, eng, "a.txt")
 			known := map[string]int64{"local": synced.LocalMtime, "remote": synced.RemoteMtime}[tc.side]
 			assert.InDelta(t, 0, known, float64(time.Second), "sync knows the new time")

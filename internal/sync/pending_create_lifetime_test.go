@@ -144,7 +144,7 @@ func TestRunOnce_ClaimedZeroByteFileThenRemoteMtimeChangeIsARemoteChange(t *test
 	// Both sides still hold the same empty content, so the change is only
 	// recorded; absorbed by a record, the pass had nothing to do.
 	report := runScenarioPass(t, h.eng)
-	assert.Equal(t, 0, report.Downloads+report.BaselineUpdates, "the remote change is planned and applied: %+v", report)
+	assert.Equal(t, 0, report.Downloads, "the remote change is planned and applied: %+v", report)
 	synced := releaseBaselineRow(t, h.eng, "empty.txt")
 	assert.Equal(t, touched.ModifiedAt.UnixNano(), synced.RemoteMtime, "sync knows the time OneDrive has now")
 	assert.Equal(t, touched.ETag, synced.ETag)

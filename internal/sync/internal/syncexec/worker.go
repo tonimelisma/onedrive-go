@@ -521,7 +521,7 @@ func (wp *WorkerPool) dispatchAction(
 	switch action.Type {
 	case syncdomain.ActionFolderCreate:
 		return exec.ExecuteFolderCreate(ctx, action)
-	case syncdomain.ActionLocalMove, syncdomain.ActionRemoteMove:
+	case syncdomain.ActionLocalMove, syncdomain.ActionRemoteMove, syncdomain.ActionConflictCopy:
 		return exec.ExecuteMove(ctx, action)
 	case syncdomain.ActionDownload:
 		return exec.executeTransfer(ctx, action, exec.ExecuteDownload)
@@ -531,8 +531,6 @@ func (wp *WorkerPool) dispatchAction(
 		return exec.ExecuteLocalDelete(ctx, action)
 	case syncdomain.ActionRemoteDelete:
 		return exec.ExecuteRemoteDelete(ctx, action)
-	case syncdomain.ActionConflictCopy, syncdomain.ActionBaselineUpdate, syncdomain.ActionCleanup:
-		return unknownActionOutcome(action) // the report's counts, never an operation
 	default:
 		return unknownActionOutcome(action)
 	}

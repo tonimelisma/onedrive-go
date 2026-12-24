@@ -18,7 +18,7 @@ import (
 // A synced folder, with a subfolder, that ends up replaced by a file of the
 // same content on both sides: the subtree is gone everywhere and the file at
 // the folder's path is equal on the two sides, so nothing transfers and the
-// baseline update has to record the file.
+// store has to record the file.
 const (
 	replacedFolderPath      = "notes"
 	replacedFolderChildName = "drafts"
@@ -120,7 +120,6 @@ func assertPublishesTheReplacingFileInOnePass(t *testing.T, eng *testEngine, rem
 	t.Helper()
 
 	report := runScenarioPass(t, eng)
-	assert.Equal(t, 0, report.BaselineUpdates, "the replacing file is published once")
 	assert.Zero(t, report.Uploads+report.Downloads+report.LocalDeletes+report.RemoteDeletes+
 		report.FolderCreates+report.Moves+report.ConflictCopies, "nothing transfers: %+v", report)
 

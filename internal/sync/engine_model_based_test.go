@@ -623,13 +623,11 @@ func (r *modelRun) startPass(pass, stormPasses int) bool {
 	return storm
 }
 
-// modelPassChanges is how much a pass changed. A baseline update can be half
-// of a change: the same rename on both sides is rekeyed in one pass and its
-// content reconciled in the next, so a pass that only updated the baseline
-// is not quiet. Held deletes count too: the next pass confirms them.
+// modelPassChanges is how much a pass changed. Held deletes count too: the
+// next pass confirms them.
 func modelPassChanges(report *Report) int {
 	return report.Uploads + report.Downloads + report.LocalDeletes + report.RemoteDeletes +
-		report.FolderCreates + report.Moves + report.BaselineUpdates + report.HeldLocalDeletes + report.HeldRemoteDeletes
+		report.FolderCreates + report.Moves + report.HeldLocalDeletes + report.HeldRemoteDeletes
 }
 
 func (r *modelRun) tracePass(label string, pass int, report *Report) {

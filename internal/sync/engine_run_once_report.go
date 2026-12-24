@@ -166,8 +166,6 @@ func (r *Report) withPass(pass *Report) *Report {
 	r.LocalDeletes += pass.LocalDeletes
 	r.RemoteDeletes += pass.RemoteDeletes
 	r.ConflictCopies += pass.ConflictCopies
-	r.BaselineUpdates += pass.BaselineUpdates
-	r.Cleanups += pass.Cleanups
 	r.Succeeded += pass.Succeeded
 	r.Failed += pass.Failed
 	r.Superseded += pass.Superseded

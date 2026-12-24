@@ -490,7 +490,7 @@ func (e *Executor) validateRemoteDeleteLocalAbsence(action *syncdomain.Action) e
 	// A type-change replacement deletes the old item while the new one, of
 	// the other kind, already sits at the path; that is not a reappearance.
 	isDir := info.IsDir()
-	if (syncdomain.DeletedItemType(action) == syncdomain.ItemTypeFolder) != isDir {
+	if (syncdomain.ResolveItemType(action.View) == syncdomain.ItemTypeFolder) != isDir {
 		return nil
 	}
 	// On a case-insensitive volume, Lstat also finds a differently-cased
@@ -582,7 +582,7 @@ const RemoteFolderDeleteListLimit = 10000
 // observes it, plans from the truth. The If-Match on the folder eTag read
 // before this listing still turns a child added after it into a 412.
 func (e *Executor) validateRemoteFolderDeleteChildren(ctx context.Context, driveID driveid.ID, action *syncdomain.Action) error {
-	if action.ItemID == "" || syncdomain.DeletedItemType(action) != syncdomain.ItemTypeFolder {
+	if action.ItemID == "" || syncdomain.ResolveItemType(action.View) != syncdomain.ItemTypeFolder {
 		return nil
 	}
 

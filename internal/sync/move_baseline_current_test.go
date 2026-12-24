@@ -13,11 +13,9 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 )
 
-// An applied move, in either direction and of either kind, publishes the
-// destination's baseline row once: the pass that applies it ends with nothing
-// left to publish. A remote file move applied locally used to keep the source
-// baseline's inode change time, which rename(2) updates on Linux, so every
-// such move was followed by a second, metadata-only baseline update.
+// An applied move, in either direction and of either kind, records the item
+// as the next look sees it: a rename(2) on Linux changes the inode's change
+// time, and the step that made it records the new one.
 //
 // Validates: R-2.17.3
 func TestRunOnce_AppliedMoveLeavesTheBaselineCurrent(t *testing.T) {
@@ -75,11 +73,10 @@ func TestRunOnce_AppliedMoveLeavesTheBaselineCurrent(t *testing.T) {
 			report := runScenarioPass(t, eng)
 			require.FileExists(t, filepath.Join(syncRoot, tt.want))
 			assert.Equal(t, 1, report.Moves)
-			assert.Zero(t, report.BaselineUpdates, "the move publishes the destination row itself: %+v", report)
 
 			next, err := eng.RunOnce(t.Context(), syncdomain.SyncBidirectional, RunOptions{DryRun: true})
 			require.NoError(t, err)
-			assert.Zero(t, next.BaselineUpdates+next.Uploads+next.Downloads+next.Moves+next.FolderCreates+
+			assert.Zero(t, next.Uploads+next.Downloads+next.Moves+next.FolderCreates+
 				next.LocalDeletes+next.RemoteDeletes, "nothing is left to publish: %+v", next)
 		})
 	}

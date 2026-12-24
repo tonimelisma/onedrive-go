@@ -40,7 +40,7 @@ func CompletionFromTrackedAction(
 		OldPath:              ta.Action.OldPath,
 		DriveID:              driveID,
 		ActionType:           ta.Action.Type,
-		ItemType:             syncdomain.DeletedItemType(&ta.Action),
+		ItemType:             syncdomain.ResolveItemType(ta.Action.View),
 		Err:                  actionErr,
 		IsTrial:              ta.IsTrial,
 		TrialScopeKey:        ta.TrialScopeKey,
@@ -83,8 +83,7 @@ func outcomeDisplaySize(outcome *syncdomain.ActionOutcome) (int64, bool) {
 	case syncdomain.ActionUpload:
 		return outcome.LocalSize, outcome.LocalSizeKnown
 	case syncdomain.ActionLocalDelete, syncdomain.ActionRemoteDelete, syncdomain.ActionLocalMove,
-		syncdomain.ActionRemoteMove, syncdomain.ActionFolderCreate, syncdomain.ActionConflictCopy,
-		syncdomain.ActionBaselineUpdate, syncdomain.ActionCleanup:
+		syncdomain.ActionRemoteMove, syncdomain.ActionFolderCreate, syncdomain.ActionConflictCopy:
 		return 0, false
 	default:
 		panic(syncdomain.OutsideTheEnum(outcome.Action))
