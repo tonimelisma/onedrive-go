@@ -1014,7 +1014,7 @@ func (o *LocalObserver) AddWatchesRecursive(ctx context.Context, watcher FsWatch
 	counts := &watchSetupCounts{}
 	session := newWatchAddSession()
 	start := o.clock.Now()
-	err := o.addObservedDirWatches(ctx, watcher, syncRoot, ".", counts, make(map[string]struct{}), session)
+	err := o.addObservedDirWatches(ctx, watcher, syncRoot, ".", counts, nil, session)
 	if isFatalWatchSetupError(ctx, err) {
 		o.rollbackAddedWatches(watcher, session)
 	}
