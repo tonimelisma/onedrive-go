@@ -97,13 +97,20 @@ func writeKilledUploadStore(t *testing.T, statePath string) {
 	livePath := filepath.Join(t.TempDir(), "state.db")
 	store, err := syncstore.NewSyncStore(t.Context(), livePath, slog.New(slog.DiscardHandler))
 	require.NoError(t, err)
-	require.NoError(t, store.RecordPendingCreate(t.Context(), &syncdomain.PendingCreate{
-		Path: "new.txt", ItemID: "left-empty", ParentID: "root",
-	}))
+	left := &syncdomain.PendingCreate{Path: "new.txt", ItemID: "left-empty", ParentID: "root"}
+	if store.ByItem() {
+		require.NoError(t, store.SeedCreateForTest(t.Context(), left))
+	} else {
+		require.NoError(t, store.RecordPendingCreate(t.Context(), left))
+	}
 	db, err := sql.Open(syncstore.SqliteDriverName, syncstore.SqliteFileURI(livePath, nil))
 	require.NoError(t, err)
 	_, err = db.ExecContext(t.Context(), `INSERT INTO local_state (path, item_type, size) VALUES ('new.txt', 'file', 5)`)
 	require.NoError(t, err)
+	if store.ByItem() {
+		_, err = db.ExecContext(t.Context(), `UPDATE items SET l_size = 5`)
+		require.NoError(t, err)
+	}
 
 	require.NoError(t, os.MkdirAll(filepath.Dir(statePath), 0o700))
 	copied := config.StateDBFamily(statePath)
