@@ -113,6 +113,40 @@ func TestRecognize_ElsewhereWhoWasThereComesFirst(t *testing.T) {
 	require.True(t, there.Lives)
 }
 
+// Validates: R-2.2.7
+//
+// OneDrive leaves the hash out of some reports and gives it later. That alone
+// is no edit; another size is.
+func TestDecide_AHashOneSideLacksIsNoEdit(t *testing.T) {
+	t.Parallel()
+
+	for _, c := range []struct {
+		name          string
+		before, after string
+		grown         int64
+		edited        bool
+	}{
+		{name: "the hash is missing now", before: "h"},
+		{name: "the hash is new", after: "h"},
+		{name: "the hash is missing now and the size is another", before: "h", grown: 1, edited: true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+
+			known, look := benchDrive(benchFilesPerFolder * 2)
+			const file = 2
+			facts := &known.Items[file].Sides[OneDrive].Facts
+			facts.Hash = c.before
+			look[OneDrive].Entries[file].Facts = *facts
+			look[OneDrive].Entries[file].Facts.Hash = c.after
+			look[OneDrive].Entries[file].Facts.Size += c.grown
+			d, err := decideOn(t, known, look, &Policy{Now: modelNow()})
+			require.NoError(t, err)
+			require.Equal(t, c.edited, len(OpenWork(d, syncdomain.SyncBidirectional).Ready()) > 0)
+		})
+	}
+}
+
 // Validates: R-2.2.6
 //
 // OneDrive can hold other content than the file it was made from
