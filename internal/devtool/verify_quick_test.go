@@ -149,6 +149,42 @@ func TestRunVerifyLintRunsOnlyLint(t *testing.T) {
 	assert.Equal(t, hostLintCommandArgs(), runner.runCommands[2].args)
 }
 
+// Validates: R-6.10.45
+//
+// The dead code check asks for every system itself, so it runs once, whether
+// one job lints for all of them or each has a job, and beside lint in every
+// profile that lints.
+func TestRunVerifyLintRunsTheDeadCodeCheckInOnePass(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		profile VerifyProfile
+		pass    string
+		want    int
+	}{
+		{profile: VerifyLint, want: 1},
+		{profile: VerifyLint, pass: "linux", want: 1},
+		{profile: VerifyLint, pass: "darwin-race", want: 0},
+		{profile: VerifyLint, pass: "freebsd", want: 0},
+		{profile: VerifyPR, want: 1},
+		{profile: VerifyPublic, want: 1},
+		{profile: VerifyQuick, want: 0},
+	} {
+		runner := &fakeRunner{}
+		repoRoot := t.TempDir()
+		writeCoverageRequirement(t, repoRoot, "76")
+		// The profile's other steps may fail on the empty tree.
+		runErr := RunVerify(context.Background(), runner, &VerifyOptions{
+			RepoRoot: repoRoot,
+			Profile:  tc.profile,
+			LintPass: tc.pass,
+			Stdout:   &bytes.Buffer{},
+			Stderr:   &bytes.Buffer{},
+		})
+		assert.Equal(t, tc.want, runner.deadCodeRuns, "%s %s (%v)", tc.profile, tc.pass, runErr)
+	}
+}
+
 // lintPassSequence is what the lint step runs, one golangci-lint per pass,
 // as recordedCommandSequence reports it.
 func lintPassSequence() []string {
