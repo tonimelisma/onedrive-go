@@ -4,7 +4,6 @@ import (
 	"errors"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -17,7 +16,6 @@ const (
 	liveProviderSkipDriveListSharedOmitted  liveProviderSkipReason = "drive_list_shared_selector_omitted"
 	liveProviderSkipSharedFolderNameOmitted liveProviderSkipReason = "shared_folder_name_omitted"
 	liveProviderSkipSharedDiscoveryGateway  liveProviderSkipReason = "shared_discovery_gateway"
-	liveProviderSkipShortcutRootOmitted     liveProviderSkipReason = "shortcut_root_placeholder_omitted"
 )
 
 type liveProviderSkipDecision struct {
@@ -178,83 +176,4 @@ func classifySharedFolderNameProviderSkip(
 		return liveProviderSkipDecision{Reason: liveProviderSkipNone}
 	}
 	return liveProviderSkipDecision{Skippable: true, Reason: liveProviderSkipSharedFolderNameOmitted}
-}
-
-// shortcutFixtureProviderOmissionProofDelay is the shorter window after which a
-// decoded parent-root listing plus independently reachable shared target is
-// enough evidence to classify a missing shortcut placeholder as provider
-// omission instead of spending the full fixture propagation budget.
-const shortcutFixtureProviderOmissionProofDelay = 30 * time.Second
-
-func shortcutRootPlaceholderProviderProofElapsed(startedAt, now time.Time) bool {
-	return !now.Before(startedAt.Add(shortcutFixtureProviderOmissionProofDelay))
-}
-
-type shortcutRootPlaceholderPollState struct {
-	RootListingDecoded bool
-	RootNames          []string
-	LastStdout         string
-	LastErr            error
-}
-
-func canSkipMissingShortcutRootPlaceholder(
-	state shortcutRootPlaceholderPollState,
-	fixture *resolvedShortcutFixture,
-) bool {
-	return classifyShortcutRootPlaceholderProviderSkip(state, fixture).Skippable
-}
-
-func classifyShortcutRootPlaceholderProviderSkip(
-	state shortcutRootPlaceholderPollState,
-	fixture *resolvedShortcutFixture,
-) liveProviderSkipDecision {
-	if !state.RootListingDecoded || state.LastErr != nil || fixture.SharedItem.Selector == "" {
-		return liveProviderSkipDecision{Reason: liveProviderSkipNone}
-	}
-	return liveProviderSkipDecision{Skippable: true, Reason: liveProviderSkipShortcutRootOmitted}
-}
-
-func TestCanSkipMissingShortcutRootPlaceholderRequiresDecodedListingAndSharedTarget(t *testing.T) {
-	t.Parallel()
-
-	fixture := &resolvedShortcutFixture{
-		SharedItem: sharedItemE2E{
-			Selector: "shared:user-example-com:drive:item",
-		},
-	}
-
-	assert.True(t, canSkipMissingShortcutRootPlaceholder(
-		shortcutRootPlaceholderPollState{RootListingDecoded: true},
-		fixture,
-	))
-	assert.False(t, canSkipMissingShortcutRootPlaceholder(
-		shortcutRootPlaceholderPollState{
-			RootListingDecoded: true,
-			LastErr:            errors.New("graph unavailable"),
-		},
-		fixture,
-	))
-	assert.False(t, canSkipMissingShortcutRootPlaceholder(
-		shortcutRootPlaceholderPollState{RootListingDecoded: false},
-		fixture,
-	))
-	assert.False(t, canSkipMissingShortcutRootPlaceholder(
-		shortcutRootPlaceholderPollState{RootListingDecoded: true},
-		&resolvedShortcutFixture{},
-	))
-}
-
-func TestShortcutRootPlaceholderProviderProofElapsed(t *testing.T) {
-	t.Parallel()
-
-	startedAt := time.Date(2026, 5, 3, 12, 0, 0, 0, time.UTC)
-
-	assert.False(t, shortcutRootPlaceholderProviderProofElapsed(
-		startedAt,
-		startedAt.Add(shortcutFixtureProviderOmissionProofDelay-time.Nanosecond),
-	))
-	assert.True(t, shortcutRootPlaceholderProviderProofElapsed(
-		startedAt,
-		startedAt.Add(shortcutFixtureProviderOmissionProofDelay),
-	))
 }

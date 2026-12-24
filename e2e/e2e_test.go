@@ -293,16 +293,6 @@ func scrubRemoteDriveArtifacts(cfgPath string, driveID string) error {
 	return nil
 }
 
-func isE2EArtifactName(name string) bool {
-	for _, prefix := range [...]string{"e2e-", "onedrive-go-e2e"} {
-		if strings.HasPrefix(name, prefix) {
-			return true
-		}
-	}
-
-	return false
-}
-
 // findModuleRoot walks up from the current dir to find go.mod.
 func findModuleRoot() string {
 	// Fallback to ".." — e2e/ is one level below module root.
@@ -463,11 +453,10 @@ func waitForDaemonExit(t *testing.T, cmd *exec.Cmd) {
 // eventual consistency. 30 seconds covers observed propagation delays.
 const pollTimeout = 30 * time.Second
 
-// shortcutFixturePropagationTimeout covers manually-created Add-to-OneDrive
-// shortcut fixtures. Graph can lag longer than ordinary list/stat propagation
-// when surfacing either the shared target search result or the parent root
-// placeholder.
-const shortcutFixturePropagationTimeout = 2 * time.Minute
+// sharedTargetSearchTimeout covers a shortcut fixture's shared folder in
+// shared --json: Graph's search can lag longer than ordinary list/stat
+// propagation.
+const sharedTargetSearchTimeout = 2 * time.Minute
 
 // remoteWritePropagationTimeout covers slower live-account propagation after
 // successful writes. GitHub-hosted CI has observed newly created folders/files

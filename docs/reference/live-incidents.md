@@ -2059,59 +2059,63 @@ refresh behavior; 403 download responses are still permanent permission
 failures and are not retried through this path.
 Promoted docs: [graph-api-quirks.md#pre-authenticated-download-url-401](graph-api-quirks.md#pre-authenticated-download-url-401)
 
-## LI-20260425-01: Fast shortcut fixture preflight saw shared target before delayed root placeholder reappeared
+## LI-20260425-01: The writable shortcut was gone from the test drive, and its tests skipped for months
 
 First seen: 2026-04-25
-Last seen: 2026-04-30
-Area: fast E2E, shortcut fixture preflight
-Suite / test: local `go run ./cmd/devtool verify default`,
-`TestE2E_FixturePreflight_Fast`
-Classification: graph quirk
+Last seen: 2026-12-23
+Area: live E2E, shortcut fixtures
+Suite / test: `TestE2E_FixturePreflight_Fast`, `TestE2E_FixturePreflight_Full`,
+`TestE2E_ShortcutSmoke_DownloadOnlyProjectsChildMount` and seven
+`TestE2E_Shortcut_*` tests
+Classification: test harness
 Status: mitigated
 Recurring: yes
-Summary: The writable shortcut fixture has shown delayed visibility from both
-discovery directions. On April 25, the target was still discoverable through
-`shared --json` and downloadable by shared selector, but parent root
-`ls --json /` omitted the Add-to-OneDrive shortcut placeholder for the full
-poll budget. On April 28, `shared --json` returned an empty shared list for the
-full standard poll budget, while the same verifier-owned fast preflight passed
-on a narrow rerun. These failures indicate provider visibility lag rather than
-broken credentials when one discovery surface is temporarily empty.
+Summary: The tests of a writable shared folder used one shortcut a person had
+added to the test drive by hand, which two of them rename and move. It has been
+missing since April 30, 2026. That day's change made a missing shortcut a skip
+that called it a provider omission, so no run failed. What removed it is not
+known: the logs of that day are gone.
 Evidence:
-- The failed verifier run showed `shared --json` returning
-  the writable shortcut fixture's folder with actionable `remoteDriveID` and
-  `remoteItemID`.
-- The same run successfully downloaded the sentinel file through the shared
-  selector.
-- Repeated parent root listings for `drive-2`
-  omitted only the writable shortcut placeholder while other root items and
-  shortcut fixtures remained visible.
-- A narrow Graph attempt to recreate the missing `remoteItem` shortcut
-  placeholder returned `503 SERVICE UNAVAILABLE`. Several minutes later, the
-  placeholder materialized in the root with a new item ID and modified time, so
-  this response must be treated as indeterminate rather than proof that no
-  mutation happened.
-- On April 28, `shared --json` returned `last_items=0` for the writable
-  shortcut fixture during the standard 30-second budget, then the targeted fast
-  fixture preflight passed under the same verifier-owned environment.
-- On April 30, local `full-serial-watch-shared` verification and the focused
-  rerun of `TestE2E_Shortcut_RestartIdempotentKeepsChildMountVisible` failed
-  before sync startup with the same parent-root omission. The shared target was
-  still discoverable, direct sentinel download by shared selector succeeded,
-  and repeated parent root listings returned the other eight root items without
-  the writable shortcut fixture's folder for the full two-minute shortcut fixture budget.
-Current handling: Shortcut fixture shared-discovery and root-placeholder checks
-poll for the longer shortcut fixture propagation budget unless a decoded
-parent-root listing plus direct sentinel download proves the provider omission
-after the shorter proof window. If the parent-root placeholder is still omitted
-after the target itself was reachable, shortcut E2Es skip with the last
-shared/root visibility evidence instead of failing a product assertion that
-cannot start. The skip message carries
-`provider_skip=shortcut_root_placeholder_omitted` so summaries distinguish this
-provider surface from ordinary skipped tests. If the omission persists outside
-CI, recreating the Add-to-OneDrive shortcut from the OneDrive web UI remains
-the supported fallback.
-Promoted docs: [graph-api-quirks.md#addtoonedrive-shortcut-visibility-header](graph-api-quirks.md#addtoonedrive-shortcut-visibility-header)
+- On April 25 and 28 the shortcut or its shared folder was missing from one
+  listing for minutes and then came back. After the April 25 loss, a request to
+  make the shortcut (`remoteItem` in a create) answered
+  `503 SERVICE UNAVAILABLE`, and several minutes later the shortcut stood in the
+  root with a new item ID.
+- On April 30 at 10:42 UTC the scheduled run `25161027100` still had it: a
+  missing shortcut failed the fixture preflight then, and the run went past the
+  preflight to `TestE2E_Status_JSONShape`. The change that introduced the skip
+  (#685) was opened at 19:18 UTC the same day, after a local
+  `full-serial-watch-shared` run and a rerun of
+  `TestE2E_Shortcut_RestartIdempotentKeepsChildMountVisible` had found the
+  shortcut missing and the root's other eight items there.
+- Pull requests of April 30, May 1 and May 5 (#686, #688, #689, #699) record
+  the skip. GitHub has deleted the job logs of before October 2026. In the
+  nightly logs read since, from October 4 to December 23, every run that reached
+  a test of the writable shortcut skipped it, and none passed one. The nights
+  with fewer skip lines or none (November 9, 11 and 12) had stopped before those
+  tests.
+- It is not a listing that lags: for months the drive's root has shown the same
+  eight other items, the same request shows the read-only shortcut in the other
+  drive's root, and the shared folder itself is read without error.
+- Only two tests changed the shortcut itself. The one that moved it could
+  delete it in three ways: its cleanup removed the folder it had moved the
+  shortcut into even when moving it back had failed; it did not move it back at
+  all when the move had been made but its answer was an error; and the folder
+  was named `e2e-...`, which the next run's preflight scrub deletes with all it
+  holds. The code allows each; no log that still exists shows one, and no scrub
+  since October 4 deleted such a folder.
+Resolution / mitigation: No test depends on a shortcut made by hand. Each test
+of the writable shared folder makes its own shortcut under a new name and
+removes it by its own item ID, confirming that it is gone
+(`e2e/shortcut_maker_helpers_test.go`). The read-only shortcut, which no test
+changes, is made when it is missing. A 5xx to the create is followed by three
+minutes of looking for the shortcut before it is sent once more. A shortcut
+that cannot be had fails the test with what OneDrive answered; the skip is
+gone.
+Unproven until the first live run: that OneDrive makes a shortcut on a personal
+account at this request, under the name asked for, and how long it takes to
+show.
+Promoted docs: [graph-api-quirks.md#making-a-shortcut](graph-api-quirks.md#making-a-shortcut)
 
 ## LI-20260430-01: Output validation E2Es assumed selected parents had stable shortcut children
 
