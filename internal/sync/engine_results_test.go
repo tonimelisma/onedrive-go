@@ -102,6 +102,7 @@ func TestWatchRuntime_ArmRetryTimer_KicksImmediatelyWhenRetryIsDue(t *testing.T)
 	rt.sched.Hold(&syncdomain.TrackedAction{
 		Action: syncdomain.Action{
 			Path: "due.txt",
+			Item: 1,
 			Type: syncdomain.ActionUpload,
 		},
 		ID: 1,
@@ -131,6 +132,7 @@ func TestWatchRuntime_ArmRetryTimer_FiresAfterDelay(t *testing.T) {
 	rt.sched.Hold(&syncdomain.TrackedAction{
 		Action: syncdomain.Action{
 			Path: "later.txt",
+			Item: 1,
 			Type: syncdomain.ActionUpload,
 		},
 		ID: 1,

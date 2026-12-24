@@ -132,10 +132,10 @@ func TestWatchRuntime_TimerCallbacksTouchOnlyChannels(t *testing.T) {
 	due := clock.Now().Add(time.Minute)
 
 	rt.sched.PutScope(&syncdomain.ActiveScope{Key: syncdomain.SKService(), TrialInterval: time.Minute, NextTrialAt: due})
-	rt.sched.Hold(&syncdomain.TrackedAction{Action: syncdomain.Action{Type: syncdomain.ActionUpload, Path: "scoped.txt"}},
+	rt.sched.Hold(&syncdomain.TrackedAction{Action: syncdomain.Action{Type: syncdomain.ActionUpload, Path: "scoped.txt", Item: 1}},
 		syncsched.HeldScope, syncdomain.SKService(), time.Time{})
 	rt.armTrialTimer()
-	rt.sched.Hold(&syncdomain.TrackedAction{Action: syncdomain.Action{Type: syncdomain.ActionUpload, Path: "held.txt"}},
+	rt.sched.Hold(&syncdomain.TrackedAction{Action: syncdomain.Action{Type: syncdomain.ActionUpload, Path: "held.txt", Item: 2}},
 		syncsched.HeldRetry, syncdomain.ScopeKey{}, due)
 	rt.armRetryTimer()
 	rt.armAdmitTimer(due)

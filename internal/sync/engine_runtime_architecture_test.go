@@ -71,6 +71,7 @@ func TestRuntimeArchitecture_ShutdownDrainSealsAdmissionOnCompletionError(t *tes
 	rt.sched.Track(&syncdomain.Action{
 		Type:    syncdomain.ActionUpload,
 		Path:    "drain.txt",
+		Item:    1,
 		DriveID: eng.driveID,
 	}, 1)
 
@@ -88,6 +89,7 @@ func TestRuntimeArchitecture_ShutdownDrainSealsAdmissionOnCompletionError(t *tes
 	done, err := rt.handleDrainingCompletion(ctx, p, syncexec.CompletionForTest(&syncdomain.ActionCompletion{
 		ActionID:   1,
 		Path:       "drain.txt",
+		Item:       1,
 		ActionType: syncdomain.ActionUpload,
 		Err:        assert.AnError,
 		ErrMsg:     "retry later",
