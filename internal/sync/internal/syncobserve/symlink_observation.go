@@ -55,52 +55,6 @@ func joinObservedPath(parent, name string) string {
 	return parent + "/" + name
 }
 
-func cloneObservedDirStack(stack map[string]struct{}) map[string]struct{} {
-	cloned := make(map[string]struct{}, len(stack)+1)
-	for path := range stack {
-		cloned[path] = struct{}{}
-	}
-
-	return cloned
-}
-
-// resolvedScanRoot is the sync folder's path with its links resolved, or the
-// path as it is when they cannot be.
-func resolvedScanRoot(syncRoot string, logger *slog.Logger) string {
-	resolved, err := resolvedObservedDirPath(syncRoot)
-	if err != nil {
-		logger.Debug("could not resolve sync root while building symlink guard",
-			slog.String("sync_root", syncRoot),
-			slog.Any("error", err))
-
-		return filepath.Clean(syncRoot)
-	}
-
-	return resolved
-}
-
-// dirStackAbove holds the folders the entry at relPath is in, from the sync
-// folder down. A link met there that leads back to one of them is a cycle.
-// No link lies between the root and relPath: the walk of the sync folder
-// itself follows none.
-func dirStackAbove(resolvedRoot, relPath string) map[string]struct{} {
-	stack := map[string]struct{}{resolvedRoot: {}}
-	for parent := filepath.Dir(relPath); parent != "."; parent = filepath.Dir(parent) {
-		stack[filepath.Join(resolvedRoot, parent)] = struct{}{}
-	}
-
-	return stack
-}
-
-func resolvedObservedDirPath(fsPath string) (string, error) {
-	resolved, err := localpath.EvalSymlinks(fsPath)
-	if err != nil {
-		return "", fmt.Errorf("resolve observed directory: %w", err)
-	}
-
-	return filepath.Clean(resolved), nil
-}
-
 const (
 	unreadableDirectoryDetail     = "directory not accessible (check filesystem permissions)"
 	unreadableSymlinkTargetDetail = "symlink target is missing or unreadable (is its disk mounted?)"
@@ -166,71 +120,37 @@ func (o *LocalObserver) hasExcludedSymlinkAncestor(path string) bool {
 	return false
 }
 
-func (o *LocalObserver) nextObservedDirStack(
-	dirStack map[string]struct{},
-	fsPath string,
-	dbRelPath string,
-	cycleLog string,
-) (map[string]struct{}, bool, error) {
-	resolvedDir, err := resolvedObservedDirPath(fsPath)
-	if err != nil {
-		return nil, false, err
-	}
-
-	if _, cycle := dirStack[resolvedDir]; cycle {
-		o.logSkip(cycleLog, dbRelPath, slog.String("target", resolvedDir))
-		return nil, true, nil
-	}
-
-	nextStack := cloneObservedDirStack(dirStack)
-	nextStack[resolvedDir] = struct{}{}
-
-	return nextStack, false, nil
-}
-
 func (o *LocalObserver) walkFollowedDirectory(
-	ctx context.Context, fsPath, dbRelPath string, scan *fullScan, dirStack map[string]struct{},
+	ctx context.Context, fsPath, dbRelPath string, scan *fullScan, above folderChain,
 ) error {
-	nextStack, skipChildren, err := o.nextObservedDirStack(
-		dirStack,
-		fsPath,
-		dbRelPath,
-		"skipping symlinked directory cycle",
-	)
+	chain, enter, err := o.enterFolder(above, fsPath, dbRelPath)
 	if err != nil {
-		o.logSkip("skipping symlinked directory with unresolved target", dbRelPath, slog.Any("error", err))
-		recordUnreadableObservedBoundary(&scan.skipped, dbRelPath, err, unreadableSymlinkTargetDetail)
+		o.recordUnresolvedLink(scan, dbRelPath, err)
+		return nil
+	}
+	if !enter {
 		return nil
 	}
 
-	if skipChildren {
-		return nil
-	}
-
-	return o.walkObservedEntries(ctx, fsPath, dbRelPath, scan, nextStack, "while following symlinked directory")
+	return o.walkObservedEntries(ctx, fsPath, dbRelPath, scan, chain, "while following symlinked directory")
 }
 
 func (o *LocalObserver) walkObservedDirectory(
-	ctx context.Context, fsPath, dbRelPath string, scan *fullScan, dirStack map[string]struct{},
+	ctx context.Context, fsPath, dbRelPath string, scan *fullScan, above folderChain,
 ) error {
-	nextStack, skipChildren, err := o.nextObservedDirStack(
-		dirStack,
-		fsPath,
-		dbRelPath,
-		"skipping observed directory cycle",
-	)
+	chain, enter, err := o.enterFolder(above, fsPath, dbRelPath)
 	if err != nil {
 		o.logSkip("resolve observed directory failed", dbRelPath, slog.Any("error", err))
 		recordUnreadableObservedBoundary(&scan.skipped, dbRelPath, err, unreadableDirectoryDetail)
 		return nil
 	}
-	if skipChildren {
+	if !enter {
 		// A link further up led out of the sync folder, and this is the way
 		// back into a folder the walk is already in.
 		return nil
 	}
 
-	return o.walkObservedEntries(ctx, fsPath, dbRelPath, scan, nextStack, "during observed walk")
+	return o.walkObservedEntries(ctx, fsPath, dbRelPath, scan, chain, "during observed walk")
 }
 
 func (o *LocalObserver) walkObservedEntries(
@@ -238,7 +158,7 @@ func (o *LocalObserver) walkObservedEntries(
 	fsPath string,
 	dbRelPath string,
 	scan *fullScan,
-	dirStack map[string]struct{},
+	chain folderChain,
 	stage string,
 ) error {
 	entries, err := localpath.ReadDir(fsPath)
@@ -253,7 +173,7 @@ func (o *LocalObserver) walkObservedEntries(
 			return fmt.Errorf("walk observed entries %s: %w", dbRelPath, ctx.Err())
 		}
 
-		if err := o.walkObservedEntry(ctx, fsPath, dbRelPath, entry, scan, dirStack, stage); err != nil {
+		if err := o.walkObservedEntry(ctx, fsPath, dbRelPath, entry, scan, chain, stage); err != nil {
 			return err
 		}
 	}
@@ -267,14 +187,19 @@ func (o *LocalObserver) walkObservedEntry(
 	parentRelPath string,
 	entry os.DirEntry,
 	scan *fullScan,
-	dirStack map[string]struct{},
+	chain folderChain,
 	stage string,
 ) error {
 	entryRelPath := joinObservedPath(parentRelPath, namekey.Stored(entry.Name()))
 	entryFsPath := filepath.Join(parentFsPath, entry.Name())
 
 	if entry.Type()&fs.ModeSymlink != 0 {
-		return o.processSymlinkPath(ctx, entryFsPath, entryRelPath, scan, dirStack)
+		descend, err := o.processSymlinkPath(entryFsPath, entryRelPath, scan)
+		if err != nil || !descend {
+			return err
+		}
+
+		return o.walkFollowedDirectory(ctx, entryFsPath, entryRelPath, scan, chain)
 	}
 
 	kind := dirEntryKind(entry)
@@ -297,7 +222,7 @@ func (o *LocalObserver) walkObservedEntry(
 	}
 
 	if descend {
-		return o.walkObservedDirectory(ctx, entryFsPath, entryRelPath, scan, dirStack)
+		return o.walkObservedDirectory(ctx, entryFsPath, entryRelPath, scan, chain)
 	}
 
 	return nil
@@ -335,7 +260,7 @@ func (o *LocalObserver) addObservedDirWatches(
 	fsPath string,
 	dbRelPath string,
 	counts *watchSetupCounts,
-	dirStack map[string]struct{},
+	above folderChain,
 	session *watchAddSession,
 ) error {
 	if ctx.Err() != nil {
@@ -364,28 +289,23 @@ func (o *LocalObserver) addObservedDirWatches(
 		}
 	}
 
-	if addErr := o.addObservedWatch(watcher, fsPath, info, counts, session); addErr != nil {
-		return addErr
-	}
-
-	nextStack, skipChildren, err := o.nextObservedDirStack(
-		dirStack,
-		fsPath,
-		dbRelPath,
-		"skipping symlinked directory cycle in watch setup",
-	)
+	chain, enter, err := o.enterFolder(above, fsPath, dbRelPath)
 	if err != nil {
 		o.logger.Debug("failed to resolve watched directory",
 			slog.String("path", fsPath),
 			slog.Any("error", err))
 		return nil
 	}
-
-	if skipChildren {
+	if !enter {
+		counts.excluded++
 		return nil
 	}
 
-	return o.addObservedDirChildrenWatches(ctx, watcher, fsPath, dbRelPath, counts, nextStack, session)
+	if addErr := o.addObservedWatch(watcher, fsPath, info, counts, session); addErr != nil {
+		return addErr
+	}
+
+	return o.addObservedDirChildrenWatches(ctx, watcher, fsPath, dbRelPath, counts, chain, session)
 }
 
 func (o *LocalObserver) addObservedWatch(
@@ -433,7 +353,7 @@ func (o *LocalObserver) addObservedDirChildrenWatches(
 	fsPath string,
 	dbRelPath string,
 	counts *watchSetupCounts,
-	dirStack map[string]struct{},
+	above folderChain,
 	session *watchAddSession,
 ) error {
 	entries, err := localpath.ReadDir(fsPath)
@@ -454,7 +374,7 @@ func (o *LocalObserver) addObservedDirChildrenWatches(
 			return fmt.Errorf("watch setup context: %w", ctx.Err())
 		}
 
-		if err := o.addObservedChildWatch(ctx, watcher, fsPath, dbRelPath, entry, counts, dirStack, session); err != nil {
+		if err := o.addObservedChildWatch(ctx, watcher, fsPath, dbRelPath, entry, counts, above, session); err != nil {
 			return err
 		}
 	}
@@ -493,7 +413,7 @@ func (o *LocalObserver) addObservedChildWatch(
 	parentRelPath string,
 	entry os.DirEntry,
 	counts *watchSetupCounts,
-	dirStack map[string]struct{},
+	above folderChain,
 	session *watchAddSession,
 ) error {
 	childFsPath := filepath.Join(parentFsPath, entry.Name())
@@ -508,16 +428,16 @@ func (o *LocalObserver) addObservedChildWatch(
 		return nil
 	}
 
-	return o.addObservedDirWatches(ctx, watcher, childFsPath, childRelPath, counts, dirStack, session)
+	return o.addObservedDirWatches(ctx, watcher, childFsPath, childRelPath, counts, above, session)
 }
 
+// processSymlinkPath records a link the drive follows as what it points to,
+// and reports whether the walk goes into it.
 func (o *LocalObserver) processSymlinkPath(
-	ctx context.Context,
 	fsPath string,
 	dbRelPath string,
 	scan *fullScan,
-	dirStack map[string]struct{},
-) error {
+) (descend bool, err error) {
 	info, isSymlink, err := statObservedPath(fsPath)
 	if err != nil {
 		o.logSkip("skipping symlink with unreadable target", dbRelPath, slog.Any("error", err))
@@ -526,7 +446,7 @@ func (o *LocalObserver) processSymlinkPath(
 		} else {
 			recordUnreadableObservedBoundary(&scan.skipped, dbRelPath, err, unreadableDirectoryDetail)
 		}
-		return nil
+		return false, nil
 	}
 
 	kind := observedKindFromInfo(info)
@@ -534,20 +454,15 @@ func (o *LocalObserver) processSymlinkPath(
 		o.setAsideFilteredEntry(scan, dbRelPath, &named, false,
 			func() (fs.FileInfo, error) { return info, nil })
 
-		return nil
+		return false, nil
 	}
 
-	descend, err := o.processObservedInfo(fsPath, dbRelPath, info, kind, scan)
-	if err != nil {
-		return err
-	}
-	if !descend {
-		return nil
-	}
+	return o.processObservedInfo(fsPath, dbRelPath, info, kind, scan)
+}
 
-	if err := o.walkFollowedDirectory(ctx, fsPath, dbRelPath, scan, dirStack); err != nil {
-		return fmt.Errorf("walk followed symlinked directory %s: %w", dbRelPath, err)
-	}
-
-	return nil
+// recordUnresolvedLink records a followed link to a folder whose place cannot
+// be resolved: whatever is synced below it is unavailable, not deleted.
+func (o *LocalObserver) recordUnresolvedLink(scan *fullScan, dbRelPath string, err error) {
+	o.logSkip("skipping symlinked directory with unresolved target", dbRelPath, slog.Any("error", err))
+	recordUnreadableObservedBoundary(&scan.skipped, dbRelPath, err, unreadableSymlinkTargetDetail)
 }
