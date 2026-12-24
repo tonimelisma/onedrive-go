@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"maps"
 	"os"
 	stdsync "sync"
 
@@ -85,27 +84,13 @@ func (b *StepBook) Drop(actionID int64) {
 }
 
 // stepFolders is all an operation of one step may look up by path: OneDrive's
-// IDs of the folders it names. Nothing is known by ID, so an item met inside
-// a folder that is about to be deleted there keeps the folder.
+// IDs of the folders it names.
 type stepFolders map[string]string
 
 func (f stepFolders) GetByPath(path string) (syncdomain.SyncedEntry, bool) {
 	id, found := f[path]
 
 	return syncdomain.SyncedEntry{Path: path, ItemID: id, ItemType: syncdomain.ItemTypeFolder}, found
-}
-
-func (f stepFolders) GetByID(string) (syncdomain.SyncedEntry, bool) {
-	return syncdomain.SyncedEntry{}, false
-}
-
-func (f stepFolders) Len() int { return len(f) }
-
-func (f stepFolders) ForEachPath(fn func(path string, entry syncdomain.SyncedEntry)) {
-	for path := range maps.Keys(f) {
-		entry, _ := f.GetByPath(path)
-		fn(path, entry)
-	}
 }
 
 // stepRun is one try of a step: the records the executor keeps of creates and

@@ -84,9 +84,6 @@ const (
 	// Every per-type decision treats it as IssueLocalMountBoundary; only what
 	// the user is told differs.
 	IssueLocalMountMissing IssueType = "local_mount_missing"
-	// IssueRemoteFolderUnverifiable marks a folder delete on OneDrive that
-	// sync will not run because the folder is too large to list first.
-	IssueRemoteFolderUnverifiable IssueType = "remote_folder_delete_unverifiable"
 	// IssueLocalInterruptedRemoval marks a file sync set aside while removing
 	// it and never moved out, because a run was interrupted. It is the
 	// user's content, so it is reported, never deleted.
@@ -152,7 +149,6 @@ func (t IssueType) IsMember() bool {
 		IssueLocalUnsyncableReplacement,
 		IssueLocalMountBoundary,
 		IssueLocalMountMissing,
-		IssueRemoteFolderUnverifiable,
 		IssueLocalInterruptedRemoval,
 		IssueRemovedFolderKept,
 		IssueLocalFileTooLarge,
@@ -220,7 +216,6 @@ func IssueTypeLeavesFileUnsynced(issueType IssueType) bool {
 		IssueLocalUnsyncableReplacement,
 		IssueLocalMountBoundary,
 		IssueLocalMountMissing,
-		IssueRemoteFolderUnverifiable,
 		IssueLocalFileTooLarge,
 		IssueLocalBusy,
 		IssueLocalCallAbandoned,
@@ -271,7 +266,6 @@ func IssueTypeIsRootReadFailure(issueType IssueType) bool {
 		IssueLocalUnsyncableReplacement,
 		IssueLocalMountBoundary,
 		IssueLocalMountMissing,
-		IssueRemoteFolderUnverifiable,
 		IssueLocalInterruptedRemoval,
 		IssueRemovedFolderKept,
 		IssueLocalFileTooLarge,

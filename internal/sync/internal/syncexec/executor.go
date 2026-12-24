@@ -33,7 +33,6 @@ type childReader interface {
 // resolve a parent's child and the conditional writes an action performs.
 type ItemClient interface {
 	GetItem(ctx context.Context, driveID driveid.ID, itemID string) (*graph.Item, error)
-	ListChildren(ctx context.Context, driveID driveid.ID, parentID string) ([]graph.Item, error)
 	childReader
 	CreateFolder(ctx context.Context, driveID driveid.ID, parentID, name string) (*graph.Item, error)
 	MoveItemIfMatch(
@@ -87,13 +86,18 @@ type ExecutorConfig struct {
 	parentChecks *remoteParentChecks
 }
 
+// folderLookup finds what is known of a synced folder by its path.
+type folderLookup interface {
+	GetByPath(path string) (syncdomain.SyncedEntry, bool)
+}
+
 // executor executes individual actions against the Graph API and local
 // filesystem, producing Outcomes. Created per-action via NewExecution.
 // Thread-safe: its own state is per-call, and the one mutable member of the
 // shared ExecutorConfig, parentChecks, guards itself.
 type Executor struct {
 	*ExecutorConfig
-	synced syncdomain.SyncedState
+	synced folderLookup
 	// remotePath is where OneDrive has what the action's Path names here,
 	// empty when both sides name it the same.
 	remotePath string
@@ -315,7 +319,7 @@ func (e *Executor) waitRemoteParentVisible(ctx context.Context, action *syncdoma
 
 // NewExecution creates an ephemeral Executor for a single action execution.
 // Synced state is used for parent ID resolution (thread-safe via locked accessors).
-func NewExecution(cfg *ExecutorConfig, bl syncdomain.SyncedState) *Executor {
+func NewExecution(cfg *ExecutorConfig, bl folderLookup) *Executor {
 	return &Executor{
 		ExecutorConfig: cfg,
 		synced:         bl,

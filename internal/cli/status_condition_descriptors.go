@@ -197,12 +197,6 @@ func statusConditionTexts() map[syncdomain.ConditionKey]statusConditionDescripto
 				"does not allow, an ignored location, a symbolic link or a special file). Its OneDrive copy is kept.",
 			Action: "Rename or move it back. If you meant to remove it, delete it on OneDrive.",
 		},
-		syncdomain.ConditionRemoteFolderUnverified: {
-			Title: "Folder too large to delete safely",
-			Reason: "You deleted this folder here, but on OneDrive it holds more items than sync checks before a " +
-				"recursive delete, so sync has not deleted it there.",
-			Action: "Delete the folder on the OneDrive website, or restore it here.",
-		},
 		syncdomain.ConditionLocalInterrupted: {
 			Title: "Interrupted removal",
 			Reason: "Sync set this file aside while removing it, and the run stopped before it finished. " +

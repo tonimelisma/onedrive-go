@@ -30,7 +30,6 @@ const (
 	ConditionLocalMountMissing      ConditionKey = "local_mount_missing"
 	ConditionLocalInterrupted       ConditionKey = "local_interrupted_removal"
 	ConditionRemovedFolderKept      ConditionKey = "removed_folder_kept"
-	ConditionRemoteFolderUnverified ConditionKey = "remote_folder_delete_unverifiable"
 	ConditionLocalFileTooLarge      ConditionKey = "local_file_too_large"
 	ConditionLocalBusy              ConditionKey = "local_busy"
 	ConditionLocalCallAbandoned     ConditionKey = "local_call_abandoned"
@@ -88,7 +87,6 @@ func ConditionClearsAutomatically(key ConditionKey) bool {
 		ConditionLocalMountMissing,
 		ConditionLocalInterrupted,
 		ConditionRemovedFolderKept,
-		ConditionRemoteFolderUnverified,
 		ConditionLocalFileTooLarge,
 		ConditionLocalBusy,
 		ConditionLocalCallAbandoned,
@@ -170,7 +168,6 @@ func conditionKeyRank(key ConditionKey) int {
 		ConditionLocalMountMissing,
 		ConditionLocalInterrupted,
 		ConditionRemovedFolderKept,
-		ConditionRemoteFolderUnverified,
 		ConditionLocalFileTooLarge,
 		ConditionLocalBusy,
 		ConditionLocalCallAbandoned,
@@ -255,8 +252,6 @@ func ConditionKeyForIssueType(issueType IssueType) (ConditionKey, bool) {
 		return ConditionLocalMountBoundary, true
 	case IssueLocalMountMissing:
 		return ConditionLocalMountMissing, true
-	case IssueRemoteFolderUnverifiable:
-		return ConditionRemoteFolderUnverified, true
 	case IssueLocalInterruptedRemoval:
 		return ConditionLocalInterrupted, true
 	case IssueRemovedFolderKept:

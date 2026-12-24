@@ -42,20 +42,14 @@ func retryDelayForDecision(decision *syncdomain.ResultDecision, jitter retry.Jit
 // retryDelayForCondition is the backoff curve for retry work of a condition,
 // decided for every IssueType by name (the exhaustive linter holds the switch
 // to that), so a new condition is put on a curve on purpose. A transient
-// failure follows the reconcile curve, which starts at one second. Two
-// conditions do not clear by themselves and wait from durableRecheckDelay,
-// doubling to an hour, whatever class records them:
-//   - a name collision clears when the user renames one of the two names or
-//     the other one goes away online. On the one-second curve it was "held"
-//     only while the next pass began within a second of the failure, so a
-//     slower pass (over a second under -race) or a watch replan retried the
-//     refused create again and again; a rename plans new work that this row
-//     does not hold;
-//   - a folder too large to verify before its recursive delete on OneDrive
-//     clears when the user deletes it online or it shrinks. Every retry
-//     relists up to RemoteFolderDeleteListLimit items before it fails again,
-//     so on the one-second curve a watch session relisted 10,000 items on
-//     every pass.
+// failure follows the reconcile curve, which starts at one second. One
+// condition does not clear by itself and waits from durableRecheckDelay,
+// doubling to an hour, whatever class records it: a name collision
+// clears when the user renames one of the two names or the other one goes
+// away online. On the one-second curve it was "held" only while the next pass
+// began within a second of the failure, so a slower pass (over a second under
+// -race) or a watch replan retried the refused create again and again; a
+// rename plans new work that this row does not hold.
 //
 // Every other member clears by itself (a timeout, a conflict, a busy file),
 // is held under its block scope until the scope's trial passes (throttling,
@@ -68,7 +62,7 @@ func retryDelayForDecision(decision *syncdomain.ResultDecision, jitter retry.Jit
 // prevent.
 func retryDelayForCondition(condition syncdomain.IssueType, jitter retry.JitterSource) func(int) time.Duration {
 	switch condition {
-	case syncdomain.IssueCaseCollision, syncdomain.IssueRemoteFolderUnverifiable:
+	case syncdomain.IssueCaseCollision:
 		return durableRecheckRetryDelay
 	case syncdomain.IssueInvalidFilename,
 		syncdomain.IssuePathTooLong,

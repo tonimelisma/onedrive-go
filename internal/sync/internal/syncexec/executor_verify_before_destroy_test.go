@@ -36,31 +36,46 @@ func TestExecuteRemoteDelete_FolderWithUnobservedChildIsStale(t *testing.T) {
 }
 
 // Validates: R-2.8.10
-func TestExecuteRemoteDelete_FolderWithOnlySyncedUnchangedChildrenRuns(t *testing.T) {
+//
+// OneDrive may answer with an empty page before the page that has the child.
+// The pages after the first child are not read, however large the folder is.
+func TestExecuteRemoteDelete_AFolderIsListedUpToItsFirstChild(t *testing.T) {
 	t.Parallel()
 
-	var deleted []string
-	items := syncfixture.FolderDeleteItems(t, map[string][]graph.Item{
-		"folder-x": {{ID: "known", Name: "a.txt", ParentID: "folder-x", QuickXorHash: "hash-a"}},
-	}, &deleted)
-	cfg, _ := newTestExecutorConfig(t, items, &syncfixture.ExecutorMockDownloader{}, &syncfixture.ExecutorMockUploader{})
-	bl := syncfixture.SyncedStateWith(&syncdomain.SyncedEntry{Path: "X/a.txt", ItemID: "known", ItemType: syncdomain.ItemTypeFile, RemoteHash: "hash-a"})
+	for _, tt := range []struct {
+		name    string
+		pages   [][]graph.Item
+		read    int
+		deleted []string
+	}{
+		{name: "empty", pages: [][]graph.Item{{}, {}}, read: 2, deleted: []string{"folder-x"}},
+		{name: "a child on the second page", pages: [][]graph.Item{{}, {{ID: "c", Name: "c.txt"}}, {{ID: "d", Name: "d.txt"}}}, read: 2},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 
-	outcome := NewExecution(cfg, bl).ExecuteRemoteDelete(t.Context(), syncfixture.RemoteFolderDeleteAction())
+			var deleted []string
+			read := 0
+			items := syncfixture.FolderDeleteItems(t, nil, &deleted)
+			items.ListChildrenPagesFn = func(_ context.Context, _ driveid.ID, _ string, visit graph.ChildrenPageFunc) error {
+				for _, page := range tt.pages {
+					read++
+					if !visit(page) {
+						break
+					}
+				}
 
-	syncfixture.RequireOutcomeSuccess(t, &outcome)
-	assert.Equal(t, []string{"folder-x"}, deleted)
+				return nil
+			}
+			cfg, _ := newTestExecutorConfig(t, items, &syncfixture.ExecutorMockDownloader{}, &syncfixture.ExecutorMockUploader{})
 
-	// The same child edited on OneDrive since it was synced is not ours to take.
-	deleted = nil
-	items = syncfixture.FolderDeleteItems(t, map[string][]graph.Item{
-		"folder-x": {{ID: "known", Name: "a.txt", ParentID: "folder-x", QuickXorHash: "hash-edited"}},
-	}, &deleted)
-	cfg, _ = newTestExecutorConfig(t, items, &syncfixture.ExecutorMockDownloader{}, &syncfixture.ExecutorMockUploader{})
-	outcome = NewExecution(cfg, bl).ExecuteRemoteDelete(t.Context(), syncfixture.RemoteFolderDeleteAction())
-	syncfixture.RequireOutcomeFailure(t, &outcome)
-	require.ErrorIs(t, outcome.Error, syncdomain.ErrActionPreconditionChanged)
-	assert.Empty(t, deleted)
+			outcome := NewExecution(cfg, syncfixture.EmptySyncedState()).ExecuteRemoteDelete(t.Context(), syncfixture.RemoteFolderDeleteAction())
+
+			assert.Equal(t, tt.deleted != nil, outcome.Success)
+			assert.Equal(t, tt.deleted, deleted)
+			assert.Equal(t, tt.read, read)
+		})
+	}
 }
 
 // Validates: R-2.8.10
@@ -143,35 +158,6 @@ func TestHandleDelete_PathThatStillExistsEmitsNoDelete(t *testing.T) {
 		filepath.Join(syncRoot, "file.txt"), "file.txt", "file.txt")
 
 	assert.Empty(t, drainLocalPatches(batches), "a delete event for a path that still exists must not become a delete")
-}
-
-// Validates: R-2.8.10
-func TestExecuteRemoteDelete_FolderChildChangedOnlyInETagOrSizeIsStale(t *testing.T) {
-	t.Parallel()
-
-	known := &syncdomain.SyncedEntry{
-		Path: "X/a.txt", ItemID: "known", ItemType: syncdomain.ItemTypeFile, RemoteHash: "hash-a",
-		ETag: "etag-synced", RemoteSize: 10, RemoteSizeKnown: true,
-	}
-	cases := map[string]graph.Item{
-		"eTag changed": {ID: "known", Name: "a.txt", ParentID: "folder-x", QuickXorHash: "hash-a", ETag: "etag-new", Size: 10},
-		"size changed": {ID: "known", Name: "a.txt", ParentID: "folder-x", ETag: "etag-synced", Size: 11},
-	}
-	for name, child := range cases {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-
-			var deleted []string
-			items := syncfixture.FolderDeleteItems(t, map[string][]graph.Item{"folder-x": {child}}, &deleted)
-			cfg, _ := newTestExecutorConfig(t, items, &syncfixture.ExecutorMockDownloader{}, &syncfixture.ExecutorMockUploader{})
-
-			outcome := NewExecution(cfg, syncfixture.SyncedStateWith(known)).ExecuteRemoteDelete(t.Context(), syncfixture.RemoteFolderDeleteAction())
-
-			syncfixture.RequireOutcomeFailure(t, &outcome)
-			require.ErrorIs(t, outcome.Error, syncdomain.ErrActionPreconditionChanged)
-			assert.Empty(t, deleted)
-		})
-	}
 }
 
 // Below a regular file nothing can exist, and an entry of the other kind at

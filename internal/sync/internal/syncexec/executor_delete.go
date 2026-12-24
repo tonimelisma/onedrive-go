@@ -315,7 +315,7 @@ func (e *Executor) ExecuteRemoteDelete(ctx context.Context, action *syncdomain.A
 			syncdomain.PermissionCapabilityRemoteRead,
 		)
 	}
-	if childErr := e.validateRemoteFolderDeleteChildren(ctx, driveID, action); childErr != nil {
+	if childErr := e.validateRemoteFolderIsEmpty(ctx, driveID, action); childErr != nil {
 		return e.failedOutcomeWithFailure(action, syncdomain.ActionRemoteDelete, childErr, action.Path, syncdomain.PermissionCapabilityRemoteRead)
 	}
 
@@ -551,115 +551,35 @@ func (e *Executor) exactLocalPathExists(relPath string) bool {
 	return true
 }
 
-// RemoteFolderDeleteListLimit bounds the live listing a folder delete makes
-// before it may run. Descendants the plan deleted are already gone by then
-// (child deletes run first), so the listing is normally one empty page.
-const RemoteFolderDeleteListLimit = 10000
-
-// validateRemoteFolderDeleteChildren refuses a recursive folder delete that
-// would take content the decision never saw. A DELETE of a folder
-// removes everything beneath it, and the folder precondition deliberately
-// skips the folder's eTag (it churns with every descendant change). A child
-// created on OneDrive after observation, or hidden by delta lag, was deleted
-// with no notice. Every live descendant must be a synced item whose content
-// is unchanged and whose synced place is below the folder (one moved in since is
-// kept with it, not deleted along); anything else supersedes the delete so the next pass, which
-// observes it, plans from the truth. The If-Match on the folder eTag read
-// before this listing still turns a child added after it into a 412.
-func (e *Executor) validateRemoteFolderDeleteChildren(ctx context.Context, driveID driveid.ID, action *syncdomain.Action) error {
+// validateRemoteFolderIsEmpty refuses to delete a folder on OneDrive that
+// holds anything. A DELETE of a folder takes everything beneath it, and the
+// decision deletes a folder only after everything it knows in it is gone or
+// moved, so a live child is one that no look has seen there: made, or moved in,
+// since. The delete is superseded and the next look, which sees the child,
+// decides again. The folder precondition skips the folder's eTag, which churns
+// with every descendant change, but the If-Match on the eTag read before this
+// listing turns a child added after it into a 412.
+func (e *Executor) validateRemoteFolderIsEmpty(ctx context.Context, driveID driveid.ID, action *syncdomain.Action) error {
 	if action.ItemID == "" || action.ItemType() != syncdomain.ItemTypeFolder {
 		return nil
 	}
 
-	folderPath := action.Path
-	if e.synced != nil {
-		if folder, synced := e.synced.GetByID(action.ItemID); synced {
-			folderPath = folder.Path
+	held := ""
+	err := e.items.ListChildrenPages(ctx, driveID, action.ItemID, func(children []graph.Item) bool {
+		if len(children) > 0 {
+			held = children[0].Name
 		}
-	}
-	pending := []string{action.ItemID}
-	seen := 0
-	for len(pending) > 0 {
-		folderID := pending[len(pending)-1]
-		pending = pending[:len(pending)-1]
 
-		children, err := e.items.ListChildren(ctx, driveID, folderID)
-		if err != nil {
-			if errors.Is(err, graph.ErrNotFound) {
-				return stalePreconditionError("remote delete folder %s disappeared while listing", action.Path)
-			}
-			return fmt.Errorf("listing %s before deleting it on OneDrive: %w", action.Path, err)
-		}
-		seen += len(children)
-		if seen > RemoteFolderDeleteListLimit {
-			// Not stale: replanning would list the same folder again on
-			// every pass. A durable issue asks the user instead.
-			return fmt.Errorf("%w: %s holds more than %d items", ErrRemoteFolderTooLargeToVerify,
-				action.Path, RemoteFolderDeleteListLimit)
-		}
-		for i := range children {
-			child := &children[i]
-			if err := e.validateLiveFolderDeleteChild(action, folderPath, child); err != nil {
-				return err
-			}
-			if child.IsFolder {
-				pending = append(pending, child.ID)
-			}
-		}
-	}
-	e.logger.Debug("remote delete: folder holds only synced, unchanged items",
-		slog.String("path", action.Path),
-		slog.String("item_id", action.ItemID),
-		slog.Int("descendants", seen),
-	)
-
-	return nil
-}
-
-// validateLiveFolderDeleteChild refuses a live descendant the delete was not
-// planned for; folderPath is the synced path of the deleted folder.
-func (e *Executor) validateLiveFolderDeleteChild(action *syncdomain.Action, folderPath string, child *graph.Item) error {
-	var (
-		known  syncdomain.SyncedEntry
-		synced bool
-	)
-	if e.synced != nil {
-		known, synced = e.synced.GetByID(child.ID)
-	}
-	if !synced {
-		return stalePreconditionError("remote delete folder %s holds %q, which sync has not seen", action.Path, child.Name)
-	}
-	if !syncdomain.IsAncestorPath(folderPath, known.Path) {
-		return stalePreconditionError("remote delete folder %s holds %s, moved there on OneDrive since it was synced", action.Path, known.Path)
-	}
-	if child.IsFolder || known.ItemType != syncdomain.ItemTypeFile {
-		// Folder eTags churn with every descendant change; the descendants
-		// themselves are checked as the walk reaches them.
-		return nil
-	}
-	if liveFileChangedSinceSync(child, &known) {
-		return stalePreconditionError("remote delete folder %s holds %s, changed on OneDrive since it was synced", action.Path, known.Path)
+		return len(children) == 0 // the first child is enough
+	})
+	switch {
+	case errors.Is(err, graph.ErrNotFound):
+		return stalePreconditionError("remote delete folder %s disappeared while listing", action.Path)
+	case err != nil:
+		return fmt.Errorf("listing %s before deleting it on OneDrive: %w", action.Path, err)
+	case held != "":
+		return stalePreconditionError("remote delete folder %s holds %q, which sync has not seen there", action.Path, held)
 	}
 
 	return nil
 }
-
-// liveFileChangedSinceSync compares a live file with its synced record by
-// content hash, eTag and size. The synced state keeps no cTag, so a content change
-// that kept the eTag and hash (none is known) is the remaining blind spot.
-func liveFileChangedSinceSync(live *graph.Item, known *syncdomain.SyncedEntry) bool {
-	if liveHash := live.QuickXorHash; liveHash != "" && known.RemoteHash != "" && liveHash != known.RemoteHash {
-		return true
-	}
-	if live.ETag != "" && known.ETag != "" && live.ETag != known.ETag {
-		return true
-	}
-
-	return known.RemoteSizeKnown && live.Size >= 0 && live.Size != known.RemoteSize
-}
-
-// ErrRemoteFolderTooLargeToVerify reports a folder delete whose live content
-// is too large to list before deleting it recursively. It becomes a durable
-// issue rather than a stale precondition that would replan and relist the
-// folder on every pass.
-var ErrRemoteFolderTooLargeToVerify = errors.New("folder is too large to verify before deleting it on OneDrive")

@@ -165,8 +165,6 @@ func conditionLabelText(key syncdomain.ConditionKey) (label string, ok bool) {
 		return "left set aside by an interrupted removal", true
 	case syncdomain.ConditionRemovedFolderKept:
 		return "kept in the local folder of a removed shared folder", true
-	case syncdomain.ConditionRemoteFolderUnverified:
-		return "too large to verify before deleting on OneDrive", true
 	case syncdomain.ConditionLocalFileTooLarge:
 		return "too large for the local filesystem", true
 	case syncdomain.ConditionLocalBusy:

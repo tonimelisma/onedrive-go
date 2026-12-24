@@ -130,7 +130,6 @@ func truthVerdictForIssueType(issueType IssueType) observationIssueTruthVerdict 
 		IssueLocalNameTooLong,
 		IssueLocalReadOnly,
 		IssueDeletesHeld,
-		IssueRemoteFolderUnverifiable,
 		IssueLocalFileTooLarge,
 		IssueLocalBusy,
 		IssueLocalCallAbandoned,

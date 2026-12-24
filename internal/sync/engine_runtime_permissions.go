@@ -235,7 +235,6 @@ func scopeKeyForPermissionEvidence(evidence permissionEvidence) syncdomain.Scope
 		syncdomain.IssueLocalUnsyncableReplacement,
 		syncdomain.IssueLocalMountBoundary,
 		syncdomain.IssueLocalMountMissing,
-		syncdomain.IssueRemoteFolderUnverifiable,
 		syncdomain.IssueLocalInterruptedRemoval,
 		syncdomain.IssueRemovedFolderKept,
 		syncdomain.IssueLocalFileTooLarge,

@@ -367,8 +367,6 @@ func issueTypeForSentinelResult(err error) (syncdomain.IssueType, bool) {
 	switch {
 	case errors.Is(err, syncexec.ErrDatabaseInUse):
 		return syncdomain.IssueLocalDatabaseOpen, true
-	case errors.Is(err, syncexec.ErrRemoteFolderTooLargeToVerify):
-		return syncdomain.IssueRemoteFolderUnverifiable, true
 	default:
 		return "", false
 	}

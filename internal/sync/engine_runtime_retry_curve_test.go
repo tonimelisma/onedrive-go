@@ -13,19 +13,15 @@ import (
 
 // Validates: R-2.8.10
 //
-// A folder too large to verify before its recursive delete does not clear by
-// itself, and every retry relists up to 10,000 items before failing the same
-// way. It used to retry on the transient curve, from one second, so a watch
-// session relisted the folder on every pass.
-func TestRetryDelayForCondition_ConditionsThatDoNotClearByThemselvesWaitOnTheDurableCurve(t *testing.T) {
+// A name collision clears only when somebody renames one of the two, so a watch
+// that retried it from one second on asked OneDrive again on every pass.
+func TestRetryDelayForCondition_ANameCollisionWaitsOnTheDurableCurve(t *testing.T) {
 	t.Parallel()
 
-	for _, condition := range []syncdomain.IssueType{syncdomain.IssueCaseCollision, syncdomain.IssueRemoteFolderUnverifiable} {
-		delay := retryDelayForCondition(condition, nil)
-		assert.Equal(t, durableRecheckDelay, delay(0), condition)
-		assert.Equal(t, 2*durableRecheckDelay, delay(1), condition)
-		assert.Equal(t, time.Hour, delay(20), "%s caps at an hour", condition)
-	}
+	delay := retryDelayForCondition(syncdomain.IssueCaseCollision, nil)
+	assert.Equal(t, durableRecheckDelay, delay(0))
+	assert.Equal(t, 2*durableRecheckDelay, delay(1))
+	assert.Equal(t, time.Hour, delay(20), "caps at an hour")
 
 	transient := retryDelayForCondition(syncdomain.IssueRequestTimeout, nil)
 	assert.Less(t, transient(0), durableRecheckDelay, "a condition that clears by itself keeps the transient curve, which starts at a second")
@@ -49,7 +45,7 @@ func TestRetryDelayForCondition_EveryMemberIsDecided(t *testing.T) {
 	syncfixture.RequireEveryIssueTypeDecided(t, syncfixture.IssueTypeVerdicts(t,
 		syncfixture.IssueTypeVerdictGroup[bool]{
 			Verdict: true,
-			Members: []syncdomain.IssueType{syncdomain.IssueCaseCollision, syncdomain.IssueRemoteFolderUnverifiable},
+			Members: []syncdomain.IssueType{syncdomain.IssueCaseCollision},
 		},
 		syncfixture.IssueTypeVerdictGroup[bool]{
 			// Every other condition clears by itself, is held under its block

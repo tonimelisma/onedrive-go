@@ -1228,8 +1228,7 @@ func TestExecutor_Upload_SimpleSuccess(t *testing.T) {
 }
 
 // The negative size OneDrive reports for some items is unknown: recorded as a
-// size, it made the file look edited there as soon as the real one arrived,
-// and a delete compared the file with it.
+// size, it made the file look edited there as soon as the real one arrived.
 //
 // Validates: R-2.4.16
 func TestExecutor_ASizeOneDriveDoesNotReportIsRecordedAsUnknown(t *testing.T) {
@@ -1258,10 +1257,6 @@ func TestExecutor_ASizeOneDriveDoesNotReportIsRecordedAsUnknown(t *testing.T) {
 		DriveID: driveid.New(synctest.TestDriveID), Remote: unknown,
 	})
 	assert.False(t, moved.RemoteSizeKnown, "move")
-
-	synced := &syncdomain.SyncedEntry{ItemID: "uploaded1", RemoteHash: "abc", RemoteSize: 5, RemoteSizeKnown: true}
-	assert.False(t, liveFileChangedSinceSync(&graph.Item{ID: "uploaded1", QuickXorHash: "abc", Size: -1}, synced), "delete")
-	assert.True(t, liveFileChangedSinceSync(&graph.Item{ID: "uploaded1", QuickXorHash: "abc", Size: 6}, synced), "delete")
 }
 
 func TestExecutor_Upload_APIError(t *testing.T) {
