@@ -707,6 +707,12 @@ Cross-app comparisons must compare like with like as closely as possible.
   feature or safety invariant that `onedrive-go` enforces, the methodology must
   call that out instead of silently treating all elapsed time as equivalent.
 
+## Baseline
+
+The numbers of every scenario on GitHub's Linux runners, and how they compare with
+the targets of R-6.1, are in
+[the Linux speed baseline](../research/2026-12-24-linux-baseline.md).
+
 ## Comparison SQL Micro-Benchmarks
 
 `BenchmarkComparisonQueries` (`internal/sync/syncstore/sqlite_compare_bench_test.go`)

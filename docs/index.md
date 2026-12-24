@@ -78,6 +78,8 @@ Dated records of analyses and measurements: what was found then, not current beh
   a first sync's dispatch cost, measured on one runner against main.
 - [Store commit costs at drive scale](research/2026-12-21-store-commit-costs.md) (2026-12-21): why
   path prefixes became index ranges and batched commits and prepared statements were not taken.
+- [The Linux speed baseline](research/2026-12-24-linux-baseline.md) (2026-12-24): every benchmark
+  scenario on GitHub's Linux runners, against the targets of R-6.1.
 
 ## User documentation
 
