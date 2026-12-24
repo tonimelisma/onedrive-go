@@ -509,6 +509,7 @@ func (m *modelSync) tryToAct(step *runningStep) (Facts, Version, bool) {
 		if len(s.inside(t.id)) > 0 {
 			return Facts{}, 0, false
 		}
+		s.takeForEqual(t, step.origin)
 		m.checkDestroyed(step, t)
 		m.removeOtherHalf(step, t)
 		s.remove(t.id)
@@ -557,6 +558,18 @@ func (m *modelSync) tryToAct(step *runningStep) (Facts, Version, bool) {
 	m.onMove(s, t)
 
 	return s.facts(t, t.body), step.Before.Version, true
+}
+
+// takeForEqual lets t be the file of the item that is deleted when the user put
+// it where an equal one of that item was, which is still there too. A delete
+// proves the content, which is what a file is (ADR 0004), and not which of two
+// equal files it takes.
+func (s *fakeSide) takeForEqual(t *thing, item int) {
+	for _, id := range slices.Sorted(maps.Keys(s.things)) {
+		if other := s.things[id]; !t.folder && !other.folder && t.origin != item && other.origin == item && other.content == t.content {
+			t.origin, other.origin = item, t.origin
+		}
+	}
 }
 
 // removeOtherHalf takes away the second name a half-done move left.

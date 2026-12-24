@@ -91,3 +91,12 @@ func TestModel_Seed9004797_WhatWasOutOfSightIsInThePart(t *testing.T) {
 
 	playSeed(t, "everything", 9004797)
 }
+
+// Validates: R-2.17.13
+//
+// The user swapped two files of equal content while sync was deleting one.
+func TestModel_Seed3003092_WhichOfTwoEqualFilesWentIsNoLoss(t *testing.T) {
+	t.Parallel()
+
+	playSeed(t, "crashes", 3003092)
+}
