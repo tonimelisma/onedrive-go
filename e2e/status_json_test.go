@@ -8,6 +8,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/tonimelisma/onedrive-go/internal/config"
 )
 
 type statusJSON struct {
@@ -176,4 +178,62 @@ func TestValidateStatusJSONContractRejectsLegacyMountShape(t *testing.T) {
 	err := validateStatusJSONContract(status)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "missing summary.total_drives")
+}
+
+// findStatusDriveJSON finds the drive or shared folder status shows for a
+// mount, by its mount_ref, the only identity status JSON publishes (R-3.1.6).
+func findStatusDriveJSON(status statusJSON, mountID string) (statusDriveJSON, bool) {
+	for i := range status.Accounts {
+		if drive, ok := findMountJSON(status.Accounts[i].Drives, mountID); ok {
+			return drive, true
+		}
+	}
+
+	return statusDriveJSON{}, false
+}
+
+// findMountJSON is findStatusDriveJSON among drives and the shared folders
+// below them.
+func findMountJSON(drives []statusDriveJSON, mountID string) (statusDriveJSON, bool) {
+	ref := config.MountRef(mountID)
+	for i := range drives {
+		if drives[i].MountRef == ref {
+			return drives[i], true
+		}
+		if child, ok := findMountJSON(drives[i].SharedFolders, mountID); ok {
+			return child, true
+		}
+	}
+
+	return statusDriveJSON{}, false
+}
+
+func TestFindStatusDriveJSON_FindsADriveByItsPublishedReferenceAlone(t *testing.T) {
+	const (
+		drive  = "personal:account-1"
+		child  = drive + "|binding:shortcut-1"
+		shared = "shared:account-1:drive-2:item-3"
+	)
+	status := statusJSON{Accounts: []statusAccountJSON{
+		{Email: "one@example.test", Drives: []statusDriveJSON{
+			{
+				Name: "drive", MountRef: config.MountRef(drive),
+				SharedFolders: []statusDriveJSON{{Name: "child", MountRef: config.MountRef(child)}},
+			},
+			{Name: "shared", MountRef: config.MountRef(shared)},
+		}},
+		{Email: "two@example.test", Drives: []statusDriveJSON{{Name: "other", MountRef: config.MountRef("personal:account-2")}}},
+	}}
+
+	for mountID, name := range map[string]string{
+		drive: "drive", child: "child", shared: "shared", "personal:account-2": "other",
+	} {
+		found, ok := findStatusDriveJSON(status, mountID)
+		require.True(t, ok, mountID)
+		assert.Equal(t, name, found.Name)
+	}
+
+	// The only drive status shows is not taken for another one.
+	_, ok := findStatusDriveJSON(statusJSON{Accounts: status.Accounts[1:]}, drive)
+	assert.False(t, ok)
 }
