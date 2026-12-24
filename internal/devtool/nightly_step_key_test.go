@@ -33,10 +33,10 @@ func TestNightlyFailureKeysKeyAStepByItsRecord(t *testing.T) {
 		failedStepLog(t, VerifyPublic, specGovernsStepName, "") +
 		failedStepLog(t, VerifyPublic, unitTestsStepName, nightlyTestPlannerFailure)
 
-	assert.Equal(t, map[string][]string{
-		"internal/sync.TestPlanner":                    {"verify-full"},
-		"step-verify-full--ubuntu-latest-lint":         {"verify-full"},
-		"step-verify-full--ubuntu-latest-spec-governs": {"verify-full"},
+	assert.Equal(t, []string{
+		"internal/sync.TestPlanner",
+		"step-verify-full--ubuntu-latest-lint",
+		"step-verify-full--ubuntu-latest-spec-governs",
 	}, nightlyTestFailures(t, remote))
 }
 
@@ -54,9 +54,9 @@ func TestNightlyFailureKeysKeyAPackageFailureWithoutATestByItsStep(t *testing.T)
 	remote.jobLogs["13"] = stressStepLog(t, "--- FAIL: TestWatchSoak (1.00s)\nFAIL\t"+repoModulePath+"/internal/multisync\t2.000s\n"+
 		"FAIL\t"+repoModulePath+"/internal/sync [build failed]\n")
 
-	assert.Equal(t, map[string][]string{
-		"internal/multisync.TestWatchSoak":    {"stress"},
-		"step-stress-multisync-race-repeated": {"stress"},
+	assert.Equal(t, []string{
+		"internal/multisync.TestWatchSoak",
+		"step-stress-multisync-race-repeated",
 	}, nightlyTestFailures(t, remote))
 }
 
@@ -96,18 +96,17 @@ func TestNightlyFailureKeysReadOnlyRecordsOfTheClosedSets(t *testing.T) {
 			remote.jobs = nightlyRunView(t, map[string]string{"stress": checkConclusionFailure})
 			remote.jobLogs["13"] = log
 
-			assert.Equal(t, map[string][]string{"job-stress": {"stress"}}, nightlyTestFailures(t, remote))
+			assert.Equal(t, []string{"job-stress"}, nightlyTestFailures(t, remote))
 		})
 	}
 }
 
 // Validates: R-6.10.23
 //
-// A step key is its own claim name, which needs no quoting on a command
-// line, for every step of the closed set in every job the night requires, and
-// no two pairs of a job and a step share one, so two failures never merge
-// into one claim. The check claims a failed step under that key and reads the
-// key back from the claim record unchanged.
+// A step key needs no quoting on a command line, for every step of the closed
+// set in every job the night requires, and no two pairs of a job and a step
+// share one, so two failures never merge into one claim. The check claims a
+// failed step under that key and reads it back unchanged.
 func TestNightlyCheckClaimsAFailedStepUnderItsOwnKey(t *testing.T) {
 	t.Parallel()
 
@@ -118,8 +117,7 @@ func TestNightlyCheckClaimsAFailedStepUnderItsOwnKey(t *testing.T) {
 			key := nightlyStepKey(job, step)
 			assert.NotContains(t, pairOfKey, key, "job %q step %q shares its key with %s", job, step, pairOfKey[key])
 			pairOfKey[key] = job + " " + string(step)
-			assert.Equal(t, key, nightlyClaimName(key), "job %q step %q", job, step)
-			assert.Empty(t, claimNameViolation(key), "job %q step %q", job, step)
+			assert.Regexp(t, `^[A-Za-z][A-Za-z0-9_-]*$`, key, "job %q step %q", job, step)
 		}
 	}
 
@@ -131,12 +129,6 @@ func TestNightlyCheckClaimsAFailedStepUnderItsOwnKey(t *testing.T) {
 	require.NoError(t, err)
 
 	const key = "step-stress-sync-tree-race-repeated"
-	assert.Equal(t, []string{key}, remote.claimKeys())
-	require.Len(t, remote.claimIssues(), 1)
-	assert.Equal(t, nightlyClaimTitlePrefix+key, remote.claimIssues()[0].title, "the claim's issue names its key")
-	claim, held := remote.claim(key)
-	require.True(t, held)
-	assert.Equal(t, key, claim.Key, "the claim record reads the key back unchanged")
-	assert.Equal(t, nightlyTestOwner, claim.Owner)
+	assert.Equal(t, map[string]nightlyClaim{key: {Owner: nightlyTestOwner, At: nightlyTestNow()}}, remote.claims())
 	assert.Contains(t, out, key)
 }

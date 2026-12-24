@@ -306,7 +306,7 @@ var errInjectedRemove = errors.New("injected remove failure")
 func (r failingRemoveRunner) Run(
 	ctx context.Context, cwd string, env []string, stdout, stderr io.Writer, name string, args ...string,
 ) error {
-	if name == nightlyTestGit && len(args) == 3 && args[0] == "worktree" && args[1] == "remove" && args[2] == r.failPath {
+	if name == testGitName && len(args) == 3 && args[0] == "worktree" && args[1] == "remove" && args[2] == r.failPath {
 		return errInjectedRemove
 	}
 
@@ -367,7 +367,7 @@ type failingMergeBaseRunner struct {
 var errInjectedMergeBase = errors.New("injected merge-base failure")
 
 func (r failingMergeBaseRunner) Output(ctx context.Context, cwd string, env []string, name string, args ...string) ([]byte, error) {
-	if name == nightlyTestGit && len(args) == 3 && args[0] == "merge-base" && args[2] == r.failBranch {
+	if name == testGitName && len(args) == 3 && args[0] == "merge-base" && args[2] == r.failBranch {
 		return nil, errInjectedMergeBase
 	}
 
@@ -458,7 +458,7 @@ type mergeTreeCountingRunner struct {
 func (r mergeTreeCountingRunner) Output(
 	ctx context.Context, cwd string, env []string, name string, args ...string,
 ) ([]byte, error) {
-	if name == nightlyTestGit && len(args) > 0 && args[0] == "merge-tree" {
+	if name == testGitName && len(args) > 0 && args[0] == "merge-tree" {
 		r.mergeTrees.Add(1)
 	}
 

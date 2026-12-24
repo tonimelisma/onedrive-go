@@ -224,7 +224,7 @@ func runDODStart(ctx context.Context, runner commandRunner, gh ghClient, opts *V
 	if err != nil {
 		return err
 	}
-	return runDODNightly(ctx, runner, gh, opts.RepoRoot, DODStageStart, owner, time.Now, stdout)
+	return runDODNightly(ctx, gh, opts.RepoRoot, DODStageStart, owner, time.Now, stdout)
 }
 
 // dodIncrementBranch is the branch that owns this increment's nightly
@@ -248,7 +248,6 @@ func dodIncrementBranch(ctx context.Context, runner commandRunner, opts *VerifyO
 // touch.
 func runDODNightly(
 	ctx context.Context,
-	runner commandRunner,
 	gh ghClient,
 	repoRoot string,
 	stage DODStage,
@@ -257,7 +256,7 @@ func runDODNightly(
 	stdout io.Writer,
 ) error {
 	if stage == DODStageStart {
-		return plainGitHubFailure(checkNightly(ctx, runner, gh, repoRoot, owner, now, stdout))
+		return plainGitHubFailure(checkNightly(ctx, gh, repoRoot, owner, now, stdout))
 	}
 
 	var b strings.Builder
@@ -265,7 +264,7 @@ func runDODNightly(
 		fmt.Fprintf(&b, "dod %s: warning: %s\n", stage, plainGitHubFailure(err))
 	}
 	if owner != "" && stage != DODStagePostMerge {
-		renewed, err := renewNightlyClaims(ctx, gh, repoRoot, owner, now())
+		renewed, err := renewNightlyClaims(ctx, gh, repoRoot, owner)
 		for _, key := range renewed {
 			fmt.Fprintf(&b, "nightly: renewed %s's claim on %s\n", owner, key)
 		}
@@ -319,7 +318,7 @@ func runDODPrePR(ctx context.Context, runner commandRunner, gh ghClient, opts *V
 			return writeErr
 		}
 	}
-	return runDODNightly(ctx, runner, gh, opts.RepoRoot, DODStagePrePR, owner, time.Now, stdout)
+	return runDODNightly(ctx, gh, opts.RepoRoot, DODStagePrePR, owner, time.Now, stdout)
 }
 
 func runDODPreMerge(ctx context.Context, runner commandRunner, gh ghClient, opts *VerifyOptions, stdout io.Writer) error {
@@ -330,7 +329,7 @@ func runDODPreMerge(ctx context.Context, runner commandRunner, gh ghClient, opts
 	if err != nil {
 		return err
 	}
-	err = runDODPreMergeNightly(ctx, runner, gh, opts.RepoRoot, opts.DODPR, time.Now, stdout)
+	err = runDODPreMergeNightly(ctx, gh, opts.RepoRoot, opts.DODPR, time.Now, stdout)
 	if err != nil {
 		return err
 	}
@@ -355,7 +354,6 @@ func runDODPreMerge(ctx context.Context, runner commandRunner, gh ghClient, opts
 // latest verdict, warning instead of failing as every later stage does.
 func runDODPreMergeNightly(
 	ctx context.Context,
-	runner commandRunner,
 	gh ghClient,
 	repoRoot string,
 	prNumber int,
@@ -367,7 +365,7 @@ func runDODPreMergeNightly(
 		return plainGitHubFailure(err)
 	}
 
-	return runDODNightly(ctx, runner, gh, repoRoot, DODStagePreMerge, head, now, stdout)
+	return runDODNightly(ctx, gh, repoRoot, DODStagePreMerge, head, now, stdout)
 }
 
 func runDODPostMerge(ctx context.Context, runner commandRunner, gh ghClient, opts *VerifyOptions, stdout, stderr io.Writer) error {
@@ -407,7 +405,7 @@ func runDODPostMerge(ctx context.Context, runner commandRunner, gh ghClient, opt
 	}); err != nil {
 		return fmt.Errorf("dod post-merge cleanup audit: %w", err)
 	}
-	if err := runDODNightly(ctx, runner, gh, opts.RepoRoot, DODStagePostMerge, branch, time.Now, stdout); err != nil {
+	if err := runDODNightly(ctx, gh, opts.RepoRoot, DODStagePostMerge, branch, time.Now, stdout); err != nil {
 		return err
 	}
 	return writeStatus(stdout, "dod post-merge: merge, return to main, and post-merge CI interpretation passed\n")
@@ -430,7 +428,7 @@ func mergeAndReturnToMain(
 	if err != nil {
 		return githubPullRequest{}, err
 	}
-	if err := markNightlyClaimsFixed(ctx, gh, opts.RepoRoot, branch, merged.MergeCommitSHA, time.Now()); err != nil {
+	if err := markNightlyClaimsFixed(ctx, gh, opts.RepoRoot, branch, merged.MergeCommitSHA); err != nil {
 		return githubPullRequest{}, err
 	}
 	if err := returnToMain(ctx, runner, opts.RepoRoot, branch, stderr); err != nil {
