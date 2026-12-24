@@ -125,18 +125,19 @@ func forgetOnOneDriveTx(ctx context.Context, tx sqlTxRunner, itemID string) erro
 // reconcileTreeTwinIssuesTx makes the twin issues those of the tree, and
 // reports whether an item of the window has the name of one the window says
 // nothing about: that one is gone unreported (windowMissesADeleteTx).
+// placed are the items that were just put into the tree.
 func (s *SyncStore) reconcileTreeTwinIssuesTx(
-	ctx context.Context, tx sqlTxRunner, events []syncdomain.ObservedItem,
+	ctx context.Context, tx sqlTxRunner, placed []string, events []syncdomain.ObservedItem,
 ) (missingDelete bool, err error) {
 	var twins bool
 	if err := tx.QueryRowContext(ctx, sqlHasTwinIssue, string(syncdomain.IssueRemoteNameTwin)).Scan(&twins); err != nil {
 		return false, fmt.Errorf("syncstore: looking for remote twins: %w", err)
 	}
-	for i := range events { // only what the window placed can have made a new one
+	for _, id := range placed { // nothing else can have made a new one
 		if twins {
 			break
 		}
-		if err := tx.QueryRowContext(ctx, sqlHasRemoteTwin, events[i].ItemID).Scan(&twins); err != nil {
+		if err := tx.QueryRowContext(ctx, sqlHasRemoteTwin, id).Scan(&twins); err != nil {
 			return false, fmt.Errorf("syncstore: looking for remote twins: %w", err)
 		}
 	}

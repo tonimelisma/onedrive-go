@@ -310,13 +310,9 @@ func itemArgs(item *syncdecide.Item) ([]any, error) {
 	args = append(args, item.Key, item.Type, boolInt(item.Agreed != nil), agreed.Place.Parent, agreed.Place.Name, agreed.Version)
 	for i := range item.Sides {
 		held := &item.Sides[i]
-		var begun any
-		if held.Begun != nil {
-			text, err := json.Marshal(held.Begun)
-			if err != nil {
-				return nil, fmt.Errorf("syncstore: encoding the begun step of item %d: %w", item.Key, err)
-			}
-			begun = string(text)
+		begun, err := begunColumn(held.Begun)
+		if err != nil {
+			return nil, err
 		}
 		f := &held.Facts
 		args = append(args, held.Presence, boolInt(held.Missed), boolInt(held.Hidden),
@@ -327,6 +323,19 @@ func itemArgs(item *syncdecide.Item) ([]any, error) {
 	}
 
 	return args, nil
+}
+
+// begunColumn is a begun step as its column holds it.
+func begunColumn(begun *syncdecide.Begun) (any, error) {
+	if begun == nil {
+		return nil, nil //nolint:nilnil // a NULL column
+	}
+	text, err := json.Marshal(begun)
+	if err != nil {
+		return nil, fmt.Errorf("syncstore: encoding a begun step: %w", err)
+	}
+
+	return string(text), nil
 }
 
 // scanItem reads one row of itemColumns.

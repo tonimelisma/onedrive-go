@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"math/rand/v2"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"testing"
 	"time"
@@ -131,7 +132,30 @@ func (d *itemDrive) syncOnce(o *LookOptions) int {
 		policy.Approved[syncdecide.ItemSide{Item: held.Item, Side: held.Side}] = true
 	}
 	all, decision := decide(whole, wholeLook), decide(part, partLook)
-	require.Equal(d.t, all.Items, decision.Items)
+	// A part leaves out a folder whose time or tag alone changed, which says
+	// only that something in it did.
+	was := map[syncdecide.Key]*syncdecide.Item{}
+	for i := range whole.Items {
+		was[whole.Items[i].Key] = &whole.Items[i]
+	}
+	inPart := map[syncdecide.Key]bool{}
+	for i := range part.Items {
+		inPart[part.Items[i].Key] = true
+	}
+	changed := slices.DeleteFunc(slices.Clone(all.Items), func(x syncdecide.Item) bool {
+		before := was[x.Key]
+		if before == nil || inPart[x.Key] || x.Type != syncdomain.ItemTypeFolder {
+			return false
+		}
+		for side := range x.Sides {
+			facts, old := &x.Sides[side].Facts, &before.Sides[side].Facts
+			facts.ETag, facts.Size, facts.SizeUnknown = old.ETag, old.Size, old.SizeUnknown
+			facts.ModTime, facts.ChangeTime = old.ModTime, old.ChangeTime
+		}
+
+		return reflect.DeepEqual(&x, before)
+	})
+	require.Equal(d.t, append([]syncdecide.Item(nil), changed...), decision.Items)
 	require.Equal(d.t, all.Removed, decision.Removed)
 	require.Equal(d.t, len(whole.Items), len(part.Items)+part.Settled)
 	if part.Settled > 0 {
@@ -651,7 +675,11 @@ func TestStoreByItem_AFailedCommitLeavesTheCacheAndTheDatabaseAgreeing(t *testin
 		require.NoError(t, err)
 		was := baselinePaths(before)
 		rows := d.allItems()
-		for _, at := range []string{"INTO items", syncfixture.FaultCommit} {
+		write := "INTO items"
+		if change.name == "the note of a step" {
+			write = "UPDATE items"
+		}
+		for _, at := range []string{write, syncfixture.FaultCommit} {
 			fault.Arm(at, syncfixture.ErrInjectedFault)
 			require.ErrorIs(t, change.do(), syncfixture.ErrInjectedFault, "%s: %s", change.name, at)
 			assert.Equal(t, rows, d.allItems(), "%s: nothing is written after a failed %s", change.name, at)
@@ -689,4 +717,31 @@ func (d *itemDrive) allItems() (items []syncdecide.Item) {
 	})
 
 	return items
+}
+
+// Validates: R-2.12.6, R-5.6.15
+//
+// A read by name that finds nothing says nothing of any other item, and one
+// that finds a second item of a name reports the two.
+func TestStoreByItem_DirectReadsAreRecordedForWhatTheyNamed(t *testing.T) {
+	t.Parallel()
+
+	store := openItemStoreForTest(t, filepath.Join(t.TempDir(), "state.db"))
+	ctx, drive := t.Context(), driveid.New(syncfixture.TestDriveID)
+	require.NoError(t, store.CommitObservation(ctx, []syncdomain.ObservedItem{
+		{DriveID: drive, ItemID: "a", ParentID: "root", Path: "a.txt", ItemType: syncdomain.ItemTypeFile, Size: 1},
+	}, "link", drive))
+
+	require.NoError(t, store.SaveAnswers(ctx, drive, map[syncdecide.Read]*syncdecide.Entry{{Name: "b.txt"}: nil}))
+	rows, err := store.ListRemoteState(ctx)
+	require.NoError(t, err)
+	require.Len(t, rows, 1)
+
+	require.NoError(t, store.SaveAnswers(ctx, drive, map[syncdecide.Read]*syncdecide.Entry{
+		{Ref: "twin"}: {Ref: "twin", Name: "a.txt", Type: syncdomain.ItemTypeFile, Facts: syncdecide.Facts{ID: "twin", Size: 2}},
+	}))
+	issues, err := store.ListObservationIssues(ctx)
+	require.NoError(t, err)
+	require.Len(t, issues, 1)
+	require.Equal(t, syncdomain.IssueRemoteNameTwin, issues[0].IssueType)
 }

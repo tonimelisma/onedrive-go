@@ -68,7 +68,11 @@ func (s *SyncStore) CommitObservationWindow(
 		return false, err
 	}
 	if s.hooks.Items {
-		missingDelete, err = s.reconcileTreeTwinIssuesTx(ctx, tx, events)
+		placed := make([]string, len(events))
+		for i := range events {
+			placed[i] = events[i].ItemID
+		}
+		missingDelete, err = s.reconcileTreeTwinIssuesTx(ctx, tx, placed, events)
 	} else {
 		missingDelete, err = windowMissesADeleteTx(ctx, tx, events)
 	}

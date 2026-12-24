@@ -3,6 +3,7 @@ package syncstore
 import (
 	"cmp"
 	"context"
+	"database/sql"
 	"fmt"
 	"log/slog"
 	slashpath "path"
@@ -30,8 +31,8 @@ func (s *SyncStore) NoteStep(ctx context.Context, step *syncdecide.Step, known *
 	b := step.Before.Begun
 	claimed := b != nil && b.Claimed && b.Facts.ID == known.ID
 
-	return s.changeItem(ctx, step.Item, func(item *syncdecide.Item) {
-		item.Sides[step.Side].Begun = &syncdecide.Begun{Kind: step.Kind, To: step.To, Version: step.Version, Facts: *known, At: at, Claimed: claimed}
+	return s.saveNote(ctx, step, &syncdecide.Begun{
+		Kind: step.Kind, To: step.To, Version: step.Version, Facts: *known, At: at, Claimed: claimed,
 	})
 }
 
@@ -39,9 +40,7 @@ func (s *SyncStore) NoteStep(ctx context.Context, step *syncdecide.Step, known *
 func (s *SyncStore) ForgetStep(ctx context.Context, step *syncdecide.Step) error {
 	s.logStep("note of a step taken back", step, step.Before.Facts.ID)
 
-	return s.changeItem(ctx, step.Item, func(item *syncdecide.Item) {
-		item.Sides[step.Side].Begun = step.Before.Begun
-	})
+	return s.saveNote(ctx, step, step.Before.Begun)
 }
 
 func (s *SyncStore) logStep(message string, step *syncdecide.Step, id string) {
@@ -90,20 +89,31 @@ func (s *SyncStore) PutItem(ctx context.Context, item *syncdecide.Item) error {
 	return saveItemTx(ctx, s.db, item)
 }
 
-func (s *SyncStore) changeItem(ctx context.Context, key syncdecide.Key, change func(*syncdecide.Item)) (err error) {
+// saveNote writes the note alone: every step has one, a download two.
+func (s *SyncStore) saveNote(ctx context.Context, step *syncdecide.Step, note *syncdecide.Begun) (err error) {
+	begun, err := begunColumn(note)
+	if err != nil {
+		return err
+	}
 	tx, err := beginPerfTx(ctx, s.db)
 	if err != nil {
 		return fmt.Errorf("syncstore: beginning to note a step: %w", err)
 	}
 	defer func() { err = finalizeTxRollback(err, tx, "syncstore: rollback the note of a step") }()
-	item, err := itemTx(ctx, tx, key)
-	if err != nil {
-		return err
+	query := `UPDATE items SET r_begun = ? WHERE key = ?`
+	if step.Side == syncdecide.Here {
+		query = `UPDATE items SET l_begun = ? WHERE key = ?`
 	}
-	change(&item)
-	err = saveItemTx(ctx, tx, &item)
+	result, err := tx.ExecContext(ctx, query, begun, step.Item)
 	if err != nil {
-		return err
+		return fmt.Errorf("syncstore: noting a step of item %d: %w", step.Item, err)
+	}
+	changed, err := result.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("syncstore: noting a step of item %d: %w", step.Item, err)
+	}
+	if changed == 0 {
+		return fmt.Errorf("syncstore: noting a step: item %d is gone: %w", step.Item, sql.ErrNoRows)
 	}
 	if err = tx.Commit(); err != nil {
 		return fmt.Errorf("syncstore: committing the note of a step: %w", err)
@@ -263,18 +273,25 @@ func sidePathTx(
 	ctx context.Context, tx sqlTxRunner, side syncdecide.Side, place syncdecide.Place,
 ) (path, parentID string, err error) {
 	path = place.Name
+	query := `SELECT r_parent, CASE r_aside WHEN '' THEN r_name ELSE r_aside END, r_id FROM items WHERE key = ?` // Held.On
+	if side == syncdecide.Here {
+		query = `SELECT l_parent, CASE l_aside WHEN '' THEN l_name ELSE l_aside END, l_id FROM items WHERE key = ?`
+	}
 	for key, n := place.Parent, 0; key != syncdecide.Root; n++ {
-		folder, err := itemTx(ctx, tx, key)
+		var (
+			on syncdecide.Place
+			id string
+		)
+		err := tx.QueryRowContext(ctx, query, key).Scan(&on.Parent, &on.Name, &id)
 		if err != nil {
-			return "", "", err
+			return "", "", fmt.Errorf("syncstore: reading the folder %d of a path: %w", key, err)
 		}
 		if n == 0 {
-			parentID = folder.Sides[side].Facts.ID
+			parentID = id
 		}
 		if n > maxFolders {
 			return "", "", fmt.Errorf("syncstore: folder %d is in itself", key)
 		}
-		on := folder.Sides[side].On()
 		path, key = slashpath.Join(on.Name, path), on.Parent
 	}
 
@@ -292,17 +309,21 @@ func (s *SyncStore) SaveAnswers(ctx context.Context, driveID driveid.ID, answers
 		return fmt.Errorf("syncstore: beginning to record direct reads: %w", err)
 	}
 	defer func() { err = finalizeTxRollback(err, tx, "syncstore: rollback direct reads") }()
+	placed := make([]string, 0, len(answers))
 	for read, e := range answers {
-		if e == nil {
+		switch {
+		case e == nil && read.Ref == "": // nothing has the name that was asked for
+		case e == nil:
 			_, err = tx.ExecContext(ctx, sqlDeleteRemoteSubtree, read.Ref)
-		} else {
+		default:
+			placed = append(placed, e.Ref)
 			err = upsertRemoteTreeTx(ctx, tx, driveID.String(), e.Parent, e.Name, e.Type, &e.Facts)
 		}
 		if err != nil {
 			return fmt.Errorf("syncstore: recording a direct read: %w", err)
 		}
 	}
-	if _, err = s.reconcileTreeTwinIssuesTx(ctx, tx, nil); err != nil {
+	if _, err = s.reconcileTreeTwinIssuesTx(ctx, tx, placed, nil); err != nil {
 		return err
 	}
 	if err = tx.Commit(); err != nil {

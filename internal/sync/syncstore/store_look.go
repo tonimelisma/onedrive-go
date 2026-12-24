@@ -38,6 +38,7 @@ const listingLag = 2 * time.Minute
 
 // The settled items are those both sides hold as agreed. They are found inside
 // the database, so a look costs memory for what changed and not for the drive.
+// A folder's times, size and tag follow what is in it, so they unsettle nothing.
 const (
 	sqlMakeLookTables = `CREATE TEMP TABLE settled (key INTEGER PRIMARY KEY, parent INTEGER NOT NULL, path TEXT NOT NULL UNIQUE,
 			rid TEXT NOT NULL UNIQUE, item_type TEXT NOT NULL);
@@ -61,10 +62,11 @@ const (
 			  AND i.l_aside = '' AND i.r_aside = '' AND i.l_begun IS NULL AND i.r_begun IS NULL
 			  AND r.item_id NOT IN (SELECT rid FROM answered)
 			  AND r.item_type = i.item_type AND l.item_type = i.item_type
-			  AND i.r_etag = COALESCE(r.etag, '') AND i.r_hash = COALESCE(r.hash, '')
-			  AND i.r_size = COALESCE(r.size, 0) AND i.r_size_unknown = (r.size IS NULL) AND i.r_mtime = COALESCE(r.mtime, 0)
-			  AND i.l_hash = COALESCE(l.hash, '') AND i.l_size = COALESCE(l.size, 0) AND i.l_mtime = COALESCE(l.mtime, 0)
-			  AND i.l_ctime = l.ctime AND i.l_has_identity = l.local_has_identity
+			  AND i.r_hash = COALESCE(r.hash, '') AND i.l_hash = COALESCE(l.hash, '')
+			  AND (i.item_type = 'folder' OR i.r_etag = COALESCE(r.etag, '')
+			    AND i.r_size = COALESCE(r.size, 0) AND i.r_size_unknown = (r.size IS NULL) AND i.r_mtime = COALESCE(r.mtime, 0)
+			    AND i.l_size = COALESCE(l.size, 0) AND i.l_mtime = COALESCE(l.mtime, 0) AND i.l_ctime = l.ctime)
+			  AND i.l_has_identity = l.local_has_identity
 			  AND i.l_device = l.local_device AND i.l_inode = l.local_inode AND i.l_birth = l.local_birth_time
 		)
 		SELECT key, parent, path, rid, item_type FROM s`
