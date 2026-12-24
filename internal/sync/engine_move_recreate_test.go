@@ -4424,27 +4424,42 @@ func TestRunOnce_AFileEditedHereThatBothSidesMovedStaysOneItem(t *testing.T) {
 // baseline is re-keyed to g, keeping the synced content, and the edit is
 // uploaded as the same item, never downloaded over nor kept as a conflict
 // copy beside OneDrive's version.
+//
+// The path OneDrive moved it to is proof enough where the filesystem records
+// no birth times.
 func TestRunOnce_AFileMovedAndEditedHereThatOneDriveMovedAlikeStaysOneItem(t *testing.T) {
 	t.Parallel()
 
-	remote := newMoveScenarioRemote(driveid.New(syncfixture.EngineTestDriveID))
-	remote.addFile(t, "item-f", "root", "f", "f\n")
-	eng, syncRoot, logs := newRecreateScenarioEngine(t, remote)
-	local := scenarioLocalPath(syncRoot)
-	require.NoError(t, os.Rename(local("f"), local("g")))
-	syncfixture.WriteLocalFile(t, syncRoot, "g", "edited\n")
-	remote.moveAt(t, "f", "g")
+	for _, tt := range []struct {
+		name   string
+		engine func(*testing.T, *moveScenarioRemote) (*testEngine, string, *syncfixture.SyncLockedBuffer)
+	}{
+		{"birth times", newRecreateScenarioEngine},
+		{"no birth times", newRecreateScenarioEngineWithoutBirthTimes},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 
-	_, superseded := runScenarioUntilDone(t, eng)
-	assert.Zero(t, superseded)
-	want := map[string]string{"g": "edited\n"}
-	assert.Equal(t, want, remote.tree(), "OneDrive")
-	assert.Equal(t, want, harnessLocalTree(t, syncRoot), "this computer")
-	assert.Equal(t, "g", remote.pathOf("item-f"), "the edit is uploaded as the same item")
-	assert.Equal(t, 1, remote.uploads, "the edit is uploaded once")
-	assert.Empty(t, remote.deletes, "nothing is deleted on OneDrive")
-	assert.NotContains(t, logs.String(), "dependency cycle")
-	requireScenarioQuietPlan(t, eng)
+			remote := newMoveScenarioRemote(driveid.New(syncfixture.EngineTestDriveID))
+			remote.addFile(t, "item-f", "root", "f", "f\n")
+			eng, syncRoot, logs := tt.engine(t, remote)
+			local := scenarioLocalPath(syncRoot)
+			require.NoError(t, os.Rename(local("f"), local("g")))
+			syncfixture.WriteLocalFile(t, syncRoot, "g", "edited\n")
+			remote.moveAt(t, "f", "g")
+
+			_, superseded := runScenarioUntilDone(t, eng)
+			assert.Zero(t, superseded)
+			want := map[string]string{"g": "edited\n"}
+			assert.Equal(t, want, remote.tree(), "OneDrive")
+			assert.Equal(t, want, harnessLocalTree(t, syncRoot), "this computer")
+			assert.Equal(t, "g", remote.pathOf("item-f"), "the edit is uploaded as the same item")
+			assert.Equal(t, 1, remote.uploads, "the edit is uploaded once")
+			assert.Empty(t, remote.deletes, "nothing is deleted on OneDrive")
+			assert.NotContains(t, logs.String(), "dependency cycle")
+			requireScenarioQuietPlan(t, eng)
+		})
+	}
 }
 
 // Validates: R-2.17.1, R-2.17.6
