@@ -295,3 +295,63 @@ func TestWorkerPool_TakesASecondNameAwayBeforeItsOwnNote(t *testing.T) {
 		})
 	}
 }
+
+// The eTag a move on OneDrive gave a file is recorded only when it covers
+// nothing but the move. Without a hash an eTag is all that tells of an edit
+// made there, and one recorded as the move's would never be downloaded, and
+// be written over by the next upload.
+//
+// Validates: R-2.17.1, R-2.17.3
+func TestStepResult_AnETagThatMayCoverAnEditIsNotRecordedAsTheMoves(t *testing.T) {
+	t.Parallel()
+
+	driveID := driveid.New(syncfixture.TestDriveID)
+	for _, tt := range []struct {
+		name         string
+		live         graph.Item // its eTag and hash
+		planned      syncdecide.Facts
+		alreadyMoved bool
+		want         string
+	}{
+		{name: "held to the eTag planned", live: graph.Item{ETag: "e1"}, planned: syncdecide.Facts{ETag: "e1"}, want: "e2"},
+		{name: "no eTag to hold the move to", live: graph.Item{}, planned: syncdecide.Facts{ETag: "e1"}, want: "e1"},
+		{
+			name: "already moved", live: graph.Item{ETag: "e2", QuickXorHash: "h"},
+			planned: syncdecide.Facts{ETag: "e1", Hash: "h"}, alreadyMoved: true, want: "e2",
+		},
+		{
+			name: "already moved, its hash unknown", live: graph.Item{ETag: "e2"},
+			planned: syncdecide.Facts{ETag: "e1"}, alreadyMoved: true, want: "e1",
+		},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			live := tt.live
+			live.ID, live.DriveID, live.Name, live.ParentPathKnown = "moved-id", driveID, "old.txt", true
+			if tt.alreadyMoved {
+				live.Name = "new.txt"
+			}
+			cfg, _ := newTestExecutorConfig(t, &syncfixture.ExecutorMockItemClient{
+				GetItemFn: func(context.Context, driveid.ID, string) (*graph.Item, error) { return &live, nil },
+				MoveItemIfMatchFn: func(context.Context, driveid.ID, string, string, string, string) (*graph.Item, error) {
+					assert.False(t, tt.alreadyMoved, "an item already moved is not moved again")
+
+					return &graph.Item{ID: "moved-id", ETag: "e2"}, nil
+				},
+			}, &syncfixture.ExecutorMockDownloader{}, &syncfixture.ExecutorMockUploader{})
+			work := stepOf(&syncdomain.Action{
+				Type: syncdomain.ActionRemoteMove, Path: "new.txt", OldPath: "old.txt", ItemID: "moved-id", DriveID: driveID,
+				View: &syncdomain.PathView{Path: "old.txt", Remote: &syncdomain.RemoteState{
+					DriveID: driveID, ItemID: "moved-id", ItemType: syncdomain.ItemTypeFile, ETag: tt.planned.ETag, Hash: tt.planned.Hash,
+				}},
+			})
+			work.Step.Before.Facts = tt.planned
+
+			o := NewExecution(cfg, syncfixture.EmptyBaseline()).ExecuteMove(t.Context(), &work.Action)
+
+			syncfixture.RequireOutcomeSuccess(t, &o)
+			assert.Equal(t, tt.want, work.resultOf(&o, 1).Facts.ETag)
+		})
+	}
+}

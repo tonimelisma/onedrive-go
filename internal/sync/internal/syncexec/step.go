@@ -1,6 +1,7 @@
 package syncexec
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -349,7 +350,7 @@ func (w *StepWork) resultOf(o *syncdomain.ActionOutcome, at int64) *syncdecide.R
 	case w.Step.Kind == syncdecide.Move || w.Step.Kind == syncdecide.SetAside:
 		result.Version = w.Step.Before.Version
 		if w.Step.Side == syncdecide.OneDrive {
-			facts.ETag = o.ETag
+			facts.ETag = cmp.Or(o.MovedETag, facts.ETag)
 		} else if o.LocalCtime != 0 {
 			facts.ChangeTime = o.LocalCtime
 		}
