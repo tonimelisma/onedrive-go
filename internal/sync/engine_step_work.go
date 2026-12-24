@@ -293,7 +293,7 @@ func (flow *engineFlow) buildPlan(
 	covered := observation.items.covered
 	observation.items, decision.Items = nil, nil // the steps have what they need of them
 	steps := newStepWork(syncdecide.OpenWork(decision, mode), flow, forecast.leftOut)
-	if steps.clashes, err = steps.nameClashes(mode); err != nil {
+	if steps.clashes, err = steps.takenNames(); err != nil {
 		return nil, err
 	}
 
@@ -400,7 +400,7 @@ type stepWork struct {
 	// leftOut are the items a tree being released does not get (newToTree).
 	leftOut map[syncdecide.Key]bool
 	// clashes are the creates not yet with the scheduler that end at once as
-	// failed (nameClashes).
+	// failed (takenNames).
 	clashes []*syncexec.StepWork
 }
 
@@ -410,50 +410,25 @@ func newStepWork(work *syncdecide.Work, flow *engineFlow, leftOut map[syncdecide
 	}
 }
 
-// nameClashes are the creates of an upload-only run whose name OneDrive holds
-// in another spelling. A run in both directions gives the item here another
-// name first; this one leaves this side as it is, so the user has to rename one.
-func (s *stepWork) nameClashes(mode syncdomain.SyncMode) (clashes []*syncexec.StepWork, err error) {
-	if mode != syncdomain.SyncUploadOnly {
-		return nil, nil
-	}
-
-	type name struct {
-		in  syncdecide.Key
-		key namekey.Key
-	}
-	nameOf := func(p syncdecide.Place) name { return name{in: p.Parent, key: namekey.Of(namekey.Stored(p.Name))} }
-	var renamed []*syncdecide.Item
-	taken := map[name]string{}
+// takenNames are the creates an upload-only run cannot do because OneDrive
+// holds the name in another spelling (syncdecide.NameTaken).
+func (s *stepWork) takenNames() (clashes []*syncexec.StepWork, err error) {
 	for _, left := range s.Left() {
-		x := s.Item(left.Item)
-		if left.Side != syncdecide.Here {
+		if left.Reason != syncdecide.NameTaken || left.On.Item == syncdecide.Root {
 			continue
 		}
-		there := &x.Sides[syncdecide.OneDrive]
-		if there.Presence == syncdecide.Has {
-			taken[nameOf(there.On())] = there.On().Name
+		x, theirs := s.Item(left.Item), s.Item(left.On.Item).Sides[left.On.Side].On().Name
+		at := x.Sides[left.Side].On()
+		work := &syncexec.StepWork{
+			Step: syncdecide.Step{
+				Kind: syncdecide.Make, Item: x.Key, Type: x.Type, Side: syncdecide.OneDrive, To: at,
+			},
 		}
-		// Made here and never in step with OneDrive: one that was is renamed.
-		if left.Reason == syncdecide.OtherWay && x.Sides[syncdecide.Here].Presence == syncdecide.Has &&
-			there.Presence != syncdecide.Gone && x.Agreed == nil {
-			renamed = append(renamed, x)
+		if err := s.address(work); err != nil {
+			return nil, err
 		}
-	}
-	for _, x := range renamed {
-		at := x.Sides[syncdecide.Here].On()
-		if theirs := taken[nameOf(at)]; theirs != "" && theirs != at.Name {
-			work := &syncexec.StepWork{
-				Step: syncdecide.Step{
-					Kind: syncdecide.Make, Item: x.Key, Type: x.Type, Side: syncdecide.OneDrive, To: at,
-				},
-			}
-			if err := s.address(work); err != nil {
-				return nil, err
-			}
-			work.Clash = syncexec.NewRemoteNameTakenError(at.Name, theirs)
-			clashes = append(clashes, work)
-		}
+		work.Clash = syncexec.NewRemoteNameTakenError(at.Name, theirs)
+		clashes = append(clashes, work)
 	}
 
 	return clashes, nil
@@ -804,7 +779,7 @@ func (flow *engineFlow) forecastPlan(
 	}
 	decision.Items = nil // the work has them
 	s := newStepWork(syncdecide.OpenWork(decision, mode), flow, f.leftOut)
-	clashes, err := s.nameClashes(mode)
+	clashes, err := s.takenNames()
 	if err != nil {
 		return nil, err
 	}

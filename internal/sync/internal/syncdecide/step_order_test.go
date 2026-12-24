@@ -396,6 +396,34 @@ func TestRecognize_WhatASideCannotReadIsNotTouched(t *testing.T) {
 	}
 }
 
+// Validates: R-2.12.1
+//
+// A run that changes nothing here cannot give what was made here another name.
+// Left names what has the name on OneDrive, where only the spelling differs: a
+// file of the very same name is a conflict, and one both sides had is renamed.
+func TestWork_LeftSaysWhoHasTheName(t *testing.T) {
+	t.Parallel()
+
+	for _, c := range []struct {
+		here string
+		want string
+	}{{"here: put K =mine", "k"}, {"here: put k =mine", ""}, {"here: mv a K", ""}, {"here: put d/K =mine", ""}} {
+		p := newPlay(t, 1, "a d/b")
+		p.step("onedrive: put k =theirs")
+		p.step(c.here)
+		p.sync.mode = syncdomain.SyncUploadOnly
+		p.settle()
+		names := ""
+		for _, left := range p.sync.work.Left() {
+			if left.Reason == NameTaken {
+				require.Equal(t, Here, left.Side)
+				names += p.sync.work.Item(left.On.Item).Sides[left.On.Side].On().Name
+			}
+		}
+		require.Equal(t, c.want, names, c.here)
+	}
+}
+
 // A folder in itself, or one nobody knows, is an error, never a shorter path.
 func TestPathOf(t *testing.T) {
 	t.Parallel()

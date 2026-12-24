@@ -20,7 +20,7 @@ const (
 	HeldBack    Reason = "its delete waits for a confirmation"
 	Vanished    Reason = "everything on that side is gone, which waits for a confirmation"
 	NotSeen     Reason = "it, or a folder around it, could not be read or is left alone"
-	NameTaken   Reason = "something sync leaves alone has the name"
+	NameTaken   Reason = "something else has the name"
 	HoldsOthers Reason = "the folder holds something sync leaves alone"
 	OtherWay    Reason = "this run does not change that side"
 	Refused     Reason = "the step was refused"
@@ -31,7 +31,8 @@ type Left struct {
 	ItemSide
 
 	Reason Reason
-	// On is the item waited for, when Reason is Waits.
+	// On is the item waited for when Reason is Waits, and the one that has the
+	// name when it is NameTaken, none for something sync leaves alone.
 	On ItemSide
 }
 
@@ -308,6 +309,13 @@ func (w *Work) next(x *row, side Side) state {
 	}
 	switch {
 	case w.forbids(side):
+		// A one-way run cannot give what was made here another name than one that
+		// OneDrive takes for the same: the user has to rename one of the two.
+		on := x.Sides[side].On()
+		if other := w.at[OneDrive][slotOf(on)]; x.Agreed == nil && other != nil && other.Sides[OneDrive].On().Name != on.Name {
+			return state{reason: NameTaken, on: ItemSide{Item: other.Key, Side: OneDrive}}
+		}
+
 		return state{reason: OtherWay}
 	case w.vanished[side]:
 		return state{reason: Vanished}

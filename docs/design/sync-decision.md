@@ -235,8 +235,9 @@ user's, so a later step takes the name away before it writes its own note
 A one-way run runs no step on the side it does not change. An upload-only run
 therefore leaves a conflict as it found it: the copy cannot be renamed here, and
 a make waits for that. When OneDrive has the name in another spelling, which no
-later run in that direction changes, the engine reports the create as failed
-with both names (`stepWork.nameClashes`, R-5.6.14). A synced item renamed here
+later run in that direction changes, `Work.Left` says `NameTaken` and which item
+has it (`TestWork_LeftSaysWhoHasTheName`), and the engine reports the create as
+failed with both names (`stepWork.takenNames`, R-5.6.14). A synced item renamed here
 onto such a name gets the conflict name on OneDrive, because two items there
 cannot have the one name and the other has it. The rename to the conflict name
 here waits for a run that may change this side.
