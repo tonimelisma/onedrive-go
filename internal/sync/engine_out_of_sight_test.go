@@ -79,7 +79,7 @@ func TestSteps_WhatMovedIntoAFolderThatCannotBeReadIsNotDeleted(t *testing.T) {
 // Validates: R-2.4.12
 //
 // The folder could not be read long before the file was moved into it.
-func TestByItem_WhatMovedIntoAFolderLongUnreadableIsNotDeleted(t *testing.T) {
+func TestSteps_WhatMovedIntoAFolderLongUnreadableIsNotDeleted(t *testing.T) {
 	t.Parallel()
 	if os.Geteuid() == 0 {
 		t.Skip("needs a user permissions apply to")
@@ -113,7 +113,7 @@ func TestByItem_WhatMovedIntoAFolderLongUnreadableIsNotDeleted(t *testing.T) {
 //
 // A file OneDrive cannot take the name of may stay for years. It does not keep
 // back what the user deletes meanwhile.
-func TestByItem_ANameOneDriveRefusesKeepsNoLaterDeleteBack(t *testing.T) {
+func TestSteps_ANameOneDriveRefusesKeepsNoLaterDeleteBack(t *testing.T) {
 	t.Parallel()
 
 	remote := sightRemote(t)

@@ -96,12 +96,3 @@ type PathTruthStatus struct {
 	Local  IssueType
 	Remote IssueType
 }
-
-// PathView is what an action knows of its item: what each side it names held
-// when it was decided, for the checks before the change.
-type PathView struct {
-	Path     string
-	Remote   *RemoteState   // what OneDrive has
-	Local    *LocalState    // what stands here
-	Baseline *BaselineEntry // what the entry a move or delete here changes must be
-}

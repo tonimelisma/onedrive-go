@@ -82,7 +82,7 @@ func TestExecutor_LocalMove_SpellingRenameWhoseSecondStepFindsTheNameTakenFails(
 	})
 
 	o := e.ExecuteMove(t.Context(), &syncdomain.Action{
-		Type: syncdomain.ActionLocalMove, Path: "notes.txt", OldPath: "Notes.txt", View: &syncdomain.PathView{Path: "notes.txt"},
+		Type: syncdomain.ActionLocalMove, Path: "notes.txt", OldPath: "Notes.txt",
 	})
 
 	syncfixture.RequireOutcomeFailure(t, &o)

@@ -22,7 +22,6 @@ func TestReleaseDueHeldRetriesNow_ReleasesHeldRetryEntriesOnly(t *testing.T) {
 		Type: syncdomain.ActionUpload,
 		Item: syncfixture.ItemAt("retry.txt"),
 		Path: "retry.txt",
-		View: &syncdomain.PathView{Path: "retry.txt"},
 	}, 1)
 
 	rt.sched.Hold(ta, syncsched.HeldRetry, syncdomain.ScopeKey{}, eng.nowFunc().Add(-time.Second))
@@ -78,13 +77,11 @@ func TestReleaseDueHeldTrialsNow_ReleasesFirstHeldScopeCandidateAsTrial(t *testi
 		Type: syncdomain.ActionUpload,
 		Item: syncfixture.ItemAt("first.txt"),
 		Path: "first.txt",
-		View: &syncdomain.PathView{Path: "first.txt"},
 	}, 1)
 	second := rt.sched.Track(&syncdomain.Action{
 		Type: syncdomain.ActionDownload,
 		Item: syncfixture.ItemAt("second.txt"),
 		Path: "second.txt",
-		View: &syncdomain.PathView{Path: "second.txt"},
 	}, 2)
 	require.NotNil(t, first)
 	require.NotNil(t, second)

@@ -67,11 +67,11 @@ func (e *Executor) ExecuteDownload(ctx context.Context, action *syncdomain.Actio
 		},
 	}
 
-	if action.View != nil && action.View.Remote != nil {
-		opts.RemoteHash = action.View.Remote.Hash
-		opts.RemoteMtime = syncdomain.RemoteModTime(action.View.Remote.Mtime)
-		opts.RemoteSize, opts.RemoteSizeKnown = action.View.Remote.KnownSize()
-		opts.RemoteETag = action.View.Remote.ETag
+	if action.Remote != nil {
+		opts.RemoteHash = action.Remote.Hash
+		opts.RemoteMtime = syncdomain.RemoteModTime(action.Remote.Mtime)
+		opts.RemoteSize, opts.RemoteSizeKnown = action.Remote.KnownSize()
+		opts.RemoteETag = action.Remote.ETag
 	}
 
 	result, err := e.transferMgr.DownloadToFile(ctx, driveID, action.ItemID, target, opts)
@@ -100,7 +100,7 @@ func (e *Executor) ExecuteDownload(ctx context.Context, action *syncdomain.Actio
 // A new file is written under the stored spelling inside its parent folders'
 // spellings on disk, and its own folder is not listed to find it.
 func (e *Executor) downloadTargetSpelling(action *syncdomain.Action) string {
-	if plannedLocalState(action) != nil {
+	if action.Local != nil {
 		return e.syncTree.Spelling(action.Path)
 	}
 
@@ -126,16 +126,16 @@ func (e *Executor) downloadOutcome(
 		RemoteSizeKnown: true,
 	}
 
-	if action.View != nil && action.View.Remote != nil {
-		o.ETag = action.View.Remote.ETag
+	if action.Remote != nil {
+		o.ETag = action.Remote.ETag
 		// The time the download set is RemoteModTime of the stored value,
 		// whose Unix nanoseconds are that value again.
-		o.LocalMtime = action.View.Remote.Mtime
-		o.RemoteMtime = action.View.Remote.Mtime
-		o.RemoteSize, o.RemoteSizeKnown = action.View.Remote.KnownSize()
+		o.LocalMtime = action.Remote.Mtime
+		o.RemoteMtime = action.Remote.Mtime
+		o.RemoteSize, o.RemoteSizeKnown = action.Remote.KnownSize()
 
 		if remoteHash == "" {
-			o.RemoteHash = action.View.Remote.Hash
+			o.RemoteHash = action.Remote.Hash
 		}
 	}
 	// The local half records what the filesystem holds after the download,
@@ -390,13 +390,16 @@ func (e *Executor) uploadOutcome(
 // uploadOpts are the transfer options of action's upload, whose source is the
 // rooted path source (its spelling on disk).
 func (e *Executor) uploadOpts(action *syncdomain.Action, source string) driveops.UploadOpts {
-	plannedETag := ""
-	if action.View != nil && action.View.Remote != nil {
-		plannedETag = action.View.Remote.ETag
+	expectedHash, plannedETag := "", ""
+	if action.Local != nil {
+		expectedHash = action.Local.Hash
+	}
+	if action.Remote != nil {
+		plannedETag = action.Remote.ETag
 	}
 
 	return driveops.UploadOpts{
-		ExpectedHash:      expectedUploadHash(action),
+		ExpectedHash:      expectedHash,
 		PlannedRemoteETag: plannedETag,
 		Progress:          e.transferBytes(action),
 		HashMismatchError: func(_ string, expectedHash, actualHash string) error {

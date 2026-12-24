@@ -175,7 +175,7 @@ the product fix and the broader tests named, not on a dedicated test.
   The remote delete's absence check would also have refused to run while an
   entry stood at the path.
 - Fix: such a file is deleted on OneDrive before the move, when OneDrive holds
-  it unchanged (`markReplacedHere`, `DeletesReplacedHere`); the delete runs only
+  it unchanged (`nameSuccessor`, `Action.ReplacedBy`); the delete runs only
   while the entry here has the moved item's planned identity
   (`TestPlannerPairs_AFileMovedHereOntoAFileDeletedHereWhileOneDriveRespelledIt`,
   `TestRunOnce_AFileRenamedHereOntoAFileDeletedHereWhileOneDriveRespelledIt`,

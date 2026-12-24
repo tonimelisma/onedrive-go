@@ -158,11 +158,11 @@ func TestWorkerPool_RecordsTheStepsItRan(t *testing.T) {
 	actions := []syncdomain.Action{
 		{
 			Type: syncdomain.ActionFolderCreate, Path: "New", DriveID: driveID, ItemID: "folder-id",
-			CreateSide: syncdomain.CreateLocal, View: &syncdomain.PathView{Path: "New", Remote: remote},
+			CreateSide: syncdomain.CreateLocal, Remote: remote,
 		},
-		{Type: syncdomain.ActionDownload, Path: "New/file.txt", DriveID: driveID, ItemID: "file-id", View: &syncdomain.PathView{Path: "New/file.txt"}},
-		{Type: syncdomain.ActionUpload, Path: "Renamed/doc.txt", DriveID: driveID, View: &syncdomain.PathView{Path: "Renamed/doc.txt"}},
-		{Type: syncdomain.ActionDownload, Path: "fail.txt", DriveID: driveID, ItemID: failing, View: &syncdomain.PathView{Path: "fail.txt"}},
+		{Type: syncdomain.ActionDownload, Path: "New/file.txt", DriveID: driveID, ItemID: "file-id"},
+		{Type: syncdomain.ActionUpload, Path: "Renamed/doc.txt", DriveID: driveID},
+		{Type: syncdomain.ActionDownload, Path: "fail.txt", DriveID: driveID, ItemID: failing},
 	}
 	folders := map[string]string{"New": "folder-id", "Renamed": "renamed-id"}
 	log := &stepLog{recorded: map[string]*syncdecide.Result{}}
@@ -232,7 +232,7 @@ func TestWorkerPool_RecordsAStepThatEndedAsTheRunWasCanceled(t *testing.T) {
 	book := NewStepBook(log)
 	action := syncdomain.Action{
 		Type: syncdomain.ActionFolderCreate, Path: "Projects", DriveID: driveid.New(syncfixture.TestDriveID),
-		CreateSide: syncdomain.CreateRemote, View: &syncdomain.PathView{Path: "Projects"},
+		CreateSide: syncdomain.CreateRemote,
 	}
 	book.Put(1, makeStep(&action, syncdecide.OneDrive, nil))
 	pool := NewWorkerPool(WorkerPoolInputs{
@@ -269,11 +269,10 @@ func TestWorkerPool_TakesASecondNameAwayBeforeItsOwnNote(t *testing.T) {
 				action = syncdomain.Action{Type: syncdomain.ActionLocalDelete, Path: "a.txt"}
 			}
 			identity := syncfixture.EntryIdentity(t, here)
-			action.View = &syncdomain.PathView{Path: action.Path, Baseline: &syncdomain.BaselineEntry{
-				Path: "a.txt", ItemType: syncdomain.ItemTypeFile, LocalHash: syncfixture.TestQuickXor(content),
-				LocalSize: info.Size(), LocalSizeKnown: true, LocalMtime: info.ModTime().UnixNano(),
+			action.Local = &syncdomain.LocalState{
+				ItemType: syncdomain.ItemTypeFile, Hash: syncfixture.TestQuickXor(content), Size: info.Size(), Mtime: info.ModTime().UnixNano(),
 				LocalDevice: identity.Device, LocalInode: identity.Inode, LocalBirthTime: identity.BirthTime, LocalHasIdentity: true,
-			}}
+			}
 			work := makeStep(&action, syncdecide.Here, nil)
 			work.Step.Kind, work.SecondName = kind, "left.txt"
 			work.Step.Before = syncdecide.Held{
@@ -342,9 +341,10 @@ func TestStepResult_AnETagThatMayCoverAnEditIsNotRecordedAsTheMoves(t *testing.T
 			}, &syncfixture.ExecutorMockDownloader{}, &syncfixture.ExecutorMockUploader{})
 			work := stepOf(&syncdomain.Action{
 				Type: syncdomain.ActionRemoteMove, Path: "new.txt", OldPath: "old.txt", ItemID: "moved-id", DriveID: driveID,
-				View: &syncdomain.PathView{Path: "old.txt", Remote: &syncdomain.RemoteState{
+				RemotePath: "old.txt",
+				Remote: &syncdomain.RemoteState{
 					DriveID: driveID, ItemID: "moved-id", ItemType: syncdomain.ItemTypeFile, ETag: tt.planned.ETag, Hash: tt.planned.Hash,
-				}},
+				},
 			})
 			work.Step.Before.Facts = tt.planned
 
@@ -380,16 +380,15 @@ func TestStepResult_AMoveHereKeepsWhatIsKnownOfTheFile(t *testing.T) {
 		{name: "another took its name", another: true, oldP: "moved.txt", newP: "again.txt"},
 	} {
 		facts := known
-		view := &syncdomain.BaselineEntry{
-			Path: tt.oldP, ItemType: syncdomain.ItemTypeFile, LocalHash: syncfixture.HashContentQuickXor(t, "hi"),
-			LocalSize: 2, LocalSizeKnown: true,
+		planned := &syncdomain.LocalState{
+			ItemType: syncdomain.ItemTypeFile, Hash: syncfixture.HashContentQuickXor(t, "hi"), Size: 2,
 			LocalDevice: identity.Device, LocalInode: identity.Inode, LocalBirthTime: identity.BirthTime, LocalHasIdentity: true,
 		}
 		if tt.another {
-			view.LocalInode++
+			planned.LocalInode++
 		}
 		work := stepOf(&syncdomain.Action{
-			Type: syncdomain.ActionLocalMove, Path: tt.newP, OldPath: tt.oldP, View: &syncdomain.PathView{Path: tt.newP, Baseline: view},
+			Type: syncdomain.ActionLocalMove, Path: tt.newP, OldPath: tt.oldP, Local: planned,
 		})
 		work.Step.Before = syncdecide.Held{Facts: facts, Version: 3}
 

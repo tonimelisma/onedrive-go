@@ -38,7 +38,6 @@ func TestRecordFrontier_OneActionPassLeavesItsRecord(t *testing.T) {
 		Path:    "only.txt",
 		DriveID: driveid.New(syncfixture.EngineTestDriveID),
 		ItemID:  "only-item",
-		View:    &syncdomain.PathView{Path: "only.txt"},
 	}, 1)
 
 	frontier, err := rt.reduceReadyFrontierStage(ctx, []*syncdomain.TrackedAction{only})
@@ -68,7 +67,6 @@ func TestRecordFrontier_RecordsTheOrderTheFrontierLeavesIn(t *testing.T) {
 			Path:    name,
 			DriveID: driveID,
 			ItemID:  name + "-item",
-			View:    &syncdomain.PathView{Path: name},
 		}, int64(i+1))
 		ready = append(ready, ta)
 	}

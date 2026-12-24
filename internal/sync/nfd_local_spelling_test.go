@@ -305,10 +305,7 @@ func TestExecuteRemoteDelete_NFDNamedLocalFileBackIsSuperseded(t *testing.T) {
 
 	action := &syncdomain.Action{
 		Type: syncdomain.ActionRemoteDelete, Path: stored, ItemID: "item-a", DriveID: driveID,
-		View: &syncdomain.PathView{
-			Path:   stored,
-			Remote: &syncdomain.RemoteState{DriveID: driveID, ItemID: "item-a", ItemType: syncdomain.ItemTypeFile, ETag: "etag-a", Hash: "hash-a"},
-		},
+		Remote: &syncdomain.RemoteState{DriveID: driveID, ItemID: "item-a", ItemType: syncdomain.ItemTypeFile, ETag: "etag-a", Hash: "hash-a"},
 	}
 	outcome := syncexec.NewExecution(cfg, syncfixture.EmptyBaseline()).ExecuteRemoteDelete(t.Context(), action)
 

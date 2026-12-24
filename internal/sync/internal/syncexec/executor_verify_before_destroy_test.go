@@ -83,10 +83,7 @@ func TestExecuteRemoteDelete_LocalPathReappearedIsSuperseded(t *testing.T) {
 
 	action := &syncdomain.Action{
 		Type: syncdomain.ActionRemoteDelete, Path: "a.txt", ItemID: "item-a", DriveID: driveID,
-		View: &syncdomain.PathView{
-			Path:   "a.txt",
-			Remote: &syncdomain.RemoteState{DriveID: driveID, ItemID: "item-a", ItemType: syncdomain.ItemTypeFile, ETag: "etag-a", Hash: "hash-a"},
-		},
+		Remote: &syncdomain.RemoteState{DriveID: driveID, ItemID: "item-a", ItemType: syncdomain.ItemTypeFile, ETag: "etag-a", Hash: "hash-a"},
 	}
 	outcome := NewExecution(cfg, syncfixture.EmptyBaseline()).ExecuteRemoteDelete(t.Context(), action)
 
@@ -116,11 +113,7 @@ func TestDeleteLocalFolder_OnlyIgnoredChildrenConverges(t *testing.T) {
 
 	action := &syncdomain.Action{
 		Type: syncdomain.ActionLocalDelete, Path: "X", ItemID: "folder-x", DriveID: driveid.New(synctest.TestDriveID),
-		View: &syncdomain.PathView{
-			Path:     "X",
-			Baseline: &syncdomain.BaselineEntry{Path: "X", ItemID: "folder-x", ItemType: syncdomain.ItemTypeFolder},
-			Local:    &syncdomain.LocalState{ItemType: syncdomain.ItemTypeFolder},
-		},
+		Local: &syncdomain.LocalState{ItemType: syncdomain.ItemTypeFolder},
 	}
 	outcome := NewExecution(cfg, syncfixture.EmptyBaseline()).ExecuteLocalDelete(t.Context(), action)
 
@@ -236,10 +229,7 @@ func TestExecuteRemoteDelete_LocalAbsenceHoldsBelowAFileAndAcrossATypeChange(t *
 			tc.local(t, syncRoot)
 			action := &syncdomain.Action{
 				Type: syncdomain.ActionRemoteDelete, Path: tc.path, ItemID: "item-a", DriveID: driveID,
-				View: &syncdomain.PathView{
-					Path:   tc.path,
-					Remote: &syncdomain.RemoteState{DriveID: driveID, ItemID: "item-a", ItemType: syncdomain.ItemTypeFile, ETag: "etag-a", Hash: "hash-a"},
-				},
+				Remote: &syncdomain.RemoteState{DriveID: driveID, ItemID: "item-a", ItemType: syncdomain.ItemTypeFile, ETag: "etag-a", Hash: "hash-a"},
 			}
 
 			outcome := NewExecution(cfg, syncfixture.EmptyBaseline()).ExecuteRemoteDelete(t.Context(), action)
@@ -276,15 +266,12 @@ func TestExecuteRemoteDelete_AFileReplacedHereRunsOnlyWhileThePlannedItemHoldsTh
 	require.NoError(t, err)
 
 	action := &syncdomain.Action{
-		Type: syncdomain.ActionRemoteDelete, Path: "a.txt", ItemID: "item-a", DriveID: driveID, DeletesReplacedHere: true,
-		View: &syncdomain.PathView{
-			Path:   "a.txt",
-			Remote: &syncdomain.RemoteState{DriveID: driveID, ItemID: "item-a", ItemType: syncdomain.ItemTypeFile, ETag: "etag-a", Hash: "hash-a"},
-			Local: &syncdomain.LocalState{
-				ItemType: syncdomain.ItemTypeFile, LocalDevice: moved.Device, LocalInode: moved.Inode,
-				LocalBirthTime: moved.BirthTime, LocalHasIdentity: true,
-			},
+		Type: syncdomain.ActionRemoteDelete, Path: "a.txt", ItemID: "item-a", DriveID: driveID,
+		ReplacedBy: &syncdomain.LocalState{
+			ItemType: syncdomain.ItemTypeFile, LocalDevice: moved.Device, LocalInode: moved.Inode,
+			LocalBirthTime: moved.BirthTime, LocalHasIdentity: true,
 		},
+		Remote: &syncdomain.RemoteState{DriveID: driveID, ItemID: "item-a", ItemType: syncdomain.ItemTypeFile, ETag: "etag-a", Hash: "hash-a"},
 	}
 
 	// Another entry took the path since planning: the file is back.
@@ -298,7 +285,7 @@ func TestExecuteRemoteDelete_AFileReplacedHereRunsOnlyWhileThePlannedItemHoldsTh
 
 	again, err := tree.IdentityNoFollow("a.txt")
 	require.NoError(t, err)
-	action.View.Local.LocalDevice, action.View.Local.LocalInode, action.View.Local.LocalBirthTime = again.Device, again.Inode, again.BirthTime
+	action.ReplacedBy.LocalDevice, action.ReplacedBy.LocalInode, action.ReplacedBy.LocalBirthTime = again.Device, again.Inode, again.BirthTime
 	outcome = NewExecution(cfg, syncfixture.EmptyBaseline()).ExecuteRemoteDelete(t.Context(), action)
 	syncfixture.RequireOutcomeSuccess(t, &outcome)
 	assert.Equal(t, []string{"item-a"}, deleted, "the planned item holds the path, so the replaced file goes")

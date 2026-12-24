@@ -23,8 +23,8 @@ type ActionCompletion struct {
 	OldPath    string
 	DriveID    driveid.ID
 	ActionType ActionType
-	// ItemType is the kind of item the action touched, as its planned view
-	// says (ResolveItemType): what the activity feed tells a summary.
+	// ItemType is the kind of item the action touched (Action.ItemType): what
+	// the activity feed tells a summary.
 	ItemType          ItemType
 	Success           bool
 	ErrMsg            string

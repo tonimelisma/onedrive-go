@@ -245,7 +245,7 @@ func (wp *WorkerPool) logActionStarted(ctx context.Context, ta *syncdomain.Track
 	attrs = append(attrs,
 		slog.String("item_id", action.ItemID),
 		slog.String("drive_id", action.DriveID.String()),
-		slog.String("planned_sides", plannedSides(action.View)),
+		slog.String("planned_sides", plannedSides(action)),
 	)
 	if action.Type == syncdomain.ActionFolderCreate {
 		attrs = append(attrs, slog.String("create_side", action.CreateSide.String()))
@@ -260,19 +260,13 @@ func (wp *WorkerPool) logActionStarted(ctx context.Context, ta *syncdomain.Track
 	wp.logger.LogAttrs(ctx, slog.LevelDebug, "action started", attrs...)
 }
 
-// plannedSides names the sides the plan saw an action's path on.
-func plannedSides(view *syncdomain.PathView) string {
-	if view == nil {
-		return ""
-	}
+// plannedSides names the sides whose facts the action has.
+func plannedSides(action *syncdomain.Action) string {
 	var sides []string
-	if view.Baseline != nil {
-		sides = append(sides, "baseline")
-	}
-	if view.Local != nil {
+	if action.Local != nil {
 		sides = append(sides, "local")
 	}
-	if view.Remote != nil {
+	if action.Remote != nil {
 		sides = append(sides, "remote")
 	}
 

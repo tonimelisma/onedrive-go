@@ -522,7 +522,6 @@ func wedgedCommitCompletion(t *testing.T) syncdomain.ActionCompletion {
 		Path:       "Projects",
 		DriveID:    driveid.New(syncfixture.EngineTestDriveID),
 		CreateSide: syncdomain.CreateRemote,
-		View:       &syncdomain.PathView{Path: "Projects"},
 	}
 	steps := syncexec.NewStepBook(&stepRecords{SyncStore: store, driveID: action.DriveID})
 	steps.Put(1, &syncexec.StepWork{

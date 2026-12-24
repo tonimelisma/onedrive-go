@@ -481,7 +481,6 @@ func TestEngineFlow_AdmitReady_RehomedWorkDoesNotStrandItsOldScope(t *testing.T)
 		Item:    syncfixture.ItemAt("moved.txt"),
 		Path:    "moved.txt",
 		DriveID: eng.driveID,
-		View:    &syncdomain.PathView{Path: "moved.txt"},
 	}, 1)
 	ready.IsTrial = true
 	ready.TrialScopeKey = syncdomain.SKService()
@@ -517,7 +516,6 @@ func TestEngineFlow_AdmitReady_TrialCandidateClearsStaleBlockedRetryWhenScopeNoL
 		Item:    syncfixture.ItemAt("trial.txt"),
 		Path:    "trial.txt",
 		DriveID: eng.driveID,
-		View:    &syncdomain.PathView{Path: "trial.txt"},
 	}, 1)
 	ready.IsTrial = true
 	ready.TrialScopeKey = scopeKey
@@ -548,7 +546,6 @@ func TestEngineFlow_AdmitReady_TrialCandidateStillMatchingScopeDispatchesWithout
 		Item:    syncfixture.ItemAt("trial.txt"),
 		Path:    "trial.txt",
 		DriveID: eng.driveID,
-		View:    &syncdomain.PathView{Path: "trial.txt"},
 	}, 1)
 	ready.IsTrial = true
 	ready.TrialScopeKey = scopeKey

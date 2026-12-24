@@ -334,7 +334,7 @@ neither reads nor writes it.
 store is new it takes no delete from before it (R-2.5.9,
 [sync-decision.md](sync-decision.md), Recognize 4).
 
-`out_of_sight` has the paths here that could not be read at the last look. A
+`out_of_sight` has the paths here whose truth the last scan could not record. A
 path that was not among them has just gone out of sight, and what is missing
 may have been moved into it ([sync-decision.md](sync-decision.md), Recognize 3).
 

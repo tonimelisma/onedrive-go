@@ -95,7 +95,6 @@ func TestExecutor_LocalMove_DestinationTakenAfterTheCheckIsKept(t *testing.T) {
 
 			o := e.ExecuteMove(t.Context(), &syncdomain.Action{
 				Type: syncdomain.ActionLocalMove, Path: entry.dst, OldPath: entry.src,
-				View: &syncdomain.PathView{Path: entry.dst},
 			})
 
 			syncfixture.RequireOutcomeFailure(t, &o)
@@ -136,7 +135,7 @@ func TestExecutor_LocalMove_OldNameThatCannotBeRemovedIsAMoveThatHappened(t *tes
 	moving := syncfixture.EntryIdentity(t, filepath.Join(syncRoot, "a.txt"))
 
 	o := e.ExecuteMove(t.Context(), &syncdomain.Action{
-		Type: syncdomain.ActionLocalMove, Path: "b.txt", OldPath: "a.txt", View: &syncdomain.PathView{Path: "b.txt"},
+		Type: syncdomain.ActionLocalMove, Path: "b.txt", OldPath: "a.txt",
 	})
 
 	syncfixture.RequireOutcomeSuccess(t, &o)
@@ -193,16 +192,16 @@ func TestExecutor_LocalMove_RecordsItsIntentAroundTheRename(t *testing.T) {
 	require.NoError(t, os.Mkdir(filepath.Join(syncRoot, "Folder"), 0o700))
 
 	moved := e.ExecuteMove(t.Context(), &syncdomain.Action{
-		Type: syncdomain.ActionLocalMove, Path: "b.txt", OldPath: "a.txt", View: &syncdomain.PathView{Path: "b.txt"},
+		Type: syncdomain.ActionLocalMove, Path: "b.txt", OldPath: "a.txt",
 	})
 	syncfixture.RequireOutcomeSuccess(t, &moved)
 	refused := e.ExecuteMove(t.Context(), &syncdomain.Action{
-		Type: syncdomain.ActionLocalMove, Path: "taken.txt", OldPath: "b.txt", View: &syncdomain.PathView{Path: "taken.txt"},
+		Type: syncdomain.ActionLocalMove, Path: "taken.txt", OldPath: "b.txt",
 	})
 	assert.False(t, refused.Success, "the destination is taken")
 	folder := e.ExecuteMove(t.Context(), &syncdomain.Action{
 		Type: syncdomain.ActionLocalMove, Path: "Moved", OldPath: "Folder",
-		View: &syncdomain.PathView{Path: "Moved", Baseline: &syncdomain.BaselineEntry{ItemType: syncdomain.ItemTypeFolder}},
+		Local: &syncdomain.LocalState{ItemType: syncdomain.ItemTypeFolder},
 	})
 	syncfixture.RequireOutcomeSuccess(t, &folder)
 

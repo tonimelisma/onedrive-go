@@ -199,15 +199,12 @@ func TestExecuteRemoteDelete_DoesNotUsePathConvergenceDelete(t *testing.T) {
 		Type:   syncdomain.ActionRemoteDelete,
 		Path:   "docs/report.txt",
 		ItemID: "remote-item-id",
-		View: &syncdomain.PathView{
-			Path: "docs/report.txt",
-			Remote: &syncdomain.RemoteState{
-				DriveID:  driveID,
-				ItemID:   "remote-item-id",
-				ItemType: syncdomain.ItemTypeFile,
-				ETag:     "etag-1",
-				Size:     1,
-			},
+		Remote: &syncdomain.RemoteState{
+			DriveID:  driveID,
+			ItemID:   "remote-item-id",
+			ItemType: syncdomain.ItemTypeFile,
+			ETag:     "etag-1",
+			Size:     1,
 		},
 	}
 
@@ -241,14 +238,11 @@ func TestExecuteRemoteDelete_NotFoundPreflightReturnsStalePreconditionAndDoesNot
 		Path:    "docs/report.txt",
 		ItemID:  "remote-item-id",
 		DriveID: driveID,
-		View: &syncdomain.PathView{
-			Path: "docs/report.txt",
-			Remote: &syncdomain.RemoteState{
-				DriveID:  driveID,
-				ItemID:   "remote-item-id",
-				ItemType: syncdomain.ItemTypeFile,
-				ETag:     "etag-1",
-			},
+		Remote: &syncdomain.RemoteState{
+			DriveID:  driveID,
+			ItemID:   "remote-item-id",
+			ItemType: syncdomain.ItemTypeFile,
+			ETag:     "etag-1",
 		},
 	}
 
@@ -285,14 +279,11 @@ func TestExecuteRemoteDelete_ETagMismatchPreflightReturnsStalePreconditionAndDoe
 		Path:    "docs/report.txt",
 		ItemID:  "remote-item-id",
 		DriveID: driveID,
-		View: &syncdomain.PathView{
-			Path: "docs/report.txt",
-			Remote: &syncdomain.RemoteState{
-				DriveID:  driveID,
-				ItemID:   "remote-item-id",
-				ItemType: syncdomain.ItemTypeFile,
-				ETag:     "etag-planned",
-			},
+		Remote: &syncdomain.RemoteState{
+			DriveID:  driveID,
+			ItemID:   "remote-item-id",
+			ItemType: syncdomain.ItemTypeFile,
+			ETag:     "etag-planned",
 		},
 	}
 
@@ -325,14 +316,11 @@ func TestExecuteRemoteDelete_TransientPreflightFailureIsOrdinaryFailure(t *testi
 		Path:    "docs/report.txt",
 		ItemID:  "remote-item-id",
 		DriveID: driveID,
-		View: &syncdomain.PathView{
-			Path: "docs/report.txt",
-			Remote: &syncdomain.RemoteState{
-				DriveID:  driveID,
-				ItemID:   "remote-item-id",
-				ItemType: syncdomain.ItemTypeFile,
-				ETag:     "etag-planned",
-			},
+		Remote: &syncdomain.RemoteState{
+			DriveID:  driveID,
+			ItemID:   "remote-item-id",
+			ItemType: syncdomain.ItemTypeFile,
+			ETag:     "etag-planned",
 		},
 	}
 

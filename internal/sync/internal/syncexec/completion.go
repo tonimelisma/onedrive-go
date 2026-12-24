@@ -40,7 +40,7 @@ func CompletionFromTrackedAction(
 		OldPath:              ta.Action.OldPath,
 		DriveID:              driveID,
 		ActionType:           ta.Action.Type,
-		ItemType:             syncdomain.ResolveItemType(ta.Action.View),
+		ItemType:             ta.Action.ItemType(),
 		Err:                  actionErr,
 		IsTrial:              ta.IsTrial,
 		TrialScopeKey:        ta.TrialScopeKey,

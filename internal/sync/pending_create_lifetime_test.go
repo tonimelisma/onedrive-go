@@ -46,7 +46,7 @@ func zeroByteCreatedItem() *graph.Item {
 // newFileUploadAction is the planned upload of a new file at path in the
 // drive's root.
 func newFileUploadAction(path string) *syncdomain.Action {
-	return &syncdomain.Action{Type: syncdomain.ActionUpload, Item: syncfixture.ItemAt(path), Path: path, DriveID: driveid.New(syncfixture.TestDriveID), View: &syncdomain.PathView{Path: path}}
+	return &syncdomain.Action{Type: syncdomain.ActionUpload, Item: syncfixture.ItemAt(path), Path: path, DriveID: driveid.New(syncfixture.TestDriveID)}
 }
 
 func requireNoPendingCreateAt(t *testing.T, store *syncstore.SyncStore, path, why string) {
@@ -518,7 +518,7 @@ func dispatchTestCreate(t *testing.T, rt *watchRuntime, id int64) *syncdomain.Tr
 
 	const path = "doc.txt"
 	return dispatchTestAction(t, rt, id, &syncdomain.Action{
-		Type: syncdomain.ActionUpload, Item: syncfixture.ItemAt(path), Path: path, DriveID: rt.cfg.driveID, View: &syncdomain.PathView{Path: path},
+		Type: syncdomain.ActionUpload, Item: syncfixture.ItemAt(path), Path: path, DriveID: rt.cfg.driveID,
 	})
 }
 

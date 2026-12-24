@@ -639,19 +639,21 @@ func releaseRowCrossesSymlink(exec *syncexec.Executor, row *syncdomain.BaselineE
 	return crosses || err != nil
 }
 
-// releaseAction is the local delete of one synced entry, planned from its
-// baseline row and, for a folder, the local truth the drain's last scan saw.
-func releaseAction(row *syncdomain.BaselineEntry, local *syncdomain.LocalState) syncdomain.Action {
+// releaseAction is the local delete of one synced entry: a file must still
+// hold the content its row records, a folder be the one the drain's last scan
+// saw, or the row's when that scan has none.
+func releaseAction(row *syncdomain.BaselineEntry, scanned *syncdomain.LocalState) syncdomain.Action {
+	local := scanned
+	if local == nil || row.ItemType != syncdomain.ItemTypeFolder {
+		local = &syncdomain.LocalState{
+			ItemType: row.ItemType, Hash: cmp.Or(row.LocalHash, row.RemoteHash), Size: row.LocalSize, Mtime: row.LocalMtime,
+			LocalCtime: row.LocalCtime, LocalDevice: row.LocalDevice, LocalInode: row.LocalInode,
+			LocalBirthTime: row.LocalBirthTime, LocalHasIdentity: row.LocalHasIdentity,
+		}
+	}
+
 	return syncdomain.Action{
-		Type:    syncdomain.ActionLocalDelete,
-		DriveID: row.DriveID,
-		ItemID:  row.ItemID,
-		Path:    row.Path,
-		View: &syncdomain.PathView{
-			Path:     row.Path,
-			Baseline: row,
-			Local:    local,
-		},
+		Type: syncdomain.ActionLocalDelete, DriveID: row.DriveID, ItemID: row.ItemID, Path: row.Path, Local: local,
 	}
 }
 

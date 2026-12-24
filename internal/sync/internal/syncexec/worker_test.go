@@ -312,12 +312,10 @@ func TestWorkerPool_StopCancelsWork(t *testing.T) {
 			Path:    "slow.txt",
 			DriveID: driveid.New("0000000000000001"),
 			ItemID:  "slow-id",
-			View: &syncdomain.PathView{
-				Remote: &syncdomain.RemoteState{
-					ItemID:  "slow-id",
-					DriveID: driveid.New("0000000000000001"),
-					Size:    100,
-				},
+			Remote: &syncdomain.RemoteState{
+				ItemID:  "slow-id",
+				DriveID: driveid.New("0000000000000001"),
+				Size:    100,
 			},
 		},
 	}
@@ -388,13 +386,11 @@ func TestWorkerPool_FailedOutcome(t *testing.T) {
 			Path:    "fail-me.txt",
 			DriveID: driveid.New("0000000000000001"),
 			ItemID:  "fail-id",
-			View: &syncdomain.PathView{
-				Remote: &syncdomain.RemoteState{
-					ItemID:  "fail-id",
-					DriveID: driveid.New("0000000000000001"),
-					Size:    10,
-					Hash:    "somehash",
-				},
+			Remote: &syncdomain.RemoteState{
+				ItemID:  "fail-id",
+				DriveID: driveid.New("0000000000000001"),
+				Size:    10,
+				Hash:    "somehash",
 			},
 		},
 	}
@@ -448,12 +444,10 @@ func TestWorkerPool_PanicRecovery(t *testing.T) {
 			Path:    "panic-me.txt",
 			DriveID: driveid.New("0000000000000001"),
 			ItemID:  "panic-id",
-			View: &syncdomain.PathView{
-				Remote: &syncdomain.RemoteState{
-					ItemID:  "panic-id",
-					DriveID: driveid.New("0000000000000001"),
-					Size:    10,
-				},
+			Remote: &syncdomain.RemoteState{
+				ItemID:  "panic-id",
+				DriveID: driveid.New("0000000000000001"),
+				Size:    10,
 			},
 		},
 	}
@@ -497,7 +491,6 @@ func TestActionCompletion_PopulatesFromAction(t *testing.T) {
 			Path:    "shared-action.txt",
 			DriveID: driveid.New("0000000000000001"),
 			ItemID:  "del-id",
-			View:    &syncdomain.PathView{},
 		},
 	}
 
@@ -551,12 +544,10 @@ func TestActionCompletion_HTTPStatusAndRetryAfter(t *testing.T) {
 			Path:    "throttled.txt",
 			DriveID: driveid.New("0000000000000001"),
 			ItemID:  "throttled-id",
-			View: &syncdomain.PathView{
-				Remote: &syncdomain.RemoteState{
-					ItemID:  "throttled-id",
-					DriveID: driveid.New("0000000000000001"),
-					Size:    10,
-				},
+			Remote: &syncdomain.RemoteState{
+				ItemID:  "throttled-id",
+				DriveID: driveid.New("0000000000000001"),
+				Size:    10,
 			},
 		},
 	}
@@ -698,7 +689,6 @@ func TestWorkerPool_StopReturnsWhileWorkerHashesBeforeUpload(t *testing.T) {
 		Type:    syncdomain.ActionUpload,
 		Path:    "slow.bin",
 		DriveID: driveid.New("0000000000000001"),
-		View:    &syncdomain.PathView{Path: "slow.bin"},
 	}}
 	acts := newTestActions()
 	acts.Add(&actions[0], 0)

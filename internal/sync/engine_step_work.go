@@ -667,8 +667,7 @@ func stepAction(s *stepWork, step *syncdecide.Step, flow *engineFlow) syncdomain
 	here, there := &s.Item(step.Item).Sides[syncdecide.Here], &s.Item(step.Item).Sides[syncdecide.OneDrive]
 	herePath := sidePath(s, syncdecide.Here, here.On())
 	therePath := sidePath(s, syncdecide.OneDrive, there.On())
-	view := &syncdomain.PathView{}
-	action := syncdomain.Action{Item: int64(step.Item), DriveID: flow.cfg.driveID, ItemID: there.Facts.ID, View: view}
+	action := syncdomain.Action{Item: int64(step.Item), DriveID: flow.cfg.driveID, ItemID: there.Facts.ID}
 	local := func() *syncdomain.LocalState { return localStateOf(step.Type, &here.Facts) }
 	remote := func() *syncdomain.RemoteState {
 		return &syncdomain.RemoteState{
@@ -680,38 +679,37 @@ func stepAction(s *stepWork, step *syncdecide.Step, flow *engineFlow) syncdomain
 	switch {
 	case step.Side == syncdecide.Here && step.Kind == syncdecide.Make:
 		action.Path = sidePath(s, syncdecide.Here, step.To)
-		action.Type, action.RequireMissingLocalTarget = syncdomain.ActionDownload, true
+		action.Type = syncdomain.ActionDownload
 		if folder {
 			action.Type, action.CreateSide = syncdomain.ActionFolderCreate, syncdomain.CreateLocal
 		}
-		view.Path, view.Remote = therePath, remote()
+		action.RemotePath, action.Remote = therePath, remote()
 	case step.Side == syncdecide.Here && step.Kind == syncdecide.Write:
 		action.Type, action.Path = syncdomain.ActionDownload, herePath
-		view.Path, view.Remote, view.Local = therePath, remote(), local()
+		action.RemotePath, action.Remote, action.Local = therePath, remote(), local()
 	case step.Side == syncdecide.Here && step.Kind == syncdecide.Delete:
-		action.Type, action.Path = syncdomain.ActionLocalDelete, herePath
-		view.Local, view.Baseline = local(), localBaseline(herePath, step.Type, &here.Facts)
+		action.Type, action.Path, action.Local = syncdomain.ActionLocalDelete, herePath, local()
 	case step.Side == syncdecide.Here:
 		action.Type, action.OldPath, action.Path = localMoveType(step), herePath, sidePath(s, syncdecide.Here, step.To)
-		view.Baseline = localBaseline(herePath, step.Type, &here.Facts)
+		action.Local = local()
 	case step.Kind == syncdecide.Make && folder:
 		action.Type, action.CreateSide, action.Path = syncdomain.ActionFolderCreate, syncdomain.CreateRemote, herePath
-		action.ItemID, view.Local = "", local()
+		action.ItemID, action.Local = "", local()
 	case step.Kind == syncdecide.Make:
-		action.Type, action.Path, action.ItemID, view.Local = syncdomain.ActionUpload, herePath, "", local()
+		action.Type, action.Path, action.ItemID, action.Local = syncdomain.ActionUpload, herePath, "", local()
 	case step.Kind == syncdecide.Write:
 		action.Type, action.Path = syncdomain.ActionUpload, herePath
-		view.Path, view.Local, view.Remote = therePath, local(), remote()
+		action.RemotePath, action.Local, action.Remote = therePath, local(), remote()
 	case step.Kind == syncdecide.Delete:
 		action.Type, action.Path = syncdomain.ActionRemoteDelete, therePath
 		if here.Presence == syncdecide.Gone {
 			action.Path = herePath
 		}
-		view.Path, view.Remote = therePath, remote()
+		action.RemotePath, action.Remote = therePath, remote()
 		s.nameSuccessor(step.Item, &action)
 	default:
 		action.Type, action.OldPath, action.Path = syncdomain.ActionRemoteMove, therePath, sidePath(s, syncdecide.OneDrive, step.To)
-		view.Remote = remote()
+		action.Remote = remote()
 	}
 
 	return action
@@ -731,8 +729,7 @@ func localMoveType(step *syncdecide.Step) syncdomain.ActionType {
 // former name: it is no sign that the deleted item came back.
 func (s *stepWork) nameSuccessor(deleted syncdecide.Key, action *syncdomain.Action) {
 	if x := s.Item(s.StandsHere(s.Item(deleted).Sides[syncdecide.Here].On())); x != nil && x.Key != deleted {
-		action.DeletesReplacedHere = true
-		action.View.Local = localStateOf(x.Type, &x.Sides[syncdecide.Here].Facts)
+		action.ReplacedBy = localStateOf(x.Type, &x.Sides[syncdecide.Here].Facts)
 	}
 }
 
@@ -741,16 +738,6 @@ func localStateOf(itemType syncdomain.ItemType, f *syncdecide.Facts) *syncdomain
 		ItemType: itemType, Size: f.Size, Hash: f.Hash, Mtime: f.ModTime, LocalCtime: f.ChangeTime,
 		LocalDevice: f.Identity.Device, LocalInode: f.Identity.Inode, LocalBirthTime: f.Identity.BirthTime,
 		LocalHasIdentity: f.HasIdentity,
-	}
-}
-
-// localBaseline is what the entry here must still be for sync to move or
-// delete it.
-func localBaseline(path string, itemType syncdomain.ItemType, f *syncdecide.Facts) *syncdomain.BaselineEntry {
-	return &syncdomain.BaselineEntry{
-		Path: path, ItemType: itemType, LocalHash: f.Hash, LocalSize: f.Size, LocalSizeKnown: itemType == syncdomain.ItemTypeFile,
-		LocalMtime: f.ModTime, LocalCtime: f.ChangeTime, LocalDevice: f.Identity.Device, LocalInode: f.Identity.Inode,
-		LocalBirthTime: f.Identity.BirthTime, LocalHasIdentity: f.HasIdentity,
 	}
 }
 

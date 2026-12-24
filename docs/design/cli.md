@@ -513,7 +513,7 @@ The console prints:
   removed, files and folders apart ("deleted 3 files and 1 folder locally",
   "Would delete 1 folder on OneDrive"): the engine marks an activity of a
   folder, planned or done (`Activity.Folder`, from
-  `syncdomain.ResolveItemType`, the item the delete removes). A folder
+  `syncdomain.Action.ItemType`, the item the delete removes). A folder
   with files is one activity per file and one for the folder, since a
   folder's delete waits for everything in it. A deleted folder's own line
   ends with `/`, and under `--json` its `activity` line carries

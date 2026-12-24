@@ -33,7 +33,6 @@ func uploadIntoFolder(t *testing.T, cfg *ExecutorConfig, syncRoot, name string) 
 		Type:    syncdomain.ActionUpload,
 		Path:    "folder/" + name,
 		DriveID: driveid.New(synctest.TestDriveID),
-		View:    &syncdomain.PathView{Path: "folder/" + name},
 	}
 
 	return NewExecution(cfg, parentChecksFolderBaseline()).ExecuteUpload(t.Context(), action)
@@ -142,7 +141,6 @@ func TestExecutor_CreateRemoteFolder_IntoAParentGoneMidPlanIsAParentGoneFact(t *
 		Path:       "folder/child",
 		CreateSide: syncdomain.CreateRemote,
 		DriveID:    driveID,
-		View:       &syncdomain.PathView{Path: "folder/child"},
 	}
 
 	o := e.ExecuteFolderCreate(t.Context(), action)

@@ -22,23 +22,41 @@ func (c DeferredCounts) Total() int {
 		c.LocalDeletes + c.RemoteDeletes
 }
 
-// Action is an instruction for the executor, made from a step of the decision.
+// Action is what the executor is told to do to one item: a step of the
+// decision, with the paths the item has at that moment and what each side the
+// step names must still hold.
 type Action struct {
-	Type                      ActionType
-	Item                      int64 // the item it is about
-	DriveID                   driveid.ID
-	ItemID                    string
-	Path                      string           // canonical path (destination for moves)
-	OldPath                   string           // source path (moves only)
-	CreateSide                FolderCreateSide // for folder creates
-	View                      *PathView        // full three-way context
-	RequireMissingLocalTarget bool             // downloads after preserving a local conflict copy
-	// DeletesReplacedHere marks a remote delete of a synced file deleted
-	// here whose path here now holds another synced item, which a remote
-	// move of the plan brings onto the path on OneDrive once this delete
-	// has run. The entry here is not the deleted file coming back: the delete
-	// runs while that entry has the identity planned in View.Local.
-	DeletesReplacedHere bool
+	Type       ActionType
+	Item       int64 // the item it is about
+	DriveID    driveid.ID
+	ItemID     string
+	Path       string           // where it is here, or goes (destination for moves)
+	OldPath    string           // where a move takes it from
+	RemotePath string           // where OneDrive has it, empty when that is Path
+	CreateSide FolderCreateSide // for folder creates
+	// Local is what the item must still be here. A download without it makes
+	// a new file, and nothing may stand at Path.
+	Local *LocalState
+	// Remote is what OneDrive has of the item.
+	Remote *RemoteState
+	// ReplacedBy is, for a delete on OneDrive, the other synced item that
+	// took the path here, which a move of the plan brings onto the path on
+	// OneDrive once this delete has run. That entry is not the deleted item
+	// coming back.
+	ReplacedBy *LocalState
+}
+
+// ItemType is the type of the item the action works on. An action that knows
+// neither side is about a file.
+func (a *Action) ItemType() ItemType {
+	switch {
+	case a.Remote != nil:
+		return a.Remote.ItemType
+	case a.Local != nil:
+		return a.Local.ItemType
+	default:
+		return ItemTypeFile
+	}
 }
 
 // ThrottleTargetKey returns the narrowest remote boundary that can be blocked
@@ -101,16 +119,4 @@ type ActionOutcome struct {
 	// that folder, so the store can tell it from a new folder later created
 	// at the path.
 	KeptLocally bool
-}
-
-// ActionViewPath is the path an action's view describes, else its own path.
-func ActionViewPath(action *Action) string {
-	if action != nil && action.View != nil && action.View.Path != "" {
-		return action.View.Path
-	}
-	if action != nil {
-		return action.Path
-	}
-
-	return ""
 }

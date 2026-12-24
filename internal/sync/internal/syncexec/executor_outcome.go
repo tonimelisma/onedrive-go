@@ -81,9 +81,9 @@ func (e *Executor) folderOutcome(action *syncdomain.Action, folder string) syncd
 		ItemID:  action.ItemID,
 	}
 
-	if action.View != nil && action.View.Remote != nil {
-		o.ItemID = action.View.Remote.ItemID
-		o.ETag = action.View.Remote.ETag
+	if action.Remote != nil {
+		o.ItemID = action.Remote.ItemID
+		o.ETag = action.Remote.ETag
 	}
 	e.observeLocalIdentity(&o, folder)
 
@@ -126,13 +126,4 @@ func (e *Executor) moveOutcome(action *syncdomain.Action) syncdomain.ActionOutco
 		DriveID: e.resolveDriveID(action),
 		ItemID:  action.ItemID,
 	}
-}
-
-// plannedRemoteItemType is the remote item type the decision saw for action.
-func plannedRemoteItemType(action *syncdomain.Action) syncdomain.ItemType {
-	if planned := plannedRemoteStateForPrecondition(action); planned != nil {
-		return planned.ItemType
-	}
-
-	return syncdomain.ResolveItemType(action.View)
 }

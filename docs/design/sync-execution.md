@@ -52,7 +52,7 @@ scope lifecycle. It performs one action and reports the concrete outcome.
 | Folder eTag churn from descendant changes neither supersedes a folder move nor conditions it, while a file's eTag mismatch still supersedes. | `TestExecutor_RemoteMove_FolderETagChurnFromChildrenDoesNotSupersede`, `TestExecutor_RemoteMove_FileETagMismatchStillSupersedes`, `TestRunOnce_LocalFolderMoveSurvivesFolderETagChurn` |
 | A step records observed or proven local facts, keep a pending remote edit visible, and folder creates record local filesystem identity. | `TestStepResult_AMoveHereKeepsWhatIsKnownOfTheFile`, `TestExecutor_CreateLocalFolder_RecordsFilesystemIdentity` |
 | Edit/edit and create/create conflicts keep both versions: the file here gets a conflict name, OneDrive's version comes down at the path, and the copy goes up. | `TestRunOnce_ConflictingEditsOfAnNFDNamedFileKeepBoth`, `TestRunOnce_AConflictCopyIsNoRenameWhenTheDownloadAfterItFails`, `TestRunOnce_AConflictCopyAtThePassBoundIsUploaded` |
-| A file edited here and deleted on OneDrive goes up again, while a stale local delete ends as superseded, so that the next look decides instead of the executor. | `TestExecutor_Conflict_EditDelete_RecreatesRemoteFromLocal`, `TestExecutor_LocalDelete_HashMismatch_ReturnsStalePrecondition`, `TestExecutor_LocalDelete_NoBaselineHashAndChangedFile_PreservesLocalContent`, `TestExecutor_LocalDelete_NoLocalHashIsJudgedByTheRemoteHash`, `TestExecutor_LocalDelete_NoBaselineEvidence_PreservesLocalContent` |
+| A file edited here and deleted on OneDrive goes up again, while a stale local delete ends as superseded, so that the next look decides instead of the executor. | `TestExecutor_Conflict_EditDelete_RecreatesRemoteFromLocal`, `TestExecutor_LocalDelete_HashMismatch_ReturnsStalePrecondition`, `TestExecutor_LocalDelete_NoBaselineHashAndChangedFile_PreservesLocalContent`, `TestExecutor_LocalDelete_SizeAndTimeProveNothing`, `TestExecutor_LocalDelete_NoBaselineEvidence_PreservesLocalContent` |
 | Every step but a plain move is written down before it runs, and the worker records what it left before it reports the end, also as the run is being stopped. | `TestWorkerPool_RecordsTheStepsItRan`, `TestWorkerPool_RecordsAStepThatEndedAsTheRunWasCanceled`, `TestStoreItems_ACrashLosesTheRecordNotTheNote` |
 | Local mutation is refused beneath a symlinked ancestor, at every mutating action, with the target content outside the sync root left byte-identical. | `TestExecutor_Download_SymlinkedAncestorIsBlocked`, `TestExecutor_LocalMove_SymlinkedAncestorSourceIsBlocked`, `TestExecutor_LocalMove_SymlinkedAncestorDestinationIsBlocked`, `TestExecutor_CreateLocalFolder_SymlinkedAncestorIsBlocked`, `TestExecutor_LocalDelete_SymlinkedAncestorReturnsStalePrecondition`, `TestExecutor_LocalDelete_AliasItselfStillRemovesOnlyTheSymlink`, `TestExecutor_LocalMove_WithoutSymlinkBoundarySucceeds` |
 | Uploads read through a followed alias: a file beneath a directory symlink whose target is outside the sync root uploads with the target content, its followed facts are still checked against the plan, the same path still refuses a download, and a path that lexically leaves the root is refused. | `TestRunOnce_FollowSymlinks_UploadsFileInsideDirectoryAliasOutsideRoot`, `TestExecutor_Upload_UnderFollowedDirectoryAliasSucceeds`, `TestExecutor_Upload_UnderFollowedDirectoryAliasDetectsChangedTarget`, `TestExecutor_UnderFollowedDirectoryAlias_UploadReadsButDownloadStaysRefused`, `TestExecutor_Upload_PathLeavingSyncRootIsRefused`, `TestExecutor_Upload_SymlinkAliasSourceUsesFollowedTargetPrecondition` |
@@ -152,14 +152,9 @@ than a corrupt one. Deleting on that row without a check would remove local
 content without ever asking whether the user changed it since -- the exact
 loss S4 exists to prevent, reached through the gap in S4's own precondition.
 
-The executor therefore verifies in three tiers: by hash when the baseline
-records one; otherwise by the baseline's recorded size and mtime; and when the
-baseline records neither, it refuses. Size and mtime are too weak to prove two
-files equal, which is why planning never uses them that way, but they are
-sound in this direction: any difference is proof the file changed. The refusal
-on no evidence is the same rule stated for the empty case -- absence of
-evidence is not evidence of sameness, and a destructive action may not run on
-it. Each refusal is a superseded precondition, so the next look decides again, and a row that later hashes cleanly deletes normally.
+The executor therefore deletes only on a hash that matches, and refuses when
+there is none. Size and mtime are no proof, since an edit can keep both, and a
+destructive action may not run on the absence of evidence. Each refusal is a superseded precondition, so the next look decides again, and a row that later hashes cleanly deletes normally.
 
 A create upload records its intent at the path before the request, and the
 new item as a pending create through `UploadOpts.OnCreated` before any
@@ -507,9 +502,9 @@ item's kind back at the exact name supersedes the delete. An entry of the other
 kind is the new half of a type-change replacement. On a case-insensitive
 volume a differently-cased name is the rename the delete belongs to, and what
 lies in a differently-cased folder is at another path (`exactLocalPathExists`
-compares every component). None of them blocks. Nor does the entry of a delete
-marked `DeletesReplacedHere`, while it has the identity the plan saw: the file
-was deleted here and another synced item took its path, which a remote move of
+compares every component). None of them blocks. Nor does the entry the
+action names (`Action.ReplacedBy`), while it has the identity the plan saw: the
+item was deleted here and another synced item took its path, which a remote move of
 the plan brings there on OneDrive once this delete has run. Any other entry
 there is the file back again.
 
@@ -748,10 +743,11 @@ mmap that does not update mtime, can still slip a change past it.
 No copy of the file is kept on this computer (R-6.4.9, ADR 0025): the way back
 is OneDrive's recycle bin, or the sharer's folder for a released shared folder.
 That makes the content check the whole protection, so it never rests on size
-and modification time: the synced content is the baseline's local hash, else
-the hash OneDrive gave for that version (`syncedContentHash`), and a file whose
-row has neither is kept and the delete superseded
-(`TestExecutor_LocalDelete_NoLocalHashIsJudgedByTheRemoteHash`). The crash
+and modification time: the action names the synced content by its hash (a
+released shared folder's file by the one OneDrive gave for that version when
+none was recorded here, `releaseAction`), and a file without one is kept and
+the delete superseded (`TestExecutor_LocalDelete_SizeAndTimeProveNothing`,
+`TestReleaseAction_AFileIsNamedByItsSyncedContent`). The crash
 point `delete.local_done` sits right after the unlink, before the outcome
 commits, and `delete.remote_done` right after a Graph DELETE succeeds
 (`docs/design/sync-engine.md`). A `.detach` sibling left by an interrupted run
@@ -768,8 +764,8 @@ a rename that both replaces and checks does not exist. The replaced version is
 in OneDrive's version history.
 
 Both download-target checks hash the existing file and compare it with
-`expectedDownloadTargetHash`: the hash of the version the plan observed, or,
-when the plan carries none, the baseline's local hash (R-2.2.5). Size, mtime
+the hash of the version the plan observed (`Action.Local`, R-2.2.5); without
+that hash the download is refused. Size, mtime
 and identity alone never prove the file is the synced version, because an
 in-place edit can keep all three; ctime is checked too
 (`plannedCtimeChanged`), and the upload source precondition applies the same
@@ -804,8 +800,8 @@ Both versions are kept:
 2. an `ActionDownload` brings OneDrive's version to the path
 3. an `ActionUpload` takes the copy up as a file of its own
 
-The download carries `RequireMissingLocalTarget`: it expects nothing at the
-path. A file that appears there before the download runs, or before its final
+The download has no `Action.Local`: it makes a new file and expects nothing at
+the path. A file that appears there before the download runs, or before its final
 atomic rename, is a stale local-write precondition, and the executor returns
 `ErrActionPreconditionChanged` instead of overwriting it.
 

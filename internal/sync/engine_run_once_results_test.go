@@ -91,19 +91,16 @@ func TestOneShotEngineLoop_UnauthorizedTerminatesAndDrainsQueuedReady(t *testing
 		Type: syncdomain.ActionUpload,
 		Item: syncfixture.ItemAt("root.txt"),
 		Path: "root.txt",
-		View: &syncdomain.PathView{Path: "root.txt"},
 	}, 1)
 	queued := runner.sched.Track(&syncdomain.Action{
 		Type: syncdomain.ActionUpload,
 		Item: syncfixture.ItemAt("queued.txt"),
 		Path: "queued.txt",
-		View: &syncdomain.PathView{Path: "queued.txt"},
 	}, 2)
 	runner.sched.Track(&syncdomain.Action{
 		Type: syncdomain.ActionDownload,
 		Item: syncfixture.ItemAt("auth.txt"),
 		Path: "auth.txt",
-		View: &syncdomain.PathView{Path: "auth.txt"},
 	}, 3)
 
 	results := make(chan syncdomain.ActionCompletion, 2)
@@ -216,7 +213,6 @@ func TestOneShotEngineLoop_SupersededCompletionIsNoSuccessAndNoRetry(t *testing.
 		Type: syncdomain.ActionUpload,
 		Item: syncfixture.ItemAt("root.txt"),
 		Path: "root.txt",
-		View: &syncdomain.PathView{Path: "root.txt"},
 	}, 1)
 	runner.sched.Running(root)
 
@@ -281,14 +277,12 @@ func TestOneShotRunner_HandleOneShotCompletion_AfterFatalReleasesNothing(t *test
 		Type: syncdomain.ActionUpload,
 		Item: syncfixture.ItemAt("root.txt"),
 		Path: "root.txt",
-		View: &syncdomain.PathView{Path: "root.txt"},
 	}, 1)
 
 	held := runner.sched.Track(&syncdomain.Action{
 		Type: syncdomain.ActionUpload,
 		Item: syncfixture.ItemAt("held.txt"),
 		Path: "held.txt",
-		View: &syncdomain.PathView{Path: "held.txt"},
 	}, 2)
 	runner.sched.Hold(held, syncsched.HeldRetry, syncdomain.ScopeKey{}, eng.nowFunc().Add(-time.Second))
 
@@ -372,7 +366,6 @@ func TestOneShotRunner_RunResultsLoopIdle_ReleasesDueHeldWorkBeforeBlocking(t *t
 		Type: syncdomain.ActionUpload,
 		Item: syncfixture.ItemAt("retry.txt"),
 		Path: "retry.txt",
-		View: &syncdomain.PathView{Path: "retry.txt"},
 	}, 1)
 	runner.sched.Hold(action, syncsched.HeldRetry, syncdomain.ScopeKey{}, eng.nowFunc().Add(-time.Second))
 

@@ -92,13 +92,13 @@ out.
    the item. So one unreadable folder keeps every delete here back until it can
    be read or leaves the synced tree; `status` names the folder
    (`TestRecognize_WhatWentOutOfSightIsNotGone`,
-   `TestByItem_WhatMovedIntoAFolderLongUnreadableIsNotDeleted`). What the scan
+   `TestSteps_WhatMovedIntoAFolderLongUnreadableIsNotDeleted`). What the scan
    did see and sync does not take, as a name OneDrive refuses, a file that is
    too large or a mount point sync does not cross, hides only what goes missing
    together with its appearing: it may stay for years, and the next look takes
    what the user deletes later for deleted
    (`TestRecognize_APartSyncDoesNotTakeHidesOnlyWhatWentWithIt`,
-   `TestByItem_ANameOneDriveRefusesKeepsNoLaterDeleteBack`).
+   `TestSteps_ANameOneDriveRefusesKeepsNoLaterDeleteBack`).
    A file moved into an ignored folder is not out of sight: it has left
    what is synced, so OneDrive's copy goes to the recycle bin and the file stays
    here

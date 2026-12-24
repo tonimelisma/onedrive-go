@@ -21,11 +21,8 @@ func RemoteFolderDeleteAction() *syncdomain.Action {
 		Path:    path,
 		ItemID:  itemID,
 		DriveID: driveID,
-		View: &syncdomain.PathView{
-			Path:     path,
-			Baseline: &syncdomain.BaselineEntry{Path: path, ItemID: itemID, ItemType: syncdomain.ItemTypeFolder},
-			Remote:   &syncdomain.RemoteState{DriveID: driveID, ItemID: itemID, ItemType: syncdomain.ItemTypeFolder, ETag: "etag-folder"},
-		},
+		Remote:  &syncdomain.RemoteState{DriveID: driveID, ItemID: itemID, ItemType: syncdomain.ItemTypeFolder, ETag: "etag-folder"},
+		Local:   &syncdomain.LocalState{ItemType: syncdomain.ItemTypeFolder},
 	}
 }
 

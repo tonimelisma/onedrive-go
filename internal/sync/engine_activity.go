@@ -28,7 +28,7 @@ type Activity struct {
 	Size      int64
 	SizeKnown bool
 	// Folder is whether the item the action touched is a folder, as the
-	// planned action's view says (syncdomain.ResolveItemType), so a summary
+	// planned action says (syncdomain.Action.ItemType), so a summary
 	// counts a deleted folder as a folder rather than as a file.
 	Folder  bool
 	Success bool
@@ -185,7 +185,7 @@ func (e *Engine) emitPlannedActivity(plan *syncdomain.ActionPlan) {
 
 	for i := range plan.Actions {
 		action := &plan.Actions[i]
-		activity := newActivity(action.Type, action.Path, action.OldPath, syncdomain.ResolveItemType(action.View))
+		activity := newActivity(action.Type, action.Path, action.OldPath, action.ItemType())
 		activity.Planned = true
 		e.listeners.Activity(activity)
 	}

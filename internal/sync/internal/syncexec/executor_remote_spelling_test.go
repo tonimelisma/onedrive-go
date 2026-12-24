@@ -44,7 +44,7 @@ func TestExecutor_Upload_NFDRemoteSpellingIsNotAMove(t *testing.T) {
 
 	o := e.ExecuteUpload(t.Context(), &syncdomain.Action{
 		Type: syncdomain.ActionUpload, Path: "café.txt", ItemID: "nfd-item",
-		DriveID: driveid.New(synctest.TestDriveID), View: &syncdomain.PathView{Path: "café.txt"},
+		DriveID: driveid.New(synctest.TestDriveID),
 	})
 	syncfixture.RequireOutcomeSuccess(t, &o)
 }
@@ -85,7 +85,7 @@ func TestExecutor_Upload_PreflightLocatesTheItemByParentIDAndName(t *testing.T) 
 
 		return e.ExecuteUpload(t.Context(), &syncdomain.Action{
 			Type: syncdomain.ActionUpload, Path: "a%20b/x.txt", ItemID: "x-item",
-			DriveID: driveid.New(synctest.TestDriveID), View: &syncdomain.PathView{Path: "a%20b/x.txt"},
+			DriveID: driveid.New(synctest.TestDriveID),
 		})
 	}
 

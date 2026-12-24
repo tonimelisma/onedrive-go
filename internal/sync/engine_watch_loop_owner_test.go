@@ -450,7 +450,6 @@ func TestWatchRuntime_PendingReplanRetiresWorkThatComesDueAsAnActionEnds(t *test
 		Path:    "held.txt",
 		DriveID: eng.driveID,
 		ItemID:  "held-item",
-		View:    &syncdomain.PathView{Path: "held.txt"},
 	}, 2)
 	rt.sched.Hold(held, syncsched.HeldRetry, syncdomain.ScopeKey{}, clock.Now().Add(5*time.Millisecond))
 	rt.sched.Running(root)

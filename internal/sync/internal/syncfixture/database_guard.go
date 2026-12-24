@@ -20,13 +20,7 @@ func DatabaseDownloadAction() *syncdomain.Action {
 		Path:    "app.db",
 		ItemID:  "item-db",
 		DriveID: driveid.New(synctest.TestDriveID),
-		View: &syncdomain.PathView{
-			Remote: &syncdomain.RemoteState{ItemID: "item-db", ETag: "etag-db"},
-			Local:  &syncdomain.LocalState{ItemType: syncdomain.ItemTypeFile, Size: 3},
-			Baseline: &syncdomain.BaselineEntry{
-				Path: "app.db", ItemID: "item-db", ItemType: syncdomain.ItemTypeFile,
-				LocalHash: base64.StdEncoding.EncodeToString(synced.Sum(nil)),
-			},
-		},
+		Local:   &syncdomain.LocalState{ItemType: syncdomain.ItemTypeFile, Size: 3, Hash: base64.StdEncoding.EncodeToString(synced.Sum(nil))},
+		Remote:  &syncdomain.RemoteState{ItemID: "item-db", ETag: "etag-db"},
 	}
 }

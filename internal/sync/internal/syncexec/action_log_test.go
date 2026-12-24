@@ -124,9 +124,9 @@ func loggedTransfersAndDeletes(t *testing.T) []loggedAction {
 			name: "download",
 			action: syncdomain.Action{
 				Type: syncdomain.ActionDownload, Path: "a.txt", ItemID: "item1", DriveID: driveID,
-				View: &syncdomain.PathView{Path: "a.txt", Remote: &syncdomain.RemoteState{
+				Remote: &syncdomain.RemoteState{
 					ItemID: "item1", ItemType: syncdomain.ItemTypeFile, Size: 10, SizeKnown: true,
-				}},
+				},
 			},
 			started: map[string]string{"action": "download", "planned_sides": "remote", "size": "10"},
 			ended:   map[string]string{"bytes": "10", "item_id": "item1"},
@@ -135,7 +135,7 @@ func loggedTransfersAndDeletes(t *testing.T) []loggedAction {
 		{
 			name: "upload",
 			action: syncdomain.Action{
-				Type: syncdomain.ActionUpload, Path: "a.txt", DriveID: driveID, View: &syncdomain.PathView{Path: "a.txt"},
+				Type: syncdomain.ActionUpload, Path: "a.txt", DriveID: driveID,
 			},
 			prepare: localFile(t, "local"),
 			started: map[string]string{"action": "upload", "planned_sides": ""},
@@ -146,10 +146,10 @@ func loggedTransfersAndDeletes(t *testing.T) []loggedAction {
 			name: "local delete",
 			action: syncdomain.Action{
 				Type: syncdomain.ActionLocalDelete, Path: "a.txt", ItemID: "item1", DriveID: driveID,
-				View: &syncdomain.PathView{Path: "a.txt", Baseline: &syncdomain.BaselineEntry{LocalHash: contentHash("synced")}},
+				Local: &syncdomain.LocalState{Hash: contentHash("synced")},
 			},
 			prepare: localFile(t, "synced"),
-			started: map[string]string{"action": "local_delete", "planned_sides": "baseline"},
+			started: map[string]string{"action": "local_delete", "planned_sides": "local"},
 			ended:   map[string]string{"item_id": "item1"},
 			did:     "deleted local file",
 		},
@@ -157,7 +157,6 @@ func loggedTransfersAndDeletes(t *testing.T) []loggedAction {
 			name: "remote delete",
 			action: syncdomain.Action{
 				Type: syncdomain.ActionRemoteDelete, Path: "a.txt", ItemID: "item1", DriveID: driveID,
-				View: &syncdomain.PathView{Path: "a.txt"},
 			},
 			started: map[string]string{"action": "remote_delete", "item_id": "item1"},
 			ended:   map[string]string{"item_id": "item1"},
@@ -176,7 +175,6 @@ func loggedMovesAndCreates(t *testing.T) []loggedAction {
 			name: "local move",
 			action: syncdomain.Action{
 				Type: syncdomain.ActionLocalMove, Path: "b.txt", OldPath: "a.txt", ItemID: "item1", DriveID: driveID,
-				View: &syncdomain.PathView{Path: "b.txt"},
 			},
 			prepare: localFile(t, "x"),
 			started: map[string]string{"action": "local_move", "old_path": "a.txt"},
@@ -187,7 +185,6 @@ func loggedMovesAndCreates(t *testing.T) []loggedAction {
 			name: "remote move",
 			action: syncdomain.Action{
 				Type: syncdomain.ActionRemoteMove, Path: "b.txt", OldPath: "a.txt", ItemID: "item1", DriveID: driveID,
-				View: &syncdomain.PathView{Path: "b.txt"},
 			},
 			started: map[string]string{"action": "remote_move", "old_path": "a.txt"},
 			ended:   map[string]string{"item_id": "item1"},
@@ -197,7 +194,7 @@ func loggedMovesAndCreates(t *testing.T) []loggedAction {
 			name: "local folder create",
 			action: syncdomain.Action{
 				Type: syncdomain.ActionFolderCreate, CreateSide: syncdomain.CreateLocal, Path: "dir", ItemID: "item1",
-				DriveID: driveID, View: &syncdomain.PathView{Path: "dir"},
+				DriveID: driveID,
 			},
 			started: map[string]string{"action": "folder_create", "create_side": syncdomain.CreateLocal.String()},
 			ended:   map[string]string{"item_id": "item1"},
@@ -207,7 +204,7 @@ func loggedMovesAndCreates(t *testing.T) []loggedAction {
 			name: "remote folder create",
 			action: syncdomain.Action{
 				Type: syncdomain.ActionFolderCreate, CreateSide: syncdomain.CreateRemote, Path: "dir",
-				DriveID: driveID, View: &syncdomain.PathView{Path: "dir"},
+				DriveID: driveID,
 			},
 			started: map[string]string{"action": "folder_create", "create_side": syncdomain.CreateRemote.String()},
 			ended:   map[string]string{"item_id": "created-dir"},
@@ -255,9 +252,8 @@ func TestWorkerLogsHowAnUnfinishedActionEnded(t *testing.T) {
 	errStore := errors.New("store is closed")
 	folder := syncdomain.Action{
 		Type: syncdomain.ActionFolderCreate, CreateSide: syncdomain.CreateLocal, Path: "dir",
-		View: &syncdomain.PathView{Path: "dir"},
 	}
-	gone := syncdomain.Action{Type: syncdomain.ActionLocalDelete, Path: "gone.txt", View: &syncdomain.PathView{Path: "gone.txt"}}
+	gone := syncdomain.Action{Type: syncdomain.ActionLocalDelete, Path: "gone.txt"}
 
 	tests := []struct {
 		name    string

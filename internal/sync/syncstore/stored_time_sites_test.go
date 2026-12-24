@@ -68,7 +68,7 @@ func TestStoredTimes_EveryPlainUnixNanoIsDeclared(t *testing.T) {
 		"internal/sync/internal/syncobserve/scanner.go":                 {encodesLocalTimeForEquality: 1, inMemoryValue: 1},
 		"internal/sync/internal/syncobserve/local_observation_batch.go": {encodesLocalTimeForEquality: 1},
 		"internal/sync/internal/syncobserve/observer_local_handlers.go": {inMemoryValue: 1},
-		"internal/sync/internal/syncexec/executor_preconditions.go":     {encodesLocalTimeForEquality: 3},
+		"internal/sync/internal/syncexec/executor_preconditions.go":     {encodesLocalTimeForEquality: 2},
 		"internal/sync/internal/syncexec/executor_delete.go":            {inMemoryValue: 2},
 		"internal/sync/internal/syncexec/executor_transfer.go":          {encodesLocalTimeForEquality: 1},
 		"internal/sync/internal/syncobserve/local_hash_reuse.go":        {encodesLocalTimeForEquality: 1},

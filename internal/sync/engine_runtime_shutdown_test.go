@@ -34,7 +34,7 @@ func failedUploads(actions *syncsched.Scheduler, paths ...string) []syncdomain.A
 	completions := make([]syncdomain.ActionCompletion, 0, len(paths))
 	for i, path := range paths {
 		id := int64(i + 1)
-		actions.Track(&syncdomain.Action{Type: syncdomain.ActionUpload, Item: syncfixture.ItemAt(path), Path: path, View: &syncdomain.PathView{Path: path}}, id)
+		actions.Track(&syncdomain.Action{Type: syncdomain.ActionUpload, Item: syncfixture.ItemAt(path), Path: path}, id)
 		completions = append(completions, *syncexec.CompletionForTest(&syncdomain.ActionCompletion{
 			ActionID: id, Item: syncfixture.ItemAt(path), Path: path, ActionType: syncdomain.ActionUpload, RunEnded: true,
 			HTTPStatus: http.StatusBadGateway, Err: graph.ErrServerError, ErrMsg: "bad gateway",
@@ -64,9 +64,9 @@ func stoppingRunCompletions(t *testing.T, eng *testEngine, actions *syncsched.Sc
 
 	completions := failedUploads(actions, "report.txt")
 	actions.Track(&syncdomain.Action{
-		Type: syncdomain.ActionDownload, Item: syncfixture.ItemAt("gone.txt"), Path: "gone.txt", ItemID: goneItemID, DriveID: eng.driveID, View: &syncdomain.PathView{Path: "gone.txt"},
+		Type: syncdomain.ActionDownload, Item: syncfixture.ItemAt("gone.txt"), Path: "gone.txt", ItemID: goneItemID, DriveID: eng.driveID,
 	}, 2)
-	actions.Track(&syncdomain.Action{Type: syncdomain.ActionFolderCreate, Item: syncfixture.ItemAt("Projects"), Path: "Projects", View: &syncdomain.PathView{Path: "Projects"}}, 3)
+	actions.Track(&syncdomain.Action{Type: syncdomain.ActionFolderCreate, Item: syncfixture.ItemAt("Projects"), Path: "Projects"}, 3)
 
 	return append(completions,
 		*syncexec.CompletionForTest(&syncdomain.ActionCompletion{
@@ -274,7 +274,7 @@ func TestWatchRuntime_EveryRecordOfAStopSharesItsOneBound(t *testing.T) {
 			retryDelayForDecision(nil, nil))
 		require.NoError(t, err)
 		id := int64(i + 1)
-		rt.sched.Track(&syncdomain.Action{Type: syncdomain.ActionUpload, Item: syncfixture.ItemAt(path), Path: path, View: &syncdomain.PathView{Path: path}}, id)
+		rt.sched.Track(&syncdomain.Action{Type: syncdomain.ActionUpload, Item: syncfixture.ItemAt(path), Path: path}, id)
 		completions = append(completions, syncdomain.ActionCompletion{
 			ActionID: id, Item: syncfixture.ItemAt(path), Path: path, ActionType: syncdomain.ActionUpload, Success: true, RunEnded: true,
 		})
@@ -375,7 +375,7 @@ func TestOneShotEngineLoop_ACanceledPassSealsItsOutbox(t *testing.T) {
 	eng, _ := newTestEngine(t, &syncfixture.EngineMockClient{})
 	runner := newOneShotRunner(eng.Engine)
 	runner.dispatchCh = make(chan *syncdomain.TrackedAction)
-	admitted := runner.sched.Track(&syncdomain.Action{Type: syncdomain.ActionUpload, Item: syncfixture.ItemAt("queued.txt"), Path: "queued.txt", View: &syncdomain.PathView{Path: "queued.txt"}}, 1)
+	admitted := runner.sched.Track(&syncdomain.Action{Type: syncdomain.ActionUpload, Item: syncfixture.ItemAt("queued.txt"), Path: "queued.txt"}, 1)
 
 	err := synctest.RunWithin(t, stoppedContext(t), "the canceled pass to seal its outbox", func(ctx context.Context) error {
 		return runner.runResultsLoopWithInitialOutbox(ctx, nil, nil, make(chan syncdomain.ActionCompletion), []*syncdomain.TrackedAction{admitted})
@@ -406,7 +406,7 @@ func TestEngineFlow_AStoppingRunAsksOneDriveNothing(t *testing.T) {
 	eng.permHandler.remoteRootItemID = mountRoot
 	setupWatchEngine(t, eng)
 	flow := testEngineFlow(t, eng)
-	flow.sched.Track(&syncdomain.Action{Type: syncdomain.ActionUpload, Item: syncfixture.ItemAt("Shared/file.txt"), Path: "Shared/file.txt", View: &syncdomain.PathView{Path: "Shared/file.txt"}}, 1)
+	flow.sched.Track(&syncdomain.Action{Type: syncdomain.ActionUpload, Item: syncfixture.ItemAt("Shared/file.txt"), Path: "Shared/file.txt"}, 1)
 	refused := *syncexec.CompletionForTest(&syncdomain.ActionCompletion{
 		ActionID: 1, Item: syncfixture.ItemAt("Shared/file.txt"), Path: "Shared/file.txt", ActionType: syncdomain.ActionUpload, RunEnded: true,
 		HTTPStatus: http.StatusForbidden, ErrMsg: "folder is read-only",
@@ -447,7 +447,7 @@ func TestEngineFlow_AStoppingRunAsksOneDriveNothingForATrial(t *testing.T) {
 	blocked := &syncdomain.RetryWorkRow{Item: syncfixture.ItemAt(trialPath), Path: trialPath, ActionType: syncdomain.ActionUpload, ScopeKey: scopeKey, Blocked: true, AttemptCount: 1}
 	require.NoError(t, eng.baseline.UpsertRetryWorkForTest(t.Context(), blocked))
 	flow.retryWork.rows[blocked.Work().Key()] = *blocked
-	flow.sched.Track(&syncdomain.Action{Type: syncdomain.ActionUpload, Item: syncfixture.ItemAt(trialPath), Path: trialPath, View: &syncdomain.PathView{Path: trialPath}}, 1)
+	flow.sched.Track(&syncdomain.Action{Type: syncdomain.ActionUpload, Item: syncfixture.ItemAt(trialPath), Path: trialPath}, 1)
 	refused := *syncexec.CompletionForTest(&syncdomain.ActionCompletion{
 		ActionID: 1, Item: syncfixture.ItemAt(trialPath), Path: trialPath, ActionType: syncdomain.ActionUpload, RunEnded: true,
 		HTTPStatus: http.StatusForbidden, ErrMsg: "folder is read-only",
@@ -494,7 +494,7 @@ func TestEngineFlow_AStoppingRunProbesNoLocalFolder(t *testing.T) {
 	makeUnwritableStopFolder(t, syncRoot)
 	setupWatchEngine(t, eng)
 	flow := testEngineFlow(t, eng)
-	flow.sched.Track(&syncdomain.Action{Type: syncdomain.ActionDownload, Item: syncfixture.ItemAt(refusedPath), Path: refusedPath, View: &syncdomain.PathView{Path: refusedPath}}, 1)
+	flow.sched.Track(&syncdomain.Action{Type: syncdomain.ActionDownload, Item: syncfixture.ItemAt(refusedPath), Path: refusedPath}, 1)
 	refused := *syncexec.CompletionForTest(&syncdomain.ActionCompletion{
 		ActionID: 1, Item: syncfixture.ItemAt(refusedPath), Path: refusedPath, ActionType: syncdomain.ActionDownload, RunEnded: true,
 		Err: os.ErrPermission, ErrMsg: "permission denied", FailureCapability: syncdomain.PermissionCapabilityLocalWrite,
@@ -529,7 +529,7 @@ func TestEngineFlow_AStoppingRunProbesNoLocalFolderForATrial(t *testing.T) {
 	blocked := &syncdomain.RetryWorkRow{Item: syncfixture.ItemAt(trialPath), Path: trialPath, ActionType: syncdomain.ActionDownload, ScopeKey: scopeKey, Blocked: true, AttemptCount: 1}
 	require.NoError(t, eng.baseline.UpsertRetryWorkForTest(t.Context(), blocked))
 	flow.retryWork.rows[blocked.Work().Key()] = *blocked
-	flow.sched.Track(&syncdomain.Action{Type: syncdomain.ActionDownload, Item: syncfixture.ItemAt(trialPath), Path: trialPath, View: &syncdomain.PathView{Path: trialPath}}, 1)
+	flow.sched.Track(&syncdomain.Action{Type: syncdomain.ActionDownload, Item: syncfixture.ItemAt(trialPath), Path: trialPath}, 1)
 	refused := *syncexec.CompletionForTest(&syncdomain.ActionCompletion{
 		ActionID: 1, Item: syncfixture.ItemAt(trialPath), Path: trialPath, ActionType: syncdomain.ActionDownload, RunEnded: true,
 		Err: os.ErrPermission, ErrMsg: "permission denied", FailureCapability: syncdomain.PermissionCapabilityLocalWrite,
@@ -575,7 +575,7 @@ func TestEngineFlow_AStoppingRunReleasesNoHeldWork(t *testing.T) {
 	setupWatchEngine(t, eng)
 	flow := testEngineFlow(t, eng)
 	completions := failedUploads(flow.sched, "report.txt")
-	held := flow.sched.Track(&syncdomain.Action{Type: syncdomain.ActionUpload, Item: syncfixture.ItemAt("held.txt"), Path: "held.txt", View: &syncdomain.PathView{Path: "held.txt"}}, 2)
+	held := flow.sched.Track(&syncdomain.Action{Type: syncdomain.ActionUpload, Item: syncfixture.ItemAt("held.txt"), Path: "held.txt"}, 2)
 	flow.sched.Hold(held, syncsched.HeldRetry, syncdomain.ScopeKey{}, flow.deps.now().Add(-time.Minute))
 
 	require.NoError(t, flow.processShutdownCompletion(stoppedContext(t), &completions[0], syncdomain.NewBaselineSnapshot(nil)))

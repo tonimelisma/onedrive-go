@@ -73,7 +73,7 @@ func (e *Executor) ExecuteLocalMove(ctx context.Context, action *syncdomain.Acti
 	}
 
 	spellingOnly := isLocalSpellingOnlyMove(action.OldPath, action.Path)
-	recordsIntent := !spellingOnly && syncdomain.ResolveItemType(action.View) == syncdomain.ItemTypeFile
+	recordsIntent := !spellingOnly && action.ItemType() == syncdomain.ItemTypeFile
 	if recordsIntent {
 		if err := e.notes.RecordLocalMoveIntent(ctx, action.OldPath, action.Path); err != nil {
 			return e.failedOutcomeWithFailure(action, action.Type,
@@ -122,10 +122,10 @@ func (e *Executor) ExecuteLocalMove(ctx context.Context, action *syncdomain.Acti
 // were, which the next scan re-reads instead of trusting. dest is the
 // destination's rooted spelling on disk.
 func (e *Executor) movedLocalChangeTime(action *syncdomain.Action, dest string) int64 {
-	if action.View == nil || action.View.Baseline == nil || action.View.Baseline.ItemType != syncdomain.ItemTypeFile {
+	if action.Local == nil || action.Local.ItemType != syncdomain.ItemTypeFile {
 		return 0
 	}
-	recorded, known := action.View.Baseline.FileIdentity()
+	recorded, known := action.Local.FileIdentity()
 	if !known {
 		return 0
 	}
@@ -289,7 +289,7 @@ func (e *Executor) ExecuteRemoteMove(ctx context.Context, action *syncdomain.Act
 
 	live, sourcePreconditionErr := e.remoteSourcePrecondition(ctx, driveID, action, "remote move")
 	sourceETag := live.eTag
-	folder := plannedRemoteItemType(action) == syncdomain.ItemTypeFolder
+	folder := action.ItemType() == syncdomain.ItemTypeFolder
 	if errors.Is(sourcePreconditionErr, errRemoteMoveAlreadyApplied) {
 		// Already where the plan wants it (an earlier attempt or a parent
 		// folder move got there first): record the move instead of
@@ -390,5 +390,5 @@ func (e *Executor) ExecuteRemoteMove(ctx context.Context, action *syncdomain.Act
 // is the move's alone where both hashes are known, which the source check then
 // found equal.
 func bothHashesKnown(live string, action *syncdomain.Action) bool {
-	return live != "" && action.View != nil && action.View.Remote != nil && action.View.Remote.Hash != ""
+	return live != "" && action.Remote != nil && action.Remote.Hash != ""
 }

@@ -72,39 +72,33 @@ func plannedActionLogFields(action *syncdomain.Action) []any {
 }
 
 // plannedActionReasonFields are the facts an action was decided from:
-// what the item is on OneDrive and here, and what the entry here must still be. A side that is left
-// out holds no such item.
+// what the item is on OneDrive and here, and what took its place here. A side
+// that is left out holds no such item.
 func plannedActionReasonFields(action *syncdomain.Action) []any {
 	fields := []any{slog.String("item_id", action.ItemID)}
 	if action.Type == syncdomain.ActionFolderCreate {
 		fields = append(fields, slog.String("create_side", action.CreateSide.String()))
 	}
-	view := action.View
-	if view == nil {
-		return fields
-	}
-	if view.Remote != nil {
+	if action.Remote != nil {
 		fields = append(fields, slog.Group("remote",
-			slog.String("type", view.Remote.ItemType.String()),
-			slog.Int64("size", view.Remote.Size),
-			slog.String("hash", view.Remote.Hash),
-			slog.Int64("mtime", view.Remote.Mtime),
+			slog.String("type", action.Remote.ItemType.String()),
+			slog.Int64("size", action.Remote.Size),
+			slog.String("hash", action.Remote.Hash),
+			slog.Int64("mtime", action.Remote.Mtime),
 		))
 	}
-	if view.Local != nil {
+	if action.Local != nil {
 		fields = append(fields, slog.Group("local",
-			slog.String("type", view.Local.ItemType.String()),
-			slog.Int64("size", view.Local.Size),
-			slog.String("hash", view.Local.Hash),
-			slog.Int64("mtime", view.Local.Mtime),
+			slog.String("type", action.Local.ItemType.String()),
+			slog.Int64("size", action.Local.Size),
+			slog.String("hash", action.Local.Hash),
+			slog.Int64("mtime", action.Local.Mtime),
 		))
 	}
-	if view.Baseline != nil {
-		fields = append(fields, slog.Group("baseline",
-			slog.String("type", view.Baseline.ItemType.String()),
-			slog.String("remote_hash", view.Baseline.RemoteHash),
-			slog.String("local_hash", view.Baseline.LocalHash),
-			slog.Int64("local_mtime", view.Baseline.LocalMtime),
+	if action.ReplacedBy != nil {
+		fields = append(fields, slog.Group("replaced_by",
+			slog.String("type", action.ReplacedBy.ItemType.String()),
+			slog.Uint64("inode", action.ReplacedBy.LocalInode),
 		))
 	}
 

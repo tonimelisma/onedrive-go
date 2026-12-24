@@ -48,7 +48,6 @@ func holdBlockedUploadsForTest(t *testing.T, eng *testEngine, rt *watchRuntime, 
 			Item:    syncfixture.ItemAt(fmt.Sprintf("blocked-%02d.txt", id)),
 			Path:    fmt.Sprintf("blocked-%02d.txt", id),
 			DriveID: eng.driveID,
-			View:    &syncdomain.PathView{Path: fmt.Sprintf("blocked-%02d.txt", id)},
 		}, id)
 		require.NoError(t, rt.persistBlockedRetryWork(t.Context(), syncdomain.RetryWorkForAction(&ta.Action), key))
 		rt.sched.Hold(ta, syncsched.HeldScope, key, time.Time{})

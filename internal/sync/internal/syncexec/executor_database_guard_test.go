@@ -92,7 +92,7 @@ func TestExecutor_Download_RefusesNewDatabaseBesideALiveWAL(t *testing.T) {
 	// No app.db yet, but the application has a live WAL for it.
 	require.NoError(t, os.WriteFile(filepath.Join(syncRoot, "app.db-wal"), []byte("pages"), 0o600))
 	action := syncfixture.DatabaseDownloadAction()
-	action.View.Local = nil
+	action.Local = nil
 
 	o := NewExecution(cfg, syncfixture.EmptyBaseline()).ExecuteDownload(t.Context(), action)
 

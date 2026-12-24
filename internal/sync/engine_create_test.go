@@ -128,7 +128,6 @@ func TestExecutor_CreateRemoteFolder_ListingFailureAfterAConflictIsClassifiedByI
 
 			o := e.ExecuteFolderCreate(t.Context(), &syncdomain.Action{
 				Type: syncdomain.ActionFolderCreate, Path: "photos", DriveID: driveID, CreateSide: syncdomain.CreateRemote,
-				View: &syncdomain.PathView{Path: "photos"},
 			})
 
 			syncfixture.RequireOutcomeFailure(t, &o)

@@ -82,7 +82,6 @@ func TestExecutor_Download_SymlinkedAncestorIsBlocked(t *testing.T) {
 		Type:   syncdomain.ActionDownload,
 		Path:   "alias/victim.txt",
 		ItemID: "item1",
-		View:   &syncdomain.PathView{},
 	}
 
 	o := f.exec.ExecuteDownload(t.Context(), action)
@@ -103,7 +102,6 @@ func TestExecutor_LocalMove_SymlinkedAncestorSourceIsBlocked(t *testing.T) {
 		OldPath: "alias/src.txt",
 		Path:    "moved.txt",
 		ItemID:  "item1",
-		View:    &syncdomain.PathView{},
 	}
 
 	o := f.exec.ExecuteLocalMove(t.Context(), action)
@@ -125,7 +123,6 @@ func TestExecutor_LocalMove_SymlinkedAncestorDestinationIsBlocked(t *testing.T) 
 		OldPath: "src.txt",
 		Path:    "alias/victim.txt",
 		ItemID:  "item1",
-		View:    &syncdomain.PathView{},
 	}
 
 	o := f.exec.ExecuteLocalMove(t.Context(), action)
@@ -146,7 +143,6 @@ func TestExecutor_CreateLocalFolder_SymlinkedAncestorIsBlocked(t *testing.T) {
 		CreateSide: syncdomain.CreateLocal,
 		Path:       "alias/newdir",
 		ItemID:     "item1",
-		View:       &syncdomain.PathView{},
 	}
 
 	o := f.exec.ExecuteFolderCreate(t.Context(), action)
@@ -168,7 +164,6 @@ func TestExecutor_LocalDelete_AliasItselfStillRemovesOnlyTheSymlink(t *testing.T
 		Type:   syncdomain.ActionLocalDelete,
 		Path:   "alias",
 		ItemID: "item1",
-		View:   &syncdomain.PathView{},
 	}
 
 	o := f.exec.ExecuteLocalDelete(t.Context(), action)
@@ -191,7 +186,6 @@ func TestExecutor_LocalMove_WithoutSymlinkBoundarySucceeds(t *testing.T) {
 		OldPath: "plain/src.txt",
 		Path:    "plain/dst.txt",
 		ItemID:  "item1",
-		View:    &syncdomain.PathView{},
 	}
 
 	o := f.exec.ExecuteLocalMove(t.Context(), action)
@@ -263,10 +257,7 @@ func TestExecutor_Upload_UnderFollowedDirectoryAliasSucceeds(t *testing.T) {
 		Type:    syncdomain.ActionUpload,
 		Path:    "alias/photo.txt",
 		DriveID: driveid.New(synctest.TestDriveID),
-		View: &syncdomain.PathView{
-			Path:  "alias/photo.txt",
-			Local: plannedLocalStateFor(t, targetPath, ""),
-		},
+		Local:   plannedLocalStateFor(t, targetPath, ""),
 	}
 
 	o := f.exec.ExecuteUpload(t.Context(), action)
@@ -306,7 +297,7 @@ func TestExecutor_Upload_UnderFollowedDirectoryAliasDetectsChangedTarget(t *test
 		Type:    syncdomain.ActionUpload,
 		Path:    "alias/photo.txt",
 		DriveID: driveid.New(synctest.TestDriveID),
-		View:    &syncdomain.PathView{Path: "alias/photo.txt", Local: planned},
+		Local:   planned,
 	}
 
 	o := f.exec.ExecuteUpload(t.Context(), action)
@@ -338,7 +329,7 @@ func TestExecutor_UnderFollowedDirectoryAlias_UploadReadsButDownloadStaysRefused
 		Type:    syncdomain.ActionUpload,
 		Path:    "alias/photo.txt",
 		DriveID: driveid.New(synctest.TestDriveID),
-		View:    &syncdomain.PathView{Path: "alias/photo.txt", Local: plannedLocalStateFor(t, targetPath, "")},
+		Local:   plannedLocalStateFor(t, targetPath, ""),
 	}
 	uploadOutcome := f.exec.ExecuteUpload(t.Context(), upload)
 	syncfixture.RequireOutcomeSuccess(t, &uploadOutcome)
@@ -347,7 +338,6 @@ func TestExecutor_UnderFollowedDirectoryAlias_UploadReadsButDownloadStaysRefused
 		Type:   syncdomain.ActionDownload,
 		Path:   "alias/photo.txt",
 		ItemID: "uploaded-under-alias",
-		View:   &syncdomain.PathView{},
 	}
 	downloadOutcome := f.exec.ExecuteDownload(t.Context(), download)
 	syncfixture.RequireOutcomeFailure(t, &downloadOutcome)
@@ -369,7 +359,6 @@ func TestExecutor_Upload_PathLeavingSyncRootIsRefused(t *testing.T) {
 		Type:    syncdomain.ActionUpload,
 		Path:    "../photo.txt",
 		DriveID: driveid.New(synctest.TestDriveID),
-		View:    &syncdomain.PathView{Path: "../photo.txt"},
 	}
 
 	o := f.exec.ExecuteUpload(t.Context(), action)

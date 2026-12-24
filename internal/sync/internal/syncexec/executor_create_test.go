@@ -42,7 +42,7 @@ func TestExecutor_Upload_CreateConflictIsAStalePrecondition(t *testing.T) {
 	syncfixture.WriteExecTestFile(t, syncRoot, "x.docx", "mine")
 
 	o := e.ExecuteUpload(t.Context(), &syncdomain.Action{
-		Type: syncdomain.ActionUpload, Path: "x.docx", DriveID: driveid.New(synctest.TestDriveID), View: &syncdomain.PathView{Path: "x.docx"},
+		Type: syncdomain.ActionUpload, Path: "x.docx", DriveID: driveid.New(synctest.TestDriveID),
 	})
 	syncfixture.RequireOutcomeFailure(t, &o)
 	require.ErrorIs(t, o.Error, syncdomain.ErrActionPreconditionChanged)
@@ -73,7 +73,7 @@ func TestExecutor_Upload_OverwriteIsConditionalOnThePreflightETag(t *testing.T) 
 
 	o := e.ExecuteUpload(t.Context(), &syncdomain.Action{
 		Type: syncdomain.ActionUpload, Path: "known.txt", ItemID: "known-item-id",
-		DriveID: driveid.New(synctest.TestDriveID), View: &syncdomain.PathView{Path: "known.txt"},
+		DriveID: driveid.New(synctest.TestDriveID),
 	})
 	syncfixture.RequireOutcomeSuccess(t, &o)
 	assert.Equal(t, []string{"live-etag"}, sentIfMatch)
@@ -94,7 +94,7 @@ func TestExecutor_Upload_OverwriteRaceWithARemoteEditIsAStalePrecondition(t *tes
 
 	o := e.ExecuteUpload(t.Context(), &syncdomain.Action{
 		Type: syncdomain.ActionUpload, Path: "known.txt", ItemID: "known-item-id",
-		DriveID: driveid.New(synctest.TestDriveID), View: &syncdomain.PathView{Path: "known.txt"},
+		DriveID: driveid.New(synctest.TestDriveID),
 	})
 	syncfixture.RequireOutcomeFailure(t, &o)
 	require.ErrorIs(t, o.Error, syncdomain.ErrActionPreconditionChanged)
@@ -121,7 +121,7 @@ func TestExecutor_CreateRemoteFolder_ConflictAdoptsTheSameNamedFolder(t *testing
 	e := NewExecution(cfg, syncfixture.EmptyBaseline())
 
 	o := e.ExecuteFolderCreate(t.Context(), &syncdomain.Action{
-		Type: syncdomain.ActionFolderCreate, Path: "photos", CreateSide: syncdomain.CreateRemote, View: &syncdomain.PathView{Path: "photos"},
+		Type: syncdomain.ActionFolderCreate, Path: "photos", CreateSide: syncdomain.CreateRemote,
 	})
 	syncfixture.RequireOutcomeSuccess(t, &o)
 	assert.Equal(t, "existing-folder", o.ItemID)
@@ -146,7 +146,7 @@ func TestExecutor_CreateRemoteFolder_ConflictWithAnotherSpellingIsADurableCollis
 	e := NewExecution(cfg, syncfixture.EmptyBaseline())
 
 	o := e.ExecuteFolderCreate(t.Context(), &syncdomain.Action{
-		Type: syncdomain.ActionFolderCreate, Path: "photos", CreateSide: syncdomain.CreateRemote, View: &syncdomain.PathView{Path: "photos"},
+		Type: syncdomain.ActionFolderCreate, Path: "photos", CreateSide: syncdomain.CreateRemote,
 	})
 	syncfixture.RequireOutcomeFailure(t, &o)
 	var taken *RemoteNameTakenError
@@ -252,7 +252,7 @@ func TestExecutor_CreateRemoteFolder_ConflictBesideATwinAdoptsNothing(t *testing
 			e := NewExecution(cfg, syncfixture.EmptyBaseline())
 
 			o := e.ExecuteFolderCreate(t.Context(), &syncdomain.Action{
-				Type: syncdomain.ActionFolderCreate, Path: "K", CreateSide: syncdomain.CreateRemote, View: &syncdomain.PathView{Path: "K"},
+				Type: syncdomain.ActionFolderCreate, Path: "K", CreateSide: syncdomain.CreateRemote,
 			})
 			syncfixture.RequireOutcomeFailure(t, &o)
 			assert.NotEqual(t, "twin", o.ItemID)
@@ -366,7 +366,7 @@ func TestExecutor_CreateRemoteFolder_ConflictReadsTheNameBeforeListing(t *testin
 			e := NewExecution(cfg, syncfixture.EmptyBaseline())
 
 			o := e.ExecuteFolderCreate(t.Context(), &syncdomain.Action{
-				Type: syncdomain.ActionFolderCreate, Path: "photos", CreateSide: syncdomain.CreateRemote, View: &syncdomain.PathView{Path: "photos"},
+				Type: syncdomain.ActionFolderCreate, Path: "photos", CreateSide: syncdomain.CreateRemote,
 			})
 			assert.Equal(t, int32(1), paged.reads.Load(), "one read of the name")
 			assert.Equal(t, tc.wantPages, paged.pages.Load(), "the listing stops at the page that holds the name")
@@ -430,7 +430,7 @@ func TestExecutor_Upload_CreateConflictReadsTheNameBeforeListing(t *testing.T) {
 			syncfixture.WriteExecTestFile(t, syncRoot, "x.docx", "mine")
 
 			o := e.ExecuteUpload(t.Context(), &syncdomain.Action{
-				Type: syncdomain.ActionUpload, Path: "x.docx", DriveID: driveid.New(synctest.TestDriveID), View: &syncdomain.PathView{Path: "x.docx"},
+				Type: syncdomain.ActionUpload, Path: "x.docx", DriveID: driveid.New(synctest.TestDriveID),
 			})
 			syncfixture.RequireOutcomeFailure(t, &o)
 			assert.Equal(t, int32(1), paged.reads.Load(), "one read of the name")

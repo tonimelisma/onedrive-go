@@ -75,14 +75,11 @@ func (e *Executor) transferBytes(action *syncdomain.Action) graph.ProgressFunc {
 // PlannedTransferSize is the size of the file an upload or download moves as
 // the plan saw it, 0 when it is not known.
 func PlannedTransferSize(action *syncdomain.Action) int64 {
-	if action.View == nil {
-		return 0
+	if action.Type == syncdomain.ActionUpload && action.Local != nil {
+		return action.Local.Size
 	}
-	if action.Type == syncdomain.ActionUpload && action.View.Local != nil {
-		return action.View.Local.Size
-	}
-	if action.Type == syncdomain.ActionDownload && action.View.Remote != nil {
-		return action.View.Remote.Size
+	if action.Type == syncdomain.ActionDownload && action.Remote != nil {
+		return action.Remote.Size
 	}
 
 	return 0

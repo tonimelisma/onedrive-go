@@ -480,7 +480,6 @@ func TestWatchRuntime_DispatchIsGatedByTheColdStartAllowance(t *testing.T) {
 			Type:    syncdomain.ActionUpload,
 			Path:    fmt.Sprintf("file-%d.txt", i),
 			DriveID: eng.driveID,
-			View:    &syncdomain.PathView{Path: fmt.Sprintf("file-%d.txt", i)},
 		}, int64(i+1))
 		uploads = append(uploads, ta)
 	}
@@ -575,7 +574,6 @@ func localFolderCreatesForDispatch(t *testing.T, rt *watchRuntime, n int) []*syn
 		path := fmt.Sprintf("folder-%d", i)
 		ta := rt.sched.Track(&syncdomain.Action{
 			Type: syncdomain.ActionFolderCreate, CreateSide: syncdomain.CreateLocal, Path: path,
-			View: &syncdomain.PathView{Path: path},
 		}, int64(i+1))
 		outbox = append(outbox, ta)
 	}

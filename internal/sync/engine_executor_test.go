@@ -41,7 +41,7 @@ func TestExecutor_Download_HashMismatch_FailsWithoutWritingTarget(t *testing.T) 
 		Path:    "hash-reject.txt",
 		ItemID:  "item1",
 		DriveID: driveid.New(synctest.TestDriveID),
-		View:    &syncdomain.PathView{Remote: &syncdomain.RemoteState{Hash: "remote-hash", Size: 4096, Mtime: 1}},
+		Remote:  &syncdomain.RemoteState{Hash: "remote-hash", Size: 4096, Mtime: 1},
 	}
 
 	o := e.ExecuteDownload(t.Context(), action)
@@ -77,7 +77,6 @@ func TestExecuteUpload_ResponseSizeMismatch_DoesNotCommitBaseline(t *testing.T) 
 		Type:    syncdomain.ActionUpload,
 		Path:    "short.txt",
 		DriveID: driveid.New(synctest.TestDriveID),
-		View:    &syncdomain.PathView{Path: "short.txt"},
 	})
 
 	// Before: a success outcome recording local=5 bytes and remote=2 bytes

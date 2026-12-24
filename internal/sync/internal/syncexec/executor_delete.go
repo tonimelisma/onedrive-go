@@ -123,7 +123,7 @@ func (e *Executor) DeleteLocalSymlink(action *syncdomain.Action, relPath string)
 // rechecks emptiness, and the underlying rmdir fails closed if a child appears
 // after that recheck.
 func (e *Executor) DeleteLocalFolder(ctx context.Context, action *syncdomain.Action, relPath string) syncdomain.ActionOutcome {
-	preconditionErr := e.validateLocalDeleteFolderPrecondition(ctx, action, relPath)
+	preconditionErr := e.validateLocalDeleteFolderPrecondition(action, relPath)
 	if preconditionErr != nil {
 		return e.failedOutcomeWithFailure(
 			action, syncdomain.ActionLocalDelete, preconditionErr, action.Path, syncdomain.PermissionCapabilityLocalWrite,
@@ -241,15 +241,14 @@ func (e *Executor) DeleteLocalFile(ctx context.Context, action *syncdomain.Actio
 }
 
 // verifyLocalDeleteContent is S4, read through the descriptor that will be
-// removed: the file must hash to the content its baseline row records
-// (syncedContentHash). A row that records no hash proves nothing, however well
-// size and mtime agree, since an in-place edit can keep both: the file is kept.
+// removed: the file must hash to the content the action names. Without a hash
+// nothing is proven, however well size and mtime agree, since an in-place edit
+// can keep both: the file is kept.
 func (e *Executor) verifyLocalDeleteContent(ctx context.Context, action *syncdomain.Action, f *os.File, info os.FileInfo) error {
-	var baseline *syncdomain.BaselineEntry
-	if action.View != nil {
-		baseline = action.View.Baseline
+	expected := ""
+	if action.Local != nil {
+		expected = action.Local.Hash
 	}
-	expected := syncedContentHash(baseline)
 	if expected == "" {
 		return fmt.Errorf("%w: local delete unverifiable for %s (no synced hash; size=%d mtime=%d)",
 			syncdomain.ErrActionPreconditionChanged, action.Path, info.Size(), info.ModTime().UnixNano())
@@ -270,7 +269,7 @@ func (e *Executor) verifyLocalDeleteContent(ctx context.Context, action *syncdom
 }
 
 // LocalContentChangedError reports that a local delete's content check read
-// the file and found it no longer holds the content its baseline row records:
+// the file and found it no longer holds the synced content:
 // a proven fact about the file, which its stat facts may not show. It wraps
 // ErrActionPreconditionChanged, so the delete is superseded as before, and
 // the engine also clears the row's stored change time, so the next scan reads
@@ -285,20 +284,6 @@ func (e *LocalContentChangedError) Error() string {
 }
 
 func (e *LocalContentChangedError) Unwrap() error { return syncdomain.ErrActionPreconditionChanged }
-
-// syncedContentHash is the hash of the content baseline records as synced: the
-// local file's or, for a row that lacks it, the one OneDrive gave. It is empty
-// when the row records neither.
-func syncedContentHash(baseline *syncdomain.BaselineEntry) string {
-	if baseline == nil {
-		return ""
-	}
-	if baseline.LocalHash != "" {
-		return baseline.LocalHash
-	}
-
-	return baseline.RemoteHash
-}
 
 // removeVerifiedLocalFile deletes the file at rel, only the inode verify
 // approved. A local delete and a local move that replaces its destination both
@@ -490,7 +475,7 @@ func (e *Executor) validateRemoteDeleteLocalAbsence(action *syncdomain.Action) e
 	// A type-change replacement deletes the old item while the new one, of
 	// the other kind, already sits at the path; that is not a reappearance.
 	isDir := info.IsDir()
-	if (syncdomain.ResolveItemType(action.View) == syncdomain.ItemTypeFolder) != isDir {
+	if (action.ItemType() == syncdomain.ItemTypeFolder) != isDir {
 		return nil
 	}
 	// On a case-insensitive volume, Lstat also finds a differently-cased
@@ -506,14 +491,14 @@ func (e *Executor) validateRemoteDeleteLocalAbsence(action *syncdomain.Action) e
 	return stalePreconditionError("remote delete source %s exists locally again", action.Path)
 }
 
-// replacedHereByThePlannedItem reports a delete of a file replaced here
-// (DeletesReplacedHere) whose path holds the entry the plan found there: the
-// other synced item, by its planned identity, not the deleted file again.
+// replacedHereByThePlannedItem reports that the path of a deleted item holds
+// the other synced item the look found there (Action.ReplacedBy), by its
+// identity, not the deleted one again.
 func (e *Executor) replacedHereByThePlannedItem(action *syncdomain.Action, local string) bool {
-	if !action.DeletesReplacedHere || action.View == nil || action.View.Local == nil {
+	if action.ReplacedBy == nil {
 		return false
 	}
-	planned, known := action.View.Local.FileIdentity()
+	planned, known := action.ReplacedBy.FileIdentity()
 	if !known {
 		return false
 	}
@@ -582,7 +567,7 @@ const RemoteFolderDeleteListLimit = 10000
 // observes it, plans from the truth. The If-Match on the folder eTag read
 // before this listing still turns a child added after it into a 412.
 func (e *Executor) validateRemoteFolderDeleteChildren(ctx context.Context, driveID driveid.ID, action *syncdomain.Action) error {
-	if action.ItemID == "" || syncdomain.ResolveItemType(action.View) != syncdomain.ItemTypeFolder {
+	if action.ItemID == "" || action.ItemType() != syncdomain.ItemTypeFolder {
 		return nil
 	}
 

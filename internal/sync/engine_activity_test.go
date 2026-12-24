@@ -100,7 +100,7 @@ func TestRunOnce_DryRunActivityListsPlannedActions(t *testing.T) {
 }
 
 // A delete of a folder says so on its activity, done and planned, from the
-// planned action's view, and a report counts the folder deletes of a plan
+// planned action, and a report counts the folder deletes of a plan
 // apart, so the console's summary never calls a folder a file.
 //
 // Validates: R-6.6.18, R-6.6.19
@@ -111,17 +111,17 @@ func TestActivity_AFolderDeleteIsMarkedAsAFolder(t *testing.T) {
 	var got []Activity
 	eng.listeners.Activity = func(a Activity) { got = append(got, a) }
 
-	folderView := &syncdomain.PathView{Baseline: &syncdomain.BaselineEntry{ItemType: syncdomain.ItemTypeFolder}}
-	fileView := &syncdomain.PathView{Baseline: &syncdomain.BaselineEntry{ItemType: syncdomain.ItemTypeFile}}
+	folder := &syncdomain.LocalState{ItemType: syncdomain.ItemTypeFolder}
+	file := &syncdomain.LocalState{ItemType: syncdomain.ItemTypeFile}
 	actions := []syncdomain.Action{
-		{Type: syncdomain.ActionLocalDelete, Path: "old", View: folderView},
-		{Type: syncdomain.ActionLocalDelete, Path: "old/a.txt", View: fileView},
-		{Type: syncdomain.ActionRemoteDelete, Path: "gone", View: folderView},
+		{Type: syncdomain.ActionLocalDelete, Path: "old", Local: folder},
+		{Type: syncdomain.ActionLocalDelete, Path: "old/a.txt", Local: file},
+		{Type: syncdomain.ActionRemoteDelete, Path: "gone", Local: folder},
 		// A file here took the name of the folder deleted on OneDrive.
-		{Type: syncdomain.ActionRemoteDelete, Path: "replaced", View: &syncdomain.PathView{
-			Local:  &syncdomain.LocalState{ItemType: syncdomain.ItemTypeFile},
+		{
+			Type: syncdomain.ActionRemoteDelete, Path: "replaced", Local: &syncdomain.LocalState{ItemType: syncdomain.ItemTypeFile},
 			Remote: &syncdomain.RemoteState{ItemType: syncdomain.ItemTypeFolder},
-		}},
+		},
 	}
 
 	for _, i := range []int{0, 3} {

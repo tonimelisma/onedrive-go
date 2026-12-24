@@ -961,3 +961,27 @@ func TestReleaseLocalTree_RunsOnlyWhenTheDrainLetsIt(t *testing.T) {
 		})
 	}
 }
+
+// A released file is deleted only while it holds what was synced: the content
+// its row records here, or OneDrive's hash of it when none was recorded. What
+// the drain's scan saw since does not count: an edit is not the synced file.
+//
+// Validates: R-6.2.4, R-6.4.9
+func TestReleaseAction_AFileIsNamedByItsSyncedContent(t *testing.T) {
+	t.Parallel()
+
+	scanned := &syncdomain.LocalState{ItemType: syncdomain.ItemTypeFile, Hash: "edited"}
+	for _, tc := range []struct {
+		name string
+		row  syncdomain.BaselineEntry
+		want string
+	}{
+		{name: "both hashes", row: syncdomain.BaselineEntry{LocalHash: "here", RemoteHash: "there"}, want: "here"},
+		{name: "only OneDrive's", row: syncdomain.BaselineEntry{RemoteHash: "there"}, want: "there"},
+		{name: "neither", row: syncdomain.BaselineEntry{}},
+	} {
+		tc.row.Path, tc.row.ItemType = "released.txt", syncdomain.ItemTypeFile
+		action := releaseAction(&tc.row, scanned)
+		assert.Equal(t, tc.want, action.Local.Hash, tc.name)
+	}
+}

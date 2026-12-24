@@ -552,15 +552,12 @@ func TestPhase0_OneShotEngineLoop_TrialSuccessMakesFailuresRetryableAndReinjecta
 		Path:    blockedPath,
 		DriveID: driveID,
 		ItemID:  "blocked-item",
-		View: &syncdomain.PathView{
-			Path: blockedPath,
-			Remote: &syncdomain.RemoteState{
-				DriveID:  driveID,
-				ItemID:   "blocked-item",
-				ItemType: syncdomain.ItemTypeFile,
-				Hash:     "blocked-hash",
-				Size:     42,
-			},
+		Remote: &syncdomain.RemoteState{
+			DriveID:  driveID,
+			ItemID:   "blocked-item",
+			ItemType: syncdomain.ItemTypeFile,
+			Hash:     "blocked-hash",
+			Size:     42,
 		},
 	}, 2)
 	rt.sched.Hold(blocked, syncsched.HeldScope, testThrottleScope(), time.Time{})

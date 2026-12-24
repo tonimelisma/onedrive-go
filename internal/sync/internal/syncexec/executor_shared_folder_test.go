@@ -22,7 +22,6 @@ import (
 func TestExecutor_NoLocalWriteGoesIntoASharedFoldersFolder(t *testing.T) {
 	t.Parallel()
 
-	view := &syncdomain.PathView{}
 	for _, tc := range []struct {
 		name   string
 		action syncdomain.Action
@@ -31,32 +30,32 @@ func TestExecutor_NoLocalWriteGoesIntoASharedFoldersFolder(t *testing.T) {
 		{
 			name: "a folder create that would adopt it",
 			action: syncdomain.Action{
-				Type: syncdomain.ActionFolderCreate, CreateSide: syncdomain.CreateLocal, Path: "a/pics", ItemID: "item1", View: view,
+				Type: syncdomain.ActionFolderCreate, CreateSide: syncdomain.CreateLocal, Path: "a/pics", ItemID: "item1",
 			},
 			run: (*Executor).ExecuteFolderCreate,
 		},
 		{
 			name:   "a download",
-			action: syncdomain.Action{Type: syncdomain.ActionDownload, Path: "a/pics/new.txt", ItemID: "item1", View: view},
+			action: syncdomain.Action{Type: syncdomain.ActionDownload, Path: "a/pics/new.txt", ItemID: "item1"},
 			run:    (*Executor).ExecuteDownload,
 		},
 		{
 			name: "a move in",
 			action: syncdomain.Action{
-				Type: syncdomain.ActionLocalMove, OldPath: "own.txt", Path: "a/pics/own.txt", ItemID: "item1", View: view,
+				Type: syncdomain.ActionLocalMove, OldPath: "own.txt", Path: "a/pics/own.txt", ItemID: "item1",
 			},
 			run: (*Executor).ExecuteLocalMove,
 		},
 		{
 			name: "a move out",
 			action: syncdomain.Action{
-				Type: syncdomain.ActionLocalMove, OldPath: "a/pics/friends.txt", Path: "taken.txt", ItemID: "item1", View: view,
+				Type: syncdomain.ActionLocalMove, OldPath: "a/pics/friends.txt", Path: "taken.txt", ItemID: "item1",
 			},
 			run: (*Executor).ExecuteLocalMove,
 		},
 		{
 			name:   "a delete",
-			action: syncdomain.Action{Type: syncdomain.ActionLocalDelete, Path: "a/pics/friends.txt", ItemID: "item1", View: view},
+			action: syncdomain.Action{Type: syncdomain.ActionLocalDelete, Path: "a/pics/friends.txt", ItemID: "item1"},
 			run:    (*Executor).ExecuteLocalDelete,
 		},
 	} {

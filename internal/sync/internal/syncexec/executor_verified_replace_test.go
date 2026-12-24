@@ -33,14 +33,7 @@ func localDeleteActionFor(t *testing.T, path string) *syncdomain.Action {
 		Path:    path,
 		ItemID:  "item-" + path,
 		DriveID: driveid.New(synctest.TestDriveID),
-		View: &syncdomain.PathView{
-			Path: path,
-			Baseline: &syncdomain.BaselineEntry{
-				Path: path, ItemID: "item-" + path, ItemType: syncdomain.ItemTypeFile,
-				LocalHash: hash, RemoteHash: hash,
-				LocalSize: int64(len(syncedContent)), LocalSizeKnown: true,
-			},
-		},
+		Local:   &syncdomain.LocalState{ItemType: syncdomain.ItemTypeFile, Hash: hash, Size: int64(len(syncedContent))},
 	}
 }
 
@@ -140,13 +133,11 @@ func TestExecutor_Download_LocalContentDiffersFromBaselineIsSuperseded(t *testin
 		remote = "remote version"
 	)
 	for _, tt := range []struct {
-		name         string
-		plannedHash  bool
-		noSyncedHash bool
+		name        string
+		plannedHash bool
 	}{
 		{name: "planned hash", plannedHash: true},
 		{name: "no planned hash"},
-		{name: "no hash at all", noSyncedHash: true},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
@@ -162,31 +153,20 @@ func TestExecutor_Download_LocalContentDiffersFromBaselineIsSuperseded(t *testin
 			info, err := os.Stat(target)
 			require.NoError(t, err)
 
-			syncedHash := syncfixture.TestQuickXor(synced)
 			planned := &syncdomain.LocalState{ItemType: syncdomain.ItemTypeFile, Size: info.Size(), Mtime: info.ModTime().UnixNano()}
 			if tt.plannedHash {
 				// The scan reused the stale baseline hash for the edited file.
-				planned.Hash = syncedHash
-			}
-			if tt.noSyncedHash {
-				syncedHash = ""
+				planned.Hash = syncfixture.TestQuickXor(synced)
 			}
 			action := &syncdomain.Action{
 				Type:    syncdomain.ActionDownload,
 				Path:    "doc.txt",
 				ItemID:  "item-doc",
 				DriveID: driveid.New(synctest.TestDriveID),
-				View: &syncdomain.PathView{
-					Local: planned,
-					Remote: &syncdomain.RemoteState{
-						ItemID: "item-doc", ItemType: syncdomain.ItemTypeFile, Hash: syncfixture.TestQuickXor(remote),
-						Size: int64(len(remote)), Mtime: 1,
-					},
-					Baseline: &syncdomain.BaselineEntry{
-						Path: "doc.txt", ItemID: "item-doc", ItemType: syncdomain.ItemTypeFile,
-						LocalHash: syncedHash, LocalSize: info.Size(), LocalSizeKnown: true,
-						LocalMtime: info.ModTime().UnixNano(),
-					},
+				Local:   planned,
+				Remote: &syncdomain.RemoteState{
+					ItemID: "item-doc", ItemType: syncdomain.ItemTypeFile, Hash: syncfixture.TestQuickXor(remote),
+					Size: int64(len(remote)), Mtime: 1,
 				},
 			}
 

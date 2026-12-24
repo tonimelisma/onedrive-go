@@ -95,7 +95,7 @@ func (e *Executor) remoteSourcePrecondition(
 
 	row := remoteStateRowFromGraphItem(item)
 	live := liveRemoteSource{eTag: item.ETag, hash: row.Hash, modified: item.ModifiedAt}
-	planned := plannedRemoteStateForPrecondition(action)
+	planned := action.Remote
 	// Already at the destination with the same identity and content: moving
 	// it (or the parent that carried it) churned its eTag, so eTag is not
 	// compared here.
@@ -341,29 +341,6 @@ func remoteStateRowFromGraphItem(item *graph.Item) *syncdomain.RemoteStateRow {
 	}
 }
 
-func plannedRemoteStateForPrecondition(action *syncdomain.Action) *syncdomain.RemoteState {
-	if action.View == nil {
-		return nil
-	}
-	if action.View.Remote != nil {
-		return action.View.Remote
-	}
-	if action.View.Baseline == nil {
-		return nil
-	}
-
-	baseline := action.View.Baseline
-	return &syncdomain.RemoteState{
-		DriveID:  baseline.DriveID,
-		ItemID:   baseline.ItemID,
-		ItemType: baseline.ItemType,
-		Hash:     baseline.RemoteHash,
-		Size:     baseline.RemoteSize,
-		Mtime:    baseline.RemoteMtime,
-		ETag:     baseline.ETag,
-	}
-}
-
 func (e *Executor) expectedRemotePreconditionPath(action *syncdomain.Action) string {
 	// Graph reports GetItem parentReference paths relative to the drive root.
 	// Mount-root engines plan actions relative to the mounted item, so that path
@@ -375,7 +352,11 @@ func (e *Executor) expectedRemotePreconditionPath(action *syncdomain.Action) str
 		return action.OldPath
 	}
 
-	return syncdomain.ActionViewPath(action)
+	if action.RemotePath != "" {
+		return action.RemotePath
+	}
+
+	return action.Path
 }
 
 // validateUploadSourcePrecondition requires the file at source, the rooted
@@ -389,10 +370,7 @@ func (e *Executor) validateUploadSourcePrecondition(action *syncdomain.Action, s
 		return stalePreconditionError("upload source %s is no longer a regular file", action.Path)
 	}
 
-	planned := (*syncdomain.LocalState)(nil)
-	if action.View != nil {
-		planned = action.View.Local
-	}
+	planned := action.Local
 	if planned == nil {
 		return nil
 	}
@@ -467,14 +445,6 @@ func (e *Executor) uploadSourceInfo(path string) (os.FileInfo, error) {
 	return info, nil
 }
 
-func expectedUploadHash(action *syncdomain.Action) string {
-	if action.View == nil || action.View.Local == nil {
-		return ""
-	}
-
-	return action.View.Local.Hash
-}
-
 // validateDownloadTargetPrecondition requires target, the rooted path the
 // download writes (downloadTargetSpelling), to still hold what the plan saw.
 // It runs before the download and again right before the finished file is
@@ -493,7 +463,7 @@ func (e *Executor) validateDownloadTargetPrecondition(ctx context.Context, actio
 			if twinErr := e.refuseDownloadTargetTwin(action, target); twinErr != nil {
 				return twinErr
 			}
-			if action.View == nil || action.View.Local == nil || actionClearsLocalBeforeDownload(action) {
+			if action.Local == nil {
 				return nil
 			}
 			return stalePreconditionError("download target %s disappeared", action.Path)
@@ -501,17 +471,13 @@ func (e *Executor) validateDownloadTargetPrecondition(ctx context.Context, actio
 		return normalizeSyncTreePathError(err)
 	}
 
-	if actionClearsLocalBeforeDownload(action) {
+	planned := action.Local
+	if planned == nil {
 		return stalePreconditionError("download target %s appeared", action.Path)
 	}
 
 	if err := e.refuseLiveDatabaseTarget(target); err != nil {
 		return err
-	}
-
-	planned := plannedLocalState(action)
-	if planned == nil {
-		return stalePreconditionError("download target %s appeared", action.Path)
 	}
 
 	return e.validateExistingDownloadTarget(ctx, action, target, info, planned)
@@ -538,18 +504,6 @@ func (e *Executor) refuseDownloadTargetTwin(action *syncdomain.Action, target st
 	return nil
 }
 
-func actionClearsLocalBeforeDownload(action *syncdomain.Action) bool {
-	return action.Type == syncdomain.ActionDownload && action.RequireMissingLocalTarget
-}
-
-func plannedLocalState(action *syncdomain.Action) *syncdomain.LocalState {
-	if action.View == nil {
-		return nil
-	}
-
-	return action.View.Local
-}
-
 func (e *Executor) validateExistingDownloadTarget(
 	ctx context.Context, action *syncdomain.Action, target string, info os.FileInfo, planned *syncdomain.LocalState,
 ) error {
@@ -571,21 +525,6 @@ func (e *Executor) validateExistingDownloadTarget(
 	default:
 		return fmt.Errorf("checking download target %s: %w", action.Path, normalizeSyncTreePathError(err))
 	}
-}
-
-// expectedDownloadTargetHash is the content a download may replace: the
-// version the plan observed, or, when the plan carries no hash for it, the
-// synced version in the baseline (R-2.2.5). Metadata alone never proves a
-// file is the synced version: an in-place edit can keep size and mtime.
-func expectedDownloadTargetHash(action *syncdomain.Action, planned *syncdomain.LocalState) string {
-	if planned != nil && planned.Hash != "" {
-		return planned.Hash
-	}
-	if action.View == nil || action.View.Baseline == nil || action.View.Baseline.ItemType != syncdomain.ItemTypeFile {
-		return ""
-	}
-
-	return syncedContentHash(action.View.Baseline)
 }
 
 // validateExistingTargetMetadata is the cheap half of the overwrite check:
@@ -630,15 +569,14 @@ func (e *Executor) existingTargetVerifier(
 		if metaErr := validateExistingTargetMetadata(action, current, planned); metaErr != nil {
 			return metaErr
 		}
-		expected := expectedDownloadTargetHash(action, planned)
-		if expected == "" {
+		if planned.Hash == "" {
 			return stalePreconditionError("download target %s cannot be verified: no synced hash", action.Path)
 		}
 		currentHash, hashErr := e.hashOpenFile(ctx, f)
 		if hashErr != nil {
 			return fmt.Errorf("hashing download target %s: %w", action.Path, hashErr)
 		}
-		if currentHash != expected {
+		if currentHash != planned.Hash {
 			return stalePreconditionError("download target %s changed hash", action.Path)
 		}
 		return nil
@@ -659,7 +597,7 @@ func (e *Executor) validateLocalMovePrecondition(ctx context.Context, action *sy
 		return err
 	}
 
-	if action.View == nil || action.View.Baseline == nil {
+	if action.Local == nil {
 		return nil
 	}
 
@@ -687,8 +625,13 @@ func (e *Executor) validateLocalMoveParentExists(dest string) error {
 	return nil
 }
 
-func (e *Executor) validateLocalDeleteFolderPrecondition(ctx context.Context, action *syncdomain.Action, relPath string) error {
-	if action.View == nil || action.View.Baseline == nil {
+// validateLocalDeleteFolderPrecondition requires the folder at relPath to be
+// the one the look saw, by its identity: a folder with a new inode (rebuilt,
+// restored, its disk renumbered) can be the synced one, and the look has
+// judged that, while another folder swapped in since fails here (R-2.8.10).
+func (e *Executor) validateLocalDeleteFolderPrecondition(action *syncdomain.Action, relPath string) error {
+	planned := action.Local
+	if planned == nil {
 		return nil
 	}
 
@@ -699,18 +642,12 @@ func (e *Executor) validateLocalDeleteFolderPrecondition(ctx context.Context, ac
 		}
 		return normalizeSyncTreePathError(err)
 	}
-
-	if !info.IsDir() || action.View.Baseline.ItemType != syncdomain.ItemTypeFolder || action.View.Local == nil {
-		return e.validateLocalSourceAgainstBaseline(ctx, "local delete", relPath, info, action.View.Baseline)
+	if info.IsDir() != (planned.ItemType == syncdomain.ItemTypeFolder) {
+		return stalePreconditionError("local delete source %s changed type", relPath)
 	}
+	identity, known := planned.FileIdentity()
 
-	// A folder is checked against the folder the look saw: a folder with a
-	// new inode (rebuilt, restored, its disk renumbered) can be the synced
-	// one with nothing changed below it. What R-2.8.10 guards against, a different folder swapped in after
-	// planning, still fails here.
-	planned, known := action.View.Local.FileIdentity()
-
-	return e.validateLocalSourceIdentity("local delete", relPath, planned, known)
+	return e.validateLocalSourceIdentity("local delete", relPath, identity, known)
 }
 
 func localMoveSourcePath(action *syncdomain.Action) string {
@@ -745,7 +682,7 @@ func (e *Executor) validateLocalMoveDestinationAbsent(action *syncdomain.Action,
 
 // validateLocalMoveSource requires the source to still be the synced item: the
 // same type and, when known, the same filesystem identity. Its content may have changed: a rename carries the bytes unchanged,
-// the move outcome keeps the baseline's content facts, and the next pass
+// what is remembered of its content stays, and the next pass
 // uploads the local edit at the destination. Requiring unchanged content
 // would supersede the remote move on every pass and strand the edit.
 func (e *Executor) validateLocalMoveSource(
@@ -754,13 +691,13 @@ func (e *Executor) validateLocalMoveSource(
 	info os.FileInfo,
 	action *syncdomain.Action,
 ) error {
-	baseline := action.View.Baseline
-	if info.IsDir() != (baseline.ItemType == syncdomain.ItemTypeFolder) {
+	planned := action.Local
+	if info.IsDir() != (planned.ItemType == syncdomain.ItemTypeFolder) {
 		return stalePreconditionError("local move source %s changed type", source)
 	}
-	planned, known := baseline.FileIdentity()
-	identityErr := e.validateLocalSourceIdentity("local move", source, planned, known)
-	if identityErr == nil || info.IsDir() || !e.localFileHoldsBaselineContent(ctx, source, info, baseline) {
+	identity, known := planned.FileIdentity()
+	identityErr := e.validateLocalSourceIdentity("local move", source, identity, known)
+	if identityErr == nil || info.IsDir() || !e.localFileHoldsPlannedContent(ctx, source, info, planned) {
 		return identityErr
 	}
 
@@ -772,12 +709,12 @@ func (e *Executor) validateLocalMoveSource(
 	return nil
 }
 
-// localFileHoldsBaselineContent reports whether the file at source provably
-// holds the synced content: the baseline's size and local hash.
-func (e *Executor) localFileHoldsBaselineContent(
-	ctx context.Context, source string, info os.FileInfo, baseline *syncdomain.BaselineEntry,
+// localFileHoldsPlannedContent reports whether the file at source provably
+// holds the content the look saw there.
+func (e *Executor) localFileHoldsPlannedContent(
+	ctx context.Context, source string, info os.FileInfo, planned *syncdomain.LocalState,
 ) bool {
-	if baseline.LocalHash == "" || (baseline.LocalSizeKnown && info.Size() != baseline.LocalSize) {
+	if planned.Hash == "" || (planned.Size != 0 && info.Size() != planned.Size) {
 		return false
 	}
 	absPath, err := e.syncTree.Abs(source)
@@ -786,7 +723,7 @@ func (e *Executor) localFileHoldsBaselineContent(
 	}
 	currentHash, err := e.hashFile(ctx, absPath)
 
-	return err == nil && currentHash == baseline.LocalHash
+	return err == nil && currentHash == planned.Hash
 }
 
 // validateLocalSourceIdentity requires the entry at source to have the
@@ -801,46 +738,6 @@ func (e *Executor) validateLocalSourceIdentity(op, source string, planned synctr
 	}
 
 	return nil
-}
-
-func (e *Executor) validateLocalSourceAgainstBaseline(
-	ctx context.Context,
-	op string,
-	source string,
-	info os.FileInfo,
-	baseline *syncdomain.BaselineEntry,
-) error {
-	if info.IsDir() {
-		if baseline.ItemType != syncdomain.ItemTypeFolder {
-			return stalePreconditionError("%s source %s changed type", op, source)
-		}
-	} else {
-		if baseline.ItemType != syncdomain.ItemTypeFile {
-			return stalePreconditionError("%s source %s changed type", op, source)
-		}
-		if baseline.LocalSizeKnown && info.Size() != baseline.LocalSize {
-			return stalePreconditionError("%s source %s changed size", op, source)
-		}
-		if baseline.LocalMtime != 0 && info.ModTime().UnixNano() != baseline.LocalMtime {
-			return stalePreconditionError("%s source %s changed mtime", op, source)
-		}
-		if baseline.LocalHash != "" {
-			absPath, absErr := e.syncTree.Abs(source)
-			if absErr != nil {
-				return normalizeSyncTreePathError(absErr)
-			}
-			currentHash, hashErr := e.hashFile(ctx, absPath)
-			if hashErr != nil {
-				return fmt.Errorf("hashing %s source %s: %w", op, source, hashErr)
-			}
-			if currentHash != baseline.LocalHash {
-				return stalePreconditionError("%s source %s changed hash", op, source)
-			}
-		}
-	}
-	planned, known := baseline.FileIdentity()
-
-	return e.validateLocalSourceIdentity(op, source, planned, known)
 }
 
 // SymlinkBoundaryForPath reports the first component of relPath, the final

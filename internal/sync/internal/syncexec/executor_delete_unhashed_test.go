@@ -13,14 +13,14 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 )
 
-// localDeleteAction builds a local-delete action whose baseline carries no
-// local hash, which is what the scanner records when hashing a file fails.
-func localDeleteAction(path string, entry *syncdomain.BaselineEntry) *syncdomain.Action {
+// localDeleteAction is the delete of path here, planned for what planned says
+// of it: a file whose hashing failed has no hash.
+func localDeleteAction(path string, planned *syncdomain.LocalState) *syncdomain.Action {
 	return &syncdomain.Action{
 		Type:   syncdomain.ActionLocalDelete,
 		Path:   path,
 		ItemID: "item1",
-		View:   &syncdomain.PathView{Baseline: entry},
+		Local:  planned,
 	}
 }
 
@@ -47,11 +47,10 @@ func TestExecutor_LocalDelete_NoBaselineHashAndChangedFile_PreservesLocalContent
 
 	syncfixture.WriteExecTestFile(t, syncRoot, "exec-unhashed.txt", "content the user extended after the failed hash")
 
-	action := localDeleteAction("exec-unhashed.txt", &syncdomain.BaselineEntry{
-		LocalHash:      "",
-		LocalSize:      4,
-		LocalSizeKnown: true,
-		LocalMtime:     1,
+	action := localDeleteAction("exec-unhashed.txt", &syncdomain.LocalState{
+		Hash:  "",
+		Size:  4,
+		Mtime: 1,
 	})
 
 	o := e.ExecuteLocalDelete(t.Context(), action)
@@ -67,20 +66,19 @@ func TestExecutor_LocalDelete_NoBaselineHashAndChangedFile_PreservesLocalContent
 
 // Validates: R-6.2.4, R-6.4.9
 //
-// A row without a local hash is judged by the hash OneDrive gave for the
-// synced version: the file is deleted when it holds that content and kept when
-// it does not. Size and modification time that still match prove nothing: an
+// Only the hash proves what a file holds: it is deleted when it holds the
+// synced content and kept when it does not or no hash is known. Size and modification time that still match prove nothing: an
 // edit can keep both.
-func TestExecutor_LocalDelete_NoLocalHashIsJudgedByTheRemoteHash(t *testing.T) {
+func TestExecutor_LocalDelete_SizeAndTimeProveNothing(t *testing.T) {
 	t.Parallel()
 
 	for _, tc := range []struct {
-		name       string
-		remoteHash string
-		deleted    bool
+		name    string
+		hash    string
+		deleted bool
 	}{
-		{name: "same content", remoteHash: syncfixture.HashContentQuickXor(t, "same"), deleted: true},
-		{name: "other content", remoteHash: syncfixture.HashContentQuickXor(t, "sync")},
+		{name: "same content", hash: syncfixture.HashContentQuickXor(t, "same"), deleted: true},
+		{name: "other content", hash: syncfixture.HashContentQuickXor(t, "sync")},
 		{name: "no hash at all"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -88,11 +86,10 @@ func TestExecutor_LocalDelete_NoLocalHashIsJudgedByTheRemoteHash(t *testing.T) {
 
 			cfg, syncRoot := newTestExecutorConfig(t, &syncfixture.ExecutorMockItemClient{}, &syncfixture.ExecutorMockDownloader{}, &syncfixture.ExecutorMockUploader{})
 			absPath := syncfixture.WriteExecTestFile(t, syncRoot, "unhashed.txt", "same")
-			action := localDeleteAction("unhashed.txt", &syncdomain.BaselineEntry{
-				RemoteHash:     tc.remoteHash,
-				LocalSize:      int64(len("same")),
-				LocalSizeKnown: true,
-				LocalMtime:     statMtime(t, absPath),
+			action := localDeleteAction("unhashed.txt", &syncdomain.LocalState{
+				Hash:  tc.hash,
+				Size:  int64(len("same")),
+				Mtime: statMtime(t, absPath),
 			})
 
 			o := NewExecution(cfg, syncfixture.EmptyBaseline()).ExecuteLocalDelete(t.Context(), action)
@@ -120,7 +117,7 @@ func TestExecutor_LocalDelete_NoBaselineEvidence_PreservesLocalContent(t *testin
 
 	syncfixture.WriteExecTestFile(t, syncRoot, "exec-no-evidence.txt", "irreplaceable")
 
-	action := localDeleteAction("exec-no-evidence.txt", &syncdomain.BaselineEntry{})
+	action := localDeleteAction("exec-no-evidence.txt", &syncdomain.LocalState{})
 
 	o := e.ExecuteLocalDelete(t.Context(), action)
 

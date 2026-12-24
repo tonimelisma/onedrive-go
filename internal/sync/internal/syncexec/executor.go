@@ -379,8 +379,8 @@ func (e *Executor) createLocalFolder(action *syncdomain.Action) syncdomain.Actio
 	}
 
 	// The remote folder's time, when one is known, as a download sets a file's.
-	if action.View != nil && action.View.Remote != nil && syncdomain.StoredTimeIsSet(action.View.Remote.Mtime) {
-		mtime := syncdomain.RemoteModTime(action.View.Remote.Mtime)
+	if action.Remote != nil && syncdomain.StoredTimeIsSet(action.Remote.Mtime) {
+		mtime := syncdomain.RemoteModTime(action.Remote.Mtime)
 		if err := e.syncTree.Chtimes(folder, mtime, mtime); err != nil {
 			// Debug: the folder exists; some filesystems (SMB, FUSE) refuse
 			// directory times, which would otherwise warn once per folder.
