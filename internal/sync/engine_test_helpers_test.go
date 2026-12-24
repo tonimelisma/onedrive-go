@@ -8,7 +8,6 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
-	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -187,23 +186,6 @@ func newTestEngineOnFS(
 	})
 }
 
-// byItemEnv, when set, runs every engine test on the decision by item.
-const byItemEnv = "ONEDRIVE_GO_TEST_BY_ITEM"
-
-// byItemInTests reports whether the test runs on the decision by item: the
-// tests named TestByItem_, with all they start, do. A test of a part of the
-// planner does not (plannerOnlyTests).
-func byItemInTests(tb testing.TB) bool {
-	tb.Helper()
-
-	return (os.Getenv(byItemEnv) != "" || strings.HasPrefix(tb.Name(), "TestByItem_")) && !plannerOnly(tb.Name())
-}
-
-func carryOutByItem(inputs *engineInputs) {
-	inputs.hooks.carryOutByItem = true
-	inputs.hooks.store.Items = true
-}
-
 // newTestEngineInDirWith is newTestEngineInDir with a last word on the
 // engine's inputs.
 func newTestEngineInDirWith(
@@ -218,9 +200,7 @@ func newTestEngineInDirWith(
 	if configure != nil {
 		configure(inputs)
 	}
-	if byItemInTests(t) {
-		carryOutByItem(inputs)
-	}
+
 	eng, err := newEngine(ctx, inputs)
 	require.NoError(t, err, "NewEngine")
 	eng.hooks.assertInvariants = true
@@ -612,9 +592,28 @@ func observationOf(eng *Engine) *observation {
 	return &newEngineFlow(eng.flowInputs()).observation
 }
 
-// independentActions is a plan of actions none of which waits for another.
-func independentActions(actions ...syncdomain.Action) *syncdomain.ActionPlan {
-	return &syncdomain.ActionPlan{Actions: actions, Deps: make([][]int, len(actions))}
+// plannedUploads is what flow plans when the sync folder holds new files of
+// these names and OneDrive holds nothing.
+func plannedUploads(t *testing.T, flow *engineFlow, names ...string) builtCurrentPlan {
+	t.Helper()
+
+	look := &syncdecide.Look{}
+	for i, name := range names {
+		look[syncdecide.Here].Entries = append(look[syncdecide.Here].Entries, syncdecide.Entry{
+			Ref: name, Name: name, Type: syncdomain.ItemTypeFile, Facts: syncdecide.Facts{ID: fmt.Sprintf("1:%d", i+1), Hash: "h-" + name, Size: 1},
+		})
+	}
+	open := func() *stepWork {
+		decision, err := (&itemLook{known: syncdecide.Known{NextKey: 1}, look: look}).decide(&syncdecide.Policy{})
+		require.NoError(t, err)
+
+		return newStepWork(syncdecide.OpenWork(decision, syncdomain.SyncBidirectional), flow, nil)
+	}
+	var actions []syncdomain.Action
+	require.NoError(t, open().forecast(func(_ *syncdecide.Step, action *syncdomain.Action) { actions = append(actions, *action) }))
+	require.Len(t, actions, len(names))
+
+	return builtCurrentPlan{Plan: &syncdomain.ActionPlan{Actions: actions}, Report: &Report{}, Steps: open()}
 }
 
 // deletesNeverHeld is how many deletes a sync carries out without asking,

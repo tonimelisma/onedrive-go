@@ -65,27 +65,8 @@ type HeldDelete struct {
 	// ItemID binds a confirmation to the item that was held, so the same
 	// path holding a different item later is not covered by it.
 	ItemID string
-	// Item is the item held in a store by item, 0 otherwise.
+	// Item is the item held.
 	Item int64
-}
-
-// DeleteSafetySideOf reports whether an action type deletes a synced item, and
-// the side it removes content from: the planner's hold and its confirmation
-// matching, and the store's delete ledger, all ask it. A cleanup removes only
-// the baseline row of an item both sides already lost, so it is no such
-// delete.
-func DeleteSafetySideOf(action ActionType) (DeleteSafetySide, bool) {
-	switch action {
-	case ActionLocalDelete:
-		return DeleteSafetySideLocal, true
-	case ActionRemoteDelete:
-		return DeleteSafetySideRemote, true
-	case ActionDownload, ActionUpload, ActionLocalMove, ActionRemoteMove, ActionFolderCreate,
-		ActionConflictCopy, ActionBaselineUpdate, ActionCleanup:
-		return "", false
-	default:
-		panic(OutsideTheEnum(action))
-	}
 }
 
 // heldDeleteTokenLength is how many hex digits of the held set's digest a

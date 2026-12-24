@@ -1003,7 +1003,7 @@ func TestQuerySyncState_WithBaselineEntries(t *testing.T) {
 
 	store, err := syncstore.NewSyncStore(t.Context(), dbPath, logger)
 	require.NoError(t, err)
-	seedSyncedFileForStatusTest(t, store, "test.txt", "item1")
+	require.NoError(t, store.SeedFileForTest(t.Context(), "test.txt", "item1"))
 	require.NoError(t, store.Close(t.Context()))
 
 	info := queryLiveSyncState(t.Context(), dbPath, logger)
@@ -1032,8 +1032,8 @@ func TestQuerySyncState_RemoteDriftAndConditions(t *testing.T) {
 
 	// OneDrive holds a synced file and three new ones; another synced file
 	// is gone there.
-	seedSyncedFileForStatusTest(t, store, "a.txt", "i1")
-	seedSyncedFileForStatusTest(t, store, "d.txt", "i4")
+	require.NoError(t, store.SeedFileForTest(t.Context(), "a.txt", "i1"))
+	require.NoError(t, store.SeedFileForTest(t.Context(), "d.txt", "i4"))
 	var seen []syncdomain.ObservedItem
 	for itemID, name := range map[string]string{"i1": "a.txt", "i2": "b.txt", "i3": "c.txt", "i5": "e.txt"} {
 		seen = append(seen, syncdomain.ObservedItem{
@@ -1162,7 +1162,7 @@ func TestQuerySyncState_UsesReadOnlyStatusSnapshotHelper(t *testing.T) {
 	store, err := syncstore.NewSyncStore(t.Context(), dbPath, logger)
 	require.NoError(t, err)
 
-	seedSyncedFileForStatusTest(t, store, "tracked.txt", "item-1")
+	require.NoError(t, store.SeedFileForTest(t.Context(), "tracked.txt", "item-1"))
 
 	walPath := dbPath + "-wal"
 	shmPath := dbPath + "-shm"
@@ -2047,22 +2047,6 @@ func TestComputeSummary_AggregatesPendingAndRetrying(t *testing.T) {
 }
 
 // createTestStateDB creates a minimal SQLite DB with tables matching the sync schema.
-// seedSyncedFileForStatusTest makes a file at the drive's top one that both
-// sides hold.
-func seedSyncedFileForStatusTest(t *testing.T, store *syncstore.SyncStore, name, itemID string) {
-	t.Helper()
-
-	synced := &syncdomain.BaselineMutation{
-		Action: syncdomain.ActionDownload, Success: true, Path: name, DriveID: driveid.New("test-drive-id"),
-		ItemID: itemID, ParentID: "root", ItemType: syncdomain.ItemTypeFile,
-	}
-	if store.ByItem() {
-		require.NoError(t, store.SeedItemForTest(t.Context(), synced))
-	} else {
-		require.NoError(t, store.CommitMutation(t.Context(), synced))
-	}
-}
-
 func createTestStateDB(t *testing.T, dbPath string) {
 	t.Helper()
 

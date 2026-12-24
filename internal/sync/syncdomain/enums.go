@@ -10,10 +10,9 @@ import (
 // OutsideTheEnum describes a value none of an enum's constants has: the panic
 // value of a decision that met one, and the text of the error a decision that
 // returns errors refuses one with. Neither enum it is used for can carry one
-// to a decision: the planner refuses an action whose type or folder create
-// side is outside its enum before any rule reads it (validatePlannedActions),
-// and the store refuses an action type outside the enum on read and on write
-// (parseActionType, Value). Reaching it is a programming error, so the
+// to a decision: an action is made from a step the engine checked first
+// (checkStep), and the store refuses an action type outside the enum on read
+// and on write (parseActionType, Value). Reaching it is a programming error, so the
 // decision stops rather than answer with a verdict no case states.
 // TestActionTypeSwitches_EveryDefaultRefuses holds every switch on the two
 // enums to it.

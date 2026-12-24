@@ -18,19 +18,11 @@ func TestStartRuntimeStage_ReleasesDueHeldTrialImmediately(t *testing.T) {
 	flow := testEngineFlow(t, eng)
 	ctx := t.Context()
 
-	bl, err := eng.baseline.Load(ctx)
-	require.NoError(t, err)
-
 	scopeKey := syncdomain.SKService()
 	runtime := &runtimePlan{
-		builtCurrentPlan: builtCurrentPlan{
-			Plan: independentActions(syncdomain.Action{
-				Type: syncdomain.ActionUpload,
-				Path: "held.txt",
-				View: &syncdomain.PathView{Path: "held.txt"},
-			}),
-		},
+		builtCurrentPlan: plannedUploads(t, flow, "held.txt"),
 		RetryRows: []syncdomain.RetryWorkRow{{
+			Item:         1,
 			Path:         "held.txt",
 			ActionType:   syncdomain.ActionUpload,
 			ScopeKey:     scopeKey,
@@ -44,7 +36,7 @@ func TestStartRuntimeStage_ReleasesDueHeldTrialImmediately(t *testing.T) {
 		}},
 	}
 
-	outbox, dispatched, err := flow.startRuntimeStage(ctx, runtime, bl)
+	outbox, dispatched, err := flow.startRuntimeStage(ctx, runtime)
 	require.NoError(t, err)
 	require.True(t, dispatched)
 	require.Len(t, outbox, 1)

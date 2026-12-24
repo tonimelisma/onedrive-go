@@ -117,3 +117,6 @@ func CompletionForTest(c *syncdomain.ActionCompletion) *syncdomain.ActionComplet
 
 	return c
 }
+
+// KeepNotesForTest has the executors of cfg that run no step write to notes.
+func (cfg *ExecutorConfig) KeepNotesForTest(notes Notes) { cfg.notes = notes }

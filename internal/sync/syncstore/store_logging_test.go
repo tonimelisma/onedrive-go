@@ -296,10 +296,6 @@ func TestSyncStore_LogsPlanChanges(t *testing.T) {
 		return store.ClearDeleteLedger(ctx, []syncdomain.DeleteSafetySide{syncdomain.DeleteSafetySideRemote})
 	}
 
-	seeded := map[string]string{"baseline": "0"}
-	if newTestStore(t).ByItem() {
-		seeded = map[string]string{"by": "item"} // a copy, in which nothing is counted
-	}
 	runStoreLogCases(t, []storeLogCase{
 		{
 			name: "held deletes", act: hold, quiet: hold,
@@ -317,20 +313,6 @@ func TestSyncStore_LogsPlanChanges(t *testing.T) {
 				message: "delete ledger cleared after a confirmation",
 				attrs:   map[string]string{"side": string(syncdomain.DeleteSafetySideRemote), "deleted": "1"},
 			}},
-		},
-		{
-			name: "a local move's intent",
-			act: func(ctx context.Context, store *SyncStore) error {
-				if err := store.RecordLocalMoveIntent(ctx, "old.txt", "new.txt"); err != nil {
-					return err
-				}
-				return store.ClearLocalMoveIntent(ctx, "old.txt")
-			},
-			want: []storeLogRecord{
-				{message: "local move intent recorded", attrs: map[string]string{"old_path": "old.txt", "path": "new.txt"}},
-				{message: "local move intent cleared", attrs: map[string]string{"old_path": "old.txt"}},
-			},
-			quiet: func(ctx context.Context, store *SyncStore) error { return store.ClearLocalMoveIntent(ctx, "old.txt") },
 		},
 		{
 			name: "shortcut roots",
@@ -360,7 +342,7 @@ func TestSyncStore_LogsPlanChanges(t *testing.T) {
 				}
 				return cleanup(ctx)
 			},
-			want: []storeLogRecord{{message: "scratch planning store seeded", attrs: seeded}},
+			want: []storeLogRecord{{message: "scratch planning store copied"}},
 		},
 	})
 }

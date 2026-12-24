@@ -102,7 +102,7 @@ func (e *Executor) remoteSourcePrecondition(
 	if e.remoteMoveAlreadyApplied(action, item, row, planned) {
 		return live, errRemoteMoveAlreadyApplied
 	}
-	if planned != nil && !remoteRowMatchesLivePreconditionForAction(action, row, planned) {
+	if planned != nil && !remoteRowMatchesLivePreconditionForAction(row, planned) {
 		return liveRemoteSource{}, stalePreconditionError("%s remote item %s changed since planning", op, action.ItemID)
 	}
 	if expectedPath := e.expectedRemotePreconditionPath(action); expectedPath != "" {
@@ -166,22 +166,14 @@ func (e *Executor) remoteItemIsAt(item *graph.Item, relPath string) (at, known b
 }
 
 func remoteRowMatchesLivePreconditionForAction(
-	action *syncdomain.Action, row *syncdomain.RemoteStateRow, planned *syncdomain.RemoteState,
+	row *syncdomain.RemoteStateRow, planned *syncdomain.RemoteState,
 ) bool {
-	if plannedPostRemoteMoveContentTransfer(action) {
-		return remoteRowMatchesPostRemoteMoveLivePrecondition(row, planned)
-	}
-
 	// A folder's eTag changes whenever anything beneath it changes, so a
 	// folder eTag recorded at planning time (often before its own children
 	// were uploaded) is not evidence that the folder itself changed. Folders
 	// are checked on identity, type and path; comparing their eTag made every
 	// folder move and delete supersede forever.
 	return remoteRowMatchesLivePrecondition(row, planned, planned.ItemType != syncdomain.ItemTypeFolder)
-}
-
-func remoteRowMatchesPostRemoteMoveLivePrecondition(row *syncdomain.RemoteStateRow, planned *syncdomain.RemoteState) bool {
-	return remoteRowMatchesLivePrecondition(row, planned, false)
 }
 
 func remoteRowMatchesLivePrecondition(row *syncdomain.RemoteStateRow, planned *syncdomain.RemoteState, compareETag bool) bool {
@@ -618,11 +610,7 @@ func validateExistingTargetMetadata(action *syncdomain.Action, info os.FileInfo,
 	if planned.Mtime != 0 && info.ModTime().UnixNano() != planned.Mtime {
 		return stalePreconditionError("%s %s changed mtime", noun, action.Path)
 	}
-	// The rename that put a moved-into-place download's target there moved
-	// its inode change time; what the download may replace is then proven by
-	// the planned hash alone (expectedDownloadTargetHash), never by metadata.
-	movedHere := movedIntoPlaceDownload(action) && planned.Hash != ""
-	if !movedHere && plannedCtimeChanged(planned, info) {
+	if plannedCtimeChanged(planned, info) {
 		return stalePreconditionError("%s %s changed since it was observed", noun, action.Path)
 	}
 

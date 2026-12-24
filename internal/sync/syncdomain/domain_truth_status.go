@@ -21,20 +21,6 @@ func (index truthAvailabilityIndex) StatusForPath(path string) PathTruthStatus {
 	return pathTruthStatusForPath(path, index.observationByPath, index.localReadBoundaries, index.remoteReadBoundaries)
 }
 
-// StatusByPath returns the raw local/remote truth availability for a path set.
-func (index truthAvailabilityIndex) StatusByPath(paths []string) map[string]PathTruthStatus {
-	if len(paths) == 0 {
-		return nil
-	}
-
-	statusByPath := make(map[string]PathTruthStatus, len(paths))
-	for i := range paths {
-		statusByPath[paths[i]] = index.StatusForPath(paths[i])
-	}
-
-	return statusByPath
-}
-
 func truthBlockingObservationByPath(observationIssues []ObservationIssueRow) map[string]ObservationIssueRow {
 	observationByPath := make(map[string]ObservationIssueRow, len(observationIssues))
 	for i := range observationIssues {

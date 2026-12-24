@@ -14,9 +14,7 @@ func (flow *engineFlow) completeDepGraphAction(actionID int64, reason string) []
 		panic(fmt.Sprintf("dep_graph: complete unknown action ID %d during %s", actionID, reason))
 	}
 
-	if flow.steps != nil {
-		flow.steps.done(actionID)
-	}
+	flow.steps.done(actionID)
 
 	return ready
 }

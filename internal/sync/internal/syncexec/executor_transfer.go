@@ -456,14 +456,19 @@ func ShouldOverwriteKnownRemoteItem(action *syncdomain.Action) bool {
 	return true
 }
 
-// PendingCreateStore is the executor's narrow view of the sync store's
-// pending-create records (store_pending_creates.go).
-type PendingCreateStore interface {
+// Notes is what the executor writes down of a create and of a move here
+// before and while it runs, so a later run recognizes what a cut one left: a
+// new file whose empty item exists before its content is sent (R-5.6.15), and
+// the old name of a file moved here (R-2.12.9). It is the note of the step
+// (stepRun).
+type Notes interface {
 	RecordPendingCreateIntent(ctx context.Context, pending *syncdomain.PendingCreate) error
 	RecordPendingCreate(ctx context.Context, pending *syncdomain.PendingCreate) error
 	ClearPendingCreateIntent(ctx context.Context, path string) error
 	ForgetRemovedPlaceholder(ctx context.Context, path, itemID string) error
 	PendingCreateAt(ctx context.Context, path string) (syncdomain.PendingCreate, bool, error)
+	RecordLocalMoveIntent(ctx context.Context, oldPath, newPath string) error
+	ClearLocalMoveIntent(ctx context.Context, oldPath string) error
 }
 
 // uploadNewFile creates action's file on OneDrive, with the pending-create
@@ -482,10 +487,9 @@ type PendingCreateStore interface {
 // left): that attempt created nothing, but the earlier one may have. The
 // empty file such a create left is then this client's own: observation adopts it, and a retry that gets 409 on it
 // finishes the upload into it (resolveCreateConflict). When the user renames
-// or deletes the file instead, no retry comes, and the intent is dropped once
-// OneDrive has been observed after the attempt and the file found gone (the
-// step after planning, PrunePendingCreates, or in watch mode the next remote
-// poll, DropGoneCreateIntentsAt), or once it expires. An intent cleared here
+// or deletes the file instead, no retry comes, and the intent goes with
+// the file's item once a listing of OneDrive that began after the attempt
+// lacks the file, or once it expires. An intent cleared here
 // on such an answer made the file read as someone else's: a create conflict,
 // the user's file renamed to a conflict copy and the empty one downloaded in
 // its place (live, 2026-11-11, during a network outage).
@@ -552,7 +556,7 @@ func keepsEarlierIntent(priorIntent bool, err error, conflictJudged bool) bool {
 // can be that attempt's own (resolveCreateConflict). The store stamps intents
 // with the engine's clock, which is the executor's too.
 func (e *Executor) priorCreateIntent(ctx context.Context, action *syncdomain.Action) (bool, error) {
-	pending, found, err := e.pendingCreates.PendingCreateAt(ctx, action.Path)
+	pending, found, err := e.notes.PendingCreateAt(ctx, action.Path)
 	if err != nil {
 		return false, fmt.Errorf("reading the pending create at %s: %w", action.Path, err)
 	}
@@ -568,7 +572,7 @@ func (e *Executor) priorCreateIntent(ctx context.Context, action *syncdomain.Act
 // the creating request in flight.
 func (e *Executor) recordPendingCreateIntent(ctx context.Context, action *syncdomain.Action, parentID string) error {
 	pending := &syncdomain.PendingCreate{Path: action.Path, ParentID: parentID}
-	if err := e.pendingCreates.RecordPendingCreateIntent(ctx, pending); err != nil {
+	if err := e.notes.RecordPendingCreateIntent(ctx, pending); err != nil {
 		return fmt.Errorf("recording the intent to create %s: %w", action.Path, err)
 	}
 
@@ -598,7 +602,7 @@ func (e *Executor) recordPendingCreate(
 		pending := &syncdomain.PendingCreate{ItemID: itemID, Path: action.Path, ParentID: parentID}
 
 		return RunDetachedStoreAccess(ctx, e.detachedStoreBound(), func(recordCtx context.Context) error {
-			return e.pendingCreates.RecordPendingCreate(recordCtx, pending)
+			return e.notes.RecordPendingCreate(recordCtx, pending)
 		})
 	}
 }
@@ -640,7 +644,7 @@ func (e *Executor) clearPendingCreateIntent(ctx context.Context, action *syncdom
 	}
 
 	if err := RunDetachedStoreAccess(ctx, e.detachedStoreBound(), func(clearCtx context.Context) error {
-		return e.pendingCreates.ClearPendingCreateIntent(clearCtx, action.Path)
+		return e.notes.ClearPendingCreateIntent(clearCtx, action.Path)
 	}); err != nil {
 		e.logger.Warn("Could not clear a pending create intent", slog.String("path", action.Path), slog.Any("error", err))
 	}
@@ -655,7 +659,7 @@ func (e *Executor) clearPendingCreateIntent(ctx context.Context, action *syncdom
 // observation sees the item's delete.
 func (e *Executor) forgetRemovedPlaceholder(ctx context.Context, action *syncdomain.Action, itemID string) {
 	if err := RunDetachedStoreAccess(ctx, e.detachedStoreBound(), func(forgetCtx context.Context) error {
-		return e.pendingCreates.ForgetRemovedPlaceholder(forgetCtx, action.Path, itemID)
+		return e.notes.ForgetRemovedPlaceholder(forgetCtx, action.Path, itemID)
 	}); err != nil {
 		e.logger.Warn("Could not forget the record of a removed placeholder",
 			slog.String("path", action.Path), slog.String("item_id", itemID), slog.Any("error", err))
@@ -698,7 +702,7 @@ func (e *Executor) resolveCreateConflict(
 	ctx context.Context, action *syncdomain.Action, driveID driveid.ID, parentID, source, localPath string,
 	conflictErr error, priorIntent bool,
 ) (result *driveops.UploadResult, keepIntent bool, err error) {
-	pending, recorded, readErr := e.pendingCreates.PendingCreateAt(ctx, action.Path)
+	pending, recorded, readErr := e.notes.PendingCreateAt(ctx, action.Path)
 	if readErr != nil {
 		return nil, priorIntent, fmt.Errorf("resolving the refused create of %s: reading its pending create: %w",
 			action.Path, readErr)
@@ -882,9 +886,7 @@ func (e *Executor) finishIntoPlaceholder(
 // empty local file goes the same way: a conditional write of no bytes, then
 // the modification time, which the lost create never got to set.
 //
-// The test is the one observation applies when it claims an intent's file
-// (claimIntendedPlaceholderTx): an empty file at the path within the intent's
-// TTL. An empty file someone else created under that name in that window is
+// The test is an empty file at the path within the intent's TTL. An empty file someone else created under that name in that window is
 // taken for the lost one; it held nothing, and content written to it since it
 // was read changes its eTag and refuses the upload.
 func (e *Executor) claimLostCreate(
@@ -892,7 +894,7 @@ func (e *Executor) claimLostCreate(
 	child *graph.Item, conflictErr error,
 ) (result *driveops.UploadResult, keepIntent bool, err error) {
 	pending := &syncdomain.PendingCreate{ItemID: child.ID, Path: action.Path, ParentID: parentID, Claimed: true}
-	if recordErr := e.pendingCreates.RecordPendingCreate(ctx, pending); recordErr != nil {
+	if recordErr := e.notes.RecordPendingCreate(ctx, pending); recordErr != nil {
 		return nil, true, fmt.Errorf("claiming the empty file of the lost create of %s: %w", action.Path, recordErr)
 	}
 	e.logger.Debug("claimed the empty file of a create whose answer was lost",

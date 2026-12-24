@@ -22,13 +22,12 @@ import (
 const (
 	nightlySeedStride = 1000
 	// The counts are the families' own default counts (the crash run reads
-	// the engine run's count), except the planner model's: its seed costs
-	// about 0.07 s, a hundredth of an engine seed, so the night searches 500
-	// of them in under a minute, ten times its default.
-	seedsEngineCount  = 12
-	seedsPlannerCount = 500
-	seedsChaosCount   = 2
-	seedsWatchCount   = 4
+	// the engine run's count), except the decision model's: a thousand of its
+	// seeds cost about 15 s, so the night searches a whole stride of them.
+	seedsEngineCount = 12
+	seedsDecideCount = nightlySeedStride
+	seedsChaosCount  = 2
+	seedsWatchCount  = 4
 	// seedsTimeout is go test's deadline for the seeds step, which took 11.5
 	// minutes on a shared, loaded 2-core host (November 2026).
 	seedsTimeout = "30m"
@@ -41,25 +40,25 @@ const seedsStepName verifyStepName = "model-seeds"
 // The model families' variables, as internal/sync's tests read them
 // (TestSeedsRunPatternNamesExistingTests holds each to their source).
 const (
-	seedsModelSeedEnv    = "ONEDRIVE_GO_MODEL_SEED"
-	seedsModelCountEnv   = "ONEDRIVE_GO_MODEL_SEEDS"
-	seedsModelStartEnv   = "ONEDRIVE_GO_MODEL_SEED_START"
-	seedsPlannerSeedEnv  = "ONEDRIVE_GO_PLANNER_SEED"
-	seedsPlannerCountEnv = "ONEDRIVE_GO_PLANNER_SEEDS"
-	seedsPlannerStartEnv = "ONEDRIVE_GO_PLANNER_SEED_START"
-	seedsChaosCountEnv   = "ONEDRIVE_GO_CHAOS_SEEDS"
-	seedsChaosStartEnv   = "ONEDRIVE_GO_CHAOS_SEED_START"
-	seedsWatchCountEnv   = "ONEDRIVE_GO_WATCH_SEEDS"
-	seedsWatchStartEnv   = "ONEDRIVE_GO_WATCH_SEED_START"
+	seedsModelSeedEnv   = "ONEDRIVE_GO_MODEL_SEED"
+	seedsModelCountEnv  = "ONEDRIVE_GO_MODEL_SEEDS"
+	seedsModelStartEnv  = "ONEDRIVE_GO_MODEL_SEED_START"
+	seedsDecideSeedEnv  = "ONEDRIVE_GO_DECIDE_SEED"
+	seedsDecideCountEnv = "ONEDRIVE_GO_DECIDE_SEEDS"
+	seedsDecideStartEnv = "ONEDRIVE_GO_DECIDE_SEED_START"
+	seedsChaosCountEnv  = "ONEDRIVE_GO_CHAOS_SEEDS"
+	seedsChaosStartEnv  = "ONEDRIVE_GO_CHAOS_SEED_START"
+	seedsWatchCountEnv  = "ONEDRIVE_GO_WATCH_SEEDS"
+	seedsWatchStartEnv  = "ONEDRIVE_GO_WATCH_SEED_START"
 	// seedsDispatchOrderEnv pins the order the engine dispatches a ready
 	// frontier in, in place of a seed's own shuffle; a seed run under it
 	// replays only with it.
 	seedsDispatchOrderEnv = "ONEDRIVE_GO_DISPATCH_ORDER"
-	// seedEnginePackage and seedPlannerPackage are the packages of the
+	// seedEnginePackage and seedDecidePackage are the packages of the
 	// seeded families, from the module root, and seedSubtestPrefix starts the
 	// name of each family's subtest of one seed: seed=<n>.
 	seedEnginePackage        = "./internal/sync"
-	seedPlannerPackage       = "./internal/sync/internal/syncplan"
+	seedDecidePackage        = "./internal/sync/internal/syncdecide"
 	seedSubtestPrefix        = "seed="
 	nightlySeedEpochYear     = 2026
 	nightlySeedEpochMonth    = time.January
@@ -87,7 +86,7 @@ func seededFamilies() []seededFamily {
 		{test: "TestModel_WatchModeConverges", seedEnv: seedsModelSeedEnv, pkg: seedEnginePackage},
 		{test: "TestRunOnce_RandomizedBidirectionalEditsConverge", seedEnv: seedsModelSeedEnv, pkg: seedEnginePackage},
 		{test: "TestModel_CrashAtSeededPointsRecovers", seedEnv: seedsModelSeedEnv, pkg: seedEnginePackage},
-		{test: "TestPlannerModel_RandomTriplesConverge", seedEnv: seedsPlannerSeedEnv, pkg: seedPlannerPackage},
+		{test: "TestModel_RandomHistories", seedEnv: seedsDecideSeedEnv, pkg: seedDecidePackage},
 		{test: "TestModel_ChaosGraphConverges", seedEnv: seedsModelSeedEnv, pkg: seedEnginePackage},
 	}
 }
@@ -118,19 +117,12 @@ func seededFamilyOf(test string) (seededFamily, bool) {
 	return seededFamily{}, false
 }
 
-// exhaustivePlannerTest plans every pair of short histories when it runs
-// without the race detector, which of the nightly lanes only the seeds profile
-// does: under it, a run takes a sample.
-const exhaustivePlannerTest = "TestPlannerExhaustive_ShortHistoriesOnBothSidesKeepContentAndConverge"
-
-// seedsRunPattern selects the five families' tests and the exhaustive planner
-// test, and nothing else.
+// seedsRunPattern selects the five families' tests, and nothing else.
 func seedsRunPattern() string {
-	tests := make([]string, 0, len(seededFamilies())+1)
+	tests := make([]string, 0, len(seededFamilies()))
 	for _, family := range seededFamilies() {
 		tests = append(tests, family.test)
 	}
-	tests = append(tests, exhaustivePlannerTest)
 
 	return "^(" + strings.Join(tests, "|") + ")$"
 }
@@ -155,10 +147,10 @@ func nightlySeedStart(now time.Time) uint64 {
 // seedsCounts are the families' counts, by the variable that carries each.
 func seedsCounts() map[string]int {
 	return map[string]int{
-		seedsModelCountEnv:   seedsEngineCount,
-		seedsPlannerCountEnv: seedsPlannerCount,
-		seedsChaosCountEnv:   seedsChaosCount,
-		seedsWatchCountEnv:   seedsWatchCount,
+		seedsModelCountEnv:  seedsEngineCount,
+		seedsDecideCountEnv: seedsDecideCount,
+		seedsChaosCountEnv:  seedsChaosCount,
+		seedsWatchCountEnv:  seedsWatchCount,
 	}
 }
 
@@ -171,10 +163,10 @@ func seedsEnv(env []string, start uint64) []string {
 	seeded := append([]string{}, env...)
 	seeded = append(seeded,
 		seedsModelSeedEnv+"=",
-		seedsPlannerSeedEnv+"=",
+		seedsDecideSeedEnv+"=",
 		seedsDispatchOrderEnv+"=",
 		seedsModelStartEnv+"="+first,
-		seedsPlannerStartEnv+"="+first,
+		seedsDecideStartEnv+"="+first,
 		seedsChaosStartEnv+"="+first,
 		seedsWatchStartEnv+"="+first,
 	)
@@ -185,9 +177,9 @@ func seedsEnv(env []string, start uint64) []string {
 	return seeded
 }
 
-// runSeedsVerification runs the seeds profile: the five families' tests and
-// the exhaustive planner test over the sync tree, without -short (they are exhaustive tests), without the race
-// detector and never from go test's cache, through the empty-run guard. It
+// runSeedsVerification runs the seeds profile: the five families' tests
+// over the sync tree, without -short (four of them are exhaustive tests),
+// without the race detector and never from go test's cache, through the empty-run guard. It
 // prints its start seed and counts before go test starts, so a later rerun
 // of the night can pass that start, and the seeds that failed at the end,
 // each as the command that replays it, a seed whose test was ended before
@@ -211,9 +203,9 @@ func runSeedsVerification(
 	}
 
 	return collector.runStep(seedsStepName, func() error {
-		status := fmt.Sprintf("==> model seeds start=%d watch=%d engine and crash=%d planner=%d chaos=%d\n"+
+		status := fmt.Sprintf("==> model seeds start=%d watch=%d engine and crash=%d decide=%d chaos=%d\n"+
 			"==> go test -count=1 -timeout=%s -run %s %s\n",
-			start, seedsWatchCount, seedsEngineCount, seedsPlannerCount, seedsChaosCount, seedsTimeout, seedsRunPattern(), syncTestTree)
+			start, seedsWatchCount, seedsEngineCount, seedsDecideCount, seedsChaosCount, seedsTimeout, seedsRunPattern(), syncTestTree)
 		if err := writeStatus(stdout, status); err != nil {
 			return fmt.Errorf("write status: %w", err)
 		}

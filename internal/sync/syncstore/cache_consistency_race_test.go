@@ -39,14 +39,14 @@ func TestCheckCacheConsistency_IsSafeAgainstConcurrentMutation(t *testing.T) {
 		defer wg.Done()
 
 		for i := range rounds {
-			store.baseline.put(&syncdomain.BaselineEntry{
+			store.baseline.swap(indexBaselineEntries([]*syncdomain.BaselineEntry{{
 				Path:      "file.txt",
 				ItemID:    "item",
 				DriveID:   driveid.New(syncfixture.TestDriveID),
 				ItemType:  syncdomain.ItemTypeFile,
 				LocalSize: int64(i),
-			})
-			store.baseline.delete("file.txt")
+			}}))
+			store.baseline.swap(indexBaselineEntries(nil))
 		}
 	}()
 

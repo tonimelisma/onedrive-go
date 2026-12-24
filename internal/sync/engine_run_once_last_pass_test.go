@@ -8,7 +8,6 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"slices"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -21,37 +20,30 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/graph"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncexec"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
-	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncstoretest"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 	"github.com/tonimelisma/onedrive-go/internal/synctest"
 )
 
 // Validates: R-6.6.28
 //
-// A pass that ends at its first dispatch, here because admission is refused
-// once the run is canceled, reports the work it planned and neither completed
+// A pass that ends at its first dispatch, here because the run was canceled
+// before it, stops as a run that is asked to stop does, and reports the work it planned and neither completed
 // nor failed as left for the next sync, by the same count as every other end
 // of a pass.
 func TestExecutePreparedPlan_APassThatEndsAtItsFirstDispatchLeavesItsWork(t *testing.T) {
 	t.Parallel()
 
 	eng, _ := newTestEngine(t, &syncfixture.EngineMockClient{})
-	report := &Report{}
-	runtime := &runtimePlan{builtCurrentPlan: builtCurrentPlan{
-		Plan: independentActions(
-			syncdomain.Action{Type: syncdomain.ActionUpload, Path: "a.txt", View: &syncdomain.PathView{Path: "a.txt"}},
-			syncdomain.Action{Type: syncdomain.ActionUpload, Path: "b.txt", View: &syncdomain.PathView{Path: "b.txt"}},
-		),
-		Report: report,
-	}}
+	runner := newOneShotRunner(eng.Engine)
+	runtime := &runtimePlan{builtCurrentPlan: plannedUploads(t, runner.engineFlow, "a.txt", "b.txt")}
+	report := runtime.Report
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 
 	planned := len(runtime.Plan.Actions)
-	err := newOneShotRunner(eng.Engine).executePreparedPlan(ctx, runtime, syncdomain.NewBaselineSnapshot(nil))
-	require.Error(t, err, "admission refuses a canceled run")
-	assert.Empty(t, runtime.Plan.Actions, "the dependency graph holds the actions, the plan no second copy")
-	assert.Empty(t, runtime.Plan.Deps)
+	err := runner.executePreparedPlan(ctx, runtime, syncdomain.NewBaselineSnapshot(nil))
+	require.NoError(t, err)
+	assert.Empty(t, runtime.Plan.Actions, "the steps carry the plan out, the plan no second copy")
 	assert.Zero(t, report.Succeeded+report.Failed, "%+v", report)
 	assert.Equal(t, planned, report.LeftForNextSync, "neither completed nor failed: left")
 	assert.Equal(t, LeftWork{WillRetry: planned}, report.LeftWork())
@@ -278,90 +270,12 @@ func advanceBeforeTheNextPass(client *syncfixture.EngineMockClient, clock *syncf
 	}
 }
 
-// refuseGoneCleanupSQL makes the store refuse to remove gone.txt's baseline
-// row, so its cleanup, a failed action no activity names, fails.
-const refuseGoneCleanupSQL = `CREATE TRIGGER refuse_gone_cleanup BEFORE DELETE ON baseline
-	WHEN OLD.path = 'gone.txt' BEGIN SELECT RAISE(ABORT, 'cleanup refused for the test'); END`
-
-// Validates: R-2.1.7, R-6.6.28
-//
-// A failed cleanup (a baseline row both sides no longer have, which no file
-// event names) counts as failed when the run's last pass failed it, and not
-// when a later pass of the same run redid it.
-func TestRunOnce_AFailedCleanupCountsOnlyWhenTheLastPassFailedIt(t *testing.T) {
-	t.Parallel()
-
-	for _, tc := range []struct {
-		name     string
-		redo     bool
-		wantLeft LeftWork
-	}{
-		{name: "failed by the last pass", wantLeft: LeftWork{Failed: 1}},
-		{name: "redone by a later pass", redo: true},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-
-			remote := newMoveScenarioRemote(driveid.New(syncfixture.EngineTestDriveID))
-			remote.addFolder("item-dir", "root", "dir")
-			remote.addFile(t, "item-a", "item-dir", "a.txt", "alpha\n")
-			remote.addFile(t, "item-gone", "root", "gone.txt", "gone\n")
-			client := remote.client(t)
-			var refused atomic.Bool
-			if tc.redo {
-				// A move OneDrive refuses once makes the run pass again.
-				move := client.MoveItemOptsFn
-				client.MoveItemOptsFn = func(
-					ctx context.Context, d driveid.ID, itemID, newParentID, newName string, opts graph.MoveOptions,
-				) (*graph.Item, error) {
-					if refused.CompareAndSwap(false, true) {
-						return nil, &graph.GraphError{
-							StatusCode: http.StatusPreconditionFailed, Code: "preconditionFailed", Err: graph.ErrPreconditionFailed,
-						}
-					}
-					return move(ctx, d, itemID, newParentID, newName, opts)
-				}
-			}
-			eng, syncRoot := newTestEngine(t, client)
-			clock := syncfixture.NewManualClock(time.Date(2026, 11, 12, 9, 0, 0, 0, time.UTC))
-			installManualClockForTestEngine(eng, clock)
-			runScenarioPass(t, eng)
-
-			db := syncstoretest.RawDB(t, eng.baseline)
-			_, err := db.ExecContext(t.Context(), refuseGoneCleanupSQL)
-			require.NoError(t, err)
-			if tc.redo {
-				delta := client.DeltaFn
-				var dropped atomic.Bool
-				client.DeltaFn = func(ctx context.Context, d driveid.ID, token string) (*graph.DeltaPage, error) {
-					if refused.Load() && dropped.CompareAndSwap(false, true) {
-						if _, dropErr := db.ExecContext(ctx, `DROP TRIGGER refuse_gone_cleanup`); dropErr != nil {
-							return nil, fmt.Errorf("dropping the cleanup trigger: %w", dropErr)
-						}
-						clock.Advance(time.Hour)
-					}
-					return delta(ctx, d, token)
-				}
-				require.NoError(t, os.Rename(filepath.Join(syncRoot, "dir"), filepath.Join(syncRoot, "dir-moved")))
-			}
-			require.NoError(t, os.Remove(filepath.Join(syncRoot, "gone.txt")))
-			remote.deleteAt(t, "gone.txt")
-
-			report, err := eng.RunOnce(t.Context(), syncdomain.SyncBidirectional, RunOptions{})
-			require.NoError(t, err)
-			assert.Equal(t, 1, report.Failed, "the cleanup failed once: %+v", report)
-			assert.Equal(t, tc.wantLeft, report.LeftWork(), "%+v", report)
-		})
-	}
-}
-
 // Validates: R-2.1.7, R-2.4.8, R-6.6.28
 //
 // A run the pass bound stops right after a pass that kept both versions of
-// a file leaves the conflict copy, which only the next pass uploads, as work
-// for the next sync, so a removed shared folder's final drain cannot call
-// that copy synced.
-func TestRunOnce_AConflictCopyAtThePassBoundIsLeftWork(t *testing.T) {
+// a file leaves nothing: that pass uploads the conflict copy it makes, so a
+// removed shared folder's final drain may call it synced.
+func TestRunOnce_AConflictCopyAtThePassBoundIsUploaded(t *testing.T) {
 	t.Parallel()
 
 	remote := newMoveScenarioRemote(driveid.New(syncfixture.EngineTestDriveID))
@@ -375,10 +289,9 @@ func TestRunOnce_AConflictCopyAtThePassBoundIsLeftWork(t *testing.T) {
 	report, err := eng.RunOnce(t.Context(), syncdomain.SyncBidirectional, RunOptions{})
 	require.NoError(t, err)
 	require.Equal(t, 1, report.ConflictCopies, "%+v", report)
-	uploaded := slices.Contains(modelContents(remote.tree()), "edited here\n")
-	assert.Equal(t, byPlanner(t, false, true), uploaded, "by item the pass that makes the copy uploads it")
-	assert.Equal(t, !uploaded, report.LeftWork().WillRetry > 0, "a copy not uploaded is the next sync's: %+v", report)
-	assert.Equal(t, !uploaded, report.LocalTreeHolds().Any())
+	assert.Contains(t, modelContents(remote.tree()), "edited here\n", "the pass that makes the copy uploads it")
+	assert.Zero(t, report.LeftWork().WillRetry, "%+v", report)
+	assert.False(t, report.LocalTreeHolds().Any())
 }
 
 // Validates: R-2.4.8, R-6.4.9

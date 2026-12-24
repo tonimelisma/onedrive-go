@@ -33,9 +33,7 @@ func (r *oneShotRunner) logNoFurtherPass(ctx context.Context, pass int, result o
 		slog.Bool("canceled", ctx.Err() != nil),
 		slog.Bool("pass_limit_reached", stoppedAtPassBound),
 		slog.Bool("onedrive_paused", paused),
-		slog.Int("renames", result.followUp.Renames),
-		slog.Int("deferred", result.followUp.Deferred),
-		slog.Int("dropped", result.followUp.Dropped),
+		slog.Bool("unfinished", result.unfinished),
 	}
 	if result.report != nil {
 		attrs = append(attrs,

@@ -7,7 +7,6 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncexec"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncobserve"
-	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncplan"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncsched"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 	"github.com/tonimelisma/onedrive-go/internal/synctree"
@@ -28,10 +27,9 @@ type engineFlow struct {
 	hooks engineHooks
 
 	// The collaborators only the loop goroutine uses.
-	planner *syncplan.Planner
-	exec    *syncexec.ExecutorConfig
-	perms   *permissionHandler
-	upkeep  *housekeeper
+	exec   *syncexec.ExecutorConfig
+	perms  *permissionHandler
+	upkeep *housekeeper
 
 	// signals is how this flow asks for future work. Watch supplies the live
 	// runtime; one-shot supplies no-ops, because a one-shot pass has no future
@@ -71,9 +69,8 @@ type engineFlow struct {
 	// the goroutine that runs the flow.
 	confirmedHeldDeletes []syncdomain.HeldDelete
 
-	// steps carries out the current plan when it was decided by item, and
-	// stepBook is where the workers find its steps; nil otherwise. remoteBegan
-	// is when the last committed listing of OneDrive began.
+	// steps carries out the current plan, nil before the first one starts, and
+	// stepBook is where the workers find its steps. remoteBegan is when the last committed listing of OneDrive began.
 	steps       *stepWork
 	stepBook    *syncexec.StepBook
 	remoteBegan int64
@@ -124,10 +121,9 @@ type flowInputs struct {
 	local     *localSource
 	shortcuts *shortcutRoots
 
-	planner *syncplan.Planner
-	exec    *syncexec.ExecutorConfig
-	perms   *permissionHandler
-	upkeep  *housekeeper
+	exec   *syncexec.ExecutorConfig
+	perms  *permissionHandler
+	upkeep *housekeeper
 	// ownerCheck is the run's owner check (beginRun), nil in production.
 	ownerCheck func()
 }
@@ -163,7 +159,6 @@ func (e *Engine) flowInputs() *flowInputs {
 		local:     e.localSource(&hooks),
 		shortcuts: e.shortcutRoots(),
 
-		planner:    e.planner,
 		exec:       e.execCfg,
 		perms:      e.permHandler,
 		upkeep:     e.upkeep,
@@ -183,7 +178,6 @@ func newEngineFlow(in *flowInputs) *engineFlow {
 			listing:   syncobserve.NewListingTurn(in.deps.clock, in.deps.logger),
 		},
 		hooks:     in.hooks,
-		planner:   in.planner,
 		exec:      in.exec,
 		perms:     in.perms,
 		upkeep:    in.upkeep,
@@ -194,9 +188,7 @@ func newEngineFlow(in *flowInputs) *engineFlow {
 		retryWork: retryWork{rows: make(map[syncdomain.RetryWorkID]syncdomain.RetryWorkRow)},
 
 		supersedeStreaks: make(map[string]int),
-	}
-	if in.hooks.carryOutByItem {
-		flow.stepBook = syncexec.NewStepBook(&stepRecords{SyncStore: in.deps.store, driveID: in.cfg.driveID})
+		stepBook:         syncexec.NewStepBook(&stepRecords{SyncStore: in.deps.store, driveID: in.cfg.driveID}),
 	}
 	return flow
 }

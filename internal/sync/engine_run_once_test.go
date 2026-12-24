@@ -259,14 +259,6 @@ func TestRunOnce_DownloadOnly_DefersEditDeleteRecreateUpload(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "locally modified content", string(data))
 
-	if !byItemInTests(t) { // an item OneDrive no longer has is not synced
-		bl, loadErr := eng.baseline.Load(ctx)
-		require.NoError(t, loadErr)
-		entry, ok := bl.GetByPath("edit-delete.txt")
-		require.True(t, ok)
-		assert.Equal(t, "item-edit-delete", entry.ItemID)
-	}
-
 	report, err = eng.RunOnce(ctx, syncdomain.SyncDownloadOnly, RunOptions{})
 	require.NoError(t, err)
 	assert.Equal(t, 1, report.DeferredByMode.Uploads, "the upload still waits on the next run")
@@ -369,7 +361,7 @@ func TestReconcileRuntimeState_PrunesRetryAndScopeState(t *testing.T) {
 			Type: syncdomain.ActionUpload,
 			Path: "keep.txt",
 		}},
-	}, syncstore.PassObservedRemoteThenLocal)
+	})
 	require.NoError(t, err)
 
 	retries, err := eng.baseline.ListRetryWork(ctx)
@@ -398,7 +390,7 @@ func TestRunOnce_PersistsLocalSnapshotAndConverges(t *testing.T) {
 	localRows, err := eng.baseline.ListLocalState(t.Context())
 	require.NoError(t, err)
 	// By item a step records what it left here, so a download is known too.
-	require.Len(t, localRows, byPlanner(t, 1, 2))
+	require.Len(t, localRows, 2)
 	assert.Equal(t, "local.txt", localRows[0].Path)
 	assert.NotEmpty(t, localRows[0].Hash)
 
@@ -646,8 +638,8 @@ func TestRunOnce_MountRootUsesScopedDeltaAndToken(t *testing.T) {
 		Logger:                 syncfixture.TestLogger(t),
 	})
 	require.NoError(t, err)
-	clock := syncfixture.NewManualClock(time.Date(2026, 4, 22, 9, 0, 0, 0, time.UTC))
-	installManualClock(eng, clock)
+	// The listing begins after the store does, as it always does.
+	installManualClock(eng, syncfixture.NewManualClock(time.Now().Add(time.Hour)))
 	t.Cleanup(func() {
 		assert.NoError(t, eng.Close(t.Context()))
 	})
@@ -1039,7 +1031,7 @@ func TestNewEngine_RequiresResetForCorruptStateDB(t *testing.T) {
 }
 
 // createCorruptRemoteStateDB writes a canonical state DB with enough
-// remote_state rows to give the table its own b-tree pages, then overwrites
+// remote_tree rows to give the table its own b-tree pages, then overwrites
 // the page-type byte of the table's root page. The schema page stays intact,
 // so only an integrity check notices the damage.
 func createCorruptRemoteStateDB(t *testing.T, dbPath string) {
@@ -1051,14 +1043,14 @@ func createCorruptRemoteStateDB(t *testing.T, dbPath string) {
 	db := syncstoretest.RawDB(t, store)
 	for i := range 200 {
 		_, err = db.ExecContext(t.Context(),
-			`INSERT INTO remote_state (drive_id, item_id, path, item_type) VALUES ('d', ?, ?, 'file')`,
-			fmt.Sprintf("item-%04d", i), fmt.Sprintf("dir/file-%04d.txt", i))
+			`INSERT INTO remote_tree (item_id, drive_id, parent_id, name, item_type) VALUES (?, 'd', '', ?, 'file')`,
+			fmt.Sprintf("item-%04d", i), fmt.Sprintf("file-%04d.txt", i))
 		require.NoError(t, err)
 	}
 
 	var rootPage, pageSize int64
 	require.NoError(t, db.QueryRowContext(t.Context(),
-		`SELECT rootpage FROM sqlite_master WHERE type = 'table' AND name = 'remote_state'`).Scan(&rootPage))
+		`SELECT rootpage FROM sqlite_master WHERE type = 'table' AND name = 'remote_tree'`).Scan(&rootPage))
 	require.NoError(t, db.QueryRowContext(t.Context(), `PRAGMA page_size`).Scan(&pageSize))
 	require.NoError(t, store.Close(t.Context()))
 

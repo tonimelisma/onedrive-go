@@ -125,7 +125,7 @@ func (r *oneShotRunner) runResultsLoopIdle(
 	completions <-chan syncdomain.ActionCompletion,
 	fatalErr error,
 ) (error, bool) {
-	if nextFatal, handled := r.releaseIdleDueHeldWork(ctx, bl); handled {
+	if nextFatal, handled := r.releaseIdleDueHeldWork(ctx); handled {
 		return nextFatal, false
 	}
 
@@ -146,13 +146,12 @@ func (r *oneShotRunner) runResultsLoopIdle(
 // completed as shutdown and the error is returned.
 func (r *oneShotRunner) releaseIdleDueHeldWork(
 	ctx context.Context,
-	bl syncdomain.BaselineView,
 ) (error, bool) {
 	if r.stop != nil || r.sched.RunningCount() != 0 || !r.sched.HasDueHeldWork(r.deps.now()) {
 		return nil, false
 	}
 
-	released, err := r.reduceReadyFrontierStage(ctx, bl, nil)
+	released, err := r.reduceReadyFrontierStage(ctx, nil)
 	if err != nil {
 		r.completeOutboxAsShutdown(released)
 		return err, true

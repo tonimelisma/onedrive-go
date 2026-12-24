@@ -11,7 +11,6 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncstoretest"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
-	"github.com/tonimelisma/onedrive-go/internal/sync/syncstore"
 )
 
 // Validates: R-2.2
@@ -83,7 +82,7 @@ func TestCommitObservation_PreservesObservedDriveIDPerRemoteStateRow(t *testing.
 	require.NoError(t, mgr.CommitObservation(ctx, []syncdomain.ObservedItem{{
 		DriveID:  sharedDriveID,
 		ItemID:   "shared-item",
-		Path:     "Shared/inside.txt",
+		Path:     "inside.txt",
 		ItemType: syncdomain.ItemTypeFile,
 		Hash:     "shared-hash",
 		Size:     64,
@@ -98,7 +97,7 @@ func TestCommitObservation_PreservesObservedDriveIDPerRemoteStateRow(t *testing.
 	row := syncstoretest.ReadRemoteStateRow(t, mgr, "shared-item")
 	require.NotNil(t, row)
 	assert.Equal(t, sharedDriveID, row.DriveID)
-	assert.Equal(t, "Shared/inside.txt", row.Path)
+	assert.Equal(t, "inside.txt", row.Path)
 
 	rows, err := mgr.ListRemoteState(ctx)
 	require.NoError(t, err)
@@ -200,6 +199,7 @@ func TestCommitObservation_FolderRenameRepathsDescendants(t *testing.T) {
 		{DriveID: driveID, ItemID: "sub", Path: "links/sub", ItemType: syncdomain.ItemTypeFolder},
 		{DriveID: driveID, ItemID: "a", Path: "links/a.txt", ItemType: syncdomain.ItemTypeFile, Hash: "ha", Size: 1},
 		{DriveID: driveID, ItemID: "b", Path: "links/sub/b.txt", ItemType: syncdomain.ItemTypeFile, Hash: "hb", Size: 1},
+		{DriveID: driveID, ItemID: "other", Path: "links-other", ItemType: syncdomain.ItemTypeFolder},
 		{DriveID: driveID, ItemID: "sib", Path: "links-other/c.txt", ItemType: syncdomain.ItemTypeFile, Hash: "hc", Size: 1},
 	}, "t1", driveID))
 
@@ -238,6 +238,7 @@ func TestCommitObservation_FolderDeleteRemovesDescendants(t *testing.T) {
 		{DriveID: driveID, ItemID: "dir", Path: "probe", ItemType: syncdomain.ItemTypeFolder},
 		{DriveID: driveID, ItemID: "sub", Path: "probe/len", ItemType: syncdomain.ItemTypeFolder},
 		{DriveID: driveID, ItemID: "kid", Path: "probe/len/long.txt", ItemType: syncdomain.ItemTypeFile, Hash: "h", Size: 1},
+		{DriveID: driveID, ItemID: "other", Path: "probe-other", ItemType: syncdomain.ItemTypeFolder},
 		{DriveID: driveID, ItemID: "sib", Path: "probe-other/keep.txt", ItemType: syncdomain.ItemTypeFile, Hash: "h2", Size: 1},
 	}, "t1", driveID))
 
@@ -251,50 +252,11 @@ func TestCommitObservation_FolderDeleteRemovesDescendants(t *testing.T) {
 	require.NotNil(t, syncstoretest.ReadRemoteStateRow(t, mgr, "sib"), "a sibling with the same name prefix stays")
 }
 
-// A remote_state row that cannot be read is a failed read, not an absent row.
-// Taken for absent, the delete of that item committed as a no-op and its row
-// stayed for good; a live observation of it tried to insert it a second time.
+// ForgetRemoteItem removes a folder's row with what is in the folder, and
+// nothing beside it.
 //
 // Validates: R-2.2
-func TestCommitObservation_ARemoteRowThatCannotBeReadFailsTheWindow(t *testing.T) {
-	t.Parallel()
-
-	for _, tc := range []struct {
-		name    string
-		deleted bool
-	}{
-		{name: "its delete", deleted: true},
-		{name: "a change to it"},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-
-			mgr := syncstoretest.NewTestStore(t)
-			ctx := t.Context()
-			driveID := driveid.New(syncfixture.TestDriveID)
-			require.NoError(t, mgr.CommitObservation(ctx, []syncdomain.ObservedItem{{
-				DriveID: driveID, ItemID: "item1", Path: "hello.txt", ItemType: syncdomain.ItemTypeFile, Hash: "hash1", Size: 5,
-			}}, "delta-token-1", driveID))
-			// A size the column can no longer be read back as.
-			_, err := syncstoretest.RawDB(t, mgr).ExecContext(ctx, `UPDATE `+oneDriveRows(mgr)+` SET size = 'five' WHERE item_id = 'item1'`)
-			require.NoError(t, err)
-
-			err = mgr.CommitObservation(ctx, []syncdomain.ObservedItem{{
-				DriveID: driveID, ItemID: "item1", Path: "hello.txt", ItemType: syncdomain.ItemTypeFile,
-				Hash: "hash2", Size: 6, IsDeleted: tc.deleted,
-			}}, "delta-token-2", driveID)
-			require.ErrorContains(t, err, "reading remote_state of item1")
-			assert.Equal(t, "delta-token-1", syncfixture.ReadObservationCursor(t, syncstoretest.RawDB(t, mgr), syncfixture.TestDriveID), "the window is not committed")
-		})
-	}
-}
-
-// ForgetRemoteItem removes a folder's row with its subtree. A row whose item
-// type cannot be read fails the removal: taken for a file, the folder's
-// subtree stayed behind.
-//
-// Validates: R-2.2
-func TestForgetRemoteItem_RemovesTheSubtreeAndFailsOnAnUnreadableItemType(t *testing.T) {
+func TestForgetRemoteItem_RemovesTheSubtree(t *testing.T) {
 	t.Parallel()
 
 	mgr := syncstoretest.NewTestStore(t)
@@ -303,32 +265,11 @@ func TestForgetRemoteItem_RemovesTheSubtreeAndFailsOnAnUnreadableItemType(t *tes
 	require.NoError(t, mgr.CommitObservation(ctx, []syncdomain.ObservedItem{
 		{DriveID: driveID, ItemID: "dir", Path: "docs", ItemType: syncdomain.ItemTypeFolder},
 		{DriveID: driveID, ItemID: "kid", Path: "docs/a.txt", ItemType: syncdomain.ItemTypeFile, Hash: "h", Size: 1},
-		{DriveID: driveID, ItemID: "odd", Path: "odd", ItemType: syncdomain.ItemTypeFolder},
-		{DriveID: driveID, ItemID: "odd-kid", Path: "odd/b.txt", ItemType: syncdomain.ItemTypeFile, Hash: "h2", Size: 1},
+		{DriveID: driveID, ItemID: "beside", Path: "docs.txt", ItemType: syncdomain.ItemTypeFile, Hash: "h2", Size: 1},
 	}, "t1", driveID))
 
 	require.NoError(t, mgr.ForgetRemoteItem(ctx, "dir"))
 	assert.Nil(t, syncstoretest.ReadRemoteStateRow(t, mgr, "dir"))
 	assert.Nil(t, syncstoretest.ReadRemoteStateRow(t, mgr, "kid"), "the subtree goes with the folder")
-
-	db := syncstoretest.RawDB(t, mgr)
-	for _, statement := range []string{
-		`PRAGMA ignore_check_constraints = ON`,
-		`UPDATE ` + oneDriveRows(mgr) + ` SET item_type = 'bundle' WHERE item_id = 'odd'`,
-		`PRAGMA ignore_check_constraints = OFF`,
-	} {
-		_, err := db.ExecContext(ctx, statement)
-		require.NoError(t, err, statement)
-	}
-	require.ErrorContains(t, mgr.ForgetRemoteItem(ctx, "odd"), `"bundle"`)
-	assert.NotNil(t, syncstoretest.ReadRemoteStateRow(t, mgr, "odd-kid"), "nothing is half removed")
-}
-
-// oneDriveRows is the table that holds what OneDrive was last seen to hold.
-func oneDriveRows(store *syncstore.SyncStore) string {
-	if store.ByItem() {
-		return "remote_tree"
-	}
-
-	return "remote_state"
+	assert.NotNil(t, syncstoretest.ReadRemoteStateRow(t, mgr, "beside"))
 }

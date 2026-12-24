@@ -171,9 +171,6 @@ func TestWatchRuntime_ReplanKeepsAFreshCreateIntentForTheBatchThatShowsItsFile(t
 	pending, found, err = pendingCreateAt(ctx, eng.baseline, "doc.txt")
 	require.NoError(t, err)
 	require.True(t, found)
-	if !byItemInTests(t) { // by item the replan claims it, with everything else it decides
-		require.Equal(t, landed.ID, pending.ItemID, "the batch claims the empty file for the intent")
-	}
 
 	applied, err = rt.runSteadyStateReplan(ctx, pipe)
 	require.NoError(t, err)

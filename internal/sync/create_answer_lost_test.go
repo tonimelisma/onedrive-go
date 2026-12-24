@@ -49,14 +49,14 @@ func newScenarioCreateExecutorOn(
 	}
 	records := syncfixture.NewMemoryExecutorRecords(now)
 	cfg := mustNewTestExecutorConfig(t, &syncexec.ExecutorInputs{
-		Items:          client,
-		Transfers:      driveops.NewTransferManager(client, client, nil, logger),
-		SyncTree:       syncTree,
-		DriveID:        remote.driveID,
-		Logger:         logger,
-		PendingCreates: records,
-		Now:            now,
+		Items:     client,
+		Transfers: driveops.NewTransferManager(client, client, nil, logger),
+		SyncTree:  syncTree,
+		DriveID:   remote.driveID,
+		Logger:    logger,
+		Now:       now,
 	})
+	cfg.KeepNotesForTest(records)
 
 	return syncexec.NewExecution(cfg, syncfixture.EmptyBaseline()), records, syncRoot
 }

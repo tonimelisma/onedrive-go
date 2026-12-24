@@ -16,7 +16,6 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/perf"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncexec"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncobserve"
-	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncplan"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncshortcut"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncstore"
@@ -33,7 +32,6 @@ type driveIdentityProof struct {
 // internal/multisync.
 type Engine struct {
 	baseline        *syncstore.SyncStore
-	planner         *syncplan.Planner
 	execCfg         *syncexec.ExecutorConfig
 	fetcher         DeltaFetcher
 	socketIOFetcher SocketIOEndpointFetcher
@@ -153,7 +151,6 @@ func newEngine(ctx context.Context, cfg *engineInputs) (*Engine, error) {
 	// with it. The store, the sync tree, its identity and the protected roots
 	// are filled in below, before the engine leaves this function.
 	e := &Engine{
-		planner:                syncplan.NewPlanner(cfg.Logger),
 		fetcher:                cfg.Fetcher,
 		socketIOFetcher:        cfg.SocketIOFetcher,
 		itemsClient:            cfg.Items,
@@ -222,7 +219,7 @@ func newEngine(ctx context.Context, cfg *engineInputs) (*Engine, error) {
 	e.permHandler = newEnginePermissionHandler(e, cfg, syncTree)
 	transfers := newEngineTransfers(cfg, sessionStore, e.nowFunc)
 	e.upkeep.transfers = transfers
-	execCfg, execErr := newEngineExecutorConfig(cfg, syncTree, transfers, rootIdentity, bm, e)
+	execCfg, execErr := newEngineExecutorConfig(cfg, syncTree, transfers, rootIdentity, e)
 	if execErr != nil {
 		return nil, execErr
 	}
@@ -244,14 +241,13 @@ func newEngineTransfers(cfg *engineInputs, sessionStore *driveops.SessionStore, 
 
 // newEngineExecutorConfig builds the engine's executor configuration: the
 // mount's clients and remote root, the sync tree and its folder identity
-// that remote deletes re-check, the transfer manager, the store as the pending-create record (R-5.6.15), and
+// that remote deletes re-check, the transfer manager, and
 // engine's run clock and progress feed.
 func newEngineExecutorConfig(
 	cfg *engineInputs,
 	syncTree *synctree.Root,
 	transfers *driveops.TransferManager,
 	rootIdentity *syncdomain.SyncRootIdentity,
-	store *syncstore.SyncStore,
 	engine *Engine,
 ) (*syncexec.ExecutorConfig, error) {
 	execCfg, err := syncexec.NewExecutorConfig(&syncexec.ExecutorInputs{
@@ -264,8 +260,6 @@ func newEngineExecutorConfig(
 		ContentFilter:    cfg.ContentFilter,
 		SyncRootIdentity: rootIdentity,
 		PathConvergence:  cfg.PathConvergence,
-		PendingCreates:   store,
-		MoveIntents:      store,
 		Now:              engine.nowFunc,
 		Progress:         engine.emitTransferProgress,
 		IsSharedFolder:   engine.protectedRoots.holdsDirectory,

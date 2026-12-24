@@ -15,11 +15,10 @@ import (
 )
 
 // oneShotMaxPasses bounds the passes one RunOnce makes, and the follow-up
-// replans watch schedules by itself in a row. A plan that moves items leaves
-// work for the pass after it (PlanFollowUp), and that work normally finishes
-// in the second pass: an edit inside a renamed folder is uploaded, a parked
-// swap item reaches its name. The bound only stops a planner that never
-// settles from looping; whatever is left is the next sync's work.
+// replans watch schedules by itself in a row. A plan made from a look that missed something leaves
+// work for the pass after it (ActionPlan.Unfinished), and that work normally
+// finishes in the second pass. The bound only stops a run whose look is never
+// whole from looping; whatever is left is the next sync's work.
 const oneShotMaxPasses = 4
 
 // RunOnce executes a one-shot sync: a pass, and further passes while the
@@ -27,14 +26,14 @@ const oneShotMaxPasses = 4
 //  1. Load baseline
 //  2. Refresh remote truth
 //  3. Refresh local truth
-//  4. Read SQLite comparison and reconciliation from committed snapshots
-//  5. Build the current actionable set in Go
+//  4. Read from the store what is remembered and what both sides hold
+//  5. Decide what to do about every item
 //  6. Return early if dry-run
-//  7. Build DepGraph, start worker pool
+//  7. Run the steps in a worker pool
 //  8. Wait for completion, commit delta token
 //
-// When the run ends, the follow-up work of the last pass's plan is added to
-// LeftForNextSync (PlanFollowUp.LeftWhenTheRunEnds), and the report counts
+// When the run ends, a last plan that is unfinished counts as one in
+// LeftForNextSync, and the report counts
 // the observation issues that keep a file unsynced (Report.UnsyncedIssues)
 // and the files an interrupted removal set aside (Report.InterruptedRemovals).
 // A removed shared folder's final drain (RunOptions.ReleaseLocalTree), whose
@@ -84,7 +83,6 @@ func (e *Engine) runOnce(ctx context.Context, mode syncdomain.SyncMode, opts Run
 		return e.runOnceDryRun(ctx, runner, bl, mode, opts, start)
 	}
 	e.restoreSpellingRenameLeftovers(ctx)
-	e.settleLocalMoveLeftovers(ctx)
 
 	var total *Report
 	var last oneShotPass
@@ -131,7 +129,7 @@ func (e *Engine) runOnce(ctx context.Context, mode syncdomain.SyncMode, opts Run
 		runner.logPassStarting(pass+1, mode, opts)
 	}
 
-	if endErr := e.endOneShotRun(ctx, runner, opts, total, last, stoppedAtPassBound, executed); endErr != nil {
+	if endErr := e.endOneShotRun(ctx, runner, opts, total, last, executed); endErr != nil {
 		return total, endErr
 	}
 
@@ -149,13 +147,12 @@ func (e *Engine) endOneShotRun(
 	opts RunOptions,
 	total *Report,
 	last oneShotPass,
-	stoppedAtPassBound bool,
 	executed bool,
 ) error {
 	if executed || opts.ReleaseLocalTree {
 		runner.upkeep.afterSync(ctx, opts.ReleaseLocalTree)
 	}
-	if err := e.reportWhatTheRunLeft(ctx, total, last, stoppedAtPassBound); err != nil {
+	if err := e.reportWhatTheRunLeft(ctx, total, last); err != nil {
 		return err
 	}
 	if !opts.ReleaseLocalTree {
@@ -166,19 +163,18 @@ func (e *Engine) endOneShotRun(
 }
 
 // reportWhatTheRunLeft adds to a live run's report what only a later run or
-// the user can finish beyond its own actions: the follow-up work of the plan
-// the last pass ran (PlanFollowUp.LeftWhenTheRunEnds) and the issues the
-// store holds after it (readIssuesTheRunLeft).
-func (e *Engine) reportWhatTheRunLeft(ctx context.Context, total *Report, last oneShotPass, stoppedAtPassBound bool) error {
+// the user can finish beyond its own actions: what the last look missed
+// (ActionPlan.Unfinished) and the issues the store holds after it
+// (readIssuesTheRunLeft).
+func (e *Engine) reportWhatTheRunLeft(ctx context.Context, total *Report, last oneShotPass) error {
 	if total == nil {
 		return nil
 	}
 
-	if left := last.followUp.LeftWhenTheRunEnds(stoppedAtPassBound); left > 0 {
-		// The last pass may have planned nothing and logged no changes: a
-		// move that waits on every pass shows here, once a run.
-		e.logger.Warn("sync ended with work left for the next sync", slog.Int("left", left))
-		total.LeftForNextSync += left
+	if last.unfinished {
+		// The last pass may have planned nothing and logged no changes.
+		e.logger.Warn("sync ended with work left for the next sync")
+		total.LeftForNextSync++
 	}
 
 	return e.readIssuesTheRunLeft(ctx, total)
@@ -210,14 +206,14 @@ func (e *Engine) readIssuesTheRunLeft(ctx context.Context, report *Report) error
 
 // oneShotPass is what one live pass of RunOnce did.
 type oneShotPass struct {
-	covered  bool // as in builtCurrentPlan
-	report   *Report
-	followUp syncdomain.PlanFollowUp
-	executed bool
+	covered    bool // as in builtCurrentPlan
+	report     *Report
+	unfinished bool // as in syncdomain.ActionPlan
+	executed   bool
 }
 
 // oneShotFollowUp decides whether RunOnce runs another pass after this one,
-// and says why. Only the planner knows that work was left on purpose; the
+// and says why. The plan knows whether its look missed something; the
 // engine adds the conditions under which another pass cannot finish it: a
 // pass that made no progress, failed actions (they wait in retry backoff, and
 // the summary already says they will be retried), a canceled run, or the pass
@@ -238,13 +234,11 @@ func (r *oneShotRunner) oneShotFollowUp(ctx context.Context, pass int, result on
 	// folder changed online, fault round of 2026-11-03): the next pass plans
 	// it against the fresh truth, so a one-shot run makes that pass itself
 	// instead of answering "will be retried on the next sync".
-	f := result.followUp
-	return fmt.Sprintf("renames=%d deferred=%d dropped=%d superseded=%d",
-		f.Renames, f.Deferred, f.Dropped, result.report.Superseded), true
+	return fmt.Sprintf("unfinished=%t covered=%t superseded=%d", result.unfinished, result.covered, result.report.Superseded), true
 }
 
 // oneShotFollowUpWanted reports whether the pass left work another pass can
-// finish: the plan has a follow-up or the pass superseded actions, the run
+// finish: the plan is unfinished or the pass superseded actions, the run
 // was not canceled, and the pass made progress without a failure. Only the
 // pass bound can then stop the run (oneShotFollowUp).
 func oneShotFollowUpWanted(ctx context.Context, result oneShotPass) bool {
@@ -255,7 +249,7 @@ func oneShotFollowUpWanted(ctx context.Context, result oneShotPass) bool {
 	switch {
 	case result.covered: // the next pass moves the folder in the way, if it can
 		return true
-	case !result.followUp.Pending() && superseded == 0:
+	case !result.unfinished && superseded == 0:
 		return false
 	case superseded == 0 && (result.report.Succeeded == 0 || result.report.Failed > 0):
 		return false
@@ -388,12 +382,11 @@ func (e *Engine) runOneShotLivePass(
 	report.Duration = e.since(passStart)
 	e.logRunOnceCompletion(report)
 
-	return oneShotPass{report: report, followUp: plan.FollowUp, executed: true, covered: runtime.Covered}, nil
+	return oneShotPass{report: report, unfinished: plan.Unfinished, executed: true, covered: runtime.Covered}, nil
 }
 
 // passWithoutActions is the pass of a plan with nothing to execute. It keeps
-// the plan's follow-up: a plan whose every action was dropped until the next
-// pass has no action to run, and that dropped work is still the next sync's.
+// that the plan is unfinished: what its look missed is still the next sync's.
 func (e *Engine) passWithoutActions(passStart time.Time, mode syncdomain.SyncMode, opts RunOptions, runtime *runtimePlan) oneShotPass {
 	report := runtime.Report
 	if report.DeferredByMode.Total() == 0 && report.HeldLocalDeletes+report.HeldRemoteDeletes == 0 {
@@ -403,7 +396,7 @@ func (e *Engine) passWithoutActions(passStart time.Time, mode syncdomain.SyncMod
 		e.logRunOnceCompletion(report)
 	}
 
-	return oneShotPass{report: report, followUp: runtime.Plan.FollowUp, covered: runtime.Covered}
+	return oneShotPass{report: report, unfinished: runtime.Plan.Unfinished, covered: runtime.Covered}
 }
 
 func (e *Engine) runOnceDryRun(
@@ -441,33 +434,13 @@ func (r *oneShotRunner) executePreparedPlan(
 		return nil
 	}
 
-	// Invariant: the current actionable-set builder always returns one
-	// dependency slice per action. A plan that breaks it is a planner bug:
-	// none of it runs, every action counts as failed, so the one-shot sync
-	// exits 1 (R-6.6.28), and the violation is said at Error, the one place
-	// the user learns why; nothing else reports it.
-	if len(plan.Actions) != len(plan.Deps) {
-		r.deps.logger.Error("Sync did not run its plan: an internal check failed; please report this as a bug",
-			slog.Int("actions", len(plan.Actions)),
-			slog.Int("deps", len(plan.Deps)),
-		)
-
-		report.setPassCounts(len(plan.Actions), passCounts{
-			failed: len(plan.Actions),
-			errors: append(report.Errors,
-				fmt.Errorf("plan invariant violation: %d actions but %d deps", len(plan.Actions), len(plan.Deps))),
-		})
-
-		return nil
-	}
-
 	// Reset engine counters for this pass.
 	r.resetResultStats()
 	// Unbuffered like watch's: admitted work stays engine-owned, in the
 	// results loop's outbox, until a worker actually takes it, so a scope
 	// that activates can still take it back (R-6.8.24).
 	r.dispatchCh = make(chan *syncdomain.TrackedAction)
-	initialOutbox, done, err := r.dispatchInitialReadyActions(ctx, bl, runtime, planned)
+	initialOutbox, done, err := r.dispatchInitialReadyActions(ctx, runtime, planned)
 	if err != nil {
 		return err
 	}
@@ -478,7 +451,6 @@ func (r *oneShotRunner) executePreparedPlan(
 	pool := syncexec.NewWorkerPool(syncexec.WorkerPoolInputs{
 		Config:           r.exec,
 		Dispatch:         r.dispatchCh,
-		Store:            executorStoreOf(r.deps.store),
 		Logger:           r.deps.logger,
 		CompletionBuffer: r.completionBuffer(),
 		Perf:             r.deps.perf,
@@ -527,12 +499,11 @@ func (r *oneShotRunner) completionBuffer() int {
 
 func (r *oneShotRunner) dispatchInitialReadyActions(
 	ctx context.Context,
-	bl syncdomain.BaselineView,
 	runtime *runtimePlan,
 	planned int,
 ) ([]*syncdomain.TrackedAction, bool, error) {
 	report := runtime.Report
-	initialOutbox, dispatched, err := r.startRuntimeStage(ctx, runtime, bl)
+	initialOutbox, dispatched, err := r.startRuntimeStage(ctx, runtime)
 	if err != nil {
 		r.recordPassCounts(report, planned)
 		report.Errors = append(report.Errors, err)

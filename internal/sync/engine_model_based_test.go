@@ -373,7 +373,7 @@ func runModelSeed(t *testing.T, seed uint64, opts modelOptions, report *modelSee
 }
 
 // adoptEngine makes eng the model's engine: the model's clock, one worker,
-// the seed's dispatch order, and a record of every publication and dispatch.
+// the seed's dispatch order, and a record of every dispatch.
 func (r *modelRun) adoptEngine(eng *testEngine) {
 	r.eng = eng
 	eng.hooks.clock = r.clock
@@ -454,14 +454,11 @@ func (r *modelRun) recordf(format string, args ...any) {
 	r.transcript = append(r.transcript, line)
 }
 
-// recordFrontierStep keeps every action a pass publishes or dispatches in
-// the transcript, so a failing seed's kept log shows each pass, one with a
-// single action or only publications included.
-func (r *modelRun) recordFrontierStep(step frontierStep, action *syncdomain.Action) {
-	r.recordf("%s %s %s <- %s", step, action.Type, action.Path, action.OldPath)
-	if step != frontierDispatched {
-		return
-	}
+// recordFrontierStep keeps every action a pass dispatches in the
+// transcript, so a failing seed's kept log shows each pass, one with a single
+// action included.
+func (r *modelRun) recordFrontierStep(action *syncdomain.Action) {
+	r.recordf("%s %s <- %s", action.Type, action.Path, action.OldPath)
 	select {
 	case r.dispatched <- struct{}{}:
 	default:

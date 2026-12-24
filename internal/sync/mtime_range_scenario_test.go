@@ -219,7 +219,7 @@ func TestRunOnce_AFileRedatedToTheEpochConverges(t *testing.T) {
 
 			tc.redate(t, remote, syncRoot)
 			report := runScenarioPass(t, eng)
-			assert.Equal(t, byPlanner(t, 1, 0), report.BaselineUpdates, "the new time is published")
+			assert.Equal(t, 0, report.BaselineUpdates, "the new time is published")
 			synced := releaseBaselineRow(t, eng, "a.txt")
 			known := map[string]int64{"local": synced.LocalMtime, "remote": synced.RemoteMtime}[tc.side]
 			assert.InDelta(t, 0, known, float64(time.Second), "sync knows the new time")

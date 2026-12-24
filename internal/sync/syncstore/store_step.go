@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"log/slog"
 	slashpath "path"
@@ -155,6 +156,10 @@ func (s *SyncStore) CommitStep(ctx context.Context, c *StepCommit) error {
 	return nil
 }
 
+// errStepWithoutItemID reports a step that ended without an ID of the item on
+// OneDrive.
+var errStepWithoutItemID = errors.New("the result of a step has no item ID")
+
 // namesItsItem refuses a step whose result does not say which item of OneDrive
 // it left or came from: "" is the synced folder itself.
 func (c *StepCommit) namesItsItem(item *syncdecide.Item) error {
@@ -168,7 +173,7 @@ func (c *StepCommit) namesItsItem(item *syncdecide.Item) error {
 		return nil // a move here of what OneDrive does not have yet
 	}
 	if id == "" {
-		return fmt.Errorf("syncstore: recording the %s of item %d: %w", c.Step.Kind, item.Key, errMutationWithoutItemID)
+		return fmt.Errorf("syncstore: recording the %s of item %d: %w", c.Step.Kind, item.Key, errStepWithoutItemID)
 	}
 
 	return nil
@@ -181,11 +186,7 @@ func (s *SyncStore) commitStepTx(ctx context.Context, tx sqlTxRunner, c *StepCom
 		return err
 	}
 	if c.Step.Kind == syncdecide.Delete && !c.Step.Confirmed { // the hold counts the others
-		action := syncdomain.ActionRemoteDelete
-		if side == syncdecide.Here {
-			action = syncdomain.ActionLocalDelete
-		}
-		if err := s.recordDeleteLedgerTx(ctx, tx, &syncdomain.BaselineMutation{Action: action, Path: was}); err != nil {
+		if err := s.recordDeleteLedgerTx(ctx, tx, side, was); err != nil {
 			return err
 		}
 	}
@@ -341,6 +342,30 @@ func (s *SyncStore) SaveAnswers(ctx context.Context, driveID driveid.ID, answers
 	}
 
 	return nil
+}
+
+// ReadUnfinishedCreates returns the creates the store at dbPath records whose
+// file on OneDrive is this client's own and can still be the empty item the
+// create made and never filled, read without opening the store for writing.
+//
+// A create whose answer was lost is left out, with or without an empty file
+// claimed at its path: anyone the folder is shared with can have made that
+// file, and it can be the whole of theirs. A sync that goes on claims it only
+// to fill it; a delete would be final for everyone. A create whose file here
+// was empty as last scanned is left out too: its empty file on OneDrive may
+// be the whole file. One whose file is gone here is not: the next pass would
+// have deleted it on OneDrive. A store that does not exist has none.
+func ReadUnfinishedCreates(
+	ctx context.Context, dbPath string, logger *slog.Logger,
+) ([]syncdomain.PendingCreate, error) {
+	exists, err := StateDBFamilyExists(dbPath)
+	if err != nil || !exists {
+		return nil, err
+	}
+
+	return readWithInspector(ctx, dbPath, logger, func(i *storeInspector) ([]syncdomain.PendingCreate, error) {
+		return listUnfinishedMakes(ctx, i.db)
+	})
 }
 
 // listUnfinishedMakes are the empty files sync made on OneDrive and has not

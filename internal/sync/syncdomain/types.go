@@ -7,8 +7,6 @@ import "github.com/tonimelisma/onedrive-go/internal/driveid"
 type BaselineMutation struct {
 	Action ActionType
 	// Success is carried for safety and for tests that seed mixed result sets.
-	// CommitMutation no-ops failed mutations so store persistence stays aligned
-	// with the engine's success-only commit contract.
 	Success               bool
 	Path                  string
 	OldPath               string

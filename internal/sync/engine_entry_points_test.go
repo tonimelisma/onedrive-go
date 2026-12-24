@@ -165,11 +165,7 @@ func assertStartupWarnsAndStartsWhenTheClearFails(t *testing.T, clearErr error) 
 func planningQuery(t *testing.T) (fragment, says string) {
 	t.Helper()
 
-	if byItemInTests(t) {
-		return "INSERT INTO settled", "finding what is settled"
-	}
-
-	return "FROM comparison_flags\nORDER BY path", "querying comparison state"
+	return "INSERT INTO settled", "finding what is settled"
 }
 
 // A planning-state load error reads the same in a one-shot pass, the watch's

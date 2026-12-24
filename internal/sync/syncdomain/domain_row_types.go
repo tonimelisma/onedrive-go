@@ -98,7 +98,7 @@ type LocalStateRow struct {
 
 // RetryWorkRow represents a row from the retry_work table.
 type RetryWorkRow struct {
-	Item         int64 // the item of the work in a store by item, 0 otherwise
+	Item         int64 // the item of the work, 0 for work of none
 	Path         string
 	OldPath      string
 	ActionType   ActionType
@@ -112,41 +112,6 @@ type RetryWorkRow struct {
 	// this work (an invalid name on OneDrive, a path too long, a local write
 	// denied); empty for a transient failure. Status lists the row under it.
 	ConditionType IssueType
-}
-
-// LocalRowIsBaselineItem reports whether the local row is the item the
-// baseline remembers at its path.
-//
-// A file with a new identity whose content is provably the synced content is
-// the synced item too: identity is a pairing hint, never a change signal.
-// A folder rebuilt with the same files gives each a new inode, and
-// requiring the old one superseded every move of them forever.
-func LocalRowIsBaselineItem(row *LocalStateRow, baseline *BaselineEntry) bool {
-	if baseline == nil {
-		return false
-	}
-	if row.ItemType != baseline.ItemType {
-		return false
-	}
-
-	return localRowIdentityMatchesBaseline(row, baseline) || localRowHoldsBaselineContent(row, baseline)
-}
-
-// localRowHoldsBaselineContent reports whether a local file provably holds
-// the synced content: both hashes known and equal, and the same size.
-func localRowHoldsBaselineContent(row *LocalStateRow, baseline *BaselineEntry) bool {
-	return row.ItemType == ItemTypeFile && row.Hash != "" && row.Hash == baseline.LocalHash &&
-		(!baseline.LocalSizeKnown || row.Size == baseline.LocalSize)
-}
-
-func localRowIdentityMatchesBaseline(row *LocalStateRow, baseline *BaselineEntry) bool {
-	rowIdentity, rowKnown := row.FileIdentity()
-	baselineIdentity, baselineKnown := baseline.FileIdentity()
-	if !rowKnown || !baselineKnown {
-		return true
-	}
-
-	return synctree.SameIdentity(rowIdentity, baselineIdentity)
 }
 
 // FileIdentity is the row's filesystem identity, compared only through

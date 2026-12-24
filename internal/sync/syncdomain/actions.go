@@ -22,57 +22,10 @@ func (c DeferredCounts) Total() int {
 		c.LocalDeletes + c.RemoteDeletes
 }
 
-// AddAction increments the matching deferred bucket for an action type that
-// can be suppressed by sync direction. Conflict-copy and publication-only
-// actions are intentionally ignored. A type outside the enum has no bucket and
-// cannot reach here (the plan refuses one first), so it panics rather than
-// vanish uncounted.
-func (c *DeferredCounts) AddAction(action *Action) {
-	switch action.Type {
-	case ActionFolderCreate:
-		c.FolderCreates++
-	case ActionLocalMove, ActionRemoteMove:
-		c.Moves++
-	case ActionDownload:
-		c.Downloads++
-	case ActionUpload:
-		c.Uploads++
-	case ActionLocalDelete:
-		c.LocalDeletes++
-	case ActionRemoteDelete:
-		c.RemoteDeletes++
-	case ActionConflictCopy, ActionBaselineUpdate, ActionCleanup:
-		return
-	default:
-		panic(OutsideTheEnum(action.Type))
-	}
-}
-
-// IsPublicationOnlyActionType reports an action type that only publishes to
-// the baseline (a baseline update, a cleanup): the engine applies it from the
-// plan's view, and no worker runs it.
-func IsPublicationOnlyActionType(actionType ActionType) bool {
-	switch actionType {
-	case ActionBaselineUpdate, ActionCleanup:
-		return true
-	case ActionDownload,
-		ActionUpload,
-		ActionLocalDelete,
-		ActionRemoteDelete,
-		ActionLocalMove,
-		ActionRemoteMove,
-		ActionFolderCreate,
-		ActionConflictCopy:
-		return false
-	default:
-		panic(OutsideTheEnum(actionType))
-	}
-}
-
 // Action is an instruction for the executor, produced by the planner.
 type Action struct {
 	Type                      ActionType
-	Item                      int64 // the item it is about in a plan by item, 0 otherwise
+	Item                      int64 // the item it is about
 	DriveID                   driveid.ID
 	ItemID                    string
 	Path                      string           // canonical path (destination for moves)
@@ -142,79 +95,23 @@ func (a *Action) ThrottleTargetKey() string {
 	return throttleDriveParam(a.DriveID)
 }
 
-// ActionPlan contains a flat list of actions with explicit dependency edges.
-// The Deps adjacency list encodes ordering constraints (parent-before-child,
-// children-before-parent-delete, move-target-parent).
+// ActionPlan lists what a decision does, as it runs when every step goes well:
+// for the report, the dry run and the retry records.
 type ActionPlan struct {
-	Actions        []Action       // flat list of all executable actions
-	Deps           [][]int        // Deps[i] = indices that action i depends on
-	Unlisted       int            // actions the plan counts and does not hold (a plan by item)
-	DeferredByMode DeferredCounts // planner-observed work suppressed by direction
+	Actions        []Action
+	Unlisted       int            // actions the plan counts and does not hold
+	DeferredByMode DeferredCounts // work the selected sync direction leaves
 	// HeldDeletes are deletes the delete-safety hold kept out of Actions
-	// until the user confirms them (planner_delete_safety.go).
+	// until the user confirms them.
 	HeldDeletes []HeldDelete
-	// FollowUp is the work this plan deliberately leaves for the next pass:
-	// that pass has more to do even when every action here succeeds.
-	FollowUp PlanFollowUp
+	// Unfinished says that the look the plan was made from missed something
+	// the next look may find: another pass has more to do even when every
+	// action here succeeds.
+	Unfinished bool
 }
 
 // Count is how many actions the plan has.
 func (p *ActionPlan) Count() int { return len(p.Actions) + p.Unlisted }
-
-// PlanFollowUp counts what a plan leaves for the pass after it (R-2.1.7).
-// Planning a move is deliberately conservative: anything that cannot be
-// ordered in this plan, or that depends on where a move puts an item, is
-// planned by the next pass, which observes the moves this one made. A pass
-// whose plan has a follow-up is therefore not the end of a one-shot sync.
-type PlanFollowUp struct {
-	// Renames are the actions that put an item at a new path: moves,
-	// baseline re-keys and conflict copies. A move's outcome publishes the
-	// item's new path and keeps the content facts the baseline had, and
-	// SQLite reconciles what lies below a moved folder against the paths the
-	// move changes, so content work on a moved item (a local edit, an edit
-	// OneDrive made with the move) is planned only by the next pass. A
-	// conflict copy is new local content the plan never saw: the next pass
-	// uploads it.
-	Renames int
-	// Deferred are relocations composition held back to a later pass,
-	// including an item parked at a temporary name to break a swap or to make
-	// way for the folder it moves into.
-	Deferred int
-	// Dropped are actions removed until the next pass: a create onto a path
-	// a composed item still holds or at or below the path of a new folder a
-	// deferred item moves into at its own path (moveComposition.ownLandings),
-	// parked or not, a move of another item onto the synced path of an item
-	// whose own move waits, a delete at or above the source of work held for
-	// the next pass (an item's move, or a create of content the deleted item
-	// holds) or ahead of the create that writes its content, with what waits
-	// for it except a folder's move that carries it along, work below a
-	// keep-both path, and actions caught in a dependency cycle.
-	Dropped int
-	// Unfinished is the part of Deferred and Dropped the plan's sync mode
-	// runs. Both are counted before the mode partition, so they include work
-	// a one-way mode holds back on purpose (DeferredByMode's kind), which the
-	// next pass of the same mode does not do either.
-	Unfinished int
-}
-
-// Pending reports whether the plan leaves work for the next pass.
-func (f PlanFollowUp) Pending() bool {
-	return f.Renames+f.Deferred+f.Dropped > 0
-}
-
-// LeftWhenTheRunEnds is the follow-up work a one-shot run leaves for the next
-// sync when it ends after this plan (R-6.6.28). Unfinished deferred and
-// dropped work is in no action list, so nothing else counts it. A rename is
-// an action: one that did not succeed is already failed or left, and the
-// work it leaves for the pass after it is counted only when the pass bound,
-// rather than a pass without progress or with a failure, ended the run.
-func (f PlanFollowUp) LeftWhenTheRunEnds(stoppedAtPassBound bool) int {
-	if stoppedAtPassBound {
-		return f.Unfinished + f.Renames
-	}
-
-	return f.Unfinished
-}
 
 // ActionOutcome is the result of executing a single action. Self-contained —
 // has everything the SyncStore needs to update the database.

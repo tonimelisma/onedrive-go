@@ -8,40 +8,21 @@ import (
 )
 
 // Validates: R-2.1.3, R-2.10.4
-func TestTruthAvailabilityIndex_StatusByPath_ReturnsAvailableStatusForUnblockedPaths(t *testing.T) {
+func TestTruthAvailabilityIndex_ReadBoundariesApplyToDescendants(t *testing.T) {
 	t.Parallel()
 
-	statuses := NewTruthAvailabilityIndex(nil).StatusByPath([]string{"docs/readme.txt"})
-	require.Len(t, statuses, 1)
+	assert.Zero(t, NewTruthAvailabilityIndex(nil).StatusForPath("docs/readme.txt"), "nothing is out of sight")
+	index := NewTruthAvailabilityIndex([]ObservationIssueRow{
+		{Path: "Private", IssueType: IssueLocalReadDenied, ScopeKey: SKPermLocalRead("Private")},
+		{Path: "Shared", IssueType: IssueRemoteReadDenied, ScopeKey: SKPermRemoteRead("Shared")},
+	})
 
-	status, ok := statuses["docs/readme.txt"]
-	require.True(t, ok)
-	assert.Empty(t, status.Local)
-	assert.Empty(t, status.Remote)
-}
-
-// Validates: R-2.1.3, R-2.10.4
-func TestTruthAvailabilityIndex_StatusByPath_ReadBoundariesApplyToDescendants(t *testing.T) {
-	t.Parallel()
-
-	statuses := NewTruthAvailabilityIndex(
-		[]ObservationIssueRow{
-			{Path: "Private", IssueType: IssueLocalReadDenied, ScopeKey: SKPermLocalRead("Private")},
-			{Path: "Shared", IssueType: IssueRemoteReadDenied, ScopeKey: SKPermRemoteRead("Shared")},
-		},
-	).StatusByPath(
-		[]string{"Private/sub/file.txt", "Shared/Docs/file.txt"},
-	)
-
-	localStatus, ok := statuses["Private/sub/file.txt"]
-	require.True(t, ok)
-	assert.NotEmpty(t, localStatus.Local)
-	assert.Empty(t, localStatus.Remote)
-
-	remoteStatus, ok := statuses["Shared/Docs/file.txt"]
-	require.True(t, ok)
-	assert.NotEmpty(t, remoteStatus.Remote)
-	assert.Empty(t, remoteStatus.Local)
+	here := index.StatusForPath("Private/sub/file.txt")
+	assert.NotEmpty(t, here.Local)
+	assert.Empty(t, here.Remote)
+	there := index.StatusForPath("Shared/Docs/file.txt")
+	assert.NotEmpty(t, there.Remote)
+	assert.Empty(t, there.Local)
 }
 
 // Validates: R-2.1.3, R-2.10.4

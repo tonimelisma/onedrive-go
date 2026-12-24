@@ -461,7 +461,7 @@ func (r *moveScenarioRemote) emptyFolderInTheWay(t *testing.T, remotePath string
 	item, ok := r.itemAt(remotePath)
 	require.True(t, ok)
 
-	return &folderInTheWay{remote: r, path: remotePath, id: item.ID, givesWay: byItemInTests(t)}
+	return &folderInTheWay{remote: r, path: remotePath, id: item.ID, givesWay: true}
 }
 
 // whileItWaits runs what holds while the move waits, and then deletes the
@@ -512,7 +512,7 @@ func undated(tree map[string]string) map[string]string {
 func asideName(t *testing.T, name string) string {
 	t.Helper()
 
-	return byPlanner(t, name+".swap-1", ".swap-1-"+name)
+	return ".swap-1-" + name
 }
 
 func (r *moveScenarioRemote) moveAt(t *testing.T, fromPath, toPath string) {

@@ -20,7 +20,6 @@ const (
 // timer did. It never rebuilds plan structure or revalidates durable rows.
 func (rt *watchRuntime) releaseDueHeldWork(
 	ctx context.Context,
-	bl syncdomain.BaselineView,
 	trial bool,
 ) ([]*syncdomain.TrackedAction, error) {
 	started, completed := engineDebugEventRetryHeldReleaseStarted, engineDebugEventRetryHeldReleaseCompleted
@@ -30,7 +29,7 @@ func (rt *watchRuntime) releaseDueHeldWork(
 	rt.mustAssertHeldReleaseAllowed("releaseDueHeldWork", "release due held work")
 	rt.deps.emit(syncdomain.EngineDebugEvent{Type: started})
 
-	dispatch, err := rt.reduceReadyFrontierStage(ctx, bl, nil)
+	dispatch, err := rt.reduceReadyFrontierStage(ctx, nil)
 	if err != nil {
 		return dispatch, err
 	}
@@ -42,7 +41,7 @@ func (rt *watchRuntime) releaseDueHeldWork(
 
 // clearRetryWorkOnSuccess removes the retry_work row for a successfully
 // completed action. The engine owns retry_work and observation-issue lifecycle;
-// CommitMutation handles only baseline and remote_state updates. A store
+// SyncStore.CommitStep handles only the items. A store
 // failure is returned like any other store write failure in the completion
 // path: left behind, the row keeps `status` listing a file that just synced
 // as retrying and schedules a redundant retry.

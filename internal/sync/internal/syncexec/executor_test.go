@@ -10,7 +10,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-	"unicode/utf8"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -21,7 +20,6 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/localpath"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
-	"github.com/tonimelisma/onedrive-go/internal/sync/syncstore"
 	"github.com/tonimelisma/onedrive-go/internal/synctest"
 	"github.com/tonimelisma/onedrive-go/internal/synctree"
 )
@@ -118,17 +116,9 @@ func mustNewExecutorConfig(t *testing.T, in *ExecutorInputs) *ExecutorConfig {
 	if in.Now == nil {
 		in.Now = time.Now
 	}
-	if in.PendingCreates == nil || in.MoveIntents == nil {
-		records := syncfixture.NewMemoryExecutorRecords(in.Now)
-		if in.PendingCreates == nil {
-			in.PendingCreates = records
-		}
-		if in.MoveIntents == nil {
-			in.MoveIntents = records
-		}
-	}
 	cfg, err := NewExecutorConfig(in)
 	require.NoError(t, err)
+	cfg.KeepNotesForTest(syncfixture.NewMemoryExecutorRecords(in.Now))
 
 	return cfg
 }
@@ -1191,78 +1181,6 @@ func TestExecutor_Download_TargetAppearsBeforeRenameReturnsStalePrecondition(t *
 	require.NoError(t, err)
 	assert.Equal(t, "local drift", string(data))
 	assert.FileExists(t, filepath.Join(syncRoot, ".onedrive-go.appeared.txt.partial"))
-}
-
-// Validates: R-2.8.10, R-2.17.3
-//
-// A download composed with the local move that puts the copy here at its
-// path finds the copy with the inode change time the rename gave it: the
-// planned hash alone decides what it may replace. The synced copy is
-// replaced; a copy that holds anything else is left in place.
-func TestExecutor_Download_MovedIntoPlaceTargetIsProvenByItsHash(t *testing.T) {
-	t.Parallel()
-
-	for _, tc := range []struct {
-		name        string
-		contentHere string
-		wantReplace bool
-	}{
-		{name: "the synced copy", contentHere: "synced content", wantReplace: true},
-		{name: "another file", contentHere: "edited content", wantReplace: false},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-
-			driveID := driveid.New(synctest.TestDriveID)
-			items := &syncfixture.ExecutorMockItemClient{
-				GetItemFn: func(_ context.Context, _ driveid.ID, _ string) (*graph.Item, error) {
-					return &graph.Item{ID: "item1", DriveID: driveID}, nil
-				},
-			}
-			dl := &syncfixture.ExecutorMockDownloader{
-				DownloadFn: func(_ context.Context, _ driveid.ID, _ string, w io.Writer) (int64, error) {
-					n, err := w.Write([]byte("remote edit"))
-					return int64(n), err
-				},
-			}
-			cfg, syncRoot := newTestExecutorConfig(t, items, dl, &syncfixture.ExecutorMockUploader{})
-			target := filepath.Join(syncRoot, "moved.txt")
-			require.NoError(t, os.WriteFile(target, []byte(tc.contentHere), 0o600))
-			info, err := os.Stat(target)
-			require.NoError(t, err)
-			e := NewExecution(cfg, syncfixture.EmptyBaseline())
-
-			o := e.ExecuteDownload(t.Context(), &syncdomain.Action{
-				Type:           syncdomain.ActionDownload,
-				Path:           "moved.txt",
-				MovedLocalPath: "old.txt",
-				ItemID:         "item1",
-				DriveID:        driveID,
-				View: &syncdomain.PathView{
-					Path:   "moved.txt",
-					Remote: &syncdomain.RemoteState{DriveID: driveID, ItemID: "item1", ItemType: syncdomain.ItemTypeFile},
-					Local: &syncdomain.LocalState{
-						ItemType:   syncdomain.ItemTypeFile,
-						Hash:       syncfixture.HashContentQuickXor(t, "synced content"),
-						Size:       info.Size(),
-						Mtime:      info.ModTime().UnixNano(),
-						LocalCtime: 1, // observed before the rename moved it
-					},
-				},
-			})
-
-			data, err := localpath.ReadFile(target)
-			require.NoError(t, err)
-			if tc.wantReplace {
-				syncfixture.RequireOutcomeSuccess(t, &o)
-				assert.Equal(t, "remote edit", string(data))
-				return
-			}
-			syncfixture.RequireOutcomeFailure(t, &o)
-			require.ErrorIs(t, o.Error, syncdomain.ErrActionPreconditionChanged)
-			assert.Equal(t, tc.contentHere, string(data))
-		})
-	}
 }
 
 // ---------------------------------------------------------------------------
@@ -2519,169 +2437,6 @@ func TestExecutor_RemoteDelete_ErrorHandling(t *testing.T) {
 // Conflict tests
 // ---------------------------------------------------------------------------
 
-// Validates: R-2.3.1, R-2.3.5
-func TestExecutor_Conflict_EditEdit_KeepBoth(t *testing.T) {
-	t.Parallel()
-
-	dl := &syncfixture.ExecutorMockDownloader{
-		DownloadFn: func(_ context.Context, _ driveid.ID, _ string, w io.Writer) (int64, error) {
-			n, err := w.Write([]byte("remote version"))
-			return int64(n), err
-		},
-	}
-
-	cfg, syncRoot := newTestExecutorConfig(t, &syncfixture.ExecutorMockItemClient{}, dl, &syncfixture.ExecutorMockUploader{})
-	e := NewExecution(cfg, syncfixture.EmptyBaseline())
-
-	syncfixture.WriteExecTestFile(t, syncRoot, "exec-conflict.txt", "local version")
-
-	copyAction := &syncdomain.Action{
-		Type:    syncdomain.ActionConflictCopy,
-		Path:    "exec-conflict.txt",
-		ItemID:  "item1",
-		DriveID: driveid.New(synctest.TestDriveID),
-		View: &syncdomain.PathView{
-			Local: &syncdomain.LocalState{
-				ItemType: syncdomain.ItemTypeFile,
-			},
-			Remote: &syncdomain.RemoteState{
-				ItemID: "item1",
-				ETag:   "etag1",
-			},
-		},
-	}
-
-	copyOutcome := e.ExecuteConflictCopy(t.Context(), copyAction)
-	syncfixture.RequireOutcomeSuccess(t, &copyOutcome)
-
-	downloadAction := *copyAction
-	downloadAction.Type = syncdomain.ActionDownload
-	downloadAction.RequireMissingLocalTarget = true
-	o := e.ExecuteDownload(t.Context(), &downloadAction)
-	syncfixture.RequireOutcomeSuccess(t, &o)
-
-	// Original path should have remote content.
-	data, err := localpath.ReadFile(filepath.Join(syncRoot, "exec-conflict.txt"))
-	require.NoError(t, err)
-	assert.Equal(t, "remote version", string(data))
-
-	// Conflict copy should have local content.
-	entries, err := os.ReadDir(syncRoot)
-	require.NoError(t, err)
-	conflictFound := false
-
-	for _, entry := range entries {
-		if strings.Contains(entry.Name(), ".conflict-") {
-			conflictData, readErr := localpath.ReadFile(filepath.Join(syncRoot, entry.Name()))
-			require.NoError(t, readErr)
-			if string(conflictData) == "local version" {
-				conflictFound = true
-			}
-		}
-	}
-
-	assert.True(t, conflictFound, "expected conflict copy with local content")
-}
-
-// Validates: R-2.3.1
-func TestExecutor_ConflictDownload_TargetReappearsAfterConflictCopyReturnsStalePrecondition(t *testing.T) {
-	t.Parallel()
-
-	downloadCalled := false
-	dl := &syncfixture.ExecutorMockDownloader{
-		DownloadFn: func(_ context.Context, _ driveid.ID, _ string, _ io.Writer) (int64, error) {
-			downloadCalled = true
-			return 0, nil
-		},
-	}
-
-	cfg, syncRoot := newTestExecutorConfig(t, &syncfixture.ExecutorMockItemClient{}, dl, &syncfixture.ExecutorMockUploader{})
-	e := NewExecution(cfg, syncfixture.EmptyBaseline())
-
-	syncfixture.WriteExecTestFile(t, syncRoot, "exec-conflict-reappears.txt", "original local")
-
-	copyAction := &syncdomain.Action{
-		Type:    syncdomain.ActionConflictCopy,
-		Path:    "exec-conflict-reappears.txt",
-		ItemID:  "item1",
-		DriveID: driveid.New(synctest.TestDriveID),
-		View: &syncdomain.PathView{
-			Local:  &syncdomain.LocalState{ItemType: syncdomain.ItemTypeFile},
-			Remote: &syncdomain.RemoteState{ItemID: "item1"},
-		},
-	}
-
-	copyOutcome := e.ExecuteConflictCopy(t.Context(), copyAction)
-	syncfixture.RequireOutcomeSuccess(t, &copyOutcome)
-
-	syncfixture.WriteExecTestFile(t, syncRoot, "exec-conflict-reappears.txt", "fresh local")
-
-	downloadAction := *copyAction
-	downloadAction.Type = syncdomain.ActionDownload
-	downloadAction.RequireMissingLocalTarget = true
-	o := e.ExecuteDownload(t.Context(), &downloadAction)
-	syncfixture.RequireOutcomeFailure(t, &o)
-	require.ErrorIs(t, o.Error, syncdomain.ErrActionPreconditionChanged)
-	assert.Equal(t, syncdomain.PermissionCapabilityLocalWrite, o.FailureCapability)
-	assert.False(t, downloadCalled)
-
-	data, err := localpath.ReadFile(filepath.Join(syncRoot, "exec-conflict-reappears.txt"))
-	require.NoError(t, err)
-	assert.Equal(t, "fresh local", string(data))
-}
-
-// Validates: R-2.3.1
-func TestExecutor_Conflict_EditEdit_KeepBoth_ConflictCopyCollisionGetsSuffix(t *testing.T) {
-	t.Parallel()
-
-	dl := &syncfixture.ExecutorMockDownloader{
-		DownloadFn: func(_ context.Context, _ driveid.ID, _ string, w io.Writer) (int64, error) {
-			n, err := w.Write([]byte("remote version"))
-			return int64(n), err
-		},
-	}
-
-	cfg, syncRoot := newTestExecutorConfig(t, &syncfixture.ExecutorMockItemClient{}, dl, &syncfixture.ExecutorMockUploader{})
-	e := NewExecution(cfg, syncfixture.EmptyBaseline())
-
-	syncfixture.WriteExecTestFile(t, syncRoot, "exec-conflict.txt", "local version")
-	syncfixture.WriteExecTestFile(t, syncRoot, "exec-conflict.conflict-20260115-120000.txt", "existing conflict")
-
-	copyAction := &syncdomain.Action{
-		Type:    syncdomain.ActionConflictCopy,
-		Path:    "exec-conflict.txt",
-		ItemID:  "item1",
-		DriveID: driveid.New(synctest.TestDriveID),
-		View: &syncdomain.PathView{
-			Remote: &syncdomain.RemoteState{
-				ItemID: "item1",
-				ETag:   "etag1",
-			},
-		},
-	}
-
-	copyOutcome := e.ExecuteConflictCopy(t.Context(), copyAction)
-	syncfixture.RequireOutcomeSuccess(t, &copyOutcome)
-
-	downloadAction := *copyAction
-	downloadAction.Type = syncdomain.ActionDownload
-	downloadAction.RequireMissingLocalTarget = true
-	o := e.ExecuteDownload(t.Context(), &downloadAction)
-	syncfixture.RequireOutcomeSuccess(t, &o)
-
-	originalData, err := localpath.ReadFile(filepath.Join(syncRoot, "exec-conflict.txt"))
-	require.NoError(t, err)
-	assert.Equal(t, "remote version", string(originalData))
-
-	existingData, err := localpath.ReadFile(filepath.Join(syncRoot, "exec-conflict.conflict-20260115-120000.txt"))
-	require.NoError(t, err)
-	assert.Equal(t, "existing conflict", string(existingData))
-
-	suffixedData, err := localpath.ReadFile(filepath.Join(syncRoot, "exec-conflict.conflict-20260115-120000-2.txt"))
-	require.NoError(t, err)
-	assert.Equal(t, "local version", string(suffixedData))
-}
-
 func TestExecutor_Conflict_EditDelete_RecreatesRemoteFromLocal(t *testing.T) {
 	t.Parallel()
 
@@ -2751,116 +2506,6 @@ func TestExecutor_Conflict_EditDelete_RecreatesRemoteFromLocal(t *testing.T) {
 	data, err := localpath.ReadFile(filepath.Join(syncRoot, "folder", "exec-ed-file.txt"))
 	require.NoError(t, err)
 	assert.Equal(t, "locally modified data", string(data))
-}
-
-// ---------------------------------------------------------------------------
-// Conflict copy naming tests
-// ---------------------------------------------------------------------------
-
-func TestConflictCopyPath_Normal(t *testing.T) {
-	t.Parallel()
-
-	ts := time.Date(2026, 1, 15, 12, 30, 45, 0, time.UTC)
-	result := conflictCopyPath("/sync/root/exec-file.txt", ts)
-	expected := "/sync/root/exec-file.conflict-20260115-123045.txt"
-
-	assert.Equal(t, expected, result)
-}
-
-// Validates: R-5.2.5
-func TestConflictCopyPath_LongNameStaysWithinLocalLimit(t *testing.T) {
-	t.Parallel()
-
-	ts := time.Date(2026, 1, 15, 12, 30, 45, 0, time.UTC)
-	name := strings.Repeat("w", 246) + ".txt" // 250 bytes
-	result := filepath.Base(conflictCopyPath("/sync/root/"+name, ts))
-	assert.LessOrEqual(t, len(result), syncdomain.MaxLocalNameBytes)
-	assert.True(t, strings.HasSuffix(result, ".conflict-20260115-123045.txt"), result)
-
-	multibyte := strings.Repeat("日", 80) + ".md" // 243 bytes
-	result = filepath.Base(conflictCopyPath("/sync/root/"+multibyte, ts))
-	assert.LessOrEqual(t, len(result), syncdomain.MaxLocalNameBytes)
-	assert.True(t, utf8.ValidString(result))
-}
-
-func TestConflictCopyPath_Dotfile(t *testing.T) {
-	t.Parallel()
-
-	ts := time.Date(2026, 1, 15, 12, 30, 45, 0, time.UTC)
-	result := conflictCopyPath("/sync/root/.bashrc", ts)
-	expected := "/sync/root/.bashrc.conflict-20260115-123045"
-
-	assert.Equal(t, expected, result)
-}
-
-func TestConflictCopyPath_MultiDot(t *testing.T) {
-	t.Parallel()
-
-	ts := time.Date(2026, 1, 15, 12, 30, 45, 0, time.UTC)
-	result := conflictCopyPath("/sync/root/archive.tar.gz", ts)
-	expected := "/sync/root/archive.tar.conflict-20260115-123045.gz"
-
-	assert.Equal(t, expected, result)
-}
-
-// ---------------------------------------------------------------------------
-// Publication-only action tests
-// ---------------------------------------------------------------------------
-
-func TestPublicationMutation_SyncedUpdate(t *testing.T) {
-	t.Parallel()
-
-	action := &syncdomain.Action{
-		Type:    syncdomain.ActionBaselineUpdate,
-		Path:    "exec-converged.txt",
-		ItemID:  "item1",
-		DriveID: driveid.New(synctest.TestDriveID),
-		View: &syncdomain.PathView{
-			Remote: &syncdomain.RemoteState{
-				ItemID:   "item1",
-				Hash:     "hash1",
-				Size:     1024,
-				ETag:     "etag1",
-				ItemType: syncdomain.ItemTypeFile,
-			},
-			Local: &syncdomain.LocalState{
-				Hash:  "hash1",
-				Mtime: 1234567890,
-			},
-		},
-	}
-
-	mutation, err := syncstore.PublicationMutationFromAction(action, driveid.New(synctest.TestDriveID))
-	require.NoError(t, err)
-	require.NotNil(t, mutation)
-
-	assert.Equal(t, "hash1", mutation.RemoteHash)
-	assert.Equal(t, "hash1", mutation.LocalHash)
-	assert.Equal(t, int64(1024), mutation.RemoteSize)
-	assert.True(t, mutation.RemoteSizeKnown)
-	assert.Equal(t, int64(1234567890), mutation.LocalMtime)
-}
-
-// ---------------------------------------------------------------------------
-// Cleanup tests
-// ---------------------------------------------------------------------------
-
-func TestPublicationMutation_Cleanup(t *testing.T) {
-	t.Parallel()
-
-	action := &syncdomain.Action{
-		Type:    syncdomain.ActionCleanup,
-		Path:    "exec-ghost.txt",
-		ItemID:  "item1",
-		DriveID: driveid.New(synctest.TestDriveID),
-	}
-
-	mutation, err := syncstore.PublicationMutationFromAction(action, driveid.New(synctest.TestDriveID))
-	require.NoError(t, err)
-	require.NotNil(t, mutation)
-
-	assert.Equal(t, syncdomain.ActionCleanup, mutation.Action)
-	assert.Equal(t, "exec-ghost.txt", mutation.Path)
 }
 
 // ---------------------------------------------------------------------------
@@ -2947,63 +2592,6 @@ func TestConflictStemExt(t *testing.T) {
 			assert.Equal(t, tt.wantExt, ext, "ext mismatch for %q", tt.input)
 		})
 	}
-}
-
-// Fix 9: Test concrete conflict actions leave the preserved local copy in place
-// when the dependent download fails.
-func TestExecutor_ConflictDownloadFails_LeavesConflictCopy(t *testing.T) {
-	t.Parallel()
-
-	dl := &syncfixture.ExecutorMockDownloader{
-		DownloadFn: func(_ context.Context, _ driveid.ID, _ string, _ io.Writer) (int64, error) {
-			return 0, graph.ErrForbidden
-		},
-	}
-
-	cfg, syncRoot := newTestExecutorConfig(t, &syncfixture.ExecutorMockItemClient{}, dl, &syncfixture.ExecutorMockUploader{})
-	e := NewExecution(cfg, syncfixture.EmptyBaseline())
-
-	originalContent := "precious local data"
-	syncfixture.WriteExecTestFile(t, syncRoot, "exec-restore.txt", originalContent)
-
-	copyAction := &syncdomain.Action{
-		Type:    syncdomain.ActionConflictCopy,
-		Path:    "exec-restore.txt",
-		ItemID:  "item1",
-		DriveID: driveid.New(synctest.TestDriveID),
-		View: &syncdomain.PathView{
-			Local:  &syncdomain.LocalState{ItemType: syncdomain.ItemTypeFile},
-			Remote: &syncdomain.RemoteState{ItemID: "item1"},
-		},
-	}
-
-	copyOutcome := e.ExecuteConflictCopy(t.Context(), copyAction)
-	syncfixture.RequireOutcomeSuccess(t, &copyOutcome)
-
-	downloadAction := *copyAction
-	downloadAction.Type = syncdomain.ActionDownload
-	downloadAction.RequireMissingLocalTarget = true
-	o := e.ExecuteDownload(t.Context(), &downloadAction)
-	syncfixture.RequireOutcomeFailure(t, &o)
-
-	_, statErr := os.Stat(filepath.Join(syncRoot, "exec-restore.txt"))
-	assert.True(t, os.IsNotExist(statErr), "canonical path should remain absent until the retrying download succeeds")
-
-	entries, err := os.ReadDir(syncRoot)
-	require.NoError(t, err)
-
-	conflictFound := false
-	for _, entry := range entries {
-		if !strings.Contains(entry.Name(), ".conflict-") {
-			continue
-		}
-		conflictData, readErr := localpath.ReadFile(filepath.Join(syncRoot, entry.Name()))
-		require.NoError(t, readErr)
-		if string(conflictData) == originalContent {
-			conflictFound = true
-		}
-	}
-	assert.True(t, conflictFound, "preserved local content should remain in the conflict copy after download failure")
 }
 
 func TestExecutor_RemoteMove_Error(t *testing.T) {
@@ -3292,109 +2880,6 @@ func TestExecutor_DeleteOutcome_FolderType(t *testing.T) {
 	syncfixture.RequireOutcomeSuccess(t, &o)
 
 	assert.Equal(t, syncdomain.ItemTypeFolder, o.ItemType)
-}
-
-func TestPublicationMutation_Cleanup_FolderType(t *testing.T) {
-	t.Parallel()
-
-	action := &syncdomain.Action{
-		Type:    syncdomain.ActionCleanup,
-		Path:    "exec-cleanup-folder",
-		ItemID:  "folder1",
-		DriveID: driveid.New(synctest.TestDriveID),
-		View: &syncdomain.PathView{
-			Baseline: &syncdomain.BaselineEntry{ItemType: syncdomain.ItemTypeFolder},
-		},
-	}
-
-	mutation, err := syncstore.PublicationMutationFromAction(action, driveid.New(synctest.TestDriveID))
-	require.NoError(t, err)
-	require.NotNil(t, mutation)
-
-	assert.Equal(t, syncdomain.ItemTypeFolder, mutation.ItemType)
-}
-
-// A baseline update's type is read from the side observed: a synced folder
-// the planner sees locally (a folder carries no hash) and not remotely stays
-// a folder, and one both sides replaced with the same file is that file,
-// whatever the baseline recorded.
-//
-// Validates: R-2.17.4
-func TestPublicationMutation_SyncedUpdate_TypeFromObservedSide(t *testing.T) {
-	t.Parallel()
-
-	folderBaseline := &syncdomain.BaselineEntry{ItemType: syncdomain.ItemTypeFolder}
-	localOnly := &syncdomain.Action{
-		Type:    syncdomain.ActionBaselineUpdate,
-		Path:    "exec-synced-folder",
-		ItemID:  "folder1",
-		DriveID: driveid.New(synctest.TestDriveID),
-		View: &syncdomain.PathView{
-			Baseline: folderBaseline,
-			Local:    &syncdomain.LocalState{ItemType: syncdomain.ItemTypeFolder, Mtime: 123},
-		},
-	}
-
-	mutation, err := syncstore.PublicationMutationFromAction(localOnly, driveid.New(synctest.TestDriveID))
-	require.NoError(t, err)
-	require.NotNil(t, mutation)
-	assert.Equal(t, syncdomain.ItemTypeFolder, mutation.ItemType)
-
-	replacedByFile := &syncdomain.Action{
-		Type:    syncdomain.ActionBaselineUpdate,
-		Path:    "exec-synced-folder",
-		ItemID:  "file1",
-		DriveID: driveid.New(synctest.TestDriveID),
-		View: &syncdomain.PathView{
-			Baseline: folderBaseline,
-			Remote:   &syncdomain.RemoteState{ItemID: "file1", ItemType: syncdomain.ItemTypeFile, Hash: "h"},
-			Local:    &syncdomain.LocalState{ItemType: syncdomain.ItemTypeFile, Hash: "h"},
-		},
-	}
-
-	mutation, err = syncstore.PublicationMutationFromAction(replacedByFile, driveid.New(synctest.TestDriveID))
-	require.NoError(t, err)
-	require.NotNil(t, mutation)
-	assert.Equal(t, syncdomain.ItemTypeFile, mutation.ItemType)
-}
-
-// A re-key records a path. An edit made on either side stays to be transferred,
-// also when the item's row already stands at the re-key's path.
-//
-// Validates: R-2.17.6
-func TestPublicationMutation_ARekeyRecordsNoUnseenEdit(t *testing.T) {
-	t.Parallel()
-
-	for _, tt := range []struct{ name, oldPath, localHash, remoteHash string }{
-		{"edited on OneDrive, row at another path", "a.txt", "synced", "edited"},
-		{"edited on OneDrive, row at the path", "b.txt", "synced", "edited"},
-		{"edited here, row at another path", "a.txt", "edited", "synced"},
-		{"edited here, row at the path", "b.txt", "edited", "synced"},
-	} {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			mutation, err := syncstore.PublicationMutationFromAction(&syncdomain.Action{
-				Type:    syncdomain.ActionBaselineUpdate,
-				Path:    "b.txt",
-				OldPath: tt.oldPath,
-				ItemID:  "file1",
-				DriveID: driveid.New(synctest.TestDriveID),
-				View: &syncdomain.PathView{
-					Baseline: &syncdomain.BaselineEntry{
-						ItemID: "file1", ItemType: syncdomain.ItemTypeFile, LocalHash: "synced", RemoteHash: "synced",
-					},
-					Local:  &syncdomain.LocalState{ItemType: syncdomain.ItemTypeFile, Hash: tt.localHash},
-					Remote: &syncdomain.RemoteState{ItemID: "file1", ItemType: syncdomain.ItemTypeFile, Hash: tt.remoteHash},
-				},
-			}, driveid.New(synctest.TestDriveID))
-			require.NoError(t, err)
-
-			assert.Equal(t, "b.txt", mutation.Path)
-			assert.Equal(t, "synced", mutation.LocalHash)
-			assert.Equal(t, "synced", mutation.RemoteHash)
-		})
-	}
 }
 
 // ---------------------------------------------------------------------------
@@ -4065,62 +3550,4 @@ func TestExecutor_LocalMove_ReplacesOnlyTheVerifiedDestination(t *testing.T) {
 			assert.Equal(t, []string{"b.txt"}, syncfixture.LocalNames(t, syncRoot), "nothing is left beside it")
 		})
 	}
-}
-
-// Validates: R-2.17.10
-//
-// A directory's conflict copy is a rename of the directory to a free
-// conflict name: the directory and what it holds move to the copy's
-// name, and nothing is left at the old one.
-func TestExecutor_ConflictCopy_DirectorySourceIsRenamed(t *testing.T) {
-	t.Parallel()
-
-	cfg, syncRoot := newTestExecutorConfig(t, &syncfixture.ExecutorMockItemClient{}, &syncfixture.ExecutorMockDownloader{}, &syncfixture.ExecutorMockUploader{})
-	e := NewExecution(cfg, syncfixture.EmptyBaseline())
-	syncfixture.WriteExecTestFile(t, syncRoot, filepath.Join("thing", "child.txt"), "child")
-
-	o := e.ExecuteConflictCopy(t.Context(), &syncdomain.Action{Type: syncdomain.ActionConflictCopy, Path: "thing", View: &syncdomain.PathView{Path: "thing"}})
-	syncfixture.RequireOutcomeSuccess(t, &o)
-
-	_, err := os.Lstat(filepath.Join(syncRoot, "thing"))
-	require.ErrorIs(t, err, os.ErrNotExist, "nothing of any kind is left at the old name")
-	assert.Contains(t, o.OldPath, "thing.conflict-")
-	assert.FileExists(t, filepath.Join(syncRoot, o.OldPath, "child.txt"))
-}
-
-// Validates: R-2.17.10
-//
-// A directory's conflict copy never lands on something already at its name:
-// an empty directory the user (or another copy) made at the first candidate
-// survives, and the copy takes the next ordinal. A plain rename would have
-// replaced the empty directory silently.
-func TestExecutor_ConflictCopy_DirectoryNeverReplacesAnEmptyDirectoryAtItsName(t *testing.T) {
-	t.Parallel()
-
-	cfg, syncRoot := newTestExecutorConfig(t, &syncfixture.ExecutorMockItemClient{}, &syncfixture.ExecutorMockDownloader{}, &syncfixture.ExecutorMockUploader{})
-	fixed := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
-	cfg.nowFunc = func() time.Time { return fixed }
-	e := NewExecution(cfg, syncfixture.EmptyBaseline())
-	syncfixture.WriteExecTestFile(t, syncRoot, filepath.Join("thing", "child.txt"), "child")
-	firstCandidate := conflictCopyDirPathWithOrdinal(filepath.Join(syncRoot, "thing"), fixed, 1)
-	require.NoError(t, os.Mkdir(firstCandidate, 0o700))
-	marker := filepath.Join(firstCandidate, ".keep")
-
-	o := e.ExecuteConflictCopy(t.Context(), &syncdomain.Action{Type: syncdomain.ActionConflictCopy, Path: "thing", View: &syncdomain.PathView{Path: "thing"}})
-	syncfixture.RequireOutcomeSuccess(t, &o)
-
-	assert.DirExists(t, firstCandidate, "the existing empty directory survives")
-	assert.NoFileExists(t, marker)
-	entries, err := os.ReadDir(firstCandidate)
-	require.NoError(t, err)
-	assert.Empty(t, entries, "nothing was renamed onto it")
-	assert.Equal(t, filepath.Base(conflictCopyDirPathWithOrdinal(filepath.Join(syncRoot, "thing"), fixed, 2)), filepath.Base(o.OldPath))
-	assert.FileExists(t, filepath.Join(syncRoot, o.OldPath, "child.txt"))
-}
-
-// conflictCopyPath generates a timestamped conflict copy path beside path.
-// "file.txt" -> "file.conflict-20260101-120000.txt"
-// ".bashrc"  -> ".bashrc.conflict-20260101-120000" (dotfile: no separate ext)
-func conflictCopyPath(path string, now time.Time) string {
-	return conflictCopyPathWithOrdinal(path, now, 1)
 }

@@ -240,7 +240,7 @@ func (wp *WorkerPool) executeStep(ctx context.Context, ta *syncdomain.TrackedAct
 	run.earlier = run.begunMake()
 	work.Result, work.Kept = nil, false
 	cfg := *wp.cfg
-	cfg.pendingCreates, cfg.moveIntents = run, run
+	cfg.notes = run
 	exec := NewExecution(&cfg, stepFolders(work.Folders))
 	exec.remotePath = work.RemotePath
 	exec.publishing = func(identity synctree.FileIdentity) error {

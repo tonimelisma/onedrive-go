@@ -5,8 +5,6 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"log/slog"
-	"path"
 	"sort"
 	"strings"
 
@@ -70,92 +68,6 @@ func remoteStateHolderTx(ctx context.Context, tx sqlTxRunner, p string) (string,
 	default:
 		return itemID, nil
 	}
-}
-
-// storedPathForObservedItem is where an observed item's row belongs: below its
-// parent's shadow path when the parent is a shadowed twin, and at a shadow path
-// of its own when another item already holds its path.
-func (s *SyncStore) storedPathForObservedItem(ctx context.Context, tx sqlTxRunner, item *syncdomain.ObservedItem) (string, error) {
-	target := item.Path
-	if item.ParentID != "" {
-		parent, found, err := remoteStateRowByIDTx(ctx, tx, item.DriveID.String(), item.ParentID)
-		if err != nil {
-			return "", err
-		}
-		if found && remoteTwinShadowParent(parent.Path) != "" {
-			target = parent.Path + "/" + path.Base(item.Path)
-		}
-	}
-
-	holder, err := remoteStateHolderTx(ctx, tx, target)
-	if err != nil || holder == "" || holder == item.ItemID {
-		return target, err
-	}
-
-	// Most often the other item is gone and its delete was not reported
-	// (windowMissesADeleteTx), or is still to be applied from this window. Two
-	// that stay are the remote_name_twin issue, which tells the user to rename
-	// one.
-	s.logger.Debug("an item on OneDrive is at the path another one is recorded at; keeping it aside",
-		slog.String("path", target),
-		slog.String("item_id", item.ItemID),
-		slog.String("other_item_id", holder),
-	)
-
-	return remoteTwinShadowPath(target, item.ItemID), nil
-}
-
-// promoteRemoteTwinTx gives a freed path to the lowest-ID twin shadowed below
-// it, together with that twin's subtree.
-func promoteRemoteTwinTx(ctx context.Context, tx sqlTxRunner, freedPath string) error {
-	if freedPath == "" || remoteTwinShadowParent(freedPath) != "" {
-		return nil
-	}
-	if holder, err := remoteStateHolderTx(ctx, tx, freedPath); err != nil || holder != "" {
-		return err
-	}
-
-	lo, hi := prefixBounds(freedPath + "/" + remoteTwinShadowMarker)
-	rows, err := queryRemoteStatePairsTx(ctx, tx,
-		`SELECT item_id, path FROM remote_state WHERE path >= ? AND path < ?`, lo, hi)
-	if err != nil {
-		return fmt.Errorf("syncstore: listing remote twins below %s: %w", freedPath, err)
-	}
-
-	var candidates []string
-	for _, row := range rows {
-		if row[1] == remoteTwinShadowPath(freedPath, row[0]) {
-			candidates = append(candidates, row[0])
-		}
-	}
-	if len(candidates) == 0 {
-		return nil
-	}
-
-	sort.Strings(candidates)
-	shadow := remoteTwinShadowPath(freedPath, candidates[0])
-	if _, err := tx.ExecContext(ctx, `UPDATE remote_state SET path = ? WHERE item_id = ?`, freedPath, candidates[0]); err != nil {
-		return fmt.Errorf("syncstore: promoting remote twin %s to %s: %w", candidates[0], freedPath, err)
-	}
-
-	return repathSubtreeTx(ctx, tx, "remote_state", shadow, freedPath)
-}
-
-// keepRemoteTwinsAtHolderPathTx undoes the part of a holder folder's subtree
-// move that carried twins shadowed at its old path: they are siblings of the
-// holder at the old path, not its children.
-func keepRemoteTwinsAtHolderPathTx(ctx context.Context, tx sqlTxRunner, oldPath, newPath string) error {
-	from := newPath + "/" + remoteTwinShadowMarker
-	to := oldPath + "/" + remoteTwinShadowMarker
-	lo, hi := prefixBounds(from)
-	if _, err := tx.ExecContext(ctx,
-		`UPDATE remote_state SET path = ? || substr(path, length(?) + 1)
-		WHERE path >= ? AND path < ?`,
-		to, from, lo, hi); err != nil {
-		return fmt.Errorf("syncstore: keeping remote twins at %s: %w", oldPath, err)
-	}
-
-	return nil
 }
 
 // windowMissesADeleteTx reports whether an item of the window ended up aside

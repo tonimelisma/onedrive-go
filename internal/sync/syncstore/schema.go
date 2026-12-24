@@ -5,7 +5,10 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"slices"
+	"strings"
+	"time"
+
+	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 )
 
 const (
@@ -15,38 +18,19 @@ const (
 	// generation (R-2.5.9). Raise it with every change to the schema or to what
 	// a column means, and record the new schema's fingerprint in
 	// schema_test.go, whose test fails otherwise.
-	currentSyncStoreGeneration = 34
+	currentSyncStoreGeneration = 35
 	sqlReadStoreGeneration     = `SELECT schema_generation FROM store_metadata LIMIT 1`
 	sqlEnsureStoreMetadataRow  = `INSERT INTO store_metadata (schema_generation)
 		SELECT ?
 		WHERE NOT EXISTS (SELECT 1 FROM store_metadata)`
+	// canonicalSchemaSQL is the schema of a new store. A begun step is one
+	// JSON value: nothing asks for a part of it.
 	canonicalSchemaSQL = `
-CREATE TABLE IF NOT EXISTS store_metadata (
+CREATE TABLE store_metadata (
     schema_generation  INTEGER NOT NULL
 );
 
-CREATE TABLE IF NOT EXISTS baseline (
-    item_id         TEXT    NOT NULL PRIMARY KEY,
-    path            TEXT    NOT NULL UNIQUE,
-    parent_id       TEXT,
-    item_type       TEXT    NOT NULL CHECK(item_type IN ('file', 'folder', 'root')),
-    local_hash      TEXT,
-    remote_hash     TEXT,
-    local_size      INTEGER,
-    remote_size     INTEGER,
-    local_mtime     INTEGER,
-    remote_mtime    INTEGER,
-    local_ctime     INTEGER NOT NULL DEFAULT 0,
-    local_device    INTEGER NOT NULL DEFAULT 0,
-    local_inode     INTEGER NOT NULL DEFAULT 0,
-    local_birth_time INTEGER NOT NULL DEFAULT 0,
-    local_has_identity INTEGER NOT NULL DEFAULT 0 CHECK(local_has_identity IN (0, 1)),
-    etag            TEXT
-);
-
-CREATE INDEX IF NOT EXISTS idx_baseline_parent ON baseline(parent_id);
-
-CREATE TABLE IF NOT EXISTS observation_state (
+CREATE TABLE observation_state (
     content_drive_id         TEXT    NOT NULL DEFAULT '',
     cursor                      TEXT    NOT NULL DEFAULT '',
     next_full_remote_refresh_at INTEGER NOT NULL DEFAULT 0,
@@ -61,50 +45,33 @@ CREATE TABLE IF NOT EXISTS observation_state (
     undecided_refresh_streak    INTEGER NOT NULL DEFAULT 0
 );
 
-CREATE TABLE IF NOT EXISTS pending_creates (
-    path          TEXT    NOT NULL PRIMARY KEY,
-    item_id       TEXT    NOT NULL DEFAULT '',
-    parent_id     TEXT    NOT NULL DEFAULT '',
-    intended_at   INTEGER NOT NULL DEFAULT 0,
-    item_claimed  INTEGER NOT NULL DEFAULT 0 CHECK(item_claimed IN (0, 1))
-);
-
-CREATE INDEX IF NOT EXISTS idx_pending_creates_item_id ON pending_creates(item_id);
-
-CREATE TABLE IF NOT EXISTS local_move_intents (
-    old_path     TEXT    NOT NULL PRIMARY KEY CHECK(old_path <> ''),
-    new_path     TEXT    NOT NULL CHECK(new_path <> '')
-);
-
-CREATE TABLE IF NOT EXISTS mount_boundaries (
+CREATE TABLE mount_boundaries (
     path       TEXT    NOT NULL PRIMARY KEY
 );
 
-CREATE TABLE IF NOT EXISTS kept_local_folders (
-    path             TEXT    NOT NULL PRIMARY KEY,
-    local_device     INTEGER NOT NULL DEFAULT 0,
-    local_inode      INTEGER NOT NULL DEFAULT 0,
-    local_birth_time INTEGER NOT NULL DEFAULT 0
+-- Folders kept here though OneDrive's side is gone, for what sync ignores in them.
+CREATE TABLE kept_local_folders (item INTEGER PRIMARY KEY);
+
+-- The deletes the last plan held, with what the user is shown of each and confirms.
+CREATE TABLE held_deletes (
+    item      INTEGER NOT NULL CHECK(item > 0),
+    side      TEXT    NOT NULL CHECK(side IN ('local', 'remote')),
+    path      TEXT    NOT NULL,
+    reason    TEXT    NOT NULL DEFAULT '',
+    item_type TEXT    NOT NULL DEFAULT 'file',
+    item_id   TEXT    NOT NULL DEFAULT '',
+    PRIMARY KEY (item, side)
 );
 
-CREATE TABLE IF NOT EXISTS held_deletes (
-    path       TEXT    NOT NULL,
-    side       TEXT    NOT NULL CHECK(side IN ('local', 'remote')),
-    reason     TEXT    NOT NULL DEFAULT '',
-    item_type  TEXT    NOT NULL DEFAULT 'file',
-    item_id    TEXT    NOT NULL DEFAULT '',
-    PRIMARY KEY (path, side)
-);
-
-CREATE TABLE IF NOT EXISTS delete_ledger (
+CREATE TABLE delete_ledger (
     side         TEXT    NOT NULL CHECK(side IN ('local', 'remote')),
     path         TEXT    NOT NULL,
     committed_at INTEGER NOT NULL,
     PRIMARY KEY (side, path, committed_at)
 );
-CREATE INDEX IF NOT EXISTS idx_delete_ledger_committed_at ON delete_ledger(committed_at);
+CREATE INDEX idx_delete_ledger_committed_at ON delete_ledger(committed_at);
 
-CREATE TABLE IF NOT EXISTS local_hash_cache (
+CREATE TABLE local_hash_cache (
     path             TEXT    NOT NULL PRIMARY KEY,
     hash             TEXT    NOT NULL,
     size             INTEGER NOT NULL,
@@ -115,21 +82,7 @@ CREATE TABLE IF NOT EXISTS local_hash_cache (
     local_birth_time INTEGER NOT NULL DEFAULT 0
 );
 
-CREATE TABLE IF NOT EXISTS remote_state (
-    drive_id      TEXT    NOT NULL DEFAULT '',
-    item_id       TEXT    NOT NULL PRIMARY KEY,
-    path          TEXT    NOT NULL UNIQUE,
-    item_type     TEXT    NOT NULL CHECK(item_type IN ('file', 'folder', 'root')),
-    hash          TEXT,
-    size          INTEGER,
-    mtime         INTEGER,
-    etag          TEXT
-);
-
-CREATE INDEX IF NOT EXISTS idx_remote_state_twin_shadows ON remote_state(path)
-    WHERE instr(path, '/:twin:') > 0;
-
-CREATE TABLE IF NOT EXISTS local_state (
+CREATE TABLE local_state (
     path       TEXT    NOT NULL PRIMARY KEY,
     item_type  TEXT    NOT NULL CHECK(item_type IN ('file', 'folder', 'root')),
     hash       TEXT,
@@ -142,45 +95,47 @@ CREATE TABLE IF NOT EXISTS local_state (
     local_has_identity INTEGER NOT NULL DEFAULT 0 CHECK(local_has_identity IN (0, 1))
 );
 
-CREATE TABLE IF NOT EXISTS retry_work (
+-- path and old_path are where the work was at its last attempt or plan. Work
+-- that names no item is told apart by them.
+CREATE TABLE retry_work (
+    item              INTEGER NOT NULL DEFAULT 0,
+    action_type       TEXT    NOT NULL,
     path              TEXT    NOT NULL CHECK(path <> ''),
     old_path          TEXT    NOT NULL DEFAULT '',
-    action_type       TEXT    NOT NULL,
     scope_key         TEXT    NOT NULL DEFAULT '',
     blocked           INTEGER NOT NULL DEFAULT 0 CHECK(blocked IN (0, 1)),
     attempt_count     INTEGER NOT NULL CHECK(attempt_count > 0),
     next_retry_at     INTEGER NOT NULL DEFAULT 0,
     condition_type    TEXT    NOT NULL DEFAULT '',
     blocked_scope_key TEXT    REFERENCES block_scopes(scope_key),
-    PRIMARY KEY (path, old_path, action_type),
     CHECK(blocked = 0 OR scope_key <> ''),
     CHECK((blocked = 1) = (next_retry_at = 0)),
     CHECK(blocked_scope_key IS NULL OR (blocked = 1 AND blocked_scope_key = scope_key))
 );
+CREATE UNIQUE INDEX idx_retry_work_item ON retry_work(item, action_type) WHERE item <> 0;
+CREATE UNIQUE INDEX idx_retry_work_place ON retry_work(path, old_path, action_type) WHERE item = 0;
+CREATE INDEX idx_retry_work_scope_key ON retry_work(scope_key);
+CREATE INDEX idx_retry_work_blocked_scope_key ON retry_work(blocked_scope_key);
+CREATE INDEX idx_retry_work_blocked ON retry_work(blocked);
+CREATE INDEX idx_retry_work_retrying ON retry_work(attempt_count) WHERE blocked = 0 AND attempt_count >= 3;
 
-CREATE INDEX IF NOT EXISTS idx_retry_work_scope_key ON retry_work(scope_key);
-CREATE INDEX IF NOT EXISTS idx_retry_work_blocked_scope_key ON retry_work(blocked_scope_key);
-CREATE INDEX IF NOT EXISTS idx_retry_work_blocked ON retry_work(blocked);
-CREATE INDEX IF NOT EXISTS idx_retry_work_retrying ON retry_work(attempt_count)
-    WHERE blocked = 0 AND attempt_count >= 3;
-
-CREATE TABLE IF NOT EXISTS observation_issues (
+CREATE TABLE observation_issues (
     path           TEXT    NOT NULL PRIMARY KEY,
     issue_type     TEXT    NOT NULL DEFAULT '',
     scope_key      TEXT    NOT NULL DEFAULT ''
 );
 
-CREATE INDEX IF NOT EXISTS idx_observation_issues_issue_type
+CREATE INDEX idx_observation_issues_issue_type
     ON observation_issues(issue_type);
 
-CREATE TABLE IF NOT EXISTS block_scopes (
+CREATE TABLE block_scopes (
     scope_key            TEXT NOT NULL PRIMARY KEY CHECK(scope_key <> ''),
     trial_interval       INTEGER NOT NULL,
     next_trial_at        INTEGER NOT NULL,
     slow_start_threshold INTEGER NOT NULL DEFAULT 0
 );
 
-CREATE TABLE IF NOT EXISTS shortcut_roots (
+CREATE TABLE shortcut_roots (
     binding_item_id                  TEXT    NOT NULL PRIMARY KEY,
     namespace_id                     TEXT    NOT NULL DEFAULT '',
     relative_local_path              TEXT    NOT NULL DEFAULT '',
@@ -195,8 +150,96 @@ CREATE TABLE IF NOT EXISTS shortcut_roots (
     local_root_inode                 INTEGER NOT NULL DEFAULT 0,
     local_root_birth_time            INTEGER NOT NULL DEFAULT 0,
     local_root_has_identity          INTEGER NOT NULL DEFAULT 0 CHECK(local_root_has_identity IN (0, 1))
-);`
+);
+
+-- One row: when the store began to remember, and whether it still has to see
+-- a listing that shows OneDrive as it was after that (NoteListing).
+CREATE TABLE remembering (since INTEGER NOT NULL, is_new INTEGER NOT NULL DEFAULT 1 CHECK(is_new IN (0, 1)));
+
+-- What could not be read here at the last look.
+CREATE TABLE out_of_sight (path TEXT NOT NULL PRIMARY KEY);
+
+CREATE TABLE items (
+    key            INTEGER PRIMARY KEY AUTOINCREMENT,
+    item_type      TEXT    NOT NULL CHECK(item_type IN ('file', 'folder')),
+    agreed         INTEGER NOT NULL DEFAULT 0,
+    agreed_parent  INTEGER NOT NULL DEFAULT 0,
+    agreed_name    TEXT    NOT NULL DEFAULT '',
+    agreed_version INTEGER NOT NULL DEFAULT 0,
+    ` + itemSideDDL + `
+);
+CREATE INDEX idx_items_agreed_parent ON items(agreed_parent) WHERE agreed = 1;
+CREATE INDEX idx_items_r_id ON items(r_id) WHERE r_id <> '';
+
+CREATE TABLE remote_tree (
+    item_id   TEXT NOT NULL PRIMARY KEY,
+    drive_id  TEXT NOT NULL DEFAULT '',
+    parent_id TEXT NOT NULL DEFAULT '',
+    name      TEXT NOT NULL,
+    item_type TEXT NOT NULL CHECK(item_type IN ('file', 'folder')),
+    hash      TEXT,
+    size      INTEGER,
+    mtime     INTEGER,
+    etag      TEXT
+);
+CREATE INDEX idx_remote_tree_place ON remote_tree(parent_id, name);
+
+CREATE VIEW baseline AS
+    WITH RECURSIVE placed(key, path) AS (
+        SELECT 0, ''
+        UNION ALL
+        SELECT i.key, CASE p.path WHEN '' THEN '' ELSE p.path || '/' END || i.agreed_name
+        FROM placed p JOIN items i ON i.agreed_parent = p.key AND i.agreed = 1
+    )
+    SELECT i.r_id AS item_id, p.path AS path, COALESCE(up.r_id, '') AS parent_id, i.item_type AS item_type,
+        CASE WHEN i.l_version = i.agreed_version THEN NULLIF(i.l_hash, '') END AS local_hash,
+        CASE WHEN i.r_version = i.agreed_version THEN NULLIF(i.r_hash, '') END AS remote_hash,
+        CASE WHEN i.l_size_unknown = 0 AND i.item_type = 'file' THEN i.l_size END AS local_size,
+        CASE WHEN i.r_size_unknown = 0 AND i.item_type = 'file' THEN i.r_size END AS remote_size,
+        NULLIF(i.l_mtime, 0) AS local_mtime, NULLIF(i.r_mtime, 0) AS remote_mtime,
+        CASE WHEN i.l_version = i.agreed_version THEN i.l_ctime ELSE 0 END AS local_ctime,
+        i.l_device AS local_device, i.l_inode AS local_inode, i.l_birth AS local_birth_time,
+        i.l_has_identity AS local_has_identity, NULLIF(i.r_etag, '') AS etag
+    FROM placed p JOIN items i ON i.key = p.key LEFT JOIN items up ON up.key = i.agreed_parent
+    WHERE i.r_id <> '' AND i.l_presence <> 0 AND i.r_presence <> 0 AND (i.l_presence = 1 OR i.r_presence = 1);
+
+CREATE VIEW remote_state AS
+    WITH RECURSIVE ranked AS (
+        SELECT r.*, ROW_NUMBER() OVER (
+            PARTITION BY parent_id, name
+            ORDER BY EXISTS (SELECT 1 FROM items i WHERE i.r_id = r.item_id AND i.r_id <> '') DESC, r.rowid
+        ) AS place
+        FROM remote_tree r
+    ), placed(item_id, path) AS (
+        SELECT '', ''
+        UNION ALL
+        SELECT r.item_id, CASE p.path WHEN '' THEN '' ELSE p.path || '/' END || r.name ||
+            CASE r.place WHEN 1 THEN '' ELSE '/:twin:' || r.item_id END
+        FROM placed p JOIN ranked r ON r.parent_id = p.item_id
+    )
+    SELECT r.drive_id AS drive_id, r.item_id AS item_id, p.path AS path, r.item_type AS item_type,
+        r.hash AS hash, r.size AS size, r.mtime AS mtime, r.etag AS etag
+    FROM placed p JOIN remote_tree r ON r.item_id = p.item_id;
+`
 )
+
+// itemSideDDL are the columns of one side, l_ here and r_ on OneDrive.
+const itemSideDDL = `l_presence INTEGER NOT NULL DEFAULT 0, l_missed INTEGER NOT NULL DEFAULT 0, l_hidden INTEGER NOT NULL DEFAULT 0,
+    l_parent INTEGER NOT NULL DEFAULT 0,
+    l_name TEXT NOT NULL DEFAULT '', l_version INTEGER NOT NULL DEFAULT 0, l_aside TEXT NOT NULL DEFAULT '',
+    l_id TEXT NOT NULL DEFAULT '', l_etag TEXT NOT NULL DEFAULT '', l_hash TEXT NOT NULL DEFAULT '',
+    l_size INTEGER NOT NULL DEFAULT 0, l_size_unknown INTEGER NOT NULL DEFAULT 0,
+    l_mtime INTEGER NOT NULL DEFAULT 0, l_ctime INTEGER NOT NULL DEFAULT 0, l_device INTEGER NOT NULL DEFAULT 0,
+    l_inode INTEGER NOT NULL DEFAULT 0, l_birth INTEGER NOT NULL DEFAULT 0, l_has_identity INTEGER NOT NULL DEFAULT 0,
+    l_begun TEXT, l_wrote INTEGER NOT NULL DEFAULT 0,
+    r_presence INTEGER NOT NULL DEFAULT 0, r_missed INTEGER NOT NULL DEFAULT 0, r_hidden INTEGER NOT NULL DEFAULT 0,
+    r_parent INTEGER NOT NULL DEFAULT 0,
+    r_name TEXT NOT NULL DEFAULT '', r_version INTEGER NOT NULL DEFAULT 0, r_aside TEXT NOT NULL DEFAULT '',
+    r_id TEXT NOT NULL DEFAULT '', r_etag TEXT NOT NULL DEFAULT '', r_hash TEXT NOT NULL DEFAULT '',
+    r_size INTEGER NOT NULL DEFAULT 0, r_size_unknown INTEGER NOT NULL DEFAULT 0,
+    r_mtime INTEGER NOT NULL DEFAULT 0, r_ctime INTEGER NOT NULL DEFAULT 0, r_device INTEGER NOT NULL DEFAULT 0,
+    r_inode INTEGER NOT NULL DEFAULT 0, r_birth INTEGER NOT NULL DEFAULT 0, r_has_identity INTEGER NOT NULL DEFAULT 0,
+    r_begun TEXT, r_wrote INTEGER NOT NULL DEFAULT 0`
 
 // errIncompatibleSchema marks a state DB that cannot be trusted under the
 // current canonical schema. The state is rebuildable, so incompatible stores
@@ -204,169 +247,134 @@ CREATE TABLE IF NOT EXISTS shortcut_roots (
 // older version wrote (storeGenerationError) and refuses every other.
 var errIncompatibleSchema = errors.New("syncstore: incompatible sync store schema")
 
-func canonicalSyncStoreColumns() map[string][]string {
-	return map[string][]string{
-		"store_metadata": {
-			"schema_generation",
-		},
-		"baseline": {
-			"item_id", "path", "parent_id", "item_type", "local_hash", "remote_hash",
-			"local_size", "remote_size", "local_mtime", "remote_mtime", "local_ctime",
-			"local_device", "local_inode", "local_birth_time", "local_has_identity", "etag",
-		},
-		"observation_state": {
-			"content_drive_id", "cursor", "next_full_remote_refresh_at",
-			"local_truth_complete",
-			"sync_root_bound", "sync_root_device", "sync_root_inode", "sync_root_fsid",
-			"sync_root_birth_time", "sync_root_token", "sync_root_rebind", "undecided_refresh_streak",
-		},
-		"remote_state": {
-			"drive_id", "item_id", "path", "item_type", "hash", "size", "mtime", "etag",
-		},
-		"pending_creates": {
-			"path", "item_id", "parent_id", "intended_at", "item_claimed",
-		},
-		"local_move_intents": {
-			"old_path", "new_path",
-		},
-		"mount_boundaries": {
-			"path",
-		},
-		"kept_local_folders": {
-			"path", "local_device", "local_inode", "local_birth_time",
-		},
-		"held_deletes": {
-			"path", "side", "reason", "item_type", "item_id",
-		},
-		"delete_ledger": {
-			"side", "path", "committed_at",
-		},
-		"local_hash_cache": {
-			"path", "hash", "size", "mtime", "ctime", "local_device", "local_inode", "local_birth_time",
-		},
-		"local_state": {
-			"path", "item_type", "hash", "size", "mtime", "ctime",
-			"local_device", "local_inode", "local_birth_time", "local_has_identity",
-		},
-		"retry_work": {
-			"path", "old_path", "action_type", "scope_key", "blocked", "attempt_count", "next_retry_at", "condition_type",
-			"blocked_scope_key",
-		},
-		"observation_issues": {
-			"path", "issue_type", "scope_key",
-		},
-		"block_scopes": {
-			"scope_key", "trial_interval", "next_trial_at", "slow_start_threshold",
-		},
-		"shortcut_roots": {
-			"binding_item_id", "namespace_id", "relative_local_path", "local_alias",
-			"remote_drive_id", "remote_item_id", "remote_is_folder", "state",
-			"protected_paths_json", "blocked_detail", "local_root_device", "local_root_inode",
-			"local_root_birth_time", "local_root_has_identity",
-		},
-	}
-}
-
-func applySchema(ctx context.Context, db *sql.DB) error {
-	userTables, err := listUserTables(ctx, db)
+// applySchema makes the schema in an empty database, and accepts
+// a database that has exactly it. now is when the store starts to remember.
+func applySchema(ctx context.Context, db *sql.DB, now time.Time) error {
+	tables, err := listUserTables(ctx, db)
 	if err != nil {
 		return fmt.Errorf("syncstore: inspect schema tables: %w", err)
 	}
-
-	if len(userTables) == 0 {
-		if err := createCanonicalSchema(ctx, db); err != nil {
-			return fmt.Errorf("syncstore: create canonical schema: %w", err)
-		}
-		return nil
+	if len(tables) == 0 {
+		return createSchema(ctx, db, now)
 	}
 
-	// The stored generation decides before the shape is compared: a store
-	// from another generation has another shape by design, and whether it is
-	// older or newer is what tells startup whether it may rebuild it.
-	if err := refuseOtherStoreGeneration(ctx, db, userTables); err != nil {
-		return err
-	}
-	if err := validateCanonicalSchema(ctx, db, userTables); err != nil {
-		return err
-	}
-
-	if _, err := db.ExecContext(ctx, sqlEnsureObservationStateRow); err != nil {
-		return fmt.Errorf("syncstore: ensuring observation_state row: %w", err)
-	}
-
-	return nil
+	return acceptSchema(ctx, db)
 }
 
-func createCanonicalSchema(ctx context.Context, db *sql.DB) (err error) {
+func createSchema(ctx context.Context, db *sql.DB, now time.Time) (err error) {
 	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
-		return fmt.Errorf("begin schema transaction: %w", err)
+		return fmt.Errorf("syncstore: begin schema transaction: %w", err)
 	}
-	// A rollback after a failed commit answers sql.ErrTxDone, which says
-	// nothing about the failure; finalizeTxRollback leaves it out.
-	defer func() {
-		err = finalizeTxRollback(err, tx, "rollback schema transaction")
-	}()
-
-	if _, err = tx.ExecContext(ctx, canonicalSchemaSQL); err != nil {
-		return fmt.Errorf("apply schema DDL: %w", err)
+	defer func() { err = finalizeTxRollback(err, tx, "syncstore: rollback schema transaction") }()
+	for _, statement := range []string{canonicalSchemaSQL, sqlEnsureObservationStateRow} {
+		if _, err = tx.ExecContext(ctx, statement); err != nil {
+			return fmt.Errorf("syncstore: apply schema DDL: %w", err)
+		}
 	}
-	if _, err = tx.ExecContext(ctx, sqlEnsureObservationStateRow); err != nil {
-		return fmt.Errorf("seed observation_state row: %w", err)
+	if _, err = tx.ExecContext(ctx, sqlEnsureStoreMetadataRow, currentSyncStoreGeneration); err != nil {
+		return fmt.Errorf("syncstore: seed store_metadata row: %w", err)
 	}
-	if metadataErr := ensureStoreCompatibilityMetadata(ctx, tx); metadataErr != nil {
-		return metadataErr
+	if _, err = tx.ExecContext(ctx, `INSERT INTO remembering (since) VALUES (?)`, syncdomain.StoredTimeNano(now)); err != nil {
+		return fmt.Errorf("syncstore: date the store: %w", err)
 	}
 	if err = tx.Commit(); err != nil {
-		return fmt.Errorf("commit schema transaction: %w", err)
+		return fmt.Errorf("syncstore: commit schema transaction: %w", err)
 	}
 
 	return nil
 }
 
-func validateCanonicalSchema(ctx context.Context, db *sql.DB, actualTables []string) error {
-	expectedColumnsByTable := canonicalSyncStoreColumns()
-	expectedTables := make([]string, 0, len(expectedColumnsByTable))
-	for tableName := range expectedColumnsByTable {
-		expectedTables = append(expectedTables, tableName)
-	}
-	slices.Sort(expectedTables)
-	slices.Sort(actualTables)
-
-	if !slices.Equal(expectedTables, actualTables) {
-		return fmt.Errorf(
-			"%w: sync store tables do not match the current schema; found %v, expected %v",
-			errIncompatibleSchema,
-			actualTables,
-			expectedTables,
-		)
-	}
-
-	for _, tableName := range expectedTables {
-		actualColumns, err := listTableColumns(ctx, db, tableName)
-		if err != nil {
-			return fmt.Errorf("syncstore: inspect schema columns for %s: %w", tableName, err)
-		}
-
-		expectedColumns := append([]string(nil), expectedColumnsByTable[tableName]...)
-		slices.Sort(expectedColumns)
-		slices.Sort(actualColumns)
-		if !slices.Equal(expectedColumns, actualColumns) {
-			return fmt.Errorf(
-				"%w: sync store table %s does not match the current schema; found columns %v, expected %v",
-				errIncompatibleSchema,
-				tableName,
-				actualColumns,
-				expectedColumns,
-			)
-		}
-	}
-
-	if err := requireStoreGenerationMarker(ctx, db); err != nil {
+// acceptSchema refuses a store that is not one of this version. The
+// marker decides first: a store of another version has another shape by design.
+// Then every table, column, index and view must be as this version makes them.
+func acceptSchema(ctx context.Context, db *sql.DB) error {
+	marked, err := readableStoreGeneration(ctx, db)
+	if err != nil {
 		return err
+	}
+	if !marked {
+		return fmt.Errorf("%w: sync store generation marker is missing", errIncompatibleSchema)
+	}
+	wanted, err := freshSchema(ctx)
+	if err != nil {
+		return err
+	}
+	found, err := schemaObjects(ctx, db)
+	if err != nil {
+		return err
+	}
+	for _, objects := range []map[string]string{wanted, found} {
+		for name := range objects {
+			if found[name] != wanted[name] {
+				return fmt.Errorf("%w: %s is not as this version makes it", errIncompatibleSchema, name)
+			}
+		}
 	}
 
 	return nil
+}
+
+// readableStoreGeneration reports whether the store says which generation it
+// is of, and returns a storeGenerationError when that is another one. Without a
+// marker nothing says which version wrote the store.
+func readableStoreGeneration(ctx context.Context, db *sql.DB) (marked bool, err error) {
+	if err := db.QueryRowContext(ctx,
+		`SELECT EXISTS (SELECT 1 FROM pragma_table_info('store_metadata') WHERE name = 'schema_generation')`).Scan(&marked); err != nil {
+		return false, fmt.Errorf("syncstore: looking for the sync store generation: %w", err)
+	}
+	if !marked {
+		return false, nil
+	}
+	var stored int
+	switch err := db.QueryRowContext(ctx, sqlReadStoreGeneration).Scan(&stored); {
+	case errors.Is(err, sql.ErrNoRows):
+		return false, nil
+	case err != nil:
+		return false, fmt.Errorf("syncstore: reading the sync store generation: %w", err)
+	case stored != currentSyncStoreGeneration:
+		return true, &storeGenerationError{stored: stored, current: currentSyncStoreGeneration}
+	}
+
+	return true, nil
+}
+
+// freshSchema is the schema of a store just made.
+func freshSchema(ctx context.Context) (objects map[string]string, err error) {
+	db, err := sql.Open(SqliteDriverName, ":memory:")
+	if err != nil {
+		return nil, fmt.Errorf("syncstore: opening a store to compare with: %w", err)
+	}
+	defer func() { err = errors.Join(err, db.Close()) }()
+	db.SetMaxOpenConns(1) // each connection has a database of its own
+	if err := createSchema(ctx, db, time.Time{}); err != nil {
+		return nil, err
+	}
+
+	return schemaObjects(ctx, db)
+}
+
+// schemaObjects are the statements that make the tables, indexes and views of
+// a database, by what they make, however they are laid out.
+func schemaObjects(ctx context.Context, db *sql.DB) (objects map[string]string, err error) {
+	rows, err := db.QueryContext(ctx, `SELECT type || ' ' || name, COALESCE(sql, '') FROM sqlite_master WHERE name NOT LIKE 'sqlite_%'`)
+	if err != nil {
+		return nil, fmt.Errorf("syncstore: reading the schema: %w", err)
+	}
+	defer rows.Close() //nolint:errcheck // read-only cursor; iteration errors are reported by rows.Err
+	objects = map[string]string{}
+	for rows.Next() {
+		var name, statement string
+		if err := rows.Scan(&name, &statement); err != nil {
+			return nil, fmt.Errorf("syncstore: reading the schema: %w", err)
+		}
+		objects[name] = strings.Join(strings.Fields(statement), " ")
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("syncstore: reading the schema: %w", err)
+	}
+
+	return objects, nil
 }
 
 // storeGenerationError is a store whose generation marker names a generation
@@ -390,65 +398,6 @@ func (e *storeGenerationError) Is(target error) bool {
 // IsOlder reports whether an older onedrive-go wrote the store.
 func (e *storeGenerationError) IsOlder() bool {
 	return e.stored < e.current
-}
-
-// refuseOtherStoreGeneration returns a storeGenerationError when the store's
-// generation marker is readable and names another generation. A store with no
-// readable marker (no store_metadata table, no row, another column) returns
-// nil, so validateCanonicalSchema refuses it as an unknown shape: without a
-// marker nothing says which version wrote it.
-func refuseOtherStoreGeneration(ctx context.Context, db *sql.DB, userTables []string) error {
-	if !slices.Contains(userTables, "store_metadata") {
-		return nil
-	}
-	columns, err := listTableColumns(ctx, db, "store_metadata")
-	if err != nil {
-		return fmt.Errorf("syncstore: inspect schema columns for store_metadata: %w", err)
-	}
-	if !slices.Equal(columns, canonicalSyncStoreColumns()["store_metadata"]) {
-		return nil
-	}
-
-	var stored int
-	err = db.QueryRowContext(ctx, sqlReadStoreGeneration).Scan(&stored)
-	switch {
-	case errors.Is(err, sql.ErrNoRows):
-		return nil
-	case err != nil:
-		return fmt.Errorf("syncstore: inspect store compatibility metadata: %w", err)
-	case stored != currentSyncStoreGeneration:
-		return &storeGenerationError{stored: stored, current: currentSyncStoreGeneration}
-	}
-
-	return nil
-}
-
-func ensureStoreCompatibilityMetadata(ctx context.Context, exec interface {
-	ExecContext(context.Context, string, ...any) (sql.Result, error)
-},
-) error {
-	if _, err := exec.ExecContext(ctx, sqlEnsureStoreMetadataRow, currentSyncStoreGeneration); err != nil {
-		return fmt.Errorf("seed store_metadata row: %w", err)
-	}
-
-	return nil
-}
-
-// requireStoreGenerationMarker refuses a canonical-shaped store whose
-// store_metadata holds no row. refuseOtherStoreGeneration already compared a
-// readable marker before the shape was checked, so the marker's absence is
-// all that is left to refuse here.
-func requireStoreGenerationMarker(ctx context.Context, db *sql.DB) error {
-	var generation int
-	err := db.QueryRowContext(ctx, sqlReadStoreGeneration).Scan(&generation)
-	if errors.Is(err, sql.ErrNoRows) {
-		return fmt.Errorf("%w: sync store generation marker is missing", errIncompatibleSchema)
-	}
-	if err != nil {
-		return fmt.Errorf("syncstore: read sync store generation: %w", err)
-	}
-
-	return nil
 }
 
 func listUserTables(ctx context.Context, db *sql.DB) ([]string, error) {
@@ -476,37 +425,4 @@ func listUserTables(ctx context.Context, db *sql.DB) ([]string, error) {
 	}
 
 	return tables, nil
-}
-
-func listTableColumns(ctx context.Context, db *sql.DB, tableName string) ([]string, error) {
-	rows, err := db.QueryContext(ctx, `PRAGMA table_info(`+tableName+`)`)
-	if err != nil {
-		return nil, fmt.Errorf("query table info for %s: %w", tableName, err)
-	}
-	defer rows.Close() //nolint:errcheck // read-only cursor; iteration errors are reported by rows.Err
-
-	return scanTableColumns(rows, tableName)
-}
-
-func scanTableColumns(rows *sql.Rows, tableName string) ([]string, error) {
-	var columns []string
-	for rows.Next() {
-		var (
-			cid          int
-			name         string
-			columnType   string
-			notNull      int
-			defaultValue sql.NullString
-			pk           int
-		)
-		if err := rows.Scan(&cid, &name, &columnType, &notNull, &defaultValue, &pk); err != nil {
-			return nil, fmt.Errorf("scan table info for %s: %w", tableName, err)
-		}
-		columns = append(columns, name)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("iterate table info for %s: %w", tableName, err)
-	}
-
-	return columns, nil
 }

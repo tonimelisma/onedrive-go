@@ -42,7 +42,7 @@ func itemTestStart() time.Time { return time.Unix(0, 1) }
 
 func openItemStoreForTest(t *testing.T, path string) *SyncStore {
 	t.Helper()
-	store, err := OpenSyncStoreForTest(t.Context(), path, slog.New(slog.DiscardHandler), true, itemTestStart, Hooks{Items: true, SkipFsync: true})
+	store, err := OpenSyncStoreForTest(t.Context(), path, slog.New(slog.DiscardHandler), true, itemTestStart, Hooks{SkipFsync: true})
 	require.NoError(t, err)
 	t.Cleanup(func() { assert.NoError(t, store.Close(context.WithoutCancel(t.Context()))) })
 
@@ -558,7 +558,7 @@ func TestStoreByItem_ACrashLosesTheRecordNotTheNote(t *testing.T) {
 	t.Parallel()
 	path := filepath.Join(t.TempDir(), "items.db")
 	store, err := OpenSyncStoreForTest(t.Context(), path, slog.New(slog.DiscardHandler), true, nil, Hooks{
-		Items: true, SkipFsync: true, CrashAt: func(point string) error {
+		SkipFsync: true, CrashAt: func(point string) error {
 			if point == syncdomain.CrashPointCommitOutcome {
 				return assert.AnError
 			}
@@ -581,10 +581,6 @@ func TestStoreByItem_ACrashLosesTheRecordNotTheNote(t *testing.T) {
 	assert.Empty(t, d.rowsHere())
 	require.NoError(t, d.ForgetStep(t.Context(), step))
 	assert.Nil(t, d.item(7).Sides[syncdecide.Here].Begun)
-
-	_, err = OpenSyncStoreForTest(t.Context(), path, slog.New(slog.DiscardHandler), true, nil, Hooks{SkipFsync: true})
-	var generation *storeGenerationError
-	require.ErrorAs(t, err, &generation)
 }
 
 // A row that cannot be read back is no file that is gone: the look ends with an
@@ -723,7 +719,7 @@ func TestStoreByItem_AFailedCommitLeavesTheCacheAndTheDatabaseAgreeing(t *testin
 	registerFaultDriver(t)
 	path := filepath.Join(t.TempDir(), "items.db")
 	store, err := OpenSyncStoreForTest(t.Context(), path, slog.New(slog.DiscardHandler), true, nil, Hooks{
-		Items: true, SkipFsync: true, Driver: syncfixture.FaultDriverName,
+		SkipFsync: true, Driver: syncfixture.FaultDriverName,
 	})
 	require.NoError(t, err)
 	t.Cleanup(func() { assert.NoError(t, store.Close(context.WithoutCancel(t.Context()))) })
@@ -832,17 +828,6 @@ func TestStoreByItem_DirectReadsAreRecordedForWhatTheyNamed(t *testing.T) {
 	require.Equal(t, syncdomain.IssueRemoteNameTwin, issues[0].IssueType)
 }
 
-// The schema by item under its generation: an unlike one needs the next, so
-// that a store of another build is rebuilt and not refused (R-2.5.9).
-//
-// Validates: R-2.5.6, R-2.5.9
-func TestStoreByItem_EverySchemaChangeRaisesTheGeneration(t *testing.T) {
-	t.Parallel()
-
-	assert.Equal(t, 35, itemStoreGeneration)
-	assert.Equal(t, "aecbf773526c9fa8534dd205d2a1181d96b38a001eeda10293f29370c8fa4088", schemaFingerprint(canonicalSchemaSQL+itemSchemaSQL))
-}
-
 // Validates: R-2.10.33, R-5.6.13
 //
 // The retry of an item goes where the item goes. The prune gives back the key
@@ -925,13 +910,13 @@ func TestStoreByItem_AHeldDeleteNamesItsItem(t *testing.T) {
 //
 // The statements steps use are prepared at their first use. One that fails
 // after that leaves nothing of the step and is no obstacle to the next try.
-func TestStoreByItem_APreparedStatementThatFailsLeavesNothing(t *testing.T) {
+func TestStoreItems_APreparedStatementThatFailsLeavesNothing(t *testing.T) {
 	t.Parallel()
 
 	registerFaultDriver(t)
 	path := filepath.Join(t.TempDir(), "items.db")
 	store, err := OpenSyncStoreForTest(t.Context(), path, slog.New(slog.DiscardHandler), true, nil, Hooks{
-		Items: true, SkipFsync: true, Driver: syncfixture.FaultDriverName,
+		SkipFsync: true, Driver: syncfixture.FaultDriverName,
 	})
 	require.NoError(t, err)
 	t.Cleanup(func() { assert.NoError(t, store.Close(context.WithoutCancel(t.Context()))) })

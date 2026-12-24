@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncdecide"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 )
 
@@ -18,26 +19,18 @@ import (
 
 // recordDeleteLedgerTx appends a committed delete the hold counts to the
 // ledger inside the outcome's own transaction, so a crash leaves the ledger
-// and the baseline agreeing. A delete exempt from the hold is not recorded
-// (BaselineMutation.ExemptFromDeleteHold).
-func (s *SyncStore) recordDeleteLedgerTx(ctx context.Context, tx sqlTxRunner, o *syncdomain.BaselineMutation) error {
-	if o.ExemptFromDeleteHold {
-		return nil
-	}
-	if !o.Action.IsMember() {
-		// classifyMutation refuses this first, inside the same transaction.
-		return fmt.Errorf("syncstore: recording %s in the delete ledger: %s", o.Path, syncdomain.OutsideTheEnum(o.Action))
-	}
-	side, isDelete := syncdomain.DeleteSafetySideOf(o.Action)
-	if !isDelete {
-		return nil
+// and the items agreeing.
+func (s *SyncStore) recordDeleteLedgerTx(ctx context.Context, tx sqlTxRunner, on syncdecide.Side, path string) error {
+	side := syncdomain.DeleteSafetySideRemote
+	if on == syncdecide.Here {
+		side = syncdomain.DeleteSafetySideLocal
 	}
 	now := s.nowFunc()
 	if _, err := tx.ExecContext(ctx,
 		`INSERT OR REPLACE INTO delete_ledger (side, path, committed_at) VALUES (?, ?, ?)`,
-		string(side), o.Path, syncdomain.StoredTimeNano(now),
+		string(side), path, syncdomain.StoredTimeNano(now),
 	); err != nil {
-		return fmt.Errorf("syncstore: recording delete of %s in the delete ledger: %w", o.Path, err)
+		return fmt.Errorf("syncstore: recording delete of %s in the delete ledger: %w", path, err)
 	}
 	// Rows older than the window no longer count; pruning here, on a write
 	// the store makes anyway, keeps the planner's read read-only (a dry run

@@ -15,7 +15,6 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/namekey"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncdecide"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncexec"
-	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncplan"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 	"github.com/tonimelisma/onedrive-go/internal/synctree"
 )
@@ -31,7 +30,7 @@ import (
 // recorded as a removed_folder_kept issue that `status` shows. The release
 // deletes nothing on OneDrive and is not a user's delete, so the
 // delete-safety hold neither judges nor counts it. The drain before it
-// creates nothing new locally (leaveOutNewLocalItems), so an entry a release
+// creates nothing new locally (newToTree), so an entry a release
 // removed is never downloaded back by a later drain. The parent engine then
 // removes the alias root only as an empty directory
 // (shortcut_root_lifecycle.go).
@@ -48,7 +47,7 @@ const releaseBatchSize = 256
 // removed. Otherwise entries leave deepest
 // first until the local delete refuses one, which ends the release there;
 // what left before it stays gone, since the next drain creates nothing new
-// locally (leaveOutNewLocalItems). A shared folder that can no longer be
+// locally (newToTree). A shared folder that can no longer be
 // read gives up what matches the baseline, and what stays is named as not
 // uploaded.
 func (e *Engine) releaseLocalTree(ctx context.Context, report *Report) error {
@@ -444,7 +443,7 @@ func (e *Engine) releaseBaselineRows(
 	}
 	localByPath := make(map[string]*syncdomain.LocalState, len(localRows))
 	for i := range localRows {
-		localByPath[localRows[i].Path] = syncplan.LocalStateFromSnapshotRow(&localRows[i])
+		localByPath[localRows[i].Path] = releaseLocalState(&localRows[i])
 	}
 
 	run := releaseRun{
@@ -470,7 +469,7 @@ type releaseRun struct {
 	exec               *syncexec.Executor
 	localByPath        map[string]*syncdomain.LocalState
 	stopAtFirstRefusal bool
-	items              map[string]syncdecide.Item // what forget took, by OneDrive's ID, in a store by item
+	items              map[string]syncdecide.Item // what forget took, by OneDrive's ID
 	released           int
 	refused            []releaseRefusal
 	stopped            bool
@@ -572,9 +571,6 @@ func (r *releaseRun) batch(ctx context.Context, batch []syncdomain.BaselineEntry
 
 // forget takes the record of a synced entry out of the store.
 func (r *releaseRun) forget(ctx context.Context, row *syncdomain.BaselineEntry) error {
-	if !r.engine.baseline.ByItem() {
-		return r.engine.baseline.CommitMutation(ctx, releaseForgetMutation(row))
-	}
 	item, err := r.engine.baseline.TakeItem(ctx, row.ItemID)
 	if err == nil {
 		r.items[row.ItemID] = item
@@ -585,9 +581,6 @@ func (r *releaseRun) forget(ctx context.Context, row *syncdomain.BaselineEntry) 
 
 // restore puts the record of a synced entry back.
 func (r *releaseRun) restore(ctx context.Context, row *syncdomain.BaselineEntry) error {
-	if !r.engine.baseline.ByItem() {
-		return r.engine.baseline.CommitMutation(ctx, releaseRestoreMutation(row))
-	}
 	item := r.items[row.ItemID]
 	item.Sides[syncdecide.Here].Facts.ChangeTime = row.LocalCtime
 
@@ -660,50 +653,6 @@ func releaseAction(row *syncdomain.BaselineEntry, local *syncdomain.LocalState) 
 			Baseline: row,
 			Local:    local,
 		},
-	}
-}
-
-// releaseForgetMutation is the commit a local delete of row makes, made
-// before the entry is removed (releaseBaselineRows). It is exempt from the
-// delete-safety hold: the release is not the user's delete and deletes
-// nothing on OneDrive.
-func releaseForgetMutation(row *syncdomain.BaselineEntry) *syncdomain.BaselineMutation {
-	return &syncdomain.BaselineMutation{
-		Action:               syncdomain.ActionLocalDelete,
-		Success:              true,
-		Path:                 row.Path,
-		DriveID:              row.DriveID,
-		ItemID:               row.ItemID,
-		ItemType:             row.ItemType,
-		ExemptFromDeleteHold: true,
-	}
-}
-
-// releaseRestoreMutation puts a forgotten row back as it was.
-func releaseRestoreMutation(row *syncdomain.BaselineEntry) *syncdomain.BaselineMutation {
-	return &syncdomain.BaselineMutation{
-		Action:                syncdomain.ActionBaselineUpdate,
-		Success:               true,
-		Path:                  row.Path,
-		DriveID:               row.DriveID,
-		ItemID:                row.ItemID,
-		ParentID:              row.ParentID,
-		ItemType:              row.ItemType,
-		LocalHash:             row.LocalHash,
-		RemoteHash:            row.RemoteHash,
-		LocalSize:             row.LocalSize,
-		LocalSizeKnown:        row.LocalSizeKnown,
-		RemoteSize:            row.RemoteSize,
-		RemoteSizeKnown:       row.RemoteSizeKnown,
-		LocalMtime:            row.LocalMtime,
-		RemoteMtime:           row.RemoteMtime,
-		LocalCtime:            row.LocalCtime,
-		LocalDevice:           row.LocalDevice,
-		LocalInode:            row.LocalInode,
-		LocalBirthTime:        row.LocalBirthTime,
-		LocalHasIdentity:      row.LocalHasIdentity,
-		LocalIdentityObserved: true,
-		ETag:                  row.ETag,
 	}
 }
 
@@ -833,4 +782,20 @@ func (e *Engine) recordReleaseKept(
 	}
 
 	return e.forgetSharedFolderReadFailure(ctx, report)
+}
+
+// releaseLocalState is what the scan saw of an entry, as a local delete checks
+// it.
+func releaseLocalState(row *syncdomain.LocalStateRow) *syncdomain.LocalState {
+	return &syncdomain.LocalState{
+		ItemType:         row.ItemType,
+		Size:             row.Size,
+		Hash:             row.Hash,
+		Mtime:            row.Mtime,
+		LocalCtime:       row.Ctime,
+		LocalDevice:      row.LocalDevice,
+		LocalInode:       row.LocalInode,
+		LocalBirthTime:   row.LocalBirthTime,
+		LocalHasIdentity: row.LocalHasIdentity,
+	}
 }

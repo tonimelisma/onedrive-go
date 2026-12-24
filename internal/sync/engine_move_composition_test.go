@@ -51,11 +51,8 @@ func TestRunOnce_BothSidesRenamedIdenticallyConverges(t *testing.T) {
 // Validates: R-2.17.6, R-2.1.7
 //
 // Both sides renamed a folder the same way and a new folder was made here at
-// its old path. The plan re-keys the renamed folder's baseline row and makes
-// the new folder on OneDrive; the re-key is publication-only, committed
-// through the store before the create is dispatched, so the create records
-// the new folder at the path the row left and the children's rows follow
-// the renamed folder. One pass converges, and the next plan is empty.
+// its old path. The rename needs no step, the new folder is made on OneDrive,
+// and what was in the renamed folder stays in it. One pass converges, and the next plan is empty.
 func TestRunOnce_AFolderRenamedTheSameOnBothSidesWithANewFolderAtItsOldPathConverges(t *testing.T) {
 	t.Parallel()
 

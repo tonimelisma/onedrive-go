@@ -16,47 +16,12 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
 	"github.com/tonimelisma/onedrive-go/internal/driveops"
 	"github.com/tonimelisma/onedrive-go/internal/graph"
+	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncdecide"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 	"github.com/tonimelisma/onedrive-go/internal/synctest"
 	"github.com/tonimelisma/onedrive-go/internal/synctree"
 )
-
-// actionLogStore is an ExecutorStore with no observed truth, so every action
-// is fresh, whose baseline and failures a test sets.
-type actionLogStore struct {
-	baseline  *syncdomain.BaselineSnapshot
-	loadErr   error
-	commitErr error
-}
-
-func (s *actionLogStore) CommitMutation(context.Context, *syncdomain.BaselineMutation) error {
-	return s.commitErr
-}
-
-func (s *actionLogStore) GetLocalStateByPath(context.Context, string) (*syncdomain.LocalStateRow, bool, error) {
-	return nil, false, nil
-}
-
-func (s *actionLogStore) GetRemoteStateByID(context.Context, driveid.ID, string) (*syncdomain.RemoteStateRow, bool, error) {
-	return nil, false, nil
-}
-
-func (s *actionLogStore) GetRemoteStateByPath(context.Context, string, driveid.ID) (*syncdomain.RemoteStateRow, bool, error) {
-	return nil, false, nil
-}
-
-func (s *actionLogStore) Load(context.Context) (syncdomain.BaselineView, error) {
-	if s.loadErr != nil {
-		return nil, s.loadErr
-	}
-
-	return s.baseline, nil
-}
-
-func (s *actionLogStore) ReadObservationState(context.Context) (*syncdomain.ObservationState, error) {
-	return &syncdomain.ObservationState{}, nil
-}
 
 // actionLogClients are Graph fakes that answer every call an action makes.
 func actionLogClients() (*syncfixture.ExecutorMockItemClient, *syncfixture.ExecutorMockDownloader, *syncfixture.ExecutorMockUploader) {
@@ -86,7 +51,7 @@ func actionLogClients() (*syncfixture.ExecutorMockItemClient, *syncfixture.Execu
 
 // runLoggedAction runs action as a worker does and returns what it logged.
 func runLoggedAction(
-	t *testing.T, ctx context.Context, store *actionLogStore, action *syncdomain.Action, prepare func(root string),
+	t *testing.T, ctx context.Context, records *stepLog, action *syncdomain.Action, prepare func(root string),
 ) *synctest.LogCapture {
 	t.Helper()
 
@@ -102,10 +67,10 @@ func runLoggedAction(
 	if prepare != nil {
 		prepare(root)
 	}
-	if store.baseline == nil {
-		store.baseline = syncfixture.EmptyBaseline()
-	}
-	pool := NewWorkerPool(WorkerPoolInputs{Config: cfg, Store: store, Logger: logger, CompletionBuffer: 1})
+	records.recorded = map[string]*syncdecide.Result{}
+	book := NewStepBook(records)
+	book.Put(7, stepOf(action))
+	pool := NewWorkerPool(WorkerPoolInputs{Config: cfg, Logger: logger, CompletionBuffer: 1, Steps: book})
 	pool.ExecuteActionForTest(ctx, &syncdomain.TrackedAction{ID: 7, Action: *action})
 	<-pool.Completions()
 
@@ -248,17 +213,6 @@ func loggedMovesAndCreates(t *testing.T) []loggedAction {
 			ended:   map[string]string{"item_id": "created-dir"},
 			did:     "created remote folder",
 		},
-		{
-			name: "conflict copy",
-			action: syncdomain.Action{
-				Type: syncdomain.ActionConflictCopy, Path: "a.txt", ItemID: "item1", DriveID: driveID,
-				View: &syncdomain.PathView{Path: "a.txt"},
-			},
-			prepare: localFile(t, "x"),
-			started: map[string]string{"action": "conflict_copy"},
-			ended:   map[string]string{"item_id": "item1"},
-			did:     "saved conflict copy",
-		},
 	}
 }
 
@@ -270,7 +224,7 @@ func TestWorkerLogsStartAndOutcomeOfEveryActionType(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			capture := runLoggedAction(t, t.Context(), &actionLogStore{}, &tt.action, tt.prepare)
+			capture := runLoggedAction(t, t.Context(), &stepLog{}, &tt.action, tt.prepare)
 
 			started := requireOneRecord(t, capture, "action started")
 			ended := requireOneRecord(t, capture, "action finished")
@@ -308,24 +262,24 @@ func TestWorkerLogsHowAnUnfinishedActionEnded(t *testing.T) {
 	tests := []struct {
 		name    string
 		stopped bool
-		store   *actionLogStore
+		store   *stepLog
 		action  syncdomain.Action
 		outcome string
 		stage   string
 		err     string
 	}{
 		{
-			name: "baseline unreadable", store: &actionLogStore{loadErr: errStore}, action: folder,
-			outcome: "failed", stage: "load the baseline", err: errStore.Error(),
+			name: "step not written down", store: &stepLog{noteErr: errStore}, action: folder,
+			outcome: "failed", stage: "write the step down", err: errStore.Error(),
 		},
 		{
-			name: "outcome not recorded", store: &actionLogStore{commitErr: errStore}, action: folder,
-			outcome: "failed", stage: "record the finished action", err: errStore.Error(),
+			name: "outcome not recorded", store: &stepLog{recordErr: errStore}, action: folder,
+			outcome: "failed", stage: "record the finished step", err: errStore.Error(),
 		},
-		{name: "superseded by the executor", store: &actionLogStore{}, action: gone, outcome: "superseded"},
+		{name: "superseded by the executor", store: &stepLog{}, action: gone, outcome: "superseded"},
 		{
-			name: "run ended", stopped: true, store: &actionLogStore{}, action: folder,
-			outcome: "canceled", stage: "check the plan is current", err: "context canceled",
+			name: "run ended", stopped: true, store: &stepLog{}, action: folder,
+			outcome: "canceled", stage: "write the step down", err: "context canceled",
 		},
 	}
 	for _, tt := range tests {

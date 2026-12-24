@@ -27,7 +27,7 @@ func detachedContextPackages() []string {
 func syncTreePackageDirs() []string {
 	return []string{
 		".", "syncdomain", "syncshortcut", "syncstore",
-		filepath.Join("internal", "syncplan"), filepath.Join("internal", "syncdecide"), filepath.Join("internal", "syncobserve"), filepath.Join("internal", "syncexec"),
+		filepath.Join("internal", "syncdecide"), filepath.Join("internal", "syncobserve"), filepath.Join("internal", "syncexec"),
 		filepath.Join("internal", "syncsched"),
 	}
 }

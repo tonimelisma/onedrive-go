@@ -296,9 +296,8 @@ func fillOutcomeFromBaseline(o *syncdomain.ActionOutcome, baseline *syncdomain.B
 // used on its own when the local half was observed, because an observed but
 // unknown local hash must stay unknown rather than inherit the baseline's.
 // The remote modification time is filled only when the view did not observe
-// the remote side, as in a publication (fillMutationFromBaselineDefaults): an
-// observed item with no time is recorded with none, which is what the
-// planner's comparison reads from the remote row.
+// the remote side: an observed item with no time is recorded with none, as
+// OneDrive's listing has it.
 func fillRemoteOutcomeFromBaseline(o *syncdomain.ActionOutcome, baseline *syncdomain.BaselineEntry, remoteObserved bool) {
 	if baseline == nil {
 		return

@@ -6,7 +6,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/tonimelisma/onedrive-go/internal/driveid"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 )
@@ -20,12 +19,10 @@ func TestReadDriveStatusSnapshot_LocalDriftUsesPlannerContentTest(t *testing.T) 
 	t.Parallel()
 
 	store := newTestStore(t)
-	driveID := driveid.New(syncfixture.TestDriveID)
 
-	seedSynced(t, store, syncdomain.BaselineMutation{
-		Action:   syncdomain.ActionFolderCreate,
-		Path:     "Docs",
-		DriveID:  driveID,
+	seedSynced(t, store, syncedItem{
+		Path: "Docs",
+
 		ItemID:   "item-docs",
 		ItemType: syncdomain.ItemTypeFolder,
 	})
@@ -34,20 +31,19 @@ func TestReadDriveStatusSnapshot_LocalDriftUsesPlannerContentTest(t *testing.T) 
 		{path: "edited.txt", id: "item-edited"},
 		{path: "gone.txt", id: "item-gone"},
 	} {
-		seedSynced(t, store, syncdomain.BaselineMutation{
-			Action:          syncdomain.ActionDownload,
-			Path:            file.path,
-			DriveID:         driveID,
-			ItemID:          file.id,
-			ItemType:        syncdomain.ItemTypeFile,
-			LocalHash:       "abc",
-			RemoteHash:      "abc",
-			LocalSize:       3,
-			LocalSizeKnown:  true,
-			RemoteSize:      3,
-			RemoteSizeKnown: true,
-			LocalMtime:      1700000000,
-			RemoteMtime:     1700000000,
+		seedSynced(t, store, syncedItem{
+			Path: file.path,
+
+			ItemID:     file.id,
+			ItemType:   syncdomain.ItemTypeFile,
+			LocalHash:  "abc",
+			RemoteHash: "abc",
+			LocalSize:  3,
+
+			RemoteSize: 3,
+
+			LocalMtime:  1700000000,
+			RemoteMtime: 1700000000,
 		})
 	}
 

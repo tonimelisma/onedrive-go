@@ -22,7 +22,9 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
+	"github.com/tonimelisma/onedrive-go/internal/driveops"
 	"github.com/tonimelisma/onedrive-go/internal/graph"
+	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncdecide"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncexec"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncsched"
@@ -508,15 +510,25 @@ func wedgedCommitCompletion(t *testing.T) syncdomain.ActionCompletion {
 			},
 		}
 	})
-	pool := syncexec.NewWorkerPool(syncexec.WorkerPoolInputs{Config: cfg, Store: store, Logger: synctest.TestLogger(t), CompletionBuffer: 1})
-
-	pool.ExecuteActionForTest(t.Context(), &syncdomain.TrackedAction{ID: 1, Action: syncdomain.Action{
+	item := syncdecide.Item{Key: 1, Type: syncdomain.ItemTypeFolder}
+	item.Sides[syncdecide.Here] = syncdecide.Held{Presence: syncdecide.Has, Place: syncdecide.Place{Parent: syncdecide.Root, Name: "Projects"}}
+	require.NoError(t, store.SaveDecision(t.Context(), &syncdecide.Decision{Items: []*syncdecide.Item{&item}}))
+	action := syncdomain.Action{
 		Type:       syncdomain.ActionFolderCreate,
 		Path:       "Projects",
 		DriveID:    driveid.New(syncfixture.EngineTestDriveID),
 		CreateSide: syncdomain.CreateRemote,
 		View:       &syncdomain.PathView{Path: "Projects"},
-	}})
+	}
+	steps := syncexec.NewStepBook(&stepRecords{SyncStore: store, driveID: action.DriveID})
+	steps.Put(1, &syncexec.StepWork{
+		Step: syncdecide.Step{
+			Kind: syncdecide.Make, Item: item.Key, Type: item.Type, Side: syncdecide.OneDrive, To: item.Sides[syncdecide.Here].Place,
+		},
+		Action: action, RemotePath: action.Path,
+	})
+	pool := syncexec.NewWorkerPool(syncexec.WorkerPoolInputs{Config: cfg, Logger: synctest.TestLogger(t), CompletionBuffer: 1, Steps: steps})
+	pool.ExecuteActionForTest(t.Context(), &syncdomain.TrackedAction{ID: 1, Action: action})
 	conn := wedge.Load()
 	require.NotNil(t, conn, "the create ran and took the connection")
 	require.NoError(t, conn.Close())
@@ -584,14 +596,14 @@ func TestWorkerPool_ACommitThatOutlastsItsBoundIsAStoreFailure(t *testing.T) {
 	assert.False(t, rt.sched.HasScope(syncdomain.SKService()), "a store that stopped answering is no outage of OneDrive")
 }
 
-// unansweringRecordStore is a pending-create store whose record of a created
+// unansweringRecordStore keeps notes whose record of a created
 // item never answers: RecordPendingCreate waits until its context ends and
 // returns that context's error, as database/sql does. It waits only on a
 // context that ends within bound and fails at once on any other, so a record
 // that does not take the executor's store bound fails the test quickly
 // instead of waiting out OutcomeCommitTimeout.
 type unansweringRecordStore struct {
-	syncexec.PendingCreateStore
+	syncexec.Notes
 	bound time.Duration
 }
 
@@ -626,10 +638,12 @@ func TestUploadNewFile_ARecordThatOutlastsItsBoundIsAStoreFailure(t *testing.T) 
 
 		return created, nil
 	}}
-	e, _, syncRoot := newPendingCreateTestExecutorWith(t, ul, synctest.TestLogger(t), func(in *syncexec.ExecutorInputs) {
+	cfg, _, syncRoot := newWorkerTestSetupWith(t, func(in *syncexec.ExecutorInputs) {
 		in.Hooks.StoreAccessTimeout = workerTestCommitBound
-		in.PendingCreates = unansweringRecordStore{PendingCreateStore: in.PendingCreates, bound: workerTestCommitBound}
+		in.Transfers = driveops.NewTransferManager(&syncfixture.WorkerMockDownloader{}, ul, nil, synctest.TestLogger(t))
 	})
+	cfg.KeepNotesForTest(unansweringRecordStore{Notes: syncfixture.NewMemoryExecutorRecords(time.Now), bound: workerTestCommitBound})
+	e := syncexec.NewExecution(cfg, syncfixture.EmptyBaseline())
 	local := syncfixture.WriteExecTestFile(t, syncRoot, "doc.txt", "my words\n")
 
 	_, uploadErr := e.UploadNewFileForTest(t.Context(), &syncdomain.Action{Type: syncdomain.ActionUpload, Path: "doc.txt"},

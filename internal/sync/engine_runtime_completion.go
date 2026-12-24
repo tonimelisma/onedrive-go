@@ -13,7 +13,6 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncexec"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncsched"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
-	"github.com/tonimelisma/onedrive-go/internal/sync/syncstore"
 )
 
 func (flow *engineFlow) failAfterControlStateError(current *syncdomain.TrackedAction, err error) error {
@@ -70,7 +69,7 @@ func (flow *engineFlow) applyRuntimeCompletionStage(
 		return dispatched, err
 	}
 
-	return flow.reduceReadyFrontierStage(ctx, bl, dispatched)
+	return flow.reduceReadyFrontierStage(ctx, dispatched)
 }
 
 func (flow *engineFlow) applyNormalCompletionDecision(
@@ -528,103 +527,6 @@ func (flow *engineFlow) applyFatalAuthEffects(
 	flow.deps.logger.Debug("authentication required: sync stopping",
 		logFields...,
 	)
-}
-
-func (flow *engineFlow) applyPublicationMutation(ctx context.Context, ta *syncdomain.TrackedAction) error {
-	mutation, err := syncstore.PublicationMutationFromAction(&ta.Action, flow.cfg.driveID)
-	if err == nil {
-		err = flow.deps.store.CommitMutation(ctx, mutation)
-	}
-	return err
-}
-
-func partitionPublicationFrontier(ready []*syncdomain.TrackedAction) ([]*syncdomain.TrackedAction, []*syncdomain.TrackedAction) {
-	concrete := make([]*syncdomain.TrackedAction, 0, len(ready))
-	publication := make([]*syncdomain.TrackedAction, 0, len(ready))
-
-	for _, ta := range ready {
-		if ta == nil {
-			continue
-		}
-		if syncdomain.IsPublicationOnlyActionType(ta.Action.Type) {
-			publication = append(publication, ta)
-			continue
-		}
-		concrete = append(concrete, ta)
-	}
-
-	return concrete, publication
-}
-
-func (flow *engineFlow) failPublicationDrainAction(
-	ctx context.Context,
-	bl syncdomain.BaselineView,
-	current *syncdomain.TrackedAction,
-	cause error,
-) ([]*syncdomain.TrackedAction, error) {
-	completion := syncexec.CompletionFromTrackedAction(current, nil, cause)
-	// The engine runs publication-only actions itself, under the run's
-	// context, so it is the one to say whether that run had ended.
-	completion.RunEnded = syncdomain.RunEnded(ctx, cause)
-	return flow.applyRuntimeCompletionStage(ctx, &completion, bl)
-}
-
-func (flow *engineFlow) applyPublicationDrainAction(
-	ctx context.Context,
-	bl syncdomain.BaselineView,
-	current *syncdomain.TrackedAction,
-) ([]*syncdomain.TrackedAction, error) {
-	if err := flow.applyPublicationMutation(ctx, current); err != nil {
-		return flow.failPublicationDrainAction(ctx, bl, current, err)
-	}
-
-	return flow.completePublicationDrainAction(ctx, current)
-}
-
-func (flow *engineFlow) completePublicationDrainAction(
-	ctx context.Context,
-	current *syncdomain.TrackedAction,
-) ([]*syncdomain.TrackedAction, error) {
-	if current == nil {
-		return nil, nil
-	}
-
-	flow.deps.logger.Debug("action completed", append(flow.actionLogFields(current), slog.Bool("success", true))...)
-
-	return flow.applyTrackedActionSuccess(ctx, current, nil, "successful action completion")
-}
-
-// runPublicationDrainStage keeps publication-only actions on the engine/store
-// side of the runtime boundary. It durably applies publication work, routes
-// publication failures through the same runtime completion stage, and returns
-// only the remaining concrete worker frontier. If it returns an error, the
-// returned slice contains exact actions the caller still owns and should
-// complete as shutdown instead of dispatching. A stopping run never gets here
-// (reduceReadyFrontier).
-func (flow *engineFlow) runPublicationDrainStage(
-	ctx context.Context,
-	bl syncdomain.BaselineView,
-	ready []*syncdomain.TrackedAction,
-) ([]*syncdomain.TrackedAction, error) {
-	concrete, publication := partitionPublicationFrontier(ready)
-	queue := append([]*syncdomain.TrackedAction(nil), publication...)
-
-	for len(queue) > 0 {
-		current := queue[0]
-		queue = queue[1:]
-		flow.hooks.recordFrontierStep(frontierPublished, current)
-
-		released, err := flow.applyPublicationDrainAction(ctx, bl, current)
-		if err != nil {
-			return append(concrete, queue...), err
-		}
-
-		nextConcrete, nextPublication := partitionPublicationFrontier(released)
-		concrete = append(concrete, nextConcrete...)
-		queue = append(queue, nextPublication...)
-	}
-
-	return concrete, nil
 }
 
 // recordRetryWork records a failure's retry_work and returns the row the

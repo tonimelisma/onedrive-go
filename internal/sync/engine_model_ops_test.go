@@ -424,13 +424,13 @@ func (r *modelRun) caseVariantCreate(label string) []syncfixture.ModelEdit {
 // it goes with the new content. synced is that file's ID on OneDrive, "" when
 // nothing synced had the name.
 func (r *modelRun) resolveCaseVariant(label, name, synced, localContent string) []syncfixture.ModelEdit {
-	if moved := r.filePathThere(synced); byItemInTests(r.t) && moved != "" && moved != name && r.localTree()[moved] == localContent {
+	if moved := r.filePathThere(synced); moved != "" && moved != name && r.localTree()[moved] == localContent {
 		r.logf("the local case variant %s is the synced file OneDrive moved to %s", name, moved)
 		return nil
 	}
 	// Once uploaded, the copy kept apart takes another client's edits.
 	for _, version := range r.versionsSince(localContent) {
-		if keptApart := modelKeptApartCopy(r.localTree(), name, version, byItemInTests(r.t)); keptApart != "" {
+		if keptApart := modelKeptApartCopy(r.localTree(), name, version, true); keptApart != "" {
 			r.logf("the local case variant %s is kept apart at %s", name, keptApart)
 			return nil
 		}

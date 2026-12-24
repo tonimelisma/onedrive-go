@@ -2,23 +2,19 @@ package sync
 
 import (
 	"context"
-	"fmt"
 	"log/slog"
 	"time"
 
-	"github.com/tonimelisma/onedrive-go/internal/perf"
-	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncexec"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncsched"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
-	"github.com/tonimelisma/onedrive-go/internal/sync/syncstore"
 )
 
 // admitReady applies exact retry/block-scope admission to a ready action set.
 // Dependency readiness is already satisfied; admission decides whether the
 // action dispatches now or is held as exact work for later release. A
 // stopping run admits nothing (isStoppingRun): the ready set comes back as it
-// is, for the caller to complete as shutdown, with no freshness read and no
-// held row written for work that will not run.
+// is, for the caller to complete as shutdown, with no held row written for
+// work that will not run.
 func (flow *engineFlow) admitReady(
 	ctx context.Context,
 	ready []*syncdomain.TrackedAction,
@@ -27,60 +23,7 @@ func (flow *engineFlow) admitReady(
 		return ready, nil
 	}
 
-	decisions := flow.decideAdmission(flow.deps.now(), ready)
-	filtered, ownedOnError, err := flow.filterFreshAdmissionDecisions(ctx, decisions)
-	if err != nil {
-		return ownedOnError, err
-	}
-
-	return flow.applyAdmissionDecisions(ctx, filtered)
-}
-
-func (flow *engineFlow) filterFreshAdmissionDecisions(
-	ctx context.Context,
-	decisions []syncsched.Admission,
-) ([]syncsched.Admission, []*syncdomain.TrackedAction, error) {
-	filtered := make([]syncsched.Admission, 0, len(decisions))
-	for i := range decisions {
-		decision := decisions[i]
-		ta := decision.Action
-		if ta == nil {
-			continue
-		}
-		if decision.Kind != syncsched.AdmitNow || flow.steps != nil {
-			filtered = append(filtered, decision)
-			continue
-		}
-
-		freshness, err := syncexec.EvaluateActionFreshnessFromStore(ctx, executorStoreOf(flow.deps.store), &ta.Action)
-		if err != nil {
-			return filtered, append(admissionDispatchActions(filtered), ta), err
-		}
-		if freshness.Fresh {
-			filtered = append(filtered, decisions[i])
-			continue
-		}
-
-		completionErr := fmt.Errorf("%w: %s", syncdomain.ErrActionPreconditionChanged, freshness.Reason)
-		completion := syncexec.CompletionFromTrackedAction(ta, nil, completionErr)
-		flow.deps.perf.RecordSuperseded(perf.SupersededSourceEngineAdmission, 1)
-		if err := flow.applySupersededCompletion(ctx, ta, &completion, "admission stale action"); err != nil {
-			return filtered, admissionDispatchActions(filtered), err
-		}
-	}
-
-	return filtered, nil, nil
-}
-
-func admissionDispatchActions(decisions []syncsched.Admission) []*syncdomain.TrackedAction {
-	actions := make([]*syncdomain.TrackedAction, 0, len(decisions))
-	for i := range decisions {
-		if decisions[i].Kind == syncsched.AdmitNow && decisions[i].Action != nil {
-			actions = append(actions, decisions[i].Action)
-		}
-	}
-
-	return actions
+	return flow.applyAdmissionDecisions(ctx, flow.decideAdmission(flow.deps.now(), ready))
 }
 
 func (flow *engineFlow) decideAdmission(
@@ -198,15 +141,4 @@ func (flow *engineFlow) discardScopeWithoutBlockedWork(ctx context.Context, scop
 	}
 
 	return flow.discardScope(ctx, scopeKey)
-}
-
-// executorStoreOf is the executor's view of store. A missing store stays
-// missing: a nil *SyncStore would otherwise become a non-nil ExecutorStore,
-// and the freshness check skips only when it has no store at all.
-func executorStoreOf(store *syncstore.SyncStore) syncexec.ExecutorStore {
-	if store == nil {
-		return nil
-	}
-
-	return store
 }

@@ -11,7 +11,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/tonimelisma/onedrive-go/internal/driveid"
 	"github.com/tonimelisma/onedrive-go/internal/driveops"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncstoretest"
@@ -196,7 +195,7 @@ func TestLocalHashCache_StoreRoundTripAndPrune(t *testing.T) {
 
 	// a.txt gets a baseline row; the snapshot still lists a.txt and b.txt,
 	// gone.txt is no longer on disk.
-	require.NoError(t, store.CommitMutation(ctx, faultSeedOutcomeForCache("a.txt", "item-a")))
+	syncstoretest.SeedSynced(t, store, syncstoretest.SyncedFile("a.txt", "item-a", "hash-a", 1))
 	require.NoError(t, store.ReplaceLocalStateForTest(ctx, []syncdomain.LocalStateRow{
 		{Path: "a.txt", ItemType: syncdomain.ItemTypeFile, Hash: "hash-a", Size: 1, Mtime: 10},
 		{Path: "b.txt", ItemType: syncdomain.ItemTypeFile, Hash: "hash-b", Size: 2, Mtime: 20},
@@ -210,13 +209,4 @@ func TestLocalHashCache_StoreRoundTripAndPrune(t *testing.T) {
 	assert.False(t, ok, "gone.txt is not in the snapshot")
 	_, ok = pruned.Lookup("b.txt")
 	assert.True(t, ok, "b.txt is still waiting for its pass")
-}
-
-func faultSeedOutcomeForCache(path, itemID string) *syncdomain.BaselineMutation {
-	return syncdomain.MutationFromActionOutcome(&syncdomain.ActionOutcome{
-		Action: syncdomain.ActionUpload, Success: true, Path: path,
-		DriveID: driveid.New(syncfixture.EngineTestDriveID), ItemID: itemID, ParentID: "root", ItemType: syncdomain.ItemTypeFile,
-		LocalHash: "hash-" + path, RemoteHash: "hash-" + path,
-		LocalSize: 1, LocalSizeKnown: true, RemoteSize: 1, RemoteSizeKnown: true,
-	})
 }

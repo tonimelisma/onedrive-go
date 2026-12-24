@@ -1,8 +1,6 @@
 package sync
 
 import (
-	"context"
-	"net/http"
 	"os"
 	"path/filepath"
 	"testing"
@@ -12,7 +10,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
-	"github.com/tonimelisma/onedrive-go/internal/graph"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 	"github.com/tonimelisma/onedrive-go/internal/synctest"
@@ -73,7 +70,7 @@ func TestRunOnce_OneShotDryRunPlansOnePass(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, 1, report.Moves)
 	// A decision by item covers a file's place and content at once.
-	assert.Equal(t, byPlanner(t, 0, 1), report.Uploads, "the planner plans the edit only after the rename, which a dry run never makes")
+	assert.Equal(t, 1, report.Uploads, "the planner plans the edit only after the rename, which a dry run never makes")
 	assert.Empty(t, remote.moves)
 	assert.Zero(t, remote.uploads)
 	_, err = os.Stat(filepath.Join(h.syncRoot, "doc", "plan.txt"))
@@ -152,107 +149,6 @@ func TestRunWatch_FinishesTheRemoteEditBehindARekey(t *testing.T) {
 	assert.Zero(t, remote.uploads)
 }
 
-// Validates: R-2.17.6, R-2.2.1
-//
-// An edit made on OneDrive reaches this computer however the file's own path
-// was recorded. The folder o/p was renamed here to o/q, and OneDrive refused
-// that rename once. OneDrive renamed o and the file inside, which was applied
-// here first, so the file's row already stands at its final path when OneDrive
-// edits it. The next plan re-keys that row onto the path it has. Taken for an
-// ordinary update, it would record OneDrive's edit as synced beside the old
-// content here: the edit would never be downloaded, and the next edit here
-// would replace it.
-func TestRunOnce_ARekeyOntoItsOwnPathRecordsNoUnseenEdit(t *testing.T) {
-	t.Parallel()
-
-	remote := newMoveScenarioRemote(driveid.New(syncfixture.EngineTestDriveID))
-	remote.addFolder("item-o", "root", "o")
-	remote.addFolder("item-p", "item-o", "p")
-	remote.addFile(t, "item-f", "item-p", "f.txt", "synced\n")
-	clock := syncfixture.NewManualClock(time.Date(2026, 11, 17, 12, 0, 0, 0, time.UTC))
-	eng, syncRoot := newTestEngineInDirWith(t, t.Context(), remote.client(t), t.TempDir(), func(inputs *engineInputs) {
-		inputs.hooks.clock = clock
-	})
-	h := &syncHarness{eng: eng, remote: remote, syncRoot: syncRoot}
-	runScenarioPass(t, h.eng)
-
-	h.beginRound(t)
-	local := scenarioLocalPath(h.syncRoot)
-	require.NoError(t, os.Rename(local("o/p"), local("o/q")))
-	remote.moveAt(t, "o/p/f.txt", "o/p/g.txt")
-	remote.moveAt(t, "o", "n")
-	remote.refuseMove = func(itemID, _ string) error {
-		if itemID != "item-p" {
-			return nil
-		}
-		return &graph.GraphError{StatusCode: http.StatusBadGateway, Err: graph.ErrServerError}
-	}
-	report, err := h.eng.RunOnce(t.Context(), syncdomain.SyncBidirectional, RunOptions{})
-	require.NoError(t, err)
-	require.Positive(t, report.Failed, "OneDrive refuses the folder's rename")
-	requireScenarioLocalFile(t, h.syncRoot, "n/q/g.txt", "synced\n")
-
-	remote.refuseMove = nil
-	clock.Advance(time.Hour)
-	remote.setContent(t, "item-f", "edited online\n")
-	h.beginRound(t)
-	syncHarnessUntilQuiet(t, h)
-
-	want := map[string]string{
-		"n": syncfixture.ModelFolderSentinel, "n/q": syncfixture.ModelFolderSentinel, "n/q/g.txt": "edited online\n",
-	}
-	assert.Equal(t, want, remote.tree(), "OneDrive")
-	assert.Equal(t, want, harnessLocalTree(t, h.syncRoot), "this computer")
-	assert.Zero(t, remote.uploads)
-	assertSyncInvariants(t, h)
-}
-
-// plannedFollowUp plans current truth without executing it and returns what
-// the plan leaves for the next pass.
-func plannedFollowUp(t *testing.T, eng *testEngine) syncdomain.PlanFollowUp {
-	t.Helper()
-
-	runner := newOneShotRunner(eng.Engine)
-	bl, err := eng.baseline.Load(t.Context())
-	require.NoError(t, err)
-	runtime, err := runner.runDryRunCurrentPlan(t.Context(), bl, syncdomain.SyncBidirectional, RunOptions{DryRun: true})
-	require.NoError(t, err)
-
-	return runtime.Plan.FollowUp
-}
-
-// Validates: R-2.1.7
-//
-// The planner says which plans leave work for the next pass: a converged
-// tree leaves none, a rename online over a local edit leaves the edit (the
-// move is counted), and a swap online parks one item for the next pass.
-func TestPlanFollowUp_CountsWorkLeftForTheNextPass(t *testing.T) {
-	t.Parallel()
-
-	remote := newMoveScenarioRemote(driveid.New(syncfixture.EngineTestDriveID))
-	remote.addFolder("item-doc", "root", "doc")
-	remote.addFile(t, "item-plan", "item-doc", "plan.txt", "plan v1\n")
-	remote.addFile(t, "item-a", "root", "a.txt", "A\n")
-	remote.addFile(t, "item-b", "root", "b.txt", "B\n")
-	h := newSyncHarness(t, remote)
-	runScenarioPass(t, h.eng)
-
-	assert.Equal(t, syncdomain.PlanFollowUp{}, plannedFollowUp(t, h.eng), "a converged tree leaves nothing")
-	assert.False(t, syncdomain.PlanFollowUp{}.Pending())
-
-	remote.moveAt(t, "doc", "docs-renamed")
-	syncfixture.WriteLocalFile(t, h.syncRoot, "doc/plan.txt", "plan v2 locally\n")
-	assert.Equal(t, syncdomain.PlanFollowUp{Renames: 1}, plannedFollowUp(t, h.eng), "the folder move leaves the edit")
-
-	remote.moveAt(t, "a.txt", "swap.txt")
-	remote.moveAt(t, "b.txt", "a.txt")
-	remote.moveAt(t, "swap.txt", "b.txt")
-	f := plannedFollowUp(t, h.eng)
-	assert.Equal(t, 1, f.Deferred, "the parked item finishes next pass")
-	assert.Equal(t, 3, f.Renames, "the folder move, the park and the move into the freed name")
-	assert.True(t, f.Pending())
-}
-
 // Validates: R-2.1.7
 //
 // A one-shot run's report adds up the work of every pass, and reports what
@@ -289,45 +185,4 @@ func TestReport_WithPassAddsWorkAndKeepsTheLastHeldState(t *testing.T) {
 	assert.Zero(t, run.HeldRemoteDeletes)
 	assert.Equal(t, 1, run.HeldLocalDeletes)
 	assert.Equal(t, 4, first.Succeeded, "the first pass's own report is not changed")
-}
-
-// Validates: R-2.1.7
-//
-// Another pass runs only for planned follow-up work that a pass can finish:
-// not without progress, not after a failure (it waits in retry backoff), not
-// once the run is canceled, and not past the pass bound.
-//
-//stress:repeat
-func TestOneShotFollowUp_StopsWithoutProgressOnFailureAndAtTheBound(t *testing.T) {
-	t.Parallel()
-
-	// The zero hooks keep the full pass bound.
-	runner := &oneShotRunner{engineFlow: &engineFlow{observation: observation{deps: runtimeDeps{logger: syncfixture.TestLogger(t)}}}}
-	leaves := syncdomain.PlanFollowUp{Renames: 1}
-	ok := &Report{Succeeded: 1}
-	tests := []struct {
-		name     string
-		canceled bool
-		pass     int
-		result   oneShotPass
-		want     bool
-	}{
-		{name: "planned follow-up", pass: 1, result: oneShotPass{report: ok, followUp: leaves}, want: true},
-		{name: "nothing left", pass: 1, result: oneShotPass{report: ok}},
-		{name: "no progress", pass: 1, result: oneShotPass{report: &Report{}, followUp: leaves}},
-		{name: "a failure", pass: 1, result: oneShotPass{report: &Report{Succeeded: 3, Failed: 1}, followUp: leaves}},
-		{name: "canceled", canceled: true, pass: 1, result: oneShotPass{report: ok, followUp: leaves}},
-		{name: "last allowed pass", pass: oneShotMaxPasses - 1, result: oneShotPass{report: ok, followUp: leaves}, want: true},
-		{name: "pass bound", pass: oneShotMaxPasses, result: oneShotPass{report: ok, followUp: leaves}},
-	}
-	for _, tt := range tests {
-		ctx, cancel := context.WithCancel(t.Context())
-		if tt.canceled {
-			cancel()
-		}
-		reason, again := runner.oneShotFollowUp(ctx, tt.pass, tt.result)
-		assert.Equal(t, tt.want, again, tt.name)
-		assert.Equal(t, tt.want, reason != "", tt.name)
-		cancel()
-	}
 }

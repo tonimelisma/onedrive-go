@@ -7,7 +7,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/tonimelisma/onedrive-go/internal/driveid"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 )
@@ -20,18 +19,13 @@ func TestSyncedFileCount_ReadsTheBaselineAlone(t *testing.T) {
 	t.Parallel()
 
 	store := newTestStore(t)
-	file := func(path string) syncdomain.BaselineMutation {
-		return syncdomain.BaselineMutation{
-			Action: syncdomain.ActionDownload, Path: path, ItemID: "id-" + path, ItemType: syncdomain.ItemTypeFile,
-			DriveID: driveid.New(syncfixture.TestDriveID),
+	file := func(path string) syncedItem {
+		return syncedItem{
+			Path: path, ItemID: "id-" + path, ItemType: syncdomain.ItemTypeFile,
 		}
 	}
 	seedSynced(t, store, syncedFolder("d", "id-d"), file("d/a.txt"), file("b.txt"))
-	damage := `DROP TABLE remote_state`
-	if store.ByItem() {
-		damage = `DROP TABLE remote_tree`
-	}
-	_, err := store.db.ExecContext(t.Context(), damage)
+	_, err := store.db.ExecContext(t.Context(), `DROP TABLE remote_tree`)
 	require.NoError(t, err)
 
 	count, err := SyncedFileCount(t.Context(), syncStorePathForStoreScopeTest(t, store), syncfixture.TestLogger(t))

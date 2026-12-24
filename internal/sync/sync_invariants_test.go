@@ -35,8 +35,8 @@ import (
 //     row survives at a :park: path, every baseline row agrees with
 //     remote_state (same item at the same path) and with local_state, and
 //     the store's baseline cache equals the baseline table, field for field;
-//   - nothing left waiting: retry_work, held_deletes and pending_creates are
-//     empty;
+//   - nothing left waiting: retry_work and held_deletes are empty, no step
+//     is begun and no item has a temporary name;
 //   - no stray artifacts: no partial download or other .onedrive-go. file in
 //     the tree, no upload session left behind, and no empty file on either
 //     side without an allowance: scenario content is never empty, so an empty
@@ -231,24 +231,23 @@ func assertStoreIntegrity(t *testing.T, eng *testEngine) bool {
 			(SELECT COUNT(*) FROM local_state WHERE substr(path, 1, 6) = ':park:')`},
 		{"retry_work rows after convergence", `SELECT COUNT(*) FROM retry_work`},
 		{"held deletes after convergence", `SELECT COUNT(*) FROM held_deletes`},
-		{"pending creates after convergence", `SELECT COUNT(*) FROM pending_creates`},
 		{"baseline rows whose item is elsewhere, of another type or absent in remote_state", `SELECT COUNT(*) FROM baseline b
 			WHERE NOT EXISTS (SELECT 1 FROM remote_state r
 				WHERE r.item_id = b.item_id AND r.path = b.path AND r.item_type = b.item_type)`},
 		{"baseline rows absent from local_state or of another type there", `SELECT COUNT(*) FROM baseline b
 			WHERE NOT EXISTS (SELECT 1 FROM local_state l WHERE l.path = b.path AND l.item_type = b.item_type)`},
-	}
-	if eng.baseline.ByItem() {
-		queries = append(queries, struct{ what, sql string }{
+		{
 			"steps begun or temporary names after convergence",
 			`SELECT COUNT(*) FROM items WHERE l_begun IS NOT NULL OR r_begun IS NOT NULL OR l_aside <> '' OR r_aside <> ''`,
-		}, struct{ what, sql string }{
+		},
+		{
 			"items that the two sides do not agree on after convergence",
 			`SELECT COUNT(*) FROM items WHERE l_presence = 1 AND r_presence = 1 AND NOT (agreed = 1
 				AND l_name = agreed_name AND r_name = agreed_name AND l_parent = agreed_parent AND r_parent = agreed_parent
 				AND l_version = agreed_version AND r_version = agreed_version)`,
-		})
+		},
 	}
+
 	for _, query := range queries {
 		var count int
 		require.NoError(t, db.QueryRowContext(ctx, query.sql).Scan(&count), query.what)
@@ -395,7 +394,8 @@ func syncStateDump(t *testing.T, eng *testEngine) string {
 		{"baseline", `SELECT path, item_id, item_type, COALESCE(local_hash, '') || ' / ' || COALESCE(remote_hash, ''), local_inode FROM baseline ORDER BY path`},
 		{"remote_state", `SELECT path, item_id, item_type, COALESCE(hash, ''), 0 FROM remote_state ORDER BY path`},
 		{"local_state", `SELECT path, '', item_type, COALESCE(hash, ''), local_inode FROM local_state ORDER BY path`},
-		{"pending_creates", `SELECT path, item_id, parent_id FROM pending_creates ORDER BY path`},
+		{"steps begun", `SELECT l_name || ' / ' || r_name, r_id, item_type, COALESCE(l_begun, '') || ' / ' || COALESCE(r_begun, ''), 0
+			FROM items WHERE l_begun IS NOT NULL OR r_begun IS NOT NULL ORDER BY key`},
 	} {
 		out.WriteString("\n  " + q.name + ":")
 		out.WriteString(syncStateRows(t, eng, q.sql))

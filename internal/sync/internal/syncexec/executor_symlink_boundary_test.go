@@ -136,26 +136,6 @@ func TestExecutor_LocalMove_SymlinkedAncestorDestinationIsBlocked(t *testing.T) 
 }
 
 // Validates: R-2.4.6
-func TestExecutor_ConflictCopy_SymlinkedAncestorIsBlocked(t *testing.T) {
-	t.Parallel()
-
-	f := newSymlinkBoundaryFixture(t)
-	f.writeTarget(t, "doc.txt")
-
-	action := &syncdomain.Action{
-		Type:   syncdomain.ActionConflictCopy,
-		Path:   "alias/doc.txt",
-		ItemID: "item1",
-		View:   &syncdomain.PathView{},
-	}
-
-	o := f.exec.ExecuteConflictCopy(t.Context(), action)
-	syncfixture.RequireOutcomeFailure(t, &o)
-	assert.Contains(t, o.Error.Error(), "won't conflict-copy alias/doc.txt: alias is a symbolic link")
-	f.requireTargetIntact(t, "doc.txt")
-}
-
-// Validates: R-2.4.6
 func TestExecutor_CreateLocalFolder_SymlinkedAncestorIsBlocked(t *testing.T) {
 	t.Parallel()
 

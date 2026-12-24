@@ -18,8 +18,8 @@ import (
 
 // Load returns the store's baseline cache, reading the baseline table on the
 // first call. Every later call returns the same cache: the store keeps it
-// current itself (CommitMutation patches it after each transaction), which
-// is safe because SyncStore exclusively owns the database (sole-writer
+// current itself (forgetCachedBaseline after each transaction), which is
+// safe because SyncStore exclusively owns the database (sole-writer
 // pattern with SetMaxOpenConns(1)). Callers get the read-only view; only the
 // store writes the cache.
 func (s *SyncStore) Load(ctx context.Context) (syncdomain.BaselineView, error) {
@@ -51,18 +51,10 @@ func (s *SyncStore) Load(ctx context.Context) (syncdomain.BaselineView, error) {
 	return s.baseline, nil
 }
 
-// loadBaselineWithRunner returns the baseline rows runner sees as an
-// immutable snapshot. Inside a read transaction it is the baseline of that
-// transaction's snapshot, which is what planning must use alongside SQL
-// comparison rows from the same snapshot.
-func loadBaselineWithRunner(ctx context.Context, runner sqlTxRunner, contentDriveID driveid.ID) (*syncdomain.BaselineSnapshot, error) {
-	entries, err := loadBaselineEntries(ctx, runner, contentDriveID)
-	if err != nil {
-		return nil, err
-	}
-
-	return syncdomain.NewBaselineSnapshot(entries), nil
-}
+const sqlLoadBaseline = `SELECT item_id, path, parent_id, item_type,
+		local_hash, remote_hash, local_size, remote_size, local_mtime, remote_mtime,
+		local_ctime, local_device, local_inode, local_birth_time, local_has_identity, etag
+		FROM baseline`
 
 // loadBaselineEntries reads every baseline row runner sees.
 func loadBaselineEntries(ctx context.Context, runner sqlTxRunner, contentDriveID driveid.ID) ([]*syncdomain.BaselineEntry, error) {

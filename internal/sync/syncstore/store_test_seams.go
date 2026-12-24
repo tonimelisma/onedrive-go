@@ -56,8 +56,6 @@ type Hooks struct {
 	// RemoveStateDBFiles. A test fails it to prove a rebuild that cannot
 	// delete keeps the older store.
 	RemoveStoreFiles func(dbPath string) error
-	// Items opens the store by item (store_items.go).
-	Items bool
 }
 
 // removeStoreFiles deletes the store family at dbPath for a rebuild.
@@ -90,17 +88,6 @@ func (h Hooks) synchronousPragma() string {
 	return "synchronous(FULL)"
 }
 
-// ReloadBaselineCacheForTest reloads the cached baseline from the database.
-func (s *SyncStore) ReloadBaselineCacheForTest(ctx context.Context) error {
-	patch, err := s.reloadPatchTx(ctx, s.db)
-	if err != nil {
-		return err
-	}
-	s.applyBaselineCachePatch(patch)
-
-	return nil
-}
-
 // UpdateObservationStateForTest applies update to the stored observation
 // state in one transaction.
 func (s *SyncStore) UpdateObservationStateForTest(ctx context.Context, update func(*syncdomain.ObservationState)) error {
@@ -124,26 +111,9 @@ func OpenSyncStoreForTest(
 	return openSyncStoreWithHooks(ctx, dbPath, logger, ensureSchema, now, hooks)
 }
 
-// UpsertBaselineRowTxForTest writes one baseline row in tx.
-func UpsertBaselineRowTxForTest(ctx context.Context, tx sqlTxRunner, entry *syncdomain.BaselineEntry) error {
-	return upsertBaselineRowTx(ctx, tx, entry)
-}
-
 // CanonicalSchemaSQLForTest is the schema a new store is created with.
 func CanonicalSchemaSQLForTest() string {
 	return canonicalSchemaSQL
-}
-
-// SQLCreatePlannerVisibleLocalStateForTest creates the planner's view of
-// local_state.
-func SQLCreatePlannerVisibleLocalStateForTest() string {
-	return sqlCreatePlannerVisibleLocalState
-}
-
-// SQLCreatePlannerVisibleRemoteStateForTest creates the planner's view of
-// remote_state.
-func SQLCreatePlannerVisibleRemoteStateForTest() string {
-	return sqlCreatePlannerVisibleRemoteState
 }
 
 // ReplaceLocalStateForTest commits rows as a full local snapshot that found
@@ -226,29 +196,22 @@ func (s *SyncStore) CheckCacheConsistencyForTest(ctx context.Context) error {
 	return fmt.Errorf("%w: %d paths, first %s", errBaselineCacheDiverged, len(diverged), strings.Join(shown, ", "))
 }
 
-// SeedItemForTest makes both sides hold what outcome says they agreed on, in a
-// store by item; the folders above it must be seeded before.
-func (s *SyncStore) SeedItemForTest(ctx context.Context, outcome *syncdomain.BaselineMutation) error {
-	key, place, err := s.seedPlace(ctx, outcome.Path)
+// SeedItemForTest makes both sides hold an item at path as they last agreed,
+// with the facts each tells of it; the folders above it must be seeded before.
+func (s *SyncStore) SeedItemForTest(
+	ctx context.Context, path string, itemType syncdomain.ItemType, here, onOneDrive *syncdecide.Facts,
+) error {
+	key, place, err := s.seedPlace(ctx, path)
 	if err != nil {
 		return err
 	}
-	item := syncdecide.Item{Key: key, Type: outcome.ItemType}
-	if item.Type == syncdomain.ItemTypeFile {
-		item.Sides[syncdecide.Here].Version, item.Sides[syncdecide.OneDrive].Version = 1, 1
+	var version syncdecide.Version
+	if itemType == syncdomain.ItemTypeFile {
+		version = 1
 	}
-	item.Agreed = &syncdecide.Agreement{Place: place, Version: item.Sides[syncdecide.Here].Version}
-	here, there := &item.Sides[syncdecide.Here], &item.Sides[syncdecide.OneDrive]
-	here.Presence, here.Place = syncdecide.Has, place
-	here.Facts = syncdecide.Facts{
-		Hash: outcome.LocalHash, Size: outcome.LocalSize, SizeUnknown: !outcome.LocalSizeKnown, ModTime: outcome.LocalMtime,
-		ChangeTime: outcome.LocalCtime, HasIdentity: outcome.LocalHasIdentity,
-		Identity: synctree.FileIdentity{Device: outcome.LocalDevice, Inode: outcome.LocalInode, BirthTime: outcome.LocalBirthTime},
-	}
-	there.Presence, there.Place = syncdecide.Has, place
-	there.Facts = syncdecide.Facts{
-		ID: outcome.ItemID, ETag: outcome.ETag, Hash: outcome.RemoteHash, Size: outcome.RemoteSize,
-		SizeUnknown: !outcome.RemoteSizeKnown, ModTime: outcome.RemoteMtime,
+	item := syncdecide.Item{Key: key, Type: itemType, Agreed: &syncdecide.Agreement{Place: place, Version: version}}
+	for side, facts := range map[syncdecide.Side]*syncdecide.Facts{syncdecide.Here: here, syncdecide.OneDrive: onOneDrive} {
+		item.Sides[side] = syncdecide.Held{Presence: syncdecide.Has, Place: place, Version: version, Facts: *facts}
 	}
 	defer s.forgetCachedBaseline()
 	if err := saveItemTx(ctx, s.db, &item); err != nil {
@@ -260,6 +223,12 @@ func (s *SyncStore) SeedItemForTest(ctx context.Context, outcome *syncdomain.Bas
 	}
 
 	return nil
+}
+
+// SeedFileForTest is SeedItemForTest of an empty file at the drive's top, for
+// the packages that cannot name the facts.
+func (s *SyncStore) SeedFileForTest(ctx context.Context, name, itemID string) error {
+	return s.SeedItemForTest(ctx, name, syncdomain.ItemTypeFile, &syncdecide.Facts{}, &syncdecide.Facts{ID: itemID})
 }
 
 // seedPlace is a free key and the place of path among the seeded items.
@@ -288,12 +257,8 @@ func (s *SyncStore) ChangeLocalFactsForTest(
 	if err != nil {
 		return 0, err
 	}
-	update := `UPDATE baseline SET local_hash = ?, local_size = ?, local_mtime = ?, local_ctime = ?, local_device = ?,
-		local_inode = ?, local_birth_time = ?, local_has_identity = ? WHERE item_id = ?`
-	if s.ByItem() {
-		update = `UPDATE items SET l_hash = ?, l_size = ?, l_mtime = ?, l_ctime = ?, l_device = ?,
-			l_inode = ?, l_birth = ?, l_has_identity = ? WHERE r_id = ? AND agreed = 1`
-	}
+	const update = `UPDATE items SET l_hash = ?, l_size = ?, l_mtime = ?, l_ctime = ?, l_device = ?,
+		l_inode = ?, l_birth = ?, l_has_identity = ? WHERE r_id = ? AND agreed = 1`
 	var entries []syncdomain.BaselineEntry
 	bl.ForEachPath(func(_ string, e syncdomain.BaselineEntry) { entries = append(entries, e) })
 	for i := range entries {
@@ -311,17 +276,13 @@ func (s *SyncStore) ChangeLocalFactsForTest(
 		}
 		changed++
 	}
-	if s.ByItem() {
-		s.forgetCachedBaseline()
+	s.forgetCachedBaseline()
 
-		return changed, nil
-	}
-
-	return changed, s.ReloadBaselineCacheForTest(ctx)
+	return changed, nil
 }
 
 // SeedCreateForTest leaves the note of a create on OneDrive of a file that was
-// here, for a store by item.
+// here.
 func (s *SyncStore) SeedCreateForTest(ctx context.Context, pending *syncdomain.PendingCreate) error {
 	key, place, err := s.seedPlace(ctx, pending.Path)
 	if err != nil {
@@ -339,8 +300,7 @@ func (s *SyncStore) SeedCreateForTest(ctx context.Context, pending *syncdomain.P
 }
 
 // CreateNotedForTest is the ID OneDrive gave a file or folder named name that
-// a step noted it was making there, with the time of the note, for a store by
-// item.
+// a step noted it was making there, with the time of the note.
 func (s *SyncStore) CreateNotedForTest(ctx context.Context, name string) (itemID string, at int64, noted bool, err error) {
 	err = s.db.QueryRowContext(ctx, `SELECT COALESCE(r_begun ->> '$.Facts.ID', ''), r_begun ->> '$.At' FROM items
 		WHERE r_begun IS NOT NULL AND r_begun ->> '$.To.Name' = ? AND r_presence = 0`, name).Scan(&itemID, &at)

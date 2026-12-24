@@ -29,14 +29,13 @@ func indexBaselineEntries(entries []*syncdomain.BaselineEntry) baselineIndexes {
 	return idx
 }
 
-// baselineCache is the store's in-memory copy of the baseline table, and the
-// syncdomain.BaselineView every run holds. Only the store writes it, through
-// the unexported put, delete and swap, right after the transaction whose
-// rows they mirror commits. Holders keep the same *baselineCache for a whole
+// baselineCache is the store's in-memory copy of the baseline view, and the
+// syncdomain.BaselineView every run holds. Only the store writes it, by a
+// Load after a commit (forgetCachedBaseline). Holders keep the same *baselineCache for a whole
 // run (watch keeps its startup one), which is why a reload swaps the indexes
 // in place instead of replacing the object.
 type baselineCache struct {
-	mu  stdsync.RWMutex // guards idx: lookups read-lock it, put, delete and swap write-lock it
+	mu  stdsync.RWMutex // guards idx: lookups read-lock it, swap write-locks it
 	idx baselineIndexes
 }
 
@@ -87,42 +86,6 @@ func (b *baselineCache) ForEachPath(fn func(path string, entry syncdomain.Baseli
 	for path, entry := range b.idx.byPath {
 		fn(path, *entry)
 	}
-}
-
-// put records a copy of entry in all three indexes, the way the
-// item_id-keyed row does: a path taken over by a new item ID drops the old
-// ID, and an item at a new path leaves its old one.
-func (b *baselineCache) put(entry *syncdomain.BaselineEntry) {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-
-	copied := *entry
-	owned := &copied
-	if old, ok := b.idx.byPath[owned.Path]; ok && old.ItemID != owned.ItemID {
-		delete(b.idx.byID, old.ItemID)
-	}
-	if old, ok := b.idx.byID[owned.ItemID]; ok && old.Path != owned.Path {
-		b.deleteLocked(old.Path)
-	}
-
-	b.idx.byPath[owned.Path] = owned
-	b.idx.byID[owned.ItemID] = owned
-}
-
-// delete removes the entry at path from both indexes.
-func (b *baselineCache) delete(path string) {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-
-	b.deleteLocked(path)
-}
-
-// deleteLocked is delete for a caller holding mu.
-func (b *baselineCache) deleteLocked(path string) {
-	if entry, ok := b.idx.byPath[path]; ok {
-		delete(b.idx.byID, entry.ItemID)
-	}
-	delete(b.idx.byPath, path)
 }
 
 // swap replaces every entry with idx, so every holder of b sees them.

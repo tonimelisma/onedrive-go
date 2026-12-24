@@ -77,24 +77,23 @@ func seedScratchPlanningSource(t *testing.T, store *SyncStore, driveID driveid.I
 
 // seedScratchPlanningBaseline seeds the synced items the scratch store must
 // copy.
-func seedScratchPlanningBaseline(t *testing.T, store *SyncStore, driveID driveid.ID) {
+func seedScratchPlanningBaseline(t *testing.T, store *SyncStore) {
 	t.Helper()
 
-	seedSynced(t, store, syncdomain.BaselineMutation{
-		Action:          syncdomain.ActionDownload,
-		Path:            "baseline.txt",
-		DriveID:         driveID,
-		ItemID:          "baseline-1",
-		ItemType:        syncdomain.ItemTypeFile,
-		LocalHash:       "local-hash",
-		RemoteHash:      "remote-hash",
-		LocalSize:       33,
-		LocalSizeKnown:  true,
-		RemoteSize:      44,
-		RemoteSizeKnown: true,
-		LocalMtime:      303,
-		RemoteMtime:     404,
-		ETag:            "etag-baseline",
+	seedSynced(t, store, syncedItem{
+		Path: "baseline.txt",
+
+		ItemID:     "baseline-1",
+		ItemType:   syncdomain.ItemTypeFile,
+		LocalHash:  "local-hash",
+		RemoteHash: "remote-hash",
+		LocalSize:  33,
+
+		RemoteSize: 44,
+
+		LocalMtime:  303,
+		RemoteMtime: 404,
+		ETag:        "etag-baseline",
 	}, syncedFolder("folder", "folder"))
 }
 
@@ -107,7 +106,7 @@ func TestCreateScratchPlanningStore_SeedsCommittedStateAndCleansUp(t *testing.T)
 	driveID := driveid.New(syncfixture.TestDriveID)
 
 	seedScratchPlanningSource(t, store, driveID)
-	seedScratchPlanningBaseline(t, store, driveID)
+	seedScratchPlanningBaseline(t, store)
 
 	scratch, cleanup, err := store.CreateScratchPlanningStore(ctx)
 	require.NoError(t, err)
@@ -168,18 +167,14 @@ func TestCreateScratchPlanningStore_CopiesTheDatabaseNotAStaleCache(t *testing.T
 	require.NoError(t, err)
 
 	// One row reaches the database behind the cache, one the cache alone.
-	if store.ByItem() {
-		_, err = store.db.ExecContext(ctx, `INSERT INTO items (item_type, agreed, agreed_name, l_presence, r_presence, r_id)
+
+	_, err = store.db.ExecContext(ctx, `INSERT INTO items (item_type, agreed, agreed_name, l_presence, r_presence, r_id)
 			VALUES ('file', 1, 'committed.txt', 1, 1, 'item-committed')`)
-	} else {
-		err = upsertBaselineRowTx(ctx, store.db, &syncdomain.BaselineEntry{
-			Path: "committed.txt", DriveID: driveID, ItemID: "item-committed", ParentID: "root", ItemType: syncdomain.ItemTypeFile,
-		})
-	}
+
 	require.NoError(t, err)
-	store.cachedBaseline().put(&syncdomain.BaselineEntry{
+	store.cachedBaseline().swap(indexBaselineEntries([]*syncdomain.BaselineEntry{{
 		Path: "cache-only.txt", DriveID: driveID, ItemID: "item-cache-only", ParentID: "root", ItemType: syncdomain.ItemTypeFile,
-	})
+	}}))
 
 	scratch, cleanup, err := store.CreateScratchPlanningStore(ctx)
 	require.NoError(t, err)
@@ -207,11 +202,8 @@ func TestCreateScratchPlanningStore_PlansFromWhatTheLiveRunPlansFrom(t *testing.
 	require.NoError(t, store.CommitObservation(ctx, []syncdomain.ObservedItem{{
 		DriveID: driveID, ItemID: "remote-1", Path: "unsized.txt", ItemType: syncdomain.ItemTypeFile, Hash: "h", SizeUnknown: true,
 	}}, "", driveID))
-	if store.ByItem() {
-		seedBegunMoveHere(t, store)
-	} else {
-		require.NoError(t, store.RecordLocalMoveIntent(ctx, "old-name.txt", "new-name.txt"))
-	}
+
+	seedBegunMoveHere(t, store)
 
 	scratch, cleanup, err := store.CreateScratchPlanningStore(ctx)
 	require.NoError(t, err)
@@ -224,23 +216,8 @@ func TestCreateScratchPlanningStore_PlansFromWhatTheLiveRunPlansFrom(t *testing.
 			{Path: "unsized.txt", ItemType: syncdomain.ItemTypeFile, Hash: "other", Size: 0},
 		}))
 	}
-	if store.ByItem() {
-		requireScratchLooksAsTheStoreDoes(t, store, scratch)
 
-		return
-	}
-	live, err := store.ReadPlanningSnapshot(ctx, driveID, syncdomain.ContentFilterConfig{})
-	require.NoError(t, err)
-	dry, err := scratch.ReadPlanningSnapshot(ctx, driveID, syncdomain.ContentFilterConfig{})
-	require.NoError(t, err)
-
-	assert.Equal(t, live.Local, dry.Local)
-	assert.Equal(t, live.Remote, dry.Remote)
-	assert.Equal(t, live.Comparisons, dry.Comparisons)
-	require.Len(t, live.Comparisons, 1, "the old name is not planned")
-	assert.False(t, live.Comparisons[0].CurrentEqual, "an unknown size does not make an empty file equal")
-	require.Len(t, live.Remote, 1)
-	assert.False(t, live.Remote[0].SizeKnown)
+	requireScratchLooksAsTheStoreDoes(t, store, scratch)
 }
 
 // seedBegunMoveHere is a synced file whose move here from old-name.txt to

@@ -81,13 +81,12 @@ func TestEnumStrings_AreTheStoredAndLoggedNames(t *testing.T) {
 // Validates: R-6.2.16
 //
 // Every decision on the action type names every member, which the
-// exhaustive linter holds. A value outside the enum cannot reach one: the
-// plan refuses it before any rule runs (validatePlannedActions) and the store
-// refuses it on read and write. Should a programming error make one anyway,
+// exhaustive linter holds. A value outside the enum cannot reach one: a step
+// makes only listed types and the store refuses others on read and write.
+// Should a programming error make one anyway,
 // each decision panics with OutsideTheEnum instead of answering with a
-// verdict no case states, as most used to: not blocked, no size. The planner's, the executor's and the engine's decisions have
-// tests of their own (TestPlannerActionTypeDecisions_PanicOnATypeOutsideTheEnum,
-// TestExecutorActionTypeDecisions_PanicOnATypeOutsideTheEnum,
+// verdict no case states, as most used to: not blocked, no size. The executor's and the engine's decisions have
+// tests of their own (TestExecutorActionTypeDecisions_PanicOnATypeOutsideTheEnum,
 // TestEngineActionTypeDecisions_PanicOnATypeOutsideTheEnum).
 func TestActionTypeDecisions_PanicOnATypeOutsideTheEnum(t *testing.T) {
 	t.Parallel()
@@ -105,9 +104,6 @@ func TestActionTypeDecisions_PanicOnATypeOutsideTheEnum(t *testing.T) {
 
 	decisions := map[string]func(){
 		"DeletedItemType":              func() { DeletedItemType(outside()) },
-		"DeferredCounts.AddAction":     func() { (&DeferredCounts{}).AddAction(outside()) },
-		"IsPublicationOnlyActionType":  func() { IsPublicationOnlyActionType(unlisted) },
-		"DeleteSafetySideOf":           func() { DeleteSafetySideOf(unlisted) },
 		"localWriteScopeBlocksAction":  func() { localWriteScopeBlocksAction(unlisted) },
 		"RemoteWriteScopeBlocksAction": func() { RemoteWriteScopeBlocksAction(unlisted) },
 	}

@@ -75,7 +75,7 @@ type SyncStore struct {
 	db         *sql.DB
 	baseline   *baselineCache
 	baselineMu stdsync.Mutex // guards baseline and baselineStale (Load is called from multiple workers)
-	// baselineStale says that the store by item changed since baseline was read.
+	// baselineStale says that the store changed since baseline was read.
 	baselineStale bool
 	logger        *slog.Logger
 	// nowFunc is the store's clock, given when the store is opened: the
@@ -202,11 +202,7 @@ func openSyncStoreWithHooks(
 	db.SetMaxOpenConns(1)
 
 	if ensureSchema {
-		schema := applySchema
-		if hooks.Items {
-			schema = func(ctx context.Context, db *sql.DB) error { return applyItemSchema(ctx, db, now()) }
-		}
-		if err := schema(ctx, db); err != nil {
+		if err := applySchema(ctx, db, now()); err != nil {
 			baseErr := fmt.Errorf("apply sync store schema: %w", err)
 			if closeErr := db.Close(); closeErr != nil {
 				return nil, errors.Join(baseErr, fmt.Errorf("close sync store database: %w", closeErr))
@@ -247,15 +243,15 @@ func openSyncStoreWithHooks(
 // record and stops nothing; what the engine does with the store next meets the
 // same failure and reports it.
 func (s *SyncStore) rowCountsAttr(ctx context.Context) slog.Attr {
-	var baseline, remote, local, retry, issues, pending int64
+	var baseline, remote, local, retry, issues, items int64
 	if err := s.db.QueryRowContext(ctx, `SELECT
 		(SELECT COUNT(*) FROM baseline),
-		(SELECT COUNT(*) FROM remote_state),
+		(SELECT COUNT(*) FROM remote_tree),
 		(SELECT COUNT(*) FROM local_state),
 		(SELECT COUNT(*) FROM retry_work),
 		(SELECT COUNT(*) FROM observation_issues),
-		(SELECT COUNT(*) FROM pending_creates)`,
-	).Scan(&baseline, &remote, &local, &retry, &issues, &pending); err != nil {
+		(SELECT COUNT(*) FROM items)`,
+	).Scan(&baseline, &remote, &local, &retry, &issues, &items); err != nil {
 		return slog.Any("row_counts_error", err)
 	}
 
@@ -265,7 +261,7 @@ func (s *SyncStore) rowCountsAttr(ctx context.Context) slog.Attr {
 		slog.Int64("local_state", local),
 		slog.Int64("retry_work", retry),
 		slog.Int64("observation_issues", issues),
-		slog.Int64("pending_creates", pending),
+		slog.Int64("items", items),
 	)
 }
 

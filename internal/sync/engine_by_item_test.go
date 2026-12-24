@@ -23,28 +23,6 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncstore"
 )
 
-// Validates: R-2.3.1, R-2.17.1, R-2.17.6, R-2.17.10, R-2.17.13
-//
-// Every past planner bug on the decision by item, with the real scan, store
-// and executor. Its end is the promised one or the listed one of a rule of
-// that decision; where a crash lost a record, the sync really dies after each
-// change it makes here.
-func TestByItem_SyncHistoriesEndAsPromisedOrByAListedChoice(t *testing.T) {
-	TestSyncHistories_EndAsTheirFixesPromised(t)
-}
-
-// Validates: R-2.1, R-2.17.1, R-6.10.31
-func TestByItem_RunOnceScenariosPass(t *testing.T) {
-	syncfixture.SkipInShort(t)
-	t.Parallel()
-
-	for _, scenario := range runOnceScenarios() {
-		if !plannerOnly(scenario.Name) {
-			t.Run(scenario.Name, scenario.F)
-		}
-	}
-}
-
 // Validates: R-2.8.7
 //
 // A watch whose last look lacks what OneDrive did not answer looks again by
@@ -59,12 +37,10 @@ func TestByItem_AWatchLooksAgainAtWhatOneDriveDidNotAnswer(t *testing.T) {
 	setupWatchEngine(t, eng)
 	rt := testWatchRuntime(t, eng)
 	rt.resources.dirtyBuf = syncobserve.NewDirtyBufferForTest(eng.logger)
-	bl, err := eng.baseline.Load(t.Context())
-	require.NoError(t, err)
 
 	install := func(unread bool) {
-		plan := &runtimePlan{builtCurrentPlan: builtCurrentPlan{Plan: &syncdomain.ActionPlan{}, Unread: unread}}
-		_, _, err := rt.startRuntimeStage(t.Context(), plan, bl)
+		plan := &runtimePlan{builtCurrentPlan: builtCurrentPlan{Plan: &syncdomain.ActionPlan{Unfinished: unread}}}
+		_, _, err := rt.startRuntimeStage(t.Context(), plan)
 		require.NoError(t, err)
 	}
 	install(true)
@@ -298,9 +274,6 @@ func TestByItem_ADecisionThatCannotBeMadeEndsTheRun(t *testing.T) {
 func pendingCreateAt(
 	ctx context.Context, store *syncstore.SyncStore, path string,
 ) (pending syncdomain.PendingCreate, found bool, err error) {
-	if !store.ByItem() {
-		return store.PendingCreateAt(ctx, path)
-	}
 	pending.ItemID, pending.IntendedAt, found, err = store.CreateNotedForTest(ctx, slashpath.Base(path))
 
 	return pending, found, err
@@ -310,12 +283,6 @@ func pendingCreateAt(
 func movesNotedHere(t *testing.T, store *syncstore.SyncStore) (noted int) {
 	t.Helper()
 
-	if !store.ByItem() {
-		intents, err := store.ListLocalMoveIntents(t.Context())
-		require.NoError(t, err)
-
-		return len(intents)
-	}
 	require.NoError(t, syncstoretest.RawDB(t, store).QueryRowContext(t.Context(),
 		`SELECT COUNT(*) FROM items WHERE l_begun IS NOT NULL`).Scan(&noted))
 
@@ -331,24 +298,14 @@ func itemsAreGone(context.Context, driveid.ID, string) (*graph.Item, error) {
 // recordCreate leaves the record of a create on OneDrive that a run did not
 // see end, with the item's ID when its answer came. The file was here then.
 func recordCreate(ctx context.Context, store *syncstore.SyncStore, pending *syncdomain.PendingCreate) error {
-	switch {
-	case store.ByItem():
-		return store.SeedCreateForTest(ctx, pending)
-	case pending.ItemID == "":
-		return store.RecordPendingCreateIntent(ctx, pending)
-	default:
-		return store.RecordPendingCreate(ctx, pending)
-	}
+	return store.SeedCreateForTest(ctx, pending)
 }
 
-// plannedActions are the actions of a plan, which one by item counts and has
-// in its steps. It uses the steps up.
+// plannedActions are the actions of a plan, which counts them and has them in
+// its steps. It uses the steps up.
 func plannedActions(t *testing.T, runtime *runtimePlan) []syncdomain.Action {
 	t.Helper()
 
-	if runtime.Steps == nil {
-		return runtime.Plan.Actions
-	}
 	var actions []syncdomain.Action
 	require.NoError(t, runtime.Steps.forecast(func(_ *syncdecide.Step, action *syncdomain.Action) {
 		actions = append(actions, *action)
@@ -356,16 +313,4 @@ func plannedActions(t *testing.T, runtime *runtimePlan) []syncdomain.Action {
 	require.Len(t, actions, runtime.Plan.Count())
 
 	return actions
-}
-
-// numberedItem is the key a store by item gives the nth item it takes in, and
-// 0 in a store that has no items.
-func numberedItem(t *testing.T, n int64) int64 {
-	t.Helper()
-
-	if byItemInTests(t) {
-		return n
-	}
-
-	return 0
 }

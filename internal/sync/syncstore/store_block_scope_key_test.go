@@ -3,7 +3,6 @@ package syncstore
 import (
 	"database/sql"
 	"fmt"
-	"path/filepath"
 	"testing"
 	"time"
 
@@ -250,25 +249,4 @@ func TestRetryWorkSchema_ChecksRefuseTheStatesTheEngineUsedToAssert(t *testing.T
 	_, err = store.db.ExecContext(ctx,
 		`INSERT INTO block_scopes (scope_key, trial_interval, next_trial_at) VALUES ('', 1, 1)`)
 	require.Error(t, err, "a scope row needs a key")
-}
-
-// Validates: R-2.5.6, R-2.5.9
-func TestApplySchema_RefusesAGeneration28Store(t *testing.T) {
-	t.Parallel()
-
-	db, err := sql.Open("sqlite", SqliteFileURI(filepath.Join(t.TempDir(), "state.db"), nil))
-	require.NoError(t, err)
-	t.Cleanup(func() { assert.NoError(t, db.Close()) })
-
-	_, err = db.ExecContext(t.Context(), CanonicalSchemaSQLForTest())
-	require.NoError(t, err)
-	_, err = db.ExecContext(t.Context(), sqlEnsureStoreMetadataRow, 28)
-	require.NoError(t, err)
-
-	err = applySchema(t.Context(), db)
-	require.ErrorIs(t, err, errIncompatibleSchema)
-	var generationErr *storeGenerationError
-	require.ErrorAs(t, err, &generationErr)
-	assert.True(t, generationErr.IsOlder(), "generation 28 is older than the current one: the engine rebuilds it")
-	assert.Contains(t, err.Error(), "generation 28")
 }

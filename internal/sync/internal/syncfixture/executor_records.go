@@ -10,11 +10,9 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 )
 
-// MemoryExecutorRecords is the executor's durable records held in memory:
-// the pending creates and the local move intents, with the store's semantics
-// (syncstore's RecordPendingCreateIntent and the rest), for executor tests
-// that open no store. The executor requires both records; an executor-only
-// test gets these by default.
+// MemoryExecutorRecords is what an executor writes down of its creates and
+// its moves here (syncexec.Notes), held in memory by path, for tests of an
+// operation that no step runs.
 type MemoryExecutorRecords struct {
 	now func() time.Time
 

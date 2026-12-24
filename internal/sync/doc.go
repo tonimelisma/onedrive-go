@@ -3,12 +3,11 @@
 // Phase order:
 //   - startup: prove drive identity, normalize persisted scope/auth state, load baseline
 //   - observe_current: refresh remote/local current truth when the entrypoint requires it
-//   - load_current_inputs: read committed planner inputs from the store
-//   - build_current_plan: build the current actionable set and report
-//   - reconcile_runtime_state: prune/load durable retry and scope state, and
-//     prune the create intents no create will claim
-//   - start_runtime: register the graph, admit ready work, and release due held work
-//   - publication_drain: keep publication-only actions on the engine/store side
+//   - load_current_inputs: read the items and the look at both sides from the
+//     store, and from OneDrive what its listing left open
+//   - build_current_plan: decide, save the decision, and open its steps
+//   - reconcile_runtime_state: prune/load durable retry and scope state
+//   - start_runtime: take the steps that can run, admit them, and release due held work
 //   - drain_runtime: apply completions, release held work, and append the ready frontier
 //
 // Durable owners:
@@ -19,8 +18,7 @@
 //
 // Side-effect boundaries:
 //   - observation commit helpers own remote/local snapshot writes
-//   - reduceReadyFrontierStage owns publication drain plus due-held release
-//   - runPublicationDrainStage owns publication-only mutation writes
+//   - reduceReadyFrontierStage takes the steps that can run and releases due held work
 //   - applyRuntimeCompletionStage owns exact-action completion mutation
 //   - runWatchLoop owns watch scheduling, coarse dirty-signal intake, and
 //     shutdown: it cancels in-flight actions, then drains their completions

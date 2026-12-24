@@ -80,20 +80,19 @@ func TestReadDriveStatusSnapshot(t *testing.T) {
 	driveID := driveid.New(syncfixture.TestDriveID)
 	scopeKey := syncdomain.SKPermRemoteWrite("Shared/Docs")
 
-	seedSynced(t, store, syncdomain.BaselineMutation{
-		Action:          syncdomain.ActionDownload,
-		Path:            "ok.txt",
-		DriveID:         driveID,
-		ItemID:          "item-ok",
-		ItemType:        syncdomain.ItemTypeFile,
-		LocalHash:       "abc123",
-		RemoteHash:      "abc123",
-		LocalSize:       12,
-		LocalSizeKnown:  true,
-		RemoteSize:      12,
-		RemoteSizeKnown: true,
-		LocalMtime:      1700000000,
-		RemoteMtime:     1700000000,
+	seedSynced(t, store, syncedItem{
+		Path: "ok.txt",
+
+		ItemID:     "item-ok",
+		ItemType:   syncdomain.ItemTypeFile,
+		LocalHash:  "abc123",
+		RemoteHash: "abc123",
+		LocalSize:  12,
+
+		RemoteSize: 12,
+
+		LocalMtime:  1700000000,
+		RemoteMtime: 1700000000,
 	})
 	seedObservationIssueRowForTest(t, store, &syncdomain.ObservationIssue{
 		Path:      "bad:name.txt",
@@ -121,13 +120,11 @@ func TestReadDriveStatusSnapshot_RemoteDriftUsesPlannerContentTest(t *testing.T)
 	t.Parallel()
 
 	store := newTestStore(t)
-	driveID := driveid.New(syncfixture.TestDriveID)
 
 	// Baseline never records a folder mtime; Graph always reports one.
-	seedSynced(t, store, syncdomain.BaselineMutation{
-		Action:   syncdomain.ActionFolderCreate,
-		Path:     "Docs",
-		DriveID:  driveID,
+	seedSynced(t, store, syncedItem{
+		Path: "Docs",
+
 		ItemID:   "item-docs",
 		ItemType: syncdomain.ItemTypeFolder,
 	})
@@ -136,20 +133,19 @@ func TestReadDriveStatusSnapshot_RemoteDriftUsesPlannerContentTest(t *testing.T)
 		{path: "changed.txt", id: "item-changed", hash: "abc"},
 		{path: "lost-hash.txt", id: "item-lost-hash", hash: "abc"},
 	} {
-		seedSynced(t, store, syncdomain.BaselineMutation{
-			Action:          syncdomain.ActionDownload,
-			Path:            file.path,
-			DriveID:         driveID,
-			ItemID:          file.id,
-			ItemType:        syncdomain.ItemTypeFile,
-			LocalHash:       file.hash,
-			RemoteHash:      file.hash,
-			LocalSize:       3,
-			LocalSizeKnown:  true,
-			RemoteSize:      3,
-			RemoteSizeKnown: true,
-			LocalMtime:      1700000000,
-			RemoteMtime:     1700000000,
+		seedSynced(t, store, syncedItem{
+			Path: file.path,
+
+			ItemID:     file.id,
+			ItemType:   syncdomain.ItemTypeFile,
+			LocalHash:  file.hash,
+			RemoteHash: file.hash,
+			LocalSize:  3,
+
+			RemoteSize: 3,
+
+			LocalMtime:  1700000000,
+			RemoteMtime: 1700000000,
 		})
 	}
 
@@ -468,6 +464,11 @@ func readPathTruthStatus(
 			return nil, err
 		}
 
-		return syncdomain.NewTruthAvailabilityIndex(rows).StatusByPath(paths), nil
+		status := make(map[string]syncdomain.PathTruthStatus, len(paths))
+		for _, path := range paths {
+			status[path] = syncdomain.NewTruthAvailabilityIndex(rows).StatusForPath(path)
+		}
+
+		return status, nil
 	})
 }

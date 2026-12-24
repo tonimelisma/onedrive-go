@@ -53,7 +53,6 @@ func (s *localSource) observer(in *syncobserve.LocalObserverInputs) *syncobserve
 	in.CheckWorkers = s.checkWorkers
 	in.RootIdentity = s.identity
 	in.Hooks = s.hooks
-	in.NoteRaces = s.store.ByItem()
 	if in.Clock == nil {
 		in.Clock = s.clock
 	}

@@ -1,10 +1,8 @@
 package sync
 
 import (
-	"bytes"
 	"context"
 	"fmt"
-	"log/slog"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -17,7 +15,6 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
 	"github.com/tonimelisma/onedrive-go/internal/graph"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
-	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncplan"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncstoretest"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 )
@@ -96,7 +93,7 @@ func TestRunOnce_ReportCountsUnresolvedWork(t *testing.T) {
 	syncfixture.WriteLocalFile(t, syncRoot, "CON", "a name OneDrive reserves")
 	syncfixture.WriteLocalFile(t, syncRoot, "waiting.txt", "failed three times before")
 	require.NoError(t, eng.baseline.UpsertRetryWorkForTest(t.Context(), &syncdomain.RetryWorkRow{
-		Item:         numberedItem(t, 2), // after the folder
+		Item:         2, // after the folder
 		Path:         "waiting.txt",
 		ActionType:   syncdomain.ActionUpload,
 		AttemptCount: syncfixture.UnresolvedTestRetryingAttempts,
@@ -187,36 +184,6 @@ func TestRunOnce_ALastStoreReadThatFailsReturnsTheReportAndTheError(t *testing.T
 	assert.Equal(t, 1, report.Succeeded)
 }
 
-// Validates: R-6.6.28
-//
-// A plan whose actions and dependencies disagree is a planner bug: none of
-// it runs, and every action counts as failed, which makes the one-shot sync
-// exit 1. The violation is logged at Error, so the user can report it.
-func TestExecutePreparedPlan_AMismatchedPlanFailsEveryActionLoudly(t *testing.T) {
-	t.Parallel()
-
-	var logBuf bytes.Buffer
-	logger := slog.New(slog.NewTextHandler(&logBuf, &slog.HandlerOptions{Level: slog.LevelError}))
-	eng, _ := newTestEngineWithLogger(t, &syncfixture.EngineMockClient{}, logger)
-	report := &Report{}
-	runtime := &runtimePlan{builtCurrentPlan: builtCurrentPlan{
-		Plan: &syncdomain.ActionPlan{
-			Actions: []syncdomain.Action{{Type: syncdomain.ActionUpload, Path: "a.txt"}, {Type: syncdomain.ActionUpload, Path: "b.txt"}},
-			Deps:    [][]int{nil},
-		},
-		Report: report,
-	}}
-
-	require.NoError(t, newOneShotRunner(eng.Engine).executePreparedPlan(t.Context(), runtime, syncdomain.NewBaselineSnapshot(nil)))
-	assert.Equal(t, len(runtime.Plan.Actions), report.Failed)
-	assert.Equal(t, LeftWork{Failed: len(runtime.Plan.Actions)}, report.LeftWork(),
-		"every action of the plan is left as failed, none kept for retry")
-	assert.Zero(t, report.LeftForNextSync)
-	require.Len(t, report.Errors, 1)
-	require.ErrorContains(t, report.Errors[0], "plan invariant violation: 2 actions but 1 deps")
-	assert.Contains(t, logBuf.String(), "level=ERROR")
-}
-
 // Validates: R-2.1.7, R-6.6.28
 //
 // The follow-up work of the plan a run ends on is the next sync's: a swap
@@ -232,7 +199,7 @@ func TestRunOnce_FollowUpWorkTheRunEndsOnIsLeftForTheNextSync(t *testing.T) {
 		wantLeft bool
 	}{
 		// One pass by item finishes the swap.
-		{name: "stopped at the pass bound", limit: 1, wantLeft: byPlanner(t, true, false)},
+		{name: "stopped at the pass bound", limit: 1, wantLeft: false},
 		{name: "finished in its own passes", wantLeft: false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -287,75 +254,6 @@ func newRemoteSwapTestEngine(t *testing.T) (*testEngine, string) {
 	remote.moveAt(t, "swap.txt", "b.txt")
 
 	return eng, syncRoot
-}
-
-// Validates: R-2.1.7, R-6.6.28
-//
-// A plan with nothing to execute keeps its follow-up: a plan whose every
-// action was dropped until the next pass still leaves that work, and the run
-// that ends on it counts it.
-func TestPassWithoutActions_KeepsThePlansFollowUp(t *testing.T) {
-	t.Parallel()
-
-	eng, _ := newTestEngine(t, &syncfixture.EngineMockClient{})
-	followUp := syncdomain.PlanFollowUp{Dropped: 2, Unfinished: 2}
-	pass := eng.passWithoutActions(eng.nowFunc(), syncdomain.SyncBidirectional, RunOptions{}, &runtimePlan{builtCurrentPlan: builtCurrentPlan{
-		Plan:   &syncdomain.ActionPlan{FollowUp: followUp},
-		Report: &Report{},
-	}})
-
-	assert.Equal(t, followUp, pass.followUp)
-	assert.False(t, oneShotFollowUpWanted(t.Context(), pass), "a pass without progress runs no follow-up")
-	assert.Equal(t, 2, pass.followUp.LeftWhenTheRunEnds(false))
-}
-
-// Validates: R-6.6.28, R-2.1.7
-//
-// Actions the planner drops as a dependency cycle are work the one-shot run
-// leaves. A plan built by hand from two local moves onto each other's path
-// keeps neither; the pass that ran it executes nothing, and the run that ends
-// on it counts both as work for the next sync, so it exits 1 instead of
-// reporting success. The drop is logged at Error.
-func TestPassWithoutActions_ActionsDroppedAsACycleAreLeftForTheNextSync(t *testing.T) {
-	t.Parallel()
-
-	logs := &syncfixture.SyncLockedBuffer{}
-	logger := slog.New(slog.NewTextHandler(logs, &slog.HandlerOptions{Level: slog.LevelError}))
-	eng, _ := newTestEngineWithLogger(t, &syncfixture.EngineMockClient{}, logger)
-	file := &syncdomain.PathView{Baseline: &syncdomain.BaselineEntry{ItemType: syncdomain.ItemTypeFile}}
-	cycle := []syncdomain.Action{
-		{Type: syncdomain.ActionLocalMove, OldPath: "a.txt", Path: "b.txt", View: file},
-		{Type: syncdomain.ActionLocalMove, OldPath: "b.txt", Path: "a.txt", View: file},
-	}
-	require.Error(t, syncplan.DependencyCycleForTest(cycle), "the fixture must contain a cycle")
-
-	plan, err := syncplan.NewPlanner(logger).PlanActionsForTest(cycle, syncdomain.SyncBidirectional)
-	require.NoError(t, err)
-	require.Empty(t, plan.Actions, "both moves are dropped")
-
-	pass := eng.passWithoutActions(eng.nowFunc(), syncdomain.SyncBidirectional, RunOptions{}, &runtimePlan{builtCurrentPlan: builtCurrentPlan{
-		Plan:   plan,
-		Report: &Report{},
-	}})
-	require.NoError(t, eng.reportWhatTheRunLeft(t.Context(), pass.report, pass, false))
-
-	assert.Equal(t, LeftWork{WillRetry: len(cycle)}, pass.report.LeftWork())
-	assert.True(t, pass.report.LeftWork().Any(), "the run fails")
-	assert.Contains(t, logs.String(), "dependency cycle")
-}
-
-// Validates: R-6.6.28
-//
-// The follow-up a run ends on counts its unfinished deferred and dropped
-// work always, and its renames only when the pass bound stopped the run.
-// Work a one-way mode holds back is not unfinished.
-func TestPlanFollowUp_LeftWhenTheRunEnds(t *testing.T) {
-	t.Parallel()
-
-	followUp := syncdomain.PlanFollowUp{Renames: 3, Deferred: 2, Dropped: 2, Unfinished: 1}
-	assert.Equal(t, 1, followUp.LeftWhenTheRunEnds(false))
-	assert.Equal(t, 4, followUp.LeftWhenTheRunEnds(true))
-	assert.Zero(t, syncdomain.PlanFollowUp{}.LeftWhenTheRunEnds(true))
 }
 
 // Validates: R-6.6.28

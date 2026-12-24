@@ -216,7 +216,7 @@ func (r *directReader) meetRoot(ctx context.Context, item *graph.Item) error {
 	return nil
 }
 
-// decideByItem decides from a look, for as many times as it is asked: each
+// decide decides from a look, for as many times as it is asked: each
 // decision is carried out on its own copy of the items.
 func (look *itemLook) decide(policy *syncdecide.Policy) (*syncdecide.Decision, error) {
 	seen, reads, err := syncdecide.Recognize(look.known, look.look)
@@ -234,10 +234,10 @@ func (look *itemLook) decide(policy *syncdecide.Policy) (*syncdecide.Decision, e
 	return decision, nil
 }
 
-// buildPlanByItem decides what the look shows by item. The plan it returns
+// buildPlan decides what the look shows. The plan it returns
 // lists the steps as they would run if all went well, for the report, the dry
 // run and the retry records; the steps that run come from its Steps.
-func (flow *engineFlow) buildPlanByItem(
+func (flow *engineFlow) buildPlan(
 	ctx context.Context, mode syncdomain.SyncMode, opts RunOptions, observation *currentObservation,
 ) (*builtCurrentPlan, error) {
 	start := flow.deps.now()
@@ -276,13 +276,12 @@ func (flow *engineFlow) buildPlanByItem(
 	}
 	if observation.items.unread || observation.items.covered ||
 		flow.anyMayBeFound(observation.items.known.Items, decision.Items) {
-		plan.FollowUp.Dropped, plan.FollowUp.Unfinished = 1, 1
+		plan.Unfinished = true
 	}
 	logDeleteSafetyHold(flow.deps.logger, plan.HeldDeletes)
 	duration := flow.deps.since(start)
 	flow.deps.perf.RecordPlan(plan.Count(), duration)
 	flow.deps.logger.Debug("plan built",
-		slog.String("by", "item"),
 		slog.String("run_id", flow.runID),
 		slog.Int("items", len(observation.items.known.Items)),
 		slog.Int("settled", observation.items.known.Settled),
@@ -306,8 +305,7 @@ func (flow *engineFlow) buildPlanByItem(
 
 	return &builtCurrentPlan{
 		Plan: plan, Report: report, PendingRemoteObservation: observation.pendingRemoteObservation,
-		Steps: steps, Forecast: forecast,
-		Unread: plan.FollowUp.Unfinished > 0, Covered: covered,
+		Steps: steps, Progress: forecast.progress, Covered: covered,
 	}, nil
 }
 
@@ -532,8 +530,12 @@ func (s *stepWork) ready() []syncdecide.Step {
 	}
 }
 
-// take registers the steps that can run now.
+// take registers the steps that can run now. A flow has none before its first
+// plan.
 func (s *stepWork) take() []*syncdomain.TrackedAction {
+	if s == nil {
+		return nil
+	}
 	works := s.clashes
 	s.clashes = nil
 	steps := s.ready()
@@ -565,10 +567,10 @@ func (s *stepWork) take() []*syncdomain.TrackedAction {
 // paths of one that may are brought up to date, and its worker finds it in the
 // book.
 func (s *stepWork) mayRun(ta *syncdomain.TrackedAction) bool {
-	work := s.steps[ta.ID]
-	if work == nil {
+	if s == nil || s.steps[ta.ID] == nil {
 		return true
 	}
+	work := s.steps[ta.ID]
 	if s.flow.sched.AnyRunning(func(id int64) bool {
 		running := s.steps[id]
 
@@ -611,10 +613,10 @@ func (s *stepWork) isIn(key syncdecide.Key, folder *syncdecide.Step) bool {
 
 // done tells the decision how the step of an action ended.
 func (s *stepWork) done(actionID int64) {
-	work := s.steps[actionID]
-	if work == nil {
+	if s == nil || s.steps[actionID] == nil {
 		return
 	}
+	work := s.steps[actionID]
 	delete(s.steps, actionID)
 	s.flow.stepBook.Drop(actionID)
 	if work.Clash == nil { // nothing handed it out
@@ -787,7 +789,6 @@ func (f *planForecast) add(action *syncdomain.Action, listed bool) {
 		return
 	}
 	f.plan.Actions = append(f.plan.Actions, *action)
-	f.plan.Deps = append(f.plan.Deps, nil)
 }
 
 func (flow *engineFlow) forecastPlan(

@@ -149,7 +149,7 @@ func TestRetryWorkScopeReadyAndDeleteHelpers(t *testing.T) {
 		assert.Zero(t, row.NextRetryAt)
 	}
 
-	deleted, err := deleteBlockedRetryWorkByScopeTx(ctx, store.db, store.ByItem(), syncdomain.SKService().String())
+	deleted, err := deleteBlockedRetryWorkByScopeTx(ctx, store.db, syncdomain.SKService().String())
 	require.NoError(t, err)
 	assert.Equal(t, []syncdomain.RetryWorkKey{{Path: "blocked-b.txt", ActionType: syncdomain.ActionRemoteDelete}}, deleted,
 		"only the row still blocked under the scope is deleted")

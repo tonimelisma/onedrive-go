@@ -12,8 +12,9 @@ import (
 // benchBaselineItems is a drive-scale baseline.
 const benchBaselineItems = 100_000
 
-// BenchmarkBaselineLookups times what the scanner and the planner ask the
-// baseline view per pass at drive scale: a lookup by path and by item ID for
+const benchFilesPerFolder = 100
+
+// BenchmarkBaselineLookups times what a pass asks the baseline view at drive scale: a lookup by path and by item ID for
 // every entry, one full iteration, and a case-variant lookup per folder. The
 // view returns entries by value, so this is the price of that copy.
 //

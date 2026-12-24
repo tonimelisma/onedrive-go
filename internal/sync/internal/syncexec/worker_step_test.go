@@ -30,6 +30,8 @@ type stepLog struct {
 	noted    []string
 	recorded map[string]*syncdecide.Result
 	onNote   func()
+	// noteErr and recordErr are what the store answers, when set.
+	noteErr, recordErr error
 }
 
 func (l *stepLog) NoteStep(ctx context.Context, step *syncdecide.Step, _ *syncdecide.Facts, _ int64) error {
@@ -40,13 +42,13 @@ func (l *stepLog) NoteStep(ctx context.Context, step *syncdecide.Step, _ *syncde
 		l.onNote()
 	}
 
-	return refusedBy(ctx)
+	return errors.Join(l.noteErr, refusedBy(ctx))
 }
 
 func (l *stepLog) ForgetStep(ctx context.Context, _ *syncdecide.Step) error { return refusedBy(ctx) }
 
 func (l *stepLog) RecordStep(ctx context.Context, work *StepWork) error {
-	if err := refusedBy(ctx); err != nil {
+	if err := errors.Join(l.recordErr, refusedBy(ctx)); err != nil {
 		return err
 	}
 	l.mu.Lock()
@@ -62,6 +64,41 @@ func refusedBy(ctx context.Context) error {
 	}
 
 	return nil
+}
+
+// stepsOf are the steps of actions, numbered from first, with a store that
+// takes every record.
+func stepsOf(first int64, actions ...syncdomain.Action) *StepBook {
+	book := NewStepBook(&stepLog{recorded: map[string]*syncdecide.Result{}})
+	for i := range actions {
+		book.Put(first+int64(i), stepOf(&actions[i]))
+	}
+
+	return book
+}
+
+// stepOf is a step that action carries out.
+func stepOf(action *syncdomain.Action) *StepWork {
+	side := syncdecide.Here
+	switch action.Type { //nolint:exhaustive // the rest is a make here
+	case syncdomain.ActionUpload, syncdomain.ActionRemoteMove, syncdomain.ActionRemoteDelete:
+		side = syncdecide.OneDrive
+	case syncdomain.ActionFolderCreate:
+		if action.CreateSide == syncdomain.CreateRemote {
+			side = syncdecide.OneDrive
+		}
+	default:
+	}
+	work := makeStep(action, side, nil)
+	switch action.Type { //nolint:exhaustive // the rest is a make here
+	case syncdomain.ActionLocalMove, syncdomain.ActionRemoteMove:
+		work.Step.Kind = syncdecide.Move
+	case syncdomain.ActionLocalDelete, syncdomain.ActionRemoteDelete:
+		work.Step.Kind = syncdecide.Delete
+	default:
+	}
+
+	return work
 }
 
 // makeStep is the step that makes the item an action creates or transfers.
@@ -87,7 +124,7 @@ func makeStep(action *syncdomain.Action, side syncdecide.Side, folders map[strin
 func TestWorkerPool_RecordsTheStepsItRan(t *testing.T) {
 	t.Parallel()
 
-	cfg, mgr, syncRoot := newWorkerTestSetup(t)
+	cfg, syncRoot := newWorkerTestSetup(t)
 	driveID := driveid.New(syncfixture.TestDriveID)
 	cfg.items = &syncfixture.WorkerMockItemClient{
 		GetItemFn: func(_ context.Context, _ driveid.ID, itemID string) (*graph.Item, error) {
@@ -146,7 +183,7 @@ func TestWorkerPool_RecordsTheStepsItRan(t *testing.T) {
 		dgh.Add(&actions[i+1], int64(i+1), []int64{0})
 	}
 	pool := NewWorkerPool(WorkerPoolInputs{
-		Config: cfg, Dispatch: dgh.Dispatch(), Store: mgr, Logger: synctest.TestLogger(t), CompletionBuffer: 10, Steps: book,
+		Config: cfg, Dispatch: dgh.Dispatch(), Logger: synctest.TestLogger(t), CompletionBuffer: 10, Steps: book,
 	})
 	results := runPoolWithDrain(t, t.Context(), pool, dgh)
 
@@ -181,7 +218,7 @@ func keysOf(results map[string]*syncdecide.Result) (paths []string) {
 func TestWorkerPool_RecordsAStepThatEndedAsTheRunWasCanceled(t *testing.T) {
 	t.Parallel()
 
-	cfg, mgr, _ := newWorkerTestSetup(t)
+	cfg, _ := newWorkerTestSetup(t)
 	runCtx, cancelRun := context.WithCancel(t.Context())
 	defer cancelRun()
 	cfg.items = &syncfixture.WorkerMockItemClient{
@@ -199,7 +236,7 @@ func TestWorkerPool_RecordsAStepThatEndedAsTheRunWasCanceled(t *testing.T) {
 	}
 	book.Put(1, makeStep(&action, syncdecide.OneDrive, nil))
 	pool := NewWorkerPool(WorkerPoolInputs{
-		Config: cfg, Store: mgr, Logger: synctest.TestLogger(t), CompletionBuffer: 1, Steps: book,
+		Config: cfg, Logger: synctest.TestLogger(t), CompletionBuffer: 1, Steps: book,
 	})
 	pool.ExecuteActionForTest(runCtx, &syncdomain.TrackedAction{ID: 1, Action: action})
 
@@ -220,7 +257,7 @@ func TestWorkerPool_TakesASecondNameAwayBeforeItsOwnNote(t *testing.T) {
 		t.Run(string(kind), func(t *testing.T) {
 			t.Parallel()
 
-			cfg, mgr, syncRoot := newWorkerTestSetup(t)
+			cfg, syncRoot := newWorkerTestSetup(t)
 			const content = "content\n"
 			here, second := filepath.Join(syncRoot, "a.txt"), filepath.Join(syncRoot, "left.txt")
 			require.NoError(t, os.WriteFile(here, []byte(content), 0o600))
@@ -248,7 +285,7 @@ func TestWorkerPool_TakesASecondNameAwayBeforeItsOwnNote(t *testing.T) {
 			book := NewStepBook(log)
 			book.Put(1, work)
 			pool := NewWorkerPool(WorkerPoolInputs{
-				Config: cfg, Store: mgr, Logger: synctest.TestLogger(t), CompletionBuffer: 1, Steps: book,
+				Config: cfg, Logger: synctest.TestLogger(t), CompletionBuffer: 1, Steps: book,
 			})
 			pool.ExecuteActionForTest(t.Context(), &syncdomain.TrackedAction{ID: 1, Action: action})
 			assert.NotEmpty(t, log.noted)

@@ -64,10 +64,9 @@ type (
 		HeldRemoteDeletes int
 		// LeftForNextSync is the planned work the last pass neither
 		// completed nor failed (actions a throttle scope took back and holds
-		// for a trial after the pass ended, or parked retry work), plus the
-		// follow-up work of the plan the run ended on
-		// (PlanFollowUp.LeftWhenTheRunEnds). The summary counts it with the
-		// retryable failures as "will be retried".
+		// for a trial after the pass ended, or parked retry work), plus one
+		// when the last look missed something (ActionPlan.Unfinished). The
+		// summary counts it with the retryable failures as "will be retried".
 		LeftForNextSync int
 		// Superseded counts actions the pass gave up on because the truth
 		// they were planned against changed under them (an ETag refused by

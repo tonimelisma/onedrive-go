@@ -453,7 +453,6 @@ type LocalObserver struct {
 	protectedRoots   []syncshortcut.ProtectedRoot
 	observationRules syncdomain.LocalObservationRules
 	expectedRoot     *syncdomain.SyncRootIdentity
-	noteRaces        bool // as in LocalObserverInputs
 	// scanLog holds the running full scan's counts and what earlier scans of
 	// this observer already logged (scan_log.go).
 	scanLog scanLog
@@ -566,9 +565,6 @@ type LocalObserverInputs struct {
 	// MountBoundaryFlags are the folders previously recorded as crossed
 	// mount points.
 	MountBoundaryFlags []string
-	// NoteRaces has a full scan look at every folder again when it is done
-	// (ScanResult.Raced).
-	NoteRaces bool
 	// Batches carries local observation batches to the watch runtime (see
 	// localBatchCh). Nil drops every batch: a scan-only observer.
 	Batches chan<- LocalObservation
@@ -605,7 +601,6 @@ func NewLocalObserver(in *LocalObserverInputs) *LocalObserver {
 		protectedRootEvents: in.ProtectedRootEvents,
 		observationRules:    in.ObservationRules,
 		expectedRoot:        in.RootIdentity,
-		noteRaces:           in.NoteRaces,
 		hooks:               in.Hooks,
 		debugEvents:         in.DebugEvents,
 		descriptorBudget:    watchDescriptorBudget(),

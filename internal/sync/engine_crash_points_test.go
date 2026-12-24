@@ -238,21 +238,21 @@ func (c *crashCapture) reopen(t *testing.T) *syncHarness {
 		`UPDATE local_state SET local_device = ?, local_inode = ?
 			WHERE local_has_identity = 1 AND local_device = ? AND local_inode = ?`,
 	}
-	if byItemInTests(t) {
-		// The copy keeps the birth time too. An item whose own differs is not
-		// the file that has its inode now.
-		for old, birth := range c.births {
-			renewed := c.identities[old]
-			_, err := db.ExecContext(t.Context(), `UPDATE items SET l_device = ?1, l_inode = ?2, l_birth = IIF(l_birth = 0, 0, ?3)
+
+	// The copy keeps the birth time too. An item whose own differs is not
+	// the file that has its inode now.
+	for old, birth := range c.births {
+		renewed := c.identities[old]
+		_, err := db.ExecContext(t.Context(), `UPDATE items SET l_device = ?1, l_inode = ?2, l_birth = IIF(l_birth = 0, 0, ?3)
 				WHERE l_has_identity = 1 AND l_device = ?4 AND l_inode = ?5 AND (l_birth = 0 OR l_birth = ?6)`,
-				int64(renewed.Device), int64(renewed.Inode), birth.renewed, int64(old.Device), int64(old.Inode), birth.old)
-			require.NoError(t, err)
-		}
-		updates = updates[1:]
-		updates = append(updates, `UPDATE items SET l_begun = json_set(l_begun,
+			int64(renewed.Device), int64(renewed.Inode), birth.renewed, int64(old.Device), int64(old.Inode), birth.old)
+		require.NoError(t, err)
+	}
+	updates = updates[1:]
+	updates = append(updates, `UPDATE items SET l_begun = json_set(l_begun,
 				'$.Facts.Identity.Device', ?, '$.Facts.Identity.Inode', ?, '$.Facts.Identity.BirthTime', 0)
 			WHERE l_begun ->> '$.Facts.Identity.Device' = ? AND l_begun ->> '$.Facts.Identity.Inode' = ?`)
-	}
+
 	for _, update := range updates {
 		for old, renewed := range c.identities {
 			_, err := db.ExecContext(t.Context(), update,
@@ -276,13 +276,8 @@ func (c *crashCapture) reopen(t *testing.T) *syncHarness {
 func rebindSyncRoot(t *testing.T, dbPath string) {
 	t.Helper()
 
-	if !byItemInTests(t) {
-		require.NoError(t, syncstore.RebindSyncRoot(t.Context(), dbPath, syncfixture.TestLogger(t)))
-
-		return
-	}
 	store, err := syncstore.OpenSyncStoreForTest(
-		t.Context(), dbPath, syncfixture.TestLogger(t), true, nil, syncstore.Hooks{Items: true, SkipFsync: true})
+		t.Context(), dbPath, syncfixture.TestLogger(t), true, nil, syncstore.Hooks{SkipFsync: true})
 	require.NoError(t, err)
 	require.NoError(t, store.ForgetShortcutRootFolders(t.Context()))
 	require.NoError(t, store.ClearSyncRootIdentity(t.Context()))
@@ -290,8 +285,8 @@ func rebindSyncRoot(t *testing.T, dbPath string) {
 }
 
 // placeholdersWithoutIntentIn is every empty file of remote, the OneDrive a
-// lost WAL left, that db, the state database it left, has neither a
-// pending-create row nor a baseline row for, by item ID
+// lost WAL left, that db, the state database it left, knows neither
+// as an item nor as a step begun on OneDrive, by item ID
 // (syncHarness.placeholdersWithoutIntent).
 func placeholdersWithoutIntentIn(t *testing.T, db *sql.DB, remote *moveScenarioRemote) map[string]bool {
 	t.Helper()
@@ -300,8 +295,8 @@ func placeholdersWithoutIntentIn(t *testing.T, db *sql.DB, remote *moveScenarioR
 	for p, itemID := range remote.emptyFiles() {
 		var known int
 		require.NoError(t, db.QueryRowContext(t.Context(), `SELECT
-			(SELECT COUNT(*) FROM pending_creates WHERE path = ? OR item_id = ?) +
-			(SELECT COUNT(*) FROM baseline WHERE item_id = ?)`, p, itemID, itemID).Scan(&known))
+			(SELECT COUNT(*) FROM items WHERE r_id = ? OR instr(r_begun, ?) > 0 OR instr(r_begun, ?) > 0)`,
+			itemID, itemID, path.Base(p)).Scan(&known))
 		if known == 0 {
 			placeholders[itemID] = true
 		}
@@ -422,7 +417,7 @@ func crashCaseName(point string, lostWAL bool) string {
 func replacedFileGone(t *testing.T) string {
 	t.Helper()
 
-	return byPlanner(t, syncdomain.CrashPointLocalMoveDestinationRemoved, syncdomain.CrashPointLocalDeleteDone)
+	return syncdomain.CrashPointLocalDeleteDone
 }
 
 // Validates: R-6.5.1, R-2.17.1, R-6.5.2, R-5.6.15, R-2.17.9
@@ -430,7 +425,7 @@ func TestCrashRecovery_EveryCrashPointConverges(t *testing.T) {
 	t.Parallel()
 
 	for _, point := range syncfixture.AllCrashPoints() {
-		if byItemInTests(t) && point == syncdomain.CrashPointLocalMoveDestinationRemoved {
+		if point == syncdomain.CrashPointLocalMoveDestinationRemoved {
 			// A move has no first step by item: replacedFileGone says what has
 			// its place, and that point is one of these.
 			continue

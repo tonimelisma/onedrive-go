@@ -14,8 +14,8 @@ import (
 )
 
 const (
-	testEngineReplay  = "ONEDRIVE_GO_MODEL_SEED=7001 go test -run '^TestRunOnce_RandomizedBidirectionalEditsConverge$' ./internal/sync"
-	testPlannerReplay = "ONEDRIVE_GO_PLANNER_SEED=12 go test -race -run '^TestPlannerModel_RandomTriplesConverge$' ./internal/sync/internal/syncplan"
+	testEngineReplay = "ONEDRIVE_GO_MODEL_SEED=7001 go test -run '^TestRunOnce_RandomizedBidirectionalEditsConverge$' ./internal/sync"
+	testDecideReplay = "ONEDRIVE_GO_DECIDE_SEED=12 go test -race -run '^TestModel_RandomHistories$' ./internal/sync/internal/syncdecide"
 )
 
 // seedReplayJSONLine is the -json event go test prints for a replay line a
@@ -45,8 +45,8 @@ func TestSeedReplaysFromLog(t *testing.T) {
 	log := "2026-11-14T10:20:00.1Z === RUN   TestRunOnce_RandomizedBidirectionalEditsConverge/seed=7001\n" +
 		"2026-11-14T10:21:00.1Z         engine_model_based_test.go:99: seed 7001; operations:\n" +
 		"2026-11-14T10:21:00.2Z         test_helpers_test.go:480: " + seedReplayPrefix + testEngineReplay + "\n" +
-		seedReplayJSONLine(t, "TestPlannerModel_RandomTriplesConverge", testPlannerReplay) +
-		seedReplayJSONLine(t, "TestPlannerModel_RandomTriplesConverge", testPlannerReplay) +
+		seedReplayJSONLine(t, "TestModel_RandomHistories", testDecideReplay) +
+		seedReplayJSONLine(t, "TestModel_RandomHistories", testDecideReplay) +
 		"    " + seedReplayPrefix + testEngineReplay + " and more\n" +
 		"    " + seedReplayPrefix + "ONEDRIVE_GO_MODEL_SEED=$(id) go test -run '^TestRunOnce_RandomizedBidirectionalEditsConverge$' ./internal/sync\n" +
 		"    " + seedReplayPrefix + "go test -run '^TestRunOnce_RandomizedBidirectionalEditsConverge$' ./internal/sync\n" +
@@ -62,10 +62,10 @@ func TestSeedReplaysFromLog(t *testing.T) {
 		pkg:         "./internal/sync",
 	}, replays[0])
 	assert.Equal(t, seedReplay{
-		assignments: []seedAssignment{{name: "ONEDRIVE_GO_PLANNER_SEED", value: "12"}},
+		assignments: []seedAssignment{{name: "ONEDRIVE_GO_DECIDE_SEED", value: "12"}},
 		race:        true,
-		test:        "TestPlannerModel_RandomTriplesConverge",
-		pkg:         "./internal/sync/internal/syncplan",
+		test:        "TestModel_RandomHistories",
+		pkg:         "./internal/sync/internal/syncdecide",
 	}, replays[1])
 	assert.Empty(t, seedReplaysFromLog("ok  \t"+repoModulePath+"/internal/sync\t3.1s\n"))
 }
@@ -81,7 +81,7 @@ func TestSeedReplayCommandRoundTrips(t *testing.T) {
 
 	for _, command := range []string{
 		testEngineReplay,
-		testPlannerReplay,
+		testDecideReplay,
 		"ONEDRIVE_GO_MODEL_SEED=3 ONEDRIVE_GO_DISPATCH_ORDER=reverse go test -race -run '^TestModel_ChaosGraphConverges$' ./internal/sync",
 	} {
 		replay, ok := parseSeedReplay(command)
@@ -97,7 +97,7 @@ func TestSeedReplayCommandRoundTrips(t *testing.T) {
 	assert.True(t, replay.replays(goTestFailure{pkg: repoModulePath + "/internal/sync", test: "TestModel_ChaosGraphConverges/seed=3"}))
 	assert.True(t, replay.replays(goTestFailure{test: "TestModel_ChaosGraphConverges"}), "a log that never named the package")
 	assert.False(t, replay.replays(goTestFailure{pkg: "./internal/multisync", test: "TestModel_ChaosGraphConverges"}))
-	assert.False(t, replay.replays(goTestFailure{pkg: "./internal/sync", test: "TestPlannerModel_RandomTriplesConverge"}))
+	assert.False(t, replay.replays(goTestFailure{pkg: "./internal/sync", test: "TestModel_RandomHistories"}))
 }
 
 const (
@@ -313,7 +313,7 @@ func TestSeedReplaysFromLogTakesOnlyDeclaredVariables(t *testing.T) {
 		"ONEDRIVE_GO_MODEL_SEED=3 GOTOOLCHAIN=go1.20 " + engine,
 		"ONEDRIVE_GO_MODEL_SEED=3 GOFLAGS=-a " + engine,
 		"ONEDRIVE_GO_MODEL_SEED=3 ONEDRIVE_GO_MODEL_BATCHES=2 " + engine,
-		"ONEDRIVE_GO_PLANNER_SEED=3 " + engine,
+		"ONEDRIVE_GO_DECIDE_SEED=3 " + engine,
 		"ONEDRIVE_GO_MODEL_SEED=3 ONEDRIVE_GO_DISPATCH_ORDER=sideways " + engine,
 		"ONEDRIVE_GO_MODEL_SEED=3 ONEDRIVE_GO_DISPATCH_ORDER=reverse ONEDRIVE_GO_DISPATCH_ORDER=forward " + engine,
 		"ONEDRIVE_GO_MODEL_SEED=3 go test -run '^TestSomethingElse$' ./internal/sync",
@@ -324,7 +324,7 @@ func TestSeedReplaysFromLogTakesOnlyDeclaredVariables(t *testing.T) {
 	}
 	for _, read := range []string{
 		testEngineReplay,
-		testPlannerReplay,
+		testDecideReplay,
 		"ONEDRIVE_GO_MODEL_SEED=3 go test -race -run '^TestModel_ChaosGraphConverges$' ./internal/sync",
 		"ONEDRIVE_GO_MODEL_SEED=3 go test -run '^TestModel_CrashAtSeededPointsRecovers$' ./internal/sync",
 		"ONEDRIVE_GO_MODEL_SEED=3 ONEDRIVE_GO_DISPATCH_ORDER=reverse " + engine,

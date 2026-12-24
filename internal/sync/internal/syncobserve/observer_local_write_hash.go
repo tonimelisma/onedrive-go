@@ -19,8 +19,8 @@ import (
 // quiescence window. Emission is routed through the HashRequests channel →
 // HashAndEmit (which has the watchLoop's ctx).
 //
-// Stale baseline interaction: handleWrite reads the live baseline
-// (RWMutex-protected, updated in-place by CommitMutation). If an action is
+// Stale baseline interaction: handleWrite reads the baseline the store last
+// loaded. If an action is
 // in-flight (dispatched to workers but not yet committed to baseline), the safety scan
 // may re-emit an event for something already being processed. This is safe:
 // the watch loop turns that event into a fresh steady-state replan instead of

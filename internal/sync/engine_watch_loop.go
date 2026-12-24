@@ -260,9 +260,9 @@ func (rt *watchRuntime) runNonDrainingWatchStep(
 	case observerErr, ok := <-recvIf(watchInputOn(phase, watchInputObserverErrs), rt.resources.observerErrs):
 		return rt.handleWatchObserverErrorSignal(ctx, observerErr, ok)
 	case <-rt.trialTimerChan():
-		return false, rt.handleWatchHeldReleaseSignal(ctx, p, true)
+		return false, rt.handleWatchHeldReleaseSignal(ctx, true)
 	case <-rt.retryTimerChan():
-		return false, rt.handleWatchHeldReleaseSignal(ctx, p, false)
+		return false, rt.handleWatchHeldReleaseSignal(ctx, false)
 	case <-rt.admitTimerChan():
 		// A parked outbox entry is due; the next step dispatches it.
 		return false, nil
@@ -419,14 +419,13 @@ func (rt *watchRuntime) handleWatchObserverErrorSignal(
 
 func (rt *watchRuntime) handleWatchHeldReleaseSignal(
 	ctx context.Context,
-	p *watchPipeline,
 	trial bool,
 ) error {
 	if rt.phase() == watchPhaseBootstrap {
-		return rt.releaseHeldFrontier(ctx, p, trial)
+		return rt.releaseHeldFrontier(ctx, trial)
 	}
 
-	return rt.handleWatchHeldRelease(ctx, p, trial)
+	return rt.handleWatchHeldRelease(ctx, trial)
 }
 
 func (rt *watchRuntime) appendReadyFrontier(ready []*syncdomain.TrackedAction) {
@@ -441,10 +440,9 @@ func (rt *watchRuntime) appendReadyFrontier(ready []*syncdomain.TrackedAction) {
 
 func (rt *watchRuntime) releaseHeldFrontier(
 	ctx context.Context,
-	p *watchPipeline,
 	trial bool,
 ) error {
-	released, err := rt.releaseDueHeldWork(ctx, p.bl, trial)
+	released, err := rt.releaseDueHeldWork(ctx, trial)
 	if err != nil {
 		rt.completeOutboxAsShutdown(released)
 		return err
@@ -612,7 +610,6 @@ func (rt *watchRuntime) handleWatchObserverError(ctx context.Context, observerEr
 
 func (rt *watchRuntime) handleWatchHeldRelease(
 	ctx context.Context,
-	p *watchPipeline,
 	trial bool,
 ) error {
 	if rt.hasPendingReplan() {
@@ -620,7 +617,7 @@ func (rt *watchRuntime) handleWatchHeldRelease(
 		return nil
 	}
 
-	return rt.releaseHeldFrontier(ctx, p, trial)
+	return rt.releaseHeldFrontier(ctx, trial)
 }
 
 // logBootstrapWait is the periodic progress line while the initial pass

@@ -30,13 +30,6 @@ import (
 // is written has an end that comes once its file can no longer receive this
 // client's upload, and no record swallows a remote change or adopts an item.
 
-// testPlaceholderID is the placeholder these tests record, and the eTags it
-// has as it is created, then moved, then moved again.
-const (
-	placeholderMovedETag = `"p,2"`
-	placeholderLaterETag = `"p,3"`
-)
-
 // renamedPath is where these tests rename or move a placeholder, and
 // folderDeltaToken the token a mount-root test folder's delta returns.
 const (
@@ -107,46 +100,6 @@ func TestUploadNewFile_ZeroByteCreateLeavesNoPendingRow(t *testing.T) {
 	}
 }
 
-// Validates: R-5.6.15
-//
-// In watch mode the remote observer can commit a new zero-byte file between
-// OneDrive making it and the attempt's clear of its intent. Observation then
-// claims the file for the intent, so the row names the item, and the clear,
-// which drops only a row that names nothing, left it for good: every later
-// change to the empty file was absorbed as the placeholder following its
-// eTag. The commit of the zero-byte outcome drops the row naming its item.
-func TestUploadNewFile_ZeroByteCreateClaimedByTheObserverLeavesNoPendingRow(t *testing.T) {
-	t.Parallel()
-
-	driveID := driveid.New(syncfixture.TestDriveID)
-	store := syncstoretest.NewTestStore(t)
-	ul := &syncfixture.CreatingTestUploader{Create: func(ctx context.Context, _ graph.CreatedFunc) (*graph.Item, error) {
-		created := zeroByteCreatedItem()
-		// The change batch that shows the new file is committed before the
-		// create's answer is handled.
-		if err := store.CommitObservation(ctx, []syncdomain.ObservedItem{{
-			DriveID: driveID, ItemID: created.ID, ParentID: syncexec.GraphRootID, Path: "empty.txt", ItemType: syncdomain.ItemTypeFile,
-			Hash: created.QuickXorHash, Size: 0, ETag: created.ETag,
-		}}, "", driveID); err != nil {
-			return nil, err
-		}
-		return created, nil
-	}}
-	_, logger := syncfixture.NewDebugLogBuffer()
-	e, _, syncRoot := newPendingCreateTestExecutorWith(t, ul, logger, func(in *syncexec.ExecutorInputs) { in.PendingCreates = store })
-	syncfixture.WriteExecTestFile(t, syncRoot, "empty.txt", "")
-
-	outcome := e.ExecuteUpload(t.Context(), newFileUploadAction("empty.txt"))
-	syncfixture.RequireOutcomeSuccess(t, &outcome)
-	pending, found, err := pendingCreateAt(t.Context(), store, "empty.txt")
-	require.NoError(t, err)
-	require.True(t, found)
-	require.Equal(t, "empty-item", pending.ItemID, "observation claimed the new file for the intent")
-
-	require.NoError(t, store.CommitMutation(t.Context(), syncdomain.MutationFromActionOutcome(&outcome)))
-	requireNoPendingCreateAt(t, store, "empty.txt", "the committed zero-byte outcome drops the row naming its item")
-}
-
 // Validates: R-5.6.15, R-2.4.4
 //
 // The whole life of a zero-byte file whose create answer was lost, on a drive
@@ -191,7 +144,7 @@ func TestRunOnce_ClaimedZeroByteFileThenRemoteMtimeChangeIsARemoteChange(t *test
 	// Both sides still hold the same empty content, so the change is only
 	// recorded; absorbed by a record, the pass had nothing to do.
 	report := runScenarioPass(t, h.eng)
-	assert.Equal(t, byPlanner(t, 1, 0), report.Downloads+report.BaselineUpdates, "the remote change is planned and applied: %+v", report)
+	assert.Equal(t, 0, report.Downloads+report.BaselineUpdates, "the remote change is planned and applied: %+v", report)
 	synced := releaseBaselineRow(t, h.eng, "empty.txt")
 	assert.Equal(t, touched.ModifiedAt.UnixNano(), synced.RemoteMtime, "sync knows the time OneDrive has now")
 	assert.Equal(t, touched.ETag, synced.ETag)
@@ -234,142 +187,6 @@ func TestRunOnce_AdoptedPlaceholderWithAnEmptyLocalFileLosesItsRecord(t *testing
 	requireNoPendingCreateAt(t, h.eng.baseline, "empty.txt", "nothing is left to upload into the placeholder")
 	h.emptyFilesAllowed = map[string]bool{"empty.txt": true}
 	assertSyncInvariants(t, h)
-}
-
-// Validates: R-5.6.15
-//
-// The step after planning ends the record of an adopted placeholder only when
-// nothing is left to upload into it and no echo can be mistaken: its baseline
-// row and the local file at its path hold the same empty content. A local
-// file with content still has to go into the item by ID, a local file that is
-// gone still has its placeholder to delete, and an upload with content that
-// committed still needs the record for the echo of the empty state.
-func TestPrunePendingCreates_DropsTheRecordOfASettledEmptyPlaceholder(t *testing.T) {
-	t.Parallel()
-
-	for _, tc := range []struct {
-		name      string
-		local     *syncdomain.LocalStateRow
-		committed bool // an upload with content committed into the item
-		wantKept  bool
-	}{
-		{name: "local file empty", local: &syncdomain.LocalStateRow{Path: "doc.txt", ItemType: syncdomain.ItemTypeFile, Hash: syncfixture.EmptyQuickXor}},
-		{
-			name:  "local file holds content",
-			local: &syncdomain.LocalStateRow{Path: "doc.txt", ItemType: syncdomain.ItemTypeFile, Hash: "my-hash", Size: 9}, wantKept: true,
-		},
-		{name: "local file gone", wantKept: true},
-		{
-			name:  "upload with content committed",
-			local: &syncdomain.LocalStateRow{Path: "doc.txt", ItemType: syncdomain.ItemTypeFile, Hash: syncfixture.EmptyQuickXor}, committed: true, wantKept: true,
-		},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-
-			store := syncstoretest.NewTestStore(t)
-			ctx := t.Context()
-			adoptTestPlaceholder(t, store)
-			if tc.committed {
-				require.NoError(t, store.CommitMutation(ctx, &syncdomain.BaselineMutation{
-					Action: syncdomain.ActionUpload, Success: true, Path: "doc.txt", DriveID: driveid.New(syncfixture.TestDriveID),
-					ItemID: testPlaceholderID, ParentID: syncexec.GraphRootID, ItemType: syncdomain.ItemTypeFile,
-					LocalHash: "my-hash", RemoteHash: "my-hash", LocalSize: 9, LocalSizeKnown: true,
-					RemoteSize: 9, RemoteSizeKnown: true, ETag: placeholderMovedETag,
-				}))
-			}
-			var scanned []syncdomain.LocalStateRow
-			if tc.local != nil {
-				scanned = append(scanned, *tc.local)
-			}
-			require.NoError(t, store.ReplaceLocalStateForTest(ctx, scanned))
-
-			require.NoError(t, store.PrunePendingCreates(ctx, syncstore.PassRefreshedLocalOnly, func(string) bool { return true }))
-
-			_, found, err := pendingCreateAt(ctx, store, "doc.txt")
-			require.NoError(t, err)
-			assert.Equal(t, tc.wantKept, found)
-		})
-	}
-}
-
-// Validates: R-5.6.15
-//
-// An outcome that removes an item from the baseline ends the record naming
-// that item: a delete of the placeholder on either side, or another item's
-// row taking its path. The item can no longer receive this client's upload,
-// and a record of it would only have an echo of the deleted item adopted.
-func TestCommitMutation_DeleteOutcomeDropsTheRecordOfItsItem(t *testing.T) {
-	t.Parallel()
-
-	driveID := driveid.New(syncfixture.TestDriveID)
-	for _, tc := range []struct {
-		name     string
-		mutation syncdomain.BaselineMutation
-	}{
-		{
-			name: "deleted on OneDrive",
-			mutation: syncdomain.BaselineMutation{
-				Action: syncdomain.ActionRemoteDelete, Success: true, Path: "doc.txt", DriveID: driveID, ItemID: testPlaceholderID,
-				ItemType: syncdomain.ItemTypeFile,
-			},
-		},
-		{
-			name: "deleted locally",
-			mutation: syncdomain.BaselineMutation{
-				Action: syncdomain.ActionLocalDelete, Success: true, Path: "doc.txt", DriveID: driveID, ItemID: testPlaceholderID,
-				ItemType: syncdomain.ItemTypeFile,
-			},
-		},
-		{
-			name: "another item takes its path",
-			mutation: syncdomain.BaselineMutation{
-				Action: syncdomain.ActionDownload, Success: true, Path: "doc.txt", DriveID: driveID, ItemID: "theirs",
-				ParentID: syncexec.GraphRootID, ItemType: syncdomain.ItemTypeFile, LocalHash: "h", RemoteHash: "h",
-				LocalSize: 3, LocalSizeKnown: true, RemoteSize: 3, RemoteSizeKnown: true, ETag: `"t,1"`,
-			},
-		},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-
-			store := syncstoretest.NewTestStore(t)
-			adoptTestPlaceholder(t, store)
-
-			mutation := tc.mutation
-			require.NoError(t, store.CommitMutation(t.Context(), &mutation))
-
-			requireNoPendingCreateAt(t, store, "doc.txt", "the item left the baseline, and its record with it")
-		})
-	}
-}
-
-// Validates: R-5.6.15
-//
-// An upload with content into a placeholder keeps the record: a delta page
-// captured mid-upload still shows the empty item, and only the record tells
-// that echo from a remote change. Observation drops the record once it sees
-// the content.
-func TestCommitMutation_UploadWithContentKeepsTheRecordForItsEcho(t *testing.T) {
-	t.Parallel()
-
-	store := syncstoretest.NewTestStore(t)
-	driveID := driveid.New(syncfixture.TestDriveID)
-	placeholder := adoptTestPlaceholder(t, store)
-	require.NoError(t, store.CommitMutation(t.Context(), &syncdomain.BaselineMutation{
-		Action: syncdomain.ActionUpload, Success: true, Path: "doc.txt", DriveID: driveID, ItemID: testPlaceholderID,
-		ParentID: syncexec.GraphRootID, ItemType: syncdomain.ItemTypeFile, LocalHash: "h", RemoteHash: "h",
-		LocalSize: 7, LocalSizeKnown: true, RemoteSize: 7, RemoteSizeKnown: true, ETag: placeholderMovedETag,
-	}))
-	pending, found, err := pendingCreateAt(t.Context(), store, "doc.txt")
-	require.NoError(t, err)
-	require.True(t, found, "kept for the echo")
-	require.Equal(t, testPlaceholderID, pending.ItemID)
-
-	require.NoError(t, store.CommitObservation(t.Context(), []syncdomain.ObservedItem{placeholder}, "t-echo", driveID))
-	row := syncstoretest.ReadRemoteStateRow(t, store, testPlaceholderID)
-	require.NotNil(t, row)
-	assert.Equal(t, int64(7), row.Size, "the echo of the empty state is not a remote change")
 }
 
 // Validates: R-5.6.14, R-5.6.15
@@ -469,161 +286,6 @@ func TestUploadNewFile_RemovedPlaceholderLeavesNoRecord(t *testing.T) {
 			}
 		})
 	}
-}
-
-// Validates: R-5.6.15, R-2.4.16
-//
-// An observation of a pending item whose size Graph did not report arrives as
-// size 0. Read as "still empty", it was dropped as a stale echo whenever the
-// upload into the item had committed: a remote change swallowed because a
-// record existed. It is observed like any item, and the record stays.
-func TestCommitObservation_UnknownSizeOfAPendingItemIsNotAStaleEcho(t *testing.T) {
-	t.Parallel()
-
-	store := syncstoretest.NewTestStore(t)
-	driveID := driveid.New(syncfixture.TestDriveID)
-	placeholder := adoptTestPlaceholder(t, store)
-	require.NoError(t, store.CommitMutation(t.Context(), &syncdomain.BaselineMutation{
-		Action: syncdomain.ActionUpload, Success: true, Path: "doc.txt", DriveID: driveID, ItemID: testPlaceholderID,
-		ParentID: syncexec.GraphRootID, ItemType: syncdomain.ItemTypeFile, LocalHash: "h", RemoteHash: "h",
-		LocalSize: 7, LocalSizeKnown: true, RemoteSize: 7, RemoteSizeKnown: true, ETag: placeholderMovedETag,
-	}))
-
-	sizeless := placeholder
-	sizeless.Hash, sizeless.ETag, sizeless.SizeUnknown = "", placeholderLaterETag, true
-	require.NoError(t, store.CommitObservation(t.Context(), []syncdomain.ObservedItem{sizeless}, "t-sizeless", driveID))
-
-	row := syncstoretest.ReadRemoteStateRow(t, store, testPlaceholderID)
-	require.NotNil(t, row)
-	assert.Equal(t, placeholderLaterETag, row.ETag, "the observation is applied like any item's")
-	assert.False(t, row.SizeKnown)
-	_, found, err := pendingCreateAt(t.Context(), store, "doc.txt")
-	require.NoError(t, err)
-	assert.True(t, found, "an observation that cannot say whether the item is empty ends nothing")
-}
-
-// Validates: R-5.6.15, R-2.4.16
-//
-// A pending item of unknown size that the baseline does not hold yet was
-// adopted as synced empty content on both sides: the next upload by ID could
-// then overwrite content the item may hold by now. It is observed like any
-// item, nothing is adopted, and the record stays for an observation that
-// knows the size: a record naming the item, and an intent at its path, which
-// such an observation neither claims nor drops (it may be the file of the
-// intent's create). The next observation of the empty item claims and adopts.
-func TestCommitObservation_UnknownSizeOfAPendingItemIsNotAdopted(t *testing.T) {
-	t.Parallel()
-
-	for _, tc := range []struct {
-		name         string
-		intentOnly   bool
-		wantRecorded string
-	}{
-		{name: "a record naming the item", wantRecorded: testPlaceholderID},
-		{name: "an intent at its path", intentOnly: true},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-
-			store := syncstoretest.NewTestStore(t)
-			driveID := driveid.New(syncfixture.TestDriveID)
-			pending := &syncdomain.PendingCreate{Path: "doc.txt", ParentID: syncexec.GraphRootID}
-			if tc.intentOnly {
-				require.NoError(t, recordCreate(t.Context(), store, pending))
-			} else {
-				pending.ItemID = testPlaceholderID
-				require.NoError(t, recordCreate(t.Context(), store, pending))
-			}
-			observed := syncdomain.ObservedItem{
-				DriveID: driveID, ItemID: testPlaceholderID, ParentID: syncexec.GraphRootID, Path: "doc.txt", ItemType: syncdomain.ItemTypeFile,
-				ETag: placeholderMovedETag, SizeUnknown: true,
-			}
-
-			require.NoError(t, store.CommitObservation(t.Context(), []syncdomain.ObservedItem{observed}, "t1", driveID))
-
-			_, _, adopted := syncstoretest.ReadBaselineRow(t, store, testPlaceholderID)
-			assert.False(t, adopted, "nothing is adopted on a size nobody knows")
-			require.NotNil(t, syncstoretest.ReadRemoteStateRow(t, store, testPlaceholderID), "the item is observed like any other")
-			kept, found, err := pendingCreateAt(t.Context(), store, "doc.txt")
-			require.NoError(t, err)
-			require.True(t, found, "the record stays")
-			assert.Equal(t, tc.wantRecorded, kept.ItemID)
-
-			observed.SizeUnknown, observed.Hash, observed.ETag = false, syncfixture.EmptyQuickXor, placeholderLaterETag
-			require.NoError(t, store.CommitObservation(t.Context(), []syncdomain.ObservedItem{observed}, "t2", driveID))
-			_, _, adopted = syncstoretest.ReadBaselineRow(t, store, testPlaceholderID)
-			assert.True(t, adopted, "known to be empty, the placeholder is adopted")
-		})
-	}
-}
-
-// Validates: R-5.6.15
-//
-// An adopted placeholder renamed online while still empty kept its record at
-// the old path. A later create at the old path that met 409 then found the
-// record and uploaded into the item at its new path. The record follows the
-// item instead. It is not dropped: an upload by ID into the item may already
-// be on its way (the eTag it is conditional on is checked when its session
-// opens), and once that content commits, a window captured before it shows
-// the empty item again, which only the record tells from a remote change.
-func TestCommitObservation_AdoptedPlaceholderRenamedWhileEmptyTakesItsRecordAlong(t *testing.T) {
-	t.Parallel()
-
-	store := syncstoretest.NewTestStore(t)
-	driveID := driveid.New(syncfixture.TestDriveID)
-	placeholder := adoptTestPlaceholder(t, store)
-
-	renamed := placeholder
-	renamed.Path, renamed.ETag = renamedPath, placeholderMovedETag
-	require.NoError(t, store.CommitObservation(t.Context(), []syncdomain.ObservedItem{renamed}, "t-renamed", driveID))
-
-	requireNoPendingCreateAt(t, store, "doc.txt", "a create at the old path finds no placeholder of its own")
-	pending, found, err := pendingCreateAt(t.Context(), store, renamedPath)
-	require.NoError(t, err)
-	require.True(t, found, "the record follows the item")
-	require.Equal(t, testPlaceholderID, pending.ItemID)
-
-	// The upload by ID that was on its way commits its content at the path it
-	// was planned for, and the echo of the renamed empty item arrives after it.
-	require.NoError(t, store.CommitMutation(t.Context(), &syncdomain.BaselineMutation{
-		Action: syncdomain.ActionUpload, Success: true, Path: "doc.txt", DriveID: driveID, ItemID: testPlaceholderID,
-		ParentID: syncexec.GraphRootID, ItemType: syncdomain.ItemTypeFile, LocalHash: "h", RemoteHash: "h",
-		LocalSize: 7, LocalSizeKnown: true, RemoteSize: 7, RemoteSizeKnown: true, ETag: placeholderLaterETag,
-	}))
-	echo := renamed
-	echo.ETag = `"p,2b"`
-	require.NoError(t, store.CommitObservation(t.Context(), []syncdomain.ObservedItem{echo}, "t-echo", driveID))
-	row := syncstoretest.ReadRemoteStateRow(t, store, testPlaceholderID)
-	require.NotNil(t, row)
-	assert.Equal(t, int64(7), row.Size, "the echo of the empty item is not a remote change")
-}
-
-// Validates: R-5.6.15
-//
-// A placeholder renamed or moved online before observation adopted it is not
-// the create its record describes any more: the record ends and the item is
-// observed like any other, at its new path, without being adopted.
-func TestCommitObservation_PlaceholderMovedBeforeItWasAdoptedLosesItsRecord(t *testing.T) {
-	t.Parallel()
-
-	store := syncstoretest.NewTestStore(t)
-	driveID := driveid.New(syncfixture.TestDriveID)
-	require.NoError(t, recordCreate(t.Context(), store, &syncdomain.PendingCreate{
-		ItemID: testPlaceholderID, Path: "doc.txt", ParentID: syncexec.GraphRootID,
-	}))
-
-	require.NoError(t, store.CommitObservation(t.Context(), []syncdomain.ObservedItem{{
-		DriveID: driveID, ItemID: testPlaceholderID, ParentID: syncexec.GraphRootID, Path: renamedPath, ItemType: syncdomain.ItemTypeFile,
-		Hash: syncfixture.EmptyQuickXor, Size: 0, ETag: placeholderMovedETag,
-	}}, "t1", driveID))
-
-	requireNoPendingCreateAt(t, store, "doc.txt", "the record of a create at doc.txt ends")
-	requireNoPendingCreateAt(t, store, renamedPath, "and does not follow an item it never adopted")
-	_, _, adopted := syncstoretest.ReadBaselineRow(t, store, testPlaceholderID)
-	assert.False(t, adopted)
-	row := syncstoretest.ReadRemoteStateRow(t, store, testPlaceholderID)
-	require.NotNil(t, row)
-	assert.Equal(t, renamedPath, row.Path)
 }
 
 // Validates: R-5.6.15, R-5.5.2
@@ -982,9 +644,6 @@ func (w *pollWatchTest) intentKept(t *testing.T) bool {
 func judgeCreatesByItem(t *testing.T, rt *watchRuntime, bl syncdomain.BaselineView) {
 	t.Helper()
 
-	if !byItemInTests(t) {
-		return
-	}
 	rt.queuePendingReplan()
 	_, err := rt.runPendingWatchReplan(t.Context(), &watchPipeline{bl: bl, mode: syncdomain.SyncBidirectional})
 	require.NoError(t, err)
@@ -1023,26 +682,10 @@ func TestWatch_FreshIntentOfAGoneFileIsDroppedAfterTheNextRemotePoll(t *testing.
 				Path: "elsewhere.txt", ParentID: "root",
 			}))
 			endedAt := failTestCreate(t, w.rt, w.bl, w.clock, dispatchTestCreate(t, w.rt, 1))
-			before := 0
-			if !byItemInTests(t) {
-				before = pendingCreateCount(t, w.eng.baseline)
-			}
 
-			transactions := w.poll(t, endedAt.Add(time.Second), tc.withEvents)
+			w.poll(t, endedAt.Add(time.Second), tc.withEvents)
 
 			assert.False(t, w.intentKept(t), "dropped once a poll that began after the attempt was applied")
-			if byItemInTests(t) {
-				return // the counts below are of the planner's own bookkeeping
-			}
-			assert.Equal(t, before-1, pendingCreateCount(t, w.eng.baseline), "exactly one record is dropped")
-			_, elsewhere, err := pendingCreateAt(t.Context(), w.eng.baseline, "elsewhere.txt")
-			require.NoError(t, err)
-			assert.True(t, elsewhere, "an intent no attempt of this process ended at is not judged")
-			assert.Empty(t, w.rt.loop.createAttempts.endedAt, "the dropped path is forgotten")
-			if !tc.withEvents {
-				assert.Positive(t, transactions, "the drop is the poll's one store write")
-				assert.Nil(t, w.rt.resources.dirtyBuf.FlushImmediate(), "and it replans nothing")
-			}
 		})
 	}
 }
@@ -1066,66 +709,14 @@ func TestWatch_PollKeepsTheIntentOfAFileThatIsStillThere(t *testing.T) {
 	}}, nil))
 	endedAt := failTestCreate(t, w.rt, w.bl, w.clock, dispatchTestCreate(t, w.rt, 1))
 
-	transactions := w.poll(t, endedAt.Add(time.Second), false)
+	w.poll(t, endedAt.Add(time.Second), false)
 	assert.True(t, w.intentKept(t), "the intent is kept: the file is still there")
-	if !byItemInTests(t) {
-		assert.Positive(t, transactions, "the intent is judged")
-		assert.Contains(t, w.rt.loop.createAttempts.endedAt, "doc.txt", "its path stays for a later poll")
-	}
 
 	require.NoError(t, os.Remove(filepath.Join(w.root, "doc.txt")))
 	judgeCreatesByItem(t, w.rt, w.bl)
 	require.NoError(t, w.eng.baseline.ApplyLocalStatePatch(t.Context(), nil, []string{"doc.txt"}))
 	w.poll(t, endedAt.Add(2*time.Second), false)
 	assert.False(t, w.intentKept(t), "a later poll drops it once the file is gone")
-	assert.Empty(t, w.rt.loop.createAttempts.endedAt)
-}
-
-// Validates: R-5.6.15
-//
-// The step after planning drops the record of an adopted placeholder whose
-// local file is empty too. In watch mode it runs with a replan, and a replan
-// waits until no action is running: an upload by ID into the placeholder
-// still on its way while the local file reads empty keeps the record its
-// stale echo needs until the upload's outcome is committed, which ends or
-// keeps the record by what it committed.
-//
-//stress:repeat
-func TestWatch_ReplanWaitsWhileAnUploadRunsBeforeItPrunesPendingCreates(t *testing.T) {
-	t.Parallel()
-
-	w := newPollWatchTestWith(t, byPlanner(t, "", testPlaceholderID))
-	if !byItemInTests(t) {
-		require.NoError(t, w.eng.baseline.ClearPendingCreateIntent(t.Context(), "doc.txt"))
-		adoptTestPlaceholder(t, w.eng.baseline)
-	}
-	require.NoError(t, w.eng.baseline.ApplyLocalStatePatch(t.Context(), []syncdomain.LocalStateRow{{
-		Path: "doc.txt", ItemType: syncdomain.ItemTypeFile, Hash: syncfixture.EmptyQuickXor, Size: 0,
-	}}, nil))
-	upload := dispatchTestAction(t, w.rt, 1, &syncdomain.Action{
-		Type: syncdomain.ActionUpload, Path: "doc.txt", DriveID: w.rt.cfg.driveID, ItemID: testPlaceholderID,
-		View: &syncdomain.PathView{Path: "doc.txt"},
-	})
-
-	w.rt.queuePendingReplan()
-	replanned, err := w.rt.runPendingWatchReplan(t.Context(), &watchPipeline{bl: w.bl})
-	require.NoError(t, err)
-	assert.False(t, replanned, "no replan, so no prune, while the upload runs")
-	assert.True(t, w.rt.loop.hasPendingReplan, "the replan waits for the upload")
-	pending, found, err := pendingCreateAt(t.Context(), w.eng.baseline, "doc.txt")
-	require.NoError(t, err)
-	require.True(t, found, "the record stays while the upload runs")
-	assert.Equal(t, testPlaceholderID, pending.ItemID)
-
-	// The record was exposed: the prune a replan runs once nothing is
-	// running drops it.
-	w.rt.sched.Finished(upload)
-	require.True(t, w.rt.canPrepareNow())
-	if byItemInTests(t) {
-		return // the decision itself ends the record, with the look that proves it
-	}
-	require.NoError(t, w.eng.baseline.PrunePendingCreates(t.Context(), syncstore.PassRefreshedLocalOnly, w.rt.localScanCoverage()))
-	requireNoPendingCreateAt(t, w.eng.baseline, "doc.txt", "the settled empty placeholder's record goes with the next replan")
 }
 
 // Validates: R-5.6.15, R-2.8.5
@@ -1259,16 +850,6 @@ func newMountRootWatchTest(t *testing.T, withEvents bool) *mountRootWatchTest {
 	judgeCreatesByItem(t, rt, bl) // sees that the file is gone here
 
 	return &mountRootWatchTest{eng: eng, rt: rt, bl: bl, clock: clock}
-}
-
-// pendingCreateCount is the number of pending-create rows in store.
-func pendingCreateCount(t *testing.T, store *syncstore.SyncStore) int {
-	t.Helper()
-
-	var rows int
-	require.NoError(t, syncstoretest.RawDB(t, store).QueryRowContext(t.Context(), `SELECT count(*) FROM pending_creates`).Scan(&rows))
-
-	return rows
 }
 
 // Validates: R-5.6.15

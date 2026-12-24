@@ -68,9 +68,9 @@ func TestSeedRun_AppliesOneRuleToEveryFamily(t *testing.T) {
 // With none of their variables set, each family runs its own default seeds,
 // with and without the race detector. The chaos run's plain seeds add its
 // race seed, which a plain run affords since it runs in virtual time; the
-// planner model's plain run takes its first fifty seeds, about 0.07 s each.
+// decision model, which plays without a file system, takes 300 seeds.
 func TestSeededFamilies_DefaultRunsAreTheFamiliesOwnDefaults(t *testing.T) {
-	for _, vars := range []syncfixture.SeedVars{modelSeedVars(), syncfixture.PlannerSeedVars(), syncfixture.DecideSeedVars(), chaosSeedVars()} {
+	for _, vars := range []syncfixture.SeedVars{modelSeedVars(), syncfixture.DecideSeedVars(), chaosSeedVars()} {
 		t.Setenv(vars.Single, "")
 		t.Setenv(vars.Count, "")
 		t.Setenv(vars.Start, "")
@@ -85,21 +85,19 @@ func TestSeededFamilies_DefaultRunsAreTheFamiliesOwnDefaults(t *testing.T) {
 		return seeds
 	}
 	want := map[string][]uint64{
-		"engine":  {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12},
-		"crash":   {1, 2, 3, 4},
-		"planner": first(50),
-		"decide":  first(300),
-		"chaos":   {1, 2, chaosRaceSeed},
+		"engine": {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12},
+		"crash":  {1, 2, 3, 4},
+		"decide": first(300),
+		"chaos":  {1, 2, chaosRaceSeed},
 	}
 	if syncfixture.RaceDetectorEnabled {
-		want = map[string][]uint64{"engine": {1, 2}, "crash": {1}, "planner": {1}, "decide": first(20), "chaos": {chaosRaceSeed}}
+		want = map[string][]uint64{"engine": {1, 2}, "crash": {1}, "decide": first(20), "chaos": {chaosRaceSeed}}
 	}
 	assert.Equal(t, want, map[string][]uint64{
-		"engine":  modelSeeds(t),
-		"crash":   modelCrashSeeds(t),
-		"planner": syncfixture.PlannerModelSeeds(t),
-		"decide":  syncfixture.DecideModelSeeds(t),
-		"chaos":   chaosSeeds(t),
+		"engine": modelSeeds(t),
+		"crash":  modelCrashSeeds(t),
+		"decide": syncfixture.DecideModelSeeds(t),
+		"chaos":  chaosSeeds(t),
 	})
 }
 

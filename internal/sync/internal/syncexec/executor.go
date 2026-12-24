@@ -77,13 +77,10 @@ type ExecutorConfig struct {
 	// isSharedFolder is ExecutorInputs.IsSharedFolder; nil for none.
 	isSharedFolder func(relPath string, info fs.FileInfo) bool
 
-	// pendingCreates records new files whose empty item exists before their
-	// content is sent (R-5.6.15).
-	pendingCreates PendingCreateStore
-
-	// moveIntents records a local file move before its rename, so an old
-	// name the move could not remove is its known leftover (R-2.12.9).
-	moveIntents LocalMoveIntentStore
+	// notes is where the step that runs is written down: executeStep sets it,
+	// and an operation of no step, a release of a tree, makes and moves
+	// nothing.
+	notes Notes
 
 	// parentChecks remembers the remote parents already read live for the
 	// plan being executed, so sibling creates do not read them again.
@@ -111,8 +108,7 @@ func (e *Executor) onOneDrive(action *syncdomain.Action) string {
 
 // ExecutorInputs is everything NewExecutorConfig builds an executor
 // configuration from. Items, Transfers, SyncTree, DriveID,
-// Logger, PendingCreates, MoveIntents and Now are required;
-// the rest may be zero.
+// Logger and Now are required; the rest may be zero.
 type ExecutorInputs struct {
 	Items ItemClient
 	// Transfers handles unified download/upload with resume and disk space
@@ -132,12 +128,6 @@ type ExecutorInputs struct {
 	// binding made after startup is seen here too.
 	SyncRootIdentity *syncdomain.SyncRootIdentity
 	PathConvergence  driveops.PathConvergence
-	// PendingCreates records new files whose empty item exists before their
-	// content is sent (R-5.6.15).
-	PendingCreates PendingCreateStore
-	// MoveIntents records each local file move before its rename
-	// (R-2.12.9).
-	MoveIntents LocalMoveIntentStore
 	// Now is the executor's clock, the engine's run clock in production.
 	Now func() time.Time
 	// IsSharedFolder, when set, reports whether the directory found at a
@@ -170,8 +160,6 @@ func NewExecutorConfig(in *ExecutorInputs) (*ExecutorConfig, error) {
 		contentFilter:    syncdomain.NewContentFilter(syncdomain.CloneContentFilterConfig(in.ContentFilter)),
 		syncRootIdentity: in.SyncRootIdentity,
 		pathConvergence:  in.PathConvergence,
-		pendingCreates:   in.PendingCreates,
-		moveIntents:      in.MoveIntents,
 		nowFunc:          in.Now,
 		isSharedFolder:   in.IsSharedFolder,
 		hooks:            in.Hooks,
@@ -192,8 +180,6 @@ func (in *ExecutorInputs) missingRequiredField() string {
 		{name: "SyncTree", missing: in.SyncTree == nil},
 		{name: "DriveID", missing: in.DriveID.IsZero()},
 		{name: "Logger", missing: in.Logger == nil},
-		{name: "PendingCreates", missing: in.PendingCreates == nil},
-		{name: "MoveIntents", missing: in.MoveIntents == nil},
 		{name: "Now", missing: in.Now == nil},
 	}
 	for _, field := range required {
@@ -472,9 +458,8 @@ func (e *Executor) adoptExistingRemoteFolder(
 	return nil, stalePreconditionError("folder create %s: OneDrive already has another item with this name", name)
 }
 
-// createRemoteFolder creates a folder on OneDrive. The DAG guarantees parent
-// folder creates complete before children, so ResolveParentID finds the parent
-// in the baseline (committed by CommitMutation before DepGraph.Complete).
+// createRemoteFolder creates a folder on OneDrive. Its step is ready only once
+// the folder it goes into is made and recorded, so ResolveParentID finds it.
 func (e *Executor) createRemoteFolder(ctx context.Context, action *syncdomain.Action) syncdomain.ActionOutcome {
 	parentID, err := e.ResolveParentID(action.Path)
 	if err != nil {

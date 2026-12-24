@@ -196,18 +196,6 @@ linters:
               desc: the store imports the vocabulary, the types of the decision it keeps and the shortcut-root planners it runs in its transactions
             - pkg: github.com/tonimelisma/onedrive-go/internal/sync/
               desc: the store imports the vocabulary, the types of the decision it keeps and the shortcut-root planners it runs in its transactions
-        sync-plan-only-domain:
-          list-mode: lax
-          files:
-            - "**/internal/sync/internal/syncplan/*.go"
-            - "!$test"
-          allow:
-            - github.com/tonimelisma/onedrive-go/internal/sync/syncdomain$
-          deny:
-            - pkg: github.com/tonimelisma/onedrive-go/internal/sync$
-              desc: the planner imports the vocabulary alone, never the store, the observers or the executor
-            - pkg: github.com/tonimelisma/onedrive-go/internal/sync/
-              desc: the planner imports the vocabulary alone, never the store, the observers or the executor
         sync-decide-only-domain:
           list-mode: lax
           files:
@@ -267,7 +255,6 @@ linters:
             - github.com/tonimelisma/onedrive-go/internal/sync/syncdomain$
             - github.com/tonimelisma/onedrive-go/internal/sync/syncshortcut$
             - github.com/tonimelisma/onedrive-go/internal/sync/syncstore$
-            - github.com/tonimelisma/onedrive-go/internal/sync/internal/syncplan$
             - github.com/tonimelisma/onedrive-go/internal/sync/internal/syncdecide$
             - github.com/tonimelisma/onedrive-go/internal/sync/internal/syncobserve$
             - github.com/tonimelisma/onedrive-go/internal/sync/internal/syncexec$

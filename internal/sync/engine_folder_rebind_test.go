@@ -3,14 +3,11 @@ package sync
 import (
 	"testing"
 
-	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncplan"
-
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
-	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncstoretest"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 )
 
@@ -76,78 +73,4 @@ func TestRunOnce_FullRescanWithEveryFolderReboundPlansNoTransfers(t *testing.T) 
 		require.True(t, found, p)
 		assert.Equal(t, want, entry.ItemID, p)
 	}
-}
-
-// Validates: R-2.10.49
-func TestCommitMutation_FolderReboundAtSamePathRebindsItsChildren(t *testing.T) {
-	t.Parallel()
-
-	mgr := syncstoretest.NewTestStore(t)
-	ctx := t.Context()
-	driveID := driveid.New(syncfixture.EngineTestDriveID)
-	_, err := syncstoretest.RawDB(t, mgr).ExecContext(ctx, `
-		INSERT INTO baseline (item_id, path, parent_id, item_type) VALUES
-			('photos-1', 'Photos', 'root', 'folder'),
-			('pic-1', 'Photos/a.jpg', 'photos-1', 'file')`)
-	require.NoError(t, err)
-
-	require.NoError(t, mgr.CommitMutation(ctx, &syncdomain.BaselineMutation{
-		Action: syncdomain.ActionBaselineUpdate, Success: true, Path: "Photos", DriveID: driveID,
-		ItemID: "photos-2", ParentID: "root", ItemType: syncdomain.ItemTypeFolder,
-	}))
-
-	var parentID string
-	require.NoError(t, syncstoretest.RawDB(t, mgr).QueryRowContext(ctx,
-		`SELECT parent_id FROM baseline WHERE item_id = 'pic-1'`).Scan(&parentID))
-	assert.Equal(t, "photos-2", parentID)
-}
-
-// Validates: R-2.10.49
-func TestQueryReconciliationState_FolderWithNewItemIDAtSamePathIsBaselineUpdate(t *testing.T) {
-	t.Parallel()
-
-	mgr := syncstoretest.NewTestStore(t)
-	ctx := t.Context()
-	driveID := driveid.New(syncfixture.EngineTestDriveID)
-	_, err := syncstoretest.RawDB(t, mgr).ExecContext(ctx,
-		`INSERT INTO baseline (item_id, path, parent_id, item_type) VALUES ('id1', 'X', 'root', 'folder')`)
-	require.NoError(t, err)
-	require.NoError(t, mgr.ReplaceLocalStateForTest(ctx, []syncdomain.LocalStateRow{{Path: "X", ItemType: syncdomain.ItemTypeFolder}}))
-	require.NoError(t, mgr.CommitObservation(ctx, []syncdomain.ObservedItem{
-		{DriveID: driveID, ItemID: "id2", Path: "X", ItemType: syncdomain.ItemTypeFolder},
-	}, "", driveID))
-
-	rows := reconciliationRowsForStore(t, mgr)
-	require.Len(t, rows, 1)
-	assert.Equal(t, syncplan.ReconcileBaselineUpdate, rows[0].ReconciliationKind)
-}
-
-// Validates: R-2.10.49
-func TestCommitMutation_FolderRebindUpdatesCachedChildren(t *testing.T) {
-	t.Parallel()
-
-	mgr := syncstoretest.NewTestStore(t)
-	ctx := t.Context()
-	driveID := driveid.New(syncfixture.EngineTestDriveID)
-	_, err := syncstoretest.RawDB(t, mgr).ExecContext(ctx, `
-		INSERT INTO baseline (item_id, path, parent_id, item_type) VALUES
-			('photos-1', 'Photos', 'root', 'folder'),
-			('pic-1', 'Photos/a.jpg', 'photos-1', 'file')`)
-	require.NoError(t, err)
-	bl, err := mgr.Load(ctx)
-	require.NoError(t, err)
-
-	require.NoError(t, mgr.CommitMutation(ctx, &syncdomain.BaselineMutation{
-		Action: syncdomain.ActionBaselineUpdate, Success: true, Path: "Photos", DriveID: driveID,
-		ItemID: "photos-2", ParentID: "root", ItemType: syncdomain.ItemTypeFolder,
-	}))
-
-	child, found := bl.GetByPath("Photos/a.jpg")
-	require.True(t, found)
-	assert.Equal(t, "photos-2", child.ParentID, "the cached child follows its folder's new ID")
-	folder, found := bl.GetByID("photos-2")
-	require.True(t, found)
-	assert.Equal(t, "Photos", folder.Path)
-	_, stale := bl.GetByID("photos-1")
-	assert.False(t, stale, "the dead ID is gone from the cache")
 }

@@ -82,14 +82,13 @@ func TestSyncHistories_EndAsTheirFixesPromised(t *testing.T) {
 		t.Run(h.Name, func(t *testing.T) {
 			t.Parallel()
 
-			if byItemInTests(t) {
-				h = historyByItem(h)
-				if strings.Contains(strings.Join(h.Steps, "\n"), historyUnrecorded) {
-					playUnrecorded(t, h)
+			h = historyByItem(h)
+			if strings.Contains(strings.Join(h.Steps, "\n"), historyUnrecorded) {
+				playUnrecorded(t, h)
 
-					return
-				}
+				return
 			}
+
 			first := playHistory(t, h, noRefusal)
 			outcomes[i].Results = append(outcomes[i].Results, first.result)
 			if !h.RefuseEachCreate {
@@ -188,7 +187,7 @@ func (p *historyPlay) play() *historyPlay {
 	t.Helper()
 
 	for i, step := range h.Steps {
-		if byItemInTests(p.t) && i+1 < len(h.Steps) && strings.HasPrefix(h.Steps[i+1], historyUnrecorded) {
+		if i+1 < len(h.Steps) && strings.HasPrefix(h.Steps[i+1], historyUnrecorded) {
 			if strings.HasPrefix(step, "here: ") {
 				p.linkDuringSync(step)
 
@@ -310,7 +309,7 @@ func refusedCreate() error {
 func (p *historyPlay) step(step string) {
 	p.t.Helper()
 
-	if byItemInTests(p.t) && strings.HasPrefix(step, historyUnrecorded) {
+	if strings.HasPrefix(step, historyUnrecorded) {
 		p.armCrashHere()
 
 		return
@@ -439,14 +438,9 @@ func (p *historyPlay) fault(words []string, content string) {
 	case "save-during-replace":
 		at := p.here(words[1])
 		p.saved.Store(&content)
-		eng.armExecCrash(func(point string) error {
-			// By item, the old file is deleted in a step of its own.
-			gap := point == syncdomain.CrashPointLocalMoveDestinationRemoved
-			if byItemInTests(p.t) {
-				_, err := os.Lstat(at)
-				gap = errors.Is(err, os.ErrNotExist)
-			}
-			if !gap || p.saved.Swap(nil) == nil {
+		eng.armExecCrash(func(string) error {
+			// The old file is deleted in a step of its own: save in the gap.
+			if _, err := os.Lstat(at); !errors.Is(err, os.ErrNotExist) || p.saved.Swap(nil) == nil {
 				return nil
 			}
 

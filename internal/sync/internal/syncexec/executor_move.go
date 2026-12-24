@@ -86,7 +86,7 @@ func (e *Executor) ExecuteLocalMove(ctx context.Context, action *syncdomain.Acti
 	spellingOnly := isLocalSpellingOnlyMove(action.OldPath, action.Path)
 	recordsIntent := !spellingOnly && movedItemType(action) == syncdomain.ItemTypeFile
 	if recordsIntent {
-		if err := e.moveIntents.RecordLocalMoveIntent(ctx, action.OldPath, action.Path); err != nil {
+		if err := e.notes.RecordLocalMoveIntent(ctx, action.OldPath, action.Path); err != nil {
 			return e.failedOutcomeWithFailure(action, syncdomain.ActionLocalMove,
 				fmt.Errorf("recording the move of %s: %w", action.OldPath, err),
 				action.OldPath, syncdomain.PermissionCapabilityUnknown)
@@ -218,17 +218,10 @@ func (e *Executor) renameLocal(oldPath, newPath string, spellingOnly bool) (oldN
 // that path as always.
 func (e *Executor) clearLocalMoveIntent(ctx context.Context, oldPath string) {
 	if err := RunDetachedStoreAccess(ctx, e.detachedStoreBound(), func(clearCtx context.Context) error {
-		return e.moveIntents.ClearLocalMoveIntent(clearCtx, oldPath)
+		return e.notes.ClearLocalMoveIntent(clearCtx, oldPath)
 	}); err != nil {
 		e.logger.Warn("Could not clear the record of a local move", slog.String("path", oldPath), slog.Any("error", err))
 	}
-}
-
-// LocalMoveIntentStore is the executor's narrow view of the sync store's
-// local move intents (store_local_move_intents.go).
-type LocalMoveIntentStore interface {
-	RecordLocalMoveIntent(ctx context.Context, oldPath, newPath string) error
-	ClearLocalMoveIntent(ctx context.Context, oldPath string) error
 }
 
 // namesOneLocalEntry reports whether oldPath and newPath name one entry, as

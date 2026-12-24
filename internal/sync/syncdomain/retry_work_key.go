@@ -8,7 +8,7 @@ package syncdomain
 // work by it in memory, and it was declared beside the *Row types only because
 // the store is what writes it down.
 type RetryWorkKey struct {
-	// Item is the item of the work in a plan by item, 0 otherwise. Work of an
+	// Item is the item of the work, 0 for work of none. Work of an
 	// item stays the same work when it, or a folder above it, gets another
 	// name; Path and OldPath say where it is.
 	Item       int64

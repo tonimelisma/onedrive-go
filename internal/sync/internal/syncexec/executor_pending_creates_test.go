@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log/slog"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -13,27 +14,25 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/driveops"
 	"github.com/tonimelisma/onedrive-go/internal/graph"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
-	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncstoretest"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
-	"github.com/tonimelisma/onedrive-go/internal/sync/syncstore"
 	"github.com/tonimelisma/onedrive-go/internal/synctree"
 )
 
 // newPendingCreateTestExecutor returns an executor that uploads through ul and
-// records its pending creates in a real store, plus that store and the sync
-// root.
-func newPendingCreateTestExecutor(t *testing.T, ul driveops.Uploader, logger *slog.Logger) (*Executor, *syncstore.SyncStore, string) {
+// records its pending creates in memory, plus those records and the sync root.
+func newPendingCreateTestExecutor(t *testing.T, ul driveops.Uploader, logger *slog.Logger) (*Executor, *syncfixture.MemoryExecutorRecords, string) {
 	t.Helper()
 
 	syncRoot := t.TempDir()
 	syncTree, err := synctree.Open(syncRoot)
 	require.NoError(t, err)
 	dl := &syncfixture.ExecutorMockDownloader{}
-	store := syncstoretest.NewTestStore(t)
+	store := syncfixture.NewMemoryExecutorRecords(time.Now)
 	cfg := mustNewExecutorConfig(t, &ExecutorInputs{
 		Items: &syncfixture.ExecutorMockItemClient{}, Transfers: driveops.NewTransferManager(dl, ul, nil, logger), SyncTree: syncTree,
-		DriveID: driveid.New(syncfixture.TestDriveID), Logger: logger, PendingCreates: store,
+		DriveID: driveid.New(syncfixture.TestDriveID), Logger: logger,
 	})
+	cfg.KeepNotesForTest(store)
 
 	return NewExecution(cfg, syncfixture.EmptyBaseline()), store, syncRoot
 }

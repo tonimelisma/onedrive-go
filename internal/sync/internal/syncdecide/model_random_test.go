@@ -6,10 +6,11 @@ import (
 	"maps"
 	"os"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
-	"github.com/stretchr/testify/require"
+	"github.com/stretchr/testify/assert"
 
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
@@ -55,10 +56,8 @@ func (m *mix) isCalm() bool {
 // ending is what one random history came to.
 type ending struct {
 	bad string // what must never be
-	// causes counts what is there for a listed cause.
-	causes map[string]int
 	// returned are contents the user removed that are there, twice those that
-	// are there more than once.
+	// are there more than once, both without a listed cause.
 	returned, twice []string
 	// unfilled says that an empty file is there which the user did not make:
 	// OneDrive was asked for it and its answer went unheard.
@@ -116,7 +115,7 @@ func (r *randomRun) mayDestroy(content string) bool {
 }
 
 func (r *randomRun) play() (end *ending) {
-	end = &ending{rules: r.sync.rules, causes: map[string]int{}}
+	end = &ending{rules: r.sync.rules}
 	for round := range r.rounds {
 		last := round == r.rounds-1
 		var err error
@@ -304,10 +303,7 @@ func (r *randomRun) judge(end *ending) {
 		case !r.user.alive[content]:
 			end.bad = "made up: " + content
 		case extra <= 0 || r.user.linked[content]:
-		case r.whyBack(content) != "":
-			end.causes[r.whyBack(content)]++
-		case r.whyTwice(content) != "":
-			end.causes["twice: "+r.whyTwice(content)]++
+		case r.whyBack(content) != "" || r.whyTwice(content) != "":
 		case r.user.isRemoved(content):
 			end.returned = append(end.returned, content)
 		default:
@@ -345,38 +341,21 @@ func (r *randomRun) whyTwice(content string) string {
 func TestModel_RandomHistories(t *testing.T) {
 	t.Parallel()
 
-	seeds := syncfixture.DecideModelSeeds(t)
-	for _, m := range mixes() {
-		if only := os.Getenv("ONEDRIVE_GO_DECIDE_MIX"); only != "" && only != m.name {
-			continue
-		}
-		t.Run(m.name, func(t *testing.T) {
+	only := os.Getenv("ONEDRIVE_GO_DECIDE_MIX")
+	for _, seed := range syncfixture.DecideModelSeeds(t) {
+		t.Run("seed="+strconv.FormatUint(seed, 10), func(t *testing.T) {
 			t.Parallel()
 
-			var bad, returned, twice []string
-			causes := map[string]int{}
-			for _, seed := range seeds {
+			syncfixture.LogSeedReplayOnFailure(t, syncfixture.DecideModelSeedEnv, seed)
+			for _, m := range mixes() {
+				if only != "" && only != m.name {
+					continue
+				}
 				end := newRandomRun(&m, int64(seed)).playSafely()
-				if end.bad != "" || len(end.returned)+len(end.twice) > 0 {
-					syncfixture.LogSeedReplayOnFailure(t, syncfixture.DecideModelSeedEnv, seed)
-				}
-				for cause, n := range end.causes {
-					causes[cause] += n
-				}
-				if end.bad != "" {
-					bad = append(bad, fmt.Sprintf("%d: %s", seed, end.bad))
-				}
-				if len(end.returned) > 0 {
-					returned = append(returned, fmt.Sprint(seed, end.returned))
-				}
-				if len(end.twice) > 0 {
-					twice = append(twice, fmt.Sprint(seed, end.twice))
-				}
+				assert.Empty(t, end.bad, m.name)
+				assert.Empty(t, end.returned, "%s: removed, and there for no listed cause", m.name)
+				assert.Empty(t, end.twice, "%s: there twice for no listed cause", m.name)
 			}
-			t.Logf("%d histories: %v, %d returned %.300v, %d twice %.300v", len(seeds), causes, len(returned), returned, len(twice), twice)
-			require.Empty(t, bad)
-			require.Empty(t, returned, "removed, and there for no listed cause")
-			require.Empty(t, twice, "there twice for no listed cause")
 		})
 	}
 }

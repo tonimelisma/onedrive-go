@@ -34,8 +34,8 @@ func engineKeptSeeds() []keptSeeds {
 		},
 		{
 			// 360544: the store refused the re-key of a folder below which
-			// an item made again on OneDrive was already synced
-			// (TestCommitMutation_FolderMoveOntoARowAlreadyAtTheNewPath).
+			// an item made again on OneDrive was already synced.
+			//
 			// 360174: a folder made again here in another case waited for
 			// the delete of the synced one, into which OneDrive had moved a
 			// file (TestRunOnce_FolderMadeAgainHereInAnotherCaseIsRenamedOnOneDrive).

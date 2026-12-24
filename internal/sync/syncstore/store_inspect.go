@@ -22,11 +22,47 @@ type storeInspector struct {
 	hooks Hooks
 }
 
+// Whether one side's file has other content than both sides last agreed on.
+const (
+	// sqlLocalContentChanged compares l (local_state) with b (baseline).
+	sqlLocalContentChanged = `CASE
+		WHEN COALESCE(b.local_has_identity, 0) = 1 AND COALESCE(l.local_has_identity, 0) = 1
+			AND NOT ` + sqlSameLocalEntryL + ` THEN
+			CASE
+				WHEN COALESCE(b.local_hash, '') <> '' AND COALESCE(l.hash, '') <> ''
+					AND b.local_hash = l.hash
+					AND COALESCE(b.local_size, 0) = COALESCE(l.size, 0) THEN 0
+				ELSE 1
+			END
+		WHEN COALESCE(b.local_hash, '') <> '' OR COALESCE(l.hash, '') <> '' THEN
+			CASE WHEN COALESCE(b.local_hash, '') <> COALESCE(l.hash, '') THEN 1 ELSE 0 END
+		WHEN COALESCE(b.local_size, 0) <> COALESCE(l.size, 0) THEN 1
+		WHEN COALESCE(b.local_mtime, 0) <> COALESCE(l.mtime, 0) THEN 1
+		ELSE 0
+	END`
+	// sqlRemoteSizeChanged and sqlRemoteContentChanged compare r
+	// (remote_state) with b (baseline). A size OneDrive did not report is
+	// unknown, not zero, and no evidence of an edit (R-2.4.16). Neither is a
+	// hash known on one side only: OneDrive omits it for some items
+	// (zero-byte files on Business, some Office-for-web saves). Size and
+	// eTag decide then, so a lost hash is unknown rather than changed.
+	sqlRemoteSizeChanged    = `(b.remote_size IS NOT NULL AND r.size IS NOT NULL AND b.remote_size <> r.size)`
+	sqlRemoteContentChanged = `CASE
+		WHEN COALESCE(b.remote_hash, '') <> '' AND COALESCE(r.hash, '') <> '' THEN
+			CASE WHEN b.remote_hash <> r.hash THEN 1 ELSE 0 END
+		WHEN ` + sqlRemoteSizeChanged + ` THEN 1
+		WHEN COALESCE(b.remote_hash, '') = '' AND COALESCE(r.hash, '') = ''
+			AND COALESCE(b.remote_mtime, 0) <> COALESCE(r.mtime, 0) THEN 1
+		WHEN COALESCE(b.etag, '') <> COALESCE(r.etag, '') THEN 1
+		ELSE 0
+	END`
+)
+
 // sqlListRemoteDriftItems lists already-observed remote-side differences
 // that are not yet reflected in baseline, for countVisibleRemoteDrift to
 // count the ones the content filter shows. This is the durable remote half of
 // "not fully converged yet"; exact local-only drift still requires a live scan.
-// The content test is the planner's own (sqlRemoteContentChanged); folders
+// The content test is sqlRemoteContentChanged; folders
 // change only by path or type. Folder mtimes are not compared: baseline never
 // records them, so every remote folder would count as drift on a fully synced
 // drive.
@@ -55,7 +91,7 @@ SELECT path, item_type FROM (
 // watch mode local_state is live truth, so an edit counts from the moment the
 // observer commits it until its upload lands, and `status` cannot say
 // "Up to date" while the engine still owes a plan or a transfer for it
-// (R-2.10.50). The content test is the planner's own (sqlLocalContentChanged);
+// (R-2.10.50). The content test is sqlLocalContentChanged;
 // folders differ only by presence or type. The root row is not an item.
 const sqlCountLocalDriftItems = `
 SELECT COUNT(*) FROM (
@@ -127,8 +163,8 @@ func ReadDriveStatusSnapshot(
 	})
 }
 
-// countVisibleRemoteDrift counts the remote drift rows the filter lets the
-// planner see (store_planner_visible.go applies the same test to its rows).
+// countVisibleRemoteDrift counts the remote drift rows of the paths the
+// filter syncs (LookOptions.Filter leaves the same ones out of a decision).
 func countVisibleRemoteDrift(ctx context.Context, runner sqlTxRunner, filter syncdomain.ContentFilterConfig) (int, error) {
 	rows, err := runner.QueryContext(ctx, sqlListRemoteDriftItems)
 	if err != nil {
@@ -212,12 +248,7 @@ func readWithInspector[T any](
 // StateStoreIncompatibleError (older_version or newer_version). A store with
 // no readable marker is left to the read, which reports what it finds.
 func refuseInspectedStoreFromAnotherVersion(ctx context.Context, db *sql.DB) error {
-	userTables, err := listUserTables(ctx, db)
-	if err != nil {
-		return fmt.Errorf("syncstore: inspect schema tables: %w", err)
-	}
-
-	generationErr := refuseOtherStoreGeneration(ctx, db, userTables)
+	_, generationErr := readableStoreGeneration(ctx, db)
 	var otherGeneration *storeGenerationError
 	if !errors.As(generationErr, &otherGeneration) {
 		return generationErr

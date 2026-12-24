@@ -175,7 +175,7 @@ func TestExecutor_LocalMove_OldNameThatCannotBeRemovedIsAMoveThatHappened(t *tes
 	e.logger = logger
 	e.syncTree = e.syncTree.WithoutNoReplaceFlagAndUnremovableNameForTest("a.txt")
 	intents := &recordingMoveIntents{}
-	e.moveIntents = intents
+	e.notes = intents
 	syncfixture.WriteExecTestFile(t, syncRoot, "a.txt", "moving\n")
 	moving := syncfixture.EntryIdentity(t, filepath.Join(syncRoot, "a.txt"))
 
@@ -200,6 +200,8 @@ func TestExecutor_LocalMove_OldNameThatCannotBeRemovedIsAMoveThatHappened(t *tes
 // recordingMoveIntents is the store's local move intents as the executor
 // sees them, in memory: what is recorded and not cleared.
 type recordingMoveIntents struct {
+	Notes
+
 	open     map[string]string
 	recorded int
 }
@@ -230,7 +232,7 @@ func TestExecutor_LocalMove_RecordsItsIntentAroundTheRename(t *testing.T) {
 	cfg, syncRoot := newTestExecutorConfig(t, &syncfixture.ExecutorMockItemClient{}, &syncfixture.ExecutorMockDownloader{}, &syncfixture.ExecutorMockUploader{})
 	e := NewExecution(cfg, syncfixture.EmptyBaseline())
 	intents := &recordingMoveIntents{}
-	e.moveIntents = intents
+	e.notes = intents
 	syncfixture.WriteExecTestFile(t, syncRoot, "a.txt", "moving\n")
 	syncfixture.WriteExecTestFile(t, syncRoot, "taken.txt", "in the way\n")
 	require.NoError(t, os.Mkdir(filepath.Join(syncRoot, "Folder"), 0o700))
@@ -289,4 +291,12 @@ func plannedDestination(t *testing.T, e *Executor, syncRoot, rel string) *syncdo
 	require.NoError(t, err)
 
 	return &syncdomain.LocalState{ItemType: syncdomain.ItemTypeFile, Hash: hash, Size: info.Size()}
+}
+
+func requireExecFileContent(t *testing.T, syncRoot, rel, want string) {
+	t.Helper()
+
+	data, err := localpath.ReadFile(filepath.Join(syncRoot, rel))
+	require.NoError(t, err)
+	assert.Equal(t, want, string(data))
 }

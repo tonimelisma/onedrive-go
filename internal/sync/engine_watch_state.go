@@ -41,7 +41,7 @@ type watchLoopState struct {
 	lastBootstrapWait string
 
 	// followUp tracks the work the installed plan left for the next pass
-	// (PlanFollowUp). Watch replans on observed changes, and nothing is
+	// (ActionPlan.Unfinished). Watch replans on observed changes, and nothing is
 	// observed when that work follows from the engine's own commits (a
 	// re-key, a move made on OneDrive), so the loop replans by itself once
 	// the plan's actions settle (R-2.1.7).
@@ -606,7 +606,7 @@ func (rt *watchRuntime) noteInstalledPlan(plan *syncdomain.ActionPlan) {
 		f.streak = 0
 	}
 	f.queued = false
-	f.pending = plan != nil && plan.Count() > 0 && plan.FollowUp.Pending()
+	f.pending = plan != nil && plan.Count() > 0 && plan.Unfinished
 	f.succeededAt = rt.results.succeeded
 	f.failedAt = rt.results.failed
 }

@@ -36,7 +36,7 @@ const (
 	seedReplayGoTestWords = 2
 	seedReplayTailWords   = 3
 	// seedKeySeparator joins a failing seed's test key and its assignment:
-	// internal/sync.TestPlannerModel_RandomTriplesConverge/ONEDRIVE_GO_PLANNER_SEED=7.
+	// internal/sync/internal/syncdecide.TestModel_RandomHistories/ONEDRIVE_GO_DECIDE_SEED=7.
 	// A key keeps the test key's one dot, so the last dot still ends the
 	// package.
 	seedKeySeparator = "/"

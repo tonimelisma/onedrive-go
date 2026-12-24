@@ -241,8 +241,7 @@ func TestWatchConditionSummary_ReadsNoneOfTheDrivesItems(t *testing.T) {
 		IssueType: syncdomain.IssueInvalidFilename,
 	})
 	db := syncstoretest.RawDB(t, eng.baseline)
-	for _, table := range byPlanner(t, []string{"TABLE baseline", "TABLE remote_state", "TABLE local_state"},
-		[]string{"VIEW baseline", "VIEW remote_state", "TABLE items", "TABLE remote_tree", "TABLE local_state"}) {
+	for _, table := range []string{"VIEW baseline", "VIEW remote_state", "TABLE items", "TABLE remote_tree", "TABLE local_state"} {
 		_, err := db.ExecContext(t.Context(), "DROP "+table)
 		require.NoError(t, err)
 	}

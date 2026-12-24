@@ -129,7 +129,7 @@ func TestStartRuntimeStage_AnEmptyPlanForgetsTheStreaks(t *testing.T) {
 
 	runtime := &runtimePlan{}
 	runtime.Plan = &syncdomain.ActionPlan{}
-	_, running, err := flow.startRuntimeStage(t.Context(), runtime, nil)
+	_, running, err := flow.startRuntimeStage(t.Context(), runtime)
 	require.NoError(t, err)
 	assert.False(t, running)
 	assert.Empty(t, flow.supersedeStreaks)

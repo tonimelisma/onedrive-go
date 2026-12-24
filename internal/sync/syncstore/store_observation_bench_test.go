@@ -81,27 +81,14 @@ func TestObservationCommit_ScansNoTablePerWindow(t *testing.T) {
 	t.Parallel()
 
 	store := newTestStore(t)
-	if store.ByItem() {
-		// i are the items: one scan of them for each item OneDrive holds makes
-		// reading what it holds cost the square of the drive.
-		assert.NotContains(t, strings.Split(queryPlan(t, store, sqlListRemoteState), "\n"), "SCAN i")
 
-		return
-	}
-	lo, hi := prefixBounds(remoteParkMarker)
-	for name, query := range map[string]struct {
-		sql  string
-		args []any
-		plan string
-	}{
-		// The partial index holds the shadowed twins alone.
-		"twin shadows": {sql: sqlListRemoteTwinShadows, plan: "USING COVERING INDEX idx_remote_state_twin_shadows"},
-		"parked rows": {
-			sql: sqlFirstParkedRemoteRow, args: []any{lo, hi},
-			plan: "SEARCH remote_state USING COVERING INDEX sqlite_autoindex_remote_state_2",
-		},
-	} {
-		assert.Contains(t, queryPlan(t, store, query.sql, query.args...), query.plan, name)
+	// i are the items: one scan of them for each item OneDrive holds makes
+	// reading what it holds cost the square of the drive.
+	assert.NotContains(t, strings.Split(queryPlan(t, store, sqlListRemoteState), "\n"), "SCAN i")
+	for _, query := range []string{sqlUpsertRemoteTree, sqlDeleteRemoteSubtree, sqlHasRemoteTwin} {
+		for _, table := range []string{"SCAN remote_tree", "SCAN items", "SCAN r", "SCAN a", "SCAN b"} {
+			assert.NotContains(t, strings.Split(queryPlan(t, store, query, make([]any, strings.Count(query, "?"))...), "\n"), table, query)
+		}
 	}
 }
 

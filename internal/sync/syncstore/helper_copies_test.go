@@ -19,9 +19,11 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
+	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncdecide"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 	"github.com/tonimelisma/onedrive-go/internal/synctest"
+	"github.com/tonimelisma/onedrive-go/internal/synctree"
 )
 
 // registerFaultDriver registers the fault driver under FaultDriverName, once
@@ -94,18 +96,6 @@ func observationIssuePathsForTest(t *testing.T, store *SyncStore) []string {
 	}
 
 	return paths
-}
-
-func readBaselineRow(t *testing.T, mgr *SyncStore, itemID string) (path string, localSize int64, found bool) {
-	t.Helper()
-
-	err := mgr.db.QueryRowContext(t.Context(),
-		`SELECT path, coalesce(local_size, -1) FROM baseline WHERE item_id = ?`, itemID).Scan(&path, &localSize)
-	if err != nil {
-		return "", 0, false
-	}
-
-	return path, localSize, true
 }
 
 func readRemoteStateRow(t *testing.T, db *sql.DB, itemID string) *syncdomain.RemoteStateRow {
@@ -210,11 +200,6 @@ func readObservationStateForTest(
 	return *state
 }
 
-func saveObservationCursorForTest(t *testing.T, mgr *SyncStore, ctx context.Context, driveID string, cursor string) {
-	t.Helper()
-	require.NoError(t, mgr.CommitObservationCursor(ctx, driveid.New(driveID), cursor))
-}
-
 func readObservationCursorForTest(t *testing.T, mgr *SyncStore, ctx context.Context, expectedDriveID string) string {
 	t.Helper()
 
@@ -234,25 +219,43 @@ var (
 	errTestStoreTemplate  error
 )
 
-// seedSynced records items as synced, whichever store keeps them. A folder
-// comes before what is in it.
-func seedSynced(t *testing.T, store *SyncStore, items ...syncdomain.BaselineMutation) {
+// syncedItem is an item both sides hold as they last agreed.
+type syncedItem struct {
+	Path, ItemID            string
+	ItemType                syncdomain.ItemType
+	LocalHash, RemoteHash   string
+	LocalSize, RemoteSize   int64
+	LocalMtime, RemoteMtime int64
+	LocalCtime              int64
+	LocalDevice, LocalInode uint64
+	LocalBirthTime          int64
+	LocalHasIdentity        bool
+	ETag                    string
+}
+
+// seedSynced records items as synced. A folder comes before what is in it.
+func seedSynced(t *testing.T, store *SyncStore, items ...syncedItem) {
 	t.Helper()
 
 	for i := range items {
-		items[i].Success = true
-		if store.ByItem() {
-			require.NoError(t, store.SeedItemForTest(t.Context(), &items[i]), "seeding synced %s", items[i].Path)
-		} else {
-			require.NoError(t, store.CommitMutation(t.Context(), &items[i]), "seeding synced %s", items[i].Path)
+		item := &items[i]
+		noSize := item.ItemType != syncdomain.ItemTypeFile
+		here := &syncdecide.Facts{
+			Hash: item.LocalHash, Size: item.LocalSize, SizeUnknown: noSize, ModTime: item.LocalMtime,
+			ChangeTime: item.LocalCtime, HasIdentity: item.LocalHasIdentity,
+			Identity: synctree.FileIdentity{Device: item.LocalDevice, Inode: item.LocalInode, BirthTime: item.LocalBirthTime},
 		}
+		onOneDrive := &syncdecide.Facts{
+			ID: item.ItemID, ETag: item.ETag, Hash: item.RemoteHash, Size: item.RemoteSize, SizeUnknown: noSize, ModTime: item.RemoteMtime,
+		}
+		require.NoError(t, store.SeedItemForTest(t.Context(), item.Path, item.ItemType, here, onOneDrive), "seeding synced %s", item.Path)
 	}
 }
 
 // syncedFolder is a folder both sides hold.
-func syncedFolder(path, itemID string) syncdomain.BaselineMutation {
-	return syncdomain.BaselineMutation{
-		Action: syncdomain.ActionFolderCreate, Path: path, DriveID: driveid.New(syncfixture.TestDriveID),
+func syncedFolder(path, itemID string) syncedItem {
+	return syncedItem{
+		Path:   path,
 		ItemID: itemID, ItemType: syncdomain.ItemTypeFolder,
 	}
 }
@@ -268,27 +271,14 @@ func seedOneDrive(t *testing.T, store *SyncStore, items ...syncdomain.ObservedIt
 	require.NoError(t, store.CommitObservation(t.Context(), items, "", driveID), "seeding what OneDrive holds")
 }
 
-// itemTables are the tables that hold what both sides agreed on and what
-// OneDrive holds.
-func itemTables(store *SyncStore) (synced, oneDrive string) {
-	if store.ByItem() {
-		return "items", "remote_tree"
-	}
-
-	return "baseline", "remote_state"
-}
-
 func newTestStore(tb testing.TB) *SyncStore {
 	tb.Helper()
 
 	dbPath := filepath.Join(tb.TempDir(), "test.db")
 	ctx := synctest.TestContext(tb)
-	byItem := storeByItemInTests(tb.Name())
-	if !byItem {
-		require.NoError(tb, os.WriteFile(dbPath, loadTestStoreTemplate(tb), 0o600), "WriteFile(%q)", dbPath)
-	}
+	require.NoError(tb, os.WriteFile(dbPath, loadTestStoreTemplate(tb), 0o600), "WriteFile(%q)", dbPath)
 
-	mgr, err := OpenSyncStoreForTest(ctx, dbPath, synctest.TestLogger(tb), byItem, nil, Hooks{Items: byItem})
+	mgr, err := OpenSyncStoreForTest(ctx, dbPath, synctest.TestLogger(tb), false, nil, Hooks{})
 	require.NoError(tb, err, "NewSyncStore(%q)", dbPath)
 
 	tb.Cleanup(func() {

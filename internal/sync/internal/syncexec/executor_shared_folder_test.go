@@ -55,11 +55,6 @@ func TestExecutor_NoLocalWriteGoesIntoASharedFoldersFolder(t *testing.T) {
 			run: (*Executor).ExecuteLocalMove,
 		},
 		{
-			name:   "a conflict copy",
-			action: syncdomain.Action{Type: syncdomain.ActionConflictCopy, Path: "a/pics/friends.txt", ItemID: "item1", View: view},
-			run:    (*Executor).ExecuteConflictCopy,
-		},
-		{
 			name:   "a delete",
 			action: syncdomain.Action{Type: syncdomain.ActionLocalDelete, Path: "a/pics/friends.txt", ItemID: "item1", View: view},
 			run:    (*Executor).ExecuteLocalDelete,

@@ -2,10 +2,9 @@ package sync
 
 import (
 	"context"
-	"errors"
-	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -18,10 +17,8 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/graph"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncdecide"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
-	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncplan"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncstoretest"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
-	"github.com/tonimelisma/onedrive-go/internal/sync/syncstore"
 	"github.com/tonimelisma/onedrive-go/internal/synctest"
 	"github.com/tonimelisma/onedrive-go/internal/synctree"
 )
@@ -68,48 +65,50 @@ func remoteRowsContainPath(rows []syncdomain.RemoteStateRow, path string) bool {
 	return false
 }
 
-// Validates: R-2.1.3, R-2.1.4
-func TestReadPlanningSnapshot_FiltersCurrentStateBeforeComparison(t *testing.T) {
-	t.Parallel()
+// seenPaths are what an observation gives the decision, sorted.
+type seenPaths struct {
+	here, oneDrive []string
+	// leftAlone are the paths, on either side, that sync does not touch.
+	leftAlone []string
+}
 
-	driveID := driveid.New(syncfixture.EngineTestDriveID)
-	eng, _ := newTestEngineInDirWith(t, t.Context(), &syncfixture.EngineMockClient{}, t.TempDir(), func(inputs *engineInputs) {
-		inputs.ContentFilter = syncdomain.ContentFilterConfig{IgnoredDirs: []string{"hidden"}}
-	})
-	refreshTestFlowInputs(eng)
-	ctx := t.Context()
-
-	syncstoretest.SeedSynced(t, eng.baseline,
-		syncstoretest.SyncedFolder("hidden", "item-folder"), syncstoretest.SyncedFile("hidden/file.txt", "item-hidden", "hash", 10))
-	syncstoretest.SeedHere(t, eng.baseline,
-		syncdomain.LocalStateRow{Path: "hidden", ItemType: syncdomain.ItemTypeFolder},
-		syncdomain.LocalStateRow{Path: "hidden/file.txt", ItemType: syncdomain.ItemTypeFile, Hash: "local-hidden", Size: 10})
-	syncstoretest.SeedOneDrive(t, eng.baseline,
-		syncdomain.ObservedItem{ItemID: "item-folder", Path: "hidden", ItemType: syncdomain.ItemTypeFolder},
-		syncdomain.ObservedItem{ItemID: "item-hidden", Path: "hidden/file.txt", ItemType: syncdomain.ItemTypeFile, Hash: "remote-hidden", Size: 10})
-	require.NoError(t, eng.baseline.ReconcileObservationFindings(ctx, &syncdomain.ObservationFindingsBatch{
-		Issues: []syncdomain.ObservationIssue{{
-			Path:      "hidden/bad:name.txt",
-			DriveID:   driveID,
-			IssueType: syncdomain.IssueInvalidFilename,
-		}},
-		ManagedIssueTypes: []syncdomain.IssueType{syncdomain.IssueInvalidFilename},
-	}))
-
-	observation, err := eng.flow.readCurrentObservation(ctx, eng.baseline, nil)
-	require.NoError(t, err)
-	// By item what a filter hides is known, and left alone.
-	assert.Equal(t, seenPaths{leftAlone: byPlanner(t, nil, []string{"hidden", "hidden/file.txt"})}, seenByObservation(observation))
-	if !byItemInTests(t) {
-		comparisons, reconciliations := syncplan.DecideComparisons(observation.snapshot.Comparisons, syncplan.Decide)
-		assert.Equal(t, "both_missing", comparisonKindsByPath(comparisons)["hidden/file.txt"])
-		assert.Equal(t, "baseline_remove", reconciliationKindsByPath(reconciliations)["hidden/file.txt"])
+func seenByObservation(o *currentObservation) (seen seenPaths) {
+	for side := range o.items.look {
+		paths, alone := entryPaths(o.items.look[side].Entries)
+		seen.leftAlone = append(seen.leftAlone, alone...)
+		if syncdecide.Side(side) == syncdecide.Here {
+			seen.here = paths
+		} else {
+			seen.oneDrive = paths
+		}
+	}
+	for _, paths := range []*[]string{&seen.here, &seen.oneDrive, &seen.leftAlone} {
+		slices.Sort(*paths)
+		*paths = slices.Compact(*paths)
 	}
 
-	rawRemote, err := eng.baseline.ListRemoteState(ctx)
-	require.NoError(t, err)
-	require.Len(t, rawRemote, 2)
-	assert.True(t, remoteRowsContainPath(rawRemote, "hidden/file.txt"))
+	return seen
+}
+
+// entryPaths are the paths of a side's entries, and of those left alone.
+func entryPaths(entries []syncdecide.Entry) (paths, alone []string) {
+	byRef := map[string]*syncdecide.Entry{}
+	for i := range entries {
+		byRef[entries[i].Ref] = &entries[i]
+	}
+	for i := range entries {
+		path := entries[i].Name
+		for up := byRef[entries[i].Parent]; up != nil; up = byRef[up.Parent] {
+			path = up.Name + "/" + path
+		}
+		if entries[i].LeftAlone {
+			alone = append(alone, path)
+		} else {
+			paths = append(paths, path)
+		}
+	}
+
+	return paths, alone
 }
 
 // Validates: R-2.4.1, R-2.4.2
@@ -445,7 +444,7 @@ func TestReconcileRuntimeStateStage_PrunesAndLoadsDurableRuntimeState(t *testing
 	build, err := rt.buildCurrentPlanStage(ctx, syncdomain.SyncBidirectional, RunOptions{}, observed)
 	require.NoError(t, err)
 
-	runtime, err := rt.reconcileRuntimeStateStage(ctx, build, syncstore.PassRefreshedLocalOnly)
+	runtime, err := rt.reconcileRuntimeStateStage(ctx, build)
 	require.NoError(t, err)
 
 	assert.Empty(t, runtime.RetryRows)
@@ -493,89 +492,6 @@ func TestKeepCurrentPlanBuild_LeavesDurableRuntimeStateUntouched(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, blockScopes, 1)
 	assert.Equal(t, syncdomain.SKService(), blockScopes[0].Key)
-}
-
-// decideWithoutLocalUploadRule is the decision table with one rule removed:
-// a new local file no longer has a reconciliation. It stands in for the gap
-// the next change to the table could leave, since no reachable state is
-// unclassified today.
-func decideWithoutLocalUploadRule(s syncdomain.DecisionState) syncplan.Decision {
-	decision := syncplan.Decide(s)
-	if decision.Comparison == syncplan.ComparisonLocalOnlyCreate && decision.Reconciliation == syncplan.ReconcileUpload {
-		decision.Reconciliation = syncplan.ReconcileUnclassified
-	}
-
-	return decision
-}
-
-func newUnclassifiedPlanTestEngine(t *testing.T) (*testEngine, string, *atomic.Int32) {
-	t.Helper()
-
-	driveID := driveid.New(syncfixture.EngineTestDriveID)
-	var uploads atomic.Int32
-	mock := &syncfixture.EngineMockClient{
-		DeltaFn: func(_ context.Context, _ driveid.ID, _ string) (*graph.DeltaPage, error) {
-			return syncfixture.DeltaPageWithItems([]graph.Item{{ID: "root", IsRoot: true, DriveID: driveID}}, "token-1"), nil
-		},
-		UploadFn: func(
-			_ context.Context, _ driveid.ID, _, _ string, _ io.ReaderAt, _ int64, _ time.Time, _ graph.ProgressFunc,
-		) (*graph.Item, error) {
-			uploads.Add(1)
-			return nil, errors.New("an unclassified row must not be uploaded")
-		},
-	}
-	eng, syncRoot := newTestEngine(t, mock)
-	eng.hooks.decideOverride = decideWithoutLocalUploadRule
-
-	return eng, syncRoot, &uploads
-}
-
-// unclassifiedNewFileError is how the planner reports new.txt under the
-// decision table without its upload rule: the path, both kinds, and the
-// inputs the diagnostic read found (abridged here to the presence bits).
-const unclassifiedNewFileError = `sync: planning actions: syncplan: planner state is outside the decision table: "new.txt" ` +
-	`(comparison local_only_create, reconciliation unclassified; baseline_present=0 local_present=1 remote_present=0 `
-
-// Validates: R-6.2.16
-//
-// A one-shot pass that meets a row the decision table does not classify fails
-// with the path and the inputs no rule matched, and runs none of the plan;
-// before, the row was planned as nothing to do and the file never synced.
-func TestRunOnce_UnclassifiedRowFailsThePassNamingThePath(t *testing.T) {
-	t.Parallel()
-
-	eng, syncRoot, uploads := newUnclassifiedPlanTestEngine(t)
-	syncfixture.WriteLocalFile(t, syncRoot, "new.txt", "local content")
-
-	_, err := eng.RunOnce(t.Context(), syncdomain.SyncBidirectional, RunOptions{})
-	require.ErrorIs(t, err, syncplan.ErrUnclassifiedPlan)
-	require.ErrorContains(t, err, unclassifiedNewFileError)
-	require.ErrorContains(t, err, " metadata_drift=0)")
-	assert.Zero(t, uploads.Load())
-}
-
-// Validates: R-6.2.16, R-2.8.11
-//
-// In watch mode the same row ends the steady-state replan with the error,
-// which ends the drive's runner; multisync restarts it after its backoff
-// (R-2.8.11). Nothing is installed for dispatch.
-func TestRunSteadyStateReplan_UnclassifiedRowEndsTheReplanNamingThePath(t *testing.T) {
-	t.Parallel()
-
-	eng, syncRoot, uploads := newUnclassifiedPlanTestEngine(t)
-	ctx := t.Context()
-	setupWatchEngine(t, eng)
-	bl, err := eng.baseline.Load(ctx)
-	require.NoError(t, err)
-	syncfixture.WriteLocalFile(t, syncRoot, "new.txt", "local content")
-
-	rt := testWatchRuntime(t, eng)
-	applied, err := rt.runSteadyStateReplan(ctx, &watchPipeline{bl: bl, mode: syncdomain.SyncBidirectional})
-	require.ErrorIs(t, err, syncplan.ErrUnclassifiedPlan)
-	require.ErrorContains(t, err, "sync: watch replan build_current_plan: "+unclassifiedNewFileError)
-	assert.False(t, applied)
-	assert.Empty(t, rt.currentOutbox())
-	assert.Zero(t, uploads.Load())
 }
 
 // Validates: R-2.2.4

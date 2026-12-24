@@ -269,7 +269,7 @@ func TestByItem_ANewStoreTakesNoDeleteFromBeforeIt(t *testing.T) {
 func TestByItem_APollThatBringsNothingEndsANewStore(t *testing.T) {
 	t.Parallel()
 
-	eng := newSingleOwnerEngineWith(t, carryOutByItem)
+	eng := newSingleOwnerEngine(t)
 	rt := testWatchRuntime(t, eng)
 	for _, after := range []time.Duration{0, time.Hour} {
 		require.NoError(t, rt.handleRemoteObservationBatch(t.Context(), &syncobserve.RemoteObservationBatch{

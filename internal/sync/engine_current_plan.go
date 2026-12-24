@@ -7,9 +7,7 @@ import (
 	"log/slog"
 	"time"
 
-	"github.com/tonimelisma/onedrive-go/internal/driveid"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncobserve"
-	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncplan"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncshortcut"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncstore"
@@ -37,7 +35,7 @@ func (r *oneShotRunner) runLiveCurrentPlan(
 		return nil, err
 	}
 
-	return r.reconcileRuntimeStateStage(ctx, build, syncstore.PassObservedRemoteThenLocal)
+	return r.reconcileRuntimeStateStage(ctx, build)
 }
 
 func (r *oneShotRunner) runDryRunCurrentPlan(
@@ -87,7 +85,7 @@ func (rt *watchRuntime) runBootstrapCurrentPlan(
 		return nil, err
 	}
 
-	return rt.reconcileRuntimeStateStage(ctx, build, syncstore.PassObservedRemoteThenLocal)
+	return rt.reconcileRuntimeStateStage(ctx, build)
 }
 
 // runSteadyStateCurrentPlan plans on the local truth the replan just
@@ -107,13 +105,12 @@ func (rt *watchRuntime) runSteadyStateCurrentPlan(
 		return nil, err
 	}
 
-	return rt.reconcileRuntimeStateStage(ctx, build, syncstore.PassRefreshedLocalOnly)
+	return rt.reconcileRuntimeStateStage(ctx, build)
 }
 
 type currentObservation struct {
-	// items is the look a decision by item is made from; snapshot is nil then.
+	// items is the look the decision is made from.
 	items                    *itemLook
-	snapshot                 *syncdomain.PlanningSnapshot
 	observedPaths            int
 	pendingRemoteObservation *syncobserve.RemoteObservationBatch
 }
@@ -163,22 +160,13 @@ type builtCurrentPlan struct {
 	Plan                     *syncdomain.ActionPlan
 	Report                   *Report
 	PendingRemoteObservation *syncobserve.RemoteObservationBatch
-	// Steps carries out a decision by item; nil when the plan is by path.
+	// Steps carries out the decision the plan lists.
 	Steps *stepWork
-	// Forecast is what Steps do if all goes well.
-	Forecast *planForecast
-	// Unread and Covered are as in itemLook: a watch looks again by itself, and
-	// a one-shot run makes another pass for what was covered.
-	Unread, Covered bool
-}
-
-// progress is what the plan transfers.
-func (b *builtCurrentPlan) progress() Progress {
-	if b.Steps != nil {
-		return b.Forecast.progress
-	}
-
-	return plannedProgress(b.Plan)
+	// Progress is what the plan transfers.
+	Progress Progress
+	// Covered is as in itemLook: a watch looks again by itself, and a one-shot
+	// run makes another pass.
+	Covered bool
 }
 
 type runtimePlan struct {
@@ -493,74 +481,17 @@ func (flow *engineFlow) loadCommittedCurrentObservation(
 func (flow *engineFlow) readCurrentObservation(
 	ctx context.Context, store *syncstore.SyncStore, pendingRemoteObservation *syncobserve.RemoteObservationBatch,
 ) (*currentObservation, error) {
-	if flow.hooks.carryOutByItem {
-		items, err := flow.readItemLook(ctx, store)
-		if err != nil {
-			return nil, err
-		}
-
-		if items.unread && pendingRemoteObservation != nil {
-			pendingRemoteObservation.OrphansUndecided = true
-		}
-
-		return &currentObservation{
-			items: items, observedPaths: len(items.known.Items), pendingRemoteObservation: pendingRemoteObservation,
-		}, nil
-	}
-	snapshot, err := flow.readPlanningSnapshot(ctx, store, flow.cfg.driveID)
-	if err != nil {
-		return nil, fmt.Errorf(errReadingPlanningState, err)
-	}
-
-	return &currentObservation{
-		snapshot:                 snapshot,
-		observedPaths:            len(snapshot.Local) + len(snapshot.Remote),
-		pendingRemoteObservation: pendingRemoteObservation,
-	}, nil
-}
-
-// readPlanningSnapshot reads the current truth a plan is built from in one
-// store read (syncstore's ReadPlanningSnapshot). The store owns the read and
-// the schema it runs over; the planner decides its rows
-// (planCurrentActions). The caller wraps a read error once
-// (errReadingPlanningState): the store's error names the read that failed.
-func (flow *engineFlow) readPlanningSnapshot(
-	ctx context.Context,
-	store *syncstore.SyncStore,
-	defaultDriveID driveid.ID,
-) (*syncdomain.PlanningSnapshot, error) {
-	snapshot, err := store.ReadPlanningSnapshot(ctx, defaultDriveID, flow.cfg.contentFilter)
+	items, err := flow.readItemLook(ctx, store)
 	if err != nil {
 		return nil, err
 	}
-	flow.mustAssertDecisionStatesValid(snapshot.Comparisons)
-
-	return snapshot, nil
-}
-
-// decider is the decision table this run plans with: syncplan.Decide,
-// unless a test replaced it (engineHooks.decideOverride).
-func (flow *engineFlow) decider() syncplan.Decider {
-	if flow.hooks.decideOverride != nil {
-		return flow.hooks.decideOverride
+	if items.unread && pendingRemoteObservation != nil {
+		pendingRemoteObservation.OrphansUndecided = true
 	}
 
-	return syncplan.Decide
-}
-
-// mustAssertDecisionStatesValid holds, under the engine's invariant checks,
-// every row the comparison query produced to the states it can produce
-// (syncdomain.DecisionState.Valid): the decision table's properties are
-// proven over valid states only, so a row outside them is a query bug.
-func (flow *engineFlow) mustAssertDecisionStatesValid(comparisons []syncdomain.ComparisonRow) {
-	if !flow.invariantChecksEnabled() {
-		return
-	}
-	for i := range comparisons {
-		if err := comparisons[i].DecisionState().Valid(); err != nil {
-			panic(fmt.Sprintf("planning %s: %v", comparisons[i].Path, err))
-		}
-	}
+	return &currentObservation{
+		items: items, observedPaths: len(items.known.Items), pendingRemoteObservation: pendingRemoteObservation,
+	}, nil
 }
 
 // buildCurrentPlanStage is the shared planning stage after an entrypoint has
@@ -576,69 +507,17 @@ func (flow *engineFlow) buildCurrentPlanStage(
 		return nil, fmt.Errorf("sync: building current plan from observed state: %w", err)
 	}
 
-	if observation.items != nil {
-		return flow.buildPlanByItem(ctx, mode, opts, observation)
-	}
-	planStart := flow.deps.now()
-	plan, err := flow.planCurrentActions(observation.snapshot, mode, opts)
-	if err != nil {
-		return nil, fmt.Errorf("sync: planning actions: %w", err)
-	}
-	approved, err := flow.approvedHeldDeletes(ctx, opts)
-	if err != nil {
-		return nil, err
-	}
-	recentDeletes, err := flow.deps.store.RecentUnconfirmedDeletes(ctx, flow.deps.now().Add(-syncdomain.DeleteSafetyWindow))
-	if err != nil {
-		return nil, fmt.Errorf("sync: reading the recent deletes the hold counts: %w", err)
-	}
-	mountBoundaries, err := flow.deps.store.ListMountBoundaries(ctx)
-	if err != nil {
-		return nil, fmt.Errorf("sync: reading the recorded mount points the hold guards: %w", err)
-	}
-	if err := syncplan.ApplyDeleteSafetyHold(plan, &syncplan.DeleteSafetyInput{
-		Baseline:        observation.snapshot.Baseline,
-		LocalRows:       observation.snapshot.Local,
-		RemoteRows:      observation.snapshot.Remote,
-		Approved:        approved,
-		RecentDeletes:   recentDeletes,
-		MountBoundaries: mountBoundaries,
-	}); err != nil {
-		return nil, fmt.Errorf("sync: holding unconfirmed deletes: %w", err)
-	}
-	if len(approved) > 0 {
-		// The confirmation reviewed the deletes that went before it on
-		// those sides: they stop counting toward the next hold.
-		if err := flow.deps.store.ClearDeleteLedger(ctx, heldDeleteSides(approved)); err != nil {
-			return nil, fmt.Errorf("sync: clearing the confirmed sides of the delete ledger: %w", err)
-		}
-	}
-	logDeleteSafetyHold(flow.deps.logger, plan.HeldDeletes)
-	planDuration := flow.deps.since(planStart)
-	flow.deps.perf.RecordPlan(len(plan.Actions), planDuration)
-	flow.logPlanBuilt(plan, observation.snapshot, len(approved), planDuration)
-
-	counts := syncplan.CountByType(plan.Actions)
-	report := buildReportFromCounts(counts, plan.DeferredByMode, mode, opts)
-	report.HeldLocalDeletes, report.HeldRemoteDeletes = countHeldDeletesBySide(plan.HeldDeletes)
-
-	return &builtCurrentPlan{
-		Plan:                     plan,
-		Report:                   report,
-		PendingRemoteObservation: observation.pendingRemoteObservation,
-	}, nil
+	return flow.buildPlan(ctx, mode, opts, observation)
 }
 
 // reconcileRuntimeStateStage turns a built current plan into the runtime-start
 // handoff by reconciling durable held-work state and loading the surviving
-// retry/block-scope rows the runtime owns. observed is what the pass observed
-// before it planned.
+// retry/block-scope rows the runtime owns.
 func (flow *engineFlow) reconcileRuntimeStateStage(
 	ctx context.Context,
 	build *builtCurrentPlan,
-	observed syncstore.PassObservation,
 ) (*runtimePlan, error) {
-	if err := flow.reconcileRuntimeState(ctx, build.Plan, observed); err != nil {
+	if err := flow.reconcileRuntimeState(ctx, build.Plan); err != nil {
 		return nil, err
 	}
 
@@ -653,7 +532,7 @@ func (flow *engineFlow) reconcileRuntimeStateStage(
 		slog.Int("held_deletes", len(build.Plan.HeldDeletes)),
 	)
 	// Said here, not where the plan starts: one with no actions never does.
-	flow.deps.progress(build.progress())
+	flow.deps.progress(build.Progress)
 
 	return &runtimePlan{
 		builtCurrentPlan: *build,
@@ -668,7 +547,7 @@ func (flow *engineFlow) keepBuiltCurrentPlan(build *builtCurrentPlan) *runtimePl
 	return &runtimePlan{builtCurrentPlan: *build}
 }
 
-func (flow *engineFlow) reconcileRuntimeState(ctx context.Context, plan *syncdomain.ActionPlan, observed syncstore.PassObservation) error {
+func (flow *engineFlow) reconcileRuntimeState(ctx context.Context, plan *syncdomain.ActionPlan) error {
 	if err := flow.deps.store.ReplaceHeldDeletes(ctx, plan.HeldDeletes); err != nil {
 		return fmt.Errorf("sync: recording held deletes: %w", err)
 	}
@@ -683,16 +562,6 @@ func (flow *engineFlow) reconcileRuntimeState(ctx context.Context, plan *syncdom
 
 	if _, err := flow.deps.store.PruneBlockScopesWithoutBlockedWork(ctx); err != nil {
 		return fmt.Errorf("sync: pruning block scopes without blocked work: %w", err)
-	}
-	// Observation claims the empty file of an intent whose create landed.
-	// After a pass that observed OneDrive before the local tree, an intent
-	// still without an item is judged by its age and the local scan; after a
-	// watch replan, which observed the local tree only, by its age alone, and
-	// the change batch that shows a landed create still claims it. The record
-	// of an adopted placeholder whose local file is empty too, and the record
-	// of an item at a path the scan does not visit, go after any plan.
-	if err := flow.deps.store.PrunePendingCreates(ctx, observed, flow.localScanCoverage()); err != nil {
-		return fmt.Errorf("sync: pruning pending creates: %w", err)
 	}
 
 	return nil
@@ -727,23 +596,6 @@ func (flow *engineFlow) dropGivenUpUploadSessions(ctx context.Context, plan *syn
 	}
 }
 
-// localScanCoverage returns the test of whether a full local scan visits a
-// path: the content filter hides some paths, and a shortcut root reserves its
-// subtree for the shortcut's own sync (shouldObserveWithFilter). local_state
-// never holds such a path, which says nothing about a file there.
-func (flow *engineFlow) localScanCoverage() func(path string) bool {
-	filter := syncdomain.NewContentFilter(flow.cfg.contentFilter)
-	protectedRoots := flow.roots.current()
-
-	return func(path string) bool {
-		if _, reserved := syncshortcut.ProtectedRootPathReservation(path, protectedRoots); reserved {
-			return false
-		}
-
-		return filter.Visible(path, syncdomain.ItemTypeFile)
-	}
-}
-
 func (flow *engineFlow) loadRuntimeState(ctx context.Context) ([]syncdomain.RetryWorkRow, []*syncdomain.BlockScope, error) {
 	retryRows, err := flow.deps.store.ListRetryWork(ctx)
 	if err != nil {
@@ -756,27 +608,6 @@ func (flow *engineFlow) loadRuntimeState(ctx context.Context) ([]syncdomain.Retr
 	}
 
 	return retryRows, blockScopes, nil
-}
-
-// planCurrentActions plans the current actionable set from the snapshot one
-// store read returned, deciding its rows with the run's decision table
-// (decider). A removed shared folder's final drain
-// (RunOptions.ReleaseLocalTree) plans for a mount that releases its local
-// tree, so it creates nothing new locally (leaveOutNewLocalItems).
-func (flow *engineFlow) planCurrentActions(
-	snapshot *syncdomain.PlanningSnapshot,
-	mode syncdomain.SyncMode,
-	opts RunOptions,
-) (*syncdomain.ActionPlan, error) {
-	return flow.planner.PlanSnapshot(
-		snapshot,
-		flow.decider(),
-		syncplan.PlannerMountContext{
-			DriveID:           flow.cfg.driveID,
-			ReleasesLocalTree: opts.ReleaseLocalTree,
-		},
-		mode,
-	)
 }
 
 func retryWorkKeysForActions(actions []syncdomain.Action) []syncdomain.RetryWorkKey {
@@ -818,28 +649,6 @@ func logDeleteSafetyHold(logger *slog.Logger, held []syncdomain.HeldDelete) {
 			slog.String("reason", string(held[i].Reason)),
 		)
 	}
-}
-
-// logPlanBuilt records what the planner saw and what it made of it. Work a
-// plan leaves out is counted here; its items are in the planner's records and,
-// for a held delete, in logDeleteSafetyHold's.
-func (flow *engineFlow) logPlanBuilt(
-	plan *syncdomain.ActionPlan, snapshot *syncdomain.PlanningSnapshot, approvedDeletes int, duration time.Duration,
-) {
-	flow.deps.logger.Debug("plan built",
-		slog.String("run_id", flow.runID),
-		slog.Int("local_rows", len(snapshot.Local)),
-		slog.Int("remote_rows", len(snapshot.Remote)),
-		slog.Int("actions", len(plan.Actions)),
-		planCountsLogGroup(plan.Actions),
-		slog.Int("held_deletes", len(plan.HeldDeletes)),
-		slog.Int("approved_deletes", approvedDeletes),
-		slog.Int("deferred_by_mode", plan.DeferredByMode.Total()),
-		slog.Int("renames", plan.FollowUp.Renames),
-		slog.Int("deferred_to_next_pass", plan.FollowUp.Deferred),
-		slog.Int("dropped_to_next_pass", plan.FollowUp.Dropped),
-		slog.Duration("duration", duration),
-	)
 }
 
 // countHeldDeletesBySide splits held deletes into the side each would remove

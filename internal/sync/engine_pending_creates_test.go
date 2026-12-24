@@ -226,25 +226,19 @@ func TestRunOnce_RefusedCreateWaitsOnTheDurableCurveAndClearsItsIntent(t *testin
 	}
 }
 
-// Validates: R-2.1.7, R-2.8.7, R-5.6.14, R-5.6.15
+// Validates: R-2.1.7, R-2.8.7
 //
-// Graph's children route can lag behind an item (LI-20260405-09). In
-// upload-only mode OneDrive's 409 is the first evidence of a differently
-// spelled remote name, and the folder listing names it. When the listing does
-// not show the name yet, the create comes back as a stale precondition: it is
-// superseded and replanned in the same run, although its error still carries
-// the 409, and the replanned create finds the collision and reports it naming
-// both. The stale attempt leaves no retry work of its own, and the other
-// device's file is never written to. Classified by its 409 first, the attempt
-// was recorded as anonymous actionable retry work and waited on the durable
-// curve before the collision was found.
-func TestRunOnce_UploadOnlyCollisionHiddenByListingLagIsFoundOnTheNextAttempt(t *testing.T) {
+// OneDrive's children route can lag behind an item (LI-20260405-09), its
+// change list does not. In upload-only mode the change list names a
+// differently spelled remote name before anything is sent: the upload ends as
+// failed work that names both spellings, OneDrive gets no create it would
+// refuse, and the other device's file is never written to.
+func TestRunOnce_UploadOnlyCollisionTheListingLagsBehindIsNamedBeforeACreate(t *testing.T) {
 	t.Parallel()
 
 	remote := newMoveScenarioRemote(driveid.New(syncfixture.EngineTestDriveID))
 	remote.addFile(t, "remote-strasse", "root", "straße.txt", "theirs\n")
-	// The first attempt reads the name and then lists the folder; both
-	// miss the lagging item.
+	// A read of the name and a listing of the folder would miss the item.
 	remote.invisibleFor = map[string]int{"straße.txt": 2}
 	var creates atomic.Int32
 	remote.refuseCreate = func(string, string) error {
@@ -260,23 +254,21 @@ func TestRunOnce_UploadOnlyCollisionHiddenByListingLagIsFoundOnTheNextAttempt(t 
 	remote.mu.Lock()
 	lagLeft := remote.invisibleFor["straße.txt"]
 	remote.mu.Unlock()
-	// By item the change list, which does not lag here, names both at once, so
-	// nothing is sent that OneDrive would refuse.
-	assert.Equal(t, byPlanner(t, 0, 2), lagLeft, "the 409's name read and listing met the lag")
-	assert.Equal(t, byPlanner(t, int32(2), 0), creates.Load(), "the stale create was replanned in the same run")
-	assert.Equal(t, byPlanner(t, 1, 0), report.Superseded, "the stale 409 is superseded, not a failure")
+	assert.Equal(t, 2, lagLeft, "no name was read directly")
+	assert.Zero(t, creates.Load(), "OneDrive would refuse the create")
+	assert.Zero(t, report.Superseded)
 	require.Equal(t, 1, report.Failed, "errors: %v", report.Errors)
 	joined := ""
 	for _, e := range report.Errors {
 		joined += e.Error() + "\n"
 	}
 	assert.True(t, strings.Contains(joined, "straße.txt") && strings.Contains(joined, "STRASSE.txt"),
-		"once listed, the collision names both: %s", joined)
+		"the failure names both: %s", joined)
 	rows, err := eng.baseline.ListRetryWork(t.Context())
 	require.NoError(t, err)
 	require.Len(t, rows, 1)
 	assert.Equal(t, syncdomain.IssueCaseCollision, rows[0].ConditionType)
-	assert.Equal(t, 1, rows[0].AttemptCount, "the stale attempt recorded no retry work of its own")
+	assert.Equal(t, 1, rows[0].AttemptCount, "one failure")
 	assert.Equal(t, map[string]string{"straße.txt": "theirs\n"}, remote.tree())
 }
 

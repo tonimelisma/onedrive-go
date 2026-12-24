@@ -5,7 +5,6 @@ import (
 	"slices"
 
 	"github.com/tonimelisma/onedrive-go/internal/errclass"
-	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncplan"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 )
 
@@ -115,12 +114,7 @@ func plannedActionReasonFields(action *syncdomain.Action) []any {
 	return fields
 }
 
-// planCountsLogGroup is a plan's actions by type, a type it has none of left
-// out.
-func planCountsLogGroup(actions []syncdomain.Action) slog.Attr {
-	return countsLogGroup(syncplan.CountByType(actions))
-}
-
+// countsLogGroup is a plan's actions by type, a type it has none of left out.
 func countsLogGroup(counts map[syncdomain.ActionType]int) slog.Attr {
 	types := make([]syncdomain.ActionType, 0, len(counts))
 	for actionType := range counts {

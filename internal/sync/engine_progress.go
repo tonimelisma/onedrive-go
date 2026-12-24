@@ -87,16 +87,6 @@ func (d runtimeDeps) progress(p Progress) {
 	}
 }
 
-// plannedProgress is what plan transfers.
-func plannedProgress(plan *syncdomain.ActionPlan) Progress {
-	p := Progress{Kind: ProgressPlanned}
-	for i := range plan.Actions {
-		p.plan(&plan.Actions[i])
-	}
-
-	return p
-}
-
 // plan counts a planned action.
 func (p *Progress) plan(action *syncdomain.Action) {
 	//nolint:exhaustive // Only the two transfers have bytes to follow.

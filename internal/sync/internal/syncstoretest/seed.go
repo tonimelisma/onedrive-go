@@ -42,21 +42,12 @@ func SeedSynced(t *testing.T, store *syncstore.SyncStore, items ...Synced) {
 	t.Helper()
 
 	for i := range items {
-		here, there := &items[i].Here, &items[i].OneDrive
-		file := items[i].Type == syncdomain.ItemTypeFile
-		seed := &syncdomain.BaselineMutation{
-			Action: syncdomain.ActionDownload, Success: true, Path: items[i].Path, ItemType: items[i].Type,
-			DriveID: driveid.New(syncfixture.EngineTestDriveID), ItemID: there.ID, ETag: there.ETag,
-			LocalHash: here.Hash, LocalSize: here.Size, LocalSizeKnown: file && !here.SizeUnknown,
-			LocalMtime: here.ModTime, LocalCtime: here.ChangeTime, LocalHasIdentity: here.HasIdentity,
-			LocalDevice: here.Identity.Device, LocalInode: here.Identity.Inode, LocalBirthTime: here.Identity.BirthTime,
-			RemoteHash: there.Hash, RemoteSize: there.Size, RemoteSizeKnown: file && !there.SizeUnknown, RemoteMtime: there.ModTime,
+		item := &items[i]
+		if item.Type != syncdomain.ItemTypeFile {
+			item.Here.SizeUnknown, item.OneDrive.SizeUnknown = true, true
 		}
-		if store.ByItem() {
-			require.NoError(t, store.SeedItemForTest(t.Context(), seed), "seeding synced %s", seed.Path)
-		} else {
-			require.NoError(t, store.CommitMutation(t.Context(), seed), "seeding synced %s", seed.Path)
-		}
+		require.NoError(t, store.SeedItemForTest(t.Context(), item.Path, item.Type, &item.Here, &item.OneDrive),
+			"seeding synced %s", item.Path)
 	}
 }
 

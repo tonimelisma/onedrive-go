@@ -40,7 +40,7 @@ func newBootstrapWatchPipelineForTest(
 	bl, err := eng.runStartup(ctx, rt.engineFlow)
 	require.NoError(t, err)
 
-	pool := syncexec.NewWorkerPool(syncexec.WorkerPoolInputs{Config: eng.execCfg, Dispatch: rt.dispatchCh, Store: eng.baseline, Logger: eng.logger, CompletionBuffer: 1024, Clock: rt.deps.clock, Steps: rt.stepBook})
+	pool := syncexec.NewWorkerPool(syncexec.WorkerPoolInputs{Config: eng.execCfg, Dispatch: rt.dispatchCh, Logger: eng.logger, CompletionBuffer: 1024, Clock: rt.deps.clock, Steps: rt.stepBook})
 	pool.Start(ctx, workers)
 	t.Cleanup(pool.Stop)
 
@@ -220,7 +220,7 @@ func TestPhase0_RunWatch_BootstrapQuiescesWithFutureHeldRetryWork(t *testing.T) 
 	syncfixture.WriteLocalFile(t, syncRoot, "retry-later.txt", "retry me later")
 	now := eng.nowFunc()
 	require.NoError(t, eng.baseline.UpsertRetryWorkForTest(t.Context(), &syncdomain.RetryWorkRow{
-		Item:         numberedItem(t, 1),
+		Item:         1,
 		Path:         "retry-later.txt",
 		ActionType:   syncdomain.ActionUpload,
 		AttemptCount: 1,

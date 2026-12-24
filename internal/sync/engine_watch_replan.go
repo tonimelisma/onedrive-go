@@ -60,14 +60,14 @@ func (rt *watchRuntime) runSteadyStateReplan(
 	installStart := rt.deps.now()
 	planned := runtime.Plan.Count() // the install takes the actions out of the plan
 	rt.noteInstalledPlan(runtime.Plan)
-	dispatch, _, err := rt.startRuntimeStage(ctx, runtime, p.bl)
+	dispatch, _, err := rt.startRuntimeStage(ctx, runtime)
 	rt.recordReplanWorkerIdle(perf.ReplanIdlePhaseRuntimeInstall, installStart, rt.totalWorkers())
 	if err != nil {
 		return false, rt.finishSteadyStateReplanStep(ctx, "start_runtime", err)
 	}
 	rt.replaceOutbox(dispatch)
 	rt.loop.postReplanOutbox = len(dispatch) > 0
-	// A plan of publication-only work has already settled.
+	// A plan whose steps ended without a worker has already settled.
 	if err := rt.finishSettledPlan(ctx); err != nil {
 		return false, rt.finishSteadyStateReplanStep(ctx, "finish_settled_plan", err)
 	}

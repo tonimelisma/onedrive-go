@@ -37,9 +37,8 @@ func TestOpenEngineSyncStore_WhichStoresItAccepts(t *testing.T) {
 			t.Parallel()
 
 			ctx, dbPath := t.Context(), filepath.Join(t.TempDir(), "state.db")
-			hooks := Hooks{Items: storeByItemInTests(t.Name())}
 			open := func() (*SyncStore, error) {
-				return OpenEngineSyncStore(ctx, dbPath, slog.New(slog.DiscardHandler), nil, hooks)
+				return OpenEngineSyncStore(ctx, dbPath, slog.New(slog.DiscardHandler), nil, Hooks{})
 			}
 			store, err := open()
 			require.NoError(t, err)

@@ -7,7 +7,6 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncexec"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncobserve"
-	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncplan"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncstore"
 	"github.com/tonimelisma/onedrive-go/internal/synctree"
@@ -24,9 +23,6 @@ import (
 // the engine's own clock between runs) read e.hooks. A test sets them on
 // engineInputs before newEngine, or on the engine before it runs.
 type engineHooks struct {
-	// carryOutByItem decides and runs the sync by item, on a store that keeps
-	// the drive by item (syncstore.Hooks.Items), in place of the planner.
-	carryOutByItem bool
 	// assertInvariants runs the runtime invariant checks after every
 	// completion and admission, so a lifecycle or scope regression fails the
 	// test where it happens.
@@ -41,13 +37,11 @@ type engineHooks struct {
 	// so a bug that depends on dispatch order cannot pass by timing; nil
 	// keeps the dependency graph's order.
 	dispatchOrder func([]*syncdomain.TrackedAction) []*syncdomain.TrackedAction
-	// recordFrontier is told, in order, every publication-only action the
-	// engine applies and then every action a frontier dispatches, after
-	// dispatchOrder: one-action and publication-only frontiers included, so
-	// a model's kept log shows every pass. It receives a copy of each
-	// action, so it records but cannot reorder or change what runs; nil
-	// records nothing.
-	recordFrontier func(step frontierStep, action *syncdomain.Action)
+	// recordFrontier is told, in order, every action a frontier dispatches,
+	// after dispatchOrder: one-action frontiers included, so a model's kept
+	// log shows every pass. It receives a copy of each action, so it records
+	// but cannot reorder or change what runs; nil records nothing.
+	recordFrontier func(action *syncdomain.Action)
 	// serializeWorkers runs one worker instead of the pool, so with a
 	// dispatch order execution is deterministic.
 	serializeWorkers bool
@@ -59,11 +53,6 @@ type engineHooks struct {
 	// pass (oneShotScopeWait); nil waits on a real timer, a test advances its
 	// manual clock instead.
 	wait func(ctx context.Context, d time.Duration) error
-	// decideOverride, when set, replaces syncplan.Decide in planning. No
-	// reachable state is outside the decision table, so a test removes one
-	// rule from it to prove the pass fails closed on the row that rule
-	// classified (R-6.2.16).
-	decideOverride syncplan.Decider
 	// clearAccountAuthRequirement replaces config.ClearAccountAuthRequirement
 	// for the startup proof's clear. Tests return a held catalog lock
 	// through it without waiting out the lock's timeout.
@@ -109,28 +98,16 @@ type engineHooks struct {
 	adaptSyncTree func(*synctree.Root) *synctree.Root
 }
 
-// frontierStep names what the engine did with an action recordFrontier is
-// told about.
-type frontierStep string
-
-const (
-	// frontierPublished is a publication-only action the engine applied on
-	// its own side of the runtime boundary, without a worker.
-	frontierPublished frontierStep = "publish"
-	// frontierDispatched is an action handed to the workers.
-	frontierDispatched frontierStep = "dispatch"
-)
-
-// recordFrontierStep tells the recordFrontier hook, when a test set one,
-// what the engine did with ta.
-func (h *engineHooks) recordFrontierStep(step frontierStep, ta *syncdomain.TrackedAction) {
+// recordDispatched tells the recordFrontier hook, when a test set one, that
+// the frontier hands ta to the workers.
+func (h *engineHooks) recordDispatched(ta *syncdomain.TrackedAction) {
 	if h.recordFrontier == nil || ta == nil {
 		return
 	}
 
 	// A copy, so the record cannot change or reorder what runs.
 	action := ta.Action
-	h.recordFrontier(step, &action)
+	h.recordFrontier(&action)
 }
 
 // runClock is the clock a run reads: the engine's real clock unless a test

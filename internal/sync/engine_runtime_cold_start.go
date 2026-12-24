@@ -78,7 +78,7 @@ func (flow *engineFlow) nextDispatchable(outbox []*syncdomain.TrackedAction, now
 			}
 			continue
 		}
-		if flow.sched.ColdStartAdmits(ta) && (flow.steps == nil || flow.steps.mayRun(ta)) {
+		if flow.sched.ColdStartAdmits(ta) && flow.steps.mayRun(ta) {
 			return i, time.Time{}
 		}
 	}

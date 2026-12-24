@@ -15,8 +15,10 @@ import (
 )
 
 var (
-	errUnknownActionType         = errors.New("syncexec: unknown action type in worker dispatch")
-	errPublicationOnlyActionType = errors.New("syncexec: publication-only action routed to worker")
+	errUnknownActionType = errors.New("syncexec: unknown action type in worker dispatch")
+	// errActionWithoutStep is an action the engine handed over without the
+	// step it stands for. It is a bug, and nothing runs.
+	errActionWithoutStep = errors.New("syncexec: action without a step routed to worker")
 )
 
 // minWorkers is the floor for total worker count.
@@ -41,7 +43,6 @@ func PoolWorkerCount(requested int, serialize bool) int {
 type WorkerPool struct {
 	cfg           *ExecutorConfig
 	dispatchCh    <-chan *syncdomain.TrackedAction
-	baseline      ExecutorStore
 	logger        *slog.Logger
 	perfCollector *perf.Collector
 	steps         *StepBook
@@ -73,7 +74,6 @@ type WorkerPoolInputs struct {
 	// Dispatch provides actions ready for execution. Workers exit only when
 	// the owning context is canceled or the channel is closed.
 	Dispatch <-chan *syncdomain.TrackedAction
-	Store    ExecutorStore
 	Logger   *slog.Logger
 	// CompletionBuffer sizes the completions channel: as many as can wait at
 	// once for a one-shot pass, so workers never block, or a generous
@@ -89,8 +89,7 @@ type WorkerPoolInputs struct {
 	// Clock starts the workers' goroutines: the engine's clock, so a test
 	// that owns it owns when they run. Nil is the real clock.
 	Clock syncdomain.SyncClock
-	// Steps are the steps of a decision by item, which the actions with their
-	// IDs stand for; nil when the plan was made by path.
+	// Steps are the steps the actions with their IDs stand for.
 	Steps *StepBook
 }
 
@@ -105,7 +104,6 @@ func NewWorkerPool(in WorkerPoolInputs) *WorkerPool {
 		clock:         clock,
 		cfg:           in.Config,
 		dispatchCh:    in.Dispatch,
-		baseline:      in.Store,
 		logger:        in.Logger,
 		perfCollector: in.Perf,
 		steps:         in.Steps,
@@ -219,47 +217,19 @@ type actionResult struct {
 	stage   string
 }
 
-// executeAction runs a single tracked action: execute and persist success
-// outcomes.
+// executeAction runs the step a tracked action stands for.
 func (wp *WorkerPool) executeAction(ctx context.Context, ta *syncdomain.TrackedAction) actionResult {
 	// actionCtx is canceled when executeAction returns, which stops what the
 	// action started under it.
 	actionCtx, cancel := context.WithCancelCause(ctx)
 	defer cancel(ErrActionReturned)
 
-	if work, found := wp.steps.work(ta.ID); found {
-		return wp.executeStep(actionCtx, ta, work)
-	}
-	if freshnessErr := wp.validateActionFreshness(actionCtx, ta); freshnessErr != nil {
-		return actionResult{err: freshnessErr, stage: "check the plan is current"}
+	work, found := wp.steps.work(ta.ID)
+	if !found {
+		return actionResult{err: errActionWithoutStep, stage: "find the step"}
 	}
 
-	// Load baseline (cached after first call).
-	bl, loadErr := wp.baseline.Load(actionCtx)
-	if loadErr != nil {
-		return actionResult{err: loadErr, stage: "load the baseline"}
-	}
-
-	// Execute the action.
-	exec := NewExecution(wp.cfg, bl)
-	outcome := wp.dispatchAction(actionCtx, exec, ta)
-
-	// Persist success outcomes immediately via the store-owned mutation input.
-	// The transfer already happened, so the commit is detached from both the
-	// action and the pool context: a shutdown (Ctrl-C) landing between
-	// transfer completion and commit must not drop the record of work that
-	// is already done. OutcomeCommitTimeout bounds the detached commit so a
-	// wedged store cannot hold shutdown hostage.
-	if outcome.Success {
-		mutation := syncdomain.MutationFromActionOutcome(&outcome)
-		if mutation != nil {
-			if commitErr := wp.commitOutcome(ctx, mutation); commitErr != nil {
-				return actionResult{err: commitErr, stage: "record the finished action"}
-			}
-		}
-	}
-
-	return actionResult{outcome: &outcome, err: outcome.Error}
+	return wp.executeStep(actionCtx, ta, work)
 }
 
 // logActionStarted records an action as a worker takes it: what it is asked
@@ -360,14 +330,6 @@ func actionOutcomeName(ctx context.Context, result *actionResult) string {
 	default:
 		return "failed"
 	}
-}
-
-// commitOutcome persists a completed action's baseline mutation detached
-// from the caller's cancellation, bounded by the pool's outcomeCommitBound.
-func (wp *WorkerPool) commitOutcome(ctx context.Context, mutation *syncdomain.BaselineMutation) error {
-	return RunDetachedStoreAccess(ctx, wp.outcomeCommitBound(), func(commitCtx context.Context) error {
-		return wp.baseline.CommitMutation(commitCtx, mutation)
-	})
 }
 
 // RunDetachedStoreAccess runs access on a context that keeps ctx's values but
@@ -550,34 +512,6 @@ func StoreAccessError(accessCtx context.Context, err error) error {
 	return fmt.Errorf("%w: %w", err, syncdomain.ErrStoreAccessTimedOut)
 }
 
-func (wp *WorkerPool) validateActionFreshness(ctx context.Context, ta *syncdomain.TrackedAction) error {
-	if ta == nil {
-		return nil
-	}
-
-	decision, err := EvaluateActionFreshnessFromStore(ctx, wp.baseline, &ta.Action)
-	if err != nil {
-		return err
-	}
-	if decision.Fresh {
-		return nil
-	}
-
-	wp.recordWorkerStartSuperseded(decision)
-	return fmt.Errorf("%w: %s", syncdomain.ErrActionPreconditionChanged, decision.Reason)
-}
-
-func (wp *WorkerPool) recordWorkerStartSuperseded(decision actionFreshnessDecision) {
-	switch decision.Source {
-	case actionFreshnessSourceLocalTruth:
-		wp.collector().RecordSuperseded(perf.SupersededSourceWorkerStartLocalTruth, 1)
-	case actionFreshnessSourceRemoteTruth:
-		wp.collector().RecordSuperseded(perf.SupersededSourceWorkerStartRemoteTruth, 1)
-	case actionFreshnessSourceUnknown:
-		return
-	}
-}
-
 // dispatchAction routes a tracked action to the appropriate executor method.
 func (wp *WorkerPool) dispatchAction(
 	ctx context.Context, exec *Executor, ta *syncdomain.TrackedAction,
@@ -587,8 +521,6 @@ func (wp *WorkerPool) dispatchAction(
 	switch action.Type {
 	case syncdomain.ActionFolderCreate:
 		return exec.ExecuteFolderCreate(ctx, action)
-	case syncdomain.ActionConflictCopy:
-		return exec.ExecuteConflictCopy(ctx, action)
 	case syncdomain.ActionLocalMove, syncdomain.ActionRemoteMove:
 		return exec.ExecuteMove(ctx, action)
 	case syncdomain.ActionDownload:
@@ -599,22 +531,19 @@ func (wp *WorkerPool) dispatchAction(
 		return exec.ExecuteLocalDelete(ctx, action)
 	case syncdomain.ActionRemoteDelete:
 		return exec.ExecuteRemoteDelete(ctx, action)
-	case syncdomain.ActionBaselineUpdate, syncdomain.ActionCleanup:
-		return syncdomain.ActionOutcome{
-			Action:  action.Type,
-			Path:    action.Path,
-			Success: false,
-			Error:   errPublicationOnlyActionType,
-		}
+	case syncdomain.ActionConflictCopy, syncdomain.ActionBaselineUpdate, syncdomain.ActionCleanup:
+		return unknownActionOutcome(action) // the report's counts, never an operation
 	default:
-		// The plan refuses an action outside the enum before it is admitted
-		// (validatePlannedActions); dispatch fails one rather than run it.
-		return syncdomain.ActionOutcome{
-			Action:  action.Type,
-			Path:    action.Path,
-			Success: false,
-			Error:   fmt.Errorf("%w: %s", errUnknownActionType, syncdomain.OutsideTheEnum(action.Type)),
-		}
+		return unknownActionOutcome(action)
+	}
+}
+
+// unknownActionOutcome fails an action no operation carries out.
+func unknownActionOutcome(action *syncdomain.Action) syncdomain.ActionOutcome {
+	return syncdomain.ActionOutcome{
+		Action: action.Type,
+		Path:   action.Path,
+		Error:  fmt.Errorf("%w: %s", errUnknownActionType, syncdomain.OutsideTheEnum(action.Type)),
 	}
 }
 

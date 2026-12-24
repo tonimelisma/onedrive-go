@@ -787,38 +787,6 @@ func TestRunWatch_FallbackSleepHonorsCancellation(t *testing.T) {
 // Plan invariant guard tests
 // ---------------------------------------------------------------------------
 
-// TestExecutePlan_ActionsDepsLengthMismatch verifies that executePreparedPlan
-// returns cleanly (no panic) when plan.Actions and plan.Deps have mismatched
-// lengths.
-func TestExecutePlan_ActionsDepsLengthMismatch(t *testing.T) {
-	t.Parallel()
-
-	mock := &syncfixture.EngineMockClient{}
-	eng, _ := newTestEngine(t, mock)
-
-	// Create a plan with mismatched Actions and Deps.
-	plan := &syncdomain.ActionPlan{
-		Actions: []syncdomain.Action{
-			{Type: syncdomain.ActionDownload, Path: "file.txt"},
-			{Type: syncdomain.ActionDownload, Path: "file2.txt"},
-		},
-		Deps: [][]int{{1}}, // only 1 dep entry for 2 actions
-	}
-
-	report := &Report{}
-
-	// Should return cleanly without panic.
-	require.NoError(t, newOneShotRunner(eng.Engine).executePreparedPlan(t.Context(), &runtimePlan{builtCurrentPlan: builtCurrentPlan{
-		Plan:   plan,
-		Report: report,
-	}}, nil))
-
-	// Invariant violation should surface in the report.
-	assert.Equal(t, len(plan.Actions), report.Failed)
-	require.Len(t, report.Errors, 1)
-	assert.Contains(t, report.Errors[0].Error(), "invariant violation")
-}
-
 // ---------------------------------------------------------------------------
 // Close() cleanup and idempotency
 // ---------------------------------------------------------------------------

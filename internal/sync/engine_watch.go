@@ -94,7 +94,6 @@ func (e *Engine) runWatch(ctx context.Context, rt *watchRuntime, mode syncdomain
 		return err
 	}
 	e.restoreSpellingRenameLeftovers(ctx)
-	e.settleLocalMoveLeftovers(ctx)
 
 	// Step 1: Set up watch infrastructure (no observers yet).
 	pipe, err := rt.initWatchInfra(ctx, mode, opts)
@@ -224,7 +223,6 @@ func (rt *watchRuntime) initWatchInfra(
 	pool := syncexec.NewWorkerPool(syncexec.WorkerPoolInputs{
 		Config:           rt.exec,
 		Dispatch:         rt.dispatchCh,
-		Store:            executorStoreOf(rt.deps.store),
 		Logger:           rt.deps.logger,
 		CompletionBuffer: watchCompletionBuf,
 		Perf:             rt.deps.perf,
@@ -313,7 +311,7 @@ func (rt *watchRuntime) bootstrapSync(ctx context.Context, mode syncdomain.SyncM
 	}
 	// Dispatch through the watch runtime (same frontier path steady-state uses).
 	rt.noteInstalledPlan(runtime.Plan)
-	initialOutbox, _, err := rt.startRuntimeStage(ctx, runtime, pipe.bl)
+	initialOutbox, _, err := rt.startRuntimeStage(ctx, runtime)
 	if err != nil {
 		return fmt.Errorf("starting transfers: %w", err)
 	}

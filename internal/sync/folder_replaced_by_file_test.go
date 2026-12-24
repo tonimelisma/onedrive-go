@@ -13,7 +13,6 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
 	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncstoretest"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
-	"github.com/tonimelisma/onedrive-go/internal/sync/syncstore"
 )
 
 // A synced folder, with a subfolder, that ends up replaced by a file of the
@@ -25,74 +24,6 @@ const (
 	replacedFolderChildName = "drafts"
 	replacingFileContent    = "notes, now one file\n"
 )
-
-// A publication records the item its observed sides hold. The type is the
-// observed one, not the one the baseline recorded before the type changed.
-// A hash the view left unknown comes from the baseline only when it holds the
-// same type: a file keeps the hash OneDrive omits for it, and a folder has no
-// hash, whatever the file before it had. An observed eTag stands even when it
-// is empty, since the comparison reads it from current truth.
-//
-// Validates: R-2.17.4
-func TestPublicationMutation_RecordsTheObservedItem(t *testing.T) {
-	t.Parallel()
-
-	for _, tc := range []struct {
-		name     string
-		baseline syncdomain.ItemType
-		observed syncdomain.ItemType
-		// The observed sides' hashes and the remote's eTag; empty is unknown.
-		localHash, remoteHash, remoteETag string
-		wantLocalHash, wantRemoteHash     string
-	}{
-		{
-			name: "folder replaced by a file", baseline: syncdomain.ItemTypeFolder, observed: syncdomain.ItemTypeFile,
-			localHash: "hash-after", remoteHash: "hash-after", remoteETag: "etag-after",
-			wantLocalHash: "hash-after", wantRemoteHash: "hash-after",
-		},
-		{
-			name: "file replaced by a folder", baseline: syncdomain.ItemTypeFile, observed: syncdomain.ItemTypeFolder,
-			remoteETag: "etag-after",
-		},
-		{
-			name: "file whose hash OneDrive omits", baseline: syncdomain.ItemTypeFile, observed: syncdomain.ItemTypeFile,
-			localHash: "hash-before", remoteETag: "etag-after",
-			wantLocalHash: "hash-before", wantRemoteHash: "hash-before",
-		},
-		{
-			name: "file observed without an eTag", baseline: syncdomain.ItemTypeFile, observed: syncdomain.ItemTypeFile,
-			localHash: "hash-after", remoteHash: "hash-after",
-			wantLocalHash: "hash-after", wantRemoteHash: "hash-after",
-		},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-
-			action := &syncdomain.Action{
-				Type:    syncdomain.ActionBaselineUpdate,
-				Path:    replacedFolderPath,
-				ItemID:  "item-before",
-				DriveID: driveid.New(syncfixture.EngineTestDriveID),
-				View: &syncdomain.PathView{
-					Baseline: &syncdomain.BaselineEntry{
-						ItemID: "item-before", ItemType: tc.baseline,
-						LocalHash: "hash-before", RemoteHash: "hash-before", ETag: "etag-before",
-					},
-					Remote: &syncdomain.RemoteState{ItemID: "item-after", ItemType: tc.observed, Hash: tc.remoteHash, ETag: tc.remoteETag},
-					Local:  &syncdomain.LocalState{ItemType: tc.observed, Hash: tc.localHash},
-				},
-			}
-
-			mutation, err := syncstore.PublicationMutationFromAction(action, driveid.New(syncfixture.EngineTestDriveID))
-			require.NoError(t, err)
-			assert.Equal(t, tc.observed, mutation.ItemType, "the observed sides decide the type")
-			assert.Equal(t, "item-after", mutation.ItemID)
-			assert.Equal(t, tc.wantLocalHash, mutation.LocalHash, "the local content")
-			assert.Equal(t, tc.wantRemoteHash, mutation.RemoteHash, "the remote content")
-			assert.Equal(t, tc.remoteETag, mutation.ETag, "the observed eTag, even an empty one")
-		})
-	}
-}
 
 // Both sides replace a synced folder with the same file. The first pass
 // transfers nothing and records the file; the second plans nothing.
@@ -189,7 +120,7 @@ func assertPublishesTheReplacingFileInOnePass(t *testing.T, eng *testEngine, rem
 	t.Helper()
 
 	report := runScenarioPass(t, eng)
-	assert.Equal(t, byPlanner(t, 1, 0), report.BaselineUpdates, "the replacing file is published once")
+	assert.Equal(t, 0, report.BaselineUpdates, "the replacing file is published once")
 	assert.Zero(t, report.Uploads+report.Downloads+report.LocalDeletes+report.RemoteDeletes+
 		report.FolderCreates+report.Moves+report.ConflictCopies, "nothing transfers: %+v", report)
 

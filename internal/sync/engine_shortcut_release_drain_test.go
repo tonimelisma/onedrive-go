@@ -380,7 +380,7 @@ func TestReleaseLocalTree_ARowWithoutAModificationTimeWaitsForTheNextDrain(t *te
 
 	next := runReleaseDrain(t, eng)
 
-	assert.Equal(t, byPlanner(t, 1, 0), next.BaselineUpdates, "the scan records the time")
+	assert.Equal(t, 0, next.BaselineUpdates, "the scan records the time")
 	assert.False(t, next.LocalTreeHolds().Any(), "%+v", next.LocalTreeHolds())
 	assert.Empty(t, releaseRootEntries(t, syncRoot))
 	assert.Empty(t, remote.deletes)
@@ -404,7 +404,7 @@ func TestReleaseLocalTree_ARestoreThatFailsStillPutsBackTheRestOfTheBatch(t *tes
 	// Docs/a.txt (Docs/sub/b.txt left before it). By path forgetting deletes a
 	// row; by item it writes the item down as one that this side never had.
 	errRestore := errors.New("restore refused")
-	fault.ArmAfter(byPlanner(t, "INSERT INTO baseline", "INTO items"), byPlanner(t, 0, 5), errRestore)
+	fault.ArmAfter("INTO items", 5, errRestore)
 
 	report := &Report{Mode: syncdomain.SyncBidirectional}
 	err := eng.releaseLocalTree(t.Context(), report)
