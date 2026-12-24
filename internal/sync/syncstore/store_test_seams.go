@@ -1,6 +1,7 @@
 package syncstore
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"errors"
@@ -324,7 +325,7 @@ func (s *SyncStore) SeedCreateForTest(ctx context.Context, pending *syncdomain.P
 	here.Presence, here.Place, here.Version = syncdecide.Has, place, 1
 	item.Sides[syncdecide.OneDrive].Begun = &syncdecide.Begun{
 		Kind: syncdecide.Make, To: place, Version: 1, Facts: syncdecide.Facts{ID: pending.ItemID},
-		At: syncdomain.StoredTimeNano(s.nowFunc()),
+		At: cmp.Or(pending.IntendedAt, syncdomain.StoredTimeNano(s.nowFunc())),
 	}
 
 	return saveItemTx(ctx, s.db, &item)
