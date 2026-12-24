@@ -259,11 +259,11 @@ engine does not commit its remote observation cursor. The same Graph facts
 replay later from the parent engine, preserving the one-observer ownership
 boundary without letting the control plane rediscover remote state.
 
-Parent shortcut lifecycle transition decisions are centralized in the sync
-engine planner. The parent shell consumes remote shortcut observations,
+Parent shortcut lifecycle transition decisions are centralized in
+`syncshortcut`. The parent shell consumes remote shortcut observations,
 protected-root local observations, stored `shortcut_roots`, and child-drain
 acknowledgements, executes Graph/filesystem/store effects at its own I/O
-boundary, and feeds those value outcomes through planner helpers. Multisync
+boundary, and feeds those value outcomes through its helpers. Multisync
 consumes only the resulting child work snapshot: start normal child
 commands, run final-drain commands to final drain, purge explicit cleanup
 commands, acknowledge clean drain through the live parent
@@ -311,7 +311,7 @@ cleanup request. Multisync first removes the empty files that the child's
 unfinished uploads left with the people who share the folder
 (`syncengine.RemoveUnfinishedCreates`, R-2.4.24), signed in as the parent
 drive's account to the drive that holds the shared folder: only the child's
-`pending_creates` say whose those files are, and no later pass of the child
+store says whose those files are (a create it wrote down and never finished), and no later pass of the child
 finishes them. A failure there (`remote_file`) keeps the state and is tried
 again; a file this account can no longer reach is no failure. An empty file
 whose create was never answered is left, since only its name would say that it

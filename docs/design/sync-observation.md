@@ -97,7 +97,7 @@ except that the type had once been public.
 | A deleted or renamed-away directory drops the watches of its whole subtree, deepest first, so the re-added tree reports its new paths. | `TestHandleDelete_DirectoryRemovesDescendantWatchesDeepestFirst`, `TestWatch_RenamedDirectoryDescendantEventsUseNewPath`, `TestHandleCreate_ReplacedDirectoryDropsStaleDescendantWatches`, `TestHandleCreate_DuplicateDirectoryCreateDoesNotRescanItsTree`, `TestWatchRegistry_SubtreeLookupFollowsTheIndexAndUnlinksEmptyBranches` |
 | The destination half of a rename is observed without waiting on a content read: an identity match reuses the synced hash when size and mtime are unchanged, otherwise the row goes out with an unknown hash and the hash follows; a created directory's row precedes its contents. | `TestHandleCreate_MovedChangedFileRowIsNotHeldBackByHashing`, `TestHandleCreate_RenamedUnchangedFileReusesSyncedHash`, `TestHandleCreate_RenameThatMovedCtimeDefersTheHash`, `TestHandleCreate_ReusedInodeWhileSyncedPathExistsIsHashed`, `TestHandleCreate_DirectoryRowPrecedesItsContents` |
 | The hash fast path trusts the baseline hash only when size, full-precision mtime, ctime and identity (device, inode, birth time) all match and the file is outside the racily-clean window; an in-place edit with a restored mtime and a different file renamed over the synced one are re-read, and transfers record ctime and identity so the fast path applies after them (R-2.2.4). | `TestFullScan_ContentChangedWithRestoredMtimeIsDetected`, `TestFullScan_IdentityChangeForcesRehash`, `TestFullScan_SubsecondMtimeDifferenceForcesRehash`, `TestFullScan_UnchangedFileWithMatchingIdentityAndCtimeSkipsHash`, `TestCanReuseBaselineHash_CtimeOrIdentityMismatchRequiresHash`, `TestCanReuseBaselineHash_SubsecondMtimeDifferenceRequiresHash`, `TestRunOnce_InPlaceEditWithRestoredMtimeUploads`, `TestRunOnce_InPlaceEditWithRestoredMtimeConflictsWithRemoteEdit`, `TestRunOnce_TransfersRecordLocalCtimeAndIdentity` |
-| With `LocalObserverInputs.NoteRaces`, which only a store by item sets, a full scan looks at every folder's modification time again when it is done: one that differs means that something was moved while the scan ran and may be in no row (`ScanResult.Raced`). | `TestSteps_WhatMovedDuringTheScanIsNotDeleted` |
+| A full scan looks at every folder's modification time again when it is done: one that differs means that something was moved while the scan ran and may be in no row (`ScanResult.Raced`). | `TestSteps_WhatMovedDuringTheScanIsNotDeleted` |
 | A full scan records the hashes it computes for files the baseline does not know (`local_hash_cache`, written in batches of 256 from the hash phase, `hashCacheRecorder`), and the next scan trusts a recorded hash for a new file under the baseline fast path's own conditions (`cachedHashForNewFile`): the first scan of a large tree no longer starts over after a kill or a restart. A failed cache write is one Warn and the scan goes on; a dry run installs no cache; a committed local snapshot prunes rows the baseline owns and rows of files that are gone (R-2.2.8). | `TestFullScan_RecordedHashesSpareTheNextScanTheRead`, `TestFullScan_RecordedHashIsNotTrustedInsideTheRacilyCleanWindow`, `TestLocalHashCache_StoreRoundTripAndPrune` |
 | Write coalescing hashes a continuously written file within a bounded wait, and backs off exponentially for a file that never settles. | `TestScheduleWriteHash_ContinuousWritesHashWithinMaxWait`, `TestWatch_ContinuouslyWrittenFileBacksOff`, `TestHashAndEmit_StillChangingAtRetryCapStaysPendingWithoutEmptyHash`, `TestPruneWriteChurn_DropsSettledPaths` |
 | Observer and scan hashing run through the context-aware hasher, so a canceled run stops a whole-file read within one chunk (R-6.3.6). | `TestComputeQuickXorHashFromReaderContext_StopsAtCancel`, `TestComputeQuickXorHashContext_CanceledContextDoesNotHashTheFile` (driveops), with the observer's injected hasher exercised by `TestHandleWrite_VirtualTime_RapidWritesCoalesceIntoOneHash` and `TestFullScan_HashEIOProducesNoUploadAndNoDelete` |
@@ -405,9 +405,9 @@ those sources are exhausted, the batch is incomplete and the cursor must not
 advance.
 
 Remote observation persists raw manageable `remote_state` rows. Product content
-filters are applied when the engine builds planner-visible local/remote views,
+filters are applied when the store reads a look,
 not by deleting raw remote mirror rows. Delta/watch handling may suppress
-planner wakeups for batches whose changes are entirely outside the filtered
+replans for batches whose changes are entirely outside the filtered
 view, but cursor advancement remains tied to successfully committed raw
 observation progress. The converter and the orphan finders report each item as
 its stored row (`ObservedItem`) plus, for a move, the old path (`remoteItem`);
@@ -480,7 +480,7 @@ watches a removed path drops is decided from the watch set alone: every watch
 registered below the path, and the path's own if it has one
 (`TestHandleDelete_UnknownDirectoryDropsTheWatchesBelowIt`). A full scan's
 rows are the whole of local truth: a synced item that is gone has no row,
-which the planner reads as a local delete, and the scan walks no baseline to
+which reads as a local delete, and the scan walks no baseline to
 find it (`TestFullScan_DeletedSyncedFileHasNoRow`). A scan holds every path of
 the drive until its rows are committed, so it holds each fact once: one row and
 one small record of what the walk knows, found by one index (`fullScan`), and
@@ -578,8 +578,7 @@ stamps ctime from a coarse clock, so two writes in one tick share it).
 - ctime is the only timestamp no unprivileged call can set back. `cp -p`,
   `touch -r`, `rsync -t --inplace` and mmap writes followed by `utimes` restore
   size and mtime but move ctime. Reusing the stale hash would write it to
-  `local_state` and make it permanent through the `baseline_update` that
-  follows; a later remote edit would then download over the unsynced edit.
+  `local_state` and make it permanent as what the item last had; a later remote edit would then download over the unsynced edit.
 - Identity catches a different file renamed over the synced one with the same
   size and mtime.
 - A baseline with no ctime or identity proves nothing and is re-read.
@@ -699,7 +698,7 @@ absolute path (`statObservedPath`, the listing of a new directory) and attaches
 the birth time there with `synctree.AttachBirthTime`, so a watch event records
 the identity a full scan would. A birth time both the baseline and the new
 path know is what lets a file renamed and edited pair as a move
-(`synctree.IdentityProvesSameEntry`, sync-planning.md); a missing one leaves
+(`synctree.IdentityProvesSameEntry`, sync-decision.md, Recognize); a missing one leaves
 the content proof to decide.
 
 Built-in local observation policy remains:
@@ -753,7 +752,7 @@ Built-in local observation policy remains:
   `TestDirNames_ProbeCorpus`)
 - a case collision needs both names on disk: a baseline name the scan no
   longer finds is the old half of a case-only rename (or a local delete), not
-  a collider; the planner orders the remote delete or move of the old name
+  a collider; the decision orders the remote delete or move of the old name
   before the create of the new one
 - skip symlinks by default; when `follow_symlinks=true`, observe at the alias
   path with cycle protection and executor no-follow delete safety; observed
@@ -774,18 +773,18 @@ Built-in local observation policy remains:
 - never let unreadable content look deleted (R-2.4.12): any walk error other
   than a vanished entry, an unreadable directory reached through a followed
   symlink, and a followed symlink whose target is missing or unreadable all
-  record a `local_read_denied` read boundary at that path; the planner then
-  suppresses remote deletes beneath it, exactly as for a permission-denied
+  record a `local_read_denied` read boundary at that path; sync then
+  leaves what is beneath it alone, exactly as for a permission-denied
   directory in the main walk
 - keep scanner/watch behavior aligned for hashing; case-collision detection is
   the scan's alone
 
 Ignore invariants:
 
-- product ignore/include policy is symmetric at the planner-visible view
+- product ignore/include policy is symmetric when a look is read
 - ignored local items do not enter `local_state`
-- remote observation persists raw manageable `remote_state`; planner loading
-  filters the remote current-state view before comparison
+- remote observation persists raw manageable `remote_state`; reading a
+  look applies the filter
 - remote delta wake optimization is driven by whether a change's path or old
   path is visible under the current `contentFilter`; hidden-to-hidden changes
   advance raw observation state without waking planning
@@ -833,7 +832,7 @@ issues, and block scopes unchanged during preview.
 `local_state` holds only what the scan could represent, and SQLite reads a
 synced path missing from it as deleted. `scanner_unavailable.go` therefore
 turns every "could not represent" case into an observation issue on the
-*synced* path; the planner's truth overlay treats it as unavailable local truth,
+*synced* path; the look marks it as unavailable local truth,
 and a folder issue is a read boundary (`perm:dir:read` scope) covering the
 subtree:
 
@@ -882,8 +881,8 @@ subtree:
   a disk that is not mounted into deletions
   (`TestRunOnce_ARebindKeepsEveryDiskThatIsNotMounted`). A flagged folder
   that is missing altogether is no read boundary: its content reads as
-  deleted, and the planner's delete-safety hold keeps every such delete toward
-  OneDrive for confirmation (sync-planning.md, "mount point gone"). A flag is
+  deleted, and the delete-safety hold keeps every such delete toward
+  OneDrive for confirmation (sync-decision.md, Deletes That Wait for the User). A flag is
   forgotten when its folder is neither synced nor present
   (`TestRunOnce_ADiskGoneForGoodIsForgottenOnceItsFolderIsRemoved`), or when
   the user forgets it with `drive forget-mount` once the folder holds the

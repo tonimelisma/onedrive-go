@@ -52,7 +52,7 @@ are inserted, updated, pruned, and validated.
 | A watch that stops with an error writes the reason to the log file at Error and shows it on the terminal once: the record carries `log_file_only` (`logFileOnly`), which the console handler leaves out, because main prints the presented error (R-6.6.35). | `TestRunSyncDaemon_StopErrorReachesTheLogFileAndTheTerminalOnce` |
 | `status` names a state database another version wrote instead of calling it unreadable: older is `not_synced` (the next sync rebuilds it), newer is `unavailable` with the newer version and then the reset as its action; neither is a Warn, and status changes nothing (R-2.5.9). | `TestStatusCommand_StoreFromAnOlderVersionSaysTheNextSyncRebuildsIt`, `TestStatusCommand_StoreFromANewerVersionNamesTheNewerVersion` |
 | A recovered panic's `stack` attribute stays in the log file and the `--verbose` console; the default console prints the Error line without it. | `TestCommandLogger_PanicStackOnlyInLogFileAndVerboseConsole` |
-| A one-shot `sync` exits 1 when a drive it ran left a file unsynced, and 0 when none did: a failed action, work kept for retry, an issue that keeps a file from syncing, or a change kept from a removed shared folder because it could not be uploaded (counted with the files still not synced). What `status` lists without a file left unsynced (held deletes, a leftover of an interrupted removal, what a removed shared folder's local copy keeps for another reason) does not fail the run. The text summary, the JSON summary and the exit status take their numbers from one method (`Report.LeftWork`), which counts the run's last pass, each file once, and a drive error's 77, 78 or 65 still wins (R-6.6.28). | `TestRunSyncCommand_FailedActionsExitNonZero`, `TestRunSyncCommand_StillOpenConditionsExitNonZero`, `TestRunSyncCommand_MultiDriveCountsTheDrivesThatLeftWork`, `TestRunSyncCommand_ADriveErrorWinsOverLeftWork`, `TestSyncConsole_StillOpenAddsTheIssuesToTheRunsOwnCounts`, `TestSyncConsole_LeftWorkComesFromTheReportAlone`, `TestSyncConsole_AChangeThatCouldNotBeUploadedFailsTheRun`, `TestReport_LeftWorkCountsAChangeTheReleaseCouldNotUpload`, `TestRunOnce_APauseThatRefusesItsTrialAgainLeavesEachFileOnce`, `TestSyncConsole_SummaryCountsWorkAThrottleLeftForTheNextSync`, `TestRunOnceResultError_ADriveWithAnErrorAndAReportIsADriveError`, `TestRunOnce_ReportCountsUnresolvedWork`, `TestRunOnce_RetryRowsThePlanDoesNotActOnAreGone`, `TestRunOnce_FollowUpWorkTheRunEndsOnIsLeftForTheNextSync` |
+| A one-shot `sync` exits 1 when a drive it ran left a file unsynced, and 0 when none did: a failed action, work kept for retry, an issue that keeps a file from syncing, or a change kept from a removed shared folder because it could not be uploaded (counted with the files still not synced). What `status` lists without a file left unsynced (held deletes, a leftover of an interrupted removal, what a removed shared folder's local copy keeps for another reason) does not fail the run. The text summary, the JSON summary and the exit status take their numbers from one method (`Report.LeftWork`), which counts the run's last pass, each file once, and a drive error's 77, 78 or 65 still wins (R-6.6.28). | `TestRunSyncCommand_FailedActionsExitNonZero`, `TestRunSyncCommand_StillOpenConditionsExitNonZero`, `TestRunSyncCommand_MultiDriveCountsTheDrivesThatLeftWork`, `TestRunSyncCommand_ADriveErrorWinsOverLeftWork`, `TestSyncConsole_StillOpenAddsTheIssuesToTheRunsOwnCounts`, `TestSyncConsole_LeftWorkComesFromTheReportAlone`, `TestSyncConsole_AChangeThatCouldNotBeUploadedFailsTheRun`, `TestReport_LeftWorkCountsAChangeTheReleaseCouldNotUpload`, `TestRunOnce_APauseThatRefusesItsTrialAgainLeavesEachFileOnce`, `TestSyncConsole_SummaryCountsWorkAThrottleLeftForTheNextSync`, `TestRunOnceResultError_ADriveWithAnErrorAndAReportIsADriveError`, `TestRunOnce_ReportCountsUnresolvedWork`, `TestRunOnce_RetryRowsThePlanDoesNotActOnAreGone`, `TestSteps_ARunThatGotNoAnswerLeavesTheItemForTheNextSync` |
 | The exit status is chosen from typed errors: 65 saved sync state needs the user, 77 sign-in required, 78 invalid config, 2 usage, 130 user stop, 1 everything else, a recovered panic and a one-shot sync that left work included. | `TestCommandExitCode`, `TestMainWithWriters_ConfigErrorExits78`, `TestMainWithWriters_SignInRequiredExits77`, `TestFormatWatchStartupError_ExitStatusFollowsSharedCause`, `TestConfigFailuresAreTaggedInvalidConfig` |
 | A panic ends a command with exit 1 and never Go's 2 (R-6.3.10): on the command's goroutine through the last line of defense in `mainWithWriters` (the log file and stderr both get the stack), in the signal handler, the systemd keepalive or the performance logger through the command's context, and in a one-shot helper as its unit's failure; a watch a panic ended sets its failure `STATUS=`. In a folder `get` or `put`, a panic in one file's transfer is that file's failure, and a panic while the command renders an event fails the command (`drive-transfers.md`). | `TestMainWithWriters_PanicExitsOne`, `TestMainWithWriters_APanicOnTheCommandsGoroutineWritesOnePerformanceSummary`, `TestFormatWatchStartupError_KeepsAPanicTheErrorCarries`, `TestWithCommandPanic_AHelpersPanicIsTheCommandsError`, `TestShutdownContext_HandlerPanicCancelsTheCommandWithTheError`, `TestShutdownContext_HandlerPanicStopsTheRequestInFlight`, `TestRunSyncDaemon_WatchdogPanicEndsTheWatchWithItsError`, `TestRunSyncDaemon_WatchdogPanicStopsTheWorkInFlight`, `TestRunSyncDaemon_LoopPanicSetsTheFailedStatusAndExitsOne`, `TestSession_UpdatePanicEndsTheCommandWithThePanic`, `TestSession_UpdatePanicStopsTheRequestInFlight`, `TestSession_CompleteReleasesTheCommandContext`, `TestDiscoverAvailableDrives_APanicIsThatAccountsDegradedNotice`, `TestDownloadTree_APanickingTransferFailsOnlyThatFile`, `TestDownloadTree_APanickingReportFailsTheRun` |
 | `sync --watch` reports READY/STATUS/RELOADING/STOPPING/WATCHDOG to systemd through `internal/sdnotify`, and nothing outside systemd. | `TestRunSyncDaemon_NotifiesSystemdOfLifecycle`, `TestRunSyncDaemon_SignInFailureSetsStatusAndExitCode`, `TestRunSyncDaemon_NoDrivesIsAConfigFailure`, `TestSyncNotifierWatchingStatus`, `TestOpenSyncNotifier_BadSocketWarnsAndContinues`, `TestNotifier_SendsProtocolMessages`, `TestOpen_AbstractSocket`, `TestOpen_WatchdogInterval`, `TestRunWatch_ReportsLifecycleTransitions` |
@@ -486,7 +486,7 @@ The console prints:
   --download-only" line for work a one-way mode skipped (R-6.6.19). The line
   is built from the activity feed's tally (`activityTally`) alone, for a dry
   run too: a mount the feed told nothing of summarizes as nothing done, never
-  from the planner's counts
+  from the plan's counts
   (`TestSyncConsole_SummaryDoesNotPromiseARetryOfWorkTheRunFinished`,
   `TestSyncConsole_SummaryWithNoActivityDoesNotUsePlannedCounts`,
   `TestSyncConsole_ADryRunCountsTheActionsItListed`).
@@ -513,9 +513,9 @@ The console prints:
   removed, files and folders apart ("deleted 3 files and 1 folder locally",
   "Would delete 1 folder on OneDrive"): the engine marks an activity of a
   folder, planned or done (`Activity.Folder`, from
-  `syncdomain.DeletedItemType`, the side the delete removes). A folder
-  with files is one activity per file and one for the folder, since the
-  planner deletes children before their parent. A deleted folder's own line
+  `syncdomain.ResolveItemType`, the item the delete removes). A folder
+  with files is one activity per file and one for the folder, since a
+  folder's delete waits for everything in it. A deleted folder's own line
   ends with `/`, and under `--json` its `activity` line carries
   `"folder": true` and the `summary` a `folder_counts` map of how many of
   `counts` were folders; `counts` keeps meaning every item
@@ -988,7 +988,7 @@ first.
 | `perf` | live owner perf view and capture |
 | `recycle-bin` | recycle-bin operations |
 
-Sync intent is derived from observation snapshots and planner reconciliation,
+Sync intent is derived from what observation saw on both sides,
 then applied by the sync executor through concrete file and remote side effects.
 
 `sync` refuses to run as root (effective UID 0) unless `--allow-root` is
@@ -1267,7 +1267,7 @@ The control-socket protocol is now mount-shaped:
   path-free and ID-free.
 
 The socket is runtime control and read-only observation only. Sync intent comes
-from observation, planner reconciliation, and executor side effects; clients
+from what observation saw on both sides; clients
 cannot submit sync decisions over the socket.
 
 Client timeouts (`control_client.go`): the owner probe and `status --perf`
@@ -1517,5 +1517,5 @@ into suggested `pause` or `drive reset-sync-state` commands.
 
 The CLI owns command parsing, configuration mutations, presentation, and control
 requests to a running sync owner. Sync decisions come from sync-owned
-observation, planning, execution, and store transactions; the CLI does not write
-planner decisions or executor outcomes directly.
+observation, decisions, execution, and store transactions; the CLI does not write
+steps or executor outcomes directly.

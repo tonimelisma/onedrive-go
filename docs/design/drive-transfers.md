@@ -33,7 +33,7 @@ Unified download/upload manager shared by both CLI file operations and the sync 
 
 Implements: R-6.2.3
 
-1. Create a namespaced `.onedrive-go.<target-name>.partial` file in the target directory (the naming rule is `synctree`'s, `transfer_artifact.go`: the transfer manager builds the names, and the sync content filter, the planner's delete safety and the CLI's error wording recognize them through `synctree.IsOwnedTransferArtifactName`)
+1. Create a namespaced `.onedrive-go.<target-name>.partial` file in the target directory (the naming rule is `synctree`'s, `transfer_artifact.go`: the transfer manager builds the names, and the sync content filter, delete safety and the CLI's error wording recognize them through `synctree.IsOwnedTransferArtifactName`)
 2. If that owned partial exists with content, resume via HTTP Range request
 3. Stream response body, computing QuickXorHash incrementally. A failed
    attempt, first or resumed, keeps the partial whenever the next one can go on
@@ -705,7 +705,7 @@ under the action's context. Evidence:
 `TestComputeQuickXorHashContext_ChunkedReadMatchesSinglePass`,
 `TestTransferManager_UploadFile_CanceledContextStopsAtTheHash`,
 `TestWorkerPool_StopReturnsWhileWorkerHashesBeforeUpload`,
-`TestExecutor_LocalMove_DestinationHashStopsWhenTheContextEnds`. The client reads only an item's QuickXorHash: SHA-256 and SHA-1 can never equal a local QuickXor digest. An item with SHA digests only is hashless, and its size is the evidence.
+`TestExecutor_Download_TargetHashStopsWhenTheContextEnds`. The client reads only an item's QuickXorHash: SHA-256 and SHA-1 can never equal a local QuickXor digest. An item with SHA digests only is hashless, and its size is the evidence.
 
 ## Download Verification
 
@@ -1005,7 +1005,7 @@ generated in memory, peak transfers equal `TreeWorkers`),
 
 Decision records: [ADR 0005](../adr/0005-per-side-hash-baselines.md), [ADR 0019](../adr/0019-transfer-stall-deadlines.md).
 
-SharePoint enrichment silently modifies files after upload (hash/size change). Per-side hash baselines (`local_hash`, `remote_hash`) handle this natively once `verifyTransfer` has classified the difference as enrichment: the planner compares new hashes against the correct side's baseline, with no false conflicts. A difference outside that class is not recorded at all.
+SharePoint enrichment silently modifies files after upload (hash/size change). Per-side hash baselines (`local_hash`, `remote_hash`) handle this natively once `verifyTransfer` has classified the difference as enrichment: new hashes are compared with what that same side last had, with no false conflicts. A difference outside that class is not recorded at all.
 
 ## Byte Progress
 

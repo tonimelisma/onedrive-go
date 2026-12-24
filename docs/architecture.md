@@ -29,12 +29,10 @@ and dependency rules.
   [ADR 0014](adr/0014-control-plane-separate-from-runtime.md)).
 - **Sync engine** (`internal/sync` and its packages): one mount's sync, split by authority into
   vocabulary (`syncdomain`), the store (`syncstore`), shortcuts (`syncshortcut`), and four private
-  packages wired only by the engine: observation (`syncobserve`), planning (`syncplan`), execution
-  (`syncexec`), and scheduling (`syncsched`: which planned actions are ready, held or waiting for a
-  retry, and how many run at once)
+  packages wired only by the engine: observation (`syncobserve`), the decision about every item
+  (`syncdecide`, [sync-decision.md](design/sync-decision.md)), execution (`syncexec`), and scheduling
+  (`syncsched`: which actions are held or waiting for a retry, and how many run at once)
   ([sync-engine.md](design/sync-engine.md); [ADR 0015](adr/0015-sync-split-by-authority.md)).
-  A decision by item (`syncdecide`, [sync-decision.md](design/sync-decision.md)) stands beside the
-  planner; the engine runs it in tests only.
 - **Root-bound filesystem capabilities** (`internal/synctree`, `internal/fsroot`,
   `internal/localpath`): every write the client makes goes through a capability bound to its root
   ([system.md](design/system.md); [ADR 0010](adr/0010-functional-core-imperative-shell.md)).
@@ -58,12 +56,11 @@ and dependency rules.
 ## Flows
 
 - **File commands** (`ls`, `get`, `put`, `mv`, `rm`): CLI, then a drive session, then Graph.
-- **Sync pass**: the observers refresh `local_state` and `remote_state`; SQLite computes the
-  comparison with `baseline`; the Go decision table decides per path; the executor runs the
-  actionable set and publishes the new baseline
-  ([sync-observation.md](design/sync-observation.md), [sync-planning.md](design/sync-planning.md),
-  [sync-execution.md](design/sync-execution.md);
-  [ADR 0011](adr/0011-sqlite-diff-go-decides.md), [ADR 0012](adr/0012-path-keyed-planner.md)).
+- **Sync pass**: the observers record what both sides hold; the store hands out what is not as it was
+  last synced; the decision says per item where it belongs and in which order the steps run; the
+  executor runs each and the store records it
+  ([sync-observation.md](design/sync-observation.md), [sync-decision.md](design/sync-decision.md),
+  [sync-execution.md](design/sync-execution.md); [ADR 0027](adr/0027-one-decision-per-item.md)).
 - **Watch**: the same path, kept running; filesystem events and remote change notifications wake
   replans through a dirty buffer that only schedules
   ([ADR 0013](adr/0013-watch-primary-runtime.md)).

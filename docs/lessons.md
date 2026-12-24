@@ -18,8 +18,8 @@ measurements and analyses behind these rules are dated records in [research/](in
   runs after every completion ([sync-store.md](design/sync-store.md), "Outcome writes").
 - **A lock that guards nothing is a false contract.** It hides a second goroutine's access from
   the race detector. Loop-only state carries no mutex, only a test-only owner check (R-6.3.4).
-- **Nothing per-plan goes into a closure or cleanup that outlives the plan.** Watch cleanup once
-  captured the first plan's dependency graph, so its drain log could never fire.
+- **Nothing per-plan goes into a closure or cleanup that outlives the plan.** Watch cleanup that
+  captures the first plan's state can never act on a later one.
 - **An invalid state is refused by a table, not by setter discipline**
   ([sync-engine.md](design/sync-engine.md), "Loop Completion Is Phase-Checked, Not Assumed").
 - **A config called immutable must be built whole or refused.** The executor config was

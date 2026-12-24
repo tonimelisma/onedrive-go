@@ -25,7 +25,7 @@ build-provenance attestation. Go only; the repository's own tooling is `cmd/devt
 
 - Never lose user data: a sync never deletes or overwrites a local or remote file whose change it
   has not seen synced, and every disagreement it cannot resolve becomes a kept conflict copy
-  ([ADR 0002](docs/adr/0002-never-lose-user-data.md), [sync-planning.md](docs/design/sync-planning.md),
+  ([ADR 0002](docs/adr/0002-never-lose-user-data.md), [sync-decision.md](docs/design/sync-decision.md),
   [sync.md](docs/requirements-sync.md)).
 - Files that matter are written atomically: a temp file in the target directory, `fsync`, then
   rename ([ADR 0003](docs/adr/0003-atomic-file-writes.md),
@@ -215,8 +215,7 @@ go run ./cmd/devtool verify --dod --stage start | pre-merge --pr <N> | post-merg
 | `internal/logfile/` | `docs/design/cli.md` | `docs/requirements-configuration.md` |
 | `internal/sdnotify/`, `internal/cli/sync_notify.go` | `docs/design/cli.md` | `docs/design/sync-control-plane.md`, `docs/reference/cli-output-guidelines.md` |
 | `internal/sync/internal/syncobserve/` | `docs/design/sync-observation.md` | `docs/reference/onedrive-sync-behavior.md` |
-| `internal/sync/syncdomain/` | `docs/design/sync-domain.md` | `docs/design/sync-planning.md`, `docs/design/sync-store.md` |
-| `internal/sync/internal/syncplan/` | `docs/design/sync-planning.md` | `docs/reference/onedrive-sync-behavior.md` |
+| `internal/sync/syncdomain/` | `docs/design/sync-domain.md` | `docs/design/sync-decision.md`, `docs/design/sync-store.md` |
 | `internal/sync/internal/syncdecide/` | `docs/design/sync-decision.md` | `docs/design/sync-domain.md` |
 | `internal/sync/internal/syncexec/` | `docs/design/sync-execution.md` | |
 | `internal/sync/` (the files directly in it: the engine), `internal/cli/sync_flow.go`, `internal/cli/sync_runtime.go` | `docs/design/sync-engine.md` | |

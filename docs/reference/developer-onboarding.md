@@ -216,7 +216,7 @@ the full sync engine yet.
 Do not read `internal/sync` alphabetically. Read it in runtime order:
 
 1. `docs/design/sync-observation.md`
-2. `docs/design/sync-planning.md`
+2. `docs/design/sync-decision.md`
 3. `docs/design/sync-execution.md`
 4. `docs/design/sync-engine.md`
 5. `docs/design/sync-control-plane.md`
@@ -229,7 +229,7 @@ This is the core of the repo.
 You want to come away understanding:
 
 - what is observed
-- what is planned
+- what is decided
 - what is executed
 - what is persisted
 - what is read-only authority data
@@ -442,16 +442,16 @@ depguard keep the imports one-way.
 | `internal/sync/syncdomain` | Vocabulary: row and action types, enums, sentinel errors, scope keys, content filter, sync-root identity, clock and IO interfaces, truth-status index |
 | `internal/sync/syncshortcut` | Shortcut-root state machine, its deterministic planners, and the protected-root types |
 | `internal/sync/syncstore` | Durable SQLite state: schema, store compatibility, transactions, raw authority reads, writes, stored-condition projection, shortcut-root persistence, reset |
-| `internal/sync/internal/syncplan` | Planning: turn the committed current state into deterministic actions and their dependencies |
+| `internal/sync/internal/syncdecide` | Decision: recognize the items on both sides, decide where each belongs and order the steps |
 | `internal/sync/internal/syncobserve` | Observation: remote and local change capture, the scanner, dedupe/buffering, the socket.io wake source |
-| `internal/sync/internal/syncexec` | Execution: worker dispatch, dependency ordering, scope admission, and conflict-safe file application |
+| `internal/sync/internal/syncexec` | Execution: the workers, live preconditions, and conflict-safe file application |
 | `internal/sync` | The engine: startup, the current-truth stages, one-shot results, the watch runtime, result classification, permissions, and the shortcut-root lifecycle on disk |
 | `internal/sync/internal/syncfixture`, `internal/sync/internal/syncstoretest` | Test fixtures the tree's tests share; only tests import them |
 
 If you are debugging sync behavior, first decide which stage owns the problem:
 
 - observation bug
-- planning bug
+- decision bug
 - execution bug
 - engine/lifecycle bug
 - store/projection bug
@@ -463,14 +463,14 @@ That one decision usually cuts the search space down dramatically.
 **Why is `internal/sync` several packages under one directory?**
 
 Because the stages of the single mounted content-root owner change for
-different reasons. The planner, the observers and the executor are private to
+different reasons. The decision, the observers and the executor are private to
 the tree (`internal/sync/internal/...`) and never import the store or each
 other; the engine in `internal/sync` is the one place they meet.
 
 **What should I read first inside `internal/sync`?**
 
 Read the design docs first, then open the matching packages in the same
-runtime order: observation -> planning -> execution -> engine -> store.
+runtime order: observation -> decision -> execution -> engine -> store.
 
 ## 9. Source Of Truth And Durable State
 
@@ -682,7 +682,7 @@ use this:
 ### Days 3-5
 
 1. `docs/design/sync-observation.md`
-2. `docs/design/sync-planning.md`
+2. `docs/design/sync-decision.md`
 3. `docs/design/sync-execution.md`
 4. `docs/design/sync-engine.md`
 5. `docs/design/sync-control-plane.md`

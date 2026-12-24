@@ -1,12 +1,12 @@
 # 0012. The planner compares paths; an identity-keyed planner was rejected
 
-- Status: accepted
+- Status: superseded by [0027](0027-one-decision-per-item.md)
 - Date: 2026-11-28
-- Recorded from: [sync-planning.md](../design/sync-planning.md); [2026-10-25-rearchitecture-candidates.md](../research/2026-10-25-rearchitecture-candidates.md)
+- Recorded from: `sync-planning.md`; [2026-10-25-rearchitecture-candidates.md](../research/2026-10-25-rearchitecture-candidates.md)
 
 ## Context and problem
 
-A second planner that keyed the three trees by item identity and decided position and content in one step ran in shadow beside the path planner, compared on every model round and replan but never executed. Both cannot stay ([sync-planning.md](../design/sync-planning.md), "Considered And Rejected").
+A second planner that keyed the three trees by item identity and decided position and content in one step ran in shadow beside the path planner, compared on every model round and replan but never executed. Both cannot stay (`sync-planning.md`, "Considered And Rejected").
 
 ## Decision drivers
 

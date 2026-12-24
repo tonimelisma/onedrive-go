@@ -277,7 +277,7 @@ path lookup is still briefly not readable" or "delete-by-ID briefly reports
 Hashless-file handling is split intentionally across boundaries: `graph` keeps
 size, mtime, and eTag truthful when Graph omits hashes, but it does not decide
 equality itself. The sync baseline persists those values per side, and the
-planner applies the `size + mtime + eTag` fallback only when both remote-side
+sync decision applies the `size + mtime + eTag` fallback only when both remote-side
 hashes are absent.
 
 ## Delta Queries (`delta.go`)

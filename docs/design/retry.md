@@ -231,7 +231,7 @@ Sync has exactly two durable retry mechanisms:
 2. shared-scope recovery through persisted `block_scopes` plus real trial
    actions
 
-The dependency graph is not a retry system. Workers never sleep for durable
+The decision's order of steps is not a retry system. Workers never sleep for durable
 backoff. Failed actions are recorded durably and reintroduced later by the
 engine.
 
@@ -330,7 +330,7 @@ The target sync engine does not carry:
 
 - a mixed failure/reporting ledger
 - failure-role transitions such as `item`, `held`, or `boundary`
-- a retry queue inside the dependency graph
+- a retry queue inside the decision
 - transport-level retry for sync workers
 
 The durable model is:

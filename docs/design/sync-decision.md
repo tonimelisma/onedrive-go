@@ -2,16 +2,16 @@
 
 GOVERNS: internal/sync/internal/syncdecide/doc.go, internal/sync/internal/syncdecide/item.go, internal/sync/internal/syncdecide/step.go, internal/sync/internal/syncdecide/recognize.go, internal/sync/internal/syncdecide/recognize_here.go, internal/sync/internal/syncdecide/believe.go, internal/sync/internal/syncdecide/decide.go, internal/sync/internal/syncdecide/clash.go, internal/sync/internal/syncdecide/hold.go, internal/sync/internal/syncdecide/check.go, internal/sync/internal/syncdecide/work.go
 
-Implements: R-2.17.1, R-2.17.2, R-2.17.3, R-2.17.8, R-2.17.11, R-2.12.9, R-2.3.1, R-6.2.5
+Implements: R-2.1.3, R-2.1.4, R-2.1.7, R-2.2, R-2.3.1, R-2.12.9, R-2.14.2, R-2.17.1, R-2.17.2, R-2.17.3, R-2.17.8, R-2.17.11, R-2.17.12, R-2.17.13, R-6.2.1, R-6.2.5, R-6.2.11, R-6.2.16, R-6.4.2
 
 ## Overview
 
 `syncdecide` decides where every synced item belongs and which step may run
-next. **Production does not use it.** The planner
-([sync-planning.md](sync-planning.md)) is what syncs; tests alone have the
-engine carry out this decision ([sync-engine.md](sync-engine.md), Carrying
-Out A Decision By Item). The package's own tests need neither a store nor an
-engine.
+next. The store gives it what it needs to know
+([sync-store.md](sync-store.md), A look), and the engine carries out what it
+says ([sync-engine.md](sync-engine.md), Carrying Out A Decision). Its own tests
+need neither a store nor an engine. Why it decides about items and not paths is
+in [ADR 0027](../adr/0027-one-decision-per-item.md).
 
 An item has a number of its own (`Key`), never a path. Three functions run in
 turn:
@@ -23,7 +23,8 @@ turn:
 3. `OpenWork` hands out the steps that are safe now, and takes their results.
 
 The package does no I/O, reads no clock and logs nothing. Of the sync tree it
-imports the vocabulary alone.
+imports the vocabulary alone. An error it returns ends the pass before any step
+runs.
 
 ### Files
 
@@ -234,6 +235,69 @@ Info with the three paths (`stepWork.logMoveNotice`): OneDrive moved the item
 elsewhere, the folders would be in each other, or something else has the name
 and the moved item gets a conflict name.
 
+## Deletes That Wait for the User
+
+The checks of a single delete cannot tell a mass delete the user meant from a
+tree that is not there: an encrypted folder that is locked, a sync folder
+restored without its contents, a wrong but complete answer of OneDrive
+(R-6.2.5). `holdDeletes` judges each side's deletes together:
+
+- **A side shows nothing.** Every delete on the other side waits, however few.
+  `lost+found`, which stays at the root of a disk, and what sync left itself do
+  not count as something. OneDrive empty of files that were all changed here
+  has nothing to delete, so nothing waits.
+- **Too many.** More than `max(50, 30%)` of the synced items, folders counted
+  like files (`DeleteLimit`), would go on one side: all of them wait. The
+  deletes sync ran on that side in the last 24 hours without a confirmation
+  (`Policy.RecentDeletes`, from the delete ledger) count too. A process that
+  removes a few files at a time, such as a failing disk, would otherwise empty
+  the drive and never be held.
+- **A mount point is missing.** The delete on OneDrive of a recorded mount
+  point (`Policy.MountPoints`, R-6.2.15) whose folder is gone here, and of
+  everything in it, waits. A disk that is not mounted leaves an empty folder,
+  which is a read boundary and deletes nothing. A missing folder is either a
+  disk the user let go of or a sync folder restored without it, and only the
+  user can say which
+  (`TestRunOnce_ARebindOntoAFolderWithoutAMountPointHoldsItsDeletes`).
+
+Moves never count. The rest of the sync runs. The hold is worked out on every
+look, so it ends by itself when the files are back.
+
+The engine writes what waits to `held_deletes`, for `status` (condition
+`deletes_held`) and the report of the pass. `sync --confirm-deletes` approves
+exactly those rows, as does a running watch's user by count and token
+(R-6.2.17, [sync-engine.md](sync-engine.md), Confirming Held Deletes in a
+Running Watch). They are matched by item and side (`Policy.Approved`), and what
+was not among them is judged again. A confirmed delete never enters the ledger,
+and the confirmation clears the ledger of the sides it approved. The limits are
+policy, not configuration (R-6.4.3).
+
+## What Sync Cannot Read
+
+What a side has at a path with an observation issue that blocks its truth there
+([sync-store.md](sync-store.md)), or below a read boundary, is left alone: it is
+neither gone nor changed, and no step touches it. So are paths the filter hides
+and the folders other engines sync. The store marks them in the look, and
+Recognize 3 does the rest.
+
+The only owner of the question whether a path can be judged is the index
+`syncdomain.NewTruthAvailabilityIndex` makes. `status` asks it too.
+
+A shared folder that is read-only at OneDrive is not the decision's business:
+its writes are decided, and the engine keeps them back
+([sync-engine.md](sync-engine.md), Permission recovery, R-2.14.2).
+
+## A Tree Being Released Gets Nothing New
+
+The last sync of a removed shared folder (`RunOptions.ReleaseLocalTree`) leaves
+out every item that is on OneDrive alone, except the folders that one from here
+belongs in (`newToTree`,
+`TestRunOnce_FinalDrainMovesASyncedFileIntoANewFolderAndReleasesBoth`). What an
+earlier release took would otherwise be downloaded again
+(`TestRunOnce_ARefusalThatPersistsNeverDownloadsWhatTheReleaseTook`). What is
+left out is no work left and keeps no folder here
+(`TestRunOnce_FinalDrainCreatesNothingNewLocally`). It is counted once at Debug.
+
 ## A Part of the Drive
 
 `Known` and `Look` may be a part of the drive, so that a quiet drive need not be
@@ -281,9 +345,10 @@ behind.
   items, a case or more per rule. `TestRecognize_BegunSteps`,
   `TestRecognize_LeftAlone`, `TestRecognize_DirectReads` and
   `TestCheck_RefusesABrokenDecision` cover what a tree alone does not show.
-- `TestHistories_EndAsTheyState`: every past planner bug
-  (`syncfixture.SyncHistories`), in several step orders. Each ends as its fix
-  promised, or by a choice listed in the test with its exact end.
+- `TestHistories_EndAsTheyState`: histories that once went wrong
+  (`syncfixture.SyncHistories`), in several step orders, each with its exact
+  end. The engine runs the same ones against a disk and a fake OneDrive
+  (`TestSyncHistories_EndAsTheyState`).
 - `TestModel_RandomHistories`: a fake disk and a fake OneDrive that know items
   by ID, with crashes, changes in mid-sync, unreadable folders, old listings,
   refusals, hard links, reused file numbers, missing birth times and identities,
@@ -295,4 +360,5 @@ behind.
   `TestDecide_StepsThatDependOnEachOther`: every state of one path and every
   change of one file against every other, and the trees whose steps need an
   order of their own.
-- `BenchmarkRecognizeAndDecide`: a whole drive of 100,000 items.
+- `BenchmarkRecognizeAndDecide`: a whole drive of 100,000 items
+  ([figures](performance-benchmarking.md#the-decision)).

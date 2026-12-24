@@ -1256,7 +1256,7 @@ also run on the emulated volume: the two failures in every tier
 every RunOnce scenario in the exhaustive tier
 (`TestCaseInsensitiveVolume_RunOnceScenariosPass`, sampled like the reversed
 re-run), so Linux CI meets what macOS's volume does.
-Promoted docs: [sync-planning.md](../design/sync-planning.md) (`Dropped`).
+Promoted docs: `sync-planning.md` (`Dropped`).
 
 ## LI-20261124-01: An observer's exit event came before the watch counted it stopped
 
@@ -2534,7 +2534,7 @@ Evidence:
 - After preserving `RemoteRootItemID`, the same focused re-sync still failed with
   two conflict copies plus two download actions targeted at folders. A new
   regression test,
-  [`TestQueryReconciliationState_FolderMetadataChurnIsNoop`](../../internal/sync/syncstore/sqlite_compare_test.go),
+  `TestQueryReconciliationState_FolderMetadataChurnIsNoop`,
   reproduced that `baseline + local_state + remote_state` folder rows with only
   size/mtime/ETag churn were classified as `diverged` / `conflict_edit_edit`
   instead of `unchanged` / `noop`.
@@ -2554,7 +2554,7 @@ truth, ignoring folder size/mtime/ETag churn so clean re-syncs stay `noop`
 instead of expanding into conflict/download work. Focused reruns of
 `TestE2E_Sync_IdempotentReSync` and `TestE2E_Sync_BidirectionalMerge` both
 passed after those repairs.
-Promoted docs: [config.md](../design/config.md), [cli.md](../design/cli.md), [drive-transfers.md](../design/drive-transfers.md), [sync-planning.md](../design/sync-planning.md)
+Promoted docs: [config.md](../design/config.md), [cli.md](../design/cli.md), [drive-transfers.md](../design/drive-transfers.md), `sync-planning.md`
 
 ## LI-20260422-03: Shared-drive sync startup still aborted when `sync_dir` did not exist yet
 
@@ -2911,9 +2911,9 @@ Evidence:
   on `shared.txt`, because the test expected download-only to overwrite the
   divergent local edit and end clean.
 - Repository inspection showed
-  [`docs/design/sync-planning.md`](../design/sync-planning.md),
-  [`internal/sync/internal/syncplan/planner.go`](../../internal/sync/internal/syncplan/planner.go), and
-  [`internal/sync/internal/syncexec/executor_conflict.go`](../../internal/sync/internal/syncexec/executor_conflict.go)
+  `docs/design/sync-planning.md`,
+  `internal/sync/internal/syncplan/planner.go`, and
+  `internal/sync/internal/syncexec/executor_conflict.go`
   already treating EF5 edit/edit, EF9 edit/delete, and EF12 create/create as
   conflict flows regardless of directional mode.
 - The stale tests were
@@ -2930,7 +2930,7 @@ conflict regressions for edit/edit, edit/delete, and create/create. Planner
 regression coverage now also asserts that those conflict classes expand into
 concrete conflict-copy plus resolved upload/download work in bidirectional,
 download-only, and upload-only modes.
-Promoted docs: [sync.md](../requirements-sync.md), [sync-planning.md](../design/sync-planning.md), [sync-execution.md](../design/sync-execution.md)
+Promoted docs: [sync.md](../requirements-sync.md), `sync-planning.md`, [sync-execution.md](../design/sync-execution.md)
 
 ## LI-20260413-01: Directional one-shot sync reported deferred remote drift as `No changes detected`
 

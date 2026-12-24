@@ -2,7 +2,7 @@
 
 - Status: accepted
 - Date: 2026-11-28
-- Recorded from: CLAUDE.md, Product invariants; [sync-planning.md](../design/sync-planning.md); [safety.md](../safety.md)
+- Recorded from: CLAUDE.md, Product invariants; [sync-decision.md](../design/sync-decision.md); [safety.md](../safety.md)
 
 ## Context and problem
 
@@ -34,16 +34,16 @@ A sync never deletes or overwrites a local or remote file whose change it has no
 
 ## Consequences
 
-The planner's decision tables have to prove safety for every cell, and mass-delete protection blocks rather than proceeds. Edge cases produce conflict copies instead of guesses. Any change that makes a delete or overwrite easier needs a test against these requirements.
+The rules of the decision have to be safe in every case, and mass-delete protection blocks rather than proceeds. Edge cases produce conflict copies instead of guesses. Any change that makes a delete or overwrite easier needs a test against these requirements.
 
 ## Confirmation
 
-Tests tagged `Validates: R-6.2.1` to `R-6.2.6`, `R-2.3.1` and `R-2.3.2`, the planner-model seeds, and the decision tables in [sync-planning.md](../design/sync-planning.md).
+Tests tagged `Validates: R-6.2.1` to `R-6.2.6`, `R-2.3.1` and `R-2.3.2`, the model seeds, and the rules in [sync-decision.md](../design/sync-decision.md).
 
 ## Retirement proof
 
-None expected: this is the product's core promise. A narrower rule may replace part of it only with planner-model evidence that no cell loses content.
+None expected: this is the product's core promise. A narrower rule may replace part of it only with evidence from the decision model that nothing is lost.
 
 ## Reversal plan
 
-Not intended to be reversed. Relaxing one rule means changing its requirement, its decision-table cells and their tests in one PR.
+Not intended to be reversed. Relaxing one rule means changing its requirement, its rule and their tests in one PR.

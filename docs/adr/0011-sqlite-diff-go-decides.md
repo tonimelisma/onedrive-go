@@ -1,6 +1,6 @@
 # 0011. SQLite owns the structural diff; Go decides
 
-- Status: accepted
+- Status: superseded by [0027](0027-one-decision-per-item.md)
 - Date: 2026-11-28
 - Recorded from: [system.md](../design/system.md), Design Principles and Rationale
 
@@ -38,7 +38,7 @@ Durable truth and executable planning stay separate. Dirty buffering only schedu
 
 ## Confirmation
 
-[sync-planning.md](../design/sync-planning.md) decision tables and their tests; the planner model seeds.
+`sync-planning.md` decision tables and their tests; the planner model seeds.
 
 ## Retirement proof
 
