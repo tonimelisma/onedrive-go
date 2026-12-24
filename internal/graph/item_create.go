@@ -128,8 +128,7 @@ func (c *Client) CreateFile(ctx context.Context, driveID driveid.ID, parentID, n
 // Only the answers the graph client sees are judged. A retrying transport
 // makes attempts of its own inside one dispatch, and CreateFile marks its
 // request replay safe, so under the CLI's transport a 5xx attempt can sit
-// unseen before the last refusal or before a retry that was not sent. Sync,
-// the only reader of ErrCreateOutcomeUnknown, uses a transport that retries
+// unseen before the last refusal. Sync, the only reader of ErrCreateOutcomeUnknown, uses a transport that retries
 // nothing (R-6.8.8), so there every attempt is one the client saw.
 func createOutcomeUnknown(err error) bool {
 	if errors.Is(err, errRequestNotSent) {

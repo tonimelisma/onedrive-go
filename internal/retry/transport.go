@@ -65,12 +65,15 @@ type RetryTransport struct {
 	localNotices Notices
 }
 
-// ThrottledError is what a request gets, unsent, when an earlier 429 told the
-// transport's scope to wait until Until and Until is after the request's own
-// deadline: waiting would only end in the deadline's error, later. It carries
-// no response because OneDrive was not asked.
+// ThrottledError is what a request gets in place of being sent when an earlier
+// 429 told the transport's scope to wait until Until and Until is after the
+// request's own deadline: waiting would only end in the deadline's error,
+// later. It carries no response because OneDrive was not asked.
 type ThrottledError struct {
 	Until time.Time
+	// SentBefore says an earlier attempt of the request did leave, so what it
+	// asked for may have happened.
+	SentBefore bool
 }
 
 func (e *ThrottledError) Error() string {
@@ -137,27 +140,35 @@ func (rt *RetryTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 		sleepFn = TimeSleep
 	}
 
-	// Shared throttle gate: wait if a previous 429 set a caller-owned deadline.
-	if err := rt.waitForThrottle(req, sleepFn); err != nil {
-		return nil, err
-	}
+	// waited is the time this request has already waited for.
+	var waited time.Time
+	for try := (tries{}); ; try.sent++ {
+		// A deadline another request's 429 set holds every send, a retry too.
+		if err := rt.waitForThrottle(req, sleepFn, waited); err != nil {
+			var throttled *ThrottledError
+			if errors.As(err, &throttled) {
+				throttled.SentBefore = try.sent > 0
+			}
 
-	for attempt := 0; ; attempt++ {
+			return nil, err
+		}
+
 		// Rewind seekable bodies so retries send the full payload.
 		// Skipped on the first attempt (nothing to rewind).
-		if attempt > 0 {
+		if try.sent > 0 {
 			if err := rewindBody(req); err != nil {
 				return nil, err
 			}
 
 			// Annotate retried requests so servers can distinguish them.
-			req.Header.Set("X-Retry-Count", strconv.Itoa(attempt))
+			req.Header.Set("X-Retry-Count", strconv.Itoa(try.sent))
 		}
 
 		resp, err := rt.Inner.RoundTrip(req)
 		if err != nil {
-			retryRequest, finalErr := rt.handleNetworkError(req, err, attempt, sleepFn)
+			retryRequest, finalErr := rt.handleNetworkError(req, err, try, sleepFn)
 			if retryRequest {
+				try.failed++
 				continue
 			}
 
@@ -168,12 +179,37 @@ func (rt *RetryTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 		// outage the next network failure would otherwise stay silent about.
 		rt.notices().markReachable()
 
-		done, finalResp, finalErr := rt.handleResponse(req, resp, attempt, sleepFn)
-		if done {
-			return finalResp, finalErr
+		wait, finalResp := rt.handleResponse(req, resp, try)
+		if finalResp != nil {
+			return finalResp, nil
+		}
+		waited = time.Now().Add(wait.length)
+		if err := sleepObserved(req, sleepFn, wait.length); err != nil {
+			return nil, backoffInterrupted(req, err)
+		}
+		if wait.told {
+			try.throttledFor += wait.length
+		} else {
+			try.failed++
 		}
 	}
 }
+
+// tries is what one request has been through so far.
+type tries struct {
+	// sent counts the times it was sent, failed those that use up
+	// Policy.MaxAttempts.
+	sent, failed int
+	// throttledFor is how long it waited because a 429 told it to.
+	throttledFor time.Duration
+}
+
+// throttlePatience is how long a request goes on waiting as 429s tell it to
+// before they use up its attempts. A 429 that names its wait refuses the
+// client's pace, not the request: many workers wake at once when the wait
+// ends, and one that lost that race six times gave up on a file OneDrive would
+// have taken a minute later.
+const throttlePatience = 30 * time.Minute
 
 // retryLogPrecision rounds Debug-logged backoff delays to what a person can read.
 const retryLogPrecision = 100 * time.Millisecond
@@ -183,10 +219,11 @@ const retryLogPrecision = 100 * time.Millisecond
 // why the command went quiet.
 const LongWaitThreshold = 10 * time.Second
 
-// retriesLeft reports whether a request that just made attempt (0-based) may
-// be sent again. Policy.MaxAttempts counts every attempt, the first included.
-func (rt *RetryTransport) retriesLeft(attempt int) bool {
-	return attempt+1 < rt.Policy.MaxAttempts
+// retriesLeft reports whether a request whose attempts failed that many times
+// before the one just made may be sent again. Policy.MaxAttempts counts every
+// attempt, the first included.
+func (rt *RetryTransport) retriesLeft(failed int) bool {
+	return failed+1 < rt.Policy.MaxAttempts
 }
 
 // waitFits reports whether a wait of d, starting now, ends before the request
@@ -222,7 +259,7 @@ func (rt *RetryTransport) notices() *Notices {
 	return &rt.localNotices
 }
 
-func (rt *RetryTransport) handleNetworkError(req *http.Request, err error, attempt int, sleepFn SleepFunc) (bool, error) {
+func (rt *RetryTransport) handleNetworkError(req *http.Request, err error, try tries, sleepFn SleepFunc) (bool, error) {
 	if req.Context().Err() != nil {
 		// context.Cause keeps why the request was canceled (a stalled
 		// transfer is not a shutdown).
@@ -233,21 +270,21 @@ func (rt *RetryTransport) handleNetworkError(req *http.Request, err error, attem
 	}
 
 	logTarget := RequestLogTarget(req)
-	if !rt.retriesLeft(attempt) {
+	if !rt.retriesLeft(try.failed) {
 		// Debug only: the error is returned and the command reports it once,
 		// in plain words ("can't reach OneDrive ..."). Logging it here as
 		// well printed the same failure twice.
 		rt.Logger.Debug("OneDrive still unreachable, giving up",
 			slog.String("method", req.Method),
 			slog.String("url", logTarget),
-			slog.Int("attempts", attempt+1),
+			slog.Int("attempts", try.sent+1),
 			slog.Any("error", err),
 		)
 
 		return false, err
 	}
 
-	backoff := rt.Policy.Delay(attempt, rt.Jitter)
+	backoff := rt.Policy.Delay(try.failed, rt.Jitter)
 	if !rt.waitFits(req, backoff, "network error backoff") {
 		return false, err
 	}
@@ -258,7 +295,7 @@ func (rt *RetryTransport) handleNetworkError(req *http.Request, err error, attem
 	rt.Logger.Debug("retrying after network error",
 		slog.String("method", req.Method),
 		slog.String("url", logTarget),
-		slog.Int("attempt", attempt+1),
+		slog.Int("attempt", try.sent+1),
 		slog.Int("max_attempts", rt.Policy.MaxAttempts),
 		slog.Duration("retry_in", backoff.Round(retryLogPrecision)),
 		slog.Any("error", err),
@@ -268,10 +305,10 @@ func (rt *RetryTransport) handleNetworkError(req *http.Request, err error, attem
 	// attempt has failed too, the outage is announced once per process, not
 	// once per request: concurrent workers share the notice, and it re-arms
 	// only after some request gets a response again.
-	if attempt >= 1 && rt.notices().claimUnreachable() {
+	if try.failed >= 1 && rt.notices().claimUnreachable() {
 		rt.Logger.Warn("can't reach OneDrive, retrying",
 			slog.String("retry_in", humanunit.Duration(backoff, humanunit.Wait)),
-			slog.Int("attempt", attempt+1),
+			slog.Int("attempt", try.sent+1),
 			slog.Int("max_attempts", rt.Policy.MaxAttempts),
 			slog.Any("error", err),
 		)
@@ -284,46 +321,53 @@ func (rt *RetryTransport) handleNetworkError(req *http.Request, err error, attem
 	return true, nil
 }
 
+// retryWait is how long a request waits before it is sent again.
+type retryWait struct {
+	length time.Duration
+	// told says a 429 named the wait and it uses up no attempt.
+	told bool
+}
+
+// handleResponse returns the answer the request ends with, or, when it is to
+// be sent again, no answer and the wait before that.
 func (rt *RetryTransport) handleResponse(
-	req *http.Request,
-	resp *http.Response,
-	attempt int,
-	sleepFn SleepFunc,
-) (bool, *http.Response, error) {
+	req *http.Request, resp *http.Response, try tries,
+) (retryWait, *http.Response) {
 	// --- 2xx success ---
 	if resp.StatusCode >= http.StatusOK && resp.StatusCode < http.StatusMultipleChoices {
 		rt.notices().markSucceeded()
-		return true, resp, nil
+		return retryWait{}, resp
 	}
 
 	// --- Non-retryable status (4xx except 408/429, 507) → return as-is ---
 	if !isRetryable(resp.StatusCode) {
-		return true, resp, nil
+		return retryWait{}, resp
 	}
 	rt.recordThrottle(resp)
 	if !rt.resendable(req, slog.Int("status", resp.StatusCode)) {
-		return true, resp, nil
+		return retryWait{}, resp
 	}
 
 	// Retryable but exhausted — terminal failure (R-6.6.8). Debug only: the
 	// response is returned, the caller turns it into an error, and the
 	// command reports that once.
-	if !rt.retriesLeft(attempt) {
+	wait := rt.retryBackoff(resp, try)
+	if !wait.told && !rt.retriesLeft(try.failed) {
 		rt.Logger.Debug("request failed after all retries",
 			slog.String("method", req.Method),
 			slog.String("url", RequestLogTarget(req)),
-			slog.Int("attempts", attempt+1),
+			slog.Int("attempts", try.sent+1),
 			slog.Int("status", resp.StatusCode),
 		)
-		return true, resp, nil
+		return retryWait{}, resp
 	}
 
 	// --- Retryable status → extract backoff, close body unread, retry ---
-	backoff := rt.retryBackoff(resp, attempt)
+	backoff := wait.length
 	if !rt.waitFits(req, backoff, "retryable status "+strconv.Itoa(resp.StatusCode)) {
 		// The answer goes back with its body unread, as when the attempts
 		// are used up.
-		return true, resp, nil
+		return retryWait{}, resp
 	}
 	if collector := perf.FromContext(req.Context()); collector != nil {
 		collector.RecordHTTPRetry(backoff)
@@ -349,7 +393,7 @@ func (rt *RetryTransport) handleResponse(
 		slog.String("method", req.Method),
 		slog.String("url", logTarget),
 		slog.Int("status", resp.StatusCode),
-		slog.Int("attempt", attempt+1),
+		slog.Int("attempt", try.sent+1),
 		slog.Int("max_attempts", rt.Policy.MaxAttempts),
 		slog.String("retry_after", resp.Header.Get("Retry-After")),
 		slog.Duration("backoff", backoff),
@@ -357,11 +401,7 @@ func (rt *RetryTransport) handleResponse(
 
 	rt.announceLongWait(resp.StatusCode, backoff)
 
-	if sleepErr := sleepObserved(req, sleepFn, backoff); sleepErr != nil {
-		return true, nil, backoffInterrupted(req, sleepErr)
-	}
-
-	return false, nil, nil
+	return wait, nil
 }
 
 // backoffInterrupted reports a wait that ended early. It wraps the request
@@ -440,45 +480,49 @@ func (rt *RetryTransport) announceLongWait(status int, wait time.Duration) {
 	rt.Logger.Warn(msg, slog.String("retry_in", humanunit.Duration(wait, humanunit.Wait)))
 }
 
-// waitForThrottle blocks until the active throttle deadline passes. Called at
-// the start of every request to enforce 429 Retry-After across this transport
+// waitForThrottle blocks until the active throttle deadline passes, also one
+// set while it waits; waited is a time the request has waited for already. It
+// is called before every send, to enforce 429 Retry-After across this transport
 // or an injected caller-owned gate. A throttle deadline after the request's
-// own deadline is not waited for: the request is returned unsent, as a
+// own deadline is not waited for: the request is not sent and gets a
 // *ThrottledError.
-func (rt *RetryTransport) waitForThrottle(req *http.Request, sleepFn SleepFunc) error {
-	throttledUntil := rt.throttleDeadline()
+func (rt *RetryTransport) waitForThrottle(req *http.Request, sleepFn SleepFunc, waited time.Time) error {
+	for {
+		throttledUntil := rt.throttleDeadline()
+		delay := time.Until(throttledUntil)
+		if delay <= 0 || !throttledUntil.After(waited) {
+			return nil
+		}
+		if !rt.waitFits(req, delay, "throttle deadline") {
+			return &ThrottledError{Until: throttledUntil}
+		}
 
-	delay := time.Until(throttledUntil)
-	if delay <= 0 {
-		return nil
+		rt.Logger.Debug("waiting for an earlier rate limit to end",
+			slog.String("method", req.Method),
+			slog.String("url", RequestLogTarget(req)),
+			slog.Duration("wait", delay.Round(retryLogPrecision)),
+		)
+		rt.announceLongWait(http.StatusTooManyRequests, delay)
+
+		if err := sleepObserved(req, sleepFn, delay); err != nil {
+			return backoffInterrupted(req, err)
+		}
+		waited = throttledUntil
 	}
-	if !rt.waitFits(req, delay, "throttle deadline") {
-		return &ThrottledError{Until: throttledUntil}
-	}
-
-	rt.Logger.Debug("waiting for an earlier rate limit to end",
-		slog.String("method", req.Method),
-		slog.String("url", RequestLogTarget(req)),
-		slog.Duration("wait", delay.Round(retryLogPrecision)),
-	)
-	rt.announceLongWait(http.StatusTooManyRequests, delay)
-
-	if err := sleepObserved(req, sleepFn, delay); err != nil {
-		return backoffInterrupted(req, err)
-	}
-
-	return nil
 }
 
-// retryBackoff returns the backoff duration for a retryable response.
-// For 429 (throttled), the Retry-After header takes precedence over computed
-// backoff — ignoring it risks extended throttling by the Graph API.
-func (rt *RetryTransport) retryBackoff(resp *http.Response, attempt int) time.Duration {
+// retryBackoff returns the wait before a retryable response's request is sent
+// again. A Retry-After takes precedence over the computed backoff: ignoring it
+// risks extended throttling by the Graph API.
+func (rt *RetryTransport) retryBackoff(resp *http.Response, try tries) retryWait {
 	if ra := ResponseRetryAfter(resp, time.Now()); ra > 0 {
-		return ra
+		return retryWait{
+			length: ra,
+			told:   resp.StatusCode == http.StatusTooManyRequests && try.throttledFor < throttlePatience,
+		}
 	}
 
-	return rt.Policy.Delay(attempt, rt.Jitter)
+	return retryWait{length: rt.Policy.Delay(try.failed, rt.Jitter)}
 }
 
 // recordThrottle sets the throttle deadline a 429 names, so that later

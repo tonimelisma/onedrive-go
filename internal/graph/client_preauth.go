@@ -208,7 +208,8 @@ func (c *Client) dispatchRequest(req *http.Request) (*http.Response, error) {
 // before net/http follows it (closingRedirects). A request the retrying
 // transport returned unsent because the throttle wait outlasts its deadline
 // (*retry.ThrottledError) carries errRequestNotSent and ErrThrottled: it is
-// the earlier 429's answer, and nothing was asked of OneDrive.
+// the earlier 429's answer, and nothing was asked of OneDrive. One whose
+// earlier attempt did leave carries ErrThrottled alone.
 //
 // Every request that left has exactly one outcome record here: "HTTP response
 // received" once the answer's headers are in, or "HTTP request failed". Its
@@ -226,7 +227,7 @@ func (c *Client) dispatchRequestWith(client *http.Client, req *http.Request) (*h
 		redacted := markLostConnection(redactURLError(err))
 
 		var throttled *retry.ThrottledError
-		if errors.As(redacted, &throttled) {
+		if errors.As(redacted, &throttled) && !throttled.SentBefore {
 			return nil, fmt.Errorf("dispatching request: %w: %w: %w", errRequestNotSent, ErrThrottled, redacted)
 		}
 
@@ -236,6 +237,10 @@ func (c *Client) dispatchRequestWith(client *http.Client, req *http.Request) (*h
 			slog.Duration("duration", time.Since(started)),
 			slog.Any("error", redacted),
 		)
+
+		if throttled != nil {
+			return nil, fmt.Errorf("dispatching request: %w: %w", ErrThrottled, redacted)
+		}
 
 		return nil, fmt.Errorf("dispatching request: %w", redacted)
 	}

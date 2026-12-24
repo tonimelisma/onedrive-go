@@ -62,6 +62,24 @@ the product fix and the broader tests named, not on a dedicated test.
 | `TestE2E_RecycleBinEmpty` | 2026-11, renamed for its bucket family | renamed to `TestE2E_RecycleBin_Empty` |
 | `TestLocalObservationBatchForEvent_DirectoryDeleteRemovesPrefix` | 2026-11, a removal no longer carries a kind | merged into `TestSendRemoved_RemovesTheSubtree` |
 
+## LI-20261223-03: A folder upload gave up on a few files while OneDrive was limiting requests
+
+- Status: fixed; product bug, no data lost; last seen 2026-12-23
+- Seen: the live benchmark's fixture upload, `put` of 2,668 small files, in
+  runs 51452759910 (one file failed) and 51459961014 (three).
+- Evidence: the second run's record ends `sending the file: graph: HTTP 429
+  quota ... The request has been throttled`, `3 items failed to upload`. The
+  first run's record had lost the reason, which #1331 fixed. Three times the
+  output said that OneDrive asked for a 44 s wait.
+- Cause: the retrying transport counted each 429 as one of a request's six
+  attempts, although it had waited as told. It also sent a retry after that
+  request's own wait, even when another request had since been told to wait
+  longer, and a request sent during a throttle prolongs it. Which of the two
+  used up the attempts of these files is not known: the runs keep no debug log.
+- Fix: waiting as a 429 says uses up no attempt for 30 minutes, and every send
+  waits for the latest deadline.
+- Promoted docs: [retry.md](../design/retry.md)
+
 ## LI-20261223-02: An upload into a folder whose record the same plan moved was reported as failed
 
 - Status: fixed; product bug, no data lost; last seen 2026-12-23

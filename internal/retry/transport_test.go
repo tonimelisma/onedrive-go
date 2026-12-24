@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"math"
 	"net/http"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -170,6 +171,107 @@ func TestRetryTransport_429RetryAfter(t *testing.T) {
 	require.Len(t, sleepDurations, 1)
 	assert.Equal(t, 5*time.Second, sleepDurations[0])
 	require.NoError(t, resp.Body.Close())
+}
+
+// A 429 that says how long to wait refuses the client's pace, not the request,
+// so waiting as told uses up no attempt: an upload among many was given up on
+// after its sixth 429, while OneDrive took the ones beside it. The patience is
+// bounded: a throttle that never ends ends the request.
+//
+// Validates: R-6.8.8
+func TestRetryTransport_WaitingAsA429SaysUsesUpNoAttempt(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name       string
+		throttled  int32
+		wantStatus int
+		wantSent   int32
+	}{
+		{name: "more 429s than attempts", throttled: 10, wantStatus: http.StatusOK, wantSent: 11},
+		// 41 waits of 44 s reach the 30 minutes, then the 4 attempts count.
+		{name: "a throttle that never ends", throttled: 1000, wantStatus: http.StatusTooManyRequests, wantSent: 45},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			var sent atomic.Int32
+			answer := throttledTimes(tc.throttled, "44")
+			rt := &retry.RetryTransport{
+				Inner: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+					sent.Add(1)
+					return answer(req)
+				}),
+				Policy: testPolicy(), Logger: slog.Default(), Sleep: noopSleep,
+			}
+			req, err := http.NewRequestWithContext(t.Context(), http.MethodPut, "http://example.com/test", http.NoBody)
+			require.NoError(t, err)
+
+			resp, err := rt.RoundTrip(req)
+			require.NoError(t, err)
+			require.NoError(t, resp.Body.Close())
+			assert.Equal(t, tc.wantStatus, resp.StatusCode)
+			assert.Equal(t, tc.wantSent, sent.Load())
+		})
+	}
+}
+
+// Every request waits for the latest deadline a 429 named, also one that is
+// between two attempts of its own: a request sent during the wait counts
+// against the limit and makes the throttle last longer.
+//
+// Validates: R-6.8.8
+func TestRetryTransport_ARetryWaitsForTheDeadlineAnotherRequestSet(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name       string
+		status     int
+		retryAfter string
+		failure    error
+	}{
+		{name: "after a 429", status: http.StatusTooManyRequests, retryAfter: "5"},
+		{name: "after a server error", status: http.StatusServiceUnavailable},
+		{name: "after a network error", failure: io.ErrUnexpectedEOF},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			gate := &retry.ThrottleGate{}
+			var waits []time.Duration
+			sent := 0
+			rt := &retry.RetryTransport{
+				Inner: roundTripFunc(func(_ *http.Request) (*http.Response, error) {
+					sent++
+					if sent > 1 {
+						return makeResponse(http.StatusOK, nil), nil
+					}
+
+					if tc.failure != nil {
+						return nil, tc.failure
+					}
+
+					return makeResponse(tc.status, map[string]string{"Retry-After": tc.retryAfter}), nil
+				}),
+				Policy: testPolicy(), Logger: slog.Default(), ThrottleGate: gate,
+				Sleep: func(_ context.Context, d time.Duration) error {
+					// Another request is told to wait a minute meanwhile.
+					if len(waits) == 0 {
+						gate.SetDeadline(time.Now().Add(time.Minute))
+					}
+					waits = append(waits, d)
+
+					return nil
+				},
+			}
+
+			roundTripOK(t, rt)
+
+			require.Len(t, waits, 2, "its own wait, then the rest of the other's")
+			assert.InDelta(t, time.Minute, waits[1], float64(time.Second))
+			assert.Equal(t, 2, sent)
+		})
+	}
 }
 
 // Validates: R-6.8.8
@@ -340,10 +442,16 @@ func TestRetryTransport_BodyRewind(t *testing.T) {
 // throttledOnce answers the first attempt with a 429 that asks to wait
 // retryAfter seconds, and every later one with 200.
 func throttledOnce(retryAfter string) roundTripFunc {
+	return throttledTimes(1, retryAfter)
+}
+
+// throttledTimes answers its first requests, times of them, with a 429 naming
+// retryAfter, and the later ones with a 200.
+func throttledTimes(times int32, retryAfter string) roundTripFunc {
 	var calls atomic.Int32
 
 	return func(*http.Request) (*http.Response, error) {
-		if calls.Add(1) == 1 {
+		if calls.Add(1) <= times {
 			return makeResponse(http.StatusTooManyRequests, map[string]string{"Retry-After": retryAfter}), nil
 		}
 
@@ -627,21 +735,24 @@ func TestRetryTransport_AFinal429SetsTheThrottleDeadlineToo(t *testing.T) {
 	t.Parallel()
 
 	for _, tc := range []struct {
-		name        string
-		method      string
-		maxAttempts int
+		name       string
+		method     string
+		throttled  int32
+		retryAfter time.Duration
+		waited     int
 	}{
-		{name: "a change that is not resent", method: http.MethodPatch, maxAttempts: 6},
-		{name: "the last attempt", method: http.MethodGet, maxAttempts: 1},
+		{name: "a change that is not resent", method: http.MethodPatch, throttled: 1, retryAfter: 10 * time.Second},
+		// The first wait uses up the patience, the second 429 the one attempt.
+		{name: "the last attempt", method: http.MethodGet, throttled: 2, retryAfter: 40 * time.Minute, waited: 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
 			policy := testPolicy()
-			policy.MaxAttempts = tc.maxAttempts
+			policy.MaxAttempts = 1
 			var waits []time.Duration
 			rt := &retry.RetryTransport{
-				Inner: throttledOnce("10"), Policy: policy, Logger: slog.Default(),
+				Inner: throttledTimes(tc.throttled, strconv.Itoa(int(tc.retryAfter.Seconds()))), Policy: policy, Logger: slog.Default(),
 				Sleep: func(_ context.Context, d time.Duration) error {
 					waits = append(waits, d)
 					return nil
@@ -653,12 +764,12 @@ func TestRetryTransport_AFinal429SetsTheThrottleDeadlineToo(t *testing.T) {
 			require.NoError(t, err)
 			closeTestResponse(t, resp)
 			require.Equal(t, http.StatusTooManyRequests, resp.StatusCode)
-			require.Empty(t, waits)
+			require.Len(t, waits, tc.waited)
 
 			roundTripOK(t, rt)
 
-			require.Len(t, waits, 1, "the next request waits before it is sent")
-			assert.InDelta(t, 10*time.Second, waits[0], float64(time.Second))
+			require.Len(t, waits, tc.waited+1, "the next request waits before it is sent")
+			assert.InDelta(t, tc.retryAfter, waits[tc.waited], float64(time.Second))
 		})
 	}
 }
