@@ -2,6 +2,7 @@ package syncshortcut
 
 import (
 	"errors"
+	"fmt"
 	"path"
 	"syscall"
 
@@ -152,13 +153,49 @@ func PlanShortcutRootLocalObservation(
 func PlanShortcutRootPathHeldByAnother(record *ShortcutRootRecord) ShortcutRootLocalPlan {
 	normalized := NormalizeShortcutRootRecord(record)
 	next := planShortcutRootBlocked(&normalized,
-		"another shared folder's local folder is at this path; rename one of the two on OneDrive")
+		"another shared folder's local folder is still at this path")
 
 	return ShortcutRootLocalPlan{
 		Action:  ShortcutRootLocalKeepRecord,
 		Next:    next,
 		Changed: !shortcutRootRecordsEqual(&normalized, &next),
 	}
+}
+
+// ShortcutRootWaitsInACycle reports whether the shared folder binding waits, by
+// way of the ones waitsFor says it waits for, for itself: none of them can move
+// first.
+func ShortcutRootWaitsInACycle(binding string, waitsFor map[string]string) bool {
+	next, waits := waitsFor[binding]
+	for range waitsFor {
+		if !waits || next == binding {
+			break
+		}
+		next, waits = waitsFor[next]
+	}
+
+	return waits && next == binding
+}
+
+// ShortcutRootSetAsidePath is the attempt-th temporary name for the local
+// folder at from, in the same folder.
+func ShortcutRootSetAsidePath(from string, attempt int) string {
+	name := ShortcutRootSetAsideName
+	if attempt > 0 {
+		name = fmt.Sprintf("%s-%d", name, attempt)
+	}
+
+	return path.Join(path.Dir(from), name)
+}
+
+// PlanShortcutRootSetAside is record remembering that its local folder may be at
+// the temporary name setAside. It is forgotten with the other old paths once the
+// folder is at its own.
+func PlanShortcutRootSetAside(record *ShortcutRootRecord, setAside string) ShortcutRootRecord {
+	next := NormalizeShortcutRootRecord(record)
+	next.ProtectedPaths = appendUniqueProtectedRootPaths(next.ProtectedPaths, setAside)
+
+	return next
 }
 
 // PlanRetiringShortcutRoot is the next records of a removed shared folder
@@ -311,7 +348,7 @@ func planMissingMaterializedShortcutRoot(
 	candidates []string,
 ) ShortcutRootLocalPlan {
 	normalized := NormalizeShortcutRootRecord(record)
-	if previousPath, ok := previousProtectedProjectionCandidate(&normalized, candidates); ok {
+	if previousPath, ok := PreviousProtectedProjectionCandidate(&normalized, candidates); ok {
 		return ShortcutRootLocalPlan{
 			Action:           ShortcutRootLocalMoveProjection,
 			FromRelativePath: previousPath,

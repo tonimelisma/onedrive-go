@@ -728,3 +728,17 @@ func TestPlanShortcutRootTopology_TheEchoOfADeleteChangesNoRemovedSharedFolder(t
 		assert.Equal(t, record, byBinding["gone"], "%s", state)
 	}
 }
+
+// Validates: R-2.4.19
+func TestShortcutRootWaitsInACycle_OnlyWhenNoneOfThemCanMoveFirst(t *testing.T) {
+	t.Parallel()
+
+	rotation := map[string]string{"a": "b", "b": "c", "c": "a", "behind": "a"}
+	for _, binding := range []string{"a", "b", "c"} {
+		assert.True(t, ShortcutRootWaitsInACycle(binding, rotation), binding)
+	}
+	assert.False(t, ShortcutRootWaitsInACycle("behind", rotation), "setting it aside would free no name in the circle")
+	assert.False(t, ShortcutRootWaitsInACycle("a", map[string]string{"a": "b", "b": "removed"}),
+		"a removed shared folder still finishing its sync will leave by itself")
+	assert.False(t, ShortcutRootWaitsInACycle("a", nil))
+}

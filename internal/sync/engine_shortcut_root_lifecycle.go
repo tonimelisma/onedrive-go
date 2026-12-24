@@ -8,7 +8,6 @@ import (
 	"os"
 	"path"
 	"path/filepath"
-	"slices"
 
 	"github.com/tonimelisma/onedrive-go/internal/driveid"
 	"github.com/tonimelisma/onedrive-go/internal/namekey"
@@ -95,17 +94,21 @@ func (s *shortcutRoots) reconcileShortcutRootLocalState(ctx context.Context) (bo
 
 // reconcileRootsInTurn reconciles every shared folder's record. One whose path
 // is taken by another shared folder's local folder waits its turn: the other
-// may be about to follow its own shortcut elsewhere. What still waits when a
-// round moved nothing on (two folders that swapped names) is recorded as
+// may be about to follow its own shortcut elsewhere. When a round moved nothing
+// on because folders wait for each other (two that swapped names), one of them
+// is set aside under a temporary name. What still waits then is recorded as
 // blocked.
 func (s *shortcutRoots) reconcileRootsInTurn(
 	ctx context.Context, records []syncshortcut.ShortcutRootRecord, localRows []syncdomain.LocalStateRow,
 ) (changed bool, newlyBlocked []shortcutRootCleanupBlockedReport, err error) {
+	setAside := make(map[string]bool)
 	for pending := records; len(pending) > 0; {
 		var waiting []syncshortcut.ShortcutRootRecord
+		waitsFor := make(map[string]string)
 		for i := range pending {
-			if s.pathHeldByAnotherRoot(&pending[i], records) {
+			if holder, held := s.rootHoldingPathOf(&pending[i], records); held {
 				waiting = append(waiting, pending[i])
+				waitsFor[pending[i].BindingItemID] = holder
 
 				continue
 			}
@@ -133,6 +136,16 @@ func (s *shortcutRoots) reconcileRootsInTurn(
 
 			continue
 		}
+		moved, asideErr := s.setAsideOneOfACycle(ctx, waiting, waitsFor, setAside, localRows)
+		if asideErr != nil {
+			return false, nil, asideErr
+		}
+		if moved {
+			changed = true
+			pending = waiting
+
+			continue
+		}
 		for i := range waiting {
 			plan := syncshortcut.PlanShortcutRootPathHeldByAnother(&waiting[i])
 			if !plan.Changed {
@@ -151,24 +164,102 @@ func (s *shortcutRoots) reconcileRootsInTurn(
 	return changed, newlyBlocked, nil
 }
 
-// pathHeldByAnotherRoot reports whether the folder at record's path is the
-// local folder another record remembers as its own.
-func (s *shortcutRoots) pathHeldByAnotherRoot(
+// setAsideOneOfACycle moves the local folder of one shared folder among
+// waiting out of the way of the one that waits for it, when they wait for each
+// other in a circle, and reports whether it did. waitsFor says which shared
+// folder each one waits for; done holds the ones set aside in this pass, and
+// none is twice. The record in waiting is brought up to date.
+//
+// The temporary name is recorded before the folder moves there. Whenever the
+// sync is interrupted, the folder is at a path its record remembers, so the
+// parent drive never syncs it and the next pass moves it on.
+func (s *shortcutRoots) setAsideOneOfACycle(
+	ctx context.Context, waiting []syncshortcut.ShortcutRootRecord, waitsFor map[string]string,
+	done map[string]bool, localRows []syncdomain.LocalStateRow,
+) (bool, error) {
+	for i := range waiting {
+		record := &waiting[i]
+		if done[record.BindingItemID] || !syncshortcut.ShortcutRootWaitsInACycle(record.BindingItemID, waitsFor) {
+			continue
+		}
+		done[record.BindingItemID] = true
+		moved, err := s.setAsideRoot(ctx, record, localRows)
+		if err != nil || moved {
+			return moved, err
+		}
+	}
+
+	return false, nil
+}
+
+// setAsideRoot moves record's own local folder to a temporary name beside it.
+// A folder that cannot be moved stays, and its record is shown as blocked.
+func (s *shortcutRoots) setAsideRoot(
+	ctx context.Context, record *syncshortcut.ShortcutRootRecord, localRows []syncdomain.LocalStateRow,
+) (bool, error) {
+	if record.LocalRootIdentity == nil {
+		return false, nil
+	}
+	candidates, err := s.shortcutRootIdentityCandidates(record, record.RelativeLocalPath, localRows)
+	if err != nil {
+		s.logger.Debug("could not find a shared folder's local folder to set it aside",
+			slog.String("path", record.RelativeLocalPath), slog.Any("error", err))
+
+		return false, nil
+	}
+	from, found := syncshortcut.PreviousProtectedProjectionCandidate(record, candidates)
+	if !found {
+		return false, nil
+	}
+	for attempt := range syncshortcut.ShortcutRootSetAsideAttempts {
+		to := syncshortcut.ShortcutRootSetAsidePath(from, attempt)
+		if state, stateErr := s.syncTree.PathStateNoFollow(filepath.FromSlash(to)); stateErr != nil || state.Exists {
+			continue
+		}
+		next := syncshortcut.PlanShortcutRootSetAside(record, to)
+		if stored, err := s.recordRootChange(ctx, record, []syncshortcut.ShortcutRootRecord{next}); err != nil || !stored {
+			return false, err
+		}
+		*record = next
+		moveErr := s.syncTree.RenameNoReplace(s.shortcutRootOnDisk(from), filepath.FromSlash(to))
+		if moveErr == nil {
+			s.logger.Debug("set a shared folder's local folder aside to swap names",
+				slog.String("old_path", from), slog.String("path", to))
+
+			return true, nil
+		}
+		s.logger.Debug("could not set a shared folder's local folder aside to swap names",
+			slog.String("old_path", from), slog.String("path", to), slog.Any("error", moveErr))
+		if !errors.Is(moveErr, synctree.ErrTargetExists) {
+			return false, nil
+		}
+	}
+
+	return false, nil
+}
+
+// rootHoldingPathOf is the binding of the shared folder whose local folder, as
+// its record remembers it, is at record's path, when there is one.
+func (s *shortcutRoots) rootHoldingPathOf(
 	record *syncshortcut.ShortcutRootRecord, records []syncshortcut.ShortcutRootRecord,
-) bool {
+) (string, bool) {
 	if syncshortcut.ShortcutRootCompleteOmissionKeepsState(record.State) ||
 		syncshortcut.ShortcutRootExcludedByContentFilter(s.contentFilter, record.RelativeLocalPath) {
-		return false
+		return "", false
 	}
 	atPath := s.observeShortcutRootLocalState(record).Identity
 	if atPath == nil || (record.LocalRootIdentity != nil && synctree.SameIdentity(*atPath, *record.LocalRootIdentity)) {
-		return false
+		return "", false
+	}
+	for i := range records {
+		other := &records[i]
+		if other.BindingItemID != record.BindingItemID && other.LocalRootIdentity != nil &&
+			synctree.SameIdentity(*atPath, *other.LocalRootIdentity) {
+			return other.BindingItemID, true
+		}
 	}
 
-	return slices.ContainsFunc(records, func(other syncshortcut.ShortcutRootRecord) bool {
-		return other.BindingItemID != record.BindingItemID && other.LocalRootIdentity != nil &&
-			synctree.SameIdentity(*atPath, *other.LocalRootIdentity)
-	})
+	return "", false
 }
 
 // reconcileAndRecordRoot reconciles one shared folder's record and stores what
