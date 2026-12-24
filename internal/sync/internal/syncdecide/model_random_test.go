@@ -6,12 +6,12 @@ import (
 	"maps"
 	"os"
 	"slices"
-	"strconv"
 	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/tonimelisma/onedrive-go/internal/sync/internal/syncfixture"
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 )
 
@@ -337,22 +337,15 @@ func (r *randomRun) whyTwice(content string) string {
 	return ""
 }
 
-// Validates: R-2.17.1, R-2.17.2, R-2.17.3, R-2.17.4
+// Validates: R-2.3.1, R-2.17.1, R-2.17.2, R-2.17.3, R-2.17.4, R-2.17.6, R-6.10.25
 //
 // Random histories: whatever happens, nothing the user made is lost, no
 // temporary name stays, and the sides end alike.
-// ONEDRIVE_GO_DECIDE_SEEDS="from count" plays others, and ONEDRIVE_GO_DECIDE_MIX one mix.
+// ONEDRIVE_GO_DECIDE_MIX plays one mix alone.
 func TestModel_RandomHistories(t *testing.T) {
 	t.Parallel()
 
-	from, count := int64(0), int64(300)
-	if seeds := strings.Fields(os.Getenv("ONEDRIVE_GO_DECIDE_SEEDS")); len(seeds) == 2 {
-		var err error
-		from, err = strconv.ParseInt(seeds[0], 10, 64)
-		require.NoError(t, err)
-		count, err = strconv.ParseInt(seeds[1], 10, 64)
-		require.NoError(t, err)
-	}
+	seeds := syncfixture.DecideModelSeeds(t)
 	for _, m := range mixes() {
 		if only := os.Getenv("ONEDRIVE_GO_DECIDE_MIX"); only != "" && only != m.name {
 			continue
@@ -362,8 +355,11 @@ func TestModel_RandomHistories(t *testing.T) {
 
 			var bad, returned, twice []string
 			causes := map[string]int{}
-			for seed := from; seed < from+count; seed++ {
-				end := newRandomRun(&m, seed).playSafely()
+			for _, seed := range seeds {
+				end := newRandomRun(&m, int64(seed)).playSafely()
+				if end.bad != "" || len(end.returned)+len(end.twice) > 0 {
+					syncfixture.LogSeedReplayOnFailure(t, syncfixture.DecideModelSeedEnv, seed)
+				}
 				for cause, n := range end.causes {
 					causes[cause] += n
 				}
@@ -377,7 +373,7 @@ func TestModel_RandomHistories(t *testing.T) {
 					twice = append(twice, fmt.Sprint(seed, end.twice))
 				}
 			}
-			t.Logf("%d histories: %v, %d returned %.300v, %d twice %.300v", count, causes, len(returned), returned, len(twice), twice)
+			t.Logf("%d histories: %v, %d returned %.300v, %d twice %.300v", len(seeds), causes, len(returned), returned, len(twice), twice)
 			require.Empty(t, bad)
 			require.Empty(t, returned, "removed, and there for no listed cause")
 			require.Empty(t, twice, "there twice for no listed cause")

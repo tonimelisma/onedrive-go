@@ -221,6 +221,11 @@ behind.
   by ID, with crashes, changes in mid-sync, unreadable folders, old listings,
   refusals, hard links, reused file numbers, missing birth times and identities,
   Unicode names, steps in parallel and creates in two parts.
-  `ONEDRIVE_GO_DECIDE_SEEDS="<from> <count>"` plays other seeds and `ONEDRIVE_GO_DECIDE_MIX` one
-  mix.
+  `ONEDRIVE_GO_DECIDE_SEED` plays one seed, `ONEDRIVE_GO_DECIDE_SEEDS` and
+  `ONEDRIVE_GO_DECIDE_SEED_START` a range of them, and `ONEDRIVE_GO_DECIDE_MIX`
+  one mix. A failing seed logs the command that replays it.
+- `TestDecide_EveryStateOfOnePath`, `TestDecide_EveryMoveAndEditOfOneFile` and
+  `TestDecide_StepsThatDependOnEachOther`: every state of one path and every
+  change of one file against every other, and the trees whose steps need an
+  order of their own.
 - `BenchmarkRecognizeAndDecide`: a whole drive of 100,000 items.
