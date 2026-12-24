@@ -167,8 +167,9 @@ func planShortcutRootRemoteUpsertForExisting(
 // disk into next, the record a fact from OneDrive makes of it: which folder it
 // is, and the paths it may still be at. OneDrive's fact says where the folder
 // belongs, not that it is there yet, and a folder no record protects would
-// sync as the parent drive's own. The old paths go only from an active record
-// OneDrive still names as it is recorded: nothing waits to be moved for it.
+// sync as the parent drive's own. The same fact can come twice, when a crash
+// kept the change list's position from being saved, so only finding the folder
+// at its path lets the old paths go (planShortcutRootLocalReady).
 //
 // A removed shared folder whose local copy is released comes back without its
 // folder's identity. Sync, not the user, takes that folder away, so its absence
@@ -176,9 +177,6 @@ func planShortcutRootRemoteUpsertForExisting(
 func keepShortcutRootLocalFolder(existing, next *ShortcutRootRecord) {
 	if !ShortcutRootStateAwaitsReleaseCleanup(existing.State) {
 		next.LocalRootIdentity = existing.LocalRootIdentity
-	}
-	if existing.State == ShortcutRootStateActive && existing.RelativeLocalPath == next.RelativeLocalPath {
-		return
 	}
 	next.ProtectedPaths = protectedPathsForShortcutRoot(
 		next.RelativeLocalPath,
