@@ -908,6 +908,7 @@ func TestFullDelta_FolderEvent(t *testing.T) {
 	assert.Empty(t, events[0].Hash, "folders have no hash")
 }
 
+//stress:repeat
 func TestFullDelta_ContextCanceled(t *testing.T) {
 	t.Parallel()
 
@@ -1322,6 +1323,8 @@ func TestFullDeltaWithShortcutTopology_EnrichesSparseKnownShortcutMove(t *testin
 }
 
 // Validates: R-2.4.3, R-2.4.8
+//
+//stress:repeat
 func TestWatch_TopologyApplyFailureDoesNotAdvanceCursor(t *testing.T) {
 	t.Parallel()
 
@@ -1378,6 +1381,8 @@ func TestWatch_TopologyApplyFailureDoesNotAdvanceCursor(t *testing.T) {
 }
 
 // Validates: R-2.4.3, R-2.4.8
+//
+//stress:repeat
 func TestWatch_EmptyCompleteTopologyApplyFailureDoesNotAdvanceCursor(t *testing.T) {
 	t.Parallel()
 
@@ -1568,6 +1573,8 @@ func tryWake(ch chan struct{}) {
 }
 
 // Validates: R-2.1.2
+//
+//stress:repeat
 func TestWatch_PollsAtInterval(t *testing.T) {
 	t.Parallel()
 
@@ -1599,6 +1606,8 @@ func TestWatch_PollsAtInterval(t *testing.T) {
 }
 
 // Validates: R-2.8.5
+//
+//stress:repeat
 func TestWatch_WakeSignalTriggersImmediatePoll(t *testing.T) {
 	t.Parallel()
 
@@ -1650,6 +1659,8 @@ func TestWatch_WakeSignalTriggersImmediatePoll(t *testing.T) {
 // still waiting when the next poll begins, is drained into it and reported.
 // Nothing is then left to wake the watch, whose interval is an hour, so the
 // second poll is the last.
+//
+//stress:repeat
 func TestWatch_WakeSignalsCoalesce(t *testing.T) {
 	t.Parallel()
 
@@ -1727,6 +1738,8 @@ func fetcherFailingTwiceThenRecovering() *sequentialFetcher {
 }
 
 // Validates: R-6.8.2, R-6.8.29
+//
+//stress:repeat
 func TestWatch_BackoffWithAWakeChannelWaitsOnTheRunClock(t *testing.T) {
 	t.Parallel()
 
@@ -1769,6 +1782,8 @@ func TestWatch_BackoffWithAWakeChannelWaitsOnTheRunClock(t *testing.T) {
 }
 
 // Validates: R-6.8.2
+//
+//stress:repeat
 func TestWatch_BackoffOnError(t *testing.T) {
 	t.Parallel()
 
@@ -1804,6 +1819,8 @@ func TestWatch_BackoffOnError(t *testing.T) {
 }
 
 // Validates: R-2.1.2, R-2.8.5
+//
+//stress:repeat
 func TestWatch_ZeroEvents_NoTokenAdvanceAfterWake(t *testing.T) {
 	t.Parallel()
 
@@ -1853,6 +1870,8 @@ func TestWatch_ZeroEvents_NoTokenAdvanceAfterWake(t *testing.T) {
 }
 
 // Validates: R-2.1.2
+//
+//stress:repeat
 func TestWatch_CurrentDeltaToken(t *testing.T) {
 	t.Parallel()
 
@@ -1918,6 +1937,8 @@ func TestWatch_CurrentDeltaToken(t *testing.T) {
 
 // TestWatch_IntervalClamping verifies that zero/negative poll intervals are
 // clamped to the minimum (30s) instead of causing a tight polling loop.
+//
+//stress:repeat
 func TestWatch_IntervalClamping(t *testing.T) {
 	t.Parallel()
 
@@ -2316,6 +2337,8 @@ func TestClassifyItem_SkipsPackageItemsForSync(t *testing.T) {
 // Validates: R-2.1.2, R-2.4.2
 // TestWatch_CommitsObservations verifies that Watch commits observations
 // after each successful FullDelta poll.
+//
+//stress:repeat
 func TestWatch_CommitsObservations(t *testing.T) {
 	t.Parallel()
 
@@ -2369,6 +2392,8 @@ func TestWatch_CommitsObservations(t *testing.T) {
 // TestWatch_BatchHandlerError_ReturnsError verifies that watch-owned batch
 // policy errors stop the watch loop instead of being retried inside the
 // observer.
+//
+//stress:repeat
 func TestWatch_BatchHandlerError_ReturnsError(t *testing.T) {
 	t.Parallel()
 
@@ -2422,6 +2447,8 @@ func TestWatch_BatchHandlerError_ReturnsError(t *testing.T) {
 }
 
 // Validates: R-2.1.2
+//
+//stress:repeat
 func TestWatch_ZeroEvents_NoTokenAdvance(t *testing.T) {
 	t.Parallel()
 
@@ -2480,6 +2507,8 @@ func TestWatch_ZeroEvents_NoTokenAdvance(t *testing.T) {
 // that began after the attempt ended has been applied, so every batch a poll
 // hands over says when it began, on the observer's clock, before its first
 // page was asked for: a poll with items as well as one that returned none.
+//
+//stress:repeat
 func TestWatch_EveryPollHandsOverTheTimeItBegan(t *testing.T) {
 	t.Parallel()
 
@@ -2542,6 +2571,8 @@ func TestWatch_EveryPollHandsOverTheTimeItBegan(t *testing.T) {
 // them each time). The window did carry items, so the token must advance.
 //
 // Validates: R-2.1.2
+//
+//stress:repeat
 func TestWatch_OnlyUnrecoverableDeletes_AdvancesToken(t *testing.T) {
 	t.Parallel()
 
@@ -2602,6 +2633,8 @@ func TestWatch_OnlyUnrecoverableDeletes_AdvancesToken(t *testing.T) {
 // ID, places the item, and advances.
 //
 // Validates: R-2.1.2
+//
+//stress:repeat
 func TestWatch_OrphanWithReadableParent_AdvancesToken(t *testing.T) {
 	t.Parallel()
 
@@ -2649,6 +2682,8 @@ func TestWatch_OrphanWithReadableParent_AdvancesToken(t *testing.T) {
 // excluded exactly as if the vault had been in the window (R-2.4.7).
 //
 // Validates: R-2.4.7, R-2.1.2
+//
+//stress:repeat
 func TestWatch_OrphanUnderFetchedVaultStaysExcluded(t *testing.T) {
 	t.Parallel()
 
@@ -2693,6 +2728,8 @@ func TestWatch_OrphanUnderFetchedVaultStaysExcluded(t *testing.T) {
 // must stay skipped once its parent package is fetched to place it.
 //
 // Validates: R-2.1.2
+//
+//stress:repeat
 func TestWatch_OrphanUnderFetchedPackageStaysExcluded(t *testing.T) {
 	t.Parallel()
 
@@ -2735,6 +2772,8 @@ func TestWatch_OrphanUnderFetchedPackageStaysExcluded(t *testing.T) {
 // advances instead of stalling every later poll.
 //
 // Validates: R-2.1.2
+//
+//stress:repeat
 func TestWatch_OrphanWithUnreachableParent_AdvancesToken(t *testing.T) {
 	t.Parallel()
 

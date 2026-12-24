@@ -16,6 +16,7 @@ import (
 	"github.com/tonimelisma/onedrive-go/internal/sync/syncdomain"
 )
 
+//stress:repeat
 func TestWatchRuntime_HandleWatchActionCompletion_DrainsPublicationOnlyDependents(t *testing.T) {
 	t.Parallel()
 
@@ -69,6 +70,7 @@ func TestWatchRuntime_HandleWatchActionCompletion_DrainsPublicationOnlyDependent
 	assert.False(t, found, "cleanup publication should commit immediately instead of waiting for worker dispatch")
 }
 
+//stress:repeat
 func TestRunPublicationDrainStage_DoesNotReleaseUnrelatedHeldWork(t *testing.T) {
 	t.Parallel()
 
@@ -126,6 +128,8 @@ func TestRunPublicationDrainStage_DoesNotReleaseUnrelatedHeldWork(t *testing.T) 
 }
 
 // Validates: R-2.10.5, R-2.10.33
+//
+//stress:repeat
 func TestRunPublicationDrainStage_PublicationSuccessClearsRetryWorkAndAdmitsDependents(t *testing.T) {
 	t.Parallel()
 
@@ -182,6 +186,7 @@ func TestRunPublicationDrainStage_PublicationSuccessClearsRetryWorkAndAdmitsDepe
 	assert.Empty(t, listRetryWorkForTest(t, eng.baseline, ctx))
 }
 
+//stress:repeat
 func TestRunPublicationDrainStage_PublicationSuccessDoesNotResetScopeFailureWindows(t *testing.T) {
 	t.Parallel()
 
@@ -230,6 +235,8 @@ func TestRunPublicationDrainStage_PublicationSuccessDoesNotResetScopeFailureWind
 }
 
 // Validates: R-2.10.5, R-2.10.33
+//
+//stress:repeat
 func TestRunPublicationDrainStage_PersistsRetryWorkOnPublicationCommitFailure(t *testing.T) {
 	t.Parallel()
 
@@ -271,6 +278,8 @@ func TestRunPublicationDrainStage_PersistsRetryWorkOnPublicationCommitFailure(t 
 }
 
 // Validates: R-2.10.33
+//
+//stress:repeat
 func TestWatchRuntime_HandleWatchHeldRelease_RetryTickReducesReleasedPublicationRetryOnEngineSide(t *testing.T) {
 	t.Parallel()
 
@@ -321,6 +330,8 @@ func TestWatchRuntime_HandleWatchHeldRelease_RetryTickReducesReleasedPublication
 }
 
 // Validates: R-6.8
+//
+//stress:repeat
 func TestRunPublicationDrainStage_TerminatesWhenPublicationRetryPersistenceFails(t *testing.T) {
 	t.Parallel()
 
@@ -349,6 +360,8 @@ func TestRunPublicationDrainStage_TerminatesWhenPublicationRetryPersistenceFails
 }
 
 // Validates: R-2.8.22
+//
+//stress:repeat
 func TestWatchRuntime_ASnapshotTakenBeforeShutdownIsStillCommitted(t *testing.T) {
 	t.Parallel()
 
@@ -373,6 +386,7 @@ func TestWatchRuntime_ASnapshotTakenBeforeShutdownIsStillCommitted(t *testing.T)
 	assert.Equal(t, "bad?.txt", issues[0].Path)
 }
 
+//stress:repeat
 func TestWatchRuntime_HandleWatchHeldRelease_CompletesReleasedConcreteActionsOnReductionFailure(t *testing.T) {
 	t.Parallel()
 

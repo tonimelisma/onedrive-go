@@ -974,6 +974,8 @@ func (w *pollWatchTest) intentKept(t *testing.T) bool {
 // store write unless it drops an intent. Only the intent of the attempt is
 // judged: one at a path no attempt of this process ended at stays for the
 // start pass or its TTL.
+//
+//stress:repeat
 func TestWatch_FreshIntentOfAGoneFileIsDroppedAfterTheNextRemotePoll(t *testing.T) {
 	t.Parallel()
 
@@ -1016,6 +1018,8 @@ func TestWatch_FreshIntentOfAGoneFileIsDroppedAfterTheNextRemotePoll(t *testing.
 // while the local tree still holds the file: its create may still be retried.
 // The path stays in memory, so a later poll judges it again and drops the
 // intent once the file is gone.
+//
+//stress:repeat
 func TestWatch_PollKeepsTheIntentOfAFileThatIsStillThere(t *testing.T) {
 	t.Parallel()
 
@@ -1043,6 +1047,8 @@ func TestWatch_PollKeepsTheIntentOfAFileThatIsStillThere(t *testing.T) {
 // still on its way while the local file reads empty keeps the record its
 // stale echo needs until the upload's outcome is committed, which ends or
 // keeps the record by what it committed.
+//
+//stress:repeat
 func TestWatch_ReplanWaitsWhileAnUploadRunsBeforeItPrunesPendingCreates(t *testing.T) {
 	t.Parallel()
 
@@ -1083,6 +1089,8 @@ func TestWatch_ReplanWaitsWhileAnUploadRunsBeforeItPrunesPendingCreates(t *testi
 // unstamped, a create attempt in a mount-root engine never ended. A poll
 // that saw no events hands over a batch as well (its findings clear the
 // read-denied issue), and ends the attempt the same way.
+//
+//stress:repeat
 func TestWatch_MountRootPollDropsTheFreshIntentOfAGoneFile(t *testing.T) {
 	t.Parallel()
 
@@ -1191,6 +1199,8 @@ func pendingCreateCount(t *testing.T, store *syncstore.SyncStore) int {
 // that began earlier, or while a retry was in flight, may have missed it. Such
 // a poll keeps the intent, and costs no store write and no replan; the next
 // poll that began after the last attempt ended drops it.
+//
+//stress:repeat
 func TestWatch_PollThatMayHaveMissedTheCreateKeepsTheIntent(t *testing.T) {
 	t.Parallel()
 

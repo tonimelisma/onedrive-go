@@ -874,6 +874,8 @@ func TestFullScan_IncludedDirsPruneOutOfScopeSubtreesAndIssues(t *testing.T) {
 }
 
 // Validates: R-6.3.6, R-6.2.2
+//
+//stress:repeat
 func TestFullScan_ContextCanceled(t *testing.T) {
 	t.Parallel()
 

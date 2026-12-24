@@ -377,6 +377,8 @@ func TestEngine_StoreAndExecutorTellTheEngineClocksTime(t *testing.T) {
 // rederive the protected roots while the loop goroutine reads them to build
 // observers. Run under -race: without the lock of protectedRootSet the
 // write in its refresh races every reader.
+//
+//stress:repeat
 func TestRefreshProtectedRootsFromStore_ConcurrentReadersAreRaceFree(t *testing.T) {
 	t.Setenv("XDG_DATA_HOME", t.TempDir())
 

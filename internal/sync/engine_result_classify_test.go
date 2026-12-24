@@ -175,6 +175,8 @@ func assertClassifyResultCases(
 }
 
 // Validates: R-2.10.4, R-2.10.7, R-2.10.8, R-6.2.5
+//
+//stress:repeat
 func TestClassifyResult_SuccessAndShutdown(t *testing.T) {
 	t.Parallel()
 

@@ -163,6 +163,8 @@ func TestEngine_ARemovedShortcutNeverSyncsTheFolderInItsWay(t *testing.T) {
 // be uploaded as the user's own.
 //
 // Validates: R-2.4.19
+//
+//stress:once a shortcut root's final-drain state, without goroutines
 func TestEngine_AFolderRemovedWhileItWaitsForItsNameDrainsWhereItIs(t *testing.T) {
 	t.Parallel()
 
@@ -217,6 +219,8 @@ func TestEngine_ASharedFolderTakesTheNameOfTheUsersOwnFolder(t *testing.T) {
 // user's folder away, not at the next full check.
 //
 // Validates: R-2.4.23
+//
+//stress:repeat
 func TestWatchRuntime_ASharedFolderTakesTheNameOnceTheUsersFolderLeft(t *testing.T) {
 	t.Parallel()
 

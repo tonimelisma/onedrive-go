@@ -77,6 +77,8 @@ func assertNoFailureRecorded(t *testing.T, eng *Engine) {
 // returns an error wrapping panicguard.ErrPanic beside its report. The
 // download in flight ends as at a stop: no failure and no retry work is
 // recorded, and the next sync downloads the file.
+//
+//stress:repeat
 func TestRunOnce_ATimerPanicEndsTheRunAndTheActionInFlightIsAShutdown(t *testing.T) {
 	t.Parallel()
 
@@ -111,6 +113,8 @@ func TestRunOnce_ATimerPanicEndsTheRunAndTheActionInFlightIsAShutdown(t *testing
 // The same for a watch: a timer callback's panic ends RunWatch with an error
 // wrapping panicguard.ErrPanic, which multisync answers by restarting the
 // drive on its backoff, and the download in flight is a shutdown.
+//
+//stress:repeat
 func TestRunWatch_ATimerPanicEndsTheRunAndTheActionInFlightIsAShutdown(t *testing.T) {
 	t.Parallel()
 
@@ -163,6 +167,8 @@ func panicInACommandHelper(cancelCommand context.CancelCauseFunc, done chan<- st
 // at any other stop: nothing counted as failed, no retry work, no blocked
 // scope, and the next sync downloads the file. A cause that answered only to
 // the panic would leave the download as a failure kept for retry.
+//
+//stress:repeat
 func TestRunOnce_AHelperPanicOfTheCommandEndsTheActionInFlightAsAShutdown(t *testing.T) {
 	t.Parallel()
 
@@ -213,6 +219,8 @@ func panicThroughTheBoundary(clock syncdomain.RealClock, value string) {
 // A timer callback that panics while no run is bound, after its run returned
 // or on a clock no engine bound, leaves its log line and nothing else: the
 // next run is neither canceled nor failed by it.
+//
+//stress:repeat
 func TestRealClock_ATimerPanicWithNoRunBoundIsOnlyLogged(t *testing.T) {
 	t.Parallel()
 

@@ -22,6 +22,8 @@ import (
 // not run.
 //
 // Validates: R-2.8.21
+//
+//stress:repeat
 func TestWatch_RecoveryScanDefersWhileRuntimeHasNotTakenObservations(t *testing.T) {
 	t.Parallel()
 
@@ -76,6 +78,8 @@ func TestWatch_RecoveryScanDefersWhileRuntimeHasNotTakenObservations(t *testing.
 // rather than at the next safety interval.
 //
 // Validates: R-2.8.21
+//
+//stress:repeat
 func TestWatch_SafetyTickDefersWhileRuntimeHasNotTakenObservations(t *testing.T) {
 	t.Parallel()
 

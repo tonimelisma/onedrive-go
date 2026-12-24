@@ -126,6 +126,8 @@ func TestRunOnce_EmptyItemOfAKilledCreateWhoseFileWasDeletedIsRemoved(t *testing
 // removed the local file keeps the fresh intent: dropped there, the batch
 // that then showed the empty file would have it downloaded as a stranger's.
 // Kept, the batch claims it, and the next replan deletes the placeholder.
+//
+//stress:repeat
 func TestWatchRuntime_ReplanKeepsAFreshCreateIntentForTheBatchThatShowsItsFile(t *testing.T) {
 	t.Parallel()
 

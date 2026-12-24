@@ -21,6 +21,8 @@ import (
 )
 
 // Validates: R-2.10.10
+//
+//stress:repeat
 func TestWatchRuntime_BeginWatchDrain_ObserverChannelsStayRuntimeOwned(t *testing.T) {
 	t.Parallel()
 
@@ -41,6 +43,7 @@ func TestWatchRuntime_BeginWatchDrain_ObserverChannelsStayRuntimeOwned(t *testin
 	assert.Equal(t, 1, rt.resources.activeObservers)
 }
 
+//stress:repeat
 func TestWatchRuntime_RunWatchLoop_BootstrapPhaseQuiescesToReady(t *testing.T) {
 	t.Parallel()
 
@@ -55,6 +58,8 @@ func TestWatchRuntime_RunWatchLoop_BootstrapPhaseQuiescesToReady(t *testing.T) {
 }
 
 // Validates: R-6.10.10
+//
+//stress:repeat
 func TestWatchRuntime_BeginObserverBackedRunningStartsFromASettledBootstrap(t *testing.T) {
 	t.Parallel()
 
@@ -71,6 +76,8 @@ func TestWatchRuntime_BeginObserverBackedRunningStartsFromASettledBootstrap(t *t
 }
 
 // Validates: R-6.10.10
+//
+//stress:repeat
 func TestWatchRuntime_BeginObserverBackedRunningRejectsDrainingOrDuplicateObservers(t *testing.T) {
 	t.Parallel()
 
@@ -88,6 +95,7 @@ func TestWatchRuntime_BeginObserverBackedRunningRejectsDrainingOrDuplicateObserv
 	require.ErrorContains(t, rt.beginObserverBackedRunning(), "observers are already active")
 }
 
+//stress:repeat
 func TestWatchRuntime_RunNonDrainingWatchStep_BootstrapDispatchUsesSharedHandler(t *testing.T) {
 	t.Parallel()
 
@@ -113,6 +121,8 @@ func TestWatchRuntime_RunNonDrainingWatchStep_BootstrapDispatchUsesSharedHandler
 }
 
 // Validates: R-2.8.3
+//
+//stress:repeat
 func TestWatchRuntime_RunNonDrainingWatchStep_ContextCancelStartsDrain(t *testing.T) {
 	t.Parallel()
 
@@ -129,6 +139,8 @@ func TestWatchRuntime_RunNonDrainingWatchStep_ContextCancelStartsDrain(t *testin
 }
 
 // Validates: R-2.8.3, R-6.10.10
+//
+//stress:repeat
 func TestWatchRuntime_RunNonDrainingWatchStep_CanceledClosedReplanStartsDrain(t *testing.T) {
 	t.Parallel()
 
@@ -151,6 +163,8 @@ func TestWatchRuntime_RunNonDrainingWatchStep_CanceledClosedReplanStartsDrain(t 
 }
 
 // Validates: R-2.8.3, R-6.10.10
+//
+//stress:repeat
 func TestWatchRuntime_RunWatchLoop_CanceledClosedReplanDrainsBeforeReturn(t *testing.T) {
 	t.Parallel()
 
@@ -172,6 +186,8 @@ func TestWatchRuntime_RunWatchLoop_CanceledClosedReplanDrainsBeforeReturn(t *tes
 }
 
 // Validates: R-2.8.3, R-6.10.10
+//
+//stress:repeat
 func TestWatchRuntime_RunWatchLoop_CanceledClosedReplanDrainsFromBootstrapPhase(t *testing.T) {
 	t.Parallel()
 
@@ -194,6 +210,8 @@ func TestWatchRuntime_RunWatchLoop_CanceledClosedReplanDrainsFromBootstrapPhase(
 }
 
 // Validates: R-6.3.8
+//
+//stress:repeat
 func TestWatchRuntime_RunNonDrainingWatchStep_ClosedReplanWithoutCancelErrors(t *testing.T) {
 	t.Parallel()
 
@@ -214,6 +232,8 @@ func TestWatchRuntime_RunNonDrainingWatchStep_ClosedReplanWithoutCancelErrors(t 
 }
 
 // Validates: R-2.8.6
+//
+//stress:repeat
 func TestWatchRuntime_RunNonDrainingWatchStep_ConsumesReplanReady(t *testing.T) {
 	t.Parallel()
 
@@ -237,6 +257,8 @@ func TestWatchRuntime_RunNonDrainingWatchStep_ConsumesReplanReady(t *testing.T) 
 }
 
 // Validates: R-2.8.6
+//
+//stress:repeat
 func TestWatchRuntime_RunNonDrainingWatchStepPrioritizesReadyReplanOverDispatch(t *testing.T) {
 	t.Parallel()
 
@@ -275,6 +297,8 @@ func TestWatchRuntime_RunNonDrainingWatchStepPrioritizesReadyReplanOverDispatch(
 }
 
 // Validates: R-2.8.6
+//
+//stress:repeat
 func TestWatchRuntime_PendingReplanLocalObservationFailureReschedulesDirtySignal(t *testing.T) {
 	t.Parallel()
 
@@ -315,6 +339,8 @@ func TestWatchRuntime_PendingReplanLocalObservationFailureReschedulesDirtySignal
 }
 
 // Validates: R-2.8.6
+//
+//stress:repeat
 func TestWatchRuntime_IdleReplanLocalObservationFailureReschedulesDirtySignal(t *testing.T) {
 	t.Parallel()
 
@@ -342,6 +368,8 @@ func TestWatchRuntime_IdleReplanLocalObservationFailureReschedulesDirtySignal(t 
 }
 
 // Validates: R-2.8.6, R-6.6.17
+//
+//stress:repeat
 func TestWatchRuntime_QueuePendingReplanRetiresOldOutbox(t *testing.T) {
 	t.Parallel()
 
@@ -392,6 +420,8 @@ func TestWatchRuntime_QueuePendingReplanRetiresOldOutbox(t *testing.T) {
 }
 
 // Validates: R-2.8.6
+//
+//stress:repeat
 func TestWatchRuntime_PendingReplanRetiresDependentsReleasedByRunningAction(t *testing.T) {
 	t.Parallel()
 
@@ -460,6 +490,8 @@ func TestWatchRuntime_PendingReplanRetiresDependentsReleasedByRunningAction(t *t
 }
 
 // Validates: R-2.8.6
+//
+//stress:repeat
 func TestWatchRuntime_InitWatchInfraUsesUnbufferedDispatch(t *testing.T) {
 	t.Parallel()
 
@@ -482,6 +514,8 @@ func TestWatchRuntime_InitWatchInfraUsesUnbufferedDispatch(t *testing.T) {
 }
 
 // Validates: R-2.4.8
+//
+//stress:repeat
 func TestWatchRuntime_HandleProtectedRootEventOwnsLocalAliasRename(t *testing.T) {
 	t.Parallel()
 

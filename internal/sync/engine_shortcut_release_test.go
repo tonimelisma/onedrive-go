@@ -222,6 +222,8 @@ func releaseRootEntries(t *testing.T, syncRoot string) []string {
 // folder once empty, every baseline row in the commit of its delete. The
 // alias root stays, empty, for the parent to remove; nothing is deleted on
 // OneDrive.
+//
+//stress:repeat
 func TestRunOnce_FinalDrainReleasesASyncedTree(t *testing.T) {
 	t.Parallel()
 
@@ -301,6 +303,8 @@ func releaseKeptCases() []releaseKeptCase {
 // counted, named and recorded
 // for status; a file an interrupted removal set aside holds the tree before
 // the release runs.
+//
+//stress:repeat
 func TestRunOnce_FinalDrainKeepsTheWholeTreeForWhatTheDeleteRuleDoesNotRemove(t *testing.T) {
 	t.Parallel()
 
@@ -346,6 +350,8 @@ func TestRunOnce_FinalDrainKeepsTheWholeTreeForWhatTheDeleteRuleDoesNotRemove(t 
 // time, as the scan's own fast path does. (A change no stat fact shows is
 // left to the local delete's content check:
 // TestRunOnce_AReleaseRefusedForAnUnseenChangeUploadsItOnTheNextDrain.)
+//
+//stress:repeat
 func TestReleaseLocalTree_ANewOrChangedFileIsLeftForTheNextDrain(t *testing.T) {
 	t.Parallel()
 
@@ -421,6 +427,8 @@ func TestReleaseLocalTree_ANewOrChangedFileIsLeftForTheNextDrain(t *testing.T) {
 // row comes back without its change time, the next drain's scan reads the
 // file instead of trusting the row, uploads it, and the release completes.
 // What the first release took before the refusal is never downloaded back.
+//
+//stress:repeat
 func TestRunOnce_AReleaseRefusedForAnUnseenChangeUploadsItOnTheNextDrain(t *testing.T) {
 	t.Parallel()
 
@@ -585,6 +593,8 @@ func releaseLocalFiles(t *testing.T, syncRoot string) []string {
 //
 // Bundled junk is disposable under the configured rule, in a released folder
 // and directly in the root alike.
+//
+//stress:repeat
 func TestRunOnce_FinalDrainRemovesBundledJunkUnderTheConfiguredRule(t *testing.T) {
 	t.Parallel()
 
@@ -606,6 +616,8 @@ func TestRunOnce_FinalDrainRemovesBundledJunkUnderTheConfiguredRule(t *testing.T
 // a later download could resume included, and the post-sync artifact cleanup removes it before the release, even in a
 // drain that executed nothing; otherwise it would keep the tree on every
 // drain as a name sync reserves.
+//
+//stress:repeat
 func TestRunOnce_FinalDrainRemovesALeftoverDownloadPartialFirst(t *testing.T) {
 	t.Parallel()
 
@@ -797,6 +809,8 @@ func storedIssueNames(t *testing.T, eng *testEngine) []string {
 // is neither work the run left nor kept as an issue of the folder: a final
 // drain that keeps nothing finishes, so the shared folder's report ends with
 // the removal of its shortcut.
+//
+//stress:repeat
 func TestRunOnce_FinalDrainOfAnUnreadableSharedFolderThatKeepsNothingFinishes(t *testing.T) {
 	t.Parallel()
 
@@ -828,6 +842,8 @@ func TestRunOnce_FinalDrainOfAnUnreadableSharedFolderThatKeepsNothingFinishes(t 
 // issue is neither counted as work the run left nor stored, so status names
 // the kept change and not the shared folder whose shortcut is gone. Every
 // later drain ends the same way.
+//
+//stress:repeat
 func TestRunOnce_FinalDrainOfAnUnreadableSharedFolderIsHeldOnlyByWhatItKept(t *testing.T) {
 	t.Parallel()
 
@@ -935,6 +951,8 @@ func crashDuringRelease(t *testing.T, point string, occurrence int, lostWAL bool
 // folder can no longer be read, after one held only by the work that cannot
 // finish; a dry run, a held delete of a local file or a set-aside file still
 // stops it.
+//
+//stress:once a release rule of a removed folder's local tree
 func TestReleaseLocalTree_RunsOnlyWhenTheDrainLetsIt(t *testing.T) {
 	t.Parallel()
 

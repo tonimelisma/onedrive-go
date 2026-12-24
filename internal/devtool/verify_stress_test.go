@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -20,43 +19,22 @@ const stressSyncPackagePath = repoModulePath + "/internal/sync"
 
 // Validates: R-6.10.8
 //
-// The sync step's -run selects its declared members and nothing else. The
-// names are anchored, so a member does not bring in a test whose name extends
-// its own, a non-member stays out, and so does a new sync test whose name
-// holds a word the step's tests once were picked by, until it is declared.
-// The multisync step names no -run: it runs every test of its package.
-func TestStressRepeatedStepsRunExactlyTheirMembers(t *testing.T) {
+// The sync step's -run selects the tests marked to repeat and nothing else:
+// the names are anchored, so a marked test does not bring in one whose name
+// extends its own. The multisync step names no -run: it runs every test of
+// its package.
+func TestStressRepeatedStepsRunExactlyTheMarkedTests(t *testing.T) {
 	t.Parallel()
 
 	steps := stressRepeatedSteps()
 	require.Len(t, steps, 2)
-	multisyncArgs := steps[0].command(unitTestReferenceCores).args
+	marked := []string{"TestGizmo_Holds", "TestGizmo_Spins"}
+	multisyncArgs := steps[0].command(unitTestReferenceCores, marked).args
 	assert.NotContains(t, multisyncArgs, "-run", "the multisync step runs every test of its package")
 	assert.Equal(t, stressMultisyncTarget, multisyncArgs[len(multisyncArgs)-1])
 
-	step := &steps[1]
-	args := step.command(unitTestReferenceCores).args
-	runAt := slices.Index(args, "-run")
-	require.Positive(t, runAt, "step %s names its members", step.name)
-	require.Less(t, runAt+1, len(args))
-	assert.Equal(t, "^("+strings.Join(step.members(), "|")+")$", args[runAt+1])
-	assert.Equal(t, syncTestTree, args[len(args)-1])
-
-	selector, err := regexp.Compile(args[runAt+1])
-	require.NoError(t, err)
-	require.NotEmpty(t, step.members())
-	for _, member := range step.members() {
-		assert.True(t, selector.MatchString(member), "step %s runs %s", step.name, member)
-		assert.False(t, selector.MatchString(member+"Again"), "step %s runs no test whose name extends %s", step.name, member)
-	}
-	for i := range step.selection.packages {
-		for _, nonMember := range step.selection.packages[i].nonMembers() {
-			assert.False(t, selector.MatchString(nonMember.test), "step %s leaves out %s", step.name, nonMember.test)
-		}
-	}
-	assert.False(t, selector.MatchString("TestInventedWidget_DrainsTheQueueOnShutdown"))
-	assert.True(t, step.selection.placement.requires("TestInventedWidget_DrainsTheQueueOnShutdown"),
-		"the sync step's rule asks for such a test to be declared")
+	args := steps[1].command(unitTestReferenceCores, marked).args
+	assert.Equal(t, []string{"-run", "^(TestGizmo_Holds|TestGizmo_Spins)$", syncTestTree}, args[len(args)-3:])
 }
 
 // Validates: R-6.10.8, R-6.10.26
@@ -66,7 +44,7 @@ func TestStressRepeatedStepsRunExactlyTheirMembers(t *testing.T) {
 // bare number: 25 and 75 minutes on a CI runner, and on 2 cores the
 // small-host budgets halved, times the same runs and margin. The runs are one
 // constant in the arguments and the status line, which names the sync step's
-// declared members by their count instead of their pattern. Every deadline
+// marked tests by their count instead of their pattern. Every deadline
 // is a literal.
 func TestStressRepeatedStepsDeadlinesFollowFromTheirPassBudget(t *testing.T) {
 	t.Parallel()
@@ -83,13 +61,13 @@ func TestStressRepeatedStepsDeadlinesFollowFromTheirPassBudget(t *testing.T) {
 			want := time.Duration(float64(step.passBudgetFor(cores)) * stressRepeatRuns * stressRepeatMargin)
 			assert.Equal(t, want, step.timeout(cores), where)
 
-			command := step.command(cores)
+			command := step.command(cores, []string{plantedStressMember})
 			head := []string{"test", "-json", "-race", "-count=50", "-shuffle=on", "-timeout=" + deadlines[i]}
 			require.GreaterOrEqual(t, len(command.args), len(head), where)
 			assert.Equal(t, head, command.args[:len(head)], where)
 			shown := "==> go " + strings.Join(head, " ")
-			if step.selection != nil {
-				shown += " -run <the " + strconv.Itoa(len(step.members())) + " declared members of " + string(step.name) + ">"
+			if step.marked {
+				shown += " -run <tests marked //stress:repeat: 1>"
 			}
 			assert.Equal(t, shown+" "+step.target+"\n", command.statusLine, where)
 		}
@@ -120,13 +98,13 @@ func stressRunEvents(pkg, test string, elapsed time.Duration) string {
 // time and the budget. A parallel subtest runs after its parent's own time is
 // taken, so a parent that reports 10 ms bounds nothing: its subtest's run is
 // what counts. A test that failed in the same step stays reported beside it.
-// The multisync step declares no members, and each of its tests is bounded
+// The multisync step needs no marks, and each of its tests is bounded
 // the same way: one over the budget fails the step that otherwise passed.
 func TestRunVerifyStressFailsAStepWhoseMemberRunsOverItsBudget(t *testing.T) {
 	t.Parallel()
 
-	multisyncArgs := stressRepeatedSteps()[0].command(unitTestReferenceCores).args
-	syncArgs := stressRepeatedSteps()[1].command(unitTestReferenceCores).args
+	multisyncArgs := stressRepeatedSteps()[0].command(unitTestReferenceCores, []string{plantedStressMember}).args
+	syncArgs := stressRepeatedSteps()[1].command(unitTestReferenceCores, []string{plantedStressMember}).args
 	over := stressMemberRunBudget + 1500*time.Millisecond
 	runner := &fakeRunner{
 		runStdoutFunc: func(args []string) string {
@@ -152,7 +130,7 @@ func TestRunVerifyStressFailsAStepWhoseMemberRunsOverItsBudget(t *testing.T) {
 	var stderr bytes.Buffer
 
 	err := RunVerify(context.Background(), runner, &VerifyOptions{
-		RepoRoot:        t.TempDir(),
+		RepoRoot:        stressRepoForTest(t),
 		Profile:         VerifyStress,
 		Cores:           unitTestReferenceCores,
 		SummaryJSONPath: summaryPath,
@@ -198,7 +176,7 @@ func TestRunVerifyStressFailsAStepWhoseMemberRunsOverItsBudget(t *testing.T) {
 func TestRunVerifyStressLogsTextAndNamesTheFailedTests(t *testing.T) {
 	t.Parallel()
 
-	syncArgs := stressRepeatedSteps()[1].command(unitTestReferenceCores).args
+	syncArgs := stressRepeatedSteps()[1].command(unitTestReferenceCores, []string{plantedStressMember}).args
 	event := func(action, test, output string) string {
 		return goTestEvent(stressSyncPackagePath, action, test, output)
 	}
@@ -225,7 +203,7 @@ func TestRunVerifyStressLogsTextAndNamesTheFailedTests(t *testing.T) {
 	stdout := &bytes.Buffer{}
 
 	err := RunVerify(context.Background(), runner, &VerifyOptions{
-		RepoRoot:        t.TempDir(),
+		RepoRoot:        stressRepoForTest(t),
 		Profile:         VerifyStress,
 		Cores:           unitTestReferenceCores,
 		SummaryJSONPath: summaryPath,
@@ -244,29 +222,4 @@ func TestRunVerifyStressLogsTextAndNamesTheFailedTests(t *testing.T) {
 	step := requireVerifySummaryStep(t, summary, stressSyncConcurrencyRaceStepName)
 	assert.Equal(t, verifySummaryStatusFail, step.Status)
 	assert.Equal(t, []string{"TestInventedMember_Breaks"}, step.FailedTests)
-}
-
-// nonMembers are the package's non-members, none when it declares no list.
-func (p *stressRepeatedPackage) nonMembers() []stressNonMember {
-	if p.nonMemberList == nil {
-		return nil
-	}
-
-	return p.nonMemberList()
-}
-
-// requires reports whether the rule names test.
-func (r stressPlacementRule) requires(test string) bool {
-	for _, prefix := range r.prefixes {
-		if strings.HasPrefix(test, prefix) {
-			return true
-		}
-	}
-	for _, phrase := range r.phrases {
-		if strings.Contains(test, phrase) {
-			return true
-		}
-	}
-
-	return false
 }

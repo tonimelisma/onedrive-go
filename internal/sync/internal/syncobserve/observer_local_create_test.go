@@ -19,6 +19,8 @@ import (
 // ---------------------------------------------------------------------------
 
 // Validates: R-2.1.2
+//
+//stress:repeat
 func TestWatch_DetectsFileCreate(t *testing.T) {
 	t.Parallel()
 
@@ -39,6 +41,8 @@ func TestWatch_DetectsFileCreate(t *testing.T) {
 }
 
 // Validates: R-2.1.2
+//
+//stress:repeat
 func TestWatch_NewDirectoryWatched(t *testing.T) {
 	t.Parallel()
 
@@ -70,6 +74,8 @@ func TestWatch_NewDirectoryWatched(t *testing.T) {
 // in a newly-created directory are detected immediately (not deferred to the
 // next safety scan).
 // Validates: R-2.1.2
+//
+//stress:repeat
 func TestWatch_NewDirectoryPreExistingFiles(t *testing.T) {
 	t.Parallel()
 
@@ -105,6 +111,8 @@ func TestWatch_NewDirectoryPreExistingFiles(t *testing.T) {
 // ---------------------------------------------------------------------------
 
 // Validates: R-2.1.2
+//
+//stress:repeat
 func TestWatch_NewDirectoryNestedRecursion(t *testing.T) {
 	t.Parallel()
 
@@ -171,6 +179,8 @@ func TestWatch_NewDirectoryNestedRecursion(t *testing.T) {
 // TestWatch_HashFailureStillEmitsCreate verifies that a file whose hash cannot
 // be computed (e.g., unreadable) still gets a row with an empty hash instead
 // of being silently dropped.
+//
+//stress:repeat
 func TestWatch_HashFailureStillEmitsCreate(t *testing.T) {
 	if os.Getuid() == 0 {
 		t.Skip("test requires non-root user (root can read all files)")

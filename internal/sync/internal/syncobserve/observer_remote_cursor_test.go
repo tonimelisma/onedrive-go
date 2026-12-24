@@ -259,6 +259,8 @@ func TestFullDelta_OneRejectionOfASavedTokenIsRetried(t *testing.T) {
 // is retried with the same token, which is neither dropped nor advanced.
 //
 // Validates: R-2.15.2
+//
+//stress:repeat
 func TestWatch_TransientErrorRetriesAndKeepsToken(t *testing.T) {
 	t.Parallel()
 
@@ -301,6 +303,8 @@ func TestWatch_TransientErrorRetriesAndKeepsToken(t *testing.T) {
 }
 
 // Validates: R-2.15.2
+//
+//stress:repeat
 func TestWatch_SustainedServerErrorsOnTheCursorResetIt(t *testing.T) {
 	t.Parallel()
 
@@ -346,6 +350,8 @@ func TestWatch_SustainedServerErrorsOnTheCursorResetIt(t *testing.T) {
 // respect a minimum spacing, never re-enumerate the drive in a hot loop.
 //
 // Validates: R-2.15.2, R-2.15.3
+//
+//stress:repeat
 func TestWatch_RepeatedlyFailingRecoveryBacksOff(t *testing.T) {
 	t.Parallel()
 

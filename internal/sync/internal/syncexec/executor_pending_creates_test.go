@@ -44,6 +44,8 @@ func newPendingCreateTestExecutor(t *testing.T, ul driveops.Uploader, logger *sl
 // happens to the action after. A shutdown landing between the answer and the
 // record (live, 2026-11-10, e2e TestE2E_SyncWatch_PauseResume) failed the
 // write on the canceled action context, so only the intent was left.
+//
+//stress:repeat
 func TestUploadNewFile_CreatedItemIsRecordedWhenTheActionIsCanceled(t *testing.T) {
 	t.Parallel()
 
@@ -77,6 +79,8 @@ func TestUploadNewFile_CreatedItemIsRecordedWhenTheActionIsCanceled(t *testing.T
 // OneDrive after the client is gone, which is what the intent is for.
 // Clearing it on the canceled context failed and warned at a clean stop; the
 // intent is kept instead, quietly, and expires on its own.
+//
+//stress:repeat
 func TestUploadNewFile_CanceledCreateKeepsItsIntentQuietly(t *testing.T) {
 	t.Parallel()
 

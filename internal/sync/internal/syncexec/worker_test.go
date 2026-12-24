@@ -182,6 +182,7 @@ func requireCompletionsChannelClosed(t *testing.T, pool *WorkerPool, reason stri
 	}
 }
 
+//stress:repeat
 func TestWorkerPool_ClosedDispatchChannelClosesCompletions(t *testing.T) {
 	t.Parallel()
 
@@ -196,6 +197,7 @@ func TestWorkerPool_ClosedDispatchChannelClosesCompletions(t *testing.T) {
 	pool.Stop()
 }
 
+//stress:repeat
 func TestWorkerPool_ContextCancellationClosesCompletions(t *testing.T) {
 	t.Parallel()
 
@@ -211,6 +213,7 @@ func TestWorkerPool_ContextCancellationClosesCompletions(t *testing.T) {
 	pool.Stop()
 }
 
+//stress:repeat
 func TestWorkerPool_StopIsIdempotentAfterCompletionsClose(t *testing.T) {
 	t.Parallel()
 
@@ -237,6 +240,8 @@ func TestWorkerPool_StopIsIdempotentAfterCompletionsClose(t *testing.T) {
 // Every goroutine the pool started has ended when Stop returns, the one that
 // logs the pool's end and closes the completions channel included: here that
 // goroutine is held in its log line, and Stop waits for it.
+//
+//stress:repeat
 func TestWorkerPool_StopWaitsForEveryGoroutineItStarted(t *testing.T) {
 	t.Parallel()
 
@@ -286,6 +291,7 @@ func (h *heldLogHandler) WithAttrs([]slog.Attr) slog.Handler { return h }
 
 func (h *heldLogHandler) WithGroup(string) slog.Handler { return h }
 
+//stress:repeat
 func TestWorkerPool_SendResultDropsWhenContextCancellationWins(t *testing.T) {
 	t.Parallel()
 
@@ -319,6 +325,8 @@ func TestWorkerPool_SendResultDropsWhenContextCancellationWins(t *testing.T) {
 // ---------------------------------------------------------------------------
 
 // Validates: R-5.1.1
+//
+//stress:repeat
 func TestWorkerPool_FolderCreate(t *testing.T) {
 	t.Parallel()
 
@@ -366,6 +374,8 @@ func TestWorkerPool_FolderCreate(t *testing.T) {
 }
 
 // Validates: R-5.1
+//
+//stress:repeat
 func TestWorkerPool_DependencyChain(t *testing.T) {
 	t.Parallel()
 
@@ -415,6 +425,8 @@ func TestWorkerPool_DependencyChain(t *testing.T) {
 }
 
 // Validates: R-2.8.3
+//
+//stress:repeat
 func TestWorkerPool_StopCancelsWork(t *testing.T) {
 	t.Parallel()
 
@@ -479,6 +491,8 @@ func TestWorkerPool_StopCancelsWork(t *testing.T) {
 }
 
 // Validates: R-5.1
+//
+//stress:repeat
 func TestWorkerPool_ResultChannel(t *testing.T) {
 	t.Parallel()
 
@@ -517,6 +531,8 @@ func TestWorkerPool_ResultChannel(t *testing.T) {
 // Validates: R-6.8.9
 // TestWorkerPool_FailedOutcome verifies that when an action execution fails,
 // the worker reports the failure via the result channel.
+//
+//stress:repeat
 func TestWorkerPool_FailedOutcome(t *testing.T) {
 	t.Parallel()
 
@@ -578,6 +594,8 @@ func TestWorkerPool_FailedOutcome(t *testing.T) {
 // TestWorkerPool_FolderCreateThenUpload_ParentResolvedFromBaseline verifies
 // that when action 0 creates a folder and action 1 uploads a file into that
 // folder, the upload resolves its parentID from the baseline.
+//
+//stress:repeat
 func TestWorkerPool_FolderCreateThenUpload_ParentResolvedFromBaseline(t *testing.T) {
 	t.Parallel()
 
@@ -648,6 +666,8 @@ func TestWorkerPool_FolderCreateThenUpload_ParentResolvedFromBaseline(t *testing
 // result. The pool completes normally.
 //
 // Validates: R-6.3.8
+//
+//stress:repeat
 func TestWorkerPool_PanicRecovery(t *testing.T) {
 	t.Parallel()
 
@@ -998,6 +1018,8 @@ func syncedBaselineFor(t *testing.T, absPath string) *syncdomain.BaselineEntry {
 // Regression: a shutdown landing between transfer completion and the outcome
 // commit used to drop the record because the commit ran on the pool context.
 // The remote create has already happened, so its baseline row must persist.
+//
+//stress:repeat
 func TestWorkerPool_CommitsCompletedOutcomeAfterPoolCancellation(t *testing.T) {
 	t.Parallel()
 
@@ -1040,6 +1062,8 @@ func TestWorkerPool_CommitsCompletedOutcomeAfterPoolCancellation(t *testing.T) {
 // stop alone, only when no one is left to read it.
 //
 // Validates: R-2.8.3
+//
+//stress:repeat
 func TestWorkerPool_AStoppedPoolDeliversEveryCompletionItHasRoomFor(t *testing.T) {
 	t.Parallel()
 
@@ -1064,6 +1088,8 @@ func TestWorkerPool_AStoppedPoolDeliversEveryCompletionItHasRoomFor(t *testing.T
 // redoes is not lost without a trace.
 //
 // Validates: R-2.8.3
+//
+//stress:repeat
 func TestWorkerPool_ACompletionDroppedAfterTheStopIsLogged(t *testing.T) {
 	t.Parallel()
 
@@ -1090,6 +1116,8 @@ func TestWorkerPool_ACompletionDroppedAfterTheStopIsLogged(t *testing.T) {
 // and the shutdown behind it, for as long as the file took to read. The
 // hasher here blocks until its context is canceled: Stop returns only if the
 // upload's context reaches the hash.
+//
+//stress:repeat
 func TestWorkerPool_StopReturnsWhileWorkerHashesBeforeUpload(t *testing.T) {
 	t.Parallel()
 

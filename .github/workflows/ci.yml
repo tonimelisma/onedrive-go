@@ -65,8 +65,8 @@ permissions:
 # The full tier runs nightly and on manual dispatch: `verify public` on both
 # platforms (race detector, the coverage gate at the number R-6.10.4 states,
 # every exhaustive test), `stress` (fifty race runs of every test of
-# ./internal/multisync and of the declared members of ./internal/sync/...,
-# then three race runs of the whole ./internal/sync/... tree), `model-seeds`
+# ./internal/multisync and of the marked tests of ./internal/sync/..., then
+# three race runs of the whole ./internal/sync/... tree), `model-seeds`
 # (the seeded model tests without the race detector, on a seed range that
 # advances every day), and the live `e2e-full` profile. A data race outside
 # the sync tree or a coverage drop can therefore reach main and be caught by

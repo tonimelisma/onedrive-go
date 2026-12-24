@@ -18,6 +18,8 @@ import (
 // and the close says nothing at Warn.
 //
 // Validates: R-6.6.21
+//
+//stress:repeat
 func TestSyncStore_CloseWithCanceledContextStillCheckpoints(t *testing.T) {
 	t.Parallel()
 

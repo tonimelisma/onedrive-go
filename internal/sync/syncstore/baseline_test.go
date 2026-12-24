@@ -1636,6 +1636,8 @@ func TestBaseline_ForEachPath(t *testing.T) {
 }
 
 // Validates: R-2.2, R-6.4
+//
+//stress:repeat
 func TestBaseline_ConcurrentAccess(t *testing.T) {
 	t.Parallel()
 
@@ -1919,6 +1921,8 @@ func TestSyncStore_CheckpointReportsFailure(t *testing.T) {
 }
 
 // Validates: R-6.3.4
+//
+//stress:repeat
 func TestBaselineCache_GetByPathCopyIsSafeAgainstConcurrentPut(t *testing.T) {
 	t.Parallel()
 

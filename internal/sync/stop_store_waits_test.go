@@ -20,6 +20,8 @@ import (
 // scans the tree again.
 //
 // Validates: R-6.3.9, R-2.8.3
+//
+//stress:repeat
 func TestWatchRuntime_AScanCommitTheStopsDeadlineCutsIsSaidNotAnError(t *testing.T) {
 	t.Parallel()
 
@@ -51,6 +53,8 @@ func TestWatchRuntime_AScanCommitTheStopsDeadlineCutsIsSaidNotAnError(t *testing
 // committed as before.
 //
 // Validates: R-6.3.9, R-2.8.3
+//
+//stress:repeat
 func TestWatchRuntime_AScanAfterTheStopIsStillCommitted(t *testing.T) {
 	t.Parallel()
 

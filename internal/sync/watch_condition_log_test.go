@@ -61,6 +61,8 @@ func TestConditionLabel_AMountPointIsCountedAsAFolder(t *testing.T) {
 }
 
 // Validates: R-6.6.30
+//
+//stress:once a deterministic watch log summary
 func TestWatchConditionSummaryFingerprint_IsTheSetOfConditionKinds(t *testing.T) {
 	t.Parallel()
 

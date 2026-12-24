@@ -783,13 +783,12 @@ func assertVerifyStopsAfterPreflightFailure(
 func TestRunVerifyStressRunsExpectedSteps(t *testing.T) {
 	t.Parallel()
 
-	repoRoot := t.TempDir()
 	runner := &fakeRunner{}
 
 	// The wants below are literals for a CI runner's cores, so a changed
 	// count or deadline shows up here whatever host runs the test.
 	err := RunVerify(context.Background(), runner, &VerifyOptions{
-		RepoRoot: repoRoot,
+		RepoRoot: stressRepoForTest(t),
 		Profile:  VerifyStress,
 		Cores:    unitTestReferenceCores,
 		Stdout:   &bytes.Buffer{},
@@ -805,8 +804,7 @@ func TestRunVerifyStressRunsExpectedSteps(t *testing.T) {
 	assert.Empty(t, runner.combinedCommands)
 
 	// The multisync step runs every test of its package; the sync step runs
-	// its declared members.
-	repeated := stressRepeatedSteps()
+	// the tests marked to repeat.
 	assert.Equal(t, "go", runner.runCommands[0].name)
 	assert.Equal(t, []string{
 		"test",
@@ -828,7 +826,7 @@ func TestRunVerifyStressRunsExpectedSteps(t *testing.T) {
 		"-count=50",
 		"-shuffle=on",
 		"-timeout=1h15m0s",
-		"-run", "^(" + strings.Join(repeated[1].members(), "|") + ")$",
+		"-run", "^(" + plantedStressMember + ")$",
 		"./internal/sync/...",
 	}, runner.runCommands[1].args)
 
@@ -871,7 +869,7 @@ func TestRunVerifyStressSyncRaceStepTakesTheRaceDeadlineOncePerRun(t *testing.T)
 			summaryPath := filepath.Join(t.TempDir(), "stress-summary.json")
 			stdout := &bytes.Buffer{}
 			require.NoError(t, RunVerify(context.Background(), runner, &VerifyOptions{
-				RepoRoot:        t.TempDir(),
+				RepoRoot:        stressRepoForTest(t),
 				Profile:         VerifyStress,
 				Cores:           tc.cores,
 				SummaryJSONPath: summaryPath,
@@ -1000,7 +998,7 @@ func TestRunVerifyStressFailsAStepWhosePackagesHaveNoTests(t *testing.T) {
 	}
 
 	err := RunVerify(context.Background(), runner, &VerifyOptions{
-		RepoRoot: t.TempDir(),
+		RepoRoot: stressRepoForTest(t),
 		Profile:  VerifyStress,
 		Stdout:   &bytes.Buffer{},
 		Stderr:   &bytes.Buffer{},
@@ -1013,13 +1011,13 @@ func TestRunVerifyStressFailsAStepWhosePackagesHaveNoTests(t *testing.T) {
 // Validates: R-6.10.1, R-6.10.8
 //
 // go test exits 0 when a -run pattern matches nothing, so the sync step would
-// stay green after every declared member was renamed away. Over the tree, a
+// stay green after every marked test was renamed away. Over the tree, a
 // package without a member is fine; no member run anywhere fails the step,
 // and the profile reports it once its other steps have run.
 func TestRunVerifyStressFailsWhenNoMemberOfTheSyncStepRan(t *testing.T) {
 	t.Parallel()
 
-	syncArgs := stressRepeatedSteps()[1].command(runtime.GOMAXPROCS(0)).args
+	syncArgs := stressRepeatedSteps()[1].command(runtime.GOMAXPROCS(0), []string{plantedStressMember}).args
 	runner := &fakeRunner{
 		runStdoutFunc: func(args []string) string {
 			if !slices.Equal(args, syncArgs) {
@@ -1035,7 +1033,7 @@ func TestRunVerifyStressFailsWhenNoMemberOfTheSyncStepRan(t *testing.T) {
 	}
 
 	err := RunVerify(context.Background(), runner, &VerifyOptions{
-		RepoRoot: t.TempDir(),
+		RepoRoot: stressRepoForTest(t),
 		Profile:  VerifyStress,
 		Stdout:   &bytes.Buffer{},
 		Stderr:   &bytes.Buffer{},
@@ -1181,11 +1179,12 @@ func TestRunVerifyStressStreamsTheRepeatStep(t *testing.T) {
 		printed:    make(chan struct{}),
 		seen:       make(chan struct{}),
 	}
+	repoRoot := stressRepoForTest(t)
 	var stdout outputCapture
 	verified := make(chan error, 1)
 	go func() {
 		verified <- RunVerify(t.Context(), runner, &VerifyOptions{
-			RepoRoot: t.TempDir(),
+			RepoRoot: repoRoot,
 			Profile:  VerifyStress,
 			Stdout:   &stdout,
 			Stderr:   io.Discard,

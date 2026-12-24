@@ -96,6 +96,8 @@ func requireScenarioRemoteID(t *testing.T, remote *moveScenarioRemote, remotePat
 // applies OneDrive's folder rename before the observers start, so no
 // filesystem event reports it; the edit inside the folder must still reach
 // OneDrive without waiting for an unrelated change or the hourly poll.
+//
+//stress:repeat
 func TestRunWatch_FinishesWorkTheBootstrapMovesLeaveForTheNextPass(t *testing.T) {
 	t.Parallel()
 
@@ -124,6 +126,8 @@ func TestRunWatch_FinishesWorkTheBootstrapMovesLeaveForTheNextPass(t *testing.T)
 // OneDrive edit that came with it is planned by the next pass. Nothing local
 // changes, so no filesystem event follows: watch mode must run that pass by
 // itself rather than leave the edit until an unrelated change.
+//
+//stress:repeat
 func TestRunWatch_FinishesTheRemoteEditBehindARekey(t *testing.T) {
 	t.Parallel()
 
@@ -291,6 +295,8 @@ func TestReport_WithPassAddsWorkAndKeepsTheLastHeldState(t *testing.T) {
 // Another pass runs only for planned follow-up work that a pass can finish:
 // not without progress, not after a failure (it waits in retry backoff), not
 // once the run is canceled, and not past the pass bound.
+//
+//stress:repeat
 func TestOneShotFollowUp_StopsWithoutProgressOnFailureAndAtTheBound(t *testing.T) {
 	t.Parallel()
 

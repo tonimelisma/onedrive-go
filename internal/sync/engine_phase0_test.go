@@ -52,6 +52,8 @@ func newBootstrapWatchPipelineForTest(
 }
 
 // Validates: R-2.1.2
+//
+//stress:repeat
 func TestPhase0_RunWatch_BootstrapCompletesBeforeLocalObserverStarts(t *testing.T) {
 	t.Parallel()
 
@@ -112,6 +114,8 @@ func TestPhase0_RunWatch_BootstrapCompletesBeforeLocalObserverStarts(t *testing.
 }
 
 // Validates: R-2.1.2
+//
+//stress:repeat
 func TestPhase0_RunWatch_BootstrapCompletesBeforeRemoteObserverStarts(t *testing.T) {
 	t.Parallel()
 
@@ -192,6 +196,8 @@ func TestPhase0_RunWatch_BootstrapCompletesBeforeRemoteObserverStarts(t *testing
 }
 
 // Validates: R-2.1.2, R-2.10.33
+//
+//stress:repeat
 func TestPhase0_RunWatch_BootstrapQuiescesWithFutureHeldRetryWork(t *testing.T) {
 	t.Parallel()
 
@@ -236,6 +242,8 @@ func TestPhase0_RunWatch_BootstrapQuiescesWithFutureHeldRetryWork(t *testing.T) 
 }
 
 // Validates: R-2.1.2, R-2.10.5
+//
+//stress:repeat
 func TestPhase0_RunWatch_DueTrialDrainsDuringBootstrapBeforeObserversStart(t *testing.T) {
 	t.Parallel()
 
@@ -322,6 +330,8 @@ func TestWaitForQuiescence_EmptyGraph(t *testing.T) {
 }
 
 // Validates: R-2.8.3
+//
+//stress:repeat
 func TestWaitForQuiescence_ContextCancel(t *testing.T) {
 	t.Parallel()
 

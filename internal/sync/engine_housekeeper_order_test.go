@@ -18,6 +18,8 @@ import (
 // walks a tree housekeeping has not cleaned.
 //
 // Validates: R-2.4.10
+//
+//stress:repeat
 func TestRunWatch_HousekeepingRunsBeforeTheFirstRefreshTimerIsArmed(t *testing.T) {
 	t.Parallel()
 

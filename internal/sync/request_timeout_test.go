@@ -89,6 +89,8 @@ func TestRunEnded_AsksTheRunNotTheError(t *testing.T) {
 // has ended is the watch's stop.
 //
 // Validates: R-6.8.29
+//
+//stress:repeat
 func TestRemoteObserverWatch_AFailedBatchEndsTheWatchUnlessItsRunEnded(t *testing.T) {
 	t.Parallel()
 
@@ -149,6 +151,8 @@ func TestRemoteObserverWatch_AFailedBatchEndsTheWatchUnlessItsRunEnded(t *testin
 // carries the cause in place of context.Canceled and still reads as canceled.
 //
 // Validates: R-6.8.29
+//
+//stress:repeat
 func TestCancelCauses_AnswerToCanceledAndNameTheirCancel(t *testing.T) {
 	t.Parallel()
 
@@ -176,6 +180,8 @@ func TestCancelCauses_AnswerToCanceledAndNameTheirCancel(t *testing.T) {
 // error, and while the run goes on neither is a stop.
 //
 // Validates: R-6.8.29, R-2.8.3
+//
+//stress:repeat
 func TestIsWatchShutdownError_OnlyTheEndedRunsOwnCancellation(t *testing.T) {
 	t.Parallel()
 

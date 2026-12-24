@@ -95,6 +95,8 @@ func (s *sleepRecorder) getCalls() []time.Duration {
 // ---------------------------------------------------------------------------
 
 // Validates: R-2.1.2
+//
+//stress:repeat
 func TestWatch_StartupSafetyScanCatchesChangeDuringWatchSetup(t *testing.T) {
 	dir := t.TempDir()
 	mockWatcher := newMockFsWatcher()
@@ -115,6 +117,8 @@ func TestWatch_StartupSafetyScanCatchesChangeDuringWatchSetup(t *testing.T) {
 }
 
 // Validates: R-2.1.2
+//
+//stress:repeat
 func TestWatch_DetectsFileModify(t *testing.T) {
 	t.Parallel()
 
@@ -142,6 +146,8 @@ func TestWatch_DetectsFileModify(t *testing.T) {
 }
 
 // Validates: R-2.4
+//
+//stress:repeat
 func TestWatch_IgnoresExcludedFiles(t *testing.T) {
 	t.Parallel()
 
@@ -176,6 +182,8 @@ func TestWatch_IgnoresExcludedFiles(t *testing.T) {
 // fires, the error backoff resets to the initial value. Without this reset,
 // a previous error escalation would persist, causing unnecessarily long
 // waits after unrelated safety scans.
+//
+//stress:repeat
 func TestWatchLoop_BackoffResetsOnSafetyScan(t *testing.T) {
 	t.Parallel()
 
@@ -236,6 +244,8 @@ func TestWatchLoop_BackoffResetsOnSafetyScan(t *testing.T) {
 // Validates: R-6.8.2
 // TestWatchLoop_BackoffEscalatesWithoutReset verifies that without a safety
 // scan, consecutive errors escalate the backoff exponentially.
+//
+//stress:repeat
 func TestWatchLoop_BackoffEscalatesWithoutReset(t *testing.T) {
 	t.Parallel()
 
@@ -287,6 +297,8 @@ func TestWatchLoop_BackoffEscalatesWithoutReset(t *testing.T) {
 // fsnotify event (which some watcher backends deliver) is handled as a
 // Create, not filtered out as a pure Chmod. The filter at
 // HandleFsEvent ignores pure Chmod only; combined events must pass through.
+//
+//stress:repeat
 func TestWatchLoop_ChmodCreateCombinedEvent(t *testing.T) {
 	t.Parallel()
 
@@ -319,6 +331,8 @@ func TestWatchLoop_ChmodCreateCombinedEvent(t *testing.T) {
 // On macOS kqueue, rapid Create+Remove can coalesce into just a Remove event.
 // The handler should send the removal of the path and not panic or error,
 // even though the path has no baseline entry.
+//
+//stress:repeat
 func TestWatchLoop_TransientFileCreateDelete(t *testing.T) {
 	t.Parallel()
 
@@ -350,6 +364,8 @@ func TestWatchLoop_TransientFileCreateDelete(t *testing.T) {
 // path). If events arrive out of order (Create before Rename), both should
 // still produce independent patches — a row for the new path and the removal
 // of the old one, which the planner handles on independent paths.
+//
+//stress:repeat
 func TestWatchLoop_MoveOutOfOrderRenameCreate(t *testing.T) {
 	t.Parallel()
 

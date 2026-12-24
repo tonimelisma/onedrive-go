@@ -17,6 +17,8 @@ import (
 // draining. A steady-state loop that reported completion any other way used
 // to return nil, so watch mode stopped observing while its caller still
 // believed the mount was live -- silent staleness dressed as clean shutdown.
+//
+//stress:repeat
 func TestRunWatchLoop_SteadyStateCompletionWithoutDrainingIsAnError(t *testing.T) {
 	t.Parallel()
 
@@ -34,6 +36,8 @@ func TestRunWatchLoop_SteadyStateCompletionWithoutDrainingIsAnError(t *testing.T
 }
 
 // Validates: R-2.11, R-6.7.1
+//
+//stress:repeat
 func TestRunWatchUntilQuiescent_BootstrapCompletionStaysClean(t *testing.T) {
 	t.Parallel()
 
@@ -49,6 +53,8 @@ func TestRunWatchUntilQuiescent_BootstrapCompletionStaysClean(t *testing.T) {
 // Cancellation can land between bootstrap draining and observer startup.
 // startObservers then refuses to start observers during a drain, and that
 // refusal has to read as a clean stop rather than a watch-mode failure.
+//
+//stress:repeat
 func TestStartObservers_RefusalDuringDrainClassifiesAsShutdown(t *testing.T) {
 	t.Parallel()
 
