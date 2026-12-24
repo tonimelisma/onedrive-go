@@ -920,3 +920,37 @@ func TestStoreByItem_AHeldDeleteNamesItsItem(t *testing.T) {
 	held[0].Item = 0
 	require.Error(t, d.ReplaceHeldDeletes(ctx, held), "a delete of no item cannot be confirmed")
 }
+
+// Validates: R-6.5.1
+//
+// The statements steps use are prepared at their first use. One that fails
+// after that leaves nothing of the step and is no obstacle to the next try.
+func TestStoreByItem_APreparedStatementThatFailsLeavesNothing(t *testing.T) {
+	t.Parallel()
+
+	registerFaultDriver(t)
+	path := filepath.Join(t.TempDir(), "items.db")
+	store, err := OpenSyncStoreForTest(t.Context(), path, slog.New(slog.DiscardHandler), true, nil, Hooks{
+		Items: true, SkipFsync: true, Driver: syncfixture.FaultDriverName,
+	})
+	require.NoError(t, err)
+	t.Cleanup(func() { assert.NoError(t, store.Close(context.WithoutCancel(t.Context()))) })
+	d, fault := &itemDrive{SyncStore: store, t: t}, syncfixture.FaultForPath(path)
+	item := syncdecide.Item{Key: 1, Type: syncdomain.ItemTypeFile}
+	item.Sides[syncdecide.Here] = syncdecide.Held{Presence: syncdecide.Has, Place: syncdecide.Place{Name: "a"}, Version: 1}
+	require.NoError(t, store.SaveDecision(t.Context(), &syncdecide.Decision{Items: []*syncdecide.Item{&item}}))
+	note := func(at int64) error {
+		step := &syncdecide.Step{Kind: syncdecide.Make, Item: 1, Type: item.Type, Side: syncdecide.OneDrive, To: syncdecide.Place{Name: "a"}, Version: 1}
+
+		return store.NoteStep(t.Context(), step, &syncdecide.Facts{}, at)
+	}
+	require.NoError(t, note(1))
+	require.NotEmpty(t, store.stepWrites.prepared)
+	was := d.allItems()
+
+	fault.Arm("UPDATE items", syncfixture.ErrInjectedFault)
+	require.ErrorIs(t, note(2), syncfixture.ErrInjectedFault)
+	assert.Equal(t, was, d.allItems())
+	require.NoError(t, note(3))
+	assert.NotEqual(t, was, d.allItems())
+}
