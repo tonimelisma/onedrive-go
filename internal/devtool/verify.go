@@ -965,6 +965,7 @@ func verifyStepNames() []verifyStepName {
 		formatStepName,
 		lintStepName,
 		workflowLintStepName,
+		deadCodeStepName,
 		outputBoundariesStepName,
 		testConventionsStepName,
 		specGovernsStepName,
@@ -1011,7 +1012,7 @@ func (name verifyStepName) runsGoTest() bool {
 		fullE2ESerialWatchSharedBucketName, integrationStepName, stressMultisyncRaceStepName,
 		stressSyncConcurrencyRaceStepName, stressSyncRaceStepName, raceStepName, seedsStepName, failedTestRerunStepName:
 		return true
-	case formatStepName, lintStepName, workflowLintStepName, outputBoundariesStepName, testConventionsStepName,
+	case formatStepName, lintStepName, workflowLintStepName, deadCodeStepName, outputBoundariesStepName, testConventionsStepName,
 		specGovernsStepName, undefinedLabelsStepName,
 		mutexOwnershipDocsStepName, requirementTraceabilityStepName, markdownLinksStepName, buildStepName,
 		taggedVetStepName, coverageStepName, fullE2ECompileStepName, fullE2EDiscoveryStepName:
@@ -1032,25 +1033,35 @@ type verifyStep struct {
 const (
 	lintStepName         verifyStepName = "lint"
 	workflowLintStepName verifyStepName = "workflow-lint"
+	deadCodeStepName     verifyStepName = "dead-code"
 )
 
 // lintSteps are the lint profile's steps, which every profile that lints runs:
-// golangci-lint over the Go code in each of passes, then actionlint over the
-// workflow files.
+// golangci-lint over the Go code in each of passes, then what
+// everyLintSteps adds.
 func lintSteps(passes []lintPass) []verifyStep {
-	return []verifyStep{
-		{name: lintStepName, run: lintStepRun(passes, lintWholeModule)},
-		{name: workflowLintStepName, run: runWorkflowLint},
-	}
+	return everyLintSteps(passes, lintWholeModule)
 }
 
 // changedLintSteps are lintSteps with golangci-lint over the changed packages
 // only (lintChangedPackages), the pr profile's.
 func changedLintSteps(passes []lintPass) []verifyStep {
-	return []verifyStep{
-		{name: lintStepName, run: lintStepRun(passes, lintChangedPackages)},
+	return everyLintSteps(passes, lintChangedPackages)
+}
+
+// everyLintSteps runs golangci-lint over scope, actionlint over the workflow
+// files and the dead code check. That check asks for every system itself, so
+// of CI's lint jobs, one per pass, only the first pass's runs it.
+func everyLintSteps(passes []lintPass, scope lintScope) []verifyStep {
+	steps := []verifyStep{
+		{name: lintStepName, run: lintStepRun(passes, scope)},
 		{name: workflowLintStepName, run: runWorkflowLint},
 	}
+	if len(passes) > 0 && passes[0].name == lintPasses()[0].name {
+		steps = append(steps, verifyStep{name: deadCodeStepName, run: runDeadCode})
+	}
+
+	return steps
 }
 
 // The repository rules' steps.

@@ -177,7 +177,7 @@ func TestVerifyStepNamesSayWhetherTheyRunGoTest(t *testing.T) {
 		seedsStepName, failedTestRerunStepName,
 	}
 	otherSteps := []verifyStepName{
-		formatStepName, lintStepName, workflowLintStepName, outputBoundariesStepName, testConventionsStepName,
+		formatStepName, lintStepName, workflowLintStepName, deadCodeStepName, outputBoundariesStepName, testConventionsStepName,
 		specGovernsStepName, undefinedLabelsStepName,
 		mutexOwnershipDocsStepName, requirementTraceabilityStepName, markdownLinksStepName, buildStepName,
 		taggedVetStepName, coverageStepName, fullE2ECompileStepName, fullE2EDiscoveryStepName,
