@@ -104,8 +104,7 @@ func CleanShortcutRootRelativePath(relativeLocalPath string) (string, bool) {
 func shortcutRootStateAwaitsFinalDrainAck(state ShortcutRootState) bool {
 	switch state {
 	case ShortcutRootStateRemovedFinalDrain,
-		ShortcutRootStateRemovedCleanupBlocked,
-		ShortcutRootStateSamePathReplacementWaiting:
+		ShortcutRootStateRemovedCleanupBlocked:
 		return true
 	case "",
 		ShortcutRootStateActive,
@@ -113,6 +112,7 @@ func shortcutRootStateAwaitsFinalDrainAck(state ShortcutRootState) bool {
 		ShortcutRootStateLocalRootUnavailable,
 		ShortcutRootStateBlockedPath,
 		ShortcutRootStateOwnFolderLeaving,
+		ShortcutRootStateOtherFolderLeaving,
 		ShortcutRootStateRenameAmbiguous,
 		ShortcutRootStateAliasMutationBlocked,
 		ShortcutRootStateRemovedReleasePending,
@@ -135,11 +135,11 @@ func ShortcutRootStateAwaitsReleaseCleanup(state ShortcutRootState) bool {
 		ShortcutRootStateLocalRootUnavailable,
 		ShortcutRootStateBlockedPath,
 		ShortcutRootStateOwnFolderLeaving,
+		ShortcutRootStateOtherFolderLeaving,
 		ShortcutRootStateRenameAmbiguous,
 		ShortcutRootStateAliasMutationBlocked,
 		ShortcutRootStateRemovedFinalDrain,
 		ShortcutRootStateRemovedChildCleanupPending,
-		ShortcutRootStateSamePathReplacementWaiting,
 		ShortcutRootStateDuplicateTarget:
 		return false
 	default:

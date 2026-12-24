@@ -1284,7 +1284,7 @@ engine-owned sub-sessions. For parent namespace mounts, the same observer emits
 those placeholders as shortcut snapshot facts before remote cursor commit. The
 parent engine also persists parent-owned `shortcut_roots` state in its sync
 store: binding item ID, alias path, target identity, protected parent-local
-paths, lifecycle state, and same-path replacement waiting state. The
+paths and lifecycle state. The
 multi-mount control plane consumes the parent-declared child work commands only to
 start, final-drain, stop, or purge child runners. The child command shape owns
 validation, equality, and lowering into `EngineMountConfig`, so multisync can
@@ -1369,10 +1369,8 @@ error, not a no-op, so multisync cannot synthesize an acknowledgement path
 outside a live parent runner. The parent engine first persists
 `removed_release_pending`, then removes the alias root, which the child has
 emptied, only as an empty directory (`RemoveEmptyDirNoFollow`; it never walks
-a tree it does not sync), or promotes a waiting same-path replacement to
-`active`. A root that is not empty at that moment (something arrived after
-the child's release) goes back to `removed_final_drain`, or to
-`same_path_replacement_waiting` when a replacement waits, so the child runs
+a tree it does not sync). A root that is not empty at that moment (something arrived after
+the child's release) goes back to `removed_final_drain`, so the child runs
 again (`TestEngine_AcknowledgeChildFinalDrainSendsANonEmptyRootBackToTheFinalDrain`,
 `TestPlanShortcutRootReleaseCleanupSendsANonEmptyRootBackToTheFinalDrain`);
 `removed_cleanup_blocked` is left for a root no drain can fix: the path is not
@@ -1507,8 +1505,7 @@ code removes a tree but the junk removal of the ordinary folder delete
 
 If the parent later observes that a retiring or cleanup-blocked shortcut alias
 directory is gone, it treats that as user-directed manual discard of the local
-projection. The parent removes the shortcut root, or promotes a same-path
-waiting replacement, without calling the shortcut delete/rename Graph mutation
+projection. The parent removes the shortcut root without calling the shortcut delete/rename Graph mutation
 path and without interpreting the missing directory as child content deletion.
 Multisync receives the release through a parent cleanup request publication and
 purges child-owned state.

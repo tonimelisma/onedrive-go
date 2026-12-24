@@ -73,7 +73,6 @@ func applyShortcutRootRemoteUnavailable(
 		fact := unavailable[i]
 		next := shortcutRootRecordFromUnavailable(namespaceID, fact)
 		if existing, ok := byBinding[fact.BindingItemID]; ok {
-			next.Waiting = cloneShortcutRootReplacement(existing.Waiting)
 			keepShortcutRootLocalFolder(&existing, &next)
 			transitioned := plannedShortcutRootTransition(&existing,
 				shortcutRootEventRemoteUnavailable,
@@ -96,16 +95,8 @@ func applyShortcutRootRemoteUpserts(
 	changed := false
 	for i := range upserts {
 		next := shortcutRootRecordFromUpsert(namespaceID, upserts[i])
-		if applyShortcutRootSamePathReplacement(byBinding, &next) {
-			changed = true
-			continue
-		}
-		if _, found := activeProtectedShortcutRootForPath(byBinding, next.RelativeLocalPath, next.BindingItemID); found {
-			next = plannedShortcutRootTransition(&next,
-				shortcutRootEventProtectedPathConflict,
-				ShortcutRootStateBlockedPath,
-				"the path is already used by another shared folder",
-			)
+		if shortcutRootPathKeptByAnother(byBinding, next.RelativeLocalPath, next.BindingItemID) {
+			next = planShortcutRootPathHeldByAnother(&next)
 			if existing, ok := byBinding[next.BindingItemID]; ok {
 				keepShortcutRootLocalFolder(&existing, &next)
 			}
@@ -118,33 +109,6 @@ func applyShortcutRootRemoteUpserts(
 		changed = upsertShortcutRootRecord(byBinding, &next) || changed
 	}
 	return changed
-}
-
-func applyShortcutRootSamePathReplacement(
-	byBinding map[string]ShortcutRootRecord,
-	next *ShortcutRootRecord,
-) bool {
-	owner, found := samePathRetiringShortcutRoot(byBinding, next.RelativeLocalPath, next.BindingItemID)
-	if !found {
-		return false
-	}
-	waiting := ShortcutRootReplacement{
-		BindingItemID:     next.BindingItemID,
-		RelativeLocalPath: next.RelativeLocalPath,
-		LocalAlias:        next.LocalAlias,
-		RemoteDriveID:     next.RemoteDriveID,
-		RemoteItemID:      next.RemoteItemID,
-		RemoteIsFolder:    next.RemoteIsFolder,
-	}
-	owner.Waiting = &waiting
-	owner = plannedShortcutRootTransition(&owner,
-		shortcutRootEventSamePathReplacement,
-		ShortcutRootStateSamePathReplacementWaiting,
-		owner.BlockedDetail,
-	)
-	owner.ProtectedPaths = protectedPathsForShortcutRoot(owner.RelativeLocalPath, owner.ProtectedPaths)
-	byBinding[owner.BindingItemID] = owner
-	return true
 }
 
 func planShortcutRootRemoteUpsertForExisting(
@@ -226,8 +190,7 @@ func ShortcutRootCompleteOmissionKeepsState(state ShortcutRootState) bool {
 	case ShortcutRootStateRemovedFinalDrain,
 		ShortcutRootStateRemovedReleasePending,
 		ShortcutRootStateRemovedCleanupBlocked,
-		ShortcutRootStateRemovedChildCleanupPending,
-		ShortcutRootStateSamePathReplacementWaiting:
+		ShortcutRootStateRemovedChildCleanupPending:
 		return true
 	case "",
 		ShortcutRootStateActive,
@@ -235,6 +198,7 @@ func ShortcutRootCompleteOmissionKeepsState(state ShortcutRootState) bool {
 		ShortcutRootStateLocalRootUnavailable,
 		ShortcutRootStateBlockedPath,
 		ShortcutRootStateOwnFolderLeaving,
+		ShortcutRootStateOtherFolderLeaving,
 		ShortcutRootStateRenameAmbiguous,
 		ShortcutRootStateAliasMutationBlocked,
 		ShortcutRootStateDuplicateTarget:
@@ -341,13 +305,13 @@ func shortcutRootParticipatesInDuplicateTargetCheck(record *ShortcutRootRecord) 
 		ShortcutRootStateLocalRootUnavailable,
 		ShortcutRootStateBlockedPath,
 		ShortcutRootStateOwnFolderLeaving,
+		ShortcutRootStateOtherFolderLeaving,
 		ShortcutRootStateRenameAmbiguous,
 		ShortcutRootStateAliasMutationBlocked,
 		ShortcutRootStateRemovedFinalDrain,
 		ShortcutRootStateRemovedReleasePending,
 		ShortcutRootStateRemovedCleanupBlocked,
-		ShortcutRootStateRemovedChildCleanupPending,
-		ShortcutRootStateSamePathReplacementWaiting:
+		ShortcutRootStateRemovedChildCleanupPending:
 		return false
 	default:
 		return false
@@ -395,72 +359,26 @@ func shortcutRootRecordFromUnavailable(namespaceID string, fact ShortcutBindingU
 	return NormalizeShortcutRootRecord(&record)
 }
 
-func samePathRetiringShortcutRoot(
-	records map[string]ShortcutRootRecord,
-	relativeLocalPath string,
-	nextBindingID string,
-) (ShortcutRootRecord, bool) {
-	if relativeLocalPath == "" {
-		return ShortcutRootRecord{}, false
+// shortcutRootPathKeptByAnother reports whether a shared folder other than
+// binding keeps relativeLocalPath: its local folder may be there, a removed
+// one's included until its last changes have synced.
+func shortcutRootPathKeptByAnother(
+	records map[string]ShortcutRootRecord, relativeLocalPath string, binding string,
+) bool {
+	wanted := NormalizedProtectedRootPath(relativeLocalPath)
+	if wanted == "" {
+		return false
 	}
-	for bindingID := range records {
-		record := records[bindingID]
-		if bindingID == nextBindingID || record.RelativeLocalPath != relativeLocalPath {
-			continue
-		}
-		if record.State == ShortcutRootStateRemovedFinalDrain ||
-			record.State == ShortcutRootStateRemovedReleasePending ||
-			record.State == ShortcutRootStateRemovedCleanupBlocked ||
-			record.State == ShortcutRootStateSamePathReplacementWaiting {
-			return record, true
-		}
-	}
-	return ShortcutRootRecord{}, false
-}
-
-func activeProtectedShortcutRootForPath(
-	records map[string]ShortcutRootRecord,
-	relativeLocalPath string,
-	nextBindingID string,
-) (ShortcutRootRecord, bool) {
-	if relativeLocalPath == "" {
-		return ShortcutRootRecord{}, false
-	}
-	normalizedPath := NormalizedProtectedRootPath(relativeLocalPath)
-	for bindingID := range records {
-		record := records[bindingID]
+	for other := range records {
+		record := records[other]
 		record = NormalizeShortcutRootRecord(&record)
-		if bindingID == nextBindingID || !shortcutRootStateKeepsProtectedPaths(record.State) {
-			continue
-		}
-		if record.State == ShortcutRootStateRemovedFinalDrain ||
-			record.State == ShortcutRootStateRemovedReleasePending ||
-			record.State == ShortcutRootStateRemovedCleanupBlocked ||
-			record.State == ShortcutRootStateSamePathReplacementWaiting {
-			continue
-		}
-		for _, protectedPath := range record.ProtectedPaths {
-			if NormalizedProtectedRootPath(protectedPath) == normalizedPath {
-				return record, true
-			}
+		if other != binding && shortcutRootStateKeepsProtectedPaths(record.State) &&
+			slices.Contains(record.ProtectedPaths, wanted) {
+			return true
 		}
 	}
-	return ShortcutRootRecord{}, false
-}
 
-func shortcutRootRecordFromReplacement(namespaceID string, replacement ShortcutRootReplacement) ShortcutRootRecord {
-	record := ShortcutRootRecord{
-		NamespaceID:       namespaceID,
-		BindingItemID:     replacement.BindingItemID,
-		RelativeLocalPath: replacement.RelativeLocalPath,
-		LocalAlias:        replacement.LocalAlias,
-		RemoteDriveID:     replacement.RemoteDriveID,
-		RemoteItemID:      replacement.RemoteItemID,
-		RemoteIsFolder:    replacement.RemoteIsFolder,
-		State:             ShortcutRootStateActive,
-		ProtectedPaths:    []string{replacement.RelativeLocalPath},
-	}
-	return NormalizeShortcutRootRecord(&record)
+	return false
 }
 
 // compareShortcutRoots orders records by path, then by binding.

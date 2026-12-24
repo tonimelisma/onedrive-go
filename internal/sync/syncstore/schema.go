@@ -15,7 +15,7 @@ const (
 	// generation (R-2.5.9). Raise it with every change to the schema or to what
 	// a column means, and record the new schema's fingerprint in
 	// schema_test.go, whose test fails otherwise.
-	currentSyncStoreGeneration = 32
+	currentSyncStoreGeneration = 33
 	sqlReadStoreGeneration     = `SELECT schema_generation FROM store_metadata LIMIT 1`
 	sqlEnsureStoreMetadataRow  = `INSERT INTO store_metadata (schema_generation)
 		SELECT ?
@@ -193,13 +193,7 @@ CREATE TABLE IF NOT EXISTS shortcut_roots (
     local_root_device                INTEGER NOT NULL DEFAULT 0,
     local_root_inode                 INTEGER NOT NULL DEFAULT 0,
     local_root_birth_time            INTEGER NOT NULL DEFAULT 0,
-    local_root_has_identity          INTEGER NOT NULL DEFAULT 0 CHECK(local_root_has_identity IN (0, 1)),
-    waiting_binding_item_id          TEXT    NOT NULL DEFAULT '',
-    waiting_relative_local_path      TEXT    NOT NULL DEFAULT '',
-    waiting_local_alias              TEXT    NOT NULL DEFAULT '',
-    waiting_remote_drive_id          TEXT    NOT NULL DEFAULT '',
-    waiting_remote_item_id           TEXT    NOT NULL DEFAULT '',
-    waiting_remote_is_folder         INTEGER NOT NULL DEFAULT 0 CHECK(waiting_remote_is_folder IN (0, 1))
+    local_root_has_identity          INTEGER NOT NULL DEFAULT 0 CHECK(local_root_has_identity IN (0, 1))
 );`
 )
 
@@ -267,9 +261,7 @@ func canonicalSyncStoreColumns() map[string][]string {
 			"binding_item_id", "namespace_id", "relative_local_path", "local_alias",
 			"remote_drive_id", "remote_item_id", "remote_is_folder", "state",
 			"protected_paths_json", "blocked_detail", "local_root_device", "local_root_inode",
-			"local_root_birth_time", "local_root_has_identity", "waiting_binding_item_id", "waiting_relative_local_path",
-			"waiting_local_alias", "waiting_remote_drive_id", "waiting_remote_item_id",
-			"waiting_remote_is_folder",
+			"local_root_birth_time", "local_root_has_identity",
 		},
 	}
 }

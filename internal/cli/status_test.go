@@ -156,9 +156,6 @@ func testShortcutStatusChildFromRecord(
 		Reason:           metadata.Issue,
 		Detail:           record.BlockedDetail,
 	}
-	if record.Waiting != nil {
-		statusView.WaitingReplacementPath = record.Waiting.RelativeLocalPath
-	}
 	if metadata.ProtectsPath {
 		statusView.ProtectedCurrentLocalRoot = filepath.Join(parentSyncRoot, filepath.FromSlash(record.RelativeLocalPath))
 		for _, protectedPath := range record.ProtectedPaths {
@@ -247,15 +244,14 @@ func TestBuildChildStatusDrive_WithoutSyncStateIsNotSyncedYet(t *testing.T) {
 }
 
 type shortcutStatusLifecycleCase struct {
-	name               string
-	state              syncshortcut.ShortcutRootState
-	displayState       string
-	reason             string
-	detail             string
-	action             string
-	autoRetry          *bool
-	protectsPath       bool
-	waitingReplacement string
+	name         string
+	state        syncshortcut.ShortcutRootState
+	displayState string
+	reason       string
+	detail       string
+	action       string
+	autoRetry    *bool
+	protectsPath bool
 }
 
 func shortcutStatusLifecycleCases() []shortcutStatusLifecycleCase {
@@ -359,14 +355,13 @@ func shortcutStatusRemovalLifecycleCases() []shortcutStatusLifecycleCase {
 			autoRetry:    boolPtr(true),
 		},
 		{
-			name:               "same_path_replacement_waiting",
-			state:              syncshortcut.ShortcutRootStateSamePathReplacementWaiting,
-			displayState:       string(syncshortcut.ShortcutRootStateSamePathReplacementWaiting),
-			reason:             string(syncshortcut.ShortcutRootStateSamePathReplacementWaiting),
-			detail:             "A new shared folder with the same name is waiting for the old one to finish syncing.",
-			autoRetry:          boolPtr(true),
-			protectsPath:       true,
-			waitingReplacement: "Shortcuts/Docs",
+			name:         "other_folder_leaving",
+			state:        syncshortcut.ShortcutRootStateOtherFolderLeaving,
+			displayState: string(syncshortcut.ShortcutRootStateOtherFolderLeaving),
+			reason:       string(syncshortcut.ShortcutRootStateOtherFolderLeaving),
+			detail:       "Another shared folder's local folder is still at this path; this one syncs once that is gone.",
+			autoRetry:    boolPtr(true),
+			protectsPath: true,
 		},
 		{
 			name:         "duplicate_target",
@@ -404,16 +399,6 @@ func buildStatusLifecycleMount(
 	t.Helper()
 
 	record := testShortcutStatusRecord(parentCID, tc.state)
-	if tc.waitingReplacement != "" {
-		record.Waiting = &syncshortcut.ShortcutRootReplacement{
-			BindingItemID:     "binding-new",
-			RelativeLocalPath: tc.waitingReplacement,
-			LocalAlias:        "Docs",
-			RemoteDriveID:     driveid.New("remote-drive-new"),
-			RemoteItemID:      "remote-root-new",
-			RemoteIsFolder:    true,
-		}
-	}
 	child := testShortcutStatusChildFromRecord(parentCID, &record)
 	return buildChildStatusDrive(t.Context(), &config.Drive{SyncDir: "/tmp/sync-root"}, &child, &mockSyncStateQuerier{})
 }
@@ -425,7 +410,6 @@ func assertStatusLifecycleMount(t *testing.T, mount *statusDrive, tc *shortcutSt
 	assert.Equal(t, tc.reason, mount.StateReason)
 	assert.Equal(t, tc.detail, mount.StateDetail)
 	assert.Equal(t, tc.action, mount.RecoveryAction)
-	assert.Equal(t, tc.waitingReplacement, mount.WaitingReplacement)
 	if tc.autoRetry == nil {
 		assert.Nil(t, mount.AutoRetry)
 		assert.Empty(t, mount.ProtectedCurrentPath)
@@ -461,9 +445,6 @@ func assertStatusLifecycleText(t *testing.T, mount *statusDrive, tc *shortcutSta
 	}
 	if tc.action != "" {
 		assert.Contains(t, rendered, "Action: "+tc.action)
-	}
-	if tc.waitingReplacement != "" {
-		assert.Contains(t, rendered, "Waiting replacement: "+tc.waitingReplacement)
 	}
 }
 

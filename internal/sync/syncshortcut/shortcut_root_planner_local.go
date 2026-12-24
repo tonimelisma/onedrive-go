@@ -152,14 +152,28 @@ func PlanShortcutRootLocalObservation(
 // over would sync one shared folder's files into the other.
 func PlanShortcutRootPathHeldByAnother(record *ShortcutRootRecord) ShortcutRootLocalPlan {
 	normalized := NormalizeShortcutRootRecord(record)
-	next := planShortcutRootBlocked(&normalized,
-		"another shared folder's local folder is still at this path")
 
-	return ShortcutRootLocalPlan{
-		Action:  ShortcutRootLocalKeepRecord,
-		Next:    next,
-		Changed: !shortcutRootRecordsEqual(&normalized, &next),
+	return keepShortcutRoot(&normalized, planShortcutRootPathHeldByAnother(&normalized))
+}
+
+func planShortcutRootPathHeldByAnother(record *ShortcutRootRecord) ShortcutRootRecord {
+	return plannedShortcutRootTransition(record,
+		shortcutRootEventPathHeldByAnother, ShortcutRootStateOtherFolderLeaving, "")
+}
+
+// RemovedShortcutRootsFirst is records with the removed shared folders before
+// the others, both in their order.
+func RemovedShortcutRootsFirst(records []ShortcutRootRecord) []ShortcutRootRecord {
+	ordered := make([]ShortcutRootRecord, 0, len(records))
+	for _, removed := range []bool{true, false} {
+		for i := range records {
+			if ShortcutRootCompleteOmissionKeepsState(records[i].State) == removed {
+				ordered = append(ordered, records[i])
+			}
+		}
 	}
+
+	return ordered
 }
 
 // ShortcutRootWaitsInACycle reports whether the shared folder binding waits, by
@@ -198,14 +212,14 @@ func PlanShortcutRootSetAside(record *ShortcutRootRecord, setAside string) Short
 	return next
 }
 
-// PlanRetiringShortcutRoot is the next records of a removed shared folder
+// PlanRetiringShortcutRoot is the next record of a removed shared folder
 // that waits for its final drain. While its local folder is there it waits.
 // Once the user has deleted that folder there is nothing left to drain, and
 // only its sync data is cleaned up.
 func PlanRetiringShortcutRoot(
 	record *ShortcutRootRecord,
 	observation *ShortcutRootLocalObservation,
-) ([]ShortcutRootRecord, bool) {
+) (ShortcutRootRecord, bool) {
 	normalized := NormalizeShortcutRootRecord(record)
 	next := normalized
 	switch plan, unusable := planUnusableShortcutRootPath(&normalized, observation); {
@@ -217,7 +231,7 @@ func PlanRetiringShortcutRoot(
 		next = planShortcutRootCleanupBlocked(&normalized, errors.New("the shared folder's local path is not a directory"))
 	}
 
-	return []ShortcutRootRecord{next}, !shortcutRootRecordsEqual(&normalized, &next)
+	return next, !shortcutRootRecordsEqual(&normalized, &next)
 }
 
 func PlanMissingMaterializedShortcutRootObservation(
@@ -319,6 +333,7 @@ func planShortcutRootLocalReady(record *ShortcutRootRecord, identity synctree.Fi
 	next.LocalRootIdentity = &identity
 	if next.State == ShortcutRootStateBlockedPath ||
 		next.State == ShortcutRootStateOwnFolderLeaving ||
+		next.State == ShortcutRootStateOtherFolderLeaving ||
 		next.State == ShortcutRootStateRenameAmbiguous ||
 		next.State == ShortcutRootStateAliasMutationBlocked {
 		next = plannedShortcutRootTransition(&next,
@@ -396,7 +411,7 @@ func PlanMissingAliasDeleteResult(record *ShortcutRootRecord, mutationErr error)
 		return keepShortcutRoot(record, planShortcutRootAliasMutationFailure(record, mutationErr))
 	}
 
-	return keepShortcutRoot(record, planShortcutRootGone(record, shortcutRootEventLocalCopyDeleted)[0])
+	return keepShortcutRoot(record, planShortcutRootGone(record, shortcutRootEventLocalCopyDeleted))
 }
 
 func PlanMissingAliasRenameResult(

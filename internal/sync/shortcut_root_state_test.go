@@ -807,7 +807,7 @@ func TestEngine_ReconcileShortcutRootLocalStateRepeatedCleanupBlockedIsQuiet(t *
 }
 
 // Validates: R-2.4.8
-func TestEngine_ReconcileShortcutRootLocalStatePromotesWaitingReplacementAfterReleasePending(t *testing.T) {
+func TestEngine_ReconcileShortcutRootLocalStateStartsTheWaitingFolderAfterReleasePending(t *testing.T) {
 	t.Parallel()
 
 	eng, syncRoot := newTestEngineInDirWith(t, t.Context(), &syncfixture.EngineMockClient{}, t.TempDir(), withTestShortcutNamespace)
@@ -823,21 +823,23 @@ func TestEngine_ReconcileShortcutRootLocalStatePromotesWaitingReplacementAfterRe
 		RemoteIsFolder:    true,
 		State:             syncshortcut.ShortcutRootStateRemovedReleasePending,
 		ProtectedPaths:    []string{"Shared/Docs"},
-		Waiting: &syncshortcut.ShortcutRootReplacement{
-			BindingItemID:     "new-binding",
-			RelativeLocalPath: "Shared/Docs",
-			LocalAlias:        "Docs",
-			RemoteDriveID:     driveid.New("new-drive"),
-			RemoteItemID:      "new-target",
-			RemoteIsFolder:    true,
-		},
+	}, {
+		NamespaceID:       syncfixture.ShortcutNamespaceTestID,
+		BindingItemID:     "new-binding",
+		RelativeLocalPath: "Shared/Docs",
+		LocalAlias:        "Docs",
+		RemoteDriveID:     driveid.New("new-drive"),
+		RemoteItemID:      "new-target",
+		RemoteIsFolder:    true,
+		State:             syncshortcut.ShortcutRootStateOtherFolderLeaving,
+		ProtectedPaths:    []string{"Shared/Docs"},
 	}}))
 
 	changed, err := eng.shortcutRoots().reconcileShortcutRootLocalState(t.Context())
 
 	require.NoError(t, err)
 	assert.True(t, changed)
-	assert.NoDirExists(t, aliasRoot)
+	assert.Empty(t, syncfixture.LocalNames(t, aliasRoot))
 	roots, err := eng.baseline.ListShortcutRoots(t.Context())
 	require.NoError(t, err)
 	require.Len(t, roots, 2)

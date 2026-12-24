@@ -81,7 +81,7 @@ func TestSyncStore_EmptyCompleteShortcutTopologyMarksRemovedFinalDrain(t *testin
 }
 
 // Validates: R-2.4.3, R-2.4.8
-func TestSyncStore_SamePathReplacementWaitsBehindRetiringRoot(t *testing.T) {
+func TestSyncStore_AShortcutWaitsBehindTheRetiringRootOfItsPath(t *testing.T) {
 	t.Parallel()
 
 	store := newTestStore(t)
@@ -115,16 +115,18 @@ func TestSyncStore_SamePathReplacementWaitsBehindRetiringRoot(t *testing.T) {
 
 	roots, err := store.ListShortcutRoots(t.Context())
 	require.NoError(t, err)
-	require.Len(t, roots, 1)
-	assert.Equal(t, "old-binding", roots[0].BindingItemID)
-	assert.Equal(t, syncshortcut.ShortcutRootStateSamePathReplacementWaiting, roots[0].State)
-	require.NotNil(t, roots[0].Waiting)
-	assert.Equal(t, "new-binding", roots[0].Waiting.BindingItemID)
-	assert.Equal(t, "Shared/Docs", roots[0].Waiting.RelativeLocalPath)
-	assert.True(t, roots[0].Waiting.RemoteDriveID.Equal(driveid.New("new-drive")))
-	assert.Equal(t, []string{"Shared/Docs"}, roots[0].ProtectedPaths)
-	assert.Equal(t, &synctree.FileIdentity{Device: 7, Inode: 9, BirthTime: 11}, roots[0].LocalRootIdentity,
+	require.Len(t, roots, 2)
+	newRoot, oldRoot := roots[0], roots[1]
+	assert.Equal(t, "old-binding", oldRoot.BindingItemID)
+	assert.Equal(t, syncshortcut.ShortcutRootStateRemovedFinalDrain, oldRoot.State)
+	assert.Equal(t, []string{"Shared/Docs"}, oldRoot.ProtectedPaths)
+	assert.Equal(t, &synctree.FileIdentity{Device: 7, Inode: 9, BirthTime: 11}, oldRoot.LocalRootIdentity,
 		"the root's identity keeps its birth time")
+	assert.Equal(t, "new-binding", newRoot.BindingItemID)
+	assert.Equal(t, syncshortcut.ShortcutRootStateOtherFolderLeaving, newRoot.State)
+	assert.Equal(t, "Shared/Docs", newRoot.RelativeLocalPath)
+	assert.True(t, newRoot.RemoteDriveID.Equal(driveid.New("new-drive")))
+	assert.Nil(t, newRoot.LocalRootIdentity, "the folder at the path is the old one's")
 }
 
 // Validates: R-2.4.3, R-2.4.8
@@ -168,12 +170,9 @@ func TestSyncStore_SamePathUpsertDoesNotDowngradeActiveProtectedOwner(t *testing
 		roots[1].BindingItemID: roots[1],
 	}
 	newRoot := byBinding["new-binding"]
-	assert.Equal(t, syncshortcut.ShortcutRootStateBlockedPath, newRoot.State)
-	assert.Contains(t, newRoot.BlockedDetail, "already used by another shared folder")
-	assert.Nil(t, newRoot.Waiting)
+	assert.Equal(t, syncshortcut.ShortcutRootStateOtherFolderLeaving, newRoot.State)
 	oldRoot := byBinding["old-binding"]
 	assert.Equal(t, syncshortcut.ShortcutRootStateActive, oldRoot.State)
-	assert.Nil(t, oldRoot.Waiting)
 	assert.Equal(t, []string{"Shared/New", "Shared/Old"}, oldRoot.ProtectedPaths)
 }
 

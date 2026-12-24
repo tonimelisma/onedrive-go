@@ -133,14 +133,14 @@ func (s *SyncStore) AcknowledgeShortcutChildArtifactsPurged(
 	})
 }
 
-// ReplaceShortcutRoot puts after, none, one or more records, in the place of
-// the record before, and reports whether it did. A stored record that is no
+// ReplaceShortcutRoot puts the record after in the place of the record before,
+// and reports whether it did. A stored record that is no
 // longer before was changed by someone else since it was read: it stays, and
 // the caller's next pass works from it.
 func (s *SyncStore) ReplaceShortcutRoot(
 	ctx context.Context,
 	before *syncshortcut.ShortcutRootRecord,
-	after []syncshortcut.ShortcutRootRecord,
+	after *syncshortcut.ShortcutRootRecord,
 ) (bool, error) {
 	return s.changeShortcutRoots(ctx, func(current []syncshortcut.ShortcutRootRecord) ([]syncshortcut.ShortcutRootRecord, bool) {
 		return syncshortcut.PlanShortcutRootReplacement(current, before, after)
@@ -209,10 +209,7 @@ func queryShortcutRootRecords(
 		SELECT namespace_id, binding_item_id, relative_local_path, local_alias,
 		       remote_drive_id, remote_item_id, remote_is_folder, state,
 		       protected_paths_json, blocked_detail, local_root_device,
-		       local_root_inode, local_root_birth_time, local_root_has_identity, waiting_binding_item_id,
-		       waiting_relative_local_path, waiting_local_alias,
-		       waiting_remote_drive_id, waiting_remote_item_id,
-		       waiting_remote_is_folder
+		       local_root_inode, local_root_birth_time, local_root_has_identity
 		FROM shortcut_roots
 		ORDER BY relative_local_path, binding_item_id`)
 	if err != nil {
@@ -292,11 +289,8 @@ func writeShortcutRootsTx(ctx context.Context, tx sqlTxRunner, records []syncsho
 			namespace_id, binding_item_id, relative_local_path, local_alias,
 			remote_drive_id, remote_item_id, remote_is_folder, state,
 			protected_paths_json, blocked_detail, local_root_device,
-			local_root_inode, local_root_birth_time, local_root_has_identity, waiting_binding_item_id,
-			waiting_relative_local_path, waiting_local_alias,
-			waiting_remote_drive_id, waiting_remote_item_id,
-			waiting_remote_is_folder
-		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+			local_root_inode, local_root_birth_time, local_root_has_identity
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
 	if err != nil {
 		return fmt.Errorf("syncstore: preparing shortcut_roots insert: %w", err)
 	}
@@ -309,10 +303,6 @@ func writeShortcutRootsTx(ctx context.Context, tx sqlTxRunner, records []syncsho
 			return fmt.Errorf("syncstore: encoding protected paths for shortcut root %s: %w", record.BindingItemID, marshalErr)
 		}
 		identity, hasIdentity := shortcutRootIdentitySQL(record.LocalRootIdentity)
-		waiting := record.Waiting
-		if waiting == nil {
-			waiting = &syncshortcut.ShortcutRootReplacement{}
-		}
 		if _, err = stmt.ExecContext(ctx,
 			record.NamespaceID,
 			record.BindingItemID,
@@ -328,12 +318,6 @@ func writeShortcutRootsTx(ctx context.Context, tx sqlTxRunner, records []syncsho
 			identity.Inode,
 			identity.BirthTime,
 			boolInt(hasIdentity),
-			waiting.BindingItemID,
-			waiting.RelativeLocalPath,
-			waiting.LocalAlias,
-			waiting.RemoteDriveID.String(),
-			waiting.RemoteItemID,
-			boolInt(waiting.RemoteIsFolder),
 		); err != nil {
 			return fmt.Errorf("syncstore: inserting shortcut root %s: %w", record.BindingItemID, err)
 		}
@@ -347,16 +331,14 @@ type shortcutRootScanner interface {
 
 func scanShortcutRootRecord(row shortcutRootScanner) (syncshortcut.ShortcutRootRecord, error) {
 	var (
-		remoteIsFolder        int
-		protectedPathsJSON    string
-		localRootDevice       uint64
-		localRootInode        uint64
-		localRootBirthTime    int64
-		localRootHasIdentity  int
-		waitingRemoteIsFolder int
-		state                 string
-		record                syncshortcut.ShortcutRootRecord
-		waiting               syncshortcut.ShortcutRootReplacement
+		remoteIsFolder       int
+		protectedPathsJSON   string
+		localRootDevice      uint64
+		localRootInode       uint64
+		localRootBirthTime   int64
+		localRootHasIdentity int
+		state                string
+		record               syncshortcut.ShortcutRootRecord
 	)
 	if err := row.Scan(
 		&record.NamespaceID,
@@ -373,12 +355,6 @@ func scanShortcutRootRecord(row shortcutRootScanner) (syncshortcut.ShortcutRootR
 		&localRootInode,
 		&localRootBirthTime,
 		&localRootHasIdentity,
-		&waiting.BindingItemID,
-		&waiting.RelativeLocalPath,
-		&waiting.LocalAlias,
-		&waiting.RemoteDriveID,
-		&waiting.RemoteItemID,
-		&waitingRemoteIsFolder,
 	); err != nil {
 		return syncshortcut.ShortcutRootRecord{}, fmt.Errorf("syncstore: scanning shortcut_roots row: %w", err)
 	}
@@ -394,10 +370,6 @@ func scanShortcutRootRecord(row shortcutRootScanner) (syncshortcut.ShortcutRootR
 			Inode:     localRootInode,
 			BirthTime: localRootBirthTime,
 		}
-	}
-	waiting.RemoteIsFolder = waitingRemoteIsFolder != 0
-	if waiting.BindingItemID != "" {
-		record.Waiting = &waiting
 	}
 	return syncshortcut.NormalizeShortcutRootRecord(&record), nil
 }

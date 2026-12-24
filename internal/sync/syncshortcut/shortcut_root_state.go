@@ -23,9 +23,9 @@ const (
 	ShortcutRootStateRemovedReleasePending      ShortcutRootState = "removed_release_pending"
 	ShortcutRootStateRemovedCleanupBlocked      ShortcutRootState = "removed_cleanup_blocked"
 	ShortcutRootStateRemovedChildCleanupPending ShortcutRootState = "removed_child_cleanup_pending"
-	ShortcutRootStateSamePathReplacementWaiting ShortcutRootState = "same_path_replacement_waiting"
 	ShortcutRootStateDuplicateTarget            ShortcutRootState = "duplicate_target"
 	ShortcutRootStateOwnFolderLeaving           ShortcutRootState = "own_folder_leaving"
+	ShortcutRootStateOtherFolderLeaving         ShortcutRootState = "other_folder_leaving"
 )
 
 // ShortcutRootRecord is the persisted parent namespace truth for one shortcut
@@ -42,18 +42,6 @@ type ShortcutRootRecord struct {
 	ProtectedPaths    []string
 	BlockedDetail     string
 	LocalRootIdentity *synctree.FileIdentity
-	Waiting           *ShortcutRootReplacement
-}
-
-// ShortcutRootReplacement stores a new shortcut binding that is waiting behind
-// an older retiring binding at the same parent-local path.
-type ShortcutRootReplacement struct {
-	BindingItemID     string
-	RelativeLocalPath string
-	LocalAlias        string
-	RemoteDriveID     driveid.ID
-	RemoteItemID      string
-	RemoteIsFolder    bool
 }
 
 func ProtectedRootsForShortcutRoots(records []ShortcutRootRecord, namespaceID string) []ProtectedRoot {
@@ -104,11 +92,7 @@ func NormalizeShortcutRootRecord(record *ShortcutRootRecord) ShortcutRootRecord 
 	if normalized.State == ShortcutRootStateRemovedChildCleanupPending {
 		normalized.ProtectedPaths = nil
 		normalized.LocalRootIdentity = nil
-		normalized.Waiting = nil
 		return normalized
-	}
-	if normalized.Waiting != nil && normalized.Waiting.BindingItemID == "" {
-		normalized.Waiting = nil
 	}
 	return normalized
 }
@@ -152,10 +136,7 @@ func shortcutRootRecordsEqual(a, b *ShortcutRootRecord) bool {
 		!slices.Equal(normalizedA.ProtectedPaths, normalizedB.ProtectedPaths) {
 		return false
 	}
-	if !shortcutRootIdentitiesEqual(normalizedA.LocalRootIdentity, normalizedB.LocalRootIdentity) {
-		return false
-	}
-	return shortcutRootReplacementsEqual(normalizedA.Waiting, normalizedB.Waiting)
+	return shortcutRootIdentitiesEqual(normalizedA.LocalRootIdentity, normalizedB.LocalRootIdentity)
 }
 
 func shortcutRootIdentitiesEqual(a, b *synctree.FileIdentity) bool {
@@ -163,24 +144,4 @@ func shortcutRootIdentitiesEqual(a, b *synctree.FileIdentity) bool {
 		return a == nil && b == nil
 	}
 	return synctree.SameIdentity(*a, *b)
-}
-
-func shortcutRootReplacementsEqual(a, b *ShortcutRootReplacement) bool {
-	if a == nil || b == nil {
-		return a == nil && b == nil
-	}
-	return a.BindingItemID == b.BindingItemID &&
-		a.RelativeLocalPath == b.RelativeLocalPath &&
-		a.LocalAlias == b.LocalAlias &&
-		a.RemoteDriveID.String() == b.RemoteDriveID.String() &&
-		a.RemoteItemID == b.RemoteItemID &&
-		a.RemoteIsFolder == b.RemoteIsFolder
-}
-
-func cloneShortcutRootReplacement(replacement *ShortcutRootReplacement) *ShortcutRootReplacement {
-	if replacement == nil {
-		return nil
-	}
-	next := *replacement
-	return &next
 }

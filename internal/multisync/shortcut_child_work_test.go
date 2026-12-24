@@ -336,7 +336,7 @@ func TestParentCleanupRequestRequiresExplicitArtifactScope(t *testing.T) {
 }
 
 // Validates: R-2.4.8, R-2.8.1, R-4.1.4
-func TestParentSamePathReplacementPublishesOnlyOldFinalDrainChild(t *testing.T) {
+func TestParentPublishesTheFinalDrainOfARemovedShortcut(t *testing.T) {
 	t.Parallel()
 
 	parent := testParentMountSpec()

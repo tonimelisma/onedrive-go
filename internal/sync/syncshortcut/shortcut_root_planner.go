@@ -21,7 +21,7 @@ type shortcutRootArtifactCleanupAckPlan struct {
 }
 
 type shortcutRootReleaseCleanupPlan struct {
-	Records []ShortcutRootRecord
+	Record  ShortcutRootRecord
 	Changed bool
 	Err     error
 }

@@ -135,7 +135,6 @@ type statusDrive struct {
 	RecoveryClass          string         `json:"recovery_class,omitempty"`
 	RecoveryAction         string         `json:"recovery_action,omitempty"`
 	AutoRetry              *bool          `json:"auto_retry,omitempty"`
-	WaitingReplacement     string         `json:"waiting_replacement,omitempty"`
 	RuntimeOwner           string         `json:"-"`
 	RuntimeState           string         `json:"-"`
 	SyncState              *syncStateInfo `json:"sync_state,omitempty"`
@@ -728,7 +727,6 @@ func buildChildStatusDrive(
 		RecoveryAction:   metadata.RecoveryAction,
 		MountRef:         config.MountRef(root.MountID),
 	}
-	status.WaitingReplacement = root.WaitingReplacementPath
 	if metadata.ProtectsPath {
 		status.ProtectedCurrentPath = root.ProtectedCurrentLocalRoot
 		status.ProtectedReservedPaths = root.ProtectedReservedLocalRoots

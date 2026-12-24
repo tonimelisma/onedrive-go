@@ -28,7 +28,7 @@ func TestShortcutRootTransitionTableCoversStates(t *testing.T) {
 		ShortcutRootStateRemovedReleasePending,
 		ShortcutRootStateRemovedCleanupBlocked,
 		ShortcutRootStateRemovedChildCleanupPending,
-		ShortcutRootStateSamePathReplacementWaiting,
+		ShortcutRootStateOtherFolderLeaving,
 		ShortcutRootStateDuplicateTarget,
 	}
 	transitions := shortcutRootTransitionTable()
@@ -58,7 +58,7 @@ func TestShortcutRootStatusMetadataCoversNonActiveStates(t *testing.T) {
 		{ShortcutRootStateRemovedReleasePending, shortcutRootIssueRemovedReleasePending, shortcutRootRecoveryWaitForRetry, true},
 		{ShortcutRootStateRemovedCleanupBlocked, shortcutRootIssueRemovedCleanupBlocked, shortcutRootRecoveryClearBlockedPath, true},
 		{ShortcutRootStateRemovedChildCleanupPending, shortcutRootIssueRemovedChildCleanupPending, shortcutRootRecoveryWaitForRetry, false},
-		{ShortcutRootStateSamePathReplacementWaiting, shortcutRootIssueSamePathReplacementWaiting, shortcutRootRecoveryWaitForRetry, true},
+		{ShortcutRootStateOtherFolderLeaving, shortcutRootIssueOtherFolderLeaving, shortcutRootRecoveryWaitForRetry, true},
 		{ShortcutRootStateDuplicateTarget, shortcutRootIssueDuplicateTarget, shortcutRootRecoveryRemoveDuplicateAlias, true},
 	}
 	for _, tt := range cases {
@@ -95,7 +95,7 @@ func TestShortcutRootLifecycleMetadataDrivesRunnerProtectionAndCleanup(t *testin
 	}{
 		{ShortcutRootStateActive, true, ShortcutChildRunModeNormal, false},
 		{ShortcutRootStateRemovedFinalDrain, true, ShortcutChildRunModeFinalDrain, false},
-		{ShortcutRootStateSamePathReplacementWaiting, true, ShortcutChildRunModeFinalDrain, false},
+		{ShortcutRootStateOtherFolderLeaving, true, "", false},
 		{ShortcutRootStateRemovedChildCleanupPending, false, "", true},
 		{ShortcutRootStateDuplicateTarget, true, "", false},
 		{ShortcutRootStateOwnFolderLeaving, false, "", false},
@@ -125,13 +125,13 @@ func TestValidateShortcutRootTransitionAllowsKnownLifecycleEdges(t *testing.T) {
 	}{
 		{"remote delete drains active", ShortcutRootStateActive, shortcutRootEventRemoteDelete, ShortcutRootStateRemovedFinalDrain},
 		{"complete omission drains unavailable", ShortcutRootStateTargetUnavailable, shortcutRootEventCompleteOmission, ShortcutRootStateRemovedFinalDrain},
-		{"same path replacement waits behind retiring", ShortcutRootStateRemovedFinalDrain, shortcutRootEventSamePathReplacement, ShortcutRootStateSamePathReplacementWaiting},
+		{"another shared folder's folder is in the way", ShortcutRootStateActive, shortcutRootEventPathHeldByAnother, ShortcutRootStateOtherFolderLeaving},
 		{"local ambiguity blocks active", ShortcutRootStateActive, shortcutRootEventAliasRenameAmbiguous, ShortcutRootStateRenameAmbiguous},
 		{"cleanup failure stays protected", ShortcutRootStateRemovedFinalDrain, shortcutRootEventProjectionCleanupFailed, ShortcutRootStateRemovedCleanupBlocked},
 		{"clean drain enters release pending", ShortcutRootStateRemovedFinalDrain, shortcutRootEventChildFinalDrainClean, ShortcutRootStateRemovedReleasePending},
 		{"a root that is not empty drains again", ShortcutRootStateRemovedReleasePending, shortcutRootEventProjectionNotEmpty, ShortcutRootStateRemovedFinalDrain},
 		{"a blocked root that is not empty drains again", ShortcutRootStateRemovedCleanupBlocked, shortcutRootEventProjectionNotEmpty, ShortcutRootStateRemovedFinalDrain},
-		{"a root that is not empty waits again", ShortcutRootStateRemovedReleasePending, shortcutRootEventProjectionNotEmpty, ShortcutRootStateSamePathReplacementWaiting},
+		{"another shared folder's folder went", ShortcutRootStateOtherFolderLeaving, shortcutRootEventLocalRootReady, ShortcutRootStateActive},
 		{"the drive's own folder is in the way", ShortcutRootStateActive, shortcutRootEventOwnFolderFound, ShortcutRootStateOwnFolderLeaving},
 		{"the drive's own folder went", ShortcutRootStateOwnFolderLeaving, shortcutRootEventLocalRootReady, ShortcutRootStateActive},
 		{"duplicate target blocks active", ShortcutRootStateActive, shortcutRootEventDuplicateTargetDetected, ShortcutRootStateDuplicateTarget},
@@ -232,7 +232,7 @@ func allShortcutRootStatesForTest() []ShortcutRootState {
 		ShortcutRootStateRemovedReleasePending,
 		ShortcutRootStateRemovedCleanupBlocked,
 		ShortcutRootStateRemovedChildCleanupPending,
-		ShortcutRootStateSamePathReplacementWaiting,
+		ShortcutRootStateOtherFolderLeaving,
 		ShortcutRootStateDuplicateTarget,
 	}
 }
@@ -243,8 +243,7 @@ func allShortcutRootLifecycleEventsForTest() []shortcutRootLifecycleEvent {
 		shortcutRootEventRemoteDelete,
 		shortcutRootEventRemoteUnavailable,
 		shortcutRootEventCompleteOmission,
-		shortcutRootEventSamePathReplacement,
-		shortcutRootEventProtectedPathConflict,
+		shortcutRootEventPathHeldByAnother,
 		shortcutRootEventLocalRootReady,
 		shortcutRootEventLocalPathBlocked,
 		shortcutRootEventAliasMutationFailed,
@@ -436,7 +435,6 @@ func TestPlanShortcutRootTopology_ARestoredFolderIsActiveWhileItsReleaseIsPendin
 				}},
 			})
 
-			require.Len(t, plan.Records, 1)
 			assert.Equal(t, ShortcutRootStateActive, plan.Records[0].State)
 			assert.Empty(t, plan.Records[0].BlockedDetail)
 			local := PlanShortcutRootLocalObservation(&plan.Records[0], &ShortcutRootLocalObservation{
@@ -484,97 +482,50 @@ func TestPlanShortcutRootReleaseCleanupBlocksOnCleanupError(t *testing.T) {
 
 	require.Error(t, plan.Err)
 	assert.True(t, plan.Changed)
-	require.Len(t, plan.Records, 1)
-	assert.Equal(t, ShortcutRootStateRemovedCleanupBlocked, plan.Records[0].State)
-	assert.Equal(t, []string{"Shared/Docs"}, plan.Records[0].ProtectedPaths)
-	assert.Contains(t, plan.Records[0].BlockedDetail, "permission denied")
-}
-
-// Validates: R-2.4.8, R-2.4.10
-func TestPlanShortcutRootReleaseCleanupPromotesWaitingReplacement(t *testing.T) {
-	t.Parallel()
-
-	record := ShortcutRootRecord{
-		NamespaceID:       "personal:owner@example.com",
-		BindingItemID:     "old-binding",
-		RelativeLocalPath: "Shared/Docs",
-		State:             ShortcutRootStateRemovedReleasePending,
-		ProtectedPaths:    []string{"Shared/Docs"},
-		Waiting: &ShortcutRootReplacement{
-			BindingItemID:     "new-binding",
-			RelativeLocalPath: "Shared/Docs",
-			LocalAlias:        "Docs",
-			RemoteDriveID:     driveid.New("new-drive"),
-			RemoteItemID:      "new-item",
-			RemoteIsFolder:    true,
-		},
-	}
-
-	plan := PlanShortcutRootReleaseCleanup(&record, ShortcutRootReleaseResult{})
-
-	require.NoError(t, plan.Err)
-	assert.True(t, plan.Changed)
-	require.Len(t, plan.Records, 2)
-	assert.Equal(t, ShortcutRootStateRemovedChildCleanupPending, plan.Records[0].State)
-	assert.Equal(t, ShortcutRootStateActive, plan.Records[1].State)
-	assert.Equal(t, "new-binding", plan.Records[1].BindingItemID)
-	assert.Empty(t, plan.Records[0].ProtectedPaths)
+	assert.Equal(t, ShortcutRootStateRemovedCleanupBlocked, plan.Record.State)
+	assert.Equal(t, []string{"Shared/Docs"}, plan.Record.ProtectedPaths)
+	assert.Contains(t, plan.Record.BlockedDetail, "permission denied")
 }
 
 // A removed shortcut the filters exclude skips the final drain no child run
-// would acknowledge: it goes to the child cleanup, and a same-path
-// replacement it held back takes its place. A record that does not wait for a
-// final drain is not changed.
+// would acknowledge: it goes to the child cleanup. A record that does not wait
+// for a final drain is not changed.
 //
 // Validates: R-2.4.18
 func TestPlanExcludedRetiringShortcutRootSkipsTheDrainNoChildRuns(t *testing.T) {
 	t.Parallel()
 
-	waiting := &ShortcutRootReplacement{
-		BindingItemID: "new-binding", RelativeLocalPath: "Shared/Docs", LocalAlias: "Docs",
-		RemoteDriveID: driveid.New("new-drive"), RemoteItemID: "new-item", RemoteIsFolder: true,
-	}
 	for _, tc := range []struct {
 		name        string
 		state       ShortcutRootState
-		waiting     *ShortcutRootReplacement
 		wantChanged bool
-		wantStates  []ShortcutRootState
+		wantState   ShortcutRootState
 	}{
 		{
 			name: "a final drain", state: ShortcutRootStateRemovedFinalDrain, wantChanged: true,
-			wantStates: []ShortcutRootState{ShortcutRootStateRemovedChildCleanupPending},
-		},
-		{
-			name: "a replacement waiting", state: ShortcutRootStateSamePathReplacementWaiting, waiting: waiting, wantChanged: true,
-			wantStates: []ShortcutRootState{ShortcutRootStateRemovedChildCleanupPending, ShortcutRootStateActive},
+			wantState: ShortcutRootStateRemovedChildCleanupPending,
 		},
 		{
 			name: "an active root", state: ShortcutRootStateActive,
-			wantStates: []ShortcutRootState{ShortcutRootStateActive},
+			wantState: ShortcutRootStateActive,
 		},
 		{
 			name: "a blocked cleanup", state: ShortcutRootStateRemovedCleanupBlocked,
-			wantStates: []ShortcutRootState{ShortcutRootStateRemovedCleanupBlocked},
+			wantState: ShortcutRootStateRemovedCleanupBlocked,
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			records, changed := PlanExcludedRetiringShortcutRoot(&ShortcutRootRecord{
+			next, changed := PlanExcludedRetiringShortcutRoot(&ShortcutRootRecord{
 				BindingItemID: "old-binding", RelativeLocalPath: "Shared/Docs", State: tc.state,
-				ProtectedPaths: []string{"Shared/Docs"}, Waiting: tc.waiting,
+				ProtectedPaths: []string{"Shared/Docs"},
 			})
 
 			assert.Equal(t, tc.wantChanged, changed)
-			states := make([]ShortcutRootState, 0, len(records))
-			for i := range records {
-				states = append(states, records[i].State)
-			}
-			assert.Equal(t, tc.wantStates, states)
+			assert.Equal(t, tc.wantState, next.State)
 			if tc.wantChanged {
-				assert.Empty(t, records[0].ProtectedPaths, "the cleaned-up record protects no path")
-				assert.Nil(t, records[0].Waiting)
+				assert.Empty(t, next.ProtectedPaths, "the cleaned-up record protects no path")
 			}
 		})
 	}
@@ -584,53 +535,33 @@ func TestPlanExcludedRetiringShortcutRootSkipsTheDrainNoChildRuns(t *testing.T) 
 //
 // The parent removes a released alias root only as an empty directory. A root
 // that still holds something when the clean drain is acknowledged goes back
-// to the final drain, or to the final drain a same-path replacement waits
-// behind, so the child that owns the content runs again; it is not a blocked
-// cleanup.
+// to the final drain, so the child that owns the content runs again; it is not
+// a blocked cleanup.
 func TestPlanShortcutRootReleaseCleanupSendsANonEmptyRootBackToTheFinalDrain(t *testing.T) {
 	t.Parallel()
 
-	for _, tc := range []struct {
-		name    string
-		waiting *ShortcutRootReplacement
-		want    ShortcutRootState
-	}{
-		{name: "alone", want: ShortcutRootStateRemovedFinalDrain},
-		{
-			name: "with a same-path replacement waiting",
-			waiting: &ShortcutRootReplacement{
-				BindingItemID: "new-binding", RelativeLocalPath: "Shared/Docs", LocalAlias: "Docs",
-				RemoteDriveID: driveid.New("new-drive"), RemoteItemID: "new-item", RemoteIsFolder: true,
-			},
-			want: ShortcutRootStateSamePathReplacementWaiting,
-		},
-	} {
-		for _, from := range []ShortcutRootState{ShortcutRootStateRemovedReleasePending, ShortcutRootStateRemovedCleanupBlocked} {
-			t.Run(tc.name+"/"+string(from), func(t *testing.T) {
-				t.Parallel()
+	for _, from := range []ShortcutRootState{ShortcutRootStateRemovedReleasePending, ShortcutRootStateRemovedCleanupBlocked} {
+		t.Run(string(from), func(t *testing.T) {
+			t.Parallel()
 
-				record := ShortcutRootRecord{
-					BindingItemID:     "binding-1",
-					RelativeLocalPath: "Shared/Docs",
-					State:             from,
-					ProtectedPaths:    []string{"Shared/Docs"},
-					BlockedDetail:     "an earlier cleanup failure",
-					Waiting:           tc.waiting,
-				}
+			record := ShortcutRootRecord{
+				BindingItemID:     "binding-1",
+				RelativeLocalPath: "Shared/Docs",
+				State:             from,
+				ProtectedPaths:    []string{"Shared/Docs"},
+				BlockedDetail:     "an earlier cleanup failure",
+			}
 
-				plan := PlanShortcutRootReleaseCleanup(&record, ShortcutRootReleaseResult{NotEmpty: true})
+			plan := PlanShortcutRootReleaseCleanup(&record, ShortcutRootReleaseResult{NotEmpty: true})
 
-				require.NoError(t, plan.Err, "a root that is not empty is the child's, not a blocked cleanup")
-				assert.True(t, plan.Changed)
-				require.Len(t, plan.Records, 1)
-				assert.Equal(t, tc.want, plan.Records[0].State)
-				assert.Equal(t, []string{"Shared/Docs"}, plan.Records[0].ProtectedPaths, "the path stays protected")
-				assert.Empty(t, plan.Records[0].BlockedDetail)
-				assert.Equal(t, tc.waiting, plan.Records[0].Waiting)
-				assert.Equal(t, ShortcutChildRunModeFinalDrain, shortcutChildRunModeForRoot(plan.Records[0].State),
-					"the final drain runs again")
-			})
-		}
+			require.NoError(t, plan.Err, "a root that is not empty is the child's, not a blocked cleanup")
+			assert.True(t, plan.Changed)
+			assert.Equal(t, ShortcutRootStateRemovedFinalDrain, plan.Record.State)
+			assert.Equal(t, []string{"Shared/Docs"}, plan.Record.ProtectedPaths, "the path stays protected")
+			assert.Empty(t, plan.Record.BlockedDetail)
+			assert.Equal(t, ShortcutChildRunModeFinalDrain, shortcutChildRunModeForRoot(plan.Record.State),
+				"the final drain runs again")
+		})
 	}
 }
 
@@ -684,28 +615,23 @@ func shortcutChildRunModeForRoot(state ShortcutRootState) ShortcutChildRunMode {
 }
 
 // The user deletes the local copy of a removed shared folder instead of
-// letting its last changes sync, while another of the same name waits. The
-// old one is still cleaned up, and the new one takes the path.
+// letting its last changes sync. It is still cleaned up.
 //
 // Validates: R-2.4.8
-func TestPlanRetiringShortcutRoot_ADeletedLocalCopyIsCleanedUpAndItsReplacementStarts(t *testing.T) {
+func TestPlanRetiringShortcutRoot_ADeletedLocalCopyIsCleanedUp(t *testing.T) {
 	t.Parallel()
 
 	record := ShortcutRootRecord{
 		NamespaceID: "personal:owner@example.com", BindingItemID: "old", RelativeLocalPath: "Docs", LocalAlias: "Docs",
-		State: ShortcutRootStateSamePathReplacementWaiting, ProtectedPaths: []string{"Docs"},
-		Waiting: &ShortcutRootReplacement{BindingItemID: "new", RelativeLocalPath: "Docs", LocalAlias: "Docs"},
+		State: ShortcutRootStateRemovedFinalDrain, ProtectedPaths: []string{"Docs"},
 	}
 
-	records, changed := PlanRetiringShortcutRoot(&record, &ShortcutRootLocalObservation{RelativePath: "Docs", RelativePathOK: true})
+	next, changed := PlanRetiringShortcutRoot(&record, &ShortcutRootLocalObservation{RelativePath: "Docs", RelativePathOK: true})
 
 	assert.True(t, changed)
-	require.Len(t, records, 2)
-	assert.Equal(t, "old", records[0].BindingItemID)
-	assert.Equal(t, ShortcutRootStateRemovedChildCleanupPending, records[0].State)
-	assert.Nil(t, records[0].Waiting)
-	assert.Equal(t, "new", records[1].BindingItemID)
-	assert.Equal(t, ShortcutRootStateActive, records[1].State)
+	assert.Equal(t, "old", next.BindingItemID)
+	assert.Equal(t, ShortcutRootStateRemovedChildCleanupPending, next.State)
+	assert.Empty(t, next.ProtectedPaths)
 }
 
 // OneDrive's change list reports the shortcut this client deleted. The shared
