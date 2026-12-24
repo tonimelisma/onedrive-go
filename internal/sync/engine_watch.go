@@ -265,6 +265,7 @@ func (rt *watchRuntime) initWatchInfra(
 		rt.stopRetryTimer()
 		rt.stopTrialTimer()
 		rt.stopAdmitTimer()
+		rt.stopUnreadTimer()
 		pool.Stop() // closes completions channel after workers exit
 		rt.resources.observerErrs = nil
 		rt.resources.localBatches = nil

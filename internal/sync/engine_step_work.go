@@ -240,6 +240,9 @@ func (flow *engineFlow) buildPlanByItem(
 	if plan.DeferredByMode, err = flow.forecastDeferred(observation.items, policy, mode); err != nil {
 		return nil, err
 	}
+	if observation.items.unread {
+		plan.FollowUp.Dropped, plan.FollowUp.Unfinished = 1, 1
+	}
 	logDeleteSafetyHold(flow.deps.logger, plan.HeldDeletes)
 	for _, note := range decision.Notes {
 		flow.deps.logger.Debug("a rule decided about an item",
@@ -266,7 +269,7 @@ func (flow *engineFlow) buildPlanByItem(
 
 	return &builtCurrentPlan{
 		Plan: plan, Report: report, PendingRemoteObservation: observation.pendingRemoteObservation,
-		Steps: newStepWork(syncdecide.OpenWork(decision, mode), flow, leftOut),
+		Steps: newStepWork(syncdecide.OpenWork(decision, mode), flow, leftOut), Unread: observation.items.unread,
 	}, nil
 }
 

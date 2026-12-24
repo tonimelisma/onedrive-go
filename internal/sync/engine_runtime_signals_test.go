@@ -19,6 +19,7 @@ func (s *recordingSignals) armHeldTimers()    { s.held++ }
 func (s *recordingSignals) armRetryTimer()    { s.retry++ }
 func (s *recordingSignals) armTrialTimer()    { s.trial++ }
 func (s *recordingSignals) markReplanNeeded() { s.replan++ }
+func (s *recordingSignals) noteUnread(bool)   {}
 
 // markReplanNeeded must tolerate a watch runtime whose dirty buffer has not
 // been installed yet.

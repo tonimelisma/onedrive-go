@@ -96,6 +96,11 @@ type watchTimerState struct {
 	admitTimer   syncdomain.SyncTimer
 	admitTimerAt time.Time
 	admitCh      chan struct{} // persistent, buffered(1)
+
+	// Unread timer asks for a new plan when OneDrive did not answer about
+	// every item of the last look (noteUnread), spaced by its backoff.
+	unreadTimer   syncdomain.SyncTimer
+	unreadBackoff *retry.Backoff
 }
 
 type watchResources struct {
@@ -168,10 +173,11 @@ func newWatchRuntime(engine *Engine) *watchRuntime {
 			lastRemoteBlocked: make(map[syncdomain.ScopeKey]string),
 		},
 		timers: watchTimerState{
-			ownerCheck:   engine.runOwnerCheck,
-			trialCh:      make(chan struct{}, 1),
-			retryTimerCh: make(chan struct{}, 1),
-			admitCh:      make(chan struct{}, 1),
+			ownerCheck:    engine.runOwnerCheck,
+			trialCh:       make(chan struct{}, 1),
+			retryTimerCh:  make(chan struct{}, 1),
+			unreadBackoff: retry.NewBackoff(retry.ReconcilePolicy(), nil),
+			admitCh:       make(chan struct{}, 1),
 		},
 		resources: watchResources{
 			refreshCh:          make(chan time.Time, 1),
@@ -557,6 +563,31 @@ func (rt *watchRuntime) markReplanNeeded() {
 	}
 
 	rt.resources.dirtyBuf.MarkDirty()
+}
+
+// noteUnread satisfies runtimeSignals: a look OneDrive did not answer in full
+// is taken again later, whatever else happens.
+func (rt *watchRuntime) noteUnread(unread bool) {
+	rt.stopUnreadTimer()
+	if !unread {
+		rt.timers.unreadBackoff.Reset()
+		return
+	}
+	buf := rt.resources.dirtyBuf
+	if buf == nil || rt.isDraining() {
+		return
+	}
+	delay := rt.timers.unreadBackoff.Next()
+	rt.timers.unreadTimer = rt.deps.clock.AfterFunc(delay, buf.MarkDirty)
+	rt.deps.logger.Debug("OneDrive did not answer about every item; looking again", slog.Duration("delay", delay))
+}
+
+func (rt *watchRuntime) stopUnreadTimer() {
+	rt.timers.checkOwner()
+	if rt.timers.unreadTimer != nil {
+		rt.timers.unreadTimer.Stop()
+		rt.timers.unreadTimer = nil
+	}
 }
 
 // hasActiveRefresh satisfies watchInspector.

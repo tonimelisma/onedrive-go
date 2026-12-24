@@ -165,6 +165,8 @@ type builtCurrentPlan struct {
 	PendingRemoteObservation *syncobserve.RemoteObservationBatch
 	// Steps carries out a decision by item; nil when the plan is by path.
 	Steps *stepWork
+	// Unread says that OneDrive did not answer about every item (itemLook).
+	Unread bool
 }
 
 type runtimePlan struct {
