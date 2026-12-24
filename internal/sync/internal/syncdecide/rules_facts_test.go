@@ -215,6 +215,37 @@ func TestRecognize_AnotherEntryWhereADeletedItemWasIsNew(t *testing.T) {
 
 // Validates: R-2.12.9
 //
+// How long a step ran is not known when its result was lost, so a listing that
+// began after the step did can lack what it left. The item is asked about, and
+// what the answer shows counts as written when it was seen: the same listing
+// does not take it back.
+func TestRecognize_AListingFromTheMiddleOfAStepIsNoEvidence(t *testing.T) {
+	t.Parallel()
+
+	known, look := benchDrive(benchFilesPerFolder * 2)
+	const file = 2
+	x, shown := &known.Items[file], look[OneDrive].Entries[file]
+	temporary := Place{Parent: x.Agreed.Place.Parent, Name: ".swap-1-x"}
+	x.Sides[OneDrive].Begun = &Begun{Kind: SetAside, To: temporary, Version: 1, Facts: x.Sides[OneDrive].Facts, At: 1}
+	for range 2 {
+		look[OneDrive].Answers = nil
+		_, reads, err := Recognize(known, look)
+		require.NoError(t, err)
+		require.Equal(t, []Read{{Ref: shown.Ref}}, reads)
+		aside := shown
+		aside.Name = temporary.Name
+		look[OneDrive].Answers = map[Read]*Entry{reads[0]: &aside}
+		seen, reads, err := Recognize(known, look)
+		require.NoError(t, err)
+		require.Empty(t, reads)
+		*x = seen.by[x.Key].Item
+		require.Equal(t, temporary.Name, x.Sides[OneDrive].Aside)
+		require.Equal(t, shown.Name, x.Sides[OneDrive].Place.Name)
+	}
+}
+
+// Validates: R-2.12.9
+//
 // A create OneDrive was asked for can land later than any listing: it stays
 // begun and is tried again.
 func TestRecognize_ACreateThatIsNotThereMayStillCome(t *testing.T) {
@@ -226,6 +257,7 @@ func TestRecognize_ACreateThatIsNotThereMayStillCome(t *testing.T) {
 	begun := &Begun{Kind: Make, To: x.Sides[Here].Place, Version: 1, Facts: Facts{Hash: x.Sides[Here].Facts.Hash, Size: 100}, At: 1}
 	x.Agreed, x.Sides[OneDrive] = nil, Held{Begun: begun}
 	look[OneDrive].Entries = slices.Delete(look[OneDrive].Entries, file, file+1)
+	look[OneDrive].Answers = map[Read]*Entry{{Parent: look[OneDrive].Entries[1].Ref, Name: begun.To.Name}: nil}
 	d, err := decideOn(t, known, look, &Policy{Now: modelNow()})
 	require.NoError(t, err)
 	require.Empty(t, d.Items, "the note stays as it is")
@@ -236,7 +268,6 @@ func TestRecognize_ACreateThatIsNotThereMayStillCome(t *testing.T) {
 
 	look[Here].Entries = slices.Delete(look[Here].Entries, file, file+1)
 	look[OneDrive].Lag = look[OneDrive].Began
-	look[OneDrive].Answers = map[Read]*Entry{{Parent: look[OneDrive].Entries[1].Ref, Name: begun.To.Name}: nil}
 	d, err = decideOn(t, known, look, &Policy{Now: modelNow()})
 	require.NoError(t, err)
 	require.Len(t, d.Items, 1, "a listing that may lag is enough with a direct read")

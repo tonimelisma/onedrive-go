@@ -419,7 +419,7 @@ func (r *reading) takeInEntry(x *row, e *Entry, place Place) {
 	held := &x.Sides[r.side]
 	x.anew = x.anew || r.side == OneDrive && held.Presence != None && held.Facts.ID != e.Facts.ID
 	if held.Begun != nil && !r.halfMoved[x.Key] {
-		x.settle(r.side, e)
+		x.settle(r.side, e, r.Began)
 	}
 	if held.Presence == None { // back after both sides had lost it
 		held.Version = x.nextVersion()
@@ -442,11 +442,12 @@ func (r *reading) takeInEntry(x *row, e *Entry, place Place) {
 }
 
 // settle ends a begun step whose result the side shows, so that the result
-// counts as sync's and only what differs from it as the user's.
-func (i *Item) settle(side Side, e *Entry) {
+// counts as sync's and only what differs from it as the user's. The step can
+// have ended long after it began, so it counts as written when it was seen.
+func (i *Item) settle(side Side, e *Entry, seen int64) {
 	held := &i.Sides[side]
 	b := held.Begun
-	held.Begun, held.Wrote = nil, max(held.Wrote, b.At)
+	held.Begun, held.Wrote = nil, max(held.Wrote, b.At, seen)
 	switch b.Kind {
 	case Make:
 		if held.Presence != None {

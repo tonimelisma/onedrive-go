@@ -153,3 +153,13 @@ func TestModel_Seed55009717_AFileGoneAsItWasWrittenIsMissedOnlyForAWhile(t *test
 
 	playSeed(t, "crashes", 55009717)
 }
+
+// Validates: R-2.12.9
+//
+// OneDrive was listed between the note of a temporary name and the rename, and
+// the result was lost. The name taken for the user's stayed for good.
+func TestModel_Seed39008718_ATemporaryNameSeenLateIsTakenAway(t *testing.T) {
+	t.Parallel()
+
+	playSeed(t, "everything", 39008718)
+}

@@ -130,6 +130,10 @@ out.
    (`TestSteps_AWatchDoesNotAskAboutEverythingItWrote`). A folder's answer comes
    before the questions about what is in it: of a deleted folder only the top is
    read (`TestRecognize_ADeletedFolderCostsOneRead`).
+   How long a begun step ran is not known when its result was lost, so it is
+   asked about whatever the listing's date, and what the answer shows counts as
+   written when it was seen
+   (`TestRecognize_AListingFromTheMiddleOfAStepIsNoEvidence`).
    A listing can also show what OneDrive has lost since. That matters where a
    file here meets another item on OneDrive under its name: taken for one file,
    it would be deleted here at the next look. So a file here that changed after
